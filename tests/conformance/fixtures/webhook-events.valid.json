@@ -1,0 +1,54 @@
+[
+  {
+    "event_type": "legal.document.published",
+    "delivery_id": "01950000-0000-7000-8000-000000000101",
+    "occurred_at": "2026-12-10T02:00:00Z",
+    "doc_uri": "vn/nd/2026/254-nd-cp",
+    "doc_number": "254/2026/ND-CP",
+    "domains": ["tax", "e-invoices"],
+    "effective_from": "2026-07-01",
+    "preliminary": true,
+    "summary": "New decree governing electronic invoices."
+  },
+  {
+    "event_type": "legal.document.amended",
+    "delivery_id": "01950000-0000-7000-8000-000000000102",
+    "occurred_at": "2026-12-10T02:05:00Z",
+    "doc_uri": "vn/nd/2020/123-nd-cp",
+    "doc_number": "123/2020/ND-CP",
+    "domains": ["tax", "e-invoices"],
+    "effective_from": "2026-06-01",
+    "preliminary": false,
+    "summary": "Amended Article 10 clause 2."
+  },
+  {
+    "event_type": "legal.document.repealed",
+    "delivery_id": "01950000-0000-7000-8000-000000000103",
+    "occurred_at": "2026-12-10T02:10:00Z",
+    "doc_uri": "vn/tt/2021/78-2021-tt-btc",
+    "doc_number": "78/2021/TT-BTC",
+    "domains": ["tax"],
+    "effective_from": "2026-07-01",
+    "preliminary": false
+  },
+  {
+    "event_type": "legal.wiki.stale",
+    "delivery_id": "01950000-0000-7000-8000-000000000104",
+    "occurred_at": "2026-12-10T02:15:00Z",
+    "doc_uri": "vn/nd/2020/123-nd-cp",
+    "domains": ["tax"],
+    "preliminary": true,
+    "summary": "Upstream article version changed; wiki page marked stale."
+  },
+  {
+    "event_type": "legal.obligation.impacted",
+    "delivery_id": "01950000-0000-7000-8000-000000000105",
+    "occurred_at": "2026-12-10T02:20:00Z",
+    "doc_uri": "vn/nd/2020/123-nd-cp",
+    "doc_number": "123/2020/ND-CP",
+    "domains": ["tax", "e-invoices"],
+    "effective_from": "2026-07-01",
+    "affected_entity_profiles": ["sme", "hkd"],
+    "gold_verified": true
+  }
+]

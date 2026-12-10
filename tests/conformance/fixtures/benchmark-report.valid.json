@@ -1,0 +1,116 @@
+{
+  "schema_version": "1.0.0",
+  "generated_at": "2026-12-10T10:00:00.000Z",
+  "sanitized_for_public_release": true,
+  "overall_gate_passed": true,
+  "dataset": {
+    "dataset_id": "vilegalexpert-dos-fixture",
+    "version": "1.0.0",
+    "description": "Sanitized conformance fixture covering all 8 benchmark axes.",
+    "total_cases": 100,
+    "by_suite": { "vilegalexpert": 70, "adversarial": 30 },
+    "by_category": { "temporal_2025_2026": 15, "fabricated_citation": 15 },
+    "by_domain": { "tax": 40, "labor": 30, "enterprise": 30 }
+  },
+  "axes": [
+    {
+      "axis": "retrieval",
+      "label": "Retrieval",
+      "candidates_scope": "Vector-only vs Hybrid (FTS + Vector) vs Hybrid + GraphRAG vs Agentic Multi-Hop",
+      "primary_metrics": ["Recall@10", "MRR", "Multi-hop accuracy", "p95 latency", "Token cost"],
+      "case_count": 100,
+      "winner_candidate_id": "hybrid-graphrag",
+      "candidates": [
+        {
+          "rank": 1,
+          "candidate_id": "hybrid-graphrag",
+          "candidate_name": "Hybrid + GraphRAG",
+          "description": "4-channel hybrid retrieval with temporal graph reranking.",
+          "config_summary": { "top_k": 10, "graph_hops": 2 },
+          "composite_score": 0.94,
+          "gate_passed": true,
+          "gate_failures": [],
+          "metrics": {
+            "total_cases": 100,
+            "recall_at_10": 0.96,
+            "mrr": 0.91,
+            "ndcg_at_10": 0.93,
+            "multi_hop_accuracy": 0.92,
+            "citation_existence_accuracy": 0.98,
+            "temporal_validity_accuracy_2025_2026": 0.97,
+            "abstention_rate": 1.0,
+            "false_abstention_rate": 0.01,
+            "mean_latency_ms": 145.2,
+            "p95_latency_ms": 280.5,
+            "total_token_cost_usd": 0.12,
+            "mean_token_cost_usd": 0.0012,
+            "axis_metrics": { "recall_at_10": 0.96 }
+          }
+        }
+      ]
+    },
+    {
+      "axis": "graph_storage",
+      "label": "Graph Storage",
+      "candidates_scope": "PostgreSQL Recursive CTE + GiST daterange vs Neo4j",
+      "primary_metrics": ["3-hop temporal p95 latency"],
+      "case_count": 100,
+      "winner_candidate_id": null,
+      "candidates": []
+    },
+    {
+      "axis": "document_parsing",
+      "label": "Document Parsing",
+      "candidates_scope": "Deterministic VN AST parser vs Docling vs Hybrid",
+      "primary_metrics": ["Clause boundary F1"],
+      "case_count": 100,
+      "winner_candidate_id": null,
+      "candidates": []
+    },
+    {
+      "axis": "embeddings",
+      "label": "Embeddings",
+      "candidates_scope": "BGE-M3 vs Qwen3-Embedding",
+      "primary_metrics": ["NDCG@10"],
+      "case_count": 100,
+      "winner_candidate_id": null,
+      "candidates": []
+    },
+    {
+      "axis": "chunking",
+      "label": "Chunking",
+      "candidates_scope": "Fixed window vs Article/Clause AST vs Parent-Child",
+      "primary_metrics": ["Citation precision"],
+      "case_count": 100,
+      "winner_candidate_id": null,
+      "candidates": []
+    },
+    {
+      "axis": "legal_wiki",
+      "label": "Legal Wiki",
+      "candidates_scope": "Primary-only vs Wiki-first + primary verification",
+      "primary_metrics": ["Latency reduction", "Token savings"],
+      "case_count": 100,
+      "winner_candidate_id": null,
+      "candidates": []
+    },
+    {
+      "axis": "ai_reasoning",
+      "label": "AI Reasoning",
+      "candidates_scope": "Single-step vs Multi-hop vs Agentic loop",
+      "primary_metrics": ["Exception accuracy", "Abstention rate"],
+      "case_count": 100,
+      "winner_candidate_id": null,
+      "candidates": []
+    },
+    {
+      "axis": "full_text_search",
+      "label": "Full-Text Search",
+      "candidates_scope": "PostgreSQL FTS + unaccent/trigram vs OpenSearch",
+      "primary_metrics": ["Diacritic/non-diacritic precision", "p95 latency"],
+      "case_count": 100,
+      "winner_candidate_id": null,
+      "candidates": []
+    }
+  ]
+}
