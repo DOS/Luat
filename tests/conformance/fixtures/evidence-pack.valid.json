@@ -1,0 +1,39 @@
+{
+  "query_as_of_date": "2025-12-31",
+  "answer_mode": "knowledge",
+  "confidence": "high",
+  "evidence": [
+    {
+      "node_uri": "vn/nd/2020/123-nd-cp/art-10/cl-2",
+      "version_id": "01950000-0000-7000-8000-000000000001",
+      "doc_number": "123/2020/ND-CP",
+      "quality_tier": "gold",
+      "effectiveness_at_date": "effective",
+      "valid_range": ["2022-07-01", "2026-07-01"],
+      "excerpt": "Ký hiệu mẫu số hóa đơn, ký hiệu hóa đơn, số hóa đơn theo quy định tại Điều 10.",
+      "official_url": "https://vanban.chinhphu.vn/default.aspx?pageid=27160&docid=201371",
+      "related_modifications": [
+        {
+          "relation_type": "replaced_by",
+          "target_doc": "254/2026/ND-CP",
+          "target_uri": "vn/nd/2026/254-nd-cp",
+          "effective_from": "2026-07-01"
+        }
+      ]
+    }
+  ],
+  "wiki_context": [
+    {
+      "page_id": "01950000-0000-7000-8000-000000000099",
+      "slug": "hoa-don-dien-tu-nd-123",
+      "title": "Hóa đơn điện tử theo Nghị định 123/2020/NĐ-CP",
+      "as_of_date": "2025-12-31",
+      "verification_status": "verified",
+      "summary_excerpt": "Tổng hợp nội dung bắt buộc trên hóa đơn điện tử có hiệu lực giai đoạn 2022-2026.",
+      "source_version_ids": ["01950000-0000-7000-8000-000000000001"]
+    }
+  ],
+  "warnings": [
+    "Document 123/2020/ND-CP expired on 2026-07-01; valid for requested 2025 period."
+  ]
+}

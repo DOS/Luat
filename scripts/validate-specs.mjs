@@ -231,7 +231,8 @@ const FORBIDDEN_CODE_PATTERNS = [
   { regex: /CREATE\s+TABLE/i, label: "CREATE TABLE (DB schema DDL)" },
   { regex: /AGPL-3\.0/i, label: "AGPL-3.0 reference in code" },
 ];
-const CODE_DIRS = ["sdks/", "mcp/", "specs/"];
+const CODE_DIRS = ["sdks/", "mcp/", "specs/", "examples/"];
+const SECRET_SCAN_DIRS = ["sdks/", "mcp/", "specs/", "examples/", "docs/"];
 
 function walk(dir) {
   for (const entry of readdirSync(dir)) {
@@ -257,6 +258,9 @@ function walk(dir) {
           `Boundary violation in ${rel}: found ${label}`
         );
       }
+    }
+    if (SECRET_SCAN_DIRS.some((prefix) => rel.startsWith(prefix))) {
+      const content = readFileSync(full, "utf8");
       assert(
         !/dos_sk_[A-Za-z0-9]{20,}/.test(content),
         `Secret hygiene violation in ${rel}: looks like a real dos_sk_ API key`

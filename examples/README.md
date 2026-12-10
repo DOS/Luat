@@ -1,0 +1,35 @@
+# Runnable Examples (`DOS/Luat`)
+
+Self-contained TypeScript (`@dos/law-sdk`) and Python (`dos-law-sdk`) examples targeting **[https://law.dos.ai](https://law.dos.ai)**.
+
+> **Security:** Never hardcode real `dos_sk_...` API keys or webhook secrets in source code. Always pass them through environment variables (`DOS_API_KEY`, `DOS_LEGAL_WEBHOOK_SECRET`).
+
+## TypeScript Examples (`examples/typescript/`)
+
+Build `@dos/law-sdk` once first:
+
+```bash
+cd sdks/typescript && pnpm install && pnpm run build && cd ../..
+```
+
+| Example | Description | Run Command (Node 22.7.0+) |
+|---|---|---|
+| [`search-and-effectiveness.ts`](./typescript/search-and-effectiveness.ts) | REST v1 search, point-in-time effectiveness (`2025-12-31` vs `2026-07-01`), citation verification, and compliance obligations | `DOS_API_KEY="dos_sk_..." node --experimental-strip-types examples/typescript/search-and-effectiveness.ts` |
+| [`mcp-agent-tool-call.ts`](./typescript/mcp-agent-tool-call.ts) | Streamable HTTP `MCP 2025-03-26` `initialize`, `listTools`, and tool calls | `DOS_API_KEY="dos_sk_..." node --experimental-strip-types examples/typescript/mcp-agent-tool-call.ts` |
+| [`webhook-receiver.ts`](./typescript/webhook-receiver.ts) | Zero-dep `node:http` Legal Watch webhook receiver with constant-time HMAC-SHA256 verification, ±5-min replay protection, 1 MiB cap, and idempotent `delivery_id` deduplication | `DOS_LEGAL_WEBHOOK_SECRET="whsec_..." node --experimental-strip-types examples/typescript/webhook-receiver.ts` |
+
+## Python Examples (`examples/python/`)
+
+| Example | Description | Run Command (Python 3.11+) |
+|---|---|---|
+| [`search_and_effectiveness.py`](./python/search_and_effectiveness.py) | REST v1 search, point-in-time effectiveness, citation verification, and compliance obligations | `DOS_API_KEY="dos_sk_..." PYTHONPATH=sdks/python/src python3 examples/python/search_and_effectiveness.py` |
+| [`mcp_agent_tool_call.py`](./python/mcp_agent_tool_call.py) | Streamable HTTP `MCP 2025-03-26` `initialize`, `list_tools`, and tool calls | `DOS_API_KEY="dos_sk_..." PYTHONPATH=sdks/python/src python3 examples/python/mcp_agent_tool_call.py` |
+| [`webhook_receiver.py`](./python/webhook_receiver.py) | Zero-dep Python `http.server` Legal Watch webhook receiver with HMAC-SHA256 verification & idempotency | `DOS_LEGAL_WEBHOOK_SECRET="whsec_..." PYTHONPATH=sdks/python/src python3 examples/python/webhook_receiver.py` |
+
+## Offline Conformance & Cross-SDK Interop Verification
+
+Run the offline conformance suite (validates JSON Schema fixtures + byte-identical TS ↔ Python HMAC-SHA256 signing & verification + webhook receiver behavior with zero network calls):
+
+```bash
+node scripts/run-conformance.mjs
+```
