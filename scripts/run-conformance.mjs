@@ -129,17 +129,40 @@ for (const ev of whFixtures) {
 }
 assert(seenTypes.size === 5, `Expected all 5 webhook event types in fixture, found ${seenTypes.size}`);
 
-// 3. Validate PublicBenchmarkReport fixture (all 8 axes)
+// 3. Validate PublicBenchmarkReport fixture (all 8 axes + nested dataset/candidate/metrics)
 const bmSchema = readJson("specs/benchmark-report.schema.json");
 const bmFixture = readJson("tests/conformance/fixtures/benchmark-report.valid.json");
+for (const req of bmSchema.required) {
+  assert(req in bmFixture, `Benchmark fixture missing required field: ${req}`);
+}
+for (const key of Object.keys(bmFixture)) {
+  assert(key in bmSchema.properties, `Benchmark fixture unexpected field: ${key}`);
+}
 assert(bmFixture.schema_version === "1.0.0", "Benchmark fixture schema_version must be 1.0.0");
 assert(bmFixture.sanitized_for_public_release === true, "Benchmark fixture sanitized_for_public_release must be true");
+assert(typeof bmFixture.overall_gate_passed === "boolean", "Benchmark fixture overall_gate_passed must be boolean");
+for (const req of bmSchema.properties.dataset.required) {
+  assert(req in bmFixture.dataset, `Benchmark fixture dataset missing: ${req}`);
+}
 const expectedAxes = bmSchema.$defs.BenchmarkAxis.enum;
 const fixtureAxes = bmFixture.axes.map((a) => a.axis);
 assert(
   JSON.stringify(fixtureAxes) === JSON.stringify(expectedAxes),
   `Benchmark fixture axes mismatch: ${JSON.stringify(fixtureAxes)}`
 );
+for (const axis of bmFixture.axes) {
+  for (const req of bmSchema.$defs.PublicAxisReport.required) {
+    assert(req in axis, `Benchmark axis ${axis.axis} missing: ${req}`);
+  }
+  for (const cand of axis.candidates) {
+    for (const req of bmSchema.$defs.PublicCandidateReport.required) {
+      assert(req in cand, `Benchmark candidate ${cand.candidate_id} missing: ${req}`);
+    }
+    for (const req of bmSchema.$defs.PublicCandidateReport.properties.metrics.required) {
+      assert(req in cand.metrics, `Benchmark candidate ${cand.candidate_id} metrics missing: ${req}`);
+    }
+  }
+}
 
 // 4. Cross-SDK TS <-> Python HMAC-SHA256 interoperability + Python webhook receiver test
 const vectors = readJson("tests/conformance/fixtures/hmac-vectors.json");

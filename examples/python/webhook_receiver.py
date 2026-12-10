@@ -65,12 +65,25 @@ def make_http_handler(secret: str) -> type[BaseHTTPRequestHandler]:
 
     class WebhookHandler(BaseHTTPRequestHandler):
         def do_POST(self) -> None:  # noqa: N802
-            content_length = int(self.headers.get("Content-Length", "0"))
+            raw_len = self.headers.get("Content-Length")
+            if raw_len is None or not raw_len.strip().isdigit():
+                self._send_json(400, {"error": "invalid_content_length"})
+                return
+            content_length = int(raw_len.strip())
+            if content_length < 0:
+                self._send_json(400, {"error": "invalid_content_length"})
+                return
             if content_length > MAX_BODY_BYTES:
                 self._send_json(413, {"error": "payload_too_large"})
                 return
             raw_body = self.rfile.read(content_length)
-            header_map = {k: v for k, v in self.headers.items()}
+
+            # Preserve duplicate security headers so verify_webhook_signature can reject them.
+            header_map: dict[str, str | list[str]] = {}
+            for key in set(self.headers.keys()):
+                values = self.headers.get_all(key) or []
+                header_map[key] = values[0] if len(values) == 1 else list(values)
+
             status, payload = handle_webhook_request(
                 secret=secret,
                 raw_body=raw_body,

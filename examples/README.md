@@ -12,7 +12,7 @@ Build `@dos/law-sdk` once first:
 cd sdks/typescript && pnpm install && pnpm run build && cd ../..
 ```
 
-| Example | Description | Run Command (Node 22+) |
+| Example | Description | Run Command (Node 22.7.0+) |
 |---|---|---|
 | [`search-and-effectiveness.ts`](./typescript/search-and-effectiveness.ts) | REST v1 search, point-in-time effectiveness (`2025-12-31` vs `2026-07-01`), citation verification, and compliance obligations | `DOS_API_KEY="dos_sk_..." node --experimental-strip-types examples/typescript/search-and-effectiveness.ts` |
 | [`mcp-agent-tool-call.ts`](./typescript/mcp-agent-tool-call.ts) | Streamable HTTP `MCP 2025-03-26` `initialize`, `listTools`, and tool calls | `DOS_API_KEY="dos_sk_..." node --experimental-strip-types examples/typescript/mcp-agent-tool-call.ts` |
