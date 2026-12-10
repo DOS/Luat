@@ -1,0 +1,126 @@
+# DOS Legal Open Ecosystem (`DOS/Luat`)
+
+[![License](https://img.shields.io/badge/License-Apache_2.0-blue.svg)](./LICENSE)
+[![MCP Protocol](https://img.shields.io/badge/MCP-2025--03--26-0a7ea4.svg)](./mcp/README.md)
+
+**Closed-Core, Open-Ecosystem Vietnamese Legal Intelligence Infrastructure for Humans & AI Agents.**
+
+- **For Humans — [Luat.app](https://luat.app)** (*Powered by DOS*): Free Vietnamese legal search portal with structured articles, amendment/repeal timelines, version diffs, official source links, and practitioner feedback.
+- **For Developers & AI Agents — [law.dos.ai](https://law.dos.ai)**: Versioned REST API (OpenAPI v1), Streamable HTTP MCP Server (`MCP 2025-03-26`, 11 structured tools), and HMAC-SHA256 signed Legal Watch webhooks.
+
+> **Pre-`v0.1.0` Notice:** The OpenAPI v1 draft and JSON schemas in this repository align with the canonical DOS Legal Core V3 architecture. Exact v1 contract schemas will be synchronized with the proprietary contract package (`packages/luat-contracts`) before tagging `v0.1.0`.
+
+---
+
+## Architecture Boundary: Closed Core + Open Ecosystem
+
+`DOS/Luat` (`Apache-2.0`) is the **thin public Open Ecosystem repository**. All proprietary core processing engines, verified Gold data operations, `luat.app` web application, and `law.dos.ai` commercial gateway run privately in `DOS/DOS.AI`.
+
+| Layer | Location | License |
+|---|---|---|
+| Thin TypeScript (`@dos/law-sdk`) & Python (`dos-law-sdk`) SDKs | `DOS/Luat` (`sdks/`) | `Apache-2.0` |
+| MCP Client Connectors & Config Templates (Claude Desktop, Cursor, Antigravity, DOSClaw) | `DOS/Luat` (`mcp/`) | `Apache-2.0` |
+| Public OpenAPI v1 & 11-Tool MCP Documentation | `DOS/Luat` (`docs/`) | `Apache-2.0` |
+| Canonical ELI/AKN URI, `EvidencePack`, Legal Ontology & Webhook Specs | `DOS/Luat` (`specs/`) | `Apache-2.0` |
+| Public Vietnamese Legal AI Benchmark Methodology & Scoreboards | `DOS/Luat` (`benchmarks/`) | `Apache-2.0` |
+| Legal Corpus Pipeline, Bitemporal Graph, Hybrid GraphRAG, Legal Wiki, Compliance Rules, `luat.app`, `law.dos.ai` Gateway | `DOS/DOS.AI` (Private) | Proprietary |
+
+---
+
+## Repository Map
+
+```text
+.
+├── docs/                  # Quickstart, authentication, 11-tool MCP docs, OpenAPI v1 draft
+├── specs/                 # Canonical URI grammar, EvidencePack & Webhook JSON Schemas, Legal Ontology
+├── mcp/                   # MCP 2025-03-26 tool manifest + configs for Claude Desktop, Cursor, Antigravity, DOSClaw
+├── sdks/
+│   ├── typescript/        # @dos/law-sdk (zero-dep Node 20+ REST + MCP + HMAC webhook verifier)
+│   └── python/            # dos-law-sdk (zero-dep Python 3.11+ REST + MCP + HMAC webhook verifier)
+├── benchmarks/            # 8-axis Vietnamese Legal AI Benchmark methodology & scoreboards
+└── scripts/               # Spec, manifest, and repository boundary hygiene validators
+```
+
+---
+
+## Quickstart
+
+### 1. Connect via MCP (`MCP 2025-03-26`)
+
+Point any Streamable HTTP MCP client at `https://law.dos.ai/mcp` with a `dos_sk_...` API key:
+
+```json
+{
+  "mcpServers": {
+    "dos-law": {
+      "type": "http",
+      "url": "https://law.dos.ai/mcp",
+      "headers": {
+        "Authorization": "Bearer ${DOS_API_KEY}"
+      }
+    }
+  }
+}
+```
+
+Ready-to-use templates for Claude Desktop, Cursor, Antigravity, and OpenClaw/DOSClaw are in [`mcp/configs/`](./mcp/configs/). See [`docs/mcp-tools.md`](./docs/mcp-tools.md) for all 11 tools.
+
+### 2. TypeScript SDK (`@dos/law-sdk`)
+
+```ts
+import { DosLawClient, verifyWebhookSignature } from "@dos/law-sdk";
+
+const client = new DosLawClient({ apiKey: process.env.DOS_API_KEY! });
+
+const pack = await client.searchLaws({
+  query: "hóa đơn điện tử khởi tạo từ máy tính tiền",
+  domains: ["tax", "e-invoices"],
+  as_of_date: "2026-01-01",
+  min_tier: "silver",
+  limit: 5,
+});
+
+console.log(pack.confidence, pack.evidence[0]?.node_uri);
+```
+
+### 3. Python SDK (`dos-law-sdk`)
+
+```python
+import os
+from dos_law_sdk import DosLawClient
+
+client = DosLawClient(api_key=os.environ["DOS_API_KEY"])
+
+pack = client.search_laws(
+    query="hóa đơn điện tử khởi tạo từ máy tính tiền",
+    domains=["tax", "e-invoices"],
+    as_of_date="2026-01-01",
+    min_tier="silver",
+    limit=5,
+)
+print(pack["confidence"], pack["evidence"][0]["node_uri"])
+```
+
+### 4. Verify Legal Watch Webhooks (HMAC-SHA256)
+
+Every webhook delivery includes `X-DOS-Legal-Timestamp`, `X-DOS-Legal-Delivery-Id`, and `X-DOS-Legal-Signature: v1=<hex(HMAC-SHA256(secret, "<timestamp>.<raw_body>"))>` with a ±5-minute replay window:
+
+```ts
+import { assertValidWebhookSignature } from "@dos/law-sdk";
+
+const verified = assertValidWebhookSignature({
+  secret: process.env.DOS_LEGAL_WEBHOOK_SECRET!,
+  rawBody, // exact raw request body string or Buffer
+  headers: req.headers,
+});
+```
+
+See [`docs/authentication.md`](./docs/authentication.md) for full details.
+
+---
+
+## Licensing & Open Data Attribution
+
+- **Software, SDKs, Specs & Documentation in `DOS/Luat`:** Licensed under the [Apache License, Version 2.0](./LICENSE).
+- **Official Vietnamese Normative Legal Texts:** Under Clause 2, Article 15 of the Vietnam Intellectual Property Law, official normative legal documents (*văn bản quy phạm pháp luật*) are excluded from copyright protection.
+- **Bootstrap Open Dataset Attribution (Separate from Software License):** The underlying legal data pipeline incorporates open-licensed bootstrap metadata/corpus from [`th1nhng0/vietnamese-legal-documents`](https://huggingface.co/datasets/th1nhng0/vietnamese-legal-documents), licensed under **CC BY 4.0**. Dataset licensing is strictly separate from the `Apache-2.0` license of this repository; no corpus dumps are stored in `DOS/Luat`.

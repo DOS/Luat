@@ -1,0 +1,35 @@
+# Dependencies & build artifacts
+node_modules/
+dist/
+dist-test/
+*.tsbuildinfo
+
+# Python
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+
+# OS & Editor
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+
+# Environment & Secrets (NEVER commit secrets)
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+
+# Corpus & database dumps (NEVER commit corpus dumps to DOS/Luat)
+*.parquet
+*.sql
+*.dump
+*.sqlite
+*.db
