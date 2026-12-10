@@ -1,7 +1,7 @@
-# EvidencePack Specification
+# EvidencePack & Error Envelope Specification
 
 > **JSON Schema:** [`evidence-pack.schema.json`](./evidence-pack.schema.json)
-> **Status:** `v0.1.0-draft` (Public Open Ecosystem Specification, `Apache-2.0`).
+> **Status:** `v1.0.0` (Synced with `packages/luat-contracts`, `Apache-2.0`).
 
 Every retrieval and verification response from `https://law.dos.ai` (both REST v1 and `MCP 2025-03-26`) returns a structured **`EvidencePack`** instead of ungrounded walls of text.
 
@@ -26,12 +26,23 @@ Every retrieval and verification response from `https://law.dos.ai` (both REST v
         {
           "relation_type": "replaced_by",
           "target_doc": "254/2026/ND-CP",
+          "target_uri": "vn/nd/2026/254-nd-cp",
           "effective_from": "2026-07-01"
         }
       ]
     }
   ],
-  "wiki_context": [],
+  "wiki_context": [
+    {
+      "page_id": "01950000-0000-7000-8000-000000000099",
+      "slug": "hoa-don-dien-tu",
+      "title": "Hóa đơn điện tử theo NĐ 123/2020/NĐ-CP",
+      "as_of_date": "2025-12-31",
+      "verification_status": "verified",
+      "summary_excerpt": "Quy định nội dung hóa đơn điện tử...",
+      "source_version_ids": ["01950000-0000-7000-8000-000000000001"]
+    }
+  ],
   "warnings": [
     "Document 123/2020/ND-CP expired on 2026-07-01; valid for requested 2025 period."
   ]
@@ -45,15 +56,22 @@ DOS Legal Core enforces a strict separation between exploratory research and hig
 | Dimension | `knowledge` Mode (Q&A, Research) | `execution` Mode (Tax Calc, Filing, Contract Actions) |
 |---|---|---|
 | **Allowed Corpus** | `gold` (priority) + `silver` (flagged with verification badge) | **`gold` + `human_approved` Deterministic Rules ONLY** |
-| **Derived Legal Wiki** | Allowed (always links back to immutable `version_id`) | Discovery only; calculations MUST run verified deterministic rules |
+| **Derived Legal Wiki** | Allowed (always grounded to `source_version_ids`) | Discovery only; calculations MUST run verified deterministic rules |
 | **Uncertainty (`insufficient_evidence`)** | Warn user, surface conflicting/expiring versions, link official URLs | **Fail-closed:** halt automated execution and escalate to human review |
 
-## Field Semantics
+## Canonical Error Envelope (`LawApiError`)
 
-- `query_as_of_date`: The point-in-time date (`YYYY-MM-DD`) used to evaluate temporal effectiveness.
-- `confidence`:
-  - `high`: Grounded in verified primary provisions matching the requested date.
-  - `medium`: Grounded in `silver` provisions or contains unresolved transitional nuances (check `warnings`).
-  - `insufficient_evidence`: No authoritative provision supports the query; agents MUST abstain rather than fabricate citations.
-- `valid_range`: Half-open interval `[effective_from, effective_to)`. A `null` upper bound means no scheduled expiration is recorded.
-- `warnings`: Human- and agent-readable notices regarding expiration dates, Silver-tier verification disclaimers, or stale wiki entries.
+All non-2xx REST responses return `{ "error": { "code": "...", "message": "...", "request_id"?: "..." } }` using one of the 12 canonical error codes:
+
+- `INVALID_URI`
+- `INVALID_DATE_RANGE`
+- `NOT_FOUND`
+- `INSUFFICIENT_EVIDENCE`
+- `EXECUTION_GATE_BLOCKED`
+- `UNAUTHORIZED`
+- `FORBIDDEN_REVIEWER_ROLE`
+- `SSRF_BLOCKED`
+- `WEBHOOK_REPLAY_EXPIRED`
+- `WEBHOOK_SIGNATURE_INVALID`
+- `RATE_LIMITED`
+- `INTERNAL_ERROR`

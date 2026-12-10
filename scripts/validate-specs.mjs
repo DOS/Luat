@@ -18,7 +18,7 @@ function readJson(relPath) {
   return JSON.parse(raw);
 }
 
-// 1. Validate specs/*.schema.json
+// 1. Validate specs/evidence-pack.schema.json
 const evidenceSchema = readJson("specs/evidence-pack.schema.json");
 assert(
   evidenceSchema.$schema?.includes("2020-12"),
@@ -38,24 +38,74 @@ for (const req of [
     `specs/evidence-pack.schema.json missing required field: ${req}`
   );
 }
+assert(
+  "target_uri" in (evidenceSchema.$defs?.RelatedModification?.properties ?? {}),
+  "specs/evidence-pack.schema.json RelatedModification must use target_uri"
+);
+const wikiProps = evidenceSchema.$defs?.WikiContextItem?.properties ?? {};
+assert(
+  "summary_excerpt" in wikiProps && "source_version_ids" in wikiProps,
+  "specs/evidence-pack.schema.json WikiContextItem must use summary_excerpt & source_version_ids"
+);
+assert(
+  Array.isArray(evidenceSchema.$defs?.LawErrorCode?.enum) &&
+    evidenceSchema.$defs.LawErrorCode.enum.length === 12,
+  "specs/evidence-pack.schema.json must define all 12 LawErrorCode values"
+);
 
+// 2. Validate specs/webhook-events.schema.json (flat discriminated union)
 const webhookSchema = readJson("specs/webhook-events.schema.json");
-const expectedEvents = [
+assert(
+  Array.isArray(webhookSchema.oneOf) && webhookSchema.oneOf.length === 2,
+  "specs/webhook-events.schema.json must be a flat oneOf discriminated union"
+);
+const obligationConst =
+  webhookSchema.$defs?.ObligationImpactedWebhookEvent?.properties?.event_type
+    ?.const;
+const standardEvents =
+  webhookSchema.$defs?.StandardLegalWebhookEvent?.properties?.event_type
+    ?.enum ?? [];
+const allWebhookEvents = [obligationConst, ...standardEvents].filter(Boolean);
+for (const ev of [
   "legal.document.published",
   "legal.document.amended",
   "legal.document.repealed",
   "legal.wiki.stale",
   "legal.obligation.impacted",
-];
-const actualEvents = webhookSchema?.properties?.event_type?.enum ?? [];
-for (const ev of expectedEvents) {
+]) {
   assert(
-    actualEvents.includes(ev),
+    allWebhookEvents.includes(ev),
     `specs/webhook-events.schema.json missing event_type: ${ev}`
   );
 }
 
-// 2. Validate mcp/tools.json
+// 3. Validate specs/benchmark-report.schema.json
+const benchmarkSchema = readJson("specs/benchmark-report.schema.json");
+assert(
+  benchmarkSchema.properties?.schema_version?.const === "1.0.0",
+  "specs/benchmark-report.schema.json schema_version must be 1.0.0"
+);
+assert(
+  benchmarkSchema.properties?.sanitized_for_public_release?.const === true,
+  "specs/benchmark-report.schema.json sanitized_for_public_release must be true"
+);
+const expectedAxes = [
+  "retrieval",
+  "graph_storage",
+  "document_parsing",
+  "embeddings",
+  "chunking",
+  "legal_wiki",
+  "ai_reasoning",
+  "full_text_search",
+];
+assert(
+  JSON.stringify(benchmarkSchema.$defs?.BenchmarkAxis?.enum) ===
+    JSON.stringify(expectedAxes),
+  "specs/benchmark-report.schema.json must define exact 8 BenchmarkAxis values"
+);
+
+// 4. Validate mcp/tools.json
 const mcpManifest = readJson("mcp/tools.json");
 assert(
   mcpManifest.protocolVersion === "2025-03-26",
@@ -88,6 +138,16 @@ assert(
   JSON.stringify(toolNames) === JSON.stringify(expectedTools),
   `mcp/tools.json tool names mismatch: ${JSON.stringify(toolNames)}`
 );
+for (const tool of mcpManifest.tools ?? []) {
+  assert(
+    tool.inputSchema && typeof tool.inputSchema === "object",
+    `mcp/tools.json tool ${tool.name} missing inputSchema`
+  );
+  assert(
+    tool.outputSchema && typeof tool.outputSchema === "object",
+    `mcp/tools.json tool ${tool.name} missing outputSchema`
+  );
+}
 
 const subscribeTool = (mcpManifest.tools ?? []).find(
   (t) => t.name === "subscribe_changes"
@@ -104,7 +164,7 @@ for (const prop of ["domains", "doc_uris", "entity_profile_id", "webhook_url"]) 
   );
 }
 
-// 3. Validate mcp/configs/*.json
+// 5. Validate mcp/configs/*.json
 const configDir = join(ROOT, "mcp/configs");
 const configFiles = readdirSync(configDir).filter((f) => f.endsWith(".json"));
 assert(
@@ -125,38 +185,38 @@ for (const file of configFiles) {
   );
 }
 
-// 4. Validate docs/openapi-v1.yaml basic contract structure
+// 6. Validate docs/openapi-v1.yaml canonical structure
 const openapi = readFileSync(join(ROOT, "docs/openapi-v1.yaml"), "utf8");
 assert(
   openapi.includes("openapi: 3.1.0"),
   "docs/openapi-v1.yaml must declare openapi: 3.1.0"
 );
 assert(
-  openapi.includes("url: https://law.dos.ai"),
-  "docs/openapi-v1.yaml must declare server https://law.dos.ai"
+  openapi.includes("url: https://law.dos.ai/v1"),
+  "docs/openapi-v1.yaml must declare server https://law.dos.ai/v1"
 );
 assert(
-  openapi.includes("EvidencePack:"),
-  "docs/openapi-v1.yaml must define EvidencePack schema"
+  openapi.includes("EvidencePack:") && openapi.includes("LawApiError:"),
+  "docs/openapi-v1.yaml must define EvidencePack and LawApiError schemas"
 );
 const expectedPaths = [
-  "/v1/laws/search:",
-  "/v1/articles/{node_uri}:",
-  "/v1/laws/{doc_uri}/as-of:",
-  "/v1/effectiveness:",
-  "/v1/versions/compare:",
-  "/v1/laws/{doc_uri}/relations:",
-  "/v1/changes/recent:",
-  "/v1/wiki/topics:",
-  "/v1/citations/verify:",
-  "/v1/obligations/check:",
-  "/v1/watch/subscriptions:",
+  "/laws/search:",
+  "/articles/{node_uri}:",
+  "/laws/{doc_uri}/as-of:",
+  "/laws/effectiveness:",
+  "/versions/compare:",
+  "/laws/{doc_uri}/relations:",
+  "/changes/recent:",
+  "/wiki/topics:",
+  "/citations/verify:",
+  "/compliance/obligations:",
+  "/watch/subscriptions:",
 ];
 for (const p of expectedPaths) {
   assert(openapi.includes(p), `docs/openapi-v1.yaml missing path ${p}`);
 }
 
-// 5. Repository Boundary & Hygiene Guard (Closed Core + Open Ecosystem)
+// 7. Repository Boundary & Hygiene Guard (Closed Core + Open Ecosystem)
 const SKIP_DIRS = new Set([
   ".git",
   "node_modules",
@@ -215,5 +275,5 @@ if (errors.length > 0) {
 }
 
 console.log(
-  "All specs, 11-tool MCP manifest, configs, OpenAPI v1 draft, and Closed-Core boundary checks PASSED."
+  "All canonical specs, benchmark schema, 11-tool MCP manifest, configs, OpenAPI v1, and Closed-Core boundary checks PASSED."
 );

@@ -7,6 +7,7 @@ import type {
   CompareVersionsResponse,
   EvidencePack,
   GetArticleParams,
+  GetArticleResponse,
   GetLawAsOfParams,
   GetRecentChangesParams,
   GetRecentChangesResponse,
@@ -15,6 +16,7 @@ import type {
   GetWikiTopicParams,
   GetWikiTopicResponse,
   LawAsOfResponse,
+  LawErrorCode,
   SearchLawsParams,
   SubscribeChangesParams,
   SubscribeChangesResponse,
@@ -31,7 +33,7 @@ export interface DosLawClientOptions {
 
 export class DosLawApiError extends Error {
   readonly status: number;
-  readonly code?: string;
+  readonly code?: LawErrorCode | string;
   readonly requestId?: string;
   readonly body: unknown;
 
@@ -39,7 +41,7 @@ export class DosLawApiError extends Error {
     message: string,
     status: number,
     body: unknown,
-    code?: string,
+    code?: LawErrorCode | string,
     requestId?: string
   ) {
     super(message);
@@ -118,7 +120,15 @@ export class DosLawClient {
       if (!response.ok) {
         const errObj =
           parsed && typeof parsed === "object" && "error" in parsed
-            ? (parsed as { error?: { code?: string; message?: string; request_id?: string } }).error
+            ? (
+                parsed as {
+                  error?: {
+                    code?: LawErrorCode | string;
+                    message?: string;
+                    request_id?: string;
+                  };
+                }
+              ).error
             : undefined;
         throw new DosLawApiError(
           errObj?.message ?? `HTTP ${response.status} from ${path}`,
@@ -139,8 +149,8 @@ export class DosLawClient {
     return this.request<EvidencePack>("POST", "/v1/laws/search", { body: params });
   }
 
-  async getArticle(params: GetArticleParams): Promise<EvidencePack> {
-    return this.request<EvidencePack>(
+  async getArticle(params: GetArticleParams): Promise<GetArticleResponse> {
+    return this.request<GetArticleResponse>(
       "GET",
       `/v1/articles/${encodeURIComponent(params.node_uri)}`,
       { query: { as_of_date: params.as_of_date } }
@@ -158,12 +168,11 @@ export class DosLawClient {
   async checkEffectiveness(
     params: CheckEffectivenessParams
   ): Promise<CheckEffectivenessResponse> {
-    return this.request<CheckEffectivenessResponse>("GET", "/v1/effectiveness", {
-      query: {
-        uri: params.doc_uri_or_node_uri,
-        as_of_date: params.as_of_date,
-      },
-    });
+    return this.request<CheckEffectivenessResponse>(
+      "POST",
+      "/v1/laws/effectiveness",
+      { body: params }
+    );
   }
 
   async compareVersions(
@@ -227,7 +236,7 @@ export class DosLawClient {
   ): Promise<CheckObligationsResponse> {
     return this.request<CheckObligationsResponse>(
       "POST",
-      "/v1/obligations/check",
+      "/v1/compliance/obligations",
       { body: params }
     );
   }

@@ -1,67 +1,46 @@
-# DOS Legal Public API v1 (OpenAPI 3.1.0 Draft)
-# Pre-v0.1.0 Notice: Aligned with LAW_MASTER_BLUEPRINT.md. Exact v1 schemas will
-# sync with DOS/DOS.AI#9826 (packages/luat-contracts) before tagging v0.1.0.
+# DOS Legal Public API v1 (OpenAPI 3.1.0)
+# Synced with packages/luat-contracts (DOS/DOS.AI#9826, commit c1e46f68).
+# Read-route paths will be verified against apps/luat-api (#9860) before tagging v0.1.0.
 openapi: 3.1.0
 info:
-  title: DOS Legal Intelligence API (law.dos.ai)
-  version: 0.1.0-draft
+  title: DOS Legal Core API (law.dos.ai / Luat.app)
+  version: 1.0.0
   description: >-
-    Public REST API v1 for Vietnamese legal search, bitemporal effectiveness
-    verification, version diffs, temporal knowledge graph traversal, derived
-    Legal Wiki, deterministic compliance obligations, and HMAC-signed Legal
-    Watch webhooks.
+    Canonical REST & EvidencePack contract for Vietnamese bitemporal legal
+    intelligence (paired with Streamable HTTP MCP 2025-03-26).
   license:
     name: Apache-2.0
     url: https://www.apache.org/licenses/LICENSE-2.0.html
 servers:
-  - url: https://law.dos.ai
-    description: Production commercial API & MCP gateway
+  - url: https://law.dos.ai/v1
+    description: Production commercial API gateway
 security:
   - BearerAuth: []
 
 paths:
-  /v1/laws/search:
+  /laws/search:
     post:
       operationId: searchLaws
-      summary: Hybrid search across Vietnamese legal provisions
+      summary: Hybrid bitemporal Vietnamese legal search
       requestBody:
         required: true
         content:
           application/json:
             schema:
-              type: object
-              required: [query]
-              properties:
-                query:
-                  type: string
-                  minLength: 1
-                domains:
-                  type: array
-                  items:
-                    type: string
-                as_of_date:
-                  type: string
-                  format: date
-                min_tier:
-                  type: string
-                  enum: [bronze, silver, gold]
-                  default: silver
-                limit:
-                  type: integer
-                  minimum: 1
-                  maximum: 50
-                  default: 10
+              $ref: "#/components/schemas/SearchLawsRequest"
       responses:
         "200":
-          description: Grounded EvidencePack search results
+          description: Canonical EvidencePack response
           content:
             application/json:
               schema:
                 $ref: "#/components/schemas/EvidencePack"
+        "400":
+          $ref: "#/components/responses/ApiError"
         "401":
-          $ref: "#/components/responses/Unauthorized"
+          $ref: "#/components/responses/ApiError"
 
-  /v1/articles/{node_uri}:
+  /articles/{node_uri}:
     get:
       operationId: getArticle
       summary: Fetch exact clause/article by Canonical URI
@@ -84,11 +63,11 @@ paths:
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/EvidencePack"
+                $ref: "#/components/schemas/GetArticleResponse"
         "404":
-          $ref: "#/components/responses/NotFound"
+          $ref: "#/components/responses/ApiError"
 
-  /v1/laws/{doc_uri}/as-of:
+  /laws/{doc_uri}/as-of:
     get:
       operationId: getLawAsOf
       summary: Reconstruct point-in-time consolidated document view
@@ -110,66 +89,27 @@ paths:
           content:
             application/json:
               schema:
-                type: object
-                required: [doc_uri, as_of_date, consolidation_type, content_markdown]
-                properties:
-                  doc_uri:
-                    type: string
-                  as_of_date:
-                    type: string
-                    format: date
-                  consolidation_type:
-                    type: string
-                    enum: [synthesized, official_consolidated]
-                  disclaimer:
-                    type: string
-                  content_markdown:
-                    type: string
-                  evidence_pack:
-                    $ref: "#/components/schemas/EvidencePack"
+                $ref: "#/components/schemas/GetLawAsOfResponse"
 
-  /v1/effectiveness:
-    get:
+  /laws/effectiveness:
+    post:
       operationId: checkEffectiveness
-      summary: Deterministic temporal and relation validity check
-      parameters:
-        - name: uri
-          in: query
-          required: true
-          description: Canonical doc_uri or node_uri
-          schema:
-            type: string
-        - name: as_of_date
-          in: query
-          required: true
-          schema:
-            type: string
-            format: date
+      summary: Deterministic point-in-time legal effectiveness check
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CheckEffectivenessRequest"
       responses:
         "200":
-          description: Effectiveness determination
+          description: Effectiveness verdict
           content:
             application/json:
               schema:
-                type: object
-                required: [uri, as_of_date, effectiveness_at_date]
-                properties:
-                  uri:
-                    type: string
-                  as_of_date:
-                    type: string
-                    format: date
-                  effectiveness_at_date:
-                    type: string
-                    enum: [effective, amended, expired, not_yet_effective]
-                  valid_range:
-                    type: array
-                    items:
-                      type: [string, "null"]
-                  evidence_pack:
-                    $ref: "#/components/schemas/EvidencePack"
+                $ref: "#/components/schemas/CheckEffectivenessResponse"
 
-  /v1/versions/compare:
+  /versions/compare:
     get:
       operationId: compareVersions
       summary: Structured clause-level diff between two legal dates
@@ -197,32 +137,12 @@ paths:
           content:
             application/json:
               schema:
-                type: object
-                required: [node_uri, date_a, date_b, changed, hunks]
-                properties:
-                  node_uri:
-                    type: string
-                  date_a:
-                    type: string
-                    format: date
-                  date_b:
-                    type: string
-                    format: date
-                  version_id_a:
-                    type: [string, "null"]
-                  version_id_b:
-                    type: [string, "null"]
-                  changed:
-                    type: boolean
-                  hunks:
-                    type: array
-                    items:
-                      type: object
+                $ref: "#/components/schemas/CompareVersionsResponse"
 
-  /v1/laws/{doc_uri}/relations:
+  /laws/{doc_uri}/relations:
     get:
       operationId: getRelatedLaws
-      summary: Traverse Temporal Knowledge Graph relations
+      summary: Recursive PostgreSQL temporal knowledge graph traversal
       parameters:
         - name: doc_uri
           in: path
@@ -249,22 +169,12 @@ paths:
           content:
             application/json:
               schema:
-                type: object
-                required: [doc_uri, depth, edges]
-                properties:
-                  doc_uri:
-                    type: string
-                  depth:
-                    type: integer
-                  edges:
-                    type: array
-                    items:
-                      type: object
+                $ref: "#/components/schemas/GetRelatedLawsResponse"
 
-  /v1/changes/recent:
+  /changes/recent:
     get:
       operationId: getRecentChanges
-      summary: List newly published, amended, or upcoming legal provisions
+      summary: List newly published, amended, repealed, or upcoming legal provisions
       parameters:
         - name: since_date
           in: query
@@ -289,18 +199,9 @@ paths:
           content:
             application/json:
               schema:
-                type: object
-                required: [since_date, items]
-                properties:
-                  since_date:
-                    type: string
-                    format: date
-                  items:
-                    type: array
-                    items:
-                      type: object
+                $ref: "#/components/schemas/GetRecentChangesResponse"
 
-  /v1/wiki/topics:
+  /wiki/topics:
     get:
       operationId: getWikiTopic
       summary: Fetch derived Legal Wiki synthesis grounded to immutable version_ids
@@ -323,155 +224,66 @@ paths:
           content:
             application/json:
               schema:
-                type: object
-                required: [items]
-                properties:
-                  items:
-                    type: array
-                    items:
-                      $ref: "#/components/schemas/WikiContextItem"
+                $ref: "#/components/schemas/GetWikiTopicResponse"
 
-  /v1/citations/verify:
+  /citations/verify:
     post:
       operationId: verifyCitation
-      summary: Anti-hallucination citation existence and claim-support verifier
+      summary: Anti-hallucination citation verification
       requestBody:
         required: true
         content:
           application/json:
             schema:
-              type: object
-              required: [claim_text, cited_doc_number]
-              properties:
-                claim_text:
-                  type: string
-                cited_doc_number:
-                  type: string
-                cited_article:
-                  type: string
-                as_of_date:
-                  type: string
-                  format: date
+              $ref: "#/components/schemas/VerifyCitationRequest"
       responses:
         "200":
-          description: Citation verification result
+          description: Citation verification verdict with EvidencePack
           content:
             application/json:
               schema:
-                type: object
-                required: [verdict, evidence_pack]
-                properties:
-                  verdict:
-                    type: string
-                    enum:
-                      - supported
-                      - contradicted
-                      - not_effective_on_date
-                      - citation_not_found
-                      - insufficient_evidence
-                  evidence_pack:
-                    $ref: "#/components/schemas/EvidencePack"
+                $ref: "#/components/schemas/VerifyCitationResponse"
 
-  /v1/obligations/check:
+  /compliance/obligations:
     post:
       operationId: checkObligations
-      summary: Evaluate human_approved Compliance Rules for an entity profile and period
+      summary: Query human-approved statutory compliance rules
       requestBody:
         required: true
         content:
           application/json:
             schema:
-              type: object
-              required: [entity_profile, period_ym]
-              properties:
-                entity_profile:
-                  type: object
-                  additionalProperties: true
-                period_ym:
-                  type: string
-                  pattern: "^[0-9]{4}-(0[1-9]|1[0-2])$"
+              $ref: "#/components/schemas/CheckObligationsRequest"
       responses:
         "200":
-          description: Deterministic compliance obligations
+          description: Applicable human-approved obligations
           content:
             application/json:
               schema:
-                type: object
-                required: [period_ym, obligations, evidence_pack]
-                properties:
-                  period_ym:
-                    type: string
-                  obligations:
-                    type: array
-                    items:
-                      type: object
-                  evidence_pack:
-                    $ref: "#/components/schemas/EvidencePack"
+                $ref: "#/components/schemas/CheckObligationsResponse"
 
-  /v1/watch/subscriptions:
+  /watch/subscriptions:
     post:
       operationId: subscribeChanges
-      summary: Register HMAC-signed Legal Watch webhook subscription
+      summary: Create a Legal Watch HMAC-signed webhook subscription
       description: >-
-        Registers a Legal Watch subscription for the authenticated tenant.
-        tenant_org_id is bound exclusively server-side from the verified gateway
-        claim and is never caller-supplied. webhook_url enforces HTTPS-only
+        Registers a Legal Watch subscription for the server-verified authenticated
+        tenant. tenant_org_id is bound exclusively server-side from the verified
+        gateway claim and is never caller-supplied. webhook_url enforces HTTPS-only
         delivery and SSRF egress blocking.
       requestBody:
         required: true
         content:
           application/json:
             schema:
-              type: object
-              required: [domains, webhook_url]
-              additionalProperties: false
-              properties:
-                domains:
-                  type: array
-                  minItems: 1
-                  items:
-                    type: string
-                doc_uris:
-                  type: array
-                  items:
-                    type: string
-                entity_profile_id:
-                  type: string
-                webhook_url:
-                  type: string
-                  format: uri
-                  pattern: "^https://"
+              $ref: "#/components/schemas/SubscribeChangesRequest"
       responses:
         "201":
-          description: Subscription created with one-time HMAC-SHA256 signing_secret
+          description: Created subscription with one-time signing secret
           content:
             application/json:
               schema:
-                type: object
-                required: [subscription_id, signing_secret, domains, webhook_url, status]
-                properties:
-                  subscription_id:
-                    type: string
-                    format: uuid
-                  signing_secret:
-                    type: string
-                    description: Returned once at creation time; store securely and never log.
-                  domains:
-                    type: array
-                    items:
-                      type: string
-                  doc_uris:
-                    type: array
-                    items:
-                      type: string
-                  entity_profile_id:
-                    type: [string, "null"]
-                  webhook_url:
-                    type: string
-                    format: uri
-                  status:
-                    type: string
-                    enum: [active, paused]
+                $ref: "#/components/schemas/SubscribeChangesResponse"
 
 components:
   securitySchemes:
@@ -482,21 +294,31 @@ components:
       description: DOS.AI commercial API key issued at https://law.dos.ai
 
   responses:
-    Unauthorized:
-      description: Missing or invalid dos_sk_... Bearer token
+    ApiError:
+      description: Canonical DOS Legal API error response
       content:
         application/json:
           schema:
-            $ref: "#/components/schemas/ErrorEnvelope"
-    NotFound:
-      description: Requested legal resource not found
-      content:
-        application/json:
-          schema:
-            $ref: "#/components/schemas/ErrorEnvelope"
+            $ref: "#/components/schemas/LawApiError"
 
   schemas:
-    ErrorEnvelope:
+    LawErrorCode:
+      type: string
+      enum:
+        - INVALID_URI
+        - INVALID_DATE_RANGE
+        - NOT_FOUND
+        - INSUFFICIENT_EVIDENCE
+        - EXECUTION_GATE_BLOCKED
+        - UNAUTHORIZED
+        - FORBIDDEN_REVIEWER_ROLE
+        - SSRF_BLOCKED
+        - WEBHOOK_REPLAY_EXPIRED
+        - WEBHOOK_SIGNATURE_INVALID
+        - RATE_LIMITED
+        - INTERNAL_ERROR
+
+    LawApiError:
       type: object
       required: [error]
       properties:
@@ -505,7 +327,7 @@ components:
           required: [code, message]
           properties:
             code:
-              type: string
+              $ref: "#/components/schemas/LawErrorCode"
             message:
               type: string
             request_id:
@@ -590,7 +412,7 @@ components:
                 type: string
               target_doc:
                 type: string
-              target_node_uri:
+              target_uri:
                 type: string
               effective_from:
                 type: string
@@ -602,15 +424,289 @@ components:
         - page_id
         - slug
         - title
-        - summary_md
         - as_of_date
         - verification_status
-        - cited_version_ids
+        - summary_excerpt
+        - source_version_ids
       properties:
         page_id:
           type: string
           format: uuid
         slug:
+          type: string
+        title:
+          type: string
+        as_of_date:
+          type: string
+          format: date
+        verification_status:
+          type: string
+          enum: [auto_generated, stale, verified]
+        summary_excerpt:
+          type: string
+        source_version_ids:
+          type: array
+          minItems: 1
+          items:
+            type: string
+            format: uuid
+
+    EntityProfile:
+      type: object
+      required: [entity_type]
+      properties:
+        entity_type:
+          type: string
+          enum: [sme, hkd, llc, jsc, fdi, individual, other]
+        industry_code:
+          type: string
+        annual_revenue_vnd:
+          type: number
+          minimum: 0
+        employee_count:
+          type: integer
+          minimum: 0
+        region_code:
+          type: string
+        tax_method:
+          type: string
+          enum: [deduction, direct, presumptive]
+
+    SearchLawsRequest:
+      type: object
+      required: [query]
+      properties:
+        query:
+          type: string
+          minLength: 1
+          maxLength: 1000
+        domains:
+          type: array
+          maxItems: 20
+          items:
+            type: string
+        as_of_date:
+          type: string
+          format: date
+        min_tier:
+          type: string
+          enum: [bronze, silver, gold]
+        limit:
+          type: integer
+          minimum: 1
+          maximum: 50
+          default: 10
+
+    GetArticleResponse:
+      type: object
+      required: [breadcrumbs, evidence_pack]
+      properties:
+        breadcrumbs:
+          type: array
+          items:
+            type: object
+            required: [node_uri, heading]
+            properties:
+              node_uri:
+                type: string
+              heading:
+                type: [string, "null"]
+        evidence_pack:
+          $ref: "#/components/schemas/EvidencePack"
+
+    GetLawAsOfResponse:
+      type: object
+      required:
+        - doc_uri
+        - as_of_date
+        - consolidation_type
+        - official_source_disclaimer
+        - evidence_pack
+      properties:
+        doc_uri:
+          type: string
+        as_of_date:
+          type: string
+          format: date
+        consolidation_type:
+          type: string
+          enum: [synthesized, official_consolidated]
+        official_source_disclaimer:
+          type: string
+        evidence_pack:
+          $ref: "#/components/schemas/EvidencePack"
+
+    CheckEffectivenessRequest:
+      type: object
+      required: [doc_uri_or_node_uri, as_of_date]
+      properties:
+        doc_uri_or_node_uri:
+          type: string
+        as_of_date:
+          type: string
+          format: date
+
+    CheckEffectivenessResponse:
+      type: object
+      required:
+        - uri
+        - as_of_date
+        - effectiveness_status
+        - valid_range
+        - modifying_edges
+        - warnings
+      properties:
+        uri:
+          type: string
+        as_of_date:
+          type: string
+          format: date
+        effectiveness_status:
+          type: string
+          enum: [effective, amended, expired, not_yet_effective]
+        valid_range:
+          type: [array, "null"]
+        modifying_edges:
+          type: array
+          items:
+            type: object
+            required: [edge_id, relation_type, source_node_uri, effective_from]
+            properties:
+              edge_id:
+                type: string
+                format: uuid
+              relation_type:
+                type: string
+              source_node_uri:
+                type: string
+              effective_from:
+                type: string
+                format: date
+        warnings:
+          type: array
+          items:
+            type: string
+
+    CompareVersionsResponse:
+      type: object
+      required: [node_uri, date_a, date_b, version_a_id, version_b_id, changed, diff_hunks]
+      properties:
+        node_uri:
+          type: string
+        date_a:
+          type: string
+          format: date
+        date_b:
+          type: string
+          format: date
+        version_a_id:
+          type: [string, "null"]
+          format: uuid
+        version_b_id:
+          type: [string, "null"]
+          format: uuid
+        changed:
+          type: boolean
+        diff_hunks:
+          type: array
+          items:
+            type: object
+            required: [op]
+            properties:
+              op:
+                type: string
+                enum: [equal, insert, delete, replace]
+              text_a:
+                type: string
+              text_b:
+                type: string
+
+    GetRelatedLawsResponse:
+      type: object
+      required: [root_doc_uri, depth, edges]
+      properties:
+        root_doc_uri:
+          type: string
+        depth:
+          type: integer
+          minimum: 1
+          maximum: 3
+        edges:
+          type: array
+          items:
+            type: object
+            required: [edge_id, source_node_uri, target_node_uri, relation_type, valid_range, confidence]
+            properties:
+              edge_id:
+                type: string
+                format: uuid
+              source_node_uri:
+                type: string
+              target_node_uri:
+                type: string
+              relation_type:
+                type: string
+              valid_range:
+                type: array
+              confidence:
+                type: number
+                minimum: 0
+                maximum: 1
+
+    GetRecentChangesResponse:
+      type: object
+      required: [since_date, changes]
+      properties:
+        since_date:
+          type: string
+          format: date
+        changes:
+          type: array
+          items:
+            type: object
+            required: [doc_uri, doc_number, title, change_type, effective_from, impact_level, preliminary, domains]
+            properties:
+              doc_uri:
+                type: string
+              doc_number:
+                type: string
+              title:
+                type: string
+              change_type:
+                type: string
+                enum: [published, amended, repealed, upcoming_effective]
+              effective_from:
+                type: string
+                format: date
+              impact_level:
+                type: string
+                enum: [low, medium, high, critical]
+              preliminary:
+                type: boolean
+              domains:
+                type: array
+                items:
+                  type: string
+
+    GetWikiTopicResponse:
+      type: object
+      required:
+        - page_id
+        - slug
+        - category
+        - title
+        - summary_md
+        - as_of_date
+        - verification_status
+        - staleness_reason
+        - source_version_ids
+      properties:
+        page_id:
+          type: string
+          format: uuid
+        slug:
+          type: string
+        category:
           type: string
         title:
           type: string
@@ -622,8 +718,234 @@ components:
         verification_status:
           type: string
           enum: [auto_generated, stale, verified]
-        cited_version_ids:
+        staleness_reason:
+          type: [string, "null"]
+        source_version_ids:
           type: array
+          minItems: 1
           items:
             type: string
             format: uuid
+
+    VerifyCitationRequest:
+      type: object
+      required: [claim_text, cited_doc_number]
+      properties:
+        claim_text:
+          type: string
+          minLength: 1
+          maxLength: 4000
+        cited_doc_number:
+          type: string
+          minLength: 1
+          maxLength: 128
+        cited_article:
+          type: string
+          minLength: 1
+          maxLength: 128
+        as_of_date:
+          type: string
+          format: date
+
+    VerifyCitationResponse:
+      type: object
+      required: [verdict, citation_exists, effective_on_date, evidence_pack]
+      properties:
+        verdict:
+          type: string
+          enum: [supported, partially_supported, contradicted, not_found, expired]
+        citation_exists:
+          type: boolean
+        effective_on_date:
+          type: [boolean, "null"]
+        evidence_pack:
+          $ref: "#/components/schemas/EvidencePack"
+
+    CheckObligationsRequest:
+      type: object
+      required: [entity_profile, period_ym]
+      properties:
+        entity_profile:
+          $ref: "#/components/schemas/EntityProfile"
+        period_ym:
+          type: string
+          pattern: "^[0-9]{4}-(0[1-9]|1[0-2])$"
+
+    CheckObligationsResponse:
+      type: object
+      required: [period_ym, obligations, warnings]
+      properties:
+        period_ym:
+          type: string
+        obligations:
+          type: array
+          items:
+            type: object
+            required:
+              - rule_id
+              - rule_code
+              - domain
+              - title
+              - due_date
+              - status
+              - source_version_ids
+              - details_jsonb
+            properties:
+              rule_id:
+                type: string
+                format: uuid
+              rule_code:
+                type: string
+              domain:
+                type: string
+              title:
+                type: string
+              due_date:
+                type: [string, "null"]
+                format: date
+              status:
+                const: human_approved
+              source_version_ids:
+                type: array
+                minItems: 1
+                items:
+                  type: string
+                  format: uuid
+              details_jsonb:
+                type: object
+                additionalProperties: true
+        warnings:
+          type: array
+          items:
+            type: string
+
+    SubscribeChangesRequest:
+      type: object
+      required: [domains, webhook_url]
+      additionalProperties: false
+      properties:
+        domains:
+          type: array
+          minItems: 1
+          maxItems: 20
+          items:
+            type: string
+        doc_uris:
+          type: array
+          maxItems: 100
+          items:
+            type: string
+        entity_profile_id:
+          type: string
+          format: uuid
+        webhook_url:
+          type: string
+          format: uri
+          pattern: "^https://"
+
+    SubscribeChangesResponse:
+      type: object
+      required:
+        - subscription_id
+        - domains
+        - doc_uris
+        - entity_profile_id
+        - webhook_url_host
+        - signing_secret_once
+        - created_at
+      properties:
+        subscription_id:
+          type: string
+          format: uuid
+        domains:
+          type: array
+          minItems: 1
+          items:
+            type: string
+        doc_uris:
+          type: array
+          items:
+            type: string
+        entity_profile_id:
+          type: [string, "null"]
+          format: uuid
+        webhook_url_host:
+          type: string
+        signing_secret_once:
+          type: string
+          minLength: 32
+          description: Returned once at creation time; store securely and never log.
+        created_at:
+          type: string
+          format: date-time
+
+    WebhookEvent:
+      description: Flat discriminated union on event_type (see specs/webhook-events.schema.json)
+      oneOf:
+        - type: object
+          required:
+            - event_type
+            - delivery_id
+            - occurred_at
+            - domains
+            - effective_from
+            - affected_entity_profiles
+            - gold_verified
+          properties:
+            event_type:
+              const: legal.obligation.impacted
+            delivery_id:
+              type: string
+              format: uuid
+            occurred_at:
+              type: string
+              format: date-time
+            doc_uri:
+              type: string
+            doc_number:
+              type: string
+            domains:
+              type: array
+              minItems: 1
+              items:
+                type: string
+            effective_from:
+              type: string
+              format: date
+            affected_entity_profiles:
+              type: array
+              items:
+                type: string
+            gold_verified:
+              type: boolean
+        - type: object
+          required: [event_type, delivery_id, occurred_at]
+          properties:
+            event_type:
+              type: string
+              enum:
+                - legal.document.published
+                - legal.document.amended
+                - legal.document.repealed
+                - legal.wiki.stale
+            delivery_id:
+              type: string
+              format: uuid
+            occurred_at:
+              type: string
+              format: date-time
+            doc_uri:
+              type: string
+            doc_number:
+              type: string
+            domains:
+              type: array
+              items:
+                type: string
+            effective_from:
+              type: string
+              format: date
+            preliminary:
+              type: boolean
+            summary:
+              type: string

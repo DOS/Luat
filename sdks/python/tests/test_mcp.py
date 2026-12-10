@@ -34,7 +34,7 @@ class DosLawMcpClientTests(unittest.TestCase):
                     {
                         "jsonrpc": "2.0",
                         "id": 1,
-                        "result": {"effectiveness_at_date": "effective"},
+                        "result": {"effectiveness_status": "effective"},
                     }
                 ).encode("utf-8"),
             )
@@ -44,7 +44,7 @@ class DosLawMcpClientTests(unittest.TestCase):
             doc_uri_or_node_uri="vn/nd/2020/123-nd-cp/art-10/cl-2",
             as_of_date="2025-12-31",
         )
-        self.assertEqual(res["effectiveness_at_date"], "effective")
+        self.assertEqual(res["effectiveness_status"], "effective")
         self.assertEqual(
             captured["headers"]["MCP-Protocol-Version"], MCP_PROTOCOL_VERSION
         )

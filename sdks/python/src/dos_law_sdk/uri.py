@@ -1,18 +1,58 @@
 from __future__ import annotations
 
 import re
+import unicodedata
 from dataclasses import dataclass
 from typing import Literal, Sequence
 
+from .types import LegalDocType, NodeType
+
+LEGAL_DOC_TYPES: tuple[LegalDocType, ...] = (
+    "hp",
+    "bl",
+    "luat",
+    "nq",
+    "pl",
+    "l",
+    "nd",
+    "qd",
+    "tt",
+    "ttlt",
+    "ct",
+    "vbhn",
+    "cv",
+    "tb",
+    "khac",
+)
+_LEGAL_DOC_TYPE_SET = frozenset(LEGAL_DOC_TYPES)
+
 StructuralPrefix = Literal["part", "ch", "sec", "art", "cl", "pt", "app"]
 
-_DOC_URI_RE = re.compile(
-    r"^vn/([a-z0-9]{1,8})/([0-9]{4})/([a-z0-9]+(?:-[a-z0-9]+)*)$"
-)
+_SEGMENT_TO_NODE_TYPE: dict[StructuralPrefix, NodeType] = {
+    "part": "chapter",
+    "ch": "chapter",
+    "sec": "section",
+    "art": "article",
+    "cl": "clause",
+    "pt": "point",
+    "app": "appendix",
+}
+
+_SEGMENT_DEPTH: dict[StructuralPrefix, int] = {
+    "part": 1,
+    "ch": 2,
+    "sec": 3,
+    "art": 4,
+    "cl": 5,
+    "pt": 6,
+    "app": 1,
+}
+
+_YEAR_RE = re.compile(r"^(19\d{2}|20\d{2}|21\d{2})$")
+_DOC_NUMBER_SLUG_RE = re.compile(r"^[a-z0-9](?:[a-z0-9-]{0,62}[a-z0-9])?$")
 _NODE_SEG_RE = re.compile(
     r"^(part|ch|sec|art|cl|pt|app)-([a-z0-9]+(?:-[a-z0-9]+)*)$"
 )
-_SLUG_RE = re.compile(r"^[a-z0-9]+(?:-[a-z0-9]+)*$")
 
 
 @dataclass(frozen=True)
@@ -25,44 +65,73 @@ class StructuralSegment:
 class ParsedCanonicalUri:
     raw: str
     country: Literal["vn"]
-    doc_type: str
+    doc_type: LegalDocType
     year: int
     normalized_number: str
     doc_uri: str
     segments: tuple[StructuralSegment, ...]
+    node_type: NodeType
+    is_document_uri: bool
+
+
+def normalize_doc_number(raw_number: str) -> str:
+    decomposed = unicodedata.normalize("NFD", raw_number)
+    stripped = "".join(ch for ch in decomposed if unicodedata.category(ch) != "Mn")
+    ascii_like = stripped.replace("đ", "d").replace("Đ", "d").lower()
+    slug = re.sub(r"[^a-z0-9]+", "-", ascii_like).strip("-")
+    return re.sub(r"-{2,}", "-", slug)
 
 
 def parse_canonical_uri(uri: str) -> ParsedCanonicalUri | None:
-    if not isinstance(uri, str) or not uri:
+    if not isinstance(uri, str) or len(uri) < 8 or len(uri) > 256:
         return None
+    if uri != uri.strip() or ".." in uri or "//" in uri or "\\" in uri:
+        return None
+
     parts = uri.split("/")
     if len(parts) < 4:
         return None
 
-    doc_uri = "/".join(parts[:4])
-    doc_match = _DOC_URI_RE.match(doc_uri)
-    if not doc_match:
+    country, raw_doc_type, raw_year, normalized_number = parts[:4]
+    if country != "vn":
+        return None
+    if raw_doc_type not in _LEGAL_DOC_TYPE_SET:
+        return None
+    if not _YEAR_RE.match(raw_year):
+        return None
+    if not _DOC_NUMBER_SLUG_RE.match(normalized_number):
         return None
 
     segments: list[StructuralSegment] = []
+    last_depth = 0
     for raw_seg in parts[4:]:
         seg_match = _NODE_SEG_RE.match(raw_seg)
         if not seg_match:
             return None
-        prefix = seg_match.group(1)
+        prefix: StructuralPrefix = seg_match.group(1)  # type: ignore[assignment]
         seg_id = seg_match.group(2)
-        segments.append(
-            StructuralSegment(prefix=prefix, id=seg_id)  # type: ignore[arg-type]
-        )
+        depth = _SEGMENT_DEPTH[prefix]
+        if depth <= last_depth:
+            return None
+        last_depth = depth
+        segments.append(StructuralSegment(prefix=prefix, id=seg_id))
+
+    doc_type: LegalDocType = raw_doc_type  # type: ignore[assignment]
+    doc_uri = f"vn/{doc_type}/{raw_year}/{normalized_number}"
+    node_type: NodeType = (
+        _SEGMENT_TO_NODE_TYPE[segments[-1].prefix] if segments else "document"
+    )
 
     return ParsedCanonicalUri(
         raw=uri,
         country="vn",
-        doc_type=doc_match.group(1),
-        year=int(doc_match.group(2)),
-        normalized_number=doc_match.group(3),
+        doc_type=doc_type,
+        year=int(raw_year),
+        normalized_number=normalized_number,
         doc_uri=doc_uri,
         segments=tuple(segments),
+        node_type=node_type,
+        is_document_uri=len(segments) == 0,
     )
 
 
@@ -70,25 +139,39 @@ def is_valid_canonical_uri(uri: str) -> bool:
     return parse_canonical_uri(uri) is not None
 
 
+def is_valid_document_uri(uri: str) -> bool:
+    parsed = parse_canonical_uri(uri)
+    return parsed is not None and parsed.is_document_uri
+
+
+def is_valid_node_uri(uri: str) -> bool:
+    return is_valid_canonical_uri(uri)
+
+
+def extract_document_uri(uri: str) -> str:
+    parsed = parse_canonical_uri(uri)
+    if parsed is None:
+        raise ValueError(f"Invalid Canonical Legal URI: {uri}")
+    return parsed.doc_uri
+
+
 def build_document_uri(
     doc_type: str, year: int | str, normalized_number: str
 ) -> str:
-    uri = f"vn/{doc_type.strip().lower()}/{str(year).strip()}/{normalized_number.strip().lower()}"
-    if not _DOC_URI_RE.match(uri):
-        raise ValueError(f"Invalid Canonical Document URI components: {uri}")
-    return uri
+    candidate = f"vn/{doc_type.strip().lower()}/{str(year).strip()}/{normalized_number.strip().lower()}"
+    parsed = parse_canonical_uri(candidate)
+    if parsed is None or not parsed.is_document_uri:
+        raise ValueError(f"Invalid Canonical Document URI components: {candidate}")
+    return parsed.doc_uri
 
 
 def build_node_uri(doc_uri: str, segments: Sequence[StructuralSegment]) -> str:
-    if not _DOC_URI_RE.match(doc_uri):
+    parsed_doc = parse_canonical_uri(doc_uri)
+    if parsed_doc is None or not parsed_doc.is_document_uri:
         raise ValueError(f"Invalid Canonical Document URI: {doc_uri}")
-    encoded: list[str] = []
-    for seg in segments:
-        clean_id = seg.id.strip().lower()
-        if not _SLUG_RE.match(clean_id):
-            raise ValueError(f"Invalid structural segment id: {seg.id}")
-        token = f"{seg.prefix}-{clean_id}"
-        if not _NODE_SEG_RE.match(token):
-            raise ValueError(f"Invalid structural segment: {token}")
-        encoded.append(token)
-    return f"{doc_uri}/{'/'.join(encoded)}" if encoded else doc_uri
+    suffix = "/".join(f"{seg.prefix}-{seg.id.strip().lower()}" for seg in segments)
+    candidate = f"{parsed_doc.doc_uri}/{suffix}" if suffix else parsed_doc.doc_uri
+    parsed = parse_canonical_uri(candidate)
+    if parsed is None:
+        raise ValueError(f"Invalid Canonical Node URI: {candidate}")
+    return parsed.raw

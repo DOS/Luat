@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://law.dos.ai/schemas/v1/evidence-pack.schema.json",
   "title": "DOS Legal EvidencePack",
-  "description": "Canonical structured output returned by law.dos.ai REST and MCP retrieval/verification calls.",
+  "description": "Canonical structured output returned by law.dos.ai REST v1 and MCP 2025-03-26 retrieval/verification calls (synced with packages/luat-contracts).",
   "type": "object",
   "additionalProperties": false,
   "required": [
@@ -41,22 +41,26 @@
       "items": {
         "$ref": "#/$defs/WikiContextItem"
       },
-      "description": "Optional derived Legal Wiki summaries grounded to immutable version_ids."
+      "default": [],
+      "description": "Optional derived Legal Wiki summaries grounded to immutable source_version_ids."
     },
     "warnings": {
       "type": "array",
       "items": {
         "type": "string"
       },
+      "default": [],
       "description": "Explicit temporal, tier, conflict, or abstention warnings surfaced to callers."
     }
   },
   "$defs": {
     "CanonicalUri": {
       "type": "string",
-      "pattern": "^vn/[a-z0-9]{1,8}/[0-9]{4}/[a-z0-9]+(?:-[a-z0-9]+)*(?:/(?:part|ch|sec|art|cl|pt|app)-[a-z0-9]+(?:-[a-z0-9]+)*)*$"
+      "minLength": 8,
+      "maxLength": 256,
+      "pattern": "^vn/(?:hp|bl|luat|nq|pl|l|nd|qd|tt|ttlt|ct|vbhn|cv|tb|khac)/(?:19|20|21)[0-9]{2}/[a-z0-9](?:[a-z0-9-]{0,62}[a-z0-9])?(?:/(?:part|ch|sec|art|cl|pt|app)-[a-z0-9]+(?:-[a-z0-9]+)*)*$"
     },
-    "RelationType": {
+    "RelatedModificationType": {
       "type": "string",
       "enum": [
         "amends",
@@ -72,7 +76,6 @@
         "implements",
         "implemented_by",
         "cites",
-        "cited_by",
         "exception_to",
         "suspends",
         "suspended_by"
@@ -84,13 +87,14 @@
       "required": ["relation_type", "target_doc", "effective_from"],
       "properties": {
         "relation_type": {
-          "$ref": "#/$defs/RelationType"
+          "$ref": "#/$defs/RelatedModificationType"
         },
         "target_doc": {
           "type": "string",
+          "minLength": 1,
           "description": "Official document number of the modifying/related legal instrument."
         },
-        "target_node_uri": {
+        "target_uri": {
           "$ref": "#/$defs/CanonicalUri"
         },
         "effective_from": {
@@ -124,6 +128,7 @@
         },
         "doc_number": {
           "type": "string",
+          "minLength": 1,
           "description": "Official Vietnamese document number (e.g., '123/2020/ND-CP')."
         },
         "quality_tier": {
@@ -146,6 +151,7 @@
         },
         "excerpt": {
           "type": "string",
+          "minLength": 1,
           "description": "Exact verbatim legal text excerpt for the cited node."
         },
         "official_url": {
@@ -155,6 +161,7 @@
         },
         "related_modifications": {
           "type": "array",
+          "default": [],
           "items": {
             "$ref": "#/$defs/RelatedModification"
           }
@@ -168,10 +175,10 @@
         "page_id",
         "slug",
         "title",
-        "summary_md",
         "as_of_date",
         "verification_status",
-        "cited_version_ids"
+        "summary_excerpt",
+        "source_version_ids"
       ],
       "properties": {
         "page_id": {
@@ -179,13 +186,12 @@
           "format": "uuid"
         },
         "slug": {
-          "type": "string"
+          "type": "string",
+          "minLength": 1
         },
         "title": {
-          "type": "string"
-        },
-        "summary_md": {
-          "type": "string"
+          "type": "string",
+          "minLength": 1
         },
         "as_of_date": {
           "type": "string",
@@ -195,11 +201,58 @@
           "type": "string",
           "enum": ["auto_generated", "stale", "verified"]
         },
-        "cited_version_ids": {
+        "summary_excerpt": {
+          "type": "string",
+          "minLength": 1
+        },
+        "source_version_ids": {
           "type": "array",
+          "minItems": 1,
           "items": {
             "type": "string",
             "format": "uuid"
+          }
+        }
+      }
+    },
+    "LawErrorCode": {
+      "type": "string",
+      "enum": [
+        "INVALID_URI",
+        "INVALID_DATE_RANGE",
+        "NOT_FOUND",
+        "INSUFFICIENT_EVIDENCE",
+        "EXECUTION_GATE_BLOCKED",
+        "UNAUTHORIZED",
+        "FORBIDDEN_REVIEWER_ROLE",
+        "SSRF_BLOCKED",
+        "WEBHOOK_REPLAY_EXPIRED",
+        "WEBHOOK_SIGNATURE_INVALID",
+        "RATE_LIMITED",
+        "INTERNAL_ERROR"
+      ]
+    },
+    "LawApiError": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["error"],
+      "properties": {
+        "error": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["code", "message"],
+          "properties": {
+            "code": {
+              "$ref": "#/$defs/LawErrorCode"
+            },
+            "message": {
+              "type": "string",
+              "minLength": 1
+            },
+            "request_id": {
+              "type": "string",
+              "minLength": 1
+            }
           }
         }
       }

@@ -2,103 +2,120 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://law.dos.ai/schemas/v1/webhook-events.schema.json",
   "title": "DOS Legal Watch Webhook Event",
-  "description": "Signed HMAC-SHA256 webhook event envelope delivered by law.dos.ai Legal Watch.",
-  "type": "object",
-  "additionalProperties": false,
-  "required": ["event_id", "event_type", "occurred_at", "delivery_id", "data"],
-  "properties": {
-    "event_id": {
+  "description": "Flat discriminated union of HMAC-SHA256 signed Legal Watch webhook events delivered by law.dos.ai (synced with packages/luat-contracts).",
+  "oneOf": [
+    {
+      "$ref": "#/$defs/ObligationImpactedWebhookEvent"
+    },
+    {
+      "$ref": "#/$defs/StandardLegalWebhookEvent"
+    }
+  ],
+  "$defs": {
+    "CanonicalDocUri": {
       "type": "string",
-      "format": "uuid"
+      "minLength": 8,
+      "maxLength": 256,
+      "pattern": "^vn/(?:hp|bl|luat|nq|pl|l|nd|qd|tt|ttlt|ct|vbhn|cv|tb|khac)/(?:19|20|21)[0-9]{2}/[a-z0-9](?:[a-z0-9-]{0,62}[a-z0-9])?$"
     },
-    "event_type": {
-      "type": "string",
-      "enum": [
-        "legal.document.published",
-        "legal.document.amended",
-        "legal.document.repealed",
-        "legal.wiki.stale",
-        "legal.obligation.impacted"
-      ]
-    },
-    "occurred_at": {
-      "type": "string",
-      "format": "date-time"
-    },
-    "delivery_id": {
-      "type": "string",
-      "format": "uuid",
-      "description": "Matches X-DOS-Legal-Delivery-Id header for idempotent processing."
-    },
-    "preliminary": {
-      "type": "boolean",
-      "default": true,
-      "description": "True until verified by the human review queue."
-    },
-    "data": {
+    "ObligationImpactedWebhookEvent": {
       "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "event_type",
+        "delivery_id",
+        "occurred_at",
+        "domains",
+        "effective_from",
+        "affected_entity_profiles",
+        "gold_verified"
+      ],
       "properties": {
+        "event_type": {
+          "const": "legal.obligation.impacted"
+        },
+        "delivery_id": {
+          "type": "string",
+          "format": "uuid",
+          "description": "Matches X-DOS-Legal-Delivery-Id header for idempotent processing."
+        },
+        "occurred_at": {
+          "type": "string",
+          "format": "date-time"
+        },
         "doc_uri": {
-          "type": "string"
+          "$ref": "#/$defs/CanonicalDocUri"
         },
         "doc_number": {
-          "type": "string"
-        },
-        "node_uris": {
-          "type": "array",
-          "items": { "type": "string" }
+          "type": "string",
+          "minLength": 1
         },
         "domains": {
           "type": "array",
-          "items": { "type": "string" }
+          "minItems": 1,
+          "items": { "type": "string", "minLength": 1 }
         },
         "effective_from": {
-          "type": ["string", "null"],
+          "type": "string",
           "format": "date"
         },
         "affected_entity_profiles": {
           "type": "array",
-          "items": { "type": "string" }
+          "items": { "type": "string", "minLength": 1 }
         },
         "gold_verified": {
           "type": "boolean"
-        },
-        "wiki_slug": {
-          "type": "string"
-        },
-        "staleness_reason": {
-          "type": "string"
-        },
-        "official_url": {
+        }
+      }
+    },
+    "StandardLegalWebhookEvent": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["event_type", "delivery_id", "occurred_at"],
+      "properties": {
+        "event_type": {
           "type": "string",
-          "format": "uri"
+          "enum": [
+            "legal.document.published",
+            "legal.document.amended",
+            "legal.document.repealed",
+            "legal.wiki.stale"
+          ]
+        },
+        "delivery_id": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "occurred_at": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "doc_uri": {
+          "$ref": "#/$defs/CanonicalDocUri"
+        },
+        "doc_number": {
+          "type": "string",
+          "minLength": 1
+        },
+        "domains": {
+          "type": "array",
+          "default": [],
+          "items": { "type": "string", "minLength": 1 }
+        },
+        "effective_from": {
+          "type": "string",
+          "format": "date"
+        },
+        "preliminary": {
+          "type": "boolean",
+          "default": true,
+          "description": "True until verified by the human review queue."
         },
         "summary": {
-          "type": "string"
-        }
-      },
-      "additionalProperties": true
-    }
-  },
-  "allOf": [
-    {
-      "if": {
-        "properties": {
-          "event_type": { "const": "legal.obligation.impacted" }
-        }
-      },
-      "then": {
-        "properties": {
-          "data": {
-            "required": [
-              "domains",
-              "effective_from",
-              "affected_entity_profiles",
-              "gold_verified"
-            ]
-          }
+          "type": "string",
+          "minLength": 1
         }
       }
     }
-  ]
+  }
 }

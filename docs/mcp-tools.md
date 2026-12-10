@@ -3,7 +3,7 @@
 - **Endpoint:** `https://law.dos.ai/mcp`
 - **Transport:** Streamable HTTP JSON-RPC 2.0 (`MCP 2025-03-26`)
 - **Auth:** `Authorization: Bearer dos_sk_...`
-- **Machine-Readable Manifest:** [`../mcp/tools.json`](../mcp/tools.json)
+- **Machine-Readable Manifest (`inputSchema` + `outputSchema`):** [`../mcp/tools.json`](../mcp/tools.json)
 
 All retrieval and verification tools return structured [`EvidencePack`](../specs/evidence-pack.md) payloads grounded to stable Canonical URIs (`node_uri`) and immutable `uuidv7` `version_id`s.
 
@@ -20,77 +20,59 @@ All retrieval and verification tools return structured [`EvidencePack`](../specs
 | 5 | `compare_versions` | `compare_versions(node_uri, date_a, date_b)` | Structured clause-level diff between two legal dates |
 | 6 | `get_related_laws` | `get_related_laws(doc_uri, relation_types?, depth?)` | Temporal Knowledge Graph traversal (`amends`, `guides`, `repeals`, `exception_to`, ...) |
 | 7 | `get_recent_changes` | `get_recent_changes(since_date, domains?, impact_level?)` | Newly published, amended, repealed, or upcoming provisions |
-| 8 | `get_wiki_topic` | `get_wiki_topic(slug_or_query, include_stale?)` | Derived Legal Wiki synthesis grounded to `version_id` citations |
+| 8 | `get_wiki_topic` | `get_wiki_topic(slug_or_query, include_stale?)` | Derived Legal Wiki synthesis grounded to `source_version_ids` |
 | 9 | `verify_citation` | `verify_citation(claim_text, cited_doc_number, cited_article?, as_of_date?)` | Anti-hallucination verifier checking existence, effectiveness, and claim support |
 | 10 | `check_obligations` | `check_obligations(entity_profile, period_ym)` | Query `human_approved` Compliance Rules for filing deadlines & obligations |
 | 11 | `subscribe_changes` | `subscribe_changes(domains, doc_uris?, entity_profile_id?, webhook_url)` | Register Legal Watch webhook notifications for authenticated tenant |
 
 ---
 
-## Detailed Tool Contracts
+## Detailed Tool Contracts (Synced with `packages/luat-contracts`)
 
 ### 1. `search_laws`
-- **Parameters:** `query` (string, required), `domains?` (string[]), `as_of_date?` (`YYYY-MM-DD`), `min_tier?` (`bronze | silver | gold`, default `silver`), `limit?` (1–50, default 10).
+- **Parameters:** `query` (`1..1000` chars, required), `domains?` (up to 20 strings), `as_of_date?` (`YYYY-MM-DD`), `min_tier?` (`bronze | silver | gold`), `limit?` (`1..50`, default 10).
 - **Returns:** `EvidencePack`.
 
 ### 2. `get_article`
 - **Parameters:** `node_uri` (Canonical URI, required), `as_of_date?` (`YYYY-MM-DD`).
-- **Returns:** Exact node text, `version_id`, parent breadcrumbs, `official_url`, and active modifications.
+- **Returns:** `{ breadcrumbs: [{ node_uri, heading }], evidence_pack }`.
 
 ### 3. `get_law_as_of`
 - **Parameters:** `doc_uri` (Canonical document URI, required), `as_of_date` (`YYYY-MM-DD`, required).
-- **Returns:** Point-in-time consolidated document with explicit `consolidation_type: "synthesized" | "official_consolidated"` label and official-source disclaimer when synthesized.
+- **Returns:** `{ doc_uri, as_of_date, consolidation_type: "synthesized" | "official_consolidated", official_source_disclaimer, evidence_pack }`.
 
 ### 4. `check_effectiveness`
-- **Parameters:** `doc_uri_or_node_uri` (string, required), `as_of_date` (`YYYY-MM-DD`, required).
-- **Returns:** Deterministic status (`effective | amended | expired | not_yet_effective`), `valid_range`, and governing amendment/repeal edges.
+- **Parameters:** `doc_uri_or_node_uri` (Canonical URI, required), `as_of_date` (`YYYY-MM-DD`, required).
+- **Returns:** `{ uri, as_of_date, effectiveness_status, valid_range, modifying_edges, warnings }`.
 
 ### 5. `compare_versions`
-- **Parameters:** `node_uri` (string, required), `date_a` (`YYYY-MM-DD`, required), `date_b` (`YYYY-MM-DD`, required).
-- **Returns:** Structured clause-level diff referencing immutable `version_id_a` and `version_id_b`.
+- **Parameters:** `node_uri` (Canonical URI, required), `date_a` (`YYYY-MM-DD`, required), `date_b` (`YYYY-MM-DD`, required).
+- **Returns:** `{ node_uri, date_a, date_b, version_a_id, version_b_id, changed, diff_hunks }`.
 
 ### 6. `get_related_laws`
-- **Parameters:** `doc_uri` (string, required), `relation_types?` (array of ELI-Impact relation types), `depth?` (1–3, default 1).
-- **Returns:** Directed graph edges with `valid_range`, `relation_type`, `confidence`, and provenance.
+- **Parameters:** `doc_uri` (Canonical document URI, required), `relation_types?` (up to 9 ELI-Impact types), `depth?` (`1..3`, default 1).
+- **Returns:** `{ root_doc_uri, depth, edges }`.
 
 ### 7. `get_recent_changes`
-- **Parameters:** `since_date` (`YYYY-MM-DD`, required), `domains?` (string[]), `impact_level?` (`low | medium | high | critical`).
-- **Returns:** Recent legal changes labeled `preliminary` until verified by the human review queue.
+- **Parameters:** `since_date` (`YYYY-MM-DD`, required), `domains?` (up to 20 strings), `impact_level?` (`low | medium | high | critical`).
+- **Returns:** `{ since_date, changes }` where each item is labeled `preliminary` until verified by the human review queue.
 
 ### 8. `get_wiki_topic`
-- **Parameters:** `slug_or_query` (string, required), `include_stale?` (boolean, default `false`).
-- **Returns:** Derived Legal Wiki Markdown synthesis with `verification_status` (`auto_generated | stale | verified`) and cited primary `version_id`s.
+- **Parameters:** `slug_or_query` (`1..500` chars, required), `include_stale?` (boolean, default `false`).
+- **Returns:** `{ page_id, slug, category, title, summary_md, as_of_date, verification_status, staleness_reason, source_version_ids }`.
 
 ### 9. `verify_citation`
-- **Parameters:** `claim_text` (string, required), `cited_doc_number` (string, required), `cited_article?` (string), `as_of_date?` (`YYYY-MM-DD`).
-- **Returns:** Verification verdict (`supported | contradicted | not_effective_on_date | citation_not_found | insufficient_evidence`) plus grounded `EvidencePack`.
+- **Parameters:** `claim_text` (`1..4000` chars, required), `cited_doc_number` (`1..128` chars, required), `cited_article?` (`1..128` chars), `as_of_date?` (`YYYY-MM-DD`).
+- **Returns:** `{ verdict: "supported" | "partially_supported" | "contradicted" | "not_found" | "expired", citation_exists, effective_on_date, evidence_pack }`.
 
 ### 10. `check_obligations`
-- **Parameters:** `entity_profile` (object, required), `period_ym` (`YYYY-MM`, required).
-- **Returns:** Applicable statutory obligations, deadlines, and thresholds evaluated strictly against `status = 'human_approved'` Compliance Rules linked to Gold `version_id`s.
+- **Parameters:** `entity_profile` (`EntityProfile`: required `entity_type: "sme" | "hkd" | "llc" | "jsc" | "fdi" | "individual" | "other"`, optional `industry_code`, `annual_revenue_vnd`, `employee_count`, `region_code`, `tax_method`), `period_ym` (`YYYY-MM`, required).
+- **Returns:** `{ period_ym, obligations, warnings }` evaluated strictly against `status = "human_approved"` Compliance Rules linked to Gold `source_version_ids`.
 
 ### 11. `subscribe_changes`
-- **Parameters:** `domains` (non-empty string[], required), `doc_uris?` (string[]), `entity_profile_id?` (string), `webhook_url` (`https://...`, required).
+- **Parameters:** `domains` (`1..20` strings, required), `doc_uris?` (up to 100 Canonical doc URIs), `entity_profile_id?` (UUID), `webhook_url` (`https://...`, required).
+- **Returns:** `{ subscription_id, domains, doc_uris, entity_profile_id, webhook_url_host, signing_secret_once, created_at }`.
 - **Security Invariants:**
-  - `tenant_org_id` is **never** accepted as a caller parameter; it is bound exclusively server-side from the verified gateway claim.
+  - `tenant_org_id` is **never** accepted as a caller parameter (strictly rejected); it is bound exclusively server-side from the verified gateway claim.
   - `webhook_url` enforces HTTPS-only delivery and SSRF egress blocking (loopback, RFC 1918, link-local, and cloud metadata IP ranges are rejected).
-  - Returns `subscription_id` and a one-time high-entropy HMAC-SHA256 `signing_secret`.
-
----
-
-## Example JSON-RPC 2.0 Request
-
-```json
-{
-  "jsonrpc": "2.0",
-  "id": 1,
-  "method": "tools/call",
-  "params": {
-    "name": "check_effectiveness",
-    "arguments": {
-      "doc_uri_or_node_uri": "vn/nd/2020/123-nd-cp/art-10/cl-2",
-      "as_of_date": "2025-12-31"
-    }
-  }
-}
-```
+  - `signing_secret_once` is returned once at creation time (`>= 32` chars) and must never be logged.

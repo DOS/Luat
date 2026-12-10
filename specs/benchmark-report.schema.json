@@ -1,0 +1,172 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://law.dos.ai/schemas/v1/benchmark-report.schema.json",
+  "title": "DOS Vietnamese Legal AI Public Benchmark Report",
+  "description": "Sanitized public 8-axis benchmark scoreboard JSON schema published to DOS/Luat benchmarks/scoreboards/ (synced with packages/luat-eval PublicBenchmarkReportSchema).",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "generated_at",
+    "sanitized_for_public_release",
+    "overall_gate_passed",
+    "dataset",
+    "axes"
+  ],
+  "properties": {
+    "schema_version": {
+      "const": "1.0.0"
+    },
+    "generated_at": {
+      "type": "string",
+      "minLength": 1
+    },
+    "sanitized_for_public_release": {
+      "const": true
+    },
+    "overall_gate_passed": {
+      "type": "boolean"
+    },
+    "dataset": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "dataset_id",
+        "version",
+        "description",
+        "total_cases",
+        "by_suite",
+        "by_category",
+        "by_domain"
+      ],
+      "properties": {
+        "dataset_id": { "type": "string", "minLength": 1 },
+        "version": { "type": "string", "minLength": 1 },
+        "description": { "type": "string", "minLength": 1 },
+        "total_cases": { "type": "integer", "minimum": 0 },
+        "by_suite": {
+          "type": "object",
+          "additionalProperties": { "type": "integer", "minimum": 0 }
+        },
+        "by_category": {
+          "type": "object",
+          "additionalProperties": { "type": "integer", "minimum": 0 }
+        },
+        "by_domain": {
+          "type": "object",
+          "additionalProperties": { "type": "integer", "minimum": 0 }
+        }
+      }
+    },
+    "axes": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/PublicAxisReport"
+      }
+    }
+  },
+  "$defs": {
+    "BenchmarkAxis": {
+      "type": "string",
+      "enum": [
+        "retrieval",
+        "graph_storage",
+        "document_parsing",
+        "embeddings",
+        "chunking",
+        "legal_wiki",
+        "ai_reasoning",
+        "full_text_search"
+      ]
+    },
+    "PublicCandidateReport": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "rank",
+        "candidate_id",
+        "candidate_name",
+        "description",
+        "config_summary",
+        "composite_score",
+        "gate_passed",
+        "gate_failures",
+        "metrics"
+      ],
+      "properties": {
+        "rank": { "type": "integer", "minimum": 1 },
+        "candidate_id": { "type": "string", "minLength": 1 },
+        "candidate_name": { "type": "string", "minLength": 1 },
+        "description": { "type": "string" },
+        "config_summary": { "type": "object", "additionalProperties": true },
+        "composite_score": { "type": "number" },
+        "gate_passed": { "type": "boolean" },
+        "gate_failures": { "type": "array", "items": { "type": "string" } },
+        "metrics": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "total_cases",
+            "recall_at_10",
+            "mrr",
+            "ndcg_at_10",
+            "multi_hop_accuracy",
+            "citation_existence_accuracy",
+            "temporal_validity_accuracy_2025_2026",
+            "abstention_rate",
+            "false_abstention_rate",
+            "mean_latency_ms",
+            "p95_latency_ms",
+            "total_token_cost_usd",
+            "mean_token_cost_usd",
+            "axis_metrics"
+          ],
+          "properties": {
+            "total_cases": { "type": "integer", "minimum": 0 },
+            "recall_at_10": { "type": ["number", "null"] },
+            "mrr": { "type": ["number", "null"] },
+            "ndcg_at_10": { "type": ["number", "null"] },
+            "multi_hop_accuracy": { "type": ["number", "null"] },
+            "citation_existence_accuracy": { "type": ["number", "null"] },
+            "temporal_validity_accuracy_2025_2026": { "type": ["number", "null"] },
+            "abstention_rate": { "type": ["number", "null"] },
+            "false_abstention_rate": { "type": ["number", "null"] },
+            "mean_latency_ms": { "type": "number" },
+            "p95_latency_ms": { "type": "number" },
+            "total_token_cost_usd": { "type": "number" },
+            "mean_token_cost_usd": { "type": "number" },
+            "axis_metrics": {
+              "type": "object",
+              "additionalProperties": { "type": "number" }
+            }
+          }
+        }
+      }
+    },
+    "PublicAxisReport": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "axis",
+        "label",
+        "candidates_scope",
+        "primary_metrics",
+        "case_count",
+        "winner_candidate_id",
+        "candidates"
+      ],
+      "properties": {
+        "axis": { "$ref": "#/$defs/BenchmarkAxis" },
+        "label": { "type": "string", "minLength": 1 },
+        "candidates_scope": { "type": "string", "minLength": 1 },
+        "primary_metrics": { "type": "array", "items": { "type": "string" } },
+        "case_count": { "type": "integer", "minimum": 0 },
+        "winner_candidate_id": { "type": ["string", "null"] },
+        "candidates": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/PublicCandidateReport" }
+        }
+      }
+    }
+  }
+}
