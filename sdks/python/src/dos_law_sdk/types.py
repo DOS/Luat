@@ -2,6 +2,24 @@ from __future__ import annotations
 
 from typing import Any, Literal, NotRequired, TypedDict
 
+LegalDocType = Literal[
+    "hp",
+    "bl",
+    "luat",
+    "nq",
+    "pl",
+    "l",
+    "nd",
+    "qd",
+    "tt",
+    "ttlt",
+    "ct",
+    "vbhn",
+    "cv",
+    "tb",
+    "khac",
+]
+
 QualityTier = Literal["bronze", "silver", "gold"]
 AnswerMode = Literal["knowledge", "execution"]
 ConfidenceLevel = Literal["high", "medium", "insufficient_evidence"]
@@ -36,7 +54,6 @@ RelationType = Literal[
     "implements",
     "implemented_by",
     "cites",
-    "cited_by",
     "exception_to",
     "suspends",
     "suspended_by",
@@ -45,10 +62,28 @@ ImpactLevel = Literal["low", "medium", "high", "critical"]
 WikiVerificationStatus = Literal["auto_generated", "stale", "verified"]
 CitationVerdict = Literal[
     "supported",
+    "partially_supported",
     "contradicted",
-    "not_effective_on_date",
-    "citation_not_found",
-    "insufficient_evidence",
+    "not_found",
+    "expired",
+]
+LawErrorCode = Literal[
+    "INVALID_URI",
+    "INVALID_DATE_RANGE",
+    "NOT_FOUND",
+    "INSUFFICIENT_EVIDENCE",
+    "EXECUTION_GATE_BLOCKED",
+    "UNAUTHORIZED",
+    "FORBIDDEN_REVIEWER_ROLE",
+    "SSRF_BLOCKED",
+    "WEBHOOK_REPLAY_EXPIRED",
+    "WEBHOOK_SIGNATURE_INVALID",
+    "RATE_LIMITED",
+    "INTERNAL_ERROR",
+]
+WebhookErrorCode = Literal[
+    "WEBHOOK_REPLAY_EXPIRED",
+    "WEBHOOK_SIGNATURE_INVALID",
 ]
 WebhookEventType = Literal[
     "legal.document.published",
@@ -57,13 +92,15 @@ WebhookEventType = Literal[
     "legal.wiki.stale",
     "legal.obligation.impacted",
 ]
+EntityType = Literal["sme", "hkd", "llc", "jsc", "fdi", "individual", "other"]
+TaxMethod = Literal["deduction", "direct", "presumptive"]
 
 
 class RelatedModification(TypedDict):
     relation_type: RelationType
     target_doc: str
     effective_from: str
-    target_node_uri: NotRequired[str]
+    target_uri: NotRequired[str]
 
 
 class EvidenceItem(TypedDict):
@@ -82,10 +119,10 @@ class WikiContextItem(TypedDict):
     page_id: str
     slug: str
     title: str
-    summary_md: str
     as_of_date: str
     verification_status: WikiVerificationStatus
-    cited_version_ids: list[str]
+    summary_excerpt: str
+    source_version_ids: list[str]
 
 
 class EvidencePack(TypedDict):
@@ -95,6 +132,15 @@ class EvidencePack(TypedDict):
     evidence: list[EvidenceItem]
     wiki_context: list[WikiContextItem]
     warnings: list[str]
+
+
+class EntityProfile(TypedDict):
+    entity_type: EntityType
+    industry_code: NotRequired[str]
+    annual_revenue_vnd: NotRequired[float]
+    employee_count: NotRequired[int]
+    region_code: NotRequired[str]
+    tax_method: NotRequired[TaxMethod]
 
 
 class SubscribeChangesParams(TypedDict):
@@ -110,10 +156,33 @@ class SubscribeChangesParams(TypedDict):
     entity_profile_id: NotRequired[str]
 
 
-class WebhookEvent(TypedDict):
-    event_id: str
-    event_type: WebhookEventType
-    occurred_at: str
+class ObligationImpactedWebhookEvent(TypedDict):
+    event_type: Literal["legal.obligation.impacted"]
     delivery_id: str
+    occurred_at: str
+    domains: list[str]
+    effective_from: str
+    affected_entity_profiles: list[str]
+    gold_verified: bool
+    doc_uri: NotRequired[str]
+    doc_number: NotRequired[str]
+
+
+class StandardLegalWebhookEvent(TypedDict):
+    event_type: Literal[
+        "legal.document.published",
+        "legal.document.amended",
+        "legal.document.repealed",
+        "legal.wiki.stale",
+    ]
+    delivery_id: str
+    occurred_at: str
+    doc_uri: NotRequired[str]
+    doc_number: NotRequired[str]
+    domains: NotRequired[list[str]]
+    effective_from: NotRequired[str]
     preliminary: NotRequired[bool]
-    data: dict[str, Any]
+    summary: NotRequired[str]
+
+
+WebhookEvent = ObligationImpactedWebhookEvent | StandardLegalWebhookEvent

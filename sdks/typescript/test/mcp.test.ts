@@ -19,7 +19,7 @@ describe("DosLawMcpClient", () => {
           jsonrpc: "2.0",
           id: 1,
           result: {
-            content: [{ type: "text", text: "{\"effectiveness_at_date\":\"effective\"}" }],
+            content: [{ type: "text", text: "{\"effectiveness_status\":\"effective\"}" }],
           },
         }),
         {

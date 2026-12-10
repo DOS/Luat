@@ -1,6 +1,6 @@
 # Canonical Vietnamese Legal URI Specification (ELI / AKN-Inspired)
 
-> **Status:** `v0.1.0-draft` (Public Open Ecosystem Specification, `Apache-2.0`).
+> **Status:** `v1.0.0` (Synced with `packages/luat-contracts`, `Apache-2.0`).
 
 DOS Legal Core uses stable, human-readable, ELI (European Legislation Identifier) and Akoma Ntoso (`AKN 3.1`) inspired URIs to address Vietnamese normative legal documents and their structural nodes.
 
@@ -18,7 +18,7 @@ vn/{doc_type}/{year}/{normalized_number}
 
 Examples:
 - `vn/nd/2020/123-nd-cp` — Nghị định `123/2020/NĐ-CP`
-- `vn/l/2019/38-2019-qh14` — Luật Quản lý thuế `38/2019/QH14`
+- `vn/luat/2019/38-2019-qh14` — Luật Quản lý thuế `38/2019/QH14`
 - `vn/tt/2021/78-2021-tt-btc` — Thông tư `78/2021/TT-BTC`
 - `vn/bl/2019/45-2019-qh14` — Bộ luật Lao động `45/2019/QH14`
 
@@ -37,57 +37,56 @@ Examples:
 
 ---
 
-## 2. Formal ABNF Grammar
+## 2. Formal Validation Rules
 
-```abnf
-canonical-uri     = doc-uri *( "/" node-segment )
-doc-uri           = "vn/" doc-type "/" year "/" normalized-number
+1. **Length & Safety:** Total URI length MUST be `8..256` characters, trimmed, with no `..`, `//`, or `\`.
+2. **Jurisdiction:** Always `vn`.
+3. **Year:** Four digits in `1900–2199` (`^(19\d{2}|20\d{2}|21\d{2})$`).
+4. **Normalized Number (`1..64` chars):** `^[a-z0-9](?:[a-z0-9-]{0,62}[a-z0-9])?$` (lowercase ASCII alphanumeric slug).
+5. **Structural Hierarchy Depth Ordering (Strictly Increasing):**
+   Each structural segment has a fixed depth and MUST appear in strictly increasing depth order:
 
-doc-type          = 1*8( ALPHA-LOWER / DIGIT )
-year              = 4DIGIT
-normalized-number = slug
+| Prefix | Structural Unit | Depth | Mapped `node_type` |
+|---|---|---:|---|
+| `part` | Phần | 1 | `chapter` |
+| `app` | Phụ lục | 1 | `appendix` |
+| `ch` | Chương | 2 | `chapter` |
+| `sec` | Mục | 3 | `section` |
+| `art` | Điều | 4 | `article` |
+| `cl` | Khoản | 5 | `clause` |
+| `pt` | Điểm | 6 | `point` |
 
-node-segment      = node-prefix "-" slug
-node-prefix       = "part" / "ch" / "sec" / "art" / "cl" / "pt" / "app"
-
-slug              = alnum *( alnum / "-" )
-alnum             = ALPHA-LOWER / DIGIT
-ALPHA-LOWER       = %x61-7A ; a-z
-DIGIT             = %x30-39 ; 0-9
-```
-
-Regular expression validation:
-- **Document URI:** `^vn/[a-z0-9]{1,8}/[0-9]{4}/[a-z0-9]+(?:-[a-z0-9]+)*$`
-- **Structural Node URI:** `^vn/[a-z0-9]{1,8}/[0-9]{4}/[a-z0-9]+(?:-[a-z0-9]+)*(?:/(?:part|ch|sec|art|cl|pt|app)-[a-z0-9]+(?:-[a-z0-9]+)*)*$`
+*(For example, `art-10/cl-2/pt-a` has depths `4 < 5 < 6` and is valid; `cl-2/art-10` or `part-1/app-1` violates strictly increasing depth and is rejected.)*
 
 ---
 
 ## 3. Normalization Rules
 
-1. **Lowercase ASCII Only:** Convert all characters to lowercase. Strip Vietnamese diacritics (`Đ`/`đ` -> `d`, `Ă`/`Â` -> `a`, `Ơ`/`Ô` -> `o`, `Ư` -> `u`, etc.).
-2. **Separators:** Replace `/`, spaces, underscores, and punctuation with a single hyphen `-`. Collapse consecutive hyphens and trim leading/trailing hyphens.
-3. **Document Number Preservation:** Preserve the official document number suffix (e.g., `123/2020/NĐ-CP` -> `123-nd-cp` or `123-2020-nd-cp`; the year segment is always canonical in `{year}`). Once assigned in the canonical registry, a `doc_uri` is immutable.
-4. **Roman Numerals in Structural Segments:** Normalize Roman numerals in chapters/appendices to Arabic digits when unambiguous (`Chương II` -> `ch-2`, `Phụ lục I` -> `app-1`).
-5. **Inserted Articles/Clauses:** Vietnamese amendments frequently insert numbered provisions such as `Điều 10a` or `Khoản 2a`; normalize these as `art-10a`, `cl-2a`.
+1. **Lowercase ASCII Only:** Normalize to NFD, strip Vietnamese diacritics (`Đ`/`đ` -> `d`), and convert to lowercase.
+2. **Separators:** Replace non-alphanumeric runs with a single `-`, collapse consecutive hyphens, and trim leading/trailing hyphens.
+3. **Inserted Provisions:** Inserted Vietnamese provisions such as `Điều 10a` or `Khoản 2a` normalize to `art-10a`, `cl-2a`.
 
 ---
 
-## 4. Standard `doc_type` Codes
+## 4. Canonical `doc_type` Codes (15 Values)
 
 | Code | Vietnamese Document Type | English Equivalent |
 |---|---|---|
 | `hp` | Hiến pháp | Constitution |
 | `bl` | Bộ luật | Code |
-| `l` | Luật | Law |
-| `pl` | Pháp lệnh | Ordinance |
+| `luat` | Luật | Law |
 | `nq` | Nghị quyết | Resolution |
+| `pl` | Pháp lệnh | Ordinance |
+| `l` | Lệnh | Order (Presidential Order) |
 | `nd` | Nghị định | Decree |
 | `qd` | Quyết định | Decision |
 | `tt` | Thông tư | Circular |
 | `ttlt` | Thông tư liên tịch | Joint Circular |
 | `ct` | Chỉ thị | Directive |
-| `cv` | Công văn | Official Dispatch (guidance) |
 | `vbhn` | Văn bản hợp nhất | Official Consolidated Text |
+| `cv` | Công văn | Official Dispatch (guidance) |
+| `tb` | Thông báo | Official Notice |
+| `khac` | Khác | Other normative / administrative instrument |
 
 ---
 

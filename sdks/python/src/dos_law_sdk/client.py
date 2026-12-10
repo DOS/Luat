@@ -7,7 +7,7 @@ import urllib.request
 from dataclasses import dataclass
 from typing import Any, Callable, Mapping, Sequence
 
-from .types import CoreRelationType, EvidencePack, ImpactLevel, QualityTier
+from .types import CoreRelationType, EntityProfile, EvidencePack, ImpactLevel, QualityTier
 
 
 @dataclass(frozen=True)
@@ -155,7 +155,7 @@ class DosLawClient:
 
     def get_article(
         self, *, node_uri: str, as_of_date: str | None = None
-    ) -> EvidencePack:
+    ) -> dict[str, Any]:
         encoded = urllib.parse.quote(node_uri, safe="")
         return self._request(
             "GET", f"/v1/articles/{encoded}", query={"as_of_date": as_of_date}
@@ -171,9 +171,12 @@ class DosLawClient:
         self, *, doc_uri_or_node_uri: str, as_of_date: str
     ) -> dict[str, Any]:
         return self._request(
-            "GET",
-            "/v1/effectiveness",
-            query={"uri": doc_uri_or_node_uri, "as_of_date": as_of_date},
+            "POST",
+            "/v1/laws/effectiveness",
+            body={
+                "doc_uri_or_node_uri": doc_uri_or_node_uri,
+                "as_of_date": as_of_date,
+            },
         )
 
     def compare_versions(
@@ -249,11 +252,11 @@ class DosLawClient:
         return self._request("POST", "/v1/citations/verify", body=payload)
 
     def check_obligations(
-        self, *, entity_profile: Mapping[str, Any], period_ym: str
+        self, *, entity_profile: EntityProfile | Mapping[str, Any], period_ym: str
     ) -> dict[str, Any]:
         return self._request(
             "POST",
-            "/v1/obligations/check",
+            "/v1/compliance/obligations",
             body={"entity_profile": dict(entity_profile), "period_ym": period_ym},
         )
 

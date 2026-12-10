@@ -35,6 +35,18 @@ curl -sS -X POST "https://law.dos.ai/v1/laws/search" \
   }'
 ```
 
+### Check Point-in-Time Effectiveness (`POST /v1/laws/effectiveness`)
+
+```bash
+curl -sS -X POST "https://law.dos.ai/v1/laws/effectiveness" \
+  -H "Authorization: Bearer ${DOS_API_KEY}" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "doc_uri_or_node_uri": "vn/nd/2020/123-nd-cp/art-10/cl-2",
+    "as_of_date": "2025-12-31"
+  }'
+```
+
 ### TypeScript (`@dos/law-sdk`)
 
 ```ts
@@ -73,5 +85,5 @@ tools = mcp.list_tools()
 ### Next Steps
 - [Authentication & Webhook Verification](./authentication.md)
 - [11-Tool MCP Reference (`MCP 2025-03-26`)](./mcp-tools.md)
-- [OpenAPI v1 Specification Draft](./openapi-v1.yaml)
+- [OpenAPI v1 Specification](./openapi-v1.yaml)
 - [Canonical URI & EvidencePack Specs](../specs/canonical-uri.md)

@@ -1,3 +1,25 @@
+import type { LegalDocType, NodeType } from "./types.js";
+
+export const LEGAL_DOC_TYPES = [
+  "hp",
+  "bl",
+  "luat",
+  "nq",
+  "pl",
+  "l",
+  "nd",
+  "qd",
+  "tt",
+  "ttlt",
+  "ct",
+  "vbhn",
+  "cv",
+  "tb",
+  "khac",
+] as const;
+
+const LEGAL_DOC_TYPE_SET: ReadonlySet<string> = new Set(LEGAL_DOC_TYPES);
+
 export type StructuralSegmentPrefix =
   | "part"
   | "ch"
@@ -7,6 +29,26 @@ export type StructuralSegmentPrefix =
   | "pt"
   | "app";
 
+const SEGMENT_TO_NODE_TYPE: Record<StructuralSegmentPrefix, NodeType> = {
+  part: "chapter",
+  ch: "chapter",
+  sec: "section",
+  art: "article",
+  cl: "clause",
+  pt: "point",
+  app: "appendix",
+};
+
+const SEGMENT_DEPTH: Record<StructuralSegmentPrefix, number> = {
+  part: 1,
+  ch: 2,
+  sec: 3,
+  art: 4,
+  cl: 5,
+  pt: 6,
+  app: 1,
+};
+
 export interface StructuralSegment {
   prefix: StructuralSegmentPrefix;
   id: string;
@@ -15,27 +57,41 @@ export interface StructuralSegment {
 export interface ParsedCanonicalUri {
   raw: string;
   country: "vn";
-  docType: string;
+  docType: LegalDocType;
   year: number;
   normalizedNumber: string;
   docUri: string;
   segments: StructuralSegment[];
+  nodeType: NodeType;
+  isDocumentUri: boolean;
 }
 
-const DOC_URI_PATTERN =
-  /^vn\/([a-z0-9]{1,8})\/([0-9]{4})\/([a-z0-9]+(?:-[a-z0-9]+)*)$/;
-
+const YEAR_PATTERN = /^(19\d{2}|20\d{2}|21\d{2})$/;
+const DOC_NUMBER_SLUG_PATTERN = /^[a-z0-9](?:[a-z0-9-]{0,62}[a-z0-9])?$/;
 const NODE_SEGMENT_PATTERN =
   /^(part|ch|sec|art|cl|pt|app)-([a-z0-9]+(?:-[a-z0-9]+)*)$/;
 
-const SLUG_PATTERN = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
-
-export function isValidCanonicalUri(uri: string): boolean {
-  return parseCanonicalUri(uri) !== null;
+export function normalizeDocNumber(rawNumber: string): string {
+  return rawNumber
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .replace(/[đĐ]/g, "d")
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-+|-+$/g, "")
+    .replace(/-{2,}/g, "-");
 }
 
 export function parseCanonicalUri(uri: string): ParsedCanonicalUri | null {
-  if (typeof uri !== "string" || uri.length === 0) {
+  if (typeof uri !== "string" || uri.length < 8 || uri.length > 256) {
+    return null;
+  }
+  if (
+    uri !== uri.trim() ||
+    uri.includes("..") ||
+    uri.includes("//") ||
+    uri.includes("\\")
+  ) {
     return null;
   }
 
@@ -44,37 +100,76 @@ export function parseCanonicalUri(uri: string): ParsedCanonicalUri | null {
     return null;
   }
 
-  const docUri = parts.slice(0, 4).join("/");
-  const docMatch = DOC_URI_PATTERN.exec(docUri);
-  if (!docMatch) {
+  const [country, rawDocType, rawYear, normalizedNumber, ...rawSegments] = parts;
+  if (country !== "vn") {
+    return null;
+  }
+  if (!rawDocType || !LEGAL_DOC_TYPE_SET.has(rawDocType)) {
+    return null;
+  }
+  if (!rawYear || !YEAR_PATTERN.test(rawYear)) {
+    return null;
+  }
+  if (!normalizedNumber || !DOC_NUMBER_SLUG_PATTERN.test(normalizedNumber)) {
     return null;
   }
 
-  const docType = docMatch[1]!;
-  const year = Number.parseInt(docMatch[2]!, 10);
-  const normalizedNumber = docMatch[3]!;
-
   const segments: StructuralSegment[] = [];
-  for (const rawSeg of parts.slice(4)) {
+  let lastDepth = 0;
+  for (const rawSeg of rawSegments) {
     const segMatch = NODE_SEGMENT_PATTERN.exec(rawSeg);
     if (!segMatch) {
       return null;
     }
-    segments.push({
-      prefix: segMatch[1] as StructuralSegmentPrefix,
-      id: segMatch[2]!,
-    });
+    const prefix = segMatch[1] as StructuralSegmentPrefix;
+    const id = segMatch[2]!;
+    const depth = SEGMENT_DEPTH[prefix];
+    if (depth <= lastDepth) {
+      return null;
+    }
+    lastDepth = depth;
+    segments.push({ prefix, id });
   }
+
+  const docType = rawDocType as LegalDocType;
+  const docUri = `vn/${docType}/${rawYear}/${normalizedNumber}`;
+  const lastSeg = segments[segments.length - 1];
+  const nodeType: NodeType = lastSeg
+    ? SEGMENT_TO_NODE_TYPE[lastSeg.prefix]
+    : "document";
 
   return {
     raw: uri,
     country: "vn",
     docType,
-    year,
+    year: Number.parseInt(rawYear, 10),
     normalizedNumber,
     docUri,
     segments,
+    nodeType,
+    isDocumentUri: segments.length === 0,
   };
+}
+
+export function isValidCanonicalUri(uri: string): boolean {
+  return parseCanonicalUri(uri) !== null;
+}
+
+export function isValidDocumentUri(uri: string): boolean {
+  const parsed = parseCanonicalUri(uri);
+  return parsed !== null && parsed.isDocumentUri;
+}
+
+export function isValidNodeUri(uri: string): boolean {
+  return isValidCanonicalUri(uri);
+}
+
+export function extractDocumentUri(uri: string): string {
+  const parsed = parseCanonicalUri(uri);
+  if (!parsed) {
+    throw new Error(`Invalid Canonical Legal URI: ${uri}`);
+  }
+  return parsed.docUri;
 }
 
 export function buildDocumentUri(
@@ -85,30 +180,29 @@ export function buildDocumentUri(
   const cleanType = docType.trim().toLowerCase();
   const cleanYear = String(year).trim();
   const cleanNumber = normalizedNumber.trim().toLowerCase();
-  const uri = `vn/${cleanType}/${cleanYear}/${cleanNumber}`;
-  if (!DOC_URI_PATTERN.test(uri)) {
-    throw new Error(`Invalid Canonical Document URI components: ${uri}`);
+  const candidate = `vn/${cleanType}/${cleanYear}/${cleanNumber}`;
+  const parsed = parseCanonicalUri(candidate);
+  if (!parsed || !parsed.isDocumentUri) {
+    throw new Error(`Invalid Canonical Document URI components: ${candidate}`);
   }
-  return uri;
+  return parsed.docUri;
 }
 
 export function buildNodeUri(
   docUri: string,
   segments: StructuralSegment[]
 ): string {
-  if (!DOC_URI_PATTERN.test(docUri)) {
+  const parsedDoc = parseCanonicalUri(docUri);
+  if (!parsedDoc || !parsedDoc.isDocumentUri) {
     throw new Error(`Invalid Canonical Document URI: ${docUri}`);
   }
-  const encoded = segments.map((seg) => {
-    const cleanId = seg.id.trim().toLowerCase();
-    if (!SLUG_PATTERN.test(cleanId)) {
-      throw new Error(`Invalid structural segment id: ${seg.id}`);
-    }
-    const token = `${seg.prefix}-${cleanId}`;
-    if (!NODE_SEGMENT_PATTERN.test(token)) {
-      throw new Error(`Invalid structural segment: ${token}`);
-    }
-    return token;
-  });
-  return encoded.length > 0 ? `${docUri}/${encoded.join("/")}` : docUri;
+  const suffix = segments
+    .map((seg) => `${seg.prefix}-${seg.id.trim().toLowerCase()}`)
+    .join("/");
+  const candidate = suffix.length > 0 ? `${parsedDoc.docUri}/${suffix}` : parsedDoc.docUri;
+  const parsed = parseCanonicalUri(candidate);
+  if (!parsed) {
+    throw new Error(`Invalid Canonical Node URI: ${candidate}`);
+  }
+  return parsed.raw;
 }

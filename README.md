@@ -8,7 +8,7 @@
 - **For Humans — [Luat.app](https://luat.app)** (*Powered by DOS*): Free Vietnamese legal search portal with structured articles, amendment/repeal timelines, version diffs, official source links, and practitioner feedback.
 - **For Developers & AI Agents — [law.dos.ai](https://law.dos.ai)**: Versioned REST API (OpenAPI v1), Streamable HTTP MCP Server (`MCP 2025-03-26`, 11 structured tools), and HMAC-SHA256 signed Legal Watch webhooks.
 
-> **Pre-`v0.1.0` Notice:** The OpenAPI v1 draft and JSON schemas in this repository align with the canonical DOS Legal Core V3 architecture. Exact v1 contract schemas will be synchronized with the proprietary contract package (`packages/luat-contracts`) before tagging `v0.1.0`.
+> **Contract Sync Status:** Public specs (`EvidencePack`, Canonical URI 15 `doc_type` codes, flat `WebhookEvent` union, `MCP 2025-03-26` 11-tool `inputSchema`/`outputSchema`, OpenAPI v1, and public Benchmark Report schema `1.0.0`) are synchronized with the canonical v1 contracts (`packages/luat-contracts` & `packages/luat-eval`). Final read-route verification against `apps/luat-api` will complete before tagging `v0.1.0`.
 
 ---
 
@@ -21,7 +21,7 @@
 | Thin TypeScript (`@dos/law-sdk`) & Python (`dos-law-sdk`) SDKs | `DOS/Luat` (`sdks/`) | `Apache-2.0` |
 | MCP Client Connectors & Config Templates (Claude Desktop, Cursor, Antigravity, DOSClaw) | `DOS/Luat` (`mcp/`) | `Apache-2.0` |
 | Public OpenAPI v1 & 11-Tool MCP Documentation | `DOS/Luat` (`docs/`) | `Apache-2.0` |
-| Canonical ELI/AKN URI, `EvidencePack`, Legal Ontology & Webhook Specs | `DOS/Luat` (`specs/`) | `Apache-2.0` |
+| Canonical ELI/AKN URI, `EvidencePack`, Legal Ontology, Webhook & Benchmark Report Specs | `DOS/Luat` (`specs/`) | `Apache-2.0` |
 | Public Vietnamese Legal AI Benchmark Methodology & Scoreboards | `DOS/Luat` (`benchmarks/`) | `Apache-2.0` |
 | Legal Corpus Pipeline, Bitemporal Graph, Hybrid GraphRAG, Legal Wiki, Compliance Rules, `luat.app`, `law.dos.ai` Gateway | `DOS/DOS.AI` (Private) | Proprietary |
 
@@ -31,8 +31,8 @@
 
 ```text
 .
-├── docs/                  # Quickstart, authentication, 11-tool MCP docs, OpenAPI v1 draft
-├── specs/                 # Canonical URI grammar, EvidencePack & Webhook JSON Schemas, Legal Ontology
+├── docs/                  # Quickstart, authentication, 11-tool MCP docs, OpenAPI v1 spec
+├── specs/                 # Canonical URI grammar, EvidencePack, Webhook & Benchmark JSON Schemas, Legal Ontology
 ├── mcp/                   # MCP 2025-03-26 tool manifest + configs for Claude Desktop, Cursor, Antigravity, DOSClaw
 ├── sdks/
 │   ├── typescript/        # @dos/law-sdk (zero-dep Node 20+ REST + MCP + HMAC webhook verifier)
@@ -68,7 +68,7 @@ Ready-to-use templates for Claude Desktop, Cursor, Antigravity, and OpenClaw/DOS
 ### 2. TypeScript SDK (`@dos/law-sdk`)
 
 ```ts
-import { DosLawClient, verifyWebhookSignature } from "@dos/law-sdk";
+import { DosLawClient } from "@dos/law-sdk";
 
 const client = new DosLawClient({ apiKey: process.env.DOS_API_KEY! });
 
@@ -103,7 +103,7 @@ print(pack["confidence"], pack["evidence"][0]["node_uri"])
 
 ### 4. Verify Legal Watch Webhooks (HMAC-SHA256)
 
-Every webhook delivery includes `X-DOS-Legal-Timestamp`, `X-DOS-Legal-Delivery-Id`, and `X-DOS-Legal-Signature: v1=<hex(HMAC-SHA256(secret, "<timestamp>.<raw_body>"))>` with a ±5-minute replay window:
+Every webhook delivery includes `X-DOS-Legal-Timestamp`, `X-DOS-Legal-Delivery-Id` (UUID), and `X-DOS-Legal-Signature: v1=<hex(HMAC-SHA256(secret, "<timestamp>.<raw_body>"))>` with a ±5-minute replay window:
 
 ```ts
 import { assertValidWebhookSignature } from "@dos/law-sdk";

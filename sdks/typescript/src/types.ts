@@ -1,3 +1,20 @@
+export type LegalDocType =
+  | "hp"
+  | "bl"
+  | "luat"
+  | "nq"
+  | "pl"
+  | "l"
+  | "nd"
+  | "qd"
+  | "tt"
+  | "ttlt"
+  | "ct"
+  | "vbhn"
+  | "cv"
+  | "tb"
+  | "khac";
+
 export type QualityTier = "bronze" | "silver" | "gold";
 export type AnswerMode = "knowledge" | "execution";
 export type ConfidenceLevel = "high" | "medium" | "insufficient_evidence";
@@ -16,6 +33,17 @@ export type NodeType =
   | "point"
   | "appendix";
 
+export type CoreRelationType =
+  | "amends"
+  | "replaces"
+  | "repeals"
+  | "partially_repeals"
+  | "guides"
+  | "implements"
+  | "cites"
+  | "exception_to"
+  | "suspends";
+
 export type RelationType =
   | "amends"
   | "amended_by"
@@ -30,29 +58,39 @@ export type RelationType =
   | "implements"
   | "implemented_by"
   | "cites"
-  | "cited_by"
   | "exception_to"
   | "suspends"
   | "suspended_by";
 
-export type CoreRelationType =
-  | "amends"
-  | "replaces"
-  | "repeals"
-  | "partially_repeals"
-  | "guides"
-  | "implements"
-  | "cites"
-  | "exception_to"
-  | "suspends";
-
 export type ImpactLevel = "low" | "medium" | "high" | "critical";
 export type WikiVerificationStatus = "auto_generated" | "stale" | "verified";
+
+export type LawErrorCode =
+  | "INVALID_URI"
+  | "INVALID_DATE_RANGE"
+  | "NOT_FOUND"
+  | "INSUFFICIENT_EVIDENCE"
+  | "EXECUTION_GATE_BLOCKED"
+  | "UNAUTHORIZED"
+  | "FORBIDDEN_REVIEWER_ROLE"
+  | "SSRF_BLOCKED"
+  | "WEBHOOK_REPLAY_EXPIRED"
+  | "WEBHOOK_SIGNATURE_INVALID"
+  | "RATE_LIMITED"
+  | "INTERNAL_ERROR";
+
+export interface LawApiErrorBody {
+  error: {
+    code: LawErrorCode;
+    message: string;
+    request_id?: string;
+  };
+}
 
 export interface RelatedModification {
   relation_type: RelationType;
   target_doc: string;
-  target_node_uri?: string;
+  target_uri?: string;
   effective_from: string;
 }
 
@@ -72,10 +110,10 @@ export interface WikiContextItem {
   page_id: string;
   slug: string;
   title: string;
-  summary_md: string;
   as_of_date: string;
   verification_status: WikiVerificationStatus;
-  cited_version_ids: string[];
+  summary_excerpt: string;
+  source_version_ids: string[];
 }
 
 export interface EvidencePack {
@@ -87,7 +125,27 @@ export interface EvidencePack {
   warnings: string[];
 }
 
-// 11 Endpoint / MCP Tool Request & Response Types
+export type EntityType =
+  | "sme"
+  | "hkd"
+  | "llc"
+  | "jsc"
+  | "fdi"
+  | "individual"
+  | "other";
+
+export type TaxMethod = "deduction" | "direct" | "presumptive";
+
+export interface EntityProfile {
+  entity_type: EntityType;
+  industry_code?: string;
+  annual_revenue_vnd?: number;
+  employee_count?: number;
+  region_code?: string;
+  tax_method?: TaxMethod;
+}
+
+// 11 Endpoint / MCP Tool Request & Response Types (synced with packages/luat-contracts)
 
 export interface SearchLawsParams {
   query: string;
@@ -102,6 +160,14 @@ export interface GetArticleParams {
   as_of_date?: string;
 }
 
+export interface GetArticleResponse {
+  breadcrumbs: Array<{
+    node_uri: string;
+    heading: string | null;
+  }>;
+  evidence_pack: EvidencePack;
+}
+
 export interface GetLawAsOfParams {
   doc_uri: string;
   as_of_date: string;
@@ -111,9 +177,8 @@ export interface LawAsOfResponse {
   doc_uri: string;
   as_of_date: string;
   consolidation_type: "synthesized" | "official_consolidated";
-  disclaimer?: string;
-  content_markdown: string;
-  evidence_pack?: EvidencePack;
+  official_source_disclaimer: string;
+  evidence_pack: EvidencePack;
 }
 
 export interface CheckEffectivenessParams {
@@ -124,9 +189,15 @@ export interface CheckEffectivenessParams {
 export interface CheckEffectivenessResponse {
   uri: string;
   as_of_date: string;
-  effectiveness_at_date: EffectivenessStatus;
-  valid_range?: [string, string | null];
-  evidence_pack?: EvidencePack;
+  effectiveness_status: EffectivenessStatus;
+  valid_range: [string, string | null] | null;
+  modifying_edges: Array<{
+    edge_id: string;
+    relation_type: CoreRelationType;
+    source_node_uri: string;
+    effective_from: string;
+  }>;
+  warnings: string[];
 }
 
 export interface CompareVersionsParams {
@@ -135,14 +206,20 @@ export interface CompareVersionsParams {
   date_b: string;
 }
 
+export interface DiffHunk {
+  op: "equal" | "insert" | "delete" | "replace";
+  text_a?: string;
+  text_b?: string;
+}
+
 export interface CompareVersionsResponse {
   node_uri: string;
   date_a: string;
   date_b: string;
-  version_id_a: string | null;
-  version_id_b: string | null;
+  version_a_id: string | null;
+  version_b_id: string | null;
   changed: boolean;
-  hunks: Array<Record<string, unknown>>;
+  diff_hunks: DiffHunk[];
 }
 
 export interface GetRelatedLawsParams {
@@ -152,9 +229,16 @@ export interface GetRelatedLawsParams {
 }
 
 export interface GetRelatedLawsResponse {
-  doc_uri: string;
+  root_doc_uri: string;
   depth: number;
-  edges: Array<Record<string, unknown>>;
+  edges: Array<{
+    edge_id: string;
+    source_node_uri: string;
+    target_node_uri: string;
+    relation_type: CoreRelationType;
+    valid_range: [string, string | null];
+    confidence: number;
+  }>;
 }
 
 export interface GetRecentChangesParams {
@@ -165,7 +249,16 @@ export interface GetRecentChangesParams {
 
 export interface GetRecentChangesResponse {
   since_date: string;
-  items: Array<Record<string, unknown>>;
+  changes: Array<{
+    doc_uri: string;
+    doc_number: string;
+    title: string;
+    change_type: "published" | "amended" | "repealed" | "upcoming_effective";
+    effective_from: string;
+    impact_level: ImpactLevel;
+    preliminary: boolean;
+    domains: string[];
+  }>;
 }
 
 export interface GetWikiTopicParams {
@@ -174,7 +267,15 @@ export interface GetWikiTopicParams {
 }
 
 export interface GetWikiTopicResponse {
-  items: WikiContextItem[];
+  page_id: string;
+  slug: string;
+  category: string;
+  title: string;
+  summary_md: string;
+  as_of_date: string;
+  verification_status: WikiVerificationStatus;
+  staleness_reason: string | null;
+  source_version_ids: string[];
 }
 
 export interface VerifyCitationParams {
@@ -186,25 +287,38 @@ export interface VerifyCitationParams {
 
 export type CitationVerdict =
   | "supported"
+  | "partially_supported"
   | "contradicted"
-  | "not_effective_on_date"
-  | "citation_not_found"
-  | "insufficient_evidence";
+  | "not_found"
+  | "expired";
 
 export interface VerifyCitationResponse {
   verdict: CitationVerdict;
+  citation_exists: boolean;
+  effective_on_date: boolean | null;
   evidence_pack: EvidencePack;
 }
 
 export interface CheckObligationsParams {
-  entity_profile: Record<string, unknown>;
+  entity_profile: EntityProfile;
   period_ym: string;
+}
+
+export interface ComplianceObligation {
+  rule_id: string;
+  rule_code: string;
+  domain: string;
+  title: string;
+  due_date: string | null;
+  status: "human_approved";
+  source_version_ids: string[];
+  details_jsonb: Record<string, unknown>;
 }
 
 export interface CheckObligationsResponse {
   period_ym: string;
-  obligations: Array<Record<string, unknown>>;
-  evidence_pack: EvidencePack;
+  obligations: ComplianceObligation[];
+  warnings: string[];
 }
 
 /**
@@ -221,12 +335,12 @@ export interface SubscribeChangesParams {
 
 export interface SubscribeChangesResponse {
   subscription_id: string;
-  signing_secret: string;
   domains: string[];
-  doc_uris?: string[];
-  entity_profile_id?: string | null;
-  webhook_url: string;
-  status: "active" | "paused";
+  doc_uris: string[];
+  entity_profile_id: string | null;
+  webhook_url_host: string;
+  signing_secret_once: string;
+  created_at: string;
 }
 
 export type WebhookEventType =
@@ -236,24 +350,33 @@ export type WebhookEventType =
   | "legal.wiki.stale"
   | "legal.obligation.impacted";
 
-export interface WebhookEvent {
-  event_id: string;
-  event_type: WebhookEventType;
-  occurred_at: string;
+export interface BaseWebhookEvent {
   delivery_id: string;
-  preliminary?: boolean;
-  data: {
-    doc_uri?: string;
-    doc_number?: string;
-    node_uris?: string[];
-    domains?: string[];
-    effective_from?: string | null;
-    affected_entity_profiles?: string[];
-    gold_verified?: boolean;
-    wiki_slug?: string;
-    staleness_reason?: string;
-    official_url?: string;
-    summary?: string;
-    [key: string]: unknown;
-  };
+  occurred_at: string;
+  doc_uri?: string;
+  doc_number?: string;
+  domains?: string[];
 }
+
+export interface ObligationImpactedWebhookEvent extends BaseWebhookEvent {
+  event_type: "legal.obligation.impacted";
+  domains: string[];
+  effective_from: string;
+  affected_entity_profiles: string[];
+  gold_verified: boolean;
+}
+
+export interface StandardLegalWebhookEvent extends BaseWebhookEvent {
+  event_type:
+    | "legal.document.published"
+    | "legal.document.amended"
+    | "legal.document.repealed"
+    | "legal.wiki.stale";
+  effective_from?: string;
+  preliminary?: boolean;
+  summary?: string;
+}
+
+export type WebhookEvent =
+  | ObligationImpactedWebhookEvent
+  | StandardLegalWebhookEvent;
