@@ -83,6 +83,9 @@ tools = mcp.list_tools()
 ```
 
 ### Next Steps
+- [AI Agent & Framework Integration Guides (Vercel AI SDK, OpenAI Agents, LangChain, MCP Clients)](./integrations/README.md)
+- [Anti-Hallucination Citation Prompt Patterns](./integrations/citation-prompt-patterns.md)
+- [Runnable TypeScript & Python Examples](../examples/README.md)
 - [Authentication & Webhook Verification](./authentication.md)
 - [11-Tool MCP Reference (`MCP 2025-03-26`)](./mcp-tools.md)
 - [OpenAPI v1 Specification](./openapi-v1.yaml)

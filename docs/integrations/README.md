@@ -1,0 +1,26 @@
+# AI Agent & Framework Integration Guides
+
+Connect any AI agent, IDE assistant, or backend workflow to **[law.dos.ai](https://law.dos.ai)** for grounded, point-in-time Vietnamese legal intelligence.
+
+## Choosing MCP vs REST SDK
+
+| Integration Surface | Best For | Transport & Auth |
+|---|---|---|
+| **Streamable HTTP MCP** (`https://law.dos.ai/mcp`, `MCP 2025-03-26`) | IDE assistants, desktop agents, autonomous multi-hop agents with native MCP support | Streamable HTTP JSON-RPC 2.0 + `Authorization: Bearer dos_sk_...` |
+| **Thin SDKs** (`@dos/law-sdk` TS / `dos-law-sdk` Python) | Custom tool wrappers, deterministic compliance pipelines, backend services, HMAC webhook receivers | REST v1 (`https://law.dos.ai/v1/*`) & MCP client + `Authorization: Bearer dos_sk_...` |
+
+## Agent Safety Split (`knowledge` vs `execution`)
+
+Always configure your agent prompt and tool policy around the two safety modes:
+- **Knowledge Agent (Q&A, Research):** Uses `search_laws` -> `check_effectiveness` -> `verify_citation` across `gold` + flagged `silver` corpus; MUST abstain on `confidence === "insufficient_evidence"`.
+- **Execution Agent (Tax Calc, Filing, Contract Actions):** Uses `check_obligations` (`status: "human_approved"` deterministic rules linked to Gold `source_version_ids`) ONLY; MUST **fail closed** and escalate to human review whenever evidence is missing, stale, or Silver-only.
+
+## Guides
+
+| Guide | Target Stack |
+|---|---|
+| [`mcp-clients.md`](./mcp-clients.md) | **Claude Desktop**, **Cursor**, **Antigravity**, and **OpenClaw / DOSClaw** |
+| [`vercel-ai-sdk.md`](./vercel-ai-sdk.md) | **Vercel AI SDK** (TypeScript `ai` `tool()` wrappers + Streamable HTTP MCP) |
+| [`openai-agents.md`](./openai-agents.md) | **OpenAI Agents SDK** (TypeScript & Python `MCPServerStreamableHttp` + function tools) |
+| [`langchain.md`](./langchain.md) | **LangChain / LangGraph** (Python `dos-law-sdk` tools + citation verification guard) |
+| [`citation-prompt-patterns.md`](./citation-prompt-patterns.md) | **Anti-Hallucination Prompt Templates** (Vietnamese + English for Knowledge & Execution Agents) |
