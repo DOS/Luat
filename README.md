@@ -31,14 +31,16 @@
 
 ```text
 .
-├── docs/                  # Quickstart, authentication, 11-tool MCP docs, OpenAPI v1 spec
+├── docs/                  # Quickstart, auth, 11-tool MCP docs, OpenAPI v1, AI Agent integration guides
+├── examples/              # Runnable TypeScript & Python REST, MCP, and HMAC webhook receiver examples
 ├── specs/                 # Canonical URI grammar, EvidencePack, Webhook & Benchmark JSON Schemas, Legal Ontology
 ├── mcp/                   # MCP 2025-03-26 tool manifest + configs for Claude Desktop, Cursor, Antigravity, DOSClaw
 ├── sdks/
 │   ├── typescript/        # @dos/law-sdk (zero-dep Node 20+ REST + MCP + HMAC webhook verifier)
 │   └── python/            # dos-law-sdk (zero-dep Python 3.11+ REST + MCP + HMAC webhook verifier)
+├── tests/conformance/     # Golden JSON Schema & Vietnamese UTF-8 cross-SDK HMAC test fixtures
 ├── benchmarks/            # 8-axis Vietnamese Legal AI Benchmark methodology & scoreboards
-└── scripts/               # Spec, manifest, and repository boundary hygiene validators
+└── scripts/               # Spec, conformance, and repository boundary hygiene validators
 ```
 
 ---
