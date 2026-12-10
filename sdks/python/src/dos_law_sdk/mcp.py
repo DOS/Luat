@@ -1,0 +1,263 @@
+from __future__ import annotations
+
+import json
+from typing import Any, Mapping, Sequence
+
+from .client import HttpTransport, _default_transport
+from .types import CoreRelationType, ImpactLevel, QualityTier
+
+MCP_PROTOCOL_VERSION = "2025-03-26"
+
+
+class DosLawMcpError(RuntimeError):
+    def __init__(self, code: int, message: str, data: Any = None) -> None:
+        super().__init__(f"MCP JSON-RPC error {code}: {message}")
+        self.code = code
+        self.data = data
+
+
+def _parse_sse_jsonrpc(raw_sse: str) -> dict[str, Any]:
+    data_lines: list[str] = []
+    last_parsed: dict[str, Any] | None = None
+    for line in raw_sse.splitlines():
+        if line.startswith("data:"):
+            data_lines.append(line[5:].lstrip())
+        elif not line.strip() and data_lines:
+            payload = "\n".join(data_lines).strip()
+            data_lines.clear()
+            if payload and payload != "[DONE]":
+                last_parsed = json.loads(payload)
+    if data_lines:
+        payload = "\n".join(data_lines).strip()
+        if payload and payload != "[DONE]":
+            last_parsed = json.loads(payload)
+    if last_parsed is None:
+        raise RuntimeError("MCP SSE stream ended without a JSON-RPC payload")
+    return last_parsed
+
+
+class DosLawMcpClient:
+    def __init__(
+        self,
+        api_key: str,
+        *,
+        endpoint: str = "https://law.dos.ai/mcp",
+        protocol_version: str = MCP_PROTOCOL_VERSION,
+        client_name: str = "dos-law-sdk",
+        client_version: str = "0.1.0a0",
+        timeout: float = 30.0,
+        transport: HttpTransport | None = None,
+    ) -> None:
+        if not api_key:
+            raise ValueError("DosLawMcpClient requires a non-empty api_key (dos_sk_...)")
+        self._api_key = api_key
+        self._endpoint = endpoint
+        self._protocol_version = protocol_version
+        self._client_name = client_name
+        self._client_version = client_version
+        self._timeout = timeout
+        self._transport = transport or _default_transport
+        self._next_id = 1
+        self._session_id: str | None = None
+
+    def _rpc(self, method: str, params: Mapping[str, Any] | None = None) -> Any:
+        req_id = self._next_id
+        self._next_id += 1
+
+        headers: dict[str, str] = {
+            "Authorization": f"Bearer {self._api_key}",
+            "Content-Type": "application/json",
+            "Accept": "application/json, text/event-stream",
+            "MCP-Protocol-Version": self._protocol_version,
+        }
+        if self._session_id:
+            headers["Mcp-Session-Id"] = self._session_id
+
+        envelope: dict[str, Any] = {
+            "jsonrpc": "2.0",
+            "id": req_id,
+            "method": method,
+        }
+        if params is not None:
+            envelope["params"] = dict(params)
+
+        response = self._transport(
+            "POST",
+            self._endpoint,
+            headers,
+            json.dumps(envelope).encode("utf-8"),
+            self._timeout,
+        )
+
+        lower_headers = {k.lower(): v for k, v in response.headers.items()}
+        if "mcp-session-id" in lower_headers:
+            self._session_id = lower_headers["mcp-session-id"]
+
+        raw_text = response.body.decode("utf-8")
+        if response.status < 200 or response.status >= 300:
+            raise RuntimeError(f"MCP HTTP {response.status}: {raw_text}")
+
+        content_type = lower_headers.get("content-type", "")
+        parsed = (
+            _parse_sse_jsonrpc(raw_text)
+            if "text/event-stream" in content_type
+            else json.loads(raw_text)
+        )
+
+        if "error" in parsed and parsed["error"] is not None:
+            err = parsed["error"]
+            raise DosLawMcpError(
+                code=int(err.get("code", -32000)),
+                message=str(err.get("message", "Unknown MCP error")),
+                data=err.get("data"),
+            )
+
+        return parsed.get("result")
+
+    def initialize(self) -> dict[str, Any]:
+        return self._rpc(
+            "initialize",
+            {
+                "protocolVersion": self._protocol_version,
+                "capabilities": {},
+                "clientInfo": {
+                    "name": self._client_name,
+                    "version": self._client_version,
+                },
+            },
+        )
+
+    def list_tools(self) -> dict[str, Any]:
+        return self._rpc("tools/list")
+
+    def call_tool(self, name: str, arguments: Mapping[str, Any]) -> Any:
+        return self._rpc("tools/call", {"name": name, "arguments": dict(arguments)})
+
+    # Typed convenience wrappers for all 11 canonical MCP tools
+
+    def search_laws(
+        self,
+        *,
+        query: str,
+        domains: Sequence[str] | None = None,
+        as_of_date: str | None = None,
+        min_tier: QualityTier | None = None,
+        limit: int | None = None,
+    ) -> Any:
+        args: dict[str, Any] = {"query": query}
+        if domains is not None:
+            args["domains"] = list(domains)
+        if as_of_date is not None:
+            args["as_of_date"] = as_of_date
+        if min_tier is not None:
+            args["min_tier"] = min_tier
+        if limit is not None:
+            args["limit"] = limit
+        return self.call_tool("search_laws", args)
+
+    def get_article(self, *, node_uri: str, as_of_date: str | None = None) -> Any:
+        args: dict[str, Any] = {"node_uri": node_uri}
+        if as_of_date is not None:
+            args["as_of_date"] = as_of_date
+        return self.call_tool("get_article", args)
+
+    def get_law_as_of(self, *, doc_uri: str, as_of_date: str) -> Any:
+        return self.call_tool(
+            "get_law_as_of", {"doc_uri": doc_uri, "as_of_date": as_of_date}
+        )
+
+    def check_effectiveness(
+        self, *, doc_uri_or_node_uri: str, as_of_date: str
+    ) -> Any:
+        return self.call_tool(
+            "check_effectiveness",
+            {"doc_uri_or_node_uri": doc_uri_or_node_uri, "as_of_date": as_of_date},
+        )
+
+    def compare_versions(
+        self, *, node_uri: str, date_a: str, date_b: str
+    ) -> Any:
+        return self.call_tool(
+            "compare_versions",
+            {"node_uri": node_uri, "date_a": date_a, "date_b": date_b},
+        )
+
+    def get_related_laws(
+        self,
+        *,
+        doc_uri: str,
+        relation_types: Sequence[CoreRelationType] | None = None,
+        depth: int | None = None,
+    ) -> Any:
+        args: dict[str, Any] = {"doc_uri": doc_uri}
+        if relation_types is not None:
+            args["relation_types"] = list(relation_types)
+        if depth is not None:
+            args["depth"] = depth
+        return self.call_tool("get_related_laws", args)
+
+    def get_recent_changes(
+        self,
+        *,
+        since_date: str,
+        domains: Sequence[str] | None = None,
+        impact_level: ImpactLevel | None = None,
+    ) -> Any:
+        args: dict[str, Any] = {"since_date": since_date}
+        if domains is not None:
+            args["domains"] = list(domains)
+        if impact_level is not None:
+            args["impact_level"] = impact_level
+        return self.call_tool("get_recent_changes", args)
+
+    def get_wiki_topic(
+        self, *, slug_or_query: str, include_stale: bool | None = None
+    ) -> Any:
+        args: dict[str, Any] = {"slug_or_query": slug_or_query}
+        if include_stale is not None:
+            args["include_stale"] = include_stale
+        return self.call_tool("get_wiki_topic", args)
+
+    def verify_citation(
+        self,
+        *,
+        claim_text: str,
+        cited_doc_number: str,
+        cited_article: str | None = None,
+        as_of_date: str | None = None,
+    ) -> Any:
+        args: dict[str, Any] = {
+            "claim_text": claim_text,
+            "cited_doc_number": cited_doc_number,
+        }
+        if cited_article is not None:
+            args["cited_article"] = cited_article
+        if as_of_date is not None:
+            args["as_of_date"] = as_of_date
+        return self.call_tool("verify_citation", args)
+
+    def check_obligations(
+        self, *, entity_profile: Mapping[str, Any], period_ym: str
+    ) -> Any:
+        return self.call_tool(
+            "check_obligations",
+            {"entity_profile": dict(entity_profile), "period_ym": period_ym},
+        )
+
+    def subscribe_changes(
+        self,
+        *,
+        domains: Sequence[str],
+        webhook_url: str,
+        doc_uris: Sequence[str] | None = None,
+        entity_profile_id: str | None = None,
+    ) -> Any:
+        args: dict[str, Any] = {
+            "domains": list(domains),
+            "webhook_url": webhook_url,
+        }
+        if doc_uris is not None:
+            args["doc_uris"] = list(doc_uris)
+        if entity_profile_id is not None:
+            args["entity_profile_id"] = entity_profile_id
+        return self.call_tool("subscribe_changes", args)

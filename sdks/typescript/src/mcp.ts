@@ -1,0 +1,233 @@
+import type {
+  CheckEffectivenessParams,
+  CheckObligationsParams,
+  CompareVersionsParams,
+  GetArticleParams,
+  GetLawAsOfParams,
+  GetRecentChangesParams,
+  GetRelatedLawsParams,
+  GetWikiTopicParams,
+  SearchLawsParams,
+  SubscribeChangesParams,
+  VerifyCitationParams,
+} from "./types.js";
+
+export const MCP_PROTOCOL_VERSION = "2025-03-26";
+
+export interface DosLawMcpClientOptions {
+  apiKey: string;
+  endpoint?: string;
+  protocolVersion?: string;
+  clientName?: string;
+  clientVersion?: string;
+  timeoutMs?: number;
+  fetch?: typeof globalThis.fetch;
+}
+
+export interface JsonRpcError {
+  code: number;
+  message: string;
+  data?: unknown;
+}
+
+export class DosLawMcpError extends Error {
+  readonly code: number;
+  readonly data?: unknown;
+
+  constructor(error: JsonRpcError) {
+    super(`MCP JSON-RPC error ${error.code}: ${error.message}`);
+    this.name = "DosLawMcpError";
+    this.code = error.code;
+    this.data = error.data;
+  }
+}
+
+interface JsonRpcResponse<T> {
+  jsonrpc: "2.0";
+  id: number | string | null;
+  result?: T;
+  error?: JsonRpcError;
+}
+
+function parseSseJsonRpc<T>(rawSse: string): JsonRpcResponse<T> {
+  const lines = rawSse.split(/\r?\n/);
+  const dataLines: string[] = [];
+  let lastParsed: JsonRpcResponse<T> | null = null;
+
+  for (const line of lines) {
+    if (line.startsWith("data:")) {
+      dataLines.push(line.slice(5).trimStart());
+    } else if (line.trim() === "" && dataLines.length > 0) {
+      const payload = dataLines.join("\n").trim();
+      dataLines.length = 0;
+      if (payload && payload !== "[DONE]") {
+        lastParsed = JSON.parse(payload) as JsonRpcResponse<T>;
+      }
+    }
+  }
+
+  if (dataLines.length > 0) {
+    const payload = dataLines.join("\n").trim();
+    if (payload && payload !== "[DONE]") {
+      lastParsed = JSON.parse(payload) as JsonRpcResponse<T>;
+    }
+  }
+
+  if (!lastParsed) {
+    throw new Error("MCP SSE stream ended without a JSON-RPC payload");
+  }
+  return lastParsed;
+}
+
+export class DosLawMcpClient {
+  private readonly apiKey: string;
+  private readonly endpoint: string;
+  private readonly protocolVersion: string;
+  private readonly clientName: string;
+  private readonly clientVersion: string;
+  private readonly timeoutMs: number;
+  private readonly fetchImpl: typeof globalThis.fetch;
+  private nextId = 1;
+  private sessionId?: string;
+
+  constructor(options: DosLawMcpClientOptions) {
+    if (!options.apiKey) {
+      throw new Error("DosLawMcpClient requires a non-empty apiKey (dos_sk_...)");
+    }
+    this.apiKey = options.apiKey;
+    this.endpoint = options.endpoint ?? "https://law.dos.ai/mcp";
+    this.protocolVersion = options.protocolVersion ?? MCP_PROTOCOL_VERSION;
+    this.clientName = options.clientName ?? "@dos/law-sdk";
+    this.clientVersion = options.clientVersion ?? "0.1.0-alpha.0";
+    this.timeoutMs = options.timeoutMs ?? 30_000;
+    this.fetchImpl = options.fetch ?? globalThis.fetch;
+  }
+
+  private async rpc<T>(method: string, params?: Record<string, unknown>): Promise<T> {
+    const id = this.nextId++;
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), this.timeoutMs);
+
+    try {
+      const headers: Record<string, string> = {
+        Authorization: `Bearer ${this.apiKey}`,
+        "Content-Type": "application/json",
+        Accept: "application/json, text/event-stream",
+        "MCP-Protocol-Version": this.protocolVersion,
+      };
+      if (this.sessionId) {
+        headers["Mcp-Session-Id"] = this.sessionId;
+      }
+
+      const response = await this.fetchImpl(this.endpoint, {
+        method: "POST",
+        headers,
+        body: JSON.stringify({
+          jsonrpc: "2.0",
+          id,
+          method,
+          ...(params !== undefined ? { params } : {}),
+        }),
+        signal: controller.signal,
+      });
+
+      const returnedSessionId = response.headers.get("mcp-session-id");
+      if (returnedSessionId) {
+        this.sessionId = returnedSessionId;
+      }
+
+      const rawText = await response.text();
+      if (!response.ok) {
+        throw new Error(`MCP HTTP ${response.status}: ${rawText}`);
+      }
+
+      const contentType = response.headers.get("content-type") ?? "";
+      const envelope = contentType.includes("text/event-stream")
+        ? parseSseJsonRpc<T>(rawText)
+        : (JSON.parse(rawText) as JsonRpcResponse<T>);
+
+      if (envelope.error) {
+        throw new DosLawMcpError(envelope.error);
+      }
+
+      return envelope.result as T;
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
+  async initialize(): Promise<Record<string, unknown>> {
+    return this.rpc<Record<string, unknown>>("initialize", {
+      protocolVersion: this.protocolVersion,
+      capabilities: {},
+      clientInfo: {
+        name: this.clientName,
+        version: this.clientVersion,
+      },
+    });
+  }
+
+  async listTools(): Promise<{ tools: Array<Record<string, unknown>> }> {
+    return this.rpc<{ tools: Array<Record<string, unknown>> }>("tools/list");
+  }
+
+  async callTool<T = unknown>(
+    name: string,
+    args: Record<string, unknown>
+  ): Promise<T> {
+    return this.rpc<T>("tools/call", { name, arguments: args });
+  }
+
+  // Typed convenience wrappers for all 11 canonical MCP tools
+
+  searchLaws(params: SearchLawsParams) {
+    return this.callTool("search_laws", { ...params });
+  }
+
+  getArticle(params: GetArticleParams) {
+    return this.callTool("get_article", { ...params });
+  }
+
+  getLawAsOf(params: GetLawAsOfParams) {
+    return this.callTool("get_law_as_of", { ...params });
+  }
+
+  checkEffectiveness(params: CheckEffectivenessParams) {
+    return this.callTool("check_effectiveness", { ...params });
+  }
+
+  compareVersions(params: CompareVersionsParams) {
+    return this.callTool("compare_versions", { ...params });
+  }
+
+  getRelatedLaws(params: GetRelatedLawsParams) {
+    return this.callTool("get_related_laws", { ...params });
+  }
+
+  getRecentChanges(params: GetRecentChangesParams) {
+    return this.callTool("get_recent_changes", { ...params });
+  }
+
+  getWikiTopic(params: GetWikiTopicParams) {
+    return this.callTool("get_wiki_topic", { ...params });
+  }
+
+  verifyCitation(params: VerifyCitationParams) {
+    return this.callTool("verify_citation", { ...params });
+  }
+
+  checkObligations(params: CheckObligationsParams) {
+    return this.callTool("check_obligations", { ...params });
+  }
+
+  subscribeChanges(params: SubscribeChangesParams) {
+    return this.callTool("subscribe_changes", {
+      domains: params.domains,
+      webhook_url: params.webhook_url,
+      ...(params.doc_uris !== undefined ? { doc_uris: params.doc_uris } : {}),
+      ...(params.entity_profile_id !== undefined
+        ? { entity_profile_id: params.entity_profile_id }
+        : {}),
+    });
+  }
+}

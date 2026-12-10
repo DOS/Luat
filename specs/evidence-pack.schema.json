@@ -1,0 +1,208 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://law.dos.ai/schemas/v1/evidence-pack.schema.json",
+  "title": "DOS Legal EvidencePack",
+  "description": "Canonical structured output returned by law.dos.ai REST and MCP retrieval/verification calls.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "query_as_of_date",
+    "answer_mode",
+    "confidence",
+    "evidence",
+    "wiki_context",
+    "warnings"
+  ],
+  "properties": {
+    "query_as_of_date": {
+      "type": "string",
+      "format": "date",
+      "description": "Point-in-time legal date (YYYY-MM-DD) evaluated for this response."
+    },
+    "answer_mode": {
+      "type": "string",
+      "enum": ["knowledge", "execution"],
+      "description": "Agent safety mode: 'knowledge' allows Gold + flagged Silver; 'execution' permits Gold + human_approved deterministic rules only."
+    },
+    "confidence": {
+      "type": "string",
+      "enum": ["high", "medium", "insufficient_evidence"],
+      "description": "Grounded confidence assessment. Execution agents MUST fail closed on 'insufficient_evidence'."
+    },
+    "evidence": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/EvidenceItem"
+      },
+      "description": "Ordered list of primary legal provisions supporting the response."
+    },
+    "wiki_context": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/WikiContextItem"
+      },
+      "description": "Optional derived Legal Wiki summaries grounded to immutable version_ids."
+    },
+    "warnings": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "description": "Explicit temporal, tier, conflict, or abstention warnings surfaced to callers."
+    }
+  },
+  "$defs": {
+    "CanonicalUri": {
+      "type": "string",
+      "pattern": "^vn/[a-z0-9]{1,8}/[0-9]{4}/[a-z0-9]+(?:-[a-z0-9]+)*(?:/(?:part|ch|sec|art|cl|pt|app)-[a-z0-9]+(?:-[a-z0-9]+)*)*$"
+    },
+    "RelationType": {
+      "type": "string",
+      "enum": [
+        "amends",
+        "amended_by",
+        "replaces",
+        "replaced_by",
+        "repeals",
+        "repealed_by",
+        "partially_repeals",
+        "partially_repealed_by",
+        "guides",
+        "guided_by",
+        "implements",
+        "implemented_by",
+        "cites",
+        "cited_by",
+        "exception_to",
+        "suspends",
+        "suspended_by"
+      ]
+    },
+    "RelatedModification": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["relation_type", "target_doc", "effective_from"],
+      "properties": {
+        "relation_type": {
+          "$ref": "#/$defs/RelationType"
+        },
+        "target_doc": {
+          "type": "string",
+          "description": "Official document number of the modifying/related legal instrument."
+        },
+        "target_node_uri": {
+          "$ref": "#/$defs/CanonicalUri"
+        },
+        "effective_from": {
+          "type": "string",
+          "format": "date"
+        }
+      }
+    },
+    "EvidenceItem": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "node_uri",
+        "version_id",
+        "doc_number",
+        "quality_tier",
+        "effectiveness_at_date",
+        "valid_range",
+        "excerpt",
+        "official_url",
+        "related_modifications"
+      ],
+      "properties": {
+        "node_uri": {
+          "$ref": "#/$defs/CanonicalUri"
+        },
+        "version_id": {
+          "type": "string",
+          "format": "uuid",
+          "description": "Immutable uuidv7 identifying this exact node snapshot."
+        },
+        "doc_number": {
+          "type": "string",
+          "description": "Official Vietnamese document number (e.g., '123/2020/ND-CP')."
+        },
+        "quality_tier": {
+          "type": "string",
+          "enum": ["bronze", "silver", "gold"]
+        },
+        "effectiveness_at_date": {
+          "type": "string",
+          "enum": ["effective", "amended", "expired", "not_yet_effective"]
+        },
+        "valid_range": {
+          "type": "array",
+          "prefixItems": [
+            { "type": "string", "format": "date" },
+            { "type": ["string", "null"], "format": "date" }
+          ],
+          "minItems": 2,
+          "maxItems": 2,
+          "description": "Half-open effective interval [effective_from, effective_to); null end means currently open-ended."
+        },
+        "excerpt": {
+          "type": "string",
+          "description": "Exact verbatim legal text excerpt for the cited node."
+        },
+        "official_url": {
+          "type": "string",
+          "format": "uri",
+          "description": "Official state source URL (e.g., vanban.chinhphu.vn, vbpl.vn)."
+        },
+        "related_modifications": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/RelatedModification"
+          }
+        }
+      }
+    },
+    "WikiContextItem": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "page_id",
+        "slug",
+        "title",
+        "summary_md",
+        "as_of_date",
+        "verification_status",
+        "cited_version_ids"
+      ],
+      "properties": {
+        "page_id": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "slug": {
+          "type": "string"
+        },
+        "title": {
+          "type": "string"
+        },
+        "summary_md": {
+          "type": "string"
+        },
+        "as_of_date": {
+          "type": "string",
+          "format": "date"
+        },
+        "verification_status": {
+          "type": "string",
+          "enum": ["auto_generated", "stale", "verified"]
+        },
+        "cited_version_ids": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "format": "uuid"
+          }
+        }
+      }
+    }
+  }
+}

@@ -1,0 +1,298 @@
+{
+  "protocolVersion": "2025-03-26",
+  "transport": "streamable-http",
+  "endpoint": "https://law.dos.ai/mcp",
+  "tools": [
+    {
+      "name": "search_laws",
+      "description": "Hybrid search (exact lookup + Vietnamese FTS + vector semantic + temporal graph rerank) filtered by point-in-time validity. Returns a grounded EvidencePack.",
+      "inputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["query"],
+        "properties": {
+          "query": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Natural language legal query or document/article citation."
+          },
+          "domains": {
+            "type": "array",
+            "items": { "type": "string" },
+            "description": "Optional legal domain slugs (e.g., ['tax', 'e-invoices', 'labor'])."
+          },
+          "as_of_date": {
+            "type": "string",
+            "format": "date",
+            "description": "Point-in-time legal date (YYYY-MM-DD). Defaults to current date in Asia/Ho_Chi_Minh."
+          },
+          "min_tier": {
+            "type": "string",
+            "enum": ["bronze", "silver", "gold"],
+            "default": "silver",
+            "description": "Minimum data quality medallion tier."
+          },
+          "limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 50,
+            "default": 10
+          }
+        }
+      }
+    },
+    {
+      "name": "get_article",
+      "description": "Fetch an exact clause, article, or structural node by Canonical URI along with hierarchy breadcrumbs and active amendments.",
+      "inputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["node_uri"],
+        "properties": {
+          "node_uri": {
+            "type": "string",
+            "description": "Canonical ELI/AKN URI (e.g., 'vn/nd/2020/123-nd-cp/art-10/cl-2')."
+          },
+          "as_of_date": {
+            "type": "string",
+            "format": "date",
+            "description": "Optional point-in-time legal date (YYYY-MM-DD)."
+          }
+        }
+      }
+    },
+    {
+      "name": "get_law_as_of",
+      "description": "Reconstruct a point-in-time consolidated view of a legal document. Output explicitly labels consolidation_type as 'synthesized' or 'official_consolidated'.",
+      "inputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["doc_uri", "as_of_date"],
+        "properties": {
+          "doc_uri": {
+            "type": "string",
+            "description": "Canonical document URI (e.g., 'vn/nd/2020/123-nd-cp')."
+          },
+          "as_of_date": {
+            "type": "string",
+            "format": "date",
+            "description": "Target legal date (YYYY-MM-DD)."
+          }
+        }
+      }
+    },
+    {
+      "name": "check_effectiveness",
+      "description": "Deterministic temporal and relation validity check for a document or structural node on a given date.",
+      "inputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["doc_uri_or_node_uri", "as_of_date"],
+        "properties": {
+          "doc_uri_or_node_uri": {
+            "type": "string",
+            "description": "Canonical document URI or structural node URI."
+          },
+          "as_of_date": {
+            "type": "string",
+            "format": "date",
+            "description": "Target date (YYYY-MM-DD) to evaluate effectiveness."
+          }
+        }
+      }
+    },
+    {
+      "name": "compare_versions",
+      "description": "Generate a structured clause-level diff of a legal node between two point-in-time legal dates.",
+      "inputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["node_uri", "date_a", "date_b"],
+        "properties": {
+          "node_uri": {
+            "type": "string",
+            "description": "Canonical document or structural node URI."
+          },
+          "date_a": {
+            "type": "string",
+            "format": "date",
+            "description": "Baseline legal date (YYYY-MM-DD)."
+          },
+          "date_b": {
+            "type": "string",
+            "format": "date",
+            "description": "Comparison legal date (YYYY-MM-DD)."
+          }
+        }
+      }
+    },
+    {
+      "name": "get_related_laws",
+      "description": "Traverse the Temporal Knowledge Graph for amending, guiding, implementing, repealing, or exception relations around a document.",
+      "inputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["doc_uri"],
+        "properties": {
+          "doc_uri": {
+            "type": "string",
+            "description": "Canonical document URI."
+          },
+          "relation_types": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "amends",
+                "replaces",
+                "repeals",
+                "partially_repeals",
+                "guides",
+                "implements",
+                "cites",
+                "exception_to",
+                "suspends"
+              ]
+            },
+            "description": "Optional subset of ELI-Impact relation types to traverse."
+          },
+          "depth": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 3,
+            "default": 1,
+            "description": "Maximum graph traversal depth (1-3 hops)."
+          }
+        }
+      }
+    },
+    {
+      "name": "get_recent_changes",
+      "description": "List newly published, amended, repealed, or soon-to-take-effect legal provisions since a given date.",
+      "inputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["since_date"],
+        "properties": {
+          "since_date": {
+            "type": "string",
+            "format": "date",
+            "description": "Lower-bound date (YYYY-MM-DD)."
+          },
+          "domains": {
+            "type": "array",
+            "items": { "type": "string" }
+          },
+          "impact_level": {
+            "type": "string",
+            "enum": ["low", "medium", "high", "critical"]
+          }
+        }
+      }
+    },
+    {
+      "name": "get_wiki_topic",
+      "description": "Fetch a derived Legal Wiki topic synthesis grounded to immutable primary-law version_ids.",
+      "inputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["slug_or_query"],
+        "properties": {
+          "slug_or_query": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Wiki topic slug (e.g., 'hoa-don-dien-tu-may-tinh-tien') or search phrase."
+          },
+          "include_stale": {
+            "type": "boolean",
+            "default": false,
+            "description": "Whether to include pages flagged stale after upstream legal changes."
+          }
+        }
+      }
+    },
+    {
+      "name": "verify_citation",
+      "description": "Anti-hallucination verifier checking whether a cited Vietnamese legal document/article exists, was effective on as_of_date, and supports the stated claim.",
+      "inputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["claim_text", "cited_doc_number"],
+        "properties": {
+          "claim_text": {
+            "type": "string",
+            "minLength": 1,
+            "description": "The legal statement or claim to verify."
+          },
+          "cited_doc_number": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Cited official document number (e.g., '123/2020/ND-CP')."
+          },
+          "cited_article": {
+            "type": "string",
+            "description": "Optional cited article/clause reference (e.g., 'Điều 10 Khoản 2' or 'art-10/cl-2')."
+          },
+          "as_of_date": {
+            "type": "string",
+            "format": "date",
+            "description": "Optional date (YYYY-MM-DD) for point-in-time validity verification."
+          }
+        }
+      }
+    },
+    {
+      "name": "check_obligations",
+      "description": "Query human_approved Compliance Rules for statutory filing deadlines, tax thresholds, and obligations applicable to an entity profile and period.",
+      "inputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["entity_profile", "period_ym"],
+        "properties": {
+          "entity_profile": {
+            "type": "object",
+            "description": "Structured enterprise compliance profile (e.g., entity_type: 'sme' | 'hkd' | 'llc' | 'fdi', industry, revenue_tier, employee_count, province).",
+            "additionalProperties": true
+          },
+          "period_ym": {
+            "type": "string",
+            "pattern": "^[0-9]{4}-(0[1-9]|1[0-2])$",
+            "description": "Reporting period in YYYY-MM format (e.g., '2026-07')."
+          }
+        }
+      }
+    },
+    {
+      "name": "subscribe_changes",
+      "description": "Register Legal Watch webhook notifications for the authenticated tenant. tenant_org_id is bound exclusively server-side from the verified gateway claim and is never caller-supplied. webhook_url enforces HTTPS-only delivery and SSRF egress blocking against loopback, RFC 1918, link-local, and cloud metadata IP ranges.",
+      "inputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["domains", "webhook_url"],
+        "properties": {
+          "domains": {
+            "type": "array",
+            "minItems": 1,
+            "items": { "type": "string" },
+            "description": "Legal domain slugs to monitor (e.g., ['tax', 'labor'])."
+          },
+          "doc_uris": {
+            "type": "array",
+            "items": { "type": "string" },
+            "description": "Optional specific Canonical document URIs to watch."
+          },
+          "entity_profile_id": {
+            "type": "string",
+            "description": "Optional tenant compliance profile identifier for tailored impact alerts."
+          },
+          "webhook_url": {
+            "type": "string",
+            "format": "uri",
+            "pattern": "^https://",
+            "description": "HTTPS-only webhook receiver URL (SSRF-protected server-side)."
+          }
+        }
+      }
+    }
+  ]
+}

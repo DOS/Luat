@@ -1,0 +1,629 @@
+# DOS Legal Public API v1 (OpenAPI 3.1.0 Draft)
+# Pre-v0.1.0 Notice: Aligned with LAW_MASTER_BLUEPRINT.md. Exact v1 schemas will
+# sync with DOS/DOS.AI#9826 (packages/luat-contracts) before tagging v0.1.0.
+openapi: 3.1.0
+info:
+  title: DOS Legal Intelligence API (law.dos.ai)
+  version: 0.1.0-draft
+  description: >-
+    Public REST API v1 for Vietnamese legal search, bitemporal effectiveness
+    verification, version diffs, temporal knowledge graph traversal, derived
+    Legal Wiki, deterministic compliance obligations, and HMAC-signed Legal
+    Watch webhooks.
+  license:
+    name: Apache-2.0
+    url: https://www.apache.org/licenses/LICENSE-2.0.html
+servers:
+  - url: https://law.dos.ai
+    description: Production commercial API & MCP gateway
+security:
+  - BearerAuth: []
+
+paths:
+  /v1/laws/search:
+    post:
+      operationId: searchLaws
+      summary: Hybrid search across Vietnamese legal provisions
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [query]
+              properties:
+                query:
+                  type: string
+                  minLength: 1
+                domains:
+                  type: array
+                  items:
+                    type: string
+                as_of_date:
+                  type: string
+                  format: date
+                min_tier:
+                  type: string
+                  enum: [bronze, silver, gold]
+                  default: silver
+                limit:
+                  type: integer
+                  minimum: 1
+                  maximum: 50
+                  default: 10
+      responses:
+        "200":
+          description: Grounded EvidencePack search results
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/EvidencePack"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+
+  /v1/articles/{node_uri}:
+    get:
+      operationId: getArticle
+      summary: Fetch exact clause/article by Canonical URI
+      parameters:
+        - name: node_uri
+          in: path
+          required: true
+          description: URL-encoded Canonical node URI (e.g., vn/nd/2020/123-nd-cp/art-10/cl-2)
+          schema:
+            type: string
+        - name: as_of_date
+          in: query
+          required: false
+          schema:
+            type: string
+            format: date
+      responses:
+        "200":
+          description: Article snapshot with breadcrumbs and active amendments
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/EvidencePack"
+        "404":
+          $ref: "#/components/responses/NotFound"
+
+  /v1/laws/{doc_uri}/as-of:
+    get:
+      operationId: getLawAsOf
+      summary: Reconstruct point-in-time consolidated document view
+      parameters:
+        - name: doc_uri
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: as_of_date
+          in: query
+          required: true
+          schema:
+            type: string
+            format: date
+      responses:
+        "200":
+          description: Consolidated document labeled synthesized or official_consolidated
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [doc_uri, as_of_date, consolidation_type, content_markdown]
+                properties:
+                  doc_uri:
+                    type: string
+                  as_of_date:
+                    type: string
+                    format: date
+                  consolidation_type:
+                    type: string
+                    enum: [synthesized, official_consolidated]
+                  disclaimer:
+                    type: string
+                  content_markdown:
+                    type: string
+                  evidence_pack:
+                    $ref: "#/components/schemas/EvidencePack"
+
+  /v1/effectiveness:
+    get:
+      operationId: checkEffectiveness
+      summary: Deterministic temporal and relation validity check
+      parameters:
+        - name: uri
+          in: query
+          required: true
+          description: Canonical doc_uri or node_uri
+          schema:
+            type: string
+        - name: as_of_date
+          in: query
+          required: true
+          schema:
+            type: string
+            format: date
+      responses:
+        "200":
+          description: Effectiveness determination
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [uri, as_of_date, effectiveness_at_date]
+                properties:
+                  uri:
+                    type: string
+                  as_of_date:
+                    type: string
+                    format: date
+                  effectiveness_at_date:
+                    type: string
+                    enum: [effective, amended, expired, not_yet_effective]
+                  valid_range:
+                    type: array
+                    items:
+                      type: [string, "null"]
+                  evidence_pack:
+                    $ref: "#/components/schemas/EvidencePack"
+
+  /v1/versions/compare:
+    get:
+      operationId: compareVersions
+      summary: Structured clause-level diff between two legal dates
+      parameters:
+        - name: node_uri
+          in: query
+          required: true
+          schema:
+            type: string
+        - name: date_a
+          in: query
+          required: true
+          schema:
+            type: string
+            format: date
+        - name: date_b
+          in: query
+          required: true
+          schema:
+            type: string
+            format: date
+      responses:
+        "200":
+          description: Clause-level diff between date_a and date_b
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [node_uri, date_a, date_b, changed, hunks]
+                properties:
+                  node_uri:
+                    type: string
+                  date_a:
+                    type: string
+                    format: date
+                  date_b:
+                    type: string
+                    format: date
+                  version_id_a:
+                    type: [string, "null"]
+                  version_id_b:
+                    type: [string, "null"]
+                  changed:
+                    type: boolean
+                  hunks:
+                    type: array
+                    items:
+                      type: object
+
+  /v1/laws/{doc_uri}/relations:
+    get:
+      operationId: getRelatedLaws
+      summary: Traverse Temporal Knowledge Graph relations
+      parameters:
+        - name: doc_uri
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: relation_types
+          in: query
+          required: false
+          description: Comma-separated ELI-Impact relation types
+          schema:
+            type: string
+        - name: depth
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 3
+            default: 1
+      responses:
+        "200":
+          description: Directed temporal graph edges
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [doc_uri, depth, edges]
+                properties:
+                  doc_uri:
+                    type: string
+                  depth:
+                    type: integer
+                  edges:
+                    type: array
+                    items:
+                      type: object
+
+  /v1/changes/recent:
+    get:
+      operationId: getRecentChanges
+      summary: List newly published, amended, or upcoming legal provisions
+      parameters:
+        - name: since_date
+          in: query
+          required: true
+          schema:
+            type: string
+            format: date
+        - name: domains
+          in: query
+          required: false
+          schema:
+            type: string
+        - name: impact_level
+          in: query
+          required: false
+          schema:
+            type: string
+            enum: [low, medium, high, critical]
+      responses:
+        "200":
+          description: Recent legal changes feed
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [since_date, items]
+                properties:
+                  since_date:
+                    type: string
+                    format: date
+                  items:
+                    type: array
+                    items:
+                      type: object
+
+  /v1/wiki/topics:
+    get:
+      operationId: getWikiTopic
+      summary: Fetch derived Legal Wiki synthesis grounded to immutable version_ids
+      parameters:
+        - name: q
+          in: query
+          required: true
+          description: Topic slug or search query
+          schema:
+            type: string
+        - name: include_stale
+          in: query
+          required: false
+          schema:
+            type: boolean
+            default: false
+      responses:
+        "200":
+          description: Derived Legal Wiki topic response
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/WikiContextItem"
+
+  /v1/citations/verify:
+    post:
+      operationId: verifyCitation
+      summary: Anti-hallucination citation existence and claim-support verifier
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [claim_text, cited_doc_number]
+              properties:
+                claim_text:
+                  type: string
+                cited_doc_number:
+                  type: string
+                cited_article:
+                  type: string
+                as_of_date:
+                  type: string
+                  format: date
+      responses:
+        "200":
+          description: Citation verification result
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [verdict, evidence_pack]
+                properties:
+                  verdict:
+                    type: string
+                    enum:
+                      - supported
+                      - contradicted
+                      - not_effective_on_date
+                      - citation_not_found
+                      - insufficient_evidence
+                  evidence_pack:
+                    $ref: "#/components/schemas/EvidencePack"
+
+  /v1/obligations/check:
+    post:
+      operationId: checkObligations
+      summary: Evaluate human_approved Compliance Rules for an entity profile and period
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [entity_profile, period_ym]
+              properties:
+                entity_profile:
+                  type: object
+                  additionalProperties: true
+                period_ym:
+                  type: string
+                  pattern: "^[0-9]{4}-(0[1-9]|1[0-2])$"
+      responses:
+        "200":
+          description: Deterministic compliance obligations
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [period_ym, obligations, evidence_pack]
+                properties:
+                  period_ym:
+                    type: string
+                  obligations:
+                    type: array
+                    items:
+                      type: object
+                  evidence_pack:
+                    $ref: "#/components/schemas/EvidencePack"
+
+  /v1/watch/subscriptions:
+    post:
+      operationId: subscribeChanges
+      summary: Register HMAC-signed Legal Watch webhook subscription
+      description: >-
+        Registers a Legal Watch subscription for the authenticated tenant.
+        tenant_org_id is bound exclusively server-side from the verified gateway
+        claim and is never caller-supplied. webhook_url enforces HTTPS-only
+        delivery and SSRF egress blocking.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [domains, webhook_url]
+              additionalProperties: false
+              properties:
+                domains:
+                  type: array
+                  minItems: 1
+                  items:
+                    type: string
+                doc_uris:
+                  type: array
+                  items:
+                    type: string
+                entity_profile_id:
+                  type: string
+                webhook_url:
+                  type: string
+                  format: uri
+                  pattern: "^https://"
+      responses:
+        "201":
+          description: Subscription created with one-time HMAC-SHA256 signing_secret
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [subscription_id, signing_secret, domains, webhook_url, status]
+                properties:
+                  subscription_id:
+                    type: string
+                    format: uuid
+                  signing_secret:
+                    type: string
+                    description: Returned once at creation time; store securely and never log.
+                  domains:
+                    type: array
+                    items:
+                      type: string
+                  doc_uris:
+                    type: array
+                    items:
+                      type: string
+                  entity_profile_id:
+                    type: [string, "null"]
+                  webhook_url:
+                    type: string
+                    format: uri
+                  status:
+                    type: string
+                    enum: [active, paused]
+
+components:
+  securitySchemes:
+    BearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: dos_sk_...
+      description: DOS.AI commercial API key issued at https://law.dos.ai
+
+  responses:
+    Unauthorized:
+      description: Missing or invalid dos_sk_... Bearer token
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorEnvelope"
+    NotFound:
+      description: Requested legal resource not found
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorEnvelope"
+
+  schemas:
+    ErrorEnvelope:
+      type: object
+      required: [error]
+      properties:
+        error:
+          type: object
+          required: [code, message]
+          properties:
+            code:
+              type: string
+            message:
+              type: string
+            request_id:
+              type: string
+
+    EvidencePack:
+      type: object
+      required:
+        - query_as_of_date
+        - answer_mode
+        - confidence
+        - evidence
+        - wiki_context
+        - warnings
+      properties:
+        query_as_of_date:
+          type: string
+          format: date
+        answer_mode:
+          type: string
+          enum: [knowledge, execution]
+        confidence:
+          type: string
+          enum: [high, medium, insufficient_evidence]
+        evidence:
+          type: array
+          items:
+            $ref: "#/components/schemas/EvidenceItem"
+        wiki_context:
+          type: array
+          items:
+            $ref: "#/components/schemas/WikiContextItem"
+        warnings:
+          type: array
+          items:
+            type: string
+
+    EvidenceItem:
+      type: object
+      required:
+        - node_uri
+        - version_id
+        - doc_number
+        - quality_tier
+        - effectiveness_at_date
+        - valid_range
+        - excerpt
+        - official_url
+        - related_modifications
+      properties:
+        node_uri:
+          type: string
+        version_id:
+          type: string
+          format: uuid
+        doc_number:
+          type: string
+        quality_tier:
+          type: string
+          enum: [bronze, silver, gold]
+        effectiveness_at_date:
+          type: string
+          enum: [effective, amended, expired, not_yet_effective]
+        valid_range:
+          type: array
+          minItems: 2
+          maxItems: 2
+          items:
+            type: [string, "null"]
+        excerpt:
+          type: string
+        official_url:
+          type: string
+          format: uri
+        related_modifications:
+          type: array
+          items:
+            type: object
+            required: [relation_type, target_doc, effective_from]
+            properties:
+              relation_type:
+                type: string
+              target_doc:
+                type: string
+              target_node_uri:
+                type: string
+              effective_from:
+                type: string
+                format: date
+
+    WikiContextItem:
+      type: object
+      required:
+        - page_id
+        - slug
+        - title
+        - summary_md
+        - as_of_date
+        - verification_status
+        - cited_version_ids
+      properties:
+        page_id:
+          type: string
+          format: uuid
+        slug:
+          type: string
+        title:
+          type: string
+        summary_md:
+          type: string
+        as_of_date:
+          type: string
+          format: date
+        verification_status:
+          type: string
+          enum: [auto_generated, stale, verified]
+        cited_version_ids:
+          type: array
+          items:
+            type: string
+            format: uuid

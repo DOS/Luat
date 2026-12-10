@@ -1,0 +1,48 @@
+# Contributing to `DOS/Luat`
+
+Thank you for your interest in contributing to the **DOS Legal Open Ecosystem** (`DOS/Luat`, licensed under `Apache-2.0`).
+
+## Repository Scope: Closed Core + Open Ecosystem
+
+`DOS/Luat` is strictly the **thin public Open Ecosystem repository** fronting:
+
+- **Luat.app** (`https://luat.app`) — Free Vietnamese legal search portal (*Powered by DOS*).
+- **law.dos.ai** (`https://law.dos.ai`) — Commercial REST API & Streamable HTTP MCP (`2025-03-26`) platform.
+
+### What Belongs in `DOS/Luat`
+- Thin TypeScript (`sdks/typescript`, `@dos/law-sdk`) and Python (`sdks/python`, `dos-law-sdk`) client SDKs and HMAC-SHA256 webhook verification helpers.
+- MCP client connectors & ready-to-use config templates (`mcp/`).
+- Public OpenAPI v1 & MCP documentation (`docs/`).
+- Selective public specifications: Canonical ELI/AKN URI grammar, `EvidencePack` JSON Schema, Legal Ontology overview, and webhook event schemas (`specs/`).
+- Public Vietnamese Legal AI Benchmark methodology & published scoreboards (`benchmarks/`).
+
+### Hard Boundaries (Out of Scope)
+Pull requests containing any of the following will be rejected automatically by CI and maintainers:
+- Core engine code (crawlers, parsers, database/Drizzle migrations, bitemporal graph engine, RAG/retrieval engine, Legal Wiki engine, compliance rules engine, proprietary rule packs, or `luat.app` frontend code).
+- Raw or curated legal corpus dumps (`*.parquet`, `*.sql`, HTML/PDF archives).
+- Cloud infrastructure configs (Terraform, GCP/Cloud Run/Supabase manifests) or any secrets/real `dos_sk_...` API keys.
+- Any source code copied from `AGPL-3.0-only` repositories (including `DOS/Ludy`).
+
+## Local Verification Before Opening a PR
+
+Run all three checks locally:
+
+```bash
+# 1. Validate JSON schemas, MCP manifest/configs, OpenAPI spec, and repo boundary hygiene
+node scripts/validate-specs.mjs
+
+# 2. TypeScript SDK typecheck, build, and tests
+cd sdks/typescript
+pnpm install
+pnpm run typecheck
+pnpm run build
+pnpm test
+
+# 3. Python SDK tests (Python 3.11+)
+cd ../python
+PYTHONPATH=src python3 -m unittest discover -s tests -v
+```
+
+## Licensing
+
+By contributing to `DOS/Luat`, you agree that your contributions will be licensed under the [Apache License, Version 2.0](./LICENSE).

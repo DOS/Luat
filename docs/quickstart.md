@@ -1,0 +1,77 @@
+# Quickstart Guide
+
+## 1. Free Web Portal for Humans (`Luat.app`)
+
+Visit **[https://luat.app](https://luat.app)** to search Vietnamese normative legal documents for free, browse structured articles, inspect amendment/repeal timelines, compare versions side by side, and submit practitioner feedback.
+
+Sign in with **DOS.Me SSO** to unlock tenant-isolated bookmarks, private per-article notes, and Legal Watch alerts.
+
+---
+
+## 2. Developer API & MCP Platform (`law.dos.ai`)
+
+### Obtain an API Key (`dos_sk_...`)
+
+1. Sign in to **[https://law.dos.ai](https://law.dos.ai)** with your `DOS.Me` account.
+2. Open **Developer Settings -> API Keys** and create a scoped key (`dos_sk_...`).
+3. Export it in your shell (never commit keys to Git):
+
+```bash
+export DOS_API_KEY="dos_sk_..."
+```
+
+### First REST Call (`curl`)
+
+```bash
+curl -sS -X POST "https://law.dos.ai/v1/laws/search" \
+  -H "Authorization: Bearer ${DOS_API_KEY}" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "query": "hóa đơn điện tử khởi tạo từ máy tính tiền",
+    "domains": ["tax", "e-invoices"],
+    "as_of_date": "2026-01-01",
+    "min_tier": "silver",
+    "limit": 5
+  }'
+```
+
+### TypeScript (`@dos/law-sdk`)
+
+```ts
+import { DosLawClient, DosLawMcpClient } from "@dos/law-sdk";
+
+// REST v1
+const rest = new DosLawClient({ apiKey: process.env.DOS_API_KEY! });
+const pack = await rest.searchLaws({
+  query: "thời điểm lập hóa đơn điện tử",
+  as_of_date: "2025-12-31",
+});
+
+// Streamable HTTP MCP (2025-03-26)
+const mcp = new DosLawMcpClient({ apiKey: process.env.DOS_API_KEY! });
+const tools = await mcp.listTools();
+```
+
+### Python (`dos-law-sdk`)
+
+```python
+import os
+from dos_law_sdk import DosLawClient, DosLawMcpClient
+
+# REST v1
+rest = DosLawClient(api_key=os.environ["DOS_API_KEY"])
+pack = rest.search_laws(
+    query="thời điểm lập hóa đơn điện tử",
+    as_of_date="2025-12-31",
+)
+
+# Streamable HTTP MCP (2025-03-26)
+mcp = DosLawMcpClient(api_key=os.environ["DOS_API_KEY"])
+tools = mcp.list_tools()
+```
+
+### Next Steps
+- [Authentication & Webhook Verification](./authentication.md)
+- [11-Tool MCP Reference (`MCP 2025-03-26`)](./mcp-tools.md)
+- [OpenAPI v1 Specification Draft](./openapi-v1.yaml)
+- [Canonical URI & EvidencePack Specs](../specs/canonical-uri.md)

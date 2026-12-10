@@ -1,0 +1,104 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://law.dos.ai/schemas/v1/webhook-events.schema.json",
+  "title": "DOS Legal Watch Webhook Event",
+  "description": "Signed HMAC-SHA256 webhook event envelope delivered by law.dos.ai Legal Watch.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["event_id", "event_type", "occurred_at", "delivery_id", "data"],
+  "properties": {
+    "event_id": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "event_type": {
+      "type": "string",
+      "enum": [
+        "legal.document.published",
+        "legal.document.amended",
+        "legal.document.repealed",
+        "legal.wiki.stale",
+        "legal.obligation.impacted"
+      ]
+    },
+    "occurred_at": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "delivery_id": {
+      "type": "string",
+      "format": "uuid",
+      "description": "Matches X-DOS-Legal-Delivery-Id header for idempotent processing."
+    },
+    "preliminary": {
+      "type": "boolean",
+      "default": true,
+      "description": "True until verified by the human review queue."
+    },
+    "data": {
+      "type": "object",
+      "properties": {
+        "doc_uri": {
+          "type": "string"
+        },
+        "doc_number": {
+          "type": "string"
+        },
+        "node_uris": {
+          "type": "array",
+          "items": { "type": "string" }
+        },
+        "domains": {
+          "type": "array",
+          "items": { "type": "string" }
+        },
+        "effective_from": {
+          "type": ["string", "null"],
+          "format": "date"
+        },
+        "affected_entity_profiles": {
+          "type": "array",
+          "items": { "type": "string" }
+        },
+        "gold_verified": {
+          "type": "boolean"
+        },
+        "wiki_slug": {
+          "type": "string"
+        },
+        "staleness_reason": {
+          "type": "string"
+        },
+        "official_url": {
+          "type": "string",
+          "format": "uri"
+        },
+        "summary": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": true
+    }
+  },
+  "allOf": [
+    {
+      "if": {
+        "properties": {
+          "event_type": { "const": "legal.obligation.impacted" }
+        }
+      },
+      "then": {
+        "properties": {
+          "data": {
+            "required": [
+              "domains",
+              "effective_from",
+              "affected_entity_profiles",
+              "gold_verified"
+            ]
+          }
+        }
+      }
+    }
+  ]
+}

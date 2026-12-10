@@ -1,0 +1,277 @@
+from __future__ import annotations
+
+import json
+import urllib.error
+import urllib.parse
+import urllib.request
+from dataclasses import dataclass
+from typing import Any, Callable, Mapping, Sequence
+
+from .types import CoreRelationType, EvidencePack, ImpactLevel, QualityTier
+
+
+@dataclass(frozen=True)
+class HttpResponse:
+    status: int
+    headers: Mapping[str, str]
+    body: bytes
+
+
+HttpTransport = Callable[
+    [str, str, Mapping[str, str], bytes | None, float], HttpResponse
+]
+
+
+class DosLawApiError(RuntimeError):
+    def __init__(
+        self,
+        message: str,
+        status: int,
+        body: Any,
+        code: str | None = None,
+        request_id: str | None = None,
+    ) -> None:
+        super().__init__(message)
+        self.status = status
+        self.body = body
+        self.code = code
+        self.request_id = request_id
+
+
+def _default_transport(
+    method: str,
+    url: str,
+    headers: Mapping[str, str],
+    body: bytes | None,
+    timeout: float,
+) -> HttpResponse:
+    req = urllib.request.Request(
+        url, data=body, headers=dict(headers), method=method
+    )
+    try:
+        with urllib.request.urlopen(req, timeout=timeout) as resp:
+            return HttpResponse(
+                status=resp.status,
+                headers={k.lower(): v for k, v in resp.headers.items()},
+                body=resp.read(),
+            )
+    except urllib.error.HTTPError as exc:
+        return HttpResponse(
+            status=exc.code,
+            headers={k.lower(): v for k, v in exc.headers.items()},
+            body=exc.read(),
+        )
+
+
+class DosLawClient:
+    def __init__(
+        self,
+        api_key: str,
+        *,
+        base_url: str = "https://law.dos.ai",
+        timeout: float = 30.0,
+        transport: HttpTransport | None = None,
+    ) -> None:
+        if not api_key:
+            raise ValueError("DosLawClient requires a non-empty api_key (dos_sk_...)")
+        self._api_key = api_key
+        self._base_url = base_url.rstrip("/")
+        self._timeout = timeout
+        self._transport = transport or _default_transport
+
+    def _request(
+        self,
+        method: str,
+        path: str,
+        *,
+        query: Mapping[str, Any] | None = None,
+        body: Mapping[str, Any] | None = None,
+    ) -> Any:
+        url = f"{self._base_url}{path}"
+        if query:
+            filtered = {
+                k: ("true" if v is True else "false" if v is False else str(v))
+                for k, v in query.items()
+                if v is not None
+            }
+            if filtered:
+                url = f"{url}?{urllib.parse.urlencode(filtered)}"
+
+        headers: dict[str, str] = {
+            "Authorization": f"Bearer {self._api_key}",
+            "Accept": "application/json",
+        }
+        payload_bytes: bytes | None = None
+        if body is not None:
+            headers["Content-Type"] = "application/json"
+            payload_bytes = json.dumps(body).encode("utf-8")
+
+        response = self._transport(method, url, headers, payload_bytes, self._timeout)
+        parsed: Any = None
+        if response.body:
+            try:
+                parsed = json.loads(response.body.decode("utf-8"))
+            except (UnicodeDecodeError, json.JSONDecodeError):
+                parsed = response.body.decode("utf-8", errors="replace")
+
+        if response.status < 200 or response.status >= 300:
+            err_obj = parsed.get("error") if isinstance(parsed, dict) else None
+            message = (
+                err_obj.get("message")
+                if isinstance(err_obj, dict) and err_obj.get("message")
+                else f"HTTP {response.status} from {path}"
+            )
+            raise DosLawApiError(
+                message=message,
+                status=response.status,
+                body=parsed,
+                code=err_obj.get("code") if isinstance(err_obj, dict) else None,
+                request_id=(
+                    err_obj.get("request_id") if isinstance(err_obj, dict) else None
+                ),
+            )
+
+        return parsed
+
+    def search_laws(
+        self,
+        *,
+        query: str,
+        domains: Sequence[str] | None = None,
+        as_of_date: str | None = None,
+        min_tier: QualityTier | None = None,
+        limit: int | None = None,
+    ) -> EvidencePack:
+        payload: dict[str, Any] = {"query": query}
+        if domains is not None:
+            payload["domains"] = list(domains)
+        if as_of_date is not None:
+            payload["as_of_date"] = as_of_date
+        if min_tier is not None:
+            payload["min_tier"] = min_tier
+        if limit is not None:
+            payload["limit"] = limit
+        return self._request("POST", "/v1/laws/search", body=payload)
+
+    def get_article(
+        self, *, node_uri: str, as_of_date: str | None = None
+    ) -> EvidencePack:
+        encoded = urllib.parse.quote(node_uri, safe="")
+        return self._request(
+            "GET", f"/v1/articles/{encoded}", query={"as_of_date": as_of_date}
+        )
+
+    def get_law_as_of(self, *, doc_uri: str, as_of_date: str) -> dict[str, Any]:
+        encoded = urllib.parse.quote(doc_uri, safe="")
+        return self._request(
+            "GET", f"/v1/laws/{encoded}/as-of", query={"as_of_date": as_of_date}
+        )
+
+    def check_effectiveness(
+        self, *, doc_uri_or_node_uri: str, as_of_date: str
+    ) -> dict[str, Any]:
+        return self._request(
+            "GET",
+            "/v1/effectiveness",
+            query={"uri": doc_uri_or_node_uri, "as_of_date": as_of_date},
+        )
+
+    def compare_versions(
+        self, *, node_uri: str, date_a: str, date_b: str
+    ) -> dict[str, Any]:
+        return self._request(
+            "GET",
+            "/v1/versions/compare",
+            query={"node_uri": node_uri, "date_a": date_a, "date_b": date_b},
+        )
+
+    def get_related_laws(
+        self,
+        *,
+        doc_uri: str,
+        relation_types: Sequence[CoreRelationType] | None = None,
+        depth: int | None = None,
+    ) -> dict[str, Any]:
+        encoded = urllib.parse.quote(doc_uri, safe="")
+        return self._request(
+            "GET",
+            f"/v1/laws/{encoded}/relations",
+            query={
+                "relation_types": (
+                    ",".join(relation_types) if relation_types is not None else None
+                ),
+                "depth": depth,
+            },
+        )
+
+    def get_recent_changes(
+        self,
+        *,
+        since_date: str,
+        domains: Sequence[str] | None = None,
+        impact_level: ImpactLevel | None = None,
+    ) -> dict[str, Any]:
+        return self._request(
+            "GET",
+            "/v1/changes/recent",
+            query={
+                "since_date": since_date,
+                "domains": ",".join(domains) if domains is not None else None,
+                "impact_level": impact_level,
+            },
+        )
+
+    def get_wiki_topic(
+        self, *, slug_or_query: str, include_stale: bool | None = None
+    ) -> dict[str, Any]:
+        return self._request(
+            "GET",
+            "/v1/wiki/topics",
+            query={"q": slug_or_query, "include_stale": include_stale},
+        )
+
+    def verify_citation(
+        self,
+        *,
+        claim_text: str,
+        cited_doc_number: str,
+        cited_article: str | None = None,
+        as_of_date: str | None = None,
+    ) -> dict[str, Any]:
+        payload: dict[str, Any] = {
+            "claim_text": claim_text,
+            "cited_doc_number": cited_doc_number,
+        }
+        if cited_article is not None:
+            payload["cited_article"] = cited_article
+        if as_of_date is not None:
+            payload["as_of_date"] = as_of_date
+        return self._request("POST", "/v1/citations/verify", body=payload)
+
+    def check_obligations(
+        self, *, entity_profile: Mapping[str, Any], period_ym: str
+    ) -> dict[str, Any]:
+        return self._request(
+            "POST",
+            "/v1/obligations/check",
+            body={"entity_profile": dict(entity_profile), "period_ym": period_ym},
+        )
+
+    def subscribe_changes(
+        self,
+        *,
+        domains: Sequence[str],
+        webhook_url: str,
+        doc_uris: Sequence[str] | None = None,
+        entity_profile_id: str | None = None,
+    ) -> dict[str, Any]:
+        # tenant_org_id is strictly server-bound and never accepted here.
+        payload: dict[str, Any] = {
+            "domains": list(domains),
+            "webhook_url": webhook_url,
+        }
+        if doc_uris is not None:
+            payload["doc_uris"] = list(doc_uris)
+        if entity_profile_id is not None:
+            payload["entity_profile_id"] = entity_profile_id
+        return self._request("POST", "/v1/watch/subscriptions", body=payload)

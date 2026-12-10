@@ -1,0 +1,14 @@
+{
+  "mcp": {
+    "servers": {
+      "dos-law": {
+        "transport": "streamable-http",
+        "url": "https://law.dos.ai/mcp",
+        "protocolVersion": "2025-03-26",
+        "headers": {
+          "Authorization": "Bearer ${DOS_API_KEY}"
+        }
+      }
+    }
+  }
+}
