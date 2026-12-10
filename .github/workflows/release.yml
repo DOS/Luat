@@ -1,0 +1,117 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: read
+
+jobs:
+  verify-and-build:
+    name: Verify & Build Release Artifacts
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Validate specs & Closed-Core boundary
+        run: node scripts/validate-specs.mjs
+
+      - name: Build, test & pack TypeScript SDK (@dos/law-sdk)
+        working-directory: sdks/typescript
+        run: |
+          mkdir -p ../../release-artifacts/npm
+          pnpm install --frozen-lockfile
+          pnpm run typecheck
+          pnpm run build
+          pnpm test
+          npm pack --pack-destination ../../release-artifacts/npm
+
+      - name: Test & build Python SDK (dos-law-sdk)
+        working-directory: sdks/python
+        run: |
+          mkdir -p ../../release-artifacts/python
+          PYTHONPATH=src python -m unittest discover -s tests -v
+          python -m pip install --upgrade build
+          python -m build --outdir ../../release-artifacts/python
+
+      - name: Run cross-SDK conformance suite
+        run: node scripts/run-conformance.mjs
+
+      - name: Upload release artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-artifacts
+          path: release-artifacts/**
+
+  github-release:
+    name: Create GitHub Release
+    needs: verify-and-build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: release-artifacts
+          path: release-artifacts
+      - name: Publish GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "${GITHUB_REF_NAME}" \
+            release-artifacts/npm/* \
+            release-artifacts/python/* \
+            --title "DOS/Luat ${GITHUB_REF_NAME}" \
+            --generate-notes
+
+  publish-npm:
+    name: Publish @dos/law-sdk to npm (OIDC, opt-in)
+    needs: verify-and-build
+    if: vars.ENABLE_REGISTRY_PUBLISH == 'true'
+    runs-on: ubuntu-latest
+    permissions:
+      id-token: write
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          registry-url: "https://registry.npmjs.org"
+      - working-directory: sdks/typescript
+        run: |
+          pnpm install --frozen-lockfile
+          pnpm run build
+          npm publish --provenance --access public
+
+  publish-pypi:
+    name: Publish dos-law-sdk to PyPI (OIDC, opt-in)
+    needs: verify-and-build
+    if: vars.ENABLE_REGISTRY_PUBLISH == 'true'
+    runs-on: ubuntu-latest
+    permissions:
+      id-token: write
+      contents: read
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: release-artifacts
+          path: release-artifacts
+      - uses: pypa/gh-action-pypi-publish@release/v1
+        with:
+          packages-dir: release-artifacts/python

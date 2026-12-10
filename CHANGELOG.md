@@ -1,0 +1,17 @@
+# Changelog
+
+All notable changes to the **DOS Legal Open Ecosystem** (`DOS/Luat`, `@dos/law-sdk`, `dos-law-sdk`) will be documented in this file.
+
+The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+
+## [Unreleased]
+
+### Added
+- Initial public **Closed Core + Open Ecosystem (`Apache-2.0`)** repository layout fronting `https://luat.app` and `https://law.dos.ai` (#1).
+- Public specifications (`specs/`): Canonical ELI/AKN URI grammar (15 `doc_type` codes, structural depth ordering), `EvidencePack` + 12-code `LawApiError` JSON Schema, flat discriminated-union `WebhookEvent` schema, selective Legal Ontology overview, and sanitized 8-axis `PublicBenchmarkReport` JSON Schema (`1.0.0`) (#1, #3, #7).
+- `MCP 2025-03-26` 11-tool manifest (`mcp/tools.json` with `inputSchema` & `outputSchema`) and ready-to-use client configs for Claude Desktop, Cursor, Antigravity, and OpenClaw/DOSClaw (#1, #7).
+- Public OpenAPI 3.1.0 specification (`docs/openapi-v1.yaml`), quickstart, authentication & HMAC-SHA256 webhook verification docs (#1, #7).
+- Zero-runtime-dependency TypeScript (`@dos/law-sdk`) and Python (`dos-law-sdk`) SDKs with REST v1, Streamable HTTP MCP client, Canonical URI helpers, and constant-time HMAC-SHA256 webhook signature verification (#1, #7).
+- Runnable TypeScript & Python examples (`examples/`) and cross-SDK TS ↔ Python conformance suite (`scripts/run-conformance.mjs`) with golden UTF-8 Vietnamese HMAC vectors (#8, #11).
+- Packaging readiness for npm (`@dos/law-sdk`) and PyPI (`dos-law-sdk`), `SECURITY.md`, CI dry-run packaging checks, and tag-gated `.github/workflows/release.yml` (#9).
+- CC-PO repository configuration (`docs/product-owner-config.md`) (#2).

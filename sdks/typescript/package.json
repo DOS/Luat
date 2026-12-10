@@ -4,6 +4,30 @@
   "description": "Thin TypeScript SDK for law.dos.ai (REST v1, Streamable HTTP MCP 2025-03-26, Canonical URI helpers, and HMAC-SHA256 webhook verification).",
   "license": "Apache-2.0",
   "type": "module",
+  "sideEffects": false,
+  "homepage": "https://law.dos.ai",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/DOS/Luat.git",
+    "directory": "sdks/typescript"
+  },
+  "bugs": {
+    "url": "https://github.com/DOS/Luat/issues"
+  },
+  "keywords": [
+    "vietnam",
+    "legal",
+    "law",
+    "luat",
+    "mcp",
+    "dos",
+    "sdk",
+    "webhook",
+    "hmac"
+  ],
+  "publishConfig": {
+    "access": "public"
+  },
   "exports": {
     ".": {
       "types": "./dist/index.d.ts",
@@ -21,7 +45,8 @@
     "clean": "rm -rf dist dist-test",
     "typecheck": "tsc --noEmit -p tsconfig.test.json",
     "build": "tsc -p tsconfig.json",
-    "test": "tsc -p tsconfig.test.json --outDir dist-test && node --test dist-test/test/*.test.js"
+    "test": "tsc -p tsconfig.test.json --outDir dist-test && node --test dist-test/test/*.test.js",
+    "prepublishOnly": "pnpm run clean && pnpm run typecheck && pnpm run build && pnpm test"
   },
   "devDependencies": {
     "@types/node": "^22.10.0",

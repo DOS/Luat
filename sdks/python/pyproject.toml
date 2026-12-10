@@ -8,8 +8,29 @@ version = "0.1.0a0"
 description = "Thin Python SDK for law.dos.ai (REST v1, Streamable HTTP MCP 2025-03-26, Canonical URI helpers, and HMAC-SHA256 webhook verification)."
 readme = "README.md"
 license = { text = "Apache-2.0" }
+authors = [{ name = "DOS", email = "dev@dos.ai" }]
 requires-python = ">=3.11"
 dependencies = []
+keywords = ["vietnam", "legal", "law", "luat", "mcp", "dos", "sdk", "webhook"]
+classifiers = [
+  "Development Status :: 3 - Alpha",
+  "Intended Audience :: Developers",
+  "License :: OSI Approved :: Apache Software License",
+  "Programming Language :: Python :: 3",
+  "Programming Language :: Python :: 3.11",
+  "Programming Language :: Python :: 3.12",
+  "Programming Language :: Python :: 3.13",
+  "Typing :: Typed",
+]
+
+[project.urls]
+Homepage = "https://law.dos.ai"
+Repository = "https://github.com/DOS/Luat"
+Documentation = "https://github.com/DOS/Luat/tree/main/docs"
+Issues = "https://github.com/DOS/Luat/issues"
 
 [tool.setuptools.packages.find]
 where = ["src"]
+
+[tool.setuptools.package-data]
+dos_law_sdk = ["py.typed"]
