@@ -1,6 +1,7 @@
 #!/usr/bin/env node
-import { spawnSync } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import { readFileSync } from "node:fs";
+import { createServer } from "node:http";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -8,11 +9,17 @@ const ROOT = resolve(fileURLToPath(new URL("..", import.meta.url)));
 
 const {
   assertValidWebhookSignature,
+  DosLawMcpClient,
   isValidCanonicalUri,
   isValidDocumentUri,
+  MCP_PROTOCOL_VERSION,
   signWebhookPayload,
   verifyWebhookSignature,
 } = await import(join(ROOT, "sdks/typescript/dist/index.js"));
+
+const { createWebhookHandler } = await import(
+  join(ROOT, "examples/typescript/webhook-receiver.ts")
+);
 
 const errors = [];
 function assert(condition, message) {
@@ -28,7 +35,8 @@ function readJson(relPath) {
 const UUID_RE =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const ISO_DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
-const ISO_DATETIME_RE = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})$/;
+const ISO_DATETIME_RE =
+  /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})$/;
 
 // 1. Validate EvidencePack fixture against specs/evidence-pack.schema.json
 const epSchema = readJson("specs/evidence-pack.schema.json");
@@ -43,7 +51,10 @@ for (const key of Object.keys(epFixture)) {
     `EvidencePack fixture has unexpected field: ${key}`
   );
 }
-assert(ISO_DATE_RE.test(epFixture.query_as_of_date), "EvidencePack query_as_of_date must be YYYY-MM-DD");
+assert(
+  ISO_DATE_RE.test(epFixture.query_as_of_date),
+  "EvidencePack query_as_of_date must be YYYY-MM-DD"
+);
 assert(
   epSchema.properties.answer_mode.enum.includes(epFixture.answer_mode),
   "EvidencePack answer_mode invalid"
@@ -52,16 +63,26 @@ assert(
   epSchema.properties.confidence.enum.includes(epFixture.confidence),
   "EvidencePack confidence invalid"
 );
-assert(epFixture.evidence.length > 0, "EvidencePack fixture must include at least one evidence item");
+assert(
+  epFixture.evidence.length > 0,
+  "EvidencePack fixture must include at least one evidence item"
+);
 for (const item of epFixture.evidence) {
-  assert(isValidCanonicalUri(item.node_uri), `Invalid node_uri in EvidencePack fixture: ${item.node_uri}`);
+  assert(
+    isValidCanonicalUri(item.node_uri),
+    `Invalid node_uri in EvidencePack fixture: ${item.node_uri}`
+  );
   assert(UUID_RE.test(item.version_id), `Invalid version_id UUID: ${item.version_id}`);
   assert(
-    epSchema.$defs.EvidenceItem.properties.quality_tier.enum.includes(item.quality_tier),
+    epSchema.$defs.EvidenceItem.properties.quality_tier.enum.includes(
+      item.quality_tier
+    ),
     `Invalid quality_tier: ${item.quality_tier}`
   );
   assert(
-    epSchema.$defs.EvidenceItem.properties.effectiveness_at_date.enum.includes(item.effectiveness_at_date),
+    epSchema.$defs.EvidenceItem.properties.effectiveness_at_date.enum.includes(
+      item.effectiveness_at_date
+    ),
     `Invalid effectiveness_at_date: ${item.effectiveness_at_date}`
   );
   assert(
@@ -77,13 +98,19 @@ for (const item of epFixture.evidence) {
       `Invalid related_modification relation_type: ${mod.relation_type}`
     );
     if (mod.target_uri !== undefined) {
-      assert(isValidCanonicalUri(mod.target_uri), `Invalid target_uri: ${mod.target_uri}`);
+      assert(
+        isValidCanonicalUri(mod.target_uri),
+        `Invalid target_uri: ${mod.target_uri}`
+      );
     }
   }
 }
 for (const wiki of epFixture.wiki_context) {
   assert(UUID_RE.test(wiki.page_id), "WikiContextItem page_id must be UUID");
-  assert(typeof wiki.summary_excerpt === "string" && wiki.summary_excerpt.length > 0, "WikiContextItem summary_excerpt required");
+  assert(
+    typeof wiki.summary_excerpt === "string" && wiki.summary_excerpt.length > 0,
+    "WikiContextItem summary_excerpt required"
+  );
   assert(
     Array.isArray(wiki.source_version_ids) &&
       wiki.source_version_ids.length >= 1 &&
@@ -105,29 +132,49 @@ const allowedStandardKeys = new Set(
 
 for (const ev of whFixtures) {
   seenTypes.add(ev.event_type);
-  assert(UUID_RE.test(ev.delivery_id), `Webhook fixture invalid delivery_id: ${ev.delivery_id}`);
-  assert(ISO_DATETIME_RE.test(ev.occurred_at), `Webhook fixture invalid occurred_at: ${ev.occurred_at}`);
+  assert(
+    UUID_RE.test(ev.delivery_id),
+    `Webhook fixture invalid delivery_id: ${ev.delivery_id}`
+  );
+  assert(
+    ISO_DATETIME_RE.test(ev.occurred_at),
+    `Webhook fixture invalid occurred_at: ${ev.occurred_at}`
+  );
   if (ev.doc_uri !== undefined) {
-    assert(isValidDocumentUri(ev.doc_uri), `Webhook fixture invalid doc_uri: ${ev.doc_uri}`);
+    assert(
+      isValidDocumentUri(ev.doc_uri),
+      `Webhook fixture invalid doc_uri: ${ev.doc_uri}`
+    );
   }
   if (ev.event_type === "legal.obligation.impacted") {
     for (const req of whSchema.$defs.ObligationImpactedWebhookEvent.required) {
       assert(req in ev, `legal.obligation.impacted missing required field: ${req}`);
     }
     for (const key of Object.keys(ev)) {
-      assert(allowedObligationKeys.has(key), `legal.obligation.impacted has unexpected key: ${key}`);
+      assert(
+        allowedObligationKeys.has(key),
+        `legal.obligation.impacted has unexpected key: ${key}`
+      );
     }
   } else {
     assert(
-      whSchema.$defs.StandardLegalWebhookEvent.properties.event_type.enum.includes(ev.event_type),
+      whSchema.$defs.StandardLegalWebhookEvent.properties.event_type.enum.includes(
+        ev.event_type
+      ),
       `Unexpected webhook event_type: ${ev.event_type}`
     );
     for (const key of Object.keys(ev)) {
-      assert(allowedStandardKeys.has(key), `${ev.event_type} has unexpected key: ${key}`);
+      assert(
+        allowedStandardKeys.has(key),
+        `${ev.event_type} has unexpected key: ${key}`
+      );
     }
   }
 }
-assert(seenTypes.size === 5, `Expected all 5 webhook event types in fixture, found ${seenTypes.size}`);
+assert(
+  seenTypes.size === 5,
+  `Expected all 5 webhook event types in fixture, found ${seenTypes.size}`
+);
 
 // 3. Validate PublicBenchmarkReport fixture (all 8 axes + nested dataset/candidate/metrics)
 const bmSchema = readJson("specs/benchmark-report.schema.json");
@@ -138,9 +185,18 @@ for (const req of bmSchema.required) {
 for (const key of Object.keys(bmFixture)) {
   assert(key in bmSchema.properties, `Benchmark fixture unexpected field: ${key}`);
 }
-assert(bmFixture.schema_version === "1.0.0", "Benchmark fixture schema_version must be 1.0.0");
-assert(bmFixture.sanitized_for_public_release === true, "Benchmark fixture sanitized_for_public_release must be true");
-assert(typeof bmFixture.overall_gate_passed === "boolean", "Benchmark fixture overall_gate_passed must be boolean");
+assert(
+  bmFixture.schema_version === "1.0.0",
+  "Benchmark fixture schema_version must be 1.0.0"
+);
+assert(
+  bmFixture.sanitized_for_public_release === true,
+  "Benchmark fixture sanitized_for_public_release must be true"
+);
+assert(
+  typeof bmFixture.overall_gate_passed === "boolean",
+  "Benchmark fixture overall_gate_passed must be boolean"
+);
 for (const req of bmSchema.properties.dataset.required) {
   assert(req in bmFixture.dataset, `Benchmark fixture dataset missing: ${req}`);
 }
@@ -158,8 +214,12 @@ for (const axis of bmFixture.axes) {
     for (const req of bmSchema.$defs.PublicCandidateReport.required) {
       assert(req in cand, `Benchmark candidate ${cand.candidate_id} missing: ${req}`);
     }
-    for (const req of bmSchema.$defs.PublicCandidateReport.properties.metrics.required) {
-      assert(req in cand.metrics, `Benchmark candidate ${cand.candidate_id} metrics missing: ${req}`);
+    for (const req of bmSchema.$defs.PublicCandidateReport.properties.metrics
+      .required) {
+      assert(
+        req in cand.metrics,
+        `Benchmark candidate ${cand.candidate_id} metrics missing: ${req}`
+      );
     }
   }
 }
@@ -180,7 +240,6 @@ for (const vec of vectors) {
     `TS signature mismatch for ${vec.name}: ${tsSigned.signature} !== ${vec.expectedSignature}`
   );
 
-  // Verify TS -> TS
   const tsVerified = assertValidWebhookSignature({
     secret: vec.secret,
     rawBody: Buffer.from(vec.rawBody, "utf8"),
@@ -189,7 +248,6 @@ for (const vec of vectors) {
   });
   assert(tsVerified.deliveryId === vec.deliveryId, "TS deliveryId mismatch");
 
-  // Run Python interop script: verifies TS headers in Python, signs in Python, checks receiver & failure parity
   const pyCode = `
 import json, sys
 from dos_law_sdk import (
@@ -203,7 +261,6 @@ from webhook_receiver import handle_webhook_request
 vec = json.loads(sys.stdin.read())
 ts_headers = vec["tsHeaders"]
 
-# 1. Python verifies TS-signed UTF-8 payload
 py_res = assert_valid_webhook_signature(
     vec["secret"],
     vec["rawBody"].encode("utf-8"),
@@ -212,16 +269,14 @@ py_res = assert_valid_webhook_signature(
 )
 assert py_res.delivery_id == vec["deliveryId"]
 
-# 2. Python signs exact same payload -> must match golden signature byte-for-byte
 py_signed = sign_webhook_payload(
     vec["secret"],
     vec["rawBody"],
     timestamp_sec=vec["timestampSec"],
     delivery_id=vec["deliveryId"],
 )
-assert py_signed.signature == vec["expectedSignature"], f"{py_signed.signature} != {vec['expectedSignature']}"
+assert py_signed.signature == vec["expectedSignature"]
 
-# 3. Parity checks: replay expired, duplicate header, non-UUID
 expired = verify_webhook_signature(
     vec["secret"],
     vec["rawBody"],
@@ -238,7 +293,6 @@ dup = verify_webhook_signature(
 )
 assert not dup.valid and dup.code == "WEBHOOK_SIGNATURE_INVALID"
 
-# 4. Exercise Python webhook_receiver example (processed -> duplicate -> 401 invalid)
 seen = set()
 s1, b1 = handle_webhook_request(
     vec["secret"],
@@ -293,7 +347,6 @@ print(json.dumps({"pyHeaders": py_signed.headers, "pySignature": py_signed.signa
     `TS and Python signatures diverged: ${tsSigned.signature} vs ${pyOut.pySignature}`
   );
 
-  // Verify Python -> TS cross-verification + parity checks in TS
   const crossTs = assertValidWebhookSignature({
     secret: vec.secret,
     rawBody: vec.rawBody,
@@ -301,17 +354,349 @@ print(json.dumps({"pyHeaders": py_signed.headers, "pySignature": py_signed.signa
     nowSeconds: vec.timestampSec + 5,
   });
   assert(crossTs.deliveryId === vec.deliveryId, "Python -> TS cross-verify failed");
+}
 
-  const tsExpired = verifyWebhookSignature({
-    secret: vec.secret,
-    rawBody: vec.rawBody,
-    headers: pyOut.pyHeaders,
-    nowSeconds: vec.timestampSec + 301,
+// 5. E2E test for examples/typescript/webhook-receiver.ts against real loopback HTTP server
+{
+  const secret = "whsec_ts_receiver_e2e_secret_1234567890";
+  let currentNow = 1_765_400_000;
+  let shouldThrowOnce = true;
+  const processedEvents = [];
+
+  const handler = createWebhookHandler({
+    secret,
+    nowSeconds: () => currentNow,
+    onEvent: async (ev) => {
+      if (ev.delivery_id === "01950000-0000-7000-8000-000000000777" && shouldThrowOnce) {
+        shouldThrowOnce = false;
+        throw new Error("Simulated transient DB failure");
+      }
+      processedEvents.push(ev.delivery_id);
+    },
   });
-  assert(
-    !tsExpired.valid && tsExpired.code === "WEBHOOK_REPLAY_EXPIRED",
-    "TS replay expiry parity failed"
-  );
+
+  const server = createServer(handler);
+  await new Promise((resolveListen) => server.listen(0, "127.0.0.1", resolveListen));
+  const { port } = server.address();
+  const baseUrl = `http://127.0.0.1:${port}`;
+
+  try {
+    // 5a. Valid signed event -> 200 processed
+    const validEvent = JSON.stringify(whFixtures[4]);
+    const signedValid = signWebhookPayload({
+      secret,
+      rawBody: validEvent,
+      timestampSec: currentNow,
+      deliveryId: whFixtures[4].delivery_id,
+    });
+    const r1 = await fetch(baseUrl, {
+      method: "POST",
+      headers: { "content-type": "application/json", ...signedValid.headers },
+      body: validEvent,
+    });
+    const b1 = await r1.json();
+    assert(r1.status === 200 && b1.status === "processed", `TS receiver valid failed: ${r1.status} ${JSON.stringify(b1)}`);
+
+    // 5b. Replay same delivery_id -> 200 duplicate
+    const r2 = await fetch(baseUrl, {
+      method: "POST",
+      headers: { "content-type": "application/json", ...signedValid.headers },
+      body: validEvent,
+    });
+    const b2 = await r2.json();
+    assert(r2.status === 200 && b2.status === "duplicate", `TS receiver duplicate failed: ${r2.status}`);
+
+    // 5c. Transient handler failure -> 500, then retry of same delivery_id -> 200 processed
+    const retryEvent = JSON.stringify({
+      ...whFixtures[0],
+      delivery_id: "01950000-0000-7000-8000-000000000777",
+    });
+    const signedRetry = signWebhookPayload({
+      secret,
+      rawBody: retryEvent,
+      timestampSec: currentNow,
+      deliveryId: "01950000-0000-7000-8000-000000000777",
+    });
+    const r3 = await fetch(baseUrl, {
+      method: "POST",
+      headers: { "content-type": "application/json", ...signedRetry.headers },
+      body: retryEvent,
+    });
+    assert(r3.status === 500, `TS receiver transient error should return 500, got ${r3.status}`);
+
+    const r4 = await fetch(baseUrl, {
+      method: "POST",
+      headers: { "content-type": "application/json", ...signedRetry.headers },
+      body: retryEvent,
+    });
+    const b4 = await r4.json();
+    assert(r4.status === 200 && b4.status === "processed", `TS receiver retry recovery failed: ${r4.status} ${JSON.stringify(b4)}`);
+
+    // 5d. Invalid signature -> 401
+    const r5 = await fetch(baseUrl, {
+      method: "POST",
+      headers: { "content-type": "application/json", ...signedValid.headers },
+      body: `${validEvent} `,
+    });
+    const b5 = await r5.json();
+    assert(r5.status === 401 && b5.error === "WEBHOOK_SIGNATURE_INVALID", `TS receiver invalid sig failed: ${r5.status}`);
+
+    // 5e. Replay expired (> 300s) -> 401 WEBHOOK_REPLAY_EXPIRED
+    currentNow += 400;
+    const r6 = await fetch(baseUrl, {
+      method: "POST",
+      headers: { "content-type": "application/json", ...signedValid.headers },
+      body: validEvent,
+    });
+    const b6 = await r6.json();
+    assert(r6.status === 401 && b6.error === "WEBHOOK_REPLAY_EXPIRED", `TS receiver replay expired failed: ${r6.status}`);
+
+    // 5f. Invalid event payload (signed valid non-object JSON) -> 400
+    const badPayload = JSON.stringify([1, 2, 3]);
+    const signedBad = signWebhookPayload({
+      secret,
+      rawBody: badPayload,
+      timestampSec: currentNow,
+      deliveryId: "01950000-0000-7000-8000-000000000888",
+    });
+    const r7 = await fetch(baseUrl, {
+      method: "POST",
+      headers: { "content-type": "application/json", ...signedBad.headers },
+      body: badPayload,
+    });
+    assert(r7.status === 400, `TS receiver non-object payload should return 400, got ${r7.status}`);
+
+    // 5g. GET -> 405
+    const r8 = await fetch(baseUrl, { method: "GET" });
+    assert(r8.status === 405, `TS receiver GET should return 405, got ${r8.status}`);
+  } finally {
+    await new Promise((resolveClose) => server.close(resolveClose));
+  }
+}
+
+// 6. Full 11-tool Streamable HTTP MCP 2025-03-26 Mock Server E2E (TS + Python SDKs)
+{
+  const mcpManifest = readJson("mcp/tools.json");
+  const expectedApiKey = "dos_sk_conformance_mock_key";
+  const calledToolsByClient = { ts: new Set(), py: new Set() };
+  let notificationsInitializedCount = 0;
+
+  const mcpServer = createServer(async (req, res) => {
+    if (req.method !== "POST" || req.url !== "/mcp") {
+      res.writeHead(404);
+      res.end();
+      return;
+    }
+    if (req.headers["authorization"] !== `Bearer ${expectedApiKey}`) {
+      res.writeHead(401, { "content-type": "application/json" });
+      res.end(
+        JSON.stringify({
+          jsonrpc: "2.0",
+          id: null,
+          error: { code: -32001, message: "Unauthorized" },
+        })
+      );
+      return;
+    }
+    if (req.headers["mcp-protocol-version"] !== MCP_PROTOCOL_VERSION) {
+      res.writeHead(400, { "content-type": "application/json" });
+      res.end(
+        JSON.stringify({
+          jsonrpc: "2.0",
+          id: null,
+          error: { code: -32600, message: "Bad MCP-Protocol-Version" },
+        })
+      );
+      return;
+    }
+
+    const chunks = [];
+    for await (const c of req) chunks.push(c);
+    const msg = JSON.parse(Buffer.concat(chunks).toString("utf8"));
+
+    if (msg.id === undefined && msg.method === "notifications/initialized") {
+      notificationsInitializedCount++;
+      res.writeHead(202, { "mcp-session-id": "mock-sess-2026" });
+      res.end();
+      return;
+    }
+
+    if (msg.method === "initialize") {
+      res.writeHead(200, {
+        "content-type": "application/json",
+        "mcp-session-id": "mock-sess-2026",
+      });
+      res.end(
+        JSON.stringify({
+          jsonrpc: "2.0",
+          id: msg.id,
+          result: {
+            protocolVersion: MCP_PROTOCOL_VERSION,
+            capabilities: { tools: { listChanged: false } },
+            serverInfo: { name: "dos-luat-mock", version: "1.0.0" },
+          },
+        })
+      );
+      return;
+    }
+
+    if (msg.method === "ping") {
+      res.writeHead(200, { "content-type": "application/json" });
+      res.end(JSON.stringify({ jsonrpc: "2.0", id: msg.id, result: {} }));
+      return;
+    }
+
+    if (msg.method === "tools/list") {
+      res.writeHead(200, { "content-type": "application/json" });
+      res.end(
+        JSON.stringify({
+          jsonrpc: "2.0",
+          id: msg.id,
+          result: { tools: mcpManifest.tools },
+        })
+      );
+      return;
+    }
+
+    if (msg.method === "tools/call") {
+      const { name, arguments: args } = msg.params;
+      if (name === "subscribe_changes" && "tenant_org_id" in (args ?? {})) {
+        res.writeHead(400, { "content-type": "application/json" });
+        res.end(
+          JSON.stringify({
+            jsonrpc: "2.0",
+            id: msg.id,
+            error: { code: -32602, message: "tenant_org_id must never be caller-supplied" },
+          })
+        );
+        return;
+      }
+      const clientBucket = req.headers["mcp-session-id"] === "mock-sess-2026" ? "seen" : "nosess";
+      const output = { ok: true, tool: name, session: clientBucket };
+      res.writeHead(200, { "content-type": "application/json" });
+      res.end(
+        JSON.stringify({
+          jsonrpc: "2.0",
+          id: msg.id,
+          result: {
+            content: [{ type: "text", text: JSON.stringify(output) }],
+            structuredContent: output,
+            isError: false,
+          },
+        })
+      );
+      return;
+    }
+
+    res.writeHead(404, { "content-type": "application/json" });
+    res.end(
+      JSON.stringify({
+        jsonrpc: "2.0",
+        id: msg.id ?? null,
+        error: { code: -32601, message: "Method not found" },
+      })
+    );
+  });
+
+  await new Promise((resolveListen) => mcpServer.listen(0, "127.0.0.1", resolveListen));
+  const { port } = mcpServer.address();
+  const mcpUrl = `http://127.0.0.1:${port}/mcp`;
+
+  try {
+    // 6a. TypeScript DosLawMcpClient across all 11 tools
+    const tsMcp = new DosLawMcpClient({ apiKey: expectedApiKey, endpoint: mcpUrl });
+    const tsInit = await tsMcp.initialize();
+    assert(tsInit.protocolVersion === MCP_PROTOCOL_VERSION, "TS MCP initialize failed");
+    await tsMcp.ping();
+    const tsTools = await tsMcp.listTools();
+    assert(tsTools.tools.length === 11, `TS MCP tools/list expected 11, got ${tsTools.tools.length}`);
+
+    const tsToolCalls = [
+      ["search_laws", () => tsMcp.searchLaws({ query: "hóa đơn điện tử" })],
+      ["get_article", () => tsMcp.getArticle({ node_uri: "vn/nd/2020/123-nd-cp/art-10/cl-2" })],
+      ["get_law_as_of", () => tsMcp.getLawAsOf({ doc_uri: "vn/nd/2020/123-nd-cp", as_of_date: "2025-12-31" })],
+      ["check_effectiveness", () => tsMcp.checkEffectiveness({ doc_uri_or_node_uri: "vn/nd/2020/123-nd-cp", as_of_date: "2025-12-31" })],
+      ["compare_versions", () => tsMcp.compareVersions({ node_uri: "vn/nd/2020/123-nd-cp/art-10", date_a: "2025-01-01", date_b: "2026-07-01" })],
+      ["get_related_laws", () => tsMcp.getRelatedLaws({ doc_uri: "vn/nd/2020/123-nd-cp", depth: 2 })],
+      ["get_recent_changes", () => tsMcp.getRecentChanges({ since_date: "2026-01-01" })],
+      ["get_wiki_topic", () => tsMcp.getWikiTopic({ slug_or_query: "hoa-don-dien-tu" })],
+      ["verify_citation", () => tsMcp.verifyCitation({ claim_text: "claim", cited_doc_number: "123/2020/ND-CP" })],
+      ["check_obligations", () => tsMcp.checkObligations({ entity_profile: { entity_type: "sme" }, period_ym: "2026-07" })],
+      ["subscribe_changes", () => tsMcp.subscribeChanges({ domains: ["tax"], webhook_url: "https://example.com/hook" })],
+    ];
+    for (const [name, fn] of tsToolCalls) {
+      const res = await fn();
+      assert(res?.structuredContent?.tool === name && res?.structuredContent?.session === "seen", `TS MCP tool ${name} failed`);
+      calledToolsByClient.ts.add(name);
+    }
+    assert(calledToolsByClient.ts.size === 11, "TS MCP did not cover all 11 tools");
+
+    // 6b. Python DosLawMcpClient across all 11 tools against the same live loopback mock server
+    const pyMcpScript = `
+import json, sys
+from dos_law_sdk import DosLawMcpClient, MCP_PROTOCOL_VERSION
+
+cfg = json.loads(sys.stdin.read())
+mcp = DosLawMcpClient(cfg["apiKey"], endpoint=cfg["endpoint"])
+init_res = mcp.initialize()
+assert init_res["protocolVersion"] == MCP_PROTOCOL_VERSION
+mcp.ping()
+tools_res = mcp.list_tools()
+assert len(tools_res["tools"]) == 11
+
+calls = [
+    ("search_laws", lambda: mcp.search_laws(query="hóa đơn điện tử")),
+    ("get_article", lambda: mcp.get_article(node_uri="vn/nd/2020/123-nd-cp/art-10/cl-2")),
+    ("get_law_as_of", lambda: mcp.get_law_as_of(doc_uri="vn/nd/2020/123-nd-cp", as_of_date="2025-12-31")),
+    ("check_effectiveness", lambda: mcp.check_effectiveness(doc_uri_or_node_uri="vn/nd/2020/123-nd-cp", as_of_date="2025-12-31")),
+    ("compare_versions", lambda: mcp.compare_versions(node_uri="vn/nd/2020/123-nd-cp/art-10", date_a="2025-01-01", date_b="2026-07-01")),
+    ("get_related_laws", lambda: mcp.get_related_laws(doc_uri="vn/nd/2020/123-nd-cp", depth=2)),
+    ("get_recent_changes", lambda: mcp.get_recent_changes(since_date="2026-01-01")),
+    ("get_wiki_topic", lambda: mcp.get_wiki_topic(slug_or_query="hoa-don-dien-tu")),
+    ("verify_citation", lambda: mcp.verify_citation(claim_text="claim", cited_doc_number="123/2020/ND-CP")),
+    ("check_obligations", lambda: mcp.check_obligations(entity_profile={"entity_type": "sme"}, period_ym="2026-07")),
+    ("subscribe_changes", lambda: mcp.subscribe_changes(domains=["tax"], webhook_url="https://example.com/hook")),
+]
+seen = []
+for name, fn in calls:
+    res = fn()
+    assert res["structuredContent"]["tool"] == name and res["structuredContent"]["session"] == "seen", (name, res)
+    seen.append(name)
+print(json.dumps({"called": seen}))
+`;
+    const pyMcpProc = await new Promise((resolveProc) => {
+      const child = spawn(pythonBin, ["-c", pyMcpScript], {
+        env: { ...process.env, PYTHONPATH: join(ROOT, "sdks/python/src") },
+      });
+      let stdout = "";
+      let stderr = "";
+      child.stdout.setEncoding("utf8");
+      child.stderr.setEncoding("utf8");
+      child.stdout.on("data", (d) => {
+        stdout += d;
+      });
+      child.stderr.on("data", (d) => {
+        stderr += d;
+      });
+      child.on("close", (status) => resolveProc({ status, stdout, stderr }));
+      child.stdin.write(JSON.stringify({ apiKey: expectedApiKey, endpoint: mcpUrl }));
+      child.stdin.end();
+    });
+    if (pyMcpProc.status !== 0) {
+      assert(false, `Python 11-tool MCP E2E failed: ${pyMcpProc.stderr || pyMcpProc.stdout}`);
+    } else {
+      const pyMcpOut = JSON.parse(pyMcpProc.stdout.trim());
+      for (const n of pyMcpOut.called) calledToolsByClient.py.add(n);
+      assert(calledToolsByClient.py.size === 11, "Python MCP did not cover all 11 tools");
+    }
+
+    assert(
+      notificationsInitializedCount === 2,
+      `Expected 2 notifications/initialized handshakes (TS + Python), got ${notificationsInitializedCount}`
+    );
+  } finally {
+    await new Promise((resolveClose) => mcpServer.close(resolveClose));
+  }
 }
 
 if (errors.length > 0) {
@@ -323,5 +708,5 @@ if (errors.length > 0) {
 }
 
 console.log(
-  "All JSON Schema fixture validations, byte-identical TS <-> Python HMAC-SHA256 interop vectors, and webhook receiver checks PASSED."
+  "All JSON Schema fixtures, byte-identical TS <-> Python HMAC interop, TS & Python webhook receivers E2E, and 11-tool MCP 2025-03-26 E2E checks PASSED."
 );

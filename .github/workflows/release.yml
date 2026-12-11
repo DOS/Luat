@@ -45,8 +45,10 @@ jobs:
           python -m pip install --upgrade build
           python -m build --outdir ../../release-artifacts/python
 
-      - name: Run cross-SDK conformance suite
-        run: node scripts/run-conformance.mjs
+      - name: Typecheck TS examples & run cross-SDK conformance suite
+        run: |
+          ./sdks/typescript/node_modules/.bin/tsc -p examples/typescript/tsconfig.json
+          node --experimental-strip-types scripts/run-conformance.mjs
 
       - name: Upload release artifacts
         uses: actions/upload-artifact@v4
