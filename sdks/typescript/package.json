@@ -28,6 +28,9 @@
   "publishConfig": {
     "access": "public"
   },
+  "bin": {
+    "dos-law-check": "./dist/cli.js"
+  },
   "exports": {
     ".": {
       "types": "./dist/index.d.ts",
