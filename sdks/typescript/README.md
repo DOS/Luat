@@ -60,9 +60,14 @@ const runTool = createLawToolExecutor(law, { includePaid: false });
 
 ## Developer CLI (`dos-law-check`)
 
-`@dos/law-sdk` ships a zero-dependency CLI to verify MCP connectivity, inspect Canonical URIs, and test local HMAC-SHA256 webhook receivers (secrets are always read from env vars):
+`@dos/law-sdk` ships a zero-dependency CLI to generate MCP client configs (`init`), verify MCP connectivity, inspect Canonical URIs, and test local HMAC-SHA256 webhook receivers (secrets are always read from env vars or secret prompts):
 
 ```bash
+# Print or write/merge a local MCP client config (never embeds a real API key)
+# Clients: claude-desktop, claude-code, gemini-cli, codex-cli, vscode, cursor, antigravity, dosclaw
+npx dos-law-check init claude-code
+npx dos-law-check init gemini-cli --write ~/.gemini/settings.json --force
+
 # Check https://law.dos.ai/openapi.json and optional authenticated REST v1 search
 DOS_API_KEY="dos_sk_..." npx dos-law-check rest-check
 
@@ -75,6 +80,8 @@ npx dos-law-check uri-check vn/nd/2020/123-nd-cp/art-10/cl-2
 # Send a signed Legal Watch test webhook to your local receiver
 DOS_LEGAL_WEBHOOK_SECRET="whsec_..." npx dos-law-check webhook-send --url http://127.0.0.1:8787
 ```
+
+`init <client>` prints to stdout by default; `--write <path>` refuses to overwrite existing files unless `--force` is passed (merging the `dos-law` server entry into existing JSON configs without clobbering other servers, and overwriting `codex-cli` TOML only with `--force`).
 
 ## Development
 

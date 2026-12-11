@@ -1,14 +1,41 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { runCli, type CliIo } from "../src/cli.js";
+import {
+  CONNECTOR_TEMPLATES,
+  SUPPORTED_INIT_CLIENTS,
+} from "../src/connector-templates.js";
 import { MCP_PROTOCOL_VERSION } from "../src/mcp.js";
 import { assertValidWebhookSignature } from "../src/webhooks.js";
+
+function findRepoRoot(startDir: string): string {
+  let current = resolve(startDir);
+  for (let i = 0; i < 8; i++) {
+    if (existsSync(join(current, "mcp", "configs", "claude-code.json"))) {
+      return current;
+    }
+    const parent = dirname(current);
+    if (parent === current) {
+      break;
+    }
+    current = parent;
+  }
+  throw new Error(`Could not locate repository root from ${startDir}`);
+}
 
 function createCaptureIo(
   env: Record<string, string | undefined> = {},
@@ -347,6 +374,228 @@ describe("dos-law-check CLI", () => {
         encoding: "utf8",
       });
       assert.ok(output.includes("dos-law-check"));
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("maintains byte-for-byte parity between embedded init templates and mcp/configs/*", async () => {
+    const repoRoot = findRepoRoot(dirname(fileURLToPath(import.meta.url)));
+    const configsDir = join(repoRoot, "mcp", "configs");
+    const diskFiles = readdirSync(configsDir).sort();
+    const expectedFiles = SUPPORTED_INIT_CLIENTS.map(
+      (client) => CONNECTOR_TEMPLATES[client].configFileName
+    ).sort();
+    assert.deepEqual(diskFiles, expectedFiles);
+
+    const help = createCaptureIo();
+    assert.equal(await runCli(["--help"], help.io), 0);
+    const helpOutput = help.out.join("\n");
+    assert.ok(helpOutput.includes("init <client>"));
+
+    for (const client of SUPPORTED_INIT_CLIENTS) {
+      assert.ok(helpOutput.includes(client), `--help must list ${client}`);
+
+      const template = CONNECTOR_TEMPLATES[client];
+      const diskContent = readFileSync(join(configsDir, template.configFileName), "utf8");
+      assert.equal(
+        template.content,
+        diskContent,
+        `Embedded template for ${client} diverged from mcp/configs/${template.configFileName}`
+      );
+      assert.equal(
+        /dos_sk_[A-Za-z0-9]{10,}/.test(template.content),
+        false,
+        `Template for ${client} must never embed a real API key`
+      );
+
+      const cap = createCaptureIo();
+      assert.equal(await runCli(["init", client], cap.io), 0);
+      assert.equal(cap.err.length, 0);
+      assert.equal(`${cap.out[0]}\n`, diskContent);
+    }
+  });
+
+  it("validates init arguments, protects existing files, and merges JSON without clobbering", async () => {
+    const missingClient = createCaptureIo();
+    assert.equal(await runCli(["init"], missingClient.io), 1);
+    assert.ok(missingClient.err.join("\n").includes("requires a <client>"));
+
+    const unknownClient = createCaptureIo();
+    assert.equal(await runCli(["init", "unknown-tool"], unknownClient.io), 1);
+    assert.ok(unknownClient.err.join("\n").includes("unknown client"));
+
+    const missingWritePath = createCaptureIo();
+    assert.equal(await runCli(["init", "claude-code", "--write", "--force"], missingWritePath.io), 1);
+    assert.ok(missingWritePath.err.join("\n").includes("--write requires"));
+
+    const extraPositional = createCaptureIo();
+    assert.equal(await runCli(["init", "claude-code", "extra.json"], extraPositional.io), 1);
+
+    const unknownFlag = createCaptureIo();
+    assert.equal(await runCli(["init", "claude-code", "--bogus"], unknownFlag.io), 1);
+
+    const dir = mkdtempSync(join(tmpdir(), "dos-law-cli-init-"));
+    try {
+      // 1. Creates nested new file cleanly with exact template bytes
+      const createdPath = join(dir, "nested", ".mcp.json");
+      const createCap = createCaptureIo();
+      assert.equal(
+        await runCli(["init", "claude-code", "--write", createdPath], createCap.io),
+        0
+      );
+      assert.equal(JSON.parse(createCap.out[0]!).action, "created");
+      assert.equal(
+        readFileSync(createdPath, "utf8"),
+        CONNECTOR_TEMPLATES["claude-code"].content
+      );
+
+      // 2. Refuses to overwrite existing JSON file without --force
+      const customJson = JSON.stringify({ mcpServers: { existing: { url: "https://example.com" } } });
+      const refuseJsonPath = join(dir, "refuse.json");
+      writeFileSync(refuseJsonPath, customJson, "utf8");
+      const refuseJsonCap = createCaptureIo();
+      assert.equal(
+        await runCli(["init", "cursor", "--write", refuseJsonPath], refuseJsonCap.io),
+        1
+      );
+      assert.ok(refuseJsonCap.err.join("\n").includes("--force"));
+      assert.equal(readFileSync(refuseJsonPath, "utf8"), customJson);
+
+      // 3. Merges mcpServers JSON clients without clobbering existing servers or settings
+      const geminiPath = join(dir, "gemini-settings.json");
+      writeFileSync(
+        geminiPath,
+        JSON.stringify(
+          {
+            theme: "Default",
+            mcpServers: {
+              github: { command: "npx", args: ["-y", "example"] },
+            },
+          },
+          null,
+          2
+        ),
+        "utf8"
+      );
+      const geminiCap = createCaptureIo();
+      assert.equal(
+        await runCli(["init", "gemini-cli", "--write", geminiPath, "--force"], geminiCap.io),
+        0
+      );
+      assert.equal(JSON.parse(geminiCap.out[0]!).action, "merged");
+      const mergedGemini = JSON.parse(readFileSync(geminiPath, "utf8")) as Record<string, unknown>;
+      assert.equal(mergedGemini["theme"], "Default");
+      const geminiServers = mergedGemini["mcpServers"] as Record<string, Record<string, unknown>>;
+      assert.deepEqual(geminiServers["github"], { command: "npx", args: ["-y", "example"] });
+      assert.equal(geminiServers["dos-law"]?.["httpUrl"], "https://law.dos.ai/mcp");
+
+      // 4. Merges VS Code servers + inputs without clobbering or duplicating dos_api_key
+      const vscodePath = join(dir, "vscode-mcp.json");
+      writeFileSync(
+        vscodePath,
+        JSON.stringify(
+          {
+            inputs: [{ id: "other_secret", type: "promptString", password: true }],
+            servers: { playwright: { command: "npx" } },
+          },
+          null,
+          2
+        ),
+        "utf8"
+      );
+      const vscodeCap1 = createCaptureIo();
+      assert.equal(
+        await runCli(["init", "vscode", "--write", vscodePath, "--force"], vscodeCap1.io),
+        0
+      );
+      const vscodeCap2 = createCaptureIo();
+      assert.equal(
+        await runCli(["init", "vscode", "--write", vscodePath, "--force"], vscodeCap2.io),
+        0
+      );
+      const mergedVscode = JSON.parse(readFileSync(vscodePath, "utf8")) as {
+        inputs: Array<{ id: string }>;
+        servers: Record<string, Record<string, unknown>>;
+      };
+      assert.deepEqual(
+        mergedVscode.inputs.map((i) => i.id),
+        ["other_secret", "dos_api_key"]
+      );
+      assert.deepEqual(mergedVscode.servers["playwright"], { command: "npx" });
+      assert.equal(mergedVscode.servers["dos-law"]?.["url"], "https://law.dos.ai/mcp");
+
+      // 5. Merges DOSClaw nested mcp.servers without clobbering sibling fields or servers
+      const dosclawPath = join(dir, "dosclaw.json");
+      writeFileSync(
+        dosclawPath,
+        JSON.stringify(
+          {
+            agent: { model: "default" },
+            mcp: {
+              enabled: true,
+              servers: { internal: { url: "https://internal.example/mcp" } },
+            },
+          },
+          null,
+          2
+        ),
+        "utf8"
+      );
+      const dosclawCap = createCaptureIo();
+      assert.equal(
+        await runCli(["init", "dosclaw", "--write", dosclawPath, "--force"], dosclawCap.io),
+        0
+      );
+      const mergedDosclaw = JSON.parse(readFileSync(dosclawPath, "utf8")) as {
+        agent: { model: string };
+        mcp: { enabled: boolean; servers: Record<string, Record<string, unknown>> };
+      };
+      assert.equal(mergedDosclaw.agent.model, "default");
+      assert.equal(mergedDosclaw.mcp.enabled, true);
+      assert.deepEqual(mergedDosclaw.mcp.servers["internal"], {
+        url: "https://internal.example/mcp",
+      });
+      assert.equal(mergedDosclaw.mcp.servers["dos-law"]?.["url"], "https://law.dos.ai/mcp");
+
+      // 6. TOML (codex-cli) refuses existing file without --force, overwrites with --force
+      const tomlPath = join(dir, "config.toml");
+      const originalToml = "# custom codex config\nmodel = \"o3\"\n";
+      writeFileSync(tomlPath, originalToml, "utf8");
+      const refuseTomlCap = createCaptureIo();
+      assert.equal(
+        await runCli(["init", "codex-cli", "--write", tomlPath], refuseTomlCap.io),
+        1
+      );
+      assert.ok(refuseTomlCap.err.join("\n").includes("TOML config cannot be merged"));
+      assert.equal(readFileSync(tomlPath, "utf8"), originalToml);
+
+      const forceTomlCap = createCaptureIo();
+      assert.equal(
+        await runCli(["init", "--force", "codex-cli", "--write", tomlPath], forceTomlCap.io),
+        0
+      );
+      assert.equal(JSON.parse(forceTomlCap.out[0]!).action, "overwritten");
+      assert.equal(readFileSync(tomlPath, "utf8"), CONNECTOR_TEMPLATES["codex-cli"].content);
+
+      // 7. Malformed or incompatible existing JSON fails cleanly without clobbering
+      const badJsonPath = join(dir, "bad.json");
+      writeFileSync(badJsonPath, "{ invalid json", "utf8");
+      const badJsonCap = createCaptureIo();
+      assert.equal(
+        await runCli(["init", "cursor", "--write", badJsonPath, "--force"], badJsonCap.io),
+        1
+      );
+      assert.equal(readFileSync(badJsonPath, "utf8"), "{ invalid json");
+
+      const badShapePath = join(dir, "bad-shape.json");
+      writeFileSync(badShapePath, '{"mcpServers": "not-an-object"}', "utf8");
+      const badShapeCap = createCaptureIo();
+      assert.equal(
+        await runCli(["init", "cursor", "--write", badShapePath, "--force"], badShapeCap.io),
+        1
+      );
+      assert.equal(readFileSync(badShapePath, "utf8"), '{"mcpServers": "not-an-object"}');
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
