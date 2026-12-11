@@ -10,6 +10,7 @@ const ROOT = resolve(fileURLToPath(new URL("..", import.meta.url)));
 const {
   assertValidWebhookSignature,
   DosLawMcpClient,
+  getLawToolDefinitions,
   isValidCanonicalUri,
   isValidDocumentUri,
   MCP_PROTOCOL_VERSION,
@@ -696,6 +697,57 @@ print(json.dumps({"called": seen}))
     );
   } finally {
     await new Promise((resolveClose) => mcpServer.close(resolveClose));
+  }
+}
+
+// 7. Cross-SDK AI Agent Tool Adapter Parity with mcp/tools.json
+{
+  const manifest = readJson("mcp/tools.json");
+  const expected = manifest.tools.map((t) => ({
+    name: t.name,
+    required: [...(t.inputSchema.required ?? [])].sort(),
+    hasTenantOrgId: "tenant_org_id" in (t.inputSchema.properties ?? {}),
+  }));
+
+  const tsDefs = getLawToolDefinitions().map((t) => ({
+    name: t.name,
+    required: [...(t.inputSchema.required ?? [])].sort(),
+    hasTenantOrgId: "tenant_org_id" in (t.inputSchema.properties ?? {}),
+  }));
+  assert(
+    JSON.stringify(tsDefs) === JSON.stringify(expected),
+    "TS getLawToolDefinitions() diverged from mcp/tools.json"
+  );
+
+  const pyToolProc = spawnSync(
+    pythonBin,
+    [
+      "-c",
+      `import json
+from dos_law_sdk import get_law_tool_definitions
+out = [
+    {
+        "name": t["name"],
+        "required": sorted(t["input_schema"].get("required", [])),
+        "hasTenantOrgId": "tenant_org_id" in t["input_schema"].get("properties", {}),
+    }
+    for t in get_law_tool_definitions()
+]
+print(json.dumps(out))`,
+    ],
+    {
+      encoding: "utf8",
+      env: { ...process.env, PYTHONPATH: join(ROOT, "sdks/python/src") },
+    }
+  );
+  if (pyToolProc.status !== 0) {
+    assert(false, `Python tool adapter parity check failed: ${pyToolProc.stderr}`);
+  } else {
+    const pyDefs = JSON.parse(pyToolProc.stdout.trim());
+    assert(
+      JSON.stringify(pyDefs) === JSON.stringify(expected),
+      "Python get_law_tool_definitions() diverged from mcp/tools.json"
+    );
   }
 }
 

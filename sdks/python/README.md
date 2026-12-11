@@ -38,6 +38,26 @@ result = assert_valid_webhook_signature(
 )
 ```
 
+## AI Agent Tool Adapters & Automatic Retries
+
+- **Bounded automatic retries:** Read-only/idempotent REST and MCP calls automatically retry HTTP `429` (honoring `Retry-After` up to `retry_max_delay`) and `503` (exponential backoff, default `max_retries=2`). Mutating writes (`subscribe_changes`, `submit_feedback`, `create_annotation`) are never auto-retried.
+- **Zero-dependency framework adapters:** Export `to_openai_tools`, `to_anthropic_tools`, `to_gemini_tools`, and `execute_law_tool` synced 1:1 with the 11 canonical `law.dos.ai` tools:
+
+```python
+from dos_law_sdk import (
+    DosLawClient,
+    execute_law_tool,
+    to_anthropic_tools,
+    to_gemini_tools,
+    to_openai_tools,
+)
+
+client = DosLawClient(api_key=os.environ["DOS_API_KEY"], max_retries=2)
+openai_tools = to_openai_tools(include_paid=False)      # 9 Free-tier tools
+claude_tools = to_anthropic_tools(read_only_only=True)  # 10 read-only tools
+gemini_tools = to_gemini_tools(include_paid=False)      # Google GenAI function_declarations
+```
+
 ## Development & Tests
 
 ```bash

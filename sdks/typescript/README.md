@@ -37,6 +37,27 @@ const verified = assertValidWebhookSignature({
 });
 ```
 
+## AI Agent Tool Adapters & Automatic Retries
+
+- **Bounded automatic retries:** Safe read-only REST and MCP calls automatically retry HTTP `429` (honoring `Retry-After` up to `retryMaxDelayMs`) and `503` (exponential backoff, default `maxRetries: 2`). Mutating writes (`subscribeChanges`, `submitFeedback`, `createAnnotation`) are never auto-retried.
+- **Zero-dependency framework adapters:** Export `toOpenAiTools`, `toAnthropicTools`, `toGeminiTools`, `createLawToolExecutor`, and `createLawToolMap` synced 1:1 with the 11 canonical `law.dos.ai` tools:
+
+```ts
+import {
+  DosLawClient,
+  createLawToolExecutor,
+  toAnthropicTools,
+  toGeminiTools,
+  toOpenAiTools,
+} from "@dos/law-sdk";
+
+const law = new DosLawClient({ apiKey: process.env.DOS_API_KEY!, maxRetries: 2 });
+const openAiTools = toOpenAiTools({ includePaid: false }); // 9 Free-tier tools
+const claudeTools = toAnthropicTools({ readOnlyOnly: true }); // 10 read-only tools
+const geminiTools = toGeminiTools({ includePaid: false });
+const runTool = createLawToolExecutor(law, { includePaid: false });
+```
+
 ## Developer CLI (`dos-law-check`)
 
 `@dos/law-sdk` ships a zero-dependency CLI to verify MCP connectivity, inspect Canonical URIs, and test local HMAC-SHA256 webhook receivers (secrets are always read from env vars):

@@ -86,3 +86,23 @@ const out = await run(
 );
 console.log(out.finalOutput);
 ```
+
+## Option 3: OpenAI Chat Completions / Responses Function Calling (Zero Extra Dependencies)
+
+Both SDKs ship built-in schema builders (`toOpenAiTools` / `to_openai_tools`) and a safe tool dispatcher (`createLawToolExecutor` / `execute_law_tool`):
+
+```python
+import json, os
+from dos_law_sdk import DosLawClient, execute_law_tool, to_openai_tools
+
+client = DosLawClient(api_key=os.environ["DOS_API_KEY"])
+tools = to_openai_tools(include_paid=False)  # 9 Free-tier read-only legal tools
+
+# When OpenAI returns a tool_call(name, arguments):
+result = execute_law_tool(
+    client,
+    tool_call.function.name,
+    json.loads(tool_call.function.arguments),
+    include_paid=False,
+)
+```

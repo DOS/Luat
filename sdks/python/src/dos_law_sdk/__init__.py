@@ -1,3 +1,13 @@
+from .agent_tools import (
+    LAW_TOOL_DEFINITIONS,
+    LawToolDefinition,
+    LawToolName,
+    execute_law_tool,
+    get_law_tool_definitions,
+    to_anthropic_tools,
+    to_gemini_tools,
+    to_openai_tools,
+)
 from .client import DosLawApiError, DosLawClient, HttpResponse, HttpTransport
 from .mcp import MCP_PROTOCOL_VERSION, DosLawMcpClient, DosLawMcpError
 from .types import (
@@ -85,8 +95,11 @@ __all__ = [
     "HttpResponse",
     "HttpTransport",
     "ImpactLevel",
+    "LAW_TOOL_DEFINITIONS",
     "LEGAL_DOC_TYPES",
     "LawErrorCode",
+    "LawToolDefinition",
+    "LawToolName",
     "LegalDocType",
     "MCP_PROTOCOL_VERSION",
     "MIN_WEBHOOK_SECRET_LENGTH",
@@ -113,12 +126,17 @@ __all__ = [
     "build_document_uri",
     "build_node_uri",
     "compute_webhook_signature",
+    "execute_law_tool",
     "extract_document_uri",
+    "get_law_tool_definitions",
     "is_valid_canonical_uri",
     "is_valid_document_uri",
     "is_valid_node_uri",
     "normalize_doc_number",
     "parse_canonical_uri",
     "sign_webhook_payload",
+    "to_anthropic_tools",
+    "to_gemini_tools",
+    "to_openai_tools",
     "verify_webhook_signature",
 ]

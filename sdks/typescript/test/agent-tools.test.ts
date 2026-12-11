@@ -1,0 +1,101 @@
+import { describe, it } from "node:test";
+import assert from "node:assert/strict";
+import {
+  DosLawClient,
+  createLawToolExecutor,
+  createLawToolMap,
+  getLawToolDefinitions,
+  toAnthropicTools,
+  toGeminiTools,
+  toOpenAiTools,
+} from "../src/index.js";
+
+describe("AI Agent tool adapters", () => {
+  it("exposes all 11 canonical tools and supports Free-tier and read-only filters", () => {
+    const all = getLawToolDefinitions();
+    assert.equal(all.length, 11);
+
+    const freeOnly = getLawToolDefinitions({ includePaid: false });
+    assert.equal(freeOnly.length, 9);
+    assert.equal(
+      freeOnly.some((t) => t.name === "check_obligations" || t.name === "subscribe_changes"),
+      false
+    );
+
+    const readOnly = getLawToolDefinitions({ readOnlyOnly: true });
+    assert.equal(readOnly.length, 10);
+    assert.equal(readOnly.some((t) => t.name === "subscribe_changes"), false);
+
+    const subscribe = all.find((t) => t.name === "subscribe_changes")!;
+    const props = subscribe.inputSchema["properties"] as Record<string, unknown>;
+    assert.equal("tenant_org_id" in props, false);
+  });
+
+  it("formats zero-dependency OpenAI, Anthropic, and Gemini tool declarations", () => {
+    const openAi = toOpenAiTools({ includePaid: false });
+    assert.equal(openAi.length, 9);
+    assert.equal(openAi[0]!.type, "function");
+    assert.equal(openAi[0]!.function.name, "search_laws");
+
+    const anthropic = toAnthropicTools({ names: ["search_laws", "verify_citation"] });
+    assert.equal(anthropic.length, 2);
+    assert.ok(anthropic[0]!.input_schema["properties"]);
+
+    const gemini = toGeminiTools();
+    assert.equal(gemini.length, 1);
+    assert.equal(gemini[0]!.functionDeclarations.length, 11);
+    const serializedGeminiParams = JSON.stringify(
+      gemini[0]!.functionDeclarations.map((d) => d.parameters)
+    );
+    assert.equal(serializedGeminiParams.includes("additionalProperties"), false);
+    assert.equal(serializedGeminiParams.includes("tenant_org_id"), false);
+  });
+
+  it("dispatches all 11 tools cleanly, enforces filters, and strips tenant_org_id", async () => {
+    const calls: Array<{ method?: string; path: string; body?: Record<string, unknown> }> = [];
+    const mockFetch: typeof globalThis.fetch = async (input, init) => {
+      calls.push({
+        method: init?.method,
+        path: new URL(String(input)).pathname,
+        body: init?.body ? (JSON.parse(String(init.body)) as Record<string, unknown>) : undefined,
+      });
+      return new Response(JSON.stringify({ ok: true }), {
+        status: 200,
+        headers: { "content-type": "application/json" },
+      });
+    };
+
+    const client = new DosLawClient({ apiKey: "dos_sk_agent_test", fetch: mockFetch });
+    const exec = createLawToolExecutor(client);
+
+    await exec("search_laws", { query: "hóa đơn" });
+    await exec("get_article", { node_uri: "vn/nd/2020/123-nd-cp/art-10" });
+    await exec("get_law_as_of", { doc_uri: "vn/nd/2020/123-nd-cp", as_of_date: "2025-12-31" });
+    await exec("check_effectiveness", { doc_uri_or_node_uri: "vn/nd/2020/123-nd-cp", as_of_date: "2025-12-31" });
+    await exec("compare_versions", { node_uri: "vn/nd/2020/123-nd-cp/art-10", date_a: "2025-01-01", date_b: "2026-07-01" });
+    await exec("get_related_laws", { doc_uri: "vn/nd/2020/123-nd-cp" });
+    await exec("get_recent_changes", { since_date: "2026-01-01" });
+    await exec("get_wiki_topic", { slug_or_query: "hoa-don-dien-tu" });
+    await exec("verify_citation", { claim_text: "claim", cited_doc_number: "123/2020/ND-CP" });
+    await exec("check_obligations", { entity_profile: { entity_type: "sme" }, period_ym: "2026-07" });
+    await exec("subscribe_changes", {
+      domains: ["tax"],
+      webhook_url: "https://example.com/hook",
+      tenant_org_id: "must-be-stripped",
+    });
+
+    assert.equal(calls.length, 11);
+    assert.equal("tenant_org_id" in (calls[10]!.body ?? {}), false);
+
+    // Filter enforcement rejects disallowed tools
+    const freeExec = createLawToolExecutor(client, { includePaid: false });
+    await assert.rejects(() => freeExec("subscribe_changes", {}), /Disallowed or unknown/);
+    await assert.rejects(() => freeExec("unknown_tool", {}), /Disallowed or unknown/);
+
+    // createLawToolMap wraps tools cleanly for Vercel AI SDK / custom loops
+    const map = createLawToolMap(client, { names: ["search_laws", "verify_citation"] });
+    assert.deepEqual(Object.keys(map), ["search_laws", "verify_citation"]);
+    const res = await map["search_laws"]!.execute({ query: "thuế GTGT" });
+    assert.deepEqual(res, { ok: true });
+  });
+});
