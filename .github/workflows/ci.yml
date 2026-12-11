@@ -68,5 +68,5 @@ jobs:
         with:
           python-version: "3.12"
       - working-directory: sdks/typescript
-        run: pnpm install && pnpm run build
-      - run: node scripts/run-conformance.mjs
+        run: pnpm install && pnpm run build && npx tsc -p ../../examples/typescript/tsconfig.json
+      - run: node --experimental-strip-types scripts/run-conformance.mjs
