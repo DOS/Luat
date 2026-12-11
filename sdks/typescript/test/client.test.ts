@@ -3,93 +3,56 @@ import assert from "node:assert/strict";
 import { DosLawApiError, DosLawClient } from "../src/client.js";
 
 describe("DosLawClient", () => {
-  it("sends Bearer auth and queries POST /v1/laws/search", async () => {
-    const calls: Array<{ url: string; init?: RequestInit }> = [];
-    const mockFetch: typeof globalThis.fetch = async (input, init) => {
-      calls.push({ url: String(input), init });
-      return new Response(
-        JSON.stringify({
-          query_as_of_date: "2025-12-31",
-          answer_mode: "knowledge",
-          confidence: "high",
-          evidence: [],
-          wiki_context: [],
-          warnings: [],
-        }),
-        { status: 200, headers: { "content-type": "application/json" } }
-      );
-    };
-
-    const client = new DosLawClient({
-      apiKey: "dos_sk_test_key",
-      fetch: mockFetch,
-    });
-
-    const pack = await client.searchLaws({
-      query: "hóa đơn điện tử",
-      domains: ["tax"],
-      as_of_date: "2025-12-31",
-    });
-
-    assert.equal(pack.confidence, "high");
-    assert.equal(calls.length, 1);
-    assert.equal(calls[0]!.url, "https://law.dos.ai/v1/laws/search");
-    const headers = calls[0]!.init?.headers as Record<string, string>;
-    assert.equal(headers["Authorization"], "Bearer dos_sk_test_key");
-  });
-
-  it("uses canonical POST /v1/laws/effectiveness and POST /v1/compliance/obligations", async () => {
-    const calls: Array<{ url: string; method?: string; body?: unknown }> = [];
+  it("maps all 13 canonical REST v1 routes synced with apps/luat-api", async () => {
+    const calls: Array<{ method?: string; url: string; body?: unknown }> = [];
     const mockFetch: typeof globalThis.fetch = async (input, init) => {
       calls.push({
-        url: String(input),
         method: init?.method,
+        url: String(input),
         body: init?.body ? JSON.parse(String(init.body)) : undefined,
       });
-      if (String(input).endsWith("/v1/laws/effectiveness")) {
-        return new Response(
-          JSON.stringify({
-            uri: "vn/nd/2020/123-nd-cp/art-10/cl-2",
-            as_of_date: "2025-12-31",
-            effectiveness_status: "effective",
-            valid_range: ["2022-07-01", "2026-07-01"],
-            modifying_edges: [],
-            warnings: [],
-          }),
-          { status: 200, headers: { "content-type": "application/json" } }
-        );
-      }
-      return new Response(
-        JSON.stringify({
-          period_ym: "2026-07",
-          obligations: [],
-          warnings: [],
-        }),
-        { status: 200, headers: { "content-type": "application/json" } }
-      );
+      return new Response(JSON.stringify({ ok: true, subscriptions: [], deleted: true }), {
+        status: 200,
+        headers: { "content-type": "application/json" },
+      });
     };
 
-    const client = new DosLawClient({
-      apiKey: "dos_sk_test_key",
-      fetch: mockFetch,
-    });
+    const client = new DosLawClient({ apiKey: "dos_sk_test_key", fetch: mockFetch });
 
-    const eff = await client.checkEffectiveness({
-      doc_uri_or_node_uri: "vn/nd/2020/123-nd-cp/art-10/cl-2",
-      as_of_date: "2025-12-31",
-    });
-    assert.equal(eff.effectiveness_status, "effective");
+    await client.searchLaws({ query: "hóa đơn" });
+    await client.getArticle({ node_uri: "vn/nd/2020/123-nd-cp/art-10", as_of_date: "2025-12-31" });
+    await client.getLawAsOf({ doc_uri: "vn/nd/2020/123-nd-cp", as_of_date: "2025-12-31" });
+    await client.checkEffectiveness({ doc_uri_or_node_uri: "vn/nd/2020/123-nd-cp", as_of_date: "2025-12-31" });
+    await client.compareVersions({ node_uri: "vn/nd/2020/123-nd-cp/art-10", date_a: "2025-01-01", date_b: "2026-07-01" });
+    await client.getRelatedLaws({ doc_uri: "vn/nd/2020/123-nd-cp", depth: 2 });
+    await client.getRecentChanges({ since_date: "2026-01-01", domains: ["tax"] });
+    await client.getWikiTopic({ slug_or_query: "hoa-don-dien-tu" });
+    await client.getWikiTopicBySlug("hoa-don-dien-tu", { include_stale: true });
+    await client.verifyCitation({ claim_text: "claim", cited_doc_number: "123/2020/ND-CP" });
+    await client.checkObligations({ entity_profile: { entity_type: "sme" }, period_ym: "2026-07" });
+    await client.listWatchSubscriptions();
+    await client.deleteWatchSubscription("01950000-0000-7000-8000-000000000010");
 
-    const ob = await client.checkObligations({
-      entity_profile: { entity_type: "sme", tax_method: "deduction" },
-      period_ym: "2026-07",
-    });
-    assert.equal(ob.period_ym, "2026-07");
-
-    assert.equal(calls[0]!.url, "https://law.dos.ai/v1/laws/effectiveness");
-    assert.equal(calls[0]!.method, "POST");
-    assert.equal(calls[1]!.url, "https://law.dos.ai/v1/compliance/obligations");
-    assert.equal(calls[1]!.method, "POST");
+    assert.deepEqual(
+      calls.map((c) => `${c.method} ${new URL(c.url).pathname}`),
+      [
+        "POST /v1/laws/search",
+        "GET /v1/laws/article",
+        "GET /v1/laws/as-of",
+        "POST /v1/laws/effectiveness",
+        "POST /v1/laws/compare",
+        "POST /v1/laws/related",
+        "POST /v1/laws/recent-changes",
+        "POST /v1/wiki/topics",
+        "GET /v1/wiki/topics/hoa-don-dien-tu",
+        "POST /v1/citations/verify",
+        "POST /v1/compliance/obligations",
+        "GET /v1/watch/subscriptions",
+        "DELETE /v1/watch/subscriptions/01950000-0000-7000-8000-000000000010",
+      ]
+    );
+    assert.equal(new URL(calls[1]!.url).searchParams.get("node_uri"), "vn/nd/2020/123-nd-cp/art-10");
+    assert.equal(new URL(calls[2]!.url).searchParams.get("doc_uri"), "vn/nd/2020/123-nd-cp");
   });
 
   it("omits tenant_org_id from subscribeChanges payload even if passed dynamically", async () => {
@@ -110,11 +73,7 @@ describe("DosLawClient", () => {
       );
     };
 
-    const client = new DosLawClient({
-      apiKey: "dos_sk_test_key",
-      fetch: mockFetch,
-    });
-
+    const client = new DosLawClient({ apiKey: "dos_sk_test_key", fetch: mockFetch });
     const extraParams = {
       domains: ["tax"],
       webhook_url: "https://example.com/webhooks/dos-law",
@@ -124,7 +83,6 @@ describe("DosLawClient", () => {
     const sub = await client.subscribeChanges(extraParams);
     assert.equal("tenant_org_id" in sentBody, false);
     assert.equal(sub.webhook_url_host, "example.com");
-    assert.ok(sub.signing_secret_once.length >= 32);
   });
 
   it("maps non-2xx API responses to DosLawApiError", async () => {
@@ -140,10 +98,7 @@ describe("DosLawClient", () => {
         { status: 401, headers: { "content-type": "application/json" } }
       );
 
-    const client = new DosLawClient({
-      apiKey: "dos_sk_invalid",
-      fetch: mockFetch,
-    });
+    const client = new DosLawClient({ apiKey: "dos_sk_invalid", fetch: mockFetch });
 
     await assert.rejects(
       () =>

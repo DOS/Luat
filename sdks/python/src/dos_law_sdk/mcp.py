@@ -60,10 +60,7 @@ class DosLawMcpClient:
         self._next_id = 1
         self._session_id: str | None = None
 
-    def _rpc(self, method: str, params: Mapping[str, Any] | None = None) -> Any:
-        req_id = self._next_id
-        self._next_id += 1
-
+    def _build_headers(self) -> dict[str, str]:
         headers: dict[str, str] = {
             "Authorization": f"Bearer {self._api_key}",
             "Content-Type": "application/json",
@@ -72,6 +69,34 @@ class DosLawMcpClient:
         }
         if self._session_id:
             headers["Mcp-Session-Id"] = self._session_id
+        return headers
+
+    def _notify(self, method: str, params: Mapping[str, Any] | None = None) -> None:
+        envelope: dict[str, Any] = {
+            "jsonrpc": "2.0",
+            "method": method,
+        }
+        if params is not None:
+            envelope["params"] = dict(params)
+
+        response = self._transport(
+            "POST",
+            self._endpoint,
+            self._build_headers(),
+            json.dumps(envelope).encode("utf-8"),
+            self._timeout,
+        )
+        lower_headers = {k.lower(): v for k, v in response.headers.items()}
+        if "mcp-session-id" in lower_headers:
+            self._session_id = lower_headers["mcp-session-id"]
+
+        if response.status < 200 or response.status >= 300:
+            raw_text = response.body.decode("utf-8", errors="replace")
+            raise RuntimeError(f"MCP notification HTTP {response.status}: {raw_text}")
+
+    def _rpc(self, method: str, params: Mapping[str, Any] | None = None) -> Any:
+        req_id = self._next_id
+        self._next_id += 1
 
         envelope: dict[str, Any] = {
             "jsonrpc": "2.0",
@@ -84,7 +109,7 @@ class DosLawMcpClient:
         response = self._transport(
             "POST",
             self._endpoint,
-            headers,
+            self._build_headers(),
             json.dumps(envelope).encode("utf-8"),
             self._timeout,
         )
@@ -94,10 +119,23 @@ class DosLawMcpClient:
             self._session_id = lower_headers["mcp-session-id"]
 
         raw_text = response.body.decode("utf-8")
+        content_type = lower_headers.get("content-type", "")
+
         if response.status < 200 or response.status >= 300:
+            if raw_text.strip() and "application/json" in content_type:
+                try:
+                    err_env = json.loads(raw_text)
+                except json.JSONDecodeError:
+                    err_env = None
+                if isinstance(err_env, dict) and isinstance(err_env.get("error"), dict):
+                    err = err_env["error"]
+                    raise DosLawMcpError(
+                        code=int(err.get("code", -32000)),
+                        message=str(err.get("message", "Unknown MCP error")),
+                        data=err.get("data"),
+                    )
             raise RuntimeError(f"MCP HTTP {response.status}: {raw_text}")
 
-        content_type = lower_headers.get("content-type", "")
         parsed = (
             _parse_sse_jsonrpc(raw_text)
             if "text/event-stream" in content_type
@@ -115,7 +153,8 @@ class DosLawMcpClient:
         return parsed.get("result")
 
     def initialize(self) -> dict[str, Any]:
-        return self._rpc(
+        """Perform full MCP 2025-03-26 handshake (`initialize` + `notifications/initialized`)."""
+        result = self._rpc(
             "initialize",
             {
                 "protocolVersion": self._protocol_version,
@@ -126,6 +165,11 @@ class DosLawMcpClient:
                 },
             },
         )
+        self._notify("notifications/initialized")
+        return result
+
+    def ping(self) -> dict[str, Any]:
+        return self._rpc("ping")
 
     def list_tools(self) -> dict[str, Any]:
         return self._rpc("tools/list")

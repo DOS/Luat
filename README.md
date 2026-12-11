@@ -8,7 +8,7 @@
 - **For Humans — [Luat.app](https://luat.app)** (*Powered by DOS*): Free Vietnamese legal search portal with structured articles, amendment/repeal timelines, version diffs, official source links, and practitioner feedback.
 - **For Developers & AI Agents — [law.dos.ai](https://law.dos.ai)**: Versioned REST API (OpenAPI v1), Streamable HTTP MCP Server (`MCP 2025-03-26`, 11 structured tools), and HMAC-SHA256 signed Legal Watch webhooks.
 
-> **Contract Sync Status:** Public specs (`EvidencePack`, Canonical URI 15 `doc_type` codes, flat `WebhookEvent` union, `MCP 2025-03-26` 11-tool `inputSchema`/`outputSchema`, OpenAPI v1, and public Benchmark Report schema `1.0.0`) are synchronized with the canonical v1 contracts (`packages/luat-contracts` & `packages/luat-eval`). Final read-route verification against `apps/luat-api` will complete before tagging `v0.1.0`.
+> **Contract Sync Status:** Public specs, OpenAPI v1 REST routes, `MCP 2025-03-26` 11-tool `inputSchema`/`outputSchema` + handshake, thin TypeScript/Python SDKs, and public Benchmark Report schema (`1.0.0`) are **100% synchronized** with `packages/luat-contracts`, `packages/luat-eval`, and `apps/luat-api`.
 
 ---
 

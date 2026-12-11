@@ -7,6 +7,7 @@ import type {
   GetRecentChangesParams,
   GetRelatedLawsParams,
   GetWikiTopicParams,
+  McpToolCallResult,
   SearchLawsParams,
   SubscribeChangesParams,
   VerifyCitationParams,
@@ -103,25 +104,61 @@ export class DosLawMcpClient {
     this.fetchImpl = options.fetch ?? globalThis.fetch;
   }
 
+  private buildHeaders(): Record<string, string> {
+    const headers: Record<string, string> = {
+      Authorization: `Bearer ${this.apiKey}`,
+      "Content-Type": "application/json",
+      Accept: "application/json, text/event-stream",
+      "MCP-Protocol-Version": this.protocolVersion,
+    };
+    if (this.sessionId) {
+      headers["Mcp-Session-Id"] = this.sessionId;
+    }
+    return headers;
+  }
+
+  private async notify(
+    method: string,
+    params?: Record<string, unknown>
+  ): Promise<void> {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), this.timeoutMs);
+
+    try {
+      const response = await this.fetchImpl(this.endpoint, {
+        method: "POST",
+        headers: this.buildHeaders(),
+        body: JSON.stringify({
+          jsonrpc: "2.0",
+          method,
+          ...(params !== undefined ? { params } : {}),
+        }),
+        signal: controller.signal,
+      });
+
+      const returnedSessionId = response.headers.get("mcp-session-id");
+      if (returnedSessionId) {
+        this.sessionId = returnedSessionId;
+      }
+
+      if (!response.ok) {
+        const rawText = await response.text();
+        throw new Error(`MCP notification HTTP ${response.status}: ${rawText}`);
+      }
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
   private async rpc<T>(method: string, params?: Record<string, unknown>): Promise<T> {
     const id = this.nextId++;
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), this.timeoutMs);
 
     try {
-      const headers: Record<string, string> = {
-        Authorization: `Bearer ${this.apiKey}`,
-        "Content-Type": "application/json",
-        Accept: "application/json, text/event-stream",
-        "MCP-Protocol-Version": this.protocolVersion,
-      };
-      if (this.sessionId) {
-        headers["Mcp-Session-Id"] = this.sessionId;
-      }
-
       const response = await this.fetchImpl(this.endpoint, {
         method: "POST",
-        headers,
+        headers: this.buildHeaders(),
         body: JSON.stringify({
           jsonrpc: "2.0",
           id,
@@ -137,11 +174,22 @@ export class DosLawMcpClient {
       }
 
       const rawText = await response.text();
+      const contentType = response.headers.get("content-type") ?? "";
+
       if (!response.ok) {
+        if (rawText.trim().length > 0 && contentType.includes("application/json")) {
+          try {
+            const errEnv = JSON.parse(rawText) as JsonRpcResponse<T>;
+            if (errEnv.error) {
+              throw new DosLawMcpError(errEnv.error);
+            }
+          } catch (inner) {
+            if (inner instanceof DosLawMcpError) throw inner;
+          }
+        }
         throw new Error(`MCP HTTP ${response.status}: ${rawText}`);
       }
 
-      const contentType = response.headers.get("content-type") ?? "";
       const envelope = contentType.includes("text/event-stream")
         ? parseSseJsonRpc<T>(rawText)
         : (JSON.parse(rawText) as JsonRpcResponse<T>);
@@ -156,8 +204,13 @@ export class DosLawMcpClient {
     }
   }
 
+  /**
+   * Performs the full MCP 2025-03-26 initialization handshake:
+   * sends `initialize` and follows with the `notifications/initialized`
+   * notification (no JSON-RPC id, accepts HTTP 202 empty response).
+   */
   async initialize(): Promise<Record<string, unknown>> {
-    return this.rpc<Record<string, unknown>>("initialize", {
+    const result = await this.rpc<Record<string, unknown>>("initialize", {
       protocolVersion: this.protocolVersion,
       capabilities: {},
       clientInfo: {
@@ -165,13 +218,19 @@ export class DosLawMcpClient {
         version: this.clientVersion,
       },
     });
+    await this.notify("notifications/initialized");
+    return result;
+  }
+
+  async ping(): Promise<Record<string, unknown>> {
+    return this.rpc<Record<string, unknown>>("ping");
   }
 
   async listTools(): Promise<{ tools: Array<Record<string, unknown>> }> {
     return this.rpc<{ tools: Array<Record<string, unknown>> }>("tools/list");
   }
 
-  async callTool<T = unknown>(
+  async callTool<T = McpToolCallResult>(
     name: string,
     args: Record<string, unknown>
   ): Promise<T> {

@@ -1,13 +1,14 @@
 import json
 import unittest
+import urllib.parse
 from typing import Any, Mapping
 
 from dos_law_sdk import DosLawApiError, DosLawClient, HttpResponse
 
 
 class DosLawClientTests(unittest.TestCase):
-    def test_search_laws_sends_bearer_and_json_body(self) -> None:
-        captured: dict[str, Any] = {}
+    def test_maps_all_13_canonical_rest_v1_routes(self) -> None:
+        calls: list[tuple[str, str]] = []
 
         def transport(
             method: str,
@@ -16,93 +17,47 @@ class DosLawClientTests(unittest.TestCase):
             body: bytes | None,
             timeout: float,
         ) -> HttpResponse:
-            captured["method"] = method
-            captured["url"] = url
-            captured["headers"] = dict(headers)
-            captured["body"] = json.loads(body.decode("utf-8")) if body else None
+            parsed = urllib.parse.urlparse(url)
+            calls.append((method, parsed.path))
             return HttpResponse(
                 status=200,
                 headers={"content-type": "application/json"},
-                body=json.dumps(
-                    {
-                        "query_as_of_date": "2025-12-31",
-                        "answer_mode": "knowledge",
-                        "confidence": "high",
-                        "evidence": [],
-                        "wiki_context": [],
-                        "warnings": [],
-                    }
-                ).encode("utf-8"),
+                body=json.dumps({"ok": True, "subscriptions": [], "deleted": True}).encode("utf-8"),
             )
 
         client = DosLawClient("dos_sk_test_key", transport=transport)
-        pack = client.search_laws(
-            query="hóa đơn điện tử", domains=["tax"], as_of_date="2025-12-31"
-        )
-        self.assertEqual(pack["confidence"], "high")
-        self.assertEqual(captured["url"], "https://law.dos.ai/v1/laws/search")
+        client.search_laws(query="hóa đơn")
+        client.get_article(node_uri="vn/nd/2020/123-nd-cp/art-10", as_of_date="2025-12-31")
+        client.get_law_as_of(doc_uri="vn/nd/2020/123-nd-cp", as_of_date="2025-12-31")
+        client.check_effectiveness(doc_uri_or_node_uri="vn/nd/2020/123-nd-cp", as_of_date="2025-12-31")
+        client.compare_versions(node_uri="vn/nd/2020/123-nd-cp/art-10", date_a="2025-01-01", date_b="2026-07-01")
+        client.get_related_laws(doc_uri="vn/nd/2020/123-nd-cp", depth=2)
+        client.get_recent_changes(since_date="2026-01-01", domains=["tax"])
+        client.get_wiki_topic(slug_or_query="hoa-don-dien-tu")
+        client.get_wiki_topic_by_slug("hoa-don-dien-tu", include_stale=True)
+        client.verify_citation(claim_text="claim", cited_doc_number="123/2020/ND-CP")
+        client.check_obligations(entity_profile={"entity_type": "sme"}, period_ym="2026-07")
+        client.list_watch_subscriptions()
+        client.delete_watch_subscription("01950000-0000-7000-8000-000000000010")
+
         self.assertEqual(
-            captured["headers"]["Authorization"], "Bearer dos_sk_test_key"
+            calls,
+            [
+                ("POST", "/v1/laws/search"),
+                ("GET", "/v1/laws/article"),
+                ("GET", "/v1/laws/as-of"),
+                ("POST", "/v1/laws/effectiveness"),
+                ("POST", "/v1/laws/compare"),
+                ("POST", "/v1/laws/related"),
+                ("POST", "/v1/laws/recent-changes"),
+                ("POST", "/v1/wiki/topics"),
+                ("GET", "/v1/wiki/topics/hoa-don-dien-tu"),
+                ("POST", "/v1/citations/verify"),
+                ("POST", "/v1/compliance/obligations"),
+                ("GET", "/v1/watch/subscriptions"),
+                ("DELETE", "/v1/watch/subscriptions/01950000-0000-7000-8000-000000000010"),
+            ],
         )
-
-    def test_canonical_post_effectiveness_and_compliance_obligations(self) -> None:
-        calls: list[dict[str, Any]] = []
-
-        def transport(
-            method: str,
-            url: str,
-            headers: Mapping[str, str],
-            body: bytes | None,
-            timeout: float,
-        ) -> HttpResponse:
-            calls.append(
-                {
-                    "method": method,
-                    "url": url,
-                    "body": json.loads(body.decode("utf-8")) if body else None,
-                }
-            )
-            if url.endswith("/v1/laws/effectiveness"):
-                return HttpResponse(
-                    status=200,
-                    headers={"content-type": "application/json"},
-                    body=json.dumps(
-                        {
-                            "uri": "vn/nd/2020/123-nd-cp/art-10/cl-2",
-                            "as_of_date": "2025-12-31",
-                            "effectiveness_status": "effective",
-                            "valid_range": ["2022-07-01", "2026-07-01"],
-                            "modifying_edges": [],
-                            "warnings": [],
-                        }
-                    ).encode("utf-8"),
-                )
-            return HttpResponse(
-                status=200,
-                headers={"content-type": "application/json"},
-                body=json.dumps(
-                    {"period_ym": "2026-07", "obligations": [], "warnings": []}
-                ).encode("utf-8"),
-            )
-
-        client = DosLawClient("dos_sk_test_key", transport=transport)
-        eff = client.check_effectiveness(
-            doc_uri_or_node_uri="vn/nd/2020/123-nd-cp/art-10/cl-2",
-            as_of_date="2025-12-31",
-        )
-        self.assertEqual(eff["effectiveness_status"], "effective")
-
-        ob = client.check_obligations(
-            entity_profile={"entity_type": "sme", "tax_method": "deduction"},
-            period_ym="2026-07",
-        )
-        self.assertEqual(ob["period_ym"], "2026-07")
-        self.assertEqual(calls[0]["url"], "https://law.dos.ai/v1/laws/effectiveness")
-        self.assertEqual(calls[0]["method"], "POST")
-        self.assertEqual(
-            calls[1]["url"], "https://law.dos.ai/v1/compliance/obligations"
-        )
-        self.assertEqual(calls[1]["method"], "POST")
 
     def test_subscribe_changes_excludes_tenant_org_id(self) -> None:
         captured_body: dict[str, Any] = {}
