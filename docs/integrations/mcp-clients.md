@@ -1,6 +1,6 @@
-# MCP Client Setup: Claude Desktop, Cursor, Antigravity & DOSClaw
+# MCP Client Setup: Claude, Gemini CLI, Codex, VS Code, Cursor, Antigravity & DOSClaw
 
-All four clients connect to the hosted **Streamable HTTP MCP (`2025-03-26`)** server at `https://law.dos.ai/mcp` with zero local server installation.
+All clients connect to the hosted **Streamable HTTP MCP (`2025-03-26`)** server at `https://law.dos.ai/mcp` with zero local server installation. For **Claude.ai Web/Mobile**, **ChatGPT Connectors**, **ChatGPT Custom GPT Actions**, and **Claude Code / Gemini CLI / Codex CLI / VS Code** guides, see [`../../connectors/README.md`](../../connectors/README.md).
 
 ## Prerequisites
 

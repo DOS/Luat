@@ -18,8 +18,8 @@
 
 | Layer | Location | License |
 |---|---|---|
-| Thin TypeScript (`@dos/law-sdk`) & Python (`dos-law-sdk`) SDKs | `DOS/Luat` (`sdks/`) | `Apache-2.0` |
-| MCP Client Connectors & Config Templates (Claude Desktop, Cursor, Antigravity, DOSClaw) | `DOS/Luat` (`mcp/`) | `Apache-2.0` |
+| Thin TypeScript (`@dos/law-sdk`) & Python (`dos-law-sdk`) SDKs (REST, MCP, retries, AI tool adapters, `dos-law-check` CLI) | `DOS/Luat` (`sdks/`) | `Apache-2.0` |
+| Local CLI/IDE MCP Configs (Claude, Gemini CLI, Codex, VS Code, Cursor, Antigravity, DOSClaw) & Custom GPT Action OpenAPI | `DOS/Luat` (`connectors/`, `mcp/`) | `Apache-2.0` |
 | Public OpenAPI v1 & 11-Tool MCP Documentation | `DOS/Luat` (`docs/`) | `Apache-2.0` |
 | Canonical ELI/AKN URI, `EvidencePack`, Legal Ontology, Webhook & Benchmark Report Specs | `DOS/Luat` (`specs/`) | `Apache-2.0` |
 | Public Vietnamese Legal AI Benchmark Methodology & Scoreboards | `DOS/Luat` (`benchmarks/`) | `Apache-2.0` |
@@ -31,10 +31,11 @@
 
 ```text
 .
-├── docs/                  # Quickstart, auth, 11-tool MCP docs, OpenAPI v1, AI Agent integration guides
+├── connectors/            # Setup guides & trimmed Custom GPT Action OpenAPI for ChatGPT, Claude, Gemini, Codex, VS Code
+├── docs/                  # Quickstart, auth & tiers, 11-tool MCP docs, OpenAPI v1, AI Agent integration guides
 ├── examples/              # Runnable TypeScript & Python REST, MCP, and HMAC webhook receiver examples
 ├── specs/                 # Canonical URI grammar, EvidencePack, Webhook & Benchmark JSON Schemas, Legal Ontology
-├── mcp/                   # MCP 2025-03-26 tool manifest + configs for Claude Desktop, Cursor, Antigravity, DOSClaw
+├── mcp/                   # MCP 2025-03-26 tool manifest + local configs for Claude, Gemini CLI, Codex, VS Code, Cursor, Antigravity, DOSClaw
 ├── sdks/
 │   ├── typescript/        # @dos/law-sdk (zero-dep Node 20+ REST + MCP + HMAC webhook verifier)
 │   └── python/            # dos-law-sdk (zero-dep Python 3.11+ REST + MCP + HMAC webhook verifier)
@@ -65,7 +66,7 @@ Point any Streamable HTTP MCP client at `https://law.dos.ai/mcp` with a `dos_sk_
 }
 ```
 
-Ready-to-use templates for Claude Desktop, Cursor, Antigravity, and OpenClaw/DOSClaw are in [`mcp/configs/`](./mcp/configs/). See [`docs/mcp-tools.md`](./docs/mcp-tools.md) for all 11 tools.
+Ready-to-use templates for Claude Desktop, Claude Code, Gemini CLI, OpenAI Codex CLI, VS Code, Cursor, Antigravity, and OpenClaw/DOSClaw are in [`mcp/configs/`](./mcp/configs/) and [`connectors/`](./connectors/README.md) (including ChatGPT Custom GPT Actions). See [`docs/mcp-tools.md`](./docs/mcp-tools.md) for all 11 tools.
 
 ### 2. TypeScript SDK (`@dos/law-sdk`)
 

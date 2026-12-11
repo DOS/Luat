@@ -1,0 +1,422 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "DOS Law Vietnamese Legal Intelligence (Custom GPT Actions)",
+    "version": "1.0.0",
+    "description": "Trimmed read-only OpenAPI 3.1.0 schema for ChatGPT Custom GPT Actions targeting https://law.dos.ai/v1 (9 grounded Vietnamese legal research, point-in-time effectiveness, and citation verification operations)."
+  },
+  "servers": [
+    {
+      "url": "https://law.dos.ai/v1",
+      "description": "DOS Law Commercial API Gateway"
+    }
+  ],
+  "security": [
+    {
+      "BearerAuth": []
+    }
+  ],
+  "paths": {
+    "/laws/search": {
+      "post": {
+        "operationId": "searchLaws",
+        "summary": "Hybrid Vietnamese legal search filtered by point-in-time validity",
+        "x-openai-isConsequential": false,
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SearchLawsRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Grounded EvidencePack with citations and official URLs",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JsonResult"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/laws/article": {
+      "get": {
+        "operationId": "getArticle",
+        "summary": "Fetch an exact Vietnamese legal clause/article by canonical ELI/AKN URI",
+        "x-openai-isConsequential": false,
+        "parameters": [
+          {
+            "name": "node_uri",
+            "in": "query",
+            "required": true,
+            "description": "Canonical ELI/AKN URI (e.g., vn/nd/2020/123-nd-cp/art-10/cl-2)",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "as_of_date",
+            "in": "query",
+            "required": false,
+            "description": "Point-in-time legal date (YYYY-MM-DD)",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Article text, hierarchy breadcrumbs, and active amendments",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JsonResult"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/laws/as-of": {
+      "get": {
+        "operationId": "getLawAsOf",
+        "summary": "Reconstruct a point-in-time consolidated legal document view",
+        "x-openai-isConsequential": false,
+        "parameters": [
+          {
+            "name": "doc_uri",
+            "in": "query",
+            "required": true,
+            "description": "Canonical document URI (e.g., vn/nd/2020/123-nd-cp)",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "as_of_date",
+            "in": "query",
+            "required": true,
+            "description": "Point-in-time legal date (YYYY-MM-DD)",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Point-in-time consolidated view with official source disclaimer",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JsonResult"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/laws/effectiveness": {
+      "post": {
+        "operationId": "checkEffectiveness",
+        "summary": "Deterministic point-in-time legal effectiveness check",
+        "x-openai-isConsequential": false,
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CheckEffectivenessRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Effectiveness status, valid_range, and modifying edges",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JsonResult"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/laws/compare": {
+      "post": {
+        "operationId": "compareVersions",
+        "summary": "Structured clause-level diff between two legal dates",
+        "x-openai-isConsequential": false,
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CompareVersionsRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Structured version diff hunks",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JsonResult"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/laws/related": {
+      "post": {
+        "operationId": "getRelatedLaws",
+        "summary": "Traverse amending, guiding, implementing, and repealing legal documents",
+        "x-openai-isConsequential": false,
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/GetRelatedLawsRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Temporal knowledge graph edges",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JsonResult"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/laws/recent-changes": {
+      "post": {
+        "operationId": "getRecentChanges",
+        "summary": "List newly published, amended, repealed, or upcoming legal provisions",
+        "x-openai-isConsequential": false,
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/GetRecentChangesRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Recent legal change feed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JsonResult"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/wiki/topics": {
+      "post": {
+        "operationId": "getWikiTopic",
+        "summary": "Fetch a derived Legal Wiki synthesis with grounded version_id citations",
+        "x-openai-isConsequential": false,
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/GetWikiTopicRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Grounded Legal Wiki topic summary",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JsonResult"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/citations/verify": {
+      "post": {
+        "operationId": "verifyCitation",
+        "summary": "Verify that a cited Vietnamese legal provision exists, was effective, and supports a claim",
+        "x-openai-isConsequential": false,
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/VerifyCitationRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Citation verification verdict and EvidencePack",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JsonResult"
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "components": {
+    "securitySchemes": {
+      "BearerAuth": {
+        "type": "http",
+        "scheme": "bearer"
+      }
+    },
+    "schemas": {
+      "JsonResult": {
+        "type": "object",
+        "description": "Structured JSON payload returned by law.dos.ai"
+      },
+      "SearchLawsRequest": {
+        "type": "object",
+        "required": ["query"],
+        "properties": {
+          "query": {
+            "type": "string",
+            "description": "Natural language Vietnamese legal query or document/article citation"
+          },
+          "domains": {
+            "type": "array",
+            "items": { "type": "string" },
+            "description": "Optional domain slugs (e.g., tax, e-invoices, labor)"
+          },
+          "as_of_date": {
+            "type": "string",
+            "description": "Point-in-time legal date (YYYY-MM-DD)"
+          },
+          "min_tier": {
+            "type": "string",
+            "enum": ["bronze", "silver", "gold"]
+          },
+          "limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 50
+          }
+        }
+      },
+      "CheckEffectivenessRequest": {
+        "type": "object",
+        "required": ["doc_uri_or_node_uri", "as_of_date"],
+        "properties": {
+          "doc_uri_or_node_uri": {
+            "type": "string",
+            "description": "Canonical URI (e.g., vn/nd/2020/123-nd-cp/art-10/cl-2)"
+          },
+          "as_of_date": {
+            "type": "string",
+            "description": "Point-in-time legal date (YYYY-MM-DD)"
+          }
+        }
+      },
+      "CompareVersionsRequest": {
+        "type": "object",
+        "required": ["node_uri", "date_a", "date_b"],
+        "properties": {
+          "node_uri": { "type": "string" },
+          "date_a": { "type": "string", "description": "Baseline date (YYYY-MM-DD)" },
+          "date_b": { "type": "string", "description": "Comparison date (YYYY-MM-DD)" }
+        }
+      },
+      "GetRelatedLawsRequest": {
+        "type": "object",
+        "required": ["doc_uri"],
+        "properties": {
+          "doc_uri": { "type": "string" },
+          "relation_types": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "amends",
+                "replaces",
+                "repeals",
+                "partially_repeals",
+                "guides",
+                "implements",
+                "cites",
+                "exception_to",
+                "suspends"
+              ]
+            }
+          },
+          "depth": { "type": "integer", "minimum": 1, "maximum": 3 }
+        }
+      },
+      "GetRecentChangesRequest": {
+        "type": "object",
+        "required": ["since_date"],
+        "properties": {
+          "since_date": { "type": "string", "description": "ISO date (YYYY-MM-DD)" },
+          "domains": { "type": "array", "items": { "type": "string" } },
+          "impact_level": {
+            "type": "string",
+            "enum": ["low", "medium", "high", "critical"]
+          }
+        }
+      },
+      "GetWikiTopicRequest": {
+        "type": "object",
+        "required": ["slug_or_query"],
+        "properties": {
+          "slug_or_query": { "type": "string" },
+          "include_stale": { "type": "boolean" }
+        }
+      },
+      "VerifyCitationRequest": {
+        "type": "object",
+        "required": ["claim_text", "cited_doc_number"],
+        "properties": {
+          "claim_text": { "type": "string" },
+          "cited_doc_number": { "type": "string" },
+          "cited_article": { "type": "string" },
+          "as_of_date": { "type": "string", "description": "ISO date (YYYY-MM-DD)" }
+        }
+      }
+    }
+  }
+}

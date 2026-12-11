@@ -164,12 +164,12 @@ for (const prop of ["domains", "doc_uris", "entity_profile_id", "webhook_url"]) 
   );
 }
 
-// 5. Validate mcp/configs/*.json
+// 5. Validate mcp/configs/*.json and codex-cli.toml
 const configDir = join(ROOT, "mcp/configs");
 const configFiles = readdirSync(configDir).filter((f) => f.endsWith(".json"));
 assert(
-  configFiles.length >= 4,
-  `Expected at least 4 MCP client configs, found ${configFiles.length}`
+  configFiles.length >= 7,
+  `Expected at least 7 JSON MCP client configs, found ${configFiles.length}`
 );
 for (const file of configFiles) {
   const rel = join("mcp/configs", file);
@@ -184,6 +184,53 @@ for (const file of configFiles) {
     `${rel} appears to contain a real dos_sk_ API key`
   );
 }
+const codexToml = readFileSync(join(ROOT, "mcp/configs/codex-cli.toml"), "utf8");
+assert(
+  codexToml.includes("https://law.dos.ai/mcp") &&
+    codexToml.includes('bearer_token_env_var = "DOS_API_KEY"'),
+  "mcp/configs/codex-cli.toml must target https://law.dos.ai/mcp using bearer_token_env_var"
+);
+assert(
+  !/dos_sk_[A-Za-z0-9]{16,}/.test(codexToml),
+  "mcp/configs/codex-cli.toml appears to contain a real dos_sk_ API key"
+);
+
+// 5b. Validate connectors/chatgpt/openapi-custom-gpt.json
+const customGptRaw = readFileSync(
+  join(ROOT, "connectors/chatgpt/openapi-custom-gpt.json"),
+  "utf8"
+);
+const customGpt = JSON.parse(customGptRaw);
+assert(
+  customGpt.openapi === "3.1.0",
+  "connectors/chatgpt/openapi-custom-gpt.json must declare openapi 3.1.0"
+);
+assert(
+  customGpt.servers?.[0]?.url === "https://law.dos.ai/v1",
+  "connectors/chatgpt/openapi-custom-gpt.json must target https://law.dos.ai/v1"
+);
+const expectedGptOps = [
+  "searchLaws",
+  "getArticle",
+  "getLawAsOf",
+  "checkEffectiveness",
+  "compareVersions",
+  "getRelatedLaws",
+  "getRecentChanges",
+  "getWikiTopic",
+  "verifyCitation",
+];
+const actualGptOps = Object.values(customGpt.paths ?? {}).flatMap((pathObj) =>
+  Object.values(pathObj).map((op) => op.operationId)
+);
+assert(
+  JSON.stringify(actualGptOps) === JSON.stringify(expectedGptOps),
+  `connectors/chatgpt/openapi-custom-gpt.json operations mismatch: ${JSON.stringify(actualGptOps)}`
+);
+assert(
+  !customGptRaw.includes("tenant_org_id"),
+  "connectors/chatgpt/openapi-custom-gpt.json must never expose tenant_org_id"
+);
 
 // 6. Validate docs/openapi-v1.yaml canonical structure
 const openapi = readFileSync(join(ROOT, "docs/openapi-v1.yaml"), "utf8");
@@ -236,8 +283,8 @@ const FORBIDDEN_CODE_PATTERNS = [
   { regex: /CREATE\s+TABLE/i, label: "CREATE TABLE (DB schema DDL)" },
   { regex: /AGPL-3\.0/i, label: "AGPL-3.0 reference in code" },
 ];
-const CODE_DIRS = ["sdks/", "mcp/", "specs/", "examples/"];
-const SECRET_SCAN_DIRS = ["sdks/", "mcp/", "specs/", "examples/", "docs/"];
+const CODE_DIRS = ["sdks/", "mcp/", "specs/", "examples/", "connectors/"];
+const SECRET_SCAN_DIRS = ["sdks/", "mcp/", "specs/", "examples/", "docs/", "connectors/"];
 
 function walk(dir) {
   for (const entry of readdirSync(dir)) {

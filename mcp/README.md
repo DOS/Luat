@@ -21,9 +21,15 @@ Authorization: Bearer ${DOS_API_KEY}
 | Client | Template File |
 |---|---|
 | **Claude Desktop** | [`configs/claude-desktop.json`](./configs/claude-desktop.json) |
+| **Claude Code** | [`configs/claude-code.json`](./configs/claude-code.json) |
+| **Gemini CLI** | [`configs/gemini-cli.json`](./configs/gemini-cli.json) |
+| **OpenAI Codex CLI** | [`configs/codex-cli.toml`](./configs/codex-cli.toml) |
+| **VS Code Copilot** | [`configs/vscode.json`](./configs/vscode.json) |
 | **Cursor** | [`configs/cursor.json`](./configs/cursor.json) |
 | **Antigravity** | [`configs/antigravity.json`](./configs/antigravity.json) |
 | **OpenClaw / DOSClaw** | [`configs/dosclaw.json`](./configs/dosclaw.json) |
+
+For Claude.ai Web/Mobile, ChatGPT Connectors, ChatGPT Custom GPT Actions, and Gemini/Claude/OpenAI SDK adapters, see [`../connectors/README.md`](../connectors/README.md).
 
 ## Exposed Tools (11 Structured Tools)
 
