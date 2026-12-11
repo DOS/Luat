@@ -15,6 +15,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Added AI client connector templates and guides under `connectors/` and `mcp/configs/` for Claude Code, Gemini CLI, OpenAI Codex CLI, VS Code Copilot, and ChatGPT Custom GPT Actions (`connectors/chatgpt/openapi-custom-gpt.json`, 9 read-only operations), clearly separating hosted web Remote MCP (`https://law.dos.ai/mcp`) from local CLI/IDE templates (#26).
 - Added Vietnamese entry documentation (`README.vi.md`, `docs/vi/quickstart.md`, `connectors/README.vi.md`) with full diacritics and top-of-page language switch links across `README.md`, `docs/quickstart.md`, and `connectors/README.md` (#34).
 - Added zero-dependency benchmark scoreboard renderer and validator (`scripts/render-scoreboard.mjs`) with `--check` mode wired into CI, explicit scoreboard markers in `benchmarks/README.md`, `benchmarks/scoreboards/reports/` staging directory, and synthetic conformance fixture `tests/conformance/fixtures/benchmark-report.synthetic.json` (#31).
+- Added `dos-law-check init <client> [--write <path>] [--force]` to `@dos/law-sdk` CLI with embedded byte-for-byte `mcp/configs/*` templates for all 8 local clients (`claude-desktop`, `claude-code`, `gemini-cli`, `codex-cli`, `vscode`, `cursor`, `antigravity`, `dosclaw`), overwrite protection, and non-destructive JSON server merging (#33).
 
 ## [0.1.0] - 2026-12-11
 

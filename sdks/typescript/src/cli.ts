@@ -1,9 +1,15 @@
 #!/usr/bin/env node
 import { randomUUID } from "node:crypto";
-import { readFileSync, realpathSync } from "node:fs";
-import { resolve } from "node:path";
+import { existsSync, mkdirSync, readFileSync, realpathSync, statSync, writeFileSync } from "node:fs";
+import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { DosLawApiError, DosLawClient } from "./client.js";
+import {
+  getConnectorTemplate,
+  isInitClient,
+  mergeConnectorJson,
+  SUPPORTED_INIT_CLIENTS,
+} from "./connector-templates.js";
 import { DosLawMcpClient } from "./mcp.js";
 import { parseCanonicalUri } from "./uri.js";
 import {
@@ -23,6 +29,7 @@ export interface CliIo {
 const HELP_TEXT = `dos-law-check — Thin developer CLI for law.dos.ai (MCP 2025-03-26, Canonical URIs & HMAC Webhooks)
 
 Usage:
+  dos-law-check init <client> [--write <path>] [--force]
   dos-law-check rest-check [--base-url https://law.dos.ai] [--api-key-env DOS_API_KEY] [--query "hóa đơn điện tử"]
   dos-law-check mcp-check [--endpoint https://law.dos.ai/mcp] [--api-key-env DOS_API_KEY]
   dos-law-check uri-check <canonical-uri>
@@ -31,15 +38,23 @@ Usage:
   dos-law-check webhook-send --url <https://...|http://127.0.0.1:...> [--file <path>] [--secret-env DOS_LEGAL_WEBHOOK_SECRET]
   dos-law-check --help
 
+Init clients:
+  claude-desktop, claude-code, gemini-cli, codex-cli, vscode, cursor, antigravity, dosclaw
+
 Security:
   API keys and webhook signing secrets are read strictly from environment variables (never CLI flags) and are never printed.`;
 
-function parseFlags(args: string[]): {
+function parseFlags(
+  args: string[],
+  booleanFlags: ReadonlySet<string> = new Set()
+): {
   positional: string[];
   flags: Record<string, string>;
+  missingValueFlags: Set<string>;
 } {
   const positional: string[] = [];
   const flags: Record<string, string> = {};
+  const missingValueFlags = new Set<string>();
   for (let i = 0; i < args.length; i++) {
     const token = args[i]!;
     if (token.startsWith("--")) {
@@ -48,19 +63,24 @@ function parseFlags(args: string[]): {
         flags[token.slice(2, eqIdx)] = token.slice(eqIdx + 1);
       } else {
         const key = token.slice(2);
-        const next = args[i + 1];
-        if (next === undefined || next.startsWith("--")) {
+        if (booleanFlags.has(key)) {
           flags[key] = "true";
         } else {
-          flags[key] = next;
-          i++;
+          const next = args[i + 1];
+          if (next === undefined || next.startsWith("--")) {
+            flags[key] = "true";
+            missingValueFlags.add(key);
+          } else {
+            flags[key] = next;
+            i++;
+          }
         }
       }
     } else {
       positional.push(token);
     }
   }
-  return { positional, flags };
+  return { positional, flags, missingValueFlags };
 }
 
 function parseNonNegativeInt(raw: string): number | null {
@@ -100,7 +120,139 @@ export async function runCli(argv: string[], io: CliIo): Promise<number> {
   }
 
   const [command, ...rest] = argv;
-  const { positional, flags } = parseFlags(rest);
+  const { positional, flags, missingValueFlags } = parseFlags(
+    rest,
+    command === "init" ? new Set(["force"]) : undefined
+  );
+
+  if (command === "init") {
+    for (const key of Object.keys(flags)) {
+      if (key !== "write" && key !== "force") {
+        io.stderr(`Error: unknown option --${key} for init.`);
+        return 1;
+      }
+    }
+    const rawForce = flags["force"];
+    if (rawForce !== undefined && rawForce !== "true" && rawForce !== "false") {
+      io.stderr(`Error: --force does not accept a value ("${rawForce}").`);
+      return 1;
+    }
+    const force = rawForce === "true";
+
+    const client = positional[0];
+    if (!client) {
+      io.stderr(
+        `Error: init requires a <client> argument (${SUPPORTED_INIT_CLIENTS.join(", ")}).`
+      );
+      return 1;
+    }
+    if (positional.length > 1) {
+      io.stderr(
+        `Error: unexpected argument "${positional[1]}". Use --write <path> to write to a file.`
+      );
+      return 1;
+    }
+    if (!isInitClient(client)) {
+      io.stderr(
+        `Error: unknown client "${client}". Supported clients: ${SUPPORTED_INIT_CLIENTS.join(", ")}.`
+      );
+      return 1;
+    }
+
+    const template = getConnectorTemplate(client);
+    const hasWrite = flags["write"] !== undefined;
+    if (!hasWrite) {
+      const output = template.content.endsWith("\n")
+        ? template.content.slice(0, -1)
+        : template.content;
+      io.stdout(output);
+      return 0;
+    }
+
+    const targetPath = flags["write"]!;
+    if (missingValueFlags.has("write") || targetPath.trim().length === 0) {
+      io.stderr("Error: init --write requires a non-empty file path.");
+      return 1;
+    }
+
+    try {
+      const alreadyExists = existsSync(targetPath);
+      if (alreadyExists) {
+        if (statSync(targetPath).isDirectory()) {
+          io.stderr(`Error: target path is a directory: ${targetPath}.`);
+          return 1;
+        }
+        if (!force) {
+          if (template.format === "toml") {
+            io.stderr(
+              `Error: target file already exists: ${targetPath}. TOML config cannot be merged automatically; re-run with --force to overwrite.`
+            );
+          } else {
+            io.stderr(
+              `Error: target file already exists: ${targetPath}. Re-run with --force to merge the "dos-law" entry without removing existing servers.`
+            );
+          }
+          return 1;
+        }
+        if (template.format === "toml") {
+          writeFileSync(targetPath, template.content, "utf8");
+          io.stdout(
+            JSON.stringify(
+              {
+                ok: true,
+                client,
+                format: template.format,
+                action: "overwritten",
+                path: targetPath,
+              },
+              null,
+              2
+            )
+          );
+          return 0;
+        }
+        const existingRaw = readFileSync(targetPath, "utf8");
+        const merged = mergeConnectorJson(client, existingRaw);
+        writeFileSync(targetPath, merged, "utf8");
+        io.stdout(
+          JSON.stringify(
+            {
+              ok: true,
+              client,
+              format: template.format,
+              action: "merged",
+              path: targetPath,
+            },
+            null,
+            2
+          )
+        );
+        return 0;
+      }
+
+      mkdirSync(dirname(targetPath), { recursive: true });
+      writeFileSync(targetPath, template.content, "utf8");
+      io.stdout(
+        JSON.stringify(
+          {
+            ok: true,
+            client,
+            format: template.format,
+            action: "created",
+            path: targetPath,
+          },
+          null,
+          2
+        )
+      );
+      return 0;
+    } catch (err) {
+      io.stderr(
+        `init failed: ${err instanceof Error ? err.message : String(err)}`
+      );
+      return 1;
+    }
+  }
 
   if (command === "uri-check") {
     const uri = positional[0];

@@ -25,6 +25,8 @@ Connect **[law.dos.ai](https://law.dos.ai)** (Vietnamese bitemporal legal intell
 | **Cursor / Antigravity / DOSClaw** | Local Streamable HTTP MCP configs | [`../docs/integrations/mcp-clients.md`](../docs/integrations/mcp-clients.md) |
 | **OpenAI, Claude, Gemini & Vercel AI SDKs** | Zero-dependency tool adapters in `@dos/law-sdk` & `dos-law-sdk` | [`../docs/integrations/README.md`](../docs/integrations/README.md) |
 
+Generate or merge any of the 8 local CLI/IDE configs in one command via `npx --package @dos/law-sdk dos-law-check init <client> [--write <path>] [--force]`.
+
 ## Security Rules
 
 - Never hardcode real `dos_sk_...` keys in committed files — always reference environment variables (`DOS_API_KEY`) or secret prompts.
