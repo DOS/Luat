@@ -216,4 +216,128 @@ describe("DosLawClient", () => {
       }
     );
   });
+
+  it("retries 429 (with Retry-After) and 503 (exponential backoff) on safe routes only", async () => {
+    const sleeps: number[] = [];
+    let attempt = 0;
+    const mockFetch: typeof globalThis.fetch = async () => {
+      attempt++;
+      if (attempt === 1) {
+        return new Response(
+          JSON.stringify({
+            error: { type: "rate_limit_error", code: "rate_limit_exceeded", message: "Slow down" },
+          }),
+          { status: 429, headers: { "content-type": "application/json", "retry-after": "1" } }
+        );
+      }
+      if (attempt === 2) {
+        return new Response(
+          JSON.stringify({
+            error: { type: "server_error", code: "law_billing_unavailable", message: "Retry" },
+          }),
+          { status: 503, headers: { "content-type": "application/json" } }
+        );
+      }
+      return new Response(
+        JSON.stringify({
+          query_as_of_date: "2026-12-11",
+          answer_mode: "knowledge",
+          confidence: "high",
+          evidence: [],
+          wiki_context: [],
+          warnings: [],
+        }),
+        { status: 200, headers: { "content-type": "application/json" } }
+      );
+    };
+
+    const client = new DosLawClient({
+      apiKey: "dos_sk_retry",
+      maxRetries: 2,
+      retryBaseDelayMs: 250,
+      retryMaxDelayMs: 5_000,
+      sleep: async (ms) => {
+        sleeps.push(ms);
+      },
+      fetch: mockFetch,
+    });
+
+    const pack = await client.searchLaws({ query: "thuế GTGT" });
+    assert.equal(pack.confidence, "high");
+    assert.equal(attempt, 3);
+    assert.deepEqual(sleeps, [1000, 500]);
+
+    // Fails immediately when Retry-After exceeds retryMaxDelayMs (e.g. 3600s daily cap)
+    const capSleeps: number[] = [];
+    let capCalls = 0;
+    const capClient = new DosLawClient({
+      apiKey: "dos_sk_retry",
+      maxRetries: 2,
+      retryMaxDelayMs: 10_000,
+      sleep: async (ms) => {
+        capSleeps.push(ms);
+      },
+      fetch: async () => {
+        capCalls++;
+        return new Response(
+          JSON.stringify({
+            error: {
+              type: "rate_limit_error",
+              code: "free_daily_limit_exceeded",
+              message: "Daily cap exceeded",
+            },
+          }),
+          { status: 429, headers: { "content-type": "application/json", "retry-after": "3600" } }
+        );
+      },
+    });
+    await assert.rejects(
+      () => capClient.searchLaws({ query: "thuế" }),
+      (err: unknown) => {
+        assert.ok(err instanceof DosLawApiError);
+        assert.equal(err.status, 429);
+        assert.equal(err.retryAfterSeconds, 3600);
+        return true;
+      }
+    );
+    assert.equal(capCalls, 1);
+    assert.deepEqual(capSleeps, []);
+
+    // Never auto-retries mutating POST endpoints (subscribeChanges, submitFeedback, createAnnotation)
+    let writeCalls = 0;
+    const writeSleeps: number[] = [];
+    const writeClient = new DosLawClient({
+      apiKey: "dos_sk_retry",
+      maxRetries: 3,
+      sleep: async (ms) => {
+        writeSleeps.push(ms);
+      },
+      fetch: async () => {
+        writeCalls++;
+        return new Response(
+          JSON.stringify({ error: { code: "INTERNAL_ERROR", message: "Busy" } }),
+          { status: 503, headers: { "content-type": "application/json" } }
+        );
+      },
+    });
+
+    await assert.rejects(() =>
+      writeClient.subscribeChanges({ domains: ["tax"], webhook_url: "https://example.com/hook" })
+    );
+    await assert.rejects(() =>
+      writeClient.submitFeedback({
+        category: "text_error",
+        summary: "Test feedback wording discrepancy.",
+      })
+    );
+    await assert.rejects(() =>
+      writeClient.createAnnotation({
+        kind: "bookmark",
+        node_uri: "vn/nd/2020/123-nd-cp/art-10",
+        title: "Bookmark",
+      })
+    );
+    assert.equal(writeCalls, 3);
+    assert.deepEqual(writeSleeps, []);
+  });
 });

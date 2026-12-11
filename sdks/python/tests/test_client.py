@@ -225,6 +225,151 @@ class DosLawClientTests(unittest.TestCase):
         self.assertEqual(ctx429.exception.request_id, "req-gw-429")
         self.assertEqual(ctx429.exception.retry_after_seconds, 60)
 
+    def test_retries_429_and_503_on_safe_routes_only(self) -> None:
+        sleeps: list[float] = []
+        attempts = 0
+
+        def transport(
+            method: str,
+            url: str,
+            headers: Mapping[str, str],
+            body: bytes | None,
+            timeout: float,
+        ) -> HttpResponse:
+            nonlocal attempts
+            attempts += 1
+            if attempts == 1:
+                return HttpResponse(
+                    status=429,
+                    headers={"content-type": "application/json", "Retry-After": "1"},
+                    body=json.dumps(
+                        {
+                            "error": {
+                                "type": "rate_limit_error",
+                                "code": "rate_limit_exceeded",
+                                "message": "Slow down",
+                            }
+                        }
+                    ).encode("utf-8"),
+                )
+            if attempts == 2:
+                return HttpResponse(
+                    status=503,
+                    headers={"content-type": "application/json"},
+                    body=json.dumps(
+                        {"error": {"type": "server_error", "code": "busy", "message": "Retry"}}
+                    ).encode("utf-8"),
+                )
+            return HttpResponse(
+                status=200,
+                headers={"content-type": "application/json"},
+                body=json.dumps(
+                    {
+                        "query_as_of_date": "2026-12-11",
+                        "answer_mode": "knowledge",
+                        "confidence": "high",
+                        "evidence": [],
+                        "wiki_context": [],
+                        "warnings": [],
+                    }
+                ).encode("utf-8"),
+            )
+
+        client = DosLawClient(
+            "dos_sk_retry",
+            max_retries=2,
+            retry_base_delay=0.25,
+            retry_max_delay=5.0,
+            sleep=sleeps.append,
+            transport=transport,
+        )
+        pack = client.search_laws(query="thuế GTGT")
+        self.assertEqual(pack["confidence"], "high")
+        self.assertEqual(attempts, 3)
+        self.assertEqual(sleeps, [1.0, 0.5])
+
+        # Fails immediately when Retry-After exceeds retry_max_delay
+        cap_sleeps: list[float] = []
+        cap_calls = 0
+
+        def cap_transport(
+            method: str,
+            url: str,
+            headers: Mapping[str, str],
+            body: bytes | None,
+            timeout: float,
+        ) -> HttpResponse:
+            nonlocal cap_calls
+            cap_calls += 1
+            return HttpResponse(
+                status=429,
+                headers={"content-type": "application/json", "Retry-After": "3600"},
+                body=json.dumps(
+                    {
+                        "error": {
+                            "type": "rate_limit_error",
+                            "code": "free_daily_limit_exceeded",
+                            "message": "Daily cap exceeded",
+                        }
+                    }
+                ).encode("utf-8"),
+            )
+
+        cap_client = DosLawClient(
+            "dos_sk_retry",
+            max_retries=2,
+            retry_max_delay=10.0,
+            sleep=cap_sleeps.append,
+            transport=cap_transport,
+        )
+        with self.assertRaises(DosLawApiError) as cap_ctx:
+            cap_client.search_laws(query="thuế")
+        self.assertEqual(cap_ctx.exception.status, 429)
+        self.assertEqual(cap_ctx.exception.retry_after_seconds, 3600)
+        self.assertEqual(cap_calls, 1)
+        self.assertEqual(cap_sleeps, [])
+
+        # Never auto-retries mutating POST endpoints
+        write_calls = 0
+        write_sleeps: list[float] = []
+
+        def write_transport(
+            method: str,
+            url: str,
+            headers: Mapping[str, str],
+            body: bytes | None,
+            timeout: float,
+        ) -> HttpResponse:
+            nonlocal write_calls
+            write_calls += 1
+            return HttpResponse(
+                status=503,
+                headers={"content-type": "application/json"},
+                body=json.dumps({"error": {"code": "INTERNAL_ERROR", "message": "Busy"}}).encode("utf-8"),
+            )
+
+        write_client = DosLawClient(
+            "dos_sk_retry",
+            max_retries=3,
+            sleep=write_sleeps.append,
+            transport=write_transport,
+        )
+        with self.assertRaises(DosLawApiError):
+            write_client.subscribe_changes(domains=["tax"], webhook_url="https://example.com/hook")
+        with self.assertRaises(DosLawApiError):
+            write_client.submit_feedback(
+                category="text_error",
+                summary="Test feedback wording discrepancy.",
+            )
+        with self.assertRaises(DosLawApiError):
+            write_client.create_annotation(
+                kind="bookmark",
+                node_uri="vn/nd/2020/123-nd-cp/art-10",
+                title="Bookmark",
+            )
+        self.assertEqual(write_calls, 3)
+        self.assertEqual(write_sleeps, [])
+
 
 if __name__ == "__main__":
     unittest.main()

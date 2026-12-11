@@ -1,3 +1,4 @@
+import { computeRetryDelayMs, validateRetryConfig } from "./client.js";
 import type {
   CheckEffectivenessParams,
   CheckObligationsParams,
@@ -22,6 +23,10 @@ export interface DosLawMcpClientOptions {
   clientName?: string;
   clientVersion?: string;
   timeoutMs?: number;
+  maxRetries?: number;
+  retryBaseDelayMs?: number;
+  retryMaxDelayMs?: number;
+  sleep?: (ms: number) => Promise<void>;
   fetch?: typeof globalThis.fetch;
 }
 
@@ -87,6 +92,10 @@ export class DosLawMcpClient {
   private readonly clientName: string;
   private readonly clientVersion: string;
   private readonly timeoutMs: number;
+  private readonly maxRetries: number;
+  private readonly retryBaseDelayMs: number;
+  private readonly retryMaxDelayMs: number;
+  private readonly sleepImpl: (ms: number) => Promise<void>;
   private readonly fetchImpl: typeof globalThis.fetch;
   private nextId = 1;
   private sessionId?: string;
@@ -95,12 +104,22 @@ export class DosLawMcpClient {
     if (!options.apiKey) {
       throw new Error("DosLawMcpClient requires a non-empty apiKey (dos_sk_...)");
     }
+    const maxRetries = options.maxRetries ?? 2;
+    const retryBaseDelayMs = options.retryBaseDelayMs ?? 250;
+    const retryMaxDelayMs = options.retryMaxDelayMs ?? 10_000;
+    validateRetryConfig(maxRetries, retryBaseDelayMs, retryMaxDelayMs);
+
     this.apiKey = options.apiKey;
     this.endpoint = options.endpoint ?? "https://law.dos.ai/mcp";
     this.protocolVersion = options.protocolVersion ?? MCP_PROTOCOL_VERSION;
     this.clientName = options.clientName ?? "@dos/law-sdk";
     this.clientVersion = options.clientVersion ?? "0.1.0";
     this.timeoutMs = options.timeoutMs ?? 30_000;
+    this.maxRetries = maxRetries;
+    this.retryBaseDelayMs = retryBaseDelayMs;
+    this.retryMaxDelayMs = retryMaxDelayMs;
+    this.sleepImpl =
+      options.sleep ?? ((ms) => new Promise((resolve) => setTimeout(resolve, ms)));
     this.fetchImpl = options.fetch ?? globalThis.fetch;
   }
 
@@ -150,33 +169,67 @@ export class DosLawMcpClient {
     }
   }
 
-  private async rpc<T>(method: string, params?: Record<string, unknown>): Promise<T> {
+  private async rpc<T>(
+    method: string,
+    params?: Record<string, unknown>,
+    retryable = true
+  ): Promise<T> {
     const id = this.nextId++;
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), this.timeoutMs);
+    const payload = JSON.stringify({
+      jsonrpc: "2.0",
+      id,
+      method,
+      ...(params !== undefined ? { params } : {}),
+    });
 
-    try {
-      const response = await this.fetchImpl(this.endpoint, {
-        method: "POST",
-        headers: this.buildHeaders(),
-        body: JSON.stringify({
-          jsonrpc: "2.0",
-          id,
-          method,
-          ...(params !== undefined ? { params } : {}),
-        }),
-        signal: controller.signal,
-      });
+    for (let attempt = 0; ; attempt++) {
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), this.timeoutMs);
+
+      let response: Response;
+      let rawText: string;
+      try {
+        response = await this.fetchImpl(this.endpoint, {
+          method: "POST",
+          headers: this.buildHeaders(),
+          body: payload,
+          signal: controller.signal,
+        });
+        rawText = await response.text();
+      } finally {
+        clearTimeout(timer);
+      }
 
       const returnedSessionId = response.headers.get("mcp-session-id");
       if (returnedSessionId) {
         this.sessionId = returnedSessionId;
       }
 
-      const rawText = await response.text();
       const contentType = response.headers.get("content-type") ?? "";
 
       if (!response.ok) {
+        if (
+          retryable &&
+          (response.status === 429 || response.status === 503) &&
+          attempt < this.maxRetries
+        ) {
+          const rawRetryAfter = response.headers.get("retry-after")?.trim();
+          const retryAfterSeconds =
+            rawRetryAfter && /^\d+$/.test(rawRetryAfter)
+              ? Number(rawRetryAfter)
+              : undefined;
+          const delayMs = computeRetryDelayMs(
+            attempt,
+            retryAfterSeconds,
+            this.retryBaseDelayMs,
+            this.retryMaxDelayMs
+          );
+          if (delayMs !== null) {
+            await this.sleepImpl(delayMs);
+            continue;
+          }
+        }
+
         if (rawText.trim().length > 0 && contentType.includes("application/json")) {
           try {
             const errEnv = JSON.parse(rawText) as JsonRpcResponse<T>;
@@ -199,8 +252,6 @@ export class DosLawMcpClient {
       }
 
       return envelope.result as T;
-    } finally {
-      clearTimeout(timer);
     }
   }
 
@@ -234,7 +285,8 @@ export class DosLawMcpClient {
     name: string,
     args: Record<string, unknown>
   ): Promise<T> {
-    return this.rpc<T>("tools/call", { name, arguments: args });
+    const retryable = name !== "subscribe_changes";
+    return this.rpc<T>("tools/call", { name, arguments: args }, retryable);
   }
 
   // Typed convenience wrappers for all 11 canonical MCP tools

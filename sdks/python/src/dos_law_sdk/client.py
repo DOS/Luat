@@ -1,6 +1,8 @@
 from __future__ import annotations
 
 import json
+import math
+import time
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -78,6 +80,41 @@ def _default_transport(
         )
 
 
+DEFAULT_MAX_RETRIES = 2
+MAX_ALLOWED_RETRIES = 5
+DEFAULT_RETRY_BASE_DELAY = 0.25
+DEFAULT_RETRY_MAX_DELAY = 10.0
+
+
+def _validate_retry_config(
+    max_retries: int, retry_base_delay: float, retry_max_delay: float
+) -> None:
+    if (
+        isinstance(max_retries, bool)
+        or not isinstance(max_retries, int)
+        or max_retries < 0
+        or max_retries > MAX_ALLOWED_RETRIES
+    ):
+        raise ValueError(
+            f"max_retries must be an integer between 0 and {MAX_ALLOWED_RETRIES}"
+        )
+    if not math.isfinite(retry_base_delay) or retry_base_delay < 0:
+        raise ValueError("retry_base_delay must be a non-negative finite number")
+    if not math.isfinite(retry_max_delay) or retry_max_delay < 0:
+        raise ValueError("retry_max_delay must be a non-negative finite number")
+
+
+def _compute_retry_delay_seconds(
+    attempt: int,
+    retry_after_seconds: int | None,
+    base_delay: float,
+    max_delay: float,
+) -> float | None:
+    if retry_after_seconds is not None:
+        return None if retry_after_seconds > max_delay else float(retry_after_seconds)
+    return min(base_delay * (2**attempt), max_delay)
+
+
 class DosLawClient:
     def __init__(
         self,
@@ -85,13 +122,22 @@ class DosLawClient:
         *,
         base_url: str = "https://law.dos.ai",
         timeout: float = 30.0,
+        max_retries: int = DEFAULT_MAX_RETRIES,
+        retry_base_delay: float = DEFAULT_RETRY_BASE_DELAY,
+        retry_max_delay: float = DEFAULT_RETRY_MAX_DELAY,
+        sleep: Callable[[float], None] | None = None,
         transport: HttpTransport | None = None,
     ) -> None:
         if not api_key:
             raise ValueError("DosLawClient requires a non-empty api_key (dos_sk_...)")
+        _validate_retry_config(max_retries, retry_base_delay, retry_max_delay)
         self._api_key = api_key
         self._base_url = base_url.rstrip("/")
         self._timeout = timeout
+        self._max_retries = max_retries
+        self._retry_base_delay = retry_base_delay
+        self._retry_max_delay = retry_max_delay
+        self._sleep = sleep or time.sleep
         self._transport = transport or _default_transport
 
     def _request(
@@ -101,6 +147,7 @@ class DosLawClient:
         *,
         query: Mapping[str, Any] | None = None,
         body: Mapping[str, Any] | None = None,
+        retryable: bool = False,
     ) -> Any:
         url = f"{self._base_url}{path}"
         if query:
@@ -121,43 +168,62 @@ class DosLawClient:
             headers["Content-Type"] = "application/json"
             payload_bytes = json.dumps(body).encode("utf-8")
 
-        response = self._transport(method, url, headers, payload_bytes, self._timeout)
-        parsed: Any = None
-        if response.body:
-            try:
-                parsed = json.loads(response.body.decode("utf-8"))
-            except (UnicodeDecodeError, json.JSONDecodeError):
-                parsed = response.body.decode("utf-8", errors="replace")
+        attempt = 0
+        while True:
+            response = self._transport(method, url, headers, payload_bytes, self._timeout)
+            parsed: Any = None
+            if response.body:
+                try:
+                    parsed = json.loads(response.body.decode("utf-8"))
+                except (UnicodeDecodeError, json.JSONDecodeError):
+                    parsed = response.body.decode("utf-8", errors="replace")
 
-        if response.status < 200 or response.status >= 300:
-            err_obj = parsed.get("error") if isinstance(parsed, dict) else None
-            lower_headers = {k.lower(): v for k, v in response.headers.items()}
-            header_request_id = lower_headers.get("x-request-id")
-            if isinstance(header_request_id, str):
-                header_request_id = header_request_id.strip() or None
-            raw_retry_after = lower_headers.get("retry-after")
-            retry_after_seconds: int | None = None
-            if isinstance(raw_retry_after, str) and raw_retry_after.strip().isdigit():
-                retry_after_seconds = int(raw_retry_after.strip())
-            message = (
-                err_obj.get("message")
-                if isinstance(err_obj, dict) and err_obj.get("message")
-                else f"HTTP {response.status} from {path}"
-            )
-            body_request_id = (
-                err_obj.get("request_id") if isinstance(err_obj, dict) else None
-            )
-            raise DosLawApiError(
-                message=message,
-                status=response.status,
-                body=parsed,
-                code=err_obj.get("code") if isinstance(err_obj, dict) else None,
-                request_id=body_request_id or header_request_id,
-                error_type=err_obj.get("type") if isinstance(err_obj, dict) else None,
-                retry_after_seconds=retry_after_seconds,
-            )
+            if response.status < 200 or response.status >= 300:
+                err_obj = parsed.get("error") if isinstance(parsed, dict) else None
+                lower_headers = {k.lower(): v for k, v in response.headers.items()}
+                header_request_id = lower_headers.get("x-request-id")
+                if isinstance(header_request_id, str):
+                    header_request_id = header_request_id.strip() or None
+                raw_retry_after = lower_headers.get("retry-after")
+                retry_after_seconds: int | None = None
+                if isinstance(raw_retry_after, str) and raw_retry_after.strip().isdigit():
+                    retry_after_seconds = int(raw_retry_after.strip())
 
-        return parsed
+                if (
+                    retryable
+                    and response.status in (429, 503)
+                    and attempt < self._max_retries
+                ):
+                    delay = _compute_retry_delay_seconds(
+                        attempt,
+                        retry_after_seconds,
+                        self._retry_base_delay,
+                        self._retry_max_delay,
+                    )
+                    if delay is not None:
+                        self._sleep(delay)
+                        attempt += 1
+                        continue
+
+                message = (
+                    err_obj.get("message")
+                    if isinstance(err_obj, dict) and err_obj.get("message")
+                    else f"HTTP {response.status} from {path}"
+                )
+                body_request_id = (
+                    err_obj.get("request_id") if isinstance(err_obj, dict) else None
+                )
+                raise DosLawApiError(
+                    message=message,
+                    status=response.status,
+                    body=parsed,
+                    code=err_obj.get("code") if isinstance(err_obj, dict) else None,
+                    request_id=body_request_id or header_request_id,
+                    error_type=err_obj.get("type") if isinstance(err_obj, dict) else None,
+                    retry_after_seconds=retry_after_seconds,
+                )
+
+            return parsed
 
     def search_laws(
         self,
@@ -177,7 +243,7 @@ class DosLawClient:
             payload["min_tier"] = min_tier
         if limit is not None:
             payload["limit"] = limit
-        return self._request("POST", "/v1/laws/search", body=payload)
+        return self._request("POST", "/v1/laws/search", body=payload, retryable=True)
 
     def get_article(
         self, *, node_uri: str, as_of_date: str | None = None
@@ -186,6 +252,7 @@ class DosLawClient:
             "GET",
             "/v1/laws/article",
             query={"node_uri": node_uri, "as_of_date": as_of_date},
+            retryable=True,
         )
 
     def get_law_as_of(self, *, doc_uri: str, as_of_date: str) -> dict[str, Any]:
@@ -193,6 +260,7 @@ class DosLawClient:
             "GET",
             "/v1/laws/as-of",
             query={"doc_uri": doc_uri, "as_of_date": as_of_date},
+            retryable=True,
         )
 
     def check_effectiveness(
@@ -205,6 +273,7 @@ class DosLawClient:
                 "doc_uri_or_node_uri": doc_uri_or_node_uri,
                 "as_of_date": as_of_date,
             },
+            retryable=True,
         )
 
     def compare_versions(
@@ -214,6 +283,7 @@ class DosLawClient:
             "POST",
             "/v1/laws/compare",
             body={"node_uri": node_uri, "date_a": date_a, "date_b": date_b},
+            retryable=True,
         )
 
     def get_related_laws(
@@ -228,7 +298,7 @@ class DosLawClient:
             payload["relation_types"] = list(relation_types)
         if depth is not None:
             payload["depth"] = depth
-        return self._request("POST", "/v1/laws/related", body=payload)
+        return self._request("POST", "/v1/laws/related", body=payload, retryable=True)
 
     def get_recent_changes(
         self,
@@ -242,7 +312,9 @@ class DosLawClient:
             payload["domains"] = list(domains)
         if impact_level is not None:
             payload["impact_level"] = impact_level
-        return self._request("POST", "/v1/laws/recent-changes", body=payload)
+        return self._request(
+            "POST", "/v1/laws/recent-changes", body=payload, retryable=True
+        )
 
     def get_wiki_topic(
         self, *, slug_or_query: str, include_stale: bool | None = None
@@ -250,7 +322,7 @@ class DosLawClient:
         payload: dict[str, Any] = {"slug_or_query": slug_or_query}
         if include_stale is not None:
             payload["include_stale"] = include_stale
-        return self._request("POST", "/v1/wiki/topics", body=payload)
+        return self._request("POST", "/v1/wiki/topics", body=payload, retryable=True)
 
     def get_wiki_topic_by_slug(
         self, slug: str, *, include_stale: bool | None = None
@@ -260,6 +332,7 @@ class DosLawClient:
             "GET",
             f"/v1/wiki/topics/{encoded}",
             query={"include_stale": include_stale},
+            retryable=True,
         )
 
     def verify_citation(
@@ -278,7 +351,9 @@ class DosLawClient:
             payload["cited_article"] = cited_article
         if as_of_date is not None:
             payload["as_of_date"] = as_of_date
-        return self._request("POST", "/v1/citations/verify", body=payload)
+        return self._request(
+            "POST", "/v1/citations/verify", body=payload, retryable=True
+        )
 
     def check_obligations(
         self,
@@ -300,6 +375,7 @@ class DosLawClient:
             "POST",
             "/v1/compliance/obligations",
             body=payload,
+            retryable=True,
         )
 
     def subscribe_changes(
@@ -319,14 +395,18 @@ class DosLawClient:
             payload["doc_uris"] = list(doc_uris)
         if entity_profile_id is not None:
             payload["entity_profile_id"] = entity_profile_id
-        return self._request("POST", "/v1/watch/subscriptions", body=payload)
+        return self._request(
+            "POST", "/v1/watch/subscriptions", body=payload, retryable=False
+        )
 
     def list_watch_subscriptions(self) -> dict[str, Any]:
-        return self._request("GET", "/v1/watch/subscriptions")
+        return self._request("GET", "/v1/watch/subscriptions", retryable=True)
 
     def delete_watch_subscription(self, subscription_id: str) -> dict[str, Any]:
         encoded = urllib.parse.quote(subscription_id, safe="")
-        return self._request("DELETE", f"/v1/watch/subscriptions/{encoded}")
+        return self._request(
+            "DELETE", f"/v1/watch/subscriptions/{encoded}", retryable=True
+        )
 
     def submit_feedback(
         self,
@@ -352,10 +432,10 @@ class DosLawClient:
             payload["as_of_date"] = as_of_date
         if official_reference_url is not None:
             payload["official_reference_url"] = official_reference_url
-        return self._request("POST", "/v1/feedback", body=payload)
+        return self._request("POST", "/v1/feedback", body=payload, retryable=False)
 
     def list_annotations(self) -> list[TenantAnnotation]:
-        return self._request("GET", "/v1/annotations")
+        return self._request("GET", "/v1/annotations", retryable=True)
 
     def create_annotation(
         self,
@@ -372,11 +452,11 @@ class DosLawClient:
         }
         if note_body is not None:
             payload["note_body"] = note_body
-        return self._request("POST", "/v1/annotations", body=payload)
+        return self._request("POST", "/v1/annotations", body=payload, retryable=False)
 
     def delete_annotation(self, annotation_id: str) -> dict[str, Any]:
         encoded = urllib.parse.quote(annotation_id, safe="")
-        return self._request("DELETE", f"/v1/annotations/{encoded}")
+        return self._request("DELETE", f"/v1/annotations/{encoded}", retryable=True)
 
     def get_openapi_spec(self) -> dict[str, Any]:
-        return self._request("GET", "/openapi.json")
+        return self._request("GET", "/openapi.json", retryable=True)

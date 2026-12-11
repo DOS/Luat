@@ -35,7 +35,55 @@ export interface DosLawClientOptions {
   apiKey: string;
   baseUrl?: string;
   timeoutMs?: number;
+  maxRetries?: number;
+  retryBaseDelayMs?: number;
+  retryMaxDelayMs?: number;
+  sleep?: (ms: number) => Promise<void>;
   fetch?: typeof globalThis.fetch;
+}
+
+const DEFAULT_MAX_RETRIES = 2;
+const MAX_ALLOWED_RETRIES = 5;
+const DEFAULT_RETRY_BASE_DELAY_MS = 250;
+const DEFAULT_RETRY_MAX_DELAY_MS = 10_000;
+
+function defaultSleep(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+export function validateRetryConfig(
+  maxRetries: number,
+  retryBaseDelayMs: number,
+  retryMaxDelayMs: number
+): void {
+  if (
+    !Number.isInteger(maxRetries) ||
+    maxRetries < 0 ||
+    maxRetries > MAX_ALLOWED_RETRIES
+  ) {
+    throw new RangeError(
+      `maxRetries must be an integer between 0 and ${MAX_ALLOWED_RETRIES}`
+    );
+  }
+  if (!Number.isFinite(retryBaseDelayMs) || retryBaseDelayMs < 0) {
+    throw new RangeError("retryBaseDelayMs must be a non-negative finite number");
+  }
+  if (!Number.isFinite(retryMaxDelayMs) || retryMaxDelayMs < 0) {
+    throw new RangeError("retryMaxDelayMs must be a non-negative finite number");
+  }
+}
+
+export function computeRetryDelayMs(
+  attempt: number,
+  retryAfterSeconds: number | undefined,
+  baseDelayMs: number,
+  maxDelayMs: number
+): number | null {
+  if (retryAfterSeconds !== undefined) {
+    const requestedMs = retryAfterSeconds * 1000;
+    return requestedMs > maxDelayMs ? null : requestedMs;
+  }
+  return Math.min(baseDelayMs * 2 ** attempt, maxDelayMs);
 }
 
 export class DosLawApiError extends Error {
@@ -70,15 +118,29 @@ export class DosLawClient {
   private readonly apiKey: string;
   private readonly baseUrl: string;
   private readonly timeoutMs: number;
+  private readonly maxRetries: number;
+  private readonly retryBaseDelayMs: number;
+  private readonly retryMaxDelayMs: number;
+  private readonly sleepImpl: (ms: number) => Promise<void>;
   private readonly fetchImpl: typeof globalThis.fetch;
 
   constructor(options: DosLawClientOptions) {
     if (!options.apiKey) {
       throw new Error("DosLawClient requires a non-empty apiKey (dos_sk_...)");
     }
+    const maxRetries = options.maxRetries ?? DEFAULT_MAX_RETRIES;
+    const retryBaseDelayMs =
+      options.retryBaseDelayMs ?? DEFAULT_RETRY_BASE_DELAY_MS;
+    const retryMaxDelayMs = options.retryMaxDelayMs ?? DEFAULT_RETRY_MAX_DELAY_MS;
+    validateRetryConfig(maxRetries, retryBaseDelayMs, retryMaxDelayMs);
+
     this.apiKey = options.apiKey;
     this.baseUrl = (options.baseUrl ?? "https://law.dos.ai").replace(/\/+$/, "");
     this.timeoutMs = options.timeoutMs ?? 30_000;
+    this.maxRetries = maxRetries;
+    this.retryBaseDelayMs = retryBaseDelayMs;
+    this.retryMaxDelayMs = retryMaxDelayMs;
+    this.sleepImpl = options.sleep ?? defaultSleep;
     this.fetchImpl = options.fetch ?? globalThis.fetch;
   }
 
@@ -88,6 +150,7 @@ export class DosLawClient {
     options?: {
       query?: Record<string, string | number | boolean | undefined>;
       body?: unknown;
+      retryable?: boolean;
     }
   ): Promise<T> {
     const url = new URL(`${this.baseUrl}${path}`);
@@ -99,28 +162,36 @@ export class DosLawClient {
       }
     }
 
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), this.timeoutMs);
+    const headers: Record<string, string> = {
+      Authorization: `Bearer ${this.apiKey}`,
+      Accept: "application/json",
+    };
+    let serializedBody: string | undefined;
+    if (options?.body !== undefined) {
+      headers["Content-Type"] = "application/json";
+      serializedBody = JSON.stringify(options.body);
+    }
 
-    try {
-      const headers: Record<string, string> = {
-        Authorization: `Bearer ${this.apiKey}`,
-        Accept: "application/json",
-      };
-      let serializedBody: string | undefined;
-      if (options?.body !== undefined) {
-        headers["Content-Type"] = "application/json";
-        serializedBody = JSON.stringify(options.body);
+    const retryable = options?.retryable === true;
+
+    for (let attempt = 0; ; attempt++) {
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), this.timeoutMs);
+
+      let response: Response;
+      let text: string;
+      try {
+        response = await this.fetchImpl(url.toString(), {
+          method,
+          headers,
+          body: serializedBody,
+          signal: controller.signal,
+        });
+        text = await response.text();
+      } finally {
+        clearTimeout(timer);
       }
 
-      const response = await this.fetchImpl(url.toString(), {
-        method,
-        headers,
-        body: serializedBody,
-        signal: controller.signal,
-      });
-
-      const text = await response.text();
       let parsed: unknown = undefined;
       if (text.length > 0) {
         try {
@@ -144,12 +215,31 @@ export class DosLawClient {
                 }
               ).error
             : undefined;
-        const headerRequestId = response.headers.get("x-request-id")?.trim() || undefined;
+        const headerRequestId =
+          response.headers.get("x-request-id")?.trim() || undefined;
         const rawRetryAfter = response.headers.get("retry-after")?.trim();
         const retryAfterSeconds =
           rawRetryAfter && /^\d+$/.test(rawRetryAfter)
             ? Number(rawRetryAfter)
             : undefined;
+
+        if (
+          retryable &&
+          (response.status === 429 || response.status === 503) &&
+          attempt < this.maxRetries
+        ) {
+          const delayMs = computeRetryDelayMs(
+            attempt,
+            retryAfterSeconds,
+            this.retryBaseDelayMs,
+            this.retryMaxDelayMs
+          );
+          if (delayMs !== null) {
+            await this.sleepImpl(delayMs);
+            continue;
+          }
+        }
+
         throw new DosLawApiError(
           errObj?.message ?? `HTTP ${response.status} from ${path}`,
           response.status,
@@ -162,13 +252,14 @@ export class DosLawClient {
       }
 
       return parsed as T;
-    } finally {
-      clearTimeout(timer);
     }
   }
 
   async searchLaws(params: SearchLawsParams): Promise<EvidencePack> {
-    return this.request<EvidencePack>("POST", "/v1/laws/search", { body: params });
+    return this.request<EvidencePack>("POST", "/v1/laws/search", {
+      body: params,
+      retryable: true,
+    });
   }
 
   async getArticle(params: GetArticleParams): Promise<GetArticleResponse> {
@@ -177,6 +268,7 @@ export class DosLawClient {
         node_uri: params.node_uri,
         as_of_date: params.as_of_date,
       },
+      retryable: true,
     });
   }
 
@@ -186,6 +278,7 @@ export class DosLawClient {
         doc_uri: params.doc_uri,
         as_of_date: params.as_of_date,
       },
+      retryable: true,
     });
   }
 
@@ -195,7 +288,7 @@ export class DosLawClient {
     return this.request<CheckEffectivenessResponse>(
       "POST",
       "/v1/laws/effectiveness",
-      { body: params }
+      { body: params, retryable: true }
     );
   }
 
@@ -204,6 +297,7 @@ export class DosLawClient {
   ): Promise<CompareVersionsResponse> {
     return this.request<CompareVersionsResponse>("POST", "/v1/laws/compare", {
       body: params,
+      retryable: true,
     });
   }
 
@@ -212,6 +306,7 @@ export class DosLawClient {
   ): Promise<GetRelatedLawsResponse> {
     return this.request<GetRelatedLawsResponse>("POST", "/v1/laws/related", {
       body: params,
+      retryable: true,
     });
   }
 
@@ -221,13 +316,14 @@ export class DosLawClient {
     return this.request<GetRecentChangesResponse>(
       "POST",
       "/v1/laws/recent-changes",
-      { body: params }
+      { body: params, retryable: true }
     );
   }
 
   async getWikiTopic(params: GetWikiTopicParams): Promise<GetWikiTopicResponse> {
     return this.request<GetWikiTopicResponse>("POST", "/v1/wiki/topics", {
       body: params,
+      retryable: true,
     });
   }
 
@@ -238,7 +334,7 @@ export class DosLawClient {
     return this.request<GetWikiTopicResponse>(
       "GET",
       `/v1/wiki/topics/${encodeURIComponent(slug)}`,
-      { query: { include_stale: options?.include_stale } }
+      { query: { include_stale: options?.include_stale }, retryable: true }
     );
   }
 
@@ -247,6 +343,7 @@ export class DosLawClient {
   ): Promise<VerifyCitationResponse> {
     return this.request<VerifyCitationResponse>("POST", "/v1/citations/verify", {
       body: params,
+      retryable: true,
     });
   }
 
@@ -261,7 +358,7 @@ export class DosLawClient {
     return this.request<CheckObligationsResponse>(
       "POST",
       "/v1/compliance/obligations",
-      { body: params }
+      { body: params, retryable: true }
     );
   }
 
@@ -280,14 +377,15 @@ export class DosLawClient {
     return this.request<SubscribeChangesResponse>(
       "POST",
       "/v1/watch/subscriptions",
-      { body: payload }
+      { body: payload, retryable: false }
     );
   }
 
   async listWatchSubscriptions(): Promise<ListWatchSubscriptionsResponse> {
     return this.request<ListWatchSubscriptionsResponse>(
       "GET",
-      "/v1/watch/subscriptions"
+      "/v1/watch/subscriptions",
+      { retryable: true }
     );
   }
 
@@ -296,7 +394,8 @@ export class DosLawClient {
   ): Promise<DeleteWatchSubscriptionResponse> {
     return this.request<DeleteWatchSubscriptionResponse>(
       "DELETE",
-      `/v1/watch/subscriptions/${encodeURIComponent(subscriptionId)}`
+      `/v1/watch/subscriptions/${encodeURIComponent(subscriptionId)}`,
+      { retryable: true }
     );
   }
 
@@ -305,11 +404,14 @@ export class DosLawClient {
   ): Promise<FeedbackSubmissionReceipt> {
     return this.request<FeedbackSubmissionReceipt>("POST", "/v1/feedback", {
       body: params,
+      retryable: false,
     });
   }
 
   async listAnnotations(): Promise<TenantAnnotation[]> {
-    return this.request<TenantAnnotation[]>("GET", "/v1/annotations");
+    return this.request<TenantAnnotation[]>("GET", "/v1/annotations", {
+      retryable: true,
+    });
   }
 
   async createAnnotation(
@@ -317,6 +419,7 @@ export class DosLawClient {
   ): Promise<TenantAnnotation> {
     return this.request<TenantAnnotation>("POST", "/v1/annotations", {
       body: params,
+      retryable: false,
     });
   }
 
@@ -325,11 +428,14 @@ export class DosLawClient {
   ): Promise<DeleteAnnotationResponse> {
     return this.request<DeleteAnnotationResponse>(
       "DELETE",
-      `/v1/annotations/${encodeURIComponent(annotationId)}`
+      `/v1/annotations/${encodeURIComponent(annotationId)}`,
+      { retryable: true }
     );
   }
 
   async getOpenApiSpec(): Promise<Record<string, unknown>> {
-    return this.request<Record<string, unknown>>("GET", "/openapi.json");
+    return this.request<Record<string, unknown>>("GET", "/openapi.json", {
+      retryable: true,
+    });
   }
 }
