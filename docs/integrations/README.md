@@ -24,3 +24,13 @@ Always configure your agent prompt and tool policy around the two safety modes:
 | [`openai-agents.md`](./openai-agents.md) | **OpenAI Agents SDK** (TypeScript & Python `MCPServerStreamableHttp` + function tools) |
 | [`langchain.md`](./langchain.md) | **LangChain / LangGraph** (Python `dos-law-sdk` tools + citation verification guard) |
 | [`citation-prompt-patterns.md`](./citation-prompt-patterns.md) | **Anti-Hallucination Prompt Templates** (Vietnamese + English for Knowledge & Execution Agents) |
+
+## Zero-Dependency Provider Agent Loops (`fetch` / `urllib`)
+
+Copy-paste runnable multi-round tool-calling loops built directly on `@dos/law-sdk` and `dos-law-sdk` adapters (`toOpenAiTools`/`to_openai_tools`, `toAnthropicTools`/`to_anthropic_tools`, `toGeminiTools`/`to_gemini_tools`, `createLawToolExecutor`/`execute_law_tool`) with zero third-party provider SDKs (see [`../../examples/README.md`](../../examples/README.md)):
+
+| Provider | TypeScript (`fetch`) | Python (`urllib`) |
+|---|---|---|
+| **OpenAI** (Chat Completions) | [`examples/typescript/agent-openai.ts`](../../examples/typescript/agent-openai.ts) | [`examples/python/agent_openai.py`](../../examples/python/agent_openai.py) |
+| **Anthropic** (Claude Messages) | [`examples/typescript/agent-claude.ts`](../../examples/typescript/agent-claude.ts) | [`examples/python/agent_claude.py`](../../examples/python/agent_claude.py) |
+| **Google Gemini** (`generateContent` REST) | [`examples/typescript/agent-gemini.ts`](../../examples/typescript/agent-gemini.ts) | [`examples/python/agent_gemini.py`](../../examples/python/agent_gemini.py) |

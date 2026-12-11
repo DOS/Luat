@@ -6,6 +6,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Added
+- Added runnable zero-provider-SDK agent-loop examples for OpenAI, Anthropic (Claude), and Google Gemini in TypeScript (`examples/typescript/agent-*.ts`, plain `fetch`) and Python (`examples/python/agent_*.py`, stdlib `urllib`), backed by SDK tool adapters with anti-hallucination Vietnamese prompts, clean missing-env handling, and offline loopback conformance tests (#32).
+
 ## [0.2.0] - 2026-12-11
 
 ### Added

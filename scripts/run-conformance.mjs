@@ -34,6 +34,15 @@ const {
 const { createWebhookHandler } = await import(
   join(ROOT, "examples/typescript/webhook-receiver.ts")
 );
+const { runOpenAiLawAgent } = await import(
+  join(ROOT, "examples/typescript/agent-openai.ts")
+);
+const { runClaudeLawAgent } = await import(
+  join(ROOT, "examples/typescript/agent-claude.ts")
+);
+const { runGeminiLawAgent } = await import(
+  join(ROOT, "examples/typescript/agent-gemini.ts")
+);
 
 const errors = [];
 function assert(condition, message) {
@@ -979,6 +988,464 @@ print(json.dumps(out))`,
   }
 }
 
+// 9. Offline Mock-Provider Agent Loop Conformance (OpenAI, Claude, Gemini — TS + Python)
+{
+  const mockDosKey = "dos_sk_mock_loop";
+  const mockOpenAiKey = "sk-openai-mock";
+  const mockAnthropicKey = "sk-ant-mock";
+  const mockGeminiKey = "AIza-mock";
+  const lawCalls = [];
+
+  const mockPack = {
+    query_as_of_date: "2025-12-31",
+    answer_mode: "knowledge",
+    confidence: "high",
+    evidence: [
+      {
+        node_uri: "vn/nd/2020/123-nd-cp/art-10/cl-2",
+        doc_number: "123/2020/ND-CP",
+        version_id: "01950000-0000-7000-8000-000000000123",
+        quality_tier: "gold",
+        effectiveness_at_date: "effective",
+        valid_range: ["2022-07-01", null],
+        official_url: "https://vbpl.vn/TW/Pages/vbpq-toanvan.aspx?ItemID=144510",
+      },
+    ],
+    wiki_context: [],
+    warnings: [],
+  };
+
+  const mockVerify = {
+    citation_exists: true,
+    effective_on_date: true,
+    verdict: "supported",
+  };
+
+  const agentServer = createServer(async (req, res) => {
+    const chunks = [];
+    for await (const c of req) chunks.push(c);
+    const rawBody = Buffer.concat(chunks).toString("utf8");
+    const body = rawBody ? JSON.parse(rawBody) : {};
+
+    if (req.method === "POST" && req.url === "/v1/laws/search") {
+      if (req.headers["authorization"] !== `Bearer ${mockDosKey}`) {
+        res.writeHead(401, { "content-type": "application/json" });
+        res.end(JSON.stringify({ error: { code: "UNAUTHORIZED" } }));
+        return;
+      }
+      lawCalls.push({ path: req.url, body });
+      res.writeHead(200, { "content-type": "application/json" });
+      res.end(JSON.stringify(mockPack));
+      return;
+    }
+
+    if (req.method === "POST" && req.url === "/v1/citations/verify") {
+      if (req.headers["authorization"] !== `Bearer ${mockDosKey}`) {
+        res.writeHead(401, { "content-type": "application/json" });
+        res.end(JSON.stringify({ error: { code: "UNAUTHORIZED" } }));
+        return;
+      }
+      lawCalls.push({ path: req.url, body });
+      res.writeHead(200, { "content-type": "application/json" });
+      res.end(JSON.stringify(mockVerify));
+      return;
+    }
+
+    if (req.method === "POST" && req.url === "/openai/v1/chat/completions") {
+      if (req.headers["authorization"] !== `Bearer ${mockOpenAiKey}`) {
+        res.writeHead(401, { "content-type": "application/json" });
+        res.end(JSON.stringify({ error: "unauthorized" }));
+        return;
+      }
+      const hasSearchTool =
+        Array.isArray(body.tools) &&
+        body.tools.some(
+          (t) => t?.type === "function" && t?.function?.name === "search_laws"
+        );
+      if (!hasSearchTool) {
+        res.writeHead(400, { "content-type": "application/json" });
+        res.end(JSON.stringify({ error: "missing search_laws OpenAI tool" }));
+        return;
+      }
+      const toolMsg = (body.messages ?? []).find((m) => m?.role === "tool");
+      if (!toolMsg) {
+        res.writeHead(200, { "content-type": "application/json" });
+        res.end(
+          JSON.stringify({
+            choices: [
+              {
+                message: {
+                  role: "assistant",
+                  content: null,
+                  tool_calls: [
+                    {
+                      id: "call_openai_1",
+                      type: "function",
+                      function: {
+                        name: "search_laws",
+                        arguments: JSON.stringify({
+                          query: "hóa đơn điện tử",
+                          as_of_date: "2025-12-31",
+                        }),
+                      },
+                    },
+                  ],
+                },
+              },
+            ],
+          })
+        );
+        return;
+      }
+      const parsedToolOutput = JSON.parse(toolMsg.content);
+      res.writeHead(200, { "content-type": "application/json" });
+      res.end(
+        JSON.stringify({
+          choices: [
+            {
+              message: {
+                role: "assistant",
+                content: `OpenAI grounded: ${parsedToolOutput.evidence[0].doc_number} (${parsedToolOutput.evidence[0].node_uri})`,
+              },
+            },
+          ],
+        })
+      );
+      return;
+    }
+
+    if (req.method === "POST" && req.url === "/anthropic/v1/messages") {
+      if (
+        req.headers["x-api-key"] !== mockAnthropicKey ||
+        req.headers["anthropic-version"] !== "2023-06-01"
+      ) {
+        res.writeHead(401, { "content-type": "application/json" });
+        res.end(JSON.stringify({ error: "unauthorized" }));
+        return;
+      }
+      const hasVerifyTool =
+        Array.isArray(body.tools) &&
+        body.tools.some(
+          (t) => t?.name === "verify_citation" && t?.input_schema?.properties
+        );
+      if (!hasVerifyTool || typeof body.system !== "string") {
+        res.writeHead(400, { "content-type": "application/json" });
+        res.end(JSON.stringify({ error: "missing Anthropic tools or system" }));
+        return;
+      }
+      const lastMsg = body.messages?.[body.messages.length - 1];
+      const toolResultBlock = Array.isArray(lastMsg?.content)
+        ? lastMsg.content.find((b) => b?.type === "tool_result")
+        : null;
+      if (!toolResultBlock) {
+        res.writeHead(200, { "content-type": "application/json" });
+        res.end(
+          JSON.stringify({
+            stop_reason: "tool_use",
+            content: [
+              {
+                type: "tool_use",
+                id: "toolu_mock_1",
+                name: "verify_citation",
+                input: {
+                  claim_text: "Hóa đơn điện tử từ máy tính tiền",
+                  cited_doc_number: "123/2020/ND-CP",
+                  as_of_date: "2025-12-31",
+                },
+              },
+            ],
+          })
+        );
+        return;
+      }
+      const parsedResult = JSON.parse(toolResultBlock.content);
+      res.writeHead(200, { "content-type": "application/json" });
+      res.end(
+        JSON.stringify({
+          stop_reason: "end_turn",
+          content: [
+            {
+              type: "text",
+              text: `Claude grounded: verdict=${parsedResult.verdict}`,
+            },
+          ],
+        })
+      );
+      return;
+    }
+
+    if (
+      req.method === "POST" &&
+      req.url === "/gemini/v1beta/models/gemini-2.5-flash:generateContent"
+    ) {
+      if (req.headers["x-goog-api-key"] !== mockGeminiKey) {
+        res.writeHead(401, { "content-type": "application/json" });
+        res.end(JSON.stringify({ error: "unauthorized" }));
+        return;
+      }
+      const decls = body.tools?.[0]?.functionDeclarations;
+      if (
+        !Array.isArray(decls) ||
+        !decls.some((d) => d?.name === "search_laws") ||
+        !body.systemInstruction?.parts?.[0]?.text
+      ) {
+        res.writeHead(400, { "content-type": "application/json" });
+        res.end(
+          JSON.stringify({ error: "missing Gemini functionDeclarations or systemInstruction" })
+        );
+        return;
+      }
+      const lastContent = body.contents?.[body.contents.length - 1];
+      const fnRespPart = (lastContent?.parts ?? []).find(
+        (p) => p?.functionResponse
+      );
+      if (!fnRespPart) {
+        res.writeHead(200, { "content-type": "application/json" });
+        res.end(
+          JSON.stringify({
+            candidates: [
+              {
+                content: {
+                  role: "model",
+                  parts: [
+                    {
+                      functionCall: {
+                        name: "search_laws",
+                        args: {
+                          query: "hóa đơn điện tử",
+                          as_of_date: "2025-12-31",
+                        },
+                      },
+                    },
+                  ],
+                },
+              },
+            ],
+          })
+        );
+        return;
+      }
+      const docNum =
+        fnRespPart.functionResponse.response?.evidence?.[0]?.doc_number ?? "missing";
+      res.writeHead(200, { "content-type": "application/json" });
+      res.end(
+        JSON.stringify({
+          candidates: [
+            {
+              content: {
+                role: "model",
+                parts: [{ text: `Gemini grounded: ${docNum}` }],
+              },
+            },
+          ],
+        })
+      );
+      return;
+    }
+
+    res.writeHead(404, { "content-type": "application/json" });
+    res.end(JSON.stringify({ error: "not_found", url: req.url }));
+  });
+
+  await new Promise((resolveListen) =>
+    agentServer.listen(0, "127.0.0.1", resolveListen)
+  );
+  const { port } = agentServer.address();
+  const baseUrl = `http://127.0.0.1:${port}`;
+
+  try {
+    // 8a. TypeScript agent loops (OpenAI, Claude, Gemini)
+    const tsOpenAi = await runOpenAiLawAgent({
+      dosApiKey: mockDosKey,
+      openaiApiKey: mockOpenAiKey,
+      dosLawBaseUrl: baseUrl,
+      openaiBaseUrl: `${baseUrl}/openai/v1`,
+    });
+    assert(
+      tsOpenAi.rounds === 2 &&
+        tsOpenAi.toolCalls.length === 1 &&
+        tsOpenAi.toolCalls[0] === "search_laws" &&
+        tsOpenAi.answer.includes("123/2020/ND-CP"),
+      `TS OpenAI agent loop failed: ${JSON.stringify(tsOpenAi)}`
+    );
+
+    const tsClaude = await runClaudeLawAgent({
+      dosApiKey: mockDosKey,
+      anthropicApiKey: mockAnthropicKey,
+      dosLawBaseUrl: baseUrl,
+      anthropicBaseUrl: `${baseUrl}/anthropic`,
+    });
+    assert(
+      tsClaude.rounds === 2 &&
+        tsClaude.toolCalls.length === 1 &&
+        tsClaude.toolCalls[0] === "verify_citation" &&
+        tsClaude.answer.includes("verdict=supported"),
+      `TS Claude agent loop failed: ${JSON.stringify(tsClaude)}`
+    );
+
+    const tsGemini = await runGeminiLawAgent({
+      dosApiKey: mockDosKey,
+      geminiApiKey: mockGeminiKey,
+      dosLawBaseUrl: baseUrl,
+      geminiBaseUrl: `${baseUrl}/gemini`,
+    });
+    assert(
+      tsGemini.rounds === 2 &&
+        tsGemini.toolCalls.length === 1 &&
+        tsGemini.toolCalls[0] === "search_laws" &&
+        tsGemini.answer.includes("123/2020/ND-CP"),
+      `TS Gemini agent loop failed: ${JSON.stringify(tsGemini)}`
+    );
+
+    // 8b. Python agent loops (OpenAI, Claude, Gemini) over loopback HTTP
+    const pyAgentScript = `
+import json, sys
+sys.path.insert(0, ${JSON.stringify(join(ROOT, "examples/python"))})
+from agent_openai import run_openai_law_agent
+from agent_claude import run_claude_law_agent
+from agent_gemini import run_gemini_law_agent
+
+cfg = json.loads(sys.stdin.read())
+base = cfg["baseUrl"]
+
+oa = run_openai_law_agent(
+    dos_api_key=cfg["dosKey"],
+    openai_api_key=cfg["openaiKey"],
+    dos_law_base_url=base,
+    openai_base_url=f"{base}/openai/v1",
+)
+cl = run_claude_law_agent(
+    dos_api_key=cfg["dosKey"],
+    anthropic_api_key=cfg["anthropicKey"],
+    dos_law_base_url=base,
+    anthropic_base_url=f"{base}/anthropic",
+)
+gm = run_gemini_law_agent(
+    dos_api_key=cfg["dosKey"],
+    gemini_api_key=cfg["geminiKey"],
+    dos_law_base_url=base,
+    gemini_base_url=f"{base}/gemini",
+)
+print(json.dumps({"oa": oa, "cl": cl, "gm": gm}, ensure_ascii=False))
+`;
+    const pyAgentProc = await new Promise((resolveProc) => {
+      const child = spawn(pythonBin, ["-c", pyAgentScript], {
+        env: { ...process.env, PYTHONPATH: join(ROOT, "sdks/python/src") },
+      });
+      let stdout = "";
+      let stderr = "";
+      child.stdout.setEncoding("utf8");
+      child.stderr.setEncoding("utf8");
+      child.stdout.on("data", (d) => {
+        stdout += d;
+      });
+      child.stderr.on("data", (d) => {
+        stderr += d;
+      });
+      child.on("close", (status) => resolveProc({ status, stdout, stderr }));
+      child.stdin.write(
+        JSON.stringify({
+          baseUrl,
+          dosKey: mockDosKey,
+          openaiKey: mockOpenAiKey,
+          anthropicKey: mockAnthropicKey,
+          geminiKey: mockGeminiKey,
+        })
+      );
+      child.stdin.end();
+    });
+
+    if (pyAgentProc.status !== 0) {
+      assert(
+        false,
+        `Python agent loops E2E failed: ${pyAgentProc.stderr || pyAgentProc.stdout}`
+      );
+    } else {
+      const pyRes = JSON.parse(pyAgentProc.stdout.trim());
+      assert(
+        pyRes.oa.rounds === 2 &&
+          pyRes.oa.tool_calls[0] === "search_laws" &&
+          pyRes.oa.answer.includes("123/2020/ND-CP"),
+        `Python OpenAI agent loop failed: ${JSON.stringify(pyRes.oa)}`
+      );
+      assert(
+        pyRes.cl.rounds === 2 &&
+          pyRes.cl.tool_calls[0] === "verify_citation" &&
+          pyRes.cl.answer.includes("verdict=supported"),
+        `Python Claude agent loop failed: ${JSON.stringify(pyRes.cl)}`
+      );
+      assert(
+        pyRes.gm.rounds === 2 &&
+          pyRes.gm.tool_calls[0] === "search_laws" &&
+          pyRes.gm.answer.includes("123/2020/ND-CP"),
+        `Python Gemini agent loop failed: ${JSON.stringify(pyRes.gm)}`
+      );
+    }
+
+    assert(
+      lawCalls.length === 6,
+      `Expected 6 DOS Law tool dispatches across 6 agent loops, got ${lawCalls.length}`
+    );
+
+    // 8c. Clean exit on missing env vars (no network call, no traceback)
+    const missingEnvCases = [
+      {
+        cmd: process.execPath,
+        args: ["--experimental-strip-types", join(ROOT, "examples/typescript/agent-openai.ts")],
+        expectVar: "OPENAI_API_KEY",
+      },
+      {
+        cmd: process.execPath,
+        args: ["--experimental-strip-types", join(ROOT, "examples/typescript/agent-claude.ts")],
+        expectVar: "ANTHROPIC_API_KEY",
+      },
+      {
+        cmd: process.execPath,
+        args: ["--experimental-strip-types", join(ROOT, "examples/typescript/agent-gemini.ts")],
+        expectVar: "GEMINI_API_KEY",
+      },
+      {
+        cmd: pythonBin,
+        args: [join(ROOT, "examples/python/agent_openai.py")],
+        expectVar: "OPENAI_API_KEY",
+      },
+      {
+        cmd: pythonBin,
+        args: [join(ROOT, "examples/python/agent_claude.py")],
+        expectVar: "ANTHROPIC_API_KEY",
+      },
+      {
+        cmd: pythonBin,
+        args: [join(ROOT, "examples/python/agent_gemini.py")],
+        expectVar: "GEMINI_API_KEY",
+      },
+    ];
+
+    for (const tc of missingEnvCases) {
+      const proc = spawnSync(tc.cmd, tc.args, {
+        encoding: "utf8",
+        env: {
+          PATH: process.env.PATH ?? "",
+          PYTHONPATH: join(ROOT, "sdks/python/src"),
+        },
+      });
+      assert(
+        proc.status === 1,
+        `Missing-env check expected exit 1 for ${tc.args.join(" ")}, got ${proc.status}`
+      );
+      assert(
+        proc.stderr.includes("DOS_API_KEY") &&
+          proc.stderr.includes(tc.expectVar) &&
+          !proc.stderr.includes("Traceback") &&
+          !proc.stderr.includes("    at "),
+        `Missing-env stderr not clean for ${tc.args.join(" ")}: ${proc.stderr}`
+      );
+    }
+  } finally {
+    await new Promise((resolveClose) => agentServer.close(resolveClose));
+  }
+}
+
 if (errors.length > 0) {
   console.error("Conformance suite FAILED:");
   for (const err of errors) {
@@ -988,5 +1455,5 @@ if (errors.length > 0) {
 }
 
 console.log(
-  "All JSON Schema fixtures, byte-identical TS <-> Python HMAC interop, TS & Python webhook receivers E2E, and 11-tool MCP 2025-03-26 E2E checks PASSED."
+  "All JSON Schema fixtures, byte-identical TS <-> Python HMAC interop, TS & Python webhook receivers E2E, 11-tool MCP 2025-03-26 E2E, and offline OpenAI/Claude/Gemini agent-loop checks PASSED."
 );
