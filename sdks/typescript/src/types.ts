@@ -79,9 +79,17 @@ export type LawErrorCode =
   | "RATE_LIMITED"
   | "INTERNAL_ERROR";
 
+export type GatewayErrorType =
+  | "invalid_request_error"
+  | "permission_error"
+  | "insufficient_quota"
+  | "rate_limit_error"
+  | "server_error";
+
 export interface LawApiErrorBody {
   error: {
-    code: LawErrorCode;
+    type?: GatewayErrorType | string;
+    code: LawErrorCode | string;
     message: string;
     request_id?: string;
   };
@@ -299,8 +307,13 @@ export interface VerifyCitationResponse {
   evidence_pack: EvidencePack;
 }
 
+/**
+ * Parameters for compliance obligation lookup.
+ * Supply either an inline `entity_profile` or a saved tenant `entity_profile_id` (UUID).
+ */
 export interface CheckObligationsParams {
-  entity_profile: EntityProfile;
+  entity_profile?: EntityProfile;
+  entity_profile_id?: string;
   period_ym: string;
 }
 
@@ -349,6 +362,7 @@ export interface WatchSubscriptionSummary {
   doc_uris: string[];
   entity_profile_id: string | null;
   webhook_url_host: string;
+  active?: boolean;
   created_at: string;
 }
 
@@ -357,6 +371,61 @@ export interface ListWatchSubscriptionsResponse {
 }
 
 export interface DeleteWatchSubscriptionResponse {
+  deleted: boolean;
+}
+
+export type FeedbackCategory =
+  | "text_error"
+  | "effectiveness_status"
+  | "missing_document"
+  | "legal_qa_case";
+
+export type PractitionerRole =
+  | "accountant"
+  | "lawyer"
+  | "hr_specialist"
+  | "business_owner"
+  | "researcher"
+  | "other";
+
+export interface FeedbackSubmissionParams {
+  category: FeedbackCategory;
+  summary: string;
+  node_uri?: string;
+  doc_number?: string;
+  as_of_date?: string;
+  official_reference_url?: string;
+  practitioner_role?: PractitionerRole;
+}
+
+export interface FeedbackSubmissionReceipt {
+  ticketId: string;
+  status: "queued_for_review";
+  submittedAt: string;
+  category: FeedbackCategory;
+  sanitizedTarget: string;
+  previewMode: false;
+}
+
+export type AnnotationKind = "bookmark" | "note" | "watchlist";
+
+export interface CreateAnnotationParams {
+  kind: AnnotationKind;
+  node_uri: string;
+  title: string;
+  note_body?: string;
+}
+
+export interface TenantAnnotation {
+  id: string;
+  kind: AnnotationKind;
+  nodeUri: string;
+  title: string;
+  noteBody?: string;
+  updatedAt: string;
+}
+
+export interface DeleteAnnotationResponse {
   deleted: boolean;
 }
 

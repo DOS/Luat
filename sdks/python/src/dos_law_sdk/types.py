@@ -94,6 +94,28 @@ WebhookEventType = Literal[
 ]
 EntityType = Literal["sme", "hkd", "llc", "jsc", "fdi", "individual", "other"]
 TaxMethod = Literal["deduction", "direct", "presumptive"]
+GatewayErrorType = Literal[
+    "invalid_request_error",
+    "permission_error",
+    "insufficient_quota",
+    "rate_limit_error",
+    "server_error",
+]
+FeedbackCategory = Literal[
+    "text_error",
+    "effectiveness_status",
+    "missing_document",
+    "legal_qa_case",
+]
+PractitionerRole = Literal[
+    "accountant",
+    "lawyer",
+    "hr_specialist",
+    "business_owner",
+    "researcher",
+    "other",
+]
+AnnotationKind = Literal["bookmark", "note", "watchlist"]
 
 
 class RelatedModification(TypedDict):
@@ -154,6 +176,24 @@ class SubscribeChangesParams(TypedDict):
     webhook_url: str
     doc_uris: NotRequired[list[str]]
     entity_profile_id: NotRequired[str]
+
+
+class FeedbackSubmissionReceipt(TypedDict):
+    ticketId: str
+    status: Literal["queued_for_review"]
+    submittedAt: str
+    category: FeedbackCategory
+    sanitizedTarget: str
+    previewMode: Literal[False]
+
+
+class TenantAnnotation(TypedDict):
+    id: str
+    kind: AnnotationKind
+    nodeUri: str
+    title: str
+    noteBody: NotRequired[str]
+    updatedAt: str
 
 
 class ObligationImpactedWebhookEvent(TypedDict):

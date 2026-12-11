@@ -1,6 +1,8 @@
 # DOS Legal Public API v1 (OpenAPI 3.1.0)
-# Fully synchronized with packages/luat-contracts (DOS/DOS.AI#9826, c1e46f68)
-# and apps/luat-api (DOS/DOS.AI#9860, PR #9987, 9f93ac97).
+# Fully synchronized with packages/luat-contracts (DOS/DOS.AI#9826, c1e46f68),
+# apps/luat-api (DOS/DOS.AI#9860, PR #9987, 9f93ac97), and the commercial
+# law.dos.ai API Gateway proxy (services/api-gateway, DOS/DOS.AI PR #10013).
+# Live gateways also expose GET /openapi.json with host-matched servers: [{ url: "/v1" }].
 openapi: 3.1.0
 info:
   title: DOS Legal Core API (law.dos.ai / Luat.app)
@@ -296,17 +298,145 @@ paths:
         "404":
           $ref: "#/components/responses/ApiError"
 
+  /feedback:
+    post:
+      operationId: submitFeedback
+      summary: Submit practitioner legal feedback to the human review queue (paid/write tier)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/FeedbackSubmissionInput"
+      responses:
+        "201":
+          description: Feedback queued for editorial review
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/FeedbackSubmissionReceipt"
+        "400":
+          $ref: "#/components/responses/ApiError"
+        "402":
+          $ref: "#/components/responses/PaymentRequiredError"
+        "429":
+          $ref: "#/components/responses/RateLimitError"
+
+  /annotations:
+    get:
+      operationId: listAnnotations
+      summary: List tenant-isolated legal bookmarks, notes, and watchlists (paid tier)
+      responses:
+        "200":
+          description: Tenant annotations array
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/TenantAnnotation"
+        "402":
+          $ref: "#/components/responses/PaymentRequiredError"
+    post:
+      operationId: createAnnotation
+      summary: Create a tenant-isolated legal bookmark, note, or watchlist entry (paid/write tier)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateAnnotationInput"
+      responses:
+        "201":
+          description: Created tenant annotation
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TenantAnnotation"
+        "400":
+          $ref: "#/components/responses/ApiError"
+        "402":
+          $ref: "#/components/responses/PaymentRequiredError"
+
+  /annotations/{id}:
+    delete:
+      operationId: deleteAnnotation
+      summary: Delete a tenant-isolated annotation by UUID (paid/write tier)
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: Annotation deleted
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DeleteAnnotationResponse"
+        "402":
+          $ref: "#/components/responses/PaymentRequiredError"
+        "404":
+          $ref: "#/components/responses/ApiError"
+
 components:
   securitySchemes:
     BearerAuth:
       type: http
       scheme: bearer
-      bearerFormat: dos_sk_...
-      description: DOS.AI commercial API key issued at https://law.dos.ai
+      bearerFormat: dos_sk_... or DOS.Me SSO JWT
+      description: DOS.AI commercial API key (dos_sk_...) or org-verified DOS.Me SSO JWT issued at https://law.dos.ai
 
   responses:
     ApiError:
-      description: Canonical DOS Legal API error response
+      description: Canonical DOS Legal API or Gateway error response
+      headers:
+        X-Request-Id:
+          description: Server request trace identifier
+          schema:
+            type: string
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/LawApiError"
+    PaymentRequiredError:
+      description: Paid tier entitlement or wallet balance required (402)
+      headers:
+        X-Request-Id:
+          schema:
+            type: string
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/LawApiError"
+    RateLimitError:
+      description: Per-minute or Free-tier daily rate limit exceeded (429)
+      headers:
+        X-Request-Id:
+          schema:
+            type: string
+        Retry-After:
+          description: Seconds until caller should retry
+          schema:
+            type: integer
+        X-RateLimit-Limit:
+          schema:
+            type: integer
+        X-RateLimit-Remaining:
+          schema:
+            type: integer
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/LawApiError"
+    ServiceUnavailableError:
+      description: Gateway or upstream billing/legal service temporarily unavailable (503)
+      headers:
+        X-Request-Id:
+          schema:
+            type: string
       content:
         application/json:
           schema:
@@ -337,8 +467,13 @@ components:
           type: object
           required: [code, message]
           properties:
+            type:
+              type: string
+              description: Gateway error category (e.g. invalid_request_error, permission_error, insufficient_quota, rate_limit_error, server_error)
             code:
-              $ref: "#/components/schemas/LawErrorCode"
+              oneOf:
+                - $ref: "#/components/schemas/LawErrorCode"
+                - type: string
             message:
               type: string
             request_id:
@@ -832,10 +967,14 @@ components:
 
     CheckObligationsRequest:
       type: object
-      required: [entity_profile, period_ym]
+      required: [period_ym]
+      description: Supply either an inline entity_profile or a saved tenant entity_profile_id (UUID).
       properties:
         entity_profile:
           $ref: "#/components/schemas/EntityProfile"
+        entity_profile_id:
+          type: string
+          format: uuid
         period_ym:
           type: string
           pattern: "^[0-9]{4}-(0[1-9]|1[0-2])$"
@@ -974,11 +1113,106 @@ components:
                 format: uuid
               webhook_url_host:
                 type: string
+              active:
+                type: boolean
               created_at:
                 type: string
                 format: date-time
 
     DeleteWatchSubscriptionResponse:
+      type: object
+      required: [deleted]
+      properties:
+        deleted:
+          type: boolean
+
+    FeedbackSubmissionInput:
+      type: object
+      required: [category, summary]
+      additionalProperties: false
+      properties:
+        category:
+          type: string
+          enum: [text_error, effectiveness_status, missing_document, legal_qa_case]
+        node_uri:
+          type: string
+        doc_number:
+          type: string
+          minLength: 2
+          maxLength: 120
+        as_of_date:
+          type: string
+          format: date
+        summary:
+          type: string
+          minLength: 10
+          maxLength: 2000
+        official_reference_url:
+          type: string
+        practitioner_role:
+          type: string
+          enum: [accountant, lawyer, hr_specialist, business_owner, researcher, other]
+          default: other
+
+    FeedbackSubmissionReceipt:
+      type: object
+      required: [ticketId, status, submittedAt, category, sanitizedTarget, previewMode]
+      properties:
+        ticketId:
+          type: string
+          format: uuid
+        status:
+          const: queued_for_review
+        submittedAt:
+          type: string
+          format: date-time
+        category:
+          type: string
+          enum: [text_error, effectiveness_status, missing_document, legal_qa_case]
+        sanitizedTarget:
+          type: string
+        previewMode:
+          const: false
+
+    CreateAnnotationInput:
+      type: object
+      required: [kind, node_uri, title]
+      additionalProperties: false
+      properties:
+        kind:
+          type: string
+          enum: [bookmark, note, watchlist]
+        node_uri:
+          type: string
+        title:
+          type: string
+          minLength: 1
+          maxLength: 240
+        note_body:
+          type: string
+          maxLength: 4000
+
+    TenantAnnotation:
+      type: object
+      required: [id, kind, nodeUri, title, updatedAt]
+      properties:
+        id:
+          type: string
+          format: uuid
+        kind:
+          type: string
+          enum: [bookmark, note, watchlist]
+        nodeUri:
+          type: string
+        title:
+          type: string
+        noteBody:
+          type: string
+        updatedAt:
+          type: string
+          format: date-time
+
+    DeleteAnnotationResponse:
       type: object
       required: [deleted]
       properties:

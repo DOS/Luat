@@ -12,13 +12,44 @@ Authorization: Bearer dos_sk_<your_key>
 - **Tenant Binding:** Your `tenant_org_id` is always derived server-side from the verified API key / `DOS.Me` gateway claim. Never pass `tenant_org_id` in request bodies.
 - **Secret Hygiene:** Never log, print, or commit `dos_sk_...` keys or webhook signing secrets in source control, tickets, or documentation.
 
-## 2. Web Portal SSO (`DOS.Me`)
+## 2. Web Portal SSO (`DOS.Me`) & Organization Scope
 
-`https://luat.app` uses `DOS.Me` SSO for authenticated practitioner features (tenant-isolated bookmarks, private notes, watchlists, and embeddable views inside `An Nhan` and `Ludy`). Public search works anonymously on the Free tier without exposing any tenant-private data.
+- `https://luat.app` uses `DOS.Me` SSO for authenticated practitioner features (tenant-isolated bookmarks, private notes, watchlists, and embeddable views inside `An Nhan` and `Ludy`). Public search works anonymously on the Free tier without exposing any tenant-private data.
+- `https://law.dos.ai` accepts **both** `DOS.AI` API keys (`dos_sk_...`) and `DOS.Me` SSO JWTs (verified against active organization membership via `active_org_id`). Callers with a read-only organization viewer role receive `403 organization_write_forbidden` on mutating endpoints (`POST /v1/watch/subscriptions`, `DELETE /v1/watch/subscriptions/{id}`, `POST /v1/feedback`, `POST /v1/annotations`, `DELETE /v1/annotations/{id}`, or MCP `subscribe_changes`).
+
+## 3. Commercial Tiers, Rate Limits & Gateway Error Handling
+
+`https://law.dos.ai` enforces four commercial entitlement tiers (`free`, `usage_based_cloud`, `enterprise`, `private_deployment`) and exposes a dynamic host-matched OpenAPI 3.1.0 document at `GET /openapi.json`:
+
+| Capability | Free Tier | Usage-Based Cloud / Enterprise / Private |
+|---|---|---|
+| **10 Read-Only REST v1 Routes** (`/v1/laws/*`, `/v1/wiki/*`, `/v1/citations/verify`) | Allowed (subject to RPM & daily caps) | Allowed (metered / contracted) |
+| **9 Read-Only MCP Tools** (`search_laws` through `verify_citation`) | Allowed (single-call; multi-tool batches require upgrade) | Allowed (JSON-RPC batch cap: `20` requests) |
+| **Paid / Tenant REST Routes** (`/v1/compliance/obligations`, `/v1/watch/subscriptions*`, `/v1/feedback`, `/v1/annotations*`) | `402 Payment Required` (`tier_entitlement_required`) | Allowed (write routes require non-viewer org role) |
+| **Paid / Tenant MCP Tools** (`check_obligations`, `subscribe_changes`) | `402 Payment Required` (`tier_entitlement_required`) | Allowed |
+
+### Gateway Error Format & Retry Headers
+
+Commercial gateway errors use a structured JSON envelope and standard trace/backoff headers:
+
+```json
+{
+  "error": {
+    "type": "rate_limit_error",
+    "code": "rate_limit_exceeded",
+    "message": "Law API tier rate limit exceeded. Please retry after reset."
+  }
+}
+```
+
+- **`402 Payment Required`** (`type: "insufficient_quota"`, codes `tier_entitlement_required`, `free_tier_disabled`, `free_tier_batch_requires_upgrade`): upgrade or top up credits at `https://app.dos.ai/billing`.
+- **`429 Too Many Requests`** (`type: "rate_limit_error"`, codes `rate_limit_exceeded`, `free_daily_limit_exceeded`): inspect `Retry-After` (seconds), `X-RateLimit-Limit`, and `X-RateLimit-Remaining` headers before retrying.
+- **`503 Service Unavailable`** (`type: "server_error"`, e.g. `law_proxy_unconfigured`, `law_billing_unavailable`): temporary infrastructure or billing unavailability; retry with exponential backoff.
+- **`X-Request-Id`**: always inspect and include this response header when reporting issues. Both `@dos/law-sdk` (`DosLawApiError.requestId`, `.errorType`, `.retryAfterSeconds`) and `dos-law-sdk` (`DosLawApiError.request_id`, `.error_type`, `.retry_after_seconds`) parse these fields automatically.
 
 ---
 
-## 3. Legal Watch Webhook Verification (HMAC-SHA256)
+## 4. Legal Watch Webhook Verification (HMAC-SHA256)
 
 When you register a Legal Watch subscription via `subscribe_changes` (MCP) or `POST /v1/watch/subscriptions` (REST):
 
