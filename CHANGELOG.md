@@ -13,6 +13,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Added bounded automatic retry with `Retry-After` and exponential backoff on HTTP `429`/`503` for read-only/idempotent REST and MCP operations across both `@dos/law-sdk` and `dos-law-sdk` (never auto-retrying mutating writes or exceeding configured max retry delay) (#24, #28).
 - Added zero-dependency AI Agent tool adapters (`getLawToolDefinitions` / `get_law_tool_definitions`, `toOpenAiTools` / `to_openai_tools`, `toAnthropicTools` / `to_anthropic_tools`, `toGeminiTools` / `to_gemini_tools`, `createLawToolExecutor` / `execute_law_tool`, and `createLawToolMap`) across both SDKs with cross-SDK conformance parity against `mcp/tools.json` (#25, #29).
 - Added AI client connector templates and guides under `connectors/` and `mcp/configs/` for Claude Code, Gemini CLI, OpenAI Codex CLI, VS Code Copilot, and ChatGPT Custom GPT Actions (`connectors/chatgpt/openapi-custom-gpt.json`, 9 read-only operations), clearly separating hosted web Remote MCP (`https://law.dos.ai/mcp`) from local CLI/IDE templates (#26).
+- Added Vietnamese entry documentation (`README.vi.md`, `docs/vi/quickstart.md`, `connectors/README.vi.md`) with full diacritics and top-of-page language switch links across `README.md`, `docs/quickstart.md`, and `connectors/README.md` (#34).
 
 ## [0.1.0] - 2026-12-11
 

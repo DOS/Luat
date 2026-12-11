@@ -1,5 +1,7 @@
 # AI Client Connectors (`law.dos.ai`)
 
+> **Language / Ngôn ngữ:** English | [Tiếng Việt](./README.vi.md)
+
 Connect **[law.dos.ai](https://law.dos.ai)** (Vietnamese bitemporal legal intelligence, `MCP 2025-03-26` + OpenAPI v1) to mainstream AI chat apps, local coding CLIs/IDEs, Custom GPTs, and agent frameworks.
 
 > **Mainstream Web Users (Claude.ai Web/Mobile & ChatGPT Connectors):** You do **not** need to clone GitHub or install any local code. Simply connect directly to the hosted Remote MCP URL `https://law.dos.ai/mcp` (currently using a `dos_sk_...` Bearer token; 1-click `DOS.Me` OAuth 2.1 sign-in is managed server-side on `law.dos.ai`).
