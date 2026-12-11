@@ -1,5 +1,7 @@
 # Quickstart Guide
 
+> **Language / Ngôn ngữ:** English | [Tiếng Việt](./vi/quickstart.md)
+
 ## 1. Free Web Portal for Humans (`Luat.app`)
 
 Visit **[https://luat.app](https://luat.app)** to search Vietnamese normative legal documents for free, browse structured articles, inspect amendment/repeal timelines, compare versions side by side, and submit practitioner feedback.

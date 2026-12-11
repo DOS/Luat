@@ -1,0 +1,107 @@
+# Hướng dẫn bắt đầu nhanh
+
+> **Ngôn ngữ / Language:** Tiếng Việt | [English](../quickstart.md)
+
+## 1. Cổng tra cứu web miễn phí cho người dùng (`Luat.app`)
+
+Truy cập **[https://luat.app](https://luat.app)** để tra cứu miễn phí văn bản quy phạm pháp luật Việt Nam, duyệt cấu trúc điều khoản, xem dòng thời gian sửa đổi/bãi bỏ, so sánh các phiên bản song song và gửi phản hồi thực tiễn.
+
+Đăng nhập bằng **DOS.Me SSO** để mở khóa tính năng đánh dấu trang tách biệt theo tenant, ghi chú riêng cho từng điều khoản và cảnh báo theo dõi thay đổi pháp luật (Legal Watch).
+
+---
+
+## 2. Nền tảng Developer API & MCP (`law.dos.ai`)
+
+> **Người dùng Claude.ai Web/Mobile & ChatGPT Connector:** Bạn có thể kết nối trực tiếp tới `https://law.dos.ai/mcp` mà **không cần** cài đặt mã nguồn từ GitHub; đăng nhập 1-click **DOS.Me OAuth** được vận hành phía server bởi `law.dos.ai`. Repository này chỉ lưu trữ cấu hình CLI/IDE cục bộ, tệp OpenAPI cho Custom GPT Action và các SDK (xem [`../../connectors/README.vi.md`](../../connectors/README.vi.md)).
+
+### Lấy API Key (`dos_sk_...`)
+
+1. Đăng nhập vào **[https://law.dos.ai](https://law.dos.ai)** bằng tài khoản `DOS.Me`.
+2. Mở **Developer Settings -> API Keys** và tạo một API key theo phạm vi sử dụng (`dos_sk_...`).
+3. Xuất biến môi trường trong shell của bạn (không bao giờ commit khóa thật lên Git):
+
+```bash
+export DOS_API_KEY="dos_sk_..."
+```
+
+### Gọi REST API lần đầu (`curl`)
+
+```bash
+curl -sS -X POST "https://law.dos.ai/v1/laws/search" \
+  -H "Authorization: Bearer ${DOS_API_KEY}" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "query": "hóa đơn điện tử khởi tạo từ máy tính tiền",
+    "domains": ["tax", "e-invoices"],
+    "as_of_date": "2026-01-01",
+    "min_tier": "silver",
+    "limit": 5
+  }'
+```
+
+### Kiểm tra hiệu lực tại một thời điểm (`POST /v1/laws/effectiveness`)
+
+```bash
+curl -sS -X POST "https://law.dos.ai/v1/laws/effectiveness" \
+  -H "Authorization: Bearer ${DOS_API_KEY}" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "doc_uri_or_node_uri": "vn/nd/2020/123-nd-cp/art-10/cl-2",
+    "as_of_date": "2025-12-31"
+  }'
+```
+
+### TypeScript (`@dos/law-sdk`)
+
+```ts
+import { DosLawClient, DosLawMcpClient } from "@dos/law-sdk";
+
+// REST v1
+const rest = new DosLawClient({ apiKey: process.env.DOS_API_KEY! });
+const pack = await rest.searchLaws({
+  query: "thời điểm lập hóa đơn điện tử",
+  as_of_date: "2025-12-31",
+});
+
+// Streamable HTTP MCP (2025-03-26)
+const mcp = new DosLawMcpClient({ apiKey: process.env.DOS_API_KEY! });
+const tools = await mcp.listTools();
+```
+
+### Python (`dos-law-sdk`)
+
+```python
+import os
+from dos_law_sdk import DosLawClient, DosLawMcpClient
+
+# REST v1
+rest = DosLawClient(api_key=os.environ["DOS_API_KEY"])
+pack = rest.search_laws(
+    query="thời điểm lập hóa đơn điện tử",
+    as_of_date="2025-12-31",
+)
+
+# Streamable HTTP MCP (2025-03-26)
+mcp = DosLawMcpClient(api_key=os.environ["DOS_API_KEY"])
+tools = mcp.list_tools()
+```
+
+### Kiểm tra REST, MCP & Webhook cục bộ bằng một lệnh (`dos-law-check`)
+
+Công cụ dòng lệnh `dos-law-check` (thuộc `@dos/law-sdk`) hiện hỗ trợ `rest-check`, `mcp-check`, `uri-check`, `webhook-sign`, `webhook-verify` và `webhook-send`:
+
+```bash
+DOS_API_KEY="dos_sk_..." npx --package @dos/law-sdk dos-law-check rest-check
+DOS_API_KEY="dos_sk_..." npx --package @dos/law-sdk dos-law-check mcp-check
+DOS_LEGAL_WEBHOOK_SECRET="whsec_..." npx --package @dos/law-sdk dos-law-check webhook-send --url http://127.0.0.1:8787
+```
+
+### Bước tiếp theo
+- [Bộ kết nối AI Client & cấu hình CLI/IDE (`connectors/README.vi.md`)](../../connectors/README.vi.md)
+- [Hướng dẫn tích hợp AI Agent & Framework (Vercel AI SDK, OpenAI Agents, LangChain, MCP Clients)](../integrations/README.md)
+- [Mẫu prompt chống bịa đặt trích dẫn (Anti-Hallucination Citation Prompt Patterns)](../integrations/citation-prompt-patterns.md)
+- [Ví dụ TypeScript & Python chạy trực tiếp](../../examples/README.md)
+- [Xác thực & Kiểm tra chữ ký Webhook](../authentication.md)
+- [Tài liệu tham chiếu 11 công cụ MCP (`MCP 2025-03-26`)](../mcp-tools.md)
+- [Đặc tả OpenAPI v1](../openapi-v1.yaml)
+- [Đặc tả Canonical URI & EvidencePack](../../specs/canonical-uri.md)
