@@ -82,6 +82,13 @@ mcp = DosLawMcpClient(api_key=os.environ["DOS_API_KEY"])
 tools = mcp.list_tools()
 ```
 
+### Verify MCP & Local Webhooks in One Command (`dos-law-check`)
+
+```bash
+DOS_API_KEY="dos_sk_..." npx --package @dos/law-sdk dos-law-check mcp-check
+DOS_LEGAL_WEBHOOK_SECRET="whsec_..." npx --package @dos/law-sdk dos-law-check webhook-send --url http://127.0.0.1:8787
+```
+
 ### Next Steps
 - [AI Agent & Framework Integration Guides (Vercel AI SDK, OpenAI Agents, LangChain, MCP Clients)](./integrations/README.md)
 - [Anti-Hallucination Citation Prompt Patterns](./integrations/citation-prompt-patterns.md)

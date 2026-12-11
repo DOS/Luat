@@ -13,5 +13,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Public OpenAPI 3.1.0 specification (`docs/openapi-v1.yaml`), quickstart, authentication & HMAC-SHA256 webhook verification docs (#1, #7).
 - Zero-runtime-dependency TypeScript (`@dos/law-sdk`) and Python (`dos-law-sdk`) SDKs with REST v1, Streamable HTTP MCP client, Canonical URI helpers, and constant-time HMAC-SHA256 webhook signature verification (#1, #7).
 - Runnable TypeScript & Python examples (`examples/`) and cross-SDK TS ↔ Python conformance suite (`scripts/run-conformance.mjs`) with golden UTF-8 Vietnamese HMAC vectors (#8, #11).
-- Packaging readiness for npm (`@dos/law-sdk`) and PyPI (`dos-law-sdk`), `SECURITY.md`, CI dry-run packaging checks, and tag-gated `.github/workflows/release.yml` (#9).
+- Packaging readiness for npm (`@dos/law-sdk`) and PyPI (`dos-law-sdk`), `SECURITY.md`, CI dry-run packaging checks, and tag-gated `.github/workflows/release.yml` (#9, #12).
+- Practical AI Agent integration guides (`docs/integrations/`: Claude Desktop, Cursor, Antigravity, DOSClaw, Vercel AI SDK, OpenAI Agents SDK, LangChain/LangGraph, and Vietnamese/English anti-hallucination citation prompts) (#10, #13).
+- Exact REST v1 route synchronization with `apps/luat-api` (`GET /v1/laws/article`, `GET /v1/laws/as-of`, `POST /v1/laws/compare`, `POST /v1/laws/related`, `POST /v1/laws/recent-changes`, `POST /v1/wiki/topics`, `GET/DELETE /v1/watch/subscriptions`) and full `MCP 2025-03-26` `notifications/initialized` (HTTP 202) handshake + `ping()` across both TS and Python SDKs (#4, #16).
+- Full TypeScript webhook receiver loopback E2E tests (including retry recovery on transient handler failure) and 11-tool Streamable HTTP MCP mock server E2E verification across both SDKs (#14, #17).
+- Thin zero-dependency `dos-law-check` developer CLI (`mcp-check`, `uri-check`, `webhook-sign`, `webhook-verify`, `webhook-send`) inside `@dos/law-sdk` (#15).
 - CC-PO repository configuration (`docs/product-owner-config.md`) (#2).
