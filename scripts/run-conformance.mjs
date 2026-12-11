@@ -1,11 +1,24 @@
 #!/usr/bin/env node
 import { spawn, spawnSync } from "node:child_process";
-import { readFileSync } from "node:fs";
+import {
+  copyFileSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { createServer } from "node:http";
+import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const ROOT = resolve(fileURLToPath(new URL("..", import.meta.url)));
+
+const {
+  runRenderScoreboard,
+  validateBenchmarkReport,
+} = await import(join(ROOT, "scripts/render-scoreboard.mjs"));
 
 const {
   assertValidWebhookSignature,
@@ -748,6 +761,221 @@ print(json.dumps(out))`,
       JSON.stringify(pyDefs) === JSON.stringify(expected),
       "Python get_law_tool_definitions() diverged from mcp/tools.json"
     );
+  }
+}
+
+// 8. Benchmark Scoreboard Renderer & Synthetic Fixture Conformance
+{
+  const schema = readJson("specs/benchmark-report.schema.json");
+  const validFixtureRaw = readFileSync(
+    join(ROOT, "tests/conformance/fixtures/benchmark-report.valid.json"),
+    "utf8"
+  );
+  const synthFixtureRaw = readFileSync(
+    join(ROOT, "tests/conformance/fixtures/benchmark-report.synthetic.json"),
+    "utf8"
+  );
+  const validFixture = JSON.parse(validFixtureRaw);
+  const synthFixture = JSON.parse(synthFixtureRaw);
+
+  assert(
+    validateBenchmarkReport(validFixture, {
+      schema,
+      rawText: validFixtureRaw,
+      sourceName: "benchmark-report.valid.json",
+    }).length === 0,
+    "benchmark-report.valid.json failed strict scoreboard validation"
+  );
+  assert(
+    validateBenchmarkReport(synthFixture, {
+      schema,
+      rawText: synthFixtureRaw,
+      sourceName: "benchmark-report.synthetic.json",
+    }).length === 0,
+    "benchmark-report.synthetic.json failed strict scoreboard validation"
+  );
+
+  // Negative schema & sanitization checks
+  const unsanitized = structuredClone(synthFixture);
+  unsanitized.sanitized_for_public_release = false;
+  assert(
+    validateBenchmarkReport(unsanitized, { schema }).length > 0,
+    "Renderer must reject sanitized_for_public_release: false"
+  );
+
+  const wrongVersion = structuredClone(synthFixture);
+  wrongVersion.schema_version = "2.0.0";
+  assert(
+    validateBenchmarkReport(wrongVersion, { schema }).length > 0,
+    "Renderer must reject wrong schema_version"
+  );
+
+  const missingAxis = structuredClone(synthFixture);
+  missingAxis.axes = missingAxis.axes.slice(0, 7);
+  assert(
+    validateBenchmarkReport(missingAxis, { schema }).length > 0,
+    "Renderer must reject reports with fewer than 8 axes"
+  );
+
+  const duplicateAxis = structuredClone(synthFixture);
+  duplicateAxis.axes[1] = structuredClone(duplicateAxis.axes[0]);
+  assert(
+    validateBenchmarkReport(duplicateAxis, { schema }).length > 0,
+    "Renderer must reject reports with duplicate axes"
+  );
+
+  const extraProp = structuredClone(synthFixture);
+  extraProp.unexpected_field = true;
+  assert(
+    validateBenchmarkReport(extraProp, { schema }).length > 0,
+    "Renderer must reject unexpected root properties"
+  );
+
+  assert(
+    validateBenchmarkReport(synthFixture, {
+      schema,
+      rawText: synthFixtureRaw.replace(
+        "synthetic-scoreboard-test-fixture",
+        "dos_sk_1234567890abcdefghij"
+      ),
+    }).length > 0,
+    "Renderer must reject reports containing real-looking dos_sk_ keys"
+  );
+
+  // Repo state: zero reports committed -> Pending row preserved and --check passes
+  const repoCheck = spawnSync(
+    process.execPath,
+    [join(ROOT, "scripts/render-scoreboard.mjs"), "--check"],
+    { cwd: ROOT, encoding: "utf8" }
+  );
+  assert(
+    repoCheck.status === 0,
+    `Repo scoreboard --check failed: ${repoCheck.stderr || repoCheck.stdout}`
+  );
+
+  // Isolated temp dir test: render from synthetic + valid fixtures and verify --check behavior
+  const tmpDir = mkdtempSync(join(tmpdir(), "luat-scoreboard-test-"));
+  try {
+    const tmpBenchDir = join(tmpDir, "benchmarks");
+    const tmpReportsDir = join(tmpBenchDir, "scoreboards/reports");
+    const tmpReadmePath = join(tmpBenchDir, "README.md");
+    mkdirSync(tmpReportsDir, { recursive: true });
+    copyFileSync(join(ROOT, "benchmarks/README.md"), tmpReadmePath);
+
+    // 8a. Empty reports dir keeps Pending Wave 1 Stream 4 row and --check passes
+    const emptyRes = runRenderScoreboard({
+      check: true,
+      reportsDir: tmpReportsDir,
+      readmePath: tmpReadmePath,
+      requireReportsDir: true,
+    });
+    assert(
+      emptyRes.reportCount === 0 &&
+        emptyRes.tableMarkdown.includes("*Pending Wave 1 Stream 4*"),
+      "Empty reports dir must retain Pending Wave 1 Stream 4 row"
+    );
+
+    // 8b. Adding synthetic + valid reports causes --check to fail until regenerated
+    copyFileSync(
+      join(ROOT, "tests/conformance/fixtures/benchmark-report.synthetic.json"),
+      join(tmpReportsDir, "2026-12-20-v0.1.0-synthetic.json")
+    );
+    copyFileSync(
+      join(ROOT, "tests/conformance/fixtures/benchmark-report.valid.json"),
+      join(tmpReportsDir, "2026-12-10-v1.0.0.json")
+    );
+
+    let threwOutOfDate = false;
+    try {
+      runRenderScoreboard({
+        check: true,
+        reportsDir: tmpReportsDir,
+        readmePath: tmpReadmePath,
+        requireReportsDir: true,
+      });
+    } catch {
+      threwOutOfDate = true;
+    }
+    assert(
+      threwOutOfDate,
+      "Scoreboard --check must fail when README is out of date with reports"
+    );
+
+    // 8c. Regenerate README and verify rendered rows + post-update --check passes
+    const renderRes = runRenderScoreboard({
+      check: false,
+      reportsDir: tmpReportsDir,
+      readmePath: tmpReadmePath,
+      requireReportsDir: true,
+    });
+    assert(
+      renderRes.changed === true && renderRes.reportCount === 2,
+      `Expected changed=true and reportCount=2, got ${JSON.stringify(renderRes)}`
+    );
+
+    const renderedReadme = readFileSync(tmpReadmePath, "utf8");
+    const expectedSynthRow =
+      "| 2026-12-20 | `v0.1.0-synthetic` | 99.4% | 245ms | 98.5% | 97.5% | 100.0% | [`2026-12-20-v0.1.0-synthetic.json`](./scoreboards/reports/2026-12-20-v0.1.0-synthetic.json) |";
+    const expectedValidRow =
+      "| 2026-12-10 | `v1.0.0` | N/A | 280.5ms | 98.0% | 97.0% | 100.0% | [`2026-12-10-v1.0.0.json`](./scoreboards/reports/2026-12-10-v1.0.0.json) |";
+
+    assert(
+      renderedReadme.includes(expectedSynthRow),
+      `Synthetic fixture did not render expected row.\nExpected: ${expectedSynthRow}\nGot:\n${renderedReadme}`
+    );
+    assert(
+      renderedReadme.includes(expectedValidRow),
+      `Valid fixture did not render expected row.\nExpected: ${expectedValidRow}\nGot:\n${renderedReadme}`
+    );
+    assert(
+      renderedReadme.indexOf(expectedSynthRow) <
+        renderedReadme.indexOf(expectedValidRow),
+      "Newer benchmark report (2026-12-20) must be ordered before older report (2026-12-10)"
+    );
+    assert(
+      !renderedReadme.includes("*Pending Wave 1 Stream 4*"),
+      "Pending row must be replaced when at least one report exists"
+    );
+    assert(
+      renderedReadme.includes("## 3. Production Rollout Quality Gates"),
+      "Content outside scoreboard markers must remain intact"
+    );
+
+    const postCheck = runRenderScoreboard({
+      check: true,
+      reportsDir: tmpReportsDir,
+      readmePath: tmpReadmePath,
+      requireReportsDir: true,
+    });
+    assert(
+      postCheck.reportCount === 2,
+      "Post-render --check must pass with 2 reports"
+    );
+
+    // 8d. Invalid report file in reports dir must fail CLI check
+    writeFileSync(
+      join(tmpReportsDir, "bad-report.json"),
+      JSON.stringify({ ...synthFixture, sanitized_for_public_release: false }),
+      "utf8"
+    );
+    const badCli = spawnSync(
+      process.execPath,
+      [
+        join(ROOT, "scripts/render-scoreboard.mjs"),
+        "--check",
+        "--reports-dir",
+        tmpReportsDir,
+        "--readme",
+        tmpReadmePath,
+      ],
+      { cwd: ROOT, encoding: "utf8" }
+    );
+    assert(
+      badCli.status !== 0,
+      "CLI --check must exit non-zero when an invalid report is present"
+    );
+  } finally {
+    rmSync(tmpDir, { recursive: true, force: true });
   }
 }
 

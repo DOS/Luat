@@ -2,10 +2,19 @@
 
 > **JSON Schema:** [`../../specs/benchmark-report.schema.json`](../../specs/benchmark-report.schema.json) (`schema_version: "1.0.0"`, synced with `packages/luat-eval` `PublicBenchmarkReportSchema`).
 
-Sanitized, versioned benchmark runs from Wave 1 Stream 4 (`packages/luat-eval`) will be published in this directory using the naming convention:
+Sanitized, versioned benchmark runs from Wave 1 Stream 4 (`packages/luat-eval`) will be published under [`reports/`](./reports/) using the naming convention:
 
-- `YYYY-MM-DD-<suite-version>.json` — Machine-readable report conforming strictly to `specs/benchmark-report.schema.json` (`sanitized_for_public_release: true`; zero secrets, internal URLs, tenant IDs, or raw corpus dumps).
-- `YYYY-MM-DD-<suite-version>.md` — Human-readable Markdown scoreboard with axis-by-axis comparisons.
+- `reports/YYYY-MM-DD-<suite-version>.json` — Machine-readable report conforming strictly to `specs/benchmark-report.schema.json` (`sanitized_for_public_release: true`; zero secrets, internal URLs, tenant IDs, or raw corpus dumps).
+- `YYYY-MM-DD-<suite-version>.md` (or `reports/YYYY-MM-DD-<suite-version>.md`) — Optional human-readable Markdown scoreboard with axis-by-axis comparisons.
+
+## Publishing a Scoreboard Report
+
+Once a sanitized JSON report is placed under `benchmarks/scoreboards/reports/*.json`, validate it and regenerate [`../README.md`](../README.md) in one step:
+
+```bash
+node scripts/render-scoreboard.mjs
+node scripts/render-scoreboard.mjs --check
+```
 
 ## Canonical JSON Report Shape (`1.0.0`)
 

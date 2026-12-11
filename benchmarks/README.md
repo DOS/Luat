@@ -49,6 +49,8 @@ No capability is promoted to Production without clearing hard automated gates:
 
 ## 4. Published Scoreboard
 
+<!-- BEGIN:PUBLISHED_SCOREBOARD -->
 | Run Date | Suite Version | Parse Integrity | Search p95 | Citation Existence | Point-in-Time Validity | Fabricated Abstention | Report |
 |---|---|---:|---:|---:|---:|---:|---|
 | *Pending Wave 1 Stream 4* | `v0.1.0` | TBD | TBD | TBD | TBD | TBD | [`scoreboards/`](./scoreboards/README.md) |
+<!-- END:PUBLISHED_SCOREBOARD -->

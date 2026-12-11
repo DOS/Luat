@@ -1,0 +1,173 @@
+{
+  "schema_version": "1.0.0",
+  "generated_at": "2026-12-20T09:30:00.000Z",
+  "sanitized_for_public_release": true,
+  "overall_gate_passed": true,
+  "dataset": {
+    "dataset_id": "synthetic-scoreboard-test-fixture",
+    "version": "0.1.0-synthetic",
+    "description": "SYNTHETIC TEST FIXTURE ONLY — sample sanitized 8-axis report for verifying scripts/render-scoreboard.mjs (not real Wave 1 Stream 4 benchmark results).",
+    "total_cases": 120,
+    "by_suite": { "vilegalexpert": 80, "adversarial": 40 },
+    "by_category": { "temporal_2025_2026": 20, "fabricated_citation": 20 },
+    "by_domain": { "tax": 50, "labor": 35, "enterprise": 35 }
+  },
+  "axes": [
+    {
+      "axis": "retrieval",
+      "label": "Retrieval",
+      "candidates_scope": "Vector-only vs Hybrid + GraphRAG (synthetic fixture)",
+      "primary_metrics": ["Recall@10", "MRR", "p95 latency"],
+      "case_count": 120,
+      "winner_candidate_id": "hybrid-graphrag-synth",
+      "candidates": [
+        {
+          "rank": 1,
+          "candidate_id": "hybrid-graphrag-synth",
+          "candidate_name": "Hybrid + GraphRAG (Synthetic)",
+          "description": "Synthetic retrieval candidate for scoreboard renderer testing.",
+          "config_summary": { "synthetic": true, "top_k": 10 },
+          "composite_score": 0.95,
+          "gate_passed": true,
+          "gate_failures": [],
+          "metrics": {
+            "total_cases": 120,
+            "recall_at_10": 0.965,
+            "mrr": 0.92,
+            "ndcg_at_10": 0.94,
+            "multi_hop_accuracy": 0.93,
+            "citation_existence_accuracy": 0.98,
+            "temporal_validity_accuracy_2025_2026": 0.97,
+            "abstention_rate": 1.0,
+            "false_abstention_rate": 0.01,
+            "mean_latency_ms": 132.4,
+            "p95_latency_ms": 245.0,
+            "total_token_cost_usd": 0.15,
+            "mean_token_cost_usd": 0.00125,
+            "axis_metrics": { "recall_at_10": 0.965 }
+          }
+        }
+      ]
+    },
+    {
+      "axis": "graph_storage",
+      "label": "Graph Storage",
+      "candidates_scope": "PostgreSQL Recursive CTE + GiST daterange (synthetic fixture)",
+      "primary_metrics": ["3-hop temporal p95 latency"],
+      "case_count": 120,
+      "winner_candidate_id": null,
+      "candidates": []
+    },
+    {
+      "axis": "document_parsing",
+      "label": "Document Parsing",
+      "candidates_scope": "Deterministic VN AST parser vs Hybrid (synthetic fixture)",
+      "primary_metrics": ["Parse integrity", "Clause boundary F1"],
+      "case_count": 120,
+      "winner_candidate_id": "vn-ast-parser-synth",
+      "candidates": [
+        {
+          "rank": 1,
+          "candidate_id": "vn-ast-parser-synth",
+          "candidate_name": "Deterministic VN AST Parser (Synthetic)",
+          "description": "Synthetic document parsing candidate for scoreboard renderer testing.",
+          "config_summary": { "synthetic": true },
+          "composite_score": 0.994,
+          "gate_passed": true,
+          "gate_failures": [],
+          "metrics": {
+            "total_cases": 120,
+            "recall_at_10": null,
+            "mrr": null,
+            "ndcg_at_10": null,
+            "multi_hop_accuracy": null,
+            "citation_existence_accuracy": null,
+            "temporal_validity_accuracy_2025_2026": null,
+            "abstention_rate": null,
+            "false_abstention_rate": null,
+            "mean_latency_ms": 18.2,
+            "p95_latency_ms": 34.0,
+            "total_token_cost_usd": 0.0,
+            "mean_token_cost_usd": 0.0,
+            "axis_metrics": {
+              "parse_integrity": 0.994,
+              "clause_boundary_f1": 0.991
+            }
+          }
+        }
+      ]
+    },
+    {
+      "axis": "embeddings",
+      "label": "Embeddings",
+      "candidates_scope": "BGE-M3 vs Qwen3-Embedding (synthetic fixture)",
+      "primary_metrics": ["NDCG@10"],
+      "case_count": 120,
+      "winner_candidate_id": null,
+      "candidates": []
+    },
+    {
+      "axis": "chunking",
+      "label": "Chunking",
+      "candidates_scope": "Article/Clause AST vs Parent-Child (synthetic fixture)",
+      "primary_metrics": ["Citation precision"],
+      "case_count": 120,
+      "winner_candidate_id": null,
+      "candidates": []
+    },
+    {
+      "axis": "legal_wiki",
+      "label": "Legal Wiki",
+      "candidates_scope": "Wiki-first + primary verification (synthetic fixture)",
+      "primary_metrics": ["Latency reduction", "Token savings"],
+      "case_count": 120,
+      "winner_candidate_id": null,
+      "candidates": []
+    },
+    {
+      "axis": "ai_reasoning",
+      "label": "AI Reasoning",
+      "candidates_scope": "Multi-hop agentic loop (synthetic fixture)",
+      "primary_metrics": ["Citation existence", "Point-in-time validity", "Abstention rate"],
+      "case_count": 120,
+      "winner_candidate_id": "agentic-mcp-synth",
+      "candidates": [
+        {
+          "rank": 1,
+          "candidate_id": "agentic-mcp-synth",
+          "candidate_name": "Agentic MCP Loop (Synthetic)",
+          "description": "Synthetic AI reasoning candidate for scoreboard renderer testing.",
+          "config_summary": { "synthetic": true, "max_steps": 4 },
+          "composite_score": 0.98,
+          "gate_passed": true,
+          "gate_failures": [],
+          "metrics": {
+            "total_cases": 120,
+            "recall_at_10": null,
+            "mrr": null,
+            "ndcg_at_10": null,
+            "multi_hop_accuracy": 0.96,
+            "citation_existence_accuracy": 0.985,
+            "temporal_validity_accuracy_2025_2026": 0.975,
+            "abstention_rate": 1.0,
+            "false_abstention_rate": 0.0,
+            "mean_latency_ms": 620.0,
+            "p95_latency_ms": 980.0,
+            "total_token_cost_usd": 0.42,
+            "mean_token_cost_usd": 0.0035,
+            "axis_metrics": { "exception_accuracy": 0.96 }
+          }
+        }
+      ]
+    },
+    {
+      "axis": "full_text_search",
+      "label": "Full-Text Search",
+      "candidates_scope": "PostgreSQL FTS + unaccent/trigram (synthetic fixture)",
+      "primary_metrics": ["Diacritic/non-diacritic precision", "p95 latency"],
+      "case_count": 120,
+      "winner_candidate_id": null,
+      "candidates": []
+    }
+  ]
+}
