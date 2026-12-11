@@ -99,7 +99,7 @@ export class DosLawMcpClient {
     this.endpoint = options.endpoint ?? "https://law.dos.ai/mcp";
     this.protocolVersion = options.protocolVersion ?? MCP_PROTOCOL_VERSION;
     this.clientName = options.clientName ?? "@dos/law-sdk";
-    this.clientVersion = options.clientVersion ?? "0.1.0-alpha.0";
+    this.clientVersion = options.clientVersion ?? "0.1.0";
     this.timeoutMs = options.timeoutMs ?? 30_000;
     this.fetchImpl = options.fetch ?? globalThis.fetch;
   }

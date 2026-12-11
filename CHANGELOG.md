@@ -6,6 +6,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.1.0] - 2026-12-11
+
 ### Added
 - Initial public **Closed Core + Open Ecosystem (`Apache-2.0`)** repository layout fronting `https://luat.app` and `https://law.dos.ai` (#1).
 - Public specifications (`specs/`): Canonical ELI/AKN URI grammar (15 `doc_type` codes, structural depth ordering), `EvidencePack` + 12-code `LawApiError` JSON Schema, flat discriminated-union `WebhookEvent` schema, selective Legal Ontology overview, and sanitized 8-axis `PublicBenchmarkReport` JSON Schema (`1.0.0`) (#1, #3, #7).
@@ -17,5 +19,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Practical AI Agent integration guides (`docs/integrations/`: Claude Desktop, Cursor, Antigravity, DOSClaw, Vercel AI SDK, OpenAI Agents SDK, LangChain/LangGraph, and Vietnamese/English anti-hallucination citation prompts) (#10, #13).
 - Exact REST v1 route synchronization with `apps/luat-api` (`GET /v1/laws/article`, `GET /v1/laws/as-of`, `POST /v1/laws/compare`, `POST /v1/laws/related`, `POST /v1/laws/recent-changes`, `POST /v1/wiki/topics`, `GET/DELETE /v1/watch/subscriptions`) and full `MCP 2025-03-26` `notifications/initialized` (HTTP 202) handshake + `ping()` across both TS and Python SDKs (#4, #16).
 - Full TypeScript webhook receiver loopback E2E tests (including retry recovery on transient handler failure) and 11-tool Streamable HTTP MCP mock server E2E verification across both SDKs (#14, #17).
-- Thin zero-dependency `dos-law-check` developer CLI (`mcp-check`, `uri-check`, `webhook-sign`, `webhook-verify`, `webhook-send`) inside `@dos/law-sdk` (#15).
+- Thin zero-dependency `dos-law-check` developer CLI (`mcp-check`, `uri-check`, `webhook-sign`, `webhook-verify`, `webhook-send`) inside `@dos/law-sdk` (#15, #18).
 - CC-PO repository configuration (`docs/product-owner-config.md`) (#2).
+
+[Unreleased]: https://github.com/DOS/Luat/compare/v0.1.0...HEAD
+[0.1.0]: https://github.com/DOS/Luat/releases/tag/v0.1.0
