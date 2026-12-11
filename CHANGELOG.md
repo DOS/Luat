@@ -6,16 +6,18 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-11
+
 ### Added
-- Synchronized commercial `law.dos.ai` API Gateway routes (`POST /v1/feedback`, `GET/POST /v1/annotations`, `DELETE /v1/annotations/{id}`, `GET /openapi.json`), optional `entity_profile_id` on `POST /v1/compliance/obligations`, and `active` field on `WatchSubscriptionSummary` across `docs/openapi-v1.yaml`, `@dos/law-sdk`, and `dos-law-sdk` (#20).
+- Synchronized commercial `law.dos.ai` API Gateway routes (`POST /v1/feedback`, `GET/POST /v1/annotations`, `DELETE /v1/annotations/{id}`, `GET /openapi.json`), optional `entity_profile_id` on `POST /v1/compliance/obligations`, and `active` field on `WatchSubscriptionSummary` across `docs/openapi-v1.yaml`, `@dos/law-sdk`, and `dos-law-sdk` (#20, #22).
 - Enhanced `DosLawApiError` in both TypeScript and Python SDKs to parse gateway `error.type`, numeric `Retry-After` headers (`retryAfterSeconds` / `retry_after_seconds`), and `X-Request-Id` response header fallback, plus documented commercial tiers (`free`, `usage_based_cloud`, `enterprise`, `private_deployment`) and `402`/`429`/`503` handling in `docs/authentication.md` (#20, #22).
 - Added `dos-law-check rest-check` command to `@dos/law-sdk` CLI for verifying `GET /openapi.json` and running an optional authenticated `POST /v1/laws/search` smoke check with structured gateway error diagnostics (#21, #23).
 - Added bounded automatic retry with `Retry-After` and exponential backoff on HTTP `429`/`503` for read-only/idempotent REST and MCP operations across both `@dos/law-sdk` and `dos-law-sdk` (never auto-retrying mutating writes or exceeding configured max retry delay) (#24, #28).
 - Added zero-dependency AI Agent tool adapters (`getLawToolDefinitions` / `get_law_tool_definitions`, `toOpenAiTools` / `to_openai_tools`, `toAnthropicTools` / `to_anthropic_tools`, `toGeminiTools` / `to_gemini_tools`, `createLawToolExecutor` / `execute_law_tool`, and `createLawToolMap`) across both SDKs with cross-SDK conformance parity against `mcp/tools.json` (#25, #29).
-- Added AI client connector templates and guides under `connectors/` and `mcp/configs/` for Claude Code, Gemini CLI, OpenAI Codex CLI, VS Code Copilot, and ChatGPT Custom GPT Actions (`connectors/chatgpt/openapi-custom-gpt.json`, 9 read-only operations), clearly separating hosted web Remote MCP (`https://law.dos.ai/mcp`) from local CLI/IDE templates (#26).
-- Added Vietnamese entry documentation (`README.vi.md`, `docs/vi/quickstart.md`, `connectors/README.vi.md`) with full diacritics and top-of-page language switch links across `README.md`, `docs/quickstart.md`, and `connectors/README.md` (#34).
-- Added zero-dependency benchmark scoreboard renderer and validator (`scripts/render-scoreboard.mjs`) with `--check` mode wired into CI, explicit scoreboard markers in `benchmarks/README.md`, `benchmarks/scoreboards/reports/` staging directory, and synthetic conformance fixture `tests/conformance/fixtures/benchmark-report.synthetic.json` (#31).
-- Added `dos-law-check init <client> [--write <path>] [--force]` to `@dos/law-sdk` CLI with embedded byte-for-byte `mcp/configs/*` templates for all 8 local clients (`claude-desktop`, `claude-code`, `gemini-cli`, `codex-cli`, `vscode`, `cursor`, `antigravity`, `dosclaw`), overwrite protection, and non-destructive JSON server merging (#33).
+- Added AI client connector templates and guides under `connectors/` and `mcp/configs/` for Claude Code, Gemini CLI, OpenAI Codex CLI, VS Code Copilot, and ChatGPT Custom GPT Actions (`connectors/chatgpt/openapi-custom-gpt.json`, 9 read-only operations), clearly separating hosted web Remote MCP (`https://law.dos.ai/mcp`) from local CLI/IDE templates (#26, #30).
+- Added Vietnamese entry documentation (`README.vi.md`, `docs/vi/quickstart.md`, `connectors/README.vi.md`) with full diacritics and top-of-page language switch links across `README.md`, `docs/quickstart.md`, and `connectors/README.md` (#34, #36).
+- Added zero-dependency benchmark scoreboard renderer and validator (`scripts/render-scoreboard.mjs`) with `--check` mode wired into CI, explicit scoreboard markers in `benchmarks/README.md`, `benchmarks/scoreboards/reports/` staging directory, and synthetic conformance fixture `tests/conformance/fixtures/benchmark-report.synthetic.json` (#31, #37).
+- Added `dos-law-check init <client> [--write <path>] [--force]` to `@dos/law-sdk` CLI with embedded byte-for-byte `mcp/configs/*` templates for all 8 local clients (`claude-desktop`, `claude-code`, `gemini-cli`, `codex-cli`, `vscode`, `cursor`, `antigravity`, `dosclaw`), overwrite protection, and non-destructive JSON server merging (#33, #38).
 
 ## [0.1.0] - 2026-12-11
 
@@ -33,5 +35,6 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Thin zero-dependency `dos-law-check` developer CLI (`mcp-check`, `uri-check`, `webhook-sign`, `webhook-verify`, `webhook-send`) inside `@dos/law-sdk` (#15, #18).
 - CC-PO repository configuration (`docs/product-owner-config.md`) (#2).
 
-[Unreleased]: https://github.com/DOS/Luat/compare/v0.1.0...HEAD
+[Unreleased]: https://github.com/DOS/Luat/compare/v0.2.0...HEAD
+[0.2.0]: https://github.com/DOS/Luat/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/DOS/Luat/releases/tag/v0.1.0
