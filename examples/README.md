@@ -17,6 +17,9 @@ cd sdks/typescript && pnpm install && pnpm run build && cd ../..
 | [`search-and-effectiveness.ts`](./typescript/search-and-effectiveness.ts) | REST v1 search, point-in-time effectiveness (`2025-12-31` vs `2026-07-01`), citation verification, and compliance obligations | `DOS_API_KEY="dos_sk_..." node --experimental-strip-types examples/typescript/search-and-effectiveness.ts` |
 | [`mcp-agent-tool-call.ts`](./typescript/mcp-agent-tool-call.ts) | Streamable HTTP `MCP 2025-03-26` `initialize`, `listTools`, and tool calls | `DOS_API_KEY="dos_sk_..." node --experimental-strip-types examples/typescript/mcp-agent-tool-call.ts` |
 | [`webhook-receiver.ts`](./typescript/webhook-receiver.ts) | Zero-dep `node:http` Legal Watch webhook receiver with constant-time HMAC-SHA256 verification, ±5-min replay protection, 1 MiB cap, and idempotent `delivery_id` deduplication | `DOS_LEGAL_WEBHOOK_SECRET="whsec_..." node --experimental-strip-types examples/typescript/webhook-receiver.ts` |
+| [`agent-openai.ts`](./typescript/agent-openai.ts) | Zero-provider-SDK OpenAI Chat Completions agent loop (`fetch` + `toOpenAiTools` + `createLawToolExecutor`) | `DOS_API_KEY="dos_sk_..." OPENAI_API_KEY="sk-..." node --experimental-strip-types examples/typescript/agent-openai.ts` |
+| [`agent-claude.ts`](./typescript/agent-claude.ts) | Zero-provider-SDK Anthropic Messages agent loop (`fetch` + `toAnthropicTools` + `createLawToolExecutor`) | `DOS_API_KEY="dos_sk_..." ANTHROPIC_API_KEY="sk-ant-..." node --experimental-strip-types examples/typescript/agent-claude.ts` |
+| [`agent-gemini.ts`](./typescript/agent-gemini.ts) | Zero-provider-SDK Gemini `generateContent` REST agent loop (`fetch` + `toGeminiTools` + `createLawToolExecutor`) | `DOS_API_KEY="dos_sk_..." GEMINI_API_KEY="AIza..." node --experimental-strip-types examples/typescript/agent-gemini.ts` |
 
 ## Python Examples (`examples/python/`)
 
@@ -25,11 +28,16 @@ cd sdks/typescript && pnpm install && pnpm run build && cd ../..
 | [`search_and_effectiveness.py`](./python/search_and_effectiveness.py) | REST v1 search, point-in-time effectiveness, citation verification, and compliance obligations | `DOS_API_KEY="dos_sk_..." PYTHONPATH=sdks/python/src python3 examples/python/search_and_effectiveness.py` |
 | [`mcp_agent_tool_call.py`](./python/mcp_agent_tool_call.py) | Streamable HTTP `MCP 2025-03-26` `initialize`, `list_tools`, and tool calls | `DOS_API_KEY="dos_sk_..." PYTHONPATH=sdks/python/src python3 examples/python/mcp_agent_tool_call.py` |
 | [`webhook_receiver.py`](./python/webhook_receiver.py) | Zero-dep Python `http.server` Legal Watch webhook receiver with HMAC-SHA256 verification & idempotency | `DOS_LEGAL_WEBHOOK_SECRET="whsec_..." PYTHONPATH=sdks/python/src python3 examples/python/webhook_receiver.py` |
+| [`agent_openai.py`](./python/agent_openai.py) | Stdlib `urllib` OpenAI Chat Completions agent loop (`to_openai_tools` + `execute_law_tool`) | `DOS_API_KEY="dos_sk_..." OPENAI_API_KEY="sk-..." PYTHONPATH=sdks/python/src python3 examples/python/agent_openai.py` |
+| [`agent_claude.py`](./python/agent_claude.py) | Stdlib `urllib` Anthropic Messages agent loop (`to_anthropic_tools` + `execute_law_tool`) | `DOS_API_KEY="dos_sk_..." ANTHROPIC_API_KEY="sk-ant-..." PYTHONPATH=sdks/python/src python3 examples/python/agent_claude.py` |
+| [`agent_gemini.py`](./python/agent_gemini.py) | Stdlib `urllib` Gemini `generateContent` REST agent loop (`to_gemini_tools` + `execute_law_tool`) | `DOS_API_KEY="dos_sk_..." GEMINI_API_KEY="AIza..." PYTHONPATH=sdks/python/src python3 examples/python/agent_gemini.py` |
+
+Optional environment overrides for all 6 agent-loop examples: `OPENAI_MODEL` (default `gpt-4.1`), `ANTHROPIC_MODEL` (default `claude-sonnet-5-5`), `GEMINI_MODEL` (default `gemini-2.5-flash`), `DOS_AGENT_PROMPT`, `DOS_MAX_ROUNDS` (default `6`), and `DOS_LAW_BASE_URL` / provider `*_BASE_URL`. Running without required API keys exits cleanly with setup instructions and makes zero network calls.
 
 ## Offline Conformance & Cross-SDK Interop Verification
 
-Run the offline conformance suite (validates JSON Schema fixtures + byte-identical TS ↔ Python HMAC-SHA256 signing & verification + webhook receiver behavior with zero network calls):
+Run the offline conformance suite (validates JSON Schema fixtures, byte-identical TS ↔ Python HMAC-SHA256 interop, webhook receivers, 11-tool MCP loopback E2E, and OpenAI/Claude/Gemini agent-loop loopback dispatch across TS & Python with zero real network calls):
 
 ```bash
-node scripts/run-conformance.mjs
+node --experimental-strip-types scripts/run-conformance.mjs
 ```
