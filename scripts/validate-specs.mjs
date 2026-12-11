@@ -213,6 +213,9 @@ const expectedPaths = [
   "/compliance/obligations:",
   "/watch/subscriptions:",
   "/watch/subscriptions/{id}:",
+  "/feedback:",
+  "/annotations:",
+  "/annotations/{id}:",
 ];
 for (const p of expectedPaths) {
   assert(openapi.includes(p), `docs/openapi-v1.yaml missing path ${p}`);

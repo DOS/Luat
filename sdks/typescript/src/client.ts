@@ -5,8 +5,12 @@ import type {
   CheckObligationsResponse,
   CompareVersionsParams,
   CompareVersionsResponse,
+  CreateAnnotationParams,
+  DeleteAnnotationResponse,
   DeleteWatchSubscriptionResponse,
   EvidencePack,
+  FeedbackSubmissionParams,
+  FeedbackSubmissionReceipt,
   GetArticleParams,
   GetArticleResponse,
   GetLawAsOfParams,
@@ -22,6 +26,7 @@ import type {
   SearchLawsParams,
   SubscribeChangesParams,
   SubscribeChangesResponse,
+  TenantAnnotation,
   VerifyCitationParams,
   VerifyCitationResponse,
 } from "./types.js";
@@ -37,6 +42,8 @@ export class DosLawApiError extends Error {
   readonly status: number;
   readonly code?: LawErrorCode | string;
   readonly requestId?: string;
+  readonly errorType?: string;
+  readonly retryAfterSeconds?: number;
   readonly body: unknown;
 
   constructor(
@@ -44,7 +51,9 @@ export class DosLawApiError extends Error {
     status: number,
     body: unknown,
     code?: LawErrorCode | string,
-    requestId?: string
+    requestId?: string,
+    errorType?: string,
+    retryAfterSeconds?: number
   ) {
     super(message);
     this.name = "DosLawApiError";
@@ -52,6 +61,8 @@ export class DosLawApiError extends Error {
     this.body = body;
     this.code = code;
     this.requestId = requestId;
+    this.errorType = errorType;
+    this.retryAfterSeconds = retryAfterSeconds;
   }
 }
 
@@ -125,6 +136,7 @@ export class DosLawClient {
             ? (
                 parsed as {
                   error?: {
+                    type?: string;
                     code?: LawErrorCode | string;
                     message?: string;
                     request_id?: string;
@@ -132,12 +144,20 @@ export class DosLawClient {
                 }
               ).error
             : undefined;
+        const headerRequestId = response.headers.get("x-request-id")?.trim() || undefined;
+        const rawRetryAfter = response.headers.get("retry-after")?.trim();
+        const retryAfterSeconds =
+          rawRetryAfter && /^\d+$/.test(rawRetryAfter)
+            ? Number(rawRetryAfter)
+            : undefined;
         throw new DosLawApiError(
           errObj?.message ?? `HTTP ${response.status} from ${path}`,
           response.status,
           parsed,
           errObj?.code,
-          errObj?.request_id
+          errObj?.request_id ?? headerRequestId,
+          errObj?.type,
+          retryAfterSeconds
         );
       }
 
@@ -233,6 +253,11 @@ export class DosLawClient {
   async checkObligations(
     params: CheckObligationsParams
   ): Promise<CheckObligationsResponse> {
+    if (params.entity_profile === undefined && params.entity_profile_id === undefined) {
+      throw new Error(
+        "checkObligations requires either entity_profile or entity_profile_id"
+      );
+    }
     return this.request<CheckObligationsResponse>(
       "POST",
       "/v1/compliance/obligations",
@@ -273,5 +298,38 @@ export class DosLawClient {
       "DELETE",
       `/v1/watch/subscriptions/${encodeURIComponent(subscriptionId)}`
     );
+  }
+
+  async submitFeedback(
+    params: FeedbackSubmissionParams
+  ): Promise<FeedbackSubmissionReceipt> {
+    return this.request<FeedbackSubmissionReceipt>("POST", "/v1/feedback", {
+      body: params,
+    });
+  }
+
+  async listAnnotations(): Promise<TenantAnnotation[]> {
+    return this.request<TenantAnnotation[]>("GET", "/v1/annotations");
+  }
+
+  async createAnnotation(
+    params: CreateAnnotationParams
+  ): Promise<TenantAnnotation> {
+    return this.request<TenantAnnotation>("POST", "/v1/annotations", {
+      body: params,
+    });
+  }
+
+  async deleteAnnotation(
+    annotationId: string
+  ): Promise<DeleteAnnotationResponse> {
+    return this.request<DeleteAnnotationResponse>(
+      "DELETE",
+      `/v1/annotations/${encodeURIComponent(annotationId)}`
+    );
+  }
+
+  async getOpenApiSpec(): Promise<Record<string, unknown>> {
+    return this.request<Record<string, unknown>>("GET", "/openapi.json");
   }
 }

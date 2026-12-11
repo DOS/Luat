@@ -7,7 +7,18 @@ import urllib.request
 from dataclasses import dataclass
 from typing import Any, Callable, Mapping, Sequence
 
-from .types import CoreRelationType, EntityProfile, EvidencePack, ImpactLevel, QualityTier
+from .types import (
+    AnnotationKind,
+    CoreRelationType,
+    EntityProfile,
+    EvidencePack,
+    FeedbackCategory,
+    FeedbackSubmissionReceipt,
+    ImpactLevel,
+    PractitionerRole,
+    QualityTier,
+    TenantAnnotation,
+)
 
 
 @dataclass(frozen=True)
@@ -30,12 +41,16 @@ class DosLawApiError(RuntimeError):
         body: Any,
         code: str | None = None,
         request_id: str | None = None,
+        error_type: str | None = None,
+        retry_after_seconds: int | None = None,
     ) -> None:
         super().__init__(message)
         self.status = status
         self.body = body
         self.code = code
         self.request_id = request_id
+        self.error_type = error_type
+        self.retry_after_seconds = retry_after_seconds
 
 
 def _default_transport(
@@ -116,19 +131,30 @@ class DosLawClient:
 
         if response.status < 200 or response.status >= 300:
             err_obj = parsed.get("error") if isinstance(parsed, dict) else None
+            lower_headers = {k.lower(): v for k, v in response.headers.items()}
+            header_request_id = lower_headers.get("x-request-id")
+            if isinstance(header_request_id, str):
+                header_request_id = header_request_id.strip() or None
+            raw_retry_after = lower_headers.get("retry-after")
+            retry_after_seconds: int | None = None
+            if isinstance(raw_retry_after, str) and raw_retry_after.strip().isdigit():
+                retry_after_seconds = int(raw_retry_after.strip())
             message = (
                 err_obj.get("message")
                 if isinstance(err_obj, dict) and err_obj.get("message")
                 else f"HTTP {response.status} from {path}"
+            )
+            body_request_id = (
+                err_obj.get("request_id") if isinstance(err_obj, dict) else None
             )
             raise DosLawApiError(
                 message=message,
                 status=response.status,
                 body=parsed,
                 code=err_obj.get("code") if isinstance(err_obj, dict) else None,
-                request_id=(
-                    err_obj.get("request_id") if isinstance(err_obj, dict) else None
-                ),
+                request_id=body_request_id or header_request_id,
+                error_type=err_obj.get("type") if isinstance(err_obj, dict) else None,
+                retry_after_seconds=retry_after_seconds,
             )
 
         return parsed
@@ -255,12 +281,25 @@ class DosLawClient:
         return self._request("POST", "/v1/citations/verify", body=payload)
 
     def check_obligations(
-        self, *, entity_profile: EntityProfile | Mapping[str, Any], period_ym: str
+        self,
+        *,
+        entity_profile: EntityProfile | Mapping[str, Any] | None = None,
+        entity_profile_id: str | None = None,
+        period_ym: str,
     ) -> dict[str, Any]:
+        if entity_profile is None and entity_profile_id is None:
+            raise ValueError(
+                "check_obligations requires either entity_profile or entity_profile_id"
+            )
+        payload: dict[str, Any] = {"period_ym": period_ym}
+        if entity_profile is not None:
+            payload["entity_profile"] = dict(entity_profile)
+        if entity_profile_id is not None:
+            payload["entity_profile_id"] = entity_profile_id
         return self._request(
             "POST",
             "/v1/compliance/obligations",
-            body={"entity_profile": dict(entity_profile), "period_ym": period_ym},
+            body=payload,
         )
 
     def subscribe_changes(
@@ -288,3 +327,56 @@ class DosLawClient:
     def delete_watch_subscription(self, subscription_id: str) -> dict[str, Any]:
         encoded = urllib.parse.quote(subscription_id, safe="")
         return self._request("DELETE", f"/v1/watch/subscriptions/{encoded}")
+
+    def submit_feedback(
+        self,
+        *,
+        category: FeedbackCategory,
+        summary: str,
+        node_uri: str | None = None,
+        doc_number: str | None = None,
+        as_of_date: str | None = None,
+        official_reference_url: str | None = None,
+        practitioner_role: PractitionerRole = "other",
+    ) -> FeedbackSubmissionReceipt:
+        payload: dict[str, Any] = {
+            "category": category,
+            "summary": summary,
+            "practitioner_role": practitioner_role,
+        }
+        if node_uri is not None:
+            payload["node_uri"] = node_uri
+        if doc_number is not None:
+            payload["doc_number"] = doc_number
+        if as_of_date is not None:
+            payload["as_of_date"] = as_of_date
+        if official_reference_url is not None:
+            payload["official_reference_url"] = official_reference_url
+        return self._request("POST", "/v1/feedback", body=payload)
+
+    def list_annotations(self) -> list[TenantAnnotation]:
+        return self._request("GET", "/v1/annotations")
+
+    def create_annotation(
+        self,
+        *,
+        kind: AnnotationKind,
+        node_uri: str,
+        title: str,
+        note_body: str | None = None,
+    ) -> TenantAnnotation:
+        payload: dict[str, Any] = {
+            "kind": kind,
+            "node_uri": node_uri,
+            "title": title,
+        }
+        if note_body is not None:
+            payload["note_body"] = note_body
+        return self._request("POST", "/v1/annotations", body=payload)
+
+    def delete_annotation(self, annotation_id: str) -> dict[str, Any]:
+        encoded = urllib.parse.quote(annotation_id, safe="")
+        return self._request("DELETE", f"/v1/annotations/{encoded}")
+
+    def get_openapi_spec(self) -> dict[str, Any]:
+        return self._request("GET", "/openapi.json")
