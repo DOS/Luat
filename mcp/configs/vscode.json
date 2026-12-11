@@ -1,0 +1,20 @@
+{
+  "inputs": [
+    {
+      "id": "dos_api_key",
+      "type": "promptString",
+      "description": "DOS.AI API Key (dos_sk_...) from https://law.dos.ai",
+      "password": true
+    }
+  ],
+  "servers": {
+    "dos-law": {
+      "type": "http",
+      "url": "https://law.dos.ai/mcp",
+      "headers": {
+        "Authorization": "Bearer ${input:dos_api_key}",
+        "MCP-Protocol-Version": "2025-03-26"
+      }
+    }
+  }
+}

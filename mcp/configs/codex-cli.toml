@@ -1,0 +1,7 @@
+# OpenAI Codex CLI MCP configuration (~/.codex/config.toml)
+# Export DOS_API_KEY="dos_sk_..." in your shell before running Codex.
+
+[mcp_servers.dos_law]
+url = "https://law.dos.ai/mcp"
+bearer_token_env_var = "DOS_API_KEY"
+http_headers = { "MCP-Protocol-Version" = "2025-03-26" }
