@@ -3,6 +3,7 @@ import { randomUUID } from "node:crypto";
 import { readFileSync, realpathSync } from "node:fs";
 import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { DosLawApiError, DosLawClient } from "./client.js";
 import { DosLawMcpClient } from "./mcp.js";
 import { parseCanonicalUri } from "./uri.js";
 import {
@@ -22,6 +23,7 @@ export interface CliIo {
 const HELP_TEXT = `dos-law-check — Thin developer CLI for law.dos.ai (MCP 2025-03-26, Canonical URIs & HMAC Webhooks)
 
 Usage:
+  dos-law-check rest-check [--base-url https://law.dos.ai] [--api-key-env DOS_API_KEY] [--query "hóa đơn điện tử"]
   dos-law-check mcp-check [--endpoint https://law.dos.ai/mcp] [--api-key-env DOS_API_KEY]
   dos-law-check uri-check <canonical-uri>
   dos-law-check webhook-sign --file <path> [--secret-env DOS_LEGAL_WEBHOOK_SECRET] [--timestamp <sec>] [--delivery-id <uuid>]
@@ -113,6 +115,137 @@ export async function runCli(argv: string[], io: CliIo): Promise<number> {
     }
     io.stdout(JSON.stringify({ valid: true, ...parsed }, null, 2));
     return 0;
+  }
+
+  if (command === "rest-check") {
+    const rawBaseUrl = flags["base-url"] ?? "https://law.dos.ai";
+    if (!isAllowedEndpointUrl(rawBaseUrl)) {
+      io.stderr(
+        "Error: --base-url must use https:// or local loopback http://127.0.0.1 / http://localhost."
+      );
+      return 1;
+    }
+    const baseUrl = rawBaseUrl.replace(/\/+$/, "");
+    const apiKeyEnv = flags["api-key-env"] ?? "DOS_API_KEY";
+    const apiKey = io.env[apiKeyEnv];
+    const query = flags["query"] ?? "hóa đơn điện tử";
+    const fetchImpl = io.fetch ?? globalThis.fetch;
+
+    let openApiSummary: {
+      openapi?: string;
+      title?: string;
+      version?: string;
+      pathCount: number;
+    };
+    try {
+      const specResponse = await fetchImpl(`${baseUrl}/openapi.json`, {
+        method: "GET",
+        headers: { Accept: "application/json" },
+        signal: AbortSignal.timeout(15_000),
+      });
+      if (!specResponse.ok) {
+        io.stderr(
+          `REST check failed: GET /openapi.json returned HTTP ${specResponse.status}.`
+        );
+        return 1;
+      }
+      const spec = (await specResponse.json()) as Record<string, unknown>;
+      const info =
+        spec["info"] && typeof spec["info"] === "object"
+          ? (spec["info"] as Record<string, unknown>)
+          : undefined;
+      const paths =
+        spec["paths"] && typeof spec["paths"] === "object"
+          ? (spec["paths"] as Record<string, unknown>)
+          : {};
+      openApiSummary = {
+        ...(typeof spec["openapi"] === "string" ? { openapi: spec["openapi"] } : {}),
+        ...(typeof info?.["title"] === "string" ? { title: info["title"] } : {}),
+        ...(typeof info?.["version"] === "string" ? { version: info["version"] } : {}),
+        pathCount: Object.keys(paths).length,
+      };
+    } catch (err) {
+      io.stderr(
+        `REST check failed while fetching /openapi.json: ${
+          err instanceof Error ? err.message : String(err)
+        }`
+      );
+      return 1;
+    }
+
+    if (!apiKey) {
+      io.stdout(
+        JSON.stringify(
+          {
+            ok: true,
+            baseUrl,
+            openapi: openApiSummary,
+            authenticatedSearch: `skipped (${apiKeyEnv} not set)`,
+          },
+          null,
+          2
+        )
+      );
+      return 0;
+    }
+
+    try {
+      const client = new DosLawClient({
+        apiKey,
+        baseUrl,
+        ...(io.fetch ? { fetch: io.fetch } : {}),
+      });
+      const pack = await client.searchLaws({ query, limit: 1 });
+      io.stdout(
+        JSON.stringify(
+          {
+            ok: true,
+            baseUrl,
+            openapi: openApiSummary,
+            authenticatedSearch: {
+              ok: true,
+              query,
+              answerMode: pack.answer_mode,
+              confidence: pack.confidence,
+              evidenceCount: Array.isArray(pack.evidence) ? pack.evidence.length : 0,
+            },
+          },
+          null,
+          2
+        )
+      );
+      return 0;
+    } catch (err) {
+      if (err instanceof DosLawApiError) {
+        io.stdout(
+          JSON.stringify(
+            {
+              ok: false,
+              baseUrl,
+              openapi: openApiSummary,
+              authenticatedSearch: {
+                ok: false,
+                status: err.status,
+                ...(err.code ? { code: err.code } : {}),
+                ...(err.errorType ? { errorType: err.errorType } : {}),
+                ...(err.retryAfterSeconds !== undefined
+                  ? { retryAfterSeconds: err.retryAfterSeconds }
+                  : {}),
+                ...(err.requestId ? { requestId: err.requestId } : {}),
+                message: err.message,
+              },
+            },
+            null,
+            2
+          )
+        );
+        return 1;
+      }
+      io.stderr(
+        `REST search check failed: ${err instanceof Error ? err.message : String(err)}`
+      );
+      return 1;
+    }
   }
 
   if (command === "mcp-check") {

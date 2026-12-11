@@ -228,6 +228,115 @@ describe("dos-law-check CLI", () => {
     );
   });
 
+  it("runs rest-check for OpenAPI discovery, authenticated search, and gateway 429/402 diagnostics", async () => {
+    const cleartext = createCaptureIo();
+    assert.equal(
+      await runCli(["rest-check", "--base-url", "http://example.com"], cleartext.io),
+      1
+    );
+
+    const openApiPayload = {
+      openapi: "3.1.0",
+      info: { title: "DOS Legal Core API", version: "1.0.0" },
+      paths: { "/laws/search": {}, "/feedback": {} },
+    };
+
+    const mockOkFetch: typeof globalThis.fetch = async (url) => {
+      if (String(url).endsWith("/openapi.json")) {
+        return new Response(JSON.stringify(openApiPayload), {
+          status: 200,
+          headers: { "content-type": "application/json" },
+        });
+      }
+      return new Response(
+        JSON.stringify({
+          query_as_of_date: "2026-12-11",
+          answer_mode: "knowledge",
+          confidence: "high",
+          evidence: [{ node_uri: "vn/nd/2020/123-nd-cp/art-10" }],
+          wiki_context: [],
+          warnings: [],
+        }),
+        { status: 200, headers: { "content-type": "application/json" } }
+      );
+    };
+
+    // Without API key: verifies OpenAPI and skips authenticated search cleanly
+    const anonCap = createCaptureIo({}, { fetch: mockOkFetch });
+    assert.equal(
+      await runCli(["rest-check", "--base-url", "https://law.dos.ai"], anonCap.io),
+      0
+    );
+    const anonOut = JSON.parse(anonCap.out[0]!) as Record<string, unknown>;
+    assert.equal(anonOut["ok"], true);
+    assert.equal((anonOut["openapi"] as Record<string, unknown>)["pathCount"], 2);
+    assert.ok(String(anonOut["authenticatedSearch"]).startsWith("skipped"));
+
+    // With API key: runs authenticated search and never prints secret
+    const authSecret = "dos_sk_mock_rest_check_secret";
+    const authCap = createCaptureIo(
+      { DOS_API_KEY: authSecret },
+      { fetch: mockOkFetch }
+    );
+    assert.equal(
+      await runCli(["rest-check", "--base-url", "https://law.dos.ai"], authCap.io),
+      0
+    );
+    const authOut = JSON.parse(authCap.out[0]!) as Record<string, unknown>;
+    assert.equal(authOut["ok"], true);
+    assert.equal(
+      (authOut["authenticatedSearch"] as Record<string, unknown>)["evidenceCount"],
+      1
+    );
+    assert.equal(authCap.out.join("\n").includes(authSecret), false);
+
+    // Gateway 429 error surfaces structured Retry-After + X-Request-Id without leaking key
+    const mock429Fetch: typeof globalThis.fetch = async (url) => {
+      if (String(url).endsWith("/openapi.json")) {
+        return new Response(JSON.stringify(openApiPayload), {
+          status: 200,
+          headers: { "content-type": "application/json" },
+        });
+      }
+      return new Response(
+        JSON.stringify({
+          error: {
+            type: "rate_limit_error",
+            code: "rate_limit_exceeded",
+            message: "Law API tier rate limit exceeded.",
+          },
+        }),
+        {
+          status: 429,
+          headers: {
+            "content-type": "application/json",
+            "retry-after": "60",
+            "x-request-id": "req-cli-429",
+          },
+        }
+      );
+    };
+
+    const rateCap = createCaptureIo(
+      { DOS_API_KEY: authSecret },
+      { fetch: mock429Fetch }
+    );
+    assert.equal(
+      await runCli(["rest-check", "--base-url", "https://law.dos.ai"], rateCap.io),
+      1
+    );
+    const rateOut = JSON.parse(rateCap.out[0]!) as {
+      ok: boolean;
+      authenticatedSearch: Record<string, unknown>;
+    };
+    assert.equal(rateOut.ok, false);
+    assert.equal(rateOut.authenticatedSearch["status"], 429);
+    assert.equal(rateOut.authenticatedSearch["errorType"], "rate_limit_error");
+    assert.equal(rateOut.authenticatedSearch["retryAfterSeconds"], 60);
+    assert.equal(rateOut.authenticatedSearch["requestId"], "req-cli-429");
+    assert.equal(rateCap.out.join("\n").includes(authSecret), false);
+  });
+
   it("executes properly when invoked via a symlink (npm/pnpm bin layout)", () => {
     const dir = mkdtempSync(join(tmpdir(), "dos-law-cli-bin-"));
     try {

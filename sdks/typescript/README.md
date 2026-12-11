@@ -42,6 +42,9 @@ const verified = assertValidWebhookSignature({
 `@dos/law-sdk` ships a zero-dependency CLI to verify MCP connectivity, inspect Canonical URIs, and test local HMAC-SHA256 webhook receivers (secrets are always read from env vars):
 
 ```bash
+# Check https://law.dos.ai/openapi.json and optional authenticated REST v1 search
+DOS_API_KEY="dos_sk_..." npx dos-law-check rest-check
+
 # Check https://law.dos.ai/mcp handshake, ping, and 11-tool discovery
 DOS_API_KEY="dos_sk_..." npx dos-law-check mcp-check
 

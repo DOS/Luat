@@ -8,7 +8,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Added
 - Synchronized commercial `law.dos.ai` API Gateway routes (`POST /v1/feedback`, `GET/POST /v1/annotations`, `DELETE /v1/annotations/{id}`, `GET /openapi.json`), optional `entity_profile_id` on `POST /v1/compliance/obligations`, and `active` field on `WatchSubscriptionSummary` across `docs/openapi-v1.yaml`, `@dos/law-sdk`, and `dos-law-sdk` (#20).
-- Enhanced `DosLawApiError` in both TypeScript and Python SDKs to parse gateway `error.type`, numeric `Retry-After` headers (`retryAfterSeconds` / `retry_after_seconds`), and `X-Request-Id` response header fallback, plus documented commercial tiers (`free`, `usage_based_cloud`, `enterprise`, `private_deployment`) and `402`/`429`/`503` handling in `docs/authentication.md` (#20).
+- Enhanced `DosLawApiError` in both TypeScript and Python SDKs to parse gateway `error.type`, numeric `Retry-After` headers (`retryAfterSeconds` / `retry_after_seconds`), and `X-Request-Id` response header fallback, plus documented commercial tiers (`free`, `usage_based_cloud`, `enterprise`, `private_deployment`) and `402`/`429`/`503` handling in `docs/authentication.md` (#20, #22).
+- Added `dos-law-check rest-check` command to `@dos/law-sdk` CLI for verifying `GET /openapi.json` and running an optional authenticated `POST /v1/laws/search` smoke check with structured gateway error diagnostics (#21).
 
 ## [0.1.0] - 2026-12-11
 
