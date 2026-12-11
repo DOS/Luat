@@ -96,4 +96,56 @@ describe("DosLawMcpClient", () => {
       }
     );
   });
+
+  it("retries HTTP 503 on read-only MCP calls but never retries subscribe_changes", async () => {
+    const sleeps: number[] = [];
+    let readAttempts = 0;
+    const mcpRead = new DosLawMcpClient({
+      apiKey: "dos_sk_test_key",
+      maxRetries: 2,
+      retryBaseDelayMs: 250,
+      sleep: async (ms) => {
+        sleeps.push(ms);
+      },
+      fetch: async (_url, init) => {
+        readAttempts++;
+        const body = JSON.parse(String(init?.body)) as Record<string, unknown>;
+        if (readAttempts === 1) {
+          return new Response("temporarily unavailable", { status: 503 });
+        }
+        return new Response(
+          JSON.stringify({
+            jsonrpc: "2.0",
+            id: body["id"],
+            result: { tools: [{ name: "search_laws" }] },
+          }),
+          { status: 200, headers: { "content-type": "application/json" } }
+        );
+      },
+    });
+
+    const listed = await mcpRead.listTools();
+    assert.equal(listed.tools.length, 1);
+    assert.equal(readAttempts, 2);
+    assert.deepEqual(sleeps, [250]);
+
+    let writeAttempts = 0;
+    const writeSleeps: number[] = [];
+    const mcpWrite = new DosLawMcpClient({
+      apiKey: "dos_sk_test_key",
+      maxRetries: 2,
+      sleep: async (ms) => {
+        writeSleeps.push(ms);
+      },
+      fetch: async () => {
+        writeAttempts++;
+        return new Response("temporarily unavailable", { status: 503 });
+      },
+    });
+    await assert.rejects(() =>
+      mcpWrite.subscribeChanges({ domains: ["tax"], webhook_url: "https://example.com/hook" })
+    );
+    assert.equal(writeAttempts, 1);
+    assert.deepEqual(writeSleeps, []);
+  });
 });

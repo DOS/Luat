@@ -1,9 +1,18 @@
 from __future__ import annotations
 
 import json
-from typing import Any, Mapping, Sequence
+import time
+from typing import Any, Callable, Mapping, Sequence
 
-from .client import HttpTransport, _default_transport
+from .client import (
+    DEFAULT_MAX_RETRIES,
+    DEFAULT_RETRY_BASE_DELAY,
+    DEFAULT_RETRY_MAX_DELAY,
+    HttpTransport,
+    _compute_retry_delay_seconds,
+    _default_transport,
+    _validate_retry_config,
+)
 from .types import CoreRelationType, ImpactLevel, QualityTier
 
 MCP_PROTOCOL_VERSION = "2025-03-26"
@@ -46,16 +55,25 @@ class DosLawMcpClient:
         client_name: str = "dos-law-sdk",
         client_version: str = "0.1.0",
         timeout: float = 30.0,
+        max_retries: int = DEFAULT_MAX_RETRIES,
+        retry_base_delay: float = DEFAULT_RETRY_BASE_DELAY,
+        retry_max_delay: float = DEFAULT_RETRY_MAX_DELAY,
+        sleep: Callable[[float], None] | None = None,
         transport: HttpTransport | None = None,
     ) -> None:
         if not api_key:
             raise ValueError("DosLawMcpClient requires a non-empty api_key (dos_sk_...)")
+        _validate_retry_config(max_retries, retry_base_delay, retry_max_delay)
         self._api_key = api_key
         self._endpoint = endpoint
         self._protocol_version = protocol_version
         self._client_name = client_name
         self._client_version = client_version
         self._timeout = timeout
+        self._max_retries = max_retries
+        self._retry_base_delay = retry_base_delay
+        self._retry_max_delay = retry_max_delay
+        self._sleep = sleep or time.sleep
         self._transport = transport or _default_transport
         self._next_id = 1
         self._session_id: str | None = None
@@ -94,7 +112,13 @@ class DosLawMcpClient:
             raw_text = response.body.decode("utf-8", errors="replace")
             raise RuntimeError(f"MCP notification HTTP {response.status}: {raw_text}")
 
-    def _rpc(self, method: str, params: Mapping[str, Any] | None = None) -> Any:
+    def _rpc(
+        self,
+        method: str,
+        params: Mapping[str, Any] | None = None,
+        *,
+        retryable: bool = True,
+    ) -> Any:
         req_id = self._next_id
         self._next_id += 1
 
@@ -105,52 +129,75 @@ class DosLawMcpClient:
         }
         if params is not None:
             envelope["params"] = dict(params)
+        encoded_body = json.dumps(envelope).encode("utf-8")
 
-        response = self._transport(
-            "POST",
-            self._endpoint,
-            self._build_headers(),
-            json.dumps(envelope).encode("utf-8"),
-            self._timeout,
-        )
-
-        lower_headers = {k.lower(): v for k, v in response.headers.items()}
-        if "mcp-session-id" in lower_headers:
-            self._session_id = lower_headers["mcp-session-id"]
-
-        raw_text = response.body.decode("utf-8")
-        content_type = lower_headers.get("content-type", "")
-
-        if response.status < 200 or response.status >= 300:
-            if raw_text.strip() and "application/json" in content_type:
-                try:
-                    err_env = json.loads(raw_text)
-                except json.JSONDecodeError:
-                    err_env = None
-                if isinstance(err_env, dict) and isinstance(err_env.get("error"), dict):
-                    err = err_env["error"]
-                    raise DosLawMcpError(
-                        code=int(err.get("code", -32000)),
-                        message=str(err.get("message", "Unknown MCP error")),
-                        data=err.get("data"),
-                    )
-            raise RuntimeError(f"MCP HTTP {response.status}: {raw_text}")
-
-        parsed = (
-            _parse_sse_jsonrpc(raw_text)
-            if "text/event-stream" in content_type
-            else json.loads(raw_text)
-        )
-
-        if "error" in parsed and parsed["error"] is not None:
-            err = parsed["error"]
-            raise DosLawMcpError(
-                code=int(err.get("code", -32000)),
-                message=str(err.get("message", "Unknown MCP error")),
-                data=err.get("data"),
+        attempt = 0
+        while True:
+            response = self._transport(
+                "POST",
+                self._endpoint,
+                self._build_headers(),
+                encoded_body,
+                self._timeout,
             )
 
-        return parsed.get("result")
+            lower_headers = {k.lower(): v for k, v in response.headers.items()}
+            if "mcp-session-id" in lower_headers:
+                self._session_id = lower_headers["mcp-session-id"]
+
+            raw_text = response.body.decode("utf-8")
+            content_type = lower_headers.get("content-type", "")
+
+            if response.status < 200 or response.status >= 300:
+                if (
+                    retryable
+                    and response.status in (429, 503)
+                    and attempt < self._max_retries
+                ):
+                    raw_retry_after = lower_headers.get("retry-after")
+                    retry_after_seconds: int | None = None
+                    if isinstance(raw_retry_after, str) and raw_retry_after.strip().isdigit():
+                        retry_after_seconds = int(raw_retry_after.strip())
+                    delay = _compute_retry_delay_seconds(
+                        attempt,
+                        retry_after_seconds,
+                        self._retry_base_delay,
+                        self._retry_max_delay,
+                    )
+                    if delay is not None:
+                        self._sleep(delay)
+                        attempt += 1
+                        continue
+
+                if raw_text.strip() and "application/json" in content_type:
+                    try:
+                        err_env = json.loads(raw_text)
+                    except json.JSONDecodeError:
+                        err_env = None
+                    if isinstance(err_env, dict) and isinstance(err_env.get("error"), dict):
+                        err = err_env["error"]
+                        raise DosLawMcpError(
+                            code=int(err.get("code", -32000)),
+                            message=str(err.get("message", "Unknown MCP error")),
+                            data=err.get("data"),
+                        )
+                raise RuntimeError(f"MCP HTTP {response.status}: {raw_text}")
+
+            parsed = (
+                _parse_sse_jsonrpc(raw_text)
+                if "text/event-stream" in content_type
+                else json.loads(raw_text)
+            )
+
+            if "error" in parsed and parsed["error"] is not None:
+                err = parsed["error"]
+                raise DosLawMcpError(
+                    code=int(err.get("code", -32000)),
+                    message=str(err.get("message", "Unknown MCP error")),
+                    data=err.get("data"),
+                )
+
+            return parsed.get("result")
 
     def initialize(self) -> dict[str, Any]:
         """Perform full MCP 2025-03-26 handshake (`initialize` + `notifications/initialized`)."""
@@ -175,7 +222,11 @@ class DosLawMcpClient:
         return self._rpc("tools/list")
 
     def call_tool(self, name: str, arguments: Mapping[str, Any]) -> Any:
-        return self._rpc("tools/call", {"name": name, "arguments": dict(arguments)})
+        return self._rpc(
+            "tools/call",
+            {"name": name, "arguments": dict(arguments)},
+            retryable=name != "subscribe_changes",
+        )
 
     # Typed convenience wrappers for all 11 canonical MCP tools
 

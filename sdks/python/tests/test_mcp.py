@@ -108,6 +108,74 @@ class DosLawMcpClientTests(unittest.TestCase):
             mcp.call_tool("unknown_tool", {})
         self.assertEqual(ctx.exception.code, -32602)
 
+    def test_retries_503_on_read_only_mcp_calls_only(self) -> None:
+        sleeps: list[float] = []
+        read_attempts = 0
+
+        def read_transport(
+            method: str,
+            url: str,
+            headers: Mapping[str, str],
+            body: bytes | None,
+            timeout: float,
+        ) -> HttpResponse:
+            nonlocal read_attempts
+            read_attempts += 1
+            assert body is not None
+            payload = json.loads(body.decode("utf-8"))
+            if read_attempts == 1:
+                return HttpResponse(status=503, headers={}, body=b"temporarily unavailable")
+            return HttpResponse(
+                status=200,
+                headers={"content-type": "application/json"},
+                body=json.dumps(
+                    {
+                        "jsonrpc": "2.0",
+                        "id": payload["id"],
+                        "result": {"tools": [{"name": "search_laws"}]},
+                    }
+                ).encode("utf-8"),
+            )
+
+        mcp_read = DosLawMcpClient(
+            "dos_sk_test_key",
+            max_retries=2,
+            retry_base_delay=0.25,
+            sleep=sleeps.append,
+            transport=read_transport,
+        )
+        res = mcp_read.list_tools()
+        self.assertEqual(len(res["tools"]), 1)
+        self.assertEqual(read_attempts, 2)
+        self.assertEqual(sleeps, [0.25])
+
+        write_attempts = 0
+        write_sleeps: list[float] = []
+
+        def write_transport(
+            method: str,
+            url: str,
+            headers: Mapping[str, str],
+            body: bytes | None,
+            timeout: float,
+        ) -> HttpResponse:
+            nonlocal write_attempts
+            write_attempts += 1
+            return HttpResponse(status=503, headers={}, body=b"temporarily unavailable")
+
+        mcp_write = DosLawMcpClient(
+            "dos_sk_test_key",
+            max_retries=2,
+            sleep=write_sleeps.append,
+            transport=write_transport,
+        )
+        with self.assertRaises(RuntimeError):
+            mcp_write.subscribe_changes(
+                domains=["tax"], webhook_url="https://example.com/hook"
+            )
+        self.assertEqual(write_attempts, 1)
+        self.assertEqual(write_sleeps, [])
+
 
 if __name__ == "__main__":
     unittest.main()
