@@ -44,7 +44,7 @@ class DosLawMcpClient:
         endpoint: str = "https://law.dos.ai/mcp",
         protocol_version: str = MCP_PROTOCOL_VERSION,
         client_name: str = "dos-law-sdk",
-        client_version: str = "0.1.0a0",
+        client_version: str = "0.1.0",
         timeout: float = 30.0,
         transport: HttpTransport | None = None,
     ) -> None:
