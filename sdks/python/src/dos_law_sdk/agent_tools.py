@@ -1,0 +1,502 @@
+from __future__ import annotations
+
+import copy
+from typing import Any, Literal, Mapping, Sequence, TypedDict
+
+from .client import DosLawClient
+
+LawToolName = Literal[
+    "search_laws",
+    "get_article",
+    "get_law_as_of",
+    "check_effectiveness",
+    "compare_versions",
+    "get_related_laws",
+    "get_recent_changes",
+    "get_wiki_topic",
+    "verify_citation",
+    "check_obligations",
+    "subscribe_changes",
+]
+
+
+class LawToolDefinition(TypedDict):
+    name: LawToolName
+    description: str
+    tier: Literal["free", "paid"]
+    read_only: bool
+    input_schema: dict[str, Any]
+
+
+LAW_TOOL_DEFINITIONS: tuple[LawToolDefinition, ...] = (
+    {
+        "name": "search_laws",
+        "description": "Hybrid Vietnamese legal search (exact + FTS + vector + graph rerank) filtered by temporal validity.",
+        "tier": "free",
+        "read_only": True,
+        "input_schema": {
+            "type": "object",
+            "additionalProperties": False,
+            "required": ["query"],
+            "properties": {
+                "query": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 1000,
+                    "description": "Natural language legal query or document/article citation.",
+                },
+                "domains": {
+                    "type": "array",
+                    "maxItems": 20,
+                    "items": {"type": "string", "minLength": 1},
+                    "description": "Optional legal domain slugs (e.g., ['tax', 'e-invoices', 'labor']).",
+                },
+                "as_of_date": {
+                    "type": "string",
+                    "format": "date",
+                    "description": "Point-in-time legal date (YYYY-MM-DD).",
+                },
+                "min_tier": {
+                    "type": "string",
+                    "enum": ["bronze", "silver", "gold"],
+                    "description": "Minimum data quality medallion tier.",
+                },
+                "limit": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 50,
+                    "default": 10,
+                },
+            },
+        },
+    },
+    {
+        "name": "get_article",
+        "description": "Fetch an exact legal clause/article by canonical ELI/AKN URI with hierarchy breadcrumbs and active amendments.",
+        "tier": "free",
+        "read_only": True,
+        "input_schema": {
+            "type": "object",
+            "additionalProperties": False,
+            "required": ["node_uri"],
+            "properties": {
+                "node_uri": {
+                    "type": "string",
+                    "minLength": 8,
+                    "maxLength": 256,
+                    "description": "Canonical ELI/AKN URI (e.g., 'vn/nd/2020/123-nd-cp/art-10/cl-2').",
+                },
+                "as_of_date": {"type": "string", "format": "date"},
+            },
+        },
+    },
+    {
+        "name": "get_law_as_of",
+        "description": "Reconstruct a point-in-time consolidated view of a legal document, explicitly marked synthesized vs official_consolidated.",
+        "tier": "free",
+        "read_only": True,
+        "input_schema": {
+            "type": "object",
+            "additionalProperties": False,
+            "required": ["doc_uri", "as_of_date"],
+            "properties": {
+                "doc_uri": {"type": "string", "minLength": 8, "maxLength": 256},
+                "as_of_date": {"type": "string", "format": "date"},
+            },
+        },
+    },
+    {
+        "name": "check_effectiveness",
+        "description": "Deterministic point-in-time effectiveness and amendment/repeal validity check for a document or node URI.",
+        "tier": "free",
+        "read_only": True,
+        "input_schema": {
+            "type": "object",
+            "additionalProperties": False,
+            "required": ["doc_uri_or_node_uri", "as_of_date"],
+            "properties": {
+                "doc_uri_or_node_uri": {
+                    "type": "string",
+                    "minLength": 8,
+                    "maxLength": 256,
+                },
+                "as_of_date": {"type": "string", "format": "date"},
+            },
+        },
+    },
+    {
+        "name": "compare_versions",
+        "description": "Structured clause-level diff between two legal dates for a canonical node URI.",
+        "tier": "free",
+        "read_only": True,
+        "input_schema": {
+            "type": "object",
+            "additionalProperties": False,
+            "required": ["node_uri", "date_a", "date_b"],
+            "properties": {
+                "node_uri": {"type": "string", "minLength": 8, "maxLength": 256},
+                "date_a": {"type": "string", "format": "date"},
+                "date_b": {"type": "string", "format": "date"},
+            },
+        },
+    },
+    {
+        "name": "get_related_laws",
+        "description": "Recursive PostgreSQL temporal knowledge graph traversal (amends, guides, repeals, exceptions).",
+        "tier": "free",
+        "read_only": True,
+        "input_schema": {
+            "type": "object",
+            "additionalProperties": False,
+            "required": ["doc_uri"],
+            "properties": {
+                "doc_uri": {"type": "string", "minLength": 8, "maxLength": 256},
+                "relation_types": {
+                    "type": "array",
+                    "maxItems": 9,
+                    "items": {
+                        "type": "string",
+                        "enum": [
+                            "amends",
+                            "replaces",
+                            "repeals",
+                            "partially_repeals",
+                            "guides",
+                            "implements",
+                            "cites",
+                            "exception_to",
+                            "suspends",
+                        ],
+                    },
+                },
+                "depth": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 3,
+                    "default": 1,
+                },
+            },
+        },
+    },
+    {
+        "name": "get_recent_changes",
+        "description": "List newly published, amended, repealed, or soon-to-take-effect legal provisions.",
+        "tier": "free",
+        "read_only": True,
+        "input_schema": {
+            "type": "object",
+            "additionalProperties": False,
+            "required": ["since_date"],
+            "properties": {
+                "since_date": {"type": "string", "format": "date"},
+                "domains": {
+                    "type": "array",
+                    "maxItems": 20,
+                    "items": {"type": "string", "minLength": 1},
+                },
+                "impact_level": {
+                    "type": "string",
+                    "enum": ["low", "medium", "high", "critical"],
+                },
+            },
+        },
+    },
+    {
+        "name": "get_wiki_topic",
+        "description": "Fetch a derived Legal Wiki synthesis with grounded immutable version_id citations.",
+        "tier": "free",
+        "read_only": True,
+        "input_schema": {
+            "type": "object",
+            "additionalProperties": False,
+            "required": ["slug_or_query"],
+            "properties": {
+                "slug_or_query": {"type": "string", "minLength": 1, "maxLength": 500},
+                "include_stale": {"type": "boolean", "default": False},
+            },
+        },
+    },
+    {
+        "name": "verify_citation",
+        "description": "Anti-hallucination citation verifier checking existence, point-in-time effectiveness, and claim support.",
+        "tier": "free",
+        "read_only": True,
+        "input_schema": {
+            "type": "object",
+            "additionalProperties": False,
+            "required": ["claim_text", "cited_doc_number"],
+            "properties": {
+                "claim_text": {"type": "string", "minLength": 1, "maxLength": 4000},
+                "cited_doc_number": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 128,
+                },
+                "cited_article": {"type": "string", "minLength": 1, "maxLength": 128},
+                "as_of_date": {"type": "string", "format": "date"},
+            },
+        },
+    },
+    {
+        "name": "check_obligations",
+        "description": "Query human_approved deterministic Compliance Rules for filing deadlines, tax thresholds, and statutory obligations.",
+        "tier": "paid",
+        "read_only": True,
+        "input_schema": {
+            "type": "object",
+            "additionalProperties": False,
+            "required": ["entity_profile", "period_ym"],
+            "properties": {
+                "entity_profile": {
+                    "type": "object",
+                    "additionalProperties": False,
+                    "required": ["entity_type"],
+                    "properties": {
+                        "entity_type": {
+                            "type": "string",
+                            "enum": [
+                                "sme",
+                                "hkd",
+                                "llc",
+                                "jsc",
+                                "fdi",
+                                "individual",
+                                "other",
+                            ],
+                        },
+                        "industry_code": {"type": "string", "minLength": 1},
+                        "annual_revenue_vnd": {"type": "number", "minimum": 0},
+                        "employee_count": {"type": "integer", "minimum": 0},
+                        "region_code": {"type": "string", "minLength": 1},
+                        "tax_method": {
+                            "type": "string",
+                            "enum": ["deduction", "direct", "presumptive"],
+                        },
+                    },
+                },
+                "period_ym": {
+                    "type": "string",
+                    "pattern": "^[0-9]{4}-(0[1-9]|1[0-2])$",
+                },
+            },
+        },
+    },
+    {
+        "name": "subscribe_changes",
+        "description": "Register Legal Watch webhook notifications for the server-verified authenticated tenant (tenant_org_id is strictly server-bound; webhook_url enforces HTTPS-only + SSRF blocking).",
+        "tier": "paid",
+        "read_only": False,
+        "input_schema": {
+            "type": "object",
+            "additionalProperties": False,
+            "required": ["domains", "webhook_url"],
+            "properties": {
+                "domains": {
+                    "type": "array",
+                    "minItems": 1,
+                    "maxItems": 20,
+                    "items": {"type": "string", "minLength": 1},
+                },
+                "doc_uris": {
+                    "type": "array",
+                    "maxItems": 100,
+                    "items": {"type": "string", "minLength": 8, "maxLength": 256},
+                },
+                "entity_profile_id": {"type": "string", "format": "uuid"},
+                "webhook_url": {
+                    "type": "string",
+                    "format": "uri",
+                    "pattern": "^https://",
+                },
+            },
+        },
+    },
+)
+
+
+def _sanitize_gemini_schema(value: Any) -> Any:
+    if isinstance(value, list):
+        return [_sanitize_gemini_schema(item) for item in value]
+    if isinstance(value, dict):
+        return {
+            k: _sanitize_gemini_schema(v)
+            for k, v in value.items()
+            if k != "additionalProperties"
+        }
+    return value
+
+
+def get_law_tool_definitions(
+    *,
+    include_paid: bool = True,
+    read_only_only: bool = False,
+    names: Sequence[LawToolName] | None = None,
+) -> list[LawToolDefinition]:
+    allowed_names = set(names) if names is not None else None
+    result: list[LawToolDefinition] = []
+    for item in LAW_TOOL_DEFINITIONS:
+        if not include_paid and item["tier"] == "paid":
+            continue
+        if read_only_only and not item["read_only"]:
+            continue
+        if allowed_names is not None and item["name"] not in allowed_names:
+            continue
+        result.append(copy.deepcopy(item))
+    return result
+
+
+def to_openai_tools(
+    *,
+    include_paid: bool = True,
+    read_only_only: bool = False,
+    names: Sequence[LawToolName] | None = None,
+) -> list[dict[str, Any]]:
+    return [
+        {
+            "type": "function",
+            "function": {
+                "name": item["name"],
+                "description": item["description"],
+                "parameters": item["input_schema"],
+            },
+        }
+        for item in get_law_tool_definitions(
+            include_paid=include_paid,
+            read_only_only=read_only_only,
+            names=names,
+        )
+    ]
+
+
+def to_anthropic_tools(
+    *,
+    include_paid: bool = True,
+    read_only_only: bool = False,
+    names: Sequence[LawToolName] | None = None,
+) -> list[dict[str, Any]]:
+    return [
+        {
+            "name": item["name"],
+            "description": item["description"],
+            "input_schema": item["input_schema"],
+        }
+        for item in get_law_tool_definitions(
+            include_paid=include_paid,
+            read_only_only=read_only_only,
+            names=names,
+        )
+    ]
+
+
+def to_gemini_tools(
+    *,
+    include_paid: bool = True,
+    read_only_only: bool = False,
+    names: Sequence[LawToolName] | None = None,
+) -> list[dict[str, Any]]:
+    return [
+        {
+            "function_declarations": [
+                {
+                    "name": item["name"],
+                    "description": item["description"],
+                    "parameters": _sanitize_gemini_schema(item["input_schema"]),
+                }
+                for item in get_law_tool_definitions(
+                    include_paid=include_paid,
+                    read_only_only=read_only_only,
+                    names=names,
+                )
+            ]
+        }
+    ]
+
+
+def execute_law_tool(
+    client: DosLawClient,
+    name: str,
+    arguments: Mapping[str, Any],
+    *,
+    include_paid: bool = True,
+    read_only_only: bool = False,
+    names: Sequence[LawToolName] | None = None,
+) -> Any:
+    allowed = {
+        item["name"]
+        for item in get_law_tool_definitions(
+            include_paid=include_paid,
+            read_only_only=read_only_only,
+            names=names,
+        )
+    }
+    if name not in allowed:
+        raise ValueError(f"Disallowed or unknown DOS Law tool: {name}")
+
+    if name == "search_laws":
+        return client.search_laws(
+            query=arguments["query"],
+            domains=arguments.get("domains"),
+            as_of_date=arguments.get("as_of_date"),
+            min_tier=arguments.get("min_tier"),
+            limit=arguments.get("limit"),
+        )
+    if name == "get_article":
+        return client.get_article(
+            node_uri=arguments["node_uri"],
+            as_of_date=arguments.get("as_of_date"),
+        )
+    if name == "get_law_as_of":
+        return client.get_law_as_of(
+            doc_uri=arguments["doc_uri"],
+            as_of_date=arguments["as_of_date"],
+        )
+    if name == "check_effectiveness":
+        return client.check_effectiveness(
+            doc_uri_or_node_uri=arguments["doc_uri_or_node_uri"],
+            as_of_date=arguments["as_of_date"],
+        )
+    if name == "compare_versions":
+        return client.compare_versions(
+            node_uri=arguments["node_uri"],
+            date_a=arguments["date_a"],
+            date_b=arguments["date_b"],
+        )
+    if name == "get_related_laws":
+        return client.get_related_laws(
+            doc_uri=arguments["doc_uri"],
+            relation_types=arguments.get("relation_types"),
+            depth=arguments.get("depth"),
+        )
+    if name == "get_recent_changes":
+        return client.get_recent_changes(
+            since_date=arguments["since_date"],
+            domains=arguments.get("domains"),
+            impact_level=arguments.get("impact_level"),
+        )
+    if name == "get_wiki_topic":
+        return client.get_wiki_topic(
+            slug_or_query=arguments["slug_or_query"],
+            include_stale=arguments.get("include_stale"),
+        )
+    if name == "verify_citation":
+        return client.verify_citation(
+            claim_text=arguments["claim_text"],
+            cited_doc_number=arguments["cited_doc_number"],
+            cited_article=arguments.get("cited_article"),
+            as_of_date=arguments.get("as_of_date"),
+        )
+    if name == "check_obligations":
+        return client.check_obligations(
+            entity_profile=arguments.get("entity_profile"),
+            entity_profile_id=arguments.get("entity_profile_id"),
+            period_ym=arguments["period_ym"],
+        )
+    if name == "subscribe_changes":
+        # Explicit field pick guarantees tenant_org_id is never forwarded.
+        return client.subscribe_changes(
+            domains=arguments["domains"],
+            webhook_url=arguments["webhook_url"],
+            doc_uris=arguments.get("doc_uris"),
+            entity_profile_id=arguments.get("entity_profile_id"),
+        )
+    raise ValueError(f"Unsupported DOS Law tool: {name}")
