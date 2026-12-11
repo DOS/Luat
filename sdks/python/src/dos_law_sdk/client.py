@@ -156,15 +156,17 @@ class DosLawClient:
     def get_article(
         self, *, node_uri: str, as_of_date: str | None = None
     ) -> dict[str, Any]:
-        encoded = urllib.parse.quote(node_uri, safe="")
         return self._request(
-            "GET", f"/v1/articles/{encoded}", query={"as_of_date": as_of_date}
+            "GET",
+            "/v1/laws/article",
+            query={"node_uri": node_uri, "as_of_date": as_of_date},
         )
 
     def get_law_as_of(self, *, doc_uri: str, as_of_date: str) -> dict[str, Any]:
-        encoded = urllib.parse.quote(doc_uri, safe="")
         return self._request(
-            "GET", f"/v1/laws/{encoded}/as-of", query={"as_of_date": as_of_date}
+            "GET",
+            "/v1/laws/as-of",
+            query={"doc_uri": doc_uri, "as_of_date": as_of_date},
         )
 
     def check_effectiveness(
@@ -183,9 +185,9 @@ class DosLawClient:
         self, *, node_uri: str, date_a: str, date_b: str
     ) -> dict[str, Any]:
         return self._request(
-            "GET",
-            "/v1/versions/compare",
-            query={"node_uri": node_uri, "date_a": date_a, "date_b": date_b},
+            "POST",
+            "/v1/laws/compare",
+            body={"node_uri": node_uri, "date_a": date_a, "date_b": date_b},
         )
 
     def get_related_laws(
@@ -195,17 +197,12 @@ class DosLawClient:
         relation_types: Sequence[CoreRelationType] | None = None,
         depth: int | None = None,
     ) -> dict[str, Any]:
-        encoded = urllib.parse.quote(doc_uri, safe="")
-        return self._request(
-            "GET",
-            f"/v1/laws/{encoded}/relations",
-            query={
-                "relation_types": (
-                    ",".join(relation_types) if relation_types is not None else None
-                ),
-                "depth": depth,
-            },
-        )
+        payload: dict[str, Any] = {"doc_uri": doc_uri}
+        if relation_types is not None:
+            payload["relation_types"] = list(relation_types)
+        if depth is not None:
+            payload["depth"] = depth
+        return self._request("POST", "/v1/laws/related", body=payload)
 
     def get_recent_changes(
         self,
@@ -214,23 +211,29 @@ class DosLawClient:
         domains: Sequence[str] | None = None,
         impact_level: ImpactLevel | None = None,
     ) -> dict[str, Any]:
-        return self._request(
-            "GET",
-            "/v1/changes/recent",
-            query={
-                "since_date": since_date,
-                "domains": ",".join(domains) if domains is not None else None,
-                "impact_level": impact_level,
-            },
-        )
+        payload: dict[str, Any] = {"since_date": since_date}
+        if domains is not None:
+            payload["domains"] = list(domains)
+        if impact_level is not None:
+            payload["impact_level"] = impact_level
+        return self._request("POST", "/v1/laws/recent-changes", body=payload)
 
     def get_wiki_topic(
         self, *, slug_or_query: str, include_stale: bool | None = None
     ) -> dict[str, Any]:
+        payload: dict[str, Any] = {"slug_or_query": slug_or_query}
+        if include_stale is not None:
+            payload["include_stale"] = include_stale
+        return self._request("POST", "/v1/wiki/topics", body=payload)
+
+    def get_wiki_topic_by_slug(
+        self, slug: str, *, include_stale: bool | None = None
+    ) -> dict[str, Any]:
+        encoded = urllib.parse.quote(slug, safe="")
         return self._request(
             "GET",
-            "/v1/wiki/topics",
-            query={"q": slug_or_query, "include_stale": include_stale},
+            f"/v1/wiki/topics/{encoded}",
+            query={"include_stale": include_stale},
         )
 
     def verify_citation(
@@ -278,3 +281,10 @@ class DosLawClient:
         if entity_profile_id is not None:
             payload["entity_profile_id"] = entity_profile_id
         return self._request("POST", "/v1/watch/subscriptions", body=payload)
+
+    def list_watch_subscriptions(self) -> dict[str, Any]:
+        return self._request("GET", "/v1/watch/subscriptions")
+
+    def delete_watch_subscription(self, subscription_id: str) -> dict[str, Any]:
+        encoded = urllib.parse.quote(subscription_id, safe="")
+        return self._request("DELETE", f"/v1/watch/subscriptions/{encoded}")

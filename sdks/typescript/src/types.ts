@@ -343,6 +343,29 @@ export interface SubscribeChangesResponse {
   created_at: string;
 }
 
+export interface WatchSubscriptionSummary {
+  subscription_id: string;
+  domains: string[];
+  doc_uris: string[];
+  entity_profile_id: string | null;
+  webhook_url_host: string;
+  created_at: string;
+}
+
+export interface ListWatchSubscriptionsResponse {
+  subscriptions: WatchSubscriptionSummary[];
+}
+
+export interface DeleteWatchSubscriptionResponse {
+  deleted: boolean;
+}
+
+export interface McpToolCallResult<T = unknown> {
+  content: Array<{ type: string; text?: string }>;
+  structuredContent?: T;
+  isError?: boolean;
+}
+
 export type WebhookEventType =
   | "legal.document.published"
   | "legal.document.amended"

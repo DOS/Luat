@@ -1,13 +1,13 @@
 # DOS Legal Public API v1 (OpenAPI 3.1.0)
-# Synced with packages/luat-contracts (DOS/DOS.AI#9826, commit c1e46f68).
-# Read-route paths will be verified against apps/luat-api (#9860) before tagging v0.1.0.
+# Fully synchronized with packages/luat-contracts (DOS/DOS.AI#9826, c1e46f68)
+# and apps/luat-api (DOS/DOS.AI#9860, PR #9987, 9f93ac97).
 openapi: 3.1.0
 info:
   title: DOS Legal Core API (law.dos.ai / Luat.app)
   version: 1.0.0
   description: >-
-    Canonical REST & EvidencePack contract for Vietnamese bitemporal legal
-    intelligence (paired with Streamable HTTP MCP 2025-03-26).
+    Canonical REST v1 & EvidencePack contract for Vietnamese bitemporal legal
+    intelligence (paired with Streamable HTTP MCP 2025-03-26 at /mcp).
   license:
     name: Apache-2.0
     url: https://www.apache.org/licenses/LICENSE-2.0.html
@@ -40,15 +40,15 @@ paths:
         "401":
           $ref: "#/components/responses/ApiError"
 
-  /articles/{node_uri}:
+  /laws/article:
     get:
       operationId: getArticle
       summary: Fetch exact clause/article by Canonical URI
       parameters:
         - name: node_uri
-          in: path
+          in: query
           required: true
-          description: URL-encoded Canonical node URI (e.g., vn/nd/2020/123-nd-cp/art-10/cl-2)
+          description: Canonical node URI (e.g., vn/nd/2020/123-nd-cp/art-10/cl-2)
           schema:
             type: string
         - name: as_of_date
@@ -67,14 +67,15 @@ paths:
         "404":
           $ref: "#/components/responses/ApiError"
 
-  /laws/{doc_uri}/as-of:
+  /laws/as-of:
     get:
       operationId: getLawAsOf
       summary: Reconstruct point-in-time consolidated document view
       parameters:
         - name: doc_uri
-          in: path
+          in: query
           required: true
+          description: Canonical document URI (e.g., vn/nd/2020/123-nd-cp)
           schema:
             type: string
         - name: as_of_date
@@ -109,28 +110,16 @@ paths:
               schema:
                 $ref: "#/components/schemas/CheckEffectivenessResponse"
 
-  /versions/compare:
-    get:
+  /laws/compare:
+    post:
       operationId: compareVersions
       summary: Structured clause-level diff between two legal dates
-      parameters:
-        - name: node_uri
-          in: query
-          required: true
-          schema:
-            type: string
-        - name: date_a
-          in: query
-          required: true
-          schema:
-            type: string
-            format: date
-        - name: date_b
-          in: query
-          required: true
-          schema:
-            type: string
-            format: date
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CompareVersionsRequest"
       responses:
         "200":
           description: Clause-level diff between date_a and date_b
@@ -139,30 +128,16 @@ paths:
               schema:
                 $ref: "#/components/schemas/CompareVersionsResponse"
 
-  /laws/{doc_uri}/relations:
-    get:
+  /laws/related:
+    post:
       operationId: getRelatedLaws
       summary: Recursive PostgreSQL temporal knowledge graph traversal
-      parameters:
-        - name: doc_uri
-          in: path
-          required: true
-          schema:
-            type: string
-        - name: relation_types
-          in: query
-          required: false
-          description: Comma-separated ELI-Impact relation types
-          schema:
-            type: string
-        - name: depth
-          in: query
-          required: false
-          schema:
-            type: integer
-            minimum: 1
-            maximum: 3
-            default: 1
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/GetRelatedLawsRequest"
       responses:
         "200":
           description: Directed temporal graph edges
@@ -171,28 +146,16 @@ paths:
               schema:
                 $ref: "#/components/schemas/GetRelatedLawsResponse"
 
-  /changes/recent:
-    get:
+  /laws/recent-changes:
+    post:
       operationId: getRecentChanges
       summary: List newly published, amended, repealed, or upcoming legal provisions
-      parameters:
-        - name: since_date
-          in: query
-          required: true
-          schema:
-            type: string
-            format: date
-        - name: domains
-          in: query
-          required: false
-          schema:
-            type: string
-        - name: impact_level
-          in: query
-          required: false
-          schema:
-            type: string
-            enum: [low, medium, high, critical]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/GetRecentChangesRequest"
       responses:
         "200":
           description: Recent legal changes feed
@@ -202,14 +165,31 @@ paths:
                 $ref: "#/components/schemas/GetRecentChangesResponse"
 
   /wiki/topics:
-    get:
+    post:
       operationId: getWikiTopic
-      summary: Fetch derived Legal Wiki synthesis grounded to immutable version_ids
+      summary: Fetch derived Legal Wiki synthesis by slug or search query
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/GetWikiTopicRequest"
+      responses:
+        "200":
+          description: Derived Legal Wiki topic response
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/GetWikiTopicResponse"
+
+  /wiki/topics/{slug}:
+    get:
+      operationId: getWikiTopicBySlug
+      summary: Fetch derived Legal Wiki synthesis by exact topic slug
       parameters:
-        - name: q
-          in: query
+        - name: slug
+          in: path
           required: true
-          description: Topic slug or search query
           schema:
             type: string
         - name: include_stale
@@ -284,6 +264,37 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/SubscribeChangesResponse"
+    get:
+      operationId: listWatchSubscriptions
+      summary: List active Legal Watch webhook subscriptions for the authenticated tenant
+      responses:
+        "200":
+          description: Tenant webhook subscriptions (signing secrets are never returned)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ListWatchSubscriptionsResponse"
+
+  /watch/subscriptions/{id}:
+    delete:
+      operationId: deleteWatchSubscription
+      summary: Delete a Legal Watch webhook subscription by UUID
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: Subscription deleted
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DeleteWatchSubscriptionResponse"
+        "404":
+          $ref: "#/components/responses/ApiError"
 
 components:
   securitySchemes:
@@ -587,6 +598,19 @@ components:
           items:
             type: string
 
+    CompareVersionsRequest:
+      type: object
+      required: [node_uri, date_a, date_b]
+      properties:
+        node_uri:
+          type: string
+        date_a:
+          type: string
+          format: date
+        date_b:
+          type: string
+          format: date
+
     CompareVersionsResponse:
       type: object
       required: [node_uri, date_a, date_b, version_a_id, version_b_id, changed, diff_hunks]
@@ -621,6 +645,23 @@ components:
               text_b:
                 type: string
 
+    GetRelatedLawsRequest:
+      type: object
+      required: [doc_uri]
+      properties:
+        doc_uri:
+          type: string
+        relation_types:
+          type: array
+          maxItems: 9
+          items:
+            type: string
+        depth:
+          type: integer
+          minimum: 1
+          maximum: 3
+          default: 1
+
     GetRelatedLawsResponse:
       type: object
       required: [root_doc_uri, depth, edges]
@@ -652,6 +693,22 @@ components:
                 type: number
                 minimum: 0
                 maximum: 1
+
+    GetRecentChangesRequest:
+      type: object
+      required: [since_date]
+      properties:
+        since_date:
+          type: string
+          format: date
+        domains:
+          type: array
+          maxItems: 20
+          items:
+            type: string
+        impact_level:
+          type: string
+          enum: [low, medium, high, critical]
 
     GetRecentChangesResponse:
       type: object
@@ -687,6 +744,18 @@ components:
                 type: array
                 items:
                   type: string
+
+    GetWikiTopicRequest:
+      type: object
+      required: [slug_or_query]
+      properties:
+        slug_or_query:
+          type: string
+          minLength: 1
+          maxLength: 500
+        include_stale:
+          type: boolean
+          default: false
 
     GetWikiTopicResponse:
       type: object
@@ -878,6 +947,43 @@ components:
         created_at:
           type: string
           format: date-time
+
+    ListWatchSubscriptionsResponse:
+      type: object
+      required: [subscriptions]
+      properties:
+        subscriptions:
+          type: array
+          items:
+            type: object
+            required: [subscription_id, domains, doc_uris, entity_profile_id, webhook_url_host, created_at]
+            properties:
+              subscription_id:
+                type: string
+                format: uuid
+              domains:
+                type: array
+                items:
+                  type: string
+              doc_uris:
+                type: array
+                items:
+                  type: string
+              entity_profile_id:
+                type: [string, "null"]
+                format: uuid
+              webhook_url_host:
+                type: string
+              created_at:
+                type: string
+                format: date-time
+
+    DeleteWatchSubscriptionResponse:
+      type: object
+      required: [deleted]
+      properties:
+        deleted:
+          type: boolean
 
     WebhookEvent:
       description: Flat discriminated union on event_type (see specs/webhook-events.schema.json)

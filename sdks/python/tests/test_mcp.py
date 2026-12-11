@@ -11,8 +11,8 @@ from dos_law_sdk import (
 
 
 class DosLawMcpClientTests(unittest.TestCase):
-    def test_calls_tool_over_jsonrpc_and_sets_protocol_header(self) -> None:
-        captured: dict[str, Any] = {}
+    def test_completes_mcp_handshake_with_notification_and_ping(self) -> None:
+        requests: list[dict[str, Any]] = []
 
         def transport(
             method: str,
@@ -21,34 +21,44 @@ class DosLawMcpClientTests(unittest.TestCase):
             body: bytes | None,
             timeout: float,
         ) -> HttpResponse:
-            captured["headers"] = dict(headers)
             assert body is not None
-            captured["body"] = json.loads(body.decode("utf-8"))
+            payload = json.loads(body.decode("utf-8"))
+            requests.append({"headers": dict(headers), "body": payload})
+            if payload["method"] == "initialize":
+                return HttpResponse(
+                    status=200,
+                    headers={
+                        "content-type": "application/json",
+                        "mcp-session-id": "sess-001",
+                    },
+                    body=json.dumps(
+                        {
+                            "jsonrpc": "2.0",
+                            "id": payload["id"],
+                            "result": {"protocolVersion": MCP_PROTOCOL_VERSION},
+                        }
+                    ).encode("utf-8"),
+                )
+            if payload["method"] == "notifications/initialized":
+                return HttpResponse(status=202, headers={}, body=b"")
             return HttpResponse(
                 status=200,
-                headers={
-                    "content-type": "application/json",
-                    "mcp-session-id": "sess-001",
-                },
+                headers={"content-type": "application/json"},
                 body=json.dumps(
-                    {
-                        "jsonrpc": "2.0",
-                        "id": 1,
-                        "result": {"effectiveness_status": "effective"},
-                    }
+                    {"jsonrpc": "2.0", "id": payload["id"], "result": {}}
                 ).encode("utf-8"),
             )
 
         mcp = DosLawMcpClient("dos_sk_test_key", transport=transport)
-        res = mcp.check_effectiveness(
-            doc_uri_or_node_uri="vn/nd/2020/123-nd-cp/art-10/cl-2",
-            as_of_date="2025-12-31",
-        )
-        self.assertEqual(res["effectiveness_status"], "effective")
-        self.assertEqual(
-            captured["headers"]["MCP-Protocol-Version"], MCP_PROTOCOL_VERSION
-        )
-        self.assertEqual(captured["body"]["method"], "tools/call")
+        info = mcp.initialize()
+        pong = mcp.ping()
+        self.assertEqual(info["protocolVersion"], MCP_PROTOCOL_VERSION)
+        self.assertEqual(pong, {})
+        self.assertEqual(len(requests), 3)
+        self.assertEqual(requests[1]["body"]["method"], "notifications/initialized")
+        self.assertNotIn("id", requests[1]["body"])
+        self.assertEqual(requests[1]["headers"]["Mcp-Session-Id"], "sess-001")
+        self.assertEqual(requests[2]["body"]["method"], "ping")
 
     def test_parses_sse_stream_response(self) -> None:
         sse = (
@@ -73,7 +83,7 @@ class DosLawMcpClientTests(unittest.TestCase):
         res = mcp.list_tools()
         self.assertEqual(res["tools"][0]["name"], "search_laws")
 
-    def test_raises_mcp_error_on_jsonrpc_error(self) -> None:
+    def test_raises_mcp_error_on_http_400_jsonrpc_error(self) -> None:
         def transport(
             method: str,
             url: str,
@@ -82,13 +92,13 @@ class DosLawMcpClientTests(unittest.TestCase):
             timeout: float,
         ) -> HttpResponse:
             return HttpResponse(
-                status=200,
+                status=400,
                 headers={"content-type": "application/json"},
                 body=json.dumps(
                     {
                         "jsonrpc": "2.0",
                         "id": 1,
-                        "error": {"code": -32602, "message": "Invalid params"},
+                        "error": {"code": -32602, "message": "Unknown MCP tool"},
                     }
                 ).encode("utf-8"),
             )

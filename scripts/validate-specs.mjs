@@ -201,16 +201,18 @@ assert(
 );
 const expectedPaths = [
   "/laws/search:",
-  "/articles/{node_uri}:",
-  "/laws/{doc_uri}/as-of:",
+  "/laws/article:",
+  "/laws/as-of:",
   "/laws/effectiveness:",
-  "/versions/compare:",
-  "/laws/{doc_uri}/relations:",
-  "/changes/recent:",
+  "/laws/compare:",
+  "/laws/related:",
+  "/laws/recent-changes:",
   "/wiki/topics:",
+  "/wiki/topics/{slug}:",
   "/citations/verify:",
   "/compliance/obligations:",
   "/watch/subscriptions:",
+  "/watch/subscriptions/{id}:",
 ];
 for (const p of expectedPaths) {
   assert(openapi.includes(p), `docs/openapi-v1.yaml missing path ${p}`);

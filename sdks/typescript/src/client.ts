@@ -5,6 +5,7 @@ import type {
   CheckObligationsResponse,
   CompareVersionsParams,
   CompareVersionsResponse,
+  DeleteWatchSubscriptionResponse,
   EvidencePack,
   GetArticleParams,
   GetArticleResponse,
@@ -17,6 +18,7 @@ import type {
   GetWikiTopicResponse,
   LawAsOfResponse,
   LawErrorCode,
+  ListWatchSubscriptionsResponse,
   SearchLawsParams,
   SubscribeChangesParams,
   SubscribeChangesResponse,
@@ -70,7 +72,7 @@ export class DosLawClient {
   }
 
   private async request<T>(
-    method: "GET" | "POST",
+    method: "GET" | "POST" | "DELETE",
     path: string,
     options?: {
       query?: Record<string, string | number | boolean | undefined>;
@@ -150,19 +152,21 @@ export class DosLawClient {
   }
 
   async getArticle(params: GetArticleParams): Promise<GetArticleResponse> {
-    return this.request<GetArticleResponse>(
-      "GET",
-      `/v1/articles/${encodeURIComponent(params.node_uri)}`,
-      { query: { as_of_date: params.as_of_date } }
-    );
+    return this.request<GetArticleResponse>("GET", "/v1/laws/article", {
+      query: {
+        node_uri: params.node_uri,
+        as_of_date: params.as_of_date,
+      },
+    });
   }
 
   async getLawAsOf(params: GetLawAsOfParams): Promise<LawAsOfResponse> {
-    return this.request<LawAsOfResponse>(
-      "GET",
-      `/v1/laws/${encodeURIComponent(params.doc_uri)}/as-of`,
-      { query: { as_of_date: params.as_of_date } }
-    );
+    return this.request<LawAsOfResponse>("GET", "/v1/laws/as-of", {
+      query: {
+        doc_uri: params.doc_uri,
+        as_of_date: params.as_of_date,
+      },
+    });
   }
 
   async checkEffectiveness(
@@ -178,49 +182,44 @@ export class DosLawClient {
   async compareVersions(
     params: CompareVersionsParams
   ): Promise<CompareVersionsResponse> {
-    return this.request<CompareVersionsResponse>("GET", "/v1/versions/compare", {
-      query: {
-        node_uri: params.node_uri,
-        date_a: params.date_a,
-        date_b: params.date_b,
-      },
+    return this.request<CompareVersionsResponse>("POST", "/v1/laws/compare", {
+      body: params,
     });
   }
 
   async getRelatedLaws(
     params: GetRelatedLawsParams
   ): Promise<GetRelatedLawsResponse> {
-    return this.request<GetRelatedLawsResponse>(
-      "GET",
-      `/v1/laws/${encodeURIComponent(params.doc_uri)}/relations`,
-      {
-        query: {
-          relation_types: params.relation_types?.join(","),
-          depth: params.depth,
-        },
-      }
-    );
+    return this.request<GetRelatedLawsResponse>("POST", "/v1/laws/related", {
+      body: params,
+    });
   }
 
   async getRecentChanges(
     params: GetRecentChangesParams
   ): Promise<GetRecentChangesResponse> {
-    return this.request<GetRecentChangesResponse>("GET", "/v1/changes/recent", {
-      query: {
-        since_date: params.since_date,
-        domains: params.domains?.join(","),
-        impact_level: params.impact_level,
-      },
-    });
+    return this.request<GetRecentChangesResponse>(
+      "POST",
+      "/v1/laws/recent-changes",
+      { body: params }
+    );
   }
 
   async getWikiTopic(params: GetWikiTopicParams): Promise<GetWikiTopicResponse> {
-    return this.request<GetWikiTopicResponse>("GET", "/v1/wiki/topics", {
-      query: {
-        q: params.slug_or_query,
-        include_stale: params.include_stale,
-      },
+    return this.request<GetWikiTopicResponse>("POST", "/v1/wiki/topics", {
+      body: params,
     });
+  }
+
+  async getWikiTopicBySlug(
+    slug: string,
+    options?: { include_stale?: boolean }
+  ): Promise<GetWikiTopicResponse> {
+    return this.request<GetWikiTopicResponse>(
+      "GET",
+      `/v1/wiki/topics/${encodeURIComponent(slug)}`,
+      { query: { include_stale: options?.include_stale } }
+    );
   }
 
   async verifyCitation(
@@ -257,6 +256,22 @@ export class DosLawClient {
       "POST",
       "/v1/watch/subscriptions",
       { body: payload }
+    );
+  }
+
+  async listWatchSubscriptions(): Promise<ListWatchSubscriptionsResponse> {
+    return this.request<ListWatchSubscriptionsResponse>(
+      "GET",
+      "/v1/watch/subscriptions"
+    );
+  }
+
+  async deleteWatchSubscription(
+    subscriptionId: string
+  ): Promise<DeleteWatchSubscriptionResponse> {
+    return this.request<DeleteWatchSubscriptionResponse>(
+      "DELETE",
+      `/v1/watch/subscriptions/${encodeURIComponent(subscriptionId)}`
     );
   }
 }
