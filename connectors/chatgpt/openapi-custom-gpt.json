@@ -3,7 +3,7 @@
   "info": {
     "title": "DOS Law Vietnamese Legal Intelligence (Custom GPT Actions)",
     "version": "1.0.0",
-    "description": "Trimmed read-only OpenAPI 3.1.0 schema for ChatGPT Custom GPT Actions targeting https://law.dos.ai/v1 (9 grounded Vietnamese legal research, point-in-time effectiveness, and citation verification operations)."
+    "description": "Trimmed read-only OpenAPI 3.1.0 schema for ChatGPT Custom GPT Actions targeting https://law.dos.ai/v1 (10 grounded Vietnamese legal research, catalog browsing, point-in-time effectiveness, and citation verification operations)."
   },
   "servers": [
     {
@@ -229,6 +229,146 @@
         "responses": {
           "200": {
             "description": "Recent legal change feed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JsonResult"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/laws/catalog": {
+      "get": {
+        "operationId": "browseCatalog",
+        "summary": "Browse and filter Vietnamese legal documents by domain, type, issuer, year, and effectiveness status",
+        "x-openai-isConsequential": false,
+        "parameters": [
+          {
+            "name": "domain",
+            "in": "query",
+            "required": false,
+            "description": "Legal domain slug (e.g., tax, accounting, einvoice, labor, social_insurance, enterprise, contracts, data_privacy, banking, land, commerce, administrative)",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "doc_type",
+            "in": "query",
+            "required": false,
+            "description": "Document type filter (canonical code or snake_case Vietnamese alias)",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "hp",
+                "bl",
+                "luat",
+                "nq",
+                "pl",
+                "l",
+                "nd",
+                "qd",
+                "tt",
+                "ttlt",
+                "ct",
+                "vbhn",
+                "cv",
+                "tb",
+                "khac",
+                "hien_phap",
+                "bo_luat",
+                "nghi_quyet",
+                "phap_lenh",
+                "lenh",
+                "nghi_dinh",
+                "quyet_dinh",
+                "thong_tu",
+                "thong_tu_lien_tich",
+                "chi_thi",
+                "van_ban_hop_nhat",
+                "cong_van",
+                "thong_bao"
+              ]
+            }
+          },
+          {
+            "name": "as_of_date",
+            "in": "query",
+            "required": false,
+            "description": "Point-in-time legal date (YYYY-MM-DD)",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "status",
+            "in": "query",
+            "required": false,
+            "description": "Effectiveness status filter at as_of_date",
+            "schema": {
+              "type": "string",
+              "enum": ["effective", "amended", "expired", "not_yet_effective"]
+            }
+          },
+          {
+            "name": "issuer",
+            "in": "query",
+            "required": false,
+            "description": "Issuing authority name or filter (e.g., Quốc hội, Chính phủ, Bộ Tài chính)",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "year",
+            "in": "query",
+            "required": false,
+            "description": "Promulgation year filter (1945..2100)",
+            "schema": {
+              "type": "integer",
+              "minimum": 1945,
+              "maximum": 2100
+            }
+          },
+          {
+            "name": "sort",
+            "in": "query",
+            "required": false,
+            "description": "Sort order (default issued_desc)",
+            "schema": {
+              "type": "string",
+              "enum": ["issued_desc", "effective_desc", "doc_number_asc"]
+            }
+          },
+          {
+            "name": "page",
+            "in": "query",
+            "required": false,
+            "description": "1-based page number (1..500, default 1)",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 500
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "description": "Items per page (1..50, default 20)",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 50
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Paginated Vietnamese legal catalog items with domain and doc_type facets",
             "content": {
               "application/json": {
                 "schema": {

@@ -103,6 +103,23 @@
         }
       }
     },
+    "ExcerptHighlight": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["start", "end"],
+      "properties": {
+        "start": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Inclusive character start offset within the excerpt."
+        },
+        "end": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "Exclusive character end offset within the excerpt (must be strictly greater than start)."
+        }
+      }
+    },
     "EvidenceItem": {
       "type": "object",
       "additionalProperties": false,
@@ -165,6 +182,56 @@
           "items": {
             "$ref": "#/$defs/RelatedModification"
           }
+        },
+        "title": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Display title of the cited legal document."
+        },
+        "doc_type": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Canonical Vietnamese legal document type code (e.g., 'luat', 'nd', 'tt')."
+        },
+        "doc_type_label": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Human-readable Vietnamese label for doc_type (e.g., 'Luật', 'Nghị định')."
+        },
+        "issuer": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Issuing authority (e.g., 'Quốc hội', 'Chính phủ')."
+        },
+        "issued_date": {
+          "type": ["string", "null"],
+          "format": "date",
+          "description": "Promulgation/issue date (YYYY-MM-DD) or null when unavailable."
+        },
+        "effective_date": {
+          "type": ["string", "null"],
+          "format": "date",
+          "description": "Initial effective date (YYYY-MM-DD) or null when unavailable."
+        },
+        "domains": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          },
+          "description": "Legal domain slugs assigned to the document."
+        },
+        "breadcrumb": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Formatted structural hierarchy path for the cited node."
+        },
+        "highlights": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/ExcerptHighlight"
+          },
+          "description": "Matched character offset spans [start, end) within excerpt."
         }
       }
     },

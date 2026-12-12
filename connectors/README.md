@@ -18,7 +18,7 @@ Connect **[law.dos.ai](https://law.dos.ai)** (Vietnamese bitemporal legal intell
 | **Claude Desktop** | Local MCP JSON config | [`../mcp/configs/claude-desktop.json`](../mcp/configs/claude-desktop.json), [`claude/README.md`](./claude/README.md) |
 | **Claude Code** | `.mcp.json` or `claude mcp add --transport http` | [`../mcp/configs/claude-code.json`](../mcp/configs/claude-code.json), [`claude/README.md`](./claude/README.md) |
 | **ChatGPT Connectors** | Direct Remote MCP (`https://law.dos.ai/mcp`) — no GitHub code required | [`chatgpt/README.md`](./chatgpt/README.md) |
-| **ChatGPT Custom GPT Actions** | Trimmed 9-operation read-only OpenAPI 3.1.0 JSON | [`chatgpt/openapi-custom-gpt.json`](./chatgpt/openapi-custom-gpt.json), [`chatgpt/README.md`](./chatgpt/README.md) |
+| **ChatGPT Custom GPT Actions** | Trimmed 10-operation read-only OpenAPI 3.1.0 JSON | [`chatgpt/openapi-custom-gpt.json`](./chatgpt/openapi-custom-gpt.json), [`chatgpt/README.md`](./chatgpt/README.md) |
 | **OpenAI Codex CLI** | `~/.codex/config.toml` (`bearer_token_env_var`) | [`../mcp/configs/codex-cli.toml`](../mcp/configs/codex-cli.toml) |
 | **Gemini CLI** | `~/.gemini/settings.json` (`httpUrl`) | [`../mcp/configs/gemini-cli.json`](../mcp/configs/gemini-cli.json), [`gemini/README.md`](./gemini/README.md) |
 | **VS Code Copilot** | `.vscode/mcp.json` (`servers` + secret prompt input) | [`../mcp/configs/vscode.json`](../mcp/configs/vscode.json) |

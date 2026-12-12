@@ -61,84 +61,185 @@ const ISO_DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 const ISO_DATETIME_RE =
   /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})$/;
 
-// 1. Validate EvidencePack fixture against specs/evidence-pack.schema.json
+// 1. Validate minimal and enriched EvidencePack fixtures + BrowseCatalog fixture
 const epSchema = readJson("specs/evidence-pack.schema.json");
-const epFixture = readJson("tests/conformance/fixtures/evidence-pack.valid.json");
+const epFixtures = [
+  {
+    name: "evidence-pack.valid.json",
+    data: readJson("tests/conformance/fixtures/evidence-pack.valid.json"),
+  },
+  {
+    name: "evidence-pack.enriched.valid.json",
+    data: readJson("tests/conformance/fixtures/evidence-pack.enriched.valid.json"),
+  },
+];
 
-for (const req of epSchema.required) {
-  assert(req in epFixture, `EvidencePack fixture missing required field: ${req}`);
-}
-for (const key of Object.keys(epFixture)) {
+const allowedEvidenceKeys = new Set(Object.keys(epSchema.$defs.EvidenceItem.properties));
+const allowedHighlightKeys = new Set(Object.keys(epSchema.$defs.ExcerptHighlight.properties));
+
+for (const { name, data: epFixture } of epFixtures) {
+  for (const req of epSchema.required) {
+    assert(req in epFixture, `${name} missing required field: ${req}`);
+  }
+  for (const key of Object.keys(epFixture)) {
+    assert(key in epSchema.properties, `${name} has unexpected field: ${key}`);
+  }
   assert(
-    key in epSchema.properties,
-    `EvidencePack fixture has unexpected field: ${key}`
-  );
-}
-assert(
-  ISO_DATE_RE.test(epFixture.query_as_of_date),
-  "EvidencePack query_as_of_date must be YYYY-MM-DD"
-);
-assert(
-  epSchema.properties.answer_mode.enum.includes(epFixture.answer_mode),
-  "EvidencePack answer_mode invalid"
-);
-assert(
-  epSchema.properties.confidence.enum.includes(epFixture.confidence),
-  "EvidencePack confidence invalid"
-);
-assert(
-  epFixture.evidence.length > 0,
-  "EvidencePack fixture must include at least one evidence item"
-);
-for (const item of epFixture.evidence) {
-  assert(
-    isValidCanonicalUri(item.node_uri),
-    `Invalid node_uri in EvidencePack fixture: ${item.node_uri}`
-  );
-  assert(UUID_RE.test(item.version_id), `Invalid version_id UUID: ${item.version_id}`);
-  assert(
-    epSchema.$defs.EvidenceItem.properties.quality_tier.enum.includes(
-      item.quality_tier
-    ),
-    `Invalid quality_tier: ${item.quality_tier}`
+    ISO_DATE_RE.test(epFixture.query_as_of_date),
+    `${name} query_as_of_date must be YYYY-MM-DD`
   );
   assert(
-    epSchema.$defs.EvidenceItem.properties.effectiveness_at_date.enum.includes(
-      item.effectiveness_at_date
-    ),
-    `Invalid effectiveness_at_date: ${item.effectiveness_at_date}`
+    epSchema.properties.answer_mode.enum.includes(epFixture.answer_mode),
+    `${name} answer_mode invalid`
   );
   assert(
-    Array.isArray(item.valid_range) &&
-      item.valid_range.length === 2 &&
-      ISO_DATE_RE.test(item.valid_range[0]) &&
-      (item.valid_range[1] === null || ISO_DATE_RE.test(item.valid_range[1])),
-    "Invalid valid_range in EvidencePack fixture"
+    epSchema.properties.confidence.enum.includes(epFixture.confidence),
+    `${name} confidence invalid`
   );
-  for (const mod of item.related_modifications) {
+  assert(
+    epFixture.evidence.length > 0,
+    `${name} must include at least one evidence item`
+  );
+  for (const item of epFixture.evidence) {
+    for (const req of epSchema.$defs.EvidenceItem.required) {
+      assert(req in item, `${name} EvidenceItem missing required field: ${req}`);
+    }
+    for (const key of Object.keys(item)) {
+      assert(allowedEvidenceKeys.has(key), `${name} EvidenceItem unexpected field: ${key}`);
+    }
     assert(
-      epSchema.$defs.RelatedModificationType.enum.includes(mod.relation_type),
-      `Invalid related_modification relation_type: ${mod.relation_type}`
+      isValidCanonicalUri(item.node_uri),
+      `Invalid node_uri in ${name}: ${item.node_uri}`
     );
-    if (mod.target_uri !== undefined) {
+    assert(UUID_RE.test(item.version_id), `Invalid version_id UUID in ${name}: ${item.version_id}`);
+    assert(
+      epSchema.$defs.EvidenceItem.properties.quality_tier.enum.includes(item.quality_tier),
+      `Invalid quality_tier in ${name}: ${item.quality_tier}`
+    );
+    assert(
+      epSchema.$defs.EvidenceItem.properties.effectiveness_at_date.enum.includes(
+        item.effectiveness_at_date
+      ),
+      `Invalid effectiveness_at_date in ${name}: ${item.effectiveness_at_date}`
+    );
+    assert(
+      Array.isArray(item.valid_range) &&
+        item.valid_range.length === 2 &&
+        ISO_DATE_RE.test(item.valid_range[0]) &&
+        (item.valid_range[1] === null || ISO_DATE_RE.test(item.valid_range[1])),
+      `Invalid valid_range in ${name}`
+    );
+    if (item.issued_date !== undefined && item.issued_date !== null) {
+      assert(ISO_DATE_RE.test(item.issued_date), `Invalid issued_date in ${name}`);
+    }
+    if (item.effective_date !== undefined && item.effective_date !== null) {
+      assert(ISO_DATE_RE.test(item.effective_date), `Invalid effective_date in ${name}`);
+    }
+    if (item.domains !== undefined) {
       assert(
-        isValidCanonicalUri(mod.target_uri),
-        `Invalid target_uri: ${mod.target_uri}`
+        Array.isArray(item.domains) &&
+          item.domains.every((d) => typeof d === "string" && d.length > 0),
+        `Invalid domains in ${name}`
       );
     }
+    if (item.highlights !== undefined) {
+      assert(Array.isArray(item.highlights), `highlights must be array in ${name}`);
+      for (const hl of item.highlights) {
+        for (const key of Object.keys(hl)) {
+          assert(allowedHighlightKeys.has(key), `Unexpected highlight key in ${name}: ${key}`);
+        }
+        assert(
+          Number.isInteger(hl.start) &&
+            hl.start >= 0 &&
+            Number.isInteger(hl.end) &&
+            hl.end >= 1 &&
+            hl.end > hl.start,
+          `Invalid ExcerptHighlight span in ${name}: ${JSON.stringify(hl)}`
+        );
+      }
+    }
+    for (const mod of item.related_modifications) {
+      assert(
+        epSchema.$defs.RelatedModificationType.enum.includes(mod.relation_type),
+        `Invalid related_modification relation_type: ${mod.relation_type}`
+      );
+      if (mod.target_uri !== undefined) {
+        assert(
+          isValidCanonicalUri(mod.target_uri),
+          `Invalid target_uri: ${mod.target_uri}`
+        );
+      }
+    }
+  }
+  for (const wiki of epFixture.wiki_context) {
+    assert(UUID_RE.test(wiki.page_id), "WikiContextItem page_id must be UUID");
+    assert(
+      typeof wiki.summary_excerpt === "string" && wiki.summary_excerpt.length > 0,
+      "WikiContextItem summary_excerpt required"
+    );
+    assert(
+      Array.isArray(wiki.source_version_ids) &&
+        wiki.source_version_ids.length >= 1 &&
+        wiki.source_version_ids.every((id) => UUID_RE.test(id)),
+      "WikiContextItem source_version_ids must be non-empty UUID[]"
+    );
   }
 }
-for (const wiki of epFixture.wiki_context) {
-  assert(UUID_RE.test(wiki.page_id), "WikiContextItem page_id must be UUID");
+
+{
+  const catalogFixture = readJson("tests/conformance/fixtures/browse-catalog.valid.json");
+  const canonicalDocTypes = new Set([
+    "hp", "bl", "luat", "nq", "pl", "l", "nd", "qd",
+    "tt", "ttlt", "ct", "vbhn", "cv", "tb", "khac",
+  ]);
   assert(
-    typeof wiki.summary_excerpt === "string" && wiki.summary_excerpt.length > 0,
-    "WikiContextItem summary_excerpt required"
+    Array.isArray(catalogFixture.items) && catalogFixture.items.length >= 2,
+    "browse-catalog.valid.json must contain items"
+  );
+  for (const item of catalogFixture.items) {
+    assert(isValidDocumentUri(item.doc_uri), `Invalid catalog doc_uri: ${item.doc_uri}`);
+    assert(canonicalDocTypes.has(item.doc_type), `Invalid catalog doc_type: ${item.doc_type}`);
+    assert(
+      ["bronze", "silver", "gold"].includes(item.quality_tier),
+      `Invalid catalog quality_tier: ${item.quality_tier}`
+    );
+    assert(
+      ["effective", "amended", "expired", "not_yet_effective"].includes(
+        item.effectiveness_status
+      ),
+      `Invalid catalog effectiveness_status: ${item.effectiveness_status}`
+    );
+    assert(
+      item.issued_date === null || ISO_DATE_RE.test(item.issued_date),
+      `Invalid catalog issued_date: ${item.issued_date}`
+    );
+    assert(
+      item.effective_date === null || ISO_DATE_RE.test(item.effective_date),
+      `Invalid catalog effective_date: ${item.effective_date}`
+    );
+    assert(
+      item.official_url === null || /^https:\/\/.+/.test(item.official_url),
+      `Invalid catalog official_url: ${item.official_url}`
+    );
+  }
+  assert(
+    Number.isInteger(catalogFixture.pagination?.page) &&
+      catalogFixture.pagination.page >= 1 &&
+      Number.isInteger(catalogFixture.pagination?.limit) &&
+      catalogFixture.pagination.limit >= 1 &&
+      Number.isInteger(catalogFixture.pagination?.total_items) &&
+      Number.isInteger(catalogFixture.pagination?.total_pages),
+    "Invalid browse-catalog.valid.json pagination"
   );
   assert(
-    Array.isArray(wiki.source_version_ids) &&
-      wiki.source_version_ids.length >= 1 &&
-      wiki.source_version_ids.every((id) => UUID_RE.test(id)),
-    "WikiContextItem source_version_ids must be non-empty UUID[]"
+    Number.isInteger(catalogFixture.facets?.total_documents) &&
+      Array.isArray(catalogFixture.facets?.counts_by_domain) &&
+      Array.isArray(catalogFixture.facets?.counts_by_doc_type),
+    "Invalid browse-catalog.valid.json facets"
+  );
+  assert(
+    ISO_DATE_RE.test(catalogFixture.as_of_date),
+    "Invalid browse-catalog.valid.json as_of_date"
   );
 }
 

@@ -75,3 +75,19 @@ All non-2xx REST responses return `{ "error": { "code": "...", "message": "...",
 - `WEBHOOK_SIGNATURE_INVALID`
 - `RATE_LIMITED`
 - `INTERNAL_ERROR`
+
+## Optional `EvidenceItem` Enrichment Fields
+
+Each item in `evidence` may optionally carry display metadata and excerpt highlight spans (backward-compatible with minimal `EvidenceItem` payloads):
+
+| Field | Type | Description |
+|---|---|---|
+| `title` | `string` | Document title |
+| `doc_type` | `string` | Canonical document type code (e.g., `luat`, `nd`, `tt`) |
+| `doc_type_label` | `string` | Vietnamese display label for `doc_type` (e.g., `Nghị định`) |
+| `issuer` | `string` | Issuing authority |
+| `issued_date` | `string \| null` | ISO date `YYYY-MM-DD` or `null` |
+| `effective_date` | `string \| null` | ISO date `YYYY-MM-DD` or `null` |
+| `domains` | `string[]` | Legal domain slugs |
+| `breadcrumb` | `string` | Human-readable structural hierarchy path |
+| `highlights` | `ExcerptHighlight[]` | Matched `{ start: int >= 0, end: int >= 1 }` spans in `excerpt` (`end > start`) |

@@ -23,7 +23,7 @@ Authorization: Bearer dos_sk_<your_key>
 
 | Capability | Free Tier | Usage-Based Cloud / Enterprise / Private |
 |---|---|---|
-| **10 Read-Only REST v1 Routes** (`/v1/laws/*`, `/v1/wiki/*`, `/v1/citations/verify`) | Allowed (subject to RPM & daily caps) | Allowed (metered / contracted) |
+| **11 Read-Only REST v1 Routes** (`/v1/laws/*`, `/v1/wiki/*`, `/v1/citations/verify`) | Allowed (subject to RPM & daily caps) | Allowed (metered / contracted) |
 | **9 Read-Only MCP Tools** (`search_laws` through `verify_citation`) | Allowed (single-call; multi-tool batches require upgrade) | Allowed (JSON-RPC batch cap: `20` requests) |
 | **Paid / Tenant REST Routes** (`/v1/compliance/obligations`, `/v1/watch/subscriptions*`, `/v1/feedback`, `/v1/annotations*`) | `402 Payment Required` (`tier_entitlement_required`) | Allowed (write routes require non-viewer org role) |
 | **Paid / Tenant MCP Tools** (`check_obligations`, `subscribe_changes`) | `402 Payment Required` (`tier_entitlement_required`) | Allowed |
