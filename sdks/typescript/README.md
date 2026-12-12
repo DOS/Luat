@@ -74,6 +74,9 @@ DOS_API_KEY="dos_sk_..." npx dos-law-check rest-check
 # Check https://law.dos.ai/mcp handshake, ping, and 11-tool discovery
 DOS_API_KEY="dos_sk_..." npx dos-law-check mcp-check
 
+# Bridge legacy stdio-only MCP clients to Streamable HTTP (https://law.dos.ai/mcp)
+DOS_API_KEY="dos_sk_..." npx dos-law-check mcp-proxy [--endpoint https://law.dos.ai/mcp] [--api-key-env DOS_API_KEY]
+
 # Validate & parse a Canonical Vietnamese Legal URI
 npx dos-law-check uri-check vn/nd/2020/123-nd-cp/art-10/cl-2
 
@@ -82,6 +85,22 @@ DOS_LEGAL_WEBHOOK_SECRET="whsec_..." npx dos-law-check webhook-send --url http:/
 ```
 
 `init <client>` prints to stdout by default; `--write <path>` refuses to overwrite existing files unless `--force` is passed (merging the `dos-law` server entry into existing JSON configs without clobbering other servers, and overwriting `codex-cli` TOML only with `--force`).
+
+For legacy MCP clients that only support local `stdio` transport (without Streamable HTTP), configure the built-in zero-dependency `mcp-proxy` bridge:
+
+```json
+{
+  "mcpServers": {
+    "dos-law": {
+      "command": "npx",
+      "args": ["-y", "--package", "@dos/law-sdk", "dos-law-check", "mcp-proxy"],
+      "env": {
+        "DOS_API_KEY": "${DOS_API_KEY}"
+      }
+    }
+  }
+}
+```
 
 ## Development
 

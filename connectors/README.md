@@ -27,6 +27,8 @@ Connect **[law.dos.ai](https://law.dos.ai)** (Vietnamese bitemporal legal intell
 
 Generate or merge any of the 8 local CLI/IDE configs in one command via `npx --package @dos/law-sdk dos-law-check init <client> [--write <path>] [--force]`.
 
+> **Legacy `stdio`-only MCP clients:** If your MCP client does not yet support remote Streamable HTTP (`2025-03-26`), bridge `stdin`/`stdout` to `https://law.dos.ai/mcp` with `npx -y --package @dos/law-sdk dos-law-check mcp-proxy` (reads `DOS_API_KEY` from the environment; never embed real keys in config files).
+
 ## Security Rules
 
 - Never hardcode real `dos_sk_...` keys in committed files — always reference environment variables (`DOS_API_KEY`) or secret prompts.
