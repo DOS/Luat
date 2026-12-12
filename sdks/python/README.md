@@ -94,6 +94,32 @@ async def main() -> None:
 asyncio.run(main())
 ```
 
+## CLI (`dos-law-check` / `python -m dos_law_sdk`)
+
+`dos-law-sdk` includes a zero-dependency CLI (`dos-law-check` or `python -m dos_law_sdk`) for diagnostics, quick catalog/search queries, and offline webhook verification. All secrets (`DOS_API_KEY`, `DOS_LEGAL_WEBHOOK_SECRET`) are strictly redacted from output and error messages.
+
+```bash
+# Full diagnostics (Python >= 3.11, env hygiene, REST OpenAPI/search, MCP 2025-03-26, optional portal)
+dos-law-check doctor --check-portal --json
+
+# Check REST OpenAPI discovery + authenticated search
+dos-law-check rest-check --query "hóa đơn điện tử" --json
+
+# Browse legal catalog or run bitemporal search
+dos-law-check catalog --domain tax --doc-type nd --limit 5
+dos-law-check search "hóa đơn điện tử" --as-of 2026-01-01 --domain tax --json
+
+# Verify X-DOS-Legal-Signature offline from DOS_LEGAL_WEBHOOK_SECRET
+dos-law-check verify-webhook \
+  --signature "$SIG" \
+  --timestamp "$TS" \
+  --body-file event.json \
+  --json
+
+# Or invoke as a Python module
+python -m dos_law_sdk --help
+```
+
 ## Development & Tests
 
 ```bash

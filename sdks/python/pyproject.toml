@@ -29,6 +29,9 @@ Repository = "https://github.com/DOS/Luat"
 Documentation = "https://github.com/DOS/Luat/tree/main/docs"
 Issues = "https://github.com/DOS/Luat/issues"
 
+[project.scripts]
+dos-law-check = "dos_law_sdk.cli:main"
+
 [tool.setuptools.packages.find]
 where = ["src"]
 
