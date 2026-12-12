@@ -1,4 +1,6 @@
 import type {
+  BrowseCatalogInput,
+  BrowseCatalogOutput,
   CheckEffectivenessParams,
   CheckEffectivenessResponse,
   CheckObligationsParams,
@@ -318,6 +320,36 @@ export class DosLawClient {
       "/v1/laws/recent-changes",
       { body: params, retryable: true }
     );
+  }
+
+  async browseCatalog(
+    params?: BrowseCatalogInput
+  ): Promise<BrowseCatalogOutput> {
+    const query: Record<string, string> = {};
+    if (params) {
+      const entries: ReadonlyArray<
+        readonly [keyof BrowseCatalogInput, string | number | undefined]
+      > = [
+        ["domain", params.domain],
+        ["doc_type", params.doc_type],
+        ["as_of_date", params.as_of_date],
+        ["status", params.status],
+        ["issuer", params.issuer],
+        ["year", params.year],
+        ["sort", params.sort],
+        ["page", params.page],
+        ["limit", params.limit],
+      ];
+      for (const [key, value] of entries) {
+        if (value !== undefined && value !== null && value !== "") {
+          query[key] = String(value);
+        }
+      }
+    }
+    return this.request<BrowseCatalogOutput>("GET", "/v1/laws/catalog", {
+      query,
+      retryable: true,
+    });
   }
 
   async getWikiTopic(params: GetWikiTopicParams): Promise<GetWikiTopicResponse> {
