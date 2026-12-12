@@ -11,7 +11,11 @@ from typing import Any, Callable, Mapping, Sequence
 
 from .types import (
     AnnotationKind,
+    BrowseCatalogOutput,
+    BrowseCatalogSort,
+    CatalogDocTypeInput,
     CoreRelationType,
+    EffectivenessStatus,
     EntityProfile,
     EvidencePack,
     FeedbackCategory,
@@ -244,6 +248,36 @@ class DosLawClient:
         if limit is not None:
             payload["limit"] = limit
         return self._request("POST", "/v1/laws/search", body=payload, retryable=True)
+
+    def browse_catalog(
+        self,
+        *,
+        domain: str | None = None,
+        doc_type: CatalogDocTypeInput | None = None,
+        as_of_date: str | None = None,
+        status: EffectivenessStatus | None = None,
+        issuer: str | None = None,
+        year: int | None = None,
+        sort: BrowseCatalogSort | None = None,
+        page: int | None = None,
+        limit: int | None = None,
+    ) -> BrowseCatalogOutput:
+        return self._request(
+            "GET",
+            "/v1/laws/catalog",
+            query={
+                "domain": domain,
+                "doc_type": doc_type,
+                "as_of_date": as_of_date,
+                "status": status,
+                "issuer": issuer,
+                "year": year,
+                "sort": sort,
+                "page": page,
+                "limit": limit,
+            },
+            retryable=True,
+        )
 
     def get_article(
         self, *, node_uri: str, as_of_date: str | None = None

@@ -21,7 +21,11 @@ from .client import (
 from .mcp import MCP_PROTOCOL_VERSION, DosLawMcpError, _parse_sse_jsonrpc
 from .types import (
     AnnotationKind,
+    BrowseCatalogOutput,
+    BrowseCatalogSort,
+    CatalogDocTypeInput,
     CoreRelationType,
+    EffectivenessStatus,
     EntityProfile,
     EvidencePack,
     FeedbackCategory,
@@ -309,6 +313,36 @@ class AsyncDosLawClient(_AsyncHttpBase):
             payload["limit"] = limit
         return await self._request(
             "POST", "/v1/laws/search", body=payload, retryable=True
+        )
+
+    async def browse_catalog(
+        self,
+        *,
+        domain: str | None = None,
+        doc_type: CatalogDocTypeInput | None = None,
+        as_of_date: str | None = None,
+        status: EffectivenessStatus | None = None,
+        issuer: str | None = None,
+        year: int | None = None,
+        sort: BrowseCatalogSort | None = None,
+        page: int | None = None,
+        limit: int | None = None,
+    ) -> BrowseCatalogOutput:
+        return await self._request(
+            "GET",
+            "/v1/laws/catalog",
+            query={
+                "domain": domain,
+                "doc_type": doc_type,
+                "as_of_date": as_of_date,
+                "status": status,
+                "issuer": issuer,
+                "year": year,
+                "sort": sort,
+                "page": page,
+                "limit": limit,
+            },
+            retryable=True,
         )
 
     async def get_article(
