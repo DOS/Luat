@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "dos-law-sdk"
-version = "0.3.0"
+version = "0.4.0"
 description = "Thin Python SDK for law.dos.ai (REST v1, Streamable HTTP MCP 2025-03-26, Canonical URI helpers, and HMAC-SHA256 webhook verification)."
 readme = "README.md"
 license = { text = "Apache-2.0" }

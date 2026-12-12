@@ -72,7 +72,7 @@ def _get_package_version() -> str:
     try:
         return pkg_version("dos-law-sdk")
     except PackageNotFoundError:
-        return "0.3.0"
+        return "0.4.0"
 
 
 def is_allowed_endpoint_url(raw_url: str) -> bool:
