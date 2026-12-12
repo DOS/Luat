@@ -13,6 +13,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Added zero-dependency `async`/`await` support in Python `dos-law-sdk` (`AsyncDosLawClient`, `AsyncDosLawMcpClient`, and `async_execute_law_tool`) with full REST v1 and MCP 2025-03-26 parity, `async with` context managers, non-blocking `asyncio.to_thread` transport delegation, bounded 429/503 retries, `tenant_org_id` stripping, and `IsolatedAsyncioTestCase` test coverage (#40).
 - Added runnable zero-provider-SDK agent-loop examples for OpenAI, Anthropic (Claude), and Google Gemini in TypeScript (`examples/typescript/agent-*.ts`, plain `fetch`) and Python (`examples/python/agent_*.py`, stdlib `urllib`), backed by SDK tool adapters with anti-hallucination Vietnamese prompts, clean missing-env handling, and offline loopback conformance tests (#32).
 
+### Changed
+- Upgraded `@dos/law-sdk` TypeScript `devDependency` (`sdks/typescript/package.json`) from `^5.7.2` to TypeScript 7 (`^7.0.2`, `7.0.2`), regenerated `sdks/typescript/pnpm-lock.yaml`, and added explicit `"types": ["node"]` to `sdks/typescript/tsconfig.json` and `examples/typescript/tsconfig.json` for TS7 type resolution (#49).
+
 ## [0.2.0] - 2026-12-11
 
 ### Added
