@@ -11,10 +11,15 @@ from dos_law_sdk import (
     MCP_PROTOCOL_VERSION,
     AsyncDosLawClient,
     AsyncDosLawMcpClient,
+    BrowseCatalogInput,
+    BrowseCatalogOutput,
     DosLawApiError,
     DosLawClient,
     DosLawMcpClient,
     DosLawMcpError,
+    EvidenceItem,
+    EvidencePack,
+    ExcerptHighlight,
     HttpResponse,
     async_execute_law_tool,
     execute_law_tool,
@@ -512,6 +517,253 @@ class AsyncDosLawClientTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(r2["path"], "/v1/laws/article")
         self.assertEqual(r3["path"], "/openapi.json")
         self.assertEqual(ticks, 3)
+
+    async def test_browse_catalog_no_args_filters_url_encoding_and_enriched_evidence(
+        self,
+    ) -> None:
+        captured_urls: list[str] = []
+        catalog_payload: BrowseCatalogOutput = {
+            "items": [
+                {
+                    "doc_uri": "vn/luat/2020/59-2020-qh14",
+                    "doc_number": "59/2020/QH14",
+                    "title": "Luật Doanh nghiệp",
+                    "doc_type": "luat",
+                    "doc_type_label": "Luật",
+                    "issuer": "Quốc hội",
+                    "issued_date": "2020-06-17",
+                    "effective_date": "2021-01-01",
+                    "domains": ["enterprise"],
+                    "effectiveness_status": "effective",
+                    "official_url": "https://vbpl.vn/TW/Pages/vbpq-toanvan.aspx?ItemID=143118",
+                    "quality_tier": "gold",
+                },
+                {
+                    "doc_uri": "vn/tb/2026/12-tb",
+                    "doc_number": "12/TB",
+                    "title": "Thông báo triển khai",
+                    "doc_type": "tb",
+                    "doc_type_label": "Thông báo",
+                    "issuer": "Tổng cục Thuế",
+                    "issued_date": None,
+                    "effective_date": None,
+                    "domains": ["tax"],
+                    "effectiveness_status": "effective",
+                    "official_url": None,
+                    "quality_tier": "bronze",
+                },
+            ],
+            "pagination": {
+                "page": 1,
+                "limit": 20,
+                "total_items": 2,
+                "total_pages": 1,
+            },
+            "facets": {
+                "total_documents": 2,
+                "counts_by_domain": [{"key": "enterprise", "label": "Doanh nghiệp", "count": 1}],
+                "counts_by_doc_type": [{"key": "luat", "label": "Luật", "count": 1}],
+            },
+            "as_of_date": "2026-12-12",
+        }
+
+        def transport(
+            method: str,
+            url: str,
+            headers: Mapping[str, str],
+            body: bytes | None,
+            timeout: float,
+        ) -> HttpResponse:
+            captured_urls.append(url)
+            parsed = urllib.parse.urlparse(url)
+            if parsed.path == "/v1/laws/search":
+                highlight: ExcerptHighlight = {"start": 3, "end": 15}
+                item: EvidenceItem = {
+                    "node_uri": "vn/nd/2020/123-nd-cp/art-10/cl-2",
+                    "version_id": "01950000-0000-7000-8000-000000000001",
+                    "doc_number": "123/2020/ND-CP",
+                    "quality_tier": "gold",
+                    "effectiveness_at_date": "effective",
+                    "valid_range": ["2022-07-01", None],
+                    "excerpt": "Hóa đơn điện tử khởi tạo từ máy tính tiền.",
+                    "official_url": "https://vbpl.vn/TW/Pages/vbpq-toanvan.aspx?ItemID=144510",
+                    "related_modifications": [],
+                    "title": "Nghị định 123/2020/NĐ-CP",
+                    "doc_type": "nd",
+                    "doc_type_label": "Nghị định",
+                    "issuer": "Chính phủ",
+                    "issued_date": None,
+                    "effective_date": "2022-07-01",
+                    "domains": ["tax", "einvoice"],
+                    "breadcrumb": "Điều 10 > Khoản 2",
+                    "highlights": [highlight],
+                }
+                pack: EvidencePack = {
+                    "query_as_of_date": "2026-12-12",
+                    "answer_mode": "knowledge",
+                    "confidence": "high",
+                    "evidence": [item],
+                    "wiki_context": [],
+                    "warnings": [],
+                }
+                return HttpResponse(
+                    status=200,
+                    headers={"content-type": "application/json"},
+                    body=json.dumps(pack).encode("utf-8"),
+                )
+            return HttpResponse(
+                status=200,
+                headers={"content-type": "application/json"},
+                body=json.dumps(catalog_payload).encode("utf-8"),
+            )
+
+        async with AsyncDosLawClient("dos_sk_async", transport=transport) as client:
+            no_args = await client.browse_catalog()
+            self.assertEqual(captured_urls[0], "https://law.dos.ai/v1/laws/catalog")
+            self.assertIsNone(no_args["items"][1]["official_url"])
+
+            params: BrowseCatalogInput = {
+                "domain": "tax",
+                "doc_type": "thong_tu_lien_tich",
+                "as_of_date": "2026-12-12",
+                "status": "amended",
+                "issuer": "Bộ Tài chính & Ngân hàng Nhà nước",
+                "year": 2021,
+                "sort": "doc_number_asc",
+                "page": 3,
+                "limit": 10,
+            }
+            filtered_out = await client.browse_catalog(**params)
+            self.assertEqual(filtered_out["facets"]["total_documents"], 2)
+
+            parsed = urllib.parse.urlparse(captured_urls[1])
+            self.assertEqual(parsed.path, "/v1/laws/catalog")
+            self.assertIn("%26", parsed.query)
+            self.assertEqual(
+                urllib.parse.parse_qs(parsed.query),
+                {
+                    "domain": ["tax"],
+                    "doc_type": ["thong_tu_lien_tich"],
+                    "as_of_date": ["2026-12-12"],
+                    "status": ["amended"],
+                    "issuer": ["Bộ Tài chính & Ngân hàng Nhà nước"],
+                    "year": ["2021"],
+                    "sort": ["doc_number_asc"],
+                    "page": ["3"],
+                    "limit": ["10"],
+                },
+            )
+
+            pack = await client.search_laws(query="hóa đơn")
+            self.assertEqual(pack["evidence"][0]["issuer"], "Chính phủ")
+            self.assertIsNone(pack["evidence"][0]["issued_date"])
+            self.assertEqual(pack["evidence"][0]["highlights"], [{"start": 3, "end": 15}])
+
+    async def test_browse_catalog_retries_429_503_and_handles_400(self) -> None:
+        async_sleeps: list[float] = []
+        attempts = 0
+
+        async def fake_async_sleep(delay: float) -> None:
+            async_sleeps.append(delay)
+
+        def retry_transport(
+            method: str,
+            url: str,
+            headers: Mapping[str, str],
+            body: bytes | None,
+            timeout: float,
+        ) -> HttpResponse:
+            nonlocal attempts
+            attempts += 1
+            if attempts == 1:
+                return HttpResponse(
+                    status=429,
+                    headers={"content-type": "application/json", "Retry-After": "1"},
+                    body=json.dumps(
+                        {"error": {"type": "rate_limit_error", "code": "RATE_LIMITED", "message": "Slow down"}}
+                    ).encode("utf-8"),
+                )
+            if attempts == 2:
+                return HttpResponse(
+                    status=503,
+                    headers={"content-type": "application/json"},
+                    body=json.dumps(
+                        {"error": {"type": "server_error", "code": "INTERNAL_ERROR", "message": "Busy"}}
+                    ).encode("utf-8"),
+                )
+            return HttpResponse(
+                status=200,
+                headers={"content-type": "application/json"},
+                body=json.dumps(
+                    {
+                        "items": [],
+                        "pagination": {"page": 1, "limit": 20, "total_items": 0, "total_pages": 0},
+                        "facets": {
+                            "total_documents": 0,
+                            "counts_by_domain": [],
+                            "counts_by_doc_type": [],
+                        },
+                        "as_of_date": "2026-12-12",
+                    }
+                ).encode("utf-8"),
+            )
+
+        async with AsyncDosLawClient(
+            "dos_sk_async_retry",
+            max_retries=2,
+            retry_base_delay=0.25,
+            retry_max_delay=5.0,
+            async_sleep=fake_async_sleep,
+            transport=retry_transport,
+        ) as client:
+            res = await client.browse_catalog(domain="tax")
+        self.assertEqual(res["pagination"]["total_items"], 0)
+        self.assertEqual(attempts, 3)
+        self.assertEqual(async_sleeps, [1.0, 0.5])
+
+        err_attempts = 0
+        err_sleeps: list[float] = []
+
+        async def fake_err_sleep(delay: float) -> None:
+            err_sleeps.append(delay)
+
+        def err_400_transport(
+            method: str,
+            url: str,
+            headers: Mapping[str, str],
+            body: bytes | None,
+            timeout: float,
+        ) -> HttpResponse:
+            nonlocal err_attempts
+            err_attempts += 1
+            return HttpResponse(
+                status=400,
+                headers={"content-type": "application/json", "X-Request-Id": "req-async-cat-400"},
+                body=json.dumps(
+                    {
+                        "error": {
+                            "type": "invalid_request_error",
+                            "code": "INVALID_DATE_RANGE",
+                            "message": "Invalid year query parameter",
+                        }
+                    }
+                ).encode("utf-8"),
+            )
+
+        async with AsyncDosLawClient(
+            "dos_sk_async_err",
+            max_retries=2,
+            async_sleep=fake_err_sleep,
+            transport=err_400_transport,
+        ) as err_client:
+            with self.assertRaises(DosLawApiError) as ctx:
+                await err_client.browse_catalog(year=1800)
+        self.assertEqual(ctx.exception.status, 400)
+        self.assertEqual(ctx.exception.code, "INVALID_DATE_RANGE")
+        self.assertEqual(ctx.exception.error_type, "invalid_request_error")
+        self.assertEqual(ctx.exception.request_id, "req-async-cat-400")
+        self.assertEqual(err_attempts, 1)
+        self.assertEqual(err_sleeps, [])
 
 
 class AsyncDosLawMcpClientTests(unittest.IsolatedAsyncioTestCase):

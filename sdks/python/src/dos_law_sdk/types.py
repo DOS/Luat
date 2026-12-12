@@ -125,6 +125,11 @@ class RelatedModification(TypedDict):
     target_uri: NotRequired[str]
 
 
+class ExcerptHighlight(TypedDict):
+    start: int
+    end: int
+
+
 class EvidenceItem(TypedDict):
     node_uri: str
     version_id: str
@@ -135,6 +140,102 @@ class EvidenceItem(TypedDict):
     excerpt: str
     official_url: str
     related_modifications: list[RelatedModification]
+    title: NotRequired[str]
+    doc_type: NotRequired[str]
+    doc_type_label: NotRequired[str]
+    issuer: NotRequired[str]
+    issued_date: NotRequired[str | None]
+    effective_date: NotRequired[str | None]
+    domains: NotRequired[list[str]]
+    breadcrumb: NotRequired[str]
+    highlights: NotRequired[list[ExcerptHighlight]]
+
+
+BrowseCatalogSort = Literal["issued_desc", "effective_desc", "doc_number_asc"]
+
+CatalogDocTypeInput = Literal[
+    "hp",
+    "bl",
+    "luat",
+    "nq",
+    "pl",
+    "l",
+    "nd",
+    "qd",
+    "tt",
+    "ttlt",
+    "ct",
+    "vbhn",
+    "cv",
+    "tb",
+    "khac",
+    "hien_phap",
+    "bo_luat",
+    "nghi_quyet",
+    "phap_lenh",
+    "lenh",
+    "nghi_dinh",
+    "quyet_dinh",
+    "thong_tu",
+    "thong_tu_lien_tich",
+    "chi_thi",
+    "van_ban_hop_nhat",
+    "cong_van",
+    "thong_bao",
+]
+
+
+class BrowseCatalogInput(TypedDict):
+    domain: NotRequired[str]
+    doc_type: NotRequired[CatalogDocTypeInput]
+    as_of_date: NotRequired[str]
+    status: NotRequired[EffectivenessStatus]
+    issuer: NotRequired[str]
+    year: NotRequired[int]
+    sort: NotRequired[BrowseCatalogSort]
+    page: NotRequired[int]
+    limit: NotRequired[int]
+
+
+class CatalogFacetBucket(TypedDict):
+    key: str
+    label: str
+    count: int
+
+
+class CatalogFacets(TypedDict):
+    total_documents: int
+    counts_by_domain: list[CatalogFacetBucket]
+    counts_by_doc_type: list[CatalogFacetBucket]
+
+
+class CatalogPagination(TypedDict):
+    page: int
+    limit: int
+    total_items: int
+    total_pages: int
+
+
+class BrowseCatalogItem(TypedDict):
+    doc_uri: str
+    doc_number: str
+    title: str
+    doc_type: LegalDocType
+    doc_type_label: str
+    issuer: str
+    issued_date: str | None
+    effective_date: str | None
+    domains: list[str]
+    effectiveness_status: EffectivenessStatus
+    official_url: str | None
+    quality_tier: QualityTier
+
+
+class BrowseCatalogOutput(TypedDict):
+    items: list[BrowseCatalogItem]
+    pagination: CatalogPagination
+    facets: CatalogFacets
+    as_of_date: str
 
 
 class WikiContextItem(TypedDict):
