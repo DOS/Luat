@@ -1,0 +1,415 @@
+<!doctype html>
+<html lang="vi">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="color-scheme" content="light dark" />
+    <script>
+      try {
+        var savedTheme = localStorage.getItem("dos-luat-theme");
+        if (savedTheme === "light" || savedTheme === "dark") {
+          document.querySelector('meta[name="color-scheme"]').setAttribute("content", savedTheme);
+        }
+        var params = new URLSearchParams(window.location.search);
+        var urlLang = params.get("lang");
+        var savedLang = localStorage.getItem("dos-luat-lang");
+        var lang =
+          urlLang === "en" || urlLang === "vi"
+            ? urlLang
+            : savedLang === "en" || savedLang === "vi"
+              ? savedLang
+              : "vi";
+        document.documentElement.lang = lang;
+      } catch (err) {}
+    </script>
+    <title>DOS/Luat — Cổng Tài liệu Pháp lý Việt Nam &amp; MCP {{MCP_PROTOCOL_VERSION}}</title>
+    <meta
+      name="description"
+      content="Cổng tài liệu tương tác song ngữ Việt–Anh cho DOS/Luat (Apache-2.0): 11 công cụ MCP 2025-03-26, OpenAPI v1, cấu hình Claude/ChatGPT/Gemini/VS Code và SDK TypeScript/Python cho law.dos.ai và luat.app."
+    />
+    <link rel="stylesheet" href="./styles.css" />
+  </head>
+  <body>
+    <a href="#main-content" class="skip-link visually-hidden" data-i18n="skipLink">
+      Chuyển đến nội dung chính
+    </a>
+
+    <header class="site-header">
+      <div class="container header-inner">
+        <a href="#main-content" class="brand">
+          <span class="brand-seal" aria-hidden="true">LUẬT</span>
+          <span>DOS/Luat</span>
+          <span class="brand-sub" data-i18n="brandSub">Cổng Tài liệu Nhà phát triển</span>
+        </a>
+
+        <nav class="primary-nav" aria-label="Điều hướng chính" data-i18n-aria="navLabel">
+          <ul>
+            <li><a href="#connectors" data-i18n="navConnectors">Bộ kết nối AI</a></li>
+            <li><a href="#mcp-tools" data-i18n="navMcp">11 công cụ MCP</a></li>
+            <li><a href="#rest-api" data-i18n="navRest">REST API v1</a></li>
+            <li><a href="#quickstart" data-i18n="navQuickstart">Bắt đầu nhanh &amp; SDK</a></li>
+            <li><a href="#architecture" data-i18n="navArchitecture">Kiến trúc &amp; Giấy phép</a></li>
+          </ul>
+        </nav>
+
+        <div class="header-controls">
+          <div class="lang-switch" role="group" aria-label="Ngôn ngữ hiển thị" data-i18n-aria="langGroupLabel">
+            <button type="button" class="lang-btn" data-lang="vi" aria-pressed="true">VI</button>
+            <button type="button" class="lang-btn" data-lang="en" aria-pressed="false">EN</button>
+          </div>
+          <button
+            type="button"
+            id="theme-toggle"
+            class="theme-btn"
+            aria-label="Chuyển giao diện sáng hoặc tối"
+          >
+            <span aria-hidden="true" id="theme-icon">◐</span>
+            <span id="theme-label">Giao diện</span>
+          </button>
+        </div>
+      </div>
+    </header>
+
+    <main id="main-content">
+      <section class="hero">
+        <div class="container">
+          <div class="hero-kicker">
+            <span class="badge badge-accent">Apache-2.0 Open Ecosystem</span>
+            <span class="badge badge-free">MCP {{MCP_PROTOCOL_VERSION}}</span>
+            <span class="badge">OpenAPI {{OPENAPI_VERSION}}</span>
+            <span class="badge">@dos/law-sdk v{{TS_SDK_VERSION}} · dos-law-sdk v{{PY_SDK_VERSION}}</span>
+          </div>
+
+          <h1 id="hero-title" tabindex="-1" data-i18n="heroTitle">
+            Hạ tầng Trí tuệ Pháp lý Việt Nam cho Con người &amp; AI Agents
+          </h1>
+
+          <p class="hero-lead" data-i18n="heroLead">
+            Tài liệu tương tác song ngữ cho hệ sinh thái mở DOS/Luat: kết nối trực tiếp máy chủ Remote MCP tại law.dos.ai/mcp, tra cứu 11 công cụ MCP 2025-03-26, 18 thao tác REST v1 và cấu hình sẵn cho Claude, ChatGPT, Gemini, Codex, VS Code, Cursor.
+          </p>
+
+          <div class="hero-actions">
+            <a class="btn btn-primary" href="https://luat.app" target="_blank" rel="noopener noreferrer" data-i18n="ctaLuatApp">
+              Tra cứu miễn phí trên Luat.app ↗
+            </a>
+            <a class="btn" href="https://beta.luat.app" target="_blank" rel="noopener noreferrer" data-i18n="ctaBetaLuat">
+              Thử nghiệm beta.luat.app ↗
+            </a>
+            <a class="btn btn-teal" href="https://law.dos.ai" target="_blank" rel="noopener noreferrer" data-i18n="ctaLawDosAi">
+              Cổng API &amp; MCP law.dos.ai ↗
+            </a>
+            <a class="btn" href="./openapi-v1.yaml" target="_blank" data-i18n="ctaOpenApi">
+              Tải OpenAPI v1 (.yaml)
+            </a>
+            <a class="btn" href="./openapi-custom-gpt.json" download data-i18n="ctaCustomGpt">
+              Tải Custom GPT OpenAPI (.json)
+            </a>
+          </div>
+
+          <div class="stats-grid" id="hero-stats">
+            <div class="stat-card">
+              <span class="stat-value" id="stat-mcp-total">11</span>
+              <span class="stat-label" data-i18n="statMcpLabel">Công cụ MCP (9 Miễn phí · 2 Trả phí)</span>
+            </div>
+            <div class="stat-card">
+              <span class="stat-value" id="stat-rest-total">18</span>
+              <span class="stat-label" data-i18n="statRestLabel">Thao tác REST v1 trên 16 đường dẫn</span>
+            </div>
+            <div class="stat-card">
+              <span class="stat-value" id="stat-configs-total">8</span>
+              <span class="stat-label" data-i18n="statConfigsLabel">Mẫu cấu hình CLI/IDE sao chép 1 chạm</span>
+            </div>
+            <div class="stat-card">
+              <span class="stat-value" id="stat-gpt-total">9</span>
+              <span class="stat-label" data-i18n="statGptLabel">Thao tác Custom GPT chỉ đọc</span>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <section id="connectors" class="portal-section">
+        <div class="container">
+          <div class="section-head">
+            <div>
+              <h2 data-i18n="connectorsTitle">1. Kết nối AI Client: Web Remote MCP, CLI/IDE cục bộ &amp; Custom GPT</h2>
+              <p data-i18n="connectorsLead">
+                Phân tách rõ giữa kết nối web trực tiếp (không cần tải mã nguồn GitHub) và các tệp cấu hình dành cho lập trình viên chạy CLI/IDE cục bộ.
+              </p>
+            </div>
+          </div>
+
+          <div class="connector-tracks">
+            <article class="track-card track-card-featured">
+              <div class="track-header">
+                <h3 data-i18n="trackWebTitle">Hướng A — Remote MCP trực tiếp trên Web (Claude.ai Web/Mobile &amp; ChatGPT Connectors)</h3>
+                <span class="badge badge-free" data-i18n="badgeNoGithub">● Không cần tải GitHub</span>
+              </div>
+              <p class="track-desc" data-i18n="trackWebDesc">
+                Người dùng phổ thông trên Claude.ai (Web/Mobile) và ChatGPT Connectors kết nối thẳng tới máy chủ Remote MCP được vận hành sẵn. Không cần clone repository hay cài đặt Node/Python cục bộ.
+              </p>
+
+              <div class="callout" data-i18n="trackWebOAuth">
+                <strong>Đăng nhập 1 chạm DOS.Me OAuth 2.1:</strong> Luồng OAuth 2.1 được quản lý hoàn toàn phía server trên <code>https://law.dos.ai</code> (hỗ trợ cả Bearer token <code>dos_sk_...</code> khi cấu hình thủ công).
+              </div>
+
+              <div class="endpoint-box">
+                <code id="remote-mcp-url" class="endpoint-url">https://law.dos.ai/mcp</code>
+                <span class="copy-wrap copy-wrap-inline">
+                  <button
+                    type="button"
+                    class="copy-button"
+                    command="--copy"
+                    commandfor="remote-mcp-url"
+                    aria-label="Sao chép URL Remote MCP"
+                    data-i18n-aria="copyRemoteUrlAria"
+                    data-i18n="copyUrlBtn"
+                  >
+                    Sao chép URL
+                  </button>
+                  <span class="copy-tip" role="status"></span>
+                </span>
+              </div>
+
+              <div class="two-col-mini">
+                <div class="mini-card">
+                  <h4 data-i18n="claudeWebCardTitle">Claude.ai (Web &amp; Mobile)</h4>
+                  <p data-i18n="claudeWebCardDesc">
+                    Mở Settings → Connectors → Add custom connector → dán <code>https://law.dos.ai/mcp</code> và xác thực bằng 1 chạm DOS.Me OAuth 2.1 hoặc API key <code>dos_sk_...</code>.
+                  </p>
+                </div>
+                <div class="mini-card">
+                  <h4 data-i18n="chatgptConnCardTitle">ChatGPT Connectors / Developer Mode</h4>
+                  <p data-i18n="chatgptConnCardDesc">
+                    Thêm Remote MCP Server với URL <code>https://law.dos.ai/mcp</code> (giao thức Streamable HTTP MCP 2025-03-26) và đăng nhập qua DOS.Me OAuth 2.1 phía server.
+                  </p>
+                </div>
+              </div>
+            </article>
+
+            <article class="track-card">
+              <div class="track-header">
+                <h3 data-i18n="trackLocalTitle">Hướng B — Cấu hình CLI &amp; IDE cục bộ (8 mẫu trực tiếp từ mcp/configs/*)</h3>
+                <span class="badge" data-i18n="badgeLocalConfig">8 cấu hình chuẩn</span>
+              </div>
+              <p class="track-desc" data-i18n="trackLocalDesc">
+                Chọn công cụ lập trình của bạn để xem đúng tệp cấu hình từ <code>mcp/configs/</code> và lệnh khởi tạo không ghi đè dữ liệu hiện có bằng <code>dos-law-check init</code>.
+              </p>
+
+              <div id="local-configs-mount">
+                <noscript>Bật JavaScript để chuyển đổi tương tác giữa 8 cấu hình CLI/IDE.</noscript>
+              </div>
+            </article>
+
+            <article class="track-card">
+              <div class="track-header">
+                <h3 data-i18n="trackGptTitle">Hướng C — ChatGPT Custom GPT Actions (OpenAPI 3.1.0 rút gọn)</h3>
+                <span class="badge badge-free" data-i18n="badgeReadOnly9">● 9 thao tác chỉ đọc</span>
+              </div>
+              <p class="track-desc" data-i18n="trackGptDesc">
+                Dành riêng cho GPT Builder: schema rút gọn từ <code>connectors/chatgpt/openapi-custom-gpt.json</code> với toàn bộ 9 thao tác chỉ đọc (<code>x-openai-isConsequential: false</code>, tuyệt đối không chứa <code>tenant_org_id</code>).
+              </p>
+
+              <div class="hero-actions">
+                <a class="btn btn-primary" href="./openapi-custom-gpt.json" download data-i18n="downloadCustomGptBtn">
+                  Tải xuống openapi-custom-gpt.json
+                </a>
+                <a class="btn" href="./openapi-custom-gpt.json" target="_blank" data-i18n="viewCustomGptBtn">
+                  Mở tệp JSON gốc ↗
+                </a>
+              </div>
+
+              <div id="custom-gpt-mount"></div>
+            </article>
+          </div>
+        </div>
+      </section>
+
+      <section id="mcp-tools" class="portal-section">
+        <div class="container">
+          <div class="section-head">
+            <div>
+              <h2 data-i18n="mcpTitle">2. Danh mục 11 công cụ MCP (MCP 2025-03-26)</h2>
+              <p data-i18n="mcpLead">
+                Được đồng bộ trực tiếp từ <code>mcp/tools.json</code>. Mỗi công cụ trả về <code>EvidencePack</code> gắn chặt Canonical ELI/AKN URI và <code>version_id</code> bất biến.
+              </p>
+            </div>
+          </div>
+
+          <div class="filter-toolbar">
+            <div class="search-group">
+              <label for="mcp-search" data-i18n="mcpSearchLabel">Tìm kiếm công cụ MCP (tên, mô tả hoặc tham số)</label>
+              <input
+                id="mcp-search"
+                class="search-input"
+                type="search"
+                placeholder="Ví dụ: verify_citation, as_of_date, obligations..."
+                data-i18n-placeholder="mcpSearchPlaceholder"
+              />
+            </div>
+            <div class="filter-pills" role="group" aria-label="Lọc theo gói MCP" data-i18n-aria="mcpTierFilterAria">
+              <button type="button" class="pill-btn" data-mcp-tier="all" aria-pressed="true" data-i18n="filterAllMcp">Tất cả (11)</button>
+              <button type="button" class="pill-btn" data-mcp-tier="free" aria-pressed="false" data-i18n="filterFreeMcp">● Miễn phí (9)</button>
+              <button type="button" class="pill-btn" data-mcp-tier="paid" aria-pressed="false" data-i18n="filterPaidMcp">◆ Trả phí / Tenant (2)</button>
+            </div>
+          </div>
+
+          <p id="mcp-status" class="results-status" aria-live="polite"></p>
+          <div id="mcp-tools-list" class="catalog-list"></div>
+        </div>
+      </section>
+
+      <section id="rest-api" class="portal-section">
+        <div class="container">
+          <div class="section-head">
+            <div>
+              <h2 data-i18n="restTitle">3. Trình khám phá REST API v1 (OpenAPI 3.1.0)</h2>
+              <p data-i18n="restLead">
+                Đọc trực tiếp từ <code>docs/openapi-v1.yaml</code> với máy chủ gốc <code>https://law.dos.ai/v1</code>. Bao gồm 10 tuyến tra cứu miễn phí và 8 tuyến tuân thủ, webhook &amp; ghi chú theo tenant.
+              </p>
+            </div>
+            <a class="btn" href="./openapi-v1.yaml" target="_blank" data-i18n="viewOpenApiBtn">
+              Xem đặc tả openapi-v1.yaml ↗
+            </a>
+          </div>
+
+          <div class="filter-toolbar">
+            <div class="search-group">
+              <label for="rest-search" data-i18n="restSearchLabel">Tìm tuyến REST v1 (đường dẫn, operationId, mô tả)</label>
+              <input
+                id="rest-search"
+                class="search-input"
+                type="search"
+                placeholder="Ví dụ: /laws/effectiveness, /watch/subscriptions, annotations..."
+                data-i18n-placeholder="restSearchPlaceholder"
+              />
+            </div>
+            <div class="filter-pills" role="group" aria-label="Lọc theo gói REST" data-i18n-aria="restTierFilterAria">
+              <button type="button" class="pill-btn" data-rest-tier="all" aria-pressed="true" data-i18n="filterAllRest">Tất cả (18)</button>
+              <button type="button" class="pill-btn" data-rest-tier="free" aria-pressed="false" data-i18n="filterFreeRest">● Miễn phí (10)</button>
+              <button type="button" class="pill-btn" data-rest-tier="paid" aria-pressed="false" data-i18n="filterPaidRest">◆ Trả phí / Tenant (8)</button>
+            </div>
+            <div class="filter-pills" role="group" aria-label="Lọc theo phương thức HTTP" data-i18n-aria="restMethodFilterAria">
+              <button type="button" class="pill-btn" data-rest-method="ALL" aria-pressed="true" data-i18n="filterMethodAll">Mọi Method</button>
+              <button type="button" class="pill-btn" data-rest-method="GET" aria-pressed="false">GET</button>
+              <button type="button" class="pill-btn" data-rest-method="POST" aria-pressed="false">POST</button>
+              <button type="button" class="pill-btn" data-rest-method="DELETE" aria-pressed="false">DELETE</button>
+            </div>
+          </div>
+
+          <p id="rest-status" class="results-status" aria-live="polite"></p>
+          <div id="rest-routes-list" class="catalog-list"></div>
+        </div>
+      </section>
+
+      <section id="quickstart" class="portal-section">
+        <div class="container">
+          <div class="section-head">
+            <div>
+              <h2 data-i18n="quickstartTitle">4. Bắt đầu nhanh, SDK, CLI (dos-law-check) &amp; Mã lỗi chuẩn</h2>
+              <p data-i18n="quickstartLead">
+                Cả TypeScript SDK (<code>@dos/law-sdk</code>) và Python SDK (<code>dos-law-sdk</code>) đều không có phụ thuộc runtime bên thứ ba, hỗ trợ REST v1, MCP 2025-03-26, retry 429/503 và xác thực webhook HMAC-SHA256.
+              </p>
+            </div>
+          </div>
+
+          <div id="quickstart-mount"></div>
+
+          <div class="errors-block">
+            <h3 data-i18n="errorsTitle">12 mã lỗi chuẩn (LawErrorCode) &amp; xử lý HTTP Gateway</h3>
+            <p class="catalog-desc" data-i18n="errorsLead">
+              Khi gặp <code>402 Payment Required</code>, <code>429 Too Many Requests</code> hoặc <code>503 Service Unavailable</code>, luôn kiểm tra header <code>Retry-After</code> và lưu lại <code>X-Request-Id</code> để đối chiếu.
+            </p>
+            <div id="error-codes-grid" class="error-grid"></div>
+          </div>
+        </div>
+      </section>
+
+      <section id="architecture" class="portal-section">
+        <div class="container">
+          <div class="section-head">
+            <div>
+              <h2 data-i18n="archTitle">5. Ranh giới Kiến trúc: Lõi Đóng (DOS/DOS.AI) + Hệ sinh thái Mở (DOS/Luat)</h2>
+              <p data-i18n="archLead">
+                <code>DOS/Luat</code> (giấy phép <code>Apache-2.0</code>) là lớp giao diện công khai mỏng hướng tới lập trình viên và AI Agent; toàn bộ dữ liệu pháp lý Gold và hạ tầng tính toán vận hành bảo mật trong <code>DOS/DOS.AI</code>.
+              </p>
+            </div>
+          </div>
+
+          <div class="table-wrap">
+            <table>
+              <caption data-i18n="archTableCaption">Phân tách trách nhiệm giữa hệ sinh thái mở công khai và lõi độc quyền</caption>
+              <thead>
+                <tr>
+                  <th scope="col" data-i18n="colLayer">Thành phần</th>
+                  <th scope="col" data-i18n="colRepo">Nơi lưu trữ / Vận hành</th>
+                  <th scope="col" data-i18n="colLicense">Giấy phép &amp; Quyền truy cập</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <th scope="row" data-i18n="rowSdkTitle">SDK TypeScript (@dos/law-sdk), Python (dos-law-sdk) &amp; CLI dos-law-check</th>
+                  <td><code>DOS/Luat</code> (<code>sdks/</code>)</td>
+                  <td data-i18n="rowSdkLicense">Apache-2.0 · Công khai trên GitHub</td>
+                </tr>
+                <tr>
+                  <th scope="row" data-i18n="rowMcpTitle">Manifest 11 công cụ MCP, 8 cấu hình CLI/IDE &amp; Custom GPT OpenAPI</th>
+                  <td><code>DOS/Luat</code> (<code>mcp/</code>, <code>connectors/</code>)</td>
+                  <td data-i18n="rowMcpLicense">Apache-2.0 · Công khai trên GitHub</td>
+                </tr>
+                <tr>
+                  <th scope="row" data-i18n="rowSpecTitle">Đặc tả Canonical ELI/AKN URI, EvidencePack, Webhook &amp; Benchmark 8 trục</th>
+                  <td><code>DOS/Luat</code> (<code>specs/</code>, <code>benchmarks/</code>)</td>
+                  <td data-i18n="rowSpecLicense">Apache-2.0 · Không chứa dump dữ liệu hay secret</td>
+                </tr>
+                <tr>
+                  <th scope="row" data-i18n="rowCoreTitle">Kho văn bản Gold, Bitemporal Graph, Hybrid GraphRAG, Compliance Rules &amp; Gateway</th>
+                  <td><code>DOS/DOS.AI</code> · <a href="https://luat.app" target="_blank" rel="noopener noreferrer">luat.app</a> · <a href="https://law.dos.ai" target="_blank" rel="noopener noreferrer">law.dos.ai</a></td>
+                  <td data-i18n="rowCoreLicense">Độc quyền (Closed Core) · Cấp quyền qua API / OAuth</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+
+          <div class="two-col-mini arch-cards">
+            <div class="mini-card">
+              <h4 data-i18n="attrTitle">Văn bản quy phạm pháp luật Việt Nam &amp; Dữ liệu mở</h4>
+              <p data-i18n="attrBody">
+                Theo Khoản 2 Điều 15 Luật Sở hữu trí tuệ Việt Nam, văn bản quy phạm pháp luật không thuộc đối tượng bảo hộ quyền tác giả. Metadata khởi tạo bổ sung có ghi nhận nguồn CC BY 4.0 từ tập dữ liệu <code>th1nhng0/vietnamese-legal-documents</code> (tách biệt hoàn toàn với giấy phép Apache-2.0 của mã nguồn).
+              </p>
+            </div>
+            <div class="mini-card">
+              <h4 data-i18n="linksTitle">Liên kết chính thức trong hệ sinh thái</h4>
+              <p>
+                <a href="https://luat.app" target="_blank" rel="noopener noreferrer">https://luat.app</a> ·
+                <a href="https://beta.luat.app" target="_blank" rel="noopener noreferrer">https://beta.luat.app</a> ·
+                <a href="https://law.dos.ai" target="_blank" rel="noopener noreferrer">https://law.dos.ai</a> ·
+                <a href="https://github.com/DOS/Luat" target="_blank" rel="noopener noreferrer">https://github.com/DOS/Luat</a>
+              </p>
+            </div>
+          </div>
+        </div>
+      </section>
+    </main>
+
+    <footer class="site-footer">
+      <div class="container footer-inner">
+        <div>
+          <strong data-i18n="footerBrand">DOS Legal Open Ecosystem (DOS/Luat)</strong>
+          <span> · </span>
+          <span data-i18n="footerMeta">Tạo tự động không phụ thuộc ngoài từ đặc tả gốc của repository.</span>
+        </div>
+        <div class="footer-links">
+          <a href="./data.json" target="_blank">data.json</a>
+          <a href="./openapi-v1.yaml" target="_blank">openapi-v1.yaml</a>
+          <a href="./openapi-custom-gpt.json" target="_blank">openapi-custom-gpt.json</a>
+          <a href="https://luat.app" target="_blank" rel="noopener noreferrer">Luat.app</a>
+          <a href="https://beta.luat.app" target="_blank" rel="noopener noreferrer">Beta Luat.app</a>
+          <a href="https://law.dos.ai" target="_blank" rel="noopener noreferrer">law.dos.ai</a>
+        </div>
+      </div>
+    </footer>
+
+    <script id="portal-data" type="application/json"><!-- PORTAL_DATA_JSON --></script>
+    <script defer src="./app.js"></script>
+  </body>
+</html>

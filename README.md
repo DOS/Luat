@@ -43,7 +43,8 @@
 │   └── python/            # dos-law-sdk (zero-dep Python 3.11+ REST + MCP + HMAC webhook verifier)
 ├── tests/conformance/     # Golden JSON Schema & Vietnamese UTF-8 cross-SDK HMAC test fixtures
 ├── benchmarks/            # 8-axis Vietnamese Legal AI Benchmark methodology & scoreboards
-└── scripts/               # Spec, conformance, and repository boundary hygiene validators
+├── site/                  # Bilingual (VI/EN) zero-dependency interactive developer portal source
+└── scripts/               # Spec, conformance, docs portal, and repository boundary hygiene validators
 ```
 
 ---
@@ -121,6 +122,15 @@ const verified = assertValidWebhookSignature({
 ```
 
 See [`docs/authentication.md`](./docs/authentication.md) for full details.
+
+### 5. Interactive Bilingual Developer Portal (`site/`)
+
+Build and preview the offline-friendly Vietnamese/English portal (11 MCP tools, 18 REST v1 operations, 8 local CLI/IDE configs, and Custom GPT OpenAPI) into `site/dist/`:
+
+```bash
+node scripts/build-docs-site.mjs
+# Open site/dist/index.html directly or serve site/dist/
+```
 
 ---
 
