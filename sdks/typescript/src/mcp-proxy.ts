@@ -1,0 +1,494 @@
+import type { Readable } from "node:stream";
+import { StringDecoder } from "node:string_decoder";
+import { MCP_PROTOCOL_VERSION } from "./mcp.js";
+
+export const DEFAULT_MCP_ENDPOINT = "https://law.dos.ai/mcp";
+export const DEFAULT_API_KEY_ENV = "DOS_API_KEY";
+
+export interface McpProxyOptions {
+  apiKey: string;
+  endpoint?: string;
+  protocolVersion?: string;
+  input?: Readable;
+  stdout?: (line: string) => void;
+  stderr?: (line: string) => void;
+  fetch?: typeof globalThis.fetch;
+  timeoutMs?: number;
+}
+
+type JsonRpcId = string | number | null;
+
+export function isAllowedEndpointUrl(rawUrl: string): boolean {
+  let parsed: URL;
+  try {
+    parsed = new URL(rawUrl);
+  } catch {
+    return false;
+  }
+  if (parsed.protocol === "https:") {
+    return true;
+  }
+  if (
+    parsed.protocol === "http:" &&
+    (parsed.hostname === "127.0.0.1" ||
+      parsed.hostname === "localhost" ||
+      parsed.hostname === "::1" ||
+      parsed.hostname === "[::1]")
+  ) {
+    return true;
+  }
+  return false;
+}
+
+export function redactSecrets(text: string, secret?: string): string {
+  let sanitized = text.replace(/Bearer\s+[^\s"',;]+/gi, "Bearer [REDACTED]");
+  if (secret) {
+    sanitized = sanitized.split(secret).join("[REDACTED]");
+  }
+  return sanitized;
+}
+
+function redactUnknown(value: unknown, secret: string): unknown {
+  if (typeof value === "string") {
+    return redactSecrets(value, secret);
+  }
+  if (Array.isArray(value)) {
+    return value.map((item) => redactUnknown(item, secret));
+  }
+  if (value && typeof value === "object") {
+    const out: Record<string, unknown> = {};
+    for (const [k, v] of Object.entries(value)) {
+      out[k] = redactUnknown(v, secret);
+    }
+    return out;
+  }
+  return value;
+}
+
+function isPlainObject(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function sanitizeOutgoingMessage(message: unknown, secret: string): unknown {
+  if (!isPlainObject(message) || message["error"] === undefined) {
+    return message;
+  }
+  return {
+    ...message,
+    error: redactUnknown(message["error"], secret),
+  };
+}
+
+function drainLines(
+  buffer: string,
+  flush: boolean
+): { lines: string[]; rest: string } {
+  const lines: string[] = [];
+  let start = 0;
+
+  for (let i = 0; i < buffer.length; i++) {
+    const ch = buffer[i];
+    if (ch === "\n") {
+      lines.push(buffer.slice(start, i));
+      start = i + 1;
+    } else if (ch === "\r") {
+      if (i + 1 < buffer.length) {
+        lines.push(buffer.slice(start, i));
+        if (buffer[i + 1] === "\n") {
+          i++;
+        }
+        start = i + 1;
+      } else if (flush) {
+        lines.push(buffer.slice(start, i));
+        start = i + 1;
+      } else {
+        break;
+      }
+    }
+  }
+
+  const rest = buffer.slice(start);
+  if (flush && rest.length > 0) {
+    lines.push(rest);
+    return { lines, rest: "" };
+  }
+  return { lines, rest };
+}
+
+function tryExtractJsonRpcError(
+  rawText: string,
+  fallbackId: JsonRpcId,
+  secret: string
+): Record<string, unknown> | null {
+  if (rawText.trim().length === 0) {
+    return null;
+  }
+  try {
+    const parsed = JSON.parse(rawText) as unknown;
+    if (!isPlainObject(parsed)) {
+      return null;
+    }
+    const err = parsed["error"];
+    if (
+      parsed["jsonrpc"] === "2.0" &&
+      isPlainObject(err) &&
+      typeof err["code"] === "number" &&
+      typeof err["message"] === "string"
+    ) {
+      const id =
+        Object.prototype.hasOwnProperty.call(parsed, "id") &&
+        parsed["id"] !== undefined
+          ? parsed["id"]
+          : fallbackId;
+      return {
+        ...parsed,
+        id,
+        error: redactUnknown(err, secret),
+      };
+    }
+  } catch {
+    return null;
+  }
+  return null;
+}
+
+function extractHttpErrorDetail(rawText: string, secret: string): string {
+  const trimmed = rawText.trim();
+  if (!trimmed) {
+    return "";
+  }
+  try {
+    const parsed = JSON.parse(trimmed) as unknown;
+    if (isPlainObject(parsed)) {
+      const nestedError = parsed["error"];
+      if (
+        isPlainObject(nestedError) &&
+        typeof nestedError["message"] === "string"
+      ) {
+        return redactSecrets(nestedError["message"], secret);
+      }
+      if (typeof parsed["message"] === "string") {
+        return redactSecrets(parsed["message"], secret);
+      }
+    }
+  } catch {
+    // Fall back to bounded plain-text snippet
+  }
+  return redactSecrets(trimmed.slice(0, 300), secret);
+}
+
+/**
+ * Bridges newline-delimited JSON-RPC 2.0 stdio streams to a hosted or loopback
+ * Streamable HTTP MCP (`2025-03-26`) endpoint with sticky `Mcp-Session-Id`.
+ */
+export async function runMcpProxy(options: McpProxyOptions): Promise<void> {
+  const apiKey = options.apiKey;
+  if (!apiKey) {
+    throw new Error("mcp-proxy requires a non-empty API key.");
+  }
+
+  const endpoint = options.endpoint ?? DEFAULT_MCP_ENDPOINT;
+  if (!isAllowedEndpointUrl(endpoint)) {
+    throw new Error(
+      "Endpoint must use https:// or local loopback http://127.0.0.1 / http://localhost."
+    );
+  }
+
+  const timeoutMs = options.timeoutMs ?? 30_000;
+  if (!Number.isFinite(timeoutMs) || timeoutMs <= 0) {
+    throw new Error("timeoutMs must be a positive finite number.");
+  }
+
+  const protocolVersion = options.protocolVersion ?? MCP_PROTOCOL_VERSION;
+  const input = options.input ?? process.stdin;
+  const stdout =
+    options.stdout ??
+    ((line: string) => {
+      process.stdout.write(`${line}\n`);
+    });
+  const stderr =
+    options.stderr ??
+    ((line: string) => {
+      process.stderr.write(`${line}\n`);
+    });
+  const fetchImpl = options.fetch ?? globalThis.fetch;
+
+  let sessionId: string | undefined;
+
+  const emitError = (id: JsonRpcId, code: number, message: string): void => {
+    stdout(
+      JSON.stringify({
+        jsonrpc: "2.0",
+        id,
+        error: {
+          code,
+          message: redactSecrets(message, apiKey),
+        },
+      })
+    );
+  };
+
+  const consumeSseStream = async (
+    body: ReadableStream<Uint8Array>,
+    hasRequestId: boolean,
+    requestId: JsonRpcId | undefined
+  ): Promise<void> => {
+    const reader = body.getReader();
+    const decoder = new StringDecoder("utf8");
+    let sseBuffer = "";
+    const dataLines: string[] = [];
+    let emittedCount = 0;
+
+    const flushEvent = (): void => {
+      if (dataLines.length === 0) {
+        return;
+      }
+      const payload = dataLines.join("\n").trim();
+      dataLines.length = 0;
+      if (!payload || payload === "[DONE]") {
+        return;
+      }
+      try {
+        const parsed = JSON.parse(payload) as unknown;
+        stdout(JSON.stringify(sanitizeOutgoingMessage(parsed, apiKey)));
+        emittedCount++;
+      } catch (err) {
+        const errMsg = err instanceof Error ? err.message : String(err);
+        stderr(
+          `[mcp-proxy] Invalid JSON in SSE event: ${redactSecrets(errMsg, apiKey)}`
+        );
+      }
+    };
+
+    const handleSseLines = (lines: string[]): void => {
+      for (const line of lines) {
+        if (line === "") {
+          flushEvent();
+        } else if (line.startsWith(":")) {
+          continue;
+        } else if (line.startsWith("data:")) {
+          const rawValue = line.slice(5);
+          dataLines.push(rawValue.startsWith(" ") ? rawValue.slice(1) : rawValue);
+        }
+      }
+    };
+
+    try {
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) {
+          break;
+        }
+        if (value) {
+          sseBuffer += decoder.write(Buffer.from(value));
+          const { lines, rest } = drainLines(sseBuffer, false);
+          sseBuffer = rest;
+          handleSseLines(lines);
+        }
+      }
+      sseBuffer += decoder.end();
+      const { lines } = drainLines(sseBuffer, true);
+      handleSseLines(lines);
+      flushEvent();
+    } finally {
+      reader.releaseLock();
+    }
+
+    if (hasRequestId && emittedCount === 0) {
+      emitError(
+        requestId!,
+        -32603,
+        "Upstream MCP SSE stream ended without a valid JSON-RPC response."
+      );
+    }
+  };
+
+  const processLine = async (rawLine: string): Promise<void> => {
+    const trimmed = rawLine.trim();
+    if (trimmed.length === 0) {
+      return;
+    }
+
+    let parsed: unknown;
+    try {
+      parsed = JSON.parse(trimmed);
+    } catch (err) {
+      const errMsg = err instanceof Error ? err.message : String(err);
+      stderr(`[mcp-proxy] Invalid JSON input: ${redactSecrets(errMsg, apiKey)}`);
+      emitError(null, -32700, "Parse error: invalid JSON input");
+      return;
+    }
+
+    if (!isPlainObject(parsed)) {
+      stderr("[mcp-proxy] Invalid JSON-RPC message: expected a JSON object");
+      emitError(null, -32600, "Invalid Request: expected a JSON-RPC object");
+      return;
+    }
+
+    const hasOwnId = Object.prototype.hasOwnProperty.call(parsed, "id");
+    const rawId = hasOwnId ? parsed["id"] : undefined;
+    const isValidId =
+      rawId === undefined ||
+      typeof rawId === "string" ||
+      typeof rawId === "number" ||
+      rawId === null;
+
+    if (!isValidId) {
+      stderr("[mcp-proxy] Invalid JSON-RPC id type");
+      emitError(null, -32600, "Invalid Request: id must be string, number, or null");
+      return;
+    }
+
+    const hasRequestId = hasOwnId && rawId !== undefined;
+    const requestId = hasRequestId ? (rawId as JsonRpcId) : undefined;
+    const hasMethod =
+      typeof parsed["method"] === "string" && parsed["method"].length > 0;
+    const isClientResponse =
+      hasRequestId &&
+      (Object.prototype.hasOwnProperty.call(parsed, "result") ||
+        Object.prototype.hasOwnProperty.call(parsed, "error"));
+
+    if (!hasMethod && !isClientResponse) {
+      stderr("[mcp-proxy] Invalid JSON-RPC message: missing method");
+      emitError(
+        hasRequestId ? requestId! : null,
+        -32600,
+        "Invalid Request: missing method"
+      );
+      return;
+    }
+
+    const headers: Record<string, string> = {
+      Authorization: `Bearer ${apiKey}`,
+      "Content-Type": "application/json",
+      Accept: "application/json, text/event-stream",
+      "MCP-Protocol-Version": protocolVersion,
+    };
+    if (sessionId) {
+      headers["Mcp-Session-Id"] = sessionId;
+    }
+
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), timeoutMs);
+
+    try {
+      const response = await fetchImpl(endpoint, {
+        method: "POST",
+        headers,
+        body: JSON.stringify(parsed),
+        signal: controller.signal,
+      });
+
+      const returnedSessionId = response.headers.get("mcp-session-id")?.trim();
+      if (returnedSessionId) {
+        sessionId = returnedSessionId;
+      }
+
+      const contentType = (response.headers.get("content-type") ?? "").toLowerCase();
+
+      if (!response.ok) {
+        const rawText = await response.text();
+        const detail = extractHttpErrorDetail(rawText, apiKey);
+        stderr(
+          `[mcp-proxy] Upstream HTTP ${response.status}${detail ? `: ${detail}` : ""}`
+        );
+        if (hasRequestId) {
+          const forwarded = tryExtractJsonRpcError(rawText, requestId!, apiKey);
+          if (forwarded) {
+            stdout(JSON.stringify(forwarded));
+          } else {
+            emitError(
+              requestId!,
+              -32603,
+              `Upstream MCP HTTP ${response.status}${detail ? `: ${detail}` : ""}`
+            );
+          }
+        }
+        return;
+      }
+
+      if (response.status === 202 || response.status === 204) {
+        if (response.body) {
+          await response.body.cancel();
+        }
+        return;
+      }
+
+      if (contentType.includes("text/event-stream")) {
+        if (!response.body) {
+          if (hasRequestId) {
+            emitError(
+              requestId!,
+              -32603,
+              "Upstream MCP SSE response had an empty body."
+            );
+          }
+          return;
+        }
+        await consumeSseStream(response.body, hasRequestId, requestId);
+        return;
+      }
+
+      const rawText = await response.text();
+      if (rawText.trim().length === 0) {
+        return;
+      }
+
+      let jsonBody: unknown;
+      try {
+        jsonBody = JSON.parse(rawText);
+      } catch (err) {
+        const errMsg = err instanceof Error ? err.message : String(err);
+        stderr(
+          `[mcp-proxy] Invalid JSON in upstream response: ${redactSecrets(errMsg, apiKey)}`
+        );
+        if (hasRequestId) {
+          emitError(
+            requestId!,
+            -32603,
+            `Invalid JSON in upstream response: ${errMsg}`
+          );
+        }
+        return;
+      }
+
+      stdout(JSON.stringify(sanitizeOutgoingMessage(jsonBody, apiKey)));
+    } catch (err) {
+      const errMsg = redactSecrets(
+        err instanceof Error ? err.message : String(err),
+        apiKey
+      );
+      stderr(`[mcp-proxy] Upstream request failed: ${errMsg}`);
+      if (hasRequestId) {
+        emitError(requestId!, -32603, `Upstream request failed: ${errMsg}`);
+      }
+    } finally {
+      clearTimeout(timer);
+    }
+  };
+
+  const inputDecoder = new StringDecoder("utf8");
+  let inputBuffer = "";
+
+  for await (const chunk of input) {
+    if (typeof chunk === "string") {
+      inputBuffer += chunk;
+    } else if (Buffer.isBuffer(chunk)) {
+      inputBuffer += inputDecoder.write(chunk);
+    } else {
+      inputBuffer += inputDecoder.write(Buffer.from(chunk as Uint8Array));
+    }
+
+    const { lines, rest } = drainLines(inputBuffer, false);
+    inputBuffer = rest;
+    for (const line of lines) {
+      await processLine(line);
+    }
+  }
+
+  inputBuffer += inputDecoder.end();
+  const { lines } = drainLines(inputBuffer, true);
+  for (const line of lines) {
+    await processLine(line);
+  }
+}

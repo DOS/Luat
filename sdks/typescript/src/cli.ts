@@ -3,6 +3,7 @@ import { randomUUID } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, realpathSync, statSync, writeFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import type { Readable } from "node:stream";
 import { DosLawApiError, DosLawClient } from "./client.js";
 import {
   getConnectorTemplate,
@@ -11,6 +12,12 @@ import {
   SUPPORTED_INIT_CLIENTS,
 } from "./connector-templates.js";
 import { DosLawMcpClient } from "./mcp.js";
+import {
+  DEFAULT_API_KEY_ENV,
+  DEFAULT_MCP_ENDPOINT,
+  redactSecrets,
+  runMcpProxy,
+} from "./mcp-proxy.js";
 import { parseCanonicalUri } from "./uri.js";
 import {
   DEFAULT_WEBHOOK_TOLERANCE_SECONDS,
@@ -22,6 +29,7 @@ export interface CliIo {
   env: Record<string, string | undefined>;
   stdout: (line: string) => void;
   stderr: (line: string) => void;
+  stdin?: Readable;
   fetch?: typeof globalThis.fetch;
   nowSeconds?: () => number;
 }
@@ -32,6 +40,7 @@ Usage:
   dos-law-check init <client> [--write <path>] [--force]
   dos-law-check rest-check [--base-url https://law.dos.ai] [--api-key-env DOS_API_KEY] [--query "hóa đơn điện tử"]
   dos-law-check mcp-check [--endpoint https://law.dos.ai/mcp] [--api-key-env DOS_API_KEY]
+  dos-law-check mcp-proxy [--endpoint https://law.dos.ai/mcp] [--api-key-env DOS_API_KEY]
   dos-law-check uri-check <canonical-uri>
   dos-law-check webhook-sign --file <path> [--secret-env DOS_LEGAL_WEBHOOK_SECRET] [--timestamp <sec>] [--delivery-id <uuid>]
   dos-law-check webhook-verify --file <path> --timestamp <sec> --delivery-id <uuid> --signature <v1=...> [--secret-env DOS_LEGAL_WEBHOOK_SECRET] [--tolerance 300]
@@ -447,6 +456,61 @@ export async function runCli(argv: string[], io: CliIo): Promise<number> {
     }
   }
 
+  if (command === "mcp-proxy") {
+    for (const key of Object.keys(flags)) {
+      if (key !== "endpoint" && key !== "api-key-env") {
+        io.stderr(`Error: unknown option --${key} for mcp-proxy.`);
+        return 1;
+      }
+    }
+    if (positional.length > 0) {
+      io.stderr(`Error: unexpected argument "${positional[0]}" for mcp-proxy.`);
+      return 1;
+    }
+    if (
+      missingValueFlags.has("api-key-env") ||
+      (flags["api-key-env"] !== undefined &&
+        flags["api-key-env"].trim().length === 0)
+    ) {
+      io.stderr(
+        "Error: --api-key-env requires a non-empty environment variable name."
+      );
+      return 1;
+    }
+    if (missingValueFlags.has("endpoint")) {
+      io.stderr("Error: --endpoint requires a URL.");
+      return 1;
+    }
+    const apiKeyEnv = flags["api-key-env"] ?? DEFAULT_API_KEY_ENV;
+    const apiKey = io.env[apiKeyEnv];
+    if (!apiKey) {
+      io.stderr(`Error: environment variable ${apiKeyEnv} is not set.`);
+      return 1;
+    }
+    const endpoint = flags["endpoint"] ?? DEFAULT_MCP_ENDPOINT;
+    if (!isAllowedEndpointUrl(endpoint)) {
+      io.stderr(
+        "Error: --endpoint must use https:// or local loopback http://127.0.0.1 / http://localhost."
+      );
+      return 1;
+    }
+    try {
+      await runMcpProxy({
+        apiKey,
+        endpoint,
+        input: io.stdin,
+        stdout: io.stdout,
+        stderr: io.stderr,
+        fetch: io.fetch,
+      });
+      return 0;
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      io.stderr(`MCP proxy failed: ${redactSecrets(msg, apiKey)}`);
+      return 1;
+    }
+  }
+
   if (command === "webhook-sign") {
     const filePath = flags["file"];
     if (!filePath) {
@@ -647,6 +711,7 @@ function isExecutedDirectly(): boolean {
 if (isExecutedDirectly()) {
   runCli(process.argv.slice(2), {
     env: process.env,
+    stdin: process.stdin,
     stdout: (line) => console.log(line),
     stderr: (line) => console.error(line),
   }).then((code) => {
