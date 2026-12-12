@@ -587,7 +587,56 @@ const FORBIDDEN_CODE_PATTERNS = [
   { regex: /AGPL-3\.0/i, label: "AGPL-3.0 reference in code" },
 ];
 const CODE_DIRS = ["sdks/", "mcp/", "specs/", "examples/", "connectors/"];
-const SECRET_SCAN_DIRS = ["sdks/", "mcp/", "specs/", "examples/", "docs/", "connectors/"];
+const SECRET_SCAN_DIRS = ["sdks/", "mcp/", "specs/", "examples/", "docs/", "connectors/", "site/"];
+
+// 6b. Validate site/ interactive tools & zero external CDNs/network calls
+const siteHtml = readFileSync(join(ROOT, "site/index.html"), "utf8");
+const siteCss = readFileSync(join(ROOT, "site/styles.css"), "utf8");
+const siteJs = readFileSync(join(ROOT, "site/app.js"), "utf8");
+const siteCdnRe =
+  /(?:fonts\.googleapis\.com|fonts\.gstatic\.com|cdn\.jsdelivr\.net|unpkg\.com|cdnjs\.cloudflare\.com)/i;
+
+for (const [relPath, content] of [
+  ["site/index.html", siteHtml],
+  ["site/styles.css", siteCss],
+  ["site/app.js", siteJs],
+]) {
+  assert(
+    !siteCdnRe.test(content),
+    `External CDN reference disallowed in ${relPath}`
+  );
+}
+assert(
+  !/<script[^>]+src=["']https?:\/\//i.test(siteHtml) &&
+    !/<link[^>]+href=["']https?:\/\//i.test(siteHtml) &&
+    !/@import\s+(?:url\()?["']?https?:\/\//i.test(siteCss),
+  "site/ must not load external HTTP/HTTPS scripts or stylesheets"
+);
+assert(
+  !/\b(?:fetch|XMLHttpRequest|WebSocket|EventSource)\b|navigator\.sendBeacon\b/.test(siteJs),
+  "site/app.js must stay 100% client-side with zero network calls"
+);
+for (const marker of [
+  'id="interactive-tools"',
+  'id="uri-input"',
+  'id="uri-inspector-output"',
+  'id="wh-secret"',
+  'id="wh-timestamp"',
+  'id="wh-body"',
+  'id="wh-signature-input"',
+  'id="wh-tester-output"',
+]) {
+  assert(
+    siteHtml.includes(marker),
+    `site/index.html missing interactive playground marker ${marker}`
+  );
+}
+assert(
+  siteJs.includes("parseAndValidateCanonicalUri") &&
+    siteJs.includes("computeBrowserHmacSha256") &&
+    siteJs.includes("constantTimeEqual"),
+  "site/app.js missing Canonical URI validator or Web Crypto HMAC-SHA256 tester"
+);
 
 function walk(dir) {
   for (const entry of readdirSync(dir)) {
