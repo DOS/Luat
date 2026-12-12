@@ -1,0 +1,1086 @@
+from __future__ import annotations
+
+import io
+import json
+import os
+import subprocess
+import sys
+import tempfile
+import threading
+import time
+import tomllib
+import unittest
+import urllib.parse
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from typing import Any
+
+from dos_law_sdk.cli import is_allowed_endpoint_url, run_cli
+from dos_law_sdk.mcp import MCP_PROTOCOL_VERSION
+from dos_law_sdk.webhooks import compute_webhook_signature, sign_webhook_payload
+
+OPENAPI_PAYLOAD: dict[str, Any] = {
+    "openapi": "3.1.0",
+    "info": {"title": "DOS Legal Core API", "version": "1.0.0"},
+    "paths": {
+        "/laws/search": {},
+        "/laws/catalog": {},
+        "/laws/effectiveness": {},
+    },
+}
+
+
+class _MockServerState:
+    def __init__(self, expected_api_key: str) -> None:
+        self.expected_api_key = expected_api_key
+        self.search_requests: list[dict[str, Any]] = []
+        self.catalog_queries: list[dict[str, list[str]]] = []
+        self.mcp_methods: list[str] = []
+        self.rest_search_mode: str = "ok"  # ok | rate_limit_leak
+        self.mcp_mode: str = "ok"  # ok | http_500_leak | rpc_429_leak
+        self.openapi_mode: str = "ok"  # ok | http_500 | bad_json
+        self.portal_status: int = 200
+        self.search_evidence: list[dict[str, Any]] = [
+            {
+                "node_uri": "vn/nd/2020/123-nd-cp/art-10/cl-2",
+                "version_id": "01950000-0000-7000-8000-000000000123",
+                "doc_number": "123/2020/ND-CP",
+                "quality_tier": "gold",
+                "effectiveness_at_date": "effective",
+                "valid_range": ["2022-07-01", None],
+                "excerpt": "Quy định về hóa đơn điện tử khởi tạo từ máy tính tiền.",
+                "official_url": "https://vbpl.vn/TW/Pages/vbpq-toanvan.aspx?ItemID=144510",
+                "related_modifications": [],
+                "title": "Nghị định về hóa đơn, chứng từ",
+                "doc_type": "nd",
+                "breadcrumb": "Chương II > Điều 10 > Khoản 2",
+            },
+            {
+                "node_uri": "vn/luat/2019/38-2019-qh14/art-90",
+                "version_id": "01950000-0000-7000-8000-000000000038",
+                "doc_number": "38/2019/QH14",
+                "quality_tier": "gold",
+                "effectiveness_at_date": "effective",
+                "valid_range": ["2020-07-01", None],
+                "excerpt": "Nguyên tắc lập, quản lý, sử dụng hóa đơn điện tử.",
+                "official_url": "https://vbpl.vn/TW/Pages/vbpq-toanvan.aspx?ItemID=136723",
+                "related_modifications": [],
+            },
+        ]
+
+
+def _start_mock_server(
+    expected_api_key: str,
+) -> tuple[ThreadingHTTPServer, _MockServerState, str]:
+    state = _MockServerState(expected_api_key)
+
+    class Handler(BaseHTTPRequestHandler):
+        def log_message(self, format: str, *args: Any) -> None:  # noqa: A002
+            return
+
+        def _send_json(
+            self, status: int, payload: Any, extra_headers: dict[str, str] | None = None
+        ) -> None:
+            raw = json.dumps(payload, ensure_ascii=False).encode("utf-8")
+            self.send_response(status)
+            self.send_header("Content-Type", "application/json; charset=utf-8")
+            self.send_header("Content-Length", str(len(raw)))
+            if extra_headers:
+                for k, v in extra_headers.items():
+                    self.send_header(k, v)
+            self.end_headers()
+            self.wfile.write(raw)
+
+        def _read_body_json(self) -> dict[str, Any]:
+            length = int(self.headers.get("Content-Length", "0"))
+            raw = self.rfile.read(length) if length > 0 else b"{}"
+            return json.loads(raw.decode("utf-8"))
+
+        def do_GET(self) -> None:
+            parsed = urllib.parse.urlparse(self.path)
+            if parsed.path == "/openapi.json":
+                if state.openapi_mode == "http_500":
+                    self._send_json(500, {"error": "openapi unavailable"})
+                    return
+                if state.openapi_mode == "bad_json":
+                    raw = b"not-json"
+                    self.send_response(200)
+                    self.send_header("Content-Type", "application/json")
+                    self.send_header("Content-Length", str(len(raw)))
+                    self.end_headers()
+                    self.wfile.write(raw)
+                    return
+                self._send_json(200, OPENAPI_PAYLOAD)
+                return
+
+            if parsed.path == "/portal":
+                self.send_response(state.portal_status)
+                if 300 <= state.portal_status < 400:
+                    self.send_header("Location", "/do-not-follow")
+                self.send_header("Content-Length", "2")
+                self.end_headers()
+                self.wfile.write(b"ok")
+                return
+
+            if parsed.path == "/do-not-follow":
+                self.send_response(404)
+                self.send_header("Content-Length", "0")
+                self.end_headers()
+                return
+
+            if parsed.path == "/v1/laws/catalog":
+                auth = self.headers.get("Authorization", "")
+                if auth != f"Bearer {state.expected_api_key}":
+                    self._send_json(
+                        401,
+                        {
+                            "error": {
+                                "type": "permission_error",
+                                "code": "UNAUTHORIZED",
+                                "message": f"Invalid token {auth}",
+                            }
+                        },
+                    )
+                    return
+                qs = urllib.parse.parse_qs(parsed.query)
+                state.catalog_queries.append(qs)
+                self._send_json(
+                    200,
+                    {
+                        "items": [
+                            {
+                                "doc_uri": "vn/nd/2020/123-nd-cp",
+                                "doc_number": "123/2020/ND-CP",
+                                "title": "Nghị định quy định về hóa đơn, chứng từ",
+                                "doc_type": "nd",
+                                "doc_type_label": "Nghị định",
+                                "issuer": "Chính phủ",
+                                "issued_date": "2020-10-19",
+                                "effective_date": "2022-07-01",
+                                "domains": ["tax", "e-invoices"],
+                                "effectiveness_status": "effective",
+                                "official_url": "https://vbpl.vn/TW/Pages/vbpq-toanvan.aspx?ItemID=144510",
+                                "quality_tier": "gold",
+                            }
+                        ],
+                        "pagination": {
+                            "page": int(qs.get("page", ["1"])[0]),
+                            "limit": int(qs.get("limit", ["20"])[0]),
+                            "total_items": 1,
+                            "total_pages": 1,
+                        },
+                        "facets": {
+                            "total_documents": 1,
+                            "counts_by_domain": [
+                                {"key": "tax", "label": "Thuế", "count": 1}
+                            ],
+                            "counts_by_doc_type": [
+                                {"key": "nd", "label": "Nghị định", "count": 1}
+                            ],
+                        },
+                        "as_of_date": qs.get("as_of_date", ["2026-12-12"])[0],
+                    },
+                )
+                return
+
+            self._send_json(404, {"error": "not_found"})
+
+        def do_POST(self) -> None:
+            parsed = urllib.parse.urlparse(self.path)
+            if parsed.path == "/v1/laws/search":
+                auth = self.headers.get("Authorization", "")
+                if state.rest_search_mode == "rate_limit_leak":
+                    self._send_json(
+                        429,
+                        {
+                            "error": {
+                                "type": "rate_limit_error",
+                                "code": "RATE_LIMITED",
+                                "message": f"Rate limit exceeded for {auth} ({state.expected_api_key})",
+                            }
+                        },
+                        extra_headers={
+                            "Retry-After": "60",
+                            "X-Request-Id": "req-py-429",
+                        },
+                    )
+                    return
+                if auth != f"Bearer {state.expected_api_key}":
+                    self._send_json(
+                        401,
+                        {
+                            "error": {
+                                "type": "permission_error",
+                                "code": "UNAUTHORIZED",
+                                "message": f"Rejected {auth}",
+                            }
+                        },
+                    )
+                    return
+                body = self._read_body_json()
+                state.search_requests.append(body)
+                self._send_json(
+                    200,
+                    {
+                        "query_as_of_date": body.get("as_of_date", "2026-12-12"),
+                        "answer_mode": "knowledge",
+                        "confidence": "high",
+                        "evidence": state.search_evidence,
+                        "wiki_context": [],
+                        "warnings": [],
+                    },
+                )
+                return
+
+            if parsed.path == "/mcp":
+                auth = self.headers.get("Authorization", "")
+                if state.mcp_mode == "http_500_leak":
+                    raw = f"Upstream failure for {auth} {state.expected_api_key}".encode(
+                        "utf-8"
+                    )
+                    self.send_response(500)
+                    self.send_header("Content-Type", "text/plain")
+                    self.send_header("Content-Length", str(len(raw)))
+                    self.end_headers()
+                    self.wfile.write(raw)
+                    return
+                if state.mcp_mode == "rpc_429_leak":
+                    self._send_json(
+                        429,
+                        {
+                            "jsonrpc": "2.0",
+                            "id": 1,
+                            "error": {
+                                "code": -32029,
+                                "message": f"Rate limit exceeded for {state.expected_api_key}",
+                            },
+                        },
+                    )
+                    return
+                if auth != f"Bearer {state.expected_api_key}":
+                    self._send_json(401, {"error": {"message": "Unauthorized"}})
+                    return
+                body = self._read_body_json()
+                method = str(body.get("method", ""))
+                state.mcp_methods.append(method)
+                if method == "notifications/initialized":
+                    self.send_response(202)
+                    self.send_header("Content-Length", "0")
+                    self.end_headers()
+                    return
+                if method == "initialize":
+                    self._send_json(
+                        200,
+                        {
+                            "jsonrpc": "2.0",
+                            "id": body.get("id"),
+                            "result": {
+                                "protocolVersion": MCP_PROTOCOL_VERSION,
+                                "serverInfo": {"name": "dos-law-py-mock", "version": "1.0.0"},
+                            },
+                        },
+                        extra_headers={"Mcp-Session-Id": "py-mock-sess"},
+                    )
+                    return
+                if method == "ping":
+                    self._send_json(
+                        200, {"jsonrpc": "2.0", "id": body.get("id"), "result": {}}
+                    )
+                    return
+                self._send_json(
+                    200,
+                    {
+                        "jsonrpc": "2.0",
+                        "id": body.get("id"),
+                        "result": {
+                            "tools": [
+                                {"name": "search_laws"},
+                                {"name": "check_effectiveness"},
+                            ]
+                        },
+                    },
+                )
+                return
+
+            self._send_json(404, {"error": "not_found"})
+
+    server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+    server.daemon_threads = True
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    host, port = server.server_address
+    return server, state, f"http://{host}:{port}"
+
+
+def _run_captured(
+    argv: list[str],
+    *,
+    env: dict[str, str] | None = None,
+    now_seconds: int | None = None,
+    python_version: tuple[int, int, int] | None = None,
+) -> tuple[int, str, str]:
+    out = io.StringIO()
+    err = io.StringIO()
+    code = run_cli(
+        argv,
+        env={} if env is None else env,
+        stdout=out,
+        stderr=err,
+        now_seconds=(lambda: now_seconds) if now_seconds is not None else None,
+        python_version=python_version,
+    )
+    return code, out.getvalue(), err.getvalue()
+
+
+class CliEntrypointTests(unittest.TestCase):
+    def test_pyproject_script_metadata_and_module_help(self) -> None:
+        sdk_root = Path(__file__).resolve().parents[1]
+        pyproject = tomllib.loads((sdk_root / "pyproject.toml").read_text("utf-8"))
+        self.assertEqual(pyproject["project"]["version"], "0.3.0")
+        self.assertEqual(pyproject["project"]["dependencies"], [])
+        self.assertEqual(
+            pyproject["project"]["scripts"]["dos-law-check"],
+            "dos_law_sdk.cli:main",
+        )
+
+        proc_help = subprocess.run(
+            [sys.executable, "-m", "dos_law_sdk", "--help"],
+            cwd=str(sdk_root),
+            env={**os.environ, "PYTHONPATH": str(sdk_root / "src")},
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        self.assertEqual(proc_help.returncode, 0, proc_help.stderr)
+        for subcmd in ("doctor", "rest-check", "catalog", "search", "verify-webhook"):
+            self.assertIn(subcmd, proc_help.stdout)
+
+        code_empty, out_empty, err_empty = _run_captured([])
+        self.assertEqual(code_empty, 0)
+        self.assertEqual(err_empty, "")
+        self.assertIn("dos-law-check", out_empty)
+
+        code_ver, out_ver, _ = _run_captured(["--version"])
+        self.assertEqual(code_ver, 0)
+        self.assertIn("dos-law-check", out_ver)
+
+
+class UrlGuardTests(unittest.TestCase):
+    def test_allows_https_and_explicit_loopback_only(self) -> None:
+        for allowed in (
+            "https://law.dos.ai",
+            "https://beta.luat.app/path",
+            "http://localhost:8000",
+            "http://127.0.0.1:8080/mcp",
+            "http://[::1]:9000",
+        ):
+            self.assertTrue(is_allowed_endpoint_url(allowed), allowed)
+
+        for rejected in (
+            "",
+            "https://",
+            "http://law.dos.ai",
+            "http://example.com/mcp",
+            "http://127.0.0.2:8000",
+            "http://0.0.0.0:8000",
+            "http://localhost.evil.com",
+            "http://user@127.0.0.1:8000",
+            "ftp://law.dos.ai",
+            "file:///etc/passwd",
+            "http://127.0.0.1:99999",
+            "https://law.dos.ai /mcp",
+        ):
+            self.assertFalse(is_allowed_endpoint_url(rejected), rejected)
+
+    def test_cli_subcommands_reject_cleartext_remote_urls(self) -> None:
+        cases = [
+            ["doctor", "--base-url", "http://law.dos.ai"],
+            ["doctor", "--mcp-url", "http://law.dos.ai/mcp"],
+            ["doctor", "--portal-url", "http://beta.luat.app"],
+            ["rest-check", "--base-url", "http://law.dos.ai"],
+            ["catalog", "--base-url", "http://law.dos.ai", "--api-key", "dos_sk_abc_123"],
+            ["search", "thuế", "--base-url", "http://law.dos.ai", "--api-key", "dos_sk_abc_123"],
+        ]
+        for argv in cases:
+            code, out, err = _run_captured(argv)
+            self.assertEqual(code, 1, f"Expected exit 1 for {argv}")
+            self.assertEqual(out, "")
+            self.assertIn("must use https:// or local loopback", err)
+
+
+class DoctorCliTests(unittest.TestCase):
+    def test_doctor_full_pass_with_302_portal_and_secret_redaction(self) -> None:
+        api_key = "dos_sk_" + "doctor_pass_secret_123456"
+        webhook_secret = "whsec_" + "doctor_webhook_secret_123456"
+        server, state, base_url = _start_mock_server(api_key)
+        state.portal_status = 302
+        try:
+            code, out, err = _run_captured(
+                [
+                    "doctor",
+                    "--base-url",
+                    base_url,
+                    "--mcp-url",
+                    f"{base_url}/mcp",
+                    "--portal-url",
+                    f"{base_url}/portal",
+                    "--query",
+                    "thuế giá trị gia tăng",
+                    "--json",
+                ],
+                env={
+                    "DOS_API_KEY": api_key,
+                    "DOS_LEGAL_WEBHOOK_SECRET": webhook_secret,
+                },
+            )
+            self.assertEqual(code, 0, err)
+            self.assertEqual(err, "")
+            report = json.loads(out)
+            self.assertTrue(report["ok"])
+            self.assertEqual(
+                report["summary"], {"pass": 7, "skip": 0, "warn": 0, "fail": 0}
+            )
+            checks = {item["name"]: item for item in report["checks"]}
+            self.assertEqual(checks["python_runtime"]["status"], "pass")
+            self.assertEqual(checks["api_key_env"]["status"], "pass")
+            self.assertEqual(checks["webhook_secret_env"]["status"], "pass")
+            self.assertEqual(checks["rest_openapi"]["details"]["path_count"], 3)
+            self.assertEqual(checks["rest_search"]["details"]["evidence_count"], 2)
+            self.assertEqual(
+                checks["mcp_handshake"]["details"]["protocol_version"],
+                MCP_PROTOCOL_VERSION,
+            )
+            self.assertEqual(checks["mcp_handshake"]["details"]["tool_count"], 2)
+            self.assertEqual(checks["portal_reachability"]["status"], "pass")
+            self.assertEqual(checks["portal_reachability"]["details"]["status"], 302)
+            self.assertEqual(
+                state.mcp_methods,
+                ["initialize", "notifications/initialized", "ping", "tools/list"],
+            )
+            self.assertEqual(state.search_requests[0]["query"], "thuế giá trị gia tăng")
+            self.assertNotIn(api_key, out + err)
+            self.assertNotIn(webhook_secret, out + err)
+
+            # Human-readable mode with --api-key override also passes without leaking
+            code_txt, out_txt, err_txt = _run_captured(
+                [
+                    "doctor",
+                    "--base-url",
+                    base_url,
+                    "--mcp-url",
+                    f"{base_url}/mcp",
+                    "--api-key",
+                    api_key,
+                ]
+            )
+            self.assertEqual(code_txt, 0, err_txt)
+            self.assertIn("[PASS] python_runtime:", out_txt)
+            self.assertIn("Summary:", out_txt)
+            self.assertNotIn(api_key, out_txt + err_txt)
+        finally:
+            server.shutdown()
+            server.server_close()
+
+    def test_doctor_anonymous_skip_mode(self) -> None:
+        server, _, base_url = _start_mock_server("dos_sk_unused_001")
+        try:
+            code, out, err = _run_captured(
+                ["doctor", "--base-url", base_url, "--mcp-url", f"{base_url}/mcp", "--json"]
+            )
+            self.assertEqual(code, 0, err)
+            report = json.loads(out)
+            self.assertTrue(report["ok"])
+            self.assertEqual(
+                report["summary"], {"pass": 2, "skip": 5, "warn": 0, "fail": 0}
+            )
+            checks = {item["name"]: item["status"] for item in report["checks"]}
+            self.assertEqual(checks["python_runtime"], "pass")
+            self.assertEqual(checks["rest_openapi"], "pass")
+            self.assertEqual(checks["api_key_env"], "skip")
+            self.assertEqual(checks["webhook_secret_env"], "skip")
+            self.assertEqual(checks["rest_search"], "skip")
+            self.assertEqual(checks["mcp_handshake"], "skip")
+            self.assertEqual(checks["portal_reachability"], "skip")
+        finally:
+            server.shutdown()
+            server.server_close()
+
+    def test_doctor_hygiene_failures_warnings_and_redacted_upstream_errors(self) -> None:
+        api_key = "dos_sk_" + "echoed_secret_in_error_999"
+        webhook_secret = "whsec_too_short"
+        server, state, base_url = _start_mock_server(api_key)
+        try:
+            # 1. Python < 3.11 fails
+            code_py, out_py, _ = _run_captured(
+                ["doctor", "--base-url", base_url, "--json"],
+                python_version=(3, 10, 14),
+            )
+            self.assertEqual(code_py, 1)
+            rep_py = json.loads(out_py)
+            self.assertEqual(
+                {c["name"]: c["status"] for c in rep_py["checks"]}["python_runtime"],
+                "fail",
+            )
+
+            # 2. Blank API key + short webhook secret + upstream 429/500/503 leaks
+            code_blank, out_blank, _ = _run_captured(
+                ["doctor", "--base-url", base_url, "--json"],
+                env={"DOS_API_KEY": "   ", "DOS_LEGAL_WEBHOOK_SECRET": webhook_secret},
+            )
+            self.assertEqual(code_blank, 1)
+            rep_blank = json.loads(out_blank)
+            checks_blank = {c["name"]: c for c in rep_blank["checks"]}
+            self.assertEqual(checks_blank["api_key_env"]["status"], "fail")
+            self.assertEqual(checks_blank["webhook_secret_env"]["status"], "fail")
+            self.assertEqual(checks_blank["rest_search"]["status"], "skip")
+            self.assertNotIn(webhook_secret, out_blank)
+
+            # 3. Non-dos_sk_ key warns without failing overall when REST/MCP pass
+            alt_key = "custom_jwt_" + "token_value_123456"
+            server_alt, _, alt_base = _start_mock_server(alt_key)
+            try:
+                code_warn, out_warn, _ = _run_captured(
+                    [
+                        "doctor",
+                        "--base-url",
+                        alt_base,
+                        "--mcp-url",
+                        f"{alt_base}/mcp",
+                        "--json",
+                    ],
+                    env={"DOS_API_KEY": alt_key},
+                )
+                self.assertEqual(code_warn, 0)
+                rep_warn = json.loads(out_warn)
+                self.assertTrue(rep_warn["ok"])
+                checks_warn = {c["name"]: c for c in rep_warn["checks"]}
+                self.assertEqual(checks_warn["api_key_env"]["status"], "warn")
+                self.assertNotIn(alt_key, out_warn)
+            finally:
+                server_alt.shutdown()
+                server_alt.server_close()
+
+            # 4. Upstream 429 / MCP 500 / Portal 503 redact echoed API keys
+            state.rest_search_mode = "rate_limit_leak"
+            state.mcp_mode = "http_500_leak"
+            state.portal_status = 503
+            code_err, out_err, err_err = _run_captured(
+                [
+                    "doctor",
+                    "--base-url",
+                    base_url,
+                    "--mcp-url",
+                    f"{base_url}/mcp",
+                    "--portal-url",
+                    f"{base_url}/portal",
+                    "--json",
+                ],
+                env={"DOS_API_KEY": api_key},
+            )
+            self.assertEqual(code_err, 1)
+            rep_err = json.loads(out_err)
+            checks_err = {c["name"]: c for c in rep_err["checks"]}
+            self.assertEqual(checks_err["rest_search"]["status"], "fail")
+            self.assertEqual(checks_err["rest_search"]["details"]["status"], 429)
+            self.assertEqual(
+                checks_err["rest_search"]["details"]["retry_after_seconds"], 60
+            )
+            self.assertEqual(
+                checks_err["rest_search"]["details"]["request_id"], "req-py-429"
+            )
+            self.assertIn("[REDACTED]", checks_err["rest_search"]["message"])
+            self.assertEqual(checks_err["mcp_handshake"]["status"], "fail")
+            self.assertEqual(checks_err["mcp_handshake"]["details"]["status"], 500)
+            self.assertIn("[REDACTED]", checks_err["mcp_handshake"]["message"])
+            self.assertEqual(checks_err["portal_reachability"]["status"], "fail")
+            self.assertEqual(checks_err["portal_reachability"]["details"]["status"], 503)
+            self.assertNotIn(api_key, out_err + err_err)
+
+            # 5. MCP JSON-RPC 429 error envelope also redacts secret
+            state.rest_search_mode = "ok"
+            state.mcp_mode = "rpc_429_leak"
+            code_rpc, out_rpc, _ = _run_captured(
+                ["doctor", "--base-url", base_url, "--mcp-url", f"{base_url}/mcp", "--json"],
+                env={"DOS_API_KEY": api_key},
+            )
+            self.assertEqual(code_rpc, 1)
+            rep_rpc = json.loads(out_rpc)
+            mcp_check = {c["name"]: c for c in rep_rpc["checks"]}["mcp_handshake"]
+            self.assertEqual(mcp_check["status"], "fail")
+            self.assertEqual(mcp_check["details"]["code"], -32029)
+            self.assertNotIn(api_key, out_rpc)
+        finally:
+            server.shutdown()
+            server.server_close()
+
+
+class RestCheckCatalogSearchTests(unittest.TestCase):
+    def test_rest_check_anonymous_authenticated_and_errors(self) -> None:
+        api_key = "dos_sk_" + "rest_check_secret_12345"
+        server, state, base_url = _start_mock_server(api_key)
+        try:
+            # Anonymous
+            code_anon, out_anon, err_anon = _run_captured(
+                ["rest-check", "--base-url", base_url, "--json"]
+            )
+            self.assertEqual(code_anon, 0, err_anon)
+            rep_anon = json.loads(out_anon)
+            self.assertTrue(rep_anon["ok"])
+            self.assertEqual(rep_anon["openapi"]["path_count"], 3)
+            self.assertIn("skipped", rep_anon["authenticated_search"])
+
+            # Authenticated
+            code_auth, out_auth, err_auth = _run_captured(
+                ["rest-check", "--base-url", base_url, "--api-key", api_key, "--json"]
+            )
+            self.assertEqual(code_auth, 0, err_auth)
+            rep_auth = json.loads(out_auth)
+            self.assertTrue(rep_auth["ok"])
+            self.assertTrue(rep_auth["authenticated_search"]["ok"])
+            self.assertEqual(rep_auth["authenticated_search"]["evidence_count"], 2)
+            self.assertNotIn(api_key, out_auth + err_auth)
+
+            # Authenticated 429
+            state.rest_search_mode = "rate_limit_leak"
+            code_429, out_429, _ = _run_captured(
+                ["rest-check", "--base-url", base_url, "--json"],
+                env={"DOS_API_KEY": api_key},
+            )
+            self.assertEqual(code_429, 1)
+            rep_429 = json.loads(out_429)
+            self.assertFalse(rep_429["ok"])
+            self.assertEqual(rep_429["authenticated_search"]["status"], 429)
+            self.assertNotIn(api_key, out_429)
+
+            # OpenAPI 500
+            state.openapi_mode = "http_500"
+            code_500, out_500, err_500 = _run_captured(
+                ["rest-check", "--base-url", base_url]
+            )
+            self.assertEqual(code_500, 1)
+            self.assertEqual(out_500, "")
+            self.assertIn("HTTP 500", err_500)
+        finally:
+            server.shutdown()
+            server.server_close()
+
+    def test_catalog_subcommand_filters_json_human_and_errors(self) -> None:
+        api_key = "dos_sk_" + "catalog_secret_123456"
+        server, state, base_url = _start_mock_server(api_key)
+        try:
+            # Missing API key fails cleanly
+            code_no_key, _, err_no_key = _run_captured(
+                ["catalog", "--base-url", base_url]
+            )
+            self.assertEqual(code_no_key, 1)
+            self.assertIn("missing API key", err_no_key)
+
+            # Full filter forwarding + JSON
+            code_json, out_json, err_json = _run_captured(
+                [
+                    "catalog",
+                    "--base-url",
+                    base_url,
+                    "--api-key",
+                    api_key,
+                    "--domain",
+                    "tax",
+                    "--doc-type",
+                    "nghi_dinh",
+                    "--as-of",
+                    "2026-01-01",
+                    "--status",
+                    "effective",
+                    "--issuer",
+                    "Chính phủ",
+                    "--year",
+                    "2020",
+                    "--sort",
+                    "issued_desc",
+                    "--page",
+                    "2",
+                    "--limit",
+                    "5",
+                    "--json",
+                ]
+            )
+            self.assertEqual(code_json, 0, err_json)
+            payload = json.loads(out_json)
+            self.assertEqual(payload["items"][0]["doc_number"], "123/2020/ND-CP")
+            self.assertEqual(
+                state.catalog_queries[0],
+                {
+                    "domain": ["tax"],
+                    "doc_type": ["nghi_dinh"],
+                    "as_of_date": ["2026-01-01"],
+                    "status": ["effective"],
+                    "issuer": ["Chính phủ"],
+                    "year": ["2020"],
+                    "sort": ["issued_desc"],
+                    "page": ["2"],
+                    "limit": ["5"],
+                },
+            )
+            self.assertNotIn(api_key, out_json + err_json)
+
+            # Human-readable output
+            code_txt, out_txt, _ = _run_captured(
+                ["catalog", "--base-url", base_url], env={"DOS_API_KEY": api_key}
+            )
+            self.assertEqual(code_txt, 0)
+            self.assertIn("123/2020/ND-CP", out_txt)
+            self.assertIn("vn/nd/2020/123-nd-cp", out_txt)
+
+            # Invalid key returns 401 with redacted error
+            bad_key = "dos_sk_" + "wrong_catalog_key_12345"
+            code_401, out_401, err_401 = _run_captured(
+                ["catalog", "--base-url", base_url, "--api-key", bad_key, "--json"]
+            )
+            self.assertEqual(code_401, 1)
+            self.assertEqual(out_401, "")
+            err_payload = json.loads(err_401)
+            self.assertFalse(err_payload["ok"])
+            self.assertEqual(err_payload["error"]["status"], 401)
+            self.assertNotIn(bad_key, err_401)
+
+            # Invalid page
+            code_bad_page, _, err_bad_page = _run_captured(
+                ["catalog", "--base-url", base_url, "--page", "0", "--api-key", api_key]
+            )
+            self.assertEqual(code_bad_page, 1)
+            self.assertIn("--page", err_bad_page)
+        finally:
+            server.shutdown()
+            server.server_close()
+
+    def test_search_subcommand_filters_doc_type_human_json_and_errors(self) -> None:
+        api_key = "dos_sk_" + "search_secret_123456"
+        server, state, base_url = _start_mock_server(api_key)
+        try:
+            # Multi-domain + --doc-type alias filter + --json
+            code_json, out_json, err_json = _run_captured(
+                [
+                    "search",
+                    "hóa đơn điện tử",
+                    "--base-url",
+                    base_url,
+                    "--as-of",
+                    "2026-07-01",
+                    "--domain",
+                    "tax,e-invoices",
+                    "--domain",
+                    "accounting",
+                    "--doc-type",
+                    "nghi_dinh",
+                    "--limit",
+                    "10",
+                    "--json",
+                ],
+                env={"DOS_API_KEY": api_key},
+            )
+            self.assertEqual(code_json, 0, err_json)
+            pack = json.loads(out_json)
+            self.assertEqual(len(pack["evidence"]), 1)
+            self.assertEqual(pack["evidence"][0]["doc_number"], "123/2020/ND-CP")
+            self.assertEqual(
+                state.search_requests[0],
+                {
+                    "query": "hóa đơn điện tử",
+                    "domains": ["tax", "e-invoices", "accounting"],
+                    "as_of_date": "2026-07-01",
+                    "limit": 10,
+                },
+            )
+            self.assertNotIn(api_key, out_json + err_json)
+
+            # --doc-type filtering works on minimal EvidenceItem via Canonical URI fallback
+            code_luat, out_luat, _ = _run_captured(
+                [
+                    "search",
+                    "luật quản lý thuế",
+                    "--base-url",
+                    base_url,
+                    "--doc-type",
+                    "luat",
+                    "--json",
+                ],
+                env={"DOS_API_KEY": api_key},
+            )
+            self.assertEqual(code_luat, 0)
+            pack_luat = json.loads(out_luat)
+            self.assertEqual(len(pack_luat["evidence"]), 1)
+            self.assertEqual(pack_luat["evidence"][0]["doc_number"], "38/2019/QH14")
+
+            # Human-readable output
+            code_txt, out_txt, _ = _run_captured(
+                ["search", "hóa đơn", "--base-url", base_url, "--api-key", api_key]
+            )
+            self.assertEqual(code_txt, 0)
+            self.assertIn("123/2020/ND-CP", out_txt)
+            self.assertIn("38/2019/QH14", out_txt)
+
+            # Empty query rejected cleanly
+            code_empty, _, err_empty = _run_captured(
+                ["search", "   ", "--base-url", base_url, "--api-key", api_key]
+            )
+            self.assertEqual(code_empty, 1)
+            self.assertIn("must not be empty", err_empty)
+
+            # API error redacts secret even when server echoes Authorization
+            bad_key = "dos_sk_" + "wrong_search_key_12345"
+            code_401, _, err_401 = _run_captured(
+                ["search", "hóa đơn", "--base-url", base_url, "--api-key", bad_key]
+            )
+            self.assertEqual(code_401, 1)
+            self.assertIn("HTTP 401", err_401)
+            self.assertNotIn(bad_key, err_401)
+        finally:
+            server.shutdown()
+            server.server_close()
+
+
+class VerifyWebhookCliTests(unittest.TestCase):
+    def test_verify_webhook_body_file_custom_secret_and_failures(self) -> None:
+        secret = "whsec_cli_verify_secret_1234567890"
+        now = 1_765_000_000
+        body_text = '{"event_type":"legal.wiki.stale","title":"Hóa đơn điện tử"}'
+        delivery_id = "01950000-0000-7000-8000-000000000777"
+        signed = sign_webhook_payload(
+            secret, body_text, timestamp_sec=now, delivery_id=delivery_id
+        )
+
+        # 1. Valid --body without --delivery-id (--json)
+        code_ok, out_ok, err_ok = _run_captured(
+            [
+                "verify-webhook",
+                "--signature",
+                signed.signature,
+                "--timestamp",
+                str(now),
+                "--body",
+                body_text,
+                "--json",
+            ],
+            env={"DOS_LEGAL_WEBHOOK_SECRET": secret},
+            now_seconds=now + 10,
+        )
+        self.assertEqual(code_ok, 0, err_ok)
+        res_ok = json.loads(out_ok)
+        self.assertTrue(res_ok["valid"])
+        self.assertEqual(res_ok["timestamp"], now)
+        self.assertNotIn(secret, out_ok + err_ok)
+
+        # 2. Valid --body-file with custom --secret-env and --delivery-id
+        with tempfile.TemporaryDirectory() as tmp:
+            body_path = Path(tmp) / "webhook.json"
+            body_path.write_bytes(body_text.encode("utf-8"))
+
+            code_file, out_file, err_file = _run_captured(
+                [
+                    "verify-webhook",
+                    "--signature",
+                    signed.signature,
+                    "--timestamp",
+                    str(now),
+                    "--delivery-id",
+                    delivery_id,
+                    "--body-file",
+                    str(body_path),
+                    "--secret-env",
+                    "CUSTOM_WH_SECRET",
+                    "--tolerance",
+                    "60",
+                ],
+                env={"CUSTOM_WH_SECRET": secret},
+                now_seconds=now + 30,
+            )
+            self.assertEqual(code_file, 0, err_file)
+            self.assertIn("VALID", out_file)
+            self.assertIn(delivery_id, out_file)
+            self.assertNotIn(secret, out_file + err_file)
+
+        # 3. Tampered body fails with WEBHOOK_SIGNATURE_INVALID
+        code_bad, out_bad, _ = _run_captured(
+            [
+                "verify-webhook",
+                "--signature",
+                signed.signature,
+                "--timestamp",
+                str(now),
+                "--body",
+                body_text + " ",
+                "--json",
+            ],
+            env={"DOS_LEGAL_WEBHOOK_SECRET": secret},
+            now_seconds=now,
+        )
+        self.assertEqual(code_bad, 1)
+        res_bad = json.loads(out_bad)
+        self.assertFalse(res_bad["valid"])
+        self.assertEqual(res_bad["code"], "WEBHOOK_SIGNATURE_INVALID")
+        self.assertEqual(res_bad["reason"], "signature_mismatch")
+        self.assertNotIn(secret, out_bad)
+
+        # 4. Expired timestamp fails with WEBHOOK_REPLAY_EXPIRED
+        old_ts = now - 600
+        old_sig = compute_webhook_signature(secret, old_ts, body_text)
+        code_exp, out_exp, _ = _run_captured(
+            [
+                "verify-webhook",
+                "--signature",
+                old_sig,
+                "--timestamp",
+                str(old_ts),
+                "--body",
+                body_text,
+                "--tolerance",
+                "300",
+                "--json",
+            ],
+            env={"DOS_LEGAL_WEBHOOK_SECRET": secret},
+            now_seconds=now,
+        )
+        self.assertEqual(code_exp, 1)
+        res_exp = json.loads(out_exp)
+        self.assertFalse(res_exp["valid"])
+        self.assertEqual(res_exp["code"], "WEBHOOK_REPLAY_EXPIRED")
+
+        # 5. Missing secret env / missing body file / negative tolerance fail cleanly
+        code_no_env, _, err_no_env = _run_captured(
+            [
+                "verify-webhook",
+                "--signature",
+                signed.signature,
+                "--timestamp",
+                str(now),
+                "--body",
+                body_text,
+            ]
+        )
+        self.assertEqual(code_no_env, 1)
+        self.assertIn("DOS_LEGAL_WEBHOOK_SECRET", err_no_env)
+
+        code_no_file, _, err_no_file = _run_captured(
+            [
+                "verify-webhook",
+                "--signature",
+                signed.signature,
+                "--timestamp",
+                str(now),
+                "--body-file",
+                "/nonexistent/path/webhook.json",
+            ],
+            env={"DOS_LEGAL_WEBHOOK_SECRET": secret},
+        )
+        self.assertEqual(code_no_file, 1)
+        self.assertIn("unable to read --body-file", err_no_file)
+        self.assertNotIn(secret, err_no_file)
+
+        code_neg_tol, _, err_neg_tol = _run_captured(
+            [
+                "verify-webhook",
+                "--signature",
+                signed.signature,
+                "--timestamp",
+                str(now),
+                "--body",
+                body_text,
+                "--tolerance",
+                "-1",
+            ],
+            env={"DOS_LEGAL_WEBHOOK_SECRET": secret},
+        )
+        self.assertEqual(code_neg_tol, 1)
+        self.assertIn("non-negative integer", err_neg_tol)
+
+    def test_subprocess_e2e_against_loopback_server(self) -> None:
+        sdk_root = Path(__file__).resolve().parents[1]
+        api_key = "dos_sk_" + "subproc_e2e_secret_12345"
+        secret = "whsec_subproc_e2e_secret_1234567890"
+        server, _, base_url = _start_mock_server(api_key)
+        env = {
+            **os.environ,
+            "PYTHONPATH": str(sdk_root / "src"),
+            "DOS_API_KEY": api_key,
+            "DOS_LEGAL_WEBHOOK_SECRET": secret,
+        }
+        try:
+            proc_doc = subprocess.run(
+                [
+                    sys.executable,
+                    "-m",
+                    "dos_law_sdk",
+                    "doctor",
+                    "--base-url",
+                    base_url,
+                    "--mcp-url",
+                    f"{base_url}/mcp",
+                    "--json",
+                ],
+                cwd=str(sdk_root),
+                env=env,
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            self.assertEqual(proc_doc.returncode, 0, proc_doc.stderr)
+            self.assertTrue(json.loads(proc_doc.stdout)["ok"])
+            self.assertNotIn(api_key, proc_doc.stdout + proc_doc.stderr)
+
+            proc_cat = subprocess.run(
+                [
+                    sys.executable,
+                    "-m",
+                    "dos_law_sdk",
+                    "catalog",
+                    "--base-url",
+                    base_url,
+                    "--domain",
+                    "tax",
+                    "--json",
+                ],
+                cwd=str(sdk_root),
+                env=env,
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            self.assertEqual(proc_cat.returncode, 0, proc_cat.stderr)
+            self.assertEqual(
+                json.loads(proc_cat.stdout)["items"][0]["doc_number"],
+                "123/2020/ND-CP",
+            )
+
+            now_ts = int(time.time())
+            payload = '{"event_type":"legal.wiki.stale"}'
+            sig = compute_webhook_signature(secret, now_ts, payload)
+            proc_wh = subprocess.run(
+                [
+                    sys.executable,
+                    "-m",
+                    "dos_law_sdk",
+                    "verify-webhook",
+                    "--signature",
+                    sig,
+                    "--timestamp",
+                    str(now_ts),
+                    "--body",
+                    payload,
+                    "--json",
+                ],
+                cwd=str(sdk_root),
+                env=env,
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            self.assertEqual(proc_wh.returncode, 0, proc_wh.stderr)
+            self.assertTrue(json.loads(proc_wh.stdout)["valid"])
+            self.assertNotIn(secret, proc_wh.stdout + proc_wh.stderr)
+        finally:
+            server.shutdown()
+            server.server_close()
+
+
+if __name__ == "__main__":
+    unittest.main()
