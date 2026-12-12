@@ -45,7 +45,7 @@ Commercial gateway errors use a structured JSON envelope and standard trace/back
 - **`402 Payment Required`** (`type: "insufficient_quota"`, codes `tier_entitlement_required`, `free_tier_disabled`, `free_tier_batch_requires_upgrade`): upgrade or top up credits at `https://app.dos.ai/billing`.
 - **`429 Too Many Requests`** (`type: "rate_limit_error"`, codes `rate_limit_exceeded`, `free_daily_limit_exceeded`): inspect `Retry-After` (seconds), `X-RateLimit-Limit`, and `X-RateLimit-Remaining` headers before retrying.
 - **`503 Service Unavailable`** (`type: "server_error"`, e.g. `law_proxy_unconfigured`, `law_billing_unavailable`): temporary infrastructure or billing unavailability; retry with exponential backoff.
-- **`X-Request-Id`**: always inspect and include this response header when reporting issues. Both `@dos.ai/law-sdk` (`DosLawApiError.requestId`, `.errorType`, `.retryAfterSeconds`) and `dos-law-sdk` (`DosLawApiError.request_id`, `.error_type`, `.retry_after_seconds`) parse these fields automatically.
+- **`X-Request-Id`**: always inspect and include this response header when reporting issues. Both `@dos.ai/law` (`DosLawApiError.requestId`, `.errorType`, `.retryAfterSeconds`) and `dos-law` (`DosLawApiError.request_id`, `.error_type`, `.retry_after_seconds`) parse these fields automatically.
 
 ---
 
@@ -96,10 +96,10 @@ Receivers MUST:
 6. Compute `expected = "v1=" + hex(HMAC-SHA256(secret, f"{timestamp}.{raw_body}"))`.
 7. Compare `X-DOS-Legal-Signature` against `expected` in **constant time** (`crypto.timingSafeEqual` in Node.js, `hmac.compare_digest` in Python), rejecting mismatches with `WEBHOOK_SIGNATURE_INVALID`.
 
-### TypeScript Example (`@dos.ai/law-sdk`)
+### TypeScript Example (`@dos.ai/law`)
 
 ```ts
-import { assertValidWebhookSignature } from "@dos.ai/law-sdk";
+import { assertValidWebhookSignature } from "@dos.ai/law";
 
 const { deliveryId, timestamp } = assertValidWebhookSignature({
   secret: process.env.DOS_LEGAL_WEBHOOK_SECRET!,
@@ -109,11 +109,11 @@ const { deliveryId, timestamp } = assertValidWebhookSignature({
 });
 ```
 
-### Python Example (`dos-law-sdk`)
+### Python Example (`dos-law`)
 
 ```python
 import os
-from dos_law_sdk import assert_valid_webhook_signature
+from dos_law import assert_valid_webhook_signature
 
 result = assert_valid_webhook_signature(
     secret=os.environ["DOS_LEGAL_WEBHOOK_SECRET"],

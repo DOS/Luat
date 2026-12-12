@@ -1,4 +1,4 @@
-"""Zero-dependency OpenAI Chat Completions agent loop using dos-law-sdk."""
+"""Zero-dependency OpenAI Chat Completions agent loop using dos-law."""
 
 from __future__ import annotations
 
@@ -9,7 +9,7 @@ import urllib.error
 import urllib.request
 from typing import Any
 
-from dos_law_sdk import DosLawClient, execute_law_tool, to_openai_tools
+from dos_law import DosLawClient, execute_law_tool, to_openai_tools
 
 DEFAULT_MODEL = "gpt-4.1"
 DEFAULT_OPENAI_BASE_URL = "https://api.openai.com/v1"
@@ -91,7 +91,7 @@ def run_openai_law_agent(
     openai_base_url: str = DEFAULT_OPENAI_BASE_URL,
     timeout: float = 60.0,
 ) -> dict[str, Any]:
-    """Run a stdlib urllib OpenAI Chat Completions tool loop backed by dos-law-sdk."""
+    """Run a stdlib urllib OpenAI Chat Completions tool loop backed by dos-law."""
     law_client = DosLawClient(api_key=dos_api_key, base_url=dos_law_base_url)
     tools = to_openai_tools(include_paid=include_paid)
     endpoint = f"{openai_base_url.rstrip('/')}/chat/completions"

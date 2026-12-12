@@ -7,7 +7,7 @@ import unittest
 import urllib.parse
 from typing import Any, Mapping
 
-from dos_law_sdk import (
+from dos_law import (
     MCP_PROTOCOL_VERSION,
     AsyncDosLawClient,
     AsyncDosLawMcpClient,
@@ -835,6 +835,10 @@ class AsyncDosLawMcpClientTests(unittest.IsolatedAsyncioTestCase):
         async with AsyncDosLawMcpClient("dos_sk_mcp", transport=transport) as mcp:
             init = await mcp.initialize()
             self.assertEqual(init["protocolVersion"], MCP_PROTOCOL_VERSION)
+            self.assertEqual(
+                requests[0]["body"]["params"]["clientInfo"],
+                {"name": "dos-law", "version": "0.4.0"},
+            )
             pong, listed = await asyncio.gather(mcp.ping(), mcp.list_tools())
             self.assertEqual(pong, {})
             self.assertEqual(listed["tools"][0]["name"], "search_laws")

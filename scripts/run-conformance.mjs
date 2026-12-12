@@ -374,7 +374,7 @@ for (const vec of vectors) {
 
   const pyCode = `
 import json, sys
-from dos_law_sdk import (
+from dos_law import (
     assert_valid_webhook_signature,
     sign_webhook_payload,
     verify_webhook_signature,
@@ -758,7 +758,7 @@ print(json.dumps({"pyHeaders": py_signed.headers, "pySignature": py_signed.signa
     // 6b. Python DosLawMcpClient across all 11 tools against the same live loopback mock server
     const pyMcpScript = `
 import json, sys
-from dos_law_sdk import DosLawMcpClient, MCP_PROTOCOL_VERSION
+from dos_law import DosLawMcpClient, MCP_PROTOCOL_VERSION
 
 cfg = json.loads(sys.stdin.read())
 mcp = DosLawMcpClient(cfg["apiKey"], endpoint=cfg["endpoint"])
@@ -847,7 +847,7 @@ print(json.dumps({"called": seen}))
     [
       "-c",
       `import json
-from dos_law_sdk import get_law_tool_definitions
+from dos_law import get_law_tool_definitions
 out = [
     {
         "name": t["name"],

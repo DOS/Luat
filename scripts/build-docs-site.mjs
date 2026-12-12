@@ -109,7 +109,7 @@ const TOOL_I18N = {
       limit: 5,
     },
     cliSnippet:
-      'DOS_API_KEY="dos_sk_..." npx --package @dos.ai/law-sdk dos-law-check rest-check --query "hóa đơn điện tử"',
+      'DOS_API_KEY="dos_sk_..." npx --package @dos.ai/law dos-law-check rest-check --query "hóa đơn điện tử"',
   },
   get_article: {
     viTitle: "Tra cứu chính xác Điều / Khoản theo Canonical URI",
@@ -123,7 +123,7 @@ const TOOL_I18N = {
       as_of_date: "2025-12-31",
     },
     cliSnippet:
-      'npx --package @dos.ai/law-sdk dos-law-check uri-check "vn/nd/2020/123-nd-cp/art-10/cl-2"',
+      'npx --package @dos.ai/law dos-law-check uri-check "vn/nd/2020/123-nd-cp/art-10/cl-2"',
   },
   get_law_as_of: {
     viTitle: "Tái dựng văn bản hợp nhất tại một thời điểm (Point-in-Time)",
@@ -137,7 +137,7 @@ const TOOL_I18N = {
       as_of_date: "2025-12-31",
     },
     cliSnippet:
-      'npx --package @dos.ai/law-sdk dos-law-check uri-check "vn/nd/2020/123-nd-cp"',
+      'npx --package @dos.ai/law dos-law-check uri-check "vn/nd/2020/123-nd-cp"',
   },
   check_effectiveness: {
     viTitle: "Kiểm tra hiệu lực tất định theo thời điểm",
@@ -151,7 +151,7 @@ const TOOL_I18N = {
       as_of_date: "2025-12-31",
     },
     cliSnippet:
-      'npx --package @dos.ai/law-sdk dos-law-check uri-check "vn/nd/2020/123-nd-cp/art-10/cl-2"',
+      'npx --package @dos.ai/law dos-law-check uri-check "vn/nd/2020/123-nd-cp/art-10/cl-2"',
   },
   compare_versions: {
     viTitle: "So sánh diff từng điều khoản giữa hai mốc ngày",
@@ -166,7 +166,7 @@ const TOOL_I18N = {
       date_b: "2026-01-01",
     },
     cliSnippet:
-      'DOS_API_KEY="dos_sk_..." npx --package @dos.ai/law-sdk dos-law-check mcp-check',
+      'DOS_API_KEY="dos_sk_..." npx --package @dos.ai/law dos-law-check mcp-check',
   },
   get_related_laws: {
     viTitle: "Duyệt đồ thị văn bản liên quan theo thời gian",
@@ -181,7 +181,7 @@ const TOOL_I18N = {
       depth: 2,
     },
     cliSnippet:
-      'npx --package @dos.ai/law-sdk dos-law-check uri-check "vn/nd/2020/123-nd-cp"',
+      'npx --package @dos.ai/law dos-law-check uri-check "vn/nd/2020/123-nd-cp"',
   },
   get_recent_changes: {
     viTitle: "Danh sách văn bản mới ban hành, sửa đổi hoặc sắp có hiệu lực",
@@ -196,7 +196,7 @@ const TOOL_I18N = {
       impact_level: "high",
     },
     cliSnippet:
-      'DOS_API_KEY="dos_sk_..." npx --package @dos.ai/law-sdk dos-law-check mcp-check',
+      'DOS_API_KEY="dos_sk_..." npx --package @dos.ai/law dos-law-check mcp-check',
   },
   get_wiki_topic: {
     viTitle: "Tra cứu Legal Wiki tổng hợp có trích dẫn version_id",
@@ -210,7 +210,7 @@ const TOOL_I18N = {
       include_stale: false,
     },
     cliSnippet:
-      'DOS_API_KEY="dos_sk_..." npx --package @dos.ai/law-sdk dos-law-check rest-check',
+      'DOS_API_KEY="dos_sk_..." npx --package @dos.ai/law dos-law-check rest-check',
   },
   verify_citation: {
     viTitle: "Kiểm chứng trích dẫn chống bịa đặt (Anti-Hallucination)",
@@ -226,7 +226,7 @@ const TOOL_I18N = {
       as_of_date: "2026-01-01",
     },
     cliSnippet:
-      'DOS_API_KEY="dos_sk_..." npx --package @dos.ai/law-sdk dos-law-check mcp-check',
+      'DOS_API_KEY="dos_sk_..." npx --package @dos.ai/law dos-law-check mcp-check',
   },
   check_obligations: {
     viTitle: "Kiểm tra nghĩa vụ tuân thủ theo hồ sơ doanh nghiệp",
@@ -244,7 +244,7 @@ const TOOL_I18N = {
       period_ym: "2026-07",
     },
     cliSnippet:
-      'DOS_API_KEY="dos_sk_..." npx --package @dos.ai/law-sdk dos-law-check mcp-check',
+      'DOS_API_KEY="dos_sk_..." npx --package @dos.ai/law dos-law-check mcp-check',
   },
   subscribe_changes: {
     viTitle: "Đăng ký Webhook Legal Watch theo dõi biến động pháp lý",
@@ -259,7 +259,7 @@ const TOOL_I18N = {
       webhook_url: "https://api.example.vn/webhooks/dos-law",
     },
     cliSnippet:
-      'DOS_LEGAL_WEBHOOK_SECRET="whsec_example_secret_at_least_16" npx --package @dos.ai/law-sdk dos-law-check webhook-send --url http://127.0.0.1:8787',
+      'DOS_LEGAL_WEBHOOK_SECRET="whsec_example_secret_at_least_16" npx --package @dos.ai/law dos-law-check webhook-send --url http://127.0.0.1:8787',
   },
 };
 
@@ -302,7 +302,7 @@ const REST_OPERATION_META = {
     tsMethod: "compareVersions",
     pyMethod: "compare_versions",
     sampleBody: TOOL_I18N.compare_versions.sampleArgs,
-    cliSnippet: 'DOS_API_KEY="dos_sk_..." npx --package @dos.ai/law-sdk dos-law-check rest-check',
+    cliSnippet: 'DOS_API_KEY="dos_sk_..." npx --package @dos.ai/law dos-law-check rest-check',
   },
   getRelatedLaws: {
     tier: "free",
@@ -318,7 +318,7 @@ const REST_OPERATION_META = {
     tsMethod: "getRecentChanges",
     pyMethod: "get_recent_changes",
     sampleBody: TOOL_I18N.get_recent_changes.sampleArgs,
-    cliSnippet: 'DOS_API_KEY="dos_sk_..." npx --package @dos.ai/law-sdk dos-law-check rest-check',
+    cliSnippet: 'DOS_API_KEY="dos_sk_..." npx --package @dos.ai/law dos-law-check rest-check',
   },
   browseCatalog: {
     tier: "free",
@@ -326,7 +326,7 @@ const REST_OPERATION_META = {
     tsMethod: "browseCatalog",
     pyMethod: "browse_catalog",
     sampleQuery: { domain: "tax", doc_type: "luat", sort: "issued_desc", page: 1, limit: 20 },
-    cliSnippet: 'DOS_API_KEY="dos_sk_..." npx --package @dos.ai/law-sdk dos-law-check rest-check',
+    cliSnippet: 'DOS_API_KEY="dos_sk_..." npx --package @dos.ai/law dos-law-check rest-check',
   },
   getWikiTopic: {
     tier: "free",
@@ -334,7 +334,7 @@ const REST_OPERATION_META = {
     tsMethod: "getWikiTopic",
     pyMethod: "get_wiki_topic",
     sampleBody: TOOL_I18N.get_wiki_topic.sampleArgs,
-    cliSnippet: 'DOS_API_KEY="dos_sk_..." npx --package @dos.ai/law-sdk dos-law-check rest-check',
+    cliSnippet: 'DOS_API_KEY="dos_sk_..." npx --package @dos.ai/law dos-law-check rest-check',
   },
   getWikiTopicBySlug: {
     tier: "free",
@@ -343,7 +343,7 @@ const REST_OPERATION_META = {
     pyMethod: "get_wiki_topic_by_slug",
     samplePathParams: { slug: "hoa-don-dien-tu-may-tinh-tien" },
     sampleQuery: { include_stale: "false" },
-    cliSnippet: 'DOS_API_KEY="dos_sk_..." npx --package @dos.ai/law-sdk dos-law-check rest-check',
+    cliSnippet: 'DOS_API_KEY="dos_sk_..." npx --package @dos.ai/law dos-law-check rest-check',
   },
   verifyCitation: {
     tier: "free",
@@ -351,7 +351,7 @@ const REST_OPERATION_META = {
     tsMethod: "verifyCitation",
     pyMethod: "verify_citation",
     sampleBody: TOOL_I18N.verify_citation.sampleArgs,
-    cliSnippet: 'DOS_API_KEY="dos_sk_..." npx --package @dos.ai/law-sdk dos-law-check rest-check',
+    cliSnippet: 'DOS_API_KEY="dos_sk_..." npx --package @dos.ai/law dos-law-check rest-check',
   },
   checkObligations: {
     tier: "paid",
@@ -359,7 +359,7 @@ const REST_OPERATION_META = {
     tsMethod: "checkObligations",
     pyMethod: "check_obligations",
     sampleBody: TOOL_I18N.check_obligations.sampleArgs,
-    cliSnippet: 'DOS_API_KEY="dos_sk_..." npx --package @dos.ai/law-sdk dos-law-check rest-check',
+    cliSnippet: 'DOS_API_KEY="dos_sk_..." npx --package @dos.ai/law dos-law-check rest-check',
   },
   subscribeChanges: {
     tier: "paid",
@@ -375,7 +375,7 @@ const REST_OPERATION_META = {
     viSummary: "Liệt kê các webhook Legal Watch đang hoạt động của tổ chức",
     tsMethod: "listWatchSubscriptions",
     pyMethod: "list_watch_subscriptions",
-    cliSnippet: 'DOS_API_KEY="dos_sk_..." npx --package @dos.ai/law-sdk dos-law-check rest-check',
+    cliSnippet: 'DOS_API_KEY="dos_sk_..." npx --package @dos.ai/law dos-law-check rest-check',
   },
   deleteWatchSubscription: {
     tier: "paid",
@@ -384,7 +384,7 @@ const REST_OPERATION_META = {
     tsMethod: "deleteWatchSubscription",
     pyMethod: "delete_watch_subscription",
     samplePathParams: { id: "01950000-0000-7000-8000-000000000001" },
-    cliSnippet: 'DOS_API_KEY="dos_sk_..." npx --package @dos.ai/law-sdk dos-law-check rest-check',
+    cliSnippet: 'DOS_API_KEY="dos_sk_..." npx --package @dos.ai/law dos-law-check rest-check',
   },
   submitFeedback: {
     tier: "paid",
@@ -400,14 +400,14 @@ const REST_OPERATION_META = {
       summary: "Cần đối chiếu hướng dẫn áp dụng hóa đơn khởi tạo từ máy tính tiền.",
       practitioner_role: "accountant",
     },
-    cliSnippet: 'DOS_API_KEY="dos_sk_..." npx --package @dos.ai/law-sdk dos-law-check rest-check',
+    cliSnippet: 'DOS_API_KEY="dos_sk_..." npx --package @dos.ai/law dos-law-check rest-check',
   },
   listAnnotations: {
     tier: "paid",
     viSummary: "Liệt kê bookmark, ghi chú và watchlist tách biệt theo tenant",
     tsMethod: "listAnnotations",
     pyMethod: "list_annotations",
-    cliSnippet: 'DOS_API_KEY="dos_sk_..." npx --package @dos.ai/law-sdk dos-law-check rest-check',
+    cliSnippet: 'DOS_API_KEY="dos_sk_..." npx --package @dos.ai/law dos-law-check rest-check',
   },
   createAnnotation: {
     tier: "paid",
@@ -421,7 +421,7 @@ const REST_OPERATION_META = {
       title: "Theo dõi quy định hóa đơn điện tử Điều 10 Khoản 2",
       note_body: "Kiểm tra lại trước kỳ kê khai quý tới.",
     },
-    cliSnippet: 'DOS_API_KEY="dos_sk_..." npx --package @dos.ai/law-sdk dos-law-check rest-check',
+    cliSnippet: 'DOS_API_KEY="dos_sk_..." npx --package @dos.ai/law dos-law-check rest-check',
   },
   deleteAnnotation: {
     tier: "paid",
@@ -430,7 +430,7 @@ const REST_OPERATION_META = {
     tsMethod: "deleteAnnotation",
     pyMethod: "delete_annotation",
     samplePathParams: { id: "01950000-0000-7000-8000-000000000009" },
-    cliSnippet: 'DOS_API_KEY="dos_sk_..." npx --package @dos.ai/law-sdk dos-law-check rest-check',
+    cliSnippet: 'DOS_API_KEY="dos_sk_..." npx --package @dos.ai/law dos-law-check rest-check',
   },
 };
 
@@ -770,7 +770,7 @@ function buildToolSnippets(toolName, meta) {
   ].join("\n");
 
   const typescript = [
-    'import { DosLawMcpClient } from "@dos.ai/law-sdk";',
+    'import { DosLawMcpClient } from "@dos.ai/law";',
     "",
     "const mcp = new DosLawMcpClient({ apiKey: process.env.DOS_API_KEY! });",
     `const result = await mcp.${meta.tsMethod}(${JSON.stringify(args, null, 2)});`,
@@ -779,7 +779,7 @@ function buildToolSnippets(toolName, meta) {
 
   const python = [
     "import os",
-    "from dos_law_sdk import DosLawMcpClient",
+    "from dos_law import DosLawMcpClient",
     "",
     'mcp = DosLawMcpClient(api_key=os.environ["DOS_API_KEY"])',
     `result = mcp.${meta.pyMethod}(`,
@@ -842,7 +842,7 @@ function buildRestSnippets(method, path, opId, meta) {
   }
 
   const typescript = [
-    'import { DosLawClient } from "@dos.ai/law-sdk";',
+    'import { DosLawClient } from "@dos.ai/law";',
     "",
     "const client = new DosLawClient({ apiKey: process.env.DOS_API_KEY! });",
     tsCall,
@@ -851,7 +851,7 @@ function buildRestSnippets(method, path, opId, meta) {
 
   const python = [
     "import os",
-    "from dos_law_sdk import DosLawClient",
+    "from dos_law import DosLawClient",
     "",
     'client = DosLawClient(api_key=os.environ["DOS_API_KEY"])',
     pyCall,
@@ -957,7 +957,7 @@ function extractPythonSdkMeta(repoRoot) {
   const versionMatch = raw.match(/^\s*version\s*=\s*"([^"]+)"/m);
   const requiresMatch = raw.match(/^\s*requires-python\s*=\s*"([^"]+)"/m);
   return {
-    name: nameMatch?.[1] ?? "dos-law-sdk",
+    name: nameMatch?.[1] ?? "dos-law",
     version: versionMatch?.[1] ?? "0.4.0",
     requiresPython: requiresMatch?.[1] ?? ">=3.11",
   };
@@ -988,7 +988,7 @@ function collectPortalData(repoRoot) {
       tsMethod: tool.name,
       pyMethod: tool.name,
       sampleArgs: {},
-      cliSnippet: 'DOS_API_KEY="dos_sk_..." npx --package @dos.ai/law-sdk dos-law-check mcp-check',
+      cliSnippet: 'DOS_API_KEY="dos_sk_..." npx --package @dos.ai/law dos-law-check mcp-check',
     };
     const isFree = FREE_MCP_TOOLS.has(tool.name);
     const mutating = tool.name === "subscribe_changes";
@@ -1032,7 +1032,7 @@ function collectPortalData(repoRoot) {
       targetPath: meta.targetPath,
       authNoteEn: meta.authNoteEn,
       authNoteVi: meta.authNoteVi,
-      cliInitCommand: `npx --package @dos.ai/law-sdk dos-law-check init ${client} --write ${meta.targetPath}`,
+      cliInitCommand: `npx --package @dos.ai/law dos-law-check init ${client} --write ${meta.targetPath}`,
       content: rawContent,
     });
   }
@@ -1060,7 +1060,7 @@ function collectPortalData(repoRoot) {
         viSummary: op.summary ?? opId,
         tsMethod: opId,
         pyMethod: opId,
-        cliSnippet: 'DOS_API_KEY="dos_sk_..." npx --package @dos.ai/law-sdk dos-law-check rest-check',
+        cliSnippet: 'DOS_API_KEY="dos_sk_..." npx --package @dos.ai/law dos-law-check rest-check',
       };
       const pathParams = (op.parameters ?? []).map((p) => ({
         name: p.name,

@@ -1,6 +1,6 @@
 # OpenAI Agents SDK Integration (TypeScript & Python)
 
-Connect the OpenAI Agents SDK directly to `https://law.dos.ai/mcp` over **Streamable HTTP (`MCP 2025-03-26`)** or wrap `dos-law-sdk` / `@dos.ai/law-sdk` as function tools.
+Connect the OpenAI Agents SDK directly to `https://law.dos.ai/mcp` over **Streamable HTTP (`MCP 2025-03-26`)** or wrap `dos-law` / `@dos.ai/law` as function tools.
 
 ## Option 1: Python OpenAI Agents SDK + Streamable HTTP MCP
 
@@ -48,12 +48,12 @@ if __name__ == "__main__":
     asyncio.run(main())
 ```
 
-## Option 2: TypeScript OpenAI Agents SDK + `@dos.ai/law-sdk` Function Tools
+## Option 2: TypeScript OpenAI Agents SDK + `@dos.ai/law` Function Tools
 
 ```ts
 import { Agent, run, tool } from "@openai/agents";
 import { z } from "zod";
-import { DosLawClient } from "@dos.ai/law-sdk";
+import { DosLawClient } from "@dos.ai/law";
 
 const law = new DosLawClient({ apiKey: process.env.DOS_API_KEY! });
 
@@ -93,7 +93,7 @@ Both SDKs ship built-in schema builders (`toOpenAiTools` / `to_openai_tools`) an
 
 ```python
 import json, os
-from dos_law_sdk import DosLawClient, execute_law_tool, to_openai_tools
+from dos_law import DosLawClient, execute_law_tool, to_openai_tools
 
 client = DosLawClient(api_key=os.environ["DOS_API_KEY"])
 tools = to_openai_tools(include_paid=False)  # 9 Free-tier read-only legal tools

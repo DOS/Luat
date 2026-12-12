@@ -99,7 +99,7 @@ function parsePositiveInt(raw: string | undefined, fallback: number): number {
 }
 
 /**
- * Runs a plain-fetch Anthropic Messages API tool-calling loop backed by `@dos.ai/law-sdk`.
+ * Runs a plain-fetch Anthropic Messages API tool-calling loop backed by `@dos.ai/law`.
  */
 export async function runClaudeLawAgent(
   options: ClaudeAgentOptions

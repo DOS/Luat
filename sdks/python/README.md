@@ -1,4 +1,4 @@
-# `dos-law-sdk` (Python)
+# `dos-law` (Python)
 
 Thin, zero-runtime-dependency Python 3.11+ SDK (`Apache-2.0`) for **[law.dos.ai](https://law.dos.ai)**:
 
@@ -11,7 +11,7 @@ Thin, zero-runtime-dependency Python 3.11+ SDK (`Apache-2.0`) for **[law.dos.ai]
 
 ```python
 import os
-from dos_law_sdk import (
+from dos_law import (
     DosLawClient,
     DosLawMcpClient,
     assert_valid_webhook_signature,
@@ -44,7 +44,7 @@ result = assert_valid_webhook_signature(
 - **Zero-dependency framework adapters:** Export `to_openai_tools`, `to_anthropic_tools`, `to_gemini_tools`, and `execute_law_tool` synced 1:1 with the 11 canonical `law.dos.ai` tools:
 
 ```python
-from dos_law_sdk import (
+from dos_law import (
     DosLawClient,
     execute_law_tool,
     to_anthropic_tools,
@@ -60,12 +60,12 @@ gemini_tools = to_gemini_tools(include_paid=False)      # Google GenAI function_
 
 ## Async Usage (`asyncio`, FastAPI, LangGraph, OpenAI Agents SDK)
 
-Zero-dependency `async`/`await` parity is built into `dos-law-sdk` using `asyncio.to_thread` for stdlib `urllib` transport and non-blocking `asyncio.sleep` for bounded 429/503 retries:
+Zero-dependency `async`/`await` parity is built into `dos-law` using `asyncio.to_thread` for stdlib `urllib` transport and non-blocking `asyncio.sleep` for bounded 429/503 retries:
 
 ```python
 import asyncio
 import os
-from dos_law_sdk import (
+from dos_law import (
     AsyncDosLawClient,
     AsyncDosLawMcpClient,
     async_execute_law_tool,
@@ -94,9 +94,9 @@ async def main() -> None:
 asyncio.run(main())
 ```
 
-## CLI (`dos-law-check` / `python -m dos_law_sdk`)
+## CLI (`dos-law-check` / `python -m dos_law`)
 
-`dos-law-sdk` includes a zero-dependency CLI (`dos-law-check` or `python -m dos_law_sdk`) for diagnostics, quick catalog/search queries, and offline webhook verification. All secrets (`DOS_API_KEY`, `DOS_LEGAL_WEBHOOK_SECRET`) are strictly redacted from output and error messages.
+`dos-law` includes a zero-dependency CLI (`dos-law-check` or `python -m dos_law`) for diagnostics, quick catalog/search queries, and offline webhook verification. All secrets (`DOS_API_KEY`, `DOS_LEGAL_WEBHOOK_SECRET`) are strictly redacted from output and error messages.
 
 ```bash
 # Full diagnostics (Python >= 3.11, env hygiene, REST OpenAPI/search, MCP 2025-03-26, optional portal)
@@ -117,7 +117,7 @@ dos-law-check verify-webhook \
   --json
 
 # Or invoke as a Python module
-python -m dos_law_sdk --help
+python -m dos_law --help
 ```
 
 ## Development & Tests

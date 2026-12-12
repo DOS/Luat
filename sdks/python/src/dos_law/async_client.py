@@ -583,7 +583,7 @@ class AsyncDosLawMcpClient(_AsyncHttpBase):
         *,
         endpoint: str = "https://law.dos.ai/mcp",
         protocol_version: str = MCP_PROTOCOL_VERSION,
-        client_name: str = "dos-law-sdk",
+        client_name: str = "dos-law",
         client_version: str = "0.4.0",
         timeout: float = 30.0,
         max_retries: int = DEFAULT_MAX_RETRIES,

@@ -22,7 +22,7 @@
 
 | Thành phần | Vị trí | Giấy phép |
 |---|---|---|
-| SDK TypeScript (`@dos.ai/law-sdk`) & Python (`dos-law-sdk`) gọn nhẹ (REST, MCP, retries, AI tool adapters, CLI `dos-law-check`) | `DOS/Luat` (`sdks/`) | `Apache-2.0` |
+| SDK TypeScript (`@dos.ai/law`) & Python (`dos-law`) gọn nhẹ (REST, MCP, retries, AI tool adapters, CLI `dos-law-check`) | `DOS/Luat` (`sdks/`) | `Apache-2.0` |
 | Cấu hình MCP cho CLI/IDE cục bộ (Claude, Gemini CLI, Codex, VS Code, Cursor, Antigravity, DOSClaw) & Custom GPT Action OpenAPI | `DOS/Luat` (`connectors/`, `mcp/`) | `Apache-2.0` |
 | Tài liệu công khai OpenAPI v1 & 11 công cụ MCP | `DOS/Luat` (`docs/`) | `Apache-2.0` |
 | Đặc tả Canonical ELI/AKN URI, `EvidencePack`, Legal Ontology, Webhook & Benchmark Report | `DOS/Luat` (`specs/`) | `Apache-2.0` |
@@ -41,8 +41,8 @@
 ├── specs/                 # Ngữ pháp Canonical URI, JSON Schema cho EvidencePack, Webhook & Benchmark, Legal Ontology
 ├── mcp/                   # Manifest 11 công cụ MCP 2025-03-26 + cấu hình cục bộ cho Claude, Gemini CLI, Codex, VS Code, Cursor, Antigravity, DOSClaw
 ├── sdks/
-│   ├── typescript/        # @dos.ai/law-sdk (REST + MCP + kiểm tra webhook HMAC không phụ thuộc ngoài, Node 20+)
-│   └── python/            # dos-law-sdk (REST + MCP + kiểm tra webhook HMAC không phụ thuộc ngoài, Python 3.11+)
+│   ├── typescript/        # @dos.ai/law (REST + MCP + kiểm tra webhook HMAC không phụ thuộc ngoài, Node 20+)
+│   └── python/            # dos-law (REST + MCP + kiểm tra webhook HMAC không phụ thuộc ngoài, Python 3.11+)
 ├── tests/conformance/     # Bộ test chuẩn JSON Schema & vector HMAC UTF-8 tiếng Việt dùng chung giữa các SDK
 ├── benchmarks/            # Phương pháp luận & bảng điểm Vietnamese Legal AI Benchmark 8 trục
 ├── site/                  # Mã nguồn cổng tài liệu tương tác song ngữ (VI/EN) không phụ thuộc ngoài
@@ -75,10 +75,10 @@ Trỏ bất kỳ client Streamable HTTP MCP nào tới `https://law.dos.ai/mcp` 
 
 Các mẫu cấu hình sẵn cho Claude Desktop, Claude Code, Gemini CLI, OpenAI Codex CLI, VS Code, Cursor, Antigravity và OpenClaw/DOSClaw nằm trong [`mcp/configs/`](./mcp/configs/) và [`connectors/README.vi.md`](./connectors/README.vi.md) (bao gồm cả ChatGPT Custom GPT Actions). Xem chi tiết toàn bộ 11 công cụ tại [`docs/mcp-tools.md`](./docs/mcp-tools.md).
 
-### 2. TypeScript SDK (`@dos.ai/law-sdk`)
+### 2. TypeScript SDK (`@dos.ai/law`)
 
 ```ts
-import { DosLawClient } from "@dos.ai/law-sdk";
+import { DosLawClient } from "@dos.ai/law";
 
 const client = new DosLawClient({ apiKey: process.env.DOS_API_KEY! });
 
@@ -93,11 +93,11 @@ const pack = await client.searchLaws({
 console.log(pack.confidence, pack.evidence[0]?.node_uri);
 ```
 
-### 3. Python SDK (`dos-law-sdk`)
+### 3. Python SDK (`dos-law`)
 
 ```python
 import os
-from dos_law_sdk import DosLawClient
+from dos_law import DosLawClient
 
 client = DosLawClient(api_key=os.environ["DOS_API_KEY"])
 
@@ -116,7 +116,7 @@ print(pack["confidence"], pack["evidence"][0]["node_uri"])
 Mỗi lần gửi webhook đều kèm theo các header `X-DOS-Legal-Timestamp`, `X-DOS-Legal-Delivery-Id` (UUID) và `X-DOS-Legal-Signature: v1=<hex(HMAC-SHA256(secret, "<timestamp>.<raw_body>"))>` với cửa sổ chống phát lại ±5 phút:
 
 ```ts
-import { assertValidWebhookSignature } from "@dos.ai/law-sdk";
+import { assertValidWebhookSignature } from "@dos.ai/law";
 
 const verified = assertValidWebhookSignature({
   secret: process.env.DOS_LEGAL_WEBHOOK_SECRET!,

@@ -20,13 +20,13 @@ Merge [`../../mcp/configs/gemini-cli.json`](../../mcp/configs/gemini-cli.json) i
 
 ---
 
-## 2. Google GenAI SDK — TypeScript (`@google/genai` + `@dos.ai/law-sdk`)
+## 2. Google GenAI SDK — TypeScript (`@google/genai` + `@dos.ai/law`)
 
 `toGeminiTools()` emits Google GenAI `functionDeclarations` with unsupported keywords (`additionalProperties`) automatically stripped:
 
 ```ts
 import { GoogleGenAI } from "@google/genai";
-import { DosLawClient, createLawToolExecutor, toGeminiTools } from "@dos.ai/law-sdk";
+import { DosLawClient, createLawToolExecutor, toGeminiTools } from "@dos.ai/law";
 
 const ai = new GoogleGenAI({ apiKey: process.env.GEMINI_API_KEY! });
 const law = new DosLawClient({ apiKey: process.env.DOS_API_KEY! });
@@ -44,11 +44,11 @@ const response = await ai.models.generateContent({
 
 ---
 
-## 3. Google GenAI SDK — Python (`google-genai` + `dos-law-sdk`)
+## 3. Google GenAI SDK — Python (`google-genai` + `dos-law`)
 
 ```python
 import os
-from dos_law_sdk import DosLawClient, execute_law_tool, to_gemini_tools
+from dos_law import DosLawClient, execute_law_tool, to_gemini_tools
 
 client = DosLawClient(api_key=os.environ["DOS_API_KEY"])
 tools = to_gemini_tools(include_paid=False)

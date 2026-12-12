@@ -1,6 +1,6 @@
 # Changelog
 
-All notable changes to the **DOS Legal Open Ecosystem** (`DOS/Luat`, `@dos.ai/law-sdk`, `dos-law-sdk`) will be documented in this file.
+All notable changes to the **DOS Legal Open Ecosystem** (`DOS/Luat`, `@dos.ai/law`, `dos-law`) will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
@@ -9,17 +9,18 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 ## [0.4.0] - 2026-12-12
 
 ### Added
-- Added `browseCatalog()` (`GET /v1/laws/catalog` with domain, `doc_type`, `as_of`, `status`, `issuer`, `year`, `sort`, `page`, and `limit` filters, facets, and pagination) and enriched optional `EvidenceItem` metadata/highlight types (`ExcerptHighlight`, `title`, `doc_type`, `doc_type_label`, `issuer`, `issued_date`, `effective_date`, `domains`, `breadcrumb`, `highlights`) to `@dos.ai/law-sdk` (`sdks/typescript`) (#53, #55).
-- Added sync and async `browse_catalog()` (`DosLawClient.browse_catalog()`, `AsyncDosLawClient.browse_catalog()`) plus `BrowseCatalogInput`, `BrowseCatalogItem`, `BrowseCatalogOutput`, `BrowseCatalogSort`, `CatalogDocTypeInput`, `CatalogFacetBucket`, `CatalogFacets`, `CatalogPagination`, and enriched `EvidenceItem` / `ExcerptHighlight` types to Python `dos-law-sdk` (`sdks/python`) (#54, #56).
+- Added `browseCatalog()` (`GET /v1/laws/catalog` with domain, `doc_type`, `as_of`, `status`, `issuer`, `year`, `sort`, `page`, and `limit` filters, facets, and pagination) and enriched optional `EvidenceItem` metadata/highlight types (`ExcerptHighlight`, `title`, `doc_type`, `doc_type_label`, `issuer`, `issued_date`, `effective_date`, `domains`, `breadcrumb`, `highlights`) to `@dos.ai/law` (`sdks/typescript`) (#53, #55).
+- Added sync and async `browse_catalog()` (`DosLawClient.browse_catalog()`, `AsyncDosLawClient.browse_catalog()`) plus `BrowseCatalogInput`, `BrowseCatalogItem`, `BrowseCatalogOutput`, `BrowseCatalogSort`, `CatalogDocTypeInput`, `CatalogFacetBucket`, `CatalogFacets`, `CatalogPagination`, and enriched `EvidenceItem` / `ExcerptHighlight` types to Python `dos-law` (`sdks/python`) (#54, #56).
 - Synchronized `GET /v1/laws/catalog` and enriched `EvidenceItem` schema/docs across `specs/evidence-pack.schema.json`, `specs/evidence-pack.md`, `docs/openapi-v1.yaml` (19 REST operations across 17 paths), ChatGPT Custom GPT Action `connectors/chatgpt/openapi-custom-gpt.json` (10 read-only operations), the bilingual docs portal (`site/`, `scripts/build-docs-site.mjs`), `scripts/validate-specs.mjs`, and conformance fixtures (`tests/conformance/fixtures/browse-catalog.valid.json`, `tests/conformance/fixtures/evidence-pack.enriched.valid.json`) (#52, #57).
-- Added `dos-law-check catalog` and `dos-law-check search` subcommands (`sdks/typescript/src/cli-query.ts`, wired into `cli.ts`) to `@dos.ai/law-sdk` CLI with human-readable and `--json` output, HTTPS/loopback URL validation, and strict secret redaction (#58, #61).
-- Added zero-dependency Python `dos-law-check` CLI (`python -m dos_law_sdk`: `doctor`, `rest-check`, `catalog`, `search`, `verify-webhook`) in `dos-law-sdk` (`sdks/python/src/dos_law_sdk/cli.py`, `__main__.py`, `pyproject.toml`) with secret redaction and HTTPS/loopback endpoint guards (#59, #63).
+- Added `dos-law-check catalog` and `dos-law-check search` subcommands (`sdks/typescript/src/cli-query.ts`, wired into `cli.ts`) to `@dos.ai/law` CLI with human-readable and `--json` output, HTTPS/loopback URL validation, and strict secret redaction (#58, #61).
+- Added zero-dependency Python `dos-law-check` CLI (`python -m dos_law`: `doctor`, `rest-check`, `catalog`, `search`, `verify-webhook`) in `dos-law` (`sdks/python/src/dos_law/cli.py`, `__main__.py`, `pyproject.toml`) with secret redaction and HTTPS/loopback endpoint guards (#59, #63).
 - Added client-side interactive Canonical ELI/AKN URI Inspector and Web Crypto HMAC-SHA256 Webhook Signature Tester to the zero-dependency bilingual docs portal (`site/index.html`, `site/styles.css`, `site/app.js`, `scripts/build-docs-site.mjs`) (#60, #62).
 
 ### Changed
+- Renamed public SDK packages to clean brand names without `-sdk` suffix: npm `@dos.ai/law-sdk` -> `@dos.ai/law` (with `bin.dos-law-check` normalized from `./dist/cli.js` to `dist/cli.js` to eliminate `npm pkg fix` publish warnings) and PyPI `dos-law-sdk` (`dos_law_sdk`) -> `dos-law` (`dos_law`, keeping the `dos-law-check` CLI command), across SDKs, MCP default client names, docs, examples, developer portal, conformance checks, and CI/release workflows (#68).
 - Aligned npm package scope from `@dos/law-sdk` to `@dos.ai/law-sdk` (owned `dos.ai` npm org) across `sdks/typescript`, MCP `clientName`, docs, examples, developer portal, and CI/release workflows, and removed `registry-url` from `actions/setup-node@v4` with `NODE_AUTH_TOKEN: ""` in `.github/workflows/release.yml` `publish-npm` for keyless npm OIDC Trusted Publishing (#66).
 - Hardened `.github/workflows/release.yml` for npm OIDC Trusted Publishing (`actions/setup-node@v4` with `node-version: "24"` and `npm >= 11.5.1` enforcement in `publish-npm`, `repository.url` normalized to `git+https://github.com/DOS/Luat.git` in `sdks/typescript/package.json`) and added `node scripts/render-scoreboard.mjs --check` and `node scripts/build-docs-site.mjs --check` to `verify-and-build` (#64).
-- Bumped `@dos.ai/law-sdk` and `dos-law-sdk` versions (including sync/async MCP client default versions and CLI/docs fallbacks) from `0.3.0` to `0.4.0` (#64).
+- Bumped `@dos.ai/law` and `dos-law` versions (including sync/async MCP client default versions and CLI/docs fallbacks) from `0.3.0` to `0.4.0` (#64).
 
 ## [0.3.0] - 2026-12-12
 

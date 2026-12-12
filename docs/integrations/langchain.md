@@ -1,13 +1,13 @@
-# LangChain / LangGraph Integration (`dos-law-sdk`)
+# LangChain / LangGraph Integration (`dos-law`)
 
-Wrap `dos-law-sdk` into LangChain / LangGraph tools to ground Vietnamese legal Q&A and enforce deterministic post-verification before responding to end users.
+Wrap `dos-law` into LangChain / LangGraph tools to ground Vietnamese legal Q&A and enforce deterministic post-verification before responding to end users.
 
 ```python
 import json
 import os
 from typing import Any
 from langchain_core.tools import tool
-from dos_law_sdk import DosLawClient
+from dos_law import DosLawClient
 
 law = DosLawClient(api_key=os.environ["DOS_API_KEY"])
 

@@ -1,4 +1,4 @@
-"""Zero-dependency Legal Watch HMAC-SHA256 webhook receiver using dos-law-sdk."""
+"""Zero-dependency Legal Watch HMAC-SHA256 webhook receiver using dos-law."""
 
 from __future__ import annotations
 
@@ -7,7 +7,7 @@ import os
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from typing import Any, Mapping, Sequence
 
-from dos_law_sdk import (
+from dos_law import (
     WebhookVerificationError,
     assert_valid_webhook_signature,
 )

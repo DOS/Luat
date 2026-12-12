@@ -2,7 +2,7 @@ import json
 import unittest
 from typing import Any, Mapping
 
-from dos_law_sdk import (
+from dos_law import (
     MCP_PROTOCOL_VERSION,
     DosLawMcpClient,
     DosLawMcpError,
@@ -55,6 +55,10 @@ class DosLawMcpClientTests(unittest.TestCase):
         self.assertEqual(info["protocolVersion"], MCP_PROTOCOL_VERSION)
         self.assertEqual(pong, {})
         self.assertEqual(len(requests), 3)
+        self.assertEqual(
+            requests[0]["body"]["params"]["clientInfo"],
+            {"name": "dos-law", "version": "0.4.0"},
+        )
         self.assertEqual(requests[1]["body"]["method"], "notifications/initialized")
         self.assertNotIn("id", requests[1]["body"])
         self.assertEqual(requests[1]["headers"]["Mcp-Session-Id"], "sess-001")

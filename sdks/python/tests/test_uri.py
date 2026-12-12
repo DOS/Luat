@@ -1,6 +1,6 @@
 import unittest
 
-from dos_law_sdk import (
+from dos_law import (
     LEGAL_DOC_TYPES,
     StructuralSegment,
     build_document_uri,
