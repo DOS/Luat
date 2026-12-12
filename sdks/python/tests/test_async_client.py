@@ -1,0 +1,920 @@
+import asyncio
+import http.server
+import inspect
+import json
+import threading
+import unittest
+import urllib.parse
+from typing import Any, Mapping
+
+from dos_law_sdk import (
+    MCP_PROTOCOL_VERSION,
+    AsyncDosLawClient,
+    AsyncDosLawMcpClient,
+    DosLawApiError,
+    DosLawClient,
+    DosLawMcpClient,
+    DosLawMcpError,
+    HttpResponse,
+    async_execute_law_tool,
+    execute_law_tool,
+)
+
+
+class AsyncDosLawClientTests(unittest.IsolatedAsyncioTestCase):
+    def test_signature_parity_with_sync_clients(self) -> None:
+        sync_rest_methods = {
+            name
+            for name, _ in inspect.getmembers(DosLawClient, predicate=inspect.isfunction)
+            if not name.startswith("_")
+        }
+        async_rest_methods = {
+            name
+            for name, _ in inspect.getmembers(
+                AsyncDosLawClient, predicate=inspect.isfunction
+            )
+            if not name.startswith("_") and name != "aclose"
+        }
+        self.assertEqual(sync_rest_methods, async_rest_methods)
+        for name in sync_rest_methods:
+            sync_params = list(
+                inspect.signature(getattr(DosLawClient, name)).parameters.values()
+            )
+            async_params = list(
+                inspect.signature(getattr(AsyncDosLawClient, name)).parameters.values()
+            )
+            self.assertEqual(
+                [(p.name, p.kind, p.default) for p in sync_params],
+                [(p.name, p.kind, p.default) for p in async_params],
+                f"Signature mismatch for AsyncDosLawClient.{name}",
+            )
+
+        sync_mcp_methods = {
+            name
+            for name, _ in inspect.getmembers(
+                DosLawMcpClient, predicate=inspect.isfunction
+            )
+            if not name.startswith("_")
+        }
+        async_mcp_methods = {
+            name
+            for name, _ in inspect.getmembers(
+                AsyncDosLawMcpClient, predicate=inspect.isfunction
+            )
+            if not name.startswith("_") and name != "aclose"
+        }
+        self.assertEqual(sync_mcp_methods, async_mcp_methods)
+        for name in sync_mcp_methods:
+            sync_params = list(
+                inspect.signature(getattr(DosLawMcpClient, name)).parameters.values()
+            )
+            async_params = list(
+                inspect.signature(
+                    getattr(AsyncDosLawMcpClient, name)
+                ).parameters.values()
+            )
+            self.assertEqual(
+                [(p.name, p.kind, p.default) for p in sync_params],
+                [(p.name, p.kind, p.default) for p in async_params],
+                f"Signature mismatch for AsyncDosLawMcpClient.{name}",
+            )
+
+        sync_exec_params = list(inspect.signature(execute_law_tool).parameters.values())
+        async_exec_params = list(
+            inspect.signature(async_execute_law_tool).parameters.values()
+        )
+        self.assertEqual(
+            [(p.name, p.kind, p.default) for p in sync_exec_params],
+            [(p.name, p.kind, p.default) for p in async_exec_params],
+        )
+
+    async def test_validates_init_arguments(self) -> None:
+        with self.assertRaises(ValueError):
+            AsyncDosLawClient("")
+        with self.assertRaises(ValueError):
+            AsyncDosLawMcpClient("")
+        with self.assertRaises(ValueError):
+            AsyncDosLawClient("dos_sk_test", max_retries=99)
+        with self.assertRaises(ValueError):
+            AsyncDosLawClient(
+                "dos_sk_test",
+                sleep=lambda _: None,
+                async_sleep=asyncio.sleep,
+            )
+        with self.assertRaises(ValueError):
+            AsyncDosLawMcpClient(
+                "dos_sk_test",
+                sleep=lambda _: None,
+                async_sleep=asyncio.sleep,
+            )
+
+    async def test_maps_all_17_canonical_rest_v1_routes_and_openapi(self) -> None:
+        calls: list[tuple[str, str]] = []
+
+        def transport(
+            method: str,
+            url: str,
+            headers: Mapping[str, str],
+            body: bytes | None,
+            timeout: float,
+        ) -> HttpResponse:
+            parsed = urllib.parse.urlparse(url)
+            calls.append((method, parsed.path))
+            payload: Any = (
+                []
+                if method == "GET" and parsed.path == "/v1/annotations"
+                else {"ok": True, "subscriptions": [], "deleted": True}
+            )
+            return HttpResponse(
+                status=200,
+                headers={"content-type": "application/json"},
+                body=json.dumps(payload).encode("utf-8"),
+            )
+
+        async with AsyncDosLawClient("dos_sk_test_key", transport=transport) as client:
+            await client.search_laws(query="hóa đơn")
+            await client.get_article(
+                node_uri="vn/nd/2020/123-nd-cp/art-10", as_of_date="2025-12-31"
+            )
+            await client.get_law_as_of(
+                doc_uri="vn/nd/2020/123-nd-cp", as_of_date="2025-12-31"
+            )
+            await client.check_effectiveness(
+                doc_uri_or_node_uri="vn/nd/2020/123-nd-cp", as_of_date="2025-12-31"
+            )
+            await client.compare_versions(
+                node_uri="vn/nd/2020/123-nd-cp/art-10",
+                date_a="2025-01-01",
+                date_b="2026-07-01",
+            )
+            await client.get_related_laws(doc_uri="vn/nd/2020/123-nd-cp", depth=2)
+            await client.get_recent_changes(
+                since_date="2026-01-01", domains=["tax"]
+            )
+            await client.get_wiki_topic(slug_or_query="hoa-don-dien-tu")
+            await client.get_wiki_topic_by_slug(
+                "hoa-don-dien-tu", include_stale=True
+            )
+            await client.verify_citation(
+                claim_text="claim", cited_doc_number="123/2020/ND-CP"
+            )
+            await client.check_obligations(
+                entity_profile={"entity_type": "sme"}, period_ym="2026-07"
+            )
+            await client.check_obligations(
+                entity_profile_id="01950000-0000-7000-8000-000000000099",
+                period_ym="2026-07",
+            )
+            await client.list_watch_subscriptions()
+            await client.delete_watch_subscription(
+                "01950000-0000-7000-8000-000000000010"
+            )
+            await client.submit_feedback(
+                category="text_error",
+                summary="Clause 2 wording differs from official gazette PDF.",
+                node_uri="vn/nd/2020/123-nd-cp/art-10/cl-2",
+                practitioner_role="accountant",
+            )
+            await client.list_annotations()
+            await client.create_annotation(
+                kind="bookmark",
+                node_uri="vn/nd/2020/123-nd-cp/art-10",
+                title="E-invoice issuance rules",
+            )
+            await client.delete_annotation("01950000-0000-7000-8000-000000000020")
+            await client.get_openapi_spec()
+
+            with self.assertRaises(ValueError):
+                await client.check_obligations(period_ym="2026-07")
+
+        self.assertEqual(
+            calls,
+            [
+                ("POST", "/v1/laws/search"),
+                ("GET", "/v1/laws/article"),
+                ("GET", "/v1/laws/as-of"),
+                ("POST", "/v1/laws/effectiveness"),
+                ("POST", "/v1/laws/compare"),
+                ("POST", "/v1/laws/related"),
+                ("POST", "/v1/laws/recent-changes"),
+                ("POST", "/v1/wiki/topics"),
+                ("GET", "/v1/wiki/topics/hoa-don-dien-tu"),
+                ("POST", "/v1/citations/verify"),
+                ("POST", "/v1/compliance/obligations"),
+                ("POST", "/v1/compliance/obligations"),
+                ("GET", "/v1/watch/subscriptions"),
+                (
+                    "DELETE",
+                    "/v1/watch/subscriptions/01950000-0000-7000-8000-000000000010",
+                ),
+                ("POST", "/v1/feedback"),
+                ("GET", "/v1/annotations"),
+                ("POST", "/v1/annotations"),
+                ("DELETE", "/v1/annotations/01950000-0000-7000-8000-000000000020"),
+                ("GET", "/openapi.json"),
+            ],
+        )
+
+    async def test_subscribe_changes_and_gateway_errors(self) -> None:
+        captured_body: dict[str, Any] = {}
+
+        def transport_sub(
+            method: str,
+            url: str,
+            headers: Mapping[str, str],
+            body: bytes | None,
+            timeout: float,
+        ) -> HttpResponse:
+            assert body is not None
+            captured_body.update(json.loads(body.decode("utf-8")))
+            return HttpResponse(
+                status=201,
+                headers={"content-type": "application/json"},
+                body=json.dumps(
+                    {
+                        "subscription_id": "01950000-0000-7000-8000-000000000010",
+                        "domains": ["tax"],
+                        "webhook_url_host": "example.com",
+                    }
+                ).encode("utf-8"),
+            )
+
+        async with AsyncDosLawClient("dos_sk_test", transport=transport_sub) as client:
+            sub = await client.subscribe_changes(
+                domains=["tax"], webhook_url="https://example.com/hook"
+            )
+        self.assertNotIn("tenant_org_id", captured_body)
+        self.assertEqual(sub["webhook_url_host"], "example.com")
+
+        def transport_402(
+            method: str,
+            url: str,
+            headers: Mapping[str, str],
+            body: bytes | None,
+            timeout: float,
+        ) -> HttpResponse:
+            return HttpResponse(
+                status=402,
+                headers={
+                    "content-type": "application/json",
+                    "X-Request-Id": "req-async-402",
+                },
+                body=json.dumps(
+                    {
+                        "error": {
+                            "type": "insufficient_quota",
+                            "code": "tier_entitlement_required",
+                            "message": "Requires Usage-Based Cloud entitlement.",
+                        }
+                    }
+                ).encode("utf-8"),
+            )
+
+        client_402 = AsyncDosLawClient("dos_sk_free", transport=transport_402)
+        with self.assertRaises(DosLawApiError) as ctx402:
+            await client_402.list_annotations()
+        self.assertEqual(ctx402.exception.status, 402)
+        self.assertEqual(ctx402.exception.error_type, "insufficient_quota")
+        self.assertEqual(ctx402.exception.code, "tier_entitlement_required")
+        self.assertEqual(ctx402.exception.request_id, "req-async-402")
+        self.assertIsNone(ctx402.exception.retry_after_seconds)
+
+    async def test_retries_429_and_503_on_safe_routes_only(self) -> None:
+        sync_sleeps: list[float] = []
+        attempts = 0
+
+        def transport(
+            method: str,
+            url: str,
+            headers: Mapping[str, str],
+            body: bytes | None,
+            timeout: float,
+        ) -> HttpResponse:
+            nonlocal attempts
+            attempts += 1
+            if attempts == 1:
+                return HttpResponse(
+                    status=429,
+                    headers={"content-type": "application/json", "Retry-After": "1"},
+                    body=json.dumps(
+                        {
+                            "error": {
+                                "type": "rate_limit_error",
+                                "code": "rate_limit_exceeded",
+                                "message": "Slow down",
+                            }
+                        }
+                    ).encode("utf-8"),
+                )
+            if attempts == 2:
+                return HttpResponse(
+                    status=503,
+                    headers={"content-type": "application/json"},
+                    body=json.dumps(
+                        {
+                            "error": {
+                                "type": "server_error",
+                                "code": "busy",
+                                "message": "Retry",
+                            }
+                        }
+                    ).encode("utf-8"),
+                )
+            return HttpResponse(
+                status=200,
+                headers={"content-type": "application/json"},
+                body=json.dumps(
+                    {
+                        "query_as_of_date": "2026-12-11",
+                        "answer_mode": "knowledge",
+                        "confidence": "high",
+                        "evidence": [],
+                        "wiki_context": [],
+                        "warnings": [],
+                    }
+                ).encode("utf-8"),
+            )
+
+        client = AsyncDosLawClient(
+            "dos_sk_retry",
+            max_retries=2,
+            retry_base_delay=0.25,
+            retry_max_delay=5.0,
+            sleep=sync_sleeps.append,
+            transport=transport,
+        )
+        pack = await client.search_laws(query="thuế GTGT")
+        self.assertEqual(pack["confidence"], "high")
+        self.assertEqual(attempts, 3)
+        self.assertEqual(sync_sleeps, [1.0, 0.5])
+
+        # Also verifies async_sleep hook works natively on the event loop
+        async_sleeps: list[float] = []
+        async_attempts = 0
+
+        async def fake_async_sleep(delay: float) -> None:
+            async_sleeps.append(delay)
+
+        def retry_once_transport(
+            method: str,
+            url: str,
+            headers: Mapping[str, str],
+            body: bytes | None,
+            timeout: float,
+        ) -> HttpResponse:
+            nonlocal async_attempts
+            async_attempts += 1
+            if async_attempts == 1:
+                return HttpResponse(
+                    status=503,
+                    headers={"content-type": "application/json"},
+                    body=b"{}",
+                )
+            return HttpResponse(
+                status=200,
+                headers={"content-type": "application/json"},
+                body=json.dumps({"ok": True}).encode("utf-8"),
+            )
+
+        async_sleep_client = AsyncDosLawClient(
+            "dos_sk_retry",
+            max_retries=1,
+            retry_base_delay=0.25,
+            async_sleep=fake_async_sleep,
+            transport=retry_once_transport,
+        )
+        res = await async_sleep_client.get_openapi_spec()
+        self.assertEqual(res, {"ok": True})
+        self.assertEqual(async_sleeps, [0.25])
+
+        # Fails immediately when Retry-After exceeds retry_max_delay
+        cap_sleeps: list[float] = []
+        cap_calls = 0
+
+        def cap_transport(
+            method: str,
+            url: str,
+            headers: Mapping[str, str],
+            body: bytes | None,
+            timeout: float,
+        ) -> HttpResponse:
+            nonlocal cap_calls
+            cap_calls += 1
+            return HttpResponse(
+                status=429,
+                headers={"content-type": "application/json", "Retry-After": "3600"},
+                body=json.dumps(
+                    {
+                        "error": {
+                            "type": "rate_limit_error",
+                            "code": "free_daily_limit_exceeded",
+                            "message": "Daily cap exceeded",
+                        }
+                    }
+                ).encode("utf-8"),
+            )
+
+        cap_client = AsyncDosLawClient(
+            "dos_sk_retry",
+            max_retries=2,
+            retry_max_delay=10.0,
+            sleep=cap_sleeps.append,
+            transport=cap_transport,
+        )
+        with self.assertRaises(DosLawApiError) as cap_ctx:
+            await cap_client.search_laws(query="thuế")
+        self.assertEqual(cap_ctx.exception.status, 429)
+        self.assertEqual(cap_ctx.exception.retry_after_seconds, 3600)
+        self.assertEqual(cap_calls, 1)
+        self.assertEqual(cap_sleeps, [])
+
+        # Never auto-retries mutating POST endpoints
+        write_calls = 0
+        write_sleeps: list[float] = []
+
+        def write_transport(
+            method: str,
+            url: str,
+            headers: Mapping[str, str],
+            body: bytes | None,
+            timeout: float,
+        ) -> HttpResponse:
+            nonlocal write_calls
+            write_calls += 1
+            return HttpResponse(
+                status=503,
+                headers={"content-type": "application/json"},
+                body=json.dumps(
+                    {"error": {"code": "INTERNAL_ERROR", "message": "Busy"}}
+                ).encode("utf-8"),
+            )
+
+        write_client = AsyncDosLawClient(
+            "dos_sk_retry",
+            max_retries=3,
+            sleep=write_sleeps.append,
+            transport=write_transport,
+        )
+        with self.assertRaises(DosLawApiError):
+            await write_client.subscribe_changes(
+                domains=["tax"], webhook_url="https://example.com/hook"
+            )
+        with self.assertRaises(DosLawApiError):
+            await write_client.submit_feedback(
+                category="text_error",
+                summary="Test feedback wording discrepancy.",
+            )
+        with self.assertRaises(DosLawApiError):
+            await write_client.create_annotation(
+                kind="bookmark",
+                node_uri="vn/nd/2020/123-nd-cp/art-10",
+                title="Bookmark",
+            )
+        self.assertEqual(write_calls, 3)
+        self.assertEqual(write_sleeps, [])
+
+    async def test_concurrent_gather_does_not_block_event_loop(self) -> None:
+        # Barrier proves all 3 synchronous transport calls execute concurrently on worker threads
+        barrier = threading.Barrier(3, timeout=2.0)
+        ticks = 0
+
+        def blocking_transport(
+            method: str,
+            url: str,
+            headers: Mapping[str, str],
+            body: bytes | None,
+            timeout: float,
+        ) -> HttpResponse:
+            barrier.wait()
+            parsed = urllib.parse.urlparse(url)
+            return HttpResponse(
+                status=200,
+                headers={"content-type": "application/json"},
+                body=json.dumps({"path": parsed.path}).encode("utf-8"),
+            )
+
+        async def ticker() -> None:
+            nonlocal ticks
+            for _ in range(3):
+                await asyncio.sleep(0.001)
+                ticks += 1
+
+        async with AsyncDosLawClient(
+            "dos_sk_gather", transport=blocking_transport
+        ) as client:
+            r1, r2, r3, _ = await asyncio.gather(
+                client.search_laws(query="thuế"),
+                client.get_article(node_uri="vn/nd/2020/123-nd-cp/art-10"),
+                client.get_openapi_spec(),
+                ticker(),
+            )
+        self.assertEqual(r1["path"], "/v1/laws/search")
+        self.assertEqual(r2["path"], "/v1/laws/article")
+        self.assertEqual(r3["path"], "/openapi.json")
+        self.assertEqual(ticks, 3)
+
+
+class AsyncDosLawMcpClientTests(unittest.IsolatedAsyncioTestCase):
+    async def test_handshake_all_11_wrappers_and_concurrent_gather(self) -> None:
+        requests: list[dict[str, Any]] = []
+        lock = threading.Lock()
+
+        def transport(
+            method: str,
+            url: str,
+            headers: Mapping[str, str],
+            body: bytes | None,
+            timeout: float,
+        ) -> HttpResponse:
+            assert body is not None
+            payload = json.loads(body.decode("utf-8"))
+            with lock:
+                requests.append({"headers": dict(headers), "body": payload})
+            if payload["method"] == "initialize":
+                return HttpResponse(
+                    status=200,
+                    headers={
+                        "content-type": "application/json",
+                        "mcp-session-id": "sess-async-001",
+                    },
+                    body=json.dumps(
+                        {
+                            "jsonrpc": "2.0",
+                            "id": payload["id"],
+                            "result": {"protocolVersion": MCP_PROTOCOL_VERSION},
+                        }
+                    ).encode("utf-8"),
+                )
+            if payload["method"] == "notifications/initialized":
+                return HttpResponse(status=202, headers={}, body=b"")
+            if payload["method"] == "tools/list":
+                return HttpResponse(
+                    status=200,
+                    headers={"content-type": "application/json"},
+                    body=json.dumps(
+                        {
+                            "jsonrpc": "2.0",
+                            "id": payload["id"],
+                            "result": {"tools": [{"name": "search_laws"}]},
+                        }
+                    ).encode("utf-8"),
+                )
+            if payload["method"] == "tools/call":
+                tool_name = payload["params"]["name"]
+                return HttpResponse(
+                    status=200,
+                    headers={"content-type": "application/json"},
+                    body=json.dumps(
+                        {
+                            "jsonrpc": "2.0",
+                            "id": payload["id"],
+                            "result": {"tool": tool_name},
+                        }
+                    ).encode("utf-8"),
+                )
+            return HttpResponse(
+                status=200,
+                headers={"content-type": "application/json"},
+                body=json.dumps(
+                    {"jsonrpc": "2.0", "id": payload["id"], "result": {}}
+                ).encode("utf-8"),
+            )
+
+        async with AsyncDosLawMcpClient("dos_sk_mcp", transport=transport) as mcp:
+            init = await mcp.initialize()
+            self.assertEqual(init["protocolVersion"], MCP_PROTOCOL_VERSION)
+            pong, listed = await asyncio.gather(mcp.ping(), mcp.list_tools())
+            self.assertEqual(pong, {})
+            self.assertEqual(listed["tools"][0]["name"], "search_laws")
+
+            results = await asyncio.gather(
+                mcp.search_laws(query="hóa đơn", domains=["tax"], limit=5),
+                mcp.get_article(node_uri="vn/nd/2020/123-nd-cp/art-10"),
+                mcp.get_law_as_of(
+                    doc_uri="vn/nd/2020/123-nd-cp", as_of_date="2025-12-31"
+                ),
+                mcp.check_effectiveness(
+                    doc_uri_or_node_uri="vn/nd/2020/123-nd-cp",
+                    as_of_date="2025-12-31",
+                ),
+                mcp.compare_versions(
+                    node_uri="vn/nd/2020/123-nd-cp/art-10",
+                    date_a="2025-01-01",
+                    date_b="2026-07-01",
+                ),
+                mcp.get_related_laws(doc_uri="vn/nd/2020/123-nd-cp", depth=2),
+                mcp.get_recent_changes(since_date="2026-01-01", domains=["tax"]),
+                mcp.get_wiki_topic(slug_or_query="hoa-don-dien-tu"),
+                mcp.verify_citation(
+                    claim_text="claim", cited_doc_number="123/2020/ND-CP"
+                ),
+                mcp.check_obligations(
+                    entity_profile={"entity_type": "sme"}, period_ym="2026-07"
+                ),
+                mcp.subscribe_changes(
+                    domains=["tax"], webhook_url="https://example.com/hook"
+                ),
+            )
+
+        self.assertEqual(
+            [r["tool"] for r in results],
+            [
+                "search_laws",
+                "get_article",
+                "get_law_as_of",
+                "check_effectiveness",
+                "compare_versions",
+                "get_related_laws",
+                "get_recent_changes",
+                "get_wiki_topic",
+                "verify_citation",
+                "check_obligations",
+                "subscribe_changes",
+            ],
+        )
+        # Verify notification + session propagation + unique JSON-RPC IDs across gather
+        self.assertEqual(requests[1]["body"]["method"], "notifications/initialized")
+        self.assertEqual(requests[1]["headers"]["Mcp-Session-Id"], "sess-async-001")
+        rpc_ids = [r["body"]["id"] for r in requests if "id" in r["body"]]
+        self.assertEqual(len(rpc_ids), len(set(rpc_ids)))
+        self.assertEqual(len(rpc_ids), 14)
+
+    async def test_sse_error_and_retry_semantics(self) -> None:
+        sse = (
+            "event: message\n"
+            'data: {"jsonrpc":"2.0","id":1,"result":{"tools":[{"name":"search_laws"}]}}\n\n'
+        ).encode("utf-8")
+
+        def sse_transport(
+            method: str,
+            url: str,
+            headers: Mapping[str, str],
+            body: bytes | None,
+            timeout: float,
+        ) -> HttpResponse:
+            return HttpResponse(
+                status=200,
+                headers={"content-type": "text/event-stream"},
+                body=sse,
+            )
+
+        mcp_sse = AsyncDosLawMcpClient("dos_sk_sse", transport=sse_transport)
+        res = await mcp_sse.list_tools()
+        self.assertEqual(res["tools"][0]["name"], "search_laws")
+
+        def err_transport(
+            method: str,
+            url: str,
+            headers: Mapping[str, str],
+            body: bytes | None,
+            timeout: float,
+        ) -> HttpResponse:
+            return HttpResponse(
+                status=400,
+                headers={"content-type": "application/json"},
+                body=json.dumps(
+                    {
+                        "jsonrpc": "2.0",
+                        "id": 1,
+                        "error": {"code": -32602, "message": "Unknown MCP tool"},
+                    }
+                ).encode("utf-8"),
+            )
+
+        mcp_err = AsyncDosLawMcpClient("dos_sk_err", transport=err_transport)
+        with self.assertRaises(DosLawMcpError) as ctx:
+            await mcp_err.call_tool("unknown_tool", {})
+        self.assertEqual(ctx.exception.code, -32602)
+
+        sleeps: list[float] = []
+        read_attempts = 0
+
+        def read_retry_transport(
+            method: str,
+            url: str,
+            headers: Mapping[str, str],
+            body: bytes | None,
+            timeout: float,
+        ) -> HttpResponse:
+            nonlocal read_attempts
+            read_attempts += 1
+            assert body is not None
+            payload = json.loads(body.decode("utf-8"))
+            if read_attempts == 1:
+                return HttpResponse(
+                    status=503, headers={}, body=b"temporarily unavailable"
+                )
+            return HttpResponse(
+                status=200,
+                headers={"content-type": "application/json"},
+                body=json.dumps(
+                    {
+                        "jsonrpc": "2.0",
+                        "id": payload["id"],
+                        "result": {"tools": [{"name": "search_laws"}]},
+                    }
+                ).encode("utf-8"),
+            )
+
+        mcp_read = AsyncDosLawMcpClient(
+            "dos_sk_retry",
+            max_retries=2,
+            retry_base_delay=0.25,
+            sleep=sleeps.append,
+            transport=read_retry_transport,
+        )
+        retried = await mcp_read.list_tools()
+        self.assertEqual(len(retried["tools"]), 1)
+        self.assertEqual(read_attempts, 2)
+        self.assertEqual(sleeps, [0.25])
+
+        write_attempts = 0
+        write_sleeps: list[float] = []
+
+        def write_transport(
+            method: str,
+            url: str,
+            headers: Mapping[str, str],
+            body: bytes | None,
+            timeout: float,
+        ) -> HttpResponse:
+            nonlocal write_attempts
+            write_attempts += 1
+            return HttpResponse(
+                status=503, headers={}, body=b"temporarily unavailable"
+            )
+
+        mcp_write = AsyncDosLawMcpClient(
+            "dos_sk_retry",
+            max_retries=2,
+            sleep=write_sleeps.append,
+            transport=write_transport,
+        )
+        with self.assertRaises(RuntimeError):
+            await mcp_write.subscribe_changes(
+                domains=["tax"], webhook_url="https://example.com/hook"
+            )
+        self.assertEqual(write_attempts, 1)
+        self.assertEqual(write_sleeps, [])
+
+
+class AsyncExecuteLawToolTests(unittest.IsolatedAsyncioTestCase):
+    async def test_executes_all_11_tools_filters_and_strips_tenant_org_id(self) -> None:
+        calls: list[tuple[str, str, dict[str, Any] | None]] = []
+
+        def transport(
+            method: str,
+            url: str,
+            headers: Mapping[str, str],
+            body: bytes | None,
+            timeout: float,
+        ) -> HttpResponse:
+            parsed_url = urllib.parse.urlparse(url)
+            parsed_body = json.loads(body.decode("utf-8")) if body else None
+            calls.append((method, parsed_url.path, parsed_body))
+            return HttpResponse(
+                status=200,
+                headers={"content-type": "application/json"},
+                body=json.dumps({"ok": True}).encode("utf-8"),
+            )
+
+        client = AsyncDosLawClient("dos_sk_agent", transport=transport)
+
+        await async_execute_law_tool(client, "search_laws", {"query": "hóa đơn"})
+        await async_execute_law_tool(
+            client, "get_article", {"node_uri": "vn/nd/2020/123-nd-cp/art-10"}
+        )
+        await async_execute_law_tool(
+            client,
+            "get_law_as_of",
+            {"doc_uri": "vn/nd/2020/123-nd-cp", "as_of_date": "2025-12-31"},
+        )
+        await async_execute_law_tool(
+            client,
+            "check_effectiveness",
+            {"doc_uri_or_node_uri": "vn/nd/2020/123-nd-cp", "as_of_date": "2025-12-31"},
+        )
+        await async_execute_law_tool(
+            client,
+            "compare_versions",
+            {
+                "node_uri": "vn/nd/2020/123-nd-cp/art-10",
+                "date_a": "2025-01-01",
+                "date_b": "2026-07-01",
+            },
+        )
+        await async_execute_law_tool(
+            client, "get_related_laws", {"doc_uri": "vn/nd/2020/123-nd-cp"}
+        )
+        await async_execute_law_tool(
+            client, "get_recent_changes", {"since_date": "2026-01-01"}
+        )
+        await async_execute_law_tool(
+            client, "get_wiki_topic", {"slug_or_query": "hoa-don-dien-tu"}
+        )
+        await async_execute_law_tool(
+            client,
+            "verify_citation",
+            {"claim_text": "claim", "cited_doc_number": "123/2020/ND-CP"},
+        )
+        await async_execute_law_tool(
+            client,
+            "check_obligations",
+            {"entity_profile": {"entity_type": "sme"}, "period_ym": "2026-07"},
+        )
+        await async_execute_law_tool(
+            client,
+            "subscribe_changes",
+            {
+                "domains": ["tax"],
+                "webhook_url": "https://example.com/hook",
+                "tenant_org_id": "must-be-stripped",
+            },
+        )
+
+        self.assertEqual(len(calls), 11)
+        self.assertNotIn("tenant_org_id", calls[10][2] or {})
+
+        with self.assertRaises(ValueError):
+            await async_execute_law_tool(
+                client,
+                "check_obligations",
+                {"entity_profile": {"entity_type": "sme"}, "period_ym": "2026-07"},
+                include_paid=False,
+            )
+        with self.assertRaises(ValueError):
+            await async_execute_law_tool(
+                client,
+                "subscribe_changes",
+                {"domains": ["tax"], "webhook_url": "https://example.com/hook"},
+                read_only_only=True,
+            )
+        with self.assertRaises(ValueError):
+            await async_execute_law_tool(
+                client,
+                "get_article",
+                {"node_uri": "vn/nd/2020/123-nd-cp/art-10"},
+                names=["search_laws"],
+            )
+        with self.assertRaises(ValueError):
+            await async_execute_law_tool(client, "unknown_tool", {})
+
+    async def test_loopback_default_transport_rest_and_mcp(self) -> None:
+        class Handler(http.server.BaseHTTPRequestHandler):
+            def log_message(self, format: str, *args: Any) -> None:
+                return None
+
+            def do_GET(self) -> None:
+                if self.path == "/openapi.json":
+                    body = json.dumps({"openapi": "3.1.0"}).encode("utf-8")
+                    self.send_response(200)
+                    self.send_header("Content-Type", "application/json")
+                    self.send_header("Content-Length", str(len(body)))
+                    self.end_headers()
+                    self.wfile.write(body)
+                    return
+                self.send_response(404)
+                self.end_headers()
+
+            def do_POST(self) -> None:
+                length = int(self.headers.get("Content-Length", "0"))
+                payload = json.loads(self.rfile.read(length).decode("utf-8"))
+                if self.path == "/mcp" and payload.get("method") == "ping":
+                    body = json.dumps(
+                        {"jsonrpc": "2.0", "id": payload["id"], "result": {"ok": True}}
+                    ).encode("utf-8")
+                    self.send_response(200)
+                    self.send_header("Content-Type", "application/json")
+                    self.send_header("Content-Length", str(len(body)))
+                    self.end_headers()
+                    self.wfile.write(body)
+                    return
+                self.send_response(404)
+                self.end_headers()
+
+        server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+        port = server.server_address[1]
+        thread = threading.Thread(
+            target=server.serve_forever, kwargs={"poll_interval": 0.02}, daemon=True
+        )
+        thread.start()
+        try:
+            async with (
+                AsyncDosLawClient(
+                    "dos_sk_loopback", base_url=f"http://127.0.0.1:{port}"
+                ) as rest,
+                AsyncDosLawMcpClient(
+                    "dos_sk_loopback", endpoint=f"http://127.0.0.1:{port}/mcp"
+                ) as mcp,
+            ):
+                spec, pong = await asyncio.gather(rest.get_openapi_spec(), mcp.ping())
+            self.assertEqual(spec["openapi"], "3.1.0")
+            self.assertEqual(pong, {"ok": True})
+        finally:
+            await asyncio.to_thread(server.shutdown)
+            server.server_close()
+            thread.join(timeout=2.0)
+
+
+if __name__ == "__main__":
+    unittest.main()

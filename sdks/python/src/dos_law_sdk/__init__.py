@@ -8,6 +8,11 @@ from .agent_tools import (
     to_gemini_tools,
     to_openai_tools,
 )
+from .async_client import (
+    AsyncDosLawClient,
+    AsyncDosLawMcpClient,
+    async_execute_law_tool,
+)
 from .client import DosLawApiError, DosLawClient, HttpResponse, HttpTransport
 from .mcp import MCP_PROTOCOL_VERSION, DosLawMcpClient, DosLawMcpError
 from .types import (
@@ -73,6 +78,8 @@ from .webhooks import (
 __all__ = [
     "AnnotationKind",
     "AnswerMode",
+    "AsyncDosLawClient",
+    "AsyncDosLawMcpClient",
     "CitationVerdict",
     "ConfidenceLevel",
     "CoreRelationType",
@@ -123,6 +130,7 @@ __all__ = [
     "WebhookVerificationResult",
     "WikiContextItem",
     "assert_valid_webhook_signature",
+    "async_execute_law_tool",
     "build_document_uri",
     "build_node_uri",
     "compute_webhook_signature",
