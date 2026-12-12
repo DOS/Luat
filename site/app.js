@@ -22,6 +22,7 @@
       navMcp: "11 công cụ MCP",
       navRest: "REST API v1",
       navQuickstart: "Bắt đầu nhanh & SDK",
+      navTools: "Công cụ thử nghiệm",
       navArchitecture: "Kiến trúc & Giấy phép",
       langGroupLabel: "Ngôn ngữ hiển thị",
       themeLightAction: "Chế độ sáng",
@@ -93,7 +94,83 @@
       errorsTitle: "12 mã lỗi chuẩn (LawErrorCode) & xử lý HTTP Gateway",
       errorsLead:
         "Khi gặp 402 Payment Required, 429 Too Many Requests hoặc 503 Service Unavailable, luôn kiểm tra header Retry-After và lưu lại X-Request-Id để đối chiếu.",
-      archTitle: "5. Ranh giới Kiến trúc: Lõi Đóng (DOS/DOS.AI) + Hệ sinh thái Mở (DOS/Luat)",
+      toolsTitle: "5. Công cụ thử nghiệm nhanh (Canonical URI & Webhook HMAC-SHA256)",
+      toolsLead:
+        "Chạy 100% cục bộ trên trình duyệt (client-side), tuyệt đối không gửi dữ liệu hay khóa bí mật ra ngoài mạng.",
+      badgeClientOnly: "● 100% Trình duyệt",
+      badgeWebCrypto: "● Web Crypto cục bộ",
+      uriToolTitle: "Trình kiểm tra & phân tích Canonical ELI/AKN URI",
+      uriToolDesc:
+        "Kiểm tra cú pháp vn/{doc_type}/{year}/{normalized_number}[/part-...][/ch-...][/sec-...][/art-...][/cl-...][/pt-...][/app-...] theo đúng 15 mã doc_type chuẩn và thứ tự độ sâu tăng dần (part/app < ch < sec < art < cl < pt).",
+      uriPresetsLabel: "Mẫu nhanh:",
+      uriPresetsAria: "Mẫu Canonical URI nhanh",
+      uriPresetClause: "NĐ 123 (Điều 10 Khoản 2)",
+      uriPresetLaw: "Luật DN 59 (Điều 10 Khoản 1)",
+      uriPresetDoc: "Văn bản gốc (Luật 38/2019)",
+      uriPresetInvalid: "Mẫu lỗi thứ tự (cl trước art)",
+      uriInputLabel: "Nhập Canonical URI (doc_uri hoặc node_uri)",
+      uriInputPlaceholder: "vn/nd/2020/123-nd-cp/art-10/cl-2",
+      clearBtn: "Xóa",
+      uriComposerSummary: "Ghép URI nhanh & chuẩn hóa số hiệu văn bản (normalizeDocNumber)",
+      uriComposeTypeLabel: "Loại văn bản (doc_type)",
+      uriComposeYearLabel: "Năm (1900–2199)",
+      uriComposeNumLabel: "Số hiệu gốc (tự chuẩn hóa slug)",
+      uriComposeChLabel: "Chương (ch-, tùy chọn)",
+      uriComposeArtLabel: "Điều (art-, tùy chọn)",
+      uriComposeClLabel: "Khoản (cl-, tùy chọn)",
+      uriComposePtLabel: "Điểm (pt-, tùy chọn)",
+      uriComposeApplyBtn: "Tạo & Kiểm tra URI",
+      uriValidDocTitle: "Hợp lệ — Document URI (cấp văn bản)",
+      uriValidNodeTitle: "Hợp lệ — Structural Node URI (cấp cấu trúc)",
+      uriInvalidTitle: "URI không hợp lệ theo đặc tả Canonical ELI/AKN",
+      uriFieldCountry: "Quốc gia",
+      uriFieldDocType: "Loại văn bản (doc_type)",
+      uriFieldYear: "Năm ban hành",
+      uriFieldNumber: "Số hiệu chuẩn hóa",
+      uriFieldNodeType: "Loại nút (node_type)",
+      uriFieldDocUri: "doc_uri chuẩn",
+      uriFieldNodeUri: "node_uri chuẩn",
+      uriSegmentsHeading: "Chuỗi phân cấp cấu trúc (tăng dần độ sâu)",
+      uriDepthLabel: "Độ sâu",
+      uriHintPrefix: "Gợi ý sửa:",
+      uriSnippetsTitle: "Mã gọi API / SDK cho URI này",
+      whToolTitle: "Trình ký & kiểm chứng Webhook HMAC-SHA256 (Web Crypto)",
+      whWarningTitle: "Cảnh báo bảo mật:",
+      whWarningBody:
+        "Chỉ dùng secret thử nghiệm — chạy 100% trên trình duyệt, không gửi dữ liệu ra ngoài. Tuyệt đối không dán webhook secret thật hoặc API key thật vào công cụ này.",
+      whPresetsLabel: "Payload mẫu:",
+      whPresetsAria: "Mẫu payload webhook",
+      whPresetAmended: "legal.document.amended",
+      whPresetGolden: "Vector chuẩn (UTF-8)",
+      whPresetPublished: "legal.document.published",
+      whSecretLabel: "Test Secret (tối thiểu 16 ký tự)",
+      whTimestampLabel: "X-DOS-Legal-Timestamp (Unix seconds)",
+      whNowBtn: "Hiện tại (Now)",
+      whBodyLabel: "Raw JSON Body (UTF-8 nguyên bản trước khi parse)",
+      whSigInputLabel: "X-DOS-Legal-Signature cần kiểm chứng (tùy chọn)",
+      whSigInputPlaceholder: "v1=...",
+      whFillSigBtn: "Dùng chữ ký vừa tính",
+      whSubtleUnavailableTitle: "Trình duyệt chưa bật Web Crypto API (crypto.subtle)",
+      whSubtleUnavailableBody:
+        "window.crypto.subtle chỉ khả dụng trong ngữ cảnh bảo mật (HTTPS hoặc http://localhost). Hãy mở trang qua HTTPS/localhost hoặc dùng CLI `dos-law-check webhook-send`.",
+      whComputedPassTitle: "Đã tính chữ ký HMAC-SHA256 cục bộ qua Web Crypto",
+      whComputedBlockedTitle: "Chưa thể tính chữ ký — hãy sửa lỗi đầu vào",
+      whSecretTooShort: (len) => `Secret thử nghiệm mới có ${len} ký tự; SDK yêu cầu tối thiểu 16 ký tự.`,
+      whSecretEmpty: "Vui lòng nhập test secret để tính HMAC-SHA256.",
+      whTimestampInvalid: "Timestamp phải là số nguyên Unix dương (giây).",
+      whReplayPass: (skew) => `Hợp lệ trong cửa sổ chống phát lại ±300s (độ lệch: ${skew}s)`,
+      whReplayExpired: (skew) => `WEBHOOK_REPLAY_EXPIRED: độ lệch ${skew}s vượt quá cửa sổ ±300s`,
+      whJsonValid: (bytes) => `JSON hợp lệ · ${bytes} bytes UTF-8`,
+      whJsonInvalid: (bytes) => `Raw text (chưa phải JSON hợp lệ) · ${bytes} bytes UTF-8 — vẫn ký nguyên văn theo raw bytes`,
+      whHeadersHeading: "Header sinh ra (sao chép 1 chạm)",
+      whVerifyHeading: "Kết quả đối chiếu chữ ký constant-time",
+      whVerifyMatch: "KHỚP CHÍNH XÁC — Constant-time verification ĐẠT",
+      whVerifyMatchExpired: "Chữ ký HMAC khớp nhưng Timestamp đã quá hạn ±300s (WEBHOOK_REPLAY_EXPIRED)",
+      whVerifyMismatch: "KHÔNG KHỚP (WEBHOOK_SIGNATURE_INVALID) — chữ ký không khớp với <timestamp>.<raw_body>",
+      whVerifyBadPrefix: "WEBHOOK_SIGNATURE_INVALID — chữ ký phải bắt đầu bằng tiền tố v1=",
+      whVerifyBadHex: "WEBHOOK_SIGNATURE_INVALID — phần sau v1= phải gồm đúng 64 ký tự hex thường (0-9a-f)",
+      whCurlHeading: "Lệnh curl kiểm thử local receiver",
+      archTitle: "6. Ranh giới Kiến trúc: Lõi Đóng (DOS/DOS.AI) + Hệ sinh thái Mở (DOS/Luat)",
       archLead:
         "DOS/Luat (giấy phép Apache-2.0) là lớp giao diện công khai mỏng hướng tới lập trình viên và AI Agent; toàn bộ dữ liệu pháp lý Gold và hạ tầng tính toán vận hành bảo mật trong DOS/DOS.AI.",
       archTableCaption: "Phân tách trách nhiệm giữa hệ sinh thái mở công khai và lõi độc quyền",
@@ -158,6 +235,7 @@
       navMcp: "11 MCP Tools",
       navRest: "REST API v1",
       navQuickstart: "Quickstart & SDKs",
+      navTools: "Interactive Tools",
       navArchitecture: "Architecture & License",
       langGroupLabel: "Display language",
       themeLightAction: "Light mode",
@@ -229,7 +307,83 @@
       errorsTitle: "12 Canonical LawErrorCode Values & Gateway Handling",
       errorsLead:
         "On 402 Payment Required, 429 Too Many Requests, or 503 Service Unavailable, inspect Retry-After and record X-Request-Id for support diagnostics.",
-      archTitle: "5. Architecture Boundary: Closed Core (DOS/DOS.AI) + Open Ecosystem (DOS/Luat)",
+      toolsTitle: "5. Interactive Playgrounds (Canonical URI & HMAC-SHA256 Webhook Tester)",
+      toolsLead:
+        "100% client-side in your browser — never sends payloads, URIs, or test secrets over the network.",
+      badgeClientOnly: "● 100% Client-Side",
+      badgeWebCrypto: "● Local Web Crypto",
+      uriToolTitle: "Canonical ELI/AKN URI Validator & Inspector",
+      uriToolDesc:
+        "Validates vn/{doc_type}/{year}/{normalized_number}[/part-...][/ch-...][/sec-...][/art-...][/cl-...][/pt-...][/app-...] against all 15 canonical doc_type codes and strictly increasing structural depth (part/app < ch < sec < art < cl < pt).",
+      uriPresetsLabel: "Quick presets:",
+      uriPresetsAria: "Canonical URI quick presets",
+      uriPresetClause: "Decree 123 (Art. 10 Cl. 2)",
+      uriPresetLaw: "Enterprise Law 59 (Art. 10 Cl. 1)",
+      uriPresetDoc: "Document URI (Law 38/2019)",
+      uriPresetInvalid: "Invalid depth order (cl before art)",
+      uriInputLabel: "Enter Canonical URI (doc_uri or node_uri)",
+      uriInputPlaceholder: "vn/nd/2020/123-nd-cp/art-10/cl-2",
+      clearBtn: "Clear",
+      uriComposerSummary: "Quick URI Builder & Document Number Normalizer (normalizeDocNumber)",
+      uriComposeTypeLabel: "Document Type (doc_type)",
+      uriComposeYearLabel: "Year (1900–2199)",
+      uriComposeNumLabel: "Raw Document Number (auto-slugified)",
+      uriComposeChLabel: "Chapter (ch-, optional)",
+      uriComposeArtLabel: "Article (art-, optional)",
+      uriComposeClLabel: "Clause (cl-, optional)",
+      uriComposePtLabel: "Point (pt-, optional)",
+      uriComposeApplyBtn: "Build & Inspect URI",
+      uriValidDocTitle: "Valid — Document URI (doc_uri)",
+      uriValidNodeTitle: "Valid — Structural Node URI (node_uri)",
+      uriInvalidTitle: "Invalid Canonical ELI/AKN URI",
+      uriFieldCountry: "Jurisdiction",
+      uriFieldDocType: "Document Type (doc_type)",
+      uriFieldYear: "Year",
+      uriFieldNumber: "Normalized Number",
+      uriFieldNodeType: "Node Type",
+      uriFieldDocUri: "Canonical doc_uri",
+      uriFieldNodeUri: "Canonical node_uri",
+      uriSegmentsHeading: "Parsed Structural Segments (strictly increasing depth)",
+      uriDepthLabel: "Depth",
+      uriHintPrefix: "Suggested fix:",
+      uriSnippetsTitle: "Copyable API / SDK Snippets for this URI",
+      whToolTitle: "HMAC-SHA256 Webhook Signature Tester (Web Crypto)",
+      whWarningTitle: "Security Notice:",
+      whWarningBody:
+        "Test secrets only — runs 100% locally in your browser and never sends data over the network. Never paste production webhook secrets or API keys.",
+      whPresetsLabel: "Sample payloads:",
+      whPresetsAria: "Webhook payload presets",
+      whPresetAmended: "legal.document.amended",
+      whPresetGolden: "Golden Vector (UTF-8)",
+      whPresetPublished: "legal.document.published",
+      whSecretLabel: "Test Secret (minimum 16 characters)",
+      whTimestampLabel: "X-DOS-Legal-Timestamp (Unix seconds)",
+      whNowBtn: "Use Current Time (Now)",
+      whBodyLabel: "Raw JSON Body (exact UTF-8 bytes before parsing)",
+      whSigInputLabel: "X-DOS-Legal-Signature to Verify (optional)",
+      whSigInputPlaceholder: "v1=...",
+      whFillSigBtn: "Use Computed Signature",
+      whSubtleUnavailableTitle: "Web Crypto API (crypto.subtle) is unavailable",
+      whSubtleUnavailableBody:
+        "window.crypto.subtle requires a secure context (HTTPS or http://localhost). Serve this portal over HTTPS/localhost or run `dos-law-check webhook-send` from the CLI.",
+      whComputedPassTitle: "Computed HMAC-SHA256 locally via Web Crypto",
+      whComputedBlockedTitle: "Cannot compute signature — fix input errors below",
+      whSecretTooShort: (len) => `Test secret is ${len} chars; SDKs enforce a minimum of 16 characters.`,
+      whSecretEmpty: "Enter a non-empty test secret to compute HMAC-SHA256.",
+      whTimestampInvalid: "Timestamp must be a positive integer Unix epoch value (seconds).",
+      whReplayPass: (skew) => `Within ±300s replay window (clock skew: ${skew}s)`,
+      whReplayExpired: (skew) => `WEBHOOK_REPLAY_EXPIRED: skew ${skew}s exceeds ±300s replay window`,
+      whJsonValid: (bytes) => `Valid JSON · ${bytes} UTF-8 bytes`,
+      whJsonInvalid: (bytes) => `Raw text (invalid JSON) · ${bytes} UTF-8 bytes — signed over exact raw bytes`,
+      whHeadersHeading: "Computed Delivery Headers (1-click copy)",
+      whVerifyHeading: "Constant-Time Signature Verification",
+      whVerifyMatch: "SIGNATURE MATCH — Constant-time verification PASSED",
+      whVerifyMatchExpired: "HMAC signature matches, but timestamp exceeds ±300s replay window (WEBHOOK_REPLAY_EXPIRED)",
+      whVerifyMismatch: "SIGNATURE MISMATCH (WEBHOOK_SIGNATURE_INVALID) — does not match <timestamp>.<raw_body>",
+      whVerifyBadPrefix: "WEBHOOK_SIGNATURE_INVALID — signature must start with v1=",
+      whVerifyBadHex: "WEBHOOK_SIGNATURE_INVALID — digest after v1= must be 64 lowercase hex chars (0-9a-f)",
+      whCurlHeading: "Local Receiver curl Test Snippet",
+      archTitle: "6. Architecture Boundary: Closed Core (DOS/DOS.AI) + Open Ecosystem (DOS/Luat)",
       archLead:
         "DOS/Luat (Apache-2.0) is strictly the thin public Open Ecosystem layer for developers and AI agents; all Gold legal corpora, graph engines, and gateways stay private in DOS/DOS.AI.",
       archTableCaption: "Responsibility boundary between public Open Ecosystem and private Closed Core",
@@ -300,6 +454,7 @@
     restMethod: "ALL",
     restExpanded: new Set(["searchLaws"]),
     restSnippetTabs: {},
+    uriSnippetTabs: { inspector: "curl" },
   };
 
   function t(key, ...args) {
@@ -1180,6 +1335,791 @@
     }
   }
 
+  // --- Interactive Playground 1: Canonical ELI/AKN URI Validator & Inspector ---
+  const CANONICAL_DOC_TYPES = {
+    hp: { vi: "Hiến pháp", en: "Constitution" },
+    bl: { vi: "Bộ luật", en: "Code" },
+    luat: { vi: "Luật", en: "Law" },
+    nq: { vi: "Nghị quyết", en: "Resolution" },
+    pl: { vi: "Pháp lệnh", en: "Ordinance" },
+    l: { vi: "Lệnh", en: "Order (Presidential Order)" },
+    nd: { vi: "Nghị định", en: "Decree" },
+    qd: { vi: "Quyết định", en: "Decision" },
+    tt: { vi: "Thông tư", en: "Circular" },
+    ttlt: { vi: "Thông tư liên tịch", en: "Joint Circular" },
+    ct: { vi: "Chỉ thị", en: "Directive" },
+    vbhn: { vi: "Văn bản hợp nhất", en: "Official Consolidated Text" },
+    cv: { vi: "Công văn", en: "Official Dispatch (guidance)" },
+    tb: { vi: "Thông báo", en: "Official Notice" },
+    khac: { vi: "Khác", en: "Other normative / administrative instrument" },
+  };
+  const CANONICAL_DOC_TYPE_CODES = Object.keys(CANONICAL_DOC_TYPES);
+
+  const STRUCTURAL_SEGMENTS = {
+    part: { depth: 1, nodeType: "chapter", vi: "Phần", en: "Part" },
+    app: { depth: 1, nodeType: "appendix", vi: "Phụ lục", en: "Appendix" },
+    ch: { depth: 2, nodeType: "chapter", vi: "Chương", en: "Chapter" },
+    sec: { depth: 3, nodeType: "section", vi: "Mục", en: "Section" },
+    art: { depth: 4, nodeType: "article", vi: "Điều", en: "Article" },
+    cl: { depth: 5, nodeType: "clause", vi: "Khoản", en: "Clause" },
+    pt: { depth: 6, nodeType: "point", vi: "Điểm", en: "Point" },
+  };
+
+  const URI_YEAR_RE = /^(19\d{2}|20\d{2}|21\d{2})$/;
+  const URI_NUMBER_SLUG_RE = /^[a-z0-9](?:[a-z0-9-]{0,62}[a-z0-9])?$/;
+  const URI_NODE_SEGMENT_RE =
+    /^(part|ch|sec|art|cl|pt|app)-([a-z0-9]+(?:-[a-z0-9]+)*)$/;
+
+  function normalizeDocNumber(rawNumber) {
+    return String(rawNumber || "")
+      .normalize("NFD")
+      .replace(/[\u0300-\u036f]/g, "")
+      .replace(/[đĐ]/g, "d")
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, "-")
+      .replace(/^-+|-+$/g, "")
+      .replace(/-{2,}/g, "-");
+  }
+
+  function suggestCanonicalFromFragment(rawUri) {
+    const trimmed = String(rawUri || "").trim();
+    const hashIdx = trimmed.indexOf("#");
+    if (hashIdx === -1) return null;
+    const base = trimmed.slice(0, hashIdx);
+    const frag = trimmed.slice(hashIdx + 1);
+    if (!frag) return base;
+    const mapPrefix = {
+      phan: "part",
+      part: "part",
+      chuong: "ch",
+      ch: "ch",
+      muc: "sec",
+      sec: "sec",
+      dieu: "art",
+      art: "art",
+      khoan: "cl",
+      cl: "cl",
+      diem: "pt",
+      pt: "pt",
+      phuluc: "app",
+      app: "app",
+    };
+    const converted = frag
+      .split(/[./]+/)
+      .filter(Boolean)
+      .map((part) => {
+        const m = part.toLowerCase().match(/^([a-z]+)-([a-z0-9-]+)$/);
+        if (!m) return part.toLowerCase();
+        return `${mapPrefix[m[1]] || m[1]}-${m[2]}`;
+      })
+      .join("/");
+    return converted ? `${base}/${converted}` : base;
+  }
+
+  function parseAndValidateCanonicalUri(rawUri) {
+    const errors = [];
+    const warnings = [];
+    let hint = null;
+
+    if (typeof rawUri !== "string" || rawUri.length === 0) {
+      errors.push({
+        vi: "URI không được để trống (độ dài chuẩn 8..256 ký tự).",
+        en: "URI cannot be empty (required length is 8..256 characters).",
+      });
+      return { valid: false, errors, warnings, hint, parsed: null };
+    }
+
+    if (rawUri !== rawUri.trim()) {
+      errors.push({
+        vi: "URI không được chứa khoảng trắng ở đầu hoặc cuối.",
+        en: "URI must not contain leading or trailing whitespace.",
+      });
+    }
+
+    const uri = rawUri.trim();
+    if (uri.length < 8 || uri.length > 256) {
+      errors.push({
+        vi: `Độ dài URI (${uri.length} ký tự) phải nằm trong khoảng 8..256 ký tự.`,
+        en: `URI length (${uri.length} chars) must be between 8 and 256 characters.`,
+      });
+    }
+
+    if (uri.includes("#")) {
+      errors.push({
+        vi: "Canonical URI dùng phân cấp dấu gạch chéo (/art-10/cl-2), không dùng ký tự # fragment.",
+        en: "Canonical URI uses slash-separated segments (/art-10/cl-2), not URL # fragments.",
+      });
+      hint = suggestCanonicalFromFragment(uri);
+    }
+
+    if (uri.includes("..") || uri.includes("//") || uri.includes("\\")) {
+      errors.push({
+        vi: "URI không được chứa '..', '//' hoặc '\\'.",
+        en: "URI must not contain '..', '//', or '\\'.",
+      });
+    }
+
+    const parts = uri.split("/");
+    if (parts.length < 4) {
+      errors.push({
+        vi: "URI tối thiểu phải gồm 4 thành phần: vn/{doc_type}/{year}/{normalized_number}.",
+        en: "URI must contain at least 4 segments: vn/{doc_type}/{year}/{normalized_number}.",
+      });
+      return { valid: false, errors, warnings, hint, parsed: null };
+    }
+
+    const [country, rawDocType, rawYear, normalizedNumber, ...rawSegments] = parts;
+
+    if (country !== "vn") {
+      errors.push({
+        vi: `Mã quốc gia "${country}" không hợp lệ — bắt buộc phải là "vn".`,
+        en: `Invalid jurisdiction "${country}" — must be "vn".`,
+      });
+    }
+
+    if (!rawDocType || !Object.hasOwn(CANONICAL_DOC_TYPES, rawDocType)) {
+      errors.push({
+        vi: `Mã doc_type "${rawDocType || ""}" không hợp lệ. Chỉ chấp nhận 15 mã viết thường: ${CANONICAL_DOC_TYPE_CODES.join(", ")}.`,
+        en: `Invalid doc_type "${rawDocType || ""}". Allowed 15 lowercase codes: ${CANONICAL_DOC_TYPE_CODES.join(", ")}.`,
+      });
+    }
+
+    if (!rawYear || !URI_YEAR_RE.test(rawYear)) {
+      errors.push({
+        vi: `Năm "${rawYear || ""}" phải là 4 chữ số trong khoảng 1900–2199.`,
+        en: `Year "${rawYear || ""}" must be 4 digits in 1900–2199.`,
+      });
+    } else {
+      const yearNum = Number.parseInt(rawYear, 10);
+      if (yearNum < 1945 || yearNum > 2100) {
+        warnings.push({
+          vi: `Năm ${yearNum} hợp lệ theo cú pháp Canonical URI (1900–2199), nhưng bộ lọc /v1/laws/catalog giới hạn trong 1945–2100.`,
+          en: `Year ${yearNum} is valid per Canonical URI spec (1900–2199), though /v1/laws/catalog year filter is scoped to 1945–2100.`,
+        });
+      }
+    }
+
+    if (!normalizedNumber || !URI_NUMBER_SLUG_RE.test(normalizedNumber)) {
+      errors.push({
+        vi: `Số hiệu chuẩn hóa "${normalizedNumber || ""}" phải là slug ASCII chữ thường 1..64 ký tự (^[a-z0-9](?:[a-z0-9-]{0,62}[a-z0-9])?$).`,
+        en: `Normalized number "${normalizedNumber || ""}" must be a 1..64 char lowercase ASCII slug (^[a-z0-9](?:[a-z0-9-]{0,62}[a-z0-9])?$).`,
+      });
+    }
+
+    const segments = [];
+    let lastDepth = 0;
+    let prevSegRaw = null;
+    for (const rawSeg of rawSegments) {
+      if (rawSeg.includes("#")) continue;
+      const segMatch = URI_NODE_SEGMENT_RE.exec(rawSeg);
+      if (!segMatch) {
+        errors.push({
+          vi: `Đoạn cấu trúc "${rawSeg}" không đúng định dạng {part|app|ch|sec|art|cl|pt}-{id} (chữ thường ASCII + gạch ngang).`,
+          en: `Structural segment "${rawSeg}" must match {part|app|ch|sec|art|cl|pt}-{id} (lowercase ASCII slug).`,
+        });
+        continue;
+      }
+      const prefix = segMatch[1];
+      const segId = segMatch[2];
+      const meta = STRUCTURAL_SEGMENTS[prefix];
+      if (meta.depth <= lastDepth) {
+        errors.push({
+          vi: `Sai thứ tự độ sâu tại "${rawSeg}" (cấp ${meta.depth} <= "${prevSegRaw}" cấp ${lastDepth}). Thứ tự tăng dần bắt buộc: part/app (1) < ch (2) < sec (3) < art (4) < cl (5) < pt (6).`,
+          en: `Depth order violation at "${rawSeg}" (depth ${meta.depth} <= "${prevSegRaw}" depth ${lastDepth}). Strictly increasing order required: part/app (1) < ch (2) < sec (3) < art (4) < cl (5) < pt (6).`,
+        });
+      }
+      lastDepth = meta.depth;
+      prevSegRaw = rawSeg;
+      segments.push({
+        prefix,
+        id: segId,
+        raw: rawSeg,
+        depth: meta.depth,
+        nodeType: meta.nodeType,
+        viLabel: meta.vi,
+        enLabel: meta.en,
+      });
+    }
+
+    if (errors.length > 0) {
+      return { valid: false, errors, warnings, hint, parsed: null };
+    }
+
+    const docUri = `vn/${rawDocType}/${rawYear}/${normalizedNumber}`;
+    const lastSeg = segments[segments.length - 1];
+    return {
+      valid: true,
+      errors,
+      warnings,
+      hint,
+      parsed: {
+        raw: uri,
+        country: "vn",
+        docType: rawDocType,
+        docTypeVi: CANONICAL_DOC_TYPES[rawDocType].vi,
+        docTypeEn: CANONICAL_DOC_TYPES[rawDocType].en,
+        year: Number.parseInt(rawYear, 10),
+        normalizedNumber,
+        docUri,
+        nodeUri: uri,
+        segments,
+        nodeType: lastSeg ? lastSeg.nodeType : "document",
+        isDocumentUri: segments.length === 0,
+      },
+    };
+  }
+
+  function buildUriSnippets(parsed) {
+    const targetUri = parsed.raw;
+    const isDoc = parsed.isDocumentUri;
+    const encodedUri = encodeURIComponent(targetUri);
+
+    const curl = isDoc
+      ? [
+          `curl -sS "https://law.dos.ai/v1/laws/as-of?doc_uri=${encodedUri}&as_of_date=2026-01-01" \\`,
+          '  -H "Authorization: Bearer ${DOS_API_KEY}"',
+        ].join("\n")
+      : [
+          `curl -sS "https://law.dos.ai/v1/laws/article?node_uri=${encodedUri}&as_of_date=2026-01-01" \\`,
+          '  -H "Authorization: Bearer ${DOS_API_KEY}"',
+        ].join("\n");
+
+    const typescript = isDoc
+      ? [
+          'import { DosLawClient, parseCanonicalUri } from "@dos/law-sdk";',
+          "",
+          `const parsed = parseCanonicalUri(${JSON.stringify(targetUri)});`,
+          "const client = new DosLawClient({ apiKey: process.env.DOS_API_KEY! });",
+          `const res = await client.getLawAsOf({ doc_uri: ${JSON.stringify(parsed.docUri)}, as_of_date: "2026-01-01" });`,
+          "console.log(parsed?.docType, res.consolidation_type);",
+        ].join("\n")
+      : [
+          'import { DosLawClient, parseCanonicalUri } from "@dos/law-sdk";',
+          "",
+          `const parsed = parseCanonicalUri(${JSON.stringify(targetUri)});`,
+          "const client = new DosLawClient({ apiKey: process.env.DOS_API_KEY! });",
+          `const res = await client.getArticle({ node_uri: ${JSON.stringify(targetUri)}, as_of_date: "2026-01-01" });`,
+          "console.log(parsed?.nodeType, res.breadcrumbs);",
+        ].join("\n");
+
+    const python = isDoc
+      ? [
+          "import os",
+          "from dos_law_sdk import DosLawClient, parse_canonical_uri",
+          "",
+          `parsed = parse_canonical_uri(${JSON.stringify(targetUri)})`,
+          'client = DosLawClient(api_key=os.environ["DOS_API_KEY"])',
+          `res = client.get_law_as_of(doc_uri=${JSON.stringify(parsed.docUri)}, as_of_date="2026-01-01")`,
+          'print(parsed.doc_type, res["consolidation_type"])',
+        ].join("\n")
+      : [
+          "import os",
+          "from dos_law_sdk import DosLawClient, parse_canonical_uri",
+          "",
+          `parsed = parse_canonical_uri(${JSON.stringify(targetUri)})`,
+          'client = DosLawClient(api_key=os.environ["DOS_API_KEY"])',
+          `res = client.get_article(node_uri=${JSON.stringify(targetUri)}, as_of_date="2026-01-01")`,
+          'print(parsed.node_type, res["breadcrumbs"])',
+        ].join("\n");
+
+    const cli = `npx --package @dos/law-sdk dos-law-check uri-check ${JSON.stringify(targetUri)}`;
+    return { curl, typescript, python, cli };
+  }
+
+  function makeInlineCopyBadge(codeId, valueText, ariaLabel) {
+    return el(
+      "div",
+      { className: "kv-copy-row" },
+      el("code", { id: codeId, className: "kv-value" }, valueText),
+      el(
+        "span",
+        { className: "copy-wrap copy-wrap-inline" },
+        el(
+          "button",
+          {
+            type: "button",
+            className: "copy-button",
+            command: "--copy",
+            commandfor: codeId,
+            "aria-label": ariaLabel,
+          },
+          t("copyBtn")
+        ),
+        el("span", { className: "copy-tip", role: "status" })
+      )
+    );
+  }
+
+  function populateUriComposerTypes() {
+    const selectEl = document.getElementById("uri-compose-type");
+    if (!selectEl) return;
+    const prevValue = selectEl.value || "nd";
+    selectEl.replaceChildren();
+    for (const code of CANONICAL_DOC_TYPE_CODES) {
+      const info = CANONICAL_DOC_TYPES[code];
+      const label = state.lang === "vi" ? `${code} — ${info.vi} (${info.en})` : `${code} — ${info.en} (${info.vi})`;
+      selectEl.append(el("option", { value: code }, label));
+    }
+    selectEl.value = Object.hasOwn(CANONICAL_DOC_TYPES, prevValue) ? prevValue : "nd";
+  }
+
+  function renderUriInspector() {
+    const inputEl = document.getElementById("uri-input");
+    const outEl = document.getElementById("uri-inspector-output");
+    if (!inputEl || !outEl) return;
+
+    const result = parseAndValidateCanonicalUri(inputEl.value);
+    outEl.replaceChildren();
+
+    if (!result.valid) {
+      const banner = el(
+        "div",
+        { className: "status-banner status-invalid" },
+        el("span", { className: "status-banner-title" }, `✕ ${t("uriInvalidTitle")}`),
+        el("span", { className: "badge badge-accent" }, "INVALID_URI")
+      );
+      const errList = el(
+        "ul",
+        { className: "error-list" },
+        result.errors.map((err) => el("li", {}, state.lang === "vi" ? err.vi : err.en))
+      );
+      outEl.append(banner, errList);
+
+      if (result.hint) {
+        outEl.append(
+          el(
+            "div",
+            { className: "callout" },
+            el("strong", {}, `${t("uriHintPrefix")} `),
+            el(
+              "button",
+              {
+                type: "button",
+                className: "pill-btn",
+                onClick: () => {
+                  inputEl.value = result.hint;
+                  renderUriInspector();
+                },
+              },
+              result.hint
+            )
+          )
+        );
+      }
+      return;
+    }
+
+    const { parsed } = result;
+    const statusTitle = parsed.isDocumentUri ? t("uriValidDocTitle") : t("uriValidNodeTitle");
+    outEl.append(
+      el(
+        "div",
+        { className: "status-banner status-valid" },
+        el("span", { className: "status-banner-title" }, `✓ ${statusTitle}`),
+        el("span", { className: "badge badge-free" }, `node_type: ${parsed.nodeType}`)
+      )
+    );
+
+    for (const warn of result.warnings) {
+      outEl.append(
+        el(
+          "div",
+          { className: "status-banner status-warn" },
+          el("span", { className: "status-banner-detail" }, state.lang === "vi" ? warn.vi : warn.en)
+        )
+      );
+    }
+
+    const docTypeDisplay =
+      state.lang === "vi"
+        ? `${parsed.docType} — ${parsed.docTypeVi} (${parsed.docTypeEn})`
+        : `${parsed.docType} — ${parsed.docTypeEn} (${parsed.docTypeVi})`;
+
+    outEl.append(
+      el(
+        "div",
+        { className: "kv-grid" },
+        el(
+          "div",
+          { className: "kv-card" },
+          el("span", { className: "kv-label" }, t("uriFieldCountry")),
+          el("code", { className: "kv-value" }, parsed.country)
+        ),
+        el(
+          "div",
+          { className: "kv-card" },
+          el("span", { className: "kv-label" }, t("uriFieldDocType")),
+          el("span", { className: "kv-value" }, docTypeDisplay)
+        ),
+        el(
+          "div",
+          { className: "kv-card" },
+          el("span", { className: "kv-label" }, t("uriFieldYear")),
+          el("code", { className: "kv-value" }, String(parsed.year))
+        ),
+        el(
+          "div",
+          { className: "kv-card" },
+          el("span", { className: "kv-label" }, t("uriFieldNumber")),
+          el("code", { className: "kv-value" }, parsed.normalizedNumber)
+        ),
+        el(
+          "div",
+          { className: "kv-card" },
+          el("span", { className: "kv-label" }, t("uriFieldNodeType")),
+          el("code", { className: "kv-value" }, parsed.nodeType)
+        ),
+        el(
+          "div",
+          { className: "kv-card" },
+          el("span", { className: "kv-label" }, t("uriFieldDocUri")),
+          makeInlineCopyBadge("uri-out-doc-uri", parsed.docUri, `${t("copyBtn")} doc_uri`)
+        ),
+        el(
+          "div",
+          { className: "kv-card" },
+          el("span", { className: "kv-label" }, t("uriFieldNodeUri")),
+          makeInlineCopyBadge("uri-out-node-uri", parsed.nodeUri, `${t("copyBtn")} node_uri`)
+        )
+      )
+    );
+
+    if (parsed.segments.length > 0) {
+      outEl.append(
+        el(
+          "div",
+          {},
+          el("h4", { className: "gpt-subheading" }, t("uriSegmentsHeading")),
+          el(
+            "div",
+            { className: "segment-chips" },
+            parsed.segments.map((seg) => {
+              const unitLabel = state.lang === "vi" ? seg.viLabel : seg.enLabel;
+              return el(
+                "div",
+                { className: "segment-chip" },
+                el("code", {}, seg.raw),
+                el("span", {}, `${unitLabel} ${seg.id}`),
+                el("span", { className: "badge" }, `${t("uriDepthLabel")} ${seg.depth} · ${seg.nodeType}`)
+              );
+            })
+          )
+        )
+      );
+    }
+
+    const snippets = buildUriSnippets(parsed);
+    outEl.append(
+      el("h4", { className: "gpt-subheading" }, t("uriSnippetsTitle")),
+      renderSnippetSwitcher("uri", "inspector", snippets, state.uriSnippetTabs, renderUriInspector)
+    );
+  }
+
+  // --- Interactive Playground 2: HMAC-SHA256 Webhook Signature Tester ---
+  const WEBHOOK_PRESETS = {
+    amended: {
+      secret: "whsec_example_local_test_only",
+      useNow: true,
+      verifySig: "",
+      body: JSON.stringify(
+        {
+          event_type: "legal.document.amended",
+          delivery_id: "01950000-0000-7000-8000-000000000102",
+          occurred_at: "2026-12-10T02:05:00Z",
+          doc_uri: "vn/nd/2020/123-nd-cp",
+          doc_number: "123/2020/ND-CP",
+          domains: ["tax", "e-invoices"],
+          effective_from: "2026-06-01",
+          preliminary: false,
+          summary: "Amended Article 10 clause 2.",
+        },
+        null,
+        2
+      ),
+    },
+    golden: {
+      secret: "whsec_conformance_golden_secret_2026_utf8",
+      useNow: false,
+      timestamp: "1765350000",
+      verifySig: "v1=5ad87d977afc5a96d8849df736c028d670da227de603cf0983f4b4bbcb26011f",
+      body: '{"event_type":"legal.obligation.impacted","delivery_id":"01950000-0000-7000-8000-000000000999","occurred_at":"2026-12-10T02:00:00Z","doc_uri":"vn/nd/2020/123-nd-cp","domains":["tax","e-invoices"],"effective_from":"2026-07-01","affected_entity_profiles":["sme"],"gold_verified":true,"note":"Hóa đơn điện tử khởi tạo từ máy tính tiền"}',
+    },
+    published: {
+      secret: "whsec_example_local_test_only",
+      useNow: true,
+      verifySig: "",
+      body: JSON.stringify(
+        {
+          event_type: "legal.document.published",
+          delivery_id: "01950000-0000-7000-8000-000000000101",
+          occurred_at: "2026-12-10T02:00:00Z",
+          doc_uri: "vn/nd/2026/254-nd-cp",
+          doc_number: "254/2026/ND-CP",
+          domains: ["tax", "e-invoices"],
+          effective_from: "2026-07-01",
+          preliminary: true,
+          summary: "New decree governing electronic invoices.",
+        },
+        null,
+        2
+      ),
+    },
+  };
+
+  const WH_INT_RE = /^[0-9]+$/;
+  const WH_HEX64_RE = /^[0-9a-f]{64}$/;
+  const WH_UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+  let whComputeSeq = 0;
+  let whLastComputedSig = "";
+
+  function constantTimeEqual(a, b) {
+    const enc = new TextEncoder();
+    const bufA = enc.encode(a);
+    const bufB = enc.encode(b);
+    const maxLen = Math.max(bufA.length, bufB.length);
+    let diff = bufA.length ^ bufB.length;
+    for (let i = 0; i < maxLen; i++) {
+      diff |= (bufA[i] ?? 0) ^ (bufB[i] ?? 0);
+    }
+    return diff === 0;
+  }
+
+  async function computeBrowserHmacSha256(secret, signingInput) {
+    const subtle = globalThis.crypto?.subtle;
+    if (!subtle || typeof subtle.importKey !== "function" || typeof subtle.sign !== "function") {
+      return { available: false, signature: null };
+    }
+    const enc = new TextEncoder();
+    const key = await subtle.importKey(
+      "raw",
+      enc.encode(secret),
+      { name: "HMAC", hash: "SHA-256" },
+      false,
+      ["sign"]
+    );
+    const sigBuf = await subtle.sign("HMAC", key, enc.encode(signingInput));
+    const hex = Array.from(new Uint8Array(sigBuf), (b) => b.toString(16).padStart(2, "0")).join("");
+    return { available: true, signature: `v1=${hex}` };
+  }
+
+  function makeHeaderPreviewRow(headerName, elementId, valueText) {
+    return el(
+      "div",
+      { className: "header-preview-row" },
+      el(
+        "div",
+        { className: "header-preview-head" },
+        el("span", { className: "header-preview-name" }, headerName),
+        el(
+          "span",
+          { className: "copy-wrap copy-wrap-inline" },
+          el(
+            "button",
+            {
+              type: "button",
+              className: "copy-button",
+              command: "--copy",
+              commandfor: elementId,
+              "aria-label": `${t("copyBtn")} ${headerName}`,
+            },
+            t("copyBtn")
+          ),
+          el("span", { className: "copy-tip", role: "status" })
+        )
+      ),
+      el("code", { id: elementId, className: "header-preview-value" }, valueText)
+    );
+  }
+
+  async function renderWebhookTester() {
+    const secretEl = document.getElementById("wh-secret");
+    const tsEl = document.getElementById("wh-timestamp");
+    const bodyEl = document.getElementById("wh-body");
+    const sigInputEl = document.getElementById("wh-signature-input");
+    const outEl = document.getElementById("wh-tester-output");
+    if (!secretEl || !tsEl || !bodyEl || !sigInputEl || !outEl) return;
+
+    const mySeq = ++whComputeSeq;
+    const secret = secretEl.value;
+    const tsRaw = tsEl.value.trim();
+    const rawBody = bodyEl.value;
+    const providedSig = sigInputEl.value.trim();
+
+    const subtleAvailable = Boolean(
+      globalThis.crypto?.subtle &&
+        typeof globalThis.crypto.subtle.importKey === "function" &&
+        typeof globalThis.crypto.subtle.sign === "function"
+    );
+
+    const enc = new TextEncoder();
+    const bodyByteLen = enc.encode(rawBody).length;
+    let parsedJson = null;
+    let isValidJson = false;
+    try {
+      parsedJson = JSON.parse(rawBody);
+      isValidJson = true;
+    } catch {}
+
+    const deliveryId =
+      parsedJson && typeof parsedJson.delivery_id === "string" && WH_UUID_RE.test(parsedJson.delivery_id)
+        ? parsedJson.delivery_id
+        : "01950000-0000-7000-8000-000000000102";
+
+    const tsValidFormat = WH_INT_RE.test(tsRaw);
+    const tsNum = tsValidFormat ? Number.parseInt(tsRaw, 10) : NaN;
+    const tsValid = tsValidFormat && Number.isSafeInteger(tsNum) && tsNum > 0;
+
+    let computedSig = null;
+    let computeError = null;
+    if (subtleAvailable && secret.length > 0 && tsValid) {
+      try {
+        const res = await computeBrowserHmacSha256(secret, `${tsNum}.${rawBody}`);
+        if (mySeq !== whComputeSeq) return;
+        computedSig = res.signature;
+      } catch (err) {
+        if (mySeq !== whComputeSeq) return;
+        computeError = err instanceof Error ? err.message : String(err);
+      }
+    }
+
+    if (mySeq !== whComputeSeq) return;
+    whLastComputedSig = computedSig || "";
+    outEl.replaceChildren();
+
+    if (!subtleAvailable) {
+      outEl.append(
+        el(
+          "div",
+          { className: "status-banner status-warn" },
+          el("span", { className: "status-banner-title" }, `⚠ ${t("whSubtleUnavailableTitle")}`),
+          el("span", { className: "status-banner-detail" }, t("whSubtleUnavailableBody"))
+        )
+      );
+    } else if (secret.length === 0 || !tsValid || computeError) {
+      const reasons = [];
+      if (secret.length === 0) reasons.push(t("whSecretEmpty"));
+      if (!tsValid) reasons.push(t("whTimestampInvalid"));
+      if (computeError) reasons.push(computeError);
+      outEl.append(
+        el(
+          "div",
+          { className: "status-banner status-invalid" },
+          el("span", { className: "status-banner-title" }, `✕ ${t("whComputedBlockedTitle")}`),
+          el("span", { className: "status-banner-detail" }, reasons.join(" · "))
+        )
+      );
+    } else {
+      outEl.append(
+        el(
+          "div",
+          { className: "status-banner status-valid" },
+          el("span", { className: "status-banner-title" }, `✓ ${t("whComputedPassTitle")}`),
+          el("span", { className: "badge badge-free" }, "HMAC-SHA256")
+        )
+      );
+    }
+
+    if (secret.length > 0 && secret.length < 16) {
+      outEl.append(
+        el(
+          "div",
+          { className: "status-banner status-warn" },
+          el("span", { className: "status-banner-detail" }, t("whSecretTooShort", secret.length))
+        )
+      );
+    }
+
+    let withinReplayWindow = false;
+    if (tsValid) {
+      const nowSec = Math.floor(Date.now() / 1000);
+      const skew = nowSec - tsNum;
+      const absSkew = Math.abs(skew);
+      withinReplayWindow = absSkew <= 300;
+      const skewLabel = skew >= 0 ? `+${skew}` : String(skew);
+      const isoTime = new Date(tsNum * 1000).toISOString();
+      outEl.append(
+        el(
+          "div",
+          { className: `status-banner ${withinReplayWindow ? "status-valid" : "status-warn"}` },
+          el(
+            "span",
+            { className: "status-banner-detail" },
+            `${withinReplayWindow ? t("whReplayPass", skewLabel) : t("whReplayExpired", absSkew)} · UTC: ${isoTime}`
+          )
+        )
+      );
+    }
+
+    outEl.append(
+      el(
+        "div",
+        { className: "kv-card" },
+        el("span", { className: "kv-label" }, "Payload UTF-8"),
+        el("span", { className: "kv-value" }, isValidJson ? t("whJsonValid", bodyByteLen) : t("whJsonInvalid", bodyByteLen))
+      )
+    );
+
+    if (computedSig && tsValid) {
+      outEl.append(
+        el("h4", { className: "gpt-subheading" }, t("whHeadersHeading")),
+        el(
+          "div",
+          { className: "header-preview-list" },
+          makeHeaderPreviewRow("X-DOS-Legal-Timestamp", "wh-out-timestamp", String(tsNum)),
+          makeHeaderPreviewRow("X-DOS-Legal-Delivery-Id", "wh-out-delivery-id", deliveryId),
+          makeHeaderPreviewRow("X-DOS-Legal-Signature", "wh-out-signature", computedSig)
+        )
+      );
+
+      if (providedSig.length > 0) {
+        let verifyClass = "status-invalid";
+        let verifyText = t("whVerifyMismatch");
+        let verifyBadge = "WEBHOOK_SIGNATURE_INVALID";
+
+        if (!providedSig.startsWith("v1=")) {
+          verifyText = t("whVerifyBadPrefix");
+        } else if (!WH_HEX64_RE.test(providedSig.slice(3))) {
+          verifyText = t("whVerifyBadHex");
+        } else if (constantTimeEqual(computedSig, providedSig)) {
+          if (withinReplayWindow) {
+            verifyClass = "status-valid";
+            verifyText = t("whVerifyMatch");
+            verifyBadge = "PASS";
+          } else {
+            verifyClass = "status-warn";
+            verifyText = t("whVerifyMatchExpired");
+            verifyBadge = "WEBHOOK_REPLAY_EXPIRED";
+          }
+        }
+
+        outEl.append(
+          el("h4", { className: "gpt-subheading" }, t("whVerifyHeading")),
+          el(
+            "div",
+            { className: `status-banner ${verifyClass}` },
+            el("span", { className: "status-banner-title" }, verifyText),
+            el("span", { className: "badge" }, verifyBadge)
+          )
+        );
+      }
+
+      const escapedBody = rawBody.replace(/'/g, "'\\''");
+      const curlCmd = [
+        'curl -sS -X POST "http://127.0.0.1:8787" \\',
+        '  -H "Content-Type: application/json" \\',
+        `  -H "X-DOS-Legal-Timestamp: ${tsNum}" \\`,
+        `  -H "X-DOS-Legal-Delivery-Id: ${deliveryId}" \\`,
+        `  -H "X-DOS-Legal-Signature: ${computedSig}" \\`,
+        `  -d '${escapedBody}'`,
+      ].join("\n");
+
+      outEl.append(
+        el("h4", { className: "gpt-subheading" }, t("whCurlHeading")),
+        makeCopyableCode("wh-out-curl", curlCmd, `${t("copyBtn")} curl`)
+      );
+    }
+  }
+
   // --- Static Translations & Language Switcher ---
   function applyStaticTranslations() {
     document.documentElement.lang = state.lang;
@@ -1225,6 +2165,9 @@
     renderRestRoutes();
     renderQuickstart();
     renderErrorCodes();
+    populateUriComposerTypes();
+    renderUriInspector();
+    renderWebhookTester();
   }
 
   // --- Wire Filter & Language Listeners ---
@@ -1277,6 +2220,111 @@
         peer.setAttribute("aria-pressed", String(peer === btn));
       }
       renderRestRoutes();
+    });
+  }
+
+  // --- Wire Interactive Playgrounds ---
+  const uriInputEl = document.getElementById("uri-input");
+  const uriClearBtn = document.getElementById("uri-clear-btn");
+  if (uriInputEl) {
+    uriInputEl.addEventListener("input", () => {
+      renderUriInspector();
+    });
+  }
+  if (uriClearBtn && uriInputEl) {
+    uriClearBtn.addEventListener("click", () => {
+      uriInputEl.value = "";
+      uriInputEl.focus();
+      renderUriInspector();
+    });
+  }
+  for (const btn of document.querySelectorAll(".uri-preset-btn")) {
+    btn.addEventListener("click", () => {
+      if (uriInputEl && btn.dataset.uriPreset) {
+        uriInputEl.value = btn.dataset.uriPreset;
+        renderUriInspector();
+      }
+    });
+  }
+
+  const uriComposeApplyBtn = document.getElementById("uri-compose-apply");
+  if (uriComposeApplyBtn && uriInputEl) {
+    uriComposeApplyBtn.addEventListener("click", () => {
+      const docType = (document.getElementById("uri-compose-type")?.value || "nd").trim().toLowerCase();
+      const year = String(document.getElementById("uri-compose-year")?.value || "").trim();
+      const rawNum = document.getElementById("uri-compose-raw-num")?.value || "";
+      const normNum = normalizeDocNumber(rawNum);
+      const segParts = [
+        ["ch", document.getElementById("uri-compose-ch")?.value],
+        ["art", document.getElementById("uri-compose-art")?.value],
+        ["cl", document.getElementById("uri-compose-cl")?.value],
+        ["pt", document.getElementById("uri-compose-pt")?.value],
+      ]
+        .map(([prefix, val]) => [prefix, normalizeDocNumber(val || "")])
+        .filter(([, slug]) => slug.length > 0)
+        .map(([prefix, slug]) => `${prefix}-${slug}`);
+      uriInputEl.value = [`vn/${docType}/${year}/${normNum}`, ...segParts].join("/");
+      renderUriInspector();
+    });
+  }
+
+  const whSecretEl = document.getElementById("wh-secret");
+  const whTimestampEl = document.getElementById("wh-timestamp");
+  const whBodyEl = document.getElementById("wh-body");
+  const whSigInputEl = document.getElementById("wh-signature-input");
+  const whNowBtn = document.getElementById("wh-now-btn");
+  const whFillSigBtn = document.getElementById("wh-fill-sig-btn");
+
+  function applyWebhookPreset(presetKey) {
+    const preset = WEBHOOK_PRESETS[presetKey] || WEBHOOK_PRESETS.amended;
+    if (whSecretEl) whSecretEl.value = preset.secret;
+    if (whTimestampEl) {
+      whTimestampEl.value = preset.useNow
+        ? String(Math.floor(Date.now() / 1000))
+        : preset.timestamp || String(Math.floor(Date.now() / 1000));
+    }
+    if (whBodyEl) whBodyEl.value = preset.body;
+    if (whSigInputEl) whSigInputEl.value = preset.verifySig || "";
+    renderWebhookTester();
+  }
+
+  if (whBodyEl && whTimestampEl && !whBodyEl.value) {
+    const def = WEBHOOK_PRESETS.amended;
+    whBodyEl.value = def.body;
+    if (!whTimestampEl.value) {
+      whTimestampEl.value = String(Math.floor(Date.now() / 1000));
+    }
+  }
+
+  for (const inputEl of [whSecretEl, whTimestampEl, whBodyEl, whSigInputEl]) {
+    if (inputEl) {
+      inputEl.addEventListener("input", () => {
+        renderWebhookTester();
+      });
+    }
+  }
+
+  if (whNowBtn && whTimestampEl) {
+    whNowBtn.addEventListener("click", () => {
+      whTimestampEl.value = String(Math.floor(Date.now() / 1000));
+      renderWebhookTester();
+    });
+  }
+
+  if (whFillSigBtn && whSigInputEl) {
+    whFillSigBtn.addEventListener("click", () => {
+      if (whLastComputedSig) {
+        whSigInputEl.value = whLastComputedSig;
+        renderWebhookTester();
+      }
+    });
+  }
+
+  for (const btn of document.querySelectorAll(".wh-preset-btn")) {
+    btn.addEventListener("click", () => {
+      if (btn.dataset.whPreset) {
+        applyWebhookPreset(btn.dataset.whPreset);
+      }
     });
   }
 

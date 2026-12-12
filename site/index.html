@@ -48,6 +48,7 @@
             <li><a href="#mcp-tools" data-i18n="navMcp">11 công cụ MCP</a></li>
             <li><a href="#rest-api" data-i18n="navRest">REST API v1</a></li>
             <li><a href="#quickstart" data-i18n="navQuickstart">Bắt đầu nhanh &amp; SDK</a></li>
+            <li><a href="#interactive-tools" data-i18n="navTools">Công cụ thử nghiệm</a></li>
             <li><a href="#architecture" data-i18n="navArchitecture">Kiến trúc &amp; Giấy phép</a></li>
           </ul>
         </nav>
@@ -324,11 +325,202 @@
         </div>
       </section>
 
+      <section id="interactive-tools" class="portal-section">
+        <div class="container">
+          <div class="section-head">
+            <div>
+              <h2 data-i18n="toolsTitle">5. Công cụ thử nghiệm nhanh (Canonical URI &amp; Webhook HMAC-SHA256)</h2>
+              <p data-i18n="toolsLead">
+                Chạy 100% cục bộ trên trình duyệt (client-side), tuyệt đối không gửi dữ liệu hay khóa bí mật ra ngoài mạng.
+              </p>
+            </div>
+          </div>
+
+          <div class="playground-grid">
+            <article id="uri-playground" class="track-card">
+              <div class="track-header">
+                <h3 data-i18n="uriToolTitle">Trình kiểm tra &amp; phân tích Canonical ELI/AKN URI</h3>
+                <span class="badge badge-free" data-i18n="badgeClientOnly">● 100% Trình duyệt</span>
+              </div>
+              <p class="track-desc" data-i18n="uriToolDesc">
+                Kiểm tra cú pháp <code>vn/{doc_type}/{year}/{normalized_number}[/part-...][/ch-...][/sec-...][/art-...][/cl-...][/pt-...][/app-...]</code> theo đúng 15 mã <code>doc_type</code> chuẩn và thứ tự độ sâu tăng dần (<code>part/app &lt; ch &lt; sec &lt; art &lt; cl &lt; pt</code>).
+              </p>
+
+              <div class="playground-presets">
+                <span class="preset-label" data-i18n="uriPresetsLabel">Mẫu nhanh:</span>
+                <div class="filter-pills" role="group" aria-label="Mẫu Canonical URI nhanh" data-i18n-aria="uriPresetsAria">
+                  <button type="button" class="pill-btn uri-preset-btn" data-uri-preset="vn/nd/2020/123-nd-cp/art-10/cl-2" data-i18n="uriPresetClause">
+                    NĐ 123 (Điều 10 Khoản 2)
+                  </button>
+                  <button type="button" class="pill-btn uri-preset-btn" data-uri-preset="vn/luat/2020/59-2020-qh14/art-10/cl-1" data-i18n="uriPresetLaw">
+                    Luật DN 59 (Điều 10 Khoản 1)
+                  </button>
+                  <button type="button" class="pill-btn uri-preset-btn" data-uri-preset="vn/luat/2019/38-2019-qh14" data-i18n="uriPresetDoc">
+                    Văn bản gốc (Luật 38/2019)
+                  </button>
+                  <button type="button" class="pill-btn uri-preset-btn" data-uri-preset="vn/nd/2020/123-nd-cp/cl-2/art-10" data-i18n="uriPresetInvalid">
+                    Mẫu lỗi thứ tự (cl trước art)
+                  </button>
+                </div>
+              </div>
+
+              <div class="playground-field">
+                <label for="uri-input" data-i18n="uriInputLabel">Nhập Canonical URI (doc_uri hoặc node_uri)</label>
+                <div class="input-action-row">
+                  <input
+                    id="uri-input"
+                    class="search-input mono-input"
+                    type="text"
+                    spellcheck="false"
+                    autocomplete="off"
+                    value="vn/nd/2020/123-nd-cp/art-10/cl-2"
+                    placeholder="vn/nd/2020/123-nd-cp/art-10/cl-2"
+                    data-i18n-placeholder="uriInputPlaceholder"
+                  />
+                  <button type="button" id="uri-clear-btn" class="btn" data-i18n="clearBtn">Xóa</button>
+                </div>
+              </div>
+
+              <details class="composer-box">
+                <summary data-i18n="uriComposerSummary">Ghép URI nhanh &amp; chuẩn hóa số hiệu văn bản (normalizeDocNumber)</summary>
+                <div class="composer-grid">
+                  <div class="playground-field">
+                    <label for="uri-compose-type" data-i18n="uriComposeTypeLabel">Loại văn bản (doc_type)</label>
+                    <select id="uri-compose-type" class="search-input"></select>
+                  </div>
+                  <div class="playground-field">
+                    <label for="uri-compose-year" data-i18n="uriComposeYearLabel">Năm (1900–2199)</label>
+                    <input id="uri-compose-year" class="search-input mono-input" type="number" min="1900" max="2199" value="2020" />
+                  </div>
+                  <div class="playground-field">
+                    <label for="uri-compose-raw-num" data-i18n="uriComposeNumLabel">Số hiệu gốc (tự chuẩn hóa slug)</label>
+                    <input id="uri-compose-raw-num" class="search-input mono-input" type="text" spellcheck="false" value="123/2020/NĐ-CP" />
+                  </div>
+                  <div class="playground-field">
+                    <label for="uri-compose-ch" data-i18n="uriComposeChLabel">Chương (ch-, tùy chọn)</label>
+                    <input id="uri-compose-ch" class="search-input mono-input" type="text" spellcheck="false" placeholder="2" />
+                  </div>
+                  <div class="playground-field">
+                    <label for="uri-compose-art" data-i18n="uriComposeArtLabel">Điều (art-, tùy chọn)</label>
+                    <input id="uri-compose-art" class="search-input mono-input" type="text" spellcheck="false" value="10" placeholder="10" />
+                  </div>
+                  <div class="playground-field">
+                    <label for="uri-compose-cl" data-i18n="uriComposeClLabel">Khoản (cl-, tùy chọn)</label>
+                    <input id="uri-compose-cl" class="search-input mono-input" type="text" spellcheck="false" value="2" placeholder="2" />
+                  </div>
+                  <div class="playground-field">
+                    <label for="uri-compose-pt" data-i18n="uriComposePtLabel">Điểm (pt-, tùy chọn)</label>
+                    <input id="uri-compose-pt" class="search-input mono-input" type="text" spellcheck="false" placeholder="a" />
+                  </div>
+                  <div class="playground-field composer-actions">
+                    <button type="button" id="uri-compose-apply" class="btn btn-primary" data-i18n="uriComposeApplyBtn">
+                      Tạo &amp; Kiểm tra URI
+                    </button>
+                  </div>
+                </div>
+              </details>
+
+              <div id="uri-inspector-output" class="playground-output" aria-live="polite"></div>
+            </article>
+
+            <article id="webhook-playground" class="track-card">
+              <div class="track-header">
+                <h3 data-i18n="whToolTitle">Trình ký &amp; kiểm chứng Webhook HMAC-SHA256 (Web Crypto)</h3>
+                <span class="badge badge-free" data-i18n="badgeWebCrypto">● Web Crypto cục bộ</span>
+              </div>
+
+              <div class="callout callout-warn" role="note">
+                <strong data-i18n="whWarningTitle">Cảnh báo bảo mật:</strong>
+                <span data-i18n="whWarningBody">
+                  Chỉ dùng secret thử nghiệm — chạy 100% trên trình duyệt, không gửi dữ liệu ra ngoài. Tuyệt đối không dán webhook secret thật hoặc API key thật vào công cụ này.
+                </span>
+              </div>
+
+              <div class="playground-presets">
+                <span class="preset-label" data-i18n="whPresetsLabel">Payload mẫu:</span>
+                <div class="filter-pills" role="group" aria-label="Mẫu payload webhook" data-i18n-aria="whPresetsAria">
+                  <button type="button" class="pill-btn wh-preset-btn" data-wh-preset="amended" data-i18n="whPresetAmended">
+                    legal.document.amended
+                  </button>
+                  <button type="button" class="pill-btn wh-preset-btn" data-wh-preset="golden" data-i18n="whPresetGolden">
+                    Vector chuẩn (UTF-8)
+                  </button>
+                  <button type="button" class="pill-btn wh-preset-btn" data-wh-preset="published" data-i18n="whPresetPublished">
+                    legal.document.published
+                  </button>
+                </div>
+              </div>
+
+              <div class="playground-split">
+                <div class="playground-col">
+                  <div class="playground-field">
+                    <label for="wh-secret" data-i18n="whSecretLabel">Test Secret (tối thiểu 16 ký tự)</label>
+                    <input
+                      id="wh-secret"
+                      class="search-input mono-input"
+                      type="text"
+                      spellcheck="false"
+                      autocomplete="off"
+                      value="whsec_example_local_test_only"
+                    />
+                  </div>
+
+                  <div class="playground-field">
+                    <label for="wh-timestamp" data-i18n="whTimestampLabel">X-DOS-Legal-Timestamp (Unix seconds)</label>
+                    <div class="input-action-row">
+                      <input
+                        id="wh-timestamp"
+                        class="search-input mono-input"
+                        type="text"
+                        inputmode="numeric"
+                        spellcheck="false"
+                        autocomplete="off"
+                      />
+                      <button type="button" id="wh-now-btn" class="btn" data-i18n="whNowBtn">Hiện tại (Now)</button>
+                    </div>
+                  </div>
+
+                  <div class="playground-field">
+                    <label for="wh-body" data-i18n="whBodyLabel">Raw JSON Body (UTF-8 nguyên bản trước khi parse)</label>
+                    <textarea
+                      id="wh-body"
+                      class="search-input mono-input code-textarea"
+                      rows="7"
+                      spellcheck="false"
+                    ></textarea>
+                  </div>
+
+                  <div class="playground-field">
+                    <label for="wh-signature-input" data-i18n="whSigInputLabel">X-DOS-Legal-Signature cần kiểm chứng (tùy chọn)</label>
+                    <div class="input-action-row">
+                      <input
+                        id="wh-signature-input"
+                        class="search-input mono-input"
+                        type="text"
+                        spellcheck="false"
+                        autocomplete="off"
+                        placeholder="v1=..."
+                        data-i18n-placeholder="whSigInputPlaceholder"
+                      />
+                      <button type="button" id="wh-fill-sig-btn" class="btn" data-i18n="whFillSigBtn">Dùng chữ ký vừa tính</button>
+                    </div>
+                  </div>
+                </div>
+
+                <div class="playground-col">
+                  <div id="wh-tester-output" class="playground-output" aria-live="polite"></div>
+                </div>
+              </div>
+            </article>
+          </div>
+        </div>
+      </section>
+
       <section id="architecture" class="portal-section">
         <div class="container">
           <div class="section-head">
             <div>
-              <h2 data-i18n="archTitle">5. Ranh giới Kiến trúc: Lõi Đóng (DOS/DOS.AI) + Hệ sinh thái Mở (DOS/Luat)</h2>
+              <h2 data-i18n="archTitle">6. Ranh giới Kiến trúc: Lõi Đóng (DOS/DOS.AI) + Hệ sinh thái Mở (DOS/Luat)</h2>
               <p data-i18n="archLead">
                 <code>DOS/Luat</code> (giấy phép <code>Apache-2.0</code>) là lớp giao diện công khai mỏng hướng tới lập trình viên và AI Agent; toàn bộ dữ liệu pháp lý Gold và hạ tầng tính toán vận hành bảo mật trong <code>DOS/DOS.AI</code>.
               </p>

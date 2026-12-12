@@ -1383,7 +1383,7 @@ export function verifyBuiltDocsSite({ repoRoot = REPO_ROOT, outDir }) {
     );
   }
 
-  // 7. Validate zero external CDN scripts/stylesheets
+  // 7. Validate zero external CDN scripts/stylesheets and zero client-side network APIs
   assert(
     !/<script[^>]+src=["']https?:\/\//i.test(html),
     "index.html must not load external HTTP/HTTPS scripts"
@@ -1395,6 +1395,22 @@ export function verifyBuiltDocsSite({ repoRoot = REPO_ROOT, outDir }) {
   assert(
     !/@import\s+(?:url\()?["']?https?:\/\//i.test(css),
     "styles.css must not use external @import URLs"
+  );
+  const forbiddenCdnRe =
+    /(?:fonts\.googleapis\.com|fonts\.gstatic\.com|cdn\.jsdelivr\.net|unpkg\.com|cdnjs\.cloudflare\.com)/i;
+  for (const [name, content] of [
+    ["index.html", html],
+    ["styles.css", css],
+    ["app.js", js],
+  ]) {
+    assert(
+      !forbiddenCdnRe.test(content),
+      `External CDN URL leak detected in ${name}`
+    );
+  }
+  assert(
+    !/\b(?:fetch|XMLHttpRequest|WebSocket|EventSource)\b|navigator\.sendBeacon\b/.test(js),
+    "app.js must stay 100% client-side with zero network calls"
   );
 
   // 8. Validate zero broken internal asset links and anchor links
@@ -1431,6 +1447,55 @@ export function verifyBuiltDocsSite({ repoRoot = REPO_ROOT, outDir }) {
     new vm.Script(js, { filename: "app.js" });
   } catch (err) {
     errors.push(`app.js syntax error: ${err.message}`);
+  }
+
+  // 10. Validate Interactive Playgrounds (Canonical URI Inspector & HMAC-SHA256 Webhook Tester)
+  for (const requiredId of [
+    "interactive-tools",
+    "uri-playground",
+    "uri-input",
+    "uri-inspector-output",
+    "webhook-playground",
+    "wh-secret",
+    "wh-timestamp",
+    "wh-body",
+    "wh-signature-input",
+    "wh-tester-output",
+  ]) {
+    assert(
+      htmlIds.has(requiredId),
+      `index.html missing interactive playground element #${requiredId}`
+    );
+  }
+  assert(
+    js.includes("parseAndValidateCanonicalUri") &&
+      js.includes("computeBrowserHmacSha256") &&
+      js.includes("constantTimeEqual") &&
+      js.includes("crypto?.subtle") &&
+      js.includes("SHA-256"),
+    "app.js missing Canonical URI validator or Web Crypto HMAC-SHA256 tester implementation"
+  );
+  for (const docType of [
+    "hp",
+    "bl",
+    "luat",
+    "nq",
+    "pl",
+    "l",
+    "nd",
+    "qd",
+    "tt",
+    "ttlt",
+    "ct",
+    "vbhn",
+    "cv",
+    "tb",
+    "khac",
+  ]) {
+    assert(
+      new RegExp(`\\b${docType}\\s*:`).test(js),
+      `app.js missing canonical doc_type definition: ${docType}`
+    );
   }
 
   return errors;
