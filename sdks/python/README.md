@@ -2,8 +2,8 @@
 
 Thin, zero-runtime-dependency Python 3.11+ SDK (`Apache-2.0`) for **[law.dos.ai](https://law.dos.ai)**:
 
-- `DosLawClient` — Typed REST API v1 client for all 11 Vietnamese legal intelligence endpoints.
-- `DosLawMcpClient` — Streamable HTTP JSON-RPC 2.0 (`MCP 2025-03-26`) client targeting `https://law.dos.ai/mcp`.
+- `DosLawClient` / `AsyncDosLawClient` — Typed sync and async REST API v1 clients for all Vietnamese legal intelligence endpoints.
+- `DosLawMcpClient` / `AsyncDosLawMcpClient` — Streamable HTTP JSON-RPC 2.0 (`MCP 2025-03-26`) sync and async clients targeting `https://law.dos.ai/mcp`.
 - `verify_webhook_signature` / `assert_valid_webhook_signature` — Constant-time HMAC-SHA256 webhook verification with ±5-minute replay protection.
 - Canonical ELI/AKN URI parsers & builders (`parse_canonical_uri`, `is_valid_canonical_uri`, `build_document_uri`, `build_node_uri`).
 
@@ -56,6 +56,42 @@ client = DosLawClient(api_key=os.environ["DOS_API_KEY"], max_retries=2)
 openai_tools = to_openai_tools(include_paid=False)      # 9 Free-tier tools
 claude_tools = to_anthropic_tools(read_only_only=True)  # 10 read-only tools
 gemini_tools = to_gemini_tools(include_paid=False)      # Google GenAI function_declarations
+```
+
+## Async Usage (`asyncio`, FastAPI, LangGraph, OpenAI Agents SDK)
+
+Zero-dependency `async`/`await` parity is built into `dos-law-sdk` using `asyncio.to_thread` for stdlib `urllib` transport and non-blocking `asyncio.sleep` for bounded 429/503 retries:
+
+```python
+import asyncio
+import os
+from dos_law_sdk import (
+    AsyncDosLawClient,
+    AsyncDosLawMcpClient,
+    async_execute_law_tool,
+)
+
+async def main() -> None:
+    async with AsyncDosLawClient(api_key=os.environ["DOS_API_KEY"]) as client:
+        pack, spec = await asyncio.gather(
+            client.search_laws(query="hóa đơn điện tử", domains=["tax"]),
+            client.get_openapi_spec(),
+        )
+        article = await async_execute_law_tool(
+            client,
+            "get_article",
+            {"node_uri": "vn/nd/2020/123-nd-cp/art-10"},
+            include_paid=False,
+        )
+
+    async with AsyncDosLawMcpClient(api_key=os.environ["DOS_API_KEY"]) as mcp:
+        await mcp.initialize()
+        eff = await mcp.check_effectiveness(
+            doc_uri_or_node_uri="vn/nd/2020/123-nd-cp/art-10/cl-2",
+            as_of_date="2025-12-31",
+        )
+
+asyncio.run(main())
 ```
 
 ## Development & Tests
