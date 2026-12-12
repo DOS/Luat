@@ -6,15 +6,17 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-12
+
 ### Added
-- Added zero-dependency bilingual Vietnamese/English interactive developer portal (`site/index.html`, `site/styles.css`, `site/app.js`, `scripts/build-docs-site.mjs`) generating `site/dist/` with `--check` validation wired into CI and an opt-in GitHub Pages workflow (`.github/workflows/docs-pages.yml`) (#43).
-- Added `dos-law-check mcp-proxy` zero-dependency `stdio`-to-Streamable-HTTP (`MCP 2025-03-26`) bridge in `@dos/law-sdk` (`sdks/typescript/src/mcp-proxy.ts`, wired into `cli.ts`), supporting JSON, `text/event-stream` SSE, HTTP `202` notifications, sticky `Mcp-Session-Id`, HTTPS/loopback URL enforcement, JSON-RPC error resilience, and secret redaction (#41).
-- Added `dos-law-check doctor` diagnostic command (`sdks/typescript/src/doctor.ts`) verifying Node.js `>= 20`, `DOS_API_KEY` / `DOS_LEGAL_WEBHOOK_SECRET` hygiene with strict secret redaction, `GET /openapi.json` and authenticated `POST /v1/laws/search`, `MCP 2025-03-26` handshake/ping/tools discovery, and optional `--portal-url` (`--check-portal`) reachability with HTTPS/loopback URL guards (#42).
-- Added zero-dependency `async`/`await` support in Python `dos-law-sdk` (`AsyncDosLawClient`, `AsyncDosLawMcpClient`, and `async_execute_law_tool`) with full REST v1 and MCP 2025-03-26 parity, `async with` context managers, non-blocking `asyncio.to_thread` transport delegation, bounded 429/503 retries, `tenant_org_id` stripping, and `IsolatedAsyncioTestCase` test coverage (#40).
-- Added runnable zero-provider-SDK agent-loop examples for OpenAI, Anthropic (Claude), and Google Gemini in TypeScript (`examples/typescript/agent-*.ts`, plain `fetch`) and Python (`examples/python/agent_*.py`, stdlib `urllib`), backed by SDK tool adapters with anti-hallucination Vietnamese prompts, clean missing-env handling, and offline loopback conformance tests (#32).
+- Added zero-dependency bilingual Vietnamese/English interactive developer portal (`site/index.html`, `site/styles.css`, `site/app.js`, `scripts/build-docs-site.mjs`) generating `site/dist/` with `--check` validation wired into CI and an opt-in GitHub Pages workflow (`.github/workflows/docs-pages.yml`) (#43, #47).
+- Added `dos-law-check mcp-proxy` zero-dependency `stdio`-to-Streamable-HTTP (`MCP 2025-03-26`) bridge in `@dos/law-sdk` (`sdks/typescript/src/mcp-proxy.ts`, wired into `cli.ts`), supporting JSON, `text/event-stream` SSE, HTTP `202` notifications, sticky `Mcp-Session-Id`, HTTPS/loopback URL enforcement, JSON-RPC error resilience, and secret redaction (#41, #44).
+- Added `dos-law-check doctor` diagnostic command (`sdks/typescript/src/doctor.ts`) verifying Node.js `>= 20`, `DOS_API_KEY` / `DOS_LEGAL_WEBHOOK_SECRET` hygiene with strict secret redaction, `GET /openapi.json` and authenticated `POST /v1/laws/search`, `MCP 2025-03-26` handshake/ping/tools discovery, and optional `--portal-url` (`--check-portal`) reachability with HTTPS/loopback URL guards (#42, #45).
+- Added zero-dependency `async`/`await` support in Python `dos-law-sdk` (`AsyncDosLawClient`, `AsyncDosLawMcpClient`, and `async_execute_law_tool`) with full REST v1 and MCP 2025-03-26 parity, `async with` context managers, non-blocking `asyncio.to_thread` transport delegation, bounded 429/503 retries, `tenant_org_id` stripping, and `IsolatedAsyncioTestCase` test coverage (#40, #46).
+- Added runnable zero-provider-SDK agent-loop examples for OpenAI, Anthropic (Claude), and Google Gemini in TypeScript (`examples/typescript/agent-*.ts`, plain `fetch`) and Python (`examples/python/agent_*.py`, stdlib `urllib`), backed by SDK tool adapters with anti-hallucination Vietnamese prompts, clean missing-env handling, and offline loopback conformance tests (#32, #39).
 
 ### Changed
-- Upgraded `@dos/law-sdk` TypeScript `devDependency` (`sdks/typescript/package.json`) from `^5.7.2` to TypeScript 7 (`^7.0.2`, `7.0.2`), regenerated `sdks/typescript/pnpm-lock.yaml`, and added explicit `"types": ["node"]` to `sdks/typescript/tsconfig.json` and `examples/typescript/tsconfig.json` for TS7 type resolution (#49).
+- Upgraded `@dos/law-sdk` TypeScript `devDependency` (`sdks/typescript/package.json`) from `^5.7.2` to TypeScript 7 (`^7.0.2`, `7.0.2`), regenerated `sdks/typescript/pnpm-lock.yaml`, and added explicit `"types": ["node"]` to `sdks/typescript/tsconfig.json` and `examples/typescript/tsconfig.json` for TS7 type resolution (#49, #50).
 
 ## [0.2.0] - 2026-12-11
 
@@ -45,6 +47,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Thin zero-dependency `dos-law-check` developer CLI (`mcp-check`, `uri-check`, `webhook-sign`, `webhook-verify`, `webhook-send`) inside `@dos/law-sdk` (#15, #18).
 - CC-PO repository configuration (`docs/product-owner-config.md`) (#2).
 
-[Unreleased]: https://github.com/DOS/Luat/compare/v0.2.0...HEAD
+[Unreleased]: https://github.com/DOS/Luat/compare/v0.3.0...HEAD
+[0.3.0]: https://github.com/DOS/Luat/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/DOS/Luat/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/DOS/Luat/releases/tag/v0.1.0
