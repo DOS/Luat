@@ -125,7 +125,7 @@ See [`docs/authentication.md`](./docs/authentication.md) for full details.
 
 ### 5. Interactive Bilingual Developer Portal (`site/`)
 
-Build and preview the offline-friendly Vietnamese/English portal (11 MCP tools, 18 REST v1 operations, 8 local CLI/IDE configs, and Custom GPT OpenAPI) into `site/dist/`:
+Build and preview the offline-friendly Vietnamese/English portal (11 MCP tools, 19 REST v1 operations, 8 local CLI/IDE configs, and Custom GPT OpenAPI) into `site/dist/`:
 
 ```bash
 node scripts/build-docs-site.mjs

@@ -129,7 +129,7 @@ Xem chi tiết đầy đủ tại [`docs/authentication.md`](./docs/authenticati
 
 ### 5. Cổng tài liệu tương tác song ngữ Việt–Anh (`site/`)
 
-Tạo và xem trước cổng tài liệu tĩnh hoạt động cả khi ngoại tuyến (11 công cụ MCP, 18 thao tác REST v1, 8 cấu hình CLI/IDE cục bộ và Custom GPT OpenAPI) tại `site/dist/`:
+Tạo và xem trước cổng tài liệu tĩnh hoạt động cả khi ngoại tuyến (11 công cụ MCP, 19 thao tác REST v1, 8 cấu hình CLI/IDE cục bộ và Custom GPT OpenAPI) tại `site/dist/`:
 
 ```bash
 node scripts/build-docs-site.mjs

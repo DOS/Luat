@@ -1,0 +1,50 @@
+{
+  "items": [
+    {
+      "doc_uri": "vn/luat/2020/59-2020-qh14",
+      "doc_number": "59/2020/QH14",
+      "title": "Luật Doanh nghiệp",
+      "doc_type": "luat",
+      "doc_type_label": "Luật",
+      "issuer": "Quốc hội",
+      "issued_date": "2020-06-17",
+      "effective_date": "2021-01-01",
+      "domains": ["enterprise"],
+      "effectiveness_status": "effective",
+      "official_url": "https://vbpl.vn/TW/Pages/vbpq-toanvan.aspx?ItemID=143202",
+      "quality_tier": "gold"
+    },
+    {
+      "doc_uri": "vn/cv/2024/1234-tct-cs",
+      "doc_number": "1234/TCT-CS",
+      "title": "Công văn hướng dẫn chính sách thuế giá trị gia tăng",
+      "doc_type": "cv",
+      "doc_type_label": "Công văn",
+      "issuer": "Tổng cục Thuế",
+      "issued_date": null,
+      "effective_date": null,
+      "domains": ["tax"],
+      "effectiveness_status": "effective",
+      "official_url": null,
+      "quality_tier": "silver"
+    }
+  ],
+  "pagination": {
+    "page": 1,
+    "limit": 20,
+    "total_items": 2,
+    "total_pages": 1
+  },
+  "facets": {
+    "total_documents": 2,
+    "counts_by_domain": [
+      { "key": "enterprise", "label": "Doanh nghiệp", "count": 1 },
+      { "key": "tax", "label": "Thuế", "count": 1 }
+    ],
+    "counts_by_doc_type": [
+      { "key": "luat", "label": "Luật", "count": 1 },
+      { "key": "cv", "label": "Công văn", "count": 1 }
+    ]
+  },
+  "as_of_date": "2026-12-12"
+}

@@ -12,7 +12,7 @@ Mainstream users on **ChatGPT Connectors / Developer Mode** do **not** need to c
 
 ## 2. ChatGPT Custom GPT Actions (GPT Builder)
 
-Use the trimmed, read-only 9-operation schema in [`./openapi-custom-gpt.json`](./openapi-custom-gpt.json) (strictly read-only, `x-openai-isConsequential: false`, no `tenant_org_id`):
+Use the trimmed, read-only 10-operation schema in [`./openapi-custom-gpt.json`](./openapi-custom-gpt.json) (strictly read-only, `x-openai-isConsequential: false`, no `tenant_org_id`):
 
 1. Open **ChatGPT → Explore GPTs → Create → Configure → Actions → Create new action**.
 2. Click **Import from URL** or paste the contents of [`openapi-custom-gpt.json`](./openapi-custom-gpt.json).

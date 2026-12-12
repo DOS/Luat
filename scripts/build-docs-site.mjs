@@ -320,6 +320,14 @@ const REST_OPERATION_META = {
     sampleBody: TOOL_I18N.get_recent_changes.sampleArgs,
     cliSnippet: 'DOS_API_KEY="dos_sk_..." npx --package @dos/law-sdk dos-law-check rest-check',
   },
+  browseCatalog: {
+    tier: "free",
+    viSummary: "Duyệt danh mục văn bản pháp luật theo lĩnh vực, loại văn bản, năm và trạng thái hiệu lực",
+    tsMethod: "browseCatalog",
+    pyMethod: "browse_catalog",
+    sampleQuery: { domain: "tax", doc_type: "luat", sort: "issued_desc", page: 1, limit: 20 },
+    cliSnippet: 'DOS_API_KEY="dos_sk_..." npx --package @dos/law-sdk dos-law-check rest-check',
+  },
   getWikiTopic: {
     tier: "free",
     viSummary: "Tra cứu Legal Wiki tổng hợp theo slug hoặc từ khóa",
@@ -1326,16 +1334,16 @@ export function verifyBuiltDocsSite({ repoRoot = REPO_ROOT, outDir }) {
 
   // 4. Validate REST v1 routes parsed from docs/openapi-v1.yaml
   assert(
-    data.meta?.counts?.restPathsTotal === 16,
-    `Expected 16 REST v1 paths from docs/openapi-v1.yaml, got ${data.meta?.counts?.restPathsTotal}`
+    data.meta?.counts?.restPathsTotal === 17,
+    `Expected 17 REST v1 paths from docs/openapi-v1.yaml, got ${data.meta?.counts?.restPathsTotal}`
   );
   assert(
-    Array.isArray(data.restRoutes) && data.restRoutes.length === 18,
-    `Expected 18 REST v1 operations from docs/openapi-v1.yaml, got ${data.restRoutes?.length}`
+    Array.isArray(data.restRoutes) && data.restRoutes.length === 19,
+    `Expected 19 REST v1 operations from docs/openapi-v1.yaml, got ${data.restRoutes?.length}`
   );
   assert(
-    data.meta?.counts?.restOpsFree === 10 && data.meta?.counts?.restOpsPaid === 8,
-    `Expected 10 Free / 8 Paid REST routes, got ${data.meta?.counts?.restOpsFree}/${data.meta?.counts?.restOpsPaid}`
+    data.meta?.counts?.restOpsFree === 11 && data.meta?.counts?.restOpsPaid === 8,
+    `Expected 11 Free / 8 Paid REST routes, got ${data.meta?.counts?.restOpsFree}/${data.meta?.counts?.restOpsPaid}`
   );
   assert(
     Array.isArray(data.errorCodes) && data.errorCodes.length === 12,
@@ -1355,9 +1363,9 @@ export function verifyBuiltDocsSite({ repoRoot = REPO_ROOT, outDir }) {
   );
   const parsedCustomGpt = JSON.parse(customGptDist);
   assert(
-    Object.keys(parsedCustomGpt.paths ?? {}).length === 9 &&
+    Object.keys(parsedCustomGpt.paths ?? {}).length === 10 &&
       !customGptDist.includes("tenant_org_id"),
-    "openapi-custom-gpt.json failed 9-op or tenant_org_id check"
+    "openapi-custom-gpt.json failed 10-op or tenant_org_id check"
   );
 
   // 6. Validate zero real secrets across all generated files

@@ -18,7 +18,7 @@ Kết nối **[law.dos.ai](https://law.dos.ai)** (hệ thống trí tuệ pháp 
 | **Claude Desktop** | Cấu hình JSON MCP cục bộ | [`../mcp/configs/claude-desktop.json`](../mcp/configs/claude-desktop.json), [`claude/README.md`](./claude/README.md) |
 | **Claude Code** | `.mcp.json` hoặc `claude mcp add --transport http` | [`../mcp/configs/claude-code.json`](../mcp/configs/claude-code.json), [`claude/README.md`](./claude/README.md) |
 | **ChatGPT Connectors** | Remote MCP trực tiếp (`https://law.dos.ai/mcp`) — không cần mã nguồn GitHub | [`chatgpt/README.md`](./chatgpt/README.md) |
-| **ChatGPT Custom GPT Actions** | OpenAPI 3.1.0 JSON rút gọn 9 thao tác chỉ đọc | [`chatgpt/openapi-custom-gpt.json`](./chatgpt/openapi-custom-gpt.json), [`chatgpt/README.md`](./chatgpt/README.md) |
+| **ChatGPT Custom GPT Actions** | OpenAPI 3.1.0 JSON rút gọn 10 thao tác chỉ đọc | [`chatgpt/openapi-custom-gpt.json`](./chatgpt/openapi-custom-gpt.json), [`chatgpt/README.md`](./chatgpt/README.md) |
 | **OpenAI Codex CLI** | `~/.codex/config.toml` (`bearer_token_env_var`) | [`../mcp/configs/codex-cli.toml`](../mcp/configs/codex-cli.toml) |
 | **Gemini CLI** | `~/.gemini/settings.json` (`httpUrl`) | [`../mcp/configs/gemini-cli.json`](../mcp/configs/gemini-cli.json), [`gemini/README.md`](./gemini/README.md) |
 | **VS Code Copilot** | `.vscode/mcp.json` (`servers` + secret prompt input) | [`../mcp/configs/vscode.json`](../mcp/configs/vscode.json) |

@@ -2,6 +2,7 @@
 # Fully synchronized with packages/luat-contracts (DOS/DOS.AI#9826, c1e46f68),
 # apps/luat-api (DOS/DOS.AI#9860, PR #9987, 9f93ac97), and the commercial
 # law.dos.ai API Gateway proxy (services/api-gateway, DOS/DOS.AI PR #10013).
+# Also synced with packages/luat-contracts (DOS/DOS.AI#10172, #10183).
 # Live gateways also expose GET /openapi.json with host-matched servers: [{ url: "/v1" }].
 openapi: 3.1.0
 info:
@@ -165,6 +166,102 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/GetRecentChangesResponse"
+
+  /laws/catalog:
+    get:
+      operationId: browseCatalog
+      summary: Browse and filter Vietnamese legal documents catalog with domain and doc_type facets
+      description: >-
+        Read-only paginated legal catalog listing supporting filtering by domain,
+        document type (canonical code or snake_case alias), point-in-time effectiveness
+        status, issuer, promulgation year, and deterministic sorting.
+      parameters:
+        - name: domain
+          in: query
+          required: false
+          description: Legal domain slug (e.g., tax, accounting, einvoice, labor, social_insurance, enterprise, contracts, data_privacy, banking, land, commerce, administrative).
+          schema:
+            type: string
+            minLength: 1
+            maxLength: 64
+            pattern: "^[a-z0-9_-]+$"
+        - name: doc_type
+          in: query
+          required: false
+          description: Document type filter (15 canonical codes or 13 snake_case Vietnamese aliases).
+          schema:
+            $ref: "#/components/schemas/CatalogDocTypeInput"
+        - name: as_of_date
+          in: query
+          required: false
+          description: Point-in-time legal date (YYYY-MM-DD) for effectiveness_status evaluation.
+          schema:
+            type: string
+            format: date
+        - name: status
+          in: query
+          required: false
+          description: Effectiveness status filter at as_of_date.
+          schema:
+            type: string
+            enum: [effective, amended, expired, not_yet_effective]
+        - name: issuer
+          in: query
+          required: false
+          description: Issuing authority filter (e.g., Quốc hội, Chính phủ, Bộ Tài chính).
+          schema:
+            type: string
+            minLength: 1
+            maxLength: 120
+        - name: year
+          in: query
+          required: false
+          description: Promulgation year filter (1945..2100).
+          schema:
+            type: integer
+            minimum: 1945
+            maximum: 2100
+        - name: sort
+          in: query
+          required: false
+          description: Sort order (issued_desc, effective_desc, doc_number_asc; default issued_desc).
+          schema:
+            $ref: "#/components/schemas/BrowseCatalogSort"
+        - name: page
+          in: query
+          required: false
+          description: 1-based page number (1..500, default 1).
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 500
+            default: 1
+        - name: limit
+          in: query
+          required: false
+          description: Page size (1..50, default 20).
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 50
+            default: 20
+      responses:
+        "200":
+          description: Paginated catalog items, pagination metadata, and domain/doc_type facets
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/BrowseCatalogResponse"
+        "400":
+          $ref: "#/components/responses/ApiError"
+        "401":
+          $ref: "#/components/responses/ApiError"
+        "402":
+          $ref: "#/components/responses/PaymentRequiredError"
+        "429":
+          $ref: "#/components/responses/RateLimitError"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailableError"
 
   /wiki/topics:
     post:
@@ -511,6 +608,20 @@ components:
           items:
             type: string
 
+    ExcerptHighlight:
+      type: object
+      additionalProperties: false
+      required: [start, end]
+      properties:
+        start:
+          type: integer
+          minimum: 0
+          description: Inclusive character start offset within excerpt.
+        end:
+          type: integer
+          minimum: 1
+          description: Exclusive character end offset within excerpt (must be > start).
+
     EvidenceItem:
       type: object
       required:
@@ -563,6 +674,36 @@ components:
               effective_from:
                 type: string
                 format: date
+        title:
+          type: string
+          minLength: 1
+        doc_type:
+          type: string
+          minLength: 1
+        doc_type_label:
+          type: string
+          minLength: 1
+        issuer:
+          type: string
+          minLength: 1
+        issued_date:
+          type: [string, "null"]
+          format: date
+        effective_date:
+          type: [string, "null"]
+          format: date
+        domains:
+          type: array
+          items:
+            type: string
+            minLength: 1
+        breadcrumb:
+          type: string
+          minLength: 1
+        highlights:
+          type: array
+          items:
+            $ref: "#/components/schemas/ExcerptHighlight"
 
     WikiContextItem:
       type: object
@@ -879,6 +1020,151 @@ components:
                 type: array
                 items:
                   type: string
+
+    CatalogDocTypeInput:
+      type: string
+      description: Canonical LegalDocType code or snake_case Vietnamese alias accepted by GET /v1/laws/catalog.
+      enum:
+        - hp
+        - bl
+        - luat
+        - nq
+        - pl
+        - l
+        - nd
+        - qd
+        - tt
+        - ttlt
+        - ct
+        - vbhn
+        - cv
+        - tb
+        - khac
+        - hien_phap
+        - bo_luat
+        - nghi_quyet
+        - phap_lenh
+        - lenh
+        - nghi_dinh
+        - quyet_dinh
+        - thong_tu
+        - thong_tu_lien_tich
+        - chi_thi
+        - van_ban_hop_nhat
+        - cong_van
+        - thong_bao
+
+    BrowseCatalogSort:
+      type: string
+      enum: [issued_desc, effective_desc, doc_number_asc]
+      default: issued_desc
+
+    CatalogFacetBucket:
+      type: object
+      required: [key, label, count]
+      properties:
+        key:
+          type: string
+        label:
+          type: string
+        count:
+          type: integer
+          minimum: 0
+
+    CatalogPagination:
+      type: object
+      required: [page, limit, total_items, total_pages]
+      properties:
+        page:
+          type: integer
+          minimum: 1
+        limit:
+          type: integer
+          minimum: 1
+        total_items:
+          type: integer
+          minimum: 0
+        total_pages:
+          type: integer
+          minimum: 0
+
+    BrowseCatalogItem:
+      type: object
+      required:
+        - doc_uri
+        - doc_number
+        - title
+        - doc_type
+        - doc_type_label
+        - issuer
+        - issued_date
+        - effective_date
+        - domains
+        - effectiveness_status
+        - official_url
+        - quality_tier
+      properties:
+        doc_uri:
+          type: string
+        doc_number:
+          type: string
+        title:
+          type: string
+        doc_type:
+          type: string
+          enum: [hp, bl, luat, nq, pl, l, nd, qd, tt, ttlt, ct, vbhn, cv, tb, khac]
+        doc_type_label:
+          type: string
+        issuer:
+          type: string
+        issued_date:
+          type: [string, "null"]
+          format: date
+        effective_date:
+          type: [string, "null"]
+          format: date
+        domains:
+          type: array
+          items:
+            type: string
+        effectiveness_status:
+          type: string
+          enum: [effective, amended, expired, not_yet_effective]
+        official_url:
+          type: [string, "null"]
+          format: uri
+        quality_tier:
+          type: string
+          enum: [bronze, silver, gold]
+
+    BrowseCatalogResponse:
+      type: object
+      required: [items, pagination, facets, as_of_date]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/BrowseCatalogItem"
+        pagination:
+          $ref: "#/components/schemas/CatalogPagination"
+        facets:
+          type: object
+          required: [total_documents, counts_by_domain, counts_by_doc_type]
+          properties:
+            total_documents:
+              type: integer
+              minimum: 0
+            counts_by_domain:
+              type: array
+              items:
+                $ref: "#/components/schemas/CatalogFacetBucket"
+            counts_by_doc_type:
+              type: array
+              items:
+                $ref: "#/components/schemas/CatalogFacetBucket"
+        as_of_date:
+          type: string
+          format: date
 
     GetWikiTopicRequest:
       type: object

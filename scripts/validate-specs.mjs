@@ -2,6 +2,7 @@
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { extname, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { parseSimpleYaml } from "./build-docs-site.mjs";
 
 const ROOT = resolve(fileURLToPath(new URL("..", import.meta.url)));
 
@@ -51,6 +52,224 @@ assert(
   Array.isArray(evidenceSchema.$defs?.LawErrorCode?.enum) &&
     evidenceSchema.$defs.LawErrorCode.enum.length === 12,
   "specs/evidence-pack.schema.json must define all 12 LawErrorCode values"
+);
+
+const highlightDef = evidenceSchema.$defs?.ExcerptHighlight;
+assert(
+  highlightDef &&
+    highlightDef.type === "object" &&
+    highlightDef.additionalProperties === false &&
+    Array.isArray(highlightDef.required) &&
+    highlightDef.required.includes("start") &&
+    highlightDef.required.includes("end") &&
+    highlightDef.properties?.start?.type === "integer" &&
+    highlightDef.properties?.start?.minimum === 0 &&
+    highlightDef.properties?.end?.type === "integer" &&
+    highlightDef.properties?.end?.minimum === 1,
+  "specs/evidence-pack.schema.json must define ExcerptHighlight (start int >= 0, end int >= 1, additionalProperties: false)"
+);
+
+const evidenceItemDef = evidenceSchema.$defs?.EvidenceItem;
+const optionalEvidenceFields = [
+  "title",
+  "doc_type",
+  "doc_type_label",
+  "issuer",
+  "issued_date",
+  "effective_date",
+  "domains",
+  "breadcrumb",
+  "highlights",
+];
+for (const optField of optionalEvidenceFields) {
+  assert(
+    optField in (evidenceItemDef?.properties ?? {}),
+    `specs/evidence-pack.schema.json EvidenceItem missing optional property: ${optField}`
+  );
+  assert(
+    !(evidenceItemDef?.required ?? []).includes(optField),
+    `specs/evidence-pack.schema.json EvidenceItem must keep ${optField} optional`
+  );
+}
+assert(
+  evidenceItemDef?.properties?.highlights?.items?.$ref === "#/$defs/ExcerptHighlight",
+  "specs/evidence-pack.schema.json EvidenceItem.highlights must reference #/$defs/ExcerptHighlight"
+);
+
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const ISO_DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
+const CANONICAL_URI_RE = new RegExp(evidenceSchema.$defs.CanonicalUri.pattern);
+
+function validateAgainstEvidenceSchema(value, schemaNode, rootSchema, path = "$") {
+  const errs = [];
+  if (!schemaNode || typeof schemaNode !== "object") return errs;
+
+  if (schemaNode.$ref) {
+    const prefix = "#/$defs/";
+    if (!schemaNode.$ref.startsWith(prefix)) {
+      errs.push(`${path}: unsupported $ref ${schemaNode.$ref}`);
+      return errs;
+    }
+    const defName = schemaNode.$ref.slice(prefix.length);
+    const target = rootSchema.$defs?.[defName];
+    if (!target) {
+      errs.push(`${path}: unresolved $ref ${schemaNode.$ref}`);
+      return errs;
+    }
+    return validateAgainstEvidenceSchema(value, target, rootSchema, path);
+  }
+
+  if (schemaNode.type !== undefined) {
+    const allowedTypes = Array.isArray(schemaNode.type)
+      ? schemaNode.type
+      : [schemaNode.type];
+    const actualType =
+      value === null
+        ? "null"
+        : Array.isArray(value)
+          ? "array"
+          : typeof value === "number" && Number.isInteger(value)
+            ? "integer"
+            : typeof value;
+    const matchesType =
+      allowedTypes.includes(actualType) ||
+      (actualType === "integer" && allowedTypes.includes("number"));
+    if (!matchesType) {
+      errs.push(`${path}: expected type ${allowedTypes.join("|")}, got ${actualType}`);
+      return errs;
+    }
+  }
+
+  if (value === null) return errs;
+
+  if (schemaNode.enum && !schemaNode.enum.includes(value)) {
+    errs.push(`${path}: value ${JSON.stringify(value)} not in enum`);
+  }
+
+  if (typeof value === "string") {
+    if (schemaNode.minLength !== undefined && value.length < schemaNode.minLength) {
+      errs.push(`${path}: string shorter than minLength ${schemaNode.minLength}`);
+    }
+    if (schemaNode.maxLength !== undefined && value.length > schemaNode.maxLength) {
+      errs.push(`${path}: string longer than maxLength ${schemaNode.maxLength}`);
+    }
+    if (schemaNode.pattern && !new RegExp(schemaNode.pattern).test(value)) {
+      errs.push(`${path}: string does not match pattern ${schemaNode.pattern}`);
+    }
+    if (schemaNode.format === "date" && !ISO_DATE_RE.test(value)) {
+      errs.push(`${path}: invalid date format ${value}`);
+    }
+    if (schemaNode.format === "uuid" && !UUID_RE.test(value)) {
+      errs.push(`${path}: invalid uuid format ${value}`);
+    }
+    if (schemaNode.format === "uri" && !/^https?:\/\/.+/.test(value)) {
+      errs.push(`${path}: invalid uri format ${value}`);
+    }
+  }
+
+  if (typeof value === "number") {
+    if (schemaNode.minimum !== undefined && value < schemaNode.minimum) {
+      errs.push(`${path}: ${value} < minimum ${schemaNode.minimum}`);
+    }
+    if (schemaNode.maximum !== undefined && value > schemaNode.maximum) {
+      errs.push(`${path}: ${value} > maximum ${schemaNode.maximum}`);
+    }
+  }
+
+  if (Array.isArray(value)) {
+    if (schemaNode.minItems !== undefined && value.length < schemaNode.minItems) {
+      errs.push(`${path}: array length ${value.length} < minItems ${schemaNode.minItems}`);
+    }
+    if (schemaNode.maxItems !== undefined && value.length > schemaNode.maxItems) {
+      errs.push(`${path}: array length ${value.length} > maxItems ${schemaNode.maxItems}`);
+    }
+    if (Array.isArray(schemaNode.prefixItems)) {
+      schemaNode.prefixItems.forEach((subSchema, idx) => {
+        if (idx < value.length) {
+          errs.push(
+            ...validateAgainstEvidenceSchema(
+              value[idx],
+              subSchema,
+              rootSchema,
+              `${path}[${idx}]`
+            )
+          );
+        }
+      });
+    } else if (schemaNode.items) {
+      value.forEach((item, idx) => {
+        errs.push(
+          ...validateAgainstEvidenceSchema(
+            item,
+            schemaNode.items,
+            rootSchema,
+            `${path}[${idx}]`
+          )
+        );
+      });
+    }
+  } else if (typeof value === "object") {
+    for (const reqKey of schemaNode.required ?? []) {
+      if (!(reqKey in value)) {
+        errs.push(`${path}: missing required key ${reqKey}`);
+      }
+    }
+    const props = schemaNode.properties ?? {};
+    for (const [k, v] of Object.entries(value)) {
+      if (k in props) {
+        errs.push(
+          ...validateAgainstEvidenceSchema(v, props[k], rootSchema, `${path}.${k}`)
+        );
+      } else if (schemaNode.additionalProperties === false) {
+        errs.push(`${path}: unexpected additional property ${k}`);
+      }
+    }
+  }
+  return errs;
+}
+
+const minimalEvidencePack = readJson("tests/conformance/fixtures/evidence-pack.valid.json");
+const minimalErrors = validateAgainstEvidenceSchema(
+  minimalEvidencePack,
+  evidenceSchema,
+  evidenceSchema
+);
+assert(
+  minimalErrors.length === 0,
+  `Minimal EvidencePack fixture failed schema check: ${minimalErrors.join("; ")}`
+);
+
+const enrichedEvidencePack = readJson(
+  "tests/conformance/fixtures/evidence-pack.enriched.valid.json"
+);
+const enrichedErrors = validateAgainstEvidenceSchema(
+  enrichedEvidencePack,
+  evidenceSchema,
+  evidenceSchema
+);
+assert(
+  enrichedErrors.length === 0,
+  `Enriched EvidencePack fixture failed schema check: ${enrichedErrors.join("; ")}`
+);
+
+// Negative checks for EvidenceItem & ExcerptHighlight
+const badHighlight = structuredClone(enrichedEvidencePack);
+badHighlight.evidence[0].highlights = [{ start: -1, end: 0 }];
+assert(
+  validateAgainstEvidenceSchema(badHighlight, evidenceSchema, evidenceSchema).length >= 2,
+  "specs/evidence-pack.schema.json must reject negative start and end < 1 on ExcerptHighlight"
+);
+
+const badExtraField = structuredClone(minimalEvidencePack);
+badExtraField.evidence[0].unexpected_field = true;
+assert(
+  validateAgainstEvidenceSchema(badExtraField, evidenceSchema, evidenceSchema).length > 0,
+  "specs/evidence-pack.schema.json must reject unknown fields on EvidenceItem"
+);
+
+assert(
+  CANONICAL_URI_RE.test(enrichedEvidencePack.evidence[0].node_uri),
+  "Enriched EvidencePack fixture node_uri must satisfy CanonicalUri"
 );
 
 // 2. Validate specs/webhook-events.schema.json (flat discriminated union)
@@ -217,6 +436,7 @@ const expectedGptOps = [
   "compareVersions",
   "getRelatedLaws",
   "getRecentChanges",
+  "browseCatalog",
   "getWikiTopic",
   "verifyCitation",
 ];
@@ -230,6 +450,32 @@ assert(
 assert(
   !customGptRaw.includes("tenant_org_id"),
   "connectors/chatgpt/openapi-custom-gpt.json must never expose tenant_org_id"
+);
+assert(
+  !customGptRaw.includes("additionalProperties"),
+  "connectors/chatgpt/openapi-custom-gpt.json must omit additionalProperties for ChatGPT Actions compatibility"
+);
+const customGptCatalogOp = customGpt.paths?.["/laws/catalog"]?.get;
+const expectedCatalogParams = [
+  "domain",
+  "doc_type",
+  "as_of_date",
+  "status",
+  "issuer",
+  "year",
+  "sort",
+  "page",
+  "limit",
+];
+assert(
+  customGptCatalogOp?.operationId === "browseCatalog" &&
+    customGptCatalogOp?.["x-openai-isConsequential"] === false,
+  "connectors/chatgpt/openapi-custom-gpt.json /laws/catalog GET must be read-only browseCatalog"
+);
+assert(
+  JSON.stringify((customGptCatalogOp?.parameters ?? []).map((p) => p.name)) ===
+    JSON.stringify(expectedCatalogParams),
+  "connectors/chatgpt/openapi-custom-gpt.json /laws/catalog missing expected 9 query parameters"
 );
 
 // 6. Validate docs/openapi-v1.yaml canonical structure
@@ -254,6 +500,7 @@ const expectedPaths = [
   "/laws/compare:",
   "/laws/related:",
   "/laws/recent-changes:",
+  "/laws/catalog:",
   "/wiki/topics:",
   "/wiki/topics/{slug}:",
   "/citations/verify:",
@@ -266,6 +513,62 @@ const expectedPaths = [
 ];
 for (const p of expectedPaths) {
   assert(openapi.includes(p), `docs/openapi-v1.yaml missing path ${p}`);
+}
+
+const parsedOpenApi = parseSimpleYaml(openapi);
+const openApiCatalogOp = parsedOpenApi?.paths?.["/laws/catalog"]?.get;
+assert(
+  openApiCatalogOp?.operationId === "browseCatalog",
+  "docs/openapi-v1.yaml /laws/catalog GET must have operationId browseCatalog"
+);
+assert(
+  JSON.stringify((openApiCatalogOp?.parameters ?? []).map((p) => p.name)) ===
+    JSON.stringify(expectedCatalogParams) &&
+    (openApiCatalogOp?.parameters ?? []).every(
+      (p) => p.in === "query" && p.required === false
+    ),
+  "docs/openapi-v1.yaml /laws/catalog GET must define all 9 optional query parameters"
+);
+for (const statusCode of ["200", "400", "401", "402", "429", "503"]) {
+  assert(
+    Boolean(openApiCatalogOp?.responses?.[statusCode]),
+    `docs/openapi-v1.yaml /laws/catalog GET missing response ${statusCode}`
+  );
+}
+const oaSchemas = parsedOpenApi?.components?.schemas ?? {};
+for (const schemaName of [
+  "ExcerptHighlight",
+  "CatalogDocTypeInput",
+  "BrowseCatalogSort",
+  "CatalogFacetBucket",
+  "CatalogPagination",
+  "BrowseCatalogItem",
+  "BrowseCatalogResponse",
+]) {
+  assert(
+    Boolean(oaSchemas[schemaName]),
+    `docs/openapi-v1.yaml missing component schema ${schemaName}`
+  );
+}
+assert(
+  Array.isArray(oaSchemas.CatalogDocTypeInput?.enum) &&
+    oaSchemas.CatalogDocTypeInput.enum.length === 28,
+  "docs/openapi-v1.yaml CatalogDocTypeInput must list all 28 canonical + alias doc_type values"
+);
+assert(
+  JSON.stringify(oaSchemas.BrowseCatalogSort?.enum) ===
+    JSON.stringify(["issued_desc", "effective_desc", "doc_number_asc"]),
+  "docs/openapi-v1.yaml BrowseCatalogSort enum mismatch"
+);
+for (const optField of optionalEvidenceFields) {
+  assert(
+    optField in (oaSchemas.EvidenceItem?.properties ?? {}),
+    `docs/openapi-v1.yaml EvidenceItem missing optional property ${optField}`
+  );
+  assert(
+    !(oaSchemas.EvidenceItem?.required ?? []).includes(optField),
+    `docs/openapi-v1.yaml EvidenceItem must keep ${optField} optional`
+  );
 }
 
 // 7. Repository Boundary & Hygiene Guard (Closed Core + Open Ecosystem)

@@ -1,0 +1,59 @@
+{
+  "query_as_of_date": "2025-12-31",
+  "answer_mode": "knowledge",
+  "confidence": "high",
+  "evidence": [
+    {
+      "node_uri": "vn/nd/2020/123-nd-cp/art-10/cl-2",
+      "version_id": "01950000-0000-7000-8000-000000000001",
+      "doc_number": "123/2020/ND-CP",
+      "quality_tier": "gold",
+      "effectiveness_at_date": "effective",
+      "valid_range": ["2022-07-01", "2026-07-01"],
+      "excerpt": "Ký hiệu mẫu số hóa đơn, ký hiệu hóa đơn, số hóa đơn theo quy định tại Điều 10.",
+      "official_url": "https://vanban.chinhphu.vn/default.aspx?pageid=27160&docid=201371",
+      "related_modifications": [
+        {
+          "relation_type": "replaced_by",
+          "target_doc": "254/2026/ND-CP",
+          "target_uri": "vn/nd/2026/254-nd-cp",
+          "effective_from": "2026-07-01"
+        }
+      ],
+      "title": "Nghị định quy định về hóa đơn, chứng từ",
+      "doc_type": "nd",
+      "doc_type_label": "Nghị định",
+      "issuer": "Chính phủ",
+      "issued_date": "2020-10-19",
+      "effective_date": "2022-07-01",
+      "domains": ["tax", "einvoice"],
+      "breadcrumb": "Chương II > Mục 1 > Điều 10 > Khoản 2",
+      "highlights": [
+        { "start": 0, "end": 23 },
+        { "start": 71, "end": 78 }
+      ]
+    },
+    {
+      "node_uri": "vn/tt/2021/78-2021-tt-btc/art-8",
+      "version_id": "01950000-0000-7000-8000-000000000002",
+      "doc_number": "78/2021/TT-BTC",
+      "quality_tier": "gold",
+      "effectiveness_at_date": "effective",
+      "valid_range": ["2022-07-01", null],
+      "excerpt": "Hóa đơn điện tử khởi tạo từ máy tính tiền có kết nối chuyển dữ liệu điện tử với cơ quan thuế.",
+      "official_url": "https://vbpl.vn/TW/Pages/vbpq-toanvan.aspx?ItemID=150356",
+      "related_modifications": [],
+      "title": "Thông tư hướng dẫn thực hiện một số điều của Luật Quản lý thuế và Nghị định 123/2020/NĐ-CP",
+      "doc_type": "tt",
+      "doc_type_label": "Thông tư",
+      "issuer": "Bộ Tài chính",
+      "issued_date": null,
+      "effective_date": null,
+      "domains": ["tax", "einvoice"],
+      "breadcrumb": "Chương II > Điều 8",
+      "highlights": []
+    }
+  ],
+  "wiki_context": [],
+  "warnings": []
+}
