@@ -1,4 +1,4 @@
-# `@dos/law-sdk` (TypeScript)
+# `@dos.ai/law-sdk` (TypeScript)
 
 Thin, zero-runtime-dependency TypeScript SDK (`Apache-2.0`) for **[law.dos.ai](https://law.dos.ai)**:
 
@@ -14,7 +14,7 @@ import {
   DosLawClient,
   DosLawMcpClient,
   assertValidWebhookSignature,
-} from "@dos/law-sdk";
+} from "@dos.ai/law-sdk";
 
 const client = new DosLawClient({ apiKey: process.env.DOS_API_KEY! });
 const pack = await client.searchLaws({
@@ -49,7 +49,7 @@ import {
   toAnthropicTools,
   toGeminiTools,
   toOpenAiTools,
-} from "@dos/law-sdk";
+} from "@dos.ai/law-sdk";
 
 const law = new DosLawClient({ apiKey: process.env.DOS_API_KEY!, maxRetries: 2 });
 const openAiTools = toOpenAiTools({ includePaid: false }); // 9 Free-tier tools
@@ -60,7 +60,7 @@ const runTool = createLawToolExecutor(law, { includePaid: false });
 
 ## Developer CLI (`dos-law-check`)
 
-`@dos/law-sdk` ships a zero-dependency CLI to run all-in-one diagnostics (`doctor`), generate MCP client configs (`init`), verify REST & MCP connectivity, inspect Canonical URIs, and test local HMAC-SHA256 webhook receivers (secrets are always read from env vars or secret prompts and are never printed):
+`@dos.ai/law-sdk` ships a zero-dependency CLI to run all-in-one diagnostics (`doctor`), generate MCP client configs (`init`), verify REST & MCP connectivity, inspect Canonical URIs, and test local HMAC-SHA256 webhook receivers (secrets are always read from env vars or secret prompts and are never printed):
 
 ```bash
 # Run all-in-one diagnostics (anonymous mode skips key-gated checks; pass --portal-url or --check-portal for portal reachability)
@@ -97,7 +97,7 @@ For legacy MCP clients that only support local `stdio` transport (without Stream
   "mcpServers": {
     "dos-law": {
       "command": "npx",
-      "args": ["-y", "--package", "@dos/law-sdk", "dos-law-check", "mcp-proxy"],
+      "args": ["-y", "--package", "@dos.ai/law-sdk", "dos-law-check", "mcp-proxy"],
       "env": {
         "DOS_API_KEY": "${DOS_API_KEY}"
       }

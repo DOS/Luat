@@ -19,7 +19,7 @@ jobs:
       - run: node scripts/build-docs-site.mjs --check
 
   typescript-sdk:
-    name: TypeScript SDK (@dos/law-sdk)
+    name: TypeScript SDK (@dos.ai/law-sdk)
     runs-on: ubuntu-latest
     defaults:
       run:

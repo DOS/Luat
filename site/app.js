@@ -90,7 +90,7 @@
       filterMethodAll: "Mọi Method",
       quickstartTitle: "4. Bắt đầu nhanh, SDK, CLI (dos-law-check) & Mã lỗi chuẩn",
       quickstartLead:
-        "Cả TypeScript SDK (@dos/law-sdk) và Python SDK (dos-law-sdk) đều không có phụ thuộc runtime bên thứ ba, hỗ trợ REST v1, MCP 2025-03-26, retry 429/503 và xác thực webhook HMAC-SHA256.",
+        "Cả TypeScript SDK (@dos.ai/law-sdk) và Python SDK (dos-law-sdk) đều không có phụ thuộc runtime bên thứ ba, hỗ trợ REST v1, MCP 2025-03-26, retry 429/503 và xác thực webhook HMAC-SHA256.",
       errorsTitle: "12 mã lỗi chuẩn (LawErrorCode) & xử lý HTTP Gateway",
       errorsLead:
         "Khi gặp 402 Payment Required, 429 Too Many Requests hoặc 503 Service Unavailable, luôn kiểm tra header Retry-After và lưu lại X-Request-Id để đối chiếu.",
@@ -177,7 +177,7 @@
       colLayer: "Thành phần",
       colRepo: "Nơi lưu trữ / Vận hành",
       colLicense: "Giấy phép & Quyền truy cập",
-      rowSdkTitle: "SDK TypeScript (@dos/law-sdk), Python (dos-law-sdk) & CLI dos-law-check",
+      rowSdkTitle: "SDK TypeScript (@dos.ai/law-sdk), Python (dos-law-sdk) & CLI dos-law-check",
       rowSdkLicense: "Apache-2.0 · Công khai trên GitHub",
       rowMcpTitle: "Manifest 11 công cụ MCP, 8 cấu hình CLI/IDE & Custom GPT OpenAPI",
       rowMcpLicense: "Apache-2.0 · Công khai trên GitHub",
@@ -303,7 +303,7 @@
       filterMethodAll: "All Methods",
       quickstartTitle: "4. Quickstart, SDKs, CLI (dos-law-check) & Error Codes",
       quickstartLead:
-        "Both @dos/law-sdk (TypeScript) and dos-law-sdk (Python) ship with zero runtime dependencies, automatic 429/503 retries, MCP 2025-03-26, and HMAC-SHA256 webhook verification.",
+        "Both @dos.ai/law-sdk (TypeScript) and dos-law-sdk (Python) ship with zero runtime dependencies, automatic 429/503 retries, MCP 2025-03-26, and HMAC-SHA256 webhook verification.",
       errorsTitle: "12 Canonical LawErrorCode Values & Gateway Handling",
       errorsLead:
         "On 402 Payment Required, 429 Too Many Requests, or 503 Service Unavailable, inspect Retry-After and record X-Request-Id for support diagnostics.",
@@ -390,7 +390,7 @@
       colLayer: "Layer",
       colRepo: "Repository / Runtime",
       colLicense: "License & Access",
-      rowSdkTitle: "TypeScript (@dos/law-sdk), Python (dos-law-sdk) SDKs & dos-law-check CLI",
+      rowSdkTitle: "TypeScript (@dos.ai/law-sdk), Python (dos-law-sdk) SDKs & dos-law-check CLI",
       rowSdkLicense: "Apache-2.0 · Public on GitHub",
       rowMcpTitle: "11-Tool MCP Manifest, 8 CLI/IDE Configs & Custom GPT OpenAPI",
       rowMcpLicense: "Apache-2.0 · Public on GitHub",
@@ -1190,11 +1190,11 @@
       },
       {
         key: "ts",
-        label: `TypeScript (${DATA.meta?.tsSdk?.name ?? "@dos/law-sdk"})`,
+        label: `TypeScript (${DATA.meta?.tsSdk?.name ?? "@dos.ai/law-sdk"})`,
         code: [
-          "npm install @dos/law-sdk",
+          "npm install @dos.ai/law-sdk",
           "",
-          'import { DosLawClient, DosLawMcpClient } from "@dos/law-sdk";',
+          'import { DosLawClient, DosLawMcpClient } from "@dos.ai/law-sdk";',
           "",
           "const rest = new DosLawClient({ apiKey: process.env.DOS_API_KEY! });",
           "const pack = await rest.searchLaws({",
@@ -1232,23 +1232,23 @@
         label: "CLI (dos-law-check)",
         code: [
           "# Kiểm tra REST v1 & OpenAPI / Verify REST v1 & OpenAPI",
-          'DOS_API_KEY="dos_sk_..." npx --package @dos/law-sdk dos-law-check rest-check',
+          'DOS_API_KEY="dos_sk_..." npx --package @dos.ai/law-sdk dos-law-check rest-check',
           "",
           "# Kiểm tra bắt tay MCP 2025-03-26 & 11 công cụ / Verify MCP handshake",
-          'DOS_API_KEY="dos_sk_..." npx --package @dos/law-sdk dos-law-check mcp-check',
+          'DOS_API_KEY="dos_sk_..." npx --package @dos.ai/law-sdk dos-law-check mcp-check',
           "",
           "# Sinh hoặc gộp cấu hình cục bộ / Init or merge local config",
-          "npx --package @dos/law-sdk dos-law-check init cursor --write .cursor/mcp.json",
+          "npx --package @dos.ai/law-sdk dos-law-check init cursor --write .cursor/mcp.json",
           "",
           "# Kiểm tra cú pháp Canonical URI / Validate Canonical URI",
-          'npx --package @dos/law-sdk dos-law-check uri-check "vn/nd/2020/123-nd-cp/art-10/cl-2"',
+          'npx --package @dos.ai/law-sdk dos-law-check uri-check "vn/nd/2020/123-nd-cp/art-10/cl-2"',
         ].join("\n"),
       },
       {
         key: "webhook",
         label: "HMAC-SHA256 Webhooks",
         code: [
-          'import { assertValidWebhookSignature } from "@dos/law-sdk";',
+          'import { assertValidWebhookSignature } from "@dos.ai/law-sdk";',
           "",
           "// Verify X-DOS-Legal-Timestamp (±5m window), X-DOS-Legal-Delivery-Id, X-DOS-Legal-Signature",
           "const verified = assertValidWebhookSignature({",
@@ -1586,7 +1586,7 @@
 
     const typescript = isDoc
       ? [
-          'import { DosLawClient, parseCanonicalUri } from "@dos/law-sdk";',
+          'import { DosLawClient, parseCanonicalUri } from "@dos.ai/law-sdk";',
           "",
           `const parsed = parseCanonicalUri(${JSON.stringify(targetUri)});`,
           "const client = new DosLawClient({ apiKey: process.env.DOS_API_KEY! });",
@@ -1594,7 +1594,7 @@
           "console.log(parsed?.docType, res.consolidation_type);",
         ].join("\n")
       : [
-          'import { DosLawClient, parseCanonicalUri } from "@dos/law-sdk";',
+          'import { DosLawClient, parseCanonicalUri } from "@dos.ai/law-sdk";',
           "",
           `const parsed = parseCanonicalUri(${JSON.stringify(targetUri)});`,
           "const client = new DosLawClient({ apiKey: process.env.DOS_API_KEY! });",
@@ -1622,7 +1622,7 @@
           'print(parsed.node_type, res["breadcrumbs"])',
         ].join("\n");
 
-    const cli = `npx --package @dos/law-sdk dos-law-check uri-check ${JSON.stringify(targetUri)}`;
+    const cli = `npx --package @dos.ai/law-sdk dos-law-check uri-check ${JSON.stringify(targetUri)}`;
     return { curl, typescript, python, cli };
   }
 

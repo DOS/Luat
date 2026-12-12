@@ -95,7 +95,7 @@ function extractTextContent(content: OpenAiMessage["content"]): string {
 }
 
 /**
- * Runs a plain-fetch OpenAI Chat Completions tool-calling loop backed by `@dos/law-sdk`.
+ * Runs a plain-fetch OpenAI Chat Completions tool-calling loop backed by `@dos.ai/law-sdk`.
  */
 export async function runOpenAiLawAgent(
   options: OpenAiAgentOptions

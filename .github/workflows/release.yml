@@ -30,7 +30,7 @@ jobs:
           node scripts/render-scoreboard.mjs --check
           node scripts/build-docs-site.mjs --check
 
-      - name: Build, test & pack TypeScript SDK (@dos/law-sdk)
+      - name: Build, test & pack TypeScript SDK (@dos.ai/law-sdk)
         working-directory: sdks/typescript
         run: |
           mkdir -p ../../release-artifacts/npm
@@ -82,7 +82,7 @@ jobs:
             --generate-notes
 
   publish-npm:
-    name: Publish @dos/law-sdk to npm (OIDC, opt-in)
+    name: Publish @dos.ai/law-sdk to npm (OIDC, opt-in)
     needs: verify-and-build
     if: vars.ENABLE_REGISTRY_PUBLISH == 'true'
     runs-on: ubuntu-latest
@@ -97,7 +97,6 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: "24"
-          registry-url: "https://registry.npmjs.org"
       - name: Ensure npm >= 11.5.1 for OIDC Trusted Publishing
         run: |
           is_npm_oidc_ready() {
@@ -119,7 +118,10 @@ jobs:
             echo "npm >= 11.5.1 is required for OIDC Trusted Publishing (got ${npm_ver})" >&2
             exit 1
           fi
-      - working-directory: sdks/typescript
+      - name: Publish @dos.ai/law-sdk via npm OIDC Trusted Publishing
+        working-directory: sdks/typescript
+        env:
+          NODE_AUTH_TOKEN: ""
         run: |
           pnpm install --frozen-lockfile
           pnpm run build

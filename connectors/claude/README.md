@@ -30,12 +30,12 @@ Copy [`../../mcp/configs/claude-desktop.json`](../../mcp/configs/claude-desktop.
 
 ---
 
-## 4. Anthropic Claude API (`@dos/law-sdk` & `dos-law-sdk`)
+## 4. Anthropic Claude API (`@dos.ai/law-sdk` & `dos-law-sdk`)
 
 Use the zero-dependency `toAnthropicTools` / `to_anthropic_tools` helper to expose all 11 canonical tools (or the 9 Free-tier read-only tools):
 
 ```ts
-import { DosLawClient, createLawToolExecutor, toAnthropicTools } from "@dos/law-sdk";
+import { DosLawClient, createLawToolExecutor, toAnthropicTools } from "@dos.ai/law-sdk";
 
 const law = new DosLawClient({ apiKey: process.env.DOS_API_KEY! });
 const tools = toAnthropicTools({ includePaid: false });
