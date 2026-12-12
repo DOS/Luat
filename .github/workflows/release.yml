@@ -24,8 +24,11 @@ jobs:
         with:
           python-version: "3.12"
 
-      - name: Validate specs & Closed-Core boundary
-        run: node scripts/validate-specs.mjs
+      - name: Validate specs, scoreboard, docs site & Closed-Core boundary
+        run: |
+          node scripts/validate-specs.mjs
+          node scripts/render-scoreboard.mjs --check
+          node scripts/build-docs-site.mjs --check
 
       - name: Build, test & pack TypeScript SDK (@dos/law-sdk)
         working-directory: sdks/typescript
@@ -93,8 +96,29 @@ jobs:
           version: 10
       - uses: actions/setup-node@v4
         with:
-          node-version: 22
+          node-version: "24"
           registry-url: "https://registry.npmjs.org"
+      - name: Ensure npm >= 11.5.1 for OIDC Trusted Publishing
+        run: |
+          is_npm_oidc_ready() {
+            node -e '
+              const [maj, min, pat] = process.argv[1].split("-")[0].split(".").map(Number);
+              const ok = maj > 11 || (maj === 11 && (min > 5 || (min === 5 && pat >= 1)));
+              process.exit(ok ? 0 : 1);
+            ' "$1"
+          }
+          npm_ver="$(npm --version)"
+          echo "Detected npm ${npm_ver}"
+          if ! is_npm_oidc_ready "${npm_ver}"; then
+            echo "Upgrading npm to >= 11.5.1 for OIDC Trusted Publishing..."
+            NPM_CONFIG_USERCONFIG=/dev/null npm install -g "npm@^11.5.1"
+            npm_ver="$(npm --version)"
+          fi
+          echo "Using npm ${npm_ver}"
+          if ! is_npm_oidc_ready "${npm_ver}"; then
+            echo "npm >= 11.5.1 is required for OIDC Trusted Publishing (got ${npm_ver})" >&2
+            exit 1
+          fi
       - working-directory: sdks/typescript
         run: |
           pnpm install --frozen-lockfile
