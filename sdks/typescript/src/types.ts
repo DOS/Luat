@@ -102,6 +102,11 @@ export interface RelatedModification {
   effective_from: string;
 }
 
+export interface ExcerptHighlight {
+  start: number;
+  end: number;
+}
+
 export interface EvidenceItem {
   node_uri: string;
   version_id: string;
@@ -112,6 +117,15 @@ export interface EvidenceItem {
   excerpt: string;
   official_url: string;
   related_modifications: RelatedModification[];
+  title?: string;
+  doc_type?: string;
+  doc_type_label?: string;
+  issuer?: string;
+  issued_date?: string | null;
+  effective_date?: string | null;
+  domains?: string[];
+  breadcrumb?: string;
+  highlights?: ExcerptHighlight[];
 }
 
 export interface WikiContextItem {
@@ -267,6 +281,78 @@ export interface GetRecentChangesResponse {
     preliminary: boolean;
     domains: string[];
   }>;
+}
+
+export type BrowseCatalogSort =
+  | "issued_desc"
+  | "effective_desc"
+  | "doc_number_asc";
+
+export type CatalogDocTypeInput =
+  | LegalDocType
+  | "hien_phap"
+  | "bo_luat"
+  | "nghi_quyet"
+  | "phap_lenh"
+  | "lenh"
+  | "nghi_dinh"
+  | "quyet_dinh"
+  | "thong_tu"
+  | "thong_tu_lien_tich"
+  | "chi_thi"
+  | "van_ban_hop_nhat"
+  | "cong_van"
+  | "thong_bao";
+
+export interface BrowseCatalogInput {
+  domain?: string;
+  doc_type?: CatalogDocTypeInput;
+  as_of_date?: string;
+  status?: EffectivenessStatus;
+  issuer?: string;
+  year?: number;
+  sort?: BrowseCatalogSort;
+  page?: number;
+  limit?: number;
+}
+
+export interface CatalogFacetBucket {
+  key: string;
+  label: string;
+  count: number;
+}
+
+export interface CatalogPagination {
+  page: number;
+  limit: number;
+  total_items: number;
+  total_pages: number;
+}
+
+export interface BrowseCatalogItem {
+  doc_uri: string;
+  doc_number: string;
+  title: string;
+  doc_type: LegalDocType;
+  doc_type_label: string;
+  issuer: string;
+  issued_date: string | null;
+  effective_date: string | null;
+  domains: string[];
+  effectiveness_status: EffectivenessStatus;
+  official_url: string | null;
+  quality_tier: QualityTier;
+}
+
+export interface BrowseCatalogOutput {
+  items: BrowseCatalogItem[];
+  pagination: CatalogPagination;
+  facets: {
+    total_documents: number;
+    counts_by_domain: CatalogFacetBucket[];
+    counts_by_doc_type: CatalogFacetBucket[];
+  };
+  as_of_date: string;
 }
 
 export interface GetWikiTopicParams {

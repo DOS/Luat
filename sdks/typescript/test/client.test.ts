@@ -1,6 +1,19 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { DosLawApiError, DosLawClient } from "../src/client.js";
+import {
+  DosLawApiError,
+  DosLawClient,
+  type BrowseCatalogInput,
+  type BrowseCatalogItem,
+  type BrowseCatalogOutput,
+  type BrowseCatalogSort,
+  type CatalogDocTypeInput,
+  type CatalogFacetBucket,
+  type CatalogPagination,
+  type EvidenceItem,
+  type EvidencePack,
+  type ExcerptHighlight,
+} from "../src/index.js";
 
 describe("DosLawClient", () => {
   it("maps all 17 canonical REST v1 routes and /openapi.json synced with law.dos.ai gateway", async () => {
@@ -339,5 +352,360 @@ describe("DosLawClient", () => {
     );
     assert.equal(writeCalls, 3);
     assert.deepEqual(writeSleeps, []);
+  });
+
+  it("browseCatalog() sends GET /v1/laws/catalog with no params and omits undefined/empty params", async () => {
+    const requestedUrls: Array<{ method?: string; url: string }> = [];
+    const sampleOutput: BrowseCatalogOutput = {
+      items: [
+        {
+          doc_uri: "vn/luat/2020/59-2020-qh14",
+          doc_number: "59/2020/QH14",
+          title: "Luật Doanh nghiệp",
+          doc_type: "luat",
+          doc_type_label: "Luật",
+          issuer: "Quốc hội",
+          issued_date: "2020-06-17",
+          effective_date: "2021-01-01",
+          domains: ["enterprise"],
+          effectiveness_status: "effective",
+          official_url: "https://vbpl.vn/TW/Pages/vbpq-toanvan.aspx?ItemID=143008",
+          quality_tier: "gold",
+        },
+        {
+          doc_uri: "vn/cv/2026/100-btc-cst",
+          doc_number: "100/BTC-CST",
+          title: "Công văn hướng dẫn chính sách thuế",
+          doc_type: "cv",
+          doc_type_label: "Công văn",
+          issuer: "Bộ Tài chính",
+          issued_date: null,
+          effective_date: null,
+          domains: ["tax"],
+          effectiveness_status: "effective",
+          official_url: null,
+          quality_tier: "silver",
+        },
+      ],
+      pagination: {
+        page: 1,
+        limit: 20,
+        total_items: 2,
+        total_pages: 1,
+      },
+      facets: {
+        total_documents: 2,
+        counts_by_domain: [
+          { key: "enterprise", label: "Doanh nghiệp", count: 1 },
+          { key: "tax", label: "Thuế", count: 1 },
+        ],
+        counts_by_doc_type: [
+          { key: "luat", label: "Luật", count: 1 },
+          { key: "cv", label: "Công văn", count: 1 },
+        ],
+      },
+      as_of_date: "2026-12-12",
+    };
+
+    const mockFetch: typeof globalThis.fetch = async (input, init) => {
+      requestedUrls.push({ method: init?.method, url: String(input) });
+      return new Response(JSON.stringify(sampleOutput), {
+        status: 200,
+        headers: { "content-type": "application/json" },
+      });
+    };
+
+    const client = new DosLawClient({ apiKey: "dos_sk_test_key", fetch: mockFetch });
+
+    const resNoArgs = await client.browseCatalog();
+    assert.equal(resNoArgs.items.length, 2);
+    assert.equal(resNoArgs.items[1]?.issued_date, null);
+    assert.equal(resNoArgs.items[1]?.effective_date, null);
+    assert.equal(resNoArgs.items[1]?.official_url, null);
+    assert.equal(resNoArgs.facets.total_documents, 2);
+
+    const emptyInput = {
+      domain: undefined,
+      doc_type: undefined,
+      as_of_date: "",
+      issuer: "",
+      year: undefined,
+      page: undefined,
+      limit: undefined,
+      unexpected_extra: "ignored",
+    } as BrowseCatalogInput;
+    await client.browseCatalog({});
+    await client.browseCatalog(emptyInput);
+
+    assert.equal(requestedUrls.length, 3);
+    for (const call of requestedUrls) {
+      assert.equal(call.method, "GET");
+      const parsed = new URL(call.url);
+      assert.equal(parsed.pathname, "/v1/laws/catalog");
+      assert.equal(parsed.search, "");
+    }
+  });
+
+  it("browseCatalog() serializes and URL-encodes all filter params cleanly", async () => {
+    let capturedUrl = "";
+    const mockFetch: typeof globalThis.fetch = async (input) => {
+      capturedUrl = String(input);
+      const bucket: CatalogFacetBucket = { key: "tax", label: "Thuế", count: 12 };
+      const pagination: CatalogPagination = {
+        page: 2,
+        limit: 50,
+        total_items: 62,
+        total_pages: 2,
+      };
+      const item: BrowseCatalogItem = {
+        doc_uri: "vn/nd/2020/123-nd-cp",
+        doc_number: "123/2020/ND-CP",
+        title: "Nghị định quy định về hóa đơn, chứng từ",
+        doc_type: "nd",
+        doc_type_label: "Nghị định",
+        issuer: "Chính phủ",
+        issued_date: "2020-10-19",
+        effective_date: "2022-07-01",
+        domains: ["tax", "einvoice"],
+        effectiveness_status: "effective",
+        official_url: "https://vbpl.vn/TW/Pages/vbpq-toanvan.aspx?ItemID=144510",
+        quality_tier: "gold",
+      };
+      const payload: BrowseCatalogOutput = {
+        items: [item],
+        pagination,
+        facets: {
+          total_documents: 62,
+          counts_by_domain: [bucket],
+          counts_by_doc_type: [{ key: "nd", label: "Nghị định", count: 12 }],
+        },
+        as_of_date: "2026-12-12",
+      };
+      return new Response(JSON.stringify(payload), {
+        status: 200,
+        headers: { "content-type": "application/json" },
+      });
+    };
+
+    const client = new DosLawClient({ apiKey: "dos_sk_test_key", fetch: mockFetch });
+    const docTypeAlias: CatalogDocTypeInput = "nghi_dinh";
+    const sort: BrowseCatalogSort = "effective_desc";
+    const params: BrowseCatalogInput = {
+      domain: "tax",
+      doc_type: docTypeAlias,
+      as_of_date: "2026-12-12",
+      status: "effective",
+      issuer: "Bộ Tài chính & Thuế",
+      year: 2020,
+      sort,
+      page: 2,
+      limit: 50,
+    };
+
+    const result = await client.browseCatalog(params);
+    assert.equal(result.pagination.page, 2);
+    assert.equal(result.items[0]?.doc_type, "nd");
+
+    const parsed = new URL(capturedUrl);
+    assert.equal(parsed.pathname, "/v1/laws/catalog");
+    assert.equal(parsed.searchParams.get("domain"), "tax");
+    assert.equal(parsed.searchParams.get("doc_type"), "nghi_dinh");
+    assert.equal(parsed.searchParams.get("as_of_date"), "2026-12-12");
+    assert.equal(parsed.searchParams.get("status"), "effective");
+    assert.equal(parsed.searchParams.get("issuer"), "Bộ Tài chính & Thuế");
+    assert.equal(parsed.searchParams.get("year"), "2020");
+    assert.equal(parsed.searchParams.get("sort"), "effective_desc");
+    assert.equal(parsed.searchParams.get("page"), "2");
+    assert.equal(parsed.searchParams.get("limit"), "50");
+    assert.equal([...parsed.searchParams.keys()].length, 9);
+    assert.ok(capturedUrl.includes("issuer=B%E1%BB%99+T%C3%A0i+ch%C3%ADnh+%26+Thu%E1%BA%BF"));
+  });
+
+  it("browseCatalog() retries 429/503 with bounded backoff and surfaces 400 errors immediately", async () => {
+    const sleeps: number[] = [];
+    let attempt = 0;
+    const retryClient = new DosLawClient({
+      apiKey: "dos_sk_retry",
+      maxRetries: 2,
+      retryBaseDelayMs: 250,
+      retryMaxDelayMs: 5_000,
+      sleep: async (ms) => {
+        sleeps.push(ms);
+      },
+      fetch: async () => {
+        attempt++;
+        if (attempt === 1) {
+          return new Response(
+            JSON.stringify({
+              error: { type: "rate_limit_error", code: "rate_limit_exceeded", message: "Slow down" },
+            }),
+            { status: 429, headers: { "content-type": "application/json", "retry-after": "1" } }
+          );
+        }
+        if (attempt === 2) {
+          return new Response(
+            JSON.stringify({
+              error: { type: "server_error", code: "INTERNAL_ERROR", message: "Temporary outage" },
+            }),
+            { status: 503, headers: { "content-type": "application/json" } }
+          );
+        }
+        return new Response(
+          JSON.stringify({
+            items: [],
+            pagination: { page: 1, limit: 20, total_items: 0, total_pages: 0 },
+            facets: { total_documents: 0, counts_by_domain: [], counts_by_doc_type: [] },
+            as_of_date: "2026-12-12",
+          }),
+          { status: 200, headers: { "content-type": "application/json" } }
+        );
+      },
+    });
+
+    const out = await retryClient.browseCatalog({ domain: "tax" });
+    assert.equal(out.as_of_date, "2026-12-12");
+    assert.equal(attempt, 3);
+    assert.deepEqual(sleeps, [1000, 500]);
+
+    // Exhausted retries on repeated 503
+    let exhaustedAttempts = 0;
+    const exhaustedSleeps: number[] = [];
+    const exhaustedClient = new DosLawClient({
+      apiKey: "dos_sk_retry",
+      maxRetries: 1,
+      retryBaseDelayMs: 100,
+      sleep: async (ms) => {
+        exhaustedSleeps.push(ms);
+      },
+      fetch: async () => {
+        exhaustedAttempts++;
+        return new Response(
+          JSON.stringify({ error: { type: "server_error", code: "INTERNAL_ERROR", message: "Unavailable" } }),
+          { status: 503, headers: { "content-type": "application/json" } }
+        );
+      },
+    });
+    await assert.rejects(
+      () => exhaustedClient.browseCatalog(),
+      (err: unknown) => err instanceof DosLawApiError && err.status === 503
+    );
+    assert.equal(exhaustedAttempts, 2);
+    assert.deepEqual(exhaustedSleeps, [100]);
+
+    // 400 validation error does not retry
+    let badCalls = 0;
+    const badSleeps: number[] = [];
+    const badClient = new DosLawClient({
+      apiKey: "dos_sk_test",
+      maxRetries: 2,
+      sleep: async (ms) => {
+        badSleeps.push(ms);
+      },
+      fetch: async () => {
+        badCalls++;
+        return new Response(
+          JSON.stringify({
+            error: {
+              type: "invalid_request_error",
+              code: "INVALID_DATE_RANGE",
+              message: "Invalid as_of_date format",
+              request_id: "req_catalog_400",
+            },
+          }),
+          { status: 400, headers: { "content-type": "application/json" } }
+        );
+      },
+    });
+
+    await assert.rejects(
+      () => badClient.browseCatalog({ as_of_date: "invalid-date" }),
+      (err: unknown) => {
+        assert.ok(err instanceof DosLawApiError);
+        assert.equal(err.status, 400);
+        assert.equal(err.errorType, "invalid_request_error");
+        assert.equal(err.code, "INVALID_DATE_RANGE");
+        assert.equal(err.requestId, "req_catalog_400");
+        return true;
+      }
+    );
+    assert.equal(badCalls, 1);
+    assert.deepEqual(badSleeps, []);
+  });
+
+  it("parses enriched EvidenceItem display and highlight fields while preserving backwards compatibility", async () => {
+    const highlights: ExcerptHighlight[] = [
+      { start: 0, end: 17 },
+      { start: 29, end: 42 },
+    ];
+    const enrichedItem: EvidenceItem = {
+      node_uri: "vn/nd/2020/123-nd-cp/art-10/cl-2",
+      version_id: "01950000-0000-7000-8000-000000000123",
+      doc_number: "123/2020/ND-CP",
+      quality_tier: "gold",
+      effectiveness_at_date: "effective",
+      valid_range: ["2022-07-01", null],
+      excerpt: "Hóa đơn điện tử khởi tạo từ máy tính tiền kết nối chuyển dữ liệu điện tử với cơ quan thuế.",
+      official_url: "https://vbpl.vn/TW/Pages/vbpq-toanvan.aspx?ItemID=144510",
+      related_modifications: [],
+      title: "Nghị định 123/2020/NĐ-CP quy định về hóa đơn, chứng từ",
+      doc_type: "nd",
+      doc_type_label: "Nghị định",
+      issuer: "Chính phủ",
+      issued_date: "2020-10-19",
+      effective_date: null,
+      domains: ["tax", "einvoice"],
+      breadcrumb: "Chương II > Điều 10 > Khoản 2",
+      highlights,
+    };
+    const legacyItem: EvidenceItem = {
+      node_uri: "vn/tt/2021/78-tt-btc/art-8",
+      version_id: "01950000-0000-7000-8000-000000000456",
+      doc_number: "78/2021/TT-BTC",
+      quality_tier: "gold",
+      effectiveness_at_date: "effective",
+      valid_range: ["2022-07-01", null],
+      excerpt: "Hướng dẫn thực hiện một số điều của Luật Quản lý thuế.",
+      official_url: "https://vbpl.vn/TW/Pages/vbpq-toanvan.aspx?ItemID=150000",
+      related_modifications: [],
+    };
+    const packPayload: EvidencePack = {
+      query_as_of_date: "2026-12-12",
+      answer_mode: "knowledge",
+      confidence: "high",
+      evidence: [enrichedItem, legacyItem],
+      wiki_context: [],
+      warnings: [],
+    };
+
+    const client = new DosLawClient({
+      apiKey: "dos_sk_test",
+      fetch: async () =>
+        new Response(JSON.stringify(packPayload), {
+          status: 200,
+          headers: { "content-type": "application/json" },
+        }),
+    });
+
+    const pack = await client.searchLaws({ query: "hóa đơn điện tử" });
+    assert.equal(pack.evidence.length, 2);
+
+    const first = pack.evidence[0]!;
+    assert.equal(first.title, "Nghị định 123/2020/NĐ-CP quy định về hóa đơn, chứng từ");
+    assert.equal(first.doc_type, "nd");
+    assert.equal(first.doc_type_label, "Nghị định");
+    assert.equal(first.issuer, "Chính phủ");
+    assert.equal(first.issued_date, "2020-10-19");
+    assert.equal(first.effective_date, null);
+    assert.deepEqual(first.domains, ["tax", "einvoice"]);
+    assert.equal(first.breadcrumb, "Chương II > Điều 10 > Khoản 2");
+    assert.deepEqual(first.highlights, [
+      { start: 0, end: 17 },
+      { start: 29, end: 42 },
+    ]);
+
+    const second = pack.evidence[1]!;
+    assert.equal(second.highlights, undefined);
+    assert.equal(second.breadcrumb, undefined);
+    assert.equal(second.doc_type_label, undefined);
   });
 });
