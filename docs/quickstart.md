@@ -87,6 +87,10 @@ tools = mcp.list_tools()
 ### Verify REST, MCP & Local Webhooks in One Command (`dos-law-check`)
 
 ```bash
+# All-in-one diagnostic report (Node.js >= 20, env hygiene without printing secrets, REST OpenAPI/search, MCP handshake, optional portal)
+npx --package @dos/law-sdk dos-law-check doctor
+DOS_API_KEY="dos_sk_..." DOS_LEGAL_WEBHOOK_SECRET="whsec_..." npx --package @dos/law-sdk dos-law-check doctor --portal-url https://beta.luat.app
+
 DOS_API_KEY="dos_sk_..." npx --package @dos/law-sdk dos-law-check rest-check
 DOS_API_KEY="dos_sk_..." npx --package @dos/law-sdk dos-law-check mcp-check
 DOS_LEGAL_WEBHOOK_SECRET="whsec_..." npx --package @dos/law-sdk dos-law-check webhook-send --url http://127.0.0.1:8787

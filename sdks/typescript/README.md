@@ -60,9 +60,13 @@ const runTool = createLawToolExecutor(law, { includePaid: false });
 
 ## Developer CLI (`dos-law-check`)
 
-`@dos/law-sdk` ships a zero-dependency CLI to generate MCP client configs (`init`), verify MCP connectivity, inspect Canonical URIs, and test local HMAC-SHA256 webhook receivers (secrets are always read from env vars or secret prompts):
+`@dos/law-sdk` ships a zero-dependency CLI to run all-in-one diagnostics (`doctor`), generate MCP client configs (`init`), verify REST & MCP connectivity, inspect Canonical URIs, and test local HMAC-SHA256 webhook receivers (secrets are always read from env vars or secret prompts and are never printed):
 
 ```bash
+# Run all-in-one diagnostics (anonymous mode skips key-gated checks; pass --portal-url or --check-portal for portal reachability)
+npx dos-law-check doctor
+DOS_API_KEY="dos_sk_..." DOS_LEGAL_WEBHOOK_SECRET="whsec_..." npx dos-law-check doctor --portal-url https://beta.luat.app
+
 # Print or write/merge a local MCP client config (never embeds a real API key)
 # Clients: claude-desktop, claude-code, gemini-cli, codex-cli, vscode, cursor, antigravity, dosclaw
 npx dos-law-check init claude-code

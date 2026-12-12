@@ -11,6 +11,7 @@ import {
   mergeConnectorJson,
   SUPPORTED_INIT_CLIENTS,
 } from "./connector-templates.js";
+import { runDoctor } from "./doctor.js";
 import { DosLawMcpClient } from "./mcp.js";
 import {
   DEFAULT_API_KEY_ENV,
@@ -37,6 +38,7 @@ export interface CliIo {
 const HELP_TEXT = `dos-law-check — Thin developer CLI for law.dos.ai (MCP 2025-03-26, Canonical URIs & HMAC Webhooks)
 
 Usage:
+  dos-law-check doctor [--base-url https://law.dos.ai] [--mcp-endpoint https://law.dos.ai/mcp] [--portal-url https://beta.luat.app] [--check-portal] [--api-key-env DOS_API_KEY] [--secret-env DOS_LEGAL_WEBHOOK_SECRET] [--query "hóa đơn điện tử"]
   dos-law-check init <client> [--write <path>] [--force]
   dos-law-check rest-check [--base-url https://law.dos.ai] [--api-key-env DOS_API_KEY] [--query "hóa đơn điện tử"]
   dos-law-check mcp-check [--endpoint https://law.dos.ai/mcp] [--api-key-env DOS_API_KEY]
@@ -100,7 +102,7 @@ function parseNonNegativeInt(raw: string): number | null {
   return Number.isSafeInteger(parsed) ? parsed : null;
 }
 
-function isAllowedEndpointUrl(rawUrl: string): boolean {
+export function isAllowedEndpointUrl(rawUrl: string): boolean {
   let parsed: URL;
   try {
     parsed = new URL(rawUrl);
@@ -129,10 +131,67 @@ export async function runCli(argv: string[], io: CliIo): Promise<number> {
   }
 
   const [command, ...rest] = argv;
+  const booleanFlags =
+    command === "init"
+      ? new Set(["force"])
+      : command === "doctor"
+        ? new Set(["check-portal"])
+        : undefined;
   const { positional, flags, missingValueFlags } = parseFlags(
     rest,
-    command === "init" ? new Set(["force"]) : undefined
+    booleanFlags
   );
+
+  if (command === "doctor") {
+    const allowedFlags = new Set([
+      "base-url",
+      "mcp-endpoint",
+      "portal-url",
+      "check-portal",
+      "api-key-env",
+      "secret-env",
+      "query",
+    ]);
+    for (const key of Object.keys(flags)) {
+      if (!allowedFlags.has(key)) {
+        io.stderr(`Error: unknown option --${key} for doctor.`);
+        return 1;
+      }
+    }
+    if (positional.length > 0) {
+      io.stderr(`Error: unexpected argument "${positional[0]}" for doctor.`);
+      return 1;
+    }
+    for (const missing of missingValueFlags) {
+      io.stderr(`Error: --${missing} requires a value.`);
+      return 1;
+    }
+    const rawCheckPortal = flags["check-portal"];
+    if (
+      rawCheckPortal !== undefined &&
+      rawCheckPortal !== "true" &&
+      rawCheckPortal !== "false"
+    ) {
+      io.stderr(
+        `Error: --check-portal does not accept a value ("${rawCheckPortal}").`
+      );
+      return 1;
+    }
+    return runDoctor(
+      {
+        ...(flags["base-url"] !== undefined ? { baseUrl: flags["base-url"] } : {}),
+        ...(flags["mcp-endpoint"] !== undefined
+          ? { mcpEndpoint: flags["mcp-endpoint"] }
+          : {}),
+        ...(flags["portal-url"] !== undefined ? { portalUrl: flags["portal-url"] } : {}),
+        ...(rawCheckPortal === "true" ? { checkPortal: true } : {}),
+        ...(flags["api-key-env"] !== undefined ? { apiKeyEnv: flags["api-key-env"] } : {}),
+        ...(flags["secret-env"] !== undefined ? { secretEnv: flags["secret-env"] } : {}),
+        ...(flags["query"] !== undefined ? { query: flags["query"] } : {}),
+      },
+      io
+    );
+  }
 
   if (command === "init") {
     for (const key of Object.keys(flags)) {

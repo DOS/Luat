@@ -86,11 +86,15 @@ mcp = DosLawMcpClient(api_key=os.environ["DOS_API_KEY"])
 tools = mcp.list_tools()
 ```
 
-### Kiểm tra REST, MCP & Webhook cục bộ bằng một lệnh (`dos-law-check`)
+### Kiểm tra tổng hợp, REST, MCP & Webhook cục bộ bằng một lệnh (`dos-law-check`)
 
-Công cụ dòng lệnh `dos-law-check` (thuộc `@dos/law-sdk`) hiện hỗ trợ `rest-check`, `mcp-check`, `uri-check`, `webhook-sign`, `webhook-verify` và `webhook-send`:
+Công cụ dòng lệnh `dos-law-check` (thuộc `@dos/law-sdk`) hỗ trợ lệnh chẩn đoán tổng thể `doctor` (kiểm tra Node.js `>= 20`, định dạng `DOS_API_KEY` / độ dài `DOS_LEGAL_WEBHOOK_SECRET` mà không bao giờ in bí mật, `GET /openapi.json`, `POST /v1/laws/search`, bắt tay `MCP 2025-03-26`, và tùy chọn `--portal-url` / `--check-portal`), cùng `init`, `rest-check`, `mcp-check`, `uri-check`, `webhook-sign`, `webhook-verify` và `webhook-send`:
 
 ```bash
+# Chạy chẩn đoán tổng hợp (tự bỏ qua bước cần key nếu chưa đặt biến môi trường)
+npx --package @dos/law-sdk dos-law-check doctor
+DOS_API_KEY="dos_sk_..." DOS_LEGAL_WEBHOOK_SECRET="whsec_..." npx --package @dos/law-sdk dos-law-check doctor --portal-url https://beta.luat.app
+
 DOS_API_KEY="dos_sk_..." npx --package @dos/law-sdk dos-law-check rest-check
 DOS_API_KEY="dos_sk_..." npx --package @dos/law-sdk dos-law-check mcp-check
 DOS_LEGAL_WEBHOOK_SECRET="whsec_..." npx --package @dos/law-sdk dos-law-check webhook-send --url http://127.0.0.1:8787
