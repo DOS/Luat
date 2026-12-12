@@ -23,7 +23,7 @@ Kết nối **[law.dos.ai](https://law.dos.ai)** (hệ thống trí tuệ pháp 
 | **Gemini CLI** | `~/.gemini/settings.json` (`httpUrl`) | [`../mcp/configs/gemini-cli.json`](../mcp/configs/gemini-cli.json), [`gemini/README.md`](./gemini/README.md) |
 | **VS Code Copilot** | `.vscode/mcp.json` (`servers` + secret prompt input) | [`../mcp/configs/vscode.json`](../mcp/configs/vscode.json) |
 | **Cursor / Antigravity / DOSClaw** | Cấu hình Streamable HTTP MCP cục bộ | [`../docs/integrations/mcp-clients.md`](../docs/integrations/mcp-clients.md) |
-| **OpenAI, Claude, Gemini & Vercel AI SDKs** | Bộ chuyển đổi công cụ không phụ thuộc ngoài trong `@dos.ai/law-sdk` & `dos-law-sdk` | [`../docs/integrations/README.md`](../docs/integrations/README.md) |
+| **OpenAI, Claude, Gemini & Vercel AI SDKs** | Bộ chuyển đổi công cụ không phụ thuộc ngoài trong `@dos.ai/law` & `dos-law` | [`../docs/integrations/README.md`](../docs/integrations/README.md) |
 
 ## Quy tắc bảo mật
 

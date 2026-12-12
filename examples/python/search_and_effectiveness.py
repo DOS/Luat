@@ -1,9 +1,9 @@
-"""REST v1 example using dos-law-sdk."""
+"""REST v1 example using dos-law."""
 
 from __future__ import annotations
 
 import os
-from dos_law_sdk import DosLawClient
+from dos_law import DosLawClient
 
 
 def main() -> None:

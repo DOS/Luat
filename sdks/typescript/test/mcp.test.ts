@@ -50,7 +50,7 @@ describe("DosLawMcpClient", () => {
     assert.equal(requests[0]!.body["method"], "initialize");
     assert.deepEqual(
       (requests[0]!.body["params"] as Record<string, unknown>)["clientInfo"],
-      { name: "@dos.ai/law-sdk", version: "0.4.0" }
+      { name: "@dos.ai/law", version: "0.4.0" }
     );
     assert.equal(requests[1]!.body["method"], "notifications/initialized");
     assert.equal("id" in requests[1]!.body, false);

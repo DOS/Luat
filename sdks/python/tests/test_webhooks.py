@@ -1,7 +1,7 @@
 import json
 import unittest
 
-from dos_law_sdk import (
+from dos_law import (
     WebhookVerificationError,
     assert_valid_webhook_signature,
     compute_webhook_signature,

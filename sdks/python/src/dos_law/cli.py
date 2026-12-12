@@ -70,7 +70,7 @@ _DOC_TYPE_ALIASES: dict[str, str] = {
 
 def _get_package_version() -> str:
     try:
-        return pkg_version("dos-law-sdk")
+        return pkg_version("dos-law")
     except PackageNotFoundError:
         return "0.4.0"
 
@@ -1713,5 +1713,5 @@ def run_cli(
 
 
 def main(argv: Sequence[str] | None = None) -> int:
-    """Console-script entrypoint for `dos-law-check` and `python -m dos_law_sdk`."""
+    """Console-script entrypoint for `dos-law-check` and `python -m dos_law`."""
     return run_cli(argv)

@@ -3,7 +3,7 @@ import unittest
 import urllib.parse
 from typing import Any, Mapping
 
-from dos_law_sdk import (
+from dos_law import (
     BrowseCatalogInput,
     BrowseCatalogItem,
     BrowseCatalogOutput,
@@ -19,7 +19,7 @@ from dos_law_sdk import (
     ExcerptHighlight,
     HttpResponse,
 )
-import dos_law_sdk
+import dos_law
 
 
 class DosLawClientTests(unittest.TestCase):
@@ -615,7 +615,7 @@ class DosLawClientTests(unittest.TestCase):
             "CatalogPagination",
             "ExcerptHighlight",
         }
-        self.assertTrue(expected_exports.issubset(set(dos_law_sdk.__all__)))
+        self.assertTrue(expected_exports.issubset(set(dos_law.__all__)))
 
         highlight: ExcerptHighlight = {"start": 0, "end": 16}
         enriched_item: EvidenceItem = {

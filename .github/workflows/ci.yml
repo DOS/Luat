@@ -19,7 +19,7 @@ jobs:
       - run: node scripts/build-docs-site.mjs --check
 
   typescript-sdk:
-    name: TypeScript SDK (@dos.ai/law-sdk)
+    name: TypeScript SDK (@dos.ai/law)
     runs-on: ubuntu-latest
     defaults:
       run:
@@ -39,7 +39,7 @@ jobs:
       - run: npm pack --dry-run
 
   python-sdk:
-    name: Python SDK (dos-law-sdk)
+    name: Python SDK (dos-law)
     runs-on: ubuntu-latest
     strategy:
       matrix:
@@ -53,7 +53,7 @@ jobs:
         with:
           python-version: ${{ matrix.python-version }}
       - run: PYTHONPATH=src python -m unittest discover -s tests -v
-      - run: python -c "import pathlib, tomllib; d = tomllib.loads(pathlib.Path('pyproject.toml').read_text()); assert d['project']['name'] == 'dos-law-sdk'; assert d['project']['license']['text'] == 'Apache-2.0'"
+      - run: python -c "import pathlib, tomllib; d = tomllib.loads(pathlib.Path('pyproject.toml').read_text()); assert d['project']['name'] == 'dos-law'; assert d['project']['license']['text'] == 'Apache-2.0'"
 
   conformance:
     name: Cross-SDK Conformance & Examples

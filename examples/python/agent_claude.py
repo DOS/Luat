@@ -1,4 +1,4 @@
-"""Zero-dependency Anthropic Messages API agent loop using dos-law-sdk."""
+"""Zero-dependency Anthropic Messages API agent loop using dos-law."""
 
 from __future__ import annotations
 
@@ -9,7 +9,7 @@ import urllib.error
 import urllib.request
 from typing import Any
 
-from dos_law_sdk import DosLawClient, execute_law_tool, to_anthropic_tools
+from dos_law import DosLawClient, execute_law_tool, to_anthropic_tools
 
 DEFAULT_MODEL = "claude-sonnet-5-5"
 DEFAULT_ANTHROPIC_BASE_URL = "https://api.anthropic.com"
@@ -82,7 +82,7 @@ def run_claude_law_agent(
     anthropic_version: str = DEFAULT_ANTHROPIC_VERSION,
     timeout: float = 60.0,
 ) -> dict[str, Any]:
-    """Run a stdlib urllib Anthropic Messages API tool loop backed by dos-law-sdk."""
+    """Run a stdlib urllib Anthropic Messages API tool loop backed by dos-law."""
     law_client = DosLawClient(api_key=dos_api_key, base_url=dos_law_base_url)
     tools = to_anthropic_tools(include_paid=include_paid)
     endpoint = f"{anthropic_base_url.rstrip('/')}/v1/messages"

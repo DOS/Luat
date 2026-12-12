@@ -3,7 +3,7 @@ requires = ["setuptools>=68.0"]
 build-backend = "setuptools.build_meta"
 
 [project]
-name = "dos-law-sdk"
+name = "dos-law"
 version = "0.4.0"
 description = "Thin Python SDK for law.dos.ai (REST v1, Streamable HTTP MCP 2025-03-26, Canonical URI helpers, and HMAC-SHA256 webhook verification)."
 readme = "README.md"
@@ -30,10 +30,10 @@ Documentation = "https://github.com/DOS/Luat/tree/main/docs"
 Issues = "https://github.com/DOS/Luat/issues"
 
 [project.scripts]
-dos-law-check = "dos_law_sdk.cli:main"
+dos-law-check = "dos_law.cli:main"
 
 [tool.setuptools.packages.find]
 where = ["src"]
 
 [tool.setuptools.package-data]
-dos_law_sdk = ["py.typed"]
+dos_law = ["py.typed"]

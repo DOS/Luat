@@ -7,7 +7,7 @@ Connect any AI agent, IDE assistant, or backend workflow to **[law.dos.ai](https
 | Integration Surface | Best For | Transport & Auth |
 |---|---|---|
 | **Streamable HTTP MCP** (`https://law.dos.ai/mcp`, `MCP 2025-03-26`) | IDE assistants, desktop agents, autonomous multi-hop agents with native MCP support | Streamable HTTP JSON-RPC 2.0 + `Authorization: Bearer dos_sk_...` |
-| **Thin SDKs** (`@dos.ai/law-sdk` TS / `dos-law-sdk` Python) | Custom tool wrappers, deterministic compliance pipelines, backend services, HMAC webhook receivers | REST v1 (`https://law.dos.ai/v1/*`) & MCP client + `Authorization: Bearer dos_sk_...` |
+| **Thin SDKs** (`@dos.ai/law` TS / `dos-law` Python) | Custom tool wrappers, deterministic compliance pipelines, backend services, HMAC webhook receivers | REST v1 (`https://law.dos.ai/v1/*`) & MCP client + `Authorization: Bearer dos_sk_...` |
 
 ## Agent Safety Split (`knowledge` vs `execution`)
 
@@ -22,12 +22,12 @@ Always configure your agent prompt and tool policy around the two safety modes:
 | [`mcp-clients.md`](./mcp-clients.md) | **Claude Desktop**, **Cursor**, **Antigravity**, and **OpenClaw / DOSClaw** |
 | [`vercel-ai-sdk.md`](./vercel-ai-sdk.md) | **Vercel AI SDK** (TypeScript `ai` `tool()` wrappers + Streamable HTTP MCP) |
 | [`openai-agents.md`](./openai-agents.md) | **OpenAI Agents SDK** (TypeScript & Python `MCPServerStreamableHttp` + function tools) |
-| [`langchain.md`](./langchain.md) | **LangChain / LangGraph** (Python `dos-law-sdk` tools + citation verification guard) |
+| [`langchain.md`](./langchain.md) | **LangChain / LangGraph** (Python `dos-law` tools + citation verification guard) |
 | [`citation-prompt-patterns.md`](./citation-prompt-patterns.md) | **Anti-Hallucination Prompt Templates** (Vietnamese + English for Knowledge & Execution Agents) |
 
 ## Zero-Dependency Provider Agent Loops (`fetch` / `urllib`)
 
-Copy-paste runnable multi-round tool-calling loops built directly on `@dos.ai/law-sdk` and `dos-law-sdk` adapters (`toOpenAiTools`/`to_openai_tools`, `toAnthropicTools`/`to_anthropic_tools`, `toGeminiTools`/`to_gemini_tools`, `createLawToolExecutor`/`execute_law_tool`) with zero third-party provider SDKs (see [`../../examples/README.md`](../../examples/README.md)):
+Copy-paste runnable multi-round tool-calling loops built directly on `@dos.ai/law` and `dos-law` adapters (`toOpenAiTools`/`to_openai_tools`, `toAnthropicTools`/`to_anthropic_tools`, `toGeminiTools`/`to_gemini_tools`, `createLawToolExecutor`/`execute_law_tool`) with zero third-party provider SDKs (see [`../../examples/README.md`](../../examples/README.md)):
 
 | Provider | TypeScript (`fetch`) | Python (`urllib`) |
 |---|---|---|

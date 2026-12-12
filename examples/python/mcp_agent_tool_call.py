@@ -1,10 +1,10 @@
-"""Streamable HTTP MCP 2025-03-26 example using dos-law-sdk."""
+"""Streamable HTTP MCP 2025-03-26 example using dos-law."""
 
 from __future__ import annotations
 
 import json
 import os
-from dos_law_sdk import DosLawMcpClient
+from dos_law import DosLawMcpClient
 
 
 def main() -> None:

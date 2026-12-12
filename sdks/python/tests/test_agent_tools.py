@@ -3,7 +3,7 @@ import unittest
 import urllib.parse
 from typing import Any, Mapping
 
-from dos_law_sdk import (
+from dos_law import (
     DosLawClient,
     HttpResponse,
     execute_law_tool,

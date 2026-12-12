@@ -1,4 +1,4 @@
-"""Zero-dependency Google Gemini generateContent REST agent loop using dos-law-sdk."""
+"""Zero-dependency Google Gemini generateContent REST agent loop using dos-law."""
 
 from __future__ import annotations
 
@@ -10,7 +10,7 @@ import urllib.parse
 import urllib.request
 from typing import Any
 
-from dos_law_sdk import DosLawClient, execute_law_tool, to_gemini_tools
+from dos_law import DosLawClient, execute_law_tool, to_gemini_tools
 
 DEFAULT_MODEL = "gemini-2.5-flash"
 DEFAULT_GEMINI_BASE_URL = "https://generativelanguage.googleapis.com"
@@ -94,7 +94,7 @@ def run_gemini_law_agent(
     gemini_base_url: str = DEFAULT_GEMINI_BASE_URL,
     timeout: float = 60.0,
 ) -> dict[str, Any]:
-    """Run a stdlib urllib Gemini generateContent REST tool loop backed by dos-law-sdk."""
+    """Run a stdlib urllib Gemini generateContent REST tool loop backed by dos-law."""
     law_client = DosLawClient(api_key=dos_api_key, base_url=dos_law_base_url)
     tools = _rest_gemini_tools(include_paid=include_paid)
     clean_model = model.removeprefix("models/")

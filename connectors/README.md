@@ -23,11 +23,11 @@ Connect **[law.dos.ai](https://law.dos.ai)** (Vietnamese bitemporal legal intell
 | **Gemini CLI** | `~/.gemini/settings.json` (`httpUrl`) | [`../mcp/configs/gemini-cli.json`](../mcp/configs/gemini-cli.json), [`gemini/README.md`](./gemini/README.md) |
 | **VS Code Copilot** | `.vscode/mcp.json` (`servers` + secret prompt input) | [`../mcp/configs/vscode.json`](../mcp/configs/vscode.json) |
 | **Cursor / Antigravity / DOSClaw** | Local Streamable HTTP MCP configs | [`../docs/integrations/mcp-clients.md`](../docs/integrations/mcp-clients.md) |
-| **OpenAI, Claude, Gemini & Vercel AI SDKs** | Zero-dependency tool adapters in `@dos.ai/law-sdk` & `dos-law-sdk` | [`../docs/integrations/README.md`](../docs/integrations/README.md) |
+| **OpenAI, Claude, Gemini & Vercel AI SDKs** | Zero-dependency tool adapters in `@dos.ai/law` & `dos-law` | [`../docs/integrations/README.md`](../docs/integrations/README.md) |
 
-Generate or merge any of the 8 local CLI/IDE configs in one command via `npx --package @dos.ai/law-sdk dos-law-check init <client> [--write <path>] [--force]`.
+Generate or merge any of the 8 local CLI/IDE configs in one command via `npx --package @dos.ai/law dos-law-check init <client> [--write <path>] [--force]`.
 
-> **Legacy `stdio`-only MCP clients:** If your MCP client does not yet support remote Streamable HTTP (`2025-03-26`), bridge `stdin`/`stdout` to `https://law.dos.ai/mcp` with `npx -y --package @dos.ai/law-sdk dos-law-check mcp-proxy` (reads `DOS_API_KEY` from the environment; never embed real keys in config files).
+> **Legacy `stdio`-only MCP clients:** If your MCP client does not yet support remote Streamable HTTP (`2025-03-26`), bridge `stdin`/`stdout` to `https://law.dos.ai/mcp` with `npx -y --package @dos.ai/law dos-law-check mcp-proxy` (reads `DOS_API_KEY` from the environment; never embed real keys in config files).
 
 ## Security Rules
 

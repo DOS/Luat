@@ -10,7 +10,7 @@ Thank you for your interest in contributing to the **DOS Legal Open Ecosystem** 
 - **law.dos.ai** (`https://law.dos.ai`) — Commercial REST API & Streamable HTTP MCP (`2025-03-26`) platform.
 
 ### What Belongs in `DOS/Luat`
-- Thin TypeScript (`sdks/typescript`, `@dos.ai/law-sdk`) and Python (`sdks/python`, `dos-law-sdk`) client SDKs and HMAC-SHA256 webhook verification helpers.
+- Thin TypeScript (`sdks/typescript`, `@dos.ai/law`) and Python (`sdks/python`, `dos-law`) client SDKs and HMAC-SHA256 webhook verification helpers.
 - MCP client connectors & ready-to-use config templates (`mcp/`).
 - Public OpenAPI v1 & MCP documentation (`docs/`).
 - Selective public specifications: Canonical ELI/AKN URI grammar, `EvidencePack` JSON Schema, Legal Ontology overview, and webhook event schemas (`specs/`).

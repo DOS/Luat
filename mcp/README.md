@@ -50,4 +50,4 @@ The full machine-readable manifest is in [`tools.json`](./tools.json) and detail
 ### Security Notes for `subscribe_changes`
 - **`tenant_org_id` is strictly server-bound:** It is derived exclusively from the verified `law.dos.ai` gateway claim and is **never** accepted as a tool parameter.
 - **Webhook SSRF Protection:** `webhook_url` enforces HTTPS-only delivery and blocks loopback, RFC 1918 private networks, link-local, and cloud metadata IP ranges.
-- **Signing Secret:** A unique high-entropy HMAC-SHA256 signing secret is returned once upon subscription creation. Verify incoming deliveries using `@dos.ai/law-sdk` or `dos-law-sdk`.
+- **Signing Secret:** A unique high-entropy HMAC-SHA256 signing secret is returned once upon subscription creation. Verify incoming deliveries using `@dos.ai/law` or `dos-law`.

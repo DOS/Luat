@@ -15,9 +15,9 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any
 
-from dos_law_sdk.cli import is_allowed_endpoint_url, run_cli
-from dos_law_sdk.mcp import MCP_PROTOCOL_VERSION
-from dos_law_sdk.webhooks import compute_webhook_signature, sign_webhook_payload
+from dos_law.cli import is_allowed_endpoint_url, run_cli
+from dos_law.mcp import MCP_PROTOCOL_VERSION
+from dos_law.webhooks import compute_webhook_signature, sign_webhook_payload
 
 OPENAPI_PAYLOAD: dict[str, Any] = {
     "openapi": "3.1.0",
@@ -340,11 +340,11 @@ class CliEntrypointTests(unittest.TestCase):
         self.assertEqual(pyproject["project"]["dependencies"], [])
         self.assertEqual(
             pyproject["project"]["scripts"]["dos-law-check"],
-            "dos_law_sdk.cli:main",
+            "dos_law.cli:main",
         )
 
         proc_help = subprocess.run(
-            [sys.executable, "-m", "dos_law_sdk", "--help"],
+            [sys.executable, "-m", "dos_law", "--help"],
             cwd=str(sdk_root),
             env={**os.environ, "PYTHONPATH": str(sdk_root / "src")},
             capture_output=True,
@@ -1009,7 +1009,7 @@ class VerifyWebhookCliTests(unittest.TestCase):
                 [
                     sys.executable,
                     "-m",
-                    "dos_law_sdk",
+                    "dos_law",
                     "doctor",
                     "--base-url",
                     base_url,
@@ -1031,7 +1031,7 @@ class VerifyWebhookCliTests(unittest.TestCase):
                 [
                     sys.executable,
                     "-m",
-                    "dos_law_sdk",
+                    "dos_law",
                     "catalog",
                     "--base-url",
                     base_url,
@@ -1058,7 +1058,7 @@ class VerifyWebhookCliTests(unittest.TestCase):
                 [
                     sys.executable,
                     "-m",
-                    "dos_law_sdk",
+                    "dos_law",
                     "verify-webhook",
                     "--signature",
                     sig,
