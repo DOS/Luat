@@ -8,6 +8,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Added
 - Added `dos-law-check mcp-proxy` zero-dependency `stdio`-to-Streamable-HTTP (`MCP 2025-03-26`) bridge in `@dos/law-sdk` (`sdks/typescript/src/mcp-proxy.ts`, wired into `cli.ts`), supporting JSON, `text/event-stream` SSE, HTTP `202` notifications, sticky `Mcp-Session-Id`, HTTPS/loopback URL enforcement, JSON-RPC error resilience, and secret redaction (#41).
+- Added `dos-law-check doctor` diagnostic command (`sdks/typescript/src/doctor.ts`) verifying Node.js `>= 20`, `DOS_API_KEY` / `DOS_LEGAL_WEBHOOK_SECRET` hygiene with strict secret redaction, `GET /openapi.json` and authenticated `POST /v1/laws/search`, `MCP 2025-03-26` handshake/ping/tools discovery, and optional `--portal-url` (`--check-portal`) reachability with HTTPS/loopback URL guards (#42).
 - Added runnable zero-provider-SDK agent-loop examples for OpenAI, Anthropic (Claude), and Google Gemini in TypeScript (`examples/typescript/agent-*.ts`, plain `fetch`) and Python (`examples/python/agent_*.py`, stdlib `urllib`), backed by SDK tool adapters with anti-hallucination Vietnamese prompts, clean missing-env handling, and offline loopback conformance tests (#32).
 
 ## [0.2.0] - 2026-12-11
