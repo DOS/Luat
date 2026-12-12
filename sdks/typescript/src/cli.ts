@@ -4,6 +4,11 @@ import { existsSync, mkdirSync, readFileSync, realpathSync, statSync, writeFileS
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import type { Readable } from "node:stream";
+import {
+  runCatalogCommand,
+  runSearchCommand,
+  type ParsedCliArgs,
+} from "./cli-query.js";
 import { DosLawApiError, DosLawClient } from "./client.js";
 import {
   getConnectorTemplate,
@@ -40,6 +45,8 @@ const HELP_TEXT = `dos-law-check — Thin developer CLI for law.dos.ai (MCP 2025
 Usage:
   dos-law-check doctor [--base-url https://law.dos.ai] [--mcp-endpoint https://law.dos.ai/mcp] [--portal-url https://beta.luat.app] [--check-portal] [--api-key-env DOS_API_KEY] [--secret-env DOS_LEGAL_WEBHOOK_SECRET] [--query "hóa đơn điện tử"]
   dos-law-check init <client> [--write <path>] [--force]
+  dos-law-check catalog [--domain <key>] [--doc-type <type>] [--as-of <YYYY-MM-DD>] [--status <status>] [--issuer <text>] [--year <YYYY>] [--sort <sort>] [--page <n>] [--limit <n>] [--base-url https://law.dos.ai] [--api-key <key>] [--api-key-env DOS_API_KEY] [--json]
+  dos-law-check search <query> [--query <text>] [--as-of <YYYY-MM-DD>] [--domain <key>] [--min-tier <bronze|silver|gold>] [--limit <n>] [--base-url https://law.dos.ai] [--api-key <key>] [--api-key-env DOS_API_KEY] [--json]
   dos-law-check rest-check [--base-url https://law.dos.ai] [--api-key-env DOS_API_KEY] [--query "hóa đơn điện tử"]
   dos-law-check mcp-check [--endpoint https://law.dos.ai/mcp] [--api-key-env DOS_API_KEY]
   dos-law-check mcp-proxy [--endpoint https://law.dos.ai/mcp] [--api-key-env DOS_API_KEY]
@@ -53,36 +60,39 @@ Init clients:
   claude-desktop, claude-code, gemini-cli, codex-cli, vscode, cursor, antigravity, dosclaw
 
 Security:
-  API keys and webhook signing secrets are read strictly from environment variables (never CLI flags) and are never printed.`;
+  API keys and webhook signing secrets are never printed (prefer DOS_API_KEY / --api-key-env over --api-key).`;
 
 function parseFlags(
   args: string[],
   booleanFlags: ReadonlySet<string> = new Set()
-): {
-  positional: string[];
-  flags: Record<string, string>;
-  missingValueFlags: Set<string>;
-} {
+): ParsedCliArgs {
   const positional: string[] = [];
   const flags: Record<string, string> = {};
+  const flagValues: Record<string, string[]> = {};
   const missingValueFlags = new Set<string>();
+  const pushFlag = (key: string, value: string): void => {
+    flags[key] = value;
+    const list = flagValues[key] ?? [];
+    list.push(value);
+    flagValues[key] = list;
+  };
   for (let i = 0; i < args.length; i++) {
     const token = args[i]!;
     if (token.startsWith("--")) {
       const eqIdx = token.indexOf("=");
       if (eqIdx !== -1) {
-        flags[token.slice(2, eqIdx)] = token.slice(eqIdx + 1);
+        pushFlag(token.slice(2, eqIdx), token.slice(eqIdx + 1));
       } else {
         const key = token.slice(2);
         if (booleanFlags.has(key)) {
-          flags[key] = "true";
+          pushFlag(key, "true");
         } else {
           const next = args[i + 1];
           if (next === undefined || next.startsWith("--")) {
-            flags[key] = "true";
+            pushFlag(key, "true");
             missingValueFlags.add(key);
           } else {
-            flags[key] = next;
+            pushFlag(key, next);
             i++;
           }
         }
@@ -91,7 +101,7 @@ function parseFlags(
       positional.push(token);
     }
   }
-  return { positional, flags, missingValueFlags };
+  return { positional, flags, flagValues, missingValueFlags };
 }
 
 function parseNonNegativeInt(raw: string): number | null {
@@ -136,11 +146,19 @@ export async function runCli(argv: string[], io: CliIo): Promise<number> {
       ? new Set(["force"])
       : command === "doctor"
         ? new Set(["check-portal"])
-        : undefined;
-  const { positional, flags, missingValueFlags } = parseFlags(
-    rest,
-    booleanFlags
-  );
+        : command === "catalog" || command === "search"
+          ? new Set(["json"])
+          : undefined;
+  const parsedArgs = parseFlags(rest, booleanFlags);
+  const { positional, flags, missingValueFlags } = parsedArgs;
+
+  if (command === "catalog") {
+    return runCatalogCommand(parsedArgs, io);
+  }
+
+  if (command === "search") {
+    return runSearchCommand(parsedArgs, io);
+  }
 
   if (command === "doctor") {
     const allowedFlags = new Set([
