@@ -950,7 +950,7 @@ function extractPythonSdkMeta(repoRoot) {
   const requiresMatch = raw.match(/^\s*requires-python\s*=\s*"([^"]+)"/m);
   return {
     name: nameMatch?.[1] ?? "dos-law-sdk",
-    version: versionMatch?.[1] ?? "0.2.0",
+    version: versionMatch?.[1] ?? "0.3.0",
     requiresPython: requiresMatch?.[1] ?? ">=3.11",
   };
 }
