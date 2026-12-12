@@ -45,7 +45,8 @@
 │   └── python/            # dos-law-sdk (REST + MCP + kiểm tra webhook HMAC không phụ thuộc ngoài, Python 3.11+)
 ├── tests/conformance/     # Bộ test chuẩn JSON Schema & vector HMAC UTF-8 tiếng Việt dùng chung giữa các SDK
 ├── benchmarks/            # Phương pháp luận & bảng điểm Vietnamese Legal AI Benchmark 8 trục
-└── scripts/               # Trình kiểm tra hợp lệ đặc tả, tính tương thích chéo SDK và ranh giới repository
+├── site/                  # Mã nguồn cổng tài liệu tương tác song ngữ (VI/EN) không phụ thuộc ngoài
+└── scripts/               # Trình kiểm tra đặc tả, tương thích chéo SDK, tạo trang tài liệu và ranh giới repo
 ```
 
 ---
@@ -125,6 +126,15 @@ const verified = assertValidWebhookSignature({
 ```
 
 Xem chi tiết đầy đủ tại [`docs/authentication.md`](./docs/authentication.md).
+
+### 5. Cổng tài liệu tương tác song ngữ Việt–Anh (`site/`)
+
+Tạo và xem trước cổng tài liệu tĩnh hoạt động cả khi ngoại tuyến (11 công cụ MCP, 18 thao tác REST v1, 8 cấu hình CLI/IDE cục bộ và Custom GPT OpenAPI) tại `site/dist/`:
+
+```bash
+node scripts/build-docs-site.mjs
+# Mở trực tiếp site/dist/index.html hoặc phục vụ thư mục site/dist/
+```
 
 ---
 

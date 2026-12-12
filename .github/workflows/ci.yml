@@ -16,6 +16,7 @@ jobs:
           node-version: 22
       - run: node scripts/validate-specs.mjs
       - run: node scripts/render-scoreboard.mjs --check
+      - run: node scripts/build-docs-site.mjs --check
 
   typescript-sdk:
     name: TypeScript SDK (@dos/law-sdk)
