@@ -49,10 +49,10 @@ curl -sS -X POST "https://law.dos.ai/v1/laws/effectiveness" \
   }'
 ```
 
-### TypeScript (`@dos/law-sdk`)
+### TypeScript (`@dos.ai/law-sdk`)
 
 ```ts
-import { DosLawClient, DosLawMcpClient } from "@dos/law-sdk";
+import { DosLawClient, DosLawMcpClient } from "@dos.ai/law-sdk";
 
 // REST v1
 const rest = new DosLawClient({ apiKey: process.env.DOS_API_KEY! });
@@ -88,15 +88,15 @@ tools = mcp.list_tools()
 
 ```bash
 # All-in-one diagnostic report (Node.js >= 20, env hygiene without printing secrets, REST OpenAPI/search, MCP handshake, optional portal)
-npx --package @dos/law-sdk dos-law-check doctor
-DOS_API_KEY="dos_sk_..." DOS_LEGAL_WEBHOOK_SECRET="whsec_..." npx --package @dos/law-sdk dos-law-check doctor --portal-url https://beta.luat.app
+npx --package @dos.ai/law-sdk dos-law-check doctor
+DOS_API_KEY="dos_sk_..." DOS_LEGAL_WEBHOOK_SECRET="whsec_..." npx --package @dos.ai/law-sdk dos-law-check doctor --portal-url https://beta.luat.app
 
-DOS_API_KEY="dos_sk_..." npx --package @dos/law-sdk dos-law-check rest-check
-DOS_API_KEY="dos_sk_..." npx --package @dos/law-sdk dos-law-check mcp-check
-DOS_LEGAL_WEBHOOK_SECRET="whsec_..." npx --package @dos/law-sdk dos-law-check webhook-send --url http://127.0.0.1:8787
+DOS_API_KEY="dos_sk_..." npx --package @dos.ai/law-sdk dos-law-check rest-check
+DOS_API_KEY="dos_sk_..." npx --package @dos.ai/law-sdk dos-law-check mcp-check
+DOS_LEGAL_WEBHOOK_SECRET="whsec_..." npx --package @dos.ai/law-sdk dos-law-check webhook-send --url http://127.0.0.1:8787
 ```
 
-Or print/merge a local MCP client config (`claude-desktop`, `claude-code`, `gemini-cli`, `codex-cli`, `vscode`, `cursor`, `antigravity`, `dosclaw`) via `npx --package @dos/law-sdk dos-law-check init <client> [--write <path>] [--force]`.
+Or print/merge a local MCP client config (`claude-desktop`, `claude-code`, `gemini-cli`, `codex-cli`, `vscode`, `cursor`, `antigravity`, `dosclaw`) via `npx --package @dos.ai/law-sdk dos-law-check init <client> [--write <path>] [--force]`.
 
 ### Next Steps
 - [AI Agent & Framework Integration Guides (Vercel AI SDK, OpenAI Agents, LangChain, MCP Clients)](./integrations/README.md)

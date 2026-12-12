@@ -88,7 +88,7 @@ function parsePositiveInt(raw: string | undefined, fallback: number): number {
 }
 
 /**
- * Runs a plain-fetch Google Gemini `generateContent` REST tool-calling loop backed by `@dos/law-sdk`.
+ * Runs a plain-fetch Google Gemini `generateContent` REST tool-calling loop backed by `@dos.ai/law-sdk`.
  */
 export async function runGeminiLawAgent(
   options: GeminiAgentOptions

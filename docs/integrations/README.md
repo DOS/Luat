@@ -7,7 +7,7 @@ Connect any AI agent, IDE assistant, or backend workflow to **[law.dos.ai](https
 | Integration Surface | Best For | Transport & Auth |
 |---|---|---|
 | **Streamable HTTP MCP** (`https://law.dos.ai/mcp`, `MCP 2025-03-26`) | IDE assistants, desktop agents, autonomous multi-hop agents with native MCP support | Streamable HTTP JSON-RPC 2.0 + `Authorization: Bearer dos_sk_...` |
-| **Thin SDKs** (`@dos/law-sdk` TS / `dos-law-sdk` Python) | Custom tool wrappers, deterministic compliance pipelines, backend services, HMAC webhook receivers | REST v1 (`https://law.dos.ai/v1/*`) & MCP client + `Authorization: Bearer dos_sk_...` |
+| **Thin SDKs** (`@dos.ai/law-sdk` TS / `dos-law-sdk` Python) | Custom tool wrappers, deterministic compliance pipelines, backend services, HMAC webhook receivers | REST v1 (`https://law.dos.ai/v1/*`) & MCP client + `Authorization: Bearer dos_sk_...` |
 
 ## Agent Safety Split (`knowledge` vs `execution`)
 
@@ -27,7 +27,7 @@ Always configure your agent prompt and tool policy around the two safety modes:
 
 ## Zero-Dependency Provider Agent Loops (`fetch` / `urllib`)
 
-Copy-paste runnable multi-round tool-calling loops built directly on `@dos/law-sdk` and `dos-law-sdk` adapters (`toOpenAiTools`/`to_openai_tools`, `toAnthropicTools`/`to_anthropic_tools`, `toGeminiTools`/`to_gemini_tools`, `createLawToolExecutor`/`execute_law_tool`) with zero third-party provider SDKs (see [`../../examples/README.md`](../../examples/README.md)):
+Copy-paste runnable multi-round tool-calling loops built directly on `@dos.ai/law-sdk` and `dos-law-sdk` adapters (`toOpenAiTools`/`to_openai_tools`, `toAnthropicTools`/`to_anthropic_tools`, `toGeminiTools`/`to_gemini_tools`, `createLawToolExecutor`/`execute_law_tool`) with zero third-party provider SDKs (see [`../../examples/README.md`](../../examples/README.md)):
 
 | Provider | TypeScript (`fetch`) | Python (`urllib`) |
 |---|---|---|

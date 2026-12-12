@@ -1,12 +1,12 @@
 # Runnable Examples (`DOS/Luat`)
 
-Self-contained TypeScript (`@dos/law-sdk`) and Python (`dos-law-sdk`) examples targeting **[https://law.dos.ai](https://law.dos.ai)**.
+Self-contained TypeScript (`@dos.ai/law-sdk`) and Python (`dos-law-sdk`) examples targeting **[https://law.dos.ai](https://law.dos.ai)**.
 
 > **Security:** Never hardcode real `dos_sk_...` API keys or webhook secrets in source code. Always pass them through environment variables (`DOS_API_KEY`, `DOS_LEGAL_WEBHOOK_SECRET`).
 
 ## TypeScript Examples (`examples/typescript/`)
 
-Build `@dos/law-sdk` once first:
+Build `@dos.ai/law-sdk` once first:
 
 ```bash
 cd sdks/typescript && pnpm install && pnpm run build && cd ../..

@@ -20,7 +20,7 @@
 
 | Layer | Location | License |
 |---|---|---|
-| Thin TypeScript (`@dos/law-sdk`) & Python (`dos-law-sdk`) SDKs (REST, MCP, retries, AI tool adapters, `dos-law-check` CLI) | `DOS/Luat` (`sdks/`) | `Apache-2.0` |
+| Thin TypeScript (`@dos.ai/law-sdk`) & Python (`dos-law-sdk`) SDKs (REST, MCP, retries, AI tool adapters, `dos-law-check` CLI) | `DOS/Luat` (`sdks/`) | `Apache-2.0` |
 | Local CLI/IDE MCP Configs (Claude, Gemini CLI, Codex, VS Code, Cursor, Antigravity, DOSClaw) & Custom GPT Action OpenAPI | `DOS/Luat` (`connectors/`, `mcp/`) | `Apache-2.0` |
 | Public OpenAPI v1 & 11-Tool MCP Documentation | `DOS/Luat` (`docs/`) | `Apache-2.0` |
 | Canonical ELI/AKN URI, `EvidencePack`, Legal Ontology, Webhook & Benchmark Report Specs | `DOS/Luat` (`specs/`) | `Apache-2.0` |
@@ -39,7 +39,7 @@
 ├── specs/                 # Canonical URI grammar, EvidencePack, Webhook & Benchmark JSON Schemas, Legal Ontology
 ├── mcp/                   # MCP 2025-03-26 tool manifest + local configs for Claude, Gemini CLI, Codex, VS Code, Cursor, Antigravity, DOSClaw
 ├── sdks/
-│   ├── typescript/        # @dos/law-sdk (zero-dep Node 20+ REST + MCP + HMAC webhook verifier)
+│   ├── typescript/        # @dos.ai/law-sdk (zero-dep Node 20+ REST + MCP + HMAC webhook verifier)
 │   └── python/            # dos-law-sdk (zero-dep Python 3.11+ REST + MCP + HMAC webhook verifier)
 ├── tests/conformance/     # Golden JSON Schema & Vietnamese UTF-8 cross-SDK HMAC test fixtures
 ├── benchmarks/            # 8-axis Vietnamese Legal AI Benchmark methodology & scoreboards
@@ -71,10 +71,10 @@ Point any Streamable HTTP MCP client at `https://law.dos.ai/mcp` with a `dos_sk_
 
 Ready-to-use templates for Claude Desktop, Claude Code, Gemini CLI, OpenAI Codex CLI, VS Code, Cursor, Antigravity, and OpenClaw/DOSClaw are in [`mcp/configs/`](./mcp/configs/) and [`connectors/`](./connectors/README.md) (including ChatGPT Custom GPT Actions). See [`docs/mcp-tools.md`](./docs/mcp-tools.md) for all 11 tools.
 
-### 2. TypeScript SDK (`@dos/law-sdk`)
+### 2. TypeScript SDK (`@dos.ai/law-sdk`)
 
 ```ts
-import { DosLawClient } from "@dos/law-sdk";
+import { DosLawClient } from "@dos.ai/law-sdk";
 
 const client = new DosLawClient({ apiKey: process.env.DOS_API_KEY! });
 
@@ -112,7 +112,7 @@ print(pack["confidence"], pack["evidence"][0]["node_uri"])
 Every webhook delivery includes `X-DOS-Legal-Timestamp`, `X-DOS-Legal-Delivery-Id` (UUID), and `X-DOS-Legal-Signature: v1=<hex(HMAC-SHA256(secret, "<timestamp>.<raw_body>"))>` with a ±5-minute replay window:
 
 ```ts
-import { assertValidWebhookSignature } from "@dos/law-sdk";
+import { assertValidWebhookSignature } from "@dos.ai/law-sdk";
 
 const verified = assertValidWebhookSignature({
   secret: process.env.DOS_LEGAL_WEBHOOK_SECRET!,

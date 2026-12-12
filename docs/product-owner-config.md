@@ -71,7 +71,7 @@ Note: `DOS/Luat` shares GitHub Project #6 (`DOS.AI Backlog`) with `DOS/DOS.AI`'s
 ## Checks and review
 
 - required_checks: `Validate Specs, MCP & Boundary Hygiene`,
-  `TypeScript SDK (@dos/law-sdk)`, `Python SDK (dos-law-sdk)` (GitHub
+  `TypeScript SDK (@dos.ai/law-sdk)`, `Python SDK (dos-law-sdk)` (GitHub
   Actions, app id 15368)
 
 ## Sessions
