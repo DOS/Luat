@@ -3,7 +3,7 @@
 [![License](https://img.shields.io/badge/License-Apache_2.0-blue.svg)](./LICENSE)
 [![MCP Protocol](https://img.shields.io/badge/MCP-2025--03--26-0a7ea4.svg)](./mcp/README.md)
 
-> **Language / Ngôn ngữ:** English | [Tiếng Việt](./README.vi.md)
+> **Language / Ngôn ngữ:** English | [Tiếng Việt](./README.vi.md) · [Vietnamese Docs Hub (`docs/vi/`)](./docs/vi/README.md)
 
 **Closed-Core, Open-Ecosystem Vietnamese Legal Intelligence Infrastructure for Humans & AI Agents.**
 
@@ -33,8 +33,9 @@
 
 ```text
 .
+├── collections/           # Ready-to-import Postman, Insomnia & Bruno API collections synced with OpenAPI v1
 ├── connectors/            # Setup guides & trimmed Custom GPT Action OpenAPI for ChatGPT, Claude, Gemini, Codex, VS Code
-├── docs/                  # Quickstart, auth & tiers, 11-tool MCP docs, OpenAPI v1, AI Agent integration guides
+├── docs/                  # Quickstart, auth & tiers, 11-tool MCP docs, OpenAPI v1, AI Agent guides, Vietnamese suite (docs/vi/)
 ├── examples/              # Runnable TypeScript & Python REST, MCP, and HMAC webhook receiver examples
 ├── specs/                 # Canonical URI grammar, EvidencePack, Webhook & Benchmark JSON Schemas, Legal Ontology
 ├── mcp/                   # MCP 2025-03-26 tool manifest + local configs for Claude, Gemini CLI, Codex, VS Code, Cursor, Antigravity, DOSClaw
@@ -52,6 +53,8 @@
 ## Quickstart
 
 > **AI Frameworks & Runnable Examples:** Connect **Vercel AI SDK**, **LangChain**, **OpenAI Agents SDK**, Claude, or Gemini with zero-dependency tool adapters — see [`docs/integrations/README.md`](./docs/integrations/README.md) ([Tiếng Việt](./docs/vi/integrations.md)) and offline-verifiable templates in [`examples/README.md`](./examples/README.md).
+>
+> **Vietnamese Docs & API Collections:** Browse the complete Vietnamese developer documentation suite at [`docs/vi/README.md`](./docs/vi/README.md), and import ready-to-use Postman, Insomnia, and Bruno API collections from [`collections/README.md`](./collections/README.md).
 
 ### 1. Connect via MCP (`MCP 2025-03-26`)
 

@@ -1,0 +1,133 @@
+# Tài liệu Tham chiếu Công cụ MCP Server (`MCP 2025-03-26`)
+
+> **Ngôn ngữ / Language:** Tiếng Việt | [English](../mcp-tools.md)
+
+- **Endpoint:** `https://law.dos.ai/mcp`
+- **Giao thức truyền tải:** Streamable HTTP JSON-RPC 2.0 (`MCP 2025-03-26`)
+- **Xác thực:** `Authorization: Bearer dos_sk_...`
+- **Manifest máy đọc (`inputSchema` + `outputSchema`):** [`../../mcp/tools.json`](../../mcp/tools.json)
+
+Mọi công cụ truy xuất và kiểm chứng đều trả về payload [`EvidencePack`](./evidence-pack.md) có cấu trúc, gắn chặt với Canonical URI ổn định (`node_uri`) và định danh phiên bản bất biến `version_id` dạng `uuidv7` (xem [`./canonical-uri.md`](./canonical-uri.md)).
+
+---
+
+## Quy trình bắt tay Streamable HTTP (`MCP 2025-03-26`)
+
+1. Gửi JSON-RPC `initialize` kèm header `Authorization: Bearer ${DOS_API_KEY}`, `Accept: application/json, text/event-stream`, và `MCP-Protocol-Version: 2025-03-26`.
+2. Gửi tiếp thông báo `notifications/initialized` (không có `id`, chấp nhận phản hồi HTTP `202` rỗng; chuyển tiếp `Mcp-Session-Id` nếu server trả về).
+3. Gọi `tools/list` để khám phá đủ 11 công cụ và `tools/call` để thực thi từng công cụ.
+
+---
+
+## Tóm tắt 11 công cụ MCP
+
+| # | Công cụ | Chữ ký | Gói | Mục đích chính |
+|---|---|---|---|---|
+| 1 | `search_laws` | `search_laws(query, domains?, as_of_date?, min_tier?, limit?)` | Free | Tìm kiếm lai (chính xác + FTS + vector + graph rerank) lọc theo thời điểm hiệu lực |
+| 2 | `get_article` | `get_article(node_uri, as_of_date?)` | Free | Lấy nguyên văn điều/khoản theo Canonical URI kèm breadcrumb phân cấp & sửa đổi đang hiệu lực |
+| 3 | `get_law_as_of` | `get_law_as_of(doc_uri, as_of_date, locale?)` | Free | Tái dựng góc nhìn hợp nhất tại thời điểm (`synthesized` vs `official_consolidated`), hỗ trợ `locale` |
+| 4 | `check_effectiveness` | `check_effectiveness(doc_uri_or_node_uri, as_of_date)` | Free | Kiểm tra tất định tình trạng hiệu lực và quan hệ sửa đổi/bãi bỏ tại một ngày |
+| 5 | `compare_versions` | `compare_versions(node_uri, date_a, date_b)` | Free | So sánh khác biệt cấp điều khoản có cấu trúc giữa hai mốc ngày pháp lý |
+| 6 | `get_related_laws` | `get_related_laws(doc_uri, relation_types?, depth?)` | Free | Duyệt đồ thị tri thức theo thời gian (`amends`, `guides`, `repeals`, `exception_to`, ...) |
+| 7 | `get_recent_changes` | `get_recent_changes(since_date, domains?, impact_level?)` | Free | Liệt kê văn bản mới ban hành, sửa đổi, bãi bỏ hoặc sắp có hiệu lực |
+| 8 | `get_wiki_topic` | `get_wiki_topic(slug_or_query, include_stale?)` | Free | Lấy tổng hợp Legal Wiki phái sinh gắn chặt với `source_version_ids` |
+| 9 | `verify_citation` | `verify_citation(claim_text, cited_doc_number, cited_article?, as_of_date?)` | Free | Bộ kiểm chứng chống bịa đặt trích dẫn: kiểm tra tồn tại, hiệu lực tại ngày và mức độ hậu thuẫn |
+| 10 | `check_obligations` | `check_obligations(entity_profile, period_ym)` | Paid | Truy vấn các Quy tắc tuân thủ `human_approved` cho hạn nộp hồ sơ & nghĩa vụ thuế |
+| 11 | `subscribe_changes` | `subscribe_changes(domains, doc_uris?, entity_profile_id?, webhook_url)` | Paid | Đăng ký nhận webhook Legal Watch cho tenant đã xác thực phía server |
+
+> **Phân biệt gọi đơn và gọi batch:** Gói `free` được phép gọi đơn lẻ 9 công cụ chỉ đọc (1–9); gọi JSON-RPC batch nhiều công cụ hoặc gọi `check_obligations` / `subscribe_changes` yêu cầu gói trả phí (`usage_based_cloud`, `enterprise`, `private_deployment`), nếu không server trả về `402 Payment Required` (chi tiết tại [`./authentication.md`](./authentication.md)).
+
+---
+
+## Chi tiết hợp đồng 11 công cụ (Đồng bộ với `packages/luat-contracts`)
+
+### 1. `search_laws`
+- **Tham số:** `query` (`1..1000` ký tự, bắt buộc), `domains?` (tối đa 20 chuỗi), `as_of_date?` (`YYYY-MM-DD`), `min_tier?` (`bronze | silver | gold`), `limit?` (`1..50`, mặc định `10`).
+- **Kết quả:** `EvidencePack`.
+
+### 2. `get_article`
+- **Tham số:** `node_uri` (Canonical URI `8..256` ký tự, bắt buộc), `as_of_date?` (`YYYY-MM-DD`).
+- **Kết quả:** `{ breadcrumbs: [{ node_uri, heading }], evidence_pack }`.
+
+### 3. `get_law_as_of`
+- **Tham số:** `doc_uri` (Canonical document URI `8..256` ký tự, bắt buộc), `as_of_date` (`YYYY-MM-DD`, bắt buộc), `locale?` (`"vi" | "en"`, tùy chọn — chọn ngôn ngữ hiển thị metadata và thông báo miễn trừ trách nhiệm).
+- **Kết quả:** `{ doc_uri, as_of_date, consolidation_type: "synthesized" | "official_consolidated", official_source_disclaimer, evidence_pack }`.
+
+### 4. `check_effectiveness`
+- **Tham số:** `doc_uri_or_node_uri` (Canonical URI `8..256` ký tự, bắt buộc), `as_of_date` (`YYYY-MM-DD`, bắt buộc).
+- **Kết quả:** `{ uri, as_of_date, effectiveness_status, valid_range, modifying_edges, warnings }` (`effectiveness_status` thuộc `effective | amended | expired | not_yet_effective`).
+
+### 5. `compare_versions`
+- **Tham số:** `node_uri` (Canonical URI `8..256` ký tự, bắt buộc), `date_a` (`YYYY-MM-DD`, bắt buộc), `date_b` (`YYYY-MM-DD`, bắt buộc).
+- **Kết quả:** `{ node_uri, date_a, date_b, version_a_id, version_b_id, changed, diff_hunks }` (trong đó `diff_hunks[].op` thuộc `equal | insert | delete | replace`).
+
+### 6. `get_related_laws`
+- **Tham số:** `doc_uri` (Canonical document URI `8..256` ký tự, bắt buộc), `relation_types?` (tối đa 9 loại quan hệ ELI-Impact: `amends`, `replaces`, `repeals`, `partially_repeals`, `guides`, `implements`, `cites`, `exception_to`, `suspends`), `depth?` (`1..3`, mặc định `1`).
+- **Kết quả:** `{ root_doc_uri, depth, edges }`.
+
+### 7. `get_recent_changes`
+- **Tham số:** `since_date` (`YYYY-MM-DD`, bắt buộc), `domains?` (tối đa 20 chuỗi), `impact_level?` (`low | medium | high | critical`).
+- **Kết quả:** `{ since_date, changes }` trong đó mỗi mục đều có cờ `preliminary` cho tới khi hàng đợi rà soát bởi con người xác nhận (`change_type`: `published | amended | repealed | upcoming_effective`).
+
+### 8. `get_wiki_topic`
+- **Tham số:** `slug_or_query` (`1..500` ký tự, bắt buộc), `include_stale?` (boolean, mặc định `false`).
+- **Kết quả:** `{ page_id, slug, category, title, summary_md, as_of_date, verification_status, staleness_reason, source_version_ids }`.
+
+### 9. `verify_citation`
+- **Tham số:** `claim_text` (`1..4000` ký tự, bắt buộc), `cited_doc_number` (`1..128` ký tự, bắt buộc), `cited_article?` (`1..128` ký tự), `as_of_date?` (`YYYY-MM-DD`).
+- **Kết quả:** `{ verdict: "supported" | "partially_supported" | "contradicted" | "not_found" | "expired", citation_exists, effective_on_date, evidence_pack }`.
+
+### 10. `check_obligations`
+- **Tham số:** `entity_profile` (`EntityProfile`: bắt buộc `entity_type: "sme" | "hkd" | "llc" | "jsc" | "fdi" | "individual" | "other"`, tùy chọn `industry_code`, `annual_revenue_vnd`, `employee_count`, `region_code`, `tax_method: "deduction" | "direct" | "presumptive"`), `period_ym` (`YYYY-MM`, bắt buộc). *(Lưu ý: trên REST `POST /v1/compliance/obligations`, caller cũng có thể truyền `entity_profile_id` đã lưu thay cho `entity_profile` inline.)*
+- **Kết quả:** `{ period_ym, obligations, warnings }` — đánh giá nghiêm ngặt trên các Quy tắc tuân thủ có `status = "human_approved"` gắn với `source_version_ids` chuẩn Gold.
+
+### 11. `subscribe_changes`
+- **Tham số:** `domains` (`1..20` chuỗi, bắt buộc), `doc_uris?` (tối đa 100 Canonical doc URI), `entity_profile_id?` (UUID), `webhook_url` (`https://...`, bắt buộc).
+- **Kết quả:** `{ subscription_id, domains, doc_uris, entity_profile_id, webhook_url_host, signing_secret_once, created_at }`.
+- **Bất biến bảo mật (Security Invariants):**
+  - `tenant_org_id` **không bao giờ** được chấp nhận làm tham số từ caller (bị từ chối nghiêm ngặt); giá trị này được gắn độc quyền phía server từ claim của gateway đã xác thực (các adapter trong `@dos.ai/law` và `dos-law` cũng tự động loại bỏ nếu LLM cố truyền vào).
+  - `webhook_url` bắt buộc giao thức `https://` và bật chặn SSRF egress (từ chối loopback, dải IP riêng RFC 1918, link-local và dải IP cloud metadata).
+  - `signing_secret_once` (`>= 32` ký tự) chỉ trả về đúng một lần lúc tạo và tuyệt đối không ghi log.
+
+---
+
+## Ví dụ gọi MCP bằng SDK
+
+### TypeScript (`@dos.ai/law`)
+
+```ts
+import { DosLawMcpClient } from "@dos.ai/law";
+
+const mcp = new DosLawMcpClient({ apiKey: process.env.DOS_API_KEY! });
+await mcp.initialize();
+
+const consolidated = await mcp.getLawAsOf({
+  doc_uri: "vn/nd/2020/123-nd-cp",
+  as_of_date: "2025-12-31",
+  locale: "vi",
+});
+console.log(consolidated.structuredContent);
+```
+
+### Python (`dos-law` / `dos_law`)
+
+```python
+import os
+from dos_law import DosLawMcpClient
+
+mcp = DosLawMcpClient(api_key=os.environ["DOS_API_KEY"])
+mcp.initialize()
+
+consolidated = mcp.get_law_as_of(
+    doc_uri="vn/nd/2020/123-nd-cp",
+    as_of_date="2025-12-31",
+    locale="vi",
+)
+print(consolidated["structuredContent"])
+```
+
+Để kiểm tra kết nối MCP từ terminal:
+
+```bash
+DOS_API_KEY="dos_sk_..." npx --package @dos.ai/law dos-law-check mcp-check
+```

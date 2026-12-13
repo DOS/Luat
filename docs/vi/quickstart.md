@@ -101,11 +101,14 @@ DOS_LEGAL_WEBHOOK_SECRET="whsec_..." npx --package @dos.ai/law dos-law-check web
 ```
 
 ### Bước tiếp theo
+- [Trung tâm Tài liệu Lập trình viên Tiếng Việt (`docs/vi/README.md`)](./README.md)
 - [Bộ kết nối AI Client & cấu hình CLI/IDE (`connectors/README.vi.md`)](../../connectors/README.vi.md)
-- [Hướng dẫn tích hợp AI Agent & Framework (Vercel AI SDK, OpenAI Agents, LangChain, MCP Clients)](../integrations/README.md)
+- [Bộ sưu tập Postman, Insomnia & Bruno (`collections/README.vi.md`)](../../collections/README.vi.md)
+- [Hướng dẫn tích hợp AI Framework & Agent (Vercel AI SDK, OpenAI Agents, LangChain, MCP Clients)](./integrations.md)
 - [Mẫu prompt chống bịa đặt trích dẫn (Anti-Hallucination Citation Prompt Patterns)](../integrations/citation-prompt-patterns.md)
 - [Ví dụ TypeScript & Python chạy trực tiếp](../../examples/README.md)
-- [Xác thực & Kiểm tra chữ ký Webhook](../authentication.md)
-- [Tài liệu tham chiếu 11 công cụ MCP (`MCP 2025-03-26`)](../mcp-tools.md)
+- [Xác thực & Bảo mật Webhook](./authentication.md)
+- [Tài liệu tham chiếu 11 công cụ MCP (`MCP 2025-03-26`)](./mcp-tools.md)
 - [Đặc tả OpenAPI v1](../openapi-v1.yaml)
-- [Đặc tả Canonical URI & EvidencePack](../../specs/canonical-uri.md)
+- [Đặc tả Canonical URI](./canonical-uri.md)
+- [Đặc tả EvidencePack, Lỗi chuẩn & Webhook](./evidence-pack.md)

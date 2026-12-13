@@ -198,9 +198,13 @@ Nếu bạn muốn gọi trực tiếp OpenAI, Anthropic Claude hoặc Google Ge
 
 ## Tài liệu liên quan
 
+- [Trung tâm Tài liệu Tiếng Việt (`docs/vi/README.md`)](./README.md)
 - [AI Agent & Framework Integration Guides (English)](../integrations/README.md)
 - [Hướng dẫn bắt đầu nhanh (Tiếng Việt)](./quickstart.md)
+- [Xác thực & Bảo mật Webhook (Tiếng Việt)](./authentication.md)
+- [Tài liệu tham chiếu 11 công cụ MCP (`MCP 2025-03-26`, Tiếng Việt)](./mcp-tools.md)
+- [Đặc tả Canonical URI (Tiếng Việt)](./canonical-uri.md)
+- [Đặc tả EvidencePack, Lỗi chuẩn & Webhook (Tiếng Việt)](./evidence-pack.md)
 - [Mẫu prompt chống bịa đặt trích dẫn](../integrations/citation-prompt-patterns.md)
 - [Tất cả ví dụ chạy được (`examples/README.md`)](../../examples/README.md)
-- [Tài liệu tham chiếu 11 công cụ MCP (`MCP 2025-03-26`)](../mcp-tools.md)
 - [Bộ kết nối CLI/IDE & ChatGPT (`connectors/README.vi.md`)](../../connectors/README.vi.md)

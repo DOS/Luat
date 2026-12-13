@@ -1,5 +1,7 @@
 # MCP Server Tool Reference (`MCP 2025-03-26`)
 
+> **Language / Ngôn ngữ:** English | [Tiếng Việt](./vi/mcp-tools.md)
+
 - **Endpoint:** `https://law.dos.ai/mcp`
 - **Transport:** Streamable HTTP JSON-RPC 2.0 (`MCP 2025-03-26`)
 - **Auth:** `Authorization: Bearer dos_sk_...`

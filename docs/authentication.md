@@ -1,5 +1,7 @@
 # Authentication & Webhook Security
 
+> **Language / Ngôn ngữ:** English | [Tiếng Việt](./vi/authentication.md)
+
 ## 1. API Key Authentication (`dos_sk_...`)
 
 Both the REST API (`https://law.dos.ai/v1/*`) and the Streamable HTTP MCP endpoint (`https://law.dos.ai/mcp`) authenticate callers via `DOS.AI` API keys using HTTP Bearer authentication:
