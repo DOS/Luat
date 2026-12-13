@@ -4,10 +4,10 @@ import type {
   CheckObligationsParams,
   CompareVersionsParams,
   GetArticleParams,
-  GetLawAsOfParams,
   GetRecentChangesParams,
   GetRelatedLawsParams,
   GetWikiTopicParams,
+  LegalLocale,
   SearchLawsParams,
   SubscribeChangesParams,
   VerifyCitationParams,
@@ -152,6 +152,11 @@ export const LAW_TOOL_DEFINITIONS: readonly LawToolDefinition[] = [
       properties: {
         doc_uri: { type: "string", minLength: 8, maxLength: 256 },
         as_of_date: { type: "string", format: "date" },
+        locale: {
+          type: "string",
+          enum: ["vi", "en"],
+          description: "Optional response language ('vi' | 'en').",
+        },
       },
     },
   },
@@ -463,7 +468,13 @@ export function createLawToolExecutor(
       case "get_article":
         return client.getArticle(args as unknown as GetArticleParams);
       case "get_law_as_of":
-        return client.getLawAsOf(args as unknown as GetLawAsOfParams);
+        return client.getLawAsOf({
+          doc_uri: args["doc_uri"] as string,
+          as_of_date: args["as_of_date"] as string,
+          ...(args["locale"] !== undefined && args["locale"] !== null
+            ? { locale: args["locale"] as LegalLocale }
+            : {}),
+        });
       case "check_effectiveness":
         return client.checkEffectiveness(
           args as unknown as CheckEffectivenessParams

@@ -122,6 +122,54 @@ class AgentToolAdaptersTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             execute_law_tool(client, "unknown_tool", {})
 
+    def test_get_law_as_of_declares_and_forwards_optional_locale(self) -> None:
+        tool_def = get_law_tool_definitions(names=["get_law_as_of"])[0]
+        self.assertEqual(tool_def["input_schema"]["required"], ["doc_uri", "as_of_date"])
+        self.assertEqual(
+            tool_def["input_schema"]["properties"]["locale"]["enum"], ["vi", "en"]
+        )
+
+        captured_urls: list[str] = []
+
+        def transport(
+            method: str,
+            url: str,
+            headers: Mapping[str, str],
+            body: bytes | None,
+            timeout: float,
+        ) -> HttpResponse:
+            captured_urls.append(url)
+            return HttpResponse(
+                status=200,
+                headers={"content-type": "application/json"},
+                body=json.dumps({"ok": True}).encode("utf-8"),
+            )
+
+        client = DosLawClient("dos_sk_agent_test", transport=transport)
+        execute_law_tool(
+            client,
+            "get_law_as_of",
+            {
+                "doc_uri": "vn/nd/2020/123-nd-cp",
+                "as_of_date": "2025-12-31",
+                "locale": "en",
+            },
+        )
+        execute_law_tool(
+            client,
+            "get_law_as_of",
+            {"doc_uri": "vn/nd/2020/123-nd-cp", "as_of_date": "2025-12-31"},
+        )
+
+        self.assertEqual(
+            urllib.parse.parse_qs(urllib.parse.urlparse(captured_urls[0]).query)["locale"],
+            ["en"],
+        )
+        self.assertNotIn(
+            "locale",
+            urllib.parse.parse_qs(urllib.parse.urlparse(captured_urls[1]).query),
+        )
+
 
 if __name__ == "__main__":
     unittest.main()

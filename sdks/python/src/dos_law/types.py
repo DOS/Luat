@@ -73,6 +73,7 @@ LawErrorCode = Literal[
     "NOT_FOUND",
     "INSUFFICIENT_EVIDENCE",
     "EXECUTION_GATE_BLOCKED",
+    "AI_DISABLED",
     "UNAUTHORIZED",
     "FORBIDDEN_REVIEWER_ROLE",
     "SSRF_BLOCKED",
@@ -81,6 +82,7 @@ LawErrorCode = Literal[
     "RATE_LIMITED",
     "INTERNAL_ERROR",
 ]
+LegalLocale = Literal["vi", "en"]
 WebhookErrorCode = Literal[
     "WEBHOOK_REPLAY_EXPIRED",
     "WEBHOOK_SIGNATURE_INVALID",

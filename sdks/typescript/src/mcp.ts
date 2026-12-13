@@ -300,7 +300,11 @@ export class DosLawMcpClient {
   }
 
   getLawAsOf(params: GetLawAsOfParams) {
-    return this.callTool("get_law_as_of", { ...params });
+    return this.callTool("get_law_as_of", {
+      doc_uri: params.doc_uri,
+      as_of_date: params.as_of_date,
+      ...(params.locale !== undefined ? { locale: params.locale } : {}),
+    });
   }
 
   checkEffectiveness(params: CheckEffectivenessParams) {

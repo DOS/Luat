@@ -279,6 +279,7 @@ export class DosLawClient {
       query: {
         doc_uri: params.doc_uri,
         as_of_date: params.as_of_date,
+        locale: params.locale,
       },
       retryable: true,
     });

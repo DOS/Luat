@@ -13,7 +13,7 @@ from .client import (
     _default_transport,
     _validate_retry_config,
 )
-from .types import CoreRelationType, ImpactLevel, QualityTier
+from .types import CoreRelationType, ImpactLevel, LegalLocale, QualityTier
 
 MCP_PROTOCOL_VERSION = "2025-03-26"
 
@@ -256,10 +256,17 @@ class DosLawMcpClient:
             args["as_of_date"] = as_of_date
         return self.call_tool("get_article", args)
 
-    def get_law_as_of(self, *, doc_uri: str, as_of_date: str) -> Any:
-        return self.call_tool(
-            "get_law_as_of", {"doc_uri": doc_uri, "as_of_date": as_of_date}
-        )
+    def get_law_as_of(
+        self,
+        *,
+        doc_uri: str,
+        as_of_date: str,
+        locale: LegalLocale | None = None,
+    ) -> Any:
+        args: dict[str, Any] = {"doc_uri": doc_uri, "as_of_date": as_of_date}
+        if locale is not None:
+            args["locale"] = locale
+        return self.call_tool("get_law_as_of", args)
 
     def check_effectiveness(
         self, *, doc_uri_or_node_uri: str, as_of_date: str
