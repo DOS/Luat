@@ -21,6 +21,7 @@ from .types import (
     FeedbackCategory,
     FeedbackSubmissionReceipt,
     ImpactLevel,
+    LegalLocale,
     PractitionerRole,
     QualityTier,
     TenantAnnotation,
@@ -289,11 +290,17 @@ class DosLawClient:
             retryable=True,
         )
 
-    def get_law_as_of(self, *, doc_uri: str, as_of_date: str) -> dict[str, Any]:
+    def get_law_as_of(
+        self,
+        *,
+        doc_uri: str,
+        as_of_date: str,
+        locale: LegalLocale | None = None,
+    ) -> dict[str, Any]:
         return self._request(
             "GET",
             "/v1/laws/as-of",
-            query={"doc_uri": doc_uri, "as_of_date": as_of_date},
+            query={"doc_uri": doc_uri, "as_of_date": as_of_date, "locale": locale},
             retryable=True,
         )
 

@@ -13,6 +13,9 @@ import {
   type EvidenceItem,
   type EvidencePack,
   type ExcerptHighlight,
+  type GetLawAsOfParams,
+  type LawErrorCode,
+  type LegalLocale,
 } from "../src/index.js";
 
 describe("DosLawClient", () => {
@@ -707,5 +710,104 @@ describe("DosLawClient", () => {
     assert.equal(second.highlights, undefined);
     assert.equal(second.breadcrumb, undefined);
     assert.equal(second.doc_type_label, undefined);
+  });
+
+  it("parses AI_DISABLED error code and serializes getLawAsOf() optional locale param", async () => {
+    const expectedCode: LawErrorCode = "AI_DISABLED";
+    const errorClient = new DosLawClient({
+      apiKey: "dos_sk_test",
+      maxRetries: 0,
+      fetch: async () =>
+        new Response(
+          JSON.stringify({
+            error: {
+              type: "permission_error",
+              code: expectedCode,
+              message: "AI translation/synthesis is disabled for this workspace.",
+              request_id: "req_ai_disabled",
+            },
+          }),
+          { status: 403, headers: { "content-type": "application/json" } }
+        ),
+    });
+
+    await assert.rejects(
+      () =>
+        errorClient.getLawAsOf({
+          doc_uri: "vn/nd/2020/123-nd-cp",
+          as_of_date: "2025-12-31",
+          locale: "en",
+        }),
+      (err: unknown) => {
+        assert.ok(err instanceof DosLawApiError);
+        assert.equal(err.status, 403);
+        assert.equal(err.code, "AI_DISABLED");
+        assert.equal(err.errorType, "permission_error");
+        assert.equal(err.requestId, "req_ai_disabled");
+        return true;
+      }
+    );
+
+    const capturedUrls: string[] = [];
+    const localeClient = new DosLawClient({
+      apiKey: "dos_sk_test",
+      fetch: async (input) => {
+        capturedUrls.push(String(input));
+        return new Response(
+          JSON.stringify({
+            doc_uri: "vn/nd/2020/123-nd-cp",
+            as_of_date: "2025-12-31",
+            consolidation_type: "synthesized",
+            official_source_disclaimer: "Unofficial synthesis",
+            evidence_pack: {
+              query_as_of_date: "2025-12-31",
+              answer_mode: "knowledge",
+              confidence: "high",
+              evidence: [],
+              wiki_context: [],
+              warnings: [],
+            },
+          }),
+          { status: 200, headers: { "content-type": "application/json" } }
+        );
+      },
+    });
+
+    const localeEn: LegalLocale = "en";
+    const withLocale: GetLawAsOfParams = {
+      doc_uri: "vn/nd/2020/123-nd-cp",
+      as_of_date: "2025-12-31",
+      locale: localeEn,
+    };
+    await localeClient.getLawAsOf(withLocale);
+    await localeClient.getLawAsOf({
+      doc_uri: "vn/nd/2020/123-nd-cp",
+      as_of_date: "2025-12-31",
+      locale: "vi",
+    });
+    await localeClient.getLawAsOf({
+      doc_uri: "vn/nd/2020/123-nd-cp",
+      as_of_date: "2025-12-31",
+    });
+    await localeClient.getLawAsOf({
+      doc_uri: "vn/nd/2020/123-nd-cp",
+      as_of_date: "2025-12-31",
+      locale: undefined,
+    });
+
+    const enUrl = new URL(capturedUrls[0]!);
+    assert.equal(enUrl.pathname, "/v1/laws/as-of");
+    assert.equal(enUrl.searchParams.get("doc_uri"), "vn/nd/2020/123-nd-cp");
+    assert.equal(enUrl.searchParams.get("as_of_date"), "2025-12-31");
+    assert.equal(enUrl.searchParams.get("locale"), "en");
+
+    const viUrl = new URL(capturedUrls[1]!);
+    assert.equal(viUrl.searchParams.get("locale"), "vi");
+
+    const omittedUrl = new URL(capturedUrls[2]!);
+    assert.equal(omittedUrl.searchParams.has("locale"), false);
+
+    const undefinedUrl = new URL(capturedUrls[3]!);
+    assert.equal(undefinedUrl.searchParams.has("locale"), false);
   });
 });

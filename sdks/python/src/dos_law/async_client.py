@@ -31,6 +31,7 @@ from .types import (
     FeedbackCategory,
     FeedbackSubmissionReceipt,
     ImpactLevel,
+    LegalLocale,
     PractitionerRole,
     QualityTier,
     TenantAnnotation,
@@ -356,12 +357,16 @@ class AsyncDosLawClient(_AsyncHttpBase):
         )
 
     async def get_law_as_of(
-        self, *, doc_uri: str, as_of_date: str
+        self,
+        *,
+        doc_uri: str,
+        as_of_date: str,
+        locale: LegalLocale | None = None,
     ) -> dict[str, Any]:
         return await self._request(
             "GET",
             "/v1/laws/as-of",
-            query={"doc_uri": doc_uri, "as_of_date": as_of_date},
+            query={"doc_uri": doc_uri, "as_of_date": as_of_date, "locale": locale},
             retryable=True,
         )
 
@@ -787,10 +792,17 @@ class AsyncDosLawMcpClient(_AsyncHttpBase):
             args["as_of_date"] = as_of_date
         return await self.call_tool("get_article", args)
 
-    async def get_law_as_of(self, *, doc_uri: str, as_of_date: str) -> Any:
-        return await self.call_tool(
-            "get_law_as_of", {"doc_uri": doc_uri, "as_of_date": as_of_date}
-        )
+    async def get_law_as_of(
+        self,
+        *,
+        doc_uri: str,
+        as_of_date: str,
+        locale: LegalLocale | None = None,
+    ) -> Any:
+        args: dict[str, Any] = {"doc_uri": doc_uri, "as_of_date": as_of_date}
+        if locale is not None:
+            args["locale"] = locale
+        return await self.call_tool("get_law_as_of", args)
 
     async def check_effectiveness(
         self, *, doc_uri_or_node_uri: str, as_of_date: str
@@ -906,6 +918,7 @@ _ASYNC_TOOL_DISPATCH: dict[
     "get_law_as_of": lambda c, a: c.get_law_as_of(
         doc_uri=a["doc_uri"],
         as_of_date=a["as_of_date"],
+        locale=a.get("locale"),
     ),
     "check_effectiveness": lambda c, a: c.check_effectiveness(
         doc_uri_or_node_uri=a["doc_uri_or_node_uri"],

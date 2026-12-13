@@ -98,4 +98,37 @@ describe("AI Agent tool adapters", () => {
     const res = await map["search_laws"]!.execute({ query: "thuế GTGT" });
     assert.deepEqual(res, { ok: true });
   });
+
+  it("declares and forwards optional locale on get_law_as_of cleanly", async () => {
+    const def = getLawToolDefinitions({ names: ["get_law_as_of"] })[0]!;
+    assert.deepEqual(def.inputSchema["required"], ["doc_uri", "as_of_date"]);
+    const props = def.inputSchema["properties"] as Record<string, Record<string, unknown>>;
+    assert.deepEqual(props["locale"]?.["enum"], ["vi", "en"]);
+
+    const capturedUrls: string[] = [];
+    const client = new DosLawClient({
+      apiKey: "dos_sk_agent_test",
+      fetch: async (input) => {
+        capturedUrls.push(String(input));
+        return new Response(JSON.stringify({ ok: true }), {
+          status: 200,
+          headers: { "content-type": "application/json" },
+        });
+      },
+    });
+    const exec = createLawToolExecutor(client);
+
+    await exec("get_law_as_of", {
+      doc_uri: "vn/nd/2020/123-nd-cp",
+      as_of_date: "2025-12-31",
+      locale: "en",
+    });
+    await exec("get_law_as_of", {
+      doc_uri: "vn/nd/2020/123-nd-cp",
+      as_of_date: "2025-12-31",
+    });
+
+    assert.equal(new URL(capturedUrls[0]!).searchParams.get("locale"), "en");
+    assert.equal(new URL(capturedUrls[1]!).searchParams.has("locale"), false);
+  });
 });

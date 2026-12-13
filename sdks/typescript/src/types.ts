@@ -71,6 +71,7 @@ export type LawErrorCode =
   | "NOT_FOUND"
   | "INSUFFICIENT_EVIDENCE"
   | "EXECUTION_GATE_BLOCKED"
+  | "AI_DISABLED"
   | "UNAUTHORIZED"
   | "FORBIDDEN_REVIEWER_ROLE"
   | "SSRF_BLOCKED"
@@ -190,9 +191,12 @@ export interface GetArticleResponse {
   evidence_pack: EvidencePack;
 }
 
+export type LegalLocale = "vi" | "en";
+
 export interface GetLawAsOfParams {
   doc_uri: string;
   as_of_date: string;
+  locale?: LegalLocale;
 }
 
 export interface LawAsOfResponse {

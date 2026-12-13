@@ -152,4 +152,43 @@ describe("DosLawMcpClient", () => {
     assert.equal(writeAttempts, 1);
     assert.deepEqual(writeSleeps, []);
   });
+
+  it("forwards optional locale in getLawAsOf() only when defined", async () => {
+    const toolCalls: Array<Record<string, unknown>> = [];
+    const mcp = new DosLawMcpClient({
+      apiKey: "dos_sk_test_key",
+      fetch: async (_url, init) => {
+        const body = JSON.parse(String(init?.body)) as {
+          id: number;
+          params: { arguments: Record<string, unknown> };
+        };
+        toolCalls.push(body.params.arguments);
+        return new Response(
+          JSON.stringify({ jsonrpc: "2.0", id: body.id, result: { content: [] } }),
+          { status: 200, headers: { "content-type": "application/json" } }
+        );
+      },
+    });
+
+    await mcp.getLawAsOf({
+      doc_uri: "vn/nd/2020/123-nd-cp",
+      as_of_date: "2025-12-31",
+      locale: "en",
+    });
+    await mcp.getLawAsOf({
+      doc_uri: "vn/nd/2020/123-nd-cp",
+      as_of_date: "2025-12-31",
+    });
+
+    assert.deepEqual(toolCalls[0], {
+      doc_uri: "vn/nd/2020/123-nd-cp",
+      as_of_date: "2025-12-31",
+      locale: "en",
+    });
+    assert.deepEqual(toolCalls[1], {
+      doc_uri: "vn/nd/2020/123-nd-cp",
+      as_of_date: "2025-12-31",
+    });
+    assert.equal("locale" in toolCalls[1]!, false);
+  });
 });

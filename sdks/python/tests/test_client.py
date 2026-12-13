@@ -1,7 +1,7 @@
 import json
 import unittest
 import urllib.parse
-from typing import Any, Mapping
+from typing import Any, Mapping, get_args
 
 from dos_law import (
     BrowseCatalogInput,
@@ -18,6 +18,8 @@ from dos_law import (
     EvidencePack,
     ExcerptHighlight,
     HttpResponse,
+    LawErrorCode,
+    LegalLocale,
 )
 import dos_law
 
@@ -684,6 +686,90 @@ class DosLawClientTests(unittest.TestCase):
         self.assertEqual(first["breadcrumb"], "Chương II > Điều 10 > Khoản 2")
         self.assertEqual(first["highlights"], [{"start": 0, "end": 16}])
         self.assertNotIn("highlights", pack["evidence"][1])
+
+    def test_ai_disabled_error_code_and_get_law_as_of_locale(self) -> None:
+        self.assertIn("AI_DISABLED", get_args(LawErrorCode))
+        self.assertEqual(get_args(LegalLocale), ("vi", "en"))
+        self.assertIn("LegalLocale", dos_law.__all__)
+        self.assertIn("LawErrorCode", dos_law.__all__)
+
+        def error_transport(
+            method: str,
+            url: str,
+            headers: Mapping[str, str],
+            body: bytes | None,
+            timeout: float,
+        ) -> HttpResponse:
+            return HttpResponse(
+                status=403,
+                headers={"content-type": "application/json", "X-Request-Id": "req-ai-disabled"},
+                body=json.dumps(
+                    {
+                        "error": {
+                            "type": "permission_error",
+                            "code": "AI_DISABLED",
+                            "message": "AI locale rendering is disabled for this tenant.",
+                        }
+                    }
+                ).encode("utf-8"),
+            )
+
+        err_client = DosLawClient("dos_sk_test", max_retries=0, transport=error_transport)
+        with self.assertRaises(DosLawApiError) as ctx:
+            err_client.get_law_as_of(
+                doc_uri="vn/nd/2020/123-nd-cp",
+                as_of_date="2025-12-31",
+                locale="en",
+            )
+        self.assertEqual(ctx.exception.status, 403)
+        self.assertEqual(ctx.exception.code, "AI_DISABLED")
+        self.assertEqual(ctx.exception.error_type, "permission_error")
+        self.assertEqual(ctx.exception.request_id, "req-ai-disabled")
+
+        captured_urls: list[str] = []
+
+        def ok_transport(
+            method: str,
+            url: str,
+            headers: Mapping[str, str],
+            body: bytes | None,
+            timeout: float,
+        ) -> HttpResponse:
+            captured_urls.append(url)
+            return HttpResponse(
+                status=200,
+                headers={"content-type": "application/json"},
+                body=json.dumps({"doc_uri": "vn/nd/2020/123-nd-cp"}).encode("utf-8"),
+            )
+
+        client = DosLawClient("dos_sk_test", transport=ok_transport)
+        client.get_law_as_of(
+            doc_uri="vn/nd/2020/123-nd-cp", as_of_date="2025-12-31", locale="vi"
+        )
+        client.get_law_as_of(
+            doc_uri="vn/nd/2020/123-nd-cp", as_of_date="2025-12-31", locale="en"
+        )
+        client.get_law_as_of(doc_uri="vn/nd/2020/123-nd-cp", as_of_date="2025-12-31")
+        client.get_law_as_of(
+            doc_uri="vn/nd/2020/123-nd-cp", as_of_date="2025-12-31", locale=None
+        )
+
+        vi_qs = urllib.parse.parse_qs(urllib.parse.urlparse(captured_urls[0]).query)
+        en_qs = urllib.parse.parse_qs(urllib.parse.urlparse(captured_urls[1]).query)
+        omitted_qs = urllib.parse.parse_qs(urllib.parse.urlparse(captured_urls[2]).query)
+        none_qs = urllib.parse.parse_qs(urllib.parse.urlparse(captured_urls[3]).query)
+
+        self.assertEqual(
+            vi_qs,
+            {
+                "doc_uri": ["vn/nd/2020/123-nd-cp"],
+                "as_of_date": ["2025-12-31"],
+                "locale": ["vi"],
+            },
+        )
+        self.assertEqual(en_qs["locale"], ["en"])
+        self.assertNotIn("locale", omitted_qs)
+        self.assertNotIn("locale", none_qs)
 
 
 if __name__ == "__main__":

@@ -5,7 +5,7 @@ import json
 import threading
 import unittest
 import urllib.parse
-from typing import Any, Mapping
+from typing import Any, Mapping, get_args
 
 from dos_law import (
     MCP_PROTOCOL_VERSION,
@@ -21,6 +21,8 @@ from dos_law import (
     EvidencePack,
     ExcerptHighlight,
     HttpResponse,
+    LawErrorCode,
+    LegalLocale,
     async_execute_law_tool,
     execute_law_tool,
 )
@@ -765,6 +767,91 @@ class AsyncDosLawClientTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(err_attempts, 1)
         self.assertEqual(err_sleeps, [])
 
+    async def test_ai_disabled_error_code_and_get_law_as_of_locale(self) -> None:
+        self.assertIn("AI_DISABLED", get_args(LawErrorCode))
+        self.assertEqual(get_args(LegalLocale), ("vi", "en"))
+
+        def error_transport(
+            method: str,
+            url: str,
+            headers: Mapping[str, str],
+            body: bytes | None,
+            timeout: float,
+        ) -> HttpResponse:
+            return HttpResponse(
+                status=403,
+                headers={"content-type": "application/json", "X-Request-Id": "req-async-ai-disabled"},
+                body=json.dumps(
+                    {
+                        "error": {
+                            "type": "permission_error",
+                            "code": "AI_DISABLED",
+                            "message": "AI locale rendering disabled.",
+                        }
+                    }
+                ).encode("utf-8"),
+            )
+
+        async with AsyncDosLawClient(
+            "dos_sk_async", max_retries=0, transport=error_transport
+        ) as err_client:
+            with self.assertRaises(DosLawApiError) as ctx:
+                await err_client.get_law_as_of(
+                    doc_uri="vn/nd/2020/123-nd-cp",
+                    as_of_date="2025-12-31",
+                    locale="en",
+                )
+        self.assertEqual(ctx.exception.status, 403)
+        self.assertEqual(ctx.exception.code, "AI_DISABLED")
+        self.assertEqual(ctx.exception.request_id, "req-async-ai-disabled")
+
+        captured_urls: list[str] = []
+
+        def ok_transport(
+            method: str,
+            url: str,
+            headers: Mapping[str, str],
+            body: bytes | None,
+            timeout: float,
+        ) -> HttpResponse:
+            captured_urls.append(url)
+            return HttpResponse(
+                status=200,
+                headers={"content-type": "application/json"},
+                body=json.dumps({"doc_uri": "vn/nd/2020/123-nd-cp"}).encode("utf-8"),
+            )
+
+        async with AsyncDosLawClient("dos_sk_async", transport=ok_transport) as client:
+            await client.get_law_as_of(
+                doc_uri="vn/nd/2020/123-nd-cp", as_of_date="2025-12-31", locale="vi"
+            )
+            await client.get_law_as_of(
+                doc_uri="vn/nd/2020/123-nd-cp", as_of_date="2025-12-31", locale="en"
+            )
+            await client.get_law_as_of(
+                doc_uri="vn/nd/2020/123-nd-cp", as_of_date="2025-12-31"
+            )
+            await client.get_law_as_of(
+                doc_uri="vn/nd/2020/123-nd-cp", as_of_date="2025-12-31", locale=None
+            )
+
+        self.assertEqual(
+            urllib.parse.parse_qs(urllib.parse.urlparse(captured_urls[0]).query)["locale"],
+            ["vi"],
+        )
+        self.assertEqual(
+            urllib.parse.parse_qs(urllib.parse.urlparse(captured_urls[1]).query)["locale"],
+            ["en"],
+        )
+        self.assertNotIn(
+            "locale",
+            urllib.parse.parse_qs(urllib.parse.urlparse(captured_urls[2]).query),
+        )
+        self.assertNotIn(
+            "locale",
+            urllib.parse.parse_qs(urllib.parse.urlparse(captured_urls[3]).query),
+        )
+
 
 class AsyncDosLawMcpClientTests(unittest.IsolatedAsyncioTestCase):
     async def test_handshake_all_11_wrappers_and_concurrent_gather(self) -> None:
@@ -1013,6 +1100,45 @@ class AsyncDosLawMcpClientTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(write_attempts, 1)
         self.assertEqual(write_sleeps, [])
 
+    async def test_get_law_as_of_forwards_optional_locale(self) -> None:
+        tool_args: list[dict[str, Any]] = []
+
+        def transport(
+            method: str,
+            url: str,
+            headers: Mapping[str, str],
+            body: bytes | None,
+            timeout: float,
+        ) -> HttpResponse:
+            assert body is not None
+            payload = json.loads(body.decode("utf-8"))
+            tool_args.append(payload["params"]["arguments"])
+            return HttpResponse(
+                status=200,
+                headers={"content-type": "application/json"},
+                body=json.dumps(
+                    {"jsonrpc": "2.0", "id": payload["id"], "result": {"content": []}}
+                ).encode("utf-8"),
+            )
+
+        async with AsyncDosLawMcpClient("dos_sk_mcp", transport=transport) as mcp:
+            await mcp.get_law_as_of(
+                doc_uri="vn/nd/2020/123-nd-cp", as_of_date="2025-12-31", locale="en"
+            )
+            await mcp.get_law_as_of(
+                doc_uri="vn/nd/2020/123-nd-cp", as_of_date="2025-12-31"
+            )
+
+        self.assertEqual(
+            tool_args[0],
+            {"doc_uri": "vn/nd/2020/123-nd-cp", "as_of_date": "2025-12-31", "locale": "en"},
+        )
+        self.assertEqual(
+            tool_args[1],
+            {"doc_uri": "vn/nd/2020/123-nd-cp", "as_of_date": "2025-12-31"},
+        )
+        self.assertNotIn("locale", tool_args[1])
+
 
 class AsyncExecuteLawToolTests(unittest.IsolatedAsyncioTestCase):
     async def test_executes_all_11_tools_filters_and_strips_tenant_org_id(self) -> None:
@@ -1114,6 +1240,48 @@ class AsyncExecuteLawToolTests(unittest.IsolatedAsyncioTestCase):
             )
         with self.assertRaises(ValueError):
             await async_execute_law_tool(client, "unknown_tool", {})
+
+    async def test_async_execute_law_tool_get_law_as_of_locale(self) -> None:
+        captured_urls: list[str] = []
+
+        def transport(
+            method: str,
+            url: str,
+            headers: Mapping[str, str],
+            body: bytes | None,
+            timeout: float,
+        ) -> HttpResponse:
+            captured_urls.append(url)
+            return HttpResponse(
+                status=200,
+                headers={"content-type": "application/json"},
+                body=json.dumps({"ok": True}).encode("utf-8"),
+            )
+
+        async with AsyncDosLawClient("dos_sk_agent", transport=transport) as client:
+            await async_execute_law_tool(
+                client,
+                "get_law_as_of",
+                {
+                    "doc_uri": "vn/nd/2020/123-nd-cp",
+                    "as_of_date": "2025-12-31",
+                    "locale": "vi",
+                },
+            )
+            await async_execute_law_tool(
+                client,
+                "get_law_as_of",
+                {"doc_uri": "vn/nd/2020/123-nd-cp", "as_of_date": "2025-12-31"},
+            )
+
+        self.assertEqual(
+            urllib.parse.parse_qs(urllib.parse.urlparse(captured_urls[0]).query)["locale"],
+            ["vi"],
+        )
+        self.assertNotIn(
+            "locale",
+            urllib.parse.parse_qs(urllib.parse.urlparse(captured_urls[1]).query),
+        )
 
     async def test_loopback_default_transport_rest_and_mcp(self) -> None:
         class Handler(http.server.BaseHTTPRequestHandler):

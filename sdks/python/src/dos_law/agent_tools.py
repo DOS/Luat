@@ -102,6 +102,11 @@ LAW_TOOL_DEFINITIONS: tuple[LawToolDefinition, ...] = (
             "properties": {
                 "doc_uri": {"type": "string", "minLength": 8, "maxLength": 256},
                 "as_of_date": {"type": "string", "format": "date"},
+                "locale": {
+                    "type": "string",
+                    "enum": ["vi", "en"],
+                    "description": "Optional response language ('vi' | 'en').",
+                },
             },
         },
     },
@@ -449,6 +454,7 @@ def execute_law_tool(
         return client.get_law_as_of(
             doc_uri=arguments["doc_uri"],
             as_of_date=arguments["as_of_date"],
+            locale=arguments.get("locale"),
         )
     if name == "check_effectiveness":
         return client.check_effectiveness(

@@ -180,6 +180,43 @@ class DosLawMcpClientTests(unittest.TestCase):
         self.assertEqual(write_attempts, 1)
         self.assertEqual(write_sleeps, [])
 
+    def test_get_law_as_of_forwards_optional_locale(self) -> None:
+        tool_args: list[dict[str, Any]] = []
+
+        def transport(
+            method: str,
+            url: str,
+            headers: Mapping[str, str],
+            body: bytes | None,
+            timeout: float,
+        ) -> HttpResponse:
+            assert body is not None
+            payload = json.loads(body.decode("utf-8"))
+            tool_args.append(payload["params"]["arguments"])
+            return HttpResponse(
+                status=200,
+                headers={"content-type": "application/json"},
+                body=json.dumps(
+                    {"jsonrpc": "2.0", "id": payload["id"], "result": {"content": []}}
+                ).encode("utf-8"),
+            )
+
+        mcp = DosLawMcpClient("dos_sk_test_key", transport=transport)
+        mcp.get_law_as_of(
+            doc_uri="vn/nd/2020/123-nd-cp", as_of_date="2025-12-31", locale="vi"
+        )
+        mcp.get_law_as_of(doc_uri="vn/nd/2020/123-nd-cp", as_of_date="2025-12-31")
+
+        self.assertEqual(
+            tool_args[0],
+            {"doc_uri": "vn/nd/2020/123-nd-cp", "as_of_date": "2025-12-31", "locale": "vi"},
+        )
+        self.assertEqual(
+            tool_args[1],
+            {"doc_uri": "vn/nd/2020/123-nd-cp", "as_of_date": "2025-12-31"},
+        )
+        self.assertNotIn("locale", tool_args[1])
+
 
 if __name__ == "__main__":
     unittest.main()
