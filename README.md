@@ -51,6 +51,8 @@
 
 ## Quickstart
 
+> **AI Frameworks & Runnable Examples:** Connect **Vercel AI SDK**, **LangChain**, **OpenAI Agents SDK**, Claude, or Gemini with zero-dependency tool adapters — see [`docs/integrations/README.md`](./docs/integrations/README.md) ([Tiếng Việt](./docs/vi/integrations.md)) and offline-verifiable templates in [`examples/README.md`](./examples/README.md).
+
 ### 1. Connect via MCP (`MCP 2025-03-26`)
 
 Point any Streamable HTTP MCP client at `https://law.dos.ai/mcp` with a `dos_sk_...` API key:
