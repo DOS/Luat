@@ -12,14 +12,18 @@ from dos_law import (
     CatalogFacetBucket,
     CatalogFacets,
     CatalogPagination,
+    DocumentJurisdictionScope,
     DosLawApiError,
     DosLawClient,
     EvidenceItem,
     EvidencePack,
     ExcerptHighlight,
     HttpResponse,
+    JurisdictionScope,
     LawErrorCode,
     LegalLocale,
+    VIETNAM_PROVINCE_CODES,
+    VietnamProvinceCode,
 )
 import dos_law
 
@@ -770,6 +774,246 @@ class DosLawClientTests(unittest.TestCase):
         self.assertEqual(en_qs["locale"], ["en"])
         self.assertNotIn("locale", omitted_qs)
         self.assertNotIn("locale", none_qs)
+
+    def test_jurisdiction_types_and_64_province_codes(self) -> None:
+        expected_exports = {
+            "DocumentJurisdictionScope",
+            "JurisdictionScope",
+            "VIETNAM_PROVINCE_CODES",
+            "VietnamProvinceCode",
+        }
+        self.assertTrue(expected_exports.issubset(set(dos_law.__all__)))
+        self.assertEqual(get_args(JurisdictionScope), ("central", "provincial", "all"))
+        self.assertEqual(get_args(DocumentJurisdictionScope), ("central", "provincial"))
+        expected_64 = (
+            "ha-noi",
+            "ho-chi-minh",
+            "hai-phong",
+            "da-nang",
+            "can-tho",
+            "thua-thien-hue",
+            "an-giang",
+            "ba-ria-vung-tau",
+            "bac-giang",
+            "bac-kan",
+            "bac-lieu",
+            "bac-ninh",
+            "ben-tre",
+            "binh-dinh",
+            "binh-duong",
+            "binh-phuoc",
+            "binh-thuan",
+            "ca-mau",
+            "cao-bang",
+            "dak-lak",
+            "dak-nong",
+            "dien-bien",
+            "dong-nai",
+            "dong-thap",
+            "gia-lai",
+            "ha-giang",
+            "ha-nam",
+            "ha-tinh",
+            "hai-duong",
+            "hau-giang",
+            "hoa-binh",
+            "hung-yen",
+            "khanh-hoa",
+            "kien-giang",
+            "kon-tum",
+            "lai-chau",
+            "lam-dong",
+            "lang-son",
+            "lao-cai",
+            "long-an",
+            "nam-dinh",
+            "nghe-an",
+            "ninh-binh",
+            "ninh-thuan",
+            "phu-tho",
+            "phu-yen",
+            "quang-binh",
+            "quang-nam",
+            "quang-ngai",
+            "quang-ninh",
+            "quang-tri",
+            "soc-trang",
+            "son-la",
+            "tay-ninh",
+            "thai-binh",
+            "thai-nguyen",
+            "thanh-hoa",
+            "tien-giang",
+            "tra-vinh",
+            "tuyen-quang",
+            "vinh-long",
+            "vinh-phuc",
+            "yen-bai",
+            "ha-tay",
+        )
+        self.assertIsInstance(VIETNAM_PROVINCE_CODES, tuple)
+        self.assertEqual(len(VIETNAM_PROVINCE_CODES), 64)
+        self.assertEqual(len(set(VIETNAM_PROVINCE_CODES)), 64)
+        self.assertEqual(VIETNAM_PROVINCE_CODES, expected_64)
+        self.assertEqual(get_args(VietnamProvinceCode), expected_64)
+
+    def test_search_laws_and_browse_catalog_jurisdiction_filters_and_responses(
+        self,
+    ) -> None:
+        captured_calls: list[tuple[str, str, dict[str, Any] | None]] = []
+
+        def transport(
+            method: str,
+            url: str,
+            headers: Mapping[str, str],
+            body: bytes | None,
+            timeout: float,
+        ) -> HttpResponse:
+            parsed = urllib.parse.urlparse(url)
+            parsed_body = json.loads(body.decode("utf-8")) if body else None
+            captured_calls.append((method, url, parsed_body))
+            if parsed.path == "/v1/laws/search":
+                pack: EvidencePack = {
+                    "query_as_of_date": "2026-12-13",
+                    "answer_mode": "knowledge",
+                    "confidence": "high",
+                    "evidence": [
+                        {
+                            "node_uri": "vn/nq/2024/10-2024-nq-hdnd/art-1",
+                            "version_id": "01950000-0000-7000-8000-000000000301",
+                            "doc_number": "10/2024/NQ-HĐND",
+                            "quality_tier": "gold",
+                            "effectiveness_at_date": "effective",
+                            "valid_range": ["2024-08-01", None],
+                            "excerpt": "Quy định mức thu phí trên địa bàn Hà Nội.",
+                            "official_url": "https://vbpl.vn/hanoi/Pages/vbpq-toanvan.aspx?ItemID=1",
+                            "related_modifications": [],
+                            "jurisdiction_scope": "provincial",
+                            "province_code": "ha-noi",
+                            "province_name": "Thành phố Hà Nội",
+                        }
+                    ],
+                    "wiki_context": [],
+                    "warnings": [],
+                }
+                return HttpResponse(
+                    status=200,
+                    headers={"content-type": "application/json"},
+                    body=json.dumps(pack).encode("utf-8"),
+                )
+
+            catalog_res: BrowseCatalogOutput = {
+                "items": [
+                    {
+                        "doc_uri": "vn/nq/2024/10-2024-nq-hdnd",
+                        "doc_number": "10/2024/NQ-HĐND",
+                        "title": "Nghị quyết quy định về phí tại Hà Nội",
+                        "doc_type": "nq",
+                        "doc_type_label": "Nghị quyết",
+                        "issuer": "HĐND Thành phố Hà Nội",
+                        "issued_date": "2024-07-01",
+                        "effective_date": "2024-08-01",
+                        "domains": ["tax"],
+                        "effectiveness_status": "effective",
+                        "official_url": "https://vbpl.vn/hanoi/Pages/vbpq-toanvan.aspx?ItemID=1",
+                        "quality_tier": "gold",
+                        "jurisdiction_scope": "provincial",
+                        "province_code": "ha-noi",
+                        "province_name": "Thành phố Hà Nội",
+                    },
+                    {
+                        "doc_uri": "vn/nd/2020/123-nd-cp",
+                        "doc_number": "123/2020/ND-CP",
+                        "title": "Nghị định về hóa đơn, chứng từ",
+                        "doc_type": "nd",
+                        "doc_type_label": "Nghị định",
+                        "issuer": "Chính phủ",
+                        "issued_date": "2020-10-19",
+                        "effective_date": "2022-07-01",
+                        "domains": ["tax"],
+                        "effectiveness_status": "effective",
+                        "official_url": "https://vbpl.vn/TW/Pages/vbpq-toanvan.aspx?ItemID=144510",
+                        "quality_tier": "gold",
+                        "jurisdiction_scope": "central",
+                        "province_code": None,
+                        "province_name": None,
+                    },
+                ],
+                "pagination": {
+                    "page": 1,
+                    "limit": 20,
+                    "total_items": 2,
+                    "total_pages": 1,
+                },
+                "facets": {
+                    "total_documents": 2,
+                    "counts_by_domain": [{"key": "tax", "label": "Thuế", "count": 2}],
+                    "counts_by_doc_type": [{"key": "nq", "label": "Nghị quyết", "count": 1}],
+                    "counts_by_scope": [
+                        {"key": "central", "label": "Trung ương", "count": 1},
+                        {"key": "provincial", "label": "Địa phương", "count": 1},
+                    ],
+                    "counts_by_province": [
+                        {"key": "ha-noi", "label": "Thành phố Hà Nội", "count": 1}
+                    ],
+                },
+                "as_of_date": "2026-12-13",
+            }
+            return HttpResponse(
+                status=200,
+                headers={"content-type": "application/json"},
+                body=json.dumps(catalog_res).encode("utf-8"),
+            )
+
+        client = DosLawClient("dos_sk_test", transport=transport)
+
+        # Validation invariant: scope="central" + non-empty province raises without HTTP call
+        with self.assertRaisesRegex(
+            ValueError, 'province filter cannot be combined with scope="central".'
+        ):
+            client.search_laws(query="thuế", scope="central", province="ha-noi")
+        with self.assertRaisesRegex(
+            ValueError, 'province filter cannot be combined with scope="central".'
+        ):
+            client.browse_catalog(scope="central", province="Thành phố Hà Nội")
+        self.assertEqual(captured_calls, [])
+
+        # Blank province is ignored cleanly even with scope="central"
+        client.search_laws(query="thuế", scope="central", province="   ")
+        self.assertEqual(
+            captured_calls[0][2], {"query": "thuế", "scope": "central"}
+        )
+
+        # Valid scope + province on search_laws
+        pack = client.search_laws(
+            query="phí", scope="provincial", province="ha-noi"
+        )
+        self.assertEqual(
+            captured_calls[1][2],
+            {"query": "phí", "scope": "provincial", "province": "ha-noi"},
+        )
+        self.assertEqual(pack["evidence"][0]["jurisdiction_scope"], "provincial")
+        self.assertEqual(pack["evidence"][0]["province_code"], "ha-noi")
+        self.assertEqual(pack["evidence"][0]["province_name"], "Thành phố Hà Nội")
+
+        # Valid scope + province via BrowseCatalogInput on browse_catalog
+        cat_input: BrowseCatalogInput = {
+            "scope": "all",
+            "province": "Thành phố Hồ Chí Minh",
+        }
+        cat = client.browse_catalog(**cat_input)
+        qs = urllib.parse.parse_qs(urllib.parse.urlparse(captured_calls[2][1]).query)
+        self.assertEqual(
+            qs, {"scope": ["all"], "province": ["Thành phố Hồ Chí Minh"]}
+        )
+        self.assertEqual(cat["items"][0]["province_code"], "ha-noi")
+        self.assertIsNone(cat["items"][1]["province_code"])
+        self.assertEqual(
+            cat["facets"]["counts_by_scope"][1]["key"], "provincial"
+        )
+        self.assertEqual(
+            cat["facets"]["counts_by_province"][0]["key"], "ha-noi"
+        )
 
 
 if __name__ == "__main__":

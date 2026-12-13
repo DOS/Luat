@@ -40,6 +40,27 @@ class _MockServerState:
         self.mcp_mode: str = "ok"  # ok | http_500_leak | rpc_429_leak
         self.openapi_mode: str = "ok"  # ok | http_500 | bad_json
         self.portal_status: int = 200
+        self.catalog_items: list[dict[str, Any]] = [
+            {
+                "doc_uri": "vn/nd/2020/123-nd-cp",
+                "doc_number": "123/2020/ND-CP",
+                "title": "Nghị định quy định về hóa đơn, chứng từ",
+                "doc_type": "nd",
+                "doc_type_label": "Nghị định",
+                "issuer": "Chính phủ",
+                "issued_date": "2020-10-19",
+                "effective_date": "2022-07-01",
+                "domains": ["tax", "e-invoices"],
+                "effectiveness_status": "effective",
+                "official_url": "https://vbpl.vn/TW/Pages/vbpq-toanvan.aspx?ItemID=144510",
+                "quality_tier": "gold",
+            }
+        ]
+        self.catalog_facets: dict[str, Any] = {
+            "total_documents": 1,
+            "counts_by_domain": [{"key": "tax", "label": "Thuế", "count": 1}],
+            "counts_by_doc_type": [{"key": "nd", "label": "Nghị định", "count": 1}],
+        }
         self.search_evidence: list[dict[str, Any]] = [
             {
                 "node_uri": "vn/nd/2020/123-nd-cp/art-10/cl-2",
@@ -147,37 +168,14 @@ def _start_mock_server(
                 self._send_json(
                     200,
                     {
-                        "items": [
-                            {
-                                "doc_uri": "vn/nd/2020/123-nd-cp",
-                                "doc_number": "123/2020/ND-CP",
-                                "title": "Nghị định quy định về hóa đơn, chứng từ",
-                                "doc_type": "nd",
-                                "doc_type_label": "Nghị định",
-                                "issuer": "Chính phủ",
-                                "issued_date": "2020-10-19",
-                                "effective_date": "2022-07-01",
-                                "domains": ["tax", "e-invoices"],
-                                "effectiveness_status": "effective",
-                                "official_url": "https://vbpl.vn/TW/Pages/vbpq-toanvan.aspx?ItemID=144510",
-                                "quality_tier": "gold",
-                            }
-                        ],
+                        "items": state.catalog_items,
                         "pagination": {
                             "page": int(qs.get("page", ["1"])[0]),
                             "limit": int(qs.get("limit", ["20"])[0]),
-                            "total_items": 1,
+                            "total_items": len(state.catalog_items),
                             "total_pages": 1,
                         },
-                        "facets": {
-                            "total_documents": 1,
-                            "counts_by_domain": [
-                                {"key": "tax", "label": "Thuế", "count": 1}
-                            ],
-                            "counts_by_doc_type": [
-                                {"key": "nd", "label": "Nghị định", "count": 1}
-                            ],
-                        },
+                        "facets": state.catalog_facets,
                         "as_of_date": qs.get("as_of_date", ["2026-12-12"])[0],
                     },
                 )
@@ -842,6 +840,184 @@ class RestCheckCatalogSearchTests(unittest.TestCase):
             self.assertEqual(code_401, 1)
             self.assertIn("HTTP 401", err_401)
             self.assertNotIn(bad_key, err_401)
+        finally:
+            server.shutdown()
+            server.server_close()
+
+    def test_catalog_and_search_scope_and_province_flags_rendering_and_validation(
+        self,
+    ) -> None:
+        api_key = "dos_sk_" + "jurisdiction_cli_secret_12345"
+        server, state, base_url = _start_mock_server(api_key)
+        state.catalog_items = [
+            {
+                "doc_uri": "vn/nq/2024/10-2024-nq-hdnd",
+                "doc_number": "10/2024/NQ-HĐND",
+                "title": "Nghị quyết quy định lệ phí tại Hà Nội",
+                "doc_type": "nq",
+                "doc_type_label": "Nghị quyết",
+                "issuer": "HĐND Thành phố Hà Nội",
+                "issued_date": "2024-07-01",
+                "effective_date": "2024-08-01",
+                "domains": ["tax"],
+                "effectiveness_status": "effective",
+                "official_url": "https://vbpl.vn/hanoi/Pages/vbpq-toanvan.aspx?ItemID=1",
+                "quality_tier": "gold",
+                "jurisdiction_scope": "provincial",
+                "province_code": "ha-noi",
+                "province_name": "Thành phố Hà Nội",
+            }
+        ]
+        state.catalog_facets = {
+            "total_documents": 1,
+            "counts_by_domain": [{"key": "tax", "label": "Thuế", "count": 1}],
+            "counts_by_doc_type": [{"key": "nq", "label": "Nghị quyết", "count": 1}],
+            "counts_by_scope": [{"key": "provincial", "label": "Địa phương", "count": 1}],
+            "counts_by_province": [
+                {"key": "ha-noi", "label": "Thành phố Hà Nội", "count": 1}
+            ],
+        }
+        state.search_evidence = [
+            {
+                "node_uri": "vn/nq/2024/10-2024-nq-hdnd/art-1",
+                "version_id": "01950000-0000-7000-8000-000000000301",
+                "doc_number": "10/2024/NQ-HĐND",
+                "quality_tier": "gold",
+                "effectiveness_at_date": "effective",
+                "valid_range": ["2024-08-01", None],
+                "excerpt": "Quy định mức thu lệ phí tại Thành phố Hà Nội.",
+                "official_url": "https://vbpl.vn/hanoi/Pages/vbpq-toanvan.aspx?ItemID=1",
+                "related_modifications": [],
+                "title": "Nghị quyết quy định lệ phí",
+                "doc_type": "nq",
+                "jurisdiction_scope": "provincial",
+                "province_code": "ha-noi",
+                "province_name": "Thành phố Hà Nội",
+            }
+        ]
+        try:
+            # 1. --scope central + --province fails cleanly with exit code 2 and zero HTTP calls
+            for argv in (
+                [
+                    "catalog",
+                    "--base-url",
+                    base_url,
+                    "--scope",
+                    "central",
+                    "--province",
+                    "ha-noi",
+                ],
+                [
+                    "search",
+                    "lệ phí",
+                    "--base-url",
+                    base_url,
+                    "--scope",
+                    "central",
+                    "--province",
+                    "Thành phố Hà Nội",
+                ],
+                ["catalog", "--base-url", base_url, "--province", "   "],
+                ["search", "lệ phí", "--base-url", base_url, "--province", ""],
+                ["catalog", "--base-url", base_url, "--scope", "invalid-scope"],
+                ["search", "lệ phí", "--base-url", base_url, "--scope", "invalid-scope"],
+            ):
+                code_err, out_err, err_msg = _run_captured(argv)
+                self.assertEqual(code_err, 2, f"Expected exit 2 for {argv}: {err_msg}")
+                self.assertEqual(out_err, "")
+                self.assertTrue(err_msg.strip(), argv)
+            self.assertEqual(state.catalog_queries, [])
+            self.assertEqual(state.search_requests, [])
+
+            # 2. catalog forwards --scope and --province and renders jurisdiction/province info
+            code_cat_json, out_cat_json, err_cat_json = _run_captured(
+                [
+                    "catalog",
+                    "--base-url",
+                    base_url,
+                    "--scope",
+                    "provincial",
+                    "--province",
+                    "ha-noi",
+                    "--json",
+                ],
+                env={"DOS_API_KEY": api_key},
+            )
+            self.assertEqual(code_cat_json, 0, err_cat_json)
+            self.assertEqual(
+                state.catalog_queries[0],
+                {"scope": ["provincial"], "province": ["ha-noi"]},
+            )
+            self.assertEqual(
+                json.loads(out_cat_json)["items"][0]["province_code"], "ha-noi"
+            )
+
+            code_cat_txt, out_cat_txt, err_cat_txt = _run_captured(
+                [
+                    "catalog",
+                    "--base-url",
+                    base_url,
+                    "--scope",
+                    "provincial",
+                    "--province",
+                    "Thành phố Hà Nội",
+                ],
+                env={"DOS_API_KEY": api_key},
+            )
+            self.assertEqual(code_cat_txt, 0, err_cat_txt)
+            self.assertEqual(
+                state.catalog_queries[1],
+                {"scope": ["provincial"], "province": ["Thành phố Hà Nội"]},
+            )
+            self.assertIn("Scopes: Địa phương (provincial): 1", out_cat_txt)
+            self.assertIn("Provinces: Thành phố Hà Nội (ha-noi): 1", out_cat_txt)
+            self.assertIn(
+                "Jurisdiction: provincial | Province: Thành phố Hà Nội (ha-noi)",
+                out_cat_txt,
+            )
+
+            # 3. search forwards --scope and --province and renders jurisdiction/province info
+            code_search_json, out_search_json, err_search_json = _run_captured(
+                [
+                    "search",
+                    "lệ phí",
+                    "--base-url",
+                    base_url,
+                    "--scope",
+                    "all",
+                    "--province",
+                    "ha-noi",
+                    "--json",
+                ],
+                env={"DOS_API_KEY": api_key},
+            )
+            self.assertEqual(code_search_json, 0, err_search_json)
+            self.assertEqual(
+                state.search_requests[0],
+                {"query": "lệ phí", "scope": "all", "province": "ha-noi"},
+            )
+            self.assertEqual(
+                json.loads(out_search_json)["evidence"][0]["province_code"], "ha-noi"
+            )
+
+            code_search_txt, out_search_txt, err_search_txt = _run_captured(
+                [
+                    "search",
+                    "lệ phí",
+                    "--base-url",
+                    base_url,
+                    "--scope",
+                    "provincial",
+                    "--province",
+                    "ha-noi",
+                ],
+                env={"DOS_API_KEY": api_key},
+            )
+            self.assertEqual(code_search_txt, 0, err_search_txt)
+            self.assertIn(
+                "Jurisdiction: provincial | Province: Thành phố Hà Nội (ha-noi)",
+                out_search_txt,
+            )
         finally:
             server.shutdown()
             server.server_close()

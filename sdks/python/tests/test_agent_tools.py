@@ -170,6 +170,66 @@ class AgentToolAdaptersTests(unittest.TestCase):
             urllib.parse.parse_qs(urllib.parse.urlparse(captured_urls[1]).query),
         )
 
+    def test_search_laws_declares_and_forwards_scope_and_province(self) -> None:
+        tool_def = get_law_tool_definitions(names=["search_laws"])[0]
+        self.assertEqual(tool_def["input_schema"]["required"], ["query"])
+        props = tool_def["input_schema"]["properties"]
+        self.assertEqual(
+            props["scope"]["enum"], ["central", "provincial", "all"]
+        )
+        self.assertEqual(props["province"]["type"], "string")
+        self.assertEqual(props["province"]["minLength"], 1)
+        self.assertEqual(props["province"]["maxLength"], 120)
+
+        captured_bodies: list[dict[str, Any]] = []
+
+        def transport(
+            method: str,
+            url: str,
+            headers: Mapping[str, str],
+            body: bytes | None,
+            timeout: float,
+        ) -> HttpResponse:
+            assert body is not None
+            captured_bodies.append(json.loads(body.decode("utf-8")))
+            return HttpResponse(
+                status=200,
+                headers={"content-type": "application/json"},
+                body=json.dumps({"ok": True}).encode("utf-8"),
+            )
+
+        client = DosLawClient("dos_sk_agent_test", transport=transport)
+        with self.assertRaisesRegex(
+            ValueError, 'province filter cannot be combined with scope="central".'
+        ):
+            execute_law_tool(
+                client,
+                "search_laws",
+                {"query": "hóa đơn", "scope": "central", "province": "ha-noi"},
+            )
+        self.assertEqual(captured_bodies, [])
+
+        execute_law_tool(
+            client,
+            "search_laws",
+            {
+                "query": "hóa đơn",
+                "scope": "provincial",
+                "province": "Thành phố Hà Nội",
+            },
+        )
+        execute_law_tool(client, "search_laws", {"query": "hóa đơn"})
+
+        self.assertEqual(
+            captured_bodies[0],
+            {
+                "query": "hóa đơn",
+                "scope": "provincial",
+                "province": "Thành phố Hà Nội",
+            },
+        )
+        self.assertEqual(captured_bodies[1], {"query": "hóa đơn"})
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -217,6 +217,46 @@ class DosLawMcpClientTests(unittest.TestCase):
         )
         self.assertNotIn("locale", tool_args[1])
 
+    def test_search_laws_forwards_and_validates_jurisdiction_filters(self) -> None:
+        tool_args: list[dict[str, Any]] = []
+
+        def transport(
+            method: str,
+            url: str,
+            headers: Mapping[str, str],
+            body: bytes | None,
+            timeout: float,
+        ) -> HttpResponse:
+            assert body is not None
+            payload = json.loads(body.decode("utf-8"))
+            tool_args.append(payload["params"]["arguments"])
+            return HttpResponse(
+                status=200,
+                headers={"content-type": "application/json"},
+                body=json.dumps(
+                    {"jsonrpc": "2.0", "id": payload["id"], "result": {"content": []}}
+                ).encode("utf-8"),
+            )
+
+        mcp = DosLawMcpClient("dos_sk_test_key", transport=transport)
+        with self.assertRaisesRegex(
+            ValueError, 'province filter cannot be combined with scope="central".'
+        ):
+            mcp.search_laws(query="thuế", scope="central", province="ha-noi")
+        self.assertEqual(tool_args, [])
+
+        mcp.search_laws(query="thuế", scope="provincial", province="ha-noi")
+        mcp.search_laws(query="thuế", scope="central", province="  ")
+
+        self.assertEqual(
+            tool_args[0],
+            {"query": "thuế", "scope": "provincial", "province": "ha-noi"},
+        )
+        self.assertEqual(
+            tool_args[1],
+            {"query": "thuế", "scope": "central"},
+        )
+
 
 if __name__ == "__main__":
     unittest.main()
