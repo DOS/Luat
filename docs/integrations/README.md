@@ -1,5 +1,7 @@
 # AI Agent & Framework Integration Guides
 
+> **Language / Ngôn ngữ:** English | [Tiếng Việt](../vi/integrations.md)
+
 Connect any AI agent, IDE assistant, or backend workflow to **[law.dos.ai](https://law.dos.ai)** for grounded, point-in-time Vietnamese legal intelligence.
 
 ## Choosing MCP vs REST SDK
@@ -34,3 +36,13 @@ Copy-paste runnable multi-round tool-calling loops built directly on `@dos.ai/la
 | **OpenAI** (Chat Completions) | [`examples/typescript/agent-openai.ts`](../../examples/typescript/agent-openai.ts) | [`examples/python/agent_openai.py`](../../examples/python/agent_openai.py) |
 | **Anthropic** (Claude Messages) | [`examples/typescript/agent-claude.ts`](../../examples/typescript/agent-claude.ts) | [`examples/python/agent_claude.py`](../../examples/python/agent_claude.py) |
 | **Google Gemini** (`generateContent` REST) | [`examples/typescript/agent-gemini.ts`](../../examples/typescript/agent-gemini.ts) | [`examples/python/agent_gemini.py`](../../examples/python/agent_gemini.py) |
+
+## Runnable Framework Integration Templates (`--offline` & Live)
+
+Zero-dependency framework bridge templates (each runnable immediately with `--offline` loopback mocks or live `DOS_API_KEY`):
+
+| Framework | Template | SDK Helpers Demonstrated |
+|---|---|---|
+| **Vercel AI SDK** (TypeScript) | [`examples/typescript/integration-vercel-ai.ts`](../../examples/typescript/integration-vercel-ai.ts) | `createLawToolMap`, `createLawToolExecutor`, `toOpenAiTools` |
+| **LangChain / LangGraph** (Python) | [`examples/python/integration_langchain.py`](../../examples/python/integration_langchain.py) | `get_law_tool_definitions`, `execute_law_tool`, citation verification guard |
+| **OpenAI Agents SDK** (Python) | [`examples/python/integration_openai_agents.py`](../../examples/python/integration_openai_agents.py) | `AsyncDosLawClient`, `to_openai_tools`, `async_execute_law_tool` |

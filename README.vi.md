@@ -53,7 +53,7 @@
 
 ## Bắt đầu nhanh (Quickstart)
 
-Xem hướng dẫn đầy đủ từng bước bằng tiếng Việt tại [`docs/vi/quickstart.md`](./docs/vi/quickstart.md).
+Xem hướng dẫn đầy đủ từng bước bằng tiếng Việt tại [`docs/vi/quickstart.md`](./docs/vi/quickstart.md). Xem hướng dẫn tích hợp AI Framework (**Vercel AI SDK**, **LangChain**, **OpenAI Agents SDK**) bằng tiếng Việt tại [`docs/vi/integrations.md`](./docs/vi/integrations.md) và các mẫu chạy offline (`--offline`) tại [`examples/README.md`](./examples/README.md).
 
 ### 1. Kết nối qua MCP (`MCP 2025-03-26`)
 

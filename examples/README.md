@@ -1,6 +1,6 @@
 # Runnable Examples (`DOS/Luat`)
 
-Self-contained TypeScript (`@dos.ai/law`) and Python (`dos-law`) examples targeting **[https://law.dos.ai](https://law.dos.ai)**.
+Self-contained TypeScript (`@dos.ai/law`) and Python (`dos-law`) examples targeting **[https://law.dos.ai](https://law.dos.ai)**. See the integration guides in [English](../docs/integrations/README.md) and [Tiếng Việt](../docs/vi/integrations.md).
 
 > **Security:** Never hardcode real `dos_sk_...` API keys or webhook secrets in source code. Always pass them through environment variables (`DOS_API_KEY`, `DOS_LEGAL_WEBHOOK_SECRET`).
 
@@ -20,6 +20,7 @@ cd sdks/typescript && pnpm install && pnpm run build && cd ../..
 | [`agent-openai.ts`](./typescript/agent-openai.ts) | Zero-provider-SDK OpenAI Chat Completions agent loop (`fetch` + `toOpenAiTools` + `createLawToolExecutor`) | `DOS_API_KEY="dos_sk_..." OPENAI_API_KEY="sk-..." node --experimental-strip-types examples/typescript/agent-openai.ts` |
 | [`agent-claude.ts`](./typescript/agent-claude.ts) | Zero-provider-SDK Anthropic Messages agent loop (`fetch` + `toAnthropicTools` + `createLawToolExecutor`) | `DOS_API_KEY="dos_sk_..." ANTHROPIC_API_KEY="sk-ant-..." node --experimental-strip-types examples/typescript/agent-claude.ts` |
 | [`agent-gemini.ts`](./typescript/agent-gemini.ts) | Zero-provider-SDK Gemini `generateContent` REST agent loop (`fetch` + `toGeminiTools` + `createLawToolExecutor`) | `DOS_API_KEY="dos_sk_..." GEMINI_API_KEY="AIza..." node --experimental-strip-types examples/typescript/agent-gemini.ts` |
+| [`integration-vercel-ai.ts`](./typescript/integration-vercel-ai.ts) | Vercel AI SDK tool-map bridge (`createLawToolMap` + `createLawToolExecutor`, supports `--offline` loopback demo & live `DOS_API_KEY`) | `node --experimental-strip-types examples/typescript/integration-vercel-ai.ts --offline` |
 
 ## Python Examples (`examples/python/`)
 
@@ -31,6 +32,10 @@ cd sdks/typescript && pnpm install && pnpm run build && cd ../..
 | [`agent_openai.py`](./python/agent_openai.py) | Stdlib `urllib` OpenAI Chat Completions agent loop (`to_openai_tools` + `execute_law_tool`) | `DOS_API_KEY="dos_sk_..." OPENAI_API_KEY="sk-..." PYTHONPATH=sdks/python/src python3 examples/python/agent_openai.py` |
 | [`agent_claude.py`](./python/agent_claude.py) | Stdlib `urllib` Anthropic Messages agent loop (`to_anthropic_tools` + `execute_law_tool`) | `DOS_API_KEY="dos_sk_..." ANTHROPIC_API_KEY="sk-ant-..." PYTHONPATH=sdks/python/src python3 examples/python/agent_claude.py` |
 | [`agent_gemini.py`](./python/agent_gemini.py) | Stdlib `urllib` Gemini `generateContent` REST agent loop (`to_gemini_tools` + `execute_law_tool`) | `DOS_API_KEY="dos_sk_..." GEMINI_API_KEY="AIza..." PYTHONPATH=sdks/python/src python3 examples/python/agent_gemini.py` |
+| [`integration_langchain.py`](./python/integration_langchain.py) | LangChain `StructuredTool`-compatible bridge + citation guard (`get_law_tool_definitions` + `execute_law_tool`, supports `--offline` & live `DOS_API_KEY`) | `PYTHONPATH=sdks/python/src python3 examples/python/integration_langchain.py --offline` |
+| [`integration_openai_agents.py`](./python/integration_openai_agents.py) | OpenAI Agents SDK async `FunctionTool` bridge (`AsyncDosLawClient` + `to_openai_tools` + `async_execute_law_tool`, supports `--offline` & live `DOS_API_KEY`) | `PYTHONPATH=sdks/python/src python3 examples/python/integration_openai_agents.py --offline` |
+
+Pass `--offline` (or `DOS_OFFLINE=1`) to `integration-vercel-ai.ts`, `integration_langchain.py`, and `integration_openai_agents.py` to spin up a self-contained local loopback mock server with zero external dependencies or API keys; omit `--offline` and set `DOS_API_KEY="dos_sk_..."` to query `https://law.dos.ai` live.
 
 Optional environment overrides for all 6 agent-loop examples: `OPENAI_MODEL` (default `gpt-4.1`), `ANTHROPIC_MODEL` (default `claude-sonnet-5-5`), `GEMINI_MODEL` (default `gemini-2.5-flash`), `DOS_AGENT_PROMPT`, `DOS_MAX_ROUNDS` (default `6`), and `DOS_LAW_BASE_URL` / provider `*_BASE_URL`. Running without required API keys exits cleanly with setup instructions and makes zero network calls.
 
