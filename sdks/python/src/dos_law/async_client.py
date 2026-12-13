@@ -14,6 +14,8 @@ from .client import (
     DosLawApiError,
     HttpResponse,
     HttpTransport,
+    _build_browse_catalog_query,
+    _build_search_laws_payload,
     _compute_retry_delay_seconds,
     _default_transport,
     _validate_retry_config,
@@ -31,6 +33,7 @@ from .types import (
     FeedbackCategory,
     FeedbackSubmissionReceipt,
     ImpactLevel,
+    JurisdictionScope,
     LegalLocale,
     PractitionerRole,
     QualityTier,
@@ -302,16 +305,18 @@ class AsyncDosLawClient(_AsyncHttpBase):
         as_of_date: str | None = None,
         min_tier: QualityTier | None = None,
         limit: int | None = None,
+        scope: JurisdictionScope | None = None,
+        province: str | None = None,
     ) -> EvidencePack:
-        payload: dict[str, Any] = {"query": query}
-        if domains is not None:
-            payload["domains"] = list(domains)
-        if as_of_date is not None:
-            payload["as_of_date"] = as_of_date
-        if min_tier is not None:
-            payload["min_tier"] = min_tier
-        if limit is not None:
-            payload["limit"] = limit
+        payload = _build_search_laws_payload(
+            query=query,
+            domains=domains,
+            as_of_date=as_of_date,
+            min_tier=min_tier,
+            limit=limit,
+            scope=scope,
+            province=province,
+        )
         return await self._request(
             "POST", "/v1/laws/search", body=payload, retryable=True
         )
@@ -328,21 +333,26 @@ class AsyncDosLawClient(_AsyncHttpBase):
         sort: BrowseCatalogSort | None = None,
         page: int | None = None,
         limit: int | None = None,
+        scope: JurisdictionScope | None = None,
+        province: str | None = None,
     ) -> BrowseCatalogOutput:
+        query = _build_browse_catalog_query(
+            domain=domain,
+            doc_type=doc_type,
+            as_of_date=as_of_date,
+            status=status,
+            issuer=issuer,
+            year=year,
+            sort=sort,
+            page=page,
+            limit=limit,
+            scope=scope,
+            province=province,
+        )
         return await self._request(
             "GET",
             "/v1/laws/catalog",
-            query={
-                "domain": domain,
-                "doc_type": doc_type,
-                "as_of_date": as_of_date,
-                "status": status,
-                "issuer": issuer,
-                "year": year,
-                "sort": sort,
-                "page": page,
-                "limit": limit,
-            },
+            query=query,
             retryable=True,
         )
 
@@ -772,16 +782,18 @@ class AsyncDosLawMcpClient(_AsyncHttpBase):
         as_of_date: str | None = None,
         min_tier: QualityTier | None = None,
         limit: int | None = None,
+        scope: JurisdictionScope | None = None,
+        province: str | None = None,
     ) -> Any:
-        args: dict[str, Any] = {"query": query}
-        if domains is not None:
-            args["domains"] = list(domains)
-        if as_of_date is not None:
-            args["as_of_date"] = as_of_date
-        if min_tier is not None:
-            args["min_tier"] = min_tier
-        if limit is not None:
-            args["limit"] = limit
+        args = _build_search_laws_payload(
+            query=query,
+            domains=domains,
+            as_of_date=as_of_date,
+            min_tier=min_tier,
+            limit=limit,
+            scope=scope,
+            province=province,
+        )
         return await self.call_tool("search_laws", args)
 
     async def get_article(
@@ -910,6 +922,8 @@ _ASYNC_TOOL_DISPATCH: dict[
         as_of_date=a.get("as_of_date"),
         min_tier=a.get("min_tier"),
         limit=a.get("limit"),
+        scope=a.get("scope"),
+        province=a.get("province"),
     ),
     "get_article": lambda c, a: c.get_article(
         node_uri=a["node_uri"],

@@ -83,6 +83,140 @@ LawErrorCode = Literal[
     "INTERNAL_ERROR",
 ]
 LegalLocale = Literal["vi", "en"]
+JurisdictionScope = Literal["central", "provincial", "all"]
+DocumentJurisdictionScope = Literal["central", "provincial"]
+VietnamProvinceCode = Literal[
+    "ha-noi",
+    "ho-chi-minh",
+    "hai-phong",
+    "da-nang",
+    "can-tho",
+    "thua-thien-hue",
+    "an-giang",
+    "ba-ria-vung-tau",
+    "bac-giang",
+    "bac-kan",
+    "bac-lieu",
+    "bac-ninh",
+    "ben-tre",
+    "binh-dinh",
+    "binh-duong",
+    "binh-phuoc",
+    "binh-thuan",
+    "ca-mau",
+    "cao-bang",
+    "dak-lak",
+    "dak-nong",
+    "dien-bien",
+    "dong-nai",
+    "dong-thap",
+    "gia-lai",
+    "ha-giang",
+    "ha-nam",
+    "ha-tinh",
+    "hai-duong",
+    "hau-giang",
+    "hoa-binh",
+    "hung-yen",
+    "khanh-hoa",
+    "kien-giang",
+    "kon-tum",
+    "lai-chau",
+    "lam-dong",
+    "lang-son",
+    "lao-cai",
+    "long-an",
+    "nam-dinh",
+    "nghe-an",
+    "ninh-binh",
+    "ninh-thuan",
+    "phu-tho",
+    "phu-yen",
+    "quang-binh",
+    "quang-nam",
+    "quang-ngai",
+    "quang-ninh",
+    "quang-tri",
+    "soc-trang",
+    "son-la",
+    "tay-ninh",
+    "thai-binh",
+    "thai-nguyen",
+    "thanh-hoa",
+    "tien-giang",
+    "tra-vinh",
+    "tuyen-quang",
+    "vinh-long",
+    "vinh-phuc",
+    "yen-bai",
+    "ha-tay",
+]
+VIETNAM_PROVINCE_CODES: tuple[VietnamProvinceCode, ...] = (
+    "ha-noi",
+    "ho-chi-minh",
+    "hai-phong",
+    "da-nang",
+    "can-tho",
+    "thua-thien-hue",
+    "an-giang",
+    "ba-ria-vung-tau",
+    "bac-giang",
+    "bac-kan",
+    "bac-lieu",
+    "bac-ninh",
+    "ben-tre",
+    "binh-dinh",
+    "binh-duong",
+    "binh-phuoc",
+    "binh-thuan",
+    "ca-mau",
+    "cao-bang",
+    "dak-lak",
+    "dak-nong",
+    "dien-bien",
+    "dong-nai",
+    "dong-thap",
+    "gia-lai",
+    "ha-giang",
+    "ha-nam",
+    "ha-tinh",
+    "hai-duong",
+    "hau-giang",
+    "hoa-binh",
+    "hung-yen",
+    "khanh-hoa",
+    "kien-giang",
+    "kon-tum",
+    "lai-chau",
+    "lam-dong",
+    "lang-son",
+    "lao-cai",
+    "long-an",
+    "nam-dinh",
+    "nghe-an",
+    "ninh-binh",
+    "ninh-thuan",
+    "phu-tho",
+    "phu-yen",
+    "quang-binh",
+    "quang-nam",
+    "quang-ngai",
+    "quang-ninh",
+    "quang-tri",
+    "soc-trang",
+    "son-la",
+    "tay-ninh",
+    "thai-binh",
+    "thai-nguyen",
+    "thanh-hoa",
+    "tien-giang",
+    "tra-vinh",
+    "tuyen-quang",
+    "vinh-long",
+    "vinh-phuc",
+    "yen-bai",
+    "ha-tay",
+)
 WebhookErrorCode = Literal[
     "WEBHOOK_REPLAY_EXPIRED",
     "WEBHOOK_SIGNATURE_INVALID",
@@ -151,6 +285,9 @@ class EvidenceItem(TypedDict):
     domains: NotRequired[list[str]]
     breadcrumb: NotRequired[str]
     highlights: NotRequired[list[ExcerptHighlight]]
+    jurisdiction_scope: NotRequired[DocumentJurisdictionScope]
+    province_code: NotRequired[VietnamProvinceCode | None]
+    province_name: NotRequired[str | None]
 
 
 BrowseCatalogSort = Literal["issued_desc", "effective_desc", "doc_number_asc"]
@@ -197,6 +334,8 @@ class BrowseCatalogInput(TypedDict):
     sort: NotRequired[BrowseCatalogSort]
     page: NotRequired[int]
     limit: NotRequired[int]
+    scope: NotRequired[JurisdictionScope]
+    province: NotRequired[str]
 
 
 class CatalogFacetBucket(TypedDict):
@@ -209,6 +348,8 @@ class CatalogFacets(TypedDict):
     total_documents: int
     counts_by_domain: list[CatalogFacetBucket]
     counts_by_doc_type: list[CatalogFacetBucket]
+    counts_by_scope: NotRequired[list[CatalogFacetBucket]]
+    counts_by_province: NotRequired[list[CatalogFacetBucket]]
 
 
 class CatalogPagination(TypedDict):
@@ -231,6 +372,9 @@ class BrowseCatalogItem(TypedDict):
     effectiveness_status: EffectivenessStatus
     official_url: str | None
     quality_tier: QualityTier
+    jurisdiction_scope: NotRequired[DocumentJurisdictionScope]
+    province_code: NotRequired[VietnamProvinceCode | None]
+    province_name: NotRequired[str | None]
 
 
 class BrowseCatalogOutput(TypedDict):

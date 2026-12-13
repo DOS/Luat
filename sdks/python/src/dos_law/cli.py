@@ -14,9 +14,16 @@ import urllib.request
 from dataclasses import dataclass
 from importlib.metadata import PackageNotFoundError, version as pkg_version
 from pathlib import Path
-from typing import Any, BinaryIO, Callable, Mapping, Sequence, TextIO
+from typing import Any, BinaryIO, Callable, Mapping, Sequence, TextIO, cast
 
-from .client import DosLawApiError, DosLawClient, HttpResponse, HttpTransport
+from .client import (
+    DosLawApiError,
+    DosLawClient,
+    HttpResponse,
+    HttpTransport,
+    _validate_jurisdiction_filters,
+)
+from .types import JurisdictionScope
 from .connector_templates import (
     SUPPORTED_INIT_CLIENTS,
     get_connector_template,
@@ -60,6 +67,7 @@ _MCP_HTTP_ERROR_RE = re.compile(
 _CATALOG_STATUSES = ("effective", "amended", "expired", "not_yet_effective")
 _CATALOG_SORTS = ("issued_desc", "effective_desc", "doc_number_asc")
 _QUALITY_TIERS = ("bronze", "silver", "gold")
+_JURISDICTION_SCOPES = ("central", "provincial", "all")
 
 _DOC_TYPE_ALIASES: dict[str, str] = {
     "hien_phap": "hp",
@@ -938,6 +946,66 @@ def _require_api_key_for_query(
     return raw_api_key
 
 
+def _resolve_cli_jurisdiction_filters(
+    scope: str | None,
+    province: str | None,
+    stderr: TextIO,
+    redact: Callable[[str], str],
+) -> tuple[bool, str | None]:
+    """Validate --scope and --province CLI arguments cleanly without HTTP calls."""
+    if province is not None and not province.strip():
+        _emit_line(stderr, "Error: --province must not be blank.", redact)
+        return False, None
+    try:
+        return True, _validate_jurisdiction_filters(
+            cast(JurisdictionScope | None, scope), province
+        )
+    except ValueError as exc:
+        _emit_line(stderr, f"Error: {exc}", redact)
+        return False, None
+
+
+def _format_jurisdiction_summary(item: Mapping[str, Any]) -> str | None:
+    """Format optional jurisdiction_scope and province metadata for CLI output."""
+    scope = item.get("jurisdiction_scope")
+    province_name = item.get("province_name")
+    province_code = item.get("province_code")
+    province_label: str | None = None
+    if province_name and province_code:
+        province_label = f"{province_name} ({province_code})"
+    elif province_name:
+        province_label = str(province_name)
+    elif province_code:
+        province_label = str(province_code)
+
+    parts: list[str] = []
+    if scope:
+        parts.append(f"Jurisdiction: {scope}")
+    if province_label:
+        parts.append(f"Province: {province_label}")
+    return " | ".join(parts) if parts else None
+
+
+def _format_facet_buckets(buckets: Any) -> str | None:
+    """Format CatalogFacetBucket list into a concise human-readable line."""
+    if not isinstance(buckets, list) or not buckets:
+        return None
+    parts: list[str] = []
+    for bucket in buckets:
+        if not isinstance(bucket, Mapping):
+            continue
+        key = bucket.get("key")
+        label = bucket.get("label")
+        count = bucket.get("count")
+        if key is None or count is None:
+            continue
+        if label and label != key:
+            parts.append(f"{label} ({key}): {count}")
+        else:
+            parts.append(f"{key}: {count}")
+    return ", ".join(parts) if parts else None
+
+
 def _handle_catalog(args: argparse.Namespace, runtime: CliRuntime) -> int:
     raw_api_key, _, _ = _resolve_api_key(
         explicit_api_key=args.api_key,
@@ -946,6 +1014,11 @@ def _handle_catalog(args: argparse.Namespace, runtime: CliRuntime) -> int:
     )
     redact = create_redactor(raw_api_key)
 
+    ok_jurisdiction, province = _resolve_cli_jurisdiction_filters(
+        args.scope, args.province, runtime.stderr, redact
+    )
+    if not ok_jurisdiction:
+        return 2
     if not _validate_url_flag(args.base_url, "--base-url", runtime.stderr, redact):
         return 1
     if not _validate_positive_timeout(args.timeout, runtime.stderr, redact):
@@ -988,6 +1061,8 @@ def _handle_catalog(args: argparse.Namespace, runtime: CliRuntime) -> int:
             sort=args.sort,
             page=args.page,
             limit=args.limit,
+            scope=args.scope,
+            province=province,
         )
     except DosLawApiError as exc:
         if args.json:
@@ -1018,6 +1093,7 @@ def _handle_catalog(args: argparse.Namespace, runtime: CliRuntime) -> int:
 
     items = output.get("items", []) if isinstance(output, dict) else []
     pagination = output.get("pagination", {}) if isinstance(output, dict) else {}
+    facets = output.get("facets", {}) if isinstance(output, dict) else {}
     as_of = output.get("as_of_date", "") if isinstance(output, dict) else ""
     page = pagination.get("page", 1)
     total_pages = pagination.get("total_pages", 1)
@@ -1027,6 +1103,13 @@ def _handle_catalog(args: argparse.Namespace, runtime: CliRuntime) -> int:
         f"Catalog (as of {as_of or 'latest'}) — page {page}/{total_pages} ({total_items} total)",
         redact,
     )
+    if isinstance(facets, Mapping):
+        scopes_summary = _format_facet_buckets(facets.get("counts_by_scope"))
+        if scopes_summary:
+            _emit_line(runtime.stdout, f"Scopes: {scopes_summary}", redact)
+        provinces_summary = _format_facet_buckets(facets.get("counts_by_province"))
+        if provinces_summary:
+            _emit_line(runtime.stdout, f"Provinces: {provinces_summary}", redact)
     if not items:
         _emit_line(runtime.stdout, "No documents matched the catalog filters.", redact)
         return 0
@@ -1049,6 +1132,9 @@ def _handle_catalog(args: argparse.Namespace, runtime: CliRuntime) -> int:
             f"   URI: {doc_uri} | Issuer: {issuer} | Effective: {effective_date} | Domains: {domains}",
             redact,
         )
+        jurisdiction_line = _format_jurisdiction_summary(item)
+        if jurisdiction_line:
+            _emit_line(runtime.stdout, f"   {jurisdiction_line}", redact)
     return 0
 
 
@@ -1080,6 +1166,11 @@ def _handle_search(args: argparse.Namespace, runtime: CliRuntime) -> int:
     if not args.query.strip():
         _emit_line(runtime.stderr, "Error: search <query> must not be empty.", redact)
         return 1
+    ok_jurisdiction, province = _resolve_cli_jurisdiction_filters(
+        args.scope, args.province, runtime.stderr, redact
+    )
+    if not ok_jurisdiction:
+        return 2
     if not _validate_url_flag(args.base_url, "--base-url", runtime.stderr, redact):
         return 1
     if not _validate_positive_timeout(args.timeout, runtime.stderr, redact):
@@ -1123,6 +1214,8 @@ def _handle_search(args: argparse.Namespace, runtime: CliRuntime) -> int:
             as_of_date=args.as_of_date,
             min_tier=args.min_tier,
             limit=args.limit,
+            scope=args.scope,
+            province=province,
         )
     except DosLawApiError as exc:
         if args.json:
@@ -1194,6 +1287,9 @@ def _handle_search(args: argparse.Namespace, runtime: CliRuntime) -> int:
         if title or breadcrumb:
             meta = " — ".join(part for part in (title, breadcrumb) if part)
             _emit_line(runtime.stdout, f"   {meta}", redact)
+        jurisdiction_line = _format_jurisdiction_summary(item)
+        if jurisdiction_line:
+            _emit_line(runtime.stdout, f"   {jurisdiction_line}", redact)
         excerpt = str(item.get("excerpt", "")).strip()
         if excerpt:
             snippet = excerpt if len(excerpt) <= 220 else excerpt[:217] + "..."
@@ -1602,6 +1698,17 @@ def build_parser() -> argparse.ArgumentParser:
     p_catalog.add_argument("--page", type=int, default=None, help="Page number (>= 1).")
     p_catalog.add_argument("--limit", type=int, default=None, help="Page size (>= 1).")
     p_catalog.add_argument(
+        "--scope",
+        choices=_JURISDICTION_SCOPES,
+        default=None,
+        help="Jurisdiction scope filter (central, provincial, all).",
+    )
+    p_catalog.add_argument(
+        "--province",
+        default=None,
+        help="Vietnam province slug or name filter (cannot combine with --scope central).",
+    )
+    p_catalog.add_argument(
         "--base-url",
         default=DEFAULT_BASE_URL,
         help=f"REST API base URL (default: {DEFAULT_BASE_URL}).",
@@ -1663,6 +1770,17 @@ def build_parser() -> argparse.ArgumentParser:
         help="Minimum quality tier filter.",
     )
     p_search.add_argument("--limit", type=int, default=None, help="Maximum items to return.")
+    p_search.add_argument(
+        "--scope",
+        choices=_JURISDICTION_SCOPES,
+        default=None,
+        help="Jurisdiction scope filter (central, provincial, all).",
+    )
+    p_search.add_argument(
+        "--province",
+        default=None,
+        help="Vietnam province slug or name filter (cannot combine with --scope central).",
+    )
     p_search.add_argument(
         "--base-url",
         default=DEFAULT_BASE_URL,

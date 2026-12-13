@@ -9,11 +9,18 @@ from .client import (
     DEFAULT_RETRY_BASE_DELAY,
     DEFAULT_RETRY_MAX_DELAY,
     HttpTransport,
+    _build_search_laws_payload,
     _compute_retry_delay_seconds,
     _default_transport,
     _validate_retry_config,
 )
-from .types import CoreRelationType, ImpactLevel, LegalLocale, QualityTier
+from .types import (
+    CoreRelationType,
+    ImpactLevel,
+    JurisdictionScope,
+    LegalLocale,
+    QualityTier,
+)
 
 MCP_PROTOCOL_VERSION = "2025-03-26"
 
@@ -238,16 +245,18 @@ class DosLawMcpClient:
         as_of_date: str | None = None,
         min_tier: QualityTier | None = None,
         limit: int | None = None,
+        scope: JurisdictionScope | None = None,
+        province: str | None = None,
     ) -> Any:
-        args: dict[str, Any] = {"query": query}
-        if domains is not None:
-            args["domains"] = list(domains)
-        if as_of_date is not None:
-            args["as_of_date"] = as_of_date
-        if min_tier is not None:
-            args["min_tier"] = min_tier
-        if limit is not None:
-            args["limit"] = limit
+        args = _build_search_laws_payload(
+            query=query,
+            domains=domains,
+            as_of_date=as_of_date,
+            min_tier=min_tier,
+            limit=limit,
+            scope=scope,
+            province=province,
+        )
         return self.call_tool("search_laws", args)
 
     def get_article(self, *, node_uri: str, as_of_date: str | None = None) -> Any:

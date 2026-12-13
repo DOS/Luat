@@ -21,6 +21,7 @@ from .types import (
     FeedbackCategory,
     FeedbackSubmissionReceipt,
     ImpactLevel,
+    JurisdictionScope,
     LegalLocale,
     PractitionerRole,
     QualityTier,
@@ -118,6 +119,80 @@ def _compute_retry_delay_seconds(
     if retry_after_seconds is not None:
         return None if retry_after_seconds > max_delay else float(retry_after_seconds)
     return min(base_delay * (2**attempt), max_delay)
+
+
+def _validate_jurisdiction_filters(
+    scope: JurisdictionScope | None,
+    province: str | None,
+) -> str | None:
+    """Validate jurisdiction scope/province filters and normalize non-empty province values."""
+    if province is None:
+        return None
+    cleaned = province.strip()
+    if not cleaned:
+        return None
+    if scope == "central":
+        raise ValueError('province filter cannot be combined with scope="central".')
+    return cleaned
+
+
+def _build_search_laws_payload(
+    *,
+    query: str,
+    domains: Sequence[str] | None,
+    as_of_date: str | None,
+    min_tier: QualityTier | None,
+    limit: int | None,
+    scope: JurisdictionScope | None,
+    province: str | None,
+) -> dict[str, Any]:
+    """Build a validated request/tool payload for search_laws."""
+    cleaned_province = _validate_jurisdiction_filters(scope, province)
+    payload: dict[str, Any] = {"query": query}
+    if domains is not None:
+        payload["domains"] = list(domains)
+    if as_of_date is not None:
+        payload["as_of_date"] = as_of_date
+    if min_tier is not None:
+        payload["min_tier"] = min_tier
+    if limit is not None:
+        payload["limit"] = limit
+    if scope is not None:
+        payload["scope"] = scope
+    if cleaned_province is not None:
+        payload["province"] = cleaned_province
+    return payload
+
+
+def _build_browse_catalog_query(
+    *,
+    domain: str | None,
+    doc_type: CatalogDocTypeInput | None,
+    as_of_date: str | None,
+    status: EffectivenessStatus | None,
+    issuer: str | None,
+    year: int | None,
+    sort: BrowseCatalogSort | None,
+    page: int | None,
+    limit: int | None,
+    scope: JurisdictionScope | None,
+    province: str | None,
+) -> dict[str, Any]:
+    """Build a validated query dict for GET /v1/laws/catalog."""
+    cleaned_province = _validate_jurisdiction_filters(scope, province)
+    return {
+        "domain": domain,
+        "doc_type": doc_type,
+        "as_of_date": as_of_date,
+        "status": status,
+        "issuer": issuer,
+        "year": year,
+        "sort": sort,
+        "page": page,
+        "limit": limit,
+        "scope": scope,
+        "province": cleaned_province,
+    }
 
 
 class DosLawClient:
@@ -238,16 +313,18 @@ class DosLawClient:
         as_of_date: str | None = None,
         min_tier: QualityTier | None = None,
         limit: int | None = None,
+        scope: JurisdictionScope | None = None,
+        province: str | None = None,
     ) -> EvidencePack:
-        payload: dict[str, Any] = {"query": query}
-        if domains is not None:
-            payload["domains"] = list(domains)
-        if as_of_date is not None:
-            payload["as_of_date"] = as_of_date
-        if min_tier is not None:
-            payload["min_tier"] = min_tier
-        if limit is not None:
-            payload["limit"] = limit
+        payload = _build_search_laws_payload(
+            query=query,
+            domains=domains,
+            as_of_date=as_of_date,
+            min_tier=min_tier,
+            limit=limit,
+            scope=scope,
+            province=province,
+        )
         return self._request("POST", "/v1/laws/search", body=payload, retryable=True)
 
     def browse_catalog(
@@ -262,21 +339,26 @@ class DosLawClient:
         sort: BrowseCatalogSort | None = None,
         page: int | None = None,
         limit: int | None = None,
+        scope: JurisdictionScope | None = None,
+        province: str | None = None,
     ) -> BrowseCatalogOutput:
+        query = _build_browse_catalog_query(
+            domain=domain,
+            doc_type=doc_type,
+            as_of_date=as_of_date,
+            status=status,
+            issuer=issuer,
+            year=year,
+            sort=sort,
+            page=page,
+            limit=limit,
+            scope=scope,
+            province=province,
+        )
         return self._request(
             "GET",
             "/v1/laws/catalog",
-            query={
-                "domain": domain,
-                "doc_type": doc_type,
-                "as_of_date": as_of_date,
-                "status": status,
-                "issuer": issuer,
-                "year": year,
-                "sort": sort,
-                "page": page,
-                "limit": limit,
-            },
+            query=query,
             retryable=True,
         )
 

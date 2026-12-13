@@ -67,6 +67,17 @@ LAW_TOOL_DEFINITIONS: tuple[LawToolDefinition, ...] = (
                     "maximum": 50,
                     "default": 10,
                 },
+                "scope": {
+                    "type": "string",
+                    "enum": ["central", "provincial", "all"],
+                    "description": "Optional jurisdiction scope filter ('central' | 'provincial' | 'all'). Cannot combine 'central' with province.",
+                },
+                "province": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 120,
+                    "description": "Optional Vietnam province canonical slug (e.g., 'ha-noi', 'ho-chi-minh') or province name/alias. Cannot be combined with scope='central'.",
+                },
             },
         },
     },
@@ -444,6 +455,8 @@ def execute_law_tool(
             as_of_date=arguments.get("as_of_date"),
             min_tier=arguments.get("min_tier"),
             limit=arguments.get("limit"),
+            scope=arguments.get("scope"),
+            province=arguments.get("province"),
         )
     if name == "get_article":
         return client.get_article(
