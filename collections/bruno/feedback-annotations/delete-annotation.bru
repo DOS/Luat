@@ -1,0 +1,30 @@
+meta {
+  name: Delete Annotation
+  type: http
+  seq: 4
+}
+
+delete {
+  url: {{base_url}}/v1/annotations/:id
+  body: none
+  auth: bearer
+}
+
+params:path {
+  id: 01950000-0000-7000-8000-000000000009
+}
+
+headers {
+  Accept: application/json
+}
+
+auth:bearer {
+  token: {{api_key}}
+}
+
+docs {
+  Delete a tenant-isolated annotation by UUID (paid/write tier)
+
+  Operation ID: deleteAnnotation
+  Access: Paid tier (non-viewer organization role required)
+}

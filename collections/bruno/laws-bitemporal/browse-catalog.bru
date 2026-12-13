@@ -1,0 +1,40 @@
+meta {
+  name: Browse Catalog
+  type: http
+  seq: 8
+}
+
+get {
+  url: {{base_url}}/v1/laws/catalog
+  body: none
+  auth: bearer
+}
+
+params:query {
+  domain: tax
+  doc_type: luat
+  ~as_of_date: 2026-01-01
+  ~status: effective
+  ~issuer: Quốc hội
+  ~year: 2020
+  sort: issued_desc
+  page: 1
+  limit: 20
+}
+
+headers {
+  Accept: application/json
+}
+
+auth:bearer {
+  token: {{api_key}}
+}
+
+docs {
+  Browse and filter Vietnamese legal documents catalog with domain and doc_type facets
+
+  Read-only paginated legal catalog listing supporting filtering by domain, document type (canonical code or snake_case alias), point-in-time effectiveness status, issuer, promulgation year, and deterministic sorting.
+
+  Operation ID: browseCatalog
+  Access: Free & Paid tiers
+}

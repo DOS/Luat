@@ -1,0 +1,34 @@
+meta {
+  name: Get Wiki Topic by Slug
+  type: http
+  seq: 2
+}
+
+get {
+  url: {{base_url}}/v1/wiki/topics/:slug
+  body: none
+  auth: bearer
+}
+
+params:query {
+  ~include_stale: false
+}
+
+params:path {
+  slug: hoa-don-dien-tu-may-tinh-tien
+}
+
+headers {
+  Accept: application/json
+}
+
+auth:bearer {
+  token: {{api_key}}
+}
+
+docs {
+  Fetch derived Legal Wiki synthesis by exact topic slug
+
+  Operation ID: getWikiTopicBySlug
+  Access: Free & Paid tiers
+}

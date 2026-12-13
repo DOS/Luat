@@ -1,0 +1,31 @@
+meta {
+  name: Get Article
+  type: http
+  seq: 2
+}
+
+get {
+  url: {{base_url}}/v1/laws/article
+  body: none
+  auth: bearer
+}
+
+params:query {
+  node_uri: vn/nd/2020/123-nd-cp/art-10/cl-2
+  as_of_date: 2025-12-31
+}
+
+headers {
+  Accept: application/json
+}
+
+auth:bearer {
+  token: {{api_key}}
+}
+
+docs {
+  Fetch exact clause/article by Canonical URI
+
+  Operation ID: getArticle
+  Access: Free & Paid tiers
+}

@@ -1,0 +1,855 @@
+{
+  "info": {
+    "_postman_id": "b2a09c87-4d39-410b-a31d-34b11800b953",
+    "name": "DOS Legal Core API (law.dos.ai / Luat.app)",
+    "description": "Canonical REST v1 & EvidencePack contract for Vietnamese bitemporal legal intelligence (paired with Streamable HTTP MCP 2025-03-26 at /mcp).\n\nOpenAPI 3.1.0 (API v1.0.0). Set the collection variable `api_key` (Current value) to your dos_sk_... key before calling /v1/* endpoints.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "auth": {
+    "type": "bearer",
+    "bearer": [
+      {
+        "key": "token",
+        "value": "{{api_key}}",
+        "type": "string"
+      }
+    ]
+  },
+  "variable": [
+    {
+      "key": "base_url",
+      "value": "https://law.dos.ai",
+      "type": "string"
+    },
+    {
+      "key": "api_key",
+      "value": "",
+      "type": "string"
+    }
+  ],
+  "item": [
+    {
+      "name": "Discovery",
+      "description": "Gateway OpenAPI 3.1.0 discovery (unauthenticated).",
+      "item": [
+        {
+          "name": "Get OpenAPI Spec",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/openapi.json",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "openapi.json"
+              ]
+            },
+            "description": "Fetch live host-matched OpenAPI 3.1.0 specification\n\nPublic discovery endpoint exposed by the commercial law.dos.ai gateway with host-matched servers.\n\nOperation ID: getOpenApiSpec\nAccess: Public (no authentication required)",
+            "auth": {
+              "type": "noauth"
+            }
+          },
+          "response": []
+        }
+      ]
+    },
+    {
+      "name": "Laws & Bitemporal",
+      "description": "Point-in-time Vietnamese legal search, clause lookup, consolidation, effectiveness checks, version diffs, temporal knowledge graph, recent changes, and catalog browsing.",
+      "item": [
+        {
+          "name": "Search Laws",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              },
+              {
+                "key": "Accept",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/v1/laws/search",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "v1",
+                "laws",
+                "search"
+              ]
+            },
+            "description": "Hybrid bitemporal Vietnamese legal search\n\nOperation ID: searchLaws\nAccess: Free & Paid tiers",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"query\": \"hóa đơn điện tử khởi tạo từ máy tính tiền\",\n  \"domains\": [\n    \"tax\",\n    \"e-invoices\"\n  ],\n  \"as_of_date\": \"2026-01-01\",\n  \"min_tier\": \"silver\",\n  \"limit\": 5\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Get Article",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/v1/laws/article?node_uri=vn/nd/2020/123-nd-cp/art-10/cl-2&as_of_date=2025-12-31",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "v1",
+                "laws",
+                "article"
+              ],
+              "query": [
+                {
+                  "key": "node_uri",
+                  "value": "vn/nd/2020/123-nd-cp/art-10/cl-2",
+                  "disabled": false,
+                  "description": "Canonical node URI (e.g., vn/nd/2020/123-nd-cp/art-10/cl-2)"
+                },
+                {
+                  "key": "as_of_date",
+                  "value": "2025-12-31",
+                  "disabled": false,
+                  "description": "Query parameter: as_of_date"
+                }
+              ]
+            },
+            "description": "Fetch exact clause/article by Canonical URI\n\nOperation ID: getArticle\nAccess: Free & Paid tiers"
+          },
+          "response": []
+        },
+        {
+          "name": "Get Law As Of",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/v1/laws/as-of?doc_uri=vn/nd/2020/123-nd-cp&as_of_date=2025-12-31",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "v1",
+                "laws",
+                "as-of"
+              ],
+              "query": [
+                {
+                  "key": "doc_uri",
+                  "value": "vn/nd/2020/123-nd-cp",
+                  "disabled": false,
+                  "description": "Canonical document URI (e.g., vn/nd/2020/123-nd-cp)"
+                },
+                {
+                  "key": "as_of_date",
+                  "value": "2025-12-31",
+                  "disabled": false,
+                  "description": "Query parameter: as_of_date"
+                },
+                {
+                  "key": "locale",
+                  "value": "vi",
+                  "disabled": true,
+                  "description": "Optional localization preference for rendered metadata and disclaimers (vi or en)."
+                }
+              ]
+            },
+            "description": "Reconstruct point-in-time consolidated document view\n\nOperation ID: getLawAsOf\nAccess: Free & Paid tiers"
+          },
+          "response": []
+        },
+        {
+          "name": "Check Effectiveness",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              },
+              {
+                "key": "Accept",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/v1/laws/effectiveness",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "v1",
+                "laws",
+                "effectiveness"
+              ]
+            },
+            "description": "Deterministic point-in-time legal effectiveness check\n\nOperation ID: checkEffectiveness\nAccess: Free & Paid tiers",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"doc_uri_or_node_uri\": \"vn/nd/2020/123-nd-cp/art-10/cl-2\",\n  \"as_of_date\": \"2025-12-31\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Compare Versions",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              },
+              {
+                "key": "Accept",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/v1/laws/compare",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "v1",
+                "laws",
+                "compare"
+              ]
+            },
+            "description": "Structured clause-level diff between two legal dates\n\nOperation ID: compareVersions\nAccess: Free & Paid tiers",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"node_uri\": \"vn/nd/2020/123-nd-cp/art-10/cl-2\",\n  \"date_a\": \"2022-07-01\",\n  \"date_b\": \"2026-01-01\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Get Related Laws",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              },
+              {
+                "key": "Accept",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/v1/laws/related",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "v1",
+                "laws",
+                "related"
+              ]
+            },
+            "description": "Recursive PostgreSQL temporal knowledge graph traversal\n\nOperation ID: getRelatedLaws\nAccess: Free & Paid tiers",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"doc_uri\": \"vn/nd/2020/123-nd-cp\",\n  \"relation_types\": [\n    \"amends\",\n    \"guides\",\n    \"implements\"\n  ],\n  \"depth\": 2\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Get Recent Changes",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              },
+              {
+                "key": "Accept",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/v1/laws/recent-changes",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "v1",
+                "laws",
+                "recent-changes"
+              ]
+            },
+            "description": "List newly published, amended, repealed, or upcoming legal provisions\n\nOperation ID: getRecentChanges\nAccess: Free & Paid tiers",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"since_date\": \"2026-01-01\",\n  \"domains\": [\n    \"tax\",\n    \"e-invoices\"\n  ],\n  \"impact_level\": \"high\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Browse Catalog",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/v1/laws/catalog?domain=tax&doc_type=luat&sort=issued_desc&page=1&limit=20",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "v1",
+                "laws",
+                "catalog"
+              ],
+              "query": [
+                {
+                  "key": "domain",
+                  "value": "tax",
+                  "disabled": false,
+                  "description": "Legal domain slug (e.g., tax, accounting, einvoice, labor, social_insurance, enterprise, contracts, data_privacy, banking, land, commerce, administrative)."
+                },
+                {
+                  "key": "doc_type",
+                  "value": "luat",
+                  "disabled": false,
+                  "description": "Document type filter (15 canonical codes or 13 snake_case Vietnamese aliases)."
+                },
+                {
+                  "key": "as_of_date",
+                  "value": "2026-01-01",
+                  "disabled": true,
+                  "description": "Point-in-time legal date (YYYY-MM-DD) for effectiveness_status evaluation."
+                },
+                {
+                  "key": "status",
+                  "value": "effective",
+                  "disabled": true,
+                  "description": "Effectiveness status filter at as_of_date."
+                },
+                {
+                  "key": "issuer",
+                  "value": "Quốc hội",
+                  "disabled": true,
+                  "description": "Issuing authority filter (e.g., Quốc hội, Chính phủ, Bộ Tài chính)."
+                },
+                {
+                  "key": "year",
+                  "value": "2020",
+                  "disabled": true,
+                  "description": "Promulgation year filter (1945..2100)."
+                },
+                {
+                  "key": "sort",
+                  "value": "issued_desc",
+                  "disabled": false,
+                  "description": "Sort order (issued_desc, effective_desc, doc_number_asc; default issued_desc)."
+                },
+                {
+                  "key": "page",
+                  "value": "1",
+                  "disabled": false,
+                  "description": "1-based page number (1..500, default 1)."
+                },
+                {
+                  "key": "limit",
+                  "value": "20",
+                  "disabled": false,
+                  "description": "Page size (1..50, default 20)."
+                }
+              ]
+            },
+            "description": "Browse and filter Vietnamese legal documents catalog with domain and doc_type facets\n\nRead-only paginated legal catalog listing supporting filtering by domain, document type (canonical code or snake_case alias), point-in-time effectiveness status, issuer, promulgation year, and deterministic sorting.\n\nOperation ID: browseCatalog\nAccess: Free & Paid tiers"
+          },
+          "response": []
+        }
+      ]
+    },
+    {
+      "name": "Citations & Wiki",
+      "description": "Grounded Legal Wiki synthesis and anti-hallucination citation verification.",
+      "item": [
+        {
+          "name": "Get Wiki Topic",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              },
+              {
+                "key": "Accept",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/v1/wiki/topics",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "v1",
+                "wiki",
+                "topics"
+              ]
+            },
+            "description": "Fetch derived Legal Wiki synthesis by slug or search query\n\nOperation ID: getWikiTopic\nAccess: Free & Paid tiers",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"slug_or_query\": \"hoa-don-dien-tu-may-tinh-tien\",\n  \"include_stale\": false\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Get Wiki Topic by Slug",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/v1/wiki/topics/:slug",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "v1",
+                "wiki",
+                "topics",
+                ":slug"
+              ],
+              "variable": [
+                {
+                  "key": "slug",
+                  "value": "hoa-don-dien-tu-may-tinh-tien",
+                  "description": "Path parameter: slug"
+                }
+              ],
+              "query": [
+                {
+                  "key": "include_stale",
+                  "value": "false",
+                  "disabled": true,
+                  "description": "Query parameter: include_stale"
+                }
+              ]
+            },
+            "description": "Fetch derived Legal Wiki synthesis by exact topic slug\n\nOperation ID: getWikiTopicBySlug\nAccess: Free & Paid tiers"
+          },
+          "response": []
+        },
+        {
+          "name": "Verify Citation",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              },
+              {
+                "key": "Accept",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/v1/citations/verify",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "v1",
+                "citations",
+                "verify"
+              ]
+            },
+            "description": "Anti-hallucination citation verification\n\nOperation ID: verifyCitation\nAccess: Free & Paid tiers",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"claim_text\": \"Hộ kinh doanh nộp thuế theo phương pháp kê khai sử dụng hóa đơn điện tử có mã của cơ quan thuế.\",\n  \"cited_doc_number\": \"123/2020/NĐ-CP\",\n  \"cited_article\": \"Điều 10\",\n  \"as_of_date\": \"2026-01-01\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        }
+      ]
+    },
+    {
+      "name": "Compliance & Watch",
+      "description": "Human-approved compliance obligations and Legal Watch HMAC-SHA256 webhook subscriptions (paid tier; tenant organization ID bound server-side).",
+      "item": [
+        {
+          "name": "Check Obligations",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              },
+              {
+                "key": "Accept",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/v1/compliance/obligations",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "v1",
+                "compliance",
+                "obligations"
+              ]
+            },
+            "description": "Query human-approved statutory compliance rules\n\nOperation ID: checkObligations\nAccess: Paid tier",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"entity_profile\": {\n    \"entity_type\": \"sme\",\n    \"annual_revenue_vnd\": 15000000000,\n    \"tax_method\": \"deduction\"\n  },\n  \"period_ym\": \"2026-07\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Subscribe Changes",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              },
+              {
+                "key": "Accept",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/v1/watch/subscriptions",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "v1",
+                "watch",
+                "subscriptions"
+              ]
+            },
+            "description": "Create a Legal Watch HMAC-signed webhook subscription\n\nRegisters a Legal Watch subscription for the server-verified authenticated tenant. tenant organization ID is bound exclusively server-side from the verified gateway claim and is never caller-supplied. webhook_url enforces HTTPS-only delivery and SSRF egress blocking.\n\nOperation ID: subscribeChanges\nAccess: Paid tier (non-viewer organization role required)\nSecurity: tenant organization ID is strictly server-bound from the verified API key / DOS.Me claim and must never be sent in the request body.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"domains\": [\n    \"tax\",\n    \"e-invoices\"\n  ],\n  \"doc_uris\": [\n    \"vn/nd/2020/123-nd-cp\"\n  ],\n  \"webhook_url\": \"https://api.example.vn/webhooks/dos-law\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "List Watch Subscriptions",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/v1/watch/subscriptions",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "v1",
+                "watch",
+                "subscriptions"
+              ]
+            },
+            "description": "List active Legal Watch webhook subscriptions for the authenticated tenant\n\nOperation ID: listWatchSubscriptions\nAccess: Paid tier"
+          },
+          "response": []
+        },
+        {
+          "name": "Delete Watch Subscription",
+          "request": {
+            "method": "DELETE",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/v1/watch/subscriptions/:id",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "v1",
+                "watch",
+                "subscriptions",
+                ":id"
+              ],
+              "variable": [
+                {
+                  "key": "id",
+                  "value": "01950000-0000-7000-8000-000000000001",
+                  "description": "Path parameter: id"
+                }
+              ]
+            },
+            "description": "Delete a Legal Watch webhook subscription by UUID\n\nOperation ID: deleteWatchSubscription\nAccess: Paid tier (non-viewer organization role required)"
+          },
+          "response": []
+        }
+      ]
+    },
+    {
+      "name": "Feedback & Annotations",
+      "description": "Practitioner legal feedback queue and tenant-isolated bookmarks, notes, and watchlists (paid tier; write role required for mutations).",
+      "item": [
+        {
+          "name": "Submit Feedback",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              },
+              {
+                "key": "Accept",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/v1/feedback",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "v1",
+                "feedback"
+              ]
+            },
+            "description": "Submit practitioner legal feedback to the human review queue (paid/write tier)\n\nOperation ID: submitFeedback\nAccess: Paid tier (non-viewer organization role required)",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"category\": \"effectiveness_status\",\n  \"node_uri\": \"vn/nd/2020/123-nd-cp/art-10/cl-2\",\n  \"doc_number\": \"123/2020/NĐ-CP\",\n  \"as_of_date\": \"2026-01-01\",\n  \"summary\": \"Cần đối chiếu hướng dẫn áp dụng hóa đơn khởi tạo từ máy tính tiền.\",\n  \"practitioner_role\": \"accountant\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "List Annotations",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/v1/annotations",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "v1",
+                "annotations"
+              ]
+            },
+            "description": "List tenant-isolated legal bookmarks, notes, and watchlists (paid tier)\n\nOperation ID: listAnnotations\nAccess: Paid tier"
+          },
+          "response": []
+        },
+        {
+          "name": "Create Annotation",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              },
+              {
+                "key": "Accept",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/v1/annotations",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "v1",
+                "annotations"
+              ]
+            },
+            "description": "Create a tenant-isolated legal bookmark, note, or watchlist entry (paid/write tier)\n\nOperation ID: createAnnotation\nAccess: Paid tier (non-viewer organization role required)",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"kind\": \"bookmark\",\n  \"node_uri\": \"vn/nd/2020/123-nd-cp/art-10/cl-2\",\n  \"title\": \"Theo dõi quy định hóa đơn điện tử Điều 10 Khoản 2\",\n  \"note_body\": \"Kiểm tra lại trước kỳ kê khai quý tới.\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Delete Annotation",
+          "request": {
+            "method": "DELETE",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/v1/annotations/:id",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "v1",
+                "annotations",
+                ":id"
+              ],
+              "variable": [
+                {
+                  "key": "id",
+                  "value": "01950000-0000-7000-8000-000000000009",
+                  "description": "Path parameter: id"
+                }
+              ]
+            },
+            "description": "Delete a tenant-isolated annotation by UUID (paid/write tier)\n\nOperation ID: deleteAnnotation\nAccess: Paid tier (non-viewer organization role required)"
+          },
+          "response": []
+        }
+      ]
+    }
+  ]
+}

@@ -1,8 +1,9 @@
 #!/usr/bin/env node
-import { readdirSync, readFileSync, statSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { extname, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseSimpleYaml } from "./build-docs-site.mjs";
+import { verifyCollections } from "./generate-collections.mjs";
 
 const ROOT = resolve(fileURLToPath(new URL("..", import.meta.url)));
 
@@ -634,8 +635,8 @@ const FORBIDDEN_CODE_PATTERNS = [
   { regex: /CREATE\s+TABLE/i, label: "CREATE TABLE (DB schema DDL)" },
   { regex: /AGPL-3\.0/i, label: "AGPL-3.0 reference in code" },
 ];
-const CODE_DIRS = ["sdks/", "mcp/", "specs/", "examples/", "connectors/"];
-const SECRET_SCAN_DIRS = ["sdks/", "mcp/", "specs/", "examples/", "docs/", "connectors/", "site/"];
+const CODE_DIRS = ["sdks/", "mcp/", "specs/", "examples/", "connectors/", "collections/"];
+const SECRET_SCAN_DIRS = ["sdks/", "mcp/", "specs/", "examples/", "docs/", "connectors/", "collections/", "site/"];
 
 // 6b. Validate site/ interactive tools & zero external CDNs/network calls
 const siteHtml = readFileSync(join(ROOT, "site/index.html"), "utf8");
@@ -685,6 +686,30 @@ assert(
     siteJs.includes("constantTimeEqual"),
   "site/app.js missing Canonical URI validator or Web Crypto HMAC-SHA256 tester"
 );
+
+// 6c. Validate collections/ (Postman, Insomnia, Bruno) parity with docs/openapi-v1.yaml
+const collectionsCheck = verifyCollections({ repoRoot: ROOT });
+for (const err of collectionsCheck.errors) {
+  assert(false, err);
+}
+for (const [docPath, expectedSwitch] of [
+  ["collections/README.md", "./README.vi.md"],
+  ["collections/README.vi.md", "./README.md"],
+]) {
+  const fullDocPath = join(ROOT, docPath);
+  assert(existsSync(fullDocPath), `Missing collections documentation file: ${docPath}`);
+  if (existsSync(fullDocPath)) {
+    const docText = readFileSync(fullDocPath, "utf8");
+    assert(
+      docText.includes(expectedSwitch),
+      `${docPath} missing EN/VI language switcher link (${expectedSwitch})`
+    );
+    assert(
+      docText.includes("node scripts/generate-collections.mjs --check"),
+      `${docPath} must document parity check command (node scripts/generate-collections.mjs --check)`
+    );
+  }
+}
 
 function walk(dir) {
   for (const entry of readdirSync(dir)) {

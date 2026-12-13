@@ -1,0 +1,30 @@
+meta {
+  name: Delete Watch Subscription
+  type: http
+  seq: 4
+}
+
+delete {
+  url: {{base_url}}/v1/watch/subscriptions/:id
+  body: none
+  auth: bearer
+}
+
+params:path {
+  id: 01950000-0000-7000-8000-000000000001
+}
+
+headers {
+  Accept: application/json
+}
+
+auth:bearer {
+  token: {{api_key}}
+}
+
+docs {
+  Delete a Legal Watch webhook subscription by UUID
+
+  Operation ID: deleteWatchSubscription
+  Access: Paid tier (non-viewer organization role required)
+}

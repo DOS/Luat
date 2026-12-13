@@ -1,0 +1,922 @@
+{
+  "_type": "export",
+  "__export_format": 4,
+  "__export_date": "2026-12-13T00:00:00.000Z",
+  "__export_source": "dos-luat.generate-collections:1.0.0",
+  "resources": [
+    {
+      "_id": "wrk_abb2fe5a19cba4a2caa440a9",
+      "parentId": null,
+      "modified": 1765584000000,
+      "created": 1765584000000,
+      "name": "DOS Legal Core API (law.dos.ai / Luat.app)",
+      "description": "Canonical REST v1 & EvidencePack contract for Vietnamese bitemporal legal intelligence (paired with Streamable HTTP MCP 2025-03-26 at /mcp). (OpenAPI 3.1.0, v1.0.0)",
+      "scope": "collection",
+      "_type": "workspace"
+    },
+    {
+      "_id": "env_a5d9f2281ee42d3b862f21f6",
+      "parentId": "wrk_abb2fe5a19cba4a2caa440a9",
+      "modified": 1765584000000,
+      "created": 1765584000000,
+      "name": "Base Environment",
+      "data": {
+        "base_url": "https://law.dos.ai",
+        "api_key": ""
+      },
+      "dataPropertyOrder": {
+        "&": [
+          "base_url",
+          "api_key"
+        ]
+      },
+      "color": null,
+      "isPrivate": false,
+      "metaSortKey": 1765584000000,
+      "_type": "environment"
+    },
+    {
+      "_id": "fld_8e3d58692c5aa429d9eec008",
+      "parentId": "wrk_abb2fe5a19cba4a2caa440a9",
+      "modified": 1765584000000,
+      "created": 1765584000000,
+      "name": "Discovery",
+      "description": "Gateway OpenAPI 3.1.0 discovery (unauthenticated).",
+      "environment": {},
+      "environmentPropertyOrder": null,
+      "metaSortKey": 1000,
+      "_type": "request_group"
+    },
+    {
+      "_id": "fld_81095b7c51b9b32370d4aec6",
+      "parentId": "wrk_abb2fe5a19cba4a2caa440a9",
+      "modified": 1765584000000,
+      "created": 1765584000000,
+      "name": "Laws & Bitemporal",
+      "description": "Point-in-time Vietnamese legal search, clause lookup, consolidation, effectiveness checks, version diffs, temporal knowledge graph, recent changes, and catalog browsing.",
+      "environment": {},
+      "environmentPropertyOrder": null,
+      "metaSortKey": 2000,
+      "_type": "request_group"
+    },
+    {
+      "_id": "fld_d54fd9be80296f6d33f7170f",
+      "parentId": "wrk_abb2fe5a19cba4a2caa440a9",
+      "modified": 1765584000000,
+      "created": 1765584000000,
+      "name": "Citations & Wiki",
+      "description": "Grounded Legal Wiki synthesis and anti-hallucination citation verification.",
+      "environment": {},
+      "environmentPropertyOrder": null,
+      "metaSortKey": 3000,
+      "_type": "request_group"
+    },
+    {
+      "_id": "fld_b44a26012ab2becfdb5641aa",
+      "parentId": "wrk_abb2fe5a19cba4a2caa440a9",
+      "modified": 1765584000000,
+      "created": 1765584000000,
+      "name": "Compliance & Watch",
+      "description": "Human-approved compliance obligations and Legal Watch HMAC-SHA256 webhook subscriptions (paid tier; tenant organization ID bound server-side).",
+      "environment": {},
+      "environmentPropertyOrder": null,
+      "metaSortKey": 4000,
+      "_type": "request_group"
+    },
+    {
+      "_id": "fld_35978a7f330a0c66d418cd8f",
+      "parentId": "wrk_abb2fe5a19cba4a2caa440a9",
+      "modified": 1765584000000,
+      "created": 1765584000000,
+      "name": "Feedback & Annotations",
+      "description": "Practitioner legal feedback queue and tenant-isolated bookmarks, notes, and watchlists (paid tier; write role required for mutations).",
+      "environment": {},
+      "environmentPropertyOrder": null,
+      "metaSortKey": 5000,
+      "_type": "request_group"
+    },
+    {
+      "_id": "req_cc25a3551bf21f6b5e859a89",
+      "parentId": "fld_8e3d58692c5aa429d9eec008",
+      "modified": 1765584000000,
+      "created": 1765584000000,
+      "url": "{{ _.base_url }}/openapi.json",
+      "name": "Get OpenAPI Spec",
+      "description": "Fetch live host-matched OpenAPI 3.1.0 specification\n\nPublic discovery endpoint exposed by the commercial law.dos.ai gateway with host-matched servers.\n\nOperation ID: getOpenApiSpec\nAccess: Public (no authentication required)",
+      "method": "GET",
+      "body": {},
+      "parameters": [],
+      "pathParameters": [],
+      "headers": [
+        {
+          "name": "Accept",
+          "value": "application/json"
+        }
+      ],
+      "authentication": {},
+      "metaSortKey": 100,
+      "isPrivate": false,
+      "settingStoreCookies": true,
+      "settingSendCookies": true,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true,
+      "settingFollowRedirects": "global",
+      "_type": "request"
+    },
+    {
+      "_id": "req_51dacaab40c200bfd7ecee4e",
+      "parentId": "fld_81095b7c51b9b32370d4aec6",
+      "modified": 1765584000000,
+      "created": 1765584000000,
+      "url": "{{ _.base_url }}/v1/laws/search",
+      "name": "Search Laws",
+      "description": "Hybrid bitemporal Vietnamese legal search\n\nOperation ID: searchLaws\nAccess: Free & Paid tiers",
+      "method": "POST",
+      "body": {
+        "mimeType": "application/json",
+        "text": "{\n  \"query\": \"hóa đơn điện tử khởi tạo từ máy tính tiền\",\n  \"domains\": [\n    \"tax\",\n    \"e-invoices\"\n  ],\n  \"as_of_date\": \"2026-01-01\",\n  \"min_tier\": \"silver\",\n  \"limit\": 5\n}"
+      },
+      "parameters": [],
+      "pathParameters": [],
+      "headers": [
+        {
+          "name": "Content-Type",
+          "value": "application/json"
+        },
+        {
+          "name": "Accept",
+          "value": "application/json"
+        }
+      ],
+      "authentication": {
+        "type": "bearer",
+        "token": "{{ _.api_key }}"
+      },
+      "metaSortKey": 100,
+      "isPrivate": false,
+      "settingStoreCookies": true,
+      "settingSendCookies": true,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true,
+      "settingFollowRedirects": "global",
+      "_type": "request"
+    },
+    {
+      "_id": "req_9518e776db072935f2c4701e",
+      "parentId": "fld_81095b7c51b9b32370d4aec6",
+      "modified": 1765584000000,
+      "created": 1765584000000,
+      "url": "{{ _.base_url }}/v1/laws/article",
+      "name": "Get Article",
+      "description": "Fetch exact clause/article by Canonical URI\n\nOperation ID: getArticle\nAccess: Free & Paid tiers",
+      "method": "GET",
+      "body": {},
+      "parameters": [
+        {
+          "name": "node_uri",
+          "value": "vn/nd/2020/123-nd-cp/art-10/cl-2",
+          "disabled": false,
+          "description": "Canonical node URI (e.g., vn/nd/2020/123-nd-cp/art-10/cl-2)"
+        },
+        {
+          "name": "as_of_date",
+          "value": "2025-12-31",
+          "disabled": false,
+          "description": ""
+        }
+      ],
+      "pathParameters": [],
+      "headers": [
+        {
+          "name": "Accept",
+          "value": "application/json"
+        }
+      ],
+      "authentication": {
+        "type": "bearer",
+        "token": "{{ _.api_key }}"
+      },
+      "metaSortKey": 200,
+      "isPrivate": false,
+      "settingStoreCookies": true,
+      "settingSendCookies": true,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true,
+      "settingFollowRedirects": "global",
+      "_type": "request"
+    },
+    {
+      "_id": "req_b7a755b04b71036862253607",
+      "parentId": "fld_81095b7c51b9b32370d4aec6",
+      "modified": 1765584000000,
+      "created": 1765584000000,
+      "url": "{{ _.base_url }}/v1/laws/as-of",
+      "name": "Get Law As Of",
+      "description": "Reconstruct point-in-time consolidated document view\n\nOperation ID: getLawAsOf\nAccess: Free & Paid tiers",
+      "method": "GET",
+      "body": {},
+      "parameters": [
+        {
+          "name": "doc_uri",
+          "value": "vn/nd/2020/123-nd-cp",
+          "disabled": false,
+          "description": "Canonical document URI (e.g., vn/nd/2020/123-nd-cp)"
+        },
+        {
+          "name": "as_of_date",
+          "value": "2025-12-31",
+          "disabled": false,
+          "description": ""
+        },
+        {
+          "name": "locale",
+          "value": "vi",
+          "disabled": true,
+          "description": "Optional localization preference for rendered metadata and disclaimers (vi or en)."
+        }
+      ],
+      "pathParameters": [],
+      "headers": [
+        {
+          "name": "Accept",
+          "value": "application/json"
+        }
+      ],
+      "authentication": {
+        "type": "bearer",
+        "token": "{{ _.api_key }}"
+      },
+      "metaSortKey": 300,
+      "isPrivate": false,
+      "settingStoreCookies": true,
+      "settingSendCookies": true,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true,
+      "settingFollowRedirects": "global",
+      "_type": "request"
+    },
+    {
+      "_id": "req_6ba7fbea4de006e9568673c1",
+      "parentId": "fld_81095b7c51b9b32370d4aec6",
+      "modified": 1765584000000,
+      "created": 1765584000000,
+      "url": "{{ _.base_url }}/v1/laws/effectiveness",
+      "name": "Check Effectiveness",
+      "description": "Deterministic point-in-time legal effectiveness check\n\nOperation ID: checkEffectiveness\nAccess: Free & Paid tiers",
+      "method": "POST",
+      "body": {
+        "mimeType": "application/json",
+        "text": "{\n  \"doc_uri_or_node_uri\": \"vn/nd/2020/123-nd-cp/art-10/cl-2\",\n  \"as_of_date\": \"2025-12-31\"\n}"
+      },
+      "parameters": [],
+      "pathParameters": [],
+      "headers": [
+        {
+          "name": "Content-Type",
+          "value": "application/json"
+        },
+        {
+          "name": "Accept",
+          "value": "application/json"
+        }
+      ],
+      "authentication": {
+        "type": "bearer",
+        "token": "{{ _.api_key }}"
+      },
+      "metaSortKey": 400,
+      "isPrivate": false,
+      "settingStoreCookies": true,
+      "settingSendCookies": true,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true,
+      "settingFollowRedirects": "global",
+      "_type": "request"
+    },
+    {
+      "_id": "req_a633833cefa52d5aa5da9c4c",
+      "parentId": "fld_81095b7c51b9b32370d4aec6",
+      "modified": 1765584000000,
+      "created": 1765584000000,
+      "url": "{{ _.base_url }}/v1/laws/compare",
+      "name": "Compare Versions",
+      "description": "Structured clause-level diff between two legal dates\n\nOperation ID: compareVersions\nAccess: Free & Paid tiers",
+      "method": "POST",
+      "body": {
+        "mimeType": "application/json",
+        "text": "{\n  \"node_uri\": \"vn/nd/2020/123-nd-cp/art-10/cl-2\",\n  \"date_a\": \"2022-07-01\",\n  \"date_b\": \"2026-01-01\"\n}"
+      },
+      "parameters": [],
+      "pathParameters": [],
+      "headers": [
+        {
+          "name": "Content-Type",
+          "value": "application/json"
+        },
+        {
+          "name": "Accept",
+          "value": "application/json"
+        }
+      ],
+      "authentication": {
+        "type": "bearer",
+        "token": "{{ _.api_key }}"
+      },
+      "metaSortKey": 500,
+      "isPrivate": false,
+      "settingStoreCookies": true,
+      "settingSendCookies": true,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true,
+      "settingFollowRedirects": "global",
+      "_type": "request"
+    },
+    {
+      "_id": "req_f6f6ded89e6c2312c9e8de1c",
+      "parentId": "fld_81095b7c51b9b32370d4aec6",
+      "modified": 1765584000000,
+      "created": 1765584000000,
+      "url": "{{ _.base_url }}/v1/laws/related",
+      "name": "Get Related Laws",
+      "description": "Recursive PostgreSQL temporal knowledge graph traversal\n\nOperation ID: getRelatedLaws\nAccess: Free & Paid tiers",
+      "method": "POST",
+      "body": {
+        "mimeType": "application/json",
+        "text": "{\n  \"doc_uri\": \"vn/nd/2020/123-nd-cp\",\n  \"relation_types\": [\n    \"amends\",\n    \"guides\",\n    \"implements\"\n  ],\n  \"depth\": 2\n}"
+      },
+      "parameters": [],
+      "pathParameters": [],
+      "headers": [
+        {
+          "name": "Content-Type",
+          "value": "application/json"
+        },
+        {
+          "name": "Accept",
+          "value": "application/json"
+        }
+      ],
+      "authentication": {
+        "type": "bearer",
+        "token": "{{ _.api_key }}"
+      },
+      "metaSortKey": 600,
+      "isPrivate": false,
+      "settingStoreCookies": true,
+      "settingSendCookies": true,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true,
+      "settingFollowRedirects": "global",
+      "_type": "request"
+    },
+    {
+      "_id": "req_780c0b27a11b4028334c4532",
+      "parentId": "fld_81095b7c51b9b32370d4aec6",
+      "modified": 1765584000000,
+      "created": 1765584000000,
+      "url": "{{ _.base_url }}/v1/laws/recent-changes",
+      "name": "Get Recent Changes",
+      "description": "List newly published, amended, repealed, or upcoming legal provisions\n\nOperation ID: getRecentChanges\nAccess: Free & Paid tiers",
+      "method": "POST",
+      "body": {
+        "mimeType": "application/json",
+        "text": "{\n  \"since_date\": \"2026-01-01\",\n  \"domains\": [\n    \"tax\",\n    \"e-invoices\"\n  ],\n  \"impact_level\": \"high\"\n}"
+      },
+      "parameters": [],
+      "pathParameters": [],
+      "headers": [
+        {
+          "name": "Content-Type",
+          "value": "application/json"
+        },
+        {
+          "name": "Accept",
+          "value": "application/json"
+        }
+      ],
+      "authentication": {
+        "type": "bearer",
+        "token": "{{ _.api_key }}"
+      },
+      "metaSortKey": 700,
+      "isPrivate": false,
+      "settingStoreCookies": true,
+      "settingSendCookies": true,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true,
+      "settingFollowRedirects": "global",
+      "_type": "request"
+    },
+    {
+      "_id": "req_1e261cc8b9edfe372af54d02",
+      "parentId": "fld_81095b7c51b9b32370d4aec6",
+      "modified": 1765584000000,
+      "created": 1765584000000,
+      "url": "{{ _.base_url }}/v1/laws/catalog",
+      "name": "Browse Catalog",
+      "description": "Browse and filter Vietnamese legal documents catalog with domain and doc_type facets\n\nRead-only paginated legal catalog listing supporting filtering by domain, document type (canonical code or snake_case alias), point-in-time effectiveness status, issuer, promulgation year, and deterministic sorting.\n\nOperation ID: browseCatalog\nAccess: Free & Paid tiers",
+      "method": "GET",
+      "body": {},
+      "parameters": [
+        {
+          "name": "domain",
+          "value": "tax",
+          "disabled": false,
+          "description": "Legal domain slug (e.g., tax, accounting, einvoice, labor, social_insurance, enterprise, contracts, data_privacy, banking, land, commerce, administrative)."
+        },
+        {
+          "name": "doc_type",
+          "value": "luat",
+          "disabled": false,
+          "description": "Document type filter (15 canonical codes or 13 snake_case Vietnamese aliases)."
+        },
+        {
+          "name": "as_of_date",
+          "value": "2026-01-01",
+          "disabled": true,
+          "description": "Point-in-time legal date (YYYY-MM-DD) for effectiveness_status evaluation."
+        },
+        {
+          "name": "status",
+          "value": "effective",
+          "disabled": true,
+          "description": "Effectiveness status filter at as_of_date."
+        },
+        {
+          "name": "issuer",
+          "value": "Quốc hội",
+          "disabled": true,
+          "description": "Issuing authority filter (e.g., Quốc hội, Chính phủ, Bộ Tài chính)."
+        },
+        {
+          "name": "year",
+          "value": "2020",
+          "disabled": true,
+          "description": "Promulgation year filter (1945..2100)."
+        },
+        {
+          "name": "sort",
+          "value": "issued_desc",
+          "disabled": false,
+          "description": "Sort order (issued_desc, effective_desc, doc_number_asc; default issued_desc)."
+        },
+        {
+          "name": "page",
+          "value": "1",
+          "disabled": false,
+          "description": "1-based page number (1..500, default 1)."
+        },
+        {
+          "name": "limit",
+          "value": "20",
+          "disabled": false,
+          "description": "Page size (1..50, default 20)."
+        }
+      ],
+      "pathParameters": [],
+      "headers": [
+        {
+          "name": "Accept",
+          "value": "application/json"
+        }
+      ],
+      "authentication": {
+        "type": "bearer",
+        "token": "{{ _.api_key }}"
+      },
+      "metaSortKey": 800,
+      "isPrivate": false,
+      "settingStoreCookies": true,
+      "settingSendCookies": true,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true,
+      "settingFollowRedirects": "global",
+      "_type": "request"
+    },
+    {
+      "_id": "req_4789ab5588c70d701520d8c1",
+      "parentId": "fld_d54fd9be80296f6d33f7170f",
+      "modified": 1765584000000,
+      "created": 1765584000000,
+      "url": "{{ _.base_url }}/v1/wiki/topics",
+      "name": "Get Wiki Topic",
+      "description": "Fetch derived Legal Wiki synthesis by slug or search query\n\nOperation ID: getWikiTopic\nAccess: Free & Paid tiers",
+      "method": "POST",
+      "body": {
+        "mimeType": "application/json",
+        "text": "{\n  \"slug_or_query\": \"hoa-don-dien-tu-may-tinh-tien\",\n  \"include_stale\": false\n}"
+      },
+      "parameters": [],
+      "pathParameters": [],
+      "headers": [
+        {
+          "name": "Content-Type",
+          "value": "application/json"
+        },
+        {
+          "name": "Accept",
+          "value": "application/json"
+        }
+      ],
+      "authentication": {
+        "type": "bearer",
+        "token": "{{ _.api_key }}"
+      },
+      "metaSortKey": 100,
+      "isPrivate": false,
+      "settingStoreCookies": true,
+      "settingSendCookies": true,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true,
+      "settingFollowRedirects": "global",
+      "_type": "request"
+    },
+    {
+      "_id": "req_f99b83fc4f614f528bd9376b",
+      "parentId": "fld_d54fd9be80296f6d33f7170f",
+      "modified": 1765584000000,
+      "created": 1765584000000,
+      "url": "{{ _.base_url }}/v1/wiki/topics/:slug",
+      "name": "Get Wiki Topic by Slug",
+      "description": "Fetch derived Legal Wiki synthesis by exact topic slug\n\nOperation ID: getWikiTopicBySlug\nAccess: Free & Paid tiers",
+      "method": "GET",
+      "body": {},
+      "parameters": [
+        {
+          "name": "include_stale",
+          "value": "false",
+          "disabled": true,
+          "description": ""
+        }
+      ],
+      "pathParameters": [
+        {
+          "name": "slug",
+          "value": "hoa-don-dien-tu-may-tinh-tien"
+        }
+      ],
+      "headers": [
+        {
+          "name": "Accept",
+          "value": "application/json"
+        }
+      ],
+      "authentication": {
+        "type": "bearer",
+        "token": "{{ _.api_key }}"
+      },
+      "metaSortKey": 200,
+      "isPrivate": false,
+      "settingStoreCookies": true,
+      "settingSendCookies": true,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true,
+      "settingFollowRedirects": "global",
+      "_type": "request"
+    },
+    {
+      "_id": "req_bdd4040343a68f9f0fc856d1",
+      "parentId": "fld_d54fd9be80296f6d33f7170f",
+      "modified": 1765584000000,
+      "created": 1765584000000,
+      "url": "{{ _.base_url }}/v1/citations/verify",
+      "name": "Verify Citation",
+      "description": "Anti-hallucination citation verification\n\nOperation ID: verifyCitation\nAccess: Free & Paid tiers",
+      "method": "POST",
+      "body": {
+        "mimeType": "application/json",
+        "text": "{\n  \"claim_text\": \"Hộ kinh doanh nộp thuế theo phương pháp kê khai sử dụng hóa đơn điện tử có mã của cơ quan thuế.\",\n  \"cited_doc_number\": \"123/2020/NĐ-CP\",\n  \"cited_article\": \"Điều 10\",\n  \"as_of_date\": \"2026-01-01\"\n}"
+      },
+      "parameters": [],
+      "pathParameters": [],
+      "headers": [
+        {
+          "name": "Content-Type",
+          "value": "application/json"
+        },
+        {
+          "name": "Accept",
+          "value": "application/json"
+        }
+      ],
+      "authentication": {
+        "type": "bearer",
+        "token": "{{ _.api_key }}"
+      },
+      "metaSortKey": 300,
+      "isPrivate": false,
+      "settingStoreCookies": true,
+      "settingSendCookies": true,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true,
+      "settingFollowRedirects": "global",
+      "_type": "request"
+    },
+    {
+      "_id": "req_db27ec2f5bf5c923be1b582f",
+      "parentId": "fld_b44a26012ab2becfdb5641aa",
+      "modified": 1765584000000,
+      "created": 1765584000000,
+      "url": "{{ _.base_url }}/v1/compliance/obligations",
+      "name": "Check Obligations",
+      "description": "Query human-approved statutory compliance rules\n\nOperation ID: checkObligations\nAccess: Paid tier",
+      "method": "POST",
+      "body": {
+        "mimeType": "application/json",
+        "text": "{\n  \"entity_profile\": {\n    \"entity_type\": \"sme\",\n    \"annual_revenue_vnd\": 15000000000,\n    \"tax_method\": \"deduction\"\n  },\n  \"period_ym\": \"2026-07\"\n}"
+      },
+      "parameters": [],
+      "pathParameters": [],
+      "headers": [
+        {
+          "name": "Content-Type",
+          "value": "application/json"
+        },
+        {
+          "name": "Accept",
+          "value": "application/json"
+        }
+      ],
+      "authentication": {
+        "type": "bearer",
+        "token": "{{ _.api_key }}"
+      },
+      "metaSortKey": 100,
+      "isPrivate": false,
+      "settingStoreCookies": true,
+      "settingSendCookies": true,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true,
+      "settingFollowRedirects": "global",
+      "_type": "request"
+    },
+    {
+      "_id": "req_3d80580725306f71b497c2a2",
+      "parentId": "fld_b44a26012ab2becfdb5641aa",
+      "modified": 1765584000000,
+      "created": 1765584000000,
+      "url": "{{ _.base_url }}/v1/watch/subscriptions",
+      "name": "Subscribe Changes",
+      "description": "Create a Legal Watch HMAC-signed webhook subscription\n\nRegisters a Legal Watch subscription for the server-verified authenticated tenant. tenant organization ID is bound exclusively server-side from the verified gateway claim and is never caller-supplied. webhook_url enforces HTTPS-only delivery and SSRF egress blocking.\n\nOperation ID: subscribeChanges\nAccess: Paid tier (non-viewer organization role required)\nSecurity: tenant organization ID is strictly server-bound from the verified API key / DOS.Me claim and must never be sent in the request body.",
+      "method": "POST",
+      "body": {
+        "mimeType": "application/json",
+        "text": "{\n  \"domains\": [\n    \"tax\",\n    \"e-invoices\"\n  ],\n  \"doc_uris\": [\n    \"vn/nd/2020/123-nd-cp\"\n  ],\n  \"webhook_url\": \"https://api.example.vn/webhooks/dos-law\"\n}"
+      },
+      "parameters": [],
+      "pathParameters": [],
+      "headers": [
+        {
+          "name": "Content-Type",
+          "value": "application/json"
+        },
+        {
+          "name": "Accept",
+          "value": "application/json"
+        }
+      ],
+      "authentication": {
+        "type": "bearer",
+        "token": "{{ _.api_key }}"
+      },
+      "metaSortKey": 200,
+      "isPrivate": false,
+      "settingStoreCookies": true,
+      "settingSendCookies": true,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true,
+      "settingFollowRedirects": "global",
+      "_type": "request"
+    },
+    {
+      "_id": "req_ad50602df357f35d91c6938c",
+      "parentId": "fld_b44a26012ab2becfdb5641aa",
+      "modified": 1765584000000,
+      "created": 1765584000000,
+      "url": "{{ _.base_url }}/v1/watch/subscriptions",
+      "name": "List Watch Subscriptions",
+      "description": "List active Legal Watch webhook subscriptions for the authenticated tenant\n\nOperation ID: listWatchSubscriptions\nAccess: Paid tier",
+      "method": "GET",
+      "body": {},
+      "parameters": [],
+      "pathParameters": [],
+      "headers": [
+        {
+          "name": "Accept",
+          "value": "application/json"
+        }
+      ],
+      "authentication": {
+        "type": "bearer",
+        "token": "{{ _.api_key }}"
+      },
+      "metaSortKey": 300,
+      "isPrivate": false,
+      "settingStoreCookies": true,
+      "settingSendCookies": true,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true,
+      "settingFollowRedirects": "global",
+      "_type": "request"
+    },
+    {
+      "_id": "req_9a6e0d28eed966d3e7d5cdc5",
+      "parentId": "fld_b44a26012ab2becfdb5641aa",
+      "modified": 1765584000000,
+      "created": 1765584000000,
+      "url": "{{ _.base_url }}/v1/watch/subscriptions/:id",
+      "name": "Delete Watch Subscription",
+      "description": "Delete a Legal Watch webhook subscription by UUID\n\nOperation ID: deleteWatchSubscription\nAccess: Paid tier (non-viewer organization role required)",
+      "method": "DELETE",
+      "body": {},
+      "parameters": [],
+      "pathParameters": [
+        {
+          "name": "id",
+          "value": "01950000-0000-7000-8000-000000000001"
+        }
+      ],
+      "headers": [
+        {
+          "name": "Accept",
+          "value": "application/json"
+        }
+      ],
+      "authentication": {
+        "type": "bearer",
+        "token": "{{ _.api_key }}"
+      },
+      "metaSortKey": 400,
+      "isPrivate": false,
+      "settingStoreCookies": true,
+      "settingSendCookies": true,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true,
+      "settingFollowRedirects": "global",
+      "_type": "request"
+    },
+    {
+      "_id": "req_b5123c24ab82e222335193d6",
+      "parentId": "fld_35978a7f330a0c66d418cd8f",
+      "modified": 1765584000000,
+      "created": 1765584000000,
+      "url": "{{ _.base_url }}/v1/feedback",
+      "name": "Submit Feedback",
+      "description": "Submit practitioner legal feedback to the human review queue (paid/write tier)\n\nOperation ID: submitFeedback\nAccess: Paid tier (non-viewer organization role required)",
+      "method": "POST",
+      "body": {
+        "mimeType": "application/json",
+        "text": "{\n  \"category\": \"effectiveness_status\",\n  \"node_uri\": \"vn/nd/2020/123-nd-cp/art-10/cl-2\",\n  \"doc_number\": \"123/2020/NĐ-CP\",\n  \"as_of_date\": \"2026-01-01\",\n  \"summary\": \"Cần đối chiếu hướng dẫn áp dụng hóa đơn khởi tạo từ máy tính tiền.\",\n  \"practitioner_role\": \"accountant\"\n}"
+      },
+      "parameters": [],
+      "pathParameters": [],
+      "headers": [
+        {
+          "name": "Content-Type",
+          "value": "application/json"
+        },
+        {
+          "name": "Accept",
+          "value": "application/json"
+        }
+      ],
+      "authentication": {
+        "type": "bearer",
+        "token": "{{ _.api_key }}"
+      },
+      "metaSortKey": 100,
+      "isPrivate": false,
+      "settingStoreCookies": true,
+      "settingSendCookies": true,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true,
+      "settingFollowRedirects": "global",
+      "_type": "request"
+    },
+    {
+      "_id": "req_7764ad5ba098358991bad3fe",
+      "parentId": "fld_35978a7f330a0c66d418cd8f",
+      "modified": 1765584000000,
+      "created": 1765584000000,
+      "url": "{{ _.base_url }}/v1/annotations",
+      "name": "List Annotations",
+      "description": "List tenant-isolated legal bookmarks, notes, and watchlists (paid tier)\n\nOperation ID: listAnnotations\nAccess: Paid tier",
+      "method": "GET",
+      "body": {},
+      "parameters": [],
+      "pathParameters": [],
+      "headers": [
+        {
+          "name": "Accept",
+          "value": "application/json"
+        }
+      ],
+      "authentication": {
+        "type": "bearer",
+        "token": "{{ _.api_key }}"
+      },
+      "metaSortKey": 200,
+      "isPrivate": false,
+      "settingStoreCookies": true,
+      "settingSendCookies": true,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true,
+      "settingFollowRedirects": "global",
+      "_type": "request"
+    },
+    {
+      "_id": "req_91a3122a16a30018be045780",
+      "parentId": "fld_35978a7f330a0c66d418cd8f",
+      "modified": 1765584000000,
+      "created": 1765584000000,
+      "url": "{{ _.base_url }}/v1/annotations",
+      "name": "Create Annotation",
+      "description": "Create a tenant-isolated legal bookmark, note, or watchlist entry (paid/write tier)\n\nOperation ID: createAnnotation\nAccess: Paid tier (non-viewer organization role required)",
+      "method": "POST",
+      "body": {
+        "mimeType": "application/json",
+        "text": "{\n  \"kind\": \"bookmark\",\n  \"node_uri\": \"vn/nd/2020/123-nd-cp/art-10/cl-2\",\n  \"title\": \"Theo dõi quy định hóa đơn điện tử Điều 10 Khoản 2\",\n  \"note_body\": \"Kiểm tra lại trước kỳ kê khai quý tới.\"\n}"
+      },
+      "parameters": [],
+      "pathParameters": [],
+      "headers": [
+        {
+          "name": "Content-Type",
+          "value": "application/json"
+        },
+        {
+          "name": "Accept",
+          "value": "application/json"
+        }
+      ],
+      "authentication": {
+        "type": "bearer",
+        "token": "{{ _.api_key }}"
+      },
+      "metaSortKey": 300,
+      "isPrivate": false,
+      "settingStoreCookies": true,
+      "settingSendCookies": true,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true,
+      "settingFollowRedirects": "global",
+      "_type": "request"
+    },
+    {
+      "_id": "req_71575101fc7e4132a30a71c8",
+      "parentId": "fld_35978a7f330a0c66d418cd8f",
+      "modified": 1765584000000,
+      "created": 1765584000000,
+      "url": "{{ _.base_url }}/v1/annotations/:id",
+      "name": "Delete Annotation",
+      "description": "Delete a tenant-isolated annotation by UUID (paid/write tier)\n\nOperation ID: deleteAnnotation\nAccess: Paid tier (non-viewer organization role required)",
+      "method": "DELETE",
+      "body": {},
+      "parameters": [],
+      "pathParameters": [
+        {
+          "name": "id",
+          "value": "01950000-0000-7000-8000-000000000009"
+        }
+      ],
+      "headers": [
+        {
+          "name": "Accept",
+          "value": "application/json"
+        }
+      ],
+      "authentication": {
+        "type": "bearer",
+        "token": "{{ _.api_key }}"
+      },
+      "metaSortKey": 400,
+      "isPrivate": false,
+      "settingStoreCookies": true,
+      "settingSendCookies": true,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true,
+      "settingFollowRedirects": "global",
+      "_type": "request"
+    }
+  ]
+}

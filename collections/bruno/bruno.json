@@ -1,0 +1,9 @@
+{
+  "version": "1",
+  "name": "DOS Legal Core API (law.dos.ai / Luat.app)",
+  "type": "collection",
+  "ignore": [
+    "node_modules",
+    ".git"
+  ]
+}

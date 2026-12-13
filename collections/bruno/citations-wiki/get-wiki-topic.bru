@@ -1,0 +1,34 @@
+meta {
+  name: Get Wiki Topic
+  type: http
+  seq: 1
+}
+
+post {
+  url: {{base_url}}/v1/wiki/topics
+  body: json
+  auth: bearer
+}
+
+headers {
+  Content-Type: application/json
+  Accept: application/json
+}
+
+auth:bearer {
+  token: {{api_key}}
+}
+
+body:json {
+  {
+    "slug_or_query": "hoa-don-dien-tu-may-tinh-tien",
+    "include_stale": false
+  }
+}
+
+docs {
+  Fetch derived Legal Wiki synthesis by slug or search query
+
+  Operation ID: getWikiTopic
+  Access: Free & Paid tiers
+}

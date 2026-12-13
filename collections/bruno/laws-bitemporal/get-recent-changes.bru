@@ -1,0 +1,38 @@
+meta {
+  name: Get Recent Changes
+  type: http
+  seq: 7
+}
+
+post {
+  url: {{base_url}}/v1/laws/recent-changes
+  body: json
+  auth: bearer
+}
+
+headers {
+  Content-Type: application/json
+  Accept: application/json
+}
+
+auth:bearer {
+  token: {{api_key}}
+}
+
+body:json {
+  {
+    "since_date": "2026-01-01",
+    "domains": [
+      "tax",
+      "e-invoices"
+    ],
+    "impact_level": "high"
+  }
+}
+
+docs {
+  List newly published, amended, repealed, or upcoming legal provisions
+
+  Operation ID: getRecentChanges
+  Access: Free & Paid tiers
+}
