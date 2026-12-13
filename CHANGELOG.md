@@ -6,7 +6,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
-## [0.4.0] - 2026-12-12
+## [0.4.0] - 2026-12-13
 
 ### Added
 - Added `browseCatalog()` (`GET /v1/laws/catalog` with domain, `doc_type`, `as_of`, `status`, `issuer`, `year`, `sort`, `page`, and `limit` filters, facets, and pagination) and enriched optional `EvidenceItem` metadata/highlight types (`ExcerptHighlight`, `title`, `doc_type`, `doc_type_label`, `issuer`, `issued_date`, `effective_date`, `domains`, `breadcrumb`, `highlights`) to `@dos.ai/law` (`sdks/typescript`) (#53, #55).
@@ -15,6 +15,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Added `dos-law-check catalog` and `dos-law-check search` subcommands (`sdks/typescript/src/cli-query.ts`, wired into `cli.ts`) to `@dos.ai/law` CLI with human-readable and `--json` output, HTTPS/loopback URL validation, and strict secret redaction (#58, #61).
 - Added zero-dependency Python `dos-law-check` CLI (`python -m dos_law`: `doctor`, `rest-check`, `catalog`, `search`, `verify-webhook`) in `dos-law` (`sdks/python/src/dos_law/cli.py`, `__main__.py`, `pyproject.toml`) with secret redaction and HTTPS/loopback endpoint guards (#59, #63).
 - Added client-side interactive Canonical ELI/AKN URI Inspector and Web Crypto HMAC-SHA256 Webhook Signature Tester to the zero-dependency bilingual docs portal (`site/index.html`, `site/styles.css`, `site/app.js`, `scripts/build-docs-site.mjs`) (#60, #62).
+- Synchronized upstream `DOS/DOS.AI#10217`: added `AI_DISABLED` as the 13th canonical `LawErrorCode` and optional `locale` (`vi` | `en`) query/input parameter on `GET /v1/laws/as-of` / `get_law_as_of` across `specs/evidence-pack.schema.json`, `specs/evidence-pack.md`, `docs/openapi-v1.yaml`, `docs/authentication.md`, `docs/mcp-tools.md`, `mcp/tools.json`, `mcp/README.md`, `connectors/chatgpt/openapi-custom-gpt.json`, the bilingual docs portal (`site/`, `scripts/build-docs-site.mjs`), `scripts/validate-specs.mjs`, and `scripts/run-conformance.mjs` (#70, #74).
+- Added `AI_DISABLED` error code (`LawErrorCode`) and optional `LegalLocale` (`vi` | `en`) `locale` parameter forwarding on `getLawAsOf` / `get_law_as_of` across `@dos.ai/law` (`sdks/typescript`, TypeScript 7) and `dos-law` (`sdks/python`: `DosLawClient`, `AsyncDosLawClient`, `DosLawMcpClient`, `AsyncDosLawMcpClient`, and agent tool adapters) (#71, #73).
+- Added runnable zero-extra-dependency AI framework integration templates (`examples/typescript/integration-vercel-ai.ts` for Vercel AI SDK, `examples/python/integration_langchain.py` for LangChain, and `examples/python/integration_openai_agents.py` for OpenAI Agents SDK) with `--offline` loopback verification and live `DOS_API_KEY` support, plus Vietnamese integration guide (`docs/vi/integrations.md`) and cross-links across `docs/integrations/README.md`, `examples/README.md`, `README.md`, and `README.vi.md` (#72, #75).
 
 ### Changed
 - Renamed public SDK packages to clean brand names without `-sdk` suffix: npm `@dos.ai/law-sdk` -> `@dos.ai/law` (with `bin.dos-law-check` normalized from `./dist/cli.js` to `dist/cli.js` to eliminate `npm pkg fix` publish warnings) and PyPI `dos-law-sdk` (`dos_law_sdk`) -> `dos-law` (`dos_law`, keeping the `dos-law-check` CLI command), across SDKs, MCP default client names, docs, examples, developer portal, conformance checks, and CI/release workflows (#68).
