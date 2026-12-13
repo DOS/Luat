@@ -54,7 +54,7 @@ Tất cả bộ sưu tập đều đặt sẵn `base_url` là `https://law.dos.a
 | **Feedback & Annotations** | `POST /v1/feedback`, `GET /v1/annotations`, `POST /v1/annotations`, `DELETE /v1/annotations/{id}` | Bearer `{{api_key}}` — Gói Paid (thao tác ghi yêu cầu quyền khác viewer) |
 
 > **Lưu ý về tham số tùy chọn & bảo mật:**
-> - Các tham số query tùy chọn chưa có giá trị mặc định đang bật (như `locale` ở `/v1/laws/as-of`, `as_of_date`/`status`/`issuer`/`year` ở `/v1/laws/catalog`, hay `include_stale` ở `/v1/wiki/topics/{slug}`) đều được điền sẵn mẫu hợp lệ ở trạng thái tắt (*disabled*) để request chạy được ngay và có thể bật lên chỉ với một cú nhấp chuột.
+> - Các tham số query tùy chọn chưa có giá trị mặc định đang bật (như `locale` ở `/v1/laws/as-of`, `as_of_date`/`status`/`issuer`/`year`/`scope`/`province` ở `/v1/laws/catalog`, hay `include_stale` ở `/v1/wiki/topics/{slug}`) đều được điền sẵn mẫu hợp lệ ở trạng thái tắt (*disabled*) để request chạy được ngay và có thể bật lên chỉ với một cú nhấp chuột. Lưu ý không kết hợp `province` với `scope=central` (sẽ trả về lỗi `400`).
 > - **Cách ly tổ chức (`tenant_org_id`):** Quyền sở hữu tổ chức luôn được gắn phía server từ khóa `dos_sk_...` hoặc `DOS.Me` SSO JWT (xem [`docs/authentication.md`](../docs/authentication.md)). Không bao giờ truyền `tenant_org_id` trong body của `POST /v1/watch/subscriptions` hoặc bất kỳ request nào.
 > - **Vệ sinh bí mật:** Không bao giờ commit khóa `dos_sk_...` thật vào `collections/` hoặc bất kỳ tệp nào trong kho mã nguồn.
 

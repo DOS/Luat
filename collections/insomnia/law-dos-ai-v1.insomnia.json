@@ -135,7 +135,7 @@
       "method": "POST",
       "body": {
         "mimeType": "application/json",
-        "text": "{\n  \"query\": \"hóa đơn điện tử khởi tạo từ máy tính tiền\",\n  \"domains\": [\n    \"tax\",\n    \"e-invoices\"\n  ],\n  \"as_of_date\": \"2026-01-01\",\n  \"min_tier\": \"silver\",\n  \"limit\": 5\n}"
+        "text": "{\n  \"query\": \"hóa đơn điện tử khởi tạo từ máy tính tiền\",\n  \"domains\": [\n    \"tax\",\n    \"e-invoices\"\n  ],\n  \"as_of_date\": \"2026-01-01\",\n  \"min_tier\": \"silver\",\n  \"scope\": \"all\",\n  \"limit\": 5\n}"
       },
       "parameters": [],
       "pathParameters": [],
@@ -422,7 +422,7 @@
       "created": 1765584000000,
       "url": "{{ _.base_url }}/v1/laws/catalog",
       "name": "Browse Catalog",
-      "description": "Browse and filter Vietnamese legal documents catalog with domain and doc_type facets\n\nRead-only paginated legal catalog listing supporting filtering by domain, document type (canonical code or snake_case alias), point-in-time effectiveness status, issuer, promulgation year, and deterministic sorting.\n\nOperation ID: browseCatalog\nAccess: Free & Paid tiers",
+      "description": "Browse and filter Vietnamese legal documents catalog with domain, doc_type, scope, and province facets\n\nRead-only paginated legal catalog listing supporting filtering by domain, document type (canonical code or snake_case alias), point-in-time effectiveness status, issuer, promulgation year, jurisdiction scope, province/municipality (incompatible with scope=central), and deterministic sorting.\n\nOperation ID: browseCatalog\nAccess: Free & Paid tiers",
       "method": "GET",
       "body": {},
       "parameters": [
@@ -461,6 +461,18 @@
           "value": "2020",
           "disabled": true,
           "description": "Promulgation year filter (1945..2100)."
+        },
+        {
+          "name": "scope",
+          "value": "provincial",
+          "disabled": true,
+          "description": "Jurisdiction scope filter (central, provincial, or all). Cannot combine scope=central with province (HTTP 400)."
+        },
+        {
+          "name": "province",
+          "value": "ha-noi",
+          "disabled": true,
+          "description": "Province/municipality slug (64 canonical VietnamProvinceCode slugs) or Vietnamese province name/alias resolved server-side; cannot be combined with scope=central (HTTP 400)."
         },
         {
           "name": "sort",

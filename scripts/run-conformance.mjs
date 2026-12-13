@@ -16,10 +16,15 @@ import { fileURLToPath } from "node:url";
 const ROOT = resolve(fileURLToPath(new URL("..", import.meta.url)));
 
 const {
+  CANONICAL_VIETNAM_PROVINCE_CODES,
+} = await import(join(ROOT, "scripts/build-docs-site.mjs"));
+
+const {
   runRenderScoreboard,
   validateBenchmarkReport,
 } = await import(join(ROOT, "scripts/render-scoreboard.mjs"));
 
+const tsSdk = await import(join(ROOT, "sdks/typescript/dist/index.js"));
 const {
   assertValidWebhookSignature,
   DosLawMcpClient,
@@ -29,7 +34,7 @@ const {
   MCP_PROTOCOL_VERSION,
   signWebhookPayload,
   verifyWebhookSignature,
-} = await import(join(ROOT, "sdks/typescript/dist/index.js"));
+} = tsSdk;
 
 const { createWebhookHandler } = await import(
   join(ROOT, "examples/typescript/webhook-receiver.ts")
@@ -69,6 +74,39 @@ assert(
     epSchema.$defs.LawErrorCode.enum.includes("AI_DISABLED"),
   "specs/evidence-pack.schema.json LawErrorCode must define all 13 codes including AI_DISABLED"
 );
+assert(
+  JSON.stringify(epSchema.$defs?.DocumentJurisdictionScope?.enum) ===
+    JSON.stringify(["central", "provincial"]),
+  "specs/evidence-pack.schema.json DocumentJurisdictionScope must be ['central', 'provincial']"
+);
+assert(
+  JSON.stringify(epSchema.$defs?.VietnamProvinceCode?.enum) ===
+    JSON.stringify(CANONICAL_VIETNAM_PROVINCE_CODES),
+  "specs/evidence-pack.schema.json VietnamProvinceCode must define all 64 canonical slugs"
+);
+const validDocumentScopes = new Set(epSchema.$defs.DocumentJurisdictionScope.enum);
+const validProvinceCodes = new Set(epSchema.$defs.VietnamProvinceCode.enum);
+
+function assertOptionalJurisdictionFields(item, context) {
+  if (item.jurisdiction_scope !== undefined) {
+    assert(
+      validDocumentScopes.has(item.jurisdiction_scope),
+      `Invalid jurisdiction_scope in ${context}: ${item.jurisdiction_scope}`
+    );
+  }
+  if (item.province_code !== undefined && item.province_code !== null) {
+    assert(
+      validProvinceCodes.has(item.province_code),
+      `Invalid province_code in ${context}: ${item.province_code}`
+    );
+  }
+  if (item.province_name !== undefined && item.province_name !== null) {
+    assert(
+      typeof item.province_name === "string" && item.province_name.length >= 1,
+      `Invalid province_name in ${context}: ${JSON.stringify(item.province_name)}`
+    );
+  }
+}
 const epFixtures = [
   {
     name: "evidence-pack.valid.json",
@@ -164,6 +202,7 @@ for (const { name, data: epFixture } of epFixtures) {
         );
       }
     }
+    assertOptionalJurisdictionFields(item, name);
     for (const mod of item.related_modifications) {
       assert(
         epSchema.$defs.RelatedModificationType.enum.includes(mod.relation_type),
@@ -191,6 +230,14 @@ for (const { name, data: epFixture } of epFixtures) {
     );
   }
 }
+
+assert(
+  epFixtures[1].data.evidence.some((i) => i.jurisdiction_scope === "central" && i.province_code === null) &&
+    epFixtures[1].data.evidence.some(
+      (i) => i.jurisdiction_scope === "provincial" && i.province_code === "ha-noi" && Boolean(i.province_name)
+    ),
+  "evidence-pack.enriched.valid.json must cover both central and provincial items"
+);
 
 {
   const catalogFixture = readJson("tests/conformance/fixtures/browse-catalog.valid.json");
@@ -227,7 +274,15 @@ for (const { name, data: epFixture } of epFixtures) {
       item.official_url === null || /^https:\/\/.+/.test(item.official_url),
       `Invalid catalog official_url: ${item.official_url}`
     );
+    assertOptionalJurisdictionFields(item, "browse-catalog.valid.json");
   }
+  assert(
+    catalogFixture.items.some((i) => i.jurisdiction_scope === "central" && i.province_code === null) &&
+      catalogFixture.items.some(
+        (i) => i.jurisdiction_scope === "provincial" && validProvinceCodes.has(i.province_code)
+      ),
+    "browse-catalog.valid.json must cover both central and provincial catalog items"
+  );
   assert(
     Number.isInteger(catalogFixture.pagination?.page) &&
       catalogFixture.pagination.page >= 1 &&
@@ -243,6 +298,20 @@ for (const { name, data: epFixture } of epFixtures) {
       Array.isArray(catalogFixture.facets?.counts_by_doc_type),
     "Invalid browse-catalog.valid.json facets"
   );
+  for (const optFacet of ["counts_by_scope", "counts_by_province"]) {
+    assert(
+      Array.isArray(catalogFixture.facets?.[optFacet]) &&
+        catalogFixture.facets[optFacet].length >= 1 &&
+        catalogFixture.facets[optFacet].every(
+          (b) =>
+            typeof b.key === "string" &&
+            typeof b.label === "string" &&
+            Number.isInteger(b.count) &&
+            b.count >= 0
+        ),
+      `browse-catalog.valid.json facets.${optFacet} must contain valid CatalogFacetBucket entries`
+    );
+  }
   assert(
     ISO_DATE_RE.test(catalogFixture.as_of_date),
     "Invalid browse-catalog.valid.json as_of_date"
@@ -848,6 +917,46 @@ print(json.dumps({"called": seen}))
       JSON.stringify(getLawAsOfGpt?.schema?.enum) === JSON.stringify(["vi", "en"]),
     "connectors/chatgpt/openapi-custom-gpt.json getLawAsOf must expose optional locale ['vi', 'en']"
   );
+  const searchLawsMcp = manifest.tools.find((t) => t.name === "search_laws");
+  assert(
+    JSON.stringify(searchLawsMcp?.inputSchema?.properties?.scope?.enum) ===
+      JSON.stringify(["central", "provincial", "all"]) &&
+      searchLawsMcp?.inputSchema?.properties?.province?.type === "string" &&
+      searchLawsMcp?.inputSchema?.properties?.province?.minLength === 1 &&
+      searchLawsMcp?.inputSchema?.properties?.province?.maxLength === 120 &&
+      !(searchLawsMcp?.inputSchema?.required ?? []).includes("scope") &&
+      !(searchLawsMcp?.inputSchema?.required ?? []).includes("province"),
+    "mcp/tools.json search_laws must expose optional scope ['central', 'provincial', 'all'] and province (1..120)"
+  );
+  const gptSearchProps = customGpt.components?.schemas?.SearchLawsRequest?.properties ?? {};
+  const gptCatalogScope = (customGpt.paths?.["/laws/catalog"]?.get?.parameters ?? []).find(
+    (p) => p.name === "scope"
+  );
+  const gptCatalogProvince = (customGpt.paths?.["/laws/catalog"]?.get?.parameters ?? []).find(
+    (p) => p.name === "province"
+  );
+  assert(
+    JSON.stringify(gptSearchProps.scope?.enum) ===
+      JSON.stringify(["central", "provincial", "all"]) &&
+      gptSearchProps.province?.type === "string" &&
+      gptSearchProps.province?.minLength === 1 &&
+      gptSearchProps.province?.maxLength === 120 &&
+      gptCatalogScope?.required === false &&
+      JSON.stringify(gptCatalogScope?.schema?.enum) ===
+        JSON.stringify(["central", "provincial", "all"]) &&
+      gptCatalogProvince?.required === false &&
+      gptCatalogProvince?.schema?.type === "string" &&
+      gptCatalogProvince?.schema?.minLength === 1 &&
+      gptCatalogProvince?.schema?.maxLength === 120,
+    "connectors/chatgpt/openapi-custom-gpt.json searchLaws and browseCatalog must expose optional scope and province"
+  );
+  if (Array.isArray(tsSdk.VIETNAM_PROVINCE_CODES)) {
+    assert(
+      JSON.stringify(tsSdk.VIETNAM_PROVINCE_CODES) ===
+        JSON.stringify(CANONICAL_VIETNAM_PROVINCE_CODES),
+      "TS SDK VIETNAM_PROVINCE_CODES diverged from canonical 64 province slugs"
+    );
+  }
   const expected = manifest.tools.map((t) => ({
     name: t.name,
     required: [...(t.inputSchema.required ?? [])].sort(),
@@ -869,7 +978,9 @@ print(json.dumps({"called": seen}))
     [
       "-c",
       `import json
+import dos_law
 from dos_law import get_law_tool_definitions
+py_codes = getattr(dos_law, "VIETNAM_PROVINCE_CODES", None)
 out = [
     {
         "name": t["name"],
@@ -878,7 +989,7 @@ out = [
     }
     for t in get_law_tool_definitions()
 ]
-print(json.dumps(out))`,
+print(json.dumps({"tools": out, "provinceCodes": list(py_codes) if py_codes is not None else None}))`,
     ],
     {
       encoding: "utf8",
@@ -888,11 +999,18 @@ print(json.dumps(out))`,
   if (pyToolProc.status !== 0) {
     assert(false, `Python tool adapter parity check failed: ${pyToolProc.stderr}`);
   } else {
-    const pyDefs = JSON.parse(pyToolProc.stdout.trim());
+    const pyOut = JSON.parse(pyToolProc.stdout.trim());
     assert(
-      JSON.stringify(pyDefs) === JSON.stringify(expected),
+      JSON.stringify(pyOut.tools) === JSON.stringify(expected),
       "Python get_law_tool_definitions() diverged from mcp/tools.json"
     );
+    if (Array.isArray(pyOut.provinceCodes)) {
+      assert(
+        JSON.stringify(pyOut.provinceCodes) ===
+          JSON.stringify(CANONICAL_VIETNAM_PROVINCE_CODES),
+        "Python SDK VIETNAM_PROVINCE_CODES diverged from canonical 64 province slugs"
+      );
+    }
   }
 }
 

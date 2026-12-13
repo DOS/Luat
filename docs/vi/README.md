@@ -17,10 +17,10 @@ Chào mừng bạn đến với bộ tài liệu dành cho lập trình viên v�
 |---|---|
 | [`quickstart.md`](./quickstart.md) | Bắt đầu nhanh: lấy API key `dos_sk_...`, gọi `curl`, `@dos.ai/law`, `dos-law` và chẩn đoán với `dos-law-check doctor` |
 | [`authentication.md`](./authentication.md) | Xác thực `dos_sk_...` & `DOS.Me` SSO, 4 gói thương mại, xử lý `402`/`429`/`503`, 13 mã lỗi chuẩn `LawErrorCode` (gồm `AI_DISABLED`) và xác minh webhook `HMAC-SHA256` |
-| [`mcp-tools.md`](./mcp-tools.md) | Tài liệu tham chiếu đầy đủ giao thức `MCP 2025-03-26` (`https://law.dos.ai/mcp`) và 11 công cụ (gồm `get_law_as_of(doc_uri, as_of_date, locale?)` và `tenant_org_id` gắn phía server trên `subscribe_changes`) |
+| [`mcp-tools.md`](./mcp-tools.md) | Tài liệu tham chiếu đầy đủ giao thức `MCP 2025-03-26` (`https://law.dos.ai/mcp`) và 11 công cụ (gồm `search_laws` với `scope`/`province`, `get_law_as_of(doc_uri, as_of_date, locale?)`, và `tenant_org_id` gắn phía server trên `subscribe_changes`) |
 | [`integrations.md`](./integrations.md) | Tích hợp Vercel AI SDK, LangChain / LangGraph, OpenAI Agents SDK và vòng lặp agent thuần không phụ thuộc ngoài (`fetch` / `urllib`) |
 | [`canonical-uri.md`](./canonical-uri.md) | Ngữ pháp Canonical ELI/AKN URI (`vn/{doc_type}/{year}/{normalized_number}`), 15 mã `doc_type`, thứ tự độ sâu cấu trúc và các hàm helper trong `@dos.ai/law` / `dos_law` |
-| [`evidence-pack.md`](./evidence-pack.md) | Đặc tả `EvidencePack`, 9 trường mở rộng của `EvidenceItem`, tách biệt chế độ `knowledge` vs `execution`, phong bì lỗi `LawApiError` (13 mã) và `WebhookEvent` |
+| [`evidence-pack.md`](./evidence-pack.md) | Đặc tả `EvidencePack`, 12 trường mở rộng của `EvidenceItem` (gồm `jurisdiction_scope`, 64 mã `VietnamProvinceCode`), tách biệt chế độ `knowledge` vs `execution`, phong bì lỗi `LawApiError` (13 mã) và `WebhookEvent` |
 | [`connectors/README.vi.md`](../../connectors/README.vi.md) | Hướng dẫn kết nối Claude.ai Web/Mobile, Claude Desktop/Code, ChatGPT Connectors & Custom GPT Actions, Gemini CLI, Codex CLI, VS Code, Cursor, Antigravity và DOSClaw |
 | [`collections/README.vi.md`](../../collections/README.vi.md) | Bộ sưu tập API cho Postman, Insomnia và Bruno đồng bộ 100% với OpenAPI v1 (19 thao tác / 17 đường dẫn + `GET /openapi.json`) |
 

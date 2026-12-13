@@ -17,6 +17,8 @@ params:query {
   ~status: effective
   ~issuer: Quốc hội
   ~year: 2020
+  ~scope: provincial
+  ~province: ha-noi
   sort: issued_desc
   page: 1
   limit: 20
@@ -31,9 +33,9 @@ auth:bearer {
 }
 
 docs {
-  Browse and filter Vietnamese legal documents catalog with domain and doc_type facets
+  Browse and filter Vietnamese legal documents catalog with domain, doc_type, scope, and province facets
 
-  Read-only paginated legal catalog listing supporting filtering by domain, document type (canonical code or snake_case alias), point-in-time effectiveness status, issuer, promulgation year, and deterministic sorting.
+  Read-only paginated legal catalog listing supporting filtering by domain, document type (canonical code or snake_case alias), point-in-time effectiveness status, issuer, promulgation year, jurisdiction scope, province/municipality (incompatible with scope=central), and deterministic sorting.
 
   Operation ID: browseCatalog
   Access: Free & Paid tiers
