@@ -94,3 +94,13 @@ Each item in `evidence` may optionally carry display metadata and excerpt highli
 | `domains` | `string[]` | Legal domain slugs |
 | `breadcrumb` | `string` | Human-readable structural hierarchy path |
 | `highlights` | `ExcerptHighlight[]` | Matched `{ start: int >= 0, end: int >= 1 }` spans in `excerpt` (`end > start`) |
+| `jurisdiction_scope` | `DocumentJurisdictionScope` (`"central" \| "provincial"`) | Territorial jurisdiction scope (`central` for national instruments, `provincial` for local instruments) |
+| `province_code` | `VietnamProvinceCode \| null` | Canonical lowercase province/municipality slug (64 slugs: 63 current provinces/municipalities + historical `ha-tay`) or `null` |
+| `province_name` | `string \| null` | Human-readable Vietnamese province/municipality display name (non-empty when string) or `null` |
+
+### Jurisdiction Scope & 64 Canonical Province Codes (`VietnamProvinceCode`)
+
+- **`DocumentJurisdictionScope`:** `"central" | "provincial"` (document-level metadata returned on `EvidenceItem` and `BrowseCatalogItem`).
+- **`JurisdictionScope`:** `"central" | "provincial" | "all"` (query-level filter accepted on `POST /v1/laws/search`, MCP `search_laws`, and `GET /v1/laws/catalog`).
+- **`VietnamProvinceCode`:** Exact 64 canonical lowercase slugs defined in [`evidence-pack.schema.json`](./evidence-pack.schema.json) (`$defs.VietnamProvinceCode`) — 63 current provinces/municipalities plus historical `"ha-tay"`.
+- **Query Constraint:** Supplying a `province` filter (`1..120` chars, canonical slug or Vietnamese province name/alias resolved server-side) alongside `scope="central"` is invalid and fails with HTTP `400`.

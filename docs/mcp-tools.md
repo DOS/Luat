@@ -15,7 +15,7 @@ All retrieval and verification tools return structured [`EvidencePack`](../specs
 
 | # | Tool | Signature | Primary Purpose |
 |---|---|---|---|
-| 1 | `search_laws` | `search_laws(query, domains?, as_of_date?, min_tier?, limit?)` | Hybrid search (exact + FTS + vector + graph rerank) filtered by temporal validity |
+| 1 | `search_laws` | `search_laws(query, domains?, as_of_date?, min_tier?, scope?, province?, limit?)` | Hybrid search (exact + FTS + vector + graph rerank) filtered by temporal validity, scope, and province |
 | 2 | `get_article` | `get_article(node_uri, as_of_date?)` | Exact clause/article + hierarchy breadcrumbs + active amendments |
 | 3 | `get_law_as_of` | `get_law_as_of(doc_uri, as_of_date, locale?)` | Point-in-time consolidated view (`synthesized` vs `official_consolidated`) |
 | 4 | `check_effectiveness` | `check_effectiveness(doc_uri_or_node_uri, as_of_date)` | Deterministic temporal & relation validity check |
@@ -32,7 +32,7 @@ All retrieval and verification tools return structured [`EvidencePack`](../specs
 ## Detailed Tool Contracts (Synced with `packages/luat-contracts`)
 
 ### 1. `search_laws`
-- **Parameters:** `query` (`1..1000` chars, required), `domains?` (up to 20 strings), `as_of_date?` (`YYYY-MM-DD`), `min_tier?` (`bronze | silver | gold`), `limit?` (`1..50`, default 10).
+- **Parameters:** `query` (`1..1000` chars, required), `domains?` (up to 20 strings), `as_of_date?` (`YYYY-MM-DD`), `min_tier?` (`bronze | silver | gold`), `scope?` (`"central" | "provincial" | "all"`), `province?` (`1..120` chars — canonical 64-province slug or Vietnamese province name/alias resolved server-side; cannot be combined with `scope="central"`), `limit?` (`1..50`, default 10).
 - **Returns:** `EvidencePack`.
 
 ### 2. `get_article`

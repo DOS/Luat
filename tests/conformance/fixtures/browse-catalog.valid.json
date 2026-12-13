@@ -12,7 +12,10 @@
       "domains": ["enterprise"],
       "effectiveness_status": "effective",
       "official_url": "https://vbpl.vn/TW/Pages/vbpq-toanvan.aspx?ItemID=143202",
-      "quality_tier": "gold"
+      "quality_tier": "gold",
+      "jurisdiction_scope": "central",
+      "province_code": null,
+      "province_name": null
     },
     {
       "doc_uri": "vn/cv/2024/1234-tct-cs",
@@ -26,24 +29,53 @@
       "domains": ["tax"],
       "effectiveness_status": "effective",
       "official_url": null,
-      "quality_tier": "silver"
+      "quality_tier": "silver",
+      "jurisdiction_scope": "central",
+      "province_code": null,
+      "province_name": null
+    },
+    {
+      "doc_uri": "vn/qd/2025/15-2025-qd-ubnd",
+      "doc_number": "15/2025/QĐ-UBND",
+      "title": "Quyết định ban hành quy định quản lý hạ tầng kỹ thuật đô thị tại Thành phố Hồ Chí Minh",
+      "doc_type": "qd",
+      "doc_type_label": "Quyết định",
+      "issuer": "Ủy ban nhân dân Thành phố Hồ Chí Minh",
+      "issued_date": "2025-05-10",
+      "effective_date": "2025-05-20",
+      "domains": ["administrative"],
+      "effectiveness_status": "effective",
+      "official_url": "https://vbpl.vn/hochiminh/Pages/vbpq-toanvan.aspx?ItemID=170001",
+      "quality_tier": "silver",
+      "jurisdiction_scope": "provincial",
+      "province_code": "ho-chi-minh",
+      "province_name": "Thành phố Hồ Chí Minh"
     }
   ],
   "pagination": {
     "page": 1,
     "limit": 20,
-    "total_items": 2,
+    "total_items": 3,
     "total_pages": 1
   },
   "facets": {
-    "total_documents": 2,
+    "total_documents": 3,
     "counts_by_domain": [
       { "key": "enterprise", "label": "Doanh nghiệp", "count": 1 },
-      { "key": "tax", "label": "Thuế", "count": 1 }
+      { "key": "tax", "label": "Thuế", "count": 1 },
+      { "key": "administrative", "label": "Hành chính", "count": 1 }
     ],
     "counts_by_doc_type": [
       { "key": "luat", "label": "Luật", "count": 1 },
-      { "key": "cv", "label": "Công văn", "count": 1 }
+      { "key": "cv", "label": "Công văn", "count": 1 },
+      { "key": "qd", "label": "Quyết định", "count": 1 }
+    ],
+    "counts_by_scope": [
+      { "key": "central", "label": "Trung ương", "count": 2 },
+      { "key": "provincial", "label": "Địa phương", "count": 1 }
+    ],
+    "counts_by_province": [
+      { "key": "ho-chi-minh", "label": "Thành phố Hồ Chí Minh", "count": 1 }
     ]
   },
   "as_of_date": "2026-12-12"

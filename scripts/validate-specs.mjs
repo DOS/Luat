@@ -2,7 +2,10 @@
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { extname, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { parseSimpleYaml } from "./build-docs-site.mjs";
+import {
+  CANONICAL_VIETNAM_PROVINCE_CODES,
+  parseSimpleYaml,
+} from "./build-docs-site.mjs";
 import { verifyCollections } from "./generate-collections.mjs";
 
 const ROOT = resolve(fileURLToPath(new URL("..", import.meta.url)));
@@ -71,6 +74,20 @@ assert(
   "specs/evidence-pack.schema.json must define ExcerptHighlight (start int >= 0, end int >= 1, additionalProperties: false)"
 );
 
+assert(
+  JSON.stringify(evidenceSchema.$defs?.DocumentJurisdictionScope?.enum) ===
+    JSON.stringify(["central", "provincial"]),
+  "specs/evidence-pack.schema.json must define DocumentJurisdictionScope ['central', 'provincial']"
+);
+assert(
+  Array.isArray(evidenceSchema.$defs?.VietnamProvinceCode?.enum) &&
+    evidenceSchema.$defs.VietnamProvinceCode.enum.length === 64 &&
+    new Set(evidenceSchema.$defs.VietnamProvinceCode.enum).size === 64 &&
+    JSON.stringify(evidenceSchema.$defs.VietnamProvinceCode.enum) ===
+      JSON.stringify(CANONICAL_VIETNAM_PROVINCE_CODES),
+  "specs/evidence-pack.schema.json must define exact 64 canonical VietnamProvinceCode slugs"
+);
+
 const evidenceItemDef = evidenceSchema.$defs?.EvidenceItem;
 const optionalEvidenceFields = [
   "title",
@@ -82,6 +99,9 @@ const optionalEvidenceFields = [
   "domains",
   "breadcrumb",
   "highlights",
+  "jurisdiction_scope",
+  "province_code",
+  "province_name",
 ];
 for (const optField of optionalEvidenceFields) {
   assert(
@@ -96,6 +116,25 @@ for (const optField of optionalEvidenceFields) {
 assert(
   evidenceItemDef?.properties?.highlights?.items?.$ref === "#/$defs/ExcerptHighlight",
   "specs/evidence-pack.schema.json EvidenceItem.highlights must reference #/$defs/ExcerptHighlight"
+);
+assert(
+  evidenceItemDef?.properties?.jurisdiction_scope?.$ref ===
+    "#/$defs/DocumentJurisdictionScope",
+  "specs/evidence-pack.schema.json EvidenceItem.jurisdiction_scope must reference #/$defs/DocumentJurisdictionScope"
+);
+assert(
+  Array.isArray(evidenceItemDef?.properties?.province_code?.oneOf) &&
+    evidenceItemDef.properties.province_code.oneOf.some(
+      (b) => b.$ref === "#/$defs/VietnamProvinceCode"
+    ) &&
+    evidenceItemDef.properties.province_code.oneOf.some((b) => b.type === "null"),
+  "specs/evidence-pack.schema.json EvidenceItem.province_code must be oneOf VietnamProvinceCode | null"
+);
+assert(
+  JSON.stringify(evidenceItemDef?.properties?.province_name?.type) ===
+    JSON.stringify(["string", "null"]) &&
+    evidenceItemDef?.properties?.province_name?.minLength === 1,
+  "specs/evidence-pack.schema.json EvidenceItem.province_name must be string|null with minLength 1"
 );
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -119,6 +158,21 @@ function validateAgainstEvidenceSchema(value, schemaNode, rootSchema, path = "$"
       return errs;
     }
     return validateAgainstEvidenceSchema(value, target, rootSchema, path);
+  }
+
+  if (Array.isArray(schemaNode.oneOf)) {
+    const branchErrs = schemaNode.oneOf.map((branch) =>
+      validateAgainstEvidenceSchema(value, branch, rootSchema, path)
+    );
+    const passing = branchErrs.filter((b) => b.length === 0).length;
+    if (passing !== 1) {
+      errs.push(
+        passing === 0
+          ? `${path}: does not match any oneOf branch (${branchErrs.map((b) => b.join(", ")).join(" | ")})`
+          : `${path}: matched ${passing} oneOf branches (expected exactly 1)`
+      );
+    }
+    return errs;
   }
 
   if (schemaNode.type !== undefined) {
@@ -269,6 +323,27 @@ assert(
   "specs/evidence-pack.schema.json must reject unknown fields on EvidenceItem"
 );
 
+const badJurisdictionScope = structuredClone(enrichedEvidencePack);
+badJurisdictionScope.evidence[0].jurisdiction_scope = "all";
+assert(
+  validateAgainstEvidenceSchema(badJurisdictionScope, evidenceSchema, evidenceSchema).length > 0,
+  "specs/evidence-pack.schema.json EvidenceItem.jurisdiction_scope must reject 'all' (only central|provincial)"
+);
+
+const badProvinceCode = structuredClone(enrichedEvidencePack);
+badProvinceCode.evidence[0].province_code = "sai-gon";
+assert(
+  validateAgainstEvidenceSchema(badProvinceCode, evidenceSchema, evidenceSchema).length > 0,
+  "specs/evidence-pack.schema.json EvidenceItem.province_code must reject non-canonical slug 'sai-gon'"
+);
+
+const badProvinceName = structuredClone(enrichedEvidencePack);
+badProvinceName.evidence[0].province_name = "";
+assert(
+  validateAgainstEvidenceSchema(badProvinceName, evidenceSchema, evidenceSchema).length > 0,
+  "specs/evidence-pack.schema.json EvidenceItem.province_name must reject empty string"
+);
+
 assert(
   CANONICAL_URI_RE.test(enrichedEvidencePack.evidence[0].node_uri),
   "Enriched EvidencePack fixture node_uri must satisfy CanonicalUri"
@@ -400,6 +475,36 @@ assert(
   "mcp/tools.json get_law_as_of must define optional locale enum ['vi', 'en']"
 );
 
+function assertInlineScopeAndProvinceSchemas(scopeSchema, provinceSchema, context) {
+  assert(
+    scopeSchema?.type === "string" &&
+      JSON.stringify(scopeSchema?.enum) ===
+        JSON.stringify(["central", "provincial", "all"]),
+    `${context} must define scope enum ['central', 'provincial', 'all']`
+  );
+  assert(
+    provinceSchema?.type === "string" &&
+      provinceSchema?.minLength === 1 &&
+      provinceSchema?.maxLength === 120,
+    `${context} must define province string (minLength: 1, maxLength: 120)`
+  );
+}
+
+const searchLawsTool = (mcpManifest.tools ?? []).find(
+  (t) => t.name === "search_laws"
+);
+const searchLawsProps = searchLawsTool?.inputSchema?.properties ?? {};
+const searchLawsReq = searchLawsTool?.inputSchema?.required ?? [];
+assert(
+  JSON.stringify(searchLawsReq) === JSON.stringify(["query"]),
+  `search_laws required params must stay ["query"], got ${JSON.stringify(searchLawsReq)}`
+);
+assertInlineScopeAndProvinceSchemas(
+  searchLawsProps.scope,
+  searchLawsProps.province,
+  "mcp/tools.json search_laws"
+);
+
 // 5. Validate mcp/configs/*.json and codex-cli.toml
 const configDir = join(ROOT, "mcp/configs");
 const configFiles = readdirSync(configDir).filter((f) => f.endsWith(".json"));
@@ -480,6 +585,8 @@ const expectedCatalogParams = [
   "status",
   "issuer",
   "year",
+  "scope",
+  "province",
   "sort",
   "page",
   "limit",
@@ -492,7 +599,36 @@ assert(
 assert(
   JSON.stringify((customGptCatalogOp?.parameters ?? []).map((p) => p.name)) ===
     JSON.stringify(expectedCatalogParams),
-  "connectors/chatgpt/openapi-custom-gpt.json /laws/catalog missing expected 9 query parameters"
+  "connectors/chatgpt/openapi-custom-gpt.json /laws/catalog missing expected 11 query parameters"
+);
+const customGptCatalogScope = (customGptCatalogOp?.parameters ?? []).find(
+  (p) => p.name === "scope"
+);
+const customGptCatalogProvince = (customGptCatalogOp?.parameters ?? []).find(
+  (p) => p.name === "province"
+);
+assert(
+  customGptCatalogScope?.in === "query" &&
+    customGptCatalogScope?.required === false &&
+    customGptCatalogProvince?.in === "query" &&
+    customGptCatalogProvince?.required === false,
+  "connectors/chatgpt/openapi-custom-gpt.json /laws/catalog GET scope/province must be optional query params"
+);
+assertInlineScopeAndProvinceSchemas(
+  customGptCatalogScope?.schema,
+  customGptCatalogProvince?.schema,
+  "connectors/chatgpt/openapi-custom-gpt.json /laws/catalog GET"
+);
+const customGptSearchProps = customGpt.components?.schemas?.SearchLawsRequest?.properties ?? {};
+const customGptSearchReq = customGpt.components?.schemas?.SearchLawsRequest?.required ?? [];
+assert(
+  JSON.stringify(customGptSearchReq) === JSON.stringify(["query"]),
+  "connectors/chatgpt/openapi-custom-gpt.json SearchLawsRequest required must stay ['query']"
+);
+assertInlineScopeAndProvinceSchemas(
+  customGptSearchProps.scope,
+  customGptSearchProps.province,
+  "connectors/chatgpt/openapi-custom-gpt.json SearchLawsRequest"
 );
 const customGptLawAsOfOp = customGpt.paths?.["/laws/as-of"]?.get;
 const customGptLocaleParam = (customGptLawAsOfOp?.parameters ?? []).find(
@@ -556,7 +692,7 @@ assert(
     (openApiCatalogOp?.parameters ?? []).every(
       (p) => p.in === "query" && p.required === false
     ),
-  "docs/openapi-v1.yaml /laws/catalog GET must define all 9 optional query parameters"
+  "docs/openapi-v1.yaml /laws/catalog GET must define all 11 optional query parameters"
 );
 for (const statusCode of ["200", "400", "401", "402", "429", "503"]) {
   assert(
@@ -587,6 +723,9 @@ assert(
 );
 for (const schemaName of [
   "ExcerptHighlight",
+  "JurisdictionScope",
+  "DocumentJurisdictionScope",
+  "VietnamProvinceCode",
   "CatalogDocTypeInput",
   "BrowseCatalogSort",
   "CatalogFacetBucket",
@@ -597,6 +736,68 @@ for (const schemaName of [
   assert(
     Boolean(oaSchemas[schemaName]),
     `docs/openapi-v1.yaml missing component schema ${schemaName}`
+  );
+}
+assert(
+  JSON.stringify(oaSchemas.JurisdictionScope?.enum) ===
+    JSON.stringify(["central", "provincial", "all"]),
+  "docs/openapi-v1.yaml JurisdictionScope enum must be ['central', 'provincial', 'all']"
+);
+assert(
+  JSON.stringify(oaSchemas.DocumentJurisdictionScope?.enum) ===
+    JSON.stringify(evidenceSchema.$defs?.DocumentJurisdictionScope?.enum),
+  "docs/openapi-v1.yaml DocumentJurisdictionScope must match specs/evidence-pack.schema.json"
+);
+assert(
+  JSON.stringify(oaSchemas.VietnamProvinceCode?.enum) ===
+    JSON.stringify(evidenceSchema.$defs?.VietnamProvinceCode?.enum),
+  "docs/openapi-v1.yaml VietnamProvinceCode must match specs/evidence-pack.schema.json (64 slugs)"
+);
+assert(
+  oaSchemas.SearchLawsRequest?.properties?.scope?.$ref ===
+    "#/components/schemas/JurisdictionScope" &&
+    oaSchemas.SearchLawsRequest?.properties?.province?.type === "string" &&
+    oaSchemas.SearchLawsRequest?.properties?.province?.minLength === 1 &&
+    oaSchemas.SearchLawsRequest?.properties?.province?.maxLength === 120 &&
+    !(oaSchemas.SearchLawsRequest?.required ?? []).includes("scope") &&
+    !(oaSchemas.SearchLawsRequest?.required ?? []).includes("province"),
+  "docs/openapi-v1.yaml SearchLawsRequest must define optional scope and province"
+);
+const oaCatalogScopeParam = (openApiCatalogOp?.parameters ?? []).find(
+  (p) => p.name === "scope"
+);
+const oaCatalogProvinceParam = (openApiCatalogOp?.parameters ?? []).find(
+  (p) => p.name === "province"
+);
+assert(
+  oaCatalogScopeParam?.schema?.$ref === "#/components/schemas/JurisdictionScope" &&
+    oaCatalogProvinceParam?.schema?.type === "string" &&
+    oaCatalogProvinceParam?.schema?.minLength === 1 &&
+    oaCatalogProvinceParam?.schema?.maxLength === 120,
+  "docs/openapi-v1.yaml /laws/catalog GET scope/province parameter schemas mismatch"
+);
+for (const optCatalogField of [
+  "jurisdiction_scope",
+  "province_code",
+  "province_name",
+]) {
+  assert(
+    optCatalogField in (oaSchemas.BrowseCatalogItem?.properties ?? {}),
+    `docs/openapi-v1.yaml BrowseCatalogItem missing optional property ${optCatalogField}`
+  );
+  assert(
+    !(oaSchemas.BrowseCatalogItem?.required ?? []).includes(optCatalogField),
+    `docs/openapi-v1.yaml BrowseCatalogItem must keep ${optCatalogField} optional`
+  );
+}
+const oaCatalogFacetProps = oaSchemas.BrowseCatalogResponse?.properties?.facets?.properties ?? {};
+const oaCatalogFacetReq = oaSchemas.BrowseCatalogResponse?.properties?.facets?.required ?? [];
+for (const optFacetField of ["counts_by_scope", "counts_by_province"]) {
+  assert(
+    oaCatalogFacetProps[optFacetField]?.type === "array" &&
+      oaCatalogFacetProps[optFacetField]?.items?.$ref === "#/components/schemas/CatalogFacetBucket" &&
+      !oaCatalogFacetReq.includes(optFacetField),
+    `docs/openapi-v1.yaml BrowseCatalogResponse.facets must define optional ${optFacetField} CatalogFacetBucket[]`
   );
 }
 assert(

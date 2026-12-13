@@ -33,6 +33,17 @@
             "enum": ["bronze", "silver", "gold"],
             "description": "Minimum data quality medallion tier."
           },
+          "scope": {
+            "type": "string",
+            "enum": ["central", "provincial", "all"],
+            "description": "Optional territorial jurisdiction scope filter ('central', 'provincial', or 'all'). Cannot be combined with province when scope='central'."
+          },
+          "province": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 120,
+            "description": "Optional Vietnamese province/municipality slug (64 canonical slugs) or province name/alias resolved server-side. Cannot be combined with scope='central'."
+          },
           "limit": {
             "type": "integer",
             "minimum": 1,

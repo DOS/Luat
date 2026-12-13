@@ -44,7 +44,10 @@ Mọi phản hồi truy xuất và kiểm chứng từ `https://law.dos.ai` (c�
       "breadcrumb": "Chương II > Mục 1 > Điều 10 > Khoản 2",
       "highlights": [
         { "start": 0, "end": 23 }
-      ]
+      ],
+      "jurisdiction_scope": "central",
+      "province_code": null,
+      "province_name": null
     }
   ],
   "wiki_context": [
@@ -75,9 +78,9 @@ Mọi phản hồi truy xuất và kiểm chứng từ `https://law.dos.ai` (c�
 
 ---
 
-## 2. Cấu trúc `EvidenceItem` & 9 trường mở rộng tùy chọn
+## 2. Cấu trúc `EvidenceItem` & 12 trường mở rộng tùy chọn
 
-Mỗi phần tử trong `evidence` luôn có 9 trường bắt buộc (`node_uri`, `version_id`, `doc_number`, `quality_tier`, `effectiveness_at_date`, `valid_range`, `excerpt`, `official_url`, `related_modifications`) và có thể mang thêm 9 trường hiển thị tùy chọn (giữ tương thích ngược hoàn toàn với payload `EvidenceItem` tối giản):
+Mỗi phần tử trong `evidence` luôn có 9 trường bắt buộc (`node_uri`, `version_id`, `doc_number`, `quality_tier`, `effectiveness_at_date`, `valid_range`, `excerpt`, `official_url`, `related_modifications`) và có thể mang thêm 12 trường hiển thị & phạm vi địa bàn tùy chọn (giữ tương thích ngược hoàn toàn với payload `EvidenceItem` tối giản):
 
 | Trường tùy chọn | Kiểu dữ liệu | Mô tả |
 |---|---|---|
@@ -90,6 +93,11 @@ Mỗi phần tử trong `evidence` luôn có 9 trường bắt buộc (`node_uri
 | `domains` | `string[]` | Danh sách slug lĩnh vực pháp lý của văn bản |
 | `breadcrumb` | `string` | Chuỗi phân cấp cấu trúc dễ đọc (ví dụ: `Chương II > Mục 1 > Điều 10 > Khoản 2`) |
 | `highlights` | `ExcerptHighlight[]` | Danh sách đoạn khớp `{ start: int >= 0, end: int >= 1 }` (chỉ số ký tự nửa mở `[start, end)` trong `excerpt`, với `end > start`) |
+| `jurisdiction_scope` | `DocumentJurisdictionScope` (`"central" \| "provincial"`) | Phạm vi ban hành của văn bản: trung ương (`central`) hoặc địa phương (`provincial`) |
+| `province_code` | `VietnamProvinceCode \| null` | Slug tỉnh/thành phố chuẩn (64 mã `VietnamProvinceCode`: 63 tỉnh/thành hiện hành + mã lịch sử `ha-tay`) hoặc `null` |
+| `province_name` | `string \| null` | Tên hiển thị tỉnh/thành phố bằng tiếng Việt (chuỗi không rỗng) hoặc `null` |
+
+> **Ràng buộc lọc phạm vi & tỉnh/thành (`scope` / `province`):** Trên `POST /v1/laws/search`, công cụ MCP `search_laws` và `GET /v1/laws/catalog`, `scope` nhận `"central" | "provincial" | "all"`, còn `province` (`1..120` ký tự, nhận slug chuẩn trong 64 mã hoặc tên/bí danh tỉnh thành được phân giải phía server) **không được kết hợp với `scope="central"`** (sẽ trả về lỗi `400`).
 
 ---
 

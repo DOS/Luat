@@ -54,6 +54,81 @@
     }
   },
   "$defs": {
+    "DocumentJurisdictionScope": {
+      "type": "string",
+      "enum": ["central", "provincial"],
+      "description": "Document-level territorial jurisdiction scope ('central' for national instruments, 'provincial' for provincial/municipal People's Council or People's Committee instruments)."
+    },
+    "VietnamProvinceCode": {
+      "type": "string",
+      "enum": [
+        "ha-noi",
+        "ho-chi-minh",
+        "hai-phong",
+        "da-nang",
+        "can-tho",
+        "thua-thien-hue",
+        "an-giang",
+        "ba-ria-vung-tau",
+        "bac-giang",
+        "bac-kan",
+        "bac-lieu",
+        "bac-ninh",
+        "ben-tre",
+        "binh-dinh",
+        "binh-duong",
+        "binh-phuoc",
+        "binh-thuan",
+        "ca-mau",
+        "cao-bang",
+        "dak-lak",
+        "dak-nong",
+        "dien-bien",
+        "dong-nai",
+        "dong-thap",
+        "gia-lai",
+        "ha-giang",
+        "ha-nam",
+        "ha-tinh",
+        "hai-duong",
+        "hau-giang",
+        "hoa-binh",
+        "hung-yen",
+        "khanh-hoa",
+        "kien-giang",
+        "kon-tum",
+        "lai-chau",
+        "lam-dong",
+        "lang-son",
+        "lao-cai",
+        "long-an",
+        "nam-dinh",
+        "nghe-an",
+        "ninh-binh",
+        "ninh-thuan",
+        "phu-tho",
+        "phu-yen",
+        "quang-binh",
+        "quang-nam",
+        "quang-ngai",
+        "quang-ninh",
+        "quang-tri",
+        "soc-trang",
+        "son-la",
+        "tay-ninh",
+        "thai-binh",
+        "thai-nguyen",
+        "thanh-hoa",
+        "tien-giang",
+        "tra-vinh",
+        "tuyen-quang",
+        "vinh-long",
+        "vinh-phuc",
+        "yen-bai",
+        "ha-tay"
+      ],
+      "description": "Canonical lowercase Vietnamese province/municipality slug (63 current provinces/municipalities plus historical 'ha-tay')."
+    },
     "CanonicalUri": {
       "type": "string",
       "minLength": 8,
@@ -232,6 +307,22 @@
             "$ref": "#/$defs/ExcerptHighlight"
           },
           "description": "Matched character offset spans [start, end) within excerpt."
+        },
+        "jurisdiction_scope": {
+          "$ref": "#/$defs/DocumentJurisdictionScope",
+          "description": "Territorial jurisdiction scope of the cited legal document ('central' or 'provincial')."
+        },
+        "province_code": {
+          "oneOf": [
+            { "$ref": "#/$defs/VietnamProvinceCode" },
+            { "type": "null" }
+          ],
+          "description": "Canonical Vietnamese province/municipality slug (64-slug VietnamProvinceCode) for provincial instruments, or null."
+        },
+        "province_name": {
+          "type": ["string", "null"],
+          "minLength": 1,
+          "description": "Human-readable Vietnamese province/municipality display name, or null when not province-specific."
         }
       }
     },

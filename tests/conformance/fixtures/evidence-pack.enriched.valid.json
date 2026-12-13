@@ -31,7 +31,10 @@
       "highlights": [
         { "start": 0, "end": 23 },
         { "start": 71, "end": 78 }
-      ]
+      ],
+      "jurisdiction_scope": "central",
+      "province_code": null,
+      "province_name": null
     },
     {
       "node_uri": "vn/tt/2021/78-2021-tt-btc/art-8",
@@ -51,7 +54,33 @@
       "effective_date": null,
       "domains": ["tax", "einvoice"],
       "breadcrumb": "Chương II > Điều 8",
-      "highlights": []
+      "highlights": [],
+      "jurisdiction_scope": "central",
+      "province_code": null,
+      "province_name": null
+    },
+    {
+      "node_uri": "vn/nq/2025/01-2025-nq-hdnd/art-3",
+      "version_id": "01950000-0000-7000-8000-000000000003",
+      "doc_number": "01/2025/NQ-HĐND",
+      "quality_tier": "silver",
+      "effectiveness_at_date": "effective",
+      "valid_range": ["2025-02-01", null],
+      "excerpt": "Quy định mức thu, chế độ thu, nộp, quản lý và sử dụng lệ phí hộ tịch trên địa bàn thành phố Hà Nội.",
+      "official_url": "https://vbpl.vn/hanoi/Pages/vbpq-toanvan.aspx?ItemID=169001",
+      "related_modifications": [],
+      "title": "Nghị quyết quy định mức thu phí, lệ phí thuộc thẩm quyền Hội đồng nhân dân thành phố Hà Nội",
+      "doc_type": "nq",
+      "doc_type_label": "Nghị quyết",
+      "issuer": "Hội đồng nhân dân Thành phố Hà Nội",
+      "issued_date": "2025-01-15",
+      "effective_date": "2025-02-01",
+      "domains": ["administrative", "tax"],
+      "breadcrumb": "Điều 3",
+      "highlights": [],
+      "jurisdiction_scope": "provincial",
+      "province_code": "ha-noi",
+      "province_name": "Thành phố Hà Nội"
     }
   ],
   "wiki_context": [],

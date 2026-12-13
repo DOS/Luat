@@ -17,6 +17,73 @@ export const REPO_ROOT = resolve(fileURLToPath(new URL("..", import.meta.url)));
 export const DEFAULT_SITE_SRC_DIR = join(REPO_ROOT, "site");
 export const DEFAULT_DIST_DIR = join(REPO_ROOT, "site", "dist");
 
+export const CANONICAL_VIETNAM_PROVINCE_CODES = [
+  "ha-noi",
+  "ho-chi-minh",
+  "hai-phong",
+  "da-nang",
+  "can-tho",
+  "thua-thien-hue",
+  "an-giang",
+  "ba-ria-vung-tau",
+  "bac-giang",
+  "bac-kan",
+  "bac-lieu",
+  "bac-ninh",
+  "ben-tre",
+  "binh-dinh",
+  "binh-duong",
+  "binh-phuoc",
+  "binh-thuan",
+  "ca-mau",
+  "cao-bang",
+  "dak-lak",
+  "dak-nong",
+  "dien-bien",
+  "dong-nai",
+  "dong-thap",
+  "gia-lai",
+  "ha-giang",
+  "ha-nam",
+  "ha-tinh",
+  "hai-duong",
+  "hau-giang",
+  "hoa-binh",
+  "hung-yen",
+  "khanh-hoa",
+  "kien-giang",
+  "kon-tum",
+  "lai-chau",
+  "lam-dong",
+  "lang-son",
+  "lao-cai",
+  "long-an",
+  "nam-dinh",
+  "nghe-an",
+  "ninh-binh",
+  "ninh-thuan",
+  "phu-tho",
+  "phu-yen",
+  "quang-binh",
+  "quang-nam",
+  "quang-ngai",
+  "quang-ninh",
+  "quang-tri",
+  "soc-trang",
+  "son-la",
+  "tay-ninh",
+  "thai-binh",
+  "thai-nguyen",
+  "thanh-hoa",
+  "tien-giang",
+  "tra-vinh",
+  "tuyen-quang",
+  "vinh-long",
+  "vinh-phuc",
+  "yen-bai",
+  "ha-tay",
+];
+
 const SECRET_KEY_RE = /dos_sk_[A-Za-z0-9]{20,}/;
 
 const FREE_MCP_TOOLS = new Set([
@@ -98,7 +165,7 @@ const TOOL_I18N = {
     viTitle: "Tìm kiếm pháp luật Việt Nam đa tầng (Hybrid Search)",
     enTitle: "Hybrid Vietnamese Legal Search",
     viDescription:
-      "Tìm kiếm kết hợp (chính xác + FTS + vector + đồ thị tri thức) có lọc theo thời điểm hiệu lực (as_of_date) và chất lượng dữ liệu.",
+      "Tìm kiếm kết hợp (chính xác + FTS + vector + đồ thị tri thức) có lọc theo thời điểm hiệu lực (as_of_date), phạm vi ban hành (scope/province) và chất lượng dữ liệu.",
     tsMethod: "searchLaws",
     pyMethod: "search_laws",
     sampleArgs: {
@@ -322,7 +389,7 @@ const REST_OPERATION_META = {
   },
   browseCatalog: {
     tier: "free",
-    viSummary: "Duyệt danh mục văn bản pháp luật theo lĩnh vực, loại văn bản, năm và trạng thái hiệu lực",
+    viSummary: "Duyệt danh mục văn bản pháp luật theo lĩnh vực, loại văn bản, phạm vi/tỉnh thành, năm và trạng thái hiệu lực",
     tsMethod: "browseCatalog",
     pyMethod: "browse_catalog",
     sampleQuery: { domain: "tax", doc_type: "luat", sort: "issued_desc", page: 1, limit: 20 },
@@ -1371,6 +1438,30 @@ export function verifyBuiltDocsSite({ repoRoot = REPO_ROOT, outDir }) {
     Boolean(getLawAsOfRestLocale) && getLawAsOfRestLocale.required === false,
     "getLawAsOf REST route in data.json must expose optional locale parameter"
   );
+  const searchLawsMcp = (data.tools ?? []).find((t) => t.name === "search_laws");
+  for (const fieldName of ["scope", "province"]) {
+    const mcpParam = (searchLawsMcp?.parameters ?? []).find((p) => p.name === fieldName);
+    assert(
+      Boolean(mcpParam) && mcpParam.required === false,
+      `search_laws MCP tool in data.json must expose optional ${fieldName} parameter`
+    );
+  }
+  const searchLawsRest = (data.restRoutes ?? []).find((r) => r.id === "searchLaws");
+  for (const fieldName of ["scope", "province"]) {
+    const bodyField = (searchLawsRest?.bodyFields ?? []).find((f) => f.name === fieldName);
+    assert(
+      Boolean(bodyField) && bodyField.required === false,
+      `searchLaws REST route in data.json must expose optional ${fieldName} body field`
+    );
+  }
+  const browseCatalogRest = (data.restRoutes ?? []).find((r) => r.id === "browseCatalog");
+  for (const paramName of ["scope", "province"]) {
+    const queryParam = (browseCatalogRest?.parameters ?? []).find((p) => p.name === paramName);
+    assert(
+      Boolean(queryParam) && queryParam.required === false,
+      `browseCatalog REST route in data.json must expose optional ${paramName} query parameter`
+    );
+  }
 
   // 5. Validate raw copied specs
   const sourceOpenApi = readFileSync(join(repoRoot, "docs/openapi-v1.yaml"), "utf8");

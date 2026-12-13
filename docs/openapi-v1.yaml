@@ -2,7 +2,7 @@
 # Fully synchronized with packages/luat-contracts (DOS/DOS.AI#9826, c1e46f68),
 # apps/luat-api (DOS/DOS.AI#9860, PR #9987, 9f93ac97), and the commercial
 # law.dos.ai API Gateway proxy (services/api-gateway, DOS/DOS.AI PR #10013).
-# Also synced with packages/luat-contracts (DOS/DOS.AI#10172, #10183, #10217).
+# Also synced with packages/luat-contracts (DOS/DOS.AI#10172, #10183, #10217, #10375).
 # Live gateways also expose GET /openapi.json with host-matched servers: [{ url: "/v1" }].
 openapi: 3.1.0
 info:
@@ -177,11 +177,12 @@ paths:
   /laws/catalog:
     get:
       operationId: browseCatalog
-      summary: Browse and filter Vietnamese legal documents catalog with domain and doc_type facets
+      summary: Browse and filter Vietnamese legal documents catalog with domain, doc_type, scope, and province facets
       description: >-
         Read-only paginated legal catalog listing supporting filtering by domain,
         document type (canonical code or snake_case alias), point-in-time effectiveness
-        status, issuer, promulgation year, and deterministic sorting.
+        status, issuer, promulgation year, jurisdiction scope, province/municipality
+        (incompatible with scope=central), and deterministic sorting.
       parameters:
         - name: domain
           in: query
@@ -228,6 +229,20 @@ paths:
             type: integer
             minimum: 1945
             maximum: 2100
+        - name: scope
+          in: query
+          required: false
+          description: Jurisdiction scope filter (central, provincial, or all). Cannot combine scope=central with province (HTTP 400).
+          schema:
+            $ref: "#/components/schemas/JurisdictionScope"
+        - name: province
+          in: query
+          required: false
+          description: Province/municipality slug (64 canonical VietnamProvinceCode slugs) or Vietnamese province name/alias resolved server-side; cannot be combined with scope=central (HTTP 400).
+          schema:
+            type: string
+            minLength: 1
+            maxLength: 120
         - name: sort
           in: query
           required: false
@@ -584,6 +599,85 @@ components:
             request_id:
               type: string
 
+    JurisdictionScope:
+      type: string
+      description: Query-level territorial jurisdiction scope filter (central, provincial, or all).
+      enum: [central, provincial, all]
+
+    DocumentJurisdictionScope:
+      type: string
+      description: Document-level territorial jurisdiction scope (central or provincial).
+      enum: [central, provincial]
+
+    VietnamProvinceCode:
+      type: string
+      description: Canonical lowercase Vietnamese province/municipality slug (63 current provinces/municipalities plus historical ha-tay).
+      enum:
+        - ha-noi
+        - ho-chi-minh
+        - hai-phong
+        - da-nang
+        - can-tho
+        - thua-thien-hue
+        - an-giang
+        - ba-ria-vung-tau
+        - bac-giang
+        - bac-kan
+        - bac-lieu
+        - bac-ninh
+        - ben-tre
+        - binh-dinh
+        - binh-duong
+        - binh-phuoc
+        - binh-thuan
+        - ca-mau
+        - cao-bang
+        - dak-lak
+        - dak-nong
+        - dien-bien
+        - dong-nai
+        - dong-thap
+        - gia-lai
+        - ha-giang
+        - ha-nam
+        - ha-tinh
+        - hai-duong
+        - hau-giang
+        - hoa-binh
+        - hung-yen
+        - khanh-hoa
+        - kien-giang
+        - kon-tum
+        - lai-chau
+        - lam-dong
+        - lang-son
+        - lao-cai
+        - long-an
+        - nam-dinh
+        - nghe-an
+        - ninh-binh
+        - ninh-thuan
+        - phu-tho
+        - phu-yen
+        - quang-binh
+        - quang-nam
+        - quang-ngai
+        - quang-ninh
+        - quang-tri
+        - soc-trang
+        - son-la
+        - tay-ninh
+        - thai-binh
+        - thai-nguyen
+        - thanh-hoa
+        - tien-giang
+        - tra-vinh
+        - tuyen-quang
+        - vinh-long
+        - vinh-phuc
+        - yen-bai
+        - ha-tay
+
     EvidencePack:
       type: object
       required:
@@ -712,6 +806,15 @@ components:
           type: array
           items:
             $ref: "#/components/schemas/ExcerptHighlight"
+        jurisdiction_scope:
+          $ref: "#/components/schemas/DocumentJurisdictionScope"
+        province_code:
+          oneOf:
+            - $ref: "#/components/schemas/VietnamProvinceCode"
+            - type: "null"
+        province_name:
+          type: [string, "null"]
+          minLength: 1
 
     WikiContextItem:
       type: object
@@ -786,6 +889,14 @@ components:
         min_tier:
           type: string
           enum: [bronze, silver, gold]
+        scope:
+          $ref: "#/components/schemas/JurisdictionScope"
+          description: Optional jurisdiction scope filter (central, provincial, or all). Cannot combine scope=central with province (HTTP 400).
+        province:
+          type: string
+          minLength: 1
+          maxLength: 120
+          description: Optional Vietnamese province/municipality slug (64 canonical VietnamProvinceCode slugs) or Vietnamese province name/alias resolved server-side; cannot be combined with scope=central (HTTP 400).
         limit:
           type: integer
           minimum: 1
@@ -1144,6 +1255,15 @@ components:
         quality_tier:
           type: string
           enum: [bronze, silver, gold]
+        jurisdiction_scope:
+          $ref: "#/components/schemas/DocumentJurisdictionScope"
+        province_code:
+          oneOf:
+            - $ref: "#/components/schemas/VietnamProvinceCode"
+            - type: "null"
+        province_name:
+          type: [string, "null"]
+          minLength: 1
 
     BrowseCatalogResponse:
       type: object
@@ -1167,6 +1287,14 @@ components:
               items:
                 $ref: "#/components/schemas/CatalogFacetBucket"
             counts_by_doc_type:
+              type: array
+              items:
+                $ref: "#/components/schemas/CatalogFacetBucket"
+            counts_by_scope:
+              type: array
+              items:
+                $ref: "#/components/schemas/CatalogFacetBucket"
+            counts_by_province:
               type: array
               items:
                 $ref: "#/components/schemas/CatalogFacetBucket"

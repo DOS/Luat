@@ -54,7 +54,7 @@ All collections default `base_url` to `https://law.dos.ai` and leave `api_key` e
 | **Feedback & Annotations** | `POST /v1/feedback`, `GET /v1/annotations`, `POST /v1/annotations`, `DELETE /v1/annotations/{id}` | Bearer `{{api_key}}` — Paid tier (mutations require non-viewer org role) |
 
 > **Notes on optional query parameters & security:**
-> - Optional query parameters without active defaults (such as `locale` on `/v1/laws/as-of`, `as_of_date`/`status`/`issuer`/`year` on `/v1/laws/catalog`, and `include_stale` on `/v1/wiki/topics/{slug}`) are included in each collection as disabled examples so requests succeed immediately and can be toggled on in one click.
+> - Optional query parameters without active defaults (such as `locale` on `/v1/laws/as-of`, `as_of_date`/`status`/`issuer`/`year`/`scope`/`province` on `/v1/laws/catalog`, and `include_stale` on `/v1/wiki/topics/{slug}`) are included in each collection as disabled examples so requests succeed immediately and can be toggled on in one click. Note that `province` cannot be combined with `scope=central` (HTTP 400).
 > - **Tenant isolation (`tenant_org_id`):** Organization ownership is always derived server-side from your `dos_sk_...` API key or `DOS.Me` SSO JWT (see [`docs/authentication.md`](../docs/authentication.md)). Never include `tenant_org_id` in `POST /v1/watch/subscriptions` or any request payload.
 > - **Secret hygiene:** Never commit real `dos_sk_...` keys into `collections/` or any repository file.
 
