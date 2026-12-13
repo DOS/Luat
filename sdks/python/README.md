@@ -96,11 +96,19 @@ asyncio.run(main())
 
 ## CLI (`dos-law-check` / `python -m dos_law`)
 
-`dos-law` includes a zero-dependency CLI (`dos-law-check` or `python -m dos_law`) for diagnostics, quick catalog/search queries, and offline webhook verification. All secrets (`DOS_API_KEY`, `DOS_LEGAL_WEBHOOK_SECRET`) are strictly redacted from output and error messages.
+`dos-law` includes a zero-dependency CLI (`dos-law-check` or `python -m dos_law`) for diagnostics, MCP client config generation (`init`), stdio-to-Streamable-HTTP bridging (`mcp-proxy`), quick catalog/search queries, and offline webhook verification. All secrets (`DOS_API_KEY`, `DOS_LEGAL_WEBHOOK_SECRET`) are strictly redacted from output and error messages.
 
 ```bash
 # Full diagnostics (Python >= 3.11, env hygiene, REST OpenAPI/search, MCP 2025-03-26, optional portal)
 dos-law-check doctor --check-portal --json
+
+# Print or non-destructively write/merge a local MCP client config (never embeds a real API key)
+# Clients: claude-desktop, claude-code, gemini-cli, codex-cli, vscode, cursor, antigravity, dosclaw
+dos-law-check init claude-code
+dos-law-check init gemini-cli --write ~/.gemini/settings.json --force
+
+# Bridge stdio-only MCP clients to Streamable HTTP (https://law.dos.ai/mcp)
+DOS_API_KEY="dos_sk_..." dos-law-check mcp-proxy [--endpoint https://law.dos.ai/mcp] [--api-key-env DOS_API_KEY] [--timeout-ms 30000]
 
 # Check REST OpenAPI discovery + authenticated search
 dos-law-check rest-check --query "hóa đơn điện tử" --json
@@ -118,6 +126,24 @@ dos-law-check verify-webhook \
 
 # Or invoke as a Python module
 python -m dos_law --help
+```
+
+`init <client>` prints the template to stdout by default; `--write <path>` refuses to overwrite existing files unless `--force` is passed (merging the `dos-law` entry into existing JSON configs without clobbering other servers, and overwriting `codex-cli` TOML only with `--force`).
+
+For legacy MCP clients that only support local `stdio` transport (without native Streamable HTTP), configure the built-in zero-dependency `mcp-proxy` bridge:
+
+```json
+{
+  "mcpServers": {
+    "dos-law": {
+      "command": "python3",
+      "args": ["-m", "dos_law", "mcp-proxy"],
+      "env": {
+        "DOS_API_KEY": "${DOS_API_KEY}"
+      }
+    }
+  }
+}
 ```
 
 ## Development & Tests

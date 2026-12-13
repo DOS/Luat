@@ -14,10 +14,25 @@ import urllib.request
 from dataclasses import dataclass
 from importlib.metadata import PackageNotFoundError, version as pkg_version
 from pathlib import Path
-from typing import Any, Callable, Mapping, Sequence, TextIO
+from typing import Any, BinaryIO, Callable, Mapping, Sequence, TextIO
 
 from .client import DosLawApiError, DosLawClient, HttpResponse, HttpTransport
+from .connector_templates import (
+    SUPPORTED_INIT_CLIENTS,
+    get_connector_template,
+    is_init_client,
+    merge_connector_json,
+)
 from .mcp import MCP_PROTOCOL_VERSION, DosLawMcpClient, DosLawMcpError
+from .mcp_proxy import (
+    DEFAULT_API_KEY_ENV,
+    DEFAULT_MCP_ENDPOINT,
+    DEFAULT_MCP_PROXY_TIMEOUT_MS,
+    create_redactor,
+    is_allowed_endpoint_url,
+    redact_obj as _redact_obj,
+    run_mcp_proxy,
+)
 from .uri import parse_canonical_uri
 from .webhooks import (
     DEFAULT_TOLERANCE_SECONDS,
@@ -29,23 +44,18 @@ from .webhooks import (
 )
 
 DEFAULT_BASE_URL = "https://law.dos.ai"
-DEFAULT_MCP_URL = "https://law.dos.ai/mcp"
+DEFAULT_MCP_URL = DEFAULT_MCP_ENDPOINT
 DEFAULT_PORTAL_URL = "https://beta.luat.app"
-DEFAULT_API_KEY_ENV = "DOS_API_KEY"
 DEFAULT_WEBHOOK_SECRET_ENV = "DOS_LEGAL_WEBHOOK_SECRET"
 DEFAULT_QUERY = "hóa đơn điện tử"
 DEFAULT_DOCTOR_TIMEOUT = 15.0
 DEFAULT_CLIENT_TIMEOUT = 30.0
 MIN_PYTHON_VERSION = (3, 11)
 
-_LOOPBACK_HOSTS = frozenset({"localhost", "127.0.0.1", "::1"})
 _SYNTHETIC_DELIVERY_ID = "00000000-0000-0000-0000-000000000000"
 _MCP_HTTP_ERROR_RE = re.compile(
     r"^MCP(?: notification)? HTTP (\d{3}):\s*(.*)$", re.DOTALL
 )
-_BEARER_RE = re.compile(r"Bearer\s+\S+", re.IGNORECASE)
-_DOS_KEY_RE = re.compile(r"dos_sk_[A-Za-z0-9_.-]+")
-_WHSEC_RE = re.compile(r"whsec_[A-Za-z0-9_.-]+")
 
 _CATALOG_STATUSES = ("effective", "amended", "expired", "not_yet_effective")
 _CATALOG_SORTS = ("issued_desc", "effective_desc", "doc_number_asc")
@@ -73,67 +83,6 @@ def _get_package_version() -> str:
         return pkg_version("dos-law")
     except PackageNotFoundError:
         return "0.4.0"
-
-
-def is_allowed_endpoint_url(raw_url: str) -> bool:
-    """Validate that a target URL uses https:// or explicit loopback http://."""
-    if not isinstance(raw_url, str) or not raw_url:
-        return False
-    if any(ch.isspace() for ch in raw_url):
-        return False
-    try:
-        parsed = urllib.parse.urlparse(raw_url)
-        port = parsed.port
-    except ValueError:
-        return False
-    if port is not None and (port < 1 or port > 65535):
-        return False
-    if parsed.username is not None or parsed.password is not None:
-        return False
-    host = parsed.hostname
-    if not host:
-        return False
-    scheme = parsed.scheme.lower()
-    if scheme == "https":
-        return True
-    if scheme == "http" and host.lower() in _LOOPBACK_HOSTS:
-        return True
-    return False
-
-
-def create_redactor(*secrets: str | None) -> Callable[[str], str]:
-    """Build a string redactor for Bearer tokens, dos_sk_/whsec_ values, and explicit secrets."""
-    literals = sorted(
-        {
-            candidate
-            for value in secrets
-            if isinstance(value, str) and value
-            for candidate in (value, value.strip())
-            if len(candidate) >= 6
-        },
-        key=len,
-        reverse=True,
-    )
-
-    def redact(text: str) -> str:
-        out = _BEARER_RE.sub("Bearer [REDACTED]", text)
-        out = _DOS_KEY_RE.sub("dos_sk_[REDACTED]", out)
-        out = _WHSEC_RE.sub("whsec_[REDACTED]", out)
-        for literal in literals:
-            out = out.replace(literal, "[REDACTED]")
-        return out
-
-    return redact
-
-
-def _redact_obj(value: Any, redact: Callable[[str], str]) -> Any:
-    if isinstance(value, str):
-        return redact(value)
-    if isinstance(value, list):
-        return [_redact_obj(item, redact) for item in value]
-    if isinstance(value, dict):
-        return {k: _redact_obj(v, redact) for k, v in value.items()}
-    return value
 
 
 class _NoRedirectHandler(urllib.request.HTTPRedirectHandler):
@@ -222,6 +171,7 @@ class CliRuntime:
     env: Mapping[str, str]
     stdout: TextIO
     stderr: TextIO
+    stdin: TextIO | BinaryIO | None = None
     transport: HttpTransport | None = None
     now_seconds: Callable[[], int] | None = None
     python_version: tuple[int, int, int] | None = None
@@ -250,11 +200,17 @@ def _validate_url_flag(
 
 
 def _validate_positive_timeout(
-    timeout: float, stderr: TextIO, redact: Callable[[str], str]
+    timeout: float,
+    stderr: TextIO,
+    redact: Callable[[str], str],
+    *,
+    flag_name: str = "--timeout",
 ) -> bool:
     if math.isfinite(timeout) and timeout > 0:
         return True
-    _emit_line(stderr, "Error: --timeout must be a positive finite number.", redact)
+    _emit_line(
+        stderr, f"Error: {flag_name} must be a positive finite number.", redact
+    )
     return False
 
 
@@ -1336,12 +1292,170 @@ def _handle_verify_webhook(args: argparse.Namespace, runtime: CliRuntime) -> int
     return 0 if result.valid else 1
 
 
+def _handle_init(args: argparse.Namespace, runtime: CliRuntime) -> int:
+    redact = create_redactor(
+        runtime.env.get(DEFAULT_API_KEY_ENV),
+        runtime.env.get(DEFAULT_WEBHOOK_SECRET_ENV),
+    )
+    client = args.client
+    if not client:
+        supported = ", ".join(SUPPORTED_INIT_CLIENTS)
+        _emit_line(
+            runtime.stderr,
+            f"Error: init requires a <client> argument ({supported}).",
+            redact,
+        )
+        return 1
+
+    if not is_init_client(client):
+        supported = ", ".join(SUPPORTED_INIT_CLIENTS)
+        _emit_line(
+            runtime.stderr,
+            f'Error: unknown client "{client}". Supported clients: {supported}.',
+            redact,
+        )
+        return 1
+
+    template = get_connector_template(client)
+    if args.write is None:
+        runtime.stdout.write(template.content)
+        return 0
+
+    target_raw = str(args.write)
+    if not target_raw.strip():
+        _emit_line(
+            runtime.stderr,
+            "Error: init --write requires a non-empty file path.",
+            redact,
+        )
+        return 1
+
+    target = Path(target_raw)
+    try:
+        if target.exists():
+            if target.is_dir():
+                _emit_line(
+                    runtime.stderr,
+                    f"Error: target path is a directory: {target_raw}.",
+                    redact,
+                )
+                return 1
+            if not args.force:
+                if template.format == "toml":
+                    _emit_line(
+                        runtime.stderr,
+                        f"Error: target file already exists: {target_raw}. TOML config cannot be merged automatically; re-run with --force to overwrite.",
+                        redact,
+                    )
+                else:
+                    _emit_line(
+                        runtime.stderr,
+                        f'Error: target file already exists: {target_raw}. Re-run with --force to merge the "dos-law" entry without removing existing servers.',
+                        redact,
+                    )
+                return 1
+
+            if template.format == "toml":
+                target.write_text(template.content, encoding="utf-8")
+                _emit_json(
+                    runtime.stdout,
+                    {
+                        "ok": True,
+                        "client": client,
+                        "format": template.format,
+                        "action": "overwritten",
+                        "path": target_raw,
+                    },
+                    redact,
+                )
+                return 0
+
+            existing_raw = target.read_text(encoding="utf-8")
+            merged = merge_connector_json(client, existing_raw)
+            target.write_text(merged, encoding="utf-8")
+            _emit_json(
+                runtime.stdout,
+                {
+                    "ok": True,
+                    "client": client,
+                    "format": template.format,
+                    "action": "merged",
+                    "path": target_raw,
+                },
+                redact,
+            )
+            return 0
+
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_text(template.content, encoding="utf-8")
+        _emit_json(
+            runtime.stdout,
+            {
+                "ok": True,
+                "client": client,
+                "format": template.format,
+                "action": "created",
+                "path": target_raw,
+            },
+            redact,
+        )
+        return 0
+    except (OSError, UnicodeDecodeError, ValueError) as exc:
+        _emit_line(runtime.stderr, f"init failed: {exc}", redact)
+        return 1
+
+
+def _handle_mcp_proxy(args: argparse.Namespace, runtime: CliRuntime) -> int:
+    api_key_env = args.api_key_env
+    if not api_key_env.strip():
+        _emit_line(
+            runtime.stderr,
+            "Error: --api-key-env requires a non-empty environment variable name.",
+            create_redactor(runtime.env.get(DEFAULT_API_KEY_ENV)),
+        )
+        return 1
+
+    raw_api_key = runtime.env.get(api_key_env)
+    redact = create_redactor(raw_api_key, runtime.env.get(DEFAULT_API_KEY_ENV))
+
+    if not raw_api_key or not raw_api_key.strip():
+        _emit_line(
+            runtime.stderr,
+            f"Error: environment variable {api_key_env} is not set.",
+            redact,
+        )
+        return 1
+
+    if not _validate_url_flag(args.endpoint, "--endpoint", runtime.stderr, redact):
+        return 1
+
+    if not _validate_positive_timeout(
+        args.timeout_ms, runtime.stderr, redact, flag_name="--timeout-ms"
+    ):
+        return 1
+
+    try:
+        run_mcp_proxy(
+            api_key=raw_api_key,
+            endpoint=args.endpoint,
+            timeout_ms=args.timeout_ms,
+            stdin=runtime.stdin,
+            stdout=runtime.stdout,
+            stderr=runtime.stderr,
+            transport=runtime.transport,
+        )
+        return 0
+    except Exception as exc:
+        _emit_line(runtime.stderr, f"MCP proxy failed: {exc}", redact)
+        return 1
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="dos-law-check",
         description=(
             "Zero-dependency Python CLI for law.dos.ai "
-            "(diagnostics, catalog/search queries, and Legal Watch webhook verification)."
+            "(diagnostics, MCP config init, stdio mcp-proxy, catalog/search queries, and Legal Watch webhook verification)."
         ),
         epilog=(
             "Security: Prefer DOS_API_KEY and DOS_LEGAL_WEBHOOK_SECRET environment variables. "
@@ -1627,6 +1741,54 @@ def build_parser() -> argparse.ArgumentParser:
         help="Emit structured JSON output.",
     )
 
+    # 6. init
+    client_list = ", ".join(SUPPORTED_INIT_CLIENTS)
+    p_init = subparsers.add_parser(
+        "init",
+        help=f"Print or non-destructively write/merge MCP config for a local client ({client_list}).",
+        description=f"Generate MCP client configuration for one of: {client_list}.",
+    )
+    p_init.add_argument(
+        "client",
+        nargs="?",
+        default=None,
+        help=f"Target client name ({client_list}).",
+    )
+    p_init.add_argument(
+        "--write",
+        default=None,
+        help="Write template to file path (merges JSON when --force is set; refuses overwrite without --force).",
+    )
+    p_init.add_argument(
+        "--force",
+        action="store_true",
+        help="Merge dos-law into an existing JSON config or overwrite an existing TOML config.",
+    )
+
+    # 7. mcp-proxy
+    p_mcp_proxy = subparsers.add_parser(
+        "mcp-proxy",
+        help="Bridge stdio JSON-RPC 2.0 streams to a Streamable HTTP MCP 2025-03-26 endpoint.",
+    )
+    p_mcp_proxy.add_argument(
+        "--endpoint",
+        default=DEFAULT_MCP_ENDPOINT,
+        help=f"Streamable HTTP MCP endpoint URL (default: {DEFAULT_MCP_ENDPOINT}).",
+    )
+    p_mcp_proxy.add_argument(
+        "--api-key-env",
+        dest="api_key_env",
+        default=DEFAULT_API_KEY_ENV,
+        help=f"Env var holding API key (default: {DEFAULT_API_KEY_ENV}).",
+    )
+    p_mcp_proxy.add_argument(
+        "--timeout-ms",
+        dest="timeout_ms",
+        type=float,
+        default=DEFAULT_MCP_PROXY_TIMEOUT_MS,
+        help=f"Upstream HTTP request timeout in milliseconds (default: {int(DEFAULT_MCP_PROXY_TIMEOUT_MS)}).",
+    )
+
     return parser
 
 
@@ -1634,6 +1796,7 @@ def run_cli(
     argv: Sequence[str] | None = None,
     *,
     env: Mapping[str, str] | None = None,
+    stdin: TextIO | BinaryIO | None = None,
     stdout: TextIO | None = None,
     stderr: TextIO | None = None,
     transport: HttpTransport | None = None,
@@ -1648,6 +1811,7 @@ def run_cli(
         env=eff_env,
         stdout=eff_stdout,
         stderr=eff_stderr,
+        stdin=stdin,
         transport=transport,
         now_seconds=now_seconds,
         python_version=python_version,
@@ -1704,6 +1868,8 @@ def run_cli(
         "catalog": _handle_catalog,
         "search": _handle_search,
         "verify-webhook": _handle_verify_webhook,
+        "init": _handle_init,
+        "mcp-proxy": _handle_mcp_proxy,
     }
     handler = handlers.get(args.command)
     if handler is None:

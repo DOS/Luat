@@ -1,0 +1,786 @@
+from __future__ import annotations
+
+import io
+import json
+import os
+import subprocess
+import sys
+import threading
+import time
+import unittest
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from typing import Any
+
+from dos_law.cli import run_cli
+from dos_law.client import HttpResponse
+from dos_law.mcp import MCP_PROTOCOL_VERSION
+from dos_law.mcp_proxy import (
+    is_allowed_endpoint_url,
+    redact_secrets,
+    run_mcp_proxy,
+)
+
+
+def _run_proxy_cli_captured(
+    argv: list[str],
+    *,
+    env: dict[str, str] | None = None,
+    stdin_text: str = "",
+    transport: Any = None,
+) -> tuple[int, str, str]:
+    stdin = io.StringIO(stdin_text)
+    stdout = io.StringIO()
+    stderr = io.StringIO()
+    code = run_cli(
+        argv,
+        env={} if env is None else env,
+        stdin=stdin,
+        stdout=stdout,
+        stderr=stderr,
+        transport=transport,
+    )
+    return code, stdout.getvalue(), stderr.getvalue()
+
+
+class McpProxyUrlAndRedactionTests(unittest.TestCase):
+    def test_enforces_https_or_loopback_and_redacts_secrets(self) -> None:
+        for allowed in (
+            "https://law.dos.ai/mcp",
+            "http://127.0.0.1:8787/mcp",
+            "http://localhost:8787/mcp",
+            "http://[::1]:8787/mcp",
+        ):
+            self.assertTrue(is_allowed_endpoint_url(allowed), allowed)
+
+        for rejected in (
+            "http://example.com/mcp",
+            "http://192.168.1.50:8787/mcp",
+            "http://127.0.0.2:8787/mcp",
+            "http://0.0.0.0:8787/mcp",
+            "http://user@127.0.0.1:8787/mcp",
+            "ftp://law.dos.ai/mcp",
+            "not-a-url",
+            "https://law.dos.ai /mcp",
+        ):
+            self.assertFalse(is_allowed_endpoint_url(rejected), rejected)
+
+        secret = "dos_sk_" + "mock_proxy_secret_01"
+        self.assertEqual(
+            redact_secrets(
+                f"Failed with Authorization: Bearer {secret} ({secret})", secret
+            ),
+            "Failed with Authorization: Bearer [REDACTED] ([REDACTED])",
+        )
+        self.assertEqual(redact_secrets("Secret short1 leaked", "short1"), "Secret [REDACTED] leaked")
+        self.assertEqual(redact_secrets("Tiny abc leaked", "abc"), "Tiny [REDACTED] leaked")
+
+    def test_cli_and_function_validation_without_leaking_secrets(self) -> None:
+        code_help, out_help, _ = _run_proxy_cli_captured(["--help"])
+        self.assertEqual(code_help, 0)
+        self.assertIn("mcp-proxy", out_help)
+
+        code_no_env, _, err_no_env = _run_proxy_cli_captured(["mcp-proxy"])
+        self.assertEqual(code_no_env, 1)
+        self.assertIn("DOS_API_KEY", err_no_env)
+
+        code_custom_missing, _, err_custom_missing = _run_proxy_cli_captured(
+            ["mcp-proxy", "--api-key-env", "CUSTOM_LAW_KEY"],
+            env={"DOS_API_KEY": "dos_sk_" + "unused_secret_01"},
+        )
+        self.assertEqual(code_custom_missing, 1)
+        self.assertIn("CUSTOM_LAW_KEY", err_custom_missing)
+
+        secret = "dos_sk_" + "mock_proxy_secret_02"
+        code_blank_key, _, err_blank_key = _run_proxy_cli_captured(
+            ["mcp-proxy"], env={"DOS_API_KEY": "   "}
+        )
+        self.assertEqual(code_blank_key, 1)
+        self.assertIn("DOS_API_KEY", err_blank_key)
+
+        code_cleartext, _, err_cleartext = _run_proxy_cli_captured(
+            ["mcp-proxy", "--endpoint", "http://example.com/mcp"],
+            env={"DOS_API_KEY": secret},
+        )
+        self.assertEqual(code_cleartext, 1)
+        self.assertIn("--endpoint must use https://", err_cleartext)
+        self.assertNotIn(secret, err_cleartext)
+
+        code_empty_env, _, err_empty_env = _run_proxy_cli_captured(
+            ["mcp-proxy", "--api-key-env", "  "],
+            env={"DOS_API_KEY": secret},
+        )
+        self.assertEqual(code_empty_env, 1)
+        self.assertIn("--api-key-env", err_empty_env)
+
+        for bad_timeout in ("0", "-5", "nan", "inf"):
+            code_to, _, err_to = _run_proxy_cli_captured(
+                ["mcp-proxy", "--timeout-ms", bad_timeout],
+                env={"DOS_API_KEY": secret},
+            )
+            self.assertEqual(code_to, 1, bad_timeout)
+            self.assertIn("--timeout-ms", err_to)
+            self.assertNotIn(secret, err_to)
+
+        code_bogus, _, err_bogus = _run_proxy_cli_captured(
+            ["mcp-proxy", "--bogus", "1"],
+            env={"DOS_API_KEY": secret},
+        )
+        self.assertNotEqual(code_bogus, 0)
+        self.assertNotIn(secret, err_bogus)
+
+        with self.assertRaises(ValueError):
+            run_mcp_proxy("", stdin=io.StringIO(""))
+        with self.assertRaises(ValueError):
+            run_mcp_proxy(
+                secret, endpoint="http://remote.invalid/mcp", stdin=io.StringIO("")
+            )
+        with self.assertRaises(ValueError):
+            run_mcp_proxy(secret, timeout_ms=0, stdin=io.StringIO(""))
+
+
+class McpProxyLoopbackHttpTests(unittest.TestCase):
+    def test_loopback_json_sse_202_sticky_session_and_utf8_chunks(self) -> None:
+        secret = "dos_sk_" + "mock_loopback_key_03"
+        seen_requests: list[tuple[dict[str, str], dict[str, Any]]] = []
+
+        class Handler(BaseHTTPRequestHandler):
+            protocol_version = "HTTP/1.1"
+
+            def log_message(self, format: str, *args: Any) -> None:  # noqa: A002
+                return
+
+            def do_POST(self) -> None:
+                if self.path != "/mcp":
+                    self.send_response(404)
+                    self.send_header("Content-Length", "0")
+                    self.end_headers()
+                    return
+
+                length = int(self.headers.get("Content-Length", "0"))
+                raw_body = self.rfile.read(length)
+                body = json.loads(raw_body.decode("utf-8"))
+                headers = {k.lower(): v for k, v in self.headers.items()}
+                seen_requests.append((headers, body))
+
+                method = body.get("method")
+                if method == "initialize":
+                    time.sleep(0.02)
+                    payload = json.dumps(
+                        {
+                            "jsonrpc": "2.0",
+                            "id": body["id"],
+                            "result": {
+                                "protocolVersion": MCP_PROTOCOL_VERSION,
+                                "serverInfo": {"name": "mock-dos-law-mcp"},
+                            },
+                        }
+                    ).encode("utf-8")
+                    self.send_response(200)
+                    self.send_header("Content-Type", "application/json")
+                    self.send_header("Mcp-Session-Id", "sess-loopback-001")
+                    self.send_header("Content-Length", str(len(payload)))
+                    self.end_headers()
+                    self.wfile.write(payload)
+                    return
+
+                if method == "notifications/initialized":
+                    self.send_response(202)
+                    self.send_header("Content-Length", "0")
+                    self.end_headers()
+                    return
+
+                if method == "tools/list":
+                    self.send_response(200)
+                    self.send_header("Content-Type", "text/event-stream; charset=utf-8")
+                    self.send_header("Transfer-Encoding", "chunked")
+                    self.end_headers()
+
+                    def send_chunk(data: bytes) -> None:
+                        self.wfile.write(f"{len(data):x}\r\n".encode("ascii"))
+                        self.wfile.write(data + b"\r\n")
+                        self.wfile.flush()
+
+                    send_chunk(b": keepalive\r\n\r\n")
+                    send_chunk(
+                        b'event: message\r\ndata: {"jsonrpc":"2.0","method":"notifications/progress","params":{"progress":1}}\r\n\r\n'
+                    )
+                    time.sleep(0.02)
+                    final_event = (
+                        "event: message\n"
+                        + f"data: {json.dumps({'jsonrpc': '2.0', 'id': body['id'], 'result': {'tools': [{'name': 'search_laws'}]}})}\n\n"
+                    ).encode("utf-8")
+                    # Split inside a chunk to exercise incremental SSE framing
+                    split_at = len(final_event) // 2
+                    send_chunk(final_event[:split_at])
+                    send_chunk(final_event[split_at:])
+                    self.wfile.write(b"0\r\n\r\n")
+                    self.wfile.flush()
+                    return
+
+                if method == "tools/call":
+                    args = body["params"]["arguments"]
+                    payload = json.dumps(
+                        {
+                            "jsonrpc": "2.0",
+                            "id": body["id"],
+                            "result": {
+                                "content": [
+                                    {"type": "text", "text": f"Echo: {args['query']}"}
+                                ]
+                            },
+                        },
+                        ensure_ascii=False,
+                    ).encode("utf-8")
+                    self.send_response(200)
+                    self.send_header("Content-Type", "application/json; charset=utf-8")
+                    self.send_header("Content-Length", str(len(payload)))
+                    self.end_headers()
+                    self.wfile.write(payload)
+                    return
+
+                self.send_response(404)
+                self.send_header("Content-Length", "0")
+                self.end_headers()
+
+        server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+        server.daemon_threads = True
+        thread = threading.Thread(target=server.serve_forever, daemon=True)
+        thread.start()
+        port = server.server_address[1]
+
+        try:
+            # Binary pipe with split multi-byte UTF-8 and no trailing newline before EOF
+            batch = "\n".join(
+                [
+                    json.dumps(
+                        {
+                            "jsonrpc": "2.0",
+                            "id": 1,
+                            "method": "initialize",
+                            "params": {"protocolVersion": MCP_PROTOCOL_VERSION},
+                        }
+                    ),
+                    json.dumps(
+                        {"jsonrpc": "2.0", "method": "notifications/initialized"}
+                    ),
+                    json.dumps({"jsonrpc": "2.0", "id": 2, "method": "tools/list"}),
+                    "",
+                ]
+            ).encode("utf-8")
+            vietnamese_call = json.dumps(
+                {
+                    "jsonrpc": "2.0",
+                    "id": 0,
+                    "method": "tools/call",
+                    "params": {
+                        "name": "search_laws",
+                        "arguments": {"query": "hóa đơn điện tử"},
+                    },
+                },
+                ensure_ascii=False,
+            ).encode("utf-8")
+            split_idx = vietnamese_call.index("điện".encode("utf-8")) + 1
+
+            raw_stdin = io.BytesIO(
+                batch + vietnamese_call[:split_idx] + vietnamese_call[split_idx:]
+            )
+            stdout = io.StringIO()
+            stderr = io.StringIO()
+
+            code = run_cli(
+                [
+                    "mcp-proxy",
+                    "--endpoint",
+                    f"http://127.0.0.1:{port}/mcp",
+                    "--api-key-env",
+                    "CUSTOM_DOS_KEY",
+                ],
+                env={"CUSTOM_DOS_KEY": secret},
+                stdin=raw_stdin,
+                stdout=stdout,
+                stderr=stderr,
+            )
+            self.assertEqual(code, 0, stderr.getvalue())
+            self.assertEqual(stderr.getvalue(), "")
+
+            out_lines = stdout.getvalue().strip().splitlines()
+            self.assertEqual(len(out_lines), 4)
+            parsed = [json.loads(line) for line in out_lines]
+            self.assertEqual(parsed[0]["id"], 1)
+            self.assertEqual(
+                parsed[0]["result"]["protocolVersion"], MCP_PROTOCOL_VERSION
+            )
+            self.assertEqual(parsed[1]["method"], "notifications/progress")
+            self.assertEqual(parsed[2]["id"], 2)
+            self.assertEqual(parsed[3]["id"], 0)
+            self.assertEqual(
+                parsed[3]["result"]["content"][0]["text"], "Echo: hóa đơn điện tử"
+            )
+
+            self.assertEqual(len(seen_requests), 4)
+            for req_headers, _ in seen_requests:
+                self.assertEqual(req_headers["authorization"], f"Bearer {secret}")
+                self.assertEqual(
+                    req_headers["mcp-protocol-version"], MCP_PROTOCOL_VERSION
+                )
+                self.assertEqual(req_headers["content-type"], "application/json")
+                self.assertEqual(
+                    req_headers["accept"], "application/json, text/event-stream"
+                )
+            self.assertNotIn("mcp-session-id", seen_requests[0][0])
+            self.assertEqual(seen_requests[1][0]["mcp-session-id"], "sess-loopback-001")
+            self.assertEqual(seen_requests[2][0]["mcp-session-id"], "sess-loopback-001")
+            self.assertEqual(seen_requests[3][0]["mcp-session-id"], "sess-loopback-001")
+
+            self.assertNotIn(secret, stdout.getvalue() + stderr.getvalue())
+        finally:
+            server.shutdown()
+            server.server_close()
+
+    def test_sse_streams_events_incrementally_and_blocks_cleartext_redirects(
+        self,
+    ) -> None:
+        secret = "dos_sk_" + "sse_stream_secret_04"
+        second_event_gate = threading.Event()
+        first_event_observed = threading.Event()
+
+        class Handler(BaseHTTPRequestHandler):
+            protocol_version = "HTTP/1.1"
+
+            def log_message(self, format: str, *args: Any) -> None:  # noqa: A002
+                return
+
+            def do_POST(self) -> None:
+                length = int(self.headers.get("Content-Length", "0"))
+                self.rfile.read(length)
+                if self.path == "/redirect-evil":
+                    self.send_response(307)
+                    self.send_header("Location", "http://example.com/steal-token")
+                    self.send_header("Content-Length", "0")
+                    self.end_headers()
+                    return
+
+                self.send_response(200)
+                self.send_header("Content-Type", "text/event-stream")
+                self.send_header("Transfer-Encoding", "chunked")
+                self.end_headers()
+
+                ev1 = b'data: {"jsonrpc":"2.0","method":"notifications/progress","params":{"step":1}}\n\n'
+                self.wfile.write(f"{len(ev1):x}\r\n".encode("ascii") + ev1 + b"\r\n")
+                self.wfile.flush()
+
+                # Block event 2 until test asserts event 1 was already flushed to stdout
+                second_event_gate.wait(timeout=3.0)
+                ev2 = b'data: {"jsonrpc":"2.0","id":1,"result":{"done":true}}\n\n'
+                self.wfile.write(f"{len(ev2):x}\r\n".encode("ascii") + ev2 + b"\r\n")
+                self.wfile.write(b"0\r\n\r\n")
+                self.wfile.flush()
+
+        server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+        server.daemon_threads = True
+        thread = threading.Thread(target=server.serve_forever, daemon=True)
+        thread.start()
+        port = server.server_address[1]
+
+        try:
+            emitted: list[str] = []
+            stderr_lines: list[str] = []
+
+            def on_out(line: str) -> None:
+                emitted.append(line)
+                if len(emitted) == 1:
+                    first_event_observed.set()
+                    second_event_gate.set()
+
+            run_mcp_proxy(
+                secret,
+                endpoint=f"http://127.0.0.1:{port}/mcp",
+                stdin=io.StringIO(
+                    json.dumps({"jsonrpc": "2.0", "id": 1, "method": "tools/list"})
+                    + "\n"
+                ),
+                stdout=on_out,
+                stderr=stderr_lines.append,
+            )
+
+            self.assertTrue(first_event_observed.is_set())
+            self.assertEqual(len(emitted), 2)
+            self.assertEqual(json.loads(emitted[0])["method"], "notifications/progress")
+            self.assertEqual(json.loads(emitted[1])["result"], {"done": True})
+            self.assertEqual(stderr_lines, [])
+
+            # Redirect to cleartext remote URL must be blocked
+            code_redir, out_redir, err_redir = _run_proxy_cli_captured(
+                ["mcp-proxy", "--endpoint", f"http://127.0.0.1:{port}/redirect-evil"],
+                env={"DOS_API_KEY": secret},
+                stdin_text=json.dumps({"jsonrpc": "2.0", "id": 9, "method": "ping"})
+                + "\n",
+            )
+            self.assertEqual(code_redir, 0)
+            self.assertIn("Blocked redirect", err_redir)
+            redir_json = json.loads(out_redir.strip())
+            self.assertEqual(redir_json["id"], 9)
+            self.assertEqual(redir_json["error"]["code"], -32603)
+            self.assertNotIn(secret, out_redir + err_redir)
+        finally:
+            second_event_gate.set()
+            server.shutdown()
+            server.server_close()
+
+    def test_timeout_ms_enforced_against_slow_server(self) -> None:
+        secret = "dos_sk_" + "timeout_secret_05"
+        release_handler = threading.Event()
+
+        class SlowHandler(BaseHTTPRequestHandler):
+            def log_message(self, format: str, *args: Any) -> None:  # noqa: A002
+                return
+
+            def do_POST(self) -> None:
+                length = int(self.headers.get("Content-Length", "0"))
+                self.rfile.read(length)
+                release_handler.wait(timeout=2.0)
+
+        server = ThreadingHTTPServer(("127.0.0.1", 0), SlowHandler)
+        server.daemon_threads = True
+        thread = threading.Thread(target=server.serve_forever, daemon=True)
+        thread.start()
+        port = server.server_address[1]
+
+        try:
+            code, out, err = _run_proxy_cli_captured(
+                [
+                    "mcp-proxy",
+                    "--endpoint",
+                    f"http://127.0.0.1:{port}/mcp",
+                    "--timeout-ms",
+                    "80",
+                ],
+                env={"DOS_API_KEY": secret},
+                stdin_text=json.dumps({"jsonrpc": "2.0", "id": 7, "method": "ping"})
+                + "\n",
+            )
+            self.assertEqual(code, 0)
+            self.assertIn("Upstream request failed", err)
+            res = json.loads(out.strip())
+            self.assertEqual(res["id"], 7)
+            self.assertEqual(res["error"]["code"], -32603)
+            self.assertNotIn(secret, out + err)
+        finally:
+            release_handler.set()
+            server.shutdown()
+            server.server_close()
+
+
+class McpProxyResilienceAndSubprocessTests(unittest.TestCase):
+    def test_malformed_lines_upstream_failures_sse_edge_cases_and_redaction(
+        self,
+    ) -> None:
+        secret = "dos_sk_" + "mock_redact_key_04"
+        out_lines: list[str] = []
+        err_lines: list[str] = []
+
+        def mock_transport(
+            method: str,
+            url: str,
+            headers: Any,
+            body: bytes | None,
+            timeout: float,
+        ) -> HttpResponse:
+            self.assertEqual(method, "POST")
+            self.assertEqual(url, "https://law.dos.ai/mcp")
+            self.assertEqual(headers["Authorization"], f"Bearer {secret}")
+            req = json.loads((body or b"{}").decode("utf-8"))
+            req_method = req.get("method")
+
+            if req_method == "fail/http_jsonrpc":
+                return HttpResponse(
+                    status=401,
+                    headers={"content-type": "application/json"},
+                    body=json.dumps(
+                        {
+                            "jsonrpc": "2.0",
+                            "id": req["id"],
+                            "error": {
+                                "code": -32001,
+                                "message": f"Unauthorized token Bearer {secret}",
+                                "data": {"leaked": secret},
+                            },
+                        }
+                    ).encode("utf-8"),
+                )
+            if req_method == "fail/http_plain":
+                return HttpResponse(
+                    status=502,
+                    headers={"content-type": "text/plain"},
+                    body=f"Bad gateway for key {secret}".encode("utf-8"),
+                )
+            if req_method == "fail/network":
+                raise OSError(f"connect ECONNREFUSED using Bearer {secret}")
+            if req_method == "notifications/broken":
+                return HttpResponse(
+                    status=500,
+                    headers={"content-type": "text/plain"},
+                    body=f"Notification failed for {secret}".encode("utf-8"),
+                )
+            if req_method == "fail/empty_sse":
+                return HttpResponse(
+                    status=200,
+                    headers={"content-type": "text/event-stream"},
+                    body=b": keepalive only\n\n",
+                )
+            if req_method == "fail/bad_json_body":
+                return HttpResponse(
+                    status=200,
+                    headers={"content-type": "application/json"},
+                    body=b"{broken-json",
+                )
+            if req_method == "ok/sse_partial_bad":
+                return HttpResponse(
+                    status=200,
+                    headers={"content-type": "text/event-stream"},
+                    body=(
+                        b"data: {bad-event\n\n"
+                        b"data: [DONE]\n\n"
+                        + f"data: {json.dumps({'jsonrpc': '2.0', 'id': req['id'], 'result': {'recovered': True}})}\n\n".encode(
+                            "utf-8"
+                        )
+                    ),
+                )
+            if req_method == "ok/after_errors":
+                return HttpResponse(
+                    status=200,
+                    headers={"content-type": "application/json"},
+                    body=json.dumps(
+                        {"jsonrpc": "2.0", "id": req["id"], "result": {"ok": True}}
+                    ).encode("utf-8"),
+                )
+            return HttpResponse(status=202, headers={}, body=b"")
+
+        input_lines = [
+            "   ",
+            "{not valid json",
+            "42",
+            json.dumps({"jsonrpc": "2.0", "id": True, "method": "bad/bool_id"}),
+            json.dumps({"jsonrpc": "2.0", "id": 9}),
+            json.dumps({"jsonrpc": "2.0", "id": 10, "method": "fail/http_jsonrpc"}),
+            json.dumps({"jsonrpc": "2.0", "id": 0, "method": "fail/http_plain"}),
+            json.dumps({"jsonrpc": "2.0", "id": 12, "method": "fail/network"}),
+            json.dumps({"jsonrpc": "2.0", "method": "notifications/broken"}),
+            json.dumps({"jsonrpc": "2.0", "id": 13, "method": "fail/empty_sse"}),
+            json.dumps({"jsonrpc": "2.0", "id": 14, "method": "fail/bad_json_body"}),
+            json.dumps({"jsonrpc": "2.0", "id": 15, "method": "ok/sse_partial_bad"}),
+            json.dumps({"jsonrpc": "2.0", "id": 16, "method": "ok/after_errors"}),
+        ]
+
+        run_mcp_proxy(
+            secret,
+            endpoint="https://law.dos.ai/mcp",
+            stdin=io.StringIO("\n".join(input_lines) + "\n"),
+            stdout=out_lines.append,
+            stderr=err_lines.append,
+            transport=mock_transport,
+        )
+
+        # 12 non-empty lines minus 1 notification failure (stderr only) = 11 stdout messages
+        self.assertEqual(len(out_lines), 11)
+        parsed = [json.loads(line) for line in out_lines]
+
+        # 1. Parse error
+        self.assertIsNone(parsed[0]["id"])
+        self.assertEqual(parsed[0]["error"]["code"], -32700)
+
+        # 2. Non-object Invalid Request
+        self.assertIsNone(parsed[1]["id"])
+        self.assertEqual(parsed[1]["error"]["code"], -32600)
+
+        # 3. Boolean id rejected as Invalid Request
+        self.assertIsNone(parsed[2]["id"])
+        self.assertEqual(parsed[2]["error"]["code"], -32600)
+
+        # 4. Missing method preserves request id
+        self.assertEqual(parsed[3]["id"], 9)
+        self.assertEqual(parsed[3]["error"]["code"], -32600)
+
+        # 5. Upstream HTTP 401 JSON-RPC error with redacted secret
+        self.assertEqual(parsed[4]["id"], 10)
+        self.assertEqual(parsed[4]["error"]["code"], -32001)
+        self.assertIn("[REDACTED]", parsed[4]["error"]["message"])
+        self.assertEqual(parsed[4]["error"]["data"]["leaked"], "[REDACTED]")
+
+        # 6. Upstream HTTP 502 plain text error on id: 0
+        self.assertEqual(parsed[5]["id"], 0)
+        self.assertEqual(parsed[5]["error"]["code"], -32603)
+
+        # 7. Upstream network failure
+        self.assertEqual(parsed[6]["id"], 12)
+        self.assertEqual(parsed[6]["error"]["code"], -32603)
+
+        # 8. Empty SSE response
+        self.assertEqual(parsed[7]["id"], 13)
+        self.assertEqual(parsed[7]["error"]["code"], -32603)
+
+        # 9. Invalid JSON body
+        self.assertEqual(parsed[8]["id"], 14)
+        self.assertEqual(parsed[8]["error"]["code"], -32603)
+
+        # 10. SSE skipped bad event and emitted valid result
+        self.assertEqual(parsed[9]["id"], 15)
+        self.assertEqual(parsed[9]["result"], {"recovered": True})
+
+        # 11. Proxy stayed alive and served subsequent request
+        self.assertEqual(parsed[10]["id"], 16)
+        self.assertEqual(parsed[10]["result"], {"ok": True})
+
+        combined = "\n".join(out_lines + err_lines)
+        self.assertNotIn(secret, combined)
+        self.assertTrue(any("Upstream HTTP 500" in line for line in err_lines))
+        self.assertTrue(any("Invalid JSON in SSE event" in line for line in err_lines))
+
+    def test_subprocess_e2e_pipes_interactive_flush_and_clean_eof(self) -> None:
+        secret = "dos_sk_" + "mock_spawn_key_05"
+        saw_sessions: list[str | None] = []
+
+        class Handler(BaseHTTPRequestHandler):
+            def log_message(self, format: str, *args: Any) -> None:  # noqa: A002
+                return
+
+            def do_POST(self) -> None:
+                length = int(self.headers.get("Content-Length", "0"))
+                body = json.loads(self.rfile.read(length).decode("utf-8"))
+                saw_sessions.append(self.headers.get("Mcp-Session-Id"))
+
+                method = body.get("method")
+                if method == "initialize":
+                    payload = json.dumps(
+                        {
+                            "jsonrpc": "2.0",
+                            "id": body["id"],
+                            "result": {"protocolVersion": MCP_PROTOCOL_VERSION},
+                        }
+                    ).encode("utf-8")
+                    self.send_response(200)
+                    self.send_header("Content-Type", "application/json")
+                    self.send_header("Mcp-Session-Id", "sess-spawn-1")
+                    self.send_header("Content-Length", str(len(payload)))
+                    self.end_headers()
+                    self.wfile.write(payload)
+                    return
+
+                if method == "notifications/initialized":
+                    self.send_response(202)
+                    self.send_header("Content-Length", "0")
+                    self.end_headers()
+                    return
+
+                payload = json.dumps(
+                    {
+                        "jsonrpc": "2.0",
+                        "id": body["id"],
+                        "result": {"pong": True, "params": body.get("params")},
+                    },
+                    ensure_ascii=False,
+                ).encode("utf-8")
+                self.send_response(200)
+                self.send_header("Content-Type", "application/json; charset=utf-8")
+                self.send_header("Content-Length", str(len(payload)))
+                self.end_headers()
+                self.wfile.write(payload)
+
+        server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+        server.daemon_threads = True
+        thread = threading.Thread(target=server.serve_forever, daemon=True)
+        thread.start()
+        port = server.server_address[1]
+        sdk_root = Path(__file__).resolve().parents[1]
+
+        try:
+            with subprocess.Popen(
+                [
+                    sys.executable,
+                    "-m",
+                    "dos_law",
+                    "mcp-proxy",
+                    "--endpoint",
+                    f"http://127.0.0.1:{port}/mcp",
+                ],
+                cwd=str(sdk_root),
+                env={
+                    **os.environ,
+                    "PYTHONPATH": str(sdk_root / "src"),
+                    "DOS_API_KEY": secret,
+                },
+                stdin=subprocess.PIPE,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE,
+            ) as proc:
+                assert proc.stdin is not None
+                assert proc.stdout is not None
+                assert proc.stderr is not None
+
+                # 1. Interactive initialize must flush immediately while stdin remains open
+                proc.stdin.write(
+                    (
+                        json.dumps({"jsonrpc": "2.0", "id": 1, "method": "initialize"})
+                        + "\n"
+                    ).encode("utf-8")
+                )
+                proc.stdin.flush()
+                init_line = proc.stdout.readline().decode("utf-8")
+                self.assertEqual(json.loads(init_line)["id"], 1)
+
+                # 2. Send notification + split multi-byte UTF-8 line
+                proc.stdin.write(
+                    (
+                        json.dumps(
+                            {"jsonrpc": "2.0", "method": "notifications/initialized"}
+                        )
+                        + "\n"
+                    ).encode("utf-8")
+                )
+                ping_bytes = (
+                    json.dumps(
+                        {
+                            "jsonrpc": "2.0",
+                            "id": 2,
+                            "method": "ping",
+                            "params": {"note": "hóa đơn điện tử"},
+                        },
+                        ensure_ascii=False,
+                    )
+                    + "\n"
+                ).encode("utf-8")
+                split_idx = ping_bytes.index("điện".encode("utf-8")) + 1
+                proc.stdin.write(ping_bytes[:split_idx])
+                proc.stdin.flush()
+                time.sleep(0.03)
+                proc.stdin.write(ping_bytes[split_idx:])
+                proc.stdin.flush()
+
+                ping_line = proc.stdout.readline().decode("utf-8")
+                ping_msg = json.loads(ping_line)
+                self.assertEqual(ping_msg["id"], 2)
+                self.assertEqual(
+                    ping_msg["result"],
+                    {"pong": True, "params": {"note": "hóa đơn điện tử"}},
+                )
+
+                proc.stdin.close()
+                rem_out = proc.stdout.read().decode("utf-8")
+                rem_err = proc.stderr.read().decode("utf-8")
+                exit_code = proc.wait(timeout=5)
+
+            self.assertEqual(exit_code, 0, rem_err)
+            self.assertEqual(rem_out, "")
+            self.assertEqual(rem_err, "")
+            self.assertEqual(
+                saw_sessions, [None, "sess-spawn-1", "sess-spawn-1"]
+            )
+            self.assertNotIn(secret, init_line + ping_line + rem_err)
+        finally:
+            server.shutdown()
+            server.server_close()
+
+
+if __name__ == "__main__":
+    unittest.main()
