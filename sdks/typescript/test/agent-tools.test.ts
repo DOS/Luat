@@ -131,4 +131,66 @@ describe("AI Agent tool adapters", () => {
     assert.equal(new URL(capturedUrls[0]!).searchParams.get("locale"), "en");
     assert.equal(new URL(capturedUrls[1]!).searchParams.has("locale"), false);
   });
+
+  it("declares, validates, and forwards optional scope and province on search_laws", async () => {
+    const def = getLawToolDefinitions({ names: ["search_laws"] })[0]!;
+    assert.deepEqual(def.inputSchema["required"], ["query"]);
+    const props = def.inputSchema["properties"] as Record<string, Record<string, unknown>>;
+    assert.deepEqual(props["scope"]?.["enum"], ["central", "provincial", "all"]);
+    assert.equal(props["province"]?.["type"], "string");
+
+    const openAi = toOpenAiTools({ names: ["search_laws"] })[0]!;
+    const openAiProps = openAi.function.parameters["properties"] as Record<
+      string,
+      Record<string, unknown>
+    >;
+    assert.deepEqual(openAiProps["scope"]?.["enum"], ["central", "provincial", "all"]);
+    assert.equal(openAiProps["province"]?.["type"], "string");
+
+    const capturedBodies: Array<Record<string, unknown>> = [];
+    let fetchCalls = 0;
+    const client = new DosLawClient({
+      apiKey: "dos_sk_agent_test",
+      fetch: async (_input, init) => {
+        fetchCalls++;
+        capturedBodies.push(JSON.parse(String(init?.body)) as Record<string, unknown>);
+        return new Response(JSON.stringify({ ok: true }), {
+          status: 200,
+          headers: { "content-type": "application/json" },
+        });
+      },
+    });
+    const exec = createLawToolExecutor(client);
+
+    await assert.rejects(
+      () =>
+        exec("search_laws", {
+          query: "thuế",
+          scope: "central",
+          province: "da-nang",
+        }),
+      (err: unknown) => err instanceof RangeError && /central/i.test(err.message)
+    );
+    assert.equal(fetchCalls, 0);
+
+    await exec("search_laws", {
+      query: "hỗ trợ doanh nghiệp",
+      scope: "provincial",
+      province: "Đà Nẵng",
+    });
+    await exec("search_laws", {
+      query: "luật doanh nghiệp",
+      scope: null,
+      province: null,
+    });
+
+    assert.deepEqual(capturedBodies[0], {
+      query: "hỗ trợ doanh nghiệp",
+      scope: "provincial",
+      province: "Đà Nẵng",
+    });
+    assert.deepEqual(capturedBodies[1], {
+      query: "luật doanh nghiệp",
+    });
+  });
 });

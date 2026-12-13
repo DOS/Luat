@@ -7,7 +7,9 @@ import type {
   GetRecentChangesParams,
   GetRelatedLawsParams,
   GetWikiTopicParams,
+  JurisdictionScope,
   LegalLocale,
+  QualityTier,
   SearchLawsParams,
   SubscribeChangesParams,
   VerifyCitationParams,
@@ -111,6 +113,19 @@ export const LAW_TOOL_DEFINITIONS: readonly LawToolDefinition[] = [
           minimum: 1,
           maximum: 50,
           default: 10,
+        },
+        scope: {
+          type: "string",
+          enum: ["central", "provincial", "all"],
+          description:
+            "Optional jurisdiction scope filter ('central' | 'provincial' | 'all'). Cannot be combined with province when scope is 'central'.",
+        },
+        province: {
+          type: "string",
+          minLength: 1,
+          maxLength: 120,
+          description:
+            "Optional Vietnamese province slug (e.g., 'ho-chi-minh', 'ha-noi') or province name. Cannot be combined with scope='central'.",
         },
       },
     },
@@ -464,7 +479,27 @@ export function createLawToolExecutor(
     }
     switch (name as LawToolName) {
       case "search_laws":
-        return client.searchLaws(args as unknown as SearchLawsParams);
+        return client.searchLaws({
+          query: args["query"] as string,
+          ...(args["domains"] !== undefined && args["domains"] !== null
+            ? { domains: args["domains"] as string[] }
+            : {}),
+          ...(args["as_of_date"] !== undefined && args["as_of_date"] !== null
+            ? { as_of_date: args["as_of_date"] as string }
+            : {}),
+          ...(args["min_tier"] !== undefined && args["min_tier"] !== null
+            ? { min_tier: args["min_tier"] as QualityTier }
+            : {}),
+          ...(args["limit"] !== undefined && args["limit"] !== null
+            ? { limit: args["limit"] as number }
+            : {}),
+          ...(args["scope"] !== undefined && args["scope"] !== null
+            ? { scope: args["scope"] as JurisdictionScope }
+            : {}),
+          ...(args["province"] !== undefined && args["province"] !== null
+            ? { province: args["province"] as string }
+            : {}),
+        });
       case "get_article":
         return client.getArticle(args as unknown as GetArticleParams);
       case "get_law_as_of":

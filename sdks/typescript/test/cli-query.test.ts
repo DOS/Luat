@@ -670,4 +670,173 @@ describe("dos-law-check catalog & search CLI subcommands", () => {
       }
     );
   });
+
+  it("supports --scope and --province on catalog and search, validates conflicts, and displays jurisdiction metadata", async () => {
+    const help = createCaptureIo();
+    assert.equal(await runCli(["--help"], help.io), 0);
+    const helpText = help.out.join("\n");
+    assert.ok(helpText.includes("--scope <central|provincial|all>"));
+    assert.ok(helpText.includes("--province <slug|name>"));
+
+    const apiKey = "dos_sk_test_jurisdiction_01";
+    const capturedCatalogUrls: string[] = [];
+    const capturedSearchBodies: Array<Record<string, unknown>> = [];
+
+    const enrichedCatalog: BrowseCatalogOutput = {
+      items: [
+        {
+          ...SAMPLE_CATALOG_RESPONSE.items[0]!,
+          jurisdiction_scope: "provincial",
+          province_code: "ho-chi-minh",
+          province_name: "TP. Hồ Chí Minh",
+        },
+        {
+          ...SAMPLE_CATALOG_RESPONSE.items[1]!,
+          jurisdiction_scope: "central",
+          province_code: null,
+          province_name: null,
+        },
+      ],
+      pagination: SAMPLE_CATALOG_RESPONSE.pagination,
+      facets: {
+        ...SAMPLE_CATALOG_RESPONSE.facets,
+        counts_by_scope: [
+          { key: "provincial", label: "Cấp tỉnh", count: 18 },
+          { key: "central", label: "Trung ương", count: 24 },
+        ],
+        counts_by_province: [
+          { key: "ho-chi-minh", label: "TP. Hồ Chí Minh", count: 12 },
+          { key: "ha-noi", label: "TP. Hà Nội", count: 6 },
+        ],
+      },
+      as_of_date: "2026-12-12",
+    };
+
+    const enrichedSearch: EvidencePack = {
+      ...SAMPLE_SEARCH_RESPONSE,
+      evidence: [
+        {
+          ...SAMPLE_SEARCH_RESPONSE.evidence[0]!,
+          jurisdiction_scope: "provincial",
+          province_code: "da-nang",
+          province_name: "TP. Đà Nẵng",
+        },
+        {
+          ...SAMPLE_SEARCH_RESPONSE.evidence[1]!,
+          jurisdiction_scope: "central",
+          province_code: null,
+          province_name: null,
+        },
+      ],
+    };
+
+    await withLoopbackServer(
+      async (req, res) => {
+        if (req.url?.startsWith("/v1/laws/catalog")) {
+          capturedCatalogUrls.push(req.url);
+          res.writeHead(200, { "content-type": "application/json" });
+          res.end(JSON.stringify(enrichedCatalog));
+          return;
+        }
+        const bodyText = await readBodyText(req);
+        capturedSearchBodies.push(JSON.parse(bodyText) as Record<string, unknown>);
+        res.writeHead(200, { "content-type": "application/json" });
+        res.end(JSON.stringify(enrichedSearch));
+      },
+      async (baseUrl) => {
+        // Validation rejects before making HTTP requests
+        const invalidCases: Array<{ args: string[]; expectedErr: RegExp }> = [
+          {
+            args: ["catalog", "--scope", "local", "--base-url", baseUrl],
+            expectedErr: /--scope must be one of: central, provincial, all/,
+          },
+          {
+            args: ["search", "thuế", "--scope", "local", "--base-url", baseUrl],
+            expectedErr: /--scope must be one of: central, provincial, all/,
+          },
+          {
+            args: ["catalog", "--province", "   ", "--base-url", baseUrl],
+            expectedErr: /--province requires a non-empty value/,
+          },
+          {
+            args: ["search", "thuế", "--province", "", "--base-url", baseUrl],
+            expectedErr: /--province requires a non-empty value/,
+          },
+          {
+            args: ["catalog", "--province", "a".repeat(121), "--base-url", baseUrl],
+            expectedErr: /--province must be at most 120 characters/,
+          },
+          {
+            args: ["catalog", "--scope", "central", "--province", "ha-noi", "--base-url", baseUrl],
+            expectedErr: /--scope central cannot be combined with --province/,
+          },
+          {
+            args: ["search", "thuế", "--scope", "central", "--province", "TP. Hồ Chí Minh", "--base-url", baseUrl],
+            expectedErr: /--scope central cannot be combined with --province/,
+          },
+        ];
+
+        for (const tc of invalidCases) {
+          const cap = createCaptureIo({ DOS_API_KEY: apiKey });
+          const code = await runCli(tc.args, cap.io);
+          assert.equal(code, 1);
+          assert.match(cap.err.join("\n"), tc.expectedErr);
+        }
+        assert.equal(capturedCatalogUrls.length, 0);
+        assert.equal(capturedSearchBodies.length, 0);
+
+        // Catalog with --scope & --province
+        const catCap = createCaptureIo({ DOS_API_KEY: apiKey });
+        const catCode = await runCli(
+          [
+            "catalog",
+            "--scope",
+            "provincial",
+            "--province",
+            "ho-chi-minh",
+            "--base-url",
+            baseUrl,
+          ],
+          catCap.io
+        );
+        assert.equal(catCode, 0);
+        const catText = catCap.out.join("\n");
+        assert.ok(catText.includes("Scope: provincial"));
+        assert.ok(catText.includes("Province: TP. Hồ Chí Minh (ho-chi-minh)"));
+        assert.ok(catText.includes("Scope: central"));
+        assert.ok(catText.includes("Top scopes: provincial (Cấp tỉnh: 18), central (Trung ương: 24)"));
+        assert.ok(catText.includes("Top provinces: ho-chi-minh (TP. Hồ Chí Minh: 12), ha-noi (TP. Hà Nội: 6)"));
+
+        const catUrl = new URL(capturedCatalogUrls[0]!, baseUrl);
+        assert.equal(catUrl.searchParams.get("scope"), "provincial");
+        assert.equal(catUrl.searchParams.get("province"), "ho-chi-minh");
+
+        // Search with --scope & --province (name)
+        const searchCap = createCaptureIo({ DOS_API_KEY: apiKey });
+        const searchCode = await runCli(
+          [
+            "search",
+            "hỗ trợ doanh nghiệp",
+            "--scope",
+            "all",
+            "--province",
+            "TP. Đà Nẵng",
+            "--base-url",
+            baseUrl,
+          ],
+          searchCap.io
+        );
+        assert.equal(searchCode, 0);
+        const searchText = searchCap.out.join("\n");
+        assert.ok(searchText.includes("Scope: provincial"));
+        assert.ok(searchText.includes("Province: TP. Đà Nẵng (da-nang)"));
+        assert.ok(searchText.includes("Scope: central"));
+        assert.deepEqual(capturedSearchBodies[0], {
+          query: "hỗ trợ doanh nghiệp",
+          scope: "all",
+          province: "TP. Đà Nẵng",
+        });
+      }
+    );
+  });
 });

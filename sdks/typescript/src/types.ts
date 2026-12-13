@@ -16,6 +16,78 @@ export type LegalDocType =
   | "khac";
 
 export type QualityTier = "bronze" | "silver" | "gold";
+export type JurisdictionScope = "central" | "provincial" | "all";
+export type DocumentJurisdictionScope = "central" | "provincial";
+
+export const VIETNAM_PROVINCE_CODES = [
+  "ha-noi",
+  "ho-chi-minh",
+  "hai-phong",
+  "da-nang",
+  "can-tho",
+  "thua-thien-hue",
+  "an-giang",
+  "ba-ria-vung-tau",
+  "bac-giang",
+  "bac-kan",
+  "bac-lieu",
+  "bac-ninh",
+  "ben-tre",
+  "binh-dinh",
+  "binh-duong",
+  "binh-phuoc",
+  "binh-thuan",
+  "ca-mau",
+  "cao-bang",
+  "dak-lak",
+  "dak-nong",
+  "dien-bien",
+  "dong-nai",
+  "dong-thap",
+  "gia-lai",
+  "ha-giang",
+  "ha-nam",
+  "ha-tinh",
+  "hai-duong",
+  "hau-giang",
+  "hoa-binh",
+  "hung-yen",
+  "khanh-hoa",
+  "kien-giang",
+  "kon-tum",
+  "lai-chau",
+  "lam-dong",
+  "lang-son",
+  "lao-cai",
+  "long-an",
+  "nam-dinh",
+  "nghe-an",
+  "ninh-binh",
+  "ninh-thuan",
+  "phu-tho",
+  "phu-yen",
+  "quang-binh",
+  "quang-nam",
+  "quang-ngai",
+  "quang-ninh",
+  "quang-tri",
+  "soc-trang",
+  "son-la",
+  "tay-ninh",
+  "thai-binh",
+  "thai-nguyen",
+  "thanh-hoa",
+  "tien-giang",
+  "tra-vinh",
+  "tuyen-quang",
+  "vinh-long",
+  "vinh-phuc",
+  "yen-bai",
+  "ha-tay",
+] as const;
+
+export type VietnamProvinceCode = (typeof VIETNAM_PROVINCE_CODES)[number];
+
 export type AnswerMode = "knowledge" | "execution";
 export type ConfidenceLevel = "high" | "medium" | "insufficient_evidence";
 export type EffectivenessStatus =
@@ -127,6 +199,9 @@ export interface EvidenceItem {
   domains?: string[];
   breadcrumb?: string;
   highlights?: ExcerptHighlight[];
+  jurisdiction_scope?: DocumentJurisdictionScope;
+  province_code?: VietnamProvinceCode | null;
+  province_name?: string | null;
 }
 
 export interface WikiContextItem {
@@ -176,6 +251,8 @@ export interface SearchLawsParams {
   as_of_date?: string;
   min_tier?: QualityTier;
   limit?: number;
+  scope?: JurisdictionScope;
+  province?: string;
 }
 
 export interface GetArticleParams {
@@ -318,6 +395,8 @@ export interface BrowseCatalogInput {
   sort?: BrowseCatalogSort;
   page?: number;
   limit?: number;
+  scope?: JurisdictionScope;
+  province?: string;
 }
 
 export interface CatalogFacetBucket {
@@ -346,6 +425,9 @@ export interface BrowseCatalogItem {
   effectiveness_status: EffectivenessStatus;
   official_url: string | null;
   quality_tier: QualityTier;
+  jurisdiction_scope?: DocumentJurisdictionScope;
+  province_code?: VietnamProvinceCode | null;
+  province_name?: string | null;
 }
 
 export interface BrowseCatalogOutput {
@@ -355,6 +437,8 @@ export interface BrowseCatalogOutput {
     total_documents: number;
     counts_by_domain: CatalogFacetBucket[];
     counts_by_doc_type: CatalogFacetBucket[];
+    counts_by_scope?: CatalogFacetBucket[];
+    counts_by_province?: CatalogFacetBucket[];
   };
   as_of_date: string;
 }

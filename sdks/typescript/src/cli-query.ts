@@ -7,11 +7,14 @@ import type {
   BrowseCatalogSort,
   CatalogDocTypeInput,
   CatalogFacetBucket,
+  DocumentJurisdictionScope,
   EffectivenessStatus,
   EvidencePack,
   ExcerptHighlight,
+  JurisdictionScope,
   QualityTier,
   SearchLawsParams,
+  VietnamProvinceCode,
 } from "./types.js";
 
 export const DEFAULT_LAW_BASE_URL = "https://law.dos.ai";
@@ -30,6 +33,12 @@ const VALID_CATALOG_SORTS = new Set<BrowseCatalogSort>([
 ]);
 
 const VALID_QUALITY_TIERS = new Set<QualityTier>(["bronze", "silver", "gold"]);
+
+const VALID_JURISDICTION_SCOPES = new Set<JurisdictionScope>([
+  "central",
+  "provincial",
+  "all",
+]);
 
 const VALID_CATALOG_DOC_TYPES = new Set<CatalogDocTypeInput>([
   "hp",
@@ -65,6 +74,8 @@ const VALID_CATALOG_DOC_TYPES = new Set<CatalogDocTypeInput>([
 const CATALOG_ALLOWED_FLAGS = new Set([
   "domain",
   "doc-type",
+  "scope",
+  "province",
   "as-of",
   "status",
   "issuer",
@@ -82,6 +93,8 @@ const SEARCH_ALLOWED_FLAGS = new Set([
   "query",
   "as-of",
   "domain",
+  "scope",
+  "province",
   "min-tier",
   "limit",
   "base-url",
@@ -169,6 +182,47 @@ function parseEnumValue<T extends string>(
   allowed: ReadonlySet<T>
 ): T | null {
   return allowed.has(raw as T) ? (raw as T) : null;
+}
+
+function parseJurisdictionFlags(
+  parsed: ParsedCliArgs,
+  stderr: (line: string) => void
+): { scope?: JurisdictionScope; province?: string } | null {
+  let scope: JurisdictionScope | undefined;
+  const rawScope = parsed.flags["scope"];
+  if (rawScope !== undefined) {
+    const parsedScope = parseEnumValue(rawScope, VALID_JURISDICTION_SCOPES);
+    if (!parsedScope) {
+      stderr("Error: --scope must be one of: central, provincial, all.");
+      return null;
+    }
+    scope = parsedScope;
+  }
+
+  let province: string | undefined;
+  const rawProvince = parsed.flags["province"];
+  if (rawProvince !== undefined) {
+    const trimmed = rawProvince.trim();
+    if (trimmed.length === 0) {
+      stderr("Error: --province requires a non-empty value.");
+      return null;
+    }
+    if (trimmed.length > 120) {
+      stderr("Error: --province must be at most 120 characters.");
+      return null;
+    }
+    province = trimmed;
+  }
+
+  if (scope === "central" && province !== undefined) {
+    stderr("Error: --scope central cannot be combined with --province.");
+    return null;
+  }
+
+  return {
+    ...(scope !== undefined ? { scope } : {}),
+    ...(province !== undefined ? { province } : {}),
+  };
 }
 
 function prepareQueryIo(
@@ -344,6 +398,25 @@ function formatFacetBuckets(
   return remaining > 0 ? `${shown.join(", ")}, +${remaining} more` : shown.join(", ");
 }
 
+function formatJurisdictionMeta(item: {
+  jurisdiction_scope?: DocumentJurisdictionScope;
+  province_code?: VietnamProvinceCode | null;
+  province_name?: string | null;
+}): string[] {
+  const parts: string[] = [];
+  if (item.jurisdiction_scope) {
+    parts.push(`Scope: ${item.jurisdiction_scope}`);
+  }
+  if (item.province_name && item.province_code && item.province_name !== item.province_code) {
+    parts.push(`Province: ${item.province_name} (${item.province_code})`);
+  } else if (item.province_name) {
+    parts.push(`Province: ${item.province_name}`);
+  } else if (item.province_code) {
+    parts.push(`Province: ${item.province_code}`);
+  }
+  return parts;
+}
+
 function extractHighlightSnippets(
   excerpt: string,
   highlights: readonly ExcerptHighlight[] | undefined
@@ -400,7 +473,7 @@ export function formatCatalogSummary(output: BrowseCatalogOutput): string {
       lines.push(
         `     URI: ${item.doc_uri} | Issuer: ${item.issuer} | Tier: ${item.quality_tier}`
       );
-      const details: string[] = [];
+      const details: string[] = [...formatJurisdictionMeta(item)];
       if (item.issued_date) {
         details.push(`Issued: ${item.issued_date}`);
       }
@@ -421,13 +494,21 @@ export function formatCatalogSummary(output: BrowseCatalogOutput): string {
 
   const domainFacets = formatFacetBuckets(output.facets?.counts_by_domain);
   const docTypeFacets = formatFacetBuckets(output.facets?.counts_by_doc_type);
-  if (domainFacets || docTypeFacets) {
+  const scopeFacets = formatFacetBuckets(output.facets?.counts_by_scope);
+  const provinceFacets = formatFacetBuckets(output.facets?.counts_by_province);
+  if (domainFacets || docTypeFacets || scopeFacets || provinceFacets) {
     lines.push("");
     if (domainFacets) {
       lines.push(`Top domains: ${domainFacets}`);
     }
     if (docTypeFacets) {
       lines.push(`Top doc types: ${docTypeFacets}`);
+    }
+    if (scopeFacets) {
+      lines.push(`Top scopes: ${scopeFacets}`);
+    }
+    if (provinceFacets) {
+      lines.push(`Top provinces: ${provinceFacets}`);
     }
   }
 
@@ -470,6 +551,7 @@ export function formatSearchSummary(pack: EvidencePack): string {
       if (Array.isArray(item.domains) && item.domains.length > 0) {
         meta.push(`Domains: ${item.domains.join(", ")}`);
       }
+      meta.push(...formatJurisdictionMeta(item));
       if (meta.length > 0) {
         lines.push(`     ${meta.join(" | ")}`);
       }
@@ -624,6 +706,17 @@ export async function runCatalogCommand(
     params.page = page;
   }
 
+  const jurisdiction = parseJurisdictionFlags(parsed, ctx.stderr);
+  if (!jurisdiction) {
+    return 1;
+  }
+  if (jurisdiction.scope !== undefined) {
+    params.scope = jurisdiction.scope;
+  }
+  if (jurisdiction.province !== undefined) {
+    params.province = jurisdiction.province;
+  }
+
   const client = resolveClient(ctx, io);
   if (!client) {
     return 1;
@@ -722,6 +815,17 @@ export async function runSearchCommand(
       return 1;
     }
     params.min_tier = minTier;
+  }
+
+  const jurisdiction = parseJurisdictionFlags(parsed, ctx.stderr);
+  if (!jurisdiction) {
+    return 1;
+  }
+  if (jurisdiction.scope !== undefined) {
+    params.scope = jurisdiction.scope;
+  }
+  if (jurisdiction.province !== undefined) {
+    params.province = jurisdiction.province;
   }
 
   const client = resolveClient(ctx, io);

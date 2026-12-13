@@ -45,8 +45,8 @@ const HELP_TEXT = `dos-law-check — Thin developer CLI for law.dos.ai (MCP 2025
 Usage:
   dos-law-check doctor [--base-url https://law.dos.ai] [--mcp-endpoint https://law.dos.ai/mcp] [--portal-url https://beta.luat.app] [--check-portal] [--api-key-env DOS_API_KEY] [--secret-env DOS_LEGAL_WEBHOOK_SECRET] [--query "hóa đơn điện tử"]
   dos-law-check init <client> [--write <path>] [--force]
-  dos-law-check catalog [--domain <key>] [--doc-type <type>] [--as-of <YYYY-MM-DD>] [--status <status>] [--issuer <text>] [--year <YYYY>] [--sort <sort>] [--page <n>] [--limit <n>] [--base-url https://law.dos.ai] [--api-key <key>] [--api-key-env DOS_API_KEY] [--json]
-  dos-law-check search <query> [--query <text>] [--as-of <YYYY-MM-DD>] [--domain <key>] [--min-tier <bronze|silver|gold>] [--limit <n>] [--base-url https://law.dos.ai] [--api-key <key>] [--api-key-env DOS_API_KEY] [--json]
+  dos-law-check catalog [--domain <key>] [--doc-type <type>] [--scope <central|provincial|all>] [--province <slug|name>] [--as-of <YYYY-MM-DD>] [--status <status>] [--issuer <text>] [--year <YYYY>] [--sort <sort>] [--page <n>] [--limit <n>] [--base-url https://law.dos.ai] [--api-key <key>] [--api-key-env DOS_API_KEY] [--json]
+  dos-law-check search <query> [--query <text>] [--as-of <YYYY-MM-DD>] [--domain <key>] [--scope <central|provincial|all>] [--province <slug|name>] [--min-tier <bronze|silver|gold>] [--limit <n>] [--base-url https://law.dos.ai] [--api-key <key>] [--api-key-env DOS_API_KEY] [--json]
   dos-law-check rest-check [--base-url https://law.dos.ai] [--api-key-env DOS_API_KEY] [--query "hóa đơn điện tử"]
   dos-law-check mcp-check [--endpoint https://law.dos.ai/mcp] [--api-key-env DOS_API_KEY]
   dos-law-check mcp-proxy [--endpoint https://law.dos.ai/mcp] [--api-key-env DOS_API_KEY]
