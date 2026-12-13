@@ -61,7 +61,7 @@ DOS Legal Core enforces a strict separation between exploratory research and hig
 
 ## Canonical Error Envelope (`LawApiError`)
 
-All non-2xx REST responses return `{ "error": { "code": "...", "message": "...", "request_id"?: "..." } }` using one of the 12 canonical error codes:
+All non-2xx REST responses return `{ "error": { "code": "...", "message": "...", "request_id"?: "..." } }` using one of the 13 canonical error codes:
 
 - `INVALID_URI`
 - `INVALID_DATE_RANGE`
@@ -74,6 +74,7 @@ All non-2xx REST responses return `{ "error": { "code": "...", "message": "...",
 - `WEBHOOK_REPLAY_EXPIRED`
 - `WEBHOOK_SIGNATURE_INVALID`
 - `RATE_LIMITED`
+- `AI_DISABLED` — HTTP `503` / feature disabled when AI assistant or AI generation capabilities are disabled for the tenant or environment
 - `INTERNAL_ERROR`
 
 ## Optional `EvidenceItem` Enrichment Fields

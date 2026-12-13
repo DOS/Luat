@@ -479,6 +479,10 @@ const ERROR_CODE_DESCRIPTIONS = {
     vi: "Vượt giới hạn tần suất (RPM hoặc hạn mức ngày gói Free); xem header Retry-After.",
     en: "Rate limit or Free-tier daily quota exceeded; inspect Retry-After.",
   },
+  AI_DISABLED: {
+    vi: "Tính năng AI assistant hoặc sinh nội dung AI đang bị tắt cho tổ chức hoặc môi trường này (HTTP 503).",
+    en: "AI assistant or AI generation is disabled for this tenant or environment (HTTP 503).",
+  },
   INTERNAL_ERROR: {
     vi: "Lỗi nội bộ tạm thời; gửi kèm header X-Request-Id khi báo cáo sự cố.",
     en: "Transient internal error; include X-Request-Id when reporting.",
@@ -1346,8 +1350,26 @@ export function verifyBuiltDocsSite({ repoRoot = REPO_ROOT, outDir }) {
     `Expected 11 Free / 8 Paid REST routes, got ${data.meta?.counts?.restOpsFree}/${data.meta?.counts?.restOpsPaid}`
   );
   assert(
-    Array.isArray(data.errorCodes) && data.errorCodes.length === 12,
-    `Expected 12 LawErrorCode values, got ${data.errorCodes?.length}`
+    Array.isArray(data.errorCodes) &&
+      data.errorCodes.length === 13 &&
+      data.errorCodes.some((e) => e.code === "AI_DISABLED"),
+    `Expected 13 LawErrorCode values including AI_DISABLED, got ${data.errorCodes?.length}`
+  );
+  const getLawAsOfMcp = (data.tools ?? []).find((t) => t.name === "get_law_as_of");
+  const getLawAsOfLocaleParam = (getLawAsOfMcp?.parameters ?? []).find(
+    (p) => p.name === "locale"
+  );
+  assert(
+    Boolean(getLawAsOfLocaleParam) && getLawAsOfLocaleParam.required === false,
+    "get_law_as_of MCP tool in data.json must expose optional locale parameter"
+  );
+  const getLawAsOfRest = (data.restRoutes ?? []).find((r) => r.id === "getLawAsOf");
+  const getLawAsOfRestLocale = (getLawAsOfRest?.parameters ?? []).find(
+    (p) => p.name === "locale"
+  );
+  assert(
+    Boolean(getLawAsOfRestLocale) && getLawAsOfRestLocale.required === false,
+    "getLawAsOf REST route in data.json must expose optional locale parameter"
   );
 
   // 5. Validate raw copied specs

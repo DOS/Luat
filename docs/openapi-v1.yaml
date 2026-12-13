@@ -2,7 +2,7 @@
 # Fully synchronized with packages/luat-contracts (DOS/DOS.AI#9826, c1e46f68),
 # apps/luat-api (DOS/DOS.AI#9860, PR #9987, 9f93ac97), and the commercial
 # law.dos.ai API Gateway proxy (services/api-gateway, DOS/DOS.AI PR #10013).
-# Also synced with packages/luat-contracts (DOS/DOS.AI#10172, #10183).
+# Also synced with packages/luat-contracts (DOS/DOS.AI#10172, #10183, #10217).
 # Live gateways also expose GET /openapi.json with host-matched servers: [{ url: "/v1" }].
 openapi: 3.1.0
 info:
@@ -87,6 +87,13 @@ paths:
           schema:
             type: string
             format: date
+        - name: locale
+          in: query
+          required: false
+          description: Optional localization preference for rendered metadata and disclaimers (vi or en).
+          schema:
+            type: string
+            enum: [vi, en]
       responses:
         "200":
           description: Consolidated document labeled synthesized or official_consolidated
@@ -554,6 +561,7 @@ components:
         - WEBHOOK_REPLAY_EXPIRED
         - WEBHOOK_SIGNATURE_INVALID
         - RATE_LIMITED
+        - AI_DISABLED
         - INTERNAL_ERROR
 
     LawApiError:

@@ -15,7 +15,7 @@ All retrieval and verification tools return structured [`EvidencePack`](../specs
 |---|---|---|---|
 | 1 | `search_laws` | `search_laws(query, domains?, as_of_date?, min_tier?, limit?)` | Hybrid search (exact + FTS + vector + graph rerank) filtered by temporal validity |
 | 2 | `get_article` | `get_article(node_uri, as_of_date?)` | Exact clause/article + hierarchy breadcrumbs + active amendments |
-| 3 | `get_law_as_of` | `get_law_as_of(doc_uri, as_of_date)` | Point-in-time consolidated view (`synthesized` vs `official_consolidated`) |
+| 3 | `get_law_as_of` | `get_law_as_of(doc_uri, as_of_date, locale?)` | Point-in-time consolidated view (`synthesized` vs `official_consolidated`) |
 | 4 | `check_effectiveness` | `check_effectiveness(doc_uri_or_node_uri, as_of_date)` | Deterministic temporal & relation validity check |
 | 5 | `compare_versions` | `compare_versions(node_uri, date_a, date_b)` | Structured clause-level diff between two legal dates |
 | 6 | `get_related_laws` | `get_related_laws(doc_uri, relation_types?, depth?)` | Temporal Knowledge Graph traversal (`amends`, `guides`, `repeals`, `exception_to`, ...) |
@@ -38,7 +38,7 @@ All retrieval and verification tools return structured [`EvidencePack`](../specs
 - **Returns:** `{ breadcrumbs: [{ node_uri, heading }], evidence_pack }`.
 
 ### 3. `get_law_as_of`
-- **Parameters:** `doc_uri` (Canonical document URI, required), `as_of_date` (`YYYY-MM-DD`, required).
+- **Parameters:** `doc_uri` (Canonical document URI, required), `as_of_date` (`YYYY-MM-DD`, required), `locale?` (`"vi" | "en"`).
 - **Returns:** `{ doc_uri, as_of_date, consolidation_type: "synthesized" | "official_consolidated", official_source_disclaimer, evidence_pack }`.
 
 ### 4. `check_effectiveness`

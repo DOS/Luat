@@ -91,7 +91,7 @@
       quickstartTitle: "4. Bắt đầu nhanh, SDK, CLI (dos-law-check) & Mã lỗi chuẩn",
       quickstartLead:
         "Cả TypeScript SDK (@dos.ai/law) và Python SDK (dos-law) đều không có phụ thuộc runtime bên thứ ba, hỗ trợ REST v1, MCP 2025-03-26, retry 429/503 và xác thực webhook HMAC-SHA256.",
-      errorsTitle: "12 mã lỗi chuẩn (LawErrorCode) & xử lý HTTP Gateway",
+      errorsTitle: "13 mã lỗi chuẩn (LawErrorCode) & xử lý HTTP Gateway",
       errorsLead:
         "Khi gặp 402 Payment Required, 429 Too Many Requests hoặc 503 Service Unavailable, luôn kiểm tra header Retry-After và lưu lại X-Request-Id để đối chiếu.",
       toolsTitle: "5. Công cụ thử nghiệm nhanh (Canonical URI & Webhook HMAC-SHA256)",
@@ -304,7 +304,7 @@
       quickstartTitle: "4. Quickstart, SDKs, CLI (dos-law-check) & Error Codes",
       quickstartLead:
         "Both @dos.ai/law (TypeScript) and dos-law (Python) ship with zero runtime dependencies, automatic 429/503 retries, MCP 2025-03-26, and HMAC-SHA256 webhook verification.",
-      errorsTitle: "12 Canonical LawErrorCode Values & Gateway Handling",
+      errorsTitle: "13 Canonical LawErrorCode Values & Gateway Handling",
       errorsLead:
         "On 402 Payment Required, 429 Too Many Requests, or 503 Service Unavailable, inspect Retry-After and record X-Request-Id for support diagnostics.",
       toolsTitle: "5. Interactive Playgrounds (Canonical URI & HMAC-SHA256 Webhook Tester)",

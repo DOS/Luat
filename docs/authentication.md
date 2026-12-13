@@ -45,6 +45,7 @@ Commercial gateway errors use a structured JSON envelope and standard trace/back
 - **`402 Payment Required`** (`type: "insufficient_quota"`, codes `tier_entitlement_required`, `free_tier_disabled`, `free_tier_batch_requires_upgrade`): upgrade or top up credits at `https://app.dos.ai/billing`.
 - **`429 Too Many Requests`** (`type: "rate_limit_error"`, codes `rate_limit_exceeded`, `free_daily_limit_exceeded`): inspect `Retry-After` (seconds), `X-RateLimit-Limit`, and `X-RateLimit-Remaining` headers before retrying.
 - **`503 Service Unavailable`** (`type: "server_error"`, e.g. `law_proxy_unconfigured`, `law_billing_unavailable`): temporary infrastructure or billing unavailability; retry with exponential backoff.
+- **`503 Service Unavailable` / Feature Disabled** (`code: "AI_DISABLED"` in canonical `LawErrorCode`): returned when AI assistant or AI generation features are disabled for the tenant or environment; unlike transient proxy/billing outages, do not expect blind retries to succeed until AI features are enabled.
 - **`X-Request-Id`**: always inspect and include this response header when reporting issues. Both `@dos.ai/law` (`DosLawApiError.requestId`, `.errorType`, `.retryAfterSeconds`) and `dos-law` (`DosLawApiError.request_id`, `.error_type`, `.retry_after_seconds`) parse these fields automatically.
 
 ---

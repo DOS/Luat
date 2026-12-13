@@ -296,6 +296,7 @@
         "WEBHOOK_REPLAY_EXPIRED",
         "WEBHOOK_SIGNATURE_INVALID",
         "RATE_LIMITED",
+        "AI_DISABLED",
         "INTERNAL_ERROR"
       ]
     },

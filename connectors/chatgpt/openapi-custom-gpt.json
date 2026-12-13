@@ -108,6 +108,16 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "name": "locale",
+            "in": "query",
+            "required": false,
+            "description": "Optional localization preference for rendered metadata and disclaimers (vi or en)",
+            "schema": {
+              "type": "string",
+              "enum": ["vi", "en"]
+            }
           }
         ],
         "responses": {
