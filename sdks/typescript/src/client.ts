@@ -22,6 +22,7 @@ import type {
   GetRelatedLawsResponse,
   GetWikiTopicParams,
   GetWikiTopicResponse,
+  JurisdictionScope,
   LawAsOfResponse,
   LawErrorCode,
   ListWatchSubscriptionsResponse,
@@ -86,6 +87,59 @@ export function computeRetryDelayMs(
     return requestedMs > maxDelayMs ? null : requestedMs;
   }
   return Math.min(baseDelayMs * 2 ** attempt, maxDelayMs);
+}
+
+/**
+ * Normalizes optional `scope` and `province` filters and rejects combining
+ * `scope: "central"` with a non-empty `province`.
+ */
+export function validateJurisdictionFilter(
+  scope?: JurisdictionScope,
+  province?: string
+): { scope?: JurisdictionScope; province?: string } {
+  const normalizedScope =
+    typeof scope === "string"
+      ? (scope.trim() as JurisdictionScope)
+      : undefined;
+  const normalizedProvince =
+    typeof province === "string" ? province.trim() : undefined;
+
+  const hasScope =
+    normalizedScope !== undefined && normalizedScope.length > 0;
+  const hasProvince =
+    normalizedProvince !== undefined && normalizedProvince.length > 0;
+
+  if (hasScope && normalizedScope === "central" && hasProvince) {
+    throw new RangeError(
+      'Invalid jurisdiction filter: scope "central" cannot be combined with a province filter.'
+    );
+  }
+
+  return {
+    ...(hasScope ? { scope: normalizedScope } : {}),
+    ...(hasProvince ? { province: normalizedProvince } : {}),
+  };
+}
+
+/**
+ * Validates and constructs a normalized `SearchLawsParams` payload for REST/MCP.
+ */
+export function buildSearchLawsPayload(
+  params: SearchLawsParams
+): SearchLawsParams {
+  const { scope, province } = validateJurisdictionFilter(
+    params.scope,
+    params.province
+  );
+  return {
+    query: params.query,
+    ...(params.domains !== undefined ? { domains: params.domains } : {}),
+    ...(params.as_of_date !== undefined ? { as_of_date: params.as_of_date } : {}),
+    ...(params.min_tier !== undefined ? { min_tier: params.min_tier } : {}),
+    ...(params.limit !== undefined ? { limit: params.limit } : {}),
+    ...(scope !== undefined ? { scope } : {}),
+    ...(province !== undefined ? { province } : {}),
+  };
 }
 
 export class DosLawApiError extends Error {
@@ -258,8 +312,9 @@ export class DosLawClient {
   }
 
   async searchLaws(params: SearchLawsParams): Promise<EvidencePack> {
+    const payload = buildSearchLawsPayload(params);
     return this.request<EvidencePack>("POST", "/v1/laws/search", {
-      body: params,
+      body: payload,
       retryable: true,
     });
   }
@@ -328,6 +383,10 @@ export class DosLawClient {
   ): Promise<BrowseCatalogOutput> {
     const query: Record<string, string> = {};
     if (params) {
+      const { scope, province } = validateJurisdictionFilter(
+        params.scope,
+        params.province
+      );
       const entries: ReadonlyArray<
         readonly [keyof BrowseCatalogInput, string | number | undefined]
       > = [
@@ -340,6 +399,8 @@ export class DosLawClient {
         ["sort", params.sort],
         ["page", params.page],
         ["limit", params.limit],
+        ["scope", scope],
+        ["province", province],
       ];
       for (const [key, value] of entries) {
         if (value !== undefined && value !== null && value !== "") {

@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import {
   DosLawApiError,
   DosLawClient,
+  VIETNAM_PROVINCE_CODES,
   type BrowseCatalogInput,
   type BrowseCatalogItem,
   type BrowseCatalogOutput,
@@ -10,12 +11,16 @@ import {
   type CatalogDocTypeInput,
   type CatalogFacetBucket,
   type CatalogPagination,
+  type DocumentJurisdictionScope,
   type EvidenceItem,
   type EvidencePack,
   type ExcerptHighlight,
   type GetLawAsOfParams,
+  type JurisdictionScope,
   type LawErrorCode,
   type LegalLocale,
+  type SearchLawsParams,
+  type VietnamProvinceCode,
 } from "../src/index.js";
 
 describe("DosLawClient", () => {
@@ -809,5 +814,210 @@ describe("DosLawClient", () => {
 
     const undefinedUrl = new URL(capturedUrls[3]!);
     assert.equal(undefinedUrl.searchParams.has("locale"), false);
+  });
+
+  it("exports all 64 canonical VIETNAM_PROVINCE_CODES slugs", () => {
+    const expectedCodes = [
+      "ha-noi", "ho-chi-minh", "hai-phong", "da-nang", "can-tho", "thua-thien-hue",
+      "an-giang", "ba-ria-vung-tau", "bac-giang", "bac-kan", "bac-lieu", "bac-ninh",
+      "ben-tre", "binh-dinh", "binh-duong", "binh-phuoc", "binh-thuan", "ca-mau",
+      "cao-bang", "dak-lak", "dak-nong", "dien-bien", "dong-nai", "dong-thap",
+      "gia-lai", "ha-giang", "ha-nam", "ha-tinh", "hai-duong", "hau-giang",
+      "hoa-binh", "hung-yen", "khanh-hoa", "kien-giang", "kon-tum", "lai-chau",
+      "lam-dong", "lang-son", "lao-cai", "long-an", "nam-dinh", "nghe-an",
+      "ninh-binh", "ninh-thuan", "phu-tho", "phu-yen", "quang-binh", "quang-nam",
+      "quang-ngai", "quang-ninh", "quang-tri", "soc-trang", "son-la", "tay-ninh",
+      "thai-binh", "thai-nguyen", "thanh-hoa", "tien-giang", "tra-vinh",
+      "tuyen-quang", "vinh-long", "vinh-phuc", "yen-bai", "ha-tay",
+    ];
+    assert.equal(VIETNAM_PROVINCE_CODES.length, 64);
+    assert.equal(new Set(VIETNAM_PROVINCE_CODES).size, 64);
+    assert.deepEqual([...VIETNAM_PROVINCE_CODES], expectedCodes);
+    for (const code of VIETNAM_PROVINCE_CODES) {
+      assert.match(code, /^[a-z]+(?:-[a-z]+)*$/);
+    }
+    const sampleCode: VietnamProvinceCode = "ha-tay";
+    assert.ok(VIETNAM_PROVINCE_CODES.includes(sampleCode));
+  });
+
+  it("validates and forwards jurisdiction scope & province on searchLaws() and browseCatalog()", async () => {
+    const searchBodies: Array<Record<string, unknown>> = [];
+    const catalogUrls: string[] = [];
+    let fetchCalls = 0;
+
+    const mockFetch: typeof globalThis.fetch = async (input, init) => {
+      fetchCalls++;
+      const url = new URL(String(input));
+      if (url.pathname === "/v1/laws/search") {
+        searchBodies.push(JSON.parse(String(init?.body)) as Record<string, unknown>);
+        const docScope: DocumentJurisdictionScope = "provincial";
+        const payload: EvidencePack = {
+          query_as_of_date: "2026-12-13",
+          answer_mode: "knowledge",
+          confidence: "high",
+          evidence: [
+            {
+              node_uri: "vn/qd/2025/10-qd-ubnd/art-1",
+              version_id: "01950000-0000-7000-8000-000000000901",
+              doc_number: "10/2025/QĐ-UBND",
+              quality_tier: "gold",
+              effectiveness_at_date: "effective",
+              valid_range: ["2025-05-01", null],
+              excerpt: "Quy định hỗ trợ doanh nghiệp nhỏ và vừa tại TP. Hồ Chí Minh.",
+              official_url: "https://vbpl.vn/hochiminh/Pages/vbpq-toanvan.aspx?ItemID=1",
+              related_modifications: [],
+              jurisdiction_scope: docScope,
+              province_code: "ho-chi-minh",
+              province_name: "TP. Hồ Chí Minh",
+            },
+            {
+              node_uri: "vn/luat/2020/59-2020-qh14/art-1",
+              version_id: "01950000-0000-7000-8000-000000000902",
+              doc_number: "59/2020/QH14",
+              quality_tier: "gold",
+              effectiveness_at_date: "effective",
+              valid_range: ["2021-01-01", null],
+              excerpt: "Luật Doanh nghiệp áp dụng thống nhất trên toàn quốc.",
+              official_url: "https://vbpl.vn/TW/Pages/vbpq-toanvan.aspx?ItemID=143008",
+              related_modifications: [],
+              jurisdiction_scope: "central",
+              province_code: null,
+              province_name: null,
+            },
+          ],
+          wiki_context: [],
+          warnings: [],
+        };
+        return new Response(JSON.stringify(payload), {
+          status: 200,
+          headers: { "content-type": "application/json" },
+        });
+      }
+
+      catalogUrls.push(url.toString());
+      const catalogPayload: BrowseCatalogOutput = {
+        items: [
+          {
+            doc_uri: "vn/qd/2025/10-qd-ubnd",
+            doc_number: "10/2025/QĐ-UBND",
+            title: "Quyết định hỗ trợ doanh nghiệp địa phương",
+            doc_type: "qd",
+            doc_type_label: "Quyết định",
+            issuer: "UBND TP. Hồ Chí Minh",
+            issued_date: "2025-04-15",
+            effective_date: "2025-05-01",
+            domains: ["enterprise"],
+            effectiveness_status: "effective",
+            official_url: null,
+            quality_tier: "gold",
+            jurisdiction_scope: "provincial",
+            province_code: "ho-chi-minh",
+            province_name: "TP. Hồ Chí Minh",
+          },
+        ],
+        pagination: { page: 1, limit: 20, total_items: 1, total_pages: 1 },
+        facets: {
+          total_documents: 1,
+          counts_by_domain: [{ key: "enterprise", label: "Doanh nghiệp", count: 1 }],
+          counts_by_doc_type: [{ key: "qd", label: "Quyết định", count: 1 }],
+          counts_by_scope: [
+            { key: "provincial", label: "Cấp tỉnh", count: 1 },
+            { key: "central", label: "Trung ương", count: 0 },
+          ],
+          counts_by_province: [
+            { key: "ho-chi-minh", label: "TP. Hồ Chí Minh", count: 1 },
+          ],
+        },
+        as_of_date: "2026-12-13",
+      };
+      return new Response(JSON.stringify(catalogPayload), {
+        status: 200,
+        headers: { "content-type": "application/json" },
+      });
+    };
+
+    const client = new DosLawClient({ apiKey: "dos_sk_test_key", fetch: mockFetch });
+
+    // Rejects scope: "central" + non-empty province before making HTTP calls
+    await assert.rejects(
+      () =>
+        client.searchLaws({
+          query: "thuế",
+          scope: "central",
+          province: "ha-noi",
+        }),
+      (err: unknown) => err instanceof RangeError && /central/i.test(err.message) && /province/i.test(err.message)
+    );
+    await assert.rejects(
+      () =>
+        client.browseCatalog({
+          scope: "central",
+          province: "Thành phố Hà Nội",
+        }),
+      (err: unknown) => err instanceof RangeError && /central/i.test(err.message) && /province/i.test(err.message)
+    );
+    assert.equal(fetchCalls, 0);
+
+    // Valid searchLaws calls (provincial + province, central without province, empty province omitted)
+    const provincialScope: JurisdictionScope = "provincial";
+    const searchParams: SearchLawsParams = {
+      query: "hỗ trợ doanh nghiệp",
+      scope: provincialScope,
+      province: "TP. Hồ Chí Minh",
+    };
+    const pack = await client.searchLaws(searchParams);
+    assert.equal(pack.evidence[0]?.jurisdiction_scope, "provincial");
+    assert.equal(pack.evidence[0]?.province_code, "ho-chi-minh");
+    assert.equal(pack.evidence[0]?.province_name, "TP. Hồ Chí Minh");
+    assert.equal(pack.evidence[1]?.jurisdiction_scope, "central");
+    assert.equal(pack.evidence[1]?.province_code, null);
+    assert.equal(pack.evidence[1]?.province_name, null);
+
+    await client.searchLaws({ query: "luật doanh nghiệp", scope: "central", province: "   " });
+    await client.searchLaws({ query: "thuế", scope: "all", province: "ha-tay" });
+
+    assert.deepEqual(searchBodies[0], {
+      query: "hỗ trợ doanh nghiệp",
+      scope: "provincial",
+      province: "TP. Hồ Chí Minh",
+    });
+    assert.deepEqual(searchBodies[1], {
+      query: "luật doanh nghiệp",
+      scope: "central",
+    });
+    assert.deepEqual(searchBodies[2], {
+      query: "thuế",
+      scope: "all",
+      province: "ha-tay",
+    });
+
+    // Valid browseCatalog calls + facet parsing + empty value omission
+    const cat1 = await client.browseCatalog({
+      scope: "provincial",
+      province: "ho-chi-minh",
+    });
+    assert.equal(cat1.items[0]?.jurisdiction_scope, "provincial");
+    assert.equal(cat1.items[0]?.province_code, "ho-chi-minh");
+    assert.equal(cat1.items[0]?.province_name, "TP. Hồ Chí Minh");
+    assert.deepEqual(cat1.facets.counts_by_scope, [
+      { key: "provincial", label: "Cấp tỉnh", count: 1 },
+      { key: "central", label: "Trung ương", count: 0 },
+    ]);
+    assert.deepEqual(cat1.facets.counts_by_province, [
+      { key: "ho-chi-minh", label: "TP. Hồ Chí Minh", count: 1 },
+    ]);
+
+    await client.browseCatalog({
+      scope: "central",
+      province: "",
+    });
+
+    const catUrl1 = new URL(catalogUrls[0]!);
+    assert.equal(catUrl1.searchParams.get("scope"), "provincial");
+    assert.equal(catUrl1.searchParams.get("province"), "ho-chi-minh");
+
+    const catUrl2 = new URL(catalogUrls[1]!);
+    assert.equal(catUrl2.searchParams.get("scope"), "central");
+    assert.equal(catUrl2.searchParams.has("province"), false);
   });
 });

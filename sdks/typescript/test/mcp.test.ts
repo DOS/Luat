@@ -191,4 +191,57 @@ describe("DosLawMcpClient", () => {
     });
     assert.equal("locale" in toolCalls[1]!, false);
   });
+
+  it("validates and forwards scope and province in DosLawMcpClient.searchLaws()", async () => {
+    const toolCalls: Array<Record<string, unknown>> = [];
+    let fetchCalls = 0;
+    const mcp = new DosLawMcpClient({
+      apiKey: "dos_sk_test_key",
+      fetch: async (_url, init) => {
+        fetchCalls++;
+        const body = JSON.parse(String(init?.body)) as {
+          id: number;
+          params: { arguments: Record<string, unknown> };
+        };
+        toolCalls.push(body.params.arguments);
+        return new Response(
+          JSON.stringify({ jsonrpc: "2.0", id: body.id, result: { content: [] } }),
+          { status: 200, headers: { "content-type": "application/json" } }
+        );
+      },
+    });
+
+    await assert.rejects(
+      () =>
+        mcp.searchLaws({
+          query: "thuế",
+          scope: "central",
+          province: "ha-noi",
+        }),
+      (err: unknown) => err instanceof RangeError && /central/i.test(err.message) && /province/i.test(err.message)
+    );
+    assert.equal(fetchCalls, 0);
+
+    await mcp.searchLaws({
+      query: "hỗ trợ doanh nghiệp",
+      scope: "provincial",
+      province: "ho-chi-minh",
+    });
+    await mcp.searchLaws({
+      query: "luật đất đai",
+      scope: "central",
+      province: "   ",
+    });
+
+    assert.deepEqual(toolCalls[0], {
+      query: "hỗ trợ doanh nghiệp",
+      scope: "provincial",
+      province: "ho-chi-minh",
+    });
+    assert.deepEqual(toolCalls[1], {
+      query: "luật đất đai",
+      scope: "central",
+    });
+    assert.equal("province" in toolCalls[1]!, false);
+  });
 });

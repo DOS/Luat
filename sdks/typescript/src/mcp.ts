@@ -1,4 +1,8 @@
-import { computeRetryDelayMs, validateRetryConfig } from "./client.js";
+import {
+  buildSearchLawsPayload,
+  computeRetryDelayMs,
+  validateRetryConfig,
+} from "./client.js";
 import type {
   CheckEffectivenessParams,
   CheckObligationsParams,
@@ -291,8 +295,9 @@ export class DosLawMcpClient {
 
   // Typed convenience wrappers for all 11 canonical MCP tools
 
-  searchLaws(params: SearchLawsParams) {
-    return this.callTool("search_laws", { ...params });
+  async searchLaws(params: SearchLawsParams) {
+    const payload = buildSearchLawsPayload(params);
+    return this.callTool("search_laws", { ...payload });
   }
 
   getArticle(params: GetArticleParams) {
