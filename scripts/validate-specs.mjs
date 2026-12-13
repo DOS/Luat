@@ -50,8 +50,9 @@ assert(
 );
 assert(
   Array.isArray(evidenceSchema.$defs?.LawErrorCode?.enum) &&
-    evidenceSchema.$defs.LawErrorCode.enum.length === 12,
-  "specs/evidence-pack.schema.json must define all 12 LawErrorCode values"
+    evidenceSchema.$defs.LawErrorCode.enum.length === 13 &&
+    evidenceSchema.$defs.LawErrorCode.enum.includes("AI_DISABLED"),
+  "specs/evidence-pack.schema.json must define all 13 LawErrorCode values including AI_DISABLED"
 );
 
 const highlightDef = evidenceSchema.$defs?.ExcerptHighlight;
@@ -383,6 +384,21 @@ for (const prop of ["domains", "doc_uris", "entity_profile_id", "webhook_url"]) 
   );
 }
 
+const getLawAsOfTool = (mcpManifest.tools ?? []).find(
+  (t) => t.name === "get_law_as_of"
+);
+const getLawAsOfProps = getLawAsOfTool?.inputSchema?.properties ?? {};
+const getLawAsOfReq = getLawAsOfTool?.inputSchema?.required ?? [];
+assert(
+  JSON.stringify(getLawAsOfReq) === JSON.stringify(["doc_uri", "as_of_date"]),
+  `get_law_as_of required params must stay ["doc_uri", "as_of_date"], got ${JSON.stringify(getLawAsOfReq)}`
+);
+assert(
+  getLawAsOfProps.locale?.type === "string" &&
+    JSON.stringify(getLawAsOfProps.locale?.enum) === JSON.stringify(["vi", "en"]),
+  "mcp/tools.json get_law_as_of must define optional locale enum ['vi', 'en']"
+);
+
 // 5. Validate mcp/configs/*.json and codex-cli.toml
 const configDir = join(ROOT, "mcp/configs");
 const configFiles = readdirSync(configDir).filter((f) => f.endsWith(".json"));
@@ -477,6 +493,18 @@ assert(
     JSON.stringify(expectedCatalogParams),
   "connectors/chatgpt/openapi-custom-gpt.json /laws/catalog missing expected 9 query parameters"
 );
+const customGptLawAsOfOp = customGpt.paths?.["/laws/as-of"]?.get;
+const customGptLocaleParam = (customGptLawAsOfOp?.parameters ?? []).find(
+  (p) => p.name === "locale"
+);
+assert(
+  customGptLawAsOfOp?.operationId === "getLawAsOf" &&
+    customGptLocaleParam?.in === "query" &&
+    customGptLocaleParam?.required === false &&
+    customGptLocaleParam?.schema?.type === "string" &&
+    JSON.stringify(customGptLocaleParam?.schema?.enum) === JSON.stringify(["vi", "en"]),
+  "connectors/chatgpt/openapi-custom-gpt.json /laws/as-of GET must define optional locale query param (vi|en)"
+);
 
 // 6. Validate docs/openapi-v1.yaml canonical structure
 const openapi = readFileSync(join(ROOT, "docs/openapi-v1.yaml"), "utf8");
@@ -536,6 +564,26 @@ for (const statusCode of ["200", "400", "401", "402", "429", "503"]) {
   );
 }
 const oaSchemas = parsedOpenApi?.components?.schemas ?? {};
+const openApiLawAsOfOp = parsedOpenApi?.paths?.["/laws/as-of"]?.get;
+const openApiLawAsOfLocale = (openApiLawAsOfOp?.parameters ?? []).find(
+  (p) => p.name === "locale"
+);
+assert(
+  openApiLawAsOfOp?.operationId === "getLawAsOf" &&
+    openApiLawAsOfLocale?.in === "query" &&
+    openApiLawAsOfLocale?.required === false &&
+    openApiLawAsOfLocale?.schema?.type === "string" &&
+    JSON.stringify(openApiLawAsOfLocale?.schema?.enum) === JSON.stringify(["vi", "en"]),
+  "docs/openapi-v1.yaml /laws/as-of GET must define optional locale query param (vi|en)"
+);
+assert(
+  Array.isArray(oaSchemas.LawErrorCode?.enum) &&
+    oaSchemas.LawErrorCode.enum.length === 13 &&
+    oaSchemas.LawErrorCode.enum.includes("AI_DISABLED") &&
+    JSON.stringify(oaSchemas.LawErrorCode.enum) ===
+      JSON.stringify(evidenceSchema.$defs?.LawErrorCode?.enum),
+  "docs/openapi-v1.yaml LawErrorCode must match specs/evidence-pack.schema.json (13 codes including AI_DISABLED)"
+);
 for (const schemaName of [
   "ExcerptHighlight",
   "CatalogDocTypeInput",

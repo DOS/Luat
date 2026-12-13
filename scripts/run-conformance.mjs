@@ -61,8 +61,14 @@ const ISO_DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 const ISO_DATETIME_RE =
   /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})$/;
 
-// 1. Validate minimal and enriched EvidencePack fixtures + BrowseCatalog fixture
+// 1. Validate minimal and enriched EvidencePack fixtures + BrowseCatalog fixture + LawErrorCode
 const epSchema = readJson("specs/evidence-pack.schema.json");
+assert(
+  Array.isArray(epSchema.$defs?.LawErrorCode?.enum) &&
+    epSchema.$defs.LawErrorCode.enum.length === 13 &&
+    epSchema.$defs.LawErrorCode.enum.includes("AI_DISABLED"),
+  "specs/evidence-pack.schema.json LawErrorCode must define all 13 codes including AI_DISABLED"
+);
 const epFixtures = [
   {
     name: "evidence-pack.valid.json",
@@ -826,6 +832,22 @@ print(json.dumps({"called": seen}))
 // 7. Cross-SDK AI Agent Tool Adapter Parity with mcp/tools.json
 {
   const manifest = readJson("mcp/tools.json");
+  const customGpt = readJson("connectors/chatgpt/openapi-custom-gpt.json");
+  const getLawAsOfMcp = manifest.tools.find((t) => t.name === "get_law_as_of");
+  const getLawAsOfGpt = (customGpt.paths?.["/laws/as-of"]?.get?.parameters ?? []).find(
+    (p) => p.name === "locale"
+  );
+  assert(
+    JSON.stringify(getLawAsOfMcp?.inputSchema?.properties?.locale?.enum) ===
+      JSON.stringify(["vi", "en"]) &&
+      !(getLawAsOfMcp?.inputSchema?.required ?? []).includes("locale"),
+    "mcp/tools.json get_law_as_of must expose optional locale ['vi', 'en']"
+  );
+  assert(
+    getLawAsOfGpt?.required === false &&
+      JSON.stringify(getLawAsOfGpt?.schema?.enum) === JSON.stringify(["vi", "en"]),
+    "connectors/chatgpt/openapi-custom-gpt.json getLawAsOf must expose optional locale ['vi', 'en']"
+  );
   const expected = manifest.tools.map((t) => ({
     name: t.name,
     required: [...(t.inputSchema.required ?? [])].sort(),

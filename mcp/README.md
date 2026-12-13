@@ -37,7 +37,7 @@ The full machine-readable manifest is in [`tools.json`](./tools.json) and detail
 
 1. `search_laws(query, domains?, as_of_date?, min_tier?, limit?)`
 2. `get_article(node_uri, as_of_date?)`
-3. `get_law_as_of(doc_uri, as_of_date)`
+3. `get_law_as_of(doc_uri, as_of_date, locale?)`
 4. `check_effectiveness(doc_uri_or_node_uri, as_of_date)`
 5. `compare_versions(node_uri, date_a, date_b)`
 6. `get_related_laws(doc_uri, relation_types?, depth?)`
