@@ -1,0 +1,585 @@
+from __future__ import annotations
+
+import codecs
+import io
+import json
+import math
+import re
+import sys
+import urllib.error
+import urllib.parse
+import urllib.request
+from typing import Any, BinaryIO, Callable, Iterable, Iterator, Mapping, TextIO
+
+from .client import HttpResponse, HttpTransport
+from .mcp import MCP_PROTOCOL_VERSION
+
+DEFAULT_MCP_ENDPOINT = "https://law.dos.ai/mcp"
+DEFAULT_API_KEY_ENV = "DOS_API_KEY"
+DEFAULT_MCP_PROXY_TIMEOUT_MS = 30_000.0
+
+_LOOPBACK_HOSTS = frozenset({"localhost", "127.0.0.1", "::1"})
+_BEARER_RE = re.compile(r"Bearer\s+[^\s\"',;]+", re.IGNORECASE)
+_DOS_KEY_RE = re.compile(r"dos_sk_[A-Za-z0-9_.-]+")
+_WHSEC_RE = re.compile(r"whsec_[A-Za-z0-9_.-]+")
+
+JsonRpcId = str | int | float | None
+
+
+def is_allowed_endpoint_url(raw_url: str) -> bool:
+    """Validate that a target URL uses https:// or explicit loopback http://."""
+    if not isinstance(raw_url, str) or not raw_url:
+        return False
+    if any(ch.isspace() for ch in raw_url):
+        return False
+    try:
+        parsed = urllib.parse.urlparse(raw_url)
+        port = parsed.port
+    except ValueError:
+        return False
+    if port is not None and (port < 1 or port > 65535):
+        return False
+    if parsed.username is not None or parsed.password is not None:
+        return False
+    host = parsed.hostname
+    if not host:
+        return False
+    scheme = parsed.scheme.lower()
+    if scheme == "https":
+        return True
+    if scheme == "http" and host.lower() in _LOOPBACK_HOSTS:
+        return True
+    return False
+
+
+def create_redactor(*secrets: str | None) -> Callable[[str], str]:
+    """Build a string redactor for Bearer tokens, dos_sk_/whsec_ values, and explicit secrets."""
+    literals = sorted(
+        {
+            candidate
+            for value in secrets
+            if isinstance(value, str) and value
+            for candidate in (value, value.strip())
+            if len(candidate) >= 6
+        },
+        key=len,
+        reverse=True,
+    )
+
+    def redact(text: str) -> str:
+        out = _BEARER_RE.sub("Bearer [REDACTED]", text)
+        for literal in literals:
+            out = out.replace(literal, "[REDACTED]")
+        out = _DOS_KEY_RE.sub("dos_sk_[REDACTED]", out)
+        out = _WHSEC_RE.sub("whsec_[REDACTED]", out)
+        return out
+
+    return redact
+
+
+def redact_secrets(text: str, secret: str | None = None) -> str:
+    """Redact Authorization Bearer tokens, dos_sk_/whsec_ patterns, and an optional secret."""
+    redacted = create_redactor(secret)(text)
+    if isinstance(secret, str):
+        for candidate in sorted({secret, secret.strip()}, key=len, reverse=True):
+            if 0 < len(candidate) < 6:
+                redacted = redacted.replace(candidate, "[REDACTED]")
+    return redacted
+
+
+def redact_obj(value: Any, redact: Callable[[str], str]) -> Any:
+    """Recursively redact strings inside JSON-serializable structures."""
+    if isinstance(value, str):
+        return redact(value)
+    if isinstance(value, list):
+        return [redact_obj(item, redact) for item in value]
+    if isinstance(value, dict):
+        return {k: redact_obj(v, redact) for k, v in value.items()}
+    return value
+
+
+def _sanitize_outgoing_message(message: Any, redact: Callable[[str], str]) -> Any:
+    if not isinstance(message, dict) or "error" not in message or message["error"] is None:
+        return message
+    return {
+        **message,
+        "error": redact_obj(message["error"], redact),
+    }
+
+
+def _drain_lines(buffer: str, flush: bool) -> tuple[list[str], str]:
+    lines: list[str] = []
+    start = 0
+    i = 0
+    n = len(buffer)
+
+    while i < n:
+        ch = buffer[i]
+        if ch == "\n":
+            lines.append(buffer[start:i])
+            start = i + 1
+        elif ch == "\r":
+            if i + 1 < n:
+                lines.append(buffer[start:i])
+                if buffer[i + 1] == "\n":
+                    i += 1
+                start = i + 1
+            elif flush:
+                lines.append(buffer[start:i])
+                start = i + 1
+            else:
+                break
+        i += 1
+
+    rest = buffer[start:]
+    if flush and rest:
+        lines.append(rest)
+        return lines, ""
+    return lines, rest
+
+
+def _is_valid_jsonrpc_id(raw_id: Any) -> bool:
+    if raw_id is None or isinstance(raw_id, str):
+        return True
+    if isinstance(raw_id, bool):
+        return False
+    if isinstance(raw_id, int):
+        return True
+    if isinstance(raw_id, float):
+        return math.isfinite(raw_id)
+    return False
+
+
+def _try_extract_jsonrpc_error(
+    raw_text: str, fallback_id: JsonRpcId, redact: Callable[[str], str]
+) -> dict[str, Any] | None:
+    if not raw_text.strip():
+        return None
+    try:
+        parsed = json.loads(raw_text)
+    except json.JSONDecodeError:
+        return None
+    if not isinstance(parsed, dict):
+        return None
+    err = parsed.get("error")
+    if (
+        parsed.get("jsonrpc") == "2.0"
+        and isinstance(err, dict)
+        and isinstance(err.get("code"), (int, float))
+        and not isinstance(err.get("code"), bool)
+        and isinstance(err.get("message"), str)
+    ):
+        msg_id = parsed["id"] if "id" in parsed else fallback_id
+        return {
+            **parsed,
+            "id": msg_id,
+            "error": redact_obj(err, redact),
+        }
+    return None
+
+
+def _extract_http_error_detail(raw_text: str, redact: Callable[[str], str]) -> str:
+    trimmed = raw_text.strip()
+    if not trimmed:
+        return ""
+    try:
+        parsed = json.loads(trimmed)
+        if isinstance(parsed, dict):
+            nested_error = parsed.get("error")
+            if isinstance(nested_error, dict) and isinstance(
+                nested_error.get("message"), str
+            ):
+                return redact(nested_error["message"])
+            if isinstance(parsed.get("message"), str):
+                return redact(parsed["message"])
+    except json.JSONDecodeError:
+        pass
+    return redact(trimmed[:300])
+
+
+def _ensure_utf8_stream(stream: Any) -> Any:
+    if isinstance(stream, io.TextIOWrapper):
+        encoding = (stream.encoding or "").lower().replace("_", "-")
+        if encoding != "utf-8":
+            stream.reconfigure(encoding="utf-8", errors="replace")
+    return stream
+
+
+def _make_line_writer(
+    target: TextIO | Callable[[str], Any] | None,
+    default_stream: TextIO,
+    redact: Callable[[str], str] | None = None,
+) -> Callable[[str], None]:
+    transform = redact if redact is not None else (lambda s: s)
+    if callable(target):
+
+        def write_cb(line: str) -> None:
+            target(transform(line))
+
+        return write_cb
+
+    stream = _ensure_utf8_stream(default_stream if target is None else target)
+
+    def write_stream(line: str) -> None:
+        stream.write(transform(line) + "\n")
+        stream.flush()
+
+    return write_stream
+
+
+def _iter_input_lines(stream: TextIO | BinaryIO) -> Iterator[str]:
+    decoder = codecs.getincrementaldecoder("utf-8")("replace")
+    buf = ""
+
+    if not isinstance(stream, io.TextIOBase) and hasattr(stream, "read1"):
+        while True:
+            chunk = stream.read1(8192)
+            if not chunk:
+                break
+            buf += decoder.decode(chunk, False)
+            lines, buf = _drain_lines(buf, False)
+            yield from lines
+    else:
+        while True:
+            chunk = stream.readline()
+            if not chunk:
+                break
+            if isinstance(chunk, bytes):
+                buf += decoder.decode(chunk, False)
+            else:
+                buf += chunk
+            lines, buf = _drain_lines(buf, False)
+            yield from lines
+
+    buf += decoder.decode(b"", True)
+    lines, _ = _drain_lines(buf, True)
+    yield from lines
+
+
+def _iter_http_chunks(resp: Any) -> Iterator[bytes]:
+    read1 = getattr(resp, "read1", None)
+    if callable(read1):
+        while True:
+            chunk = read1(8192)
+            if not chunk:
+                break
+            yield chunk
+    else:
+        data = resp.read()
+        if data:
+            yield data
+
+
+class _SafeRedirectHandler(urllib.request.HTTPRedirectHandler):
+    def redirect_request(
+        self,
+        req: urllib.request.Request,
+        fp: Any,
+        code: int,
+        msg: str,
+        headers: Any,
+        newurl: str,
+    ) -> urllib.request.Request | None:
+        resolved = urllib.parse.urljoin(req.full_url, newurl)
+        if not is_allowed_endpoint_url(resolved):
+            raise urllib.error.URLError(
+                f"Blocked redirect to disallowed endpoint URL: {resolved}"
+            )
+        return super().redirect_request(req, fp, code, msg, headers, newurl)
+
+
+class _SseConsumer:
+    def __init__(
+        self,
+        *,
+        has_request_id: bool,
+        request_id: JsonRpcId,
+        write_out: Callable[[str], None],
+        write_err: Callable[[str], None],
+        emit_error: Callable[[JsonRpcId, int, str], None],
+        redact: Callable[[str], str],
+    ) -> None:
+        self._has_request_id = has_request_id
+        self._request_id = request_id
+        self._write_out = write_out
+        self._write_err = write_err
+        self._emit_error = emit_error
+        self._redact = redact
+        self._decoder = codecs.getincrementaldecoder("utf-8")("replace")
+        self._sse_buffer = ""
+        self._data_lines: list[str] = []
+        self.emitted_count = 0
+
+    def _flush_event(self) -> None:
+        if not self._data_lines:
+            return
+        payload = "\n".join(self._data_lines).strip()
+        self._data_lines.clear()
+        if not payload or payload == "[DONE]":
+            return
+        try:
+            parsed = json.loads(payload)
+        except json.JSONDecodeError as exc:
+            self._write_err(f"[mcp-proxy] Invalid JSON in SSE event: {exc}")
+            return
+        sanitized = _sanitize_outgoing_message(parsed, self._redact)
+        self._write_out(json.dumps(sanitized, ensure_ascii=False))
+        self.emitted_count += 1
+
+    def _handle_lines(self, lines: list[str]) -> None:
+        for line in lines:
+            if line == "":
+                self._flush_event()
+            elif line.startswith(":"):
+                continue
+            elif line.startswith("data:"):
+                raw_val = line[5:]
+                self._data_lines.append(
+                    raw_val[1:] if raw_val.startswith(" ") else raw_val
+                )
+
+    def feed_bytes(self, chunk: bytes) -> None:
+        self._sse_buffer += self._decoder.decode(chunk, False)
+        lines, self._sse_buffer = _drain_lines(self._sse_buffer, False)
+        self._handle_lines(lines)
+
+    def finish(self) -> None:
+        self._sse_buffer += self._decoder.decode(b"", True)
+        lines, _ = _drain_lines(self._sse_buffer, True)
+        self._handle_lines(lines)
+        self._flush_event()
+        if self._has_request_id and self.emitted_count == 0:
+            self._emit_error(
+                self._request_id,
+                -32603,
+                "Upstream MCP SSE stream ended without a valid JSON-RPC response.",
+            )
+
+
+def run_mcp_proxy(
+    api_key: str,
+    *,
+    endpoint: str = DEFAULT_MCP_ENDPOINT,
+    protocol_version: str = MCP_PROTOCOL_VERSION,
+    timeout_ms: float = DEFAULT_MCP_PROXY_TIMEOUT_MS,
+    stdin: TextIO | BinaryIO | None = None,
+    stdout: TextIO | Callable[[str], Any] | None = None,
+    stderr: TextIO | Callable[[str], Any] | None = None,
+    transport: HttpTransport | None = None,
+) -> None:
+    """Bridge newline-delimited JSON-RPC 2.0 stdio streams to Streamable HTTP MCP 2025-03-26."""
+    if not isinstance(api_key, str) or not api_key.strip():
+        raise ValueError("mcp-proxy requires a non-empty API key.")
+    if not is_allowed_endpoint_url(endpoint):
+        raise ValueError(
+            "Endpoint must use https:// or local loopback http://127.0.0.1 / http://localhost / http://[::1]."
+        )
+    if (
+        isinstance(timeout_ms, bool)
+        or not isinstance(timeout_ms, (int, float))
+        or not math.isfinite(timeout_ms)
+        or timeout_ms <= 0
+    ):
+        raise ValueError("timeout_ms must be a positive finite number.")
+
+    timeout_s = float(timeout_ms) / 1000.0
+    redact = create_redactor(api_key)
+    in_stream = _ensure_utf8_stream(sys.stdin if stdin is None else stdin)
+    write_out = _make_line_writer(stdout, sys.stdout)
+    write_err = _make_line_writer(stderr, sys.stderr, redact)
+    opener = urllib.request.build_opener(_SafeRedirectHandler())
+
+    session_id: str | None = None
+
+    def emit_error(req_id: JsonRpcId, code: int, message: str) -> None:
+        write_out(
+            json.dumps(
+                {
+                    "jsonrpc": "2.0",
+                    "id": req_id,
+                    "error": {
+                        "code": code,
+                        "message": redact(message),
+                    },
+                },
+                ensure_ascii=False,
+            )
+        )
+
+    def handle_http_response(
+        status: int,
+        lower_headers: dict[str, str],
+        body_chunks: Iterable[bytes],
+        *,
+        has_request_id: bool,
+        request_id: JsonRpcId,
+    ) -> None:
+        nonlocal session_id
+
+        returned_session = lower_headers.get("mcp-session-id", "").strip()
+        if returned_session:
+            session_id = returned_session
+
+        content_type = lower_headers.get("content-type", "").lower()
+
+        if status < 200 or status >= 300:
+            raw_text = b"".join(body_chunks).decode("utf-8", errors="replace")
+            detail = _extract_http_error_detail(raw_text, redact)
+            suffix = f": {detail}" if detail else ""
+            write_err(f"[mcp-proxy] Upstream HTTP {status}{suffix}")
+            if has_request_id:
+                forwarded = _try_extract_jsonrpc_error(raw_text, request_id, redact)
+                if forwarded is not None:
+                    write_out(json.dumps(forwarded, ensure_ascii=False))
+                else:
+                    emit_error(
+                        request_id, -32603, f"Upstream MCP HTTP {status}{suffix}"
+                    )
+            return
+
+        if status in (202, 204):
+            return
+
+        if "text/event-stream" in content_type:
+            consumer = _SseConsumer(
+                has_request_id=has_request_id,
+                request_id=request_id,
+                write_out=write_out,
+                write_err=write_err,
+                emit_error=emit_error,
+                redact=redact,
+            )
+            saw_bytes = False
+            for chunk in body_chunks:
+                if chunk:
+                    saw_bytes = True
+                    consumer.feed_bytes(chunk)
+            if not saw_bytes:
+                if has_request_id:
+                    emit_error(
+                        request_id,
+                        -32603,
+                        "Upstream MCP SSE response had an empty body.",
+                    )
+                return
+            consumer.finish()
+            return
+
+        raw_text = b"".join(body_chunks).decode("utf-8", errors="replace")
+        if not raw_text.strip():
+            return
+        try:
+            json_body = json.loads(raw_text)
+        except json.JSONDecodeError as exc:
+            write_err(f"[mcp-proxy] Invalid JSON in upstream response: {exc}")
+            if has_request_id:
+                emit_error(
+                    request_id,
+                    -32603,
+                    f"Invalid JSON in upstream response: {exc}",
+                )
+            return
+
+        write_out(
+            json.dumps(
+                _sanitize_outgoing_message(json_body, redact), ensure_ascii=False
+            )
+        )
+
+    def process_line(raw_line: str) -> None:
+        trimmed = raw_line.strip()
+        if not trimmed:
+            return
+
+        try:
+            parsed = json.loads(trimmed)
+        except json.JSONDecodeError as exc:
+            write_err(f"[mcp-proxy] Invalid JSON input: {exc}")
+            emit_error(None, -32700, "Parse error: invalid JSON input")
+            return
+
+        if not isinstance(parsed, dict):
+            write_err("[mcp-proxy] Invalid JSON-RPC message: expected a JSON object")
+            emit_error(None, -32600, "Invalid Request: expected a JSON-RPC object")
+            return
+
+        has_own_id = "id" in parsed
+        raw_id = parsed.get("id")
+        if has_own_id and not _is_valid_jsonrpc_id(raw_id):
+            write_err("[mcp-proxy] Invalid JSON-RPC id type")
+            emit_error(
+                None, -32600, "Invalid Request: id must be string, number, or null"
+            )
+            return
+
+        has_request_id = has_own_id
+        request_id: JsonRpcId = raw_id if has_request_id else None
+        method_val = parsed.get("method")
+        has_method = isinstance(method_val, str) and len(method_val) > 0
+        is_client_response = has_request_id and (
+            "result" in parsed or "error" in parsed
+        )
+
+        if not has_method and not is_client_response:
+            write_err("[mcp-proxy] Invalid JSON-RPC message: missing method")
+            emit_error(request_id, -32600, "Invalid Request: missing method")
+            return
+
+        headers: dict[str, str] = {
+            "Authorization": f"Bearer {api_key}",
+            "Content-Type": "application/json",
+            "Accept": "application/json, text/event-stream",
+            "MCP-Protocol-Version": protocol_version,
+        }
+        if session_id:
+            headers["Mcp-Session-Id"] = session_id
+
+        payload_bytes = json.dumps(parsed, ensure_ascii=False).encode("utf-8")
+
+        try:
+            if transport is not None:
+                resp: HttpResponse = transport(
+                    "POST", endpoint, headers, payload_bytes, timeout_s
+                )
+                handle_http_response(
+                    resp.status,
+                    {k.lower(): v for k, v in resp.headers.items()},
+                    (resp.body,) if resp.body else (),
+                    has_request_id=has_request_id,
+                    request_id=request_id,
+                )
+                return
+
+            req = urllib.request.Request(
+                endpoint, data=payload_bytes, headers=headers, method="POST"
+            )
+            try:
+                with opener.open(req, timeout=timeout_s) as resp:
+                    handle_http_response(
+                        resp.status,
+                        {k.lower(): v for k, v in resp.headers.items()},
+                        _iter_http_chunks(resp),
+                        has_request_id=has_request_id,
+                        request_id=request_id,
+                    )
+            except urllib.error.HTTPError as exc:
+                try:
+                    err_status = exc.code
+                    err_headers = {k.lower(): v for k, v in exc.headers.items()}
+                    err_body = exc.read()
+                finally:
+                    exc.close()
+                handle_http_response(
+                    err_status,
+                    err_headers,
+                    (err_body,) if err_body else (),
+                    has_request_id=has_request_id,
+                    request_id=request_id,
+                )
+        except Exception as exc:
+            write_err(f"[mcp-proxy] Upstream request failed: {exc}")
+            if has_request_id:
+                emit_error(request_id, -32603, f"Upstream request failed: {exc}")
+
+    for line in _iter_input_lines(in_stream):
+        process_line(line)

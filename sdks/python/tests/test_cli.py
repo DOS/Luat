@@ -352,7 +352,15 @@ class CliEntrypointTests(unittest.TestCase):
             check=False,
         )
         self.assertEqual(proc_help.returncode, 0, proc_help.stderr)
-        for subcmd in ("doctor", "rest-check", "catalog", "search", "verify-webhook"):
+        for subcmd in (
+            "doctor",
+            "rest-check",
+            "catalog",
+            "search",
+            "verify-webhook",
+            "init",
+            "mcp-proxy",
+        ):
             self.assertIn(subcmd, proc_help.stdout)
 
         code_empty, out_empty, err_empty = _run_captured([])
