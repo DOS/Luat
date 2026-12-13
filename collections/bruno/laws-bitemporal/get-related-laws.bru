@@ -1,0 +1,39 @@
+meta {
+  name: Get Related Laws
+  type: http
+  seq: 6
+}
+
+post {
+  url: {{base_url}}/v1/laws/related
+  body: json
+  auth: bearer
+}
+
+headers {
+  Content-Type: application/json
+  Accept: application/json
+}
+
+auth:bearer {
+  token: {{api_key}}
+}
+
+body:json {
+  {
+    "doc_uri": "vn/nd/2020/123-nd-cp",
+    "relation_types": [
+      "amends",
+      "guides",
+      "implements"
+    ],
+    "depth": 2
+  }
+}
+
+docs {
+  Recursive PostgreSQL temporal knowledge graph traversal
+
+  Operation ID: getRelatedLaws
+  Access: Free & Paid tiers
+}

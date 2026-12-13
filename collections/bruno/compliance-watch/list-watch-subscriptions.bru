@@ -1,0 +1,26 @@
+meta {
+  name: List Watch Subscriptions
+  type: http
+  seq: 3
+}
+
+get {
+  url: {{base_url}}/v1/watch/subscriptions
+  body: none
+  auth: bearer
+}
+
+headers {
+  Accept: application/json
+}
+
+auth:bearer {
+  token: {{api_key}}
+}
+
+docs {
+  List active Legal Watch webhook subscriptions for the authenticated tenant
+
+  Operation ID: listWatchSubscriptions
+  Access: Paid tier
+}

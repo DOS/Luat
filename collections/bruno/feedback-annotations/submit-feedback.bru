@@ -1,0 +1,38 @@
+meta {
+  name: Submit Feedback
+  type: http
+  seq: 1
+}
+
+post {
+  url: {{base_url}}/v1/feedback
+  body: json
+  auth: bearer
+}
+
+headers {
+  Content-Type: application/json
+  Accept: application/json
+}
+
+auth:bearer {
+  token: {{api_key}}
+}
+
+body:json {
+  {
+    "category": "effectiveness_status",
+    "node_uri": "vn/nd/2020/123-nd-cp/art-10/cl-2",
+    "doc_number": "123/2020/NĐ-CP",
+    "as_of_date": "2026-01-01",
+    "summary": "Cần đối chiếu hướng dẫn áp dụng hóa đơn khởi tạo từ máy tính tiền.",
+    "practitioner_role": "accountant"
+  }
+}
+
+docs {
+  Submit practitioner legal feedback to the human review queue (paid/write tier)
+
+  Operation ID: submitFeedback
+  Access: Paid tier (non-viewer organization role required)
+}

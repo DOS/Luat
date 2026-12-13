@@ -1,0 +1,36 @@
+meta {
+  name: Create Annotation
+  type: http
+  seq: 3
+}
+
+post {
+  url: {{base_url}}/v1/annotations
+  body: json
+  auth: bearer
+}
+
+headers {
+  Content-Type: application/json
+  Accept: application/json
+}
+
+auth:bearer {
+  token: {{api_key}}
+}
+
+body:json {
+  {
+    "kind": "bookmark",
+    "node_uri": "vn/nd/2020/123-nd-cp/art-10/cl-2",
+    "title": "Theo dõi quy định hóa đơn điện tử Điều 10 Khoản 2",
+    "note_body": "Kiểm tra lại trước kỳ kê khai quý tới."
+  }
+}
+
+docs {
+  Create a tenant-isolated legal bookmark, note, or watchlist entry (paid/write tier)
+
+  Operation ID: createAnnotation
+  Access: Paid tier (non-viewer organization role required)
+}

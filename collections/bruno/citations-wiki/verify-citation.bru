@@ -1,0 +1,36 @@
+meta {
+  name: Verify Citation
+  type: http
+  seq: 3
+}
+
+post {
+  url: {{base_url}}/v1/citations/verify
+  body: json
+  auth: bearer
+}
+
+headers {
+  Content-Type: application/json
+  Accept: application/json
+}
+
+auth:bearer {
+  token: {{api_key}}
+}
+
+body:json {
+  {
+    "claim_text": "Hộ kinh doanh nộp thuế theo phương pháp kê khai sử dụng hóa đơn điện tử có mã của cơ quan thuế.",
+    "cited_doc_number": "123/2020/NĐ-CP",
+    "cited_article": "Điều 10",
+    "as_of_date": "2026-01-01"
+  }
+}
+
+docs {
+  Anti-hallucination citation verification
+
+  Operation ID: verifyCitation
+  Access: Free & Paid tiers
+}

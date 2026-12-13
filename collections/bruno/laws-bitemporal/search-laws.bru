@@ -1,0 +1,40 @@
+meta {
+  name: Search Laws
+  type: http
+  seq: 1
+}
+
+post {
+  url: {{base_url}}/v1/laws/search
+  body: json
+  auth: bearer
+}
+
+headers {
+  Content-Type: application/json
+  Accept: application/json
+}
+
+auth:bearer {
+  token: {{api_key}}
+}
+
+body:json {
+  {
+    "query": "hóa đơn điện tử khởi tạo từ máy tính tiền",
+    "domains": [
+      "tax",
+      "e-invoices"
+    ],
+    "as_of_date": "2026-01-01",
+    "min_tier": "silver",
+    "limit": 5
+  }
+}
+
+docs {
+  Hybrid bitemporal Vietnamese legal search
+
+  Operation ID: searchLaws
+  Access: Free & Paid tiers
+}

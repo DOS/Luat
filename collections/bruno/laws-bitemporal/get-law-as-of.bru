@@ -1,0 +1,32 @@
+meta {
+  name: Get Law As Of
+  type: http
+  seq: 3
+}
+
+get {
+  url: {{base_url}}/v1/laws/as-of
+  body: none
+  auth: bearer
+}
+
+params:query {
+  doc_uri: vn/nd/2020/123-nd-cp
+  as_of_date: 2025-12-31
+  ~locale: vi
+}
+
+headers {
+  Accept: application/json
+}
+
+auth:bearer {
+  token: {{api_key}}
+}
+
+docs {
+  Reconstruct point-in-time consolidated document view
+
+  Operation ID: getLawAsOf
+  Access: Free & Paid tiers
+}

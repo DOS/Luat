@@ -1,0 +1,35 @@
+meta {
+  name: Compare Versions
+  type: http
+  seq: 5
+}
+
+post {
+  url: {{base_url}}/v1/laws/compare
+  body: json
+  auth: bearer
+}
+
+headers {
+  Content-Type: application/json
+  Accept: application/json
+}
+
+auth:bearer {
+  token: {{api_key}}
+}
+
+body:json {
+  {
+    "node_uri": "vn/nd/2020/123-nd-cp/art-10/cl-2",
+    "date_a": "2022-07-01",
+    "date_b": "2026-01-01"
+  }
+}
+
+docs {
+  Structured clause-level diff between two legal dates
+
+  Operation ID: compareVersions
+  Access: Free & Paid tiers
+}

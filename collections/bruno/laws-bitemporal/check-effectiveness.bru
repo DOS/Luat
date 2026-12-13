@@ -1,0 +1,34 @@
+meta {
+  name: Check Effectiveness
+  type: http
+  seq: 4
+}
+
+post {
+  url: {{base_url}}/v1/laws/effectiveness
+  body: json
+  auth: bearer
+}
+
+headers {
+  Content-Type: application/json
+  Accept: application/json
+}
+
+auth:bearer {
+  token: {{api_key}}
+}
+
+body:json {
+  {
+    "doc_uri_or_node_uri": "vn/nd/2020/123-nd-cp/art-10/cl-2",
+    "as_of_date": "2025-12-31"
+  }
+}
+
+docs {
+  Deterministic point-in-time legal effectiveness check
+
+  Operation ID: checkEffectiveness
+  Access: Free & Paid tiers
+}
