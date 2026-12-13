@@ -1,5 +1,7 @@
 # Canonical Vietnamese Legal URI Specification (ELI / AKN-Inspired)
 
+> **Language / Ngôn ngữ:** English | [Tiếng Việt](../docs/vi/canonical-uri.md)
+
 > **Status:** `v1.0.0` (Synced with `packages/luat-contracts`, `Apache-2.0`).
 
 DOS Legal Core uses stable, human-readable, ELI (European Legislation Identifier) and Akoma Ntoso (`AKN 3.1`) inspired URIs to address Vietnamese normative legal documents and their structural nodes.

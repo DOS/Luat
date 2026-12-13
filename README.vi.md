@@ -3,7 +3,7 @@
 [![License](https://img.shields.io/badge/License-Apache_2.0-blue.svg)](./LICENSE)
 [![MCP Protocol](https://img.shields.io/badge/MCP-2025--03--26-0a7ea4.svg)](./mcp/README.md)
 
-> **Ngôn ngữ / Language:** Tiếng Việt | [English](./README.md)
+> **Ngôn ngữ / Language:** Tiếng Việt | [English](./README.md) · [Trung tâm tài liệu Tiếng Việt (`docs/vi/`)](./docs/vi/README.md)
 
 **Hạ tầng Trí tuệ Pháp lý Việt Nam theo mô hình Lõi Đóng — Hệ sinh thái Mở (Closed Core, Open Ecosystem) cho Con người & AI Agents.**
 
@@ -35,8 +35,9 @@
 
 ```text
 .
+├── collections/           # Bộ sưu tập API cho Postman, Insomnia & Bruno đồng bộ với OpenAPI v1
 ├── connectors/            # Hướng dẫn kết nối & Custom GPT Action OpenAPI rút gọn cho ChatGPT, Claude, Gemini, Codex, VS Code
-├── docs/                  # Hướng dẫn nhanh (Quickstart), xác thực & gói cước, tài liệu 11 công cụ MCP, OpenAPI v1, tích hợp AI Agent
+├── docs/                  # Bắt đầu nhanh, xác thực & gói cước, 11 công cụ MCP, OpenAPI v1, tích hợp AI Agent, bộ tài liệu Tiếng Việt (docs/vi/)
 ├── examples/              # Ví dụ chạy được bằng TypeScript & Python cho REST, MCP và webhook receiver ký HMAC
 ├── specs/                 # Ngữ pháp Canonical URI, JSON Schema cho EvidencePack, Webhook & Benchmark, Legal Ontology
 ├── mcp/                   # Manifest 11 công cụ MCP 2025-03-26 + cấu hình cục bộ cho Claude, Gemini CLI, Codex, VS Code, Cursor, Antigravity, DOSClaw
@@ -53,7 +54,7 @@
 
 ## Bắt đầu nhanh (Quickstart)
 
-Xem hướng dẫn đầy đủ từng bước bằng tiếng Việt tại [`docs/vi/quickstart.md`](./docs/vi/quickstart.md). Xem hướng dẫn tích hợp AI Framework (**Vercel AI SDK**, **LangChain**, **OpenAI Agents SDK**) bằng tiếng Việt tại [`docs/vi/integrations.md`](./docs/vi/integrations.md) và các mẫu chạy offline (`--offline`) tại [`examples/README.md`](./examples/README.md).
+Xem toàn bộ mục lục tài liệu Tiếng Việt tại [`docs/vi/README.md`](./docs/vi/README.md) (gồm [`docs/vi/quickstart.md`](./docs/vi/quickstart.md), [`docs/vi/authentication.md`](./docs/vi/authentication.md), [`docs/vi/mcp-tools.md`](./docs/vi/mcp-tools.md), [`docs/vi/integrations.md`](./docs/vi/integrations.md), [`docs/vi/canonical-uri.md`](./docs/vi/canonical-uri.md), [`docs/vi/evidence-pack.md`](./docs/vi/evidence-pack.md)), bộ sưu tập API Postman/Insomnia/Bruno tại [`collections/README.vi.md`](./collections/README.vi.md), và các mẫu chạy offline (`--offline`) tại [`examples/README.md`](./examples/README.md).
 
 ### 1. Kết nối qua MCP (`MCP 2025-03-26`)
 
@@ -73,7 +74,7 @@ Trỏ bất kỳ client Streamable HTTP MCP nào tới `https://law.dos.ai/mcp` 
 }
 ```
 
-Các mẫu cấu hình sẵn cho Claude Desktop, Claude Code, Gemini CLI, OpenAI Codex CLI, VS Code, Cursor, Antigravity và OpenClaw/DOSClaw nằm trong [`mcp/configs/`](./mcp/configs/) và [`connectors/README.vi.md`](./connectors/README.vi.md) (bao gồm cả ChatGPT Custom GPT Actions). Xem chi tiết toàn bộ 11 công cụ tại [`docs/mcp-tools.md`](./docs/mcp-tools.md).
+Các mẫu cấu hình sẵn cho Claude Desktop, Claude Code, Gemini CLI, OpenAI Codex CLI, VS Code, Cursor, Antigravity và OpenClaw/DOSClaw nằm trong [`mcp/configs/`](./mcp/configs/) và [`connectors/README.vi.md`](./connectors/README.vi.md) (bao gồm cả ChatGPT Custom GPT Actions). Xem chi tiết toàn bộ 11 công cụ tại [`docs/vi/mcp-tools.md`](./docs/vi/mcp-tools.md).
 
 ### 2. TypeScript SDK (`@dos.ai/law`)
 
@@ -125,7 +126,7 @@ const verified = assertValidWebhookSignature({
 });
 ```
 
-Xem chi tiết đầy đủ tại [`docs/authentication.md`](./docs/authentication.md).
+Xem chi tiết đầy đủ về API key, gói thương mại, 13 mã lỗi chuẩn và xác minh HMAC-SHA256 tại [`docs/vi/authentication.md`](./docs/vi/authentication.md).
 
 ### 5. Cổng tài liệu tương tác song ngữ Việt–Anh (`site/`)
 

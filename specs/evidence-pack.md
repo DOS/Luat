@@ -1,5 +1,7 @@
 # EvidencePack & Error Envelope Specification
 
+> **Language / Ngôn ngữ:** English | [Tiếng Việt](../docs/vi/evidence-pack.md)
+
 > **JSON Schema:** [`evidence-pack.schema.json`](./evidence-pack.schema.json)
 > **Status:** `v1.0.0` (Synced with `packages/luat-contracts`, `Apache-2.0`).
 
