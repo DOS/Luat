@@ -37,6 +37,7 @@ from .types import (
     LegalLocale,
     PractitionerRole,
     QualityTier,
+    SearchInScope,
     TenantAnnotation,
 )
 
@@ -307,6 +308,11 @@ class AsyncDosLawClient(_AsyncHttpBase):
         limit: int | None = None,
         scope: JurisdictionScope | None = None,
         province: str | None = None,
+        doc_type: CatalogDocTypeInput | None = None,
+        status: EffectivenessStatus | None = None,
+        issuer: str | None = None,
+        year: int | None = None,
+        search_in: SearchInScope | None = None,
     ) -> EvidencePack:
         payload = _build_search_laws_payload(
             query=query,
@@ -316,6 +322,11 @@ class AsyncDosLawClient(_AsyncHttpBase):
             limit=limit,
             scope=scope,
             province=province,
+            doc_type=doc_type,
+            status=status,
+            issuer=issuer,
+            year=year,
+            search_in=search_in,
         )
         return await self._request(
             "POST", "/v1/laws/search", body=payload, retryable=True
@@ -784,6 +795,11 @@ class AsyncDosLawMcpClient(_AsyncHttpBase):
         limit: int | None = None,
         scope: JurisdictionScope | None = None,
         province: str | None = None,
+        doc_type: CatalogDocTypeInput | None = None,
+        status: EffectivenessStatus | None = None,
+        issuer: str | None = None,
+        year: int | None = None,
+        search_in: SearchInScope | None = None,
     ) -> Any:
         args = _build_search_laws_payload(
             query=query,
@@ -793,6 +809,11 @@ class AsyncDosLawMcpClient(_AsyncHttpBase):
             limit=limit,
             scope=scope,
             province=province,
+            doc_type=doc_type,
+            status=status,
+            issuer=issuer,
+            year=year,
+            search_in=search_in,
         )
         return await self.call_tool("search_laws", args)
 
@@ -924,6 +945,11 @@ _ASYNC_TOOL_DISPATCH: dict[
         limit=a.get("limit"),
         scope=a.get("scope"),
         province=a.get("province"),
+        doc_type=a.get("doc_type"),
+        status=a.get("status"),
+        issuer=a.get("issuer"),
+        year=a.get("year"),
+        search_in=a.get("search_in"),
     ),
     "get_article": lambda c, a: c.get_article(
         node_uri=a["node_uri"],

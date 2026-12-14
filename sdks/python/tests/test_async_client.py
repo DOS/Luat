@@ -949,6 +949,78 @@ class AsyncDosLawClientTests(unittest.IsolatedAsyncioTestCase):
                 cat["facets"]["counts_by_scope"][0]["key"], "provincial"
             )
 
+    async def test_search_laws_advanced_filters(self) -> None:
+        captured_bodies: list[dict[str, Any]] = []
+
+        def transport(
+            method: str,
+            url: str,
+            headers: Mapping[str, str],
+            body: bytes | None,
+            timeout: float,
+        ) -> HttpResponse:
+            assert body is not None
+            captured_bodies.append(json.loads(body.decode("utf-8")))
+            pack: EvidencePack = {
+                "query_as_of_date": "2026-12-14",
+                "answer_mode": "knowledge",
+                "confidence": "high",
+                "evidence": [],
+                "wiki_context": [],
+                "warnings": [],
+            }
+            return HttpResponse(
+                status=200,
+                headers={"content-type": "application/json"},
+                body=json.dumps(pack).encode("utf-8"),
+            )
+
+        async with AsyncDosLawClient("dos_sk_async", transport=transport) as client:
+            with self.assertRaisesRegex(
+                ValueError, 'province filter cannot be combined with scope="central".'
+            ):
+                await client.search_laws(
+                    query="thuế",
+                    scope="central",
+                    province="ha-noi",
+                    doc_type="nghi_dinh",
+                    status="effective",
+                    issuer="Chính phủ",
+                    year=2020,
+                    search_in="title",
+                )
+            self.assertEqual(captured_bodies, [])
+
+            await client.search_laws(
+                query="hóa đơn",
+                doc_type="nghi_dinh",
+                status="effective",
+                issuer="  Bộ Tài chính  ",
+                year=2020,
+                search_in="content",
+            )
+            await client.search_laws(
+                query="hóa đơn",
+                doc_type="",
+                status="  ",
+                issuer="   ",
+                year=None,
+                search_in=" ",
+            )
+
+        self.assertEqual(
+            captured_bodies[0],
+            {
+                "query": "hóa đơn",
+                "doc_type": "nghi_dinh",
+                "status": "effective",
+                "issuer": "Bộ Tài chính",
+                "year": 2020,
+                "search_in": "content",
+            },
+        )
+        self.assertEqual(captured_bodies[1], {"query": "hóa đơn"})
+
 
 class AsyncDosLawMcpClientTests(unittest.IsolatedAsyncioTestCase):
     async def test_handshake_all_11_wrappers_and_concurrent_gather(self) -> None:
@@ -1282,6 +1354,70 @@ class AsyncDosLawMcpClientTests(unittest.IsolatedAsyncioTestCase):
             {"query": "hóa đơn", "scope": "central"},
         )
 
+    async def test_search_laws_forwards_advanced_filters_and_omits_empty(self) -> None:
+        tool_args: list[dict[str, Any]] = []
+
+        def transport(
+            method: str,
+            url: str,
+            headers: Mapping[str, str],
+            body: bytes | None,
+            timeout: float,
+        ) -> HttpResponse:
+            assert body is not None
+            payload = json.loads(body.decode("utf-8"))
+            tool_args.append(payload["params"]["arguments"])
+            return HttpResponse(
+                status=200,
+                headers={"content-type": "application/json"},
+                body=json.dumps(
+                    {"jsonrpc": "2.0", "id": payload["id"], "result": {"content": []}}
+                ).encode("utf-8"),
+            )
+
+        async with AsyncDosLawMcpClient("dos_sk_mcp", transport=transport) as mcp:
+            with self.assertRaisesRegex(
+                ValueError, 'province filter cannot be combined with scope="central".'
+            ):
+                await mcp.search_laws(
+                    query="thuế",
+                    scope="central",
+                    province="ha-noi",
+                    doc_type="luat",
+                    year=2019,
+                )
+            self.assertEqual(tool_args, [])
+
+            await mcp.search_laws(
+                query="thuế",
+                doc_type="luat",
+                status="amended",
+                issuer="  Quốc hội ",
+                year=2019,
+                search_in="number",
+            )
+            await mcp.search_laws(
+                query="thuế",
+                doc_type="  ",
+                status="",
+                issuer="   ",
+                year=None,
+                search_in="",
+            )
+
+        self.assertEqual(
+            tool_args[0],
+            {
+                "query": "thuế",
+                "doc_type": "luat",
+                "status": "amended",
+                "issuer": "Quốc hội",
+                "year": 2019,
+                "search_in": "number",
+            },
+        )
+        self.assertEqual(tool_args[1], {"query": "thuế"})
+
 
 class AsyncExecuteLawToolTests(unittest.IsolatedAsyncioTestCase):
     async def test_executes_all_11_tools_filters_and_strips_tenant_org_id(self) -> None:
@@ -1467,6 +1603,78 @@ class AsyncExecuteLawToolTests(unittest.IsolatedAsyncioTestCase):
             captured_bodies[0],
             {"query": "thuế", "scope": "all", "province": "ha-tay"},
         )
+
+    async def test_async_execute_law_tool_search_laws_advanced_filters(self) -> None:
+        captured_bodies: list[dict[str, Any]] = []
+
+        def transport(
+            method: str,
+            url: str,
+            headers: Mapping[str, str],
+            body: bytes | None,
+            timeout: float,
+        ) -> HttpResponse:
+            assert body is not None
+            captured_bodies.append(json.loads(body.decode("utf-8")))
+            return HttpResponse(
+                status=200,
+                headers={"content-type": "application/json"},
+                body=json.dumps({"ok": True}).encode("utf-8"),
+            )
+
+        async with AsyncDosLawClient("dos_sk_agent", transport=transport) as client:
+            with self.assertRaisesRegex(
+                ValueError, 'province filter cannot be combined with scope="central".'
+            ):
+                await async_execute_law_tool(
+                    client,
+                    "search_laws",
+                    {
+                        "query": "thuế",
+                        "scope": "central",
+                        "province": "ha-noi",
+                        "doc_type": "nd",
+                    },
+                )
+            self.assertEqual(captured_bodies, [])
+
+            await async_execute_law_tool(
+                client,
+                "search_laws",
+                {
+                    "query": "thuế",
+                    "doc_type": "thong_tu",
+                    "status": "effective",
+                    "issuer": "  Bộ Tài chính  ",
+                    "year": 2021,
+                    "search_in": "all",
+                },
+            )
+            await async_execute_law_tool(
+                client,
+                "search_laws",
+                {
+                    "query": "thuế",
+                    "doc_type": "",
+                    "status": " ",
+                    "issuer": "   ",
+                    "year": None,
+                    "search_in": "",
+                },
+            )
+
+        self.assertEqual(
+            captured_bodies[0],
+            {
+                "query": "thuế",
+                "doc_type": "thong_tu",
+                "status": "effective",
+                "issuer": "Bộ Tài chính",
+                "year": 2021,
+                "search_in": "all",
+            },
+        )
+        self.assertEqual(captured_bodies[1], {"query": "thuế"})
 
     async def test_loopback_default_transport_rest_and_mcp(self) -> None:
         class Handler(http.server.BaseHTTPRequestHandler):

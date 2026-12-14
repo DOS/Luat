@@ -25,6 +25,7 @@ from .types import (
     LegalLocale,
     PractitionerRole,
     QualityTier,
+    SearchInScope,
     TenantAnnotation,
 )
 
@@ -121,15 +122,21 @@ def _compute_retry_delay_seconds(
     return min(base_delay * (2**attempt), max_delay)
 
 
+def _clean_optional_str(value: str | None) -> str | None:
+    """Trim an optional string filter and collapse blank values to None."""
+    if value is None:
+        return None
+    cleaned = value.strip()
+    return cleaned if cleaned else None
+
+
 def _validate_jurisdiction_filters(
     scope: JurisdictionScope | None,
     province: str | None,
 ) -> str | None:
     """Validate jurisdiction scope/province filters and normalize non-empty province values."""
-    if province is None:
-        return None
-    cleaned = province.strip()
-    if not cleaned:
+    cleaned = _clean_optional_str(province)
+    if cleaned is None:
         return None
     if scope == "central":
         raise ValueError('province filter cannot be combined with scope="central".')
@@ -145,22 +152,33 @@ def _build_search_laws_payload(
     limit: int | None,
     scope: JurisdictionScope | None,
     province: str | None,
+    doc_type: CatalogDocTypeInput | None = None,
+    status: EffectivenessStatus | None = None,
+    issuer: str | None = None,
+    year: int | None = None,
+    search_in: SearchInScope | None = None,
 ) -> dict[str, Any]:
     """Build a validated request/tool payload for search_laws."""
     cleaned_province = _validate_jurisdiction_filters(scope, province)
     payload: dict[str, Any] = {"query": query}
     if domains is not None:
         payload["domains"] = list(domains)
-    if as_of_date is not None:
-        payload["as_of_date"] = as_of_date
-    if min_tier is not None:
-        payload["min_tier"] = min_tier
-    if limit is not None:
-        payload["limit"] = limit
-    if scope is not None:
-        payload["scope"] = scope
-    if cleaned_province is not None:
-        payload["province"] = cleaned_province
+    for key, value in (
+        ("as_of_date", as_of_date),
+        ("min_tier", min_tier),
+        ("scope", scope),
+        ("province", cleaned_province),
+        ("doc_type", doc_type),
+        ("status", status),
+        ("issuer", issuer),
+        ("search_in", search_in),
+    ):
+        cleaned = _clean_optional_str(value)
+        if cleaned is not None:
+            payload[key] = cleaned
+    for key, int_value in (("limit", limit), ("year", year)):
+        if int_value is not None:
+            payload[key] = int_value
     return payload
 
 
@@ -315,6 +333,11 @@ class DosLawClient:
         limit: int | None = None,
         scope: JurisdictionScope | None = None,
         province: str | None = None,
+        doc_type: CatalogDocTypeInput | None = None,
+        status: EffectivenessStatus | None = None,
+        issuer: str | None = None,
+        year: int | None = None,
+        search_in: SearchInScope | None = None,
     ) -> EvidencePack:
         payload = _build_search_laws_payload(
             query=query,
@@ -324,6 +347,11 @@ class DosLawClient:
             limit=limit,
             scope=scope,
             province=province,
+            doc_type=doc_type,
+            status=status,
+            issuer=issuer,
+            year=year,
+            search_in=search_in,
         )
         return self._request("POST", "/v1/laws/search", body=payload, retryable=True)
 

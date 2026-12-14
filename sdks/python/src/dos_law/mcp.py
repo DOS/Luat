@@ -15,11 +15,14 @@ from .client import (
     _validate_retry_config,
 )
 from .types import (
+    CatalogDocTypeInput,
     CoreRelationType,
+    EffectivenessStatus,
     ImpactLevel,
     JurisdictionScope,
     LegalLocale,
     QualityTier,
+    SearchInScope,
 )
 
 MCP_PROTOCOL_VERSION = "2025-03-26"
@@ -247,6 +250,11 @@ class DosLawMcpClient:
         limit: int | None = None,
         scope: JurisdictionScope | None = None,
         province: str | None = None,
+        doc_type: CatalogDocTypeInput | None = None,
+        status: EffectivenessStatus | None = None,
+        issuer: str | None = None,
+        year: int | None = None,
+        search_in: SearchInScope | None = None,
     ) -> Any:
         args = _build_search_laws_payload(
             query=query,
@@ -256,6 +264,11 @@ class DosLawMcpClient:
             limit=limit,
             scope=scope,
             province=province,
+            doc_type=doc_type,
+            status=status,
+            issuer=issuer,
+            year=year,
+            search_in=search_in,
         )
         return self.call_tool("search_laws", args)
 

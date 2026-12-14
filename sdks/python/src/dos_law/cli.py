@@ -14,7 +14,7 @@ import urllib.request
 from dataclasses import dataclass
 from importlib.metadata import PackageNotFoundError, version as pkg_version
 from pathlib import Path
-from typing import Any, BinaryIO, Callable, Mapping, Sequence, TextIO, cast
+from typing import Any, BinaryIO, Callable, Mapping, Sequence, TextIO, cast, get_args
 
 from .client import (
     DosLawApiError,
@@ -23,7 +23,7 @@ from .client import (
     HttpTransport,
     _validate_jurisdiction_filters,
 )
-from .types import JurisdictionScope
+from .types import CatalogDocTypeInput, JurisdictionScope, SearchInScope
 from .connector_templates import (
     SUPPORTED_INIT_CLIENTS,
     get_connector_template,
@@ -40,7 +40,6 @@ from .mcp_proxy import (
     redact_obj as _redact_obj,
     run_mcp_proxy,
 )
-from .uri import parse_canonical_uri
 from .webhooks import (
     DEFAULT_TOLERANCE_SECONDS,
     HEADER_DELIVERY_ID,
@@ -68,22 +67,8 @@ _CATALOG_STATUSES = ("effective", "amended", "expired", "not_yet_effective")
 _CATALOG_SORTS = ("issued_desc", "effective_desc", "doc_number_asc")
 _QUALITY_TIERS = ("bronze", "silver", "gold")
 _JURISDICTION_SCOPES = ("central", "provincial", "all")
-
-_DOC_TYPE_ALIASES: dict[str, str] = {
-    "hien_phap": "hp",
-    "bo_luat": "bl",
-    "nghi_quyet": "nq",
-    "phap_lenh": "pl",
-    "lenh": "l",
-    "nghi_dinh": "nd",
-    "quyet_dinh": "qd",
-    "thong_tu": "tt",
-    "thong_tu_lien_tich": "ttlt",
-    "chi_thi": "ct",
-    "van_ban_hop_nhat": "vbhn",
-    "cong_van": "cv",
-    "thong_bao": "tb",
-}
+_CATALOG_DOC_TYPE_INPUTS: tuple[CatalogDocTypeInput, ...] = get_args(CatalogDocTypeInput)
+_SEARCH_IN_SCOPES: tuple[SearchInScope, ...] = get_args(SearchInScope)
 
 
 def _get_package_version() -> str:
@@ -1138,21 +1123,31 @@ def _handle_catalog(args: argparse.Namespace, runtime: CliRuntime) -> int:
     return 0
 
 
-def _normalize_doc_type(raw_doc_type: str) -> str:
-    cleaned = raw_doc_type.strip().lower()
-    return _DOC_TYPE_ALIASES.get(cleaned, cleaned)
-
-
-def _evidence_matches_doc_type(item: Mapping[str, Any], target_doc_type: str) -> bool:
-    raw_item_doc_type = item.get("doc_type")
-    if isinstance(raw_item_doc_type, str) and raw_item_doc_type.strip():
-        return _normalize_doc_type(raw_item_doc_type) == target_doc_type
-    node_uri = item.get("node_uri")
-    if isinstance(node_uri, str):
-        parsed = parse_canonical_uri(node_uri)
-        if parsed is not None:
-            return parsed.doc_type == target_doc_type
-    return False
+def _resolve_cli_search_filters(
+    *,
+    issuer: str | None,
+    year: int | None,
+    stderr: TextIO,
+    redact: Callable[[str], str],
+) -> tuple[bool, str | None]:
+    """Validate search --issuer (trimmed, 1..120) and --year (1945..2100) cleanly."""
+    cleaned_issuer: str | None = None
+    if issuer is not None:
+        cleaned_issuer = issuer.strip()
+        if not cleaned_issuer:
+            _emit_line(stderr, "Error: --issuer must not be blank.", redact)
+            return False, None
+        if len(cleaned_issuer) > 120:
+            _emit_line(
+                stderr, "Error: --issuer must be at most 120 characters.", redact
+            )
+            return False, None
+    if year is not None and (year < 1945 or year > 2100):
+        _emit_line(
+            stderr, "Error: --year must be an integer between 1945 and 2100.", redact
+        )
+        return False, None
+    return True, cleaned_issuer
 
 
 def _handle_search(args: argparse.Namespace, runtime: CliRuntime) -> int:
@@ -1170,6 +1165,11 @@ def _handle_search(args: argparse.Namespace, runtime: CliRuntime) -> int:
         args.scope, args.province, runtime.stderr, redact
     )
     if not ok_jurisdiction:
+        return 2
+    ok_search_filters, issuer = _resolve_cli_search_filters(
+        issuer=args.issuer, year=args.year, stderr=runtime.stderr, redact=redact
+    )
+    if not ok_search_filters:
         return 2
     if not _validate_url_flag(args.base_url, "--base-url", runtime.stderr, redact):
         return 1
@@ -1216,6 +1216,11 @@ def _handle_search(args: argparse.Namespace, runtime: CliRuntime) -> int:
             limit=args.limit,
             scope=args.scope,
             province=province,
+            doc_type=args.doc_type,
+            status=args.status,
+            issuer=issuer,
+            year=args.year,
+            search_in=args.search_in,
         )
     except DosLawApiError as exc:
         if args.json:
@@ -1241,16 +1246,6 @@ def _handle_search(args: argparse.Namespace, runtime: CliRuntime) -> int:
         return 1
 
     result_pack = dict(pack) if isinstance(pack, dict) else {"evidence": []}
-    if args.doc_type:
-        target_doc_type = _normalize_doc_type(args.doc_type)
-        raw_evidence = result_pack.get("evidence", [])
-        if isinstance(raw_evidence, list):
-            result_pack["evidence"] = [
-                item
-                for item in raw_evidence
-                if isinstance(item, Mapping)
-                and _evidence_matches_doc_type(item, target_doc_type)
-            ]
 
     if args.json:
         _emit_json(runtime.stdout, result_pack, redact)
@@ -1759,8 +1754,34 @@ def build_parser() -> argparse.ArgumentParser:
     p_search.add_argument(
         "--doc-type",
         dest="doc_type",
+        choices=_CATALOG_DOC_TYPE_INPUTS,
+        metavar="DOC_TYPE",
         default=None,
-        help="Filter returned evidence items by document type (e.g., nd, luat).",
+        help="Canonical or alias document type filter (e.g., nd, luat, nghi_dinh).",
+    )
+    p_search.add_argument(
+        "--status",
+        choices=_CATALOG_STATUSES,
+        default=None,
+        help="Effectiveness status filter (effective, amended, expired, not_yet_effective).",
+    )
+    p_search.add_argument(
+        "--issuer",
+        default=None,
+        help="Issuing authority filter (1..120 characters, trimmed).",
+    )
+    p_search.add_argument(
+        "--year",
+        type=int,
+        default=None,
+        help="Promulgation year filter (1945..2100).",
+    )
+    p_search.add_argument(
+        "--search-in",
+        dest="search_in",
+        choices=_SEARCH_IN_SCOPES,
+        default=None,
+        help="Target field scope to match (all, number, title, content).",
     )
     p_search.add_argument(
         "--min-tier",

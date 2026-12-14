@@ -1,9 +1,10 @@
 from __future__ import annotations
 
 import copy
-from typing import Any, Literal, Mapping, Sequence, TypedDict
+from typing import Any, Literal, Mapping, Sequence, TypedDict, get_args
 
 from .client import DosLawClient
+from .types import CatalogDocTypeInput, EffectivenessStatus, SearchInScope
 
 LawToolName = Literal[
     "search_laws",
@@ -77,6 +78,33 @@ LAW_TOOL_DEFINITIONS: tuple[LawToolDefinition, ...] = (
                     "minLength": 1,
                     "maxLength": 120,
                     "description": "Optional Vietnam province canonical slug (e.g., 'ha-noi', 'ho-chi-minh') or province name/alias. Cannot be combined with scope='central'.",
+                },
+                "doc_type": {
+                    "type": "string",
+                    "enum": list(get_args(CatalogDocTypeInput)),
+                    "description": "Optional legal document type code (15 canonical codes like 'luat', 'nd', 'tt', 'qd', 'cv') or Vietnamese snake_case alias (e.g., 'nghi_dinh', 'thong_tu').",
+                },
+                "status": {
+                    "type": "string",
+                    "enum": list(get_args(EffectivenessStatus)),
+                    "description": "Optional effectiveness status filter ('effective' | 'amended' | 'expired' | 'not_yet_effective').",
+                },
+                "issuer": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 120,
+                    "description": "Optional issuing authority filter (e.g., 'Quốc hội', 'Chính phủ', 'Bộ Tài chính').",
+                },
+                "year": {
+                    "type": "integer",
+                    "minimum": 1945,
+                    "maximum": 2100,
+                    "description": "Optional promulgation year filter (1945..2100).",
+                },
+                "search_in": {
+                    "type": "string",
+                    "enum": list(get_args(SearchInScope)),
+                    "description": "Optional target field scope to match ('all' | 'number' | 'title' | 'content').",
                 },
             },
         },
@@ -457,6 +485,11 @@ def execute_law_tool(
             limit=arguments.get("limit"),
             scope=arguments.get("scope"),
             province=arguments.get("province"),
+            doc_type=arguments.get("doc_type"),
+            status=arguments.get("status"),
+            issuer=arguments.get("issuer"),
+            year=arguments.get("year"),
+            search_in=arguments.get("search_in"),
         )
     if name == "get_article":
         return client.get_article(
