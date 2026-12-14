@@ -28,6 +28,7 @@ body:json {
     ],
     "as_of_date": "2026-01-01",
     "min_tier": "silver",
+    "search_in": "all",
     "scope": "all",
     "limit": 5
   }
@@ -35,6 +36,8 @@ body:json {
 
 docs {
   Hybrid bitemporal Vietnamese legal search
+
+  Hybrid search (exact + FTS + vector + graph rerank) filtered by point-in-time validity (as_of_date), domains, min_tier, document type (doc_type), effectiveness status (status), issuing authority (issuer), promulgation year (year), target field scope (search_in), jurisdiction scope (scope), and province (cannot combine scope=central with province).
 
   Operation ID: searchLaws
   Access: Free & Paid tiers

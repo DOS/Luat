@@ -23,7 +23,7 @@ Mọi công cụ truy xuất và kiểm chứng đều trả về payload [`Evid
 
 | # | Công cụ | Chữ ký | Gói | Mục đích chính |
 |---|---|---|---|---|
-| 1 | `search_laws` | `search_laws(query, domains?, as_of_date?, min_tier?, scope?, province?, limit?)` | Free | Tìm kiếm lai (chính xác + FTS + vector + graph rerank) lọc theo thời điểm hiệu lực, phạm vi & tỉnh/thành |
+| 1 | `search_laws` | `search_laws(query, domains?, as_of_date?, min_tier?, doc_type?, status?, issuer?, year?, search_in?, scope?, province?, limit?)` | Free | Tìm kiếm lai (chính xác + FTS + vector + graph rerank) lọc theo thời điểm hiệu lực, loại văn bản, trạng thái, cơ quan ban hành, năm, trường tìm kiếm, phạm vi & tỉnh/thành |
 | 2 | `get_article` | `get_article(node_uri, as_of_date?)` | Free | Lấy nguyên văn điều/khoản theo Canonical URI kèm breadcrumb phân cấp & sửa đổi đang hiệu lực |
 | 3 | `get_law_as_of` | `get_law_as_of(doc_uri, as_of_date, locale?)` | Free | Tái dựng góc nhìn hợp nhất tại thời điểm (`synthesized` vs `official_consolidated`), hỗ trợ `locale` |
 | 4 | `check_effectiveness` | `check_effectiveness(doc_uri_or_node_uri, as_of_date)` | Free | Kiểm tra tất định tình trạng hiệu lực và quan hệ sửa đổi/bãi bỏ tại một ngày |
@@ -42,7 +42,7 @@ Mọi công cụ truy xuất và kiểm chứng đều trả về payload [`Evid
 ## Chi tiết hợp đồng 11 công cụ (Đồng bộ với `packages/luat-contracts`)
 
 ### 1. `search_laws`
-- **Tham số:** `query` (`1..1000` ký tự, bắt buộc), `domains?` (tối đa 20 chuỗi), `as_of_date?` (`YYYY-MM-DD`), `min_tier?` (`bronze | silver | gold`), `scope?` (`"central" | "provincial" | "all"` — phạm vi trung ương, địa phương hoặc tất cả), `province?` (`1..120` ký tự — slug chuẩn trong 64 mã `VietnamProvinceCode` hoặc tên/bí danh tỉnh thành được phân giải phía server; không thể kết hợp với `scope="central"`), `limit?` (`1..50`, mặc định `10`).
+- **Tham số:** `query` (`1..1000` ký tự, bắt buộc), `domains?` (tối đa 20 chuỗi), `as_of_date?` (`YYYY-MM-DD`), `min_tier?` (`bronze | silver | gold`), `doc_type?` (28 giá trị `CatalogDocTypeInput`: 15 mã chuẩn + 13 bí danh `snake_case`), `status?` (`"effective" | "amended" | "expired" | "not_yet_effective"`), `issuer?` (`1..120` ký tự, tự động trim), `year?` (số nguyên `1945..2100`), `search_in?` (`"all" | "number" | "title" | "content"` — giới hạn phạm vi khớp trường số hiệu, tiêu đề hoặc nội dung), `scope?` (`"central" | "provincial" | "all"` — phạm vi trung ương, địa phương hoặc tất cả), `province?` (`1..120` ký tự — slug chuẩn trong 64 mã `VietnamProvinceCode` hoặc tên/bí danh tỉnh thành được phân giải phía server; không thể kết hợp với `scope="central"`), `limit?` (`1..50`, mặc định `10`).
 - **Kết quả:** `EvidencePack`.
 
 ### 2. `get_article`

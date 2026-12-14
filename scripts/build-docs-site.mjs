@@ -165,7 +165,7 @@ const TOOL_I18N = {
     viTitle: "Tìm kiếm pháp luật Việt Nam đa tầng (Hybrid Search)",
     enTitle: "Hybrid Vietnamese Legal Search",
     viDescription:
-      "Tìm kiếm kết hợp (chính xác + FTS + vector + đồ thị tri thức) có lọc theo thời điểm hiệu lực (as_of_date), phạm vi ban hành (scope/province) và chất lượng dữ liệu.",
+      "Tìm kiếm kết hợp (chính xác + FTS + vector + đồ thị tri thức) có lọc theo thời điểm hiệu lực (as_of_date), loại văn bản (doc_type), trạng thái (status), cơ quan (issuer), năm (year), trường tìm kiếm (search_in), phạm vi ban hành (scope/province) và chất lượng dữ liệu.",
     tsMethod: "searchLaws",
     pyMethod: "search_laws",
     sampleArgs: {
@@ -333,7 +333,7 @@ const TOOL_I18N = {
 const REST_OPERATION_META = {
   searchLaws: {
     tier: "free",
-    viSummary: "Tìm kiếm pháp luật Việt Nam đa tầng theo thời điểm hiệu lực",
+    viSummary: "Tìm kiếm pháp luật Việt Nam đa tầng theo thời điểm hiệu lực, bộ lọc nâng cao (doc_type, status, issuer, year, search_in) và phạm vi/tỉnh thành",
     tsMethod: "searchLaws",
     pyMethod: "search_laws",
     sampleBody: TOOL_I18N.search_laws.sampleArgs,
@@ -1439,21 +1439,59 @@ export function verifyBuiltDocsSite({ repoRoot = REPO_ROOT, outDir }) {
     "getLawAsOf REST route in data.json must expose optional locale parameter"
   );
   const searchLawsMcp = (data.tools ?? []).find((t) => t.name === "search_laws");
-  for (const fieldName of ["scope", "province"]) {
+  for (const fieldName of [
+    "doc_type",
+    "status",
+    "issuer",
+    "year",
+    "search_in",
+    "scope",
+    "province",
+  ]) {
     const mcpParam = (searchLawsMcp?.parameters ?? []).find((p) => p.name === fieldName);
     assert(
       Boolean(mcpParam) && mcpParam.required === false,
       `search_laws MCP tool in data.json must expose optional ${fieldName} parameter`
     );
   }
+  assert(
+    (searchLawsMcp?.parameters ?? []).find((p) => p.name === "search_in")?.type ===
+      "enum(all | number | title | content)" &&
+      (searchLawsMcp?.parameters ?? []).find((p) => p.name === "issuer")?.constraints ===
+        "len: 1..120" &&
+      (searchLawsMcp?.parameters ?? []).find((p) => p.name === "year")?.constraints ===
+        "range: 1945..2100",
+    "search_laws MCP tool in data.json has mismatched constraints/enum for advanced search filters"
+  );
   const searchLawsRest = (data.restRoutes ?? []).find((r) => r.id === "searchLaws");
-  for (const fieldName of ["scope", "province"]) {
+  for (const fieldName of [
+    "doc_type",
+    "status",
+    "issuer",
+    "year",
+    "search_in",
+    "scope",
+    "province",
+  ]) {
     const bodyField = (searchLawsRest?.bodyFields ?? []).find((f) => f.name === fieldName);
     assert(
       Boolean(bodyField) && bodyField.required === false,
       `searchLaws REST route in data.json must expose optional ${fieldName} body field`
     );
   }
+  assert(
+    (searchLawsRest?.bodyFields ?? []).find((f) => f.name === "doc_type")?.type ===
+      "CatalogDocTypeInput" &&
+      (searchLawsRest?.bodyFields ?? []).find((f) => f.name === "status")?.type ===
+        "EffectivenessStatus" &&
+      (searchLawsRest?.bodyFields ?? []).find((f) => f.name === "search_in")?.type ===
+        "SearchInScope" &&
+      (searchLawsRest?.bodyFields ?? []).find((f) => f.name === "issuer")?.constraints ===
+        "len: 1..120" &&
+      (searchLawsRest?.bodyFields ?? []).find((f) => f.name === "year")?.constraints ===
+        "range: 1945..2100",
+    "searchLaws REST route in data.json has mismatched schema types/constraints for advanced search filters"
+  );
   const browseCatalogRest = (data.restRoutes ?? []).find((r) => r.id === "browseCatalog");
   for (const paramName of ["scope", "province"]) {
     const queryParam = (browseCatalogRest?.parameters ?? []).find((p) => p.name === paramName);

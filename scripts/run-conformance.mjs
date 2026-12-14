@@ -17,6 +17,7 @@ const ROOT = resolve(fileURLToPath(new URL("..", import.meta.url)));
 
 const {
   CANONICAL_VIETNAM_PROVINCE_CODES,
+  parseSimpleYaml,
 } = await import(join(ROOT, "scripts/build-docs-site.mjs"));
 
 const {
@@ -902,6 +903,30 @@ print(json.dumps({"called": seen}))
 {
   const manifest = readJson("mcp/tools.json");
   const customGpt = readJson("connectors/chatgpt/openapi-custom-gpt.json");
+  const openApi = parseSimpleYaml(readFileSync(join(ROOT, "docs/openapi-v1.yaml"), "utf8"));
+  const oaSchemas = openApi?.components?.schemas ?? {};
+  const expectedSearchInScope = ["all", "number", "title", "content"];
+  const expectedEffectivenessStatus = ["effective", "amended", "expired", "not_yet_effective"];
+  const expectedCatalogDocTypes = oaSchemas.CatalogDocTypeInput?.enum ?? [];
+  assert(
+    expectedCatalogDocTypes.length === 28 &&
+      JSON.stringify(oaSchemas.SearchInScope?.enum) === JSON.stringify(expectedSearchInScope) &&
+      JSON.stringify(oaSchemas.EffectivenessStatus?.enum) ===
+        JSON.stringify(expectedEffectivenessStatus) &&
+      oaSchemas.SearchLawsRequest?.properties?.doc_type?.$ref ===
+        "#/components/schemas/CatalogDocTypeInput" &&
+      oaSchemas.SearchLawsRequest?.properties?.status?.$ref ===
+        "#/components/schemas/EffectivenessStatus" &&
+      oaSchemas.SearchLawsRequest?.properties?.issuer?.type === "string" &&
+      oaSchemas.SearchLawsRequest?.properties?.issuer?.minLength === 1 &&
+      oaSchemas.SearchLawsRequest?.properties?.issuer?.maxLength === 120 &&
+      oaSchemas.SearchLawsRequest?.properties?.year?.type === "integer" &&
+      oaSchemas.SearchLawsRequest?.properties?.year?.minimum === 1945 &&
+      oaSchemas.SearchLawsRequest?.properties?.year?.maximum === 2100 &&
+      oaSchemas.SearchLawsRequest?.properties?.search_in?.$ref ===
+        "#/components/schemas/SearchInScope",
+    "docs/openapi-v1.yaml must expose SearchInScope, EffectivenessStatus, and all 5 optional SearchLawsRequest filters"
+  );
   const getLawAsOfMcp = manifest.tools.find((t) => t.name === "get_law_as_of");
   const getLawAsOfGpt = (customGpt.paths?.["/laws/as-of"]?.get?.parameters ?? []).find(
     (p) => p.name === "locale"
@@ -918,17 +943,34 @@ print(json.dumps({"called": seen}))
     "connectors/chatgpt/openapi-custom-gpt.json getLawAsOf must expose optional locale ['vi', 'en']"
   );
   const searchLawsMcp = manifest.tools.find((t) => t.name === "search_laws");
+  const mcpSearchProps = searchLawsMcp?.inputSchema?.properties ?? {};
+  const mcpSearchReq = searchLawsMcp?.inputSchema?.required ?? [];
   assert(
-    JSON.stringify(searchLawsMcp?.inputSchema?.properties?.scope?.enum) ===
-      JSON.stringify(["central", "provincial", "all"]) &&
-      searchLawsMcp?.inputSchema?.properties?.province?.type === "string" &&
-      searchLawsMcp?.inputSchema?.properties?.province?.minLength === 1 &&
-      searchLawsMcp?.inputSchema?.properties?.province?.maxLength === 120 &&
-      !(searchLawsMcp?.inputSchema?.required ?? []).includes("scope") &&
-      !(searchLawsMcp?.inputSchema?.required ?? []).includes("province"),
-    "mcp/tools.json search_laws must expose optional scope ['central', 'provincial', 'all'] and province (1..120)"
+    JSON.stringify(mcpSearchReq) === JSON.stringify(["query"]) &&
+      JSON.stringify(mcpSearchProps.scope?.enum) ===
+        JSON.stringify(["central", "provincial", "all"]) &&
+      mcpSearchProps.province?.type === "string" &&
+      mcpSearchProps.province?.minLength === 1 &&
+      mcpSearchProps.province?.maxLength === 120 &&
+      mcpSearchProps.doc_type?.type === "string" &&
+      JSON.stringify(mcpSearchProps.doc_type?.enum) ===
+        JSON.stringify(expectedCatalogDocTypes) &&
+      mcpSearchProps.status?.type === "string" &&
+      JSON.stringify(mcpSearchProps.status?.enum) ===
+        JSON.stringify(expectedEffectivenessStatus) &&
+      mcpSearchProps.issuer?.type === "string" &&
+      mcpSearchProps.issuer?.minLength === 1 &&
+      mcpSearchProps.issuer?.maxLength === 120 &&
+      mcpSearchProps.year?.type === "integer" &&
+      mcpSearchProps.year?.minimum === 1945 &&
+      mcpSearchProps.year?.maximum === 2100 &&
+      mcpSearchProps.search_in?.type === "string" &&
+      JSON.stringify(mcpSearchProps.search_in?.enum) ===
+        JSON.stringify(expectedSearchInScope),
+    "mcp/tools.json search_laws must expose optional scope, province, doc_type, status, issuer, year, and search_in"
   );
   const gptSearchProps = customGpt.components?.schemas?.SearchLawsRequest?.properties ?? {};
+  const gptSearchReq = customGpt.components?.schemas?.SearchLawsRequest?.required ?? [];
   const gptCatalogScope = (customGpt.paths?.["/laws/catalog"]?.get?.parameters ?? []).find(
     (p) => p.name === "scope"
   );
@@ -936,11 +978,27 @@ print(json.dumps({"called": seen}))
     (p) => p.name === "province"
   );
   assert(
-    JSON.stringify(gptSearchProps.scope?.enum) ===
-      JSON.stringify(["central", "provincial", "all"]) &&
+    JSON.stringify(gptSearchReq) === JSON.stringify(["query"]) &&
+      JSON.stringify(gptSearchProps.scope?.enum) ===
+        JSON.stringify(["central", "provincial", "all"]) &&
       gptSearchProps.province?.type === "string" &&
       gptSearchProps.province?.minLength === 1 &&
       gptSearchProps.province?.maxLength === 120 &&
+      gptSearchProps.doc_type?.type === "string" &&
+      JSON.stringify(gptSearchProps.doc_type?.enum) ===
+        JSON.stringify(expectedCatalogDocTypes) &&
+      gptSearchProps.status?.type === "string" &&
+      JSON.stringify(gptSearchProps.status?.enum) ===
+        JSON.stringify(expectedEffectivenessStatus) &&
+      gptSearchProps.issuer?.type === "string" &&
+      gptSearchProps.issuer?.minLength === 1 &&
+      gptSearchProps.issuer?.maxLength === 120 &&
+      gptSearchProps.year?.type === "integer" &&
+      gptSearchProps.year?.minimum === 1945 &&
+      gptSearchProps.year?.maximum === 2100 &&
+      gptSearchProps.search_in?.type === "string" &&
+      JSON.stringify(gptSearchProps.search_in?.enum) ===
+        JSON.stringify(expectedSearchInScope) &&
       gptCatalogScope?.required === false &&
       JSON.stringify(gptCatalogScope?.schema?.enum) ===
         JSON.stringify(["central", "provincial", "all"]) &&
@@ -948,7 +1006,7 @@ print(json.dumps({"called": seen}))
       gptCatalogProvince?.schema?.type === "string" &&
       gptCatalogProvince?.schema?.minLength === 1 &&
       gptCatalogProvince?.schema?.maxLength === 120,
-    "connectors/chatgpt/openapi-custom-gpt.json searchLaws and browseCatalog must expose optional scope and province"
+    "connectors/chatgpt/openapi-custom-gpt.json searchLaws and browseCatalog must expose optional scope, province, doc_type, status, issuer, year, and search_in"
   );
   if (Array.isArray(tsSdk.VIETNAM_PROVINCE_CODES)) {
     assert(
@@ -957,13 +1015,20 @@ print(json.dumps({"called": seen}))
       "TS SDK VIETNAM_PROVINCE_CODES diverged from canonical 64 province slugs"
     );
   }
+  if (Array.isArray(tsSdk.SEARCH_IN_SCOPES)) {
+    assert(
+      JSON.stringify(tsSdk.SEARCH_IN_SCOPES) === JSON.stringify(expectedSearchInScope),
+      "TS SDK SEARCH_IN_SCOPES diverged from SearchInScope"
+    );
+  }
   const expected = manifest.tools.map((t) => ({
     name: t.name,
     required: [...(t.inputSchema.required ?? [])].sort(),
     hasTenantOrgId: "tenant_org_id" in (t.inputSchema.properties ?? {}),
   }));
 
-  const tsDefs = getLawToolDefinitions().map((t) => ({
+  const tsAllDefs = getLawToolDefinitions();
+  const tsDefs = tsAllDefs.map((t) => ({
     name: t.name,
     required: [...(t.inputSchema.required ?? [])].sort(),
     hasTenantOrgId: "tenant_org_id" in (t.inputSchema.properties ?? {}),
@@ -972,6 +1037,25 @@ print(json.dumps({"called": seen}))
     JSON.stringify(tsDefs) === JSON.stringify(expected),
     "TS getLawToolDefinitions() diverged from mcp/tools.json"
   );
+  const tsSearchProps =
+    tsAllDefs.find((t) => t.name === "search_laws")?.inputSchema?.properties ?? {};
+  if ("search_in" in tsSearchProps) {
+    assert(
+      JSON.stringify(tsSearchProps.doc_type?.enum) ===
+        JSON.stringify(mcpSearchProps.doc_type.enum) &&
+        JSON.stringify(tsSearchProps.status?.enum) ===
+          JSON.stringify(mcpSearchProps.status.enum) &&
+        tsSearchProps.issuer?.type === "string" &&
+        tsSearchProps.issuer?.minLength === 1 &&
+        tsSearchProps.issuer?.maxLength === 120 &&
+        tsSearchProps.year?.type === "integer" &&
+        tsSearchProps.year?.minimum === 1945 &&
+        tsSearchProps.year?.maximum === 2100 &&
+        JSON.stringify(tsSearchProps.search_in?.enum) ===
+          JSON.stringify(expectedSearchInScope),
+      "TS getLawToolDefinitions() search_laws advanced filters diverged from mcp/tools.json"
+    );
+  }
 
   const pyToolProc = spawnSync(
     pythonBin,
@@ -981,15 +1065,26 @@ print(json.dumps({"called": seen}))
 import dos_law
 from dos_law import get_law_tool_definitions
 py_codes = getattr(dos_law, "VIETNAM_PROVINCE_CODES", None)
+py_search_in = getattr(dos_law, "SEARCH_IN_SCOPES", None)
+py_defs = get_law_tool_definitions()
 out = [
     {
         "name": t["name"],
         "required": sorted(t["input_schema"].get("required", [])),
         "hasTenantOrgId": "tenant_org_id" in t["input_schema"].get("properties", {}),
     }
-    for t in get_law_tool_definitions()
+    for t in py_defs
 ]
-print(json.dumps({"tools": out, "provinceCodes": list(py_codes) if py_codes is not None else None}))`,
+py_search_props = next(
+    (t["input_schema"].get("properties", {}) for t in py_defs if t["name"] == "search_laws"),
+    {},
+)
+print(json.dumps({
+    "tools": out,
+    "provinceCodes": list(py_codes) if py_codes is not None else None,
+    "searchInScopes": list(py_search_in) if py_search_in is not None else None,
+    "searchProps": py_search_props,
+}))`,
     ],
     {
       encoding: "utf8",
@@ -1009,6 +1104,29 @@ print(json.dumps({"tools": out, "provinceCodes": list(py_codes) if py_codes is n
         JSON.stringify(pyOut.provinceCodes) ===
           JSON.stringify(CANONICAL_VIETNAM_PROVINCE_CODES),
         "Python SDK VIETNAM_PROVINCE_CODES diverged from canonical 64 province slugs"
+      );
+    }
+    if (Array.isArray(pyOut.searchInScopes)) {
+      assert(
+        JSON.stringify(pyOut.searchInScopes) === JSON.stringify(expectedSearchInScope),
+        "Python SDK SEARCH_IN_SCOPES diverged from SearchInScope"
+      );
+    }
+    if (pyOut.searchProps && "search_in" in pyOut.searchProps) {
+      assert(
+        JSON.stringify(pyOut.searchProps.doc_type?.enum) ===
+          JSON.stringify(mcpSearchProps.doc_type.enum) &&
+          JSON.stringify(pyOut.searchProps.status?.enum) ===
+            JSON.stringify(mcpSearchProps.status.enum) &&
+          pyOut.searchProps.issuer?.type === "string" &&
+          pyOut.searchProps.issuer?.minLength === 1 &&
+          pyOut.searchProps.issuer?.maxLength === 120 &&
+          pyOut.searchProps.year?.type === "integer" &&
+          pyOut.searchProps.year?.minimum === 1945 &&
+          pyOut.searchProps.year?.maximum === 2100 &&
+          JSON.stringify(pyOut.searchProps.search_in?.enum) ===
+            JSON.stringify(expectedSearchInScope),
+        "Python get_law_tool_definitions() search_laws advanced filters diverged from mcp/tools.json"
       );
     }
   }

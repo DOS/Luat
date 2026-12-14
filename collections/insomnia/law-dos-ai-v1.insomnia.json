@@ -131,11 +131,11 @@
       "created": 1765584000000,
       "url": "{{ _.base_url }}/v1/laws/search",
       "name": "Search Laws",
-      "description": "Hybrid bitemporal Vietnamese legal search\n\nOperation ID: searchLaws\nAccess: Free & Paid tiers",
+      "description": "Hybrid bitemporal Vietnamese legal search\n\nHybrid search (exact + FTS + vector + graph rerank) filtered by point-in-time validity (as_of_date), domains, min_tier, document type (doc_type), effectiveness status (status), issuing authority (issuer), promulgation year (year), target field scope (search_in), jurisdiction scope (scope), and province (cannot combine scope=central with province).\n\nOperation ID: searchLaws\nAccess: Free & Paid tiers",
       "method": "POST",
       "body": {
         "mimeType": "application/json",
-        "text": "{\n  \"query\": \"hóa đơn điện tử khởi tạo từ máy tính tiền\",\n  \"domains\": [\n    \"tax\",\n    \"e-invoices\"\n  ],\n  \"as_of_date\": \"2026-01-01\",\n  \"min_tier\": \"silver\",\n  \"scope\": \"all\",\n  \"limit\": 5\n}"
+        "text": "{\n  \"query\": \"hóa đơn điện tử khởi tạo từ máy tính tiền\",\n  \"domains\": [\n    \"tax\",\n    \"e-invoices\"\n  ],\n  \"as_of_date\": \"2026-01-01\",\n  \"min_tier\": \"silver\",\n  \"search_in\": \"all\",\n  \"scope\": \"all\",\n  \"limit\": 5\n}"
       },
       "parameters": [],
       "pathParameters": [],
