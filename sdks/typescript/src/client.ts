@@ -1,6 +1,7 @@
 import type {
   BrowseCatalogInput,
   BrowseCatalogOutput,
+  CatalogDocTypeInput,
   CheckEffectivenessParams,
   CheckEffectivenessResponse,
   CheckObligationsParams,
@@ -10,6 +11,7 @@ import type {
   CreateAnnotationParams,
   DeleteAnnotationResponse,
   DeleteWatchSubscriptionResponse,
+  EffectivenessStatus,
   EvidencePack,
   FeedbackSubmissionParams,
   FeedbackSubmissionReceipt,
@@ -26,6 +28,7 @@ import type {
   LawAsOfResponse,
   LawErrorCode,
   ListWatchSubscriptionsResponse,
+  SearchInScope,
   SearchLawsParams,
   SubscribeChangesParams,
   SubscribeChangesResponse,
@@ -89,6 +92,14 @@ export function computeRetryDelayMs(
   return Math.min(baseDelayMs * 2 ** attempt, maxDelayMs);
 }
 
+function normalizeOptionalString(value: unknown): string | undefined {
+  if (typeof value !== "string") {
+    return undefined;
+  }
+  const trimmed = value.trim();
+  return trimmed.length > 0 ? trimmed : undefined;
+}
+
 /**
  * Normalizes optional `scope` and `province` filters and rejects combining
  * `scope: "central"` with a non-empty `province`.
@@ -97,27 +108,20 @@ export function validateJurisdictionFilter(
   scope?: JurisdictionScope,
   province?: string
 ): { scope?: JurisdictionScope; province?: string } {
-  const normalizedScope =
-    typeof scope === "string"
-      ? (scope.trim() as JurisdictionScope)
-      : undefined;
-  const normalizedProvince =
-    typeof province === "string" ? province.trim() : undefined;
+  const normalizedScope = normalizeOptionalString(scope) as
+    | JurisdictionScope
+    | undefined;
+  const normalizedProvince = normalizeOptionalString(province);
 
-  const hasScope =
-    normalizedScope !== undefined && normalizedScope.length > 0;
-  const hasProvince =
-    normalizedProvince !== undefined && normalizedProvince.length > 0;
-
-  if (hasScope && normalizedScope === "central" && hasProvince) {
+  if (normalizedScope === "central" && normalizedProvince !== undefined) {
     throw new RangeError(
       'Invalid jurisdiction filter: scope "central" cannot be combined with a province filter.'
     );
   }
 
   return {
-    ...(hasScope ? { scope: normalizedScope } : {}),
-    ...(hasProvince ? { province: normalizedProvince } : {}),
+    ...(normalizedScope !== undefined ? { scope: normalizedScope } : {}),
+    ...(normalizedProvince !== undefined ? { province: normalizedProvince } : {}),
   };
 }
 
@@ -131,6 +135,21 @@ export function buildSearchLawsPayload(
     params.scope,
     params.province
   );
+  const docType = normalizeOptionalString(params.doc_type) as
+    | CatalogDocTypeInput
+    | undefined;
+  const status = normalizeOptionalString(params.status) as
+    | EffectivenessStatus
+    | undefined;
+  const issuer = normalizeOptionalString(params.issuer);
+  const searchIn = normalizeOptionalString(params.search_in) as
+    | SearchInScope
+    | undefined;
+  const year =
+    typeof params.year === "number" && Number.isFinite(params.year)
+      ? params.year
+      : undefined;
+
   return {
     query: params.query,
     ...(params.domains !== undefined ? { domains: params.domains } : {}),
@@ -139,6 +158,11 @@ export function buildSearchLawsPayload(
     ...(params.limit !== undefined ? { limit: params.limit } : {}),
     ...(scope !== undefined ? { scope } : {}),
     ...(province !== undefined ? { province } : {}),
+    ...(docType !== undefined ? { doc_type: docType } : {}),
+    ...(status !== undefined ? { status } : {}),
+    ...(issuer !== undefined ? { issuer } : {}),
+    ...(year !== undefined ? { year } : {}),
+    ...(searchIn !== undefined ? { search_in: searchIn } : {}),
   };
 }
 

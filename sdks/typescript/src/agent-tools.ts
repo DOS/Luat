@@ -1,18 +1,24 @@
 import type { DosLawClient } from "./client.js";
-import type {
-  CheckEffectivenessParams,
-  CheckObligationsParams,
-  CompareVersionsParams,
-  GetArticleParams,
-  GetRecentChangesParams,
-  GetRelatedLawsParams,
-  GetWikiTopicParams,
-  JurisdictionScope,
-  LegalLocale,
-  QualityTier,
-  SearchLawsParams,
-  SubscribeChangesParams,
-  VerifyCitationParams,
+import {
+  CATALOG_DOC_TYPE_INPUT_VALUES,
+  EFFECTIVENESS_STATUSES,
+  SEARCH_IN_SCOPES,
+  type CatalogDocTypeInput,
+  type CheckEffectivenessParams,
+  type CheckObligationsParams,
+  type CompareVersionsParams,
+  type EffectivenessStatus,
+  type GetArticleParams,
+  type GetRecentChangesParams,
+  type GetRelatedLawsParams,
+  type GetWikiTopicParams,
+  type JurisdictionScope,
+  type LegalLocale,
+  type QualityTier,
+  type SearchInScope,
+  type SearchLawsParams,
+  type SubscribeChangesParams,
+  type VerifyCitationParams,
 } from "./types.js";
 
 export type LawToolName =
@@ -126,6 +132,37 @@ export const LAW_TOOL_DEFINITIONS: readonly LawToolDefinition[] = [
           maxLength: 120,
           description:
             "Optional Vietnamese province slug (e.g., 'ho-chi-minh', 'ha-noi') or province name. Cannot be combined with scope='central'.",
+        },
+        doc_type: {
+          type: "string",
+          enum: [...CATALOG_DOC_TYPE_INPUT_VALUES],
+          description:
+            "Optional Vietnamese legal document type filter (15 canonical codes such as 'luat', 'nd', 'tt', 'qd' or 13 snake_case aliases such as 'nghi_dinh', 'thong_tu').",
+        },
+        status: {
+          type: "string",
+          enum: [...EFFECTIVENESS_STATUSES],
+          description:
+            "Optional point-in-time effectiveness status filter ('effective' | 'amended' | 'expired' | 'not_yet_effective').",
+        },
+        issuer: {
+          type: "string",
+          minLength: 1,
+          maxLength: 120,
+          description:
+            "Optional issuing authority filter (e.g., 'Quốc hội', 'Chính phủ', 'Bộ Tài chính').",
+        },
+        year: {
+          type: "integer",
+          minimum: 1945,
+          maximum: 2100,
+          description: "Optional promulgation year filter (1945..2100).",
+        },
+        search_in: {
+          type: "string",
+          enum: [...SEARCH_IN_SCOPES],
+          description:
+            "Optional field scope restricting keyword matching ('all' | 'number' | 'title' | 'content').",
         },
       },
     },
@@ -498,6 +535,21 @@ export function createLawToolExecutor(
             : {}),
           ...(args["province"] !== undefined && args["province"] !== null
             ? { province: args["province"] as string }
+            : {}),
+          ...(args["doc_type"] !== undefined && args["doc_type"] !== null
+            ? { doc_type: args["doc_type"] as CatalogDocTypeInput }
+            : {}),
+          ...(args["status"] !== undefined && args["status"] !== null
+            ? { status: args["status"] as EffectivenessStatus }
+            : {}),
+          ...(args["issuer"] !== undefined && args["issuer"] !== null
+            ? { issuer: args["issuer"] as string }
+            : {}),
+          ...(args["year"] !== undefined && args["year"] !== null
+            ? { year: args["year"] as number }
+            : {}),
+          ...(args["search_in"] !== undefined && args["search_in"] !== null
+            ? { search_in: args["search_in"] as SearchInScope }
             : {}),
         });
       case "get_article":

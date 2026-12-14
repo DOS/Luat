@@ -1,30 +1,31 @@
 import type { CliIo } from "./cli.js";
 import { DosLawApiError, DosLawClient } from "./client.js";
 import { DEFAULT_API_KEY_ENV, isAllowedEndpointUrl } from "./mcp-proxy.js";
-import type {
-  BrowseCatalogInput,
-  BrowseCatalogOutput,
-  BrowseCatalogSort,
-  CatalogDocTypeInput,
-  CatalogFacetBucket,
-  DocumentJurisdictionScope,
-  EffectivenessStatus,
-  EvidencePack,
-  ExcerptHighlight,
-  JurisdictionScope,
-  QualityTier,
-  SearchLawsParams,
-  VietnamProvinceCode,
+import {
+  CATALOG_DOC_TYPE_INPUT_VALUES,
+  EFFECTIVENESS_STATUSES,
+  SEARCH_IN_SCOPES,
+  type BrowseCatalogInput,
+  type BrowseCatalogOutput,
+  type BrowseCatalogSort,
+  type CatalogDocTypeInput,
+  type CatalogFacetBucket,
+  type DocumentJurisdictionScope,
+  type EffectivenessStatus,
+  type EvidencePack,
+  type ExcerptHighlight,
+  type JurisdictionScope,
+  type QualityTier,
+  type SearchInScope,
+  type SearchLawsParams,
+  type VietnamProvinceCode,
 } from "./types.js";
 
 export const DEFAULT_LAW_BASE_URL = "https://law.dos.ai";
 
-const VALID_EFFECTIVENESS_STATUSES = new Set<EffectivenessStatus>([
-  "effective",
-  "amended",
-  "expired",
-  "not_yet_effective",
-]);
+const VALID_EFFECTIVENESS_STATUSES = new Set<EffectivenessStatus>(
+  EFFECTIVENESS_STATUSES
+);
 
 const VALID_CATALOG_SORTS = new Set<BrowseCatalogSort>([
   "issued_desc",
@@ -40,36 +41,11 @@ const VALID_JURISDICTION_SCOPES = new Set<JurisdictionScope>([
   "all",
 ]);
 
-const VALID_CATALOG_DOC_TYPES = new Set<CatalogDocTypeInput>([
-  "hp",
-  "bl",
-  "luat",
-  "nq",
-  "pl",
-  "l",
-  "nd",
-  "qd",
-  "tt",
-  "ttlt",
-  "ct",
-  "vbhn",
-  "cv",
-  "tb",
-  "khac",
-  "hien_phap",
-  "bo_luat",
-  "nghi_quyet",
-  "phap_lenh",
-  "lenh",
-  "nghi_dinh",
-  "quyet_dinh",
-  "thong_tu",
-  "thong_tu_lien_tich",
-  "chi_thi",
-  "van_ban_hop_nhat",
-  "cong_van",
-  "thong_bao",
-]);
+const VALID_SEARCH_IN_SCOPES = new Set<SearchInScope>(SEARCH_IN_SCOPES);
+
+const VALID_CATALOG_DOC_TYPES = new Set<CatalogDocTypeInput>(
+  CATALOG_DOC_TYPE_INPUT_VALUES
+);
 
 const CATALOG_ALLOWED_FLAGS = new Set([
   "domain",
@@ -93,6 +69,11 @@ const SEARCH_ALLOWED_FLAGS = new Set([
   "query",
   "as-of",
   "domain",
+  "doc-type",
+  "status",
+  "issuer",
+  "year",
+  "search-in",
   "scope",
   "province",
   "min-tier",
@@ -184,6 +165,70 @@ function parseEnumValue<T extends string>(
   return allowed.has(raw as T) ? (raw as T) : null;
 }
 
+interface SharedFilterFlags {
+  doc_type?: CatalogDocTypeInput;
+  status?: EffectivenessStatus;
+  issuer?: string;
+  year?: number;
+}
+
+function parseSharedFilterFlags(
+  parsed: ParsedCliArgs,
+  stderr: (line: string) => void
+): SharedFilterFlags | null {
+  const out: SharedFilterFlags = {};
+
+  const rawDocType = parsed.flags["doc-type"];
+  if (rawDocType !== undefined) {
+    const docType = parseEnumValue(rawDocType, VALID_CATALOG_DOC_TYPES);
+    if (!docType) {
+      stderr(
+        `Error: invalid --doc-type "${rawDocType}". Expected a canonical code (e.g. luat, nd, tt, qd, cv) or snake_case alias (e.g. nghi_dinh, thong_tu).`
+      );
+      return null;
+    }
+    out.doc_type = docType;
+  }
+
+  const rawStatus = parsed.flags["status"];
+  if (rawStatus !== undefined) {
+    const status = parseEnumValue(rawStatus, VALID_EFFECTIVENESS_STATUSES);
+    if (!status) {
+      stderr(
+        "Error: --status must be one of: effective, amended, expired, not_yet_effective."
+      );
+      return null;
+    }
+    out.status = status;
+  }
+
+  const rawIssuer = parsed.flags["issuer"];
+  if (rawIssuer !== undefined) {
+    const trimmed = rawIssuer.trim();
+    if (trimmed.length === 0) {
+      stderr("Error: --issuer requires a non-empty value.");
+      return null;
+    }
+    if (trimmed.length > 120) {
+      stderr("Error: --issuer must be at most 120 characters.");
+      return null;
+    }
+    out.issuer = trimmed;
+  }
+
+  const rawYear = parsed.flags["year"];
+  if (rawYear !== undefined) {
+    const year = parseIntInRange(rawYear, 1945, 2100);
+    if (year === null) {
+      stderr("Error: --year must be an integer between 1945 and 2100.");
+      return null;
+    }
+    out.year = year;
+  }
+
+  return out;
+}
+
 function parseJurisdictionFlags(
   parsed: ParsedCliArgs,
   stderr: (line: string) => void
@@ -254,12 +299,6 @@ function prepareQueryIo(
 
   for (const key of Object.keys(parsed.flags)) {
     if (!allowedFlags.has(key)) {
-      if (command === "search" && key === "doc-type") {
-        stderr(
-          'Error: --doc-type is not supported by POST /v1/laws/search (use --domain for search, or "dos-law-check catalog --doc-type <type>").'
-        );
-        return null;
-      }
       stderr(`Error: unknown option --${key} for ${command}.`);
       return null;
     }
@@ -640,48 +679,21 @@ export async function runCatalogCommand(
     params.domain = trimmed;
   }
 
-  const rawDocType = parsed.flags["doc-type"];
-  if (rawDocType !== undefined) {
-    const docType = parseEnumValue(rawDocType, VALID_CATALOG_DOC_TYPES);
-    if (!docType) {
-      ctx.stderr(
-        `Error: invalid --doc-type "${rawDocType}". Expected a canonical code (e.g. luat, nd, tt, qd, cv) or snake_case alias (e.g. nghi_dinh, thong_tu).`
-      );
-      return 1;
-    }
-    params.doc_type = docType;
+  const sharedFilters = parseSharedFilterFlags(parsed, ctx.stderr);
+  if (!sharedFilters) {
+    return 1;
   }
-
-  const rawStatus = parsed.flags["status"];
-  if (rawStatus !== undefined) {
-    const status = parseEnumValue(rawStatus, VALID_EFFECTIVENESS_STATUSES);
-    if (!status) {
-      ctx.stderr(
-        "Error: --status must be one of: effective, amended, expired, not_yet_effective."
-      );
-      return 1;
-    }
-    params.status = status;
+  if (sharedFilters.doc_type !== undefined) {
+    params.doc_type = sharedFilters.doc_type;
   }
-
-  const rawIssuer = parsed.flags["issuer"];
-  if (rawIssuer !== undefined) {
-    const trimmed = rawIssuer.trim();
-    if (trimmed.length === 0) {
-      ctx.stderr("Error: --issuer requires a non-empty value.");
-      return 1;
-    }
-    params.issuer = trimmed;
+  if (sharedFilters.status !== undefined) {
+    params.status = sharedFilters.status;
   }
-
-  const rawYear = parsed.flags["year"];
-  if (rawYear !== undefined) {
-    const year = parseIntInRange(rawYear, 1945, 2100);
-    if (year === null) {
-      ctx.stderr("Error: --year must be an integer between 1945 and 2100.");
-      return 1;
-    }
-    params.year = year;
+  if (sharedFilters.issuer !== undefined) {
+    params.issuer = sharedFilters.issuer;
+  }
+  if (sharedFilters.year !== undefined) {
+    params.year = sharedFilters.year;
   }
 
   const rawSort = parsed.flags["sort"];
@@ -805,6 +817,35 @@ export async function runSearchCommand(
       return 1;
     }
     params.domains = domains;
+  }
+
+  const sharedFilters = parseSharedFilterFlags(parsed, ctx.stderr);
+  if (!sharedFilters) {
+    return 1;
+  }
+  if (sharedFilters.doc_type !== undefined) {
+    params.doc_type = sharedFilters.doc_type;
+  }
+  if (sharedFilters.status !== undefined) {
+    params.status = sharedFilters.status;
+  }
+  if (sharedFilters.issuer !== undefined) {
+    params.issuer = sharedFilters.issuer;
+  }
+  if (sharedFilters.year !== undefined) {
+    params.year = sharedFilters.year;
+  }
+
+  const rawSearchIn = parsed.flags["search-in"];
+  if (rawSearchIn !== undefined) {
+    const searchIn = parseEnumValue(rawSearchIn, VALID_SEARCH_IN_SCOPES);
+    if (!searchIn) {
+      ctx.stderr(
+        "Error: --search-in must be one of: all, number, title, content."
+      );
+      return 1;
+    }
+    params.search_in = searchIn;
   }
 
   const rawMinTier = parsed.flags["min-tier"];
