@@ -475,6 +475,44 @@ assert(
   "mcp/tools.json get_law_as_of must define optional locale enum ['vi', 'en']"
 );
 
+const EXPECTED_CATALOG_DOC_TYPE_INPUT = [
+  "hp",
+  "bl",
+  "luat",
+  "nq",
+  "pl",
+  "l",
+  "nd",
+  "qd",
+  "tt",
+  "ttlt",
+  "ct",
+  "vbhn",
+  "cv",
+  "tb",
+  "khac",
+  "hien_phap",
+  "bo_luat",
+  "nghi_quyet",
+  "phap_lenh",
+  "lenh",
+  "nghi_dinh",
+  "quyet_dinh",
+  "thong_tu",
+  "thong_tu_lien_tich",
+  "chi_thi",
+  "van_ban_hop_nhat",
+  "cong_van",
+  "thong_bao",
+];
+const EXPECTED_EFFECTIVENESS_STATUS = [
+  "effective",
+  "amended",
+  "expired",
+  "not_yet_effective",
+];
+const EXPECTED_SEARCH_IN_SCOPE = ["all", "number", "title", "content"];
+
 function assertInlineScopeAndProvinceSchemas(scopeSchema, provinceSchema, context) {
   assert(
     scopeSchema?.type === "string" &&
@@ -490,6 +528,45 @@ function assertInlineScopeAndProvinceSchemas(scopeSchema, provinceSchema, contex
   );
 }
 
+function assertInlineAdvancedSearchFilterSchemas(props, required, context) {
+  assert(
+    props?.doc_type?.type === "string" &&
+      JSON.stringify(props?.doc_type?.enum) ===
+        JSON.stringify(EXPECTED_CATALOG_DOC_TYPE_INPUT),
+    `${context} must define doc_type with all 28 CatalogDocTypeInput values`
+  );
+  assert(
+    props?.status?.type === "string" &&
+      JSON.stringify(props?.status?.enum) ===
+        JSON.stringify(EXPECTED_EFFECTIVENESS_STATUS),
+    `${context} must define status enum ['effective', 'amended', 'expired', 'not_yet_effective']`
+  );
+  assert(
+    props?.issuer?.type === "string" &&
+      props?.issuer?.minLength === 1 &&
+      props?.issuer?.maxLength === 120,
+    `${context} must define issuer string (minLength: 1, maxLength: 120)`
+  );
+  assert(
+    props?.year?.type === "integer" &&
+      props?.year?.minimum === 1945 &&
+      props?.year?.maximum === 2100,
+    `${context} must define year integer (1945..2100)`
+  );
+  assert(
+    props?.search_in?.type === "string" &&
+      JSON.stringify(props?.search_in?.enum) ===
+        JSON.stringify(EXPECTED_SEARCH_IN_SCOPE),
+    `${context} must define search_in enum ['all', 'number', 'title', 'content']`
+  );
+  for (const optField of ["doc_type", "status", "issuer", "year", "search_in"]) {
+    assert(
+      !(required ?? []).includes(optField),
+      `${context} must keep ${optField} optional`
+    );
+  }
+}
+
 const searchLawsTool = (mcpManifest.tools ?? []).find(
   (t) => t.name === "search_laws"
 );
@@ -502,6 +579,11 @@ assert(
 assertInlineScopeAndProvinceSchemas(
   searchLawsProps.scope,
   searchLawsProps.province,
+  "mcp/tools.json search_laws"
+);
+assertInlineAdvancedSearchFilterSchemas(
+  searchLawsProps,
+  searchLawsReq,
   "mcp/tools.json search_laws"
 );
 
@@ -630,6 +712,11 @@ assertInlineScopeAndProvinceSchemas(
   customGptSearchProps.province,
   "connectors/chatgpt/openapi-custom-gpt.json SearchLawsRequest"
 );
+assertInlineAdvancedSearchFilterSchemas(
+  customGptSearchProps,
+  customGptSearchReq,
+  "connectors/chatgpt/openapi-custom-gpt.json SearchLawsRequest"
+);
 const customGptLawAsOfOp = customGpt.paths?.["/laws/as-of"]?.get;
 const customGptLocaleParam = (customGptLawAsOfOp?.parameters ?? []).find(
   (p) => p.name === "locale"
@@ -723,6 +810,8 @@ assert(
 );
 for (const schemaName of [
   "ExcerptHighlight",
+  "EffectivenessStatus",
+  "SearchInScope",
   "JurisdictionScope",
   "DocumentJurisdictionScope",
   "VietnamProvinceCode",
@@ -739,6 +828,18 @@ for (const schemaName of [
   );
 }
 assert(
+  oaSchemas.EffectivenessStatus?.type === "string" &&
+    JSON.stringify(oaSchemas.EffectivenessStatus?.enum) ===
+      JSON.stringify(EXPECTED_EFFECTIVENESS_STATUS),
+  "docs/openapi-v1.yaml EffectivenessStatus enum must be ['effective', 'amended', 'expired', 'not_yet_effective']"
+);
+assert(
+  oaSchemas.SearchInScope?.type === "string" &&
+    JSON.stringify(oaSchemas.SearchInScope?.enum) ===
+      JSON.stringify(EXPECTED_SEARCH_IN_SCOPE),
+  "docs/openapi-v1.yaml SearchInScope enum must be ['all', 'number', 'title', 'content']"
+);
+assert(
   JSON.stringify(oaSchemas.JurisdictionScope?.enum) ===
     JSON.stringify(["central", "provincial", "all"]),
   "docs/openapi-v1.yaml JurisdictionScope enum must be ['central', 'provincial', 'all']"
@@ -754,14 +855,32 @@ assert(
   "docs/openapi-v1.yaml VietnamProvinceCode must match specs/evidence-pack.schema.json (64 slugs)"
 );
 assert(
-  oaSchemas.SearchLawsRequest?.properties?.scope?.$ref ===
-    "#/components/schemas/JurisdictionScope" &&
+  JSON.stringify(oaSchemas.SearchLawsRequest?.required) === JSON.stringify(["query"]) &&
+    oaSchemas.SearchLawsRequest?.properties?.doc_type?.$ref ===
+      "#/components/schemas/CatalogDocTypeInput" &&
+    oaSchemas.SearchLawsRequest?.properties?.status?.$ref ===
+      "#/components/schemas/EffectivenessStatus" &&
+    oaSchemas.SearchLawsRequest?.properties?.issuer?.type === "string" &&
+    oaSchemas.SearchLawsRequest?.properties?.issuer?.minLength === 1 &&
+    oaSchemas.SearchLawsRequest?.properties?.issuer?.maxLength === 120 &&
+    oaSchemas.SearchLawsRequest?.properties?.year?.type === "integer" &&
+    oaSchemas.SearchLawsRequest?.properties?.year?.minimum === 1945 &&
+    oaSchemas.SearchLawsRequest?.properties?.year?.maximum === 2100 &&
+    oaSchemas.SearchLawsRequest?.properties?.search_in?.$ref ===
+      "#/components/schemas/SearchInScope" &&
+    oaSchemas.SearchLawsRequest?.properties?.scope?.$ref ===
+      "#/components/schemas/JurisdictionScope" &&
     oaSchemas.SearchLawsRequest?.properties?.province?.type === "string" &&
     oaSchemas.SearchLawsRequest?.properties?.province?.minLength === 1 &&
     oaSchemas.SearchLawsRequest?.properties?.province?.maxLength === 120 &&
+    !(oaSchemas.SearchLawsRequest?.required ?? []).includes("doc_type") &&
+    !(oaSchemas.SearchLawsRequest?.required ?? []).includes("status") &&
+    !(oaSchemas.SearchLawsRequest?.required ?? []).includes("issuer") &&
+    !(oaSchemas.SearchLawsRequest?.required ?? []).includes("year") &&
+    !(oaSchemas.SearchLawsRequest?.required ?? []).includes("search_in") &&
     !(oaSchemas.SearchLawsRequest?.required ?? []).includes("scope") &&
     !(oaSchemas.SearchLawsRequest?.required ?? []).includes("province"),
-  "docs/openapi-v1.yaml SearchLawsRequest must define optional scope and province"
+  "docs/openapi-v1.yaml SearchLawsRequest must define optional doc_type, status, issuer, year, search_in, scope, and province"
 );
 const oaCatalogScopeParam = (openApiCatalogOp?.parameters ?? []).find(
   (p) => p.name === "scope"
@@ -801,8 +920,8 @@ for (const optFacetField of ["counts_by_scope", "counts_by_province"]) {
   );
 }
 assert(
-  Array.isArray(oaSchemas.CatalogDocTypeInput?.enum) &&
-    oaSchemas.CatalogDocTypeInput.enum.length === 28,
+  JSON.stringify(oaSchemas.CatalogDocTypeInput?.enum) ===
+    JSON.stringify(EXPECTED_CATALOG_DOC_TYPE_INPUT),
   "docs/openapi-v1.yaml CatalogDocTypeInput must list all 28 canonical + alias doc_type values"
 );
 assert(

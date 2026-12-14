@@ -35,7 +35,7 @@ For Claude.ai Web/Mobile, ChatGPT Connectors, ChatGPT Custom GPT Actions, and Ge
 
 The full machine-readable manifest is in [`tools.json`](./tools.json) and detailed docs are in [`../docs/mcp-tools.md`](../docs/mcp-tools.md):
 
-1. `search_laws(query, domains?, as_of_date?, min_tier?, scope?, province?, limit?)`
+1. `search_laws(query, domains?, as_of_date?, min_tier?, doc_type?, status?, issuer?, year?, search_in?, scope?, province?, limit?)`
 2. `get_article(node_uri, as_of_date?)`
 3. `get_law_as_of(doc_uri, as_of_date, locale?)`
 4. `check_effectiveness(doc_uri_or_node_uri, as_of_date)`

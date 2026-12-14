@@ -76,6 +76,7 @@ const OPERATION_METADATA = {
       domains: ["tax", "e-invoices"],
       as_of_date: "2026-01-01",
       min_tier: "silver",
+      search_in: "all",
       scope: "all",
       limit: 5,
     },
