@@ -1,11 +1,14 @@
 import json
 import unittest
 import urllib.parse
-from typing import Any, Mapping
+from typing import Any, Mapping, get_args
 
 from dos_law import (
+    CatalogDocTypeInput,
     DosLawClient,
+    EffectivenessStatus,
     HttpResponse,
+    SearchInScope,
     execute_law_tool,
     get_law_tool_definitions,
     to_anthropic_tools,
@@ -226,6 +229,104 @@ class AgentToolAdaptersTests(unittest.TestCase):
                 "query": "hóa đơn",
                 "scope": "provincial",
                 "province": "Thành phố Hà Nội",
+            },
+        )
+        self.assertEqual(captured_bodies[1], {"query": "hóa đơn"})
+
+    def test_search_laws_declares_and_forwards_advanced_filters(self) -> None:
+        tool_def = get_law_tool_definitions(names=["search_laws"])[0]
+        self.assertEqual(tool_def["input_schema"]["required"], ["query"])
+        self.assertFalse(tool_def["input_schema"]["additionalProperties"])
+        props = tool_def["input_schema"]["properties"]
+        self.assertEqual(props["doc_type"]["type"], "string")
+        self.assertEqual(props["doc_type"]["enum"], list(get_args(CatalogDocTypeInput)))
+        self.assertEqual(len(props["doc_type"]["enum"]), 28)
+        self.assertEqual(props["status"]["type"], "string")
+        self.assertEqual(props["status"]["enum"], list(get_args(EffectivenessStatus)))
+        self.assertEqual(props["issuer"]["type"], "string")
+        self.assertEqual(props["issuer"]["minLength"], 1)
+        self.assertEqual(props["issuer"]["maxLength"], 120)
+        self.assertEqual(props["year"]["type"], "integer")
+        self.assertEqual(props["year"]["minimum"], 1945)
+        self.assertEqual(props["year"]["maximum"], 2100)
+        self.assertEqual(props["search_in"]["type"], "string")
+        self.assertEqual(props["search_in"]["enum"], list(get_args(SearchInScope)))
+
+        openai_props = to_openai_tools(names=["search_laws"])[0]["function"]["parameters"]["properties"]
+        self.assertIn("search_in", openai_props)
+        anthropic_props = to_anthropic_tools(names=["search_laws"])[0]["input_schema"]["properties"]
+        self.assertIn("doc_type", anthropic_props)
+        gemini_params = to_gemini_tools(names=["search_laws"])[0]["function_declarations"][0]["parameters"]
+        self.assertIn("year", gemini_params["properties"])
+        self.assertNotIn("additionalProperties", gemini_params)
+
+        captured_bodies: list[dict[str, Any]] = []
+
+        def transport(
+            method: str,
+            url: str,
+            headers: Mapping[str, str],
+            body: bytes | None,
+            timeout: float,
+        ) -> HttpResponse:
+            assert body is not None
+            captured_bodies.append(json.loads(body.decode("utf-8")))
+            return HttpResponse(
+                status=200,
+                headers={"content-type": "application/json"},
+                body=json.dumps({"ok": True}).encode("utf-8"),
+            )
+
+        client = DosLawClient("dos_sk_agent_test", transport=transport)
+        with self.assertRaisesRegex(
+            ValueError, 'province filter cannot be combined with scope="central".'
+        ):
+            execute_law_tool(
+                client,
+                "search_laws",
+                {
+                    "query": "thuế",
+                    "scope": "central",
+                    "province": "ha-noi",
+                    "doc_type": "nd",
+                },
+            )
+        self.assertEqual(captured_bodies, [])
+
+        execute_law_tool(
+            client,
+            "search_laws",
+            {
+                "query": "hóa đơn",
+                "doc_type": "nghi_dinh",
+                "status": "effective",
+                "issuer": "  Bộ Tài chính  ",
+                "year": 2020,
+                "search_in": "title",
+            },
+        )
+        execute_law_tool(
+            client,
+            "search_laws",
+            {
+                "query": "hóa đơn",
+                "doc_type": "",
+                "status": "  ",
+                "issuer": "   ",
+                "year": None,
+                "search_in": "",
+            },
+        )
+
+        self.assertEqual(
+            captured_bodies[0],
+            {
+                "query": "hóa đơn",
+                "doc_type": "nghi_dinh",
+                "status": "effective",
+                "issuer": "Bộ Tài chính",
+                "year": 2020,
+                "search_in": "title",
             },
         )
         self.assertEqual(captured_bodies[1], {"query": "hóa đơn"})

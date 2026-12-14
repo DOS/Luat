@@ -13,10 +13,11 @@ import unittest
 import urllib.parse
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from typing import Any
+from typing import Any, get_args
 
 from dos_law.cli import is_allowed_endpoint_url, run_cli
 from dos_law.mcp import MCP_PROTOCOL_VERSION
+from dos_law.types import CatalogDocTypeInput, EffectivenessStatus, SearchInScope
 from dos_law.webhooks import compute_webhook_signature, sign_webhook_payload
 
 OPENAPI_PAYLOAD: dict[str, Any] = {
@@ -786,7 +787,7 @@ class RestCheckCatalogSearchTests(unittest.TestCase):
             )
             self.assertEqual(code_json, 0, err_json)
             pack = json.loads(out_json)
-            self.assertEqual(len(pack["evidence"]), 1)
+            self.assertEqual(len(pack["evidence"]), 2)
             self.assertEqual(pack["evidence"][0]["doc_number"], "123/2020/ND-CP")
             self.assertEqual(
                 state.search_requests[0],
@@ -795,12 +796,13 @@ class RestCheckCatalogSearchTests(unittest.TestCase):
                     "domains": ["tax", "e-invoices", "accounting"],
                     "as_of_date": "2026-07-01",
                     "limit": 10,
+                    "doc_type": "nghi_dinh",
                 },
             )
             self.assertNotIn(api_key, out_json + err_json)
 
-            # --doc-type filtering works on minimal EvidenceItem via Canonical URI fallback
-            code_luat, out_luat, _ = _run_captured(
+            # Canonical --doc-type value is forwarded directly in POST /v1/laws/search payload
+            code_luat, out_luat, err_luat = _run_captured(
                 [
                     "search",
                     "luật quản lý thuế",
@@ -812,10 +814,16 @@ class RestCheckCatalogSearchTests(unittest.TestCase):
                 ],
                 env={"DOS_API_KEY": api_key},
             )
-            self.assertEqual(code_luat, 0)
+            self.assertEqual(code_luat, 0, err_luat)
             pack_luat = json.loads(out_luat)
-            self.assertEqual(len(pack_luat["evidence"]), 1)
-            self.assertEqual(pack_luat["evidence"][0]["doc_number"], "38/2019/QH14")
+            self.assertEqual(len(pack_luat["evidence"]), 2)
+            self.assertEqual(
+                state.search_requests[1],
+                {
+                    "query": "luật quản lý thuế",
+                    "doc_type": "luat",
+                },
+            )
 
             # Human-readable output
             code_txt, out_txt, _ = _run_captured(
@@ -1018,6 +1026,158 @@ class RestCheckCatalogSearchTests(unittest.TestCase):
                 "Jurisdiction: provincial | Province: Thành phố Hà Nội (ha-noi)",
                 out_search_txt,
             )
+        finally:
+            server.shutdown()
+            server.server_close()
+
+    def test_search_subcommand_advanced_filters_and_validation(self) -> None:
+        api_key = "dos_sk_" + "search_adv_secret_123456"
+        server, state, base_url = _start_mock_server(api_key)
+        try:
+            # 1. Invalid filter flags fail cleanly with exit 2, zero HTTP calls, and secret redaction
+            invalid_invocations = [
+                ["search", "thuế", "--base-url", base_url, "--api-key", api_key, "--doc-type", "invalid_doc_type"],
+                ["search", "thuế", "--base-url", base_url, "--api-key", api_key, "--doc-type", ""],
+                ["search", "thuế", "--base-url", base_url, "--api-key", api_key, "--status", "invalid_status"],
+                ["search", "thuế", "--base-url", base_url, "--api-key", api_key, "--search-in", "body"],
+                ["search", "thuế", "--base-url", base_url, "--api-key", api_key, "--issuer", ""],
+                ["search", "thuế", "--base-url", base_url, "--api-key", api_key, "--issuer", "   "],
+                ["search", "thuế", "--base-url", base_url, "--api-key", api_key, "--issuer", "x" * 121],
+                ["search", "thuế", "--base-url", base_url, "--api-key", api_key, "--year", "1944"],
+                ["search", "thuế", "--base-url", base_url, "--api-key", api_key, "--year", "2101"],
+                ["search", "thuế", "--base-url", base_url, "--api-key", api_key, "--year", "not-a-year"],
+            ]
+            for argv in invalid_invocations:
+                code_err, out_err, err_msg = _run_captured(argv)
+                self.assertEqual(code_err, 2, f"Expected exit 2 for {argv}: {err_msg}")
+                self.assertEqual(out_err, "")
+                self.assertTrue(err_msg.strip(), argv)
+                self.assertNotIn(api_key, err_msg)
+            self.assertEqual(state.search_requests, [])
+
+            # 2. Full 5-filter forwarding + issuer trimming
+            code_full, out_full, err_full = _run_captured(
+                [
+                    "search",
+                    "hóa đơn điện tử",
+                    "--base-url",
+                    base_url,
+                    "--doc-type",
+                    "nghi_dinh",
+                    "--status",
+                    "effective",
+                    "--issuer",
+                    "  Chính phủ  ",
+                    "--year",
+                    "2020",
+                    "--search-in",
+                    "title",
+                    "--json",
+                ],
+                env={"DOS_API_KEY": api_key},
+            )
+            self.assertEqual(code_full, 0, err_full)
+            self.assertEqual(
+                state.search_requests[0],
+                {
+                    "query": "hóa đơn điện tử",
+                    "doc_type": "nghi_dinh",
+                    "status": "effective",
+                    "issuer": "Chính phủ",
+                    "year": 2020,
+                    "search_in": "title",
+                },
+            )
+            self.assertNotIn(api_key, out_full + err_full)
+
+            # 3. Boundary checks: year=1945/2100, issuer length=120, all enum values
+            max_issuer = "B" * 120
+            code_min_year, _, err_min_year = _run_captured(
+                [
+                    "search",
+                    "hiến pháp",
+                    "--base-url",
+                    base_url,
+                    "--doc-type",
+                    "hien_phap",
+                    "--status",
+                    "expired",
+                    "--issuer",
+                    max_issuer,
+                    "--year",
+                    "1945",
+                    "--search-in",
+                    "number",
+                    "--json",
+                ],
+                env={"DOS_API_KEY": api_key},
+            )
+            self.assertEqual(code_min_year, 0, err_min_year)
+            self.assertEqual(
+                state.search_requests[1],
+                {
+                    "query": "hiến pháp",
+                    "doc_type": "hien_phap",
+                    "status": "expired",
+                    "issuer": max_issuer,
+                    "year": 1945,
+                    "search_in": "number",
+                },
+            )
+
+            for doc_type in get_args(CatalogDocTypeInput):
+                code_dt, _, err_dt = _run_captured(
+                    [
+                        "search",
+                        "thuế",
+                        "--base-url",
+                        base_url,
+                        "--doc-type",
+                        doc_type,
+                        "--year",
+                        "2100",
+                        "--search-in",
+                        "content",
+                        "--json",
+                    ],
+                    env={"DOS_API_KEY": api_key},
+                )
+                self.assertEqual(code_dt, 0, f"doc_type={doc_type}: {err_dt}")
+            self.assertEqual(
+                [r["doc_type"] for r in state.search_requests[2:]],
+                list(get_args(CatalogDocTypeInput)),
+            )
+
+            for status in get_args(EffectivenessStatus):
+                code_st, _, err_st = _run_captured(
+                    [
+                        "search",
+                        "thuế",
+                        "--base-url",
+                        base_url,
+                        "--status",
+                        status,
+                        "--search-in",
+                        "all",
+                        "--json",
+                    ],
+                    env={"DOS_API_KEY": api_key},
+                )
+                self.assertEqual(code_st, 0, f"status={status}: {err_st}")
+            for search_in in get_args(SearchInScope):
+                code_si, _, err_si = _run_captured(
+                    [
+                        "search",
+                        "thuế",
+                        "--base-url",
+                        base_url,
+                        "--search-in",
+                        search_in,
+                        "--json",
+                    ],
+                    env={"DOS_API_KEY": api_key},
+                )
+                self.assertEqual(code_si, 0, f"search_in={search_in}: {err_si}")
         finally:
             server.shutdown()
             server.server_close()

@@ -22,6 +22,7 @@ from dos_law import (
     JurisdictionScope,
     LawErrorCode,
     LegalLocale,
+    SearchInScope,
     VIETNAM_PROVINCE_CODES,
     VietnamProvinceCode,
 )
@@ -1013,6 +1014,124 @@ class DosLawClientTests(unittest.TestCase):
         )
         self.assertEqual(
             cat["facets"]["counts_by_province"][0]["key"], "ha-noi"
+        )
+
+    def test_search_laws_advanced_filters_and_search_in_scope_export(self) -> None:
+        self.assertIn("SearchInScope", dos_law.__all__)
+        self.assertEqual(
+            get_args(SearchInScope), ("all", "number", "title", "content")
+        )
+
+        captured_bodies: list[dict[str, Any]] = []
+
+        def transport(
+            method: str,
+            url: str,
+            headers: Mapping[str, str],
+            body: bytes | None,
+            timeout: float,
+        ) -> HttpResponse:
+            assert body is not None
+            captured_bodies.append(json.loads(body.decode("utf-8")))
+            pack: EvidencePack = {
+                "query_as_of_date": "2026-12-14",
+                "answer_mode": "knowledge",
+                "confidence": "high",
+                "evidence": [],
+                "wiki_context": [],
+                "warnings": [],
+            }
+            return HttpResponse(
+                status=200,
+                headers={"content-type": "application/json"},
+                body=json.dumps(pack).encode("utf-8"),
+            )
+
+        client = DosLawClient("dos_sk_test", transport=transport)
+
+        # Scope/province validation remains enforced alongside new filters
+        with self.assertRaisesRegex(
+            ValueError, 'province filter cannot be combined with scope="central".'
+        ):
+            client.search_laws(
+                query="thuế",
+                scope="central",
+                province="ha-noi",
+                doc_type="nghi_dinh",
+                status="effective",
+                issuer="Chính phủ",
+                year=2020,
+                search_in="title",
+            )
+        self.assertEqual(captured_bodies, [])
+
+        # All 5 filters forwarded cleanly; issuer trimmed
+        client.search_laws(
+            query="hóa đơn điện tử",
+            domains=["tax"],
+            as_of_date="2026-01-01",
+            min_tier="gold",
+            limit=5,
+            scope="central",
+            doc_type="nghi_dinh",
+            status="effective",
+            issuer="  Chính phủ  ",
+            year=2020,
+            search_in="title",
+        )
+        self.assertEqual(
+            captured_bodies[0],
+            {
+                "query": "hóa đơn điện tử",
+                "domains": ["tax"],
+                "as_of_date": "2026-01-01",
+                "min_tier": "gold",
+                "limit": 5,
+                "scope": "central",
+                "doc_type": "nghi_dinh",
+                "status": "effective",
+                "issuer": "Chính phủ",
+                "year": 2020,
+                "search_in": "title",
+            },
+        )
+
+        # Canonical doc_type + remaining search_in scopes + None/empty fields omitted
+        client.search_laws(
+            query="luật thuế",
+            doc_type="luat",
+            status="  ",
+            issuer="   ",
+            year=None,
+            search_in="number",
+            province="  ",
+        )
+        self.assertEqual(
+            captured_bodies[1],
+            {
+                "query": "luật thuế",
+                "doc_type": "luat",
+                "search_in": "number",
+            },
+        )
+
+        client.search_laws(
+            query="bảo hiểm xã hội",
+            doc_type="",
+            status="amended",
+            issuer="Quốc hội",
+            year=2024,
+            search_in="content",
+        )
+        self.assertEqual(
+            captured_bodies[2],
+            {
+                "query": "bảo hiểm xã hội",
+                "status": "amended",
+                "issuer": "Quốc hội",
+                "year": 2024,
+                "search_in": "content",
+            },
         )
 
 

@@ -83,6 +83,7 @@ LawErrorCode = Literal[
     "INTERNAL_ERROR",
 ]
 LegalLocale = Literal["vi", "en"]
+SearchInScope = Literal["all", "number", "title", "content"]
 JurisdictionScope = Literal["central", "provincial", "all"]
 DocumentJurisdictionScope = Literal["central", "provincial"]
 VietnamProvinceCode = Literal[
