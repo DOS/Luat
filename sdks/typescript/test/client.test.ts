@@ -1,8 +1,11 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import {
+  CATALOG_DOC_TYPE_INPUT_VALUES,
   DosLawApiError,
   DosLawClient,
+  EFFECTIVENESS_STATUSES,
+  SEARCH_IN_SCOPES,
   VIETNAM_PROVINCE_CODES,
   type BrowseCatalogInput,
   type BrowseCatalogItem,
@@ -19,6 +22,7 @@ import {
   type JurisdictionScope,
   type LawErrorCode,
   type LegalLocale,
+  type SearchInScope,
   type SearchLawsParams,
   type VietnamProvinceCode,
 } from "../src/index.js";
@@ -1019,5 +1023,94 @@ describe("DosLawClient", () => {
     const catUrl2 = new URL(catalogUrls[1]!);
     assert.equal(catUrl2.searchParams.get("scope"), "central");
     assert.equal(catUrl2.searchParams.has("province"), false);
+  });
+
+  it("exports SearchInScope and enum constants, and forwards/normalizes advanced search filters in searchLaws()", async () => {
+    assert.equal(CATALOG_DOC_TYPE_INPUT_VALUES.length, 28);
+    assert.deepEqual([...EFFECTIVENESS_STATUSES], [
+      "effective",
+      "amended",
+      "expired",
+      "not_yet_effective",
+    ]);
+    assert.deepEqual([...SEARCH_IN_SCOPES], ["all", "number", "title", "content"]);
+
+    const searchBodies: Array<Record<string, unknown>> = [];
+    let fetchCalls = 0;
+
+    const mockFetch: typeof globalThis.fetch = async (_input, init) => {
+      fetchCalls++;
+      searchBodies.push(JSON.parse(String(init?.body)) as Record<string, unknown>);
+      return new Response(
+        JSON.stringify({
+          query_as_of_date: "2026-12-14",
+          answer_mode: "knowledge",
+          confidence: "high",
+          evidence: [],
+          wiki_context: [],
+          warnings: [],
+        } satisfies EvidencePack),
+        { status: 200, headers: { "content-type": "application/json" } }
+      );
+    };
+
+    const client = new DosLawClient({ apiKey: "dos_sk_test_key", fetch: mockFetch });
+
+    // Preserves scope === "central" + province invariant even with new filters present
+    await assert.rejects(
+      () =>
+        client.searchLaws({
+          query: "thuế",
+          scope: "central",
+          province: "ha-noi",
+          doc_type: "nd",
+          status: "effective",
+          issuer: "Chính phủ",
+          year: 2020,
+          search_in: "title",
+        }),
+      (err: unknown) => err instanceof RangeError && /central/i.test(err.message)
+    );
+    assert.equal(fetchCalls, 0);
+
+    const searchIn: SearchInScope = "number";
+    await client.searchLaws({
+      query: "123/2020/ND-CP",
+      doc_type: "nghi_dinh",
+      status: "effective",
+      issuer: "  Chính phủ  ",
+      year: 2020,
+      search_in: searchIn,
+    });
+
+    await client.searchLaws({
+      query: "hóa đơn điện tử",
+      doc_type: undefined,
+      status: undefined,
+      issuer: "   ",
+      year: undefined,
+      search_in: undefined,
+    });
+
+    const dynamicBlank = {
+      query: "luật doanh nghiệp",
+      doc_type: "",
+      status: "  ",
+      issuer: null,
+      year: null,
+      search_in: "",
+    } as unknown as SearchLawsParams;
+    await client.searchLaws(dynamicBlank);
+
+    assert.deepEqual(searchBodies[0], {
+      query: "123/2020/ND-CP",
+      doc_type: "nghi_dinh",
+      status: "effective",
+      issuer: "Chính phủ",
+      year: 2020,
+      search_in: "number",
+    });
+    assert.deepEqual(searchBodies[1], { query: "hóa đơn điện tử" });
+    assert.deepEqual(searchBodies[2], { query: "luật doanh nghiệp" });
   });
 });

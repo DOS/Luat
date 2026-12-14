@@ -500,7 +500,19 @@ describe("dos-law-check catalog & search CLI subcommands", () => {
       { args: ["search", "a", "--query", "b"], expectedErr: /not both/ },
       { args: ["search", "thuế", "--domain", ""], expectedErr: /--domain values must be non-empty/ },
       { args: ["search", "thuế", "--domain", "tax,"], expectedErr: /--domain values must be non-empty/ },
-      { args: ["search", "thuế", "--doc-type", "nd"], expectedErr: /--doc-type is not supported/ },
+      { args: ["search", "thuế", "--doc-type", "invalid_type"], expectedErr: /invalid --doc-type/ },
+      { args: ["search", "thuế", "--status", "repealed"], expectedErr: /--status must be one of/ },
+      { args: ["search", "thuế", "--issuer", ""], expectedErr: /--issuer requires a non-empty/ },
+      { args: ["search", "thuế", "--issuer", "   "], expectedErr: /--issuer requires a non-empty/ },
+      { args: ["search", "thuế", "--issuer", "a".repeat(121)], expectedErr: /--issuer must be at most 120 characters/ },
+      { args: ["catalog", "--issuer", ""], expectedErr: /--issuer requires a non-empty/ },
+      { args: ["catalog", "--issuer", "a".repeat(121)], expectedErr: /--issuer must be at most 120 characters/ },
+      { args: ["search", "thuế", "--year", "1944"], expectedErr: /--year must be an integer/ },
+      { args: ["search", "thuế", "--year", "2101"], expectedErr: /--year must be an integer/ },
+      { args: ["search", "thuế", "--year", "2020abc"], expectedErr: /--year must be an integer/ },
+      { args: ["search", "thuế", "--year", "-2020"], expectedErr: /--year must be an integer/ },
+      { args: ["search", "thuế", "--search-in", "body"], expectedErr: /--search-in must be one of: all, number, title, content/ },
+      { args: ["catalog", "--search-in", "title"], expectedErr: /unknown option --search-in/ },
       // Missing value / unknown options / positional on catalog / missing key
       { args: ["catalog", "extra"], expectedErr: /unexpected argument/ },
       { args: ["catalog", "--unknown", "x"], expectedErr: /unknown option --unknown/ },
@@ -835,6 +847,144 @@ describe("dos-law-check catalog & search CLI subcommands", () => {
           query: "hỗ trợ doanh nghiệp",
           scope: "all",
           province: "TP. Đà Nẵng",
+        });
+      }
+    );
+  });
+
+  it("supports --doc-type, --status, --issuer, --year, and --search-in on search and updates --help", async () => {
+    const help = createCaptureIo();
+    assert.equal(await runCli(["--help"], help.io), 0);
+    const searchHelpLine = help.out
+      .join("\n")
+      .split("\n")
+      .find((line) => line.includes("dos-law-check search"));
+    assert.ok(searchHelpLine);
+    assert.ok(searchHelpLine.includes("--doc-type <type>"));
+    assert.ok(searchHelpLine.includes("--status <status>"));
+    assert.ok(searchHelpLine.includes("--issuer <text>"));
+    assert.ok(searchHelpLine.includes("--year <YYYY>"));
+    assert.ok(searchHelpLine.includes("--search-in <all|number|title|content>"));
+
+    const apiKey = "dos_sk_test_adv_search_01";
+    const capturedSearchBodies: Array<Record<string, unknown>> = [];
+
+    await withLoopbackServer(
+      async (req, res) => {
+        assert.equal(req.method, "POST");
+        assert.equal(req.url, "/v1/laws/search");
+        const bodyText = await readBodyText(req);
+        capturedSearchBodies.push(JSON.parse(bodyText) as Record<string, unknown>);
+        res.writeHead(200, { "content-type": "application/json" });
+        res.end(JSON.stringify(SAMPLE_SEARCH_RESPONSE));
+      },
+      async (baseUrl) => {
+        // Invalid filter combinations fail before HTTP call
+        const badCap = createCaptureIo({ DOS_API_KEY: apiKey });
+        const badCode = await runCli(
+          [
+            "search",
+            "thuế",
+            "--scope",
+            "central",
+            "--province",
+            "ha-noi",
+            "--doc-type",
+            "nd",
+            "--base-url",
+            baseUrl,
+          ],
+          badCap.io
+        );
+        assert.equal(badCode, 1);
+        assert.match(badCap.err.join("\n"), /--scope central cannot be combined with --province/);
+        assert.equal(capturedSearchBodies.length, 0);
+
+        // All 5 new filters forwarded cleanly
+        const cap1 = createCaptureIo({ DOS_API_KEY: apiKey });
+        const code1 = await runCli(
+          [
+            "search",
+            "123/2020/ND-CP",
+            "--doc-type",
+            "nghi_dinh",
+            "--status",
+            "effective",
+            "--issuer",
+            "  Chính phủ  ",
+            "--year",
+            "2020",
+            "--search-in",
+            "number",
+            "--base-url",
+            baseUrl,
+          ],
+          cap1.io
+        );
+        assert.equal(code1, 0);
+        assert.equal(cap1.err.length, 0);
+
+        // Boundary year (1945, 2100) and 120-char issuer accepted
+        const maxIssuer = "B".repeat(120);
+        const cap2 = createCaptureIo({ DOS_API_KEY: apiKey });
+        const code2 = await runCli(
+          [
+            "search",
+            "hiến pháp",
+            "--doc-type",
+            "hp",
+            "--status",
+            "expired",
+            "--issuer",
+            maxIssuer,
+            "--year",
+            "1945",
+            "--search-in",
+            "title",
+            "--base-url",
+            baseUrl,
+            "--json",
+          ],
+          cap2.io
+        );
+        assert.equal(code2, 0);
+
+        const cap3 = createCaptureIo({ DOS_API_KEY: apiKey });
+        const code3 = await runCli(
+          [
+            "search",
+            "hóa đơn",
+            "--year",
+            "2100",
+            "--search-in",
+            "content",
+            "--base-url",
+            baseUrl,
+          ],
+          cap3.io
+        );
+        assert.equal(code3, 0);
+
+        assert.deepEqual(capturedSearchBodies[0], {
+          query: "123/2020/ND-CP",
+          doc_type: "nghi_dinh",
+          status: "effective",
+          issuer: "Chính phủ",
+          year: 2020,
+          search_in: "number",
+        });
+        assert.deepEqual(capturedSearchBodies[1], {
+          query: "hiến pháp",
+          doc_type: "hp",
+          status: "expired",
+          issuer: maxIssuer,
+          year: 1945,
+          search_in: "title",
+        });
+        assert.deepEqual(capturedSearchBodies[2], {
+          query: "hóa đơn",
+          year: 2100,
+          search_in: "content",
         });
       }
     );

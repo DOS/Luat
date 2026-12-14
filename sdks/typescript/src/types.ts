@@ -90,11 +90,18 @@ export type VietnamProvinceCode = (typeof VIETNAM_PROVINCE_CODES)[number];
 
 export type AnswerMode = "knowledge" | "execution";
 export type ConfidenceLevel = "high" | "medium" | "insufficient_evidence";
-export type EffectivenessStatus =
-  | "effective"
-  | "amended"
-  | "expired"
-  | "not_yet_effective";
+export const EFFECTIVENESS_STATUSES = [
+  "effective",
+  "amended",
+  "expired",
+  "not_yet_effective",
+] as const;
+
+export type EffectivenessStatus = (typeof EFFECTIVENESS_STATUSES)[number];
+
+export const SEARCH_IN_SCOPES = ["all", "number", "title", "content"] as const;
+
+export type SearchInScope = (typeof SEARCH_IN_SCOPES)[number];
 
 export type NodeType =
   | "document"
@@ -253,6 +260,11 @@ export interface SearchLawsParams {
   limit?: number;
   scope?: JurisdictionScope;
   province?: string;
+  doc_type?: CatalogDocTypeInput;
+  status?: EffectivenessStatus;
+  issuer?: string;
+  year?: number;
+  search_in?: SearchInScope;
 }
 
 export interface GetArticleParams {
@@ -369,21 +381,39 @@ export type BrowseCatalogSort =
   | "effective_desc"
   | "doc_number_asc";
 
+export const CATALOG_DOC_TYPE_INPUT_VALUES = [
+  "hp",
+  "bl",
+  "luat",
+  "nq",
+  "pl",
+  "l",
+  "nd",
+  "qd",
+  "tt",
+  "ttlt",
+  "ct",
+  "vbhn",
+  "cv",
+  "tb",
+  "khac",
+  "hien_phap",
+  "bo_luat",
+  "nghi_quyet",
+  "phap_lenh",
+  "lenh",
+  "nghi_dinh",
+  "quyet_dinh",
+  "thong_tu",
+  "thong_tu_lien_tich",
+  "chi_thi",
+  "van_ban_hop_nhat",
+  "cong_van",
+  "thong_bao",
+] as const;
+
 export type CatalogDocTypeInput =
-  | LegalDocType
-  | "hien_phap"
-  | "bo_luat"
-  | "nghi_quyet"
-  | "phap_lenh"
-  | "lenh"
-  | "nghi_dinh"
-  | "quyet_dinh"
-  | "thong_tu"
-  | "thong_tu_lien_tich"
-  | "chi_thi"
-  | "van_ban_hop_nhat"
-  | "cong_van"
-  | "thong_bao";
+  (typeof CATALOG_DOC_TYPE_INPUT_VALUES)[number];
 
 export interface BrowseCatalogInput {
   domain?: string;

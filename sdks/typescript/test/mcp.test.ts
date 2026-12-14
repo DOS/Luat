@@ -244,4 +244,66 @@ describe("DosLawMcpClient", () => {
     });
     assert.equal("province" in toolCalls[1]!, false);
   });
+
+  it("forwards advanced search filters cleanly in DosLawMcpClient.searchLaws() and omits undefined/empty values", async () => {
+    const toolCalls: Array<Record<string, unknown>> = [];
+    let fetchCalls = 0;
+    const mcp = new DosLawMcpClient({
+      apiKey: "dos_sk_test_key",
+      fetch: async (_url, init) => {
+        fetchCalls++;
+        const body = JSON.parse(String(init?.body)) as {
+          id: number;
+          params: { arguments: Record<string, unknown> };
+        };
+        toolCalls.push(body.params.arguments);
+        return new Response(
+          JSON.stringify({ jsonrpc: "2.0", id: body.id, result: { content: [] } }),
+          { status: 200, headers: { "content-type": "application/json" } }
+        );
+      },
+    });
+
+    await assert.rejects(
+      () =>
+        mcp.searchLaws({
+          query: "thuế",
+          scope: "central",
+          province: "ha-noi",
+          doc_type: "nd",
+          year: 2020,
+        }),
+      (err: unknown) => err instanceof RangeError && /central/i.test(err.message)
+    );
+    assert.equal(fetchCalls, 0);
+
+    await mcp.searchLaws({
+      query: "hóa đơn điện tử",
+      doc_type: "nd",
+      status: "amended",
+      issuer: "  Chính phủ  ",
+      year: 2020,
+      search_in: "content",
+    });
+    await mcp.searchLaws({
+      query: "luật thuế",
+      doc_type: undefined,
+      status: undefined,
+      issuer: "   ",
+      year: undefined,
+      search_in: undefined,
+    });
+
+    assert.deepEqual(toolCalls[0], {
+      query: "hóa đơn điện tử",
+      doc_type: "nd",
+      status: "amended",
+      issuer: "Chính phủ",
+      year: 2020,
+      search_in: "content",
+    });
+    assert.deepEqual(toolCalls[1], {
+      query: "luật thuế",
+    });
+  });
 });

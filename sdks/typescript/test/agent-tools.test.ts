@@ -193,4 +193,96 @@ describe("AI Agent tool adapters", () => {
       query: "luật doanh nghiệp",
     });
   });
+
+  it("declares and forwards optional doc_type, status, issuer, year, and search_in on search_laws", async () => {
+    const def = getLawToolDefinitions({ names: ["search_laws"] })[0]!;
+    assert.deepEqual(def.inputSchema["required"], ["query"]);
+    const props = def.inputSchema["properties"] as Record<string, Record<string, unknown>>;
+    assert.equal((props["doc_type"]?.["enum"] as string[]).length, 28);
+    assert.ok((props["doc_type"]?.["enum"] as string[]).includes("nghi_dinh"));
+    assert.deepEqual(props["status"]?.["enum"], [
+      "effective",
+      "amended",
+      "expired",
+      "not_yet_effective",
+    ]);
+    assert.equal(props["issuer"]?.["type"], "string");
+    assert.equal(props["issuer"]?.["minLength"], 1);
+    assert.equal(props["issuer"]?.["maxLength"], 120);
+    assert.equal(props["year"]?.["type"], "integer");
+    assert.equal(props["year"]?.["minimum"], 1945);
+    assert.equal(props["year"]?.["maximum"], 2100);
+    assert.deepEqual(props["search_in"]?.["enum"], ["all", "number", "title", "content"]);
+
+    const openAi = toOpenAiTools({ names: ["search_laws"] })[0]!;
+    const openAiProps = openAi.function.parameters["properties"] as Record<
+      string,
+      Record<string, unknown>
+    >;
+    assert.deepEqual(openAiProps["search_in"]?.["enum"], ["all", "number", "title", "content"]);
+
+    const gemini = toGeminiTools({ names: ["search_laws"] })[0]!;
+    const geminiProps = gemini.functionDeclarations[0]!.parameters["properties"] as Record<
+      string,
+      Record<string, unknown>
+    >;
+    assert.equal(geminiProps["year"]?.["minimum"], 1945);
+    assert.equal(geminiProps["year"]?.["maximum"], 2100);
+
+    const capturedBodies: Array<Record<string, unknown>> = [];
+    let fetchCalls = 0;
+    const client = new DosLawClient({
+      apiKey: "dos_sk_agent_test",
+      fetch: async (_input, init) => {
+        fetchCalls++;
+        capturedBodies.push(JSON.parse(String(init?.body)) as Record<string, unknown>);
+        return new Response(JSON.stringify({ ok: true }), {
+          status: 200,
+          headers: { "content-type": "application/json" },
+        });
+      },
+    });
+    const exec = createLawToolExecutor(client);
+
+    await assert.rejects(
+      () =>
+        exec("search_laws", {
+          query: "thuế",
+          scope: "central",
+          province: "ha-noi",
+          doc_type: "nd",
+        }),
+      (err: unknown) => err instanceof RangeError && /central/i.test(err.message)
+    );
+    assert.equal(fetchCalls, 0);
+
+    await exec("search_laws", {
+      query: "hóa đơn điện tử",
+      doc_type: "thong_tu",
+      status: "effective",
+      issuer: "  Bộ Tài chính  ",
+      year: 2021,
+      search_in: "title",
+    });
+    await exec("search_laws", {
+      query: "thuế GTGT",
+      doc_type: null,
+      status: null,
+      issuer: "   ",
+      year: null,
+      search_in: null,
+    });
+
+    assert.deepEqual(capturedBodies[0], {
+      query: "hóa đơn điện tử",
+      doc_type: "thong_tu",
+      status: "effective",
+      issuer: "Bộ Tài chính",
+      year: 2021,
+      search_in: "title",
+    });
+    assert.deepEqual(capturedBodies[1], {
+      query: "thuế GTGT",
+    });
+  });
 });
