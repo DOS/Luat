@@ -184,7 +184,7 @@ class ConnectorTemplatesTests(unittest.TestCase):
             )
             self.assertEqual(
                 merged_gem["mcpServers"]["dos-law"]["httpUrl"],
-                "https://law.dos.ai/mcp",
+                "https://api.dos.ai/mcp/law",
             )
 
             # 4. Merges VS Code servers + inputs without clobbering or duplicating dos_api_key
@@ -219,7 +219,7 @@ class ConnectorTemplatesTests(unittest.TestCase):
             )
             self.assertEqual(merged_vs["servers"]["playwright"], {"command": "npx"})
             self.assertEqual(
-                merged_vs["servers"]["dos-law"]["url"], "https://law.dos.ai/mcp"
+                merged_vs["servers"]["dos-law"]["url"], "https://api.dos.ai/mcp/law"
             )
 
             # 5. Merges DOSClaw nested mcp.servers without clobbering sibling fields or servers
@@ -253,7 +253,7 @@ class ConnectorTemplatesTests(unittest.TestCase):
             )
             self.assertEqual(
                 merged_dc["mcp"]["servers"]["dos-law"]["url"],
-                "https://law.dos.ai/mcp",
+                "https://api.dos.ai/mcp/law",
             )
 
             # 6. TOML (codex-cli) refuses existing file without --force, overwrites with --force

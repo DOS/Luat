@@ -13,7 +13,7 @@ def main() -> None:
 
     client = DosLawClient(
         api_key=api_key,
-        base_url=os.environ.get("DOS_LAW_BASE_URL", "https://law.dos.ai"),
+        base_url=os.environ.get("DOS_LAW_BASE_URL", "https://api.dos.ai/v1/law"),
     )
 
     # 1. Hybrid Vietnamese legal search filtered by point-in-time validity

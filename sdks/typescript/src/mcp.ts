@@ -19,6 +19,8 @@ import type {
 } from "./types.js";
 
 export const MCP_PROTOCOL_VERSION = "2025-03-26";
+export const DEFAULT_MCP_URL = "https://api.dos.ai/mcp/law";
+export const DEFAULT_MCP_ENDPOINT = DEFAULT_MCP_URL;
 
 export interface DosLawMcpClientOptions {
   apiKey: string;
@@ -114,7 +116,7 @@ export class DosLawMcpClient {
     validateRetryConfig(maxRetries, retryBaseDelayMs, retryMaxDelayMs);
 
     this.apiKey = options.apiKey;
-    this.endpoint = options.endpoint ?? "https://law.dos.ai/mcp";
+    this.endpoint = options.endpoint ?? DEFAULT_MCP_URL;
     this.protocolVersion = options.protocolVersion ?? MCP_PROTOCOL_VERSION;
     this.clientName = options.clientName ?? "@dos.ai/law";
     this.clientVersion = options.clientVersion ?? "0.4.0";

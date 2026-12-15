@@ -12,6 +12,9 @@ from dos_law import (
     CatalogFacetBucket,
     CatalogFacets,
     CatalogPagination,
+    DEFAULT_BASE_URL,
+    DEFAULT_MCP_ENDPOINT,
+    DEFAULT_MCP_URL,
     DocumentJurisdictionScope,
     DosLawApiError,
     DosLawClient,
@@ -30,7 +33,7 @@ import dos_law
 
 
 class DosLawClientTests(unittest.TestCase):
-    def test_maps_all_17_canonical_rest_v1_routes_and_openapi(self) -> None:
+    def test_maps_all_17_canonical_rest_routes_and_openapi(self) -> None:
         calls: list[tuple[str, str]] = []
 
         def transport(
@@ -44,7 +47,7 @@ class DosLawClientTests(unittest.TestCase):
             calls.append((method, parsed.path))
             payload: Any = (
                 []
-                if method == "GET" and parsed.path == "/v1/annotations"
+                if method == "GET" and parsed.path == "/v1/law/annotations"
                 else {"ok": True, "subscriptions": [], "deleted": True}
             )
             return HttpResponse(
@@ -89,25 +92,25 @@ class DosLawClientTests(unittest.TestCase):
         self.assertEqual(
             calls,
             [
-                ("POST", "/v1/laws/search"),
-                ("GET", "/v1/laws/article"),
-                ("GET", "/v1/laws/as-of"),
-                ("POST", "/v1/laws/effectiveness"),
-                ("POST", "/v1/laws/compare"),
-                ("POST", "/v1/laws/related"),
-                ("POST", "/v1/laws/recent-changes"),
-                ("POST", "/v1/wiki/topics"),
-                ("GET", "/v1/wiki/topics/hoa-don-dien-tu"),
-                ("POST", "/v1/citations/verify"),
-                ("POST", "/v1/compliance/obligations"),
-                ("POST", "/v1/compliance/obligations"),
-                ("GET", "/v1/watch/subscriptions"),
-                ("DELETE", "/v1/watch/subscriptions/01950000-0000-7000-8000-000000000010"),
-                ("POST", "/v1/feedback"),
-                ("GET", "/v1/annotations"),
-                ("POST", "/v1/annotations"),
-                ("DELETE", "/v1/annotations/01950000-0000-7000-8000-000000000020"),
-                ("GET", "/openapi.json"),
+                ("POST", "/v1/law/search"),
+                ("GET", "/v1/law/article"),
+                ("GET", "/v1/law/as-of"),
+                ("POST", "/v1/law/effectiveness"),
+                ("POST", "/v1/law/compare"),
+                ("POST", "/v1/law/related"),
+                ("POST", "/v1/law/recent-changes"),
+                ("POST", "/v1/law/wiki/topics"),
+                ("GET", "/v1/law/wiki/topics/hoa-don-dien-tu"),
+                ("POST", "/v1/law/citations/verify"),
+                ("POST", "/v1/law/compliance/obligations"),
+                ("POST", "/v1/law/compliance/obligations"),
+                ("GET", "/v1/law/watch/subscriptions"),
+                ("DELETE", "/v1/law/watch/subscriptions/01950000-0000-7000-8000-000000000010"),
+                ("POST", "/v1/law/feedback"),
+                ("GET", "/v1/law/annotations"),
+                ("POST", "/v1/law/annotations"),
+                ("DELETE", "/v1/law/annotations/01950000-0000-7000-8000-000000000020"),
+                ("GET", "/v1/law/openapi.json"),
             ],
         )
 
@@ -464,7 +467,7 @@ class DosLawClientTests(unittest.TestCase):
         self.assertIsNone(res_empty["items"][1]["effective_date"])
         self.assertIsNone(res_empty["items"][1]["official_url"])
         self.assertEqual(captured[0][0], "GET")
-        self.assertEqual(captured[0][1], "https://law.dos.ai/v1/laws/catalog")
+        self.assertEqual(captured[0][1], "https://api.dos.ai/v1/law/catalog")
         self.assertEqual(captured[0][2]["Authorization"], "Bearer dos_sk_catalog")
         self.assertIsNone(captured[0][3])
 
@@ -484,7 +487,7 @@ class DosLawClientTests(unittest.TestCase):
         self.assertEqual(res_all["facets"]["total_documents"], 2)
         full_url = captured[1][1]
         parsed = urllib.parse.urlparse(full_url)
-        self.assertEqual(parsed.path, "/v1/laws/catalog")
+        self.assertEqual(parsed.path, "/v1/law/catalog")
         self.assertNotIn(" ", parsed.query)
         self.assertIn("%26", parsed.query)
         self.assertIn("%3D", parsed.query)
@@ -873,7 +876,7 @@ class DosLawClientTests(unittest.TestCase):
             parsed = urllib.parse.urlparse(url)
             parsed_body = json.loads(body.decode("utf-8")) if body else None
             captured_calls.append((method, url, parsed_body))
-            if parsed.path == "/v1/laws/search":
+            if parsed.path == "/v1/law/search":
                 pack: EvidencePack = {
                     "query_as_of_date": "2026-12-13",
                     "answer_mode": "knowledge",
@@ -1132,6 +1135,51 @@ class DosLawClientTests(unittest.TestCase):
                 "year": 2024,
                 "search_in": "content",
             },
+        )
+
+    def test_unified_defaults_and_trailing_slash_base_url(self) -> None:
+        self.assertEqual(DEFAULT_BASE_URL, "https://api.dos.ai/v1/law")
+        self.assertEqual(DEFAULT_MCP_URL, "https://api.dos.ai/mcp/law")
+        self.assertEqual(DEFAULT_MCP_ENDPOINT, "https://api.dos.ai/mcp/law")
+
+        seen_urls: list[str] = []
+
+        def transport(
+            method: str,
+            url: str,
+            headers: Mapping[str, str],
+            body: bytes | None,
+            timeout: float,
+        ) -> HttpResponse:
+            seen_urls.append(url)
+            return HttpResponse(
+                status=200,
+                headers={"content-type": "application/json"},
+                body=json.dumps({"ok": True}).encode("utf-8"),
+            )
+
+        prod = DosLawClient(
+            "dos_sk_test",
+            base_url="https://api.dos.ai/v1/law/",
+            transport=transport,
+        )
+        prod.search_laws(query="thuế")
+        prod.get_openapi_spec()
+
+        beta = DosLawClient(
+            "dos_sk_test",
+            base_url="https://beta-api.dos.ai/v1/law///",
+            transport=transport,
+        )
+        beta.browse_catalog(domain="tax")
+
+        self.assertEqual(
+            seen_urls,
+            [
+                "https://api.dos.ai/v1/law/search",
+                "https://api.dos.ai/v1/law/openapi.json",
+                "https://beta-api.dos.ai/v1/law/catalog?domain=tax",
+            ],
         )
 
 

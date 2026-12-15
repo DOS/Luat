@@ -8,7 +8,7 @@ async function main(): Promise<void> {
 
   const mcp = new DosLawMcpClient({
     apiKey,
-    endpoint: process.env.DOS_LAW_MCP_URL ?? "https://law.dos.ai/mcp",
+    endpoint: process.env.DOS_LAW_MCP_URL ?? "https://api.dos.ai/mcp/law",
   });
 
   // 1. Initialize MCP 2025-03-26 Streamable HTTP session

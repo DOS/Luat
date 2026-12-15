@@ -24,9 +24,9 @@ OPENAPI_PAYLOAD: dict[str, Any] = {
     "openapi": "3.1.0",
     "info": {"title": "DOS Legal Core API", "version": "1.0.0"},
     "paths": {
-        "/laws/search": {},
-        "/laws/catalog": {},
-        "/laws/effectiveness": {},
+        "/search": {},
+        "/catalog": {},
+        "/effectiveness": {},
     },
 }
 
@@ -150,7 +150,7 @@ def _start_mock_server(
                 self.end_headers()
                 return
 
-            if parsed.path == "/v1/laws/catalog":
+            if parsed.path == "/catalog":
                 auth = self.headers.get("Authorization", "")
                 if auth != f"Bearer {state.expected_api_key}":
                     self._send_json(
@@ -186,7 +186,7 @@ def _start_mock_server(
 
         def do_POST(self) -> None:
             parsed = urllib.parse.urlparse(self.path)
-            if parsed.path == "/v1/laws/search":
+            if parsed.path == "/search":
                 auth = self.headers.get("Authorization", "")
                 if state.rest_search_mode == "rate_limit_leak":
                     self._send_json(
@@ -375,7 +375,7 @@ class CliEntrypointTests(unittest.TestCase):
 class UrlGuardTests(unittest.TestCase):
     def test_allows_https_and_explicit_loopback_only(self) -> None:
         for allowed in (
-            "https://law.dos.ai",
+            "https://api.dos.ai/v1/law",
             "https://beta.luat.app/path",
             "http://localhost:8000",
             "http://127.0.0.1:8080/mcp",
@@ -386,27 +386,27 @@ class UrlGuardTests(unittest.TestCase):
         for rejected in (
             "",
             "https://",
-            "http://law.dos.ai",
+            "http://api.dos.ai/v1/law",
             "http://example.com/mcp",
             "http://127.0.0.2:8000",
             "http://0.0.0.0:8000",
             "http://localhost.evil.com",
             "http://user@127.0.0.1:8000",
-            "ftp://law.dos.ai",
+            "ftp://api.dos.ai/v1/law",
             "file:///etc/passwd",
             "http://127.0.0.1:99999",
-            "https://law.dos.ai /mcp",
+            "https://api.dos.ai /mcp/law",
         ):
             self.assertFalse(is_allowed_endpoint_url(rejected), rejected)
 
     def test_cli_subcommands_reject_cleartext_remote_urls(self) -> None:
         cases = [
-            ["doctor", "--base-url", "http://law.dos.ai"],
-            ["doctor", "--mcp-url", "http://law.dos.ai/mcp"],
+            ["doctor", "--base-url", "http://api.dos.ai/v1/law"],
+            ["doctor", "--mcp-url", "http://api.dos.ai/mcp/law"],
             ["doctor", "--portal-url", "http://beta.luat.app"],
-            ["rest-check", "--base-url", "http://law.dos.ai"],
-            ["catalog", "--base-url", "http://law.dos.ai", "--api-key", "dos_sk_abc_123"],
-            ["search", "thuế", "--base-url", "http://law.dos.ai", "--api-key", "dos_sk_abc_123"],
+            ["rest-check", "--base-url", "http://api.dos.ai/v1/law"],
+            ["catalog", "--base-url", "http://api.dos.ai/v1/law", "--api-key", "dos_sk_abc_123"],
+            ["search", "thuế", "--base-url", "http://api.dos.ai/v1/law", "--api-key", "dos_sk_abc_123"],
         ]
         for argv in cases:
             code, out, err = _run_captured(argv)
@@ -801,7 +801,7 @@ class RestCheckCatalogSearchTests(unittest.TestCase):
             )
             self.assertNotIn(api_key, out_json + err_json)
 
-            # Canonical --doc-type value is forwarded directly in POST /v1/laws/search payload
+            # Canonical --doc-type value is forwarded directly in POST /search payload
             code_luat, out_luat, err_luat = _run_captured(
                 [
                     "search",

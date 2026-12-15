@@ -1,6 +1,6 @@
 {
   "version": "1",
-  "name": "DOS Legal Core API (law.dos.ai / Luat.app)",
+  "name": "DOS Legal Core API (api.dos.ai/v1/law / Luat.app)",
   "type": "collection",
   "ignore": [
     "node_modules",

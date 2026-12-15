@@ -2,6 +2,9 @@ import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import {
   CATALOG_DOC_TYPE_INPUT_VALUES,
+  DEFAULT_BASE_URL,
+  DEFAULT_MCP_ENDPOINT,
+  DEFAULT_MCP_URL,
   DosLawApiError,
   DosLawClient,
   EFFECTIVENESS_STATUSES,
@@ -28,7 +31,7 @@ import {
 } from "../src/index.js";
 
 describe("DosLawClient", () => {
-  it("maps all 17 canonical REST v1 routes and /openapi.json synced with law.dos.ai gateway", async () => {
+  it("maps all 17 canonical REST routes and /openapi.json relative to api.dos.ai/v1/law gateway", async () => {
     const calls: Array<{ method?: string; url: string; body?: unknown }> = [];
     const mockFetch: typeof globalThis.fetch = async (input, init) => {
       const url = String(input);
@@ -38,7 +41,7 @@ describe("DosLawClient", () => {
         body: init?.body ? JSON.parse(String(init.body)) : undefined,
       });
       const payload =
-        init?.method === "GET" && new URL(url).pathname === "/v1/annotations"
+        init?.method === "GET" && new URL(url).pathname === "/v1/law/annotations"
           ? []
           : { ok: true, subscriptions: [], deleted: true };
       return new Response(JSON.stringify(payload), {
@@ -84,25 +87,25 @@ describe("DosLawClient", () => {
     assert.deepEqual(
       calls.map((c) => `${c.method} ${new URL(c.url).pathname}`),
       [
-        "POST /v1/laws/search",
-        "GET /v1/laws/article",
-        "GET /v1/laws/as-of",
-        "POST /v1/laws/effectiveness",
-        "POST /v1/laws/compare",
-        "POST /v1/laws/related",
-        "POST /v1/laws/recent-changes",
-        "POST /v1/wiki/topics",
-        "GET /v1/wiki/topics/hoa-don-dien-tu",
-        "POST /v1/citations/verify",
-        "POST /v1/compliance/obligations",
-        "POST /v1/compliance/obligations",
-        "GET /v1/watch/subscriptions",
-        "DELETE /v1/watch/subscriptions/01950000-0000-7000-8000-000000000010",
-        "POST /v1/feedback",
-        "GET /v1/annotations",
-        "POST /v1/annotations",
-        "DELETE /v1/annotations/01950000-0000-7000-8000-000000000020",
-        "GET /openapi.json",
+        "POST /v1/law/search",
+        "GET /v1/law/article",
+        "GET /v1/law/as-of",
+        "POST /v1/law/effectiveness",
+        "POST /v1/law/compare",
+        "POST /v1/law/related",
+        "POST /v1/law/recent-changes",
+        "POST /v1/law/wiki/topics",
+        "GET /v1/law/wiki/topics/hoa-don-dien-tu",
+        "POST /v1/law/citations/verify",
+        "POST /v1/law/compliance/obligations",
+        "POST /v1/law/compliance/obligations",
+        "GET /v1/law/watch/subscriptions",
+        "DELETE /v1/law/watch/subscriptions/01950000-0000-7000-8000-000000000010",
+        "POST /v1/law/feedback",
+        "GET /v1/law/annotations",
+        "POST /v1/law/annotations",
+        "DELETE /v1/law/annotations/01950000-0000-7000-8000-000000000020",
+        "GET /v1/law/openapi.json",
       ]
     );
     assert.equal(new URL(calls[1]!.url).searchParams.get("node_uri"), "vn/nd/2020/123-nd-cp/art-10");
@@ -366,7 +369,7 @@ describe("DosLawClient", () => {
     assert.deepEqual(writeSleeps, []);
   });
 
-  it("browseCatalog() sends GET /v1/laws/catalog with no params and omits undefined/empty params", async () => {
+  it("browseCatalog() sends GET /v1/law/catalog with no params and omits undefined/empty params", async () => {
     const requestedUrls: Array<{ method?: string; url: string }> = [];
     const sampleOutput: BrowseCatalogOutput = {
       items: [
@@ -453,7 +456,7 @@ describe("DosLawClient", () => {
     for (const call of requestedUrls) {
       assert.equal(call.method, "GET");
       const parsed = new URL(call.url);
-      assert.equal(parsed.pathname, "/v1/laws/catalog");
+      assert.equal(parsed.pathname, "/v1/law/catalog");
       assert.equal(parsed.search, "");
     }
   });
@@ -519,7 +522,7 @@ describe("DosLawClient", () => {
     assert.equal(result.items[0]?.doc_type, "nd");
 
     const parsed = new URL(capturedUrl);
-    assert.equal(parsed.pathname, "/v1/laws/catalog");
+    assert.equal(parsed.pathname, "/v1/law/catalog");
     assert.equal(parsed.searchParams.get("domain"), "tax");
     assert.equal(parsed.searchParams.get("doc_type"), "nghi_dinh");
     assert.equal(parsed.searchParams.get("as_of_date"), "2026-12-12");
@@ -805,7 +808,7 @@ describe("DosLawClient", () => {
     });
 
     const enUrl = new URL(capturedUrls[0]!);
-    assert.equal(enUrl.pathname, "/v1/laws/as-of");
+    assert.equal(enUrl.pathname, "/v1/law/as-of");
     assert.equal(enUrl.searchParams.get("doc_uri"), "vn/nd/2020/123-nd-cp");
     assert.equal(enUrl.searchParams.get("as_of_date"), "2025-12-31");
     assert.equal(enUrl.searchParams.get("locale"), "en");
@@ -852,7 +855,7 @@ describe("DosLawClient", () => {
     const mockFetch: typeof globalThis.fetch = async (input, init) => {
       fetchCalls++;
       const url = new URL(String(input));
-      if (url.pathname === "/v1/laws/search") {
+      if (url.pathname === "/v1/law/search") {
         searchBodies.push(JSON.parse(String(init?.body)) as Record<string, unknown>);
         const docScope: DocumentJurisdictionScope = "provincial";
         const payload: EvidencePack = {
@@ -1112,5 +1115,41 @@ describe("DosLawClient", () => {
     });
     assert.deepEqual(searchBodies[1], { query: "hóa đơn điện tử" });
     assert.deepEqual(searchBodies[2], { query: "luật doanh nghiệp" });
+  });
+
+  it("exports unified api.dos.ai defaults and preserves /v1/law base path when trailing slashes are provided", async () => {
+    assert.equal(DEFAULT_BASE_URL, "https://api.dos.ai/v1/law");
+    assert.equal(DEFAULT_MCP_URL, "https://api.dos.ai/mcp/law");
+    assert.equal(DEFAULT_MCP_ENDPOINT, "https://api.dos.ai/mcp/law");
+
+    const seenUrls: string[] = [];
+    const mockFetch: typeof globalThis.fetch = async (input) => {
+      seenUrls.push(String(input));
+      return new Response(JSON.stringify({ ok: true }), {
+        status: 200,
+        headers: { "content-type": "application/json" },
+      });
+    };
+
+    const prodWithSlash = new DosLawClient({
+      apiKey: "dos_sk_test",
+      baseUrl: "https://api.dos.ai/v1/law/",
+      fetch: mockFetch,
+    });
+    await prodWithSlash.searchLaws({ query: "thuế" });
+    await prodWithSlash.getOpenApiSpec();
+
+    const betaWithSlashes = new DosLawClient({
+      apiKey: "dos_sk_test",
+      baseUrl: "https://beta-api.dos.ai/v1/law///",
+      fetch: mockFetch,
+    });
+    await betaWithSlashes.browseCatalog({ domain: "tax" });
+
+    assert.deepEqual(seenUrls, [
+      "https://api.dos.ai/v1/law/search",
+      "https://api.dos.ai/v1/law/openapi.json",
+      "https://beta-api.dos.ai/v1/law/catalog?domain=tax",
+    ]);
   });
 });

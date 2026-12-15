@@ -87,6 +87,7 @@ def _default_transport(
         )
 
 
+DEFAULT_BASE_URL = "https://api.dos.ai/v1/law"
 DEFAULT_MAX_RETRIES = 2
 MAX_ALLOWED_RETRIES = 5
 DEFAULT_RETRY_BASE_DELAY = 0.25
@@ -196,7 +197,7 @@ def _build_browse_catalog_query(
     scope: JurisdictionScope | None,
     province: str | None,
 ) -> dict[str, Any]:
-    """Build a validated query dict for GET /v1/laws/catalog."""
+    """Build a validated query dict for GET /catalog."""
     cleaned_province = _validate_jurisdiction_filters(scope, province)
     return {
         "domain": domain,
@@ -218,7 +219,7 @@ class DosLawClient:
         self,
         api_key: str,
         *,
-        base_url: str = "https://law.dos.ai",
+        base_url: str = DEFAULT_BASE_URL,
         timeout: float = 30.0,
         max_retries: int = DEFAULT_MAX_RETRIES,
         retry_base_delay: float = DEFAULT_RETRY_BASE_DELAY,
@@ -230,7 +231,7 @@ class DosLawClient:
             raise ValueError("DosLawClient requires a non-empty api_key (dos_sk_...)")
         _validate_retry_config(max_retries, retry_base_delay, retry_max_delay)
         self._api_key = api_key
-        self._base_url = base_url.rstrip("/")
+        self._base_url = base_url.strip().rstrip("/")
         self._timeout = timeout
         self._max_retries = max_retries
         self._retry_base_delay = retry_base_delay
@@ -353,7 +354,7 @@ class DosLawClient:
             year=year,
             search_in=search_in,
         )
-        return self._request("POST", "/v1/laws/search", body=payload, retryable=True)
+        return self._request("POST", "/search", body=payload, retryable=True)
 
     def browse_catalog(
         self,
@@ -385,7 +386,7 @@ class DosLawClient:
         )
         return self._request(
             "GET",
-            "/v1/laws/catalog",
+            "/catalog",
             query=query,
             retryable=True,
         )
@@ -395,7 +396,7 @@ class DosLawClient:
     ) -> dict[str, Any]:
         return self._request(
             "GET",
-            "/v1/laws/article",
+            "/article",
             query={"node_uri": node_uri, "as_of_date": as_of_date},
             retryable=True,
         )
@@ -409,7 +410,7 @@ class DosLawClient:
     ) -> dict[str, Any]:
         return self._request(
             "GET",
-            "/v1/laws/as-of",
+            "/as-of",
             query={"doc_uri": doc_uri, "as_of_date": as_of_date, "locale": locale},
             retryable=True,
         )
@@ -419,7 +420,7 @@ class DosLawClient:
     ) -> dict[str, Any]:
         return self._request(
             "POST",
-            "/v1/laws/effectiveness",
+            "/effectiveness",
             body={
                 "doc_uri_or_node_uri": doc_uri_or_node_uri,
                 "as_of_date": as_of_date,
@@ -432,7 +433,7 @@ class DosLawClient:
     ) -> dict[str, Any]:
         return self._request(
             "POST",
-            "/v1/laws/compare",
+            "/compare",
             body={"node_uri": node_uri, "date_a": date_a, "date_b": date_b},
             retryable=True,
         )
@@ -449,7 +450,7 @@ class DosLawClient:
             payload["relation_types"] = list(relation_types)
         if depth is not None:
             payload["depth"] = depth
-        return self._request("POST", "/v1/laws/related", body=payload, retryable=True)
+        return self._request("POST", "/related", body=payload, retryable=True)
 
     def get_recent_changes(
         self,
@@ -464,7 +465,7 @@ class DosLawClient:
         if impact_level is not None:
             payload["impact_level"] = impact_level
         return self._request(
-            "POST", "/v1/laws/recent-changes", body=payload, retryable=True
+            "POST", "/recent-changes", body=payload, retryable=True
         )
 
     def get_wiki_topic(
@@ -473,7 +474,7 @@ class DosLawClient:
         payload: dict[str, Any] = {"slug_or_query": slug_or_query}
         if include_stale is not None:
             payload["include_stale"] = include_stale
-        return self._request("POST", "/v1/wiki/topics", body=payload, retryable=True)
+        return self._request("POST", "/wiki/topics", body=payload, retryable=True)
 
     def get_wiki_topic_by_slug(
         self, slug: str, *, include_stale: bool | None = None
@@ -481,7 +482,7 @@ class DosLawClient:
         encoded = urllib.parse.quote(slug, safe="")
         return self._request(
             "GET",
-            f"/v1/wiki/topics/{encoded}",
+            f"/wiki/topics/{encoded}",
             query={"include_stale": include_stale},
             retryable=True,
         )
@@ -503,7 +504,7 @@ class DosLawClient:
         if as_of_date is not None:
             payload["as_of_date"] = as_of_date
         return self._request(
-            "POST", "/v1/citations/verify", body=payload, retryable=True
+            "POST", "/citations/verify", body=payload, retryable=True
         )
 
     def check_obligations(
@@ -524,7 +525,7 @@ class DosLawClient:
             payload["entity_profile_id"] = entity_profile_id
         return self._request(
             "POST",
-            "/v1/compliance/obligations",
+            "/compliance/obligations",
             body=payload,
             retryable=True,
         )
@@ -547,16 +548,16 @@ class DosLawClient:
         if entity_profile_id is not None:
             payload["entity_profile_id"] = entity_profile_id
         return self._request(
-            "POST", "/v1/watch/subscriptions", body=payload, retryable=False
+            "POST", "/watch/subscriptions", body=payload, retryable=False
         )
 
     def list_watch_subscriptions(self) -> dict[str, Any]:
-        return self._request("GET", "/v1/watch/subscriptions", retryable=True)
+        return self._request("GET", "/watch/subscriptions", retryable=True)
 
     def delete_watch_subscription(self, subscription_id: str) -> dict[str, Any]:
         encoded = urllib.parse.quote(subscription_id, safe="")
         return self._request(
-            "DELETE", f"/v1/watch/subscriptions/{encoded}", retryable=True
+            "DELETE", f"/watch/subscriptions/{encoded}", retryable=True
         )
 
     def submit_feedback(
@@ -583,10 +584,10 @@ class DosLawClient:
             payload["as_of_date"] = as_of_date
         if official_reference_url is not None:
             payload["official_reference_url"] = official_reference_url
-        return self._request("POST", "/v1/feedback", body=payload, retryable=False)
+        return self._request("POST", "/feedback", body=payload, retryable=False)
 
     def list_annotations(self) -> list[TenantAnnotation]:
-        return self._request("GET", "/v1/annotations", retryable=True)
+        return self._request("GET", "/annotations", retryable=True)
 
     def create_annotation(
         self,
@@ -603,11 +604,11 @@ class DosLawClient:
         }
         if note_body is not None:
             payload["note_body"] = note_body
-        return self._request("POST", "/v1/annotations", body=payload, retryable=False)
+        return self._request("POST", "/annotations", body=payload, retryable=False)
 
     def delete_annotation(self, annotation_id: str) -> dict[str, Any]:
         encoded = urllib.parse.quote(annotation_id, safe="")
-        return self._request("DELETE", f"/v1/annotations/{encoded}", retryable=True)
+        return self._request("DELETE", f"/annotations/{encoded}", retryable=True)
 
     def get_openapi_spec(self) -> dict[str, Any]:
         return self._request("GET", "/openapi.json", retryable=True)

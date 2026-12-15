@@ -41,7 +41,7 @@ _TEMPLATES: dict[str, ConnectorTemplate] = {
   "mcpServers": {
     "dos-law": {
       "type": "http",
-      "url": "https://law.dos.ai/mcp",
+      "url": "https://api.dos.ai/mcp/law",
       "headers": {
         "Authorization": "Bearer ${DOS_API_KEY}",
         "MCP-Protocol-Version": "2025-03-26"
@@ -60,7 +60,7 @@ _TEMPLATES: dict[str, ConnectorTemplate] = {
   "mcpServers": {
     "dos-law": {
       "type": "http",
-      "url": "https://law.dos.ai/mcp",
+      "url": "https://api.dos.ai/mcp/law",
       "headers": {
         "Authorization": "Bearer ${DOS_API_KEY}",
         "MCP-Protocol-Version": "2025-03-26"
@@ -78,7 +78,7 @@ _TEMPLATES: dict[str, ConnectorTemplate] = {
         content="""{
   "mcpServers": {
     "dos-law": {
-      "httpUrl": "https://law.dos.ai/mcp",
+      "httpUrl": "https://api.dos.ai/mcp/law",
       "headers": {
         "Authorization": "Bearer ${DOS_API_KEY}",
         "MCP-Protocol-Version": "2025-03-26"
@@ -97,7 +97,7 @@ _TEMPLATES: dict[str, ConnectorTemplate] = {
 # Export DOS_API_KEY="dos_sk_..." in your shell before running Codex.
 
 [mcp_servers.dos_law]
-url = "https://law.dos.ai/mcp"
+url = "https://api.dos.ai/mcp/law"
 bearer_token_env_var = "DOS_API_KEY"
 http_headers = { "MCP-Protocol-Version" = "2025-03-26" }
 """,
@@ -112,14 +112,14 @@ http_headers = { "MCP-Protocol-Version" = "2025-03-26" }
     {
       "id": "dos_api_key",
       "type": "promptString",
-      "description": "DOS.AI API Key (dos_sk_...) from https://law.dos.ai",
+      "description": "DOS.AI API Key (dos_sk_...) from https://luat.app/api-mcp",
       "password": true
     }
   ],
   "servers": {
     "dos-law": {
       "type": "http",
-      "url": "https://law.dos.ai/mcp",
+      "url": "https://api.dos.ai/mcp/law",
       "headers": {
         "Authorization": "Bearer ${input:dos_api_key}",
         "MCP-Protocol-Version": "2025-03-26"
@@ -137,7 +137,7 @@ http_headers = { "MCP-Protocol-Version" = "2025-03-26" }
         content="""{
   "mcpServers": {
     "dos-law": {
-      "url": "https://law.dos.ai/mcp",
+      "url": "https://api.dos.ai/mcp/law",
       "transport": "streamable-http",
       "headers": {
         "Authorization": "Bearer ${env:DOS_API_KEY}",
@@ -156,7 +156,7 @@ http_headers = { "MCP-Protocol-Version" = "2025-03-26" }
         content="""{
   "mcpServers": {
     "dos-law": {
-      "serverUrl": "https://law.dos.ai/mcp",
+      "serverUrl": "https://api.dos.ai/mcp/law",
       "transport": "streamable-http",
       "headers": {
         "Authorization": "Bearer ${DOS_API_KEY}",
@@ -177,7 +177,7 @@ http_headers = { "MCP-Protocol-Version" = "2025-03-26" }
     "servers": {
       "dos-law": {
         "transport": "streamable-http",
-        "url": "https://law.dos.ai/mcp",
+        "url": "https://api.dos.ai/mcp/law",
         "protocolVersion": "2025-03-26",
         "headers": {
           "Authorization": "Bearer ${DOS_API_KEY}"

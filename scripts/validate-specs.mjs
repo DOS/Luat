@@ -408,8 +408,8 @@ assert(
   `mcp/tools.json protocolVersion must be 2025-03-26, got ${mcpManifest.protocolVersion}`
 );
 assert(
-  mcpManifest.endpoint === "https://law.dos.ai/mcp",
-  "mcp/tools.json endpoint must be https://law.dos.ai/mcp"
+  mcpManifest.endpoint === "https://api.dos.ai/mcp/law",
+  "mcp/tools.json endpoint must be https://api.dos.ai/mcp/law"
 );
 
 const expectedTools = [
@@ -599,8 +599,8 @@ for (const file of configFiles) {
   const raw = readFileSync(join(ROOT, rel), "utf8");
   JSON.parse(raw);
   assert(
-    raw.includes("https://law.dos.ai/mcp"),
-    `${rel} must target https://law.dos.ai/mcp`
+    raw.includes("https://api.dos.ai/mcp/law"),
+    `${rel} must target https://api.dos.ai/mcp/law`
   );
   assert(
     !/dos_sk_[A-Za-z0-9]{16,}/.test(raw),
@@ -609,9 +609,9 @@ for (const file of configFiles) {
 }
 const codexToml = readFileSync(join(ROOT, "mcp/configs/codex-cli.toml"), "utf8");
 assert(
-  codexToml.includes("https://law.dos.ai/mcp") &&
+  codexToml.includes("https://api.dos.ai/mcp/law") &&
     codexToml.includes('bearer_token_env_var = "DOS_API_KEY"'),
-  "mcp/configs/codex-cli.toml must target https://law.dos.ai/mcp using bearer_token_env_var"
+  "mcp/configs/codex-cli.toml must target https://api.dos.ai/mcp/law using bearer_token_env_var"
 );
 assert(
   !/dos_sk_[A-Za-z0-9]{16,}/.test(codexToml),
@@ -629,8 +629,8 @@ assert(
   "connectors/chatgpt/openapi-custom-gpt.json must declare openapi 3.1.0"
 );
 assert(
-  customGpt.servers?.[0]?.url === "https://law.dos.ai/v1",
-  "connectors/chatgpt/openapi-custom-gpt.json must target https://law.dos.ai/v1"
+  customGpt.servers?.[0]?.url === "https://api.dos.ai/v1/law",
+  "connectors/chatgpt/openapi-custom-gpt.json must target https://api.dos.ai/v1/law"
 );
 const expectedGptOps = [
   "searchLaws",
@@ -659,7 +659,7 @@ assert(
   !customGptRaw.includes("additionalProperties"),
   "connectors/chatgpt/openapi-custom-gpt.json must omit additionalProperties for ChatGPT Actions compatibility"
 );
-const customGptCatalogOp = customGpt.paths?.["/laws/catalog"]?.get;
+const customGptCatalogOp = customGpt.paths?.["/catalog"]?.get;
 const expectedCatalogParams = [
   "domain",
   "doc_type",
@@ -676,12 +676,12 @@ const expectedCatalogParams = [
 assert(
   customGptCatalogOp?.operationId === "browseCatalog" &&
     customGptCatalogOp?.["x-openai-isConsequential"] === false,
-  "connectors/chatgpt/openapi-custom-gpt.json /laws/catalog GET must be read-only browseCatalog"
+  "connectors/chatgpt/openapi-custom-gpt.json /catalog GET must be read-only browseCatalog"
 );
 assert(
   JSON.stringify((customGptCatalogOp?.parameters ?? []).map((p) => p.name)) ===
     JSON.stringify(expectedCatalogParams),
-  "connectors/chatgpt/openapi-custom-gpt.json /laws/catalog missing expected 11 query parameters"
+  "connectors/chatgpt/openapi-custom-gpt.json /catalog missing expected 11 query parameters"
 );
 const customGptCatalogScope = (customGptCatalogOp?.parameters ?? []).find(
   (p) => p.name === "scope"
@@ -694,12 +694,12 @@ assert(
     customGptCatalogScope?.required === false &&
     customGptCatalogProvince?.in === "query" &&
     customGptCatalogProvince?.required === false,
-  "connectors/chatgpt/openapi-custom-gpt.json /laws/catalog GET scope/province must be optional query params"
+  "connectors/chatgpt/openapi-custom-gpt.json /catalog GET scope/province must be optional query params"
 );
 assertInlineScopeAndProvinceSchemas(
   customGptCatalogScope?.schema,
   customGptCatalogProvince?.schema,
-  "connectors/chatgpt/openapi-custom-gpt.json /laws/catalog GET"
+  "connectors/chatgpt/openapi-custom-gpt.json /catalog GET"
 );
 const customGptSearchProps = customGpt.components?.schemas?.SearchLawsRequest?.properties ?? {};
 const customGptSearchReq = customGpt.components?.schemas?.SearchLawsRequest?.required ?? [];
@@ -717,7 +717,7 @@ assertInlineAdvancedSearchFilterSchemas(
   customGptSearchReq,
   "connectors/chatgpt/openapi-custom-gpt.json SearchLawsRequest"
 );
-const customGptLawAsOfOp = customGpt.paths?.["/laws/as-of"]?.get;
+const customGptLawAsOfOp = customGpt.paths?.["/as-of"]?.get;
 const customGptLocaleParam = (customGptLawAsOfOp?.parameters ?? []).find(
   (p) => p.name === "locale"
 );
@@ -727,7 +727,7 @@ assert(
     customGptLocaleParam?.required === false &&
     customGptLocaleParam?.schema?.type === "string" &&
     JSON.stringify(customGptLocaleParam?.schema?.enum) === JSON.stringify(["vi", "en"]),
-  "connectors/chatgpt/openapi-custom-gpt.json /laws/as-of GET must define optional locale query param (vi|en)"
+  "connectors/chatgpt/openapi-custom-gpt.json /as-of GET must define optional locale query param (vi|en)"
 );
 
 // 6. Validate docs/openapi-v1.yaml canonical structure
@@ -737,22 +737,26 @@ assert(
   "docs/openapi-v1.yaml must declare openapi: 3.1.0"
 );
 assert(
-  openapi.includes("url: https://law.dos.ai/v1"),
-  "docs/openapi-v1.yaml must declare server https://law.dos.ai/v1"
+  openapi.includes("url: https://api.dos.ai/v1/law"),
+  "docs/openapi-v1.yaml must declare server https://api.dos.ai/v1/law"
+);
+assert(
+  openapi.includes("url: https://beta-api.dos.ai/v1/law"),
+  "docs/openapi-v1.yaml must declare server https://beta-api.dos.ai/v1/law"
 );
 assert(
   openapi.includes("EvidencePack:") && openapi.includes("LawApiError:"),
   "docs/openapi-v1.yaml must define EvidencePack and LawApiError schemas"
 );
 const expectedPaths = [
-  "/laws/search:",
-  "/laws/article:",
-  "/laws/as-of:",
-  "/laws/effectiveness:",
-  "/laws/compare:",
-  "/laws/related:",
-  "/laws/recent-changes:",
-  "/laws/catalog:",
+  "/search:",
+  "/article:",
+  "/as-of:",
+  "/effectiveness:",
+  "/compare:",
+  "/related:",
+  "/recent-changes:",
+  "/catalog:",
   "/wiki/topics:",
   "/wiki/topics/{slug}:",
   "/citations/verify:",
@@ -768,10 +772,10 @@ for (const p of expectedPaths) {
 }
 
 const parsedOpenApi = parseSimpleYaml(openapi);
-const openApiCatalogOp = parsedOpenApi?.paths?.["/laws/catalog"]?.get;
+const openApiCatalogOp = parsedOpenApi?.paths?.["/catalog"]?.get;
 assert(
   openApiCatalogOp?.operationId === "browseCatalog",
-  "docs/openapi-v1.yaml /laws/catalog GET must have operationId browseCatalog"
+  "docs/openapi-v1.yaml /catalog GET must have operationId browseCatalog"
 );
 assert(
   JSON.stringify((openApiCatalogOp?.parameters ?? []).map((p) => p.name)) ===
@@ -779,16 +783,16 @@ assert(
     (openApiCatalogOp?.parameters ?? []).every(
       (p) => p.in === "query" && p.required === false
     ),
-  "docs/openapi-v1.yaml /laws/catalog GET must define all 11 optional query parameters"
+  "docs/openapi-v1.yaml /catalog GET must define all 11 optional query parameters"
 );
 for (const statusCode of ["200", "400", "401", "402", "429", "503"]) {
   assert(
     Boolean(openApiCatalogOp?.responses?.[statusCode]),
-    `docs/openapi-v1.yaml /laws/catalog GET missing response ${statusCode}`
+    `docs/openapi-v1.yaml /catalog GET missing response ${statusCode}`
   );
 }
 const oaSchemas = parsedOpenApi?.components?.schemas ?? {};
-const openApiLawAsOfOp = parsedOpenApi?.paths?.["/laws/as-of"]?.get;
+const openApiLawAsOfOp = parsedOpenApi?.paths?.["/as-of"]?.get;
 const openApiLawAsOfLocale = (openApiLawAsOfOp?.parameters ?? []).find(
   (p) => p.name === "locale"
 );
@@ -798,7 +802,7 @@ assert(
     openApiLawAsOfLocale?.required === false &&
     openApiLawAsOfLocale?.schema?.type === "string" &&
     JSON.stringify(openApiLawAsOfLocale?.schema?.enum) === JSON.stringify(["vi", "en"]),
-  "docs/openapi-v1.yaml /laws/as-of GET must define optional locale query param (vi|en)"
+  "docs/openapi-v1.yaml /as-of GET must define optional locale query param (vi|en)"
 );
 assert(
   Array.isArray(oaSchemas.LawErrorCode?.enum) &&
@@ -893,7 +897,7 @@ assert(
     oaCatalogProvinceParam?.schema?.type === "string" &&
     oaCatalogProvinceParam?.schema?.minLength === 1 &&
     oaCatalogProvinceParam?.schema?.maxLength === 120,
-  "docs/openapi-v1.yaml /laws/catalog GET scope/province parameter schemas mismatch"
+  "docs/openapi-v1.yaml /catalog GET scope/province parameter schemas mismatch"
 );
 for (const optCatalogField of [
   "jurisdiction_scope",
@@ -957,6 +961,13 @@ const FORBIDDEN_CODE_PATTERNS = [
 ];
 const CODE_DIRS = ["sdks/", "mcp/", "specs/", "examples/", "connectors/", "collections/"];
 const SECRET_SCAN_DIRS = ["sdks/", "mcp/", "specs/", "examples/", "docs/", "connectors/", "collections/", "site/"];
+const RETIRED_HOST_RE = /\blaw\.dos\.ai\b/i;
+const RETIRED_HOST_PREFIXES = ["sdks/", "mcp/configs/", "collections/", "examples/", "site/"];
+const RETIRED_HOST_FILES = new Set([
+  "mcp/tools.json",
+  "docs/openapi-v1.yaml",
+  "connectors/chatgpt/openapi-custom-gpt.json",
+]);
 
 // 6b. Validate site/ interactive tools & zero external CDNs/network calls
 const siteHtml = readFileSync(join(ROOT, "site/index.html"), "utf8");
@@ -1061,6 +1072,16 @@ function walk(dir) {
       assert(
         !/dos_sk_[A-Za-z0-9]{20,}/.test(content),
         `Secret hygiene violation in ${rel}: looks like a real dos_sk_ API key`
+      );
+    }
+    if (
+      RETIRED_HOST_FILES.has(rel) ||
+      RETIRED_HOST_PREFIXES.some((prefix) => rel.startsWith(prefix))
+    ) {
+      const content = readFileSync(full, "utf8");
+      assert(
+        !RETIRED_HOST_RE.test(content),
+        `Retired endpoint reference in ${rel}: replace law.dos.ai with api.dos.ai/v1/law, api.dos.ai/mcp/law, or luat.app/api-mcp`
       );
     }
   }

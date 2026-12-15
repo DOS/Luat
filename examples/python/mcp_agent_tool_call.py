@@ -14,7 +14,7 @@ def main() -> None:
 
     mcp = DosLawMcpClient(
         api_key=api_key,
-        endpoint=os.environ.get("DOS_LAW_MCP_URL", "https://law.dos.ai/mcp"),
+        endpoint=os.environ.get("DOS_LAW_MCP_URL", "https://api.dos.ai/mcp/law"),
     )
 
     server_info = mcp.initialize()

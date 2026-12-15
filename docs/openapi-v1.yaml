@@ -1,27 +1,29 @@
 # DOS Legal Public API v1 (OpenAPI 3.1.0)
 # Fully synchronized with packages/luat-contracts (DOS/DOS.AI#9826, c1e46f68),
-# apps/luat-api (DOS/DOS.AI#9860, PR #9987, 9f93ac97), and the commercial
-# law.dos.ai API Gateway proxy (services/api-gateway, DOS/DOS.AI PR #10013).
+# apps/luat-api (DOS/DOS.AI#9860, PR #9987, 9f93ac97), and the unified
+# api.dos.ai API Gateway proxy (services/api-gateway, DOS/DOS.AI#10567 / PR #10581).
 # Also synced with packages/luat-contracts (DOS/DOS.AI#10172, #10183, #10217, #10375, #10465).
-# Live gateways also expose GET /openapi.json with host-matched servers: [{ url: "/v1" }].
+# Live gateways also expose GET /v1/law/openapi.json with rewritten servers: [{ url: "/v1/law" }].
 openapi: 3.1.0
 info:
-  title: DOS Legal Core API (law.dos.ai / Luat.app)
+  title: DOS Legal Core API (api.dos.ai/v1/law / Luat.app)
   version: 1.0.0
   description: >-
     Canonical REST v1 & EvidencePack contract for Vietnamese bitemporal legal
-    intelligence (paired with Streamable HTTP MCP 2025-03-26 at /mcp).
+    intelligence (paired with Streamable HTTP MCP 2025-03-26 at https://api.dos.ai/mcp/law).
   license:
     name: Apache-2.0
     url: https://www.apache.org/licenses/LICENSE-2.0.html
 servers:
-  - url: https://law.dos.ai/v1
-    description: Production commercial API gateway
+  - url: https://api.dos.ai/v1/law
+    description: Production unified API gateway
+  - url: https://beta-api.dos.ai/v1/law
+    description: Beta unified API gateway
 security:
   - BearerAuth: []
 
 paths:
-  /laws/search:
+  /search:
     post:
       operationId: searchLaws
       summary: Hybrid bitemporal Vietnamese legal search
@@ -49,7 +51,7 @@ paths:
         "401":
           $ref: "#/components/responses/ApiError"
 
-  /laws/article:
+  /article:
     get:
       operationId: getArticle
       summary: Fetch exact clause/article by Canonical URI
@@ -76,7 +78,7 @@ paths:
         "404":
           $ref: "#/components/responses/ApiError"
 
-  /laws/as-of:
+  /as-of:
     get:
       operationId: getLawAsOf
       summary: Reconstruct point-in-time consolidated document view
@@ -108,7 +110,7 @@ paths:
               schema:
                 $ref: "#/components/schemas/GetLawAsOfResponse"
 
-  /laws/effectiveness:
+  /effectiveness:
     post:
       operationId: checkEffectiveness
       summary: Deterministic point-in-time legal effectiveness check
@@ -126,7 +128,7 @@ paths:
               schema:
                 $ref: "#/components/schemas/CheckEffectivenessResponse"
 
-  /laws/compare:
+  /compare:
     post:
       operationId: compareVersions
       summary: Structured clause-level diff between two legal dates
@@ -144,7 +146,7 @@ paths:
               schema:
                 $ref: "#/components/schemas/CompareVersionsResponse"
 
-  /laws/related:
+  /related:
     post:
       operationId: getRelatedLaws
       summary: Recursive PostgreSQL temporal knowledge graph traversal
@@ -162,7 +164,7 @@ paths:
               schema:
                 $ref: "#/components/schemas/GetRelatedLawsResponse"
 
-  /laws/recent-changes:
+  /recent-changes:
     post:
       operationId: getRecentChanges
       summary: List newly published, amended, repealed, or upcoming legal provisions
@@ -180,7 +182,7 @@ paths:
               schema:
                 $ref: "#/components/schemas/GetRecentChangesResponse"
 
-  /laws/catalog:
+  /catalog:
     get:
       operationId: browseCatalog
       summary: Browse and filter Vietnamese legal documents catalog with domain, doc_type, scope, and province facets
@@ -512,7 +514,7 @@ components:
       type: http
       scheme: bearer
       bearerFormat: dos_sk_... or DOS.Me SSO JWT
-      description: DOS.AI commercial API key (dos_sk_...) or org-verified DOS.Me SSO JWT issued at https://law.dos.ai
+      description: DOS.AI commercial API key (dos_sk_...) or org-verified DOS.Me SSO JWT for api.dos.ai (managed via https://luat.app/api-mcp)
 
   responses:
     ApiError:
@@ -612,7 +614,7 @@ components:
 
     SearchInScope:
       type: string
-      description: Target search field scope for POST /v1/laws/search and MCP search_laws (all, number, title, or content).
+      description: Target search field scope for POST /v1/law/search and MCP search_laws (all, number, title, or content).
       enum: [all, number, title, content]
 
     JurisdictionScope:
@@ -1177,7 +1179,7 @@ components:
 
     CatalogDocTypeInput:
       type: string
-      description: Canonical LegalDocType code or snake_case Vietnamese alias accepted by GET /v1/laws/catalog.
+      description: Canonical LegalDocType code or snake_case Vietnamese alias accepted by GET /v1/law/catalog.
       enum:
         - hp
         - bl

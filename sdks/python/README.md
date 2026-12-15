@@ -1,9 +1,9 @@
 # `dos-law` (Python)
 
-Thin, zero-runtime-dependency Python 3.11+ SDK (`Apache-2.0`) for **[law.dos.ai](https://law.dos.ai)**:
+Thin, zero-runtime-dependency Python 3.11+ SDK (`Apache-2.0`) for **DOS Legal Core API (`https://api.dos.ai/v1/law` / [Luat.app](https://luat.app))**:
 
-- `DosLawClient` / `AsyncDosLawClient` — Typed sync and async REST API v1 clients for all Vietnamese legal intelligence endpoints.
-- `DosLawMcpClient` / `AsyncDosLawMcpClient` — Streamable HTTP JSON-RPC 2.0 (`MCP 2025-03-26`) sync and async clients targeting `https://law.dos.ai/mcp`.
+- `DosLawClient` / `AsyncDosLawClient` — Typed sync and async REST API v1 clients for all Vietnamese legal intelligence endpoints (base URL `https://api.dos.ai/v1/law`).
+- `DosLawMcpClient` / `AsyncDosLawMcpClient` — Streamable HTTP JSON-RPC 2.0 (`MCP 2025-03-26`) sync and async clients targeting `https://api.dos.ai/mcp/law`.
 - `verify_webhook_signature` / `assert_valid_webhook_signature` — Constant-time HMAC-SHA256 webhook verification with ±5-minute replay protection.
 - Canonical ELI/AKN URI parsers & builders (`parse_canonical_uri`, `is_valid_canonical_uri`, `build_document_uri`, `build_node_uri`).
 
@@ -41,7 +41,7 @@ result = assert_valid_webhook_signature(
 ## AI Agent Tool Adapters & Automatic Retries
 
 - **Bounded automatic retries:** Read-only/idempotent REST and MCP calls automatically retry HTTP `429` (honoring `Retry-After` up to `retry_max_delay`) and `503` (exponential backoff, default `max_retries=2`). Mutating writes (`subscribe_changes`, `submit_feedback`, `create_annotation`) are never auto-retried.
-- **Zero-dependency framework adapters:** Export `to_openai_tools`, `to_anthropic_tools`, `to_gemini_tools`, and `execute_law_tool` synced 1:1 with the 11 canonical `law.dos.ai` tools:
+- **Zero-dependency framework adapters:** Export `to_openai_tools`, `to_anthropic_tools`, `to_gemini_tools`, and `execute_law_tool` synced 1:1 with the 11 canonical DOS Legal Core tools (`api.dos.ai/mcp/law`):
 
 ```python
 from dos_law import (
@@ -107,8 +107,8 @@ dos-law-check doctor --check-portal --json
 dos-law-check init claude-code
 dos-law-check init gemini-cli --write ~/.gemini/settings.json --force
 
-# Bridge stdio-only MCP clients to Streamable HTTP (https://law.dos.ai/mcp)
-DOS_API_KEY="dos_sk_..." dos-law-check mcp-proxy [--endpoint https://law.dos.ai/mcp] [--api-key-env DOS_API_KEY] [--timeout-ms 30000]
+# Bridge stdio-only MCP clients to Streamable HTTP (https://api.dos.ai/mcp/law)
+DOS_API_KEY="dos_sk_..." dos-law-check mcp-proxy [--endpoint https://api.dos.ai/mcp/law] [--api-key-env DOS_API_KEY] [--timeout-ms 30000]
 
 # Check REST OpenAPI discovery + authenticated search
 dos-law-check rest-check --query "hóa đơn điện tử" --json

@@ -48,6 +48,8 @@ export interface DosLawClientOptions {
   fetch?: typeof globalThis.fetch;
 }
 
+export const DEFAULT_BASE_URL = "https://api.dos.ai/v1/law";
+
 const DEFAULT_MAX_RETRIES = 2;
 const MAX_ALLOWED_RETRIES = 5;
 const DEFAULT_RETRY_BASE_DELAY_MS = 250;
@@ -215,7 +217,7 @@ export class DosLawClient {
     validateRetryConfig(maxRetries, retryBaseDelayMs, retryMaxDelayMs);
 
     this.apiKey = options.apiKey;
-    this.baseUrl = (options.baseUrl ?? "https://law.dos.ai").replace(/\/+$/, "");
+    this.baseUrl = (options.baseUrl ?? DEFAULT_BASE_URL).trim().replace(/\/+$/, "");
     this.timeoutMs = options.timeoutMs ?? 30_000;
     this.maxRetries = maxRetries;
     this.retryBaseDelayMs = retryBaseDelayMs;
@@ -337,14 +339,14 @@ export class DosLawClient {
 
   async searchLaws(params: SearchLawsParams): Promise<EvidencePack> {
     const payload = buildSearchLawsPayload(params);
-    return this.request<EvidencePack>("POST", "/v1/laws/search", {
+    return this.request<EvidencePack>("POST", "/search", {
       body: payload,
       retryable: true,
     });
   }
 
   async getArticle(params: GetArticleParams): Promise<GetArticleResponse> {
-    return this.request<GetArticleResponse>("GET", "/v1/laws/article", {
+    return this.request<GetArticleResponse>("GET", "/article", {
       query: {
         node_uri: params.node_uri,
         as_of_date: params.as_of_date,
@@ -354,7 +356,7 @@ export class DosLawClient {
   }
 
   async getLawAsOf(params: GetLawAsOfParams): Promise<LawAsOfResponse> {
-    return this.request<LawAsOfResponse>("GET", "/v1/laws/as-of", {
+    return this.request<LawAsOfResponse>("GET", "/as-of", {
       query: {
         doc_uri: params.doc_uri,
         as_of_date: params.as_of_date,
@@ -369,7 +371,7 @@ export class DosLawClient {
   ): Promise<CheckEffectivenessResponse> {
     return this.request<CheckEffectivenessResponse>(
       "POST",
-      "/v1/laws/effectiveness",
+      "/effectiveness",
       { body: params, retryable: true }
     );
   }
@@ -377,7 +379,7 @@ export class DosLawClient {
   async compareVersions(
     params: CompareVersionsParams
   ): Promise<CompareVersionsResponse> {
-    return this.request<CompareVersionsResponse>("POST", "/v1/laws/compare", {
+    return this.request<CompareVersionsResponse>("POST", "/compare", {
       body: params,
       retryable: true,
     });
@@ -386,7 +388,7 @@ export class DosLawClient {
   async getRelatedLaws(
     params: GetRelatedLawsParams
   ): Promise<GetRelatedLawsResponse> {
-    return this.request<GetRelatedLawsResponse>("POST", "/v1/laws/related", {
+    return this.request<GetRelatedLawsResponse>("POST", "/related", {
       body: params,
       retryable: true,
     });
@@ -397,7 +399,7 @@ export class DosLawClient {
   ): Promise<GetRecentChangesResponse> {
     return this.request<GetRecentChangesResponse>(
       "POST",
-      "/v1/laws/recent-changes",
+      "/recent-changes",
       { body: params, retryable: true }
     );
   }
@@ -432,14 +434,14 @@ export class DosLawClient {
         }
       }
     }
-    return this.request<BrowseCatalogOutput>("GET", "/v1/laws/catalog", {
+    return this.request<BrowseCatalogOutput>("GET", "/catalog", {
       query,
       retryable: true,
     });
   }
 
   async getWikiTopic(params: GetWikiTopicParams): Promise<GetWikiTopicResponse> {
-    return this.request<GetWikiTopicResponse>("POST", "/v1/wiki/topics", {
+    return this.request<GetWikiTopicResponse>("POST", "/wiki/topics", {
       body: params,
       retryable: true,
     });
@@ -451,7 +453,7 @@ export class DosLawClient {
   ): Promise<GetWikiTopicResponse> {
     return this.request<GetWikiTopicResponse>(
       "GET",
-      `/v1/wiki/topics/${encodeURIComponent(slug)}`,
+      `/wiki/topics/${encodeURIComponent(slug)}`,
       { query: { include_stale: options?.include_stale }, retryable: true }
     );
   }
@@ -459,7 +461,7 @@ export class DosLawClient {
   async verifyCitation(
     params: VerifyCitationParams
   ): Promise<VerifyCitationResponse> {
-    return this.request<VerifyCitationResponse>("POST", "/v1/citations/verify", {
+    return this.request<VerifyCitationResponse>("POST", "/citations/verify", {
       body: params,
       retryable: true,
     });
@@ -475,7 +477,7 @@ export class DosLawClient {
     }
     return this.request<CheckObligationsResponse>(
       "POST",
-      "/v1/compliance/obligations",
+      "/compliance/obligations",
       { body: params, retryable: true }
     );
   }
@@ -494,7 +496,7 @@ export class DosLawClient {
     };
     return this.request<SubscribeChangesResponse>(
       "POST",
-      "/v1/watch/subscriptions",
+      "/watch/subscriptions",
       { body: payload, retryable: false }
     );
   }
@@ -502,7 +504,7 @@ export class DosLawClient {
   async listWatchSubscriptions(): Promise<ListWatchSubscriptionsResponse> {
     return this.request<ListWatchSubscriptionsResponse>(
       "GET",
-      "/v1/watch/subscriptions",
+      "/watch/subscriptions",
       { retryable: true }
     );
   }
@@ -512,7 +514,7 @@ export class DosLawClient {
   ): Promise<DeleteWatchSubscriptionResponse> {
     return this.request<DeleteWatchSubscriptionResponse>(
       "DELETE",
-      `/v1/watch/subscriptions/${encodeURIComponent(subscriptionId)}`,
+      `/watch/subscriptions/${encodeURIComponent(subscriptionId)}`,
       { retryable: true }
     );
   }
@@ -520,14 +522,14 @@ export class DosLawClient {
   async submitFeedback(
     params: FeedbackSubmissionParams
   ): Promise<FeedbackSubmissionReceipt> {
-    return this.request<FeedbackSubmissionReceipt>("POST", "/v1/feedback", {
+    return this.request<FeedbackSubmissionReceipt>("POST", "/feedback", {
       body: params,
       retryable: false,
     });
   }
 
   async listAnnotations(): Promise<TenantAnnotation[]> {
-    return this.request<TenantAnnotation[]>("GET", "/v1/annotations", {
+    return this.request<TenantAnnotation[]>("GET", "/annotations", {
       retryable: true,
     });
   }
@@ -535,7 +537,7 @@ export class DosLawClient {
   async createAnnotation(
     params: CreateAnnotationParams
   ): Promise<TenantAnnotation> {
-    return this.request<TenantAnnotation>("POST", "/v1/annotations", {
+    return this.request<TenantAnnotation>("POST", "/annotations", {
       body: params,
       retryable: false,
     });
@@ -546,7 +548,7 @@ export class DosLawClient {
   ): Promise<DeleteAnnotationResponse> {
     return this.request<DeleteAnnotationResponse>(
       "DELETE",
-      `/v1/annotations/${encodeURIComponent(annotationId)}`,
+      `/annotations/${encodeURIComponent(annotationId)}`,
       { retryable: true }
     );
   }

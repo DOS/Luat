@@ -238,7 +238,7 @@ describe("dos-law-check CLI", () => {
       { DOS_API_KEY: "dos_sk_mock_cli_key" },
       { fetch: mockFetch }
     );
-    const code = await runCli(["mcp-check", "--endpoint", "https://law.dos.ai/mcp"], cap.io);
+    const code = await runCli(["mcp-check", "--endpoint", "https://api.dos.ai/mcp/law"], cap.io);
     assert.equal(code, 0);
     const out = JSON.parse(cap.out[0]!) as Record<string, unknown>;
     assert.equal(out["ok"], true);
@@ -265,7 +265,7 @@ describe("dos-law-check CLI", () => {
     const openApiPayload = {
       openapi: "3.1.0",
       info: { title: "DOS Legal Core API", version: "1.0.0" },
-      paths: { "/laws/search": {}, "/feedback": {} },
+      paths: { "/search": {}, "/feedback": {} },
     };
 
     const mockOkFetch: typeof globalThis.fetch = async (url) => {
@@ -291,7 +291,7 @@ describe("dos-law-check CLI", () => {
     // Without API key: verifies OpenAPI and skips authenticated search cleanly
     const anonCap = createCaptureIo({}, { fetch: mockOkFetch });
     assert.equal(
-      await runCli(["rest-check", "--base-url", "https://law.dos.ai"], anonCap.io),
+      await runCli(["rest-check", "--base-url", "https://api.dos.ai/v1/law"], anonCap.io),
       0
     );
     const anonOut = JSON.parse(anonCap.out[0]!) as Record<string, unknown>;
@@ -306,7 +306,7 @@ describe("dos-law-check CLI", () => {
       { fetch: mockOkFetch }
     );
     assert.equal(
-      await runCli(["rest-check", "--base-url", "https://law.dos.ai"], authCap.io),
+      await runCli(["rest-check", "--base-url", "https://api.dos.ai/v1/law"], authCap.io),
       0
     );
     const authOut = JSON.parse(authCap.out[0]!) as Record<string, unknown>;
@@ -349,7 +349,7 @@ describe("dos-law-check CLI", () => {
       { fetch: mock429Fetch }
     );
     assert.equal(
-      await runCli(["rest-check", "--base-url", "https://law.dos.ai"], rateCap.io),
+      await runCli(["rest-check", "--base-url", "https://api.dos.ai/v1/law"], rateCap.io),
       1
     );
     const rateOut = JSON.parse(rateCap.out[0]!) as {
@@ -488,7 +488,7 @@ describe("dos-law-check CLI", () => {
       assert.equal(mergedGemini["theme"], "Default");
       const geminiServers = mergedGemini["mcpServers"] as Record<string, Record<string, unknown>>;
       assert.deepEqual(geminiServers["github"], { command: "npx", args: ["-y", "example"] });
-      assert.equal(geminiServers["dos-law"]?.["httpUrl"], "https://law.dos.ai/mcp");
+      assert.equal(geminiServers["dos-law"]?.["httpUrl"], "https://api.dos.ai/mcp/law");
 
       // 4. Merges VS Code servers + inputs without clobbering or duplicating dos_api_key
       const vscodePath = join(dir, "vscode-mcp.json");
@@ -523,7 +523,7 @@ describe("dos-law-check CLI", () => {
         ["other_secret", "dos_api_key"]
       );
       assert.deepEqual(mergedVscode.servers["playwright"], { command: "npx" });
-      assert.equal(mergedVscode.servers["dos-law"]?.["url"], "https://law.dos.ai/mcp");
+      assert.equal(mergedVscode.servers["dos-law"]?.["url"], "https://api.dos.ai/mcp/law");
 
       // 5. Merges DOSClaw nested mcp.servers without clobbering sibling fields or servers
       const dosclawPath = join(dir, "dosclaw.json");
@@ -556,7 +556,7 @@ describe("dos-law-check CLI", () => {
       assert.deepEqual(mergedDosclaw.mcp.servers["internal"], {
         url: "https://internal.example/mcp",
       });
-      assert.equal(mergedDosclaw.mcp.servers["dos-law"]?.["url"], "https://law.dos.ai/mcp");
+      assert.equal(mergedDosclaw.mcp.servers["dos-law"]?.["url"], "https://api.dos.ai/mcp/law");
 
       // 6. TOML (codex-cli) refuses existing file without --force, overwrites with --force
       const tomlPath = join(dir, "config.toml");

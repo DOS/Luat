@@ -6,7 +6,7 @@ to `agents.FunctionTool` when `openai-agents` is installed).
 
 Supports both:
 - `--offline`: self-contained loopback mock HTTP demo (zero external deps, no API key)
-- live mode: `DOS_API_KEY="dos_sk_..."` against `https://law.dos.ai`
+- live mode: `DOS_API_KEY="dos_sk_..."` against `https://api.dos.ai/v1/law`
 """
 
 from __future__ import annotations
@@ -24,7 +24,7 @@ from typing import Any
 
 from dos_law import AsyncDosLawClient, async_execute_law_tool, to_openai_tools
 
-DEFAULT_DOS_LAW_BASE_URL = "https://law.dos.ai"
+DEFAULT_DOS_LAW_BASE_URL = "https://api.dos.ai/v1/law"
 OFFLINE_DEMO_API_KEY = "dos_sk_offline_demo"
 
 
@@ -248,7 +248,7 @@ def _start_offline_mock_server() -> ThreadingHTTPServer:
             raw = self.rfile.read(length).decode("utf-8") if length > 0 else "{}"
             body = json.loads(raw)
 
-            if self.path == "/v1/laws/search":
+            if self.path == "/search":
                 self._send_json(
                     200,
                     {
@@ -274,7 +274,7 @@ def _start_offline_mock_server() -> ThreadingHTTPServer:
                 )
                 return
 
-            if self.path == "/v1/laws/effectiveness":
+            if self.path == "/effectiveness":
                 self._send_json(
                     200,
                     {
@@ -288,7 +288,7 @@ def _start_offline_mock_server() -> ThreadingHTTPServer:
                 )
                 return
 
-            if self.path == "/v1/citations/verify":
+            if self.path == "/citations/verify":
                 self._send_json(
                     200,
                     {
@@ -362,7 +362,7 @@ def main(argv: list[str] | None = None) -> int:
             if not api_key:
                 print(
                     "Missing required environment variable: DOS_API_KEY.\n"
-                    "Run against https://law.dos.ai:\n"
+                    "Run against https://api.dos.ai/v1/law:\n"
                     '  DOS_API_KEY="dos_sk_..." PYTHONPATH=sdks/python/src '
                     "python3 examples/python/integration_openai_agents.py\n"
                     "Or run the self-contained offline loopback demo (no API key needed):\n"

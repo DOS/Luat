@@ -332,9 +332,22 @@ function toTitleCase(value) {
     .trim();
 }
 
+const CORE_LAW_PATHS = new Set([
+  "/catalog",
+  "/search",
+  "/article",
+  "/as-of",
+  "/effectiveness",
+  "/compare",
+  "/related",
+  "/recent-changes",
+]);
+
 function inferDomainGroup(routePath) {
   if (routePath === "/openapi.json") return "discovery";
-  if (routePath.startsWith("/laws/")) return "laws-bitemporal";
+  if (CORE_LAW_PATHS.has(routePath) || routePath.startsWith("/laws/")) {
+    return "laws-bitemporal";
+  }
   if (routePath.startsWith("/wiki/") || routePath.startsWith("/citations/")) {
     return "citations-wiki";
   }
@@ -408,15 +421,14 @@ function buildDescription(op) {
 function loadNormalizedOperations(repoRoot) {
   const openApiRaw = readFileSync(join(repoRoot, "docs/openapi-v1.yaml"), "utf8");
   const openApi = parseSimpleYaml(openApiRaw);
-  const serverUrl = openApi?.servers?.[0]?.url ?? "https://law.dos.ai/v1";
-  const parsedServer = new URL(serverUrl);
-  const defaultBaseUrl = parsedServer.origin;
-  const v1Prefix = parsedServer.pathname.replace(/\/+$/, "");
+  const serverUrl = openApi?.servers?.[0]?.url ?? "https://api.dos.ai/v1/law";
+  const defaultBaseUrl = serverUrl.replace(/\/+$/, "");
+  const v1Prefix = "";
   const schemas = openApi?.components?.schemas ?? {};
 
   const operations = [];
 
-  // 1. Gateway OpenAPI discovery route (documented in docs/openapi-v1.yaml line 6)
+  // 1. Gateway OpenAPI discovery route (documented in docs/openapi-v1.yaml)
   const discoveryMeta = OPERATION_METADATA.getOpenApiSpec;
   operations.push({
     operationId: "getOpenApiSpec",
@@ -431,7 +443,7 @@ function loadNormalizedOperations(repoRoot) {
     auth: "none",
     summary: "Fetch live host-matched OpenAPI 3.1.0 specification",
     description:
-      "Public discovery endpoint exposed by the commercial law.dos.ai gateway with host-matched servers.",
+      "Public discovery endpoint exposed by the unified api.dos.ai/v1/law gateway with host-matched servers.",
     pathParams: [],
     queryParams: [],
     body: null,
@@ -625,8 +637,8 @@ function buildPostmanCollection({ openApi, defaultBaseUrl, operations }) {
   const collection = {
     info: {
       _postman_id: deterministicUuid("postman:law-dos-ai-v1"),
-      name: openApi.info?.title ?? "DOS Legal Core API (law.dos.ai / Luat.app)",
-      description: `${openApi.info?.description ?? ""}\n\nOpenAPI ${openApi.openapi} (API v${openApi.info?.version ?? "1.0.0"}). Set the collection variable \`api_key\` (Current value) to your dos_sk_... key before calling /v1/* endpoints.`,
+      name: openApi.info?.title ?? "DOS Legal Core API (api.dos.ai/v1/law / Luat.app)",
+      description: `${openApi.info?.description ?? ""}\n\nOpenAPI ${openApi.openapi} (API v${openApi.info?.version ?? "1.0.0"}). Set the collection variable \`api_key\` (Current value) to your dos_sk_... key before calling /v1/law/* endpoints.`,
       schema: "https://schema.getpostman.com/json/collection/v2.1.0/collection.json",
     },
     auth: {
@@ -671,7 +683,7 @@ function buildInsomniaExport({ openApi, defaultBaseUrl, operations }) {
       parentId: null,
       modified: INSOMNIA_FIXED_TIMESTAMP_MS,
       created: INSOMNIA_FIXED_TIMESTAMP_MS,
-      name: openApi.info?.title ?? "DOS Legal Core API (law.dos.ai / Luat.app)",
+      name: openApi.info?.title ?? "DOS Legal Core API (api.dos.ai/v1/law / Luat.app)",
       description: `${openApi.info?.description ?? ""} (OpenAPI ${openApi.openapi}, v${openApi.info?.version ?? "1.0.0"})`,
       scope: "collection",
       _type: "workspace",
@@ -876,7 +888,7 @@ function buildBrunoFiles({ openApi, defaultBaseUrl, operations }) {
   files[`${BRUNO_ROOT_REL}/bruno.json`] = `${JSON.stringify(
     {
       version: "1",
-      name: openApi.info?.title ?? "DOS Legal Core API (law.dos.ai)",
+      name: openApi.info?.title ?? "DOS Legal Core API (api.dos.ai/v1/law / Luat.app)",
       type: "collection",
       ignore: ["node_modules", ".git"],
     },
@@ -1029,8 +1041,8 @@ export function verifyCollections({ repoRoot = REPO_ROOT } = {}) {
     errors.push(`${POSTMAN_REL_PATH} must define collection-level bearer auth`);
   }
   const postmanVars = Object.fromEntries((postman.variable ?? []).map((v) => [v.key, v.value]));
-  if (postmanVars.base_url !== "https://law.dos.ai" || postmanVars.api_key !== "") {
-    errors.push(`${POSTMAN_REL_PATH} must define base_url="https://law.dos.ai" and empty api_key placeholder`);
+  if (postmanVars.base_url !== "https://api.dos.ai/v1/law" || postmanVars.api_key !== "") {
+    errors.push(`${POSTMAN_REL_PATH} must define base_url="https://api.dos.ai/v1/law" and empty api_key placeholder`);
   }
   const postmanRequests = (postman.item ?? []).flatMap((folder) => folder.item ?? []);
   if ((postman.item ?? []).length !== DOMAIN_GROUPS.length) {
@@ -1052,10 +1064,10 @@ export function verifyCollections({ repoRoot = REPO_ROOT } = {}) {
   }
   const insomniaEnv = (insomnia.resources ?? []).find((r) => r._type === "environment");
   if (
-    insomniaEnv?.data?.base_url !== "https://law.dos.ai" ||
+    insomniaEnv?.data?.base_url !== "https://api.dos.ai/v1/law" ||
     insomniaEnv?.data?.api_key !== ""
   ) {
-    errors.push(`${INSOMNIA_REL_PATH} Base Environment must define base_url="https://law.dos.ai" and empty api_key`);
+    errors.push(`${INSOMNIA_REL_PATH} Base Environment must define base_url="https://api.dos.ai/v1/law" and empty api_key`);
   }
   const insomniaGroups = (insomnia.resources ?? []).filter((r) => r._type === "request_group");
   if (insomniaGroups.length !== DOMAIN_GROUPS.length) {
@@ -1075,7 +1087,7 @@ export function verifyCollections({ repoRoot = REPO_ROOT } = {}) {
       (r) => r.authentication?.type !== "bearer" || r.authentication?.token !== "{{ _.api_key }}"
     )
   ) {
-    errors.push(`${INSOMNIA_REL_PATH} all /v1/* requests must use bearer {{ _.api_key }}`);
+    errors.push(`${INSOMNIA_REL_PATH} all /v1/law/* requests must use bearer {{ _.api_key }}`);
   }
 
   // Structural checks on Bruno
@@ -1084,7 +1096,7 @@ export function verifyCollections({ repoRoot = REPO_ROOT } = {}) {
     errors.push(`${BRUNO_ROOT_REL}/bruno.json must declare version "1" and type "collection"`);
   }
   const brunoEnv = files[`${BRUNO_ROOT_REL}/environments/production.bru`] ?? "";
-  if (!brunoEnv.includes("base_url: https://law.dos.ai") || !brunoEnv.includes("api_key")) {
+  if (!brunoEnv.includes("base_url: https://api.dos.ai/v1/law") || !brunoEnv.includes("api_key")) {
     errors.push(`${BRUNO_ROOT_REL}/environments/production.bru missing base_url or api_key`);
   }
   const brunoOpenApi = files[`${BRUNO_ROOT_REL}/discovery/get-openapi-spec.bru`] ?? "";

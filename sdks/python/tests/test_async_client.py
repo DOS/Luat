@@ -8,6 +8,9 @@ import urllib.parse
 from typing import Any, Mapping, get_args
 
 from dos_law import (
+    DEFAULT_BASE_URL,
+    DEFAULT_MCP_ENDPOINT,
+    DEFAULT_MCP_URL,
     MCP_PROTOCOL_VERSION,
     AsyncDosLawClient,
     AsyncDosLawMcpClient,
@@ -115,7 +118,7 @@ class AsyncDosLawClientTests(unittest.IsolatedAsyncioTestCase):
                 async_sleep=asyncio.sleep,
             )
 
-    async def test_maps_all_17_canonical_rest_v1_routes_and_openapi(self) -> None:
+    async def test_maps_all_17_canonical_rest_routes_and_openapi(self) -> None:
         calls: list[tuple[str, str]] = []
 
         def transport(
@@ -129,7 +132,7 @@ class AsyncDosLawClientTests(unittest.IsolatedAsyncioTestCase):
             calls.append((method, parsed.path))
             payload: Any = (
                 []
-                if method == "GET" and parsed.path == "/v1/annotations"
+                if method == "GET" and parsed.path == "/v1/law/annotations"
                 else {"ok": True, "subscriptions": [], "deleted": True}
             )
             return HttpResponse(
@@ -197,28 +200,28 @@ class AsyncDosLawClientTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(
             calls,
             [
-                ("POST", "/v1/laws/search"),
-                ("GET", "/v1/laws/article"),
-                ("GET", "/v1/laws/as-of"),
-                ("POST", "/v1/laws/effectiveness"),
-                ("POST", "/v1/laws/compare"),
-                ("POST", "/v1/laws/related"),
-                ("POST", "/v1/laws/recent-changes"),
-                ("POST", "/v1/wiki/topics"),
-                ("GET", "/v1/wiki/topics/hoa-don-dien-tu"),
-                ("POST", "/v1/citations/verify"),
-                ("POST", "/v1/compliance/obligations"),
-                ("POST", "/v1/compliance/obligations"),
-                ("GET", "/v1/watch/subscriptions"),
+                ("POST", "/v1/law/search"),
+                ("GET", "/v1/law/article"),
+                ("GET", "/v1/law/as-of"),
+                ("POST", "/v1/law/effectiveness"),
+                ("POST", "/v1/law/compare"),
+                ("POST", "/v1/law/related"),
+                ("POST", "/v1/law/recent-changes"),
+                ("POST", "/v1/law/wiki/topics"),
+                ("GET", "/v1/law/wiki/topics/hoa-don-dien-tu"),
+                ("POST", "/v1/law/citations/verify"),
+                ("POST", "/v1/law/compliance/obligations"),
+                ("POST", "/v1/law/compliance/obligations"),
+                ("GET", "/v1/law/watch/subscriptions"),
                 (
                     "DELETE",
-                    "/v1/watch/subscriptions/01950000-0000-7000-8000-000000000010",
+                    "/v1/law/watch/subscriptions/01950000-0000-7000-8000-000000000010",
                 ),
-                ("POST", "/v1/feedback"),
-                ("GET", "/v1/annotations"),
-                ("POST", "/v1/annotations"),
-                ("DELETE", "/v1/annotations/01950000-0000-7000-8000-000000000020"),
-                ("GET", "/openapi.json"),
+                ("POST", "/v1/law/feedback"),
+                ("GET", "/v1/law/annotations"),
+                ("POST", "/v1/law/annotations"),
+                ("DELETE", "/v1/law/annotations/01950000-0000-7000-8000-000000000020"),
+                ("GET", "/v1/law/openapi.json"),
             ],
         )
 
@@ -515,9 +518,9 @@ class AsyncDosLawClientTests(unittest.IsolatedAsyncioTestCase):
                 client.get_openapi_spec(),
                 ticker(),
             )
-        self.assertEqual(r1["path"], "/v1/laws/search")
-        self.assertEqual(r2["path"], "/v1/laws/article")
-        self.assertEqual(r3["path"], "/openapi.json")
+        self.assertEqual(r1["path"], "/v1/law/search")
+        self.assertEqual(r2["path"], "/v1/law/article")
+        self.assertEqual(r3["path"], "/v1/law/openapi.json")
         self.assertEqual(ticks, 3)
 
     async def test_browse_catalog_no_args_filters_url_encoding_and_enriched_evidence(
@@ -578,7 +581,7 @@ class AsyncDosLawClientTests(unittest.IsolatedAsyncioTestCase):
         ) -> HttpResponse:
             captured_urls.append(url)
             parsed = urllib.parse.urlparse(url)
-            if parsed.path == "/v1/laws/search":
+            if parsed.path == "/v1/law/search":
                 highlight: ExcerptHighlight = {"start": 3, "end": 15}
                 item: EvidenceItem = {
                     "node_uri": "vn/nd/2020/123-nd-cp/art-10/cl-2",
@@ -621,7 +624,7 @@ class AsyncDosLawClientTests(unittest.IsolatedAsyncioTestCase):
 
         async with AsyncDosLawClient("dos_sk_async", transport=transport) as client:
             no_args = await client.browse_catalog()
-            self.assertEqual(captured_urls[0], "https://law.dos.ai/v1/laws/catalog")
+            self.assertEqual(captured_urls[0], "https://api.dos.ai/v1/law/catalog")
             self.assertIsNone(no_args["items"][1]["official_url"])
 
             params: BrowseCatalogInput = {
@@ -639,7 +642,7 @@ class AsyncDosLawClientTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(filtered_out["facets"]["total_documents"], 2)
 
             parsed = urllib.parse.urlparse(captured_urls[1])
-            self.assertEqual(parsed.path, "/v1/laws/catalog")
+            self.assertEqual(parsed.path, "/v1/law/catalog")
             self.assertIn("%26", parsed.query)
             self.assertEqual(
                 urllib.parse.parse_qs(parsed.query),
@@ -865,7 +868,7 @@ class AsyncDosLawClientTests(unittest.IsolatedAsyncioTestCase):
             parsed = urllib.parse.urlparse(url)
             parsed_body = json.loads(body.decode("utf-8")) if body else None
             captured.append((method, url, parsed_body))
-            if parsed.path == "/v1/laws/search":
+            if parsed.path == "/v1/law/search":
                 pack: EvidencePack = {
                     "query_as_of_date": "2026-12-13",
                     "answer_mode": "knowledge",
@@ -1675,6 +1678,73 @@ class AsyncExecuteLawToolTests(unittest.IsolatedAsyncioTestCase):
             },
         )
         self.assertEqual(captured_bodies[1], {"query": "thuế"})
+
+    async def test_unified_defaults_and_trailing_slash_base_url(self) -> None:
+        self.assertEqual(DEFAULT_BASE_URL, "https://api.dos.ai/v1/law")
+        self.assertEqual(DEFAULT_MCP_URL, "https://api.dos.ai/mcp/law")
+        self.assertEqual(DEFAULT_MCP_ENDPOINT, "https://api.dos.ai/mcp/law")
+
+        seen_rest_urls: list[str] = []
+        seen_mcp_urls: list[str] = []
+
+        def rest_transport(
+            method: str,
+            url: str,
+            headers: Mapping[str, str],
+            body: bytes | None,
+            timeout: float,
+        ) -> HttpResponse:
+            seen_rest_urls.append(url)
+            return HttpResponse(
+                status=200,
+                headers={"content-type": "application/json"},
+                body=json.dumps({"ok": True}).encode("utf-8"),
+            )
+
+        def mcp_transport(
+            method: str,
+            url: str,
+            headers: Mapping[str, str],
+            body: bytes | None,
+            timeout: float,
+        ) -> HttpResponse:
+            seen_mcp_urls.append(url)
+            payload = json.loads((body or b"{}").decode("utf-8"))
+            return HttpResponse(
+                status=200,
+                headers={"content-type": "application/json"},
+                body=json.dumps(
+                    {"jsonrpc": "2.0", "id": payload.get("id"), "result": {}}
+                ).encode("utf-8"),
+            )
+
+        async with AsyncDosLawClient(
+            "dos_sk_async",
+            base_url="https://api.dos.ai/v1/law/",
+            transport=rest_transport,
+        ) as prod:
+            await prod.search_laws(query="thuế")
+            await prod.get_openapi_spec()
+
+        async with AsyncDosLawClient(
+            "dos_sk_async",
+            base_url="https://beta-api.dos.ai/v1/law///",
+            transport=rest_transport,
+        ) as beta:
+            await beta.browse_catalog(domain="tax")
+
+        async with AsyncDosLawMcpClient("dos_sk_mcp", transport=mcp_transport) as mcp:
+            await mcp.ping()
+
+        self.assertEqual(
+            seen_rest_urls,
+            [
+                "https://api.dos.ai/v1/law/search",
+                "https://api.dos.ai/v1/law/openapi.json",
+                "https://beta-api.dos.ai/v1/law/catalog?domain=tax",
+            ],
+        )
+        self.assertEqual(seen_mcp_urls, ["https://api.dos.ai/mcp/law"])
 
     async def test_loopback_default_transport_rest_and_mcp(self) -> None:
         class Handler(http.server.BaseHTTPRequestHandler):

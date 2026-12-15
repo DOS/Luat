@@ -30,10 +30,10 @@
       themeToggleAria: "Chuyển giao diện sáng hoặc tối",
       heroTitle: "Hạ tầng Trí tuệ Pháp lý Việt Nam cho Con người & AI Agents",
       heroLead:
-        "Tài liệu tương tác song ngữ cho hệ sinh thái mở DOS/Luat: kết nối trực tiếp máy chủ Remote MCP tại law.dos.ai/mcp, tra cứu 11 công cụ MCP 2025-03-26, 19 thao tác REST v1 và cấu hình sẵn cho Claude, ChatGPT, Gemini, Codex, VS Code, Cursor.",
+        "Tài liệu tương tác song ngữ cho hệ sinh thái mở DOS/Luat: kết nối trực tiếp máy chủ Remote MCP tại api.dos.ai/mcp/law, tra cứu 11 công cụ MCP 2025-03-26, 19 thao tác REST v1 và cấu hình sẵn cho Claude, ChatGPT, Gemini, Codex, VS Code, Cursor.",
       ctaLuatApp: "Tra cứu miễn phí trên Luat.app ↗",
       ctaBetaLuat: "Thử nghiệm beta.luat.app ↗",
-      ctaLawDosAi: "Cổng API & MCP law.dos.ai ↗",
+      ctaApiPortal: "Cổng API & MCP luat.app ↗",
       ctaOpenApi: "Tải OpenAPI v1 (.yaml)",
       ctaCustomGpt: "Tải Custom GPT OpenAPI (.json)",
       statMcpLabel: "Công cụ MCP (9 Miễn phí · 2 Trả phí)",
@@ -48,15 +48,15 @@
       trackWebDesc:
         "Người dùng phổ thông trên Claude.ai (Web/Mobile) và ChatGPT Connectors kết nối thẳng tới máy chủ Remote MCP được vận hành sẵn. Không cần clone repository hay cài đặt Node/Python cục bộ.",
       trackWebOAuth:
-        "Đăng nhập 1 chạm DOS.Me OAuth 2.1: Luồng OAuth 2.1 được quản lý hoàn toàn phía server trên https://law.dos.ai (hỗ trợ cả Bearer token dos_sk_... khi cấu hình thủ công).",
+        "Đăng nhập 1 chạm DOS.Me OAuth 2.1: Luồng OAuth 2.1 được quản lý hoàn toàn phía server qua DOS.Me / https://luat.app/api-mcp (hỗ trợ cả Bearer token dos_sk_... khi cấu hình thủ công).",
       copyUrlBtn: "Sao chép URL",
-      copyRemoteUrlAria: "Sao chép URL Remote MCP https://law.dos.ai/mcp",
+      copyRemoteUrlAria: "Sao chép URL Remote MCP https://api.dos.ai/mcp/law",
       claudeWebCardTitle: "Claude.ai (Web & Mobile)",
       claudeWebCardDesc:
-        "Mở Settings → Connectors → Add custom connector → dán https://law.dos.ai/mcp và xác thực bằng 1 chạm DOS.Me OAuth 2.1 hoặc API key dos_sk_....",
+        "Mở Settings → Connectors → Add custom connector → dán https://api.dos.ai/mcp/law và xác thực bằng 1 chạm DOS.Me OAuth 2.1 hoặc API key dos_sk_....",
       chatgptConnCardTitle: "ChatGPT Connectors / Developer Mode",
       chatgptConnCardDesc:
-        "Thêm Remote MCP Server với URL https://law.dos.ai/mcp (giao thức Streamable HTTP MCP 2025-03-26) và đăng nhập qua DOS.Me OAuth 2.1 phía server.",
+        "Thêm Remote MCP Server với URL https://api.dos.ai/mcp/law (giao thức Streamable HTTP MCP 2025-03-26) và đăng nhập qua DOS.Me OAuth 2.1 phía server.",
       trackLocalTitle: "Hướng B — Cấu hình CLI & IDE cục bộ (8 mẫu trực tiếp từ mcp/configs/*)",
       badgeLocalConfig: "8 cấu hình chuẩn",
       trackLocalDesc:
@@ -78,10 +78,10 @@
       filterPaidMcp: "◆ Trả phí / Tenant (2)",
       restTitle: "3. Trình khám phá REST API v1 (OpenAPI 3.1.0)",
       restLead:
-        "Đọc trực tiếp từ docs/openapi-v1.yaml với máy chủ gốc https://law.dos.ai/v1. Bao gồm 11 tuyến tra cứu miễn phí và 8 tuyến tuân thủ, webhook & ghi chú theo tenant.",
+        "Đọc trực tiếp từ docs/openapi-v1.yaml với máy chủ gốc https://api.dos.ai/v1/law. Bao gồm 11 tuyến tra cứu miễn phí và 8 tuyến tuân thủ, webhook & ghi chú theo tenant.",
       viewOpenApiBtn: "Xem đặc tả openapi-v1.yaml ↗",
       restSearchLabel: "Tìm tuyến REST v1 (đường dẫn, operationId, mô tả)",
-      restSearchPlaceholder: "Ví dụ: /laws/effectiveness, /watch/subscriptions, annotations...",
+      restSearchPlaceholder: "Ví dụ: /v1/law/effectiveness, /watch/subscriptions, annotations...",
       restTierFilterAria: "Lọc theo gói REST",
       filterAllRest: "Tất cả (19)",
       filterFreeRest: "● Miễn phí (11)",
@@ -243,10 +243,10 @@
       themeToggleAria: "Toggle light or dark color scheme",
       heroTitle: "Vietnamese Legal Intelligence Infrastructure for Humans & AI Agents",
       heroLead:
-        "Bilingual interactive developer portal for the DOS/Luat Open Ecosystem: connect directly to the hosted Remote MCP server at law.dos.ai/mcp, explore all 11 MCP 2025-03-26 tools, 19 REST v1 operations, and one-click configs for Claude, ChatGPT, Gemini, Codex, VS Code, and Cursor.",
+        "Bilingual interactive developer portal for the DOS/Luat Open Ecosystem: connect directly to the hosted Remote MCP server at api.dos.ai/mcp/law, explore all 11 MCP 2025-03-26 tools, 19 REST v1 operations, and one-click configs for Claude, ChatGPT, Gemini, Codex, VS Code, and Cursor.",
       ctaLuatApp: "Search Free on Luat.app ↗",
       ctaBetaLuat: "Try beta.luat.app ↗",
-      ctaLawDosAi: "API & MCP Portal law.dos.ai ↗",
+      ctaApiPortal: "API & MCP Portal (luat.app) ↗",
       ctaOpenApi: "Download OpenAPI v1 (.yaml)",
       ctaCustomGpt: "Download Custom GPT OpenAPI (.json)",
       statMcpLabel: "MCP Tools (9 Free · 2 Paid)",
@@ -261,15 +261,15 @@
       trackWebDesc:
         "Mainstream users on Claude.ai (Web/Mobile) and ChatGPT Connectors connect directly to our hosted Remote MCP server. No GitHub clone, Node, or Python setup required.",
       trackWebOAuth:
-        "1-click DOS.Me OAuth 2.1: OAuth 2.1 flow is managed server-side on https://law.dos.ai (also supports manual Bearer dos_sk_... API keys).",
+        "1-click DOS.Me OAuth 2.1: OAuth 2.1 flow is managed server-side via DOS.Me / https://luat.app/api-mcp (also supports manual Bearer dos_sk_... API keys).",
       copyUrlBtn: "Copy URL",
-      copyRemoteUrlAria: "Copy Remote MCP URL https://law.dos.ai/mcp",
+      copyRemoteUrlAria: "Copy Remote MCP URL https://api.dos.ai/mcp/law",
       claudeWebCardTitle: "Claude.ai (Web & Mobile)",
       claudeWebCardDesc:
-        "Go to Settings → Connectors → Add custom connector → paste https://law.dos.ai/mcp and sign in with 1-click DOS.Me OAuth 2.1 or a dos_sk_... key.",
+        "Go to Settings → Connectors → Add custom connector → paste https://api.dos.ai/mcp/law and sign in with 1-click DOS.Me OAuth 2.1 or a dos_sk_... key.",
       chatgptConnCardTitle: "ChatGPT Connectors / Developer Mode",
       chatgptConnCardDesc:
-        "Add a Remote MCP Server pointing to https://law.dos.ai/mcp (Streamable HTTP MCP 2025-03-26) with server-side DOS.Me OAuth 2.1.",
+        "Add a Remote MCP Server pointing to https://api.dos.ai/mcp/law (Streamable HTTP MCP 2025-03-26) with server-side DOS.Me OAuth 2.1.",
       trackLocalTitle: "Track B — Local CLI & IDE Configs (8 Templates Live from mcp/configs/*)",
       badgeLocalConfig: "8 canonical configs",
       trackLocalDesc:
@@ -291,10 +291,10 @@
       filterPaidMcp: "◆ Paid / Tenant (2)",
       restTitle: "3. REST API v1 Route Explorer (OpenAPI 3.1.0)",
       restLead:
-        "Parsed live from docs/openapi-v1.yaml targeting https://law.dos.ai/v1: 11 Free read-only operations plus 8 Paid/Tenant compliance, webhook, feedback, and annotation operations.",
+        "Parsed live from docs/openapi-v1.yaml targeting https://api.dos.ai/v1/law: 11 Free read-only operations plus 8 Paid/Tenant compliance, webhook, feedback, and annotation operations.",
       viewOpenApiBtn: "View openapi-v1.yaml ↗",
       restSearchLabel: "Filter REST v1 routes (path, operationId, summary)",
-      restSearchPlaceholder: "e.g., /laws/effectiveness, /watch/subscriptions, annotations...",
+      restSearchPlaceholder: "e.g., /v1/law/effectiveness, /watch/subscriptions, annotations...",
       restTierFilterAria: "Filter REST operations by tier",
       filterAllRest: "All (19)",
       filterFreeRest: "● Free (11)",
@@ -1174,13 +1174,13 @@
           'export DOS_API_KEY="dos_sk_..."',
           "",
           "# 1. REST v1 Search",
-          'curl -sS -X POST "https://law.dos.ai/v1/laws/search" \\',
+          'curl -sS -X POST "https://api.dos.ai/v1/law/search" \\',
           '  -H "Authorization: Bearer ${DOS_API_KEY}" \\',
           '  -H "Content-Type: application/json" \\',
           '  -d \'{"query":"hóa đơn điện tử khởi tạo từ máy tính tiền","as_of_date":"2026-01-01","limit":5}\'',
           "",
           "# 2. Streamable HTTP MCP (2025-03-26)",
-          'curl -sS -X POST "https://law.dos.ai/mcp" \\',
+          'curl -sS -X POST "https://api.dos.ai/mcp/law" \\',
           '  -H "Authorization: Bearer ${DOS_API_KEY}" \\',
           '  -H "Content-Type: application/json" \\',
           '  -H "Accept: application/json, text/event-stream" \\',
@@ -1493,8 +1493,8 @@
       const yearNum = Number.parseInt(rawYear, 10);
       if (yearNum < 1945 || yearNum > 2100) {
         warnings.push({
-          vi: `Năm ${yearNum} hợp lệ theo cú pháp Canonical URI (1900–2199), nhưng bộ lọc /v1/laws/catalog giới hạn trong 1945–2100.`,
-          en: `Year ${yearNum} is valid per Canonical URI spec (1900–2199), though /v1/laws/catalog year filter is scoped to 1945–2100.`,
+          vi: `Năm ${yearNum} hợp lệ theo cú pháp Canonical URI (1900–2199), nhưng bộ lọc /v1/law/catalog giới hạn trong 1945–2100.`,
+          en: `Year ${yearNum} is valid per Canonical URI spec (1900–2199), though /v1/law/catalog year filter is scoped to 1945–2100.`,
         });
       }
     }
@@ -1576,11 +1576,11 @@
 
     const curl = isDoc
       ? [
-          `curl -sS "https://law.dos.ai/v1/laws/as-of?doc_uri=${encodedUri}&as_of_date=2026-01-01" \\`,
+          `curl -sS "https://api.dos.ai/v1/law/as-of?doc_uri=${encodedUri}&as_of_date=2026-01-01" \\`,
           '  -H "Authorization: Bearer ${DOS_API_KEY}"',
         ].join("\n")
       : [
-          `curl -sS "https://law.dos.ai/v1/laws/article?node_uri=${encodedUri}&as_of_date=2026-01-01" \\`,
+          `curl -sS "https://api.dos.ai/v1/law/article?node_uri=${encodedUri}&as_of_date=2026-01-01" \\`,
           '  -H "Authorization: Bearer ${DOS_API_KEY}"',
         ].join("\n");
 

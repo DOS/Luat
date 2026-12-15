@@ -1,6 +1,6 @@
 # Runnable Examples (`DOS/Luat`)
 
-Self-contained TypeScript (`@dos.ai/law`) and Python (`dos-law`) examples targeting **[https://law.dos.ai](https://law.dos.ai)**. See the integration guides in [English](../docs/integrations/README.md) and [Tiếng Việt](../docs/vi/integrations.md).
+Self-contained TypeScript (`@dos.ai/law`) and Python (`dos-law`) examples targeting **[`https://api.dos.ai/v1/law`](https://luat.app/api-mcp)**. See the integration guides in [English](../docs/integrations/README.md) and [Tiếng Việt](../docs/vi/integrations.md).
 
 > **Security:** Never hardcode real `dos_sk_...` API keys or webhook secrets in source code. Always pass them through environment variables (`DOS_API_KEY`, `DOS_LEGAL_WEBHOOK_SECRET`).
 
@@ -35,7 +35,7 @@ cd sdks/typescript && pnpm install && pnpm run build && cd ../..
 | [`integration_langchain.py`](./python/integration_langchain.py) | LangChain `StructuredTool`-compatible bridge + citation guard (`get_law_tool_definitions` + `execute_law_tool`, supports `--offline` & live `DOS_API_KEY`) | `PYTHONPATH=sdks/python/src python3 examples/python/integration_langchain.py --offline` |
 | [`integration_openai_agents.py`](./python/integration_openai_agents.py) | OpenAI Agents SDK async `FunctionTool` bridge (`AsyncDosLawClient` + `to_openai_tools` + `async_execute_law_tool`, supports `--offline` & live `DOS_API_KEY`) | `PYTHONPATH=sdks/python/src python3 examples/python/integration_openai_agents.py --offline` |
 
-Pass `--offline` (or `DOS_OFFLINE=1`) to `integration-vercel-ai.ts`, `integration_langchain.py`, and `integration_openai_agents.py` to spin up a self-contained local loopback mock server with zero external dependencies or API keys; omit `--offline` and set `DOS_API_KEY="dos_sk_..."` to query `https://law.dos.ai` live.
+Pass `--offline` (or `DOS_OFFLINE=1`) to `integration-vercel-ai.ts`, `integration_langchain.py`, and `integration_openai_agents.py` to spin up a self-contained local loopback mock server with zero external dependencies or API keys; omit `--offline` and set `DOS_API_KEY="dos_sk_..."` to query `https://api.dos.ai/v1/law` live.
 
 Optional environment overrides for all 6 agent-loop examples: `OPENAI_MODEL` (default `gpt-4.1`), `ANTHROPIC_MODEL` (default `claude-sonnet-5-5`), `GEMINI_MODEL` (default `gemini-2.5-flash`), `DOS_AGENT_PROMPT`, `DOS_MAX_ROUNDS` (default `6`), and `DOS_LAW_BASE_URL` / provider `*_BASE_URL`. Running without required API keys exits cleanly with setup instructions and makes zero network calls.
 

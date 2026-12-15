@@ -12,9 +12,9 @@ import urllib.request
 from typing import Any, BinaryIO, Callable, Iterable, Iterator, Mapping, TextIO
 
 from .client import HttpResponse, HttpTransport
-from .mcp import MCP_PROTOCOL_VERSION
+from .mcp import DEFAULT_MCP_URL, MCP_PROTOCOL_VERSION
 
-DEFAULT_MCP_ENDPOINT = "https://law.dos.ai/mcp"
+DEFAULT_MCP_ENDPOINT = DEFAULT_MCP_URL
 DEFAULT_API_KEY_ENV = "DOS_API_KEY"
 DEFAULT_MCP_PROXY_TIMEOUT_MS = 30_000.0
 

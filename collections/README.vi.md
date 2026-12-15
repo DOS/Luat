@@ -1,4 +1,4 @@
-# Bộ sưu tập API Client (`law.dos.ai`)
+# Bộ sưu tập API Client (`api.dos.ai/v1/law`)
 
 > **Ngôn ngữ / Language:** Tiếng Việt | [English](./README.md)
 
@@ -10,27 +10,27 @@ Bộ sưu tập sẵn sàng import cho **Postman**, **Insomnia** và **Bruno**, 
 
 | Công cụ | Tệp / Thư mục | Định dạng | Biến môi trường mặc định |
 |---|---|---|---|
-| **Postman** | [`postman/law-dos-ai-v1.postman_collection.json`](./postman/law-dos-ai-v1.postman_collection.json) | Postman Collection v2.1.0 | Biến collection `base_url` (`https://law.dos.ai`) và `api_key` (rỗng) |
-| **Insomnia** | [`insomnia/law-dos-ai-v1.insomnia.json`](./insomnia/law-dos-ai-v1.insomnia.json) | Insomnia Export v4 | `Base Environment` với `base_url` (`https://law.dos.ai`) và `api_key` (rỗng) |
+| **Postman** | [`postman/law-dos-ai-v1.postman_collection.json`](./postman/law-dos-ai-v1.postman_collection.json) | Postman Collection v2.1.0 | Biến collection `base_url` (`https://api.dos.ai/v1/law`) và `api_key` (rỗng) |
+| **Insomnia** | [`insomnia/law-dos-ai-v1.insomnia.json`](./insomnia/law-dos-ai-v1.insomnia.json) | Insomnia Export v4 | `Base Environment` với `base_url` (`https://api.dos.ai/v1/law`) và `api_key` (rỗng) |
 | **Bruno** | [`bruno/`](./bruno/bruno.json) | Thư mục `.bru` chuẩn Git + `bruno.json` | [`bruno/environments/production.bru`](./bruno/environments/production.bru) (`base_url`, bí mật `api_key`) |
 
 ---
 
 ## Hướng dẫn Import nhanh & Cài đặt `api_key`
 
-Tất cả bộ sưu tập đều đặt sẵn `base_url` là `https://law.dos.ai` và để trống/bí mật `api_key` để không bao giờ lộ khóa thật trong Git.
+Tất cả bộ sưu tập đều đặt sẵn `base_url` là `https://api.dos.ai/v1/law` và để trống/bí mật `api_key` để không bao giờ lộ khóa thật trong Git.
 
 ### 1. Postman
 1. Mở Postman → chọn **Import** → kéo thả [`postman/law-dos-ai-v1.postman_collection.json`](./postman/law-dos-ai-v1.postman_collection.json) (hoặc dán raw GitHub URL).
-2. Mở collection **DOS Legal Core API (law.dos.ai / Luat.app)** → tab **Variables**.
-3. Giữ nguyên `base_url` là `https://law.dos.ai`, dán khóa `dos_sk_...` vào cột **Current value** của biến `api_key` rồi lưu. (Điền ở **Current value** giúp khóa chỉ lưu cục bộ trên máy bạn.)
-4. Chạy thử **Discovery → Get OpenAPI Spec** (không cần khóa) hoặc bất kỳ endpoint `/v1/*` nào.
+2. Mở collection **DOS Legal Core API (api.dos.ai/v1/law / Luat.app)** → tab **Variables**.
+3. Giữ nguyên `base_url` là `https://api.dos.ai/v1/law`, dán khóa `dos_sk_...` vào cột **Current value** của biến `api_key` rồi lưu. (Điền ở **Current value** giúp khóa chỉ lưu cục bộ trên máy bạn.)
+4. Chạy thử **Discovery → Get OpenAPI Spec** (không cần khóa) hoặc bất kỳ endpoint `/v1/law/*` nào.
 
 ### 2. Insomnia
 1. Mở Insomnia → chọn **Create / Import** → **From File** và chọn [`insomnia/law-dos-ai-v1.insomnia.json`](./insomnia/law-dos-ai-v1.insomnia.json).
 2. Mở **Base Environment** ở góc trên bên trái.
-3. Kiểm tra `base_url` là `https://law.dos.ai` và điền khóa `dos_sk_...` vào `api_key` (hoặc tạo sub-environment riêng tư ghi đè `api_key`).
-4. Mọi request `/v1/*` tự động gắn header `Authorization: Bearer {{ _.api_key }}`, riêng **Discovery → Get OpenAPI Spec** gọi không cần xác thực.
+3. Kiểm tra `base_url` là `https://api.dos.ai/v1/law` và điền khóa `dos_sk_...` vào `api_key` (hoặc tạo sub-environment riêng tư ghi đè `api_key`).
+4. Mọi request `/v1/law/*` tự động gắn header `Authorization: Bearer {{ _.api_key }}`, riêng **Discovery → Get OpenAPI Spec** gọi không cần xác thực.
 
 ### 3. Bruno (Ứng dụng Desktop & CLI)
 1. Mở Bruno → chọn **Open Collection** → trỏ trực tiếp tới thư mục [`collections/bruno`](./bruno/bruno.json) trong repo.
@@ -47,15 +47,15 @@ Tất cả bộ sưu tập đều đặt sẵn `base_url` là `https://law.dos.a
 
 | Nhóm thư mục | Các endpoint | Xác thực & Gói dịch vụ |
 |---|---|---|
-| **Discovery** | `GET /openapi.json` | Công khai (không cần xác thực, tải đặc tả OpenAPI 3.1.0) |
-| **Laws & Bitemporal** | `POST /v1/laws/search`, `GET /v1/laws/article`, `GET /v1/laws/as-of`, `POST /v1/laws/effectiveness`, `POST /v1/laws/compare`, `POST /v1/laws/related`, `POST /v1/laws/recent-changes`, `GET /v1/laws/catalog` | Bearer `{{api_key}}` — Gói Free & Paid |
-| **Citations & Wiki** | `POST /v1/wiki/topics`, `GET /v1/wiki/topics/{slug}`, `POST /v1/citations/verify` | Bearer `{{api_key}}` — Gói Free & Paid |
-| **Compliance & Watch** | `POST /v1/compliance/obligations`, `POST /v1/watch/subscriptions`, `GET /v1/watch/subscriptions`, `DELETE /v1/watch/subscriptions/{id}` | Bearer `{{api_key}}` — Gói Paid (thao tác ghi yêu cầu quyền khác viewer) |
-| **Feedback & Annotations** | `POST /v1/feedback`, `GET /v1/annotations`, `POST /v1/annotations`, `DELETE /v1/annotations/{id}` | Bearer `{{api_key}}` — Gói Paid (thao tác ghi yêu cầu quyền khác viewer) |
+| **Discovery** | `GET /v1/law/openapi.json` (`{{base_url}}/openapi.json`) | Công khai (không cần xác thực, tải đặc tả OpenAPI 3.1.0) |
+| **Laws & Bitemporal** | `POST /v1/law/search`, `GET /v1/law/article`, `GET /v1/law/as-of`, `POST /v1/law/effectiveness`, `POST /v1/law/compare`, `POST /v1/law/related`, `POST /v1/law/recent-changes`, `GET /v1/law/catalog` | Bearer `{{api_key}}` — Gói Free & Paid |
+| **Citations & Wiki** | `POST /v1/law/wiki/topics`, `GET /v1/law/wiki/topics/{slug}`, `POST /v1/law/citations/verify` | Bearer `{{api_key}}` — Gói Free & Paid |
+| **Compliance & Watch** | `POST /v1/law/compliance/obligations`, `POST /v1/law/watch/subscriptions`, `GET /v1/law/watch/subscriptions`, `DELETE /v1/law/watch/subscriptions/{id}` | Bearer `{{api_key}}` — Gói Paid (thao tác ghi yêu cầu quyền khác viewer) |
+| **Feedback & Annotations** | `POST /v1/law/feedback`, `GET /v1/law/annotations`, `POST /v1/law/annotations`, `DELETE /v1/law/annotations/{id}` | Bearer `{{api_key}}` — Gói Paid (thao tác ghi yêu cầu quyền khác viewer) |
 
 > **Lưu ý về tham số tùy chọn & bảo mật:**
-> - Các tham số query tùy chọn chưa có giá trị mặc định đang bật (như `locale` ở `/v1/laws/as-of`, `as_of_date`/`status`/`issuer`/`year`/`scope`/`province` ở `/v1/laws/catalog`, hay `include_stale` ở `/v1/wiki/topics/{slug}`) đều được điền sẵn mẫu hợp lệ ở trạng thái tắt (*disabled*) để request chạy được ngay và có thể bật lên chỉ với một cú nhấp chuột. Lưu ý không kết hợp `province` với `scope=central` (sẽ trả về lỗi `400`).
-> - **Cách ly tổ chức (`tenant_org_id`):** Quyền sở hữu tổ chức luôn được gắn phía server từ khóa `dos_sk_...` hoặc `DOS.Me` SSO JWT (xem [`docs/authentication.md`](../docs/authentication.md)). Không bao giờ truyền `tenant_org_id` trong body của `POST /v1/watch/subscriptions` hoặc bất kỳ request nào.
+> - Các tham số query tùy chọn chưa có giá trị mặc định đang bật (như `locale` ở `/v1/law/as-of`, `as_of_date`/`status`/`issuer`/`year`/`scope`/`province` ở `/v1/law/catalog`, hay `include_stale` ở `/v1/law/wiki/topics/{slug}`) đều được điền sẵn mẫu hợp lệ ở trạng thái tắt (*disabled*) để request chạy được ngay và có thể bật lên chỉ với một cú nhấp chuột. Lưu ý không kết hợp `province` với `scope=central` (sẽ trả về lỗi `400`).
+> - **Cách ly tổ chức (`tenant_org_id`):** Quyền sở hữu tổ chức luôn được gắn phía server từ khóa `dos_sk_...` hoặc `DOS.Me` SSO JWT (xem [`docs/authentication.md`](../docs/authentication.md)). Không bao giờ truyền `tenant_org_id` trong body của `POST /v1/law/watch/subscriptions` hoặc bất kỳ request nào.
 > - **Vệ sinh bí mật:** Không bao giờ commit khóa `dos_sk_...` thật vào `collections/` hoặc bất kỳ tệp nào trong kho mã nguồn.
 
 ---

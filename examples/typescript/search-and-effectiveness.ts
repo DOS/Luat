@@ -8,7 +8,7 @@ async function main(): Promise<void> {
 
   const client = new DosLawClient({
     apiKey,
-    baseUrl: process.env.DOS_LAW_BASE_URL ?? "https://law.dos.ai",
+    baseUrl: process.env.DOS_LAW_BASE_URL ?? "https://api.dos.ai/v1/law",
   });
 
   // 1. Hybrid Vietnamese legal search filtered by point-in-time validity

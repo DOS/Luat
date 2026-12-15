@@ -23,7 +23,7 @@ class DosLawMcpClientTests(unittest.TestCase):
         ) -> HttpResponse:
             assert body is not None
             payload = json.loads(body.decode("utf-8"))
-            requests.append({"headers": dict(headers), "body": payload})
+            requests.append({"url": url, "headers": dict(headers), "body": payload})
             if payload["method"] == "initialize":
                 return HttpResponse(
                     status=200,
@@ -55,6 +55,7 @@ class DosLawMcpClientTests(unittest.TestCase):
         self.assertEqual(info["protocolVersion"], MCP_PROTOCOL_VERSION)
         self.assertEqual(pong, {})
         self.assertEqual(len(requests), 3)
+        self.assertEqual(requests[0]["url"], "https://api.dos.ai/mcp/law")
         self.assertEqual(
             requests[0]["body"]["params"]["clientInfo"],
             {"name": "dos-law", "version": "0.4.0"},
