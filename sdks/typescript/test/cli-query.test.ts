@@ -208,7 +208,7 @@ describe("dos-law-check catalog & search CLI subcommands", () => {
     assert.ok(help.includes("dos-law-check search"));
   });
 
-  it("queries GET /v1/laws/catalog via loopback server and formats human-readable and --json outputs", async () => {
+  it("queries GET /catalog via loopback server and formats human-readable and --json outputs", async () => {
     const capturedRequests: Array<{
       method?: string;
       url: string;
@@ -272,7 +272,7 @@ describe("dos-law-check catalog & search CLI subcommands", () => {
         assert.equal(capturedRequests[0]!.method, "GET");
         assert.equal(capturedRequests[0]!.auth, `Bearer ${apiKey}`);
         const reqUrl = new URL(capturedRequests[0]!.url, baseUrl);
-        assert.equal(reqUrl.pathname, "/v1/laws/catalog");
+        assert.equal(reqUrl.pathname, "/catalog");
         assert.equal(reqUrl.searchParams.get("domain"), "tax");
         assert.equal(reqUrl.searchParams.get("doc_type"), "nghi_dinh");
         assert.equal(reqUrl.searchParams.get("as_of_date"), "2026-12-12");
@@ -339,7 +339,7 @@ describe("dos-law-check catalog & search CLI subcommands", () => {
     );
   });
 
-  it("queries POST /v1/laws/search via loopback server with positional/--query, repeatable/comma domains, summary, and --json", async () => {
+  it("queries POST /search via loopback server with positional/--query, repeatable/comma domains, summary, and --json", async () => {
     const capturedBodies: Array<Record<string, unknown>> = [];
     const capturedAuths: Array<string | undefined> = [];
     const apiKey = "dos_sk_test_search_key_01";
@@ -348,7 +348,7 @@ describe("dos-law-check catalog & search CLI subcommands", () => {
       async (req, res) => {
         capturedAuths.push(req.headers["authorization"]);
         assert.equal(req.method, "POST");
-        assert.equal(req.url, "/v1/laws/search");
+        assert.equal(req.url, "/search");
         const bodyText = await readBodyText(req);
         capturedBodies.push(JSON.parse(bodyText) as Record<string, unknown>);
         res.writeHead(200, { "content-type": "application/json" });
@@ -469,7 +469,7 @@ describe("dos-law-check catalog & search CLI subcommands", () => {
         expectedErr: /https:\/\/ or local loopback/,
       },
       {
-        args: ["search", "hóa đơn", "--base-url", "ftp://law.dos.ai"],
+        args: ["search", "hóa đơn", "--base-url", "ftp://api.dos.ai/v1/law"],
         expectedErr: /https:\/\/ or local loopback/,
       },
       // Numeric flag validation
@@ -545,7 +545,7 @@ describe("dos-law-check catalog & search CLI subcommands", () => {
 
     await withLoopbackServer(
       async (req, res) => {
-        if (req.url?.startsWith("/v1/laws/catalog")) {
+        if (req.url?.startsWith("/catalog")) {
           res.writeHead(401, {
             "content-type": "application/json",
             "x-request-id": `req-401-${envSecret}`,
@@ -650,7 +650,7 @@ describe("dos-law-check catalog & search CLI subcommands", () => {
 
     await withLoopbackServer(
       async (req, res) => {
-        if (req.url?.startsWith("/v1/laws/catalog")) {
+        if (req.url?.startsWith("/catalog")) {
           res.writeHead(200, { "content-type": "application/json" });
           res.end(JSON.stringify(SAMPLE_CATALOG_RESPONSE));
           return;
@@ -744,7 +744,7 @@ describe("dos-law-check catalog & search CLI subcommands", () => {
 
     await withLoopbackServer(
       async (req, res) => {
-        if (req.url?.startsWith("/v1/laws/catalog")) {
+        if (req.url?.startsWith("/catalog")) {
           capturedCatalogUrls.push(req.url);
           res.writeHead(200, { "content-type": "application/json" });
           res.end(JSON.stringify(enrichedCatalog));
@@ -872,7 +872,7 @@ describe("dos-law-check catalog & search CLI subcommands", () => {
     await withLoopbackServer(
       async (req, res) => {
         assert.equal(req.method, "POST");
-        assert.equal(req.url, "/v1/laws/search");
+        assert.equal(req.url, "/search");
         const bodyText = await readBodyText(req);
         capturedSearchBodies.push(JSON.parse(bodyText) as Record<string, unknown>);
         res.writeHead(200, { "content-type": "application/json" });

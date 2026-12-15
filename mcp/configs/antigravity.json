@@ -1,7 +1,7 @@
 {
   "mcpServers": {
     "dos-law": {
-      "serverUrl": "https://law.dos.ai/mcp",
+      "serverUrl": "https://api.dos.ai/mcp/law",
       "transport": "streamable-http",
       "headers": {
         "Authorization": "Bearer ${DOS_API_KEY}",

@@ -11,11 +11,11 @@ import {
   type LawToolFilterOptions,
 } from "../../sdks/typescript/dist/index.js";
 
-const DEFAULT_DOS_LAW_BASE_URL = "https://law.dos.ai";
+const DEFAULT_DOS_LAW_BASE_URL = "https://api.dos.ai/v1/law";
 const OFFLINE_DEMO_API_KEY = "dos_sk_offline_demo";
 
 export const VERCEL_AI_SYSTEM_PROMPT = [
-  "Bạn là trợ lý tra cứu pháp luật Việt Nam (Knowledge Mode) kết nối với nền tảng law.dos.ai.",
+  "Bạn là trợ lý tra cứu pháp luật Việt Nam (Knowledge Mode) kết nối với nền tảng DOS/Luat (api.dos.ai/v1/law).",
   "1. Luôn gọi search_laws, check_effectiveness và verify_citation trước khi kết luận.",
   "2. Mọi trích dẫn phải nêu rõ doc_number, node_uri, version_id, effectiveness_at_date và official_url.",
   '3. Nếu confidence là "insufficient_evidence", hãy từ chối rõ ràng và không suy đoán.',
@@ -261,7 +261,7 @@ export async function runVercelAiOfflineDemo(): Promise<VercelAiWorkflowResult> 
       return;
     }
 
-    if (req.method === "POST" && req.url === "/v1/laws/search") {
+    if (req.method === "POST" && req.url === "/search") {
       const body = await readJsonBody(req);
       sendJson(res, 200, {
         query_as_of_date: body.as_of_date ?? "2025-12-31",
@@ -286,7 +286,7 @@ export async function runVercelAiOfflineDemo(): Promise<VercelAiWorkflowResult> 
       return;
     }
 
-    if (req.method === "POST" && req.url === "/v1/laws/effectiveness") {
+    if (req.method === "POST" && req.url === "/effectiveness") {
       await readJsonBody(req);
       sendJson(res, 200, {
         doc_uri_or_node_uri: "vn/nd/2020/123-nd-cp/art-11",
@@ -297,7 +297,7 @@ export async function runVercelAiOfflineDemo(): Promise<VercelAiWorkflowResult> 
       return;
     }
 
-    if (req.method === "POST" && req.url === "/v1/citations/verify") {
+    if (req.method === "POST" && req.url === "/citations/verify") {
       await readJsonBody(req);
       sendJson(res, 200, {
         citation_exists: true,
@@ -345,7 +345,7 @@ async function main(): Promise<void> {
     if (!apiKey) {
       console.error(
         "Missing required environment variable: DOS_API_KEY.\n" +
-          "Run against https://law.dos.ai:\n" +
+          "Run against https://api.dos.ai/v1/law:\n" +
           '  DOS_API_KEY="dos_sk_..." node --experimental-strip-types examples/typescript/integration-vercel-ai.ts\n' +
           "Or run the self-contained offline loopback demo (no API key needed):\n" +
           "  node --experimental-strip-types examples/typescript/integration-vercel-ai.ts --offline"

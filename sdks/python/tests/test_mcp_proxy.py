@@ -46,7 +46,7 @@ def _run_proxy_cli_captured(
 class McpProxyUrlAndRedactionTests(unittest.TestCase):
     def test_enforces_https_or_loopback_and_redacts_secrets(self) -> None:
         for allowed in (
-            "https://law.dos.ai/mcp",
+            "https://api.dos.ai/mcp/law",
             "http://127.0.0.1:8787/mcp",
             "http://localhost:8787/mcp",
             "http://[::1]:8787/mcp",
@@ -59,9 +59,9 @@ class McpProxyUrlAndRedactionTests(unittest.TestCase):
             "http://127.0.0.2:8787/mcp",
             "http://0.0.0.0:8787/mcp",
             "http://user@127.0.0.1:8787/mcp",
-            "ftp://law.dos.ai/mcp",
+            "ftp://api.dos.ai/mcp/law",
             "not-a-url",
-            "https://law.dos.ai /mcp",
+            "https://api.dos.ai /mcp/law",
         ):
             self.assertFalse(is_allowed_endpoint_url(rejected), rejected)
 
@@ -488,7 +488,7 @@ class McpProxyResilienceAndSubprocessTests(unittest.TestCase):
             timeout: float,
         ) -> HttpResponse:
             self.assertEqual(method, "POST")
-            self.assertEqual(url, "https://law.dos.ai/mcp")
+            self.assertEqual(url, "https://api.dos.ai/mcp/law")
             self.assertEqual(headers["Authorization"], f"Bearer {secret}")
             req = json.loads((body or b"{}").decode("utf-8"))
             req_method = req.get("method")
@@ -575,7 +575,7 @@ class McpProxyResilienceAndSubprocessTests(unittest.TestCase):
 
         run_mcp_proxy(
             secret,
-            endpoint="https://law.dos.ai/mcp",
+            endpoint="https://api.dos.ai/mcp/law",
             stdin=io.StringIO("\n".join(input_lines) + "\n"),
             stdout=out_lines.append,
             stderr=err_lines.append,

@@ -1,12 +1,12 @@
 import { isAllowedEndpointUrl } from "./cli.js";
-import { DosLawApiError, DosLawClient } from "./client.js";
-import { DosLawMcpClient, DosLawMcpError } from "./mcp.js";
+import { DEFAULT_BASE_URL, DosLawApiError, DosLawClient } from "./client.js";
+import { DEFAULT_MCP_URL, DosLawMcpClient, DosLawMcpError } from "./mcp.js";
 import { MIN_WEBHOOK_SECRET_LENGTH } from "./webhooks.js";
 
 export { isAllowedEndpointUrl };
 
-export const DEFAULT_DOCTOR_BASE_URL = "https://law.dos.ai";
-export const DEFAULT_DOCTOR_MCP_ENDPOINT = "https://law.dos.ai/mcp";
+export const DEFAULT_DOCTOR_BASE_URL = DEFAULT_BASE_URL;
+export const DEFAULT_DOCTOR_MCP_ENDPOINT = DEFAULT_MCP_URL;
 export const DEFAULT_DOCTOR_PORTAL_URL = "https://beta.luat.app";
 export const DEFAULT_DOCTOR_API_KEY_ENV = "DOS_API_KEY";
 export const DEFAULT_DOCTOR_SECRET_ENV = "DOS_LEGAL_WEBHOOK_SECRET";
@@ -326,7 +326,7 @@ async function checkRestSearch(
     return {
       name: "rest_search",
       status: "pass",
-      message: `POST ${baseUrl}/v1/laws/search succeeded (${evidenceCount} evidence item(s)).`,
+      message: `POST ${baseUrl}/search succeeded (${evidenceCount} evidence item(s)).`,
       details: {
         query,
         answerMode: pack.answer_mode,
@@ -356,7 +356,7 @@ async function checkRestSearch(
     return {
       name: "rest_search",
       status: "fail",
-      message: `POST ${baseUrl}/v1/laws/search failed: ${redact(
+      message: `POST ${baseUrl}/search failed: ${redact(
         err instanceof Error ? err.message : String(err)
       )}`,
       details: { query },

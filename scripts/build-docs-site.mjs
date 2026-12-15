@@ -119,8 +119,8 @@ const CLIENT_METADATA = {
   "claude-code": {
     label: "Claude Code",
     targetPath: ".mcp.json",
-    authNoteEn: "Or run: claude mcp add --transport http dos-law https://law.dos.ai/mcp",
-    authNoteVi: "Hoặc chạy: claude mcp add --transport http dos-law https://law.dos.ai/mcp",
+    authNoteEn: "Or run: claude mcp add --transport http dos-law https://api.dos.ai/mcp/law",
+    authNoteVi: "Hoặc chạy: claude mcp add --transport http dos-law https://api.dos.ai/mcp/law",
   },
   "gemini-cli": {
     label: "Gemini CLI",
@@ -832,7 +832,7 @@ function buildToolSnippets(toolName, meta) {
     },
   };
   const curl = [
-    'curl -sS -X POST "https://law.dos.ai/mcp" \\',
+    'curl -sS -X POST "https://api.dos.ai/mcp/law" \\',
     '  -H "Authorization: Bearer ${DOS_API_KEY}" \\',
     '  -H "Content-Type: application/json" \\',
     '  -H "Accept: application/json, text/event-stream" \\',
@@ -868,7 +868,7 @@ function buildToolSnippets(toolName, meta) {
 }
 
 function buildRestSnippets(method, path, opId, meta) {
-  const baseUrl = "https://law.dos.ai/v1";
+  const baseUrl = "https://api.dos.ai/v1/law";
   let resolvedPath = path;
   if (meta.samplePathParams) {
     for (const [k, v] of Object.entries(meta.samplePathParams)) {
@@ -1158,7 +1158,7 @@ function collectPortalData(repoRoot) {
         id: opId,
         method,
         path: routePath,
-        fullPath: `/v1${routePath}`,
+        fullPath: `/v1/law${routePath}`,
         tier: meta.tier,
         writeRoleRequired: Boolean(meta.writeRoleRequired),
         enSummary: op.summary ?? opId,
@@ -1200,10 +1200,10 @@ function collectPortalData(repoRoot) {
       mcpEndpoint: mcpManifest.endpoint,
       openApiVersion: openApi.openapi,
       apiVersion: openApi.info?.version ?? "1.0.0",
-      restBaseUrl: openApi.servers?.[0]?.url ?? "https://law.dos.ai/v1",
+      restBaseUrl: openApi.servers?.[0]?.url ?? "https://api.dos.ai/v1/law",
       luatAppUrl: "https://luat.app",
       betaLuatAppUrl: "https://beta.luat.app",
-      lawDosAiUrl: "https://law.dos.ai",
+      apiPortalUrl: "https://luat.app/api-mcp",
       githubUrl: "https://github.com/DOS/Luat",
       tsSdk: {
         name: tsPkg.name,
@@ -1237,7 +1237,7 @@ function collectPortalData(repoRoot) {
       operations: customGptOperations,
       rawJson: customGptRaw,
       instructionsText: [
-        "You are a grounded Vietnamese legal research assistant powered by law.dos.ai.",
+        "You are a grounded Vietnamese legal research assistant powered by api.dos.ai/v1/law (Luat.app).",
         "1. Always call `searchLaws` with the relevant `as_of_date` (YYYY-MM-DD) before answering.",
         "2. Confirm legal validity with `checkEffectiveness` for every key provision cited.",
         "3. Call `verifyCitation` before citing any article or decree number in your final response.",
@@ -1531,6 +1531,10 @@ export function verifyBuiltDocsSite({ repoRoot = REPO_ROOT, outDir }) {
     assert(
       !SECRET_KEY_RE.test(content),
       `Secret hygiene violation in ${name}: found pattern matching real dos_sk_ key`
+    );
+    assert(
+      !/\blaw\.dos\.ai\b/i.test(content),
+      `Stale endpoint reference in ${name}: found retired host law.dos.ai`
     );
   }
 

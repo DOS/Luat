@@ -682,7 +682,7 @@ print(json.dumps({"pyHeaders": py_signed.headers, "pySignature": py_signed.signa
   let notificationsInitializedCount = 0;
 
   const mcpServer = createServer(async (req, res) => {
-    if (req.method !== "POST" || req.url !== "/mcp") {
+    if (req.method !== "POST" || req.url !== "/mcp/law") {
       res.writeHead(404);
       res.end();
       return;
@@ -800,7 +800,7 @@ print(json.dumps({"pyHeaders": py_signed.headers, "pySignature": py_signed.signa
 
   await new Promise((resolveListen) => mcpServer.listen(0, "127.0.0.1", resolveListen));
   const { port } = mcpServer.address();
-  const mcpUrl = `http://127.0.0.1:${port}/mcp`;
+  const mcpUrl = `http://127.0.0.1:${port}/mcp/law`;
 
   try {
     // 6a. TypeScript DosLawMcpClient across all 11 tools
@@ -928,7 +928,7 @@ print(json.dumps({"called": seen}))
     "docs/openapi-v1.yaml must expose SearchInScope, EffectivenessStatus, and all 5 optional SearchLawsRequest filters"
   );
   const getLawAsOfMcp = manifest.tools.find((t) => t.name === "get_law_as_of");
-  const getLawAsOfGpt = (customGpt.paths?.["/laws/as-of"]?.get?.parameters ?? []).find(
+  const getLawAsOfGpt = (customGpt.paths?.["/as-of"]?.get?.parameters ?? []).find(
     (p) => p.name === "locale"
   );
   assert(
@@ -971,10 +971,10 @@ print(json.dumps({"called": seen}))
   );
   const gptSearchProps = customGpt.components?.schemas?.SearchLawsRequest?.properties ?? {};
   const gptSearchReq = customGpt.components?.schemas?.SearchLawsRequest?.required ?? [];
-  const gptCatalogScope = (customGpt.paths?.["/laws/catalog"]?.get?.parameters ?? []).find(
+  const gptCatalogScope = (customGpt.paths?.["/catalog"]?.get?.parameters ?? []).find(
     (p) => p.name === "scope"
   );
-  const gptCatalogProvince = (customGpt.paths?.["/laws/catalog"]?.get?.parameters ?? []).find(
+  const gptCatalogProvince = (customGpt.paths?.["/catalog"]?.get?.parameters ?? []).find(
     (p) => p.name === "province"
   );
   assert(
@@ -1007,6 +1007,11 @@ print(json.dumps({"called": seen}))
       gptCatalogProvince?.schema?.minLength === 1 &&
       gptCatalogProvince?.schema?.maxLength === 120,
     "connectors/chatgpt/openapi-custom-gpt.json searchLaws and browseCatalog must expose optional scope, province, doc_type, status, issuer, year, and search_in"
+  );
+  assert(
+    tsSdk.DEFAULT_BASE_URL === "https://api.dos.ai/v1/law" &&
+      tsSdk.DEFAULT_MCP_URL === "https://api.dos.ai/mcp/law",
+    "TS SDK DEFAULT_BASE_URL / DEFAULT_MCP_URL must target api.dos.ai/v1/law and api.dos.ai/mcp/law"
   );
   if (Array.isArray(tsSdk.VIETNAM_PROVINCE_CODES)) {
     assert(
@@ -1066,6 +1071,8 @@ import dos_law
 from dos_law import get_law_tool_definitions
 py_codes = getattr(dos_law, "VIETNAM_PROVINCE_CODES", None)
 py_search_in = getattr(dos_law, "SEARCH_IN_SCOPES", None)
+py_base_url = getattr(dos_law, "DEFAULT_BASE_URL", None)
+py_mcp_url = getattr(dos_law, "DEFAULT_MCP_URL", None)
 py_defs = get_law_tool_definitions()
 out = [
     {
@@ -1081,6 +1088,8 @@ py_search_props = next(
 )
 print(json.dumps({
     "tools": out,
+    "baseUrl": py_base_url,
+    "mcpUrl": py_mcp_url,
     "provinceCodes": list(py_codes) if py_codes is not None else None,
     "searchInScopes": list(py_search_in) if py_search_in is not None else None,
     "searchProps": py_search_props,
@@ -1098,6 +1107,11 @@ print(json.dumps({
     assert(
       JSON.stringify(pyOut.tools) === JSON.stringify(expected),
       "Python get_law_tool_definitions() diverged from mcp/tools.json"
+    );
+    assert(
+      pyOut.baseUrl === "https://api.dos.ai/v1/law" &&
+        pyOut.mcpUrl === "https://api.dos.ai/mcp/law",
+      "Python SDK DEFAULT_BASE_URL / DEFAULT_MCP_URL must target api.dos.ai/v1/law and api.dos.ai/mcp/law"
     );
     if (Array.isArray(pyOut.provinceCodes)) {
       assert(
@@ -1386,7 +1400,7 @@ print(json.dumps({
     const rawBody = Buffer.concat(chunks).toString("utf8");
     const body = rawBody ? JSON.parse(rawBody) : {};
 
-    if (req.method === "POST" && req.url === "/v1/laws/search") {
+    if (req.method === "POST" && req.url === "/search") {
       if (req.headers["authorization"] !== `Bearer ${mockDosKey}`) {
         res.writeHead(401, { "content-type": "application/json" });
         res.end(JSON.stringify({ error: { code: "UNAUTHORIZED" } }));
@@ -1398,7 +1412,7 @@ print(json.dumps({
       return;
     }
 
-    if (req.method === "POST" && req.url === "/v1/citations/verify") {
+    if (req.method === "POST" && req.url === "/citations/verify") {
       if (req.headers["authorization"] !== `Bearer ${mockDosKey}`) {
         res.writeHead(401, { "content-type": "application/json" });
         res.end(JSON.stringify({ error: { code: "UNAUTHORIZED" } }));

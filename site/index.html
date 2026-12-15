@@ -25,7 +25,7 @@
     <title>DOS/Luat — Cổng Tài liệu Pháp lý Việt Nam &amp; MCP {{MCP_PROTOCOL_VERSION}}</title>
     <meta
       name="description"
-      content="Cổng tài liệu tương tác song ngữ Việt–Anh cho DOS/Luat (Apache-2.0): 11 công cụ MCP 2025-03-26, OpenAPI v1, cấu hình Claude/ChatGPT/Gemini/VS Code và SDK TypeScript/Python cho law.dos.ai và luat.app."
+      content="Cổng tài liệu tương tác song ngữ Việt–Anh cho DOS/Luat (Apache-2.0): 11 công cụ MCP 2025-03-26, OpenAPI v1, cấu hình Claude/ChatGPT/Gemini/VS Code và SDK TypeScript/Python cho api.dos.ai và luat.app."
     />
     <link rel="stylesheet" href="./styles.css" />
   </head>
@@ -86,7 +86,7 @@
           </h1>
 
           <p class="hero-lead" data-i18n="heroLead">
-            Tài liệu tương tác song ngữ cho hệ sinh thái mở DOS/Luat: kết nối trực tiếp máy chủ Remote MCP tại law.dos.ai/mcp, tra cứu 11 công cụ MCP 2025-03-26, 19 thao tác REST v1 và cấu hình sẵn cho Claude, ChatGPT, Gemini, Codex, VS Code, Cursor.
+            Tài liệu tương tác song ngữ cho hệ sinh thái mở DOS/Luat: kết nối trực tiếp máy chủ Remote MCP tại api.dos.ai/mcp/law, tra cứu 11 công cụ MCP 2025-03-26, 19 thao tác REST v1 và cấu hình sẵn cho Claude, ChatGPT, Gemini, Codex, VS Code, Cursor.
           </p>
 
           <div class="hero-actions">
@@ -96,8 +96,8 @@
             <a class="btn" href="https://beta.luat.app" target="_blank" rel="noopener noreferrer" data-i18n="ctaBetaLuat">
               Thử nghiệm beta.luat.app ↗
             </a>
-            <a class="btn btn-teal" href="https://law.dos.ai" target="_blank" rel="noopener noreferrer" data-i18n="ctaLawDosAi">
-              Cổng API &amp; MCP law.dos.ai ↗
+            <a class="btn btn-teal" href="https://luat.app/api-mcp" target="_blank" rel="noopener noreferrer" data-i18n="ctaApiPortal">
+              Cổng API &amp; MCP luat.app ↗
             </a>
             <a class="btn" href="./openapi-v1.yaml" target="_blank" data-i18n="ctaOpenApi">
               Tải OpenAPI v1 (.yaml)
@@ -150,11 +150,11 @@
               </p>
 
               <div class="callout" data-i18n="trackWebOAuth">
-                <strong>Đăng nhập 1 chạm DOS.Me OAuth 2.1:</strong> Luồng OAuth 2.1 được quản lý hoàn toàn phía server trên <code>https://law.dos.ai</code> (hỗ trợ cả Bearer token <code>dos_sk_...</code> khi cấu hình thủ công).
+                <strong>Đăng nhập 1 chạm DOS.Me OAuth 2.1:</strong> Luồng OAuth 2.1 được quản lý hoàn toàn phía server qua DOS.Me / <code>https://luat.app/api-mcp</code> (hỗ trợ cả Bearer token <code>dos_sk_...</code> khi cấu hình thủ công).
               </div>
 
               <div class="endpoint-box">
-                <code id="remote-mcp-url" class="endpoint-url">https://law.dos.ai/mcp</code>
+                <code id="remote-mcp-url" class="endpoint-url">https://api.dos.ai/mcp/law</code>
                 <span class="copy-wrap copy-wrap-inline">
                   <button
                     type="button"
@@ -175,13 +175,13 @@
                 <div class="mini-card">
                   <h4 data-i18n="claudeWebCardTitle">Claude.ai (Web &amp; Mobile)</h4>
                   <p data-i18n="claudeWebCardDesc">
-                    Mở Settings → Connectors → Add custom connector → dán <code>https://law.dos.ai/mcp</code> và xác thực bằng 1 chạm DOS.Me OAuth 2.1 hoặc API key <code>dos_sk_...</code>.
+                    Mở Settings → Connectors → Add custom connector → dán <code>https://api.dos.ai/mcp/law</code> và xác thực bằng 1 chạm DOS.Me OAuth 2.1 hoặc API key <code>dos_sk_...</code>.
                   </p>
                 </div>
                 <div class="mini-card">
                   <h4 data-i18n="chatgptConnCardTitle">ChatGPT Connectors / Developer Mode</h4>
                   <p data-i18n="chatgptConnCardDesc">
-                    Thêm Remote MCP Server với URL <code>https://law.dos.ai/mcp</code> (giao thức Streamable HTTP MCP 2025-03-26) và đăng nhập qua DOS.Me OAuth 2.1 phía server.
+                    Thêm Remote MCP Server với URL <code>https://api.dos.ai/mcp/law</code> (giao thức Streamable HTTP MCP 2025-03-26) và đăng nhập qua DOS.Me OAuth 2.1 phía server.
                   </p>
                 </div>
               </div>
@@ -265,7 +265,7 @@
             <div>
               <h2 data-i18n="restTitle">3. Trình khám phá REST API v1 (OpenAPI 3.1.0)</h2>
               <p data-i18n="restLead">
-                Đọc trực tiếp từ <code>docs/openapi-v1.yaml</code> với máy chủ gốc <code>https://law.dos.ai/v1</code>. Bao gồm 11 tuyến tra cứu miễn phí và 8 tuyến tuân thủ, webhook &amp; ghi chú theo tenant.
+                Đọc trực tiếp từ <code>docs/openapi-v1.yaml</code> với máy chủ gốc <code>https://api.dos.ai/v1/law</code>. Bao gồm 11 tuyến tra cứu miễn phí và 8 tuyến tuân thủ, webhook &amp; ghi chú theo tenant.
               </p>
             </div>
             <a class="btn" href="./openapi-v1.yaml" target="_blank" data-i18n="viewOpenApiBtn">
@@ -280,7 +280,7 @@
                 id="rest-search"
                 class="search-input"
                 type="search"
-                placeholder="Ví dụ: /laws/effectiveness, /watch/subscriptions, annotations..."
+                placeholder="Ví dụ: /v1/law/effectiveness, /watch/subscriptions, annotations..."
                 data-i18n-placeholder="restSearchPlaceholder"
               />
             </div>
@@ -555,7 +555,7 @@
                 </tr>
                 <tr>
                   <th scope="row" data-i18n="rowCoreTitle">Kho văn bản Gold, Bitemporal Graph, Hybrid GraphRAG, Compliance Rules &amp; Gateway</th>
-                  <td><code>DOS/DOS.AI</code> · <a href="https://luat.app" target="_blank" rel="noopener noreferrer">luat.app</a> · <a href="https://law.dos.ai" target="_blank" rel="noopener noreferrer">law.dos.ai</a></td>
+                  <td><code>DOS/DOS.AI</code> · <a href="https://luat.app" target="_blank" rel="noopener noreferrer">luat.app</a> · <a href="https://luat.app/api-mcp" target="_blank" rel="noopener noreferrer">api.dos.ai/v1/law</a></td>
                   <td data-i18n="rowCoreLicense">Độc quyền (Closed Core) · Cấp quyền qua API / OAuth</td>
                 </tr>
               </tbody>
@@ -574,7 +574,7 @@
               <p>
                 <a href="https://luat.app" target="_blank" rel="noopener noreferrer">https://luat.app</a> ·
                 <a href="https://beta.luat.app" target="_blank" rel="noopener noreferrer">https://beta.luat.app</a> ·
-                <a href="https://law.dos.ai" target="_blank" rel="noopener noreferrer">https://law.dos.ai</a> ·
+                <a href="https://luat.app/api-mcp" target="_blank" rel="noopener noreferrer">https://luat.app/api-mcp</a> ·
                 <a href="https://github.com/DOS/Luat" target="_blank" rel="noopener noreferrer">https://github.com/DOS/Luat</a>
               </p>
             </div>
@@ -596,7 +596,7 @@
           <a href="./openapi-custom-gpt.json" target="_blank">openapi-custom-gpt.json</a>
           <a href="https://luat.app" target="_blank" rel="noopener noreferrer">Luat.app</a>
           <a href="https://beta.luat.app" target="_blank" rel="noopener noreferrer">Beta Luat.app</a>
-          <a href="https://law.dos.ai" target="_blank" rel="noopener noreferrer">law.dos.ai</a>
+          <a href="https://luat.app/api-mcp" target="_blank" rel="noopener noreferrer">API &amp; MCP Portal</a>
         </div>
       </div>
     </footer>

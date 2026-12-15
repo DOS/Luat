@@ -26,6 +26,8 @@ from .types import (
 )
 
 MCP_PROTOCOL_VERSION = "2025-03-26"
+DEFAULT_MCP_URL = "https://api.dos.ai/mcp/law"
+DEFAULT_MCP_ENDPOINT = DEFAULT_MCP_URL
 
 
 class DosLawMcpError(RuntimeError):
@@ -60,7 +62,7 @@ class DosLawMcpClient:
         self,
         api_key: str,
         *,
-        endpoint: str = "https://law.dos.ai/mcp",
+        endpoint: str = DEFAULT_MCP_URL,
         protocol_version: str = MCP_PROTOCOL_VERSION,
         client_name: str = "dos-law",
         client_version: str = "0.4.0",

@@ -29,7 +29,7 @@ function getCheck(report: DoctorReport, name: string) {
 const OPENAPI_PAYLOAD = {
   openapi: "3.1.0",
   info: { title: "DOS Legal Core API", version: "1.0.0" },
-  paths: { "/laws/search": {}, "/laws/effectiveness": {}, "/feedback": {} },
+  paths: { "/search": {}, "/effectiveness": {}, "/feedback": {} },
 };
 
 function createHealthyMockFetch(options?: {
@@ -45,7 +45,7 @@ function createHealthyMockFetch(options?: {
         headers: { "content-type": "application/json" },
       });
     }
-    if (url.endsWith("/v1/laws/search")) {
+    if (url.endsWith("/search")) {
       const body = JSON.parse(String(init?.body ?? "{}")) as { query?: string };
       if (options?.capturedQueries && body.query) {
         options.capturedQueries.push(body.query);
@@ -62,7 +62,7 @@ function createHealthyMockFetch(options?: {
         { status: 200, headers: { "content-type": "application/json" } }
       );
     }
-    if (url.endsWith("/mcp")) {
+    if (url.endsWith("/mcp/law") || url.endsWith("/mcp")) {
       const body = JSON.parse(String(init?.body ?? "{}")) as Record<string, unknown>;
       if (body["method"] === "initialize") {
         return new Response(
@@ -134,9 +134,9 @@ describe("dos-law-check doctor", () => {
       [
         "doctor",
         "--base-url",
-        "https://law.dos.ai",
+        "https://api.dos.ai/v1/law",
         "--mcp-endpoint",
-        "https://law.dos.ai/mcp",
+        "https://api.dos.ai/mcp/law",
         "--portal-url",
         "https://beta.luat.app",
         "--api-key-env",
@@ -185,6 +185,8 @@ describe("dos-law-check doctor", () => {
 
     const report = JSON.parse(cap.out[0]!) as DoctorReport;
     assert.equal(report.ok, true);
+    assert.equal(report.baseUrl, "https://api.dos.ai/v1/law");
+    assert.equal(report.mcpEndpoint, "https://api.dos.ai/mcp/law");
     assert.equal(getCheck(report, "node_runtime").status, "pass");
     assert.equal(getCheck(report, "rest_openapi").status, "pass");
     assert.equal(getCheck(report, "api_key_env").status, "skip");
@@ -269,7 +271,7 @@ describe("dos-law-check doctor", () => {
           headers: { "content-type": "application/json" },
         });
       }
-      if (url.endsWith("/v1/laws/search")) {
+      if (url.endsWith("/search")) {
         return new Response(
           JSON.stringify({
             error: {
@@ -288,7 +290,7 @@ describe("dos-law-check doctor", () => {
           }
         );
       }
-      if (url.endsWith("/mcp")) {
+      if (url.endsWith("/mcp/law") || url.endsWith("/mcp")) {
         return new Response(`Upstream failure for key ${leakedApiKey}`, {
           status: 500,
           headers: { "content-type": "text/plain" },
@@ -348,7 +350,7 @@ describe("dos-law-check doctor", () => {
               headers: { "content-type": "application/json" },
             });
           }
-          if (url.endsWith("/v1/laws/search")) {
+          if (url.endsWith("/search")) {
             return new Response(
               JSON.stringify({
                 query_as_of_date: "2026-12-12",
@@ -385,8 +387,8 @@ describe("dos-law-check doctor", () => {
 
   it("rejects cleartext non-loopback URLs on --base-url, --mcp-endpoint, and --portal-url", async () => {
     const urls = [
-      ["--base-url", "http://law.dos.ai"],
-      ["--mcp-endpoint", "http://law.dos.ai/mcp"],
+      ["--base-url", "http://api.dos.ai/v1/law"],
+      ["--mcp-endpoint", "http://api.dos.ai/mcp/law"],
       ["--portal-url", "http://beta.luat.app"],
       ["--portal-url", "ftp://beta.luat.app"],
     ];
@@ -431,7 +433,7 @@ describe("dos-law-check doctor", () => {
         res.end(JSON.stringify(OPENAPI_PAYLOAD));
         return;
       }
-      if (req.method === "POST" && req.url === "/v1/laws/search") {
+      if (req.method === "POST" && req.url === "/search") {
         if (req.headers["authorization"] !== `Bearer ${apiKey}`) {
           res.writeHead(401, { "content-type": "application/json" });
           res.end(JSON.stringify({ error: { code: "unauthorized" } }));

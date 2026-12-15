@@ -17,6 +17,7 @@ from pathlib import Path
 from typing import Any, BinaryIO, Callable, Mapping, Sequence, TextIO, cast, get_args
 
 from .client import (
+    DEFAULT_BASE_URL,
     DosLawApiError,
     DosLawClient,
     HttpResponse,
@@ -49,7 +50,6 @@ from .webhooks import (
     verify_webhook_signature,
 )
 
-DEFAULT_BASE_URL = "https://law.dos.ai"
 DEFAULT_MCP_URL = DEFAULT_MCP_ENDPOINT
 DEFAULT_PORTAL_URL = "https://beta.luat.app"
 DEFAULT_WEBHOOK_SECRET_ENV = "DOS_LEGAL_WEBHOOK_SECRET"
@@ -480,7 +480,7 @@ def _check_rest_search(
         return {
             "name": "rest_search",
             "status": "pass",
-            "message": f"POST {base_url}/v1/laws/search succeeded ({evidence_count} evidence item(s)).",
+            "message": f"POST {base_url}/search succeeded ({evidence_count} evidence item(s)).",
             "details": {
                 "query": query,
                 "answer_mode": pack.get("answer_mode"),
@@ -501,7 +501,7 @@ def _check_rest_search(
         return {
             "name": "rest_search",
             "status": "fail",
-            "message": f"POST {base_url}/v1/laws/search failed: {redact(str(exc))}",
+            "message": f"POST {base_url}/search failed: {redact(str(exc))}",
             "details": {"query": query},
         }
 
@@ -859,7 +859,7 @@ def _handle_rest_check(args: argparse.Namespace, runtime: CliRuntime) -> int:
             _emit_line(
                 runtime.stdout,
                 (
-                    f"[PASS] POST {base_url}/v1/laws/search succeeded "
+                    f"[PASS] POST {base_url}/search succeeded "
                     f"({evidence_count} evidence item(s), mode={pack.get('answer_mode')}, "
                     f"confidence={pack.get('confidence')})."
                 ),
@@ -1545,7 +1545,7 @@ def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="dos-law-check",
         description=(
-            "Zero-dependency Python CLI for law.dos.ai "
+            "Zero-dependency Python CLI for api.dos.ai/v1/law "
             "(diagnostics, MCP config init, stdio mcp-proxy, catalog/search queries, and Legal Watch webhook verification)."
         ),
         epilog=(
@@ -1623,7 +1623,7 @@ def build_parser() -> argparse.ArgumentParser:
     # 2. rest-check
     p_rest = subparsers.add_parser(
         "rest-check",
-        help="Verify GET /openapi.json and optional authenticated POST /v1/laws/search.",
+        help="Verify GET /openapi.json and optional authenticated POST /search.",
     )
     p_rest.add_argument(
         "--base-url",
@@ -1660,7 +1660,7 @@ def build_parser() -> argparse.ArgumentParser:
     # 3. catalog
     p_catalog = subparsers.add_parser(
         "catalog",
-        help="Browse legal document catalog via GET /v1/laws/catalog.",
+        help="Browse legal document catalog via GET /catalog.",
     )
     p_catalog.add_argument("--domain", default=None, help="Legal domain filter slug.")
     p_catalog.add_argument(
@@ -1733,7 +1733,7 @@ def build_parser() -> argparse.ArgumentParser:
     # 4. search
     p_search = subparsers.add_parser(
         "search",
-        help="Run bitemporal Vietnamese legal search via POST /v1/laws/search.",
+        help="Run bitemporal Vietnamese legal search via POST /search.",
     )
     p_search.add_argument("query", help="Legal search query or citation.")
     p_search.add_argument(

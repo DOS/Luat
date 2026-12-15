@@ -13,8 +13,20 @@ from .async_client import (
     AsyncDosLawMcpClient,
     async_execute_law_tool,
 )
-from .client import DosLawApiError, DosLawClient, HttpResponse, HttpTransport
-from .mcp import MCP_PROTOCOL_VERSION, DosLawMcpClient, DosLawMcpError
+from .client import (
+    DEFAULT_BASE_URL,
+    DosLawApiError,
+    DosLawClient,
+    HttpResponse,
+    HttpTransport,
+)
+from .mcp import (
+    DEFAULT_MCP_ENDPOINT,
+    DEFAULT_MCP_URL,
+    MCP_PROTOCOL_VERSION,
+    DosLawMcpClient,
+    DosLawMcpError,
+)
 from .types import (
     AnnotationKind,
     AnswerMode,
@@ -106,6 +118,9 @@ __all__ = [
     "CitationVerdict",
     "ConfidenceLevel",
     "CoreRelationType",
+    "DEFAULT_BASE_URL",
+    "DEFAULT_MCP_ENDPOINT",
+    "DEFAULT_MCP_URL",
     "DEFAULT_TOLERANCE_SECONDS",
     "DocumentJurisdictionScope",
     "DosLawApiError",

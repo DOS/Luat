@@ -1,4 +1,4 @@
-# API Client Collections (`law.dos.ai`)
+# API Client Collections (`api.dos.ai/v1/law`)
 
 > **Language / Ngôn ngữ:** English | [Tiếng Việt](./README.vi.md)
 
@@ -10,27 +10,27 @@ Ready-to-import **Postman**, **Insomnia**, and **Bruno** collections generated d
 
 | Client | File / Directory | Format | Environment / Variables |
 |---|---|---|---|
-| **Postman** | [`postman/law-dos-ai-v1.postman_collection.json`](./postman/law-dos-ai-v1.postman_collection.json) | Postman Collection v2.1.0 | Collection variables `base_url` (`https://law.dos.ai`) and `api_key` (empty placeholder) |
-| **Insomnia** | [`insomnia/law-dos-ai-v1.insomnia.json`](./insomnia/law-dos-ai-v1.insomnia.json) | Insomnia Export v4 | `Base Environment` with `base_url` (`https://law.dos.ai`) and `api_key` (empty placeholder) |
+| **Postman** | [`postman/law-dos-ai-v1.postman_collection.json`](./postman/law-dos-ai-v1.postman_collection.json) | Postman Collection v2.1.0 | Collection variables `base_url` (`https://api.dos.ai/v1/law`) and `api_key` (empty placeholder) |
+| **Insomnia** | [`insomnia/law-dos-ai-v1.insomnia.json`](./insomnia/law-dos-ai-v1.insomnia.json) | Insomnia Export v4 | `Base Environment` with `base_url` (`https://api.dos.ai/v1/law`) and `api_key` (empty placeholder) |
 | **Bruno** | [`bruno/`](./bruno/bruno.json) | Git-native `.bru` collection + `bruno.json` | [`bruno/environments/production.bru`](./bruno/environments/production.bru) (`base_url`, secret `api_key`) |
 
 ---
 
 ## Quick Import & Setting `api_key`
 
-All collections default `base_url` to `https://law.dos.ai` and leave `api_key` empty/secret so no credentials are ever stored in Git.
+All collections default `base_url` to `https://api.dos.ai/v1/law` and leave `api_key` empty/secret so no credentials are ever stored in Git.
 
 ### 1. Postman
 1. Open Postman → **Import** → drop [`postman/law-dos-ai-v1.postman_collection.json`](./postman/law-dos-ai-v1.postman_collection.json) (or paste its raw GitHub file URL).
-2. Open the imported **DOS Legal Core API (law.dos.ai / Luat.app)** collection → **Variables** tab.
-3. Keep `base_url` as `https://law.dos.ai`, paste your `dos_sk_...` key into the **Current value** column of `api_key`, and save. (Using **Current value** keeps your key local to your Postman session.)
-4. Run **Discovery → Get OpenAPI Spec** (unauthenticated) or any `/v1/*` request.
+2. Open the imported **DOS Legal Core API (api.dos.ai/v1/law / Luat.app)** collection → **Variables** tab.
+3. Keep `base_url` as `https://api.dos.ai/v1/law`, paste your `dos_sk_...` key into the **Current value** column of `api_key`, and save. (Using **Current value** keeps your key local to your Postman session.)
+4. Run **Discovery → Get OpenAPI Spec** (unauthenticated) or any `/v1/law/*` request.
 
 ### 2. Insomnia
 1. Open Insomnia → **Create / Import** → **From File** and select [`insomnia/law-dos-ai-v1.insomnia.json`](./insomnia/law-dos-ai-v1.insomnia.json).
 2. Open **Base Environment** in the top-left environment switcher.
-3. Confirm `base_url` is `https://law.dos.ai` and set `api_key` to your `dos_sk_...` key (or create a private sub-environment overriding `api_key`).
-4. Every `/v1/*` request automatically injects `Authorization: Bearer {{ _.api_key }}`, while **Discovery → Get OpenAPI Spec** sends no auth header.
+3. Confirm `base_url` is `https://api.dos.ai/v1/law` and set `api_key` to your `dos_sk_...` key (or create a private sub-environment overriding `api_key`).
+4. Every `/v1/law/*` request automatically injects `Authorization: Bearer {{ _.api_key }}`, while **Discovery → Get OpenAPI Spec** sends no auth header.
 
 ### 3. Bruno (Desktop App & CLI)
 1. Open Bruno → **Open Collection** → select the [`collections/bruno`](./bruno/bruno.json) folder directly from your clone.
@@ -47,15 +47,15 @@ All collections default `base_url` to `https://law.dos.ai` and leave `api_key` e
 
 | Folder | Endpoints | Auth & Tier Notes |
 |---|---|---|
-| **Discovery** | `GET /openapi.json` | Public (unauthenticated OpenAPI 3.1.0 discovery) |
-| **Laws & Bitemporal** | `POST /v1/laws/search`, `GET /v1/laws/article`, `GET /v1/laws/as-of`, `POST /v1/laws/effectiveness`, `POST /v1/laws/compare`, `POST /v1/laws/related`, `POST /v1/laws/recent-changes`, `GET /v1/laws/catalog` | Bearer `{{api_key}}` — Free & Paid tiers |
-| **Citations & Wiki** | `POST /v1/wiki/topics`, `GET /v1/wiki/topics/{slug}`, `POST /v1/citations/verify` | Bearer `{{api_key}}` — Free & Paid tiers |
-| **Compliance & Watch** | `POST /v1/compliance/obligations`, `POST /v1/watch/subscriptions`, `GET /v1/watch/subscriptions`, `DELETE /v1/watch/subscriptions/{id}` | Bearer `{{api_key}}` — Paid tier (mutations require non-viewer org role) |
-| **Feedback & Annotations** | `POST /v1/feedback`, `GET /v1/annotations`, `POST /v1/annotations`, `DELETE /v1/annotations/{id}` | Bearer `{{api_key}}` — Paid tier (mutations require non-viewer org role) |
+| **Discovery** | `GET /v1/law/openapi.json` (`{{base_url}}/openapi.json`) | Public (unauthenticated OpenAPI 3.1.0 discovery) |
+| **Laws & Bitemporal** | `POST /v1/law/search`, `GET /v1/law/article`, `GET /v1/law/as-of`, `POST /v1/law/effectiveness`, `POST /v1/law/compare`, `POST /v1/law/related`, `POST /v1/law/recent-changes`, `GET /v1/law/catalog` | Bearer `{{api_key}}` — Free & Paid tiers |
+| **Citations & Wiki** | `POST /v1/law/wiki/topics`, `GET /v1/law/wiki/topics/{slug}`, `POST /v1/law/citations/verify` | Bearer `{{api_key}}` — Free & Paid tiers |
+| **Compliance & Watch** | `POST /v1/law/compliance/obligations`, `POST /v1/law/watch/subscriptions`, `GET /v1/law/watch/subscriptions`, `DELETE /v1/law/watch/subscriptions/{id}` | Bearer `{{api_key}}` — Paid tier (mutations require non-viewer org role) |
+| **Feedback & Annotations** | `POST /v1/law/feedback`, `GET /v1/law/annotations`, `POST /v1/law/annotations`, `DELETE /v1/law/annotations/{id}` | Bearer `{{api_key}}` — Paid tier (mutations require non-viewer org role) |
 
 > **Notes on optional query parameters & security:**
-> - Optional query parameters without active defaults (such as `locale` on `/v1/laws/as-of`, `as_of_date`/`status`/`issuer`/`year`/`scope`/`province` on `/v1/laws/catalog`, and `include_stale` on `/v1/wiki/topics/{slug}`) are included in each collection as disabled examples so requests succeed immediately and can be toggled on in one click. Note that `province` cannot be combined with `scope=central` (HTTP 400).
-> - **Tenant isolation (`tenant_org_id`):** Organization ownership is always derived server-side from your `dos_sk_...` API key or `DOS.Me` SSO JWT (see [`docs/authentication.md`](../docs/authentication.md)). Never include `tenant_org_id` in `POST /v1/watch/subscriptions` or any request payload.
+> - Optional query parameters without active defaults (such as `locale` on `/v1/law/as-of`, `as_of_date`/`status`/`issuer`/`year`/`scope`/`province` on `/v1/law/catalog`, and `include_stale` on `/v1/law/wiki/topics/{slug}`) are included in each collection as disabled examples so requests succeed immediately and can be toggled on in one click. Note that `province` cannot be combined with `scope=central` (HTTP 400).
+> - **Tenant isolation (`tenant_org_id`):** Organization ownership is always derived server-side from your `dos_sk_...` API key or `DOS.Me` SSO JWT (see [`docs/authentication.md`](../docs/authentication.md)). Never include `tenant_org_id` in `POST /v1/law/watch/subscriptions` or any request payload.
 > - **Secret hygiene:** Never commit real `dos_sk_...` keys into `collections/` or any repository file.
 
 ---

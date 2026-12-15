@@ -29,14 +29,14 @@ function createCaptureIo(
 
 describe("dos-law-check mcp-proxy", () => {
   it("enforces HTTPS or loopback URL guard and redacts secrets", () => {
-    assert.equal(isAllowedEndpointUrl("https://law.dos.ai/mcp"), true);
+    assert.equal(isAllowedEndpointUrl("https://api.dos.ai/mcp/law"), true);
     assert.equal(isAllowedEndpointUrl("http://127.0.0.1:8787/mcp"), true);
     assert.equal(isAllowedEndpointUrl("http://localhost:8787/mcp"), true);
     assert.equal(isAllowedEndpointUrl("http://[::1]:8787/mcp"), true);
 
     assert.equal(isAllowedEndpointUrl("http://example.com/mcp"), false);
     assert.equal(isAllowedEndpointUrl("http://192.168.1.50:8787/mcp"), false);
-    assert.equal(isAllowedEndpointUrl("ftp://law.dos.ai/mcp"), false);
+    assert.equal(isAllowedEndpointUrl("ftp://api.dos.ai/mcp/law"), false);
     assert.equal(isAllowedEndpointUrl("not-a-url"), false);
 
     const secret = "dos_sk_mock_proxy_secret_01";
@@ -327,7 +327,7 @@ describe("dos-law-check mcp-proxy", () => {
 
     await runMcpProxy({
       apiKey: secret,
-      endpoint: "https://law.dos.ai/mcp",
+      endpoint: "https://api.dos.ai/mcp/law",
       input: Readable.from([`${lines.join("\n")}\n`]),
       stdout: (line) => out.push(line),
       stderr: (line) => err.push(line),

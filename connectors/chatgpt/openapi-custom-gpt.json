@@ -3,12 +3,12 @@
   "info": {
     "title": "DOS Law Vietnamese Legal Intelligence (Custom GPT Actions)",
     "version": "1.0.0",
-    "description": "Trimmed read-only OpenAPI 3.1.0 schema for ChatGPT Custom GPT Actions targeting https://law.dos.ai/v1 (10 grounded Vietnamese legal research, catalog browsing, point-in-time effectiveness, and citation verification operations)."
+    "description": "Trimmed read-only OpenAPI 3.1.0 schema for ChatGPT Custom GPT Actions targeting https://api.dos.ai/v1/law (10 grounded Vietnamese legal research, catalog browsing, point-in-time effectiveness, and citation verification operations)."
   },
   "servers": [
     {
-      "url": "https://law.dos.ai/v1",
-      "description": "DOS Law Commercial API Gateway"
+      "url": "https://api.dos.ai/v1/law",
+      "description": "DOS Legal Core Unified API Gateway"
     }
   ],
   "security": [
@@ -17,7 +17,7 @@
     }
   ],
   "paths": {
-    "/laws/search": {
+    "/search": {
       "post": {
         "operationId": "searchLaws",
         "summary": "Hybrid Vietnamese legal search filtered by point-in-time validity, document metadata, search field scope, jurisdiction scope, and province",
@@ -46,7 +46,7 @@
         }
       }
     },
-    "/laws/article": {
+    "/article": {
       "get": {
         "operationId": "getArticle",
         "summary": "Fetch an exact Vietnamese legal clause/article by canonical ELI/AKN URI",
@@ -85,7 +85,7 @@
         }
       }
     },
-    "/laws/as-of": {
+    "/as-of": {
       "get": {
         "operationId": "getLawAsOf",
         "summary": "Reconstruct a point-in-time consolidated legal document view",
@@ -134,7 +134,7 @@
         }
       }
     },
-    "/laws/effectiveness": {
+    "/effectiveness": {
       "post": {
         "operationId": "checkEffectiveness",
         "summary": "Deterministic point-in-time legal effectiveness check",
@@ -163,7 +163,7 @@
         }
       }
     },
-    "/laws/compare": {
+    "/compare": {
       "post": {
         "operationId": "compareVersions",
         "summary": "Structured clause-level diff between two legal dates",
@@ -192,7 +192,7 @@
         }
       }
     },
-    "/laws/related": {
+    "/related": {
       "post": {
         "operationId": "getRelatedLaws",
         "summary": "Traverse amending, guiding, implementing, and repealing legal documents",
@@ -221,7 +221,7 @@
         }
       }
     },
-    "/laws/recent-changes": {
+    "/recent-changes": {
       "post": {
         "operationId": "getRecentChanges",
         "summary": "List newly published, amended, repealed, or upcoming legal provisions",
@@ -250,7 +250,7 @@
         }
       }
     },
-    "/laws/catalog": {
+    "/catalog": {
       "get": {
         "operationId": "browseCatalog",
         "summary": "Browse and filter Vietnamese legal documents by domain, type, issuer, year, jurisdiction scope, province, and effectiveness status",
@@ -480,7 +480,7 @@
     "schemas": {
       "JsonResult": {
         "type": "object",
-        "description": "Structured JSON payload returned by law.dos.ai"
+        "description": "Structured JSON payload returned by api.dos.ai/v1/law"
       },
       "SearchLawsRequest": {
         "type": "object",

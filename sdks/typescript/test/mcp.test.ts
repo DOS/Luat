@@ -8,12 +8,12 @@ import {
 
 describe("DosLawMcpClient", () => {
   it("completes full MCP 2025-03-26 handshake (initialize + notifications/initialized 202) and ping", async () => {
-    const requests: Array<{ headers: Record<string, string>; body: Record<string, unknown> }> = [];
+    const requests: Array<{ url: string; headers: Record<string, string>; body: Record<string, unknown> }> = [];
 
-    const mockFetch: typeof globalThis.fetch = async (_url, init) => {
+    const mockFetch: typeof globalThis.fetch = async (input, init) => {
       const headers = init?.headers as Record<string, string>;
       const body = JSON.parse(String(init?.body)) as Record<string, unknown>;
-      requests.push({ headers, body });
+      requests.push({ url: String(input), headers, body });
 
       if (body["method"] === "initialize") {
         return new Response(
@@ -47,6 +47,7 @@ describe("DosLawMcpClient", () => {
     assert.equal(info["protocolVersion"], MCP_PROTOCOL_VERSION);
     assert.deepEqual(pong, {});
     assert.equal(requests.length, 3);
+    assert.equal(requests[0]!.url, "https://api.dos.ai/mcp/law");
     assert.equal(requests[0]!.body["method"], "initialize");
     assert.deepEqual(
       (requests[0]!.body["params"] as Record<string, unknown>)["clientInfo"],

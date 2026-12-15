@@ -1,8 +1,8 @@
 {
   "info": {
     "_postman_id": "b2a09c87-4d39-410b-a31d-34b11800b953",
-    "name": "DOS Legal Core API (law.dos.ai / Luat.app)",
-    "description": "Canonical REST v1 & EvidencePack contract for Vietnamese bitemporal legal intelligence (paired with Streamable HTTP MCP 2025-03-26 at /mcp).\n\nOpenAPI 3.1.0 (API v1.0.0). Set the collection variable `api_key` (Current value) to your dos_sk_... key before calling /v1/* endpoints.",
+    "name": "DOS Legal Core API (api.dos.ai/v1/law / Luat.app)",
+    "description": "Canonical REST v1 & EvidencePack contract for Vietnamese bitemporal legal intelligence (paired with Streamable HTTP MCP 2025-03-26 at https://api.dos.ai/mcp/law).\n\nOpenAPI 3.1.0 (API v1.0.0). Set the collection variable `api_key` (Current value) to your dos_sk_... key before calling /v1/law/* endpoints.",
     "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
   },
   "auth": {
@@ -18,7 +18,7 @@
   "variable": [
     {
       "key": "base_url",
-      "value": "https://law.dos.ai",
+      "value": "https://api.dos.ai/v1/law",
       "type": "string"
     },
     {
@@ -52,7 +52,7 @@
                 "openapi.json"
               ]
             },
-            "description": "Fetch live host-matched OpenAPI 3.1.0 specification\n\nPublic discovery endpoint exposed by the commercial law.dos.ai gateway with host-matched servers.\n\nOperation ID: getOpenApiSpec\nAccess: Public (no authentication required)",
+            "description": "Fetch live host-matched OpenAPI 3.1.0 specification\n\nPublic discovery endpoint exposed by the unified api.dos.ai/v1/law gateway with host-matched servers.\n\nOperation ID: getOpenApiSpec\nAccess: Public (no authentication required)",
             "auth": {
               "type": "noauth"
             }
@@ -82,13 +82,11 @@
               }
             ],
             "url": {
-              "raw": "{{base_url}}/v1/laws/search",
+              "raw": "{{base_url}}/search",
               "host": [
                 "{{base_url}}"
               ],
               "path": [
-                "v1",
-                "laws",
                 "search"
               ]
             },
@@ -117,13 +115,11 @@
               }
             ],
             "url": {
-              "raw": "{{base_url}}/v1/laws/article?node_uri=vn/nd/2020/123-nd-cp/art-10/cl-2&as_of_date=2025-12-31",
+              "raw": "{{base_url}}/article?node_uri=vn/nd/2020/123-nd-cp/art-10/cl-2&as_of_date=2025-12-31",
               "host": [
                 "{{base_url}}"
               ],
               "path": [
-                "v1",
-                "laws",
                 "article"
               ],
               "query": [
@@ -157,13 +153,11 @@
               }
             ],
             "url": {
-              "raw": "{{base_url}}/v1/laws/as-of?doc_uri=vn/nd/2020/123-nd-cp&as_of_date=2025-12-31",
+              "raw": "{{base_url}}/as-of?doc_uri=vn/nd/2020/123-nd-cp&as_of_date=2025-12-31",
               "host": [
                 "{{base_url}}"
               ],
               "path": [
-                "v1",
-                "laws",
                 "as-of"
               ],
               "query": [
@@ -208,13 +202,11 @@
               }
             ],
             "url": {
-              "raw": "{{base_url}}/v1/laws/effectiveness",
+              "raw": "{{base_url}}/effectiveness",
               "host": [
                 "{{base_url}}"
               ],
               "path": [
-                "v1",
-                "laws",
                 "effectiveness"
               ]
             },
@@ -248,13 +240,11 @@
               }
             ],
             "url": {
-              "raw": "{{base_url}}/v1/laws/compare",
+              "raw": "{{base_url}}/compare",
               "host": [
                 "{{base_url}}"
               ],
               "path": [
-                "v1",
-                "laws",
                 "compare"
               ]
             },
@@ -288,13 +278,11 @@
               }
             ],
             "url": {
-              "raw": "{{base_url}}/v1/laws/related",
+              "raw": "{{base_url}}/related",
               "host": [
                 "{{base_url}}"
               ],
               "path": [
-                "v1",
-                "laws",
                 "related"
               ]
             },
@@ -328,13 +316,11 @@
               }
             ],
             "url": {
-              "raw": "{{base_url}}/v1/laws/recent-changes",
+              "raw": "{{base_url}}/recent-changes",
               "host": [
                 "{{base_url}}"
               ],
               "path": [
-                "v1",
-                "laws",
                 "recent-changes"
               ]
             },
@@ -363,13 +349,11 @@
               }
             ],
             "url": {
-              "raw": "{{base_url}}/v1/laws/catalog?domain=tax&doc_type=luat&sort=issued_desc&page=1&limit=20",
+              "raw": "{{base_url}}/catalog?domain=tax&doc_type=luat&sort=issued_desc&page=1&limit=20",
               "host": [
                 "{{base_url}}"
               ],
               "path": [
-                "v1",
-                "laws",
                 "catalog"
               ],
               "query": [
@@ -468,12 +452,11 @@
               }
             ],
             "url": {
-              "raw": "{{base_url}}/v1/wiki/topics",
+              "raw": "{{base_url}}/wiki/topics",
               "host": [
                 "{{base_url}}"
               ],
               "path": [
-                "v1",
                 "wiki",
                 "topics"
               ]
@@ -503,12 +486,11 @@
               }
             ],
             "url": {
-              "raw": "{{base_url}}/v1/wiki/topics/:slug",
+              "raw": "{{base_url}}/wiki/topics/:slug",
               "host": [
                 "{{base_url}}"
               ],
               "path": [
-                "v1",
                 "wiki",
                 "topics",
                 ":slug"
@@ -550,12 +532,11 @@
               }
             ],
             "url": {
-              "raw": "{{base_url}}/v1/citations/verify",
+              "raw": "{{base_url}}/citations/verify",
               "host": [
                 "{{base_url}}"
               ],
               "path": [
-                "v1",
                 "citations",
                 "verify"
               ]
@@ -596,12 +577,11 @@
               }
             ],
             "url": {
-              "raw": "{{base_url}}/v1/compliance/obligations",
+              "raw": "{{base_url}}/compliance/obligations",
               "host": [
                 "{{base_url}}"
               ],
               "path": [
-                "v1",
                 "compliance",
                 "obligations"
               ]
@@ -636,12 +616,11 @@
               }
             ],
             "url": {
-              "raw": "{{base_url}}/v1/watch/subscriptions",
+              "raw": "{{base_url}}/watch/subscriptions",
               "host": [
                 "{{base_url}}"
               ],
               "path": [
-                "v1",
                 "watch",
                 "subscriptions"
               ]
@@ -671,12 +650,11 @@
               }
             ],
             "url": {
-              "raw": "{{base_url}}/v1/watch/subscriptions",
+              "raw": "{{base_url}}/watch/subscriptions",
               "host": [
                 "{{base_url}}"
               ],
               "path": [
-                "v1",
                 "watch",
                 "subscriptions"
               ]
@@ -697,12 +675,11 @@
               }
             ],
             "url": {
-              "raw": "{{base_url}}/v1/watch/subscriptions/:id",
+              "raw": "{{base_url}}/watch/subscriptions/:id",
               "host": [
                 "{{base_url}}"
               ],
               "path": [
-                "v1",
                 "watch",
                 "subscriptions",
                 ":id"
@@ -742,12 +719,11 @@
               }
             ],
             "url": {
-              "raw": "{{base_url}}/v1/feedback",
+              "raw": "{{base_url}}/feedback",
               "host": [
                 "{{base_url}}"
               ],
               "path": [
-                "v1",
                 "feedback"
               ]
             },
@@ -776,12 +752,11 @@
               }
             ],
             "url": {
-              "raw": "{{base_url}}/v1/annotations",
+              "raw": "{{base_url}}/annotations",
               "host": [
                 "{{base_url}}"
               ],
               "path": [
-                "v1",
                 "annotations"
               ]
             },
@@ -806,12 +781,11 @@
               }
             ],
             "url": {
-              "raw": "{{base_url}}/v1/annotations",
+              "raw": "{{base_url}}/annotations",
               "host": [
                 "{{base_url}}"
               ],
               "path": [
-                "v1",
                 "annotations"
               ]
             },
@@ -840,12 +814,11 @@
               }
             ],
             "url": {
-              "raw": "{{base_url}}/v1/annotations/:id",
+              "raw": "{{base_url}}/annotations/:id",
               "host": [
                 "{{base_url}}"
               ],
               "path": [
-                "v1",
                 "annotations",
                 ":id"
               ],

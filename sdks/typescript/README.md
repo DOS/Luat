@@ -1,9 +1,9 @@
 # `@dos.ai/law` (TypeScript)
 
-Thin, zero-runtime-dependency TypeScript SDK (`Apache-2.0`) for **[law.dos.ai](https://law.dos.ai)**:
+Thin, zero-runtime-dependency TypeScript SDK (`Apache-2.0`) for **DOS Legal Core API (`https://api.dos.ai/v1/law` / [Luat.app](https://luat.app))**:
 
-- `DosLawClient` — Typed REST API v1 client for all 11 Vietnamese legal intelligence endpoints.
-- `DosLawMcpClient` — Streamable HTTP JSON-RPC 2.0 (`MCP 2025-03-26`) client targeting `https://law.dos.ai/mcp`.
+- `DosLawClient` — Typed REST API v1 client for all 11 Vietnamese legal intelligence endpoints (base URL `https://api.dos.ai/v1/law`).
+- `DosLawMcpClient` — Streamable HTTP JSON-RPC 2.0 (`MCP 2025-03-26`) client targeting `https://api.dos.ai/mcp/law`.
 - `verifyWebhookSignature` / `assertValidWebhookSignature` — Constant-time HMAC-SHA256 webhook verification with ±5-minute replay protection.
 - Canonical ELI/AKN URI parsers & builders (`parseCanonicalUri`, `isValidCanonicalUri`, `buildDocumentUri`, `buildNodeUri`).
 
@@ -40,7 +40,7 @@ const verified = assertValidWebhookSignature({
 ## AI Agent Tool Adapters & Automatic Retries
 
 - **Bounded automatic retries:** Safe read-only REST and MCP calls automatically retry HTTP `429` (honoring `Retry-After` up to `retryMaxDelayMs`) and `503` (exponential backoff, default `maxRetries: 2`). Mutating writes (`subscribeChanges`, `submitFeedback`, `createAnnotation`) are never auto-retried.
-- **Zero-dependency framework adapters:** Export `toOpenAiTools`, `toAnthropicTools`, `toGeminiTools`, `createLawToolExecutor`, and `createLawToolMap` synced 1:1 with the 11 canonical `law.dos.ai` tools:
+- **Zero-dependency framework adapters:** Export `toOpenAiTools`, `toAnthropicTools`, `toGeminiTools`, `createLawToolExecutor`, and `createLawToolMap` synced 1:1 with the 11 canonical DOS Legal Core tools (`api.dos.ai/mcp/law`):
 
 ```ts
 import {
@@ -72,14 +72,14 @@ DOS_API_KEY="dos_sk_..." DOS_LEGAL_WEBHOOK_SECRET="whsec_..." npx dos-law-check 
 npx dos-law-check init claude-code
 npx dos-law-check init gemini-cli --write ~/.gemini/settings.json --force
 
-# Check https://law.dos.ai/openapi.json and optional authenticated REST v1 search
+# Check https://api.dos.ai/v1/law/openapi.json and optional authenticated POST /v1/law/search
 DOS_API_KEY="dos_sk_..." npx dos-law-check rest-check
 
-# Check https://law.dos.ai/mcp handshake, ping, and 11-tool discovery
+# Check https://api.dos.ai/mcp/law handshake, ping, and 11-tool discovery
 DOS_API_KEY="dos_sk_..." npx dos-law-check mcp-check
 
-# Bridge legacy stdio-only MCP clients to Streamable HTTP (https://law.dos.ai/mcp)
-DOS_API_KEY="dos_sk_..." npx dos-law-check mcp-proxy [--endpoint https://law.dos.ai/mcp] [--api-key-env DOS_API_KEY]
+# Bridge legacy stdio-only MCP clients to Streamable HTTP (https://api.dos.ai/mcp/law)
+DOS_API_KEY="dos_sk_..." npx dos-law-check mcp-proxy [--endpoint https://api.dos.ai/mcp/law] [--api-key-env DOS_API_KEY]
 
 # Validate & parse a Canonical Vietnamese Legal URI
 npx dos-law-check uri-check vn/nd/2020/123-nd-cp/art-10/cl-2

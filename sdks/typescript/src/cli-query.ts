@@ -1,5 +1,5 @@
 import type { CliIo } from "./cli.js";
-import { DosLawApiError, DosLawClient } from "./client.js";
+import { DEFAULT_BASE_URL, DosLawApiError, DosLawClient } from "./client.js";
 import { DEFAULT_API_KEY_ENV, isAllowedEndpointUrl } from "./mcp-proxy.js";
 import {
   CATALOG_DOC_TYPE_INPUT_VALUES,
@@ -21,7 +21,7 @@ import {
   type VietnamProvinceCode,
 } from "./types.js";
 
-export const DEFAULT_LAW_BASE_URL = "https://law.dos.ai";
+export const DEFAULT_LAW_BASE_URL = DEFAULT_BASE_URL;
 
 const VALID_EFFECTIVENESS_STATUSES = new Set<EffectivenessStatus>(
   EFFECTIVENESS_STATUSES

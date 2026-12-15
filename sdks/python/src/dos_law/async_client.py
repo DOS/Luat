@@ -8,6 +8,7 @@ from typing import Any, Awaitable, Callable, Mapping, Sequence, cast
 
 from .agent_tools import LawToolName, get_law_tool_definitions
 from .client import (
+    DEFAULT_BASE_URL,
     DEFAULT_MAX_RETRIES,
     DEFAULT_RETRY_BASE_DELAY,
     DEFAULT_RETRY_MAX_DELAY,
@@ -20,7 +21,12 @@ from .client import (
     _default_transport,
     _validate_retry_config,
 )
-from .mcp import MCP_PROTOCOL_VERSION, DosLawMcpError, _parse_sse_jsonrpc
+from .mcp import (
+    DEFAULT_MCP_URL,
+    MCP_PROTOCOL_VERSION,
+    DosLawMcpError,
+    _parse_sse_jsonrpc,
+)
 from .types import (
     AnnotationKind,
     BrowseCatalogOutput,
@@ -187,13 +193,13 @@ class _AsyncHttpBase:
 
 
 class AsyncDosLawClient(_AsyncHttpBase):
-    """Zero-dependency async REST v1 client for law.dos.ai."""
+    """Zero-dependency async REST v1 client for api.dos.ai/v1/law."""
 
     def __init__(
         self,
         api_key: str,
         *,
-        base_url: str = "https://law.dos.ai",
+        base_url: str = DEFAULT_BASE_URL,
         timeout: float = 30.0,
         max_retries: int = DEFAULT_MAX_RETRIES,
         retry_base_delay: float = DEFAULT_RETRY_BASE_DELAY,
@@ -216,7 +222,7 @@ class AsyncDosLawClient(_AsyncHttpBase):
             async_sleep=async_sleep,
             transport=transport,
         )
-        self._base_url = base_url.rstrip("/")
+        self._base_url = base_url.strip().rstrip("/")
 
     async def __aenter__(self) -> AsyncDosLawClient:
         return self
@@ -329,7 +335,7 @@ class AsyncDosLawClient(_AsyncHttpBase):
             search_in=search_in,
         )
         return await self._request(
-            "POST", "/v1/laws/search", body=payload, retryable=True
+            "POST", "/search", body=payload, retryable=True
         )
 
     async def browse_catalog(
@@ -362,7 +368,7 @@ class AsyncDosLawClient(_AsyncHttpBase):
         )
         return await self._request(
             "GET",
-            "/v1/laws/catalog",
+            "/catalog",
             query=query,
             retryable=True,
         )
@@ -372,7 +378,7 @@ class AsyncDosLawClient(_AsyncHttpBase):
     ) -> dict[str, Any]:
         return await self._request(
             "GET",
-            "/v1/laws/article",
+            "/article",
             query={"node_uri": node_uri, "as_of_date": as_of_date},
             retryable=True,
         )
@@ -386,7 +392,7 @@ class AsyncDosLawClient(_AsyncHttpBase):
     ) -> dict[str, Any]:
         return await self._request(
             "GET",
-            "/v1/laws/as-of",
+            "/as-of",
             query={"doc_uri": doc_uri, "as_of_date": as_of_date, "locale": locale},
             retryable=True,
         )
@@ -396,7 +402,7 @@ class AsyncDosLawClient(_AsyncHttpBase):
     ) -> dict[str, Any]:
         return await self._request(
             "POST",
-            "/v1/laws/effectiveness",
+            "/effectiveness",
             body={
                 "doc_uri_or_node_uri": doc_uri_or_node_uri,
                 "as_of_date": as_of_date,
@@ -409,7 +415,7 @@ class AsyncDosLawClient(_AsyncHttpBase):
     ) -> dict[str, Any]:
         return await self._request(
             "POST",
-            "/v1/laws/compare",
+            "/compare",
             body={"node_uri": node_uri, "date_a": date_a, "date_b": date_b},
             retryable=True,
         )
@@ -427,7 +433,7 @@ class AsyncDosLawClient(_AsyncHttpBase):
         if depth is not None:
             payload["depth"] = depth
         return await self._request(
-            "POST", "/v1/laws/related", body=payload, retryable=True
+            "POST", "/related", body=payload, retryable=True
         )
 
     async def get_recent_changes(
@@ -443,7 +449,7 @@ class AsyncDosLawClient(_AsyncHttpBase):
         if impact_level is not None:
             payload["impact_level"] = impact_level
         return await self._request(
-            "POST", "/v1/laws/recent-changes", body=payload, retryable=True
+            "POST", "/recent-changes", body=payload, retryable=True
         )
 
     async def get_wiki_topic(
@@ -453,7 +459,7 @@ class AsyncDosLawClient(_AsyncHttpBase):
         if include_stale is not None:
             payload["include_stale"] = include_stale
         return await self._request(
-            "POST", "/v1/wiki/topics", body=payload, retryable=True
+            "POST", "/wiki/topics", body=payload, retryable=True
         )
 
     async def get_wiki_topic_by_slug(
@@ -462,7 +468,7 @@ class AsyncDosLawClient(_AsyncHttpBase):
         encoded = urllib.parse.quote(slug, safe="")
         return await self._request(
             "GET",
-            f"/v1/wiki/topics/{encoded}",
+            f"/wiki/topics/{encoded}",
             query={"include_stale": include_stale},
             retryable=True,
         )
@@ -484,7 +490,7 @@ class AsyncDosLawClient(_AsyncHttpBase):
         if as_of_date is not None:
             payload["as_of_date"] = as_of_date
         return await self._request(
-            "POST", "/v1/citations/verify", body=payload, retryable=True
+            "POST", "/citations/verify", body=payload, retryable=True
         )
 
     async def check_obligations(
@@ -505,7 +511,7 @@ class AsyncDosLawClient(_AsyncHttpBase):
             payload["entity_profile_id"] = entity_profile_id
         return await self._request(
             "POST",
-            "/v1/compliance/obligations",
+            "/compliance/obligations",
             body=payload,
             retryable=True,
         )
@@ -528,18 +534,18 @@ class AsyncDosLawClient(_AsyncHttpBase):
         if entity_profile_id is not None:
             payload["entity_profile_id"] = entity_profile_id
         return await self._request(
-            "POST", "/v1/watch/subscriptions", body=payload, retryable=False
+            "POST", "/watch/subscriptions", body=payload, retryable=False
         )
 
     async def list_watch_subscriptions(self) -> dict[str, Any]:
-        return await self._request("GET", "/v1/watch/subscriptions", retryable=True)
+        return await self._request("GET", "/watch/subscriptions", retryable=True)
 
     async def delete_watch_subscription(
         self, subscription_id: str
     ) -> dict[str, Any]:
         encoded = urllib.parse.quote(subscription_id, safe="")
         return await self._request(
-            "DELETE", f"/v1/watch/subscriptions/{encoded}", retryable=True
+            "DELETE", f"/watch/subscriptions/{encoded}", retryable=True
         )
 
     async def submit_feedback(
@@ -566,10 +572,10 @@ class AsyncDosLawClient(_AsyncHttpBase):
             payload["as_of_date"] = as_of_date
         if official_reference_url is not None:
             payload["official_reference_url"] = official_reference_url
-        return await self._request("POST", "/v1/feedback", body=payload, retryable=False)
+        return await self._request("POST", "/feedback", body=payload, retryable=False)
 
     async def list_annotations(self) -> list[TenantAnnotation]:
-        return await self._request("GET", "/v1/annotations", retryable=True)
+        return await self._request("GET", "/annotations", retryable=True)
 
     async def create_annotation(
         self,
@@ -587,13 +593,13 @@ class AsyncDosLawClient(_AsyncHttpBase):
         if note_body is not None:
             payload["note_body"] = note_body
         return await self._request(
-            "POST", "/v1/annotations", body=payload, retryable=False
+            "POST", "/annotations", body=payload, retryable=False
         )
 
     async def delete_annotation(self, annotation_id: str) -> dict[str, Any]:
         encoded = urllib.parse.quote(annotation_id, safe="")
         return await self._request(
-            "DELETE", f"/v1/annotations/{encoded}", retryable=True
+            "DELETE", f"/annotations/{encoded}", retryable=True
         )
 
     async def get_openapi_spec(self) -> dict[str, Any]:
@@ -601,13 +607,13 @@ class AsyncDosLawClient(_AsyncHttpBase):
 
 
 class AsyncDosLawMcpClient(_AsyncHttpBase):
-    """Zero-dependency async Streamable HTTP MCP 2025-03-26 client for law.dos.ai."""
+    """Zero-dependency async Streamable HTTP MCP 2025-03-26 client for api.dos.ai/mcp/law."""
 
     def __init__(
         self,
         api_key: str,
         *,
-        endpoint: str = "https://law.dos.ai/mcp",
+        endpoint: str = DEFAULT_MCP_URL,
         protocol_version: str = MCP_PROTOCOL_VERSION,
         client_name: str = "dos-law",
         client_version: str = "0.4.0",

@@ -9,7 +9,7 @@ import {
   runSearchCommand,
   type ParsedCliArgs,
 } from "./cli-query.js";
-import { DosLawApiError, DosLawClient } from "./client.js";
+import { DEFAULT_BASE_URL, DosLawApiError, DosLawClient } from "./client.js";
 import {
   getConnectorTemplate,
   isInitClient,
@@ -40,16 +40,16 @@ export interface CliIo {
   nowSeconds?: () => number;
 }
 
-const HELP_TEXT = `dos-law-check — Thin developer CLI for law.dos.ai (MCP 2025-03-26, Canonical URIs & HMAC Webhooks)
+const HELP_TEXT = `dos-law-check — Thin developer CLI for api.dos.ai/v1/law (MCP 2025-03-26, Canonical URIs & HMAC Webhooks)
 
 Usage:
-  dos-law-check doctor [--base-url https://law.dos.ai] [--mcp-endpoint https://law.dos.ai/mcp] [--portal-url https://beta.luat.app] [--check-portal] [--api-key-env DOS_API_KEY] [--secret-env DOS_LEGAL_WEBHOOK_SECRET] [--query "hóa đơn điện tử"]
+  dos-law-check doctor [--base-url https://api.dos.ai/v1/law] [--mcp-endpoint https://api.dos.ai/mcp/law] [--portal-url https://beta.luat.app] [--check-portal] [--api-key-env DOS_API_KEY] [--secret-env DOS_LEGAL_WEBHOOK_SECRET] [--query "hóa đơn điện tử"]
   dos-law-check init <client> [--write <path>] [--force]
-  dos-law-check catalog [--domain <key>] [--doc-type <type>] [--scope <central|provincial|all>] [--province <slug|name>] [--as-of <YYYY-MM-DD>] [--status <status>] [--issuer <text>] [--year <YYYY>] [--sort <sort>] [--page <n>] [--limit <n>] [--base-url https://law.dos.ai] [--api-key <key>] [--api-key-env DOS_API_KEY] [--json]
-  dos-law-check search <query> [--query <text>] [--as-of <YYYY-MM-DD>] [--domain <key>] [--doc-type <type>] [--status <status>] [--issuer <text>] [--year <YYYY>] [--search-in <all|number|title|content>] [--scope <central|provincial|all>] [--province <slug|name>] [--min-tier <bronze|silver|gold>] [--limit <n>] [--base-url https://law.dos.ai] [--api-key <key>] [--api-key-env DOS_API_KEY] [--json]
-  dos-law-check rest-check [--base-url https://law.dos.ai] [--api-key-env DOS_API_KEY] [--query "hóa đơn điện tử"]
-  dos-law-check mcp-check [--endpoint https://law.dos.ai/mcp] [--api-key-env DOS_API_KEY]
-  dos-law-check mcp-proxy [--endpoint https://law.dos.ai/mcp] [--api-key-env DOS_API_KEY]
+  dos-law-check catalog [--domain <key>] [--doc-type <type>] [--scope <central|provincial|all>] [--province <slug|name>] [--as-of <YYYY-MM-DD>] [--status <status>] [--issuer <text>] [--year <YYYY>] [--sort <sort>] [--page <n>] [--limit <n>] [--base-url https://api.dos.ai/v1/law] [--api-key <key>] [--api-key-env DOS_API_KEY] [--json]
+  dos-law-check search <query> [--query <text>] [--as-of <YYYY-MM-DD>] [--domain <key>] [--doc-type <type>] [--status <status>] [--issuer <text>] [--year <YYYY>] [--search-in <all|number|title|content>] [--scope <central|provincial|all>] [--province <slug|name>] [--min-tier <bronze|silver|gold>] [--limit <n>] [--base-url https://api.dos.ai/v1/law] [--api-key <key>] [--api-key-env DOS_API_KEY] [--json]
+  dos-law-check rest-check [--base-url https://api.dos.ai/v1/law] [--api-key-env DOS_API_KEY] [--query "hóa đơn điện tử"]
+  dos-law-check mcp-check [--endpoint https://api.dos.ai/mcp/law] [--api-key-env DOS_API_KEY]
+  dos-law-check mcp-proxy [--endpoint https://api.dos.ai/mcp/law] [--api-key-env DOS_API_KEY]
   dos-law-check uri-check <canonical-uri>
   dos-law-check webhook-sign --file <path> [--secret-env DOS_LEGAL_WEBHOOK_SECRET] [--timestamp <sec>] [--delivery-id <uuid>]
   dos-law-check webhook-verify --file <path> --timestamp <sec> --delivery-id <uuid> --signature <v1=...> [--secret-env DOS_LEGAL_WEBHOOK_SECRET] [--tolerance 300]
@@ -356,7 +356,7 @@ export async function runCli(argv: string[], io: CliIo): Promise<number> {
   }
 
   if (command === "rest-check") {
-    const rawBaseUrl = flags["base-url"] ?? "https://law.dos.ai";
+    const rawBaseUrl = flags["base-url"] ?? DEFAULT_BASE_URL;
     if (!isAllowedEndpointUrl(rawBaseUrl)) {
       io.stderr(
         "Error: --base-url must use https:// or local loopback http://127.0.0.1 / http://localhost."
@@ -493,7 +493,7 @@ export async function runCli(argv: string[], io: CliIo): Promise<number> {
       io.stderr(`Error: environment variable ${apiKeyEnv} is not set.`);
       return 1;
     }
-    const endpoint = flags["endpoint"] ?? "https://law.dos.ai/mcp";
+    const endpoint = flags["endpoint"] ?? DEFAULT_MCP_ENDPOINT;
     if (!isAllowedEndpointUrl(endpoint)) {
       io.stderr(
         "Error: --endpoint must use https:// or local loopback http://127.0.0.1 / http://localhost."

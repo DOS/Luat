@@ -1,8 +1,8 @@
 import type { Readable } from "node:stream";
 import { StringDecoder } from "node:string_decoder";
-import { MCP_PROTOCOL_VERSION } from "./mcp.js";
+import { DEFAULT_MCP_URL, MCP_PROTOCOL_VERSION } from "./mcp.js";
 
-export const DEFAULT_MCP_ENDPOINT = "https://law.dos.ai/mcp";
+export const DEFAULT_MCP_ENDPOINT = DEFAULT_MCP_URL;
 export const DEFAULT_API_KEY_ENV = "DOS_API_KEY";
 
 export interface McpProxyOptions {
