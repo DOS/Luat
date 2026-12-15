@@ -1,6 +1,6 @@
 # OpenAI Agents SDK Integration (TypeScript & Python)
 
-Connect the OpenAI Agents SDK directly to `https://law.dos.ai/mcp` over **Streamable HTTP (`MCP 2025-03-26`)** or wrap `dos-law` / `@dos.ai/law` as function tools.
+Connect the OpenAI Agents SDK directly to `https://api.dos.ai/mcp/law` (Beta: `https://beta-api.dos.ai/mcp/law`) over **Streamable HTTP (`MCP 2025-03-26`)** or wrap `dos-law` / `@dos.ai/law` as function tools.
 
 ## Option 1: Python OpenAI Agents SDK + Streamable HTTP MCP
 
@@ -25,7 +25,7 @@ async def main() -> None:
     async with MCPServerStreamableHttp(
         name="dos-law",
         params={
-            "url": "https://law.dos.ai/mcp",
+            "url": "https://api.dos.ai/mcp/law",
             "headers": {
                 "Authorization": f"Bearer {api_key}",
                 "MCP-Protocol-Version": "2025-03-26",

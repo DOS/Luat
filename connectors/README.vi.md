@@ -1,10 +1,10 @@
-# Bộ kết nối AI Client (`law.dos.ai`)
+# Bộ kết nối AI Client (`api.dos.ai` · `/mcp/law` & `/v1/law`)
 
 > **Ngôn ngữ / Language:** Tiếng Việt | [English](./README.md)
 
-Kết nối **[law.dos.ai](https://law.dos.ai)** (hệ thống trí tuệ pháp lý Việt Nam theo thời điểm hiệu lực, `MCP 2025-03-26` + OpenAPI v1) với các ứng dụng chat AI phổ biến, CLI/IDE lập trình cục bộ, Custom GPT và các agent framework.
+Kết nối **[Luat.app API & MCP](https://luat.app/api-mcp)** qua gateway thống nhất **`api.dos.ai`** (hệ thống trí tuệ pháp lý Việt Nam theo thời điểm hiệu lực, `MCP 2025-03-26` tại `https://api.dos.ai/mcp/law` + OpenAPI v1 tại `https://api.dos.ai/v1/law`) với các ứng dụng chat AI phổ biến, CLI/IDE lập trình cục bộ, Custom GPT và các agent framework — **1 tên miền gốc thống nhất (`api.dos.ai`) + 1 API key `dos_sk_...` xuyên suốt toàn hệ sinh thái DOS** (thay thế tên miền cũ `law.dos.ai`).
 
-> **Người dùng web phổ thông (Claude.ai Web/Mobile & ChatGPT Connectors):** Bạn **không cần** clone GitHub hay cài đặt bất kỳ mã nguồn cục bộ nào. Chỉ cần kết nối trực tiếp tới URL Remote MCP được host sẵn là `https://law.dos.ai/mcp` (hiện sử dụng Bearer token `dos_sk_...`; luồng đăng nhập 1-click `DOS.Me` OAuth 2.1 được vận hành phía server trên `law.dos.ai`).
+> **Người dùng web phổ thông (Claude.ai Web/Mobile & ChatGPT Connectors):** Bạn **không cần** clone GitHub hay cài đặt bất kỳ mã nguồn cục bộ nào. Chỉ cần kết nối trực tiếp tới URL Remote MCP được host sẵn là `https://api.dos.ai/mcp/law` (Beta: `https://beta-api.dos.ai/mcp/law`, sử dụng Bearer token `dos_sk_...` thống nhất từ [`app.dos.ai`](https://app.dos.ai); luồng đăng nhập 1-click `DOS.Me` OAuth 2.1 được vận hành phía server trên `api.dos.ai`).
 >
 > Thư mục này (cùng `mcp/configs/` và `sdks/`) tập trung vào **cấu hình công cụ lập trình cục bộ (CLI & IDE)**, **ChatGPT Custom GPT Actions (OpenAPI)** và **SDK adapters** cho những môi trường cần tệp cấu hình khai báo hoặc schema OpenAPI rút gọn.
 
@@ -14,10 +14,10 @@ Kết nối **[law.dos.ai](https://law.dos.ai)** (hệ thống trí tuệ pháp 
 
 | Nền tảng / Công cụ | Phương thức tích hợp | Tệp / Hướng dẫn |
 |---|---|---|
-| **Claude.ai (Web / Mobile)** | Remote MCP trực tiếp (`https://law.dos.ai/mcp`) — không cần mã nguồn GitHub | [`claude/README.md`](./claude/README.md) |
+| **Claude.ai (Web / Mobile)** | Remote MCP trực tiếp (`https://api.dos.ai/mcp/law`) — không cần mã nguồn GitHub | [`claude/README.md`](./claude/README.md) |
 | **Claude Desktop** | Cấu hình JSON MCP cục bộ | [`../mcp/configs/claude-desktop.json`](../mcp/configs/claude-desktop.json), [`claude/README.md`](./claude/README.md) |
 | **Claude Code** | `.mcp.json` hoặc `claude mcp add --transport http` | [`../mcp/configs/claude-code.json`](../mcp/configs/claude-code.json), [`claude/README.md`](./claude/README.md) |
-| **ChatGPT Connectors** | Remote MCP trực tiếp (`https://law.dos.ai/mcp`) — không cần mã nguồn GitHub | [`chatgpt/README.md`](./chatgpt/README.md) |
+| **ChatGPT Connectors** | Remote MCP trực tiếp (`https://api.dos.ai/mcp/law`) — không cần mã nguồn GitHub | [`chatgpt/README.md`](./chatgpt/README.md) |
 | **ChatGPT Custom GPT Actions** | OpenAPI 3.1.0 JSON rút gọn 10 thao tác chỉ đọc | [`chatgpt/openapi-custom-gpt.json`](./chatgpt/openapi-custom-gpt.json), [`chatgpt/README.md`](./chatgpt/README.md) |
 | **OpenAI Codex CLI** | `~/.codex/config.toml` (`bearer_token_env_var`) | [`../mcp/configs/codex-cli.toml`](../mcp/configs/codex-cli.toml) |
 | **Gemini CLI** | `~/.gemini/settings.json` (`httpUrl`) | [`../mcp/configs/gemini-cli.json`](../mcp/configs/gemini-cli.json), [`gemini/README.md`](./gemini/README.md) |
@@ -28,4 +28,4 @@ Kết nối **[law.dos.ai](https://law.dos.ai)** (hệ thống trí tuệ pháp 
 ## Quy tắc bảo mật
 
 - Không bao giờ ghi cứng (hardcode) API key `dos_sk_...` thật trong các tệp đã commit — luôn tham chiếu qua biến môi trường (`DOS_API_KEY`) hoặc secret prompt.
-- Mọi ngữ cảnh tenant (`tenant_org_id`) được gắn chặt hoàn toàn ở phía server trên `law.dos.ai` và không bao giờ lộ ra dưới dạng tham số công cụ.
+- Mọi ngữ cảnh tenant (`tenant_org_id`) được gắn chặt hoàn toàn ở phía server trên `api.dos.ai` và không bao giờ lộ ra dưới dạng tham số công cụ.

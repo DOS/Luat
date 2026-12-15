@@ -1,9 +1,10 @@
 # DOS Law MCP Connectors (`MCP 2025-03-26`)
 
-Connect any **Streamable HTTP JSON-RPC 2.0** (`MCP 2025-03-26`) client to the hosted Vietnamese Legal Intelligence MCP server at:
+Connect any **Streamable HTTP JSON-RPC 2.0** (`MCP 2025-03-26`) client to the hosted Vietnamese Legal Intelligence MCP server under the unified `api.dos.ai` gateway (1 base domain `api.dos.ai` + 1 `dos_sk_...` API key across the entire DOS ecosystem; replaces the retired `law.dos.ai` subdomain):
 
 ```text
-https://law.dos.ai/mcp
+Production: https://api.dos.ai/mcp/law
+Beta:       https://beta-api.dos.ai/mcp/law
 ```
 
 ## Authentication
@@ -48,6 +49,6 @@ The full machine-readable manifest is in [`tools.json`](./tools.json) and detail
 11. `subscribe_changes(domains, doc_uris?, entity_profile_id?, webhook_url)`
 
 ### Security Notes for `subscribe_changes`
-- **`tenant_org_id` is strictly server-bound:** It is derived exclusively from the verified `law.dos.ai` gateway claim and is **never** accepted as a tool parameter.
+- **`tenant_org_id` is strictly server-bound:** It is derived exclusively from the verified `api.dos.ai` gateway claim and is **never** accepted as a tool parameter.
 - **Webhook SSRF Protection:** `webhook_url` enforces HTTPS-only delivery and blocks loopback, RFC 1918 private networks, link-local, and cloud metadata IP ranges.
 - **Signing Secret:** A unique high-entropy HMAC-SHA256 signing secret is returned once upon subscription creation. Verify incoming deliveries using `@dos.ai/law` or `dos-law`.

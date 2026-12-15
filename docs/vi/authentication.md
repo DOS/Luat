@@ -4,7 +4,7 @@
 
 ## 1. Xác thực bằng API Key (`dos_sk_...`)
 
-Cả REST API (`https://law.dos.ai/v1/*`) và điểm cuối Streamable HTTP MCP (`https://law.dos.ai/mcp`) đều xác thực caller bằng API key của `DOS.AI` qua cơ chế HTTP Bearer:
+Cả REST API (`https://api.dos.ai/v1/law/*`; Beta: `https://beta-api.dos.ai/v1/law/*`) và điểm cuối Streamable HTTP MCP (`https://api.dos.ai/mcp/law`; Beta: `https://beta-api.dos.ai/mcp/law`) đều xác thực caller bằng **1 API key `DOS.AI` (`dos_sk_...`) thống nhất trên cùng tên miền gốc `api.dos.ai`** cho toàn bộ hệ sinh thái DOS (thay thế tên miền cũ `law.dos.ai`) qua cơ chế HTTP Bearer:
 
 ```http
 Authorization: Bearer dos_sk_<your_key>
@@ -19,19 +19,19 @@ Authorization: Bearer dos_sk_<your_key>
 ## 2. Đăng nhập Web Portal (`DOS.Me` SSO) & Phạm vi Tổ chức
 
 - `https://luat.app` sử dụng `DOS.Me` SSO cho các tính năng có xác thực của người dùng (bookmark cô lập theo tenant, ghi chú riêng từng điều khoản, danh sách theo dõi và chế độ nhúng trong `An Nhan` và `Ludy`). Tra cứu công khai hoạt động ẩn danh ở gói Free mà không làm lộ bất kỳ dữ liệu riêng tư nào của tenant.
-- `https://law.dos.ai` chấp nhận **cả** API key `DOS.AI` (`dos_sk_...`) và `DOS.Me` SSO JWT (được xác minh theo tư cách thành viên tổ chức đang hoạt động qua `active_org_id`). Caller có vai trò chỉ xem (`viewer`) trong tổ chức sẽ nhận lỗi `403 organization_write_forbidden` khi gọi các endpoint ghi (`POST /v1/watch/subscriptions`, `DELETE /v1/watch/subscriptions/{id}`, `POST /v1/feedback`, `POST /v1/annotations`, `DELETE /v1/annotations/{id}`, hoặc công cụ MCP `subscribe_changes`).
+- `https://api.dos.ai` chấp nhận **cả** API key `DOS.AI` (`dos_sk_...`) và `DOS.Me` SSO JWT (được xác minh theo tư cách thành viên tổ chức đang hoạt động qua `active_org_id`). Caller có vai trò chỉ xem (`viewer`) trong tổ chức sẽ nhận lỗi `403 organization_write_forbidden` khi gọi các endpoint ghi (`POST /v1/law/watch/subscriptions`, `DELETE /v1/law/watch/subscriptions/{id}`, `POST /v1/law/feedback`, `POST /v1/law/annotations`, `DELETE /v1/law/annotations/{id}`, hoặc công cụ MCP `subscribe_changes`).
 
 ---
 
 ## 3. Các gói thương mại, Giới hạn tần suất & Xử lý lỗi Gateway
 
-`https://law.dos.ai` áp dụng 4 gói quyền thương mại (`free`, `usage_based_cloud`, `enterprise`, `private_deployment`) và cung cấp tài liệu OpenAPI 3.1.0 khớp host tại `GET /openapi.json` (gồm **19 thao tác trên 17 đường dẫn** ở OpenAPI v1):
+Gateway pháp lý trên `https://api.dos.ai/v1/law` áp dụng 4 gói quyền thương mại (`free`, `usage_based_cloud`, `enterprise`, `private_deployment`) và cung cấp tài liệu OpenAPI 3.1.0 khớp host tại `GET /v1/law/openapi.json` (`https://api.dos.ai/v1/law/openapi.json`, gồm **19 thao tác trên 17 đường dẫn** ở OpenAPI v1):
 
 | Khả năng | Gói `free` | Gói `usage_based_cloud` / `enterprise` / `private_deployment` |
 |---|---|---|
-| **11 thao tác REST v1 chỉ đọc** (`/v1/laws/*` gồm `/v1/laws/catalog`, `/v1/wiki/*`, `/v1/citations/verify`) | Được phép (chịu giới hạn RPM & hạn mức ngày) | Được phép (tính phí theo mức dùng / hợp đồng) |
+| **11 thao tác REST v1 chỉ đọc** (`/v1/law/catalog`, `/v1/law/search`, `/v1/law/article`, `/v1/law/as-of`, `/v1/law/effectiveness`, `/v1/law/compare`, `/v1/law/related`, `/v1/law/recent-changes`, `/v1/law/wiki/*`, `/v1/law/citations/verify`) | Được phép (chịu giới hạn RPM & hạn mức ngày) | Được phép (tính phí theo mức dùng / hợp đồng) |
 | **9 công cụ MCP chỉ đọc** (`search_laws` tới `verify_citation`) | Được phép (gọi đơn lẻ; gọi batch nhiều công cụ cần nâng cấp) | Được phép (JSON-RPC batch tối đa `20` request) |
-| **8 thao tác REST trả phí / theo tenant** (`/v1/compliance/obligations`, `/v1/watch/subscriptions*`, `/v1/feedback`, `/v1/annotations*`) | `402 Payment Required` (`tier_entitlement_required`) | Được phép (các tuyến ghi yêu cầu vai trò tổ chức không phải viewer) |
+| **8 thao tác REST trả phí / theo tenant** (`/v1/law/compliance/obligations`, `/v1/law/watch/subscriptions*`, `/v1/law/feedback`, `/v1/law/annotations*`) | `402 Payment Required` (`tier_entitlement_required`) | Được phép (các tuyến ghi yêu cầu vai trò tổ chức không phải viewer) |
 | **2 công cụ MCP trả phí / theo tenant** (`check_obligations`, `subscribe_changes`) | `402 Payment Required` (`tier_entitlement_required`) | Được phép |
 
 ### Định dạng lỗi Gateway & Các Header Retry
@@ -81,9 +81,9 @@ Lỗi từ gateway thương mại dùng phong bì JSON có cấu trúc cùng cá
 
 ## 5. Xác minh Legal Watch Webhook (`HMAC-SHA256`)
 
-Khi bạn đăng ký theo dõi Legal Watch qua `subscribe_changes` (MCP) hoặc `POST /v1/watch/subscriptions` (REST):
+Khi bạn đăng ký theo dõi Legal Watch qua `subscribe_changes` (MCP) hoặc `POST /v1/law/watch/subscriptions` (REST):
 
-1. `law.dos.ai` cấp **một khóa bí mật HMAC-SHA256 có độ entropy cao duy nhất** (`signing_secret_once`, độ dài `>= 32` ký tự) và trả về **chỉ một lần** ngay lúc tạo subscription.
+1. `api.dos.ai` cấp **một khóa bí mật HMAC-SHA256 có độ entropy cao duy nhất** (`signing_secret_once`, độ dài `>= 32` ký tự) và trả về **chỉ một lần** ngay lúc tạo subscription.
 2. Khóa bí mật được lưu trữ mã hóa khi nghỉ (encrypted at rest) và có thể xoay vòng không gây gián đoạn.
 3. `webhook_url` BẮT BUỘC dùng `https://` và được bảo vệ phía server chống SSRF egress (chặn địa chỉ loopback, dải mạng riêng RFC 1918, link-local và địa chỉ cloud metadata).
 

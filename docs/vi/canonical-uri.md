@@ -90,7 +90,7 @@ Ví dụ:
 | `tb` | Thông báo | Official Notice |
 | `khac` | Khác | Other normative / administrative instrument |
 
-*(Lưu ý: Riêng tham số query `doc_type` của endpoint `GET /v1/laws/catalog` còn hỗ trợ thêm 13 bí danh `snake_case` tiếng Việt như `nghi_dinh`, `thong_tu`, `bo_luat`, v.v. — tổng cộng 28 giá trị đầu vào trong `CatalogDocTypeInput` — nhưng Canonical URI luôn chỉ dùng đúng 15 mã chuẩn ở bảng trên.)*
+*(Lưu ý: Riêng tham số query `doc_type` của endpoint `GET /v1/law/catalog` còn hỗ trợ thêm 13 bí danh `snake_case` tiếng Việt như `nghi_dinh`, `thong_tu`, `bo_luat`, v.v. — tổng cộng 28 giá trị đầu vào trong `CatalogDocTypeInput` — nhưng Canonical URI luôn chỉ dùng đúng 15 mã chuẩn ở bảng trên.)*
 
 ---
 

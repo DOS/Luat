@@ -1,11 +1,11 @@
-# Claude Connectors (`law.dos.ai`)
+# Claude Connectors (`api.dos.ai`)
 
 ## 1. Claude.ai Web & Mobile (No GitHub Code Needed)
 
 Mainstream users on **Claude.ai (Web / Mobile)** do **not** need to clone this repository or run any local code. Add a custom remote connector directly to:
 
-- **Remote MCP Server URL:** `https://law.dos.ai/mcp`
-- **Authentication:** `DOS.AI` API key (`dos_sk_...`) or 1-click `DOS.Me` OAuth 2.1 when enabled on `law.dos.ai`.
+- **Remote MCP Server URL:** `https://api.dos.ai/mcp/law` (Beta: `https://beta-api.dos.ai/mcp/law`)
+- **Authentication:** Unified `DOS.AI` API key (`dos_sk_...` across `api.dos.ai`) or 1-click `DOS.Me` OAuth 2.1 when enabled on `api.dos.ai`.
 
 ---
 
@@ -15,7 +15,7 @@ Register the hosted MCP server in one command (reads `DOS_API_KEY` from your she
 
 ```bash
 export DOS_API_KEY="dos_sk_..."
-claude mcp add --transport http dos-law https://law.dos.ai/mcp \
+claude mcp add --transport http dos-law https://api.dos.ai/mcp/law \
   --header "Authorization: Bearer ${DOS_API_KEY}" \
   --header "MCP-Protocol-Version: 2025-03-26"
 ```

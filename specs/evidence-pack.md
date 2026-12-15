@@ -5,7 +5,7 @@
 > **JSON Schema:** [`evidence-pack.schema.json`](./evidence-pack.schema.json)
 > **Status:** `v1.0.0` (Synced with `packages/luat-contracts`, `Apache-2.0`).
 
-Every retrieval and verification response from `https://law.dos.ai` (both REST v1 and `MCP 2025-03-26`) returns a structured **`EvidencePack`** instead of ungrounded walls of text.
+Every retrieval and verification response from `https://api.dos.ai` (`https://api.dos.ai/v1/law` for REST v1 and `https://api.dos.ai/mcp/law` for `MCP 2025-03-26`) returns a structured **`EvidencePack`** instead of ungrounded walls of text.
 
 ## Canonical Example
 
@@ -101,6 +101,6 @@ Each item in `evidence` may optionally carry display metadata and excerpt highli
 ### Jurisdiction Scope & 64 Canonical Province Codes (`VietnamProvinceCode`)
 
 - **`DocumentJurisdictionScope`:** `"central" | "provincial"` (document-level metadata returned on `EvidenceItem` and `BrowseCatalogItem`).
-- **`JurisdictionScope`:** `"central" | "provincial" | "all"` (query-level filter accepted on `POST /v1/laws/search`, MCP `search_laws`, and `GET /v1/laws/catalog`).
+- **`JurisdictionScope`:** `"central" | "provincial" | "all"` (query-level filter accepted on `POST /v1/law/search`, MCP `search_laws`, and `GET /v1/law/catalog`).
 - **`VietnamProvinceCode`:** Exact 64 canonical lowercase slugs defined in [`evidence-pack.schema.json`](./evidence-pack.schema.json) (`$defs.VietnamProvinceCode`) — 63 current provinces/municipalities plus historical `"ha-tay"`.
 - **Query Constraint:** Supplying a `province` filter (`1..120` chars, canonical slug or Vietnamese province name/alias resolved server-side) alongside `scope="central"` is invalid and fails with HTTP `400`.

@@ -7,7 +7,7 @@ Thank you for your interest in contributing to the **DOS Legal Open Ecosystem** 
 `DOS/Luat` is strictly the **thin public Open Ecosystem repository** fronting:
 
 - **Luat.app** (`https://luat.app`) — Free Vietnamese legal search portal (*Powered by DOS*).
-- **law.dos.ai** (`https://law.dos.ai`) — Commercial REST API & Streamable HTTP MCP (`2025-03-26`) platform.
+- **api.dos.ai Legal Gateway** ([Luat.app API & MCP](https://luat.app/api-mcp)) — Unified commercial REST API (`https://api.dos.ai/v1/law`) & Streamable HTTP MCP (`https://api.dos.ai/mcp/law`, `2025-03-26`) platform using 1 unified `dos_sk_...` API key across the DOS ecosystem (replaces the retired `law.dos.ai` subdomain).
 
 ### What Belongs in `DOS/Luat`
 - Thin TypeScript (`sdks/typescript`, `@dos.ai/law`) and Python (`sdks/python`, `dos-law`) client SDKs and HMAC-SHA256 webhook verification helpers.

@@ -2,7 +2,7 @@
 
 > **Status:** `v0.1.0-draft` (Public Open Ecosystem Specification, `Apache-2.0`).
 
-This specification documents the public conceptual vocabulary exposed by `https://law.dos.ai` APIs, `EvidencePack` payloads, and `MCP 2025-03-26` tools. Internal database schemas and proprietary processing pipelines remain private in `DOS/DOS.AI`.
+This specification documents the public conceptual vocabulary exposed by `https://api.dos.ai/v1/law` and `https://api.dos.ai/mcp/law` (`EvidencePack` payloads and `MCP 2025-03-26` tools). Internal database schemas and proprietary processing pipelines remain private in `DOS/DOS.AI`.
 
 ---
 
