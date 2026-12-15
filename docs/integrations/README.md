@@ -2,14 +2,14 @@
 
 > **Language / Ngôn ngữ:** English | [Tiếng Việt](../vi/integrations.md)
 
-Connect any AI agent, IDE assistant, or backend workflow to **[law.dos.ai](https://law.dos.ai)** for grounded, point-in-time Vietnamese legal intelligence.
+Connect any AI agent, IDE assistant, or backend workflow to **[Luat.app API & MCP](https://luat.app/api-mcp)** on the unified **`api.dos.ai`** gateway (**1 base domain `api.dos.ai` + 1 `dos_sk_...` API key across the entire DOS ecosystem**, replacing the retired `law.dos.ai` subdomain) for grounded, point-in-time Vietnamese legal intelligence.
 
 ## Choosing MCP vs REST SDK
 
 | Integration Surface | Best For | Transport & Auth |
 |---|---|---|
-| **Streamable HTTP MCP** (`https://law.dos.ai/mcp`, `MCP 2025-03-26`) | IDE assistants, desktop agents, autonomous multi-hop agents with native MCP support | Streamable HTTP JSON-RPC 2.0 + `Authorization: Bearer dos_sk_...` |
-| **Thin SDKs** (`@dos.ai/law` TS / `dos-law` Python) | Custom tool wrappers, deterministic compliance pipelines, backend services, HMAC webhook receivers | REST v1 (`https://law.dos.ai/v1/*`) & MCP client + `Authorization: Bearer dos_sk_...` |
+| **Streamable HTTP MCP** (`https://api.dos.ai/mcp/law`, `MCP 2025-03-26`) | IDE assistants, desktop agents, autonomous multi-hop agents with native MCP support | Streamable HTTP JSON-RPC 2.0 + `Authorization: Bearer dos_sk_...` |
+| **Thin SDKs** (`@dos.ai/law` TS / `dos-law` Python) | Custom tool wrappers, deterministic compliance pipelines, backend services, HMAC webhook receivers | REST v1 (`https://api.dos.ai/v1/law/*`) & MCP client + `Authorization: Bearer dos_sk_...` |
 
 ## Agent Safety Split (`knowledge` vs `execution`)
 

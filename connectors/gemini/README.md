@@ -1,14 +1,14 @@
-# Gemini Connectors (`law.dos.ai`)
+# Gemini Connectors (`api.dos.ai`)
 
 ## 1. Gemini CLI (`~/.gemini/settings.json`)
 
-Merge [`../../mcp/configs/gemini-cli.json`](../../mcp/configs/gemini-cli.json) into `~/.gemini/settings.json` (or `.gemini/settings.json` per workspace) and export `DOS_API_KEY`:
+Merge [`../../mcp/configs/gemini-cli.json`](../../mcp/configs/gemini-cli.json) into `~/.gemini/settings.json` (or `.gemini/settings.json` per workspace) and export `DOS_API_KEY` (use `https://beta-api.dos.ai/mcp/law` for Beta):
 
 ```json
 {
   "mcpServers": {
     "dos-law": {
-      "httpUrl": "https://law.dos.ai/mcp",
+      "httpUrl": "https://api.dos.ai/mcp/law",
       "headers": {
         "Authorization": "Bearer ${DOS_API_KEY}",
         "MCP-Protocol-Version": "2025-03-26"

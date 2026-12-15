@@ -2,9 +2,9 @@
 
 > **Ngôn ngữ / Language:** Tiếng Việt | [English](../mcp-tools.md)
 
-- **Endpoint:** `https://law.dos.ai/mcp`
+- **Endpoint:** `https://api.dos.ai/mcp/law` (Beta: `https://beta-api.dos.ai/mcp/law`)
 - **Giao thức truyền tải:** Streamable HTTP JSON-RPC 2.0 (`MCP 2025-03-26`)
-- **Xác thực:** `Authorization: Bearer dos_sk_...`
+- **Xác thực:** `Authorization: Bearer dos_sk_...` (1 API key `DOS.AI` thống nhất trên toàn hệ sinh thái `api.dos.ai`)
 - **Manifest máy đọc (`inputSchema` + `outputSchema`):** [`../../mcp/tools.json`](../../mcp/tools.json)
 
 Mọi công cụ truy xuất và kiểm chứng đều trả về payload [`EvidencePack`](./evidence-pack.md) có cấu trúc, gắn chặt với Canonical URI ổn định (`node_uri`) và định danh phiên bản bất biến `version_id` dạng `uuidv7` (xem [`./canonical-uri.md`](./canonical-uri.md)).
@@ -78,7 +78,7 @@ Mọi công cụ truy xuất và kiểm chứng đều trả về payload [`Evid
 - **Kết quả:** `{ verdict: "supported" | "partially_supported" | "contradicted" | "not_found" | "expired", citation_exists, effective_on_date, evidence_pack }`.
 
 ### 10. `check_obligations`
-- **Tham số:** `entity_profile` (`EntityProfile`: bắt buộc `entity_type: "sme" | "hkd" | "llc" | "jsc" | "fdi" | "individual" | "other"`, tùy chọn `industry_code`, `annual_revenue_vnd`, `employee_count`, `region_code`, `tax_method: "deduction" | "direct" | "presumptive"`), `period_ym` (`YYYY-MM`, bắt buộc). *(Lưu ý: trên REST `POST /v1/compliance/obligations`, caller cũng có thể truyền `entity_profile_id` đã lưu thay cho `entity_profile` inline.)*
+- **Tham số:** `entity_profile` (`EntityProfile`: bắt buộc `entity_type: "sme" | "hkd" | "llc" | "jsc" | "fdi" | "individual" | "other"`, tùy chọn `industry_code`, `annual_revenue_vnd`, `employee_count`, `region_code`, `tax_method: "deduction" | "direct" | "presumptive"`), `period_ym` (`YYYY-MM`, bắt buộc). *(Lưu ý: trên REST `POST /v1/law/compliance/obligations`, caller cũng có thể truyền `entity_profile_id` đã lưu thay cho `entity_profile` inline.)*
 - **Kết quả:** `{ period_ym, obligations, warnings }` — đánh giá nghiêm ngặt trên các Quy tắc tuân thủ có `status = "human_approved"` gắn với `source_version_ids` chuẩn Gold.
 
 ### 11. `subscribe_changes`

@@ -8,15 +8,17 @@
 **Closed-Core, Open-Ecosystem Vietnamese Legal Intelligence Infrastructure for Humans & AI Agents.**
 
 - **For Humans — [Luat.app](https://luat.app)** (*Powered by DOS*): Free Vietnamese legal search portal with structured articles, amendment/repeal timelines, version diffs, official source links, and practitioner feedback.
-- **For Developers & AI Agents — [law.dos.ai](https://law.dos.ai)**: Versioned REST API (OpenAPI v1), Streamable HTTP MCP Server (`MCP 2025-03-26`, 11 structured tools), and HMAC-SHA256 signed Legal Watch webhooks.
+- **For Developers & AI Agents — [api.dos.ai/v1/law](https://luat.app/api-mcp)** (*Unified DOS Gateway*): Versioned REST API (`https://api.dos.ai/v1/law`, OpenAPI v1), Streamable HTTP MCP Server (`https://api.dos.ai/mcp/law`, `MCP 2025-03-26`, 11 structured tools), and HMAC-SHA256 signed Legal Watch webhooks — **1 unified base domain (`api.dos.ai`) + 1 `dos_sk_...` API key across the entire DOS ecosystem** (replaces the retired `law.dos.ai` subdomain).
 
 > **Contract Sync Status:** Public specs, OpenAPI v1 REST routes, `MCP 2025-03-26` 11-tool `inputSchema`/`outputSchema` + handshake, thin TypeScript/Python SDKs, and public Benchmark Report schema (`1.0.0`) are **100% synchronized** with `packages/luat-contracts`, `packages/luat-eval`, and `apps/luat-api`.
+>
+> **Unified Gateway & Web Connectors:** **1 unified base domain (`api.dos.ai`) + 1 `dos_sk_...` API key** serves all DOS Legal Core APIs — Production REST `https://api.dos.ai/v1/law` (Beta: `https://beta-api.dos.ai/v1/law`), Remote MCP `https://api.dos.ai/mcp/law` (Beta: `https://beta-api.dos.ai/mcp/law`), and OpenAPI discovery `GET https://api.dos.ai/v1/law/openapi.json` (see **[luat.app/api-mcp](https://luat.app/api-mcp)** and [`app.dos.ai`](https://app.dos.ai)). **Claude.ai Web/Mobile** and **ChatGPT Connector** users connect directly to `https://api.dos.ai/mcp/law` with zero local setup (1-click **DOS.Me OAuth 2.1** is handled server-side on `api.dos.ai`).
 
 ---
 
 ## Architecture Boundary: Closed Core + Open Ecosystem
 
-`DOS/Luat` (`Apache-2.0`) is the **thin public Open Ecosystem repository**. All proprietary core processing engines, verified Gold data operations, `luat.app` web application, and `law.dos.ai` commercial gateway run privately in `DOS/DOS.AI`.
+`DOS/Luat` (`Apache-2.0`) is the **thin public Open Ecosystem repository**. All proprietary core processing engines, verified Gold data operations, `luat.app` web application, and `api.dos.ai` commercial gateway run privately in `DOS/DOS.AI`.
 
 | Layer | Location | License |
 |---|---|---|
@@ -25,7 +27,7 @@
 | Public OpenAPI v1 & 11-Tool MCP Documentation | `DOS/Luat` (`docs/`) | `Apache-2.0` |
 | Canonical ELI/AKN URI, `EvidencePack`, Legal Ontology, Webhook & Benchmark Report Specs | `DOS/Luat` (`specs/`) | `Apache-2.0` |
 | Public Vietnamese Legal AI Benchmark Methodology & Scoreboards | `DOS/Luat` (`benchmarks/`) | `Apache-2.0` |
-| Legal Corpus Pipeline, Bitemporal Graph, Hybrid GraphRAG, Legal Wiki, Compliance Rules, `luat.app`, `law.dos.ai` Gateway | `DOS/DOS.AI` (Private) | Proprietary |
+| Legal Corpus Pipeline, Bitemporal Graph, Hybrid GraphRAG, Legal Wiki, Compliance Rules, `luat.app`, `api.dos.ai` Gateway | `DOS/DOS.AI` (Private) | Proprietary |
 
 ---
 
@@ -58,14 +60,14 @@
 
 ### 1. Connect via MCP (`MCP 2025-03-26`)
 
-Point any Streamable HTTP MCP client at `https://law.dos.ai/mcp` with a `dos_sk_...` API key:
+Point any Streamable HTTP MCP client at `https://api.dos.ai/mcp/law` (Beta: `https://beta-api.dos.ai/mcp/law`) with your unified `dos_sk_...` API key from [`app.dos.ai`](https://app.dos.ai):
 
 ```json
 {
   "mcpServers": {
     "dos-law": {
       "type": "http",
-      "url": "https://law.dos.ai/mcp",
+      "url": "https://api.dos.ai/mcp/law",
       "headers": {
         "Authorization": "Bearer ${DOS_API_KEY}"
       }

@@ -5,7 +5,7 @@
 > **JSON Schema:** [`evidence-pack.schema.json`](../../specs/evidence-pack.schema.json) · [`webhook-events.schema.json`](../../specs/webhook-events.schema.json)
 > **Trạng thái:** `v1.0.0` (Đồng bộ với `packages/luat-contracts`, `Apache-2.0`).
 
-Mọi phản hồi truy xuất và kiểm chứng từ `https://law.dos.ai` (cả REST v1 và `MCP 2025-03-26`) đều trả về một **`EvidencePack`** có cấu trúc chặt chẽ thay vì đoạn văn bản tự do thiếu căn cứ.
+Mọi phản hồi truy xuất và kiểm chứng từ `https://api.dos.ai` (`https://api.dos.ai/v1/law` cho REST v1 và `https://api.dos.ai/mcp/law` cho `MCP 2025-03-26`) đều trả về một **`EvidencePack`** có cấu trúc chặt chẽ thay vì đoạn văn bản tự do thiếu căn cứ.
 
 ---
 
@@ -97,7 +97,7 @@ Mỗi phần tử trong `evidence` luôn có 9 trường bắt buộc (`node_uri
 | `province_code` | `VietnamProvinceCode \| null` | Slug tỉnh/thành phố chuẩn (64 mã `VietnamProvinceCode`: 63 tỉnh/thành hiện hành + mã lịch sử `ha-tay`) hoặc `null` |
 | `province_name` | `string \| null` | Tên hiển thị tỉnh/thành phố bằng tiếng Việt (chuỗi không rỗng) hoặc `null` |
 
-> **Ràng buộc lọc phạm vi & tỉnh/thành (`scope` / `province`):** Trên `POST /v1/laws/search`, công cụ MCP `search_laws` và `GET /v1/laws/catalog`, `scope` nhận `"central" | "provincial" | "all"`, còn `province` (`1..120` ký tự, nhận slug chuẩn trong 64 mã hoặc tên/bí danh tỉnh thành được phân giải phía server) **không được kết hợp với `scope="central"`** (sẽ trả về lỗi `400`).
+> **Ràng buộc lọc phạm vi & tỉnh/thành (`scope` / `province`):** Trên `POST /v1/law/search`, công cụ MCP `search_laws` và `GET /v1/law/catalog`, `scope` nhận `"central" | "provincial" | "all"`, còn `province` (`1..120` ký tự, nhận slug chuẩn trong 64 mã hoặc tên/bí danh tỉnh thành được phân giải phía server) **không được kết hợp với `scope="central"`** (sẽ trả về lỗi `400`).
 
 ---
 

@@ -10,13 +10,15 @@ Truy cập **[https://luat.app](https://luat.app)** để tra cứu miễn phí 
 
 ---
 
-## 2. Nền tảng Developer API & MCP (`law.dos.ai`)
+## 2. Nền tảng Developer API & MCP thống nhất (`api.dos.ai`)
 
-> **Người dùng Claude.ai Web/Mobile & ChatGPT Connector:** Bạn có thể kết nối trực tiếp tới `https://law.dos.ai/mcp` mà **không cần** cài đặt mã nguồn từ GitHub; đăng nhập 1-click **DOS.Me OAuth** được vận hành phía server bởi `law.dos.ai`. Repository này chỉ lưu trữ cấu hình CLI/IDE cục bộ, tệp OpenAPI cho Custom GPT Action và các SDK (xem [`../../connectors/README.vi.md`](../../connectors/README.vi.md)).
+> **1 tên miền gốc thống nhất + 1 API key (`dos_sk_...`):** Toàn bộ endpoint REST (`https://api.dos.ai/v1/law`, Beta: `https://beta-api.dos.ai/v1/law`), Remote MCP (`https://api.dos.ai/mcp/law`, Beta: `https://beta-api.dos.ai/mcp/law`) và OpenAPI (`GET https://api.dos.ai/v1/law/openapi.json`) dùng chung gateway thống nhất `api.dos.ai` (thay thế tên miền cũ `law.dos.ai`) với **1 API key `dos_sk_...` duy nhất xuyên suốt toàn hệ sinh thái DOS**. Xem thêm tại **[https://luat.app/api-mcp](https://luat.app/api-mcp)**.
+>
+> **Người dùng Claude.ai Web/Mobile & ChatGPT Connector:** Bạn có thể kết nối trực tiếp tới `https://api.dos.ai/mcp/law` mà **không cần** cài đặt mã nguồn từ GitHub; đăng nhập 1-click **DOS.Me OAuth** được vận hành phía server bởi `api.dos.ai`. Repository này chỉ lưu trữ cấu hình CLI/IDE cục bộ, tệp OpenAPI cho Custom GPT Action và các SDK (xem [`../../connectors/README.vi.md`](../../connectors/README.vi.md)).
 
 ### Lấy API Key (`dos_sk_...`)
 
-1. Đăng nhập vào **[https://law.dos.ai](https://law.dos.ai)** bằng tài khoản `DOS.Me`.
+1. Đăng nhập vào **[https://app.dos.ai](https://app.dos.ai)** bằng tài khoản `DOS.Me`.
 2. Mở **Developer Settings -> API Keys** và tạo một API key theo phạm vi sử dụng (`dos_sk_...`).
 3. Xuất biến môi trường trong shell của bạn (không bao giờ commit khóa thật lên Git):
 
@@ -27,7 +29,7 @@ export DOS_API_KEY="dos_sk_..."
 ### Gọi REST API lần đầu (`curl`)
 
 ```bash
-curl -sS -X POST "https://law.dos.ai/v1/laws/search" \
+curl -sS -X POST "https://api.dos.ai/v1/law/search" \
   -H "Authorization: Bearer ${DOS_API_KEY}" \
   -H "Content-Type: application/json" \
   -d '{
@@ -39,10 +41,10 @@ curl -sS -X POST "https://law.dos.ai/v1/laws/search" \
   }'
 ```
 
-### Kiểm tra hiệu lực tại một thời điểm (`POST /v1/laws/effectiveness`)
+### Kiểm tra hiệu lực tại một thời điểm (`POST /v1/law/effectiveness`)
 
 ```bash
-curl -sS -X POST "https://law.dos.ai/v1/laws/effectiveness" \
+curl -sS -X POST "https://api.dos.ai/v1/law/effectiveness" \
   -H "Authorization: Bearer ${DOS_API_KEY}" \
   -H "Content-Type: application/json" \
   -d '{
@@ -88,7 +90,7 @@ tools = mcp.list_tools()
 
 ### Kiểm tra tổng hợp, REST, MCP & Webhook cục bộ bằng một lệnh (`dos-law-check`)
 
-Công cụ dòng lệnh `dos-law-check` (thuộc `@dos.ai/law`) hỗ trợ lệnh chẩn đoán tổng thể `doctor` (kiểm tra Node.js `>= 20`, định dạng `DOS_API_KEY` / độ dài `DOS_LEGAL_WEBHOOK_SECRET` mà không bao giờ in bí mật, `GET /openapi.json`, `POST /v1/laws/search`, bắt tay `MCP 2025-03-26`, và tùy chọn `--portal-url` / `--check-portal`), cùng `init`, `rest-check`, `mcp-check`, `uri-check`, `webhook-sign`, `webhook-verify` và `webhook-send`:
+Công cụ dòng lệnh `dos-law-check` (thuộc `@dos.ai/law`) hỗ trợ lệnh chẩn đoán tổng thể `doctor` (kiểm tra Node.js `>= 20`, định dạng `DOS_API_KEY` / độ dài `DOS_LEGAL_WEBHOOK_SECRET` mà không bao giờ in bí mật, `GET /v1/law/openapi.json`, `POST /v1/law/search`, bắt tay `MCP 2025-03-26`, và tùy chọn `--portal-url` / `--check-portal`), cùng `init`, `rest-check`, `mcp-check`, `uri-check`, `webhook-sign`, `webhook-verify` và `webhook-send`:
 
 ```bash
 # Chạy chẩn đoán tổng hợp (tự bỏ qua bước cần key nếu chưa đặt biến môi trường)

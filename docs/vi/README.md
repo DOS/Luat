@@ -5,7 +5,7 @@
 Chào mừng bạn đến với bộ tài liệu dành cho lập trình viên và nhà tích hợp AI Agent của **DOS Legal Open Ecosystem (`DOS/Luat`)**:
 
 - **[Luat.app](https://luat.app)** (*Powered by DOS*): Cổng tra cứu văn bản quy phạm pháp luật Việt Nam miễn phí cho người dùng, hiển thị cấu trúc điều khoản, dòng thời gian sửa đổi/bãi bỏ, so sánh phiên bản và liên kết nguồn chính thức.
-- **[law.dos.ai](https://law.dos.ai)**: Nền tảng **REST API v1** (OpenAPI 3.1.0 — **19 thao tác trên 17 đường dẫn**), máy chủ **Streamable HTTP MCP (`MCP 2025-03-26`, 11 công cụ)** và **Legal Watch Webhooks** ký bằng `HMAC-SHA256`.
+- **[api.dos.ai/v1/law](https://luat.app/api-mcp)** (*Gateway thống nhất của DOS*): Nền tảng **REST API v1** (`https://api.dos.ai/v1/law`, OpenAPI 3.1.0 — **19 thao tác trên 17 đường dẫn**), máy chủ **Streamable HTTP MCP (`https://api.dos.ai/mcp/law`, `MCP 2025-03-26`, 11 công cụ)** và **Legal Watch Webhooks** ký bằng `HMAC-SHA256` — dùng chung **1 tên miền gốc `api.dos.ai` + 1 API key `dos_sk_...`** cho toàn hệ sinh thái DOS (thay thế tên miền cũ `law.dos.ai`).
 
 > **Kiến trúc Closed Core + Open Ecosystem:** Toàn bộ SDK mỏng (`@dos.ai/law`, `dos-law`), đặc tả công khai, cấu hình MCP client và tài liệu trong `DOS/Luat` được phát hành theo giấy phép `Apache-2.0`. Engine xử lý lõi, dữ liệu Gold và gateway thương mại vận hành riêng tư tại `DOS/DOS.AI`.
 
@@ -17,12 +17,12 @@ Chào mừng bạn đến với bộ tài liệu dành cho lập trình viên v�
 |---|---|
 | [`quickstart.md`](./quickstart.md) | Bắt đầu nhanh: lấy API key `dos_sk_...`, gọi `curl`, `@dos.ai/law`, `dos-law` và chẩn đoán với `dos-law-check doctor` |
 | [`authentication.md`](./authentication.md) | Xác thực `dos_sk_...` & `DOS.Me` SSO, 4 gói thương mại, xử lý `402`/`429`/`503`, 13 mã lỗi chuẩn `LawErrorCode` (gồm `AI_DISABLED`) và xác minh webhook `HMAC-SHA256` |
-| [`mcp-tools.md`](./mcp-tools.md) | Tài liệu tham chiếu đầy đủ giao thức `MCP 2025-03-26` (`https://law.dos.ai/mcp`) và 11 công cụ (gồm `search_laws` với `scope`/`province`, `get_law_as_of(doc_uri, as_of_date, locale?)`, và `tenant_org_id` gắn phía server trên `subscribe_changes`) |
+| [`mcp-tools.md`](./mcp-tools.md) | Tài liệu tham chiếu đầy đủ giao thức `MCP 2025-03-26` (`https://api.dos.ai/mcp/law`) và 11 công cụ (gồm `search_laws` với `scope`/`province`, `get_law_as_of(doc_uri, as_of_date, locale?)`, và `tenant_org_id` gắn phía server trên `subscribe_changes`) |
 | [`integrations.md`](./integrations.md) | Tích hợp Vercel AI SDK, LangChain / LangGraph, OpenAI Agents SDK và vòng lặp agent thuần không phụ thuộc ngoài (`fetch` / `urllib`) |
 | [`canonical-uri.md`](./canonical-uri.md) | Ngữ pháp Canonical ELI/AKN URI (`vn/{doc_type}/{year}/{normalized_number}`), 15 mã `doc_type`, thứ tự độ sâu cấu trúc và các hàm helper trong `@dos.ai/law` / `dos_law` |
 | [`evidence-pack.md`](./evidence-pack.md) | Đặc tả `EvidencePack`, 12 trường mở rộng của `EvidenceItem` (gồm `jurisdiction_scope`, 64 mã `VietnamProvinceCode`), tách biệt chế độ `knowledge` vs `execution`, phong bì lỗi `LawApiError` (13 mã) và `WebhookEvent` |
 | [`connectors/README.vi.md`](../../connectors/README.vi.md) | Hướng dẫn kết nối Claude.ai Web/Mobile, Claude Desktop/Code, ChatGPT Connectors & Custom GPT Actions, Gemini CLI, Codex CLI, VS Code, Cursor, Antigravity và DOSClaw |
-| [`collections/README.vi.md`](../../collections/README.vi.md) | Bộ sưu tập API cho Postman, Insomnia và Bruno đồng bộ 100% với OpenAPI v1 (19 thao tác / 17 đường dẫn + `GET /openapi.json`) |
+| [`collections/README.vi.md`](../../collections/README.vi.md) | Bộ sưu tập API cho Postman, Insomnia và Bruno đồng bộ 100% với OpenAPI v1 (19 thao tác / 17 đường dẫn + `GET /v1/law/openapi.json`) |
 
 ---
 
@@ -36,7 +36,7 @@ Chào mừng bạn đến với bộ tài liệu dành cho lập trình viên v�
 ### Lệnh chẩn đoán nhanh một chạm
 
 ```bash
-# Kiểm tra môi trường cục bộ, xác thực OpenAPI /v1 và MCP 2025-03-26 (không bao giờ in bí mật)
+# Kiểm tra môi trường cục bộ, xác thực OpenAPI /v1/law và MCP 2025-03-26 (không bao giờ in bí mật)
 npx --package @dos.ai/law dos-law-check doctor
 
 # Sinh hoặc gộp cấu hình MCP cục bộ cho IDE/CLI
@@ -47,7 +47,7 @@ npx --package @dos.ai/law dos-law-check init claude-code
 
 ## 3. Đặc tả kỹ thuật, Ví dụ & Benchmark
 
-- **Hợp đồng OpenAPI v1 (19 thao tác / 17 đường dẫn):** [`docs/openapi-v1.yaml`](../openapi-v1.yaml) (hoặc tải động tại `GET https://law.dos.ai/openapi.json`)
+- **Hợp đồng OpenAPI v1 (19 thao tác / 17 đường dẫn):** [`docs/openapi-v1.yaml`](../openapi-v1.yaml) (hoặc tải động tại `GET https://api.dos.ai/v1/law/openapi.json`)
 - **Manifest MCP (`MCP 2025-03-26`, 11 công cụ):** [`mcp/tools.json`](../../mcp/tools.json) & [`mcp/README.md`](../../mcp/README.md)
 - **JSON Schemas chuẩn:** [`specs/evidence-pack.schema.json`](../../specs/evidence-pack.schema.json), [`specs/webhook-events.schema.json`](../../specs/webhook-events.schema.json), [`specs/benchmark-report.schema.json`](../../specs/benchmark-report.schema.json)
 - **Bản thể học pháp lý (Legal Ontology):** [`specs/legal-ontology.md`](../../specs/legal-ontology.md)

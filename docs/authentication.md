@@ -4,7 +4,7 @@
 
 ## 1. API Key Authentication (`dos_sk_...`)
 
-Both the REST API (`https://law.dos.ai/v1/*`) and the Streamable HTTP MCP endpoint (`https://law.dos.ai/mcp`) authenticate callers via `DOS.AI` API keys using HTTP Bearer authentication:
+Both the REST API (`https://api.dos.ai/v1/law/*`; Beta: `https://beta-api.dos.ai/v1/law/*`) and the Streamable HTTP MCP endpoint (`https://api.dos.ai/mcp/law`; Beta: `https://beta-api.dos.ai/mcp/law`) authenticate callers using **1 unified `DOS.AI` API key (`dos_sk_...`) across the entire `api.dos.ai` ecosystem** (replaces the retired `law.dos.ai` subdomain) via HTTP Bearer authentication:
 
 ```http
 Authorization: Bearer dos_sk_<your_key>
@@ -17,17 +17,17 @@ Authorization: Bearer dos_sk_<your_key>
 ## 2. Web Portal SSO (`DOS.Me`) & Organization Scope
 
 - `https://luat.app` uses `DOS.Me` SSO for authenticated practitioner features (tenant-isolated bookmarks, private notes, watchlists, and embeddable views inside `An Nhan` and `Ludy`). Public search works anonymously on the Free tier without exposing any tenant-private data.
-- `https://law.dos.ai` accepts **both** `DOS.AI` API keys (`dos_sk_...`) and `DOS.Me` SSO JWTs (verified against active organization membership via `active_org_id`). Callers with a read-only organization viewer role receive `403 organization_write_forbidden` on mutating endpoints (`POST /v1/watch/subscriptions`, `DELETE /v1/watch/subscriptions/{id}`, `POST /v1/feedback`, `POST /v1/annotations`, `DELETE /v1/annotations/{id}`, or MCP `subscribe_changes`).
+- `https://api.dos.ai` accepts **both** `DOS.AI` API keys (`dos_sk_...`) and `DOS.Me` SSO JWTs (verified against active organization membership via `active_org_id`). Callers with a read-only organization viewer role receive `403 organization_write_forbidden` on mutating endpoints (`POST /v1/law/watch/subscriptions`, `DELETE /v1/law/watch/subscriptions/{id}`, `POST /v1/law/feedback`, `POST /v1/law/annotations`, `DELETE /v1/law/annotations/{id}`, or MCP `subscribe_changes`).
 
 ## 3. Commercial Tiers, Rate Limits & Gateway Error Handling
 
-`https://law.dos.ai` enforces four commercial entitlement tiers (`free`, `usage_based_cloud`, `enterprise`, `private_deployment`) and exposes a dynamic host-matched OpenAPI 3.1.0 document at `GET /openapi.json`:
+The `api.dos.ai` Legal Gateway (`https://api.dos.ai/v1/law`) enforces four commercial entitlement tiers (`free`, `usage_based_cloud`, `enterprise`, `private_deployment`) and exposes a dynamic host-matched OpenAPI 3.1.0 document at `GET /v1/law/openapi.json` (`https://api.dos.ai/v1/law/openapi.json`):
 
 | Capability | Free Tier | Usage-Based Cloud / Enterprise / Private |
 |---|---|---|
-| **11 Read-Only REST v1 Routes** (`/v1/laws/*`, `/v1/wiki/*`, `/v1/citations/verify`) | Allowed (subject to RPM & daily caps) | Allowed (metered / contracted) |
+| **11 Read-Only REST v1 Routes** (`/v1/law/catalog`, `/v1/law/search`, `/v1/law/article`, `/v1/law/as-of`, `/v1/law/effectiveness`, `/v1/law/compare`, `/v1/law/related`, `/v1/law/recent-changes`, `/v1/law/wiki/*`, `/v1/law/citations/verify`) | Allowed (subject to RPM & daily caps) | Allowed (metered / contracted) |
 | **9 Read-Only MCP Tools** (`search_laws` through `verify_citation`) | Allowed (single-call; multi-tool batches require upgrade) | Allowed (JSON-RPC batch cap: `20` requests) |
-| **Paid / Tenant REST Routes** (`/v1/compliance/obligations`, `/v1/watch/subscriptions*`, `/v1/feedback`, `/v1/annotations*`) | `402 Payment Required` (`tier_entitlement_required`) | Allowed (write routes require non-viewer org role) |
+| **Paid / Tenant REST Routes** (`/v1/law/compliance/obligations`, `/v1/law/watch/subscriptions*`, `/v1/law/feedback`, `/v1/law/annotations*`) | `402 Payment Required` (`tier_entitlement_required`) | Allowed (write routes require non-viewer org role) |
 | **Paid / Tenant MCP Tools** (`check_obligations`, `subscribe_changes`) | `402 Payment Required` (`tier_entitlement_required`) | Allowed |
 
 ### Gateway Error Format & Retry Headers
@@ -54,9 +54,9 @@ Commercial gateway errors use a structured JSON envelope and standard trace/back
 
 ## 4. Legal Watch Webhook Verification (HMAC-SHA256)
 
-When you register a Legal Watch subscription via `subscribe_changes` (MCP) or `POST /v1/watch/subscriptions` (REST):
+When you register a Legal Watch subscription via `subscribe_changes` (MCP) or `POST /v1/law/watch/subscriptions` (REST):
 
-1. `law.dos.ai` provisions a **unique high-entropy HMAC-SHA256 signing secret** (`signing_secret_once`, `>= 32` characters) and returns it **once** at creation time.
+1. `api.dos.ai` provisions a **unique high-entropy HMAC-SHA256 signing secret** (`signing_secret_once`, `>= 32` characters) and returns it **once** at creation time.
 2. Secrets are stored encrypted at rest and can be rotated without downtime.
 3. `webhook_url` MUST use `https://` and is protected server-side against SSRF egress (loopback, RFC 1918 private ranges, link-local, and cloud metadata IPs are blocked).
 

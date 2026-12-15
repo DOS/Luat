@@ -1,10 +1,10 @@
 # Vercel AI SDK Integration (`@dos.ai/law` + MCP)
 
-Integrate **[law.dos.ai](https://law.dos.ai)** with the Vercel AI SDK (`ai`) in TypeScript using either typed `@dos.ai/law` tool wrappers or Streamable HTTP MCP.
+Integrate **[Luat.app API & MCP](https://luat.app/api-mcp)** (`https://api.dos.ai/v1/law` & `https://api.dos.ai/mcp/law`) with the Vercel AI SDK (`ai`) in TypeScript using either typed `@dos.ai/law` tool wrappers or Streamable HTTP MCP.
 
 ## Pattern A: Zero-Dependency `@dos.ai/law` Tool Map (Recommended — 3 Lines)
 
-`@dos.ai/law` ships `createLawToolMap(client, options)` synced 1:1 with the 11 canonical `law.dos.ai` tools (pass `{ includePaid: false }` for the 9 Free-tier read-only tools):
+`@dos.ai/law` ships `createLawToolMap(client, options)` synced 1:1 with the 11 canonical `api.dos.ai` legal tools (pass `{ includePaid: false }` for the 9 Free-tier read-only tools):
 
 ```ts
 import { generateText, jsonSchema, stepCountIs, tool } from "ai";
@@ -39,7 +39,7 @@ console.log(result.text);
 
 ## Pattern B: Streamable HTTP MCP Client
 
-If you prefer auto-discovering all 11 tools without writing Zod wrappers manually, connect `@ai-sdk/mcp` (or `@dos.ai/law`'s `DosLawMcpClient`) directly to `https://law.dos.ai/mcp` with headers:
+If you prefer auto-discovering all 11 tools without writing Zod wrappers manually, connect `@ai-sdk/mcp` (or `@dos.ai/law`'s `DosLawMcpClient`) directly to `https://api.dos.ai/mcp/law` with headers:
 
 ```ts
 {

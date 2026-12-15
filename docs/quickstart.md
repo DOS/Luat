@@ -10,11 +10,13 @@ Sign in with **DOS.Me SSO** to unlock tenant-isolated bookmarks, private per-art
 
 ---
 
-## 2. Developer API & MCP Platform (`law.dos.ai`)
+## 2. Unified Developer API & MCP Platform (`api.dos.ai`)
+
+> **1 Unified Base Domain + 1 API Key:** All DOS Legal Core REST endpoints (`https://api.dos.ai/v1/law`, Beta: `https://beta-api.dos.ai/v1/law`), Remote MCP (`https://api.dos.ai/mcp/law`, Beta: `https://beta-api.dos.ai/mcp/law`), and OpenAPI discovery (`GET https://api.dos.ai/v1/law/openapi.json`) run on the unified `api.dos.ai` gateway (replaces the retired `law.dos.ai` subdomain) with **1 unified `dos_sk_...` API key across the entire DOS ecosystem**. See **[https://luat.app/api-mcp](https://luat.app/api-mcp)**.
 
 ### Obtain an API Key (`dos_sk_...`)
 
-1. Sign in to **[https://law.dos.ai](https://law.dos.ai)** with your `DOS.Me` account.
+1. Sign in to **[https://app.dos.ai](https://app.dos.ai)** with your `DOS.Me` account.
 2. Open **Developer Settings -> API Keys** and create a scoped key (`dos_sk_...`).
 3. Export it in your shell (never commit keys to Git):
 
@@ -25,7 +27,7 @@ export DOS_API_KEY="dos_sk_..."
 ### First REST Call (`curl`)
 
 ```bash
-curl -sS -X POST "https://law.dos.ai/v1/laws/search" \
+curl -sS -X POST "https://api.dos.ai/v1/law/search" \
   -H "Authorization: Bearer ${DOS_API_KEY}" \
   -H "Content-Type: application/json" \
   -d '{
@@ -37,10 +39,10 @@ curl -sS -X POST "https://law.dos.ai/v1/laws/search" \
   }'
 ```
 
-### Check Point-in-Time Effectiveness (`POST /v1/laws/effectiveness`)
+### Check Point-in-Time Effectiveness (`POST /v1/law/effectiveness`)
 
 ```bash
-curl -sS -X POST "https://law.dos.ai/v1/laws/effectiveness" \
+curl -sS -X POST "https://api.dos.ai/v1/law/effectiveness" \
   -H "Authorization: Bearer ${DOS_API_KEY}" \
   -H "Content-Type: application/json" \
   -d '{

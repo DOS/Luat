@@ -2,7 +2,7 @@
 
 > **Ngôn ngữ / Language:** Tiếng Việt | [English](../integrations/README.md)
 
-Kết nối trực tiếp **[law.dos.ai](https://law.dos.ai)** vào các AI framework phổ biến (**Vercel AI SDK**, **LangChain / LangGraph**, **OpenAI Agents SDK**) hoặc các vòng lặp agent không phụ thuộc ngoài để tra cứu pháp luật Việt Nam có kiểm chứng hiệu lực theo thời điểm (*point-in-time*) và chống bịa đặt trích dẫn.
+Kết nối trực tiếp **[Luat.app API & MCP](https://luat.app/api-mcp)** qua gateway thống nhất **`api.dos.ai`** (**1 tên miền gốc `api.dos.ai` + 1 API key `dos_sk_...`** trên toàn hệ sinh thái DOS, thay thế tên miền cũ `law.dos.ai`) vào các AI framework phổ biến (**Vercel AI SDK**, **LangChain / LangGraph**, **OpenAI Agents SDK**) hoặc các vòng lặp agent không phụ thuộc ngoài để tra cứu pháp luật Việt Nam có kiểm chứng hiệu lực theo thời điểm (*point-in-time*) và chống bịa đặt trích dẫn.
 
 ---
 
@@ -10,8 +10,8 @@ Kết nối trực tiếp **[law.dos.ai](https://law.dos.ai)** vào các AI fram
 
 | Bề mặt tích hợp | Phù hợp cho | Giao thức & Xác thực |
 |---|---|---|
-| **Streamable HTTP MCP** (`https://law.dos.ai/mcp`, `MCP 2025-03-26`) | IDE/Desktop agent (Claude, Cursor, Antigravity), `@ai-sdk/mcp`, `MCPServerStreamableHttp` | JSON-RPC 2.0 qua Streamable HTTP + `Authorization: Bearer dos_sk_...` |
-| **SDK Tool Adapters** (`@dos.ai/law` TS / `dos-law` Python) | Kiểm soát chặt schema, lọc công cụ Free/Paid, tích hợp pipeline/backend hoặc kiểm tra offline | REST v1 (`https://law.dos.ai/v1/*`) + `createLawToolMap`, `createLawToolExecutor`, `get_law_tool_definitions`, `to_openai_tools`, `execute_law_tool`, `async_execute_law_tool` |
+| **Streamable HTTP MCP** (`https://api.dos.ai/mcp/law`, `MCP 2025-03-26`) | IDE/Desktop agent (Claude, Cursor, Antigravity), `@ai-sdk/mcp`, `MCPServerStreamableHttp` | JSON-RPC 2.0 qua Streamable HTTP + `Authorization: Bearer dos_sk_...` |
+| **SDK Tool Adapters** (`@dos.ai/law` TS / `dos-law` Python) | Kiểm soát chặt schema, lọc công cụ Free/Paid, tích hợp pipeline/backend hoặc kiểm tra offline | REST v1 (`https://api.dos.ai/v1/law/*`) + `createLawToolMap`, `createLawToolExecutor`, `get_law_tool_definitions`, `to_openai_tools`, `execute_law_tool`, `async_execute_law_tool` |
 
 > **Bảo mật thuê bao (`tenant_org_id`):** Quyền sở hữu tổ chức luôn được gắn phía server từ `DOS_API_KEY` / `DOS.Me` token. Các adapter công cụ của `@dos.ai/law` và `dos-law` tự động loại bỏ `tenant_org_id` nếu model cố truyền vào `subscribe_changes`.
 
@@ -36,7 +36,7 @@ Xem thêm mẫu prompt tiếng Việt/tiếng Anh sẵn dùng tại [`../integra
 
 ## 3. Vercel AI SDK (TypeScript — `@dos.ai/law`)
 
-`@dos.ai/law` cung cấp sẵn `createLawToolMap(client, options)` và `createLawToolExecutor(client, options)` đồng bộ 1:1 với 11 công cụ chuẩn của `law.dos.ai`. Mỗi phần tử trong `createLawToolMap` đã khớp sẵn cấu trúc `{ description, inputSchema, execute }` để gắn thẳng vào hàm `tool()` và `jsonSchema()` của Vercel AI SDK (`ai`):
+`@dos.ai/law` cung cấp sẵn `createLawToolMap(client, options)` và `createLawToolExecutor(client, options)` đồng bộ 1:1 với 11 công cụ chuẩn của `api.dos.ai`. Mỗi phần tử trong `createLawToolMap` đã khớp sẵn cấu trúc `{ description, inputSchema, execute }` để gắn thẳng vào hàm `tool()` và `jsonSchema()` của Vercel AI SDK (`ai`):
 
 ```ts
 import { generateText, jsonSchema, stepCountIs, tool } from "ai";
@@ -78,7 +78,7 @@ pnpm --dir sdks/typescript install --frozen-lockfile && pnpm --dir sdks/typescri
 # Chạy chế độ --offline (tự bật mock server loopback cục bộ, không cần API key)
 node --experimental-strip-types examples/typescript/integration-vercel-ai.ts --offline
 
-# Chạy trực tiếp với https://law.dos.ai
+# Chạy trực tiếp với https://api.dos.ai/v1/law
 DOS_API_KEY="dos_sk_..." node --experimental-strip-types examples/typescript/integration-vercel-ai.ts
 ```
 
@@ -119,7 +119,7 @@ Template [`examples/python/integration_langchain.py`](../../examples/python/inte
 # Chạy chế độ --offline (tự bật mock server loopback cục bộ, không cần thư viện ngoài hay API key)
 PYTHONPATH=sdks/python/src python3 examples/python/integration_langchain.py --offline
 
-# Chạy trực tiếp với https://law.dos.ai
+# Chạy trực tiếp với https://api.dos.ai/v1/law
 DOS_API_KEY="dos_sk_..." PYTHONPATH=sdks/python/src python3 examples/python/integration_langchain.py
 ```
 
@@ -168,7 +168,7 @@ async def run_legal_agent() -> None:
         print(result.final_output)
 ```
 
-2. **Streamable HTTP MCP trực tiếp (`MCPServerStreamableHttp`):** Trỏ thẳng tới `https://law.dos.ai/mcp` với header `MCP-Protocol-Version: 2025-03-26` (xem [`../integrations/openai-agents.md`](../integrations/openai-agents.md)).
+2. **Streamable HTTP MCP trực tiếp (`MCPServerStreamableHttp`):** Trỏ thẳng tới `https://api.dos.ai/mcp/law` với header `MCP-Protocol-Version: 2025-03-26` (xem [`../integrations/openai-agents.md`](../integrations/openai-agents.md)).
 
 ### Chạy mẫu tích hợp OpenAI Agents (`examples/python/integration_openai_agents.py`)
 
@@ -178,7 +178,7 @@ Template [`examples/python/integration_openai_agents.py`](../../examples/python/
 # Chạy chế độ --offline (không cần cài openai-agents hay API key)
 PYTHONPATH=sdks/python/src python3 examples/python/integration_openai_agents.py --offline
 
-# Chạy trực tiếp với https://law.dos.ai
+# Chạy trực tiếp với https://api.dos.ai/v1/law
 DOS_API_KEY="dos_sk_..." PYTHONPATH=sdks/python/src python3 examples/python/integration_openai_agents.py
 ```
 

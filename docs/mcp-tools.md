@@ -2,9 +2,9 @@
 
 > **Language / Ngôn ngữ:** English | [Tiếng Việt](./vi/mcp-tools.md)
 
-- **Endpoint:** `https://law.dos.ai/mcp`
+- **Endpoint:** `https://api.dos.ai/mcp/law` (Beta: `https://beta-api.dos.ai/mcp/law`)
 - **Transport:** Streamable HTTP JSON-RPC 2.0 (`MCP 2025-03-26`)
-- **Auth:** `Authorization: Bearer dos_sk_...`
+- **Auth:** `Authorization: Bearer dos_sk_...` (1 unified `DOS.AI` key across `api.dos.ai`)
 - **Machine-Readable Manifest (`inputSchema` + `outputSchema`):** [`../mcp/tools.json`](../mcp/tools.json)
 
 All retrieval and verification tools return structured [`EvidencePack`](../specs/evidence-pack.md) payloads grounded to stable Canonical URIs (`node_uri`) and immutable `uuidv7` `version_id`s.
