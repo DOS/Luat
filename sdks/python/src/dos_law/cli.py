@@ -16,6 +16,14 @@ from importlib.metadata import PackageNotFoundError, version as pkg_version
 from pathlib import Path
 from typing import Any, BinaryIO, Callable, Mapping, Sequence, TextIO, cast, get_args
 
+from .citation_audit import (
+    audit_citations_text,
+    create_audit_redactor,
+    format_audit_report,
+    parse_iso_date,
+    read_file_bounded,
+    read_stdin_bounded,
+)
 from .client import (
     DEFAULT_BASE_URL,
     DosLawApiError,
@@ -1295,6 +1303,125 @@ def _handle_search(args: argparse.Namespace, runtime: CliRuntime) -> int:
     return 0
 
 
+def _handle_audit_citations(args: argparse.Namespace, runtime: CliRuntime) -> int:
+    raw_api_key, source_label, was_explicit = _resolve_api_key(
+        explicit_api_key=args.api_key,
+        api_key_env=args.api_key_env,
+        env=runtime.env,
+    )
+    redact = create_audit_redactor(
+        raw_api_key, runtime.env.get(DEFAULT_API_KEY_ENV)
+    )
+
+    if not args.api_key_env.strip():
+        _emit_line(
+            runtime.stderr,
+            "Error: --api-key-env must be a non-empty environment variable name.",
+            redact,
+        )
+        return 1
+    if was_explicit and (not raw_api_key or not raw_api_key.strip()):
+        _emit_line(runtime.stderr, "Error: --api-key must not be blank.", redact)
+        return 1
+    if not _validate_url_flag(args.base_url, "--base-url", runtime.stderr, redact):
+        return 1
+    if not _validate_positive_timeout(args.timeout, runtime.stderr, redact):
+        return 1
+
+    if args.file is None or not str(args.file).strip():
+        _emit_line(
+            runtime.stderr,
+            "Error: audit-citations requires a <file> path or '-' for stdin.",
+            redact,
+        )
+        return 1
+
+    as_of_date: str | None = None
+    if args.as_of_date is not None:
+        parsed_date = parse_iso_date(args.as_of_date)
+        if parsed_date is None:
+            _emit_line(
+                runtime.stderr,
+                f'Error: --as-of must be a valid YYYY-MM-DD date (got "{args.as_of_date}").',
+                redact,
+            )
+            return 1
+        as_of_date = parsed_date
+
+    offline = bool(args.offline)
+    client: DosLawClient | None = None
+    if not offline:
+        if not raw_api_key or not raw_api_key.strip():
+            _emit_line(
+                runtime.stderr,
+                f"Error: API key is required in live mode ({source_label} is not set or blank; pass --api-key, set {args.api_key_env}, or pass --offline).",
+                redact,
+            )
+            return 1
+        effective_transport = runtime.transport or _safe_cli_transport
+        client = DosLawClient(
+            api_key=raw_api_key.strip(),
+            base_url=args.base_url.rstrip("/"),
+            timeout=args.timeout,
+            transport=effective_transport,
+        )
+
+    target_file = str(args.file)
+    if target_file == "-":
+        text, read_err = read_stdin_bounded(runtime.stdin)
+        source_label_out = "<stdin>"
+    else:
+        text, read_err = read_file_bounded(target_file)
+        source_label_out = target_file
+
+    if read_err is not None or text is None:
+        _emit_line(runtime.stderr, read_err or "Error: failed to read input.", redact)
+        return 1
+
+    try:
+        report = audit_citations_text(
+            text,
+            offline=offline,
+            as_of_date=as_of_date,
+            source=source_label_out,
+            client=client,
+        )
+    except DosLawApiError as exc:
+        if args.json:
+            _emit_json(
+                runtime.stderr,
+                {"ok": False, "error": _format_api_error(exc, redact)},
+                redact,
+            )
+        else:
+            _emit_line(
+                runtime.stderr,
+                f"Audit citations failed (HTTP {exc.status}): {exc}",
+                redact,
+            )
+        return 1
+    except Exception as exc:
+        if args.json:
+            _emit_json(
+                runtime.stderr,
+                {"ok": False, "error": {"message": redact(str(exc))}},
+                redact,
+            )
+        else:
+            _emit_line(runtime.stderr, f"Audit citations failed: {exc}", redact)
+        return 1
+
+    if args.json:
+        _emit_json(runtime.stdout, report.to_dict(), redact)
+    else:
+        for line in format_audit_report(report).splitlines():
+            _emit_line(runtime.stdout, line, redact)
+
+    if not offline and args.fail_on_invalid and report.summary.invalid > 0:
+        return 1
+    return 0
+
+
 def _handle_verify_webhook(args: argparse.Namespace, runtime: CliRuntime) -> int:
     if not args.secret_env.strip():
         _emit_line(
@@ -1928,6 +2055,65 @@ def build_parser() -> argparse.ArgumentParser:
         help=f"Upstream HTTP request timeout in milliseconds (default: {int(DEFAULT_MCP_PROXY_TIMEOUT_MS)}).",
     )
 
+    # 8. audit-citations
+    p_audit = subparsers.add_parser(
+        "audit-citations",
+        help="Scan a contract/memo file (or '-' for stdin) for Vietnamese legal citations and verify effectiveness.",
+    )
+    p_audit.add_argument(
+        "file",
+        nargs="?",
+        default=None,
+        help="Path to UTF-8 text/Markdown file (<= 2 MiB), or '-' to read from stdin.",
+    )
+    p_audit.add_argument(
+        "--offline",
+        "--extract-only",
+        dest="offline",
+        action="store_true",
+        help="Extract citations locally without making network calls.",
+    )
+    p_audit.add_argument(
+        "--as-of",
+        "--as-of-date",
+        dest="as_of_date",
+        default=None,
+        help="Point-in-time evaluation date (YYYY-MM-DD, default: today UTC+7).",
+    )
+    p_audit.add_argument(
+        "--base-url",
+        default=DEFAULT_BASE_URL,
+        help=f"REST API base URL (default: {DEFAULT_BASE_URL}).",
+    )
+    p_audit.add_argument(
+        "--api-key",
+        default=None,
+        help="API key override (prefer DOS_API_KEY env var).",
+    )
+    p_audit.add_argument(
+        "--api-key-env",
+        dest="api_key_env",
+        default=DEFAULT_API_KEY_ENV,
+        help=f"Env var name for API key (default: {DEFAULT_API_KEY_ENV}).",
+    )
+    p_audit.add_argument(
+        "--timeout",
+        type=float,
+        default=DEFAULT_CLIENT_TIMEOUT,
+        help=f"HTTP timeout in seconds (default: {DEFAULT_CLIENT_TIMEOUT}).",
+    )
+    p_audit.add_argument(
+        "--json",
+        action="store_true",
+        help="Emit structured JSON report.",
+    )
+    p_audit.add_argument(
+        "--fail-on-invalid",
+        dest="fail_on_invalid",
+        action="store_true",
+        help="Exit with code 1 when any citation is expired, repealed, amended-replaced, or unresolved.",
+    )
+
     return parser
 
 
@@ -2006,6 +2192,7 @@ def run_cli(
         "rest-check": _handle_rest_check,
         "catalog": _handle_catalog,
         "search": _handle_search,
+        "audit-citations": _handle_audit_citations,
         "verify-webhook": _handle_verify_webhook,
         "init": _handle_init,
         "mcp-proxy": _handle_mcp_proxy,
