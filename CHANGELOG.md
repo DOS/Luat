@@ -6,6 +6,20 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.6.0] - 2026-12-16
+
+### Added
+- **Zalo OA & Slack/Lark Vietnamese Legal Bot Starters (`examples/zalo-oa-law-bot/`, `examples/slack-lark-law-bot/`):** Added zero-extra-dependency Node 22+ bot starters powered by `@dos.ai/law` supporting `/tra`, `/hieuluc`, `/xacminh`, and `/help` commands, constant-time platform signature verification (`X-ZEvent-Signature`, `X-Slack-Signature`, `X-Lark-Signature` with optional AES-256-CBC decryption), fail-closed Legal Watch `HMAC-SHA256` webhook intake (±5-minute replay protection and `delivery_id` idempotency), Slack Block Kit / Lark Interactive Card / Zalo OA fan-out formatters, bilingual docs, and offline unit tests (#119, PR #128).
+- **Reusable `audit-citations` GitHub Action & Bilingual Public Roadmap:** Added composite GitHub Action (`actions/audit-citations/action.yml`, `run-action.mjs`, `README.md`, `README.vi.md`) wrapping `dos-law-check audit-citations` with workspace-bounded path/glob expansion, offline Canonical URI syntax checks, live `https://api.dos.ai/v1/law` effectiveness verification (`require-live` support), escaped PR annotations, and `$GITHUB_STEP_SUMMARY` Markdown tables, plus `ROADMAP.md` / `ROADMAP.vi.md` and `tests/audit-citations-action.test.mjs` (#120, PR #125).
+- **CrewAI & LlamaIndex Python Integration Templates & Guides:** Added zero-extra-dependency integration templates (`examples/python/integration_crewai.py` with `CrewAiLawTool` + 2-role research/verification crew, and `examples/python/integration_llamaindex.py` with `LlamaIndexLawTool` + `AsyncDosLawClient` concurrent citation verification) supporting `--offline` loopback mocks and live `DOS_API_KEY`, bilingual guides (`docs/integrations/crewai.md`, `docs/integrations/llamaindex.md`, `docs/vi/integrations-crewai.md`, `docs/vi/integrations-llamaindex.md`), and `tests/test_integrations_crewai_llamaindex.py` (#121, PR #126).
+- **Go SDK Cross-SDK Conformance Parity (`sdks/go/cmd/conformance`):** Integrated `sdks/go` into `scripts/run-conformance.mjs` and CI (`conformance` job) to verify full **TypeScript + Python + Go** 3-SDK parity across REST v1, `MCP 2025-03-26`, Canonical ELI/AKN URI vectors, and constant-time HMAC-SHA256 webhook verification (#122, PR #124).
+- **Offline Interactive API & MCP Sandbox Explorer (`site/`):** Upgraded the bilingual GitHub Pages developer portal (`site/index.html`, `site/app.js`, `site/styles.css`, `scripts/build-docs-site.mjs`) with a 100% client-side, zero-network Interactive API & MCP Sandbox Explorer (`#sandbox-explorer`) covering all 19 REST v1 routes and 11 `MCP 2025-03-26` tools + `initialize` + `tools/list`, Prod/Beta toggle, live Canonical URI & ISO date validation, visual `EvidencePack` cards, Raw Request/Response JSON tabs, 1-click `$DOS_API_KEY` terminal commands, and `tests/site-explorer.test.mjs` (#123, PR #127).
+
+### Changed
+- Wired `tests/site-explorer.test.mjs`, `tests/audit-citations-action.test.mjs`, `tests/test_integrations_crewai_llamaindex.py`, and offline bot starter checks (`examples/zalo-oa-law-bot`, `examples/slack-lark-law-bot`, `examples/telegram-law-bot` using local `sdks/typescript/dist/index.js` without registry `npm install`) into `.github/workflows/ci.yml` (#129).
+- Updated cross-links across `README.md`, `README.vi.md`, `examples/README.md`, `docs/integrations/README.md`, `docs/vi/integrations.md`, `ROADMAP.md`, and `ROADMAP.vi.md` (#129).
+- Bumped `@dos.ai/law` (`sdks/typescript`), `dos-law` (`sdks/python`), `doslaw` (`sdks/go`), `server.json`, `skills/` references, `examples/{telegram,zalo-oa,slack-lark}-law-bot`, `scripts/build-docs-site.mjs`, `site/app.js`, and regenerated `site/llms.txt` / `site/llms-full.txt` from `0.5.0` to `0.6.0` (#129).
+
 ## [0.5.0] - 2026-12-16
 
 ### Added
@@ -84,7 +98,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Thin zero-dependency `dos-law-check` developer CLI (`mcp-check`, `uri-check`, `webhook-sign`, `webhook-verify`, `webhook-send`) inside `@dos/law-sdk` (#15, #18).
 - CC-PO repository configuration (`docs/product-owner-config.md`) (#2).
 
-[Unreleased]: https://github.com/DOS/Luat/compare/v0.5.0...HEAD
+[Unreleased]: https://github.com/DOS/Luat/compare/v0.6.0...HEAD
+[0.6.0]: https://github.com/DOS/Luat/compare/v0.5.0...v0.6.0
 [0.5.0]: https://github.com/DOS/Luat/compare/v0.4.0...v0.5.0
 [0.4.0]: https://github.com/DOS/Luat/compare/v0.3.0...v0.4.0
 [0.3.0]: https://github.com/DOS/Luat/compare/v0.2.0...v0.3.0

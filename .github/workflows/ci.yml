@@ -18,6 +18,7 @@ jobs:
       - run: node scripts/render-scoreboard.mjs --check
       - run: node scripts/build-docs-site.mjs --check
       - run: node --test tests/smoke-live-contract.test.mjs
+      - run: node --test tests/site-explorer.test.mjs
 
   typescript-sdk:
     name: TypeScript SDK (@dos.ai/law)
@@ -75,8 +76,19 @@ jobs:
           go-version: "1.24"
           cache: false
       - working-directory: sdks/typescript
-        run: pnpm install && pnpm run build && npx tsc -p ../../examples/typescript/tsconfig.json
+        run: >-
+          pnpm install &&
+          pnpm run build &&
+          pnpm exec tsc -p ../../examples/typescript/tsconfig.json &&
+          pnpm exec tsc --noEmit -p ../../examples/zalo-oa-law-bot/tsconfig.json &&
+          pnpm exec tsc --noEmit -p ../../examples/slack-lark-law-bot/tsconfig.json &&
+          pnpm exec tsc --noEmit -p ../../examples/telegram-law-bot/tsconfig.json
       - run: node --experimental-strip-types scripts/run-conformance.mjs
+      - run: node --test tests/audit-citations-action.test.mjs
+      - run: PYTHONPATH=sdks/python/src python -W error -m unittest discover -s tests -p "test_integrations_crewai_llamaindex.py" -v
+      - run: npm --prefix examples/zalo-oa-law-bot test
+      - run: npm --prefix examples/slack-lark-law-bot test
+      - run: node --experimental-strip-types --test examples/telegram-law-bot/test/*.test.ts
 
   go-sdk:
     name: Go SDK (sdks/go)

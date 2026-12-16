@@ -1330,7 +1330,7 @@ function extractPythonSdkMeta(repoRoot) {
   const requiresMatch = raw.match(/^\s*requires-python\s*=\s*"([^"]+)"/m);
   return {
     name: nameMatch?.[1] ?? "dos-law",
-    version: versionMatch?.[1] ?? "0.5.0",
+    version: versionMatch?.[1] ?? "0.6.0",
     requiresPython: requiresMatch?.[1] ?? ">=3.11",
   };
 }
@@ -1644,15 +1644,17 @@ export function generateLlmsTxt(data, repoRoot = REPO_ROOT) {
     "",
     "## Documentation, Workflows & Examples",
     "",
-    `- [Documentation Hub (docs/)](${githubTreeBase}/docs): Quickstart, authentication & error codes, MCP tool guide, AI framework integrations, and Vietnamese docs (${githubTreeBase}/docs/vi)`,
+    `- [Documentation Hub (docs/)](${githubTreeBase}/docs): Quickstart, authentication & error codes, MCP tool guide, AI framework integrations (Vercel AI SDK, LangChain, OpenAI Agents SDK, CrewAI, LlamaIndex), and Vietnamese docs (${githubTreeBase}/docs/vi)`,
     `- [Canonical Specifications (specs/)](${githubTreeBase}/specs): Canonical ELI/AKN URI grammar, EvidencePack JSON Schema, Legal Ontology, Webhook events schema, and Benchmark schema`,
     `- [No-Code Workflows (workflows/)](${githubTreeBase}/workflows): Importable n8n workflow JSON blueprints and Dify OpenAPI tool + Chatflow DSL templates`,
-    `- [Runnable Examples (examples/)](${githubTreeBase}/examples): TypeScript, Python, zero-code Google Sheets Apps Script (\`examples/google-sheets/\`), and Telegram Vietnamese Legal Bot (\`examples/telegram-law-bot/\`)`,
+    `- [Runnable Examples (examples/)](${githubTreeBase}/examples): TypeScript, Python (including CrewAI & LlamaIndex templates), zero-code Google Sheets Apps Script (\`examples/google-sheets/\`), Telegram (\`examples/telegram-law-bot/\`), Zalo OA (\`examples/zalo-oa-law-bot/\`), and Slack/Lark (\`examples/slack-lark-law-bot/\`) Vietnamese Legal Bots`,
+    `- [Citation Audit GitHub Action (actions/audit-citations/)](${githubTreeBase}/actions/audit-citations): Reusable composite GitHub Action wrapping \`dos-law-check audit-citations\` for offline & live PR citation verification`,
     "",
     "## Optional",
     "",
     `- [API Collections (collections/)](${githubTreeBase}/collections): Postman, Insomnia, and Bruno API collections synced with OpenAPI v1`,
     `- [Legal AI Benchmarks (benchmarks/)](${githubTreeBase}/benchmarks): 8-axis Vietnamese Legal AI Benchmark methodology and public scoreboards`,
+    `- [Public Roadmap (ROADMAP.md)](${githubBlobBase}/ROADMAP.md): Shipped milestones and upstream-gated roadmap ([Tiếng Việt](${githubBlobBase}/ROADMAP.vi.md))`,
     `- [Interactive Developer Portal & Offline Sandbox Explorer](${pagesBase}/): Bilingual (VI/EN) portal with 100% client-side Interactive API & MCP Sandbox Explorer (19 REST v1 routes, 11 MCP tools + initialize + tools/list, Prod/Beta target toggle, visual EvidencePack cards, Raw Request/Response JSON tabs, $DOS_API_KEY 1-click commands), Snippet Generator, Canonical URI Inspector, and Web Crypto HMAC tester`,
     `- [Daily Live Contract Smoke Check](${githubBlobBase}/.github/workflows/contract-smoke.yml): Scheduled contract parity verification against https://api.dos.ai/v1/law and https://api.dos.ai/mcp/law`,
     "",
@@ -1770,7 +1772,8 @@ export function generateLlmsFullTxt(data, repoRoot = REPO_ROOT) {
     "- **No-Code Workflows (`workflows/`):**",
     ...n8nWorkflows.map((f) => `  - \`workflows/n8n/${f}\``),
     "  - `workflows/dify/dos-law-openapi-tool.yaml` & `workflows/dify/vn-legal-assistant.dsl.yml`",
-    "- **Starter Examples (`examples/`):** `examples/typescript/`, `examples/python/`, `examples/google-sheets/Code.gs`, `examples/telegram-law-bot/`",
+    "- **Starter Examples (`examples/`):** `examples/typescript/`, `examples/python/` (including `integration_crewai.py` & `integration_llamaindex.py`), `examples/google-sheets/Code.gs`, `examples/telegram-law-bot/`, `examples/zalo-oa-law-bot/`, `examples/slack-lark-law-bot/`",
+    "- **Citation Audit GitHub Action (`actions/audit-citations/`):** Reusable composite GitHub Action auditing Markdown, contracts, and docs for Vietnamese legal citations and Canonical ELI/AKN URIs (`offline` & `live` modes).",
     "- **Offline Sandbox Explorer (`site/` / GitHub Pages):** 100% client-side bilingual (EN/VI) Interactive API & MCP Sandbox Explorer (`#sandbox-explorer`) covering all 19 REST v1 routes and 11 MCP `2025-03-26` tools + `initialize` + `tools/list`, Prod/Beta toggle, live Canonical URI & ISO date validation, visual `EvidencePack` cards, Raw Request/Response JSON tabs, and 1-click `$DOS_API_KEY` terminal commands.",
     "",
     `## 5. Standard Error Codes (${data.errorCodes.length} \`LawErrorCode\` Values)`,

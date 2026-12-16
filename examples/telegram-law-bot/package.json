@@ -1,6 +1,6 @@
 {
   "name": "telegram-law-bot",
-  "version": "0.5.0",
+  "version": "0.6.0",
   "private": true,
   "description": "Zero-dependency Telegram Vietnamese Legal Assistant bot starter powered by @dos.ai/law and https://api.dos.ai/v1/law.",
   "license": "Apache-2.0",
@@ -18,7 +18,7 @@
     "test": "tsc -p tsconfig.json && node --test dist/test/bot.test.js"
   },
   "dependencies": {
-    "@dos.ai/law": "^0.5.0"
+    "@dos.ai/law": "^0.6.0"
   },
   "devDependencies": {
     "@types/node": "^22.10.0",

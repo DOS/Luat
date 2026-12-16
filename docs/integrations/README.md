@@ -25,6 +25,8 @@ Always configure your agent prompt and tool policy around the two safety modes:
 | [`vercel-ai-sdk.md`](./vercel-ai-sdk.md) | **Vercel AI SDK** (TypeScript `ai` `tool()` wrappers + Streamable HTTP MCP) |
 | [`openai-agents.md`](./openai-agents.md) | **OpenAI Agents SDK** (TypeScript & Python `MCPServerStreamableHttp` + function tools) |
 | [`langchain.md`](./langchain.md) | **LangChain / LangGraph** (Python `dos-law` tools + citation verification guard) |
+| [`crewai.md`](./crewai.md) | **CrewAI** (Python `dos-law` `BaseTool` wrappers + 2-role `Knowledge Researcher` / `Citation Verifier` crew) |
+| [`llamaindex.md`](./llamaindex.md) | **LlamaIndex** (Python `AsyncDosLawClient` async `FunctionTool`s + concurrent citation verification guard) |
 | [`citation-prompt-patterns.md`](./citation-prompt-patterns.md) | **Anti-Hallucination Prompt Templates** (Vietnamese + English for Knowledge & Execution Agents) |
 
 ## Zero-Dependency Provider Agent Loops (`fetch` / `urllib`)
@@ -46,3 +48,5 @@ Zero-dependency framework bridge templates (each runnable immediately with `--of
 | **Vercel AI SDK** (TypeScript) | [`examples/typescript/integration-vercel-ai.ts`](../../examples/typescript/integration-vercel-ai.ts) | `createLawToolMap`, `createLawToolExecutor`, `toOpenAiTools` |
 | **LangChain / LangGraph** (Python) | [`examples/python/integration_langchain.py`](../../examples/python/integration_langchain.py) | `get_law_tool_definitions`, `execute_law_tool`, citation verification guard |
 | **OpenAI Agents SDK** (Python) | [`examples/python/integration_openai_agents.py`](../../examples/python/integration_openai_agents.py) | `AsyncDosLawClient`, `to_openai_tools`, `async_execute_law_tool` |
+| **CrewAI** (Python) | [`examples/python/integration_crewai.py`](../../examples/python/integration_crewai.py) | `get_law_tool_definitions`, `execute_law_tool`, `CrewAiLawTool`, `verify_citations_guard` |
+| **LlamaIndex** (Python) | [`examples/python/integration_llamaindex.py`](../../examples/python/integration_llamaindex.py) | `AsyncDosLawClient`, `async_execute_law_tool`, `LlamaIndexLawTool`, `async_verify_citations_guard` |

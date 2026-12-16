@@ -19,7 +19,7 @@ Tài liệu này theo dõi lộ trình phát triển của **Hệ sinh thái M�
 
 ---
 
-## Các cột mốc đã phát hành (`v0.1.0` – `v0.5.0`)
+## Các cột mốc đã phát hành (`v0.1.0` – `v0.6.0`)
 
 ### `v0.1.0` (2026-12-11) — Nền tảng Đặc tả, MCP, SDK TypeScript/Python & Conformance
 - Thiết lập cấu trúc repository Closed Core + Open Ecosystem (`Apache-2.0`) và kiểm tra ranh giới tự động.
@@ -50,17 +50,17 @@ Tài liệu này theo dõi lộ trình phát triển của **Hệ sinh thái M�
 
 ---
 
-## Cột mốc đang triển khai: `v0.6.0` (In Progress)
+### `v0.6.0` (2026-12-16) — Sandbox Explorer, Go Conformance, Action `audit-citations`, CrewAI/LlamaIndex & Bot Zalo/Slack/Lark
 
-Các hạng mục đang được triển khai trong `DOS/Luat` cho phiên bản `v0.6.0`:
+Toàn bộ 5 hạng mục của đợt phát hành `v0.6.0` đã hoàn tất (**Shipped / Ready** trên `main`, đóng gói phát hành qua [`#129`](https://github.com/DOS/Luat/issues/129)):
 
 | Hạng mục | Issue | Phạm vi & Trạng thái |
 | --- | --- | --- |
-| **GitHub Action `audit-citations` tái sử dụng & Roadmap song ngữ** | [`#120`](https://github.com/DOS/Luat/issues/120) | Composite GitHub Action (`actions/audit-citations/`) với kiểm soát đường dẫn an toàn trong workspace, chế độ offline/live, annotation PR được escape chuẩn, bảng `$GITHUB_STEP_SUMMARY` và `ROADMAP.md` / `ROADMAP.vi.md`. |
-| **Bot Zalo OA & Slack/Lark kèm cảnh báo Legal Watch** | [`#119`](https://github.com/DOS/Luat/issues/119) | Bộ khởi tạo Node 22+ không phụ thuộc ngoài (`examples/zalo-oa-law-bot/`, `examples/slack-lark-law-bot/`) hỗ trợ xác minh chữ ký webhook hằng thời gian và phát cảnh báo Legal Watch. |
-| **Mẫu tích hợp Python cho CrewAI & LlamaIndex** | [`#121`](https://github.com/DOS/Luat/issues/121) | Hướng dẫn và mẫu tích hợp Python kiểm thử được ngoại tuyến & trực tiếp kết nối `dos-law` với CrewAI và LlamaIndex. |
-| **Đồng bộ kiểm thử Conformance chéo cho Go SDK** | [`#122`](https://github.com/DOS/Luat/issues/122) | Đưa `sdks/go` vào bộ `scripts/run-conformance.mjs` và CI cùng với TypeScript và Python trên các vector REST v1, MCP `2025-03-26`, Canonical URI và HMAC-SHA256. |
-| **Trình khám phá API & MCP Sandbox ngoại tuyến trên Docs Portal** | [`#123`](https://github.com/DOS/Luat/issues/123) | Nâng cấp `site/` với Interactive API & MCP Sandbox Explorer chạy 100% phía trình duyệt (không gọi mạng) để xem trước `EvidencePack` và JSON-RPC. |
+| **Bot Zalo OA & Slack/Lark kèm cảnh báo Legal Watch** | [`#119`](https://github.com/DOS/Luat/issues/119) (PR `#128`) | **Shipped:** Bộ khởi tạo Node 22+ không phụ thuộc ngoài (`examples/zalo-oa-law-bot/`, `examples/slack-lark-law-bot/`) hỗ trợ xác minh chữ ký webhook hằng thời gian (`X-ZEvent-Signature`, `X-Slack-Signature`, `X-Lark-Signature` / AES-256-CBC) và phát cảnh báo Legal Watch. |
+| **GitHub Action `audit-citations` tái sử dụng & Roadmap song ngữ** | [`#120`](https://github.com/DOS/Luat/issues/120) (PR `#125`) | **Shipped:** Composite GitHub Action (`actions/audit-citations/`) với kiểm soát đường dẫn an toàn trong workspace, chế độ offline/live, annotation PR được escape chuẩn, bảng `$GITHUB_STEP_SUMMARY` và `ROADMAP.md` / `ROADMAP.vi.md`. |
+| **Mẫu tích hợp Python cho CrewAI & LlamaIndex** | [`#121`](https://github.com/DOS/Luat/issues/121) (PR `#126`) | **Shipped:** Hướng dẫn và mẫu tích hợp Python (`docs/vi/integrations-{crewai,llamaindex}.md`, `examples/python/integration_{crewai,llamaindex}.py`) kiểm thử được ngoại tuyến & trực tiếp kết nối `dos-law` với CrewAI và LlamaIndex. |
+| **Đồng bộ kiểm thử Conformance chéo cho Go SDK** | [`#122`](https://github.com/DOS/Luat/issues/122) (PR `#124`) | **Shipped:** Đưa `sdks/go/cmd/conformance` vào `scripts/run-conformance.mjs` và CI cùng với TypeScript và Python (3-SDK) trên các vector REST v1, `MCP 2025-03-26`, Canonical URI và HMAC-SHA256. |
+| **Trình khám phá API & MCP Sandbox ngoại tuyến trên Docs Portal** | [`#123`](https://github.com/DOS/Luat/issues/123) (PR `#127`) | **Shipped:** Nâng cấp `site/` với Interactive API & MCP Sandbox Explorer (`#sandbox-explorer`) chạy 100% phía trình duyệt (không gọi mạng) để xem trước `EvidencePack`, JSON-RPC và lệnh `$DOS_API_KEY`. |
 
 ---
 
