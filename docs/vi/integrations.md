@@ -2,7 +2,7 @@
 
 > **Ngôn ngữ / Language:** Tiếng Việt | [English](../integrations/README.md)
 
-Kết nối trực tiếp **[Luat.app API & MCP](https://luat.app/api-mcp)** qua gateway thống nhất **`api.dos.ai`** (**1 tên miền gốc `api.dos.ai` + 1 API key `dos_sk_...`** trên toàn hệ sinh thái DOS, thay thế tên miền cũ `law.dos.ai`) vào các AI framework phổ biến (**Vercel AI SDK**, **LangChain / LangGraph**, **OpenAI Agents SDK**) hoặc các vòng lặp agent không phụ thuộc ngoài để tra cứu pháp luật Việt Nam có kiểm chứng hiệu lực theo thời điểm (*point-in-time*) và chống bịa đặt trích dẫn.
+Kết nối trực tiếp **[Luat.app API & MCP](https://luat.app/api-mcp)** qua gateway thống nhất **`api.dos.ai`** (**1 tên miền gốc `api.dos.ai` + 1 API key `dos_sk_...`** trên toàn hệ sinh thái DOS, thay thế tên miền cũ `law.dos.ai`) vào các AI framework phổ biến (**Vercel AI SDK**, **LangChain / LangGraph**, **OpenAI Agents SDK**, **CrewAI**, **LlamaIndex**) hoặc các vòng lặp agent không phụ thuộc ngoài để tra cứu pháp luật Việt Nam có kiểm chứng hiệu lực theo thời điểm (*point-in-time*) và chống bịa đặt trích dẫn.
 
 ---
 
@@ -184,7 +184,39 @@ DOS_API_KEY="dos_sk_..." PYTHONPATH=sdks/python/src python3 examples/python/inte
 
 ---
 
-## 6. Vòng lặp Agent thuần không phụ thuộc ngoài (`fetch` / `urllib`)
+## 6. CrewAI (Python — `dos-law`)
+
+Template [`examples/python/integration_crewai.py`](../../examples/python/integration_crewai.py) bọc `dos_law.get_law_tool_definitions` và `dos_law.execute_law_tool` thành `CrewAiLawTool` (tự nâng cấp lên `crewai.tools.BaseTool` khi cài `crewai`), triển khai mô hình 2 vai trò (`Knowledge Researcher` + `Citation Verifier`) kèm `verify_citations_guard`:
+
+```bash
+# Chạy chế độ --offline (không cần cài crewai hay API key)
+PYTHONPATH=sdks/python/src python3 examples/python/integration_crewai.py --offline
+
+# Chạy trực tiếp với https://api.dos.ai/v1/law
+DOS_API_KEY="dos_sk_..." PYTHONPATH=sdks/python/src python3 examples/python/integration_crewai.py
+```
+
+Xem hướng dẫn đầy đủ tại [`integrations-crewai.md`](./integrations-crewai.md) ([English](../integrations/crewai.md)).
+
+---
+
+## 7. LlamaIndex (Python — `dos-law` `AsyncDosLawClient`)
+
+Template [`examples/python/integration_llamaindex.py`](../../examples/python/integration_llamaindex.py) kết nối `AsyncDosLawClient` và `async_execute_law_tool` thành `LlamaIndexLawTool` bất đồng bộ (tự nâng cấp lên `llama_index.core.tools.FunctionTool` khi cài `llama-index-core`), thực thi hỏi đáp theo `as_of_date` và kiểm chứng trích dẫn song song qua `asyncio.gather`:
+
+```bash
+# Chạy chế độ --offline (không cần cài llama-index-core hay API key)
+PYTHONPATH=sdks/python/src python3 examples/python/integration_llamaindex.py --offline
+
+# Chạy trực tiếp với https://api.dos.ai/v1/law
+DOS_API_KEY="dos_sk_..." PYTHONPATH=sdks/python/src python3 examples/python/integration_llamaindex.py
+```
+
+Xem hướng dẫn đầy đủ tại [`integrations-llamaindex.md`](./integrations-llamaindex.md) ([English](../integrations/llamaindex.md)).
+
+---
+
+## 8. Vòng lặp Agent thuần không phụ thuộc ngoài (`fetch` / `urllib`)
 
 Nếu bạn muốn gọi trực tiếp OpenAI, Anthropic Claude hoặc Google Gemini mà không cài bất kỳ AI framework nào, hãy xem 6 mẫu chạy sẵn trong [`../../examples/README.md`](../../examples/README.md):
 
@@ -205,6 +237,8 @@ Nếu bạn muốn gọi trực tiếp OpenAI, Anthropic Claude hoặc Google Ge
 - [Tài liệu tham chiếu 11 công cụ MCP (`MCP 2025-03-26`, Tiếng Việt)](./mcp-tools.md)
 - [Đặc tả Canonical URI (Tiếng Việt)](./canonical-uri.md)
 - [Đặc tả EvidencePack, Lỗi chuẩn & Webhook (Tiếng Việt)](./evidence-pack.md)
+- [Hướng dẫn tích hợp CrewAI (Tiếng Việt)](./integrations-crewai.md) · [English](../integrations/crewai.md)
+- [Hướng dẫn tích hợp LlamaIndex (Tiếng Việt)](./integrations-llamaindex.md) · [English](../integrations/llamaindex.md)
 - [Mẫu prompt chống bịa đặt trích dẫn](../integrations/citation-prompt-patterns.md)
 - [Tất cả ví dụ chạy được (`examples/README.md`)](../../examples/README.md)
 - [Bộ kết nối CLI/IDE & ChatGPT (`connectors/README.vi.md`)](../../connectors/README.vi.md)

@@ -1,6 +1,6 @@
 # Runnable Examples (`DOS/Luat`)
 
-Self-contained TypeScript (`@dos.ai/law`), Python (`dos-law`), Go (`sdks/go`), Google Sheets Apps Script, and Telegram Bot examples targeting **[`https://api.dos.ai/v1/law`](https://luat.app/api-mcp)**. See the integration guides in [English](../docs/integrations/README.md) and [Tiếng Việt](../docs/vi/integrations.md), no-code templates in [`workflows/`](../workflows/README.md), and Agent Skills in [`skills/`](../skills/README.md).
+Self-contained TypeScript (`@dos.ai/law`), Python (`dos-law`), Go (`sdks/go`), Google Sheets Apps Script, and Telegram / Zalo OA / Slack & Lark Bot examples targeting **[`https://api.dos.ai/v1/law`](https://luat.app/api-mcp)**. See the integration guides in [English](../docs/integrations/README.md) and [Tiếng Việt](../docs/vi/integrations.md), no-code templates in [`workflows/`](../workflows/README.md), and Agent Skills in [`skills/`](../skills/README.md).
 
 > **Security:** Never hardcode real `dos_sk_...` API keys or webhook secrets in source code. Always pass them through environment variables (`DOS_API_KEY`, `DOS_LEGAL_WEBHOOK_SECRET`).
 
@@ -34,8 +34,10 @@ cd sdks/typescript && pnpm install && pnpm run build && cd ../..
 | [`agent_gemini.py`](./python/agent_gemini.py) | Stdlib `urllib` Gemini `generateContent` REST agent loop (`to_gemini_tools` + `execute_law_tool`) | `DOS_API_KEY="dos_sk_..." GEMINI_API_KEY="AIza..." PYTHONPATH=sdks/python/src python3 examples/python/agent_gemini.py` |
 | [`integration_langchain.py`](./python/integration_langchain.py) | LangChain `StructuredTool`-compatible bridge + citation guard (`get_law_tool_definitions` + `execute_law_tool`, supports `--offline` & live `DOS_API_KEY`) | `PYTHONPATH=sdks/python/src python3 examples/python/integration_langchain.py --offline` |
 | [`integration_openai_agents.py`](./python/integration_openai_agents.py) | OpenAI Agents SDK async `FunctionTool` bridge (`AsyncDosLawClient` + `to_openai_tools` + `async_execute_law_tool`, supports `--offline` & live `DOS_API_KEY`) | `PYTHONPATH=sdks/python/src python3 examples/python/integration_openai_agents.py --offline` |
+| [`integration_crewai.py`](./python/integration_crewai.py) | CrewAI `BaseTool` bridge & 2-role research/verification crew (`get_law_tool_definitions` + `execute_law_tool` + `verify_citations_guard`, supports `--offline` & live `DOS_API_KEY`) | `PYTHONPATH=sdks/python/src python3 examples/python/integration_crewai.py --offline` |
+| [`integration_llamaindex.py`](./python/integration_llamaindex.py) | LlamaIndex async `FunctionTool` bridge & concurrent citation guard (`AsyncDosLawClient` + `async_execute_law_tool` + `async_verify_citations_guard`, supports `--offline` & live `DOS_API_KEY`) | `PYTHONPATH=sdks/python/src python3 examples/python/integration_llamaindex.py --offline` |
 
-Pass `--offline` (or `DOS_OFFLINE=1`) to `integration-vercel-ai.ts`, `integration_langchain.py`, and `integration_openai_agents.py` to spin up a self-contained local loopback mock server with zero external dependencies or API keys; omit `--offline` and set `DOS_API_KEY="dos_sk_..."` to query `https://api.dos.ai/v1/law` live.
+Pass `--offline` (or `DOS_OFFLINE=1`) to `integration-vercel-ai.ts`, `integration_langchain.py`, `integration_openai_agents.py`, `integration_crewai.py`, and `integration_llamaindex.py` to spin up a self-contained local loopback mock server with zero external dependencies or API keys; omit `--offline` and set `DOS_API_KEY="dos_sk_..."` to query `https://api.dos.ai/v1/law` live.
 
 Optional environment overrides for all 6 agent-loop examples: `OPENAI_MODEL` (default `gpt-4.1`), `ANTHROPIC_MODEL` (default `claude-sonnet-5-5`), `GEMINI_MODEL` (default `gemini-2.5-flash`), `DOS_AGENT_PROMPT`, `DOS_MAX_ROUNDS` (default `6`), and `DOS_LAW_BASE_URL` / provider `*_BASE_URL`. Running without required API keys exits cleanly with setup instructions and makes zero network calls.
 
@@ -44,15 +46,18 @@ Optional environment overrides for all 6 agent-loop examples: `OPENAI_MODEL` (de
 | Starter | Description | Quickstart |
 |---|---|---|
 | [`google-sheets/`](./google-sheets/README.md) ([Tiếng Việt](./google-sheets/README.vi.md)) | Zero-code Google Sheets Apps Script custom formulas (`=LUAT_TRA_CUU`, `=LUAT_HIEU_LUC`, `=LUAT_XAC_MINH`) in [`Code.gs`](./google-sheets/Code.gs) with 10-minute `CacheService` caching | Paste `Code.gs` into **Extensions → Apps Script** & set `DOS_API_KEY` in Script Properties |
-| [`telegram-law-bot/`](./telegram-law-bot/README.md) ([Tiếng Việt](./telegram-law-bot/README.vi.md)) | Zero-dep Node 22+ Telegram Vietnamese Legal Assistant bot (`/tra`, `/hieuluc`, `/xacminh`) with Polling & constant-time HTTPS Webhook modes + offline unit tests | `cd examples/telegram-law-bot && npm install && npm test` |
+| [`telegram-law-bot/`](./telegram-law-bot/README.md) ([Tiếng Việt](./telegram-law-bot/README.vi.md)) | Zero-dep Node 22+ Telegram Vietnamese Legal Assistant bot (`/tra`, `/hieuluc`, `/xacminh`) with Polling & constant-time HTTPS Webhook modes + offline unit tests | `node --experimental-strip-types --test examples/telegram-law-bot/test/*.test.ts` (or `npm install && npm test` standalone) |
+| [`zalo-oa-law-bot/`](./zalo-oa-law-bot/README.md) ([Tiếng Việt](./zalo-oa-law-bot/README.vi.md)) | Zero-dep Node 22+ Zalo OA Vietnamese Legal Assistant bot (`/tra`, `/hieuluc`, `/xacminh`, `X-ZEvent-Signature`) & HMAC-SHA256 Legal Watch fan-out alerts + offline unit tests | `npm --prefix examples/zalo-oa-law-bot test` |
+| [`slack-lark-law-bot/`](./slack-lark-law-bot/README.md) ([Tiếng Việt](./slack-lark-law-bot/README.vi.md)) | Zero-dep Node 22+ unified Slack (`/luat`) & Lark/Feishu Vietnamese Legal Bot + Slack Block Kit / Lark Interactive Card Legal Watch alerts + offline unit tests | `npm --prefix examples/slack-lark-law-bot test` |
 | [`workflows/`](../workflows/README.md) ([Tiếng Việt](../workflows/README.vi.md)) | Importable **n8n** workflow blueprints (`law-search-and-verify`, `legal-watch-webhook-alert`) and **Dify** OpenAPI + Chatflow DSL | Import JSON/YAML directly into n8n or Dify |
 | [`sdks/go/`](../sdks/go/README.md) | Zero-dependency Go 1.22+ REST v1, MCP `2025-03-26`, Canonical URI & HMAC-SHA256 SDK (`doslaw`) | `cd sdks/go && go test -race -v ./...` |
 
 ## Offline Conformance & Contract Smoke Verification
 
-Run the offline conformance suite and live contract smoke self-tests (zero real network calls):
+Run the 3-SDK (TypeScript + Python + Go) offline conformance suite and unit test suites (zero real network calls):
 
 ```bash
 node --experimental-strip-types scripts/run-conformance.mjs
-node --test tests/smoke-live-contract.test.mjs
+node --test tests/smoke-live-contract.test.mjs tests/site-explorer.test.mjs tests/audit-citations-action.test.mjs
+PYTHONPATH=sdks/python/src python3 -W error -m unittest discover -s tests -p "test_integrations_crewai_llamaindex.py" -v
 ```

@@ -3,7 +3,7 @@
 > Closed-Core, Open-Ecosystem Vietnamese Legal Intelligence Infrastructure (Apache-2.0). Unified REST API v1 (https://api.dos.ai/v1/law, 19 operations across 17 paths), Streamable HTTP MCP (https://api.dos.ai/mcp/law, MCP 2025-03-26, 11 tools), official TypeScript/Python/Go SDKs, Agent Skills, and no-code templates backing https://luat.app.
 
 - Unified API Key & OAuth 2.1: 1 unified `dos_sk_...` key (or DOS.Me OAuth 2.1) at https://app.dos.ai and https://luat.app/api-mcp
-- MCP Registry ID: `ai.dos/law` (v0.5.0)
+- MCP Registry ID: `ai.dos/law` (v0.6.0)
 - Zero-Hallucination Grounding: Every retrieval/verification call returns an `EvidencePack` with Canonical ELI/AKN URIs (`vn/{doc_type}/{year}/{normalized_number}`) and immutable `version_id`s
 
 ## Core Endpoints & Machine-Readable Specs
@@ -19,8 +19,8 @@
 
 ## Official SDKs (Zero Runtime Dependencies)
 
-- [TypeScript SDK (@dos.ai/law v0.5.0)](https://www.npmjs.com/package/@dos.ai/law): npm package `@dos.ai/law` + `dos-law-check` CLI (source: https://github.com/DOS/Luat/tree/main/sdks/typescript)
-- [Python SDK (dos-law v0.5.0)](https://pypi.org/project/dos-law/): PyPI package `dos-law` (`import dos_law`) with sync & async REST/MCP clients (source: https://github.com/DOS/Luat/tree/main/sdks/python)
+- [TypeScript SDK (@dos.ai/law v0.6.0)](https://www.npmjs.com/package/@dos.ai/law): npm package `@dos.ai/law` + `dos-law-check` CLI (source: https://github.com/DOS/Luat/tree/main/sdks/typescript)
+- [Python SDK (dos-law v0.6.0)](https://pypi.org/project/dos-law/): PyPI package `dos-law` (`import dos_law`) with sync & async REST/MCP clients (source: https://github.com/DOS/Luat/tree/main/sdks/python)
 - [Go SDK (github.com/DOS/Luat/sdks/go)](https://github.com/DOS/Luat/tree/main/sdks/go): Zero-dependency Go 1.22+ module (`doslaw`) for REST v1, MCP 2025-03-26, Canonical URIs, and HMAC-SHA256 webhooks
 
 ## MCP Registry, Client Configs & Agent Skills
@@ -32,14 +32,16 @@
 
 ## Documentation, Workflows & Examples
 
-- [Documentation Hub (docs/)](https://github.com/DOS/Luat/tree/main/docs): Quickstart, authentication & error codes, MCP tool guide, AI framework integrations, and Vietnamese docs (https://github.com/DOS/Luat/tree/main/docs/vi)
+- [Documentation Hub (docs/)](https://github.com/DOS/Luat/tree/main/docs): Quickstart, authentication & error codes, MCP tool guide, AI framework integrations (Vercel AI SDK, LangChain, OpenAI Agents SDK, CrewAI, LlamaIndex), and Vietnamese docs (https://github.com/DOS/Luat/tree/main/docs/vi)
 - [Canonical Specifications (specs/)](https://github.com/DOS/Luat/tree/main/specs): Canonical ELI/AKN URI grammar, EvidencePack JSON Schema, Legal Ontology, Webhook events schema, and Benchmark schema
 - [No-Code Workflows (workflows/)](https://github.com/DOS/Luat/tree/main/workflows): Importable n8n workflow JSON blueprints and Dify OpenAPI tool + Chatflow DSL templates
-- [Runnable Examples (examples/)](https://github.com/DOS/Luat/tree/main/examples): TypeScript, Python, zero-code Google Sheets Apps Script (`examples/google-sheets/`), and Telegram Vietnamese Legal Bot (`examples/telegram-law-bot/`)
+- [Runnable Examples (examples/)](https://github.com/DOS/Luat/tree/main/examples): TypeScript, Python (including CrewAI & LlamaIndex templates), zero-code Google Sheets Apps Script (`examples/google-sheets/`), Telegram (`examples/telegram-law-bot/`), Zalo OA (`examples/zalo-oa-law-bot/`), and Slack/Lark (`examples/slack-lark-law-bot/`) Vietnamese Legal Bots
+- [Citation Audit GitHub Action (actions/audit-citations/)](https://github.com/DOS/Luat/tree/main/actions/audit-citations): Reusable composite GitHub Action wrapping `dos-law-check audit-citations` for offline & live PR citation verification
 
 ## Optional
 
 - [API Collections (collections/)](https://github.com/DOS/Luat/tree/main/collections): Postman, Insomnia, and Bruno API collections synced with OpenAPI v1
 - [Legal AI Benchmarks (benchmarks/)](https://github.com/DOS/Luat/tree/main/benchmarks): 8-axis Vietnamese Legal AI Benchmark methodology and public scoreboards
+- [Public Roadmap (ROADMAP.md)](https://github.com/DOS/Luat/blob/main/ROADMAP.md): Shipped milestones and upstream-gated roadmap ([Tiếng Việt](https://github.com/DOS/Luat/blob/main/ROADMAP.vi.md))
 - [Interactive Developer Portal & Offline Sandbox Explorer](https://dos.github.io/Luat/): Bilingual (VI/EN) portal with 100% client-side Interactive API & MCP Sandbox Explorer (19 REST v1 routes, 11 MCP tools + initialize + tools/list, Prod/Beta target toggle, visual EvidencePack cards, Raw Request/Response JSON tabs, $DOS_API_KEY 1-click commands), Snippet Generator, Canonical URI Inspector, and Web Crypto HMAC tester
 - [Daily Live Contract Smoke Check](https://github.com/DOS/Luat/blob/main/.github/workflows/contract-smoke.yml): Scheduled contract parity verification against https://api.dos.ai/v1/law and https://api.dos.ai/mcp/law

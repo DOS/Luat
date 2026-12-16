@@ -19,7 +19,7 @@ This roadmap tracks the **DOS Legal Open Ecosystem (`DOS/Luat`)** — public SDK
 
 ---
 
-## Shipped Milestones (`v0.1.0` – `v0.5.0`)
+## Shipped Milestones (`v0.1.0` – `v0.6.0`)
 
 ### `v0.1.0` (2026-12-11) — Specs, MCP, TS/Python SDKs & Conformance Foundation
 - Established Closed Core + Open Ecosystem (`Apache-2.0`) repository layout and boundary guards.
@@ -50,17 +50,17 @@ This roadmap tracks the **DOS Legal Open Ecosystem (`DOS/Luat`)** — public SDK
 
 ---
 
-## Active Milestone: `v0.6.0` (In Progress)
+### `v0.6.0` (2026-12-16) — Sandbox Explorer, Go Conformance, `audit-citations` Action, CrewAI/LlamaIndex & Zalo/Slack/Lark Bots
 
-Deliverables actively tracked in `DOS/Luat` for `v0.6.0`:
+All five Wave `v0.6.0` deliverables are **Shipped / Ready** on `main` (release-ready via [`#129`](https://github.com/DOS/Luat/issues/129)):
 
 | Deliverable | Tracking | Scope & Status |
 | --- | --- | --- |
-| **Reusable `audit-citations` GitHub Action & Bilingual Roadmap** | [`#120`](https://github.com/DOS/Luat/issues/120) | Composite GitHub Action (`actions/audit-citations/`) with workspace-bounded globs, offline/live modes, escaped PR annotations, `$GITHUB_STEP_SUMMARY` tables, and `ROADMAP.md` / `ROADMAP.vi.md`. |
-| **Zalo OA & Slack/Lark Bot & Legal Watch Alert Starters** | [`#119`](https://github.com/DOS/Luat/issues/119) | Zero-extra-dependency Node 22+ starters (`examples/zalo-oa-law-bot/`, `examples/slack-lark-law-bot/`) with constant-time webhook signature verification and Legal Watch fan-out. |
-| **CrewAI & LlamaIndex Python Integration Templates** | [`#121`](https://github.com/DOS/Luat/issues/121) | Offline-verifiable and live Python integration guides/templates connecting `dos-law` to CrewAI and LlamaIndex agent workflows. |
-| **Go SDK Cross-SDK Conformance Parity** | [`#122`](https://github.com/DOS/Luat/issues/122) | Extending `scripts/run-conformance.mjs` and CI to verify `sdks/go` against the shared REST v1, MCP `2025-03-26`, Canonical URI, and HMAC-SHA256 golden vectors. |
-| **Offline Interactive API & MCP Sandbox Explorer** | [`#123`](https://github.com/DOS/Luat/issues/123) | Upgrading `site/` with a 100% client-side, zero-network Interactive API & MCP Sandbox Explorer rendering `EvidencePack` previews and JSON-RPC payloads. |
+| **Zalo OA & Slack/Lark Bot & Legal Watch Alert Starters** | [`#119`](https://github.com/DOS/Luat/issues/119) (PR `#128`) | **Shipped:** Zero-extra-dependency Node 22+ starters (`examples/zalo-oa-law-bot/`, `examples/slack-lark-law-bot/`) with constant-time webhook signature verification (`X-ZEvent-Signature`, `X-Slack-Signature`, `X-Lark-Signature` / AES-256-CBC) and Legal Watch fan-out. |
+| **Reusable `audit-citations` GitHub Action & Bilingual Roadmap** | [`#120`](https://github.com/DOS/Luat/issues/120) (PR `#125`) | **Shipped:** Composite GitHub Action (`actions/audit-citations/`) with workspace-bounded globs, offline/live modes, escaped PR annotations, `$GITHUB_STEP_SUMMARY` tables, and `ROADMAP.md` / `ROADMAP.vi.md`. |
+| **CrewAI & LlamaIndex Python Integration Templates** | [`#121`](https://github.com/DOS/Luat/issues/121) (PR `#126`) | **Shipped:** Offline-verifiable and live Python integration guides/templates (`docs/integrations/{crewai,llamaindex}.md`, `examples/python/integration_{crewai,llamaindex}.py`) connecting `dos-law` to CrewAI and LlamaIndex. |
+| **Go SDK Cross-SDK Conformance Parity** | [`#122`](https://github.com/DOS/Luat/issues/122) (PR `#124`) | **Shipped:** Integrated `sdks/go/cmd/conformance` into `scripts/run-conformance.mjs` and CI to verify TypeScript + Python + Go 3-SDK parity on REST v1, `MCP 2025-03-26`, Canonical URI, and HMAC-SHA256 golden vectors. |
+| **Offline Interactive API & MCP Sandbox Explorer** | [`#123`](https://github.com/DOS/Luat/issues/123) (PR `#127`) | **Shipped:** Upgraded `site/` with a 100% client-side, zero-network Interactive API & MCP Sandbox Explorer (`#sandbox-explorer`) rendering `EvidencePack` previews, JSON-RPC payloads, and `$DOS_API_KEY` commands. |
 
 ---
 
