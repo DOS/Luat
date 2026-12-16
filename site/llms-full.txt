@@ -87,6 +87,7 @@ npx --package @dos.ai/law dos-law-check uri-check "vn/nd/2020/123-nd-cp/art-10/c
   - `workflows/n8n/legal-watch-webhook-alert.workflow.json`
   - `workflows/dify/dos-law-openapi-tool.yaml` & `workflows/dify/vn-legal-assistant.dsl.yml`
 - **Starter Examples (`examples/`):** `examples/typescript/`, `examples/python/`, `examples/google-sheets/Code.gs`, `examples/telegram-law-bot/`
+- **Offline Sandbox Explorer (`site/` / GitHub Pages):** 100% client-side bilingual (EN/VI) Interactive API & MCP Sandbox Explorer (`#sandbox-explorer`) covering all 19 REST v1 routes and 11 MCP `2025-03-26` tools + `initialize` + `tools/list`, Prod/Beta toggle, live Canonical URI & ISO date validation, visual `EvidencePack` cards, Raw Request/Response JSON tabs, and 1-click `$DOS_API_KEY` terminal commands.
 
 ## 5. Standard Error Codes (13 `LawErrorCode` Values)
 
@@ -1233,7 +1234,7 @@ Read-only paginated legal catalog listing supporting filtering by domain, docume
 | `year` | `query` | `integer` | optional | Promulgation year filter (1945..2100). · range: 1945..2100 |
 | `scope` | `query` | `JurisdictionScope` | optional | Jurisdiction scope filter (central, provincial, or all). Cannot combine scope=central with province (HTTP 400). |
 | `province` | `query` | `string` | optional | Province/municipality slug (64 canonical VietnamProvinceCode slugs) or Vietnamese province name/alias resolved server-side; cannot be combined with scope=central (HTTP 400). · len: 1..120 |
-| `sort` | `query` | `BrowseCatalogSort` | optional | Sort order (issued_desc, effective_desc, doc_number_asc; default issued_desc). |
+| `sort` | `query` | `BrowseCatalogSort` | optional | Sort order (issued_desc, effective_desc, doc_number_asc; default issued_desc). · default: "issued_desc" |
 | `page` | `query` | `integer` | optional | 1-based page number (1..500, default 1). · range: 1..500 · default: 1 |
 | `limit` | `query` | `integer` | optional | Page size (1..50, default 20). · range: 1..50 · default: 20 |
 - Responses: `200` (Paginated catalog items, pagination metadata, and domain/doc_type facets), `400` (), `401` (), `402` (), `429` (), `503` ()

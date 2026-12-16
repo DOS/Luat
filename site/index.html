@@ -72,7 +72,7 @@
             <li><a href="#mcp-tools" data-i18n="navMcp">11 công cụ MCP</a></li>
             <li><a href="#rest-api" data-i18n="navRest">REST API v1</a></li>
             <li><a href="#quickstart" data-i18n="navQuickstart">Bắt đầu nhanh &amp; SDK</a></li>
-            <li><a href="#interactive-tools" data-i18n="navTools">Công cụ thử nghiệm</a></li>
+            <li><a href="#interactive-tools" data-i18n="navTools">Sandbox &amp; Công cụ</a></li>
             <li><a href="#architecture" data-i18n="navArchitecture">Kiến trúc &amp; Giấy phép</a></li>
           </ul>
         </nav>
@@ -122,6 +122,9 @@
             </a>
             <a class="btn btn-teal" href="https://luat.app/api-mcp" target="_blank" rel="noopener noreferrer" data-i18n="ctaApiPortal">
               Cổng API &amp; MCP luat.app ↗
+            </a>
+            <a class="btn btn-teal" href="#sandbox-explorer" data-i18n="ctaSandbox">
+              Sandbox API &amp; MCP Offline ↓
             </a>
             <a class="btn" href="./openapi-v1.yaml" target="_blank" data-i18n="ctaOpenApi">
               Tải OpenAPI v1 (.yaml)
@@ -359,7 +362,7 @@
         <div class="container">
           <div class="section-head">
             <div>
-              <h2 data-i18n="toolsTitle">5. Công cụ thử nghiệm nhanh (Snippet Generator, Canonical URI &amp; Webhook HMAC-SHA256)</h2>
+              <h2 data-i18n="toolsTitle">5. Sandbox API &amp; MCP + Công cụ thử nghiệm nhanh</h2>
               <p data-i18n="toolsLead">
                 Chạy 100% cục bộ trên trình duyệt (client-side), tuyệt đối không gửi dữ liệu hay khóa bí mật ra ngoài mạng.
               </p>
@@ -367,6 +370,139 @@
           </div>
 
           <div class="playground-grid">
+            <article id="sandbox-explorer" class="track-card track-card-featured">
+              <div class="track-header">
+                <h3 data-i18n="sandboxTitle">Trình mô phỏng Sandbox API &amp; MCP Offline (Interactive API &amp; MCP Sandbox Explorer)</h3>
+                <span class="badge badge-free" data-i18n="badgeOfflineSandbox">● Offline Sandbox (0 kết nối mạng)</span>
+              </div>
+              <p class="track-desc" data-i18n="sandboxDesc">
+                Thử nghiệm tương tác toàn bộ 19 tuyến REST v1 và 11 công cụ MCP 2025-03-26 (kèm initialize &amp; tools/list) ngay trên trình duyệt: kiểm tra cú pháp Canonical URI (vn/...) và ngày ISO (YYYY-MM-DD), xem thẻ EvidencePack trực quan, payload JSON-RPC/HTTP thô và sao chép lệnh chạy thật với $DOS_API_KEY.
+              </p>
+
+              <div class="playground-presets">
+                <span class="preset-label" data-i18n="sandboxPresetsLabel">Kịch bản nhanh:</span>
+                <div class="filter-pills" role="group" aria-label="Kịch bản Sandbox nhanh" data-i18n-aria="sandboxPresetsAria">
+                  <button type="button" class="pill-btn sandbox-preset-btn" data-sandbox-preset="rest-search" data-i18n="sandboxPresetSearch">POST /search (Hóa đơn 2026)</button>
+                  <button type="button" class="pill-btn sandbox-preset-btn" data-sandbox-preset="rest-article" data-i18n="sandboxPresetArticle">GET /article (NĐ 123 Đ10 K2)</button>
+                  <button type="button" class="pill-btn sandbox-preset-btn" data-sandbox-preset="rest-catalog" data-i18n="sandboxPresetCatalog">GET /catalog (Danh mục)</button>
+                  <button type="button" class="pill-btn sandbox-preset-btn" data-sandbox-preset="rest-verify" data-i18n="sandboxPresetVerify">POST /citations/verify</button>
+                  <button type="button" class="pill-btn sandbox-preset-btn" data-sandbox-preset="mcp-init">MCP initialize</button>
+                  <button type="button" class="pill-btn sandbox-preset-btn" data-sandbox-preset="mcp-list">MCP tools/list</button>
+                  <button type="button" class="pill-btn sandbox-preset-btn" data-sandbox-preset="mcp-effectiveness">MCP check_effectiveness</button>
+                  <button type="button" class="pill-btn sandbox-preset-btn" data-sandbox-preset="mcp-obligations">MCP check_obligations</button>
+                </div>
+              </div>
+
+              <div class="sandbox-controls-grid">
+                <div class="playground-field">
+                  <span class="preset-label" data-i18n="sandboxModeLabel">Giao thức Sandbox</span>
+                  <div class="filter-pills" role="group" aria-label="Chọn giao thức Sandbox" data-i18n-aria="sandboxModeAria">
+                    <button type="button" id="sandbox-mode-rest" class="pill-btn" data-sandbox-mode="rest" aria-pressed="true" data-i18n="sandboxModeRest">REST API v1 (19)</button>
+                    <button type="button" id="sandbox-mode-mcp" class="pill-btn" data-sandbox-mode="mcp" aria-pressed="false" data-i18n="sandboxModeMcp">MCP 2025-03-26 (11 + 2)</button>
+                  </div>
+                </div>
+
+                <div class="playground-field sandbox-target-select-wrap">
+                  <label for="sandbox-target-select" data-i18n="sandboxTargetLabel">Chọn Route REST hoặc Công cụ / Phương thức MCP</label>
+                  <select id="sandbox-target-select" class="search-input mono-input"></select>
+                </div>
+
+                <div class="playground-field">
+                  <span class="preset-label" data-i18n="sandboxEnvLabel">Môi trường lệnh sao chép</span>
+                  <div class="filter-pills" role="group" aria-label="Chọn môi trường Gateway" data-i18n-aria="sandboxEnvAria">
+                    <button type="button" id="sandbox-env-prod" class="pill-btn" data-sandbox-env="prod" aria-pressed="true" data-i18n="sandboxEnvProd">Prod (api.dos.ai)</button>
+                    <button type="button" id="sandbox-env-beta" class="pill-btn" data-sandbox-env="beta" aria-pressed="false" data-i18n="sandboxEnvBeta">Beta (beta-api.dos.ai)</button>
+                  </div>
+                </div>
+              </div>
+
+              <div id="sandbox-target-meta" class="snippet-target-meta" aria-live="polite"></div>
+
+              <div class="sandbox-workspace">
+                <div id="sandbox-params-panel" class="sandbox-pane">
+                  <div class="sandbox-pane-head">
+                    <h4 data-i18n="sandboxParamsHeading">Tham số đầu vào &amp; Kiểm tra hợp lệ trực tiếp</h4>
+                    <div class="sandbox-pane-actions">
+                      <button type="button" id="sandbox-reset-btn" class="btn" data-i18n="sandboxResetBtn">Đặt lại mẫu</button>
+                      <button type="submit" form="sandbox-params-form" id="sandbox-run-btn" class="btn btn-primary" data-i18n="sandboxRunBtn">Chạy mô phỏng</button>
+                    </div>
+                  </div>
+
+                  <div class="callout callout-warn" role="note">
+                    <strong data-i18n="sandboxSecretNoticeTitle">Không nhập API key thật:</strong>
+                    <span data-i18n="sandboxSecretNoticeBody">
+                      Sandbox mô phỏng hoàn toàn offline và không chấp nhận khóa dos_sk_... thật. Mọi lệnh sao chép luôn dùng biến môi trường $DOS_API_KEY.
+                    </span>
+                  </div>
+
+                  <form id="sandbox-params-form" class="sandbox-params-form" novalidate>
+                    <div id="sandbox-params-fields" class="sandbox-params-fields"></div>
+                  </form>
+
+                  <div id="sandbox-validation-banner" class="playground-output" aria-live="polite"></div>
+                </div>
+
+                <div class="sandbox-pane sandbox-output-pane">
+                  <div class="sandbox-output-block">
+                    <div class="sandbox-pane-head">
+                      <h4 data-i18n="sandboxEvidenceHeading">Thẻ EvidencePack &amp; Kết quả mô phỏng trực quan</h4>
+                      <span class="badge badge-accent" data-i18n="sandboxOfflineTag">Mô phỏng 100% cục bộ</span>
+                    </div>
+                    <div id="sandbox-evidence-view" class="sandbox-evidence-view" aria-live="polite"></div>
+                  </div>
+
+                  <div id="sandbox-json-section" class="sandbox-output-block">
+                    <h4 data-i18n="sandboxJsonHeading">Payload Request / Response JSON thô</h4>
+                    <div id="sandbox-json-tabs" class="tabs-bar" role="tablist" aria-label="Chọn xem Request hoặc Response thô" data-i18n-aria="sandboxJsonTabsAria">
+                      <button type="button" id="sandbox-tab-raw-request" class="tab-btn" role="tab" aria-selected="true" tabindex="0" data-sandbox-json-tab="request" data-i18n="sandboxTabRequest">Raw Request</button>
+                      <button type="button" id="sandbox-tab-raw-response" class="tab-btn" role="tab" aria-selected="false" tabindex="-1" data-sandbox-json-tab="response" data-i18n="sandboxTabResponse">Raw Response JSON</button>
+                    </div>
+                    <div id="sandbox-panel-raw-request" role="tabpanel" aria-labelledby="sandbox-tab-raw-request" tabindex="0">
+                      <div class="copyable">
+                        <span class="copy-wrap">
+                          <button type="button" id="sandbox-raw-request-copy" class="copy-button" command="--copy" commandfor="sandbox-raw-request-output" aria-label="Sao chép Raw Request" data-i18n-aria="sandboxCopyReqAria" data-i18n="copyBtn">Sao chép</button>
+                          <span class="copy-tip" role="status"></span>
+                        </span>
+                        <pre tabindex="0"><code id="sandbox-raw-request-output"></code></pre>
+                      </div>
+                    </div>
+                    <div id="sandbox-panel-raw-response" role="tabpanel" aria-labelledby="sandbox-tab-raw-response" hidden>
+                      <div class="copyable">
+                        <span class="copy-wrap">
+                          <button type="button" id="sandbox-raw-response-copy" class="copy-button" command="--copy" commandfor="sandbox-raw-response-output" aria-label="Sao chép Raw Response JSON" data-i18n-aria="sandboxCopyResAria" data-i18n="copyBtn">Sao chép</button>
+                          <span class="copy-tip" role="status"></span>
+                        </span>
+                        <pre tabindex="0"><code id="sandbox-raw-response-output"></code></pre>
+                      </div>
+                    </div>
+                  </div>
+
+                  <div id="sandbox-commands-section" class="sandbox-output-block">
+                    <h4 data-i18n="sandboxCommandsHeading">Lệnh thực thi sao chép 1 chạm ($DOS_API_KEY)</h4>
+                    <div id="sandbox-command-tabs" class="tabs-bar" role="tablist" aria-label="Chọn định dạng lệnh thực thi" data-i18n-aria="sandboxCmdTabsAria">
+                      <button type="button" id="sandbox-cmd-tab-curl" class="tab-btn" role="tab" aria-selected="true" tabindex="0" data-sandbox-cmd-tab="curl">curl</button>
+                      <button type="button" id="sandbox-cmd-tab-cli" class="tab-btn" role="tab" aria-selected="false" tabindex="-1" data-sandbox-cmd-tab="cli">dos-law-check</button>
+                      <button type="button" id="sandbox-cmd-tab-typescript" class="tab-btn" role="tab" aria-selected="false" tabindex="-1" data-sandbox-cmd-tab="typescript">TypeScript</button>
+                      <button type="button" id="sandbox-cmd-tab-python" class="tab-btn" role="tab" aria-selected="false" tabindex="-1" data-sandbox-cmd-tab="python">Python</button>
+                      <button type="button" id="sandbox-cmd-tab-go" class="tab-btn" role="tab" aria-selected="false" tabindex="-1" data-sandbox-cmd-tab="go">Go</button>
+                    </div>
+                    <div id="sandbox-command-tabpanel" role="tabpanel" aria-labelledby="sandbox-cmd-tab-curl" tabindex="0">
+                      <div class="snippet-action-bar">
+                        <span id="sandbox-command-note" class="snippet-note"></span>
+                      </div>
+                      <div class="copyable">
+                        <span class="copy-wrap">
+                          <button type="button" id="sandbox-command-copy" class="copy-button" command="--copy" commandfor="sandbox-command-output" aria-label="Sao chép lệnh Sandbox" data-i18n-aria="sandboxCopyCmdAria" data-i18n="copyBtn">Sao chép</button>
+                          <span class="copy-tip" role="status"></span>
+                        </span>
+                        <pre tabindex="0"><code id="sandbox-command-output"></code></pre>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </article>
+
             <article id="snippet-generator" class="track-card track-card-featured">
               <div class="track-header">
                 <h3 data-i18n="snipGenTitle">Trình tạo mã gọi API &amp; MCP 1 chạm (1-Click Snippet Generator)</h3>
