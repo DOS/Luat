@@ -9,6 +9,7 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"net/url"
 	"os"
@@ -146,12 +147,19 @@ func main() {
 		os.Exit(1)
 	}
 
-	modes := parseModes(*mode)
+	modes, err := parseModes(*mode)
+	if err != nil {
+		writeFailure(conformanceOutput{OK: false, Errors: []string{err.Error()}})
+		os.Exit(1)
+	}
+
 	rep := &reporter{}
 	out := conformanceOutput{}
+	executed := 0
 
 	if modes["all"] || modes["constants"] {
 		if cfg.Constants != nil {
+			executed++
 			verifyConstants(rep, cfg.Constants)
 		} else if !modes["all"] {
 			rep.check(false, "constants mode requested without constants input")
@@ -160,6 +168,7 @@ func main() {
 
 	if modes["all"] || modes["uri"] {
 		if len(cfg.URIVectors) > 0 {
+			executed++
 			out.URIChecked = verifyURIs(rep, cfg.URIVectors)
 		} else if !modes["all"] {
 			rep.check(false, "uri mode requested without uriVectors input")
@@ -168,6 +177,7 @@ func main() {
 
 	if modes["all"] || modes["hmac"] {
 		if len(cfg.HMACVectors) > 0 {
+			executed++
 			out.HMACResults = verifyHMAC(rep, cfg.HMACVectors, cfg.WebhookEvents)
 		} else if !modes["all"] {
 			rep.check(false, "hmac mode requested without hmacVectors input")
@@ -176,6 +186,7 @@ func main() {
 
 	if modes["all"] || modes["rest"] {
 		if cfg.RESTBaseURL != "" {
+			executed++
 			out.RESTRoutes = verifyREST(rep, cfg.RESTBaseURL, cfg.RESTAPIKey)
 		} else if !modes["all"] {
 			rep.check(false, "rest mode requested without restBaseUrl input")
@@ -184,10 +195,15 @@ func main() {
 
 	if modes["all"] || modes["mcp"] {
 		if cfg.MCPEndpoint != "" {
+			executed++
 			out.MCPTools = verifyMCP(rep, cfg.MCPEndpoint, cfg.MCPAPIKey, cfg.ExpectedMCPTools)
 		} else if !modes["all"] {
 			rep.check(false, "mcp mode requested without mcpEndpoint input")
 		}
+	}
+
+	if executed == 0 {
+		rep.check(false, "no conformance suites executed (check -mode and JSON input)")
 	}
 
 	out.Errors = rep.errors
@@ -222,18 +238,59 @@ func readInput(inputPath string) (*conformanceInput, error) {
 	return &cfg, nil
 }
 
-func parseModes(raw string) map[string]bool {
+func parseModes(raw string) (map[string]bool, error) {
+	validModes := map[string]bool{
+		"all":       true,
+		"constants": true,
+		"uri":       true,
+		"hmac":      true,
+		"rest":      true,
+		"mcp":       true,
+	}
 	out := make(map[string]bool)
 	for _, part := range strings.Split(raw, ",") {
 		clean := strings.TrimSpace(strings.ToLower(part))
-		if clean != "" {
-			out[clean] = true
+		if clean == "" {
+			continue
 		}
+		if !validModes[clean] {
+			return nil, fmt.Errorf("unknown conformance mode %q", clean)
+		}
+		out[clean] = true
 	}
 	if len(out) == 0 {
-		out["all"] = true
+		return nil, errors.New("conformance -mode must not be empty")
 	}
-	return out
+	return out, nil
+}
+
+func requireLoopbackEndpoint(rawURL, label string) error {
+	parsed, err := url.Parse(strings.TrimSpace(rawURL))
+	if err != nil {
+		return fmt.Errorf("invalid %s URL: %w", label, err)
+	}
+	scheme := strings.ToLower(parsed.Scheme)
+	if scheme != "http" && scheme != "https" {
+		return fmt.Errorf("%s URL must use http/https (got %q)", label, parsed.Scheme)
+	}
+	host := parsed.Hostname()
+	if strings.EqualFold(host, "localhost") {
+		return nil
+	}
+	ip := net.ParseIP(host)
+	if ip == nil || !ip.IsLoopback() {
+		return fmt.Errorf("%s URL must target a loopback host (got %q)", label, host)
+	}
+	return nil
+}
+
+func newLoopbackHTTPClient(transport http.RoundTripper) *http.Client {
+	return &http.Client{
+		Transport: transport,
+		CheckRedirect: func(req *http.Request, _ []*http.Request) error {
+			return fmt.Errorf("conformance runner disallows redirects (attempted %s)", req.URL.String())
+		},
+	}
 }
 
 func writeFailure(out conformanceOutput) {
@@ -346,7 +403,7 @@ func flattenHeaders(h http.Header) map[string]string {
 func assertWebhookErrorCode(rep *reporter, err error, wantCode doslaw.LawErrorCode, contextLabel string) {
 	var verErr *doslaw.WebhookVerificationError
 	ok := errors.As(err, &verErr)
-	rep.check(ok && verErr.Code == wantCode, "%s: expected WebhookVerificationError code=%s, got err=%v", contextLabel, wantCode, err)
+	rep.check(ok && verErr != nil && verErr.Code == wantCode, "%s: expected WebhookVerificationError code=%s, got err=%v", contextLabel, wantCode, err)
 }
 
 func verifyHMAC(rep *reporter, vectors []hmacVectorInput, webhookEvents []json.RawMessage) []hmacVectorOutput {
@@ -427,11 +484,15 @@ func verifyHMAC(rep *reporter, vectors []hmacVectorInput, webhookEvents []json.R
 }
 
 func verifyREST(rep *reporter, baseURL, apiKey string) []string {
+	if err := requireLoopbackEndpoint(baseURL, "REST"); err != nil {
+		rep.check(false, "%v", err)
+		return nil
+	}
 	transport := &recordingTransport{base: http.DefaultTransport}
 	client, err := doslaw.NewClient(
 		apiKey,
 		doslaw.WithBaseURL(baseURL),
-		doslaw.WithHTTPClient(&http.Client{Transport: transport}),
+		doslaw.WithHTTPClient(newLoopbackHTTPClient(transport)),
 		doslaw.WithMaxRetries(0),
 	)
 	rep.check(err == nil && client != nil, "doslaw.NewClient failed: %v", err)
@@ -659,11 +720,15 @@ func verifyREST(rep *reporter, baseURL, apiKey string) []string {
 }
 
 func verifyMCP(rep *reporter, endpoint, apiKey string, expectedTools []string) []string {
+	if err := requireLoopbackEndpoint(endpoint, "MCP"); err != nil {
+		rep.check(false, "%v", err)
+		return nil
+	}
 	transport := &recordingTransport{base: http.DefaultTransport}
 	mcp, err := doslaw.NewMCPClient(
 		apiKey,
 		doslaw.WithMCPEndpoint(endpoint),
-		doslaw.WithMCPHTTPClient(&http.Client{Transport: transport}),
+		doslaw.WithMCPHTTPClient(newLoopbackHTTPClient(transport)),
 		doslaw.WithMCPMaxRetries(0),
 	)
 	rep.check(err == nil && mcp != nil, "doslaw.NewMCPClient failed: %v", err)
@@ -743,10 +808,15 @@ func verifyMCP(rep *reporter, endpoint, apiKey string, expectedTools []string) [
 	}
 
 	captured := transport.snapshot()
+	rep.check(len(captured) == 16, "expected 16 MCP HTTP requests, captured %d", len(captured))
 	wantAuth := "Bearer " + apiKey
+	wantUA := "dos-law-go/" + doslaw.SDKVersion
 	for i, req := range captured {
 		rep.check(req.Method == http.MethodPost, "MCP request[%d] method = %s, want POST", i, req.Method)
 		rep.check(req.Authorization == wantAuth, "MCP request[%d] Authorization mismatch", i)
+		rep.check(req.Accept == "application/json, text/event-stream", "MCP request[%d] Accept = %q", i, req.Accept)
+		rep.check(req.ContentType == "application/json", "MCP request[%d] Content-Type = %q", i, req.ContentType)
+		rep.check(req.UserAgent == wantUA, "MCP request[%d] User-Agent = %q, want %q", i, req.UserAgent, wantUA)
 		rep.check(req.MCPVersion == doslaw.MCPProtocolVersion, "MCP request[%d] MCP-Protocol-Version = %q", i, req.MCPVersion)
 		if i > 0 {
 			rep.check(req.MCPSession == "mock-sess-2026", "MCP request[%d] missing Mcp-Session-Id=mock-sess-2026 (got %q)", i, req.MCPSession)

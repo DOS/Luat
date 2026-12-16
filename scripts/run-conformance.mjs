@@ -12,6 +12,7 @@ import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { isDeepStrictEqual } from "node:util";
 
 const ROOT = resolve(fileURLToPath(new URL("..", import.meta.url)));
 
@@ -202,9 +203,10 @@ function buildGoConformanceRunner() {
     }
   );
   if (res.status !== 0) {
+    const detail = res.error?.message || res.stderr || res.stdout;
     assert(
       false,
-      `Go conformance runner build failed (exit ${res.status}): ${res.stderr || res.stdout}`
+      `Go conformance runner build failed (exit ${res.status}): ${detail}`
     );
     return { tmpDir, binPath: null };
   }
@@ -236,6 +238,7 @@ async function runGoConformance(binPath, mode, payload) {
     child.on("close", (status) => {
       resolveProc({ status, stdout, stderr });
     });
+    child.stdin.on("error", () => {});
     child.stdin.write(JSON.stringify(payload));
     child.stdin.end();
   });
@@ -1448,8 +1451,12 @@ print(json.dumps({
       assert(
         parsed !== null &&
           parsed.isDocumentUri === vec.validDocument &&
+          (!vec.expectedCountry || parsed.country === vec.expectedCountry) &&
           (!vec.expectedDocType || parsed.docType === vec.expectedDocType) &&
           (!vec.expectedYear || parsed.year === vec.expectedYear) &&
+          (!vec.expectedNormalizedNumber ||
+            parsed.normalizedNumber === vec.expectedNormalizedNumber) &&
+          (!vec.expectedDocURI || parsed.docUri === vec.expectedDocURI) &&
           (!vec.expectedNodeType || parsed.nodeType === vec.expectedNodeType) &&
           (!vec.expectedSegments ||
             JSON.stringify(parsed.segments) === JSON.stringify(vec.expectedSegments)),
@@ -1466,26 +1473,35 @@ print(json.dumps({
       "-c",
       `import json, sys
 from dos_law import is_valid_canonical_uri, is_valid_document_uri, parse_canonical_uri
+def check(cond, msg=""):
+    if not cond:
+        raise AssertionError(msg)
 vectors = json.loads(sys.stdin.read())
 for vec in vectors:
     u = vec["uri"]
-    assert is_valid_canonical_uri(u) == vec["validCanonical"], u
-    assert is_valid_document_uri(u) == vec["validDocument"], u
+    check(is_valid_canonical_uri(u) == vec["validCanonical"], u)
+    check(is_valid_document_uri(u) == vec["validDocument"], u)
     parsed = parse_canonical_uri(u)
     if vec["validCanonical"]:
-        assert parsed is not None
-        assert parsed.is_document_uri == vec["validDocument"]
+        check(parsed is not None, u)
+        check(parsed.is_document_uri == vec["validDocument"], u)
+        if vec.get("expectedCountry"):
+            check(parsed.country == vec["expectedCountry"], parsed.country)
         if vec.get("expectedDocType"):
-            assert parsed.doc_type == vec["expectedDocType"]
+            check(parsed.doc_type == vec["expectedDocType"], parsed.doc_type)
         if vec.get("expectedYear"):
-            assert parsed.year == vec["expectedYear"]
+            check(parsed.year == vec["expectedYear"], str(parsed.year))
+        if vec.get("expectedNormalizedNumber"):
+            check(parsed.normalized_number == vec["expectedNormalizedNumber"], parsed.normalized_number)
+        if vec.get("expectedDocURI"):
+            check(parsed.doc_uri == vec["expectedDocURI"], parsed.doc_uri)
         if vec.get("expectedNodeType"):
-            assert parsed.node_type == vec["expectedNodeType"]
+            check(parsed.node_type == vec["expectedNodeType"], parsed.node_type)
         if vec.get("expectedSegments") is not None:
             got_segs = [{"prefix": s.prefix, "id": s.id} for s in parsed.segments]
-            assert got_segs == vec["expectedSegments"], (got_segs, vec["expectedSegments"])
+            check(got_segs == vec["expectedSegments"], f"{got_segs} != {vec['expectedSegments']}")
     else:
-        assert parsed is None`,
+        check(parsed is None, u)`,
     ],
     {
       input: JSON.stringify(SHARED_URI_VECTORS),
@@ -2283,6 +2299,13 @@ print(json.dumps({"oa": oa, "cl": cl, "gm": gm}, ensure_ascii=False))
     };
 
     const sp = parsedUrl.searchParams;
+    const assertBody = (expected) => {
+      if (!isDeepStrictEqual(body, expected)) {
+        restServerErrors.push(
+          `${activeRestSdk} ${routeKey} body mismatch: got ${rawBody}, want ${JSON.stringify(expected)}`
+        );
+      }
+    };
     switch (routeKey) {
       case "GET /v1/law/catalog":
         if (
@@ -2303,18 +2326,20 @@ print(json.dumps({"oa": oa, "cl": cl, "gm": gm}, ensure_ascii=False))
         sendJson(200, catalogFixture);
         return;
       case "POST /v1/law/search":
-        if (
-          body.query !== "hóa đơn điện tử" ||
-          body.doc_type !== "nd" ||
-          body.status !== "effective" ||
-          body.issuer !== "Chính phủ" ||
-          body.year !== 2020 ||
-          body.search_in !== "content" ||
-          body.scope !== "all" ||
-          body.province !== "ha-noi"
-        ) {
-          restServerErrors.push(`${activeRestSdk} ${routeKey} body mismatch: ${rawBody}`);
-        }
+        assertBody({
+          query: "hóa đơn điện tử",
+          domains: ["tax", "einvoice"],
+          as_of_date: "2025-12-31",
+          min_tier: "gold",
+          limit: 10,
+          scope: "all",
+          province: "ha-noi",
+          doc_type: "nd",
+          status: "effective",
+          issuer: "Chính phủ",
+          year: 2020,
+          search_in: "content",
+        });
         sendJson(200, epFixtures[1].data);
         return;
       case "GET /v1/law/article":
@@ -2346,12 +2371,10 @@ print(json.dumps({"oa": oa, "cl": cl, "gm": gm}, ensure_ascii=False))
         });
         return;
       case "POST /v1/law/effectiveness":
-        if (
-          body.doc_uri_or_node_uri !== "vn/nd/2020/123-nd-cp/art-10/cl-2" ||
-          body.as_of_date !== "2025-12-31"
-        ) {
-          restServerErrors.push(`${activeRestSdk} ${routeKey} body mismatch: ${rawBody}`);
-        }
+        assertBody({
+          doc_uri_or_node_uri: "vn/nd/2020/123-nd-cp/art-10/cl-2",
+          as_of_date: "2025-12-31",
+        });
         sendJson(200, {
           uri: "vn/nd/2020/123-nd-cp/art-10/cl-2",
           as_of_date: "2025-12-31",
@@ -2369,13 +2392,11 @@ print(json.dumps({"oa": oa, "cl": cl, "gm": gm}, ensure_ascii=False))
         });
         return;
       case "POST /v1/law/compare":
-        if (
-          body.node_uri !== "vn/nd/2020/123-nd-cp/art-10/cl-2" ||
-          body.date_a !== "2025-01-01" ||
-          body.date_b !== "2026-07-01"
-        ) {
-          restServerErrors.push(`${activeRestSdk} ${routeKey} body mismatch: ${rawBody}`);
-        }
+        assertBody({
+          node_uri: "vn/nd/2020/123-nd-cp/art-10/cl-2",
+          date_a: "2025-01-01",
+          date_b: "2026-07-01",
+        });
         sendJson(200, {
           node_uri: "vn/nd/2020/123-nd-cp/art-10/cl-2",
           date_a: "2025-01-01",
@@ -2387,9 +2408,11 @@ print(json.dumps({"oa": oa, "cl": cl, "gm": gm}, ensure_ascii=False))
         });
         return;
       case "POST /v1/law/related":
-        if (body.doc_uri !== "vn/nd/2020/123-nd-cp" || body.depth !== 2) {
-          restServerErrors.push(`${activeRestSdk} ${routeKey} body mismatch: ${rawBody}`);
-        }
+        assertBody({
+          doc_uri: "vn/nd/2020/123-nd-cp",
+          relation_types: ["guides", "amends"],
+          depth: 2,
+        });
         sendJson(200, {
           root_doc_uri: "vn/nd/2020/123-nd-cp",
           depth: 2,
@@ -2406,9 +2429,11 @@ print(json.dumps({"oa": oa, "cl": cl, "gm": gm}, ensure_ascii=False))
         });
         return;
       case "POST /v1/law/recent-changes":
-        if (body.since_date !== "2026-01-01" || body.impact_level !== "high") {
-          restServerErrors.push(`${activeRestSdk} ${routeKey} body mismatch: ${rawBody}`);
-        }
+        assertBody({
+          since_date: "2026-01-01",
+          domains: ["tax"],
+          impact_level: "high",
+        });
         sendJson(200, {
           since_date: "2026-01-01",
           changes: [
@@ -2426,9 +2451,7 @@ print(json.dumps({"oa": oa, "cl": cl, "gm": gm}, ensure_ascii=False))
         });
         return;
       case "POST /v1/law/wiki/topics":
-        if (body.slug_or_query !== "hoa-don-dien-tu") {
-          restServerErrors.push(`${activeRestSdk} ${routeKey} body mismatch: ${rawBody}`);
-        }
+        assertBody({ slug_or_query: "hoa-don-dien-tu" });
         sendJson(200, {
           page_id: "01950000-0000-7000-8000-000000000099",
           slug: "hoa-don-dien-tu",
@@ -2458,9 +2481,12 @@ print(json.dumps({"oa": oa, "cl": cl, "gm": gm}, ensure_ascii=False))
         });
         return;
       case "POST /v1/law/citations/verify":
-        if (body.cited_doc_number !== "123/2020/ND-CP") {
-          restServerErrors.push(`${activeRestSdk} ${routeKey} body mismatch: ${rawBody}`);
-        }
+        assertBody({
+          claim_text: "Hóa đơn điện tử từ máy tính tiền",
+          cited_doc_number: "123/2020/ND-CP",
+          cited_article: "Điều 10",
+          as_of_date: "2025-12-31",
+        });
         sendJson(200, {
           verdict: "supported",
           citation_exists: true,
@@ -2469,9 +2495,10 @@ print(json.dumps({"oa": oa, "cl": cl, "gm": gm}, ensure_ascii=False))
         });
         return;
       case "POST /v1/law/compliance/obligations":
-        if (body.entity_profile?.entity_type !== "sme" || body.period_ym !== "2026-07") {
-          restServerErrors.push(`${activeRestSdk} ${routeKey} body mismatch: ${rawBody}`);
-        }
+        assertBody({
+          entity_profile: { entity_type: "sme", tax_method: "deduction" },
+          period_ym: "2026-07",
+        });
         sendJson(200, {
           period_ym: "2026-07",
           obligations: [
@@ -2490,9 +2517,14 @@ print(json.dumps({"oa": oa, "cl": cl, "gm": gm}, ensure_ascii=False))
         });
         return;
       case "POST /v1/law/watch/subscriptions":
-        if ("tenant_org_id" in body || body.webhook_url !== "https://example.com/hook") {
-          restServerErrors.push(`${activeRestSdk} ${routeKey} body mismatch: ${rawBody}`);
+        if ("tenant_org_id" in body) {
+          restServerErrors.push(`${activeRestSdk} ${routeKey} leaked tenant_org_id: ${rawBody}`);
         }
+        assertBody({
+          domains: ["tax"],
+          doc_uris: ["vn/nd/2020/123-nd-cp"],
+          webhook_url: "https://example.com/hook",
+        });
         sendJson(201, {
           subscription_id: "01950000-0000-7000-8000-000000000010",
           domains: ["tax"],
@@ -2522,9 +2554,12 @@ print(json.dumps({"oa": oa, "cl": cl, "gm": gm}, ensure_ascii=False))
         sendJson(200, { deleted: true });
         return;
       case "POST /v1/law/feedback":
-        if (body.category !== "text_error") {
-          restServerErrors.push(`${activeRestSdk} ${routeKey} body mismatch: ${rawBody}`);
-        }
+        assertBody({
+          category: "text_error",
+          summary: "Clause 2 wording differs from official gazette PDF.",
+          node_uri: "vn/nd/2020/123-nd-cp/art-10/cl-2",
+          practitioner_role: "accountant",
+        });
         sendJson(201, {
           ticketId: "01950000-0000-7000-8000-000000000030",
           status: "queued_for_review",
@@ -2546,9 +2581,12 @@ print(json.dumps({"oa": oa, "cl": cl, "gm": gm}, ensure_ascii=False))
         ]);
         return;
       case "POST /v1/law/annotations":
-        if (body.kind !== "bookmark" || body.title !== "E-invoice") {
-          restServerErrors.push(`${activeRestSdk} ${routeKey} body mismatch: ${rawBody}`);
-        }
+        assertBody({
+          kind: "bookmark",
+          node_uri: "vn/nd/2020/123-nd-cp/art-10",
+          title: "E-invoice",
+          note_body: "Key provision",
+        });
         sendJson(201, {
           id: "01950000-0000-7000-8000-000000000020",
           kind: "bookmark",
@@ -2644,27 +2682,49 @@ print(json.dumps({"oa": oa, "cl": cl, "gm": gm}, ensure_ascii=False))
     const pyRestScript = `
 import json, sys
 from dos_law import DosLawClient
+def check(cond, msg=""):
+    if not cond:
+        raise AssertionError(msg)
 cfg = json.loads(sys.stdin.read())
 c = DosLawClient(cfg["apiKey"], base_url=cfg["baseUrl"], max_retries=0)
-assert len(c.browse_catalog(domain="tax", doc_type="nghi_dinh", as_of_date="2026-12-12", status="effective", issuer="Chính phủ", year=2020, sort="effective_desc", page=1, limit=20, scope="all", province="ho-chi-minh")["items"]) == 3
-assert len(c.search_laws(query="hóa đơn điện tử", domains=["tax", "einvoice"], as_of_date="2025-12-31", min_tier="gold", limit=10, scope="all", province="ha-noi", doc_type="nd", status="effective", issuer="Chính phủ", year=2020, search_in="content")["evidence"]) == 3
-assert len(c.get_article(node_uri="vn/nd/2020/123-nd-cp/art-10/cl-2", as_of_date="2025-12-31")["breadcrumbs"]) == 1
-assert c.get_law_as_of(doc_uri="vn/nd/2020/123-nd-cp", as_of_date="2025-12-31", locale="en")["consolidation_type"] == "synthesized"
-assert c.check_effectiveness(doc_uri_or_node_uri="vn/nd/2020/123-nd-cp/art-10/cl-2", as_of_date="2025-12-31")["effectiveness_status"] == "effective"
-assert c.compare_versions(node_uri="vn/nd/2020/123-nd-cp/art-10/cl-2", date_a="2025-01-01", date_b="2026-07-01")["changed"] is True
-assert len(c.get_related_laws(doc_uri="vn/nd/2020/123-nd-cp", relation_types=["guides", "amends"], depth=2)["edges"]) == 1
-assert len(c.get_recent_changes(since_date="2026-01-01", domains=["tax"], impact_level="high")["changes"]) == 1
-assert c.get_wiki_topic(slug_or_query="hoa-don-dien-tu")["slug"] == "hoa-don-dien-tu"
-assert c.get_wiki_topic_by_slug("hoa-don-dien-tu", include_stale=True)["slug"] == "hoa-don-dien-tu"
-assert c.verify_citation(claim_text="Hóa đơn điện tử từ máy tính tiền", cited_doc_number="123/2020/ND-CP", cited_article="Điều 10", as_of_date="2025-12-31")["verdict"] == "supported"
-assert len(c.check_obligations(entity_profile={"entity_type": "sme", "tax_method": "deduction"}, period_ym="2026-07")["obligations"]) == 1
-assert c.subscribe_changes(domains=["tax"], doc_uris=["vn/nd/2020/123-nd-cp"], webhook_url="https://example.com/hook")["webhook_url_host"] == "example.com"
-assert len(c.list_watch_subscriptions()["subscriptions"]) == 1
-assert c.delete_watch_subscription("01950000-0000-7000-8000-000000000010")["deleted"] is True
-assert c.submit_feedback(category="text_error", summary="Clause 2 wording differs from official gazette PDF.", node_uri="vn/nd/2020/123-nd-cp/art-10/cl-2", practitioner_role="accountant")["status"] == "queued_for_review"
-assert len(c.list_annotations()) == 1
-assert c.create_annotation(kind="bookmark", node_uri="vn/nd/2020/123-nd-cp/art-10", title="E-invoice", note_body="Key provision")["title"] == "E-invoice"
-assert c.delete_annotation("01950000-0000-7000-8000-000000000020")["deleted"] is True
+r_cat = c.browse_catalog(domain="tax", doc_type="nghi_dinh", as_of_date="2026-12-12", status="effective", issuer="Chính phủ", year=2020, sort="effective_desc", page=1, limit=20, scope="all", province="ho-chi-minh")
+check(len(r_cat["items"]) == 3, "browse_catalog")
+r_search = c.search_laws(query="hóa đơn điện tử", domains=["tax", "einvoice"], as_of_date="2025-12-31", min_tier="gold", limit=10, scope="all", province="ha-noi", doc_type="nd", status="effective", issuer="Chính phủ", year=2020, search_in="content")
+check(len(r_search["evidence"]) == 3, "search_laws")
+r_art = c.get_article(node_uri="vn/nd/2020/123-nd-cp/art-10/cl-2", as_of_date="2025-12-31")
+check(len(r_art["breadcrumbs"]) == 1, "get_article")
+r_asof = c.get_law_as_of(doc_uri="vn/nd/2020/123-nd-cp", as_of_date="2025-12-31", locale="en")
+check(r_asof["consolidation_type"] == "synthesized", "get_law_as_of")
+r_eff = c.check_effectiveness(doc_uri_or_node_uri="vn/nd/2020/123-nd-cp/art-10/cl-2", as_of_date="2025-12-31")
+check(r_eff["effectiveness_status"] == "effective", "check_effectiveness")
+r_cmp = c.compare_versions(node_uri="vn/nd/2020/123-nd-cp/art-10/cl-2", date_a="2025-01-01", date_b="2026-07-01")
+check(r_cmp["changed"] is True, "compare_versions")
+r_rel = c.get_related_laws(doc_uri="vn/nd/2020/123-nd-cp", relation_types=["guides", "amends"], depth=2)
+check(len(r_rel["edges"]) == 1, "get_related_laws")
+r_chg = c.get_recent_changes(since_date="2026-01-01", domains=["tax"], impact_level="high")
+check(len(r_chg["changes"]) == 1, "get_recent_changes")
+r_wiki_p = c.get_wiki_topic(slug_or_query="hoa-don-dien-tu")
+check(r_wiki_p["slug"] == "hoa-don-dien-tu", "get_wiki_topic")
+r_wiki_g = c.get_wiki_topic_by_slug("hoa-don-dien-tu", include_stale=True)
+check(r_wiki_g["slug"] == "hoa-don-dien-tu", "get_wiki_topic_by_slug")
+r_ver = c.verify_citation(claim_text="Hóa đơn điện tử từ máy tính tiền", cited_doc_number="123/2020/ND-CP", cited_article="Điều 10", as_of_date="2025-12-31")
+check(r_ver["verdict"] == "supported", "verify_citation")
+r_obl = c.check_obligations(entity_profile={"entity_type": "sme", "tax_method": "deduction"}, period_ym="2026-07")
+check(len(r_obl["obligations"]) == 1, "check_obligations")
+r_sub = c.subscribe_changes(domains=["tax"], doc_uris=["vn/nd/2020/123-nd-cp"], webhook_url="https://example.com/hook")
+check(r_sub["webhook_url_host"] == "example.com", "subscribe_changes")
+r_subs = c.list_watch_subscriptions()
+check(len(r_subs["subscriptions"]) == 1, "list_watch_subscriptions")
+r_del_sub = c.delete_watch_subscription("01950000-0000-7000-8000-000000000010")
+check(r_del_sub["deleted"] is True, "delete_watch_subscription")
+r_fb = c.submit_feedback(category="text_error", summary="Clause 2 wording differs from official gazette PDF.", node_uri="vn/nd/2020/123-nd-cp/art-10/cl-2", practitioner_role="accountant")
+check(r_fb["status"] == "queued_for_review", "submit_feedback")
+r_anns = c.list_annotations()
+check(len(r_anns) == 1, "list_annotations")
+r_ann = c.create_annotation(kind="bookmark", node_uri="vn/nd/2020/123-nd-cp/art-10", title="E-invoice", note_body="Key provision")
+check(r_ann["title"] == "E-invoice", "create_annotation")
+r_del_ann = c.delete_annotation("01950000-0000-7000-8000-000000000020")
+check(r_del_ann["deleted"] is True, "delete_annotation")
 print(json.dumps({"ok": True}))
 `;
     const pyRestProc = await new Promise((resolveProc) => {
