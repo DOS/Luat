@@ -806,6 +806,216 @@ export function parseSimpleYaml(yamlText) {
 
 // --- Snippet generators ---
 
+const REST_TO_MCP_TOOL = {
+  searchLaws: "search_laws",
+  getArticle: "get_article",
+  getLawAsOf: "get_law_as_of",
+  checkEffectiveness: "check_effectiveness",
+  compareVersions: "compare_versions",
+  getRelatedLaws: "get_related_laws",
+  getRecentChanges: "get_recent_changes",
+  getWikiTopic: "get_wiki_topic",
+  getWikiTopicBySlug: "get_wiki_topic",
+  verifyCitation: "verify_citation",
+  checkObligations: "check_obligations",
+  subscribeChanges: "subscribe_changes",
+};
+
+const MCP_TO_GO_METHOD = {
+  search_laws: "SearchLaws",
+  get_article: "GetArticle",
+  get_law_as_of: "GetLawAsOf",
+  check_effectiveness: "CheckEffectiveness",
+  compare_versions: "CompareVersions",
+  get_related_laws: "GetRelatedLaws",
+  get_recent_changes: "GetRecentChanges",
+  get_wiki_topic: "GetWikiTopic",
+  verify_citation: "VerifyCitation",
+  check_obligations: "CheckObligations",
+  subscribe_changes: "SubscribeChanges",
+};
+
+const GO_CALL_EXPRESSIONS = {
+  searchLaws: {
+    call: `pack, err := client.SearchLaws(ctx, &doslaw.SearchLawsRequest{\n\t\tQuery:    "hóa đơn điện tử khởi tạo từ máy tính tiền",\n\t\tDomains:  []string{"tax", "e-invoices"},\n\t\tAsOfDate: "2026-01-01",\n\t\tMinTier:  doslaw.QualityTierSilver,\n\t\tLimit:    5,\n\t})`,
+    mcpCall: `res, err := mcp.SearchLaws(ctx, &doslaw.SearchLawsRequest{\n\t\tQuery:    "hóa đơn điện tử khởi tạo từ máy tính tiền",\n\t\tDomains:  []string{"tax", "e-invoices"},\n\t\tAsOfDate: "2026-01-01",\n\t\tMinTier:  doslaw.QualityTierSilver,\n\t\tLimit:    5,\n\t})`,
+    print: `fmt.Println(pack.Confidence, len(pack.Evidence))`,
+  },
+  getArticle: {
+    call: `res, err := client.GetArticle(ctx, &doslaw.GetArticleRequest{\n\t\tNodeURI:  "vn/nd/2020/123-nd-cp/art-10/cl-2",\n\t\tAsOfDate: "2025-12-31",\n\t})`,
+    mcpCall: `res, err := mcp.GetArticle(ctx, &doslaw.GetArticleRequest{\n\t\tNodeURI:  "vn/nd/2020/123-nd-cp/art-10/cl-2",\n\t\tAsOfDate: "2025-12-31",\n\t})`,
+    print: `fmt.Println(len(res.Breadcrumbs), res.EvidencePack.Confidence)`,
+  },
+  getLawAsOf: {
+    call: `res, err := client.GetLawAsOf(ctx, &doslaw.GetLawAsOfRequest{\n\t\tDocURI:   "vn/nd/2020/123-nd-cp",\n\t\tAsOfDate: "2025-12-31",\n\t})`,
+    mcpCall: `res, err := mcp.GetLawAsOf(ctx, &doslaw.GetLawAsOfRequest{\n\t\tDocURI:   "vn/nd/2020/123-nd-cp",\n\t\tAsOfDate: "2025-12-31",\n\t})`,
+    print: `fmt.Println(res.ConsolidationType, len(res.EvidencePack.Evidence))`,
+  },
+  checkEffectiveness: {
+    call: `res, err := client.CheckEffectiveness(ctx, &doslaw.CheckEffectivenessRequest{\n\t\tDocURIOrNodeURI: "vn/nd/2020/123-nd-cp/art-10/cl-2",\n\t\tAsOfDate:        "2025-12-31",\n\t})`,
+    mcpCall: `res, err := mcp.CheckEffectiveness(ctx, &doslaw.CheckEffectivenessRequest{\n\t\tDocURIOrNodeURI: "vn/nd/2020/123-nd-cp/art-10/cl-2",\n\t\tAsOfDate:        "2025-12-31",\n\t})`,
+    print: `fmt.Println(res.EffectivenessStatus)`,
+  },
+  compareVersions: {
+    call: `res, err := client.CompareVersions(ctx, &doslaw.CompareVersionsRequest{\n\t\tNodeURI: "vn/nd/2020/123-nd-cp/art-10/cl-2",\n\t\tDateA:   "2022-07-01",\n\t\tDateB:   "2026-01-01",\n\t})`,
+    mcpCall: `res, err := mcp.CompareVersions(ctx, &doslaw.CompareVersionsRequest{\n\t\tNodeURI: "vn/nd/2020/123-nd-cp/art-10/cl-2",\n\t\tDateA:   "2022-07-01",\n\t\tDateB:   "2026-01-01",\n\t})`,
+    print: `fmt.Println(res.Changed, len(res.DiffHunks))`,
+  },
+  getRelatedLaws: {
+    call: `res, err := client.GetRelatedLaws(ctx, &doslaw.GetRelatedLawsRequest{\n\t\tDocURI:        "vn/nd/2020/123-nd-cp",\n\t\tRelationTypes: []doslaw.CoreRelationType{doslaw.CoreRelationAmends, doslaw.CoreRelationGuides, doslaw.CoreRelationImplements},\n\t\tDepth:         2,\n\t})`,
+    mcpCall: `res, err := mcp.GetRelatedLaws(ctx, &doslaw.GetRelatedLawsRequest{\n\t\tDocURI:        "vn/nd/2020/123-nd-cp",\n\t\tRelationTypes: []doslaw.CoreRelationType{doslaw.CoreRelationAmends, doslaw.CoreRelationGuides, doslaw.CoreRelationImplements},\n\t\tDepth:         2,\n\t})`,
+    print: `fmt.Println(len(res.Edges))`,
+  },
+  getRecentChanges: {
+    call: `res, err := client.GetRecentChanges(ctx, &doslaw.GetRecentChangesRequest{\n\t\tSinceDate:   "2026-01-01",\n\t\tDomains:     []string{"tax", "e-invoices"},\n\t\tImpactLevel: doslaw.ImpactLevelHigh,\n\t})`,
+    mcpCall: `res, err := mcp.GetRecentChanges(ctx, &doslaw.GetRecentChangesRequest{\n\t\tSinceDate:   "2026-01-01",\n\t\tDomains:     []string{"tax", "e-invoices"},\n\t\tImpactLevel: doslaw.ImpactLevelHigh,\n\t})`,
+    print: `fmt.Println(len(res.Changes))`,
+  },
+  browseCatalog: {
+    call: `res, err := client.BrowseCatalog(ctx, &doslaw.BrowseCatalogRequest{\n\t\tDomain:  "tax",\n\t\tDocType: doslaw.CatalogDocTypeLuat,\n\t\tSort:    doslaw.BrowseCatalogSortIssuedDesc,\n\t\tPage:    1,\n\t\tLimit:   20,\n\t})`,
+    print: `fmt.Println(res.Pagination.TotalItems, len(res.Items))`,
+  },
+  getWikiTopic: {
+    call: `res, err := client.GetWikiTopic(ctx, &doslaw.GetWikiTopicRequest{\n\t\tSlugOrQuery:  "hoa-don-dien-tu-may-tinh-tien",\n\t\tIncludeStale: false,\n\t})`,
+    mcpCall: `res, err := mcp.GetWikiTopic(ctx, &doslaw.GetWikiTopicRequest{\n\t\tSlugOrQuery:  "hoa-don-dien-tu-may-tinh-tien",\n\t\tIncludeStale: false,\n\t})`,
+    print: `fmt.Println(res.Title, res.VerificationStatus)`,
+  },
+  getWikiTopicBySlug: {
+    call: `res, err := client.GetWikiTopicBySlug(ctx, "hoa-don-dien-tu-may-tinh-tien", &doslaw.GetWikiTopicBySlugOptions{\n\t\tIncludeStale: false,\n\t})`,
+    print: `fmt.Println(res.Title, res.VerificationStatus)`,
+  },
+  verifyCitation: {
+    call: `res, err := client.VerifyCitation(ctx, &doslaw.VerifyCitationRequest{\n\t\tClaimText:      "Hộ kinh doanh nộp thuế theo phương pháp kê khai sử dụng hóa đơn điện tử có mã của cơ quan thuế.",\n\t\tCitedDocNumber: "123/2020/NĐ-CP",\n\t\tCitedArticle:   "Điều 10",\n\t\tAsOfDate:       "2026-01-01",\n\t})`,
+    mcpCall: `res, err := mcp.VerifyCitation(ctx, &doslaw.VerifyCitationRequest{\n\t\tClaimText:      "Hộ kinh doanh nộp thuế theo phương pháp kê khai sử dụng hóa đơn điện tử có mã của cơ quan thuế.",\n\t\tCitedDocNumber: "123/2020/NĐ-CP",\n\t\tCitedArticle:   "Điều 10",\n\t\tAsOfDate:       "2026-01-01",\n\t})`,
+    print: `fmt.Println(res.Verdict, res.CitationExists)`,
+  },
+  checkObligations: {
+    setup: `\trevenue := 15000000000.0\n`,
+    call: `res, err := client.CheckObligations(ctx, &doslaw.CheckObligationsRequest{\n\t\tEntityProfile: &doslaw.EntityProfile{\n\t\t\tEntityType:       doslaw.EntityTypeSME,\n\t\t\tAnnualRevenueVND: &revenue,\n\t\t\tTaxMethod:        doslaw.TaxMethodDeduction,\n\t\t},\n\t\tPeriodYM: "2026-07",\n\t})`,
+    mcpCall: `res, err := mcp.CheckObligations(ctx, &doslaw.CheckObligationsRequest{\n\t\tEntityProfile: &doslaw.EntityProfile{\n\t\t\tEntityType:       doslaw.EntityTypeSME,\n\t\t\tAnnualRevenueVND: &revenue,\n\t\t\tTaxMethod:        doslaw.TaxMethodDeduction,\n\t\t},\n\t\tPeriodYM: "2026-07",\n\t})`,
+    print: `fmt.Println(len(res.Obligations))`,
+  },
+  subscribeChanges: {
+    call: `res, err := client.SubscribeChanges(ctx, &doslaw.SubscribeChangesRequest{\n\t\tDomains:    []string{"tax", "e-invoices"},\n\t\tDocURIs:    []string{"vn/nd/2020/123-nd-cp"},\n\t\tWebhookURL: "https://api.example.vn/webhooks/dos-law",\n\t})`,
+    mcpCall: `res, err := mcp.SubscribeChanges(ctx, &doslaw.SubscribeChangesRequest{\n\t\tDomains:    []string{"tax", "e-invoices"},\n\t\tDocURIs:    []string{"vn/nd/2020/123-nd-cp"},\n\t\tWebhookURL: "https://api.example.vn/webhooks/dos-law",\n\t})`,
+    print: `fmt.Println(res.SubscriptionID, res.WebhookURLHost)`,
+  },
+  listWatchSubscriptions: {
+    call: `res, err := client.ListWatchSubscriptions(ctx)`,
+    print: `fmt.Println(len(res.Subscriptions))`,
+  },
+  deleteWatchSubscription: {
+    call: `res, err := client.DeleteWatchSubscription(ctx, "01950000-0000-7000-8000-000000000001")`,
+    print: `fmt.Println(res.Deleted)`,
+  },
+  submitFeedback: {
+    call: `res, err := client.SubmitFeedback(ctx, &doslaw.SubmitFeedbackRequest{\n\t\tCategory:         doslaw.FeedbackCategoryEffectivenessStatus,\n\t\tNodeURI:          "vn/nd/2020/123-nd-cp/art-10/cl-2",\n\t\tDocNumber:        "123/2020/NĐ-CP",\n\t\tAsOfDate:         "2026-01-01",\n\t\tSummary:          "Cần đối chiếu hướng dẫn áp dụng hóa đơn khởi tạo từ máy tính tiền.",\n\t\tPractitionerRole: doslaw.PractitionerAccountant,\n\t})`,
+    print: `fmt.Println(res.TicketID, res.Status)`,
+  },
+  listAnnotations: {
+    call: `items, err := client.ListAnnotations(ctx)`,
+    print: `fmt.Println(len(items))`,
+  },
+  createAnnotation: {
+    call: `item, err := client.CreateAnnotation(ctx, &doslaw.CreateAnnotationRequest{\n\t\tKind:     doslaw.AnnotationKindBookmark,\n\t\tNodeURI:  "vn/nd/2020/123-nd-cp/art-10/cl-2",\n\t\tTitle:    "Theo dõi quy định hóa đơn điện tử Điều 10 Khoản 2",\n\t\tNoteBody: "Kiểm tra lại trước kỳ kê khai quý tới.",\n\t})`,
+    print: `fmt.Println(item.ID, item.Title)`,
+  },
+  deleteAnnotation: {
+    call: `res, err := client.DeleteAnnotation(ctx, "01950000-0000-7000-8000-000000000009")`,
+    print: `fmt.Println(res.Deleted)`,
+  },
+};
+
+function buildGoRestSnippet(opId) {
+  const spec = GO_CALL_EXPRESSIONS[opId];
+  const setup = spec?.setup ?? "";
+  const callLine = spec?.call ?? `res, err := client.${opId}(ctx)`;
+  const printLine = spec?.print ?? "fmt.Println(res)";
+  return [
+    "package main",
+    "",
+    "import (",
+    '\t"context"',
+    '\t"fmt"',
+    '\t"log"',
+    '\t"os"',
+    "",
+    '\tdoslaw "github.com/DOS/Luat/sdks/go"',
+    ")",
+    "",
+    "func main() {",
+    "\tctx := context.Background()",
+    '\tclient, err := doslaw.NewClient(os.Getenv("DOS_API_KEY"))',
+    "\tif err != nil {",
+    "\t\tlog.Fatal(err)",
+    "\t}",
+    ...(setup ? [setup.trimEnd()] : []),
+    `\t${callLine}`,
+    "\tif err != nil {",
+    "\t\tlog.Fatal(err)",
+    "\t}",
+    `\t${printLine}`,
+    "}",
+  ].join("\n");
+}
+
+function buildGoMcpSnippet(toolName) {
+  const opKey = Object.entries(REST_TO_MCP_TOOL).find(([, v]) => v === toolName)?.[0];
+  const spec = opKey ? GO_CALL_EXPRESSIONS[opKey] : null;
+  const setup = spec?.setup ?? "";
+  const method = MCP_TO_GO_METHOD[toolName] ?? "CallTool";
+  const mcpCall = spec?.mcpCall ?? `res, err := mcp.${method}(ctx, nil)`;
+  return [
+    "package main",
+    "",
+    "import (",
+    '\t"context"',
+    '\t"fmt"',
+    '\t"log"',
+    '\t"os"',
+    "",
+    '\tdoslaw "github.com/DOS/Luat/sdks/go"',
+    ")",
+    "",
+    "func main() {",
+    "\tctx := context.Background()",
+    '\tmcp, err := doslaw.NewMCPClient(os.Getenv("DOS_API_KEY"))',
+    "\tif err != nil {",
+    "\t\tlog.Fatal(err)",
+    "\t}",
+    "\tif _, err := mcp.Initialize(ctx); err != nil {",
+    "\t\tlog.Fatal(err)",
+    "\t}",
+    ...(setup ? [setup.trimEnd()] : []),
+    `\t${mcpCall}`,
+    "\tif err != nil {",
+    "\t\tlog.Fatal(err)",
+    "\t}",
+    "\tfmt.Println(res.IsError, res.StructuredContent)",
+    "}",
+  ].join("\n");
+}
+
+function buildMcpJsonRpcBlock(toolName, args) {
+  const payload = {
+    jsonrpc: "2.0",
+    id: 1,
+    method: "tools/call",
+    params: {
+      name: toolName,
+      arguments: args,
+    },
+  };
+  return [
+    "// POST https://api.dos.ai/mcp/law",
+    "// Authorization: Bearer ${DOS_API_KEY}",
+    "// Content-Type: application/json",
+    "// Accept: application/json, text/event-stream",
+    "// MCP-Protocol-Version: 2025-03-26",
+    JSON.stringify(payload, null, 2),
+  ].join("\n");
+}
+
 function buildPythonDictLiteral(obj, indent = 4) {
   return JSON.stringify(obj, null, indent)
     .replace(/\btrue\b/g, "True")
@@ -859,10 +1069,15 @@ function buildToolSnippets(toolName, meta) {
     "print(result)",
   ].join("\n");
 
+  const go = buildGoMcpSnippet(toolName);
+  const mcpJsonRpc = buildMcpJsonRpcBlock(toolName, args);
+
   return {
     curl,
     typescript,
     python,
+    go,
+    mcpJsonRpc,
     cli: meta.cliSnippet,
   };
 }
@@ -929,10 +1144,42 @@ function buildRestSnippets(method, path, opId, meta) {
     "print(result)",
   ].join("\n");
 
+  const go = buildGoRestSnippet(opId);
+
+  const mappedTool = REST_TO_MCP_TOOL[opId];
+  let mcpJsonRpc;
+  if (mappedTool && TOOL_I18N[mappedTool]) {
+    const args =
+      opId === "getWikiTopicBySlug"
+        ? {
+            slug_or_query: meta.samplePathParams?.slug ?? "hoa-don-dien-tu-may-tinh-tien",
+            include_stale: false,
+          }
+        : TOOL_I18N[mappedTool].sampleArgs;
+    mcpJsonRpc = buildMcpJsonRpcBlock(mappedTool, args);
+  } else {
+    const listPayload = {
+      jsonrpc: "2.0",
+      id: 1,
+      method: "tools/list",
+      params: {},
+    };
+    mcpJsonRpc = [
+      `// Note: ${method} /v1/law${path} (${opId}) is REST-only (no 1:1 MCP tool).`,
+      "// Use https://api.dos.ai/v1/law for this route, or inspect all 11 MCP tools:",
+      "// POST https://api.dos.ai/mcp/law",
+      "// Authorization: Bearer ${DOS_API_KEY}",
+      "// MCP-Protocol-Version: 2025-03-26",
+      JSON.stringify(listPayload, null, 2),
+    ].join("\n");
+  }
+
   return {
     curl,
     typescript,
     python,
+    go,
+    mcpJsonRpc,
     cli: meta.cliSnippet,
   };
 }
@@ -1253,6 +1500,263 @@ function collectPortalData(repoRoot) {
   };
 }
 
+function readSkillSummaries(repoRoot) {
+  const skillsDir = join(repoRoot, "skills");
+  if (!existsSync(skillsDir)) return [];
+  return readdirSync(skillsDir, { withFileTypes: true })
+    .filter((entry) => entry.isDirectory())
+    .map((entry) => entry.name)
+    .sort()
+    .map((dirName) => {
+      const skillPath = join(skillsDir, dirName, "SKILL.md");
+      if (!existsSync(skillPath)) return null;
+      const raw = readFileSync(skillPath, "utf8");
+      const fmMatch = raw.match(/^---\r?\n([\s\S]*?)\r?\n---/);
+      const fm = fmMatch ? fmMatch[1] : "";
+      const nameMatch = fm.match(/^name:\s*(.+)$/m);
+      const descMatch = fm.match(/^description:\s*(.+)$/m);
+      return {
+        dir: dirName,
+        name: (nameMatch?.[1] ?? dirName).trim(),
+        description: (descMatch?.[1] ?? "").trim(),
+      };
+    })
+    .filter(Boolean);
+}
+
+export function generateLlmsTxt(data, repoRoot = REPO_ROOT) {
+  const serverJson = JSON.parse(readFileSync(join(repoRoot, "server.json"), "utf8"));
+  const skills = readSkillSummaries(repoRoot);
+  const githubBlobBase = "https://github.com/DOS/Luat/blob/main";
+  const githubTreeBase = "https://github.com/DOS/Luat/tree/main";
+  const pagesBase = "https://dos.github.io/Luat";
+
+  const lines = [
+    "# DOS/Luat — Vietnamese Legal Intelligence Open Ecosystem (Luat.app)",
+    "",
+    `> Closed-Core, Open-Ecosystem Vietnamese Legal Intelligence Infrastructure (Apache-2.0). Unified REST API v1 (${data.meta.restBaseUrl}, ${data.meta.counts.restOpsTotal} operations across ${data.meta.counts.restPathsTotal} paths), Streamable HTTP MCP (${data.meta.mcpEndpoint}, MCP ${data.meta.mcpProtocolVersion}, ${data.meta.counts.mcpToolsTotal} tools), official TypeScript/Python/Go SDKs, Agent Skills, and no-code templates backing https://luat.app.`,
+    "",
+    `- Unified API Key & OAuth 2.1: 1 unified \`dos_sk_...\` key (or DOS.Me OAuth 2.1) at https://app.dos.ai and https://luat.app/api-mcp`,
+    `- MCP Registry ID: \`${serverJson.name}\` (v${serverJson.version})`,
+    `- Zero-Hallucination Grounding: Every retrieval/verification call returns an \`EvidencePack\` with Canonical ELI/AKN URIs (\`vn/{doc_type}/{year}/{normalized_number}\`) and immutable \`version_id\`s`,
+    "",
+    "## Core Endpoints & Machine-Readable Specs",
+    "",
+    `- [Luat.app Portal](https://luat.app): Free Vietnamese legal search portal for humans (articles, timelines, diffs, official sources)`,
+    `- [API & MCP Developer Portal](https://luat.app/api-mcp): Unified key provisioning, OAuth 2.1 setup, and tier documentation`,
+    `- [REST API v1 Base URL](${data.meta.restBaseUrl}): Production OpenAPI ${data.meta.openApiVersion} base (${data.meta.counts.restOpsFree} free read ops, ${data.meta.counts.restOpsPaid} paid/tenant ops)`,
+    `- [Streamable HTTP MCP Endpoint](${data.meta.mcpEndpoint}): Remote MCP ${data.meta.mcpProtocolVersion} server (${data.meta.counts.mcpToolsFree} free tools, ${data.meta.counts.mcpToolsPaid} paid/tenant tools)`,
+    `- [Live OpenAPI Discovery](https://api.dos.ai/v1/law/openapi.json): Live OpenAPI 3.1.0 JSON schema served directly by api.dos.ai`,
+    `- [Full LLM Reference (llms-full.txt)](${pagesBase}/llms-full.txt): Complete single-file reference covering all 19 REST endpoints, 11 MCP tools, 13 error codes, and TypeScript/Python/Go/curl/JSON-RPC snippets`,
+    `- [Static OpenAPI v1 YAML](${pagesBase}/openapi-v1.yaml): Canonical OpenAPI 3.1.0 specification synced with docs/openapi-v1.yaml`,
+    `- [Custom GPT Actions OpenAPI](${pagesBase}/openapi-custom-gpt.json): Trimmed 10-operation read-only OpenAPI JSON for ChatGPT Custom GPT Builder`,
+    "",
+    "## Official SDKs (Zero Runtime Dependencies)",
+    "",
+    `- [TypeScript SDK (@dos.ai/law v${data.meta.tsSdk.version})](https://www.npmjs.com/package/@dos.ai/law): npm package \`@dos.ai/law\` + \`dos-law-check\` CLI (source: ${githubTreeBase}/sdks/typescript)`,
+    `- [Python SDK (dos-law v${data.meta.pySdk.version})](https://pypi.org/project/dos-law/): PyPI package \`dos-law\` (\`import dos_law\`) with sync & async REST/MCP clients (source: ${githubTreeBase}/sdks/python)`,
+    `- [Go SDK (github.com/DOS/Luat/sdks/go)](${githubTreeBase}/sdks/go): Zero-dependency Go 1.22+ module (\`doslaw\`) for REST v1, MCP 2025-03-26, Canonical URIs, and HMAC-SHA256 webhooks`,
+    "",
+    "## MCP Registry, Client Configs & Agent Skills",
+    "",
+    `- [Official MCP Registry Manifest (server.json)](${githubBlobBase}/server.json): Official MCP Registry descriptor for \`${serverJson.name}\``,
+    `- [MCP 11-Tool Manifest (mcp/tools.json)](${githubBlobBase}/mcp/tools.json): Canonical JSON inputSchema & outputSchema definitions for all 11 tools`,
+    `- [8 Local CLI/IDE MCP Configs (mcp/configs/)](${githubTreeBase}/mcp/configs): Ready-to-use templates for Claude Desktop, Claude Code, Gemini CLI, Codex CLI, VS Code, Cursor, Antigravity, and DOSClaw`,
+    `- [Agent Skills (skills/ — npx skills add DOS/Luat)](${githubTreeBase}/skills): ${skills.map((s) => `\`${s.name}\``).join(", ")}`,
+    "",
+    "## Documentation, Workflows & Examples",
+    "",
+    `- [Documentation Hub (docs/)](${githubTreeBase}/docs): Quickstart, authentication & error codes, MCP tool guide, AI framework integrations, and Vietnamese docs (${githubTreeBase}/docs/vi)`,
+    `- [Canonical Specifications (specs/)](${githubTreeBase}/specs): Canonical ELI/AKN URI grammar, EvidencePack JSON Schema, Legal Ontology, Webhook events schema, and Benchmark schema`,
+    `- [No-Code Workflows (workflows/)](${githubTreeBase}/workflows): Importable n8n workflow JSON blueprints and Dify OpenAPI tool + Chatflow DSL templates`,
+    `- [Runnable Examples (examples/)](${githubTreeBase}/examples): TypeScript, Python, zero-code Google Sheets Apps Script (\`examples/google-sheets/\`), and Telegram Vietnamese Legal Bot (\`examples/telegram-law-bot/\`)`,
+    "",
+    "## Optional",
+    "",
+    `- [API Collections (collections/)](${githubTreeBase}/collections): Postman, Insomnia, and Bruno API collections synced with OpenAPI v1`,
+    `- [Legal AI Benchmarks (benchmarks/)](${githubTreeBase}/benchmarks): 8-axis Vietnamese Legal AI Benchmark methodology and public scoreboards`,
+    `- [Interactive Developer Portal](${pagesBase}/): Bilingual (VI/EN) developer portal with 1-click snippet generator, Canonical URI Inspector, and Web Crypto HMAC tester`,
+    `- [Daily Live Contract Smoke Check](${githubBlobBase}/.github/workflows/contract-smoke.yml): Scheduled contract parity verification against https://api.dos.ai/v1/law and https://api.dos.ai/mcp/law`,
+    "",
+  ];
+
+  return `${lines.join("\n")}`;
+}
+
+export function generateLlmsFullTxt(data, repoRoot = REPO_ROOT) {
+  const serverJson = JSON.parse(readFileSync(join(repoRoot, "server.json"), "utf8"));
+  const skills = readSkillSummaries(repoRoot);
+  const n8nWorkflows = existsSync(join(repoRoot, "workflows/n8n"))
+    ? readdirSync(join(repoRoot, "workflows/n8n"))
+        .filter((f) => f.endsWith(".workflow.json"))
+        .sort()
+    : [];
+
+  const formatParamsMarkdown = (params) => {
+    if (!params || params.length === 0) return "- Parameters: none\n";
+    return [
+      "| Parameter | Location | Type | Required | Description & Constraints |",
+      "|---|---|---|---|---|",
+      ...params.map((p) => {
+        const desc = [p.description, p.constraints].filter(Boolean).join(" · ").replace(/\|/g, "\\|").replace(/\r?\n/g, " ");
+        return `| \`${p.name}\` | \`${p.in || "json"}\` | \`${p.type}\` | ${p.required ? "required" : "optional"} | ${desc || "—"} |`;
+      }),
+      "",
+    ].join("\n");
+  };
+
+  const lines = [
+    "# DOS/Luat — Complete Developer & AI Agent Reference (llms-full.txt)",
+    "",
+    `> Version: ${serverJson.version} | License: ${data.meta.license} | OpenAPI: ${data.meta.openApiVersion} | MCP: ${data.meta.mcpProtocolVersion} | REST Base: ${data.meta.restBaseUrl} | MCP Endpoint: ${data.meta.mcpEndpoint}`,
+    "",
+    "## 1. Platform Overview & Architecture Boundary",
+    "",
+    "- **Human Portal:** https://luat.app (Beta: https://beta.luat.app)",
+    "- **Developer API & MCP Portal:** https://luat.app/api-mcp (Provision unified `dos_sk_...` keys at https://app.dos.ai)",
+    `- **Production REST API v1:** \`${data.meta.restBaseUrl}\` (Beta: \`https://beta-api.dos.ai/v1/law\`, Live OpenAPI: \`https://api.dos.ai/v1/law/openapi.json\`)`,
+    `- **Production Streamable HTTP MCP:** \`${data.meta.mcpEndpoint}\` (Beta: \`https://beta-api.dos.ai/mcp/law\`, Protocol: \`${data.meta.mcpProtocolVersion}\`)`,
+    "- **Closed Core + Open Ecosystem:** `DOS/Luat` (`Apache-2.0`) contains public SDKs, specs, MCP configs, Agent Skills, workflows, examples, and portal docs. All Gold legal corpora, graph engines, and gateways operate privately in `DOS/DOS.AI`.",
+    "- **Tenant Security Invariant:** `tenant_org_id` is bound strictly server-side from the authenticated `dos_sk_...` key or DOS.Me OAuth 2.1 token — never pass `tenant_org_id` in client payloads.",
+    "",
+    "## 2. Official SDKs & CLI Quickstart",
+    "",
+    "### TypeScript (`@dos.ai/law` on npm)",
+    "",
+    "```bash",
+    "npm install @dos.ai/law",
+    "```",
+    "",
+    "```ts",
+    'import { DosLawClient, DosLawMcpClient } from "@dos.ai/law";',
+    "",
+    "const client = new DosLawClient({ apiKey: process.env.DOS_API_KEY! });",
+    "const pack = await client.searchLaws({",
+    '  query: "hóa đơn điện tử khởi tạo từ máy tính tiền",',
+    '  as_of_date: "2026-01-01",',
+    "  limit: 5,",
+    "});",
+    "```",
+    "",
+    "### Python (`dos-law` on PyPI, import `dos_law`)",
+    "",
+    "```bash",
+    "pip install dos-law",
+    "```",
+    "",
+    "```python",
+    "import os",
+    "from dos_law import DosLawClient",
+    "",
+    'client = DosLawClient(api_key=os.environ["DOS_API_KEY"])',
+    'pack = client.search_laws(query="hóa đơn điện tử khởi tạo từ máy tính tiền", as_of_date="2026-01-01", limit=5)',
+    "```",
+    "",
+    "### Go (`github.com/DOS/Luat/sdks/go`, package `doslaw`)",
+    "",
+    "```bash",
+    "go get github.com/DOS/Luat/sdks/go",
+    "```",
+    "",
+    "```go",
+    'client, err := doslaw.NewClient(os.Getenv("DOS_API_KEY"))',
+    "pack, err := client.SearchLaws(ctx, &doslaw.SearchLawsRequest{",
+    '\tQuery:    "hóa đơn điện tử khởi tạo từ máy tính tiền",',
+    '\tAsOfDate: "2026-01-01",',
+    "\tLimit:    5,",
+    "})",
+    "```",
+    "",
+    "### CLI Diagnostics (`dos-law-check`)",
+    "",
+    "```bash",
+    "npx --package @dos.ai/law dos-law-check doctor",
+    "npx --package @dos.ai/law dos-law-check init cursor --write .cursor/mcp.json",
+    'npx --package @dos.ai/law dos-law-check uri-check "vn/nd/2020/123-nd-cp/art-10/cl-2"',
+    "```",
+    "",
+    "## 3. Canonical ELI/AKN URI Grammar & Webhook Signing",
+    "",
+    "- **Grammar:** `vn/{doc_type}/{year}/{normalized_number}[/part-...][/ch-...][/sec-...][/art-...][/cl-...][/pt-...][/app-...]`",
+    "- **15 Canonical `doc_type` codes:** `hp`, `bl`, `luat`, `nq`, `pl`, `l`, `nd`, `qd`, `tt`, `ttlt`, `ct`, `vbhn`, `cv`, `tb`, `khac`",
+    "- **Strictly increasing depth order:** `part`/`app` (1) < `ch` (2) < `sec` (3) < `art` (4) < `cl` (5) < `pt` (6). Never use `#` fragments.",
+    '- **Webhook HMAC-SHA256 Signing:** `X-DOS-Legal-Signature: v1=<hex(HMAC-SHA256(secret, "<timestamp>.<raw_body>"))>` with `X-DOS-Legal-Timestamp` (±300s replay window) and `X-DOS-Legal-Delivery-Id` (UUID).',
+    "",
+    "## 4. MCP Registry, Local Configs, Agent Skills & Workflows",
+    "",
+    `- **Official MCP Registry (\`server.json\`):** \`${serverJson.name}\` v${serverJson.version} -> \`${serverJson.remotes?.[0]?.url}\` & npm \`@dos.ai/law\` stdio proxy (\`dos-law-check mcp-proxy\`)`,
+    `- **8 Local CLI/IDE Configs (\`mcp/configs/\`):** ${data.localConfigs.map((c) => `\`${c.fileName}\` (${c.label})`).join(", ")}`,
+    "- **Agent Skills (`npx skills add DOS/Luat`):**",
+    ...skills.map((s) => `  - \`${s.name}\` (\`skills/${s.dir}/SKILL.md\`): ${s.description}`),
+    "- **No-Code Workflows (`workflows/`):**",
+    ...n8nWorkflows.map((f) => `  - \`workflows/n8n/${f}\``),
+    "  - `workflows/dify/dos-law-openapi-tool.yaml` & `workflows/dify/vn-legal-assistant.dsl.yml`",
+    "- **Starter Examples (`examples/`):** `examples/typescript/`, `examples/python/`, `examples/google-sheets/Code.gs`, `examples/telegram-law-bot/`",
+    "",
+    `## 5. Standard Error Codes (${data.errorCodes.length} \`LawErrorCode\` Values)`,
+    "",
+    ...data.errorCodes.map((e) => `- \`${e.code}\`: ${e.en}`),
+    "",
+    `## 6. MCP Tools Reference (${data.tools.length} Tools — \`MCP ${data.meta.mcpProtocolVersion}\`)`,
+    "",
+  ];
+
+  for (const tool of data.tools) {
+    lines.push(
+      `### ${tool.index}. \`${tool.name}\` (${tool.tier.toUpperCase()}${tool.mutating ? ", MUTATING" : ""})`,
+      "",
+      tool.enDescription,
+      "",
+      formatParamsMarkdown(tool.parameters).trimEnd(),
+      tool.outputFields?.length
+        ? `- Key output fields: ${tool.outputFields.map((f) => `\`${f}\``).join(", ")}`
+        : "- Key output fields: structured JSON",
+      "",
+      "```jsonc",
+      tool.snippets.mcpJsonRpc,
+      "```",
+      "",
+      "```go",
+      tool.snippets.go,
+      "```",
+      ""
+    );
+  }
+
+  lines.push(
+    `## 7. REST API v1 Reference (${data.restRoutes.length} Operations across ${data.meta.counts.restPathsTotal} Paths)`,
+    ""
+  );
+
+  for (const route of data.restRoutes) {
+    const combinedParams = [
+      ...(route.parameters || []),
+      ...(route.bodyFields || []).map((f) => ({ ...f, in: "json" })),
+    ];
+    lines.push(
+      `### \`${route.method} ${route.fullPath}\` (\`${route.id}\`, ${route.tier.toUpperCase()}${route.writeRoleRequired ? ", WRITE ROLE" : ""})`,
+      "",
+      route.enDescription || route.enSummary,
+      "",
+      formatParamsMarkdown(combinedParams).trimEnd(),
+      route.responses?.length
+        ? `- Responses: ${route.responses.map((r) => `\`${r.code}\` (${r.description})`).join(", ")}`
+        : "- Responses: `200`",
+      "",
+      "```bash",
+      route.snippets.curl,
+      "```",
+      "",
+      "```go",
+      route.snippets.go,
+      "```",
+      ""
+    );
+  }
+
+  return `${lines.join("\n")}`;
+}
+
 function escapeJsonForHtmlScript(jsonString) {
   return jsonString
     .replace(/<\/script/gi, "<\\/script")
@@ -1263,6 +1767,7 @@ export function buildDocsSite({
   repoRoot = REPO_ROOT,
   srcDir = DEFAULT_SITE_SRC_DIR,
   outDir = DEFAULT_DIST_DIR,
+  writeLlmsToSrc = false,
 } = {}) {
   const data = collectPortalData(repoRoot);
   const { rawSpecs, ...publicData } = data;
@@ -1271,6 +1776,9 @@ export function buildDocsSite({
   const htmlTemplate = readFileSync(join(srcDir, "index.html"), "utf8");
   const stylesCss = readFileSync(join(srcDir, "styles.css"), "utf8");
   const appJs = readFileSync(join(srcDir, "app.js"), "utf8");
+  const faviconSvg = readFileSync(join(srcDir, "favicon.svg"), "utf8");
+  const llmsTxt = generateLlmsTxt(publicData, repoRoot);
+  const llmsFullTxt = generateLlmsFullTxt(publicData, repoRoot);
 
   const dataPlaceholder = "<!-- PORTAL_DATA_JSON -->";
   if (!htmlTemplate.includes(dataPlaceholder)) {
@@ -1290,15 +1798,28 @@ export function buildDocsSite({
   writeFileSync(join(outDir, "index.html"), finalHtml, "utf8");
   writeFileSync(join(outDir, "styles.css"), stylesCss, "utf8");
   writeFileSync(join(outDir, "app.js"), appJs, "utf8");
+  writeFileSync(join(outDir, "favicon.svg"), faviconSvg, "utf8");
+  writeFileSync(join(outDir, "llms.txt"), llmsTxt, "utf8");
+  writeFileSync(join(outDir, "llms-full.txt"), llmsFullTxt, "utf8");
   writeFileSync(join(outDir, "data.json"), `${serializedData}\n`, "utf8");
   writeFileSync(join(outDir, "openapi-v1.yaml"), rawSpecs.openApiYaml, "utf8");
   writeFileSync(join(outDir, "openapi-custom-gpt.json"), rawSpecs.customGptJson, "utf8");
   writeFileSync(join(outDir, ".nojekyll"), "", "utf8");
 
-  return { outDir, data: publicData };
+  if (writeLlmsToSrc) {
+    writeFileSync(join(srcDir, "llms.txt"), llmsTxt, "utf8");
+    writeFileSync(join(srcDir, "llms-full.txt"), llmsFullTxt, "utf8");
+  }
+
+  return { outDir, data: publicData, llmsTxt, llmsFullTxt };
 }
 
-export function verifyBuiltDocsSite({ repoRoot = REPO_ROOT, outDir }) {
+export function verifyBuiltDocsSite({
+  repoRoot = REPO_ROOT,
+  srcDir = DEFAULT_SITE_SRC_DIR,
+  outDir,
+  checkSrcLlms = true,
+}) {
   const errors = [];
   const assert = (cond, msg) => {
     if (!cond) errors.push(msg);
@@ -1308,6 +1829,9 @@ export function verifyBuiltDocsSite({ repoRoot = REPO_ROOT, outDir }) {
     "index.html",
     "styles.css",
     "app.js",
+    "favicon.svg",
+    "llms.txt",
+    "llms-full.txt",
     "data.json",
     "openapi-v1.yaml",
     "openapi-custom-gpt.json",
@@ -1322,6 +1846,9 @@ export function verifyBuiltDocsSite({ repoRoot = REPO_ROOT, outDir }) {
   const html = readFileSync(join(outDir, "index.html"), "utf8");
   const css = readFileSync(join(outDir, "styles.css"), "utf8");
   const js = readFileSync(join(outDir, "app.js"), "utf8");
+  const faviconSvg = readFileSync(join(outDir, "favicon.svg"), "utf8");
+  const llmsTxt = readFileSync(join(outDir, "llms.txt"), "utf8");
+  const llmsFullTxt = readFileSync(join(outDir, "llms-full.txt"), "utf8");
   const dataRaw = readFileSync(join(outDir, "data.json"), "utf8");
   const openApiDist = readFileSync(join(outDir, "openapi-v1.yaml"), "utf8");
   const customGptDist = readFileSync(join(outDir, "openapi-custom-gpt.json"), "utf8");
@@ -1373,7 +1900,14 @@ export function verifyBuiltDocsSite({ repoRoot = REPO_ROOT, outDir }) {
       `Tool ${tool.name} missing valid tier`
     );
     assert(
-      Boolean(tool.snippets?.curl && tool.snippets?.typescript && tool.snippets?.python && tool.snippets?.cli),
+      Boolean(
+        tool.snippets?.curl &&
+          tool.snippets?.typescript &&
+          tool.snippets?.python &&
+          tool.snippets?.go &&
+          tool.snippets?.mcpJsonRpc &&
+          tool.snippets?.cli
+      ),
       `Tool ${tool.name} missing one or more code snippets`
     );
   }
@@ -1501,7 +2035,21 @@ export function verifyBuiltDocsSite({ repoRoot = REPO_ROOT, outDir }) {
     );
   }
 
-  // 5. Validate raw copied specs
+  for (const route of data.restRoutes ?? []) {
+    assert(
+      Boolean(
+        route.snippets?.curl &&
+          route.snippets?.typescript &&
+          route.snippets?.python &&
+          route.snippets?.go &&
+          route.snippets?.mcpJsonRpc &&
+          route.snippets?.cli
+      ),
+      `REST route ${route.id} missing one or more code snippets`
+    );
+  }
+
+  // 5. Validate raw copied specs & llms.txt / llms-full.txt / favicon.svg parity
   const sourceOpenApi = readFileSync(join(repoRoot, "docs/openapi-v1.yaml"), "utf8");
   const sourceCustomGpt = readFileSync(
     join(repoRoot, "connectors/chatgpt/openapi-custom-gpt.json"),
@@ -1519,11 +2067,75 @@ export function verifyBuiltDocsSite({ repoRoot = REPO_ROOT, outDir }) {
     "openapi-custom-gpt.json failed 10-op or tenant_org_id check"
   );
 
-  // 6. Validate zero real secrets across all generated files
+  // 5b. Validate site/llms.txt, site/llms-full.txt & site/favicon.svg parity & content
+  assert(
+    faviconSvg.includes("#0AA06E") &&
+      !/<script/i.test(faviconSvg) &&
+      !/https?:\/\/(?!www\.w3\.org\/2000\/svg)/i.test(faviconSvg),
+    "favicon.svg must contain flat #0AA06E brand mark with zero scripts or external URLs"
+  );
+  for (const requiredMarker of [
+    "https://api.dos.ai/v1/law",
+    "https://api.dos.ai/mcp/law",
+    "https://luat.app",
+    "@dos.ai/law",
+    "dos-law",
+    "sdks/go",
+    "server.json",
+    "skills/",
+    "workflows/",
+    "docs/",
+  ]) {
+    assert(
+      llmsTxt.includes(requiredMarker),
+      `llms.txt missing required reference: ${requiredMarker}`
+    );
+  }
+  for (const tool of data.tools ?? []) {
+    assert(
+      llmsFullTxt.includes(tool.name),
+      `llms-full.txt missing MCP tool documentation for ${tool.name}`
+    );
+  }
+  for (const route of data.restRoutes ?? []) {
+    assert(
+      llmsFullTxt.includes(route.id) && llmsFullTxt.includes(route.fullPath),
+      `llms-full.txt missing REST route documentation for ${route.id} (${route.fullPath})`
+    );
+  }
+  if (checkSrcLlms) {
+    const srcLlmsPath = join(srcDir, "llms.txt");
+    const srcLlmsFullPath = join(srcDir, "llms-full.txt");
+    assert(
+      existsSync(srcLlmsPath),
+      "site/llms.txt missing — run: node scripts/build-docs-site.mjs"
+    );
+    assert(
+      existsSync(srcLlmsFullPath),
+      "site/llms-full.txt missing — run: node scripts/build-docs-site.mjs"
+    );
+    if (existsSync(srcLlmsPath)) {
+      assert(
+        readFileSync(srcLlmsPath, "utf8") === llmsTxt,
+        "site/llms.txt is out of date — run: node scripts/build-docs-site.mjs"
+      );
+    }
+    if (existsSync(srcLlmsFullPath)) {
+      assert(
+        readFileSync(srcLlmsFullPath, "utf8") === llmsFullTxt,
+        "site/llms-full.txt is out of date — run: node scripts/build-docs-site.mjs"
+      );
+    }
+  }
+
+  // 6. Validate raw copied specs (cont.) & zero real secrets across all generated files
   for (const [name, content] of [
     ["index.html", html],
     ["styles.css", css],
     ["app.js", js],
+    ["favicon.svg", faviconSvg],
+    ["llms.txt", llmsTxt],
+    ["llms-full.txt", llmsFullTxt],
     ["data.json", dataRaw],
     ["openapi-v1.yaml", openApiDist],
     ["openapi-custom-gpt.json", customGptDist],
@@ -1604,9 +2216,16 @@ export function verifyBuiltDocsSite({ repoRoot = REPO_ROOT, outDir }) {
     errors.push(`app.js syntax error: ${err.message}`);
   }
 
-  // 10. Validate Interactive Playgrounds (Canonical URI Inspector & HMAC-SHA256 Webhook Tester)
+  // 10. Validate Interactive Playgrounds (Snippet Generator, Canonical URI Inspector & HMAC-SHA256 Webhook Tester)
   for (const requiredId of [
     "interactive-tools",
+    "snippet-generator",
+    "snippet-mode-rest",
+    "snippet-mode-mcp",
+    "snippet-target-select",
+    "snippet-env-select",
+    "snippet-tabs-bar",
+    "snippet-code-output",
     "uri-playground",
     "uri-input",
     "uri-inspector-output",
@@ -1623,12 +2242,13 @@ export function verifyBuiltDocsSite({ repoRoot = REPO_ROOT, outDir }) {
     );
   }
   assert(
-    js.includes("parseAndValidateCanonicalUri") &&
+    js.includes("renderSnippetGenerator") &&
+      js.includes("parseAndValidateCanonicalUri") &&
       js.includes("computeBrowserHmacSha256") &&
       js.includes("constantTimeEqual") &&
       js.includes("crypto?.subtle") &&
       js.includes("SHA-256"),
-    "app.js missing Canonical URI validator or Web Crypto HMAC-SHA256 tester implementation"
+    "app.js missing Snippet Generator, Canonical URI validator, or Web Crypto HMAC-SHA256 tester implementation"
   );
   for (const docType of [
     "hp",
@@ -1691,8 +2311,8 @@ function main() {
   if (opts.check) {
     const tempOut = mkdtempSync(join(tmpdir(), "dos-luat-docs-check-"));
     try {
-      const { data } = buildDocsSite({ outDir: tempOut });
-      const errors = verifyBuiltDocsSite({ outDir: tempOut });
+      const { data } = buildDocsSite({ outDir: tempOut, writeLlmsToSrc: false });
+      const errors = verifyBuiltDocsSite({ outDir: tempOut, checkSrcLlms: true });
       if (errors.length > 0) {
         console.error("Docs portal build check FAILED:");
         for (const err of errors) {
@@ -1701,7 +2321,7 @@ function main() {
         process.exit(1);
       }
       console.log(
-        `Docs portal check PASSED (${data.meta.counts.mcpToolsTotal} MCP tools, ${data.meta.counts.restOpsTotal} REST ops across ${data.meta.counts.restPathsTotal} paths, ${data.meta.counts.localConfigsTotal} local configs, zero external CDNs, zero leaked secrets).`
+        `Docs portal check PASSED (${data.meta.counts.mcpToolsTotal} MCP tools, ${data.meta.counts.restOpsTotal} REST ops across ${data.meta.counts.restPathsTotal} paths, ${data.meta.counts.localConfigsTotal} local configs, llms.txt & llms-full.txt in sync, zero external CDNs, zero leaked secrets).`
       );
     } finally {
       rmSync(tempOut, { recursive: true, force: true });
@@ -1709,8 +2329,9 @@ function main() {
     return;
   }
 
-  const { outDir, data } = buildDocsSite({ outDir: opts.outDir });
-  const errors = verifyBuiltDocsSite({ outDir });
+  const writeLlmsToSrc = opts.outDir === DEFAULT_DIST_DIR;
+  const { outDir, data } = buildDocsSite({ outDir: opts.outDir, writeLlmsToSrc });
+  const errors = verifyBuiltDocsSite({ outDir, checkSrcLlms: writeLlmsToSrc });
   if (errors.length > 0) {
     console.error("Docs portal build validation FAILED:");
     for (const err of errors) {

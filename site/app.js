@@ -36,6 +36,8 @@
       ctaApiPortal: "Cổng API & MCP luat.app ↗",
       ctaOpenApi: "Tải OpenAPI v1 (.yaml)",
       ctaCustomGpt: "Tải Custom GPT OpenAPI (.json)",
+      ctaLlmsTxt: "llms.txt",
+      ctaLlmsFullTxt: "llms-full.txt",
       statMcpLabel: "Công cụ MCP (9 Miễn phí · 2 Trả phí)",
       statRestLabel: "Thao tác REST v1 trên 17 đường dẫn",
       statConfigsLabel: "Mẫu cấu hình CLI/IDE sao chép 1 chạm",
@@ -90,13 +92,29 @@
       filterMethodAll: "Mọi Method",
       quickstartTitle: "4. Bắt đầu nhanh, SDK, CLI (dos-law-check) & Mã lỗi chuẩn",
       quickstartLead:
-        "Cả TypeScript SDK (@dos.ai/law) và Python SDK (dos-law) đều không có phụ thuộc runtime bên thứ ba, hỗ trợ REST v1, MCP 2025-03-26, retry 429/503 và xác thực webhook HMAC-SHA256.",
+        "Cả TypeScript SDK (@dos.ai/law), Python SDK (dos-law) và Go SDK (sdks/go) đều không có phụ thuộc runtime bên thứ ba, hỗ trợ REST v1, MCP 2025-03-26, retry 429/503 và xác thực webhook HMAC-SHA256.",
       errorsTitle: "13 mã lỗi chuẩn (LawErrorCode) & xử lý HTTP Gateway",
       errorsLead:
         "Khi gặp 402 Payment Required, 429 Too Many Requests hoặc 503 Service Unavailable, luôn kiểm tra header Retry-After và lưu lại X-Request-Id để đối chiếu.",
-      toolsTitle: "5. Công cụ thử nghiệm nhanh (Canonical URI & Webhook HMAC-SHA256)",
+      toolsTitle: "5. Công cụ thử nghiệm nhanh (Snippet Generator, Canonical URI & Webhook HMAC-SHA256)",
       toolsLead:
         "Chạy 100% cục bộ trên trình duyệt (client-side), tuyệt đối không gửi dữ liệu hay khóa bí mật ra ngoài mạng.",
+      snipGenTitle: "Trình tạo mã gọi API & MCP 1 chạm (1-Click Snippet Generator)",
+      snipGenDesc:
+        "Chọn bất kỳ tuyến REST v1 (19 thao tác) hoặc công cụ MCP 2025-03-26 (11 công cụ) để lấy ngay đoạn mã chạy thật cho curl, TypeScript (@dos.ai/law), Python (dos-law), Go (sdks/go) và MCP JSON-RPC.",
+      snipPresetsLabel: "Mẫu phổ biến:",
+      snipPresetsAria: "Mẫu Endpoint phổ biến",
+      snipModeLabel: "Chế độ giao thức",
+      snipModeAria: "Chọn loại giao thức",
+      snipModeRest: "REST API v1 (19)",
+      snipModeMcp: "Công cụ MCP (11)",
+      snipTargetLabel: "Chọn Endpoint hoặc Công cụ MCP",
+      snipEnvLabel: "Môi trường Gateway",
+      snipEnvProd: "Production (api.dos.ai)",
+      snipEnvBeta: "Beta (beta-api.dos.ai)",
+      snipCopyAria: "Sao chép đoạn mã vừa tạo",
+      snipNoteProd: "Gateway Production: https://api.dos.ai · Dùng chung 1 API key dos_sk_... (cấp tại app.dos.ai).",
+      snipNoteBeta: "Gateway Beta: https://beta-api.dos.ai · Dùng chung 1 API key dos_sk_... cho môi trường thử nghiệm.",
       badgeClientOnly: "● 100% Trình duyệt",
       badgeWebCrypto: "● Web Crypto cục bộ",
       uriToolTitle: "Trình kiểm tra & phân tích Canonical ELI/AKN URI",
@@ -177,9 +195,9 @@
       colLayer: "Thành phần",
       colRepo: "Nơi lưu trữ / Vận hành",
       colLicense: "Giấy phép & Quyền truy cập",
-      rowSdkTitle: "SDK TypeScript (@dos.ai/law), Python (dos-law) & CLI dos-law-check",
+      rowSdkTitle: "SDK TypeScript (@dos.ai/law), Python (dos-law), Go (sdks/go) & CLI dos-law-check",
       rowSdkLicense: "Apache-2.0 · Công khai trên GitHub",
-      rowMcpTitle: "Manifest 11 công cụ MCP, 8 cấu hình CLI/IDE & Custom GPT OpenAPI",
+      rowMcpTitle: "Manifest MCP (server.json, 11 công cụ), 8 cấu hình CLI/IDE, Agent Skills & Workflows",
       rowMcpLicense: "Apache-2.0 · Công khai trên GitHub",
       rowSpecTitle: "Đặc tả Canonical ELI/AKN URI, EvidencePack, Webhook & Benchmark 8 trục",
       rowSpecLicense: "Apache-2.0 · Không chứa dump dữ liệu hay secret",
@@ -249,6 +267,8 @@
       ctaApiPortal: "API & MCP Portal (luat.app) ↗",
       ctaOpenApi: "Download OpenAPI v1 (.yaml)",
       ctaCustomGpt: "Download Custom GPT OpenAPI (.json)",
+      ctaLlmsTxt: "llms.txt",
+      ctaLlmsFullTxt: "llms-full.txt",
       statMcpLabel: "MCP Tools (9 Free · 2 Paid)",
       statRestLabel: "REST v1 Operations across 17 paths",
       statConfigsLabel: "Local CLI/IDE Config Templates",
@@ -303,13 +323,29 @@
       filterMethodAll: "All Methods",
       quickstartTitle: "4. Quickstart, SDKs, CLI (dos-law-check) & Error Codes",
       quickstartLead:
-        "Both @dos.ai/law (TypeScript) and dos-law (Python) ship with zero runtime dependencies, automatic 429/503 retries, MCP 2025-03-26, and HMAC-SHA256 webhook verification.",
+        "All three official SDKs — TypeScript (@dos.ai/law), Python (dos-law), and Go (sdks/go) — ship with zero runtime dependencies, automatic 429/503 retries, MCP 2025-03-26, and HMAC-SHA256 webhook verification.",
       errorsTitle: "13 Canonical LawErrorCode Values & Gateway Handling",
       errorsLead:
         "On 402 Payment Required, 429 Too Many Requests, or 503 Service Unavailable, inspect Retry-After and record X-Request-Id for support diagnostics.",
-      toolsTitle: "5. Interactive Playgrounds (Canonical URI & HMAC-SHA256 Webhook Tester)",
+      toolsTitle: "5. Interactive Playgrounds (Snippet Generator, Canonical URI & HMAC-SHA256 Webhook Tester)",
       toolsLead:
         "100% client-side in your browser — never sends payloads, URIs, or test secrets over the network.",
+      snipGenTitle: "1-Click API & MCP Snippet Generator",
+      snipGenDesc:
+        "Pick any of the 19 REST v1 endpoints or 11 MCP 2025-03-26 tools and copy ready-to-run snippets for curl, TypeScript (@dos.ai/law), Python (dos-law), Go (sdks/go), or MCP JSON-RPC.",
+      snipPresetsLabel: "Popular targets:",
+      snipPresetsAria: "Popular endpoint presets",
+      snipModeLabel: "Protocol mode",
+      snipModeAria: "Select protocol mode",
+      snipModeRest: "REST API v1 (19)",
+      snipModeMcp: "MCP Tools (11)",
+      snipTargetLabel: "Select REST Endpoint or MCP Tool",
+      snipEnvLabel: "Gateway Environment",
+      snipEnvProd: "Production (api.dos.ai)",
+      snipEnvBeta: "Beta (beta-api.dos.ai)",
+      snipCopyAria: "Copy generated code snippet",
+      snipNoteProd: "Production Gateway: https://api.dos.ai · Uses your unified dos_sk_... key from app.dos.ai.",
+      snipNoteBeta: "Beta Gateway: https://beta-api.dos.ai · Uses your unified dos_sk_... key against the beta gateway.",
       badgeClientOnly: "● 100% Client-Side",
       badgeWebCrypto: "● Local Web Crypto",
       uriToolTitle: "Canonical ELI/AKN URI Validator & Inspector",
@@ -390,9 +426,9 @@
       colLayer: "Layer",
       colRepo: "Repository / Runtime",
       colLicense: "License & Access",
-      rowSdkTitle: "TypeScript (@dos.ai/law), Python (dos-law) SDKs & dos-law-check CLI",
+      rowSdkTitle: "TypeScript (@dos.ai/law), Python (dos-law), Go (sdks/go) SDKs & dos-law-check CLI",
       rowSdkLicense: "Apache-2.0 · Public on GitHub",
-      rowMcpTitle: "11-Tool MCP Manifest, 8 CLI/IDE Configs & Custom GPT OpenAPI",
+      rowMcpTitle: "MCP Registry (server.json, 11 Tools), 8 CLI/IDE Configs, Agent Skills & Workflows",
       rowMcpLicense: "Apache-2.0 · Public on GitHub",
       rowSpecTitle: "Canonical ELI/AKN URI, EvidencePack, Webhook & 8-Axis Benchmark Specs",
       rowSpecLicense: "Apache-2.0 · No corpus dumps or secrets",
@@ -455,6 +491,10 @@
     restExpanded: new Set(["searchLaws"]),
     restSnippetTabs: {},
     uriSnippetTabs: { inspector: "curl" },
+    snippetMode: "rest",
+    snippetTargetId: "searchLaws",
+    snippetEnv: "prod",
+    snippetLang: "curl",
   };
 
   function t(key, ...args) {
@@ -629,7 +669,7 @@
       event.preventDefault();
       const targetTab = tabs[nextIdx];
       targetTab.focus();
-      onSelect(targetTab.dataset.tabKey);
+      onSelect(targetTab.dataset.snippetLang || targetTab.dataset.tabKey);
     });
   }
 
@@ -851,15 +891,17 @@
     );
   }
 
-  // --- Render 4-Language Snippet Switcher for Tools & Routes ---
+  // --- Render Multi-Language Snippet Switcher for Tools & Routes ---
   function renderSnippetSwitcher(prefix, id, snippets, tabStateMap, rerenderFn) {
     const tabsMeta = [
       { key: "curl", label: "curl" },
       { key: "typescript", label: "TypeScript" },
       { key: "python", label: "Python" },
+      ...(snippets?.go ? [{ key: "go", label: "Go" }] : []),
+      ...(snippets?.mcpJsonRpc ? [{ key: "mcpJsonRpc", label: "MCP JSON-RPC" }] : []),
       { key: "cli", label: "dos-law-check" },
     ];
-    const activeTab = tabStateMap[id] || "curl";
+    const activeTab = tabsMeta.some((tm) => tm.key === tabStateMap[id]) ? tabStateMap[id] : "curl";
     const tablist = el("div", {
       className: "tabs-bar",
       role: "tablist",
@@ -1225,6 +1267,36 @@
           "",
           'mcp = DosLawMcpClient(api_key=os.environ["DOS_API_KEY"])',
           "tools = mcp.list_tools()",
+        ].join("\n"),
+      },
+      {
+        key: "go",
+        label: "Go (sdks/go)",
+        code: [
+          "go get github.com/DOS/Luat/sdks/go",
+          "",
+          "package main",
+          "",
+          "import (",
+          '\t"context"',
+          '\t"fmt"',
+          '\t"log"',
+          '\t"os"',
+          "",
+          '\tdoslaw "github.com/DOS/Luat/sdks/go"',
+          ")",
+          "",
+          "func main() {",
+          "\tctx := context.Background()",
+          '\tclient, err := doslaw.NewClient(os.Getenv("DOS_API_KEY"))',
+          "\tif err != nil { log.Fatal(err) }",
+          "\tpack, err := client.SearchLaws(ctx, &doslaw.SearchLawsRequest{",
+          '\t\tQuery:    "thời điểm lập hóa đơn điện tử",',
+          '\t\tAsOfDate: "2026-01-01",',
+          "\t})",
+          "\tif err != nil { log.Fatal(err) }",
+          "\tfmt.Println(pack.Confidence, len(pack.Evidence))",
+          "}",
         ].join("\n"),
       },
       {
@@ -1622,8 +1694,26 @@
           'print(parsed.node_type, res["breadcrumbs"])',
         ].join("\n");
 
+    const go = isDoc
+      ? [
+          'doslaw "github.com/DOS/Luat/sdks/go"',
+          "",
+          `parsed, err := doslaw.ParseCanonicalURI(${JSON.stringify(targetUri)})`,
+          'client, err := doslaw.NewClient(os.Getenv("DOS_API_KEY"))',
+          `res, err := client.GetLawAsOf(ctx, &doslaw.GetLawAsOfRequest{DocURI: ${JSON.stringify(parsed.docUri)}, AsOfDate: "2026-01-01"})`,
+          "fmt.Println(parsed.DocType, res.ConsolidationType)",
+        ].join("\n")
+      : [
+          'doslaw "github.com/DOS/Luat/sdks/go"',
+          "",
+          `parsed, err := doslaw.ParseCanonicalURI(${JSON.stringify(targetUri)})`,
+          'client, err := doslaw.NewClient(os.Getenv("DOS_API_KEY"))',
+          `res, err := client.GetArticle(ctx, &doslaw.GetArticleRequest{NodeURI: ${JSON.stringify(targetUri)}, AsOfDate: "2026-01-01"})`,
+          "fmt.Println(parsed.NodeType, len(res.Breadcrumbs))",
+        ].join("\n");
+
     const cli = `npx --package @dos.ai/law dos-law-check uri-check ${JSON.stringify(targetUri)}`;
-    return { curl, typescript, python, cli };
+    return { curl, typescript, python, go, cli };
   }
 
   function makeInlineCopyBadge(codeId, valueText, ariaLabel) {
@@ -1676,7 +1766,7 @@
         "div",
         { className: "status-banner status-invalid" },
         el("span", { className: "status-banner-title" }, `✕ ${t("uriInvalidTitle")}`),
-        el("span", { className: "badge badge-accent" }, "INVALID_URI")
+        el("span", { className: "badge badge-danger" }, "INVALID_URI")
       );
       const errList = el(
         "ul",
@@ -2120,6 +2210,204 @@
     }
   }
 
+  // --- Interactive Playground 0: 1-Click API & MCP Snippet Generator ---
+  function applyEnvToSnippet(rawCode, lang, mode, env) {
+    const code = String(rawCode || "");
+    if (env !== "beta") return code;
+
+    if (lang === "curl" || lang === "mcpJsonRpc") {
+      return code.replaceAll("https://api.dos.ai/", "https://beta-api.dos.ai/");
+    }
+    if (lang === "typescript") {
+      if (mode === "mcp" || code.includes("DosLawMcpClient")) {
+        return code.replace(
+          "new DosLawMcpClient({ apiKey: process.env.DOS_API_KEY! })",
+          'new DosLawMcpClient({ apiKey: process.env.DOS_API_KEY!, endpoint: "https://beta-api.dos.ai/mcp/law" })'
+        );
+      }
+      return code.replace(
+        "new DosLawClient({ apiKey: process.env.DOS_API_KEY! })",
+        'new DosLawClient({ apiKey: process.env.DOS_API_KEY!, baseUrl: "https://beta-api.dos.ai/v1/law" })'
+      );
+    }
+    if (lang === "python") {
+      if (mode === "mcp" || code.includes("DosLawMcpClient")) {
+        return code.replace(
+          'DosLawMcpClient(api_key=os.environ["DOS_API_KEY"])',
+          'DosLawMcpClient(api_key=os.environ["DOS_API_KEY"], endpoint="https://beta-api.dos.ai/mcp/law")'
+        );
+      }
+      return code.replace(
+        'DosLawClient(api_key=os.environ["DOS_API_KEY"])',
+        'DosLawClient(api_key=os.environ["DOS_API_KEY"], base_url="https://beta-api.dos.ai/v1/law")'
+      );
+    }
+    if (lang === "go") {
+      if (mode === "mcp" || code.includes("NewMCPClient")) {
+        return code.replace(
+          'doslaw.NewMCPClient(os.Getenv("DOS_API_KEY"))',
+          'doslaw.NewMCPClient(os.Getenv("DOS_API_KEY"), doslaw.WithMCPEndpoint("https://beta-api.dos.ai/mcp/law"))'
+        );
+      }
+      return code.replace(
+        'doslaw.NewClient(os.Getenv("DOS_API_KEY"))',
+        'doslaw.NewClient(os.Getenv("DOS_API_KEY"), doslaw.WithBaseURL("https://beta-api.dos.ai/v1/law"))'
+      );
+    }
+    return code;
+  }
+
+  function renderSnippetGenerator() {
+    const modeRestBtn = document.getElementById("snippet-mode-rest");
+    const modeMcpBtn = document.getElementById("snippet-mode-mcp");
+    const selectEl = document.getElementById("snippet-target-select");
+    const envEl = document.getElementById("snippet-env-select");
+    const metaEl = document.getElementById("snippet-target-meta");
+    const tabsBar = document.getElementById("snippet-tabs-bar");
+    const panelEl = document.getElementById("snippet-tabpanel");
+    const noteEl = document.getElementById("snippet-note");
+    const codeEl = document.getElementById("snippet-code-output");
+    if (!selectEl || !metaEl || !tabsBar || !codeEl) return;
+
+    const isMcp = state.snippetMode === "mcp";
+    const items = isMcp ? DATA.tools || [] : DATA.restRoutes || [];
+    if (items.length === 0) return;
+
+    if (modeRestBtn) modeRestBtn.setAttribute("aria-pressed", String(!isMcp));
+    if (modeMcpBtn) modeMcpBtn.setAttribute("aria-pressed", String(isMcp));
+    if (envEl && envEl.value !== state.snippetEnv) {
+      envEl.value = state.snippetEnv;
+    }
+
+    const getId = (item) => (isMcp ? item.name : item.id);
+    if (!items.some((item) => getId(item) === state.snippetTargetId)) {
+      state.snippetTargetId = getId(items[0]);
+    }
+
+    selectEl.replaceChildren();
+    for (const item of items) {
+      const id = getId(item);
+      const label = isMcp
+        ? `${item.name} — ${state.lang === "vi" ? item.viTitle : item.enTitle}`
+        : `${item.method} ${item.fullPath} (${item.id})`;
+      selectEl.append(el("option", { value: id }, label));
+    }
+    selectEl.value = state.snippetTargetId;
+
+    const selectedItem = items.find((item) => getId(item) === state.snippetTargetId) || items[0];
+    metaEl.replaceChildren();
+
+    const tierBadge =
+      selectedItem.tier === "free"
+        ? el("span", { className: "badge badge-free" }, t("badgeFree"))
+        : el("span", { className: "badge badge-paid" }, t("badgePaid"));
+
+    if (isMcp) {
+      metaEl.append(
+        el("span", { className: "badge badge-accent" }, "MCP 2025-03-26"),
+        el("code", {}, selectedItem.name),
+        tierBadge,
+        el(
+          "span",
+          { className: "snippet-target-summary" },
+          state.lang === "vi" ? selectedItem.viDescription : selectedItem.enDescription
+        )
+      );
+    } else {
+      const methodClass = `badge badge-method badge-method-${selectedItem.method.toLowerCase()}`;
+      metaEl.append(
+        el("span", { className: methodClass }, selectedItem.method),
+        el("code", {}, selectedItem.fullPath),
+        el("span", { className: "badge" }, selectedItem.id),
+        tierBadge,
+        el(
+          "span",
+          { className: "snippet-target-summary" },
+          state.lang === "vi" ? selectedItem.viSummary : selectedItem.enSummary
+        )
+      );
+    }
+
+    const tabButtons = [...tabsBar.querySelectorAll('[role="tab"]')];
+    let activeTabId = "snip-gen-tab-curl";
+    for (const tabBtn of tabButtons) {
+      const langKey = tabBtn.dataset.snippetLang;
+      const selected = langKey === state.snippetLang;
+      tabBtn.setAttribute("aria-selected", String(selected));
+      tabBtn.setAttribute("tabindex", selected ? "0" : "-1");
+      if (selected && tabBtn.id) activeTabId = tabBtn.id;
+    }
+    if (panelEl) panelEl.setAttribute("aria-labelledby", activeTabId);
+
+    const rawSnippet = selectedItem.snippets?.[state.snippetLang] || selectedItem.snippets?.curl || "";
+    const formattedSnippet = applyEnvToSnippet(
+      rawSnippet,
+      state.snippetLang,
+      state.snippetMode,
+      state.snippetEnv
+    );
+    codeEl.textContent = formattedSnippet;
+
+    if (noteEl) {
+      noteEl.textContent = state.snippetEnv === "beta" ? t("snipNoteBeta") : t("snipNoteProd");
+    }
+  }
+
+  function wireSnippetGeneratorListeners() {
+    const modeRestBtn = document.getElementById("snippet-mode-rest");
+    const modeMcpBtn = document.getElementById("snippet-mode-mcp");
+    const selectEl = document.getElementById("snippet-target-select");
+    const envEl = document.getElementById("snippet-env-select");
+    const tabsBar = document.getElementById("snippet-tabs-bar");
+
+    if (modeRestBtn) {
+      modeRestBtn.addEventListener("click", () => {
+        state.snippetMode = "rest";
+        renderSnippetGenerator();
+      });
+    }
+    if (modeMcpBtn) {
+      modeMcpBtn.addEventListener("click", () => {
+        state.snippetMode = "mcp";
+        renderSnippetGenerator();
+      });
+    }
+    if (selectEl) {
+      selectEl.addEventListener("change", () => {
+        state.snippetTargetId = selectEl.value;
+        renderSnippetGenerator();
+      });
+    }
+    if (envEl) {
+      envEl.addEventListener("change", () => {
+        state.snippetEnv = envEl.value === "beta" ? "beta" : "prod";
+        renderSnippetGenerator();
+      });
+    }
+    if (tabsBar) {
+      for (const tabBtn of tabsBar.querySelectorAll('[role="tab"]')) {
+        tabBtn.addEventListener("click", () => {
+          state.snippetLang = tabBtn.dataset.snippetLang || "curl";
+          renderSnippetGenerator();
+        });
+      }
+      wireTablistKeyboard(tabsBar, (langKey) => {
+        state.snippetLang = langKey || "curl";
+        renderSnippetGenerator();
+        document.getElementById(`snip-gen-tab-${state.snippetLang}`)?.focus();
+      });
+    }
+    for (const btn of document.querySelectorAll(".snippet-preset-btn")) {
+      btn.addEventListener("click", () => {
+        state.snippetMode = btn.dataset.snippetKind === "mcp" ? "mcp" : "rest";
+        if (btn.dataset.snippetId) {
+          state.snippetTargetId = btn.dataset.snippetId;
+        }
+        renderSnippetGenerator();
+      });
+    }
+  }
+
   // --- Static Translations & Language Switcher ---
   function applyStaticTranslations() {
     document.documentElement.lang = state.lang;
@@ -2165,6 +2453,7 @@
     renderRestRoutes();
     renderQuickstart();
     renderErrorCodes();
+    renderSnippetGenerator();
     populateUriComposerTypes();
     renderUriInspector();
     renderWebhookTester();
@@ -2342,5 +2631,6 @@
   }
 
   // --- Initial Render ---
+  wireSnippetGeneratorListeners();
   setLanguage(state.lang, false);
 })();

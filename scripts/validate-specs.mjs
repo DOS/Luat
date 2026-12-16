@@ -960,19 +960,54 @@ const FORBIDDEN_CODE_PATTERNS = [
   { regex: /AGPL-3\.0/i, label: "AGPL-3.0 reference in code" },
 ];
 const CODE_DIRS = ["sdks/", "mcp/", "specs/", "examples/", "connectors/", "collections/"];
-const SECRET_SCAN_DIRS = ["sdks/", "mcp/", "specs/", "examples/", "docs/", "connectors/", "collections/", "site/"];
+const SECRET_SCAN_DIRS = [
+  "sdks/",
+  "mcp/",
+  "specs/",
+  "examples/",
+  "docs/",
+  "connectors/",
+  "collections/",
+  "site/",
+  "workflows/",
+  "skills/",
+];
 const RETIRED_HOST_RE = /\blaw\.dos\.ai\b/i;
-const RETIRED_HOST_PREFIXES = ["sdks/", "mcp/configs/", "collections/", "examples/", "site/"];
+const RETIRED_HOST_PREFIXES = [
+  "sdks/",
+  "mcp/configs/",
+  "collections/",
+  "examples/",
+  "site/",
+  "workflows/",
+  "skills/",
+];
 const RETIRED_HOST_FILES = new Set([
   "mcp/tools.json",
   "docs/openapi-v1.yaml",
   "connectors/chatgpt/openapi-custom-gpt.json",
+  "server.json",
 ]);
 
 // 6b. Validate site/ interactive tools & zero external CDNs/network calls
 const siteHtml = readFileSync(join(ROOT, "site/index.html"), "utf8");
 const siteCss = readFileSync(join(ROOT, "site/styles.css"), "utf8");
 const siteJs = readFileSync(join(ROOT, "site/app.js"), "utf8");
+const siteFaviconPath = join(ROOT, "site/favicon.svg");
+const siteLlmsPath = join(ROOT, "site/llms.txt");
+const siteLlmsFullPath = join(ROOT, "site/llms-full.txt");
+assert(existsSync(siteFaviconPath), "Missing site/favicon.svg");
+assert(existsSync(siteLlmsPath), "Missing site/llms.txt");
+assert(existsSync(siteLlmsFullPath), "Missing site/llms-full.txt");
+if (existsSync(siteFaviconPath)) {
+  const siteFavicon = readFileSync(siteFaviconPath, "utf8");
+  assert(
+    siteFavicon.includes("#0AA06E") &&
+      !/<script/i.test(siteFavicon) &&
+      !/https?:\/\/(?!www\.w3\.org\/2000\/svg)/i.test(siteFavicon),
+    "site/favicon.svg must be a flat #0AA06E vector SVG with zero scripts or external URLs"
+  );
+}
 const siteCdnRe =
   /(?:fonts\.googleapis\.com|fonts\.gstatic\.com|cdn\.jsdelivr\.net|unpkg\.com|cdnjs\.cloudflare\.com)/i;
 
@@ -987,6 +1022,10 @@ for (const [relPath, content] of [
   );
 }
 assert(
+  siteHtml.includes('href="./favicon.svg"'),
+  'site/index.html must reference ./favicon.svg'
+);
+assert(
   !/<script[^>]+src=["']https?:\/\//i.test(siteHtml) &&
     !/<link[^>]+href=["']https?:\/\//i.test(siteHtml) &&
     !/@import\s+(?:url\()?["']?https?:\/\//i.test(siteCss),
@@ -998,6 +1037,9 @@ assert(
 );
 for (const marker of [
   'id="interactive-tools"',
+  'id="snippet-generator"',
+  'id="snippet-target-select"',
+  'id="snippet-code-output"',
   'id="uri-input"',
   'id="uri-inspector-output"',
   'id="wh-secret"',
@@ -1012,10 +1054,11 @@ for (const marker of [
   );
 }
 assert(
-  siteJs.includes("parseAndValidateCanonicalUri") &&
+  siteJs.includes("renderSnippetGenerator") &&
+    siteJs.includes("parseAndValidateCanonicalUri") &&
     siteJs.includes("computeBrowserHmacSha256") &&
     siteJs.includes("constantTimeEqual"),
-  "site/app.js missing Canonical URI validator or Web Crypto HMAC-SHA256 tester"
+  "site/app.js missing Snippet Generator, Canonical URI validator, or Web Crypto HMAC-SHA256 tester"
 );
 
 // 6c. Validate collections/ (Postman, Insomnia, Bruno) parity with docs/openapi-v1.yaml
@@ -1039,6 +1082,99 @@ for (const [docPath, expectedSwitch] of [
       docText.includes("node scripts/generate-collections.mjs --check"),
       `${docPath} must document parity check command (node scripts/generate-collections.mjs --check)`
     );
+  }
+}
+
+// 6d. Validate server.json, workflows/n8n/*.workflow.json, and skills/*/SKILL.md
+const serverJsonPath = join(ROOT, "server.json");
+assert(existsSync(serverJsonPath), "Missing server.json (Official MCP Registry manifest)");
+if (existsSync(serverJsonPath)) {
+  const rawServerJson = readFileSync(serverJsonPath, "utf8");
+  assert(
+    !/dos_sk_[A-Za-z0-9]{20,}/.test(rawServerJson),
+    "Secret hygiene violation in server.json: looks like a real dos_sk_ API key"
+  );
+  try {
+    const parsedServer = JSON.parse(rawServerJson);
+    assert(
+      parsedServer.name === "ai.dos/law" &&
+        typeof parsedServer.version === "string" &&
+        parsedServer.version.length > 0 &&
+        Array.isArray(parsedServer.remotes) &&
+        parsedServer.remotes.some((r) => r?.url === "https://api.dos.ai/mcp/law"),
+      "server.json must define name 'ai.dos/law', version, and remote https://api.dos.ai/mcp/law"
+    );
+  } catch (err) {
+    assert(false, `server.json failed JSON.parse: ${err.message}`);
+  }
+}
+
+const n8nDir = join(ROOT, "workflows/n8n");
+assert(existsSync(n8nDir), "Missing workflows/n8n directory");
+if (existsSync(n8nDir)) {
+  const n8nFiles = readdirSync(n8nDir)
+    .filter((f) => f.endsWith(".workflow.json"))
+    .sort();
+  assert(
+    n8nFiles.length >= 2,
+    `Expected at least 2 *.workflow.json templates in workflows/n8n, found ${n8nFiles.length}`
+  );
+  for (const file of n8nFiles) {
+    const rel = `workflows/n8n/${file}`;
+    try {
+      const parsed = JSON.parse(readFileSync(join(ROOT, rel), "utf8"));
+      assert(
+        typeof parsed.name === "string" &&
+          parsed.name.length > 0 &&
+          Array.isArray(parsed.nodes) &&
+          parsed.nodes.length > 0,
+        `${rel} must define non-empty name and nodes array`
+      );
+    } catch (err) {
+      assert(false, `${rel} failed JSON.parse: ${err.message}`);
+    }
+  }
+}
+
+const skillsDir = join(ROOT, "skills");
+assert(existsSync(skillsDir), "Missing skills directory");
+if (existsSync(skillsDir)) {
+  const skillDirs = readdirSync(skillsDir, { withFileTypes: true })
+    .filter((d) => d.isDirectory())
+    .map((d) => d.name)
+    .sort();
+  for (const expectedSkill of [
+    "vn-law-research",
+    "vn-citation-verify",
+    "vn-compliance-check",
+  ]) {
+    assert(
+      skillDirs.includes(expectedSkill),
+      `skills/ missing expected skill directory: ${expectedSkill}`
+    );
+  }
+  for (const dirName of skillDirs) {
+    const rel = `skills/${dirName}/SKILL.md`;
+    const full = join(ROOT, rel);
+    assert(existsSync(full), `Missing ${rel}`);
+    if (existsSync(full)) {
+      const content = readFileSync(full, "utf8");
+      const fmMatch = content.match(/^---\r?\n([\s\S]*?)\r?\n---\r?\n/);
+      assert(Boolean(fmMatch), `${rel} must start with YAML frontmatter (--- ... ---)`);
+      if (fmMatch) {
+        const fm = fmMatch[1];
+        const nameMatch = fm.match(/^name:\s*(.+)$/m);
+        const descMatch = fm.match(/^description:\s*(.+)$/m);
+        assert(
+          nameMatch?.[1]?.trim() === dirName,
+          `${rel} frontmatter name must match directory '${dirName}'`
+        );
+        assert(
+          Boolean(descMatch?.[1]?.trim()),
+          `${rel} frontmatter must define a non-empty description`
+        );
+      }
+    }
   }
 }
 
