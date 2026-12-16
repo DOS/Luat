@@ -59,8 +59,8 @@
       chatgptConnCardTitle: "ChatGPT Connectors / Developer Mode",
       chatgptConnCardDesc:
         "Thêm Remote MCP Server với URL https://api.dos.ai/mcp/law (giao thức Streamable HTTP MCP 2025-03-26) và đăng nhập qua DOS.Me OAuth 2.1 phía server.",
-      trackLocalTitle: "Hướng B — Cấu hình CLI & IDE cục bộ (8 mẫu trực tiếp từ mcp/configs/*)",
-      badgeLocalConfig: "8 cấu hình chuẩn",
+      trackLocalTitle: "Hướng B — Cấu hình CLI & IDE cục bộ (13 mẫu trực tiếp từ mcp/configs/*)",
+      badgeLocalConfig: "13 cấu hình chuẩn",
       trackLocalDesc:
         "Chọn công cụ lập trình của bạn để xem đúng tệp cấu hình từ mcp/configs/ và lệnh khởi tạo không ghi đè dữ liệu hiện có bằng dos-law-check init.",
       trackGptTitle: "Hướng C — ChatGPT Custom GPT Actions (OpenAPI 3.1.0 rút gọn)",
@@ -197,7 +197,7 @@
       colLicense: "Giấy phép & Quyền truy cập",
       rowSdkTitle: "SDK TypeScript (@dos.ai/law), Python (dos-law), Go (sdks/go) & CLI dos-law-check",
       rowSdkLicense: "Apache-2.0 · Công khai trên GitHub",
-      rowMcpTitle: "Manifest MCP (server.json, 11 công cụ), 8 cấu hình CLI/IDE, Agent Skills & Workflows",
+      rowMcpTitle: "Manifest MCP (server.json, 11 công cụ), 13 cấu hình CLI/IDE, Agent Skills & Workflows",
       rowMcpLicense: "Apache-2.0 · Công khai trên GitHub",
       rowSpecTitle: "Đặc tả Canonical ELI/AKN URI, EvidencePack, Webhook & Benchmark 8 trục",
       rowSpecLicense: "Apache-2.0 · Không chứa dump dữ liệu hay secret",
@@ -290,8 +290,8 @@
       chatgptConnCardTitle: "ChatGPT Connectors / Developer Mode",
       chatgptConnCardDesc:
         "Add a Remote MCP Server pointing to https://api.dos.ai/mcp/law (Streamable HTTP MCP 2025-03-26) with server-side DOS.Me OAuth 2.1.",
-      trackLocalTitle: "Track B — Local CLI & IDE Configs (8 Templates Live from mcp/configs/*)",
-      badgeLocalConfig: "8 canonical configs",
+      trackLocalTitle: "Track B — Local CLI & IDE Configs (13 Templates Live from mcp/configs/*)",
+      badgeLocalConfig: "13 canonical configs",
       trackLocalDesc:
         "Choose your coding CLI or IDE to copy the exact template from mcp/configs/ or merge safely without overwriting existing servers using dos-law-check init.",
       trackGptTitle: "Track C — ChatGPT Custom GPT Actions (Trimmed OpenAPI 3.1.0)",
@@ -428,7 +428,7 @@
       colLicense: "License & Access",
       rowSdkTitle: "TypeScript (@dos.ai/law), Python (dos-law), Go (sdks/go) SDKs & dos-law-check CLI",
       rowSdkLicense: "Apache-2.0 · Public on GitHub",
-      rowMcpTitle: "MCP Registry (server.json, 11 Tools), 8 CLI/IDE Configs, Agent Skills & Workflows",
+      rowMcpTitle: "MCP Registry (server.json, 11 Tools), 13 CLI/IDE Configs, Agent Skills & Workflows",
       rowMcpLicense: "Apache-2.0 · Public on GitHub",
       rowSpecTitle: "Canonical ELI/AKN URI, EvidencePack, Webhook & 8-Axis Benchmark Specs",
       rowSpecLicense: "Apache-2.0 · No corpus dumps or secrets",

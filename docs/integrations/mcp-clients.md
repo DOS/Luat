@@ -1,6 +1,13 @@
-# MCP Client Setup: Claude, Gemini CLI, Codex, VS Code, Cursor, Antigravity & DOSClaw
+# MCP Client Setup: 13 Local CLI, IDE & Desktop Clients
 
 All clients connect to the hosted **Streamable HTTP MCP (`2025-03-26`)** server at `https://api.dos.ai/mcp/law` (Beta: `https://beta-api.dos.ai/mcp/law`) with zero local server installation. For **Claude.ai Web/Mobile**, **ChatGPT Connectors**, **ChatGPT Custom GPT Actions**, and **Claude Code / Gemini CLI / Codex CLI / VS Code** guides, see [`../../connectors/README.md`](../../connectors/README.md).
+
+Generate or non-destructively merge any of the 13 local client configs with `@dos.ai/law` or `dos-law`:
+
+```bash
+npx --package @dos.ai/law dos-law-check init <client> [--write <path>] [--force]
+# Clients: claude-desktop, claude-code, gemini-cli, codex-cli, vscode, cursor, antigravity, dosclaw, windsurf, zed, cline, jetbrains, cherry-studio
+```
 
 ## Prerequisites
 
@@ -90,6 +97,106 @@ Copy [`../../mcp/configs/dosclaw.json`](../../mcp/configs/dosclaw.json) into you
   }
 }
 ```
+
+## 5. Windsurf (Cascade MCP)
+
+Merge [`../../mcp/configs/windsurf.json`](../../mcp/configs/windsurf.json) into `~/.codeium/windsurf/mcp_config.json` (or run `dos-law-check init windsurf --write ~/.codeium/windsurf/mcp_config.json --force`):
+
+```json
+{
+  "mcpServers": {
+    "dos-law": {
+      "serverUrl": "https://api.dos.ai/mcp/law",
+      "transport": "streamable-http",
+      "headers": {
+        "Authorization": "Bearer ${DOS_API_KEY}",
+        "MCP-Protocol-Version": "2025-03-26"
+      }
+    }
+  }
+}
+```
+
+## 6. Zed
+
+Merge [`../../mcp/configs/zed.json`](../../mcp/configs/zed.json) into `~/.config/zed/settings.json` (or run `dos-law-check init zed --write ~/.config/zed/settings.json --force`):
+
+```json
+{
+  "context_servers": {
+    "dos-law": {
+      "url": "https://api.dos.ai/mcp/law",
+      "headers": {
+        "Authorization": "Bearer ${DOS_API_KEY}",
+        "MCP-Protocol-Version": "2025-03-26"
+      }
+    }
+  }
+}
+```
+
+## 7. Cline / Roo Code
+
+Merge [`../../mcp/configs/cline.json`](../../mcp/configs/cline.json) into `cline_mcp_settings.json` (Cline) or `.roo/mcp.json` (Roo Code):
+
+```json
+{
+  "mcpServers": {
+    "dos-law": {
+      "type": "streamableHttp",
+      "url": "https://api.dos.ai/mcp/law",
+      "headers": {
+        "Authorization": "Bearer ${DOS_API_KEY}",
+        "MCP-Protocol-Version": "2025-03-26"
+      }
+    }
+  }
+}
+```
+
+## 8. JetBrains AI Assistant / Junie
+
+Paste or merge [`../../mcp/configs/jetbrains.json`](../../mcp/configs/jetbrains.json) under **Settings | Tools | AI Assistant | Model Context Protocol (MCP)** (or `~/.jetbrains/mcp/mcp.json`):
+
+```json
+{
+  "mcpServers": {
+    "dos-law": {
+      "url": "https://api.dos.ai/mcp/law",
+      "headers": {
+        "Authorization": "Bearer ${DOS_API_KEY}",
+        "MCP-Protocol-Version": "2025-03-26"
+      }
+    }
+  }
+}
+```
+
+## 9. Cherry Studio
+
+Import [`../../mcp/configs/cherry-studio.json`](../../mcp/configs/cherry-studio.json) in Cherry Studio (**Settings → MCP Servers → + Add → Import from JSON**):
+
+```json
+{
+  "mcpServers": {
+    "dos-law": {
+      "type": "streamableHttp",
+      "url": "https://api.dos.ai/mcp/law",
+      "headers": {
+        "Authorization": "Bearer ${DOS_API_KEY}",
+        "MCP-Protocol-Version": "2025-03-26"
+      }
+    }
+  }
+}
+```
+
+## 10. Claude Code, Gemini CLI, OpenAI Codex CLI & VS Code Copilot
+
+- **Claude Code:** [`../../mcp/configs/claude-code.json`](../../mcp/configs/claude-code.json) (`.mcp.json`) or `dos-law-check init claude-code --write .mcp.json --force`
+- **Gemini CLI:** [`../../mcp/configs/gemini-cli.json`](../../mcp/configs/gemini-cli.json) (`~/.gemini/settings.json`) or `dos-law-check init gemini-cli --write ~/.gemini/settings.json --force`
+- **OpenAI Codex CLI:** [`../../mcp/configs/codex-cli.toml`](../../mcp/configs/codex-cli.toml) (`~/.codex/config.toml`) or `dos-law-check init codex-cli --write ~/.codex/config.toml --force`
+- **VS Code Copilot:** [`../../mcp/configs/vscode.json`](../../mcp/configs/vscode.json) (`.vscode/mcp.json`) or `dos-law-check init vscode --write .vscode/mcp.json --force`
 
 ---
 

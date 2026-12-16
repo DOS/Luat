@@ -17,18 +17,25 @@ Authorization: Bearer ${DOS_API_KEY}
 
 > **Security Hygiene:** Never hardcode real `dos_sk_...` keys in config files committed to Git. Always inject `DOS_API_KEY` from your environment or secret manager.
 
-## Ready-to-Use Client Config Templates
+## Ready-to-Use Client Config Templates (13 Local Clients)
 
-| Client | Template File |
-|---|---|
-| **Claude Desktop** | [`configs/claude-desktop.json`](./configs/claude-desktop.json) |
-| **Claude Code** | [`configs/claude-code.json`](./configs/claude-code.json) |
-| **Gemini CLI** | [`configs/gemini-cli.json`](./configs/gemini-cli.json) |
-| **OpenAI Codex CLI** | [`configs/codex-cli.toml`](./configs/codex-cli.toml) |
-| **VS Code Copilot** | [`configs/vscode.json`](./configs/vscode.json) |
-| **Cursor** | [`configs/cursor.json`](./configs/cursor.json) |
-| **Antigravity** | [`configs/antigravity.json`](./configs/antigravity.json) |
-| **OpenClaw / DOSClaw** | [`configs/dosclaw.json`](./configs/dosclaw.json) |
+| Client | Template File | `dos-law-check init` Target |
+|---|---|---|
+| **Claude Desktop** | [`configs/claude-desktop.json`](./configs/claude-desktop.json) | `dos-law-check init claude-desktop` |
+| **Claude Code** | [`configs/claude-code.json`](./configs/claude-code.json) | `dos-law-check init claude-code` |
+| **Gemini CLI** | [`configs/gemini-cli.json`](./configs/gemini-cli.json) | `dos-law-check init gemini-cli` |
+| **OpenAI Codex CLI** | [`configs/codex-cli.toml`](./configs/codex-cli.toml) | `dos-law-check init codex-cli` |
+| **VS Code Copilot** | [`configs/vscode.json`](./configs/vscode.json) | `dos-law-check init vscode` |
+| **Cursor** | [`configs/cursor.json`](./configs/cursor.json) | `dos-law-check init cursor` |
+| **Antigravity** | [`configs/antigravity.json`](./configs/antigravity.json) | `dos-law-check init antigravity` |
+| **OpenClaw / DOSClaw** | [`configs/dosclaw.json`](./configs/dosclaw.json) | `dos-law-check init dosclaw` |
+| **Windsurf** | [`configs/windsurf.json`](./configs/windsurf.json) | `dos-law-check init windsurf` |
+| **Zed** | [`configs/zed.json`](./configs/zed.json) | `dos-law-check init zed` |
+| **Cline / Roo Code** | [`configs/cline.json`](./configs/cline.json) | `dos-law-check init cline` |
+| **JetBrains AI** | [`configs/jetbrains.json`](./configs/jetbrains.json) | `dos-law-check init jetbrains` |
+| **Cherry Studio** | [`configs/cherry-studio.json`](./configs/cherry-studio.json) | `dos-law-check init cherry-studio` |
+
+Print or non-destructively write/merge any of the 13 local client configs via `@dos.ai/law` (`npx --package @dos.ai/law dos-law-check init <client> [--write <path>] [--force]`) or `dos-law` (`dos-law-check init <client>`).
 
 For Claude.ai Web/Mobile, ChatGPT Connectors, ChatGPT Custom GPT Actions, and Gemini/Claude/OpenAI SDK adapters, see [`../connectors/README.md`](../connectors/README.md).
 

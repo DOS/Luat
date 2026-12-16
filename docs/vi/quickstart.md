@@ -97,6 +97,9 @@ Công cụ dòng lệnh `dos-law-check` (thuộc `@dos.ai/law`) hỗ trợ lện
 npx --package @dos.ai/law dos-law-check doctor
 DOS_API_KEY="dos_sk_..." DOS_LEGAL_WEBHOOK_SECRET="whsec_..." npx --package @dos.ai/law dos-law-check doctor --portal-url https://beta.luat.app
 
+# In hoặc gộp an toàn 13 cấu hình MCP cục bộ (claude-desktop, claude-code, gemini-cli, codex-cli, vscode, cursor, antigravity, dosclaw, windsurf, zed, cline, jetbrains, cherry-studio)
+npx --package @dos.ai/law dos-law-check init cursor --write .cursor/mcp.json --force
+
 DOS_API_KEY="dos_sk_..." npx --package @dos.ai/law dos-law-check rest-check
 DOS_API_KEY="dos_sk_..." npx --package @dos.ai/law dos-law-check mcp-check
 DOS_LEGAL_WEBHOOK_SECRET="whsec_..." npx --package @dos.ai/law dos-law-check webhook-send --url http://127.0.0.1:8787

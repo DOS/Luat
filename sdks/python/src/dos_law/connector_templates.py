@@ -6,7 +6,9 @@ from types import MappingProxyType
 from typing import Any, Literal, Mapping
 
 ConnectorFormat = Literal["json", "toml"]
-ConnectorMergeKind = Literal["mcpServers", "vscode", "dosclaw", "none"]
+ConnectorMergeKind = Literal[
+    "mcpServers", "vscode", "dosclaw", "context_servers", "none"
+]
 
 SUPPORTED_INIT_CLIENTS: tuple[str, ...] = (
     "claude-desktop",
@@ -17,6 +19,11 @@ SUPPORTED_INIT_CLIENTS: tuple[str, ...] = (
     "cursor",
     "antigravity",
     "dosclaw",
+    "windsurf",
+    "zed",
+    "cline",
+    "jetbrains",
+    "cherry-studio",
 )
 
 
@@ -188,6 +195,99 @@ http_headers = { "MCP-Protocol-Version" = "2025-03-26" }
 }
 """,
     ),
+    "windsurf": ConnectorTemplate(
+        client="windsurf",
+        config_file_name="windsurf.json",
+        format="json",
+        merge_kind="mcpServers",
+        content="""{
+  "mcpServers": {
+    "dos-law": {
+      "serverUrl": "https://api.dos.ai/mcp/law",
+      "transport": "streamable-http",
+      "headers": {
+        "Authorization": "Bearer ${DOS_API_KEY}",
+        "MCP-Protocol-Version": "2025-03-26"
+      }
+    }
+  }
+}
+""",
+    ),
+    "zed": ConnectorTemplate(
+        client="zed",
+        config_file_name="zed.json",
+        format="json",
+        merge_kind="context_servers",
+        content="""{
+  "context_servers": {
+    "dos-law": {
+      "url": "https://api.dos.ai/mcp/law",
+      "headers": {
+        "Authorization": "Bearer ${DOS_API_KEY}",
+        "MCP-Protocol-Version": "2025-03-26"
+      }
+    }
+  }
+}
+""",
+    ),
+    "cline": ConnectorTemplate(
+        client="cline",
+        config_file_name="cline.json",
+        format="json",
+        merge_kind="mcpServers",
+        content="""{
+  "mcpServers": {
+    "dos-law": {
+      "type": "streamableHttp",
+      "url": "https://api.dos.ai/mcp/law",
+      "headers": {
+        "Authorization": "Bearer ${DOS_API_KEY}",
+        "MCP-Protocol-Version": "2025-03-26"
+      }
+    }
+  }
+}
+""",
+    ),
+    "jetbrains": ConnectorTemplate(
+        client="jetbrains",
+        config_file_name="jetbrains.json",
+        format="json",
+        merge_kind="mcpServers",
+        content="""{
+  "mcpServers": {
+    "dos-law": {
+      "url": "https://api.dos.ai/mcp/law",
+      "headers": {
+        "Authorization": "Bearer ${DOS_API_KEY}",
+        "MCP-Protocol-Version": "2025-03-26"
+      }
+    }
+  }
+}
+""",
+    ),
+    "cherry-studio": ConnectorTemplate(
+        client="cherry-studio",
+        config_file_name="cherry-studio.json",
+        format="json",
+        merge_kind="mcpServers",
+        content="""{
+  "mcpServers": {
+    "dos-law": {
+      "type": "streamableHttp",
+      "url": "https://api.dos.ai/mcp/law",
+      "headers": {
+        "Authorization": "Bearer ${DOS_API_KEY}",
+        "MCP-Protocol-Version": "2025-03-26"
+      }
+    }
+  }
+}
+""",
+    ),
 }
 
 CONNECTOR_TEMPLATES: Mapping[str, ConnectorTemplate] = MappingProxyType(_TEMPLATES)
@@ -276,5 +376,10 @@ def merge_connector_json(client: str, existing_raw: str) -> str:
         mcp_obj = _assert_dict_prop(parsed_existing, "mcp", "mcp")
         servers = _assert_dict_prop(mcp_obj, "servers", "mcp.servers")
         servers["dos-law"] = template_obj["mcp"]["servers"]["dos-law"]
+    elif template.merge_kind == "context_servers":
+        servers = _assert_dict_prop(
+            parsed_existing, "context_servers", "context_servers"
+        )
+        servers["dos-law"] = template_obj["context_servers"]["dos-law"]
 
     return json.dumps(parsed_existing, indent=2, ensure_ascii=False) + "\n"

@@ -56,7 +56,7 @@ class ConnectorTemplatesTests(unittest.TestCase):
             for client in SUPPORTED_INIT_CLIENTS
         )
         self.assertEqual(disk_files, expected_files)
-        self.assertEqual(len(SUPPORTED_INIT_CLIENTS), 8)
+        self.assertEqual(len(SUPPORTED_INIT_CLIENTS), 13)
 
         code_help, out_help, err_help = _run_init_captured(["--help"])
         self.assertEqual(code_help, 0, err_help)
@@ -256,6 +256,69 @@ class ConnectorTemplatesTests(unittest.TestCase):
                 "https://api.dos.ai/mcp/law",
             )
 
+            # 5b. Merges Zed nested context_servers without clobbering sibling settings or servers
+            zed_path = tmp_dir / "zed-settings.json"
+            zed_path.write_text(
+                json.dumps(
+                    {
+                        "theme": "One Dark",
+                        "context_servers": {
+                            "postgres": {"command": {"path": "postgres-mcp", "args": []}}
+                        },
+                    },
+                    indent=2,
+                ),
+                encoding="utf-8",
+            )
+            code_zed, out_zed, err_zed = _run_init_captured(
+                ["init", "zed", "--write", str(zed_path), "--force"]
+            )
+            self.assertEqual(code_zed, 0, err_zed)
+            self.assertEqual(json.loads(out_zed)["action"], "merged")
+            merged_zed = json.loads(zed_path.read_text("utf-8"))
+            self.assertEqual(merged_zed["theme"], "One Dark")
+            self.assertEqual(
+                merged_zed["context_servers"]["postgres"],
+                {"command": {"path": "postgres-mcp", "args": []}},
+            )
+            self.assertEqual(
+                merged_zed["context_servers"]["dos-law"]["url"],
+                "https://api.dos.ai/mcp/law",
+            )
+
+            # 5c. Merges Windsurf, Cline, JetBrains, and Cherry Studio mcpServers templates cleanly
+            new_mcp_clients = (
+                ("windsurf", "serverUrl", None),
+                ("cline", "url", "streamableHttp"),
+                ("jetbrains", "url", None),
+                ("cherry-studio", "url", "streamableHttp"),
+            )
+            for client, url_key, expected_type in new_mcp_clients:
+                cfg_path = tmp_dir / f"{client}.json"
+                cfg_path.write_text(
+                    json.dumps(
+                        {"mcpServers": {"existing": {"url": "https://other.example/mcp"}}}
+                    ),
+                    encoding="utf-8",
+                )
+                code_new, out_new, err_new = _run_init_captured(
+                    ["init", client, "--write", str(cfg_path), "--force"]
+                )
+                self.assertEqual(code_new, 0, err_new)
+                self.assertEqual(json.loads(out_new)["action"], "merged")
+                merged_new = json.loads(cfg_path.read_text("utf-8"))
+                self.assertEqual(
+                    merged_new["mcpServers"]["existing"],
+                    {"url": "https://other.example/mcp"},
+                )
+                self.assertEqual(
+                    merged_new["mcpServers"]["dos-law"][url_key],
+                    "https://api.dos.ai/mcp/law",
+                )
+                self.assertEqual(
+                    merged_new["mcpServers"]["dos-law"].get("type"), expected_type
+                )
+
             # 6. TOML (codex-cli) refuses existing file without --force, overwrites with --force
             toml_path = tmp_dir / "config.toml"
             original_toml = '# custom codex config\nmodel = "o3"\n'
@@ -284,6 +347,7 @@ class ConnectorTemplatesTests(unittest.TestCase):
                 ("bad-shape.json", '{"mcpServers": "not-an-object"}', "cursor"),
                 ("bad-vscode-inputs.json", '{"inputs": null, "servers": {}}', "vscode"),
                 ("bad-dosclaw-mcp.json", '{"mcp": []}', "dosclaw"),
+                ("bad-zed-context-servers.json", '{"context_servers": []}', "zed"),
             ]
             for filename, content, client in bad_cases:
                 bad_path = tmp_dir / filename

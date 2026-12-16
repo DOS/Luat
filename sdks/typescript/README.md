@@ -68,7 +68,7 @@ npx dos-law-check doctor
 DOS_API_KEY="dos_sk_..." DOS_LEGAL_WEBHOOK_SECRET="whsec_..." npx dos-law-check doctor --portal-url https://beta.luat.app
 
 # Print or write/merge a local MCP client config (never embeds a real API key)
-# Clients: claude-desktop, claude-code, gemini-cli, codex-cli, vscode, cursor, antigravity, dosclaw
+# Clients: claude-desktop, claude-code, gemini-cli, codex-cli, vscode, cursor, antigravity, dosclaw, windsurf, zed, cline, jetbrains, cherry-studio
 npx dos-law-check init claude-code
 npx dos-law-check init gemini-cli --write ~/.gemini/settings.json --force
 

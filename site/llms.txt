@@ -27,7 +27,7 @@
 
 - [Official MCP Registry Manifest (server.json)](https://github.com/DOS/Luat/blob/main/server.json): Official MCP Registry descriptor for `ai.dos/law`
 - [MCP 11-Tool Manifest (mcp/tools.json)](https://github.com/DOS/Luat/blob/main/mcp/tools.json): Canonical JSON inputSchema & outputSchema definitions for all 11 tools
-- [8 Local CLI/IDE MCP Configs (mcp/configs/)](https://github.com/DOS/Luat/tree/main/mcp/configs): Ready-to-use templates for Claude Desktop, Claude Code, Gemini CLI, Codex CLI, VS Code, Cursor, Antigravity, and DOSClaw
+- [13 Local CLI/IDE MCP Configs (mcp/configs/)](https://github.com/DOS/Luat/tree/main/mcp/configs): Ready-to-use templates for Claude Desktop, Claude Code, Gemini CLI, OpenAI Codex CLI, VS Code Copilot, Cursor, Antigravity, OpenClaw / DOSClaw, Windsurf, Zed, Cline / Roo Code, JetBrains AI, Cherry Studio
 - [Agent Skills (skills/ — npx skills add DOS/Luat)](https://github.com/DOS/Luat/tree/main/skills): `vn-citation-verify`, `vn-compliance-check`, `vn-law-research`
 
 ## Documentation, Workflows & Examples

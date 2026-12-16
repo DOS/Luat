@@ -66,7 +66,7 @@ Usage:
   dos-law-check --help
 
 Init clients:
-  claude-desktop, claude-code, gemini-cli, codex-cli, vscode, cursor, antigravity, dosclaw
+  ${SUPPORTED_INIT_CLIENTS.join(", ")}
 
 Security:
   API keys and webhook signing secrets are never printed (prefer DOS_API_KEY / --api-key-env over --api-key).`;

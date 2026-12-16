@@ -107,6 +107,11 @@ const CONFIG_ORDER = [
   "cursor",
   "antigravity",
   "dosclaw",
+  "windsurf",
+  "zed",
+  "cline",
+  "jetbrains",
+  "cherry-studio",
 ];
 
 const CLIENT_METADATA = {
@@ -157,6 +162,36 @@ const CLIENT_METADATA = {
     targetPath: "openclaw.json",
     authNoteEn: "Nested mcp.servers block with MCP protocolVersion 2025-03-26.",
     authNoteVi: "Cấu trúc mcp.servers với protocolVersion 2025-03-26.",
+  },
+  windsurf: {
+    label: "Windsurf",
+    targetPath: "~/.codeium/windsurf/mcp_config.json",
+    authNoteEn: "Cascade MCP config using serverUrl + streamable-http transport (${DOS_API_KEY}).",
+    authNoteVi: "Cấu hình Cascade MCP dùng serverUrl cùng giao thức streamable-http (${DOS_API_KEY}).",
+  },
+  zed: {
+    label: "Zed",
+    targetPath: "~/.config/zed/settings.json",
+    authNoteEn: "Uses context_servers block in Zed settings.json.",
+    authNoteVi: "Dùng khối context_servers trong tệp settings.json của Zed.",
+  },
+  cline: {
+    label: "Cline / Roo Code",
+    targetPath: "cline_mcp_settings.json",
+    authNoteEn: "Cline (cline_mcp_settings.json) or Roo Code (.roo/mcp.json) with type: streamableHttp.",
+    authNoteVi: "Dành cho Cline (cline_mcp_settings.json) hoặc Roo Code (.roo/mcp.json) với type: streamableHttp.",
+  },
+  jetbrains: {
+    label: "JetBrains AI",
+    targetPath: "~/.jetbrains/mcp/mcp.json",
+    authNoteEn: "JetBrains AI Assistant / Junie HTTP MCP config (Settings | Tools | AI Assistant | MCP).",
+    authNoteVi: "JetBrains AI Assistant / Junie HTTP MCP (Settings | Tools | AI Assistant | MCP).",
+  },
+  "cherry-studio": {
+    label: "Cherry Studio",
+    targetPath: "cherry-studio-mcp.json",
+    authNoteEn: "Import via Settings → MCP Servers → + Add → Import from JSON (streamableHttp).",
+    authNoteVi: "Nhập qua Settings → MCP Servers → + Add → Import from JSON (streamableHttp).",
   },
 };
 
@@ -1561,7 +1596,7 @@ export function generateLlmsTxt(data, repoRoot = REPO_ROOT) {
     "",
     `- [Official MCP Registry Manifest (server.json)](${githubBlobBase}/server.json): Official MCP Registry descriptor for \`${serverJson.name}\``,
     `- [MCP 11-Tool Manifest (mcp/tools.json)](${githubBlobBase}/mcp/tools.json): Canonical JSON inputSchema & outputSchema definitions for all 11 tools`,
-    `- [8 Local CLI/IDE MCP Configs (mcp/configs/)](${githubTreeBase}/mcp/configs): Ready-to-use templates for Claude Desktop, Claude Code, Gemini CLI, Codex CLI, VS Code, Cursor, Antigravity, and DOSClaw`,
+    `- [${data.meta.counts.localConfigsTotal} Local CLI/IDE MCP Configs (mcp/configs/)](${githubTreeBase}/mcp/configs): Ready-to-use templates for ${data.localConfigs.map((c) => c.label).join(", ")}`,
     `- [Agent Skills (skills/ — npx skills add DOS/Luat)](${githubTreeBase}/skills): ${skills.map((s) => `\`${s.name}\``).join(", ")}`,
     "",
     "## Documentation, Workflows & Examples",
@@ -1686,7 +1721,7 @@ export function generateLlmsFullTxt(data, repoRoot = REPO_ROOT) {
     "## 4. MCP Registry, Local Configs, Agent Skills & Workflows",
     "",
     `- **Official MCP Registry (\`server.json\`):** \`${serverJson.name}\` v${serverJson.version} -> \`${serverJson.remotes?.[0]?.url}\` & npm \`@dos.ai/law\` stdio proxy (\`dos-law-check mcp-proxy\`)`,
-    `- **8 Local CLI/IDE Configs (\`mcp/configs/\`):** ${data.localConfigs.map((c) => `\`${c.fileName}\` (${c.label})`).join(", ")}`,
+    `- **${data.meta.counts.localConfigsTotal} Local CLI/IDE Configs (\`mcp/configs/\`):** ${data.localConfigs.map((c) => `\`${c.fileName}\` (${c.label})`).join(", ")}`,
     "- **Agent Skills (`npx skills add DOS/Luat`):**",
     ...skills.map((s) => `  - \`${s.name}\` (\`skills/${s.dir}/SKILL.md\`): ${s.description}`),
     "- **No-Code Workflows (`workflows/`):**",
@@ -1913,14 +1948,14 @@ export function verifyBuiltDocsSite({
     );
   }
 
-  // 3. Validate all 8 local configs match mcp/configs/* byte-for-byte
+  // 3. Validate all 13 local configs match mcp/configs/* byte-for-byte
   const configDir = join(repoRoot, "mcp/configs");
   const expectedConfigFiles = readdirSync(configDir)
     .filter((f) => f.endsWith(".json") || f.endsWith(".toml"))
     .sort();
   assert(
-    expectedConfigFiles.length === 8,
-    `Expected 8 local config files in mcp/configs, found ${expectedConfigFiles.length}`
+    expectedConfigFiles.length === 13,
+    `Expected 13 local config files in mcp/configs, found ${expectedConfigFiles.length}`
   );
   assert(
     Array.isArray(data.localConfigs) && data.localConfigs.length === expectedConfigFiles.length,
@@ -2083,6 +2118,7 @@ export function verifyBuiltDocsSite({
     "dos-law",
     "sdks/go",
     "server.json",
+    "13 Local CLI/IDE MCP Configs",
     "skills/",
     "workflows/",
     "docs/",
@@ -2090,6 +2126,12 @@ export function verifyBuiltDocsSite({
     assert(
       llmsTxt.includes(requiredMarker),
       `llms.txt missing required reference: ${requiredMarker}`
+    );
+  }
+  for (const cfg of data.localConfigs ?? []) {
+    assert(
+      llmsFullTxt.includes(cfg.fileName),
+      `llms-full.txt missing local MCP config documentation for ${cfg.fileName}`
     );
   }
   for (const tool of data.tools ?? []) {

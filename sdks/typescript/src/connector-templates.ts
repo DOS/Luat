@@ -7,13 +7,23 @@ export const SUPPORTED_INIT_CLIENTS = [
   "cursor",
   "antigravity",
   "dosclaw",
+  "windsurf",
+  "zed",
+  "cline",
+  "jetbrains",
+  "cherry-studio",
 ] as const;
 
 export type InitClient = (typeof SUPPORTED_INIT_CLIENTS)[number];
 
 export type ConnectorFormat = "json" | "toml";
 
-export type ConnectorMergeKind = "mcpServers" | "vscode" | "dosclaw" | "none";
+export type ConnectorMergeKind =
+  | "mcpServers"
+  | "vscode"
+  | "dosclaw"
+  | "context_servers"
+  | "none";
 
 export interface ConnectorTemplate {
   readonly client: InitClient;
@@ -180,6 +190,99 @@ http_headers = { "MCP-Protocol-Version" = "2025-03-26" }
 }
 `,
   },
+  windsurf: {
+    client: "windsurf",
+    configFileName: "windsurf.json",
+    format: "json",
+    mergeKind: "mcpServers",
+    content: `{
+  "mcpServers": {
+    "dos-law": {
+      "serverUrl": "https://api.dos.ai/mcp/law",
+      "transport": "streamable-http",
+      "headers": {
+        "Authorization": "Bearer \${DOS_API_KEY}",
+        "MCP-Protocol-Version": "2025-03-26"
+      }
+    }
+  }
+}
+`,
+  },
+  zed: {
+    client: "zed",
+    configFileName: "zed.json",
+    format: "json",
+    mergeKind: "context_servers",
+    content: `{
+  "context_servers": {
+    "dos-law": {
+      "url": "https://api.dos.ai/mcp/law",
+      "headers": {
+        "Authorization": "Bearer \${DOS_API_KEY}",
+        "MCP-Protocol-Version": "2025-03-26"
+      }
+    }
+  }
+}
+`,
+  },
+  cline: {
+    client: "cline",
+    configFileName: "cline.json",
+    format: "json",
+    mergeKind: "mcpServers",
+    content: `{
+  "mcpServers": {
+    "dos-law": {
+      "type": "streamableHttp",
+      "url": "https://api.dos.ai/mcp/law",
+      "headers": {
+        "Authorization": "Bearer \${DOS_API_KEY}",
+        "MCP-Protocol-Version": "2025-03-26"
+      }
+    }
+  }
+}
+`,
+  },
+  jetbrains: {
+    client: "jetbrains",
+    configFileName: "jetbrains.json",
+    format: "json",
+    mergeKind: "mcpServers",
+    content: `{
+  "mcpServers": {
+    "dos-law": {
+      "url": "https://api.dos.ai/mcp/law",
+      "headers": {
+        "Authorization": "Bearer \${DOS_API_KEY}",
+        "MCP-Protocol-Version": "2025-03-26"
+      }
+    }
+  }
+}
+`,
+  },
+  "cherry-studio": {
+    client: "cherry-studio",
+    configFileName: "cherry-studio.json",
+    format: "json",
+    mergeKind: "mcpServers",
+    content: `{
+  "mcpServers": {
+    "dos-law": {
+      "type": "streamableHttp",
+      "url": "https://api.dos.ai/mcp/law",
+      "headers": {
+        "Authorization": "Bearer \${DOS_API_KEY}",
+        "MCP-Protocol-Version": "2025-03-26"
+      }
+    }
+  }
+}
+`,
+  },
 };
 
 export function isInitClient(value: string): value is InitClient {
@@ -270,6 +373,14 @@ export function mergeConnectorJson(client: InitClient, existingRaw: string): str
     const templateServers = templateMcp["servers"] as Record<string, unknown>;
     const mcpObj = assertPlainObjectProp(parsedExisting, "mcp", "mcp");
     const servers = assertPlainObjectProp(mcpObj, "servers", "mcp.servers");
+    servers["dos-law"] = templateServers["dos-law"];
+  } else if (template.mergeKind === "context_servers") {
+    const templateServers = templateObj["context_servers"] as Record<string, unknown>;
+    const servers = assertPlainObjectProp(
+      parsedExisting,
+      "context_servers",
+      "context_servers"
+    );
     servers["dos-law"] = templateServers["dos-law"];
   }
 

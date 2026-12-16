@@ -22,8 +22,16 @@ Kết nối **[Luat.app API & MCP](https://luat.app/api-mcp)** qua gateway thố
 | **OpenAI Codex CLI** | `~/.codex/config.toml` (`bearer_token_env_var`) | [`../mcp/configs/codex-cli.toml`](../mcp/configs/codex-cli.toml) |
 | **Gemini CLI** | `~/.gemini/settings.json` (`httpUrl`) | [`../mcp/configs/gemini-cli.json`](../mcp/configs/gemini-cli.json), [`gemini/README.md`](./gemini/README.md) |
 | **VS Code Copilot** | `.vscode/mcp.json` (`servers` + secret prompt input) | [`../mcp/configs/vscode.json`](../mcp/configs/vscode.json) |
-| **Cursor / Antigravity / DOSClaw** | Cấu hình Streamable HTTP MCP cục bộ | [`../docs/integrations/mcp-clients.md`](../docs/integrations/mcp-clients.md) |
+| **Cursor** | `.cursor/mcp.json` (`streamable-http`) | [`../mcp/configs/cursor.json`](../mcp/configs/cursor.json), [`../docs/integrations/mcp-clients.md`](../docs/integrations/mcp-clients.md) |
+| **Windsurf** | `~/.codeium/windsurf/mcp_config.json` (`serverUrl`) | [`../mcp/configs/windsurf.json`](../mcp/configs/windsurf.json), [`../docs/integrations/mcp-clients.md`](../docs/integrations/mcp-clients.md) |
+| **Zed** | `~/.config/zed/settings.json` (`context_servers`) | [`../mcp/configs/zed.json`](../mcp/configs/zed.json), [`../docs/integrations/mcp-clients.md`](../docs/integrations/mcp-clients.md) |
+| **Cline / Roo Code** | `cline_mcp_settings.json` / `.roo/mcp.json` (`streamableHttp`) | [`../mcp/configs/cline.json`](../mcp/configs/cline.json), [`../docs/integrations/mcp-clients.md`](../docs/integrations/mcp-clients.md) |
+| **JetBrains AI** | `~/.jetbrains/mcp/mcp.json` (`mcpServers` HTTP) | [`../mcp/configs/jetbrains.json`](../mcp/configs/jetbrains.json), [`../docs/integrations/mcp-clients.md`](../docs/integrations/mcp-clients.md) |
+| **Cherry Studio** | Settings → MCP Servers → Import JSON (`streamableHttp`) | [`../mcp/configs/cherry-studio.json`](../mcp/configs/cherry-studio.json), [`../docs/integrations/mcp-clients.md`](../docs/integrations/mcp-clients.md) |
+| **Antigravity / DOSClaw** | Cấu hình Streamable HTTP MCP cục bộ | [`../mcp/configs/antigravity.json`](../mcp/configs/antigravity.json), [`../mcp/configs/dosclaw.json`](../mcp/configs/dosclaw.json), [`../docs/integrations/mcp-clients.md`](../docs/integrations/mcp-clients.md) |
 | **OpenAI, Claude, Gemini & Vercel AI SDKs** | Bộ chuyển đổi công cụ không phụ thuộc ngoài trong `@dos.ai/law` & `dos-law` | [`../docs/integrations/README.md`](../docs/integrations/README.md) |
+
+Khởi tạo hoặc gộp an toàn bất kỳ cấu hình nào trong **13 client cục bộ** bằng một lệnh `npx --package @dos.ai/law dos-law-check init <client> [--write <path>] [--force]`.
 
 ## Quy tắc bảo mật
 

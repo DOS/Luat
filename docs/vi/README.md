@@ -21,7 +21,7 @@ Chào mừng bạn đến với bộ tài liệu dành cho lập trình viên v�
 | [`integrations.md`](./integrations.md) | Tích hợp Vercel AI SDK, LangChain / LangGraph, OpenAI Agents SDK và vòng lặp agent thuần không phụ thuộc ngoài (`fetch` / `urllib`) |
 | [`canonical-uri.md`](./canonical-uri.md) | Ngữ pháp Canonical ELI/AKN URI (`vn/{doc_type}/{year}/{normalized_number}`), 15 mã `doc_type`, thứ tự độ sâu cấu trúc và các hàm helper trong `@dos.ai/law` / `dos_law` |
 | [`evidence-pack.md`](./evidence-pack.md) | Đặc tả `EvidencePack`, 12 trường mở rộng của `EvidenceItem` (gồm `jurisdiction_scope`, 64 mã `VietnamProvinceCode`), tách biệt chế độ `knowledge` vs `execution`, phong bì lỗi `LawApiError` (13 mã) và `WebhookEvent` |
-| [`connectors/README.vi.md`](../../connectors/README.vi.md) | Hướng dẫn kết nối Claude.ai Web/Mobile, Claude Desktop/Code, ChatGPT Connectors & Custom GPT Actions, Gemini CLI, Codex CLI, VS Code, Cursor, Antigravity và DOSClaw |
+| [`connectors/README.vi.md`](../../connectors/README.vi.md) | Hướng dẫn kết nối Claude.ai Web/Mobile, ChatGPT Connectors & Custom GPT Actions và **13 client cục bộ** (Claude Desktop/Code, Gemini CLI, Codex CLI, VS Code, Cursor, Windsurf, Zed, Cline/Roo Code, JetBrains AI, Cherry Studio, Antigravity, DOSClaw) |
 | [`collections/README.vi.md`](../../collections/README.vi.md) | Bộ sưu tập API cho Postman, Insomnia và Bruno đồng bộ 100% với OpenAPI v1 (19 thao tác / 17 đường dẫn + `GET /v1/law/openapi.json`) |
 
 ---

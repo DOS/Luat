@@ -589,15 +589,32 @@ assertInlineAdvancedSearchFilterSchemas(
 
 // 5. Validate mcp/configs/*.json and codex-cli.toml
 const configDir = join(ROOT, "mcp/configs");
-const configFiles = readdirSync(configDir).filter((f) => f.endsWith(".json"));
+const configFiles = readdirSync(configDir)
+  .filter((f) => f.endsWith(".json"))
+  .sort();
+const expectedJsonConfigs = [
+  "antigravity.json",
+  "cherry-studio.json",
+  "claude-code.json",
+  "claude-desktop.json",
+  "cline.json",
+  "cursor.json",
+  "dosclaw.json",
+  "gemini-cli.json",
+  "jetbrains.json",
+  "vscode.json",
+  "windsurf.json",
+  "zed.json",
+];
 assert(
-  configFiles.length >= 7,
-  `Expected at least 7 JSON MCP client configs, found ${configFiles.length}`
+  JSON.stringify(configFiles) === JSON.stringify(expectedJsonConfigs),
+  `Expected exact 12 JSON MCP client configs (${expectedJsonConfigs.join(", ")}), found ${configFiles.join(", ")}`
 );
+const parsedConfigs = {};
 for (const file of configFiles) {
   const rel = join("mcp/configs", file);
   const raw = readFileSync(join(ROOT, rel), "utf8");
-  JSON.parse(raw);
+  parsedConfigs[file] = JSON.parse(raw);
   assert(
     raw.includes("https://api.dos.ai/mcp/law"),
     `${rel} must target https://api.dos.ai/mcp/law`
@@ -607,6 +624,34 @@ for (const file of configFiles) {
     `${rel} appears to contain a real dos_sk_ API key`
   );
 }
+assert(
+  parsedConfigs["windsurf.json"]?.mcpServers?.["dos-law"]?.serverUrl ===
+    "https://api.dos.ai/mcp/law",
+  "mcp/configs/windsurf.json must define mcpServers['dos-law'].serverUrl"
+);
+assert(
+  parsedConfigs["zed.json"]?.context_servers?.["dos-law"]?.url ===
+    "https://api.dos.ai/mcp/law",
+  "mcp/configs/zed.json must define context_servers['dos-law'].url"
+);
+assert(
+  parsedConfigs["cline.json"]?.mcpServers?.["dos-law"]?.type === "streamableHttp" &&
+    parsedConfigs["cline.json"]?.mcpServers?.["dos-law"]?.url ===
+      "https://api.dos.ai/mcp/law",
+  "mcp/configs/cline.json must define mcpServers['dos-law'] with type: 'streamableHttp' and url"
+);
+assert(
+  parsedConfigs["jetbrains.json"]?.mcpServers?.["dos-law"]?.url ===
+    "https://api.dos.ai/mcp/law",
+  "mcp/configs/jetbrains.json must define mcpServers['dos-law'].url"
+);
+assert(
+  parsedConfigs["cherry-studio.json"]?.mcpServers?.["dos-law"]?.type ===
+    "streamableHttp" &&
+    parsedConfigs["cherry-studio.json"]?.mcpServers?.["dos-law"]?.url ===
+      "https://api.dos.ai/mcp/law",
+  "mcp/configs/cherry-studio.json must define mcpServers['dos-law'] with type: 'streamableHttp' and url"
+);
 const codexToml = readFileSync(join(ROOT, "mcp/configs/codex-cli.toml"), "utf8");
 assert(
   codexToml.includes("https://api.dos.ai/mcp/law") &&
@@ -1233,5 +1278,5 @@ if (errors.length > 0) {
 }
 
 console.log(
-  "All canonical specs, benchmark schema, 11-tool MCP manifest, configs, OpenAPI v1, and Closed-Core boundary checks PASSED."
+  "All canonical specs, benchmark schema, 11-tool MCP manifest, 13 MCP client configs, OpenAPI v1, and Closed-Core boundary checks PASSED."
 );

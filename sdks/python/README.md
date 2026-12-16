@@ -103,7 +103,7 @@ asyncio.run(main())
 dos-law-check doctor --check-portal --json
 
 # Print or non-destructively write/merge a local MCP client config (never embeds a real API key)
-# Clients: claude-desktop, claude-code, gemini-cli, codex-cli, vscode, cursor, antigravity, dosclaw
+# Clients: claude-desktop, claude-code, gemini-cli, codex-cli, vscode, cursor, antigravity, dosclaw, windsurf, zed, cline, jetbrains, cherry-studio
 dos-law-check init claude-code
 dos-law-check init gemini-cli --write ~/.gemini/settings.json --force
 
