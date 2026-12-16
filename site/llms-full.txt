@@ -1,0 +1,1813 @@
+# DOS/Luat — Complete Developer & AI Agent Reference (llms-full.txt)
+
+> Version: 0.4.0 | License: Apache-2.0 | OpenAPI: 3.1.0 | MCP: 2025-03-26 | REST Base: https://api.dos.ai/v1/law | MCP Endpoint: https://api.dos.ai/mcp/law
+
+## 1. Platform Overview & Architecture Boundary
+
+- **Human Portal:** https://luat.app (Beta: https://beta.luat.app)
+- **Developer API & MCP Portal:** https://luat.app/api-mcp (Provision unified `dos_sk_...` keys at https://app.dos.ai)
+- **Production REST API v1:** `https://api.dos.ai/v1/law` (Beta: `https://beta-api.dos.ai/v1/law`, Live OpenAPI: `https://api.dos.ai/v1/law/openapi.json`)
+- **Production Streamable HTTP MCP:** `https://api.dos.ai/mcp/law` (Beta: `https://beta-api.dos.ai/mcp/law`, Protocol: `2025-03-26`)
+- **Closed Core + Open Ecosystem:** `DOS/Luat` (`Apache-2.0`) contains public SDKs, specs, MCP configs, Agent Skills, workflows, examples, and portal docs. All Gold legal corpora, graph engines, and gateways operate privately in `DOS/DOS.AI`.
+- **Tenant Security Invariant:** `tenant_org_id` is bound strictly server-side from the authenticated `dos_sk_...` key or DOS.Me OAuth 2.1 token — never pass `tenant_org_id` in client payloads.
+
+## 2. Official SDKs & CLI Quickstart
+
+### TypeScript (`@dos.ai/law` on npm)
+
+```bash
+npm install @dos.ai/law
+```
+
+```ts
+import { DosLawClient, DosLawMcpClient } from "@dos.ai/law";
+
+const client = new DosLawClient({ apiKey: process.env.DOS_API_KEY! });
+const pack = await client.searchLaws({
+  query: "hóa đơn điện tử khởi tạo từ máy tính tiền",
+  as_of_date: "2026-01-01",
+  limit: 5,
+});
+```
+
+### Python (`dos-law` on PyPI, import `dos_law`)
+
+```bash
+pip install dos-law
+```
+
+```python
+import os
+from dos_law import DosLawClient
+
+client = DosLawClient(api_key=os.environ["DOS_API_KEY"])
+pack = client.search_laws(query="hóa đơn điện tử khởi tạo từ máy tính tiền", as_of_date="2026-01-01", limit=5)
+```
+
+### Go (`github.com/DOS/Luat/sdks/go`, package `doslaw`)
+
+```bash
+go get github.com/DOS/Luat/sdks/go
+```
+
+```go
+client, err := doslaw.NewClient(os.Getenv("DOS_API_KEY"))
+pack, err := client.SearchLaws(ctx, &doslaw.SearchLawsRequest{
+	Query:    "hóa đơn điện tử khởi tạo từ máy tính tiền",
+	AsOfDate: "2026-01-01",
+	Limit:    5,
+})
+```
+
+### CLI Diagnostics (`dos-law-check`)
+
+```bash
+npx --package @dos.ai/law dos-law-check doctor
+npx --package @dos.ai/law dos-law-check init cursor --write .cursor/mcp.json
+npx --package @dos.ai/law dos-law-check uri-check "vn/nd/2020/123-nd-cp/art-10/cl-2"
+```
+
+## 3. Canonical ELI/AKN URI Grammar & Webhook Signing
+
+- **Grammar:** `vn/{doc_type}/{year}/{normalized_number}[/part-...][/ch-...][/sec-...][/art-...][/cl-...][/pt-...][/app-...]`
+- **15 Canonical `doc_type` codes:** `hp`, `bl`, `luat`, `nq`, `pl`, `l`, `nd`, `qd`, `tt`, `ttlt`, `ct`, `vbhn`, `cv`, `tb`, `khac`
+- **Strictly increasing depth order:** `part`/`app` (1) < `ch` (2) < `sec` (3) < `art` (4) < `cl` (5) < `pt` (6). Never use `#` fragments.
+- **Webhook HMAC-SHA256 Signing:** `X-DOS-Legal-Signature: v1=<hex(HMAC-SHA256(secret, "<timestamp>.<raw_body>"))>` with `X-DOS-Legal-Timestamp` (±300s replay window) and `X-DOS-Legal-Delivery-Id` (UUID).
+
+## 4. MCP Registry, Local Configs, Agent Skills & Workflows
+
+- **Official MCP Registry (`server.json`):** `ai.dos/law` v0.4.0 -> `https://api.dos.ai/mcp/law` & npm `@dos.ai/law` stdio proxy (`dos-law-check mcp-proxy`)
+- **8 Local CLI/IDE Configs (`mcp/configs/`):** `claude-desktop.json` (Claude Desktop), `claude-code.json` (Claude Code), `gemini-cli.json` (Gemini CLI), `codex-cli.toml` (OpenAI Codex CLI), `vscode.json` (VS Code Copilot), `cursor.json` (Cursor), `antigravity.json` (Antigravity), `dosclaw.json` (OpenClaw / DOSClaw)
+- **Agent Skills (`npx skills add DOS/Luat`):**
+  - `vn-citation-verify` (`skills/vn-citation-verify/SKILL.md`): Enforce strict anti-hallucination verification for Vietnamese legal citations using DOS Legal Core MCP tools (`verify_citation`, `check_effectiveness`) and Canonical URI checks before outputting any Vietnamese law citation. Use before finalizing any legal answer, contract review, memo, or compliance analysis that cites a Vietnamese statute, decree, circular, or article.
+  - `vn-compliance-check` (`skills/vn-compliance-check/SKILL.md`): Run Vietnamese enterprise compliance obligation checks, Legal Wiki discovery, regulatory change monitoring, and HMAC-SHA256 Legal Watch webhook subscriptions via DOS Legal Core MCP tools (`check_obligations`, `get_wiki_topic`, `get_recent_changes`, `subscribe_changes`). Use for tax filing deadlines, statutory thresholds, regulatory updates, or Legal Watch webhook setup.
+  - `vn-law-research` (`skills/vn-law-research/SKILL.md`): Perform bitemporal Vietnamese legal research using DOS Legal Core MCP tools (`search_laws`, `get_law_as_of`, `get_article`, `compare_versions`, `get_related_laws`) with strict point-in-time `as_of_date`, jurisdiction (`scope`/`province`), and Canonical URI rules. Use whenever researching Vietnamese laws, decrees, circulars, provincial regulations, consolidated legal text, or legislative amendment history.
+- **No-Code Workflows (`workflows/`):**
+  - `workflows/n8n/law-search-and-verify.workflow.json`
+  - `workflows/n8n/legal-watch-webhook-alert.workflow.json`
+  - `workflows/dify/dos-law-openapi-tool.yaml` & `workflows/dify/vn-legal-assistant.dsl.yml`
+- **Starter Examples (`examples/`):** `examples/typescript/`, `examples/python/`, `examples/google-sheets/Code.gs`, `examples/telegram-law-bot/`
+
+## 5. Standard Error Codes (13 `LawErrorCode` Values)
+
+- `INVALID_URI`: Canonical ELI/AKN URI syntax is invalid.
+- `INVALID_DATE_RANGE`: Provided YYYY-MM-DD date or date range is invalid.
+- `NOT_FOUND`: Requested document, node URI, or resource was not found.
+- `INSUFFICIENT_EVIDENCE`: Insufficient grounded evidence — the engine intentionally abstains.
+- `EXECUTION_GATE_BLOCKED`: Blocked by execution safety gate requiring verified Gold rules.
+- `UNAUTHORIZED`: Missing or invalid dos_sk_... API key or DOS.Me SSO JWT.
+- `FORBIDDEN_REVIEWER_ROLE`: Read-only organization viewer role cannot invoke mutating endpoints.
+- `SSRF_BLOCKED`: Webhook URL rejected by SSRF egress protection (public HTTPS required).
+- `WEBHOOK_REPLAY_EXPIRED`: Webhook timestamp is outside the ±5-minute (300s) replay window.
+- `WEBHOOK_SIGNATURE_INVALID`: HMAC-SHA256 signature does not match <timestamp>.<raw_body>.
+- `RATE_LIMITED`: Rate limit or Free-tier daily quota exceeded; inspect Retry-After.
+- `AI_DISABLED`: AI assistant or AI generation is disabled for this tenant or environment (HTTP 503).
+- `INTERNAL_ERROR`: Transient internal error; include X-Request-Id when reporting.
+
+## 6. MCP Tools Reference (11 Tools — `MCP 2025-03-26`)
+
+### 1. `search_laws` (FREE)
+
+Hybrid Vietnamese legal search (exact + FTS + vector + graph rerank) filtered by temporal validity.
+
+| Parameter | Location | Type | Required | Description & Constraints |
+|---|---|---|---|---|
+| `query` | `json` | `string` | required | Natural language legal query or document/article citation. · len: 1..1000 |
+| `domains` | `json` | `string[]` | optional | Optional legal domain slugs (e.g., ['tax', 'e-invoices', 'labor']). · items: 0..20 |
+| `as_of_date` | `json` | `string (date)` | optional | Point-in-time legal date (YYYY-MM-DD). |
+| `min_tier` | `json` | `enum(bronze \| silver \| gold)` | optional | Minimum data quality medallion tier. |
+| `doc_type` | `json` | `enum(hp \| bl \| luat \| nq \| pl \| l \| nd \| qd \| tt \| ttlt \| ct \| vbhn \| cv \| tb \| khac \| hien_phap \| bo_luat \| nghi_quyet \| phap_lenh \| lenh \| nghi_dinh \| quyet_dinh \| thong_tu \| thong_tu_lien_tich \| chi_thi \| van_ban_hop_nhat \| cong_van \| thong_bao)` | optional | Optional document type filter (15 canonical LegalDocType codes or 13 snake_case Vietnamese aliases). |
+| `status` | `json` | `enum(effective \| amended \| expired \| not_yet_effective)` | optional | Optional effectiveness status filter at as_of_date ('effective', 'amended', 'expired', or 'not_yet_effective'). |
+| `issuer` | `json` | `string` | optional | Optional issuing authority filter (trimmed, 1..120 chars; e.g., 'Quốc hội', 'Chính phủ', 'Bộ Tài chính'). · len: 1..120 |
+| `year` | `json` | `integer` | optional | Optional promulgation year filter (integer 1945..2100). · range: 1945..2100 |
+| `search_in` | `json` | `enum(all \| number \| title \| content)` | optional | Optional search target scope ('all', 'number', 'title', or 'content'). |
+| `scope` | `json` | `enum(central \| provincial \| all)` | optional | Optional territorial jurisdiction scope filter ('central', 'provincial', or 'all'). Cannot be combined with province when scope='central'. |
+| `province` | `json` | `string` | optional | Optional Vietnamese province/municipality slug (64 canonical slugs) or province name/alias resolved server-side. Cannot be combined with scope='central'. · len: 1..120 |
+| `limit` | `json` | `integer` | optional | range: 1..50 · default: 10 |
+- Key output fields: `evidence-pack.schema.json`
+
+```jsonc
+// POST https://api.dos.ai/mcp/law
+// Authorization: Bearer ${DOS_API_KEY}
+// Content-Type: application/json
+// Accept: application/json, text/event-stream
+// MCP-Protocol-Version: 2025-03-26
+{
+  "jsonrpc": "2.0",
+  "id": 1,
+  "method": "tools/call",
+  "params": {
+    "name": "search_laws",
+    "arguments": {
+      "query": "hóa đơn điện tử khởi tạo từ máy tính tiền",
+      "domains": [
+        "tax",
+        "e-invoices"
+      ],
+      "as_of_date": "2026-01-01",
+      "min_tier": "silver",
+      "limit": 5
+    }
+  }
+}
+```
+
+```go
+package main
+
+import (
+	"context"
+	"fmt"
+	"log"
+	"os"
+
+	doslaw "github.com/DOS/Luat/sdks/go"
+)
+
+func main() {
+	ctx := context.Background()
+	mcp, err := doslaw.NewMCPClient(os.Getenv("DOS_API_KEY"))
+	if err != nil {
+		log.Fatal(err)
+	}
+	if _, err := mcp.Initialize(ctx); err != nil {
+		log.Fatal(err)
+	}
+	res, err := mcp.SearchLaws(ctx, &doslaw.SearchLawsRequest{
+		Query:    "hóa đơn điện tử khởi tạo từ máy tính tiền",
+		Domains:  []string{"tax", "e-invoices"},
+		AsOfDate: "2026-01-01",
+		MinTier:  doslaw.QualityTierSilver,
+		Limit:    5,
+	})
+	if err != nil {
+		log.Fatal(err)
+	}
+	fmt.Println(res.IsError, res.StructuredContent)
+}
+```
+
+### 2. `get_article` (FREE)
+
+Fetch an exact legal clause/article by canonical ELI/AKN URI with hierarchy breadcrumbs and active amendments.
+
+| Parameter | Location | Type | Required | Description & Constraints |
+|---|---|---|---|---|
+| `node_uri` | `json` | `string` | required | Canonical ELI/AKN URI (e.g., 'vn/nd/2020/123-nd-cp/art-10/cl-2'). · len: 8..256 |
+| `as_of_date` | `json` | `string (date)` | optional | — |
+- Key output fields: `breadcrumbs`, `evidence_pack`
+
+```jsonc
+// POST https://api.dos.ai/mcp/law
+// Authorization: Bearer ${DOS_API_KEY}
+// Content-Type: application/json
+// Accept: application/json, text/event-stream
+// MCP-Protocol-Version: 2025-03-26
+{
+  "jsonrpc": "2.0",
+  "id": 1,
+  "method": "tools/call",
+  "params": {
+    "name": "get_article",
+    "arguments": {
+      "node_uri": "vn/nd/2020/123-nd-cp/art-10/cl-2",
+      "as_of_date": "2025-12-31"
+    }
+  }
+}
+```
+
+```go
+package main
+
+import (
+	"context"
+	"fmt"
+	"log"
+	"os"
+
+	doslaw "github.com/DOS/Luat/sdks/go"
+)
+
+func main() {
+	ctx := context.Background()
+	mcp, err := doslaw.NewMCPClient(os.Getenv("DOS_API_KEY"))
+	if err != nil {
+		log.Fatal(err)
+	}
+	if _, err := mcp.Initialize(ctx); err != nil {
+		log.Fatal(err)
+	}
+	res, err := mcp.GetArticle(ctx, &doslaw.GetArticleRequest{
+		NodeURI:  "vn/nd/2020/123-nd-cp/art-10/cl-2",
+		AsOfDate: "2025-12-31",
+	})
+	if err != nil {
+		log.Fatal(err)
+	}
+	fmt.Println(res.IsError, res.StructuredContent)
+}
+```
+
+### 3. `get_law_as_of` (FREE)
+
+Reconstruct a point-in-time consolidated view of a legal document, explicitly marked synthesized vs official_consolidated.
+
+| Parameter | Location | Type | Required | Description & Constraints |
+|---|---|---|---|---|
+| `doc_uri` | `json` | `string` | required | len: 8..256 |
+| `as_of_date` | `json` | `string (date)` | required | — |
+| `locale` | `json` | `enum(vi \| en)` | optional | Optional localization preference for rendered metadata and disclaimers ('vi' or 'en'). |
+- Key output fields: `doc_uri`, `as_of_date`, `consolidation_type`, `official_source_disclaimer`, `evidence_pack`
+
+```jsonc
+// POST https://api.dos.ai/mcp/law
+// Authorization: Bearer ${DOS_API_KEY}
+// Content-Type: application/json
+// Accept: application/json, text/event-stream
+// MCP-Protocol-Version: 2025-03-26
+{
+  "jsonrpc": "2.0",
+  "id": 1,
+  "method": "tools/call",
+  "params": {
+    "name": "get_law_as_of",
+    "arguments": {
+      "doc_uri": "vn/nd/2020/123-nd-cp",
+      "as_of_date": "2025-12-31"
+    }
+  }
+}
+```
+
+```go
+package main
+
+import (
+	"context"
+	"fmt"
+	"log"
+	"os"
+
+	doslaw "github.com/DOS/Luat/sdks/go"
+)
+
+func main() {
+	ctx := context.Background()
+	mcp, err := doslaw.NewMCPClient(os.Getenv("DOS_API_KEY"))
+	if err != nil {
+		log.Fatal(err)
+	}
+	if _, err := mcp.Initialize(ctx); err != nil {
+		log.Fatal(err)
+	}
+	res, err := mcp.GetLawAsOf(ctx, &doslaw.GetLawAsOfRequest{
+		DocURI:   "vn/nd/2020/123-nd-cp",
+		AsOfDate: "2025-12-31",
+	})
+	if err != nil {
+		log.Fatal(err)
+	}
+	fmt.Println(res.IsError, res.StructuredContent)
+}
+```
+
+### 4. `check_effectiveness` (FREE)
+
+Deterministic point-in-time effectiveness and amendment/repeal validity check for a document or node URI.
+
+| Parameter | Location | Type | Required | Description & Constraints |
+|---|---|---|---|---|
+| `doc_uri_or_node_uri` | `json` | `string` | required | len: 8..256 |
+| `as_of_date` | `json` | `string (date)` | required | — |
+- Key output fields: `uri`, `as_of_date`, `effectiveness_status`, `valid_range`, `modifying_edges`, `warnings`
+
+```jsonc
+// POST https://api.dos.ai/mcp/law
+// Authorization: Bearer ${DOS_API_KEY}
+// Content-Type: application/json
+// Accept: application/json, text/event-stream
+// MCP-Protocol-Version: 2025-03-26
+{
+  "jsonrpc": "2.0",
+  "id": 1,
+  "method": "tools/call",
+  "params": {
+    "name": "check_effectiveness",
+    "arguments": {
+      "doc_uri_or_node_uri": "vn/nd/2020/123-nd-cp/art-10/cl-2",
+      "as_of_date": "2025-12-31"
+    }
+  }
+}
+```
+
+```go
+package main
+
+import (
+	"context"
+	"fmt"
+	"log"
+	"os"
+
+	doslaw "github.com/DOS/Luat/sdks/go"
+)
+
+func main() {
+	ctx := context.Background()
+	mcp, err := doslaw.NewMCPClient(os.Getenv("DOS_API_KEY"))
+	if err != nil {
+		log.Fatal(err)
+	}
+	if _, err := mcp.Initialize(ctx); err != nil {
+		log.Fatal(err)
+	}
+	res, err := mcp.CheckEffectiveness(ctx, &doslaw.CheckEffectivenessRequest{
+		DocURIOrNodeURI: "vn/nd/2020/123-nd-cp/art-10/cl-2",
+		AsOfDate:        "2025-12-31",
+	})
+	if err != nil {
+		log.Fatal(err)
+	}
+	fmt.Println(res.IsError, res.StructuredContent)
+}
+```
+
+### 5. `compare_versions` (FREE)
+
+Structured clause-level diff between two legal dates for a canonical node URI.
+
+| Parameter | Location | Type | Required | Description & Constraints |
+|---|---|---|---|---|
+| `node_uri` | `json` | `string` | required | len: 8..256 |
+| `date_a` | `json` | `string (date)` | required | — |
+| `date_b` | `json` | `string (date)` | required | — |
+- Key output fields: `node_uri`, `date_a`, `date_b`, `version_a_id`, `version_b_id`, `changed`, `diff_hunks`
+
+```jsonc
+// POST https://api.dos.ai/mcp/law
+// Authorization: Bearer ${DOS_API_KEY}
+// Content-Type: application/json
+// Accept: application/json, text/event-stream
+// MCP-Protocol-Version: 2025-03-26
+{
+  "jsonrpc": "2.0",
+  "id": 1,
+  "method": "tools/call",
+  "params": {
+    "name": "compare_versions",
+    "arguments": {
+      "node_uri": "vn/nd/2020/123-nd-cp/art-10/cl-2",
+      "date_a": "2022-07-01",
+      "date_b": "2026-01-01"
+    }
+  }
+}
+```
+
+```go
+package main
+
+import (
+	"context"
+	"fmt"
+	"log"
+	"os"
+
+	doslaw "github.com/DOS/Luat/sdks/go"
+)
+
+func main() {
+	ctx := context.Background()
+	mcp, err := doslaw.NewMCPClient(os.Getenv("DOS_API_KEY"))
+	if err != nil {
+		log.Fatal(err)
+	}
+	if _, err := mcp.Initialize(ctx); err != nil {
+		log.Fatal(err)
+	}
+	res, err := mcp.CompareVersions(ctx, &doslaw.CompareVersionsRequest{
+		NodeURI: "vn/nd/2020/123-nd-cp/art-10/cl-2",
+		DateA:   "2022-07-01",
+		DateB:   "2026-01-01",
+	})
+	if err != nil {
+		log.Fatal(err)
+	}
+	fmt.Println(res.IsError, res.StructuredContent)
+}
+```
+
+### 6. `get_related_laws` (FREE)
+
+Recursive PostgreSQL temporal knowledge graph traversal (amends, guides, repeals, exceptions).
+
+| Parameter | Location | Type | Required | Description & Constraints |
+|---|---|---|---|---|
+| `doc_uri` | `json` | `string` | required | len: 8..256 |
+| `relation_types` | `json` | `enum(amends \| replaces \| repeals \| partially_repeals \| guides \| implements \| cites \| exception_to \| suspends)[]` | optional | items: 0..9 |
+| `depth` | `json` | `integer` | optional | range: 1..3 · default: 1 |
+- Key output fields: `root_doc_uri`, `depth`, `edges`
+
+```jsonc
+// POST https://api.dos.ai/mcp/law
+// Authorization: Bearer ${DOS_API_KEY}
+// Content-Type: application/json
+// Accept: application/json, text/event-stream
+// MCP-Protocol-Version: 2025-03-26
+{
+  "jsonrpc": "2.0",
+  "id": 1,
+  "method": "tools/call",
+  "params": {
+    "name": "get_related_laws",
+    "arguments": {
+      "doc_uri": "vn/nd/2020/123-nd-cp",
+      "relation_types": [
+        "amends",
+        "guides",
+        "implements"
+      ],
+      "depth": 2
+    }
+  }
+}
+```
+
+```go
+package main
+
+import (
+	"context"
+	"fmt"
+	"log"
+	"os"
+
+	doslaw "github.com/DOS/Luat/sdks/go"
+)
+
+func main() {
+	ctx := context.Background()
+	mcp, err := doslaw.NewMCPClient(os.Getenv("DOS_API_KEY"))
+	if err != nil {
+		log.Fatal(err)
+	}
+	if _, err := mcp.Initialize(ctx); err != nil {
+		log.Fatal(err)
+	}
+	res, err := mcp.GetRelatedLaws(ctx, &doslaw.GetRelatedLawsRequest{
+		DocURI:        "vn/nd/2020/123-nd-cp",
+		RelationTypes: []doslaw.CoreRelationType{doslaw.CoreRelationAmends, doslaw.CoreRelationGuides, doslaw.CoreRelationImplements},
+		Depth:         2,
+	})
+	if err != nil {
+		log.Fatal(err)
+	}
+	fmt.Println(res.IsError, res.StructuredContent)
+}
+```
+
+### 7. `get_recent_changes` (FREE)
+
+List newly published, amended, repealed, or soon-to-take-effect legal provisions.
+
+| Parameter | Location | Type | Required | Description & Constraints |
+|---|---|---|---|---|
+| `since_date` | `json` | `string (date)` | required | — |
+| `domains` | `json` | `string[]` | optional | items: 0..20 |
+| `impact_level` | `json` | `enum(low \| medium \| high \| critical)` | optional | — |
+- Key output fields: `since_date`, `changes`
+
+```jsonc
+// POST https://api.dos.ai/mcp/law
+// Authorization: Bearer ${DOS_API_KEY}
+// Content-Type: application/json
+// Accept: application/json, text/event-stream
+// MCP-Protocol-Version: 2025-03-26
+{
+  "jsonrpc": "2.0",
+  "id": 1,
+  "method": "tools/call",
+  "params": {
+    "name": "get_recent_changes",
+    "arguments": {
+      "since_date": "2026-01-01",
+      "domains": [
+        "tax",
+        "e-invoices"
+      ],
+      "impact_level": "high"
+    }
+  }
+}
+```
+
+```go
+package main
+
+import (
+	"context"
+	"fmt"
+	"log"
+	"os"
+
+	doslaw "github.com/DOS/Luat/sdks/go"
+)
+
+func main() {
+	ctx := context.Background()
+	mcp, err := doslaw.NewMCPClient(os.Getenv("DOS_API_KEY"))
+	if err != nil {
+		log.Fatal(err)
+	}
+	if _, err := mcp.Initialize(ctx); err != nil {
+		log.Fatal(err)
+	}
+	res, err := mcp.GetRecentChanges(ctx, &doslaw.GetRecentChangesRequest{
+		SinceDate:   "2026-01-01",
+		Domains:     []string{"tax", "e-invoices"},
+		ImpactLevel: doslaw.ImpactLevelHigh,
+	})
+	if err != nil {
+		log.Fatal(err)
+	}
+	fmt.Println(res.IsError, res.StructuredContent)
+}
+```
+
+### 8. `get_wiki_topic` (FREE)
+
+Fetch a derived Legal Wiki synthesis with grounded immutable version_id citations.
+
+| Parameter | Location | Type | Required | Description & Constraints |
+|---|---|---|---|---|
+| `slug_or_query` | `json` | `string` | required | len: 1..500 |
+| `include_stale` | `json` | `boolean` | optional | default: false |
+- Key output fields: `page_id`, `slug`, `category`, `title`, `summary_md`, `as_of_date`, `verification_status`, `staleness_reason`, `source_version_ids`
+
+```jsonc
+// POST https://api.dos.ai/mcp/law
+// Authorization: Bearer ${DOS_API_KEY}
+// Content-Type: application/json
+// Accept: application/json, text/event-stream
+// MCP-Protocol-Version: 2025-03-26
+{
+  "jsonrpc": "2.0",
+  "id": 1,
+  "method": "tools/call",
+  "params": {
+    "name": "get_wiki_topic",
+    "arguments": {
+      "slug_or_query": "hoa-don-dien-tu-may-tinh-tien",
+      "include_stale": false
+    }
+  }
+}
+```
+
+```go
+package main
+
+import (
+	"context"
+	"fmt"
+	"log"
+	"os"
+
+	doslaw "github.com/DOS/Luat/sdks/go"
+)
+
+func main() {
+	ctx := context.Background()
+	mcp, err := doslaw.NewMCPClient(os.Getenv("DOS_API_KEY"))
+	if err != nil {
+		log.Fatal(err)
+	}
+	if _, err := mcp.Initialize(ctx); err != nil {
+		log.Fatal(err)
+	}
+	res, err := mcp.GetWikiTopic(ctx, &doslaw.GetWikiTopicRequest{
+		SlugOrQuery:  "hoa-don-dien-tu-may-tinh-tien",
+		IncludeStale: false,
+	})
+	if err != nil {
+		log.Fatal(err)
+	}
+	fmt.Println(res.IsError, res.StructuredContent)
+}
+```
+
+### 9. `verify_citation` (FREE)
+
+Anti-hallucination citation verifier checking existence, point-in-time effectiveness, and claim support.
+
+| Parameter | Location | Type | Required | Description & Constraints |
+|---|---|---|---|---|
+| `claim_text` | `json` | `string` | required | len: 1..4000 |
+| `cited_doc_number` | `json` | `string` | required | len: 1..128 |
+| `cited_article` | `json` | `string` | optional | len: 1..128 |
+| `as_of_date` | `json` | `string (date)` | optional | — |
+- Key output fields: `verdict`, `citation_exists`, `effective_on_date`, `evidence_pack`
+
+```jsonc
+// POST https://api.dos.ai/mcp/law
+// Authorization: Bearer ${DOS_API_KEY}
+// Content-Type: application/json
+// Accept: application/json, text/event-stream
+// MCP-Protocol-Version: 2025-03-26
+{
+  "jsonrpc": "2.0",
+  "id": 1,
+  "method": "tools/call",
+  "params": {
+    "name": "verify_citation",
+    "arguments": {
+      "claim_text": "Hộ kinh doanh nộp thuế theo phương pháp kê khai sử dụng hóa đơn điện tử có mã của cơ quan thuế.",
+      "cited_doc_number": "123/2020/NĐ-CP",
+      "cited_article": "Điều 10",
+      "as_of_date": "2026-01-01"
+    }
+  }
+}
+```
+
+```go
+package main
+
+import (
+	"context"
+	"fmt"
+	"log"
+	"os"
+
+	doslaw "github.com/DOS/Luat/sdks/go"
+)
+
+func main() {
+	ctx := context.Background()
+	mcp, err := doslaw.NewMCPClient(os.Getenv("DOS_API_KEY"))
+	if err != nil {
+		log.Fatal(err)
+	}
+	if _, err := mcp.Initialize(ctx); err != nil {
+		log.Fatal(err)
+	}
+	res, err := mcp.VerifyCitation(ctx, &doslaw.VerifyCitationRequest{
+		ClaimText:      "Hộ kinh doanh nộp thuế theo phương pháp kê khai sử dụng hóa đơn điện tử có mã của cơ quan thuế.",
+		CitedDocNumber: "123/2020/NĐ-CP",
+		CitedArticle:   "Điều 10",
+		AsOfDate:       "2026-01-01",
+	})
+	if err != nil {
+		log.Fatal(err)
+	}
+	fmt.Println(res.IsError, res.StructuredContent)
+}
+```
+
+### 10. `check_obligations` (PAID)
+
+Query human_approved deterministic Compliance Rules for filing deadlines, tax thresholds, and statutory obligations.
+
+| Parameter | Location | Type | Required | Description & Constraints |
+|---|---|---|---|---|
+| `entity_profile` | `json` | `object` | required | — |
+| `period_ym` | `json` | `string` | required | pattern: ^[0-9]{4}-(0[1-9]\|1[0-2])$ |
+- Key output fields: `period_ym`, `obligations`, `warnings`
+
+```jsonc
+// POST https://api.dos.ai/mcp/law
+// Authorization: Bearer ${DOS_API_KEY}
+// Content-Type: application/json
+// Accept: application/json, text/event-stream
+// MCP-Protocol-Version: 2025-03-26
+{
+  "jsonrpc": "2.0",
+  "id": 1,
+  "method": "tools/call",
+  "params": {
+    "name": "check_obligations",
+    "arguments": {
+      "entity_profile": {
+        "entity_type": "sme",
+        "annual_revenue_vnd": 15000000000,
+        "tax_method": "deduction"
+      },
+      "period_ym": "2026-07"
+    }
+  }
+}
+```
+
+```go
+package main
+
+import (
+	"context"
+	"fmt"
+	"log"
+	"os"
+
+	doslaw "github.com/DOS/Luat/sdks/go"
+)
+
+func main() {
+	ctx := context.Background()
+	mcp, err := doslaw.NewMCPClient(os.Getenv("DOS_API_KEY"))
+	if err != nil {
+		log.Fatal(err)
+	}
+	if _, err := mcp.Initialize(ctx); err != nil {
+		log.Fatal(err)
+	}
+	revenue := 15000000000.0
+	res, err := mcp.CheckObligations(ctx, &doslaw.CheckObligationsRequest{
+		EntityProfile: &doslaw.EntityProfile{
+			EntityType:       doslaw.EntityTypeSME,
+			AnnualRevenueVND: &revenue,
+			TaxMethod:        doslaw.TaxMethodDeduction,
+		},
+		PeriodYM: "2026-07",
+	})
+	if err != nil {
+		log.Fatal(err)
+	}
+	fmt.Println(res.IsError, res.StructuredContent)
+}
+```
+
+### 11. `subscribe_changes` (PAID, MUTATING)
+
+Register Legal Watch webhook notifications for the server-verified authenticated tenant (tenant_org_id is strictly server-bound; webhook_url enforces HTTPS-only + SSRF blocking).
+
+| Parameter | Location | Type | Required | Description & Constraints |
+|---|---|---|---|---|
+| `domains` | `json` | `string[]` | required | items: 1..20 |
+| `doc_uris` | `json` | `string[]` | optional | items: 0..100 |
+| `entity_profile_id` | `json` | `string (uuid)` | optional | — |
+| `webhook_url` | `json` | `string (uri)` | required | pattern: ^https:// |
+- Key output fields: `subscription_id`, `domains`, `doc_uris`, `entity_profile_id`, `webhook_url_host`, `signing_secret_once`, `created_at`
+
+```jsonc
+// POST https://api.dos.ai/mcp/law
+// Authorization: Bearer ${DOS_API_KEY}
+// Content-Type: application/json
+// Accept: application/json, text/event-stream
+// MCP-Protocol-Version: 2025-03-26
+{
+  "jsonrpc": "2.0",
+  "id": 1,
+  "method": "tools/call",
+  "params": {
+    "name": "subscribe_changes",
+    "arguments": {
+      "domains": [
+        "tax",
+        "e-invoices"
+      ],
+      "doc_uris": [
+        "vn/nd/2020/123-nd-cp"
+      ],
+      "webhook_url": "https://api.example.vn/webhooks/dos-law"
+    }
+  }
+}
+```
+
+```go
+package main
+
+import (
+	"context"
+	"fmt"
+	"log"
+	"os"
+
+	doslaw "github.com/DOS/Luat/sdks/go"
+)
+
+func main() {
+	ctx := context.Background()
+	mcp, err := doslaw.NewMCPClient(os.Getenv("DOS_API_KEY"))
+	if err != nil {
+		log.Fatal(err)
+	}
+	if _, err := mcp.Initialize(ctx); err != nil {
+		log.Fatal(err)
+	}
+	res, err := mcp.SubscribeChanges(ctx, &doslaw.SubscribeChangesRequest{
+		Domains:    []string{"tax", "e-invoices"},
+		DocURIs:    []string{"vn/nd/2020/123-nd-cp"},
+		WebhookURL: "https://api.example.vn/webhooks/dos-law",
+	})
+	if err != nil {
+		log.Fatal(err)
+	}
+	fmt.Println(res.IsError, res.StructuredContent)
+}
+```
+
+## 7. REST API v1 Reference (19 Operations across 17 Paths)
+
+### `POST /v1/law/search` (`searchLaws`, FREE)
+
+Hybrid search (exact + FTS + vector + graph rerank) filtered by point-in-time validity (as_of_date), domains, min_tier, document type (doc_type), effectiveness status (status), issuing authority (issuer), promulgation year (year), target field scope (search_in), jurisdiction scope (scope), and province (cannot combine scope=central with province).
+
+| Parameter | Location | Type | Required | Description & Constraints |
+|---|---|---|---|---|
+| `query` | `json` | `string` | required | len: 1..1000 |
+| `domains` | `json` | `string[]` | optional | items: 0..20 |
+| `as_of_date` | `json` | `string (date)` | optional | — |
+| `min_tier` | `json` | `enum(bronze \| silver \| gold)` | optional | — |
+| `doc_type` | `json` | `CatalogDocTypeInput` | optional | Optional document type filter (15 canonical LegalDocType codes or 13 snake_case Vietnamese aliases). |
+| `status` | `json` | `EffectivenessStatus` | optional | Optional effectiveness status filter at as_of_date (effective, amended, expired, or not_yet_effective). |
+| `issuer` | `json` | `string` | optional | Optional issuing authority filter (trimmed, 1..120 chars; e.g., Quốc hội, Chính phủ, Bộ Tài chính). · len: 1..120 |
+| `year` | `json` | `integer` | optional | Optional promulgation year filter (integer 1945..2100). · range: 1945..2100 |
+| `search_in` | `json` | `SearchInScope` | optional | Optional target search field scope (all, number, title, or content). |
+| `scope` | `json` | `JurisdictionScope` | optional | Optional jurisdiction scope filter (central, provincial, or all). Cannot combine scope=central with province (HTTP 400). |
+| `province` | `json` | `string` | optional | Optional Vietnamese province/municipality slug (64 canonical VietnamProvinceCode slugs) or Vietnamese province name/alias resolved server-side; cannot be combined with scope=central (HTTP 400). · len: 1..120 |
+| `limit` | `json` | `integer` | optional | range: 1..50 · default: 10 |
+- Responses: `200` (Canonical EvidencePack response), `400` (), `401` ()
+
+```bash
+curl -sS -X POST "https://api.dos.ai/v1/law/search" \
+  -H "Authorization: Bearer ${DOS_API_KEY}" \
+  -H "Content-Type: application/json" \
+  -d '{
+  "query": "hóa đơn điện tử khởi tạo từ máy tính tiền",
+  "domains": [
+    "tax",
+    "e-invoices"
+  ],
+  "as_of_date": "2026-01-01",
+  "min_tier": "silver",
+  "limit": 5
+}'
+```
+
+```go
+package main
+
+import (
+	"context"
+	"fmt"
+	"log"
+	"os"
+
+	doslaw "github.com/DOS/Luat/sdks/go"
+)
+
+func main() {
+	ctx := context.Background()
+	client, err := doslaw.NewClient(os.Getenv("DOS_API_KEY"))
+	if err != nil {
+		log.Fatal(err)
+	}
+	pack, err := client.SearchLaws(ctx, &doslaw.SearchLawsRequest{
+		Query:    "hóa đơn điện tử khởi tạo từ máy tính tiền",
+		Domains:  []string{"tax", "e-invoices"},
+		AsOfDate: "2026-01-01",
+		MinTier:  doslaw.QualityTierSilver,
+		Limit:    5,
+	})
+	if err != nil {
+		log.Fatal(err)
+	}
+	fmt.Println(pack.Confidence, len(pack.Evidence))
+}
+```
+
+### `GET /v1/law/article` (`getArticle`, FREE)
+
+Fetch exact clause/article by Canonical URI
+
+| Parameter | Location | Type | Required | Description & Constraints |
+|---|---|---|---|---|
+| `node_uri` | `query` | `string` | required | Canonical node URI (e.g., vn/nd/2020/123-nd-cp/art-10/cl-2) |
+| `as_of_date` | `query` | `string (date)` | optional | — |
+- Responses: `200` (Article snapshot with breadcrumbs and active amendments), `404` ()
+
+```bash
+curl -sS -X GET "https://api.dos.ai/v1/law/article?node_uri=vn%2Fnd%2F2020%2F123-nd-cp%2Fart-10%2Fcl-2&as_of_date=2025-12-31" \
+  -H "Authorization: Bearer ${DOS_API_KEY}"
+```
+
+```go
+package main
+
+import (
+	"context"
+	"fmt"
+	"log"
+	"os"
+
+	doslaw "github.com/DOS/Luat/sdks/go"
+)
+
+func main() {
+	ctx := context.Background()
+	client, err := doslaw.NewClient(os.Getenv("DOS_API_KEY"))
+	if err != nil {
+		log.Fatal(err)
+	}
+	res, err := client.GetArticle(ctx, &doslaw.GetArticleRequest{
+		NodeURI:  "vn/nd/2020/123-nd-cp/art-10/cl-2",
+		AsOfDate: "2025-12-31",
+	})
+	if err != nil {
+		log.Fatal(err)
+	}
+	fmt.Println(len(res.Breadcrumbs), res.EvidencePack.Confidence)
+}
+```
+
+### `GET /v1/law/as-of` (`getLawAsOf`, FREE)
+
+Reconstruct point-in-time consolidated document view
+
+| Parameter | Location | Type | Required | Description & Constraints |
+|---|---|---|---|---|
+| `doc_uri` | `query` | `string` | required | Canonical document URI (e.g., vn/nd/2020/123-nd-cp) |
+| `as_of_date` | `query` | `string (date)` | required | — |
+| `locale` | `query` | `enum(vi \| en)` | optional | Optional localization preference for rendered metadata and disclaimers (vi or en). |
+- Responses: `200` (Consolidated document labeled synthesized or official_consolidated)
+
+```bash
+curl -sS -X GET "https://api.dos.ai/v1/law/as-of?doc_uri=vn%2Fnd%2F2020%2F123-nd-cp&as_of_date=2025-12-31" \
+  -H "Authorization: Bearer ${DOS_API_KEY}"
+```
+
+```go
+package main
+
+import (
+	"context"
+	"fmt"
+	"log"
+	"os"
+
+	doslaw "github.com/DOS/Luat/sdks/go"
+)
+
+func main() {
+	ctx := context.Background()
+	client, err := doslaw.NewClient(os.Getenv("DOS_API_KEY"))
+	if err != nil {
+		log.Fatal(err)
+	}
+	res, err := client.GetLawAsOf(ctx, &doslaw.GetLawAsOfRequest{
+		DocURI:   "vn/nd/2020/123-nd-cp",
+		AsOfDate: "2025-12-31",
+	})
+	if err != nil {
+		log.Fatal(err)
+	}
+	fmt.Println(res.ConsolidationType, len(res.EvidencePack.Evidence))
+}
+```
+
+### `POST /v1/law/effectiveness` (`checkEffectiveness`, FREE)
+
+Deterministic point-in-time legal effectiveness check
+
+| Parameter | Location | Type | Required | Description & Constraints |
+|---|---|---|---|---|
+| `doc_uri_or_node_uri` | `json` | `string` | required | — |
+| `as_of_date` | `json` | `string (date)` | required | — |
+- Responses: `200` (Effectiveness verdict)
+
+```bash
+curl -sS -X POST "https://api.dos.ai/v1/law/effectiveness" \
+  -H "Authorization: Bearer ${DOS_API_KEY}" \
+  -H "Content-Type: application/json" \
+  -d '{
+  "doc_uri_or_node_uri": "vn/nd/2020/123-nd-cp/art-10/cl-2",
+  "as_of_date": "2025-12-31"
+}'
+```
+
+```go
+package main
+
+import (
+	"context"
+	"fmt"
+	"log"
+	"os"
+
+	doslaw "github.com/DOS/Luat/sdks/go"
+)
+
+func main() {
+	ctx := context.Background()
+	client, err := doslaw.NewClient(os.Getenv("DOS_API_KEY"))
+	if err != nil {
+		log.Fatal(err)
+	}
+	res, err := client.CheckEffectiveness(ctx, &doslaw.CheckEffectivenessRequest{
+		DocURIOrNodeURI: "vn/nd/2020/123-nd-cp/art-10/cl-2",
+		AsOfDate:        "2025-12-31",
+	})
+	if err != nil {
+		log.Fatal(err)
+	}
+	fmt.Println(res.EffectivenessStatus)
+}
+```
+
+### `POST /v1/law/compare` (`compareVersions`, FREE)
+
+Structured clause-level diff between two legal dates
+
+| Parameter | Location | Type | Required | Description & Constraints |
+|---|---|---|---|---|
+| `node_uri` | `json` | `string` | required | — |
+| `date_a` | `json` | `string (date)` | required | — |
+| `date_b` | `json` | `string (date)` | required | — |
+- Responses: `200` (Clause-level diff between date_a and date_b)
+
+```bash
+curl -sS -X POST "https://api.dos.ai/v1/law/compare" \
+  -H "Authorization: Bearer ${DOS_API_KEY}" \
+  -H "Content-Type: application/json" \
+  -d '{
+  "node_uri": "vn/nd/2020/123-nd-cp/art-10/cl-2",
+  "date_a": "2022-07-01",
+  "date_b": "2026-01-01"
+}'
+```
+
+```go
+package main
+
+import (
+	"context"
+	"fmt"
+	"log"
+	"os"
+
+	doslaw "github.com/DOS/Luat/sdks/go"
+)
+
+func main() {
+	ctx := context.Background()
+	client, err := doslaw.NewClient(os.Getenv("DOS_API_KEY"))
+	if err != nil {
+		log.Fatal(err)
+	}
+	res, err := client.CompareVersions(ctx, &doslaw.CompareVersionsRequest{
+		NodeURI: "vn/nd/2020/123-nd-cp/art-10/cl-2",
+		DateA:   "2022-07-01",
+		DateB:   "2026-01-01",
+	})
+	if err != nil {
+		log.Fatal(err)
+	}
+	fmt.Println(res.Changed, len(res.DiffHunks))
+}
+```
+
+### `POST /v1/law/related` (`getRelatedLaws`, FREE)
+
+Recursive PostgreSQL temporal knowledge graph traversal
+
+| Parameter | Location | Type | Required | Description & Constraints |
+|---|---|---|---|---|
+| `doc_uri` | `json` | `string` | required | — |
+| `relation_types` | `json` | `string[]` | optional | items: 0..9 |
+| `depth` | `json` | `integer` | optional | range: 1..3 · default: 1 |
+- Responses: `200` (Directed temporal graph edges)
+
+```bash
+curl -sS -X POST "https://api.dos.ai/v1/law/related" \
+  -H "Authorization: Bearer ${DOS_API_KEY}" \
+  -H "Content-Type: application/json" \
+  -d '{
+  "doc_uri": "vn/nd/2020/123-nd-cp",
+  "relation_types": [
+    "amends",
+    "guides",
+    "implements"
+  ],
+  "depth": 2
+}'
+```
+
+```go
+package main
+
+import (
+	"context"
+	"fmt"
+	"log"
+	"os"
+
+	doslaw "github.com/DOS/Luat/sdks/go"
+)
+
+func main() {
+	ctx := context.Background()
+	client, err := doslaw.NewClient(os.Getenv("DOS_API_KEY"))
+	if err != nil {
+		log.Fatal(err)
+	}
+	res, err := client.GetRelatedLaws(ctx, &doslaw.GetRelatedLawsRequest{
+		DocURI:        "vn/nd/2020/123-nd-cp",
+		RelationTypes: []doslaw.CoreRelationType{doslaw.CoreRelationAmends, doslaw.CoreRelationGuides, doslaw.CoreRelationImplements},
+		Depth:         2,
+	})
+	if err != nil {
+		log.Fatal(err)
+	}
+	fmt.Println(len(res.Edges))
+}
+```
+
+### `POST /v1/law/recent-changes` (`getRecentChanges`, FREE)
+
+List newly published, amended, repealed, or upcoming legal provisions
+
+| Parameter | Location | Type | Required | Description & Constraints |
+|---|---|---|---|---|
+| `since_date` | `json` | `string (date)` | required | — |
+| `domains` | `json` | `string[]` | optional | items: 0..20 |
+| `impact_level` | `json` | `enum(low \| medium \| high \| critical)` | optional | — |
+- Responses: `200` (Recent legal changes feed)
+
+```bash
+curl -sS -X POST "https://api.dos.ai/v1/law/recent-changes" \
+  -H "Authorization: Bearer ${DOS_API_KEY}" \
+  -H "Content-Type: application/json" \
+  -d '{
+  "since_date": "2026-01-01",
+  "domains": [
+    "tax",
+    "e-invoices"
+  ],
+  "impact_level": "high"
+}'
+```
+
+```go
+package main
+
+import (
+	"context"
+	"fmt"
+	"log"
+	"os"
+
+	doslaw "github.com/DOS/Luat/sdks/go"
+)
+
+func main() {
+	ctx := context.Background()
+	client, err := doslaw.NewClient(os.Getenv("DOS_API_KEY"))
+	if err != nil {
+		log.Fatal(err)
+	}
+	res, err := client.GetRecentChanges(ctx, &doslaw.GetRecentChangesRequest{
+		SinceDate:   "2026-01-01",
+		Domains:     []string{"tax", "e-invoices"},
+		ImpactLevel: doslaw.ImpactLevelHigh,
+	})
+	if err != nil {
+		log.Fatal(err)
+	}
+	fmt.Println(len(res.Changes))
+}
+```
+
+### `GET /v1/law/catalog` (`browseCatalog`, FREE)
+
+Read-only paginated legal catalog listing supporting filtering by domain, document type (canonical code or snake_case alias), point-in-time effectiveness status, issuer, promulgation year, jurisdiction scope, province/municipality (incompatible with scope=central), and deterministic sorting.
+
+| Parameter | Location | Type | Required | Description & Constraints |
+|---|---|---|---|---|
+| `domain` | `query` | `string` | optional | Legal domain slug (e.g., tax, accounting, einvoice, labor, social_insurance, enterprise, contracts, data_privacy, banking, land, commerce, administrative). · len: 1..64 · pattern: ^[a-z0-9_-]+$ |
+| `doc_type` | `query` | `CatalogDocTypeInput` | optional | Document type filter (15 canonical codes or 13 snake_case Vietnamese aliases). |
+| `as_of_date` | `query` | `string (date)` | optional | Point-in-time legal date (YYYY-MM-DD) for effectiveness_status evaluation. |
+| `status` | `query` | `enum(effective \| amended \| expired \| not_yet_effective)` | optional | Effectiveness status filter at as_of_date. |
+| `issuer` | `query` | `string` | optional | Issuing authority filter (e.g., Quốc hội, Chính phủ, Bộ Tài chính). · len: 1..120 |
+| `year` | `query` | `integer` | optional | Promulgation year filter (1945..2100). · range: 1945..2100 |
+| `scope` | `query` | `JurisdictionScope` | optional | Jurisdiction scope filter (central, provincial, or all). Cannot combine scope=central with province (HTTP 400). |
+| `province` | `query` | `string` | optional | Province/municipality slug (64 canonical VietnamProvinceCode slugs) or Vietnamese province name/alias resolved server-side; cannot be combined with scope=central (HTTP 400). · len: 1..120 |
+| `sort` | `query` | `BrowseCatalogSort` | optional | Sort order (issued_desc, effective_desc, doc_number_asc; default issued_desc). |
+| `page` | `query` | `integer` | optional | 1-based page number (1..500, default 1). · range: 1..500 · default: 1 |
+| `limit` | `query` | `integer` | optional | Page size (1..50, default 20). · range: 1..50 · default: 20 |
+- Responses: `200` (Paginated catalog items, pagination metadata, and domain/doc_type facets), `400` (), `401` (), `402` (), `429` (), `503` ()
+
+```bash
+curl -sS -X GET "https://api.dos.ai/v1/law/catalog?domain=tax&doc_type=luat&sort=issued_desc&page=1&limit=20" \
+  -H "Authorization: Bearer ${DOS_API_KEY}"
+```
+
+```go
+package main
+
+import (
+	"context"
+	"fmt"
+	"log"
+	"os"
+
+	doslaw "github.com/DOS/Luat/sdks/go"
+)
+
+func main() {
+	ctx := context.Background()
+	client, err := doslaw.NewClient(os.Getenv("DOS_API_KEY"))
+	if err != nil {
+		log.Fatal(err)
+	}
+	res, err := client.BrowseCatalog(ctx, &doslaw.BrowseCatalogRequest{
+		Domain:  "tax",
+		DocType: doslaw.CatalogDocTypeLuat,
+		Sort:    doslaw.BrowseCatalogSortIssuedDesc,
+		Page:    1,
+		Limit:   20,
+	})
+	if err != nil {
+		log.Fatal(err)
+	}
+	fmt.Println(res.Pagination.TotalItems, len(res.Items))
+}
+```
+
+### `POST /v1/law/wiki/topics` (`getWikiTopic`, FREE)
+
+Fetch derived Legal Wiki synthesis by slug or search query
+
+| Parameter | Location | Type | Required | Description & Constraints |
+|---|---|---|---|---|
+| `slug_or_query` | `json` | `string` | required | len: 1..500 |
+| `include_stale` | `json` | `boolean` | optional | default: false |
+- Responses: `200` (Derived Legal Wiki topic response)
+
+```bash
+curl -sS -X POST "https://api.dos.ai/v1/law/wiki/topics" \
+  -H "Authorization: Bearer ${DOS_API_KEY}" \
+  -H "Content-Type: application/json" \
+  -d '{
+  "slug_or_query": "hoa-don-dien-tu-may-tinh-tien",
+  "include_stale": false
+}'
+```
+
+```go
+package main
+
+import (
+	"context"
+	"fmt"
+	"log"
+	"os"
+
+	doslaw "github.com/DOS/Luat/sdks/go"
+)
+
+func main() {
+	ctx := context.Background()
+	client, err := doslaw.NewClient(os.Getenv("DOS_API_KEY"))
+	if err != nil {
+		log.Fatal(err)
+	}
+	res, err := client.GetWikiTopic(ctx, &doslaw.GetWikiTopicRequest{
+		SlugOrQuery:  "hoa-don-dien-tu-may-tinh-tien",
+		IncludeStale: false,
+	})
+	if err != nil {
+		log.Fatal(err)
+	}
+	fmt.Println(res.Title, res.VerificationStatus)
+}
+```
+
+### `GET /v1/law/wiki/topics/{slug}` (`getWikiTopicBySlug`, FREE)
+
+Fetch derived Legal Wiki synthesis by exact topic slug
+
+| Parameter | Location | Type | Required | Description & Constraints |
+|---|---|---|---|---|
+| `slug` | `path` | `string` | required | — |
+| `include_stale` | `query` | `boolean` | optional | default: false |
+- Responses: `200` (Derived Legal Wiki topic response)
+
+```bash
+curl -sS -X GET "https://api.dos.ai/v1/law/wiki/topics/hoa-don-dien-tu-may-tinh-tien?include_stale=false" \
+  -H "Authorization: Bearer ${DOS_API_KEY}"
+```
+
+```go
+package main
+
+import (
+	"context"
+	"fmt"
+	"log"
+	"os"
+
+	doslaw "github.com/DOS/Luat/sdks/go"
+)
+
+func main() {
+	ctx := context.Background()
+	client, err := doslaw.NewClient(os.Getenv("DOS_API_KEY"))
+	if err != nil {
+		log.Fatal(err)
+	}
+	res, err := client.GetWikiTopicBySlug(ctx, "hoa-don-dien-tu-may-tinh-tien", &doslaw.GetWikiTopicBySlugOptions{
+		IncludeStale: false,
+	})
+	if err != nil {
+		log.Fatal(err)
+	}
+	fmt.Println(res.Title, res.VerificationStatus)
+}
+```
+
+### `POST /v1/law/citations/verify` (`verifyCitation`, FREE)
+
+Anti-hallucination citation verification
+
+| Parameter | Location | Type | Required | Description & Constraints |
+|---|---|---|---|---|
+| `claim_text` | `json` | `string` | required | len: 1..4000 |
+| `cited_doc_number` | `json` | `string` | required | len: 1..128 |
+| `cited_article` | `json` | `string` | optional | len: 1..128 |
+| `as_of_date` | `json` | `string (date)` | optional | — |
+- Responses: `200` (Citation verification verdict with EvidencePack)
+
+```bash
+curl -sS -X POST "https://api.dos.ai/v1/law/citations/verify" \
+  -H "Authorization: Bearer ${DOS_API_KEY}" \
+  -H "Content-Type: application/json" \
+  -d '{
+  "claim_text": "Hộ kinh doanh nộp thuế theo phương pháp kê khai sử dụng hóa đơn điện tử có mã của cơ quan thuế.",
+  "cited_doc_number": "123/2020/NĐ-CP",
+  "cited_article": "Điều 10",
+  "as_of_date": "2026-01-01"
+}'
+```
+
+```go
+package main
+
+import (
+	"context"
+	"fmt"
+	"log"
+	"os"
+
+	doslaw "github.com/DOS/Luat/sdks/go"
+)
+
+func main() {
+	ctx := context.Background()
+	client, err := doslaw.NewClient(os.Getenv("DOS_API_KEY"))
+	if err != nil {
+		log.Fatal(err)
+	}
+	res, err := client.VerifyCitation(ctx, &doslaw.VerifyCitationRequest{
+		ClaimText:      "Hộ kinh doanh nộp thuế theo phương pháp kê khai sử dụng hóa đơn điện tử có mã của cơ quan thuế.",
+		CitedDocNumber: "123/2020/NĐ-CP",
+		CitedArticle:   "Điều 10",
+		AsOfDate:       "2026-01-01",
+	})
+	if err != nil {
+		log.Fatal(err)
+	}
+	fmt.Println(res.Verdict, res.CitationExists)
+}
+```
+
+### `POST /v1/law/compliance/obligations` (`checkObligations`, PAID)
+
+Query human-approved statutory compliance rules
+
+| Parameter | Location | Type | Required | Description & Constraints |
+|---|---|---|---|---|
+| `entity_profile` | `json` | `EntityProfile` | optional | — |
+| `entity_profile_id` | `json` | `string (uuid)` | optional | — |
+| `period_ym` | `json` | `string` | required | pattern: ^[0-9]{4}-(0[1-9]\|1[0-2])$ |
+- Responses: `200` (Applicable human-approved obligations)
+
+```bash
+curl -sS -X POST "https://api.dos.ai/v1/law/compliance/obligations" \
+  -H "Authorization: Bearer ${DOS_API_KEY}" \
+  -H "Content-Type: application/json" \
+  -d '{
+  "entity_profile": {
+    "entity_type": "sme",
+    "annual_revenue_vnd": 15000000000,
+    "tax_method": "deduction"
+  },
+  "period_ym": "2026-07"
+}'
+```
+
+```go
+package main
+
+import (
+	"context"
+	"fmt"
+	"log"
+	"os"
+
+	doslaw "github.com/DOS/Luat/sdks/go"
+)
+
+func main() {
+	ctx := context.Background()
+	client, err := doslaw.NewClient(os.Getenv("DOS_API_KEY"))
+	if err != nil {
+		log.Fatal(err)
+	}
+	revenue := 15000000000.0
+	res, err := client.CheckObligations(ctx, &doslaw.CheckObligationsRequest{
+		EntityProfile: &doslaw.EntityProfile{
+			EntityType:       doslaw.EntityTypeSME,
+			AnnualRevenueVND: &revenue,
+			TaxMethod:        doslaw.TaxMethodDeduction,
+		},
+		PeriodYM: "2026-07",
+	})
+	if err != nil {
+		log.Fatal(err)
+	}
+	fmt.Println(len(res.Obligations))
+}
+```
+
+### `GET /v1/law/watch/subscriptions` (`listWatchSubscriptions`, PAID)
+
+List active Legal Watch webhook subscriptions for the authenticated tenant
+
+- Parameters: none
+- Responses: `200` (Tenant webhook subscriptions (signing secrets are never returned))
+
+```bash
+curl -sS -X GET "https://api.dos.ai/v1/law/watch/subscriptions" \
+  -H "Authorization: Bearer ${DOS_API_KEY}"
+```
+
+```go
+package main
+
+import (
+	"context"
+	"fmt"
+	"log"
+	"os"
+
+	doslaw "github.com/DOS/Luat/sdks/go"
+)
+
+func main() {
+	ctx := context.Background()
+	client, err := doslaw.NewClient(os.Getenv("DOS_API_KEY"))
+	if err != nil {
+		log.Fatal(err)
+	}
+	res, err := client.ListWatchSubscriptions(ctx)
+	if err != nil {
+		log.Fatal(err)
+	}
+	fmt.Println(len(res.Subscriptions))
+}
+```
+
+### `POST /v1/law/watch/subscriptions` (`subscribeChanges`, PAID, WRITE ROLE)
+
+Registers a Legal Watch subscription for the server-verified authenticated tenant. tenant_org_id is bound exclusively server-side from the verified gateway claim and is never caller-supplied. webhook_url enforces HTTPS-only delivery and SSRF egress blocking.
+
+| Parameter | Location | Type | Required | Description & Constraints |
+|---|---|---|---|---|
+| `domains` | `json` | `string[]` | required | items: 1..20 |
+| `doc_uris` | `json` | `string[]` | optional | items: 0..100 |
+| `entity_profile_id` | `json` | `string (uuid)` | optional | — |
+| `webhook_url` | `json` | `string (uri)` | required | pattern: ^https:// |
+- Responses: `201` (Created subscription with one-time signing secret)
+
+```bash
+curl -sS -X POST "https://api.dos.ai/v1/law/watch/subscriptions" \
+  -H "Authorization: Bearer ${DOS_API_KEY}" \
+  -H "Content-Type: application/json" \
+  -d '{
+  "domains": [
+    "tax",
+    "e-invoices"
+  ],
+  "doc_uris": [
+    "vn/nd/2020/123-nd-cp"
+  ],
+  "webhook_url": "https://api.example.vn/webhooks/dos-law"
+}'
+```
+
+```go
+package main
+
+import (
+	"context"
+	"fmt"
+	"log"
+	"os"
+
+	doslaw "github.com/DOS/Luat/sdks/go"
+)
+
+func main() {
+	ctx := context.Background()
+	client, err := doslaw.NewClient(os.Getenv("DOS_API_KEY"))
+	if err != nil {
+		log.Fatal(err)
+	}
+	res, err := client.SubscribeChanges(ctx, &doslaw.SubscribeChangesRequest{
+		Domains:    []string{"tax", "e-invoices"},
+		DocURIs:    []string{"vn/nd/2020/123-nd-cp"},
+		WebhookURL: "https://api.example.vn/webhooks/dos-law",
+	})
+	if err != nil {
+		log.Fatal(err)
+	}
+	fmt.Println(res.SubscriptionID, res.WebhookURLHost)
+}
+```
+
+### `DELETE /v1/law/watch/subscriptions/{id}` (`deleteWatchSubscription`, PAID, WRITE ROLE)
+
+Delete a Legal Watch webhook subscription by UUID
+
+| Parameter | Location | Type | Required | Description & Constraints |
+|---|---|---|---|---|
+| `id` | `path` | `string (uuid)` | required | — |
+- Responses: `200` (Subscription deleted), `404` ()
+
+```bash
+curl -sS -X DELETE "https://api.dos.ai/v1/law/watch/subscriptions/01950000-0000-7000-8000-000000000001" \
+  -H "Authorization: Bearer ${DOS_API_KEY}"
+```
+
+```go
+package main
+
+import (
+	"context"
+	"fmt"
+	"log"
+	"os"
+
+	doslaw "github.com/DOS/Luat/sdks/go"
+)
+
+func main() {
+	ctx := context.Background()
+	client, err := doslaw.NewClient(os.Getenv("DOS_API_KEY"))
+	if err != nil {
+		log.Fatal(err)
+	}
+	res, err := client.DeleteWatchSubscription(ctx, "01950000-0000-7000-8000-000000000001")
+	if err != nil {
+		log.Fatal(err)
+	}
+	fmt.Println(res.Deleted)
+}
+```
+
+### `POST /v1/law/feedback` (`submitFeedback`, PAID, WRITE ROLE)
+
+Submit practitioner legal feedback to the human review queue (paid/write tier)
+
+| Parameter | Location | Type | Required | Description & Constraints |
+|---|---|---|---|---|
+| `category` | `json` | `enum(text_error \| effectiveness_status \| missing_document \| legal_qa_case)` | required | — |
+| `node_uri` | `json` | `string` | optional | — |
+| `doc_number` | `json` | `string` | optional | len: 2..120 |
+| `as_of_date` | `json` | `string (date)` | optional | — |
+| `summary` | `json` | `string` | required | len: 10..2000 |
+| `official_reference_url` | `json` | `string` | optional | — |
+| `practitioner_role` | `json` | `enum(accountant \| lawyer \| hr_specialist \| business_owner \| researcher \| other)` | optional | default: "other" |
+- Responses: `201` (Feedback queued for editorial review), `400` (), `402` (), `429` ()
+
+```bash
+curl -sS -X POST "https://api.dos.ai/v1/law/feedback" \
+  -H "Authorization: Bearer ${DOS_API_KEY}" \
+  -H "Content-Type: application/json" \
+  -d '{
+  "category": "effectiveness_status",
+  "node_uri": "vn/nd/2020/123-nd-cp/art-10/cl-2",
+  "doc_number": "123/2020/NĐ-CP",
+  "as_of_date": "2026-01-01",
+  "summary": "Cần đối chiếu hướng dẫn áp dụng hóa đơn khởi tạo từ máy tính tiền.",
+  "practitioner_role": "accountant"
+}'
+```
+
+```go
+package main
+
+import (
+	"context"
+	"fmt"
+	"log"
+	"os"
+
+	doslaw "github.com/DOS/Luat/sdks/go"
+)
+
+func main() {
+	ctx := context.Background()
+	client, err := doslaw.NewClient(os.Getenv("DOS_API_KEY"))
+	if err != nil {
+		log.Fatal(err)
+	}
+	res, err := client.SubmitFeedback(ctx, &doslaw.SubmitFeedbackRequest{
+		Category:         doslaw.FeedbackCategoryEffectivenessStatus,
+		NodeURI:          "vn/nd/2020/123-nd-cp/art-10/cl-2",
+		DocNumber:        "123/2020/NĐ-CP",
+		AsOfDate:         "2026-01-01",
+		Summary:          "Cần đối chiếu hướng dẫn áp dụng hóa đơn khởi tạo từ máy tính tiền.",
+		PractitionerRole: doslaw.PractitionerAccountant,
+	})
+	if err != nil {
+		log.Fatal(err)
+	}
+	fmt.Println(res.TicketID, res.Status)
+}
+```
+
+### `GET /v1/law/annotations` (`listAnnotations`, PAID)
+
+List tenant-isolated legal bookmarks, notes, and watchlists (paid tier)
+
+- Parameters: none
+- Responses: `200` (Tenant annotations array), `402` ()
+
+```bash
+curl -sS -X GET "https://api.dos.ai/v1/law/annotations" \
+  -H "Authorization: Bearer ${DOS_API_KEY}"
+```
+
+```go
+package main
+
+import (
+	"context"
+	"fmt"
+	"log"
+	"os"
+
+	doslaw "github.com/DOS/Luat/sdks/go"
+)
+
+func main() {
+	ctx := context.Background()
+	client, err := doslaw.NewClient(os.Getenv("DOS_API_KEY"))
+	if err != nil {
+		log.Fatal(err)
+	}
+	items, err := client.ListAnnotations(ctx)
+	if err != nil {
+		log.Fatal(err)
+	}
+	fmt.Println(len(items))
+}
+```
+
+### `POST /v1/law/annotations` (`createAnnotation`, PAID, WRITE ROLE)
+
+Create a tenant-isolated legal bookmark, note, or watchlist entry (paid/write tier)
+
+| Parameter | Location | Type | Required | Description & Constraints |
+|---|---|---|---|---|
+| `kind` | `json` | `enum(bookmark \| note \| watchlist)` | required | — |
+| `node_uri` | `json` | `string` | required | — |
+| `title` | `json` | `string` | required | len: 1..240 |
+| `note_body` | `json` | `string` | optional | len: 0..4000 |
+- Responses: `201` (Created tenant annotation), `400` (), `402` ()
+
+```bash
+curl -sS -X POST "https://api.dos.ai/v1/law/annotations" \
+  -H "Authorization: Bearer ${DOS_API_KEY}" \
+  -H "Content-Type: application/json" \
+  -d '{
+  "kind": "bookmark",
+  "node_uri": "vn/nd/2020/123-nd-cp/art-10/cl-2",
+  "title": "Theo dõi quy định hóa đơn điện tử Điều 10 Khoản 2",
+  "note_body": "Kiểm tra lại trước kỳ kê khai quý tới."
+}'
+```
+
+```go
+package main
+
+import (
+	"context"
+	"fmt"
+	"log"
+	"os"
+
+	doslaw "github.com/DOS/Luat/sdks/go"
+)
+
+func main() {
+	ctx := context.Background()
+	client, err := doslaw.NewClient(os.Getenv("DOS_API_KEY"))
+	if err != nil {
+		log.Fatal(err)
+	}
+	item, err := client.CreateAnnotation(ctx, &doslaw.CreateAnnotationRequest{
+		Kind:     doslaw.AnnotationKindBookmark,
+		NodeURI:  "vn/nd/2020/123-nd-cp/art-10/cl-2",
+		Title:    "Theo dõi quy định hóa đơn điện tử Điều 10 Khoản 2",
+		NoteBody: "Kiểm tra lại trước kỳ kê khai quý tới.",
+	})
+	if err != nil {
+		log.Fatal(err)
+	}
+	fmt.Println(item.ID, item.Title)
+}
+```
+
+### `DELETE /v1/law/annotations/{id}` (`deleteAnnotation`, PAID, WRITE ROLE)
+
+Delete a tenant-isolated annotation by UUID (paid/write tier)
+
+| Parameter | Location | Type | Required | Description & Constraints |
+|---|---|---|---|---|
+| `id` | `path` | `string (uuid)` | required | — |
+- Responses: `200` (Annotation deleted), `402` (), `404` ()
+
+```bash
+curl -sS -X DELETE "https://api.dos.ai/v1/law/annotations/01950000-0000-7000-8000-000000000009" \
+  -H "Authorization: Bearer ${DOS_API_KEY}"
+```
+
+```go
+package main
+
+import (
+	"context"
+	"fmt"
+	"log"
+	"os"
+
+	doslaw "github.com/DOS/Luat/sdks/go"
+)
+
+func main() {
+	ctx := context.Background()
+	client, err := doslaw.NewClient(os.Getenv("DOS_API_KEY"))
+	if err != nil {
+		log.Fatal(err)
+	}
+	res, err := client.DeleteAnnotation(ctx, "01950000-0000-7000-8000-000000000009")
+	if err != nil {
+		log.Fatal(err)
+	}
+	fmt.Println(res.Deleted)
+}
+```

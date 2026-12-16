@@ -51,32 +51,40 @@
     --font-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas,
       "Liberation Mono", "Courier New", monospace;
 
-    /* Light / Dark raw tokens */
-    --bg-page-light: #f7f4ed;
-    --bg-page-dark: #0c1118;
+    /* Luat.app Brand & Light / Dark raw tokens */
+    --brand-green: #0aa06e;
+    --brand-obsidian: #0b1412;
+
+    --bg-page-light: #f6faf8;
+    --bg-page-dark: #0b1412;
     --bg-surface-light: #ffffff;
-    --bg-surface-dark: #151c26;
-    --bg-subtle-light: #efeae0;
-    --bg-subtle-dark: #1d2633;
-    --bg-elevated-light: #fffdf9;
-    --bg-elevated-dark: #19222e;
+    --bg-surface-dark: #111d1a;
+    --bg-subtle-light: #ebf3ef;
+    --bg-subtle-dark: #172723;
+    --bg-elevated-light: #f9fcfa;
+    --bg-elevated-dark: #13211d;
 
-    --text-primary-light: #161d26;
-    --text-primary-dark: #eef2f7;
-    --text-muted-light: #475467;
-    --text-muted-dark: #a6b2c2;
+    --text-primary-light: #0b1412;
+    --text-primary-dark: #edf5f2;
+    --text-muted-light: #435751;
+    --text-muted-dark: #9fb5ae;
 
-    --border-light: #d7cfc2;
-    --border-dark: #2c3748;
-    --border-strong-light: #b9ae9c;
-    --border-strong-dark: #415066;
+    --border-light: #cde0d8;
+    --border-dark: #243832;
+    --border-strong-light: #9ab9ad;
+    --border-strong-dark: #355048;
 
-    --accent-light: #8b1e24;
-    --accent-dark: #f08080;
-    --accent-soft-light: #fae9ea;
-    --accent-soft-dark: #381b20;
+    --accent-light: #056f4c;
+    --accent-dark: #2dd4a0;
+    --accent-soft-light: #e5f6ef;
+    --accent-soft-dark: #0f2e24;
     --accent-ink-light: #ffffff;
-    --accent-ink-dark: #160a0b;
+    --accent-ink-dark: #06130e;
+
+    --danger-light: #b42318;
+    --danger-dark: #f97066;
+    --danger-soft-light: #fef3f2;
+    --danger-soft-dark: #3b1619;
 
     --teal-light: #0a5c66;
     --teal-dark: #58cbd6;
@@ -93,10 +101,10 @@
     --indigo-soft-light: #e9f0fa;
     --indigo-soft-dark: #17273d;
 
-    --code-bg: #101620;
-    --code-border: #283344;
-    --code-text: #eaf0f8;
-    --code-muted: #9aa7b8;
+    --code-bg: #0b1412;
+    --code-border: #243832;
+    --code-text: #eaf4f0;
+    --code-muted: #96afa7;
 
     --bg-page: var(--bg-page-light);
     --bg-surface: var(--bg-surface-light);
@@ -109,6 +117,8 @@
     --accent: var(--accent-light);
     --accent-soft: var(--accent-soft-light);
     --accent-ink: var(--accent-ink-light);
+    --danger: var(--danger-light);
+    --danger-soft: var(--danger-soft-light);
     --teal: var(--teal-light);
     --teal-soft: var(--teal-soft-light);
     --gold: var(--gold-light);
@@ -144,6 +154,8 @@
       --accent: var(--accent-dark);
       --accent-soft: var(--accent-soft-dark);
       --accent-ink: var(--accent-ink-dark);
+      --danger: var(--danger-dark);
+      --danger-soft: var(--danger-soft-dark);
       --teal: var(--teal-dark);
       --teal-soft: var(--teal-soft-dark);
       --gold: var(--gold-dark);
@@ -164,6 +176,8 @@
       --accent: light-dark(var(--accent-light), var(--accent-dark));
       --accent-soft: light-dark(var(--accent-soft-light), var(--accent-soft-dark));
       --accent-ink: light-dark(var(--accent-ink-light), var(--accent-ink-dark));
+      --danger: light-dark(var(--danger-light), var(--danger-dark));
+      --danger-soft: light-dark(var(--danger-soft-light), var(--danger-soft-dark));
       --teal: light-dark(var(--teal-light), var(--teal-dark));
       --teal-soft: light-dark(var(--teal-soft-light), var(--teal-soft-dark));
       --gold: light-dark(var(--gold-light), var(--gold-dark));
@@ -328,6 +342,13 @@
     font-size: 1.05rem;
   }
 
+  .brand-mark {
+    inline-size: 1.9rem;
+    block-size: 1.9rem;
+    flex: none;
+    display: block;
+  }
+
   .brand-seal {
     display: inline-grid;
     place-items: center;
@@ -335,8 +356,8 @@
     min-block-size: 2rem;
     padding-inline: 0.35rem;
     border-radius: var(--radius-sm);
-    background-color: var(--accent);
-    color: var(--accent-ink);
+    background-color: var(--brand-green);
+    color: var(--brand-obsidian);
     font-family: var(--font-serif);
     font-size: 0.95rem;
     letter-spacing: 0.02em;
@@ -572,6 +593,12 @@
     color: var(--accent);
   }
 
+  .badge-danger {
+    background-color: var(--danger-soft);
+    border-color: var(--danger);
+    color: var(--danger);
+  }
+
   .badge-method {
     font-family: var(--font-mono);
     border-radius: 5px;
@@ -591,9 +618,9 @@
   }
 
   .badge-method-delete {
-    background-color: var(--accent-soft);
-    border-color: var(--accent);
-    color: var(--accent);
+    background-color: var(--danger-soft);
+    border-color: var(--danger);
+    color: var(--danger);
   }
 
   /* Connector tracks */
@@ -610,7 +637,7 @@
   }
 
   .track-card-featured {
-    border-color: var(--teal);
+    border-color: var(--brand-green);
     background-color: var(--bg-elevated);
   }
 
@@ -999,7 +1026,7 @@
 
   .req-flag {
     font-weight: 700;
-    color: var(--accent);
+    color: var(--danger);
   }
 
   .opt-flag {
@@ -1191,9 +1218,9 @@
   }
 
   .status-invalid {
-    border-color: var(--accent);
-    background-color: var(--accent-soft);
-    color: var(--accent);
+    border-color: var(--danger);
+    background-color: var(--danger-soft);
+    color: var(--danger);
   }
 
   .status-warn {
@@ -1316,6 +1343,61 @@
     padding: 0;
     color: var(--code-text);
     overflow-wrap: anywhere;
+  }
+
+  /* 1-Click API Snippet Generator */
+  .snippet-controls-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+    gap: 0.85rem 1rem;
+    align-items: end;
+    margin-block-end: 0.9rem;
+  }
+
+  .snippet-controls-grid .playground-field {
+    margin-block-end: 0;
+  }
+
+  .snippet-target-select-wrap {
+    grid-column: span 2;
+  }
+
+  @media (max-width: 720px) {
+    .snippet-target-select-wrap {
+      grid-column: auto;
+    }
+  }
+
+  .snippet-target-meta {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.5rem 0.75rem;
+    padding: 0.75rem 0.95rem;
+    border-radius: var(--radius-md);
+    border: 1px solid var(--border-color);
+    background-color: var(--bg-page);
+    margin-block-end: 0.85rem;
+  }
+
+  .snippet-target-summary {
+    color: var(--text-muted);
+    font-size: 0.92rem;
+    flex: 1 1 260px;
+  }
+
+  .snippet-action-bar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.6rem;
+    margin-block-end: 0.5rem;
+  }
+
+  .snippet-note {
+    font-size: 0.85rem;
+    color: var(--text-muted);
   }
 
   @media (forced-colors: active) {

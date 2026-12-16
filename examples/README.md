@@ -1,6 +1,6 @@
 # Runnable Examples (`DOS/Luat`)
 
-Self-contained TypeScript (`@dos.ai/law`) and Python (`dos-law`) examples targeting **[`https://api.dos.ai/v1/law`](https://luat.app/api-mcp)**. See the integration guides in [English](../docs/integrations/README.md) and [Tiếng Việt](../docs/vi/integrations.md).
+Self-contained TypeScript (`@dos.ai/law`), Python (`dos-law`), Go (`sdks/go`), Google Sheets Apps Script, and Telegram Bot examples targeting **[`https://api.dos.ai/v1/law`](https://luat.app/api-mcp)**. See the integration guides in [English](../docs/integrations/README.md) and [Tiếng Việt](../docs/vi/integrations.md), no-code templates in [`workflows/`](../workflows/README.md), and Agent Skills in [`skills/`](../skills/README.md).
 
 > **Security:** Never hardcode real `dos_sk_...` API keys or webhook secrets in source code. Always pass them through environment variables (`DOS_API_KEY`, `DOS_LEGAL_WEBHOOK_SECRET`).
 
@@ -39,10 +39,20 @@ Pass `--offline` (or `DOS_OFFLINE=1`) to `integration-vercel-ai.ts`, `integratio
 
 Optional environment overrides for all 6 agent-loop examples: `OPENAI_MODEL` (default `gpt-4.1`), `ANTHROPIC_MODEL` (default `claude-sonnet-5-5`), `GEMINI_MODEL` (default `gemini-2.5-flash`), `DOS_AGENT_PROMPT`, `DOS_MAX_ROUNDS` (default `6`), and `DOS_LAW_BASE_URL` / provider `*_BASE_URL`. Running without required API keys exits cleanly with setup instructions and makes zero network calls.
 
-## Offline Conformance & Cross-SDK Interop Verification
+## No-Code, Spreadsheets, Bot & Go Starters
 
-Run the offline conformance suite (validates JSON Schema fixtures, byte-identical TS ↔ Python HMAC-SHA256 interop, webhook receivers, 11-tool MCP loopback E2E, and OpenAI/Claude/Gemini agent-loop loopback dispatch across TS & Python with zero real network calls):
+| Starter | Description | Quickstart |
+|---|---|---|
+| [`google-sheets/`](./google-sheets/README.md) ([Tiếng Việt](./google-sheets/README.vi.md)) | Zero-code Google Sheets Apps Script custom formulas (`=LUAT_TRA_CUU`, `=LUAT_HIEU_LUC`, `=LUAT_XAC_MINH`) in [`Code.gs`](./google-sheets/Code.gs) with 10-minute `CacheService` caching | Paste `Code.gs` into **Extensions → Apps Script** & set `DOS_API_KEY` in Script Properties |
+| [`telegram-law-bot/`](./telegram-law-bot/README.md) ([Tiếng Việt](./telegram-law-bot/README.vi.md)) | Zero-dep Node 22+ Telegram Vietnamese Legal Assistant bot (`/tra`, `/hieuluc`, `/xacminh`) with Polling & constant-time HTTPS Webhook modes + offline unit tests | `cd examples/telegram-law-bot && npm install && npm test` |
+| [`workflows/`](../workflows/README.md) ([Tiếng Việt](../workflows/README.vi.md)) | Importable **n8n** workflow blueprints (`law-search-and-verify`, `legal-watch-webhook-alert`) and **Dify** OpenAPI + Chatflow DSL | Import JSON/YAML directly into n8n or Dify |
+| [`sdks/go/`](../sdks/go/README.md) | Zero-dependency Go 1.22+ REST v1, MCP `2025-03-26`, Canonical URI & HMAC-SHA256 SDK (`doslaw`) | `cd sdks/go && go test -race -v ./...` |
+
+## Offline Conformance & Contract Smoke Verification
+
+Run the offline conformance suite and live contract smoke self-tests (zero real network calls):
 
 ```bash
 node --experimental-strip-types scripts/run-conformance.mjs
+node --test tests/smoke-live-contract.test.mjs
 ```

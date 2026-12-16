@@ -4,6 +4,9 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <meta name="color-scheme" content="light dark" />
+    <meta name="theme-color" content="#0AA06E" />
+    <link rel="icon" type="image/svg+xml" href="./favicon.svg" />
+    <link rel="alternate" type="text/plain" title="LLMs Index" href="./llms.txt" />
     <script>
       try {
         var savedTheme = localStorage.getItem("dos-luat-theme");
@@ -25,8 +28,17 @@
     <title>DOS/Luat — Cổng Tài liệu Pháp lý Việt Nam &amp; MCP {{MCP_PROTOCOL_VERSION}}</title>
     <meta
       name="description"
-      content="Cổng tài liệu tương tác song ngữ Việt–Anh cho DOS/Luat (Apache-2.0): 11 công cụ MCP 2025-03-26, OpenAPI v1, cấu hình Claude/ChatGPT/Gemini/VS Code và SDK TypeScript/Python cho api.dos.ai và luat.app."
+      content="Cổng tài liệu tương tác song ngữ Việt–Anh cho DOS/Luat (Apache-2.0): 11 công cụ MCP 2025-03-26, OpenAPI v1, cấu hình Claude/ChatGPT/Gemini/VS Code, SDK TypeScript/Python/Go và llms.txt cho api.dos.ai và luat.app."
     />
+    <meta property="og:type" content="website" />
+    <meta property="og:site_name" content="DOS/Luat — Luat.app Developer Portal" />
+    <meta property="og:title" content="DOS/Luat — Vietnamese Legal Intelligence &amp; MCP {{MCP_PROTOCOL_VERSION}}" />
+    <meta
+      property="og:description"
+      content="Bilingual open-ecosystem developer portal for Luat.app &amp; api.dos.ai: 11 MCP tools, 19 REST v1 endpoints, TypeScript/Python/Go SDKs, Agent Skills, and llms.txt."
+    />
+    <meta property="og:url" content="https://dos.github.io/Luat/" />
+    <meta property="og:image" content="https://dos.github.io/Luat/favicon.svg" />
     <link rel="stylesheet" href="./styles.css" />
   </head>
   <body>
@@ -37,8 +49,20 @@
     <header class="site-header">
       <div class="container header-inner">
         <a href="#main-content" class="brand">
-          <span class="brand-seal" aria-hidden="true">LUẬT</span>
-          <span>DOS/Luat</span>
+          <svg
+            class="brand-mark"
+            aria-hidden="true"
+            viewBox="0 0 64 64"
+            width="30"
+            height="30"
+            fill="none"
+          >
+            <path
+              fill="#0AA06E"
+              d="M 34.07 4.08 C 36.31 4.27 38.60 4.78 40.67 5.65 C 44.08 7.10 46.93 9.70 48.07 13.29 C 48.27 13.92 48.83 16.12 48.45 16.65 C 48.34 16.81 48.15 16.90 47.96 16.93 C 46.95 17.13 45.46 16.97 44.40 16.97 C 43.28 16.97 41.83 17.12 40.74 16.94 C 40.55 16.91 40.36 16.84 40.22 16.70 C 39.95 16.40 39.88 15.58 39.74 15.17 C 39.28 13.84 38.24 12.80 37.01 12.16 C 34.08 10.63 26.94 10.37 25.02 13.61 C 24.59 14.32 24.49 15.28 24.81 16.05 C 25.49 17.72 28.58 18.72 30.19 19.21 C 36.29 21.07 47.04 22.70 49.78 29.34 C 50.66 31.49 50.62 34.16 49.62 36.26 C 49.13 37.28 46.90 40.34 45.72 40.36 C 45.23 40.37 43.28 38.92 42.66 38.61 C 42.22 38.38 39.64 37.30 39.60 36.99 C 39.56 36.72 41.00 35.59 41.27 35.21 C 41.71 34.59 42.00 33.80 41.98 33.03 C 41.87 29.27 34.03 27.76 31.15 26.97 C 29.91 26.63 28.66 26.31 27.43 25.93 C 22.14 24.30 15.93 21.47 16.03 14.99 C 16.17 6.17 26.95 3.47 34.07 4.08 Z M 29.93 59.92 C 27.69 59.73 25.40 59.22 23.33 58.35 C 19.92 56.90 17.07 54.30 15.93 50.71 C 15.73 50.08 15.17 47.88 15.55 47.35 C 15.66 47.19 15.85 47.10 16.04 47.07 C 17.05 46.87 18.54 47.03 19.60 47.03 C 20.72 47.03 22.17 46.88 23.26 47.06 C 23.45 47.09 23.64 47.16 23.78 47.30 C 24.05 47.60 24.12 48.42 24.26 48.83 C 24.72 50.16 25.76 51.20 26.99 51.84 C 29.92 53.37 37.06 53.63 38.98 50.39 C 39.41 49.68 39.51 48.72 39.19 47.95 C 38.51 46.28 35.42 45.28 33.81 44.79 C 27.71 42.93 16.96 41.30 14.22 34.66 C 13.34 32.51 13.38 29.84 14.38 27.74 C 14.87 26.72 17.10 23.66 18.28 23.64 C 18.77 23.63 20.72 25.08 21.34 25.39 C 21.78 25.62 24.36 26.70 24.40 27.01 C 24.44 27.28 23.00 28.41 22.73 28.79 C 22.29 29.41 22.00 30.20 22.02 30.97 C 22.13 34.73 29.97 36.24 32.85 37.03 C 34.09 37.37 35.34 37.69 36.57 38.07 C 41.86 39.70 48.07 42.53 47.97 49.01 C 47.83 57.83 37.05 60.53 29.93 59.92 Z"
+            />
+          </svg>
+          <span>Luat.app · DOS/Luat</span>
           <span class="brand-sub" data-i18n="brandSub">Cổng Tài liệu Nhà phát triển</span>
         </a>
 
@@ -78,7 +102,7 @@
             <span class="badge badge-accent">Apache-2.0 Open Ecosystem</span>
             <span class="badge badge-free">MCP {{MCP_PROTOCOL_VERSION}}</span>
             <span class="badge">OpenAPI {{OPENAPI_VERSION}}</span>
-            <span class="badge">@dos.ai/law v{{TS_SDK_VERSION}} · dos-law v{{PY_SDK_VERSION}}</span>
+            <span class="badge">@dos.ai/law v{{TS_SDK_VERSION}} · dos-law v{{PY_SDK_VERSION}} · Go SDK</span>
           </div>
 
           <h1 id="hero-title" tabindex="-1" data-i18n="heroTitle">
@@ -104,6 +128,12 @@
             </a>
             <a class="btn" href="./openapi-custom-gpt.json" download data-i18n="ctaCustomGpt">
               Tải Custom GPT OpenAPI (.json)
+            </a>
+            <a class="btn" href="./llms.txt" target="_blank" data-i18n="ctaLlmsTxt">
+              llms.txt
+            </a>
+            <a class="btn" href="./llms-full.txt" target="_blank" data-i18n="ctaLlmsFullTxt">
+              llms-full.txt
             </a>
           </div>
 
@@ -308,7 +338,7 @@
             <div>
               <h2 data-i18n="quickstartTitle">4. Bắt đầu nhanh, SDK, CLI (dos-law-check) &amp; Mã lỗi chuẩn</h2>
               <p data-i18n="quickstartLead">
-                Cả TypeScript SDK (<code>@dos.ai/law</code>) và Python SDK (<code>dos-law</code>) đều không có phụ thuộc runtime bên thứ ba, hỗ trợ REST v1, MCP 2025-03-26, retry 429/503 và xác thực webhook HMAC-SHA256.
+                Cả TypeScript SDK (<code>@dos.ai/law</code>), Python SDK (<code>dos-law</code>) và Go SDK (<code>sdks/go</code>) đều không có phụ thuộc runtime bên thứ ba, hỗ trợ REST v1, MCP 2025-03-26, retry 429/503 và xác thực webhook HMAC-SHA256.
               </p>
             </div>
           </div>
@@ -329,7 +359,7 @@
         <div class="container">
           <div class="section-head">
             <div>
-              <h2 data-i18n="toolsTitle">5. Công cụ thử nghiệm nhanh (Canonical URI &amp; Webhook HMAC-SHA256)</h2>
+              <h2 data-i18n="toolsTitle">5. Công cụ thử nghiệm nhanh (Snippet Generator, Canonical URI &amp; Webhook HMAC-SHA256)</h2>
               <p data-i18n="toolsLead">
                 Chạy 100% cục bộ trên trình duyệt (client-side), tuyệt đối không gửi dữ liệu hay khóa bí mật ra ngoài mạng.
               </p>
@@ -337,6 +367,84 @@
           </div>
 
           <div class="playground-grid">
+            <article id="snippet-generator" class="track-card track-card-featured">
+              <div class="track-header">
+                <h3 data-i18n="snipGenTitle">Trình tạo mã gọi API &amp; MCP 1 chạm (1-Click Snippet Generator)</h3>
+                <span class="badge badge-free" data-i18n="badgeClientOnly">● 100% Trình duyệt</span>
+              </div>
+              <p class="track-desc" data-i18n="snipGenDesc">
+                Chọn bất kỳ tuyến REST v1 (19 thao tác) hoặc công cụ MCP 2025-03-26 (11 công cụ) để lấy ngay đoạn mã chạy thật cho curl, TypeScript (@dos.ai/law), Python (dos-law), Go (sdks/go) và MCP JSON-RPC.
+              </p>
+
+              <div class="playground-presets">
+                <span class="preset-label" data-i18n="snipPresetsLabel">Mẫu phổ biến:</span>
+                <div class="filter-pills" role="group" aria-label="Mẫu Endpoint phổ biến" data-i18n-aria="snipPresetsAria">
+                  <button type="button" class="pill-btn snippet-preset-btn" data-snippet-kind="rest" data-snippet-id="searchLaws">POST /search</button>
+                  <button type="button" class="pill-btn snippet-preset-btn" data-snippet-kind="rest" data-snippet-id="browseCatalog">GET /catalog</button>
+                  <button type="button" class="pill-btn snippet-preset-btn" data-snippet-kind="rest" data-snippet-id="verifyCitation">POST /citations/verify</button>
+                  <button type="button" class="pill-btn snippet-preset-btn" data-snippet-kind="mcp" data-snippet-id="check_obligations">MCP check_obligations</button>
+                  <button type="button" class="pill-btn snippet-preset-btn" data-snippet-kind="mcp" data-snippet-id="subscribe_changes">MCP subscribe_changes</button>
+                </div>
+              </div>
+
+              <div class="snippet-controls-grid">
+                <div class="playground-field">
+                  <span class="preset-label" data-i18n="snipModeLabel">Chế độ giao thức</span>
+                  <div class="filter-pills" role="group" aria-label="Chọn loại giao thức" data-i18n-aria="snipModeAria">
+                    <button type="button" id="snippet-mode-rest" class="pill-btn" data-snippet-mode="rest" aria-pressed="true" data-i18n="snipModeRest">REST API v1 (19)</button>
+                    <button type="button" id="snippet-mode-mcp" class="pill-btn" data-snippet-mode="mcp" aria-pressed="false" data-i18n="snipModeMcp">Công cụ MCP (11)</button>
+                  </div>
+                </div>
+
+                <div class="playground-field snippet-target-select-wrap">
+                  <label for="snippet-target-select" data-i18n="snipTargetLabel">Chọn Endpoint hoặc Công cụ MCP</label>
+                  <select id="snippet-target-select" class="search-input mono-input"></select>
+                </div>
+
+                <div class="playground-field">
+                  <label for="snippet-env-select" data-i18n="snipEnvLabel">Môi trường Gateway</label>
+                  <select id="snippet-env-select" class="search-input">
+                    <option value="prod" data-i18n="snipEnvProd">Production (api.dos.ai)</option>
+                    <option value="beta" data-i18n="snipEnvBeta">Beta (beta-api.dos.ai)</option>
+                  </select>
+                </div>
+              </div>
+
+              <div id="snippet-target-meta" class="snippet-target-meta" aria-live="polite"></div>
+
+              <div id="snippet-tabs-bar" class="tabs-bar" role="tablist" aria-label="Chọn ngôn ngữ đoạn mã" data-i18n-aria="snippetTabAria">
+                <button type="button" id="snip-gen-tab-curl" class="tab-btn" role="tab" aria-selected="true" tabindex="0" data-snippet-lang="curl">curl</button>
+                <button type="button" id="snip-gen-tab-typescript" class="tab-btn" role="tab" aria-selected="false" tabindex="-1" data-snippet-lang="typescript">TypeScript (@dos.ai/law)</button>
+                <button type="button" id="snip-gen-tab-python" class="tab-btn" role="tab" aria-selected="false" tabindex="-1" data-snippet-lang="python">Python (dos-law)</button>
+                <button type="button" id="snip-gen-tab-go" class="tab-btn" role="tab" aria-selected="false" tabindex="-1" data-snippet-lang="go">Go (sdks/go)</button>
+                <button type="button" id="snip-gen-tab-mcpJsonRpc" class="tab-btn" role="tab" aria-selected="false" tabindex="-1" data-snippet-lang="mcpJsonRpc">MCP JSON-RPC</button>
+              </div>
+
+              <div id="snippet-tabpanel" role="tabpanel" aria-labelledby="snip-gen-tab-curl">
+                <div class="snippet-action-bar">
+                  <span id="snippet-note" class="snippet-note"></span>
+                </div>
+                <div class="copyable">
+                  <span class="copy-wrap">
+                    <button
+                      type="button"
+                      id="snippet-copy-btn"
+                      class="copy-button"
+                      command="--copy"
+                      commandfor="snippet-code-output"
+                      aria-label="Sao chép đoạn mã vừa tạo"
+                      data-i18n-aria="snipCopyAria"
+                      data-i18n="copyBtn"
+                    >
+                      Sao chép
+                    </button>
+                    <span class="copy-tip" role="status"></span>
+                  </span>
+                  <pre tabindex="0"><code id="snippet-code-output"></code></pre>
+                </div>
+              </div>
+            </article>
+
             <article id="uri-playground" class="track-card">
               <div class="track-header">
                 <h3 data-i18n="uriToolTitle">Trình kiểm tra &amp; phân tích Canonical ELI/AKN URI</h3>
@@ -539,13 +647,13 @@
               </thead>
               <tbody>
                 <tr>
-                  <th scope="row" data-i18n="rowSdkTitle">SDK TypeScript (@dos.ai/law), Python (dos-law) &amp; CLI dos-law-check</th>
+                  <th scope="row" data-i18n="rowSdkTitle">SDK TypeScript (@dos.ai/law), Python (dos-law), Go (sdks/go) &amp; CLI dos-law-check</th>
                   <td><code>DOS/Luat</code> (<code>sdks/</code>)</td>
                   <td data-i18n="rowSdkLicense">Apache-2.0 · Công khai trên GitHub</td>
                 </tr>
                 <tr>
-                  <th scope="row" data-i18n="rowMcpTitle">Manifest 11 công cụ MCP, 8 cấu hình CLI/IDE &amp; Custom GPT OpenAPI</th>
-                  <td><code>DOS/Luat</code> (<code>mcp/</code>, <code>connectors/</code>)</td>
+                  <th scope="row" data-i18n="rowMcpTitle">Manifest MCP (server.json, 11 công cụ), 8 cấu hình CLI/IDE, Agent Skills &amp; Workflows</th>
+                  <td><code>DOS/Luat</code> (<code>mcp/</code>, <code>connectors/</code>, <code>skills/</code>, <code>workflows/</code>)</td>
                   <td data-i18n="rowMcpLicense">Apache-2.0 · Công khai trên GitHub</td>
                 </tr>
                 <tr>
@@ -591,6 +699,8 @@
           <span data-i18n="footerMeta">Tạo tự động không phụ thuộc ngoài từ đặc tả gốc của repository.</span>
         </div>
         <div class="footer-links">
+          <a href="./llms.txt" target="_blank">llms.txt</a>
+          <a href="./llms-full.txt" target="_blank">llms-full.txt</a>
           <a href="./data.json" target="_blank">data.json</a>
           <a href="./openapi-v1.yaml" target="_blank">openapi-v1.yaml</a>
           <a href="./openapi-custom-gpt.json" target="_blank">openapi-custom-gpt.json</a>
