@@ -6,6 +6,21 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-12-16
+
+### Added
+- **Official MCP Registry & Open Agent Skills:** Added `server.json` registering `ai.dos/law` (`https://api.dos.ai/mcp/law` Streamable HTTP & `@dos.ai/law` `dos-law-check mcp-proxy`) and 3 open Vietnamese Legal Agent Skills under `skills/` (`vn-law-research`, `vn-citation-verify`, `vn-compliance-check`, installable via `npx skills add DOS/Luat`) with bilingual documentation (`skills/README.md`, `skills/README.vi.md`) (#100, #111).
+- **Zero-Dependency Go SDK (`sdks/go`):** Added official Go 1.22+ module (`github.com/DOS/Luat/sdks/go`, package `doslaw`) implementing full REST v1 `Client` (19 operations + `/openapi.json` discovery + bounded `429`/`503` retries), Streamable HTTP `MCPClient` (`MCP 2025-03-26`, JSON & SSE), Canonical ELI/AKN URI helpers, and constant-time HMAC-SHA256 webhook verification (`SignWebhookPayload`, `VerifyWebhookSignature`) (#104, #112).
+- **5 New AI Client MCP Configs (13 Total):** Added `windsurf.json`, `zed.json`, `cline.json`, `jetbrains.json`, and `cherry-studio.json` under `mcp/configs/` with full TypeScript and Python `dos-law-check init` CLI parity, docs portal integration, and `scripts/validate-specs.mjs` enforcement (#105, #115).
+- **`audit-citations` CLI & Library (`@dos.ai/law` & `dos-law`):** Added `dos-law-check audit-citations` and programmatic citation extraction/auditing helpers (`auditCitationsText` / `audit_citations_text`, `extractCitationsFromText` / `extract_citations_from_text`, `formatAuditReport` / `format_audit_report`) across both TypeScript and Python SDKs with `--offline`, `--extract-only`, `--as-of`, `--json`, and `--fail-on-invalid` modes (#106, #113).
+- **No-Code Workflows & Google Sheets Formulas:** Added importable **n8n** workflow JSON blueprints (`workflows/n8n/*.workflow.json`), **Dify** OpenAPI tool & Chatflow DSL templates (`workflows/dify/`), and zero-code **Google Sheets** Apps Script custom functions (`examples/google-sheets/Code.gs`: `=LUAT_TRA_CUU`, `=LUAT_HIEU_LUC`, `=LUAT_XAC_MINH`) (#101, #108).
+- **Telegram Vietnamese Legal Assistant Bot Starter:** Added zero-dependency Node 22+ starter (`examples/telegram-law-bot/`) powered by `@dos.ai/law` supporting `/start`, `/help`, `/tra`, `/hieuluc`, and `/xacminh`, both long-polling and constant-time-verified HTTP webhook modes, secret redaction, and offline unit tests (#103, #109).
+- **Daily Live Contract Smoke Verification:** Added scheduled daily parity check (`.github/workflows/contract-smoke.yml`, `scripts/smoke-live-contract.mjs`, `tests/smoke-live-contract.test.mjs`) validating live OpenAPI v1 (19 operations) and `MCP 2025-03-26` (11 tools) against `https://api.dos.ai/v1/law` and `https://api.dos.ai/mcp/law` (#102, #110).
+- **Luat.app Brand Sync, `llms.txt`, & 1-Click Snippet Generator:** Synced the flat `#0AA06E` rounded `§` `Luat.app` SVG brand logo (`site/favicon.svg`), added live npm/PyPI/Release badges to `README.md` and `README.vi.md`, generated LLM-native docs (`site/llms.txt`, `site/llms-full.txt`) and a 1-click API Snippet Generator (`curl`, TypeScript, Python, Go, MCP JSON-RPC) in `site/`, and wired Go SDK + smoke self-tests into `.github/workflows/ci.yml` and `scripts/validate-specs.mjs` (#107, #114).
+
+### Changed
+- Bumped `@dos.ai/law` (TypeScript), `dos-law` (Python, exporting `dos_law.__version__`), `doslaw` (`sdks/go` `SDKVersion`), `server.json`, `examples/telegram-law-bot`, `skills/` references, `README*.md` release badge, and regenerated `site/llms.txt` / `site/llms-full.txt` from `0.4.0` to `0.5.0` (#116).
+
 ## [0.4.0] - 2026-12-15
 
 ### Added
@@ -69,7 +84,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Thin zero-dependency `dos-law-check` developer CLI (`mcp-check`, `uri-check`, `webhook-sign`, `webhook-verify`, `webhook-send`) inside `@dos/law-sdk` (#15, #18).
 - CC-PO repository configuration (`docs/product-owner-config.md`) (#2).
 
-[Unreleased]: https://github.com/DOS/Luat/compare/v0.4.0...HEAD
+[Unreleased]: https://github.com/DOS/Luat/compare/v0.5.0...HEAD
+[0.5.0]: https://github.com/DOS/Luat/compare/v0.4.0...v0.5.0
 [0.4.0]: https://github.com/DOS/Luat/compare/v0.3.0...v0.4.0
 [0.3.0]: https://github.com/DOS/Luat/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/DOS/Luat/compare/v0.1.0...v0.2.0

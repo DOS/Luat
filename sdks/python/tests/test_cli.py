@@ -15,6 +15,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any, get_args
 
+import dos_law
 from dos_law.cli import is_allowed_endpoint_url, run_cli
 from dos_law.mcp import MCP_PROTOCOL_VERSION
 from dos_law.types import CatalogDocTypeInput, EffectivenessStatus, SearchInScope
@@ -335,7 +336,8 @@ class CliEntrypointTests(unittest.TestCase):
     def test_pyproject_script_metadata_and_module_help(self) -> None:
         sdk_root = Path(__file__).resolve().parents[1]
         pyproject = tomllib.loads((sdk_root / "pyproject.toml").read_text("utf-8"))
-        self.assertEqual(pyproject["project"]["version"], "0.4.0")
+        self.assertEqual(pyproject["project"]["version"], "0.5.0")
+        self.assertEqual(dos_law.__version__, "0.5.0")
         self.assertEqual(pyproject["project"]["dependencies"], [])
         self.assertEqual(
             pyproject["project"]["scripts"]["dos-law-check"],
