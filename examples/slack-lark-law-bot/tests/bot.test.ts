@@ -1059,7 +1059,7 @@ test("edge cases: async response_url errors, document-scope hieuluc, Lark concur
       headers: { "content-type": "application/json" },
       body: eventPayload,
     });
-    assert.equal(req2.status, 200);
+    assert.equal(req2.status, 409);
     assert.equal(((await req2.json()) as { status: string }).status, "in_progress");
     releaseLookup();
     assert.equal((await req1).status, 200);

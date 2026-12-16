@@ -64,6 +64,25 @@ interface ZaloApiResponseEnvelope {
   data?: unknown;
 }
 
+const PERMANENT_ZALO_RECIPIENT_ERROR_CODES = new Set([-213, -230]);
+
+export class ZaloOaApiError extends Error {
+  readonly httpStatus: number;
+  readonly errorCode?: number;
+  readonly permanent: boolean;
+
+  constructor(
+    message: string,
+    options: { httpStatus: number; errorCode?: number; permanent: boolean }
+  ) {
+    super(message);
+    this.name = "ZaloOaApiError";
+    this.httpStatus = options.httpStatus;
+    this.errorCode = options.errorCode;
+    this.permanent = options.permanent;
+  }
+}
+
 export interface VerifyZaloSignatureOptions {
   appId: string;
   oaSecret: string;
@@ -299,13 +318,26 @@ export function createZaloOaClient(options: ZaloClientOptions): ZaloOaSender {
               : response.ok
                 ? "invalid_zalo_response_body"
                 : `HTTP ${response.status}`);
-          throw new Error(
-            redactSecrets(`Zalo OA sendTextMessage failed: ${detail}`, [token])
+          const errorCode =
+            typeof parsed?.error === "number" ? parsed.error : undefined;
+          const permanent =
+            errorCode !== undefined &&
+            PERMANENT_ZALO_RECIPIENT_ERROR_CODES.has(errorCode);
+          throw new ZaloOaApiError(
+            redactSecrets(`Zalo OA sendTextMessage failed: ${detail}`, [token]),
+            {
+              httpStatus: response.status,
+              errorCode,
+              permanent,
+            }
           );
         }
 
         return parsed;
       } catch (err) {
+        if (err instanceof ZaloOaApiError) {
+          throw err;
+        }
         if (
           err instanceof Error &&
           (err.name === "AbortError" || err.name === "TimeoutError")

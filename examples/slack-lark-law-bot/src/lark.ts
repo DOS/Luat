@@ -809,8 +809,8 @@ export function createLarkEventHandler(options: LarkHandlerOptions) {
         return;
       }
       if (inFlightEventIds.has(eventId)) {
-        sendJson(res, 200, {
-          ok: true,
+        sendJson(res, 409, {
+          ok: false,
           status: "in_progress",
           event_id: eventId,
         });

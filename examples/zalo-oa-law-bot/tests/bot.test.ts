@@ -851,10 +851,59 @@ test("edge cases: follow event, guide text, unknown slash, malformed app_id, and
   assert.equal(statusSeen, 400);
   assert.ok(bodySeen.includes("bad_request"));
 
-  // Zalo OA client rejects HTTP 200 invalid non-JSON body
+  // Zalo OA client rejects HTTP 200 invalid non-JSON body and classifies permanent -213 errors
   const badZaloClient = createZaloOaClient({
     accessToken: FAKE_ZALO_ACCESS_TOKEN,
     fetchImpl: async () => new Response("invalid-not-json", { status: 200 }),
   });
   await assert.rejects(() => badZaloClient.sendTextMessage("u1", "hi"), /invalid_zalo_response_body/);
+
+  const permanentZaloClient = createZaloOaClient({
+    accessToken: FAKE_ZALO_ACCESS_TOKEN,
+    fetchImpl: async () =>
+      new Response(JSON.stringify({ error: -213, message: "Out of 48h window" }), {
+        status: 200,
+        headers: { "content-type": "application/json" },
+      }),
+  });
+  const permServer = createServer(
+    createZaloBotServerHandler({
+      zaloAppId: FAKE_ZALO_APP_ID,
+      zaloOaSecret: FAKE_ZALO_OA_SECRET,
+      dosLegalWebhookSecret: FAKE_LEGAL_WATCH_SECRET,
+      verifyWebhookSignature,
+      lawClient: createMockLawClient(),
+      zalo: permanentZaloClient,
+      subscribedUserIds: ["u_expired_48h"],
+      nowSeconds: () => 1_765_800_000,
+    })
+  );
+  await new Promise<void>((r) => permServer.listen(0, "127.0.0.1", r));
+  try {
+    const port = (permServer.address() as AddressInfo).port;
+    const permEv: WebhookEvent = {
+      event_type: "legal.wiki.stale",
+      delivery_id: "01950000-0000-7000-8000-000000000999",
+      occurred_at: "2026-12-16T00:00:00Z",
+      domains: ["tax"],
+    };
+    const permBody = JSON.stringify(permEv);
+    const permSigned = signWebhookPayload({
+      secret: FAKE_LEGAL_WATCH_SECRET,
+      rawBody: permBody,
+      timestampSec: 1_765_800_000,
+      deliveryId: permEv.delivery_id,
+    });
+    const permRes = await fetch(`http://127.0.0.1:${port}/webhooks/dos-law`, {
+      method: "POST",
+      headers: { "content-type": "application/json", ...permSigned.headers },
+      body: permBody,
+    });
+    assert.equal(permRes.status, 200);
+    const permJson = (await permRes.json()) as { status: string; delivered_count: number };
+    assert.equal(permJson.status, "processed");
+    assert.equal(permJson.delivered_count, 0);
+  } finally {
+    await new Promise<void>((r) => permServer.close(() => r()));
+  }
 });

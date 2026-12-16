@@ -12,7 +12,7 @@ import {
   recordBoundedSeen,
   sendJson,
 } from "./sdk.ts";
-import type { ZaloOaSender } from "./zalo.ts";
+import { ZaloOaApiError, type ZaloOaSender } from "./zalo.ts";
 
 export const LEGAL_WATCH_TOLERANCE_SECONDS = 300; // ±5 minutes
 const MIN_WEBHOOK_SECRET_LENGTH = 16;
@@ -228,14 +228,21 @@ export function createLegalWatchHandler(options: LegalWatchHandlerOptions) {
           sentForDelivery.add(userId);
           newlyDelivered++;
         } catch (err) {
-          failedUserIds.push(userId);
           const detail = err instanceof Error ? err.message : String(err);
+          const isPermanent =
+            err instanceof ZaloOaApiError && err.permanent;
           options.onError?.(
             redactSecrets(
-              `[zalo-oa-law-bot] Legal Watch fan-out to ${userId} failed for delivery ${verification.deliveryId}: ${detail}`,
+              `[zalo-oa-law-bot] Legal Watch fan-out to ${userId} ${isPermanent ? "skipped (permanent Zalo error)" : "failed"} for delivery ${verification.deliveryId}: ${detail}`,
               secrets
             )
           );
+          if (isPermanent) {
+            // Do not block the entire delivery or trigger infinite retries for unreachably blocked/expired users.
+            sentForDelivery.add(userId);
+          } else {
+            failedUserIds.push(userId);
+          }
         }
       }
 
