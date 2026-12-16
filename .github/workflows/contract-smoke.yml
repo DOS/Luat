@@ -1,0 +1,41 @@
+name: Live Contract Smoke Check
+
+on:
+  schedule:
+    - cron: "0 2 * * *"
+  workflow_dispatch:
+    inputs:
+      base_url:
+        description: "REST OpenAPI v1 base URL"
+        required: false
+        default: "https://api.dos.ai/v1/law"
+        type: string
+      mcp_url:
+        description: "Streamable HTTP MCP endpoint URL"
+        required: false
+        default: "https://api.dos.ai/mcp/law"
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  contract-smoke:
+    name: Daily Live Contract Smoke Check
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+      - name: Run offline contract smoke tests
+        run: node --test tests/smoke-live-contract.test.mjs
+      - name: Run live gateway contract smoke check
+        env:
+          SMOKE_BASE_URL: ${{ inputs.base_url || 'https://api.dos.ai/v1/law' }}
+          SMOKE_MCP_URL: ${{ inputs.mcp_url || 'https://api.dos.ai/mcp/law' }}
+        run: |
+          node scripts/smoke-live-contract.mjs \
+            --base-url "${SMOKE_BASE_URL}" \
+            --mcp-url "${SMOKE_MCP_URL}"
