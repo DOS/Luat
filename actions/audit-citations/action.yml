@@ -36,13 +36,13 @@ inputs:
 
 outputs:
   total:
-    description: "Total unique Vietnamese legal citations detected across audited files."
+    description: "Total unique Vietnamese legal citations (and malformed URI candidates) detected across all audited files."
     value: ${{ steps.audit.outputs.total }}
   verified:
-    description: "Number of citations verified as currently valid/in-force (0 in offline mode)."
+    description: "Number of unique citations verified as currently valid/in-force (0 in offline mode)."
     value: ${{ steps.audit.outputs.verified }}
   issues:
-    description: "Number of invalid, expired, repealed, amended-replaced, or unresolved citations."
+    description: "Number of unique invalid, expired, repealed, replaced, unresolved, or malformed-URI citations."
     value: ${{ steps.audit.outputs.issues }}
 
 runs:
@@ -63,6 +63,7 @@ runs:
     - id: audit
       shell: bash
       env:
+        ACTION_PATH: ${{ github.action_path }}
         INPUT_PATHS: ${{ inputs.paths }}
         INPUT_AS_OF_DATE: ${{ inputs.as-of-date }}
         INPUT_API_KEY: ${{ inputs.api-key }}
@@ -70,4 +71,4 @@ runs:
         INPUT_FAIL_ON_ERROR: ${{ inputs.fail-on-error }}
         INPUT_SUMMARY: ${{ inputs.summary }}
         INPUT_REQUIRE_LIVE: ${{ inputs.require-live }}
-      run: node "${{ github.action_path }}/run-action.mjs"
+      run: node "$ACTION_PATH/run-action.mjs"
