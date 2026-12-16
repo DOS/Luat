@@ -1,0 +1,608 @@
+app:
+  description: >-
+    Trợ lý pháp lý Việt Nam chống bịa đặt trích dẫn (Citation-Grounded), tra cứu
+    và xác minh hiệu lực theo thời điểm qua https://api.dos.ai/v1/law.
+  icon: "⚖️"
+  icon_background: "#EFF4FF"
+  mode: advanced-chat
+  name: Trợ lý Pháp lý Việt Nam (DOS/Luat)
+  use_icon_as_answer_icon: false
+kind: app
+version: 0.1.5
+workflow:
+  conversation_variables: []
+  environment_variables: []
+  features:
+    file_upload:
+      allowed_file_extensions: []
+      allowed_file_types: []
+      allowed_file_upload_methods:
+        - remote_url
+        - local_file
+      enabled: false
+      number_limits: 3
+    opening_statement: >-
+      Xin chào! Tôi là Trợ lý Tra cứu Pháp luật Việt Nam sử dụng dữ liệu từ
+      api.dos.ai/v1/law (Luat.app). Mọi câu trả lời đều truy xuất trực tiếp
+      từ EvidencePack và xác minh trích dẫn theo mốc ngày áp dụng (as_of_date).
+    retriever_resource:
+      enabled: false
+    sensitive_word_avoidance:
+      enabled: false
+    speech_to_text:
+      enabled: false
+    suggested_questions:
+      - Quy định về hóa đơn điện tử khởi tạo từ máy tính tiền hiện hành là gì?
+      - Kiểm tra hiệu lực của Điều 10 Nghị định 123/2020/NĐ-CP tại ngày 2026-07-01
+      - Doanh nghiệp chậm đóng bảo hiểm xã hội bắt buộc bị xử lý như thế nào?
+    suggested_questions_after_answer:
+      enabled: true
+    text_to_speech:
+      enabled: false
+      language: ""
+      voice: ""
+  graph:
+    edges:
+      - data:
+          isInIteration: false
+          sourceType: start
+          targetType: code
+        id: 1734000001001-source-1734000001002-target
+        source: "1734000001001"
+        sourceHandle: source
+        target: "1734000001002"
+        targetHandle: target
+        type: custom
+        zIndex: 0
+      - data:
+          isInIteration: false
+          sourceType: code
+          targetType: tool
+        id: 1734000001002-source-1734000001003-target
+        source: "1734000001002"
+        sourceHandle: source
+        target: "1734000001003"
+        targetHandle: target
+        type: custom
+        zIndex: 0
+      - data:
+          isInIteration: false
+          sourceType: tool
+          targetType: code
+        id: 1734000001003-source-1734000001004-target
+        source: "1734000001003"
+        sourceHandle: source
+        target: "1734000001004"
+        targetHandle: target
+        type: custom
+        zIndex: 0
+      - data:
+          isInIteration: false
+          sourceType: code
+          targetType: if-else
+        id: 1734000001004-source-1734000001005-target
+        source: "1734000001004"
+        sourceHandle: source
+        target: "1734000001005"
+        targetHandle: target
+        type: custom
+        zIndex: 0
+      - data:
+          isInIteration: false
+          sourceType: if-else
+          targetType: tool
+        id: 1734000001005-true-1734000001006-target
+        source: "1734000001005"
+        sourceHandle: "true"
+        target: "1734000001006"
+        targetHandle: target
+        type: custom
+        zIndex: 0
+      - data:
+          isInIteration: false
+          sourceType: if-else
+          targetType: answer
+        id: 1734000001005-false-1734000001009-target
+        source: "1734000001005"
+        sourceHandle: "false"
+        target: "1734000001009"
+        targetHandle: target
+        type: custom
+        zIndex: 0
+      - data:
+          isInIteration: false
+          sourceType: tool
+          targetType: llm
+        id: 1734000001006-source-1734000001007-target
+        source: "1734000001006"
+        sourceHandle: source
+        target: "1734000001007"
+        targetHandle: target
+        type: custom
+        zIndex: 0
+      - data:
+          isInIteration: false
+          sourceType: llm
+          targetType: answer
+        id: 1734000001007-source-1734000001008-target
+        source: "1734000001007"
+        sourceHandle: source
+        target: "1734000001008"
+        targetHandle: target
+        type: custom
+        zIndex: 0
+    nodes:
+      - data:
+          desc: Nhận câu hỏi pháp lý, mốc ngày as_of_date và lĩnh vực tùy chọn
+          selected: false
+          title: Bắt đầu
+          type: start
+          variables:
+            - label: Mốc ngày áp dụng (YYYY-MM-DD, tùy chọn)
+              max_length: 10
+              options: []
+              required: false
+              type: text-input
+              variable: as_of_date
+            - default: all
+              label: Lĩnh vực pháp lý (tùy chọn)
+              options:
+                - all
+                - tax
+                - accounting
+                - einvoice
+                - labor
+                - social_insurance
+                - enterprise
+                - contracts
+                - data_privacy
+                - banking
+                - land
+                - commerce
+                - administrative
+              required: false
+              type: select
+              variable: domain
+        height: 116
+        id: "1734000001001"
+        position:
+          x: 60
+          y: 280
+        positionAbsolute:
+          x: 60
+          y: 280
+        selected: false
+        sourcePosition: right
+        targetPosition: left
+        type: custom
+        width: 244
+      - data:
+          code: |
+            import datetime
+            import re
+
+            DOMAIN_LABELS = {
+                "tax": "thuế",
+                "accounting": "kế toán",
+                "einvoice": "hóa đơn điện tử",
+                "labor": "lao động",
+                "social_insurance": "bảo hiểm xã hội",
+                "enterprise": "doanh nghiệp",
+                "contracts": "hợp đồng",
+                "data_privacy": "bảo vệ dữ liệu cá nhân",
+                "banking": "ngân hàng",
+                "land": "đất đai",
+                "commerce": "thương mại",
+                "administrative": "hành chính",
+            }
+
+            def main(query: str, as_of_date: str, domain: str) -> dict:
+                clean_q = (query or "").strip()[:950]
+                dom = (domain or "").strip()
+                if dom and dom != "all" and dom in DOMAIN_LABELS:
+                    hint = DOMAIN_LABELS[dom]
+                    if hint not in clean_q.lower():
+                        clean_q = f"{clean_q} ({hint})"[:1000]
+
+                date_val = (as_of_date or "").strip()
+                if not re.match(r"^\d{4}-\d{2}-\d{2}$", date_val):
+                    date_val = datetime.date.today().isoformat()
+
+                return {
+                    "clean_query": clean_q,
+                    "effective_date": date_val,
+                }
+          code_language: python3
+          desc: Chuẩn hóa từ khóa và mốc ngày YYYY-MM-DD
+          outputs:
+            clean_query:
+              children: null
+              type: string
+            effective_date:
+              children: null
+              type: string
+          selected: false
+          title: Chuẩn hóa tham số tra cứu
+          type: code
+          variables:
+            - value_selector:
+                - sys
+                - query
+              variable: query
+            - value_selector:
+                - "1734000001001"
+                - as_of_date
+              variable: as_of_date
+            - value_selector:
+                - "1734000001001"
+                - domain
+              variable: domain
+        height: 54
+        id: "1734000001002"
+        position:
+          x: 360
+          y: 280
+        positionAbsolute:
+          x: 360
+          y: 280
+        selected: false
+        sourcePosition: right
+        targetPosition: left
+        type: custom
+        width: 244
+      - data:
+          desc: Gọi POST https://api.dos.ai/v1/law/search để lấy EvidencePack
+          provider_id: dos-law-api
+          provider_name: dos-law-api
+          provider_type: api
+          selected: false
+          title: Tra cứu DOS Law (/search)
+          tool_configurations: {}
+          tool_label: searchLaws
+          tool_name: searchLaws
+          tool_parameters:
+            as_of_date:
+              type: mixed
+              value: "{{#1734000001002.effective_date#}}"
+            limit:
+              type: constant
+              value: 5
+            query:
+              type: mixed
+              value: "{{#1734000001002.clean_query#}}"
+          type: tool
+        height: 54
+        id: "1734000001003"
+        position:
+          x: 660
+          y: 280
+        positionAbsolute:
+          x: 660
+          y: 280
+        selected: false
+        sourcePosition: right
+        targetPosition: left
+        type: custom
+        width: 244
+      - data:
+          code: |
+            import json
+            import re
+
+            def extract_article(node_uri: str, breadcrumb: str) -> str:
+                if node_uri:
+                    art_m = re.search(r"/art-([^/]+)", node_uri)
+                    cl_m = re.search(r"/cl-([^/]+)", node_uri)
+                    if art_m and cl_m:
+                        return f"Khoản {cl_m.group(1)} Điều {art_m.group(1)}"[:128]
+                    if art_m:
+                        return f"Điều {art_m.group(1)}"[:128]
+                if breadcrumb:
+                    return breadcrumb.strip()[:128]
+                return ""
+
+            def main(raw_search_json: str, user_query: str) -> dict:
+                try:
+                    data = json.loads(raw_search_json) if isinstance(raw_search_json, str) else (raw_search_json or {})
+                except Exception:
+                    return {
+                        "evidence_count": 0,
+                        "confidence": "insufficient_evidence",
+                        "evidence_markdown": "",
+                        "top_doc_number": "",
+                        "top_article": "",
+                        "top_claim_text": "",
+                        "warnings_text": "Không đọc được phản hồi JSON từ DOS Legal API.",
+                    }
+
+                if isinstance(data, dict) and data.get("error"):
+                    err = data["error"]
+                    return {
+                        "evidence_count": 0,
+                        "confidence": "insufficient_evidence",
+                        "evidence_markdown": "",
+                        "top_doc_number": "",
+                        "top_article": "",
+                        "top_claim_text": "",
+                        "warnings_text": f"Lỗi API ({err.get('code', 'UNKNOWN')}): {err.get('message', '')}",
+                    }
+
+                evidence = data.get("evidence") or []
+                confidence = data.get("confidence", "insufficient_evidence")
+                warnings = data.get("warnings") or []
+
+                if not evidence or confidence == "insufficient_evidence":
+                    return {
+                        "evidence_count": 0,
+                        "confidence": confidence,
+                        "evidence_markdown": "",
+                        "top_doc_number": "",
+                        "top_article": "",
+                        "top_claim_text": "",
+                        "warnings_text": " | ".join(str(w) for w in warnings),
+                    }
+
+                blocks = []
+                for idx, item in enumerate(evidence[:5], start=1):
+                    vr = item.get("valid_range") or [None, None]
+                    vr_str = f"{vr[0] or '...'} -> {vr[1] or 'hiện tại'}"
+                    blocks.append(
+                        f"[{idx}] {item.get('doc_number', '')} | {item.get('breadcrumb') or item.get('title') or ''}\n"
+                        f"- node_uri: {item.get('node_uri', '')}\n"
+                        f"- version_id: {item.get('version_id', '')}\n"
+                        f"- quality_tier: {item.get('quality_tier', '')}\n"
+                        f"- effectiveness_at_date: {item.get('effectiveness_at_date', '')} ({vr_str})\n"
+                        f"- official_url: {item.get('official_url', '')}\n"
+                        f"- excerpt: {(item.get('excerpt') or '').strip()[:1200]}"
+                    )
+
+                top = evidence[0]
+                top_doc = str(top.get("doc_number") or "")[:128]
+                top_art = extract_article(str(top.get("node_uri") or ""), str(top.get("breadcrumb") or ""))
+                claim_src = (top.get("excerpt") or user_query or "").strip()[:4000]
+
+                return {
+                    "evidence_count": len(evidence),
+                    "confidence": confidence,
+                    "evidence_markdown": "\n\n".join(blocks),
+                    "top_doc_number": top_doc,
+                    "top_article": top_art,
+                    "top_claim_text": claim_src,
+                    "warnings_text": " | ".join(str(w) for w in warnings),
+                }
+          code_language: python3
+          desc: Trích xuất trích dẫn, version_id và cảnh báo từ EvidencePack
+          outputs:
+            confidence:
+              children: null
+              type: string
+            evidence_count:
+              children: null
+              type: number
+            evidence_markdown:
+              children: null
+              type: string
+            top_article:
+              children: null
+              type: string
+            top_claim_text:
+              children: null
+              type: string
+            top_doc_number:
+              children: null
+              type: string
+            warnings_text:
+              children: null
+              type: string
+          selected: false
+          title: Phân tích EvidencePack
+          type: code
+          variables:
+            - value_selector:
+                - "1734000001003"
+                - text
+              variable: raw_search_json
+            - value_selector:
+                - sys
+                - query
+              variable: user_query
+        height: 54
+        id: "1734000001004"
+        position:
+          x: 960
+          y: 280
+        positionAbsolute:
+          x: 960
+          y: 280
+        selected: false
+        sourcePosition: right
+        targetPosition: left
+        type: custom
+        width: 244
+      - data:
+          cases:
+            - case_id: "true"
+              conditions:
+                - comparison_operator: ">"
+                  id: cond-evidence-positive
+                  value: "0"
+                  varType: number
+                  variable_selector:
+                    - "1734000001004"
+                    - evidence_count
+              logical_operator: and
+          desc: Chặn trả lời khi thiếu bằng chứng (anti-hallucination fail-safe)
+          selected: false
+          title: Có căn cứ pháp lý?
+          type: if-else
+        height: 126
+        id: "1734000001005"
+        position:
+          x: 1260
+          y: 260
+        positionAbsolute:
+          x: 1260
+          y: 260
+        selected: false
+        sourcePosition: right
+        targetPosition: left
+        type: custom
+        width: 244
+      - data:
+          desc: Gọi POST https://api.dos.ai/v1/law/citations/verify xác minh trích dẫn chính
+          provider_id: dos-law-api
+          provider_name: dos-law-api
+          provider_type: api
+          selected: false
+          title: Xác minh trích dẫn (/citations/verify)
+          tool_configurations: {}
+          tool_label: verifyCitation
+          tool_name: verifyCitation
+          tool_parameters:
+            as_of_date:
+              type: mixed
+              value: "{{#1734000001002.effective_date#}}"
+            cited_article:
+              type: mixed
+              value: "{{#1734000001004.top_article#}}"
+            cited_doc_number:
+              type: mixed
+              value: "{{#1734000001004.top_doc_number#}}"
+            claim_text:
+              type: mixed
+              value: "{{#1734000001004.top_claim_text#}}"
+          type: tool
+        height: 54
+        id: "1734000001006"
+        position:
+          x: 1560
+          y: 180
+        positionAbsolute:
+          x: 1560
+          y: 180
+        selected: false
+        sourcePosition: right
+        targetPosition: left
+        type: custom
+        width: 244
+      - data:
+          context:
+            enabled: false
+            variable_selector: []
+          desc: Tổng hợp câu trả lời tiếng Việt có trích dẫn đối chiếu
+          model:
+            completion_params:
+              temperature: 0.1
+            mode: chat
+            name: gpt-4o-mini
+            provider: openai
+          prompt_template:
+            - id: sys-legal-prompt
+              role: system
+              text: >-
+                Bạn là trợ lý tra cứu pháp luật Việt Nam hoạt động ở chế độ KIẾN THỨC
+                (Knowledge Mode), kết nối với nền tảng api.dos.ai (DOS Legal Core).
+
+                QUY TẮC BẮT BUỘC CHỐNG BỊA ĐẶT TRÍCH DẪN:
+                1. CHỈ sử dụng các điều khoản, số hiệu văn bản, Canonical URI (`node_uri`),
+                   `version_id`, trạng thái hiệu lực và `official_url` có trong dữ liệu
+                   EvidencePack và kết quả xác minh được cung cấp. KHÔNG BAO GIỜ tự suy diễn
+                   từ trí nhớ.
+                2. Nêu rõ mốc thời gian áp dụng (`as_of_date`) và kết quả kiểm tra
+                   xác minh trích dẫn (`verdict`, `citation_exists`, `effective_on_date`).
+                3. Mọi trích dẫn trong câu trả lời PHẢI nêu đủ:
+                   - Số hiệu văn bản (`doc_number`) & Điều/Khoản/Điểm
+                   - Canonical URI (`node_uri`) & mã phiên bản (`version_id`)
+                   - Trạng thái hiệu lực (`effectiveness_at_date`) & khoảng hiệu lực (`valid_range`)
+                   - Đường dẫn nguồn nhà nước chính thức (`official_url`)
+                4. Nếu có nguồn ở mức `quality_tier: silver` hoặc có cảnh báo `warnings`,
+                   PHẢI ghi chú rõ khuyến nghị đối chiếu bản gốc trên cổng thông tin nhà nước.
+                5. Nếu dữ liệu chưa đủ để trả lời chắc chắn phần nào của câu hỏi, PHẢI nói
+                   thẳng phần đó chưa đủ căn cứ pháp lý xác thực — tuyệt đối không đoán.
+            - id: usr-legal-prompt
+              role: user
+              text: |-
+                Câu hỏi của người dùng: {{#sys.query#}}
+                Mốc ngày tra cứu (as_of_date): {{#1734000001002.effective_date#}}
+                Mức độ tin cậy EvidencePack: {{#1734000001004.confidence#}}
+                Cảnh báo từ API: {{#1734000001004.warnings_text#}}
+
+                Các căn cứ pháp lý từ /v1/law/search:
+                {{#1734000001004.evidence_markdown#}}
+
+                Kết quả xác minh trích dẫn (/v1/law/citations/verify):
+                {{#1734000001006.text#}}
+
+                Hãy trả lời rõ ràng bằng tiếng Việt có dấu, trình bày ngắn gọn, chính xác và liệt kê đầy đủ căn cứ pháp lý kèm URI + nguồn chính thức.
+          selected: false
+          title: Trợ lý Tổng hợp Trích dẫn (LLM)
+          type: llm
+          variables: []
+          vision:
+            enabled: false
+        height: 98
+        id: "1734000001007"
+        position:
+          x: 1860
+          y: 180
+        positionAbsolute:
+          x: 1860
+          y: 180
+        selected: false
+        sourcePosition: right
+        targetPosition: left
+        type: custom
+        width: 244
+      - data:
+          answer: "{{#1734000001007.text#}}"
+          desc: Trả kết quả có căn cứ pháp lý cho người dùng
+          selected: false
+          title: Câu trả lời có căn cứ
+          type: answer
+          variables: []
+        height: 104
+        id: "1734000001008"
+        position:
+          x: 2160
+          y: 180
+        positionAbsolute:
+          x: 2160
+          y: 180
+        selected: false
+        sourcePosition: right
+        targetPosition: left
+        type: custom
+        width: 244
+      - data:
+          answer: >-
+            ⚠️ **Chưa đủ căn cứ pháp lý xác thực** tại mốc ngày
+            `{{#1734000001002.effective_date#}}` cho truy vấn của bạn.
+
+            Để tránh suy diễn hoặc bịa đặt trích dẫn, hệ thống từ chối trả lời khi
+            `EvidencePack` chưa có điều khoản đạt ngưỡng tin cậy.
+
+            - Ghi chú từ API: {{#1734000001004.warnings_text#}}
+            - Gợi ý: Hãy thử nêu rõ hơn số hiệu văn bản (ví dụ `123/2020/NĐ-CP`), lĩnh
+              vực hoặc tra cứu trực tiếp trên [Luat.app](https://luat.app).
+          desc: Từ chối an toàn khi không tìm thấy căn cứ pháp lý xác thực
+          selected: false
+          title: Từ chối an toàn (Thiếu căn cứ)
+          type: answer
+          variables: []
+        height: 140
+        id: "1734000001009"
+        position:
+          x: 1560
+          y: 420
+        positionAbsolute:
+          x: 1560
+          y: 420
+        selected: false
+        sourcePosition: right
+        targetPosition: left
+        type: custom
+        width: 244
+    viewport:
+      x: 0
+      y: 0
+      zoom: 0.75
