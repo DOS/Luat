@@ -1599,7 +1599,8 @@ export function generateLlmsFullTxt(data, repoRoot = REPO_ROOT) {
       "|---|---|---|---|---|",
       ...params.map((p) => {
         const desc = [p.description, p.constraints].filter(Boolean).join(" · ").replace(/\|/g, "\\|").replace(/\r?\n/g, " ");
-        return `| \`${p.name}\` | \`${p.in || "json"}\` | \`${p.type}\` | ${p.required ? "required" : "optional"} | ${desc || "—"} |`;
+        const safeType = String(p.type || "any").replace(/\|/g, "\\|");
+        return `| \`${p.name}\` | \`${p.in || "json"}\` | \`${safeType}\` | ${p.required ? "required" : "optional"} | ${desc || "—"} |`;
       }),
       "",
     ].join("\n");

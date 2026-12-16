@@ -1700,7 +1700,7 @@
           "",
           `parsed, err := doslaw.ParseCanonicalURI(${JSON.stringify(targetUri)})`,
           'client, err := doslaw.NewClient(os.Getenv("DOS_API_KEY"))',
-          `res, err := client.GetLawAsOf(ctx, &doslaw.GetLawAsOfRequest{DocURI: ${JSON.stringify(parsed.docUri)}, AsOfDate: "2026-01-01"})`,
+          `res, err := client.GetLawAsOf(context.Background(), &doslaw.GetLawAsOfRequest{DocURI: ${JSON.stringify(parsed.docUri)}, AsOfDate: "2026-01-01"})`,
           "fmt.Println(parsed.DocType, res.ConsolidationType)",
         ].join("\n")
       : [
@@ -1708,7 +1708,7 @@
           "",
           `parsed, err := doslaw.ParseCanonicalURI(${JSON.stringify(targetUri)})`,
           'client, err := doslaw.NewClient(os.Getenv("DOS_API_KEY"))',
-          `res, err := client.GetArticle(ctx, &doslaw.GetArticleRequest{NodeURI: ${JSON.stringify(targetUri)}, AsOfDate: "2026-01-01"})`,
+          `res, err := client.GetArticle(context.Background(), &doslaw.GetArticleRequest{NodeURI: ${JSON.stringify(targetUri)}, AsOfDate: "2026-01-01"})`,
           "fmt.Println(parsed.NodeType, len(res.Breadcrumbs))",
         ].join("\n");
 

@@ -115,13 +115,13 @@ Hybrid Vietnamese legal search (exact + FTS + vector + graph rerank) filtered by
 | `query` | `json` | `string` | required | Natural language legal query or document/article citation. · len: 1..1000 |
 | `domains` | `json` | `string[]` | optional | Optional legal domain slugs (e.g., ['tax', 'e-invoices', 'labor']). · items: 0..20 |
 | `as_of_date` | `json` | `string (date)` | optional | Point-in-time legal date (YYYY-MM-DD). |
-| `min_tier` | `json` | `enum(bronze | silver | gold)` | optional | Minimum data quality medallion tier. |
-| `doc_type` | `json` | `enum(hp | bl | luat | nq | pl | l | nd | qd | tt | ttlt | ct | vbhn | cv | tb | khac | hien_phap | bo_luat | nghi_quyet | phap_lenh | lenh | nghi_dinh | quyet_dinh | thong_tu | thong_tu_lien_tich | chi_thi | van_ban_hop_nhat | cong_van | thong_bao)` | optional | Optional document type filter (15 canonical LegalDocType codes or 13 snake_case Vietnamese aliases). |
-| `status` | `json` | `enum(effective | amended | expired | not_yet_effective)` | optional | Optional effectiveness status filter at as_of_date ('effective', 'amended', 'expired', or 'not_yet_effective'). |
+| `min_tier` | `json` | `enum(bronze \| silver \| gold)` | optional | Minimum data quality medallion tier. |
+| `doc_type` | `json` | `enum(hp \| bl \| luat \| nq \| pl \| l \| nd \| qd \| tt \| ttlt \| ct \| vbhn \| cv \| tb \| khac \| hien_phap \| bo_luat \| nghi_quyet \| phap_lenh \| lenh \| nghi_dinh \| quyet_dinh \| thong_tu \| thong_tu_lien_tich \| chi_thi \| van_ban_hop_nhat \| cong_van \| thong_bao)` | optional | Optional document type filter (15 canonical LegalDocType codes or 13 snake_case Vietnamese aliases). |
+| `status` | `json` | `enum(effective \| amended \| expired \| not_yet_effective)` | optional | Optional effectiveness status filter at as_of_date ('effective', 'amended', 'expired', or 'not_yet_effective'). |
 | `issuer` | `json` | `string` | optional | Optional issuing authority filter (trimmed, 1..120 chars; e.g., 'Quốc hội', 'Chính phủ', 'Bộ Tài chính'). · len: 1..120 |
 | `year` | `json` | `integer` | optional | Optional promulgation year filter (integer 1945..2100). · range: 1945..2100 |
-| `search_in` | `json` | `enum(all | number | title | content)` | optional | Optional search target scope ('all', 'number', 'title', or 'content'). |
-| `scope` | `json` | `enum(central | provincial | all)` | optional | Optional territorial jurisdiction scope filter ('central', 'provincial', or 'all'). Cannot be combined with province when scope='central'. |
+| `search_in` | `json` | `enum(all \| number \| title \| content)` | optional | Optional search target scope ('all', 'number', 'title', or 'content'). |
+| `scope` | `json` | `enum(central \| provincial \| all)` | optional | Optional territorial jurisdiction scope filter ('central', 'provincial', or 'all'). Cannot be combined with province when scope='central'. |
 | `province` | `json` | `string` | optional | Optional Vietnamese province/municipality slug (64 canonical slugs) or province name/alias resolved server-side. Cannot be combined with scope='central'. · len: 1..120 |
 | `limit` | `json` | `integer` | optional | range: 1..50 · default: 10 |
 - Key output fields: `evidence-pack.schema.json`
@@ -257,7 +257,7 @@ Reconstruct a point-in-time consolidated view of a legal document, explicitly ma
 |---|---|---|---|---|
 | `doc_uri` | `json` | `string` | required | len: 8..256 |
 | `as_of_date` | `json` | `string (date)` | required | — |
-| `locale` | `json` | `enum(vi | en)` | optional | Optional localization preference for rendered metadata and disclaimers ('vi' or 'en'). |
+| `locale` | `json` | `enum(vi \| en)` | optional | Optional localization preference for rendered metadata and disclaimers ('vi' or 'en'). |
 - Key output fields: `doc_uri`, `as_of_date`, `consolidation_type`, `official_source_disclaimer`, `evidence_pack`
 
 ```jsonc
@@ -446,7 +446,7 @@ Recursive PostgreSQL temporal knowledge graph traversal (amends, guides, repeals
 | Parameter | Location | Type | Required | Description & Constraints |
 |---|---|---|---|---|
 | `doc_uri` | `json` | `string` | required | len: 8..256 |
-| `relation_types` | `json` | `enum(amends | replaces | repeals | partially_repeals | guides | implements | cites | exception_to | suspends)[]` | optional | items: 0..9 |
+| `relation_types` | `json` | `enum(amends \| replaces \| repeals \| partially_repeals \| guides \| implements \| cites \| exception_to \| suspends)[]` | optional | items: 0..9 |
 | `depth` | `json` | `integer` | optional | range: 1..3 · default: 1 |
 - Key output fields: `root_doc_uri`, `depth`, `edges`
 
@@ -516,7 +516,7 @@ List newly published, amended, repealed, or soon-to-take-effect legal provisions
 |---|---|---|---|---|
 | `since_date` | `json` | `string (date)` | required | — |
 | `domains` | `json` | `string[]` | optional | items: 0..20 |
-| `impact_level` | `json` | `enum(low | medium | high | critical)` | optional | — |
+| `impact_level` | `json` | `enum(low \| medium \| high \| critical)` | optional | — |
 - Key output fields: `since_date`, `changes`
 
 ```jsonc
@@ -859,7 +859,7 @@ Hybrid search (exact + FTS + vector + graph rerank) filtered by point-in-time va
 | `query` | `json` | `string` | required | len: 1..1000 |
 | `domains` | `json` | `string[]` | optional | items: 0..20 |
 | `as_of_date` | `json` | `string (date)` | optional | — |
-| `min_tier` | `json` | `enum(bronze | silver | gold)` | optional | — |
+| `min_tier` | `json` | `enum(bronze \| silver \| gold)` | optional | — |
 | `doc_type` | `json` | `CatalogDocTypeInput` | optional | Optional document type filter (15 canonical LegalDocType codes or 13 snake_case Vietnamese aliases). |
 | `status` | `json` | `EffectivenessStatus` | optional | Optional effectiveness status filter at as_of_date (effective, amended, expired, or not_yet_effective). |
 | `issuer` | `json` | `string` | optional | Optional issuing authority filter (trimmed, 1..120 chars; e.g., Quốc hội, Chính phủ, Bộ Tài chính). · len: 1..120 |
@@ -970,7 +970,7 @@ Reconstruct point-in-time consolidated document view
 |---|---|---|---|---|
 | `doc_uri` | `query` | `string` | required | Canonical document URI (e.g., vn/nd/2020/123-nd-cp) |
 | `as_of_date` | `query` | `string (date)` | required | — |
-| `locale` | `query` | `enum(vi | en)` | optional | Optional localization preference for rendered metadata and disclaimers (vi or en). |
+| `locale` | `query` | `enum(vi \| en)` | optional | Optional localization preference for rendered metadata and disclaimers (vi or en). |
 - Responses: `200` (Consolidated document labeled synthesized or official_consolidated)
 
 ```bash
@@ -1172,7 +1172,7 @@ List newly published, amended, repealed, or upcoming legal provisions
 |---|---|---|---|---|
 | `since_date` | `json` | `string (date)` | required | — |
 | `domains` | `json` | `string[]` | optional | items: 0..20 |
-| `impact_level` | `json` | `enum(low | medium | high | critical)` | optional | — |
+| `impact_level` | `json` | `enum(low \| medium \| high \| critical)` | optional | — |
 - Responses: `200` (Recent legal changes feed)
 
 ```bash
@@ -1228,7 +1228,7 @@ Read-only paginated legal catalog listing supporting filtering by domain, docume
 | `domain` | `query` | `string` | optional | Legal domain slug (e.g., tax, accounting, einvoice, labor, social_insurance, enterprise, contracts, data_privacy, banking, land, commerce, administrative). · len: 1..64 · pattern: ^[a-z0-9_-]+$ |
 | `doc_type` | `query` | `CatalogDocTypeInput` | optional | Document type filter (15 canonical codes or 13 snake_case Vietnamese aliases). |
 | `as_of_date` | `query` | `string (date)` | optional | Point-in-time legal date (YYYY-MM-DD) for effectiveness_status evaluation. |
-| `status` | `query` | `enum(effective | amended | expired | not_yet_effective)` | optional | Effectiveness status filter at as_of_date. |
+| `status` | `query` | `enum(effective \| amended \| expired \| not_yet_effective)` | optional | Effectiveness status filter at as_of_date. |
 | `issuer` | `query` | `string` | optional | Issuing authority filter (e.g., Quốc hội, Chính phủ, Bộ Tài chính). · len: 1..120 |
 | `year` | `query` | `integer` | optional | Promulgation year filter (1945..2100). · range: 1945..2100 |
 | `scope` | `query` | `JurisdictionScope` | optional | Jurisdiction scope filter (central, provincial, or all). Cannot combine scope=central with province (HTTP 400). |
@@ -1623,13 +1623,13 @@ Submit practitioner legal feedback to the human review queue (paid/write tier)
 
 | Parameter | Location | Type | Required | Description & Constraints |
 |---|---|---|---|---|
-| `category` | `json` | `enum(text_error | effectiveness_status | missing_document | legal_qa_case)` | required | — |
+| `category` | `json` | `enum(text_error \| effectiveness_status \| missing_document \| legal_qa_case)` | required | — |
 | `node_uri` | `json` | `string` | optional | — |
 | `doc_number` | `json` | `string` | optional | len: 2..120 |
 | `as_of_date` | `json` | `string (date)` | optional | — |
 | `summary` | `json` | `string` | required | len: 10..2000 |
 | `official_reference_url` | `json` | `string` | optional | — |
-| `practitioner_role` | `json` | `enum(accountant | lawyer | hr_specialist | business_owner | researcher | other)` | optional | default: "other" |
+| `practitioner_role` | `json` | `enum(accountant \| lawyer \| hr_specialist \| business_owner \| researcher \| other)` | optional | default: "other" |
 - Responses: `201` (Feedback queued for editorial review), `400` (), `402` (), `429` ()
 
 ```bash
@@ -1723,7 +1723,7 @@ Create a tenant-isolated legal bookmark, note, or watchlist entry (paid/write ti
 
 | Parameter | Location | Type | Required | Description & Constraints |
 |---|---|---|---|---|
-| `kind` | `json` | `enum(bookmark | note | watchlist)` | required | — |
+| `kind` | `json` | `enum(bookmark \| note \| watchlist)` | required | — |
 | `node_uri` | `json` | `string` | required | — |
 | `title` | `json` | `string` | required | len: 1..240 |
 | `note_body` | `json` | `string` | optional | len: 0..4000 |
