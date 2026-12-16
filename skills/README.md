@@ -1,0 +1,73 @@
+# DOS Legal Agent Skills (`DOS/Luat`)
+
+> **Language / Ngôn ngữ:** English | [Tiếng Việt](./README.vi.md)
+
+Reusable, open-source (`Apache-2.0`) **Agent Skills** (`SKILL.md`) designed around **DOS Legal Core** (`https://api.dos.ai/mcp/law`, `MCP 2025-03-26`, and [`@dos.ai/law@0.4.0`](../sdks/typescript/README.md)) for accurate Vietnamese legal research, anti-hallucination citation checks, and enterprise compliance monitoring.
+
+## Included Skills
+
+| Skill | Directory | MCP Tools Used | Primary Workflow |
+|---|---|---|---|
+| **`vn-law-research`** | [`vn-law-research/SKILL.md`](./vn-law-research/SKILL.md) | `search_laws`, `get_article`, `get_law_as_of`, `compare_versions`, `get_related_laws` | Bitemporal Vietnamese legal search (central & 64 provinces, 5 advanced filters), point-in-time consolidation, clause diffs, and relation graphs |
+| **`vn-citation-verify`** | [`vn-citation-verify/SKILL.md`](./vn-citation-verify/SKILL.md) | `verify_citation`, `check_effectiveness` | Strict anti-hallucination citation verification requiring Canonical URIs, immutable `version_id`s, and `as_of_date` effectiveness checks |
+| **`vn-compliance-check`** | [`vn-compliance-check/SKILL.md`](./vn-compliance-check/SKILL.md) | `check_obligations`, `get_wiki_topic`, `get_recent_changes`, `subscribe_changes` | Fail-closed enterprise compliance obligations (`human_approved` rules), Legal Wiki discovery, change feeds, and HMAC-SHA256 webhooks |
+
+---
+
+## Quick Install (`npx skills`)
+
+Install all 3 skills directly from `DOS/Luat`:
+
+```bash
+# List available skills in DOS/Luat
+npx skills add DOS/Luat --list
+
+# Install all skills interactively or specify individual skills
+npx skills add DOS/Luat
+npx skills add DOS/Luat --skill vn-law-research --skill vn-citation-verify --skill vn-compliance-check
+```
+
+---
+
+## Prerequisite: Connect the DOS Legal MCP Server
+
+These skills instruct your agent to call the **11 tools** exposed by `https://api.dos.ai/mcp/law` (see [`../mcp/README.md`](../mcp/README.md) and [`https://luat.app/api-mcp`](https://luat.app/api-mcp)):
+
+- **Unified MCP endpoint:** `https://api.dos.ai/mcp/law` (`Authorization: Bearer ${DOS_API_KEY}`, get a key at [`https://app.dos.ai`](https://app.dos.ai))
+- **Official MCP Registry name:** `ai.dos/law` (manifest in [`../server.json`](../server.json))
+- **Stdio bridge (for stdio-only clients):** `npx -y --package @dos.ai/law dos-law-check mcp-proxy` with `DOS_API_KEY` set
+
+---
+
+## Install Manually by AI Coding Client
+
+Copy the desired skill folders (`vn-law-research/`, `vn-citation-verify/`, `vn-compliance-check/`) into your client's skills directory, and pair with the matching MCP config template from [`../mcp/configs/`](../mcp/configs/):
+
+### Claude Code
+- **Project scope:** `.claude/skills/<skill-name>/SKILL.md`
+- **User scope:** `~/.claude/skills/<skill-name>/SKILL.md`
+- **MCP setup:** `claude mcp add --transport http dos-law https://api.dos.ai/mcp/law` or copy [`../mcp/configs/claude-code.json`](../mcp/configs/claude-code.json) to `.mcp.json`.
+
+### Cursor
+- **Project scope:** `.cursor/skills/<skill-name>/SKILL.md`
+- **User scope:** `~/.cursor/skills/<skill-name>/SKILL.md`
+- **MCP setup:** copy [`../mcp/configs/cursor.json`](../mcp/configs/cursor.json) to `.cursor/mcp.json` or `~/.cursor/mcp.json`.
+
+### Antigravity
+- **Workspace scope:** `.agents/skills/<skill-name>/SKILL.md`
+- **Install via CLI:** `npx skills add DOS/Luat`
+- **MCP setup:** merge [`../mcp/configs/antigravity.json`](../mcp/configs/antigravity.json) into `mcp_config.json` (or run `npx --package @dos.ai/law dos-law-check init antigravity`).
+
+### OpenAI Codex CLI
+- **Workspace / User scope:** `.agents/skills/<skill-name>/SKILL.md` or `~/.codex/skills/<skill-name>/SKILL.md`
+- **MCP setup:** copy [`../mcp/configs/codex-cli.toml`](../mcp/configs/codex-cli.toml) to `~/.codex/config.toml` with `DOS_API_KEY` exported in your shell.
+
+### OpenClaw / DOSClaw
+- **Workspace / User scope:** `skills/<skill-name>/SKILL.md` or `~/.openclaw/skills/<skill-name>/SKILL.md`
+- **MCP setup:** merge [`../mcp/configs/dosclaw.json`](../mcp/configs/dosclaw.json) into `openclaw.json` (or run `npx --package @dos.ai/law dos-law-check init dosclaw`).
+
+---
+
+## License
+
+All Agent Skills in `skills/` are released under the [Apache License, Version 2.0](../LICENSE).

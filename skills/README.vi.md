@@ -1,0 +1,73 @@
+# Bộ Kỹ năng AI Agent Pháp luật Việt Nam (`DOS/Luat`)
+
+> **Ngôn ngữ / Language:** Tiếng Việt | [English](./README.md)
+
+Bộ **Agent Skills** (`SKILL.md`) mã nguồn mở (`Apache-2.0`) xây dựng xoay quanh **DOS Legal Core** (`https://api.dos.ai/mcp/law`, `MCP 2025-03-26` và [`@dos.ai/law@0.4.0`](../sdks/typescript/README.md)) giúp AI Agent tra cứu pháp luật Việt Nam theo thời điểm, kiểm chứng trích dẫn chống bịa đặt và kiểm tra nghĩa vụ tuân thủ doanh nghiệp.
+
+## Danh sách 3 kỹ năng đi kèm
+
+| Kỹ năng | Thư mục | Công cụ MCP sử dụng | Quy trình chính |
+|---|---|---|---|
+| **`vn-law-research`** | [`vn-law-research/SKILL.md`](./vn-law-research/SKILL.md) | `search_laws`, `get_article`, `get_law_as_of`, `compare_versions`, `get_related_laws` | Tìm kiếm pháp luật song thời (trung ương & 64 tỉnh/thành, 5 bộ lọc nâng cao), tái dựng hợp nhất tại ngày `as_of_date`, so sánh diff & duyệt đồ thị quan hệ |
+| **`vn-citation-verify`** | [`vn-citation-verify/SKILL.md`](./vn-citation-verify/SKILL.md) | `verify_citation`, `check_effectiveness` | Kiểm chứng trích dẫn chống bịa đặt: bắt buộc kiểm tra Canonical URI, `version_id` bất biến và hiệu lực tại `as_of_date` trước khi trả lời |
+| **`vn-compliance-check`** | [`vn-compliance-check/SKILL.md`](./vn-compliance-check/SKILL.md) | `check_obligations`, `get_wiki_topic`, `get_recent_changes`, `subscribe_changes` | Kiểm tra nghĩa vụ tuân thủ theo quy tắc `human_approved` (fail-closed), tra cứu Legal Wiki, theo dõi biến động & đăng ký webhook `HMAC-SHA256` |
+
+---
+
+## Cài đặt nhanh (`npx skills`)
+
+Cài trực tiếp cả 3 kỹ năng từ `DOS/Luat`:
+
+```bash
+# Xem danh sách kỹ năng trong DOS/Luat
+npx skills add DOS/Luat --list
+
+# Cài đặt tương tác hoặc chọn đích danh từng kỹ năng
+npx skills add DOS/Luat
+npx skills add DOS/Luat --skill vn-law-research --skill vn-citation-verify --skill vn-compliance-check
+```
+
+---
+
+## Điều kiện tiên quyết: Kết nối MCP Server DOS Legal
+
+Các kỹ năng này điều hướng AI Agent gọi đúng **11 công cụ chuẩn** tại `https://api.dos.ai/mcp/law` (xem [`../mcp/README.md`](../mcp/README.md) và [`https://luat.app/api-mcp`](https://luat.app/api-mcp)):
+
+- **Endpoint MCP thống nhất:** `https://api.dos.ai/mcp/law` (`Authorization: Bearer ${DOS_API_KEY}`, tạo key tại [`https://app.dos.ai`](https://app.dos.ai))
+- **Tên trên Official MCP Registry:** `ai.dos/law` (manifest tại [`../server.json`](../server.json))
+- **Cầu nối stdio (cho client chỉ hỗ trợ stdio):** `npx -y --package @dos.ai/law dos-law-check mcp-proxy` cùng biến môi trường `DOS_API_KEY`
+
+---
+
+## Cài đặt thủ công theo từng AI Client
+
+Sao chép các thư mục kỹ năng (`vn-law-research/`, `vn-citation-verify/`, `vn-compliance-check/`) vào thư mục skills của từng công cụ, kèm cấu hình MCP tương ứng trong [`../mcp/configs/`](../mcp/configs/):
+
+### Claude Code
+- **Phạm vi dự án:** `.claude/skills/<skill-name>/SKILL.md`
+- **Phạm vi người dùng:** `~/.claude/skills/<skill-name>/SKILL.md`
+- **Cấu hình MCP:** chạy `claude mcp add --transport http dos-law https://api.dos.ai/mcp/law` hoặc chép [`../mcp/configs/claude-code.json`](../mcp/configs/claude-code.json) thành `.mcp.json`.
+
+### Cursor
+- **Phạm vi dự án:** `.cursor/skills/<skill-name>/SKILL.md`
+- **Phạm vi toàn cục:** `~/.cursor/skills/<skill-name>/SKILL.md`
+- **Cấu hình MCP:** chép [`../mcp/configs/cursor.json`](../mcp/configs/cursor.json) vào `.cursor/mcp.json` hoặc `~/.cursor/mcp.json`.
+
+### Antigravity
+- **Phạm vi workspace:** `.agents/skills/<skill-name>/SKILL.md`
+- **Cài bằng CLI:** `npx skills add DOS/Luat`
+- **Cấu hình MCP:** gộp [`../mcp/configs/antigravity.json`](../mcp/configs/antigravity.json) vào `mcp_config.json` (hoặc chạy `npx --package @dos.ai/law dos-law-check init antigravity`).
+
+### OpenAI Codex CLI
+- **Phạm vi workspace / người dùng:** `.agents/skills/<skill-name>/SKILL.md` hoặc `~/.codex/skills/<skill-name>/SKILL.md`
+- **Cấu hình MCP:** chép [`../mcp/configs/codex-cli.toml`](../mcp/configs/codex-cli.toml) vào `~/.codex/config.toml` và export `DOS_API_KEY` trong shell.
+
+### OpenClaw / DOSClaw
+- **Phạm vi workspace / người dùng:** `skills/<skill-name>/SKILL.md` hoặc `~/.openclaw/skills/<skill-name>/SKILL.md`
+- **Cấu hình MCP:** gộp [`../mcp/configs/dosclaw.json`](../mcp/configs/dosclaw.json) vào `openclaw.json` (hoặc chạy `npx --package @dos.ai/law dos-law-check init dosclaw`).
+
+---
+
+## Giấy phép
+
+Toàn bộ Agent Skills trong `skills/` được phát hành theo [Apache License, Version 2.0](../LICENSE).
