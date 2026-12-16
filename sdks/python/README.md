@@ -117,6 +117,10 @@ dos-law-check rest-check --query "hóa đơn điện tử" --json
 dos-law-check catalog --domain tax --doc-type nd --limit 5
 dos-law-check search "hóa đơn điện tử" --as-of 2026-01-01 --domain tax --json
 
+# Scan a Markdown/text contract or memo for Vietnamese legal citations (--offline or live effectiveness check)
+dos-law-check audit-citations contract.md --offline
+DOS_API_KEY="dos_sk_..." dos-law-check audit-citations contract.md --as-of 2026-12-16 --fail-on-invalid
+
 # Verify X-DOS-Legal-Signature offline from DOS_LEGAL_WEBHOOK_SECRET
 dos-law-check verify-webhook \
   --signature "$SIG" \

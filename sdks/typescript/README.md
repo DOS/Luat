@@ -84,6 +84,10 @@ DOS_API_KEY="dos_sk_..." npx dos-law-check mcp-proxy [--endpoint https://api.dos
 # Validate & parse a Canonical Vietnamese Legal URI
 npx dos-law-check uri-check vn/nd/2020/123-nd-cp/art-10/cl-2
 
+# Scan a Markdown/text contract or memo for Vietnamese legal citations (--offline or live effectiveness check)
+npx dos-law-check audit-citations contract.md --offline
+DOS_API_KEY="dos_sk_..." npx dos-law-check audit-citations contract.md --as-of 2026-12-16 --fail-on-invalid
+
 # Send a signed Legal Watch test webhook to your local receiver
 DOS_LEGAL_WEBHOOK_SECRET="whsec_..." npx dos-law-check webhook-send --url http://127.0.0.1:8787
 ```
