@@ -41,5 +41,5 @@
 
 - [API Collections (collections/)](https://github.com/DOS/Luat/tree/main/collections): Postman, Insomnia, and Bruno API collections synced with OpenAPI v1
 - [Legal AI Benchmarks (benchmarks/)](https://github.com/DOS/Luat/tree/main/benchmarks): 8-axis Vietnamese Legal AI Benchmark methodology and public scoreboards
-- [Interactive Developer Portal](https://dos.github.io/Luat/): Bilingual (VI/EN) developer portal with 1-click snippet generator, Canonical URI Inspector, and Web Crypto HMAC tester
+- [Interactive Developer Portal & Offline Sandbox Explorer](https://dos.github.io/Luat/): Bilingual (VI/EN) portal with 100% client-side Interactive API & MCP Sandbox Explorer (19 REST v1 routes, 11 MCP tools + initialize + tools/list, Prod/Beta target toggle, visual EvidencePack cards, Raw Request/Response JSON tabs, $DOS_API_KEY 1-click commands), Snippet Generator, Canonical URI Inspector, and Web Crypto HMAC tester
 - [Daily Live Contract Smoke Check](https://github.com/DOS/Luat/blob/main/.github/workflows/contract-smoke.yml): Scheduled contract parity verification against https://api.dos.ai/v1/law and https://api.dos.ai/mcp/law

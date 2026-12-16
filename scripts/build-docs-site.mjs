@@ -1145,7 +1145,7 @@ function buildRestSnippets(method, path, opId, meta) {
   let tsCall = "";
   let pyCall = "";
   if (opId === "getWikiTopicBySlug") {
-    tsCall = `const topic = await client.getWikiTopicBySlug(${JSON.stringify(meta.samplePathParams.slug)}, { includeStale: false });`;
+    tsCall = `const topic = await client.getWikiTopicBySlug(${JSON.stringify(meta.samplePathParams.slug)}, { include_stale: false });`;
     pyCall = `topic = client.get_wiki_topic_by_slug(${JSON.stringify(meta.samplePathParams.slug)}, include_stale=False)`;
   } else if (opId === "deleteWatchSubscription" || opId === "deleteAnnotation") {
     const idVal = meta.samplePathParams.id;
@@ -1277,13 +1277,32 @@ function extractInputFields(schema, schemas = null) {
   if (!resolved || typeof resolved !== "object") return [];
   const requiredSet = new Set(Array.isArray(resolved.required) ? resolved.required : []);
   const props = resolved.properties ?? {};
-  return Object.entries(props).map(([name, prop]) => ({
-    name,
-    type: formatSchemaType(prop),
-    required: requiredSet.has(name),
-    description: prop.description ?? "",
-    constraints: formatConstraints(prop),
-  }));
+  return Object.entries(props).map(([name, prop]) => {
+    const resolvedProp =
+      prop?.$ref && schemas ? resolveRef(prop.$ref, schemas)?.schema || prop : prop;
+    const field = {
+      name,
+      type: formatSchemaType(prop),
+      required: requiredSet.has(name),
+      description: prop.description || resolvedProp?.description || "",
+      constraints: formatConstraints(resolvedProp || prop),
+    };
+    if (Array.isArray(resolvedProp?.enum)) {
+      field.enumValues = resolvedProp.enum;
+    }
+    if (resolvedProp?.format || prop?.format) {
+      field.format = resolvedProp?.format || prop?.format;
+    }
+    if (resolvedProp?.pattern || prop?.pattern) {
+      field.pattern = resolvedProp?.pattern || prop?.pattern;
+    }
+    if (resolvedProp?.default !== undefined) {
+      field.defaultValue = resolvedProp.default;
+    } else if (prop?.default !== undefined) {
+      field.defaultValue = prop.default;
+    }
+    return field;
+  });
 }
 
 function extractOutputSummary(schema) {
@@ -1356,6 +1375,7 @@ function collectPortalData(repoRoot) {
       enDescription: tool.description ?? "",
       parameters: extractInputFields(tool.inputSchema),
       outputFields: extractOutputSummary(tool.outputSchema),
+      sampleArgs: meta.sampleArgs ?? {},
       inputSchema: tool.inputSchema,
       outputSchema: tool.outputSchema,
       snippets: buildToolSnippets(tool.name, meta),
@@ -1415,14 +1435,32 @@ function collectPortalData(repoRoot) {
         pyMethod: opId,
         cliSnippet: 'DOS_API_KEY="dos_sk_..." npx --package @dos.ai/law dos-law-check rest-check',
       };
-      const pathParams = (op.parameters ?? []).map((p) => ({
-        name: p.name,
-        in: p.in,
-        required: Boolean(p.required),
-        type: formatSchemaType(p.schema ?? {}),
-        description: p.description ?? "",
-        constraints: formatConstraints(p.schema ?? {}),
-      }));
+      const pathParams = (op.parameters ?? []).map((p) => {
+        const rawSchema = p.schema ?? {};
+        const resolvedSchema =
+          rawSchema.$ref && schemas ? resolveRef(rawSchema.$ref, schemas)?.schema || rawSchema : rawSchema;
+        const param = {
+          name: p.name,
+          in: p.in,
+          required: Boolean(p.required),
+          type: formatSchemaType(rawSchema),
+          description: p.description ?? "",
+          constraints: formatConstraints(resolvedSchema),
+        };
+        if (Array.isArray(resolvedSchema.enum)) {
+          param.enumValues = resolvedSchema.enum;
+        }
+        if (resolvedSchema.format) {
+          param.format = resolvedSchema.format;
+        }
+        if (resolvedSchema.pattern) {
+          param.pattern = resolvedSchema.pattern;
+        }
+        if (resolvedSchema.default !== undefined) {
+          param.defaultValue = resolvedSchema.default;
+        }
+        return param;
+      });
       const bodySchemaRef =
         op.requestBody?.content?.["application/json"]?.schema ?? null;
       const bodyFields = bodySchemaRef
@@ -1449,6 +1487,11 @@ function collectPortalData(repoRoot) {
         parameters: pathParams,
         bodySchemaName,
         bodyFields,
+        sampleParams: {
+          path: meta.samplePathParams ?? null,
+          query: meta.sampleQuery ?? null,
+          body: meta.sampleBody ?? null,
+        },
         responses: responseCodes,
         snippets: buildRestSnippets(method, routePath, opId, meta),
       });
@@ -1610,7 +1653,7 @@ export function generateLlmsTxt(data, repoRoot = REPO_ROOT) {
     "",
     `- [API Collections (collections/)](${githubTreeBase}/collections): Postman, Insomnia, and Bruno API collections synced with OpenAPI v1`,
     `- [Legal AI Benchmarks (benchmarks/)](${githubTreeBase}/benchmarks): 8-axis Vietnamese Legal AI Benchmark methodology and public scoreboards`,
-    `- [Interactive Developer Portal](${pagesBase}/): Bilingual (VI/EN) developer portal with 1-click snippet generator, Canonical URI Inspector, and Web Crypto HMAC tester`,
+    `- [Interactive Developer Portal & Offline Sandbox Explorer](${pagesBase}/): Bilingual (VI/EN) portal with 100% client-side Interactive API & MCP Sandbox Explorer (19 REST v1 routes, 11 MCP tools + initialize + tools/list, Prod/Beta target toggle, visual EvidencePack cards, Raw Request/Response JSON tabs, $DOS_API_KEY 1-click commands), Snippet Generator, Canonical URI Inspector, and Web Crypto HMAC tester`,
     `- [Daily Live Contract Smoke Check](${githubBlobBase}/.github/workflows/contract-smoke.yml): Scheduled contract parity verification against https://api.dos.ai/v1/law and https://api.dos.ai/mcp/law`,
     "",
   ];
@@ -1728,6 +1771,7 @@ export function generateLlmsFullTxt(data, repoRoot = REPO_ROOT) {
     ...n8nWorkflows.map((f) => `  - \`workflows/n8n/${f}\``),
     "  - `workflows/dify/dos-law-openapi-tool.yaml` & `workflows/dify/vn-legal-assistant.dsl.yml`",
     "- **Starter Examples (`examples/`):** `examples/typescript/`, `examples/python/`, `examples/google-sheets/Code.gs`, `examples/telegram-law-bot/`",
+    "- **Offline Sandbox Explorer (`site/` / GitHub Pages):** 100% client-side bilingual (EN/VI) Interactive API & MCP Sandbox Explorer (`#sandbox-explorer`) covering all 19 REST v1 routes and 11 MCP `2025-03-26` tools + `initialize` + `tools/list`, Prod/Beta toggle, live Canonical URI & ISO date validation, visual `EvidencePack` cards, Raw Request/Response JSON tabs, and 1-click `$DOS_API_KEY` terminal commands.",
     "",
     `## 5. Standard Error Codes (${data.errorCodes.length} \`LawErrorCode\` Values)`,
     "",
@@ -1936,6 +1980,12 @@ export function verifyBuiltDocsSite({
       `Tool ${tool.name} missing valid tier`
     );
     assert(
+      tool.sampleArgs &&
+        typeof tool.sampleArgs === "object" &&
+        Object.keys(tool.sampleArgs).length > 0,
+      `Tool ${tool.name} missing non-empty sampleArgs for Sandbox Explorer`
+    );
+    assert(
       Boolean(
         tool.snippets?.curl &&
           tool.snippets?.typescript &&
@@ -2072,6 +2122,19 @@ export function verifyBuiltDocsSite({
   }
 
   for (const route of data.restRoutes ?? []) {
+    const needsSample =
+      (route.parameters ?? []).length > 0 || (route.bodyFields ?? []).length > 0;
+    const hasSampleBucket = Boolean(
+      (route.sampleParams?.path && Object.keys(route.sampleParams.path).length > 0) ||
+        (route.sampleParams?.query && Object.keys(route.sampleParams.query).length > 0) ||
+        (route.sampleParams?.body && Object.keys(route.sampleParams.body).length > 0)
+    );
+    assert(
+      route.sampleParams &&
+        typeof route.sampleParams === "object" &&
+        (!needsSample || hasSampleBucket),
+      `REST route ${route.id} missing non-empty sampleParams for Sandbox Explorer`
+    );
     assert(
       Boolean(
         route.snippets?.curl &&
@@ -2084,6 +2147,21 @@ export function verifyBuiltDocsSite({
       `REST route ${route.id} missing one or more code snippets`
     );
   }
+  const searchLawsSample = (data.restRoutes ?? []).find((r) => r.id === "searchLaws");
+  const getArticleSample = (data.restRoutes ?? []).find((r) => r.id === "getArticle");
+  const wikiSlugSample = (data.restRoutes ?? []).find((r) => r.id === "getWikiTopicBySlug");
+  assert(
+    Boolean(searchLawsSample?.sampleParams?.body?.query),
+    "searchLaws REST route missing sampleParams.body.query"
+  );
+  assert(
+    Boolean(getArticleSample?.sampleParams?.query?.node_uri),
+    "getArticle REST route missing sampleParams.query.node_uri"
+  );
+  assert(
+    Boolean(wikiSlugSample?.sampleParams?.path?.slug),
+    "getWikiTopicBySlug REST route missing sampleParams.path.slug"
+  );
 
   // 5. Validate raw copied specs & llms.txt / llms-full.txt / favicon.svg parity
   const sourceOpenApi = readFileSync(join(repoRoot, "docs/openapi-v1.yaml"), "utf8");
@@ -2122,12 +2200,17 @@ export function verifyBuiltDocsSite({
     "skills/",
     "workflows/",
     "docs/",
+    "Sandbox Explorer",
   ]) {
     assert(
       llmsTxt.includes(requiredMarker),
       `llms.txt missing required reference: ${requiredMarker}`
     );
   }
+  assert(
+    llmsFullTxt.includes("Sandbox Explorer"),
+    "llms-full.txt missing Interactive API & MCP Sandbox Explorer documentation"
+  );
   for (const cfg of data.localConfigs ?? []) {
     assert(
       llmsFullTxt.includes(cfg.fileName),
@@ -2259,9 +2342,25 @@ export function verifyBuiltDocsSite({
     errors.push(`app.js syntax error: ${err.message}`);
   }
 
-  // 10. Validate Interactive Playgrounds (Snippet Generator, Canonical URI Inspector & HMAC-SHA256 Webhook Tester)
+  // 10. Validate Interactive Playgrounds & Sandbox Explorer
   for (const requiredId of [
     "interactive-tools",
+    "sandbox-explorer",
+    "sandbox-mode-rest",
+    "sandbox-mode-mcp",
+    "sandbox-target-select",
+    "sandbox-env-prod",
+    "sandbox-env-beta",
+    "sandbox-params-form",
+    "sandbox-params-fields",
+    "sandbox-validation-banner",
+    "sandbox-evidence-view",
+    "sandbox-tab-raw-request",
+    "sandbox-tab-raw-response",
+    "sandbox-raw-request-output",
+    "sandbox-raw-response-output",
+    "sandbox-command-tabs",
+    "sandbox-command-output",
     "snippet-generator",
     "snippet-mode-rest",
     "snippet-mode-mcp",
@@ -2285,13 +2384,16 @@ export function verifyBuiltDocsSite({
     );
   }
   assert(
-    js.includes("renderSnippetGenerator") &&
+    js.includes("renderSandboxExplorer") &&
+      js.includes("simulateSandboxExecution") &&
+      js.includes("validateIsoDate") &&
+      js.includes("renderSnippetGenerator") &&
       js.includes("parseAndValidateCanonicalUri") &&
       js.includes("computeBrowserHmacSha256") &&
       js.includes("constantTimeEqual") &&
       js.includes("crypto?.subtle") &&
       js.includes("SHA-256"),
-    "app.js missing Snippet Generator, Canonical URI validator, or Web Crypto HMAC-SHA256 tester implementation"
+    "app.js missing Sandbox Explorer, Snippet Generator, Canonical URI validator, or Web Crypto HMAC-SHA256 tester implementation"
   );
   for (const docType of [
     "hp",
