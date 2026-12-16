@@ -1,0 +1,129 @@
+# Bot Telegram Trợ Lý Pháp Luật Việt Nam (`@dos.ai/law`)
+
+> **Ngôn ngữ / Language:** [English](./README.md) | Tiếng Việt
+
+Mẫu bot Telegram tối giản, không phụ thuộc thư viện ngoài (chỉ dùng `@dos.ai/law` và `fetch` / `node:http` có sẵn của Node 22+), kết nối trực tiếp **[DOS Legal Core API (`https://api.dos.ai/v1/law`)](https://luat.app/api-mcp)** và **[Luat.app](https://luat.app)**.
+
+> **Bảo mật:** Tuyệt đối không ghi trực tiếp `TELEGRAM_BOT_TOKEN`, `DOS_API_KEY` (`dos_sk_...`) hay `TELEGRAM_WEBHOOK_SECRET` vào mã nguồn. Luôn truyền qua biến môi trường. Bot tự động che (redact) mọi token và API key khỏi nhật ký hệ thống và thông báo lỗi.
+
+---
+
+## Tính năng & Lệnh hỗ trợ
+
+| Lệnh | API sử dụng | Mô tả |
+|---|---|---|
+| `/start`, `/help` | — | Giới thiệu song ngữ, danh sách lệnh và lưu ý miễn trừ trách nhiệm pháp lý |
+| `/tra <nội dung>` | `client.searchLaws({ query, limit: 5 })` | Tra cứu pháp luật Việt Nam có đối chiếu hiệu lực, hiển thị Canonical URI, liên kết `https://luat.app` và nguồn chính thức |
+| `/hieuluc <uri_hoặc_số_hiệu>` | `checkEffectiveness` (hoặc `verifyCitation` → `checkEffectiveness`) | Kiểm tra hiệu lực văn bản theo thời điểm: gọi thẳng nếu nhập URI chuẩn `vn/...`, hoặc tự phân giải số hiệu (vd: `123/2020/NĐ-CP`) rồi kiểm tra hiệu lực; hỗ trợ kèm ngày `YYYY-MM-DD` ở cuối |
+| `/xacminh <trích dẫn>` | `client.verifyCitation(...)` | Xác minh trích dẫn điều khoản để chống suy diễn với nhãn kết quả rõ ràng (`supported`, `partially_supported`, `contradicted`, `expired`, `not_found`); hỗ trợ cú pháp `trích dẫn \| nhận định` |
+
+---
+
+## Khởi chạy nhanh trong 5 phút
+
+### 1. Yêu cầu chuẩn bị
+
+1. **Node.js 22+** (có sẵn `fetch`, `node:http`, `node:test`).
+2. **Token Bot Telegram** tạo từ [`@BotFather`](https://t.me/BotFather).
+3. **API Key DOS (`dos_sk_...`)** cấp tại **[https://app.dos.ai](https://app.dos.ai)** (xem chi tiết tại **[https://luat.app/api-mcp](https://luat.app/api-mcp)**).
+
+### 2. Cấu hình biến môi trường
+
+```bash
+cd examples/telegram-law-bot
+cp .env.example .env
+```
+
+Thiết lập các biến môi trường cần thiết:
+
+```bash
+export TELEGRAM_BOT_TOKEN="123456789:replace-with-your-telegram-bot-token"
+export DOS_API_KEY="dos_sk_replace_me"
+export DOS_LAW_BASE_URL="https://api.dos.ai/v1/law"
+export BOT_MODE="polling"
+```
+
+### 3. Cài đặt & Chạy bot
+
+Khi triển khai độc lập:
+
+```bash
+npm install
+npm run build
+npm start
+```
+
+Hoặc chạy trực tiếp ngay trong repo `DOS/Luat` (sau khi build `sdks/typescript`):
+
+```bash
+pnpm --dir ../../sdks/typescript install --frozen-lockfile
+pnpm --dir ../../sdks/typescript run build
+node --experimental-strip-types src/index.ts
+```
+
+---
+
+## Chế độ vận hành
+
+### Long Polling (`BOT_MODE=polling`, mặc định)
+
+Phù hợp cho phát triển cục bộ hoặc chạy trên VPS không cần tên miền HTTPS công khai. Dùng `getUpdates` kèm `AbortSignal` để dừng an toàn khi nhận `SIGINT`/`SIGTERM`.
+
+### HTTP Webhook (`BOT_MODE=webhook`)
+
+Phù hợp triển khai production sau reverse proxy HTTPS:
+
+```bash
+export BOT_MODE="webhook"
+export PORT="8080"
+export TELEGRAM_WEBHOOK_PATH="/webhook"
+export TELEGRAM_WEBHOOK_SECRET="replace-with-webhook-secret"
+npm start
+```
+
+Đăng ký webhook với Telegram kèm header bảo mật (`X-Telegram-Bot-Api-Secret-Token` được kiểm tra constant-time, giới hạn payload tối đa 1 MiB):
+
+```bash
+curl -sS -X POST "https://api.telegram.org/bot${TELEGRAM_BOT_TOKEN}/setWebhook" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "url": "https://your-bot-domain.example.com/webhook",
+    "secret_token": "'"${TELEGRAM_WEBHOOK_SECRET}"'",
+    "allowed_updates": ["message"]
+  }'
+```
+
+---
+
+## Biến môi trường
+
+| Biến | Bắt buộc | Mặc định | Mô tả |
+|---|---|---|---|
+| `TELEGRAM_BOT_TOKEN` | Có | — | Token bot do `@BotFather` cấp |
+| `DOS_API_KEY` | Có | — | API key thống nhất của DOS (`dos_sk_...`) |
+| `DOS_LAW_BASE_URL` | Không | `https://api.dos.ai/v1/law` | Base URL của DOS Legal Core REST v1 |
+| `BOT_MODE` | Không | `polling` | `polling` hoặc `webhook` |
+| `PORT` | Không | `8080` | Cổng lắng nghe HTTP (`BOT_MODE=webhook`) |
+| `HOST` | Không | `0.0.0.0` | Địa chỉ bind HTTP (`BOT_MODE=webhook`) |
+| `TELEGRAM_WEBHOOK_PATH` | Không | `/webhook` | Đường dẫn nhận webhook (`BOT_MODE=webhook`) |
+| `TELEGRAM_WEBHOOK_SECRET` | Không | — | Giá trị kiểm tra header `X-Telegram-Bot-Api-Secret-Token` |
+| `TELEGRAM_POLL_TIMEOUT` | Không | `30` | Thời gian chờ long-polling theo giây (`1..50`) |
+
+---
+
+## Kiểm thử ngoại tuyến (Offline Tests)
+
+Bộ test đơn vị chạy **100% offline** bằng `node:test` với mock client cho Telegram và DOS Law API:
+
+```bash
+# Chạy ngay trong repo DOS/Luat bằng TypeScript 7 của workspace
+../../sdks/typescript/node_modules/.bin/tsc -p tsconfig.json
+node --test dist/test/bot.test.js
+```
+
+Hoặc sau khi `npm install` độc lập:
+
+```bash
+npm run typecheck
+npm test
+```
