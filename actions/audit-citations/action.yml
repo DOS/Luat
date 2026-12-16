@@ -1,0 +1,74 @@
+name: "DOS Legal Citation Audit"
+description: "Audit Markdown, contracts, and documentation for Vietnamese legal citations and Canonical URIs using @dos.ai/law."
+author: "DOS.AI"
+branding:
+  icon: "shield"
+  color: "green"
+
+inputs:
+  paths:
+    description: "Newline or space-separated files or glob patterns within the workspace to audit."
+    required: true
+  as-of-date:
+    description: "Optional ISO-8601 date (YYYY-MM-DD) for point-in-time effectiveness verification."
+    required: false
+    default: ""
+  api-key:
+    description: "Optional DOS.AI API key (dos_sk_...). Runs offline syntax/Canonical URI extraction when omitted unless require-live is true."
+    required: false
+    default: ""
+  base-url:
+    description: "DOS Legal Core REST API v1 base URL (https:// or local loopback only)."
+    required: false
+    default: "https://api.dos.ai/v1/law"
+  fail-on-error:
+    description: "Fail the step when invalid, expired, repealed, amended-replaced, or unresolved citations are detected."
+    required: false
+    default: "true"
+  summary:
+    description: "Write a Markdown citation audit summary table to $GITHUB_STEP_SUMMARY."
+    required: false
+    default: "true"
+  require-live:
+    description: "Fail closed if api-key is not provided instead of falling back to offline mode."
+    required: false
+    default: "false"
+
+outputs:
+  total:
+    description: "Total unique Vietnamese legal citations (and malformed URI candidates) detected across all audited files."
+    value: ${{ steps.audit.outputs.total }}
+  verified:
+    description: "Number of unique citations verified as currently valid/in-force (0 in offline mode)."
+    value: ${{ steps.audit.outputs.verified }}
+  issues:
+    description: "Number of unique invalid, expired, repealed, replaced, unresolved, or malformed-URI citations."
+    value: ${{ steps.audit.outputs.issues }}
+
+runs:
+  using: "composite"
+  steps:
+    - id: check-node
+      shell: bash
+      run: |
+        if command -v node >/dev/null 2>&1 && node -e 'process.exit(Number(process.versions.node.split(".")[0]) >= 22 ? 0 : 1)'; then
+          echo "ok=true" >> "$GITHUB_OUTPUT"
+        else
+          echo "ok=false" >> "$GITHUB_OUTPUT"
+        fi
+    - if: steps.check-node.outputs.ok != 'true'
+      uses: actions/setup-node@v4
+      with:
+        node-version: "22"
+    - id: audit
+      shell: bash
+      env:
+        ACTION_PATH: ${{ github.action_path }}
+        INPUT_PATHS: ${{ inputs.paths }}
+        INPUT_AS_OF_DATE: ${{ inputs.as-of-date }}
+        INPUT_API_KEY: ${{ inputs.api-key }}
+        INPUT_BASE_URL: ${{ inputs.base-url }}
+        INPUT_FAIL_ON_ERROR: ${{ inputs.fail-on-error }}
+        INPUT_SUMMARY: ${{ inputs.summary }}
+        INPUT_REQUIRE_LIVE: ${{ inputs.require-live }}
+      run: node "$ACTION_PATH/run-action.mjs"

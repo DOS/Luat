@@ -1,0 +1,83 @@
+# Lộ trình Phát triển Công khai (`DOS/Luat`)
+
+> **Ngôn ngữ / Language:** Tiếng Việt | [English](./ROADMAP.md) · [Tài liệu chính](./README.vi.md) · [Nhật ký thay đổi](./CHANGELOG.md)
+
+Tài liệu này theo dõi lộ trình phát triển của **Hệ sinh thái Mở Pháp lý DOS (`DOS/Luat`)** — bao gồm các SDK công khai, bộ kết nối MCP, đặc tả OpenAPI/JSON Schema, công cụ dòng lệnh/CI, Agent Skills và bảng điểm Benchmark minh bạch kết nối tới **[Luat.app](https://luat.app)** và Gateway thống nhất (**REST `https://api.dos.ai/v1/law`**, **MCP `https://api.dos.ai/mcp/law`**, **[luat.app/api-mcp](https://luat.app/api-mcp)**).
+
+---
+
+## Ranh giới Kiến trúc: Lõi Đóng + Hệ sinh thái Mở (Closed Core + Open Ecosystem)
+
+`DOS/Luat` (`Apache-2.0`) duy trì ranh giới tách bạch giữa **giao diện nhà phát triển công khai** và **hệ thống lõi độc quyền**:
+
+| Tầng | Repository | Giấy phép | Phạm vi |
+| --- | --- | --- | --- |
+| **Hệ sinh thái Mở (Open Ecosystem)** | `DOS/Luat` | `Apache-2.0` | SDK TypeScript (`@dos.ai/law`), Python (`dos-law`) & Go (`sdks/go`) gọn nhẹ; CLI `dos-law-check` & GitHub Action (`actions/audit-citations/`); manifest `MCP 2025-03-26` & 13 cấu hình client (`mcp/`, `connectors/`, `server.json`); đặc tả OpenAPI v1 & cổng tài liệu song ngữ (`docs/`, `site/`); Agent Skills (`skills/`); mẫu workflow No-Code (`workflows/`, `collections/`, `examples/`); đặc tả Canonical URI, `EvidencePack`, Webhook & Benchmark (`specs/`, `benchmarks/`). |
+| **Lõi Đóng (Closed Core)** | `DOS/DOS.AI` | Độc quyền (Proprietary) | Pipeline thu thập & chuẩn hóa kho văn bản pháp luật Việt Nam, Bitemporal Graph, engine truy xuất Hybrid GraphRAG, tổng hợp Legal Wiki, engine Quy tắc Tuân thủ được chuyên gia phê duyệt, quy trình kiểm chứng Gold, ứng dụng web `luat.app` và gateway thương mại `api.dos.ai` (DOS.Me OAuth 2.1, đo lường hạn mức, cô lập tenant). |
+
+> **Lưu ý về giấy phép dữ liệu:** Theo Khoản 2 Điều 15 Luật Sở hữu trí tuệ Việt Nam, văn bản quy phạm pháp luật chính thức không thuộc đối tượng bảo hộ quyền tác giả. Ghi nhận nguồn metadata tập dữ liệu mở khởi tạo (`CC BY 4.0`, `th1nhng0/vietnamese-legal-documents`) tách biệt hoàn toàn với giấy phép phần mềm `Apache-2.0` của `DOS/Luat`; không có bản sao kho văn bản (corpus dump) nào được lưu trong repository này.
+
+---
+
+## Các cột mốc đã phát hành (`v0.1.0` – `v0.5.0`)
+
+### `v0.1.0` (2026-12-11) — Nền tảng Đặc tả, MCP, SDK TypeScript/Python & Conformance
+- Thiết lập cấu trúc repository Closed Core + Open Ecosystem (`Apache-2.0`) và kiểm tra ranh giới tự động.
+- Công bố ngữ pháp Canonical ELI/AKN URI (15 mã `doc_type`, thứ tự độ sâu cấu trúc), JSON Schema cho `EvidencePack` + 12 mã lỗi `LawApiError`, schema `WebhookEvent`, Legal Ontology tổng quan và schema Báo cáo Benchmark công khai 8 trục (`1.0.0`).
+- Công bố đặc tả OpenAPI 3.1.0 (`docs/openapi-v1.yaml`), manifest 11 công cụ `MCP 2025-03-26` (`mcp/tools.json`), bộ cấu hình client ban đầu, SDK TypeScript & Python mỏng (REST v1, Streamable HTTP MCP, xác minh webhook HMAC-SHA256), CLI `dos-law-check`, ví dụ chạy trực tiếp và bộ kiểm thử tương thích chéo SDK (`scripts/run-conformance.mjs`).
+
+### `v0.2.0` (2026-12-11) — Tự động thử lại, Bộ chuyển đổi công cụ AI Agent & Tài liệu Tiếng Việt
+- Đồng bộ các tuyến gateway thương mại (`feedback`, `annotations`, `openapi.json`, `entity_profile_id`) cùng cơ chế retry có giới hạn cho `429`/`503` (tôn trọng `Retry-After` và `X-Request-Id`).
+- Bổ sung bộ chuyển đổi công cụ AI Agent không phụ thuộc ngoài (`toOpenAiTools`, `toAnthropicTools`, `toGeminiTools` và bản Python tương ứng) cùng lệnh CLI `dos-law-check rest-check` và `dos-law-check init <client>`.
+- Bổ sung OpenAPI cho ChatGPT Custom GPT Actions (`connectors/chatgpt/`), tài liệu Tiếng Việt (`README.vi.md`, `docs/vi/quickstart.md`) và trình dựng bảng điểm Benchmark (`scripts/render-scoreboard.mjs`).
+
+### `v0.3.0` (2026-12-12) — Python Bất đồng bộ, MCP Proxy, Chẩn đoán & Cổng tài liệu tĩnh
+- Phát hành SDK Python `async`/`await` không phụ thuộc ngoài (`AsyncDosLawClient`, `AsyncDosLawMcpClient`, `async_execute_law_tool`).
+- Phát hành cầu nối `dos-law-check mcp-proxy` (`stdio` sang Streamable HTTP) và lệnh chẩn đoán toàn diện `dos-law-check doctor`.
+- Bổ sung các mẫu vòng lặp AI Agent thuần (OpenAI, Claude, Gemini), nâng cấp công cụ phát triển lên TypeScript 7 và ra mắt cổng tài liệu GitHub Pages song ngữ không phụ thuộc ngoài (`site/`, `scripts/build-docs-site.mjs`).
+
+### `v0.4.0` (2026-12-15) — Gateway thống nhất `api.dos.ai`, Danh mục văn bản, 64 Tỉnh/Thành & Bộ sưu tập API
+- **Hợp nhất Gateway (`DOS/DOS.AI#10581`):** Chuẩn hóa toàn bộ điểm cuối REST (`https://api.dos.ai/v1/law`), Streamable HTTP MCP (`https://api.dos.ai/mcp/law`) và trang hướng dẫn (`https://luat.app/api-mcp`) dùng chung **1 tên miền gốc + 1 API key `dos_sk_...`**.
+- Chuẩn hóa tên gói phát hành chính thức (`@dos.ai/law` trên npm, `dos-law` trên PyPI) kèm quy trình phát hành không dùng mật khẩu tĩnh qua OIDC Trusted Publishing (`.github/workflows/release.yml`).
+- Đồng bộ `GET /catalog` (`browseCatalog` / `browse_catalog`), làm giàu metadata & highlight trên `EvidenceItem`, mã lỗi thứ 13 `AI_DISABLED` + tham số `locale` (`vi` | `en`) trên `/as-of`, bộ lọc phạm vi ban hành `scope` + 64 mã tỉnh/thành `VietnamProvinceCode`, và 5 bộ lọc tìm kiếm nâng cao (`doc_type`, `status`, `issuer`, `year`, `search_in`).
+- Hoàn thiện trọn bộ tài liệu Tiếng Việt (`docs/vi/`), mẫu tích hợp Vercel AI SDK / LangChain / OpenAI Agents SDK, bộ sưu tập Postman/Insomnia/Bruno (`collections/`) và công cụ kiểm tra Canonical URI + HMAC Web Crypto trên `site/`.
+
+### `v0.5.0` (2026-12-16) — Go SDK, Agent Skills, Workflow No-Code, `audit-citations` & 13 MCP Clients
+- Phát hành **Go SDK** không phụ thuộc ngoài (`sdks/go`, `github.com/DOS/Luat/sdks/go`) hỗ trợ đầy đủ 19 thao tác REST, Streamable HTTP MCP, Canonical URI và xác minh HMAC-SHA256.
+- Công bố manifest cho Official MCP Registry (`server.json` cho `ai.dos/law`) và 3 Agent Skills pháp lý Việt Nam mở (`skills/`: `vn-law-research`, `vn-citation-verify`, `vn-compliance-check`).
+- Mở rộng cấu hình MCP cục bộ lên **13 client** (thêm Windsurf, Zed, Cline/Roo Code, JetBrains AI, Cherry Studio) đồng bộ với `dos-law-check init` trên TypeScript & Python.
+- Ra mắt mẫu workflow **n8n** & **Dify** (`workflows/`), công thức **Google Sheets** (`examples/google-sheets/`), **Telegram Law Bot** (`examples/telegram-law-bot/`), lệnh & thư viện `audit-citations` trên `@dos.ai/law` & `dos-law`, CI kiểm tra hợp đồng API hằng ngày (`.github/workflows/contract-smoke.yml`), bộ nhận diện SVG `#0AA06E` của Luat.app, `llms.txt` / `llms-full.txt` và trình tạo snippet API 1 chạm.
+
+---
+
+## Cột mốc đang triển khai: `v0.6.0` (In Progress)
+
+Các hạng mục đang được triển khai trong `DOS/Luat` cho phiên bản `v0.6.0`:
+
+| Hạng mục | Issue | Phạm vi & Trạng thái |
+| --- | --- | --- |
+| **GitHub Action `audit-citations` tái sử dụng & Roadmap song ngữ** | [`#120`](https://github.com/DOS/Luat/issues/120) | Composite GitHub Action (`actions/audit-citations/`) với kiểm soát đường dẫn an toàn trong workspace, chế độ offline/live, annotation PR được escape chuẩn, bảng `$GITHUB_STEP_SUMMARY` và `ROADMAP.md` / `ROADMAP.vi.md`. |
+| **Bot Zalo OA & Slack/Lark kèm cảnh báo Legal Watch** | [`#119`](https://github.com/DOS/Luat/issues/119) | Bộ khởi tạo Node 22+ không phụ thuộc ngoài (`examples/zalo-oa-law-bot/`, `examples/slack-lark-law-bot/`) hỗ trợ xác minh chữ ký webhook hằng thời gian và phát cảnh báo Legal Watch. |
+| **Mẫu tích hợp Python cho CrewAI & LlamaIndex** | [`#121`](https://github.com/DOS/Luat/issues/121) | Hướng dẫn và mẫu tích hợp Python kiểm thử được ngoại tuyến & trực tiếp kết nối `dos-law` với CrewAI và LlamaIndex. |
+| **Đồng bộ kiểm thử Conformance chéo cho Go SDK** | [`#122`](https://github.com/DOS/Luat/issues/122) | Đưa `sdks/go` vào bộ `scripts/run-conformance.mjs` và CI cùng với TypeScript và Python trên các vector REST v1, MCP `2025-03-26`, Canonical URI và HMAC-SHA256. |
+| **Trình khám phá API & MCP Sandbox ngoại tuyến trên Docs Portal** | [`#123`](https://github.com/DOS/Luat/issues/123) | Nâng cấp `site/` với Interactive API & MCP Sandbox Explorer chạy 100% phía trình duyệt (không gọi mạng) để xem trước `EvidencePack` và JSON-RPC. |
+
+---
+
+## Các cột mốc sắp tới (Phụ thuộc Lõi Upstream / Cổng phê duyệt)
+
+Các mở rộng hệ sinh thái sau phụ thuộc vào tiến độ phát hành từ lõi/gateway `DOS/DOS.AI` hoặc phê duyệt phát hành của chủ sở hữu trước khi tích hợp vào `DOS/Luat`:
+
+| Cột mốc | Theo dõi | Điều kiện tiên quyết (Upstream Gate) | Phạm vi dự kiến trên Hệ sinh thái Mở |
+| --- | --- | --- | --- |
+| **Thủ tục hành chính (`TTHC`)** | Upstream `DOS/DOS.AI` | Hoàn tất thu thập dữ liệu TTHC lõi, schema & API trên gateway | Bổ sung tuyến OpenAPI v1, công cụ MCP, mở rộng Canonical URI / `EvidencePack` và SDK TS/Python/Go cho TTHC (thành phần hồ sơ, thời hạn giải quyết, lệ phí, cơ quan thực hiện và căn cứ pháp lý). |
+| **Cảnh báo Legal Watch nâng cao (`Watch Alerts`)** | Upstream `DOS/DOS.AI` | Hoàn tất pipeline Legal Watch & webhook diff chi tiết từ lõi | Mở rộng schema `WebhookEvent`, mẫu cảnh báo biến động tới từng điều/khoản và bộ tích hợp kênh thông báo chủ động. |
+| **Tra cứu Rủi ro Pháp lý (`Legal Risk Lookup`)** | Upstream `DOS/DOS.AI` | Hoàn tất engine đánh giá rủi ro tuân thủ & công bố hợp đồng API | Bổ sung schema công khai, tài liệu OpenAPI/MCP và hàm SDK tra cứu rủi ro tuân thủ/chế tài xử phạt gắn `version_id` chuẩn Gold. |
+| **Công bố Bảng điểm Benchmark Vietnamese Legal AI** | [`#5`](https://github.com/DOS/Luat/issues/5) | Hoàn tất chạy đánh giá Wave 1 Stream 4 (`DOS/DOS.AI#9835` / `packages/luat-eval`) trên kho Beta | Công bố báo cáo JSON & Markdown 8 trục đã làm sạch theo `specs/benchmark-report.schema.json` tại `benchmarks/scoreboards/reports/` và cập nhật `benchmarks/README.md` qua `scripts/render-scoreboard.mjs`. |
+| **Niêm yết Official MCP Registry & Phát hành gói chính thức** | [`server.json`](./server.json) | Phê duyệt của chủ sở hữu & bật cờ `ENABLE_REGISTRY_PUBLISH` OIDC | Gửi đăng ký chính thức `ai.dos/law` lên Official MCP Registry và phát hành theo tag lên npm (`@dos.ai/law`) & PyPI (`dos-law`). |
+
+---
+
+## Đóng góp
+
+Hoan nghênh đóng góp cho các SDK mỏng, cấu hình client, tài liệu, Agent Skills, mẫu workflow và bộ kiểm thử — vui lòng xem [`CONTRIBUTING.md`](./CONTRIBUTING.md) và [`SECURITY.md`](./SECURITY.md) trước khi mở Pull Request.
