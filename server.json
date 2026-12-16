@@ -1,0 +1,83 @@
+{
+  "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+  "name": "ai.dos/law",
+  "title": "DOS Legal Core (Vietnamese Law MCP)",
+  "description": "Vietnamese legal intelligence MCP: hybrid search, bitemporal consolidation, citations & compliance.",
+  "version": "0.4.0",
+  "websiteUrl": "https://luat.app/api-mcp",
+  "repository": {
+    "url": "https://github.com/DOS/Luat",
+    "source": "github",
+    "id": "1490171432"
+  },
+  "remotes": [
+    {
+      "type": "streamable-http",
+      "url": "https://api.dos.ai/mcp/law",
+      "headers": [
+        {
+          "name": "Authorization",
+          "description": "DOS.AI API key Bearer token (Authorization: Bearer dos_sk_...)",
+          "value": "Bearer {dos_api_key}",
+          "isRequired": true,
+          "isSecret": true,
+          "variables": {
+            "dos_api_key": {
+              "description": "Unified DOS.AI API key (dos_sk_...) from https://app.dos.ai",
+              "format": "string",
+              "isRequired": true,
+              "isSecret": true,
+              "placeholder": "dos_sk_..."
+            }
+          }
+        },
+        {
+          "name": "MCP-Protocol-Version",
+          "description": "Streamable HTTP MCP protocol version header",
+          "value": "2025-03-26"
+        }
+      ]
+    }
+  ],
+  "packages": [
+    {
+      "registryType": "npm",
+      "registryBaseUrl": "https://registry.npmjs.org",
+      "identifier": "@dos.ai/law",
+      "version": "0.4.0",
+      "runtimeHint": "npx",
+      "transport": {
+        "type": "stdio"
+      },
+      "packageArguments": [
+        {
+          "type": "positional",
+          "value": "mcp-proxy",
+          "description": "Run the dos-law-check mcp-proxy stdio-to-Streamable-HTTP bridge to https://api.dos.ai/mcp/law"
+        }
+      ],
+      "environmentVariables": [
+        {
+          "name": "DOS_API_KEY",
+          "description": "Unified DOS.AI API key (dos_sk_...) from https://app.dos.ai",
+          "format": "string",
+          "isRequired": true,
+          "isSecret": true,
+          "placeholder": "dos_sk_..."
+        }
+      ]
+    }
+  ],
+  "_meta": {
+    "io.modelcontextprotocol.registry/publisher-provided": {
+      "license": "Apache-2.0",
+      "protocolVersion": "2025-03-26",
+      "toolsManifest": "https://raw.githubusercontent.com/DOS/Luat/main/mcp/tools.json",
+      "skills": [
+        "vn-law-research",
+        "vn-citation-verify",
+        "vn-compliance-check"
+      ]
+    }
+  }
+}
