@@ -11,12 +11,18 @@ import {
   redactSecrets,
   truncatePlainText,
 } from "./format.ts";
-import { getSingleHeader, type LawApiClient } from "./sdk.ts";
+import {
+  getSingleHeader,
+  resolveDocumentUri,
+  type LawApiClient,
+} from "./sdk.ts";
 
 export const ZALO_SIGNATURE_HEADER = "x-zevent-signature";
 export const DEFAULT_ZALO_API_BASE_URL = "https://openapi.zalo.app";
+export const ZALO_REPLAY_TOLERANCE_MS = 300_000; // ±5 minutes
 
 const MAC_HEADER_RE = /^mac=([0-9a-f]{64})$/i;
+const INTEGER_RE = /^[0-9]+$/;
 const ISO_DATE_SUFFIX_RE = /^(.*?)\s+(\d{4}-\d{2}-\d{2})$/;
 const DOC_NUMBER_RE =
   /(?:^|[\s,;:(])(\d{1,5}\/\d{4}\/[A-Za-z0-9Đđ-]+)(?=$|[\s,;:.)|])/u;
@@ -65,6 +71,8 @@ export interface VerifyZaloSignatureOptions {
   headers: Record<string, string | string[] | undefined>;
   timestamp?: unknown;
   payloadAppId?: unknown;
+  toleranceMs?: number;
+  nowMs?: number;
 }
 
 export interface ZaloSignatureVerificationResult {
@@ -190,14 +198,30 @@ export function verifyZaloWebhookSignature(
 
   const timestampStr =
     typeof options.timestamp === "number"
-      ? Number.isFinite(options.timestamp)
+      ? Number.isSafeInteger(options.timestamp) && options.timestamp > 0
         ? String(options.timestamp)
         : ""
       : typeof options.timestamp === "string"
         ? options.timestamp.trim()
         : "";
-  if (!timestampStr) {
-    return { valid: false, reason: "missing_timestamp" };
+  if (!timestampStr || !INTEGER_RE.test(timestampStr)) {
+    return { valid: false, reason: "missing_or_invalid_timestamp" };
+  }
+
+  const tsMs = Number.parseInt(timestampStr, 10);
+  const nowMs = options.nowMs ?? Date.now();
+  const toleranceMs = options.toleranceMs ?? ZALO_REPLAY_TOLERANCE_MS;
+  if (
+    !Number.isSafeInteger(tsMs) ||
+    tsMs <= 0 ||
+    !Number.isFinite(nowMs) ||
+    !Number.isFinite(toleranceMs) ||
+    toleranceMs < 0
+  ) {
+    return { valid: false, reason: "invalid_timestamp_tolerance" };
+  }
+  if (Math.abs(nowMs - tsMs) > toleranceMs) {
+    return { valid: false, reason: "timestamp_outside_tolerance" };
   }
 
   const expectedMac = computeZaloWebhookSignature({
@@ -227,9 +251,9 @@ export function createZaloOaClient(options: ZaloClientOptions): ZaloOaSender {
   if (!token) {
     throw new Error("ZALO_OA_ACCESS_TOKEN must be a non-empty string.");
   }
-  const baseUrl = (options.apiBaseUrl ?? DEFAULT_ZALO_API_BASE_URL)
-    .trim()
-    .replace(/\/+$/, "");
+  const baseUrl = (
+    options.apiBaseUrl?.trim() || DEFAULT_ZALO_API_BASE_URL
+  ).replace(/\/+$/, "");
   const fetchImpl = options.fetchImpl ?? globalThis.fetch;
   const timeoutMs = options.timeoutMs ?? 15_000;
 
@@ -267,18 +291,20 @@ export function createZaloOaClient(options: ZaloClientOptions): ZaloOaSender {
           }
         }
 
-        if (!response.ok || (parsed?.error !== undefined && parsed.error !== 0)) {
+        if (!response.ok || parsed?.error !== 0) {
           const detail =
             parsed?.message ??
             (parsed?.error !== undefined
               ? `error ${parsed.error}`
-              : `HTTP ${response.status}`);
+              : response.ok
+                ? "invalid_zalo_response_body"
+                : `HTTP ${response.status}`);
           throw new Error(
             redactSecrets(`Zalo OA sendTextMessage failed: ${detail}`, [token])
           );
         }
 
-        return parsed ?? { error: 0 };
+        return parsed;
       } catch (err) {
         if (
           err instanceof Error &&
@@ -453,7 +479,11 @@ async function resolveReplyForCommand(
       const verification = await options.lawClient.verifyCitation(verifyParams);
       const resolvedItem = verification.evidence_pack.evidence[0];
 
-      if (!resolvedItem?.node_uri) {
+      if (
+        !verification.citation_exists ||
+        verification.verdict === "not_found" ||
+        !resolvedItem?.node_uri
+      ) {
         return ensureZaloMaxLength(
           [
             `❓ Không xác định được Canonical URI cho “${truncatePlainText(target, 140)}”.`,
@@ -463,8 +493,11 @@ async function resolveReplyForCommand(
         );
       }
 
+      const targetUri = verifyParams.cited_article
+        ? resolvedItem.node_uri
+        : await resolveDocumentUri(resolvedItem.node_uri);
       const eff = await options.lawClient.checkEffectiveness({
-        doc_uri_or_node_uri: resolvedItem.node_uri,
+        doc_uri_or_node_uri: targetUri,
         as_of_date: asOfDate,
       });
       return formatEffectivenessResult(eff, {

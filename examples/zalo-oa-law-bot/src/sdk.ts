@@ -74,6 +74,47 @@ export async function createDosLawClient(
   return new sdk.DosLawClient(options);
 }
 
+/**
+ * Resolves a node URI (e.g. `vn/nd/2020/123-nd-cp/art-10/cl-2`) to its document URI
+ * (`vn/nd/2020/123-nd-cp`) using `@dos.ai/law`'s canonical parser.
+ */
+export async function resolveDocumentUri(nodeUri: string): Promise<string> {
+  try {
+    const sdk = await loadDosLawSdk();
+    return sdk.parseCanonicalUri(nodeUri)?.docUri ?? nodeUri;
+  } catch {
+    return nodeUri;
+  }
+}
+
+/**
+ * Records a key in a bounded `Set` using FIFO eviction when `maxEntries` is reached.
+ */
+export function recordBoundedSeen(
+  seen: Set<string>,
+  key: string,
+  maxEntries: number = 10_000
+): void {
+  if (!seen.has(key) && seen.size >= maxEntries) {
+    const oldest = seen.values().next().value;
+    if (oldest !== undefined) {
+      seen.delete(oldest);
+    }
+  }
+  seen.add(key);
+}
+
+/**
+ * Parses `req.url` safely without throwing `ERR_INVALID_URL` on malformed request targets.
+ */
+export function parseRequestUrl(rawUrl: string | undefined): URL | null {
+  try {
+    return new URL(rawUrl ?? "/", "http://127.0.0.1");
+  } catch {
+    return null;
+  }
+}
+
 export class PayloadTooLargeError extends Error {
   constructor() {
     super("Request payload exceeds 1 MiB limit.");
@@ -88,6 +129,18 @@ export class RequestStreamError extends Error {
   }
 }
 
+function drainOversizedRequest(req: IncomingMessage): void {
+  req.resume();
+  const timer = setTimeout(() => {
+    if (!req.destroyed) {
+      req.destroy();
+    }
+  }, 500);
+  timer.unref();
+  req.once("end", () => clearTimeout(timer));
+  req.once("close", () => clearTimeout(timer));
+}
+
 /**
  * Reads an HTTP request body strictly capped at `maxBodyBytes` (default 1 MiB).
  */
@@ -98,7 +151,7 @@ export async function readRawBody(
   const rawContentLength = req.headers["content-length"];
   if (typeof rawContentLength === "string" && /^\d+$/.test(rawContentLength)) {
     if (Number(rawContentLength) > maxBodyBytes) {
-      req.resume();
+      drainOversizedRequest(req);
       throw new PayloadTooLargeError();
     }
   }
@@ -111,6 +164,7 @@ export async function readRawBody(
       const buf = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
       totalBytes += buf.length;
       if (totalBytes > maxBodyBytes) {
+        drainOversizedRequest(req);
         throw new PayloadTooLargeError();
       }
       chunks.push(buf);

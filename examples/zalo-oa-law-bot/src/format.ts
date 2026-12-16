@@ -99,9 +99,9 @@ export function buildLuatAppUrl(queryOrDocNumber?: string): string {
     return LUAT_APP_URL;
   }
   if (/^vn\/[a-z0-9/_-]+$/i.test(cleaned)) {
-    return `${LUAT_APP_URL}/${cleaned.toLowerCase()}`;
+    return `${LUAT_APP_URL}/${cleaned.slice(0, 256).toLowerCase()}`;
   }
-  return `${LUAT_APP_URL}/?q=${encodeURIComponent(cleaned)}`;
+  return `${LUAT_APP_URL}/?q=${encodeURIComponent(cleaned.slice(0, 200))}`;
 }
 
 /**
@@ -241,12 +241,15 @@ function formatValidRange(
     return "Chưa rõ mốc hiệu lực";
   }
   const [from, to] = range;
-  return to ? `${from} → ${to}` : `Từ ${from} (đang áp dụng)`;
+  return to ? `${from} → ${to}` : `Từ ${from} (chưa có ngày hết hiệu lực)`;
 }
 
 function formatEvidenceItemText(item: EvidenceItem, index: number): string {
-  const statusLabel = EFFECTIVENESS_LABELS[item.effectiveness_at_date];
-  const tierLabel = QUALITY_TIER_LABELS[item.quality_tier];
+  const statusLabel =
+    EFFECTIVENESS_LABELS[item.effectiveness_at_date] ??
+    String(item.effectiveness_at_date);
+  const tierLabel =
+    QUALITY_TIER_LABELS[item.quality_tier] ?? String(item.quality_tier);
   const docTitle = item.title
     ? ` — ${truncatePlainText(item.title, 90)}`
     : "";
@@ -364,7 +367,9 @@ export function formatEffectivenessResult(
   result: CheckEffectivenessResponse,
   options?: { resolvedFromCitation?: string; docNumber?: string }
 ): string {
-  const statusLabel = EFFECTIVENESS_LABELS[result.effectiveness_status];
+  const statusLabel =
+    EFFECTIVENESS_LABELS[result.effectiveness_status] ??
+    String(result.effectiveness_status);
   const luatUrl = buildLuatAppUrl(result.uri || options?.docNumber);
 
   const lines = [
@@ -412,7 +417,8 @@ export function formatVerificationResult(
   rawInput: string,
   result: VerifyCitationResponse
 ): string {
-  const verdictLabel = CITATION_VERDICT_LABELS[result.verdict];
+  const verdictLabel =
+    CITATION_VERDICT_LABELS[result.verdict] ?? String(result.verdict);
   const existsLabel = result.citation_exists ? "Có tồn tại" : "Không tìm thấy";
   const effectiveLabel =
     result.effective_on_date === true

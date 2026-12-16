@@ -19,6 +19,7 @@ import {
   MAX_WEBHOOK_BODY_BYTES,
   PayloadTooLargeError,
   readRawBody,
+  recordBoundedSeen,
   sendJson,
   type LawApiClient,
 } from "./sdk.ts";
@@ -106,6 +107,8 @@ export interface LarkHandlerOptions {
   encryptKey?: string;
   lawClient: LawApiClient;
   larkReplySender?: LarkInteractiveSender;
+  botOpenId?: string;
+  allowUnrepliedPreview?: boolean;
   seenEventIds?: Set<string>;
   maxSeenEventIds?: number;
   maxBodyBytes?: number;
@@ -177,12 +180,123 @@ function constantTimeStringEqual(actual: string, expected: string): boolean {
   return timingSafeEqual(a, b);
 }
 
+function verifyLarkSignatureHeaders(params: {
+  encryptKey: string;
+  rawBody: string | Uint8Array;
+  headers: Record<string, string | string[] | undefined>;
+  toleranceSeconds?: number;
+  nowSeconds?: number;
+}): { ok: true } | { ok: false; statusCode: 401; reason: string } {
+  const tsLookup = getSingleHeader(params.headers, LARK_TIMESTAMP_HEADER);
+  if (!tsLookup.ok) {
+    return { ok: false, statusCode: 401, reason: tsLookup.reason };
+  }
+  const nonceLookup = getSingleHeader(params.headers, LARK_NONCE_HEADER);
+  if (!nonceLookup.ok) {
+    return { ok: false, statusCode: 401, reason: nonceLookup.reason };
+  }
+  const sigLookup = getSingleHeader(params.headers, LARK_SIGNATURE_HEADER);
+  if (!sigLookup.ok) {
+    return { ok: false, statusCode: 401, reason: sigLookup.reason };
+  }
+
+  const rawTs = tsLookup.value?.trim() ?? "";
+  const nonce = nonceLookup.value?.trim() ?? "";
+  const rawSig = sigLookup.value?.trim() ?? "";
+  if (!rawTs || !nonce || !rawSig) {
+    return {
+      ok: false,
+      statusCode: 401,
+      reason: "missing_lark_signature_headers",
+    };
+  }
+
+  if (!INTEGER_RE.test(rawTs)) {
+    return {
+      ok: false,
+      statusCode: 401,
+      reason: "invalid_lark_timestamp",
+    };
+  }
+  const ts = Number.parseInt(rawTs, 10);
+  const nowSec = params.nowSeconds ?? Math.floor(Date.now() / 1000);
+  const tolerance = params.toleranceSeconds ?? LARK_REPLAY_TOLERANCE_SECONDS;
+  if (
+    !Number.isSafeInteger(ts) ||
+    ts <= 0 ||
+    !Number.isFinite(nowSec) ||
+    !Number.isFinite(tolerance) ||
+    tolerance < 0
+  ) {
+    return {
+      ok: false,
+      statusCode: 401,
+      reason: "invalid_lark_timestamp",
+    };
+  }
+  if (Math.abs(nowSec - ts) > tolerance) {
+    return {
+      ok: false,
+      statusCode: 401,
+      reason: "lark_timestamp_outside_tolerance",
+    };
+  }
+
+  if (!HEX_64_RE.test(rawSig)) {
+    return {
+      ok: false,
+      statusCode: 401,
+      reason: "invalid_lark_signature_format",
+    };
+  }
+
+  const expectedHex = computeLarkEventSignature({
+    timestamp: rawTs,
+    nonce,
+    encryptKey: params.encryptKey,
+    rawBody: params.rawBody,
+  });
+  const expectedBuf = Buffer.from(expectedHex, "hex");
+  const providedBuf = Buffer.from(rawSig, "hex");
+  if (
+    expectedBuf.length !== providedBuf.length ||
+    !timingSafeEqual(expectedBuf, providedBuf)
+  ) {
+    return {
+      ok: false,
+      statusCode: 401,
+      reason: "lark_signature_mismatch",
+    };
+  }
+
+  return { ok: true };
+}
+
+function hasAnyLarkSignatureHeader(
+  headers: Record<string, string | string[] | undefined>
+): boolean {
+  for (const key of Object.keys(headers)) {
+    const lower = key.toLowerCase();
+    if (
+      (lower === LARK_SIGNATURE_HEADER ||
+        lower === LARK_TIMESTAMP_HEADER ||
+        lower === LARK_NONCE_HEADER) &&
+      headers[key] !== undefined
+    ) {
+      return true;
+    }
+  }
+  return false;
+}
+
 /**
  * Fail-closed verification of Lark/Feishu event callbacks:
  * - Requires at least one of `verificationToken` or `encryptKey`.
- * - When `encryptKey` is set, verifies `X-Lark-Signature`, `X-Lark-Request-Timestamp` (±5 min),
- *   and `X-Lark-Request-Nonce`, and decrypts `{"encrypt": "..."}` payloads if encrypted.
- * - When `verificationToken` is set, verifies payload `token` / `header.token` in constant time.
+ * - Decrypts `{"encrypt": "..."}` payloads when `encryptKey` is configured.
+ * - For `url_verification` challenges (which Lark may send without signature headers during setup),
+ *   verifies `verificationToken` (if set), any supplied signature headers, or AES-256-CBC `encryptKey` proof.
+ * - For all other events, enforces `X-Lark-Signature` (±5 min) when `encryptKey` is configured,
+ *   and verifies `token` / `header.token` when `verificationToken` is configured.
  */
 export function verifyLarkWebhookRequest(
   options: VerifyLarkRequestOptions
@@ -196,81 +310,6 @@ export function verifyLarkWebhookRequest(
       statusCode: 401,
       reason: "missing_lark_credentials",
     };
-  }
-
-  if (encryptKey) {
-    const tsLookup = getSingleHeader(options.headers, LARK_TIMESTAMP_HEADER);
-    if (!tsLookup.ok) {
-      return { valid: false, statusCode: 401, reason: tsLookup.reason };
-    }
-    const nonceLookup = getSingleHeader(options.headers, LARK_NONCE_HEADER);
-    if (!nonceLookup.ok) {
-      return { valid: false, statusCode: 401, reason: nonceLookup.reason };
-    }
-    const sigLookup = getSingleHeader(options.headers, LARK_SIGNATURE_HEADER);
-    if (!sigLookup.ok) {
-      return { valid: false, statusCode: 401, reason: sigLookup.reason };
-    }
-
-    const rawTs = tsLookup.value?.trim() ?? "";
-    const nonce = nonceLookup.value?.trim() ?? "";
-    const rawSig = sigLookup.value?.trim() ?? "";
-    if (!rawTs || !nonce || !rawSig) {
-      return {
-        valid: false,
-        statusCode: 401,
-        reason: "missing_lark_signature_headers",
-      };
-    }
-
-    if (!INTEGER_RE.test(rawTs)) {
-      return {
-        valid: false,
-        statusCode: 401,
-        reason: "invalid_lark_timestamp",
-      };
-    }
-    const ts = Number.parseInt(rawTs, 10);
-    const nowSec = options.nowSeconds ?? Math.floor(Date.now() / 1000);
-    const tolerance = options.toleranceSeconds ?? LARK_REPLAY_TOLERANCE_SECONDS;
-    if (
-      !Number.isSafeInteger(ts) ||
-      ts <= 0 ||
-      Math.abs(nowSec - ts) > tolerance
-    ) {
-      return {
-        valid: false,
-        statusCode: 401,
-        reason: "lark_timestamp_outside_tolerance",
-      };
-    }
-
-    if (!HEX_64_RE.test(rawSig)) {
-      return {
-        valid: false,
-        statusCode: 401,
-        reason: "invalid_lark_signature_format",
-      };
-    }
-
-    const expectedHex = computeLarkEventSignature({
-      timestamp: rawTs,
-      nonce,
-      encryptKey,
-      rawBody: options.rawBody,
-    });
-    const expectedBuf = Buffer.from(expectedHex, "hex");
-    const providedBuf = Buffer.from(rawSig, "hex");
-    if (
-      expectedBuf.length !== providedBuf.length ||
-      !timingSafeEqual(expectedBuf, providedBuf)
-    ) {
-      return {
-        valid: false,
-        statusCode: 401,
-        reason: "lark_signature_mismatch",
-      };
-    }
   }
 
   let parsed: unknown;
@@ -288,7 +327,28 @@ export function verifyLarkWebhookRequest(
     return { valid: false, statusCode: 400, reason: "invalid_lark_payload" };
   }
 
+  const hasSigHeaders = hasAnyLarkSignatureHeader(options.headers);
+  let signatureVerified = false;
+  if (encryptKey && hasSigHeaders) {
+    const sigRes = verifyLarkSignatureHeaders({
+      encryptKey,
+      rawBody: options.rawBody,
+      headers: options.headers,
+      toleranceSeconds: options.toleranceSeconds,
+      nowSeconds: options.nowSeconds,
+    });
+    if (!sigRes.ok) {
+      return {
+        valid: false,
+        statusCode: sigRes.statusCode,
+        reason: sigRes.reason,
+      };
+    }
+    signatureVerified = true;
+  }
+
   let payload = parsed as LarkEventPayload;
+  let wasEncrypted = false;
   if (typeof payload.encrypt === "string") {
     if (!encryptKey) {
       return {
@@ -311,6 +371,7 @@ export function verifyLarkWebhookRequest(
         };
       }
       payload = decrypted as LarkEventPayload;
+      wasEncrypted = true;
     } catch {
       return {
         valid: false,
@@ -318,6 +379,25 @@ export function verifyLarkWebhookRequest(
         reason: "lark_decrypt_failed",
       };
     }
+  }
+
+  const isChallenge = payload.type === "url_verification";
+  if (encryptKey && !isChallenge && !signatureVerified) {
+    const sigRes = verifyLarkSignatureHeaders({
+      encryptKey,
+      rawBody: options.rawBody,
+      headers: options.headers,
+      toleranceSeconds: options.toleranceSeconds,
+      nowSeconds: options.nowSeconds,
+    });
+    if (!sigRes.ok) {
+      return {
+        valid: false,
+        statusCode: sigRes.statusCode,
+        reason: sigRes.reason,
+      };
+    }
+    signatureVerified = true;
   }
 
   if (verificationToken) {
@@ -337,6 +417,12 @@ export function verifyLarkWebhookRequest(
         reason: "invalid_lark_verification_token",
       };
     }
+  } else if (isChallenge && !wasEncrypted && !signatureVerified) {
+    return {
+      valid: false,
+      statusCode: 401,
+      reason: "missing_lark_challenge_auth",
+    };
   }
 
   return { valid: true, payload };
@@ -350,8 +436,12 @@ export function extractLarkTextMessage(contentJson: unknown): string {
     return "";
   }
   try {
-    const parsed = JSON.parse(contentJson) as { text?: unknown };
-    return typeof parsed.text === "string" ? parsed.text.trim() : "";
+    const parsed = JSON.parse(contentJson) as unknown;
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+      return "";
+    }
+    const text = (parsed as { text?: unknown }).text;
+    return typeof text === "string" ? text.trim() : "";
   } catch {
     return "";
   }
@@ -365,9 +455,9 @@ export function extractLarkTextMessage(contentJson: unknown): string {
 export function createLarkClient(
   options: LarkClientOptions
 ): LarkInteractiveSender & LarkWebhookAlertSender {
-  const apiBaseUrl = (options.apiBaseUrl ?? DEFAULT_LARK_API_BASE_URL)
-    .trim()
-    .replace(/\/+$/, "");
+  const apiBaseUrl = (
+    options.apiBaseUrl?.trim() || DEFAULT_LARK_API_BASE_URL
+  ).replace(/\/+$/, "");
   const fetchImpl = options.fetchImpl ?? globalThis.fetch;
   const timeoutMs = options.timeoutMs ?? 15_000;
   const nowSeconds = options.nowSeconds ?? (() => Math.floor(Date.now() / 1000));
@@ -388,34 +478,57 @@ export function createLarkClient(
       return cachedToken.value;
     }
 
-    const res = await fetchImpl(
-      `${apiBaseUrl}/open-apis/auth/v3/tenant_access_token/internal`,
-      {
-        method: "POST",
-        headers: { "content-type": "application/json; charset=utf-8" },
-        body: JSON.stringify({ app_id: appId, app_secret: appSecret }),
-        signal: AbortSignal.timeout(timeoutMs),
-      }
-    );
-    const data = (await res.json()) as {
-      code?: number;
-      msg?: string;
-      tenant_access_token?: string;
-      expire?: number;
-    };
-    if (!res.ok || data.code !== 0 || !data.tenant_access_token) {
-      throw new Error(
-        redactSecrets(
-          `Lark tenant_access_token failed: ${data.msg ?? `HTTP ${res.status}`}`,
-          [appSecret]
-        )
+    try {
+      const res = await fetchImpl(
+        `${apiBaseUrl}/open-apis/auth/v3/tenant_access_token/internal`,
+        {
+          method: "POST",
+          headers: { "content-type": "application/json; charset=utf-8" },
+          body: JSON.stringify({ app_id: appId, app_secret: appSecret }),
+          signal: AbortSignal.timeout(timeoutMs),
+        }
       );
+      const rawText = await res.text();
+      let data:
+        | {
+            code?: number;
+            msg?: string;
+            tenant_access_token?: string;
+            expire?: number;
+          }
+        | undefined;
+      if (rawText.length > 0) {
+        try {
+          data = JSON.parse(rawText) as {
+            code?: number;
+            msg?: string;
+            tenant_access_token?: string;
+            expire?: number;
+          };
+        } catch {
+          data = undefined;
+        }
+      }
+      if (!res.ok || data?.code !== 0 || !data.tenant_access_token) {
+        throw new Error(
+          `Lark tenant_access_token failed: ${data?.msg ?? `HTTP ${res.status}`}`
+        );
+      }
+      cachedToken = {
+        value: data.tenant_access_token,
+        expiresAtSec: now + (data.expire ?? 7200),
+      };
+      return cachedToken.value;
+    } catch (err) {
+      if (
+        err instanceof Error &&
+        (err.name === "AbortError" || err.name === "TimeoutError")
+      ) {
+        throw err;
+      }
+      const msg = err instanceof Error ? err.message : String(err);
+      throw new Error(redactSecrets(msg, [appSecret]));
     }
-    cachedToken = {
-      value: data.tenant_access_token,
-      expiresAtSec: now + (data.expire ?? 7200),
-    };
-    return cachedToken.value;
   }
 
   return {
@@ -423,37 +536,51 @@ export function createLarkClient(
       messageId: string,
       card: LarkInteractiveCardPayload
     ): Promise<unknown> {
-      const token = await getTenantAccessToken();
-      const secrets = [options.appSecret, token];
+      const baseSecrets = [options.appSecret];
       try {
-        const res = await fetchImpl(
-          `${apiBaseUrl}/open-apis/im/v1/messages/${encodeURIComponent(messageId)}/reply`,
-          {
-            method: "POST",
-            headers: {
-              "content-type": "application/json; charset=utf-8",
-              authorization: `Bearer ${token}`,
-            },
-            body: JSON.stringify({
-              msg_type: "interactive",
-              content: JSON.stringify(card.card),
-            }),
-            signal: AbortSignal.timeout(timeoutMs),
-          }
-        );
-        const body = (await res.json()) as { code?: number; msg?: string };
-        if (!res.ok || (body.code !== undefined && body.code !== 0)) {
-          throw new Error(
-            redactSecrets(
-              `Lark replyMessage failed: ${body.msg ?? `HTTP ${res.status}`}`,
-              secrets
-            )
+        const token = await getTenantAccessToken();
+        const secrets = [...baseSecrets, token];
+        try {
+          const res = await fetchImpl(
+            `${apiBaseUrl}/open-apis/im/v1/messages/${encodeURIComponent(messageId)}/reply`,
+            {
+              method: "POST",
+              headers: {
+                "content-type": "application/json; charset=utf-8",
+                authorization: `Bearer ${token}`,
+              },
+              body: JSON.stringify({
+                msg_type: "interactive",
+                content: JSON.stringify(card.card),
+              }),
+              signal: AbortSignal.timeout(timeoutMs),
+            }
           );
+          const rawText = await res.text();
+          let body: { code?: number; msg?: string } | undefined;
+          if (rawText.length > 0) {
+            try {
+              body = JSON.parse(rawText) as { code?: number; msg?: string };
+            } catch {
+              body = undefined;
+            }
+          }
+          if (!res.ok || body?.code !== 0) {
+            throw new Error(
+              redactSecrets(
+                `Lark replyMessage failed: ${body?.msg ?? (res.ok ? "invalid_lark_response_body" : `HTTP ${res.status}`)}`,
+                secrets
+              )
+            );
+          }
+          return body;
+        } catch (err) {
+          const msg = err instanceof Error ? err.message : String(err);
+          throw new Error(redactSecrets(msg, secrets));
         }
-        return body;
       } catch (err) {
         const msg = err instanceof Error ? err.message : String(err);
-        throw new Error(redactSecrets(msg, secrets));
+        throw new Error(redactSecrets(msg, baseSecrets));
       }
     },
 
@@ -499,15 +626,15 @@ export function createLarkClient(
           }
         }
         const apiCode = parsed?.code ?? parsed?.StatusCode;
-        if (!res.ok || (apiCode !== undefined && apiCode !== 0)) {
+        if (!res.ok || apiCode !== 0) {
           throw new Error(
             redactSecrets(
-              `Lark bot webhook failed: ${parsed?.msg ?? `HTTP ${res.status}`}`,
+              `Lark bot webhook failed: ${parsed?.msg ?? (res.ok ? "invalid_lark_response_body" : `HTTP ${res.status}`)}`,
               secrets
             )
           );
         }
-        return parsed ?? { code: 0 };
+        return parsed;
       } catch (err) {
         const msg = err instanceof Error ? err.message : String(err);
         throw new Error(redactSecrets(msg, secrets));
@@ -524,6 +651,7 @@ export async function handleLarkEventCallback(
   options: {
     lawClient: LawApiClient;
     larkReplySender?: LarkInteractiveSender;
+    botOpenId?: string;
     getTodayIsoDate?: () => string;
     secrets?: ReadonlyArray<string | undefined>;
     onError?: (redactedMessage: string) => void;
@@ -550,12 +678,21 @@ export async function handleLarkEventCallback(
     return { handled: false };
   }
 
-  const requireSlash =
-    message.chat_type === "group" &&
-    (!Array.isArray(message.mentions) || message.mentions.length === 0);
-  const parsed = parseLawCommand(rawText, { requireSlash });
+  const strippedText = rawText.replace(/@_user_\d+\s*/g, "").trim();
+  const isSlash = strippedText.startsWith("/");
+  const botOpenId = options.botOpenId?.trim();
+  const mentionedBot =
+    Boolean(botOpenId) &&
+    Array.isArray(message.mentions) &&
+    message.mentions.some((m) => m.id?.open_id === botOpenId);
 
-  if (requireSlash && !parsed.recognized && !rawText.trim().startsWith("/")) {
+  const isGroup = message.chat_type === "group";
+  if (isGroup && !isSlash && !mentionedBot) {
+    return { handled: false };
+  }
+
+  const parsed = parseLawCommand(rawText, { requireSlash: isGroup && !mentionedBot });
+  if (isGroup && !mentionedBot && !parsed.recognized) {
     return { handled: false };
   }
 
@@ -567,8 +704,8 @@ export async function handleLarkEventCallback(
         onError: options.onError,
         logPrefix: "[lark-law-bot]",
       })
-    : rawText.replace(/@_user_\d+\s*/g, "").trim().startsWith("/")
-      ? ({ kind: "unknown", rawCommand: parsed.command || rawText } as const)
+    : isSlash
+      ? ({ kind: "unknown", rawCommand: parsed.command || strippedText } as const)
       : ({ kind: "guide" } as const);
 
   const card = renderLarkCommandCard(outcome, options.secrets);
@@ -587,26 +724,13 @@ export async function handleLarkEventCallback(
   };
 }
 
-function recordBoundedSeen(
-  seen: Set<string>,
-  key: string,
-  maxEntries: number
-): void {
-  if (!seen.has(key) && seen.size >= maxEntries) {
-    const oldest = seen.values().next().value;
-    if (oldest !== undefined) {
-      seen.delete(oldest);
-    }
-  }
-  seen.add(key);
-}
-
 /**
  * Creates the `node:http` handler for Lark/Feishu event callbacks (`POST /lark/events`).
  */
 export function createLarkEventHandler(options: LarkHandlerOptions) {
   const maxBodyBytes = options.maxBodyBytes ?? MAX_WEBHOOK_BODY_BYTES;
   const seenEventIds = options.seenEventIds ?? new Set<string>();
+  const inFlightEventIds = new Set<string>();
   const maxSeenEventIds = options.maxSeenEventIds ?? 10_000;
   const secrets = options.secrets ?? [
     options.verificationToken,
@@ -627,12 +751,7 @@ export function createLarkEventHandler(options: LarkHandlerOptions) {
       rawBody = await readRawBody(req, maxBodyBytes);
     } catch (err) {
       if (err instanceof PayloadTooLargeError) {
-        sendJson(
-          res,
-          413,
-          { ok: false, error: "payload_too_large" },
-          { connection: "close" }
-        );
+        sendJson(res, 413, { ok: false, error: "payload_too_large" });
         return;
       }
       sendJson(res, 400, { ok: false, error: "request_stream_error" });
@@ -668,18 +787,43 @@ export function createLarkEventHandler(options: LarkHandlerOptions) {
       return;
     }
 
+    if (
+      payload.header?.event_type === "im.message.receive_v1" &&
+      !options.larkReplySender &&
+      !options.allowUnrepliedPreview
+    ) {
+      sendJson(res, 200, {
+        ok: true,
+        handled: false,
+        skipped: "lark_reply_sender_not_configured",
+      });
+      return;
+    }
+
     const rawEventId = payload.header?.event_id;
     const eventId =
       typeof rawEventId === "string" ? rawEventId.trim() : "";
-    if (eventId && seenEventIds.has(eventId)) {
-      sendJson(res, 200, { ok: true, status: "duplicate", event_id: eventId });
-      return;
+    if (eventId) {
+      if (seenEventIds.has(eventId)) {
+        sendJson(res, 200, { ok: true, status: "duplicate", event_id: eventId });
+        return;
+      }
+      if (inFlightEventIds.has(eventId)) {
+        sendJson(res, 200, {
+          ok: true,
+          status: "in_progress",
+          event_id: eventId,
+        });
+        return;
+      }
+      inFlightEventIds.add(eventId);
     }
 
     try {
       const outcome = await handleLarkEventCallback(payload, {
         lawClient: options.lawClient,
         larkReplySender: options.larkReplySender,
+        botOpenId: options.botOpenId,
         getTodayIsoDate: options.getTodayIsoDate,
         secrets,
         onError: options.onError,
@@ -704,6 +848,10 @@ export function createLarkEventHandler(options: LarkHandlerOptions) {
         )
       );
       sendJson(res, 500, { ok: false, error: "internal_error" });
+    } finally {
+      if (eventId) {
+        inFlightEventIds.delete(eventId);
+      }
     }
   };
 }

@@ -9,6 +9,7 @@ import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import type { WebhookEvent } from "@dos.ai/law";
 import { redactSecrets } from "./commands.ts";
+import { sanitizeHttpUrl } from "./format.ts";
 import {
   createLarkClient,
   createLarkEventHandler,
@@ -25,6 +26,7 @@ import {
   DEFAULT_LAW_BASE_URL,
   loadDosLawSdk,
   MAX_WEBHOOK_BODY_BYTES,
+  parseRequestUrl,
   sendJson,
   type LawApiClient,
 } from "./sdk.ts";
@@ -46,9 +48,11 @@ export interface SlackLarkBotConfig {
   larkEncryptKey?: string;
   larkAppId?: string;
   larkAppSecret?: string;
+  larkBotOpenId?: string;
   larkApiBaseUrl: string;
   larkBotWebhookUrl?: string;
   larkBotWebhookSecret?: string;
+  slackUseResponseUrl: boolean;
   port: number;
   host: string;
   slackCommandsPath: string;
@@ -66,6 +70,8 @@ export interface SlackLarkServerOptions {
   slackAlertSender?: SlackAlertSender;
   larkReplySender?: LarkInteractiveSender;
   larkWebhookSender?: LarkWebhookAlertSender;
+  larkBotOpenId?: string;
+  allowLarkUnrepliedPreview?: boolean;
   slackCommandsPath?: string;
   larkEventsPath?: string;
   dosLegalWebhookPath?: string;
@@ -126,7 +132,7 @@ export function createSlackLarkServerHandler(
     nowSeconds: options.nowSeconds,
     getTodayIsoDate: options.getTodayIsoDate,
     secrets,
-    useResponseUrl: options.useSlackResponseUrl,
+    useResponseUrl: options.useSlackResponseUrl ?? true,
     allowArbitraryResponseUrl: options.allowArbitrarySlackResponseUrl,
     fetchImpl: options.fetchImpl,
     onError: options.onError,
@@ -137,6 +143,8 @@ export function createSlackLarkServerHandler(
     encryptKey: options.larkEncryptKey,
     lawClient: options.lawClient,
     larkReplySender: options.larkReplySender,
+    botOpenId: options.larkBotOpenId,
+    allowUnrepliedPreview: options.allowLarkUnrepliedPreview,
     seenEventIds: options.seenLarkEventIds,
     maxBodyBytes,
     toleranceSeconds: options.toleranceSeconds,
@@ -160,11 +168,15 @@ export function createSlackLarkServerHandler(
     onError: options.onError,
   });
 
-  return async function handleRequest(
+  async function routeRequest(
     req: IncomingMessage,
     res: ServerResponse
   ): Promise<void> {
-    const requestUrl = new URL(req.url ?? "/", "http://127.0.0.1");
+    const requestUrl = parseRequestUrl(req.url);
+    if (!requestUrl) {
+      sendJson(res, 400, { ok: false, error: "bad_request" });
+      return;
+    }
 
     if (
       req.method === "GET" &&
@@ -190,6 +202,24 @@ export function createSlackLarkServerHandler(
     }
 
     sendJson(res, 404, { ok: false, error: "not_found" });
+  }
+
+  return async function handleRequest(
+    req: IncomingMessage,
+    res: ServerResponse
+  ): Promise<void> {
+    try {
+      await routeRequest(req, res);
+    } catch (err) {
+      const detail = err instanceof Error ? (err.stack ?? err.message) : String(err);
+      options.onError?.(
+        redactSecrets(
+          `[slack-lark-law-bot] Unexpected server error: ${detail}`,
+          secrets
+        )
+      );
+      sendJson(res, 500, { ok: false, error: "internal_error" });
+    }
   };
 }
 
@@ -234,18 +264,51 @@ export function loadBotConfig(
     throw new Error(`Invalid PORT "${rawPort}". Expected integer 1..65535.`);
   }
 
-  const slackWebhookUrl = env["SLACK_WEBHOOK_URL"]?.trim() || undefined;
+  const rawSlackWebhookUrl = env["SLACK_WEBHOOK_URL"]?.trim() || undefined;
+  const slackWebhookUrl = rawSlackWebhookUrl
+    ? sanitizeHttpUrl(rawSlackWebhookUrl)
+    : undefined;
+  if (rawSlackWebhookUrl && (!slackWebhookUrl || !slackWebhookUrl.startsWith("https://"))) {
+    throw new Error("Invalid SLACK_WEBHOOK_URL: expected https:// URL.");
+  }
+
   const slackBotToken = env["SLACK_BOT_TOKEN"]?.trim() || undefined;
   const slackAlertChannel = env["SLACK_ALERT_CHANNEL"]?.trim() || undefined;
   const larkAppId = env["LARK_APP_ID"]?.trim() || undefined;
   const larkAppSecret = env["LARK_APP_SECRET"]?.trim() || undefined;
-  const larkBotWebhookUrl = env["LARK_BOT_WEBHOOK_URL"]?.trim() || undefined;
+  const larkBotOpenId = env["LARK_BOT_OPEN_ID"]?.trim() || undefined;
+
+  const rawLarkBotWebhookUrl = env["LARK_BOT_WEBHOOK_URL"]?.trim() || undefined;
+  const larkBotWebhookUrl = rawLarkBotWebhookUrl
+    ? sanitizeHttpUrl(rawLarkBotWebhookUrl)
+    : undefined;
+  if (
+    rawLarkBotWebhookUrl &&
+    (!larkBotWebhookUrl || !larkBotWebhookUrl.startsWith("https://"))
+  ) {
+    throw new Error("Invalid LARK_BOT_WEBHOOK_URL: expected https:// URL.");
+  }
+
   const larkBotWebhookSecret =
     env["LARK_BOT_WEBHOOK_SECRET"]?.trim() || undefined;
+  const dosLawBaseUrl = sanitizeHttpUrl(
+    env["DOS_LAW_BASE_URL"]?.trim() || DEFAULT_LAW_BASE_URL
+  );
+  if (!dosLawBaseUrl) {
+    throw new Error("Invalid DOS_LAW_BASE_URL: expected http:// or https:// URL.");
+  }
+  const larkApiBaseUrl = sanitizeHttpUrl(
+    env["LARK_API_BASE_URL"]?.trim() || DEFAULT_LARK_API_BASE_URL
+  );
+  if (!larkApiBaseUrl) {
+    throw new Error("Invalid LARK_API_BASE_URL: expected http:// or https:// URL.");
+  }
+  const slackUseResponseUrl =
+    (env["SLACK_USE_RESPONSE_URL"]?.trim().toLowerCase() ?? "true") !== "false";
 
   return {
     dosApiKey,
-    dosLawBaseUrl: env["DOS_LAW_BASE_URL"]?.trim() || DEFAULT_LAW_BASE_URL,
+    dosLawBaseUrl,
     dosLegalWebhookSecret,
     slackSigningSecret,
     ...(slackWebhookUrl ? { slackWebhookUrl } : {}),
@@ -255,10 +318,11 @@ export function loadBotConfig(
     ...(larkEncryptKey ? { larkEncryptKey } : {}),
     ...(larkAppId ? { larkAppId } : {}),
     ...(larkAppSecret ? { larkAppSecret } : {}),
-    larkApiBaseUrl:
-      env["LARK_API_BASE_URL"]?.trim() || DEFAULT_LARK_API_BASE_URL,
+    ...(larkBotOpenId ? { larkBotOpenId } : {}),
+    larkApiBaseUrl,
     ...(larkBotWebhookUrl ? { larkBotWebhookUrl } : {}),
     ...(larkBotWebhookSecret ? { larkBotWebhookSecret } : {}),
+    slackUseResponseUrl,
     port,
     host: env["HOST"]?.trim() || "0.0.0.0",
     slackCommandsPath: normalizePath(
@@ -317,6 +381,14 @@ async function main(): Promise<void> {
         })
       : undefined;
 
+  const larkReplySender =
+    config.larkAppId && config.larkAppSecret ? larkClient : undefined;
+  if (!larkReplySender) {
+    console.warn(
+      "[slack-lark-law-bot] LARK_APP_ID/LARK_APP_SECRET not set; Lark im.message.receive_v1 interactive replies are disabled (url_verification and Legal Watch alerts remain active)."
+    );
+  }
+
   const server: Server = createServer(
     createSlackLarkServerHandler({
       dosLegalWebhookSecret: config.dosLegalWebhookSecret,
@@ -326,9 +398,10 @@ async function main(): Promise<void> {
       larkEncryptKey: config.larkEncryptKey,
       lawClient,
       slackAlertSender,
-      larkReplySender:
-        config.larkAppId && config.larkAppSecret ? larkClient : undefined,
+      larkReplySender,
       larkWebhookSender: config.larkBotWebhookUrl ? larkClient : undefined,
+      larkBotOpenId: config.larkBotOpenId,
+      useSlackResponseUrl: config.slackUseResponseUrl,
       slackCommandsPath: config.slackCommandsPath,
       larkEventsPath: config.larkEventsPath,
       dosLegalWebhookPath: config.dosLegalWebhookPath,

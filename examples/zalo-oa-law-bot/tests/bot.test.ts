@@ -146,8 +146,9 @@ function createMockLawClient(partial?: Partial<LawApiClient>): LawApiClient {
   };
 }
 
-test("Zalo OA X-ZEvent-Signature verification accepts valid mac and fails closed on invalid/missing inputs", () => {
-  const payload = makeZaloTextEvent("/help");
+test("Zalo OA X-ZEvent-Signature verification accepts valid mac, checks ±5m timestamp, and fails closed", () => {
+  const nowMs = 1_765_800_000_000;
+  const payload = makeZaloTextEvent("/help", "zalo_user_101", String(nowMs));
   const rawBody = JSON.stringify(payload);
   const validMac = computeZaloWebhookSignature({
     appId: FAKE_ZALO_APP_ID,
@@ -165,6 +166,7 @@ test("Zalo OA X-ZEvent-Signature verification accepts valid mac and fails closed
       headers: { "x-zevent-signature": validMac },
       timestamp: payload.timestamp,
       payloadAppId: payload.app_id,
+      nowMs,
     }).valid,
     true
   );
@@ -180,9 +182,23 @@ test("Zalo OA X-ZEvent-Signature verification accepts valid mac and fails closed
       },
       timestamp: payload.timestamp,
       payloadAppId: payload.app_id,
+      nowMs,
     }).valid,
     true
   );
+
+  // Stale timestamp (> 5 minutes) rejected
+  const stale = verifyZaloWebhookSignature({
+    appId: FAKE_ZALO_APP_ID,
+    oaSecret: FAKE_ZALO_OA_SECRET,
+    rawBody,
+    headers: { "x-zevent-signature": validMac },
+    timestamp: payload.timestamp,
+    payloadAppId: payload.app_id,
+    nowMs: nowMs + 300_001,
+  });
+  assert.equal(stale.valid, false);
+  assert.equal(stale.reason, "timestamp_outside_tolerance");
 
   // Tampered body rejected
   assert.equal(
@@ -193,6 +209,7 @@ test("Zalo OA X-ZEvent-Signature verification accepts valid mac and fails closed
       headers: { "x-zevent-signature": validMac },
       timestamp: payload.timestamp,
       payloadAppId: payload.app_id,
+      nowMs,
     }).valid,
     false
   );
@@ -206,6 +223,7 @@ test("Zalo OA X-ZEvent-Signature verification accepts valid mac and fails closed
       headers: { "x-zevent-signature": validMac },
       timestamp: payload.timestamp,
       payloadAppId: "999999999999",
+      nowMs,
     }).valid,
     false
   );
@@ -218,6 +236,7 @@ test("Zalo OA X-ZEvent-Signature verification accepts valid mac and fails closed
       rawBody,
       headers: { "x-zevent-signature": validMac },
       timestamp: payload.timestamp,
+      nowMs,
     }).valid,
     false
   );
@@ -230,6 +249,7 @@ test("Zalo OA X-ZEvent-Signature verification accepts valid mac and fails closed
       rawBody,
       headers: { "x-zevent-signature": [validMac, validMac] },
       timestamp: payload.timestamp,
+      nowMs,
     }).valid,
     false
   );
@@ -328,7 +348,7 @@ test("command parser & router handle /help, /tra, /hieuluc, /xacminh, empty args
   ]);
   assert.ok(effSpy.sent[0]!.text.includes("Còn hiệu lực"));
 
-  // /hieuluc with raw citation resolves via verifyCitation first
+  // /hieuluc with raw document citation resolves to document URI (not clause URI)
   const citationEffSpy = createSpyZaloSender();
   const seq: string[] = [];
   await handleZaloWebhookEvent(makeZaloTextEvent("/hieuluc 123/2020/NĐ-CP"), {
@@ -340,7 +360,9 @@ test("command parser & router handle /help, /tra, /hieuluc, /xacminh, empty args
       async checkEffectiveness(params) {
         seq.push(`eff:${params.doc_uri_or_node_uri}@${params.as_of_date}`);
         return makeEffectivenessResponse({
-          effectiveness_status: "expired",
+          uri: params.doc_uri_or_node_uri,
+          effectiveness_status: "not_yet_effective",
+          valid_range: ["2027-01-01", null],
           as_of_date: params.as_of_date,
         });
       },
@@ -350,9 +372,11 @@ test("command parser & router handle /help, /tra, /hieuluc, /xacminh, empty args
   });
   assert.deepEqual(seq, [
     "verify:123/2020/NĐ-CP",
-    "eff:vn/nd/2020/123-nd-cp/art-10/cl-2@2026-07-05",
+    "eff:vn/nd/2020/123-nd-cp@2026-07-05",
   ]);
-  assert.ok(citationEffSpy.sent[0]!.text.includes("Hết hiệu lực"));
+  assert.ok(citationEffSpy.sent[0]!.text.includes("Chưa có hiệu lực"));
+  assert.ok(!citationEffSpy.sent[0]!.text.includes("đang áp dụng"));
+  assert.ok(citationEffSpy.sent[0]!.text.includes("vn/nd/2020/123-nd-cp"));
 
   // /xacminh <citation>
   const verifySpy = createSpyZaloSender();
@@ -553,7 +577,7 @@ test("HTTP server handles Zalo OA webhook, Legal Watch replay/dedup/partial-retr
     });
     assert.equal(badZaloRes.status, 401);
 
-    // Valid Zalo webhook accepted & routed
+    // Valid Zalo webhook accepted & routed, and duplicate msg_id ignored idempotently
     const validZaloMac = computeZaloWebhookSignature({
       appId: FAKE_ZALO_APP_ID,
       oaSecret: FAKE_ZALO_OA_SECRET,
@@ -571,6 +595,18 @@ test("HTTP server handles Zalo OA webhook, Legal Watch replay/dedup/partial-retr
     assert.equal(okZaloRes.status, 200);
     assert.equal(delivered.length, 1);
     assert.equal(delivered[0]!.userId, "zalo_user_101");
+
+    const dupZaloRes = await fetch(`${base}/webhooks/zalo`, {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        "x-zevent-signature": validZaloMac,
+      },
+      body: zaloRaw,
+    });
+    assert.equal(dupZaloRes.status, 200);
+    assert.equal(((await dupZaloRes.json()) as { status: string }).status, "duplicate");
+    assert.equal(delivered.length, 1);
 
     // 1 MiB body limit enforced (413)
     const oversized = JSON.stringify({
@@ -780,4 +816,45 @@ test("edge cases: follow event, guide text, unknown slash, malformed app_id, and
       DOS_LEGAL_WEBHOOK_SECRET: "too-short",
     })
   );
+
+  // Malformed req.url returns 400 without throwing ERR_INVALID_URL
+  let statusSeen = 0;
+  let bodySeen = "";
+  const malformedReq = {
+    method: "GET",
+    url: "//:80",
+    headers: {},
+  } as unknown as Parameters<ReturnType<typeof createZaloBotServerHandler>>[0];
+  const mockRes = {
+    headersSent: false,
+    writableEnded: false,
+    writeHead(code: number) {
+      statusSeen = code;
+      mockRes.headersSent = true;
+      return mockRes;
+    },
+    end(chunk?: string) {
+      bodySeen = String(chunk ?? "");
+      mockRes.writableEnded = true;
+      return mockRes;
+    },
+  };
+  await createZaloBotServerHandler({
+    zaloAppId: FAKE_ZALO_APP_ID,
+    zaloOaSecret: FAKE_ZALO_OA_SECRET,
+    dosLegalWebhookSecret: FAKE_LEGAL_WATCH_SECRET,
+    verifyWebhookSignature,
+    lawClient: createMockLawClient(),
+    zalo: spy.sender,
+    subscribedUserIds: [],
+  })(malformedReq, mockRes as unknown as Parameters<ReturnType<typeof createZaloBotServerHandler>>[1]);
+  assert.equal(statusSeen, 400);
+  assert.ok(bodySeen.includes("bad_request"));
+
+  // Zalo OA client rejects HTTP 200 invalid non-JSON body
+  const badZaloClient = createZaloOaClient({
+    accessToken: FAKE_ZALO_ACCESS_TOKEN,
+    fetchImpl: async () => new Response("invalid-not-json", { status: 200 }),
+  });
+  await assert.rejects(() => badZaloClient.sendTextMessage("u1", "hi"), /invalid_zalo_response_body/);
 });

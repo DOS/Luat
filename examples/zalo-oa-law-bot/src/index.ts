@@ -7,7 +7,7 @@ import {
 } from "node:http";
 import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { redactSecrets } from "./format.ts";
+import { redactSecrets, sanitizeHttpUrl } from "./format.ts";
 import {
   createLegalWatchHandler,
   type VerifyWebhookSignatureFn,
@@ -17,8 +17,10 @@ import {
   DEFAULT_LAW_BASE_URL,
   loadDosLawSdk,
   MAX_WEBHOOK_BODY_BYTES,
+  parseRequestUrl,
   PayloadTooLargeError,
   readRawBody,
+  recordBoundedSeen,
   sendJson,
   type LawApiClient,
 } from "./sdk.ts";
@@ -59,9 +61,13 @@ export interface ZaloBotServerHandlerOptions {
   zaloWebhookPath?: string;
   dosLegalWebhookPath?: string;
   seenDeliveryIds?: Set<string>;
+  seenZaloEventIds?: Set<string>;
+  maxSeenEntries?: number;
   maxBodyBytes?: number;
   toleranceSeconds?: number;
+  zaloToleranceMs?: number;
   nowSeconds?: () => number;
+  nowMs?: () => number;
   getTodayIsoDate?: () => string;
   secrets?: ReadonlyArray<string | undefined>;
   onLegalWatchEvent?: (
@@ -80,6 +86,32 @@ function isZaloWebhookObject(value: unknown): value is ZaloWebhookEvent {
   return Boolean(value && typeof value === "object" && !Array.isArray(value));
 }
 
+function getZaloEventDedupKey(event: ZaloWebhookEvent): string | null {
+  if (event.event_name === "user_send_text") {
+    const msgId =
+      typeof event.message?.msg_id === "string"
+        ? event.message.msg_id.trim()
+        : "";
+    if (msgId) {
+      return `msg:${msgId}`;
+    }
+    const senderId =
+      typeof event.sender?.id === "string" ? event.sender.id.trim() : "";
+    if (senderId) {
+      return `text:${senderId}:${String(event.timestamp ?? "")}`;
+    }
+    return null;
+  }
+  if (event.event_name === "follow") {
+    const rawId = event.follower?.id ?? event.sender?.id;
+    const followerId = typeof rawId === "string" ? rawId.trim() : "";
+    if (followerId) {
+      return `follow:${followerId}:${String(event.timestamp ?? "")}`;
+    }
+  }
+  return null;
+}
+
 /**
  * Creates the unified zero-dep `node:http` handler serving Zalo OA webhooks and
  * DOS Legal Watch webhooks (`/webhooks/dos-law`).
@@ -96,10 +128,19 @@ export function createZaloBotServerHandler(
     "/webhooks/dos-law"
   );
   const maxBodyBytes = options.maxBodyBytes ?? MAX_WEBHOOK_BODY_BYTES;
+  const maxSeenEntries = options.maxSeenEntries ?? 10_000;
+  const seenZaloEventIds = options.seenZaloEventIds ?? new Set<string>();
+  const inFlightZaloEventIds = new Set<string>();
   const secrets = options.secrets ?? [
     options.zaloOaSecret,
     options.dosLegalWebhookSecret,
   ];
+  const resolveNowMs = () =>
+    options.nowMs
+      ? options.nowMs()
+      : options.nowSeconds
+        ? options.nowSeconds() * 1000
+        : Date.now();
 
   const handleLegalWatch = createLegalWatchHandler({
     webhookSecret: options.dosLegalWebhookSecret,
@@ -107,6 +148,7 @@ export function createZaloBotServerHandler(
     zalo: options.zalo,
     subscribedUserIds: options.subscribedUserIds,
     seenDeliveryIds: options.seenDeliveryIds,
+    maxSeenEntries,
     maxBodyBytes,
     toleranceSeconds: options.toleranceSeconds,
     nowSeconds: options.nowSeconds,
@@ -115,11 +157,15 @@ export function createZaloBotServerHandler(
     onError: options.onError,
   });
 
-  return async function handleRequest(
+  async function routeRequest(
     req: IncomingMessage,
     res: ServerResponse
   ): Promise<void> {
-    const requestUrl = new URL(req.url ?? "/", "http://127.0.0.1");
+    const requestUrl = parseRequestUrl(req.url);
+    if (!requestUrl) {
+      sendJson(res, 400, { ok: false, error: "bad_request" });
+      return;
+    }
 
     if (
       req.method === "GET" &&
@@ -149,12 +195,7 @@ export function createZaloBotServerHandler(
       rawBody = await readRawBody(req, maxBodyBytes);
     } catch (err) {
       if (err instanceof PayloadTooLargeError) {
-        sendJson(
-          res,
-          413,
-          { ok: false, error: "payload_too_large" },
-          { connection: "close" }
-        );
+        sendJson(res, 413, { ok: false, error: "payload_too_large" });
         return;
       }
       sendJson(res, 400, { ok: false, error: "request_stream_error" });
@@ -195,6 +236,8 @@ export function createZaloBotServerHandler(
       headers: req.headers,
       timestamp: parsed.timestamp,
       payloadAppId: parsed.app_id,
+      toleranceMs: options.zaloToleranceMs,
+      nowMs: resolveNowMs(),
     });
     if (!sigCheck.valid) {
       sendJson(res, 401, {
@@ -205,6 +248,27 @@ export function createZaloBotServerHandler(
       return;
     }
 
+    const dedupKey = getZaloEventDedupKey(parsed);
+    if (dedupKey) {
+      if (seenZaloEventIds.has(dedupKey)) {
+        sendJson(res, 200, {
+          ok: true,
+          status: "duplicate",
+          handled: false,
+        });
+        return;
+      }
+      if (inFlightZaloEventIds.has(dedupKey)) {
+        sendJson(res, 200, {
+          ok: true,
+          status: "in_progress",
+          handled: false,
+        });
+        return;
+      }
+      inFlightZaloEventIds.add(dedupKey);
+    }
+
     try {
       const outcome = await handleZaloWebhookEvent(parsed, {
         lawClient: options.lawClient,
@@ -213,6 +277,9 @@ export function createZaloBotServerHandler(
         getTodayIsoDate: options.getTodayIsoDate,
         onError: options.onError,
       });
+      if (dedupKey) {
+        recordBoundedSeen(seenZaloEventIds, dedupKey, maxSeenEntries);
+      }
       sendJson(res, 200, {
         ok: true,
         handled: outcome.handled,
@@ -223,6 +290,28 @@ export function createZaloBotServerHandler(
       options.onError?.(
         redactSecrets(
           `[zalo-oa-law-bot] Zalo webhook processing failed: ${detail}`,
+          secrets
+        )
+      );
+      sendJson(res, 500, { ok: false, error: "internal_error" });
+    } finally {
+      if (dedupKey) {
+        inFlightZaloEventIds.delete(dedupKey);
+      }
+    }
+  }
+
+  return async function handleRequest(
+    req: IncomingMessage,
+    res: ServerResponse
+  ): Promise<void> {
+    try {
+      await routeRequest(req, res);
+    } catch (err) {
+      const detail = err instanceof Error ? (err.stack ?? err.message) : String(err);
+      options.onError?.(
+        redactSecrets(
+          `[zalo-oa-law-bot] Unexpected server error: ${detail}`,
           secrets
         )
       );
@@ -283,16 +372,28 @@ export function loadBotConfig(
     )
   );
 
+  const dosLawBaseUrl = sanitizeHttpUrl(
+    env["DOS_LAW_BASE_URL"]?.trim() || DEFAULT_LAW_BASE_URL
+  );
+  if (!dosLawBaseUrl) {
+    throw new Error("Invalid DOS_LAW_BASE_URL: expected http:// or https:// URL.");
+  }
+  const zaloApiBaseUrl = sanitizeHttpUrl(
+    env["ZALO_API_BASE_URL"]?.trim() || DEFAULT_ZALO_API_BASE_URL
+  );
+  if (!zaloApiBaseUrl) {
+    throw new Error("Invalid ZALO_API_BASE_URL: expected http:// or https:// URL.");
+  }
+
   return {
     zaloAppId,
     zaloOaSecret,
     zaloOaAccessToken,
     zaloAlertUserIds,
     dosApiKey,
-    dosLawBaseUrl: env["DOS_LAW_BASE_URL"]?.trim() || DEFAULT_LAW_BASE_URL,
+    dosLawBaseUrl,
     dosLegalWebhookSecret,
-    zaloApiBaseUrl:
-      env["ZALO_API_BASE_URL"]?.trim() || DEFAULT_ZALO_API_BASE_URL,
+    zaloApiBaseUrl,
     port,
     host: env["HOST"]?.trim() || "0.0.0.0",
     zaloWebhookPath: normalizePath(env["ZALO_WEBHOOK_PATH"], "/webhooks/zalo"),

@@ -12,7 +12,7 @@ Zero-dependency (beyond `@dos.ai/law` and Node 22+ built-ins `node:http`, `node:
 
 ### 1. Zalo OA Bot Commands (`POST /webhooks/zalo`)
 
-Verified via Zalo OA `X-ZEvent-Signature` (`mac=sha256(appId + rawBody + timestamp + oaSecret)`):
+Verified via Zalo OA `X-ZEvent-Signature` (`mac=sha256(appId + rawBody + timestamp + oaSecret)`), with ±5-minute (`300s`) timestamp replay protection and idempotent `msg_id` deduplication:
 
 | Command | DOS API Method | Description |
 |---|---|---|

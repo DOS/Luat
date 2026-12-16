@@ -12,7 +12,7 @@ Mẫu bot Zalo Official Account (OA) và bộ nhận webhook Legal Watch tối g
 
 ### 1. Lệnh tương tác Zalo OA (`POST /webhooks/zalo`)
 
-Xác thực qua header `X-ZEvent-Signature` (`mac=sha256(appId + rawBody + timestamp + oaSecret)`):
+Xác thực qua header `X-ZEvent-Signature` (`mac=sha256(appId + rawBody + timestamp + oaSecret)`), kèm bảo vệ chống phát lại ±5 phút (`300s`) và chống xử lý trùng `msg_id`:
 
 | Lệnh | API sử dụng | Mô tả |
 |---|---|---|

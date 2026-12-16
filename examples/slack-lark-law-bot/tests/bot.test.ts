@@ -20,6 +20,8 @@ import {
   escapeSlackMrkdwn,
   formatLarkLegalWatchCard,
   formatSlackLegalWatchPayload,
+  renderLarkCommandCard,
+  renderSlackCommandPayload,
   sanitizeHttpUrl,
   type LarkInteractiveCardPayload,
   type SlackBlockKitPayload,
@@ -305,6 +307,28 @@ test("Lark verification supports Verification Token, X-Lark-Signature, AES-256-C
   });
   assert.equal(noCreds.valid, false);
   assert.equal(noCreds.statusCode, 401);
+
+  // Encrypted url_verification challenge succeeds WITHOUT X-Lark-Signature headers (Lark setup handshake)
+  const encChallengeNoSig = verifyLarkWebhookRequest({
+    encryptKey: FAKE_LARK_ENCRYPT_KEY,
+    rawBody: encryptedBody,
+    headers: {},
+    nowSeconds: nowSec,
+  });
+  assert.equal(encChallengeNoSig.valid, true);
+  if (encChallengeNoSig.valid) {
+    assert.equal(encChallengeNoSig.payload.challenge, "challenge_xyz_999");
+  }
+
+  // Plaintext url_verification without token or signature fails closed when only encryptKey is set
+  const plainNoAuth = verifyLarkWebhookRequest({
+    encryptKey: FAKE_LARK_ENCRYPT_KEY,
+    rawBody: JSON.stringify({ type: "url_verification", challenge: "fake" }),
+    headers: {},
+    nowSeconds: nowSec,
+  });
+  assert.equal(plainNoAuth.valid, false);
+  assert.equal(plainNoAuth.statusCode, 401);
 });
 
 test("command parser, citation parser, escaping, SSRF URL checks, and secret redaction work cleanly", async () => {
@@ -804,23 +828,37 @@ test("outbound Slack/Lark clients, custom bot signing, loadBotConfig, and create
   assert.equal(typeof realLawClient.verifyCitation, "function");
 });
 
-test("edge cases: Slack async response_url mode, unknown/empty commands, Lark p2p guide, and fail-closed secret", async () => {
+test("edge cases: async response_url errors, document-scope hieuluc, Lark concurrency/mentions, JSON-token secret redaction, and malformed req.url", async () => {
   const asyncDeliveries: Array<{ url: string; body: string }> = [];
+  const asyncErrors: string[] = [];
+  let failAsyncOnce = false;
+  let apiCalls = 0;
+
   const asyncHandler = createSlackLarkServerHandler({
     dosLegalWebhookSecret: "short",
     verifyWebhookSignature,
     slackSigningSecret: FAKE_SLACK_SIGNING_SECRET,
     larkVerificationToken: FAKE_LARK_VERIFICATION_TOKEN,
-    lawClient: createMockLawClient(),
-    useSlackResponseUrl: true,
+    larkBotOpenId: "ou_bot_self",
+    allowLarkUnrepliedPreview: true,
+    lawClient: createMockLawClient({
+      async searchLaws() {
+        apiCalls++;
+        return makeEvidencePack();
+      },
+    }),
     allowArbitrarySlackResponseUrl: true,
     fetchImpl: async (input, init) => {
       asyncDeliveries.push({
         url: String(input),
         body: typeof init?.body === "string" ? init.body : "",
       });
+      if (failAsyncOnce) {
+        return new Response("expired", { status: 404 });
+      }
       return new Response("ok", { status: 200 });
     },
+    onError: (msg) => asyncErrors.push(msg),
   });
 
   const server = createServer(asyncHandler);
@@ -838,7 +876,7 @@ test("edge cases: Slack async response_url mode, unknown/empty commands, Lark p2
     });
     assert.equal(watchRes.status, 401);
 
-    // Async response_url ack + delayed delivery
+    // Async response_url is enabled by default when response_url is supplied
     const form = new URLSearchParams({
       command: "/luat",
       text: "tra hóa đơn điện tử",
@@ -862,11 +900,52 @@ test("edge cases: Slack async response_url mode, unknown/empty commands, Lark p2
     const ackBody = (await ackRes.json()) as { text: string };
     assert.ok(ackBody.text.includes("Đang tra cứu"));
 
-    // Allow microtask/promise queue to flush async response_url POST
     await new Promise((r) => setTimeout(r, 25));
     assert.equal(asyncDeliveries.length, 1);
     assert.equal(asyncDeliveries[0]!.url, "https://mock.slack.local/response/1");
     assert.ok(asyncDeliveries[0]!.body.includes("123/2020/NĐ-CP"));
+
+    // Non-2xx response_url delivery triggers onError
+    failAsyncOnce = true;
+    await fetch(`${base}/slack/commands`, {
+      method: "POST",
+      headers: {
+        "content-type": "application/x-www-form-urlencoded",
+        "x-slack-request-timestamp": String(nowSec),
+        "x-slack-signature": sig,
+      },
+      body: form,
+    });
+    await new Promise((r) => setTimeout(r, 25));
+    assert.ok(asyncErrors.some((e) => e.includes("HTTP 404")));
+
+    // Group message mentioning colleague (not bot) is ignored without calling DOS API
+    const beforeCalls = apiCalls;
+    const otherMentionRes = await fetch(`${base}/lark/events`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        schema: "2.0",
+        header: {
+          event_id: "evt_other_mention",
+          event_type: "im.message.receive_v1",
+          token: FAKE_LARK_VERIFICATION_TOKEN,
+        },
+        event: {
+          sender: { sender_type: "user" },
+          message: {
+            message_id: "om_colleague",
+            chat_type: "group",
+            message_type: "text",
+            mentions: [{ key: "@_user_1", id: { open_id: "ou_colleague" } }],
+            content: JSON.stringify({ text: "@_user_1 chào đồng nghiệp" }),
+          },
+        },
+      }),
+    });
+    assert.equal(otherMentionRes.status, 200);
+    assert.equal(((await otherMentionRes.json()) as { handled: boolean }).handled, false);
+    assert.equal(apiCalls, beforeCalls);
 
     // Lark p2p plain message renders guide card
     const p2pRes = await fetch(`${base}/lark/events`, {
@@ -897,4 +976,186 @@ test("edge cases: Slack async response_url mode, unknown/empty commands, Lark p2
   } finally {
     await new Promise<void>((r) => server.close(() => r()));
   }
+
+  // Document-only /luat hieuluc resolves to document URI & not_yet_effective avoids "đang áp dụng"
+  let checkedUri = "";
+  const docEffOutcome = await executeLawCommand(parseLawCommand("hieuluc 123/2020/NĐ-CP"), {
+    lawClient: createMockLawClient({
+      async checkEffectiveness(params) {
+        checkedUri = params.doc_uri_or_node_uri;
+        return makeEffectivenessResponse({
+          uri: params.doc_uri_or_node_uri,
+          effectiveness_status: "not_yet_effective",
+          valid_range: ["2027-01-01", null],
+          warnings: ["Văn bản chưa tới ngày có hiệu lực."],
+        });
+      },
+    }),
+  });
+  assert.equal(checkedUri, "vn/nd/2020/123-nd-cp");
+  const larkEffCard = renderLarkCommandCard(docEffOutcome, ["true"]);
+  const slackEffPayload = renderSlackCommandPayload(docEffOutcome, ["true"]);
+  assert.equal(larkEffCard.card.config.wide_screen_mode, true);
+  assert.ok(JSON.stringify(larkEffCard).includes("chưa có ngày hết hiệu lực"));
+  assert.ok(!JSON.stringify(larkEffCard).includes("đang áp dụng"));
+  assert.ok(JSON.stringify(larkEffCard).includes("chưa tới ngày có hiệu lực"));
+  assert.ok(JSON.stringify(slackEffPayload).includes("chưa có ngày hết hiệu lực"));
+
+  // Concurrent Lark event retries coalesce via in_progress without double execution
+  let releaseLookup!: () => void;
+  const lookupGate = new Promise<void>((resolve) => {
+    releaseLookup = resolve;
+  });
+  let slowSearchCount = 0;
+  let larkReplyCount = 0;
+  const slowServer = createServer(
+    createSlackLarkServerHandler({
+      dosLegalWebhookSecret: FAKE_LEGAL_WATCH_SECRET,
+      verifyWebhookSignature,
+      slackSigningSecret: FAKE_SLACK_SIGNING_SECRET,
+      larkVerificationToken: FAKE_LARK_VERIFICATION_TOKEN,
+      larkReplySender: {
+        async replyMessage() {
+          larkReplyCount++;
+        },
+      },
+      lawClient: createMockLawClient({
+        async searchLaws() {
+          slowSearchCount++;
+          await lookupGate;
+          return makeEvidencePack();
+        },
+      }),
+    })
+  );
+  await new Promise<void>((r) => slowServer.listen(0, "127.0.0.1", r));
+  try {
+    const port = (slowServer.address() as AddressInfo).port;
+    const eventPayload = JSON.stringify({
+      schema: "2.0",
+      header: {
+        event_id: "evt_concurrent_1",
+        event_type: "im.message.receive_v1",
+        token: FAKE_LARK_VERIFICATION_TOKEN,
+      },
+      event: {
+        sender: { sender_type: "user" },
+        message: {
+          message_id: "om_conc",
+          chat_type: "p2p",
+          message_type: "text",
+          content: JSON.stringify({ text: "/tra thuế" }),
+        },
+      },
+    });
+    const req1 = fetch(`http://127.0.0.1:${port}/lark/events`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: eventPayload,
+    });
+    await new Promise((r) => setTimeout(r, 20));
+    const req2 = await fetch(`http://127.0.0.1:${port}/lark/events`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: eventPayload,
+    });
+    assert.equal(req2.status, 200);
+    assert.equal(((await req2.json()) as { status: string }).status, "in_progress");
+    releaseLookup();
+    assert.equal((await req1).status, 200);
+    assert.equal(slowSearchCount, 1);
+    assert.equal(larkReplyCount, 1);
+  } finally {
+    await new Promise<void>((r) => slowServer.close(() => r()));
+  }
+
+  // Malformed req.url returns 400 without crashing
+  let statusSeen = 0;
+  let bodySeen = "";
+  const mockMalformedRes = {
+    headersSent: false,
+    writableEnded: false,
+    writeHead(code: number) {
+      statusSeen = code;
+      mockMalformedRes.headersSent = true;
+      return mockMalformedRes;
+    },
+    end(chunk?: string) {
+      bodySeen = String(chunk ?? "");
+      mockMalformedRes.writableEnded = true;
+      return mockMalformedRes;
+    },
+  };
+  await asyncHandler(
+    { method: "GET", url: "//:80", headers: {} } as unknown as Parameters<typeof asyncHandler>[0],
+    mockMalformedRes as unknown as Parameters<typeof asyncHandler>[1]
+  );
+  assert.equal(statusSeen, 400);
+  assert.ok(bodySeen.includes("bad_request"));
+
+  // Missing larkReplySender skips im.message.receive_v1 without burning DOS API calls
+  let skippedApiCalled = false;
+  const noReplyServer = createServer(
+    createSlackLarkServerHandler({
+      dosLegalWebhookSecret: FAKE_LEGAL_WATCH_SECRET,
+      verifyWebhookSignature,
+      slackSigningSecret: FAKE_SLACK_SIGNING_SECRET,
+      larkVerificationToken: FAKE_LARK_VERIFICATION_TOKEN,
+      lawClient: createMockLawClient({
+        async searchLaws() {
+          skippedApiCalled = true;
+          return makeEvidencePack();
+        },
+      }),
+    })
+  );
+  await new Promise<void>((r) => noReplyServer.listen(0, "127.0.0.1", r));
+  try {
+    const port = (noReplyServer.address() as AddressInfo).port;
+    const skipRes = await fetch(`http://127.0.0.1:${port}/lark/events`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        schema: "2.0",
+        header: {
+          event_id: "evt_skip_1",
+          event_type: "im.message.receive_v1",
+          token: FAKE_LARK_VERIFICATION_TOKEN,
+        },
+        event: {
+          sender: { sender_type: "user" },
+          message: {
+            message_id: "om_skip",
+            chat_type: "p2p",
+            message_type: "text",
+            content: JSON.stringify({ text: "/tra thuế" }),
+          },
+        },
+      }),
+    });
+    assert.equal(skipRes.status, 200);
+    assert.equal(
+      ((await skipRes.json()) as { skipped: string }).skipped,
+      "lark_reply_sender_not_configured"
+    );
+    assert.equal(skippedApiCalled, false);
+  } finally {
+    await new Promise<void>((r) => noReplyServer.close(() => r()));
+  }
+
+  // Lark custom bot client rejects non-JSON 200 response & non-JSON 502 token error safely
+  const badLarkClient = createLarkClient({
+    appId: FAKE_LARK_APP_ID,
+    appSecret: FAKE_LARK_APP_SECRET,
+    apiBaseUrl: "https://mock.lark.local",
+    botWebhookUrl: "https://mock.lark.local/bot/hook/123",
+    fetchImpl: async (input) => {
+      if (String(input).includes("tenant_access_token")) {
+        return new Response("<html>Bad Gateway</html>", { status: 502 });
+      }
+      return new Response("plain-text-not-json", { status: 200 });
+    },
+  });
+  await assert.rejects(() => badLarkClient.sendCardAlert(larkEffCard), /invalid_lark_response_body/);
+  await assert.rejects(() => badLarkClient.replyMessage("om_1", larkEffCard), /HTTP 502/);
 });

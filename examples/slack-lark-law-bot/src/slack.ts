@@ -235,9 +235,10 @@ export function createSlackAlertSender(
   const webhookUrl = options.webhookUrl?.trim();
   const botToken = options.botToken?.trim();
   const alertChannel = options.alertChannel?.trim();
-  const apiBaseUrl = (options.apiBaseUrl ?? "https://slack.com/api")
-    .trim()
-    .replace(/\/+$/, "");
+  const apiBaseUrl = (options.apiBaseUrl?.trim() || "https://slack.com/api").replace(
+    /\/+$/,
+    ""
+  );
   const fetchImpl = options.fetchImpl ?? globalThis.fetch;
   const timeoutMs = options.timeoutMs ?? 15_000;
 
@@ -285,12 +286,19 @@ export function createSlackAlertSender(
             )
           );
         }
-        if (!webhookUrl && text.length > 0) {
-          const parsed = JSON.parse(text) as { ok?: boolean; error?: string };
-          if (parsed.ok === false) {
+        if (!webhookUrl) {
+          let parsed: { ok?: boolean; error?: string } | undefined;
+          if (text.length > 0) {
+            try {
+              parsed = JSON.parse(text) as { ok?: boolean; error?: string };
+            } catch {
+              parsed = undefined;
+            }
+          }
+          if (parsed?.ok !== true) {
             throw new Error(
               redactSecrets(
-                `Slack chat.postMessage error: ${parsed.error ?? "unknown_error"}`,
+                `Slack chat.postMessage error: ${parsed?.error ?? "invalid_slack_response"}`,
                 secretList
               )
             );
@@ -365,12 +373,7 @@ export function createSlackCommandHandler(options: SlackHandlerOptions) {
       rawBody = await readRawBody(req, maxBodyBytes);
     } catch (err) {
       if (err instanceof PayloadTooLargeError) {
-        sendJson(
-          res,
-          413,
-          { ok: false, error: "payload_too_large" },
-          { connection: "close" }
-        );
+        sendJson(res, 413, { ok: false, error: "payload_too_large" });
         return;
       }
       sendJson(res, 400, { ok: false, error: "request_stream_error" });
@@ -394,7 +397,8 @@ export function createSlackCommandHandler(options: SlackHandlerOptions) {
     }
 
     const slashPayload = parseSlackSlashCommand(rawBody);
-    const allowedResponseUrl = options.useResponseUrl
+    const useResponseUrl = options.useResponseUrl ?? true;
+    const allowedResponseUrl = useResponseUrl
       ? isAllowedSlackResponseUrl(
           slashPayload.responseUrl,
           options.allowArbitraryResponseUrl
@@ -415,12 +419,19 @@ export function createSlackCommandHandler(options: SlackHandlerOptions) {
         onError: options.onError,
       })
         .then(async (blockPayload) => {
-          await fetchImpl(allowedResponseUrl, {
+          const resp = await fetchImpl(allowedResponseUrl, {
             method: "POST",
             headers: { "content-type": "application/json; charset=utf-8" },
             body: JSON.stringify(blockPayload),
+            redirect: "error",
             signal: AbortSignal.timeout(10_000),
           });
+          if (!resp.ok) {
+            const errText = await resp.text().catch(() => "");
+            throw new Error(
+              `HTTP ${resp.status}${errText ? `: ${errText.slice(0, 140)}` : ""}`
+            );
+          }
         })
         .catch((err) => {
           const detail = err instanceof Error ? err.message : String(err);

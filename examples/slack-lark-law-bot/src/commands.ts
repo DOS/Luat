@@ -5,7 +5,7 @@ import type {
   VerifyCitationParams,
   VerifyCitationResponse,
 } from "@dos.ai/law";
-import type { LawApiClient } from "./sdk.ts";
+import { resolveDocumentUri, type LawApiClient } from "./sdk.ts";
 
 export type CommandName = "help" | "tra" | "hieuluc" | "xacminh";
 
@@ -100,6 +100,30 @@ export function redactSecrets(
     output = output.replaceAll(literal, "[REDACTED]");
   }
   return output;
+}
+
+/**
+ * Recursively redacts secrets across all string values inside a JSON-compatible structure
+ * without mutating non-string primitives (booleans, numbers, nulls).
+ */
+export function redactPayloadStrings<T>(
+  value: T,
+  secrets: ReadonlyArray<string | undefined> = []
+): T {
+  if (typeof value === "string") {
+    return redactSecrets(value, secrets) as T;
+  }
+  if (Array.isArray(value)) {
+    return value.map((item) => redactPayloadStrings(item, secrets)) as T;
+  }
+  if (value && typeof value === "object") {
+    const out: Record<string, unknown> = {};
+    for (const [k, v] of Object.entries(value)) {
+      out[k] = redactPayloadStrings(v, secrets);
+    }
+    return out as T;
+  }
+  return value;
 }
 
 /**
@@ -372,12 +396,19 @@ export async function executeLawCommand(
           await options.lawClient.verifyCitation(verifyParams);
         const resolvedItem = verification.evidence_pack.evidence[0];
 
-        if (!resolvedItem?.node_uri) {
+        if (
+          !verification.citation_exists ||
+          verification.verdict === "not_found" ||
+          !resolvedItem?.node_uri
+        ) {
           return { kind: "unresolvable_citation", target };
         }
 
+        const targetUri = verifyParams.cited_article
+          ? resolvedItem.node_uri
+          : await resolveDocumentUri(resolvedItem.node_uri);
         const result = await options.lawClient.checkEffectiveness({
-          doc_uri_or_node_uri: resolvedItem.node_uri,
+          doc_uri_or_node_uri: targetUri,
           as_of_date: asOfDate,
         });
         return {

@@ -12,8 +12,8 @@ Unified, zero-dependency (beyond `@dos.ai/law` and Node 22+ built-ins `node:http
 
 | Endpoint | Platform / Protocol | Security & Capabilities |
 |---|---|---|
-| `POST /slack/commands` | Slack Slash Command (`/luat`) | Verifies `X-Slack-Signature` (`v0=` HMAC-SHA256) + `X-Slack-Request-Timestamp` (±5 min) in constant time; responds with Slack Block Kit (`tra`, `hieuluc`, `xacminh`, `help`) or async `response_url` |
-| `POST /lark/events` | Lark / Feishu Event Subscription | Verifies `X-Lark-Signature` (`sha256(timestamp + nonce + encryptKey + rawBody)`, ±5 min) and/or `Verification Token`, supports AES-256-CBC `encrypt` payloads, `url_verification` challenge, `event_id` deduplication, and `im.message.receive_v1` Interactive Card replies |
+| `POST /slack/commands` | Slack Slash Command (`/luat`) | Verifies `X-Slack-Signature` (`v0=` HMAC-SHA256) + `X-Slack-Request-Timestamp` (±5 min) in constant time; responds within 3s via async `response_url` (default when `response_url` is present) or direct Slack Block Kit JSON (`tra`, `hieuluc`, `xacminh`, `help`) |
+| `POST /lark/events` | Lark / Feishu Event Subscription | Verifies `X-Lark-Signature` (`sha256(timestamp + nonce + encryptKey + rawBody)`, ±5 min replay check when `LARK_ENCRYPT_KEY` is set) and/or `Verification Token`, supports AES-256-CBC `encrypt` payloads, `url_verification` challenge, in-flight + completed `event_id` deduplication, and `im.message.receive_v1` Interactive Card replies (requires `LARK_APP_ID` + `LARK_APP_SECRET`) |
 | `POST /webhooks/dos-law` | DOS Legal Watch Webhooks | Verifies `X-DOS-Legal-Signature` via `@dos.ai/law`'s `verifyWebhookSignature` (±5 min replay protection + `delivery_id` idempotency), forwarding **Slack Block Kit** and **Lark Interactive Card** alerts for all 5 canonical event types |
 | `GET /`, `GET /healthz` | Health check | Returns `200 {"ok":true,"service":"slack-lark-law-bot"}` |
 
@@ -35,7 +35,7 @@ Unified, zero-dependency (beyond `@dos.ai/law` and Node 22+ built-ins `node:http
 1. **Node.js 22.7+** (`node:http`, `node:crypto`, `fetch`, `node --test`, `--experimental-strip-types`).
 2. A **DOS API key (`dos_sk_...`)** from **[https://app.dos.ai](https://app.dos.ai)** (see **[https://luat.app/api-mcp](https://luat.app/api-mcp)**) and a **DOS Legal Watch secret** (`DOS_LEGAL_WEBHOOK_SECRET`, ≥ 16 chars).
 3. A **Slack App** (Slash Command `/luat` pointing to `/slack/commands`, plus Incoming Webhook URL or Bot Token for Legal Watch alerts).
-4. A **Lark / Feishu App** (Event Subscription pointing to `/lark/events` with `LARK_VERIFICATION_TOKEN` and/or `LARK_ENCRYPT_KEY`, plus optional Custom Bot webhook URL for Legal Watch Interactive Cards).
+4. A **Lark / Feishu App** (Event Subscription pointing to `/lark/events` with `LARK_ENCRYPT_KEY` recommended for `X-Lark-Signature` + ±5-min replay protection, plus `LARK_VERIFICATION_TOKEN`; configure `LARK_APP_ID` + `LARK_APP_SECRET` for `im.message.receive_v1` chat replies and/or Custom Bot webhook URL for Legal Watch Interactive Cards).
 
 ### 2. Configure Environment
 
@@ -84,13 +84,15 @@ npm start
 | `DOS_LAW_BASE_URL` | No | `https://api.dos.ai/v1/law` | DOS Legal Core REST v1 base URL |
 | `DOS_LEGAL_WEBHOOK_SECRET` | Yes | — | HMAC-SHA256 Legal Watch secret (≥ 16 characters) |
 | `SLACK_SIGNING_SECRET` | Yes | — | Slack App Signing Secret (`X-Slack-Signature` `v0=`) |
+| `SLACK_USE_RESPONSE_URL` | No | `true` | Ack immediately and post Block Kit asynchronously to `response_url` when supplied |
 | `SLACK_WEBHOOK_URL` | No | — | Slack Incoming Webhook URL for Legal Watch Block Kit alerts |
 | `SLACK_BOT_TOKEN` | No | — | Alternative Slack Bot token (`xoxb-...`) used with `SLACK_ALERT_CHANNEL` |
 | `SLACK_ALERT_CHANNEL` | No | — | Slack channel ID for `chat.postMessage` alerts |
-| `LARK_VERIFICATION_TOKEN` | Conditional | — | Lark Event Verification Token (at least one of `LARK_VERIFICATION_TOKEN` or `LARK_ENCRYPT_KEY` required) |
-| `LARK_ENCRYPT_KEY` | Conditional | — | Lark Encrypt Key for `X-Lark-Signature` verification & AES-256-CBC event decryption |
-| `LARK_APP_ID` | No | — | Lark App ID for `im.message.receive_v1` interactive card replies |
+| `LARK_VERIFICATION_TOKEN` | Conditional | — | Lark Event Verification Token (token-only mode uses token + `event_id` dedup; set `LARK_ENCRYPT_KEY` too for ±5-min timestamp/signature replay defense) |
+| `LARK_ENCRYPT_KEY` | Conditional | — | Lark Encrypt Key (recommended) for `X-Lark-Signature`, ±5-min replay protection, and AES-256-CBC decryption |
+| `LARK_APP_ID` | No | — | Lark App ID (required together with `LARK_APP_SECRET` to reply to `im.message.receive_v1`) |
 | `LARK_APP_SECRET` | No | — | Lark App Secret paired with `LARK_APP_ID` |
+| `LARK_BOT_OPEN_ID` | No | — | Optional bot `open_id` so non-command `@bot` mentions in group chats show the usage guide |
 | `LARK_API_BASE_URL` | No | `https://open.larksuite.com` | Lark / Feishu OpenAPI base URL (`https://open.feishu.cn` for Feishu) |
 | `LARK_BOT_WEBHOOK_URL` | No | — | Lark Custom Bot webhook URL for Legal Watch Interactive Card alerts |
 | `LARK_BOT_WEBHOOK_SECRET` | No | — | Optional Lark Custom Bot signing secret (`timestamp` + `sign`) |

@@ -9,6 +9,7 @@ import {
   MAX_WEBHOOK_BODY_BYTES,
   PayloadTooLargeError,
   readRawBody,
+  recordBoundedSeen,
   sendJson,
 } from "./sdk.ts";
 import type { ZaloOaSender } from "./zalo.ts";
@@ -85,20 +86,6 @@ export function isValidWebhookEvent(value: unknown): value is WebhookEvent {
   );
 }
 
-function recordBoundedSeen(
-  seen: Set<string>,
-  key: string,
-  maxEntries: number
-): void {
-  if (!seen.has(key) && seen.size >= maxEntries) {
-    const oldest = seen.values().next().value;
-    if (oldest !== undefined) {
-      seen.delete(oldest);
-    }
-  }
-  seen.add(key);
-}
-
 /**
  * Creates a fail-closed, replay-protected, idempotent `/webhooks/dos-law` handler
  * that fans out formatted Vietnamese legal change alerts to subscribed Zalo OA users.
@@ -137,12 +124,7 @@ export function createLegalWatchHandler(options: LegalWatchHandlerOptions) {
       rawBody = await readRawBody(req, maxBodyBytes);
     } catch (err) {
       if (err instanceof PayloadTooLargeError) {
-        sendJson(
-          res,
-          413,
-          { ok: false, error: "payload_too_large" },
-          { connection: "close" }
-        );
+        sendJson(res, 413, { ok: false, error: "payload_too_large" });
         return;
       }
       sendJson(res, 400, { ok: false, error: "request_stream_error" });

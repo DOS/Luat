@@ -4,7 +4,7 @@ import type {
   WebhookEvent,
   WebhookVerificationResult,
 } from "@dos.ai/law";
-import { redactSecrets } from "./commands.ts";
+import { redactPayloadStrings, redactSecrets } from "./commands.ts";
 import {
   formatLarkLegalWatchCard,
   formatSlackLegalWatchPayload,
@@ -14,6 +14,7 @@ import {
   MAX_WEBHOOK_BODY_BYTES,
   PayloadTooLargeError,
   readRawBody,
+  recordBoundedSeen,
   sendJson,
 } from "./sdk.ts";
 import type { SlackAlertSender } from "./slack.ts";
@@ -90,20 +91,6 @@ export function isValidWebhookEvent(value: unknown): value is WebhookEvent {
   );
 }
 
-function recordBoundedSeen(
-  seen: Set<string>,
-  key: string,
-  maxEntries: number
-): void {
-  if (!seen.has(key) && seen.size >= maxEntries) {
-    const oldest = seen.values().next().value;
-    if (oldest !== undefined) {
-      seen.delete(oldest);
-    }
-  }
-  seen.add(key);
-}
-
 /**
  * Creates a fail-closed, ±5-minute replay-protected, idempotent `/webhooks/dos-law`
  * handler forwarding structured Slack Block Kit and Lark Interactive Card alerts.
@@ -132,12 +119,7 @@ export function createLegalWatchHandler(options: LegalWatchHandlerOptions) {
       rawBody = await readRawBody(req, maxBodyBytes);
     } catch (err) {
       if (err instanceof PayloadTooLargeError) {
-        sendJson(
-          res,
-          413,
-          { ok: false, error: "payload_too_large" },
-          { connection: "close" }
-        );
+        sendJson(res, 413, { ok: false, error: "payload_too_large" });
         return;
       }
       sendJson(res, 400, { ok: false, error: "request_stream_error" });
@@ -223,13 +205,13 @@ export function createLegalWatchHandler(options: LegalWatchHandlerOptions) {
         deliveredTargetsByDeliveryId.set(deliveryKey, sentTargets);
       }
 
-      const slackPayload = formatSlackLegalWatchPayload(
-        parsed,
-        verification.deliveryId
+      const slackPayload = redactPayloadStrings(
+        formatSlackLegalWatchPayload(parsed, verification.deliveryId),
+        secrets
       );
-      const larkCard = formatLarkLegalWatchCard(
-        parsed,
-        verification.deliveryId
+      const larkCard = redactPayloadStrings(
+        formatLarkLegalWatchCard(parsed, verification.deliveryId),
+        secrets
       );
 
       const deliveredTargets: string[] = [];

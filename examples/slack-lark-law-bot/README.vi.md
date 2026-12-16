@@ -12,8 +12,8 @@ Máy chủ HTTP hợp nhất, không phụ thuộc thư viện ngoài (chỉ dù
 
 | Endpoint | Nền tảng / Giao thức | Bảo mật & Khả năng xử lý |
 |---|---|---|
-| `POST /slack/commands` | Slack Slash Command (`/luat`) | Xác thực `X-Slack-Signature` (`v0=` HMAC-SHA256) + `X-Slack-Request-Timestamp` (±5 phút) constant-time; trả lời Slack Block Kit (`tra`, `hieuluc`, `xacminh`, `help`) hoặc gửi bất đồng bộ qua `response_url` |
-| `POST /lark/events` | Lark / Feishu Event Subscription | Xác thực `X-Lark-Signature` (`sha256(timestamp + nonce + encryptKey + rawBody)`, ±5 phút) và/hoặc `Verification Token`, hỗ trợ giải mã AES-256-CBC `encrypt`, phản hồi `url_verification`, chống trùng `event_id` và trả lời Interactive Card cho `im.message.receive_v1` |
+| `POST /slack/commands` | Slack Slash Command (`/luat`) | Xác thực `X-Slack-Signature` (`v0=` HMAC-SHA256) + `X-Slack-Request-Timestamp` (±5 phút) constant-time; phản hồi trong 3s qua `response_url` bất đồng bộ (mặc định khi có `response_url`) hoặc Slack Block Kit trực tiếp (`tra`, `hieuluc`, `xacminh`, `help`) |
+| `POST /lark/events` | Lark / Feishu Event Subscription | Xác thực `X-Lark-Signature` (`sha256(timestamp + nonce + encryptKey + rawBody)`, chống phát lại ±5 phút khi bật `LARK_ENCRYPT_KEY`) và/hoặc `Verification Token`, hỗ trợ giải mã AES-256-CBC `encrypt`, `url_verification`, chống trùng `event_id` (cả đang xử lý lẫn đã xong) và trả lời Interactive Card cho `im.message.receive_v1` (cần `LARK_APP_ID` + `LARK_APP_SECRET`) |
 | `POST /webhooks/dos-law` | DOS Legal Watch Webhooks | Dùng `verifyWebhookSignature` từ `@dos.ai/law` (chống phát lại ±5 phút + idempotent `delivery_id`), chuyển tiếp cảnh báo **Slack Block Kit** và **Lark Interactive Card** cho đủ 5 loại sự kiện |
 | `GET /`, `GET /healthz` | Kiểm tra trạng thái | Trả về `200 {"ok":true,"service":"slack-lark-law-bot"}` |
 
@@ -35,7 +35,7 @@ Máy chủ HTTP hợp nhất, không phụ thuộc thư viện ngoài (chỉ dù
 1. **Node.js 22.7+** (hỗ trợ `node:http`, `node:crypto`, `fetch`, `node --test`, `--experimental-strip-types`).
 2. **API Key DOS (`dos_sk_...`)** cấp tại **[https://app.dos.ai](https://app.dos.ai)** (xem **[https://luat.app/api-mcp](https://luat.app/api-mcp)**) và **khóa ký webhook Legal Watch** (`DOS_LEGAL_WEBHOOK_SECRET`, tối thiểu 16 ký tự).
 3. **Ứng dụng Slack** (Slash Command `/luat` trỏ tới `/slack/commands`, kèm Incoming Webhook URL hoặc Bot Token để nhận cảnh báo Legal Watch).
-4. **Ứng dụng Lark / Feishu** (Event Subscription trỏ tới `/lark/events` với `LARK_VERIFICATION_TOKEN` và/hoặc `LARK_ENCRYPT_KEY`, kèm Custom Bot webhook URL nếu muốn nhận Interactive Card Legal Watch).
+4. **Ứng dụng Lark / Feishu** (Event Subscription trỏ tới `/lark/events`, khuyến nghị cấu hình `LARK_ENCRYPT_KEY` để bật `X-Lark-Signature` + chống phát lại ±5 phút cùng `LARK_VERIFICATION_TOKEN`; cần `LARK_APP_ID` + `LARK_APP_SECRET` để trả lời `im.message.receive_v1` và/hoặc Custom Bot webhook URL để nhận Interactive Card Legal Watch).
 
 ### 2. Cấu hình biến môi trường
 
@@ -84,13 +84,15 @@ npm start
 | `DOS_LAW_BASE_URL` | Không | `https://api.dos.ai/v1/law` | Base URL của DOS Legal Core REST v1 |
 | `DOS_LEGAL_WEBHOOK_SECRET` | Có | — | Khóa ký HMAC-SHA256 Legal Watch (tối thiểu 16 ký tự) |
 | `SLACK_SIGNING_SECRET` | Có | — | Signing Secret của Slack App (`X-Slack-Signature` `v0=`) |
+| `SLACK_USE_RESPONSE_URL` | Không | `true` | Phản hồi ngay trong 3s và gửi Block Kit bất đồng bộ tới `response_url` khi có |
 | `SLACK_WEBHOOK_URL` | Không | — | Incoming Webhook URL Slack nhận cảnh báo Legal Watch Block Kit |
 | `SLACK_BOT_TOKEN` | Không | — | Bot token Slack (`xoxb-...`) dùng kèm `SLACK_ALERT_CHANNEL` |
 | `SLACK_ALERT_CHANNEL` | Không | — | ID kênh Slack gửi cảnh báo qua `chat.postMessage` |
-| `LARK_VERIFICATION_TOKEN` | Có điều kiện | — | Verification Token của Lark (bắt buộc có ít nhất `LARK_VERIFICATION_TOKEN` hoặc `LARK_ENCRYPT_KEY`) |
-| `LARK_ENCRYPT_KEY` | Có điều kiện | — | Encrypt Key của Lark dùng kiểm tra `X-Lark-Signature` và giải mã AES-256-CBC |
-| `LARK_APP_ID` | Không | — | App ID của Lark để trả lời `im.message.receive_v1` bằng Interactive Card |
+| `LARK_VERIFICATION_TOKEN` | Có điều kiện | — | Verification Token của Lark (chế độ chỉ token dùng token + chống trùng `event_id`; khuyến nghị thêm `LARK_ENCRYPT_KEY` để chống phát lại ±5 phút) |
+| `LARK_ENCRYPT_KEY` | Có điều kiện | — | Encrypt Key của Lark (khuyến nghị) cho `X-Lark-Signature`, chống phát lại ±5 phút và giải mã AES-256-CBC |
+| `LARK_APP_ID` | Không | — | App ID của Lark (cần đi kèm `LARK_APP_SECRET` để trả lời tin nhắn `im.message.receive_v1`) |
 | `LARK_APP_SECRET` | Không | — | App Secret của Lark đi kèm `LARK_APP_ID` |
+| `LARK_BOT_OPEN_ID` | Không | — | `open_id` của bot để chỉ phản hồi hướng dẫn khi `@bot` trong nhóm |
 | `LARK_API_BASE_URL` | Không | `https://open.larksuite.com` | Base URL OpenAPI Lark / Feishu (`https://open.feishu.cn` cho Feishu) |
 | `LARK_BOT_WEBHOOK_URL` | Không | — | Custom Bot Webhook URL của Lark nhận Interactive Card Legal Watch |
 | `LARK_BOT_WEBHOOK_SECRET` | Không | — | Khóa ký tùy chọn của Lark Custom Bot (`timestamp` + `sign`) |

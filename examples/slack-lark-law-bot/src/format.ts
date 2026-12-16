@@ -6,7 +6,7 @@ import type {
   QualityTier,
   WebhookEvent,
 } from "@dos.ai/law";
-import { redactSecrets, type CommandOutcome } from "./commands.ts";
+import { redactPayloadStrings, type CommandOutcome } from "./commands.ts";
 
 export const LUAT_APP_URL = "https://luat.app";
 export const LUAT_API_MCP_URL = "https://luat.app/api-mcp";
@@ -170,9 +170,9 @@ export function buildLuatAppUrl(queryOrDocNumber?: string): string {
     return LUAT_APP_URL;
   }
   if (/^vn\/[a-z0-9/_-]+$/i.test(cleaned)) {
-    return `${LUAT_APP_URL}/${cleaned.toLowerCase()}`;
+    return `${LUAT_APP_URL}/${cleaned.slice(0, 256).toLowerCase()}`;
   }
-  return `${LUAT_APP_URL}/?q=${encodeURIComponent(cleaned)}`;
+  return `${LUAT_APP_URL}/?q=${encodeURIComponent(cleaned.slice(0, 200))}`;
 }
 
 /**
@@ -202,16 +202,29 @@ export function escapeSlackMrkdwn(text: string): string {
     .replaceAll(">", "&gt;");
 }
 
+function encodeUrlDelimiters(safeUrl: string): string {
+  return safeUrl
+    .replaceAll("(", "%28")
+    .replaceAll(")", "%29")
+    .replaceAll("|", "%7C")
+    .replaceAll("<", "%3C")
+    .replaceAll(">", "%3E");
+}
+
 function formatSlackLink(url: string | null | undefined, label: string): string {
   const safeUrl = sanitizeHttpUrl(url);
   if (!safeUrl) {
     return escapeSlackMrkdwn(label);
   }
-  return `<${safeUrl}|${escapeSlackMrkdwn(label)}>`;
+  return `<${encodeUrlDelimiters(safeUrl)}|${escapeSlackMrkdwn(label)}>`;
 }
 
 function escapeLarkMarkdown(text: string): string {
   return text.replace(/([\\*`~[\]<>])/g, "\\$1");
+}
+
+function escapeLarkCode(text: string): string {
+  return text.replaceAll("`", "'");
 }
 
 function formatLarkLink(url: string | null | undefined, label: string): string {
@@ -219,7 +232,7 @@ function formatLarkLink(url: string | null | undefined, label: string): string {
   if (!safeUrl) {
     return escapeLarkMarkdown(label);
   }
-  return `[${escapeLarkMarkdown(label)}](${safeUrl})`;
+  return `[${escapeLarkMarkdown(label)}](${encodeUrlDelimiters(safeUrl)})`;
 }
 
 function formatValidRange(
@@ -229,7 +242,7 @@ function formatValidRange(
     return "Chưa rõ mốc hiệu lực";
   }
   const [from, to] = range;
-  return to ? `${from} → ${to}` : `Từ ${from} (đang áp dụng)`;
+  return to ? `${from} → ${to}` : `Từ ${from} (chưa có ngày hết hiệu lực)`;
 }
 
 function slackHeader(title: string): SlackBlock {
@@ -275,9 +288,19 @@ function truncatePlainTextPreservingNewlines(
   return `${normalized.slice(0, Math.max(0, maxLength - 1)).trimEnd()}…`;
 }
 
+function slackField(mrkdwn: string): { type: "mrkdwn"; text: string } {
+  return {
+    type: "mrkdwn",
+    text: truncatePlainTextPreservingNewlines(mrkdwn, 1800),
+  };
+}
+
 function formatEvidenceItemSlack(item: EvidenceItem, index: number): string {
-  const statusLabel = EFFECTIVENESS_LABELS[item.effectiveness_at_date];
-  const tierLabel = QUALITY_TIER_LABELS[item.quality_tier];
+  const statusLabel =
+    EFFECTIVENESS_LABELS[item.effectiveness_at_date] ??
+    String(item.effectiveness_at_date);
+  const tierLabel =
+    QUALITY_TIER_LABELS[item.quality_tier] ?? String(item.quality_tier);
   const docTitle = item.title
     ? ` — ${escapeSlackMrkdwn(truncatePlainText(item.title, 100))}`
     : "";
@@ -303,8 +326,11 @@ function formatEvidenceItemSlack(item: EvidenceItem, index: number): string {
 }
 
 function formatEvidenceItemLark(item: EvidenceItem, index: number): string {
-  const statusLabel = EFFECTIVENESS_LABELS[item.effectiveness_at_date];
-  const tierLabel = QUALITY_TIER_LABELS[item.quality_tier];
+  const statusLabel =
+    EFFECTIVENESS_LABELS[item.effectiveness_at_date] ??
+    String(item.effectiveness_at_date);
+  const tierLabel =
+    QUALITY_TIER_LABELS[item.quality_tier] ?? String(item.quality_tier);
   const docTitle = item.title
     ? ` — ${escapeLarkMarkdown(truncatePlainText(item.title, 100))}`
     : "";
@@ -323,7 +349,7 @@ function formatEvidenceItemLark(item: EvidenceItem, index: number): string {
   return [
     `**${index + 1}. ${escapeLarkMarkdown(item.doc_number)}**${docTitle}`,
     `${statusLabel} · Chuẩn **${escapeLarkMarkdown(tierLabel)}** · ${escapeLarkMarkdown(formatValidRange(item.valid_range))}`,
-    `URI: \`${item.node_uri}\`${breadcrumb}`,
+    `URI: \`${escapeLarkCode(item.node_uri)}\`${breadcrumb}`,
     `“${excerpt}”`,
     `🔗 ${links.join(" · ")}`,
   ].join("\n");
@@ -397,18 +423,20 @@ export function renderSlackCommandPayload(
       break;
     }
 
-    case "unknown":
+    case "unknown": {
+      const safeCmd = truncatePlainText(outcome.rawCommand, 120);
       payload = {
         response_type: "ephemeral",
-        text: `Lệnh không được hỗ trợ: ${outcome.rawCommand}`,
+        text: `Lệnh không được hỗ trợ: ${safeCmd}`,
         blocks: [
           slackSection(
-            `❓ *Lệnh không được hỗ trợ:* \`${escapeSlackMrkdwn(outcome.rawCommand)}\`\nVui lòng dùng \`/luat tra\`, \`/luat hieuluc\`, \`/luat xacminh\` hoặc \`/luat help\`.`
+            `❓ *Lệnh không được hỗ trợ:* \`${escapeSlackMrkdwn(safeCmd)}\`\nVui lòng dùng \`/luat tra\`, \`/luat hieuluc\`, \`/luat xacminh\` hoặc \`/luat help\`.`
           ),
           slackDisclaimerContext(),
         ],
       };
       break;
+    }
 
     case "search": {
       const { query, pack } = outcome;
@@ -465,7 +493,9 @@ export function renderSlackCommandPayload(
 
     case "effectiveness": {
       const { result, resolvedFromCitation, docNumber } = outcome;
-      const statusLabel = EFFECTIVENESS_LABELS[result.effectiveness_status];
+      const statusLabel =
+        EFFECTIVENESS_LABELS[result.effectiveness_status] ??
+        String(result.effectiveness_status);
       const luatUrl = buildLuatAppUrl(result.uri || docNumber);
 
       const blocks: SlackBlock[] = [
@@ -480,22 +510,12 @@ export function renderSlackCommandPayload(
         {
           type: "section",
           fields: [
-            {
-              type: "mrkdwn",
-              text: `*Canonical URI:*\n\`${escapeSlackMrkdwn(result.uri)}\``,
-            },
-            {
-              type: "mrkdwn",
-              text: `*Tại ngày:*\n\`${escapeSlackMrkdwn(result.as_of_date)}\``,
-            },
-            {
-              type: "mrkdwn",
-              text: `*Trạng thái:*\n*${escapeSlackMrkdwn(statusLabel)}*`,
-            },
-            {
-              type: "mrkdwn",
-              text: `*Khoảng hiệu lực:*\n${escapeSlackMrkdwn(formatValidRange(result.valid_range))}`,
-            },
+            slackField(`*Canonical URI:*\n\`${escapeSlackMrkdwn(result.uri)}\``),
+            slackField(`*Tại ngày:*\n\`${escapeSlackMrkdwn(result.as_of_date)}\``),
+            slackField(`*Trạng thái:*\n*${escapeSlackMrkdwn(statusLabel)}*`),
+            slackField(
+              `*Khoảng hiệu lực:*\n${escapeSlackMrkdwn(formatValidRange(result.valid_range))}`
+            ),
           ],
         },
       ];
@@ -548,7 +568,8 @@ export function renderSlackCommandPayload(
 
     case "verification": {
       const { rawInput, result } = outcome;
-      const verdictLabel = CITATION_VERDICT_LABELS[result.verdict];
+      const verdictLabel =
+        CITATION_VERDICT_LABELS[result.verdict] ?? String(result.verdict);
       const existsLabel = result.citation_exists
         ? "Có tồn tại"
         : "Không tìm thấy";
@@ -628,9 +649,7 @@ export function renderSlackCommandPayload(
       break;
   }
 
-  return JSON.parse(
-    redactSecrets(JSON.stringify(payload), secrets)
-  ) as SlackBlockKitPayload;
+  return redactPayloadStrings(payload, secrets);
 }
 
 /**
@@ -753,7 +772,8 @@ export function renderLarkCommandCard(
       break;
     }
 
-    case "unknown":
+    case "unknown": {
+      const safeCmd = truncatePlainText(outcome.rawCommand, 120);
       payload = {
         msg_type: "interactive",
         card: {
@@ -767,7 +787,7 @@ export function renderLarkCommandCard(
               tag: "div",
               text: {
                 tag: "lark_md",
-                content: `Lệnh \`${escapeLarkMarkdown(outcome.rawCommand)}\` chưa được hỗ trợ. Vui lòng dùng \`/tra\`, \`/hieuluc\`, \`/xacminh\` hoặc \`/help\`.`,
+                content: `Lệnh \`${escapeLarkCode(escapeLarkMarkdown(safeCmd))}\` chưa được hỗ trợ. Vui lòng dùng \`/tra\`, \`/hieuluc\`, \`/xacminh\` hoặc \`/help\`.`,
               },
             },
             {
@@ -778,6 +798,7 @@ export function renderLarkCommandCard(
         },
       };
       break;
+    }
 
     case "search": {
       const { query, pack } = outcome;
@@ -790,7 +811,7 @@ export function renderLarkCommandCard(
               is_short: true,
               text: {
                 tag: "lark_md",
-                content: `**Mốc thời gian:**\n\`${pack.query_as_of_date}\``,
+                content: `**Mốc thời gian:**\n\`${escapeLarkCode(pack.query_as_of_date)}\``,
               },
             },
             {
@@ -856,7 +877,9 @@ export function renderLarkCommandCard(
 
     case "effectiveness": {
       const { result, resolvedFromCitation, docNumber } = outcome;
-      const statusLabel = EFFECTIVENESS_LABELS[result.effectiveness_status];
+      const statusLabel =
+        EFFECTIVENESS_LABELS[result.effectiveness_status] ??
+        String(result.effectiveness_status);
       const luatUrl = buildLuatAppUrl(result.uri || docNumber);
       const template: LarkCardTemplate =
         result.effectiveness_status === "effective"
@@ -882,11 +905,17 @@ export function renderLarkCommandCard(
           fields: [
             {
               is_short: true,
-              text: { tag: "lark_md", content: `**Canonical URI:**\n\`${result.uri}\`` },
+              text: {
+                tag: "lark_md",
+                content: `**Canonical URI:**\n\`${escapeLarkCode(result.uri)}\``,
+              },
             },
             {
               is_short: true,
-              text: { tag: "lark_md", content: `**Tại ngày:**\n\`${result.as_of_date}\`` },
+              text: {
+                tag: "lark_md",
+                content: `**Tại ngày:**\n\`${escapeLarkCode(result.as_of_date)}\``,
+              },
             },
             {
               is_short: true,
@@ -906,13 +935,26 @@ export function renderLarkCommandCard(
       if (result.modifying_edges.length > 0) {
         const edgeLines = result.modifying_edges.slice(0, 6).map((edge) => {
           const rel = RELATION_LABELS[edge.relation_type] ?? edge.relation_type;
-          return `• **${escapeLarkMarkdown(rel)}** từ \`${edge.source_node_uri}\` (hiệu lực ${edge.effective_from})`;
+          return `• **${escapeLarkMarkdown(rel)}** từ \`${escapeLarkCode(edge.source_node_uri)}\` (hiệu lực ${escapeLarkMarkdown(edge.effective_from)})`;
         });
         elements.push({
           tag: "div",
           text: {
             tag: "lark_md",
             content: `🔄 **Văn bản tác động liên quan:**\n${edgeLines.join("\n")}`,
+          },
+        });
+      }
+
+      if (result.warnings.length > 0) {
+        elements.push({
+          tag: "div",
+          text: {
+            tag: "lark_md",
+            content: `⚠️ **Cảnh báo:**\n${result.warnings
+              .slice(0, 3)
+              .map((w) => `• ${escapeLarkMarkdown(truncatePlainText(w, 200))}`)
+              .join("\n")}`,
           },
         });
       }
@@ -988,7 +1030,8 @@ export function renderLarkCommandCard(
 
     case "verification": {
       const { rawInput, result } = outcome;
-      const verdictLabel = CITATION_VERDICT_LABELS[result.verdict];
+      const verdictLabel =
+        CITATION_VERDICT_LABELS[result.verdict] ?? String(result.verdict);
       const existsLabel = result.citation_exists
         ? "Có tồn tại"
         : "Không tìm thấy";
@@ -1024,7 +1067,7 @@ export function renderLarkCommandCard(
               is_short: true,
               text: {
                 tag: "lark_md",
-                content: `**Hiệu lực (${result.evidence_pack.query_as_of_date}):**\n${effectiveLabel}`,
+                content: `**Hiệu lực (${escapeLarkMarkdown(result.evidence_pack.query_as_of_date)}):**\n${effectiveLabel}`,
               },
             },
           ],
@@ -1038,6 +1081,33 @@ export function renderLarkCommandCard(
         elements.push({
           tag: "div",
           text: { tag: "lark_md", content: formatEvidenceItemLark(item, idx) },
+        });
+      }
+
+      if (result.evidence_pack.evidence.length === 0) {
+        elements.push({
+          tag: "action",
+          actions: [
+            {
+              tag: "button",
+              text: { tag: "plain_text", content: "Tra cứu lại trên Luat.app" },
+              type: "primary",
+              url: buildLuatAppUrl(rawInput),
+            },
+          ],
+        });
+      }
+
+      if (result.evidence_pack.warnings.length > 0) {
+        elements.push({
+          tag: "div",
+          text: {
+            tag: "lark_md",
+            content: `⚠️ **Cảnh báo:**\n${result.evidence_pack.warnings
+              .slice(0, 3)
+              .map((w) => `• ${escapeLarkMarkdown(truncatePlainText(w, 200))}`)
+              .join("\n")}`,
+          },
         });
       }
 
@@ -1090,9 +1160,7 @@ export function renderLarkCommandCard(
       break;
   }
 
-  return JSON.parse(
-    redactSecrets(JSON.stringify(payload), secrets)
-  ) as LarkInteractiveCardPayload;
+  return redactPayloadStrings(payload, secrets);
 }
 
 /**
@@ -1115,22 +1183,14 @@ export function formatSlackLegalWatchPayload(
   const luatUrl = buildLuatAppUrl(event.doc_uri ?? event.doc_number);
 
   const fields: Array<{ type: "mrkdwn"; text: string }> = [
-    {
-      type: "mrkdwn",
-      text: `*Văn bản:*\n${escapeSlackMrkdwn(docLabel)}${event.doc_uri ? `\n\`${escapeSlackMrkdwn(event.doc_uri)}\`` : ""}`,
-    },
-    {
-      type: "mrkdwn",
-      text: `*Lĩnh vực:*\n${escapeSlackMrkdwn(domainsText)}`,
-    },
-    {
-      type: "mrkdwn",
-      text: `*Loại sự kiện:*\n${escapeSlackMrkdwn(meta.slackBadge)}`,
-    },
-    {
-      type: "mrkdwn",
-      text: `*Hiệu lực từ:*\n${escapeSlackMrkdwn(event.effective_from ?? "Chưa xác định")}`,
-    },
+    slackField(
+      `*Văn bản:*\n${escapeSlackMrkdwn(docLabel)}${event.doc_uri ? `\n\`${escapeSlackMrkdwn(event.doc_uri)}\`` : ""}`
+    ),
+    slackField(`*Lĩnh vực:*\n${escapeSlackMrkdwn(domainsText)}`),
+    slackField(`*Loại sự kiện:*\n${escapeSlackMrkdwn(meta.slackBadge)}`),
+    slackField(
+      `*Hiệu lực từ:*\n${escapeSlackMrkdwn(event.effective_from ?? "Chưa xác định")}`
+    ),
   ];
 
   const blocks: SlackBlock[] = [
@@ -1206,7 +1266,7 @@ export function formatLarkLegalWatchCard(
           is_short: true,
           text: {
             tag: "lark_md",
-            content: `**Văn bản:**\n${escapeLarkMarkdown(docLabel)}${event.doc_uri ? `\n\`${event.doc_uri}\`` : ""}`,
+            content: `**Văn bản:**\n${escapeLarkMarkdown(docLabel)}${event.doc_uri ? `\n\`${escapeLarkCode(event.doc_uri)}\`` : ""}`,
           },
         },
         {
@@ -1227,7 +1287,7 @@ export function formatLarkLegalWatchCard(
           is_short: true,
           text: {
             tag: "lark_md",
-            content: `**Thời điểm ghi nhận:**\n\`${event.occurred_at}\``,
+            content: `**Thời điểm ghi nhận:**\n\`${escapeLarkCode(event.occurred_at)}\``,
           },
         },
       ],
@@ -1285,7 +1345,7 @@ export function formatLarkLegalWatchCard(
       elements: [
         {
           tag: "lark_md",
-          content: `Mã giao nhận: \`${deliveryId}\` · ${LEGAL_DISCLAIMER_TEXT}`,
+          content: `Mã giao nhận: \`${escapeLarkCode(deliveryId)}\` · ${LEGAL_DISCLAIMER_TEXT}`,
         },
       ],
     }
