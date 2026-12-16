@@ -47,7 +47,7 @@
 ├── docs/                  # Bắt đầu nhanh, xác thực & gói cước, 11 công cụ MCP, OpenAPI v1, tích hợp AI Agent, bộ tài liệu Tiếng Việt (docs/vi/)
 ├── examples/              # Ví dụ TypeScript, Python, Google Sheets Apps Script & Telegram Law Bot chạy trực tiếp
 ├── specs/                 # Ngữ pháp Canonical URI, JSON Schema cho EvidencePack, Webhook & Benchmark, Legal Ontology
-├── mcp/                   # Manifest 11 công cụ MCP 2025-03-26 + cấu hình cục bộ cho Claude, Gemini CLI, Codex, VS Code, Cursor, Antigravity, DOSClaw
+├── mcp/                   # Manifest 11 công cụ MCP 2025-03-26 + 13 cấu hình cục bộ (Claude, Gemini CLI, Codex, VS Code, Cursor, Windsurf, Zed, Cline, JetBrains, Cherry Studio, Antigravity, DOSClaw)
 ├── sdks/
 │   ├── typescript/        # @dos.ai/law (REST + MCP + kiểm tra webhook HMAC không phụ thuộc ngoài, Node 20+)
 │   ├── python/            # dos-law (REST + MCP + kiểm tra webhook HMAC không phụ thuộc ngoài, Python 3.11+)
@@ -82,7 +82,7 @@ Trỏ bất kỳ client Streamable HTTP MCP nào tới `https://api.dos.ai/mcp/l
 }
 ```
 
-Các mẫu cấu hình sẵn cho Claude Desktop, Claude Code, Gemini CLI, OpenAI Codex CLI, VS Code, Cursor, Antigravity và OpenClaw/DOSClaw nằm trong [`mcp/configs/`](./mcp/configs/) và [`connectors/README.vi.md`](./connectors/README.vi.md) (bao gồm cả ChatGPT Custom GPT Actions). Xem chi tiết toàn bộ 11 công cụ tại [`docs/vi/mcp-tools.md`](./docs/vi/mcp-tools.md).
+Các mẫu cấu hình sẵn cho 13 client cục bộ (Claude Desktop, Claude Code, Gemini CLI, OpenAI Codex CLI, VS Code, Cursor, Antigravity, OpenClaw/DOSClaw, Windsurf, Zed, Cline/Roo Code, JetBrains AI và Cherry Studio) nằm trong [`mcp/configs/`](./mcp/configs/) và [`connectors/README.vi.md`](./connectors/README.vi.md) (bao gồm cả ChatGPT Custom GPT Actions), hoặc khởi tạo nhanh qua `npx --package @dos.ai/law dos-law-check init <client>`. Xem chi tiết toàn bộ 11 công cụ tại [`docs/vi/mcp-tools.md`](./docs/vi/mcp-tools.md).
 
 ### 2. TypeScript SDK (`@dos.ai/law`)
 

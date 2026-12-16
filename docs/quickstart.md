@@ -98,7 +98,7 @@ DOS_API_KEY="dos_sk_..." npx --package @dos.ai/law dos-law-check mcp-check
 DOS_LEGAL_WEBHOOK_SECRET="whsec_..." npx --package @dos.ai/law dos-law-check webhook-send --url http://127.0.0.1:8787
 ```
 
-Or print/merge a local MCP client config (`claude-desktop`, `claude-code`, `gemini-cli`, `codex-cli`, `vscode`, `cursor`, `antigravity`, `dosclaw`) via `npx --package @dos.ai/law dos-law-check init <client> [--write <path>] [--force]`.
+Or print/merge any of the 13 local MCP client configs (`claude-desktop`, `claude-code`, `gemini-cli`, `codex-cli`, `vscode`, `cursor`, `antigravity`, `dosclaw`, `windsurf`, `zed`, `cline`, `jetbrains`, `cherry-studio`) via `npx --package @dos.ai/law dos-law-check init <client> [--write <path>] [--force]`.
 
 ### Next Steps
 - [AI Agent & Framework Integration Guides (Vercel AI SDK, OpenAI Agents, LangChain, MCP Clients)](./integrations/README.md)

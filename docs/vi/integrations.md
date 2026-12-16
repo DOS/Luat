@@ -10,7 +10,7 @@ Kết nối trực tiếp **[Luat.app API & MCP](https://luat.app/api-mcp)** qua
 
 | Bề mặt tích hợp | Phù hợp cho | Giao thức & Xác thực |
 |---|---|---|
-| **Streamable HTTP MCP** (`https://api.dos.ai/mcp/law`, `MCP 2025-03-26`) | IDE/Desktop agent (Claude, Cursor, Antigravity), `@ai-sdk/mcp`, `MCPServerStreamableHttp` | JSON-RPC 2.0 qua Streamable HTTP + `Authorization: Bearer dos_sk_...` |
+| **Streamable HTTP MCP** (`https://api.dos.ai/mcp/law`, `MCP 2025-03-26`) | 13 IDE/Desktop/CLI agent cục bộ (Claude, Cursor, Windsurf, Zed, Cline, JetBrains AI, Cherry Studio, Antigravity, Gemini CLI, Codex CLI, VS Code, DOSClaw), `@ai-sdk/mcp`, `MCPServerStreamableHttp` | JSON-RPC 2.0 qua Streamable HTTP + `Authorization: Bearer dos_sk_...` |
 | **SDK Tool Adapters** (`@dos.ai/law` TS / `dos-law` Python) | Kiểm soát chặt schema, lọc công cụ Free/Paid, tích hợp pipeline/backend hoặc kiểm tra offline | REST v1 (`https://api.dos.ai/v1/law/*`) + `createLawToolMap`, `createLawToolExecutor`, `get_law_tool_definitions`, `to_openai_tools`, `execute_law_tool`, `async_execute_law_tool` |
 
 > **Bảo mật thuê bao (`tenant_org_id`):** Quyền sở hữu tổ chức luôn được gắn phía server từ `DOS_API_KEY` / `DOS.Me` token. Các adapter công cụ của `@dos.ai/law` và `dos-law` tự động loại bỏ `tenant_org_id` nếu model cố truyền vào `subscribe_changes`.

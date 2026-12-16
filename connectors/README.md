@@ -22,10 +22,16 @@ Connect **[Luat.app API & MCP](https://luat.app/api-mcp)** via the unified **`ap
 | **OpenAI Codex CLI** | `~/.codex/config.toml` (`bearer_token_env_var`) | [`../mcp/configs/codex-cli.toml`](../mcp/configs/codex-cli.toml) |
 | **Gemini CLI** | `~/.gemini/settings.json` (`httpUrl`) | [`../mcp/configs/gemini-cli.json`](../mcp/configs/gemini-cli.json), [`gemini/README.md`](./gemini/README.md) |
 | **VS Code Copilot** | `.vscode/mcp.json` (`servers` + secret prompt input) | [`../mcp/configs/vscode.json`](../mcp/configs/vscode.json) |
-| **Cursor / Antigravity / DOSClaw** | Local Streamable HTTP MCP configs | [`../docs/integrations/mcp-clients.md`](../docs/integrations/mcp-clients.md) |
+| **Cursor** | `.cursor/mcp.json` (`streamable-http`) | [`../mcp/configs/cursor.json`](../mcp/configs/cursor.json), [`../docs/integrations/mcp-clients.md`](../docs/integrations/mcp-clients.md) |
+| **Windsurf** | `~/.codeium/windsurf/mcp_config.json` (`serverUrl`) | [`../mcp/configs/windsurf.json`](../mcp/configs/windsurf.json), [`../docs/integrations/mcp-clients.md`](../docs/integrations/mcp-clients.md) |
+| **Zed** | `~/.config/zed/settings.json` (`context_servers`) | [`../mcp/configs/zed.json`](../mcp/configs/zed.json), [`../docs/integrations/mcp-clients.md`](../docs/integrations/mcp-clients.md) |
+| **Cline / Roo Code** | `cline_mcp_settings.json` / `.roo/mcp.json` (`streamableHttp`) | [`../mcp/configs/cline.json`](../mcp/configs/cline.json), [`../docs/integrations/mcp-clients.md`](../docs/integrations/mcp-clients.md) |
+| **JetBrains AI** | `~/.jetbrains/mcp/mcp.json` (`mcpServers` HTTP) | [`../mcp/configs/jetbrains.json`](../mcp/configs/jetbrains.json), [`../docs/integrations/mcp-clients.md`](../docs/integrations/mcp-clients.md) |
+| **Cherry Studio** | Settings → MCP Servers → Import JSON (`streamableHttp`) | [`../mcp/configs/cherry-studio.json`](../mcp/configs/cherry-studio.json), [`../docs/integrations/mcp-clients.md`](../docs/integrations/mcp-clients.md) |
+| **Antigravity / DOSClaw** | Local Streamable HTTP MCP configs | [`../mcp/configs/antigravity.json`](../mcp/configs/antigravity.json), [`../mcp/configs/dosclaw.json`](../mcp/configs/dosclaw.json), [`../docs/integrations/mcp-clients.md`](../docs/integrations/mcp-clients.md) |
 | **OpenAI, Claude, Gemini & Vercel AI SDKs** | Zero-dependency tool adapters in `@dos.ai/law` & `dos-law` | [`../docs/integrations/README.md`](../docs/integrations/README.md) |
 
-Generate or merge any of the 8 local CLI/IDE configs in one command via `npx --package @dos.ai/law dos-law-check init <client> [--write <path>] [--force]`.
+Generate or merge any of the 13 local CLI/IDE configs in one command via `npx --package @dos.ai/law dos-law-check init <client> [--write <path>] [--force]`.
 
 > **Legacy `stdio`-only MCP clients:** If your MCP client does not yet support remote Streamable HTTP (`2025-03-26`), bridge `stdin`/`stdout` to `https://api.dos.ai/mcp/law` with `npx -y --package @dos.ai/law dos-law-check mcp-proxy` (reads `DOS_API_KEY` from the environment; never embed real keys in config files).
 

@@ -47,7 +47,7 @@
 ├── docs/                  # Quickstart, auth & tiers, 11-tool MCP docs, OpenAPI v1, AI Agent guides, Vietnamese suite (docs/vi/)
 ├── examples/              # Runnable TypeScript, Python, Google Sheets Apps Script & Telegram Law Bot starters
 ├── specs/                 # Canonical URI grammar, EvidencePack, Webhook & Benchmark JSON Schemas, Legal Ontology
-├── mcp/                   # MCP 2025-03-26 tool manifest + local configs for Claude, Gemini CLI, Codex, VS Code, Cursor, Antigravity, DOSClaw
+├── mcp/                   # MCP 2025-03-26 tool manifest + 13 local configs (Claude, Gemini CLI, Codex, VS Code, Cursor, Windsurf, Zed, Cline, JetBrains, Cherry Studio, Antigravity, DOSClaw)
 ├── sdks/
 │   ├── typescript/        # @dos.ai/law (zero-dep Node 20+ REST + MCP + HMAC webhook verifier)
 │   ├── python/            # dos-law (zero-dep Python 3.11+ REST + MCP + HMAC webhook verifier)
@@ -84,7 +84,7 @@ Point any Streamable HTTP MCP client at `https://api.dos.ai/mcp/law` (Beta: `htt
 }
 ```
 
-Ready-to-use templates for Claude Desktop, Claude Code, Gemini CLI, OpenAI Codex CLI, VS Code, Cursor, Antigravity, and OpenClaw/DOSClaw are in [`mcp/configs/`](./mcp/configs/) and [`connectors/`](./connectors/README.md) (including ChatGPT Custom GPT Actions). See [`docs/mcp-tools.md`](./docs/mcp-tools.md) for all 11 tools.
+Ready-to-use templates for 13 local clients (Claude Desktop, Claude Code, Gemini CLI, OpenAI Codex CLI, VS Code, Cursor, Antigravity, OpenClaw/DOSClaw, Windsurf, Zed, Cline/Roo Code, JetBrains AI, and Cherry Studio) are in [`mcp/configs/`](./mcp/configs/) and [`connectors/`](./connectors/README.md) (including ChatGPT Custom GPT Actions), or generate/merge via `npx --package @dos.ai/law dos-law-check init <client>`. See [`docs/mcp-tools.md`](./docs/mcp-tools.md) for all 11 tools.
 
 ### 2. TypeScript SDK (`@dos.ai/law`)
 

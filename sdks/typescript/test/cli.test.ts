@@ -387,6 +387,7 @@ describe("dos-law-check CLI", () => {
       (client) => CONNECTOR_TEMPLATES[client].configFileName
     ).sort();
     assert.deepEqual(diskFiles, expectedFiles);
+    assert.equal(SUPPORTED_INIT_CLIENTS.length, 13);
 
     const help = createCaptureIo();
     assert.equal(await runCli(["--help"], help.io), 0);
@@ -558,6 +559,74 @@ describe("dos-law-check CLI", () => {
       });
       assert.equal(mergedDosclaw.mcp.servers["dos-law"]?.["url"], "https://api.dos.ai/mcp/law");
 
+      // 5b. Merges Zed nested context_servers without clobbering sibling settings or servers
+      const zedPath = join(dir, "zed-settings.json");
+      writeFileSync(
+        zedPath,
+        JSON.stringify(
+          {
+            theme: "One Dark",
+            context_servers: {
+              postgres: { command: { path: "postgres-mcp", args: [] } },
+            },
+          },
+          null,
+          2
+        ),
+        "utf8"
+      );
+      const zedCap = createCaptureIo();
+      assert.equal(
+        await runCli(["init", "zed", "--write", zedPath, "--force"], zedCap.io),
+        0
+      );
+      assert.equal(JSON.parse(zedCap.out[0]!).action, "merged");
+      const mergedZed = JSON.parse(readFileSync(zedPath, "utf8")) as {
+        theme: string;
+        context_servers: Record<string, Record<string, unknown>>;
+      };
+      assert.equal(mergedZed.theme, "One Dark");
+      assert.deepEqual(mergedZed.context_servers["postgres"], {
+        command: { path: "postgres-mcp", args: [] },
+      });
+      assert.equal(
+        mergedZed.context_servers["dos-law"]?.["url"],
+        "https://api.dos.ai/mcp/law"
+      );
+
+      // 5c. Merges Windsurf, Cline, JetBrains, and Cherry Studio mcpServers templates cleanly
+      const newMcpServersClients = [
+        { client: "windsurf", expectedUrlKey: "serverUrl", expectedType: undefined },
+        { client: "cline", expectedUrlKey: "url", expectedType: "streamableHttp" },
+        { client: "jetbrains", expectedUrlKey: "url", expectedType: undefined },
+        { client: "cherry-studio", expectedUrlKey: "url", expectedType: "streamableHttp" },
+      ] as const;
+      for (const spec of newMcpServersClients) {
+        const cfgPath = join(dir, `${spec.client}.json`);
+        writeFileSync(
+          cfgPath,
+          JSON.stringify({ mcpServers: { existing: { url: "https://other.example/mcp" } } }),
+          "utf8"
+        );
+        const cap = createCaptureIo();
+        assert.equal(
+          await runCli(["init", spec.client, "--write", cfgPath, "--force"], cap.io),
+          0
+        );
+        assert.equal(JSON.parse(cap.out[0]!).action, "merged");
+        const mergedCfg = JSON.parse(readFileSync(cfgPath, "utf8")) as {
+          mcpServers: Record<string, Record<string, unknown>>;
+        };
+        assert.deepEqual(mergedCfg.mcpServers["existing"], {
+          url: "https://other.example/mcp",
+        });
+        assert.equal(
+          mergedCfg.mcpServers["dos-law"]?.[spec.expectedUrlKey],
+          "https://api.dos.ai/mcp/law"
+        );
+        assert.equal(mergedCfg.mcpServers["dos-law"]?.["type"], spec.expectedType);
+      }
+
       // 6. TOML (codex-cli) refuses existing file without --force, overwrites with --force
       const tomlPath = join(dir, "config.toml");
       const originalToml = "# custom codex config\nmodel = \"o3\"\n";
@@ -596,6 +665,15 @@ describe("dos-law-check CLI", () => {
         1
       );
       assert.equal(readFileSync(badShapePath, "utf8"), '{"mcpServers": "not-an-object"}');
+
+      const badZedPath = join(dir, "bad-zed.json");
+      writeFileSync(badZedPath, '{"context_servers": []}', "utf8");
+      const badZedCap = createCaptureIo();
+      assert.equal(
+        await runCli(["init", "zed", "--write", badZedPath, "--force"], badZedCap.io),
+        1
+      );
+      assert.equal(readFileSync(badZedPath, "utf8"), '{"context_servers": []}');
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
