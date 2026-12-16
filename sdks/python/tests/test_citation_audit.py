@@ -379,9 +379,30 @@ class CitationAuditTests(unittest.TestCase):
 
         uri_frag = by_matched["vn/luat/2019/38-2019-qh14#dieu_15"]
         self.assertEqual(uri_frag.kind, "canonical_uri")
-        self.assertEqual(uri_frag.canonical_uri, "vn/luat/2019/38-2019-qh14")
+        self.assertEqual(uri_frag.canonical_uri, "vn/luat/2019/38-2019-qh14/art-15")
         self.assertEqual(uri_frag.fragment, "dieu_15")
         self.assertEqual(uri_frag.article, "Điều 15")
+
+        multi_frag = extract_citations_from_text(
+            "Xem vn/nd/2020/123-nd-cp#dieu_10_khoan_2 và vn/nd/2020/123-nd-cp/art-10#khoan_2."
+        )
+        self.assertEqual(len(multi_frag), 1)
+        self.assertEqual(multi_frag[0].canonical_uri, "vn/nd/2020/123-nd-cp/art-10/cl-2")
+        self.assertEqual(len(multi_frag[0].occurrences), 2)
+
+        import time
+
+        dense_input = "\n".join(
+            f"Dòng {i + 1}: vn/nd/2020/123-nd-cp và Nghị định số 123/2020/NĐ-CP."
+            for i in range(5000)
+        )
+        t0 = time.perf_counter()
+        dense_res = extract_citations_from_text(dense_input)
+        elapsed = time.perf_counter() - t0
+        self.assertEqual(len(dense_res), 2)
+        self.assertEqual(len(dense_res[0].occurrences), 5000)
+        self.assertEqual(len(dense_res[1].occurrences), 5000)
+        self.assertLess(elapsed, 2.0)
 
     def test_offline_extract_only_and_stdin_with_no_network_calls(self) -> None:
         code_help, out_help, _ = _run_captured(["audit-citations", "--help"])
@@ -665,6 +686,92 @@ class CitationAuditTests(unittest.TestCase):
                 self.assertEqual(res_future.citations[0].status, "AMENDED")
                 self.assertFalse(res_future.citations[0].invalid)
                 self.assertFalse(res_future.citations[0].replaced)
+
+                # Outgoing `repeals` in related_modifications (this law repealed an older one)
+                # must NOT mark an effective law invalid, and `#dieu_10` must check `/art-10`.
+                eff_checked_uris: list[str] = []
+
+                def transport_direction(
+                    method: str,
+                    url: str,
+                    headers: Any,
+                    body: bytes | None,
+                    timeout: float,
+                ) -> HttpResponse:
+                    payload = json.loads((body or b"{}").decode("utf-8"))
+                    if url.endswith("/citations/verify"):
+                        return HttpResponse(
+                            status=200,
+                            headers={"content-type": "application/json"},
+                            body=json.dumps(
+                                {
+                                    "verdict": "supported",
+                                    "citation_exists": True,
+                                    "effective_on_date": True,
+                                    "evidence_pack": {
+                                        "query_as_of_date": "2026-12-16",
+                                        "answer_mode": "knowledge",
+                                        "confidence": "high",
+                                        "evidence": [
+                                            {
+                                                "node_uri": "vn/nd/2020/123-nd-cp",
+                                                "version_id": "01950000-0000-7000-8000-000000000123",
+                                                "doc_number": "123/2020/ND-CP",
+                                                "quality_tier": "gold",
+                                                "effectiveness_at_date": "effective",
+                                                "valid_range": ["2022-07-01", None],
+                                                "excerpt": "Nghị định 123/2020/NĐ-CP",
+                                                "official_url": "https://vbpl.vn/TW/Pages/vbpq-toanvan.aspx?ItemID=144510",
+                                                "related_modifications": [
+                                                    {
+                                                        "relation_type": "repeals",
+                                                        "target_doc": "51/2010/NĐ-CP",
+                                                        "target_uri": "vn/nd/2010/51-nd-cp",
+                                                        "effective_from": "2022-07-01",
+                                                    }
+                                                ],
+                                            }
+                                        ],
+                                        "wiki_context": [],
+                                        "warnings": [],
+                                    },
+                                }
+                            ).encode("utf-8"),
+                        )
+                    eff_checked_uris.append(payload["doc_uri_or_node_uri"])
+                    return HttpResponse(
+                        status=200,
+                        headers={"content-type": "application/json"},
+                        body=json.dumps(
+                            {
+                                "uri": payload["doc_uri_or_node_uri"],
+                                "as_of_date": "2026-12-16",
+                                "effectiveness_status": "expired",
+                                "valid_range": ["2022-07-01", "2025-06-01"],
+                                "modifying_edges": [
+                                    {
+                                        "edge_id": "01950000-0000-7000-8000-000000000070",
+                                        "relation_type": "repeals",
+                                        "source_node_uri": "vn/nd/2025/70-nd-cp",
+                                        "effective_from": "2025-06-01",
+                                    }
+                                ],
+                                "warnings": [],
+                            }
+                        ).encode("utf-8"),
+                    )
+
+                client_dir = DosLawClient(api_key, transport=transport_direction)
+                res_dir = audit_citations_text(
+                    "Tuân thủ Nghị định số 123/2020/NĐ-CP và vn/nd/2020/123-nd-cp#dieu_10.",
+                    as_of_date="2026-12-16",
+                    client=client_dir,
+                )
+                self.assertEqual(res_dir.citations[0].status, "VALID")
+                self.assertFalse(res_dir.citations[0].invalid)
+                self.assertEqual(eff_checked_uris, ["vn/nd/2020/123-nd-cp/art-10"])
+                self.assertEqual(res_dir.citations[1].status, "EXPIRED")
+                self.assertTrue(res_dir.citations[1].invalid)
         finally:
             server.shutdown()
             server.server_close()

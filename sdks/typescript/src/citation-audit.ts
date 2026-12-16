@@ -11,7 +11,13 @@ import type {
   LegalDocType,
   VerifyCitationResponse,
 } from "./types.js";
-import { normalizeDocNumber, parseCanonicalUri } from "./uri.js";
+import {
+  buildNodeUri,
+  normalizeDocNumber,
+  parseCanonicalUri,
+  type ParsedCanonicalUri,
+  type StructuralSegment,
+} from "./uri.js";
 
 /** Maximum contract/document input size accepted by `audit-citations` (2 MiB). */
 export const MAX_AUDIT_FILE_BYTES = 2 * 1024 * 1024;
@@ -249,6 +255,51 @@ function getLineInfo(
   return { line: lineIndex + 1, lineText: rawLine };
 }
 
+const FRAGMENT_STRUCTURAL_RE =
+  /^(?:(?:phan|part)[_-]?([a-z0-9]+))?(?:[_-]?(?:chuong|ch)[_-]?([a-z0-9]+))?(?:[_-]?(?:muc|sec)[_-]?([a-z0-9]+))?(?:[_-]?(?:dieu|art)[_-]?([a-z0-9]+))?(?:[_-]?(?:khoan|cl)[_-]?([a-z0-9]+))?(?:[_-]?(?:diem|pt)[_-]?([a-z0-9]+))?$/i;
+const FRAGMENT_APPENDIX_RE = /^(?:phu[_-]?luc|phuluc|app)[_-]?([a-z0-9]+)$/i;
+
+function resolveFragmentNodeUri(
+  parsed: ParsedCanonicalUri,
+  fragment: string | undefined
+): string {
+  if (!fragment) {
+    return parsed.raw;
+  }
+  const extraSegments: StructuralSegment[] = [];
+  const appMatch = FRAGMENT_APPENDIX_RE.exec(fragment);
+  if (appMatch) {
+    extraSegments.push({ prefix: "app", id: appMatch[1]!.toLowerCase() });
+  } else {
+    const structMatch = FRAGMENT_STRUCTURAL_RE.exec(fragment);
+    if (!structMatch) {
+      return parsed.raw;
+    }
+    const prefixes: Array<StructuralSegment["prefix"]> = [
+      "part",
+      "ch",
+      "sec",
+      "art",
+      "cl",
+      "pt",
+    ];
+    for (let i = 0; i < prefixes.length; i++) {
+      const val = structMatch[i + 1];
+      if (val) {
+        extraSegments.push({ prefix: prefixes[i]!, id: val.toLowerCase() });
+      }
+    }
+  }
+  if (extraSegments.length === 0) {
+    return parsed.raw;
+  }
+  try {
+    return buildNodeUri(parsed.docUri, [...parsed.segments, ...extraSegments]);
+  } catch {
+    return parsed.raw;
+  }
+}
+
 function parseFragmentArticle(fragment: string | undefined): string | undefined {
   if (!fragment) {
     return undefined;
@@ -461,17 +512,30 @@ const DOC_CITATION_PATTERNS: Array<{
   },
 ];
 
-function overlapsExisting(
+function mergeSortedCandidates(
   accepted: readonly RawCandidateMatch[],
-  start: number,
-  end: number
-): boolean {
-  for (const item of accepted) {
-    if (start < item.end && end > item.start) {
-      return true;
+  passMatches: readonly RawCandidateMatch[]
+): RawCandidateMatch[] {
+  if (passMatches.length === 0) {
+    return accepted as RawCandidateMatch[];
+  }
+  const merged: RawCandidateMatch[] = [];
+  let i = 0;
+  let j = 0;
+  while (i < accepted.length && j < passMatches.length) {
+    if (accepted[i]!.start <= passMatches[j]!.start) {
+      merged.push(accepted[i++]!);
+    } else {
+      merged.push(passMatches[j++]!);
     }
   }
-  return false;
+  while (i < accepted.length) {
+    merged.push(accepted[i++]!);
+  }
+  while (j < passMatches.length) {
+    merged.push(passMatches[j++]!);
+  }
+  return merged;
 }
 
 /**
@@ -483,48 +547,59 @@ export function extractCitationsFromText(text: string): ExtractedCitation[] {
     return [];
   }
 
-  const accepted: RawCandidateMatch[] = [];
+  let accepted: RawCandidateMatch[] = [];
 
   // Pass 1: Canonical URIs (with optional #dieu_N / node fragment)
-  CANONICAL_URI_CANDIDATE_RE.lastIndex = 0;
-  let uriMatch: RegExpExecArray | null;
-  while ((uriMatch = CANONICAL_URI_CANDIDATE_RE.exec(text)) !== null) {
-    const start = uriMatch.index;
-    const raw = uriMatch[0];
-    const end = start + raw.length;
-    if (
-      isTokenBoundaryChar(text[start - 1], true) ||
-      isTokenBoundaryChar(text[end], true)
-    ) {
-      continue;
+  {
+    const passAccepted: RawCandidateMatch[] = [];
+    let lastPassEnd = -1;
+    CANONICAL_URI_CANDIDATE_RE.lastIndex = 0;
+    let uriMatch: RegExpExecArray | null;
+    while ((uriMatch = CANONICAL_URI_CANDIDATE_RE.exec(text)) !== null) {
+      const start = uriMatch.index;
+      const raw = uriMatch[0];
+      const end = start + raw.length;
+      if (
+        start < lastPassEnd ||
+        isTokenBoundaryChar(text[start - 1], true) ||
+        isTokenBoundaryChar(text[end], true)
+      ) {
+        continue;
+      }
+      const hashIdx = raw.indexOf("#");
+      const baseUri = hashIdx >= 0 ? raw.slice(0, hashIdx) : raw;
+      const fragment = hashIdx >= 0 ? raw.slice(hashIdx + 1) : undefined;
+      const parsed = parseCanonicalUri(baseUri);
+      if (!parsed) {
+        continue;
+      }
+      const resolvedUri = resolveFragmentNodeUri(parsed, fragment);
+      const key =
+        fragment && resolvedUri === parsed.raw
+          ? `uri:${parsed.raw}#${fragment}`
+          : `uri:${resolvedUri}`;
+      const article = parseFragmentArticle(fragment);
+      passAccepted.push({
+        start,
+        end,
+        key,
+        kind: "canonical_uri",
+        matchedText: raw,
+        docType: parsed.docType,
+        canonicalUri: resolvedUri,
+        ...(fragment !== undefined ? { fragment } : {}),
+        ...(article !== undefined ? { article } : {}),
+      });
+      lastPassEnd = end;
     }
-    const hashIdx = raw.indexOf("#");
-    const baseUri = hashIdx >= 0 ? raw.slice(0, hashIdx) : raw;
-    const fragment = hashIdx >= 0 ? raw.slice(hashIdx + 1) : undefined;
-    const parsed = parseCanonicalUri(baseUri);
-    if (!parsed) {
-      continue;
-    }
-    if (overlapsExisting(accepted, start, end)) {
-      continue;
-    }
-    const key = fragment ? `uri:${parsed.raw}#${fragment}` : `uri:${parsed.raw}`;
-    const article = parseFragmentArticle(fragment);
-    accepted.push({
-      start,
-      end,
-      key,
-      kind: "canonical_uri",
-      matchedText: raw,
-      docType: parsed.docType,
-      canonicalUri: parsed.raw,
-      ...(fragment !== undefined ? { fragment } : {}),
-      ...(article !== undefined ? { article } : {}),
-    });
+    accepted = mergeSortedCandidates(accepted, passAccepted);
   }
 
-  // Pass 2: Vietnamese document citations in strict priority order
+  // Pass 2: Vietnamese document citations in strict priority order (O(N) sorted overlap check per pass)
   for (const spec of DOC_CITATION_PATTERNS) {
+    const passAccepted: RawCandidateMatch[] = [];
+    let acceptedIdx = 0;
+    let lastPassEnd = -1;
     spec.regex.lastIndex = 0;
     let docMatch: RegExpExecArray | null;
     while ((docMatch = spec.regex.exec(text)) !== null) {
@@ -532,12 +607,16 @@ export function extractCitationsFromText(text: string): ExtractedCitation[] {
       const raw = docMatch[0];
       const end = start + raw.length;
       if (
+        start < lastPassEnd ||
         isTokenBoundaryChar(text[start - 1], false) ||
         isTokenBoundaryChar(text[end], false)
       ) {
         continue;
       }
-      if (overlapsExisting(accepted, start, end)) {
+      while (acceptedIdx < accepted.length && accepted[acceptedIdx]!.end <= start) {
+        acceptedIdx++;
+      }
+      if (acceptedIdx < accepted.length && accepted[acceptedIdx]!.start < end) {
         continue;
       }
       const resolved = spec.resolve(docMatch);
@@ -549,7 +628,7 @@ export function extractCitationsFromText(text: string): ExtractedCitation[] {
         continue;
       }
       const article = extractAdjacentArticle(text, start);
-      accepted.push({
+      passAccepted.push({
         start,
         end,
         key: `doc:${normalizedKey}`,
@@ -559,10 +638,10 @@ export function extractCitationsFromText(text: string): ExtractedCitation[] {
         docNumber: resolved.docNumber,
         ...(article !== undefined ? { article } : {}),
       });
+      lastPassEnd = end;
     }
+    accepted = mergeSortedCandidates(accepted, passAccepted);
   }
-
-  accepted.sort((a, b) => a.start - b.start);
 
   const lineStarts = buildLineStarts(text);
   const grouped = new Map<
@@ -676,6 +755,8 @@ function evaluateEffectivenessPayload(
     effectiveFrom: edge.effective_from,
   }));
 
+  // In CheckEffectivenessResponse.modifying_edges, edges point from modifying
+  // `source_node_uri` onto the checked `uri` (`repeals`/`replaces`).
   const hasActiveRepeal = edges.some(
     (e) =>
       REPEAL_RELATIONS.has(e.relationType) &&
@@ -753,14 +834,17 @@ function evaluateVerifyCitationOnly(
     })
   );
 
+  // In EvidenceItem.related_modifications, outgoing `repeals`/`replaces` mean this
+  // instrument modified an older one; only inverse `repealed_by`/`replaced_by`
+  // indicate this cited instrument itself was revoked or superseded.
   const hasActiveRepeal = edges.some(
     (e) =>
-      REPEAL_RELATIONS.has(e.relationType) &&
+      e.relationType === "repealed_by" &&
       isActiveEdge(e.effectiveFrom, asOfDate)
   );
   const hasActiveReplace = edges.some(
     (e) =>
-      REPLACE_RELATIONS.has(e.relationType) &&
+      e.relationType === "replaced_by" &&
       isActiveEdge(e.effectiveFrom, asOfDate)
   );
 

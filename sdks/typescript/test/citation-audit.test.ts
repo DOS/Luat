@@ -188,10 +188,30 @@ describe("audit-citations extractor & CLI subcommand", () => {
     const uriFrag = byMatched.get("vn/luat/2019/38-2019-qh14#dieu_15");
     assert.ok(uriFrag);
     assert.equal(uriFrag.kind, "canonical_uri");
-    assert.equal(uriFrag.canonicalUri, "vn/luat/2019/38-2019-qh14");
+    assert.equal(uriFrag.canonicalUri, "vn/luat/2019/38-2019-qh14/art-15");
     assert.equal(uriFrag.fragment, "dieu_15");
     assert.equal(uriFrag.article, "Điều 15");
     assert.deepEqual(uriFrag.lines, [9]);
+
+    // Multi-segment fragment resolves cleanly and dense inputs run in linear time
+    const multiFrag = extractCitationsFromText(
+      "Xem vn/nd/2020/123-nd-cp#dieu_10_khoan_2 và vn/nd/2020/123-nd-cp/art-10#khoan_2."
+    );
+    assert.equal(multiFrag.length, 1);
+    assert.equal(multiFrag[0]!.canonicalUri, "vn/nd/2020/123-nd-cp/art-10/cl-2");
+    assert.deepEqual(multiFrag[0]!.occurrences.length, 2);
+
+    const denseInput = Array.from(
+      { length: 5000 },
+      (_, idx) => `Dòng ${idx + 1}: vn/nd/2020/123-nd-cp và Nghị định số 123/2020/NĐ-CP.`
+    ).join("\n");
+    const t0 = performance.now();
+    const denseRes = extractCitationsFromText(denseInput);
+    const elapsedMs = performance.now() - t0;
+    assert.equal(denseRes.length, 2);
+    assert.equal(denseRes[0]!.occurrences.length, 5000);
+    assert.equal(denseRes[1]!.occurrences.length, 5000);
+    assert.ok(elapsedMs < 2000, `Dense extraction took too long: ${elapsedMs}ms`);
   });
 
   it("supports --help, --offline, and --extract-only on files and stdin without network calls", async () => {
@@ -838,6 +858,74 @@ describe("audit-citations extractor & CLI subcommand", () => {
         });
         assert.equal(futureLawReport.citations[0]!.status, "NOT_YET_EFFECTIVE");
         assert.equal(futureLawReport.citations[0]!.invalid, true);
+
+        // Outgoing `repeals` in related_modifications (this law repealed an older one)
+        // must keep an effective law VALID, while `#dieu_10` queries the resolved article node URI.
+        const effCheckedUris: string[] = [];
+        const directionReport = await auditCitationsText(
+          "Tuân thủ Nghị định số 123/2020/NĐ-CP và vn/nd/2020/123-nd-cp#dieu_10.",
+          {
+            source: "inline-direction",
+            asOfDate: "2026-12-16",
+            client: {
+              verifyCitation: async () => ({
+                verdict: "supported",
+                citation_exists: true,
+                effective_on_date: true,
+                evidence_pack: {
+                  query_as_of_date: "2026-12-16",
+                  answer_mode: "knowledge",
+                  confidence: "high",
+                  evidence: [
+                    {
+                      node_uri: "vn/nd/2020/123-nd-cp",
+                      version_id: "01950000-0000-7000-8000-000000000123",
+                      doc_number: "123/2020/ND-CP",
+                      quality_tier: "gold",
+                      effectiveness_at_date: "effective",
+                      valid_range: ["2022-07-01", null],
+                      excerpt: "Nghị định 123/2020/NĐ-CP",
+                      official_url: "https://vbpl.vn/TW/Pages/vbpq-toanvan.aspx?ItemID=144510",
+                      related_modifications: [
+                        {
+                          relation_type: "repeals",
+                          target_doc: "51/2010/NĐ-CP",
+                          target_uri: "vn/nd/2010/51-nd-cp",
+                          effective_from: "2022-07-01",
+                        },
+                      ],
+                    },
+                  ],
+                  wiki_context: [],
+                  warnings: [],
+                },
+              }),
+              checkEffectiveness: async (params) => {
+                effCheckedUris.push(params.doc_uri_or_node_uri);
+                return {
+                  uri: params.doc_uri_or_node_uri,
+                  as_of_date: "2026-12-16",
+                  effectiveness_status: "expired",
+                  valid_range: ["2022-07-01", "2025-06-01"],
+                  modifying_edges: [
+                    {
+                      edge_id: "01950000-0000-7000-8000-000000000070",
+                      relation_type: "repeals",
+                      source_node_uri: "vn/nd/2025/70-nd-cp",
+                      effective_from: "2025-06-01",
+                    },
+                  ],
+                  warnings: [],
+                };
+              },
+            },
+          }
+        );
+        assert.equal(directionReport.citations[0]!.status, "VALID");
+        assert.equal(directionReport.citations[0]!.invalid, false);
+        assert.deepEqual(effCheckedUris, ["vn/nd/2020/123-nd-cp/art-10"]);
+        assert.equal(directionReport.citations[1]!.status, "EXPIRED");
+        assert.equal(directionReport.citations[1]!.invalid, true);
 
         const proc = await runSubprocessWithStdin(
           [cliPath, "audit-citations", "-", "--offline", "--json"],

@@ -13,7 +13,14 @@ from typing import Any, BinaryIO, Callable, Mapping, Sequence, TextIO
 from .client import DEFAULT_BASE_URL, DosLawApiError, DosLawClient
 from .mcp_proxy import DEFAULT_API_KEY_ENV, is_allowed_endpoint_url
 from .types import CitationVerdict, EffectivenessStatus, LegalDocType
-from .uri import normalize_doc_number, parse_canonical_uri
+from .uri import (
+    ParsedCanonicalUri,
+    StructuralPrefix,
+    StructuralSegment,
+    build_node_uri,
+    normalize_doc_number,
+    parse_canonical_uri,
+)
 
 MAX_AUDIT_FILE_BYTES = 2 * 1024 * 1024  # 2 MiB
 DEFAULT_AUDIT_CONCURRENCY = 4
@@ -279,6 +286,53 @@ def _get_line_info(text: str, line_starts: Sequence[int], offset: int) -> tuple[
     return line_idx + 1, raw_line
 
 
+_FRAGMENT_STRUCTURAL_RE = re.compile(
+    r"^(?:(?:phan|part)[_-]?([a-z0-9]+))?(?:[_-]?(?:chuong|ch)[_-]?([a-z0-9]+))?(?:[_-]?(?:muc|sec)[_-]?([a-z0-9]+))?(?:[_-]?(?:dieu|art)[_-]?([a-z0-9]+))?(?:[_-]?(?:khoan|cl)[_-]?([a-z0-9]+))?(?:[_-]?(?:diem|pt)[_-]?([a-z0-9]+))?$",
+    re.IGNORECASE,
+)
+_FRAGMENT_APPENDIX_RE = re.compile(
+    r"^(?:phu[_-]?luc|phuluc|app)[_-]?([a-z0-9]+)$",
+    re.IGNORECASE,
+)
+
+
+def _resolve_fragment_node_uri(
+    parsed: ParsedCanonicalUri, fragment: str | None
+) -> str:
+    if not fragment:
+        return parsed.raw
+    extra_segments: list[StructuralSegment] = []
+    app_match = _FRAGMENT_APPENDIX_RE.match(fragment)
+    if app_match:
+        extra_segments.append(
+            StructuralSegment(prefix="app", id=app_match.group(1).lower())
+        )
+    else:
+        struct_match = _FRAGMENT_STRUCTURAL_RE.match(fragment)
+        if not struct_match:
+            return parsed.raw
+        prefixes: tuple[StructuralPrefix, ...] = (
+            "part",
+            "ch",
+            "sec",
+            "art",
+            "cl",
+            "pt",
+        )
+        for idx, prefix in enumerate(prefixes, start=1):
+            val = struct_match.group(idx)
+            if val:
+                extra_segments.append(
+                    StructuralSegment(prefix=prefix, id=val.lower())
+                )
+    if not extra_segments:
+        return parsed.raw
+    try:
+        return build_node_uri(parsed.doc_uri, [*parsed.segments, *extra_segments])
+    except ValueError:
+        return parsed.raw
+
+
 def _parse_fragment_article(fragment: str | None) -> str | None:
     if not fragment:
         return None
@@ -541,13 +595,29 @@ _DOC_CITATION_PATTERNS: tuple[
 )
 
 
-def _overlaps_existing(
-    accepted: Sequence[_RawCandidateMatch], start: int, end: int
-) -> bool:
-    for item in accepted:
-        if start < item.end and end > item.start:
-            return True
-    return False
+def _merge_sorted_candidates(
+    accepted: list[_RawCandidateMatch],
+    pass_matches: list[_RawCandidateMatch],
+) -> list[_RawCandidateMatch]:
+    if not pass_matches:
+        return accepted
+    merged: list[_RawCandidateMatch] = []
+    i = 0
+    j = 0
+    n_acc = len(accepted)
+    n_pass = len(pass_matches)
+    while i < n_acc and j < n_pass:
+        if accepted[i].start <= pass_matches[j].start:
+            merged.append(accepted[i])
+            i += 1
+        else:
+            merged.append(pass_matches[j])
+            j += 1
+    if i < n_acc:
+        merged.extend(accepted[i:])
+    if j < n_pass:
+        merged.extend(pass_matches[j:])
+    return merged
 
 
 def extract_citations_from_text(text: str) -> list[ExtractedCitation]:
@@ -558,9 +628,13 @@ def extract_citations_from_text(text: str) -> list[ExtractedCitation]:
     accepted: list[_RawCandidateMatch] = []
 
     # Pass 1: Canonical URIs (with optional #dieu_N / node fragment)
+    pass_uris: list[_RawCandidateMatch] = []
+    last_pass_end = -1
     for match in _CANONICAL_URI_CANDIDATE_RE.finditer(text):
         start, end = match.start(), match.end()
         raw = match.group(0)
+        if start < last_pass_end:
+            continue
         prev_ch = text[start - 1] if start > 0 else None
         next_ch = text[end] if end < len(text) else None
         if _is_token_boundary_char(prev_ch, include_underscore=True) or _is_token_boundary_char(
@@ -574,11 +648,14 @@ def extract_citations_from_text(text: str) -> list[ExtractedCitation]:
         parsed = parse_canonical_uri(base_uri)
         if parsed is None:
             continue
-        if _overlaps_existing(accepted, start, end):
-            continue
-        key = f"uri:{parsed.raw}#{fragment}" if fragment else f"uri:{parsed.raw}"
+        resolved_uri = _resolve_fragment_node_uri(parsed, fragment)
+        key = (
+            f"uri:{parsed.raw}#{fragment}"
+            if fragment and resolved_uri == parsed.raw
+            else f"uri:{resolved_uri}"
+        )
         article = _parse_fragment_article(fragment)
-        accepted.append(
+        pass_uris.append(
             _RawCandidateMatch(
                 start=start,
                 end=end,
@@ -586,24 +663,34 @@ def extract_citations_from_text(text: str) -> list[ExtractedCitation]:
                 kind="canonical_uri",
                 matched_text=raw,
                 doc_type=parsed.doc_type,
-                canonical_uri=parsed.raw,
+                canonical_uri=resolved_uri,
                 fragment=fragment,
                 article=article,
             )
         )
+        last_pass_end = end
+    accepted = _merge_sorted_candidates(accepted, pass_uris)
 
-    # Pass 2: Vietnamese document citations in priority order
+    # Pass 2: Vietnamese document citations in priority order (O(N) sorted overlap check per pass)
     for pattern, resolver in _DOC_CITATION_PATTERNS:
+        pass_docs: list[_RawCandidateMatch] = []
+        acc_idx = 0
+        n_acc = len(accepted)
+        last_pass_end = -1
         for match in pattern.finditer(text):
             start, end = match.start(), match.end()
             raw = match.group(0)
+            if start < last_pass_end:
+                continue
             prev_ch = text[start - 1] if start > 0 else None
             next_ch = text[end] if end < len(text) else None
             if _is_token_boundary_char(
                 prev_ch, include_underscore=False
             ) or _is_token_boundary_char(next_ch, include_underscore=False):
                 continue
-            if _overlaps_existing(accepted, start, end):
+            while acc_idx < n_acc and accepted[acc_idx].end <= start:
+                acc_idx += 1
+            if acc_idx < n_acc and accepted[acc_idx].start < end:
                 continue
             resolved = resolver(match)
             if resolved is None:
@@ -613,7 +700,7 @@ def extract_citations_from_text(text: str) -> list[ExtractedCitation]:
             if not normalized_key:
                 continue
             article = _extract_adjacent_article(text, start)
-            accepted.append(
+            pass_docs.append(
                 _RawCandidateMatch(
                     start=start,
                     end=end,
@@ -625,8 +712,8 @@ def extract_citations_from_text(text: str) -> list[ExtractedCitation]:
                     article=article,
                 )
             )
-
-    accepted.sort(key=lambda item: item.start)
+            last_pass_end = end
+        accepted = _merge_sorted_candidates(accepted, pass_docs)
 
     line_starts = _build_line_starts(text)
     grouped: dict[str, dict[str, Any]] = {}
@@ -716,6 +803,8 @@ def _evaluate_effectiveness_payload(
                 )
             )
 
+    # In CheckEffectivenessResponse.modifying_edges, edges point from modifying
+    # `source_node_uri` onto the checked `uri` (`repeals`/`replaces`).
     has_active_repeal = any(
         e.relation_type in _REPEAL_RELATIONS
         and _is_active_edge(e.effective_from, as_of_date)
@@ -848,13 +937,16 @@ def _evaluate_verify_citation_only(
                 )
             )
 
+    # In EvidenceItem.related_modifications, outgoing `repeals`/`replaces` mean this
+    # instrument modified an older one; only inverse `repealed_by`/`replaced_by`
+    # indicate this cited instrument itself was revoked or superseded.
     has_active_repeal = any(
-        e.relation_type in _REPEAL_RELATIONS
+        e.relation_type == "repealed_by"
         and _is_active_edge(e.effective_from, as_of_date)
         for e in edges
     )
     has_active_replace = any(
-        e.relation_type in _REPLACE_RELATIONS
+        e.relation_type == "replaced_by"
         and _is_active_edge(e.effective_from, as_of_date)
         for e in edges
     )
@@ -1248,7 +1340,8 @@ def _decode_utf8_bounded(raw: bytes) -> str | None:
 
 
 def read_stdin_bounded(stream: TextIO | BinaryIO | None) -> tuple[str | None, str | None]:
-    target = sys.stdin if stream is None else stream
+    raw_stream = sys.stdin if stream is None else stream
+    target = getattr(raw_stream, "buffer", raw_stream)
     chunks: list[bytes] = []
     total = 0
 

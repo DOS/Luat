@@ -26,9 +26,12 @@ import { DosLawMcpClient } from "./mcp.js";
 import {
   DEFAULT_API_KEY_ENV,
   DEFAULT_MCP_ENDPOINT,
+  isAllowedEndpointUrl,
   redactSecrets,
   runMcpProxy,
 } from "./mcp-proxy.js";
+
+export { isAllowedEndpointUrl };
 import { parseCanonicalUri } from "./uri.js";
 import {
   DEFAULT_WEBHOOK_TOLERANCE_SECONDS,
@@ -116,28 +119,6 @@ function parseNonNegativeInt(raw: string): number | null {
   }
   const parsed = Number(raw);
   return Number.isSafeInteger(parsed) ? parsed : null;
-}
-
-export function isAllowedEndpointUrl(rawUrl: string): boolean {
-  let parsed: URL;
-  try {
-    parsed = new URL(rawUrl);
-  } catch {
-    return false;
-  }
-  if (parsed.protocol === "https:") {
-    return true;
-  }
-  if (
-    parsed.protocol === "http:" &&
-    (parsed.hostname === "127.0.0.1" ||
-      parsed.hostname === "localhost" ||
-      parsed.hostname === "::1" ||
-      parsed.hostname === "[::1]")
-  ) {
-    return true;
-  }
-  return false;
 }
 
 export async function runCli(argv: string[], io: CliIo): Promise<number> {
