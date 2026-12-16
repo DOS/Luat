@@ -1,0 +1,1024 @@
+// Package doslaw provides the official zero-dependency Go client SDK,
+// Canonical Legal URI parser, Streamable HTTP MCP 2025-03-26 client,
+// and HMAC-SHA256 webhook signature verifier for the DOS Legal Core API
+// (https://api.dos.ai/v1/law and https://api.dos.ai/mcp/law).
+package doslaw
+
+import (
+	"fmt"
+	"time"
+)
+
+const (
+	// DefaultBaseURL is the production unified DOS Legal REST v1 gateway URL.
+	DefaultBaseURL = "https://api.dos.ai/v1/law"
+
+	// DefaultMCPURL is the production unified Streamable HTTP MCP 2025-03-26 endpoint.
+	DefaultMCPURL = "https://api.dos.ai/mcp/law"
+
+	// DefaultMCPEndpoint is an alias for DefaultMCPURL.
+	DefaultMCPEndpoint = DefaultMCPURL
+
+	// SDKVersion is the semantic version of this Go SDK matching @dos.ai/law and dos-law.
+	SDKVersion = "0.4.0"
+)
+
+// DocType represents a canonical Vietnamese legal document type code (15 values).
+type DocType string
+
+// LegalDocType is an alias for DocType for cross-SDK naming parity.
+type LegalDocType = DocType
+
+const (
+	DocTypeHP   DocType = "hp"   // Hiến pháp
+	DocTypeBL   DocType = "bl"   // Bộ luật
+	DocTypeLuat DocType = "luat" // Luật
+	DocTypeNQ   DocType = "nq"   // Nghị quyết
+	DocTypePL   DocType = "pl"   // Pháp lệnh
+	DocTypeL    DocType = "l"    // Lệnh
+	DocTypeND   DocType = "nd"   // Nghị định
+	DocTypeQD   DocType = "qd"   // Quyết định
+	DocTypeTT   DocType = "tt"   // Thông tư
+	DocTypeTTLT DocType = "ttlt" // Thông tư liên tịch
+	DocTypeCT   DocType = "ct"   // Chỉ thị
+	DocTypeVBHN DocType = "vbhn" // Văn bản hợp nhất
+	DocTypeCV   DocType = "cv"   // Công văn
+	DocTypeTB   DocType = "tb"   // Thông báo
+	DocTypeKhac DocType = "khac" // Khác
+)
+
+// LegalDocTypes lists all 15 canonical LegalDocType codes.
+var LegalDocTypes = []DocType{
+	DocTypeHP,
+	DocTypeBL,
+	DocTypeLuat,
+	DocTypeNQ,
+	DocTypePL,
+	DocTypeL,
+	DocTypeND,
+	DocTypeQD,
+	DocTypeTT,
+	DocTypeTTLT,
+	DocTypeCT,
+	DocTypeVBHN,
+	DocTypeCV,
+	DocTypeTB,
+	DocTypeKhac,
+}
+
+// CatalogDocTypeInput represents any of the 15 canonical DocType codes or 13 snake_case Vietnamese aliases.
+type CatalogDocTypeInput string
+
+const (
+	CatalogDocTypeHP              CatalogDocTypeInput = "hp"
+	CatalogDocTypeBL              CatalogDocTypeInput = "bl"
+	CatalogDocTypeLuat            CatalogDocTypeInput = "luat"
+	CatalogDocTypeNQ              CatalogDocTypeInput = "nq"
+	CatalogDocTypePL              CatalogDocTypeInput = "pl"
+	CatalogDocTypeL               CatalogDocTypeInput = "l"
+	CatalogDocTypeND              CatalogDocTypeInput = "nd"
+	CatalogDocTypeQD              CatalogDocTypeInput = "qd"
+	CatalogDocTypeTT              CatalogDocTypeInput = "tt"
+	CatalogDocTypeTTLT            CatalogDocTypeInput = "ttlt"
+	CatalogDocTypeCT              CatalogDocTypeInput = "ct"
+	CatalogDocTypeVBHN            CatalogDocTypeInput = "vbhn"
+	CatalogDocTypeCV              CatalogDocTypeInput = "cv"
+	CatalogDocTypeTB              CatalogDocTypeInput = "tb"
+	CatalogDocTypeKhac            CatalogDocTypeInput = "khac"
+	CatalogDocTypeHienPhap        CatalogDocTypeInput = "hien_phap"
+	CatalogDocTypeBoLuat          CatalogDocTypeInput = "bo_luat"
+	CatalogDocTypeNghiQuyet       CatalogDocTypeInput = "nghi_quyet"
+	CatalogDocTypePhapLenh        CatalogDocTypeInput = "phap_lenh"
+	CatalogDocTypeLenh            CatalogDocTypeInput = "lenh"
+	CatalogDocTypeNghiDinh        CatalogDocTypeInput = "nghi_dinh"
+	CatalogDocTypeQuyetDinh       CatalogDocTypeInput = "quyet_dinh"
+	CatalogDocTypeThongTu         CatalogDocTypeInput = "thong_tu"
+	CatalogDocTypeThongTuLienTich CatalogDocTypeInput = "thong_tu_lien_tich"
+	CatalogDocTypeChiThi          CatalogDocTypeInput = "chi_thi"
+	CatalogDocTypeVanBanHopNhat   CatalogDocTypeInput = "van_ban_hop_nhat"
+	CatalogDocTypeCongVan         CatalogDocTypeInput = "cong_van"
+	CatalogDocTypeThongBao        CatalogDocTypeInput = "thong_bao"
+)
+
+// CatalogDocTypeInputValues lists all 28 accepted document type filter values.
+var CatalogDocTypeInputValues = []CatalogDocTypeInput{
+	CatalogDocTypeHP,
+	CatalogDocTypeBL,
+	CatalogDocTypeLuat,
+	CatalogDocTypeNQ,
+	CatalogDocTypePL,
+	CatalogDocTypeL,
+	CatalogDocTypeND,
+	CatalogDocTypeQD,
+	CatalogDocTypeTT,
+	CatalogDocTypeTTLT,
+	CatalogDocTypeCT,
+	CatalogDocTypeVBHN,
+	CatalogDocTypeCV,
+	CatalogDocTypeTB,
+	CatalogDocTypeKhac,
+	CatalogDocTypeHienPhap,
+	CatalogDocTypeBoLuat,
+	CatalogDocTypeNghiQuyet,
+	CatalogDocTypePhapLenh,
+	CatalogDocTypeLenh,
+	CatalogDocTypeNghiDinh,
+	CatalogDocTypeQuyetDinh,
+	CatalogDocTypeThongTu,
+	CatalogDocTypeThongTuLienTich,
+	CatalogDocTypeChiThi,
+	CatalogDocTypeVanBanHopNhat,
+	CatalogDocTypeCongVan,
+	CatalogDocTypeThongBao,
+}
+
+// QualityTier represents the data quality medallion tier.
+type QualityTier string
+
+const (
+	QualityTierBronze QualityTier = "bronze"
+	QualityTierSilver QualityTier = "silver"
+	QualityTierGold   QualityTier = "gold"
+)
+
+// JurisdictionScope represents query-level territorial jurisdiction filtering.
+type JurisdictionScope string
+
+const (
+	JurisdictionScopeCentral    JurisdictionScope = "central"
+	JurisdictionScopeProvincial JurisdictionScope = "provincial"
+	JurisdictionScopeAll        JurisdictionScope = "all"
+)
+
+// DocumentJurisdictionScope represents document-level territorial jurisdiction scope.
+type DocumentJurisdictionScope string
+
+const (
+	DocumentJurisdictionScopeCentral    DocumentJurisdictionScope = "central"
+	DocumentJurisdictionScopeProvincial DocumentJurisdictionScope = "provincial"
+)
+
+// VietnamProvinceCode is a canonical lowercase Vietnamese province or municipality slug.
+type VietnamProvinceCode string
+
+// VietnamProvinceCodes lists all 64 canonical Vietnamese province/municipality slugs
+// (63 current provinces/municipalities plus historical "ha-tay") in exact schema order.
+var VietnamProvinceCodes = []VietnamProvinceCode{
+	"ha-noi",
+	"ho-chi-minh",
+	"hai-phong",
+	"da-nang",
+	"can-tho",
+	"thua-thien-hue",
+	"an-giang",
+	"ba-ria-vung-tau",
+	"bac-giang",
+	"bac-kan",
+	"bac-lieu",
+	"bac-ninh",
+	"ben-tre",
+	"binh-dinh",
+	"binh-duong",
+	"binh-phuoc",
+	"binh-thuan",
+	"ca-mau",
+	"cao-bang",
+	"dak-lak",
+	"dak-nong",
+	"dien-bien",
+	"dong-nai",
+	"dong-thap",
+	"gia-lai",
+	"ha-giang",
+	"ha-nam",
+	"ha-tinh",
+	"hai-duong",
+	"hau-giang",
+	"hoa-binh",
+	"hung-yen",
+	"khanh-hoa",
+	"kien-giang",
+	"kon-tum",
+	"lai-chau",
+	"lam-dong",
+	"lang-son",
+	"lao-cai",
+	"long-an",
+	"nam-dinh",
+	"nghe-an",
+	"ninh-binh",
+	"ninh-thuan",
+	"phu-tho",
+	"phu-yen",
+	"quang-binh",
+	"quang-nam",
+	"quang-ngai",
+	"quang-ninh",
+	"quang-tri",
+	"soc-trang",
+	"son-la",
+	"tay-ninh",
+	"thai-binh",
+	"thai-nguyen",
+	"thanh-hoa",
+	"tien-giang",
+	"tra-vinh",
+	"tuyen-quang",
+	"vinh-long",
+	"vinh-phuc",
+	"yen-bai",
+	"ha-tay",
+}
+
+// AnswerMode represents the agent safety mode returned in an EvidencePack.
+type AnswerMode string
+
+const (
+	AnswerModeKnowledge AnswerMode = "knowledge"
+	AnswerModeExecution AnswerMode = "execution"
+)
+
+// ConfidenceLevel represents grounded evidence confidence.
+type ConfidenceLevel string
+
+const (
+	ConfidenceHigh                 ConfidenceLevel = "high"
+	ConfidenceMedium               ConfidenceLevel = "medium"
+	ConfidenceInsufficientEvidence ConfidenceLevel = "insufficient_evidence"
+)
+
+// EffectivenessStatus represents point-in-time legal validity status.
+type EffectivenessStatus string
+
+const (
+	EffectivenessStatusEffective       EffectivenessStatus = "effective"
+	EffectivenessStatusAmended         EffectivenessStatus = "amended"
+	EffectivenessStatusExpired         EffectivenessStatus = "expired"
+	EffectivenessStatusNotYetEffective EffectivenessStatus = "not_yet_effective"
+)
+
+// EffectivenessStatuses lists all canonical EffectivenessStatus values.
+var EffectivenessStatuses = []EffectivenessStatus{
+	EffectivenessStatusEffective,
+	EffectivenessStatusAmended,
+	EffectivenessStatusExpired,
+	EffectivenessStatusNotYetEffective,
+}
+
+// SearchInScope controls which target fields are searched in SearchLaws.
+type SearchInScope string
+
+const (
+	SearchInScopeAll     SearchInScope = "all"
+	SearchInScopeNumber  SearchInScope = "number"
+	SearchInScopeTitle   SearchInScope = "title"
+	SearchInScopeContent SearchInScope = "content"
+)
+
+// SearchInScopes lists all canonical SearchInScope values.
+var SearchInScopes = []SearchInScope{
+	SearchInScopeAll,
+	SearchInScopeNumber,
+	SearchInScopeTitle,
+	SearchInScopeContent,
+}
+
+// NodeType identifies the structural unit of a Canonical Legal URI.
+type NodeType string
+
+const (
+	NodeTypeDocument NodeType = "document"
+	NodeTypeChapter  NodeType = "chapter"
+	NodeTypeSection  NodeType = "section"
+	NodeTypeArticle  NodeType = "article"
+	NodeTypeClause   NodeType = "clause"
+	NodeTypePoint    NodeType = "point"
+	NodeTypeAppendix NodeType = "appendix"
+)
+
+// CoreRelationType represents directed temporal legal relationship types used for graph queries.
+type CoreRelationType string
+
+const (
+	CoreRelationAmends           CoreRelationType = "amends"
+	CoreRelationReplaces         CoreRelationType = "replaces"
+	CoreRelationRepeals          CoreRelationType = "repeals"
+	CoreRelationPartiallyRepeals CoreRelationType = "partially_repeals"
+	CoreRelationGuides           CoreRelationType = "guides"
+	CoreRelationImplements       CoreRelationType = "implements"
+	CoreRelationCites            CoreRelationType = "cites"
+	CoreRelationExceptionTo      CoreRelationType = "exception_to"
+	CoreRelationSuspends         CoreRelationType = "suspends"
+)
+
+// RelationType represents bidirectional temporal legal relationship types returned in evidence.
+type RelationType string
+
+const (
+	RelationAmends              RelationType = "amends"
+	RelationAmendedBy           RelationType = "amended_by"
+	RelationReplaces            RelationType = "replaces"
+	RelationReplacedBy          RelationType = "replaced_by"
+	RelationRepeals             RelationType = "repeals"
+	RelationRepealedBy          RelationType = "repealed_by"
+	RelationPartiallyRepeals    RelationType = "partially_repeals"
+	RelationPartiallyRepealedBy RelationType = "partially_repealed_by"
+	RelationGuides              RelationType = "guides"
+	RelationGuidedBy            RelationType = "guided_by"
+	RelationImplements          RelationType = "implements"
+	RelationImplementedBy       RelationType = "implemented_by"
+	RelationCites               RelationType = "cites"
+	RelationExceptionTo         RelationType = "exception_to"
+	RelationSuspends            RelationType = "suspends"
+	RelationSuspendedBy         RelationType = "suspended_by"
+)
+
+// ImpactLevel classifies the significance of a legal change.
+type ImpactLevel string
+
+const (
+	ImpactLevelLow      ImpactLevel = "low"
+	ImpactLevelMedium   ImpactLevel = "medium"
+	ImpactLevelHigh     ImpactLevel = "high"
+	ImpactLevelCritical ImpactLevel = "critical"
+)
+
+// WikiVerificationStatus indicates Legal Wiki synthesis verification state.
+type WikiVerificationStatus string
+
+const (
+	WikiStatusAutoGenerated WikiVerificationStatus = "auto_generated"
+	WikiStatusStale         WikiVerificationStatus = "stale"
+	WikiStatusVerified      WikiVerificationStatus = "verified"
+)
+
+// LawErrorCode enumerates all 13 canonical DOS Legal API error codes.
+type LawErrorCode string
+
+const (
+	ErrCodeInvalidURI              LawErrorCode = "INVALID_URI"
+	ErrCodeInvalidDateRange        LawErrorCode = "INVALID_DATE_RANGE"
+	ErrCodeNotFound                LawErrorCode = "NOT_FOUND"
+	ErrCodeInsufficientEvidence    LawErrorCode = "INSUFFICIENT_EVIDENCE"
+	ErrCodeExecutionGateBlocked    LawErrorCode = "EXECUTION_GATE_BLOCKED"
+	ErrCodeAIDisabled              LawErrorCode = "AI_DISABLED"
+	ErrCodeUnauthorized            LawErrorCode = "UNAUTHORIZED"
+	ErrCodeForbiddenReviewerRole   LawErrorCode = "FORBIDDEN_REVIEWER_ROLE"
+	ErrCodeSSRFBlocked             LawErrorCode = "SSRF_BLOCKED"
+	ErrCodeWebhookReplayExpired    LawErrorCode = "WEBHOOK_REPLAY_EXPIRED"
+	ErrCodeWebhookSignatureInvalid LawErrorCode = "WEBHOOK_SIGNATURE_INVALID"
+	ErrCodeRateLimited             LawErrorCode = "RATE_LIMITED"
+	ErrCodeInternalError           LawErrorCode = "INTERNAL_ERROR"
+)
+
+// LawErrorCodes lists all 13 canonical LawErrorCode constants.
+var LawErrorCodes = []LawErrorCode{
+	ErrCodeInvalidURI,
+	ErrCodeInvalidDateRange,
+	ErrCodeNotFound,
+	ErrCodeInsufficientEvidence,
+	ErrCodeExecutionGateBlocked,
+	ErrCodeAIDisabled,
+	ErrCodeUnauthorized,
+	ErrCodeForbiddenReviewerRole,
+	ErrCodeSSRFBlocked,
+	ErrCodeWebhookReplayExpired,
+	ErrCodeWebhookSignatureInvalid,
+	ErrCodeRateLimited,
+	ErrCodeInternalError,
+}
+
+// GatewayErrorType represents commercial gateway error categories.
+type GatewayErrorType string
+
+const (
+	GatewayErrorInvalidRequest    GatewayErrorType = "invalid_request_error"
+	GatewayErrorPermission        GatewayErrorType = "permission_error"
+	GatewayErrorInsufficientQuota GatewayErrorType = "insufficient_quota"
+	GatewayErrorRateLimit         GatewayErrorType = "rate_limit_error"
+	GatewayErrorServer            GatewayErrorType = "server_error"
+)
+
+// LegalLocale represents the localization preference for GetLawAsOf.
+type LegalLocale string
+
+const (
+	LegalLocaleVI LegalLocale = "vi"
+	LegalLocaleEN LegalLocale = "en"
+)
+
+// BrowseCatalogSort specifies the sort order for BrowseCatalog.
+type BrowseCatalogSort string
+
+const (
+	BrowseCatalogSortIssuedDesc    BrowseCatalogSort = "issued_desc"
+	BrowseCatalogSortEffectiveDesc BrowseCatalogSort = "effective_desc"
+	BrowseCatalogSortDocNumberAsc  BrowseCatalogSort = "doc_number_asc"
+)
+
+// CitationVerdict represents the outcome of VerifyCitation.
+type CitationVerdict string
+
+const (
+	CitationVerdictSupported          CitationVerdict = "supported"
+	CitationVerdictPartiallySupported CitationVerdict = "partially_supported"
+	CitationVerdictContradicted       CitationVerdict = "contradicted"
+	CitationVerdictNotFound           CitationVerdict = "not_found"
+	CitationVerdictExpired            CitationVerdict = "expired"
+)
+
+// EntityType represents the business/legal entity classification for compliance checks.
+type EntityType string
+
+const (
+	EntityTypeSME        EntityType = "sme"
+	EntityTypeHKD        EntityType = "hkd"
+	EntityTypeLLC        EntityType = "llc"
+	EntityTypeJSC        EntityType = "jsc"
+	EntityTypeFDI        EntityType = "fdi"
+	EntityTypeIndividual EntityType = "individual"
+	EntityTypeOther      EntityType = "other"
+)
+
+// TaxMethod represents tax calculation method in EntityProfile.
+type TaxMethod string
+
+const (
+	TaxMethodDeduction   TaxMethod = "deduction"
+	TaxMethodDirect      TaxMethod = "direct"
+	TaxMethodPresumptive TaxMethod = "presumptive"
+)
+
+// FeedbackCategory classifies practitioner legal feedback submissions.
+type FeedbackCategory string
+
+const (
+	FeedbackCategoryTextError           FeedbackCategory = "text_error"
+	FeedbackCategoryEffectivenessStatus FeedbackCategory = "effectiveness_status"
+	FeedbackCategoryMissingDocument     FeedbackCategory = "missing_document"
+	FeedbackCategoryLegalQACase         FeedbackCategory = "legal_qa_case"
+)
+
+// PractitionerRole identifies the role of a feedback submitter.
+type PractitionerRole string
+
+const (
+	PractitionerAccountant    PractitionerRole = "accountant"
+	PractitionerLawyer        PractitionerRole = "lawyer"
+	PractitionerHRSpecialist  PractitionerRole = "hr_specialist"
+	PractitionerBusinessOwner PractitionerRole = "business_owner"
+	PractitionerResearcher    PractitionerRole = "researcher"
+	PractitionerOther         PractitionerRole = "other"
+)
+
+// AnnotationKind classifies tenant annotations.
+type AnnotationKind string
+
+const (
+	AnnotationKindBookmark  AnnotationKind = "bookmark"
+	AnnotationKindNote      AnnotationKind = "note"
+	AnnotationKindWatchlist AnnotationKind = "watchlist"
+)
+
+// ConsolidationType indicates how a point-in-time consolidated text was produced.
+type ConsolidationType string
+
+const (
+	ConsolidationSynthesized          ConsolidationType = "synthesized"
+	ConsolidationOfficialConsolidated ConsolidationType = "official_consolidated"
+)
+
+// DiffOp identifies the operation in a clause-level version diff hunk.
+type DiffOp string
+
+const (
+	DiffOpEqual   DiffOp = "equal"
+	DiffOpInsert  DiffOp = "insert"
+	DiffOpDelete  DiffOp = "delete"
+	DiffOpReplace DiffOp = "replace"
+)
+
+// RecentChangeType classifies an entry in the recent legal changes feed.
+type RecentChangeType string
+
+const (
+	RecentChangePublished         RecentChangeType = "published"
+	RecentChangeAmended           RecentChangeType = "amended"
+	RecentChangeRepealed          RecentChangeType = "repealed"
+	RecentChangeUpcomingEffective RecentChangeType = "upcoming_effective"
+)
+
+// WebhookEventType enumerates all 5 Legal Watch webhook event types.
+type WebhookEventType string
+
+const (
+	WebhookEventDocumentPublished  WebhookEventType = "legal.document.published"
+	WebhookEventDocumentAmended    WebhookEventType = "legal.document.amended"
+	WebhookEventDocumentRepealed   WebhookEventType = "legal.document.repealed"
+	WebhookEventWikiStale          WebhookEventType = "legal.wiki.stale"
+	WebhookEventObligationImpacted WebhookEventType = "legal.obligation.impacted"
+)
+
+// APIError represents an HTTP error returned by the DOS Legal REST API or Gateway.
+type APIError struct {
+	StatusCode int
+	Code       LawErrorCode
+	Type       string
+	Message    string
+	RequestID  string
+	RetryAfter time.Duration
+	RawBody    []byte
+}
+
+// DosLawAPIError is an alias for APIError.
+type DosLawAPIError = APIError
+
+func (e *APIError) Error() string {
+	if e.Code != "" && e.RequestID != "" {
+		return fmt.Sprintf("doslaw: HTTP %d (%s, request_id=%s): %s", e.StatusCode, e.Code, e.RequestID, e.Message)
+	}
+	if e.Code != "" {
+		return fmt.Sprintf("doslaw: HTTP %d (%s): %s", e.StatusCode, e.Code, e.Message)
+	}
+	return fmt.Sprintf("doslaw: HTTP %d: %s", e.StatusCode, e.Message)
+}
+
+type apiErrorEnvelope struct {
+	Error *struct {
+		Type      string       `json:"type"`
+		Code      LawErrorCode `json:"code"`
+		Message   string       `json:"message"`
+		RequestID string       `json:"request_id"`
+	} `json:"error"`
+}
+
+// RelatedModification describes an active or historical temporal link on an EvidenceItem.
+type RelatedModification struct {
+	RelationType  RelationType `json:"relation_type"`
+	TargetDoc     string       `json:"target_doc"`
+	TargetURI     string       `json:"target_uri,omitempty"`
+	EffectiveFrom string       `json:"effective_from"`
+}
+
+// ExcerptHighlight marks a matched character span [Start, End) within an EvidenceItem excerpt.
+type ExcerptHighlight struct {
+	Start int `json:"start"`
+	End   int `json:"end"`
+}
+
+// EvidenceItem represents a single grounded legal provision citation.
+type EvidenceItem struct {
+	NodeURI              string                    `json:"node_uri"`
+	VersionID            string                    `json:"version_id"`
+	DocNumber            string                    `json:"doc_number"`
+	QualityTier          QualityTier               `json:"quality_tier"`
+	EffectivenessAtDate  EffectivenessStatus       `json:"effectiveness_at_date"`
+	ValidRange           []*string                 `json:"valid_range"`
+	Excerpt              string                    `json:"excerpt"`
+	OfficialURL          string                    `json:"official_url"`
+	RelatedModifications []RelatedModification     `json:"related_modifications"`
+	Title                string                    `json:"title,omitempty"`
+	DocType              string                    `json:"doc_type,omitempty"`
+	DocTypeLabel         string                    `json:"doc_type_label,omitempty"`
+	Issuer               string                    `json:"issuer,omitempty"`
+	IssuedDate           *string                   `json:"issued_date,omitempty"`
+	EffectiveDate        *string                   `json:"effective_date,omitempty"`
+	Domains              []string                  `json:"domains,omitempty"`
+	Breadcrumb           string                    `json:"breadcrumb,omitempty"`
+	Highlights           []ExcerptHighlight        `json:"highlights,omitempty"`
+	JurisdictionScope    DocumentJurisdictionScope `json:"jurisdiction_scope,omitempty"`
+	ProvinceCode         *VietnamProvinceCode      `json:"province_code,omitempty"`
+	ProvinceName         *string                   `json:"province_name,omitempty"`
+}
+
+// WikiContextItem represents a grounded Legal Wiki summary attached to an EvidencePack.
+type WikiContextItem struct {
+	PageID             string                 `json:"page_id"`
+	Slug               string                 `json:"slug"`
+	Title              string                 `json:"title"`
+	AsOfDate           string                 `json:"as_of_date"`
+	VerificationStatus WikiVerificationStatus `json:"verification_status"`
+	SummaryExcerpt     string                 `json:"summary_excerpt"`
+	SourceVersionIDs   []string               `json:"source_version_ids"`
+}
+
+// EvidencePack is the canonical structured response for grounded legal queries.
+type EvidencePack struct {
+	QueryAsOfDate string            `json:"query_as_of_date"`
+	AnswerMode    AnswerMode        `json:"answer_mode"`
+	Confidence    ConfidenceLevel   `json:"confidence"`
+	Evidence      []EvidenceItem    `json:"evidence"`
+	WikiContext   []WikiContextItem `json:"wiki_context"`
+	Warnings      []string          `json:"warnings"`
+}
+
+// EntityProfile describes an organization or individual for compliance lookup.
+type EntityProfile struct {
+	EntityType       EntityType `json:"entity_type"`
+	IndustryCode     string     `json:"industry_code,omitempty"`
+	AnnualRevenueVND *float64   `json:"annual_revenue_vnd,omitempty"`
+	EmployeeCount    *int       `json:"employee_count,omitempty"`
+	RegionCode       string     `json:"region_code,omitempty"`
+	TaxMethod        TaxMethod  `json:"tax_method,omitempty"`
+}
+
+// SearchLawsRequest specifies parameters for POST /search.
+type SearchLawsRequest struct {
+	Query    string              `json:"query"`
+	Domains  []string            `json:"domains,omitempty"`
+	AsOfDate string              `json:"as_of_date,omitempty"`
+	MinTier  QualityTier         `json:"min_tier,omitempty"`
+	Limit    int                 `json:"limit,omitempty"`
+	Scope    JurisdictionScope   `json:"scope,omitempty"`
+	Province string              `json:"province,omitempty"`
+	DocType  CatalogDocTypeInput `json:"doc_type,omitempty"`
+	Status   EffectivenessStatus `json:"status,omitempty"`
+	Issuer   string              `json:"issuer,omitempty"`
+	Year     int                 `json:"year,omitempty"`
+	SearchIn SearchInScope       `json:"search_in,omitempty"`
+}
+
+// GetArticleRequest specifies parameters for GET /article.
+type GetArticleRequest struct {
+	NodeURI  string `json:"node_uri"`
+	AsOfDate string `json:"as_of_date,omitempty"`
+}
+
+// Breadcrumb represents an ancestor node in the legal document hierarchy.
+type Breadcrumb struct {
+	NodeURI string  `json:"node_uri"`
+	Heading *string `json:"heading"`
+}
+
+// GetArticleResponse is the response from GET /article.
+type GetArticleResponse struct {
+	Breadcrumbs  []Breadcrumb `json:"breadcrumbs"`
+	EvidencePack EvidencePack `json:"evidence_pack"`
+}
+
+// GetLawAsOfRequest specifies parameters for GET /as-of.
+type GetLawAsOfRequest struct {
+	DocURI   string      `json:"doc_uri"`
+	AsOfDate string      `json:"as_of_date"`
+	Locale   LegalLocale `json:"locale,omitempty"`
+}
+
+// LawAsOfResponse is the response from GET /as-of.
+type LawAsOfResponse struct {
+	DocURI                   string            `json:"doc_uri"`
+	AsOfDate                 string            `json:"as_of_date"`
+	ConsolidationType        ConsolidationType `json:"consolidation_type"`
+	OfficialSourceDisclaimer string            `json:"official_source_disclaimer"`
+	EvidencePack             EvidencePack      `json:"evidence_pack"`
+}
+
+// GetLawAsOfResponse is an alias for LawAsOfResponse.
+type GetLawAsOfResponse = LawAsOfResponse
+
+// CheckEffectivenessRequest specifies parameters for POST /effectiveness.
+type CheckEffectivenessRequest struct {
+	DocURIOrNodeURI string `json:"doc_uri_or_node_uri"`
+	AsOfDate        string `json:"as_of_date"`
+}
+
+// ModifyingEdge describes a temporal graph edge modifying a provision's effectiveness.
+type ModifyingEdge struct {
+	EdgeID        string           `json:"edge_id"`
+	RelationType  CoreRelationType `json:"relation_type"`
+	SourceNodeURI string           `json:"source_node_uri"`
+	EffectiveFrom string           `json:"effective_from"`
+}
+
+// CheckEffectivenessResponse is the response from POST /effectiveness.
+type CheckEffectivenessResponse struct {
+	URI                 string              `json:"uri"`
+	AsOfDate            string              `json:"as_of_date"`
+	EffectivenessStatus EffectivenessStatus `json:"effectiveness_status"`
+	ValidRange          []*string           `json:"valid_range"`
+	ModifyingEdges      []ModifyingEdge     `json:"modifying_edges"`
+	Warnings            []string            `json:"warnings"`
+}
+
+// CompareVersionsRequest specifies parameters for POST /compare.
+type CompareVersionsRequest struct {
+	NodeURI string `json:"node_uri"`
+	DateA   string `json:"date_a"`
+	DateB   string `json:"date_b"`
+}
+
+// DiffHunk represents a single segment in a version comparison diff.
+type DiffHunk struct {
+	Op    DiffOp `json:"op"`
+	TextA string `json:"text_a,omitempty"`
+	TextB string `json:"text_b,omitempty"`
+}
+
+// CompareVersionsResponse is the response from POST /compare.
+type CompareVersionsResponse struct {
+	NodeURI    string     `json:"node_uri"`
+	DateA      string     `json:"date_a"`
+	DateB      string     `json:"date_b"`
+	VersionAID *string    `json:"version_a_id"`
+	VersionBID *string    `json:"version_b_id"`
+	Changed    bool       `json:"changed"`
+	DiffHunks  []DiffHunk `json:"diff_hunks"`
+}
+
+// GetRelatedLawsRequest specifies parameters for POST /related.
+type GetRelatedLawsRequest struct {
+	DocURI        string             `json:"doc_uri"`
+	RelationTypes []CoreRelationType `json:"relation_types,omitempty"`
+	Depth         int                `json:"depth,omitempty"`
+}
+
+// RelatedLawEdge represents a directed temporal relationship edge between legal nodes.
+type RelatedLawEdge struct {
+	EdgeID        string           `json:"edge_id"`
+	SourceNodeURI string           `json:"source_node_uri"`
+	TargetNodeURI string           `json:"target_node_uri"`
+	RelationType  CoreRelationType `json:"relation_type"`
+	ValidRange    []*string        `json:"valid_range"`
+	Confidence    float64          `json:"confidence"`
+}
+
+// GetRelatedLawsResponse is the response from POST /related.
+type GetRelatedLawsResponse struct {
+	RootDocURI string           `json:"root_doc_uri"`
+	Depth      int              `json:"depth"`
+	Edges      []RelatedLawEdge `json:"edges"`
+}
+
+// GetRecentChangesRequest specifies parameters for POST /recent-changes.
+type GetRecentChangesRequest struct {
+	SinceDate   string      `json:"since_date"`
+	Domains     []string    `json:"domains,omitempty"`
+	ImpactLevel ImpactLevel `json:"impact_level,omitempty"`
+}
+
+// RecentChange represents a newly published, amended, repealed, or upcoming change.
+type RecentChange struct {
+	DocURI        string           `json:"doc_uri"`
+	DocNumber     string           `json:"doc_number"`
+	Title         string           `json:"title"`
+	ChangeType    RecentChangeType `json:"change_type"`
+	EffectiveFrom string           `json:"effective_from"`
+	ImpactLevel   ImpactLevel      `json:"impact_level"`
+	Preliminary   bool             `json:"preliminary"`
+	Domains       []string         `json:"domains"`
+}
+
+// GetRecentChangesResponse is the response from POST /recent-changes.
+type GetRecentChangesResponse struct {
+	SinceDate string         `json:"since_date"`
+	Changes   []RecentChange `json:"changes"`
+}
+
+// BrowseCatalogRequest specifies query parameters for GET /catalog.
+type BrowseCatalogRequest struct {
+	Domain   string              `json:"domain,omitempty"`
+	DocType  CatalogDocTypeInput `json:"doc_type,omitempty"`
+	AsOfDate string              `json:"as_of_date,omitempty"`
+	Status   EffectivenessStatus `json:"status,omitempty"`
+	Issuer   string              `json:"issuer,omitempty"`
+	Year     int                 `json:"year,omitempty"`
+	Sort     BrowseCatalogSort   `json:"sort,omitempty"`
+	Page     int                 `json:"page,omitempty"`
+	Limit    int                 `json:"limit,omitempty"`
+	Scope    JurisdictionScope   `json:"scope,omitempty"`
+	Province string              `json:"province,omitempty"`
+}
+
+// BrowseCatalogInput is an alias for BrowseCatalogRequest.
+type BrowseCatalogInput = BrowseCatalogRequest
+
+// CatalogFacetBucket represents a single facet count entry in CatalogFacets.
+type CatalogFacetBucket struct {
+	Key   string `json:"key"`
+	Label string `json:"label"`
+	Count int    `json:"count"`
+}
+
+// CatalogPagination represents pagination metadata for BrowseCatalog.
+type CatalogPagination struct {
+	Page       int `json:"page"`
+	Limit      int `json:"limit"`
+	TotalItems int `json:"total_items"`
+	TotalPages int `json:"total_pages"`
+}
+
+// CatalogFacets holds aggregate facet counts returned by GET /catalog.
+type CatalogFacets struct {
+	TotalDocuments   int                  `json:"total_documents"`
+	CountsByDomain   []CatalogFacetBucket `json:"counts_by_domain"`
+	CountsByDocType  []CatalogFacetBucket `json:"counts_by_doc_type"`
+	CountsByScope    []CatalogFacetBucket `json:"counts_by_scope,omitempty"`
+	CountsByProvince []CatalogFacetBucket `json:"counts_by_province,omitempty"`
+}
+
+// CatalogItem represents a legal document summary entry in CatalogResponse.
+type CatalogItem struct {
+	DocURI              string                    `json:"doc_uri"`
+	DocNumber           string                    `json:"doc_number"`
+	Title               string                    `json:"title"`
+	DocType             DocType                   `json:"doc_type"`
+	DocTypeLabel        string                    `json:"doc_type_label"`
+	Issuer              string                    `json:"issuer"`
+	IssuedDate          *string                   `json:"issued_date"`
+	EffectiveDate       *string                   `json:"effective_date"`
+	Domains             []string                  `json:"domains"`
+	EffectivenessStatus EffectivenessStatus       `json:"effectiveness_status"`
+	OfficialURL         *string                   `json:"official_url"`
+	QualityTier         QualityTier               `json:"quality_tier"`
+	JurisdictionScope   DocumentJurisdictionScope `json:"jurisdiction_scope,omitempty"`
+	ProvinceCode        *VietnamProvinceCode      `json:"province_code,omitempty"`
+	ProvinceName        *string                   `json:"province_name,omitempty"`
+}
+
+// BrowseCatalogItem is an alias for CatalogItem.
+type BrowseCatalogItem = CatalogItem
+
+// CatalogResponse is the response from GET /catalog.
+type CatalogResponse struct {
+	Items      []CatalogItem     `json:"items"`
+	Pagination CatalogPagination `json:"pagination"`
+	Facets     CatalogFacets     `json:"facets"`
+	AsOfDate   string            `json:"as_of_date"`
+}
+
+// BrowseCatalogOutput and BrowseCatalogResponse are aliases for CatalogResponse.
+type BrowseCatalogOutput = CatalogResponse
+type BrowseCatalogResponse = CatalogResponse
+
+// GetWikiTopicRequest specifies parameters for POST /wiki/topics.
+type GetWikiTopicRequest struct {
+	SlugOrQuery  string `json:"slug_or_query"`
+	IncludeStale bool   `json:"include_stale,omitempty"`
+}
+
+// GetWikiTopicBySlugOptions specifies optional query parameters for GET /wiki/topics/{slug}.
+type GetWikiTopicBySlugOptions struct {
+	IncludeStale bool
+}
+
+// GetWikiTopicResponse is the response from POST /wiki/topics and GET /wiki/topics/{slug}.
+type GetWikiTopicResponse struct {
+	PageID             string                 `json:"page_id"`
+	Slug               string                 `json:"slug"`
+	Category           string                 `json:"category"`
+	Title              string                 `json:"title"`
+	SummaryMD          string                 `json:"summary_md"`
+	AsOfDate           string                 `json:"as_of_date"`
+	VerificationStatus WikiVerificationStatus `json:"verification_status"`
+	StalenessReason    *string                `json:"staleness_reason"`
+	SourceVersionIDs   []string               `json:"source_version_ids"`
+}
+
+// VerifyCitationRequest specifies parameters for POST /citations/verify.
+type VerifyCitationRequest struct {
+	ClaimText      string `json:"claim_text"`
+	CitedDocNumber string `json:"cited_doc_number"`
+	CitedArticle   string `json:"cited_article,omitempty"`
+	AsOfDate       string `json:"as_of_date,omitempty"`
+}
+
+// VerifyCitationResponse is the response from POST /citations/verify.
+type VerifyCitationResponse struct {
+	Verdict         CitationVerdict `json:"verdict"`
+	CitationExists  bool            `json:"citation_exists"`
+	EffectiveOnDate *bool           `json:"effective_on_date"`
+	EvidencePack    EvidencePack    `json:"evidence_pack"`
+}
+
+// CheckObligationsRequest specifies parameters for POST /compliance/obligations.
+// Supply either an inline EntityProfile or a saved tenant EntityProfileID (UUID).
+type CheckObligationsRequest struct {
+	EntityProfile   *EntityProfile `json:"entity_profile,omitempty"`
+	EntityProfileID string         `json:"entity_profile_id,omitempty"`
+	PeriodYM        string         `json:"period_ym"`
+}
+
+// ComplianceObligation represents a human-approved deterministic statutory obligation.
+type ComplianceObligation struct {
+	RuleID           string         `json:"rule_id"`
+	RuleCode         string         `json:"rule_code"`
+	Domain           string         `json:"domain"`
+	Title            string         `json:"title"`
+	DueDate          *string        `json:"due_date"`
+	Status           string         `json:"status"`
+	SourceVersionIDs []string       `json:"source_version_ids"`
+	DetailsJSONB     map[string]any `json:"details_jsonb"`
+}
+
+// CheckObligationsResponse is the response from POST /compliance/obligations.
+type CheckObligationsResponse struct {
+	PeriodYM    string                 `json:"period_ym"`
+	Obligations []ComplianceObligation `json:"obligations"`
+	Warnings    []string               `json:"warnings"`
+}
+
+// SubscribeChangesRequest specifies parameters for POST /watch/subscriptions.
+// Note: tenant_org_id is bound exclusively server-side from the verified gateway
+// claim and is intentionally absent from this struct.
+type SubscribeChangesRequest struct {
+	Domains         []string `json:"domains"`
+	DocURIs         []string `json:"doc_uris,omitempty"`
+	EntityProfileID string   `json:"entity_profile_id,omitempty"`
+	WebhookURL      string   `json:"webhook_url"`
+}
+
+// SubscribeChangesResponse is the response from POST /watch/subscriptions.
+type SubscribeChangesResponse struct {
+	SubscriptionID    string   `json:"subscription_id"`
+	Domains           []string `json:"domains"`
+	DocURIs           []string `json:"doc_uris"`
+	EntityProfileID   *string  `json:"entity_profile_id"`
+	WebhookURLHost    string   `json:"webhook_url_host"`
+	SigningSecretOnce string   `json:"signing_secret_once"`
+	CreatedAt         string   `json:"created_at"`
+}
+
+// WatchSubscription represents an active Legal Watch webhook subscription summary.
+type WatchSubscription struct {
+	SubscriptionID  string   `json:"subscription_id"`
+	Domains         []string `json:"domains"`
+	DocURIs         []string `json:"doc_uris"`
+	EntityProfileID *string  `json:"entity_profile_id"`
+	WebhookURLHost  string   `json:"webhook_url_host"`
+	Active          *bool    `json:"active,omitempty"`
+	CreatedAt       string   `json:"created_at"`
+}
+
+// WatchSubscriptionSummary is an alias for WatchSubscription.
+type WatchSubscriptionSummary = WatchSubscription
+
+// ListWatchSubscriptionsResponse is the response from GET /watch/subscriptions.
+type ListWatchSubscriptionsResponse struct {
+	Subscriptions []WatchSubscription `json:"subscriptions"`
+}
+
+// DeleteWatchSubscriptionResponse is the response from DELETE /watch/subscriptions/{id}.
+type DeleteWatchSubscriptionResponse struct {
+	Deleted bool `json:"deleted"`
+}
+
+// SubmitFeedbackRequest specifies parameters for POST /feedback.
+type SubmitFeedbackRequest struct {
+	Category             FeedbackCategory `json:"category"`
+	Summary              string           `json:"summary"`
+	NodeURI              string           `json:"node_uri,omitempty"`
+	DocNumber            string           `json:"doc_number,omitempty"`
+	AsOfDate             string           `json:"as_of_date,omitempty"`
+	OfficialReferenceURL string           `json:"official_reference_url,omitempty"`
+	PractitionerRole     PractitionerRole `json:"practitioner_role,omitempty"`
+}
+
+// FeedbackSubmissionParams is an alias for SubmitFeedbackRequest.
+type FeedbackSubmissionParams = SubmitFeedbackRequest
+
+// FeedbackSubmissionReceipt is the response from POST /feedback.
+type FeedbackSubmissionReceipt struct {
+	TicketID        string           `json:"ticketId"`
+	Status          string           `json:"status"`
+	SubmittedAt     string           `json:"submittedAt"`
+	Category        FeedbackCategory `json:"category"`
+	SanitizedTarget string           `json:"sanitizedTarget"`
+	PreviewMode     bool             `json:"previewMode"`
+}
+
+// CreateAnnotationRequest specifies parameters for POST /annotations.
+type CreateAnnotationRequest struct {
+	Kind     AnnotationKind `json:"kind"`
+	NodeURI  string         `json:"node_uri"`
+	Title    string         `json:"title"`
+	NoteBody string         `json:"note_body,omitempty"`
+}
+
+// TenantAnnotation represents a tenant-isolated bookmark, note, or watchlist entry.
+type TenantAnnotation struct {
+	ID        string         `json:"id"`
+	Kind      AnnotationKind `json:"kind"`
+	NodeURI   string         `json:"nodeUri"`
+	Title     string         `json:"title"`
+	NoteBody  string         `json:"noteBody,omitempty"`
+	UpdatedAt string         `json:"updatedAt"`
+}
+
+// DeleteAnnotationResponse is the response from DELETE /annotations/{id}.
+type DeleteAnnotationResponse struct {
+	Deleted bool `json:"deleted"`
+}
+
+// WebhookEvent represents a flat discriminated Legal Watch webhook event payload.
+type WebhookEvent struct {
+	EventType              WebhookEventType `json:"event_type"`
+	DeliveryID             string           `json:"delivery_id"`
+	OccurredAt             string           `json:"occurred_at"`
+	DocURI                 string           `json:"doc_uri,omitempty"`
+	DocNumber              string           `json:"doc_number,omitempty"`
+	Domains                []string         `json:"domains,omitempty"`
+	EffectiveFrom          string           `json:"effective_from,omitempty"`
+	AffectedEntityProfiles []string         `json:"affected_entity_profiles,omitempty"`
+	GoldVerified           *bool            `json:"gold_verified,omitempty"`
+	Preliminary            *bool            `json:"preliminary,omitempty"`
+	Summary                string           `json:"summary,omitempty"`
+}
