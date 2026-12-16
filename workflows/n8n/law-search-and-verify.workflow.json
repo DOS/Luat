@@ -1,0 +1,285 @@
+{
+  "name": "DOS Law — Vietnamese Legal Search & Citation Verify",
+  "nodes": [
+    {
+      "parameters": {},
+      "id": "10000000-0000-4000-8000-000000000001",
+      "name": "Manual Trigger",
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [
+        200,
+        240
+      ]
+    },
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "dos-law-search",
+        "responseMode": "lastNode",
+        "options": {}
+      },
+      "id": "10000000-0000-4000-8000-000000000002",
+      "name": "Webhook Trigger",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        200,
+        440
+      ],
+      "webhookId": "dos-law-search-and-verify"
+    },
+    {
+      "parameters": {
+        "jsCode": "const raw = $input.first()?.json ?? {};\nconst payload = raw.body && typeof raw.body === 'object' ? raw.body : raw;\n\nconst query = typeof payload.query === 'string' && payload.query.trim()\n  ? payload.query.trim()\n  : 'hóa đơn điện tử khởi tạo từ máy tính tiền';\n\nlet domains = [];\nif (Array.isArray(payload.domains)) {\n  domains = payload.domains.map((d) => String(d).trim()).filter(Boolean).slice(0, 20);\n} else if (typeof payload.domains === 'string' && payload.domains.trim()) {\n  domains = payload.domains.split(',').map((d) => d.trim()).filter(Boolean).slice(0, 20);\n}\n\nconst todayIso = new Date().toISOString().slice(0, 10);\nconst asOfDate = typeof payload.as_of_date === 'string' && /^\\d{4}-\\d{2}-\\d{2}$/.test(payload.as_of_date.trim())\n  ? payload.as_of_date.trim()\n  : todayIso;\n\nconst parsedLimit = Number.parseInt(String(payload.limit ?? 5), 10);\nconst limit = Number.isFinite(parsedLimit) ? Math.min(Math.max(parsedLimit, 1), 50) : 5;\n\nconst allowedTiers = new Set(['bronze', 'silver', 'gold']);\nconst minTier = typeof payload.min_tier === 'string' && allowedTiers.has(payload.min_tier.trim())\n  ? payload.min_tier.trim()\n  : undefined;\n\nconst claimText = typeof payload.claim_text === 'string' && payload.claim_text.trim()\n  ? payload.claim_text.trim().slice(0, 4000)\n  : undefined;\n\nconst searchRequest = {\n  query,\n  as_of_date: asOfDate,\n  limit,\n  ...(domains.length > 0 ? { domains } : {}),\n  ...(minTier ? { min_tier: minTier } : {}),\n};\n\nreturn [{\n  json: {\n    query,\n    domains,\n    as_of_date: asOfDate,\n    limit,\n    ...(minTier ? { min_tier: minTier } : {}),\n    ...(claimText ? { claim_text: claimText } : {}),\n    search_request: searchRequest,\n  },\n}];"
+      },
+      "id": "10000000-0000-4000-8000-000000000003",
+      "name": "Normalize Input",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        460,
+        340
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.dos.ai/v1/law/search",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Accept",
+              "value": "application/json"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($json.search_request) }}",
+        "options": {
+          "timeout": 30000
+        }
+      },
+      "id": "10000000-0000-4000-8000-000000000004",
+      "name": "DOS Law Search (POST /search)",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        700,
+        340
+      ],
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "DOS_LAW_BEARER_AUTH",
+          "name": "DOS Law API Key (Bearer)"
+        }
+      },
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "jsCode": "const inputCtx = $('Normalize Input').first()?.json ?? {};\nconst response = $input.first()?.json ?? {};\n\nconst STATUS_LABELS_VI = {\n  effective: 'Còn hiệu lực',\n  amended: 'Sửa đổi một phần',\n  expired: 'Hết hiệu lực',\n  not_yet_effective: 'Chưa có hiệu lực',\n};\n\nfunction extractCitedArticle(nodeUri, breadcrumb) {\n  if (typeof nodeUri === 'string') {\n    const artMatch = nodeUri.match(/\\/art-([^/]+)/);\n    const clMatch = nodeUri.match(/\\/cl-([^/]+)/);\n    const ptMatch = nodeUri.match(/\\/pt-([^/]+)/);\n    if (artMatch) {\n      const parts = [];\n      if (ptMatch) parts.push(`Điểm ${ptMatch[1]}`);\n      if (clMatch) parts.push(`Khoản ${clMatch[1]}`);\n      parts.push(`Điều ${artMatch[1]}`);\n      return parts.join(' ').slice(0, 128);\n    }\n  }\n  if (typeof breadcrumb === 'string' && breadcrumb.trim()) {\n    return breadcrumb.trim().slice(0, 128);\n  }\n  return undefined;\n}\n\nif (response.error) {\n  return [{\n    json: {\n      has_error: true,\n      has_evidence: false,\n      error: response.error,\n      input: inputCtx,\n      formatted_citations: [],\n      warnings: [],\n    },\n  }];\n}\n\nconst evidence = Array.isArray(response.evidence) ? response.evidence : [];\nconst warnings = Array.isArray(response.warnings) ? response.warnings : [];\nconst wikiContext = Array.isArray(response.wiki_context) ? response.wiki_context : [];\n\nconst formattedCitations = evidence.map((item, idx) => ({\n  rank: idx + 1,\n  doc_number: item.doc_number,\n  title: item.title ?? null,\n  doc_type_label: item.doc_type_label ?? null,\n  node_uri: item.node_uri,\n  version_id: item.version_id,\n  quality_tier: item.quality_tier,\n  effectiveness_at_date: item.effectiveness_at_date,\n  effectiveness_label_vi: STATUS_LABELS_VI[item.effectiveness_at_date] ?? item.effectiveness_at_date,\n  valid_range: Array.isArray(item.valid_range) ? item.valid_range : [null, null],\n  breadcrumb: item.breadcrumb ?? null,\n  excerpt: typeof item.excerpt === 'string' ? item.excerpt.trim() : '',\n  official_url: item.official_url,\n  jurisdiction_scope: item.jurisdiction_scope ?? null,\n  province_name: item.province_name ?? null,\n}));\n\nconst topItem = formattedCitations[0];\nconst hasEvidence = Boolean(topItem && topItem.doc_number);\n\nlet verifyPayload = null;\nif (hasEvidence) {\n  const citedArticle = extractCitedArticle(topItem.node_uri, topItem.breadcrumb);\n  const claimSource = inputCtx.claim_text || topItem.excerpt || inputCtx.query;\n  verifyPayload = {\n    claim_text: String(claimSource).slice(0, 4000),\n    cited_doc_number: String(topItem.doc_number).slice(0, 128),\n    ...(citedArticle ? { cited_article: citedArticle } : {}),\n    as_of_date: response.query_as_of_date || inputCtx.as_of_date,\n  };\n}\n\nreturn [{\n  json: {\n    has_error: false,\n    has_evidence: hasEvidence,\n    query: inputCtx.query,\n    query_as_of_date: response.query_as_of_date || inputCtx.as_of_date,\n    answer_mode: response.answer_mode || 'knowledge',\n    confidence: response.confidence || 'insufficient_evidence',\n    formatted_citations: formattedCitations,\n    wiki_context: wikiContext,\n    warnings,\n    verify_payload: verifyPayload,\n  },\n}];"
+      },
+      "id": "10000000-0000-4000-8000-000000000005",
+      "name": "Format Citations & Prepare Verify",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        940,
+        340
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "cond-has-evidence",
+              "leftValue": "={{ $json.has_evidence && !$json.has_error }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "10000000-0000-4000-8000-000000000006",
+      "name": "Has Evidence to Verify?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [
+        1180,
+        340
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.dos.ai/v1/law/citations/verify",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Accept",
+              "value": "application/json"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($json.verify_payload) }}",
+        "options": {
+          "timeout": 30000
+        }
+      },
+      "id": "10000000-0000-4000-8000-000000000007",
+      "name": "Verify Top Citation (POST /citations/verify)",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1420,
+        240
+      ],
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "DOS_LAW_BEARER_AUTH",
+          "name": "DOS Law API Key (Bearer)"
+        }
+      },
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "jsCode": "const searchCtx = $('Format Citations & Prepare Verify').first()?.json ?? {};\nconst current = $input.first()?.json ?? {};\n\nconst VERDICT_LABELS_VI = {\n  supported: 'Hợp lệ — được căn cứ pháp lý hỗ trợ',\n  partially_supported: 'Hỗ trợ một phần — cần đối chiếu thêm',\n  contradicted: 'Mâu thuẫn với nội dung văn bản',\n  not_found: 'Không tìm thấy văn bản/điều khoản trích dẫn',\n  expired: 'Văn bản/điều khoản đã hết hiệu lực tại mốc ngày tra cứu',\n};\n\nif (searchCtx.has_error) {\n  const err = searchCtx.error || {};\n  return [{\n    json: {\n      status: 'error',\n      error_code: err.code || 'API_ERROR',\n      error_message: err.message || 'Không thể truy vấn https://api.dos.ai/v1/law/search',\n      request_id: err.request_id || null,\n      summary_vi: `⚠️ Lỗi truy vấn DOS Legal API (${err.code || 'API_ERROR'}): ${err.message || 'Kiểm tra API key và tham số.'}`,\n    },\n  }];\n}\n\nconst citations = Array.isArray(searchCtx.formatted_citations) ? searchCtx.formatted_citations : [];\nconst warnings = [...(Array.isArray(searchCtx.warnings) ? searchCtx.warnings : [])];\n\nlet verification = null;\nif (searchCtx.has_evidence && !current.error && typeof current.verdict === 'string') {\n  const verifyWarnings = Array.isArray(current.evidence_pack?.warnings) ? current.evidence_pack.warnings : [];\n  for (const w of verifyWarnings) {\n    if (!warnings.includes(w)) warnings.push(w);\n  }\n  verification = {\n    verdict: current.verdict,\n    verdict_label_vi: VERDICT_LABELS_VI[current.verdict] ?? current.verdict,\n    citation_exists: Boolean(current.citation_exists),\n    effective_on_date: current.effective_on_date ?? null,\n    cited_doc_number: searchCtx.verify_payload?.cited_doc_number ?? null,\n    cited_article: searchCtx.verify_payload?.cited_article ?? null,\n  };\n} else if (searchCtx.has_evidence && current.error) {\n  warnings.push(`Xác minh trích dẫn gặp lỗi: ${current.error.code || ''} ${current.error.message || ''}`.trim());\n}\n\nconst lines = [];\nlines.push(`### Kết quả tra cứu pháp luật (mốc ${searchCtx.query_as_of_date})`);\nlines.push(`- **Truy vấn:** ${searchCtx.query}`);\nlines.push(`- **Độ tin cậy:** \\`${searchCtx.confidence}\\` | **Chế độ:** \\`${searchCtx.answer_mode}\\``);\n\nif (verification) {\n  lines.push(`- **Xác minh trích dẫn hàng đầu (${verification.cited_doc_number}${verification.cited_article ? ' · ' + verification.cited_article : ''}):** ${verification.verdict_label_vi} (tồn tại: ${verification.citation_exists ? 'có' : 'không'}, còn hiệu lực: ${verification.effective_on_date === null ? 'chưa rõ' : verification.effective_on_date ? 'có' : 'không'})`);\n}\n\nif (citations.length === 0 || searchCtx.confidence === 'insufficient_evidence') {\n  lines.push('');\n  lines.push('⚠️ **Chưa đủ căn cứ pháp lý xác thực.** Vui lòng thu hẹp từ khóa hoặc kiểm tra lại số hiệu văn bản trên https://luat.app.');\n} else {\n  lines.push('');\n  lines.push('#### Căn cứ pháp lý trích xuất');\n  for (const c of citations) {\n    const rangeText = `${c.valid_range?.[0] ?? '...'} → ${c.valid_range?.[1] ?? 'hiện tại'}`;\n    lines.push(`${c.rank}. **${c.doc_number}**${c.breadcrumb ? ` (${c.breadcrumb})` : ''} — ${c.effectiveness_label_vi} (${rangeText})`);\n    lines.push(`   - URI: \\`${c.node_uri}\\` | Version: \\`${c.version_id}\\` | Tier: \\`${c.quality_tier}\\``);\n    lines.push(`   - Nguồn chính thức: ${c.official_url}`);\n    if (c.excerpt) {\n      const snippet = c.excerpt.length > 280 ? `${c.excerpt.slice(0, 277)}...` : c.excerpt;\n      lines.push(`   - Trích đoạn: \"${snippet}\"`);\n    }\n  }\n}\n\nif (citations.some((c) => c.quality_tier === 'silver')) {\n  warnings.push('Có nguồn ở mức silver: khuyến nghị đối chiếu bản gốc trên cổng thông tin nhà nước.');\n}\n\nif (warnings.length > 0) {\n  lines.push('');\n  lines.push(`**Lưu ý:** ${warnings.join(' | ')}`);\n}\n\nreturn [{\n  json: {\n    status: citations.length > 0 && searchCtx.confidence !== 'insufficient_evidence' ? 'ok' : 'insufficient_evidence',\n    query: searchCtx.query,\n    query_as_of_date: searchCtx.query_as_of_date,\n    answer_mode: searchCtx.answer_mode,\n    confidence: searchCtx.confidence,\n    verification,\n    citations,\n    warnings,\n    summary_vi: lines.join('\\n'),\n  },\n}];"
+      },
+      "id": "10000000-0000-4000-8000-000000000008",
+      "name": "Build Grounded Summary",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1680,
+        340
+      ]
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "Manual Trigger": {
+      "main": [
+        [
+          {
+            "node": "Normalize Input",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Webhook Trigger": {
+      "main": [
+        [
+          {
+            "node": "Normalize Input",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Normalize Input": {
+      "main": [
+        [
+          {
+            "node": "DOS Law Search (POST /search)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "DOS Law Search (POST /search)": {
+      "main": [
+        [
+          {
+            "node": "Format Citations & Prepare Verify",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Format Citations & Prepare Verify": {
+      "main": [
+        [
+          {
+            "node": "Has Evidence to Verify?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Has Evidence to Verify?": {
+      "main": [
+        [
+          {
+            "node": "Verify Top Citation (POST /citations/verify)",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Build Grounded Summary",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Verify Top Citation (POST /citations/verify)": {
+      "main": [
+        [
+          {
+            "node": "Build Grounded Summary",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "versionId": "20000000-0000-4000-8000-000000000001",
+  "meta": {
+    "templateCredsSetupCompleted": false
+  },
+  "tags": [
+    {
+      "name": "dos-law"
+    },
+    {
+      "name": "vietnam-law"
+    }
+  ]
+}

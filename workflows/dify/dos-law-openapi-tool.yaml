@@ -1,0 +1,563 @@
+openapi: 3.0.3
+info:
+  title: DOS Law Vietnamese Legal Intelligence (Dify Custom Tool)
+  version: 1.0.0
+  description: >-
+    Trimmed read-only OpenAPI 3.0.3 schema compatible with Dify Custom API Tool
+    import targeting https://api.dos.ai/v1/law (10 grounded Vietnamese legal
+    search, catalog browsing, bitemporal reconstruction, effectiveness check,
+    and citation verification operations).
+servers:
+  - url: https://api.dos.ai/v1/law
+    description: DOS Legal Core Unified API Gateway
+security:
+  - BearerAuth: []
+
+paths:
+  /search:
+    post:
+      operationId: searchLaws
+      summary: Hybrid bitemporal Vietnamese legal search
+      description: >-
+        Search Vietnamese legal documents and clauses using hybrid exact, full-text,
+        vector, and temporal graph reranking with optional point-in-time date,
+        domains, document type, effectiveness status, issuer, year, jurisdiction
+        scope, and province filters. Returns a grounded EvidencePack.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SearchLawsRequest"
+      responses:
+        "200":
+          description: Grounded EvidencePack with citations, version_id, and official URLs
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/JsonResult"
+
+  /article:
+    get:
+      operationId: getArticle
+      summary: Fetch exact clause or article by Canonical URI
+      description: >-
+        Retrieve exact Vietnamese statutory text, hierarchy breadcrumbs, and
+        active modifications for a canonical ELI/AKN node URI at an optional
+        point-in-time date.
+      parameters:
+        - name: node_uri
+          in: query
+          required: true
+          description: Canonical node URI (e.g., vn/nd/2020/123-nd-cp/art-10/cl-2)
+          schema:
+            type: string
+        - name: as_of_date
+          in: query
+          required: false
+          description: Point-in-time legal date (YYYY-MM-DD)
+          schema:
+            type: string
+            format: date
+      responses:
+        "200":
+          description: Article snapshot with hierarchy breadcrumbs and EvidencePack
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/JsonResult"
+
+  /as-of:
+    get:
+      operationId: getLawAsOf
+      summary: Reconstruct point-in-time consolidated document view
+      description: >-
+        Reconstruct a consolidated Vietnamese legal document view as it stood on a
+        specific as_of_date, labeled synthesized or official_consolidated.
+      parameters:
+        - name: doc_uri
+          in: query
+          required: true
+          description: Canonical document URI (e.g., vn/nd/2020/123-nd-cp)
+          schema:
+            type: string
+        - name: as_of_date
+          in: query
+          required: true
+          description: Point-in-time legal date (YYYY-MM-DD)
+          schema:
+            type: string
+            format: date
+        - name: locale
+          in: query
+          required: false
+          description: Optional localization preference for rendered metadata and disclaimers (vi or en)
+          schema:
+            type: string
+            enum:
+              - vi
+              - en
+      responses:
+        "200":
+          description: Point-in-time consolidated document view with official source disclaimer
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/JsonResult"
+
+  /effectiveness:
+    post:
+      operationId: checkEffectiveness
+      summary: Deterministic point-in-time legal effectiveness check
+      description: >-
+        Check whether a Vietnamese legal document or node URI is effective,
+        amended, expired, or not_yet_effective on a specific as_of_date.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CheckEffectivenessRequest"
+      responses:
+        "200":
+          description: Effectiveness status, valid_range, modifying edges, and warnings
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/JsonResult"
+
+  /compare:
+    post:
+      operationId: compareVersions
+      summary: Structured clause-level diff between two legal dates
+      description: >-
+        Compare two temporal snapshots of a canonical node URI between date_a and
+        date_b and return structured clause-level diff hunks.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CompareVersionsRequest"
+      responses:
+        "200":
+          description: Structured version diff hunks
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/JsonResult"
+
+  /related:
+    post:
+      operationId: getRelatedLaws
+      summary: Traverse amending, guiding, implementing, and repealing legal documents
+      description: >-
+        Traverse directed temporal knowledge graph edges (amends, replaces,
+        repeals, guides, implements, cites, suspends) from a canonical doc_uri.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/GetRelatedLawsRequest"
+      responses:
+        "200":
+          description: Directed temporal graph edges
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/JsonResult"
+
+  /recent-changes:
+    post:
+      operationId: getRecentChanges
+      summary: List newly published, amended, repealed, or upcoming legal provisions
+      description: >-
+        Retrieve newly published, amended, repealed, or upcoming Vietnamese legal
+        changes since a given ISO date, optionally filtered by domains or impact_level.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/GetRecentChangesRequest"
+      responses:
+        "200":
+          description: Recent legal change feed
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/JsonResult"
+
+  /catalog:
+    get:
+      operationId: browseCatalog
+      summary: Browse and filter Vietnamese legal documents catalog
+      description: >-
+        Paginated read-only catalog listing filtered by domain, doc_type,
+        as_of_date, effectiveness status, issuer, year, jurisdiction scope,
+        province (cannot combine scope=central with province), and sort order.
+      parameters:
+        - name: domain
+          in: query
+          required: false
+          description: Legal domain slug (e.g., tax, accounting, einvoice, labor, social_insurance, enterprise, contracts, data_privacy, banking, land, commerce, administrative)
+          schema:
+            type: string
+        - name: doc_type
+          in: query
+          required: false
+          description: Document type code or snake_case Vietnamese alias
+          schema:
+            $ref: "#/components/schemas/CatalogDocTypeInput"
+        - name: as_of_date
+          in: query
+          required: false
+          description: Point-in-time legal date (YYYY-MM-DD)
+          schema:
+            type: string
+            format: date
+        - name: status
+          in: query
+          required: false
+          description: Effectiveness status filter at as_of_date
+          schema:
+            $ref: "#/components/schemas/EffectivenessStatus"
+        - name: issuer
+          in: query
+          required: false
+          description: Issuing authority filter (e.g., Quốc hội, Chính phủ, Bộ Tài chính)
+          schema:
+            type: string
+        - name: year
+          in: query
+          required: false
+          description: Promulgation year filter (1945..2100)
+          schema:
+            type: integer
+            minimum: 1945
+            maximum: 2100
+        - name: scope
+          in: query
+          required: false
+          description: Jurisdiction scope filter (central, provincial, or all). Cannot combine scope=central with province.
+          schema:
+            $ref: "#/components/schemas/JurisdictionScope"
+        - name: province
+          in: query
+          required: false
+          description: Province/municipality slug (e.g., ha-noi, ho-chi-minh) or Vietnamese province name; cannot be combined with scope=central.
+          schema:
+            type: string
+        - name: sort
+          in: query
+          required: false
+          description: Sort order (issued_desc, effective_desc, doc_number_asc)
+          schema:
+            type: string
+            enum:
+              - issued_desc
+              - effective_desc
+              - doc_number_asc
+        - name: page
+          in: query
+          required: false
+          description: 1-based page number (1..500, default 1)
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 500
+        - name: limit
+          in: query
+          required: false
+          description: Items per page (1..50, default 20)
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 50
+      responses:
+        "200":
+          description: Paginated Vietnamese legal catalog items with domain and doc_type facets
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/JsonResult"
+
+  /wiki/topics:
+    post:
+      operationId: getWikiTopic
+      summary: Fetch derived Legal Wiki synthesis by slug or query
+      description: >-
+        Retrieve a derived Vietnamese Legal Wiki topic synthesis grounded in
+        immutable source_version_ids.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/GetWikiTopicRequest"
+      responses:
+        "200":
+          description: Derived Legal Wiki topic summary
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/JsonResult"
+
+  /citations/verify:
+    post:
+      operationId: verifyCitation
+      summary: Anti-hallucination citation verification
+      description: >-
+        Verify that a cited Vietnamese legal document and optional article exist,
+        were effective at as_of_date, and support a legal claim.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/VerifyCitationRequest"
+      responses:
+        "200":
+          description: Citation verification verdict and EvidencePack
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/JsonResult"
+
+components:
+  securitySchemes:
+    BearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: dos_sk_...
+      description: Unified DOS.AI API key (dos_sk_...) from https://app.dos.ai
+
+  schemas:
+    JsonResult:
+      type: object
+      description: Structured JSON payload returned by https://api.dos.ai/v1/law
+
+    CatalogDocTypeInput:
+      type: string
+      description: Canonical LegalDocType code or snake_case Vietnamese alias
+      enum:
+        - hp
+        - bl
+        - luat
+        - nq
+        - pl
+        - l
+        - nd
+        - qd
+        - tt
+        - ttlt
+        - ct
+        - vbhn
+        - cv
+        - tb
+        - khac
+        - hien_phap
+        - bo_luat
+        - nghi_quyet
+        - phap_lenh
+        - lenh
+        - nghi_dinh
+        - quyet_dinh
+        - thong_tu
+        - thong_tu_lien_tich
+        - chi_thi
+        - van_ban_hop_nhat
+        - cong_van
+        - thong_bao
+
+    EffectivenessStatus:
+      type: string
+      description: Legal document or clause effectiveness status
+      enum:
+        - effective
+        - amended
+        - expired
+        - not_yet_effective
+
+    SearchInScope:
+      type: string
+      description: Target search field scope
+      enum:
+        - all
+        - number
+        - title
+        - content
+
+    JurisdictionScope:
+      type: string
+      description: Territorial jurisdiction scope filter
+      enum:
+        - central
+        - provincial
+        - all
+
+    SearchLawsRequest:
+      type: object
+      required:
+        - query
+      properties:
+        query:
+          type: string
+          description: Natural language Vietnamese legal query or document/article citation
+        domains:
+          type: array
+          items:
+            type: string
+          description: Optional domain slugs (e.g., tax, einvoice, labor, enterprise)
+        as_of_date:
+          type: string
+          format: date
+          description: Point-in-time legal date (YYYY-MM-DD)
+        min_tier:
+          type: string
+          enum:
+            - bronze
+            - silver
+            - gold
+          description: Minimum quality tier filter
+        doc_type:
+          $ref: "#/components/schemas/CatalogDocTypeInput"
+        status:
+          $ref: "#/components/schemas/EffectivenessStatus"
+        issuer:
+          type: string
+          description: Optional issuing authority filter (e.g., Quốc hội, Chính phủ, Bộ Tài chính)
+        year:
+          type: integer
+          minimum: 1945
+          maximum: 2100
+          description: Optional promulgation year filter (1945..2100)
+        search_in:
+          $ref: "#/components/schemas/SearchInScope"
+        scope:
+          $ref: "#/components/schemas/JurisdictionScope"
+        province:
+          type: string
+          description: Optional province/municipality slug or Vietnamese province name; cannot be combined with scope=central
+        limit:
+          type: integer
+          minimum: 1
+          maximum: 50
+          default: 10
+          description: Maximum number of evidence items (1..50)
+
+    CheckEffectivenessRequest:
+      type: object
+      required:
+        - doc_uri_or_node_uri
+        - as_of_date
+      properties:
+        doc_uri_or_node_uri:
+          type: string
+          description: Canonical document or node URI (e.g., vn/nd/2020/123-nd-cp/art-10/cl-2)
+        as_of_date:
+          type: string
+          format: date
+          description: Point-in-time legal date (YYYY-MM-DD)
+
+    CompareVersionsRequest:
+      type: object
+      required:
+        - node_uri
+        - date_a
+        - date_b
+      properties:
+        node_uri:
+          type: string
+          description: Canonical node URI
+        date_a:
+          type: string
+          format: date
+          description: Baseline date (YYYY-MM-DD)
+        date_b:
+          type: string
+          format: date
+          description: Comparison date (YYYY-MM-DD)
+
+    GetRelatedLawsRequest:
+      type: object
+      required:
+        - doc_uri
+      properties:
+        doc_uri:
+          type: string
+          description: Canonical document URI
+        relation_types:
+          type: array
+          items:
+            type: string
+            enum:
+              - amends
+              - replaces
+              - repeals
+              - partially_repeals
+              - guides
+              - implements
+              - cites
+              - exception_to
+              - suspends
+        depth:
+          type: integer
+          minimum: 1
+          maximum: 3
+          default: 1
+          description: Graph traversal depth (1..3)
+
+    GetRecentChangesRequest:
+      type: object
+      required:
+        - since_date
+      properties:
+        since_date:
+          type: string
+          format: date
+          description: ISO date (YYYY-MM-DD)
+        domains:
+          type: array
+          items:
+            type: string
+        impact_level:
+          type: string
+          enum:
+            - low
+            - medium
+            - high
+            - critical
+
+    GetWikiTopicRequest:
+      type: object
+      required:
+        - slug_or_query
+      properties:
+        slug_or_query:
+          type: string
+          description: Topic slug or Vietnamese search phrase
+        include_stale:
+          type: boolean
+          default: false
+
+    VerifyCitationRequest:
+      type: object
+      required:
+        - claim_text
+        - cited_doc_number
+      properties:
+        claim_text:
+          type: string
+          description: Claim or excerpt to verify against official legal text
+        cited_doc_number:
+          type: string
+          description: Official document number (e.g., 123/2020/NĐ-CP)
+        cited_article:
+          type: string
+          description: Optional article or clause label (e.g., Điều 10)
+        as_of_date:
+          type: string
+          format: date
+          description: Point-in-time legal date (YYYY-MM-DD)
