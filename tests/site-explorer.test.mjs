@@ -448,6 +448,84 @@ function bootPortalInVm(html, appJs) {
   };
 }
 
+function assertValidEvidencePackAgainstSchema(pack, schema, label) {
+  const isoDateRe = /^\d{4}-\d{2}-\d{2}$/;
+  const uuidRe = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+  const allowedPackKeys = new Set(Object.keys(schema.properties));
+  for (const k of schema.required) {
+    assert.ok(k in pack, `${label} EvidencePack missing required ${k}`);
+  }
+  for (const k of Object.keys(pack)) {
+    assert.ok(allowedPackKeys.has(k), `${label} EvidencePack has unexpected key ${k}`);
+  }
+  assert.match(pack.query_as_of_date, isoDateRe);
+  assert.ok(schema.properties.answer_mode.enum.includes(pack.answer_mode));
+  assert.ok(schema.properties.confidence.enum.includes(pack.confidence));
+  assert.ok(Array.isArray(pack.evidence));
+  assert.ok(Array.isArray(pack.wiki_context));
+  assert.ok(Array.isArray(pack.warnings));
+
+  const itemSchema = schema.$defs.EvidenceItem;
+  const relSchema = schema.$defs.RelatedModification;
+  const allowedItemKeys = new Set(Object.keys(itemSchema.properties));
+  const allowedRelKeys = new Set(Object.keys(relSchema.properties));
+  const allowedRelTypes = new Set(schema.$defs.RelatedModificationType.enum);
+  const allowedEff = new Set(itemSchema.properties.effectiveness_at_date.enum);
+  const allowedTier = new Set(itemSchema.properties.quality_tier.enum);
+  const allowedScope = new Set(schema.$defs.DocumentJurisdictionScope.enum);
+  const allowedProvinces = new Set(schema.$defs.VietnamProvinceCode.enum);
+  const uriPattern = new RegExp(schema.$defs.CanonicalUri.pattern);
+
+  for (const ev of pack.evidence) {
+    for (const k of itemSchema.required) {
+      assert.ok(k in ev, `${label} EvidenceItem missing required ${k}`);
+    }
+    for (const k of Object.keys(ev)) {
+      assert.ok(allowedItemKeys.has(k), `${label} EvidenceItem has unexpected key ${k}`);
+    }
+    assert.match(ev.node_uri, uriPattern);
+    assert.match(ev.version_id, uuidRe);
+    assert.ok(allowedTier.has(ev.quality_tier));
+    assert.ok(allowedEff.has(ev.effectiveness_at_date));
+    assert.ok(Array.isArray(ev.valid_range) && ev.valid_range.length === 2);
+    assert.match(ev.valid_range[0], isoDateRe);
+    if (ev.valid_range[1] !== null) assert.match(ev.valid_range[1], isoDateRe);
+    if (ev.jurisdiction_scope !== undefined) assert.ok(allowedScope.has(ev.jurisdiction_scope));
+    if (ev.province_code !== undefined && ev.province_code !== null) {
+      assert.ok(allowedProvinces.has(ev.province_code));
+    }
+    if (Array.isArray(ev.highlights)) {
+      for (const h of ev.highlights) {
+        assert.ok(Number.isInteger(h.start) && Number.isInteger(h.end));
+        assert.ok(h.start >= 0 && h.end > h.start && h.end <= ev.excerpt.length);
+      }
+    }
+    for (const mod of ev.related_modifications) {
+      for (const k of relSchema.required) {
+        assert.ok(k in mod, `${label} RelatedModification missing ${k}`);
+      }
+      for (const k of Object.keys(mod)) {
+        assert.ok(allowedRelKeys.has(k), `${label} RelatedModification has unexpected key ${k}`);
+      }
+      assert.ok(allowedRelTypes.has(mod.relation_type));
+      assert.match(mod.effective_from, isoDateRe);
+    }
+  }
+
+  const wikiSchema = schema.$defs.WikiContextItem;
+  const allowedWikiKeys = new Set(Object.keys(wikiSchema.properties));
+  for (const w of pack.wiki_context) {
+    for (const k of wikiSchema.required) {
+      assert.ok(k in w, `${label} WikiContextItem missing ${k}`);
+    }
+    for (const k of Object.keys(w)) {
+      assert.ok(allowedWikiKeys.has(k), `${label} WikiContextItem has unexpected key ${k}`);
+    }
+    assert.match(w.page_id, uuidRe);
+    assert.match(w.as_of_date, isoDateRe);
+  }
+}
+
 describe("DOS/Luat Offline Interactive API & MCP Sandbox Explorer", () => {
   it("builds cleanly, keeps llms.txt / llms-full.txt synced, and satisfies zero-network security invariants", () => {
     const tempOut = mkdtempSync(join(tmpdir(), "dos-luat-explorer-test-"));
@@ -485,19 +563,30 @@ describe("DOS/Luat Offline Interactive API & MCP Sandbox Explorer", () => {
     }
   });
 
-  it("ensures all static data-i18n keys in site/index.html have both VI and EN translations", () => {
-    const html = readFileSync(join(REPO_ROOT, "site/index.html"), "utf8");
-    const appJs = readFileSync(join(REPO_ROOT, "site/app.js"), "utf8");
-    const keys = new Set();
-    for (const match of html.matchAll(/data-i18n(?:-(?:aria|placeholder))?="([^"]+)"/g)) {
-      keys.add(match[1]);
-    }
-    assert.ok(keys.size > 40);
-    const i18nEnBlock = appJs.slice(appJs.indexOf("    en: {"), appJs.indexOf("  const state = {"));
-    const i18nViBlock = appJs.slice(appJs.indexOf("    vi: {"), appJs.indexOf("    en: {"));
-    for (const key of keys) {
-      assert.ok(i18nViBlock.includes(`${key}:`), `Missing VI translation for data-i18n="${key}"`);
-      assert.ok(i18nEnBlock.includes(`${key}:`), `Missing EN translation for data-i18n="${key}"`);
+  it("ensures exact VI/EN keyset parity and verifies every data-i18n attribute translates cleanly", () => {
+    const tempOut = mkdtempSync(join(tmpdir(), "dos-luat-explorer-i18n-"));
+    try {
+      buildDocsSite({ outDir: tempOut, writeLlmsToSrc: false });
+      const html = readFileSync(join(REPO_ROOT, "site/index.html"), "utf8");
+      const builtHtml = readFileSync(join(tempOut, "index.html"), "utf8");
+      const appJs = readFileSync(join(REPO_ROOT, "site/app.js"), "utf8");
+      const { portal } = bootPortalInVm(builtHtml, appJs);
+
+      const viKeys = Object.keys(portal.I18N.vi).sort();
+      const enKeys = Object.keys(portal.I18N.en).sort();
+      assert.deepEqual(viKeys, enKeys, "I18N.vi and I18N.en must define the exact same keys");
+
+      const htmlKeys = new Set();
+      for (const match of html.matchAll(/data-i18n(?:-(?:aria|placeholder))?="([^"]+)"/g)) {
+        htmlKeys.add(match[1]);
+      }
+      assert.ok(htmlKeys.size > 40);
+      for (const key of htmlKeys) {
+        assert.ok(Object.hasOwn(portal.I18N.vi, key), `Missing VI translation for data-i18n="${key}"`);
+        assert.ok(Object.hasOwn(portal.I18N.en, key), `Missing EN translation for data-i18n="${key}"`);
+      }
+    } finally {
+      rmSync(tempOut, { recursive: true, force: true });
     }
   });
 
@@ -592,17 +681,7 @@ describe("DOS/Luat Offline Interactive API & MCP Sandbox Explorer", () => {
         }
 
         if (simProd.evidencePack) {
-          for (const reqKey of evidenceSchema.required) {
-            assert.ok(
-              reqKey in simProd.evidencePack,
-              `REST ${route.id} EvidencePack missing ${reqKey}`
-            );
-          }
-          assert.ok(simProd.evidencePack.evidence.length >= 1);
-          const ev = simProd.evidencePack.evidence[0];
-          for (const evKey of evidenceSchema.$defs.EvidenceItem.required) {
-            assert.ok(evKey in ev, `REST ${route.id} EvidenceItem missing ${evKey}`);
-          }
+          assertValidEvidencePackAgainstSchema(simProd.evidencePack, evidenceSchema, `REST ${route.id}`);
         }
       }
 
@@ -614,6 +693,10 @@ describe("DOS/Luat Offline Interactive API & MCP Sandbox Explorer", () => {
         assert.equal(simProd.responseBody.jsonrpc, "2.0");
         assert.ok(simProd.rawRequestText.includes("https://api.dos.ai/mcp/law"));
         assert.ok(simProd.rawRequestText.includes("MCP-Protocol-Version: 2025-03-26"));
+        if (simProd.evidencePack) {
+          assert.ok(simProd.responseBody.result?.structuredContent);
+          assertValidEvidencePackAgainstSchema(simProd.evidencePack, evidenceSchema, `MCP ${tool.id}`);
+        }
 
         const simBeta = portal.simulateSandboxExecution("mcp", tool.id, defaults, "beta");
         assert.ok(simBeta.rawRequestText.includes("https://beta-api.dos.ai/mcp/law"));
@@ -713,17 +796,23 @@ describe("DOS/Luat Offline Interactive API & MCP Sandbox Explorer", () => {
       assert.equal(document.getElementById("sandbox-field-as_of_date").value, "2026-07-15");
       assert.ok(document.getElementById("sandbox-field-hint-as_of_date").textContent.includes("ISO 8601 date"));
 
-      // Verify checkObligations flattened entity_profile inputs and Go/TS SDK commands
+      // Verify checkObligations flattened entity_profile inputs and Go/TS SDK commands (incl. Revenue & Employee pointers)
       const targetSelect = document.getElementById("sandbox-target-select");
       targetSelect.value = "checkObligations";
       targetSelect.dispatchEvent({ type: "change", target: targetSelect });
       assert.ok(document.getElementById("sandbox-field-entity_type"));
       assert.ok(document.getElementById("sandbox-field-period_ym"));
+      const empInput = document.getElementById("sandbox-field-employee_count");
+      empInput.value = "25";
+      empInput.dispatchEvent({ type: "input", target: empInput });
       assert.ok(document.getElementById("sandbox-evidence-view").textContent.includes("VAT_SME_DEDUCTION_MONTHLY"));
       document.getElementById("sandbox-cmd-tab-go").click();
-      assert.ok(document.getElementById("sandbox-command-output").textContent.includes("CheckObligationsRequest"));
+      const goObligations = document.getElementById("sandbox-command-output").textContent;
+      assert.ok(goObligations.includes("CheckObligationsRequest"));
+      assert.ok(goObligations.includes("AnnualRevenueVND: &revenue"));
+      assert.ok(goObligations.includes("EmployeeCount: &employees"));
 
-      // Verify getWikiTopicBySlug TS snippet uses snake_case include_stale
+      // Verify getWikiTopicBySlug TS snippet uses snake_case include_stale in BOTH Explorer and Snippet Generator
       targetSelect.value = "getWikiTopicBySlug";
       targetSelect.dispatchEvent({ type: "change", target: targetSelect });
       const staleCheckbox = document.getElementById("sandbox-field-include_stale");
@@ -732,6 +821,12 @@ describe("DOS/Luat Offline Interactive API & MCP Sandbox Explorer", () => {
       staleCheckbox.dispatchEvent({ type: "change", target: staleCheckbox });
       document.getElementById("sandbox-cmd-tab-typescript").click();
       assert.ok(document.getElementById("sandbox-command-output").textContent.includes("{ include_stale: true }"));
+
+      const snipSelect = document.getElementById("snippet-target-select");
+      snipSelect.value = "getWikiTopicBySlug";
+      snipSelect.dispatchEvent({ type: "change", target: snipSelect });
+      document.getElementById("snip-gen-tab-typescript").click();
+      assert.ok(document.getElementById("snippet-code-output").textContent.includes("{ include_stale: false }"));
 
       const viBtn = document.querySelector('.lang-btn[data-lang="vi"]');
       viBtn.click();
@@ -773,46 +868,121 @@ describe("DOS/Luat Offline Interactive API & MCP Sandbox Explorer", () => {
         document.getElementById("sandbox-raw-response-output").textContent.includes("INVALID_URI")
       );
 
-      // 3. SSRF block on subscribeChanges webhook_url
-      const ssrfSim = portal.simulateSandboxExecution(
-        "rest",
-        "subscribeChanges",
-        {
-          domains: "tax",
-          webhook_url: "http://127.0.0.1:8787/hook",
-        },
-        "prod"
-      );
-      assert.equal(ssrfSim.ok, false);
-      assert.equal(ssrfSim.httpStatus, 400);
-      assert.equal(ssrfSim.responseBody.error.code, "SSRF_BLOCKED");
+      // 3. SSRF block on subscribeChanges webhook_url (including trailing dot, CGNAT, IPv6, IPv4-mapped)
+      for (const badHost of [
+        "http://127.0.0.1:8787/hook",
+        "https://localhost./hook",
+        "https://sub.localhost/hook",
+        "https://100.64.0.1/hook",
+        "https://[::1]/hook",
+        "https://[::ffff:127.0.0.1]/hook",
+        "https://[fc00::1]/hook",
+        "https://[fe80::1]/hook",
+      ]) {
+        const ssrfSim = portal.simulateSandboxExecution(
+          "rest",
+          "subscribeChanges",
+          { domains: "tax", webhook_url: badHost },
+          "prod"
+        );
+        assert.equal(ssrfSim.ok, false, `Expected SSRF block for ${badHost}`);
+        assert.equal(ssrfSim.httpStatus, 400);
+        assert.equal(ssrfSim.responseBody.error.code, "SSRF_BLOCKED");
+      }
 
       // 4. scope=central + province conflict
       const scopeSim = portal.simulateSandboxExecution(
         "rest",
         "searchLaws",
-        {
-          query: "thuế",
-          scope: "central",
-          province: "ha-noi",
-        },
+        { query: "thuế", scope: "central", province: "ha-noi" },
         "prod"
       );
       assert.equal(scopeSim.ok, false);
       assert.equal(scopeSim.httpStatus, 400);
 
-      // 5. Real-looking dos_sk_ input is rejected and never reflected in commands
-      const fakeSecretToken = "dos_" + "sk_" + "AbCdEfGhIjKlMnOpQrSt";
-      const secretSim = portal.simulateSandboxExecution(
+      // 5. Real-looking dos_sk_ input (including underscores like dos_sk_live_...) rejected & redacted
+      for (const suffix of ["AbCdEfGhIjKlMnOpQrSt", "live_AbCdEfGhIjKlMn1234"]) {
+        const fakeSecretToken = "dos_" + "sk_" + suffix;
+        const secretSim = portal.simulateSandboxExecution(
+          "rest",
+          "searchLaws",
+          { query: fakeSecretToken },
+          "prod"
+        );
+        assert.equal(secretSim.ok, false, `Expected UNAUTHORIZED for ${fakeSecretToken}`);
+        assert.equal(secretSim.responseBody.error.code, "UNAUTHORIZED");
+        assert.equal(secretSim.commands.curl.includes(fakeSecretToken), false);
+        assert.ok(secretSim.commands.curl.includes("$DOS_API_KEY"));
+      }
+
+      // 6. Integer validation rejects decimal floats & stringArray rejects comma-only empty strings
+      const floatLimitSim = portal.simulateSandboxExecution(
         "rest",
         "searchLaws",
-        { query: fakeSecretToken },
+        { query: "hóa đơn", limit: "1.5" },
         "prod"
       );
-      assert.equal(secretSim.ok, false);
-      assert.equal(secretSim.responseBody.error.code, "UNAUTHORIZED");
-      assert.equal(secretSim.commands.curl.includes(fakeSecretToken), false);
-      assert.ok(secretSim.commands.curl.includes("$DOS_API_KEY"));
+      assert.equal(floatLimitSim.ok, false);
+      assert.equal(floatLimitSim.responseBody.error.code, "INVALID_REQUEST");
+
+      const emptyArraySim = portal.simulateSandboxExecution(
+        "rest",
+        "subscribeChanges",
+        { domains: " , , ", webhook_url: "https://api.example.vn/hook" },
+        "prod"
+      );
+      assert.equal(emptyArraySim.ok, false);
+      assert.equal(emptyArraySim.responseBody.error.code, "INVALID_REQUEST");
+
+      // 7. formatPythonVal preserves literal "true", "false", "null" inside strings
+      const pyPreserveSim = portal.simulateSandboxExecution(
+        "rest",
+        "verifyCitation",
+        {
+          claim_text: "Condition returns true, false, or null in JSON schema.",
+          cited_doc_number: "123/2020/ND-CP",
+        },
+        "prod"
+      );
+      assert.equal(pyPreserveSim.ok, true);
+      assert.ok(
+        pyPreserveSim.commands.python.includes('"Condition returns true, false, or null in JSON schema."')
+      );
+
+      // 8. CatalogDocTypeInput snake_case aliases & browseCatalog pagination
+      const aliasSim = portal.simulateSandboxExecution(
+        "rest",
+        "searchLaws",
+        { query: "hóa đơn", doc_type: "nghi_dinh" },
+        "prod"
+      );
+      assert.equal(aliasSim.ok, true);
+      assert.ok(aliasSim.evidencePack.evidence.length >= 1);
+      assert.ok(aliasSim.evidencePack.evidence.every((e) => e.doc_type === "nd"));
+
+      const page1Sim = portal.simulateSandboxExecution("rest", "browseCatalog", { page: "1", limit: "2" }, "prod");
+      const page2Sim = portal.simulateSandboxExecution("rest", "browseCatalog", { page: "2", limit: "2" }, "prod");
+      assert.equal(page1Sim.responseBody.items.length, 2);
+      assert.ok(page2Sim.responseBody.items.length >= 1);
+      assert.notEqual(page1Sim.responseBody.items[0].doc_uri, page2Sim.responseBody.items[0].doc_uri);
+
+      // 9. REST checkObligations accepts entity_profile_id-only (no entity_type)
+      const idOnlySim = portal.simulateSandboxExecution(
+        "rest",
+        "checkObligations",
+        {
+          entity_type: "",
+          tax_method: "",
+          annual_revenue_vnd: "",
+          entity_profile_id: "01950000-0000-7000-8000-000000000888",
+          period_ym: "2026-07",
+        },
+        "prod"
+      );
+      assert.equal(idOnlySim.ok, true);
+      assert.equal("entity_profile" in idOnlySim.requestInfo.body, false);
+      assert.equal(idOnlySim.commands.go.includes("EntityProfile:"), false);
+      assert.ok(idOnlySim.commands.go.includes('EntityProfileID: "01950000-0000-7000-8000-000000000888"'));
     } finally {
       rmSync(tempOut, { recursive: true, force: true });
     }

@@ -1145,7 +1145,7 @@ function buildRestSnippets(method, path, opId, meta) {
   let tsCall = "";
   let pyCall = "";
   if (opId === "getWikiTopicBySlug") {
-    tsCall = `const topic = await client.getWikiTopicBySlug(${JSON.stringify(meta.samplePathParams.slug)}, { includeStale: false });`;
+    tsCall = `const topic = await client.getWikiTopicBySlug(${JSON.stringify(meta.samplePathParams.slug)}, { include_stale: false });`;
     pyCall = `topic = client.get_wiki_topic_by_slug(${JSON.stringify(meta.samplePathParams.slug)}, include_stale=False)`;
   } else if (opId === "deleteWatchSubscription" || opId === "deleteAnnotation") {
     const idVal = meta.samplePathParams.id;
@@ -1980,8 +1980,10 @@ export function verifyBuiltDocsSite({
       `Tool ${tool.name} missing valid tier`
     );
     assert(
-      tool.sampleArgs && typeof tool.sampleArgs === "object",
-      `Tool ${tool.name} missing sampleArgs for Sandbox Explorer`
+      tool.sampleArgs &&
+        typeof tool.sampleArgs === "object" &&
+        Object.keys(tool.sampleArgs).length > 0,
+      `Tool ${tool.name} missing non-empty sampleArgs for Sandbox Explorer`
     );
     assert(
       Boolean(
@@ -2120,9 +2122,18 @@ export function verifyBuiltDocsSite({
   }
 
   for (const route of data.restRoutes ?? []) {
+    const needsSample =
+      (route.parameters ?? []).length > 0 || (route.bodyFields ?? []).length > 0;
+    const hasSampleBucket = Boolean(
+      (route.sampleParams?.path && Object.keys(route.sampleParams.path).length > 0) ||
+        (route.sampleParams?.query && Object.keys(route.sampleParams.query).length > 0) ||
+        (route.sampleParams?.body && Object.keys(route.sampleParams.body).length > 0)
+    );
     assert(
-      route.sampleParams && typeof route.sampleParams === "object",
-      `REST route ${route.id} missing sampleParams for Sandbox Explorer`
+      route.sampleParams &&
+        typeof route.sampleParams === "object" &&
+        (!needsSample || hasSampleBucket),
+      `REST route ${route.id} missing non-empty sampleParams for Sandbox Explorer`
     );
     assert(
       Boolean(
@@ -2136,6 +2147,21 @@ export function verifyBuiltDocsSite({
       `REST route ${route.id} missing one or more code snippets`
     );
   }
+  const searchLawsSample = (data.restRoutes ?? []).find((r) => r.id === "searchLaws");
+  const getArticleSample = (data.restRoutes ?? []).find((r) => r.id === "getArticle");
+  const wikiSlugSample = (data.restRoutes ?? []).find((r) => r.id === "getWikiTopicBySlug");
+  assert(
+    Boolean(searchLawsSample?.sampleParams?.body?.query),
+    "searchLaws REST route missing sampleParams.body.query"
+  );
+  assert(
+    Boolean(getArticleSample?.sampleParams?.query?.node_uri),
+    "getArticle REST route missing sampleParams.query.node_uri"
+  );
+  assert(
+    Boolean(wikiSlugSample?.sampleParams?.path?.slug),
+    "getWikiTopicBySlug REST route missing sampleParams.path.slug"
+  );
 
   // 5. Validate raw copied specs & llms.txt / llms-full.txt / favicon.svg parity
   const sourceOpenApi = readFileSync(join(repoRoot, "docs/openapi-v1.yaml"), "utf8");

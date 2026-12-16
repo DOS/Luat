@@ -168,6 +168,8 @@
       sandboxErrScopeConflict: "Không thể kết hợp scope=\"central\" với province (lỗi 400 phía gateway).",
       sandboxErrSsrf: "webhook_url bắt buộc dùng HTTPS công khai và không được trỏ tới localhost hoặc IP nội bộ (SSRF_BLOCKED).",
       sandboxErrIntRange: (k, min, max) => `"${k}" phải là số nguyên trong khoảng ${min}..${max}.`,
+      sandboxErrInteger: (k) => `"${k}" phải là số nguyên hợp lệ (không nhận số thập phân).`,
+      sandboxErrObligationsIdentity: "Cần cung cấp entity_profile (chọn entity_type) hoặc entity_profile_id.",
       sandboxWarnDocUriNode: (docUri) => `Trường doc_uri thường dùng URI cấp văn bản (gợi ý: ${docUri}).`,
       sandboxWarnDateOrder: "date_a đang muộn hơn date_b.",
       sandboxMcpInitTitle: "Bắt tay phiên MCP 2025-03-26 (initialize)",
@@ -477,6 +479,8 @@
       sandboxErrScopeConflict: "Cannot combine scope=\"central\" with province (returns HTTP 400).",
       sandboxErrSsrf: "webhook_url must use public HTTPS and cannot target localhost or private IPs (SSRF_BLOCKED).",
       sandboxErrIntRange: (k, min, max) => `"${k}" must be an integer between ${min} and ${max}.`,
+      sandboxErrInteger: (k) => `"${k}" must be a valid whole integer.`,
+      sandboxErrObligationsIdentity: "Supply either entity_profile (select entity_type) or entity_profile_id.",
       sandboxWarnDocUriNode: (docUri) => `doc_uri normally expects a document-level URI (suggested: ${docUri}).`,
       sandboxWarnDateOrder: "date_a is later than date_b.",
       sandboxMcpInitTitle: "MCP 2025-03-26 Session Handshake (initialize)",
@@ -2576,10 +2580,29 @@
   }
 
   // --- Interactive API & MCP Sandbox Explorer (100% Offline Deterministic Simulator) ---
-  const SANDBOX_SECRET_INPUT_RE = /dos_sk_[A-Za-z0-9]{12,}/i;
+  const SANDBOX_SECRET_INPUT_RE = /dos_sk_[A-Za-z0-9_-]{12,}/i;
   const SANDBOX_UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
   const SANDBOX_ISO_DATE_RE = /^(\d{4})-(\d{2})-(\d{2})$/;
   const SANDBOX_PERIOD_YM_RE = /^\d{4}-(0[1-9]|1[0-2])$/;
+  const SANDBOX_DOC_TYPE_ALIASES = {
+    hien_phap: "hp",
+    bo_luat: "bl",
+    nghi_quyet: "nq",
+    phap_lenh: "pl",
+    lenh: "l",
+    nghi_dinh: "nd",
+    quyet_dinh: "qd",
+    thong_tu: "tt",
+    thong_tu_lien_tich: "ttlt",
+    chi_thi: "ct",
+    van_ban_hop_nhat: "vbhn",
+    cong_van: "cv",
+    thong_bao: "tb",
+  };
+  function normalizeCatalogDocType(docType) {
+    const clean = String(docType || "").trim().toLowerCase();
+    return SANDBOX_DOC_TYPE_ALIASES[clean] || clean;
+  }
 
   const SANDBOX_CORPUS = {
     "vn/nd/2020/123-nd-cp": {
@@ -2600,8 +2623,8 @@
       excerpt:
         "Ký hiệu mẫu số hóa đơn, ký hiệu hóa đơn, số hóa đơn và hóa đơn điện tử khởi tạo từ máy tính tiền thực hiện theo quy định tại Điều 10.",
       highlights: [
-        { start: 0, end: 23 },
-        { start: 56, end: 99 },
+        { start: 0, end: 22 },
+        { start: 55, end: 96 },
       ],
       official_url: "https://vanban.chinhphu.vn/default.aspx?pageid=27160&docid=201371",
       jurisdiction_scope: "central",
@@ -2633,7 +2656,7 @@
       breadcrumb: "Chương II > Điều 8",
       excerpt:
         "Hóa đơn điện tử khởi tạo từ máy tính tiền có kết nối chuyển dữ liệu điện tử với cơ quan thuế bảo đảm nguyên tắc nhận biết được hóa đơn in từ máy tính tiền.",
-      highlights: [{ start: 0, end: 43 }],
+      highlights: [{ start: 0, end: 41 }],
       official_url: "https://vbpl.vn/TW/Pages/vbpq-toanvan.aspx?ItemID=150356",
       jurisdiction_scope: "central",
       province_code: null,
@@ -2664,7 +2687,10 @@
       breadcrumb: "Chương I > Điều 10 > Khoản 1",
       excerpt:
         "Tiêu chí, quyền và nghĩa vụ của doanh nghiệp xã hội theo quy định của Luật Doanh nghiệp 2020.",
-      highlights: [{ start: 29, end: 49 }],
+      highlights: [
+        { start: 32, end: 51 },
+        { start: 70, end: 92 },
+      ],
       official_url: "https://vbpl.vn/TW/Pages/vbpq-toanvan.aspx?ItemID=143202",
       jurisdiction_scope: "central",
       province_code: null,
@@ -2688,7 +2714,7 @@
       breadcrumb: "Chương X > Điều 90 > Khoản 1",
       excerpt:
         "Khi bán hàng hóa, cung cấp dịch vụ, người bán phải lập hóa đơn điện tử để giao cho người mua theo định dạng chuẩn dữ liệu.",
-      highlights: [{ start: 49, end: 65 }],
+      highlights: [{ start: 55, end: 70 }],
       official_url: "https://vbpl.vn/TW/Pages/vbpq-toanvan.aspx?ItemID=139175",
       jurisdiction_scope: "central",
       province_code: null,
@@ -2767,7 +2793,7 @@
       breadcrumb: "Chương I > Điều 1",
       excerpt:
         "Quy định chi tiết về lập, truyền dữ liệu hóa đơn điện tử khởi tạo từ máy tính tiền áp dụng từ ngày 01/07/2026.",
-      highlights: [{ start: 34, end: 77 }],
+      highlights: [{ start: 41, end: 82 }],
       official_url: "https://vanban.chinhphu.vn/default.aspx?pageid=27160&docid=215000",
       jurisdiction_scope: "central",
       province_code: null,
@@ -2813,25 +2839,44 @@
   }
 
   function isPrivateOrLocalHostname(hostname) {
-    const h = String(hostname || "").toLowerCase();
+    const h = String(hostname || "")
+      .trim()
+      .toLowerCase()
+      .replace(/^\[|\]$/g, "")
+      .replace(/\.+$/, "");
     if (!h) return true;
     if (
       h === "localhost" ||
-      h === "0.0.0.0" ||
-      h === "::1" ||
-      h === "[::1]" ||
+      h.endsWith(".localhost") ||
       h.endsWith(".local") ||
-      h.endsWith(".internal")
+      h.endsWith(".internal") ||
+      h === "::" ||
+      h === "::1"
     ) {
       return true;
     }
-    if (/^127\./.test(h) || /^10\./.test(h) || /^192\.168\./.test(h) || /^169\.254\./.test(h)) {
+    if (/^(?:fc|fd)[0-9a-f]{2}:/.test(h) || /^fe[89ab][0-9a-f]:/.test(h)) {
       return true;
     }
-    const m172 = /^172\.(\d{1,3})\./.exec(h);
-    if (m172) {
-      const second = Number.parseInt(m172[1], 10);
-      if (second >= 16 && second <= 31) return true;
+    const ipv4MappedDotted = /^::ffff:(\d{1,3}(?:\.\d{1,3}){3})$/.exec(h);
+    if (ipv4MappedDotted) {
+      return isPrivateOrLocalHostname(ipv4MappedDotted[1]);
+    }
+    const ipv4MappedHex = /^::ffff:([0-9a-f]{1,4}):([0-9a-f]{1,4})$/.exec(h);
+    if (ipv4MappedHex) {
+      const hi = Number.parseInt(ipv4MappedHex[1], 16);
+      const lo = Number.parseInt(ipv4MappedHex[2], 16);
+      const dotted = `${(hi >> 8) & 0xff}.${hi & 0xff}.${(lo >> 8) & 0xff}.${lo & 0xff}`;
+      return isPrivateOrLocalHostname(dotted);
+    }
+    const ipv4Parts = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/.exec(h);
+    if (ipv4Parts) {
+      const [a, b] = [Number.parseInt(ipv4Parts[1], 10), Number.parseInt(ipv4Parts[2], 10)];
+      if (a === 0 || a === 10 || a === 127) return true;
+      if (a === 100 && b >= 64 && b <= 127) return true;
+      if (a === 169 && b === 254) return true;
+      if (a === 172 && b >= 16 && b <= 31) return true;
+      if (a === 192 && b === 168) return true;
     }
     return false;
   }
@@ -2943,19 +2988,34 @@
 
     const pushField = (rawField, location) => {
       if (rawField.name === "entity_profile") {
+        const isMcpMode = mode === "mcp";
         specs.push(
           {
             key: "entity_type",
             label: "entity_profile.entity_type",
             location,
-            required: true,
+            required: isMcpMode,
             inputKind: "select",
             enumValues: ["sme", "hkd", "llc", "jsc", "fdi", "individual", "other"],
             description:
               state.lang === "vi"
-                ? "Loại hình doanh nghiệp / hộ kinh doanh áp dụng."
-                : "Business or legal entity classification.",
+                ? isMcpMode
+                  ? "Loại hình doanh nghiệp / hộ kinh doanh áp dụng."
+                  : "Loại hình doanh nghiệp (hoặc bỏ trống nếu dùng entity_profile_id)."
+                : isMcpMode
+                  ? "Business or legal entity classification."
+                  : "Business or legal entity classification (or leave unset when supplying entity_profile_id).",
             defaultValue: "sme",
+          },
+          {
+            key: "industry_code",
+            label: "entity_profile.industry_code",
+            location,
+            required: false,
+            inputKind: "text",
+            description:
+              state.lang === "vi" ? "Mã ngành VSIC (tùy chọn)." : "Optional VSIC industry code.",
+            defaultValue: "",
           },
           {
             key: "annual_revenue_vnd",
@@ -2963,6 +3023,7 @@
             location,
             required: false,
             inputKind: "number",
+            isInteger: false,
             min: 0,
             description:
               state.lang === "vi" ? "Doanh thu năm tính bằng VNĐ." : "Annual revenue in VND.",
@@ -2974,11 +3035,22 @@
             location,
             required: false,
             inputKind: "number",
+            isInteger: true,
             min: 0,
             description:
               state.lang === "vi"
                 ? "Số lao động để đối chiếu quy tắc BHXH / lao động."
                 : "Headcount for social insurance / labor rules.",
+            defaultValue: "",
+          },
+          {
+            key: "region_code",
+            label: "entity_profile.region_code",
+            location,
+            required: false,
+            inputKind: "text",
+            description:
+              state.lang === "vi" ? "Mã vùng / tỉnh thành (tùy chọn)." : "Optional province/region code.",
             defaultValue: "",
           },
           {
@@ -2997,12 +3069,13 @@
       }
 
       const typeStr = String(rawField.type || "string");
+      const isInteger = typeStr === "integer" || /^integer\b/.test(typeStr);
       let inputKind = "text";
       if (Array.isArray(rawField.enumValues) && rawField.enumValues.length > 0) {
         inputKind = "select";
       } else if (typeStr === "boolean") {
         inputKind = "checkbox";
-      } else if (typeStr.startsWith("integer") || typeStr.startsWith("number")) {
+      } else if (isInteger || typeStr.startsWith("number")) {
         inputKind = "number";
       } else if (typeStr.endsWith("[]")) {
         inputKind = "stringArray";
@@ -3029,6 +3102,7 @@
         location,
         required: Boolean(rawField.required),
         inputKind,
+        isInteger,
         enumValues: rawField.enumValues || null,
         validator,
         min,
@@ -3156,6 +3230,15 @@
           );
           continue;
         }
+        if (spec.isInteger && !Number.isInteger(num)) {
+          addFieldError(
+            spec.key,
+            "INVALID_REQUEST",
+            I18N.vi.sandboxErrInteger(spec.key),
+            I18N.en.sandboxErrInteger(spec.key)
+          );
+          continue;
+        }
         if (
           (spec.min !== undefined && num < spec.min) ||
           (spec.max !== undefined && num > spec.max)
@@ -3176,6 +3259,17 @@
           .split(",")
           .map((s) => s.trim())
           .filter(Boolean);
+        if (items.length === 0) {
+          if (spec.required) {
+            addFieldError(
+              spec.key,
+              "INVALID_REQUEST",
+              I18N.vi.sandboxReqErrEmpty(spec.key),
+              I18N.en.sandboxReqErrEmpty(spec.key)
+            );
+          }
+          continue;
+        }
         if (spec.validator === "uriArray") {
           for (const item of items) {
             const uriCheck = parseAndValidateCanonicalUri(item);
@@ -3190,7 +3284,7 @@
             }
           }
         }
-        if (items.length > 0) normalized[spec.key] = items;
+        normalized[spec.key] = items;
         continue;
       }
 
@@ -3297,6 +3391,32 @@
       normalized[spec.key] = str;
     }
 
+    if (target.id === "checkObligations" && mode === "rest") {
+      const hasInlineProfile = Boolean(
+        normalized.entity_type ||
+          normalized.industry_code ||
+          normalized.region_code ||
+          normalized.tax_method ||
+          normalized.annual_revenue_vnd !== undefined ||
+          normalized.employee_count !== undefined
+      );
+      if (!hasInlineProfile && !normalized.entity_profile_id) {
+        addFieldError(
+          "entity_type",
+          "INVALID_REQUEST",
+          I18N.vi.sandboxErrObligationsIdentity,
+          I18N.en.sandboxErrObligationsIdentity
+        );
+      } else if (hasInlineProfile && !normalized.entity_type && !normalized.entity_profile_id) {
+        addFieldError(
+          "entity_type",
+          "INVALID_REQUEST",
+          I18N.vi.sandboxErrObligationsIdentity,
+          I18N.en.sandboxErrObligationsIdentity
+        );
+      }
+    }
+
     if (normalized.scope === "central" && normalized.province) {
       addFieldError(
         "province",
@@ -3378,17 +3498,22 @@
       docUri: rawUri,
       docType: "nd",
       docTypeVi: "Nghị định",
+      docTypeEn: "Decree",
       year: 2024,
       normalizedNumber: "01-2024-nd-cp",
       segments: [],
     };
+    const isEn = state.lang === "en";
+    const docTypeDisplay = isEn ? p.docTypeEn || p.docTypeVi : p.docTypeVi;
     const validFrom = `${p.year}-07-01`;
     const validRange = [validFrom, null];
     const eff = resolveSandboxEffectiveness(validRange, asOfDate);
     const breadcrumb =
       p.segments.length > 0
-        ? p.segments.map((s) => `${s.viLabel} ${s.id}`).join(" > ")
-        : "Toàn văn văn bản";
+        ? p.segments.map((s) => `${isEn ? s.enLabel : s.viLabel} ${s.id}`).join(" > ")
+        : isEn
+          ? "Full Document Text"
+          : "Toàn văn văn bản";
     return {
       node_uri: p.raw,
       version_id: "01950000-0000-7000-8000-0000000000aa",
@@ -3396,13 +3521,15 @@
       quality_tier: "silver",
       effectiveness_at_date: eff,
       valid_range: validRange,
-      excerpt: `Nội dung mô phỏng offline cho ${p.docTypeVi} (${p.raw}) tại ngày hiệu lực ${asOfDate}.`,
+      excerpt: isEn
+        ? `Offline simulated provision for ${docTypeDisplay} (${p.raw}) as of ${asOfDate}.`
+        : `Nội dung mô phỏng offline cho ${p.docTypeVi} (${p.raw}) tại ngày hiệu lực ${asOfDate}.`,
       official_url: "https://vbpl.vn/TW/Pages/vbpq-timkiem.aspx",
       related_modifications: [],
-      title: `${p.docTypeVi} ${p.normalizedNumber.toUpperCase()}`,
+      title: `${docTypeDisplay} ${p.normalizedNumber.toUpperCase()}`,
       doc_type: p.docType,
-      doc_type_label: p.docTypeVi,
-      issuer: "Cơ quan ban hành chuẩn",
+      doc_type_label: docTypeDisplay,
+      issuer: isEn ? "Issuing State Authority" : "Cơ quan ban hành chuẩn",
       issued_date: `${p.year}-05-01`,
       effective_date: validFrom,
       domains: ["tax"],
@@ -3414,43 +3541,65 @@
     };
   }
 
-  function buildSearchEvidencePack(params) {
-    const asOfDate = params.as_of_date || "2026-01-01";
-    const queryLower = String(params.query || "").toLowerCase();
-    const minTierRank = { bronze: 1, silver: 2, gold: 3 }[params.min_tier || "bronze"] || 1;
-    const tierRank = { bronze: 1, silver: 2, gold: 3 };
-
-    let candidates = Object.values(SANDBOX_CORPUS).map((doc) =>
-      buildEvidenceItemForUri(doc.default_node_uri, asOfDate)
-    );
-
+  function filterSandboxDocs(items, params, effKey) {
+    let filtered = items;
+    if (Array.isArray(params.domains) && params.domains.length > 0) {
+      const wanted = params.domains.map((d) => String(d).trim().toLowerCase()).filter(Boolean);
+      if (wanted.length > 0) {
+        filtered = filtered.filter((item) =>
+          (item.domains || []).some((d) => wanted.some((w) => d.toLowerCase().includes(w)))
+        );
+      }
+    } else if (params.domain) {
+      const d = String(params.domain).trim().toLowerCase();
+      filtered = filtered.filter((item) =>
+        (item.domains || []).some((x) => x.toLowerCase().includes(d))
+      );
+    }
     if (params.doc_type) {
-      candidates = candidates.filter((item) => item.doc_type === params.doc_type);
+      const normType = normalizeCatalogDocType(params.doc_type);
+      filtered = filtered.filter((item) => item.doc_type === normType);
     }
     if (params.scope && params.scope !== "all") {
-      candidates = candidates.filter((item) => item.jurisdiction_scope === params.scope);
+      filtered = filtered.filter((item) => item.jurisdiction_scope === params.scope);
     }
     if (params.province) {
       const provLower = params.province.toLowerCase();
-      candidates = candidates.filter(
+      filtered = filtered.filter(
         (item) =>
           item.province_code === provLower ||
           (item.province_name && item.province_name.toLowerCase().includes(provLower))
       );
     }
     if (params.status) {
-      candidates = candidates.filter((item) => item.effectiveness_at_date === params.status);
+      filtered = filtered.filter((item) => item[effKey] === params.status);
     }
     if (params.year) {
       const yearStr = String(params.year);
-      candidates = candidates.filter((item) => item.node_uri.includes(`/${yearStr}/`));
+      filtered = filtered.filter((item) => (item.node_uri || item.doc_uri).includes(`/${yearStr}/`));
     }
     if (params.issuer) {
       const issLower = params.issuer.toLowerCase();
-      candidates = candidates.filter((item) =>
+      filtered = filtered.filter((item) =>
         (item.issuer || "").toLowerCase().includes(issLower)
       );
     }
+    return filtered;
+  }
+
+  function buildSearchEvidencePack(params) {
+    const asOfDate = params.as_of_date || "2026-01-01";
+    const queryLower = String(params.query || "").toLowerCase();
+    const minTierRank = { bronze: 1, silver: 2, gold: 3 }[params.min_tier || "bronze"] || 1;
+    const tierRank = { bronze: 1, silver: 2, gold: 3 };
+
+    let candidates = filterSandboxDocs(
+      Object.values(SANDBOX_CORPUS).map((doc) =>
+        buildEvidenceItemForUri(doc.default_node_uri, asOfDate)
+      ),
+      params,
+      "effectiveness_at_date"
+    );
     candidates = candidates.filter((item) => (tierRank[item.quality_tier] || 0) >= minTierRank);
 
     candidates.sort((a, b) => {
@@ -3512,20 +3661,37 @@
 
   function buildPayloadFromNormalized(mode, target, normalized) {
     if (target.id === "checkObligations" || target.id === "check_obligations") {
-      const entityProfile = { entity_type: normalized.entity_type || "sme" };
-      if (normalized.annual_revenue_vnd !== undefined) {
-        entityProfile.annual_revenue_vnd = normalized.annual_revenue_vnd;
-      }
-      if (normalized.employee_count !== undefined) {
-        entityProfile.employee_count = normalized.employee_count;
-      }
-      if (normalized.tax_method) {
-        entityProfile.tax_method = normalized.tax_method;
-      }
+      const hasInlineFields = Boolean(
+        normalized.entity_type ||
+          normalized.industry_code ||
+          normalized.region_code ||
+          normalized.annual_revenue_vnd !== undefined ||
+          normalized.employee_count !== undefined ||
+          normalized.tax_method
+      );
+      const useInlineProfile = mode === "mcp" || hasInlineFields || !normalized.entity_profile_id;
       const payload = {
-        entity_profile: entityProfile,
         period_ym: normalized.period_ym || "2026-07",
       };
+      if (useInlineProfile) {
+        const entityProfile = { entity_type: normalized.entity_type || "sme" };
+        if (normalized.industry_code) {
+          entityProfile.industry_code = normalized.industry_code;
+        }
+        if (normalized.annual_revenue_vnd !== undefined) {
+          entityProfile.annual_revenue_vnd = normalized.annual_revenue_vnd;
+        }
+        if (normalized.employee_count !== undefined) {
+          entityProfile.employee_count = normalized.employee_count;
+        }
+        if (normalized.region_code) {
+          entityProfile.region_code = normalized.region_code;
+        }
+        if (normalized.tax_method) {
+          entityProfile.tax_method = normalized.tax_method;
+        }
+        payload.entity_profile = entityProfile;
+      }
       if (mode === "rest" && normalized.entity_profile_id) {
         payload.entity_profile_id = normalized.entity_profile_id;
       }
@@ -3550,11 +3716,25 @@
     return { ...normalized };
   }
 
-  function formatPythonVal(val, indent = 4) {
-    return JSON.stringify(val, null, indent)
-      .replace(/\btrue\b/g, "True")
-      .replace(/\bfalse\b/g, "False")
-      .replace(/\bnull\b/g, "None");
+  function formatPythonVal(val, indentStep = 4, depth = 0) {
+    if (val === null || val === undefined) return "None";
+    if (typeof val === "boolean") return val ? "True" : "False";
+    if (typeof val === "number") return Number.isFinite(val) ? String(val) : "None";
+    if (typeof val === "string") return JSON.stringify(val);
+    const pad = " ".repeat((depth + 1) * indentStep);
+    const closePad = " ".repeat(depth * indentStep);
+    if (Array.isArray(val)) {
+      if (val.length === 0) return "[]";
+      return `[\n${val.map((item) => `${pad}${formatPythonVal(item, indentStep, depth + 1)}`).join(",\n")}\n${closePad}]`;
+    }
+    if (typeof val === "object") {
+      const entries = Object.entries(val).filter(([, v]) => v !== undefined);
+      if (entries.length === 0) return "{}";
+      return `{\n${entries
+        .map(([k, v]) => `${pad}${JSON.stringify(k)}: ${formatPythonVal(v, indentStep, depth + 1)}`)
+        .join(",\n")}\n${closePad}}`;
+    }
+    return JSON.stringify(String(val));
   }
 
   function formatGoStringSlice(arr) {
@@ -3654,13 +3834,30 @@
       case "verifyCitation":
         return `res, err := client.VerifyCitation(ctx, &doslaw.VerifyCitationRequest{ClaimText: ${JSON.stringify(p.claim_text || "")}, CitedDocNumber: ${JSON.stringify(p.cited_doc_number || "")}, CitedArticle: ${JSON.stringify(p.cited_article || "")}, AsOfDate: ${JSON.stringify(p.as_of_date || "")}})`;
       case "checkObligations": {
-        const taxMethod = p.entity_profile?.tax_method
-          ? `, TaxMethod: doslaw.TaxMethod(${JSON.stringify(p.entity_profile.tax_method)})`
-          : "";
-        const entityProfileId = p.entity_profile_id
-          ? `, EntityProfileID: ${JSON.stringify(p.entity_profile_id)}`
-          : "";
-        return `res, err := client.CheckObligations(ctx, &doslaw.CheckObligationsRequest{EntityProfile: &doslaw.EntityProfile{EntityType: doslaw.EntityType(${JSON.stringify(p.entity_profile?.entity_type || "sme")})${taxMethod}}${entityProfileId}, PeriodYM: ${JSON.stringify(p.period_ym || "2026-07")}})`;
+        const prefixLines = [];
+        const ep = p.entity_profile;
+        let profileExpr = "";
+        if (ep) {
+          const epFields = [`EntityType: doslaw.EntityType(${JSON.stringify(ep.entity_type || "sme")})`];
+          if (ep.industry_code) epFields.push(`IndustryCode: ${JSON.stringify(ep.industry_code)}`);
+          if (ep.annual_revenue_vnd !== undefined) {
+            prefixLines.push(`var revenue float64 = ${ep.annual_revenue_vnd}`);
+            epFields.push("AnnualRevenueVND: &revenue");
+          }
+          if (ep.employee_count !== undefined) {
+            prefixLines.push(`employees := ${Math.trunc(ep.employee_count)}`);
+            epFields.push("EmployeeCount: &employees");
+          }
+          if (ep.region_code) epFields.push(`RegionCode: ${JSON.stringify(ep.region_code)}`);
+          if (ep.tax_method) epFields.push(`TaxMethod: doslaw.TaxMethod(${JSON.stringify(ep.tax_method)})`);
+          profileExpr = `EntityProfile: &doslaw.EntityProfile{${epFields.join(", ")}}`;
+        }
+        const reqParts = [];
+        if (profileExpr) reqParts.push(profileExpr);
+        if (p.entity_profile_id) reqParts.push(`EntityProfileID: ${JSON.stringify(p.entity_profile_id)}`);
+        reqParts.push(`PeriodYM: ${JSON.stringify(p.period_ym || "2026-07")}`);
+        const callLine = `res, err := client.CheckObligations(ctx, &doslaw.CheckObligationsRequest{${reqParts.join(", ")}})`;
+        return prefixLines.length > 0 ? `${prefixLines.join("\n\t")}\n\t${callLine}` : callLine;
       }
       case "subscribeChanges": {
         const docUris = Array.isArray(p.doc_uris) ? `, DocURIs: ${formatGoStringSlice(p.doc_uris)}` : "";
@@ -3751,10 +3948,20 @@
 
     let tsCmd = "";
     if (mode === "mcp") {
-      const clientOpts =
-        env === "beta"
-          ? `{ apiKey: process.env.DOS_API_KEY!, endpoint: "${mcpEndpoint}" }`
-          : `{ apiKey: process.env.DOS_API_KEY! }`;
+      const tsOpts = ["apiKey: process.env.DOS_API_KEY!"];
+      if (env === "beta") tsOpts.push(`endpoint: ${JSON.stringify(mcpEndpoint)}`);
+      if (target.id === "initialize") {
+        if (payloadObj.protocolVersion) {
+          tsOpts.push(`protocolVersion: ${JSON.stringify(payloadObj.protocolVersion)}`);
+        }
+        if (payloadObj.clientInfo?.name) {
+          tsOpts.push(`clientName: ${JSON.stringify(payloadObj.clientInfo.name)}`);
+        }
+        if (payloadObj.clientInfo?.version) {
+          tsOpts.push(`clientVersion: ${JSON.stringify(payloadObj.clientInfo.version)}`);
+        }
+      }
+      const clientOpts = `{ ${tsOpts.join(", ")} }`;
       let callExpr = "";
       if (target.id === "initialize") {
         callExpr = "const result = await mcp.initialize();";
@@ -3802,13 +4009,23 @@
     let pyCmd = "";
     const pyKwargs = (obj) =>
       Object.entries(obj)
-        .map(([k, v]) => `    ${k}=${formatPythonVal(v, 4)}`)
+        .map(([k, v]) => `    ${k}=${formatPythonVal(v, 4, 1)}`)
         .join(",\n");
     if (mode === "mcp") {
-      const initArg =
-        env === "beta"
-          ? `api_key=os.environ["DOS_API_KEY"], endpoint="${mcpEndpoint}"`
-          : `api_key=os.environ["DOS_API_KEY"]`;
+      const pyInitArgs = ['api_key=os.environ["DOS_API_KEY"]'];
+      if (env === "beta") pyInitArgs.push(`endpoint=${JSON.stringify(mcpEndpoint)}`);
+      if (target.id === "initialize") {
+        if (payloadObj.protocolVersion) {
+          pyInitArgs.push(`protocol_version=${JSON.stringify(payloadObj.protocolVersion)}`);
+        }
+        if (payloadObj.clientInfo?.name) {
+          pyInitArgs.push(`client_name=${JSON.stringify(payloadObj.clientInfo.name)}`);
+        }
+        if (payloadObj.clientInfo?.version) {
+          pyInitArgs.push(`client_version=${JSON.stringify(payloadObj.clientInfo.version)}`);
+        }
+      }
+      const initArg = pyInitArgs.join(", ");
       let callExpr = "";
       if (target.id === "initialize") {
         callExpr = "result = mcp.initialize()";
@@ -3858,10 +4075,19 @@
 
     let goCmd = "";
     if (mode === "mcp") {
-      const mcpInit =
-        env === "beta"
-          ? `mcp, err := doslaw.NewMCPClient(os.Getenv("DOS_API_KEY"), doslaw.WithMCPEndpoint("${mcpEndpoint}"))`
-          : 'mcp, err := doslaw.NewMCPClient(os.Getenv("DOS_API_KEY"))';
+      const goMcpOpts = ['os.Getenv("DOS_API_KEY")'];
+      if (env === "beta") goMcpOpts.push(`doslaw.WithMCPEndpoint(${JSON.stringify(mcpEndpoint)})`);
+      if (target.id === "initialize") {
+        if (payloadObj.protocolVersion) {
+          goMcpOpts.push(`doslaw.WithMCPProtocolVersion(${JSON.stringify(payloadObj.protocolVersion)})`);
+        }
+        if (payloadObj.clientInfo?.name || payloadObj.clientInfo?.version) {
+          goMcpOpts.push(
+            `doslaw.WithMCPClientInfo(${JSON.stringify(payloadObj.clientInfo?.name || "dos-law-go")}, ${JSON.stringify(payloadObj.clientInfo?.version || "0.5.0")})`
+          );
+        }
+      }
+      const mcpInit = `mcp, err := doslaw.NewMCPClient(${goMcpOpts.join(", ")})`;
       let callLine = "";
       if (target.id === "initialize") {
         callLine = "res, err := mcp.Initialize(ctx)\n\tif err != nil { log.Fatal(err) }\n\tfmt.Println(res.ProtocolVersion)";
@@ -3945,13 +4171,14 @@
         const asOf = payloadObj.as_of_date || "2025-12-31";
         const item = buildEvidenceItemForUri(uri, asOf);
         const { parsed } = findCorpusEntryByUri(uri);
+        const isEn = state.lang === "en";
         const breadcrumbs = [];
         if (parsed) {
           breadcrumbs.push({ node_uri: parsed.docUri, heading: item.title || item.doc_number });
           let acc = parsed.docUri;
           for (const seg of parsed.segments) {
             acc += `/${seg.raw}`;
-            breadcrumbs.push({ node_uri: acc, heading: `${seg.viLabel} ${seg.id}` });
+            breadcrumbs.push({ node_uri: acc, heading: `${isEn ? seg.enLabel : seg.viLabel} ${seg.id}` });
           }
         } else {
           breadcrumbs.push({ node_uri: uri, heading: item.title || item.doc_number });
@@ -4181,9 +4408,10 @@
       }
       case "browseCatalog": {
         const asOf = payloadObj.as_of_date || "2026-12-12";
-        const page = Number.isFinite(payloadObj.page) ? payloadObj.page : 1;
-        const limit = Number.isFinite(payloadObj.limit) ? payloadObj.limit : 20;
-        let items = Object.values(SANDBOX_CORPUS).map((doc) => ({
+        const page = Number.isInteger(payloadObj.page) && payloadObj.page >= 1 ? payloadObj.page : 1;
+        const limit =
+          Number.isInteger(payloadObj.limit) && payloadObj.limit >= 1 ? Math.min(100, payloadObj.limit) : 20;
+        const baseItems = Object.values(SANDBOX_CORPUS).map((doc) => ({
           doc_uri: doc.doc_uri,
           doc_number: doc.doc_number,
           title: doc.title,
@@ -4200,34 +4428,10 @@
           province_code: doc.province_code,
           province_name: doc.province_name,
         }));
-        if (payloadObj.domain) {
-          const d = payloadObj.domain.toLowerCase();
-          items = items.filter((i) => i.domains.some((x) => x.toLowerCase().includes(d)));
-        }
-        if (payloadObj.doc_type) {
-          items = items.filter((i) => i.doc_type === payloadObj.doc_type);
-        }
-        if (payloadObj.scope && payloadObj.scope !== "all") {
-          items = items.filter((i) => i.jurisdiction_scope === payloadObj.scope);
-        }
-        if (payloadObj.province) {
-          const pv = payloadObj.province.toLowerCase();
-          items = items.filter(
-            (i) => i.province_code === pv || (i.province_name || "").toLowerCase().includes(pv)
-          );
-        }
-        if (payloadObj.status) {
-          items = items.filter((i) => i.effectiveness_status === payloadObj.status);
-        }
-        if (payloadObj.year) {
-          items = items.filter((i) => i.doc_uri.includes(`/${payloadObj.year}/`));
-        }
-        if (payloadObj.issuer) {
-          const iss = payloadObj.issuer.toLowerCase();
-          items = items.filter((i) => i.issuer.toLowerCase().includes(iss));
-        }
+        const items = filterSandboxDocs(baseItems, payloadObj, "effectiveness_status");
+        const offset = (page - 1) * limit;
         const out = {
-          items: items.slice(0, limit),
+          items: items.slice(offset, offset + limit),
           pagination: {
             page,
             limit,
@@ -4406,7 +4610,7 @@
         const out = {
           subscription_id: "01950000-0000-7000-8000-000000000601",
           domains: payloadObj.domains || ["tax", "e-invoices"],
-          doc_uris: payloadObj.doc_uris || ["vn/nd/2020/123-nd-cp"],
+          doc_uris: Array.isArray(payloadObj.doc_uris) ? payloadObj.doc_uris : [],
           entity_profile_id: payloadObj.entity_profile_id || null,
           webhook_url_host: host,
           signing_secret_once: "whsec_sandbox_demo_only_not_a_real_secret_0001",
@@ -5357,6 +5561,8 @@
           id: fieldId,
           type: "checkbox",
           "data-param-key": spec.key,
+          "data-hint-id": hintParts.length ? hintId : "",
+          "aria-invalid": "false",
           onChange: (e) => {
             values[spec.key] = Boolean(e.target.checked);
             updateSandboxSimulationOnly();
@@ -5411,7 +5617,9 @@
           el(
             "div",
             { className: "sandbox-field-head" },
-            el("label", { for: fieldId }, spec.label),
+            spec.inputKind === "checkbox"
+              ? el("span", { className: "sandbox-field-name" }, spec.label)
+              : el("label", { for: fieldId }, spec.label),
             el(
               "span",
               { className: `badge ${spec.required ? "badge-paid" : ""}` },
@@ -5837,7 +6045,12 @@
 
   globalThis.__DOS_LUAT_PORTAL__ = Object.freeze({
     state,
+    I18N: Object.freeze({
+      vi: Object.freeze({ ...I18N.vi }),
+      en: Object.freeze({ ...I18N.en }),
+    }),
     validateIsoDate,
+    isPrivateOrLocalHostname,
     parseAndValidateCanonicalUri,
     computeBrowserHmacSha256,
     constantTimeEqual,

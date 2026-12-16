@@ -1123,7 +1123,8 @@
     margin-block-end: 0.9rem;
   }
 
-  .playground-field label {
+  .playground-field label,
+  .sandbox-field-name {
     font-size: 0.86rem;
     font-weight: 700;
     color: var(--text-primary);
