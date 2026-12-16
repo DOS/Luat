@@ -73,6 +73,15 @@ Note: `DOS/Luat` shares GitHub Project #6 (`DOS.AI Backlog`) with `DOS/DOS.AI`'s
 - required_checks: `Validate Specs, MCP & Boundary Hygiene`,
   `TypeScript SDK (@dos.ai/law)`, `Python SDK (dos-law)` (GitHub
   Actions, app id 15368)
+- local_reviews: under D-041 (updated 2026-12-16): launch `claude-review`
+  concurrently in parallel with fresh-context subagent review (never
+  sequential): normal/`standard` PRs run `claude-review --base origin/main`
+  (Sonnet) + fresh-context subagent (skip `codex review`); high-risk/`critical`
+  PRs run `claude-review --critical --base origin/main` (Opus) +
+  `codex review -c model_reasoning_effort=high --base origin/main` (`gpt-6.3-astra`)
+  + fresh-context subagent in parallel; ultra-sensitive auth/security/release
+  changes use `-c model_reasoning_effort=xhigh` (single pre-PR pass; skip
+  post-PR re-runs unless high-risk scope changes; fall back on quota).
 
 ## Sessions
 
