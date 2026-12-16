@@ -3,7 +3,7 @@
 > Closed-Core, Open-Ecosystem Vietnamese Legal Intelligence Infrastructure (Apache-2.0). Unified REST API v1 (https://api.dos.ai/v1/law, 19 operations across 17 paths), Streamable HTTP MCP (https://api.dos.ai/mcp/law, MCP 2025-03-26, 11 tools), official TypeScript/Python/Go SDKs, Agent Skills, and no-code templates backing https://luat.app.
 
 - Unified API Key & OAuth 2.1: 1 unified `dos_sk_...` key (or DOS.Me OAuth 2.1) at https://app.dos.ai and https://luat.app/api-mcp
-- MCP Registry ID: `ai.dos/law` (v0.4.0)
+- MCP Registry ID: `ai.dos/law` (v0.5.0)
 - Zero-Hallucination Grounding: Every retrieval/verification call returns an `EvidencePack` with Canonical ELI/AKN URIs (`vn/{doc_type}/{year}/{normalized_number}`) and immutable `version_id`s
 
 ## Core Endpoints & Machine-Readable Specs
@@ -19,8 +19,8 @@
 
 ## Official SDKs (Zero Runtime Dependencies)
 
-- [TypeScript SDK (@dos.ai/law v0.4.0)](https://www.npmjs.com/package/@dos.ai/law): npm package `@dos.ai/law` + `dos-law-check` CLI (source: https://github.com/DOS/Luat/tree/main/sdks/typescript)
-- [Python SDK (dos-law v0.4.0)](https://pypi.org/project/dos-law/): PyPI package `dos-law` (`import dos_law`) with sync & async REST/MCP clients (source: https://github.com/DOS/Luat/tree/main/sdks/python)
+- [TypeScript SDK (@dos.ai/law v0.5.0)](https://www.npmjs.com/package/@dos.ai/law): npm package `@dos.ai/law` + `dos-law-check` CLI (source: https://github.com/DOS/Luat/tree/main/sdks/typescript)
+- [Python SDK (dos-law v0.5.0)](https://pypi.org/project/dos-law/): PyPI package `dos-law` (`import dos_law`) with sync & async REST/MCP clients (source: https://github.com/DOS/Luat/tree/main/sdks/python)
 - [Go SDK (github.com/DOS/Luat/sdks/go)](https://github.com/DOS/Luat/tree/main/sdks/go): Zero-dependency Go 1.22+ module (`doslaw`) for REST v1, MCP 2025-03-26, Canonical URIs, and HMAC-SHA256 webhooks
 
 ## MCP Registry, Client Configs & Agent Skills

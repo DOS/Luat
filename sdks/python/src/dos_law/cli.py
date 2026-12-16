@@ -83,7 +83,9 @@ def _get_package_version() -> str:
     try:
         return pkg_version("dos-law")
     except PackageNotFoundError:
-        return "0.4.0"
+        from . import __version__
+
+        return __version__
 
 
 class _NoRedirectHandler(urllib.request.HTTPRedirectHandler):
