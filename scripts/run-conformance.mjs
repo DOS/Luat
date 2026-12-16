@@ -27,12 +27,14 @@ const {
 
 const tsSdk = await import(join(ROOT, "sdks/typescript/dist/index.js"));
 const {
+  DosLawClient,
   assertValidWebhookSignature,
   DosLawMcpClient,
   getLawToolDefinitions,
   isValidCanonicalUri,
   isValidDocumentUri,
   MCP_PROTOCOL_VERSION,
+  parseCanonicalUri,
   signWebhookPayload,
   verifyWebhookSignature,
 } = tsSdk;
@@ -66,6 +68,202 @@ const UUID_RE =
 const ISO_DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 const ISO_DATETIME_RE =
   /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})$/;
+
+const SHARED_URI_VECTORS = [
+  {
+    uri: "vn/luat/2019/38-2019-qh14",
+    validCanonical: true,
+    validDocument: true,
+    expectedCountry: "vn",
+    expectedDocType: "luat",
+    expectedYear: 2019,
+    expectedNormalizedNumber: "38-2019-qh14",
+    expectedDocURI: "vn/luat/2019/38-2019-qh14",
+    expectedNodeType: "document",
+    expectedSegments: [],
+  },
+  {
+    uri: "vn/nd/2020/123-nd-cp/art-10/cl-2/pt-a",
+    validCanonical: true,
+    validDocument: false,
+    expectedCountry: "vn",
+    expectedDocType: "nd",
+    expectedYear: 2020,
+    expectedNormalizedNumber: "123-nd-cp",
+    expectedDocURI: "vn/nd/2020/123-nd-cp",
+    expectedNodeType: "point",
+    expectedSegments: [
+      { prefix: "art", id: "10" },
+      { prefix: "cl", id: "2" },
+      { prefix: "pt", id: "a" },
+    ],
+  },
+  {
+    uri: "vn/nd/2020/123-nd-cp/part-1/ch-2/sec-1/art-15",
+    validCanonical: true,
+    validDocument: false,
+    expectedCountry: "vn",
+    expectedDocType: "nd",
+    expectedYear: 2020,
+    expectedNormalizedNumber: "123-nd-cp",
+    expectedDocURI: "vn/nd/2020/123-nd-cp",
+    expectedNodeType: "article",
+    expectedSegments: [
+      { prefix: "part", id: "1" },
+      { prefix: "ch", id: "2" },
+      { prefix: "sec", id: "1" },
+      { prefix: "art", id: "15" },
+    ],
+  },
+  {
+    uri: "vn/tt/2021/78-2021-tt-btc/app-1",
+    validCanonical: true,
+    validDocument: false,
+    expectedCountry: "vn",
+    expectedDocType: "tt",
+    expectedYear: 2021,
+    expectedNormalizedNumber: "78-2021-tt-btc",
+    expectedDocURI: "vn/tt/2021/78-2021-tt-btc",
+    expectedNodeType: "appendix",
+    expectedSegments: [{ prefix: "app", id: "1" }],
+  },
+  {
+    uri: "vn/luat/2019/38-2019-qh14/art-10a/cl-2",
+    validCanonical: true,
+    validDocument: false,
+    expectedCountry: "vn",
+    expectedDocType: "luat",
+    expectedYear: 2019,
+    expectedNormalizedNumber: "38-2019-qh14",
+    expectedDocURI: "vn/luat/2019/38-2019-qh14",
+    expectedNodeType: "clause",
+    expectedSegments: [
+      { prefix: "art", id: "10a" },
+      { prefix: "cl", id: "2" },
+    ],
+  },
+  {
+    uri: "vn/nq/2025/01-2025-nq-hdnd",
+    validCanonical: true,
+    validDocument: true,
+    expectedCountry: "vn",
+    expectedDocType: "nq",
+    expectedYear: 2025,
+    expectedNormalizedNumber: "01-2025-nq-hdnd",
+    expectedDocURI: "vn/nq/2025/01-2025-nq-hdnd",
+    expectedNodeType: "document",
+    expectedSegments: [],
+  },
+  {
+    uri: "vn/hp/2013/hien-phap-2013",
+    validCanonical: true,
+    validDocument: true,
+    expectedCountry: "vn",
+    expectedDocType: "hp",
+    expectedYear: 2013,
+    expectedNormalizedNumber: "hien-phap-2013",
+    expectedDocURI: "vn/hp/2013/hien-phap-2013",
+    expectedNodeType: "document",
+    expectedSegments: [],
+  },
+  { uri: "", validCanonical: false, validDocument: false },
+  { uri: "vn/nd", validCanonical: false, validDocument: false },
+  { uri: "us/nd/2020/123-nd-cp", validCanonical: false, validDocument: false },
+  { uri: "vn/unknown/2020/123-nd-cp", validCanonical: false, validDocument: false },
+  { uri: "vn/nd/1899/123-nd-cp", validCanonical: false, validDocument: false },
+  { uri: "vn/nd/2200/123-nd-cp", validCanonical: false, validDocument: false },
+  { uri: "vn/ND/2020/123-nd-cp", validCanonical: false, validDocument: false },
+  { uri: "vn/nd/2020/123-nd-cp/cl-2/art-10", validCanonical: false, validDocument: false },
+  { uri: "vn/nd/2020/123-nd-cp/part-1/app-1", validCanonical: false, validDocument: false },
+  { uri: "vn/nd/2020/123-nd-cp/art-1/art-2", validCanonical: false, validDocument: false },
+  { uri: " vn/nd/2020/123-nd-cp", validCanonical: false, validDocument: false },
+  { uri: "vn/nd/2020/../123-nd-cp", validCanonical: false, validDocument: false },
+  { uri: "vn/nd/2020//123-nd-cp", validCanonical: false, validDocument: false },
+  { uri: "vn/nd/2020\\123-nd-cp", validCanonical: false, validDocument: false },
+  { uri: `vn/nd/2020/${"a".repeat(65)}`, validCanonical: false, validDocument: false },
+  { uri: `vn/nd/2020/123-nd-cp/art-${"a".repeat(250)}`, validCanonical: false, validDocument: false },
+];
+
+const goBin = process.env.GO_BIN || "go";
+
+function buildGoConformanceRunner() {
+  const tmpDir = mkdtempSync(join(tmpdir(), "luat-go-conformance-"));
+  const binPath = join(
+    tmpDir,
+    process.platform === "win32" ? "conformance.exe" : "conformance"
+  );
+  const res = spawnSync(
+    goBin,
+    ["build", "-o", binPath, "./cmd/conformance"],
+    {
+      cwd: join(ROOT, "sdks/go"),
+      encoding: "utf8",
+      env: process.env,
+    }
+  );
+  if (res.status !== 0) {
+    assert(
+      false,
+      `Go conformance runner build failed (exit ${res.status}): ${res.stderr || res.stdout}`
+    );
+    return { tmpDir, binPath: null };
+  }
+  return { tmpDir, binPath };
+}
+
+async function runGoConformance(binPath, mode, payload) {
+  if (!binPath) {
+    return { ok: false, errors: ["Go conformance binary is unavailable (build failed)"] };
+  }
+  const proc = await new Promise((resolveProc) => {
+    const child = spawn(binPath, ["-mode", mode], {
+      cwd: join(ROOT, "sdks/go"),
+      env: process.env,
+    });
+    let stdout = "";
+    let stderr = "";
+    child.stdout.setEncoding("utf8");
+    child.stderr.setEncoding("utf8");
+    child.stdout.on("data", (d) => {
+      stdout += d;
+    });
+    child.stderr.on("data", (d) => {
+      stderr += d;
+    });
+    child.on("error", (err) => {
+      resolveProc({ status: 1, stdout, stderr: `${stderr}\n${err.message}` });
+    });
+    child.on("close", (status) => {
+      resolveProc({ status, stdout, stderr });
+    });
+    child.stdin.write(JSON.stringify(payload));
+    child.stdin.end();
+  });
+
+  if (proc.stdout.trim()) {
+    try {
+      const parsed = JSON.parse(proc.stdout.trim());
+      if (proc.status !== 0 && parsed.ok !== false) {
+        parsed.ok = false;
+      }
+      if (
+        proc.status !== 0 &&
+        (!Array.isArray(parsed.errors) || parsed.errors.length === 0)
+      ) {
+        parsed.errors = [proc.stderr.trim() || `Go conformance exited ${proc.status}`];
+      }
+      return parsed;
+    } catch {
+      // fall through to structured error
+    }
+  }
+  return {
+    ok: false,
+    errors: [
+      `Go conformance (${mode}) failed (exit ${proc.status}): ${proc.stderr || proc.stdout}`,
+    ],
+  };
+}
 
 // 1. Validate minimal and enriched EvidencePack fixtures + BrowseCatalog fixture + LawErrorCode
 const epSchema = readJson("specs/evidence-pack.schema.json");
@@ -424,10 +622,14 @@ for (const axis of bmFixture.axes) {
   }
 }
 
-// 4. Cross-SDK TS <-> Python HMAC-SHA256 interoperability + Python webhook receiver test
+// 4. Cross-SDK TS <-> Python <-> Go HMAC-SHA256 interoperability + webhook receiver tests
 const vectors = readJson("tests/conformance/fixtures/hmac-vectors.json");
 const pythonBin = process.env.PYTHON_BIN || "python3";
+const goRunner = buildGoConformanceRunner();
 
+try {
+{
+const hmacVectorsForGo = [];
 for (const vec of vectors) {
   const tsSigned = signWebhookPayload({
     secret: vec.secret,
@@ -538,6 +740,7 @@ print(json.dumps({"pyHeaders": py_signed.headers, "pySignature": py_signed.signa
       false,
       `Python interop check failed (exit ${pyProc.status}): ${pyProc.stderr || pyProc.stdout}`
     );
+    hmacVectorsForGo.push({ ...vec, tsHeaders: tsSigned.headers });
     continue;
   }
 
@@ -554,6 +757,72 @@ print(json.dumps({"pyHeaders": py_signed.headers, "pySignature": py_signed.signa
     nowSeconds: vec.timestampSec + 5,
   });
   assert(crossTs.deliveryId === vec.deliveryId, "Python -> TS cross-verify failed");
+  hmacVectorsForGo.push({
+    ...vec,
+    tsHeaders: tsSigned.headers,
+    pyHeaders: pyOut.pyHeaders,
+  });
+}
+
+const goHmacOut = await runGoConformance(goRunner.binPath, "hmac", {
+  hmacVectors: hmacVectorsForGo,
+  webhookEvents: whFixtures,
+});
+if (!goHmacOut.ok) {
+  assert(
+    false,
+    `Go HMAC conformance failed: ${(goHmacOut.errors ?? []).join("; ")}`
+  );
+} else {
+  const goResults = goHmacOut.hmacResults ?? [];
+  assert(
+    goResults.length === hmacVectorsForGo.length,
+    `Go HMAC returned ${goResults.length} results, expected ${hmacVectorsForGo.length}`
+  );
+  for (let i = 0; i < hmacVectorsForGo.length; i++) {
+    const vec = hmacVectorsForGo[i];
+    const goRes = goResults[i];
+    if (!goRes) continue;
+    assert(
+      goRes.signature === vec.expectedSignature,
+      `Go signature mismatch for ${vec.name}: ${goRes.signature} !== ${vec.expectedSignature}`
+    );
+    const crossGoToTs = assertValidWebhookSignature({
+      secret: vec.secret,
+      rawBody: vec.rawBody,
+      headers: goRes.headers,
+      nowSeconds: vec.timestampSec + 5,
+    });
+    assert(crossGoToTs.deliveryId === vec.deliveryId, "Go -> TS cross-verify failed");
+
+    const pyVerifyGoProc = spawnSync(
+      pythonBin,
+      [
+        "-c",
+        `import json, sys
+from dos_law import assert_valid_webhook_signature
+p = json.loads(sys.stdin.read())
+res = assert_valid_webhook_signature(p["secret"], p["rawBody"].encode("utf-8"), p["headers"], now_seconds=p["timestampSec"] + 5)
+assert res.delivery_id == p["deliveryId"]`,
+      ],
+      {
+        input: JSON.stringify({
+          secret: vec.secret,
+          rawBody: vec.rawBody,
+          headers: goRes.headers,
+          timestampSec: vec.timestampSec,
+          deliveryId: vec.deliveryId,
+        }),
+        encoding: "utf8",
+        env: { ...process.env, PYTHONPATH: join(ROOT, "sdks/python/src") },
+      }
+    );
+    assert(
+      pyVerifyGoProc.status === 0,
+      `Go -> Python cross-verify failed: ${pyVerifyGoProc.stderr || pyVerifyGoProc.stdout}`
+    );
+  }
+}
 }
 
 // 5. E2E test for examples/typescript/webhook-receiver.ts against real loopback HTTP server
@@ -674,11 +943,11 @@ print(json.dumps({"pyHeaders": py_signed.headers, "pySignature": py_signed.signa
   }
 }
 
-// 6. Full 11-tool Streamable HTTP MCP 2025-03-26 Mock Server E2E (TS + Python SDKs)
+// 6. Full 11-tool Streamable HTTP MCP 2025-03-26 Mock Server E2E (TS + Python + Go SDKs)
 {
   const mcpManifest = readJson("mcp/tools.json");
   const expectedApiKey = "dos_sk_conformance_mock_key";
-  const calledToolsByClient = { ts: new Set(), py: new Set() };
+  const calledToolsByClient = { ts: new Set(), py: new Set(), go: new Set() };
   let notificationsInitializedCount = 0;
 
   const mcpServer = createServer(async (req, res) => {
@@ -890,9 +1159,28 @@ print(json.dumps({"called": seen}))
       assert(calledToolsByClient.py.size === 11, "Python MCP did not cover all 11 tools");
     }
 
+    // 6c. Go MCPClient across all 11 tools against the same live loopback mock server
+    const goMcpOut = await runGoConformance(goRunner.binPath, "mcp", {
+      mcpEndpoint: mcpUrl,
+      mcpApiKey: expectedApiKey,
+      expectedMcpTools: mcpManifest.tools.map((t) => t.name),
+    });
+    if (!goMcpOut.ok) {
+      assert(
+        false,
+        `Go 11-tool MCP E2E failed: ${(goMcpOut.errors ?? []).join("; ")}`
+      );
+    } else {
+      for (const n of goMcpOut.mcpTools ?? []) calledToolsByClient.go.add(n);
+      assert(
+        calledToolsByClient.go.size === 11,
+        `Go MCP did not cover all 11 tools (got ${calledToolsByClient.go.size})`
+      );
+    }
+
     assert(
-      notificationsInitializedCount === 2,
-      `Expected 2 notifications/initialized handshakes (TS + Python), got ${notificationsInitializedCount}`
+      notificationsInitializedCount === 3,
+      `Expected 3 notifications/initialized handshakes (TS + Python + Go), got ${notificationsInitializedCount}`
     );
   } finally {
     await new Promise((resolveClose) => mcpServer.close(resolveClose));
@@ -1143,6 +1431,94 @@ print(json.dumps({
         "Python get_law_tool_definitions() search_laws advanced filters diverged from mcp/tools.json"
       );
     }
+  }
+
+  // 7b. Cross-SDK Canonical URI vector parity (TS + Python + Go) & Go constants parity
+  for (const vec of SHARED_URI_VECTORS) {
+    assert(
+      isValidCanonicalUri(vec.uri) === vec.validCanonical,
+      `TS isValidCanonicalUri(${JSON.stringify(vec.uri)}) mismatch`
+    );
+    assert(
+      isValidDocumentUri(vec.uri) === vec.validDocument,
+      `TS isValidDocumentUri(${JSON.stringify(vec.uri)}) mismatch`
+    );
+    const parsed = parseCanonicalUri(vec.uri);
+    if (vec.validCanonical) {
+      assert(
+        parsed !== null &&
+          parsed.isDocumentUri === vec.validDocument &&
+          (!vec.expectedDocType || parsed.docType === vec.expectedDocType) &&
+          (!vec.expectedYear || parsed.year === vec.expectedYear) &&
+          (!vec.expectedNodeType || parsed.nodeType === vec.expectedNodeType) &&
+          (!vec.expectedSegments ||
+            JSON.stringify(parsed.segments) === JSON.stringify(vec.expectedSegments)),
+        `TS parseCanonicalUri(${JSON.stringify(vec.uri)}) mismatch: ${JSON.stringify(parsed)}`
+      );
+    } else {
+      assert(parsed === null, `TS parseCanonicalUri(${JSON.stringify(vec.uri)}) expected null`);
+    }
+  }
+
+  const pyUriProc = spawnSync(
+    pythonBin,
+    [
+      "-c",
+      `import json, sys
+from dos_law import is_valid_canonical_uri, is_valid_document_uri, parse_canonical_uri
+vectors = json.loads(sys.stdin.read())
+for vec in vectors:
+    u = vec["uri"]
+    assert is_valid_canonical_uri(u) == vec["validCanonical"], u
+    assert is_valid_document_uri(u) == vec["validDocument"], u
+    parsed = parse_canonical_uri(u)
+    if vec["validCanonical"]:
+        assert parsed is not None
+        assert parsed.is_document_uri == vec["validDocument"]
+        if vec.get("expectedDocType"):
+            assert parsed.doc_type == vec["expectedDocType"]
+        if vec.get("expectedYear"):
+            assert parsed.year == vec["expectedYear"]
+        if vec.get("expectedNodeType"):
+            assert parsed.node_type == vec["expectedNodeType"]
+        if vec.get("expectedSegments") is not None:
+            got_segs = [{"prefix": s.prefix, "id": s.id} for s in parsed.segments]
+            assert got_segs == vec["expectedSegments"], (got_segs, vec["expectedSegments"])
+    else:
+        assert parsed is None`,
+    ],
+    {
+      input: JSON.stringify(SHARED_URI_VECTORS),
+      encoding: "utf8",
+      env: { ...process.env, PYTHONPATH: join(ROOT, "sdks/python/src") },
+    }
+  );
+  assert(
+    pyUriProc.status === 0,
+    `Python Canonical URI vector parity failed: ${pyUriProc.stderr || pyUriProc.stdout}`
+  );
+
+  const goConstAndUriOut = await runGoConformance(goRunner.binPath, "constants,uri", {
+    constants: {
+      defaultBaseUrl: "https://api.dos.ai/v1/law",
+      defaultMcpUrl: "https://api.dos.ai/mcp/law",
+      mcpProtocolVersion: MCP_PROTOCOL_VERSION,
+      vietnamProvinceCodes: CANONICAL_VIETNAM_PROVINCE_CODES,
+      searchInScopes: expectedSearchInScope,
+      lawErrorCodes: epSchema.$defs.LawErrorCode.enum,
+    },
+    uriVectors: SHARED_URI_VECTORS,
+  });
+  if (!goConstAndUriOut.ok) {
+    assert(
+      false,
+      `Go constants/URI conformance failed: ${(goConstAndUriOut.errors ?? []).join("; ")}`
+    );
+  } else {
+    assert(
+      goConstAndUriOut.uriChecked === SHARED_URI_VECTORS.length,
+      `Go URI conformance checked ${goConstAndUriOut.uriChecked} vectors, expected ${SHARED_URI_VECTORS.length}`
+    );
   }
 }
 
@@ -1819,6 +2195,545 @@ print(json.dumps({"oa": oa, "cl": cl, "gm": gm}, ensure_ascii=False))
   }
 }
 
+// 10. All 19 REST v1 Endpoints Loopback Conformance (TS + Python + Go)
+{
+  const restApiKey = "dos_sk_conformance_mock_key";
+  const catalogFixture = readJson("tests/conformance/fixtures/browse-catalog.valid.json");
+  const expectedRestRoutes = [
+    "GET /v1/law/catalog",
+    "POST /v1/law/search",
+    "GET /v1/law/article",
+    "GET /v1/law/as-of",
+    "POST /v1/law/effectiveness",
+    "POST /v1/law/compare",
+    "POST /v1/law/related",
+    "POST /v1/law/recent-changes",
+    "POST /v1/law/wiki/topics",
+    "GET /v1/law/wiki/topics/hoa-don-dien-tu",
+    "POST /v1/law/citations/verify",
+    "POST /v1/law/compliance/obligations",
+    "POST /v1/law/watch/subscriptions",
+    "GET /v1/law/watch/subscriptions",
+    "DELETE /v1/law/watch/subscriptions/01950000-0000-7000-8000-000000000010",
+    "POST /v1/law/feedback",
+    "GET /v1/law/annotations",
+    "POST /v1/law/annotations",
+    "DELETE /v1/law/annotations/01950000-0000-7000-8000-000000000020",
+  ];
+  const seenRestRoutes = {
+    ts: new Set(),
+    py: new Set(),
+    go: new Set(),
+  };
+  let activeRestSdk = "ts";
+  const restServerErrors = [];
+
+  const restServer = createServer(async (req, res) => {
+    const chunks = [];
+    for await (const c of req) chunks.push(c);
+    const rawBody = Buffer.concat(chunks).toString("utf8");
+    const parsedUrl = new URL(req.url ?? "/", "http://127.0.0.1");
+    const routeKey = `${req.method} ${parsedUrl.pathname}`;
+
+    if (req.headers["authorization"] !== `Bearer ${restApiKey}`) {
+      res.writeHead(401, { "content-type": "application/json" });
+      res.end(JSON.stringify({ error: { code: "UNAUTHORIZED", message: "Unauthorized" } }));
+      return;
+    }
+    if (req.headers["accept"] !== "application/json") {
+      restServerErrors.push(`${activeRestSdk} ${routeKey}: missing Accept: application/json`);
+      res.writeHead(400, { "content-type": "application/json" });
+      res.end(JSON.stringify({ error: { code: "INVALID_REQUEST", message: "Missing Accept" } }));
+      return;
+    }
+    if (
+      activeRestSdk === "go" &&
+      !(req.headers["user-agent"] ?? "").startsWith("dos-law-go/")
+    ) {
+      restServerErrors.push(
+        `go ${routeKey}: expected User-Agent dos-law-go/..., got ${req.headers["user-agent"]}`
+      );
+      res.writeHead(400, { "content-type": "application/json" });
+      res.end(JSON.stringify({ error: { code: "INVALID_REQUEST", message: "Bad User-Agent" } }));
+      return;
+    }
+
+    let body = {};
+    if (req.method === "POST") {
+      if (!(req.headers["content-type"] ?? "").includes("application/json")) {
+        restServerErrors.push(`${activeRestSdk} ${routeKey}: missing Content-Type: application/json`);
+        res.writeHead(400, { "content-type": "application/json" });
+        res.end(JSON.stringify({ error: { code: "INVALID_REQUEST", message: "Missing Content-Type" } }));
+        return;
+      }
+      try {
+        body = rawBody ? JSON.parse(rawBody) : {};
+      } catch (err) {
+        restServerErrors.push(`${activeRestSdk} ${routeKey}: invalid JSON body (${err.message})`);
+        res.writeHead(400, { "content-type": "application/json" });
+        res.end(JSON.stringify({ error: { code: "INVALID_REQUEST", message: "Invalid JSON" } }));
+        return;
+      }
+    }
+
+    const sendJson = (status, payload) => {
+      seenRestRoutes[activeRestSdk].add(routeKey);
+      res.writeHead(status, { "content-type": "application/json" });
+      res.end(JSON.stringify(payload));
+    };
+
+    const sp = parsedUrl.searchParams;
+    switch (routeKey) {
+      case "GET /v1/law/catalog":
+        if (
+          sp.get("domain") !== "tax" ||
+          sp.get("doc_type") !== "nghi_dinh" ||
+          sp.get("as_of_date") !== "2026-12-12" ||
+          sp.get("status") !== "effective" ||
+          sp.get("issuer") !== "Chính phủ" ||
+          sp.get("year") !== "2020" ||
+          sp.get("sort") !== "effective_desc" ||
+          sp.get("page") !== "1" ||
+          sp.get("limit") !== "20" ||
+          sp.get("scope") !== "all" ||
+          sp.get("province") !== "ho-chi-minh"
+        ) {
+          restServerErrors.push(`${activeRestSdk} ${routeKey} query mismatch: ${parsedUrl.search}`);
+        }
+        sendJson(200, catalogFixture);
+        return;
+      case "POST /v1/law/search":
+        if (
+          body.query !== "hóa đơn điện tử" ||
+          body.doc_type !== "nd" ||
+          body.status !== "effective" ||
+          body.issuer !== "Chính phủ" ||
+          body.year !== 2020 ||
+          body.search_in !== "content" ||
+          body.scope !== "all" ||
+          body.province !== "ha-noi"
+        ) {
+          restServerErrors.push(`${activeRestSdk} ${routeKey} body mismatch: ${rawBody}`);
+        }
+        sendJson(200, epFixtures[1].data);
+        return;
+      case "GET /v1/law/article":
+        if (
+          sp.get("node_uri") !== "vn/nd/2020/123-nd-cp/art-10/cl-2" ||
+          sp.get("as_of_date") !== "2025-12-31"
+        ) {
+          restServerErrors.push(`${activeRestSdk} ${routeKey} query mismatch: ${parsedUrl.search}`);
+        }
+        sendJson(200, {
+          breadcrumbs: [{ node_uri: "vn/nd/2020/123-nd-cp/art-10", heading: "Điều 10" }],
+          evidence_pack: epFixtures[0].data,
+        });
+        return;
+      case "GET /v1/law/as-of":
+        if (
+          sp.get("doc_uri") !== "vn/nd/2020/123-nd-cp" ||
+          sp.get("as_of_date") !== "2025-12-31" ||
+          sp.get("locale") !== "en"
+        ) {
+          restServerErrors.push(`${activeRestSdk} ${routeKey} query mismatch: ${parsedUrl.search}`);
+        }
+        sendJson(200, {
+          doc_uri: "vn/nd/2020/123-nd-cp",
+          as_of_date: "2025-12-31",
+          consolidation_type: "synthesized",
+          official_source_disclaimer: "Synthesized point-in-time view; verify against official Gazette.",
+          evidence_pack: epFixtures[0].data,
+        });
+        return;
+      case "POST /v1/law/effectiveness":
+        if (
+          body.doc_uri_or_node_uri !== "vn/nd/2020/123-nd-cp/art-10/cl-2" ||
+          body.as_of_date !== "2025-12-31"
+        ) {
+          restServerErrors.push(`${activeRestSdk} ${routeKey} body mismatch: ${rawBody}`);
+        }
+        sendJson(200, {
+          uri: "vn/nd/2020/123-nd-cp/art-10/cl-2",
+          as_of_date: "2025-12-31",
+          effectiveness_status: "effective",
+          valid_range: ["2022-07-01", "2026-07-01"],
+          modifying_edges: [
+            {
+              edge_id: "01950000-0000-7000-8000-000000000201",
+              relation_type: "amends",
+              source_node_uri: "vn/nd/2025/70-nd-cp/art-1",
+              effective_from: "2025-06-01",
+            },
+          ],
+          warnings: [],
+        });
+        return;
+      case "POST /v1/law/compare":
+        if (
+          body.node_uri !== "vn/nd/2020/123-nd-cp/art-10/cl-2" ||
+          body.date_a !== "2025-01-01" ||
+          body.date_b !== "2026-07-01"
+        ) {
+          restServerErrors.push(`${activeRestSdk} ${routeKey} body mismatch: ${rawBody}`);
+        }
+        sendJson(200, {
+          node_uri: "vn/nd/2020/123-nd-cp/art-10/cl-2",
+          date_a: "2025-01-01",
+          date_b: "2026-07-01",
+          version_a_id: "01950000-0000-7000-8000-000000000001",
+          version_b_id: "01950000-0000-7000-8000-000000000002",
+          changed: true,
+          diff_hunks: [{ op: "replace", text_a: "Old clause text", text_b: "Updated clause text" }],
+        });
+        return;
+      case "POST /v1/law/related":
+        if (body.doc_uri !== "vn/nd/2020/123-nd-cp" || body.depth !== 2) {
+          restServerErrors.push(`${activeRestSdk} ${routeKey} body mismatch: ${rawBody}`);
+        }
+        sendJson(200, {
+          root_doc_uri: "vn/nd/2020/123-nd-cp",
+          depth: 2,
+          edges: [
+            {
+              edge_id: "01950000-0000-7000-8000-000000000301",
+              source_node_uri: "vn/tt/2021/78-2021-tt-btc",
+              target_node_uri: "vn/nd/2020/123-nd-cp",
+              relation_type: "guides",
+              valid_range: ["2022-07-01", null],
+              confidence: 0.98,
+            },
+          ],
+        });
+        return;
+      case "POST /v1/law/recent-changes":
+        if (body.since_date !== "2026-01-01" || body.impact_level !== "high") {
+          restServerErrors.push(`${activeRestSdk} ${routeKey} body mismatch: ${rawBody}`);
+        }
+        sendJson(200, {
+          since_date: "2026-01-01",
+          changes: [
+            {
+              doc_uri: "vn/nd/2020/123-nd-cp",
+              doc_number: "123/2020/ND-CP",
+              title: "Nghị định quy định về hóa đơn, chứng từ",
+              change_type: "amended",
+              effective_from: "2026-06-01",
+              impact_level: "high",
+              preliminary: false,
+              domains: ["tax", "einvoice"],
+            },
+          ],
+        });
+        return;
+      case "POST /v1/law/wiki/topics":
+        if (body.slug_or_query !== "hoa-don-dien-tu") {
+          restServerErrors.push(`${activeRestSdk} ${routeKey} body mismatch: ${rawBody}`);
+        }
+        sendJson(200, {
+          page_id: "01950000-0000-7000-8000-000000000099",
+          slug: "hoa-don-dien-tu",
+          category: "tax",
+          title: "Hóa đơn điện tử",
+          summary_md: "## Tổng quan\nQuy định tại Nghị định 123/2020/NĐ-CP.",
+          as_of_date: "2025-12-31",
+          verification_status: "verified",
+          staleness_reason: null,
+          source_version_ids: ["01950000-0000-7000-8000-000000000001"],
+        });
+        return;
+      case "GET /v1/law/wiki/topics/hoa-don-dien-tu":
+        if (sp.get("include_stale") !== "true") {
+          restServerErrors.push(`${activeRestSdk} ${routeKey} query mismatch: ${parsedUrl.search}`);
+        }
+        sendJson(200, {
+          page_id: "01950000-0000-7000-8000-000000000099",
+          slug: "hoa-don-dien-tu",
+          category: "tax",
+          title: "Hóa đơn điện tử",
+          summary_md: "## Tổng quan\nQuy định tại Nghị định 123/2020/NĐ-CP.",
+          as_of_date: "2025-12-31",
+          verification_status: "verified",
+          staleness_reason: null,
+          source_version_ids: ["01950000-0000-7000-8000-000000000001"],
+        });
+        return;
+      case "POST /v1/law/citations/verify":
+        if (body.cited_doc_number !== "123/2020/ND-CP") {
+          restServerErrors.push(`${activeRestSdk} ${routeKey} body mismatch: ${rawBody}`);
+        }
+        sendJson(200, {
+          verdict: "supported",
+          citation_exists: true,
+          effective_on_date: true,
+          evidence_pack: epFixtures[0].data,
+        });
+        return;
+      case "POST /v1/law/compliance/obligations":
+        if (body.entity_profile?.entity_type !== "sme" || body.period_ym !== "2026-07") {
+          restServerErrors.push(`${activeRestSdk} ${routeKey} body mismatch: ${rawBody}`);
+        }
+        sendJson(200, {
+          period_ym: "2026-07",
+          obligations: [
+            {
+              rule_id: "01950000-0000-7000-8000-000000000401",
+              rule_code: "VAT_MONTHLY_FILING",
+              domain: "tax",
+              title: "Nộp tờ khai thuế GTGT",
+              due_date: "2026-08-20",
+              status: "human_approved",
+              source_version_ids: ["01950000-0000-7000-8000-000000000001"],
+              details_jsonb: { frequency: "monthly" },
+            },
+          ],
+          warnings: [],
+        });
+        return;
+      case "POST /v1/law/watch/subscriptions":
+        if ("tenant_org_id" in body || body.webhook_url !== "https://example.com/hook") {
+          restServerErrors.push(`${activeRestSdk} ${routeKey} body mismatch: ${rawBody}`);
+        }
+        sendJson(201, {
+          subscription_id: "01950000-0000-7000-8000-000000000010",
+          domains: ["tax"],
+          doc_uris: ["vn/nd/2020/123-nd-cp"],
+          entity_profile_id: null,
+          webhook_url_host: "example.com",
+          signing_secret_once: "whsec_generated_123456789012345678901234",
+          created_at: "2026-12-10T02:00:00Z",
+        });
+        return;
+      case "GET /v1/law/watch/subscriptions":
+        sendJson(200, {
+          subscriptions: [
+            {
+              subscription_id: "01950000-0000-7000-8000-000000000010",
+              domains: ["tax"],
+              doc_uris: ["vn/nd/2020/123-nd-cp"],
+              entity_profile_id: null,
+              webhook_url_host: "example.com",
+              active: true,
+              created_at: "2026-12-10T02:00:00Z",
+            },
+          ],
+        });
+        return;
+      case "DELETE /v1/law/watch/subscriptions/01950000-0000-7000-8000-000000000010":
+        sendJson(200, { deleted: true });
+        return;
+      case "POST /v1/law/feedback":
+        if (body.category !== "text_error") {
+          restServerErrors.push(`${activeRestSdk} ${routeKey} body mismatch: ${rawBody}`);
+        }
+        sendJson(201, {
+          ticketId: "01950000-0000-7000-8000-000000000030",
+          status: "queued_for_review",
+          submittedAt: "2026-12-10T02:00:00Z",
+          category: "text_error",
+          sanitizedTarget: "vn/nd/2020/123-nd-cp/art-10/cl-2",
+          previewMode: false,
+        });
+        return;
+      case "GET /v1/law/annotations":
+        sendJson(200, [
+          {
+            id: "01950000-0000-7000-8000-000000000020",
+            kind: "bookmark",
+            nodeUri: "vn/nd/2020/123-nd-cp/art-10",
+            title: "Bookmark",
+            updatedAt: "2026-12-10T02:00:00Z",
+          },
+        ]);
+        return;
+      case "POST /v1/law/annotations":
+        if (body.kind !== "bookmark" || body.title !== "E-invoice") {
+          restServerErrors.push(`${activeRestSdk} ${routeKey} body mismatch: ${rawBody}`);
+        }
+        sendJson(201, {
+          id: "01950000-0000-7000-8000-000000000020",
+          kind: "bookmark",
+          nodeUri: "vn/nd/2020/123-nd-cp/art-10",
+          title: "E-invoice",
+          noteBody: "Key provision",
+          updatedAt: "2026-12-10T02:00:00Z",
+        });
+        return;
+      case "DELETE /v1/law/annotations/01950000-0000-7000-8000-000000000020":
+        sendJson(200, { deleted: true });
+        return;
+      default:
+        res.writeHead(404, { "content-type": "application/json" });
+        res.end(JSON.stringify({ error: { code: "NOT_FOUND", message: `Unknown route ${routeKey}` } }));
+    }
+  });
+
+  await new Promise((resolveListen) => restServer.listen(0, "127.0.0.1", resolveListen));
+  const { port } = restServer.address();
+  const restBaseUrl = `http://127.0.0.1:${port}/v1/law`;
+
+  try {
+    // 10a. TypeScript DosLawClient across all 19 REST v1 endpoints
+    activeRestSdk = "ts";
+    const tsClient = new DosLawClient({ apiKey: restApiKey, baseUrl: restBaseUrl, maxRetries: 0 });
+    const tsCat = await tsClient.browseCatalog({
+      domain: "tax",
+      doc_type: "nghi_dinh",
+      as_of_date: "2026-12-12",
+      status: "effective",
+      issuer: "Chính phủ",
+      year: 2020,
+      sort: "effective_desc",
+      page: 1,
+      limit: 20,
+      scope: "all",
+      province: "ho-chi-minh",
+    });
+    assert(tsCat.items.length === 3 && tsCat.facets.total_documents === 3, "TS browseCatalog failed");
+    const tsSearch = await tsClient.searchLaws({
+      query: "hóa đơn điện tử",
+      domains: ["tax", "einvoice"],
+      as_of_date: "2025-12-31",
+      min_tier: "gold",
+      limit: 10,
+      scope: "all",
+      province: "ha-noi",
+      doc_type: "nd",
+      status: "effective",
+      issuer: "Chính phủ",
+      year: 2020,
+      search_in: "content",
+    });
+    assert(tsSearch.evidence.length === 3, "TS searchLaws failed");
+    const tsArt = await tsClient.getArticle({ node_uri: "vn/nd/2020/123-nd-cp/art-10/cl-2", as_of_date: "2025-12-31" });
+    assert(tsArt.breadcrumbs.length === 1, "TS getArticle failed");
+    const tsAsOf = await tsClient.getLawAsOf({ doc_uri: "vn/nd/2020/123-nd-cp", as_of_date: "2025-12-31", locale: "en" });
+    assert(tsAsOf.consolidation_type === "synthesized", "TS getLawAsOf failed");
+    const tsEff = await tsClient.checkEffectiveness({ doc_uri_or_node_uri: "vn/nd/2020/123-nd-cp/art-10/cl-2", as_of_date: "2025-12-31" });
+    assert(tsEff.effectiveness_status === "effective", "TS checkEffectiveness failed");
+    const tsCmp = await tsClient.compareVersions({ node_uri: "vn/nd/2020/123-nd-cp/art-10/cl-2", date_a: "2025-01-01", date_b: "2026-07-01" });
+    assert(tsCmp.changed === true, "TS compareVersions failed");
+    const tsRel = await tsClient.getRelatedLaws({ doc_uri: "vn/nd/2020/123-nd-cp", relation_types: ["guides", "amends"], depth: 2 });
+    assert(tsRel.edges.length === 1, "TS getRelatedLaws failed");
+    const tsChg = await tsClient.getRecentChanges({ since_date: "2026-01-01", domains: ["tax"], impact_level: "high" });
+    assert(tsChg.changes.length === 1, "TS getRecentChanges failed");
+    const tsWikiPost = await tsClient.getWikiTopic({ slug_or_query: "hoa-don-dien-tu" });
+    assert(tsWikiPost.slug === "hoa-don-dien-tu", "TS getWikiTopic failed");
+    const tsWikiGet = await tsClient.getWikiTopicBySlug("hoa-don-dien-tu", { include_stale: true });
+    assert(tsWikiGet.slug === "hoa-don-dien-tu", "TS getWikiTopicBySlug failed");
+    const tsVer = await tsClient.verifyCitation({ claim_text: "Hóa đơn điện tử từ máy tính tiền", cited_doc_number: "123/2020/ND-CP", cited_article: "Điều 10", as_of_date: "2025-12-31" });
+    assert(tsVer.verdict === "supported", "TS verifyCitation failed");
+    const tsObl = await tsClient.checkObligations({ entity_profile: { entity_type: "sme", tax_method: "deduction" }, period_ym: "2026-07" });
+    assert(tsObl.obligations.length === 1, "TS checkObligations failed");
+    const tsSub = await tsClient.subscribeChanges({ domains: ["tax"], doc_uris: ["vn/nd/2020/123-nd-cp"], webhook_url: "https://example.com/hook" });
+    assert(tsSub.webhook_url_host === "example.com", "TS subscribeChanges failed");
+    const tsSubs = await tsClient.listWatchSubscriptions();
+    assert(tsSubs.subscriptions.length === 1, "TS listWatchSubscriptions failed");
+    const tsDelSub = await tsClient.deleteWatchSubscription("01950000-0000-7000-8000-000000000010");
+    assert(tsDelSub.deleted === true, "TS deleteWatchSubscription failed");
+    const tsFb = await tsClient.submitFeedback({ category: "text_error", summary: "Clause 2 wording differs from official gazette PDF.", node_uri: "vn/nd/2020/123-nd-cp/art-10/cl-2", practitioner_role: "accountant" });
+    assert(tsFb.status === "queued_for_review", "TS submitFeedback failed");
+    const tsAnns = await tsClient.listAnnotations();
+    assert(tsAnns.length === 1, "TS listAnnotations failed");
+    const tsAnn = await tsClient.createAnnotation({ kind: "bookmark", node_uri: "vn/nd/2020/123-nd-cp/art-10", title: "E-invoice", note_body: "Key provision" });
+    assert(tsAnn.title === "E-invoice", "TS createAnnotation failed");
+    const tsDelAnn = await tsClient.deleteAnnotation("01950000-0000-7000-8000-000000000020");
+    assert(tsDelAnn.deleted === true, "TS deleteAnnotation failed");
+
+    // 10b. Python DosLawClient across all 19 REST v1 endpoints
+    activeRestSdk = "py";
+    const pyRestScript = `
+import json, sys
+from dos_law import DosLawClient
+cfg = json.loads(sys.stdin.read())
+c = DosLawClient(cfg["apiKey"], base_url=cfg["baseUrl"], max_retries=0)
+assert len(c.browse_catalog(domain="tax", doc_type="nghi_dinh", as_of_date="2026-12-12", status="effective", issuer="Chính phủ", year=2020, sort="effective_desc", page=1, limit=20, scope="all", province="ho-chi-minh")["items"]) == 3
+assert len(c.search_laws(query="hóa đơn điện tử", domains=["tax", "einvoice"], as_of_date="2025-12-31", min_tier="gold", limit=10, scope="all", province="ha-noi", doc_type="nd", status="effective", issuer="Chính phủ", year=2020, search_in="content")["evidence"]) == 3
+assert len(c.get_article(node_uri="vn/nd/2020/123-nd-cp/art-10/cl-2", as_of_date="2025-12-31")["breadcrumbs"]) == 1
+assert c.get_law_as_of(doc_uri="vn/nd/2020/123-nd-cp", as_of_date="2025-12-31", locale="en")["consolidation_type"] == "synthesized"
+assert c.check_effectiveness(doc_uri_or_node_uri="vn/nd/2020/123-nd-cp/art-10/cl-2", as_of_date="2025-12-31")["effectiveness_status"] == "effective"
+assert c.compare_versions(node_uri="vn/nd/2020/123-nd-cp/art-10/cl-2", date_a="2025-01-01", date_b="2026-07-01")["changed"] is True
+assert len(c.get_related_laws(doc_uri="vn/nd/2020/123-nd-cp", relation_types=["guides", "amends"], depth=2)["edges"]) == 1
+assert len(c.get_recent_changes(since_date="2026-01-01", domains=["tax"], impact_level="high")["changes"]) == 1
+assert c.get_wiki_topic(slug_or_query="hoa-don-dien-tu")["slug"] == "hoa-don-dien-tu"
+assert c.get_wiki_topic_by_slug("hoa-don-dien-tu", include_stale=True)["slug"] == "hoa-don-dien-tu"
+assert c.verify_citation(claim_text="Hóa đơn điện tử từ máy tính tiền", cited_doc_number="123/2020/ND-CP", cited_article="Điều 10", as_of_date="2025-12-31")["verdict"] == "supported"
+assert len(c.check_obligations(entity_profile={"entity_type": "sme", "tax_method": "deduction"}, period_ym="2026-07")["obligations"]) == 1
+assert c.subscribe_changes(domains=["tax"], doc_uris=["vn/nd/2020/123-nd-cp"], webhook_url="https://example.com/hook")["webhook_url_host"] == "example.com"
+assert len(c.list_watch_subscriptions()["subscriptions"]) == 1
+assert c.delete_watch_subscription("01950000-0000-7000-8000-000000000010")["deleted"] is True
+assert c.submit_feedback(category="text_error", summary="Clause 2 wording differs from official gazette PDF.", node_uri="vn/nd/2020/123-nd-cp/art-10/cl-2", practitioner_role="accountant")["status"] == "queued_for_review"
+assert len(c.list_annotations()) == 1
+assert c.create_annotation(kind="bookmark", node_uri="vn/nd/2020/123-nd-cp/art-10", title="E-invoice", note_body="Key provision")["title"] == "E-invoice"
+assert c.delete_annotation("01950000-0000-7000-8000-000000000020")["deleted"] is True
+print(json.dumps({"ok": True}))
+`;
+    const pyRestProc = await new Promise((resolveProc) => {
+      const child = spawn(pythonBin, ["-c", pyRestScript], {
+        env: { ...process.env, PYTHONPATH: join(ROOT, "sdks/python/src") },
+      });
+      let stdout = "";
+      let stderr = "";
+      child.stdout.setEncoding("utf8");
+      child.stderr.setEncoding("utf8");
+      child.stdout.on("data", (d) => {
+        stdout += d;
+      });
+      child.stderr.on("data", (d) => {
+        stderr += d;
+      });
+      child.on("close", (status) => resolveProc({ status, stdout, stderr }));
+      child.stdin.write(JSON.stringify({ apiKey: restApiKey, baseUrl: restBaseUrl }));
+      child.stdin.end();
+    });
+    assert(
+      pyRestProc.status === 0,
+      `Python 19-endpoint REST v1 E2E failed: ${pyRestProc.stderr || pyRestProc.stdout}`
+    );
+
+    // 10c. Go doslaw.Client across all 19 REST v1 endpoints
+    activeRestSdk = "go";
+    const goRestOut = await runGoConformance(goRunner.binPath, "rest", {
+      restBaseUrl,
+      restApiKey,
+    });
+    if (!goRestOut.ok) {
+      assert(
+        false,
+        `Go 19-endpoint REST v1 E2E failed: ${(goRestOut.errors ?? []).join("; ")}`
+      );
+    } else {
+      assert(
+        (goRestOut.restRoutes ?? []).length === 19,
+        `Go REST v1 expected 19 captured routes, got ${(goRestOut.restRoutes ?? []).length}`
+      );
+    }
+
+    for (const sdkName of ["ts", "py", "go"]) {
+      for (const route of expectedRestRoutes) {
+        assert(
+          seenRestRoutes[sdkName].has(route),
+          `${sdkName.toUpperCase()} REST v1 missed route: ${route}`
+        );
+      }
+      assert(
+        seenRestRoutes[sdkName].size === 19,
+        `${sdkName.toUpperCase()} REST v1 expected 19 distinct routes, got ${seenRestRoutes[sdkName].size}`
+      );
+    }
+    for (const srvErr of restServerErrors) {
+      assert(false, `Loopback REST v1 server error: ${srvErr}`);
+    }
+  } finally {
+    restServer.closeIdleConnections?.();
+    await new Promise((resolveClose) => restServer.close(resolveClose));
+  }
+}
+} finally {
+  if (goRunner.tmpDir) {
+    rmSync(goRunner.tmpDir, { recursive: true, force: true });
+  }
+}
+
 if (errors.length > 0) {
   console.error("Conformance suite FAILED:");
   for (const err of errors) {
@@ -1828,5 +2743,5 @@ if (errors.length > 0) {
 }
 
 console.log(
-  "All JSON Schema fixtures, byte-identical TS <-> Python HMAC interop, TS & Python webhook receivers E2E, 11-tool MCP 2025-03-26 E2E, and offline OpenAI/Claude/Gemini agent-loop checks PASSED."
+  "All JSON Schema fixtures, TS/Python/Go Canonical URI & constants parity, byte-identical TS <-> Python <-> Go HMAC interop, webhook receivers, 19-endpoint REST v1 E2E, 11-tool MCP 2025-03-26 E2E, and offline OpenAI/Claude/Gemini agent-loop checks PASSED."
 );

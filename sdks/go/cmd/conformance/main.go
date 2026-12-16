@@ -1,0 +1,776 @@
+// Command conformance runs the Go SDK cross-SDK conformance suite against
+// shared URI/HMAC vectors and loopback REST v1 / MCP 2025-03-26 servers.
+package main
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"flag"
+	"fmt"
+	"io"
+	"net/http"
+	"net/url"
+	"os"
+	"reflect"
+	"strconv"
+	"strings"
+	"sync"
+	"time"
+
+	doslaw "github.com/DOS/Luat/sdks/go"
+)
+
+type uriVector struct {
+	URI                      string                     `json:"uri"`
+	ValidCanonical           bool                       `json:"validCanonical"`
+	ValidDocument            bool                       `json:"validDocument"`
+	ExpectedCountry          string                     `json:"expectedCountry,omitempty"`
+	ExpectedDocType          string                     `json:"expectedDocType,omitempty"`
+	ExpectedYear             int                        `json:"expectedYear,omitempty"`
+	ExpectedNormalizedNumber string                     `json:"expectedNormalizedNumber,omitempty"`
+	ExpectedDocURI           string                     `json:"expectedDocURI,omitempty"`
+	ExpectedNodeType         string                     `json:"expectedNodeType,omitempty"`
+	ExpectedSegments         []doslaw.StructuralSegment `json:"expectedSegments,omitempty"`
+}
+
+type hmacVectorInput struct {
+	Name              string            `json:"name"`
+	Secret            string            `json:"secret"`
+	TimestampSec      int64             `json:"timestampSec"`
+	DeliveryID        string            `json:"deliveryId"`
+	RawBody           string            `json:"rawBody"`
+	ExpectedSignature string            `json:"expectedSignature"`
+	TSHeaders         map[string]string `json:"tsHeaders,omitempty"`
+	PYHeaders         map[string]string `json:"pyHeaders,omitempty"`
+}
+
+type constantsExpectation struct {
+	DefaultBaseURL       string   `json:"defaultBaseUrl"`
+	DefaultMCPURL        string   `json:"defaultMcpUrl"`
+	MCPProtocolVersion   string   `json:"mcpProtocolVersion"`
+	VietnamProvinceCodes []string `json:"vietnamProvinceCodes"`
+	SearchInScopes       []string `json:"searchInScopes"`
+	LawErrorCodes        []string `json:"lawErrorCodes"`
+}
+
+type conformanceInput struct {
+	Constants        *constantsExpectation `json:"constants,omitempty"`
+	URIVectors       []uriVector           `json:"uriVectors,omitempty"`
+	HMACVectors      []hmacVectorInput     `json:"hmacVectors,omitempty"`
+	WebhookEvents    []json.RawMessage     `json:"webhookEvents,omitempty"`
+	RESTBaseURL      string                `json:"restBaseUrl,omitempty"`
+	RESTAPIKey       string                `json:"restApiKey,omitempty"`
+	MCPEndpoint      string                `json:"mcpEndpoint,omitempty"`
+	MCPAPIKey        string                `json:"mcpApiKey,omitempty"`
+	ExpectedMCPTools []string              `json:"expectedMcpTools,omitempty"`
+}
+
+type hmacVectorOutput struct {
+	Name      string            `json:"name"`
+	Signature string            `json:"signature"`
+	Headers   map[string]string `json:"headers"`
+}
+
+type conformanceOutput struct {
+	OK          bool               `json:"ok"`
+	URIChecked  int                `json:"uriChecked"`
+	HMACResults []hmacVectorOutput `json:"hmacResults,omitempty"`
+	RESTRoutes  []string           `json:"restRoutes,omitempty"`
+	MCPTools    []string           `json:"mcpTools,omitempty"`
+	Errors      []string           `json:"errors,omitempty"`
+}
+
+type capturedHTTPRequest struct {
+	Method        string
+	Path          string
+	RawQuery      string
+	Authorization string
+	Accept        string
+	ContentType   string
+	UserAgent     string
+	MCPSession    string
+	MCPVersion    string
+}
+
+type recordingTransport struct {
+	base http.RoundTripper
+	mu   sync.Mutex
+	reqs []capturedHTTPRequest
+}
+
+func (t *recordingTransport) RoundTrip(req *http.Request) (*http.Response, error) {
+	rec := capturedHTTPRequest{
+		Method:        req.Method,
+		Path:          req.URL.Path,
+		RawQuery:      req.URL.RawQuery,
+		Authorization: req.Header.Get("Authorization"),
+		Accept:        req.Header.Get("Accept"),
+		ContentType:   req.Header.Get("Content-Type"),
+		UserAgent:     req.Header.Get("User-Agent"),
+		MCPSession:    req.Header.Get("Mcp-Session-Id"),
+		MCPVersion:    req.Header.Get("MCP-Protocol-Version"),
+	}
+	t.mu.Lock()
+	t.reqs = append(t.reqs, rec)
+	t.mu.Unlock()
+	return t.base.RoundTrip(req)
+}
+
+func (t *recordingTransport) snapshot() []capturedHTTPRequest {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	out := make([]capturedHTTPRequest, len(t.reqs))
+	copy(out, t.reqs)
+	return out
+}
+
+type reporter struct {
+	errors []string
+}
+
+func (r *reporter) check(cond bool, format string, args ...any) {
+	if !cond {
+		r.errors = append(r.errors, fmt.Sprintf(format, args...))
+	}
+}
+
+func main() {
+	mode := flag.String("mode", "all", "Conformance suites to run (comma-separated: constants,uri,hmac,rest,mcp, or all)")
+	inputPath := flag.String("input", "", "Optional path to JSON input (defaults to stdin)")
+	flag.Parse()
+
+	cfg, err := readInput(*inputPath)
+	if err != nil {
+		writeFailure(conformanceOutput{OK: false, Errors: []string{err.Error()}})
+		os.Exit(1)
+	}
+
+	modes := parseModes(*mode)
+	rep := &reporter{}
+	out := conformanceOutput{}
+
+	if modes["all"] || modes["constants"] {
+		if cfg.Constants != nil {
+			verifyConstants(rep, cfg.Constants)
+		} else if !modes["all"] {
+			rep.check(false, "constants mode requested without constants input")
+		}
+	}
+
+	if modes["all"] || modes["uri"] {
+		if len(cfg.URIVectors) > 0 {
+			out.URIChecked = verifyURIs(rep, cfg.URIVectors)
+		} else if !modes["all"] {
+			rep.check(false, "uri mode requested without uriVectors input")
+		}
+	}
+
+	if modes["all"] || modes["hmac"] {
+		if len(cfg.HMACVectors) > 0 {
+			out.HMACResults = verifyHMAC(rep, cfg.HMACVectors, cfg.WebhookEvents)
+		} else if !modes["all"] {
+			rep.check(false, "hmac mode requested without hmacVectors input")
+		}
+	}
+
+	if modes["all"] || modes["rest"] {
+		if cfg.RESTBaseURL != "" {
+			out.RESTRoutes = verifyREST(rep, cfg.RESTBaseURL, cfg.RESTAPIKey)
+		} else if !modes["all"] {
+			rep.check(false, "rest mode requested without restBaseUrl input")
+		}
+	}
+
+	if modes["all"] || modes["mcp"] {
+		if cfg.MCPEndpoint != "" {
+			out.MCPTools = verifyMCP(rep, cfg.MCPEndpoint, cfg.MCPAPIKey, cfg.ExpectedMCPTools)
+		} else if !modes["all"] {
+			rep.check(false, "mcp mode requested without mcpEndpoint input")
+		}
+	}
+
+	out.Errors = rep.errors
+	out.OK = len(rep.errors) == 0
+
+	enc := json.NewEncoder(os.Stdout)
+	enc.SetEscapeHTML(false)
+	if err := enc.Encode(out); err != nil {
+		fmt.Fprintf(os.Stderr, "encode conformance output: %v\n", err)
+		os.Exit(1)
+	}
+	if !out.OK {
+		os.Exit(1)
+	}
+}
+
+func readInput(inputPath string) (*conformanceInput, error) {
+	var raw []byte
+	var err error
+	if strings.TrimSpace(inputPath) != "" {
+		raw, err = os.ReadFile(inputPath)
+	} else {
+		raw, err = io.ReadAll(os.Stdin)
+	}
+	if err != nil {
+		return nil, fmt.Errorf("read conformance input: %w", err)
+	}
+	var cfg conformanceInput
+	if err := json.Unmarshal(raw, &cfg); err != nil {
+		return nil, fmt.Errorf("decode conformance input JSON: %w", err)
+	}
+	return &cfg, nil
+}
+
+func parseModes(raw string) map[string]bool {
+	out := make(map[string]bool)
+	for _, part := range strings.Split(raw, ",") {
+		clean := strings.TrimSpace(strings.ToLower(part))
+		if clean != "" {
+			out[clean] = true
+		}
+	}
+	if len(out) == 0 {
+		out["all"] = true
+	}
+	return out
+}
+
+func writeFailure(out conformanceOutput) {
+	enc := json.NewEncoder(os.Stdout)
+	enc.SetEscapeHTML(false)
+	_ = enc.Encode(out)
+}
+
+func verifyConstants(rep *reporter, want *constantsExpectation) {
+	rep.check(doslaw.DefaultBaseURL == want.DefaultBaseURL, "DefaultBaseURL = %q, want %q", doslaw.DefaultBaseURL, want.DefaultBaseURL)
+	rep.check(doslaw.DefaultMCPURL == want.DefaultMCPURL, "DefaultMCPURL = %q, want %q", doslaw.DefaultMCPURL, want.DefaultMCPURL)
+	rep.check(doslaw.MCPProtocolVersion == want.MCPProtocolVersion, "MCPProtocolVersion = %q, want %q", doslaw.MCPProtocolVersion, want.MCPProtocolVersion)
+
+	gotProvinces := make([]string, len(doslaw.VietnamProvinceCodes))
+	for i, p := range doslaw.VietnamProvinceCodes {
+		gotProvinces[i] = string(p)
+	}
+	rep.check(reflect.DeepEqual(gotProvinces, want.VietnamProvinceCodes), "VietnamProvinceCodes diverged from canonical list (got %d, want %d)", len(gotProvinces), len(want.VietnamProvinceCodes))
+
+	gotSearchIn := make([]string, len(doslaw.SearchInScopes))
+	for i, s := range doslaw.SearchInScopes {
+		gotSearchIn[i] = string(s)
+	}
+	rep.check(reflect.DeepEqual(gotSearchIn, want.SearchInScopes), "SearchInScopes diverged: got %v, want %v", gotSearchIn, want.SearchInScopes)
+
+	if len(want.LawErrorCodes) > 0 {
+		gotCodes := make(map[string]bool, len(doslaw.LawErrorCodes))
+		for _, c := range doslaw.LawErrorCodes {
+			gotCodes[string(c)] = true
+		}
+		rep.check(len(doslaw.LawErrorCodes) == len(want.LawErrorCodes), "LawErrorCodes len = %d, want %d", len(doslaw.LawErrorCodes), len(want.LawErrorCodes))
+		for _, c := range want.LawErrorCodes {
+			rep.check(gotCodes[c], "LawErrorCodes missing %q", c)
+		}
+	}
+}
+
+func verifyURIs(rep *reporter, vectors []uriVector) int {
+	checked := 0
+	for _, vec := range vectors {
+		checked++
+		gotCanonical := doslaw.IsValidCanonicalURI(vec.URI)
+		rep.check(gotCanonical == vec.ValidCanonical, "IsValidCanonicalURI(%q) = %v, want %v", vec.URI, gotCanonical, vec.ValidCanonical)
+
+		gotDocument := doslaw.IsValidDocumentURI(vec.URI)
+		rep.check(gotDocument == vec.ValidDocument, "IsValidDocumentURI(%q) = %v, want %v", vec.URI, gotDocument, vec.ValidDocument)
+
+		parsed, err := doslaw.ParseCanonicalURI(vec.URI)
+		if !vec.ValidCanonical {
+			rep.check(err != nil && parsed == nil, "ParseCanonicalURI(%q) expected error, got parsed=%+v err=%v", vec.URI, parsed, err)
+			continue
+		}
+
+		rep.check(err == nil && parsed != nil, "ParseCanonicalURI(%q) unexpected error: %v", vec.URI, err)
+		if parsed == nil {
+			continue
+		}
+
+		rep.check(parsed.IsDocumentURI == vec.ValidDocument, "ParseCanonicalURI(%q).IsDocumentURI = %v, want %v", vec.URI, parsed.IsDocumentURI, vec.ValidDocument)
+		if vec.ExpectedCountry != "" {
+			rep.check(parsed.Country == vec.ExpectedCountry, "ParseCanonicalURI(%q).Country = %q, want %q", vec.URI, parsed.Country, vec.ExpectedCountry)
+		}
+		if vec.ExpectedDocType != "" {
+			rep.check(string(parsed.DocType) == vec.ExpectedDocType, "ParseCanonicalURI(%q).DocType = %q, want %q", vec.URI, parsed.DocType, vec.ExpectedDocType)
+		}
+		if vec.ExpectedYear != 0 {
+			rep.check(parsed.Year == vec.ExpectedYear, "ParseCanonicalURI(%q).Year = %d, want %d", vec.URI, parsed.Year, vec.ExpectedYear)
+		}
+		if vec.ExpectedNormalizedNumber != "" {
+			rep.check(parsed.NormalizedNumber == vec.ExpectedNormalizedNumber, "ParseCanonicalURI(%q).NormalizedNumber = %q, want %q", vec.URI, parsed.NormalizedNumber, vec.ExpectedNormalizedNumber)
+		}
+		if vec.ExpectedDocURI != "" {
+			rep.check(parsed.DocURI == vec.ExpectedDocURI, "ParseCanonicalURI(%q).DocURI = %q, want %q", vec.URI, parsed.DocURI, vec.ExpectedDocURI)
+		}
+		if vec.ExpectedNodeType != "" {
+			rep.check(string(parsed.NodeType) == vec.ExpectedNodeType, "ParseCanonicalURI(%q).NodeType = %q, want %q", vec.URI, parsed.NodeType, vec.ExpectedNodeType)
+		}
+		if vec.ExpectedSegments != nil {
+			if len(vec.ExpectedSegments) == 0 {
+				rep.check(len(parsed.Segments) == 0, "ParseCanonicalURI(%q).Segments expected empty, got %+v", vec.URI, parsed.Segments)
+			} else {
+				rep.check(reflect.DeepEqual(parsed.Segments, vec.ExpectedSegments), "ParseCanonicalURI(%q).Segments = %+v, want %+v", vec.URI, parsed.Segments, vec.ExpectedSegments)
+			}
+		}
+
+		extractedDocURI, extractErr := doslaw.ExtractDocumentURI(parsed.Raw)
+		rep.check(extractErr == nil && extractedDocURI == parsed.DocURI, "ExtractDocumentURI(%q) = (%q, %v), want (%q, nil)", parsed.Raw, extractedDocURI, extractErr, parsed.DocURI)
+	}
+	return checked
+}
+
+func toHTTPHeader(m map[string]string) http.Header {
+	h := make(http.Header, len(m))
+	for k, v := range m {
+		h.Set(k, v)
+	}
+	return h
+}
+
+func flattenHeaders(h http.Header) map[string]string {
+	out := make(map[string]string, len(h))
+	for k, vals := range h {
+		if len(vals) > 0 {
+			out[k] = vals[0]
+		}
+	}
+	return out
+}
+
+func assertWebhookErrorCode(rep *reporter, err error, wantCode doslaw.LawErrorCode, contextLabel string) {
+	var verErr *doslaw.WebhookVerificationError
+	ok := errors.As(err, &verErr)
+	rep.check(ok && verErr.Code == wantCode, "%s: expected WebhookVerificationError code=%s, got err=%v", contextLabel, wantCode, err)
+}
+
+func verifyHMAC(rep *reporter, vectors []hmacVectorInput, webhookEvents []json.RawMessage) []hmacVectorOutput {
+	results := make([]hmacVectorOutput, 0, len(vectors))
+
+	for _, vec := range vectors {
+		rawBody := []byte(vec.RawBody)
+		signed, err := doslaw.SignWebhookPayload(vec.Secret, rawBody, doslaw.SignWebhookOptions{
+			TimestampSec: vec.TimestampSec,
+			DeliveryID:   vec.DeliveryID,
+		})
+		rep.check(err == nil && signed != nil, "SignWebhookPayload(%s) failed: %v", vec.Name, err)
+		if signed == nil {
+			continue
+		}
+
+		rep.check(signed.Signature == vec.ExpectedSignature, "SignWebhookPayload(%s) signature = %s, want %s", vec.Name, signed.Signature, vec.ExpectedSignature)
+
+		withinWindow := doslaw.VerifyWebhookOptions{Now: time.Unix(vec.TimestampSec+5, 0)}
+
+		selfRes, err := doslaw.VerifyWebhookSignature(vec.Secret, rawBody, signed.Headers, withinWindow)
+		rep.check(err == nil && selfRes != nil && selfRes.Valid && selfRes.DeliveryID == vec.DeliveryID && selfRes.Timestamp == vec.TimestampSec, "Go self-verify(%s) failed: res=%+v err=%v", vec.Name, selfRes, err)
+
+		if len(vec.TSHeaders) > 0 {
+			tsRes, err := doslaw.VerifyWebhookSignature(vec.Secret, rawBody, toHTTPHeader(vec.TSHeaders), withinWindow)
+			rep.check(err == nil && tsRes != nil && tsRes.Valid && tsRes.DeliveryID == vec.DeliveryID, "TS->Go verify(%s) failed: res=%+v err=%v", vec.Name, tsRes, err)
+		}
+		if len(vec.PYHeaders) > 0 {
+			pyRes, err := doslaw.VerifyWebhookSignature(vec.Secret, rawBody, toHTTPHeader(vec.PYHeaders), withinWindow)
+			rep.check(err == nil && pyRes != nil && pyRes.Valid && pyRes.DeliveryID == vec.DeliveryID, "Py->Go verify(%s) failed: res=%+v err=%v", vec.Name, pyRes, err)
+		}
+
+		// Replay-window rejection (both past and future outside ±300s tolerance)
+		_, pastErr := doslaw.VerifyWebhookSignature(vec.Secret, rawBody, signed.Headers, doslaw.VerifyWebhookOptions{
+			Now: time.Unix(vec.TimestampSec+301, 0),
+		})
+		assertWebhookErrorCode(rep, pastErr, doslaw.ErrCodeWebhookReplayExpired, fmt.Sprintf("replay past expired (%s)", vec.Name))
+
+		_, futureErr := doslaw.VerifyWebhookSignature(vec.Secret, rawBody, signed.Headers, doslaw.VerifyWebhookOptions{
+			Now: time.Unix(vec.TimestampSec-301, 0),
+		})
+		assertWebhookErrorCode(rep, futureErr, doslaw.ErrCodeWebhookReplayExpired, fmt.Sprintf("replay future expired (%s)", vec.Name))
+
+		// Wrong secret rejection
+		_, wrongSecretErr := doslaw.VerifyWebhookSignature(vec.Secret+"_wrong", rawBody, signed.Headers, doslaw.VerifyWebhookOptions{
+			Now: time.Unix(vec.TimestampSec, 0),
+		})
+		assertWebhookErrorCode(rep, wrongSecretErr, doslaw.ErrCodeWebhookSignatureInvalid, fmt.Sprintf("wrong secret (%s)", vec.Name))
+
+		// Tampered body rejection
+		tamperedBody := append(append([]byte(nil), rawBody...), ' ')
+		_, tamperedErr := doslaw.VerifyWebhookSignature(vec.Secret, tamperedBody, signed.Headers, doslaw.VerifyWebhookOptions{
+			Now: time.Unix(vec.TimestampSec, 0),
+		})
+		assertWebhookErrorCode(rep, tamperedErr, doslaw.ErrCodeWebhookSignatureInvalid, fmt.Sprintf("tampered body (%s)", vec.Name))
+
+		// Duplicate header rejection
+		dupHeaders := signed.Headers.Clone()
+		dupHeaders.Add(doslaw.HeaderWebhookTimestamp, strconv.FormatInt(vec.TimestampSec, 10))
+		_, dupErr := doslaw.VerifyWebhookSignature(vec.Secret, rawBody, dupHeaders, doslaw.VerifyWebhookOptions{
+			Now: time.Unix(vec.TimestampSec, 0),
+		})
+		assertWebhookErrorCode(rep, dupErr, doslaw.ErrCodeWebhookSignatureInvalid, fmt.Sprintf("duplicate header (%s)", vec.Name))
+
+		results = append(results, hmacVectorOutput{
+			Name:      vec.Name,
+			Signature: signed.Signature,
+			Headers:   flattenHeaders(signed.Headers),
+		})
+	}
+
+	for i, raw := range webhookEvents {
+		ev, err := doslaw.ParseWebhookEvent(raw)
+		rep.check(err == nil && ev != nil && ev.EventType != "" && ev.DeliveryID != "", "ParseWebhookEvent[%d] failed: ev=%+v err=%v", i, ev, err)
+	}
+
+	return results
+}
+
+func verifyREST(rep *reporter, baseURL, apiKey string) []string {
+	transport := &recordingTransport{base: http.DefaultTransport}
+	client, err := doslaw.NewClient(
+		apiKey,
+		doslaw.WithBaseURL(baseURL),
+		doslaw.WithHTTPClient(&http.Client{Transport: transport}),
+		doslaw.WithMaxRetries(0),
+	)
+	rep.check(err == nil && client != nil, "doslaw.NewClient failed: %v", err)
+	if client == nil {
+		return nil
+	}
+
+	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	defer cancel()
+
+	// 1. BrowseCatalog -> GET /catalog
+	cat, err := client.BrowseCatalog(ctx, &doslaw.BrowseCatalogRequest{
+		Domain:   "tax",
+		DocType:  doslaw.CatalogDocTypeNghiDinh,
+		AsOfDate: "2026-12-12",
+		Status:   doslaw.EffectivenessStatusEffective,
+		Issuer:   "Chính phủ",
+		Year:     2020,
+		Sort:     doslaw.BrowseCatalogSortEffectiveDesc,
+		Page:     1,
+		Limit:    20,
+		Scope:    doslaw.JurisdictionScopeAll,
+		Province: "ho-chi-minh",
+	})
+	rep.check(err == nil && cat != nil && len(cat.Items) == 3 && cat.Facets.TotalDocuments == 3 && len(cat.Facets.CountsByScope) == 2, "BrowseCatalog failed: cat=%+v err=%v", cat, err)
+
+	// 2. SearchLaws -> POST /search
+	pack, err := client.SearchLaws(ctx, &doslaw.SearchLawsRequest{
+		Query:    "hóa đơn điện tử",
+		Domains:  []string{"tax", "einvoice"},
+		AsOfDate: "2025-12-31",
+		MinTier:  doslaw.QualityTierGold,
+		Limit:    10,
+		Scope:    doslaw.JurisdictionScopeAll,
+		Province: "ha-noi",
+		DocType:  doslaw.CatalogDocTypeND,
+		Status:   doslaw.EffectivenessStatusEffective,
+		Issuer:   "Chính phủ",
+		Year:     2020,
+		SearchIn: doslaw.SearchInScopeContent,
+	})
+	rep.check(err == nil && pack != nil && pack.Confidence == doslaw.ConfidenceHigh && len(pack.Evidence) == 3 && len(pack.Evidence[0].Highlights) == 2, "SearchLaws failed: pack=%+v err=%v", pack, err)
+
+	// 3. GetArticle -> GET /article
+	art, err := client.GetArticle(ctx, &doslaw.GetArticleRequest{
+		NodeURI:  "vn/nd/2020/123-nd-cp/art-10/cl-2",
+		AsOfDate: "2025-12-31",
+	})
+	rep.check(err == nil && art != nil && len(art.Breadcrumbs) == 1 && len(art.EvidencePack.Evidence) == 1, "GetArticle failed: art=%+v err=%v", art, err)
+
+	// 4. GetLawAsOf -> GET /as-of
+	asOf, err := client.GetLawAsOf(ctx, &doslaw.GetLawAsOfRequest{
+		DocURI:   "vn/nd/2020/123-nd-cp",
+		AsOfDate: "2025-12-31",
+		Locale:   doslaw.LegalLocaleEN,
+	})
+	rep.check(err == nil && asOf != nil && asOf.DocURI == "vn/nd/2020/123-nd-cp" && asOf.ConsolidationType == doslaw.ConsolidationSynthesized && len(asOf.EvidencePack.Evidence) == 1, "GetLawAsOf failed: asOf=%+v err=%v", asOf, err)
+
+	// 5. CheckEffectiveness -> POST /effectiveness
+	eff, err := client.CheckEffectiveness(ctx, &doslaw.CheckEffectivenessRequest{
+		DocURIOrNodeURI: "vn/nd/2020/123-nd-cp/art-10/cl-2",
+		AsOfDate:        "2025-12-31",
+	})
+	rep.check(err == nil && eff != nil && eff.EffectivenessStatus == doslaw.EffectivenessStatusEffective && len(eff.ModifyingEdges) == 1, "CheckEffectiveness failed: eff=%+v err=%v", eff, err)
+
+	// 6. CompareVersions -> POST /compare
+	cmp, err := client.CompareVersions(ctx, &doslaw.CompareVersionsRequest{
+		NodeURI: "vn/nd/2020/123-nd-cp/art-10/cl-2",
+		DateA:   "2025-01-01",
+		DateB:   "2026-07-01",
+	})
+	rep.check(err == nil && cmp != nil && cmp.Changed && len(cmp.DiffHunks) == 1 && cmp.DiffHunks[0].Op == doslaw.DiffOpReplace, "CompareVersions failed: cmp=%+v err=%v", cmp, err)
+
+	// 7. GetRelatedLaws -> POST /related
+	rel, err := client.GetRelatedLaws(ctx, &doslaw.GetRelatedLawsRequest{
+		DocURI:        "vn/nd/2020/123-nd-cp",
+		RelationTypes: []doslaw.CoreRelationType{doslaw.CoreRelationGuides, doslaw.CoreRelationAmends},
+		Depth:         2,
+	})
+	rep.check(err == nil && rel != nil && rel.RootDocURI == "vn/nd/2020/123-nd-cp" && rel.Depth == 2 && len(rel.Edges) == 1, "GetRelatedLaws failed: rel=%+v err=%v", rel, err)
+
+	// 8. GetRecentChanges -> POST /recent-changes
+	chg, err := client.GetRecentChanges(ctx, &doslaw.GetRecentChangesRequest{
+		SinceDate:   "2026-01-01",
+		Domains:     []string{"tax"},
+		ImpactLevel: doslaw.ImpactLevelHigh,
+	})
+	rep.check(err == nil && chg != nil && chg.SinceDate == "2026-01-01" && len(chg.Changes) == 1 && chg.Changes[0].ChangeType == doslaw.RecentChangeAmended, "GetRecentChanges failed: chg=%+v err=%v", chg, err)
+
+	// 9. GetWikiTopic -> POST /wiki/topics
+	wikiPost, err := client.GetWikiTopic(ctx, &doslaw.GetWikiTopicRequest{
+		SlugOrQuery: "hoa-don-dien-tu",
+	})
+	rep.check(err == nil && wikiPost != nil && wikiPost.Slug == "hoa-don-dien-tu" && wikiPost.VerificationStatus == doslaw.WikiStatusVerified, "GetWikiTopic failed: wiki=%+v err=%v", wikiPost, err)
+
+	// 10. GetWikiTopicBySlug -> GET /wiki/topics/{slug}
+	wikiGet, err := client.GetWikiTopicBySlug(ctx, "hoa-don-dien-tu", &doslaw.GetWikiTopicBySlugOptions{
+		IncludeStale: true,
+	})
+	rep.check(err == nil && wikiGet != nil && wikiGet.Slug == "hoa-don-dien-tu" && wikiGet.PageID != "", "GetWikiTopicBySlug failed: wiki=%+v err=%v", wikiGet, err)
+
+	// 11. VerifyCitation -> POST /citations/verify
+	ver, err := client.VerifyCitation(ctx, &doslaw.VerifyCitationRequest{
+		ClaimText:      "Hóa đơn điện tử từ máy tính tiền",
+		CitedDocNumber: "123/2020/ND-CP",
+		CitedArticle:   "Điều 10",
+		AsOfDate:       "2025-12-31",
+	})
+	rep.check(err == nil && ver != nil && ver.Verdict == doslaw.CitationVerdictSupported && ver.CitationExists && ver.EffectiveOnDate != nil && *ver.EffectiveOnDate, "VerifyCitation failed: ver=%+v err=%v", ver, err)
+
+	// 12. CheckObligations -> POST /compliance/obligations
+	obl, err := client.CheckObligations(ctx, &doslaw.CheckObligationsRequest{
+		EntityProfile: &doslaw.EntityProfile{
+			EntityType: doslaw.EntityTypeSME,
+			TaxMethod:  doslaw.TaxMethodDeduction,
+		},
+		PeriodYM: "2026-07",
+	})
+	rep.check(err == nil && obl != nil && obl.PeriodYM == "2026-07" && len(obl.Obligations) == 1 && obl.Obligations[0].Status == "human_approved", "CheckObligations failed: obl=%+v err=%v", obl, err)
+
+	// 13. SubscribeChanges -> POST /watch/subscriptions
+	sub, err := client.SubscribeChanges(ctx, &doslaw.SubscribeChangesRequest{
+		Domains:    []string{"tax"},
+		DocURIs:    []string{"vn/nd/2020/123-nd-cp"},
+		WebhookURL: "https://example.com/hook",
+	})
+	rep.check(err == nil && sub != nil && sub.SubscriptionID != "" && sub.WebhookURLHost == "example.com" && sub.SigningSecretOnce != "", "SubscribeChanges failed: sub=%+v err=%v", sub, err)
+
+	// 14. ListWatchSubscriptions -> GET /watch/subscriptions
+	subs, err := client.ListWatchSubscriptions(ctx)
+	rep.check(err == nil && subs != nil && len(subs.Subscriptions) == 1 && subs.Subscriptions[0].WebhookURLHost == "example.com", "ListWatchSubscriptions failed: subs=%+v err=%v", subs, err)
+
+	// 15. DeleteWatchSubscription -> DELETE /watch/subscriptions/{id}
+	delSub, err := client.DeleteWatchSubscription(ctx, "01950000-0000-7000-8000-000000000010")
+	rep.check(err == nil && delSub != nil && delSub.Deleted, "DeleteWatchSubscription failed: del=%+v err=%v", delSub, err)
+
+	// 16. SubmitFeedback -> POST /feedback
+	fb, err := client.SubmitFeedback(ctx, &doslaw.SubmitFeedbackRequest{
+		Category:         doslaw.FeedbackCategoryTextError,
+		Summary:          "Clause 2 wording differs from official gazette PDF.",
+		NodeURI:          "vn/nd/2020/123-nd-cp/art-10/cl-2",
+		PractitionerRole: doslaw.PractitionerAccountant,
+	})
+	rep.check(err == nil && fb != nil && fb.TicketID != "" && fb.Status == "queued_for_review" && !fb.PreviewMode, "SubmitFeedback failed: fb=%+v err=%v", fb, err)
+
+	// 17. ListAnnotations -> GET /annotations
+	anns, err := client.ListAnnotations(ctx)
+	rep.check(err == nil && len(anns) == 1 && anns[0].Kind == doslaw.AnnotationKindBookmark && anns[0].NodeURI == "vn/nd/2020/123-nd-cp/art-10", "ListAnnotations failed: anns=%+v err=%v", anns, err)
+
+	// 18. CreateAnnotation -> POST /annotations
+	ann, err := client.CreateAnnotation(ctx, &doslaw.CreateAnnotationRequest{
+		Kind:     doslaw.AnnotationKindBookmark,
+		NodeURI:  "vn/nd/2020/123-nd-cp/art-10",
+		Title:    "E-invoice",
+		NoteBody: "Key provision",
+	})
+	rep.check(err == nil && ann != nil && ann.ID != "" && ann.Title == "E-invoice" && ann.NoteBody == "Key provision", "CreateAnnotation failed: ann=%+v err=%v", ann, err)
+
+	// 19. DeleteAnnotation -> DELETE /annotations/{id}
+	delAnn, err := client.DeleteAnnotation(ctx, "01950000-0000-7000-8000-000000000020")
+	rep.check(err == nil && delAnn != nil && delAnn.Deleted, "DeleteAnnotation failed: del=%+v err=%v", delAnn, err)
+
+	expectedRoutes := []struct {
+		method  string
+		path    string
+		hasBody bool
+	}{
+		{http.MethodGet, "/v1/law/catalog", false},
+		{http.MethodPost, "/v1/law/search", true},
+		{http.MethodGet, "/v1/law/article", false},
+		{http.MethodGet, "/v1/law/as-of", false},
+		{http.MethodPost, "/v1/law/effectiveness", true},
+		{http.MethodPost, "/v1/law/compare", true},
+		{http.MethodPost, "/v1/law/related", true},
+		{http.MethodPost, "/v1/law/recent-changes", true},
+		{http.MethodPost, "/v1/law/wiki/topics", true},
+		{http.MethodGet, "/v1/law/wiki/topics/hoa-don-dien-tu", false},
+		{http.MethodPost, "/v1/law/citations/verify", true},
+		{http.MethodPost, "/v1/law/compliance/obligations", true},
+		{http.MethodPost, "/v1/law/watch/subscriptions", true},
+		{http.MethodGet, "/v1/law/watch/subscriptions", false},
+		{http.MethodDelete, "/v1/law/watch/subscriptions/01950000-0000-7000-8000-000000000010", false},
+		{http.MethodPost, "/v1/law/feedback", true},
+		{http.MethodGet, "/v1/law/annotations", false},
+		{http.MethodPost, "/v1/law/annotations", true},
+		{http.MethodDelete, "/v1/law/annotations/01950000-0000-7000-8000-000000000020", false},
+	}
+
+	captured := transport.snapshot()
+	rep.check(len(captured) == len(expectedRoutes), "expected %d REST requests, captured %d", len(expectedRoutes), len(captured))
+
+	routes := make([]string, 0, len(captured))
+	wantAuth := "Bearer " + apiKey
+	wantUA := "dos-law-go/" + doslaw.SDKVersion
+	for i, req := range captured {
+		route := req.Method + " " + req.Path
+		routes = append(routes, route)
+		if i < len(expectedRoutes) {
+			exp := expectedRoutes[i]
+			rep.check(req.Method == exp.method && req.Path == exp.path, "REST route[%d] = %q, want %q %s", i, route, exp.method, exp.path)
+			if exp.hasBody {
+				rep.check(req.ContentType == "application/json", "REST route[%d] (%s) Content-Type = %q, want application/json", i, route, req.ContentType)
+			}
+		}
+		rep.check(req.Authorization == wantAuth, "REST route[%d] (%s) Authorization mismatch", i, route)
+		rep.check(req.Accept == "application/json", "REST route[%d] (%s) Accept = %q, want application/json", i, route, req.Accept)
+		rep.check(req.UserAgent == wantUA, "REST route[%d] (%s) User-Agent = %q, want %q", i, route, req.UserAgent, wantUA)
+	}
+
+	if len(captured) >= 10 {
+		qCatalog, qErr := url.ParseQuery(captured[0].RawQuery)
+		rep.check(qErr == nil && qCatalog.Get("domain") == "tax" && qCatalog.Get("doc_type") == "nghi_dinh" && qCatalog.Get("province") == "ho-chi-minh", "BrowseCatalog query = %q, err=%v", captured[0].RawQuery, qErr)
+
+		qArticle, qErr := url.ParseQuery(captured[2].RawQuery)
+		rep.check(qErr == nil && qArticle.Get("node_uri") == "vn/nd/2020/123-nd-cp/art-10/cl-2" && qArticle.Get("as_of_date") == "2025-12-31", "GetArticle query = %q, err=%v", captured[2].RawQuery, qErr)
+
+		qAsOf, qErr := url.ParseQuery(captured[3].RawQuery)
+		rep.check(qErr == nil && qAsOf.Get("doc_uri") == "vn/nd/2020/123-nd-cp" && qAsOf.Get("as_of_date") == "2025-12-31" && qAsOf.Get("locale") == "en", "GetLawAsOf query = %q, err=%v", captured[3].RawQuery, qErr)
+
+		qWiki, qErr := url.ParseQuery(captured[9].RawQuery)
+		rep.check(qErr == nil && qWiki.Get("include_stale") == "true", "GetWikiTopicBySlug query = %q, err=%v", captured[9].RawQuery, qErr)
+	}
+
+	return routes
+}
+
+func verifyMCP(rep *reporter, endpoint, apiKey string, expectedTools []string) []string {
+	transport := &recordingTransport{base: http.DefaultTransport}
+	mcp, err := doslaw.NewMCPClient(
+		apiKey,
+		doslaw.WithMCPEndpoint(endpoint),
+		doslaw.WithMCPHTTPClient(&http.Client{Transport: transport}),
+		doslaw.WithMCPMaxRetries(0),
+	)
+	rep.check(err == nil && mcp != nil, "doslaw.NewMCPClient failed: %v", err)
+	if mcp == nil {
+		return nil
+	}
+
+	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	defer cancel()
+
+	initRes, err := mcp.Initialize(ctx)
+	rep.check(err == nil && initRes != nil && initRes.ProtocolVersion == doslaw.MCPProtocolVersion, "MCP Initialize failed: res=%+v err=%v", initRes, err)
+	rep.check(mcp.SessionID() == "mock-sess-2026", "MCP SessionID = %q, want mock-sess-2026", mcp.SessionID())
+
+	err = mcp.Ping(ctx)
+	rep.check(err == nil, "MCP Ping failed: %v", err)
+
+	toolsRes, err := mcp.ListTools(ctx)
+	rep.check(err == nil && toolsRes != nil && len(toolsRes.Tools) == 11, "MCP ListTools failed: res=%+v err=%v", toolsRes, err)
+	if toolsRes != nil && len(expectedTools) > 0 {
+		gotNames := make([]string, len(toolsRes.Tools))
+		for i, t := range toolsRes.Tools {
+			gotNames[i] = t.Name
+		}
+		rep.check(reflect.DeepEqual(gotNames, expectedTools), "MCP tools/list diverged: got %v, want %v", gotNames, expectedTools)
+	}
+
+	// Direct CallTool smoke check + all 11 typed convenience wrappers
+	rawRes, err := mcp.CallTool(ctx, "search_laws", map[string]any{"query": "hóa đơn điện tử"})
+	assertMCPToolResult(rep, "CallTool(search_laws)", "search_laws", rawRes, err)
+
+	toolCalls := []struct {
+		name string
+		fn   func() (*doslaw.MCPToolCallResult, error)
+	}{
+		{"search_laws", func() (*doslaw.MCPToolCallResult, error) {
+			return mcp.SearchLaws(ctx, &doslaw.SearchLawsRequest{Query: "hóa đơn điện tử"})
+		}},
+		{"get_article", func() (*doslaw.MCPToolCallResult, error) {
+			return mcp.GetArticle(ctx, &doslaw.GetArticleRequest{NodeURI: "vn/nd/2020/123-nd-cp/art-10/cl-2"})
+		}},
+		{"get_law_as_of", func() (*doslaw.MCPToolCallResult, error) {
+			return mcp.GetLawAsOf(ctx, &doslaw.GetLawAsOfRequest{DocURI: "vn/nd/2020/123-nd-cp", AsOfDate: "2025-12-31"})
+		}},
+		{"check_effectiveness", func() (*doslaw.MCPToolCallResult, error) {
+			return mcp.CheckEffectiveness(ctx, &doslaw.CheckEffectivenessRequest{DocURIOrNodeURI: "vn/nd/2020/123-nd-cp", AsOfDate: "2025-12-31"})
+		}},
+		{"compare_versions", func() (*doslaw.MCPToolCallResult, error) {
+			return mcp.CompareVersions(ctx, &doslaw.CompareVersionsRequest{NodeURI: "vn/nd/2020/123-nd-cp/art-10", DateA: "2025-01-01", DateB: "2026-07-01"})
+		}},
+		{"get_related_laws", func() (*doslaw.MCPToolCallResult, error) {
+			return mcp.GetRelatedLaws(ctx, &doslaw.GetRelatedLawsRequest{DocURI: "vn/nd/2020/123-nd-cp", Depth: 2})
+		}},
+		{"get_recent_changes", func() (*doslaw.MCPToolCallResult, error) {
+			return mcp.GetRecentChanges(ctx, &doslaw.GetRecentChangesRequest{SinceDate: "2026-01-01"})
+		}},
+		{"get_wiki_topic", func() (*doslaw.MCPToolCallResult, error) {
+			return mcp.GetWikiTopic(ctx, &doslaw.GetWikiTopicRequest{SlugOrQuery: "hoa-don-dien-tu"})
+		}},
+		{"verify_citation", func() (*doslaw.MCPToolCallResult, error) {
+			return mcp.VerifyCitation(ctx, &doslaw.VerifyCitationRequest{ClaimText: "claim", CitedDocNumber: "123/2020/ND-CP"})
+		}},
+		{"check_obligations", func() (*doslaw.MCPToolCallResult, error) {
+			return mcp.CheckObligations(ctx, &doslaw.CheckObligationsRequest{EntityProfile: &doslaw.EntityProfile{EntityType: doslaw.EntityTypeSME}, PeriodYM: "2026-07"})
+		}},
+		{"subscribe_changes", func() (*doslaw.MCPToolCallResult, error) {
+			return mcp.SubscribeChanges(ctx, &doslaw.SubscribeChangesRequest{Domains: []string{"tax"}, WebhookURL: "https://example.com/hook"})
+		}},
+	}
+
+	called := make([]string, 0, len(toolCalls))
+	for _, tc := range toolCalls {
+		res, callErr := tc.fn()
+		if assertMCPToolResult(rep, tc.name, tc.name, res, callErr) {
+			called = append(called, tc.name)
+		}
+	}
+
+	captured := transport.snapshot()
+	wantAuth := "Bearer " + apiKey
+	for i, req := range captured {
+		rep.check(req.Method == http.MethodPost, "MCP request[%d] method = %s, want POST", i, req.Method)
+		rep.check(req.Authorization == wantAuth, "MCP request[%d] Authorization mismatch", i)
+		rep.check(req.MCPVersion == doslaw.MCPProtocolVersion, "MCP request[%d] MCP-Protocol-Version = %q", i, req.MCPVersion)
+		if i > 0 {
+			rep.check(req.MCPSession == "mock-sess-2026", "MCP request[%d] missing Mcp-Session-Id=mock-sess-2026 (got %q)", i, req.MCPSession)
+		}
+	}
+
+	return called
+}
+
+func assertMCPToolResult(rep *reporter, label, expectedTool string, res *doslaw.MCPToolCallResult, err error) bool {
+	if err != nil || res == nil {
+		rep.check(false, "MCP tool %s failed: res=%+v err=%v", label, res, err)
+		return false
+	}
+	var payload struct {
+		OK      bool   `json:"ok"`
+		Tool    string `json:"tool"`
+		Session string `json:"session"`
+	}
+	if uErr := res.UnmarshalStructured(&payload); uErr != nil {
+		rep.check(false, "MCP tool %s UnmarshalStructured failed: %v", label, uErr)
+		return false
+	}
+	ok := !res.IsError && payload.OK && payload.Tool == expectedTool && payload.Session == "seen"
+	rep.check(ok, "MCP tool %s unexpected result: isError=%v payload=%+v", label, res.IsError, payload)
+	return ok
+}
