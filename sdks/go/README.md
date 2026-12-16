@@ -1,0 +1,135 @@
+# `github.com/DOS/Luat/sdks/go` (`doslaw`)
+
+Official, zero-dependency Go 1.22+ SDK (`Apache-2.0`) for **DOS Legal Core API (`https://api.dos.ai/v1/law` / [Luat.app](https://luat.app))**:
+
+- `Client` — Typed REST v1 client covering all 19 verified unified endpoints + `GetOpenAPISpec` (`https://api.dos.ai/v1/law`), with functional options, HTTPS enforcement on non-loopback endpoints, trailing-slash-safe URL joining, and bounded automatic retries on HTTP `429`/`503` for safe idempotent routes.
+- `MCPClient` — Streamable HTTP JSON-RPC 2.0 (`MCP 2025-03-26`) client targeting `https://api.dos.ai/mcp/law`, supporting both JSON and `text/event-stream` (SSE) responses plus `Mcp-Session-Id` sticky sessions.
+- `SignWebhookPayload` / `VerifyWebhookSignature` — Constant-time (`hmac.Equal`) HMAC-SHA256 webhook signing and verification (`X-DOS-Legal-Timestamp`, `X-DOS-Legal-Delivery-Id`, `X-DOS-Legal-Signature: v1=...`) with ±5-minute (`300s`) replay protection.
+- Canonical ELI/AKN URI parser & validator (`ParseCanonicalURI`, `ValidateCanonicalURI`, `IsValidCanonicalURI`, `BuildDocumentURI`, `BuildNodeURI`).
+
+## Installation
+
+```bash
+go get github.com/DOS/Luat/sdks/go
+```
+
+`sdks/go/go.mod` uses the Go standard library only (zero external runtime dependencies).
+
+## Quickstart
+
+### 1. Bitemporal Legal Search & Catalog Filtering (REST v1)
+
+```go
+package main
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"log"
+	"os"
+	"time"
+
+	doslaw "github.com/DOS/Luat/sdks/go"
+)
+
+func main() {
+	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	defer cancel()
+
+	client, err := doslaw.NewClient(
+		os.Getenv("DOS_API_KEY"),
+		doslaw.WithMaxRetries(2),
+	)
+	if err != nil {
+		log.Fatal(err)
+	}
+
+	pack, err := client.SearchLaws(ctx, &doslaw.SearchLawsRequest{
+		Query:    "hóa đơn điện tử khởi tạo từ máy tính tiền",
+		Domains:  []string{"tax", "einvoice"},
+		AsOfDate: "2026-01-01",
+		DocType:  doslaw.CatalogDocTypeND,
+		Status:   doslaw.EffectivenessStatusEffective,
+		Year:     2020,
+		SearchIn: doslaw.SearchInScopeContent,
+	})
+	if err != nil {
+		var apiErr *doslaw.APIError
+		if errors.As(err, &apiErr) {
+			log.Fatalf("API error %d (%s, request_id=%s): %s",
+				apiErr.StatusCode, apiErr.Code, apiErr.RequestID, apiErr.Message)
+		}
+		log.Fatal(err)
+	}
+
+	fmt.Printf("Confidence=%s, Matches=%d\n", pack.Confidence, len(pack.Evidence))
+	for _, item := range pack.Evidence {
+		fmt.Printf("- %s (%s): %s\n", item.DocNumber, item.NodeURI, item.Excerpt)
+	}
+}
+```
+
+### 2. Streamable HTTP MCP `2025-03-26` Tool Call
+
+```go
+mcp, err := doslaw.NewMCPClient(os.Getenv("DOS_API_KEY"))
+if err != nil {
+	log.Fatal(err)
+}
+
+if _, err := mcp.Initialize(ctx); err != nil {
+	log.Fatal(err)
+}
+
+res, err := mcp.CheckEffectiveness(ctx, &doslaw.CheckEffectivenessRequest{
+	DocURIOrNodeURI: "vn/nd/2020/123-nd-cp/art-10/cl-2",
+	AsOfDate:        "2025-12-31",
+})
+if err != nil {
+	log.Fatal(err)
+}
+
+var eff doslaw.CheckEffectivenessResponse
+if err := res.UnmarshalStructured(&eff); err != nil {
+	log.Fatal(err)
+}
+fmt.Printf("Status=%s\n", eff.EffectivenessStatus)
+```
+
+### 3. Legal Watch Webhook Verification (`net/http`)
+
+```go
+func webhookHandler(secret string) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		rawBody, err := io.ReadAll(io.LimitReader(r.Body, 1<<20))
+		if err != nil {
+			http.Error(w, "bad body", http.StatusBadRequest)
+			return
+		}
+
+		verified, err := doslaw.VerifyWebhookSignature(secret, rawBody, r.Header)
+		if err != nil {
+			http.Error(w, err.Error(), http.StatusUnauthorized)
+			return
+		}
+
+		event, err := doslaw.ParseWebhookEvent(rawBody)
+		if err != nil {
+			http.Error(w, "invalid payload", http.StatusBadRequest)
+			return
+		}
+
+		log.Printf("Verified delivery %s (%s)", verified.DeliveryID, event.EventType)
+		w.WriteHeader(http.StatusOK)
+	}
+}
+```
+
+## Development & Tests
+
+```bash
+cd sdks/go
+go test -race -v ./...
+go vet ./...
+```
