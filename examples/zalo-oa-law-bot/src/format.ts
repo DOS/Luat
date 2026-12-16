@@ -1,0 +1,588 @@
+import type {
+  CheckEffectivenessResponse,
+  CitationVerdict,
+  ConfidenceLevel,
+  DosLawApiError,
+  EffectivenessStatus,
+  EvidenceItem,
+  EvidencePack,
+  QualityTier,
+  VerifyCitationResponse,
+  WebhookEvent,
+} from "@dos.ai/law";
+
+export const ZALO_MAX_MESSAGE_LENGTH = 2000;
+export const LUAT_APP_URL = "https://luat.app";
+export const LUAT_API_MCP_URL = "https://luat.app/api-mcp";
+
+const TRUNCATION_NOTICE =
+  "\n\n… (nội dung đã rút gọn do giới hạn 2000 ký tự của Zalo OA)";
+
+export const LEGAL_DISCLAIMER_TEXT =
+  `⚖️ Lưu ý: Thông tin chỉ phục vụ tra cứu văn bản, không phải tư vấn pháp lý. ` +
+  `Xem đầy đủ tại ${LUAT_APP_URL}`;
+
+const EFFECTIVENESS_LABELS: Record<EffectivenessStatus, string> = {
+  effective: "✅ Còn hiệu lực",
+  amended: "🟡 Đã sửa đổi / bổ sung",
+  expired: "⛔ Hết hiệu lực",
+  not_yet_effective: "⏳ Chưa có hiệu lực",
+};
+
+const CONFIDENCE_LABELS: Record<ConfidenceLevel, string> = {
+  high: "Cao",
+  medium: "Trung bình",
+  insufficient_evidence: "Chưa đủ căn cứ",
+};
+
+const QUALITY_TIER_LABELS: Record<QualityTier, string> = {
+  gold: "Gold",
+  silver: "Silver",
+  bronze: "Bronze",
+};
+
+const CITATION_VERDICT_LABELS: Record<CitationVerdict, string> = {
+  supported: "✅ ĐÃ XÁC MINH — Có căn cứ pháp lý",
+  partially_supported: "🟡 XÁC MINH MỘT PHẦN — Cần đối chiếu thêm",
+  contradicted: "❌ KHÔNG PHÙ HỢP — Mâu thuẫn với văn bản gốc",
+  expired: "⛔ TRÍCH DẪN HẾT HIỆU LỰC",
+  not_found: "❓ KHÔNG TÌM THẤY TRÍCH DẪN",
+};
+
+const RELATION_LABELS: Record<string, string> = {
+  amends: "Sửa đổi, bổ sung",
+  replaces: "Thay thế",
+  repeals: "Bãi bỏ",
+  partially_repeals: "Bãi bỏ một phần",
+  guides: "Hướng dẫn",
+  implements: "Quy định chi tiết",
+  cites: "Viện dẫn",
+  exception_to: "Ngoại lệ của",
+  suspends: "Đình chỉ thi hành",
+};
+
+const WEBHOOK_EVENT_TITLES_VI: Record<WebhookEvent["event_type"], string> = {
+  "legal.obligation.impacted": "🚨 Cảnh báo Nghĩa vụ Tuân thủ bị ảnh hưởng",
+  "legal.document.published": "📜 Văn bản pháp luật mới ban hành",
+  "legal.document.amended": "📝 Văn bản pháp luật được sửa đổi, bổ sung",
+  "legal.document.repealed": "⛔ Văn bản pháp luật hết hiệu lực / bãi bỏ",
+  "legal.wiki.stale": "⚠️ Trang Legal Wiki cần rà soát cập nhật",
+};
+
+/**
+ * Sanitizes external URLs, allowing only `http:` and `https:`.
+ */
+export function sanitizeHttpUrl(
+  rawUrl: string | null | undefined
+): string | null {
+  if (!rawUrl) {
+    return null;
+  }
+  const trimmed = rawUrl.trim();
+  try {
+    const parsed = new URL(trimmed);
+    if (parsed.protocol !== "https:" && parsed.protocol !== "http:") {
+      return null;
+    }
+    return parsed.toString();
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Builds a `https://luat.app` link for a query, document number, or canonical URI.
+ */
+export function buildLuatAppUrl(queryOrDocNumber?: string): string {
+  const cleaned = queryOrDocNumber?.trim();
+  if (!cleaned) {
+    return LUAT_APP_URL;
+  }
+  if (/^vn\/[a-z0-9/_-]+$/i.test(cleaned)) {
+    return `${LUAT_APP_URL}/${cleaned.toLowerCase()}`;
+  }
+  return `${LUAT_APP_URL}/?q=${encodeURIComponent(cleaned)}`;
+}
+
+/**
+ * Truncates plain text cleanly to `maxLength` characters with an ellipsis.
+ */
+export function truncatePlainText(text: string, maxLength: number): string {
+  const normalized = text.replace(/\s+/g, " ").trim();
+  if (maxLength <= 0) {
+    return "";
+  }
+  if (normalized.length <= maxLength) {
+    return normalized;
+  }
+  if (maxLength <= 1) {
+    return normalized.slice(0, maxLength);
+  }
+  return `${normalized.slice(0, maxLength - 1).trimEnd()}…`;
+}
+
+/**
+ * Redacts API keys, Zalo OA secrets/tokens, and bearer credentials from logs and error text.
+ */
+export function redactSecrets(
+  text: string,
+  secrets: ReadonlyArray<string | undefined> = []
+): string {
+  const literals = new Set<string>();
+  for (const secret of secrets) {
+    if (!secret) continue;
+    const trimmed = secret.trim();
+    if (trimmed.length >= 4) {
+      literals.add(trimmed);
+      literals.add(encodeURIComponent(trimmed));
+    }
+  }
+  const sortedLiterals = Array.from(literals).sort(
+    (a, b) => b.length - a.length
+  );
+
+  let output = text
+    .replace(/Bearer\s+[^\s"',;]+/gi, "Bearer [REDACTED]")
+    .replace(/access_token[=:]\s*[^\s"',;&]+/gi, "access_token=[REDACTED]")
+    .replace(/dos_sk_[A-Za-z0-9_.-]+/g, "dos_sk_[REDACTED]")
+    .replace(/whsec_[A-Za-z0-9_.-]+/g, "whsec_[REDACTED]");
+
+  for (const literal of sortedLiterals) {
+    output = output.replaceAll(literal, "[REDACTED]");
+  }
+  return output;
+}
+
+/**
+ * Enforces Zalo OA's 2000-character plain-text limit cleanly at line/word boundaries.
+ */
+export function ensureZaloMaxLength(
+  text: string,
+  maxLength: number = ZALO_MAX_MESSAGE_LENGTH
+): string {
+  const normalized = text.trim();
+  if (normalized.length <= maxLength) {
+    return normalized;
+  }
+
+  const notice =
+    maxLength >= TRUNCATION_NOTICE.length + 24 ? TRUNCATION_NOTICE : "…";
+  const budget = Math.max(0, maxLength - notice.length);
+  if (budget === 0) {
+    return normalized.slice(0, maxLength);
+  }
+
+  let slice = normalized.slice(0, budget);
+  const lastNewline = slice.lastIndexOf("\n");
+  if (lastNewline > Math.floor(budget * 0.6)) {
+    slice = slice.slice(0, lastNewline);
+  } else {
+    const lastSpace = slice.lastIndexOf(" ");
+    if (lastSpace > Math.floor(budget * 0.7)) {
+      slice = slice.slice(0, lastSpace);
+    }
+  }
+
+  const candidate = `${slice.trimEnd()}${notice}`;
+  return candidate.length <= maxLength
+    ? candidate
+    : candidate.slice(0, maxLength);
+}
+
+function assembleWithBudget(
+  header: string,
+  blocks: string[],
+  trailingSections: string[],
+  maxLength: number = ZALO_MAX_MESSAGE_LENGTH
+): string {
+  const footer = trailingSections.filter((s) => s.length > 0).join("\n\n");
+  const included: string[] = [];
+
+  for (const block of blocks) {
+    const candidate = [
+      header,
+      ...included,
+      block,
+      ...(footer ? [footer] : []),
+    ].join("\n\n");
+    if (candidate.length <= maxLength) {
+      included.push(block);
+    } else {
+      break;
+    }
+  }
+
+  if (included.length < blocks.length) {
+    const omittedCount = blocks.length - included.length;
+    const omittedNote = `(+${omittedCount} kết quả khác được rút gọn để vừa tin nhắn Zalo OA)`;
+    const withNote = [
+      header,
+      ...included,
+      omittedNote,
+      ...(footer ? [footer] : []),
+    ].join("\n\n");
+    if (withNote.length <= maxLength) {
+      return withNote;
+    }
+  }
+
+  const assembled = [
+    header,
+    ...included,
+    ...(footer ? [footer] : []),
+  ].join("\n\n");
+  return ensureZaloMaxLength(assembled, maxLength);
+}
+
+function formatValidRange(
+  range: [string, string | null] | null | undefined
+): string {
+  if (!range) {
+    return "Chưa rõ mốc hiệu lực";
+  }
+  const [from, to] = range;
+  return to ? `${from} → ${to}` : `Từ ${from} (đang áp dụng)`;
+}
+
+function formatEvidenceItemText(item: EvidenceItem, index: number): string {
+  const statusLabel = EFFECTIVENESS_LABELS[item.effectiveness_at_date];
+  const tierLabel = QUALITY_TIER_LABELS[item.quality_tier];
+  const docTitle = item.title
+    ? ` — ${truncatePlainText(item.title, 90)}`
+    : "";
+  const breadcrumbLine = item.breadcrumb
+    ? `\n   📍 ${truncatePlainText(item.breadcrumb, 90)}`
+    : "";
+  const excerpt = truncatePlainText(item.excerpt, 200);
+  const safeOfficialUrl = sanitizeHttpUrl(item.official_url);
+  const luatUrl = buildLuatAppUrl(item.node_uri || item.doc_number);
+
+  const linkParts = [`Luat.app: ${luatUrl}`];
+  if (safeOfficialUrl) {
+    linkParts.push(`Nguồn: ${safeOfficialUrl}`);
+  }
+
+  return [
+    `${index + 1}. ${item.doc_number}${docTitle}`,
+    `   ${statusLabel} · Chuẩn ${tierLabel} · ${formatValidRange(item.valid_range)}`,
+    `   URI: ${item.node_uri}${breadcrumbLine}`,
+    `   “${excerpt}”`,
+    `   🔗 ${linkParts.join(" | ")}`,
+  ].join("\n");
+}
+
+/**
+ * Structural check matching `@dos.ai/law`'s `DosLawApiError` without a runtime import.
+ */
+export function isDosLawApiError(error: unknown): error is DosLawApiError {
+  if (!(error instanceof Error)) {
+    return false;
+  }
+  const candidate = error as Partial<DosLawApiError>;
+  return (
+    typeof candidate.status === "number" &&
+    Number.isInteger(candidate.status) &&
+    (error.name === "DosLawApiError" ||
+      "body" in candidate ||
+      "code" in candidate)
+  );
+}
+
+/**
+ * Formats bilingual `/help` guidance for Zalo OA users.
+ */
+export function formatHelpMessage(): string {
+  return ensureZaloMaxLength(
+    [
+      `⚖️ Trợ lý Tra cứu Pháp luật Việt Nam (DOS / Luat.app)`,
+      `Vietnamese Legal Assistant powered by ${LUAT_API_MCP_URL}`,
+      [
+        `Các lệnh hỗ trợ / Supported commands:`,
+        `• /tra <nội dung> — Tìm kiếm văn bản & trích dẫn có đối chiếu hiệu lực`,
+        `• /hieuluc <doc_uri_hoặc_số_hiệu> [YYYY-MM-DD] — Kiểm tra hiệu lực theo Canonical URI (vn/...) hoặc số hiệu`,
+        `• /xacminh <trích dẫn> — Xác minh trích dẫn điều khoản, chống suy diễn (hỗ trợ: trích dẫn | nhận định)`,
+        `• /help — Xem hướng dẫn sử dụng`,
+      ].join("\n"),
+      [
+        `Ví dụ nhanh:`,
+        `• /tra hóa đơn điện tử khởi tạo từ máy tính tiền`,
+        `• /hieuluc vn/nd/2020/123-nd-cp/art-10/cl-2 2026-07-01`,
+        `• /hieuluc 123/2020/NĐ-CP`,
+        `• /xacminh Điều 10 123/2020/NĐ-CP | Hóa đơn điện tử phải có chữ ký số`,
+      ].join("\n"),
+      LEGAL_DISCLAIMER_TEXT,
+    ].join("\n\n")
+  );
+}
+
+/**
+ * Formats `/tra <query>` search output (`EvidencePack`) for Zalo OA plain text.
+ */
+export function formatSearchResult(query: string, pack: EvidencePack): string {
+  const confidenceLabel = CONFIDENCE_LABELS[pack.confidence] ?? pack.confidence;
+  const header = [
+    `🔎 Kết quả tra cứu: “${truncatePlainText(query, 140)}”`,
+    `📅 Mốc thời gian: ${pack.query_as_of_date} · Độ tin cậy: ${confidenceLabel}`,
+  ].join("\n");
+
+  const warningBlock =
+    pack.warnings.length > 0
+      ? `⚠️ Cảnh báo:\n${pack.warnings
+          .slice(0, 2)
+          .map((w) => `• ${truncatePlainText(w, 180)}`)
+          .join("\n")}`
+      : "";
+
+  if (pack.evidence.length === 0) {
+    const emptyBody = [
+      `Không tìm thấy điều khoản khớp với truy vấn này trong kho dữ liệu đã kiểm chứng.`,
+      `Bạn có thể thử từ khóa cụ thể hơn hoặc tra cứu tại ${buildLuatAppUrl(query)}`,
+    ].join("\n");
+    return ensureZaloMaxLength(
+      [
+        header,
+        emptyBody,
+        ...(warningBlock ? [warningBlock] : []),
+        LEGAL_DISCLAIMER_TEXT,
+      ].join("\n\n")
+    );
+  }
+
+  const itemBlocks = pack.evidence.map((item, idx) =>
+    formatEvidenceItemText(item, idx)
+  );
+  return assembleWithBudget(header, itemBlocks, [
+    warningBlock,
+    LEGAL_DISCLAIMER_TEXT,
+  ]);
+}
+
+/**
+ * Formats `/hieuluc <doc_uri_or_citation> [date]` output (`CheckEffectivenessResponse`).
+ */
+export function formatEffectivenessResult(
+  result: CheckEffectivenessResponse,
+  options?: { resolvedFromCitation?: string; docNumber?: string }
+): string {
+  const statusLabel = EFFECTIVENESS_LABELS[result.effectiveness_status];
+  const luatUrl = buildLuatAppUrl(result.uri || options?.docNumber);
+
+  const lines = [
+    `📜 Kiểm tra hiệu lực văn bản`,
+    ...(options?.resolvedFromCitation
+      ? [
+          `📎 Trích dẫn đầu vào: “${truncatePlainText(options.resolvedFromCitation, 120)}”`,
+        ]
+      : []),
+    `🆔 Canonical URI: ${result.uri}`,
+    `📅 Tại ngày: ${result.as_of_date}`,
+    `📌 Trạng thái: ${statusLabel}`,
+    `🗓️ Khoảng hiệu lực: ${formatValidRange(result.valid_range)}`,
+  ];
+
+  const blocks: string[] = [];
+  if (result.modifying_edges.length > 0) {
+    const edgeLines = result.modifying_edges.slice(0, 5).map((edge) => {
+      const rel = RELATION_LABELS[edge.relation_type] ?? edge.relation_type;
+      return `• ${rel} từ ${edge.source_node_uri} (hiệu lực ${edge.effective_from})`;
+    });
+    blocks.push(`🔄 Văn bản tác động liên quan:\n${edgeLines.join("\n")}`);
+  }
+
+  const warningBlock =
+    result.warnings.length > 0
+      ? `⚠️ Cảnh báo:\n${result.warnings
+          .slice(0, 2)
+          .map((w) => `• ${truncatePlainText(w, 180)}`)
+          .join("\n")}`
+      : "";
+
+  const linksLine = `🔗 Xem văn bản trên Luat.app: ${luatUrl}`;
+  return assembleWithBudget(lines.join("\n"), blocks, [
+    linksLine,
+    warningBlock,
+    LEGAL_DISCLAIMER_TEXT,
+  ]);
+}
+
+/**
+ * Formats `/xacminh <citation>` output (`VerifyCitationResponse`).
+ */
+export function formatVerificationResult(
+  rawInput: string,
+  result: VerifyCitationResponse
+): string {
+  const verdictLabel = CITATION_VERDICT_LABELS[result.verdict];
+  const existsLabel = result.citation_exists ? "Có tồn tại" : "Không tìm thấy";
+  const effectiveLabel =
+    result.effective_on_date === true
+      ? "Còn hiệu lực"
+      : result.effective_on_date === false
+        ? "Không còn hiệu lực"
+        : "Chưa xác định";
+
+  const header = [
+    `🛡️ Xác minh trích dẫn pháp lý`,
+    `📎 Đầu vào: “${truncatePlainText(rawInput, 150)}”`,
+    `📌 Kết luận: ${verdictLabel}`,
+    `• Văn bản/điều khoản: ${existsLabel} · Hiệu lực (${result.evidence_pack.query_as_of_date}): ${effectiveLabel}`,
+  ].join("\n");
+
+  const itemBlocks = result.evidence_pack.evidence
+    .slice(0, 2)
+    .map((item, idx) => formatEvidenceItemText(item, idx));
+
+  const warningBlock =
+    result.evidence_pack.warnings.length > 0
+      ? `⚠️ Cảnh báo:\n${result.evidence_pack.warnings
+          .slice(0, 2)
+          .map((w) => `• ${truncatePlainText(w, 180)}`)
+          .join("\n")}`
+      : "";
+
+  const fallbackLink =
+    itemBlocks.length === 0
+      ? `🔗 Tra cứu lại trên Luat.app: ${buildLuatAppUrl(rawInput)}`
+      : "";
+
+  return assembleWithBudget(header, itemBlocks, [
+    fallbackLink,
+    warningBlock,
+    LEGAL_DISCLAIMER_TEXT,
+  ]);
+}
+
+/**
+ * Formats a verified DOS Legal Watch webhook event as a Vietnamese Zalo OA alert.
+ */
+export function formatLegalWatchAlert(
+  event: WebhookEvent,
+  deliveryId: string
+): string {
+  const title =
+    WEBHOOK_EVENT_TITLES_VI[event.event_type] ??
+    `🔔 Sự kiện pháp lý: ${event.event_type}`;
+  const docLabel =
+    event.doc_number ?? event.doc_uri ?? "Chưa gắn số hiệu cụ thể";
+  const docSuffix =
+    event.doc_uri && event.doc_number ? ` (${event.doc_uri})` : "";
+  const domainsText =
+    Array.isArray(event.domains) && event.domains.length > 0
+      ? event.domains.join(", ")
+      : "Không rõ";
+  const luatUrl = buildLuatAppUrl(event.doc_uri ?? event.doc_number);
+
+  const lines = [
+    title,
+    `• Văn bản: ${docLabel}${docSuffix}`,
+    `• Lĩnh vực: ${domainsText}`,
+  ];
+
+  if (event.effective_from) {
+    lines.push(`• Hiệu lực áp dụng từ: ${event.effective_from}`);
+  }
+
+  if (event.event_type === "legal.obligation.impacted") {
+    const profiles =
+      event.affected_entity_profiles.length > 0
+        ? event.affected_entity_profiles.join(", ")
+        : "Không chỉ định";
+    lines.push(`• Đối tượng ảnh hưởng: ${profiles}`);
+    lines.push(
+      `• Kiểm chứng Gold: ${
+        event.gold_verified
+          ? "Đã kiểm chứng Gold ✅"
+          : "Chưa xác nhận Gold ⚠️"
+      }`
+    );
+  } else {
+    const isPreliminary =
+      event.preliminary !== undefined ? Boolean(event.preliminary) : true;
+    lines.push(
+      `• Trạng thái kiểm duyệt: ${
+        isPreliminary ? "Sơ bộ (chờ rà soát biên tập) ⚠️" : "Đã xác nhận ✅"
+      }`
+    );
+    if (event.summary) {
+      lines.push(`• Tóm tắt: ${truncatePlainText(event.summary, 450)}`);
+    }
+  }
+
+  lines.push(`• Tham chiếu: ${luatUrl}`);
+  lines.push(`• Mã giao nhận: ${deliveryId} (${event.occurred_at})`);
+
+  return ensureZaloMaxLength([lines.join("\n"), LEGAL_DISCLAIMER_TEXT].join("\n\n"));
+}
+
+/**
+ * Formats API, rate-limit, quota, AI_DISABLED, and network errors into safe Vietnamese text.
+ */
+export function formatLawApiErrorVi(
+  error: unknown,
+  secrets: ReadonlyArray<string | undefined> = []
+): string {
+  let message: string;
+
+  if (isDosLawApiError(error)) {
+    const code = error.code ? String(error.code) : undefined;
+    if (code === "AI_DISABLED") {
+      message = [
+        `🚫 Tính năng AI / tra cứu nâng cao đang tạm tắt (AI_DISABLED).`,
+        `Khóa API hiện tại chưa bật quyền truy cập tính năng này. Bạn vẫn có thể tra cứu miễn phí tại ${LUAT_APP_URL}`,
+      ].join("\n");
+    } else if (error.status === 401 || code === "UNAUTHORIZED") {
+      message = [
+        `🔐 Lỗi xác thực API (401 Unauthorized).`,
+        `Khóa DOS_API_KEY không hợp lệ hoặc đã hết hạn. Quản trị viên cần kiểm tra khóa tại https://app.dos.ai`,
+      ].join("\n");
+    } else if (
+      error.status === 402 ||
+      error.errorType === "insufficient_quota"
+    ) {
+      message = [
+        `💳 Tài khoản API đã hết hạn mức sử dụng (402 Payment Required).`,
+        `Vui lòng nâng cấp hoặc nạp thêm hạn mức tại https://app.dos.ai để tiếp tục truy vấn.`,
+      ].join("\n");
+    } else if (error.status === 429 || code === "RATE_LIMITED") {
+      const waitHint =
+        error.retryAfterSeconds !== undefined
+          ? `Vui lòng thử lại sau ${error.retryAfterSeconds} giây.`
+          : `Vui lòng đợi một chút rồi thử lại.`;
+      message = `⏳ Hệ thống đang quá tải yêu cầu (429 Rate Limited).\n${waitHint}`;
+    } else if (
+      error.status === 400 ||
+      code === "INVALID_URI" ||
+      code === "INVALID_DATE_RANGE"
+    ) {
+      message = [
+        `⚠️ Tham số hoặc Canonical URI không hợp lệ (${code ?? String(error.status)}).`,
+        `Ví dụ URI chuẩn: vn/nd/2020/123-nd-cp/art-10/cl-2 hoặc ngày dạng YYYY-MM-DD.`,
+      ].join("\n");
+    } else if (error.status === 404 || code === "NOT_FOUND") {
+      message = `🔎 Không tìm thấy văn bản hoặc điều khoản phù hợp (404).\nHãy thử tìm kiếm rộng hơn bằng lệnh /tra <từ khóa>.`;
+    } else if (error.status >= 500) {
+      message = `🛠️ Máy chủ tra cứu pháp luật tạm thời gián đoạn (${error.status}).\nVui lòng thử lại sau ít phút.`;
+    } else {
+      const safeDetail = truncatePlainText(
+        redactSecrets(error.message, secrets),
+        180
+      );
+      message = `⚠️ Không thể hoàn tất yêu cầu (${error.status}): ${safeDetail}`;
+    }
+  } else {
+    const rawDetail = error instanceof Error ? error.message : String(error);
+    const isNetworkOrTimeout =
+      (error instanceof Error &&
+        (error.name === "AbortError" || error.name === "TimeoutError")) ||
+      /fetch failed|ECONNREFUSED|ENOTFOUND|ETIMEDOUT|EAI_AGAIN|network|timeout/i.test(
+        rawDetail
+      );
+
+    message = isNetworkOrTimeout
+      ? `🌐 Không thể kết nối tới máy chủ tra cứu pháp luật.\nKết nối mạng bị gián đoạn hoặc quá thời gian chờ. Vui lòng thử lại sau.`
+      : `⚠️ Đã xảy ra lỗi hệ thống khi xử lý yêu cầu.\nVui lòng thử lại sau ít phút.`;
+  }
+
+  const redacted = redactSecrets(message, secrets);
+  return ensureZaloMaxLength(`${redacted}\n\n${LEGAL_DISCLAIMER_TEXT}`);
+}
