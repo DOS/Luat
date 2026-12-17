@@ -665,37 +665,6 @@ for (const axis of bmFixture.axes) {
 // 4. Cross-SDK TS <-> Python <-> Go <-> PHP <-> .NET HMAC-SHA256 interoperability + webhook receiver tests
 const vectors = readJson("tests/conformance/fixtures/hmac-vectors.json");
 const pythonBin = process.env.PYTHON_BIN || "python3";
-const goRunner = buildGoConformanceRunner();
-const dotnetRunner = buildDotnetConformanceRunner();
-const externalRunners = [
-  {
-    id: "go",
-    label: "Go",
-    command: goRunner.binPath,
-    baseArgs: [],
-    cwd: join(ROOT, "sdks/go"),
-    userAgentPrefix: "dos-law-go/",
-    unavailableMessage: "Go conformance binary is unavailable (build failed)",
-  },
-  {
-    id: "php",
-    label: "PHP",
-    command: phpBin,
-    baseArgs: [join(ROOT, "sdks/php/bin/conformance.php")],
-    cwd: join(ROOT, "sdks/php"),
-    userAgentPrefix: "dos-law-php/",
-  },
-  {
-    id: "dotnet",
-    label: ".NET",
-    command: dotnetRunner.dllPath ? dotnetBin : null,
-    baseArgs: dotnetRunner.dllPath ? [dotnetRunner.dllPath] : [],
-    cwd: join(ROOT, "sdks/dotnet"),
-    userAgentPrefix: "dos-law-dotnet/",
-    unavailableMessage: ".NET conformance runner is unavailable (build failed)",
-  },
-];
-const externalRunnerById = Object.fromEntries(externalRunners.map((r) => [r.id, r]));
 
 function verifyExternalHmacResults(label, hmacResults, expectedVectors) {
   assert(
@@ -747,7 +716,42 @@ assert res.delivery_id == p["deliveryId"]`,
   }
 }
 
+let goRunner = null;
+let dotnetRunner = null;
+
 try {
+goRunner = buildGoConformanceRunner();
+dotnetRunner = buildDotnetConformanceRunner();
+const externalRunners = [
+  {
+    id: "go",
+    label: "Go",
+    command: goRunner.binPath,
+    baseArgs: [],
+    cwd: join(ROOT, "sdks/go"),
+    userAgentPrefix: "dos-law-go/",
+    unavailableMessage: "Go conformance binary is unavailable (build failed)",
+  },
+  {
+    id: "php",
+    label: "PHP",
+    command: phpBin,
+    baseArgs: [join(ROOT, "sdks/php/bin/conformance.php")],
+    cwd: join(ROOT, "sdks/php"),
+    userAgentPrefix: "dos-law-php/",
+  },
+  {
+    id: "dotnet",
+    label: ".NET",
+    command: dotnetRunner.dllPath ? dotnetBin : null,
+    baseArgs: dotnetRunner.dllPath ? [dotnetRunner.dllPath] : [],
+    cwd: join(ROOT, "sdks/dotnet"),
+    userAgentPrefix: "dos-law-dotnet/",
+    unavailableMessage: ".NET conformance runner is unavailable (build failed)",
+  },
+];
+const externalRunnerById = Object.fromEntries(externalRunners.map((r) => [r.id, r]));
+
 {
 const hmacVectorsForPeers = [];
 for (const vec of vectors) {
@@ -2908,10 +2912,10 @@ print(json.dumps({"ok": True}))
   }
 }
 } finally {
-  if (goRunner.tmpDir) {
+  if (goRunner?.tmpDir) {
     rmSync(goRunner.tmpDir, { recursive: true, force: true });
   }
-  if (dotnetRunner.tmpDir) {
+  if (dotnetRunner?.tmpDir) {
     rmSync(dotnetRunner.tmpDir, { recursive: true, force: true });
   }
 }

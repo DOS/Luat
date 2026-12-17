@@ -997,10 +997,14 @@ const SKIP_DIRS = new Set([
   "dist-test",
   ".venv",
   "__pycache__",
-  "bin",
-  "obj",
-  "vendor",
 ]);
+
+function shouldSkipBuildOrVendorDir(rel) {
+  return (
+    (rel.startsWith("sdks/dotnet/") && /(?:^|\/)(?:bin|obj)$/.test(rel)) ||
+    rel === "sdks/php/vendor"
+  );
+}
 const FORBIDDEN_EXTENSIONS = new Set([".parquet", ".sql", ".dump", ".tf"]);
 const FORBIDDEN_CODE_PATTERNS = [
   { regex: /drizzle-orm/i, label: "drizzle-orm (DB migration/ORM code)" },
@@ -1261,8 +1265,10 @@ if (existsSync(claudePluginManifestPath)) {
   try {
     const pluginJson = JSON.parse(readFileSync(claudePluginManifestPath, "utf8"));
     const isWithinPluginDir = (targetPath) => {
-      const rel = relative(claudePluginDir, targetPath);
-      return rel !== "" && rel !== ".." && !rel.startsWith("../") && !isAbsolute(rel);
+      const rawRel = relative(claudePluginDir, targetPath);
+      if (!rawRel || isAbsolute(rawRel)) return false;
+      const rel = rawRel.replace(/\\/g, "/");
+      return rel !== ".." && !rel.startsWith("../");
     };
     assert(
       pluginJson.name === "dos-law" &&
@@ -1349,12 +1355,13 @@ function walk(dir) {
   for (const entry of readdirSync(dir)) {
     if (SKIP_DIRS.has(entry)) continue;
     const full = join(dir, entry);
+    const rel = relative(ROOT, full).replace(/\\/g, "/");
     const stat = statSync(full);
     if (stat.isDirectory()) {
+      if (shouldSkipBuildOrVendorDir(rel)) continue;
       walk(full);
       continue;
     }
-    const rel = relative(ROOT, full).replace(/\\/g, "/");
     const ext = extname(rel).toLowerCase();
     assert(
       !FORBIDDEN_EXTENSIONS.has(ext),

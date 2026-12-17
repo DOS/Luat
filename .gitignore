@@ -7,9 +7,9 @@ site/dist/
 *.tsbuildinfo
 
 # .NET & PHP build/vendor artifacts
-bin/
-obj/
-vendor/
+sdks/dotnet/**/bin/
+sdks/dotnet/**/obj/
+sdks/php/vendor/
 
 # Python
 .venv/
