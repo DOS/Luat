@@ -4,9 +4,25 @@
 
 Connect **[Luat.app API & MCP](https://luat.app/api-mcp)** via the unified **`api.dos.ai`** gateway (Vietnamese bitemporal legal intelligence, `MCP 2025-03-26` at `https://api.dos.ai/mcp/law` + OpenAPI v1 at `https://api.dos.ai/v1/law`) to mainstream AI chat apps, local coding CLIs/IDEs, Custom GPTs, and agent frameworks — **1 unified base domain (`api.dos.ai`) + 1 `dos_sk_...` API key across the entire DOS ecosystem** (replaces the retired `law.dos.ai` subdomain).
 
-> **Mainstream Web Users (Claude.ai Web/Mobile & ChatGPT Connectors):** You do **not** need to clone GitHub or install any local code. Simply connect directly to the hosted Remote MCP URL `https://api.dos.ai/mcp/law` (Beta: `https://beta-api.dos.ai/mcp/law`, using a unified `dos_sk_...` Bearer token from [`app.dos.ai`](https://app.dos.ai); 1-click `DOS.Me` OAuth 2.1 sign-in is managed server-side on `api.dos.ai`).
+> **Mainstream Web Users (Claude.ai Web/Mobile & ChatGPT Connectors):** You do **not** need to clone GitHub or install any local code. Simply connect directly to the hosted Remote MCP URL `https://api.dos.ai/mcp/law` (Beta: `https://beta-api.dos.ai/mcp/law`) — supports **13 structured MCP tools** (11 core legal tools + `check_business_risk` & `check_invoice_vendor_risk`) with either a unified `dos_sk_...` Bearer API key from [`app.dos.ai`](https://app.dos.ai) or **1-click `DOS.Me` OAuth 2.1** sign-in.
 >
 > This directory focuses on **local developer tools (CLIs & IDEs)**, **ChatGPT Custom GPT Actions**, and **SDK adapters** that need declarative config files or trimmed OpenAPI schemas.
+
+---
+
+## Remote MCP OAuth 2.1 (1-Click `DOS.Me` Setup)
+
+`https://api.dos.ai/mcp/law` supports dual authentication — **`dos_sk_...` Bearer API keys** (for scripts, CI, and headless agents) and **OAuth 2.1 Authorization Code + PKCE S256** backed by **DOS.Me SSO** (for 1-click user sign-in, rolled out on the Gateway via `LAW_MCP_OAUTH_ENABLED`):
+
+- **Standards:** RFC 9728 Protected Resource Metadata (`GET /.well-known/oauth-protected-resource/mcp/law`), RFC 8414 Authorization Server Metadata, RFC 7591 Dynamic Client Registration (`POST /oauth/law/register`), RFC 8707 Resource Indicators, PKCE `S256` (`GET /oauth/law/authorize`, `POST /oauth/law/token`), and RFC 7009 Token Revocation (`POST /oauth/law/revoke`).
+- **Scopes:**
+  - `law:read` — Search Vietnamese laws, inspect clauses, check point-in-time effectiveness, and verify citations (9 Free-tier read tools).
+  - `law:risk:read` — Check Vietnamese taxpayer registration status, public risk bulletins, and e-invoice vendor risk (`check_business_risk`, `check_invoice_vendor_risk`).
+  - `law:watch:write` — Register Legal Watch subscriptions, manage MST watchlists, and configure HTTPS webhooks (`subscribe_changes`).
+- **1-Click Client Flows:**
+  - **Claude.ai (Web / Mobile):** Settings → Connectors → Add custom connector → paste `https://api.dos.ai/mcp/law` → sign in with `DOS.Me` and approve scopes.
+  - **ChatGPT Connectors:** Settings → Connectors → Add MCP Server → paste `https://api.dos.ai/mcp/law` → complete `DOS.Me` OAuth 2.1 consent.
+  - **Cursor / VS Code:** Add `https://api.dos.ai/mcp/law` as a remote Streamable HTTP MCP server without a static `Authorization` header to trigger interactive OAuth 2.1 sign-in (or keep `Bearer ${env:DOS_API_KEY}` / `${input:dos_api_key}` for API-key workflows).
 
 ---
 

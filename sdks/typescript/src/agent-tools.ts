@@ -53,7 +53,7 @@ export interface LawToolFilterOptions {
   includePaid?: boolean;
   /** Exclude mutating tools (`subscribe_changes`). Default: `false`. */
   readOnlyOnly?: boolean;
-  /** Include Business Risk MCP tools (`check_business_risk`, `check_invoice_vendor_risk`). Default: `false` (Stage A). */
+  /** Include Business Risk MCP tools (`check_business_risk`, `check_invoice_vendor_risk`). Default: `true`. */
   includeBusinessRisk?: boolean;
   /** Optional explicit subset of canonical tool names. */
   names?: readonly LawToolName[];
@@ -390,18 +390,17 @@ export const LAW_TOOL_DEFINITIONS: readonly LawToolDefinition[] = [
   {
     name: "subscribe_changes",
     description:
-      "Register Legal Watch webhook notifications for the server-verified authenticated tenant (tenant_org_id is strictly server-bound; webhook_url enforces HTTPS-only + SSRF blocking).",
+      "Register Legal Watch in-app and optional HTTPS webhook notifications for the server-verified authenticated tenant (tenant_org_id is strictly server-bound; webhook_url enforces HTTPS-only + SSRF blocking).",
     tier: "paid",
     readOnly: false,
     inputSchema: {
       type: "object",
       additionalProperties: false,
-      required: ["domains", "webhook_url"],
       properties: {
         domains: {
           type: "array",
-          minItems: 1,
           maxItems: 20,
+          default: [],
           items: { type: "string", minLength: 1 },
         },
         doc_uris: {
@@ -414,11 +413,68 @@ export const LAW_TOOL_DEFINITIONS: readonly LawToolDefinition[] = [
           format: "uuid",
         },
         webhook_url: {
-          type: "string",
+          type: ["string", "null"],
           format: "uri",
           pattern: "^https://",
         },
+        subscription_scope: {
+          type: "string",
+          enum: ["legal", "business_risk_mst", "both"],
+        },
+        delivery_mode: {
+          type: "string",
+          enum: ["in_app_only", "webhook"],
+        },
       },
+      anyOf: [
+        {
+          required: ["domains"],
+          properties: {
+            domains: { minItems: 1 },
+          },
+        },
+        {
+          required: ["doc_uris"],
+          properties: {
+            doc_uris: { minItems: 1 },
+          },
+        },
+        {
+          required: ["subscription_scope"],
+          properties: {
+            subscription_scope: { const: "business_risk_mst" },
+          },
+        },
+      ],
+      allOf: [
+        {
+          if: {
+            required: ["delivery_mode"],
+            properties: {
+              delivery_mode: { const: "webhook" },
+            },
+          },
+          then: {
+            required: ["webhook_url"],
+            properties: {
+              webhook_url: { type: "string" },
+            },
+          },
+        },
+        {
+          if: {
+            required: ["delivery_mode"],
+            properties: {
+              delivery_mode: { const: "in_app_only" },
+            },
+          },
+          then: {
+            properties: {
+              webhook_url: { type: "null" },
+            },
+          },
+        },
+      ],
     },
   },
 ];
@@ -540,7 +596,7 @@ export function getLawToolDefinitions(
 ): LawToolDefinition[] {
   const includePaid = options?.includePaid ?? true;
   const readOnlyOnly = options?.readOnlyOnly ?? false;
-  const includeBusinessRisk = options?.includeBusinessRisk ?? false;
+  const includeBusinessRisk = options?.includeBusinessRisk ?? true;
   const allowedNames = options?.names ? new Set(options.names) : null;
 
   const pool = includeBusinessRisk

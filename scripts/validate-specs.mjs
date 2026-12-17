@@ -349,11 +349,11 @@ assert(
   "Enriched EvidencePack fixture node_uri must satisfy CanonicalUri"
 );
 
-// 2. Validate specs/webhook-events.schema.json (flat discriminated union)
+// 2. Validate specs/webhook-events.schema.json (flat 4-branch discriminated union)
 const webhookSchema = readJson("specs/webhook-events.schema.json");
 assert(
-  Array.isArray(webhookSchema.oneOf) && webhookSchema.oneOf.length === 2,
-  "specs/webhook-events.schema.json must be a flat oneOf discriminated union"
+  Array.isArray(webhookSchema.oneOf) && webhookSchema.oneOf.length === 4,
+  "specs/webhook-events.schema.json must be a flat 4-branch oneOf discriminated union"
 );
 const obligationConst =
   webhookSchema.$defs?.ObligationImpactedWebhookEvent?.properties?.event_type
@@ -361,17 +361,41 @@ const obligationConst =
 const standardEvents =
   webhookSchema.$defs?.StandardLegalWebhookEvent?.properties?.event_type
     ?.enum ?? [];
-const allWebhookEvents = [obligationConst, ...standardEvents].filter(Boolean);
+const riskDetectedConst =
+  webhookSchema.$defs?.BusinessRiskDetectedWebhookEvent?.properties?.event_type
+    ?.const;
+const statusChangedConst =
+  webhookSchema.$defs?.BusinessStatusChangedWebhookEvent?.properties?.event_type
+    ?.const;
+const allWebhookEvents = [
+  obligationConst,
+  ...standardEvents,
+  riskDetectedConst,
+  statusChangedConst,
+].filter(Boolean);
 for (const ev of [
   "legal.document.published",
   "legal.document.amended",
   "legal.document.repealed",
   "legal.wiki.stale",
   "legal.obligation.impacted",
+  "business.risk.detected",
+  "business.status.changed",
 ]) {
   assert(
     allWebhookEvents.includes(ev),
     `specs/webhook-events.schema.json missing event_type: ${ev}`
+  );
+}
+for (const branchDef of [
+  "ObligationImpactedWebhookEvent",
+  "StandardLegalWebhookEvent",
+  "BusinessRiskDetectedWebhookEvent",
+  "BusinessStatusChangedWebhookEvent",
+]) {
+  assert(
+    "node_uri" in (webhookSchema.$defs?.[branchDef]?.properties ?? {}),
+    `specs/webhook-events.schema.json ${branchDef} missing optional node_uri property`
   );
 }
 
@@ -424,10 +448,12 @@ const expectedTools = [
   "verify_citation",
   "check_obligations",
   "subscribe_changes",
+  "check_business_risk",
+  "check_invoice_vendor_risk",
 ];
 assert(
-  Array.isArray(mcpManifest.tools) && mcpManifest.tools.length === 11,
-  `mcp/tools.json must define exactly 11 tools, found ${mcpManifest.tools?.length}`
+  Array.isArray(mcpManifest.tools) && mcpManifest.tools.length === 13,
+  `mcp/tools.json must define exactly 13 tools, found ${mcpManifest.tools?.length}`
 );
 const toolNames = (mcpManifest.tools ?? []).map((t) => t.name);
 assert(
@@ -453,7 +479,14 @@ assert(
   !("tenant_org_id" in subscribeProps),
   "subscribe_changes MUST NOT expose tenant_org_id (must be server-bound)"
 );
-for (const prop of ["domains", "doc_uris", "entity_profile_id", "webhook_url"]) {
+for (const prop of [
+  "domains",
+  "doc_uris",
+  "entity_profile_id",
+  "webhook_url",
+  "subscription_scope",
+  "delivery_mode",
+]) {
   assert(
     prop in subscribeProps,
     `subscribe_changes missing property: ${prop}`
@@ -811,12 +844,51 @@ const expectedPaths = [
   "/feedback:",
   "/annotations:",
   "/annotations/{id}:",
+  "/entitlements:",
+  "/risk/lookup:",
+  "/risk/invoice-check:",
+  "/risk/watchlist:",
+  "/risk/watchlist/{id}:",
+  "/risk/corrections:",
 ];
 for (const p of expectedPaths) {
   assert(openapi.includes(p), `docs/openapi-v1.yaml missing path ${p}`);
 }
+assert(
+  openapi.includes("DOSMeOAuth2:") &&
+    openapi.includes("law:read") &&
+    openapi.includes("law:risk:read") &&
+    openapi.includes("law:watch:write"),
+  "docs/openapi-v1.yaml must define DOSMeOAuth2 securityScheme with law:read, law:risk:read, and law:watch:write scopes"
+);
 
 const parsedOpenApi = parseSimpleYaml(openapi);
+const writeOpIds = new Set([
+  "subscribeChanges",
+  "deleteWatchSubscription",
+  "submitFeedback",
+  "createAnnotation",
+  "deleteAnnotation",
+  "addMstWatchlistItems",
+  "deleteMstWatchlistItem",
+  "createBusinessRiskCorrection",
+]);
+for (const [routePath, pathItem] of Object.entries(parsedOpenApi?.paths ?? {})) {
+  for (const [method, op] of Object.entries(pathItem ?? {})) {
+    if (!op || typeof op !== "object" || !writeOpIds.has(op.operationId)) continue;
+    const hasWriteScope =
+      Array.isArray(op.security) &&
+      op.security.some(
+        (entry) =>
+          Array.isArray(entry?.DOSMeOAuth2) &&
+          entry.DOSMeOAuth2.includes("law:watch:write")
+      );
+    assert(
+      hasWriteScope,
+      `docs/openapi-v1.yaml write operation ${method.toUpperCase()} ${routePath} (${op.operationId}) must explicitly require DOSMeOAuth2 [law:watch:write] (must not inherit law:read)`
+    );
+  }
+}
 const openApiCatalogOp = parsedOpenApi?.paths?.["/catalog"]?.get;
 assert(
   openApiCatalogOp?.operationId === "browseCatalog",
@@ -1407,5 +1479,5 @@ if (errors.length > 0) {
 }
 
 console.log(
-  "All canonical specs, benchmark schema, 11-tool MCP manifest, 13 MCP client configs, OpenAPI v1, and Closed-Core boundary checks PASSED."
+  "All canonical specs, benchmark schema, 13-tool MCP manifest, 13 MCP client configs, 26-route OpenAPI v1, and Closed-Core boundary checks PASSED."
 );

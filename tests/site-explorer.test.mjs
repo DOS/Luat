@@ -533,8 +533,8 @@ describe("DOS/Luat Offline Interactive API & MCP Sandbox Explorer", () => {
       const { data } = buildDocsSite({ outDir: tempOut, writeLlmsToSrc: false });
       const errors = verifyBuiltDocsSite({ outDir: tempOut, checkSrcLlms: true });
       assert.deepEqual(errors, [], `Build verification errors: ${errors.join("; ")}`);
-      assert.equal(data.meta.counts.restOpsTotal, 19);
-      assert.equal(data.meta.counts.mcpToolsTotal, 11);
+      assert.equal(data.meta.counts.restOpsTotal, 26);
+      assert.equal(data.meta.counts.mcpToolsTotal, 13);
 
       const builtHtml = readFileSync(join(tempOut, "index.html"), "utf8");
       const siteCss = readFileSync(join(REPO_ROOT, "site/styles.css"), "utf8");
@@ -637,7 +637,7 @@ describe("DOS/Luat Offline Interactive API & MCP Sandbox Explorer", () => {
     }
   });
 
-  it("supports all 19 REST routes and 13 MCP targets (11 tools + initialize + tools/list) with Prod/Beta toggle and schema-valid EvidencePacks", () => {
+  it("supports all 26 REST routes and 15 MCP targets (13 tools + initialize + tools/list) with Prod/Beta toggle and schema-valid EvidencePacks", () => {
     const tempOut = mkdtempSync(join(tmpdir(), "dos-luat-explorer-sim-"));
     try {
       buildDocsSite({ outDir: tempOut, writeLlmsToSrc: false });
@@ -650,8 +650,8 @@ describe("DOS/Luat Offline Interactive API & MCP Sandbox Explorer", () => {
 
       const restTargets = portal.getSandboxTargets("rest");
       const mcpTargets = portal.getSandboxTargets("mcp");
-      assert.equal(restTargets.length, 19);
-      assert.equal(mcpTargets.length, 13);
+      assert.equal(restTargets.length, 26);
+      assert.equal(mcpTargets.length, 15);
       assert.deepEqual(
         Array.from(mcpTargets.slice(0, 2).map((t) => t.id)),
         ["initialize", "tools/list"]
@@ -712,13 +712,13 @@ describe("DOS/Luat Offline Interactive API & MCP Sandbox Explorer", () => {
         }
       }
 
-      // DOM mode switch test: REST (19) -> MCP (13)
+      // DOM mode switch test: REST (26) -> MCP (15)
       const selectEl = document.getElementById("sandbox-target-select");
-      assert.equal(selectEl.children.length, 19);
+      assert.equal(selectEl.children.length, 26);
       document.getElementById("sandbox-mode-mcp").click();
       assert.equal(document.getElementById("sandbox-mode-mcp").getAttribute("aria-pressed"), "true");
       assert.equal(document.getElementById("sandbox-mode-rest").getAttribute("aria-pressed"), "false");
-      assert.equal(selectEl.children.length, 13);
+      assert.equal(selectEl.children.length, 15);
     } finally {
       rmSync(tempOut, { recursive: true, force: true });
     }

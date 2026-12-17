@@ -1,0 +1,38 @@
+meta {
+  name: Check Business Risk
+  type: http
+  seq: 2
+}
+
+post {
+  url: {{base_url}}/risk/lookup
+  body: json
+  auth: bearer
+}
+
+headers {
+  Content-Type: application/json
+  Accept: application/json
+}
+
+auth:bearer {
+  token: {{api_key}}
+}
+
+body:json {
+  {
+    "tax_code": "0101234567",
+    "include_industries": false,
+    "include_fuzzy_matches": false,
+    "force_refresh": false
+  }
+}
+
+docs {
+  Look up Vietnamese taxpayer registration status and public business risk bulletins (POST JSON only)
+
+  Strictly POST with a JSON body (never GET, keeping MST/CCCD tax codes out of URLs and access logs). Returns official taxpayer status, confirmed active adverse bulletins, upcoming notices, optional fuzzy candidates, 1-click official portal deep links, and coverage disclaimers. Requires paid tier.
+
+  Operation ID: checkBusinessRisk
+  Access: Paid tier
+}

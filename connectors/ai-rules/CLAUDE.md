@@ -22,21 +22,23 @@ Drop-in `CLAUDE.md` / `AGENTS.md` instructions for AI coding agents working with
    - Strictly increasing depth order: `part`/`app` (1) < `ch` (2) < `sec` (3) < `art` (4) < `cl` (5) < `pt` (6); normalize via NFD diacritic stripping (`Đ`/`đ` -> `d`).
 4. **Required Citation Output Fields:** Every cited provision must surface `doc_number`, `node_uri`, immutable `uuidv7` `version_id`, `effectiveness_at_date` + `valid_range`, `official_url`, and any `silver` `quality_tier` / `warnings` caveats.
 
-## 3. Exact 11 MCP Tools (`mcp/tools.json`)
+## 3. Exact 13 MCP Tools (`mcp/tools.json`)
 
-Only call or document these exact 11 canonical tools:
+Only call or document these exact 13 canonical tools:
 
 1. `search_laws(query, domains?, as_of_date?, min_tier?, doc_type?, status?, issuer?, year?, search_in?, scope?, province?, limit?)` — Never combine `province` with `scope: "central"`.
 2. `get_article(node_uri, as_of_date?)` — Exact clause/article, hierarchy breadcrumbs, and active amendments.
 3. `get_law_as_of(doc_uri, as_of_date, locale?)` — Consolidated document view; always preserve `consolidation_type` (`synthesized` vs `official_consolidated`) and `official_source_disclaimer`.
 4. `check_effectiveness(doc_uri_or_node_uri, as_of_date)` — Deterministic temporal validity and `modifying_edges`.
-5. `compare_versions(node_uri, date_a, date_b)` — Structured clause-level diff (`version_a_id`, `version_b_id`, `diff_hunks`).
+5. `compare_versions(node_uri, date_a, date_b)` — Structured clause-level diff (`version_a_id`, `version_b_id`, `diff_hunks`, `word_diff_ops`).
 6. `get_related_laws(doc_uri, relation_types?, depth?)` — Graph traversal (`amends`, `replaces`, `repeals`, `partially_repeals`, `guides`, `implements`, `cites`, `exception_to`, `suspends`; `depth` `1..3`).
 7. `get_recent_changes(since_date, domains?, impact_level?)` — New/amended/repealed/upcoming changes; flag `preliminary: true` items.
 8. `get_wiki_topic(slug_or_query, include_stale?)` — Discovery-only Legal Wiki summary; inspect `verification_status` & `staleness_reason`.
 9. `verify_citation(claim_text, cited_doc_number, cited_article?, as_of_date?)` — Anti-hallucination existence, effectiveness, and claim-support verifier.
 10. `check_obligations(entity_profile, period_ym)` — Paid deterministic `human_approved` Compliance Rules (`status: "human_approved"` + Gold `source_version_ids`).
-11. `subscribe_changes(domains, doc_uris?, entity_profile_id?, webhook_url)` — Paid Legal Watch HTTPS webhook registration (`webhook_url` enforces HTTPS-only + SSRF blocking; `tenant_org_id` server-bound).
+11. `subscribe_changes(domains?, doc_uris?, entity_profile_id?, webhook_url?, subscription_scope?, delivery_mode?)` — Paid Legal Watch in-app or HTTPS webhook registration (`webhook_url` enforces HTTPS-only + SSRF blocking; `tenant_org_id` server-bound).
+12. `check_business_risk(tax_code, include_industries?, include_fuzzy_matches?, force_refresh?)` — Paid Vietnamese taxpayer registration status (MST/HKD) & public risk bulletins (REST route is strictly `POST /v1/law/risk/lookup` JSON body, never GET).
+13. `check_invoice_vendor_risk(tax_code, invoice_date, invoice_amount_vnd?, same_day_total_vnd?, invoice_type?)` — Paid point-in-time e-invoice vendor risk evaluation against historical adverse tax notice windows and Gate 4 human-approved cashless thresholds.
 
 ## 4. Fail-Closed Verification & Knowledge-vs-Execution Split
 

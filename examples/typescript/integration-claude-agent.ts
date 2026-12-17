@@ -48,6 +48,8 @@ const ALL_DOS_LAW_TOOL_NAMES: readonly LawToolName[] = [
   ...KNOWLEDGE_READ_ONLY_TOOL_NAMES,
   "check_obligations",
   "subscribe_changes",
+  "check_business_risk",
+  "check_invoice_vendor_risk",
 ];
 const ALL_DOS_LAW_TOOL_SET: ReadonlySet<string> = new Set(ALL_DOS_LAW_TOOL_NAMES);
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;

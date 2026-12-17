@@ -2,7 +2,7 @@
 
 > **Language / Ngôn ngữ:** English | [Tiếng Việt](./README.vi.md)
 
-Official **Claude Code plugin** (`Apache-2.0`) for **Vietnamese bitemporal legal intelligence** powered by **[Luat.app API & MCP](https://luat.app/api-mcp)** (`https://api.dos.ai/mcp/law`, `MCP 2025-03-26`, 11 structured tools) and REST API v1 (`https://api.dos.ai/v1/law`).
+Official **Claude Code plugin** (`Apache-2.0`) for **Vietnamese bitemporal legal intelligence & Business Risk** powered by **[Luat.app API & MCP](https://luat.app/api-mcp)** (`https://api.dos.ai/mcp/law`, `MCP 2025-03-26`, 13 structured tools) and REST API v1 (`https://api.dos.ai/v1/law`).
 
 Includes:
 - Pre-configured **Streamable HTTP MCP server** (`.mcp.json`) targeting `https://api.dos.ai/mcp/law` using `${DOS_API_KEY}`
@@ -65,7 +65,7 @@ claude mcp add --transport http dos-law https://api.dos.ai/mcp/law \
 
 ---
 
-## Exposed MCP Tools (11 Tools Aligned with `mcp/tools.json`)
+## Exposed MCP Tools (13 Tools Aligned with `mcp/tools.json`)
 
 | # | Tool | Tier / Mode | Purpose |
 |---:|---|---|---|
@@ -79,7 +79,9 @@ claude mcp add --transport http dos-law https://api.dos.ai/mcp/law \
 | 8 | `get_wiki_topic` | Free (Knowledge) | Derived Legal Wiki synthesis grounded to `source_version_ids` (discovery only) |
 | 9 | `verify_citation` | Free (Knowledge) | Anti-hallucination verifier checking existence, effectiveness, and claim support |
 | 10 | `check_obligations` | Paid (Execution) | Deterministic `human_approved` Compliance Rules backed by Gold `source_version_ids` |
-| 11 | `subscribe_changes` | Paid (Watch) | Register HTTPS Legal Watch webhooks (`tenant_org_id` strictly server-bound; SSRF-protected) |
+| 11 | `subscribe_changes` | Paid (Watch) | Register in-app or HTTPS Legal Watch webhooks (`subscription_scope`, `delivery_mode`; `tenant_org_id` strictly server-bound; SSRF-protected) |
+| 12 | `check_business_risk` | Paid (Risk) | Look up Vietnamese taxpayer registration status (MST/HKD) & public risk bulletins (Tax, BHXH, Procurement) with official deep links |
+| 13 | `check_invoice_vendor_risk` | Paid (Risk) | Evaluate point-in-time e-invoice vendor legal risk against historical tax notice windows & Gate 4 cashless thresholds |
 
 ---
 

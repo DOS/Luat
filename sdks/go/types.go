@@ -20,7 +20,7 @@ const (
 	DefaultMCPEndpoint = DefaultMCPURL
 
 	// SDKVersion is the semantic version of this Go SDK matching @dos.ai/law and dos-law.
-	SDKVersion = "0.8.0"
+	SDKVersion = "0.9.0"
 )
 
 // DocType represents a canonical Vietnamese legal document type code (15 values).

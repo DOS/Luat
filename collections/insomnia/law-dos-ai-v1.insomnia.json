@@ -10,7 +10,7 @@
       "modified": 1765584000000,
       "created": 1765584000000,
       "name": "DOS Legal Core API (api.dos.ai/v1/law / Luat.app)",
-      "description": "Canonical REST v1 & EvidencePack contract for Vietnamese bitemporal legal intelligence (paired with Streamable HTTP MCP 2025-03-26 at https://api.dos.ai/mcp/law). (OpenAPI 3.1.0, v1.0.0)",
+      "description": "Canonical REST v1 (26 operations) & EvidencePack contract for Vietnamese bitemporal legal intelligence and Business Risk verification (paired with Streamable HTTP MCP 2025-03-26 13-tool server at https://api.dos.ai/mcp/law with API Key and DOS.Me OAuth 2.1 support). (OpenAPI 3.1.0, v1.0.0)",
       "scope": "collection",
       "_type": "workspace"
     },
@@ -98,15 +98,27 @@
       "_type": "request_group"
     },
     {
+      "_id": "fld_7317a14f81a29d457698ff56",
+      "parentId": "wrk_abb2fe5a19cba4a2caa440a9",
+      "modified": 1765584000000,
+      "created": 1765584000000,
+      "name": "Business Risk & Entitlements",
+      "description": "Commercial entitlements, Vietnamese taxpayer registration & public risk bulletin lookups (POST JSON only), point-in-time e-invoice vendor risk checks, MST watchlists, and right-of-correction requests.",
+      "environment": {},
+      "environmentPropertyOrder": null,
+      "metaSortKey": 6000,
+      "_type": "request_group"
+    },
+    {
       "_id": "fld_741e5ec828d845a69788a814",
       "parentId": "wrk_abb2fe5a19cba4a2caa440a9",
       "modified": 1765584000000,
       "created": 1765584000000,
       "name": "Scenarios",
-      "description": "Curated end-to-end Vietnamese legal workflow scenario packs (VAT transitions, e-invoice compliance, labor & social insurance HR checks, and Legal Watch monitoring).",
+      "description": "Curated end-to-end Vietnamese legal workflow scenario packs (VAT transitions, e-invoice compliance, labor & social insurance HR checks, Legal Watch monitoring, and Business Risk & invoice vendor audit).",
       "environment": {},
       "environmentPropertyOrder": null,
-      "metaSortKey": 6000,
+      "metaSortKey": 7000,
       "_type": "request_group"
     },
     {
@@ -155,6 +167,18 @@
       "environment": {},
       "environmentPropertyOrder": null,
       "metaSortKey": 4000,
+      "_type": "request_group"
+    },
+    {
+      "_id": "fld_ee0f18a17fa2eb53729df02d",
+      "parentId": "fld_741e5ec828d845a69788a814",
+      "modified": 1765584000000,
+      "created": 1765584000000,
+      "name": "Scenario 5 — Business Risk & Invoice Vendor Audit (Rủi ro doanh nghiệp & Hóa đơn)",
+      "description": "End-to-end Business Risk & e-invoice vendor due diligence workflow: inspect entitlements & watchlist quota, look up seller MST registration and public risk bulletins (POST JSON only), evaluate point-in-time invoice risk against Gate 4 cashless thresholds, and add the seller MST to the tenant watchlist.",
+      "environment": {},
+      "environmentPropertyOrder": null,
+      "metaSortKey": 5000,
       "_type": "request_group"
     },
     {
@@ -993,6 +1017,276 @@
       "_type": "request"
     },
     {
+      "_id": "req_6095287a81a2508bdd447931",
+      "parentId": "fld_7317a14f81a29d457698ff56",
+      "modified": 1765584000000,
+      "created": 1765584000000,
+      "url": "{{ _.base_url }}/entitlements",
+      "name": "Get Entitlements",
+      "description": "Inspect caller commercial tier, MST Watchlist plan, cap, and write permission\n\nReturns the server-resolved commercial tier (free, usage_based_cloud, enterprise, or private_deployment), orthogonal MST Watchlist plan (free 5 / starter 50 / business 200 / enterprise 500), effective watchlist_max_msts cap, and can_write flag.\n\nOperation ID: getEntitlements\nAccess: Free & Paid tiers",
+      "method": "GET",
+      "body": {},
+      "parameters": [],
+      "pathParameters": [],
+      "headers": [
+        {
+          "name": "Accept",
+          "value": "application/json"
+        }
+      ],
+      "authentication": {
+        "type": "bearer",
+        "token": "{{ _.api_key }}"
+      },
+      "metaSortKey": 100,
+      "isPrivate": false,
+      "settingStoreCookies": true,
+      "settingSendCookies": true,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true,
+      "settingFollowRedirects": "global",
+      "_type": "request"
+    },
+    {
+      "_id": "req_d4f118fe32e0146ec1bf7de2",
+      "parentId": "fld_7317a14f81a29d457698ff56",
+      "modified": 1765584000000,
+      "created": 1765584000000,
+      "url": "{{ _.base_url }}/risk/lookup",
+      "name": "Check Business Risk",
+      "description": "Look up Vietnamese taxpayer registration status and public business risk bulletins (POST JSON only)\n\nStrictly POST with a JSON body (never GET, keeping MST/CCCD tax codes out of URLs and access logs). Returns official taxpayer status, confirmed active adverse bulletins, upcoming notices, optional fuzzy candidates, 1-click official portal deep links, and coverage disclaimers. Requires paid tier.\n\nOperation ID: checkBusinessRisk\nAccess: Paid tier",
+      "method": "POST",
+      "body": {
+        "mimeType": "application/json",
+        "text": "{\n  \"tax_code\": \"0101234567\",\n  \"include_industries\": false,\n  \"include_fuzzy_matches\": false,\n  \"force_refresh\": false\n}"
+      },
+      "parameters": [],
+      "pathParameters": [],
+      "headers": [
+        {
+          "name": "Content-Type",
+          "value": "application/json"
+        },
+        {
+          "name": "Accept",
+          "value": "application/json"
+        }
+      ],
+      "authentication": {
+        "type": "bearer",
+        "token": "{{ _.api_key }}"
+      },
+      "metaSortKey": 200,
+      "isPrivate": false,
+      "settingStoreCookies": true,
+      "settingSendCookies": true,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true,
+      "settingFollowRedirects": "global",
+      "_type": "request"
+    },
+    {
+      "_id": "req_dccf5f49952799116637384c",
+      "parentId": "fld_7317a14f81a29d457698ff56",
+      "modified": 1765584000000,
+      "created": 1765584000000,
+      "url": "{{ _.base_url }}/risk/invoice-check",
+      "name": "Check Invoice Vendor Risk",
+      "description": "Evaluate point-in-time Vietnamese e-invoice vendor legal risk against historical tax notice windows\n\nCross-checks a seller tax_code and invoice_date against historical adverse tax notice windows and Gate 4 human-approved statutory cashless-payment thresholds (20,000,000 VND before 2025-07-01; 5,000,000 VND on/after 2025-07-01). Requires paid tier.\n\nOperation ID: checkInvoiceVendorRisk\nAccess: Paid tier",
+      "method": "POST",
+      "body": {
+        "mimeType": "application/json",
+        "text": "{\n  \"tax_code\": \"0101234567\",\n  \"invoice_date\": \"2026-03-15\",\n  \"invoice_amount_vnd\": 15000000,\n  \"invoice_type\": \"vat_einvoice\"\n}"
+      },
+      "parameters": [],
+      "pathParameters": [],
+      "headers": [
+        {
+          "name": "Content-Type",
+          "value": "application/json"
+        },
+        {
+          "name": "Accept",
+          "value": "application/json"
+        }
+      ],
+      "authentication": {
+        "type": "bearer",
+        "token": "{{ _.api_key }}"
+      },
+      "metaSortKey": 300,
+      "isPrivate": false,
+      "settingStoreCookies": true,
+      "settingSendCookies": true,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true,
+      "settingFollowRedirects": "global",
+      "_type": "request"
+    },
+    {
+      "_id": "req_b8725e96c409776a53649e54",
+      "parentId": "fld_7317a14f81a29d457698ff56",
+      "modified": 1765584000000,
+      "created": 1765584000000,
+      "url": "{{ _.base_url }}/risk/watchlist",
+      "name": "List MST Watchlist",
+      "description": "List monitored MST/HKD tax codes in the authenticated tenant's Business Risk watchlist (paid tier)\n\nOperation ID: listMstWatchlist\nAccess: Paid tier",
+      "method": "GET",
+      "body": {},
+      "parameters": [
+        {
+          "name": "limit",
+          "value": "50",
+          "disabled": false,
+          "description": "Maximum items to return (1..500, default 50)."
+        },
+        {
+          "name": "offset",
+          "value": "0",
+          "disabled": false,
+          "description": "Zero-based pagination offset (0..10000, default 0)."
+        }
+      ],
+      "pathParameters": [],
+      "headers": [
+        {
+          "name": "Accept",
+          "value": "application/json"
+        }
+      ],
+      "authentication": {
+        "type": "bearer",
+        "token": "{{ _.api_key }}"
+      },
+      "metaSortKey": 400,
+      "isPrivate": false,
+      "settingStoreCookies": true,
+      "settingSendCookies": true,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true,
+      "settingFollowRedirects": "global",
+      "_type": "request"
+    },
+    {
+      "_id": "req_9d285c569fbf8dde53e1100b",
+      "parentId": "fld_7317a14f81a29d457698ff56",
+      "modified": 1765584000000,
+      "created": 1765584000000,
+      "url": "{{ _.base_url }}/risk/watchlist",
+      "name": "Add MST Watchlist Items",
+      "description": "Add one or more MST/HKD tax codes to the tenant's Business Risk watchlist (paid/write tier)\n\nOperation ID: addMstWatchlistItems\nAccess: Paid tier (non-viewer organization role required)",
+      "method": "POST",
+      "body": {
+        "mimeType": "application/json",
+        "text": "{\n  \"items\": [\n    {\n      \"tax_code\": \"0101234567\",\n      \"label\": \"Nhà cung cấp vật tư chính\"\n    }\n  ]\n}"
+      },
+      "parameters": [],
+      "pathParameters": [],
+      "headers": [
+        {
+          "name": "Content-Type",
+          "value": "application/json"
+        },
+        {
+          "name": "Accept",
+          "value": "application/json"
+        }
+      ],
+      "authentication": {
+        "type": "bearer",
+        "token": "{{ _.api_key }}"
+      },
+      "metaSortKey": 500,
+      "isPrivate": false,
+      "settingStoreCookies": true,
+      "settingSendCookies": true,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true,
+      "settingFollowRedirects": "global",
+      "_type": "request"
+    },
+    {
+      "_id": "req_d7e655634b36eeef7b45ca40",
+      "parentId": "fld_7317a14f81a29d457698ff56",
+      "modified": 1765584000000,
+      "created": 1765584000000,
+      "url": "{{ _.base_url }}/risk/watchlist/:id",
+      "name": "Delete MST Watchlist Item",
+      "description": "Remove a monitored MST/HKD item from the tenant's Business Risk watchlist by UUID (paid/write tier)\n\nOperation ID: deleteMstWatchlistItem\nAccess: Paid tier (non-viewer organization role required)",
+      "method": "DELETE",
+      "body": {},
+      "parameters": [],
+      "pathParameters": [
+        {
+          "name": "id",
+          "value": "01950000-0000-7000-8000-000000000010"
+        }
+      ],
+      "headers": [
+        {
+          "name": "Accept",
+          "value": "application/json"
+        }
+      ],
+      "authentication": {
+        "type": "bearer",
+        "token": "{{ _.api_key }}"
+      },
+      "metaSortKey": 600,
+      "isPrivate": false,
+      "settingStoreCookies": true,
+      "settingSendCookies": true,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true,
+      "settingFollowRedirects": "global",
+      "_type": "request"
+    },
+    {
+      "_id": "req_80fb98374ab86f935138ee16",
+      "parentId": "fld_7317a14f81a29d457698ff56",
+      "modified": 1765584000000,
+      "created": 1765584000000,
+      "url": "{{ _.base_url }}/risk/corrections",
+      "name": "Create Business Risk Correction",
+      "description": "Submit a right-of-correction / reinstatement evidence request for a business risk record (paid/write tier)\n\nOperation ID: createBusinessRiskCorrection\nAccess: Paid tier (non-viewer organization role required)",
+      "method": "POST",
+      "body": {
+        "mimeType": "application/json",
+        "text": "{\n  \"tax_code\": \"0101234567\",\n  \"reinstatement_notice_number\": \"TB-2026-0042/CCT\",\n  \"evidence_note\": \"Cơ quan thuế đã ban hành thông báo khôi phục mã số thuế ngày 2026-02-10.\"\n}"
+      },
+      "parameters": [],
+      "pathParameters": [],
+      "headers": [
+        {
+          "name": "Content-Type",
+          "value": "application/json"
+        },
+        {
+          "name": "Accept",
+          "value": "application/json"
+        }
+      ],
+      "authentication": {
+        "type": "bearer",
+        "token": "{{ _.api_key }}"
+      },
+      "metaSortKey": 700,
+      "isPrivate": false,
+      "settingStoreCookies": true,
+      "settingSendCookies": true,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true,
+      "settingFollowRedirects": "global",
+      "_type": "request"
+    },
+    {
       "_id": "req_515e84982b20ee110836b2ae",
       "parentId": "fld_139edddd00c947b0b72d0ea1",
       "modified": 1765584000000,
@@ -1606,6 +1900,155 @@
         }
       ],
       "headers": [
+        {
+          "name": "Accept",
+          "value": "application/json"
+        }
+      ],
+      "authentication": {
+        "type": "bearer",
+        "token": "{{ _.api_key }}"
+      },
+      "metaSortKey": 400,
+      "isPrivate": false,
+      "settingStoreCookies": true,
+      "settingSendCookies": true,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true,
+      "settingFollowRedirects": "global",
+      "_type": "request"
+    },
+    {
+      "_id": "req_6295ec193872264dfc39342f",
+      "parentId": "fld_ee0f18a17fa2eb53729df02d",
+      "modified": 1765584000000,
+      "created": 1765584000000,
+      "url": "{{ _.base_url }}/entitlements",
+      "name": "01. Get Entitlements & Watchlist Cap",
+      "description": "Step 1/4 (Rủi ro doanh nghiệp & Hóa đơn): Inspect caller commercial tier, MST Watchlist plan (free/starter/business/enterprise), cap, and can_write permission.\n\nInspect caller commercial tier, MST Watchlist plan, cap, and write permission\n\nReturns the server-resolved commercial tier (free, usage_based_cloud, enterprise, or private_deployment), orthogonal MST Watchlist plan (free 5 / starter 50 / business 200 / enterprise 500), effective watchlist_max_msts cap, and can_write flag.\n\nOperation ID: getEntitlements\nAccess: Free & Paid tiers",
+      "method": "GET",
+      "body": {},
+      "parameters": [],
+      "pathParameters": [],
+      "headers": [
+        {
+          "name": "Accept",
+          "value": "application/json"
+        }
+      ],
+      "authentication": {
+        "type": "bearer",
+        "token": "{{ _.api_key }}"
+      },
+      "metaSortKey": 100,
+      "isPrivate": false,
+      "settingStoreCookies": true,
+      "settingSendCookies": true,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true,
+      "settingFollowRedirects": "global",
+      "_type": "request"
+    },
+    {
+      "_id": "req_b97824edff6bf93505164ba1",
+      "parentId": "fld_ee0f18a17fa2eb53729df02d",
+      "modified": 1765584000000,
+      "created": 1765584000000,
+      "url": "{{ _.base_url }}/risk/lookup",
+      "name": "02. Check Business Risk (POST /risk/lookup)",
+      "description": "Step 2/4 (Rủi ro doanh nghiệp & Hóa đơn): Look up Vietnamese taxpayer status (MST/HKD) and CAPTCHA-free public risk bulletins using POST JSON body.\n\nLook up Vietnamese taxpayer registration status and public business risk bulletins (POST JSON only)\n\nStrictly POST with a JSON body (never GET, keeping MST/CCCD tax codes out of URLs and access logs). Returns official taxpayer status, confirmed active adverse bulletins, upcoming notices, optional fuzzy candidates, 1-click official portal deep links, and coverage disclaimers. Requires paid tier.\n\nOperation ID: checkBusinessRisk\nAccess: Paid tier",
+      "method": "POST",
+      "body": {
+        "mimeType": "application/json",
+        "text": "{\n  \"tax_code\": \"0101234567\",\n  \"include_industries\": true,\n  \"include_fuzzy_matches\": false,\n  \"force_refresh\": false\n}"
+      },
+      "parameters": [],
+      "pathParameters": [],
+      "headers": [
+        {
+          "name": "Content-Type",
+          "value": "application/json"
+        },
+        {
+          "name": "Accept",
+          "value": "application/json"
+        }
+      ],
+      "authentication": {
+        "type": "bearer",
+        "token": "{{ _.api_key }}"
+      },
+      "metaSortKey": 200,
+      "isPrivate": false,
+      "settingStoreCookies": true,
+      "settingSendCookies": true,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true,
+      "settingFollowRedirects": "global",
+      "_type": "request"
+    },
+    {
+      "_id": "req_f49a5e584a84772be27f00c6",
+      "parentId": "fld_ee0f18a17fa2eb53729df02d",
+      "modified": 1765584000000,
+      "created": 1765584000000,
+      "url": "{{ _.base_url }}/risk/invoice-check",
+      "name": "03. Check Invoice Vendor Risk (2026-03-15)",
+      "description": "Step 3/4 (Rủi ro doanh nghiệp & Hóa đơn): Evaluate point-in-time e-invoice risk for a 15,000,000 VND VAT invoice on 2026-03-15 (5,000,000 VND cashless threshold under Law 48/2024/QH15).\n\nEvaluate point-in-time Vietnamese e-invoice vendor legal risk against historical tax notice windows\n\nCross-checks a seller tax_code and invoice_date against historical adverse tax notice windows and Gate 4 human-approved statutory cashless-payment thresholds (20,000,000 VND before 2025-07-01; 5,000,000 VND on/after 2025-07-01). Requires paid tier.\n\nOperation ID: checkInvoiceVendorRisk\nAccess: Paid tier",
+      "method": "POST",
+      "body": {
+        "mimeType": "application/json",
+        "text": "{\n  \"tax_code\": \"0101234567\",\n  \"invoice_date\": \"2026-03-15\",\n  \"invoice_amount_vnd\": 15000000,\n  \"invoice_type\": \"vat_einvoice\"\n}"
+      },
+      "parameters": [],
+      "pathParameters": [],
+      "headers": [
+        {
+          "name": "Content-Type",
+          "value": "application/json"
+        },
+        {
+          "name": "Accept",
+          "value": "application/json"
+        }
+      ],
+      "authentication": {
+        "type": "bearer",
+        "token": "{{ _.api_key }}"
+      },
+      "metaSortKey": 300,
+      "isPrivate": false,
+      "settingStoreCookies": true,
+      "settingSendCookies": true,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true,
+      "settingFollowRedirects": "global",
+      "_type": "request"
+    },
+    {
+      "_id": "req_782e65d43349ab0797e597ea",
+      "parentId": "fld_ee0f18a17fa2eb53729df02d",
+      "modified": 1765584000000,
+      "created": 1765584000000,
+      "url": "{{ _.base_url }}/risk/watchlist",
+      "name": "04. Add Seller MST to Watchlist",
+      "description": "Step 4/4 (Rủi ro doanh nghiệp & Hóa đơn): Add the audited seller MST to the tenant Business Risk watchlist for ongoing monitoring (Paid tier, write role).\n\nAdd one or more MST/HKD tax codes to the tenant's Business Risk watchlist (paid/write tier)\n\nOperation ID: addMstWatchlistItems\nAccess: Paid tier (non-viewer organization role required)",
+      "method": "POST",
+      "body": {
+        "mimeType": "application/json",
+        "text": "{\n  \"items\": [\n    {\n      \"tax_code\": \"0101234567\",\n      \"label\": \"Nhà cung cấp kiểm tra hóa đơn Q1/2026\"\n    }\n  ]\n}"
+      },
+      "parameters": [],
+      "pathParameters": [],
+      "headers": [
+        {
+          "name": "Content-Type",
+          "value": "application/json"
+        },
         {
           "name": "Accept",
           "value": "application/json"

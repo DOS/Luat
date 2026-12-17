@@ -55,6 +55,13 @@ export const DOMAIN_GROUPS = [
     description:
       "Practitioner legal feedback queue and tenant-isolated bookmarks, notes, and watchlists (paid tier; write role required for mutations).",
   },
+  {
+    key: "business-risk",
+    name: "Business Risk & Entitlements",
+    seq: 6,
+    description:
+      "Commercial entitlements, Vietnamese taxpayer registration & public risk bulletin lookups (POST JSON only), point-in-time e-invoice vendor risk checks, MST watchlists, and right-of-correction requests.",
+  },
 ];
 
 const OPERATION_METADATA = {
@@ -299,14 +306,95 @@ const OPERATION_METADATA = {
       id: "01950000-0000-7000-8000-000000000009",
     },
   },
+  getEntitlements: {
+    group: "business-risk",
+    displayName: "Get Entitlements",
+    slug: "get-entitlements",
+    tier: "free",
+    writeRoleRequired: false,
+  },
+  checkBusinessRisk: {
+    group: "business-risk",
+    displayName: "Check Business Risk",
+    slug: "check-business-risk",
+    tier: "paid",
+    writeRoleRequired: false,
+    sampleBody: {
+      tax_code: "0101234567",
+      include_industries: false,
+      include_fuzzy_matches: false,
+      force_refresh: false,
+    },
+  },
+  checkInvoiceVendorRisk: {
+    group: "business-risk",
+    displayName: "Check Invoice Vendor Risk",
+    slug: "check-invoice-vendor-risk",
+    tier: "paid",
+    writeRoleRequired: false,
+    sampleBody: {
+      tax_code: "0101234567",
+      invoice_date: "2026-03-15",
+      invoice_amount_vnd: 15000000,
+      invoice_type: "vat_einvoice",
+    },
+  },
+  listMstWatchlist: {
+    group: "business-risk",
+    displayName: "List MST Watchlist",
+    slug: "list-mst-watchlist",
+    tier: "paid",
+    writeRoleRequired: false,
+    sampleQuery: {
+      limit: { value: "50", enabled: true },
+      offset: { value: "0", enabled: true },
+    },
+  },
+  addMstWatchlistItems: {
+    group: "business-risk",
+    displayName: "Add MST Watchlist Items",
+    slug: "add-mst-watchlist-items",
+    tier: "paid",
+    writeRoleRequired: true,
+    sampleBody: {
+      items: [
+        {
+          tax_code: "0101234567",
+          label: "Nhà cung cấp vật tư chính",
+        },
+      ],
+    },
+  },
+  deleteMstWatchlistItem: {
+    group: "business-risk",
+    displayName: "Delete MST Watchlist Item",
+    slug: "delete-mst-watchlist-item",
+    tier: "paid",
+    writeRoleRequired: true,
+    samplePath: {
+      id: "01950000-0000-7000-8000-000000000010",
+    },
+  },
+  createBusinessRiskCorrection: {
+    group: "business-risk",
+    displayName: "Create Business Risk Correction",
+    slug: "create-business-risk-correction",
+    tier: "paid",
+    writeRoleRequired: true,
+    sampleBody: {
+      tax_code: "0101234567",
+      reinstatement_notice_number: "TB-2026-0042/CCT",
+      evidence_note: "Cơ quan thuế đã ban hành thông báo khôi phục mã số thuế ngày 2026-02-10.",
+    },
+  },
 };
 
 export const SCENARIOS_GROUP = {
   key: "scenarios",
   name: "Scenarios",
-  seq: 6,
+  seq: 7,
   description:
-    "Curated end-to-end Vietnamese legal workflow scenario packs (VAT transitions, e-invoice compliance, labor & social insurance HR checks, and Legal Watch monitoring).",
+    "Curated end-to-end Vietnamese legal workflow scenario packs (VAT transitions, e-invoice compliance, labor & social insurance HR checks, Legal Watch monitoring, and Business Risk & invoice vendor audit).",
 };
 
 export const SCENARIO_PACKS = [
@@ -539,6 +627,60 @@ export const SCENARIO_PACKS = [
       },
     ],
   },
+  {
+    key: "business-risk-invoice-audit",
+    dirSlug: "05-business-risk-invoice-audit",
+    seq: 5,
+    name: "Scenario 5 — Business Risk & Invoice Vendor Audit (Rủi ro doanh nghiệp & Hóa đơn)",
+    description:
+      "End-to-end Business Risk & e-invoice vendor due diligence workflow: inspect entitlements & watchlist quota, look up seller MST registration and public risk bulletins (POST JSON only), evaluate point-in-time invoice risk against Gate 4 cashless thresholds, and add the seller MST to the tenant watchlist.",
+    steps: [
+      {
+        operationId: "getEntitlements",
+        slug: "01-get-entitlements",
+        displayName: "01. Get Entitlements & Watchlist Cap",
+        note: "Step 1/4 (Rủi ro doanh nghiệp & Hóa đơn): Inspect caller commercial tier, MST Watchlist plan (free/starter/business/enterprise), cap, and can_write permission.",
+      },
+      {
+        operationId: "checkBusinessRisk",
+        slug: "02-check-business-risk",
+        displayName: "02. Check Business Risk (POST /risk/lookup)",
+        note: "Step 2/4 (Rủi ro doanh nghiệp & Hóa đơn): Look up Vietnamese taxpayer status (MST/HKD) and CAPTCHA-free public risk bulletins using POST JSON body.",
+        bodyOverride: {
+          tax_code: "0101234567",
+          include_industries: true,
+          include_fuzzy_matches: false,
+          force_refresh: false,
+        },
+      },
+      {
+        operationId: "checkInvoiceVendorRisk",
+        slug: "03-check-invoice-vendor-risk",
+        displayName: "03. Check Invoice Vendor Risk (2026-03-15)",
+        note: "Step 3/4 (Rủi ro doanh nghiệp & Hóa đơn): Evaluate point-in-time e-invoice risk for a 15,000,000 VND VAT invoice on 2026-03-15 (5,000,000 VND cashless threshold under Law 48/2024/QH15).",
+        bodyOverride: {
+          tax_code: "0101234567",
+          invoice_date: "2026-03-15",
+          invoice_amount_vnd: 15000000,
+          invoice_type: "vat_einvoice",
+        },
+      },
+      {
+        operationId: "addMstWatchlistItems",
+        slug: "04-add-mst-watchlist-items",
+        displayName: "04. Add Seller MST to Watchlist",
+        note: "Step 4/4 (Rủi ro doanh nghiệp & Hóa đơn): Add the audited seller MST to the tenant Business Risk watchlist for ongoing monitoring (Paid tier, write role).",
+        bodyOverride: {
+          items: [
+            {
+              tax_code: "0101234567",
+              label: "Nhà cung cấp kiểm tra hóa đơn Q1/2026",
+            },
+          ],
+        },
+      },
+    ],
+  },
 ];
 
 function deterministicUuid(seed) {
@@ -597,6 +739,9 @@ function inferDomainGroup(routePath) {
   }
   if (routePath.startsWith("/feedback") || routePath.startsWith("/annotations")) {
     return "feedback-annotations";
+  }
+  if (routePath === "/entitlements" || routePath.startsWith("/risk/")) {
+    return "business-risk";
   }
   throw new Error(`Unmapped OpenAPI path domain group: ${routePath}`);
 }
@@ -1487,15 +1632,15 @@ export function verifyCollections({ repoRoot = REPO_ROOT } = {}) {
   const expectedScenarioRequestCount = scenarios.reduce((sum, s) => sum + s.steps.length, 0);
 
   const restOpsCount = operations.filter((op) => op.operationId !== "getOpenApiSpec").length;
-  if (restOpsCount !== 19) {
-    errors.push(`Expected 19 REST v1 operations from docs/openapi-v1.yaml, got ${restOpsCount}`);
+  if (restOpsCount !== 26) {
+    errors.push(`Expected 26 REST v1 operations from docs/openapi-v1.yaml, got ${restOpsCount}`);
   }
-  if (operations.length !== 20) {
-    errors.push(`Expected 20 total operations (19 REST v1 + GET /openapi.json), got ${operations.length}`);
+  if (operations.length !== 27) {
+    errors.push(`Expected 27 total operations (26 REST v1 + GET /openapi.json), got ${operations.length}`);
   }
-  if (scenarios.length !== 4 || expectedScenarioRequestCount !== 16) {
+  if (scenarios.length !== 5 || expectedScenarioRequestCount !== 20) {
     errors.push(
-      `Expected 4 scenario packs with 16 total requests, got ${scenarios.length} packs / ${expectedScenarioRequestCount} requests`
+      `Expected 5 scenario packs with 20 total requests, got ${scenarios.length} packs / ${expectedScenarioRequestCount} requests`
     );
   }
 
@@ -1554,7 +1699,7 @@ export function verifyCollections({ repoRoot = REPO_ROOT } = {}) {
   const expectedTopFolderCount = DOMAIN_GROUPS.length + 1;
   if (postmanTopFolders.length !== expectedTopFolderCount) {
     errors.push(
-      `${POSTMAN_REL_PATH} expected ${expectedTopFolderCount} top-level folders (5 domain + Scenarios), found ${postmanTopFolders.length}`
+      `${POSTMAN_REL_PATH} expected ${expectedTopFolderCount} top-level folders (${DOMAIN_GROUPS.length} domain + Scenarios), found ${postmanTopFolders.length}`
     );
   }
   const postmanDomainFolders = postmanTopFolders.filter((f) =>
@@ -1564,9 +1709,9 @@ export function verifyCollections({ repoRoot = REPO_ROOT } = {}) {
     errors.push(`${POSTMAN_REL_PATH} missing one or more OpenAPI domain folders`);
   }
   const postmanDomainRequests = postmanDomainFolders.flatMap((folder) => folder.item ?? []);
-  if (postmanDomainRequests.length !== 20) {
+  if (postmanDomainRequests.length !== 27) {
     errors.push(
-      `${POSTMAN_REL_PATH} expected 20 OpenAPI endpoint requests across domain folders, found ${postmanDomainRequests.length}`
+      `${POSTMAN_REL_PATH} expected 27 OpenAPI endpoint requests across domain folders, found ${postmanDomainRequests.length}`
     );
   }
   const postmanDiscovery = postmanDomainRequests.find(
@@ -1632,9 +1777,9 @@ export function verifyCollections({ repoRoot = REPO_ROOT } = {}) {
   const insomniaReqs = (insomnia.resources ?? []).filter((r) => r._type === "request");
   const insomniaDomainReqs = insomniaReqs.filter((r) => insomniaDomainGroupIds.has(r.parentId));
   const insomniaScenarioReqs = insomniaReqs.filter((r) => insomniaScenarioGroupIds.has(r.parentId));
-  if (insomniaDomainReqs.length !== 20) {
+  if (insomniaDomainReqs.length !== 27) {
     errors.push(
-      `${INSOMNIA_REL_PATH} expected 20 OpenAPI request resources, found ${insomniaDomainReqs.length}`
+      `${INSOMNIA_REL_PATH} expected 27 OpenAPI request resources, found ${insomniaDomainReqs.length}`
     );
   }
   if (insomniaScenarioReqs.length !== expectedScenarioRequestCount) {

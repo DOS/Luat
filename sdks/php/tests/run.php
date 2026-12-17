@@ -87,7 +87,7 @@ function runTest(string $name, callable $fn): void
 // 1. Version & Constants Parity Tests
 // =========================================================================
 runTest('Version and Constants match evidence-pack schema and OpenAPI v1', static function (): void {
-    assertSame('0.8.0', Version::SDK_VERSION, 'SDK_VERSION');
+    assertSame('0.9.0', Version::SDK_VERSION, 'SDK_VERSION');
     assertSame('https://api.dos.ai/v1/law', Version::DEFAULT_BASE_URL, 'DEFAULT_BASE_URL');
     assertSame('https://api.dos.ai/mcp/law', Version::DEFAULT_MCP_URL, 'DEFAULT_MCP_URL');
     assertSame('2025-03-26', Version::MCP_PROTOCOL_VERSION, 'MCP_PROTOCOL_VERSION');

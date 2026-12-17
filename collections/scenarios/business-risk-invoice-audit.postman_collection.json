@@ -1,0 +1,143 @@
+{
+  "info": {
+    "_postman_id": "8e4f9a21-5b3c-4d1e-9a0b-202609000005",
+    "name": "DOS Legal API — Scenario 5: Business Risk & Invoice Vendor Audit",
+    "description": "Standalone Postman v2.1.0 scenario pack for Vietnamese taxpayer status verification, public business risk bulletins (POST /v1/law/risk/lookup), point-in-time e-invoice vendor risk evaluation (POST /v1/law/risk/invoice-check), and MST Watchlist onboarding (POST /v1/law/risk/watchlist). Targets https://api.dos.ai/v1/law.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "auth": {
+    "type": "bearer",
+    "bearer": [
+      {
+        "key": "token",
+        "value": "{{api_key}}",
+        "type": "string"
+      }
+    ]
+  },
+  "variable": [
+    {
+      "key": "base_url",
+      "value": "https://api.dos.ai/v1/law",
+      "type": "string"
+    },
+    {
+      "key": "api_key",
+      "value": "",
+      "type": "string"
+    }
+  ],
+  "item": [
+    {
+      "name": "01. Get Entitlements & Watchlist Cap",
+      "request": {
+        "method": "GET",
+        "header": [
+          {
+            "key": "Accept",
+            "value": "application/json"
+          }
+        ],
+        "url": {
+          "raw": "{{base_url}}/entitlements",
+          "host": ["{{base_url}}"],
+          "path": ["entitlements"]
+        },
+        "description": "Step 1/4: Inspect caller commercial tier, MST Watchlist plan (free/starter/business/enterprise), cap, and can_write flag."
+      }
+    },
+    {
+      "name": "02. Check Business Risk (POST /risk/lookup)",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          },
+          {
+            "key": "Accept",
+            "value": "application/json"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"tax_code\": \"0101234567\",\n  \"include_industries\": true,\n  \"include_fuzzy_matches\": false,\n  \"force_refresh\": false\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        },
+        "url": {
+          "raw": "{{base_url}}/risk/lookup",
+          "host": ["{{base_url}}"],
+          "path": ["risk", "lookup"]
+        },
+        "description": "Step 2/4: Strictly POST JSON body (never GET). Look up official taxpayer registration status (MST/HKD) and CAPTCHA-free public risk bulletins."
+      }
+    },
+    {
+      "name": "03. Check Invoice Vendor Risk (2026-03-15)",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          },
+          {
+            "key": "Accept",
+            "value": "application/json"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"tax_code\": \"0101234567\",\n  \"invoice_date\": \"2026-03-15\",\n  \"invoice_amount_vnd\": 15000000,\n  \"invoice_type\": \"vat_einvoice\"\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        },
+        "url": {
+          "raw": "{{base_url}}/risk/invoice-check",
+          "host": ["{{base_url}}"],
+          "path": ["risk", "invoice-check"]
+        },
+        "description": "Step 3/4: Evaluate point-in-time e-invoice risk against historical adverse tax notice windows and Gate 4 human-approved cashless thresholds (5,000,000 VND from 2025-07-01)."
+      }
+    },
+    {
+      "name": "04. Add Seller MST to Watchlist",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          },
+          {
+            "key": "Accept",
+            "value": "application/json"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"items\": [\n    {\n      \"tax_code\": \"0101234567\",\n      \"label\": \"Nhà cung cấp kiểm tra hóa đơn Q1/2026\"\n    }\n  ]\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        },
+        "url": {
+          "raw": "{{base_url}}/risk/watchlist",
+          "host": ["{{base_url}}"],
+          "path": ["risk", "watchlist"]
+        },
+        "description": "Step 4/4: Add the audited seller MST to the tenant Business Risk watchlist for ongoing monitoring (Paid tier, write role)."
+      }
+    }
+  ]
+}

@@ -524,26 +524,33 @@ class BusinessRiskMcpAndAgentToolsTests(unittest.TestCase):
             ],
         )
 
-    def test_stage_a_conformance_guard_and_include_business_risk_flag(self) -> None:
-        # Stage A default: 11 tools, subscribe_changes required == ['domains', 'webhook_url']
+    def test_business_risk_tools_enabled_by_default_and_opt_out_flag(self) -> None:
+        # v0.9.0 default: all 13 tools, subscribe_changes supports subscription_scope & delivery_mode
         default_defs = get_law_tool_definitions()
-        self.assertEqual(len(default_defs), 11)
+        self.assertEqual(len(default_defs), 13)
         sub_def = next(d for d in default_defs if d["name"] == "subscribe_changes")
-        self.assertEqual(sub_def["input_schema"]["required"], ["domains", "webhook_url"])
+        self.assertNotIn("required", sub_def["input_schema"])
+        self.assertIn("anyOf", sub_def["input_schema"])
+        self.assertIn("allOf", sub_def["input_schema"])
 
-        # Opt-in include_business_risk=True: 13 tools
+        # Opt-out include_business_risk=False: 11 core legal tools
+        core_defs = get_law_tool_definitions(include_business_risk=False)
+        self.assertEqual(len(core_defs), 11)
+
+        # Business Risk tools are paid & read-only
         self.assertEqual(len(BUSINESS_RISK_LAW_TOOL_DEFINITIONS), 2)
-        all_defs = get_law_tool_definitions(include_business_risk=True)
-        self.assertEqual(len(all_defs), 13)
+        for d in BUSINESS_RISK_LAW_TOOL_DEFINITIONS:
+            self.assertEqual(d["tier"], "paid")
+            self.assertTrue(d["read_only"])
         self.assertEqual(
-            [d["name"] for d in all_defs[-2:]],
+            [d["name"] for d in default_defs[-2:]],
             ["check_business_risk", "check_invoice_vendor_risk"],
         )
 
-        self.assertEqual(len(to_openai_tools(include_business_risk=True)), 13)
-        self.assertEqual(len(to_anthropic_tools(include_business_risk=True)), 13)
+        self.assertEqual(len(to_openai_tools()), 13)
+        self.assertEqual(len(to_anthropic_tools()), 13)
         self.assertEqual(
-            len(to_gemini_tools(include_business_risk=True)[0]["function_declarations"]),
+            len(to_gemini_tools()[0]["function_declarations"]),
             13,
         )
 
@@ -562,28 +569,32 @@ class BusinessRiskMcpAndAgentToolsTests(unittest.TestCase):
 
         client = DosLawClient("dos_sk_tool_br", transport=transport)
 
-        # Disallowed by default when include_business_risk=False
+        # Disallowed when include_business_risk=False
         with self.assertRaises(ValueError):
-            execute_law_tool(client, "check_business_risk", {"tax_code": "0101234567"})
+            execute_law_tool(
+                client,
+                "check_business_risk",
+                {"tax_code": "0101234567"},
+                include_business_risk=False,
+            )
         with self.assertRaises(ValueError):
             execute_law_tool(
                 client,
                 "check_invoice_vendor_risk",
                 {"tax_code": "0101234567", "invoice_date": "2026-03-15"},
+                include_business_risk=False,
             )
 
-        # Allowed when include_business_risk=True
+        # Allowed by default
         execute_law_tool(
             client,
             "check_business_risk",
             {"tax_code": "0101234567", "include_fuzzy_matches": True},
-            include_business_risk=True,
         )
         execute_law_tool(
             client,
             "check_invoice_vendor_risk",
             {"tax_code": "0101234567", "invoice_date": "2026-03-15"},
-            include_business_risk=True,
         )
         execute_law_tool(
             client,
@@ -649,7 +660,10 @@ class BusinessRiskAsyncTests(unittest.IsolatedAsyncioTestCase):
 
             with self.assertRaises(ValueError):
                 await async_execute_law_tool(
-                    client, "check_business_risk", {"tax_code": "0101234567"}
+                    client,
+                    "check_business_risk",
+                    {"tax_code": "0101234567"},
+                    include_business_risk=False,
                 )
 
             await async_execute_law_tool(
@@ -726,7 +740,7 @@ class BusinessRiskAsyncTests(unittest.IsolatedAsyncioTestCase):
         )
 
     def test_stage_a_version_stays_0_8_0(self) -> None:
-        self.assertEqual(dos_law.__version__, "0.8.0")
+        self.assertEqual(dos_law.__version__, "0.9.0")
 
 
 if __name__ == "__main__":

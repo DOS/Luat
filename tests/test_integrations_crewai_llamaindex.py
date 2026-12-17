@@ -127,13 +127,13 @@ class CrewAiIntegrationTests(unittest.TestCase):
         read_only_tools, _ = integration_crewai.build_crewai_law_tools(
             client, include_paid=True, read_only_only=True, prefer_crewai=False
         )
-        self.assertEqual(len(read_only_tools), 10)
+        self.assertEqual(len(read_only_tools), 12)
         self.assertNotIn("subscribe_changes", [t.name for t in read_only_tools])
 
         all_tools, _ = integration_crewai.build_crewai_law_tools(
             client, include_paid=True, prefer_crewai=False
         )
-        self.assertEqual(len(all_tools), 11)
+        self.assertEqual(len(all_tools), 13)
         by_name = {t.name: t for t in all_tools}
         subscribe = by_name["subscribe_changes"]
         self.assertNotIn("tenant_org_id", subscribe.args_schema["properties"])
@@ -198,7 +198,7 @@ class CrewAiIntegrationTests(unittest.TestCase):
                     client, mode="offline", include_paid=True
                 )
                 self.assertEqual(workflow_res["backend"], "crewai.tools.BaseTool")
-                self.assertEqual(len(workflow_res["tool_names"]), 11)
+                self.assertEqual(len(workflow_res["tool_names"]), 13)
                 self.assertFalse(workflow_res["paid_tool_blocked"])
                 self.assertEqual(workflow_res["citation_verdict"], "supported")
         finally:
@@ -366,7 +366,7 @@ class CrewAiIntegrationTests(unittest.TestCase):
         )
         self.assertEqual(proc_flag.returncode, 0, proc_flag.stderr)
         self.assertIn("Mode: offline", proc_flag.stdout)
-        self.assertIn("CrewAI Tools (11):", proc_flag.stdout)
+        self.assertIn("CrewAI Tools (13):", proc_flag.stdout)
         self.assertIn("Paid tools blocked in Free mode: False", proc_flag.stdout)
         self.assertIn("Citation verdict: supported", proc_flag.stdout)
 
@@ -427,13 +427,13 @@ class LlamaIndexIntegrationTests(unittest.IsolatedAsyncioTestCase):
             read_only_tools, _ = integration_llamaindex.build_llamaindex_law_tools(
                 client, include_paid=True, read_only_only=True, prefer_llama_index=False
             )
-            self.assertEqual(len(read_only_tools), 10)
+            self.assertEqual(len(read_only_tools), 12)
             self.assertNotIn("subscribe_changes", [t.metadata.name for t in read_only_tools])
 
             all_tools, _ = integration_llamaindex.build_llamaindex_law_tools(
                 client, include_paid=True, prefer_llama_index=False
             )
-            self.assertEqual(len(all_tools), 11)
+            self.assertEqual(len(all_tools), 13)
             by_name = {t.metadata.name: t for t in all_tools}
             subscribe = by_name["subscribe_changes"]
             self.assertNotIn("tenant_org_id", subscribe.metadata.fn_schema["properties"])
@@ -536,7 +536,7 @@ class LlamaIndexIntegrationTests(unittest.IsolatedAsyncioTestCase):
                     self.assertEqual(
                         workflow_res["backend"], "llama_index.core.tools.FunctionTool"
                     )
-                    self.assertEqual(len(workflow_res["tool_names"]), 11)
+                    self.assertEqual(len(workflow_res["tool_names"]), 13)
                     self.assertFalse(workflow_res["paid_tool_blocked"])
                     self.assertEqual(workflow_res["citation_verdict"], "supported")
         finally:
@@ -809,7 +809,7 @@ class LlamaIndexIntegrationTests(unittest.IsolatedAsyncioTestCase):
         )
         self.assertEqual(proc_flag.returncode, 0, proc_flag.stderr)
         self.assertIn("Mode: offline", proc_flag.stdout)
-        self.assertIn("LlamaIndex Tools (11):", proc_flag.stdout)
+        self.assertIn("LlamaIndex Tools (13):", proc_flag.stdout)
         self.assertIn("As of: 2026-01-01", proc_flag.stdout)
         self.assertIn("Paid tools blocked in Free mode: False", proc_flag.stdout)
         self.assertIn("Citation verdict: supported", proc_flag.stdout)

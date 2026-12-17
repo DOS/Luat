@@ -1,0 +1,38 @@
+meta {
+  name: Add MST Watchlist Items
+  type: http
+  seq: 5
+}
+
+post {
+  url: {{base_url}}/risk/watchlist
+  body: json
+  auth: bearer
+}
+
+headers {
+  Content-Type: application/json
+  Accept: application/json
+}
+
+auth:bearer {
+  token: {{api_key}}
+}
+
+body:json {
+  {
+    "items": [
+      {
+        "tax_code": "0101234567",
+        "label": "Nhà cung cấp vật tư chính"
+      }
+    ]
+  }
+}
+
+docs {
+  Add one or more MST/HKD tax codes to the tenant's Business Risk watchlist (paid/write tier)
+
+  Operation ID: addMstWatchlistItems
+  Access: Paid tier (non-viewer organization role required)
+}

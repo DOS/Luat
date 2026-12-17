@@ -23,9 +23,9 @@ Follow these rules whenever researching Vietnamese regulations, generating legal
   - Depth ordering must strictly increase: `part`/`app` (1) < `ch` (2) < `sec` (3) < `art` (4) < `cl` (5) < `pt` (6).
 - **Mandatory Citation Fields:** Report `doc_number`, structural article/clause/point, `node_uri`, immutable `version_id` (`uuidv7`), `effectiveness_at_date` + `valid_range`, and `official_url`.
 
-## 3. Exact 11 MCP Tools (`mcp/tools.json`)
+## 3. Exact 13 MCP Tools (`mcp/tools.json`)
 
-Only invoke or reference these exact 11 tools:
+Only invoke or reference these exact 13 tools:
 
 | Tool | Role | Key Rule |
 |---|---|---|
@@ -39,7 +39,9 @@ Only invoke or reference these exact 11 tools:
 | `get_wiki_topic` | Legal Wiki synthesis | Discovery-only; check `verification_status` / `staleness_reason` |
 | `verify_citation` | Anti-hallucination gate | Require `verdict === "supported"`, `citation_exists === true`, and `effective_on_date === true` |
 | `check_obligations` | Deterministic compliance rules | Require `status: "human_approved"` + Gold `source_version_ids` |
-| `subscribe_changes` | Legal Watch webhook setup | Enforce public `https://` SSRF-safe `webhook_url`; omit `tenant_org_id` |
+| `subscribe_changes` | Legal Watch setup | Supports `subscription_scope` & `delivery_mode`; enforce public `https://` SSRF-safe `webhook_url`; omit `tenant_org_id` |
+| `check_business_risk` | Business risk & MST lookup | Paid read tool; REST is strictly `POST /v1/law/risk/lookup` JSON body, never GET |
+| `check_invoice_vendor_risk` | Point-in-time invoice risk | Paid read tool; verify historical tax notice windows & Gate 4 cashless thresholds |
 
 ## 4. Fail-Closed Verification Gate
 

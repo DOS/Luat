@@ -1,6 +1,6 @@
 # DOS/Luat — Complete Developer & AI Agent Reference (llms-full.txt)
 
-> Version: 0.8.0 | License: Apache-2.0 | OpenAPI: 3.1.0 | MCP: 2025-03-26 | REST Base: https://api.dos.ai/v1/law | MCP Endpoint: https://api.dos.ai/mcp/law
+> Version: 0.9.0 | License: Apache-2.0 | OpenAPI: 3.1.0 | MCP: 2025-03-26 | REST Base: https://api.dos.ai/v1/law | MCP Endpoint: https://api.dos.ai/mcp/law
 
 ## 1. Platform Overview & Architecture Boundary
 
@@ -100,7 +100,7 @@ npx --package @dos.ai/law dos-law-check uri-check "vn/nd/2020/123-nd-cp/art-10/c
 
 ## 4. MCP Registry, Local Configs, Agent Skills & Workflows
 
-- **Official MCP Registry (`server.json`):** `ai.dos/law` v0.8.0 -> `https://api.dos.ai/mcp/law` & npm `@dos.ai/law` (`mcpName: "ai.dos/law"`) stdio proxy (`dos-law-check mcp-proxy`); validated via `scripts/validate-mcp-registry.mjs` & `.github/workflows/mcp-registry-publish.yml`
+- **Official MCP Registry (`server.json`):** `ai.dos/law` v0.9.0 -> `https://api.dos.ai/mcp/law` & npm `@dos.ai/law` (`mcpName: "ai.dos/law"`) stdio proxy (`dos-law-check mcp-proxy`); validated via `scripts/validate-mcp-registry.mjs` & `.github/workflows/mcp-registry-publish.yml`
 - **13 Local CLI/IDE Configs (`mcp/configs/`):** `claude-desktop.json` (Claude Desktop), `claude-code.json` (Claude Code), `gemini-cli.json` (Gemini CLI), `codex-cli.toml` (OpenAI Codex CLI), `vscode.json` (VS Code Copilot), `cursor.json` (Cursor), `antigravity.json` (Antigravity), `dosclaw.json` (OpenClaw / DOSClaw), `windsurf.json` (Windsurf), `zed.json` (Zed), `cline.json` (Cline / Roo Code), `jetbrains.json` (JetBrains AI), `cherry-studio.json` (Cherry Studio)
 - **Claude Code Plugin & AI Coding Rule Packs (`connectors/`):** `connectors/claude-code-plugin/` (`dos-law` plugin with `/dos-law:luat-search`, `/dos-law:luat-verify`, `/dos-law:luat-audit`) and `connectors/ai-rules/` (Cursor `.mdc`, Windsurf, Copilot, `CLAUDE.md`)
 - **6 Agent Skills (`npx skills add DOS/Luat`):**
@@ -119,7 +119,7 @@ npx --package @dos.ai/law dos-law-check uri-check "vn/nd/2020/123-nd-cp/art-10/c
   - `collections/{postman,insomnia,bruno}/`: 20 OpenAPI v1 requests + 4 end-to-end Vietnamese legal workflow scenario packs (VAT transitions, e-invoice compliance, labor/SI, Legal Watch)
 - **Starter Examples (`examples/`):** `examples/typescript/` (including `integration-claude-agent.ts`), `examples/python/` (including `integration_crewai.py`, `integration_llamaindex.py`, `integration_google_adk.py`, & `integration_pydantic_ai.py`), `examples/google-sheets/Code.gs`, `examples/excel-office-scripts/dos-law-excel.osts` (Microsoft Excel Office Scripts + Power Automate), `examples/telegram-law-bot/`, `examples/zalo-oa-law-bot/`, `examples/slack-lark-law-bot/`, `examples/discord-law-bot/`, `examples/teams-law-bot/`
 - **Citation Audit GitHub Action & Pre-commit Hook (`actions/audit-citations/`, `.pre-commit-hooks.yaml`):** Reusable composite GitHub Action and local `pre-commit` hook (`scripts/precommit-audit-citations.mjs`) auditing Markdown, contracts, and docs for Vietnamese legal citations and Canonical ELI/AKN URIs (`offline` & `live` modes).
-- **Offline Sandbox Explorer (`site/` / GitHub Pages):** 100% client-side bilingual (EN/VI) Interactive API & MCP Sandbox Explorer (`#sandbox-explorer`) covering all 19 REST v1 routes and 11 MCP `2025-03-26` tools + `initialize` + `tools/list`, Prod/Beta toggle, live Canonical URI & ISO date validation, visual `EvidencePack` cards, Raw Request/Response JSON tabs, and 1-click `$DOS_API_KEY` terminal commands.
+- **Offline Sandbox Explorer (`site/` / GitHub Pages):** 100% client-side bilingual (EN/VI) Interactive API & MCP Sandbox Explorer (`#sandbox-explorer`) covering all 26 REST v1 routes and 13 MCP `2025-03-26` tools + `initialize` + `tools/list`, Prod/Beta toggle, live Canonical URI & ISO date validation, visual `EvidencePack` cards, Raw Request/Response JSON tabs, and 1-click `$DOS_API_KEY` terminal commands.
 
 ## 5. Standard Error Codes (13 `LawErrorCode` Values)
 
@@ -137,7 +137,7 @@ npx --package @dos.ai/law dos-law-check uri-check "vn/nd/2020/123-nd-cp/art-10/c
 - `AI_DISABLED`: AI assistant or AI generation is disabled for this tenant or environment (HTTP 503).
 - `INTERNAL_ERROR`: Transient internal error; include X-Request-Id when reporting.
 
-## 6. MCP Tools Reference (11 Tools — `MCP 2025-03-26`)
+## 6. MCP Tools Reference (13 Tools — `MCP 2025-03-26`)
 
 ### 1. `search_laws` (FREE)
 
@@ -812,14 +812,16 @@ func main() {
 
 ### 11. `subscribe_changes` (PAID, MUTATING)
 
-Register Legal Watch webhook notifications for the server-verified authenticated tenant (tenant_org_id is strictly server-bound; webhook_url enforces HTTPS-only + SSRF blocking).
+Register Legal Watch in-app and optional HTTPS webhook notifications for the server-verified authenticated tenant (tenant_org_id is strictly server-bound; webhook_url enforces HTTPS-only + SSRF blocking).
 
 | Parameter | Location | Type | Required | Description & Constraints |
 |---|---|---|---|---|
-| `domains` | `json` | `string[]` | required | items: 1..20 |
+| `domains` | `json` | `string[]` | optional | items: 0..20 · default: [] |
 | `doc_uris` | `json` | `string[]` | optional | items: 0..100 |
 | `entity_profile_id` | `json` | `string (uuid)` | optional | — |
-| `webhook_url` | `json` | `string (uri)` | required | pattern: ^https:// |
+| `webhook_url` | `json` | `string \| null` | optional | pattern: ^https:// |
+| `subscription_scope` | `json` | `enum(legal \| business_risk_mst \| both)` | optional | — |
+| `delivery_mode` | `json` | `enum(in_app_only \| webhook)` | optional | — |
 - Key output fields: `subscription_id`, `domains`, `doc_uris`, `entity_profile_id`, `webhook_url_host`, `signing_secret_once`, `created_at`
 
 ```jsonc
@@ -881,7 +883,142 @@ func main() {
 }
 ```
 
-## 7. REST API v1 Reference (19 Operations across 17 Paths)
+### 12. `check_business_risk` (PAID)
+
+Look up official Vietnamese taxpayer registration status (MST/HKD) and CAPTCHA-free public risk bulletins (Tax, BHXH, Procurement) with full evidence provenance and 1-click official deep links.
+
+| Parameter | Location | Type | Required | Description & Constraints |
+|---|---|---|---|---|
+| `tax_code` | `json` | `string` | required | Vietnamese tax code: 10-digit enterprise MST, 10-3 branch MST, or 12-digit CCCD household business (HKD). · pattern: ^(\d{10}\|\d{10}-\d{3}\|\d{12})$ |
+| `include_industries` | `json` | `boolean` | optional | default: false |
+| `include_fuzzy_matches` | `json` | `boolean` | optional | default: false |
+| `force_refresh` | `json` | `boolean` | optional | default: false |
+- Key output fields: `tax_code`, `evaluated_at`, `entity_profile`, `overall_status`, `confirmed_signals`, `fuzzy_candidates`, `official_deep_links`, `coverage_disclaimers`
+
+```jsonc
+// POST https://api.dos.ai/mcp/law
+// Authorization: Bearer ${DOS_API_KEY}
+// Content-Type: application/json
+// Accept: application/json, text/event-stream
+// MCP-Protocol-Version: 2025-03-26
+{
+  "jsonrpc": "2.0",
+  "id": 1,
+  "method": "tools/call",
+  "params": {
+    "name": "check_business_risk",
+    "arguments": {
+      "tax_code": "0101234567",
+      "include_industries": true,
+      "include_fuzzy_matches": false,
+      "force_refresh": false
+    }
+  }
+}
+```
+
+```go
+package main
+
+import (
+	"context"
+	"fmt"
+	"log"
+	"os"
+
+	doslaw "github.com/DOS/Luat/sdks/go"
+)
+
+func main() {
+	ctx := context.Background()
+	mcp, err := doslaw.NewMCPClient(os.Getenv("DOS_API_KEY"))
+	if err != nil {
+		log.Fatal(err)
+	}
+	if _, err := mcp.Initialize(ctx); err != nil {
+		log.Fatal(err)
+	}
+	res, err := mcp.CheckBusinessRisk(ctx, &doslaw.CheckBusinessRiskRequest{
+		TaxCode: "0101234567",
+	})
+	if err != nil {
+		log.Fatal(err)
+	}
+	fmt.Println(res.IsError, res.StructuredContent)
+}
+```
+
+### 13. `check_invoice_vendor_risk` (PAID)
+
+Evaluate point-in-time Vietnamese e-invoice vendor legal risk against historical tax notice windows and Gate 4 human-approved statutory thresholds (Decree 125/2020, Law 48/2024, Law 108/2025).
+
+| Parameter | Location | Type | Required | Description & Constraints |
+|---|---|---|---|---|
+| `tax_code` | `json` | `string` | required | Seller Vietnamese tax code (10-digit enterprise MST, 10-3 branch, or 12-digit CCCD HKD). · pattern: ^(\d{10}\|\d{10}-\d{3}\|\d{12})$ |
+| `invoice_date` | `json` | `string (date)` | required | Point-in-time invoice issuance date (YYYY-MM-DD). |
+| `invoice_amount_vnd` | `json` | `number` | optional | range: 0..∞ |
+| `same_day_total_vnd` | `json` | `number` | optional | range: 0..∞ |
+| `invoice_type` | `json` | `enum(vat_einvoice \| sales_einvoice \| pos_cash_register)` | optional | — |
+- Key output fields: `tax_code`, `invoice_date`, `temporal_verdict`, `applicable_regime`, `earliest_subsequent_adverse_notice_date`, `triggering_notices`, `statutory_citations`, `explanatory_dossier_checklist`, `warnings`, `business_risk_summary`
+
+```jsonc
+// POST https://api.dos.ai/mcp/law
+// Authorization: Bearer ${DOS_API_KEY}
+// Content-Type: application/json
+// Accept: application/json, text/event-stream
+// MCP-Protocol-Version: 2025-03-26
+{
+  "jsonrpc": "2.0",
+  "id": 1,
+  "method": "tools/call",
+  "params": {
+    "name": "check_invoice_vendor_risk",
+    "arguments": {
+      "tax_code": "0101234567",
+      "invoice_date": "2026-03-15",
+      "invoice_amount_vnd": 15000000,
+      "invoice_type": "vat_einvoice"
+    }
+  }
+}
+```
+
+```go
+package main
+
+import (
+	"context"
+	"fmt"
+	"log"
+	"os"
+
+	doslaw "github.com/DOS/Luat/sdks/go"
+)
+
+func main() {
+	ctx := context.Background()
+	mcp, err := doslaw.NewMCPClient(os.Getenv("DOS_API_KEY"))
+	if err != nil {
+		log.Fatal(err)
+	}
+	if _, err := mcp.Initialize(ctx); err != nil {
+		log.Fatal(err)
+	}
+	amount := 15000000.0
+	res, err := mcp.CheckInvoiceVendorRisk(ctx, &doslaw.CheckInvoiceVendorRiskRequest{
+		TaxCode:          "0101234567",
+		InvoiceDate:      "2026-03-15",
+		InvoiceAmountVND: &amount,
+		InvoiceType:      doslaw.InvoiceTypeVATEInvoice,
+	})
+	if err != nil {
+		log.Fatal(err)
+	}
+	fmt.Println(res.IsError, res.StructuredContent)
+}
+```
+
+## 7. REST API v1 Reference (26 Operations across 23 Paths)
 
 ### `POST /v1/law/search` (`searchLaws`, FREE)
 
@@ -1558,10 +1695,12 @@ Registers a Legal Watch subscription for the server-verified authenticated tenan
 
 | Parameter | Location | Type | Required | Description & Constraints |
 |---|---|---|---|---|
-| `domains` | `json` | `string[]` | required | items: 1..20 |
+| `domains` | `json` | `string[]` | optional | items: 0..20 · default: [] |
 | `doc_uris` | `json` | `string[]` | optional | items: 0..100 |
 | `entity_profile_id` | `json` | `string (uuid)` | optional | — |
-| `webhook_url` | `json` | `string (uri)` | required | pattern: ^https:// |
+| `webhook_url` | `json` | `string \| null` | optional | pattern: ^https:// |
+| `subscription_scope` | `json` | `WatchSubscriptionScope` | optional | — |
+| `delivery_mode` | `json` | `WatchDeliveryMode` | optional | — |
 - Responses: `201` (Created subscription with one-time signing secret)
 
 ```bash
@@ -1842,5 +1981,338 @@ func main() {
 		log.Fatal(err)
 	}
 	fmt.Println(res.Deleted)
+}
+```
+
+### `GET /v1/law/entitlements` (`getEntitlements`, FREE)
+
+Returns the server-resolved commercial tier (free, usage_based_cloud, enterprise, or private_deployment), orthogonal MST Watchlist plan (free 5 / starter 50 / business 200 / enterprise 500), effective watchlist_max_msts cap, and can_write flag.
+
+- Parameters: none
+- Responses: `200` (Caller entitlements envelope), `401` (), `429` (), `503` ()
+
+```bash
+curl -sS -X GET "https://api.dos.ai/v1/law/entitlements" \
+  -H "Authorization: Bearer ${DOS_API_KEY}"
+```
+
+```go
+package main
+
+import (
+	"context"
+	"fmt"
+	"log"
+	"os"
+
+	doslaw "github.com/DOS/Luat/sdks/go"
+)
+
+func main() {
+	ctx := context.Background()
+	client, err := doslaw.NewClient(os.Getenv("DOS_API_KEY"))
+	if err != nil {
+		log.Fatal(err)
+	}
+	res, err := client.GetEntitlements(ctx)
+	if err != nil {
+		log.Fatal(err)
+	}
+	fmt.Println(res.Tier, res.WatchlistPlan, res.WatchlistMaxMSTs)
+}
+```
+
+### `POST /v1/law/risk/lookup` (`checkBusinessRisk`, PAID)
+
+Strictly POST with a JSON body (never GET, keeping MST/CCCD tax codes out of URLs and access logs). Returns official taxpayer status, confirmed active adverse bulletins, upcoming notices, optional fuzzy candidates, 1-click official portal deep links, and coverage disclaimers. Requires paid tier.
+
+| Parameter | Location | Type | Required | Description & Constraints |
+|---|---|---|---|---|
+| `tax_code` | `json` | `TaxCode` | required | Vietnamese tax code (10-digit enterprise MST, 10-3 branch MST, or 12-digit CCCD household business HKD). · pattern: ^(\d{10}\|\d{10}-\d{3}\|\d{12})$ |
+| `include_industries` | `json` | `boolean` | optional | default: false |
+| `include_fuzzy_matches` | `json` | `boolean` | optional | default: false |
+| `force_refresh` | `json` | `boolean` | optional | default: false |
+- Responses: `200` (Business risk evaluation with evidence provenance and official deep links), `400` (), `401` (), `402` (), `429` (), `503` ()
+
+```bash
+curl -sS -X POST "https://api.dos.ai/v1/law/risk/lookup" \
+  -H "Authorization: Bearer ${DOS_API_KEY}" \
+  -H "Content-Type: application/json" \
+  -d '{
+  "tax_code": "0101234567",
+  "include_industries": true,
+  "include_fuzzy_matches": false,
+  "force_refresh": false
+}'
+```
+
+```go
+package main
+
+import (
+	"context"
+	"fmt"
+	"log"
+	"os"
+
+	doslaw "github.com/DOS/Luat/sdks/go"
+)
+
+func main() {
+	ctx := context.Background()
+	client, err := doslaw.NewClient(os.Getenv("DOS_API_KEY"))
+	if err != nil {
+		log.Fatal(err)
+	}
+	res, err := client.CheckBusinessRisk(ctx, &doslaw.CheckBusinessRiskRequest{
+		TaxCode: "0101234567",
+	})
+	if err != nil {
+		log.Fatal(err)
+	}
+	fmt.Println(res.OverallStatus, res.EntityProfile.TaxStatusCode)
+}
+```
+
+### `POST /v1/law/risk/invoice-check` (`checkInvoiceVendorRisk`, PAID)
+
+Cross-checks a seller tax_code and invoice_date against historical adverse tax notice windows and Gate 4 human-approved statutory cashless-payment thresholds (20,000,000 VND before 2025-07-01; 5,000,000 VND on/after 2025-07-01). Requires paid tier.
+
+| Parameter | Location | Type | Required | Description & Constraints |
+|---|---|---|---|---|
+| `tax_code` | `json` | `TaxCode` | required | Vietnamese tax code (10-digit enterprise MST, 10-3 branch MST, or 12-digit CCCD household business HKD). · pattern: ^(\d{10}\|\d{10}-\d{3}\|\d{12})$ |
+| `invoice_date` | `json` | `string (date)` | required | — |
+| `invoice_amount_vnd` | `json` | `number` | optional | range: 0..∞ |
+| `same_day_total_vnd` | `json` | `number` | optional | range: 0..∞ |
+| `invoice_type` | `json` | `InvoiceType` | optional | — |
+- Responses: `200` (Point-in-time invoice vendor risk verdict, regime, and dossier checklist), `400` (), `401` (), `402` (), `429` (), `503` ()
+
+```bash
+curl -sS -X POST "https://api.dos.ai/v1/law/risk/invoice-check" \
+  -H "Authorization: Bearer ${DOS_API_KEY}" \
+  -H "Content-Type: application/json" \
+  -d '{
+  "tax_code": "0101234567",
+  "invoice_date": "2026-03-15",
+  "invoice_amount_vnd": 15000000,
+  "invoice_type": "vat_einvoice"
+}'
+```
+
+```go
+package main
+
+import (
+	"context"
+	"fmt"
+	"log"
+	"os"
+
+	doslaw "github.com/DOS/Luat/sdks/go"
+)
+
+func main() {
+	ctx := context.Background()
+	client, err := doslaw.NewClient(os.Getenv("DOS_API_KEY"))
+	if err != nil {
+		log.Fatal(err)
+	}
+	amount := 15000000.0
+	res, err := client.CheckInvoiceVendorRisk(ctx, &doslaw.CheckInvoiceVendorRiskRequest{
+		TaxCode:          "0101234567",
+		InvoiceDate:      "2026-03-15",
+		InvoiceAmountVND: &amount,
+		InvoiceType:      doslaw.InvoiceTypeVATEInvoice,
+	})
+	if err != nil {
+		log.Fatal(err)
+	}
+	fmt.Println(res.TemporalVerdict)
+}
+```
+
+### `GET /v1/law/risk/watchlist` (`listMstWatchlist`, PAID)
+
+List monitored MST/HKD tax codes in the authenticated tenant's Business Risk watchlist (paid tier)
+
+| Parameter | Location | Type | Required | Description & Constraints |
+|---|---|---|---|---|
+| `limit` | `query` | `integer` | optional | Maximum items to return (1..500, default 50). · range: 1..500 · default: 50 |
+| `offset` | `query` | `integer` | optional | Zero-based pagination offset (0..10000, default 0). · range: 0..10000 · default: 0 |
+- Responses: `200` (Paginated MST watchlist items with plan cap and sweep cadence), `400` (), `401` (), `402` (), `429` (), `503` ()
+
+```bash
+curl -sS -X GET "https://api.dos.ai/v1/law/risk/watchlist?limit=50&offset=0" \
+  -H "Authorization: Bearer ${DOS_API_KEY}"
+```
+
+```go
+package main
+
+import (
+	"context"
+	"fmt"
+	"log"
+	"os"
+
+	doslaw "github.com/DOS/Luat/sdks/go"
+)
+
+func main() {
+	ctx := context.Background()
+	client, err := doslaw.NewClient(os.Getenv("DOS_API_KEY"))
+	if err != nil {
+		log.Fatal(err)
+	}
+	res, err := client.ListMstWatchlist(ctx, &doslaw.ListMstWatchlistQuery{Limit: 50, Offset: 0})
+	if err != nil {
+		log.Fatal(err)
+	}
+	fmt.Println(res.Total, res.WatchlistPlan)
+}
+```
+
+### `POST /v1/law/risk/watchlist` (`addMstWatchlistItems`, PAID, WRITE ROLE)
+
+Add one or more MST/HKD tax codes to the tenant's Business Risk watchlist (paid/write tier)
+
+| Parameter | Location | Type | Required | Description & Constraints |
+|---|---|---|---|---|
+| `subscription_id` | `json` | `string (uuid)` | optional | — |
+| `items` | `json` | `AddMstWatchlistItemInput[]` | required | items: 1..500 |
+- Responses: `201` (Added watchlist items, skipped duplicates, and updated count), `400` (), `401` (), `402` (), `429` (), `503` ()
+
+```bash
+curl -sS -X POST "https://api.dos.ai/v1/law/risk/watchlist" \
+  -H "Authorization: Bearer ${DOS_API_KEY}" \
+  -H "Content-Type: application/json" \
+  -d '{
+  "items": [
+    {
+      "tax_code": "0101234567",
+      "label": "Nhà cung cấp vật tư chính"
+    }
+  ]
+}'
+```
+
+```go
+package main
+
+import (
+	"context"
+	"fmt"
+	"log"
+	"os"
+
+	doslaw "github.com/DOS/Luat/sdks/go"
+)
+
+func main() {
+	ctx := context.Background()
+	client, err := doslaw.NewClient(os.Getenv("DOS_API_KEY"))
+	if err != nil {
+		log.Fatal(err)
+	}
+	res, err := client.AddMstWatchlist(ctx, &doslaw.AddMstWatchlistRequest{
+		Items: []doslaw.AddMstWatchlistItemInput{{TaxCode: "0101234567", Label: "Nhà cung cấp vật tư chính"}},
+	})
+	if err != nil {
+		log.Fatal(err)
+	}
+	fmt.Println(res.TotalWatched, len(res.Added))
+}
+```
+
+### `DELETE /v1/law/risk/watchlist/{id}` (`deleteMstWatchlistItem`, PAID, WRITE ROLE)
+
+Remove a monitored MST/HKD item from the tenant's Business Risk watchlist by UUID (paid/write tier)
+
+| Parameter | Location | Type | Required | Description & Constraints |
+|---|---|---|---|---|
+| `id` | `path` | `string (uuid)` | required | — |
+- Responses: `200` (Watchlist item deleted), `401` (), `402` (), `404` (), `429` ()
+
+```bash
+curl -sS -X DELETE "https://api.dos.ai/v1/law/risk/watchlist/01950000-0000-7000-8000-000000000010" \
+  -H "Authorization: Bearer ${DOS_API_KEY}"
+```
+
+```go
+package main
+
+import (
+	"context"
+	"fmt"
+	"log"
+	"os"
+
+	doslaw "github.com/DOS/Luat/sdks/go"
+)
+
+func main() {
+	ctx := context.Background()
+	client, err := doslaw.NewClient(os.Getenv("DOS_API_KEY"))
+	if err != nil {
+		log.Fatal(err)
+	}
+	res, err := client.DeleteMstWatchlistItem(ctx, "01950000-0000-7000-8000-000000000010")
+	if err != nil {
+		log.Fatal(err)
+	}
+	fmt.Println(res.Deleted, res.TotalWatched)
+}
+```
+
+### `POST /v1/law/risk/corrections` (`createBusinessRiskCorrection`, PAID, WRITE ROLE)
+
+Submit a right-of-correction / reinstatement evidence request for a business risk record (paid/write tier)
+
+| Parameter | Location | Type | Required | Description & Constraints |
+|---|---|---|---|---|
+| `tax_code` | `json` | `TaxCode` | required | Vietnamese tax code (10-digit enterprise MST, 10-3 branch MST, or 12-digit CCCD household business HKD). · pattern: ^(\d{10}\|\d{10}-\d{3}\|\d{12})$ |
+| `target_record_id` | `json` | `string \| null` | optional | — |
+| `reinstatement_notice_number` | `json` | `string \| null` | optional | len: 1..128 |
+| `evidence_note` | `json` | `string` | required | len: 1..4000 |
+- Responses: `201` (Right-of-correction request created for human review), `400` (), `401` (), `402` (), `429` (), `503` ()
+
+```bash
+curl -sS -X POST "https://api.dos.ai/v1/law/risk/corrections" \
+  -H "Authorization: Bearer ${DOS_API_KEY}" \
+  -H "Content-Type: application/json" \
+  -d '{
+  "tax_code": "0101234567",
+  "reinstatement_notice_number": "TB-2026-0042/CCT",
+  "evidence_note": "Cơ quan thuế đã ban hành thông báo khôi phục mã số thuế ngày 2026-02-10."
+}'
+```
+
+```go
+package main
+
+import (
+	"context"
+	"fmt"
+	"log"
+	"os"
+
+	doslaw "github.com/DOS/Luat/sdks/go"
+)
+
+func main() {
+	ctx := context.Background()
+	client, err := doslaw.NewClient(os.Getenv("DOS_API_KEY"))
+	if err != nil {
+		log.Fatal(err)
+	}
+	res, err := client.CreateBusinessRiskCorrection(ctx, &doslaw.CreateBusinessRiskCorrectionRequest{
+		TaxCode:                   "0101234567",
+		ReinstatementNoticeNumber: "TB-2026-0042/CCT",
+		EvidenceNote:              "Cơ quan thuế đã ban hành thông báo khôi phục mã số thuế ngày 2026-02-10.",
+	})
+	if err != nil {
+		log.Fatal(err)
+	}
+	fmt.Println(res.RequestID, res.Status)
 }
 ```

@@ -1,0 +1,30 @@
+meta {
+  name: Delete MST Watchlist Item
+  type: http
+  seq: 6
+}
+
+delete {
+  url: {{base_url}}/risk/watchlist/:id
+  body: none
+  auth: bearer
+}
+
+params:path {
+  id: 01950000-0000-7000-8000-000000000010
+}
+
+headers {
+  Accept: application/json
+}
+
+auth:bearer {
+  token: {{api_key}}
+}
+
+docs {
+  Remove a monitored MST/HKD item from the tenant's Business Risk watchlist by UUID (paid/write tier)
+
+  Operation ID: deleteMstWatchlistItem
+  Access: Paid tier (non-viewer organization role required)
+}

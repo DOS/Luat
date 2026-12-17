@@ -1183,13 +1183,13 @@ for (const peerRunner of [externalRunnerById.php, externalRunnerById.dotnet]) {
   const mcpUrl = `http://127.0.0.1:${port}/mcp/law`;
 
   try {
-    // 6a. TypeScript DosLawMcpClient across all 11 tools
+    // 6a. TypeScript DosLawMcpClient across all 13 tools
     const tsMcp = new DosLawMcpClient({ apiKey: expectedApiKey, endpoint: mcpUrl });
     const tsInit = await tsMcp.initialize();
     assert(tsInit.protocolVersion === MCP_PROTOCOL_VERSION, "TS MCP initialize failed");
     await tsMcp.ping();
     const tsTools = await tsMcp.listTools();
-    assert(tsTools.tools.length === 11, `TS MCP tools/list expected 11, got ${tsTools.tools.length}`);
+    assert(tsTools.tools.length === 13, `TS MCP tools/list expected 13, got ${tsTools.tools.length}`);
 
     const tsToolCalls = [
       ["search_laws", () => tsMcp.searchLaws({ query: "hóa đơn điện tử" })],
@@ -1203,15 +1203,17 @@ for (const peerRunner of [externalRunnerById.php, externalRunnerById.dotnet]) {
       ["verify_citation", () => tsMcp.verifyCitation({ claim_text: "claim", cited_doc_number: "123/2020/ND-CP" })],
       ["check_obligations", () => tsMcp.checkObligations({ entity_profile: { entity_type: "sme" }, period_ym: "2026-07" })],
       ["subscribe_changes", () => tsMcp.subscribeChanges({ domains: ["tax"], webhook_url: "https://example.com/hook" })],
+      ["check_business_risk", () => tsMcp.checkBusinessRisk({ tax_code: "0101234567" })],
+      ["check_invoice_vendor_risk", () => tsMcp.checkInvoiceVendorRisk({ tax_code: "0101234567", invoice_date: "2026-03-15" })],
     ];
     for (const [name, fn] of tsToolCalls) {
       const res = await fn();
       assert(res?.structuredContent?.tool === name && res?.structuredContent?.session === "seen", `TS MCP tool ${name} failed`);
       calledToolsByClient.ts.add(name);
     }
-    assert(calledToolsByClient.ts.size === 11, "TS MCP did not cover all 11 tools");
+    assert(calledToolsByClient.ts.size === 13, "TS MCP did not cover all 13 tools");
 
-    // 6b. Python DosLawMcpClient across all 11 tools against the same live loopback mock server
+    // 6b. Python DosLawMcpClient across all 13 tools against the same live loopback mock server
     const pyMcpScript = `
 import json, sys
 from dos_law import DosLawMcpClient, MCP_PROTOCOL_VERSION
@@ -1222,7 +1224,7 @@ init_res = mcp.initialize()
 assert init_res["protocolVersion"] == MCP_PROTOCOL_VERSION
 mcp.ping()
 tools_res = mcp.list_tools()
-assert len(tools_res["tools"]) == 11
+assert len(tools_res["tools"]) == 13
 
 calls = [
     ("search_laws", lambda: mcp.search_laws(query="hóa đơn điện tử")),
@@ -1236,6 +1238,8 @@ calls = [
     ("verify_citation", lambda: mcp.verify_citation(claim_text="claim", cited_doc_number="123/2020/ND-CP")),
     ("check_obligations", lambda: mcp.check_obligations(entity_profile={"entity_type": "sme"}, period_ym="2026-07")),
     ("subscribe_changes", lambda: mcp.subscribe_changes(domains=["tax"], webhook_url="https://example.com/hook")),
+    ("check_business_risk", lambda: mcp.check_business_risk(tax_code="0101234567")),
+    ("check_invoice_vendor_risk", lambda: mcp.check_invoice_vendor_risk(tax_code="0101234567", invoice_date="2026-03-15")),
 ]
 seen = []
 for name, fn in calls:
@@ -1263,32 +1267,33 @@ print(json.dumps({"called": seen}))
       child.stdin.end();
     });
     if (pyMcpProc.status !== 0) {
-      assert(false, `Python 11-tool MCP E2E failed: ${pyMcpProc.stderr || pyMcpProc.stdout}`);
+      assert(false, `Python 13-tool MCP E2E failed: ${pyMcpProc.stderr || pyMcpProc.stdout}`);
     } else {
       const pyMcpOut = JSON.parse(pyMcpProc.stdout.trim());
       for (const n of pyMcpOut.called) calledToolsByClient.py.add(n);
-      assert(calledToolsByClient.py.size === 11, "Python MCP did not cover all 11 tools");
+      assert(calledToolsByClient.py.size === 13, "Python MCP did not cover all 13 tools");
     }
 
-    // 6c. Go + PHP + .NET MCP clients across all 11 tools against the same live loopback mock server
+    // 6c. Go + PHP + .NET MCP clients across all 13 tools against the same live loopback mock server
     for (const runner of externalRunners) {
       const extMcpOut = await runConformanceProcess(runner, "mcp", {
         mcpEndpoint: mcpUrl,
         mcpApiKey: expectedApiKey,
         expectedMcpTools: mcpManifest.tools.map((t) => t.name),
+        enableBusinessRisk: true,
       });
       if (!extMcpOut.ok) {
         assert(
           false,
-          `${runner.label} 11-tool MCP E2E failed: ${(extMcpOut.errors ?? []).join("; ")}`
+          `${runner.label} 13-tool MCP E2E failed: ${(extMcpOut.errors ?? []).join("; ")}`
         );
       } else {
         for (const n of extMcpOut.mcpTools ?? []) {
           calledToolsByClient[runner.id].add(n);
         }
         assert(
-          calledToolsByClient[runner.id].size === 11,
-          `${runner.label} MCP did not cover all 11 tools (got ${calledToolsByClient[runner.id].size})`
+          calledToolsByClient[runner.id].size === 13,
+          `${runner.label} MCP did not cover all 13 tools (got ${calledToolsByClient[runner.id].size})`
         );
       }
     }
@@ -2329,7 +2334,7 @@ print(json.dumps({"oa": oa, "cl": cl, "gm": gm}, ensure_ascii=False))
   }
 }
 
-// 10. All 19 REST v1 Endpoints Loopback Conformance (TS + Python + Go + PHP + .NET)
+// 10. All 26 REST v1 Endpoints Loopback Conformance (TS + Python + Go + PHP + .NET)
 {
   const restApiKey = "dos_sk_conformance_mock_key";
   const catalogFixture = readJson("tests/conformance/fixtures/browse-catalog.valid.json");
@@ -2353,6 +2358,13 @@ print(json.dumps({"oa": oa, "cl": cl, "gm": gm}, ensure_ascii=False))
     "GET /v1/law/annotations",
     "POST /v1/law/annotations",
     "DELETE /v1/law/annotations/01950000-0000-7000-8000-000000000020",
+    "GET /v1/law/entitlements",
+    "POST /v1/law/risk/lookup",
+    "POST /v1/law/risk/invoice-check",
+    "GET /v1/law/risk/watchlist",
+    "POST /v1/law/risk/watchlist",
+    "DELETE /v1/law/risk/watchlist/:id",
+    "POST /v1/law/risk/corrections",
   ];
   const seenRestRoutes = {
     ts: new Set(),
@@ -2413,8 +2425,11 @@ print(json.dumps({"oa": oa, "cl": cl, "gm": gm}, ensure_ascii=False))
       }
     }
 
+    const normalizedRouteKey = /^DELETE \/v1\/law\/risk\/watchlist\/[0-9a-f-]+$/i.test(routeKey)
+      ? "DELETE /v1/law/risk/watchlist/:id"
+      : routeKey;
     const sendJson = (status, payload) => {
-      seenRestRoutes[activeRestSdk].add(routeKey);
+      seenRestRoutes[activeRestSdk].add(normalizedRouteKey);
       res.writeHead(status, { "content-type": "application/json" });
       res.end(JSON.stringify(payload));
     };
@@ -2720,9 +2735,180 @@ print(json.dumps({"oa": oa, "cl": cl, "gm": gm}, ensure_ascii=False))
       case "DELETE /v1/law/annotations/01950000-0000-7000-8000-000000000020":
         sendJson(200, { deleted: true });
         return;
-      default:
+      case "GET /v1/law/entitlements":
+        sendJson(200, {
+          tier: "usage_based_cloud",
+          watchlist_plan: "business",
+          watchlist_max_msts: 200,
+          can_write: true,
+        });
+        return;
+      case "POST /v1/law/risk/lookup": {
+        if (parsedUrl.search !== "") {
+          restServerErrors.push(`${activeRestSdk} ${routeKey}: MUST NOT send query params`);
+        }
+        const tc = typeof body.tax_code === "string" ? body.tax_code : "0101234567";
+        sendJson(200, {
+          tax_code: tc,
+          evaluated_at: "2026-12-17T08:00:00Z",
+          entity_profile: {
+            entity_kind: tc.length === 12 ? "household" : tc.includes("-") ? "branch" : "enterprise",
+            official_name: "CONG TY TNHH CONFORMANCE",
+            official_address: "Ha Noi",
+            tax_department: "Cuc Thue Ha Noi",
+            tax_status_code: "00",
+            tax_status_verbatim: "NNT dang hoat dong",
+            primary_industry: { code: "4690", name: "Ban buon tong hop" },
+            industries: [{ code: "4690", name: "Ban buon tong hop" }],
+            provider: "casso_idkit",
+            degraded: false,
+            fetched_at: "2026-12-17T08:00:00Z",
+          },
+          overall_status: "no_adverse_record",
+          confirmed_signals: [],
+          upcoming_notices: [],
+          fuzzy_candidates: [],
+          official_deep_links: {
+            gdt_taxpayer_lookup: "https://tracuunnt.gdt.gov.vn/tcnnt/mstdn.jsp",
+            gdt_invoice_risk_lookup: "https://tracuuhoadon.gdt.gov.vn/",
+            gdt_public_disclosure: "https://congkhaithongtin.gdt.gov.vn/",
+            moj_secured_transactions: "https://dktructuyen.moj.gov.vn/",
+            procurement_violators: "https://muasamcong.mof.gov.vn/",
+            court_judgments_search: "https://congbobanan.toaan.gov.vn/",
+          },
+          coverage_disclaimers: ["Conformance mock disclaimer."],
+        });
+        return;
+      }
+      case "POST /v1/law/risk/invoice-check": {
+        const tc = typeof body.tax_code === "string" ? body.tax_code : "0101234567";
+        const invDate = typeof body.invoice_date === "string" ? body.invoice_date : "2026-03-15";
+        const threshold = invDate < "2025-07-01" ? 20000000 : 5000000;
+        sendJson(200, {
+          tax_code: tc,
+          invoice_date: invDate,
+          temporal_verdict: "no_notice_recorded_verify_directly",
+          applicable_regime: {
+            regime_label: "Law 48/2024/QH15",
+            gate4_approved: true,
+            cashless_threshold_vnd: threshold,
+            cashless_proof_required: "mandatory",
+          },
+          earliest_subsequent_adverse_notice_date: null,
+          triggering_notices: [],
+          statutory_citations: [
+            {
+              node_uri: "vn/luat/2024/48-2024-qh15/art-14",
+              doc_number: "48/2024/QH15",
+              heading: "Dieu 14",
+            },
+          ],
+          explanatory_dossier_checklist: [],
+          warnings: [],
+          business_risk_summary: {
+            tax_code: tc,
+            evaluated_at: "2026-12-17T08:00:00Z",
+            entity_profile: {
+              entity_kind: "enterprise",
+              official_name: "CONG TY TNHH CONFORMANCE",
+              official_address: "Ha Noi",
+              tax_department: "Cuc Thue Ha Noi",
+              tax_status_code: "00",
+              tax_status_verbatim: "NNT dang hoat dong",
+              primary_industry: null,
+              industries: [],
+              provider: "casso_idkit",
+              degraded: false,
+              fetched_at: "2026-12-17T08:00:00Z",
+            },
+            overall_status: "no_adverse_record",
+            confirmed_signals: [],
+            fuzzy_candidates: [],
+            official_deep_links: {
+              gdt_taxpayer_lookup: "https://tracuunnt.gdt.gov.vn/tcnnt/mstdn.jsp",
+              gdt_invoice_risk_lookup: "https://tracuuhoadon.gdt.gov.vn/",
+              gdt_public_disclosure: "https://congkhaithongtin.gdt.gov.vn/",
+              moj_secured_transactions: "https://dktructuyen.moj.gov.vn/",
+              procurement_violators: "https://muasamcong.mof.gov.vn/",
+              court_judgments_search: "https://congbobanan.toaan.gov.vn/",
+            },
+            coverage_disclaimers: ["Conformance mock disclaimer."],
+          },
+        });
+        return;
+      }
+      case "GET /v1/law/risk/watchlist":
+        sendJson(200, {
+          subscription_id: "01950000-0000-7000-8000-000000000010",
+          items: [
+            {
+              item_id: "01950000-0000-7000-8000-000000000030",
+              subscription_id: "01950000-0000-7000-8000-000000000010",
+              tax_code: "0101234567",
+              label: "Vendor A",
+              last_tax_status_code: "00",
+              last_active_risk_count: 0,
+              last_risk_digest: null,
+              last_checked_at: "2026-12-17T08:00:00Z",
+              created_at: "2026-12-01T08:00:00Z",
+              updated_at: "2026-12-17T08:00:00Z",
+            },
+          ],
+          total: 1,
+          watchlist_plan: "business",
+          watchlist_max_msts: 200,
+          sweep_cadence: "daily",
+        });
+        return;
+      case "POST /v1/law/risk/watchlist": {
+        const firstTc = body.items?.[0]?.tax_code ?? "0101234567";
+        const firstLabel = body.items?.[0]?.label ?? null;
+        sendJson(201, {
+          subscription_id: "01950000-0000-7000-8000-000000000010",
+          added: [
+            {
+              item_id: "01950000-0000-7000-8000-000000000030",
+              subscription_id: "01950000-0000-7000-8000-000000000010",
+              tax_code: firstTc,
+              label: firstLabel,
+              last_tax_status_code: null,
+              last_active_risk_count: 0,
+              last_risk_digest: null,
+              last_checked_at: null,
+              created_at: "2026-12-17T08:00:00Z",
+              updated_at: "2026-12-17T08:00:00Z",
+            },
+          ],
+          skipped_duplicates: [],
+          total_watched: 1,
+          watchlist_max_msts: 200,
+        });
+        return;
+      }
+      case "POST /v1/law/risk/corrections": {
+        const tc = typeof body.tax_code === "string" ? body.tax_code : "0101234567";
+        sendJson(201, {
+          request_id: "01950000-0000-7000-8000-000000000050",
+          tax_code: tc,
+          status: "open",
+          created_at: "2026-12-17T08:05:00Z",
+        });
+        return;
+      }
+      default: {
+        const delWlMatch = /^DELETE \/v1\/law\/risk\/watchlist\/([0-9a-f-]+)$/i.exec(routeKey);
+        if (delWlMatch) {
+          sendJson(200, {
+            deleted: true,
+            item_id: delWlMatch[1],
+            tax_code: "0101234567",
+            total_watched: 0,
+          });
+          return;
+        }
         res.writeHead(404, { "content-type": "application/json" });
         res.end(JSON.stringify({ error: { code: "NOT_FOUND", message: `Unknown route ${routeKey}` } }));
+      }
     }
   });
 
@@ -2797,8 +2983,70 @@ print(json.dumps({"oa": oa, "cl": cl, "gm": gm}, ensure_ascii=False))
     assert(tsAnn.title === "E-invoice", "TS createAnnotation failed");
     const tsDelAnn = await tsClient.deleteAnnotation("01950000-0000-7000-8000-000000000020");
     assert(tsDelAnn.deleted === true, "TS deleteAnnotation failed");
+    const tsEnt = await tsClient.getEntitlements();
+    assert(tsEnt.tier === "usage_based_cloud" && tsEnt.watchlist_max_msts === 200, "TS getEntitlements failed");
+    const tsRisk = await tsClient.checkBusinessRisk({ tax_code: "0101234567", include_industries: true });
+    assert(tsRisk.tax_code === "0101234567" && tsRisk.overall_status === "no_adverse_record", "TS checkBusinessRisk failed");
+    const tsInv = await tsClient.checkInvoiceVendorRisk({ tax_code: "0101234567", invoice_date: "2026-03-15", invoice_amount_vnd: 15000000, invoice_type: "vat_einvoice" });
+    assert(tsInv.tax_code === "0101234567" && tsInv.temporal_verdict === "no_notice_recorded_verify_directly", "TS checkInvoiceVendorRisk failed");
+    const tsWl = await tsClient.listMstWatchlist({ limit: 50, offset: 0 });
+    assert(tsWl.watchlist_plan === "business" && tsWl.items.length === 1, "TS listMstWatchlist failed");
+    const tsWlAdd = await tsClient.addMstWatchlist({ items: [{ tax_code: "0101234567", label: "Vendor A" }] });
+    assert(tsWlAdd.total_watched === 1, "TS addMstWatchlist failed");
+    const tsWlDel = await tsClient.deleteMstWatchlistItem("01950000-0000-7000-8000-000000000030");
+    assert(tsWlDel.deleted === true, "TS deleteMstWatchlistItem failed");
+    const tsCorr = await tsClient.createBusinessRiskCorrection({ tax_code: "0101234567", evidence_note: "Reinstated per official notice." });
+    assert(tsCorr.status === "open" && tsCorr.tax_code === "0101234567", "TS createBusinessRiskCorrection failed");
 
-    // 10b. Python DosLawClient across all 19 REST v1 endpoints
+    // Verify TS TaxCode & Business Risk webhook verification
+    assert(
+      tsSdk.isValidTaxCode("0101234567") &&
+        tsSdk.isValidTaxCode("0101234567-001") &&
+        tsSdk.isValidTaxCode("001090012345") &&
+        !tsSdk.isValidTaxCode("12345") &&
+        tsSdk.classifyTaxCodeKind("001090012345") === "household",
+      "TS TaxCode helpers failed"
+    );
+    const brWebhookBody = JSON.stringify({
+      event_type: "business.risk.detected",
+      delivery_id: "01950000-0000-7000-8000-000000000099",
+      occurred_at: "2026-12-17T08:00:00Z",
+      tax_code: "0101234567",
+      tax_status_code: "06",
+      provenance: {
+        record_id: "01950000-0000-7000-8000-000000000098",
+        notice_type: "tax_abandoned_address",
+        source_name: "GDT",
+        notice_number: "TB-01",
+        issuing_authority: "CCT",
+        notice_date: "2026-12-01",
+        effective_from: "2026-12-01",
+        effective_to: null,
+        status_summary_verbatim: "NNT khong hoat dong tai dia chi da dang ky",
+        amount_vnd: null,
+        source_url: "https://tracuunnt.gdt.gov.vn/",
+        synced_at: "2026-12-17T07:00:00Z",
+        match_confidence: "exact_mst",
+        is_active: true,
+      },
+    });
+    const brSigned = signWebhookPayload({
+      secret: "whsec_conformance_business_risk_secret_01",
+      rawBody: brWebhookBody,
+      timestampSec: 1797494400,
+      deliveryId: "01950000-0000-7000-8000-000000000099",
+    });
+    assert(
+      verifyWebhookSignature({
+        secret: "whsec_conformance_business_risk_secret_01",
+        rawBody: brWebhookBody,
+        headers: brSigned.headers,
+        nowSeconds: 1797494410,
+      }).valid === true,
+      "TS Business Risk webhook HMAC verification failed"
+    );
+
+    // 10b. Python DosLawClient across all 26 REST v1 endpoints
     activeRestSdk = "py";
     const pyRestScript = `
 import json, sys
@@ -2846,6 +3094,23 @@ r_ann = c.create_annotation(kind="bookmark", node_uri="vn/nd/2020/123-nd-cp/art-
 check(r_ann["title"] == "E-invoice", "create_annotation")
 r_del_ann = c.delete_annotation("01950000-0000-7000-8000-000000000020")
 check(r_del_ann["deleted"] is True, "delete_annotation")
+r_ent = c.get_entitlements()
+check(r_ent["tier"] == "usage_based_cloud" and r_ent["watchlist_max_msts"] == 200, "get_entitlements")
+r_risk = c.check_business_risk(tax_code="0101234567", include_industries=True)
+check(r_risk["tax_code"] == "0101234567" and r_risk["overall_status"] == "no_adverse_record", "check_business_risk")
+r_inv = c.check_invoice_vendor_risk(tax_code="0101234567", invoice_date="2026-03-15", invoice_amount_vnd=15000000, invoice_type="vat_einvoice")
+check(r_inv["tax_code"] == "0101234567" and r_inv["temporal_verdict"] == "no_notice_recorded_verify_directly", "check_invoice_vendor_risk")
+r_wl = c.list_mst_watchlist(limit=50, offset=0)
+check(r_wl["watchlist_plan"] == "business" and len(r_wl["items"]) == 1, "list_mst_watchlist")
+r_wl_add = c.add_mst_watchlist(items=[{"tax_code": "0101234567", "label": "Vendor A"}])
+check(r_wl_add["total_watched"] == 1, "add_mst_watchlist")
+r_wl_del = c.delete_mst_watchlist_item("01950000-0000-7000-8000-000000000030")
+check(r_wl_del["deleted"] is True, "delete_mst_watchlist_item")
+r_corr = c.create_business_risk_correction(tax_code="0101234567", evidence_note="Reinstated per official notice.")
+check(r_corr["status"] == "open" and r_corr["tax_code"] == "0101234567", "create_business_risk_correction")
+from dos_law import is_valid_tax_code, classify_tax_code_kind
+check(is_valid_tax_code("0101234567") and is_valid_tax_code("0101234567-001") and is_valid_tax_code("001090012345") and not is_valid_tax_code("12345"), "tax_code_valid")
+check(classify_tax_code_kind("001090012345") == "household", "tax_code_kind")
 print(json.dumps({"ok": True}))
 `;
     const pyRestProc = await new Promise((resolveProc) => {
@@ -2868,25 +3133,26 @@ print(json.dumps({"ok": True}))
     });
     assert(
       pyRestProc.status === 0,
-      `Python 19-endpoint REST v1 E2E failed: ${pyRestProc.stderr || pyRestProc.stdout}`
+      `Python 26-endpoint REST v1 E2E failed: ${pyRestProc.stderr || pyRestProc.stdout}`
     );
 
-    // 10c. Go + PHP + .NET clients across all 19 REST v1 endpoints
+    // 10c. Go + PHP + .NET clients across all 26 REST v1 endpoints
     for (const runner of externalRunners) {
       activeRestSdk = runner.id;
       const extRestOut = await runConformanceProcess(runner, "rest", {
         restBaseUrl,
         restApiKey,
+        enableBusinessRisk: true,
       });
       if (!extRestOut.ok) {
         assert(
           false,
-          `${runner.label} 19-endpoint REST v1 E2E failed: ${(extRestOut.errors ?? []).join("; ")}`
+          `${runner.label} 26-endpoint REST v1 E2E failed: ${(extRestOut.errors ?? []).join("; ")}`
         );
       } else {
         assert(
-          (extRestOut.restRoutes ?? []).length === 19,
-          `${runner.label} REST v1 expected 19 captured routes, got ${(extRestOut.restRoutes ?? []).length}`
+          (extRestOut.restRoutes ?? []).length === 26,
+          `${runner.label} REST v1 expected 26 captured routes, got ${(extRestOut.restRoutes ?? []).length}`
         );
       }
     }
@@ -2899,8 +3165,8 @@ print(json.dumps({"ok": True}))
         );
       }
       assert(
-        seenRestRoutes[sdkName].size === 19,
-        `${sdkName.toUpperCase()} REST v1 expected 19 distinct routes, got ${seenRestRoutes[sdkName].size}`
+        seenRestRoutes[sdkName].size === 26,
+        `${sdkName.toUpperCase()} REST v1 expected 26 distinct routes, got ${seenRestRoutes[sdkName].size}`
       );
     }
     for (const srvErr of restServerErrors) {
@@ -2929,5 +3195,5 @@ if (errors.length > 0) {
 }
 
 console.log(
-  "All JSON Schema fixtures, 5-SDK (TS/Python/Go/PHP/.NET) Canonical URI & constants parity, byte-identical 5-SDK HMAC interop, webhook receivers, 19-endpoint REST v1 E2E, 11-tool MCP 2025-03-26 E2E, and offline OpenAI/Claude/Gemini agent-loop checks PASSED."
+  "All JSON Schema fixtures, 5-SDK (TS/Python/Go/PHP/.NET) Canonical URI & TaxCode parity, byte-identical 5-SDK HMAC interop, webhook receivers, 26-endpoint REST v1 E2E, 13-tool MCP 2025-03-26 E2E, and offline OpenAI/Claude/Gemini agent-loop checks PASSED."
 );

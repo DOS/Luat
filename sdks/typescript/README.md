@@ -65,7 +65,7 @@ await client.addMstWatchlist({ items: [{ tax_code: "0101234567", label: "Key Ven
 ## AI Agent Tool Adapters & Automatic Retries
 
 - **Bounded automatic retries:** Safe read-only REST and MCP calls automatically retry HTTP `429` (honoring `Retry-After` up to `retryMaxDelayMs`) and `503` (exponential backoff, default `maxRetries: 2`). Mutating writes (`subscribeChanges`, `submitFeedback`, `createAnnotation`, `addMstWatchlist`, `createBusinessRiskCorrection`) are never auto-retried.
-- **Zero-dependency framework adapters:** Export `toOpenAiTools`, `toAnthropicTools`, `toGeminiTools`, `createLawToolExecutor`, and `createLawToolMap` synced 1:1 with canonical DOS Legal Core tools (`api.dos.ai/mcp/law`). Pass `{ includeBusinessRisk: true }` to include `check_business_risk` and `check_invoice_vendor_risk`:
+- **Zero-dependency framework adapters:** Export `toOpenAiTools`, `toAnthropicTools`, `toGeminiTools`, `createLawToolExecutor`, and `createLawToolMap` synced 1:1 with all 13 canonical DOS Legal Core & Business Risk tools (`api.dos.ai/mcp/law`). Business Risk tools (`check_business_risk`, `check_invoice_vendor_risk`) are enabled by default (pass `{ includeBusinessRisk: false }` to exclude them):
 
 ```ts
 import {

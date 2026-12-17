@@ -12,24 +12,32 @@ import {
 } from "../src/index.js";
 
 describe("AI Agent tool adapters", () => {
-  it("exposes all 11 canonical tools and supports Free-tier and read-only filters", () => {
+  it("exposes all 13 canonical tools by default and supports Free-tier and read-only filters", () => {
     const all = getLawToolDefinitions();
-    assert.equal(all.length, 11);
+    assert.equal(all.length, 13);
 
     const freeOnly = getLawToolDefinitions({ includePaid: false });
     assert.equal(freeOnly.length, 9);
     assert.equal(
-      freeOnly.some((t) => t.name === "check_obligations" || t.name === "subscribe_changes"),
+      freeOnly.some(
+        (t) =>
+          t.name === "check_obligations" ||
+          t.name === "subscribe_changes" ||
+          t.name === "check_business_risk" ||
+          t.name === "check_invoice_vendor_risk"
+      ),
       false
     );
 
     const readOnly = getLawToolDefinitions({ readOnlyOnly: true });
-    assert.equal(readOnly.length, 10);
+    assert.equal(readOnly.length, 12);
     assert.equal(readOnly.some((t) => t.name === "subscribe_changes"), false);
 
     const subscribe = all.find((t) => t.name === "subscribe_changes")!;
     const props = subscribe.inputSchema["properties"] as Record<string, unknown>;
     assert.equal("tenant_org_id" in props, false);
+    assert.equal("subscription_scope" in props, true);
+    assert.equal("delivery_mode" in props, true);
   });
 
   it("formats zero-dependency OpenAI, Anthropic, and Gemini tool declarations", () => {
@@ -44,7 +52,7 @@ describe("AI Agent tool adapters", () => {
 
     const gemini = toGeminiTools();
     assert.equal(gemini.length, 1);
-    assert.equal(gemini[0]!.functionDeclarations.length, 11);
+    assert.equal(gemini[0]!.functionDeclarations.length, 13);
     const serializedGeminiParams = JSON.stringify(
       gemini[0]!.functionDeclarations.map((d) => d.parameters)
     );
@@ -287,33 +295,41 @@ describe("AI Agent tool adapters", () => {
     });
   });
 
-  it("gates Business Risk tools behind includeBusinessRisk (default false in Stage A) and wires all 13 tools when enabled", async () => {
+  it("includes Business Risk tools by default (13 tools) and allows opting out via includeBusinessRisk: false", async () => {
     assert.equal(BUSINESS_RISK_LAW_TOOL_DEFINITIONS.length, 2);
     for (const def of BUSINESS_RISK_LAW_TOOL_DEFINITIONS) {
       assert.equal(def.tier, "paid");
       assert.equal(def.readOnly, true);
     }
 
-    // Default (Stage A guard): 11 tools, subscribe_changes required stays ["domains", "webhook_url"]
+    // Default (v0.9.0): all 13 tools, subscribe_changes supports subscription_scope & delivery_mode
     const defaultDefs = getLawToolDefinitions();
-    assert.equal(defaultDefs.length, 11);
+    assert.equal(defaultDefs.length, 13);
     assert.equal(
-      defaultDefs.some(
+      defaultDefs.some((t) => t.name === "check_business_risk"),
+      true
+    );
+    assert.equal(
+      defaultDefs.some((t) => t.name === "check_invoice_vendor_risk"),
+      true
+    );
+    const subscribeDef = defaultDefs.find((t) => t.name === "subscribe_changes")!;
+    assert.equal(subscribeDef.inputSchema["required"], undefined);
+    assert.ok(Array.isArray(subscribeDef.inputSchema["anyOf"]));
+    assert.ok(Array.isArray(subscribeDef.inputSchema["allOf"]));
+
+    // Opt-out: 11 core legal tools
+    const core11 = getLawToolDefinitions({ includeBusinessRisk: false });
+    assert.equal(core11.length, 11);
+    assert.equal(
+      core11.some(
         (t) =>
           t.name === "check_business_risk" ||
           t.name === "check_invoice_vendor_risk"
       ),
       false
     );
-    const subscribeDef = defaultDefs.find((t) => t.name === "subscribe_changes")!;
-    assert.deepEqual(subscribeDef.inputSchema["required"], [
-      "domains",
-      "webhook_url",
-    ]);
 
-    // Enabled: 13 tools total
-    const all13 = getLawToolDefinitions({ includeBusinessRisk: true });
-    assert.equal(all13.length, 13);
     assert.equal(
       getLawToolDefinitions({ includeBusinessRisk: true, includePaid: false }).length,
       9
@@ -323,10 +339,10 @@ describe("AI Agent tool adapters", () => {
       12
     );
 
-    assert.equal(toOpenAiTools({ includeBusinessRisk: true }).length, 13);
-    assert.equal(toAnthropicTools({ includeBusinessRisk: true }).length, 13);
+    assert.equal(toOpenAiTools().length, 13);
+    assert.equal(toAnthropicTools().length, 13);
     assert.equal(
-      toGeminiTools({ includeBusinessRisk: true })[0]!.functionDeclarations.length,
+      toGeminiTools()[0]!.functionDeclarations.length,
       13
     );
 
@@ -348,16 +364,15 @@ describe("AI Agent tool adapters", () => {
       },
     });
 
-    // Disallowed by default
-    const defaultExec = createLawToolExecutor(client);
+    // Disallowed when includeBusinessRisk: false
+    const coreOnlyExec = createLawToolExecutor(client, { includeBusinessRisk: false });
     await assert.rejects(
-      () => defaultExec("check_business_risk", { tax_code: "0101234567" }),
+      () => coreOnlyExec("check_business_risk", { tax_code: "0101234567" }),
       /Disallowed or unknown/
     );
 
-    // Allowed when includeBusinessRisk: true
+    // Allowed by default
     const riskMap = createLawToolMap(client, {
-      includeBusinessRisk: true,
       names: ["check_business_risk", "check_invoice_vendor_risk"],
     });
     assert.deepEqual(Object.keys(riskMap), [

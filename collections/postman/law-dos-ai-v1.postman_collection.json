@@ -2,7 +2,7 @@
   "info": {
     "_postman_id": "b2a09c87-4d39-410b-a31d-34b11800b953",
     "name": "DOS Legal Core API (api.dos.ai/v1/law / Luat.app)",
-    "description": "Canonical REST v1 & EvidencePack contract for Vietnamese bitemporal legal intelligence (paired with Streamable HTTP MCP 2025-03-26 at https://api.dos.ai/mcp/law).\n\nOpenAPI 3.1.0 (API v1.0.0). Set the collection variable `api_key` (Current value) to your dos_sk_... key before calling /v1/law/* endpoints.",
+    "description": "Canonical REST v1 (26 operations) & EvidencePack contract for Vietnamese bitemporal legal intelligence and Business Risk verification (paired with Streamable HTTP MCP 2025-03-26 13-tool server at https://api.dos.ai/mcp/law with API Key and DOS.Me OAuth 2.1 support).\n\nOpenAPI 3.1.0 (API v1.0.0). Set the collection variable `api_key` (Current value) to your dos_sk_... key before calling /v1/law/* endpoints.",
     "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
   },
   "auth": {
@@ -842,8 +842,266 @@
       ]
     },
     {
+      "name": "Business Risk & Entitlements",
+      "description": "Commercial entitlements, Vietnamese taxpayer registration & public risk bulletin lookups (POST JSON only), point-in-time e-invoice vendor risk checks, MST watchlists, and right-of-correction requests.",
+      "item": [
+        {
+          "name": "Get Entitlements",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/entitlements",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "entitlements"
+              ]
+            },
+            "description": "Inspect caller commercial tier, MST Watchlist plan, cap, and write permission\n\nReturns the server-resolved commercial tier (free, usage_based_cloud, enterprise, or private_deployment), orthogonal MST Watchlist plan (free 5 / starter 50 / business 200 / enterprise 500), effective watchlist_max_msts cap, and can_write flag.\n\nOperation ID: getEntitlements\nAccess: Free & Paid tiers"
+          },
+          "response": []
+        },
+        {
+          "name": "Check Business Risk",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              },
+              {
+                "key": "Accept",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/risk/lookup",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "risk",
+                "lookup"
+              ]
+            },
+            "description": "Look up Vietnamese taxpayer registration status and public business risk bulletins (POST JSON only)\n\nStrictly POST with a JSON body (never GET, keeping MST/CCCD tax codes out of URLs and access logs). Returns official taxpayer status, confirmed active adverse bulletins, upcoming notices, optional fuzzy candidates, 1-click official portal deep links, and coverage disclaimers. Requires paid tier.\n\nOperation ID: checkBusinessRisk\nAccess: Paid tier",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"tax_code\": \"0101234567\",\n  \"include_industries\": false,\n  \"include_fuzzy_matches\": false,\n  \"force_refresh\": false\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Check Invoice Vendor Risk",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              },
+              {
+                "key": "Accept",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/risk/invoice-check",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "risk",
+                "invoice-check"
+              ]
+            },
+            "description": "Evaluate point-in-time Vietnamese e-invoice vendor legal risk against historical tax notice windows\n\nCross-checks a seller tax_code and invoice_date against historical adverse tax notice windows and Gate 4 human-approved statutory cashless-payment thresholds (20,000,000 VND before 2025-07-01; 5,000,000 VND on/after 2025-07-01). Requires paid tier.\n\nOperation ID: checkInvoiceVendorRisk\nAccess: Paid tier",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"tax_code\": \"0101234567\",\n  \"invoice_date\": \"2026-03-15\",\n  \"invoice_amount_vnd\": 15000000,\n  \"invoice_type\": \"vat_einvoice\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "List MST Watchlist",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/risk/watchlist?limit=50&offset=0",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "risk",
+                "watchlist"
+              ],
+              "query": [
+                {
+                  "key": "limit",
+                  "value": "50",
+                  "disabled": false,
+                  "description": "Maximum items to return (1..500, default 50)."
+                },
+                {
+                  "key": "offset",
+                  "value": "0",
+                  "disabled": false,
+                  "description": "Zero-based pagination offset (0..10000, default 0)."
+                }
+              ]
+            },
+            "description": "List monitored MST/HKD tax codes in the authenticated tenant's Business Risk watchlist (paid tier)\n\nOperation ID: listMstWatchlist\nAccess: Paid tier"
+          },
+          "response": []
+        },
+        {
+          "name": "Add MST Watchlist Items",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              },
+              {
+                "key": "Accept",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/risk/watchlist",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "risk",
+                "watchlist"
+              ]
+            },
+            "description": "Add one or more MST/HKD tax codes to the tenant's Business Risk watchlist (paid/write tier)\n\nOperation ID: addMstWatchlistItems\nAccess: Paid tier (non-viewer organization role required)",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"items\": [\n    {\n      \"tax_code\": \"0101234567\",\n      \"label\": \"Nhà cung cấp vật tư chính\"\n    }\n  ]\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Delete MST Watchlist Item",
+          "request": {
+            "method": "DELETE",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/risk/watchlist/:id",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "risk",
+                "watchlist",
+                ":id"
+              ],
+              "variable": [
+                {
+                  "key": "id",
+                  "value": "01950000-0000-7000-8000-000000000010",
+                  "description": "Path parameter: id"
+                }
+              ]
+            },
+            "description": "Remove a monitored MST/HKD item from the tenant's Business Risk watchlist by UUID (paid/write tier)\n\nOperation ID: deleteMstWatchlistItem\nAccess: Paid tier (non-viewer organization role required)"
+          },
+          "response": []
+        },
+        {
+          "name": "Create Business Risk Correction",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              },
+              {
+                "key": "Accept",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/risk/corrections",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "risk",
+                "corrections"
+              ]
+            },
+            "description": "Submit a right-of-correction / reinstatement evidence request for a business risk record (paid/write tier)\n\nOperation ID: createBusinessRiskCorrection\nAccess: Paid tier (non-viewer organization role required)",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"tax_code\": \"0101234567\",\n  \"reinstatement_notice_number\": \"TB-2026-0042/CCT\",\n  \"evidence_note\": \"Cơ quan thuế đã ban hành thông báo khôi phục mã số thuế ngày 2026-02-10.\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        }
+      ]
+    },
+    {
       "name": "Scenarios",
-      "description": "Curated end-to-end Vietnamese legal workflow scenario packs (VAT transitions, e-invoice compliance, labor & social insurance HR checks, and Legal Watch monitoring).",
+      "description": "Curated end-to-end Vietnamese legal workflow scenario packs (VAT transitions, e-invoice compliance, labor & social insurance HR checks, Legal Watch monitoring, and Business Risk & invoice vendor audit).",
       "item": [
         {
           "name": "Scenario 1 — VAT & Tax Rate Transitions 2025 → 2026 (Thuế GTGT)",
@@ -1481,6 +1739,153 @@
                   ]
                 },
                 "description": "Step 4/4 (Theo dõi biến động pháp luật): Clean up subscription using {{watch_subscription_id}} (auto-captured in Postman/Bruno from Step 2; in Insomnia update watch_subscription_id in Base Environment).\n\nDelete a Legal Watch webhook subscription by UUID\n\nOperation ID: deleteWatchSubscription\nAccess: Paid tier (non-viewer organization role required)"
+              },
+              "response": []
+            }
+          ]
+        },
+        {
+          "name": "Scenario 5 — Business Risk & Invoice Vendor Audit (Rủi ro doanh nghiệp & Hóa đơn)",
+          "description": "End-to-end Business Risk & e-invoice vendor due diligence workflow: inspect entitlements & watchlist quota, look up seller MST registration and public risk bulletins (POST JSON only), evaluate point-in-time invoice risk against Gate 4 cashless thresholds, and add the seller MST to the tenant watchlist.",
+          "item": [
+            {
+              "name": "01. Get Entitlements & Watchlist Cap",
+              "request": {
+                "method": "GET",
+                "header": [
+                  {
+                    "key": "Accept",
+                    "value": "application/json",
+                    "type": "text"
+                  }
+                ],
+                "url": {
+                  "raw": "{{base_url}}/entitlements",
+                  "host": [
+                    "{{base_url}}"
+                  ],
+                  "path": [
+                    "entitlements"
+                  ]
+                },
+                "description": "Step 1/4 (Rủi ro doanh nghiệp & Hóa đơn): Inspect caller commercial tier, MST Watchlist plan (free/starter/business/enterprise), cap, and can_write permission.\n\nInspect caller commercial tier, MST Watchlist plan, cap, and write permission\n\nReturns the server-resolved commercial tier (free, usage_based_cloud, enterprise, or private_deployment), orthogonal MST Watchlist plan (free 5 / starter 50 / business 200 / enterprise 500), effective watchlist_max_msts cap, and can_write flag.\n\nOperation ID: getEntitlements\nAccess: Free & Paid tiers"
+              },
+              "response": []
+            },
+            {
+              "name": "02. Check Business Risk (POST /risk/lookup)",
+              "request": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json",
+                    "type": "text"
+                  },
+                  {
+                    "key": "Accept",
+                    "value": "application/json",
+                    "type": "text"
+                  }
+                ],
+                "url": {
+                  "raw": "{{base_url}}/risk/lookup",
+                  "host": [
+                    "{{base_url}}"
+                  ],
+                  "path": [
+                    "risk",
+                    "lookup"
+                  ]
+                },
+                "description": "Step 2/4 (Rủi ro doanh nghiệp & Hóa đơn): Look up Vietnamese taxpayer status (MST/HKD) and CAPTCHA-free public risk bulletins using POST JSON body.\n\nLook up Vietnamese taxpayer registration status and public business risk bulletins (POST JSON only)\n\nStrictly POST with a JSON body (never GET, keeping MST/CCCD tax codes out of URLs and access logs). Returns official taxpayer status, confirmed active adverse bulletins, upcoming notices, optional fuzzy candidates, 1-click official portal deep links, and coverage disclaimers. Requires paid tier.\n\nOperation ID: checkBusinessRisk\nAccess: Paid tier",
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"tax_code\": \"0101234567\",\n  \"include_industries\": true,\n  \"include_fuzzy_matches\": false,\n  \"force_refresh\": false\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                }
+              },
+              "response": []
+            },
+            {
+              "name": "03. Check Invoice Vendor Risk (2026-03-15)",
+              "request": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json",
+                    "type": "text"
+                  },
+                  {
+                    "key": "Accept",
+                    "value": "application/json",
+                    "type": "text"
+                  }
+                ],
+                "url": {
+                  "raw": "{{base_url}}/risk/invoice-check",
+                  "host": [
+                    "{{base_url}}"
+                  ],
+                  "path": [
+                    "risk",
+                    "invoice-check"
+                  ]
+                },
+                "description": "Step 3/4 (Rủi ro doanh nghiệp & Hóa đơn): Evaluate point-in-time e-invoice risk for a 15,000,000 VND VAT invoice on 2026-03-15 (5,000,000 VND cashless threshold under Law 48/2024/QH15).\n\nEvaluate point-in-time Vietnamese e-invoice vendor legal risk against historical tax notice windows\n\nCross-checks a seller tax_code and invoice_date against historical adverse tax notice windows and Gate 4 human-approved statutory cashless-payment thresholds (20,000,000 VND before 2025-07-01; 5,000,000 VND on/after 2025-07-01). Requires paid tier.\n\nOperation ID: checkInvoiceVendorRisk\nAccess: Paid tier",
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"tax_code\": \"0101234567\",\n  \"invoice_date\": \"2026-03-15\",\n  \"invoice_amount_vnd\": 15000000,\n  \"invoice_type\": \"vat_einvoice\"\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                }
+              },
+              "response": []
+            },
+            {
+              "name": "04. Add Seller MST to Watchlist",
+              "request": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json",
+                    "type": "text"
+                  },
+                  {
+                    "key": "Accept",
+                    "value": "application/json",
+                    "type": "text"
+                  }
+                ],
+                "url": {
+                  "raw": "{{base_url}}/risk/watchlist",
+                  "host": [
+                    "{{base_url}}"
+                  ],
+                  "path": [
+                    "risk",
+                    "watchlist"
+                  ]
+                },
+                "description": "Step 4/4 (Rủi ro doanh nghiệp & Hóa đơn): Add the audited seller MST to the tenant Business Risk watchlist for ongoing monitoring (Paid tier, write role).\n\nAdd one or more MST/HKD tax codes to the tenant's Business Risk watchlist (paid/write tier)\n\nOperation ID: addMstWatchlistItems\nAccess: Paid tier (non-viewer organization role required)",
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"items\": [\n    {\n      \"tax_code\": \"0101234567\",\n      \"label\": \"Nhà cung cấp kiểm tra hóa đơn Q1/2026\"\n    }\n  ]\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                }
               },
               "response": []
             }

@@ -1,0 +1,35 @@
+meta {
+  name: Create Business Risk Correction
+  type: http
+  seq: 7
+}
+
+post {
+  url: {{base_url}}/risk/corrections
+  body: json
+  auth: bearer
+}
+
+headers {
+  Content-Type: application/json
+  Accept: application/json
+}
+
+auth:bearer {
+  token: {{api_key}}
+}
+
+body:json {
+  {
+    "tax_code": "0101234567",
+    "reinstatement_notice_number": "TB-2026-0042/CCT",
+    "evidence_note": "Cơ quan thuế đã ban hành thông báo khôi phục mã số thuế ngày 2026-02-10."
+  }
+}
+
+docs {
+  Submit a right-of-correction / reinstatement evidence request for a business risk record (paid/write tier)
+
+  Operation ID: createBusinessRiskCorrection
+  Access: Paid tier (non-viewer organization role required)
+}

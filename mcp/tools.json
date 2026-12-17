@@ -299,7 +299,22 @@
                 "text_b": { "type": "string" }
               }
             }
-          }
+          },
+          "word_diff_ops": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": ["type", "text"],
+              "properties": {
+                "type": { "type": "string", "enum": ["equal", "delete", "insert"] },
+                "text": { "type": "string", "minLength": 1 }
+              }
+            }
+          },
+          "amending_doc_number": { "type": ["string", "null"], "minLength": 1 },
+          "amending_doc_uri": { "type": ["string", "null"], "minLength": 8, "maxLength": 256 },
+          "amendment_effective_date": { "type": ["string", "null"], "format": "date" },
+          "prior_version_date": { "type": ["string", "null"], "format": "date" }
         }
       }
     },
@@ -570,16 +585,15 @@
     },
     {
       "name": "subscribe_changes",
-      "description": "Register Legal Watch webhook notifications for the server-verified authenticated tenant (tenant_org_id is strictly server-bound; webhook_url enforces HTTPS-only + SSRF blocking).",
+      "description": "Register Legal Watch in-app and optional HTTPS webhook notifications for the server-verified authenticated tenant (tenant_org_id is strictly server-bound; webhook_url enforces HTTPS-only + SSRF blocking).",
       "inputSchema": {
         "type": "object",
         "additionalProperties": false,
-        "required": ["domains", "webhook_url"],
         "properties": {
           "domains": {
             "type": "array",
-            "minItems": 1,
             "maxItems": 20,
+            "default": [],
             "items": { "type": "string", "minLength": 1 }
           },
           "doc_uris": {
@@ -592,11 +606,68 @@
             "format": "uuid"
           },
           "webhook_url": {
-            "type": "string",
+            "type": ["string", "null"],
             "format": "uri",
             "pattern": "^https://"
+          },
+          "subscription_scope": {
+            "type": "string",
+            "enum": ["legal", "business_risk_mst", "both"]
+          },
+          "delivery_mode": {
+            "type": "string",
+            "enum": ["in_app_only", "webhook"]
           }
-        }
+        },
+        "anyOf": [
+          {
+            "required": ["domains"],
+            "properties": {
+              "domains": { "minItems": 1 }
+            }
+          },
+          {
+            "required": ["doc_uris"],
+            "properties": {
+              "doc_uris": { "minItems": 1 }
+            }
+          },
+          {
+            "required": ["subscription_scope"],
+            "properties": {
+              "subscription_scope": { "const": "business_risk_mst" }
+            }
+          }
+        ],
+        "allOf": [
+          {
+            "if": {
+              "required": ["delivery_mode"],
+              "properties": {
+                "delivery_mode": { "const": "webhook" }
+              }
+            },
+            "then": {
+              "required": ["webhook_url"],
+              "properties": {
+                "webhook_url": { "type": "string" }
+              }
+            }
+          },
+          {
+            "if": {
+              "required": ["delivery_mode"],
+              "properties": {
+                "delivery_mode": { "const": "in_app_only" }
+              }
+            },
+            "then": {
+              "properties": {
+                "webhook_url": { "type": "null" }
+              }
+            }
+          }
+        ]
       },
       "outputSchema": {
         "type": "object",
@@ -611,12 +682,522 @@
         ],
         "properties": {
           "subscription_id": { "type": "string", "format": "uuid" },
-          "domains": { "type": "array", "minItems": 1, "items": { "type": "string" } },
+          "domains": { "type": "array", "items": { "type": "string" } },
           "doc_uris": { "type": "array", "items": { "type": "string" } },
           "entity_profile_id": { "type": ["string", "null"], "format": "uuid" },
-          "webhook_url_host": { "type": "string", "minLength": 1 },
-          "signing_secret_once": { "type": "string", "minLength": 32 },
+          "webhook_url_host": { "type": ["string", "null"], "minLength": 1 },
+          "signing_secret_once": { "type": ["string", "null"], "minLength": 32 },
+          "subscription_scope": {
+            "type": "string",
+            "enum": ["legal", "business_risk_mst", "both"]
+          },
+          "delivery_mode": {
+            "type": "string",
+            "enum": ["in_app_only", "webhook"]
+          },
           "created_at": { "type": "string", "format": "date-time" }
+        }
+      }
+    },
+    {
+      "name": "check_business_risk",
+      "description": "Look up official Vietnamese taxpayer registration status (MST/HKD) and CAPTCHA-free public risk bulletins (Tax, BHXH, Procurement) with full evidence provenance and 1-click official deep links.",
+      "inputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["tax_code"],
+        "properties": {
+          "tax_code": {
+            "type": "string",
+            "pattern": "^(\\d{10}|\\d{10}-\\d{3}|\\d{12})$",
+            "description": "Vietnamese tax code: 10-digit enterprise MST, 10-3 branch MST, or 12-digit CCCD household business (HKD)."
+          },
+          "include_industries": {
+            "type": "boolean",
+            "default": false
+          },
+          "include_fuzzy_matches": {
+            "type": "boolean",
+            "default": false
+          },
+          "force_refresh": {
+            "type": "boolean",
+            "default": false
+          }
+        }
+      },
+      "outputSchema": {
+        "type": "object",
+        "required": [
+          "tax_code",
+          "evaluated_at",
+          "entity_profile",
+          "overall_status",
+          "confirmed_signals",
+          "fuzzy_candidates",
+          "official_deep_links",
+          "coverage_disclaimers"
+        ],
+        "properties": {
+          "tax_code": {
+            "type": "string",
+            "pattern": "^(\\d{10}|\\d{10}-\\d{3}|\\d{12})$"
+          },
+          "evaluated_at": { "type": "string", "format": "date-time" },
+          "entity_profile": {
+            "type": "object",
+            "required": [
+              "entity_kind",
+              "official_name",
+              "official_address",
+              "tax_department",
+              "tax_status_code",
+              "tax_status_verbatim",
+              "primary_industry",
+              "industries",
+              "provider",
+              "degraded",
+              "fetched_at"
+            ],
+            "properties": {
+              "entity_kind": {
+                "type": "string",
+                "enum": ["enterprise", "branch", "household", "not_found"]
+              },
+              "official_name": { "type": ["string", "null"], "minLength": 1 },
+              "official_address": { "type": ["string", "null"], "minLength": 1 },
+              "tax_department": { "type": ["string", "null"], "minLength": 1 },
+              "tax_status_code": {
+                "type": "string",
+                "enum": ["00", "01", "03", "04", "05", "06", "unknown"]
+              },
+              "tax_status_verbatim": { "type": ["string", "null"], "minLength": 1 },
+              "primary_industry": {
+                "type": ["object", "null"],
+                "required": ["code", "name"],
+                "properties": {
+                  "code": { "type": "string", "minLength": 1 },
+                  "name": { "type": "string", "minLength": 1 }
+                }
+              },
+              "industries": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "required": ["code", "name"],
+                  "properties": {
+                    "code": { "type": "string", "minLength": 1 },
+                    "name": { "type": "string", "minLength": 1 }
+                  }
+                }
+              },
+              "provider": {
+                "type": "string",
+                "enum": ["casso_idkit", "vietqr_fallback", "cache_only"]
+              },
+              "degraded": { "type": "boolean" },
+              "fetched_at": { "type": "string", "format": "date-time" }
+            }
+          },
+          "overall_status": {
+            "type": "string",
+            "enum": [
+              "no_adverse_record",
+              "tax_status_abnormal",
+              "status_unverified",
+              "adverse_bulletin_recorded",
+              "not_found"
+            ]
+          },
+          "confirmed_signals": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "record_id",
+                "notice_type",
+                "source_name",
+                "notice_number",
+                "issuing_authority",
+                "notice_date",
+                "effective_from",
+                "effective_to",
+                "status_summary_verbatim",
+                "amount_vnd",
+                "source_url",
+                "synced_at",
+                "match_confidence",
+                "is_active"
+              ],
+              "properties": {
+                "record_id": { "type": "string", "format": "uuid" },
+                "notice_type": {
+                  "type": "string",
+                  "enum": [
+                    "tax_high_risk_invoice",
+                    "tax_abandoned_address",
+                    "tax_status_03_ceased",
+                    "tax_invoice_suspension",
+                    "tax_debt_public",
+                    "tax_exit_ban",
+                    "bhxh_delinquent",
+                    "procurement_ban",
+                    "food_safety_violation",
+                    "securities_sanction",
+                    "ecommerce_violation"
+                  ]
+                },
+                "source_name": { "type": "string", "minLength": 1 },
+                "notice_number": { "type": "string", "minLength": 1 },
+                "issuing_authority": { "type": "string", "minLength": 1 },
+                "notice_date": { "type": "string", "format": "date" },
+                "effective_from": { "type": ["string", "null"], "format": "date" },
+                "effective_to": { "type": ["string", "null"], "format": "date" },
+                "status_summary_verbatim": { "type": "string", "minLength": 1 },
+                "amount_vnd": { "type": ["number", "null"] },
+                "source_url": { "type": "string", "format": "uri", "pattern": "^https?://" },
+                "synced_at": { "type": "string", "format": "date-time" },
+                "match_confidence": { "type": "string", "enum": ["exact_mst", "exact_org_code"] },
+                "is_active": { "const": true }
+              }
+            }
+          },
+          "upcoming_notices": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "record_id",
+                "notice_type",
+                "source_name",
+                "notice_number",
+                "issuing_authority",
+                "notice_date",
+                "effective_from",
+                "effective_to",
+                "status_summary_verbatim",
+                "amount_vnd",
+                "source_url",
+                "synced_at",
+                "match_confidence",
+                "is_active"
+              ],
+              "properties": {
+                "record_id": { "type": "string", "format": "uuid" },
+                "notice_type": {
+                  "type": "string",
+                  "enum": [
+                    "tax_high_risk_invoice",
+                    "tax_abandoned_address",
+                    "tax_status_03_ceased",
+                    "tax_invoice_suspension",
+                    "tax_debt_public",
+                    "tax_exit_ban",
+                    "bhxh_delinquent",
+                    "procurement_ban",
+                    "food_safety_violation",
+                    "securities_sanction",
+                    "ecommerce_violation"
+                  ]
+                },
+                "source_name": { "type": "string", "minLength": 1 },
+                "notice_number": { "type": "string", "minLength": 1 },
+                "issuing_authority": { "type": "string", "minLength": 1 },
+                "notice_date": { "type": "string", "format": "date" },
+                "effective_from": { "type": ["string", "null"], "format": "date" },
+                "effective_to": { "type": ["string", "null"], "format": "date" },
+                "status_summary_verbatim": { "type": "string", "minLength": 1 },
+                "amount_vnd": { "type": ["number", "null"] },
+                "source_url": { "type": "string", "format": "uri", "pattern": "^https?://" },
+                "synced_at": { "type": "string", "format": "date-time" },
+                "match_confidence": { "type": "string", "enum": ["exact_mst", "exact_org_code"] },
+                "is_active": { "const": false }
+              }
+            }
+          },
+          "fuzzy_candidates": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "record_id",
+                "notice_type",
+                "source_name",
+                "notice_number",
+                "issuing_authority",
+                "notice_date",
+                "effective_from",
+                "effective_to",
+                "status_summary_verbatim",
+                "amount_vnd",
+                "source_url",
+                "synced_at",
+                "match_confidence",
+                "is_active"
+              ],
+              "properties": {
+                "record_id": { "type": "string", "format": "uuid" },
+                "notice_type": {
+                  "type": "string",
+                  "enum": [
+                    "tax_high_risk_invoice",
+                    "tax_abandoned_address",
+                    "tax_status_03_ceased",
+                    "tax_invoice_suspension",
+                    "tax_invoice_suspension_lifted",
+                    "tax_debt_public",
+                    "tax_exit_ban",
+                    "bhxh_delinquent",
+                    "procurement_ban",
+                    "food_safety_violation",
+                    "securities_sanction",
+                    "ecommerce_violation"
+                  ]
+                },
+                "source_name": { "type": "string", "minLength": 1 },
+                "notice_number": { "type": "string", "minLength": 1 },
+                "issuing_authority": { "type": "string", "minLength": 1 },
+                "notice_date": { "type": "string", "format": "date" },
+                "effective_from": { "type": ["string", "null"], "format": "date" },
+                "effective_to": { "type": ["string", "null"], "format": "date" },
+                "status_summary_verbatim": { "type": "string", "minLength": 1 },
+                "amount_vnd": { "type": ["number", "null"] },
+                "source_url": { "type": "string", "format": "uri", "pattern": "^https?://" },
+                "synced_at": { "type": "string", "format": "date-time" },
+                "match_confidence": { "const": "normalized_name_address" },
+                "is_active": { "type": "boolean" }
+              }
+            }
+          },
+          "official_deep_links": {
+            "type": "object",
+            "required": [
+              "gdt_taxpayer_lookup",
+              "gdt_invoice_risk_lookup",
+              "gdt_public_disclosure",
+              "moj_secured_transactions",
+              "procurement_violators",
+              "court_judgments_search"
+            ],
+            "properties": {
+              "gdt_taxpayer_lookup": { "type": "string", "format": "uri" },
+              "gdt_invoice_risk_lookup": { "type": "string", "format": "uri" },
+              "gdt_public_disclosure": { "type": "string", "format": "uri" },
+              "moj_secured_transactions": { "type": "string", "format": "uri" },
+              "procurement_violators": { "type": "string", "format": "uri" },
+              "court_judgments_search": { "type": "string", "format": "uri" }
+            }
+          },
+          "coverage_disclaimers": {
+            "type": "array",
+            "minItems": 1,
+            "items": { "type": "string", "minLength": 1 }
+          }
+        }
+      }
+    },
+    {
+      "name": "check_invoice_vendor_risk",
+      "description": "Evaluate point-in-time Vietnamese e-invoice vendor legal risk against historical tax notice windows and Gate 4 human-approved statutory thresholds (Decree 125/2020, Law 48/2024, Law 108/2025).",
+      "inputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["tax_code", "invoice_date"],
+        "properties": {
+          "tax_code": {
+            "type": "string",
+            "pattern": "^(\\d{10}|\\d{10}-\\d{3}|\\d{12})$",
+            "description": "Seller Vietnamese tax code (10-digit enterprise MST, 10-3 branch, or 12-digit CCCD HKD)."
+          },
+          "invoice_date": {
+            "type": "string",
+            "format": "date",
+            "description": "Point-in-time invoice issuance date (YYYY-MM-DD)."
+          },
+          "invoice_amount_vnd": {
+            "type": "number",
+            "minimum": 0
+          },
+          "same_day_total_vnd": {
+            "type": "number",
+            "minimum": 0
+          },
+          "invoice_type": {
+            "type": "string",
+            "enum": ["vat_einvoice", "sales_einvoice", "pos_cash_register"]
+          }
+        }
+      },
+      "outputSchema": {
+        "type": "object",
+        "required": [
+          "tax_code",
+          "invoice_date",
+          "temporal_verdict",
+          "applicable_regime",
+          "earliest_subsequent_adverse_notice_date",
+          "triggering_notices",
+          "statutory_citations",
+          "explanatory_dossier_checklist",
+          "warnings",
+          "business_risk_summary"
+        ],
+        "properties": {
+          "tax_code": {
+            "type": "string",
+            "pattern": "^(\\d{10}|\\d{10}-\\d{3}|\\d{12})$"
+          },
+          "invoice_date": { "type": "string", "format": "date" },
+          "temporal_verdict": {
+            "type": "string",
+            "enum": [
+              "no_notice_recorded_verify_directly",
+              "issued_before_notice",
+              "issued_during_adverse_notice_window",
+              "seller_status_abnormal_date_unknown",
+              "seller_status_unverified",
+              "seller_not_found",
+              "verification_required_unapproved_rule"
+            ]
+          },
+          "applicable_regime": {
+            "oneOf": [
+              {
+                "type": "object",
+                "required": [
+                  "regime_label",
+                  "gate4_approved",
+                  "cashless_threshold_vnd",
+                  "cashless_proof_required"
+                ],
+                "properties": {
+                  "regime_label": { "type": "string", "minLength": 1 },
+                  "gate4_approved": { "const": true },
+                  "cashless_threshold_vnd": { "type": "number", "exclusiveMinimum": 0 },
+                  "cashless_proof_required": {
+                    "type": "string",
+                    "enum": [
+                      "mandatory",
+                      "conditional_on_same_day_total",
+                      "recommended",
+                      "unknown_amount"
+                    ]
+                  }
+                }
+              },
+              {
+                "type": "object",
+                "required": [
+                  "regime_label",
+                  "gate4_approved",
+                  "cashless_threshold_vnd",
+                  "cashless_proof_required"
+                ],
+                "properties": {
+                  "regime_label": { "type": "string", "minLength": 1 },
+                  "gate4_approved": { "const": false },
+                  "cashless_threshold_vnd": { "type": "null" },
+                  "cashless_proof_required": { "type": "null" }
+                }
+              },
+              { "type": "null" }
+            ]
+          },
+          "earliest_subsequent_adverse_notice_date": {
+            "type": ["string", "null"],
+            "format": "date"
+          },
+          "triggering_notices": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "record_id",
+                "notice_type",
+                "source_name",
+                "notice_number",
+                "issuing_authority",
+                "notice_date",
+                "effective_from",
+                "effective_to",
+                "status_summary_verbatim",
+                "amount_vnd",
+                "source_url",
+                "synced_at",
+                "match_confidence",
+                "is_active"
+              ],
+              "properties": {
+                "record_id": { "type": "string", "format": "uuid" },
+                "notice_type": {
+                  "type": "string",
+                  "enum": [
+                    "tax_high_risk_invoice",
+                    "tax_abandoned_address",
+                    "tax_status_03_ceased",
+                    "tax_invoice_suspension"
+                  ]
+                },
+                "source_name": { "type": "string", "minLength": 1 },
+                "notice_number": { "type": "string", "minLength": 1 },
+                "issuing_authority": { "type": "string", "minLength": 1 },
+                "notice_date": { "type": "string", "format": "date" },
+                "effective_from": { "type": ["string", "null"], "format": "date" },
+                "effective_to": { "type": ["string", "null"], "format": "date" },
+                "status_summary_verbatim": { "type": "string", "minLength": 1 },
+                "amount_vnd": { "type": ["number", "null"] },
+                "source_url": { "type": "string", "format": "uri", "pattern": "^https?://" },
+                "synced_at": { "type": "string", "format": "date-time" },
+                "match_confidence": { "type": "string", "enum": ["exact_mst", "exact_org_code"] },
+                "is_active": { "type": "boolean" }
+              }
+            }
+          },
+          "statutory_citations": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": ["node_uri", "doc_number", "heading"],
+              "properties": {
+                "node_uri": { "type": "string", "minLength": 8, "maxLength": 256 },
+                "doc_number": { "type": "string", "minLength": 1 },
+                "heading": { "type": "string", "minLength": 1 }
+              }
+            }
+          },
+          "explanatory_dossier_checklist": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": ["item_code", "title_vi", "required_level", "notes_vi"],
+              "properties": {
+                "item_code": { "type": "string", "minLength": 1 },
+                "title_vi": { "type": "string", "minLength": 1 },
+                "required_level": {
+                  "type": "string",
+                  "enum": ["mandatory", "conditional", "recommended"]
+                },
+                "notes_vi": { "type": "string", "minLength": 1 }
+              }
+            }
+          },
+          "warnings": {
+            "type": "array",
+            "items": { "type": "string", "minLength": 1 }
+          },
+          "business_risk_summary": {
+            "type": "object",
+            "required": [
+              "tax_code",
+              "evaluated_at",
+              "entity_profile",
+              "overall_status",
+              "confirmed_signals",
+              "fuzzy_candidates",
+              "official_deep_links",
+              "coverage_disclaimers"
+            ]
+          }
         }
       }
     }

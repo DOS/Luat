@@ -2,7 +2,7 @@
 
 [![npm @dos.ai/law](https://img.shields.io/npm/v/@dos.ai/law?logo=npm&label=npm%20%40dos.ai%2Flaw&color=0AA06E)](https://www.npmjs.com/package/@dos.ai/law)
 [![PyPI dos-law](https://img.shields.io/pypi/v/dos-law?logo=pypi&logoColor=white&label=PyPI%20dos-law&color=0AA06E)](https://pypi.org/project/dos-law/)
-[![Release v0.8.0](https://img.shields.io/github/v/release/DOS/Luat?label=Release&color=0AA06E)](https://github.com/DOS/Luat/releases/tag/v0.8.0)
+[![Release v0.9.0](https://img.shields.io/github/v/release/DOS/Luat?label=Release&color=0AA06E)](https://github.com/DOS/Luat/releases/tag/v0.9.0)
 [![CI](https://github.com/DOS/Luat/actions/workflows/ci.yml/badge.svg)](https://github.com/DOS/Luat/actions/workflows/ci.yml)
 [![MCP Protocol](https://img.shields.io/badge/MCP-2025--03--26-0AA06E.svg)](./mcp/README.md)
 [![License](https://img.shields.io/badge/License-Apache_2.0-blue.svg)](./LICENSE)
@@ -12,9 +12,9 @@
 **Closed-Core, Open-Ecosystem Vietnamese Legal Intelligence Infrastructure for Humans & AI Agents.**
 
 - **For Humans — [Luat.app](https://luat.app)** (*Powered by DOS*): Free Vietnamese legal search portal with structured articles, amendment/repeal timelines, version diffs, official source links, and practitioner feedback.
-- **For Developers & AI Agents — [api.dos.ai/v1/law](https://luat.app/api-mcp)** (*Unified DOS Gateway*): Versioned REST API (`https://api.dos.ai/v1/law`, OpenAPI v1), Streamable HTTP MCP Server (`https://api.dos.ai/mcp/law`, `MCP 2025-03-26`, 11 structured tools), and HMAC-SHA256 signed Legal Watch webhooks — **1 unified base domain (`api.dos.ai`) + 1 `dos_sk_...` API key across the entire DOS ecosystem** (replaces the retired `law.dos.ai` subdomain).
+- **For Developers & AI Agents — [api.dos.ai/v1/law](https://luat.app/api-mcp)** (*Unified DOS Gateway*): Versioned REST API (`https://api.dos.ai/v1/law`, OpenAPI v1, 26 operations), Streamable HTTP MCP Server (`https://api.dos.ai/mcp/law`, `MCP 2025-03-26`, 13 structured tools), and HMAC-SHA256 signed Legal Watch & Business Risk webhooks — **1 unified base domain (`api.dos.ai`) + 1 `dos_sk_...` API key or 1-click `DOS.Me` OAuth 2.1** across the entire DOS ecosystem.
 
-> **Contract Sync Status:** Public specs, OpenAPI v1 REST routes, `MCP 2025-03-26` 11-tool `inputSchema`/`outputSchema` + handshake, thin TypeScript/Python SDKs, and public Benchmark Report schema (`1.0.0`) are **100% synchronized** with `packages/luat-contracts`, `packages/luat-eval`, and `apps/luat-api`.
+> **Contract Sync Status:** Public specs, 26 OpenAPI v1 REST routes, `MCP 2025-03-26` 13-tool `inputSchema`/`outputSchema` + handshake, 4-branch webhook schema, thin TypeScript/Python/Go/PHP/.NET SDKs (`v0.9.0`), and public Benchmark Report schema (`1.0.0`) are **100% synchronized** with `packages/luat-contracts`, `packages/luat-eval`, and `apps/luat-api`.
 >
 > **Unified Gateway & Web Connectors:** **1 unified base domain (`api.dos.ai`) + 1 `dos_sk_...` API key** serves all DOS Legal Core APIs — Production REST `https://api.dos.ai/v1/law` (Beta: `https://beta-api.dos.ai/v1/law`), Remote MCP `https://api.dos.ai/mcp/law` (Beta: `https://beta-api.dos.ai/mcp/law`), and OpenAPI discovery `GET https://api.dos.ai/v1/law/openapi.json` (see **[luat.app/api-mcp](https://luat.app/api-mcp)** and [`app.dos.ai`](https://app.dos.ai)). **Claude.ai Web/Mobile** and **ChatGPT Connector** users connect directly to `https://api.dos.ai/mcp/law` with zero local setup (1-click **DOS.Me OAuth 2.1** is handled server-side on `api.dos.ai`).
 >
@@ -30,7 +30,7 @@
 |---|---|---|
 | Thin TypeScript (`@dos.ai/law`), Python (`dos-law`), Go (`sdks/go`), PHP (`sdks/php`) & .NET (`sdks/dotnet`) SDKs (REST, MCP, retries, AI tool adapters, `dos-law-check` CLI) + [`actions/audit-citations/`](./actions/audit-citations/README.md) & [`pre-commit`](./docs/pre-commit.md) | `DOS/Luat` (`sdks/`, `actions/`, `.pre-commit-hooks.yaml`) | `Apache-2.0` |
 | Official MCP Registry (`server.json`, [guide](./docs/mcp-registry.md)), Agent Skills (`skills/`), CLI/IDE MCP Configs (`mcp/`, `connectors/`) & No-Code Workflows (`workflows/`) | `DOS/Luat` (`server.json`, `skills/`, `mcp/`, `connectors/`, `workflows/`) | `Apache-2.0` |
-| Public OpenAPI v1, 11-Tool MCP Docs & LLM-Native Reference (`llms.txt`) | `DOS/Luat` (`docs/`, `site/`) | `Apache-2.0` |
+| Public OpenAPI v1 (26 ops), 13-Tool MCP Docs & LLM-Native Reference (`llms.txt`) | `DOS/Luat` (`docs/`, `site/`) | `Apache-2.0` |
 | Canonical ELI/AKN URI, `EvidencePack`, Legal Ontology, Webhook & Benchmark Report Specs | `DOS/Luat` (`specs/`) | `Apache-2.0` |
 | Public Vietnamese Legal AI Benchmark Methodology & Scoreboards | `DOS/Luat` (`benchmarks/`) | `Apache-2.0` |
 | Legal Corpus Pipeline, Bitemporal Graph, Hybrid GraphRAG, Legal Wiki, Compliance Rules, `luat.app`, `api.dos.ai` Gateway | `DOS/DOS.AI` (Private) | Proprietary |
@@ -46,9 +46,9 @@
 ├── server.json            # Official MCP Registry manifest (ai.dos/law — docs/mcp-registry.md)
 ├── skills/                # 6 open Vietnamese Legal Agent Skills (npx skills add DOS/Luat)
 ├── workflows/             # Importable n8n, Dify, Make.com blueprints & Flowise Agentflow/Custom Tool templates
-├── collections/           # Ready-to-import Postman, Insomnia & Bruno API collections + 4 real-world scenario packs
-├── connectors/            # Claude Code plugin (dos-law), Cursor/Windsurf/Copilot/CLAUDE AI rule packs, setup guides & Custom GPT Action OpenAPI
-├── docs/                  # Quickstart, auth & tiers, 11-tool MCP docs, OpenAPI v1, AI Agent, pre-commit & MCP Registry guides, Vietnamese suite (docs/vi/)
+├── collections/           # Ready-to-import Postman, Insomnia & Bruno API collections + 5 real-world scenario packs
+├── connectors/            # Claude Code plugin (dos-law), Cursor/Windsurf/Copilot/CLAUDE AI rule packs, OAuth 2.1 setup guides & Custom GPT Action OpenAPI
+├── docs/                  # Quickstart, auth & tiers, 13-tool MCP docs, 26-op OpenAPI v1, AI Agent, pre-commit & MCP Registry guides, Vietnamese suite (docs/vi/)
 ├── examples/              # Runnable TS/Python (Claude Agent SDK, Google ADK, PydanticAI, CrewAI, LlamaIndex), Google Sheets, Excel Office Scripts (.osts) & 5 Legal Bots
 ├── specs/                 # Canonical URI grammar, EvidencePack, Webhook & Benchmark JSON Schemas, Legal Ontology
 ├── mcp/                   # MCP 2025-03-26 tool manifest + 13 local configs (Claude, Gemini CLI, Codex, VS Code, Cursor, Windsurf, Zed, Cline, JetBrains, Cherry Studio, Antigravity, DOSClaw)
@@ -90,7 +90,7 @@ Point any Streamable HTTP MCP client at `https://api.dos.ai/mcp/law` (Beta: `htt
 }
 ```
 
-Ready-to-use templates for 13 local clients (Claude Desktop, Claude Code, Gemini CLI, OpenAI Codex CLI, VS Code, Cursor, Antigravity, OpenClaw/DOSClaw, Windsurf, Zed, Cline/Roo Code, JetBrains AI, and Cherry Studio) are in [`mcp/configs/`](./mcp/configs/) and [`connectors/`](./connectors/README.md) (including ChatGPT Custom GPT Actions), or generate/merge via `npx --package @dos.ai/law dos-law-check init <client>`. See [`docs/mcp-tools.md`](./docs/mcp-tools.md) for all 11 tools.
+Ready-to-use templates for 13 local clients (Claude Desktop, Claude Code, Gemini CLI, OpenAI Codex CLI, VS Code, Cursor, Antigravity, OpenClaw/DOSClaw, Windsurf, Zed, Cline/Roo Code, JetBrains AI, and Cherry Studio) are in [`mcp/configs/`](./mcp/configs/) and [`connectors/`](./connectors/README.md) (including ChatGPT Custom GPT Actions), or generate/merge via `npx --package @dos.ai/law dos-law-check init <client>`. See [`docs/mcp-tools.md`](./docs/mcp-tools.md) for all 13 tools.
 
 ### 2. TypeScript SDK (`@dos.ai/law`)
 

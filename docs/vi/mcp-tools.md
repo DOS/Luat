@@ -4,7 +4,7 @@
 
 - **Endpoint:** `https://api.dos.ai/mcp/law` (Beta: `https://beta-api.dos.ai/mcp/law`)
 - **Giao thức truyền tải:** Streamable HTTP JSON-RPC 2.0 (`MCP 2025-03-26`)
-- **Xác thực:** `Authorization: Bearer dos_sk_...` (1 API key `DOS.AI` thống nhất trên toàn hệ sinh thái `api.dos.ai`)
+- **Xác thực:** Xác thực song song — `Authorization: Bearer dos_sk_...` (1 API key `DOS.AI` thống nhất trên `api.dos.ai`) **hoặc** đăng nhập 1-click **DOS.Me OAuth 2.1** Authorization Code + PKCE S256 (scopes: `law:read`, `law:risk:read`, `law:watch:write`; khám phá RFC 9728 tại `GET /.well-known/oauth-protected-resource/mcp/law`; kích hoạt qua `LAW_MCP_OAUTH_ENABLED` trên Gateway).
 - **Manifest máy đọc (`inputSchema` + `outputSchema`):** [`../../mcp/tools.json`](../../mcp/tools.json)
 
 Mọi công cụ truy xuất và kiểm chứng đều trả về payload [`EvidencePack`](./evidence-pack.md) có cấu trúc, gắn chặt với Canonical URI ổn định (`node_uri`) và định danh phiên bản bất biến `version_id` dạng `uuidv7` (xem [`./canonical-uri.md`](./canonical-uri.md)).
@@ -15,11 +15,11 @@ Mọi công cụ truy xuất và kiểm chứng đều trả về payload [`Evid
 
 1. Gửi JSON-RPC `initialize` kèm header `Authorization: Bearer ${DOS_API_KEY}`, `Accept: application/json, text/event-stream`, và `MCP-Protocol-Version: 2025-03-26`.
 2. Gửi tiếp thông báo `notifications/initialized` (không có `id`, chấp nhận phản hồi HTTP `202` rỗng; chuyển tiếp `Mcp-Session-Id` nếu server trả về).
-3. Gọi `tools/list` để khám phá đủ 11 công cụ và `tools/call` để thực thi từng công cụ.
+3. Gọi `tools/list` để khám phá đủ 13 công cụ và `tools/call` để thực thi từng công cụ.
 
 ---
 
-## Tóm tắt 11 công cụ MCP
+## Tóm tắt 13 công cụ MCP
 
 | # | Công cụ | Chữ ký | Gói | Mục đích chính |
 |---|---|---|---|---|
@@ -33,13 +33,15 @@ Mọi công cụ truy xuất và kiểm chứng đều trả về payload [`Evid
 | 8 | `get_wiki_topic` | `get_wiki_topic(slug_or_query, include_stale?)` | Free | Lấy tổng hợp Legal Wiki phái sinh gắn chặt với `source_version_ids` |
 | 9 | `verify_citation` | `verify_citation(claim_text, cited_doc_number, cited_article?, as_of_date?)` | Free | Bộ kiểm chứng chống bịa đặt trích dẫn: kiểm tra tồn tại, hiệu lực tại ngày và mức độ hậu thuẫn |
 | 10 | `check_obligations` | `check_obligations(entity_profile, period_ym)` | Paid | Truy vấn các Quy tắc tuân thủ `human_approved` cho hạn nộp hồ sơ & nghĩa vụ thuế |
-| 11 | `subscribe_changes` | `subscribe_changes(domains, doc_uris?, entity_profile_id?, webhook_url)` | Paid | Đăng ký nhận webhook Legal Watch cho tenant đã xác thực phía server |
+| 11 | `subscribe_changes` | `subscribe_changes(domains?, doc_uris?, entity_profile_id?, webhook_url?, subscription_scope?, delivery_mode?)` | Paid | Đăng ký theo dõi in-app hoặc webhook Legal Watch cho tenant đã xác thực phía server |
+| 12 | `check_business_risk` | `check_business_risk(tax_code, include_industries?, include_fuzzy_matches?, force_refresh?)` | Paid | Tra cứu tình trạng thuế doanh nghiệp/HKD (MST) & danh sách rủi ro công khai kèm liên kết xác minh chính thức |
+| 13 | `check_invoice_vendor_risk` | `check_invoice_vendor_risk(tax_code, invoice_date, invoice_amount_vnd?, same_day_total_vnd?, invoice_type?)` | Paid | Đánh giá rủi ro pháp lý hóa đơn điện tử theo ngày lập đối chiếu thông báo thuế lịch sử & ngưỡng Gate 4 |
 
-> **Phân biệt gọi đơn và gọi batch:** Gói `free` được phép gọi đơn lẻ 9 công cụ chỉ đọc (1–9); gọi JSON-RPC batch nhiều công cụ hoặc gọi `check_obligations` / `subscribe_changes` yêu cầu gói trả phí (`usage_based_cloud`, `enterprise`, `private_deployment`), nếu không server trả về `402 Payment Required` (chi tiết tại [`./authentication.md`](./authentication.md)).
+> **Phân biệt gọi đơn và gọi batch:** Gói `free` được phép gọi đơn lẻ 9 công cụ chỉ đọc (1–9); gọi JSON-RPC batch nhiều công cụ hoặc gọi `check_obligations`, `subscribe_changes`, `check_business_risk`, `check_invoice_vendor_risk` yêu cầu gói trả phí (`usage_based_cloud`, `enterprise`, `private_deployment`), nếu không server trả về `402 Payment Required` (chi tiết tại [`./authentication.md`](./authentication.md)).
 
 ---
 
-## Chi tiết hợp đồng 11 công cụ (Đồng bộ với `packages/luat-contracts`)
+## Chi tiết hợp đồng 13 công cụ (Đồng bộ với `packages/luat-contracts`)
 
 ### 1. `search_laws`
 - **Tham số:** `query` (`1..1000` ký tự, bắt buộc), `domains?` (tối đa 20 chuỗi), `as_of_date?` (`YYYY-MM-DD`), `min_tier?` (`bronze | silver | gold`), `doc_type?` (28 giá trị `CatalogDocTypeInput`: 15 mã chuẩn + 13 bí danh `snake_case`), `status?` (`"effective" | "amended" | "expired" | "not_yet_effective"`), `issuer?` (`1..120` ký tự, tự động trim), `year?` (số nguyên `1945..2100`), `search_in?` (`"all" | "number" | "title" | "content"` — giới hạn phạm vi khớp trường số hiệu, tiêu đề hoặc nội dung), `scope?` (`"central" | "provincial" | "all"` — phạm vi trung ương, địa phương hoặc tất cả), `province?` (`1..120` ký tự — slug chuẩn trong 64 mã `VietnamProvinceCode` hoặc tên/bí danh tỉnh thành được phân giải phía server; không thể kết hợp với `scope="central"`), `limit?` (`1..50`, mặc định `10`).
@@ -59,7 +61,7 @@ Mọi công cụ truy xuất và kiểm chứng đều trả về payload [`Evid
 
 ### 5. `compare_versions`
 - **Tham số:** `node_uri` (Canonical URI `8..256` ký tự, bắt buộc), `date_a` (`YYYY-MM-DD`, bắt buộc), `date_b` (`YYYY-MM-DD`, bắt buộc).
-- **Kết quả:** `{ node_uri, date_a, date_b, version_a_id, version_b_id, changed, diff_hunks }` (trong đó `diff_hunks[].op` thuộc `equal | insert | delete | replace`).
+- **Kết quả:** `{ node_uri, date_a, date_b, version_a_id, version_b_id, changed, diff_hunks, word_diff_ops?, amending_doc_number?, amending_doc_uri?, amendment_effective_date?, prior_version_date? }` (trong đó `diff_hunks[].op` thuộc `equal | insert | delete | replace`).
 
 ### 6. `get_related_laws`
 - **Tham số:** `doc_uri` (Canonical document URI `8..256` ký tự, bắt buộc), `relation_types?` (tối đa 9 loại quan hệ ELI-Impact: `amends`, `replaces`, `repeals`, `partially_repeals`, `guides`, `implements`, `cites`, `exception_to`, `suspends`), `depth?` (`1..3`, mặc định `1`).
@@ -82,12 +84,22 @@ Mọi công cụ truy xuất và kiểm chứng đều trả về payload [`Evid
 - **Kết quả:** `{ period_ym, obligations, warnings }` — đánh giá nghiêm ngặt trên các Quy tắc tuân thủ có `status = "human_approved"` gắn với `source_version_ids` chuẩn Gold.
 
 ### 11. `subscribe_changes`
-- **Tham số:** `domains` (`1..20` chuỗi, bắt buộc), `doc_uris?` (tối đa 100 Canonical doc URI), `entity_profile_id?` (UUID), `webhook_url` (`https://...`, bắt buộc).
-- **Kết quả:** `{ subscription_id, domains, doc_uris, entity_profile_id, webhook_url_host, signing_secret_once, created_at }`.
+- **Tham số:** `domains?` (tối đa 20 chuỗi), `doc_uris?` (tối đa 100 Canonical doc URI), `entity_profile_id?` (UUID), `webhook_url?` (`https://...` hoặc `null`), `subscription_scope?` (`"legal" | "business_risk_mst" | "both"`), `delivery_mode?` (`"in_app_only" | "webhook"`).
+- **Kết quả:** `{ subscription_id, domains, doc_uris, entity_profile_id, webhook_url_host, signing_secret_once, subscription_scope?, delivery_mode?, created_at }` (`webhook_url_host` và `signing_secret_once` là `null` khi `delivery_mode="in_app_only"`).
 - **Bất biến bảo mật (Security Invariants):**
   - `tenant_org_id` **không bao giờ** được chấp nhận làm tham số từ caller (bị từ chối nghiêm ngặt); giá trị này được gắn độc quyền phía server từ claim của gateway đã xác thực (các adapter trong `@dos.ai/law` và `dos-law` cũng tự động loại bỏ nếu LLM cố truyền vào).
   - `webhook_url` bắt buộc giao thức `https://` và bật chặn SSRF egress (từ chối loopback, dải IP riêng RFC 1918, link-local và dải IP cloud metadata).
   - `signing_secret_once` (`>= 32` ký tự) chỉ trả về đúng một lần lúc tạo và tuyệt đối không ghi log.
+
+### 12. `check_business_risk`
+- **Tham số:** `tax_code` (bắt buộc — MST doanh nghiệp 10 số, chi nhánh `10-3` hoặc CCCD hộ kinh doanh 12 số), `include_industries?` (boolean, mặc định `false`), `include_fuzzy_matches?` (boolean, mặc định `false`), `force_refresh?` (boolean, mặc định `false`).
+- **Kết quả:** `{ tax_code, evaluated_at, entity_profile, overall_status, confirmed_signals, upcoming_notices?, fuzzy_candidates, official_deep_links, coverage_disclaimers }`.
+- **Bảo mật & REST:** Gói trả phí (`law:risk:read`). Endpoint REST tương ứng bắt buộc `POST /v1/law/risk/lookup` (JSON body, không bao giờ dùng GET) để tránh lộ MST/CCCD vào URL log.
+
+### 13. `check_invoice_vendor_risk`
+- **Tham số:** `tax_code` (bắt buộc), `invoice_date` (`YYYY-MM-DD`, bắt buộc), `invoice_amount_vnd?` (số không âm), `same_day_total_vnd?` (số không âm), `invoice_type?` (`"vat_einvoice" | "sales_einvoice" | "pos_cash_register"`).
+- **Kết quả:** `{ tax_code, invoice_date, temporal_verdict, applicable_regime, earliest_subsequent_adverse_notice_date, triggering_notices, statutory_citations, explanatory_dossier_checklist, warnings, business_risk_summary }`.
+- **An toàn thực thi:** Gói trả phí (`law:risk:read`). Áp dụng ngưỡng thanh toán không dùng tiền mặt đã qua Gate 4 (`20.000.000 VND` trước `2025-07-01`; `5.000.000 VND` từ `2025-07-01`) và tự động fail-closed (`verification_required_unapproved_rule` + `EXECUTION_GATE_BLOCKED`) nếu thiếu quy tắc được duyệt.
 
 ---
 

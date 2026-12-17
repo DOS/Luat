@@ -4,9 +4,25 @@
 
 Kết nối **[Luat.app API & MCP](https://luat.app/api-mcp)** qua gateway thống nhất **`api.dos.ai`** (hệ thống trí tuệ pháp lý Việt Nam theo thời điểm hiệu lực, `MCP 2025-03-26` tại `https://api.dos.ai/mcp/law` + OpenAPI v1 tại `https://api.dos.ai/v1/law`) với các ứng dụng chat AI phổ biến, CLI/IDE lập trình cục bộ, Custom GPT và các agent framework — **1 tên miền gốc thống nhất (`api.dos.ai`) + 1 API key `dos_sk_...` xuyên suốt toàn hệ sinh thái DOS** (thay thế tên miền cũ `law.dos.ai`).
 
-> **Người dùng web phổ thông (Claude.ai Web/Mobile & ChatGPT Connectors):** Bạn **không cần** clone GitHub hay cài đặt bất kỳ mã nguồn cục bộ nào. Chỉ cần kết nối trực tiếp tới URL Remote MCP được host sẵn là `https://api.dos.ai/mcp/law` (Beta: `https://beta-api.dos.ai/mcp/law`, sử dụng Bearer token `dos_sk_...` thống nhất từ [`app.dos.ai`](https://app.dos.ai); luồng đăng nhập 1-click `DOS.Me` OAuth 2.1 được vận hành phía server trên `api.dos.ai`).
+> **Người dùng web phổ thông (Claude.ai Web/Mobile & ChatGPT Connectors):** Bạn **không cần** clone GitHub hay cài đặt bất kỳ mã nguồn cục bộ nào. Chỉ cần kết nối trực tiếp tới URL Remote MCP được host sẵn là `https://api.dos.ai/mcp/law` (Beta: `https://beta-api.dos.ai/mcp/law`) — hỗ trợ đầy đủ **13 công cụ MCP có cấu trúc** (11 công cụ pháp lý cốt lõi + `check_business_risk` & `check_invoice_vendor_risk`) với API key Bearer `dos_sk_...` từ [`app.dos.ai`](https://app.dos.ai) hoặc đăng nhập **1-click `DOS.Me` OAuth 2.1**.
 >
 > Thư mục này (cùng `mcp/configs/` và `sdks/`) tập trung vào **cấu hình công cụ lập trình cục bộ (CLI & IDE)**, **ChatGPT Custom GPT Actions (OpenAPI)** và **SDK adapters** cho những môi trường cần tệp cấu hình khai báo hoặc schema OpenAPI rút gọn.
+
+---
+
+## Remote MCP OAuth 2.1 (Kết nối 1-click bằng `DOS.Me`)
+
+`https://api.dos.ai/mcp/law` hỗ trợ xác thực song song — **API key `dos_sk_...`** (cho script, CI và agent chạy nền) và **OAuth 2.1 Authorization Code + PKCE S256** qua **DOS.Me SSO** (kích hoạt trên Gateway qua cờ `LAW_MCP_OAUTH_ENABLED`):
+
+- **Chuẩn giao thức:** RFC 9728 Protected Resource Metadata (`GET /.well-known/oauth-protected-resource/mcp/law`), RFC 8414 Authorization Server Metadata, RFC 7591 Dynamic Client Registration (`POST /oauth/law/register`), RFC 8707 Resource Indicators, PKCE `S256` (`GET /oauth/law/authorize`, `POST /oauth/law/token`) và RFC 7009 Token Revocation (`POST /oauth/law/revoke`).
+- **Quyền truy cập (Scopes):**
+  - `law:read` — Tra cứu văn bản pháp luật, hiệu lực theo ngày và kiểm chứng trích dẫn (9 công cụ đọc miễn phí).
+  - `law:risk:read` — Kiểm tra tình trạng thuế doanh nghiệp (MST/HKD), danh sách rủi ro công khai và rủi ro hóa đơn đối tác (`check_business_risk`, `check_invoice_vendor_risk`).
+  - `law:watch:write` — Đăng ký theo dõi thay đổi văn bản pháp luật, theo dõi MST và cấu hình webhook HTTPS (`subscribe_changes`).
+- **Hướng dẫn kết nối 1-click:**
+  - **Claude.ai (Web / Mobile):** Settings → Connectors → Add custom connector → dán `https://api.dos.ai/mcp/law` → đăng nhập `DOS.Me` và chấp thuận quyền.
+  - **ChatGPT Connectors:** Settings → Connectors → Add MCP Server → dán `https://api.dos.ai/mcp/law` → hoàn tất cấp quyền OAuth 2.1 `DOS.Me`.
+  - **Cursor / VS Code:** Khai báo `https://api.dos.ai/mcp/law` dạng remote Streamable HTTP không gắn sẵn header `Authorization` để kích hoạt đăng nhập OAuth 2.1 tương tác (hoặc tiếp tục dùng `Bearer ${env:DOS_API_KEY}` / `${input:dos_api_key}` cho luồng API key).
 
 ---
 
