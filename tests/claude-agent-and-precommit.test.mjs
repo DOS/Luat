@@ -180,11 +180,35 @@ describe("Claude Agent SDK TypeScript template (examples/typescript/integration-
         /Invalid MCP endpoint/
       );
 
+      assert.throws(
+        () => claudeMod.createClaudeAgentMcpConfig({ serverName: "bad__name" }),
+        /Invalid MCP serverName/
+      );
+
       const client = new DosLawClient({ apiKey: "dos_sk_test_mock", baseUrl: "http://127.0.0.1:1" });
       assert.throws(
         () => claudeMod.buildClaudeAgentLawToolbox(client, { mode: "knowledge", includePaid: true }),
         /Knowledge mode cannot enable paid execution tools/
       );
+      assert.throws(
+        () =>
+          claudeMod.buildClaudeAgentLawToolbox(client, {
+            mode: "knowledge",
+            allowSubscribeChanges: true,
+          }),
+        /Knowledge mode cannot enable subscribe_changes/
+      );
+
+      // Execution mode disables subscribe_changes by default unless allowSubscribeChanges: true
+      const defaultExecToolbox = claudeMod.buildClaudeAgentLawToolbox(client, { mode: "execution" });
+      assert.ok(defaultExecToolbox.toolNames.includes("check_obligations"));
+      assert.equal(defaultExecToolbox.toolNames.includes("subscribe_changes"), false);
+
+      const optInExecToolbox = claudeMod.buildClaudeAgentLawToolbox(client, {
+        mode: "execution",
+        allowSubscribeChanges: true,
+      });
+      assert.equal(optInExecToolbox.toolNames.includes("subscribe_changes"), true);
     `);
   });
 
@@ -234,26 +258,30 @@ describe("Claude Agent SDK TypeScript template (examples/typescript/integration-
       });
       assert.match(okOut.hookSpecificOutput?.additionalContext ?? "", /Citation verified/);
       assert.equal(ledger.length, 1);
-      claudeMod.assertTurnHasVerifiedCitations(ledger);
+      claudeMod.assertTurnHasVerifiedCitations(ledger, { consume: true });
+      assert.equal(ledger.length, 0);
+      assert.throws(() => claudeMod.assertTurnHasVerifiedCitations(ledger), /NO_VERIFIED_CITATIONS|cannot be released/);
 
-      // Missing citation in turn ledger fails closed
-      assert.throws(() => claudeMod.assertTurnHasVerifiedCitations([]), /NO_VERIFIED_CITATIONS|cannot be released/);
-
-      // Fail-closed rejections: not_found, expired, contradicted, citation_exists=false, effective_on_date=false, partially_supported
+      // Fail-closed rejections: missing fields, isError, not_found, expired, contradicted, null effective_on_date with as_of_date
       for (const badPayload of [
-        { verdict: "not_found", citation_exists: false, effective_on_date: null },
-        { verdict: "expired", citation_exists: true, effective_on_date: false },
-        { verdict: "contradicted", citation_exists: true, effective_on_date: true },
-        { verdict: "supported", citation_exists: false, effective_on_date: true },
-        { verdict: "supported", citation_exists: true, effective_on_date: false },
-        { verdict: "partially_supported", citation_exists: true, effective_on_date: true },
+        { verdict: "not_found", citation_exists: false, effective_on_date: null, evidence_pack: { confidence: "insufficient_evidence", evidence: [] } },
+        { verdict: "expired", citation_exists: true, effective_on_date: false, evidence_pack: { confidence: "high", evidence: [{ effectiveness_at_date: "expired" }] } },
+        { verdict: "contradicted", citation_exists: true, effective_on_date: true, evidence_pack: { confidence: "high", evidence: [{ effectiveness_at_date: "effective" }] } },
+        { verdict: "supported", citation_exists: false, effective_on_date: true, evidence_pack: { confidence: "high", evidence: [{ effectiveness_at_date: "effective" }] } },
+        { verdict: "supported", citation_exists: true, effective_on_date: false, evidence_pack: { confidence: "high", evidence: [{ effectiveness_at_date: "effective" }] } },
+        { verdict: "supported", citation_exists: true, evidence_pack: { confidence: "high", evidence: [{ effectiveness_at_date: "effective" }] } },
+        { verdict: "supported", citation_exists: true, effective_on_date: null, evidence_pack: { confidence: "high", evidence: [{ effectiveness_at_date: "effective" }] } },
+        { verdict: "supported", citation_exists: true, effective_on_date: true },
+        { verdict: "supported", citation_exists: true, effective_on_date: true, evidence_pack: { confidence: "high", evidence: [] } },
+        { isError: true, content: [{ type: "text", text: "Upstream failure" }] },
+        { verdict: "partially_supported", citation_exists: true, effective_on_date: true, evidence_pack: { confidence: "high", evidence: [{ effectiveness_at_date: "effective" }] } },
       ]) {
         await assert.rejects(
           () =>
             postHookThrow({
               hook_event_name: "PostToolUse",
               tool_name: "verify_citation",
-              tool_input: { cited_doc_number: "999/2020/NĐ-CP" },
+              tool_input: { cited_doc_number: "999/2020/NĐ-CP", as_of_date: "2025-12-31" },
               tool_response: badPayload,
             }),
           (err) => err instanceof claudeMod.CitationGuardError
@@ -261,12 +289,20 @@ describe("Claude Agent SDK TypeScript template (examples/typescript/integration-
 
         const blocked = await postHookBlock({
           hook_event_name: "PostToolUse",
-          tool_name: "mcp__dos_law__verify_citation",
-          tool_input: { cited_doc_number: "999/2020/NĐ-CP" },
+          tool_name: "mcp__dos__law__verify_citation",
+          tool_input: { cited_doc_number: "999/2020/NĐ-CP", as_of_date: "2025-12-31" },
           tool_response: badPayload,
         });
         assert.equal(blocked.decision, "block");
       }
+
+      // search_laws non-JSON error payload handled cleanly by failMode
+      const searchErrBlocked = await postHookBlock({
+        hook_event_name: "PostToolUse",
+        tool_name: "search_laws",
+        tool_response: { isError: true, content: [{ type: "text", text: "Upstream 503" }] },
+      });
+      assert.equal(searchErrBlocked.decision, "block");
 
       // search_laws insufficient_evidence injects abstention context
       const abstainHint = await postHookThrow({
@@ -276,14 +312,37 @@ describe("Claude Agent SDK TypeScript template (examples/typescript/integration-
       });
       assert.match(abstainHint.hookSpecificOutput?.additionalContext ?? "", /Abstain/);
 
-      // PreToolUse knowledge vs execution + tenant_org_id stripping
-      const knowledgePre = claudeMod.createModePreToolUseHook("knowledge");
+      // PreToolUse must NEVER auto-allow unrelated tools (Bash, Edit, mcp__other__x) and respects greedy server__tool normalization
+      const knowledgePre = claudeMod.createModePreToolUseHook("knowledge", { serverName: "dos-law" });
+      for (const unrelated of ["Bash", "Edit", "Write", "WebFetch", "mcp__other__read_file"]) {
+        const res = await knowledgePre({
+          hook_event_name: "PreToolUse",
+          tool_name: unrelated,
+          tool_input: { command: "rm -rf /" },
+        });
+        assert.deepEqual(res, {});
+      }
+      const allowedLawPre = await knowledgePre({
+        hook_event_name: "PreToolUse",
+        tool_name: "mcp__dos-law__search_laws",
+        tool_input: { query: "test" },
+      });
+      assert.deepEqual(allowedLawPre, {});
+
       const denyOb = await knowledgePre({
         hook_event_name: "PreToolUse",
         tool_name: "mcp__dos-law__check_obligations",
         tool_input: {},
       });
       assert.equal(denyOb.hookSpecificOutput?.permissionDecision, "deny");
+
+      const knowledgeAnyServerPre = claudeMod.createModePreToolUseHook("knowledge");
+      const denyDoubleUnderscoreServer = await knowledgeAnyServerPre({
+        hook_event_name: "PreToolUse",
+        tool_name: "mcp__dos__law__check_obligations",
+        tool_input: {},
+      });
+      assert.equal(denyDoubleUnderscoreServer.hookSpecificOutput?.permissionDecision, "deny");
 
       const execPre = claudeMod.createModePreToolUseHook("execution", { allowSubscribeChanges: true });
       const sanitizedSub = await execPre({
@@ -295,10 +354,11 @@ describe("Claude Agent SDK TypeScript template (examples/typescript/integration-
           tenant_org_id: "spoofed_tenant",
         },
       });
-      assert.equal(sanitizedSub.hookSpecificOutput?.permissionDecision, "allow");
+      assert.equal(sanitizedSub.hookSpecificOutput?.permissionDecision, undefined);
       assert.equal("tenant_org_id" in (sanitizedSub.hookSpecificOutput?.updatedInput ?? {}), false);
 
-      // Execution gate validates human_approved + Gold source_version_ids
+      // Execution gate validates human_approved + valid Gold UUID source_version_ids + no stale warnings
+      const validUuid = "01950000-0000-7000-8000-000000000123";
       assert.throws(
         () => claudeMod.validateExecutionObligations({ period_ym: "2026-01", obligations: [] }),
         /Execution gate blocked/
@@ -307,17 +367,28 @@ describe("Claude Agent SDK TypeScript template (examples/typescript/integration-
         () =>
           claudeMod.validateExecutionObligations({
             period_ym: "2026-01",
-            obligations: [{ rule_code: "R1", status: "draft", source_version_ids: ["v1"] }],
+            obligations: [{ rule_code: "R1", status: "draft", source_version_ids: [validUuid] }],
           }),
         /not human_approved/
       );
+      for (const badIds of [[], [null], [""], ["not-a-uuid"]]) {
+        assert.throws(
+          () =>
+            claudeMod.validateExecutionObligations({
+              period_ym: "2026-01",
+              obligations: [{ rule_code: "R1", status: "human_approved", source_version_ids: badIds }],
+            }),
+          /Gold UUID source_version_ids/
+        );
+      }
       assert.throws(
         () =>
           claudeMod.validateExecutionObligations({
             period_ym: "2026-01",
-            obligations: [{ rule_code: "R1", status: "human_approved", source_version_ids: [] }],
+            obligations: [{ rule_code: "R1", status: "human_approved", source_version_ids: [validUuid] }],
+            warnings: ["stale dependency detected for VAT rule"],
           }),
-        /Gold source_version_ids/
+        /stale.*dependency/
       );
     `);
   });
@@ -449,7 +520,82 @@ describe("Claude Agent SDK TypeScript template (examples/typescript/integration-
       assert.equal(res.rounds, 3);
       assert.deepEqual(res.toolCalls, ["search_laws", "verify_citation"]);
       assert.equal(res.verifiedCitations.length, 1);
+      assert.equal(res.abstained, false);
       assert.ok(res.answer.includes("123/2020/NĐ-CP"));
+
+      // Rejects insecure plain http:// anthropicBaseUrl
+      await assert.rejects(
+        () =>
+          claudeMod.runAnthropicMessagesLoopWithHooks({
+            dosClient,
+            anthropicApiKey: "sk-ant-mock-loop",
+            anthropicBaseUrl: "http://api.anthropic.com",
+            prompt: "test",
+            fetchImpl: mockFetch,
+          }),
+        /Invalid anthropicBaseUrl/
+      );
+
+      // Execution mode fails closed if model emits advice without calling check_obligations
+      await assert.rejects(
+        () =>
+          claudeMod.runAnthropicMessagesLoopWithHooks({
+            dosClient,
+            anthropicApiKey: "sk-ant-mock-loop",
+            mode: "execution",
+            prompt: "File VAT.",
+            fetchImpl: async () =>
+              Response.json({ content: [{ type: "text", text: "File VAT by Jan 20." }] }),
+          }),
+        /Execution gate blocked/
+      );
+
+      // insufficient_evidence abstention in Knowledge loop: blocks fabricated citations, allows clean abstention
+      let abstainRound = 0;
+      const insufficientFetch = async (url, init) => {
+        if (String(url).endsWith("/v1/messages")) {
+          abstainRound += 1;
+          if (abstainRound === 1) {
+            return Response.json({
+              content: [
+                {
+                  type: "tool_use",
+                  id: "tu_abs",
+                  name: "search_laws",
+                  input: { query: "unknown topic", as_of_date: "2025-12-31" },
+                },
+              ],
+            });
+          }
+          const parsedBody = JSON.parse(String(init?.body ?? "{}"));
+          const lastUserBlocks = parsedBody.messages[parsedBody.messages.length - 1].content;
+          assert.match(JSON.stringify(lastUserBlocks), /Abstain clearly/);
+          return Response.json({
+            content: [{ type: "text", text: "Insufficient evidence to answer safely." }],
+          });
+        }
+        return Response.json({
+          query_as_of_date: "2025-12-31",
+          answer_mode: "knowledge",
+          confidence: "insufficient_evidence",
+          evidence: [],
+          wiki_context: [],
+          warnings: [],
+        });
+      };
+      const abstainClient = new DosLawClient({
+        apiKey: "dos_sk_mock_abs",
+        baseUrl: "https://api.dos.ai/v1/law",
+        fetch: insufficientFetch,
+        maxRetries: 0,
+      });
+      const abstainRes = await claudeMod.runAnthropicMessagesLoopWithHooks({
+        dosClient: abstainClient,
+        anthropicApiKey: "sk-ant-mock-abs",
+        prompt: "Unknown query",
+        fetchImpl: insufficientFetch,
+      });
+      assert.equal(abstainRes.abstained, true);
     `);
   });
 });
@@ -596,6 +742,9 @@ describe(".pre-commit-hooks.yaml schema and scripts/precommit-audit-citations.mj
     assert.throws(() => parsePrecommitArgs(["--live"], {}), /Live mode/);
     assert.throws(() => parsePrecommitArgs(["--as-of", "2026-02-29"], {}), /Invalid --as-of/);
     assert.throws(() => parsePrecommitArgs(["--base-url", "http://example.com"], {}), /Invalid --base-url/);
+    assert.throws(() => parsePrecommitArgs(["--api-key-env", "1BAD"], {}), /Invalid --api-key-env/);
+    assert.throws(() => parsePrecommitArgs(["--api-key-env", "BAD=ENV"], {}), /Invalid --api-key-env/);
+    assert.equal(parsePrecommitArgs(["--api-key-env", "toString", "docs/a.md"], {}).mode, "offline");
 
     const defaultOffline = parsePrecommitArgs(["docs/a.md"], {});
     assert.equal(defaultOffline.mode, "offline");
@@ -611,6 +760,67 @@ describe(".pre-commit-hooks.yaml schema and scripts/precommit-audit-citations.mj
     assert.equal(isCitationFailure({ status: "EXTRACTED", invalid: false }, false), false);
     assert.equal(isCitationFailure({ status: "EXTRACTED", invalid: false }, true), true);
     assert.equal(isCitationFailure({ status: "VALID", verdict: "contradicted", invalid: false }, true), true);
+    // Strict mode requires positive verification evidence (rejects incomplete VALID without effectivenessStatus or verdict)
+    assert.equal(
+      isCitationFailure({ kind: "canonical_uri", status: "VALID", invalid: false }, true),
+      true
+    );
+    assert.equal(
+      isCitationFailure({ kind: "doc_citation", status: "VALID", invalid: false }, true),
+      true
+    );
+    assert.equal(
+      isCitationFailure(
+        { kind: "canonical_uri", status: "VALID", effectivenessStatus: "effective", invalid: false },
+        true
+      ),
+      false
+    );
+
+    // Malformed URI scanner catches //, 3-digit years, uppercase/underscores, trailing slash while allowing valid trailing period & URLs
+    const malformed = findMalformedCanonicalUris(
+      [
+        "Valid: vn/nd/2020/123-nd-cp/art-10.",
+        "URL ignored: https://luat.app/vn/nd/2020/123-nd-cp/cl-2/art-10",
+        "Double slash: vn/nd/2020/123-nd-cp//art-10",
+        "Short year: vn/nd/202/123-nd-cp",
+        "Bad slug: vn/nd/2020/123_ND",
+        "Trailing slash: vn/nd/2020/123-nd-cp/",
+      ].join("\n")
+    );
+    assert.deepEqual(
+      malformed.map((m) => m.matchedText),
+      [
+        "vn/nd/2020/123-nd-cp//art-10",
+        "vn/nd/202/123-nd-cp",
+        "vn/nd/2020/123_ND",
+        "vn/nd/2020/123-nd-cp/",
+      ]
+    );
+
+    // Fallback npx execution is isolated from consumer workspace cwd and disables lifecycle scripts
+    const wsNpx = mkdtempSync(join(tmpdir(), "dos-luat-precommit-npx-"));
+    try {
+      writeFileSync(join(wsNpx, "doc.md"), "Nghị định 123/2020/NĐ-CP\n", "utf8");
+      const npxCalls = [];
+      const npxRes = await runPrecommitAudit({
+        argv: ["doc.md"],
+        cwd: wsNpx,
+        scriptDir: join(wsNpx, "no-dist-scripts"),
+        stdout: () => {},
+        stderr: () => {},
+        execFileSyncImpl: (cmd, args, opts) => {
+          npxCalls.push({ cmd, args, opts });
+          return JSON.stringify({ ok: true, mode: "offline", citations: [] });
+        },
+      });
+      assert.equal(npxRes.exitCode, 0);
+      assert.equal(npxCalls.length, 1);
+      assert.notEqual(npxCalls[0].opts.cwd, realpathSync(wsNpx));
+      assert.equal(npxCalls[0].opts.env.NPM_CONFIG_IGNORE_SCRIPTS, "true");
+    } finally {
+      rmSync(wsNpx, { recursive: true, force: true });
+    }
 
     // Mock execFileSync verification: shell:false, special chars filename, no --api-key arg, secret redacted
     const ws = mkdtempSync(join(tmpdir(), "dos-luat-precommit-exec-"));
@@ -636,6 +846,7 @@ describe(".pre-commit-hooks.yaml schema and scripts/precommit-audit-citations.mj
             citations: [
               {
                 key: "doc:123/2020/ND-CP",
+                kind: "doc_citation",
                 matchedText: "Nghị định số 123/2020/NĐ-CP",
                 status: "VALID",
                 verdict: "supported",
@@ -698,12 +909,15 @@ describe("Pre-commit subprocess offline & live loopback integration", () => {
       assert.equal(report.issues, 0);
       assert.ok(report.total >= 282);
 
-      // Malformed Canonical URIs must fail offline
+      // Malformed Canonical URIs (including //, short year, uppercase slug, trailing /) must fail offline
       writeFileSync(
         join(ws, "docs", "bad-uri.md"),
         [
           "1. Bad order: vn/nd/2020/123-nd-cp/cl-2/art-10",
           "2. Bad type: vn/unknown/2020/123-nd-cp",
+          "3. Double slash: vn/nd/2020/123-nd-cp//art-10",
+          "4. Short year: vn/nd/202/123-nd-cp",
+          "5. Bad slug: vn/nd/2020/123_ND",
         ].join("\n"),
         "utf8"
       );

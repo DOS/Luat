@@ -26,12 +26,14 @@ Add to your repository's `.pre-commit-config.yaml`:
 ```yaml
 repos:
   - repo: https://github.com/DOS/Luat
-    rev: v0.6.0
+    rev: main  # Pin to a commit SHA or release tag >= v0.7.0 containing .pre-commit-hooks.yaml
     hooks:
       - id: dos-law-audit-citations
         # Optional: override files pattern, e.g. only contracts and legal docs
         files: ^(docs|contracts)/.*\.(md|txt)$
 ```
+
+> **Note:** Pin `rev:` to a commit SHA or release tag that includes `.pre-commit-hooks.yaml` (such as `main` or a release after `v0.6.0`).
 
 Install and run locally:
 
@@ -50,7 +52,7 @@ DOS_API_KEY="dos_sk_..." pre-commit run dos-law-audit-citations --all-files
 ```yaml
 repos:
   - repo: https://github.com/DOS/Luat
-    rev: v0.6.0
+    rev: main  # Pin to a commit SHA or release tag >= v0.7.0 containing .pre-commit-hooks.yaml
     hooks:
       - id: dos-law-audit-citations-strict
         args: ["--as-of", "2026-12-16"]
@@ -78,7 +80,7 @@ repos:
 You can pass extra options via `args:` in `.pre-commit-config.yaml` or run the script directly with Node 22+:
 
 ```bash
-node scripts/precommit-audit-citations.mjs [--live | --offline] [--strict] [--as-of YYYY-MM-DD] [--base-url URL] [--json] [--] <file>...
+node scripts/precommit-audit-citations.mjs [--live | --offline] [--strict] [--as-of YYYY-MM-DD] [--base-url URL] [--api-key-env VAR] [--json] [--] <file>...
 ```
 
 | Flag | Description |

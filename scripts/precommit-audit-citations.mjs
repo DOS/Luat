@@ -51,8 +51,8 @@ const SEGMENT_DEPTH = {
 const URI_YEAR_RE = /^(19\d{2}|20\d{2}|21\d{2})$/;
 const URI_SLUG_RE = /^[a-z0-9](?:[a-z0-9-]{0,62}[a-z0-9])?$/;
 const URI_SEGMENT_RE = /^(part|ch|sec|art|cl|pt|app)-([a-z0-9]+(?:-[a-z0-9]+)*)$/;
-const URI_CANDIDATE_RE =
-  /vn\/[a-z0-9_-]+\/[0-9]{4}\/[a-z0-9][a-z0-9-]*(?:\/[a-z0-9_-]+)*(?:#[A-Za-z0-9_-]+)?/g;
+const ENV_VAR_NAME_RE = /^[A-Za-z_][A-Za-z0-9_]*$/;
+const URI_CANDIDATE_RE = /\bvn\/[^\s"'`<>()[\]{},;!?]*\/[^\s"'`<>()[\]{},;!?]*/gi;
 
 export const HELP_TEXT = `dos-law-audit-citations — Pre-commit hook auditing Vietnamese legal citations & Canonical URIs
 
@@ -206,8 +206,10 @@ export function parsePrecommitArgs(argv, env = process.env) {
       }
       if (flagName === "--api-key-env") {
         apiKeyEnv = readValue().trim();
-        if (!apiKeyEnv) {
-          throw new Error("Option --api-key-env requires a non-empty environment variable name.");
+        if (!ENV_VAR_NAME_RE.test(apiKeyEnv)) {
+          throw new Error(
+            `Invalid --api-key-env "${apiKeyEnv}": expected an environment variable name matching [A-Za-z_][A-Za-z0-9_]*.`
+          );
         }
         continue;
       }
@@ -248,7 +250,9 @@ export function parsePrecommitArgs(argv, env = process.env) {
     );
   }
 
-  const apiKey = (env[apiKeyEnv] ?? "").trim();
+  const rawEnvKey =
+    Object.hasOwn(env, apiKeyEnv) && typeof env[apiKeyEnv] === "string" ? env[apiKeyEnv] : "";
+  const apiKey = rawEnvKey.trim();
   if (strict && !apiKey) {
     throw new Error(
       `Strict mode (--strict) requires ${apiKeyEnv} for live citation verification; failing closed.`
@@ -526,9 +530,11 @@ export function findMalformedCanonicalUris(text) {
   let match;
   while ((match = URI_CANDIDATE_RE.exec(text)) !== null) {
     const start = match.index;
-    const raw = match[0];
-    const end = start + raw.length;
-    if (isUriBoundaryChar(text[start - 1]) || isUriBoundaryChar(text[end])) {
+    let raw = match[0];
+    while (raw.endsWith(":") || (raw.endsWith(".") && !raw.endsWith(".."))) {
+      raw = raw.slice(0, -1);
+    }
+    if (!raw || isUriBoundaryChar(text[start - 1])) {
       continue;
     }
     const errReason = validateCanonicalUriSyntax(raw);
@@ -612,17 +618,32 @@ export function isCitationFailure(item, strict) {
   ) {
     return true;
   }
-  if (strict) {
-    if (
-      item.status === "EXTRACTED" ||
-      item.verdict === "contradicted" ||
-      item.verdict === "not_found" ||
-      item.verdict === "expired"
-    ) {
-      return true;
-    }
+  if (!strict) {
+    return false;
   }
-  return false;
+  if (item.status !== "VALID" && item.status !== "AMENDED") {
+    return true;
+  }
+  if (
+    item.verdict === "contradicted" ||
+    item.verdict === "not_found" ||
+    item.verdict === "expired"
+  ) {
+    return true;
+  }
+  if (item.kind === "canonical_uri") {
+    return (
+      item.effectivenessStatus !== "effective" &&
+      item.effectivenessStatus !== "amended"
+    );
+  }
+  if (item.kind === "doc_citation") {
+    return (
+      item.verdict !== "supported" &&
+      item.verdict !== "partially_supported"
+    );
+  }
+  return true;
 }
 
 function formatItemSummary(relPath, item) {
@@ -652,6 +673,9 @@ export async function runPrecommitAudit(options = {}) {
   const secretList = [
     env.DOS_API_KEY,
     env.DOS_LEGAL_WEBHOOK_SECRET,
+    ...Object.values(env).filter(
+      (v) => typeof v === "string" && (v.includes("dos_sk_") || v.includes("whsec_"))
+    ),
   ].filter((v) => typeof v === "string" && v.trim().length > 0);
 
   let parsed;
@@ -717,9 +741,13 @@ export async function runPrecommitAudit(options = {}) {
   } else {
     childEnv[parsed.apiKeyEnv] = parsed.apiKey;
   }
+  let isolatedNpxDir = null;
   if (invocation.source === "npx") {
     childEnv.NPM_CONFIG_UPDATE_NOTIFIER = "false";
     childEnv.NPM_CONFIG_LOGLEVEL = "error";
+    childEnv.NPM_CONFIG_IGNORE_SCRIPTS = "true";
+    // Isolate fallback npx cwd from untrusted consumer .npmrc and local node_modules.
+    isolatedNpxDir = mkdtempSync(join(tmpdir(), "dos-precommit-npx-"));
   }
 
   const fileReports = [];
@@ -727,77 +755,83 @@ export async function runPrecommitAudit(options = {}) {
   const warnings = [];
   let totalCitations = 0;
 
-  for (const file of resolved.files) {
-    const cliArgs = [...invocation.baseArgs, "audit-citations", file.absPath, "--json"];
-    if (parsed.mode === "offline") {
-      cliArgs.push("--offline");
-    } else {
-      cliArgs.push("--base-url", parsed.baseUrl, "--api-key-env", parsed.apiKeyEnv);
-    }
-    if (parsed.asOfDate) {
-      cliArgs.push("--as-of", parsed.asOfDate);
-    }
-
-    let rawStdout;
-    try {
-      rawStdout = executeCliCaptured({
-        command: invocation.command,
-        args: cliArgs,
-        cwd: resolved.repoRoot,
-        env: childEnv,
-        execFileSyncImpl: execCli,
-        useTempStdoutFile,
-      });
-    } catch (err) {
-      const errStderr =
-        err && typeof err === "object" && "stderr" in err && err.stderr
-          ? String(err.stderr)
-          : "";
-      const errMsg = err instanceof Error ? err.message : String(err);
-      const safeErr = sanitizeSingleLineError(errStderr.trim() || errMsg, secretList);
-      const msg = `Failed to audit "${file.relPath}": ${safeErr}`;
-      logErr(msg);
-      return { exitCode: 1, filesAudited: fileReports.length, total: totalCitations, issues: failures.length, error: msg };
-    }
-
-    let report;
-    try {
-      report = JSON.parse(String(rawStdout).trim());
-    } catch (err) {
-      const msg = `Invalid JSON output from dos-law-check for "${file.relPath}": ${
-        err instanceof Error ? err.message : String(err)
-      }`;
-      logErr(msg);
-      return { exitCode: 1, filesAudited: fileReports.length, total: totalCitations, issues: failures.length, error: msg };
-    }
-
-    const textContent = readFileSync(file.absPath, "utf8");
-    const malformedUris = findMalformedCanonicalUris(textContent);
-    const cliCitations = Array.isArray(report.citations) ? report.citations : [];
-    const combinedCitations = [...cliCitations, ...malformedUris];
-    totalCitations += combinedCitations.length;
-
-    if (parsed.strict && report.mode === "offline") {
-      const msg = `Strict mode (--strict) rejected offline audit result for "${file.relPath}".`;
-      logErr(msg);
-      return { exitCode: 1, filesAudited: fileReports.length, total: totalCitations, issues: failures.length + 1, error: msg };
-    }
-
-    fileReports.push({
-      file: file.relPath,
-      mode: report.mode ?? parsed.mode,
-      citations: combinedCitations,
-    });
-
-    for (const item of combinedCitations) {
-      if (isCitationFailure(item, parsed.strict)) {
-        failures.push(formatItemSummary(file.relPath, item));
-      } else if (
-        item.status === "AMENDED" ||
-        (Array.isArray(item.warnings) && item.warnings.length > 0)
-      ) {
-        warnings.push(formatItemSummary(file.relPath, item));
+  try {
+    for (const file of resolved.files) {
+      const cliArgs = [...invocation.baseArgs, "audit-citations", file.absPath, "--json"];
+      if (parsed.mode === "offline") {
+        cliArgs.push("--offline");
+      } else {
+        cliArgs.push("--base-url", parsed.baseUrl, "--api-key-env", parsed.apiKeyEnv);
       }
+      if (parsed.asOfDate) {
+        cliArgs.push("--as-of", parsed.asOfDate);
+      }
+
+      let rawStdout;
+      try {
+        rawStdout = executeCliCaptured({
+          command: invocation.command,
+          args: cliArgs,
+          cwd: isolatedNpxDir ?? resolved.repoRoot,
+          env: childEnv,
+          execFileSyncImpl: execCli,
+          useTempStdoutFile,
+        });
+      } catch (err) {
+        const errStderr =
+          err && typeof err === "object" && "stderr" in err && err.stderr
+            ? String(err.stderr)
+            : "";
+        const errMsg = err instanceof Error ? err.message : String(err);
+        const safeErr = sanitizeSingleLineError(errStderr.trim() || errMsg, secretList);
+        const msg = `Failed to audit "${file.relPath}": ${safeErr}`;
+        logErr(msg);
+        return { exitCode: 1, filesAudited: fileReports.length, total: totalCitations, issues: failures.length, error: msg };
+      }
+
+      let report;
+      try {
+        report = JSON.parse(String(rawStdout).trim());
+      } catch (err) {
+        const msg = `Invalid JSON output from dos-law-check for "${file.relPath}": ${
+          err instanceof Error ? err.message : String(err)
+        }`;
+        logErr(msg);
+        return { exitCode: 1, filesAudited: fileReports.length, total: totalCitations, issues: failures.length, error: msg };
+      }
+
+      if (parsed.mode === "live" && report.mode !== "live") {
+        const msg = `Live mode rejected non-live audit result (${String(report.mode ?? "unknown")}) for "${file.relPath}".`;
+        logErr(msg);
+        return { exitCode: 1, filesAudited: fileReports.length, total: totalCitations, issues: failures.length + 1, error: msg };
+      }
+
+      const textContent = readFileSync(file.absPath, "utf8");
+      const malformedUris = findMalformedCanonicalUris(textContent);
+      const cliCitations = Array.isArray(report.citations) ? report.citations : [];
+      const combinedCitations = [...cliCitations, ...malformedUris];
+      totalCitations += combinedCitations.length;
+
+      fileReports.push({
+        file: file.relPath,
+        mode: report.mode ?? parsed.mode,
+        citations: combinedCitations,
+      });
+
+      for (const item of combinedCitations) {
+        if (isCitationFailure(item, parsed.strict)) {
+          failures.push(formatItemSummary(file.relPath, item));
+        } else if (
+          item.status === "AMENDED" ||
+          (Array.isArray(item.warnings) && item.warnings.length > 0)
+        ) {
+          warnings.push(formatItemSummary(file.relPath, item));
+        }
+      }
+    }
+  } finally {
+    if (isolatedNpxDir) {
+      rmSync(isolatedNpxDir, { recursive: true, force: true });
     }
   }
 

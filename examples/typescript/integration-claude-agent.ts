@@ -43,6 +43,16 @@ export const EXECUTION_TOOL_NAMES: readonly LawToolName[] = [
   "get_article",
 ];
 
+const ALL_DOS_LAW_TOOL_NAMES: readonly LawToolName[] = [
+  ...KNOWLEDGE_READ_ONLY_TOOL_NAMES,
+  "check_obligations",
+  "subscribe_changes",
+];
+const ALL_DOS_LAW_TOOL_SET: ReadonlySet<string> = new Set(ALL_DOS_LAW_TOOL_NAMES);
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const STALE_EXECUTION_WARNING_RE =
+  /\b(?:stale|unverified|silver|missing|expired|repealed|replaced|outdated|escalate)\b/i;
+
 export const CLAUDE_AGENT_KNOWLEDGE_PROMPT = [
   "Bạn là trợ lý tra cứu pháp luật Việt Nam (Knowledge Mode) kết nối nền tảng DOS/Luat (api.dos.ai).",
   "1. Luôn gọi search_laws với as_of_date (YYYY-MM-DD), kiểm tra hiệu lực bằng check_effectiveness và xác minh trích dẫn bằng verify_citation.",
@@ -87,6 +97,7 @@ export interface ClaudeAgentToolboxOptions {
   mode?: ClaudeAgentSafetyMode;
   includePaid?: boolean;
   readOnlyOnly?: boolean;
+  allowSubscribeChanges?: boolean;
   names?: readonly LawToolName[];
 }
 
@@ -142,6 +153,7 @@ export interface ClaudeAgentLawToolbox {
   toolNames: LawToolName[];
   executeTool: (name: string, args: Record<string, unknown>) => Promise<unknown>;
   ledger: VerifiedCitationRecord[];
+  executionLedger: CheckObligationsResponse[];
   hooks: ClaudeAgentHooksConfig;
 }
 
@@ -169,6 +181,8 @@ export interface AnthropicMessagesLoopResult {
   rounds: number;
   toolCalls: string[];
   verifiedCitations: VerifiedCitationRecord[];
+  approvedObligationCount: number;
+  abstained: boolean;
 }
 
 export class CitationGuardError extends Error {
@@ -223,8 +237,12 @@ function isPlainRecord(value: unknown): value is Record<string, unknown> {
 }
 
 function normalizeToolBaseName(toolName: string): string {
-  const mcpMatch = /^mcp__.+?__(.+)$/.exec(toolName);
+  const mcpMatch = /^mcp__.+__(.+)$/.exec(toolName);
   return mcpMatch?.[1] ?? toolName;
+}
+
+function escapeRegExpLiteral(value: string): string {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }
 
 function extractCitedArticle(nodeUri: string | undefined): string | undefined {
@@ -247,6 +265,19 @@ function unwrapHookToolPayload(raw: unknown): Record<string, unknown> {
   if (!isPlainRecord(raw)) {
     throw new CitationGuardError("Tool response payload must be a JSON object.", {
       code: "MALFORMED_TOOL_RESPONSE",
+      verdict: null,
+    });
+  }
+  if (raw["isError"] === true) {
+    const content = raw["content"];
+    const errText =
+      Array.isArray(content) &&
+      isPlainRecord(content[0]) &&
+      typeof content[0]["text"] === "string"
+        ? content[0]["text"]
+        : "MCP tool execution returned isError=true.";
+    throw new CitationGuardError(`Fail-closed guard: tool returned error (${errText}).`, {
+      code: "TOOL_EXECUTION_ERROR",
       verdict: null,
     });
   }
@@ -278,6 +309,9 @@ export function createClaudeAgentMcpConfig(
 ): ClaudeAgentMcpConfigResult {
   const mode: ClaudeAgentSafetyMode = options.mode ?? "knowledge";
   const serverName = options.serverName?.trim() || "dos-law";
+  if (serverName.includes("__")) {
+    throw new Error(`Invalid MCP serverName "${serverName}": cannot contain '__'.`);
+  }
   const endpoint = (options.endpoint?.trim() || DEFAULT_DOS_LAW_MCP_URL).replace(/\/+$/, "");
   if (!isAllowedEndpointUrl(endpoint)) {
     throw new Error(
@@ -295,11 +329,6 @@ export function createClaudeAgentMcpConfig(
         ? [...KNOWLEDGE_READ_ONLY_TOOL_NAMES, "check_obligations", "subscribe_changes"]
         : [...EXECUTION_TOOL_NAMES];
 
-  const allToolNames: LawToolName[] = [
-    ...KNOWLEDGE_READ_ONLY_TOOL_NAMES,
-    "check_obligations",
-    "subscribe_changes",
-  ];
   const allowedSet = new Set<LawToolName>(allowedNames);
 
   return {
@@ -316,7 +345,7 @@ export function createClaudeAgentMcpConfig(
       },
     },
     allowedTools: allowedNames.map((name) => `mcp__${serverName}__${name}`),
-    disallowedTools: allToolNames
+    disallowedTools: ALL_DOS_LAW_TOOL_NAMES
       .filter((name) => !allowedSet.has(name))
       .map((name) => `mcp__${serverName}__${name}`),
   };
@@ -324,7 +353,7 @@ export function createClaudeAgentMcpConfig(
 
 /**
  * Strict fail-closed validator for `verify_citation` results.
- * Rejects unverified, contradicted, expired, missing, or ineffective citations.
+ * Rejects unverified, contradicted, expired, missing, ineffective, or ungrounded responses.
  */
 export function validateCitationVerdict(
   payload: unknown,
@@ -337,6 +366,9 @@ export function validateCitationVerdict(
   const unpacked = unwrapHookToolPayload(payload);
   const verdict = typeof unpacked["verdict"] === "string" ? unpacked["verdict"] : null;
   const citationExists = unpacked["citation_exists"] === true;
+  const hasEffectiveOnDate =
+    "effective_on_date" in unpacked &&
+    (typeof unpacked["effective_on_date"] === "boolean" || unpacked["effective_on_date"] === null);
   const effectiveOnDate =
     typeof unpacked["effective_on_date"] === "boolean" ? unpacked["effective_on_date"] : null;
 
@@ -356,6 +388,12 @@ export function validateCitationVerdict(
       { code: "CITATION_NOT_FOUND", verdict, citedDocNumber: options.citedDocNumber }
     );
   }
+  if (!hasEffectiveOnDate) {
+    throw new CitationGuardError(
+      `Fail-closed citation guard: verify_citation response missing effective_on_date for ${options.citedDocNumber ?? "citation"}.`,
+      { code: "MALFORMED_TOOL_RESPONSE", verdict, citedDocNumber: options.citedDocNumber }
+    );
+  }
   if (effectiveOnDate === false || (options.requireEffectiveOnDate && effectiveOnDate !== true)) {
     throw new CitationGuardError(
       `Fail-closed citation guard: citation is not effective on target date for ${options.citedDocNumber ?? "citation"}.`,
@@ -363,16 +401,26 @@ export function validateCitationVerdict(
     );
   }
 
-  const evidencePack = isPlainRecord(unpacked["evidence_pack"])
-    ? (unpacked["evidence_pack"] as unknown as EvidencePack)
-    : undefined;
-  if (evidencePack?.confidence === "insufficient_evidence") {
+  if (!isPlainRecord(unpacked["evidence_pack"])) {
+    throw new CitationGuardError(
+      `Fail-closed citation guard: verify_citation response missing evidence_pack for ${options.citedDocNumber ?? "citation"}.`,
+      { code: "INSUFFICIENT_EVIDENCE", verdict, citedDocNumber: options.citedDocNumber }
+    );
+  }
+  const evidencePack = unpacked["evidence_pack"] as unknown as EvidencePack;
+  if (evidencePack.confidence === "insufficient_evidence") {
     throw new CitationGuardError(
       `Fail-closed citation guard: verify_citation returned insufficient_evidence for ${options.citedDocNumber ?? "citation"}.`,
       { code: "INSUFFICIENT_EVIDENCE", verdict, citedDocNumber: options.citedDocNumber }
     );
   }
-  const topStatus = evidencePack?.evidence?.[0]?.effectiveness_at_date;
+  if (!Array.isArray(evidencePack.evidence) || evidencePack.evidence.length === 0) {
+    throw new CitationGuardError(
+      `Fail-closed citation guard: verify_citation evidence_pack has no grounded evidence items for ${options.citedDocNumber ?? "citation"}.`,
+      { code: "INSUFFICIENT_EVIDENCE", verdict, citedDocNumber: options.citedDocNumber }
+    );
+  }
+  const topStatus = evidencePack.evidence[0]?.effectiveness_at_date;
   if (topStatus === "expired" || topStatus === "not_yet_effective") {
     throw new CitationGuardError(
       `Fail-closed citation guard: underlying evidence has effectiveness_at_date="${topStatus}".`,
@@ -386,10 +434,20 @@ export function validateCitationVerdict(
 /**
  * Strict fail-closed validator for Execution Mode (`check_obligations`).
  * Requires at least one deterministic rule with `status === "human_approved"`
- * backed by immutable Gold `source_version_ids`.
+ * backed by valid immutable Gold UUID `source_version_ids` and no stale-dependency warnings.
  */
 export function validateExecutionObligations(payload: unknown): CheckObligationsResponse {
   const unpacked = unwrapHookToolPayload(payload);
+  const warnings = unpacked["warnings"];
+  if (Array.isArray(warnings)) {
+    for (const warning of warnings) {
+      if (typeof warning === "string" && STALE_EXECUTION_WARNING_RE.test(warning)) {
+        throw new ExecutionGateError(
+          `Execution gate blocked: stale/unverified dependency warning ("${warning}"); escalate to human review.`
+        );
+      }
+    }
+  }
   const obligations = unpacked["obligations"];
   if (!Array.isArray(obligations) || obligations.length === 0) {
     throw new ExecutionGateError(
@@ -406,9 +464,13 @@ export function validateExecutionObligations(payload: unknown): CheckObligations
       );
     }
     const versionIds = item["source_version_ids"];
-    if (!Array.isArray(versionIds) || versionIds.length === 0) {
+    if (
+      !Array.isArray(versionIds) ||
+      versionIds.length === 0 ||
+      !versionIds.every((id) => typeof id === "string" && UUID_RE.test(id.trim()))
+    ) {
       throw new ExecutionGateError(
-        `Execution gate blocked: obligation ${String(item["rule_code"] ?? "unknown")} lacks Gold source_version_ids.`
+        `Execution gate blocked: obligation ${String(item["rule_code"] ?? "unknown")} lacks valid Gold UUID source_version_ids.`
       );
     }
   }
@@ -417,19 +479,29 @@ export function validateExecutionObligations(payload: unknown): CheckObligations
 
 /**
  * Creates a Claude Agent SDK `PreToolUse` hook enforcing the `knowledge` vs `execution` boundary
+ * strictly on DOS Law tools without auto-approving unrelated SDK tools (`Bash`, `Edit`, etc.),
  * and stripping `tenant_org_id` from `subscribe_changes` arguments.
  */
 export function createModePreToolUseHook(
   mode: ClaudeAgentSafetyMode,
-  options: { allowSubscribeChanges?: boolean } = {}
+  options: { allowSubscribeChanges?: boolean; serverName?: string } = {}
 ): ClaudeAgentHookCallback {
   const paidTools = new Set(["check_obligations", "subscribe_changes"]);
+  const expectedPrefix = options.serverName ? `mcp__${options.serverName}__` : null;
 
   return async (input) => {
     if (input.hook_event_name !== "PreToolUse") {
       return {};
     }
+    if (expectedPrefix && input.tool_name.startsWith("mcp__") && !input.tool_name.startsWith(expectedPrefix)) {
+      return {};
+    }
     const baseName = normalizeToolBaseName(input.tool_name);
+    if (!ALL_DOS_LAW_TOOL_SET.has(baseName)) {
+      // Never emit permissionDecision:"allow" for unrelated tools (Bash, Edit, WebFetch, etc.).
+      return {};
+    }
+
     if (mode === "knowledge" && paidTools.has(baseName)) {
       return {
         decision: "block",
@@ -460,19 +532,13 @@ export function createModePreToolUseHook(
         return {
           hookSpecificOutput: {
             hookEventName: "PreToolUse",
-            permissionDecision: "allow",
             updatedInput: sanitized,
           },
         };
       }
     }
 
-    return {
-      hookSpecificOutput: {
-        hookEventName: "PreToolUse",
-        permissionDecision: "allow",
-      },
-    };
+    return {};
   };
 }
 
@@ -487,6 +553,7 @@ export function createVerifyCitationPostHook(
     allowPartial?: boolean;
     requireEffectiveOnDate?: boolean;
     ledger?: VerifiedCitationRecord[];
+    executionLedger?: CheckObligationsResponse[];
   } = {}
 ): ClaudeAgentHookCallback {
   const mode = options.mode ?? "knowledge";
@@ -503,17 +570,29 @@ export function createVerifyCitationPostHook(
       if (rawPayload === undefined || rawPayload === null) {
         return {};
       }
-      const unpacked = unwrapHookToolPayload(rawPayload);
-      if (unpacked["confidence"] === "insufficient_evidence") {
+      try {
+        const unpacked = unwrapHookToolPayload(rawPayload);
+        if (unpacked["confidence"] === "insufficient_evidence") {
+          return {
+            hookSpecificOutput: {
+              hookEventName: "PostToolUse",
+              additionalContext:
+                "KNOWLEDGE SAFETY GUARD: search_laws returned confidence='insufficient_evidence'. Abstain clearly and do not fabricate legal citations.",
+            },
+          };
+        }
+        return {};
+      } catch (err) {
+        if (failMode === "throw") {
+          throw err;
+        }
+        const msg = err instanceof Error ? err.message : String(err);
         return {
-          hookSpecificOutput: {
-            hookEventName: "PostToolUse",
-            additionalContext:
-              "KNOWLEDGE SAFETY GUARD: search_laws returned confidence='insufficient_evidence'. Abstain clearly and do not fabricate legal citations.",
-          },
+          decision: "block",
+          reason: msg,
+          hookSpecificOutput: { hookEventName: "PostToolUse", additionalContext: msg },
         };
       }
-      return {};
     }
 
     if (baseName === "check_obligations") {
@@ -530,6 +609,9 @@ export function createVerifyCitationPostHook(
       }
       try {
         const checked = validateExecutionObligations(rawPayload);
+        if (options.executionLedger) {
+          options.executionLedger.push(checked);
+        }
         return {
           hookSpecificOutput: {
             hookEventName: "PostToolUse",
@@ -567,7 +649,7 @@ export function createVerifyCitationPostHook(
       const verified = validateCitationVerdict(rawPayload, {
         citedDocNumber,
         allowPartial: options.allowPartial,
-        requireEffectiveOnDate: options.requireEffectiveOnDate,
+        requireEffectiveOnDate: options.requireEffectiveOnDate ?? asOfDate !== undefined,
       });
       const resolvedNodeUri = verified.evidence_pack?.evidence?.[0]?.node_uri;
       if (options.ledger) {
@@ -607,9 +689,11 @@ export function createVerifyCitationPostHook(
 
 /**
  * Ensures at least one `verify_citation` call passed the PostToolUse guard before emitting an answer.
+ * Pass `{ consume: true }` in multi-turn loops so prior-turn verifications cannot satisfy later turns.
  */
 export function assertTurnHasVerifiedCitations(
-  ledger: readonly VerifiedCitationRecord[]
+  ledger: VerifiedCitationRecord[],
+  options: { consume?: boolean } = {}
 ): void {
   if (ledger.length === 0) {
     throw new CitationGuardError(
@@ -617,31 +701,60 @@ export function assertTurnHasVerifiedCitations(
       { code: "NO_VERIFIED_CITATIONS", verdict: null }
     );
   }
+  if (options.consume) {
+    ledger.length = 0;
+  }
+}
+
+/**
+ * Ensures at least one `check_obligations` call passed the Execution Mode PostToolUse guard
+ * (`human_approved` + valid Gold `source_version_ids` + no stale warnings) before releasing advice.
+ */
+export function assertTurnHasApprovedObligations(
+  executionLedger: CheckObligationsResponse[],
+  options: { consume?: boolean } = {}
+): void {
+  if (executionLedger.length === 0) {
+    throw new ExecutionGateError(
+      "Execution gate blocked: answer cannot be released without validated human_approved obligations from check_obligations."
+    );
+  }
+  if (options.consume) {
+    executionLedger.length = 0;
+  }
 }
 
 export function createClaudeAgentHooks(options: {
   mode?: ClaudeAgentSafetyMode;
+  serverName?: string;
   failMode?: "throw" | "block";
   allowPartial?: boolean;
   requireEffectiveOnDate?: boolean;
   allowSubscribeChanges?: boolean;
   ledger?: VerifiedCitationRecord[];
+  executionLedger?: CheckObligationsResponse[];
 } = {}): ClaudeAgentHooksConfig {
   const mode = options.mode ?? "knowledge";
+  const serverPrefix = options.serverName
+    ? `mcp__${escapeRegExpLiteral(options.serverName)}__`
+    : "mcp__.+__";
+  const allLawToolsPattern = ALL_DOS_LAW_TOOL_NAMES.join("|");
+
   return {
     PreToolUse: [
       {
-        matcher: ".*",
+        matcher: `(?:${serverPrefix})?(?:${allLawToolsPattern})`,
         hooks: [
           createModePreToolUseHook(mode, {
             allowSubscribeChanges: options.allowSubscribeChanges,
+            ...(options.serverName !== undefined ? { serverName: options.serverName } : {}),
           }),
         ],
       },
     ],
     PostToolUse: [
       {
-        matcher: "(?:mcp__.+?__)?(?:search_laws|verify_citation|check_obligations)",
+        matcher: `(?:${serverPrefix})?(?:search_laws|verify_citation|check_obligations)`,
         hooks: [
           createVerifyCitationPostHook({
             mode,
@@ -649,6 +762,7 @@ export function createClaudeAgentHooks(options: {
             allowPartial: options.allowPartial,
             requireEffectiveOnDate: options.requireEffectiveOnDate,
             ledger: options.ledger,
+            executionLedger: options.executionLedger,
           }),
         ],
       },
@@ -707,6 +821,7 @@ export function createClaudeSdkQueryOptions(options: {
   allowPartial?: boolean;
   allowSubscribeChanges?: boolean;
   ledger?: VerifiedCitationRecord[];
+  executionLedger?: CheckObligationsResponse[];
 } = {}): ClaudeSdkQueryOptions {
   const mode: ClaudeAgentSafetyMode = options.mode ?? "knowledge";
   const mcp = createClaudeAgentMcpConfig({
@@ -720,12 +835,14 @@ export function createClaudeSdkQueryOptions(options: {
   });
   const hooks = createClaudeAgentHooks({
     mode,
+    serverName: mcp.serverName,
     failMode: options.failMode ?? "block",
     ...(options.allowPartial !== undefined ? { allowPartial: options.allowPartial } : {}),
     ...(options.allowSubscribeChanges !== undefined
       ? { allowSubscribeChanges: options.allowSubscribeChanges }
       : {}),
     ...(options.ledger !== undefined ? { ledger: options.ledger } : {}),
+    ...(options.executionLedger !== undefined ? { executionLedger: options.executionLedger } : {}),
   });
 
   return {
@@ -742,6 +859,7 @@ export function createClaudeSdkQueryOptions(options: {
 /**
  * Builds Anthropic tool schemas (`toAnthropicTools`), a policy-scoped `createLawToolExecutor`,
  * and Claude Agent SDK `PreToolUse` / `PostToolUse` hooks with zero extra runtime dependencies.
+ * `subscribe_changes` is disabled by default unless `allowSubscribeChanges: true` in `execution` mode.
  */
 export function buildClaudeAgentLawToolbox(
   client: DosLawClient,
@@ -751,21 +869,32 @@ export function buildClaudeAgentLawToolbox(
   if (mode === "knowledge" && options.includePaid === true) {
     throw new Error("Knowledge mode cannot enable paid execution tools; use mode: 'execution'.");
   }
+  if (mode === "knowledge" && options.allowSubscribeChanges === true) {
+    throw new Error("Knowledge mode cannot enable subscribe_changes; use mode: 'execution'.");
+  }
+
+  const allowSubscribeChanges = mode === "execution" && options.allowSubscribeChanges === true;
+  const effectiveReadOnlyOnly = allowSubscribeChanges ? (options.readOnlyOnly ?? false) : true;
+  const filteredNames = options.names
+    ? options.names.filter((n) => allowSubscribeChanges || n !== "subscribe_changes")
+    : undefined;
 
   const filterOptions: LawToolFilterOptions = {
     includePaid: mode === "execution" ? (options.includePaid ?? true) : false,
-    readOnlyOnly: options.readOnlyOnly ?? (mode === "knowledge"),
-    ...(options.names ? { names: options.names } : {}),
+    readOnlyOnly: effectiveReadOnlyOnly,
+    ...(filteredNames ? { names: filteredNames } : {}),
   };
 
   const tools = toAnthropicTools(filterOptions);
   const executeTool = createLawToolExecutor(client, filterOptions);
   const ledger: VerifiedCitationRecord[] = [];
+  const executionLedger: CheckObligationsResponse[] = [];
   const hooks = createClaudeAgentHooks({
     mode,
     failMode: "throw",
-    allowSubscribeChanges: !filterOptions.readOnlyOnly,
+    allowSubscribeChanges,
     ledger,
+    executionLedger,
   });
 
   return {
@@ -774,31 +903,44 @@ export function buildClaudeAgentLawToolbox(
     toolNames: tools.map((t) => t.name),
     executeTool,
     ledger,
+    executionLedger,
     hooks,
   };
 }
 
 /**
  * Runs an Anthropic Messages API tool-calling loop with `toAnthropicTools`, `createLawToolExecutor`,
- * `PreToolUse` safety mode enforcement, and strict fail-closed `PostToolUse` `verify_citation` guarding.
+ * `PreToolUse` safety mode enforcement, and strict fail-closed `PostToolUse` `verify_citation` /
+ * `check_obligations` guarding.
  */
 export async function runAnthropicMessagesLoopWithHooks(options: {
   dosClient: DosLawClient;
   anthropicApiKey: string;
   prompt: string;
   mode?: ClaudeAgentSafetyMode;
+  allowSubscribeChanges?: boolean;
   model?: string;
   maxRounds?: number;
   maxTokens?: number;
   anthropicBaseUrl?: string;
   anthropicVersion?: string;
   requireVerifiedCitation?: boolean;
+  requireApprovedObligations?: boolean;
   fetchImpl?: typeof globalThis.fetch;
 }): Promise<AnthropicMessagesLoopResult> {
   const mode = options.mode ?? "knowledge";
-  const toolbox = buildClaudeAgentLawToolbox(options.dosClient, { mode });
-  const fetchImpl = options.fetchImpl ?? globalThis.fetch;
   const baseUrl = (options.anthropicBaseUrl ?? DEFAULT_ANTHROPIC_BASE_URL).replace(/\/+$/, "");
+  if (!isAllowedEndpointUrl(baseUrl)) {
+    throw new Error(
+      `Invalid anthropicBaseUrl "${baseUrl}": must use https:// or local loopback without embedded credentials.`
+    );
+  }
+
+  const toolbox = buildClaudeAgentLawToolbox(options.dosClient, {
+    mode,
+    allowSubscribeChanges: options.allowSubscribeChanges,
+  });
+  const fetchImpl = options.fetchImpl ?? globalThis.fetch;
   const anthropicVersion = options.anthropicVersion ?? DEFAULT_ANTHROPIC_VERSION;
   const maxRounds = options.maxRounds ?? 6;
   const model = options.model ?? DEFAULT_ANTHROPIC_MODEL;
@@ -808,6 +950,7 @@ export async function runAnthropicMessagesLoopWithHooks(options: {
     { role: "user", content: options.prompt },
   ];
   const toolCalls: string[] = [];
+  let abstainRequired = false;
 
   for (let round = 1; round <= maxRounds; round++) {
     const response = await fetchImpl(`${baseUrl}/v1/messages`, {
@@ -845,19 +988,46 @@ export async function runAnthropicMessagesLoopWithHooks(options: {
     const toolUses = blocks.filter((b) => b?.type === "tool_use" && typeof b.name === "string");
 
     if (toolUses.length === 0) {
-      if (mode === "knowledge" && (options.requireVerifiedCitation ?? true)) {
-        assertTurnHasVerifiedCitations(toolbox.ledger);
-      }
       const answer = blocks
         .filter((b) => b?.type === "text" && typeof b.text === "string")
         .map((b) => b.text!)
         .join("\n")
         .trim();
+
+      if (mode === "knowledge") {
+        if (abstainRequired && toolbox.ledger.length === 0) {
+          if (/\b\d+\/\d{4}\/[A-ZĐ]/i.test(answer) || /\bvn\/[a-z]+\/\d{4}\//i.test(answer)) {
+            throw new CitationGuardError(
+              "Fail-closed citation guard: answer cited legal provisions despite insufficient_evidence abstention.",
+              { code: "ABSTAIN_VIOLATED", verdict: null }
+            );
+          }
+          return {
+            answer,
+            rounds: round,
+            toolCalls,
+            verifiedCitations: [],
+            approvedObligationCount: 0,
+            abstained: true,
+          };
+        }
+        if (options.requireVerifiedCitation ?? true) {
+          assertTurnHasVerifiedCitations(toolbox.ledger);
+        }
+      } else if (options.requireApprovedObligations ?? true) {
+        assertTurnHasApprovedObligations(toolbox.executionLedger);
+      }
+
       return {
         answer,
         rounds: round,
         toolCalls,
         verifiedCitations: [...toolbox.ledger],
+        approvedObligationCount: toolbox.executionLedger.reduce(
+          (sum, item) => sum + item.obligations.length,
+          0
+        ),
+        abstained: false,
       };
     }
 
@@ -915,7 +1085,7 @@ export async function runAnthropicMessagesLoopWithHooks(options: {
       }
 
       // PostToolUse throws CitationGuardError / ExecutionGateError fail-closed on invalid verdicts.
-      await runHooksForEvent(
+      const postOut = await runHooksForEvent(
         toolbox.hooks.PostToolUse,
         {
           hook_event_name: "PostToolUse",
@@ -926,10 +1096,39 @@ export async function runAnthropicMessagesLoopWithHooks(options: {
         toolId
       );
 
+      if (postOut?.decision === "block") {
+        toolResults.push({
+          type: "tool_result",
+          tool_use_id: toolId,
+          is_error: true,
+          content: JSON.stringify({
+            error: postOut.reason ?? "Blocked by PostToolUse guard",
+          }),
+        });
+        continue;
+      }
+
+      const additionalContext = postOut?.hookSpecificOutput?.additionalContext;
+      if (additionalContext && additionalContext.includes("insufficient_evidence")) {
+        abstainRequired = true;
+      } else if (
+        (normalizeToolBaseName(toolName) === "search_laws" &&
+          isPlainRecord(output) &&
+          output["confidence"] !== "insufficient_evidence") ||
+        normalizeToolBaseName(toolName) === "verify_citation"
+      ) {
+        abstainRequired = false;
+      }
+
       toolResults.push({
         type: "tool_result",
         tool_use_id: toolId,
-        content: JSON.stringify(output),
+        content: additionalContext
+          ? [
+              { type: "text", text: JSON.stringify(output) },
+              { type: "text", text: additionalContext },
+            ]
+          : JSON.stringify(output),
       });
     }
 
@@ -1013,12 +1212,13 @@ export async function runClaudeAgentLawWorkflow(
     effectivenessStatus = effResult.effectiveness_status ?? null;
 
     if (top.doc_number) {
+      const citedArticle = extractCitedArticle(top.node_uri);
       const verifyArgs = {
         claim_text:
           top.excerpt ||
           "Hóa đơn điện tử khởi tạo từ máy tính tiền kết nối chuyển dữ liệu điện tử với cơ quan thuế.",
         cited_doc_number: top.doc_number,
-        cited_article: extractCitedArticle(top.node_uri) ?? "Điều 11",
+        ...(citedArticle !== undefined ? { cited_article: citedArticle } : {}),
         as_of_date: asOfDate,
       };
       const verifyRes = (await toolbox.executeTool(
@@ -1054,6 +1254,7 @@ export async function runClaudeAgentLawWorkflow(
       tool_input: obArgs,
       tool_response: obRes,
     });
+    assertTurnHasApprovedObligations(execToolbox.executionLedger);
     executionObligationCount = obRes.obligations.length;
   }
 

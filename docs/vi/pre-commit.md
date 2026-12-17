@@ -26,12 +26,14 @@ Thêm vào tệp `.pre-commit-config.yaml` trong dự án của bạn:
 ```yaml
 repos:
   - repo: https://github.com/DOS/Luat
-    rev: v0.6.0
+    rev: main  # Ghim commit SHA hoặc release tag >= v0.7.0 đã có .pre-commit-hooks.yaml
     hooks:
       - id: dos-law-audit-citations
         # Tùy chọn: giới hạn thư mục tài liệu pháp lý / hợp đồng
         files: ^(docs|contracts)/.*\.(md|txt)$
 ```
+
+> **Lưu ý:** Ghim `rev:` tới commit SHA hoặc release tag đã chứa `.pre-commit-hooks.yaml` (ví dụ `main` hoặc bản phát hành sau `v0.6.0`).
 
 Cài đặt và chạy kiểm tra cục bộ:
 
@@ -50,7 +52,7 @@ DOS_API_KEY="dos_sk_..." pre-commit run dos-law-audit-citations --all-files
 ```yaml
 repos:
   - repo: https://github.com/DOS/Luat
-    rev: v0.6.0
+    rev: main  # Ghim commit SHA hoặc release tag >= v0.7.0 đã có .pre-commit-hooks.yaml
     hooks:
       - id: dos-law-audit-citations-strict
         args: ["--as-of", "2026-12-16"]
@@ -78,7 +80,7 @@ repos:
 Có thể truyền qua mục `args:` trong `.pre-commit-config.yaml` hoặc chạy trực tiếp với Node 22+:
 
 ```bash
-node scripts/precommit-audit-citations.mjs [--live | --offline] [--strict] [--as-of YYYY-MM-DD] [--base-url URL] [--json] [--] <file>...
+node scripts/precommit-audit-citations.mjs [--live | --offline] [--strict] [--as-of YYYY-MM-DD] [--base-url URL] [--api-key-env VAR] [--json] [--] <file>...
 ```
 
 | Cờ | Mô tả |

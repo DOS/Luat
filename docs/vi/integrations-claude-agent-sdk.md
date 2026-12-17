@@ -47,13 +47,14 @@ const sdkOptions = createClaudeSdkQueryOptions({
   ledger: verifiedLedger,
 });
 
+verifiedLedger.length = 0;
 for await (const message of query({
   prompt:
     "Ngày 31/12/2025, hóa đơn điện tử khởi tạo từ máy tính tiền theo Nghị định 123/2020/NĐ-CP áp dụng thế nào?",
   options: sdkOptions as Record<string, unknown>,
 })) {
   if ("result" in message) {
-    assertTurnHasVerifiedCitations(verifiedLedger);
+    assertTurnHasVerifiedCitations(verifiedLedger, { consume: true });
     console.log(message.result);
   }
 }
