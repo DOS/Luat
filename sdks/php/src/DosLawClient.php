@@ -1152,7 +1152,7 @@ final class DosLawClient
      * @param array<string, mixed> $headers
      * @return array<string, string>
      */
-    public static function assertNoHeaderControlChars(string $value, string $fieldName): void
+    public static function assertNoHeaderControlChars(#[\SensitiveParameter] string $value, string $fieldName): void
     {
         if (preg_match('/[\r\n\0]/', $value) === 1) {
             throw new \InvalidArgumentException(
@@ -1284,7 +1284,7 @@ final class DosLawClient
             throw new \InvalidArgumentException(sprintf('doslaw: %s requires a non-empty %s', $method, $key));
         }
 
-        return $val;
+        return trim($val);
     }
 
     private static function optionalTrimmedString(mixed $val): ?string

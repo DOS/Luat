@@ -135,6 +135,13 @@ final class DosLawMcpClient
             ],
         ], true);
 
+        $negotiatedVersion = $result['protocolVersion'] ?? null;
+        if (is_string($negotiatedVersion) && trim($negotiatedVersion) !== '') {
+            $cleanNegotiated = trim($negotiatedVersion);
+            DosLawClient::assertNoHeaderControlChars($cleanNegotiated, 'protocolVersion');
+            $this->protocolVersion = $cleanNegotiated;
+        }
+
         $this->notify('notifications/initialized');
 
         return $result;
@@ -467,8 +474,21 @@ final class DosLawMcpClient
         }
         $flush();
 
-        $selected = $matchedParsed ?? $lastParsed;
-        if ($selected === null) {
+        if ($expectedId !== null) {
+            if ($matchedParsed !== null) {
+                return $matchedParsed;
+            }
+            if ($lastParsed !== null && isset($lastParsed['error']) && is_array($lastParsed['error']) && ($lastParsed['id'] ?? null) === null) {
+                return $lastParsed;
+            }
+            throw new LawApiException(
+                sprintf('doslaw: MCP SSE stream ended without a matching JSON-RPC response for id %d', $expectedId),
+                200,
+                Constants::ERR_CODE_INTERNAL_ERROR,
+            );
+        }
+
+        if ($lastParsed === null) {
             throw new LawApiException(
                 'doslaw: MCP SSE stream ended without a JSON-RPC payload',
                 200,
@@ -476,7 +496,7 @@ final class DosLawMcpClient
             );
         }
 
-        return $selected;
+        return $lastParsed;
     }
 
     // =========================================================================
@@ -635,6 +655,19 @@ final class DosLawMcpClient
                 throw $this->buildJsonRpcException($parsed['error'], $status, $requestId, null, $parsed);
             }
 
+            if (($parsed['id'] ?? null) !== $id) {
+                throw new LawApiException(
+                    sprintf('doslaw: MCP JSON-RPC response id mismatch (expected %d)', $id),
+                    $status,
+                    Constants::ERR_CODE_INTERNAL_ERROR,
+                    $requestId,
+                    null,
+                    ['body' => $parsed],
+                    null,
+                    [$this->apiKey],
+                );
+            }
+
             $result = $parsed['result'] ?? [];
 
             return is_array($result) ? $result : [];
@@ -646,11 +679,11 @@ final class DosLawMcpClient
      * @param array<string, mixed> $envelope
      */
     private function buildJsonRpcException(
-        array $err,
+        #[\SensitiveParameter] array $err,
         int $httpStatus,
         ?string $requestId,
         ?int $retryAfterSeconds,
-        array $envelope,
+        #[\SensitiveParameter] array $envelope,
     ): LawApiException {
         $rawCode = $err['code'] ?? null;
         $errMessage = isset($err['message']) && is_string($err['message']) && $err['message'] !== ''
@@ -710,6 +743,6 @@ final class DosLawMcpClient
             throw new \InvalidArgumentException(sprintf('doslaw: MCP %s requires a non-empty %s', $method, $key));
         }
 
-        return $val;
+        return trim($val);
     }
 }

@@ -828,7 +828,7 @@ runTest('DosLawMcpClient retries, gateway error codes, SSE ID matching, and auto
                     ]),
                 ];
             }
-            return ['status' => 200, 'headers' => ['content-type' => 'application/json'], 'body' => '{"jsonrpc":"2.0","id":1,"result":{}}'];
+            return ['status' => 200, 'headers' => ['content-type' => 'application/json'], 'body' => json_encode(['jsonrpc' => '2.0', 'id' => $req['id'] ?? 1, 'result' => ['negotiated' => true]])];
         },
         sleep: static function (float $s) use (&$slept): void {
             $slept[] = $s;
@@ -863,18 +863,69 @@ runTest('DosLawMcpClient retries, gateway error codes, SSE ID matching, and auto
     assertSame(42, $sseSelected['id'] ?? null, 'SSE prefers event matching request id');
     assertSame('search_laws', $sseSelected['result']['tools'][0]['name'] ?? '', 'SSE matched result preserved');
 
-    // getWikiTopicBySlug include_stale=false query serialization
+    // SSE rejects missing matching ID when expectedId is provided; non-SSE rejects mismatched ID; initialize adopts negotiated protocolVersion
+    $sseMissingId = implode("\n", [
+        'event: notification',
+        'data: {"jsonrpc":"2.0","method":"notifications/progress","params":{"progress":100}}',
+        '',
+    ]);
+    assertThrows(LawApiException::class, static fn () => DosLawMcpClient::parseSseJsonRpc($sseMissingId, 42), 'SSE throws when expectedId is missing');
+
+    $mismatchClient = new DosLawMcpClient(
+        'dos_sk_mismatch',
+        'https://api.dos.ai/mcp/law',
+        maxRetries: 0,
+        transport: static fn (): array => [
+            'status' => 200,
+            'headers' => ['content-type' => 'application/json'],
+            'body' => '{"jsonrpc":"2.0","id":999,"result":{}}',
+        ],
+    );
+    assertThrows(LawApiException::class, static fn () => $mismatchClient->ping(), 'non-SSE rejects mismatched JSON-RPC id');
+
+    $seenProtoHeaders = [];
+    $negClient = new DosLawMcpClient(
+        'dos_sk_neg',
+        'https://api.dos.ai/mcp/law',
+        maxRetries: 0,
+        transport: static function (string $m, string $u, #[\SensitiveParameter] array $h, ?string $b) use (&$seenProtoHeaders): array {
+            $seenProtoHeaders[] = $h['MCP-Protocol-Version'] ?? '';
+            $req = json_decode((string) $b, true);
+            $method = $req['method'] ?? '';
+            if ($method === 'notifications/initialized') {
+                return ['status' => 202, 'headers' => [], 'body' => ''];
+            }
+            $res = $method === 'initialize' ? ['protocolVersion' => '2025-06-18'] : [];
+            return [
+                'status' => 200,
+                'headers' => ['content-type' => 'application/json'],
+                'body' => json_encode(['jsonrpc' => '2.0', 'id' => $req['id'], 'result' => $res]),
+            ];
+        },
+    );
+    $negClient->initialize();
+    $negClient->ping();
+    assertSame(['2025-03-26', '2025-06-18', '2025-06-18'], $seenProtoHeaders, 'initialize adopts negotiated protocolVersion');
+
+    // getWikiTopicBySlug include_stale=false query serialization + requireNonEmptyString trims URI
     $capturedWikiUrl = '';
+    $capturedArtUrl = '';
     $wikiClient = new DosLawClient(
         'dos_sk_wiki',
         'https://api.dos.ai/v1/law',
-        transport: static function (string $m, string $u) use (&$capturedWikiUrl): array {
-            $capturedWikiUrl = $u;
-            return ['status' => 200, 'headers' => ['content-type' => 'application/json'], 'body' => '{"slug":"hoa-don-dien-tu"}'];
+        transport: static function (string $m, string $u) use (&$capturedWikiUrl, &$capturedArtUrl): array {
+            if (str_contains($u, '/wiki/topics/')) {
+                $capturedWikiUrl = $u;
+                return ['status' => 200, 'headers' => ['content-type' => 'application/json'], 'body' => '{"slug":"hoa-don-dien-tu"}'];
+            }
+            $capturedArtUrl = $u;
+            return ['status' => 200, 'headers' => ['content-type' => 'application/json'], 'body' => '{"breadcrumbs":[]}'];
         },
     );
     $wikiClient->getWikiTopicBySlug('hoa-don-dien-tu', false);
     assertTrue(str_ends_with($capturedWikiUrl, '/wiki/topics/hoa-don-dien-tu?include_stale=false'), 'include_stale=false serialized');
+    $wikiClient->getArticle(['node_uri' => '  vn/nd/2020/123-nd-cp/art-10  ']);
+    assertTrue(str_contains($capturedArtUrl, 'node_uri=vn%2Fnd%2F2020%2F123-nd-cp%2Fart-10'), 'requireNonEmptyString trims node_uri');
 
     // Composer files (plain require) after Autoload.php (require_once) must not fatal
     foreach (['Version.php', 'Constants.php', 'Uri.php', 'Webhooks.php'] as $f) {
@@ -882,31 +933,45 @@ runTest('DosLawMcpClient retries, gateway error codes, SSE ID matching, and auto
     }
 
     // #[\SensitiveParameter] hides secrets in stack traces even when zend.exception_ignore_args=0
-    $probeCode = <<<'PHP'
-require __DIR__ . '/sdks/php/src/Autoload.php';
+    $autoloadAbs = realpath(__DIR__ . '/../src/Autoload.php');
+    assertTrue($autoloadAbs !== false, 'resolve Autoload.php path');
+    $probeHeader = 'require ' . var_export($autoloadAbs, true) . ";\n";
+    $probeBody = <<<'PHP'
 $secret = 'dos_sk_' . str_repeat('z', 24);
-try {
-    \Dos\Law\DosLawClient::sendWithStreams('GET', 'http://127.0.0.1:1', ['Authorization' => 'Bearer ' . $secret], null, 0.1, [$secret]);
-} catch (\Throwable $e) {
-    $dump = print_r($e->getTrace(), true);
-    if (str_contains($dump, $secret)) {
-        fwrite(STDERR, "LEAKED SECRET IN TRACE\n");
-        exit(2);
+$assertNoSecretInTrace = static function (#[\SensitiveParameter] callable $fn, string $label) use ($secret): void {
+    try {
+        $fn();
+        fwrite(STDERR, "EXPECTED THROW: {$label}\n");
+        exit(4);
+    } catch (\Throwable $e) {
+        $dump = print_r($e->getTrace(), true);
+        if (str_contains($dump, $secret)) {
+            fwrite(STDERR, "LEAKED SECRET IN TRACE ({$label})\n");
+            exit(2);
+        }
     }
-}
-try {
-    \Dos\Law\Webhooks::signWebhookPayload($secret, '{}', 0);
-} catch (\Throwable $e) {
-    $dump = print_r($e->getTrace(), true);
-    if (str_contains($dump, $secret)) {
-        fwrite(STDERR, "LEAKED WEBHOOK SECRET IN TRACE\n");
-        exit(3);
-    }
-}
+};
+$assertNoSecretInTrace(static fn () => \Dos\Law\DosLawClient::sendWithStreams('GET', 'http://127.0.0.1:1', ['Authorization' => 'Bearer ' . $secret], null, 0.1, [$secret]), 'streams_connect');
+$assertNoSecretInTrace(static fn () => \Dos\Law\DosLawClient::sendWithStreams('GET', 'http://127.0.0.1:1', ['Authorization' => 'Bearer ' . $secret . "\r\n"], null, 0.1, [$secret]), 'streams_crlf');
+$assertNoSecretInTrace(static fn () => new \Dos\Law\DosLawClient($secret . "\r\n"), 'client_ctor_crlf');
+$assertNoSecretInTrace(static fn () => (new \Dos\Law\DosLawClient($secret, 'http://127.0.0.1:1', 0.2, 0))->browseCatalog(), 'client_live_connect');
+$assertNoSecretInTrace(static fn () => (new \Dos\Law\DosLawMcpClient($secret, 'http://127.0.0.1:1', timeoutSeconds: 0.2, maxRetries: 0))->ping(), 'mcp_live_connect');
+$assertNoSecretInTrace(static fn () => \Dos\Law\Webhooks::signWebhookPayload($secret, '{}', 0), 'webhook_sign');
+$mcpEcho = new \Dos\Law\DosLawMcpClient(
+    $secret,
+    'https://api.dos.ai/mcp/law',
+    maxRetries: 0,
+    transport: static fn (): array => [
+        'status' => 401,
+        'headers' => ['content-type' => 'application/json'],
+        'body' => json_encode(['error' => ['code' => 'UNAUTHORIZED', 'message' => 'Bad key ' . $secret]]),
+    ],
+);
+$assertNoSecretInTrace(static fn () => $mcpEcho->ping(), 'mcp_json_error');
 PHP;
     $repoRoot = realpath(__DIR__ . '/../../..');
     $proc = proc_open(
-        [PHP_BINARY, '-d', 'zend.exception_ignore_args=0', '-r', $probeCode],
+        [PHP_BINARY, '-d', 'zend.exception_ignore_args=0', '-r', $probeHeader . $probeBody],
         [0 => ['pipe', 'r'], 1 => ['pipe', 'w'], 2 => ['pipe', 'w']],
         $p,
         $repoRoot !== false ? $repoRoot : null,
