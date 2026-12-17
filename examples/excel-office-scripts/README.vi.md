@@ -20,8 +20,8 @@ Tra cứu văn bản, kiểm tra hiệu lực theo thời điểm và xác minh 
 | `batch_table` *(mặc định, chạy trong Excel)* | `runActiveTableBatch` | `/effectiveness` (+ fallback `/citations/verify`), `/citations/verify`, hoặc `/search` từng dòng | Tự động ghi 5 cột kết quả tiếng Việt vào bảng đang mở (`Canonical URI`, `Trạng thái hiệu lực`, `Khoảng hiệu lực (valid_range)`, `Nguồn chính thức (official_url)`, `Ghi chú / Cảnh báo`). |
 | `tra_cuu` *(chạy trong Excel)* | `traCuuLuat` | `POST /v1/law/search` | Tìm kiếm kết hợp theo `domains`, `limit` (`1..50`) và `as_of_date` (`YYYY-MM-DD`). |
 | `kiem_tra_hieu_luc` *(chạy trong Excel)* | `kiemTraHieuLuc` | `POST /v1/law/effectiveness` (tự gọi `POST /v1/law/citations/verify` trước nếu chưa nhập Canonical URI) | Trả về trạng thái hiệu lực theo ngày (`Còn hiệu lực`, `Sửa đổi một phần`, `Hết hiệu lực`, `Chưa có hiệu lực`), `valid_range` và các văn bản tác động. |
-| `xac_minh_trich_dan` *(chạy trong Excel)* | `xacMinhTrichDan` | `POST /v1/law/citations/verify` | Kiểm chứng chống bịa đặt: kết luận hỗ trợ, tồn tại, hiệu lực tại ngày tra cứu, Canonical URI và `official_url`. |
-| `write_pre_fetched` *(dùng trong Power Automate)* | `writePreFetchedTableResults` | Không gọi mạng *(nhận JSON từ bước HTTP của Power Automate)* | Ghi kết quả JSON từ bước **HTTP** của Power Automate vào 5 cột tiếng Việt trong Excel mà không cần gọi `fetch()` trong script. |
+| `xac_minh_trich_dan` *(chạy trong Excel)* | `xacMinhTrichDan` | `POST /v1/law/citations/verify` | Kiểm chứng chống bịa đặt: kết luận hỗ trợ, tồn tại, hiệu lực tại ngày tra cứu, Canonical URI và `official_url`. *(Nếu nhập trực tiếp Canonical URI `vn/...`, hàm kiểm tra sự tồn tại & hiệu lực của URI và gắn nhãn `URI tồn tại`.)* |
+| `write_pre_fetched` *(dùng trong Power Automate)* | `writePreFetchedTableResults` | Không gọi mạng *(nhận JSON từ bước HTTP của Power Automate)* | Ghi kết quả JSON từ bước **HTTP** của Power Automate vào 5 cột tiếng Việt trong Excel mà không cần gọi `fetch()` trong script. Mảng JSON phải khớp 1:1 số dòng và thứ tự bảng (dùng `{}` hoặc `null` cho dòng trống). |
 
 ---
 
@@ -51,7 +51,7 @@ Theo tài liệu Microsoft (*External API call support in Office Scripts*), hàm
 1. Lưu `DOS_API_KEY` trong **Environment Variable (Secret / Azure Key Vault)** của Power Automate.
 2. Trong Cloud Flow, đọc các dòng bảng (**Excel Online (Business) → List rows present in a table**) và thêm bước **HTTP** gọi `https://api.dos.ai/v1/law/effectiveness` (hoặc `/citations/verify` / `/search`) với header `Authorization: Bearer <secret>`.
 3. Ở bước **HTTP**, bấm `...` → **Settings** và bật **Secure Inputs** (và **Secure Outputs** nếu cần) để ẩn hoàn toàn `dos_sk_...` khỏi lịch sử chạy.
-4. Gom mảng JSON trả về và gọi **Excel Online (Business) → Run script** (`DOS Law Check`) với:
+4. Gom mảng JSON trả về theo đúng thứ tự và đủ số dòng bảng 1:1 (chèn `{}` hoặc `null` cho dòng trống) rồi truyền vào **Excel Online (Business) → Run script** (`DOS Law Check`) với:
    - `apiKey`: để trống `""`
    - `action`: `write_pre_fetched`
    - `preFetchedJson`: chuỗi JSON mảng kết quả từ bước HTTP

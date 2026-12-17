@@ -658,9 +658,18 @@ export function formatEffectivenessResponse(eff, meta = {}) {
 /**
  * Formats a /citations/verify payload into Vietnamese spreadsheet cells.
  */
-export function formatVerifyCitationResponse(res, fallbackUri = "", fallbackDocNumber = "") {
+export function formatVerifyCitationResponse(
+  res,
+  fallbackUri = "",
+  fallbackDocNumber = "",
+  uriExistenceOnly = false
+) {
   const safeRes = res || {};
-  const verdictVi = mapVerdictVi(safeRes.verdict);
+  const verdict = String(safeRes.verdict || "");
+  const verdictVi =
+    uriExistenceOnly && verdict === "supported"
+      ? "URI tồn tại (Có căn cứ)"
+      : mapVerdictVi(verdict);
   const evidence = Array.isArray(safeRes.evidence_pack?.evidence)
     ? safeRes.evidence_pack.evidence
     : [];
@@ -686,6 +695,9 @@ export function formatVerifyCitationResponse(res, fallbackUri = "", fallbackDocN
     `Tồn tại: ${safeRes.citation_exists ? "Có" : "Không"}`,
     `Hiệu lực: ${effText}`,
   ];
+  if (uriExistenceOnly) {
+    notesParts.push("Kiểm tra tồn tại URI (không phải nhận định tự do)");
+  }
   if (top.doc_number) notesParts.unshift(top.doc_number);
   if (warnings.length > 0) notesParts.push(`Lưu ý: ${warnings.join(" | ")}`);
 
@@ -989,8 +1001,9 @@ export async function xacMinhTrichDan({
   let citedDocNumber = "";
   let citedArticle = "";
   let claimText = cleanCitation;
+  const uriExistenceOnly = isCanonicalUri(cleanCitation);
 
-  if (isCanonicalUri(cleanCitation)) {
+  if (uriExistenceOnly) {
     const artRes = await callDosLawApi({
       baseUrl,
       apiKey,
@@ -1099,8 +1112,9 @@ export async function xacMinhTrichDan({
 
   return formatVerifyCitationResponse(
     verifyRes.data,
-    isCanonicalUri(cleanCitation) ? cleanCitation : "",
-    citedDocNumber
+    uriExistenceOnly ? cleanCitation : "",
+    citedDocNumber,
+    uriExistenceOnly
   );
 }
 
@@ -1311,17 +1325,25 @@ export function resolveBatchColumns(initialHeaders) {
  * Formats pre-fetched REST v1 payloads passed from Power Automate HTTP actions
  * (where Power Automate holds the API key via Secure Inputs and the script performs zero fetch() calls).
  */
-export function formatPreFetchedBatchRows(preFetchedItems) {
-  const list = Array.isArray(preFetchedItems) ? preFetchedItems : [];
-  return list.map((item) => {
-    if (!item || typeof item !== "object") {
+export function formatPreFetchedBatchRows(preFetchedItems, expectedRowCount = null) {
+  if (!Array.isArray(preFetchedItems)) {
+    throw new Error("Tham số preFetchedJson phải là một mảng JSON ([...]) khớp từng dòng của bảng.");
+  }
+  if (expectedRowCount !== null && preFetchedItems.length !== expectedRowCount) {
+    throw new Error(
+      `Số phần tử trong preFetchedJson (${preFetchedItems.length}) không khớp số dòng trong bảng (${expectedRowCount}).`
+    );
+  }
+  return preFetchedItems.map((item) => {
+    if (!item || typeof item !== "object" || Array.isArray(item) || Object.keys(item).length === 0) {
       return {
-        ok: false,
+        ok: true,
+        skipped: true,
         canonicalUri: "",
-        statusVi: "Lỗi dữ liệu",
+        statusVi: "",
         validRangeText: "",
         officialUrl: "",
-        notes: "Dữ liệu Power Automate không hợp lệ.",
+        notes: "",
       };
     }
     let formatted;
@@ -1426,6 +1448,7 @@ export async function runBatchRows(
 
     results.push({
       ok: Boolean(res.ok),
+      status: res.status,
       skipped: false,
       canonicalUri: escapeSpreadsheetFormula(res.canonicalUri || ""),
       statusVi: escapeSpreadsheetFormula(res.statusVi || ""),
@@ -1433,6 +1456,10 @@ export async function runBatchRows(
       officialUrl: escapeSpreadsheetFormula(res.officialUrl || ""),
       notes: escapeSpreadsheetFormula(res.notes || ""),
     });
+
+    if (!res.ok && (res.status === 401 || res.status === 402 || res.status === 429)) {
+      break;
+    }
   }
   return results;
 }

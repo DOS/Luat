@@ -20,8 +20,8 @@ Use **DOS Legal Core (`https://api.dos.ai/v1/law`)** directly inside **Microsoft
 | `batch_table` *(default, Excel interactive)* | `runActiveTableBatch` | `/effectiveness` (+ `/citations/verify` fallback), `/citations/verify`, or `/search` per row | Auto-fills 5 Vietnamese columns on the active Excel Table (`Canonical URI`, `Trạng thái hiệu lực`, `Khoảng hiệu lực (valid_range)`, `Nguồn chính thức (official_url)`, `Ghi chú / Cảnh báo`). |
 | `tra_cuu` *(Excel interactive)* | `traCuuLuat` | `POST /v1/law/search` | Hybrid legal search filtered by optional `domains`, `limit` (`1..50`), and `as_of_date` (`YYYY-MM-DD`). |
 | `kiem_tra_hieu_luc` *(Excel interactive)* | `kiemTraHieuLuc` | `POST /v1/law/effectiveness` (with `POST /v1/law/citations/verify` fallback for non-URI citations) | Deterministic point-in-time status (`Còn hiệu lực`, `Sửa đổi một phần`, `Hết hiệu lực`, `Chưa có hiệu lực`) with `valid_range` and modifying edges. |
-| `xac_minh_trich_dan` *(Excel interactive)* | `xacMinhTrichDan` | `POST /v1/law/citations/verify` | Anti-hallucination citation check returning verdict, existence, effectiveness on date, Canonical URI, and `official_url`. |
-| `write_pre_fetched` *(Power Automate flow)* | `writePreFetchedTableResults` | None *(uses JSON from Power Automate's HTTP action)* | Writes Power Automate **HTTP** responses directly into the 5 Vietnamese table columns without calling `fetch()` inside the script. |
+| `xac_minh_trich_dan` *(Excel interactive)* | `xacMinhTrichDan` | `POST /v1/law/citations/verify` | Anti-hallucination citation check returning verdict, existence, effectiveness on date, Canonical URI, and `official_url`. *(When passed a bare Canonical URI `vn/...`, checks URI existence & effectiveness and labels it `URI tồn tại`.)* |
+| `write_pre_fetched` *(Power Automate flow)* | `writePreFetchedTableResults` | None *(uses JSON from Power Automate's HTTP action)* | Writes Power Automate **HTTP** responses directly into the 5 Vietnamese table columns without calling `fetch()` inside the script. Requires a JSON array matching the table rows 1:1 (`{}` or `null` for blank rows). |
 
 ---
 
@@ -51,7 +51,7 @@ Microsoft Office Scripts blocks `fetch()` when executed via Power Automate's hea
 1. Store `DOS_API_KEY` in a Power Automate **Environment Variable (Secret / Azure Key Vault)**.
 2. In your Cloud Flow, loop over table rows (**Excel Online (Business) → List rows present in a table**) and add an **HTTP** action calling `https://api.dos.ai/v1/law/effectiveness` (or `/citations/verify` / `/search`) with header `Authorization: Bearer <secret>`.
 3. On that **HTTP** action, click `...` → **Settings** and turn **ON** **Secure Inputs** (and **Secure Outputs** if desired) so `dos_sk_...` is masked from run history.
-4. Collect the HTTP response objects into an array and pass `string(bodyArray)` to **Excel Online (Business) → Run script** (`DOS Law Check`) with:
+4. Collect the HTTP response objects into an array matching the table rows 1:1 in order (insert `{}` or `null` for any blank/skipped table row) and pass `string(bodyArray)` to **Excel Online (Business) → Run script** (`DOS Law Check`) with:
    - `apiKey`: leave blank `""`
    - `action`: `write_pre_fetched`
    - `preFetchedJson`: the JSON array string from the HTTP action

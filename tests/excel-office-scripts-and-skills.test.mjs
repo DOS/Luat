@@ -367,14 +367,47 @@ describe("Excel Office Scripts (.osts) structure, parity & security hygiene", ()
     assert.equal(preMock.grid[2][5], "Lỗi API (RATE_LIMITED)");
     assert.equal(preMock.grid[2][8], "Too many requests");
 
-    // 2. Single-item active-cell run must NOT overwrite an already-populated neighbor cell.
+    // 2. Reject invalid preFetchedJson shapes / mismatched lengths BEFORE creating columns or writing cells.
+    for (const badPayload of ["{}", "[]", JSON.stringify([{ ok: true }])]) {
+      const guardMock = makeMockWorkbook(
+        ["Trích dẫn / URI", "Trạng thái", "Ghi chú", "Cảnh báo"],
+        [
+          ["vn/nd/2020/123-nd-cp/art-10", "Đang rà soát", "Hợp đồng A", "Cần duyệt"],
+          ["123/2020/NĐ-CP", "Chờ xử lý", "Hợp đồng B", "Thấp"],
+        ]
+      );
+      const snapshotBefore = JSON.stringify(guardMock.grid);
+      await assert.rejects(() =>
+        sandbox.main(
+          guardMock.workbook,
+          "",
+          "write_pre_fetched",
+          "",
+          "",
+          "",
+          3,
+          "",
+          "",
+          badPayload
+        )
+      );
+      assert.equal(JSON.stringify(guardMock.grid), snapshotBefore);
+    }
+
+    // 3. Reject unknown action strings instead of silently running a billed workflow.
+    await assert.rejects(
+      () => sandbox.main(preMock.workbook, "runtime-key-123", "typo_action"),
+      /action không hợp lệ/
+    );
+
+    // 4. Single-item active-cell run must NOT overwrite an already-populated neighbor cell.
     const cellMock = makeMockWorkbook(["Query", "Existing"], [["hóa đơn điện tử", "Do not overwrite"]], 1, 0);
     const singleRes = await sandbox.main(cellMock.workbook, "runtime-key-123", "tra_cuu");
     assert.equal(singleRes.ok, true);
     assert.equal(cellMock.grid[1][1], "Do not overwrite");
     assert.ok(singleRes.message.includes("123/2020/NĐ-CP"));
 
-    // 3. batch_table executes fetch() end-to-end against mockFetch.
+    // 5. batch_table executes fetch() end-to-end against mockFetch and stops early on 429 saving partial results.
     const batchMock = makeMockWorkbook(["Trích dẫn / URI"], [["vn/nd/2020/123-nd-cp/art-10"]]);
     const batchRes = await sandbox.main(batchMock.workbook, "runtime-key-123", "batch_table", "", "2026-07-01");
     assert.equal(batchRes.ok, true);
@@ -383,6 +416,81 @@ describe("Excel Office Scripts (.osts) structure, parity & security hygiene", ()
     assert.equal(batchMock.grid[1][2], "Còn hiệu lực");
     assert.equal(batchMock.grid[1][4], "https://vanban.chinhphu.vn/?pageid=27160&docid=201319");
     assert.ok(fetchCalls.some((c) => c.url.endsWith("/effectiveness")));
+
+    let callNum = 0;
+    const rateLimitSandbox = vm.createContext({
+      fetch: async (url) => {
+        callNum += 1;
+        if (url.endsWith("/effectiveness") && callNum === 1) {
+          return {
+            status: 200,
+            headers: new Map(),
+            text: async () =>
+              JSON.stringify({
+                uri: "vn/nd/2020/123-nd-cp/art-10",
+                as_of_date: "2026-07-01",
+                effectiveness_status: "effective",
+                valid_range: ["2020-10-19", null],
+                modifying_edges: [],
+                warnings: [],
+              }),
+          };
+        }
+        if (url.includes("/article?")) {
+          return {
+            status: 200,
+            headers: new Map(),
+            text: async () => JSON.stringify({ breadcrumbs: [], evidence_pack: { evidence: [] } }),
+          };
+        }
+        return {
+          status: 429,
+          headers: new Map([["retry-after", "20"]]),
+          text: async () => JSON.stringify({ error: { code: "RATE_LIMITED", message: "Slow down" } }),
+        };
+      },
+      URL,
+      Intl,
+      RegExp,
+      Set,
+      Map,
+      Array,
+      Object,
+      String,
+      Number,
+      Boolean,
+      Error,
+      JSON,
+      Promise,
+      Math,
+      Date,
+      encodeURIComponent,
+    });
+    vm.runInContext(jsCode, rateLimitSandbox);
+
+    const stopMock = makeMockWorkbook(
+      ["Trích dẫn / URI"],
+      [
+        ["vn/nd/2020/123-nd-cp/art-10"],
+        ["vn/nd/2020/123-nd-cp/art-11"],
+        ["vn/nd/2020/123-nd-cp/art-12"],
+      ]
+    );
+    const stopRes = await rateLimitSandbox.main(
+      stopMock.workbook,
+      "runtime-key-123",
+      "batch_table",
+      "",
+      "2026-07-01"
+    );
+    assert.equal(stopRes.ok, false);
+    assert.equal(stopRes.processedRows, 2);
+    assert.equal(stopRes.succeededRows, 1);
+    assert.equal(stopRes.errorRows, 1);
+    assert.ok(stopRes.message.includes("HTTP 429"));
+    assert.equal(stopMock.grid[1][2], "Còn hiệu lực");
+    assert.equal(stopMock.grid[2][2], "Lỗi HTTP 429");
+    assert.equal(stopMock.grid[3][2], "");
   });
 });
 
@@ -920,7 +1028,8 @@ describe("dos-law-excel-core.mjs loopback HTTP execution", () => {
         baseUrl: srv.baseUrl,
       });
       assert.equal(verifyUri.ok, true);
-      assert.equal(verifyUri.statusVi, "Hợp lệ (Có căn cứ)");
+      assert.equal(verifyUri.statusVi, "URI tồn tại (Có căn cứ)");
+      assert.ok(verifyUri.notes.includes("Kiểm tra tồn tại URI"));
 
       const verifyNonUri = await xacMinhTrichDan({
         citation: "Điều 10 Nghị định 123/2020/NĐ-CP",

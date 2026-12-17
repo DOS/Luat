@@ -68,6 +68,7 @@ interface ApiCallResult {
 
 interface LawRowResult {
   ok: boolean;
+  status?: number;
   canonicalUri: string;
   statusVi: string;
   validRangeText: string;
@@ -122,6 +123,19 @@ async function main(
   tableName: string = "",
   preFetchedJson: string = ""
 ): Promise<ScriptRunResult> {
+  const validActions: OfficeAction[] = [
+    "batch_table",
+    "tra_cuu",
+    "kiem_tra_hieu_luc",
+    "xac_minh_trich_dan",
+    "write_pre_fetched",
+  ];
+  if (validActions.indexOf(action) === -1) {
+    throw new Error(
+      `Tham số action không hợp lệ ("${String(action)}"). Chỉ chấp nhận: ${validActions.join(", ")}.`
+    );
+  }
+
   if (action === "write_pre_fetched") {
     return writePreFetchedTableResults(workbook, preFetchedJson, targetSheetName, tableName);
   }
@@ -156,8 +170,10 @@ async function main(
     result = await traCuuLuat(keyCheck.value, effectiveInput, domains, limit, trimmedDate);
   } else if (action === "kiem_tra_hieu_luc") {
     result = await kiemTraHieuLuc(keyCheck.value, effectiveInput, trimmedDate);
-  } else {
+  } else if (action === "xac_minh_trich_dan") {
     result = await xacMinhTrichDan(keyCheck.value, effectiveInput, trimmedDate);
+  } else {
+    throw new Error(`Tham số action không hợp lệ ("${String(action)}").`);
   }
 
   if (!String(inputText ?? "").trim()) {
@@ -236,6 +252,7 @@ async function traCuuLuat(
   if (!res.ok) {
     return {
       ok: false,
+      status: res.status,
       canonicalUri: "",
       statusVi: `Lỗi HTTP ${res.status || "kết nối"}`,
       validRangeText: "",
@@ -305,6 +322,7 @@ async function kiemTraHieuLuc(
     if (!verifyRes.ok) {
       return {
         ok: false,
+        status: verifyRes.status,
         canonicalUri: "",
         statusVi: `Lỗi HTTP ${verifyRes.status || "kết nối"}`,
         validRangeText: "",
@@ -357,6 +375,7 @@ async function kiemTraHieuLuc(
   if (!effRes.ok) {
     return {
       ok: false,
+      status: effRes.status,
       canonicalUri: resolvedUri,
       statusVi: `Lỗi HTTP ${effRes.status || "kết nối"}`,
       validRangeText: "",
@@ -434,8 +453,9 @@ async function xacMinhTrichDan(
   let citedDocNumber = "";
   let citedArticle = "";
   let claimText = cleanCitation;
+  const uriExistenceOnly = isCanonicalUri_(cleanCitation);
 
-  if (isCanonicalUri_(cleanCitation)) {
+  if (uriExistenceOnly) {
     const artRes = await callDosLawApi_(apiKey, "GET", "/article", undefined, {
       node_uri: cleanCitation,
       ...(dateStr ? { as_of_date: dateStr } : {}),
@@ -455,6 +475,7 @@ async function xacMinhTrichDan(
       }
       return {
         ok: false,
+        status: artRes.status,
         canonicalUri: cleanCitation,
         statusVi: `Lỗi HTTP ${artRes.status || "kết nối"}`,
         validRangeText: "",
@@ -503,6 +524,7 @@ async function xacMinhTrichDan(
   if (!verifyRes.ok) {
     return {
       ok: false,
+      status: verifyRes.status,
       canonicalUri: "",
       statusVi: `Lỗi HTTP ${verifyRes.status || "kết nối"}`,
       validRangeText: "",
@@ -514,7 +536,8 @@ async function xacMinhTrichDan(
 
   return formatVerifyResponse_(
     verifyRes.data || {},
-    isCanonicalUri_(cleanCitation) ? cleanCitation : ""
+    uriExistenceOnly ? cleanCitation : "",
+    uriExistenceOnly
   );
 }
 
@@ -551,6 +574,8 @@ async function runActiveTableBatch(
   let processedRows = 0;
   let succeededRows = 0;
   let errorRows = 0;
+  let stoppedEarlyStatus = 0;
+  let stoppedAtRow = 0;
   const colBuffers: string[][] = cols.outputColIndices.map(() => []);
 
   for (let r = 0; r < ctx.rows.length; r += 1) {
@@ -590,9 +615,19 @@ async function runActiveTableBatch(
     colBuffers[2].push(escapeSpreadsheetFormula_(res.validRangeText));
     colBuffers[3].push(escapeSpreadsheetFormula_(res.officialUrl));
     colBuffers[4].push(escapeSpreadsheetFormula_(sanitizeSecrets_(res.notes, apiKey)));
+
+    if (!res.ok && (res.status === 401 || res.status === 402 || res.status === 429)) {
+      stoppedEarlyStatus = res.status;
+      stoppedAtRow = r + 1;
+      break;
+    }
   }
 
-  writeBatchBuffers_(ctx, cols, colBuffers);
+  writeBatchBuffers_(ctx, cols, colBuffers, colBuffers[0].length);
+
+  const message = stoppedEarlyStatus
+    ? `Đã dừng sớm tại dòng ${stoppedAtRow} do lỗi HTTP ${stoppedEarlyStatus} và lưu ${colBuffers[0].length} dòng đã xử lý trên "${ctx.targetName}" (${succeededRows} thành công, ${errorRows} lỗi).`
+    : `Đã xử lý ${processedRows} dòng trên "${ctx.targetName}" (${succeededRows} thành công, ${errorRows} lỗi).`;
 
   return {
     ok: errorRows === 0,
@@ -605,7 +640,7 @@ async function runActiveTableBatch(
     statusVi: "",
     validRangeText: "",
     officialUrl: "",
-    message: `Đã xử lý ${processedRows} dòng trên "${ctx.targetName}" (${succeededRows} thành công, ${errorRows} lỗi).`,
+    message,
   };
 }
 
@@ -613,6 +648,7 @@ async function runActiveTableBatch(
  * Power Automate-safe writer: takes JSON responses produced by Power Automate's native HTTP action
  * (which holds DOS_API_KEY via Secure Inputs) and writes the 5 Vietnamese output columns into Excel
  * without making any fetch() call inside Office Scripts.
+ * Requires a JSON array whose length and order match the table rows 1:1 (pass {} or null for blank rows).
  */
 function writePreFetchedTableResults(
   workbook: ExcelScript.Workbook,
@@ -620,16 +656,24 @@ function writePreFetchedTableResults(
   targetSheetName: string = "",
   tableName: string = ""
 ): ScriptRunResult {
-  let items: Record<string, unknown>[];
+  let parsed: unknown;
   try {
-    const parsed = JSON.parse(String(preFetchedJson ?? "[]")) as unknown;
-    items = Array.isArray(parsed) ? (parsed as Record<string, unknown>[]) : [];
+    parsed = JSON.parse(String(preFetchedJson ?? ""));
   } catch {
-    throw new Error("Tham số preFetchedJson không phải mảng JSON hợp lệ từ Power Automate HTTP.");
+    throw new Error("Tham số preFetchedJson không phải JSON hợp lệ từ Power Automate HTTP.");
   }
+  if (!Array.isArray(parsed)) {
+    throw new Error("Tham số preFetchedJson phải là một mảng JSON ([...]) khớp từng dòng của bảng.");
+  }
+  const items = parsed as unknown[];
 
   const ctx = resolveTargetTableContext_(workbook, targetSheetName, tableName);
   if (ctx.rows.length === 0) {
+    if (items.length > 0) {
+      throw new Error(
+        `Bảng hiện có 0 dòng dữ liệu nhưng preFetchedJson có ${items.length} phần tử.`
+      );
+    }
     return {
       ok: true,
       action: "write_pre_fetched",
@@ -645,6 +689,12 @@ function writePreFetchedTableResults(
     };
   }
 
+  if (items.length !== ctx.rows.length) {
+    throw new Error(
+      `Số phần tử trong preFetchedJson (${items.length}) không khớp số dòng trong bảng (${ctx.rows.length}). Hãy truyền đúng ${ctx.rows.length} phần tử (dùng {} hoặc null cho dòng trống) để tránh lệch dòng.`
+    );
+  }
+
   const cols = resolveBatchColumns_(ctx);
   const colBuffers: string[][] = cols.outputColIndices.map(() => []);
   let processedRows = 0;
@@ -652,14 +702,15 @@ function writePreFetchedTableResults(
   let errorRows = 0;
 
   for (let r = 0; r < ctx.rows.length; r += 1) {
-    const item = items[r];
-    if (!item || typeof item !== "object") {
+    const rawItem = items[r];
+    if (!rawItem || typeof rawItem !== "object" || Array.isArray(rawItem) || Object.keys(rawItem).length === 0) {
       for (let c = 0; c < cols.outputColIndices.length; c += 1) {
         colBuffers[c].push("");
       }
       continue;
     }
 
+    const item = rawItem as Record<string, unknown>;
     processedRows += 1;
     let formatted: LawRowResult;
     if (item.error && typeof item.error === "object") {
@@ -713,7 +764,7 @@ function writePreFetchedTableResults(
     colBuffers[4].push(escapeSpreadsheetFormula_(sanitizeSecrets_(formatted.notes)));
   }
 
-  writeBatchBuffers_(ctx, cols, colBuffers);
+  writeBatchBuffers_(ctx, cols, colBuffers, ctx.rows.length);
 
   return {
     ok: errorRows === 0,
@@ -979,18 +1030,21 @@ function resolveBatchColumns_(ctx: TableContext): BatchColumns {
 function writeBatchBuffers_(
   ctx: TableContext,
   cols: BatchColumns,
-  colBuffers: string[][]
+  colBuffers: string[][],
+  rowCount: number = ctx.rows.length
 ): void {
-  for (let c = 0; c < cols.outputColIndices.length; c += 1) {
-    const colIdx = cols.outputColIndices[c];
-    const values2D = colBuffers[c].map((v) => [v]);
-    const targetRange = ctx.sheet.getRangeByIndexes(
-      ctx.startRowIndex,
-      ctx.startColIndex + colIdx,
-      ctx.rows.length,
-      1
-    );
-    targetRange.setValues(values2D);
+  if (rowCount > 0) {
+    for (let c = 0; c < cols.outputColIndices.length; c += 1) {
+      const colIdx = cols.outputColIndices[c];
+      const values2D = colBuffers[c].slice(0, rowCount).map((v) => [v]);
+      const targetRange = ctx.sheet.getRangeByIndexes(
+        ctx.startRowIndex,
+        ctx.startColIndex + colIdx,
+        rowCount,
+        1
+      );
+      targetRange.setValues(values2D);
+    }
   }
 
   ctx.sheet
@@ -1122,9 +1176,14 @@ function formatEffectivenessData_(
 
 function formatVerifyResponse_(
   res: Record<string, unknown>,
-  fallbackUri: string
+  fallbackUri: string,
+  uriExistenceOnly: boolean = false
 ): LawRowResult {
-  const verdictVi = mapVerdictVi_(String(res.verdict || ""));
+  const verdict = String(res.verdict || "");
+  const verdictVi =
+    uriExistenceOnly && verdict === "supported"
+      ? "URI tồn tại (Có căn cứ)"
+      : mapVerdictVi_(verdict);
   const pack = (res.evidence_pack as Record<string, unknown>) || {};
   const evidence = Array.isArray(pack.evidence) ? (pack.evidence as Record<string, unknown>[]) : [];
   const top = evidence[0] || {};
@@ -1147,6 +1206,9 @@ function formatVerifyResponse_(
     `Tồn tại: ${res.citation_exists ? "Có" : "Không"}`,
     `Hiệu lực: ${effText}`,
   ];
+  if (uriExistenceOnly) {
+    notesParts.push("Kiểm tra tồn tại URI (không phải nhận định tự do)");
+  }
   if (top.doc_number) notesParts.unshift(String(top.doc_number));
   if (warnings.length > 0) notesParts.push(`Lưu ý: ${warnings.join(" | ")}`);
 
