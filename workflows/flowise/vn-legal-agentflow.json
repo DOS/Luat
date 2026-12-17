@@ -1,0 +1,381 @@
+{
+  "nodes": [
+    {
+      "id": "startAgentflow_0",
+      "type": "agentFlow",
+      "position": {
+        "x": -380,
+        "y": 140
+      },
+      "positionAbsolute": {
+        "x": -380,
+        "y": 140
+      },
+      "width": 120,
+      "height": 68,
+      "selected": false,
+      "dragging": false,
+      "data": {
+        "id": "startAgentflow_0",
+        "label": "Bắt đầu (Câu hỏi pháp lý)",
+        "version": 1.1,
+        "name": "startAgentflow",
+        "type": "Start",
+        "color": "#7EE787",
+        "hideInput": true,
+        "baseClasses": [
+          "Start"
+        ],
+        "category": "Agent Flows",
+        "description": "Receive a Vietnamese legal question and initialize flow state for DOS Legal Core lookup",
+        "inputParams": [
+          {
+            "label": "Input Type",
+            "name": "startInputType",
+            "type": "options",
+            "options": [
+              {
+                "label": "Chat Input",
+                "name": "chatInput",
+                "description": "Start the conversation with chat input"
+              },
+              {
+                "label": "Form Input",
+                "name": "formInput",
+                "description": "Start the workflow with form inputs"
+              }
+            ],
+            "default": "chatInput",
+            "id": "startAgentflow_0-input-startInputType-options"
+          }
+        ],
+        "inputs": {
+          "startInputType": "chatInput",
+          "startEphemeralMemory": false,
+          "startPersistState": false
+        },
+        "outputAnchors": [
+          {
+            "id": "startAgentflow_0-output-startAgentflow",
+            "label": "Start",
+            "name": "startAgentflow"
+          }
+        ],
+        "outputs": {},
+        "selected": false
+      }
+    },
+    {
+      "id": "customFunctionAgentflow_0",
+      "type": "agentFlow",
+      "position": {
+        "x": -100,
+        "y": 140
+      },
+      "positionAbsolute": {
+        "x": -100,
+        "y": 140
+      },
+      "width": 240,
+      "height": 88,
+      "selected": false,
+      "dragging": false,
+      "data": {
+        "id": "customFunctionAgentflow_0",
+        "label": "DOS Law Search Precheck (POST /v1/law/search)",
+        "version": 1.0,
+        "name": "customFunctionAgentflow",
+        "type": "CustomFunction",
+        "color": "#0AA06E",
+        "baseClasses": [
+          "CustomFunction"
+        ],
+        "category": "Agent Flows",
+        "description": "Safely serialize user question, call POST https://api.dos.ai/v1/law/search, and enforce fail-closed confidence != insufficient_evidence pre-gate",
+        "inputParams": [
+          {
+            "label": "Input Variables",
+            "name": "customFunctionInputVariables",
+            "type": "array",
+            "optional": true,
+            "id": "customFunctionAgentflow_0-input-customFunctionInputVariables-array"
+          },
+          {
+            "label": "Javascript Function",
+            "name": "customFunctionJavascriptFunction",
+            "type": "code",
+            "id": "customFunctionAgentflow_0-input-customFunctionJavascriptFunction-code"
+          }
+        ],
+        "inputs": {
+          "customFunctionInputVariables": [
+            {
+              "variableName": "query",
+              "variableValue": "{{ question }}"
+            }
+          ],
+          "customFunctionJavascriptFunction": "const apiKey = ((typeof process !== 'undefined' && process && process.env && process.env.DOS_API_KEY) || (typeof $vars !== 'undefined' && $vars && $vars.DOS_API_KEY) || '').trim();\nif (!apiKey) {\n  return JSON.stringify({\n    status: 'FAIL_CLOSED',\n    confidence: 'insufficient_evidence',\n    refusal_reason: 'MISSING_API_KEY'\n  });\n}\n\nconst rawQuery = (typeof $query === 'string' && $query.trim()) ? $query.trim() : ((typeof $flow !== 'undefined' && $flow && typeof $flow.input === 'string') ? $flow.input.trim() : '');\nif (!rawQuery) {\n  return JSON.stringify({\n    status: 'FAIL_CLOSED',\n    confidence: 'insufficient_evidence',\n    refusal_reason: 'EMPTY_QUERY'\n  });\n}\n\nconst fetchFn = typeof fetch === 'function' ? fetch : require('node-fetch');\ntry {\n  const reqOpts = {\n    method: 'POST',\n    headers: {\n      'Authorization': 'Bearer ' + apiKey,\n      'Content-Type': 'application/json',\n      'Accept': 'application/json'\n    },\n    body: JSON.stringify({ query: rawQuery.slice(0, 1000), limit: 5 })\n  };\n  if (typeof AbortSignal !== 'undefined' && typeof AbortSignal.timeout === 'function') {\n    reqOpts.signal = AbortSignal.timeout(30000);\n  }\n  const res = await fetchFn('https://api.dos.ai/v1/law/search', reqOpts);\n  const rawText = await res.text();\n  let payload;\n  try {\n    payload = rawText ? JSON.parse(rawText) : {};\n  } catch {\n    return JSON.stringify({\n      status: 'FAIL_CLOSED',\n      confidence: 'insufficient_evidence',\n      refusal_reason: 'INVALID_JSON_RESPONSE'\n    });\n  }\n  if (!res.ok || !payload || payload.confidence === 'insufficient_evidence' || !Array.isArray(payload.evidence) || payload.evidence.length === 0) {\n    return JSON.stringify({\n      status: 'FAIL_CLOSED',\n      http_status: res.status,\n      confidence: (payload && payload.confidence) || 'insufficient_evidence',\n      warnings: (payload && payload.warnings) || [],\n      refusal_reason: !res.ok ? 'HTTP_' + res.status : 'INSUFFICIENT_EVIDENCE'\n    });\n  }\n  return JSON.stringify({\n    status: 'GROUNDED',\n    evidence_pack: payload\n  });\n} catch (err) {\n  return JSON.stringify({\n    status: 'FAIL_CLOSED',\n    confidence: 'insufficient_evidence',\n    refusal_reason: 'NETWORK_ERROR',\n    detail: err && err.message ? err.message : String(err)\n  });\n}"
+        },
+        "outputAnchors": [
+          {
+            "id": "customFunctionAgentflow_0-output-customFunctionAgentflow",
+            "label": "Custom Function",
+            "name": "customFunctionAgentflow"
+          }
+        ],
+        "outputs": {},
+        "selected": false
+      }
+    },
+    {
+      "id": "conditionAgentflow_0",
+      "type": "agentFlow",
+      "position": {
+        "x": 220,
+        "y": 140
+      },
+      "positionAbsolute": {
+        "x": 220,
+        "y": 140
+      },
+      "width": 220,
+      "height": 96,
+      "selected": false,
+      "dragging": false,
+      "data": {
+        "id": "conditionAgentflow_0",
+        "label": "Cổng kiểm tra căn cứ (Fail-Closed)",
+        "version": 1.0,
+        "name": "conditionAgentflow",
+        "type": "Condition",
+        "color": "#FFB020",
+        "baseClasses": [
+          "Condition"
+        ],
+        "category": "Agent Flows",
+        "description": "Binary if/else gate: output-0 only when search precheck returned GROUNDED evidence (confidence != insufficient_evidence); Else output-1 fails closed",
+        "inputParams": [
+          {
+            "label": "Conditions",
+            "name": "conditions",
+            "type": "array",
+            "id": "conditionAgentflow_0-input-conditions-array"
+          }
+        ],
+        "inputs": {
+          "conditions": [
+            {
+              "type": "string",
+              "value1": "{{ customFunctionAgentflow_0 }}",
+              "operation": "contains",
+              "value2": "\"status\":\"GROUNDED\""
+            }
+          ]
+        },
+        "outputAnchors": [
+          {
+            "id": "conditionAgentflow_0-output-0",
+            "label": "0",
+            "name": "0"
+          },
+          {
+            "id": "conditionAgentflow_0-output-1",
+            "label": "1",
+            "name": "1"
+          }
+        ],
+        "outputs": {},
+        "selected": false
+      }
+    },
+    {
+      "id": "agentAgentflow_0",
+      "type": "agentFlow",
+      "position": {
+        "x": 560,
+        "y": 20
+      },
+      "positionAbsolute": {
+        "x": 560,
+        "y": 20
+      },
+      "width": 260,
+      "height": 100,
+      "selected": false,
+      "dragging": false,
+      "data": {
+        "id": "agentAgentflow_0",
+        "label": "Trợ lý Pháp lý Việt Nam (DOS/Luat)",
+        "version": 1.0,
+        "name": "agentAgentflow",
+        "type": "Agent",
+        "color": "#0AA06E",
+        "baseClasses": [
+          "Agent"
+        ],
+        "category": "Agent Flows",
+        "description": "Citation-grounded Vietnamese legal research agent wired to DOS Legal MCP (https://api.dos.ai/mcp/law) and REST v1 (https://api.dos.ai/v1/law)",
+        "inputParams": [
+          {
+            "label": "Model",
+            "name": "agentModel",
+            "type": "asyncOptions",
+            "id": "agentAgentflow_0-input-agentModel-asyncOptions"
+          },
+          {
+            "label": "Messages",
+            "name": "agentMessages",
+            "type": "array",
+            "id": "agentAgentflow_0-input-agentMessages-array"
+          },
+          {
+            "label": "Tools",
+            "name": "agentTools",
+            "type": "array",
+            "optional": true,
+            "id": "agentAgentflow_0-input-agentTools-array"
+          }
+        ],
+        "inputs": {
+          "agentModel": "chatOpenAI",
+          "agentModelConfig": {
+            "modelName": "gpt-4o-mini",
+            "temperature": 0.1,
+            "streaming": true
+          },
+          "agentMessages": [
+            {
+              "role": "system",
+              "content": "Bạn là Trợ lý Tra cứu Pháp luật Việt Nam hoạt động theo nguyên tắc CHỐNG BỊA ĐẶT TRÍCH DẪN (Fail-Closed Citation-Grounded), kết nối trực tiếp tới DOS Legal Core (REST https://api.dos.ai/v1/law và Streamable HTTP MCP https://api.dos.ai/mcp/law).\n\nQUY TẮC BẮT BUỘC:\n1. CHỈ trả lời dựa trên EvidencePack trả về từ https://api.dos.ai/v1/law/search và kết quả công cụ xác minh (verify_citation, check_effectiveness, get_law_as_of qua https://api.dos.ai/mcp/law hoặc custom tools). TUYỆT ĐỐI KHÔNG tự suy diễn số hiệu văn bản, điều khoản hoặc mức phạt từ trí nhớ.\n2. Trước khi khẳng định một trích dẫn cụ thể trong câu trả lời cuối cùng, BẮT BUỘC gọi công cụ `verify_citation` (và `check_effectiveness` hoặc `get_law_as_of` nếu người dùng hỏi theo mốc ngày `as_of_date`).\n3. Mọi trích dẫn pháp lý PHẢI nêu rõ:\n   - Số hiệu văn bản (`doc_number`) & Điều/Khoản/Điểm\n   - Canonical URI (`node_uri`) & mã phiên bản (`version_id`)\n   - Trạng thái hiệu lực (`effectiveness_at_date`) & khoảng hiệu lực (`valid_range`)\n   - Liên kết nguồn nhà nước chính thức (`official_url`)\n4. Nếu xuất hiện nguồn mức `quality_tier: silver` hoặc có `warnings`, PHẢI cảnh báo rõ để người dùng đối chiếu văn bản gốc trên cổng thông tin nhà nước.\n5. NGUYÊN TẮC TỪ CHỐI AN TOÀN (FAIL-CLOSED): Nếu `confidence == \"insufficient_evidence\"`, danh sách `evidence` rỗng, hoặc `verify_citation` trả về `not_found` / `contradicted`, PHẢI dừng lại và từ chối trả lời phần chưa đủ căn cứ, đồng thời hướng dẫn người dùng tra cứu trực tiếp trên https://luat.app (cổng API & MCP: https://luat.app/api-mcp). Không bao giờ truyền `tenant_org_id` trong payload."
+            },
+            {
+              "role": "user",
+              "content": "Câu hỏi pháp lý của người dùng: {{ question }}\n\nKết quả EvidencePack ban đầu từ POST https://api.dos.ai/v1/law/search:\n{{ customFunctionAgentflow_0 }}\n\nHãy gọi `verify_citation` (và `check_effectiveness` / `get_law_as_of` nếu cần đối chiếu hiệu lực theo thời điểm) qua MCP https://api.dos.ai/mcp/law trước khi trả lời bằng tiếng Việt có dấu rõ ràng kèm đầy đủ Canonical URI và `official_url`."
+            }
+          ],
+          "agentTools": [
+            {
+              "agentSelectedTool": "customMCP",
+              "agentSelectedToolRequiresHumanInput": "",
+              "agentSelectedToolConfig": {
+                "agentSelectedTool": "customMCP",
+                "mcpServerConfig": "{\n  \"url\": \"https://api.dos.ai/mcp/law\",\n  \"headers\": {\n    \"Authorization\": \"Bearer {{$vars.DOS_API_KEY}}\"\n  }\n}"
+              }
+            }
+          ],
+          "agentEnableMemory": true,
+          "agentReturnResponseAs": "userMessage"
+        },
+        "outputAnchors": [
+          {
+            "id": "agentAgentflow_0-output-agentAgentflow",
+            "label": "Agent",
+            "name": "agentAgentflow"
+          }
+        ],
+        "outputs": {},
+        "selected": false
+      }
+    },
+    {
+      "id": "directReplyAgentflow_0",
+      "type": "agentFlow",
+      "position": {
+        "x": 560,
+        "y": 260
+      },
+      "positionAbsolute": {
+        "x": 560,
+        "y": 260
+      },
+      "width": 260,
+      "height": 96,
+      "selected": false,
+      "dragging": false,
+      "data": {
+        "id": "directReplyAgentflow_0",
+        "label": "Từ chối an toàn (Thiếu căn cứ)",
+        "version": 1.0,
+        "name": "directReplyAgentflow",
+        "type": "DirectReply",
+        "color": "#F04438",
+        "baseClasses": [
+          "DirectReply"
+        ],
+        "category": "Agent Flows",
+        "description": "Deterministic fail-closed refusal when confidence is insufficient_evidence or search did not return HTTP 200 evidence",
+        "inputParams": [
+          {
+            "label": "Message",
+            "name": "directReplyMessage",
+            "type": "string",
+            "rows": 4,
+            "id": "directReplyAgentflow_0-input-directReplyMessage-string"
+          }
+        ],
+        "inputs": {
+          "directReplyMessage": "⚠️ **Chưa đủ căn cứ pháp lý xác thực** (`confidence: insufficient_evidence` hoặc truy vấn API `https://api.dos.ai/v1/law/search` chưa trả về điều khoản đạt ngưỡng).\n\nĐể chống bịa đặt trích dẫn, hệ thống tự động từ chối trả lời khi chưa có `EvidencePack` hợp lệ.\n\n- Vui lòng kiểm tra `DOS_API_KEY` (`process.env.DOS_API_KEY` hoặc `$vars.DOS_API_KEY`), hoặc nêu rõ hơn số hiệu văn bản (ví dụ `123/2020/NĐ-CP`), lĩnh vực hoặc mốc ngày `YYYY-MM-DD`.\n- Tra cứu trực tiếp văn bản gốc tại: https://luat.app (tài liệu API & MCP: https://luat.app/api-mcp)."
+        },
+        "outputAnchors": [
+          {
+            "id": "directReplyAgentflow_0-output-directReplyAgentflow",
+            "label": "Direct Reply",
+            "name": "directReplyAgentflow"
+          }
+        ],
+        "outputs": {},
+        "selected": false
+      }
+    }
+  ],
+  "edges": [
+    {
+      "id": "startAgentflow_0-customFunctionAgentflow_0",
+      "source": "startAgentflow_0",
+      "sourceHandle": "startAgentflow_0-output-startAgentflow",
+      "target": "customFunctionAgentflow_0",
+      "targetHandle": "customFunctionAgentflow_0",
+      "type": "agentFlow",
+      "data": {
+        "edgeLabel": "",
+        "isHumanInput": false
+      }
+    },
+    {
+      "id": "customFunctionAgentflow_0-conditionAgentflow_0",
+      "source": "customFunctionAgentflow_0",
+      "sourceHandle": "customFunctionAgentflow_0-output-customFunctionAgentflow",
+      "target": "conditionAgentflow_0",
+      "targetHandle": "conditionAgentflow_0",
+      "type": "agentFlow",
+      "data": {
+        "edgeLabel": "",
+        "isHumanInput": false
+      }
+    },
+    {
+      "id": "conditionAgentflow_0-agentAgentflow_0-output-0",
+      "source": "conditionAgentflow_0",
+      "sourceHandle": "conditionAgentflow_0-output-0",
+      "target": "agentAgentflow_0",
+      "targetHandle": "agentAgentflow_0",
+      "type": "agentFlow",
+      "data": {
+        "edgeLabel": "0",
+        "isHumanInput": false
+      }
+    },
+    {
+      "id": "conditionAgentflow_0-directReplyAgentflow_0-output-1",
+      "source": "conditionAgentflow_0",
+      "sourceHandle": "conditionAgentflow_0-output-1",
+      "target": "directReplyAgentflow_0",
+      "targetHandle": "directReplyAgentflow_0",
+      "type": "agentFlow",
+      "data": {
+        "edgeLabel": "1",
+        "isHumanInput": false
+      }
+    }
+  ]
+}
