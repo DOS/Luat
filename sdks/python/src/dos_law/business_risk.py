@@ -180,7 +180,7 @@ def _build_check_invoice_vendor_risk_payload(
             same_day_total_vnd, field_name="same_day_total_vnd"
         )
     if invoice_type is not None:
-        if invoice_type not in _INVOICE_TYPE_SET:
+        if not isinstance(invoice_type, str) or invoice_type not in _INVOICE_TYPE_SET:
             raise ValueError(
                 "invoice_type must be one of 'vat_einvoice', 'sales_einvoice', or 'pos_cash_register'."
             )
@@ -297,15 +297,27 @@ def _build_subscribe_changes_payload(
 
     tenant_org_id is strictly server-bound and never accepted here.
     """
-    if (
-        subscription_scope is not None
-        and subscription_scope not in _WATCH_SUBSCRIPTION_SCOPE_SET
+    if subscription_scope is not None and (
+        not isinstance(subscription_scope, str)
+        or subscription_scope not in _WATCH_SUBSCRIPTION_SCOPE_SET
     ):
         raise ValueError(
             "subscription_scope must be one of 'legal', 'business_risk_mst', or 'both'."
         )
-    if delivery_mode is not None and delivery_mode not in _WATCH_DELIVERY_MODE_SET:
+    if delivery_mode is not None and (
+        not isinstance(delivery_mode, str)
+        or delivery_mode not in _WATCH_DELIVERY_MODE_SET
+    ):
         raise ValueError("delivery_mode must be 'in_app_only' or 'webhook'.")
+
+    if domains is not None and (
+        not isinstance(domains, Sequence) or isinstance(domains, (str, bytes))
+    ):
+        raise ValueError("domains must be a sequence of strings.")
+    if doc_uris is not None and (
+        not isinstance(doc_uris, Sequence) or isinstance(doc_uris, (str, bytes))
+    ):
+        raise ValueError("doc_uris must be a sequence of strings.")
 
     domains_list = list(domains) if domains is not None else []
     doc_uris_list = list(doc_uris) if doc_uris is not None else None

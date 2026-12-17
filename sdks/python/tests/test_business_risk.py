@@ -370,6 +370,16 @@ class BusinessRiskSyncClientTests(unittest.TestCase):
                 delivery_mode="in_app_only",
                 webhook_url="https://example.com/hook",
             )
+        with self.assertRaises(ValueError):
+            client.subscribe_changes(
+                domains="tax",  # type: ignore[arg-type]
+                delivery_mode="in_app_only",
+            )
+        with self.assertRaises(ValueError):
+            client.subscribe_changes(
+                domains=["tax"],
+                delivery_mode=["in_app_only"],  # type: ignore[arg-type]
+            )
         with self.assertRaises(TypeError):
             client.subscribe_changes(
                 domains=["tax"],

@@ -64,7 +64,7 @@ invoice = client.check_invoice_vendor_risk(
 
 ## AI Agent Tool Adapters & Automatic Retries
 
-- **Bounded automatic retries:** Read-only/idempotent REST and MCP calls automatically retry HTTP `429` (honoring `Retry-After` up to `retry_max_delay`) and `503` (exponential backoff, default `max_retries=2`). Mutating writes (`subscribe_changes`, `submit_feedback`, `create_annotation`) are never auto-retried.
+- **Bounded automatic retries:** Read-only/idempotent REST and MCP calls automatically retry HTTP `429` (honoring `Retry-After` up to `retry_max_delay`) and `503` (exponential backoff, default `max_retries=2`). Mutating writes (`subscribe_changes`, `add_mst_watchlist`, `create_business_risk_correction`, `submit_feedback`, `create_annotation`) are never auto-retried.
 - **Zero-dependency framework adapters:** Export `to_openai_tools`, `to_anthropic_tools`, `to_gemini_tools`, and `execute_law_tool` synced 1:1 with the 11 canonical DOS Legal Core tools (`api.dos.ai/mcp/law`):
 
 ```python
