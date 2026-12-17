@@ -158,6 +158,8 @@ describe("Claude Agent SDK TypeScript template (examples/typescript/integration-
       assert.deepEqual(knowledgeMcp.disallowedTools, [
         "mcp__dos-law__check_obligations",
         "mcp__dos-law__subscribe_changes",
+        "mcp__dos-law__check_business_risk",
+        "mcp__dos-law__check_invoice_vendor_risk",
       ]);
 
       const execOpts = claudeMod.createClaudeSdkQueryOptions({
@@ -885,7 +887,7 @@ describe(".pre-commit-hooks.yaml schema and scripts/precommit-audit-citations.mj
     }
   });
 
-  it("never executes untrusted consumer workspace cli.js and falls back to pinned npx @dos.ai/law@0.8.0", () => {
+  it("never executes untrusted consumer workspace cli.js and falls back to pinned npx @dos.ai/law@0.9.0", () => {
     const consumerPlantedCli = resolve("/consumer-repo", "sdks/typescript/dist/cli.js");
     const trustedCli = resolve("/hook-repo", "sdks/typescript/dist/cli.js");
 
@@ -897,7 +899,7 @@ describe(".pre-commit-hooks.yaml schema and scripts/precommit-audit-citations.mj
     });
     assert.equal(untrustedIgnored.source, "npx");
     assert.equal(untrustedIgnored.cliPath, null);
-    assert.equal(untrustedIgnored.packageSpec, "@dos.ai/law@0.8.0");
+    assert.equal(untrustedIgnored.packageSpec, "@dos.ai/law@0.9.0");
 
     const trustedInv = resolvePrecommitCliInvocation({
       scriptDir: "/hook-repo/scripts",
@@ -920,7 +922,7 @@ describe(".pre-commit-hooks.yaml schema and scripts/precommit-audit-citations.mj
       winNpxCli,
       "--yes",
       "--package",
-      "@dos.ai/law@0.8.0",
+      "@dos.ai/law@0.9.0",
       "dos-law-check",
     ]);
     assert.throws(

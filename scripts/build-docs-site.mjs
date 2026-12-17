@@ -352,7 +352,7 @@ const TOOL_I18N = {
     viTitle: "Đăng ký Webhook Legal Watch theo dõi biến động pháp lý",
     enTitle: "Subscribe to Legal Watch HMAC-SHA256 Webhooks",
     viDescription:
-      "Đăng ký nhận webhook HTTPS ký HMAC-SHA256 khi có sửa đổi theo lĩnh vực/văn bản. tenant_org_id luôn được gắn phía server và chặn SSRF.",
+      "Đăng ký nhận cảnh báo in-app hoặc webhook HTTPS ký HMAC-SHA256 khi có sửa đổi theo lĩnh vực/văn bản hoặc rủi ro MST. tenant_org_id luôn được gắn phía server và chặn SSRF.",
     tsMethod: "subscribeChanges",
     pyMethod: "subscribe_changes",
     sampleArgs: {
@@ -362,6 +362,36 @@ const TOOL_I18N = {
     },
     cliSnippet:
       'DOS_LEGAL_WEBHOOK_SECRET="whsec_example_secret_at_least_16" npx --package @dos.ai/law dos-law-check webhook-send --url http://127.0.0.1:8787',
+  },
+  check_business_risk: {
+    viTitle: "Tra cứu tình trạng thuế & rủi ro pháp lý doanh nghiệp (MST/HKD)",
+    enTitle: "Check Vietnamese Taxpayer Status & Public Business Risk Bulletins",
+    viDescription:
+      "Tra cứu tình trạng đăng ký thuế chính thức (MST doanh nghiệp 10 số, chi nhánh 10-3, CCCD HKD 12 số) và danh sách rủi ro công khai (Thuế, BHXH, Đấu thầu) kèm bằng chứng gốc & liên kết xác minh.",
+    tsMethod: "checkBusinessRisk",
+    pyMethod: "check_business_risk",
+    sampleArgs: {
+      tax_code: "0101234567",
+      include_industries: true,
+      include_fuzzy_matches: false,
+      force_refresh: false,
+    },
+    cliSnippet: 'DOS_API_KEY="dos_sk_..." npx --package @dos.ai/law dos-law-check rest-check',
+  },
+  check_invoice_vendor_risk: {
+    viTitle: "Đánh giá rủi ro pháp lý hóa đơn điện tử theo ngày lập",
+    enTitle: "Evaluate Point-in-Time E-Invoice Vendor Legal Risk",
+    viDescription:
+      "Đối chiếu ngày lập hóa đơn với khoảng thời gian thông báo thuế bất lợi lịch sử và ngưỡng thanh toán không dùng tiền mặt đã qua Gate 4 (20 triệu trước 01/07/2025; 5 triệu từ 01/07/2025).",
+    tsMethod: "checkInvoiceVendorRisk",
+    pyMethod: "check_invoice_vendor_risk",
+    sampleArgs: {
+      tax_code: "0101234567",
+      invoice_date: "2026-03-15",
+      invoice_amount_vnd: 15000000,
+      invoice_type: "vat_einvoice",
+    },
+    cliSnippet: 'DOS_API_KEY="dos_sk_..." npx --package @dos.ai/law dos-law-check rest-check',
   },
 };
 
@@ -532,6 +562,70 @@ const REST_OPERATION_META = {
     tsMethod: "deleteAnnotation",
     pyMethod: "delete_annotation",
     samplePathParams: { id: "01950000-0000-7000-8000-000000000009" },
+    cliSnippet: 'DOS_API_KEY="dos_sk_..." npx --package @dos.ai/law dos-law-check rest-check',
+  },
+  getEntitlements: {
+    tier: "free",
+    viSummary: "Kiểm tra gói thương mại, hạn mức MST Watchlist (5/50/200/500) và quyền ghi",
+    tsMethod: "getEntitlements",
+    pyMethod: "get_entitlements",
+    cliSnippet: 'DOS_API_KEY="dos_sk_..." npx --package @dos.ai/law dos-law-check rest-check',
+  },
+  checkBusinessRisk: {
+    tier: "paid",
+    viSummary: "Tra cứu tình trạng thuế (MST/HKD) và danh sách rủi ro công khai (chỉ POST JSON)",
+    tsMethod: "checkBusinessRisk",
+    pyMethod: "check_business_risk",
+    sampleBody: TOOL_I18N.check_business_risk.sampleArgs,
+    cliSnippet: TOOL_I18N.check_business_risk.cliSnippet,
+  },
+  checkInvoiceVendorRisk: {
+    tier: "paid",
+    viSummary: "Đánh giá rủi ro hóa đơn điện tử theo ngày lập & ngưỡng thanh toán Gate 4",
+    tsMethod: "checkInvoiceVendorRisk",
+    pyMethod: "check_invoice_vendor_risk",
+    sampleBody: TOOL_I18N.check_invoice_vendor_risk.sampleArgs,
+    cliSnippet: TOOL_I18N.check_invoice_vendor_risk.cliSnippet,
+  },
+  listMstWatchlist: {
+    tier: "paid",
+    viSummary: "Liệt kê danh sách MST/HKD đang theo dõi rủi ro của tenant",
+    tsMethod: "listMstWatchlist",
+    pyMethod: "list_mst_watchlist",
+    sampleQuery: { limit: 50, offset: 0 },
+    cliSnippet: 'DOS_API_KEY="dos_sk_..." npx --package @dos.ai/law dos-law-check rest-check',
+  },
+  addMstWatchlistItems: {
+    tier: "paid",
+    writeRoleRequired: true,
+    viSummary: "Thêm một hoặc nhiều MST/HKD vào danh sách theo dõi rủi ro (gói trả phí / write)",
+    tsMethod: "addMstWatchlist",
+    pyMethod: "add_mst_watchlist",
+    sampleBody: {
+      items: [{ tax_code: "0101234567", label: "Nhà cung cấp vật tư chính" }],
+    },
+    cliSnippet: 'DOS_API_KEY="dos_sk_..." npx --package @dos.ai/law dos-law-check rest-check',
+  },
+  deleteMstWatchlistItem: {
+    tier: "paid",
+    writeRoleRequired: true,
+    viSummary: "Xóa một MST/HKD khỏi danh sách theo dõi rủi ro theo UUID (gói trả phí / write)",
+    tsMethod: "deleteMstWatchlistItem",
+    pyMethod: "delete_mst_watchlist_item",
+    samplePathParams: { id: "01950000-0000-7000-8000-000000000010" },
+    cliSnippet: 'DOS_API_KEY="dos_sk_..." npx --package @dos.ai/law dos-law-check rest-check',
+  },
+  createBusinessRiskCorrection: {
+    tier: "paid",
+    writeRoleRequired: true,
+    viSummary: "Gửi yêu cầu đính chính / khôi phục trạng thái rủi ro doanh nghiệp kèm bằng chứng",
+    tsMethod: "createBusinessRiskCorrection",
+    pyMethod: "create_business_risk_correction",
+    sampleBody: {
+      tax_code: "0101234567",
+      reinstatement_notice_number: "TB-2026-0042/CCT",
+      evidence_note: "Cơ quan thuế đã ban hành thông báo khôi phục mã số thuế ngày 2026-02-10.",
+    },
     cliSnippet: 'DOS_API_KEY="dos_sk_..." npx --package @dos.ai/law dos-law-check rest-check',
   },
 };
@@ -854,6 +948,8 @@ const REST_TO_MCP_TOOL = {
   verifyCitation: "verify_citation",
   checkObligations: "check_obligations",
   subscribeChanges: "subscribe_changes",
+  checkBusinessRisk: "check_business_risk",
+  checkInvoiceVendorRisk: "check_invoice_vendor_risk",
 };
 
 const MCP_TO_GO_METHOD = {
@@ -868,6 +964,8 @@ const MCP_TO_GO_METHOD = {
   verify_citation: "VerifyCitation",
   check_obligations: "CheckObligations",
   subscribe_changes: "SubscribeChanges",
+  check_business_risk: "CheckBusinessRisk",
+  check_invoice_vendor_risk: "CheckInvoiceVendorRisk",
 };
 
 const GO_CALL_EXPRESSIONS = {
@@ -958,6 +1056,37 @@ const GO_CALL_EXPRESSIONS = {
   deleteAnnotation: {
     call: `res, err := client.DeleteAnnotation(ctx, "01950000-0000-7000-8000-000000000009")`,
     print: `fmt.Println(res.Deleted)`,
+  },
+  getEntitlements: {
+    call: `res, err := client.GetEntitlements(ctx)`,
+    print: `fmt.Println(res.Tier, res.WatchlistPlan, res.WatchlistMaxMSTs)`,
+  },
+  checkBusinessRisk: {
+    call: `res, err := client.CheckBusinessRisk(ctx, &doslaw.CheckBusinessRiskRequest{\n\t\tTaxCode: "0101234567",\n\t})`,
+    mcpCall: `res, err := mcp.CheckBusinessRisk(ctx, &doslaw.CheckBusinessRiskRequest{\n\t\tTaxCode: "0101234567",\n\t})`,
+    print: `fmt.Println(res.OverallStatus, res.EntityProfile.TaxStatusCode)`,
+  },
+  checkInvoiceVendorRisk: {
+    setup: `\tamount := 15000000.0\n`,
+    call: `res, err := client.CheckInvoiceVendorRisk(ctx, &doslaw.CheckInvoiceVendorRiskRequest{\n\t\tTaxCode:          "0101234567",\n\t\tInvoiceDate:      "2026-03-15",\n\t\tInvoiceAmountVND: &amount,\n\t\tInvoiceType:      doslaw.InvoiceTypeVATEInvoice,\n\t})`,
+    mcpCall: `res, err := mcp.CheckInvoiceVendorRisk(ctx, &doslaw.CheckInvoiceVendorRiskRequest{\n\t\tTaxCode:          "0101234567",\n\t\tInvoiceDate:      "2026-03-15",\n\t\tInvoiceAmountVND: &amount,\n\t\tInvoiceType:      doslaw.InvoiceTypeVATEInvoice,\n\t})`,
+    print: `fmt.Println(res.TemporalVerdict)`,
+  },
+  listMstWatchlist: {
+    call: `res, err := client.ListMstWatchlist(ctx, &doslaw.ListMstWatchlistRequest{Limit: 50, Offset: 0})`,
+    print: `fmt.Println(res.Total, res.WatchlistPlan)`,
+  },
+  addMstWatchlistItems: {
+    call: `res, err := client.AddMstWatchlist(ctx, &doslaw.AddMstWatchlistRequest{\n\t\tItems: []doslaw.AddMstWatchlistItemInput{{TaxCode: "0101234567", Label: "Nhà cung cấp vật tư chính"}},\n\t})`,
+    print: `fmt.Println(res.TotalWatched, len(res.Added))`,
+  },
+  deleteMstWatchlistItem: {
+    call: `res, err := client.DeleteMstWatchlistItem(ctx, "01950000-0000-7000-8000-000000000010")`,
+    print: `fmt.Println(res.Deleted, res.TotalWatched)`,
+  },
+  createBusinessRiskCorrection: {
+    call: `res, err := client.CreateBusinessRiskCorrection(ctx, &doslaw.CreateBusinessRiskCorrectionRequest{\n\t\tTaxCode:                   "0101234567",\n\t\tReinstatementNoticeNumber: "TB-2026-0042/CCT",\n\t\tEvidenceNote:              "Cơ quan thuế đã ban hành thông báo khôi phục mã số thuế ngày 2026-02-10.",\n\t})`,
+    print: `fmt.Println(res.RequestID, res.Status)`,
   },
 };
 
@@ -1147,7 +1276,11 @@ function buildRestSnippets(method, path, opId, meta) {
   if (opId === "getWikiTopicBySlug") {
     tsCall = `const topic = await client.getWikiTopicBySlug(${JSON.stringify(meta.samplePathParams.slug)}, { include_stale: false });`;
     pyCall = `topic = client.get_wiki_topic_by_slug(${JSON.stringify(meta.samplePathParams.slug)}, include_stale=False)`;
-  } else if (opId === "deleteWatchSubscription" || opId === "deleteAnnotation") {
+  } else if (
+    opId === "deleteWatchSubscription" ||
+    opId === "deleteAnnotation" ||
+    opId === "deleteMstWatchlistItem"
+  ) {
     const idVal = meta.samplePathParams.id;
     tsCall = `const result = await client.${meta.tsMethod}(${JSON.stringify(idVal)});`;
     pyCall = `result = client.${meta.pyMethod}(${JSON.stringify(idVal)})`;
@@ -1330,7 +1463,7 @@ function extractPythonSdkMeta(repoRoot) {
   const requiresMatch = raw.match(/^\s*requires-python\s*=\s*"([^"]+)"/m);
   return {
     name: nameMatch?.[1] ?? "dos-law",
-    version: versionMatch?.[1] ?? "0.8.0",
+    version: versionMatch?.[1] ?? "0.9.0",
     requiresPython: requiresMatch?.[1] ?? ">=3.11",
   };
 }
@@ -1343,7 +1476,7 @@ function extractPhpSdkMeta(repoRoot) {
   const versionMatch = versionRaw.match(/SDK_VERSION\s*=\s*['"]([^'"]+)['"]/);
   return {
     name: composer.name ?? "dos-ai/law",
-    version: versionMatch?.[1] ?? "0.8.0",
+    version: versionMatch?.[1] ?? "0.9.0",
     requiresPhp: composer.require?.php ?? ">=8.2",
   };
 }
@@ -1358,7 +1491,7 @@ function extractDotnetSdkMeta(repoRoot) {
   const tfmMatch = csproj.match(/<TargetFramework>([^<]+)<\/TargetFramework>/);
   return {
     name: pkgMatch?.[1] ?? "Dos.Law",
-    version: versionMatch?.[1] ?? "0.8.0",
+    version: versionMatch?.[1] ?? "0.9.0",
     targetFramework: tfmMatch?.[1] ?? "net8.0",
   };
 }
@@ -1657,7 +1790,7 @@ export function generateLlmsTxt(data, repoRoot = REPO_ROOT) {
     `- [REST API v1 Base URL](${data.meta.restBaseUrl}): Production OpenAPI ${data.meta.openApiVersion} base (${data.meta.counts.restOpsFree} free read ops, ${data.meta.counts.restOpsPaid} paid/tenant ops)`,
     `- [Streamable HTTP MCP Endpoint](${data.meta.mcpEndpoint}): Remote MCP ${data.meta.mcpProtocolVersion} server (${data.meta.counts.mcpToolsFree} free tools, ${data.meta.counts.mcpToolsPaid} paid/tenant tools)`,
     `- [Live OpenAPI Discovery](https://api.dos.ai/v1/law/openapi.json): Live OpenAPI 3.1.0 JSON schema served directly by api.dos.ai`,
-    `- [Full LLM Reference (llms-full.txt)](${pagesBase}/llms-full.txt): Complete single-file reference covering all 19 REST endpoints, 11 MCP tools, 13 error codes, and TypeScript/Python/Go/curl/JSON-RPC snippets`,
+    `- [Full LLM Reference (llms-full.txt)](${pagesBase}/llms-full.txt): Complete single-file reference covering all 26 REST endpoints, 13 MCP tools, 13 error codes, and TypeScript/Python/Go/curl/JSON-RPC snippets`,
     `- [Static OpenAPI v1 YAML](${pagesBase}/openapi-v1.yaml): Canonical OpenAPI 3.1.0 specification synced with docs/openapi-v1.yaml`,
     `- [Custom GPT Actions OpenAPI](${pagesBase}/openapi-custom-gpt.json): Trimmed 10-operation read-only OpenAPI JSON for ChatGPT Custom GPT Builder`,
     "",
@@ -1672,7 +1805,7 @@ export function generateLlmsTxt(data, repoRoot = REPO_ROOT) {
     "## MCP Registry, Client Configs, Plugins & Agent Skills",
     "",
     `- [Official MCP Registry Manifest (server.json)](${githubBlobBase}/server.json): Official MCP Registry descriptor for \`${serverJson.name}\` with matching \`sdks/typescript/package.json\` \`mcpName\` and publishing workflow ([Guide](${githubBlobBase}/docs/mcp-registry.md))`,
-    `- [MCP 11-Tool Manifest (mcp/tools.json)](${githubBlobBase}/mcp/tools.json): Canonical JSON inputSchema & outputSchema definitions for all 11 tools`,
+    `- [MCP 13-Tool Manifest (mcp/tools.json)](${githubBlobBase}/mcp/tools.json): Canonical JSON inputSchema & outputSchema definitions for all 13 tools`,
     `- [${data.meta.counts.localConfigsTotal} Local CLI/IDE MCP Configs (mcp/configs/)](${githubTreeBase}/mcp/configs): Ready-to-use templates for ${data.localConfigs.map((c) => c.label).join(", ")}`,
     `- [Claude Code Plugin & AI Coding Rule Packs (connectors/)](${githubTreeBase}/connectors): Self-contained Claude Code plugin bundle (\`connectors/claude-code-plugin/\` \`dos-law\`) and drop-in Cursor/Windsurf/Copilot/CLAUDE rule packs (\`connectors/ai-rules/\`)`,
     `- [Agent Skills (skills/ — npx skills add DOS/Luat)](${githubTreeBase}/skills): ${skills.map((s) => `\`${s.name}\``).join(", ")}`,
@@ -1690,7 +1823,7 @@ export function generateLlmsTxt(data, repoRoot = REPO_ROOT) {
     `- [API Collections & 4 Scenario Packs (collections/)](${githubTreeBase}/collections): Postman, Insomnia, and Bruno API collections (20 endpoint requests + 4 end-to-end Vietnamese legal workflow scenario packs) synced with OpenAPI v1`,
     `- [Legal AI Benchmarks (benchmarks/)](${githubTreeBase}/benchmarks): 8-axis Vietnamese Legal AI Benchmark methodology and public scoreboards`,
     `- [Public Roadmap (ROADMAP.md)](${githubBlobBase}/ROADMAP.md): Shipped milestones and upstream-gated roadmap ([Tiếng Việt](${githubBlobBase}/ROADMAP.vi.md))`,
-    `- [Interactive Developer Portal & Offline Sandbox Explorer](${pagesBase}/): Bilingual (VI/EN) portal with 100% client-side Interactive API & MCP Sandbox Explorer (19 REST v1 routes, 11 MCP tools + initialize + tools/list, Prod/Beta target toggle, visual EvidencePack cards, Raw Request/Response JSON tabs, $DOS_API_KEY 1-click commands), Snippet Generator, Canonical URI Inspector, and Web Crypto HMAC tester`,
+    `- [Interactive Developer Portal & Offline Sandbox Explorer](${pagesBase}/): Bilingual (VI/EN) portal with 100% client-side Interactive API & MCP Sandbox Explorer (26 REST v1 routes, 13 MCP tools + initialize + tools/list, Prod/Beta target toggle, visual EvidencePack cards, Raw Request/Response JSON tabs, $DOS_API_KEY 1-click commands), Snippet Generator, Canonical URI Inspector, and Web Crypto HMAC tester`,
     `- [Daily Live Contract Smoke Check](${githubBlobBase}/.github/workflows/contract-smoke.yml): Scheduled contract parity verification against https://api.dos.ai/v1/law and https://api.dos.ai/mcp/law`,
     "",
   ];
@@ -1837,7 +1970,7 @@ export function generateLlmsFullTxt(data, repoRoot = REPO_ROOT) {
     "  - `collections/{postman,insomnia,bruno}/`: 20 OpenAPI v1 requests + 4 end-to-end Vietnamese legal workflow scenario packs (VAT transitions, e-invoice compliance, labor/SI, Legal Watch)",
     "- **Starter Examples (`examples/`):** `examples/typescript/` (including `integration-claude-agent.ts`), `examples/python/` (including `integration_crewai.py`, `integration_llamaindex.py`, `integration_google_adk.py`, & `integration_pydantic_ai.py`), `examples/google-sheets/Code.gs`, `examples/excel-office-scripts/dos-law-excel.osts` (Microsoft Excel Office Scripts + Power Automate), `examples/telegram-law-bot/`, `examples/zalo-oa-law-bot/`, `examples/slack-lark-law-bot/`, `examples/discord-law-bot/`, `examples/teams-law-bot/`",
     "- **Citation Audit GitHub Action & Pre-commit Hook (`actions/audit-citations/`, `.pre-commit-hooks.yaml`):** Reusable composite GitHub Action and local `pre-commit` hook (`scripts/precommit-audit-citations.mjs`) auditing Markdown, contracts, and docs for Vietnamese legal citations and Canonical ELI/AKN URIs (`offline` & `live` modes).",
-    "- **Offline Sandbox Explorer (`site/` / GitHub Pages):** 100% client-side bilingual (EN/VI) Interactive API & MCP Sandbox Explorer (`#sandbox-explorer`) covering all 19 REST v1 routes and 11 MCP `2025-03-26` tools + `initialize` + `tools/list`, Prod/Beta toggle, live Canonical URI & ISO date validation, visual `EvidencePack` cards, Raw Request/Response JSON tabs, and 1-click `$DOS_API_KEY` terminal commands.",
+    "- **Offline Sandbox Explorer (`site/` / GitHub Pages):** 100% client-side bilingual (EN/VI) Interactive API & MCP Sandbox Explorer (`#sandbox-explorer`) covering all 26 REST v1 routes and 13 MCP `2025-03-26` tools + `initialize` + `tools/list`, Prod/Beta toggle, live Canonical URI & ISO date validation, visual `EvidencePack` cards, Raw Request/Response JSON tabs, and 1-click `$DOS_API_KEY` terminal commands.",
     "",
     `## 5. Standard Error Codes (${data.errorCodes.length} \`LawErrorCode\` Values)`,
     "",
@@ -2026,13 +2159,13 @@ export function verifyBuiltDocsSite({
     }
   }
 
-  // 2. Validate all 11 MCP tools
+  // 2. Validate all 13 MCP tools
   const sourceTools = JSON.parse(
     readFileSync(join(repoRoot, "mcp/tools.json"), "utf8")
   ).tools;
   assert(
-    Array.isArray(data.tools) && data.tools.length === 11,
-    `Expected 11 MCP tools, got ${data.tools?.length}`
+    Array.isArray(data.tools) && data.tools.length === 13,
+    `Expected 13 MCP tools, got ${data.tools?.length}`
   );
   const builtToolNames = (data.tools ?? []).map((t) => t.name);
   const sourceToolNames = sourceTools.map((t) => t.name);
@@ -2091,16 +2224,16 @@ export function verifyBuiltDocsSite({
 
   // 4. Validate REST v1 routes parsed from docs/openapi-v1.yaml
   assert(
-    data.meta?.counts?.restPathsTotal === 17,
-    `Expected 17 REST v1 paths from docs/openapi-v1.yaml, got ${data.meta?.counts?.restPathsTotal}`
+    data.meta?.counts?.restPathsTotal === 23,
+    `Expected 23 REST v1 paths from docs/openapi-v1.yaml, got ${data.meta?.counts?.restPathsTotal}`
   );
   assert(
-    Array.isArray(data.restRoutes) && data.restRoutes.length === 19,
-    `Expected 19 REST v1 operations from docs/openapi-v1.yaml, got ${data.restRoutes?.length}`
+    Array.isArray(data.restRoutes) && data.restRoutes.length === 26,
+    `Expected 26 REST v1 operations from docs/openapi-v1.yaml, got ${data.restRoutes?.length}`
   );
   assert(
-    data.meta?.counts?.restOpsFree === 11 && data.meta?.counts?.restOpsPaid === 8,
-    `Expected 11 Free / 8 Paid REST routes, got ${data.meta?.counts?.restOpsFree}/${data.meta?.counts?.restOpsPaid}`
+    data.meta?.counts?.restOpsFree === 12 && data.meta?.counts?.restOpsPaid === 14,
+    `Expected 12 Free / 14 Paid REST routes, got ${data.meta?.counts?.restOpsFree}/${data.meta?.counts?.restOpsPaid}`
   );
   assert(
     Array.isArray(data.errorCodes) &&

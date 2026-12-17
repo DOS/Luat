@@ -25,9 +25,9 @@ Apply these rules whenever editing, generating, or reviewing Vietnamese legal ci
   - Strictly increasing hierarchy depth: `part`/`app` (1) < `ch` (2) < `sec` (3) < `art` (4) < `cl` (5) < `pt` (6).
   - Always report immutable `version_id` (`uuidv7`) and `official_url` alongside `node_uri`.
 
-## 3. Exact 11 MCP Tools (`mcp/tools.json`)
+## 3. Exact 13 MCP Tools (`mcp/tools.json`)
 
-Use only these 11 canonical tool names:
+Use only these 13 canonical tool names:
 
 1. `search_laws` — Hybrid search (`query`, `domains?`, `as_of_date?`, `min_tier?`, `doc_type?`, `status?`, `issuer?`, `year?`, `search_in?`, `scope?`, `province?`, `limit?`). Never combine `province` with `scope: "central"`.
 2. `get_article` — Exact clause/article (`node_uri`, `as_of_date?`) with breadcrumbs and active amendments.
@@ -39,7 +39,9 @@ Use only these 11 canonical tool names:
 8. `get_wiki_topic` — Derived Legal Wiki discovery (`slug_or_query`, `include_stale?`); discovery-only, never authoritative alone.
 9. `verify_citation` — Anti-hallucination verifier (`claim_text`, `cited_doc_number`, `cited_article?`, `as_of_date?`).
 10. `check_obligations` — Paid deterministic `human_approved` Compliance Rules (`entity_profile`, `period_ym`) backed by Gold `source_version_ids`.
-11. `subscribe_changes` — Paid Legal Watch HTTPS webhook registration (`domains`, `doc_uris?`, `entity_profile_id?`, `webhook_url`); HTTPS-only with SSRF blocking.
+11. `subscribe_changes` — Paid Legal Watch in-app or HTTPS webhook registration (`domains?`, `doc_uris?`, `entity_profile_id?`, `webhook_url?`, `subscription_scope?`, `delivery_mode?`); HTTPS-only with SSRF blocking.
+12. `check_business_risk` — Paid Vietnamese taxpayer registration status (MST/HKD) and public risk bulletins (`tax_code`, `include_industries?`, `include_fuzzy_matches?`, `force_refresh?`); REST is strictly `POST /v1/law/risk/lookup` JSON body.
+13. `check_invoice_vendor_risk` — Paid point-in-time e-invoice vendor risk evaluation (`tax_code`, `invoice_date`, `invoice_amount_vnd?`, `same_day_total_vnd?`, `invoice_type?`) against historical tax notice windows and Gate 4 thresholds.
 
 ## 4. Fail-Closed Verification & Execution Safety
 

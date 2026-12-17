@@ -329,18 +329,17 @@ LAW_TOOL_DEFINITIONS: tuple[LawToolDefinition, ...] = (
     },
     {
         "name": "subscribe_changes",
-        "description": "Register Legal Watch webhook notifications for the server-verified authenticated tenant (tenant_org_id is strictly server-bound; webhook_url enforces HTTPS-only + SSRF blocking).",
+        "description": "Register Legal Watch in-app and optional HTTPS webhook notifications for the server-verified authenticated tenant (tenant_org_id is strictly server-bound; webhook_url enforces HTTPS-only + SSRF blocking).",
         "tier": "paid",
         "read_only": False,
         "input_schema": {
             "type": "object",
             "additionalProperties": False,
-            "required": ["domains", "webhook_url"],
             "properties": {
                 "domains": {
                     "type": "array",
-                    "minItems": 1,
                     "maxItems": 20,
+                    "default": [],
                     "items": {"type": "string", "minLength": 1},
                 },
                 "doc_uris": {
@@ -350,11 +349,54 @@ LAW_TOOL_DEFINITIONS: tuple[LawToolDefinition, ...] = (
                 },
                 "entity_profile_id": {"type": "string", "format": "uuid"},
                 "webhook_url": {
-                    "type": "string",
+                    "type": ["string", "null"],
                     "format": "uri",
                     "pattern": "^https://",
                 },
+                "subscription_scope": {
+                    "type": "string",
+                    "enum": ["legal", "business_risk_mst", "both"],
+                },
+                "delivery_mode": {
+                    "type": "string",
+                    "enum": ["in_app_only", "webhook"],
+                },
             },
+            "anyOf": [
+                {
+                    "required": ["domains"],
+                    "properties": {"domains": {"minItems": 1}},
+                },
+                {
+                    "required": ["doc_uris"],
+                    "properties": {"doc_uris": {"minItems": 1}},
+                },
+                {
+                    "required": ["subscription_scope"],
+                    "properties": {"subscription_scope": {"const": "business_risk_mst"}},
+                },
+            ],
+            "allOf": [
+                {
+                    "if": {
+                        "required": ["delivery_mode"],
+                        "properties": {"delivery_mode": {"const": "webhook"}},
+                    },
+                    "then": {
+                        "required": ["webhook_url"],
+                        "properties": {"webhook_url": {"type": "string"}},
+                    },
+                },
+                {
+                    "if": {
+                        "required": ["delivery_mode"],
+                        "properties": {"delivery_mode": {"const": "in_app_only"}},
+                    },
+                    "then": {
+                        "properties": {"webhook_url": {"type": "null"}},
+                    },
+                },
+            ],
         },
     },
 )
@@ -364,7 +406,7 @@ BUSINESS_RISK_LAW_TOOL_DEFINITIONS: tuple[LawToolDefinition, ...] = (
     {
         "name": "check_business_risk",
         "description": "Look up official Vietnamese taxpayer registration status (MST/HKD) and CAPTCHA-free public risk bulletins (Tax, BHXH, Procurement) with full evidence provenance and 1-click official deep links.",
-        "tier": "free",
+        "tier": "paid",
         "read_only": True,
         "input_schema": {
             "type": "object",
@@ -385,7 +427,7 @@ BUSINESS_RISK_LAW_TOOL_DEFINITIONS: tuple[LawToolDefinition, ...] = (
     {
         "name": "check_invoice_vendor_risk",
         "description": "Evaluate point-in-time Vietnamese e-invoice vendor legal risk against historical tax notice windows and Gate 4 human-approved statutory thresholds (Decree 125/2020, Law 48/2024, Law 108/2025).",
-        "tier": "free",
+        "tier": "paid",
         "read_only": True,
         "input_schema": {
             "type": "object",
@@ -430,7 +472,7 @@ def get_law_tool_definitions(
     *,
     include_paid: bool = True,
     read_only_only: bool = False,
-    include_business_risk: bool = False,
+    include_business_risk: bool = True,
     names: Sequence[LawToolName] | None = None,
 ) -> list[LawToolDefinition]:
     allowed_names = set(names) if names is not None else None
@@ -455,7 +497,7 @@ def to_openai_tools(
     *,
     include_paid: bool = True,
     read_only_only: bool = False,
-    include_business_risk: bool = False,
+    include_business_risk: bool = True,
     names: Sequence[LawToolName] | None = None,
 ) -> list[dict[str, Any]]:
     return [
@@ -480,7 +522,7 @@ def to_anthropic_tools(
     *,
     include_paid: bool = True,
     read_only_only: bool = False,
-    include_business_risk: bool = False,
+    include_business_risk: bool = True,
     names: Sequence[LawToolName] | None = None,
 ) -> list[dict[str, Any]]:
     return [
@@ -502,7 +544,7 @@ def to_gemini_tools(
     *,
     include_paid: bool = True,
     read_only_only: bool = False,
-    include_business_risk: bool = False,
+    include_business_risk: bool = True,
     names: Sequence[LawToolName] | None = None,
 ) -> list[dict[str, Any]]:
     return [
@@ -531,7 +573,7 @@ def execute_law_tool(
     *,
     include_paid: bool = True,
     read_only_only: bool = False,
-    include_business_risk: bool = False,
+    include_business_risk: bool = True,
     names: Sequence[LawToolName] | None = None,
 ) -> Any:
     allowed = {

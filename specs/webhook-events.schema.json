@@ -1,14 +1,20 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://law.dos.ai/schemas/v1/webhook-events.schema.json",
+  "$id": "https://api.dos.ai/v1/law/schemas/webhook-events.schema.json",
   "title": "DOS Legal Watch Webhook Event",
-  "description": "Flat discriminated union of HMAC-SHA256 signed Legal Watch webhook events delivered by law.dos.ai (synced with packages/luat-contracts).",
+  "description": "Flat 4-branch discriminated union of HMAC-SHA256 signed Legal Watch & Business Risk webhook events delivered by api.dos.ai/v1/law (synced with packages/luat-contracts).",
   "oneOf": [
     {
       "$ref": "#/$defs/ObligationImpactedWebhookEvent"
     },
     {
       "$ref": "#/$defs/StandardLegalWebhookEvent"
+    },
+    {
+      "$ref": "#/$defs/BusinessRiskDetectedWebhookEvent"
+    },
+    {
+      "$ref": "#/$defs/BusinessStatusChangedWebhookEvent"
     }
   ],
   "$defs": {
@@ -17,6 +23,134 @@
       "minLength": 8,
       "maxLength": 256,
       "pattern": "^vn/(?:hp|bl|luat|nq|pl|l|nd|qd|tt|ttlt|ct|vbhn|cv|tb|khac)/(?:19|20|21)[0-9]{2}/[a-z0-9](?:[a-z0-9-]{0,62}[a-z0-9])?$"
+    },
+    "CanonicalNodeUri": {
+      "type": "string",
+      "minLength": 8,
+      "maxLength": 256,
+      "pattern": "^vn/(?:hp|bl|luat|nq|pl|l|nd|qd|tt|ttlt|ct|vbhn|cv|tb|khac)/(?:19|20|21)[0-9]{2}/[a-z0-9](?:[a-z0-9-]{0,62}[a-z0-9])?(?:/(?:part|ch|sec|art|cl|pt|app)-[a-z0-9-]+)*$"
+    },
+    "TaxCode": {
+      "type": "string",
+      "pattern": "^(\\d{10}|\\d{10}-\\d{3}|\\d{12})$",
+      "description": "Vietnamese tax code: 10-digit enterprise MST, 10-3 branch MST, or 12-digit CCCD household business (HKD)."
+    },
+    "TaxStatusCode": {
+      "type": "string",
+      "enum": ["00", "01", "03", "04", "05", "06", "unknown"]
+    },
+    "BusinessRiskNoticeType": {
+      "type": "string",
+      "enum": [
+        "tax_high_risk_invoice",
+        "tax_abandoned_address",
+        "tax_status_03_ceased",
+        "tax_invoice_suspension",
+        "tax_invoice_suspension_lifted",
+        "tax_debt_public",
+        "tax_exit_ban",
+        "bhxh_delinquent",
+        "procurement_ban",
+        "food_safety_violation",
+        "securities_sanction",
+        "ecommerce_violation"
+      ]
+    },
+    "AdverseBusinessRiskNoticeType": {
+      "type": "string",
+      "enum": [
+        "tax_high_risk_invoice",
+        "tax_abandoned_address",
+        "tax_status_03_ceased",
+        "tax_invoice_suspension",
+        "tax_debt_public",
+        "tax_exit_ban",
+        "bhxh_delinquent",
+        "procurement_ban",
+        "food_safety_violation",
+        "securities_sanction",
+        "ecommerce_violation"
+      ]
+    },
+    "BusinessRiskMatchConfidence": {
+      "type": "string",
+      "enum": ["exact_mst", "exact_org_code", "normalized_name_address"]
+    },
+    "ExactEntityMatchConfidence": {
+      "type": "string",
+      "enum": ["exact_mst", "exact_org_code"]
+    },
+    "RiskEvidenceSignal": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "record_id",
+        "notice_type",
+        "source_name",
+        "notice_number",
+        "issuing_authority",
+        "notice_date",
+        "effective_from",
+        "effective_to",
+        "status_summary_verbatim",
+        "amount_vnd",
+        "source_url",
+        "synced_at",
+        "match_confidence",
+        "is_active"
+      ],
+      "properties": {
+        "record_id": { "type": "string", "format": "uuid" },
+        "notice_type": { "$ref": "#/$defs/BusinessRiskNoticeType" },
+        "source_name": { "type": "string", "minLength": 1 },
+        "notice_number": { "type": "string", "minLength": 1 },
+        "issuing_authority": { "type": "string", "minLength": 1 },
+        "notice_date": { "type": "string", "format": "date" },
+        "effective_from": { "type": ["string", "null"], "format": "date" },
+        "effective_to": { "type": ["string", "null"], "format": "date" },
+        "status_summary_verbatim": { "type": "string", "minLength": 1 },
+        "amount_vnd": { "type": ["number", "null"] },
+        "source_url": { "type": "string", "format": "uri", "pattern": "^https?://" },
+        "synced_at": { "type": "string", "format": "date-time" },
+        "match_confidence": { "$ref": "#/$defs/BusinessRiskMatchConfidence" },
+        "is_active": { "type": "boolean" }
+      }
+    },
+    "ConfirmedRiskEvidenceSignal": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "record_id",
+        "notice_type",
+        "source_name",
+        "notice_number",
+        "issuing_authority",
+        "notice_date",
+        "effective_from",
+        "effective_to",
+        "status_summary_verbatim",
+        "amount_vnd",
+        "source_url",
+        "synced_at",
+        "match_confidence",
+        "is_active"
+      ],
+      "properties": {
+        "record_id": { "type": "string", "format": "uuid" },
+        "notice_type": { "$ref": "#/$defs/AdverseBusinessRiskNoticeType" },
+        "source_name": { "type": "string", "minLength": 1 },
+        "notice_number": { "type": "string", "minLength": 1 },
+        "issuing_authority": { "type": "string", "minLength": 1 },
+        "notice_date": { "type": "string", "format": "date" },
+        "effective_from": { "type": ["string", "null"], "format": "date" },
+        "effective_to": { "type": ["string", "null"], "format": "date" },
+        "status_summary_verbatim": { "type": "string", "minLength": 1 },
+        "amount_vnd": { "type": ["number", "null"] },
+        "source_url": { "type": "string", "format": "uri", "pattern": "^https?://" },
+        "synced_at": { "type": "string", "format": "date-time" },
+        "match_confidence": { "$ref": "#/$defs/ExactEntityMatchConfidence" },
+        "is_active": { "const": true }
+      }
     },
     "ObligationImpactedWebhookEvent": {
       "type": "object",
@@ -45,6 +179,9 @@
         },
         "doc_uri": {
           "$ref": "#/$defs/CanonicalDocUri"
+        },
+        "node_uri": {
+          "$ref": "#/$defs/CanonicalNodeUri"
         },
         "doc_number": {
           "type": "string",
@@ -93,6 +230,9 @@
         "doc_uri": {
           "$ref": "#/$defs/CanonicalDocUri"
         },
+        "node_uri": {
+          "$ref": "#/$defs/CanonicalNodeUri"
+        },
         "doc_number": {
           "type": "string",
           "minLength": 1
@@ -114,6 +254,127 @@
         "summary": {
           "type": "string",
           "minLength": 1
+        }
+      }
+    },
+    "BusinessRiskDetectedWebhookEvent": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "event_type",
+        "delivery_id",
+        "occurred_at",
+        "tax_code",
+        "provenance"
+      ],
+      "properties": {
+        "event_type": {
+          "const": "business.risk.detected"
+        },
+        "delivery_id": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "occurred_at": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "doc_uri": {
+          "$ref": "#/$defs/CanonicalDocUri"
+        },
+        "node_uri": {
+          "$ref": "#/$defs/CanonicalNodeUri"
+        },
+        "doc_number": {
+          "type": "string",
+          "minLength": 1
+        },
+        "domains": {
+          "type": "array",
+          "default": [],
+          "items": { "type": "string", "minLength": 1 }
+        },
+        "tax_code": {
+          "$ref": "#/$defs/TaxCode"
+        },
+        "tax_status_code": {
+          "$ref": "#/$defs/TaxStatusCode"
+        },
+        "effective_from": {
+          "type": "string",
+          "format": "date"
+        },
+        "summary": {
+          "type": "string",
+          "minLength": 1
+        },
+        "provenance": {
+          "$ref": "#/$defs/ConfirmedRiskEvidenceSignal"
+        }
+      }
+    },
+    "BusinessStatusChangedWebhookEvent": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "event_type",
+        "delivery_id",
+        "occurred_at",
+        "tax_code",
+        "tax_status_code"
+      ],
+      "properties": {
+        "event_type": {
+          "const": "business.status.changed"
+        },
+        "delivery_id": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "occurred_at": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "doc_uri": {
+          "$ref": "#/$defs/CanonicalDocUri"
+        },
+        "node_uri": {
+          "$ref": "#/$defs/CanonicalNodeUri"
+        },
+        "doc_number": {
+          "type": "string",
+          "minLength": 1
+        },
+        "domains": {
+          "type": "array",
+          "default": [],
+          "items": { "type": "string", "minLength": 1 }
+        },
+        "tax_code": {
+          "$ref": "#/$defs/TaxCode"
+        },
+        "tax_status_code": {
+          "$ref": "#/$defs/TaxStatusCode"
+        },
+        "previous_tax_status_code": {
+          "oneOf": [
+            { "$ref": "#/$defs/TaxStatusCode" },
+            { "type": "null" }
+          ]
+        },
+        "effective_from": {
+          "type": "string",
+          "format": "date"
+        },
+        "summary": {
+          "type": "string",
+          "minLength": 1
+        },
+        "provenance": {
+          "oneOf": [
+            { "$ref": "#/$defs/RiskEvidenceSignal" },
+            { "type": "null" }
+          ]
         }
       }
     }

@@ -19,9 +19,9 @@ Follow these repository rules whenever generating, reviewing, or explaining Viet
    - Strictly increasing depth order: `part`/`app` (1) < `ch` (2) < `sec` (3) < `art` (4) < `cl` (5) < `pt` (6).
 4. **Required Attribution Metadata:** Include `doc_number`, `node_uri`, immutable `version_id` (`uuidv7`), `effectiveness_at_date` + `valid_range`, and `official_url`.
 
-## Exact 11 MCP Tools (`mcp/tools.json`)
+## Exact 13 MCP Tools (`mcp/tools.json`)
 
-- **Knowledge / Read-Only (9 tools):**
+- **Knowledge / Read-Only (9 free tools):**
   - `search_laws` — hybrid bitemporal search (never combine `province` with `scope: "central"`).
   - `get_article` — exact clause/article with hierarchy breadcrumbs and active amendments.
   - `get_law_as_of` — point-in-time consolidated text (always display `consolidation_type` and `official_source_disclaimer`).
@@ -31,9 +31,11 @@ Follow these repository rules whenever generating, reviewing, or explaining Viet
   - `get_recent_changes` — newly published/amended/repealed/upcoming provisions since `since_date` (surface `preliminary` flag).
   - `get_wiki_topic` — Legal Wiki discovery synthesis (check `verification_status` / `staleness_reason`; never treat as binding law).
   - `verify_citation` — anti-hallucination verifier checking existence, effectiveness on `as_of_date`, and claim support.
-- **Execution / Watch (2 paid tools):**
+- **Execution, Watch & Business Risk (4 paid tools):**
   - `check_obligations` — deterministic `human_approved` Compliance Rules backed by Gold `source_version_ids`.
-  - `subscribe_changes` — Legal Watch HTTPS webhook subscription (public `https://` SSRF-safe `webhook_url`, one-time `signing_secret_once`, verify incoming `HMAC-SHA256` signatures over raw unparsed request body bytes).
+  - `subscribe_changes` — Legal Watch in-app or HTTPS webhook subscription (`subscription_scope`, `delivery_mode`, public `https://` SSRF-safe `webhook_url`, one-time `signing_secret_once`, verify incoming `HMAC-SHA256` signatures over raw unparsed request body bytes).
+  - `check_business_risk` — Vietnamese taxpayer registration status (MST/HKD) & public risk bulletins (REST is strictly `POST /v1/law/risk/lookup` JSON body, never GET).
+  - `check_invoice_vendor_risk` — point-in-time e-invoice vendor risk evaluation against historical tax notice windows and Gate 4 human-approved cashless thresholds.
 
 ## Fail-Closed Verification Policy
 

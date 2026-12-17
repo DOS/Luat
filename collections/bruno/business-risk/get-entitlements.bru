@@ -1,0 +1,28 @@
+meta {
+  name: Get Entitlements
+  type: http
+  seq: 1
+}
+
+get {
+  url: {{base_url}}/entitlements
+  body: none
+  auth: bearer
+}
+
+headers {
+  Accept: application/json
+}
+
+auth:bearer {
+  token: {{api_key}}
+}
+
+docs {
+  Inspect caller commercial tier, MST Watchlist plan, cap, and write permission
+
+  Returns the server-resolved commercial tier (free, usage_based_cloud, enterprise, or private_deployment), orthogonal MST Watchlist plan (free 5 / starter 50 / business 200 / enterprise 500), effective watchlist_max_msts cap, and can_write flag.
+
+  Operation ID: getEntitlements
+  Access: Free & Paid tiers
+}

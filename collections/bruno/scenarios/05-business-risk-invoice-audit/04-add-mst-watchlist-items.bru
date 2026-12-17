@@ -1,0 +1,40 @@
+meta {
+  name: 04. Add Seller MST to Watchlist
+  type: http
+  seq: 4
+}
+
+post {
+  url: {{base_url}}/risk/watchlist
+  body: json
+  auth: bearer
+}
+
+headers {
+  Content-Type: application/json
+  Accept: application/json
+}
+
+auth:bearer {
+  token: {{api_key}}
+}
+
+body:json {
+  {
+    "items": [
+      {
+        "tax_code": "0101234567",
+        "label": "Nhà cung cấp kiểm tra hóa đơn Q1/2026"
+      }
+    ]
+  }
+}
+
+docs {
+  Step 4/4 (Rủi ro doanh nghiệp & Hóa đơn): Add the audited seller MST to the tenant Business Risk watchlist for ongoing monitoring (Paid tier, write role).
+
+  Add one or more MST/HKD tax codes to the tenant's Business Risk watchlist (paid/write tier)
+
+  Operation ID: addMstWatchlistItems
+  Access: Paid tier (non-viewer organization role required)
+}

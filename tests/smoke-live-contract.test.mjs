@@ -107,23 +107,32 @@ function runCli(args, envOverrides = {}) {
 }
 
 describe("smoke-live-contract spec loaders & guards", () => {
-  it("loads expected 19 REST operations from docs/openapi-v1.yaml", () => {
+  it("loads expected 26 REST operations from docs/openapi-v1.yaml", () => {
     const { operations } = loadExpectedOpenApiOperations(REPO_ROOT);
-    assert.equal(operations.length, 19);
+    assert.equal(operations.length, 26);
     assert.ok(operations.includes("POST /search"));
     assert.ok(operations.includes("GET /catalog"));
     assert.ok(operations.includes("GET /as-of"));
     assert.ok(operations.includes("GET /wiki/topics/{slug}"));
     assert.ok(operations.includes("DELETE /watch/subscriptions/{id}"));
     assert.ok(operations.includes("DELETE /annotations/{id}"));
+    assert.ok(operations.includes("GET /entitlements"));
+    assert.ok(operations.includes("POST /risk/lookup"));
+    assert.ok(operations.includes("POST /risk/invoice-check"));
+    assert.ok(operations.includes("GET /risk/watchlist"));
+    assert.ok(operations.includes("POST /risk/watchlist"));
+    assert.ok(operations.includes("DELETE /risk/watchlist/{id}"));
+    assert.ok(operations.includes("POST /risk/corrections"));
   });
 
-  it("loads expected 11 canonical MCP tools from mcp/tools.json", () => {
+  it("loads expected 13 canonical MCP tools from mcp/tools.json", () => {
     const { tools, protocolVersion } = loadExpectedMcpTools(REPO_ROOT);
     assert.equal(protocolVersion, "2025-03-26");
-    assert.equal(tools.length, 11);
+    assert.equal(tools.length, 13);
     assert.ok(tools.includes("search_laws"));
     assert.ok(tools.includes("subscribe_changes"));
+    assert.ok(tools.includes("check_business_risk"));
+    assert.ok(tools.includes("check_invoice_vendor_risk"));
   });
 
   it("preserves /v1/law base path when joining /openapi.json", () => {
@@ -282,13 +291,13 @@ describe("smoke-live-contract loopback integration", () => {
         const report = JSON.parse(result.stdout);
         assert.equal(report.ok, true);
         assert.equal(report.rest.ok, true);
-        assert.equal(report.rest.expectedCount, 19);
-        assert.equal(report.rest.liveCount, 19);
+        assert.equal(report.rest.expectedCount, 26);
+        assert.equal(report.rest.liveCount, 26);
         assert.deepEqual(report.rest.missing, []);
         assert.deepEqual(report.rest.extra, []);
         assert.equal(report.mcp.ok, true);
-        assert.equal(report.mcp.expectedCount, 11);
-        assert.equal(report.mcp.liveCount, 11);
+        assert.equal(report.mcp.expectedCount, 13);
+        assert.equal(report.mcp.liveCount, 13);
         assert.equal(report.mcp.sessionIdReceived, true);
         assert.deepEqual(report.mcp.missing, []);
         assert.deepEqual(report.mcp.extra, []);
@@ -401,7 +410,7 @@ describe("smoke-live-contract loopback integration", () => {
       assert.equal(report.mode, "loopback");
       assert.equal(report.rest.ok, true);
       assert.equal(report.mcp.ok, true);
-      assert.equal(report.mcp.liveCount, 11);
+      assert.equal(report.mcp.liveCount, 13);
       assert.ok(report.mcp.responseContentType.includes("text/event-stream"));
     });
   });
@@ -678,8 +687,8 @@ describe("smoke-live-contract loopback integration", () => {
     const offlineReport = JSON.parse(offlineRes.stdout);
     assert.equal(offlineReport.ok, true);
     assert.equal(offlineReport.mode, "offline-specs");
-    assert.equal(offlineReport.rest.expectedCount, 19);
-    assert.equal(offlineReport.mcp.expectedCount, 11);
+    assert.equal(offlineReport.rest.expectedCount, 26);
+    assert.equal(offlineReport.mcp.expectedCount, 13);
 
     const badUrlRes = await runCli([
       "--base-url",

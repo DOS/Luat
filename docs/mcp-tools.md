@@ -4,7 +4,7 @@
 
 - **Endpoint:** `https://api.dos.ai/mcp/law` (Beta: `https://beta-api.dos.ai/mcp/law`)
 - **Transport:** Streamable HTTP JSON-RPC 2.0 (`MCP 2025-03-26`)
-- **Auth:** `Authorization: Bearer dos_sk_...` (1 unified `DOS.AI` key across `api.dos.ai`)
+- **Auth:** Dual authentication — `Authorization: Bearer dos_sk_...` (1 unified `DOS.AI` key across `api.dos.ai`) **or** 1-click **DOS.Me OAuth 2.1** Authorization Code + PKCE S256 (scopes: `law:read`, `law:risk:read`, `law:watch:write`; RFC 9728 discovery at `GET /.well-known/oauth-protected-resource/mcp/law`; rolled out via Gateway `LAW_MCP_OAUTH_ENABLED`).
 - **Machine-Readable Manifest (`inputSchema` + `outputSchema`):** [`../mcp/tools.json`](../mcp/tools.json)
 
 All retrieval and verification tools return structured [`EvidencePack`](../specs/evidence-pack.md) payloads grounded to stable Canonical URIs (`node_uri`) and immutable `uuidv7` `version_id`s.
@@ -25,7 +25,9 @@ All retrieval and verification tools return structured [`EvidencePack`](../specs
 | 8 | `get_wiki_topic` | `get_wiki_topic(slug_or_query, include_stale?)` | Derived Legal Wiki synthesis grounded to `source_version_ids` |
 | 9 | `verify_citation` | `verify_citation(claim_text, cited_doc_number, cited_article?, as_of_date?)` | Anti-hallucination verifier checking existence, effectiveness, and claim support |
 | 10 | `check_obligations` | `check_obligations(entity_profile, period_ym)` | Query `human_approved` Compliance Rules for filing deadlines & obligations |
-| 11 | `subscribe_changes` | `subscribe_changes(domains, doc_uris?, entity_profile_id?, webhook_url)` | Register Legal Watch webhook notifications for authenticated tenant |
+| 11 | `subscribe_changes` | `subscribe_changes(domains?, doc_uris?, entity_profile_id?, webhook_url?, subscription_scope?, delivery_mode?)` | Register Legal Watch in-app or HTTPS webhook notifications for authenticated tenant |
+| 12 | `check_business_risk` | `check_business_risk(tax_code, include_industries?, include_fuzzy_matches?, force_refresh?)` | Look up Vietnamese taxpayer status (MST/HKD) & public risk bulletins (Tax, BHXH, Procurement) with 1-click official deep links |
+| 13 | `check_invoice_vendor_risk` | `check_invoice_vendor_risk(tax_code, invoice_date, invoice_amount_vnd?, same_day_total_vnd?, invoice_type?)` | Evaluate point-in-time e-invoice vendor legal risk against historical tax notice windows & Gate 4 cashless thresholds |
 
 ---
 
@@ -49,7 +51,7 @@ All retrieval and verification tools return structured [`EvidencePack`](../specs
 
 ### 5. `compare_versions`
 - **Parameters:** `node_uri` (Canonical URI, required), `date_a` (`YYYY-MM-DD`, required), `date_b` (`YYYY-MM-DD`, required).
-- **Returns:** `{ node_uri, date_a, date_b, version_a_id, version_b_id, changed, diff_hunks }`.
+- **Returns:** `{ node_uri, date_a, date_b, version_a_id, version_b_id, changed, diff_hunks, word_diff_ops?, amending_doc_number?, amending_doc_uri?, amendment_effective_date?, prior_version_date? }`.
 
 ### 6. `get_related_laws`
 - **Parameters:** `doc_uri` (Canonical document URI, required), `relation_types?` (up to 9 ELI-Impact types), `depth?` (`1..3`, default 1).
@@ -72,9 +74,19 @@ All retrieval and verification tools return structured [`EvidencePack`](../specs
 - **Returns:** `{ period_ym, obligations, warnings }` evaluated strictly against `status = "human_approved"` Compliance Rules linked to Gold `source_version_ids`.
 
 ### 11. `subscribe_changes`
-- **Parameters:** `domains` (`1..20` strings, required), `doc_uris?` (up to 100 Canonical doc URIs), `entity_profile_id?` (UUID), `webhook_url` (`https://...`, required).
-- **Returns:** `{ subscription_id, domains, doc_uris, entity_profile_id, webhook_url_host, signing_secret_once, created_at }`.
+- **Parameters:** `domains?` (up to 20 strings), `doc_uris?` (up to 100 Canonical doc URIs), `entity_profile_id?` (UUID), `webhook_url?` (`https://...` or `null`), `subscription_scope?` (`"legal" | "business_risk_mst" | "both"`), `delivery_mode?` (`"in_app_only" | "webhook"`). At least one of `domains`, `doc_uris`, or `subscription_scope="business_risk_mst"` is required.
+- **Returns:** `{ subscription_id, domains, doc_uris, entity_profile_id, webhook_url_host, signing_secret_once, subscription_scope?, delivery_mode?, created_at }` (`webhook_url_host` and `signing_secret_once` are `null` for `in_app_only`).
 - **Security Invariants:**
   - `tenant_org_id` is **never** accepted as a caller parameter (strictly rejected); it is bound exclusively server-side from the verified gateway claim.
   - `webhook_url` enforces HTTPS-only delivery and SSRF egress blocking (loopback, RFC 1918, link-local, and cloud metadata IP ranges are rejected).
   - `signing_secret_once` is returned once at creation time (`>= 32` chars) and must never be logged.
+
+### 12. `check_business_risk`
+- **Parameters:** `tax_code` (required — 10-digit enterprise MST, `10-3` branch MST, or 12-digit CCCD household HKD), `include_industries?` (boolean, default `false`), `include_fuzzy_matches?` (boolean, default `false`), `force_refresh?` (boolean, default `false`).
+- **Returns:** `{ tax_code, evaluated_at, entity_profile, overall_status, confirmed_signals, upcoming_notices?, fuzzy_candidates, official_deep_links, coverage_disclaimers }`.
+- **Privacy & REST Parity:** Paid tier (`law:risk:read`). The REST equivalent is strictly `POST /v1/law/risk/lookup` (JSON body, never GET) so tax codes never leak into URLs or access logs.
+
+### 13. `check_invoice_vendor_risk`
+- **Parameters:** `tax_code` (required), `invoice_date` (`YYYY-MM-DD`, required), `invoice_amount_vnd?` (non-negative number), `same_day_total_vnd?` (non-negative number), `invoice_type?` (`"vat_einvoice" | "sales_einvoice" | "pos_cash_register"`).
+- **Returns:** `{ tax_code, invoice_date, temporal_verdict, applicable_regime, earliest_subsequent_adverse_notice_date, triggering_notices, statutory_citations, explanatory_dossier_checklist, warnings, business_risk_summary }`.
+- **Execution Safety:** Paid tier (`law:risk:read`). Evaluates Gate 4 `human_approved` statutory cashless thresholds (`20,000,000 VND` before `2025-07-01`; `5,000,000 VND` on/after `2025-07-01`) and fails closed (`verification_required_unapproved_rule` + `EXECUTION_GATE_BLOCKED`) whenever Gate 4 approval is absent.

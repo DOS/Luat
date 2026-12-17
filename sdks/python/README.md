@@ -60,7 +60,7 @@ invoice = client.check_invoice_vendor_risk(
 )
 ```
 
-> Pass `include_business_risk=True` to `get_law_tool_definitions`, `to_openai_tools`, `to_anthropic_tools`, `to_gemini_tools`, `execute_law_tool`, or `async_execute_law_tool` to include `check_business_risk` and `check_invoice_vendor_risk` alongside the 11 core legal tools.
+> All 13 canonical tools (11 core legal tools + `check_business_risk` and `check_invoice_vendor_risk`) are included by default in `get_law_tool_definitions`, `to_openai_tools`, `to_anthropic_tools`, `to_gemini_tools`, `execute_law_tool`, and `async_execute_law_tool` (pass `include_business_risk=False` to restrict to the 11 core legal tools).
 
 ## AI Agent Tool Adapters & Automatic Retries
 

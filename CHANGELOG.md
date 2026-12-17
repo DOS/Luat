@@ -6,6 +6,16 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.9.0] - 2026-12-17
+
+### Added
+- **Business Risk & MST Watchlist Across All 5 SDKs (`sdks/{typescript,python,go,php,dotnet}/`):** Added full support for `GET /v1/law/entitlements`, `POST /v1/law/risk/lookup` (strictly POST JSON body), `POST /v1/law/risk/invoice-check`, `GET/POST /v1/law/risk/watchlist`, `DELETE /v1/law/risk/watchlist/{id}`, and `POST /v1/law/risk/corrections`, plus `check_business_risk` & `check_invoice_vendor_risk` MCP tools, `TaxCode` validation helpers, `CompareVersionsResponse` word-diff/amendment fields, `SubscribeChangesRequest` `subscription_scope`/`delivery_mode` + nullable `webhook_url`, and `business.risk.detected` / `business.status.changed` webhook event types.
+- **26-Route OpenAPI v1, 13-Tool MCP & 4-Branch Webhook Schema (`docs/openapi-v1.yaml`, `mcp/tools.json`, `specs/webhook-events.schema.json`):** Atomically expanded OpenAPI from 19 to 26 REST operations with dual `BearerAuth` (`dos_sk_*`) + `DOSMeOAuth2` (`OAuth 2.1` PKCE S256) `securitySchemes`, expanded `mcp/tools.json` from 11 to 13 tools, and expanded `specs/webhook-events.schema.json` to a 4-branch `oneOf` discriminated union with optional `node_uri` (`#162`).
+- **Remote MCP OAuth 2.1 1-Click `DOS.Me` Docs & Business Risk Scenario Pack (`connectors/`, `collections/`, `docs/`, `site/`):** Documented 1-click `DOS.Me` OAuth 2.1 setup (RFC 9728 / RFC 8414 / RFC 7591 / RFC 8707 / RFC 7009, scopes `law:read`, `law:risk:read`, `law:watch:write`, Gateway `LAW_MCP_OAUTH_ENABLED`), regenerated Postman/Insomnia/Bruno collections with the `Business Risk & Entitlements` group + 5th scenario pack (`collections/scenarios/business-risk-invoice-audit.postman_collection.json`), updated all 4 AI rule packs & Claude Code plugin to 13 tools, and added offline Business Risk mock fixtures to the zero-network Sandbox Explorer in `site/` (`#162`).
+
+### Changed
+- **Default 13-Tool Agent Adapters & 5-SDK Conformance (`sdks/{typescript,python}/`, `scripts/run-conformance.mjs`):** Flipped `includeBusinessRisk` / `include_business_risk` default to `true` across TypeScript and Python agent-tool adapters (updating `examples/typescript/integration-claude-agent.ts` to all 13 tools), expanded `scripts/run-conformance.mjs` to test all 26 REST routes + 13 MCP tools + `TaxCode` + Business Risk webhooks across TS, Python, Go, PHP, and .NET, and bumped active version from `0.8.0` to `0.9.0` across all 5 SDKs, `server.json`, Claude Code plugin, bot starters, docs, and tests (`#162`).
+
 ## [0.8.0] - 2026-12-17
 
 ### Added

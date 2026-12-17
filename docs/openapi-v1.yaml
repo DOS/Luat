@@ -2,15 +2,17 @@
 # Fully synchronized with packages/luat-contracts (DOS/DOS.AI#9826, c1e46f68),
 # apps/luat-api (DOS/DOS.AI#9860, PR #9987, 9f93ac97), and the unified
 # api.dos.ai API Gateway proxy (services/api-gateway, DOS/DOS.AI#10567 / PR #10581).
-# Also synced with packages/luat-contracts (DOS/DOS.AI#10172, #10183, #10217, #10375, #10465).
+# Also synced with packages/luat-contracts (DOS/DOS.AI#10172, #10183, #10217, #10375, #10465),
+# Business Risk & MST Watchlist contracts (v0.9.0), and Remote MCP OAuth 2.1 (DOS/DOS.AI#10890).
 # Live gateways also expose GET /v1/law/openapi.json with rewritten servers: [{ url: "/v1/law" }].
 openapi: 3.1.0
 info:
   title: DOS Legal Core API (api.dos.ai/v1/law / Luat.app)
   version: 1.0.0
   description: >-
-    Canonical REST v1 & EvidencePack contract for Vietnamese bitemporal legal
-    intelligence (paired with Streamable HTTP MCP 2025-03-26 at https://api.dos.ai/mcp/law).
+    Canonical REST v1 (26 operations) & EvidencePack contract for Vietnamese bitemporal legal
+    intelligence and Business Risk verification (paired with Streamable HTTP MCP 2025-03-26
+    13-tool server at https://api.dos.ai/mcp/law with API Key and DOS.Me OAuth 2.1 support).
   license:
     name: Apache-2.0
     url: https://www.apache.org/licenses/LICENSE-2.0.html
@@ -21,6 +23,7 @@ servers:
     description: Beta unified API gateway
 security:
   - BearerAuth: []
+  - DOSMeOAuth2: [law:read]
 
 paths:
   /search:
@@ -508,6 +511,233 @@ paths:
         "404":
           $ref: "#/components/responses/ApiError"
 
+  /entitlements:
+    get:
+      operationId: getEntitlements
+      summary: Inspect caller commercial tier, MST Watchlist plan, cap, and write permission
+      description: >-
+        Returns the server-resolved commercial tier (free, usage_based_cloud, enterprise,
+        or private_deployment), orthogonal MST Watchlist plan (free 5 / starter 50 /
+        business 200 / enterprise 500), effective watchlist_max_msts cap, and can_write flag.
+      responses:
+        "200":
+          description: Caller entitlements envelope
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/LawEntitlementsResponse"
+        "401":
+          $ref: "#/components/responses/ApiError"
+        "429":
+          $ref: "#/components/responses/RateLimitError"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailableError"
+
+  /risk/lookup:
+    post:
+      operationId: checkBusinessRisk
+      summary: Look up Vietnamese taxpayer registration status and public business risk bulletins (POST JSON only)
+      description: >-
+        Strictly POST with a JSON body (never GET, keeping MST/CCCD tax codes out of
+        URLs and access logs). Returns official taxpayer status, confirmed active adverse
+        bulletins, upcoming notices, optional fuzzy candidates, 1-click official portal
+        deep links, and coverage disclaimers. Requires paid tier.
+      security:
+        - BearerAuth: []
+        - DOSMeOAuth2: [law:risk:read]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CheckBusinessRiskRequest"
+      responses:
+        "200":
+          description: Business risk evaluation with evidence provenance and official deep links
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CheckBusinessRiskResponse"
+        "400":
+          $ref: "#/components/responses/ApiError"
+        "401":
+          $ref: "#/components/responses/ApiError"
+        "402":
+          $ref: "#/components/responses/PaymentRequiredError"
+        "429":
+          $ref: "#/components/responses/RateLimitError"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailableError"
+
+  /risk/invoice-check:
+    post:
+      operationId: checkInvoiceVendorRisk
+      summary: Evaluate point-in-time Vietnamese e-invoice vendor legal risk against historical tax notice windows
+      description: >-
+        Cross-checks a seller tax_code and invoice_date against historical adverse tax
+        notice windows and Gate 4 human-approved statutory cashless-payment thresholds
+        (20,000,000 VND before 2025-07-01; 5,000,000 VND on/after 2025-07-01). Requires paid tier.
+      security:
+        - BearerAuth: []
+        - DOSMeOAuth2: [law:risk:read]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CheckInvoiceVendorRiskRequest"
+      responses:
+        "200":
+          description: Point-in-time invoice vendor risk verdict, regime, and dossier checklist
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CheckInvoiceVendorRiskResponse"
+        "400":
+          $ref: "#/components/responses/ApiError"
+        "401":
+          $ref: "#/components/responses/ApiError"
+        "402":
+          $ref: "#/components/responses/PaymentRequiredError"
+        "429":
+          $ref: "#/components/responses/RateLimitError"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailableError"
+
+  /risk/watchlist:
+    get:
+      operationId: listMstWatchlist
+      summary: List monitored MST/HKD tax codes in the authenticated tenant's Business Risk watchlist (paid tier)
+      security:
+        - BearerAuth: []
+        - DOSMeOAuth2: [law:risk:read]
+      parameters:
+        - name: limit
+          in: query
+          required: false
+          description: Maximum items to return (1..500, default 50).
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 500
+            default: 50
+        - name: offset
+          in: query
+          required: false
+          description: Zero-based pagination offset (0..10000, default 0).
+          schema:
+            type: integer
+            minimum: 0
+            maximum: 10000
+            default: 0
+      responses:
+        "200":
+          description: Paginated MST watchlist items with plan cap and sweep cadence
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ListMstWatchlistResponse"
+        "400":
+          $ref: "#/components/responses/ApiError"
+        "401":
+          $ref: "#/components/responses/ApiError"
+        "402":
+          $ref: "#/components/responses/PaymentRequiredError"
+        "429":
+          $ref: "#/components/responses/RateLimitError"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailableError"
+    post:
+      operationId: addMstWatchlistItems
+      summary: Add one or more MST/HKD tax codes to the tenant's Business Risk watchlist (paid/write tier)
+      security:
+        - BearerAuth: []
+        - DOSMeOAuth2: [law:watch:write]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/AddMstWatchlistRequest"
+      responses:
+        "201":
+          description: Added watchlist items, skipped duplicates, and updated count
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AddMstWatchlistResponse"
+        "400":
+          $ref: "#/components/responses/ApiError"
+        "401":
+          $ref: "#/components/responses/ApiError"
+        "402":
+          $ref: "#/components/responses/PaymentRequiredError"
+        "429":
+          $ref: "#/components/responses/RateLimitError"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailableError"
+
+  /risk/watchlist/{id}:
+    delete:
+      operationId: deleteMstWatchlistItem
+      summary: Remove a monitored MST/HKD item from the tenant's Business Risk watchlist by UUID (paid/write tier)
+      security:
+        - BearerAuth: []
+        - DOSMeOAuth2: [law:watch:write]
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: Watchlist item deleted
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DeleteMstWatchlistItemResponse"
+        "401":
+          $ref: "#/components/responses/ApiError"
+        "402":
+          $ref: "#/components/responses/PaymentRequiredError"
+        "404":
+          $ref: "#/components/responses/ApiError"
+        "429":
+          $ref: "#/components/responses/RateLimitError"
+
+  /risk/corrections:
+    post:
+      operationId: createBusinessRiskCorrection
+      summary: Submit a right-of-correction / reinstatement evidence request for a business risk record (paid/write tier)
+      security:
+        - BearerAuth: []
+        - DOSMeOAuth2: [law:watch:write]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateBusinessRiskCorrectionRequest"
+      responses:
+        "201":
+          description: Right-of-correction request created for human review
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CreateBusinessRiskCorrectionResponse"
+        "400":
+          $ref: "#/components/responses/ApiError"
+        "401":
+          $ref: "#/components/responses/ApiError"
+        "402":
+          $ref: "#/components/responses/PaymentRequiredError"
+        "429":
+          $ref: "#/components/responses/RateLimitError"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailableError"
+
 components:
   securitySchemes:
     BearerAuth:
@@ -515,6 +745,21 @@ components:
       scheme: bearer
       bearerFormat: dos_sk_... or DOS.Me SSO JWT
       description: DOS.AI commercial API key (dos_sk_...) or org-verified DOS.Me SSO JWT for api.dos.ai (managed via https://luat.app/api-mcp)
+    DOSMeOAuth2:
+      type: oauth2
+      description: >-
+        OAuth 2.1 Authorization Code + PKCE S256 (RFC 9728 / RFC 8414 / RFC 7591 / RFC 8707 / RFC 7009)
+        backed by DOS.Me SSO for 1-click Remote MCP and API integrations (enabled on Gateway via
+        LAW_MCP_OAUTH_ENABLED). Discovery: https://api.dos.ai/.well-known/oauth-protected-resource/mcp/law
+      flows:
+        authorizationCode:
+          authorizationUrl: https://api.dos.ai/oauth/law/authorize
+          tokenUrl: https://api.dos.ai/oauth/law/token
+          refreshUrl: https://api.dos.ai/oauth/law/token
+          scopes:
+            law:read: Search Vietnamese legal documents, check point-in-time effectiveness, and verify citations
+            law:risk:read: Look up Vietnamese taxpayer registration status, public risk bulletins, and e-invoice vendor risk
+            law:watch:write: Manage Legal Watch subscriptions, MST watchlists, right-of-correction requests, and webhooks
 
   responses:
     ApiError:
@@ -1043,6 +1288,17 @@ components:
           type: string
           format: date
 
+    WordDiffOp:
+      type: object
+      required: [type, text]
+      properties:
+        type:
+          type: string
+          enum: [equal, delete, insert]
+        text:
+          type: string
+          minLength: 1
+
     CompareVersionsResponse:
       type: object
       required: [node_uri, date_a, date_b, version_a_id, version_b_id, changed, diff_hunks]
@@ -1076,6 +1332,21 @@ components:
                 type: string
               text_b:
                 type: string
+        word_diff_ops:
+          type: array
+          items:
+            $ref: "#/components/schemas/WordDiffOp"
+        amending_doc_number:
+          type: [string, "null"]
+          minLength: 1
+        amending_doc_uri:
+          type: [string, "null"]
+        amendment_effective_date:
+          type: [string, "null"]
+          format: date
+        prior_version_date:
+          type: [string, "null"]
+          format: date
 
     GetRelatedLawsRequest:
       type: object
@@ -1486,17 +1757,29 @@ components:
           items:
             type: string
 
+    WatchSubscriptionScope:
+      type: string
+      enum: [legal, business_risk_mst, both]
+
+    WatchDeliveryMode:
+      type: string
+      enum: [in_app_only, webhook]
+
     SubscribeChangesRequest:
       type: object
-      required: [domains, webhook_url]
       additionalProperties: false
+      description: >-
+        Provide at least one domain or doc_uri unless subscription_scope is business_risk_mst.
+        When delivery_mode is webhook, webhook_url must be a non-null HTTPS URL (SSRF-blocked);
+        when delivery_mode is in_app_only, webhook_url must be omitted or null.
       properties:
         domains:
           type: array
-          minItems: 1
           maxItems: 20
+          default: []
           items:
             type: string
+            minLength: 1
         doc_uris:
           type: array
           maxItems: 100
@@ -1506,9 +1789,13 @@ components:
           type: string
           format: uuid
         webhook_url:
-          type: string
+          type: [string, "null"]
           format: uri
           pattern: "^https://"
+        subscription_scope:
+          $ref: "#/components/schemas/WatchSubscriptionScope"
+        delivery_mode:
+          $ref: "#/components/schemas/WatchDeliveryMode"
 
     SubscribeChangesResponse:
       type: object
@@ -1526,7 +1813,6 @@ components:
           format: uuid
         domains:
           type: array
-          minItems: 1
           items:
             type: string
         doc_uris:
@@ -1537,11 +1823,16 @@ components:
           type: [string, "null"]
           format: uuid
         webhook_url_host:
-          type: string
+          type: [string, "null"]
+          minLength: 1
         signing_secret_once:
-          type: string
+          type: [string, "null"]
           minLength: 32
-          description: Returned once at creation time; store securely and never log.
+          description: Returned once at creation time for webhook subscriptions (null for in_app_only); store securely and never log.
+        subscription_scope:
+          $ref: "#/components/schemas/WatchSubscriptionScope"
+        delivery_mode:
+          $ref: "#/components/schemas/WatchDeliveryMode"
         created_at:
           type: string
           format: date-time
@@ -1571,7 +1862,11 @@ components:
                 type: [string, "null"]
                 format: uuid
               webhook_url_host:
-                type: string
+                type: [string, "null"]
+              subscription_scope:
+                $ref: "#/components/schemas/WatchSubscriptionScope"
+              delivery_mode:
+                $ref: "#/components/schemas/WatchDeliveryMode"
               active:
                 type: boolean
               created_at:
@@ -1678,8 +1973,646 @@ components:
         deleted:
           type: boolean
 
+    TaxCode:
+      type: string
+      pattern: "^(\\d{10}|\\d{10}-\\d{3}|\\d{12})$"
+      description: Vietnamese tax code (10-digit enterprise MST, 10-3 branch MST, or 12-digit CCCD household business HKD).
+
+    LawCommercialTier:
+      type: string
+      enum: [free, usage_based_cloud, enterprise, private_deployment]
+
+    WatchlistPlan:
+      type: string
+      enum: [free, starter, business, enterprise]
+
+    LawEntitlementsResponse:
+      type: object
+      required: [tier, watchlist_plan, watchlist_max_msts, can_write]
+      properties:
+        tier:
+          $ref: "#/components/schemas/LawCommercialTier"
+        watchlist_plan:
+          $ref: "#/components/schemas/WatchlistPlan"
+        watchlist_max_msts:
+          type: integer
+          minimum: 5
+          maximum: 500
+        can_write:
+          type: boolean
+
+    BusinessEntityKind:
+      type: string
+      enum: [enterprise, branch, household, not_found]
+
+    TaxStatusCode:
+      type: string
+      enum: ["00", "01", "03", "04", "05", "06", unknown]
+
+    TaxpayerLookupProvider:
+      type: string
+      enum: [casso_idkit, vietqr_fallback, cache_only]
+
+    BusinessRiskNoticeType:
+      type: string
+      enum:
+        - tax_high_risk_invoice
+        - tax_abandoned_address
+        - tax_status_03_ceased
+        - tax_invoice_suspension
+        - tax_invoice_suspension_lifted
+        - tax_debt_public
+        - tax_exit_ban
+        - bhxh_delinquent
+        - procurement_ban
+        - food_safety_violation
+        - securities_sanction
+        - ecommerce_violation
+
+    AdverseBusinessRiskNoticeType:
+      type: string
+      enum:
+        - tax_high_risk_invoice
+        - tax_abandoned_address
+        - tax_status_03_ceased
+        - tax_invoice_suspension
+        - tax_debt_public
+        - tax_exit_ban
+        - bhxh_delinquent
+        - procurement_ban
+        - food_safety_violation
+        - securities_sanction
+        - ecommerce_violation
+
+    AdverseTaxInvoiceNoticeType:
+      type: string
+      enum:
+        - tax_high_risk_invoice
+        - tax_abandoned_address
+        - tax_status_03_ceased
+        - tax_invoice_suspension
+
+    BusinessRiskMatchConfidence:
+      type: string
+      enum: [exact_mst, exact_org_code, normalized_name_address]
+
+    ExactEntityMatchConfidence:
+      type: string
+      enum: [exact_mst, exact_org_code]
+
+    BusinessRiskOverallStatus:
+      type: string
+      enum:
+        - no_adverse_record
+        - tax_status_abnormal
+        - status_unverified
+        - adverse_bulletin_recorded
+        - not_found
+
+    BusinessIndustryItem:
+      type: object
+      required: [code, name]
+      properties:
+        code:
+          type: string
+          minLength: 1
+        name:
+          type: string
+          minLength: 1
+
+    BusinessEntityProfile:
+      type: object
+      required:
+        - entity_kind
+        - official_name
+        - official_address
+        - tax_department
+        - tax_status_code
+        - tax_status_verbatim
+        - primary_industry
+        - industries
+        - provider
+        - degraded
+        - fetched_at
+      properties:
+        entity_kind:
+          $ref: "#/components/schemas/BusinessEntityKind"
+        official_name:
+          type: [string, "null"]
+          minLength: 1
+        official_address:
+          type: [string, "null"]
+          minLength: 1
+        tax_department:
+          type: [string, "null"]
+          minLength: 1
+        tax_status_code:
+          $ref: "#/components/schemas/TaxStatusCode"
+        tax_status_verbatim:
+          type: [string, "null"]
+          minLength: 1
+        primary_industry:
+          oneOf:
+            - $ref: "#/components/schemas/BusinessIndustryItem"
+            - type: "null"
+        industries:
+          type: array
+          items:
+            $ref: "#/components/schemas/BusinessIndustryItem"
+        provider:
+          $ref: "#/components/schemas/TaxpayerLookupProvider"
+        degraded:
+          type: boolean
+        fetched_at:
+          type: string
+          format: date-time
+
+    RiskEvidenceSignal:
+      type: object
+      required:
+        - record_id
+        - notice_type
+        - source_name
+        - notice_number
+        - issuing_authority
+        - notice_date
+        - effective_from
+        - effective_to
+        - status_summary_verbatim
+        - amount_vnd
+        - source_url
+        - synced_at
+        - match_confidence
+        - is_active
+      properties:
+        record_id:
+          type: string
+          format: uuid
+        notice_type:
+          $ref: "#/components/schemas/BusinessRiskNoticeType"
+        source_name:
+          type: string
+          minLength: 1
+        notice_number:
+          type: string
+          minLength: 1
+        issuing_authority:
+          type: string
+          minLength: 1
+        notice_date:
+          type: string
+          format: date
+        effective_from:
+          type: [string, "null"]
+          format: date
+        effective_to:
+          type: [string, "null"]
+          format: date
+        status_summary_verbatim:
+          type: string
+          minLength: 1
+        amount_vnd:
+          type: [number, "null"]
+        source_url:
+          type: string
+          format: uri
+        synced_at:
+          type: string
+          format: date-time
+        match_confidence:
+          $ref: "#/components/schemas/BusinessRiskMatchConfidence"
+        is_active:
+          type: boolean
+
+    OfficialDeepLinks:
+      type: object
+      required:
+        - gdt_taxpayer_lookup
+        - gdt_invoice_risk_lookup
+        - gdt_public_disclosure
+        - moj_secured_transactions
+        - procurement_violators
+        - court_judgments_search
+      properties:
+        gdt_taxpayer_lookup:
+          type: string
+          format: uri
+        gdt_invoice_risk_lookup:
+          type: string
+          format: uri
+        gdt_public_disclosure:
+          type: string
+          format: uri
+        moj_secured_transactions:
+          type: string
+          format: uri
+        procurement_violators:
+          type: string
+          format: uri
+        court_judgments_search:
+          type: string
+          format: uri
+
+    CheckBusinessRiskRequest:
+      type: object
+      required: [tax_code]
+      additionalProperties: false
+      properties:
+        tax_code:
+          $ref: "#/components/schemas/TaxCode"
+        include_industries:
+          type: boolean
+          default: false
+        include_fuzzy_matches:
+          type: boolean
+          default: false
+        force_refresh:
+          type: boolean
+          default: false
+
+    CheckBusinessRiskResponse:
+      type: object
+      required:
+        - tax_code
+        - evaluated_at
+        - entity_profile
+        - overall_status
+        - confirmed_signals
+        - fuzzy_candidates
+        - official_deep_links
+        - coverage_disclaimers
+      properties:
+        tax_code:
+          $ref: "#/components/schemas/TaxCode"
+        evaluated_at:
+          type: string
+          format: date-time
+        entity_profile:
+          $ref: "#/components/schemas/BusinessEntityProfile"
+        overall_status:
+          $ref: "#/components/schemas/BusinessRiskOverallStatus"
+        confirmed_signals:
+          type: array
+          items:
+            $ref: "#/components/schemas/RiskEvidenceSignal"
+        upcoming_notices:
+          type: array
+          items:
+            $ref: "#/components/schemas/RiskEvidenceSignal"
+        fuzzy_candidates:
+          type: array
+          items:
+            $ref: "#/components/schemas/RiskEvidenceSignal"
+        official_deep_links:
+          $ref: "#/components/schemas/OfficialDeepLinks"
+        coverage_disclaimers:
+          type: array
+          minItems: 1
+          items:
+            type: string
+            minLength: 1
+
+    InvoiceType:
+      type: string
+      enum: [vat_einvoice, sales_einvoice, pos_cash_register]
+
+    InvoiceTemporalVerdict:
+      type: string
+      enum:
+        - no_notice_recorded_verify_directly
+        - issued_before_notice
+        - issued_during_adverse_notice_window
+        - seller_status_abnormal_date_unknown
+        - seller_status_unverified
+        - seller_not_found
+        - verification_required_unapproved_rule
+
+    CashlessProofRequirement:
+      type: string
+      enum:
+        - mandatory
+        - conditional_on_same_day_total
+        - recommended
+        - unknown_amount
+
+    ApplicableInvoiceRegime:
+      oneOf:
+        - type: object
+          required:
+            - regime_label
+            - gate4_approved
+            - cashless_threshold_vnd
+            - cashless_proof_required
+          properties:
+            regime_label:
+              type: string
+              minLength: 1
+            gate4_approved:
+              const: true
+            cashless_threshold_vnd:
+              type: number
+              exclusiveMinimum: 0
+            cashless_proof_required:
+              $ref: "#/components/schemas/CashlessProofRequirement"
+        - type: object
+          required:
+            - regime_label
+            - gate4_approved
+            - cashless_threshold_vnd
+            - cashless_proof_required
+          properties:
+            regime_label:
+              type: string
+              minLength: 1
+            gate4_approved:
+              const: false
+            cashless_threshold_vnd:
+              type: "null"
+            cashless_proof_required:
+              type: "null"
+        - type: "null"
+
+    StatutoryCitationItem:
+      type: object
+      required: [node_uri, doc_number, heading]
+      properties:
+        node_uri:
+          type: string
+        doc_number:
+          type: string
+          minLength: 1
+        heading:
+          type: string
+          minLength: 1
+
+    ExplanatoryDossierChecklistItem:
+      type: object
+      required: [item_code, title_vi, required_level, notes_vi]
+      properties:
+        item_code:
+          type: string
+          minLength: 1
+        title_vi:
+          type: string
+          minLength: 1
+        required_level:
+          type: string
+          enum: [mandatory, conditional, recommended]
+        notes_vi:
+          type: string
+          minLength: 1
+
+    CheckInvoiceVendorRiskRequest:
+      type: object
+      required: [tax_code, invoice_date]
+      additionalProperties: false
+      properties:
+        tax_code:
+          $ref: "#/components/schemas/TaxCode"
+        invoice_date:
+          type: string
+          format: date
+        invoice_amount_vnd:
+          type: number
+          minimum: 0
+        same_day_total_vnd:
+          type: number
+          minimum: 0
+        invoice_type:
+          $ref: "#/components/schemas/InvoiceType"
+
+    CheckInvoiceVendorRiskResponse:
+      type: object
+      required:
+        - tax_code
+        - invoice_date
+        - temporal_verdict
+        - applicable_regime
+        - earliest_subsequent_adverse_notice_date
+        - triggering_notices
+        - statutory_citations
+        - explanatory_dossier_checklist
+        - warnings
+        - business_risk_summary
+      properties:
+        tax_code:
+          $ref: "#/components/schemas/TaxCode"
+        invoice_date:
+          type: string
+          format: date
+        temporal_verdict:
+          $ref: "#/components/schemas/InvoiceTemporalVerdict"
+        applicable_regime:
+          $ref: "#/components/schemas/ApplicableInvoiceRegime"
+        earliest_subsequent_adverse_notice_date:
+          type: [string, "null"]
+          format: date
+        triggering_notices:
+          type: array
+          items:
+            $ref: "#/components/schemas/RiskEvidenceSignal"
+        statutory_citations:
+          type: array
+          items:
+            $ref: "#/components/schemas/StatutoryCitationItem"
+        explanatory_dossier_checklist:
+          type: array
+          items:
+            $ref: "#/components/schemas/ExplanatoryDossierChecklistItem"
+        warnings:
+          type: array
+          items:
+            type: string
+            minLength: 1
+        business_risk_summary:
+          $ref: "#/components/schemas/CheckBusinessRiskResponse"
+
+    MstWatchlistItem:
+      type: object
+      required:
+        - item_id
+        - subscription_id
+        - tax_code
+        - label
+        - last_tax_status_code
+        - last_active_risk_count
+        - last_risk_digest
+        - last_checked_at
+        - created_at
+        - updated_at
+      properties:
+        item_id:
+          type: string
+          format: uuid
+        subscription_id:
+          type: string
+          format: uuid
+        tax_code:
+          $ref: "#/components/schemas/TaxCode"
+        label:
+          type: [string, "null"]
+          minLength: 1
+          maxLength: 120
+        last_tax_status_code:
+          oneOf:
+            - $ref: "#/components/schemas/TaxStatusCode"
+            - type: "null"
+        last_active_risk_count:
+          type: integer
+          minimum: 0
+        last_risk_digest:
+          type: [string, "null"]
+          minLength: 1
+        last_checked_at:
+          type: [string, "null"]
+          format: date-time
+        created_at:
+          type: string
+          format: date-time
+        updated_at:
+          type: string
+          format: date-time
+
+    ListMstWatchlistResponse:
+      type: object
+      required:
+        - subscription_id
+        - items
+        - total
+        - watchlist_plan
+        - watchlist_max_msts
+        - sweep_cadence
+      properties:
+        subscription_id:
+          type: [string, "null"]
+          format: uuid
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/MstWatchlistItem"
+        total:
+          type: integer
+          minimum: 0
+        watchlist_plan:
+          $ref: "#/components/schemas/WatchlistPlan"
+        watchlist_max_msts:
+          type: integer
+          minimum: 5
+          maximum: 500
+        sweep_cadence:
+          type: string
+          enum: [weekly, daily]
+
+    AddMstWatchlistItemInput:
+      type: object
+      required: [tax_code]
+      additionalProperties: false
+      properties:
+        tax_code:
+          $ref: "#/components/schemas/TaxCode"
+        label:
+          type: [string, "null"]
+          minLength: 1
+          maxLength: 120
+
+    AddMstWatchlistRequest:
+      type: object
+      required: [items]
+      additionalProperties: false
+      properties:
+        subscription_id:
+          type: string
+          format: uuid
+        items:
+          type: array
+          minItems: 1
+          maxItems: 500
+          items:
+            $ref: "#/components/schemas/AddMstWatchlistItemInput"
+
+    AddMstWatchlistResponse:
+      type: object
+      required:
+        - subscription_id
+        - added
+        - skipped_duplicates
+        - total_watched
+        - watchlist_max_msts
+      properties:
+        subscription_id:
+          type: string
+          format: uuid
+        added:
+          type: array
+          items:
+            $ref: "#/components/schemas/MstWatchlistItem"
+        skipped_duplicates:
+          type: array
+          items:
+            $ref: "#/components/schemas/TaxCode"
+        total_watched:
+          type: integer
+          minimum: 0
+        watchlist_max_msts:
+          type: integer
+          minimum: 5
+          maximum: 500
+
+    DeleteMstWatchlistItemResponse:
+      type: object
+      required: [deleted, item_id, tax_code, total_watched]
+      properties:
+        deleted:
+          const: true
+        item_id:
+          type: string
+          format: uuid
+        tax_code:
+          $ref: "#/components/schemas/TaxCode"
+        total_watched:
+          type: integer
+          minimum: 0
+
+    BusinessRiskCorrectionStatus:
+      type: string
+      enum: [open, in_review, approved, rejected]
+
+    CreateBusinessRiskCorrectionRequest:
+      type: object
+      required: [tax_code, evidence_note]
+      additionalProperties: false
+      properties:
+        tax_code:
+          $ref: "#/components/schemas/TaxCode"
+        target_record_id:
+          type: [string, "null"]
+          format: uuid
+        reinstatement_notice_number:
+          type: [string, "null"]
+          minLength: 1
+          maxLength: 128
+        evidence_note:
+          type: string
+          minLength: 1
+          maxLength: 4000
+
+    CreateBusinessRiskCorrectionResponse:
+      type: object
+      required: [request_id, tax_code, status, created_at]
+      properties:
+        request_id:
+          type: string
+          format: uuid
+        tax_code:
+          $ref: "#/components/schemas/TaxCode"
+        status:
+          $ref: "#/components/schemas/BusinessRiskCorrectionStatus"
+        created_at:
+          type: string
+          format: date-time
+
     WebhookEvent:
-      description: Flat discriminated union on event_type (see specs/webhook-events.schema.json)
+      description: Flat 4-branch discriminated union on event_type (see specs/webhook-events.schema.json)
       oneOf:
         - type: object
           required:
@@ -1700,6 +2633,8 @@ components:
               type: string
               format: date-time
             doc_uri:
+              type: string
+            node_uri:
               type: string
             doc_number:
               type: string
@@ -1735,6 +2670,8 @@ components:
               format: date-time
             doc_uri:
               type: string
+            node_uri:
+              type: string
             doc_number:
               type: string
             domains:
@@ -1748,3 +2685,73 @@ components:
               type: boolean
             summary:
               type: string
+        - type: object
+          required: [event_type, delivery_id, occurred_at, tax_code, provenance]
+          properties:
+            event_type:
+              const: business.risk.detected
+            delivery_id:
+              type: string
+              format: uuid
+            occurred_at:
+              type: string
+              format: date-time
+            doc_uri:
+              type: string
+            node_uri:
+              type: string
+            doc_number:
+              type: string
+            domains:
+              type: array
+              items:
+                type: string
+            tax_code:
+              $ref: "#/components/schemas/TaxCode"
+            tax_status_code:
+              $ref: "#/components/schemas/TaxStatusCode"
+            effective_from:
+              type: string
+              format: date
+            summary:
+              type: string
+            provenance:
+              $ref: "#/components/schemas/RiskEvidenceSignal"
+        - type: object
+          required: [event_type, delivery_id, occurred_at, tax_code, tax_status_code]
+          properties:
+            event_type:
+              const: business.status.changed
+            delivery_id:
+              type: string
+              format: uuid
+            occurred_at:
+              type: string
+              format: date-time
+            doc_uri:
+              type: string
+            node_uri:
+              type: string
+            doc_number:
+              type: string
+            domains:
+              type: array
+              items:
+                type: string
+            tax_code:
+              $ref: "#/components/schemas/TaxCode"
+            tax_status_code:
+              $ref: "#/components/schemas/TaxStatusCode"
+            previous_tax_status_code:
+              oneOf:
+                - $ref: "#/components/schemas/TaxStatusCode"
+                - type: "null"
+            effective_from:
+              type: string
+              format: date
+            summary:
+              type: string
+            provenance:
+              oneOf:
+                - $ref: "#/components/schemas/RiskEvidenceSignal"
+                - type: "null"

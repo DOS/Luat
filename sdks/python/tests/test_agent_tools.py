@@ -18,21 +18,25 @@ from dos_law import (
 
 
 class AgentToolAdaptersTests(unittest.TestCase):
-    def test_filters_canonical_11_tools(self) -> None:
+    def test_filters_canonical_13_tools(self) -> None:
         all_tools = get_law_tool_definitions()
-        self.assertEqual(len(all_tools), 11)
+        self.assertEqual(len(all_tools), 13)
 
         free_tools = get_law_tool_definitions(include_paid=False)
         self.assertEqual(len(free_tools), 9)
         self.assertNotIn("subscribe_changes", [t["name"] for t in free_tools])
         self.assertNotIn("check_obligations", [t["name"] for t in free_tools])
+        self.assertNotIn("check_business_risk", [t["name"] for t in free_tools])
+        self.assertNotIn("check_invoice_vendor_risk", [t["name"] for t in free_tools])
 
         read_only = get_law_tool_definitions(read_only_only=True)
-        self.assertEqual(len(read_only), 10)
+        self.assertEqual(len(read_only), 12)
         self.assertNotIn("subscribe_changes", [t["name"] for t in read_only])
 
         sub = next(t for t in all_tools if t["name"] == "subscribe_changes")
         self.assertNotIn("tenant_org_id", sub["input_schema"]["properties"])
+        self.assertIn("subscription_scope", sub["input_schema"]["properties"])
+        self.assertIn("delivery_mode", sub["input_schema"]["properties"])
 
     def test_formats_openai_anthropic_and_gemini_tools(self) -> None:
         openai_tools = to_openai_tools(include_paid=False)
@@ -46,7 +50,7 @@ class AgentToolAdaptersTests(unittest.TestCase):
 
         gemini_tools = to_gemini_tools()
         self.assertEqual(len(gemini_tools), 1)
-        self.assertEqual(len(gemini_tools[0]["function_declarations"]), 11)
+        self.assertEqual(len(gemini_tools[0]["function_declarations"]), 13)
         serialized_params = json.dumps(
             [d["parameters"] for d in gemini_tools[0]["function_declarations"]]
         )

@@ -13,7 +13,7 @@ Audit the files or diff specified in `$ARGUMENTS` for citation integrity, tempor
 2. **Endpoint Hygiene:** Confirm all DOS Legal Core URLs use `https://api.dos.ai/v1/law`, `https://api.dos.ai/mcp/law` (or `https://beta-api.dos.ai/...` for Beta), and `https://luat.app/api-mcp` — reject any legacy/retired subdomain references.
 3. **Offline CLI Cross-Check (when available in repo):** Suggest or run `npx --package @dos.ai/law dos-law-check uri-check <uri>` or `node scripts/precommit-audit-citations.mjs --strict --as-of <YYYY-MM-DD> <files>` for deterministic local verification.
 
-## Audit Workflow (All 11 `mcp/tools.json` Tools Mapped)
+## Audit Workflow (All 13 `mcp/tools.json` Tools Mapped)
 
 1. **Extract Targets & Pin `as_of_date` (`YYYY-MM-DD`):**
    - Collect every Vietnamese document reference (`doc_number`, e.g., `123/2020/NĐ-CP`), article/clause mention (`Điều`/`Khoản`/`Điểm`), and Canonical URI (`vn/...`).
@@ -28,6 +28,7 @@ Audit the files or diff specified in `$ARGUMENTS` for citation integrity, tempor
 4. **Audit Execution & Webhook Safety Boundaries (if compliance rules or webhooks appear in target):**
    - **Knowledge vs. Execution Split:** Statutory tax rates, thresholds, and filing deadlines MUST be backed by `check_obligations(entity_profile, period_ym)` rules with `status: "human_approved"` and Gold `source_version_ids` — never inferred from `get_wiki_topic` prose or `silver` snippets. Halt and escalate on missing rules, stale warnings, or `402` / `EXECUTION_GATE_BLOCKED`.
    - **Legal Watch Webhooks (`subscribe_changes`):** Verify callers NEVER pass `tenant_org_id` (server-bound to `api.dos.ai` auth), enforce public `https://` SSRF-safe `webhook_url`, protect `signing_secret_once` (`>= 32` chars), and validate incoming `X-DOS-Legal-Timestamp` (300s window), `X-DOS-Legal-Delivery-Id` (UUID), and `X-DOS-Legal-Signature` (`HMAC-SHA256`).
+   - **Business Risk & E-Invoice Checks (`check_business_risk`, `check_invoice_vendor_risk`):** Verify seller tax codes (`MST` / `CCCD` HKD) are sent via `POST /v1/law/risk/lookup` JSON body (never GET query params), surface `official_deep_links` & `coverage_disclaimers`, and fail closed on `verification_required_unapproved_rule` (`EXECUTION_GATE_BLOCKED`).
 
 ## Output Format
 

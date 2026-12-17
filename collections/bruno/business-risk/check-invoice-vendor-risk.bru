@@ -1,0 +1,38 @@
+meta {
+  name: Check Invoice Vendor Risk
+  type: http
+  seq: 3
+}
+
+post {
+  url: {{base_url}}/risk/invoice-check
+  body: json
+  auth: bearer
+}
+
+headers {
+  Content-Type: application/json
+  Accept: application/json
+}
+
+auth:bearer {
+  token: {{api_key}}
+}
+
+body:json {
+  {
+    "tax_code": "0101234567",
+    "invoice_date": "2026-03-15",
+    "invoice_amount_vnd": 15000000,
+    "invoice_type": "vat_einvoice"
+  }
+}
+
+docs {
+  Evaluate point-in-time Vietnamese e-invoice vendor legal risk against historical tax notice windows
+
+  Cross-checks a seller tax_code and invoice_date against historical adverse tax notice windows and Gate 4 human-approved statutory cashless-payment thresholds (20,000,000 VND before 2025-07-01; 5,000,000 VND on/after 2025-07-01). Requires paid tier.
+
+  Operation ID: checkInvoiceVendorRisk
+  Access: Paid tier
+}

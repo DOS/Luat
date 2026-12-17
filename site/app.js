@@ -3426,6 +3426,28 @@
       );
     }
 
+    if (target.id === "subscribeChanges" || target.id === "subscribe_changes") {
+      const hasDomains = Array.isArray(normalized.domains) && normalized.domains.length > 0;
+      const hasDocUris = Array.isArray(normalized.doc_uris) && normalized.doc_uris.length > 0;
+      const isMstOnly = normalized.subscription_scope === "business_risk_mst";
+      if (!hasDomains && !hasDocUris && !isMstOnly) {
+        addFieldError(
+          "domains",
+          "INVALID_REQUEST",
+          "Cần cung cấp ít nhất một domains, doc_uris, hoặc chọn subscription_scope = business_risk_mst.",
+          "Provide at least one domain, doc_uri, or set subscription_scope to business_risk_mst."
+        );
+      }
+      if (normalized.delivery_mode === "webhook" && !normalized.webhook_url) {
+        addFieldError(
+          "webhook_url",
+          "INVALID_REQUEST",
+          "delivery_mode = webhook bắt buộc có webhook_url HTTPS hợp lệ.",
+          "webhook_url is required when delivery_mode is webhook."
+        );
+      }
+    }
+
     if (
       normalized.date_a &&
       normalized.date_b &&
@@ -3704,7 +3726,7 @@
         capabilities: {},
         clientInfo: {
           name: normalized.clientName || "luat-sandbox-explorer",
-          version: normalized.clientVersion || "0.8.0",
+          version: normalized.clientVersion || "0.9.0",
         },
       };
     }
@@ -3753,6 +3775,8 @@
     verify_citation: "verify_citation",
     check_obligations: "check_obligations",
     subscribe_changes: "subscribe_changes",
+    check_business_risk: "check_business_risk",
+    check_invoice_vendor_risk: "check_invoice_vendor_risk",
   };
 
   const REST_PY_METHODS = {
@@ -3775,6 +3799,13 @@
     listAnnotations: "list_annotations",
     createAnnotation: "create_annotation",
     deleteAnnotation: "delete_annotation",
+    getEntitlements: "get_entitlements",
+    checkBusinessRisk: "check_business_risk",
+    checkInvoiceVendorRisk: "check_invoice_vendor_risk",
+    listMstWatchlist: "list_mst_watchlist",
+    addMstWatchlistItems: "add_mst_watchlist",
+    deleteMstWatchlistItem: "delete_mst_watchlist_item",
+    createBusinessRiskCorrection: "create_business_risk_correction",
   };
 
   function buildDynamicGoRestCall(opId, p) {
@@ -3894,6 +3925,20 @@
       }
       case "deleteAnnotation":
         return `res, err := client.DeleteAnnotation(ctx, ${JSON.stringify(p.id || "")})`;
+      case "getEntitlements":
+        return "res, err := client.GetEntitlements(ctx)";
+      case "checkBusinessRisk":
+        return `res, err := client.CheckBusinessRisk(ctx, &doslaw.CheckBusinessRiskRequest{TaxCode: ${JSON.stringify(p.tax_code || "0101234567")}})`;
+      case "checkInvoiceVendorRisk":
+        return `res, err := client.CheckInvoiceVendorRisk(ctx, &doslaw.CheckInvoiceVendorRiskRequest{TaxCode: ${JSON.stringify(p.tax_code || "0101234567")}, InvoiceDate: ${JSON.stringify(p.invoice_date || "2026-03-15")}})`;
+      case "listMstWatchlist":
+        return `res, err := client.ListMstWatchlist(ctx, &doslaw.ListMstWatchlistRequest{Limit: ${p.limit || 50}, Offset: ${p.offset || 0}})`;
+      case "addMstWatchlistItems":
+        return `res, err := client.AddMstWatchlist(ctx, &doslaw.AddMstWatchlistRequest{Items: []doslaw.AddMstWatchlistItemInput{{TaxCode: "0101234567"}}})`;
+      case "deleteMstWatchlistItem":
+        return `res, err := client.DeleteMstWatchlistItem(ctx, ${JSON.stringify(p.id || "")})`;
+      case "createBusinessRiskCorrection":
+        return `res, err := client.CreateBusinessRiskCorrection(ctx, &doslaw.CreateBusinessRiskCorrectionRequest{TaxCode: ${JSON.stringify(p.tax_code || "0101234567")}, EvidenceNote: ${JSON.stringify(p.evidence_note || "")}})`;
       default:
         return `res, err := client.${opId}(ctx)`;
     }
@@ -3989,7 +4034,11 @@
       if (target.id === "getWikiTopicBySlug") {
         const optsArg = payloadObj.include_stale ? ", { include_stale: true }" : "";
         callExpr = `const result = await client.getWikiTopicBySlug(${JSON.stringify(payloadObj.slug || "hoa-don-dien-tu-may-tinh-tien")}${optsArg});`;
-      } else if (target.id === "deleteWatchSubscription" || target.id === "deleteAnnotation") {
+      } else if (
+        target.id === "deleteWatchSubscription" ||
+        target.id === "deleteAnnotation" ||
+        target.id === "deleteMstWatchlistItem"
+      ) {
         callExpr = `const result = await client.${target.id}(${JSON.stringify(payloadObj.id || "01950000-0000-7000-8000-000000000001")});`;
       } else if (target.id === "listWatchSubscriptions" || target.id === "listAnnotations") {
         callExpr = `const result = await client.${target.id}();`;
@@ -4054,7 +4103,11 @@
       let callExpr = "";
       if (target.id === "getWikiTopicBySlug") {
         callExpr = `result = client.get_wiki_topic_by_slug(${JSON.stringify(payloadObj.slug || "hoa-don-dien-tu-may-tinh-tien")}, include_stale=${payloadObj.include_stale ? "True" : "False"})`;
-      } else if (target.id === "deleteWatchSubscription" || target.id === "deleteAnnotation") {
+      } else if (
+        target.id === "deleteWatchSubscription" ||
+        target.id === "deleteAnnotation" ||
+        target.id === "deleteMstWatchlistItem"
+      ) {
         callExpr = `result = client.${pyMethod}(${JSON.stringify(payloadObj.id || "01950000-0000-7000-8000-000000000001")})`;
       } else if (target.id === "listWatchSubscriptions" || target.id === "listAnnotations") {
         callExpr = `result = client.${pyMethod}()`;
@@ -4652,6 +4705,219 @@
           evidencePack: null,
           structuredView: { kind: "deleted", id: payloadObj.id, data: out },
           status: 200,
+        };
+      }
+      case "getEntitlements": {
+        const out = {
+          tier: "usage_based_cloud",
+          watchlist_plan: "business",
+          watchlist_max_msts: 200,
+          can_write: true,
+        };
+        return {
+          payload: out,
+          evidencePack: null,
+          structuredView: { kind: "entitlements", data: out },
+          status: 200,
+        };
+      }
+      case "checkBusinessRisk":
+      case "check_business_risk": {
+        const taxCode = payloadObj.tax_code || "0101234567";
+        const out = {
+          tax_code: taxCode,
+          evaluated_at: "2026-12-17T08:00:00Z",
+          entity_profile: {
+            entity_kind: taxCode.length === 12 ? "household" : taxCode.includes("-") ? "branch" : "enterprise",
+            official_name: "CÔNG TY TNHH MẪU KIỂM THỬ SANDBOX",
+            official_address: "Số 10 Nguyễn Huệ, Quận 1, TP. Hồ Chí Minh",
+            tax_department: "Chi cục Thuế Quận 1",
+            tax_status_code: "00",
+            tax_status_verbatim: "NNT đang hoạt động (đã được cấp GCN ĐKT)",
+            primary_industry: { code: "4690", name: "Bán buôn tổng hợp" },
+            industries: [{ code: "4690", name: "Bán buôn tổng hợp" }],
+            provider: "casso_idkit",
+            degraded: false,
+            fetched_at: "2026-12-17T08:00:00Z",
+          },
+          overall_status: "no_adverse_record",
+          confirmed_signals: [],
+          upcoming_notices: [],
+          fuzzy_candidates: [],
+          official_deep_links: {
+            gdt_taxpayer_lookup: "https://tracuunnt.gdt.gov.vn/tcnnt/mstdn.jsp",
+            gdt_invoice_risk_lookup: "https://tracuuhoadon.gdt.gov.vn/",
+            gdt_public_disclosure: "https://congkhaithongtin.gdt.gov.vn/",
+            moj_secured_transactions: "https://dktructuyen.moj.gov.vn/",
+            procurement_violators: "https://muasamcong.mof.gov.vn/",
+            court_judgments_search: "https://congbobanan.toaan.gov.vn/",
+          },
+          coverage_disclaimers: [
+            "Dữ liệu mô phỏng offline Sandbox — kiểm tra trực tiếp trên cổng Tổng cục Thuế trước khi quyết định pháp lý.",
+          ],
+        };
+        return {
+          payload: out,
+          evidencePack: null,
+          structuredView: { kind: "business_risk", data: out },
+          status: 200,
+        };
+      }
+      case "checkInvoiceVendorRisk":
+      case "check_invoice_vendor_risk": {
+        const taxCode = payloadObj.tax_code || "0101234567";
+        const invoiceDate = payloadObj.invoice_date || "2026-03-15";
+        const threshold = invoiceDate < "2025-07-01" ? 20000000 : 5000000;
+        const out = {
+          tax_code: taxCode,
+          invoice_date: invoiceDate,
+          temporal_verdict: "no_notice_recorded_verify_directly",
+          applicable_regime: {
+            regime_label: invoiceDate < "2025-07-01" ? "Luật Thuế GTGT 13/2008/QH12" : "Luật Thuế GTGT 48/2024/QH15",
+            gate4_approved: true,
+            cashless_threshold_vnd: threshold,
+            cashless_proof_required: "mandatory",
+          },
+          earliest_subsequent_adverse_notice_date: null,
+          triggering_notices: [],
+          statutory_citations: [
+            {
+              node_uri: "vn/luat/2024/48-2024-qh15/art-14",
+              doc_number: "48/2024/QH15",
+              heading: "Điều 14. Khấu trừ thuế giá trị gia tăng đầu vào",
+            },
+          ],
+          explanatory_dossier_checklist: [
+            {
+              item_code: "CASHLESS_PAYMENT_PROOF",
+              title_vi: "Chứng từ thanh toán không dùng tiền mặt",
+              required_level: "mandatory",
+              notes_vi: "Bắt buộc đối với giao dịch đạt ngưỡng thanh toán không dùng tiền mặt theo kỳ hiệu lực.",
+            },
+          ],
+          warnings: [],
+          business_risk_summary: {
+            tax_code: taxCode,
+            evaluated_at: "2026-12-17T08:00:00Z",
+            entity_profile: {
+              entity_kind: "enterprise",
+              official_name: "CÔNG TY TNHH MẪU KIỂM THỬ SANDBOX",
+              official_address: "Số 10 Nguyễn Huệ, Quận 1, TP. Hồ Chí Minh",
+              tax_department: "Chi cục Thuế Quận 1",
+              tax_status_code: "00",
+              tax_status_verbatim: "NNT đang hoạt động (đã được cấp GCN ĐKT)",
+              primary_industry: null,
+              industries: [],
+              provider: "casso_idkit",
+              degraded: false,
+              fetched_at: "2026-12-17T08:00:00Z",
+            },
+            overall_status: "no_adverse_record",
+            confirmed_signals: [],
+            fuzzy_candidates: [],
+            official_deep_links: {
+              gdt_taxpayer_lookup: "https://tracuunnt.gdt.gov.vn/tcnnt/mstdn.jsp",
+              gdt_invoice_risk_lookup: "https://tracuuhoadon.gdt.gov.vn/",
+              gdt_public_disclosure: "https://congkhaithongtin.gdt.gov.vn/",
+              moj_secured_transactions: "https://dktructuyen.moj.gov.vn/",
+              procurement_violators: "https://muasamcong.mof.gov.vn/",
+              court_judgments_search: "https://congbobanan.toaan.gov.vn/",
+            },
+            coverage_disclaimers: [
+              "Dữ liệu mô phỏng offline Sandbox — đối chiếu trực tiếp trên tracuuhoadon.gdt.gov.vn.",
+            ],
+          },
+        };
+        return {
+          payload: out,
+          evidencePack: null,
+          structuredView: { kind: "invoice_risk", data: out },
+          status: 200,
+        };
+      }
+      case "listMstWatchlist": {
+        const out = {
+          subscription_id: "01950000-0000-7000-8000-000000000601",
+          items: [
+            {
+              item_id: "01950000-0000-7000-8000-000000000010",
+              subscription_id: "01950000-0000-7000-8000-000000000601",
+              tax_code: "0101234567",
+              label: "Nhà cung cấp vật tư chính",
+              last_tax_status_code: "00",
+              last_active_risk_count: 0,
+              last_risk_digest: null,
+              last_checked_at: "2026-12-17T08:00:00Z",
+              created_at: "2026-12-01T08:00:00Z",
+              updated_at: "2026-12-17T08:00:00Z",
+            },
+          ],
+          total: 1,
+          watchlist_plan: "business",
+          watchlist_max_msts: 200,
+          sweep_cadence: "daily",
+        };
+        return {
+          payload: out,
+          evidencePack: null,
+          structuredView: { kind: "watchlist_list", data: out },
+          status: 200,
+        };
+      }
+      case "addMstWatchlistItems": {
+        const out = {
+          subscription_id: "01950000-0000-7000-8000-000000000601",
+          added: [
+            {
+              item_id: "01950000-0000-7000-8000-000000000010",
+              subscription_id: "01950000-0000-7000-8000-000000000601",
+              tax_code: "0101234567",
+              label: "Nhà cung cấp vật tư chính",
+              last_tax_status_code: null,
+              last_active_risk_count: 0,
+              last_risk_digest: null,
+              last_checked_at: null,
+              created_at: "2026-12-17T08:00:00Z",
+              updated_at: "2026-12-17T08:00:00Z",
+            },
+          ],
+          skipped_duplicates: [],
+          total_watched: 1,
+          watchlist_max_msts: 200,
+        };
+        return {
+          payload: out,
+          evidencePack: null,
+          structuredView: { kind: "watchlist_add", data: out },
+          status: 201,
+        };
+      }
+      case "deleteMstWatchlistItem": {
+        const out = {
+          deleted: true,
+          item_id: payloadObj.id || "01950000-0000-7000-8000-000000000010",
+          tax_code: "0101234567",
+          total_watched: 0,
+        };
+        return {
+          payload: out,
+          evidencePack: null,
+          structuredView: { kind: "deleted", id: out.item_id, data: out },
+          status: 200,
+        };
+      }
+      case "createBusinessRiskCorrection": {
+        const out = {
+          request_id: "01950000-0000-7000-8000-000000000801",
+          tax_code: payloadObj.tax_code || "0101234567",
+          status: "open",
+          created_at: "2026-12-17T08:00:00Z",
+        };
+        return {
+          payload: out,
+          evidencePack: null,
+          structuredView: { kind: "risk_correction", data: out },
+          status: 201,
         };
       }
       case "submitFeedback": {
