@@ -67,6 +67,17 @@ var (
 		LegalLocaleVI: {},
 		LegalLocaleEN: {},
 	}
+
+	watchSubscriptionScopeSet = map[WatchSubscriptionScope]struct{}{
+		WatchSubscriptionScopeLegal:           {},
+		WatchSubscriptionScopeBusinessRiskMST: {},
+		WatchSubscriptionScopeBoth:            {},
+	}
+
+	watchDeliveryModeSet = map[WatchDeliveryMode]struct{}{
+		WatchDeliveryModeInAppOnly: {},
+		WatchDeliveryModeWebhook:   {},
+	}
 )
 
 // Client is a zero-dependency REST v1 client for the DOS Legal Core API.
@@ -758,18 +769,62 @@ func (c *Client) ListWatchSubscriptions(ctx context.Context) (*ListWatchSubscrip
 	return &out, nil
 }
 
-// SubscribeChanges calls POST /watch/subscriptions to create a Legal Watch HMAC webhook subscription.
-// Note: tenant_org_id is bound exclusively server-side and is never sent by this SDK.
-// This mutating endpoint is never automatically retried.
-func (c *Client) SubscribeChanges(ctx context.Context, req *SubscribeChangesRequest) (*SubscribeChangesResponse, error) {
+func buildSubscribeChangesPayload(req *SubscribeChangesRequest) (*SubscribeChangesRequest, error) {
 	if req == nil {
 		return nil, errors.New("doslaw: SubscribeChanges requires a non-nil request")
 	}
-	payload := SubscribeChangesRequest{
-		Domains:         req.Domains,
-		DocURIs:         req.DocURIs,
-		EntityProfileID: req.EntityProfileID,
-		WebhookURL:      req.WebhookURL,
+
+	cleanScope := WatchSubscriptionScope(strings.TrimSpace(string(req.SubscriptionScope)))
+	if cleanScope != "" {
+		if _, ok := watchSubscriptionScopeSet[cleanScope]; !ok {
+			return nil, fmt.Errorf("doslaw: invalid subscription_scope %q (must be legal, business_risk_mst, or both)", cleanScope)
+		}
+	}
+
+	cleanDeliveryMode := WatchDeliveryMode(strings.TrimSpace(string(req.DeliveryMode)))
+	if cleanDeliveryMode != "" {
+		if _, ok := watchDeliveryModeSet[cleanDeliveryMode]; !ok {
+			return nil, fmt.Errorf("doslaw: invalid delivery_mode %q (must be in_app_only or webhook)", cleanDeliveryMode)
+		}
+	}
+
+	if cleanScope != WatchSubscriptionScopeBusinessRiskMST && len(req.Domains) == 0 && len(req.DocURIs) == 0 {
+		return nil, errors.New("doslaw: SubscribeChanges requires at least one domain or doc_uri (unless subscription_scope is business_risk_mst)")
+	}
+
+	var cleanWebhookURL *string
+	if req.WebhookURL != nil {
+		trimmed := strings.TrimSpace(*req.WebhookURL)
+		if trimmed == "" {
+			return nil, errors.New("doslaw: WebhookURL must not be blank when provided (pass nil to omit)")
+		}
+		cleanWebhookURL = &trimmed
+	}
+
+	if cleanDeliveryMode == WatchDeliveryModeWebhook && cleanWebhookURL == nil {
+		return nil, errors.New("doslaw: WebhookURL is required when delivery_mode is webhook")
+	}
+	if cleanDeliveryMode == WatchDeliveryModeInAppOnly && cleanWebhookURL != nil {
+		return nil, errors.New("doslaw: WebhookURL must be nil when delivery_mode is in_app_only")
+	}
+
+	return &SubscribeChangesRequest{
+		Domains:           req.Domains,
+		DocURIs:           req.DocURIs,
+		EntityProfileID:   strings.TrimSpace(req.EntityProfileID),
+		WebhookURL:        cleanWebhookURL,
+		SubscriptionScope: cleanScope,
+		DeliveryMode:      cleanDeliveryMode,
+	}, nil
+}
+
+// SubscribeChanges calls POST /watch/subscriptions to create a Legal Watch in-app or HMAC webhook subscription.
+// Note: tenant_org_id is bound exclusively server-side and is never sent by this SDK.
+// This mutating endpoint is never automatically retried.
+func (c *Client) SubscribeChanges(ctx context.Context, req *SubscribeChangesRequest) (*SubscribeChangesResponse, error) {
+	payload, err := buildSubscribeChangesPayload(req)
+	if err != nil {
+		return nil, err
 	}
 	var out SubscribeChangesResponse
 	if err := c.doRequest(ctx, http.MethodPost, "/watch/subscriptions", nil, payload, false, &out); err != nil {

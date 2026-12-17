@@ -508,15 +508,17 @@ const (
 	RecentChangeUpcomingEffective RecentChangeType = "upcoming_effective"
 )
 
-// WebhookEventType enumerates all 5 Legal Watch webhook event types.
+// WebhookEventType enumerates all 7 Legal Watch and Business Risk webhook event types.
 type WebhookEventType string
 
 const (
-	WebhookEventDocumentPublished  WebhookEventType = "legal.document.published"
-	WebhookEventDocumentAmended    WebhookEventType = "legal.document.amended"
-	WebhookEventDocumentRepealed   WebhookEventType = "legal.document.repealed"
-	WebhookEventWikiStale          WebhookEventType = "legal.wiki.stale"
-	WebhookEventObligationImpacted WebhookEventType = "legal.obligation.impacted"
+	WebhookEventDocumentPublished     WebhookEventType = "legal.document.published"
+	WebhookEventDocumentAmended       WebhookEventType = "legal.document.amended"
+	WebhookEventDocumentRepealed      WebhookEventType = "legal.document.repealed"
+	WebhookEventWikiStale             WebhookEventType = "legal.wiki.stale"
+	WebhookEventObligationImpacted    WebhookEventType = "legal.obligation.impacted"
+	WebhookEventBusinessRiskDetected  WebhookEventType = "business.risk.detected"
+	WebhookEventBusinessStatusChanged WebhookEventType = "business.status.changed"
 )
 
 // APIError represents an HTTP error returned by the DOS Legal REST API or Gateway.
@@ -713,15 +715,35 @@ type DiffHunk struct {
 	TextB string `json:"text_b,omitempty"`
 }
 
+// WordDiffOpType identifies an operation in a word-level version diff.
+type WordDiffOpType string
+
+const (
+	WordDiffOpEqual  WordDiffOpType = "equal"
+	WordDiffOpDelete WordDiffOpType = "delete"
+	WordDiffOpInsert WordDiffOpType = "insert"
+)
+
+// WordDiffOp represents a single token operation in a word-level version diff.
+type WordDiffOp struct {
+	Type WordDiffOpType `json:"type"`
+	Text string         `json:"text"`
+}
+
 // CompareVersionsResponse is the response from POST /compare.
 type CompareVersionsResponse struct {
-	NodeURI    string     `json:"node_uri"`
-	DateA      string     `json:"date_a"`
-	DateB      string     `json:"date_b"`
-	VersionAID *string    `json:"version_a_id"`
-	VersionBID *string    `json:"version_b_id"`
-	Changed    bool       `json:"changed"`
-	DiffHunks  []DiffHunk `json:"diff_hunks"`
+	NodeURI                string       `json:"node_uri"`
+	DateA                  string       `json:"date_a"`
+	DateB                  string       `json:"date_b"`
+	VersionAID             *string      `json:"version_a_id"`
+	VersionBID             *string      `json:"version_b_id"`
+	Changed                bool         `json:"changed"`
+	DiffHunks              []DiffHunk   `json:"diff_hunks"`
+	WordDiffOps            []WordDiffOp `json:"word_diff_ops,omitempty"`
+	AmendingDocNumber      *string      `json:"amending_doc_number,omitempty"`
+	AmendingDocURI         *string      `json:"amending_doc_uri,omitempty"`
+	AmendmentEffectiveDate *string      `json:"amendment_effective_date,omitempty"`
+	PriorVersionDate       *string      `json:"prior_version_date,omitempty"`
 }
 
 // GetRelatedLawsRequest specifies parameters for POST /related.
@@ -916,36 +938,59 @@ type CheckObligationsResponse struct {
 	Warnings    []string               `json:"warnings"`
 }
 
+// WatchSubscriptionScope classifies what a Legal Watch subscription monitors.
+type WatchSubscriptionScope string
+
+const (
+	WatchSubscriptionScopeLegal           WatchSubscriptionScope = "legal"
+	WatchSubscriptionScopeBusinessRiskMST WatchSubscriptionScope = "business_risk_mst"
+	WatchSubscriptionScopeBoth            WatchSubscriptionScope = "both"
+)
+
+// WatchDeliveryMode classifies how Legal Watch notifications are delivered.
+type WatchDeliveryMode string
+
+const (
+	WatchDeliveryModeInAppOnly WatchDeliveryMode = "in_app_only"
+	WatchDeliveryModeWebhook   WatchDeliveryMode = "webhook"
+)
+
 // SubscribeChangesRequest specifies parameters for POST /watch/subscriptions.
 // Note: tenant_org_id is bound exclusively server-side from the verified gateway
 // claim and is intentionally absent from this struct.
 type SubscribeChangesRequest struct {
-	Domains         []string `json:"domains"`
-	DocURIs         []string `json:"doc_uris,omitempty"`
-	EntityProfileID string   `json:"entity_profile_id,omitempty"`
-	WebhookURL      string   `json:"webhook_url"`
+	Domains           []string               `json:"domains,omitempty"`
+	DocURIs           []string               `json:"doc_uris,omitempty"`
+	EntityProfileID   string                 `json:"entity_profile_id,omitempty"`
+	WebhookURL        *string                `json:"webhook_url,omitempty"`
+	SubscriptionScope WatchSubscriptionScope `json:"subscription_scope,omitempty"`
+	DeliveryMode      WatchDeliveryMode      `json:"delivery_mode,omitempty"`
 }
 
 // SubscribeChangesResponse is the response from POST /watch/subscriptions.
 type SubscribeChangesResponse struct {
-	SubscriptionID    string   `json:"subscription_id"`
-	Domains           []string `json:"domains"`
-	DocURIs           []string `json:"doc_uris"`
-	EntityProfileID   *string  `json:"entity_profile_id"`
-	WebhookURLHost    string   `json:"webhook_url_host"`
-	SigningSecretOnce string   `json:"signing_secret_once"`
-	CreatedAt         string   `json:"created_at"`
+	SubscriptionID    string                 `json:"subscription_id"`
+	Domains           []string               `json:"domains"`
+	DocURIs           []string               `json:"doc_uris"`
+	EntityProfileID   *string                `json:"entity_profile_id"`
+	WebhookURLHost    *string                `json:"webhook_url_host"`
+	SigningSecretOnce *string                `json:"signing_secret_once"`
+	SubscriptionScope WatchSubscriptionScope `json:"subscription_scope,omitempty"`
+	DeliveryMode      WatchDeliveryMode      `json:"delivery_mode,omitempty"`
+	CreatedAt         string                 `json:"created_at"`
 }
 
-// WatchSubscription represents an active Legal Watch webhook subscription summary.
+// WatchSubscription represents an active Legal Watch subscription summary.
 type WatchSubscription struct {
-	SubscriptionID  string   `json:"subscription_id"`
-	Domains         []string `json:"domains"`
-	DocURIs         []string `json:"doc_uris"`
-	EntityProfileID *string  `json:"entity_profile_id"`
-	WebhookURLHost  string   `json:"webhook_url_host"`
-	Active          *bool    `json:"active,omitempty"`
-	CreatedAt       string   `json:"created_at"`
+	SubscriptionID    string                 `json:"subscription_id"`
+	Domains           []string               `json:"domains"`
+	DocURIs           []string               `json:"doc_uris"`
+	EntityProfileID   *string                `json:"entity_profile_id"`
+	WebhookURLHost    *string                `json:"webhook_url_host"`
+	SubscriptionScope WatchSubscriptionScope `json:"subscription_scope,omitempty"`
+	DeliveryMode      WatchDeliveryMode      `json:"delivery_mode,omitempty"`
+	Active            *bool                  `json:"active,omitempty"`
+	CreatedAt         string                 `json:"created_at"`
 }
 
 // WatchSubscriptionSummary is an alias for WatchSubscription.
@@ -1008,17 +1053,22 @@ type DeleteAnnotationResponse struct {
 	Deleted bool `json:"deleted"`
 }
 
-// WebhookEvent represents a flat discriminated Legal Watch webhook event payload.
+// WebhookEvent represents a flat discriminated Legal Watch or Business Risk webhook event payload.
 type WebhookEvent struct {
-	EventType              WebhookEventType `json:"event_type"`
-	DeliveryID             string           `json:"delivery_id"`
-	OccurredAt             string           `json:"occurred_at"`
-	DocURI                 string           `json:"doc_uri,omitempty"`
-	DocNumber              string           `json:"doc_number,omitempty"`
-	Domains                []string         `json:"domains,omitempty"`
-	EffectiveFrom          string           `json:"effective_from,omitempty"`
-	AffectedEntityProfiles []string         `json:"affected_entity_profiles,omitempty"`
-	GoldVerified           *bool            `json:"gold_verified,omitempty"`
-	Preliminary            *bool            `json:"preliminary,omitempty"`
-	Summary                string           `json:"summary,omitempty"`
+	EventType              WebhookEventType    `json:"event_type"`
+	DeliveryID             string              `json:"delivery_id"`
+	OccurredAt             string              `json:"occurred_at"`
+	DocURI                 string              `json:"doc_uri,omitempty"`
+	NodeURI                string              `json:"node_uri,omitempty"`
+	DocNumber              string              `json:"doc_number,omitempty"`
+	Domains                []string            `json:"domains,omitempty"`
+	EffectiveFrom          string              `json:"effective_from,omitempty"`
+	AffectedEntityProfiles []string            `json:"affected_entity_profiles,omitempty"`
+	GoldVerified           *bool               `json:"gold_verified,omitempty"`
+	Preliminary            *bool               `json:"preliminary,omitempty"`
+	Summary                string              `json:"summary,omitempty"`
+	TaxCode                string              `json:"tax_code,omitempty"`
+	TaxStatusCode          TaxStatusCode       `json:"tax_status_code,omitempty"`
+	PreviousTaxStatusCode  *TaxStatusCode      `json:"previous_tax_status_code,omitempty"`
+	Provenance             *RiskEvidenceSignal `json:"provenance,omitempty"`
 }

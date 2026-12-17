@@ -294,8 +294,9 @@ func TestAll20RESTEndpoints(t *testing.T) {
 	if err != nil || len(subs.Subscriptions) != 1 {
 		t.Fatalf("ListWatchSubscriptions: %+v err=%v", subs, err)
 	}
-	sub, err := client.SubscribeChanges(ctx, &SubscribeChangesRequest{Domains: []string{"tax"}, WebhookURL: "https://example.com/hook"})
-	if err != nil || sub.WebhookURLHost != "example.com" {
+	hookURL := "https://example.com/hook"
+	sub, err := client.SubscribeChanges(ctx, &SubscribeChangesRequest{Domains: []string{"tax"}, WebhookURL: &hookURL})
+	if err != nil || sub.WebhookURLHost == nil || *sub.WebhookURLHost != "example.com" {
 		t.Fatalf("SubscribeChanges: %+v err=%v", sub, err)
 	}
 	if _, err := client.DeleteWatchSubscription(ctx, "01950000-0000-7000-8000-000000000010"); err != nil {
@@ -529,7 +530,8 @@ func TestRetries429And503AndRespectsContextCancellation(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if _, err := writeClient.SubscribeChanges(context.Background(), &SubscribeChangesRequest{Domains: []string{"tax"}, WebhookURL: "https://example.com/hook"}); err == nil {
+	writeHookURL := "https://example.com/hook"
+	if _, err := writeClient.SubscribeChanges(context.Background(), &SubscribeChangesRequest{Domains: []string{"tax"}, WebhookURL: &writeHookURL}); err == nil {
 		t.Fatal("expected SubscribeChanges error")
 	}
 	if _, err := writeClient.SubmitFeedback(context.Background(), &SubmitFeedbackRequest{Category: FeedbackCategoryTextError, Summary: "Test feedback summary."}); err == nil {

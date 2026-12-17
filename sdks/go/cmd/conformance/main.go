@@ -56,15 +56,16 @@ type constantsExpectation struct {
 }
 
 type conformanceInput struct {
-	Constants        *constantsExpectation `json:"constants,omitempty"`
-	URIVectors       []uriVector           `json:"uriVectors,omitempty"`
-	HMACVectors      []hmacVectorInput     `json:"hmacVectors,omitempty"`
-	WebhookEvents    []json.RawMessage     `json:"webhookEvents,omitempty"`
-	RESTBaseURL      string                `json:"restBaseUrl,omitempty"`
-	RESTAPIKey       string                `json:"restApiKey,omitempty"`
-	MCPEndpoint      string                `json:"mcpEndpoint,omitempty"`
-	MCPAPIKey        string                `json:"mcpApiKey,omitempty"`
-	ExpectedMCPTools []string              `json:"expectedMcpTools,omitempty"`
+	Constants          *constantsExpectation `json:"constants,omitempty"`
+	URIVectors         []uriVector           `json:"uriVectors,omitempty"`
+	HMACVectors        []hmacVectorInput     `json:"hmacVectors,omitempty"`
+	WebhookEvents      []json.RawMessage     `json:"webhookEvents,omitempty"`
+	RESTBaseURL        string                `json:"restBaseUrl,omitempty"`
+	RESTAPIKey         string                `json:"restApiKey,omitempty"`
+	MCPEndpoint        string                `json:"mcpEndpoint,omitempty"`
+	MCPAPIKey          string                `json:"mcpApiKey,omitempty"`
+	ExpectedMCPTools   []string              `json:"expectedMcpTools,omitempty"`
+	EnableBusinessRisk bool                  `json:"enableBusinessRisk,omitempty"`
 }
 
 type hmacVectorOutput struct {
@@ -187,7 +188,7 @@ func main() {
 	if modes["all"] || modes["rest"] {
 		if cfg.RESTBaseURL != "" {
 			executed++
-			out.RESTRoutes = verifyREST(rep, cfg.RESTBaseURL, cfg.RESTAPIKey)
+			out.RESTRoutes = verifyREST(rep, cfg.RESTBaseURL, cfg.RESTAPIKey, cfg.EnableBusinessRisk)
 		} else if !modes["all"] {
 			rep.check(false, "rest mode requested without restBaseUrl input")
 		}
@@ -196,7 +197,7 @@ func main() {
 	if modes["all"] || modes["mcp"] {
 		if cfg.MCPEndpoint != "" {
 			executed++
-			out.MCPTools = verifyMCP(rep, cfg.MCPEndpoint, cfg.MCPAPIKey, cfg.ExpectedMCPTools)
+			out.MCPTools = verifyMCP(rep, cfg.MCPEndpoint, cfg.MCPAPIKey, cfg.ExpectedMCPTools, cfg.EnableBusinessRisk)
 		} else if !modes["all"] {
 			rep.check(false, "mcp mode requested without mcpEndpoint input")
 		}
@@ -483,7 +484,41 @@ func verifyHMAC(rep *reporter, vectors []hmacVectorInput, webhookEvents []json.R
 	return results
 }
 
-func verifyREST(rep *reporter, baseURL, apiKey string) []string {
+func strPtr(s string) *string {
+	return &s
+}
+
+func verifyTaxCodes(rep *reporter) {
+	validCases := []struct {
+		code string
+		kind string
+	}{
+		{"0100109106", "enterprise"},
+		{"0100109106-001", "branch"},
+		{"001099012345", "household"},
+	}
+	for _, tc := range validCases {
+		rep.check(doslaw.IsValidTaxCode(tc.code), "IsValidTaxCode(%q) = false, want true", tc.code)
+		gotKind, err := doslaw.ClassifyTaxCodeKind(tc.code)
+		rep.check(err == nil && gotKind == tc.kind, "ClassifyTaxCodeKind(%q) = (%q, %v), want (%q, nil)", tc.code, gotKind, err, tc.kind)
+	}
+	invalidCases := []string{
+		"",
+		"010010910",
+		"01001091061",
+		"0100109106-01",
+		" 0100109106 ",
+		"０１００１０９１０６",
+		"010010910A",
+	}
+	for _, bad := range invalidCases {
+		rep.check(!doslaw.IsValidTaxCode(bad), "IsValidTaxCode(%q) = true, want false", bad)
+		_, err := doslaw.ClassifyTaxCodeKind(bad)
+		rep.check(err != nil, "ClassifyTaxCodeKind(%q) expected error, got nil", bad)
+	}
+}
+
+func verifyREST(rep *reporter, baseURL, apiKey string, enableBusinessRisk bool) []string {
 	if err := requireLoopbackEndpoint(baseURL, "REST"); err != nil {
 		rep.check(false, "%v", err)
 		return nil
@@ -617,13 +652,13 @@ func verifyREST(rep *reporter, baseURL, apiKey string) []string {
 	sub, err := client.SubscribeChanges(ctx, &doslaw.SubscribeChangesRequest{
 		Domains:    []string{"tax"},
 		DocURIs:    []string{"vn/nd/2020/123-nd-cp"},
-		WebhookURL: "https://example.com/hook",
+		WebhookURL: strPtr("https://example.com/hook"),
 	})
-	rep.check(err == nil && sub != nil && sub.SubscriptionID != "" && sub.WebhookURLHost == "example.com" && sub.SigningSecretOnce != "", "SubscribeChanges failed: sub=%+v err=%v", sub, err)
+	rep.check(err == nil && sub != nil && sub.SubscriptionID != "" && sub.WebhookURLHost != nil && *sub.WebhookURLHost == "example.com" && sub.SigningSecretOnce != nil && *sub.SigningSecretOnce != "", "SubscribeChanges failed: sub=%+v err=%v", sub, err)
 
 	// 14. ListWatchSubscriptions -> GET /watch/subscriptions
 	subs, err := client.ListWatchSubscriptions(ctx)
-	rep.check(err == nil && subs != nil && len(subs.Subscriptions) == 1 && subs.Subscriptions[0].WebhookURLHost == "example.com", "ListWatchSubscriptions failed: subs=%+v err=%v", subs, err)
+	rep.check(err == nil && subs != nil && len(subs.Subscriptions) == 1 && subs.Subscriptions[0].WebhookURLHost != nil && *subs.Subscriptions[0].WebhookURLHost == "example.com", "ListWatchSubscriptions failed: subs=%+v err=%v", subs, err)
 
 	// 15. DeleteWatchSubscription -> DELETE /watch/subscriptions/{id}
 	delSub, err := client.DeleteWatchSubscription(ctx, "01950000-0000-7000-8000-000000000010")
@@ -681,8 +716,94 @@ func verifyREST(rep *reporter, baseURL, apiKey string) []string {
 		{http.MethodDelete, "/v1/law/annotations/01950000-0000-7000-8000-000000000020", false},
 	}
 
+	if enableBusinessRisk {
+		verifyTaxCodes(rep)
+
+		// 20. GetEntitlements -> GET /entitlements
+		ent, err := client.GetEntitlements(ctx)
+		rep.check(err == nil && ent != nil && ent.Tier != "" && ent.WatchlistMaxMSTs >= 5, "GetEntitlements failed: ent=%+v err=%v", ent, err)
+
+		// 21. CheckBusinessRisk -> POST /risk/lookup (JSON body, never query string)
+		risk, err := client.CheckBusinessRisk(ctx, &doslaw.CheckBusinessRiskRequest{
+			TaxCode:           "0100109106",
+			IncludeIndustries: true,
+		})
+		rep.check(err == nil && risk != nil && risk.TaxCode == "0100109106" && risk.OverallStatus != "", "CheckBusinessRisk failed: risk=%+v err=%v", risk, err)
+
+		// 22. CheckInvoiceVendorRisk -> POST /risk/invoice-check
+		inv, err := client.CheckInvoiceVendorRisk(ctx, &doslaw.CheckInvoiceVendorRiskRequest{
+			TaxCode:     "0100109106",
+			InvoiceDate: "2026-07-01",
+		})
+		rep.check(err == nil && inv != nil && inv.TaxCode == "0100109106" && inv.TemporalVerdict != "", "CheckInvoiceVendorRisk failed: inv=%+v err=%v", inv, err)
+
+		// 23. ListMstWatchlist -> GET /risk/watchlist
+		wl, err := client.ListMstWatchlist(ctx, &doslaw.ListMstWatchlistQuery{Limit: 50, Offset: 0})
+		rep.check(err == nil && wl != nil && wl.WatchlistMaxMSTs >= 5, "ListMstWatchlist failed: wl=%+v err=%v", wl, err)
+
+		// 24. AddMstWatchlist -> POST /risk/watchlist
+		added, err := client.AddMstWatchlist(ctx, &doslaw.AddMstWatchlistRequest{
+			Items: []doslaw.AddMstWatchlistItemInput{
+				{TaxCode: "0100109106", Label: strPtr("Supplier A")},
+			},
+		})
+		rep.check(err == nil && added != nil && added.SubscriptionID != "", "AddMstWatchlist failed: added=%+v err=%v", added, err)
+
+		// 25. DeleteMstWatchlistItem -> DELETE /risk/watchlist/{id}
+		delWL, err := client.DeleteMstWatchlistItem(ctx, "01950000-0000-7000-8000-000000000030")
+		rep.check(err == nil && delWL != nil && delWL.Deleted, "DeleteMstWatchlistItem failed: del=%+v err=%v", delWL, err)
+
+		// 26. CreateBusinessRiskCorrection -> POST /risk/corrections
+		corr, err := client.CreateBusinessRiskCorrection(ctx, &doslaw.CreateBusinessRiskCorrectionRequest{
+			TaxCode:      "0100109106",
+			EvidenceNote: "Official reinstatement notice verified.",
+		})
+		rep.check(err == nil && corr != nil && corr.RequestID != "" && corr.TaxCode == "0100109106", "CreateBusinessRiskCorrection failed: corr=%+v err=%v", corr, err)
+
+		expectedRoutes = append(expectedRoutes,
+			struct {
+				method  string
+				path    string
+				hasBody bool
+			}{http.MethodGet, "/v1/law/entitlements", false},
+			struct {
+				method  string
+				path    string
+				hasBody bool
+			}{http.MethodPost, "/v1/law/risk/lookup", true},
+			struct {
+				method  string
+				path    string
+				hasBody bool
+			}{http.MethodPost, "/v1/law/risk/invoice-check", true},
+			struct {
+				method  string
+				path    string
+				hasBody bool
+			}{http.MethodGet, "/v1/law/risk/watchlist", false},
+			struct {
+				method  string
+				path    string
+				hasBody bool
+			}{http.MethodPost, "/v1/law/risk/watchlist", true},
+			struct {
+				method  string
+				path    string
+				hasBody bool
+			}{http.MethodDelete, "/v1/law/risk/watchlist/01950000-0000-7000-8000-000000000030", false},
+			struct {
+				method  string
+				path    string
+				hasBody bool
+			}{http.MethodPost, "/v1/law/risk/corrections", true},
+		)
+	}
+
 	captured := transport.snapshot()
 	rep.check(len(captured) == len(expectedRoutes), "expected %d REST requests, captured %d", len(expectedRoutes), len(captured))
+	if enableBusinessRisk && len(captured) >= 21 {
+		rep.check(captured[20].RawQuery == "", "CheckBusinessRisk MUST NOT send query parameters (got %q)", captured[20].RawQuery)
+	}
 
 	routes := make([]string, 0, len(captured))
 	wantAuth := "Bearer " + apiKey
@@ -719,7 +840,7 @@ func verifyREST(rep *reporter, baseURL, apiKey string) []string {
 	return routes
 }
 
-func verifyMCP(rep *reporter, endpoint, apiKey string, expectedTools []string) []string {
+func verifyMCP(rep *reporter, endpoint, apiKey string, expectedTools []string, enableBusinessRisk bool) []string {
 	if err := requireLoopbackEndpoint(endpoint, "MCP"); err != nil {
 		rep.check(false, "%v", err)
 		return nil
@@ -747,13 +868,32 @@ func verifyMCP(rep *reporter, endpoint, apiKey string, expectedTools []string) [
 	rep.check(err == nil, "MCP Ping failed: %v", err)
 
 	toolsRes, err := mcp.ListTools(ctx)
-	rep.check(err == nil && toolsRes != nil && len(toolsRes.Tools) == 11, "MCP ListTools failed: res=%+v err=%v", toolsRes, err)
-	if toolsRes != nil && len(expectedTools) > 0 {
+	if enableBusinessRisk {
+		rep.check(err == nil && toolsRes != nil && len(toolsRes.Tools) == 13, "MCP ListTools with enableBusinessRisk=true failed: res=%+v err=%v", toolsRes, err)
+	} else {
+		rep.check(err == nil && toolsRes != nil && (len(toolsRes.Tools) == 11 || len(toolsRes.Tools) == 13), "MCP ListTools failed: res=%+v err=%v", toolsRes, err)
+	}
+	hasBusinessRisk := enableBusinessRisk
+	hasCheckRisk := false
+	hasInvoiceRisk := false
+	if toolsRes != nil {
 		gotNames := make([]string, len(toolsRes.Tools))
 		for i, t := range toolsRes.Tools {
 			gotNames[i] = t.Name
+			if t.Name == "check_business_risk" {
+				hasBusinessRisk = true
+				hasCheckRisk = true
+			}
+			if t.Name == "check_invoice_vendor_risk" {
+				hasInvoiceRisk = true
+			}
 		}
-		rep.check(reflect.DeepEqual(gotNames, expectedTools), "MCP tools/list diverged: got %v, want %v", gotNames, expectedTools)
+		if enableBusinessRisk {
+			rep.check(hasCheckRisk && hasInvoiceRisk, "MCP ListTools missing Business Risk tools when enableBusinessRisk=true (got %v)", gotNames)
+		}
+		if len(expectedTools) > 0 {
+			rep.check(reflect.DeepEqual(gotNames, expectedTools), "MCP tools/list diverged: got %v, want %v", gotNames, expectedTools)
+		}
 	}
 
 	// Direct CallTool smoke check + all 11 typed convenience wrappers
@@ -795,8 +935,25 @@ func verifyMCP(rep *reporter, endpoint, apiKey string, expectedTools []string) [
 			return mcp.CheckObligations(ctx, &doslaw.CheckObligationsRequest{EntityProfile: &doslaw.EntityProfile{EntityType: doslaw.EntityTypeSME}, PeriodYM: "2026-07"})
 		}},
 		{"subscribe_changes", func() (*doslaw.MCPToolCallResult, error) {
-			return mcp.SubscribeChanges(ctx, &doslaw.SubscribeChangesRequest{Domains: []string{"tax"}, WebhookURL: "https://example.com/hook"})
+			return mcp.SubscribeChanges(ctx, &doslaw.SubscribeChangesRequest{Domains: []string{"tax"}, WebhookURL: strPtr("https://example.com/hook")})
 		}},
+	}
+	if hasBusinessRisk {
+		verifyTaxCodes(rep)
+		toolCalls = append(toolCalls,
+			struct {
+				name string
+				fn   func() (*doslaw.MCPToolCallResult, error)
+			}{"check_business_risk", func() (*doslaw.MCPToolCallResult, error) {
+				return mcp.CheckBusinessRisk(ctx, &doslaw.CheckBusinessRiskRequest{TaxCode: "0100109106"})
+			}},
+			struct {
+				name string
+				fn   func() (*doslaw.MCPToolCallResult, error)
+			}{"check_invoice_vendor_risk", func() (*doslaw.MCPToolCallResult, error) {
+				return mcp.CheckInvoiceVendorRisk(ctx, &doslaw.CheckInvoiceVendorRiskRequest{TaxCode: "0100109106", InvoiceDate: "2026-07-01"})
+			}},
+		)
 	}
 
 	called := make([]string, 0, len(toolCalls))
@@ -808,7 +965,11 @@ func verifyMCP(rep *reporter, endpoint, apiKey string, expectedTools []string) [
 	}
 
 	captured := transport.snapshot()
-	rep.check(len(captured) == 16, "expected 16 MCP HTTP requests, captured %d", len(captured))
+	expectedReqCount := 16
+	if hasBusinessRisk {
+		expectedReqCount = 18
+	}
+	rep.check(len(captured) == expectedReqCount, "expected %d MCP HTTP requests, captured %d", expectedReqCount, len(captured))
 	wantAuth := "Bearer " + apiKey
 	wantUA := "dos-law-go/" + doslaw.SDKVersion
 	for i, req := range captured {
