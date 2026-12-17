@@ -328,8 +328,8 @@ public sealed class DosLawMcpClient : IDisposable
     }
 
     /// <summary>Sends an MCP JSON-RPC <c>ping</c> health check.</summary>
-    public Task PingAsync(CancellationToken cancellationToken = default) =>
-        RpcAsync<object, JsonElement?>("ping", null, retryable: true, cancellationToken);
+    public async Task PingAsync(CancellationToken cancellationToken = default) =>
+        await RpcCoreAsync<object>("ping", null, retryable: true, cancellationToken).ConfigureAwait(false);
 
     /// <summary>Calls <c>tools/list</c> to discover available MCP tools.</summary>
     public Task<McpListToolsResult> ListToolsAsync(CancellationToken cancellationToken = default) =>
@@ -626,6 +626,22 @@ public sealed class DosLawMcpClient : IDisposable
         bool retryable,
         CancellationToken cancellationToken)
     {
+        var resultElem = await RpcCoreAsync(method, parameters, retryable, cancellationToken).ConfigureAwait(false);
+        if (resultElem is not { } elem || elem.ValueKind is JsonValueKind.Undefined or JsonValueKind.Null)
+        {
+            throw new JsonException($"doslaw: MCP response for '{method}' had missing or null result.");
+        }
+
+        return elem.Deserialize<TResult>(DosLawJson.Options)
+            ?? throw new JsonException($"doslaw: MCP result for '{method}' deserialized to null.");
+    }
+
+    private async Task<JsonElement?> RpcCoreAsync<TParams>(
+        string method,
+        TParams? parameters,
+        bool retryable,
+        CancellationToken cancellationToken)
+    {
         ObjectDisposedException.ThrowIf(_disposed, this);
 
         var id = Interlocked.Increment(ref _nextId);
@@ -697,8 +713,13 @@ public sealed class DosLawMcpClient : IDisposable
                     $"MCP HTTP {codeInt}");
             }
 
+            if (rawBody.Length == 0)
+            {
+                throw new JsonException($"doslaw: MCP HTTP {codeInt} returned an empty body for '{method}'.");
+            }
+
             var envelope = isSseContent
-                ? ParseSseJsonRpc(Encoding.UTF8.GetString(rawBody))
+                ? ParseSseJsonRpc(Encoding.UTF8.GetString(rawBody), id)
                 : JsonSerializer.Deserialize<JsonRpcResponse>(rawBody, DosLawJson.Options)
                   ?? throw new JsonException("doslaw: MCP JSON-RPC response deserialized to null.");
 
@@ -707,19 +728,15 @@ public sealed class DosLawMcpClient : IDisposable
                 throw new LawMcpException(envErr.Code, envErr.Message, envErr.Data);
             }
 
-            if (envelope.Result is { } resElem && resElem.ValueKind != JsonValueKind.Undefined)
-            {
-                return resElem.Deserialize<TResult>(DosLawJson.Options)!;
-            }
-
-            return default!;
+            return envelope.Result;
         }
     }
 
-    internal static JsonRpcResponse ParseSseJsonRpc(string rawSse)
+    internal static JsonRpcResponse ParseSseJsonRpc(string rawSse, long? expectedId = null)
     {
         var dataLines = new List<string>();
-        JsonRpcResponse? lastParsed = null;
+        JsonRpcResponse? lastMatching = null;
+        JsonRpcResponse? lastFallback = null;
 
         void FlushEvent()
         {
@@ -735,8 +752,38 @@ public sealed class DosLawMcpClient : IDisposable
                 return;
             }
 
-            lastParsed = JsonSerializer.Deserialize<JsonRpcResponse>(payload, DosLawJson.Options)
+            var parsed = JsonSerializer.Deserialize<JsonRpcResponse>(payload, DosLawJson.Options)
                 ?? throw new JsonException("doslaw: MCP SSE JSON-RPC payload deserialized to null.");
+
+            // Ignore JSON-RPC server notifications / requests that carry neither result nor error.
+            var hasResult = parsed.Result is { ValueKind: not JsonValueKind.Undefined };
+            var hasError = parsed.Error is not null;
+            if (!hasResult && !hasError)
+            {
+                return;
+            }
+
+            if (!expectedId.HasValue)
+            {
+                lastMatching = parsed;
+                return;
+            }
+
+            if (parsed.Id is { ValueKind: JsonValueKind.Number } idElem &&
+                idElem.TryGetInt64(out var parsedId))
+            {
+                if (parsedId == expectedId.Value)
+                {
+                    lastMatching = parsed;
+                }
+
+                return;
+            }
+
+            if (parsed.Id is null || parsed.Id.Value.ValueKind == JsonValueKind.Null)
+            {
+                lastFallback = parsed;
+            }
         }
 
         using var reader = new StringReader(rawSse);
@@ -755,7 +802,9 @@ public sealed class DosLawMcpClient : IDisposable
 
         FlushEvent();
 
-        return lastParsed ?? throw new InvalidOperationException("doslaw: MCP SSE stream ended without a JSON-RPC payload.");
+        return lastMatching
+            ?? lastFallback
+            ?? throw new InvalidOperationException("doslaw: MCP SSE stream ended without a matching JSON-RPC payload.");
     }
 
     private sealed class InitializeParams

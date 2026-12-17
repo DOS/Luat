@@ -97,7 +97,7 @@ public static partial class CanonicalUri
             [StructuralSegmentPrefix.Appendix] = 1,
         }.ToFrozenDictionary(StringComparer.Ordinal);
 
-    [GeneratedRegex(@"\A(19\d{2}|20\d{2}|21\d{2})\z", RegexOptions.CultureInvariant)]
+    [GeneratedRegex(@"\A(?:19|20|21)[0-9]{2}\z", RegexOptions.CultureInvariant)]
     private static partial Regex YearPattern();
 
     [GeneratedRegex(@"\A[a-z0-9](?:[a-z0-9-]{0,62}[a-z0-9])?\z", RegexOptions.CultureInvariant)]

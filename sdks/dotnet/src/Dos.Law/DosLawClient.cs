@@ -110,7 +110,9 @@ internal static class LawClientShared
             throw new ArgumentException($"doslaw: {fieldName} must not include embedded credentials.", fieldName);
         }
 
-        if (!string.IsNullOrEmpty(parsed.Query) || !string.IsNullOrEmpty(parsed.Fragment))
+        if (trimmed.IndexOfAny(['?', '#']) >= 0 ||
+            !string.IsNullOrEmpty(parsed.Query) ||
+            !string.IsNullOrEmpty(parsed.Fragment))
         {
             throw new ArgumentException($"doslaw: {fieldName} must not include query parameters or fragments.", fieldName);
         }
@@ -1073,11 +1075,12 @@ public sealed class DosLawClient : IDisposable
             {
                 if (rawBody.Length == 0)
                 {
-                    return default!;
+                    throw new JsonException($"doslaw: unexpected empty 2xx response body from {path}.");
                 }
 
-                var decoded = JsonSerializer.Deserialize<TResponse>(rawBody, DosLawJson.Options);
-                return decoded!;
+                var decoded = JsonSerializer.Deserialize<TResponse>(rawBody, DosLawJson.Options)
+                    ?? throw new JsonException($"doslaw: unexpected null JSON response body from {path}.");
+                return decoded;
             }
 
             if (retryable &&

@@ -128,8 +128,11 @@ static void TestCanonicalUriAndAll23SharedVectors()
         Assert.Equal(v.DocUri!, CanonicalUri.ExtractDocumentUri(parsed.Raw), "ExtractDocumentUri");
     }
 
-    // Trailing newline bypass guard in .NET Regex
+    // Trailing newline & non-ASCII Unicode digit bypass guards in .NET Regex
     Assert.False(CanonicalUri.IsValidCanonicalUri("vn/nd/2020/123-nd-cp\n"), "Must reject trailing newline");
+    Assert.False(CanonicalUri.IsValidCanonicalUri("vn/nd/20\u0662\u0660/123-nd-cp"), "Must reject Arabic-Indic Unicode digits without throwing");
+    Assert.False(CanonicalUri.IsValidCanonicalUri("vn/nd/20\uff12\uff10/123-nd-cp"), "Must reject fullwidth Unicode digits without throwing");
+    Assert.True(CanonicalUri.ParseCanonicalUri("vn/nd/20\u0662\u0660/123-nd-cp") is null, "ParseCanonicalUri must return null for Unicode digits");
     Assert.False(CanonicalUri.IsValidCanonicalUri(null), "Must reject null URI");
 
     // NormalizeDocNumber & Builders
@@ -353,7 +356,9 @@ static async Task TestClientValidationAndBaseUrlAsync()
         "http://10.0.0.1:8080/v1/law",
         "https://user:pass@api.dos.ai/v1/law",
         "https://api.dos.ai/v1/law?foo=bar",
+        "https://api.dos.ai/v1/law?",
         "https://api.dos.ai/v1/law#frag",
+        "https://api.dos.ai/v1/law#",
         "ftp://api.dos.ai/v1/law",
         "https://api.dos.ai/v1/law withspace",
     ];
@@ -461,16 +466,43 @@ static async Task TestClientValidationAndBaseUrlAsync()
     }));
     Assert.Equal(0, httpCalls, "Validation errors must execute 0 HTTP calls");
 
-    // Injected HttpClient ownership: client.Dispose() must NOT dispose injected HttpClient
+    // Options-only & DI HttpClient constructors + external HttpClient non-disposal
+    using (var optsOnly = new DosLawClient(new DosLawClientOptions
+    {
+        ApiKey = "dos_sk_test",
+        BaseUrl = "http://127.0.0.1:9999/v1/law",
+        HttpMessageHandler = zeroCallHandler,
+    }))
+    {
+        Assert.True(optsOnly is not null, "Options-only constructor");
+    }
+
     using var externalHttp = new HttpClient(zeroCallHandler);
-    var injectedClient = new DosLawClient("dos_sk_test", externalHttp, new DosLawClientOptions
+    var diClient = new DosLawClient(externalHttp, new DosLawClientOptions
+    {
+        ApiKey = "dos_sk_test",
+        BaseUrl = "http://127.0.0.1:9999/v1/law",
+    });
+    diClient.Dispose();
+    await Assert.ThrowsAsync<ObjectDisposedException>(() => diClient.ListAnnotationsAsync());
+    await externalHttp.SendAsync(new HttpRequestMessage(HttpMethod.Get, "http://127.0.0.1:9999/ping"));
+    Assert.Equal(1, httpCalls, "External HttpClient must remain usable after DosLawClient.Dispose()");
+
+    // 2xx empty or literal null JSON body must throw JsonException instead of returning null
+    var nullBodyHandler = new StubMessageHandler(req =>
+        req.RequestUri!.AbsolutePath.Contains("/empty/", StringComparison.Ordinal)
+            ? new HttpResponseMessage(HttpStatusCode.OK) { Content = new ByteArrayContent([]) }
+            : StubMessageHandler.JsonResponse(200, "null"));
+    using var nullBodyClient = new DosLawClient("dos_sk_test", nullBodyHandler, new DosLawClientOptions
     {
         BaseUrl = "http://127.0.0.1:9999/v1/law",
     });
-    injectedClient.Dispose();
-    await Assert.ThrowsAsync<ObjectDisposedException>(() => injectedClient.ListAnnotationsAsync());
-    await externalHttp.SendAsync(new HttpRequestMessage(HttpMethod.Get, "http://127.0.0.1:9999/ping"));
-    Assert.Equal(1, httpCalls, "External HttpClient must remain usable after DosLawClient.Dispose()");
+    await Assert.ThrowsAsync<JsonException>(() => nullBodyClient.ListAnnotationsAsync());
+    using var emptyBodyClient = new DosLawClient("dos_sk_test", nullBodyHandler, new DosLawClientOptions
+    {
+        BaseUrl = "http://127.0.0.1:9999/v1/law/empty",
+    });
+    await Assert.ThrowsAsync<JsonException>(() => emptyBodyClient.GetOpenApiSpecAsync());
 }
 
 static async Task TestAll20RestEndpointsLoopbackAsync()
@@ -816,15 +848,24 @@ static async Task TestMcpHandshakeSseRetriesAnd11ToolsAsync()
         Assert.Equal("sess-dotnet-001", handshakeReqs[2].GetHeader("Mcp-Session-Id"), "SessionId on ping");
     }
 
-    // 2. SSE parsing including >70KB payload
+    // 2. SSE parsing including >70KB payload, server notifications, and JSON-RPC id matching
     var largeDesc = string.Concat(Enumerable.Repeat("Điều 10 Hóa đơn điện tử ", 3500));
     var sseBody = string.Join("\n",
     [
+        "event: message",
+        "data: {\"jsonrpc\":\"2.0\",\"method\":\"notifications/progress\",\"params\":{\"progress\":50}}",
+        "",
         "event: progress",
         "data: {\"jsonrpc\":\"2.0\",\"id\":1,\"result\":{\"tools\":[{\"name\":\"placeholder\"}]}}",
         "",
         "event: message",
         $"data: {{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":{{\"tools\":[{{\"name\":\"search_laws\",\"description\":{JsonSerializer.Serialize(largeDesc)}}}]}}}}",
+        "",
+        "event: message",
+        "data: {\"jsonrpc\":\"2.0\",\"id\":999,\"result\":{\"tools\":[{\"name\":\"wrong_id\"}]}}",
+        "",
+        "event: message",
+        "data: {\"jsonrpc\":\"2.0\",\"method\":\"notifications/tools/list_changed\"}",
         "",
         "data: [DONE]",
         "",
@@ -836,6 +877,28 @@ static async Task TestMcpHandshakeSseRetriesAnd11ToolsAsync()
         Assert.Equal(1, tools.Tools.Count, "SSE tools count");
         Assert.Equal("search_laws", tools.Tools[0].Name, "SSE tool name");
         Assert.Equal(largeDesc.Length, tools.Tools[0].Description?.Length ?? 0, "SSE large payload preserved");
+    }
+
+    // 2b. MCP null result rejection & DI HttpClient non-disposal
+    await using (var nullMcpSrv = new LoopbackHttpServer((_, _) => (200, "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":null}", [])))
+    {
+        using var optsOnlyMcp = new DosLawMcpClient(new DosLawMcpClientOptions
+        {
+            ApiKey = "dos_sk_test",
+            Endpoint = nullMcpSrv.BaseUrl,
+        });
+        await Assert.ThrowsAsync<JsonException>(() => optsOnlyMcp.ListToolsAsync());
+
+        using var sharedHttp = new HttpClient();
+        var diMcp = new DosLawMcpClient(sharedHttp, new DosLawMcpClientOptions
+        {
+            ApiKey = "dos_sk_test",
+            Endpoint = nullMcpSrv.BaseUrl,
+        });
+        diMcp.Dispose();
+        await Assert.ThrowsAsync<ObjectDisposedException>(() => diMcp.PingAsync());
+        using var checkResp = await sharedHttp.GetAsync(nullMcpSrv.BaseUrl);
+        Assert.Equal(HttpStatusCode.OK, checkResp.StatusCode, "External HttpClient survives DosLawMcpClient.Dispose()");
     }
 
     // 3. Retries, JSON-RPC errors, non-retryable subscribe_changes, and all 11 concurrent tool calls

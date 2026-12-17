@@ -142,7 +142,7 @@ app.MapPost("/webhooks/dos-law", async (HttpRequest request) =>
         Console.WriteLine($"Verified delivery {verified.DeliveryId} ({ev.EventType})");
         return Results.Ok(new { status = "processed", deliveryId = verified.DeliveryId });
     }
-    catch (WebhookVerificationException ex)
+    catch (WebhookVerificationException)
     {
         return Results.Unauthorized();
     }
