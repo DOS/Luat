@@ -102,6 +102,7 @@ export interface TeamsOutgoingWebhookHandlerOptions {
   lawClient: LawApiClient;
   maxBodyBytes?: number;
   toleranceSeconds?: number;
+  requireTimestamp?: boolean;
   nowSeconds?: () => number;
   commandTimeoutMs?: number;
   maxSeenActivities?: number;
@@ -425,6 +426,7 @@ export function createTeamsOutgoingWebhookHandler(
   const maxBodyBytes = options.maxBodyBytes ?? MAX_WEBHOOK_BODY_BYTES;
   const toleranceSeconds =
     options.toleranceSeconds ?? TEAMS_REPLAY_TOLERANCE_SECONDS;
+  const requireTimestamp = options.requireTimestamp ?? true;
   const commandTimeoutMs = options.commandTimeoutMs ?? 4_000;
   const maxSeenActivities = options.maxSeenActivities ?? 1_000;
   const seenActivityResponses = new Map<string, TeamsMessagePayload>();
@@ -482,8 +484,17 @@ export function createTeamsOutgoingWebhookHandler(
 
     const activity = parsed as TeamsOutgoingWebhookActivity;
 
-    // Replay defense: when Teams includes signed `timestamp` in the Activity JSON, validate ±5 min window.
-    if (activity.timestamp !== undefined) {
+    // Replay defense: enforce ±5 min window on Teams HMAC-signed `activity.timestamp`.
+    if (activity.timestamp === undefined) {
+      if (requireTimestamp) {
+        sendJson(res, 401, {
+          ok: false,
+          error: "unauthorized",
+          reason: "missing_activity_timestamp",
+        });
+        return;
+      }
+    } else {
       if (
         typeof activity.timestamp !== "string" ||
         !Number.isFinite(toleranceSeconds) ||
@@ -497,7 +508,7 @@ export function createTeamsOutgoingWebhookHandler(
         return;
       }
       const tsMs = Date.parse(activity.timestamp);
-      const nowMs = (options.nowSeconds ? options.nowSeconds() * 1000 : Date.now());
+      const nowMs = options.nowSeconds ? options.nowSeconds() * 1000 : Date.now();
       if (!Number.isFinite(tsMs)) {
         sendJson(res, 401, {
           ok: false,
@@ -540,6 +551,7 @@ export function createTeamsOutgoingWebhookHandler(
     }
 
     let timeoutHandle: ReturnType<typeof setTimeout> | undefined;
+    let timedOut = false;
     try {
       const cardPayload = await Promise.race([
         handleTeamsOutgoingActivity(activity, {
@@ -550,6 +562,7 @@ export function createTeamsOutgoingWebhookHandler(
         }),
         new Promise<TeamsMessagePayload>((resolveTimeout) => {
           timeoutHandle = setTimeout(() => {
+            timedOut = true;
             resolveTimeout(
               renderTeamsCommandCard(
                 {
@@ -566,7 +579,7 @@ export function createTeamsOutgoingWebhookHandler(
           timeoutHandle.unref();
         }),
       ]);
-      if (activityId) {
+      if (activityId && !timedOut) {
         recordBoundedActivityCache(
           seenActivityResponses,
           activityId,

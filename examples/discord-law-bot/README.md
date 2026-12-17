@@ -52,7 +52,7 @@ Set your environment variables (never commit `.env`):
 export DOS_API_KEY="dos_sk_replace_me"
 export DOS_LAW_BASE_URL="https://api.dos.ai/v1/law"
 export DOS_LEGAL_WEBHOOK_SECRET="whsec_replace_with_at_least_16_chars"
-export DISCORD_PUBLIC_KEY="0000000000000000000000000000000000000000000000000000000000000000"
+export DISCORD_PUBLIC_KEY="replace_with_64_hex_ed25519_public_key"
 export DISCORD_WEBHOOK_URL="https://discord.com/api/webhooks/000000000000000000/replace_with_discord_webhook_token"
 ```
 

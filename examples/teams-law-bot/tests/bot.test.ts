@@ -39,6 +39,7 @@ import {
 } from "../src/sdk.ts";
 import {
   computeTeamsHmacSignature,
+  createTeamsOutgoingWebhookHandler,
   createTeamsWebhookSender,
   extractTeamsCommandText,
   isValidTeamsHmacSecret,
@@ -527,25 +528,30 @@ test("unified HTTP server handles Teams Outgoing Webhook, Adaptive Card v1.4, Le
       assert.ok(JSON.stringify(cardMsg).includes(expectedSnippet), text);
     }
 
-    // Stale activity.timestamp (> 5 minutes) rejected with 401
-    const staleTeamsBody = JSON.stringify({
-      type: "message",
-      id: "msg-stale-1",
-      timestamp: new Date((nowSec - 301) * 1000).toISOString(),
-      text: "<at>LuatBot</at> /tra thuế",
-    });
-    const staleTeamsRes = await fetch(`${base}/teams/messages`, {
-      method: "POST",
-      headers: {
-        "content-type": "application/json",
-        authorization: computeTeamsHmacSignature({
-          hmacSecretBase64: FAKE_TEAMS_HMAC_SECRET,
-          rawBody: staleTeamsBody,
-        }),
+    // Missing or stale activity.timestamp rejected with 401
+    for (const badTsPayload of [
+      { type: "message", id: "msg-missing-ts", text: "<at>LuatBot</at> /tra thuế" },
+      {
+        type: "message",
+        id: "msg-stale-1",
+        timestamp: new Date((nowSec - 301) * 1000).toISOString(),
+        text: "<at>LuatBot</at> /tra thuế",
       },
-      body: staleTeamsBody,
-    });
-    assert.equal(staleTeamsRes.status, 401);
+    ]) {
+      const badTsBody = JSON.stringify(badTsPayload);
+      const badTsRes = await fetch(`${base}/teams/messages`, {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          authorization: computeTeamsHmacSignature({
+            hmacSecretBase64: FAKE_TEAMS_HMAC_SECRET,
+            rawBody: badTsBody,
+          }),
+        },
+        body: badTsBody,
+      });
+      assert.equal(badTsRes.status, 401);
+    }
 
     // 3. Strict 1 MiB body cap (413)
     const oversized = JSON.stringify({ padding: "x".repeat(1024 * 1024 + 64) });
@@ -899,4 +905,54 @@ test("Teams outbound sender (redirect:error), concurrent in_progress 409, API er
     fetch: async () => new Response("{}", { status: 200 }),
   });
   assert.equal(typeof client.searchLaws, "function");
+
+  // Teams 4s deadline timeout returns timeout card WITHOUT poisoning activity.id cache
+  let slowOnce = true;
+  const timeoutHandler = createTeamsOutgoingWebhookHandler({
+    hmacSecretBase64: FAKE_TEAMS_HMAC_SECRET,
+    commandTimeoutMs: 25,
+    nowSeconds: () => nowSec,
+    lawClient: createMockLawClient({
+      async searchLaws() {
+        if (slowOnce) {
+          slowOnce = false;
+          await new Promise((r) => setTimeout(r, 80));
+        }
+        return makeEvidencePack();
+      },
+    }),
+  });
+  const timeoutServer = createServer(timeoutHandler);
+  await new Promise<void>((r) => timeoutServer.listen(0, "127.0.0.1", r));
+  try {
+    const port = (timeoutServer.address() as AddressInfo).port;
+    const body = JSON.stringify({
+      type: "message",
+      id: "msg-timeout-retry",
+      timestamp: new Date(nowSec * 1000).toISOString(),
+      text: "<at>LuatBot</at> /tra thuế",
+    });
+    const auth = computeTeamsHmacSignature({
+      hmacSecretBase64: FAKE_TEAMS_HMAC_SECRET,
+      rawBody: body,
+    });
+    const rTimeout = await fetch(`http://127.0.0.1:${port}`, {
+      method: "POST",
+      headers: { "content-type": "application/json", authorization: auth },
+      body,
+    });
+    assert.equal(rTimeout.status, 200);
+    assert.ok((await rTimeout.text()).includes("vượt quá giới hạn phản hồi 5 giây"));
+
+    // Retry with same activity.id succeeds (timeout response was NOT cached)
+    const rRetry = await fetch(`http://127.0.0.1:${port}`, {
+      method: "POST",
+      headers: { "content-type": "application/json", authorization: auth },
+      body,
+    });
+    assert.equal(rRetry.status, 200);
+    assert.ok((await rRetry.text()).includes("123/2020/NĐ-CP"));
+  } finally {
+    await new Promise<void>((r) => timeoutServer.close(() => r()));
+  }
 });

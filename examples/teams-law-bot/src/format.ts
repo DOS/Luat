@@ -565,7 +565,7 @@ export function renderTeamsCommandCard(
         },
         {
           type: "TextBlock",
-          text: `Lệnh \`${escapeTeamsCode(escapeTeamsMarkdown(safeCmd))}\` chưa được hỗ trợ. Vui lòng dùng \`/tra\`, \`/hieuluc\`, \`/xacminh\` hoặc \`/help\`.`,
+          text: `Lệnh \`${escapeTeamsCode(safeCmd)}\` chưa được hỗ trợ. Vui lòng dùng \`/tra\`, \`/hieuluc\`, \`/xacminh\` hoặc \`/help\`.`,
           wrap: true,
         },
         disclaimerBlock(),
