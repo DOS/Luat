@@ -1,40 +1,60 @@
-import type {
-  BrowseCatalogInput,
-  BrowseCatalogOutput,
-  CatalogDocTypeInput,
-  CheckEffectivenessParams,
-  CheckEffectivenessResponse,
-  CheckObligationsParams,
-  CheckObligationsResponse,
-  CompareVersionsParams,
-  CompareVersionsResponse,
-  CreateAnnotationParams,
-  DeleteAnnotationResponse,
-  DeleteWatchSubscriptionResponse,
-  EffectivenessStatus,
-  EvidencePack,
-  FeedbackSubmissionParams,
-  FeedbackSubmissionReceipt,
-  GetArticleParams,
-  GetArticleResponse,
-  GetLawAsOfParams,
-  GetRecentChangesParams,
-  GetRecentChangesResponse,
-  GetRelatedLawsParams,
-  GetRelatedLawsResponse,
-  GetWikiTopicParams,
-  GetWikiTopicResponse,
-  JurisdictionScope,
-  LawAsOfResponse,
-  LawErrorCode,
-  ListWatchSubscriptionsResponse,
-  SearchInScope,
-  SearchLawsParams,
-  SubscribeChangesParams,
-  SubscribeChangesResponse,
-  TenantAnnotation,
-  VerifyCitationParams,
-  VerifyCitationResponse,
+import { normalizeTaxCode } from "./tax-code.js";
+import {
+  INVOICE_TYPES,
+  WATCH_DELIVERY_MODES,
+  WATCH_SUBSCRIPTION_SCOPES,
+  type AddMstWatchlistItemInput,
+  type AddMstWatchlistRequest,
+  type AddMstWatchlistResponse,
+  type BrowseCatalogInput,
+  type BrowseCatalogOutput,
+  type CatalogDocTypeInput,
+  type CheckBusinessRiskRequest,
+  type CheckBusinessRiskResponse,
+  type CheckEffectivenessParams,
+  type CheckEffectivenessResponse,
+  type CheckInvoiceVendorRiskRequest,
+  type CheckInvoiceVendorRiskResponse,
+  type CheckObligationsParams,
+  type CheckObligationsResponse,
+  type CompareVersionsParams,
+  type CompareVersionsResponse,
+  type CreateAnnotationParams,
+  type CreateBusinessRiskCorrectionRequest,
+  type CreateBusinessRiskCorrectionResponse,
+  type DeleteAnnotationResponse,
+  type DeleteMstWatchlistItemResponse,
+  type DeleteWatchSubscriptionResponse,
+  type EffectivenessStatus,
+  type EvidencePack,
+  type FeedbackSubmissionParams,
+  type FeedbackSubmissionReceipt,
+  type GetArticleParams,
+  type GetArticleResponse,
+  type GetLawAsOfParams,
+  type GetRecentChangesParams,
+  type GetRecentChangesResponse,
+  type GetRelatedLawsParams,
+  type GetRelatedLawsResponse,
+  type GetWikiTopicParams,
+  type GetWikiTopicResponse,
+  type InvoiceType,
+  type JurisdictionScope,
+  type LawAsOfResponse,
+  type LawEntitlementsResponse,
+  type LawErrorCode,
+  type ListMstWatchlistQuery,
+  type ListMstWatchlistResponse,
+  type ListWatchSubscriptionsResponse,
+  type SearchInScope,
+  type SearchLawsParams,
+  type SubscribeChangesParams,
+  type SubscribeChangesResponse,
+  type TenantAnnotation,
+  type VerifyCitationParams,
+  type VerifyCitationResponse,
+  type WatchDeliveryMode,
+  type WatchSubscriptionScope,
 } from "./types.js";
 
 export interface DosLawClientOptions {
@@ -54,6 +74,227 @@ const DEFAULT_MAX_RETRIES = 2;
 const MAX_ALLOWED_RETRIES = 5;
 const DEFAULT_RETRY_BASE_DELAY_MS = 250;
 const DEFAULT_RETRY_MAX_DELAY_MS = 10_000;
+const UUID_PATTERN =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const ISO_DATE_PATTERN = /^[0-9]{4}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])$/;
+const WATCH_SUBSCRIPTION_SCOPE_SET: ReadonlySet<string> = new Set(
+  WATCH_SUBSCRIPTION_SCOPES
+);
+const WATCH_DELIVERY_MODE_SET: ReadonlySet<string> = new Set(
+  WATCH_DELIVERY_MODES
+);
+const INVOICE_TYPE_SET: ReadonlySet<string> = new Set(INVOICE_TYPES);
+
+function validateUuid(value: string, fieldName: string): string {
+  if (typeof value !== "string") {
+    throw new RangeError(`${fieldName} must be a valid UUID string.`);
+  }
+  const trimmed = value.trim();
+  if (!UUID_PATTERN.test(trimmed)) {
+    throw new RangeError(`${fieldName} must be a valid UUID.`);
+  }
+  return trimmed;
+}
+
+function validateIsoDate(value: string, fieldName: string): string {
+  if (typeof value !== "string") {
+    throw new RangeError(`${fieldName} must be an ISO date string (YYYY-MM-DD).`);
+  }
+  const trimmed = value.trim();
+  if (!ISO_DATE_PATTERN.test(trimmed)) {
+    throw new RangeError(`${fieldName} must be in YYYY-MM-DD format.`);
+  }
+  const [y, m, d] = trimmed.split("-").map((part) => Number.parseInt(part, 10));
+  const check = new Date(Date.UTC(y!, m! - 1, d!));
+  if (
+    check.getUTCFullYear() !== y ||
+    check.getUTCMonth() + 1 !== m ||
+    check.getUTCDate() !== d
+  ) {
+    throw new RangeError(`${fieldName} is not a valid calendar date: ${trimmed}`);
+  }
+  return trimmed;
+}
+
+function validateHttpsWebhookUrl(value: string): string {
+  const trimmed = value.trim();
+  if (!/^https:\/\//i.test(trimmed)) {
+    throw new RangeError(
+      "webhook_url must be a valid https:// URL without embedded credentials."
+    );
+  }
+  let parsed: URL;
+  try {
+    parsed = new URL(trimmed);
+  } catch {
+    throw new RangeError(
+      "webhook_url must be a valid https:// URL without embedded credentials."
+    );
+  }
+  if (
+    parsed.protocol !== "https:" ||
+    parsed.hostname.length === 0 ||
+    parsed.username !== "" ||
+    parsed.password !== ""
+  ) {
+    throw new RangeError(
+      "webhook_url must be a valid https:// URL without embedded credentials."
+    );
+  }
+  return trimmed;
+}
+
+/**
+ * Validates and constructs a normalized `SubscribeChangesParams` payload for REST/MCP.
+ * Strictly rejects caller-supplied `tenant_org_id` and non-HTTPS `webhook_url`.
+ */
+export function buildSubscribeChangesPayload(
+  params: SubscribeChangesParams
+): SubscribeChangesParams {
+  if ("tenant_org_id" in (params as Record<string, unknown>)) {
+    throw new RangeError(
+      "tenant_org_id must never be caller-supplied; it is bound exclusively server-side."
+    );
+  }
+
+  let subscriptionScope: WatchSubscriptionScope | undefined;
+  if (params.subscription_scope !== undefined) {
+    if (!WATCH_SUBSCRIPTION_SCOPE_SET.has(params.subscription_scope)) {
+      throw new RangeError(
+        `Invalid subscription_scope: ${String(params.subscription_scope)}. Expected one of ${WATCH_SUBSCRIPTION_SCOPES.join(", ")}.`
+      );
+    }
+    subscriptionScope = params.subscription_scope;
+  }
+
+  let deliveryMode: WatchDeliveryMode | undefined;
+  if (params.delivery_mode !== undefined) {
+    if (!WATCH_DELIVERY_MODE_SET.has(params.delivery_mode)) {
+      throw new RangeError(
+        `Invalid delivery_mode: ${String(params.delivery_mode)}. Expected one of ${WATCH_DELIVERY_MODES.join(", ")}.`
+      );
+    }
+    deliveryMode = params.delivery_mode;
+  }
+
+  const domainsCount = params.domains?.length ?? 0;
+  const docUrisCount = params.doc_uris?.length ?? 0;
+  if (
+    subscriptionScope !== "business_risk_mst" &&
+    domainsCount < 1 &&
+    docUrisCount < 1
+  ) {
+    throw new RangeError(
+      "Provide at least one domain or one document URI to subscribe (unless subscription_scope is business_risk_mst)."
+    );
+  }
+
+  let normalizedWebhookUrl: string | null | undefined = params.webhook_url;
+  if (deliveryMode === "webhook") {
+    if (typeof params.webhook_url !== "string" || params.webhook_url.trim().length === 0) {
+      throw new RangeError("webhook_url is required when delivery_mode is webhook.");
+    }
+    normalizedWebhookUrl = validateHttpsWebhookUrl(params.webhook_url);
+  } else if (deliveryMode === "in_app_only") {
+    if (params.webhook_url !== undefined && params.webhook_url !== null) {
+      throw new RangeError(
+        "webhook_url must be omitted or null when delivery_mode is in_app_only."
+      );
+    }
+  } else if (typeof params.webhook_url === "string") {
+    normalizedWebhookUrl = validateHttpsWebhookUrl(params.webhook_url);
+  }
+
+  const entityProfileId =
+    params.entity_profile_id !== undefined
+      ? validateUuid(params.entity_profile_id, "entity_profile_id")
+      : undefined;
+
+  return {
+    ...(params.domains !== undefined ? { domains: params.domains } : {}),
+    ...(params.doc_uris !== undefined ? { doc_uris: params.doc_uris } : {}),
+    ...(entityProfileId !== undefined
+      ? { entity_profile_id: entityProfileId }
+      : {}),
+    ...(normalizedWebhookUrl !== undefined
+      ? { webhook_url: normalizedWebhookUrl }
+      : {}),
+    ...(subscriptionScope !== undefined
+      ? { subscription_scope: subscriptionScope }
+      : {}),
+    ...(deliveryMode !== undefined ? { delivery_mode: deliveryMode } : {}),
+  };
+}
+
+/**
+ * Validates and constructs a normalized `CheckBusinessRiskRequest` payload for REST/MCP.
+ */
+export function buildCheckBusinessRiskPayload(
+  req: CheckBusinessRiskRequest
+): CheckBusinessRiskRequest {
+  const taxCode = normalizeTaxCode(req.tax_code);
+  return {
+    tax_code: taxCode,
+    ...(req.include_industries !== undefined
+      ? { include_industries: req.include_industries }
+      : {}),
+    ...(req.include_fuzzy_matches !== undefined
+      ? { include_fuzzy_matches: req.include_fuzzy_matches }
+      : {}),
+    ...(req.force_refresh !== undefined
+      ? { force_refresh: req.force_refresh }
+      : {}),
+  };
+}
+
+/**
+ * Validates and constructs a normalized `CheckInvoiceVendorRiskRequest` payload for REST/MCP.
+ */
+export function buildCheckInvoiceVendorRiskPayload(
+  req: CheckInvoiceVendorRiskRequest
+): CheckInvoiceVendorRiskRequest {
+  const taxCode = normalizeTaxCode(req.tax_code);
+  const invoiceDate = validateIsoDate(req.invoice_date, "invoice_date");
+
+  if (
+    req.invoice_amount_vnd !== undefined &&
+    (typeof req.invoice_amount_vnd !== "number" ||
+      !Number.isFinite(req.invoice_amount_vnd) ||
+      req.invoice_amount_vnd < 0)
+  ) {
+    throw new RangeError("invoice_amount_vnd must be a non-negative finite number.");
+  }
+  if (
+    req.same_day_total_vnd !== undefined &&
+    (typeof req.same_day_total_vnd !== "number" ||
+      !Number.isFinite(req.same_day_total_vnd) ||
+      req.same_day_total_vnd < 0)
+  ) {
+    throw new RangeError("same_day_total_vnd must be a non-negative finite number.");
+  }
+
+  let invoiceType: InvoiceType | undefined;
+  if (req.invoice_type !== undefined) {
+    if (!INVOICE_TYPE_SET.has(req.invoice_type)) {
+      throw new RangeError(
+        `Invalid invoice_type: ${String(req.invoice_type)}. Expected one of ${INVOICE_TYPES.join(", ")}.`
+      );
+    }
+    invoiceType = req.invoice_type;
+  }
+
+  return {
+    tax_code: taxCode,
+    invoice_date: invoiceDate,
+    ...(req.invoice_amount_vnd !== undefined
+      ? { invoice_amount_vnd: req.invoice_amount_vnd }
+      : {}),
+    ...(req.same_day_total_vnd !== undefined
+      ? { same_day_total_vnd: req.same_day_total_vnd }
+      : {}),
+    ...(invoiceType !== undefined ? { invoice_type: invoiceType } : {}),
+  };
+}
 
 function defaultSleep(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
@@ -485,19 +726,183 @@ export class DosLawClient {
   async subscribeChanges(
     params: SubscribeChangesParams
   ): Promise<SubscribeChangesResponse> {
-    // Explicitly pick only authorized fields; tenant_org_id is always server-bound.
-    const payload: SubscribeChangesParams = {
-      domains: params.domains,
-      webhook_url: params.webhook_url,
-      ...(params.doc_uris !== undefined ? { doc_uris: params.doc_uris } : {}),
-      ...(params.entity_profile_id !== undefined
-        ? { entity_profile_id: params.entity_profile_id }
-        : {}),
-    };
+    const payload = buildSubscribeChangesPayload(params);
     return this.request<SubscribeChangesResponse>(
       "POST",
       "/watch/subscriptions",
       { body: payload, retryable: false }
+    );
+  }
+
+  async getEntitlements(): Promise<LawEntitlementsResponse> {
+    return this.request<LawEntitlementsResponse>("GET", "/entitlements", {
+      retryable: true,
+    });
+  }
+
+  async checkBusinessRisk(
+    req: CheckBusinessRiskRequest
+  ): Promise<CheckBusinessRiskResponse> {
+    const payload = buildCheckBusinessRiskPayload(req);
+    return this.request<CheckBusinessRiskResponse>("POST", "/risk/lookup", {
+      body: payload,
+      retryable: true,
+    });
+  }
+
+  async checkInvoiceVendorRisk(
+    req: CheckInvoiceVendorRiskRequest
+  ): Promise<CheckInvoiceVendorRiskResponse> {
+    const payload = buildCheckInvoiceVendorRiskPayload(req);
+    return this.request<CheckInvoiceVendorRiskResponse>(
+      "POST",
+      "/risk/invoice-check",
+      {
+        body: payload,
+        retryable: true,
+      }
+    );
+  }
+
+  async listMstWatchlist(
+    query?: ListMstWatchlistQuery
+  ): Promise<ListMstWatchlistResponse> {
+    const params: Record<string, number | undefined> = {};
+    if (query?.limit !== undefined) {
+      if (
+        !Number.isInteger(query.limit) ||
+        query.limit < 1 ||
+        query.limit > 500
+      ) {
+        throw new RangeError("limit must be an integer between 1 and 500.");
+      }
+      params["limit"] = query.limit;
+    }
+    if (query?.offset !== undefined) {
+      if (
+        !Number.isInteger(query.offset) ||
+        query.offset < 0 ||
+        query.offset > 10_000
+      ) {
+        throw new RangeError("offset must be an integer between 0 and 10000.");
+      }
+      params["offset"] = query.offset;
+    }
+    return this.request<ListMstWatchlistResponse>("GET", "/risk/watchlist", {
+      query: params,
+      retryable: true,
+    });
+  }
+
+  async addMstWatchlist(
+    req: AddMstWatchlistRequest
+  ): Promise<AddMstWatchlistResponse> {
+    const subscriptionId =
+      req.subscription_id !== undefined
+        ? validateUuid(req.subscription_id, "subscription_id")
+        : undefined;
+
+    if (
+      !Array.isArray(req.items) ||
+      req.items.length < 1 ||
+      req.items.length > 500
+    ) {
+      throw new RangeError("items must contain between 1 and 500 entries.");
+    }
+
+    const items: AddMstWatchlistItemInput[] = req.items.map((item) => {
+      const taxCode = normalizeTaxCode(item.tax_code);
+      if (item.label === undefined) {
+        return { tax_code: taxCode };
+      }
+      if (item.label === null) {
+        return { tax_code: taxCode, label: null };
+      }
+      if (typeof item.label !== "string") {
+        throw new RangeError("watchlist item label must be a string or null.");
+      }
+      const trimmedLabel = item.label.trim();
+      if (trimmedLabel.length < 1 || trimmedLabel.length > 120) {
+        throw new RangeError(
+          "watchlist item label must be between 1 and 120 non-whitespace characters."
+        );
+      }
+      return { tax_code: taxCode, label: trimmedLabel };
+    });
+
+    const payload: AddMstWatchlistRequest = {
+      ...(subscriptionId !== undefined
+        ? { subscription_id: subscriptionId }
+        : {}),
+      items,
+    };
+
+    return this.request<AddMstWatchlistResponse>("POST", "/risk/watchlist", {
+      body: payload,
+      retryable: false,
+    });
+  }
+
+  async deleteMstWatchlistItem(
+    itemId: string
+  ): Promise<DeleteMstWatchlistItemResponse> {
+    const validatedId = validateUuid(itemId, "itemId");
+    return this.request<DeleteMstWatchlistItemResponse>(
+      "DELETE",
+      `/risk/watchlist/${encodeURIComponent(validatedId)}`,
+      { retryable: true }
+    );
+  }
+
+  async createBusinessRiskCorrection(
+    req: CreateBusinessRiskCorrectionRequest
+  ): Promise<CreateBusinessRiskCorrectionResponse> {
+    const taxCode = normalizeTaxCode(req.tax_code);
+    const targetRecordId =
+      typeof req.target_record_id === "string"
+        ? validateUuid(req.target_record_id, "target_record_id")
+        : req.target_record_id;
+
+    let reinstatementNoticeNumber: string | null | undefined =
+      req.reinstatement_notice_number;
+    if (typeof req.reinstatement_notice_number === "string") {
+      const trimmed = req.reinstatement_notice_number.trim();
+      if (trimmed.length < 1 || trimmed.length > 128) {
+        throw new RangeError(
+          "reinstatement_notice_number must be between 1 and 128 non-whitespace characters."
+        );
+      }
+      reinstatementNoticeNumber = trimmed;
+    }
+
+    if (typeof req.evidence_note !== "string") {
+      throw new RangeError("evidence_note must be a non-empty string.");
+    }
+    const evidenceNote = req.evidence_note.trim();
+    if (evidenceNote.length < 1 || evidenceNote.length > 4000) {
+      throw new RangeError(
+        "evidence_note must be between 1 and 4000 non-whitespace characters."
+      );
+    }
+
+    const payload: CreateBusinessRiskCorrectionRequest = {
+      tax_code: taxCode,
+      ...(targetRecordId !== undefined
+        ? { target_record_id: targetRecordId }
+        : {}),
+      ...(reinstatementNoticeNumber !== undefined
+        ? { reinstatement_notice_number: reinstatementNoticeNumber }
+        : {}),
+      evidence_note: evidenceNote,
+    };
+
+    return this.request<CreateBusinessRiskCorrectionResponse>(
+      "POST",
+      "/risk/corrections",
+      {
+        body: payload,
+        retryable: false,
+      }
     );
   }
 

@@ -1,10 +1,15 @@
 import {
+  buildCheckBusinessRiskPayload,
+  buildCheckInvoiceVendorRiskPayload,
   buildSearchLawsPayload,
+  buildSubscribeChangesPayload,
   computeRetryDelayMs,
   validateRetryConfig,
 } from "./client.js";
 import type {
+  CheckBusinessRiskRequest,
   CheckEffectivenessParams,
+  CheckInvoiceVendorRiskRequest,
   CheckObligationsParams,
   CompareVersionsParams,
   GetArticleParams,
@@ -342,14 +347,18 @@ export class DosLawMcpClient {
     return this.callTool("check_obligations", { ...params });
   }
 
-  subscribeChanges(params: SubscribeChangesParams) {
-    return this.callTool("subscribe_changes", {
-      domains: params.domains,
-      webhook_url: params.webhook_url,
-      ...(params.doc_uris !== undefined ? { doc_uris: params.doc_uris } : {}),
-      ...(params.entity_profile_id !== undefined
-        ? { entity_profile_id: params.entity_profile_id }
-        : {}),
-    });
+  async subscribeChanges(params: SubscribeChangesParams) {
+    const payload = buildSubscribeChangesPayload(params);
+    return this.callTool("subscribe_changes", { ...payload });
+  }
+
+  async checkBusinessRisk(params: CheckBusinessRiskRequest) {
+    const payload = buildCheckBusinessRiskPayload(params);
+    return this.callTool("check_business_risk", { ...payload });
+  }
+
+  async checkInvoiceVendorRisk(params: CheckInvoiceVendorRiskRequest) {
+    const payload = buildCheckInvoiceVendorRiskPayload(params);
+    return this.callTool("check_invoice_vendor_risk", { ...payload });
   }
 }

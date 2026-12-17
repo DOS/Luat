@@ -2,6 +2,7 @@ import type { DosLawClient } from "./client.js";
 import {
   CATALOG_DOC_TYPE_INPUT_VALUES,
   EFFECTIVENESS_STATUSES,
+  INVOICE_TYPES,
   SEARCH_IN_SCOPES,
   type CatalogDocTypeInput,
   type CheckEffectivenessParams,
@@ -12,6 +13,7 @@ import {
   type GetRecentChangesParams,
   type GetRelatedLawsParams,
   type GetWikiTopicParams,
+  type InvoiceType,
   type JurisdictionScope,
   type LegalLocale,
   type QualityTier,
@@ -19,6 +21,8 @@ import {
   type SearchLawsParams,
   type SubscribeChangesParams,
   type VerifyCitationParams,
+  type WatchDeliveryMode,
+  type WatchSubscriptionScope,
 } from "./types.js";
 
 export type LawToolName =
@@ -32,7 +36,9 @@ export type LawToolName =
   | "get_wiki_topic"
   | "verify_citation"
   | "check_obligations"
-  | "subscribe_changes";
+  | "subscribe_changes"
+  | "check_business_risk"
+  | "check_invoice_vendor_risk";
 
 export interface LawToolDefinition {
   readonly name: LawToolName;
@@ -43,10 +49,12 @@ export interface LawToolDefinition {
 }
 
 export interface LawToolFilterOptions {
-  /** Include paid/tenant tools (`check_obligations`, `subscribe_changes`). Default: `true`. */
+  /** Include paid/tenant tools (`check_obligations`, `subscribe_changes`, Business Risk tools). Default: `true`. */
   includePaid?: boolean;
   /** Exclude mutating tools (`subscribe_changes`). Default: `false`. */
   readOnlyOnly?: boolean;
+  /** Include Business Risk MCP tools (`check_business_risk`, `check_invoice_vendor_risk`). Default: `false` (Stage A). */
+  includeBusinessRisk?: boolean;
   /** Optional explicit subset of canonical tool names. */
   names?: readonly LawToolName[];
 }
@@ -415,6 +423,87 @@ export const LAW_TOOL_DEFINITIONS: readonly LawToolDefinition[] = [
   },
 ];
 
+export const BUSINESS_RISK_LAW_TOOL_DEFINITIONS: readonly LawToolDefinition[] = [
+  {
+    name: "check_business_risk",
+    description:
+      "Look up official Vietnamese taxpayer registration status (MST/HKD) and CAPTCHA-free public risk bulletins (Tax, BHXH, Procurement) with full evidence provenance and 1-click official deep links.",
+    tier: "paid",
+    readOnly: true,
+    inputSchema: {
+      type: "object",
+      additionalProperties: false,
+      required: ["tax_code"],
+      properties: {
+        tax_code: {
+          type: "string",
+          pattern: "^(?:[0-9]{10}(?:-[0-9]{3})?|[0-9]{12})$",
+          description:
+            "Vietnamese tax code: 10-digit enterprise MST, 10-3 branch MST, or 12-digit CCCD household business (HKD) tax code.",
+        },
+        include_industries: {
+          type: "boolean",
+          default: false,
+          description: "Include VSIC industry classifications when available.",
+        },
+        include_fuzzy_matches: {
+          type: "boolean",
+          default: false,
+          description:
+            "Include normalized name/address fuzzy candidates alongside exact MST matches.",
+        },
+        force_refresh: {
+          type: "boolean",
+          default: false,
+          description:
+            "Bypass short-lived lookup cache and re-query upstream registry.",
+        },
+      },
+    },
+  },
+  {
+    name: "check_invoice_vendor_risk",
+    description:
+      "Evaluate point-in-time Vietnamese e-invoice vendor legal risk against historical tax notice windows and Gate 4 human-approved statutory thresholds (Decree 125/2020, Law 48/2024, Law 108/2025).",
+    tier: "paid",
+    readOnly: true,
+    inputSchema: {
+      type: "object",
+      additionalProperties: false,
+      required: ["tax_code", "invoice_date"],
+      properties: {
+        tax_code: {
+          type: "string",
+          pattern: "^(?:[0-9]{10}(?:-[0-9]{3})?|[0-9]{12})$",
+          description:
+            "Seller Vietnamese tax code (10-digit enterprise, 10-3 branch, or 12-digit CCCD HKD).",
+        },
+        invoice_date: {
+          type: "string",
+          format: "date",
+          description: "Invoice issuance date in YYYY-MM-DD format.",
+        },
+        invoice_amount_vnd: {
+          type: "number",
+          minimum: 0,
+          description: "Optional single-invoice gross amount in VND.",
+        },
+        same_day_total_vnd: {
+          type: "number",
+          minimum: 0,
+          description:
+            "Optional cumulative same-day purchase total from the same seller in VND.",
+        },
+        invoice_type: {
+          type: "string",
+          enum: [...INVOICE_TYPES],
+          description: "Optional Vietnamese e-invoice category.",
+        },
+      },
+    },
+  },
+];
+
 function cloneSchema(value: unknown): unknown {
   if (Array.isArray(value)) {
     return value.map((item) => cloneSchema(item));
@@ -451,9 +540,14 @@ export function getLawToolDefinitions(
 ): LawToolDefinition[] {
   const includePaid = options?.includePaid ?? true;
   const readOnlyOnly = options?.readOnlyOnly ?? false;
+  const includeBusinessRisk = options?.includeBusinessRisk ?? false;
   const allowedNames = options?.names ? new Set(options.names) : null;
 
-  return LAW_TOOL_DEFINITIONS.filter((def) => {
+  const pool = includeBusinessRisk
+    ? [...LAW_TOOL_DEFINITIONS, ...BUSINESS_RISK_LAW_TOOL_DEFINITIONS]
+    : LAW_TOOL_DEFINITIONS;
+
+  return pool.filter((def) => {
     if (!includePaid && def.tier === "paid") return false;
     if (readOnlyOnly && !def.readOnly) return false;
     if (allowedNames && !allowedNames.has(def.name)) return false;
@@ -585,13 +679,64 @@ export function createLawToolExecutor(
       case "subscribe_changes":
         // Explicit pick guarantees tenant_org_id is never forwarded.
         return client.subscribeChanges({
-          domains: args["domains"] as SubscribeChangesParams["domains"],
-          webhook_url: args["webhook_url"] as string,
-          ...(args["doc_uris"] !== undefined
+          ...(args["domains"] !== undefined && args["domains"] !== null
+            ? { domains: args["domains"] as SubscribeChangesParams["domains"] }
+            : {}),
+          ...(args["doc_uris"] !== undefined && args["doc_uris"] !== null
             ? { doc_uris: args["doc_uris"] as string[] }
             : {}),
-          ...(args["entity_profile_id"] !== undefined
+          ...(args["entity_profile_id"] !== undefined &&
+          args["entity_profile_id"] !== null
             ? { entity_profile_id: args["entity_profile_id"] as string }
+            : {}),
+          ...(args["webhook_url"] !== undefined
+            ? { webhook_url: args["webhook_url"] as string | null }
+            : {}),
+          ...(args["subscription_scope"] !== undefined &&
+          args["subscription_scope"] !== null
+            ? {
+                subscription_scope:
+                  args["subscription_scope"] as WatchSubscriptionScope,
+              }
+            : {}),
+          ...(args["delivery_mode"] !== undefined &&
+          args["delivery_mode"] !== null
+            ? { delivery_mode: args["delivery_mode"] as WatchDeliveryMode }
+            : {}),
+        });
+      case "check_business_risk":
+        return client.checkBusinessRisk({
+          tax_code: args["tax_code"] as string,
+          ...(args["include_industries"] !== undefined &&
+          args["include_industries"] !== null
+            ? { include_industries: args["include_industries"] as boolean }
+            : {}),
+          ...(args["include_fuzzy_matches"] !== undefined &&
+          args["include_fuzzy_matches"] !== null
+            ? {
+                include_fuzzy_matches: args["include_fuzzy_matches"] as boolean,
+              }
+            : {}),
+          ...(args["force_refresh"] !== undefined &&
+          args["force_refresh"] !== null
+            ? { force_refresh: args["force_refresh"] as boolean }
+            : {}),
+        });
+      case "check_invoice_vendor_risk":
+        return client.checkInvoiceVendorRisk({
+          tax_code: args["tax_code"] as string,
+          invoice_date: args["invoice_date"] as string,
+          ...(args["invoice_amount_vnd"] !== undefined &&
+          args["invoice_amount_vnd"] !== null
+            ? { invoice_amount_vnd: args["invoice_amount_vnd"] as number }
+            : {}),
+          ...(args["same_day_total_vnd"] !== undefined &&
+          args["same_day_total_vnd"] !== null
+            ? { same_day_total_vnd: args["same_day_total_vnd"] as number }
+            : {}),
+          ...(args["invoice_type"] !== undefined &&
+          args["invoice_type"] !== null
+            ? { invoice_type: args["invoice_type"] as InvoiceType }
             : {}),
         });
     }

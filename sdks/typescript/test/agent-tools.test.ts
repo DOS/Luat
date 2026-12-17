@@ -1,6 +1,7 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import {
+  BUSINESS_RISK_LAW_TOOL_DEFINITIONS,
   DosLawClient,
   createLawToolExecutor,
   createLawToolMap,
@@ -284,5 +285,114 @@ describe("AI Agent tool adapters", () => {
     assert.deepEqual(capturedBodies[1], {
       query: "thuế GTGT",
     });
+  });
+
+  it("gates Business Risk tools behind includeBusinessRisk (default false in Stage A) and wires all 13 tools when enabled", async () => {
+    assert.equal(BUSINESS_RISK_LAW_TOOL_DEFINITIONS.length, 2);
+    for (const def of BUSINESS_RISK_LAW_TOOL_DEFINITIONS) {
+      assert.equal(def.tier, "paid");
+      assert.equal(def.readOnly, true);
+    }
+
+    // Default (Stage A guard): 11 tools, subscribe_changes required stays ["domains", "webhook_url"]
+    const defaultDefs = getLawToolDefinitions();
+    assert.equal(defaultDefs.length, 11);
+    assert.equal(
+      defaultDefs.some(
+        (t) =>
+          t.name === "check_business_risk" ||
+          t.name === "check_invoice_vendor_risk"
+      ),
+      false
+    );
+    const subscribeDef = defaultDefs.find((t) => t.name === "subscribe_changes")!;
+    assert.deepEqual(subscribeDef.inputSchema["required"], [
+      "domains",
+      "webhook_url",
+    ]);
+
+    // Enabled: 13 tools total
+    const all13 = getLawToolDefinitions({ includeBusinessRisk: true });
+    assert.equal(all13.length, 13);
+    assert.equal(
+      getLawToolDefinitions({ includeBusinessRisk: true, includePaid: false }).length,
+      9
+    );
+    assert.equal(
+      getLawToolDefinitions({ includeBusinessRisk: true, readOnlyOnly: true }).length,
+      12
+    );
+
+    assert.equal(toOpenAiTools({ includeBusinessRisk: true }).length, 13);
+    assert.equal(toAnthropicTools({ includeBusinessRisk: true }).length, 13);
+    assert.equal(
+      toGeminiTools({ includeBusinessRisk: true })[0]!.functionDeclarations.length,
+      13
+    );
+
+    const calls: Array<{ method?: string; path: string; body?: Record<string, unknown> }> = [];
+    const client = new DosLawClient({
+      apiKey: "dos_sk_agent_test",
+      fetch: async (input, init) => {
+        calls.push({
+          method: init?.method,
+          path: new URL(String(input)).pathname,
+          body: init?.body
+            ? (JSON.parse(String(init.body)) as Record<string, unknown>)
+            : undefined,
+        });
+        return new Response(JSON.stringify({ ok: true }), {
+          status: 200,
+          headers: { "content-type": "application/json" },
+        });
+      },
+    });
+
+    // Disallowed by default
+    const defaultExec = createLawToolExecutor(client);
+    await assert.rejects(
+      () => defaultExec("check_business_risk", { tax_code: "0101234567" }),
+      /Disallowed or unknown/
+    );
+
+    // Allowed when includeBusinessRisk: true
+    const riskMap = createLawToolMap(client, {
+      includeBusinessRisk: true,
+      names: ["check_business_risk", "check_invoice_vendor_risk"],
+    });
+    assert.deepEqual(Object.keys(riskMap), [
+      "check_business_risk",
+      "check_invoice_vendor_risk",
+    ]);
+
+    await riskMap["check_business_risk"]!.execute({
+      tax_code: "001090012345",
+      include_industries: true,
+      force_refresh: null,
+    });
+    await riskMap["check_invoice_vendor_risk"]!.execute({
+      tax_code: "0101234567",
+      invoice_date: "2025-07-15",
+      invoice_amount_vnd: 5_000_000,
+      invoice_type: "vat_einvoice",
+    });
+
+    assert.deepEqual(calls, [
+      {
+        method: "POST",
+        path: "/v1/law/risk/lookup",
+        body: { tax_code: "001090012345", include_industries: true },
+      },
+      {
+        method: "POST",
+        path: "/v1/law/risk/invoice-check",
+        body: {
+          tax_code: "0101234567",
+          invoice_date: "2025-07-15",
+          invoice_amount_vnd: 5_000_000,
+          invoice_type: "vat_einvoice",
+        },
+      },
+    ]);
   });
 });

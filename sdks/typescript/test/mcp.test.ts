@@ -307,4 +307,111 @@ describe("DosLawMcpClient", () => {
       query: "luật thuế",
     });
   });
+
+  it("exposes checkBusinessRisk and checkInvoiceVendorRisk MCP convenience methods with validation", async () => {
+    const toolCalls: Array<{ name: string; arguments: Record<string, unknown> }> = [];
+    let fetchCalls = 0;
+    const mcp = new DosLawMcpClient({
+      apiKey: "dos_sk_test_key",
+      fetch: async (_url, init) => {
+        fetchCalls++;
+        const body = JSON.parse(String(init?.body)) as {
+          id: number;
+          params: { name: string; arguments: Record<string, unknown> };
+        };
+        toolCalls.push(body.params);
+        return new Response(
+          JSON.stringify({ jsonrpc: "2.0", id: body.id, result: { content: [] } }),
+          { status: 200, headers: { "content-type": "application/json" } }
+        );
+      },
+    });
+
+    await assert.rejects(
+      () => mcp.checkBusinessRisk({ tax_code: "０１２３４５６７８９" }),
+      RangeError
+    );
+    await assert.rejects(
+      () =>
+        mcp.checkInvoiceVendorRisk({
+          tax_code: "0101234567",
+          invoice_date: "2025-13-01",
+        }),
+      RangeError
+    );
+    assert.equal(fetchCalls, 0);
+
+    await mcp.checkBusinessRisk({
+      tax_code: " 001090012345 ",
+      include_industries: true,
+    });
+    await mcp.checkInvoiceVendorRisk({
+      tax_code: "0101234567-001",
+      invoice_date: "2025-07-15",
+      invoice_amount_vnd: 6_000_000,
+      invoice_type: "vat_einvoice",
+    });
+
+    assert.deepEqual(toolCalls[0], {
+      name: "check_business_risk",
+      arguments: {
+        tax_code: "001090012345",
+        include_industries: true,
+      },
+    });
+    assert.deepEqual(toolCalls[1], {
+      name: "check_invoice_vendor_risk",
+      arguments: {
+        tax_code: "0101234567-001",
+        invoice_date: "2025-07-15",
+        invoice_amount_vnd: 6_000_000,
+        invoice_type: "vat_einvoice",
+      },
+    });
+  });
+
+  it("supports flexible subscribeChanges in MCP client and rejects tenant_org_id / non-HTTPS webhook_url", async () => {
+    const toolCalls: Array<Record<string, unknown>> = [];
+    const mcp = new DosLawMcpClient({
+      apiKey: "dos_sk_test_key",
+      fetch: async (_url, init) => {
+        const body = JSON.parse(String(init?.body)) as {
+          id: number;
+          params: { arguments: Record<string, unknown> };
+        };
+        toolCalls.push(body.params.arguments);
+        return new Response(
+          JSON.stringify({ jsonrpc: "2.0", id: body.id, result: { content: [] } }),
+          { status: 200, headers: { "content-type": "application/json" } }
+        );
+      },
+    });
+
+    await mcp.subscribeChanges({
+      doc_uris: ["vn/nd/2020/123-nd-cp"],
+      delivery_mode: "in_app_only",
+    });
+    assert.deepEqual(toolCalls[0], {
+      doc_uris: ["vn/nd/2020/123-nd-cp"],
+      delivery_mode: "in_app_only",
+    });
+
+    await assert.rejects(
+      () =>
+        mcp.subscribeChanges({
+          domains: ["tax"],
+          webhook_url: "http://example.com/hook",
+        }),
+      RangeError
+    );
+    await assert.rejects(
+      () =>
+        mcp.subscribeChanges({
+          domains: ["tax"],
+          webhook_url: "https://example.com/hook",
+          tenant_org_id: "forbidden",
+        } as Parameters<DosLawMcpClient["subscribeChanges"]>[0]),
+      RangeError
+    );
+  });
 });

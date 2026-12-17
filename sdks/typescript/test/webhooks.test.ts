@@ -1,12 +1,17 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import {
+  BUSINESS_RISK_WEBHOOK_EVENT_TYPES,
+  WEBHOOK_EVENT_TYPES,
   assertValidWebhookSignature,
   computeWebhookSignature,
   signWebhookPayload,
   verifyWebhookSignature,
   WebhookVerificationError,
-} from "../src/webhooks.js";
+  type BusinessRiskDetectedWebhookEvent,
+  type BusinessStatusChangedWebhookEvent,
+  type WebhookEvent,
+} from "../src/index.js";
 
 const SECRET = "whsec_test_secret_high_entropy_1234567890";
 const NOW = 1_765_000_000;
@@ -156,5 +161,69 @@ describe("verifyWebhookSignature", () => {
         }),
       WebhookVerificationError
     );
+  });
+
+  it("signs and verifies business.risk.detected and business.status.changed WebhookEvent payloads", () => {
+    assert.deepEqual(BUSINESS_RISK_WEBHOOK_EVENT_TYPES, [
+      "business.risk.detected",
+      "business.status.changed",
+    ]);
+    assert.equal(WEBHOOK_EVENT_TYPES.length, 7);
+
+    const detectedEvent: BusinessRiskDetectedWebhookEvent = {
+      event_type: "business.risk.detected",
+      delivery_id: DELIVERY_ID,
+      occurred_at: "2026-12-17T09:00:00Z",
+      node_uri: "vn/nd/2020/123-nd-cp/art-10",
+      tax_code: "0101234567",
+      tax_status_code: "06",
+      effective_from: "2026-12-15",
+      summary: "Taxpayer abandoned registered address.",
+      provenance: {
+        record_id: "01950000-0000-7000-8000-000000000090",
+        notice_type: "tax_abandoned_address",
+        source_name: "GDT",
+        notice_number: "TB-99/2026",
+        issuing_authority: "Chi cuc Thue Quan 1",
+        notice_date: "2026-12-15",
+        effective_from: "2026-12-15",
+        effective_to: null,
+        status_summary_verbatim: "NNT không hoạt động tại địa chỉ đã đăng ký",
+        amount_vnd: null,
+        source_url: "https://congkhaithongtin.gdt.gov.vn/notice/99",
+        synced_at: "2026-12-17T08:00:00Z",
+        match_confidence: "exact_mst",
+        is_active: true,
+      },
+    };
+
+    const statusChangedEvent: BusinessStatusChangedWebhookEvent = {
+      event_type: "business.status.changed",
+      delivery_id: DELIVERY_ID,
+      occurred_at: "2026-12-17T09:05:00Z",
+      tax_code: "001090012345",
+      tax_status_code: "03",
+      previous_tax_status_code: "00",
+      effective_from: "2026-12-16",
+      provenance: null,
+    };
+
+    const events: WebhookEvent[] = [detectedEvent, statusChangedEvent];
+    for (const ev of events) {
+      const raw = JSON.stringify(ev);
+      const signed = signWebhookPayload({
+        secret: SECRET,
+        rawBody: raw,
+        timestampSec: NOW,
+        deliveryId: ev.delivery_id,
+      });
+      const verified = assertValidWebhookSignature({
+        secret: SECRET,
+        rawBody: raw,
+        headers: signed.headers,
+        nowSeconds: NOW + 5,
+      });
+      assert.equal(verified.deliveryId, DELIVERY_ID);
+    }
   });
 });

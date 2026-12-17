@@ -1,4 +1,5 @@
 export * from "./types.js";
+export * from "./tax-code.js";
 export * from "./uri.js";
 export * from "./webhooks.js";
 export * from "./client.js";
