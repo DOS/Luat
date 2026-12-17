@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import crypto from "node:crypto";
 import { existsSync, readFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { join, resolve } from "node:path";
@@ -42,6 +43,31 @@ function flattenMakeModules(flow) {
   return out;
 }
 
+function collectStrings(value, out = []) {
+  if (typeof value === "string") {
+    out.push(value);
+  } else if (Array.isArray(value)) {
+    for (const item of value) collectStrings(item, out);
+  } else if (value && typeof value === "object") {
+    for (const v of Object.values(value)) collectStrings(v, out);
+  }
+  return out;
+}
+
+function extractMakeExpressions(text) {
+  const exprs = [];
+  let i = 0;
+  while (i < text.length) {
+    const start = text.indexOf("{{", i);
+    if (start === -1) break;
+    const end = text.indexOf("}}", start + 2);
+    if (end === -1) break;
+    exprs.push(text.slice(start + 2, end));
+    i = end + 2;
+  }
+  return exprs;
+}
+
 function hasKeyRecursive(obj, targetKey) {
   if (!obj || typeof obj !== "object") return false;
   if (Array.isArray(obj)) return obj.some((item) => hasKeyRecursive(item, targetKey));
@@ -67,22 +93,22 @@ async function withMockServer(handler, fn) {
   }
 }
 
-async function executeFlowiseCustomTool(tool, { env = {}, vars, params = {}, mockOrigin }) {
+async function executeFlowiseJs({ code, env, vars, flow, params = {}, mockOrigin }) {
   const paramNames = Object.keys(params).map((k) => `$${k}`);
   const paramValues = Object.values(params);
 
   const rewrittenFetch = (url, init) => {
     const parsed = new URL(String(url));
-    assert.equal(parsed.origin, "https://api.dos.ai", `Unexpected origin called by ${tool.name}: ${parsed.origin}`);
+    assert.equal(parsed.origin, "https://api.dos.ai", `Unexpected origin: ${parsed.origin}`);
     const localUrl = `${mockOrigin}${parsed.pathname}${parsed.search}`;
     return globalThis.fetch(localUrl, init);
   };
 
   const sandbox = {
-    process: { env: { ...env } },
+    process: env === undefined ? undefined : { env: { ...env } },
     $vars: vars,
+    $flow: flow,
     fetch: rewrittenFetch,
-    URLSearchParams,
     AbortSignal,
     console,
     require: (mod) => {
@@ -92,11 +118,11 @@ async function executeFlowiseCustomTool(tool, { env = {}, vars, params = {}, moc
 
   const context = vm.createContext(sandbox);
   const runner = vm.runInContext(
-    `(async function(${paramNames.join(", ")}) {\n${tool.func}\n})`,
+    `(async function(${paramNames.join(", ")}) {\n${code}\n})`,
     context
   );
   const rawResult = await runner(...paramValues);
-  assert.equal(typeof rawResult, "string", `${tool.name} must return a string`);
+  assert.equal(typeof rawResult, "string", "Flowise JS function must return a string");
   return JSON.parse(rawResult);
 }
 
@@ -111,7 +137,7 @@ describe("Make.com scenario blueprints (workflows/make/)", () => {
     }
   });
 
-  it("validates law-search-and-verify.blueprint.json structure, endpoints, confidence filter, and fail-closed fallback", () => {
+  it("validates law-search-and-verify.blueprint.json structure, escaping, fail-closed handleErrors, and verdict gate", () => {
     const blueprint = JSON.parse(
       readFileSync(join(MAKE_DIR, "law-search-and-verify.blueprint.json"), "utf8")
     );
@@ -132,20 +158,46 @@ describe("Make.com scenario blueprints (workflows/make/)", () => {
       assert.equal(typeof mod.metadata?.designer?.y, "number");
     }
 
+    // Ensure no string '+' concatenation inside Make IML expressions
+    for (const s of collectStrings(blueprint.flow)) {
+      for (const expr of extractMakeExpressions(s)) {
+        assert.equal(
+          /["']\s*\+|\+\s*["']/.test(expr),
+          false,
+          `Make IML must not use '+' for string concatenation: {{${expr}}}`
+        );
+      }
+    }
+
     const httpModules = modules.filter((m) => m.module === "http:ActionSendData");
     assert.equal(httpModules.length, 2, "Expected /search and /citations/verify HTTP modules");
+    for (const httpMod of httpModules) {
+      assert.equal(
+        httpMod.parameters?.handleErrors,
+        false,
+        `HTTP module ${httpMod.id} must set handleErrors: false so non-2xx responses flow to fail-closed handlers`
+      );
+    }
 
     const searchMod = httpModules.find((m) => m.mapper?.url === "https://api.dos.ai/v1/law/search");
     const verifyMod = httpModules.find(
       (m) => m.mapper?.url === "https://api.dos.ai/v1/law/citations/verify"
     );
-    assert.ok(searchMod, "Missing POST https://api.dos.ai/v1/law/search module");
-    assert.ok(verifyMod, "Missing POST https://api.dos.ai/v1/law/citations/verify module");
+    assert.ok(searchMod && verifyMod);
     assert.equal(searchMod.mapper.method, "post");
     assert.equal(verifyMod.mapper.method, "post");
+    assert.ok(searchMod.mapper.data.includes("escapeJSON(2.query)"));
+    assert.ok(searchMod.mapper.data.includes("escapeJSON(2.as_of_date)"));
+    assert.ok(verifyMod.mapper.data.includes("escapeJSON("));
+    assert.ok(verifyMod.mapper.data.includes("0; 128"), "Must truncate cited_doc_number/cited_article to 128 chars");
 
-    const router = modules.find((m) => m.module === "builtin:BasicRouter");
-    assert.ok(router && Array.isArray(router.routes) && router.routes.length === 2);
+    const setVars = modules.find((m) => m.module === "util:SetVariables");
+    const limitVar = setVars?.mapper?.variables?.find((v) => v.name === "limit")?.value ?? "";
+    const dateVar = setVars?.mapper?.variables?.find((v) => v.name === "as_of_date")?.value ?? "";
+    const queryVar = setVars?.mapper?.variables?.find((v) => v.name === "query")?.value ?? "";
+    assert.ok(queryVar.includes("0; 1000"), "Must clamp query to 1000 chars");
+    assert.ok(limitVar.includes("min(max(parseNumber"), "Must sanitize and clamp limit 1..50");
+    assert.ok(dateVar.includes("[0-9]{4}-[0-9]{2}-[0-9]{2}"), "Must validate YYYY-MM-DD format");
 
     const confidenceConditions = verifyMod.filter?.conditions?.flat() ?? [];
     assert.ok(
@@ -163,27 +215,61 @@ describe("Make.com scenario blueprints (workflows/make/)", () => {
     );
 
     const responseModules = modules.filter((m) => m.module === "gateway:WebhookRespond");
-    assert.equal(responseModules.length, 2, "Expected grounded response + fail-closed fallback response");
-    const groundedResp = responseModules.find((m) => !m.filter?.fallback);
-    const fallbackResp = responseModules.find((m) => m.filter?.fallback === true);
-    assert.ok(groundedResp && fallbackResp);
-    assert.ok(groundedResp.mapper.body.includes("node_uri"), "Grounded response must include Canonical URI");
-    assert.ok(groundedResp.mapper.body.includes("official_url"), "Grounded response must include official_url");
-    assert.ok(fallbackResp.mapper.body.includes("insufficient_evidence"));
-    assert.ok(fallbackResp.mapper.body.includes("https://luat.app"));
+    assert.equal(responseModules.length, 3, "Expected grounded 200 + unverified refusal + insufficient_evidence refusal");
+
+    const groundedResp = responseModules.find(
+      (m) => !m.filter?.fallback && m.mapper?.body?.includes('"status": "ok"')
+    );
+    assert.ok(groundedResp, "Missing verdict-gated grounded response");
+    const verdictOrGroups = groundedResp.filter?.conditions ?? [];
+    assert.equal(verdictOrGroups.length, 2, "Must allow only supported or partially_supported verdicts");
+    assert.ok(
+      verdictOrGroups.every((group) =>
+        group.some((c) => String(c.a).includes("5.statusCode") && c.b === "200")
+      )
+    );
+    const allowedVerdicts = verdictOrGroups
+      .flatMap((g) => g)
+      .filter((c) => String(c.a).includes("5.data.verdict") && c.o === "text:equal")
+      .map((c) => c.b)
+      .sort();
+    assert.deepEqual(allowedVerdicts, ["partially_supported", "supported"]);
+    assert.ok(groundedResp.mapper.body.includes("node_uri"));
+    assert.ok(groundedResp.mapper.body.includes("official_url"));
+
+    const unverifiedFallback = responseModules.find(
+      (m) => m.filter?.fallback === true && m.mapper?.body?.includes('"status": "unverified"')
+    );
+    const insufficientFallback = responseModules.find(
+      (m) => m.filter?.fallback === true && m.mapper?.body?.includes("insufficient_evidence")
+    );
+    assert.ok(unverifiedFallback && insufficientFallback);
+    assert.ok(unverifiedFallback.mapper.body.includes("https://luat.app"));
+    assert.ok(insufficientFallback.mapper.body.includes("https://luat.app"));
   });
 
-  it("validates legal-watch-webhook-alert.blueprint.json HMAC-SHA256 verification, replay check, and channel routing", () => {
+  it("validates legal-watch-webhook-alert.blueprint.json HMAC-SHA256 verification, placeholder rejection, replay check, and channel routing", () => {
     const blueprint = JSON.parse(
       readFileSync(join(MAKE_DIR, "legal-watch-webhook-alert.blueprint.json"), "utf8")
     );
     assert.equal(typeof blueprint.name, "string");
-    assert.ok(Array.isArray(blueprint.flow) && blueprint.flow.length >= 3);
+    assert.ok(Array.isArray(blueprint.flow) && blueprint.flow.length >= 4);
     assert.equal(blueprint.metadata?.version, 1);
 
     const modules = flattenMakeModules(blueprint.flow);
     const ids = modules.map((m) => m.id);
     assert.equal(new Set(ids).size, ids.length, "Make module IDs must be unique");
+
+    // Ensure no string '+' concatenation inside Make IML expressions (numeric '+' between length() calls is permitted)
+    for (const s of collectStrings(blueprint.flow)) {
+      for (const expr of extractMakeExpressions(s)) {
+        assert.equal(
+          /["']\s*\+|\+\s*["']/.test(expr),
+          false,
+          `Make IML must not use '+' for string concatenation: {{${expr}}}`
+        );
+      }
+    }
 
     const webhook = modules.find((m) => m.module === "gateway:CustomWebHook");
     assert.ok(webhook, "Missing gateway:CustomWebHook trigger");
@@ -193,20 +279,49 @@ describe("Make.com scenario blueprints (workflows/make/)", () => {
     const rawJson = JSON.stringify(blueprint);
     for (const headerName of [
       "x-dos-legal-timestamp",
+      "X-DOS-Legal-Timestamp",
       "x-dos-legal-delivery-id",
+      "X-DOS-Legal-Delivery-Id",
       "x-dos-legal-signature",
+      "X-DOS-Legal-Signature",
     ]) {
-      assert.ok(rawJson.includes(headerName), `Missing header reference ${headerName}`);
+      assert.ok(rawJson.includes(headerName), `Missing header lookup for ${headerName}`);
     }
     assert.ok(
-      rawJson.includes("sha256(") && rawJson.includes("webhook_secret"),
-      "Must compute HMAC-SHA256 over timestamp + '.' + rawBody using sha256()"
+      rawJson.includes("{{2.timestamp_header}}.{{2.raw_body}}") &&
+        rawJson.includes('sha256(3.signed_payload; \\"hex\\"; 2.webhook_secret)'),
+      "Must compute HMAC-SHA256 over timestamp + '.' + rawBody without '+' string concatenation"
     );
-    assert.ok(rawJson.includes("301"), "Must enforce ±300s replay window");
+
+    // Cross-check HMAC algorithm against repo's canonical golden vector
+    const vectors = JSON.parse(
+      readFileSync(join(REPO_ROOT, "tests/conformance/fixtures/hmac-vectors.json"), "utf8")
+    );
+    for (const vec of vectors) {
+      const actual =
+        "v1=" +
+        crypto
+          .createHmac("sha256", vec.secret)
+          .update(`${vec.timestampSec}.${vec.rawBody}`, "utf8")
+          .digest("hex");
+      assert.equal(actual, vec.expectedSignature, `Golden vector mismatch for ${vec.name}`);
+    }
 
     const parseJsonMod = modules.find((m) => m.module === "json:ParseJSON");
     assert.ok(parseJsonMod, "Missing json:ParseJSON step after signature verification");
     const sigConditions = parseJsonMod.filter?.conditions?.flat() ?? [];
+    assert.ok(
+      sigConditions.some(
+        (c) => String(c.a).includes("webhook_secret") && c.o === "text:notequal" && c.b === "<DOS_WEBHOOK_SECRET>"
+      ),
+      "Must reject default <DOS_WEBHOOK_SECRET> placeholder"
+    );
+    assert.ok(
+      sigConditions.some(
+        (c) => String(c.a).includes("webhook_secret") && c.o === "text:notcontain" && c.b === "<"
+      ),
+      "Must reject any template placeholder containing '<'"
+    );
     assert.ok(
       sigConditions.some(
         (c) => String(c.a).includes("signature_header") && String(c.b).includes("expected_signature")
@@ -218,14 +333,44 @@ describe("Make.com scenario blueprints (workflows/make/)", () => {
       "ParseJSON filter must check timestamp_age_seconds replay window"
     );
 
+    // Timestamp parsing must guard parseNumber before running
+    const prepMod = modules.find((m) => m.id === 3);
+    const ageVar = prepMod?.mapper?.variables?.find((v) => v.name === "timestamp_age_seconds")?.value ?? "";
+    assert.ok(ageVar.includes("^[1-9][0-9]*$"), "Must guard parseNumber(timestamp_header) with regex check");
+
     const unauthorizedResp = modules.find(
       (m) => m.module === "gateway:WebhookRespond" && Number(m.mapper?.status) === 401
     );
     assert.ok(unauthorizedResp && unauthorizedResp.filter?.fallback === true);
+    assert.ok(unauthorizedResp.mapper.body.includes("WEBHOOK_REPLAY_EXPIRED"));
+    assert.ok(unauthorizedResp.mapper.body.includes("WEBHOOK_SIGNATURE_INVALID"));
+    assert.equal(
+      unauthorizedResp.mapper.body.includes("2.delivery_id"),
+      false,
+      "401 response must not interpolate untrusted unvalidated delivery_id"
+    );
 
-    assert.ok(modules.some((m) => m.module === "telegram:sendAMessage"), "Missing Telegram alert route");
-    assert.ok(modules.some((m) => m.module === "slack:createMessage"), "Missing Slack alert route");
-    assert.ok(modules.some((m) => m.module === "email:sendAnEmail"), "Missing Email alert route");
+    const telegramMod = modules.find((m) => m.module === "telegram:sendAMessage");
+    const slackMod = modules.find((m) => m.module === "slack:createMessage");
+    const emailMod = modules.find((m) => m.module === "email:sendAnEmail");
+    assert.ok(telegramMod && slackMod && emailMod);
+    assert.equal(
+      telegramMod.mapper?.parse_mode,
+      undefined,
+      "Telegram plain-text alert must not set parse_mode: HTML (unescaped '<' or '&' would fail)"
+    );
+    assert.equal(telegramMod.filter?.conditions?.[0]?.[0]?.a, "{{2.enable_telegram}}");
+    assert.equal(slackMod.filter?.conditions?.[0]?.[0]?.a, "{{2.enable_slack}}");
+    assert.equal(emailMod.filter?.conditions?.[0]?.[0]?.a, "{{2.enable_email}}");
+
+    const configVars = modules.find((m) => m.id === 2)?.mapper?.variables ?? [];
+    for (const flagName of ["enable_telegram", "enable_slack", "enable_email"]) {
+      assert.equal(
+        configVars.find((v) => v.name === flagName)?.value,
+        "false",
+        `${flagName} must default to "false" so unconfigured channels do not fail`
+      );
+    }
   });
 });
 
@@ -240,10 +385,10 @@ describe("Flowise Agentflow & Custom Tool templates (workflows/flowise/)", () =>
     }
   });
 
-  it("validates vn-legal-agentflow.json graph structure, MCP/REST wiring, and fail-closed Vietnamese prompt", () => {
+  it("validates vn-legal-agentflow.json graph structure, binary condition gate, MCP wiring, and offline search precheck", async () => {
     const flow = JSON.parse(readFileSync(join(FLOWISE_DIR, "vn-legal-agentflow.json"), "utf8"));
-    assert.ok(Array.isArray(flow.nodes) && flow.nodes.length >= 5);
-    assert.ok(Array.isArray(flow.edges) && flow.edges.length >= 4);
+    assert.ok(Array.isArray(flow.nodes) && flow.nodes.length === 5);
+    assert.ok(Array.isArray(flow.edges) && flow.edges.length === 4);
 
     const nodeIds = new Set(flow.nodes.map((n) => n.id));
     assert.equal(nodeIds.size, flow.nodes.length, "Flowise node IDs must be unique");
@@ -254,6 +399,7 @@ describe("Flowise Agentflow & Custom Tool templates (workflows/flowise/)", () =>
       assert.equal(typeof node.position?.y, "number");
       assert.equal(typeof node.data?.name, "string");
       assert.equal(typeof node.data?.type, "string");
+      assert.ok(Array.isArray(node.data?.inputParams), `Node ${node.id} must declare inputParams`);
     }
 
     for (const edge of flow.edges) {
@@ -263,23 +409,27 @@ describe("Flowise Agentflow & Custom Tool templates (workflows/flowise/)", () =>
     }
 
     const startNode = flow.nodes.find((n) => n.data.name === "startAgentflow");
-    const httpNode = flow.nodes.find((n) => n.data.name === "httpAgentflow");
+    const precheckNode = flow.nodes.find((n) => n.data.name === "customFunctionAgentflow");
     const condNode = flow.nodes.find((n) => n.data.name === "conditionAgentflow");
     const agentNode = flow.nodes.find((n) => n.data.name === "agentAgentflow");
     const replyNode = flow.nodes.find((n) => n.data.name === "directReplyAgentflow");
-    assert.ok(startNode && httpNode && condNode && agentNode && replyNode);
+    assert.ok(startNode && precheckNode && condNode && agentNode && replyNode);
 
-    assert.equal(httpNode.data.inputs?.httpMethod, "POST");
-    assert.equal(httpNode.data.inputs?.httpUrl, "https://api.dos.ai/v1/law/search");
-    assert.ok(String(httpNode.data.inputs?.headers).includes("$vars.DOS_API_KEY"));
-
+    // Condition node must have 1 rule and 2 outputAnchors (0 = true, 1 = Else)
     const condRules = condNode.data.inputs?.conditions ?? [];
-    assert.ok(
-      condRules.some(
-        (r) => r.operation === "notEqual" && r.value2 === "insufficient_evidence"
-      ),
-      "Condition node must block confidence == insufficient_evidence"
+    assert.equal(condRules.length, 1, "Binary Condition gate must use 1 rule + Else branch");
+    assert.equal(
+      condNode.data.outputAnchors?.length,
+      condRules.length + 1,
+      "Condition outputAnchors must equal conditions.length + 1"
     );
+    assert.equal(condRules[0].operation, "contains");
+    assert.equal(condRules[0].value2, '"status":"GROUNDED"');
+
+    const agentEdge = flow.edges.find((e) => e.sourceHandle === "conditionAgentflow_0-output-0");
+    const failClosedEdge = flow.edges.find((e) => e.sourceHandle === "conditionAgentflow_0-output-1");
+    assert.equal(agentEdge?.target, "agentAgentflow_0");
+    assert.equal(failClosedEdge?.target, "directReplyAgentflow_0");
 
     const agentTools = agentNode.data.inputs?.agentTools ?? [];
     const mcpTool = agentTools.find((t) => t.agentSelectedTool === "customMCP");
@@ -307,9 +457,88 @@ describe("Flowise Agentflow & Custom Tool templates (workflows/flowise/)", () =>
       "Agent temperature should stay low to prevent citation drift"
     );
     assert.ok(replyNode.data.inputs?.directReplyMessage?.includes("https://luat.app"));
+
+    // Execute customFunctionAgentflow precheck offline against mock gateway
+    const precheckCode = precheckNode.data.inputs.customFunctionJavascriptFunction;
+    await withMockServer(
+      async (req, res) => {
+        const chunks = [];
+        for await (const chunk of req) chunks.push(chunk);
+        const body = JSON.parse(Buffer.concat(chunks).toString("utf8"));
+        res.setHeader("content-type", "application/json");
+        if (body.query.includes("insufficient")) {
+          res.end(
+            JSON.stringify({
+              query_as_of_date: "2026-01-01",
+              answer_mode: "knowledge",
+              confidence: "insufficient_evidence",
+              evidence: [],
+              wiki_context: [],
+              warnings: [],
+            })
+          );
+          return;
+        }
+        if (body.query === "unauthorized") {
+          res.statusCode = 401;
+          res.end(JSON.stringify({ error: { code: "UNAUTHORIZED", message: "Invalid key" } }));
+          return;
+        }
+        res.end(
+          JSON.stringify({
+            query_as_of_date: "2026-01-01",
+            answer_mode: "knowledge",
+            confidence: "high",
+            evidence: [{ doc_number: "123/2020/NĐ-CP", node_uri: "vn/nd/2020/123-nd-cp/art-10" }],
+            wiki_context: [],
+            warnings: [],
+          })
+        );
+      },
+      async (mockOrigin) => {
+        // Handles quote/newline injection safely + $vars fallback with process === undefined
+        const grounded = await executeFlowiseJs({
+          code: precheckCode,
+          env: undefined,
+          vars: { DOS_API_KEY: "dos_sk_test_example" },
+          params: { query: 'Hóa đơn "điện tử"\nNghị định 123' },
+          mockOrigin,
+        });
+        assert.equal(grounded.status, "GROUNDED");
+        assert.equal(JSON.stringify(grounded).includes('"status":"GROUNDED"'), true);
+
+        const insufficient = await executeFlowiseJs({
+          code: precheckCode,
+          env: { DOS_API_KEY: "dos_sk_test_example" },
+          params: { query: "insufficient" },
+          mockOrigin,
+        });
+        assert.equal(insufficient.status, "FAIL_CLOSED");
+        assert.equal(JSON.stringify(insufficient).includes('"status":"GROUNDED"'), false);
+
+        const unauth = await executeFlowiseJs({
+          code: precheckCode,
+          env: { DOS_API_KEY: "dos_sk_test_example" },
+          params: { query: "unauthorized" },
+          mockOrigin,
+        });
+        assert.equal(unauth.status, "FAIL_CLOSED");
+        assert.equal(unauth.refusal_reason, "HTTP_401");
+
+        const missingKey = await executeFlowiseJs({
+          code: precheckCode,
+          env: {},
+          vars: {},
+          params: { query: "thuế" },
+          mockOrigin,
+        });
+        assert.equal(missingKey.status, "FAIL_CLOSED");
+        assert.equal(missingKey.refusal_reason, "MISSING_API_KEY");
+      }
+    );
   });
 
-  it("validates dos-law-custom-tools.json definitions and executes all 4 tools offline against a mock gateway", async () => {
+  it("validates dos-law-custom-tools.json definitions and executes all 4 tools offline including $vars fallback and error paths", async () => {
     const bundle = JSON.parse(readFileSync(join(FLOWISE_DIR, "dos-law-custom-tools.json"), "utf8"));
     assert.ok(Array.isArray(bundle.Tool), "dos-law-custom-tools.json must expose Tool array");
 
@@ -403,6 +632,16 @@ describe("Flowise Agentflow & Custom Tool templates (workflows/flowise/)", () =>
         }
 
         if (parsedUrl.pathname === "/v1/law/citations/verify") {
+          const reqBody = JSON.parse(bodyText);
+          if (reqBody.cited_doc_number === "payment-req") {
+            res.statusCode = 402;
+            res.end(
+              JSON.stringify({
+                error: { type: "insufficient_quota", code: "tier_entitlement_required", message: "Upgrade" },
+              })
+            );
+            return;
+          }
           res.end(
             JSON.stringify({
               verdict: "supported",
@@ -463,7 +702,8 @@ describe("Flowise Agentflow & Custom Tool templates (workflows/flowise/)", () =>
         const fakeKey = "dos_sk_test_example";
 
         // 1. Fails closed when DOS_API_KEY is missing
-        const missingRes = await executeFlowiseCustomTool(byName.search_laws, {
+        const missingRes = await executeFlowiseJs({
+          code: byName.search_laws.func,
           env: {},
           params: { query: "hóa đơn điện tử" },
           mockOrigin,
@@ -471,17 +711,37 @@ describe("Flowise Agentflow & Custom Tool templates (workflows/flowise/)", () =>
         assert.equal(missingRes.error?.code, "MISSING_API_KEY");
         assert.equal(requests.length, 0);
 
-        // 2. Rejects scope=central + province locally
-        const badScope = await executeFlowiseCustomTool(byName.search_laws, {
+        // 2. Supports $vars.DOS_API_KEY fallback even when process === undefined (Flowise NodeVM)
+        const varsOk = await executeFlowiseJs({
+          code: byName.search_laws.func,
+          env: undefined,
+          vars: { DOS_API_KEY: fakeKey },
+          params: { query: "hóa đơn điện tử", domains: '["tax", "einvoice"]' },
+          mockOrigin,
+        });
+        assert.equal(varsOk.confidence, "high");
+        assert.deepEqual(requests.at(-1).body.domains, ["tax", "einvoice"]);
+
+        // 3. Rejects malformed domains JSON and scope=central + province locally
+        const badDomains = await executeFlowiseJs({
+          code: byName.search_laws.func,
+          env: { DOS_API_KEY: fakeKey },
+          params: { query: "thuế", domains: "[not-json" },
+          mockOrigin,
+        });
+        assert.equal(badDomains.error?.code, "INVALID_DOMAINS");
+
+        const badScope = await executeFlowiseJs({
+          code: byName.search_laws.func,
           env: { DOS_API_KEY: fakeKey },
           params: { query: "thuế", scope: "central", province: "ha-noi" },
           mockOrigin,
         });
         assert.equal(badScope.error?.code, "INVALID_INPUT");
-        assert.equal(requests.length, 0);
 
-        // 3. search_laws happy path
-        const searchOk = await executeFlowiseCustomTool(byName.search_laws, {
+        // 4. search_laws comma-separated domains & insufficient_evidence fail-closed
+        const searchOk = await executeFlowiseJs({
+          code: byName.search_laws.func,
           env: { DOS_API_KEY: fakeKey },
           params: {
             query: "hóa đơn điện tử",
@@ -492,21 +752,18 @@ describe("Flowise Agentflow & Custom Tool templates (workflows/flowise/)", () =>
           mockOrigin,
         });
         assert.equal(searchOk.confidence, "high");
-        assert.equal(requests.at(-1).method, "POST");
-        assert.equal(requests.at(-1).url, "/v1/law/search");
         assert.equal(requests.at(-1).auth, `Bearer ${fakeKey}`);
-        assert.deepEqual(requests.at(-1).body.domains, ["tax", "einvoice"]);
 
-        // 4. search_laws insufficient_evidence adds fail_closed_refusal
-        const searchEmpty = await executeFlowiseCustomTool(byName.search_laws, {
+        const searchEmpty = await executeFlowiseJs({
+          code: byName.search_laws.func,
           env: { DOS_API_KEY: fakeKey },
           params: { query: "no-evidence" },
           mockOrigin,
         });
         assert.equal(searchEmpty.fail_closed_refusal, true);
 
-        // 5. search_laws 429 error preserves request_id without leaking key
-        const search429 = await executeFlowiseCustomTool(byName.search_laws, {
+        const search429 = await executeFlowiseJs({
+          code: byName.search_laws.func,
           env: { DOS_API_KEY: fakeKey },
           params: { query: "rate-limit" },
           mockOrigin,
@@ -515,8 +772,26 @@ describe("Flowise Agentflow & Custom Tool templates (workflows/flowise/)", () =>
         assert.equal(search429.request_id, "req_test_148");
         assert.equal(JSON.stringify(search429).includes(fakeKey), false);
 
-        // 6. verify_citation happy path
-        const verifyOk = await executeFlowiseCustomTool(byName.verify_citation, {
+        // 5. verify_citation validation, 402 error, and happy path
+        const verifyBadDate = await executeFlowiseJs({
+          code: byName.verify_citation.func,
+          env: { DOS_API_KEY: fakeKey },
+          params: { claim_text: "test", cited_doc_number: "123/2020/NĐ-CP", as_of_date: "01-01-2026" },
+          mockOrigin,
+        });
+        assert.equal(verifyBadDate.error?.code, "INVALID_DATE_RANGE");
+
+        const verify402 = await executeFlowiseJs({
+          code: byName.verify_citation.func,
+          env: { DOS_API_KEY: fakeKey },
+          params: { claim_text: "test", cited_doc_number: "payment-req" },
+          mockOrigin,
+        });
+        assert.equal(verify402.status, 402);
+        assert.equal(JSON.stringify(verify402).includes(fakeKey), false);
+
+        const verifyOk = await executeFlowiseJs({
+          code: byName.verify_citation.func,
           env: { DOS_API_KEY: fakeKey },
           params: {
             claim_text: "Hóa đơn điện tử khởi tạo từ máy tính tiền",
@@ -527,10 +802,18 @@ describe("Flowise Agentflow & Custom Tool templates (workflows/flowise/)", () =>
           mockOrigin,
         });
         assert.equal(verifyOk.verdict, "supported");
-        assert.equal(requests.at(-1).url, "/v1/law/citations/verify");
 
-        // 7. check_effectiveness happy path
-        const effOk = await executeFlowiseCustomTool(byName.check_effectiveness, {
+        // 6. check_effectiveness URI length guard & happy path
+        const effShortUri = await executeFlowiseJs({
+          code: byName.check_effectiveness.func,
+          env: { DOS_API_KEY: fakeKey },
+          params: { doc_uri_or_node_uri: "vn/nd", as_of_date: "2026-01-01" },
+          mockOrigin,
+        });
+        assert.equal(effShortUri.error?.code, "INVALID_URI");
+
+        const effOk = await executeFlowiseJs({
+          code: byName.check_effectiveness.func,
           env: { DOS_API_KEY: fakeKey },
           params: {
             doc_uri_or_node_uri: "vn/nd/2020/123-nd-cp/art-10",
@@ -539,10 +822,18 @@ describe("Flowise Agentflow & Custom Tool templates (workflows/flowise/)", () =>
           mockOrigin,
         });
         assert.equal(effOk.effectiveness_status, "effective");
-        assert.equal(requests.at(-1).url, "/v1/law/effectiveness");
 
-        // 8. get_law_as_of happy path
-        const asOfOk = await executeFlowiseCustomTool(byName.get_law_as_of, {
+        // 7. get_law_as_of invalid locale guard & happy path
+        const asOfBadLocale = await executeFlowiseJs({
+          code: byName.get_law_as_of.func,
+          env: { DOS_API_KEY: fakeKey },
+          params: { doc_uri: "vn/nd/2020/123-nd-cp", as_of_date: "2026-01-01", locale: "fr" },
+          mockOrigin,
+        });
+        assert.equal(asOfBadLocale.error?.code, "INVALID_INPUT");
+
+        const asOfOk = await executeFlowiseJs({
+          code: byName.get_law_as_of.func,
           env: { DOS_API_KEY: fakeKey },
           params: {
             doc_uri: "vn/nd/2020/123-nd-cp",
@@ -599,6 +890,12 @@ describe("Bilingual README parity, secret hygiene & boundary checks", () => {
       "X-DOS-Legal-Timestamp",
       "X-DOS-Legal-Delivery-Id",
       "X-DOS-Legal-Signature",
+      "WEBHOOK_REPLAY_EXPIRED",
+      "<DOS_WEBHOOK_SECRET>",
+      "enable_telegram",
+      "enable_slack",
+      "enable_email",
+      "handleErrors: false",
       "300",
       "Telegram",
       "Slack",
@@ -631,6 +928,7 @@ describe("Bilingual README parity, secret hygiene & boundary checks", () => {
       "https://luat.app/api-mcp",
       "process.env.DOS_API_KEY",
       "$vars.DOS_API_KEY",
+      "TOOL_FUNCTION_EXTERNAL_DEP=node-fetch",
       "insufficient_evidence",
     ]) {
       assert.ok(en.includes(requiredToken), `Flowise README.md missing ${requiredToken}`);

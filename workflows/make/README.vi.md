@@ -10,8 +10,8 @@ Bộ mẫu kịch bản **Make.com** (`blueprint.json`) sẵn sàng import để
 
 | Tệp Blueprint | Công dụng |
 |---|---|
-| [`law-search-and-verify.blueprint.json`](./law-search-and-verify.blueprint.json) | Nhận câu hỏi pháp lý tiếng Việt qua Webhook, gọi `POST https://api.dos.ai/v1/law/search`, kiểm tra điều kiện `confidence != "insufficient_evidence"`, xác minh trích dẫn hàng đầu qua `POST https://api.dos.ai/v1/law/citations/verify` và trả về tóm tắt có căn cứ kèm Canonical URI (`node_uri`), `version_id` và `official_url` (tự động từ chối an toàn nếu thiếu căn cứ). |
-| [`legal-watch-webhook-alert.blueprint.json`](./legal-watch-webhook-alert.blueprint.json) | Nhận thông báo đẩy Legal Watch kèm raw body (`JSON pass-through`) và headers, xác thực `X-DOS-Legal-Timestamp` (cửa sổ chống phát lại ±300 giây), `X-DOS-Legal-Delivery-Id` (UUID) và chữ ký `X-DOS-Legal-Signature` (`v1=<hex(HMAC-SHA256(secret, "<timestamp>.<rawBody>"))>`), rồi gửi cảnh báo tiếng Việt tới **Telegram**, **Slack** và **Email**. |
+| [`law-search-and-verify.blueprint.json`](./law-search-and-verify.blueprint.json) | Nhận câu hỏi pháp lý tiếng Việt qua Webhook, làm sạch `query`/`limit`/`as_of_date`/`domains`, gọi `POST https://api.dos.ai/v1/law/search`, kiểm tra `confidence != "insufficient_evidence"`, xác minh trích dẫn hàng đầu qua `POST https://api.dos.ai/v1/law/citations/verify` (`supported` / `partially_supported`) và trả về tóm tắt có căn cứ kèm Canonical URI (`node_uri`), `version_id` và `official_url` (tự động từ chối an toàn nếu không đủ căn cứ). |
+| [`legal-watch-webhook-alert.blueprint.json`](./legal-watch-webhook-alert.blueprint.json) | Nhận thông báo đẩy Legal Watch kèm raw body (`JSON pass-through`) và headers, chặn secret mặc định chưa cấu hình, xác thực `X-DOS-Legal-Timestamp` (cửa sổ ±300 giây, `WEBHOOK_REPLAY_EXPIRED`), `X-DOS-Legal-Delivery-Id` (UUID) và chữ ký `X-DOS-Legal-Signature` (`v1=<hex(HMAC-SHA256(secret, "<timestamp>.<rawBody>"))>`), rồi gửi cảnh báo tiếng Việt tới các kênh **Telegram**, **Slack**, hoặc **Email** đã bật. |
 
 ---
 
@@ -23,7 +23,7 @@ Bộ mẫu kịch bản **Make.com** (`blueprint.json`) sẵn sàng import để
 4. Nhấn vào module đầu tiên (**Legal Query Webhook Trigger**) → chọn **Create a webhook** (hoặc chọn webhook có sẵn) để lấy URL Webhook của Make.
 5. Mở cả 2 module HTTP (**DOS Law Search** và **Verify Top Citation**):
    - Tại header **`Authorization`**, thay `dos_sk_<your_key>` bằng API key `dos_sk_...` của bạn lấy từ [`app.dos.ai`](https://app.dos.ai) *(hoặc lưu vào biến Make Team/Organization nếu dùng gói Pro+)*.
-   - Giữ tùy chọn **`Parse response`** ở trạng thái bật (`Yes`) để Make tự tách `data.confidence`, `data.evidence[]`, `data.verdict` và `official_url`.
+   - Giữ **`Parse response`** ở trạng thái bật (`Yes`) và tắt **`Evaluate all states as errors`** (`handleErrors: false`) để các mã lỗi HTTP khác 2xx đi thẳng tới nhánh từ chối an toàn (fail-closed).
 6. Nhấn **Run once** và gửi thử yêu cầu `POST` JSON tới Webhook URL:
    ```json
    {
@@ -33,7 +33,7 @@ Bộ mẫu kịch bản **Make.com** (`blueprint.json`) sẵn sàng import để
      "limit": 5
    }
    ```
-7. Kiểm tra phản hồi HTTP `200` gồm `top_citation.node_uri`, `top_citation.official_url`, `verification.verdict` và `summary_vi`. Nếu `confidence` là `"insufficient_evidence"`, nhánh dự phòng fail-closed sẽ từ chối suy diễn và hướng dẫn tra cứu trên [`https://luat.app`](https://luat.app).
+7. Kiểm tra phản hồi HTTP `200` gồm `top_citation.node_uri`, `top_citation.official_url`, `verification.verdict` và `summary_vi`. Nếu `confidence` là `"insufficient_evidence"` hoặc `/citations/verify` không trả về `supported` / `partially_supported`, nhánh fail-closed sẽ chặn xuất bản và hướng dẫn kiểm tra trên [`https://luat.app`](https://luat.app).
 
 ---
 
@@ -43,13 +43,13 @@ Bộ mẫu kịch bản **Make.com** (`blueprint.json`) sẵn sàng import để
 2. Nhấn vào **Legal Watch Webhook** → **Create a webhook**, sau đó bật **Show advanced settings** và đảm bảo **cả hai** tùy chọn sau đều đang bật:
    - **Get request headers:** `Yes` (để đọc `X-DOS-Legal-Timestamp`, `X-DOS-Legal-Delivery-Id`, `X-DOS-Legal-Signature`).
    - **JSON pass-through:** `Yes` (để giữ nguyên từng byte raw body phục vụ kiểm tra chữ ký HMAC-SHA256).
-3. Mở module **Extract Legal Watch Headers & Raw Body** (`Set multiple variables`) và thay `<DOS_WEBHOOK_SECRET>` bằng chuỗi `signing_secret_once` (tối thiểu 16 ký tự) bạn nhận được khi đăng ký `POST https://api.dos.ai/v1/law/watch/subscriptions` (hoặc MCP `subscribe_changes`).
-   - *Kiểm tra chữ ký & chống phát lại:* Kịch bản tự động trả về HTTP `401` nếu thiếu/trùng header, `X-DOS-Legal-Delivery-Id` không phải UUID, `X-DOS-Legal-Timestamp` lệch quá **300 giây**, hoặc chữ ký `v1=` không khớp HMAC-SHA256.
+3. Mở module **Configure Secret, Channels & Extract Headers** (`Set multiple variables`) và thay `<DOS_WEBHOOK_SECRET>` bằng chuỗi `signing_secret_once` (tối thiểu 16 ký tự) bạn nhận được khi đăng ký `POST https://api.dos.ai/v1/law/watch/subscriptions` (hoặc MCP `subscribe_changes`).
+   - *Chống dùng nhầm secret mẫu & chống phát lại:* Chừng nào `webhook_secret` vẫn chứa `<DOS_WEBHOOK_SECRET>` (hoặc ký tự `<`), kịch bản tự động từ chối mọi request với HTTP `401`. Khi đã cấu hình secret thật, kịch bản chặn thiếu/trùng header, `X-DOS-Legal-Delivery-Id` không phải UUID, `X-DOS-Legal-Timestamp` lệch quá **300 giây** (`WEBHOOK_REPLAY_EXPIRED`), và chữ ký `v1=` sai (`WEBHOOK_SIGNATURE_INVALID`).
    - *(Tùy chọn cho Production):* Có thể gắn thêm module **Data store** (`Add/replace a record` theo khóa `delivery_id`) sau `Parse Legal Watch Event` để chống trùng lặp xuyên suốt các lần chạy độc lập.
-4. Tại router **Route Alerts**, kết nối kênh thông báo bạn muốn dùng và gỡ hoặc tắt nhánh không sử dụng:
-   - **Telegram Alert:** gắn kết nối Telegram Bot và thay `<TELEGRAM_CHAT_ID>`.
-   - **Slack Alert:** gắn kết nối Slack Workspace và thay `<SLACK_CHANNEL_ID>`.
-   - **Email Alert:** gắn tài khoản Email/SMTP và thay `compliance-team@example.com`.
+4. Chỉ bật những kênh thông báo bạn đã cấu hình trong **Configure Secret, Channels & Extract Headers** (cả 3 kênh mặc định là `"false"` để webhook chạy ổn định ngay khi import mà không lỗi thiếu credential):
+   - **Telegram Alert:** gắn kết nối Telegram Bot, thay `<TELEGRAM_CHAT_ID>`, và đổi `enable_telegram` thành `"true"`.
+   - **Slack Alert:** gắn kết nối Slack Workspace, thay `<SLACK_CHANNEL_ID>`, và đổi `enable_slack` thành `"true"`.
+   - **Email Alert:** gắn tài khoản Email/SMTP, thay `compliance-team@example.com`, và đổi `enable_email` thành `"true"`.
 5. Bật công tắc **ON** cho scenario và đăng ký HTTPS Webhook URL với `api.dos.ai` theo hướng dẫn tại [`docs/vi/authentication.md`](../../docs/vi/authentication.md).
 
 ---
@@ -58,4 +58,4 @@ Bộ mẫu kịch bản **Make.com** (`blueprint.json`) sẵn sàng import để
 
 - **Không bao giờ commit khóa thật hoặc webhook secret:** Luôn giữ `dos_sk_...` và `DOS_WEBHOOK_SECRET` trong kịch bản Make riêng tư của bạn — tuyệt đối không đưa file đã điền khóa lên kho mã nguồn công khai.
 - **Cô lập tổ chức phía máy chủ:** `tenant_org_id` luôn được xác định phía server trên `api.dos.ai`, không bao giờ truyền trong JSON gửi đi.
-- **Cổng chặn chống bịa đặt (Fail-Closed):** Kịch bản Tra cứu & Xác minh chỉ trả kết quả khi `confidence != "insufficient_evidence"` và có ít nhất 1 `evidence`, luôn giữ nguyên Canonical URI (`node_uri`) và `official_url`.
+- **Cổng chặn chống bịa đặt (Fail-Closed):** Kịch bản Tra cứu & Xác minh kiểm tra `confidence != "insufficient_evidence"` cùng `evidence` khác rỗng và chỉ trả lời khi `verify` xác nhận `supported` hoặc `partially_supported`, luôn giữ nguyên Canonical URI (`node_uri`) và `official_url`.
