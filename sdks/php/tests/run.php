@@ -143,6 +143,8 @@ runTest('Uri passes all 23 SHARED_URI_VECTORS and builders', static function ():
         ['uri' => 'vn/nd/2020/123-nd-cp/art-' . str_repeat('a', 250), 'vc' => false, 'vd' => false],
     ];
 
+    assertSame(23, count($vectors), 'all 23 SHARED_URI_VECTORS present');
+
     foreach ($vectors as $v) {
         assertSame($v['vc'], Uri::isValidCanonicalUri($v['uri']), 'isValidCanonicalUri: ' . $v['uri']);
         assertSame($v['vc'], \Dos\Law\isValidCanonicalUri($v['uri']), 'ns isValidCanonicalUri: ' . $v['uri']);
@@ -264,6 +266,22 @@ runTest('Webhooks pass golden HMAC vectors, case-insensitive headers, replay & e
     $shortRes = Webhooks::verifyWebhookSignature('short', $body, $autoSigned['headers'], 300, $ts);
     assertSame('invalid_or_missing_secret', $shortRes['reason'] ?? '', 'short secret');
 
+    // Explicit timestampSec=0 rejected; negative tolerance & bad signature prefix/hex rejected
+    assertThrows(\InvalidArgumentException::class, static fn () => Webhooks::signWebhookPayload($secret, $body, 0), 'zero timestamp rejected');
+
+    $negTol = Webhooks::verifyWebhookSignature($secret, $body, $autoSigned['headers'], -1, $ts);
+    assertSame('invalid_tolerance_parameters', $negTol['reason'] ?? '', 'negative tolerance');
+
+    $badPrefix = $autoSigned['headers'];
+    $badPrefix[Webhooks::HEADER_SIGNATURE] = 'v2=' . str_repeat('a', 64);
+    $badPrefixRes = Webhooks::verifyWebhookSignature($secret, $body, $badPrefix, 300, $ts);
+    assertSame('invalid_signature_version', $badPrefixRes['reason'] ?? '', 'bad sig prefix');
+
+    $badHex = $autoSigned['headers'];
+    $badHex[Webhooks::HEADER_SIGNATURE] = 'v1=not-hex';
+    $badHexRes = Webhooks::verifyWebhookSignature($secret, $body, $badHex, 300, $ts);
+    assertSame('invalid_signature_format', $badHexRes['reason'] ?? '', 'bad sig hex');
+
     // Parse all 5 webhook event fixture types
     $eventsRaw = file_get_contents(__DIR__ . '/../../../tests/conformance/fixtures/webhook-events.valid.json');
     $events = json_decode((string) $eventsRaw, true, 512, JSON_THROW_ON_ERROR);
@@ -284,6 +302,9 @@ runTest('DosLawClient rejects bad configs/filters, sanitizes secrets, retries 42
     assertThrows(\InvalidArgumentException::class, static fn () => new DosLawClient('dos_sk_t', 'https://api.dos.ai/v1/law?x=1'), 'query in baseUrl');
     assertThrows(\InvalidArgumentException::class, static fn () => new DosLawClient('dos_sk_t', maxRetries: 6), 'maxRetries > 5');
     assertThrows(\InvalidArgumentException::class, static fn () => new DosLawClient('dos_sk_t', timeoutSeconds: 0.0), 'zero timeout');
+    assertThrows(\InvalidArgumentException::class, static fn () => new DosLawClient("dos_sk_bad\r\nX-Injected: 1"), 'CRLF in apiKey');
+    assertThrows(\InvalidArgumentException::class, static fn () => new DosLawClient('dos_sk_t', userAgent: "bad\nua"), 'LF in userAgent');
+    assertThrows(\InvalidArgumentException::class, static fn () => DosLawClient::sendWithStreams('GET', 'http://127.0.0.1:1', ['X-Bad' => "a\r\nb"], null, 1.0), 'CRLF in stream header');
 
     // Loopback IPv4, localhost, IPv6 accepted
     new DosLawClient('dos_sk_t', 'http://127.0.0.1:8080/v1/law');
@@ -307,9 +328,18 @@ runTest('DosLawClient rejects bad configs/filters, sanitizes secrets, retries 42
     assertThrows(\InvalidArgumentException::class, static fn () => $vClient->browseCatalog(['scope' => 'central', 'province' => 'ha-noi']), 'central+province catalog');
     assertThrows(\InvalidArgumentException::class, static fn () => $vClient->searchLaws(['query' => 'thuế', 'doc_type' => 'bad']), 'invalid doc_type');
     assertThrows(\InvalidArgumentException::class, static fn () => $vClient->searchLaws(['query' => 'thuế', 'year' => 1900]), 'year < 1945');
+    assertThrows(\InvalidArgumentException::class, static fn () => $vClient->searchLaws(['query' => 'thuế', 'year' => 0]), 'year === 0 rejected');
+    assertThrows(\InvalidArgumentException::class, static fn () => $vClient->searchLaws(['query' => 'thuế', 'limit' => 0]), 'limit === 0 rejected');
+    assertThrows(\InvalidArgumentException::class, static fn () => $vClient->searchLaws(['query' => 'thuế', 'doc_type' => 123]), 'non-string doc_type rejected');
+    assertThrows(\InvalidArgumentException::class, static fn () => $vClient->browseCatalog(['page' => 0]), 'page === 0 rejected');
+    assertThrows(\InvalidArgumentException::class, static fn () => $vClient->getRelatedLaws(['doc_uri' => 'vn/nd/2020/123-nd-cp', 'depth' => 0]), 'depth === 0 rejected');
     assertThrows(\InvalidArgumentException::class, static fn () => $vClient->searchLaws(['query' => 'thuế', 'search_in' => 'body']), 'invalid search_in');
     assertThrows(\InvalidArgumentException::class, static fn () => $vClient->checkObligations(['period_ym' => '2026-07']), 'missing entity profile');
     assertSame(0, $calls, 'zero HTTP calls on invalid inputs');
+
+    // Non-0-indexed header array values normalize cleanly
+    $norm = DosLawClient::normalizeHeaders(['X-Request-Id' => [2 => 'req-non-zero']]);
+    assertSame('req-non-zero', $norm['x-request-id'] ?? '', 'normalizeHeaders non-0-indexed array');
 
     // Error mapping + zero API key leakage
     $leakTransport = static function () use ($testSecret): array {
@@ -742,6 +772,153 @@ PHP;
         proc_close($proc);
         @unlink($routerFile);
     }
+});
+
+// =========================================================================
+// 6. MCP Client Retries, Gateway LawApiError, SSE ID Matching & Autoload Safety
+// =========================================================================
+runTest('DosLawMcpClient retries, gateway error codes, SSE ID matching, and autoload idempotency', static function (): void {
+    assertThrows(\InvalidArgumentException::class, static fn () => new DosLawMcpClient(''), 'empty MCP apiKey');
+    assertThrows(\InvalidArgumentException::class, static fn () => new DosLawMcpClient('dos_sk_t', 'http://api.dos.ai/mcp/law'), 'non-loopback http MCP');
+    assertThrows(\InvalidArgumentException::class, static fn () => new DosLawMcpClient("dos_sk_bad\r\n"), 'CRLF in MCP apiKey');
+    assertThrows(\InvalidArgumentException::class, static fn () => new DosLawMcpClient('dos_sk_t', protocolVersion: "2025-03-26\n"), 'LF in MCP protocolVersion');
+
+    $testSecret = 'dos_sk_' . str_repeat('m', 24);
+    $debugMcp = new DosLawMcpClient($testSecret);
+    assertTrue(!str_contains(print_r($debugMcp, true), $testSecret), 'MCP __debugInfo redacts apiKey');
+
+    // Retry 429/503 on listTools, no retry on subscribeChanges, gateway string LawApiError mapping
+    $listAttempts = 0;
+    $subAttempts = 0;
+    $slept = [];
+    $mcpMock = new DosLawMcpClient(
+        $testSecret,
+        'https://api.dos.ai/mcp/law',
+        maxRetries: 2,
+        retryBaseDelaySeconds: 0.1,
+        retryMaxDelaySeconds: 5.0,
+        transport: static function (string $m, string $u, #[\SensitiveParameter] array $h, ?string $body) use (&$listAttempts, &$subAttempts): array {
+            $req = json_decode((string) $body, true);
+            $rpcMethod = $req['method'] ?? '';
+            if ($rpcMethod === 'tools/list') {
+                $listAttempts++;
+                if ($listAttempts === 1) {
+                    return ['status' => 429, 'headers' => ['retry-after' => '1'], 'body' => '{"error":{"code":"RATE_LIMITED","message":"Wait"}}'];
+                }
+                if ($listAttempts === 2) {
+                    return ['status' => 503, 'headers' => [], 'body' => 'busy'];
+                }
+                return ['status' => 200, 'headers' => ['content-type' => 'application/json'], 'body' => json_encode(['jsonrpc' => '2.0', 'id' => $req['id'], 'result' => ['tools' => [['name' => 'search_laws']]]])];
+            }
+            if ($rpcMethod === 'tools/call' && ($req['params']['name'] ?? '') === 'subscribe_changes') {
+                $subAttempts++;
+                return ['status' => 503, 'headers' => [], 'body' => 'busy'];
+            }
+            if ($rpcMethod === 'ping') {
+                return [
+                    'status' => 401,
+                    'headers' => ['content-type' => 'application/json', 'x-request-id' => 'req-hdr-401'],
+                    'body' => json_encode([
+                        'error' => [
+                            'type' => 'permission_error',
+                            'code' => 'UNAUTHORIZED',
+                            'message' => 'Invalid API key',
+                            'request_id' => 'req_gw_mcp_401',
+                        ],
+                    ]),
+                ];
+            }
+            return ['status' => 200, 'headers' => ['content-type' => 'application/json'], 'body' => '{"jsonrpc":"2.0","id":1,"result":{}}'];
+        },
+        sleep: static function (float $s) use (&$slept): void {
+            $slept[] = $s;
+        },
+    );
+
+    $listed = $mcpMock->listTools();
+    assertSame('search_laws', $listed['tools'][0]['name'] ?? '', 'MCP retry listTools succeeded');
+    assertSame(3, $listAttempts, 'MCP listTools retried twice');
+    assertSame([1.0, 0.2], $slept, 'MCP Retry-After then exponential backoff');
+
+    assertThrows(LawApiException::class, static fn () => $mcpMock->subscribeChanges(['domains' => ['tax'], 'webhook_url' => 'https://example.com/hook']), 'MCP subscribeChanges no retry');
+    assertSame(1, $subAttempts, 'MCP subscribeChanges must never retry');
+
+    /** @var LawApiException $gwErr */
+    $gwErr = assertThrows(LawApiException::class, static fn () => $mcpMock->ping(), 'MCP gateway string error code');
+    assertSame(401, $gwErr->httpStatus, 'gateway httpStatus');
+    assertSame('UNAUTHORIZED', $gwErr->errorCode, 'gateway string errorCode preserved');
+    assertSame('req_gw_mcp_401', $gwErr->requestId, 'gateway request_id preserved');
+    assertTrue(!str_contains($gwErr->getMessage(), 'MCP JSON-RPC error 0'), 'string code must not become JSON-RPC error 0');
+
+    // SSE matching by request ID even when trailing server notification follows response
+    $sseWithTrailingNotif = implode("\n", [
+        'event: message',
+        'data: {"jsonrpc":"2.0","id":42,"result":{"tools":[{"name":"search_laws"}]}}',
+        '',
+        'event: notification',
+        'data: {"jsonrpc":"2.0","method":"notifications/progress","params":{"progress":100}}',
+        '',
+    ]);
+    $sseSelected = DosLawMcpClient::parseSseJsonRpc($sseWithTrailingNotif, 42);
+    assertSame(42, $sseSelected['id'] ?? null, 'SSE prefers event matching request id');
+    assertSame('search_laws', $sseSelected['result']['tools'][0]['name'] ?? '', 'SSE matched result preserved');
+
+    // getWikiTopicBySlug include_stale=false query serialization
+    $capturedWikiUrl = '';
+    $wikiClient = new DosLawClient(
+        'dos_sk_wiki',
+        'https://api.dos.ai/v1/law',
+        transport: static function (string $m, string $u) use (&$capturedWikiUrl): array {
+            $capturedWikiUrl = $u;
+            return ['status' => 200, 'headers' => ['content-type' => 'application/json'], 'body' => '{"slug":"hoa-don-dien-tu"}'];
+        },
+    );
+    $wikiClient->getWikiTopicBySlug('hoa-don-dien-tu', false);
+    assertTrue(str_ends_with($capturedWikiUrl, '/wiki/topics/hoa-don-dien-tu?include_stale=false'), 'include_stale=false serialized');
+
+    // Composer files (plain require) after Autoload.php (require_once) must not fatal
+    foreach (['Version.php', 'Constants.php', 'Uri.php', 'Webhooks.php'] as $f) {
+        require __DIR__ . '/../src/' . $f;
+    }
+
+    // #[\SensitiveParameter] hides secrets in stack traces even when zend.exception_ignore_args=0
+    $probeCode = <<<'PHP'
+require __DIR__ . '/sdks/php/src/Autoload.php';
+$secret = 'dos_sk_' . str_repeat('z', 24);
+try {
+    \Dos\Law\DosLawClient::sendWithStreams('GET', 'http://127.0.0.1:1', ['Authorization' => 'Bearer ' . $secret], null, 0.1, [$secret]);
+} catch (\Throwable $e) {
+    $dump = print_r($e->getTrace(), true);
+    if (str_contains($dump, $secret)) {
+        fwrite(STDERR, "LEAKED SECRET IN TRACE\n");
+        exit(2);
+    }
+}
+try {
+    \Dos\Law\Webhooks::signWebhookPayload($secret, '{}', 0);
+} catch (\Throwable $e) {
+    $dump = print_r($e->getTrace(), true);
+    if (str_contains($dump, $secret)) {
+        fwrite(STDERR, "LEAKED WEBHOOK SECRET IN TRACE\n");
+        exit(3);
+    }
+}
+PHP;
+    $repoRoot = realpath(__DIR__ . '/../../..');
+    $proc = proc_open(
+        [PHP_BINARY, '-d', 'zend.exception_ignore_args=0', '-r', $probeCode],
+        [0 => ['pipe', 'r'], 1 => ['pipe', 'w'], 2 => ['pipe', 'w']],
+        $p,
+        $repoRoot !== false ? $repoRoot : null,
+    );
+    assertTrue(is_resource($proc), 'spawn trace probe');
+    fclose($p[0]);
+    $out = stream_get_contents($p[1]);
+    $err = stream_get_contents($p[2]);
+    fclose($p[1]);
+    fclose($p[2]);
+    $exit = proc_close($proc);
+    assertSame(0, $exit, "SensitiveParameter trace probe failed ({$exit}): {$err} {$out}");
 });
 
 echo sprintf("\nSummary: %d passed, %d failed\n", $passed, $failed);

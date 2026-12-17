@@ -8,8 +8,9 @@ namespace Dos\Law;
  * Legal Watch v1 HMAC-SHA256 webhook payload signer, constant-time verifier,
  * and event payload parser with ±300s replay protection.
  */
-final class Webhooks
-{
+if (!class_exists(Webhooks::class, false)) {
+    final class Webhooks
+    {
     public const HEADER_TIMESTAMP = 'X-DOS-Legal-Timestamp';
     public const HEADER_DELIVERY_ID = 'X-DOS-Legal-Delivery-Id';
     public const HEADER_SIGNATURE = 'X-DOS-Legal-Signature';
@@ -25,7 +26,7 @@ final class Webhooks
     /**
      * Compute `v1=<hex(HMAC-SHA256(secret, "<timestamp>.<raw_body>"))>`.
      */
-    public static function computeWebhookSignature(string $secret, int|string $timestampSec, string $rawBody): string
+    public static function computeWebhookSignature(#[\SensitiveParameter] string $secret, int|string $timestampSec, string $rawBody): string
     {
         $payload = $timestampSec . '.' . $rawBody;
 
@@ -47,7 +48,7 @@ final class Webhooks
      * }
      */
     public static function signWebhookPayload(
-        string $secret,
+        #[\SensitiveParameter] string $secret,
         string $rawBody,
         ?int $timestampSec = null,
         ?string $deliveryId = null,
@@ -58,7 +59,7 @@ final class Webhooks
             );
         }
 
-        $ts = ($timestampSec === null || $timestampSec === 0) ? time() : $timestampSec;
+        $ts = $timestampSec ?? time();
         if ($ts <= 0) {
             throw new \InvalidArgumentException(sprintf('Invalid webhook timestamp: %d', $ts));
         }
@@ -97,7 +98,7 @@ final class Webhooks
      * }
      */
     public static function verifyWebhookSignature(
-        string $secret,
+        #[\SensitiveParameter] string $secret,
         string $rawBody,
         array $headers,
         int $toleranceSeconds = self::DEFAULT_TOLERANCE_SECONDS,
@@ -258,7 +259,7 @@ final class Webhooks
      * @return array{deliveryId: string, timestamp: int}
      */
     public static function assertValidWebhookSignature(
-        string $secret,
+        #[\SensitiveParameter] string $secret,
         string $rawBody,
         array $headers,
         int $toleranceSeconds = self::DEFAULT_TOLERANCE_SECONDS,
@@ -368,10 +369,11 @@ final class Webhooks
 
         return vsprintf('%s%s-%s-%s-%s-%s%s%s', str_split(bin2hex($bytes), 4));
     }
+    }
 }
 
 if (!function_exists('Dos\\Law\\signWebhookPayload')) {
-    function computeWebhookSignature(string $secret, int|string $timestampSec, string $rawBody): string
+    function computeWebhookSignature(#[\SensitiveParameter] string $secret, int|string $timestampSec, string $rawBody): string
     {
         return Webhooks::computeWebhookSignature($secret, $timestampSec, $rawBody);
     }
@@ -389,7 +391,7 @@ if (!function_exists('Dos\\Law\\signWebhookPayload')) {
      * }
      */
     function signWebhookPayload(
-        string $secret,
+        #[\SensitiveParameter] string $secret,
         string $rawBody,
         ?int $timestampSec = null,
         ?string $deliveryId = null,
@@ -408,7 +410,7 @@ if (!function_exists('Dos\\Law\\signWebhookPayload')) {
      * }
      */
     function verifyWebhookSignature(
-        string $secret,
+        #[\SensitiveParameter] string $secret,
         string $rawBody,
         array $headers,
         int $toleranceSeconds = Webhooks::DEFAULT_TOLERANCE_SECONDS,
@@ -422,7 +424,7 @@ if (!function_exists('Dos\\Law\\signWebhookPayload')) {
      * @return array{deliveryId: string, timestamp: int}
      */
     function assertValidWebhookSignature(
-        string $secret,
+        #[\SensitiveParameter] string $secret,
         string $rawBody,
         array $headers,
         int $toleranceSeconds = Webhooks::DEFAULT_TOLERANCE_SECONDS,

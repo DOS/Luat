@@ -40,7 +40,7 @@ final class DosLawMcpClient
      * @param ?callable(float): void $sleep
      */
     public function __construct(
-        string $apiKey,
+        #[\SensitiveParameter] string $apiKey,
         string $endpoint = Version::DEFAULT_MCP_URL,
         string $protocolVersion = Version::MCP_PROTOCOL_VERSION,
         string $clientName = 'dos-law-php',
@@ -56,6 +56,9 @@ final class DosLawMcpClient
         if (trim($apiKey) === '') {
             throw new \InvalidArgumentException('DosLawMcpClient requires a non-empty apiKey (dos_sk_...)');
         }
+        DosLawClient::assertNoHeaderControlChars($apiKey, 'apiKey');
+        DosLawClient::assertNoHeaderControlChars($protocolVersion, 'protocolVersion');
+        DosLawClient::assertNoHeaderControlChars($userAgent, 'userAgent');
         if (!is_finite($timeoutSeconds) || $timeoutSeconds <= 0.0) {
             throw new \InvalidArgumentException(sprintf('DosLawMcpClient timeoutSeconds must be positive, got %s', (string) $timeoutSeconds));
         }
@@ -79,7 +82,7 @@ final class DosLawMcpClient
         $this->transport = $transport ?? fn (
             string $method,
             string $url,
-            array $headers,
+            #[\SensitiveParameter] array $headers,
             ?string $body,
             float $timeout,
         ): array => DosLawClient::sendHttpRequest($method, $url, $headers, $body, $timeout, [$this->apiKey]);
@@ -272,7 +275,10 @@ final class DosLawMcpClient
         if (isset($params['relation_types']) && is_array($params['relation_types'])) {
             $args['relation_types'] = array_values($params['relation_types']);
         }
-        if (isset($params['depth']) && is_int($params['depth']) && $params['depth'] > 0) {
+        if (array_key_exists('depth', $params) && $params['depth'] !== null) {
+            if (!is_int($params['depth']) || $params['depth'] < 1) {
+                throw new \InvalidArgumentException('doslaw: MCP depth must be a positive integer');
+            }
             $args['depth'] = $params['depth'];
         }
 
@@ -410,13 +416,14 @@ final class DosLawMcpClient
      *
      * @return array<string, mixed>
      */
-    public static function parseSseJsonRpc(string $rawSse): array
+    public static function parseSseJsonRpc(string $rawSse, ?int $expectedId = null): array
     {
         $lines = preg_split('/\r\n|\n|\r/', $rawSse) ?: [];
         $dataLines = [];
         $lastParsed = null;
+        $matchedParsed = null;
 
-        $flush = static function () use (&$dataLines, &$lastParsed): void {
+        $flush = static function () use (&$dataLines, &$lastParsed, &$matchedParsed, $expectedId): void {
             if ($dataLines === []) {
                 return;
             }
@@ -446,6 +453,9 @@ final class DosLawMcpClient
                 );
             }
             $lastParsed = $decoded;
+            if ($expectedId !== null && ($decoded['id'] ?? null) === $expectedId) {
+                $matchedParsed = $decoded;
+            }
         };
 
         foreach ($lines as $line) {
@@ -457,7 +467,8 @@ final class DosLawMcpClient
         }
         $flush();
 
-        if ($lastParsed === null) {
+        $selected = $matchedParsed ?? $lastParsed;
+        if ($selected === null) {
             throw new LawApiException(
                 'doslaw: MCP SSE stream ended without a JSON-RPC payload',
                 200,
@@ -465,7 +476,7 @@ final class DosLawMcpClient
             );
         }
 
-        return $lastParsed;
+        return $selected;
     }
 
     // =========================================================================
@@ -603,7 +614,7 @@ final class DosLawMcpClient
             }
 
             if (str_contains($contentType, 'text/event-stream')) {
-                $parsed = self::parseSseJsonRpc($rawBody);
+                $parsed = self::parseSseJsonRpc($rawBody, $id);
             } else {
                 $parsed = json_decode($rawBody, true);
                 if (!is_array($parsed)) {
@@ -641,20 +652,49 @@ final class DosLawMcpClient
         ?int $retryAfterSeconds,
         array $envelope,
     ): LawApiException {
-        $rpcCode = isset($err['code']) ? (int) $err['code'] : -32000;
-        $rpcMessage = isset($err['message']) && is_string($err['message']) ? $err['message'] : 'Unknown MCP error';
+        $rawCode = $err['code'] ?? null;
+        $errMessage = isset($err['message']) && is_string($err['message']) && $err['message'] !== ''
+            ? $err['message']
+            : 'Unknown MCP error';
+        $bodyRequestId = isset($err['request_id']) && is_string($err['request_id']) && trim($err['request_id']) !== ''
+            ? trim($err['request_id'])
+            : $requestId;
+
+        if (is_int($rawCode)) {
+            return new LawApiException(
+                sprintf('MCP JSON-RPC error %d: %s', $rawCode, $errMessage),
+                $httpStatus,
+                (string) $rawCode,
+                $bodyRequestId,
+                $retryAfterSeconds,
+                [
+                    'jsonRpcCode' => $rawCode,
+                    'data' => $err['data'] ?? null,
+                    'body' => $envelope,
+                ],
+                null,
+                [$this->apiKey],
+            );
+        }
+
+        $gatewayCode = is_string($rawCode) && trim($rawCode) !== ''
+            ? trim($rawCode)
+            : Constants::ERR_CODE_INTERNAL_ERROR;
+        $details = ['body' => $envelope];
+        if (isset($err['type']) && is_string($err['type']) && $err['type'] !== '') {
+            $details['type'] = $err['type'];
+        }
+        if (array_key_exists('data', $err)) {
+            $details['data'] = $err['data'];
+        }
 
         return new LawApiException(
-            sprintf('MCP JSON-RPC error %d: %s', $rpcCode, $rpcMessage),
+            $errMessage,
             $httpStatus,
-            (string) $rpcCode,
-            $requestId,
+            $gatewayCode,
+            $bodyRequestId,
             $retryAfterSeconds,
-            [
-                'jsonRpcCode' => $rpcCode,
-                'data' => $err['data'] ?? null,
-                'body' => $envelope,
-            ],
+            $details,
             null,
             [$this->apiKey],
         );

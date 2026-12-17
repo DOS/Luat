@@ -42,7 +42,7 @@ final class DosLawClient
      * @param ?callable(float): void $sleep
      */
     public function __construct(
-        string $apiKey,
+        #[\SensitiveParameter] string $apiKey,
         string $baseUrl = Version::DEFAULT_BASE_URL,
         float $timeoutSeconds = self::DEFAULT_TIMEOUT_SECONDS,
         int $maxRetries = self::DEFAULT_MAX_RETRIES,
@@ -55,6 +55,8 @@ final class DosLawClient
         if (trim($apiKey) === '') {
             throw new \InvalidArgumentException('DosLawClient requires a non-empty apiKey (dos_sk_...)');
         }
+        self::assertNoHeaderControlChars($apiKey, 'apiKey');
+        self::assertNoHeaderControlChars($userAgent, 'userAgent');
         if (!is_finite($timeoutSeconds) || $timeoutSeconds <= 0.0) {
             throw new \InvalidArgumentException(sprintf('DosLawClient timeoutSeconds must be positive, got %s', (string) $timeoutSeconds));
         }
@@ -72,7 +74,7 @@ final class DosLawClient
         $this->transport = $transport ?? fn (
             string $method,
             string $url,
-            array $headers,
+            #[\SensitiveParameter] array $headers,
             ?string $body,
             float $timeout,
         ): array => self::sendHttpRequest($method, $url, $headers, $body, $timeout, [$this->apiKey]);
@@ -221,7 +223,10 @@ final class DosLawClient
         if (isset($params['relation_types']) && is_array($params['relation_types'])) {
             $payload['relation_types'] = array_values($params['relation_types']);
         }
-        if (isset($params['depth']) && is_int($params['depth']) && $params['depth'] > 0) {
+        if (array_key_exists('depth', $params) && $params['depth'] !== null) {
+            if (!is_int($params['depth']) || $params['depth'] < 1) {
+                throw new \InvalidArgumentException('doslaw: depth must be a positive integer');
+            }
             $payload['depth'] = $params['depth'];
         }
 
@@ -658,8 +663,8 @@ final class DosLawClient
 
         $limit = $params['limit'] ?? null;
         if ($limit !== null) {
-            if (!is_int($limit) || $limit < 0) {
-                throw new \InvalidArgumentException('doslaw: limit must be a non-negative integer');
+            if (!is_int($limit) || $limit < 1) {
+                throw new \InvalidArgumentException('doslaw: limit must be a positive integer');
             }
         }
 
@@ -678,7 +683,7 @@ final class DosLawClient
             }
             $payload['min_tier'] = $minTier;
         }
-        if ($limit !== null && $limit > 0) {
+        if ($limit !== null) {
             $payload['limit'] = $limit;
         }
         if ($scope !== null) {
@@ -696,7 +701,7 @@ final class DosLawClient
         if ($issuer !== null) {
             $payload['issuer'] = $issuer;
         }
-        if ($year !== null && $year !== 0) {
+        if ($year !== null) {
             $payload['year'] = $year;
         }
         if ($searchIn !== null) {
@@ -732,12 +737,12 @@ final class DosLawClient
         }
 
         $page = $params['page'] ?? null;
-        if ($page !== null && (!is_int($page) || $page < 0)) {
-            throw new \InvalidArgumentException('doslaw: page must be a non-negative integer');
+        if ($page !== null && (!is_int($page) || $page < 1)) {
+            throw new \InvalidArgumentException('doslaw: page must be a positive integer');
         }
         $limit = $params['limit'] ?? null;
-        if ($limit !== null && (!is_int($limit) || $limit < 0)) {
-            throw new \InvalidArgumentException('doslaw: limit must be a non-negative integer');
+        if ($limit !== null && (!is_int($limit) || $limit < 1)) {
+            throw new \InvalidArgumentException('doslaw: limit must be a positive integer');
         }
 
         $q = [];
@@ -758,16 +763,16 @@ final class DosLawClient
         if ($issuer !== null) {
             $q['issuer'] = $issuer;
         }
-        if ($year !== null && $year !== 0) {
+        if ($year !== null) {
             $q['year'] = (string) $year;
         }
         if ($sort !== null) {
             $q['sort'] = $sort;
         }
-        if ($page !== null && $page > 0) {
+        if ($page !== null) {
             $q['page'] = (string) $page;
         }
-        if ($limit !== null && $limit > 0) {
+        if ($limit !== null) {
             $q['limit'] = (string) $limit;
         }
         if ($scope !== null) {
@@ -790,10 +795,10 @@ final class DosLawClient
     public static function sendHttpRequest(
         string $method,
         string $url,
-        array $headers,
+        #[\SensitiveParameter] array $headers,
         ?string $body,
         float $timeoutSeconds,
-        array $redactSecrets = [],
+        #[\SensitiveParameter] array $redactSecrets = [],
     ): array {
         if (function_exists('curl_init')) {
             return self::sendWithCurl($method, $url, $headers, $body, $timeoutSeconds, $redactSecrets);
@@ -812,22 +817,19 @@ final class DosLawClient
     public static function sendWithCurl(
         string $method,
         string $url,
-        array $headers,
+        #[\SensitiveParameter] array $headers,
         ?string $body,
         float $timeoutSeconds,
-        array $redactSecrets = [],
+        #[\SensitiveParameter] array $redactSecrets = [],
     ): array {
+        $headerLines = self::formatHeaderLines($headers);
+        // Disable libcurl 100-continue expectation on POST payloads.
+        $headerLines[] = 'Expect:';
+
         $ch = curl_init($url);
         if ($ch === false) {
             throw new LawApiException('Failed to initialize cURL transport.', 0, Constants::ERR_CODE_INTERNAL_ERROR, null, null, [], null, $redactSecrets);
         }
-
-        $headerLines = [];
-        foreach ($headers as $k => $v) {
-            $headerLines[] = $k . ': ' . $v;
-        }
-        // Disable libcurl 100-continue expectation on POST payloads.
-        $headerLines[] = 'Expect:';
 
         $respHeaders = [];
         $timeoutMs = max(1, (int) round($timeoutSeconds * 1000));
@@ -903,18 +905,18 @@ final class DosLawClient
     public static function sendWithStreams(
         string $method,
         string $url,
-        array $headers,
+        #[\SensitiveParameter] array $headers,
         ?string $body,
         float $timeoutSeconds,
-        array $redactSecrets = [],
+        #[\SensitiveParameter] array $redactSecrets = [],
     ): array {
-        $headerLines = [];
+        $headerLines = self::formatHeaderLines($headers);
         $hasConnection = false;
         foreach ($headers as $k => $v) {
             if (strtolower((string) $k) === 'connection') {
                 $hasConnection = true;
+                break;
             }
-            $headerLines[] = $k . ': ' . $v;
         }
         if (!$hasConnection) {
             $headerLines[] = 'Connection: close';
@@ -941,13 +943,33 @@ final class DosLawClient
         });
         try {
             $stream = fopen($url, 'rb', false, $context);
+            if ($stream === false) {
+                throw new LawApiException(
+                    sprintf('HTTP stream transport error: %s', $capturedError ?? 'connection failed'),
+                    0,
+                    Constants::ERR_CODE_INTERNAL_ERROR,
+                    null,
+                    null,
+                    [],
+                    null,
+                    $redactSecrets,
+                );
+            }
+
+            try {
+                $meta = stream_get_meta_data($stream);
+                $rawBody = stream_get_contents($stream);
+                $postMeta = stream_get_meta_data($stream);
+            } finally {
+                fclose($stream);
+            }
         } finally {
             restore_error_handler();
         }
 
-        if ($stream === false) {
+        if ($rawBody === false) {
             throw new LawApiException(
-                sprintf('HTTP stream transport error: %s', $capturedError ?? 'connection failed'),
+                sprintf('HTTP stream read error: %s', $capturedError ?? 'stream read failed'),
                 0,
                 Constants::ERR_CODE_INTERNAL_ERROR,
                 null,
@@ -956,14 +978,6 @@ final class DosLawClient
                 null,
                 $redactSecrets,
             );
-        }
-
-        try {
-            $meta = stream_get_meta_data($stream);
-            $rawBody = stream_get_contents($stream);
-            $postMeta = stream_get_meta_data($stream);
-        } finally {
-            fclose($stream);
         }
 
         if (($postMeta['timed_out'] ?? false) === true) {
@@ -1138,12 +1152,46 @@ final class DosLawClient
      * @param array<string, mixed> $headers
      * @return array<string, string>
      */
+    public static function assertNoHeaderControlChars(string $value, string $fieldName): void
+    {
+        if (preg_match('/[\r\n\0]/', $value) === 1) {
+            throw new \InvalidArgumentException(
+                sprintf('doslaw: %s must not contain CR, LF, or NUL bytes', $fieldName)
+            );
+        }
+    }
+
+    /**
+     * @param array<string, mixed> $headers
+     * @return list<string>
+     */
+    private static function formatHeaderLines(#[\SensitiveParameter] array $headers): array
+    {
+        $lines = [];
+        foreach ($headers as $k => $v) {
+            $name = (string) $k;
+            $val = (string) $v;
+            if (trim($name) === '' || preg_match('/[\r\n\0:]/', $name) === 1) {
+                throw new \InvalidArgumentException('doslaw: invalid HTTP header name');
+            }
+            self::assertNoHeaderControlChars($val, 'header ' . $name);
+            $lines[] = $name . ': ' . $val;
+        }
+
+        return $lines;
+    }
+
+    /**
+     * @param array<string, mixed> $headers
+     * @return array<string, string>
+     */
     public static function normalizeHeaders(array $headers): array
     {
         $out = [];
         foreach ($headers as $k => $v) {
             if (is_array($v)) {
-                $v = $v[0] ?? '';
+                $first = reset($v);
+                $v = $first === false ? '' : $first;
             }
             $out[strtolower(trim((string) $k))] = trim((string) $v);
         }
@@ -1208,7 +1256,7 @@ final class DosLawClient
             if (!is_int($year)) {
                 throw new \InvalidArgumentException('doslaw: year must be an integer');
             }
-            if ($year !== 0 && ($year < self::MIN_LEGAL_YEAR || $year > self::MAX_LEGAL_YEAR)) {
+            if ($year < self::MIN_LEGAL_YEAR || $year > self::MAX_LEGAL_YEAR) {
                 throw new \InvalidArgumentException(
                     sprintf('doslaw: year must be between %d and %d', self::MIN_LEGAL_YEAR, self::MAX_LEGAL_YEAR)
                 );
@@ -1241,8 +1289,11 @@ final class DosLawClient
 
     private static function optionalTrimmedString(mixed $val): ?string
     {
-        if (!is_string($val)) {
+        if ($val === null) {
             return null;
+        }
+        if (!is_string($val)) {
+            throw new \InvalidArgumentException('doslaw: optional string parameter must be a string or null');
         }
         $trimmed = trim($val);
 

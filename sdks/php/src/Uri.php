@@ -8,8 +8,9 @@ namespace Dos\Law;
  * Canonical Vietnamese Legal URI (ELI / AKN-inspired) parser, validator, and builder
  * matching specs/canonical-uri.md and specs/evidence-pack.schema.json.
  */
-final class Uri
-{
+if (!class_exists(Uri::class, false)) {
+    final class Uri
+    {
     public const SEGMENT_PART = 'part';
     public const SEGMENT_CHAPTER = 'ch';
     public const SEGMENT_SECTION = 'sec';
@@ -277,6 +278,7 @@ final class Uri
         }
 
         return $parsed['raw'];
+    }
     }
 }
 

@@ -8,8 +8,9 @@ namespace Dos\Law;
  * Canonical DOS Legal Core API schema constants synchronized with
  * specs/evidence-pack.schema.json and docs/openapi-v1.yaml.
  */
-final class Constants
-{
+if (!class_exists(Constants::class, false)) {
+    final class Constants
+    {
     public const ERR_CODE_INVALID_URI = 'INVALID_URI';
     public const ERR_CODE_INVALID_DATE_RANGE = 'INVALID_DATE_RANGE';
     public const ERR_CODE_NOT_FOUND = 'NOT_FOUND';
@@ -235,6 +236,7 @@ final class Constants
         'yen-bai',
         'ha-tay',
     ];
+    }
 }
 
 if (!defined('Dos\\Law\\LAW_ERROR_CODES')) {
@@ -245,5 +247,10 @@ if (!defined('Dos\\Law\\LAW_ERROR_CODES')) {
     define('Dos\\Law\\JURISDICTION_SCOPES', Constants::JURISDICTION_SCOPES);
     define('Dos\\Law\\DOCUMENT_JURISDICTION_SCOPES', Constants::DOCUMENT_JURISDICTION_SCOPES);
     define('Dos\\Law\\EFFECTIVENESS_STATUSES', Constants::EFFECTIVENESS_STATUSES);
+    define('Dos\\Law\\BROWSE_CATALOG_SORTS', Constants::BROWSE_CATALOG_SORTS);
+    define('Dos\\Law\\LEGAL_LOCALES', Constants::LEGAL_LOCALES);
+    define('Dos\\Law\\QUALITY_TIERS', Constants::QUALITY_TIERS);
+    define('Dos\\Law\\CORE_RELATION_TYPES', Constants::CORE_RELATION_TYPES);
+    define('Dos\\Law\\WEBHOOK_EVENT_TYPES', Constants::WEBHOOK_EVENT_TYPES);
     define('Dos\\Law\\VIETNAM_PROVINCE_CODES', Constants::VIETNAM_PROVINCE_CODES);
 }

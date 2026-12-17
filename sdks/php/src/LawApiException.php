@@ -30,7 +30,7 @@ class LawApiException extends \RuntimeException
         ?int $retryAfterSeconds = null,
         array $details = [],
         ?\Throwable $previous = null,
-        array $redactSecrets = [],
+        #[\SensitiveParameter] array $redactSecrets = [],
     ) {
         $safeMessage = self::sanitizeString($message, $redactSecrets);
         /** @var array<string, mixed> $safeDetails */
@@ -54,7 +54,7 @@ class LawApiException extends \RuntimeException
      *
      * @param list<string> $extraSecrets
      */
-    public static function sanitizeString(string $value, array $extraSecrets = []): string
+    public static function sanitizeString(string $value, #[\SensitiveParameter] array $extraSecrets = []): string
     {
         $sanitized = $value;
         foreach ($extraSecrets as $secret) {
@@ -79,7 +79,7 @@ class LawApiException extends \RuntimeException
      *
      * @param list<string> $extraSecrets
      */
-    public static function sanitizeValue(mixed $value, array $extraSecrets = []): mixed
+    public static function sanitizeValue(mixed $value, #[\SensitiveParameter] array $extraSecrets = []): mixed
     {
         if (is_string($value)) {
             return self::sanitizeString($value, $extraSecrets);
