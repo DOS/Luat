@@ -283,22 +283,32 @@ class GoogleAdkIntegrationTests(unittest.TestCase):
         read_only_tools, _ = integration_google_adk.build_google_adk_law_tools(
             client, include_paid=True, read_only_only=True, prefer_google_adk=False
         )
-        self.assertEqual(len(read_only_tools), 10)
+        self.assertEqual(len(read_only_tools), 12)
         self.assertNotIn("subscribe_changes", [t.name for t in read_only_tools])
 
         toolset = integration_google_adk.build_google_adk_law_toolset(
             client, include_paid=True, prefer_google_adk=False
         )
-        self.assertEqual(len(toolset), 11)
+        self.assertEqual(len(toolset), 13)
         resolved = asyncio.run(toolset.get_tools())
-        self.assertEqual(len(resolved), 11)
+        self.assertEqual(len(resolved), 13)
 
         subscribe = toolset.by_name()["subscribe_changes"]
         self.assertNotIn("tenant_org_id", subscribe.args_schema["properties"])
         sig = inspect.signature(subscribe.func)
-        self.assertEqual(list(sig.parameters)[:2], ["domains", "webhook_url"])
+        self.assertEqual(
+            list(sig.parameters),
+            [
+                "domains",
+                "doc_uris",
+                "entity_profile_id",
+                "webhook_url",
+                "subscription_scope",
+                "delivery_mode",
+            ],
+        )
         self.assertNotIn("tenant_org_id", sig.parameters)
-        self.assertEqual(sig.parameters["domains"].annotation, list[str])
+        self.assertEqual(sig.parameters["domains"].annotation, list[str] | None)
         self.assertEqual(sig.parameters["doc_uris"].annotation, Optional[list[str]])
         with self.assertRaises(TypeError):
             subscribe.func(
@@ -399,7 +409,7 @@ class GoogleAdkIntegrationTests(unittest.TestCase):
                     client, mode="offline", include_paid=True
                 )
                 self.assertEqual(workflow_res["backend"], "google.adk.tools.FunctionTool")
-                self.assertEqual(len(workflow_res["tool_names"]), 11)
+                self.assertEqual(len(workflow_res["tool_names"]), 13)
                 self.assertFalse(workflow_res["paid_tool_blocked"])
                 self.assertEqual(workflow_res["citation_verdict"], "supported")
 
@@ -733,7 +743,7 @@ class GoogleAdkIntegrationTests(unittest.TestCase):
         _assert_cli_offline_env_and_missing_key(
             self,
             script=EXAMPLES_PYTHON_DIR / "integration_google_adk.py",
-            expected_tools_header="Google ADK Tools (11):",
+            expected_tools_header="Google ADK Tools (13):",
             expected_verdict_line="Citation verdict: supported",
         )
 
@@ -773,21 +783,32 @@ class PydanticAiIntegrationTests(unittest.IsolatedAsyncioTestCase):
         read_only_tools, _ = integration_pydantic_ai.build_pydantic_ai_law_tools(
             include_paid=True, read_only_only=True, prefer_pydantic_ai=False
         )
-        self.assertEqual(len(read_only_tools), 10)
+        self.assertEqual(len(read_only_tools), 12)
         self.assertNotIn("subscribe_changes", [t.name for t in read_only_tools])
 
         toolset = integration_pydantic_ai.build_pydantic_ai_law_toolset(
             include_paid=True, prefer_pydantic_ai=False
         )
-        self.assertEqual(len(toolset), 11)
+        self.assertEqual(len(toolset), 13)
         subscribe = toolset.by_name()["subscribe_changes"]
         self.assertNotIn(
             "tenant_org_id", subscribe.parameters_json_schema["properties"]
         )
         sig = inspect.signature(subscribe.function)
-        self.assertEqual(list(sig.parameters)[:3], ["ctx", "domains", "webhook_url"])
+        self.assertEqual(
+            list(sig.parameters),
+            [
+                "ctx",
+                "domains",
+                "doc_uris",
+                "entity_profile_id",
+                "webhook_url",
+                "subscription_scope",
+                "delivery_mode",
+            ],
+        )
         self.assertNotIn("tenant_org_id", sig.parameters)
-        self.assertEqual(sig.parameters["domains"].annotation, list[str])
+        self.assertEqual(sig.parameters["domains"].annotation, list[str] | None)
         self.assertEqual(sig.parameters["doc_uris"].annotation, Optional[list[str]])
         with self.assertRaises(TypeError):
             await subscribe.function(
@@ -906,7 +927,7 @@ class PydanticAiIntegrationTests(unittest.IsolatedAsyncioTestCase):
                         workflow_res, integration_pydantic_ai.StructuredLegalAnswer
                     )
                     self.assertEqual(workflow_res.backend, "pydantic_ai.Tool")
-                    self.assertEqual(len(workflow_res.tool_names), 11)
+                    self.assertEqual(len(workflow_res.tool_names), 13)
                     self.assertFalse(workflow_res.paid_tool_blocked)
                     self.assertEqual(workflow_res.citations[0].citation_verdict, "supported")
 
@@ -1418,7 +1439,7 @@ class PydanticAiIntegrationTests(unittest.IsolatedAsyncioTestCase):
         _assert_cli_offline_env_and_missing_key(
             self,
             script=EXAMPLES_PYTHON_DIR / "integration_pydantic_ai.py",
-            expected_tools_header="PydanticAI Tools (11):",
+            expected_tools_header="PydanticAI Tools (13):",
             expected_verdict_line="Citation verdict: supported",
         )
 
