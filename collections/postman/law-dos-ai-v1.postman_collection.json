@@ -25,6 +25,11 @@
       "key": "api_key",
       "value": "",
       "type": "string"
+    },
+    {
+      "key": "watch_subscription_id",
+      "value": "01950000-0000-7000-8000-000000000001",
+      "type": "string"
     }
   ],
   "item": [
@@ -1392,7 +1397,7 @@
                     "subscriptions"
                   ]
                 },
-                "description": "Step 2/4 (Theo dõi biến động pháp luật): Register an HTTPS webhook subscription using placeholder https://example.com/webhooks/dos-law (Paid tier, non-viewer role; tenant ID is bound server-side).\n\nCreate a Legal Watch HMAC-signed webhook subscription\n\nRegisters a Legal Watch subscription for the server-verified authenticated tenant. tenant organization ID is bound exclusively server-side from the verified gateway claim and is never caller-supplied. webhook_url enforces HTTPS-only delivery and SSRF egress blocking.\n\nOperation ID: subscribeChanges\nAccess: Paid tier (non-viewer organization role required)\nSecurity: tenant organization ID is strictly server-bound from the verified API key / DOS.Me claim and must never be sent in the request body.",
+                "description": "Step 2/4 (Theo dõi biến động pháp luật): Register an HTTPS webhook subscription using placeholder https://example.com/webhooks/dos-law (Paid tier, non-viewer role; tenant ID is bound server-side). Captures subscription_id into watch_subscription_id for Step 4 cleanup.\n\nCreate a Legal Watch HMAC-signed webhook subscription\n\nRegisters a Legal Watch subscription for the server-verified authenticated tenant. tenant organization ID is bound exclusively server-side from the verified gateway claim and is never caller-supplied. webhook_url enforces HTTPS-only delivery and SSRF egress blocking.\n\nOperation ID: subscribeChanges\nAccess: Paid tier (non-viewer organization role required)\nSecurity: tenant organization ID is strictly server-bound from the verified API key / DOS.Me claim and must never be sent in the request body.",
                 "body": {
                   "mode": "raw",
                   "raw": "{\n  \"domains\": [\n    \"tax\",\n    \"e-invoices\",\n    \"labor\"\n  ],\n  \"doc_uris\": [\n    \"vn/nd/2020/123-nd-cp\",\n    \"vn/luat/2024/48-2024-qh15\"\n  ],\n  \"webhook_url\": \"https://example.com/webhooks/dos-law\"\n}",
@@ -1403,7 +1408,23 @@
                   }
                 }
               },
-              "response": []
+              "response": [],
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "if (pm.response.code >= 200 && pm.response.code < 300) {",
+                      "  const payload = pm.response.json();",
+                      "  if (payload && payload.subscription_id) {",
+                      "    pm.collectionVariables.set(\"watch_subscription_id\", String(payload.subscription_id));",
+                      "  }",
+                      "}"
+                    ]
+                  }
+                }
+              ]
             },
             {
               "name": "03. List Watch Subscriptions",
@@ -1454,12 +1475,12 @@
                   "variable": [
                     {
                       "key": "id",
-                      "value": "01950000-0000-7000-8000-000000000001",
+                      "value": "{{watch_subscription_id}}",
                       "description": "Path parameter: id"
                     }
                   ]
                 },
-                "description": "Step 4/4 (Theo dõi biến động pháp luật): Clean up subscription by replacing :id with the subscription_id UUID returned in Step 2 or Step 3.\n\nDelete a Legal Watch webhook subscription by UUID\n\nOperation ID: deleteWatchSubscription\nAccess: Paid tier (non-viewer organization role required)"
+                "description": "Step 4/4 (Theo dõi biến động pháp luật): Clean up subscription using {{watch_subscription_id}} (auto-captured in Postman/Bruno from Step 2; in Insomnia update watch_subscription_id in Base Environment).\n\nDelete a Legal Watch webhook subscription by UUID\n\nOperation ID: deleteWatchSubscription\nAccess: Paid tier (non-viewer organization role required)"
               },
               "response": []
             }

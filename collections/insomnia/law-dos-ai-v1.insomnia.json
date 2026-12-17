@@ -22,12 +22,14 @@
       "name": "Base Environment",
       "data": {
         "base_url": "https://api.dos.ai/v1/law",
-        "api_key": ""
+        "api_key": "",
+        "watch_subscription_id": "01950000-0000-7000-8000-000000000001"
       },
       "dataPropertyOrder": {
         "&": [
           "base_url",
-          "api_key"
+          "api_key",
+          "watch_subscription_id"
         ]
       },
       "color": null,
@@ -1522,7 +1524,7 @@
       "created": 1765584000000,
       "url": "{{ _.base_url }}/watch/subscriptions",
       "name": "02. Subscribe Legal Watch Webhook",
-      "description": "Step 2/4 (Theo dõi biến động pháp luật): Register an HTTPS webhook subscription using placeholder https://example.com/webhooks/dos-law (Paid tier, non-viewer role; tenant ID is bound server-side).\n\nCreate a Legal Watch HMAC-signed webhook subscription\n\nRegisters a Legal Watch subscription for the server-verified authenticated tenant. tenant organization ID is bound exclusively server-side from the verified gateway claim and is never caller-supplied. webhook_url enforces HTTPS-only delivery and SSRF egress blocking.\n\nOperation ID: subscribeChanges\nAccess: Paid tier (non-viewer organization role required)\nSecurity: tenant organization ID is strictly server-bound from the verified API key / DOS.Me claim and must never be sent in the request body.",
+      "description": "Step 2/4 (Theo dõi biến động pháp luật): Register an HTTPS webhook subscription using placeholder https://example.com/webhooks/dos-law (Paid tier, non-viewer role; tenant ID is bound server-side). Captures subscription_id into watch_subscription_id for Step 4 cleanup.\n\nCreate a Legal Watch HMAC-signed webhook subscription\n\nRegisters a Legal Watch subscription for the server-verified authenticated tenant. tenant organization ID is bound exclusively server-side from the verified gateway claim and is never caller-supplied. webhook_url enforces HTTPS-only delivery and SSRF egress blocking.\n\nOperation ID: subscribeChanges\nAccess: Paid tier (non-viewer organization role required)\nSecurity: tenant organization ID is strictly server-bound from the verified API key / DOS.Me claim and must never be sent in the request body.",
       "method": "POST",
       "body": {
         "mimeType": "application/json",
@@ -1593,14 +1595,14 @@
       "created": 1765584000000,
       "url": "{{ _.base_url }}/watch/subscriptions/:id",
       "name": "04. Delete Watch Subscription",
-      "description": "Step 4/4 (Theo dõi biến động pháp luật): Clean up subscription by replacing :id with the subscription_id UUID returned in Step 2 or Step 3.\n\nDelete a Legal Watch webhook subscription by UUID\n\nOperation ID: deleteWatchSubscription\nAccess: Paid tier (non-viewer organization role required)",
+      "description": "Step 4/4 (Theo dõi biến động pháp luật): Clean up subscription using {{watch_subscription_id}} (auto-captured in Postman/Bruno from Step 2; in Insomnia update watch_subscription_id in Base Environment).\n\nDelete a Legal Watch webhook subscription by UUID\n\nOperation ID: deleteWatchSubscription\nAccess: Paid tier (non-viewer organization role required)",
       "method": "DELETE",
       "body": {},
       "parameters": [],
       "pathParameters": [
         {
           "name": "id",
-          "value": "01950000-0000-7000-8000-000000000001"
+          "value": "{{ _.watch_subscription_id }}"
         }
       ],
       "headers": [

@@ -22,6 +22,15 @@ const HARDCODED_SECRET_RE = /dos_sk_[A-Za-z0-9]{16,}/;
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const ISO_DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 
+function hasNestedKey(obj, targetKey) {
+  if (!obj || typeof obj !== "object") return false;
+  if (Array.isArray(obj)) {
+    return obj.some((item) => hasNestedKey(item, targetKey));
+  }
+  if (Object.prototype.hasOwnProperty.call(obj, targetKey)) return true;
+  return Object.values(obj).some((val) => hasNestedKey(val, targetKey));
+}
+
 const evidenceSchema = JSON.parse(
   readFileSync(join(REPO_ROOT, "specs/evidence-pack.schema.json"), "utf8")
 );
@@ -92,6 +101,7 @@ function parseBrunoRequest(filePath) {
     Object.entries(pathBlock).map(([k, entry]) => [k, entry.value])
   );
   const bearerBlock = parseBruKeyValues(parseBruBlock(raw, "auth:bearer"));
+  const postResponseVars = parseBruKeyValues(parseBruBlock(raw, "vars:post-response"));
   const bodyJsonRaw = parseBruBlock(raw, "body:json");
   const body = bodyJsonRaw ? JSON.parse(bodyJsonRaw) : null;
 
@@ -104,6 +114,7 @@ function parseBrunoRequest(filePath) {
     bearerToken: bearerBlock.token?.value ?? "",
     enabledQuery,
     pathParams,
+    postResponseVars,
     body,
     raw,
   };
@@ -329,8 +340,14 @@ describe("collections scenario packs & OpenAPI parity", () => {
         // Cross-client parity for query, path, and JSON body
         assert.deepEqual(pmStep.enabledQuery, insStep.enabledQuery);
         assert.deepEqual(pmStep.enabledQuery, bruStep.enabledQuery);
-        assert.deepEqual(pmStep.pathParams, insStep.pathParams);
-        assert.deepEqual(pmStep.pathParams, bruStep.pathParams);
+        if (stepDef.pathOverrides?.id && typeof stepDef.pathOverrides.id === "object") {
+          assert.equal(pmStep.pathParams.id, stepDef.pathOverrides.id.postman);
+          assert.equal(insStep.pathParams.id, stepDef.pathOverrides.id.insomnia);
+          assert.equal(bruStep.pathParams.id, stepDef.pathOverrides.id.bruno);
+        } else {
+          assert.deepEqual(pmStep.pathParams, insStep.pathParams);
+          assert.deepEqual(pmStep.pathParams, bruStep.pathParams);
+        }
         assert.deepEqual(pmStep.body, insStep.body);
         assert.deepEqual(pmStep.body, bruStep.body);
       });
@@ -379,7 +396,30 @@ describe("collections scenario packs & OpenAPI parity", () => {
     }
     assert.equal(s4[2].method, "GET");
     assert.equal(s4[2].path, "/watch/subscriptions");
-    assert.match(s4[3].pathParams.id, UUID_RE);
+    assert.equal(s4[3].pathParams.id, "{{watch_subscription_id}}");
+
+    // Verify Scenario 4 subscription_id variable chaining & default UUID across all 3 clients
+    const pmVars = Object.fromEntries(postman.variable.map((v) => [v.key, v.value]));
+    assert.match(pmVars.watch_subscription_id, UUID_RE);
+    const pmSubscribeItem = postmanScenariosRoot.item[3].item[1];
+    assert.equal(pmSubscribeItem.event?.[0]?.listen, "test");
+    assert.ok(
+      pmSubscribeItem.event[0].script.exec.join("\n").includes("watch_subscription_id")
+    );
+
+    const insBaseEnv = insomnia.resources.find((r) => r._type === "environment");
+    assert.match(insBaseEnv.data.watch_subscription_id, UUID_RE);
+
+    const bruEnvVars = parseBruKeyValues(
+      parseBruBlock(readFileSync(join(BRUNO_ROOT, "environments/production.bru"), "utf8"), "vars")
+    );
+    assert.match(bruEnvVars.watch_subscription_id?.value ?? "", UUID_RE);
+    const bruSubscribeStep = parseBrunoRequest(
+      join(brunoScenariosRoot, "04-legal-watch-monitoring/02-subscribe-legal-watch.bru")
+    );
+    assert.ok(
+      bruSubscribeStep.postResponseVars.watch_subscription_id?.value.includes("subscription_id")
+    );
   });
 
   it("enforces zero retired law.dos.ai hostnames, zero hardcoded secrets, and zero tenant_org_id across collections/", () => {
@@ -399,9 +439,15 @@ describe("collections scenario packs & OpenAPI parity", () => {
         false,
         `Potential hardcoded dos_sk_ secret found in ${rel}`
       );
+      if (rel.endsWith(".bru") && !rel.endsWith("/folder.bru") && !rel.includes("/environments/")) {
+        const bruReq = parseBrunoRequest(absPath);
+        if (bruReq.body) {
+          assert.equal(hasNestedKey(bruReq.body, "tenant_org_id"), false);
+        }
+      }
     }
 
-    // Verify zero tenant_org_id in JSON bodies across Postman and Insomnia
+    // Verify zero tenant_org_id (including nested keys) in JSON bodies across Postman and Insomnia
     const postman = JSON.parse(readFileSync(POSTMAN_PATH, "utf8"));
     const collectPostmanRequests = (items) =>
       items.flatMap((entry) =>
@@ -410,7 +456,7 @@ describe("collections scenario packs & OpenAPI parity", () => {
     for (const reqItem of collectPostmanRequests(postman.item)) {
       if (reqItem.request?.body?.raw) {
         const parsed = JSON.parse(reqItem.request.body.raw);
-        assert.equal("tenant_org_id" in parsed, false);
+        assert.equal(hasNestedKey(parsed, "tenant_org_id"), false);
       }
     }
 
@@ -418,7 +464,7 @@ describe("collections scenario packs & OpenAPI parity", () => {
     for (const res of insomnia.resources.filter((r) => r._type === "request")) {
       if (res.body?.text) {
         const parsed = JSON.parse(res.body.text);
-        assert.equal("tenant_org_id" in parsed, false);
+        assert.equal(hasNestedKey(parsed, "tenant_org_id"), false);
       }
     }
   });

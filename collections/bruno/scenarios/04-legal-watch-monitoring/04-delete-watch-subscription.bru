@@ -11,7 +11,7 @@ delete {
 }
 
 params:path {
-  id: 01950000-0000-7000-8000-000000000001
+  id: {{watch_subscription_id}}
 }
 
 headers {
@@ -23,7 +23,7 @@ auth:bearer {
 }
 
 docs {
-  Step 4/4 (Theo dõi biến động pháp luật): Clean up subscription by replacing :id with the subscription_id UUID returned in Step 2 or Step 3.
+  Step 4/4 (Theo dõi biến động pháp luật): Clean up subscription using watch_subscription_id (auto-captured in Postman/Bruno from Step 2; in Insomnia update watch_subscription_id in Base Environment).
 
   Delete a Legal Watch webhook subscription by UUID
 

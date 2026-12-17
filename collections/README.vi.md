@@ -72,13 +72,13 @@ Bên cạnh 5 nhóm endpoint OpenAPI, cả 3 bộ sưu tập đều đi kèm th�
 | **4. Legal Watch & Change Monitoring (`Theo dõi biến động pháp luật`)** | Theo dõi văn bản mới & vòng đời webhook | `POST /recent-changes` → `POST /watch/subscriptions` → `GET /watch/subscriptions` → `DELETE /watch/subscriptions/{id}` | Bước 1 Free & Paid; Bước 2–4 gói Paid (thao tác ghi cần quyền khác viewer; dùng URL mẫu `https://example.com/webhooks/dos-law`) |
 
 > **Cách chạy một bộ kịch bản:**
-> - **Postman:** Chọn thư mục con bất kỳ trong **Scenarios** và nhấn **Run folder** trên Collection Runner.
-> - **Insomnia:** Chạy lần lượt các bước `01` → `04` trong thư mục kịch bản tương ứng. Thay `:id` ở Bước 4 của Kịch bản 4 bằng `subscription_id` nhận được từ Bước 2 hoặc Bước 3.
-> - **Bruno CLI:** Chạy trực tiếp một thư mục kịch bản:
+> - **Postman:** Chọn thư mục con bất kỳ trong **Scenarios** và nhấn **Run folder** trên Collection Runner. Ở Kịch bản 4, Bước 2 tự động lưu `subscription_id` vào biến collection `watch_subscription_id` để Bước 4 xóa đúng subscription vừa tạo (hãy thay `https://example.com/webhooks/dos-law` ở Bước 2 bằng endpoint HTTPS của bạn trước khi chạy live).
+> - **Insomnia:** Chạy lần lượt các bước `01` → `04` trong thư mục kịch bản tương ứng. Ở Kịch bản 4, cập nhật biến `watch_subscription_id` trong **Base Environment** bằng `subscription_id` nhận được từ Bước 2 hoặc Bước 3 trước khi chạy Bước 4.
+> - **Bruno CLI:** Chạy trực tiếp một thư mục kịch bản (Bước 2 của Kịch bản 4 tự động lưu `watch_subscription_id` qua `vars:post-response` để Bước 4 dọn dẹp):
 >   ```bash
 >   bru run scenarios/01-vat-tax-transitions --env production --env-var api_key="dos_sk_<your_key>"
 >   ```
->   *(Trước khi chạy Kịch bản 4 với khóa Paid thật, hãy thay `https://example.com/webhooks/dos-law` ở Bước 2 bằng endpoint HTTPS của bạn và cập nhật `:id` ở Bước 4 bằng `subscription_id` vừa tạo.)*
+>   *(Trước khi chạy Kịch bản 4 với khóa Paid thật, hãy thay `https://example.com/webhooks/dos-law` ở Bước 2 bằng endpoint HTTPS của bạn.)*
 
 ---
 

@@ -72,13 +72,13 @@ Alongside the 5 OpenAPI domain folders, every collection includes a **`Scenarios
 | **4. Legal Watch & Change Monitoring (`Theo dõi biến động pháp luật`)** | Regulatory watch & webhook lifecycle | `POST /recent-changes` → `POST /watch/subscriptions` → `GET /watch/subscriptions` → `DELETE /watch/subscriptions/{id}` | Step 1 Free & Paid; Steps 2–4 Paid tier (non-viewer role for mutations; uses `https://example.com/webhooks/dos-law` placeholder) |
 
 > **Running a scenario pack:**
-> - **Postman:** Select any subfolder under **Scenarios** and click **Run folder** in Collection Runner.
-> - **Insomnia:** Run steps `01` → `04` inside the target subfolder under **Scenarios**. Replace `:id` in Step 4 of Scenario 4 with the `subscription_id` returned by Step 2 or Step 3.
-> - **Bruno CLI:** Run a single scenario folder directly:
+> - **Postman:** Select any subfolder under **Scenarios** and click **Run folder** in Collection Runner. In Scenario 4, Step 2 automatically stores `subscription_id` in the `watch_subscription_id` collection variable so Step 4 deletes the newly created subscription (replace `https://example.com/webhooks/dos-law` in Step 2 with your HTTPS webhook endpoint before running live).
+> - **Insomnia:** Run steps `01` → `04` inside the target subfolder under **Scenarios**. In Scenario 4, update `watch_subscription_id` in **Base Environment** with the `subscription_id` returned by Step 2 or Step 3 before running Step 4.
+> - **Bruno CLI:** Run a single scenario folder directly (Step 2 of Scenario 4 captures `watch_subscription_id` via `vars:post-response` for Step 4 cleanup):
 >   ```bash
 >   bru run scenarios/01-vat-tax-transitions --env production --env-var api_key="dos_sk_<your_key>"
 >   ```
->   *(Before running Scenario 4 against a live Paid-tier key, replace `https://example.com/webhooks/dos-law` in Step 2 with your HTTPS webhook endpoint and update `:id` in Step 4 with your created `subscription_id`.)*
+>   *(Before running Scenario 4 against a live Paid-tier key, replace `https://example.com/webhooks/dos-law` in Step 2 with your HTTPS webhook endpoint.)*
 
 ---
 

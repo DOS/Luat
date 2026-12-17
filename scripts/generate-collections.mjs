@@ -507,11 +507,15 @@ export const SCENARIO_PACKS = [
         operationId: "subscribeChanges",
         slug: "02-subscribe-legal-watch",
         displayName: "02. Subscribe Legal Watch Webhook",
-        note: "Step 2/4 (Theo dõi biến động pháp luật): Register an HTTPS webhook subscription using placeholder https://example.com/webhooks/dos-law (Paid tier, non-viewer role; tenant ID is bound server-side).",
+        note: "Step 2/4 (Theo dõi biến động pháp luật): Register an HTTPS webhook subscription using placeholder https://example.com/webhooks/dos-law (Paid tier, non-viewer role; tenant ID is bound server-side). Captures subscription_id into watch_subscription_id for Step 4 cleanup.",
         bodyOverride: {
           domains: ["tax", "e-invoices", "labor"],
           doc_uris: ["vn/nd/2020/123-nd-cp", "vn/luat/2024/48-2024-qh15"],
           webhook_url: "https://example.com/webhooks/dos-law",
+        },
+        captureVar: {
+          name: "watch_subscription_id",
+          jsonField: "subscription_id",
         },
       },
       {
@@ -524,9 +528,13 @@ export const SCENARIO_PACKS = [
         operationId: "deleteWatchSubscription",
         slug: "04-delete-watch-subscription",
         displayName: "04. Delete Watch Subscription",
-        note: "Step 4/4 (Theo dõi biến động pháp luật): Clean up subscription by replacing :id with the subscription_id UUID returned in Step 2 or Step 3.",
+        note: "Step 4/4 (Theo dõi biến động pháp luật): Clean up subscription using {{watch_subscription_id}} (auto-captured in Postman/Bruno from Step 2; in Insomnia update watch_subscription_id in Base Environment).",
         pathOverrides: {
-          id: "01950000-0000-7000-8000-000000000001",
+          id: {
+            postman: "{{watch_subscription_id}}",
+            insomnia: "{{ _.watch_subscription_id }}",
+            bruno: "{{watch_subscription_id}}",
+          },
         },
       },
     ],
@@ -821,13 +829,21 @@ function buildScenarioPacks(operations) {
         );
       }
 
-      const pathParams = baseOp.pathParams.map((p) => ({
-        ...p,
-        value:
-          step.pathOverrides && step.pathOverrides[p.name] !== undefined
-            ? String(step.pathOverrides[p.name])
-            : p.value,
-      }));
+      const pathParams = baseOp.pathParams.map((p) => {
+        const override = step.pathOverrides?.[p.name];
+        if (override === undefined) return { ...p };
+        if (override && typeof override === "object") {
+          return {
+            ...p,
+            value: override.postman,
+            valueByClient: override,
+          };
+        }
+        return {
+          ...p,
+          value: String(override),
+        };
+      });
       if (step.pathOverrides) {
         for (const paramName of Object.keys(step.pathOverrides)) {
           if (!pathParams.some((p) => p.name === paramName)) {
@@ -864,6 +880,11 @@ function buildScenarioPacks(operations) {
             `Scenario ${scenario.key} step ${step.slug} sets bodyOverride on bodyless operation ${step.operationId}`
           );
         }
+        if (step.bodyOverride === null) {
+          throw new Error(
+            `Scenario ${scenario.key} step ${step.slug} cannot set bodyOverride to null for ${step.operationId}`
+          );
+        }
         body = structuredClone(step.bodyOverride);
       }
       if (body !== null) {
@@ -877,6 +898,7 @@ function buildScenarioPacks(operations) {
         stepNumber: index + 1,
         scenarioKey: scenario.key,
         scenarioNote: step.note,
+        captureVar: step.captureVar ?? null,
         pathParams,
         queryParams,
         body,
@@ -914,7 +936,7 @@ function buildPostmanRequestItem(op) {
   if (op.pathParams.length > 0) {
     urlObj.variable = op.pathParams.map((p) => ({
       key: p.name,
-      value: p.value,
+      value: p.valueByClient?.postman ?? p.value,
       description: p.description || `Path parameter: ${p.name}`,
     }));
   }
@@ -965,11 +987,33 @@ function buildPostmanRequestItem(op) {
     };
   }
 
-  return {
+  const itemObj = {
     name: op.displayName,
     request: requestObj,
     response: [],
   };
+
+  if (op.captureVar) {
+    const { name, jsonField } = op.captureVar;
+    itemObj.event = [
+      {
+        listen: "test",
+        script: {
+          type: "text/javascript",
+          exec: [
+            "if (pm.response.code >= 200 && pm.response.code < 300) {",
+            "  const payload = pm.response.json();",
+            `  if (payload && payload.${jsonField}) {`,
+            `    pm.collectionVariables.set(${JSON.stringify(name)}, String(payload.${jsonField}));`,
+            "  }",
+            "}",
+          ],
+        },
+      },
+    ];
+  }
+
+  return itemObj;
 }
 
 function buildPostmanCollection({ openApi, defaultBaseUrl, operations, scenarios }) {
@@ -1017,6 +1061,11 @@ function buildPostmanCollection({ openApi, defaultBaseUrl, operations, scenarios
         value: "",
         type: "string",
       },
+      {
+        key: "watch_subscription_id",
+        value: "01950000-0000-7000-8000-000000000001",
+        type: "string",
+      },
     ],
     item: [
       ...DOMAIN_GROUPS.map((group) => ({
@@ -1054,7 +1103,7 @@ function buildInsomniaRequestResource(op, { parentId, sortKey, idSeed }) {
 
   const pathParameters = op.pathParams.map((p) => ({
     name: p.name,
-    value: p.value,
+    value: p.valueByClient?.insomnia ?? p.value,
   }));
 
   const authentication =
@@ -1123,9 +1172,10 @@ function buildInsomniaExport({ openApi, defaultBaseUrl, operations, scenarios })
       data: {
         base_url: defaultBaseUrl,
         api_key: "",
+        watch_subscription_id: "01950000-0000-7000-8000-000000000001",
       },
       dataPropertyOrder: {
-        "&": ["base_url", "api_key"],
+        "&": ["base_url", "api_key", "watch_subscription_id"],
       },
       color: null,
       isPrivate: false,
@@ -1267,7 +1317,7 @@ function buildBrunoRequestFile(op, seq) {
   }
 
   if (op.pathParams.length > 0) {
-    const pathLines = op.pathParams.map((p) => `  ${p.name}: ${p.value}`);
+    const pathLines = op.pathParams.map((p) => `  ${p.name}: ${p.valueByClient?.bruno ?? p.value}`);
     blocks.push(["params:path {", ...pathLines, "}"].join("\n"));
   }
 
@@ -1288,6 +1338,17 @@ function buildBrunoRequestFile(op, seq) {
       .map((line) => `  ${line}`)
       .join("\n");
     blocks.push(["body:json {", indentedBody, "}"].join("\n"));
+  }
+
+  if (op.captureVar) {
+    const { name, jsonField } = op.captureVar;
+    blocks.push(
+      [
+        "vars:post-response {",
+        `  ${name}: res.body?.${jsonField} ?? bru.getEnvVar("${name}")`,
+        "}",
+      ].join("\n")
+    );
   }
 
   const docsLines = buildBrunoDocsSafe(op)
@@ -1319,6 +1380,7 @@ function buildBrunoFiles({ openApi, defaultBaseUrl, operations, scenarios }) {
   files[`${BRUNO_ROOT_REL}/environments/production.bru`] = [
     "vars {",
     `  base_url: ${defaultBaseUrl}`,
+    "  watch_subscription_id: 01950000-0000-7000-8000-000000000001",
     "}",
     "",
     "vars:secret [",
