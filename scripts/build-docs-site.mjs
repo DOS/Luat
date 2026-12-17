@@ -1073,7 +1073,7 @@ const GO_CALL_EXPRESSIONS = {
     print: `fmt.Println(res.TemporalVerdict)`,
   },
   listMstWatchlist: {
-    call: `res, err := client.ListMstWatchlist(ctx, &doslaw.ListMstWatchlistRequest{Limit: 50, Offset: 0})`,
+    call: `res, err := client.ListMstWatchlist(ctx, &doslaw.ListMstWatchlistQuery{Limit: 50, Offset: 0})`,
     print: `fmt.Println(res.Total, res.WatchlistPlan)`,
   },
   addMstWatchlistItems: {

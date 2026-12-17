@@ -3932,7 +3932,7 @@
       case "checkInvoiceVendorRisk":
         return `res, err := client.CheckInvoiceVendorRisk(ctx, &doslaw.CheckInvoiceVendorRiskRequest{TaxCode: ${JSON.stringify(p.tax_code || "0101234567")}, InvoiceDate: ${JSON.stringify(p.invoice_date || "2026-03-15")}})`;
       case "listMstWatchlist":
-        return `res, err := client.ListMstWatchlist(ctx, &doslaw.ListMstWatchlistRequest{Limit: ${p.limit || 50}, Offset: ${p.offset || 0}})`;
+        return `res, err := client.ListMstWatchlist(ctx, &doslaw.ListMstWatchlistQuery{Limit: ${p.limit || 50}, Offset: ${p.offset || 0}})`;
       case "addMstWatchlistItems":
         return `res, err := client.AddMstWatchlist(ctx, &doslaw.AddMstWatchlistRequest{Items: []doslaw.AddMstWatchlistItemInput{{TaxCode: "0101234567"}}})`;
       case "deleteMstWatchlistItem":
@@ -4040,10 +4040,15 @@
         target.id === "deleteMstWatchlistItem"
       ) {
         callExpr = `const result = await client.${target.id}(${JSON.stringify(payloadObj.id || "01950000-0000-7000-8000-000000000001")});`;
-      } else if (target.id === "listWatchSubscriptions" || target.id === "listAnnotations") {
+      } else if (
+        target.id === "listWatchSubscriptions" ||
+        target.id === "listAnnotations" ||
+        target.id === "getEntitlements"
+      ) {
         callExpr = `const result = await client.${target.id}();`;
       } else {
-        callExpr = `const result = await client.${target.id}(${JSON.stringify(payloadObj, null, 2)});`;
+        const tsMethod = target.id === "addMstWatchlistItems" ? "addMstWatchlist" : target.id;
+        callExpr = `const result = await client.${tsMethod}(${JSON.stringify(payloadObj, null, 2)});`;
       }
       tsCmd = [
         "// Requires $DOS_API_KEY in environment (never hardcode keys)",

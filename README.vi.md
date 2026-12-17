@@ -51,7 +51,7 @@
 ├── docs/                  # Bắt đầu nhanh, xác thực & gói cước, 13 công cụ MCP, 26 tuyến OpenAPI v1, AI Agent, pre-commit & MCP Registry (docs/vi/)
 ├── examples/              # Ví dụ TS/Python (Claude Agent SDK, Google ADK, PydanticAI, CrewAI, LlamaIndex), Google Sheets, Excel Office Scripts (.osts) & 5 Bot pháp lý
 ├── specs/                 # Ngữ pháp Canonical URI, JSON Schema cho EvidencePack, Webhook & Benchmark, Legal Ontology
-├── mcp/                   # Manifest 11 công cụ MCP 2025-03-26 + 13 cấu hình cục bộ (Claude, Gemini CLI, Codex, VS Code, Cursor, Windsurf, Zed, Cline, JetBrains, Cherry Studio, Antigravity, DOSClaw)
+├── mcp/                   # Manifest 13 công cụ MCP 2025-03-26 + 13 cấu hình cục bộ (Claude, Gemini CLI, Codex, VS Code, Cursor, Windsurf, Zed, Cline, JetBrains, Cherry Studio, Antigravity, DOSClaw)
 ├── sdks/
 │   ├── typescript/        # @dos.ai/law (REST + MCP + kiểm tra webhook HMAC không phụ thuộc ngoài, Node 20+)
 │   ├── python/            # dos-law (REST + MCP + kiểm tra webhook HMAC không phụ thuộc ngoài, Python 3.11+)

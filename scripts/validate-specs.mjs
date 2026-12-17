@@ -863,6 +863,32 @@ assert(
 );
 
 const parsedOpenApi = parseSimpleYaml(openapi);
+const writeOpIds = new Set([
+  "subscribeChanges",
+  "deleteWatchSubscription",
+  "submitFeedback",
+  "createAnnotation",
+  "deleteAnnotation",
+  "addMstWatchlistItems",
+  "deleteMstWatchlistItem",
+  "createBusinessRiskCorrection",
+]);
+for (const [routePath, pathItem] of Object.entries(parsedOpenApi?.paths ?? {})) {
+  for (const [method, op] of Object.entries(pathItem ?? {})) {
+    if (!op || typeof op !== "object" || !writeOpIds.has(op.operationId)) continue;
+    const hasWriteScope =
+      Array.isArray(op.security) &&
+      op.security.some(
+        (entry) =>
+          Array.isArray(entry?.DOSMeOAuth2) &&
+          entry.DOSMeOAuth2.includes("law:watch:write")
+      );
+    assert(
+      hasWriteScope,
+      `docs/openapi-v1.yaml write operation ${method.toUpperCase()} ${routePath} (${op.operationId}) must explicitly require DOSMeOAuth2 [law:watch:write] (must not inherit law:read)`
+    );
+  }
+}
 const openApiCatalogOp = parsedOpenApi?.paths?.["/catalog"]?.get;
 assert(
   openApiCatalogOp?.operationId === "browseCatalog",

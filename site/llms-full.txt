@@ -2164,7 +2164,7 @@ func main() {
 	if err != nil {
 		log.Fatal(err)
 	}
-	res, err := client.ListMstWatchlist(ctx, &doslaw.ListMstWatchlistRequest{Limit: 50, Offset: 0})
+	res, err := client.ListMstWatchlist(ctx, &doslaw.ListMstWatchlistQuery{Limit: 50, Offset: 0})
 	if err != nil {
 		log.Fatal(err)
 	}

@@ -378,6 +378,9 @@ paths:
     post:
       operationId: subscribeChanges
       summary: Create a Legal Watch HMAC-signed webhook subscription
+      security:
+        - BearerAuth: []
+        - DOSMeOAuth2: [law:watch:write]
       description: >-
         Registers a Legal Watch subscription for the server-verified authenticated
         tenant. tenant_org_id is bound exclusively server-side from the verified
@@ -411,6 +414,9 @@ paths:
     delete:
       operationId: deleteWatchSubscription
       summary: Delete a Legal Watch webhook subscription by UUID
+      security:
+        - BearerAuth: []
+        - DOSMeOAuth2: [law:watch:write]
       parameters:
         - name: id
           in: path
@@ -432,6 +438,9 @@ paths:
     post:
       operationId: submitFeedback
       summary: Submit practitioner legal feedback to the human review queue (paid/write tier)
+      security:
+        - BearerAuth: []
+        - DOSMeOAuth2: [law:watch:write]
       requestBody:
         required: true
         content:
@@ -470,6 +479,9 @@ paths:
     post:
       operationId: createAnnotation
       summary: Create a tenant-isolated legal bookmark, note, or watchlist entry (paid/write tier)
+      security:
+        - BearerAuth: []
+        - DOSMeOAuth2: [law:watch:write]
       requestBody:
         required: true
         content:
@@ -492,6 +504,9 @@ paths:
     delete:
       operationId: deleteAnnotation
       summary: Delete a tenant-isolated annotation by UUID (paid/write tier)
+      security:
+        - BearerAuth: []
+        - DOSMeOAuth2: [law:watch:write]
       parameters:
         - name: id
           in: path

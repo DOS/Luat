@@ -90,7 +90,7 @@ Point any Streamable HTTP MCP client at `https://api.dos.ai/mcp/law` (Beta: `htt
 }
 ```
 
-Ready-to-use templates for 13 local clients (Claude Desktop, Claude Code, Gemini CLI, OpenAI Codex CLI, VS Code, Cursor, Antigravity, OpenClaw/DOSClaw, Windsurf, Zed, Cline/Roo Code, JetBrains AI, and Cherry Studio) are in [`mcp/configs/`](./mcp/configs/) and [`connectors/`](./connectors/README.md) (including ChatGPT Custom GPT Actions), or generate/merge via `npx --package @dos.ai/law dos-law-check init <client>`. See [`docs/mcp-tools.md`](./docs/mcp-tools.md) for all 11 tools.
+Ready-to-use templates for 13 local clients (Claude Desktop, Claude Code, Gemini CLI, OpenAI Codex CLI, VS Code, Cursor, Antigravity, OpenClaw/DOSClaw, Windsurf, Zed, Cline/Roo Code, JetBrains AI, and Cherry Studio) are in [`mcp/configs/`](./mcp/configs/) and [`connectors/`](./connectors/README.md) (including ChatGPT Custom GPT Actions), or generate/merge via `npx --package @dos.ai/law dos-law-check init <client>`. See [`docs/mcp-tools.md`](./docs/mcp-tools.md) for all 13 tools.
 
 ### 2. TypeScript SDK (`@dos.ai/law`)
 
