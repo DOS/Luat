@@ -1,0 +1,36 @@
+meta {
+  name: 02. Check Effectiveness (2026-07-01)
+  type: http
+  seq: 2
+}
+
+post {
+  url: {{base_url}}/effectiveness
+  body: json
+  auth: bearer
+}
+
+headers {
+  Content-Type: application/json
+  Accept: application/json
+}
+
+auth:bearer {
+  token: {{api_key}}
+}
+
+body:json {
+  {
+    "doc_uri_or_node_uri": "vn/nd/2020/123-nd-cp/art-10/cl-2",
+    "as_of_date": "2026-07-01"
+  }
+}
+
+docs {
+  Step 2/4 (Hóa đơn điện tử): Deterministically check whether vn/nd/2020/123-nd-cp/art-10/cl-2 is effective or amended on 2026-07-01.
+
+  Deterministic point-in-time legal effectiveness check
+
+  Operation ID: checkEffectiveness
+  Access: Free & Paid tiers
+}

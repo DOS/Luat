@@ -1,0 +1,34 @@
+meta {
+  name: 02. Get VAT Law As Of (2026-01-01)
+  type: http
+  seq: 2
+}
+
+get {
+  url: {{base_url}}/as-of
+  body: none
+  auth: bearer
+}
+
+params:query {
+  doc_uri: vn/luat/2024/48-2024-qh15
+  as_of_date: 2026-01-01
+  locale: vi
+}
+
+headers {
+  Accept: application/json
+}
+
+auth:bearer {
+  token: {{api_key}}
+}
+
+docs {
+  Step 2/4 (Thuế GTGT): Reconstruct point-in-time consolidated view of Law on VAT 48/2024/QH15 (vn/luat/2024/48-2024-qh15) as of 2026-01-01.
+
+  Reconstruct point-in-time consolidated document view
+
+  Operation ID: getLawAsOf
+  Access: Free & Paid tiers
+}

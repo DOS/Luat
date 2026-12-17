@@ -1,0 +1,33 @@
+meta {
+  name: 01. Get Article (123/2020/ND-CP Art. 10 Cl. 2)
+  type: http
+  seq: 1
+}
+
+get {
+  url: {{base_url}}/article
+  body: none
+  auth: bearer
+}
+
+params:query {
+  node_uri: vn/nd/2020/123-nd-cp/art-10/cl-2
+  as_of_date: 2026-07-01
+}
+
+headers {
+  Accept: application/json
+}
+
+auth:bearer {
+  token: {{api_key}}
+}
+
+docs {
+  Step 1/4 (Hóa đơn điện tử): Fetch exact clause vn/nd/2020/123-nd-cp/art-10/cl-2 and breadcrumbs as of 2026-07-01.
+
+  Fetch exact clause/article by Canonical URI
+
+  Operation ID: getArticle
+  Access: Free & Paid tiers
+}

@@ -1,0 +1,41 @@
+meta {
+  name: 01. Get Recent Legal Changes
+  type: http
+  seq: 1
+}
+
+post {
+  url: {{base_url}}/recent-changes
+  body: json
+  auth: bearer
+}
+
+headers {
+  Content-Type: application/json
+  Accept: application/json
+}
+
+auth:bearer {
+  token: {{api_key}}
+}
+
+body:json {
+  {
+    "since_date": "2026-01-01",
+    "domains": [
+      "tax",
+      "e-invoices",
+      "labor"
+    ],
+    "impact_level": "high"
+  }
+}
+
+docs {
+  Step 1/4 (Theo dõi biến động pháp luật): Poll high-impact regulatory changes in tax, e-invoices, and labor since 2026-01-01.
+
+  List newly published, amended, repealed, or upcoming legal provisions
+
+  Operation ID: getRecentChanges
+  Access: Free & Paid tiers
+}

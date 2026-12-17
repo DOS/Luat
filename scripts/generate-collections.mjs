@@ -20,6 +20,7 @@ const INSOMNIA_REL_PATH = "collections/insomnia/law-dos-ai-v1.insomnia.json";
 const BRUNO_ROOT_REL = "collections/bruno";
 
 const SECRET_KEY_RE = /dos_sk_[A-Za-z0-9]{16,}/;
+const RETIRED_HOST_RE = /\blaw\.dos\.ai\b/i;
 const INSOMNIA_FIXED_TIMESTAMP_MS = 1765584000000;
 const INSOMNIA_FIXED_EXPORT_DATE = "2026-12-13T00:00:00.000Z";
 
@@ -300,6 +301,238 @@ const OPERATION_METADATA = {
   },
 };
 
+export const SCENARIOS_GROUP = {
+  key: "scenarios",
+  name: "Scenarios",
+  seq: 6,
+  description:
+    "Curated end-to-end Vietnamese legal workflow scenario packs (VAT transitions, e-invoice compliance, labor & social insurance HR checks, and Legal Watch monitoring).",
+};
+
+export const SCENARIO_PACKS = [
+  {
+    key: "vat-tax-transitions",
+    dirSlug: "01-vat-tax-transitions",
+    seq: 1,
+    name: "Scenario 1 — VAT & Tax Rate Transitions 2025 → 2026 (Thuế GTGT)",
+    description:
+      "End-to-end Thuế GTGT workflow across 2025–2026 transitions: search rules, reconstruct consolidated Law 48/2024/QH15 as of 2026-01-01, diff Article 9 across dates, and verify the statutory VAT rate citation.",
+    steps: [
+      {
+        operationId: "searchLaws",
+        slug: "01-search-vat-transitions",
+        displayName: "01. Search VAT Transitions (2025 -> 2026)",
+        note: "Step 1/4 (Thuế GTGT): Search Vietnamese VAT provisions and 2025–2026 tax rate transition rules as of 2026-01-01.",
+        bodyOverride: {
+          query: "thuế suất thuế giá trị gia tăng 8% 10% chuyển tiếp 2025 2026",
+          domains: ["tax"],
+          as_of_date: "2026-01-01",
+          min_tier: "silver",
+          search_in: "all",
+          scope: "central",
+          limit: 5,
+        },
+      },
+      {
+        operationId: "getLawAsOf",
+        slug: "02-get-vat-law-as-of",
+        displayName: "02. Get VAT Law As Of (2026-01-01)",
+        note: "Step 2/4 (Thuế GTGT): Reconstruct point-in-time consolidated view of Law on VAT 48/2024/QH15 (vn/luat/2024/48-2024-qh15) as of 2026-01-01.",
+        queryOverrides: {
+          doc_uri: { value: "vn/luat/2024/48-2024-qh15", enabled: true },
+          as_of_date: { value: "2026-01-01", enabled: true },
+          locale: { value: "vi", enabled: true },
+        },
+      },
+      {
+        operationId: "compareVersions",
+        slug: "03-compare-vat-versions",
+        displayName: "03. Compare VAT Versions (2025 vs 2026)",
+        note: "Step 3/4 (Thuế GTGT): Compare clause-level text of Article 9 (Tax Rates) between 2025-01-01 and 2026-01-01.",
+        bodyOverride: {
+          node_uri: "vn/luat/2024/48-2024-qh15/art-9",
+          date_a: "2025-01-01",
+          date_b: "2026-01-01",
+        },
+      },
+      {
+        operationId: "verifyCitation",
+        slug: "04-verify-vat-citation",
+        displayName: "04. Verify VAT Citation",
+        note: "Step 4/4 (Thuế GTGT): Anti-hallucination verification for the 10% standard VAT rate claim under 48/2024/QH15 Điều 9 on 2026-01-01.",
+        bodyOverride: {
+          claim_text:
+            "Mức thuế suất thuế giá trị gia tăng 10% áp dụng đối với hàng hóa, dịch vụ không thuộc đối tượng không chịu thuế hoặc thuế suất 0%, 5% theo Luật Thuế giá trị gia tăng 2024.",
+          cited_doc_number: "48/2024/QH15",
+          cited_article: "Điều 9",
+          as_of_date: "2026-01-01",
+        },
+      },
+    ],
+  },
+  {
+    key: "einvoice-compliance",
+    dirSlug: "02-einvoice-compliance",
+    seq: 2,
+    name: "Scenario 2 — E-Invoice & Accounting Compliance (Hóa đơn điện tử)",
+    description:
+      "End-to-end Hóa đơn điện tử compliance workflow: fetch Decree 123/2020/NĐ-CP Art. 10 Cl. 2, check effectiveness at 2026-07-01, traverse amending/guiding instruments, and evaluate SME statutory obligations.",
+    steps: [
+      {
+        operationId: "getArticle",
+        slug: "01-get-einvoice-article",
+        displayName: "01. Get Article (123/2020/ND-CP Art. 10 Cl. 2)",
+        note: "Step 1/4 (Hóa đơn điện tử): Fetch exact clause vn/nd/2020/123-nd-cp/art-10/cl-2 and breadcrumbs as of 2026-07-01.",
+        queryOverrides: {
+          node_uri: { value: "vn/nd/2020/123-nd-cp/art-10/cl-2", enabled: true },
+          as_of_date: { value: "2026-07-01", enabled: true },
+        },
+      },
+      {
+        operationId: "checkEffectiveness",
+        slug: "02-check-einvoice-effectiveness",
+        displayName: "02. Check Effectiveness (2026-07-01)",
+        note: "Step 2/4 (Hóa đơn điện tử): Deterministically check whether vn/nd/2020/123-nd-cp/art-10/cl-2 is effective or amended on 2026-07-01.",
+        bodyOverride: {
+          doc_uri_or_node_uri: "vn/nd/2020/123-nd-cp/art-10/cl-2",
+          as_of_date: "2026-07-01",
+        },
+      },
+      {
+        operationId: "getRelatedLaws",
+        slug: "03-get-related-einvoice-laws",
+        displayName: "03. Get Related Laws (123/2020/ND-CP)",
+        note: "Step 3/4 (Hóa đơn điện tử): Traverse temporal knowledge graph edges (amends, guides, implements) from Decree 123/2020/NĐ-CP.",
+        bodyOverride: {
+          doc_uri: "vn/nd/2020/123-nd-cp",
+          relation_types: ["amends", "guides", "implements"],
+          depth: 2,
+        },
+      },
+      {
+        operationId: "checkObligations",
+        slug: "04-check-einvoice-obligations",
+        displayName: "04. Check Obligations (SME Period 2026-07)",
+        note: "Step 4/4 (Hóa đơn điện tử): Query human-approved compliance obligations for a retail SME in period 2026-07 (Paid tier).",
+        bodyOverride: {
+          entity_profile: {
+            entity_type: "sme",
+            industry_code: "4711",
+            annual_revenue_vnd: 15000000000,
+            tax_method: "deduction",
+          },
+          period_ym: "2026-07",
+        },
+      },
+    ],
+  },
+  {
+    key: "labor-social-insurance",
+    dirSlug: "03-labor-social-insurance",
+    seq: 3,
+    name: "Scenario 3 — Labor & Social Insurance HR Check (Lao động & BHXH)",
+    description:
+      "End-to-end Lao động & BHXH HR compliance check: search mandatory social insurance rules, inspect Legal Wiki synthesis, check Law on Social Insurance 41/2024/QH15 effectiveness, and verify the statutory citation.",
+    steps: [
+      {
+        operationId: "searchLaws",
+        slug: "01-search-labor-social-insurance",
+        displayName: "01. Search Labor & Social Insurance",
+        note: "Step 1/4 (Lao động & BHXH): Search mandatory social insurance eligibility for labor contracts >= 1 month as of 2026-01-01.",
+        bodyOverride: {
+          query: "đối tượng tham gia bảo hiểm xã hội bắt buộc hợp đồng lao động từ 1 tháng",
+          domains: ["labor", "social_insurance"],
+          as_of_date: "2026-01-01",
+          min_tier: "silver",
+          search_in: "all",
+          scope: "central",
+          limit: 5,
+        },
+      },
+      {
+        operationId: "getWikiTopic",
+        slug: "02-get-social-insurance-wiki-topic",
+        displayName: "02. Get Wiki Topic (Social Insurance)",
+        note: "Step 2/4 (Lao động & BHXH): Fetch Legal Wiki synthesis on mandatory social insurance (discovery-only; verify primary articles next).",
+        bodyOverride: {
+          slug_or_query: "bao-hiem-xa-hoi-bat-buoc",
+          include_stale: false,
+        },
+      },
+      {
+        operationId: "checkEffectiveness",
+        slug: "03-check-social-insurance-effectiveness",
+        displayName: "03. Check Effectiveness (41/2024/QH15 Art. 2)",
+        note: "Step 3/4 (Lao động & BHXH): Verify point-in-time effectiveness of Law on Social Insurance 41/2024/QH15 Điều 2 on 2026-01-01.",
+        bodyOverride: {
+          doc_uri_or_node_uri: "vn/luat/2024/41-2024-qh15/art-2",
+          as_of_date: "2026-01-01",
+        },
+      },
+      {
+        operationId: "verifyCitation",
+        slug: "04-verify-social-insurance-citation",
+        displayName: "04. Verify Social Insurance Citation",
+        note: "Step 4/4 (Lao động & BHXH): Verify HR citation on >= 1-month definite-term contracts under 41/2024/QH15 Điều 2.",
+        bodyOverride: {
+          claim_text:
+            "Người lao động làm việc theo hợp đồng lao động xác định thời hạn có thời hạn từ đủ 01 tháng trở lên thuộc đối tượng tham gia bảo hiểm xã hội bắt buộc.",
+          cited_doc_number: "41/2024/QH15",
+          cited_article: "Điều 2",
+          as_of_date: "2026-01-01",
+        },
+      },
+    ],
+  },
+  {
+    key: "legal-watch-monitoring",
+    dirSlug: "04-legal-watch-monitoring",
+    seq: 4,
+    name: "Scenario 4 — Legal Watch & Change Monitoring (Theo dõi biến động pháp luật)",
+    description:
+      "End-to-end Legal Watch lifecycle: inspect high-impact recent regulatory changes, subscribe an HTTPS webhook (server-bound tenant isolation), list active subscriptions, and delete by UUID.",
+    steps: [
+      {
+        operationId: "getRecentChanges",
+        slug: "01-get-recent-legal-changes",
+        displayName: "01. Get Recent Legal Changes",
+        note: "Step 1/4 (Theo dõi biến động pháp luật): Poll high-impact regulatory changes in tax, e-invoices, and labor since 2026-01-01.",
+        bodyOverride: {
+          since_date: "2026-01-01",
+          domains: ["tax", "e-invoices", "labor"],
+          impact_level: "high",
+        },
+      },
+      {
+        operationId: "subscribeChanges",
+        slug: "02-subscribe-legal-watch",
+        displayName: "02. Subscribe Legal Watch Webhook",
+        note: "Step 2/4 (Theo dõi biến động pháp luật): Register an HTTPS webhook subscription using placeholder https://example.com/webhooks/dos-law (Paid tier, non-viewer role; tenant ID is bound server-side).",
+        bodyOverride: {
+          domains: ["tax", "e-invoices", "labor"],
+          doc_uris: ["vn/nd/2020/123-nd-cp", "vn/luat/2024/48-2024-qh15"],
+          webhook_url: "https://example.com/webhooks/dos-law",
+        },
+      },
+      {
+        operationId: "listWatchSubscriptions",
+        slug: "03-list-watch-subscriptions",
+        displayName: "03. List Watch Subscriptions",
+        note: "Step 3/4 (Theo dõi biến động pháp luật): List active tenant webhook subscriptions and confirm webhook_url_host without exposing signing secrets.",
+      },
+      {
+        operationId: "deleteWatchSubscription",
+        slug: "04-delete-watch-subscription",
+        displayName: "04. Delete Watch Subscription",
+        note: "Step 4/4 (Theo dõi biến động pháp luật): Clean up subscription by replacing :id with the subscription_id UUID returned in Step 2 or Step 3.",
+        pathOverrides: {
+          id: "01950000-0000-7000-8000-000000000001",
+        },
+      },
+    ],
+  },
+];
+
 function deterministicUuid(seed) {
   const hex = createHash("sha256").update(seed).digest("hex");
   const p1 = hex.slice(0, 8);
@@ -404,7 +637,11 @@ function buildDescription(op) {
           ? "Paid tier"
           : "Free & Paid tiers";
 
-  const lines = [op.summary];
+  const lines = [];
+  if (op.scenarioNote) {
+    lines.push(op.scenarioNote, "");
+  }
+  lines.push(op.summary);
   if (op.description && op.description !== op.summary) {
     const cleanDesc = op.description.replace(/\btenant_org_id\b/g, "tenant organization ID");
     lines.push("", cleanDesc);
@@ -416,6 +653,21 @@ function buildDescription(op) {
     );
   }
   return lines.join("\n");
+}
+
+function assertSafeRequestBody(operationId, body, requiredFields = []) {
+  if (body && typeof body === "object" && "tenant_org_id" in body) {
+    throw new Error(
+      `Security violation: sample body for ${operationId} must never include tenant_org_id`
+    );
+  }
+  for (const reqField of requiredFields) {
+    if (!body || !(reqField in body)) {
+      throw new Error(
+        `Scenario or sample body for ${operationId} missing required field ${reqField}`
+      );
+    }
+  }
 }
 
 function loadNormalizedOperations(repoRoot) {
@@ -446,6 +698,7 @@ function loadNormalizedOperations(repoRoot) {
       "Public discovery endpoint exposed by the unified api.dos.ai/v1/law gateway with host-matched servers.",
     pathParams: [],
     queryParams: [],
+    requiredBodyFields: [],
     body: null,
   });
 
@@ -505,11 +758,15 @@ function loadNormalizedOperations(repoRoot) {
       }
 
       let body = null;
+      let requiredBodyFields = [];
       const reqBodySchema = op.requestBody?.content?.["application/json"]?.schema;
       if (reqBodySchema) {
         const resolvedBodySchema = resolveSchemaRef(reqBodySchema, schemas) ?? {};
+        requiredBodyFields = Array.isArray(resolvedBodySchema.required)
+          ? [...resolvedBodySchema.required]
+          : [];
         const sample = meta.sampleBody ? structuredClone(meta.sampleBody) : {};
-        for (const reqField of resolvedBodySchema.required ?? []) {
+        for (const reqField of requiredBodyFields) {
           if (!(reqField in sample)) {
             const propSchema =
               resolveSchemaRef(resolvedBodySchema.properties?.[reqField], schemas) ??
@@ -517,11 +774,7 @@ function loadNormalizedOperations(repoRoot) {
             sample[reqField] = synthesizeScalarSample(reqField, propSchema);
           }
         }
-        if ("tenant_org_id" in sample) {
-          throw new Error(
-            `Security violation: sample body for ${operationId} must never include tenant_org_id`
-          );
-        }
+        assertSafeRequestBody(operationId, sample, requiredBodyFields);
         body = sample;
       }
 
@@ -540,99 +793,201 @@ function loadNormalizedOperations(repoRoot) {
         description: op.description ?? op.summary ?? "",
         pathParams,
         queryParams,
+        requiredBodyFields,
         body,
       });
     }
   }
+
+  const scenarios = buildScenarioPacks(operations);
 
   return {
     openApi,
     defaultBaseUrl,
     v1Prefix,
     operations,
+    scenarios,
   };
+}
+
+function buildScenarioPacks(operations) {
+  const opById = new Map(operations.map((op) => [op.operationId, op]));
+  return SCENARIO_PACKS.map((scenario) => {
+    const resolvedSteps = scenario.steps.map((step, index) => {
+      const baseOp = opById.get(step.operationId);
+      if (!baseOp) {
+        throw new Error(
+          `Scenario ${scenario.key} references unknown OpenAPI operationId: ${step.operationId}`
+        );
+      }
+
+      const pathParams = baseOp.pathParams.map((p) => ({
+        ...p,
+        value:
+          step.pathOverrides && step.pathOverrides[p.name] !== undefined
+            ? String(step.pathOverrides[p.name])
+            : p.value,
+      }));
+      if (step.pathOverrides) {
+        for (const paramName of Object.keys(step.pathOverrides)) {
+          if (!pathParams.some((p) => p.name === paramName)) {
+            throw new Error(
+              `Scenario ${scenario.key} step ${step.slug} overrides unknown path param ${paramName}`
+            );
+          }
+        }
+      }
+
+      const queryParams = baseOp.queryParams.map((q) => {
+        const override = step.queryOverrides?.[q.name];
+        if (!override) return { ...q };
+        return {
+          ...q,
+          value: override.value !== undefined ? String(override.value) : q.value,
+          enabled: override.enabled !== undefined ? Boolean(override.enabled) : q.enabled,
+        };
+      });
+      if (step.queryOverrides) {
+        for (const paramName of Object.keys(step.queryOverrides)) {
+          if (!queryParams.some((q) => q.name === paramName)) {
+            throw new Error(
+              `Scenario ${scenario.key} step ${step.slug} overrides unknown query param ${paramName}`
+            );
+          }
+        }
+      }
+
+      let body = baseOp.body ? structuredClone(baseOp.body) : null;
+      if (step.bodyOverride !== undefined) {
+        if (baseOp.body === null) {
+          throw new Error(
+            `Scenario ${scenario.key} step ${step.slug} sets bodyOverride on bodyless operation ${step.operationId}`
+          );
+        }
+        body = structuredClone(step.bodyOverride);
+      }
+      if (body !== null) {
+        assertSafeRequestBody(step.operationId, body, baseOp.requiredBodyFields);
+      }
+
+      return {
+        ...baseOp,
+        displayName: step.displayName,
+        slug: step.slug,
+        stepNumber: index + 1,
+        scenarioKey: scenario.key,
+        scenarioNote: step.note,
+        pathParams,
+        queryParams,
+        body,
+      };
+    });
+
+    return {
+      key: scenario.key,
+      dirSlug: scenario.dirSlug,
+      seq: scenario.seq,
+      name: scenario.name,
+      description: scenario.description,
+      steps: resolvedSteps,
+    };
+  });
 }
 
 function toColonPath(pathTemplate) {
   return pathTemplate.replace(/\{([^}]+)\}/g, ":$1");
 }
 
-function buildPostmanCollection({ openApi, defaultBaseUrl, operations }) {
-  const itemsByGroup = new Map(DOMAIN_GROUPS.map((g) => [g.key, []]));
+function buildPostmanRequestItem(op) {
+  const colonPath = toColonPath(op.fullPath);
+  const pathSegments = colonPath.replace(/^\/+/, "").split("/");
+  const enabledQuery = op.queryParams.filter((q) => q.enabled);
+  const qs = enabledQuery.map((q) => `${q.name}=${q.value}`).join("&");
+  const rawUrl = `{{base_url}}${colonPath}${qs ? `?${qs}` : ""}`;
 
-  for (const op of operations) {
-    const colonPath = toColonPath(op.fullPath);
-    const pathSegments = colonPath.replace(/^\/+/, "").split("/");
-    const enabledQuery = op.queryParams.filter((q) => q.enabled);
-    const qs = enabledQuery.map((q) => `${q.name}=${q.value}`).join("&");
-    const rawUrl = `{{base_url}}${colonPath}${qs ? `?${qs}` : ""}`;
+  const urlObj = {
+    raw: rawUrl,
+    host: ["{{base_url}}"],
+    path: pathSegments,
+  };
 
-    const urlObj = {
-      raw: rawUrl,
-      host: ["{{base_url}}"],
-      path: pathSegments,
-    };
+  if (op.pathParams.length > 0) {
+    urlObj.variable = op.pathParams.map((p) => ({
+      key: p.name,
+      value: p.value,
+      description: p.description || `Path parameter: ${p.name}`,
+    }));
+  }
 
-    if (op.pathParams.length > 0) {
-      urlObj.variable = op.pathParams.map((p) => ({
-        key: p.name,
-        value: p.value,
-        description: p.description || `Path parameter: ${p.name}`,
-      }));
-    }
+  if (op.queryParams.length > 0) {
+    urlObj.query = op.queryParams.map((q) => ({
+      key: q.name,
+      value: q.value,
+      disabled: !q.enabled,
+      description: q.description || `Query parameter: ${q.name}`,
+    }));
+  }
 
-    if (op.queryParams.length > 0) {
-      urlObj.query = op.queryParams.map((q) => ({
-        key: q.name,
-        value: q.value,
-        disabled: !q.enabled,
-        description: q.description || `Query parameter: ${q.name}`,
-      }));
-    }
-
-    const headers = [];
-    if (op.body !== null) {
-      headers.push({
-        key: "Content-Type",
-        value: "application/json",
-        type: "text",
-      });
-    }
+  const headers = [];
+  if (op.body !== null) {
     headers.push({
-      key: "Accept",
+      key: "Content-Type",
       value: "application/json",
       type: "text",
     });
-
-    const requestObj = {
-      method: op.method,
-      header: headers,
-      url: urlObj,
-      description: buildDescription(op),
-    };
-
-    if (op.auth === "none") {
-      requestObj.auth = { type: "noauth" };
-    }
-
-    if (op.body !== null) {
-      requestObj.body = {
-        mode: "raw",
-        raw: JSON.stringify(op.body, null, 2),
-        options: {
-          raw: {
-            language: "json",
-          },
-        },
-      };
-    }
-
-    itemsByGroup.get(op.group).push({
-      name: op.displayName,
-      request: requestObj,
-      response: [],
-    });
   }
+  headers.push({
+    key: "Accept",
+    value: "application/json",
+    type: "text",
+  });
+
+  const requestObj = {
+    method: op.method,
+    header: headers,
+    url: urlObj,
+    description: buildDescription(op),
+  };
+
+  if (op.auth === "none") {
+    requestObj.auth = { type: "noauth" };
+  }
+
+  if (op.body !== null) {
+    requestObj.body = {
+      mode: "raw",
+      raw: JSON.stringify(op.body, null, 2),
+      options: {
+        raw: {
+          language: "json",
+        },
+      },
+    };
+  }
+
+  return {
+    name: op.displayName,
+    request: requestObj,
+    response: [],
+  };
+}
+
+function buildPostmanCollection({ openApi, defaultBaseUrl, operations, scenarios }) {
+  const itemsByGroup = new Map(DOMAIN_GROUPS.map((g) => [g.key, []]));
+
+  for (const op of operations) {
+    itemsByGroup.get(op.group).push(buildPostmanRequestItem(op));
+  }
+
+  const scenarioFolderItem = {
+    name: SCENARIOS_GROUP.name,
+    description: SCENARIOS_GROUP.description,
+    item: scenarios.map((scenario) => ({
+      name: scenario.name,
+      description: scenario.description,
+      item: scenario.steps.map((step) => buildPostmanRequestItem(step)),
+    })),
+  };
 
   const collection = {
     info: {
@@ -663,17 +1018,88 @@ function buildPostmanCollection({ openApi, defaultBaseUrl, operations }) {
         type: "string",
       },
     ],
-    item: DOMAIN_GROUPS.map((group) => ({
-      name: group.name,
-      description: group.description,
-      item: itemsByGroup.get(group.key),
-    })),
+    item: [
+      ...DOMAIN_GROUPS.map((group) => ({
+        name: group.name,
+        description: group.description,
+        item: itemsByGroup.get(group.key),
+      })),
+      scenarioFolderItem,
+    ],
   };
 
   return `${JSON.stringify(collection, null, 2)}\n`;
 }
 
-function buildInsomniaExport({ openApi, defaultBaseUrl, operations }) {
+function buildInsomniaRequestResource(op, { parentId, sortKey, idSeed }) {
+  const colonPath = toColonPath(op.fullPath);
+  const headers = [];
+  if (op.body !== null) {
+    headers.push({
+      name: "Content-Type",
+      value: "application/json",
+    });
+  }
+  headers.push({
+    name: "Accept",
+    value: "application/json",
+  });
+
+  const parameters = op.queryParams.map((q) => ({
+    name: q.name,
+    value: q.value,
+    disabled: !q.enabled,
+    description: q.description || "",
+  }));
+
+  const pathParameters = op.pathParams.map((p) => ({
+    name: p.name,
+    value: p.value,
+  }));
+
+  const authentication =
+    op.auth === "none"
+      ? {}
+      : {
+          type: "bearer",
+          token: "{{ _.api_key }}",
+        };
+
+  const body =
+    op.body !== null
+      ? {
+          mimeType: "application/json",
+          text: JSON.stringify(op.body, null, 2),
+        }
+      : {};
+
+  return {
+    _id: deterministicInsomniaId("req", idSeed),
+    parentId,
+    modified: INSOMNIA_FIXED_TIMESTAMP_MS,
+    created: INSOMNIA_FIXED_TIMESTAMP_MS,
+    url: `{{ _.base_url }}${colonPath}`,
+    name: op.displayName,
+    description: buildDescription(op),
+    method: op.method,
+    body,
+    parameters,
+    pathParameters,
+    headers,
+    authentication,
+    metaSortKey: sortKey,
+    isPrivate: false,
+    settingStoreCookies: true,
+    settingSendCookies: true,
+    settingDisableRenderRequestBody: false,
+    settingEncodeUrl: true,
+    settingRebuildPath: true,
+    settingFollowRedirects: "global",
+    _type: "request",
+  };
+}
+
+function buildInsomniaExport({ openApi, defaultBaseUrl, operations, scenarios }) {
   const workspaceId = deterministicInsomniaId("wrk", "law-dos-ai-v1");
   const envId = deterministicInsomniaId("env", "law-dos-ai-v1:base");
 
@@ -726,77 +1152,67 @@ function buildInsomniaExport({ openApi, defaultBaseUrl, operations }) {
     });
   }
 
+  const scenariosRootId = deterministicInsomniaId("fld", `law-dos-ai-v1:${SCENARIOS_GROUP.key}`);
+  resources.push({
+    _id: scenariosRootId,
+    parentId: workspaceId,
+    modified: INSOMNIA_FIXED_TIMESTAMP_MS,
+    created: INSOMNIA_FIXED_TIMESTAMP_MS,
+    name: SCENARIOS_GROUP.name,
+    description: SCENARIOS_GROUP.description,
+    environment: {},
+    environmentPropertyOrder: null,
+    metaSortKey: SCENARIOS_GROUP.seq * 1000,
+    _type: "request_group",
+  });
+
+  const scenarioGroupIdByKey = new Map();
+  for (const scenario of scenarios) {
+    const scenarioGroupId = deterministicInsomniaId(
+      "fld",
+      `law-dos-ai-v1:scenario:${scenario.key}`
+    );
+    scenarioGroupIdByKey.set(scenario.key, scenarioGroupId);
+    resources.push({
+      _id: scenarioGroupId,
+      parentId: scenariosRootId,
+      modified: INSOMNIA_FIXED_TIMESTAMP_MS,
+      created: INSOMNIA_FIXED_TIMESTAMP_MS,
+      name: scenario.name,
+      description: scenario.description,
+      environment: {},
+      environmentPropertyOrder: null,
+      metaSortKey: scenario.seq * 1000,
+      _type: "request_group",
+    });
+  }
+
   const perGroupCounter = new Map(DOMAIN_GROUPS.map((g) => [g.key, 0]));
 
   for (const op of operations) {
     const idx = perGroupCounter.get(op.group) + 1;
     perGroupCounter.set(op.group, idx);
 
-    const colonPath = toColonPath(op.fullPath);
-    const headers = [];
-    if (op.body !== null) {
-      headers.push({
-        name: "Content-Type",
-        value: "application/json",
-      });
+    resources.push(
+      buildInsomniaRequestResource(op, {
+        parentId: groupIdByKey.get(op.group),
+        sortKey: idx * 100,
+        idSeed: `law-dos-ai-v1:${op.operationId}`,
+      })
+    );
+  }
+
+  for (const scenario of scenarios) {
+    const scenarioParentId = scenarioGroupIdByKey.get(scenario.key);
+    for (const step of scenario.steps) {
+      resources.push(
+        buildInsomniaRequestResource(step, {
+          parentId: scenarioParentId,
+          sortKey: step.stepNumber * 100,
+          idSeed: `law-dos-ai-v1:scenario:${scenario.key}:${step.slug}`,
+        })
+      );
     }
-    headers.push({
-      name: "Accept",
-      value: "application/json",
-    });
-
-    const parameters = op.queryParams.map((q) => ({
-      name: q.name,
-      value: q.value,
-      disabled: !q.enabled,
-      description: q.description || "",
-    }));
-
-    const pathParameters = op.pathParams.map((p) => ({
-      name: p.name,
-      value: p.value,
-    }));
-
-    const authentication =
-      op.auth === "none"
-        ? {}
-        : {
-            type: "bearer",
-            token: "{{ _.api_key }}",
-          };
-
-    const body =
-      op.body !== null
-        ? {
-            mimeType: "application/json",
-            text: JSON.stringify(op.body, null, 2),
-          }
-        : {};
-
-    resources.push({
-      _id: deterministicInsomniaId("req", `law-dos-ai-v1:${op.operationId}`),
-      parentId: groupIdByKey.get(op.group),
-      modified: INSOMNIA_FIXED_TIMESTAMP_MS,
-      created: INSOMNIA_FIXED_TIMESTAMP_MS,
-      url: `{{ _.base_url }}${colonPath}`,
-      name: op.displayName,
-      description: buildDescription(op),
-      method: op.method,
-      body,
-      parameters,
-      pathParameters,
-      headers,
-      authentication,
-      metaSortKey: idx * 100,
-      isPrivate: false,
-      settingStoreCookies: true,
-      settingSendCookies: true,
-      settingDisableRenderRequestBody: false,
-      settingEncodeUrl: true,
-      settingRebuildPath: true,
-      settingFollowRedirects: "global",
-      _type: "request",
-    });
   }
 
   const exportDoc = {
@@ -882,7 +1298,11 @@ function buildBrunoRequestFile(op, seq) {
   return `${blocks.join("\n\n")}\n`;
 }
 
-function buildBrunoFiles({ openApi, defaultBaseUrl, operations }) {
+function buildBrunoFolderFile(name, seq) {
+  return ["meta {", `  name: ${name}`, `  seq: ${seq}`, "}", ""].join("\n");
+}
+
+function buildBrunoFiles({ openApi, defaultBaseUrl, operations, scenarios }) {
   const files = {};
 
   files[`${BRUNO_ROOT_REL}/bruno.json`] = `${JSON.stringify(
@@ -908,13 +1328,10 @@ function buildBrunoFiles({ openApi, defaultBaseUrl, operations }) {
   ].join("\n");
 
   for (const group of DOMAIN_GROUPS) {
-    files[`${BRUNO_ROOT_REL}/${group.key}/folder.bru`] = [
-      "meta {",
-      `  name: ${group.name}`,
-      `  seq: ${group.seq}`,
-      "}",
-      "",
-    ].join("\n");
+    files[`${BRUNO_ROOT_REL}/${group.key}/folder.bru`] = buildBrunoFolderFile(
+      group.name,
+      group.seq
+    );
   }
 
   const perGroupCounter = new Map(DOMAIN_GROUPS.map((g) => [g.key, 0]));
@@ -922,6 +1339,19 @@ function buildBrunoFiles({ openApi, defaultBaseUrl, operations }) {
     const seq = perGroupCounter.get(op.group) + 1;
     perGroupCounter.set(op.group, seq);
     files[`${BRUNO_ROOT_REL}/${op.group}/${op.slug}.bru`] = buildBrunoRequestFile(op, seq);
+  }
+
+  files[`${BRUNO_ROOT_REL}/${SCENARIOS_GROUP.key}/folder.bru`] = buildBrunoFolderFile(
+    SCENARIOS_GROUP.name,
+    SCENARIOS_GROUP.seq
+  );
+
+  for (const scenario of scenarios) {
+    const scenarioDir = `${BRUNO_ROOT_REL}/${SCENARIOS_GROUP.key}/${scenario.dirSlug}`;
+    files[`${scenarioDir}/folder.bru`] = buildBrunoFolderFile(scenario.name, scenario.seq);
+    for (const step of scenario.steps) {
+      files[`${scenarioDir}/${step.slug}.bru`] = buildBrunoRequestFile(step, step.stepNumber);
+    }
   }
 
   return files;
@@ -938,6 +1368,7 @@ export function buildCollections({ repoRoot = REPO_ROOT } = {}) {
   return {
     files,
     operations: parsed.operations,
+    scenarios: parsed.scenarios,
     defaultBaseUrl: parsed.defaultBaseUrl,
   };
 }
@@ -958,7 +1389,7 @@ function walkRelativeFiles(dirPath, rootBase) {
 }
 
 export function writeCollections({ repoRoot = REPO_ROOT } = {}) {
-  const { files, operations } = buildCollections({ repoRoot });
+  const { files, operations, scenarios } = buildCollections({ repoRoot });
   const expectedSet = new Set(Object.keys(files));
 
   for (const existingRel of walkRelativeFiles(join(repoRoot, "collections"), repoRoot)) {
@@ -977,16 +1408,21 @@ export function writeCollections({ repoRoot = REPO_ROOT } = {}) {
     writeFileSync(absPath, content, "utf8");
   }
 
+  const scenarioRequestCount = scenarios.reduce((sum, s) => sum + s.steps.length, 0);
+
   return {
     fileCount: Object.keys(files).length,
     operationCount: operations.length,
+    scenarioCount: scenarios.length,
+    scenarioRequestCount,
     files: Object.keys(files).sort(),
   };
 }
 
 export function verifyCollections({ repoRoot = REPO_ROOT } = {}) {
   const errors = [];
-  const { files, operations } = buildCollections({ repoRoot });
+  const { files, operations, scenarios } = buildCollections({ repoRoot });
+  const expectedScenarioRequestCount = scenarios.reduce((sum, s) => sum + s.steps.length, 0);
 
   const restOpsCount = operations.filter((op) => op.operationId !== "getOpenApiSpec").length;
   if (restOpsCount !== 19) {
@@ -994,6 +1430,11 @@ export function verifyCollections({ repoRoot = REPO_ROOT } = {}) {
   }
   if (operations.length !== 20) {
     errors.push(`Expected 20 total operations (19 REST v1 + GET /openapi.json), got ${operations.length}`);
+  }
+  if (scenarios.length !== 4 || expectedScenarioRequestCount !== 16) {
+    errors.push(
+      `Expected 4 scenario packs with 16 total requests, got ${scenarios.length} packs / ${expectedScenarioRequestCount} requests`
+    );
   }
 
   const expectedPaths = Object.keys(files).sort();
@@ -1015,6 +1456,9 @@ export function verifyCollections({ repoRoot = REPO_ROOT } = {}) {
     }
     if (SECRET_KEY_RE.test(actual)) {
       errors.push(`Secret hygiene violation in ${relPath}: looks like a real dos_sk_ API key`);
+    }
+    if (RETIRED_HOST_RE.test(actual)) {
+      errors.push(`Retired hostname violation in ${relPath}: found law.dos.ai`);
     }
     if (actual.includes("tenant_org_id")) {
       errors.push(`Security violation in ${relPath}: unexpected tenant_org_id reference`);
@@ -1044,16 +1488,43 @@ export function verifyCollections({ repoRoot = REPO_ROOT } = {}) {
   if (postmanVars.base_url !== "https://api.dos.ai/v1/law" || postmanVars.api_key !== "") {
     errors.push(`${POSTMAN_REL_PATH} must define base_url="https://api.dos.ai/v1/law" and empty api_key placeholder`);
   }
-  const postmanRequests = (postman.item ?? []).flatMap((folder) => folder.item ?? []);
-  if ((postman.item ?? []).length !== DOMAIN_GROUPS.length) {
-    errors.push(`${POSTMAN_REL_PATH} expected ${DOMAIN_GROUPS.length} folders, found ${postman.item?.length}`);
+  const postmanTopFolders = postman.item ?? [];
+  const expectedTopFolderCount = DOMAIN_GROUPS.length + 1;
+  if (postmanTopFolders.length !== expectedTopFolderCount) {
+    errors.push(
+      `${POSTMAN_REL_PATH} expected ${expectedTopFolderCount} top-level folders (5 domain + Scenarios), found ${postmanTopFolders.length}`
+    );
   }
-  if (postmanRequests.length !== 20) {
-    errors.push(`${POSTMAN_REL_PATH} expected 20 requests, found ${postmanRequests.length}`);
+  const postmanDomainFolders = postmanTopFolders.filter((f) =>
+    DOMAIN_GROUPS.some((g) => g.name === f.name)
+  );
+  if (postmanDomainFolders.length !== DOMAIN_GROUPS.length) {
+    errors.push(`${POSTMAN_REL_PATH} missing one or more OpenAPI domain folders`);
   }
-  const postmanDiscovery = postmanRequests.find((r) => r.request?.url?.raw === "{{base_url}}/openapi.json");
+  const postmanDomainRequests = postmanDomainFolders.flatMap((folder) => folder.item ?? []);
+  if (postmanDomainRequests.length !== 20) {
+    errors.push(
+      `${POSTMAN_REL_PATH} expected 20 OpenAPI endpoint requests across domain folders, found ${postmanDomainRequests.length}`
+    );
+  }
+  const postmanDiscovery = postmanDomainRequests.find(
+    (r) => r.request?.url?.raw === "{{base_url}}/openapi.json"
+  );
   if (postmanDiscovery?.request?.auth?.type !== "noauth") {
     errors.push(`${POSTMAN_REL_PATH} GET /openapi.json must set auth.type="noauth"`);
+  }
+  const postmanScenariosFolder = postmanTopFolders.find((f) => f.name === SCENARIOS_GROUP.name);
+  const postmanScenarioPacks = postmanScenariosFolder?.item ?? [];
+  if (postmanScenarioPacks.length !== scenarios.length) {
+    errors.push(
+      `${POSTMAN_REL_PATH} expected ${scenarios.length} scenario folders under ${SCENARIOS_GROUP.name}, found ${postmanScenarioPacks.length}`
+    );
+  }
+  const postmanScenarioRequests = postmanScenarioPacks.flatMap((folder) => folder.item ?? []);
+  if (postmanScenarioRequests.length !== expectedScenarioRequestCount) {
+    errors.push(
+      `${POSTMAN_REL_PATH} expected ${expectedScenarioRequestCount} scenario requests, found ${postmanScenarioRequests.length}`
+    );
   }
 
   // Structural checks on Insomnia v4
@@ -1069,15 +1540,49 @@ export function verifyCollections({ repoRoot = REPO_ROOT } = {}) {
   ) {
     errors.push(`${INSOMNIA_REL_PATH} Base Environment must define base_url="https://api.dos.ai/v1/law" and empty api_key`);
   }
+  const insomniaWorkspace = (insomnia.resources ?? []).find((r) => r._type === "workspace");
   const insomniaGroups = (insomnia.resources ?? []).filter((r) => r._type === "request_group");
-  if (insomniaGroups.length !== DOMAIN_GROUPS.length) {
-    errors.push(`${INSOMNIA_REL_PATH} expected ${DOMAIN_GROUPS.length} request_group resources, found ${insomniaGroups.length}`);
+  const expectedInsomniaGroupCount = DOMAIN_GROUPS.length + 1 + scenarios.length;
+  if (insomniaGroups.length !== expectedInsomniaGroupCount) {
+    errors.push(
+      `${INSOMNIA_REL_PATH} expected ${expectedInsomniaGroupCount} request_group resources, found ${insomniaGroups.length}`
+    );
+  }
+  const insomniaDomainGroupIds = new Set(
+    insomniaGroups
+      .filter((g) => g.parentId === insomniaWorkspace?._id && g.name !== SCENARIOS_GROUP.name)
+      .map((g) => g._id)
+  );
+  const insomniaScenariosRoot = insomniaGroups.find(
+    (g) => g.parentId === insomniaWorkspace?._id && g.name === SCENARIOS_GROUP.name
+  );
+  const insomniaScenarioGroupIds = new Set(
+    insomniaGroups
+      .filter((g) => insomniaScenariosRoot && g.parentId === insomniaScenariosRoot._id)
+      .map((g) => g._id)
+  );
+  if (insomniaDomainGroupIds.size !== DOMAIN_GROUPS.length) {
+    errors.push(`${INSOMNIA_REL_PATH} expected ${DOMAIN_GROUPS.length} domain request_groups`);
+  }
+  if (insomniaScenarioGroupIds.size !== scenarios.length) {
+    errors.push(`${INSOMNIA_REL_PATH} expected ${scenarios.length} scenario request_groups`);
   }
   const insomniaReqs = (insomnia.resources ?? []).filter((r) => r._type === "request");
-  if (insomniaReqs.length !== 20) {
-    errors.push(`${INSOMNIA_REL_PATH} expected 20 request resources, found ${insomniaReqs.length}`);
+  const insomniaDomainReqs = insomniaReqs.filter((r) => insomniaDomainGroupIds.has(r.parentId));
+  const insomniaScenarioReqs = insomniaReqs.filter((r) => insomniaScenarioGroupIds.has(r.parentId));
+  if (insomniaDomainReqs.length !== 20) {
+    errors.push(
+      `${INSOMNIA_REL_PATH} expected 20 OpenAPI request resources, found ${insomniaDomainReqs.length}`
+    );
   }
-  const insomniaDiscovery = insomniaReqs.find((r) => r.url === "{{ _.base_url }}/openapi.json");
+  if (insomniaScenarioReqs.length !== expectedScenarioRequestCount) {
+    errors.push(
+      `${INSOMNIA_REL_PATH} expected ${expectedScenarioRequestCount} scenario request resources, found ${insomniaScenarioReqs.length}`
+    );
+  }
+  const insomniaDiscovery = insomniaDomainReqs.find(
+    (r) => r.url === "{{ _.base_url }}/openapi.json"
+  );
   if (!insomniaDiscovery || Object.keys(insomniaDiscovery.authentication ?? {}).length !== 0) {
     errors.push(`${INSOMNIA_REL_PATH} GET /openapi.json must not require authentication`);
   }
@@ -1111,12 +1616,30 @@ export function verifyCollections({ repoRoot = REPO_ROOT } = {}) {
       errors.push(`${bruPath} must use bearer auth with {{api_key}}`);
     }
   }
+  if (!files[`${BRUNO_ROOT_REL}/${SCENARIOS_GROUP.key}/folder.bru`]) {
+    errors.push(`${BRUNO_ROOT_REL}/${SCENARIOS_GROUP.key}/folder.bru missing`);
+  }
+  for (const scenario of scenarios) {
+    const scenarioDir = `${BRUNO_ROOT_REL}/${SCENARIOS_GROUP.key}/${scenario.dirSlug}`;
+    if (!files[`${scenarioDir}/folder.bru`]) {
+      errors.push(`${scenarioDir}/folder.bru missing`);
+    }
+    for (const step of scenario.steps) {
+      const bruPath = `${scenarioDir}/${step.slug}.bru`;
+      const bruText = files[bruPath] ?? "";
+      if (!bruText.includes("auth: bearer") || !bruText.includes("token: {{api_key}}")) {
+        errors.push(`${bruPath} must use bearer auth with {{api_key}}`);
+      }
+    }
+  }
 
   return {
     ok: errors.length === 0,
     errors,
     fileCount: expectedPaths.length,
     operationCount: operations.length,
+    scenarioCount: scenarios.length,
+    scenarioRequestCount: expectedScenarioRequestCount,
   };
 }
 
@@ -1151,7 +1674,7 @@ function main() {
       process.exit(1);
     }
     console.log(
-      `API collections parity check PASSED (${result.operationCount} operations across ${result.fileCount} generated files synced with docs/openapi-v1.yaml).`
+      `API collections parity check PASSED (${result.operationCount} operations + ${result.scenarioRequestCount} scenario requests across ${result.scenarioCount} scenario packs in ${result.fileCount} generated files synced with docs/openapi-v1.yaml).`
     );
     return;
   }
@@ -1166,7 +1689,7 @@ function main() {
     process.exit(1);
   }
   console.log(
-    `Generated ${writeRes.fileCount} API collection files (${writeRes.operationCount} operations) into collections/.`
+    `Generated ${writeRes.fileCount} API collection files (${writeRes.operationCount} operations + ${writeRes.scenarioRequestCount} scenario requests across ${writeRes.scenarioCount} scenario packs) into collections/.`
   );
 }
 

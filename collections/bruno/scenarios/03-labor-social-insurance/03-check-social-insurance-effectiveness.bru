@@ -1,0 +1,36 @@
+meta {
+  name: 03. Check Effectiveness (41/2024/QH15 Art. 2)
+  type: http
+  seq: 3
+}
+
+post {
+  url: {{base_url}}/effectiveness
+  body: json
+  auth: bearer
+}
+
+headers {
+  Content-Type: application/json
+  Accept: application/json
+}
+
+auth:bearer {
+  token: {{api_key}}
+}
+
+body:json {
+  {
+    "doc_uri_or_node_uri": "vn/luat/2024/41-2024-qh15/art-2",
+    "as_of_date": "2026-01-01"
+  }
+}
+
+docs {
+  Step 3/4 (Lao động & BHXH): Verify point-in-time effectiveness of Law on Social Insurance 41/2024/QH15 Điều 2 on 2026-01-01.
+
+  Deterministic point-in-time legal effectiveness check
+
+  Operation ID: checkEffectiveness
+  Access: Free & Paid tiers
+}

@@ -1,0 +1,28 @@
+meta {
+  name: 03. List Watch Subscriptions
+  type: http
+  seq: 3
+}
+
+get {
+  url: {{base_url}}/watch/subscriptions
+  body: none
+  auth: bearer
+}
+
+headers {
+  Accept: application/json
+}
+
+auth:bearer {
+  token: {{api_key}}
+}
+
+docs {
+  Step 3/4 (Theo dõi biến động pháp luật): List active tenant webhook subscriptions and confirm webhook_url_host without exposing signing secrets.
+
+  List active Legal Watch webhook subscriptions for the authenticated tenant
+
+  Operation ID: listWatchSubscriptions
+  Access: Paid tier
+}

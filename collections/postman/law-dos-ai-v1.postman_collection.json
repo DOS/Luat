@@ -835,6 +835,637 @@
           "response": []
         }
       ]
+    },
+    {
+      "name": "Scenarios",
+      "description": "Curated end-to-end Vietnamese legal workflow scenario packs (VAT transitions, e-invoice compliance, labor & social insurance HR checks, and Legal Watch monitoring).",
+      "item": [
+        {
+          "name": "Scenario 1 — VAT & Tax Rate Transitions 2025 → 2026 (Thuế GTGT)",
+          "description": "End-to-end Thuế GTGT workflow across 2025–2026 transitions: search rules, reconstruct consolidated Law 48/2024/QH15 as of 2026-01-01, diff Article 9 across dates, and verify the statutory VAT rate citation.",
+          "item": [
+            {
+              "name": "01. Search VAT Transitions (2025 -> 2026)",
+              "request": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json",
+                    "type": "text"
+                  },
+                  {
+                    "key": "Accept",
+                    "value": "application/json",
+                    "type": "text"
+                  }
+                ],
+                "url": {
+                  "raw": "{{base_url}}/search",
+                  "host": [
+                    "{{base_url}}"
+                  ],
+                  "path": [
+                    "search"
+                  ]
+                },
+                "description": "Step 1/4 (Thuế GTGT): Search Vietnamese VAT provisions and 2025–2026 tax rate transition rules as of 2026-01-01.\n\nHybrid bitemporal Vietnamese legal search\n\nHybrid search (exact + FTS + vector + graph rerank) filtered by point-in-time validity (as_of_date), domains, min_tier, document type (doc_type), effectiveness status (status), issuing authority (issuer), promulgation year (year), target field scope (search_in), jurisdiction scope (scope), and province (cannot combine scope=central with province).\n\nOperation ID: searchLaws\nAccess: Free & Paid tiers",
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"query\": \"thuế suất thuế giá trị gia tăng 8% 10% chuyển tiếp 2025 2026\",\n  \"domains\": [\n    \"tax\"\n  ],\n  \"as_of_date\": \"2026-01-01\",\n  \"min_tier\": \"silver\",\n  \"search_in\": \"all\",\n  \"scope\": \"central\",\n  \"limit\": 5\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                }
+              },
+              "response": []
+            },
+            {
+              "name": "02. Get VAT Law As Of (2026-01-01)",
+              "request": {
+                "method": "GET",
+                "header": [
+                  {
+                    "key": "Accept",
+                    "value": "application/json",
+                    "type": "text"
+                  }
+                ],
+                "url": {
+                  "raw": "{{base_url}}/as-of?doc_uri=vn/luat/2024/48-2024-qh15&as_of_date=2026-01-01&locale=vi",
+                  "host": [
+                    "{{base_url}}"
+                  ],
+                  "path": [
+                    "as-of"
+                  ],
+                  "query": [
+                    {
+                      "key": "doc_uri",
+                      "value": "vn/luat/2024/48-2024-qh15",
+                      "disabled": false,
+                      "description": "Canonical document URI (e.g., vn/nd/2020/123-nd-cp)"
+                    },
+                    {
+                      "key": "as_of_date",
+                      "value": "2026-01-01",
+                      "disabled": false,
+                      "description": "Query parameter: as_of_date"
+                    },
+                    {
+                      "key": "locale",
+                      "value": "vi",
+                      "disabled": false,
+                      "description": "Optional localization preference for rendered metadata and disclaimers (vi or en)."
+                    }
+                  ]
+                },
+                "description": "Step 2/4 (Thuế GTGT): Reconstruct point-in-time consolidated view of Law on VAT 48/2024/QH15 (vn/luat/2024/48-2024-qh15) as of 2026-01-01.\n\nReconstruct point-in-time consolidated document view\n\nOperation ID: getLawAsOf\nAccess: Free & Paid tiers"
+              },
+              "response": []
+            },
+            {
+              "name": "03. Compare VAT Versions (2025 vs 2026)",
+              "request": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json",
+                    "type": "text"
+                  },
+                  {
+                    "key": "Accept",
+                    "value": "application/json",
+                    "type": "text"
+                  }
+                ],
+                "url": {
+                  "raw": "{{base_url}}/compare",
+                  "host": [
+                    "{{base_url}}"
+                  ],
+                  "path": [
+                    "compare"
+                  ]
+                },
+                "description": "Step 3/4 (Thuế GTGT): Compare clause-level text of Article 9 (Tax Rates) between 2025-01-01 and 2026-01-01.\n\nStructured clause-level diff between two legal dates\n\nOperation ID: compareVersions\nAccess: Free & Paid tiers",
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"node_uri\": \"vn/luat/2024/48-2024-qh15/art-9\",\n  \"date_a\": \"2025-01-01\",\n  \"date_b\": \"2026-01-01\"\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                }
+              },
+              "response": []
+            },
+            {
+              "name": "04. Verify VAT Citation",
+              "request": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json",
+                    "type": "text"
+                  },
+                  {
+                    "key": "Accept",
+                    "value": "application/json",
+                    "type": "text"
+                  }
+                ],
+                "url": {
+                  "raw": "{{base_url}}/citations/verify",
+                  "host": [
+                    "{{base_url}}"
+                  ],
+                  "path": [
+                    "citations",
+                    "verify"
+                  ]
+                },
+                "description": "Step 4/4 (Thuế GTGT): Anti-hallucination verification for the 10% standard VAT rate claim under 48/2024/QH15 Điều 9 on 2026-01-01.\n\nAnti-hallucination citation verification\n\nOperation ID: verifyCitation\nAccess: Free & Paid tiers",
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"claim_text\": \"Mức thuế suất thuế giá trị gia tăng 10% áp dụng đối với hàng hóa, dịch vụ không thuộc đối tượng không chịu thuế hoặc thuế suất 0%, 5% theo Luật Thuế giá trị gia tăng 2024.\",\n  \"cited_doc_number\": \"48/2024/QH15\",\n  \"cited_article\": \"Điều 9\",\n  \"as_of_date\": \"2026-01-01\"\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                }
+              },
+              "response": []
+            }
+          ]
+        },
+        {
+          "name": "Scenario 2 — E-Invoice & Accounting Compliance (Hóa đơn điện tử)",
+          "description": "End-to-end Hóa đơn điện tử compliance workflow: fetch Decree 123/2020/NĐ-CP Art. 10 Cl. 2, check effectiveness at 2026-07-01, traverse amending/guiding instruments, and evaluate SME statutory obligations.",
+          "item": [
+            {
+              "name": "01. Get Article (123/2020/ND-CP Art. 10 Cl. 2)",
+              "request": {
+                "method": "GET",
+                "header": [
+                  {
+                    "key": "Accept",
+                    "value": "application/json",
+                    "type": "text"
+                  }
+                ],
+                "url": {
+                  "raw": "{{base_url}}/article?node_uri=vn/nd/2020/123-nd-cp/art-10/cl-2&as_of_date=2026-07-01",
+                  "host": [
+                    "{{base_url}}"
+                  ],
+                  "path": [
+                    "article"
+                  ],
+                  "query": [
+                    {
+                      "key": "node_uri",
+                      "value": "vn/nd/2020/123-nd-cp/art-10/cl-2",
+                      "disabled": false,
+                      "description": "Canonical node URI (e.g., vn/nd/2020/123-nd-cp/art-10/cl-2)"
+                    },
+                    {
+                      "key": "as_of_date",
+                      "value": "2026-07-01",
+                      "disabled": false,
+                      "description": "Query parameter: as_of_date"
+                    }
+                  ]
+                },
+                "description": "Step 1/4 (Hóa đơn điện tử): Fetch exact clause vn/nd/2020/123-nd-cp/art-10/cl-2 and breadcrumbs as of 2026-07-01.\n\nFetch exact clause/article by Canonical URI\n\nOperation ID: getArticle\nAccess: Free & Paid tiers"
+              },
+              "response": []
+            },
+            {
+              "name": "02. Check Effectiveness (2026-07-01)",
+              "request": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json",
+                    "type": "text"
+                  },
+                  {
+                    "key": "Accept",
+                    "value": "application/json",
+                    "type": "text"
+                  }
+                ],
+                "url": {
+                  "raw": "{{base_url}}/effectiveness",
+                  "host": [
+                    "{{base_url}}"
+                  ],
+                  "path": [
+                    "effectiveness"
+                  ]
+                },
+                "description": "Step 2/4 (Hóa đơn điện tử): Deterministically check whether vn/nd/2020/123-nd-cp/art-10/cl-2 is effective or amended on 2026-07-01.\n\nDeterministic point-in-time legal effectiveness check\n\nOperation ID: checkEffectiveness\nAccess: Free & Paid tiers",
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"doc_uri_or_node_uri\": \"vn/nd/2020/123-nd-cp/art-10/cl-2\",\n  \"as_of_date\": \"2026-07-01\"\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                }
+              },
+              "response": []
+            },
+            {
+              "name": "03. Get Related Laws (123/2020/ND-CP)",
+              "request": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json",
+                    "type": "text"
+                  },
+                  {
+                    "key": "Accept",
+                    "value": "application/json",
+                    "type": "text"
+                  }
+                ],
+                "url": {
+                  "raw": "{{base_url}}/related",
+                  "host": [
+                    "{{base_url}}"
+                  ],
+                  "path": [
+                    "related"
+                  ]
+                },
+                "description": "Step 3/4 (Hóa đơn điện tử): Traverse temporal knowledge graph edges (amends, guides, implements) from Decree 123/2020/NĐ-CP.\n\nRecursive PostgreSQL temporal knowledge graph traversal\n\nOperation ID: getRelatedLaws\nAccess: Free & Paid tiers",
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"doc_uri\": \"vn/nd/2020/123-nd-cp\",\n  \"relation_types\": [\n    \"amends\",\n    \"guides\",\n    \"implements\"\n  ],\n  \"depth\": 2\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                }
+              },
+              "response": []
+            },
+            {
+              "name": "04. Check Obligations (SME Period 2026-07)",
+              "request": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json",
+                    "type": "text"
+                  },
+                  {
+                    "key": "Accept",
+                    "value": "application/json",
+                    "type": "text"
+                  }
+                ],
+                "url": {
+                  "raw": "{{base_url}}/compliance/obligations",
+                  "host": [
+                    "{{base_url}}"
+                  ],
+                  "path": [
+                    "compliance",
+                    "obligations"
+                  ]
+                },
+                "description": "Step 4/4 (Hóa đơn điện tử): Query human-approved compliance obligations for a retail SME in period 2026-07 (Paid tier).\n\nQuery human-approved statutory compliance rules\n\nOperation ID: checkObligations\nAccess: Paid tier",
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"entity_profile\": {\n    \"entity_type\": \"sme\",\n    \"industry_code\": \"4711\",\n    \"annual_revenue_vnd\": 15000000000,\n    \"tax_method\": \"deduction\"\n  },\n  \"period_ym\": \"2026-07\"\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                }
+              },
+              "response": []
+            }
+          ]
+        },
+        {
+          "name": "Scenario 3 — Labor & Social Insurance HR Check (Lao động & BHXH)",
+          "description": "End-to-end Lao động & BHXH HR compliance check: search mandatory social insurance rules, inspect Legal Wiki synthesis, check Law on Social Insurance 41/2024/QH15 effectiveness, and verify the statutory citation.",
+          "item": [
+            {
+              "name": "01. Search Labor & Social Insurance",
+              "request": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json",
+                    "type": "text"
+                  },
+                  {
+                    "key": "Accept",
+                    "value": "application/json",
+                    "type": "text"
+                  }
+                ],
+                "url": {
+                  "raw": "{{base_url}}/search",
+                  "host": [
+                    "{{base_url}}"
+                  ],
+                  "path": [
+                    "search"
+                  ]
+                },
+                "description": "Step 1/4 (Lao động & BHXH): Search mandatory social insurance eligibility for labor contracts >= 1 month as of 2026-01-01.\n\nHybrid bitemporal Vietnamese legal search\n\nHybrid search (exact + FTS + vector + graph rerank) filtered by point-in-time validity (as_of_date), domains, min_tier, document type (doc_type), effectiveness status (status), issuing authority (issuer), promulgation year (year), target field scope (search_in), jurisdiction scope (scope), and province (cannot combine scope=central with province).\n\nOperation ID: searchLaws\nAccess: Free & Paid tiers",
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"query\": \"đối tượng tham gia bảo hiểm xã hội bắt buộc hợp đồng lao động từ 1 tháng\",\n  \"domains\": [\n    \"labor\",\n    \"social_insurance\"\n  ],\n  \"as_of_date\": \"2026-01-01\",\n  \"min_tier\": \"silver\",\n  \"search_in\": \"all\",\n  \"scope\": \"central\",\n  \"limit\": 5\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                }
+              },
+              "response": []
+            },
+            {
+              "name": "02. Get Wiki Topic (Social Insurance)",
+              "request": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json",
+                    "type": "text"
+                  },
+                  {
+                    "key": "Accept",
+                    "value": "application/json",
+                    "type": "text"
+                  }
+                ],
+                "url": {
+                  "raw": "{{base_url}}/wiki/topics",
+                  "host": [
+                    "{{base_url}}"
+                  ],
+                  "path": [
+                    "wiki",
+                    "topics"
+                  ]
+                },
+                "description": "Step 2/4 (Lao động & BHXH): Fetch Legal Wiki synthesis on mandatory social insurance (discovery-only; verify primary articles next).\n\nFetch derived Legal Wiki synthesis by slug or search query\n\nOperation ID: getWikiTopic\nAccess: Free & Paid tiers",
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"slug_or_query\": \"bao-hiem-xa-hoi-bat-buoc\",\n  \"include_stale\": false\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                }
+              },
+              "response": []
+            },
+            {
+              "name": "03. Check Effectiveness (41/2024/QH15 Art. 2)",
+              "request": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json",
+                    "type": "text"
+                  },
+                  {
+                    "key": "Accept",
+                    "value": "application/json",
+                    "type": "text"
+                  }
+                ],
+                "url": {
+                  "raw": "{{base_url}}/effectiveness",
+                  "host": [
+                    "{{base_url}}"
+                  ],
+                  "path": [
+                    "effectiveness"
+                  ]
+                },
+                "description": "Step 3/4 (Lao động & BHXH): Verify point-in-time effectiveness of Law on Social Insurance 41/2024/QH15 Điều 2 on 2026-01-01.\n\nDeterministic point-in-time legal effectiveness check\n\nOperation ID: checkEffectiveness\nAccess: Free & Paid tiers",
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"doc_uri_or_node_uri\": \"vn/luat/2024/41-2024-qh15/art-2\",\n  \"as_of_date\": \"2026-01-01\"\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                }
+              },
+              "response": []
+            },
+            {
+              "name": "04. Verify Social Insurance Citation",
+              "request": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json",
+                    "type": "text"
+                  },
+                  {
+                    "key": "Accept",
+                    "value": "application/json",
+                    "type": "text"
+                  }
+                ],
+                "url": {
+                  "raw": "{{base_url}}/citations/verify",
+                  "host": [
+                    "{{base_url}}"
+                  ],
+                  "path": [
+                    "citations",
+                    "verify"
+                  ]
+                },
+                "description": "Step 4/4 (Lao động & BHXH): Verify HR citation on >= 1-month definite-term contracts under 41/2024/QH15 Điều 2.\n\nAnti-hallucination citation verification\n\nOperation ID: verifyCitation\nAccess: Free & Paid tiers",
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"claim_text\": \"Người lao động làm việc theo hợp đồng lao động xác định thời hạn có thời hạn từ đủ 01 tháng trở lên thuộc đối tượng tham gia bảo hiểm xã hội bắt buộc.\",\n  \"cited_doc_number\": \"41/2024/QH15\",\n  \"cited_article\": \"Điều 2\",\n  \"as_of_date\": \"2026-01-01\"\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                }
+              },
+              "response": []
+            }
+          ]
+        },
+        {
+          "name": "Scenario 4 — Legal Watch & Change Monitoring (Theo dõi biến động pháp luật)",
+          "description": "End-to-end Legal Watch lifecycle: inspect high-impact recent regulatory changes, subscribe an HTTPS webhook (server-bound tenant isolation), list active subscriptions, and delete by UUID.",
+          "item": [
+            {
+              "name": "01. Get Recent Legal Changes",
+              "request": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json",
+                    "type": "text"
+                  },
+                  {
+                    "key": "Accept",
+                    "value": "application/json",
+                    "type": "text"
+                  }
+                ],
+                "url": {
+                  "raw": "{{base_url}}/recent-changes",
+                  "host": [
+                    "{{base_url}}"
+                  ],
+                  "path": [
+                    "recent-changes"
+                  ]
+                },
+                "description": "Step 1/4 (Theo dõi biến động pháp luật): Poll high-impact regulatory changes in tax, e-invoices, and labor since 2026-01-01.\n\nList newly published, amended, repealed, or upcoming legal provisions\n\nOperation ID: getRecentChanges\nAccess: Free & Paid tiers",
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"since_date\": \"2026-01-01\",\n  \"domains\": [\n    \"tax\",\n    \"e-invoices\",\n    \"labor\"\n  ],\n  \"impact_level\": \"high\"\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                }
+              },
+              "response": []
+            },
+            {
+              "name": "02. Subscribe Legal Watch Webhook",
+              "request": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json",
+                    "type": "text"
+                  },
+                  {
+                    "key": "Accept",
+                    "value": "application/json",
+                    "type": "text"
+                  }
+                ],
+                "url": {
+                  "raw": "{{base_url}}/watch/subscriptions",
+                  "host": [
+                    "{{base_url}}"
+                  ],
+                  "path": [
+                    "watch",
+                    "subscriptions"
+                  ]
+                },
+                "description": "Step 2/4 (Theo dõi biến động pháp luật): Register an HTTPS webhook subscription using placeholder https://example.com/webhooks/dos-law (Paid tier, non-viewer role; tenant ID is bound server-side).\n\nCreate a Legal Watch HMAC-signed webhook subscription\n\nRegisters a Legal Watch subscription for the server-verified authenticated tenant. tenant organization ID is bound exclusively server-side from the verified gateway claim and is never caller-supplied. webhook_url enforces HTTPS-only delivery and SSRF egress blocking.\n\nOperation ID: subscribeChanges\nAccess: Paid tier (non-viewer organization role required)\nSecurity: tenant organization ID is strictly server-bound from the verified API key / DOS.Me claim and must never be sent in the request body.",
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"domains\": [\n    \"tax\",\n    \"e-invoices\",\n    \"labor\"\n  ],\n  \"doc_uris\": [\n    \"vn/nd/2020/123-nd-cp\",\n    \"vn/luat/2024/48-2024-qh15\"\n  ],\n  \"webhook_url\": \"https://example.com/webhooks/dos-law\"\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                }
+              },
+              "response": []
+            },
+            {
+              "name": "03. List Watch Subscriptions",
+              "request": {
+                "method": "GET",
+                "header": [
+                  {
+                    "key": "Accept",
+                    "value": "application/json",
+                    "type": "text"
+                  }
+                ],
+                "url": {
+                  "raw": "{{base_url}}/watch/subscriptions",
+                  "host": [
+                    "{{base_url}}"
+                  ],
+                  "path": [
+                    "watch",
+                    "subscriptions"
+                  ]
+                },
+                "description": "Step 3/4 (Theo dõi biến động pháp luật): List active tenant webhook subscriptions and confirm webhook_url_host without exposing signing secrets.\n\nList active Legal Watch webhook subscriptions for the authenticated tenant\n\nOperation ID: listWatchSubscriptions\nAccess: Paid tier"
+              },
+              "response": []
+            },
+            {
+              "name": "04. Delete Watch Subscription",
+              "request": {
+                "method": "DELETE",
+                "header": [
+                  {
+                    "key": "Accept",
+                    "value": "application/json",
+                    "type": "text"
+                  }
+                ],
+                "url": {
+                  "raw": "{{base_url}}/watch/subscriptions/:id",
+                  "host": [
+                    "{{base_url}}"
+                  ],
+                  "path": [
+                    "watch",
+                    "subscriptions",
+                    ":id"
+                  ],
+                  "variable": [
+                    {
+                      "key": "id",
+                      "value": "01950000-0000-7000-8000-000000000001",
+                      "description": "Path parameter: id"
+                    }
+                  ]
+                },
+                "description": "Step 4/4 (Theo dõi biến động pháp luật): Clean up subscription by replacing :id with the subscription_id UUID returned in Step 2 or Step 3.\n\nDelete a Legal Watch webhook subscription by UUID\n\nOperation ID: deleteWatchSubscription\nAccess: Paid tier (non-viewer organization role required)"
+              },
+              "response": []
+            }
+          ]
+        }
+      ]
     }
   ]
 }
