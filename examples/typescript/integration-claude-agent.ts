@@ -694,10 +694,67 @@ const CANONICAL_URI_IN_TEXT_RE =
   /(?<![\p{L}\p{N}_])vn\/[a-z]+\/\d{4}\/[a-z0-9-]+(?:\/[a-z0-9-]+)*(?![\p{L}\p{N}_])/giu;
 const ARTICLE_IN_TEXT_RE = /(?<![\p{L}\p{N}_])Điều\s+(\d+[a-z]?)(?![\p{L}\p{N}_])/giu;
 
+const DOC_MODIFIER_WORDS = new Set([
+  "của",
+  "thuộc",
+  "tại",
+  "và",
+  "với",
+  "số",
+  "điều",
+  "khoản",
+  "điểm",
+  "mục",
+  "nghị",
+  "định",
+  "bộ",
+  "luật",
+  "thông",
+  "tư",
+  "liên",
+  "tịch",
+  "quyết",
+  "pháp",
+  "lệnh",
+  "chỉ",
+  "thị",
+  "hiến",
+  "văn",
+  "bản",
+  "hợp",
+  "nhất",
+]);
+
+function isImmediateFollowingDocGap(gapAfterArticle: string): boolean {
+  if (gapAfterArticle.length > 160 || /[.;\n)]/.test(gapAfterArticle)) {
+    return false;
+  }
+  const tokens = gapAfterArticle
+    .trim()
+    .toLowerCase()
+    .split(/[\s,():]+/)
+    .filter(Boolean);
+  for (let i = 0; i < tokens.length; i++) {
+    const tok = tokens[i];
+    if (tok === "và") {
+      const next = tokens[i + 1];
+      if (!next || !/^(?:điều|khoản|điểm|mục|\d+[a-zđ]?)$/iu.test(next)) {
+        return false;
+      }
+      continue;
+    }
+    if (!DOC_MODIFIER_WORDS.has(tok) && !/^(?:\d+[a-zđ]?|[a-zđ])$/iu.test(tok)) {
+      return false;
+    }
+  }
+  return true;
+}
+
 /**
  * Ensures at least one `verify_citation` call passed the PostToolUse guard before emitting an answer.
  * When `answerText` is provided, every document number, cited article (`Điều N`), and Canonical URI
- * in the answer must match a verified ledger entry. Pass `{ consume: true }` in multi-turn loops.
+ * in the answer must match a verified ledger entry (with per-document article pairing when document
+ * numbers appear alongside articles). Pass `{ consume: true }` in multi-turn loops.
  */
 export function assertTurnHasVerifiedCitations(
   ledger: VerifiedCitationRecord[],
@@ -718,38 +775,80 @@ export function assertTurnHasVerifiedCitations(
         .filter((uri): uri is string => Boolean(uri))
     );
     const verifiedArticles = new Set<string>();
+    const verifiedDocArticles = new Map<string, Set<string>>();
     for (const item of ledger) {
+      const normDoc = normalizeDocNumber(item.citedDocNumber);
+      let docArticleSet = verifiedDocArticles.get(normDoc);
+      if (!docArticleSet) {
+        docArticleSet = new Set<string>();
+        verifiedDocArticles.set(normDoc, docArticleSet);
+      }
       const citedMatch = item.citedArticle
         ? /(\d+[a-z]?)/i.exec(item.citedArticle)
         : null;
       if (citedMatch?.[1]) {
-        verifiedArticles.add(citedMatch[1].toLowerCase());
+        const artId = citedMatch[1].toLowerCase();
+        verifiedArticles.add(artId);
+        docArticleSet.add(artId);
       }
       const uriMatch = item.resolvedNodeUri
         ? /\/art-(\d+[a-z]?)(?:\/|$)/i.exec(item.resolvedNodeUri)
         : null;
       if (uriMatch?.[1]) {
-        verifiedArticles.add(uriMatch[1].toLowerCase());
+        const artId = uriMatch[1].toLowerCase();
+        verifiedArticles.add(artId);
+        docArticleSet.add(artId);
       }
     }
 
-    const docMatches = options.answerText.match(DOC_NUMBER_IN_TEXT_RE) ?? [];
-    for (const rawDoc of docMatches) {
-      if (!verifiedDocs.has(normalizeDocNumber(rawDoc))) {
+    const docOccurrences: Array<{ doc: string; start: number; end: number }> = [];
+    for (const docMatch of options.answerText.matchAll(DOC_NUMBER_IN_TEXT_RE)) {
+      const rawDoc = docMatch[0];
+      const normDoc = normalizeDocNumber(rawDoc);
+      if (!verifiedDocs.has(normDoc)) {
         throw new CitationGuardError(
           `Fail-closed citation guard: answer cites unverified document "${rawDoc}".`,
           { code: "UNVERIFIED_CITATION", verdict: null, citedDocNumber: rawDoc }
         );
       }
+      const start = docMatch.index ?? 0;
+      docOccurrences.push({ doc: normDoc, start, end: start + rawDoc.length });
     }
 
     for (const articleMatch of options.answerText.matchAll(ARTICLE_IN_TEXT_RE)) {
       const artId = articleMatch[1]?.toLowerCase();
-      if (artId && !verifiedArticles.has(artId)) {
+      if (!artId) continue;
+      if (!verifiedArticles.has(artId)) {
         throw new CitationGuardError(
           `Fail-closed citation guard: answer cites unverified article "Điều ${articleMatch[1]}".`,
           { code: "UNVERIFIED_CITATION", verdict: null }
         );
+      }
+      if (docOccurrences.length > 0) {
+        const artStart = articleMatch.index ?? 0;
+        const artEnd = artStart + articleMatch[0].length;
+        const nextDoc = docOccurrences.find((d) => d.start >= artEnd);
+        const prevDoc = [...docOccurrences].reverse().find((d) => d.end <= artStart);
+        let boundDoc: string | undefined;
+        if (
+          nextDoc &&
+          isImmediateFollowingDocGap(options.answerText.slice(artEnd, nextDoc.start))
+        ) {
+          boundDoc = nextDoc.doc;
+        } else if (prevDoc) {
+          boundDoc = prevDoc.doc;
+        } else if (docOccurrences.length === 1) {
+          boundDoc = docOccurrences[0].doc;
+        }
+        if (boundDoc) {
+          const docArticles = verifiedDocArticles.get(boundDoc);
+          if (!docArticles || !docArticles.has(artId)) {
+            throw new CitationGuardError(
+              `Fail-closed citation guard: answer cites unverified article "Điều ${articleMatch[1]}" for document "${boundDoc}".`,
+              { code: "UNVERIFIED_CITATION", verdict: null, citedDocNumber: boundDoc }
+            );
+          }
+        }
       }
     }
 
@@ -1078,7 +1177,8 @@ export async function runAnthropicMessagesLoopWithHooks(options: {
         if (abstainRequired && toolbox.ledger.length === 0) {
           if (
             /(?<![\p{L}\p{N}_])\d+\/\d{4}\/[A-ZĐ]/iu.test(answer) ||
-            /(?<![\p{L}\p{N}_])vn\/[a-z]+\/\d{4}\//iu.test(answer)
+            /(?<![\p{L}\p{N}_])vn\/[a-z]+\/\d{4}\//iu.test(answer) ||
+            /(?<![\p{L}\p{N}_])Điều\s+\d+[a-z]?(?![\p{L}\p{N}_])/iu.test(answer)
           ) {
             throw new CitationGuardError(
               "Fail-closed citation guard: answer cited legal provisions despite insufficient_evidence abstention.",

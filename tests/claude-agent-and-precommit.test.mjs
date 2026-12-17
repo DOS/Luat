@@ -284,6 +284,39 @@ describe("Claude Agent SDK TypeScript template (examples/typescript/integration-
         /unverified Canonical URI/
       );
       claudeMod.assertTurnHasVerifiedCitations(ledger, {
+        consume: false,
+        answerText: "Theo 123/2020/NĐ-CP (vn/nd/2020/123-nd-cp/art-11).",
+      });
+      // Cross-document article pairing check: Điều 5 verified only for 59/2020/QH14 must not pass under 123/2020/NĐ-CP
+      const pairedLedger = [
+        ...ledger,
+        {
+          citedDocNumber: "59/2020/QH14",
+          citedArticle: "Điều 5",
+          verdict: "supported",
+          citationExists: true,
+          effectiveOnDate: true,
+          resolvedNodeUri: "vn/luat/2020/59-qh14/art-5",
+        },
+      ];
+      assert.throws(
+        () =>
+          claudeMod.assertTurnHasVerifiedCitations(pairedLedger, {
+            answerText: "Theo Điều 5 Nghị định 123/2020/NĐ-CP.",
+          }),
+        /unverified article/
+      );
+      assert.throws(
+        () =>
+          claudeMod.assertTurnHasVerifiedCitations(pairedLedger, {
+            answerText: "Theo 59/2020/QH14 (Điều 11) và 123/2020/NĐ-CP (Điều 5).",
+          }),
+        /unverified article/
+      );
+      claudeMod.assertTurnHasVerifiedCitations(pairedLedger, {
+        answerText: "Theo Điều 11 Nghị định 123/2020/NĐ-CP và 59/2020/QH14 (Điều 5).",
+      });
+      claudeMod.assertTurnHasVerifiedCitations(ledger, {
         consume: true,
         answerText: "Theo 123/2020/NĐ-CP (vn/nd/2020/123-nd-cp/art-11).",
       });
@@ -624,6 +657,40 @@ describe("Claude Agent SDK TypeScript template (examples/typescript/integration-
         fetchImpl: insufficientFetch,
       });
       assert.equal(abstainRes.abstained, true);
+
+      // Bare "Điều N" citation also violates insufficient_evidence abstention
+      abstainRound = 0;
+      const abstainArticleLeakFetch = async (url) => {
+        if (String(url).endsWith("/v1/messages")) {
+          abstainRound += 1;
+          if (abstainRound === 1) {
+            return Response.json({
+              content: [
+                {
+                  type: "tool_use",
+                  id: "tu_abs_art",
+                  name: "search_laws",
+                  input: { query: "unknown topic", as_of_date: "2025-12-31" },
+                },
+              ],
+            });
+          }
+          return Response.json({
+            content: [{ type: "text", text: "Theo Điều 11, mức phạt áp dụng như sau." }],
+          });
+        }
+        return insufficientFetch(url);
+      };
+      await assert.rejects(
+        () =>
+          claudeMod.runAnthropicMessagesLoopWithHooks({
+            dosClient: abstainClient,
+            anthropicApiKey: "sk-ant-mock-abs",
+            prompt: "Unknown query",
+            fetchImpl: abstainArticleLeakFetch,
+          }),
+        (err) => err instanceof claudeMod.CitationGuardError && err.code === "ABSTAIN_VIOLATED"
+      );
 
       // Default failMode:"block" in Messages loop returns is_error tool_result when verify_citation contradicts, and still fails closed at turn end
       let blockRound = 0;
