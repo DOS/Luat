@@ -1,0 +1,1314 @@
+using System.Text.Encodings.Web;
+using System.Text.Json;
+using System.Text.Json.Serialization;
+
+namespace Dos.Law;
+
+internal static class DosLawJson
+{
+    internal static readonly JsonSerializerOptions Options = new()
+    {
+        PropertyNameCaseInsensitive = true,
+        DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull,
+        Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping,
+    };
+}
+
+/// <summary>
+/// Active or historical temporal relationship attached to an <see cref="EvidenceItem"/>.
+/// </summary>
+public sealed class RelatedModification
+{
+    /// <summary>Bidirectional relationship type (see <see cref="Dos.Law.RelationType"/>).</summary>
+    [JsonPropertyName("relation_type")]
+    public string RelationType { get; set; } = string.Empty;
+
+    /// <summary>Related document number.</summary>
+    [JsonPropertyName("target_doc")]
+    public string TargetDoc { get; set; } = string.Empty;
+
+    /// <summary>Optional Canonical URI of the related document or node.</summary>
+    [JsonPropertyName("target_uri")]
+    public string? TargetUri { get; set; }
+
+    /// <summary>Effective date (<c>YYYY-MM-DD</c>) of the modification.</summary>
+    [JsonPropertyName("effective_from")]
+    public string EffectiveFrom { get; set; } = string.Empty;
+}
+
+/// <summary>
+/// Matched character span <c>[Start, End)</c> within an <see cref="EvidenceItem.Excerpt"/>.
+/// </summary>
+public sealed class ExcerptHighlight
+{
+    /// <summary>Inclusive 0-based start character index.</summary>
+    [JsonPropertyName("start")]
+    public int Start { get; set; }
+
+    /// <summary>Exclusive end character index.</summary>
+    [JsonPropertyName("end")]
+    public int End { get; set; }
+}
+
+/// <summary>
+/// Single grounded legal provision citation inside an <see cref="EvidencePack"/>.
+/// </summary>
+public sealed class EvidenceItem
+{
+    /// <summary>Canonical ELI/AKN URI of the cited provision.</summary>
+    [JsonPropertyName("node_uri")]
+    public string NodeUri { get; set; } = string.Empty;
+
+    /// <summary>Immutable provision version UUID.</summary>
+    [JsonPropertyName("version_id")]
+    public string VersionId { get; set; } = string.Empty;
+
+    /// <summary>Official legal document number (e.g., <c>123/2020/ND-CP</c>).</summary>
+    [JsonPropertyName("doc_number")]
+    public string DocNumber { get; set; } = string.Empty;
+
+    /// <summary>Medallion data quality tier (see <see cref="Dos.Law.QualityTier"/>).</summary>
+    [JsonPropertyName("quality_tier")]
+    public string QualityTier { get; set; } = string.Empty;
+
+    /// <summary>Effectiveness status at query date (see <see cref="Dos.Law.EffectivenessStatus"/>).</summary>
+    [JsonPropertyName("effectiveness_at_date")]
+    public string EffectivenessAtDate { get; set; } = string.Empty;
+
+    /// <summary>Two-element half-open validity interval <c>[effective_from, effective_to)</c>.</summary>
+    [JsonPropertyName("valid_range")]
+    public IReadOnlyList<string?> ValidRange { get; set; } = Array.Empty<string?>();
+
+    /// <summary>Verbatim legal text excerpt.</summary>
+    [JsonPropertyName("excerpt")]
+    public string Excerpt { get; set; } = string.Empty;
+
+    /// <summary>Official Vietnamese government source URL.</summary>
+    [JsonPropertyName("official_url")]
+    public string OfficialUrl { get; set; } = string.Empty;
+
+    /// <summary>Related amending/repealing/guiding modifications.</summary>
+    [JsonPropertyName("related_modifications")]
+    public IReadOnlyList<RelatedModification> RelatedModifications { get; set; } = Array.Empty<RelatedModification>();
+
+    /// <summary>Optional display title of the cited document.</summary>
+    [JsonPropertyName("title")]
+    public string? Title { get; set; }
+
+    /// <summary>Optional canonical document type code.</summary>
+    [JsonPropertyName("doc_type")]
+    public string? DocType { get; set; }
+
+    /// <summary>Optional Vietnamese label for <see cref="DocType"/>.</summary>
+    [JsonPropertyName("doc_type_label")]
+    public string? DocTypeLabel { get; set; }
+
+    /// <summary>Optional issuing authority.</summary>
+    [JsonPropertyName("issuer")]
+    public string? Issuer { get; set; }
+
+    /// <summary>Optional promulgation date (<c>YYYY-MM-DD</c>).</summary>
+    [JsonPropertyName("issued_date")]
+    public string? IssuedDate { get; set; }
+
+    /// <summary>Optional initial effective date (<c>YYYY-MM-DD</c>).</summary>
+    [JsonPropertyName("effective_date")]
+    public string? EffectiveDate { get; set; }
+
+    /// <summary>Optional domain slugs.</summary>
+    [JsonPropertyName("domains")]
+    public IReadOnlyList<string>? Domains { get; set; }
+
+    /// <summary>Optional formatted structural hierarchy path.</summary>
+    [JsonPropertyName("breadcrumb")]
+    public string? Breadcrumb { get; set; }
+
+    /// <summary>Optional matched character highlight spans within <see cref="Excerpt"/>.</summary>
+    [JsonPropertyName("highlights")]
+    public IReadOnlyList<ExcerptHighlight>? Highlights { get; set; }
+
+    /// <summary>Optional document-level jurisdiction scope (<c>central</c> or <c>provincial</c>).</summary>
+    [JsonPropertyName("jurisdiction_scope")]
+    public string? JurisdictionScope { get; set; }
+
+    /// <summary>Optional canonical 64-slug province code for provincial instruments.</summary>
+    [JsonPropertyName("province_code")]
+    public string? ProvinceCode { get; set; }
+
+    /// <summary>Optional Vietnamese display name for <see cref="ProvinceCode"/>.</summary>
+    [JsonPropertyName("province_name")]
+    public string? ProvinceName { get; set; }
+}
+
+/// <summary>
+/// Grounded Legal Wiki summary item attached to an <see cref="EvidencePack"/>.
+/// </summary>
+public sealed class WikiContextItem
+{
+    /// <summary>Wiki page UUID.</summary>
+    [JsonPropertyName("page_id")]
+    public string PageId { get; set; } = string.Empty;
+
+    /// <summary>Wiki page slug.</summary>
+    [JsonPropertyName("slug")]
+    public string Slug { get; set; } = string.Empty;
+
+    /// <summary>Wiki page title.</summary>
+    [JsonPropertyName("title")]
+    public string Title { get; set; } = string.Empty;
+
+    /// <summary>As-of date (<c>YYYY-MM-DD</c>).</summary>
+    [JsonPropertyName("as_of_date")]
+    public string AsOfDate { get; set; } = string.Empty;
+
+    /// <summary>Verification status (see <see cref="Dos.Law.WikiVerificationStatus"/>).</summary>
+    [JsonPropertyName("verification_status")]
+    public string VerificationStatus { get; set; } = string.Empty;
+
+    /// <summary>Grounded summary excerpt.</summary>
+    [JsonPropertyName("summary_excerpt")]
+    public string SummaryExcerpt { get; set; } = string.Empty;
+
+    /// <summary>Source legal provision version UUIDs backing the summary.</summary>
+    [JsonPropertyName("source_version_ids")]
+    public IReadOnlyList<string> SourceVersionIds { get; set; } = Array.Empty<string>();
+}
+
+/// <summary>
+/// Canonical structured response returned by grounded legal retrieval endpoints.
+/// </summary>
+public sealed class EvidencePack
+{
+    /// <summary>Target date (<c>YYYY-MM-DD</c>) evaluated for temporal effectiveness.</summary>
+    [JsonPropertyName("query_as_of_date")]
+    public string QueryAsOfDate { get; set; } = string.Empty;
+
+    /// <summary>Agent safety mode (see <see cref="Dos.Law.AnswerMode"/>).</summary>
+    [JsonPropertyName("answer_mode")]
+    public string AnswerMode { get; set; } = string.Empty;
+
+    /// <summary>Grounded evidence confidence level (see <see cref="ConfidenceLevel"/>).</summary>
+    [JsonPropertyName("confidence")]
+    public string Confidence { get; set; } = string.Empty;
+
+    /// <summary>Matched grounded legal citations.</summary>
+    [JsonPropertyName("evidence")]
+    public IReadOnlyList<EvidenceItem> Evidence { get; set; } = Array.Empty<EvidenceItem>();
+
+    /// <summary>Optional Legal Wiki context summaries.</summary>
+    [JsonPropertyName("wiki_context")]
+    public IReadOnlyList<WikiContextItem> WikiContext { get; set; } = Array.Empty<WikiContextItem>();
+
+    /// <summary>Non-fatal warnings or caveats.</summary>
+    [JsonPropertyName("warnings")]
+    public IReadOnlyList<string> Warnings { get; set; } = Array.Empty<string>();
+}
+
+/// <summary>
+/// Organization or individual profile used for statutory compliance lookups.
+/// </summary>
+public sealed class EntityProfile
+{
+    /// <summary>Business/legal entity classification (see <see cref="Dos.Law.EntityType"/>).</summary>
+    [JsonPropertyName("entity_type")]
+    public string EntityType { get; set; } = string.Empty;
+
+    /// <summary>Optional VSIC/industry code.</summary>
+    [JsonPropertyName("industry_code")]
+    public string? IndustryCode { get; set; }
+
+    /// <summary>Optional annual revenue in VND.</summary>
+    [JsonPropertyName("annual_revenue_vnd")]
+    public double? AnnualRevenueVnd { get; set; }
+
+    /// <summary>Optional headcount.</summary>
+    [JsonPropertyName("employee_count")]
+    public int? EmployeeCount { get; set; }
+
+    /// <summary>Optional region code.</summary>
+    [JsonPropertyName("region_code")]
+    public string? RegionCode { get; set; }
+
+    /// <summary>Optional tax calculation method (see <see cref="Dos.Law.TaxMethod"/>).</summary>
+    [JsonPropertyName("tax_method")]
+    public string? TaxMethod { get; set; }
+}
+
+/// <summary>
+/// Request payload for <c>POST /search</c> and MCP <c>search_laws</c>.
+/// </summary>
+public sealed class SearchLawsRequest
+{
+    /// <summary>Natural language legal query or document/article citation.</summary>
+    [JsonPropertyName("query")]
+    public string Query { get; set; } = string.Empty;
+
+    /// <summary>Optional legal domain slugs (e.g., <c>["tax", "einvoice"]</c>).</summary>
+    [JsonPropertyName("domains")]
+    public IReadOnlyList<string>? Domains { get; set; }
+
+    /// <summary>Optional point-in-time evaluation date (<c>YYYY-MM-DD</c>).</summary>
+    [JsonPropertyName("as_of_date")]
+    public string? AsOfDate { get; set; }
+
+    /// <summary>Optional minimum data quality tier (<see cref="QualityTier"/>).</summary>
+    [JsonPropertyName("min_tier")]
+    public string? MinTier { get; set; }
+
+    /// <summary>Optional maximum number of results (1..50).</summary>
+    [JsonPropertyName("limit")]
+    public int? Limit { get; set; }
+
+    /// <summary>Optional territorial jurisdiction scope (<see cref="JurisdictionScope"/>).</summary>
+    [JsonPropertyName("scope")]
+    public string? Scope { get; set; }
+
+    /// <summary>Optional canonical province slug or Vietnamese province name.</summary>
+    [JsonPropertyName("province")]
+    public string? Province { get; set; }
+
+    /// <summary>Optional document type filter (see <see cref="CatalogDocTypeInput"/>).</summary>
+    [JsonPropertyName("doc_type")]
+    public string? DocType { get; set; }
+
+    /// <summary>Optional effectiveness status filter (see <see cref="EffectivenessStatus"/>).</summary>
+    [JsonPropertyName("status")]
+    public string? Status { get; set; }
+
+    /// <summary>Optional issuing authority filter (1..120 characters).</summary>
+    [JsonPropertyName("issuer")]
+    public string? Issuer { get; set; }
+
+    /// <summary>Optional promulgation year filter (1945..2100).</summary>
+    [JsonPropertyName("year")]
+    public int? Year { get; set; }
+
+    /// <summary>Optional target field scope (see <see cref="SearchInScope"/>).</summary>
+    [JsonPropertyName("search_in")]
+    public string? SearchIn { get; set; }
+}
+
+/// <summary>
+/// Request parameters for <c>GET /article</c> and MCP <c>get_article</c>.
+/// </summary>
+public sealed class GetArticleRequest
+{
+    /// <summary>Canonical Legal URI of the target document or structural node.</summary>
+    [JsonPropertyName("node_uri")]
+    public string NodeUri { get; set; } = string.Empty;
+
+    /// <summary>Optional point-in-time evaluation date (<c>YYYY-MM-DD</c>).</summary>
+    [JsonPropertyName("as_of_date")]
+    public string? AsOfDate { get; set; }
+}
+
+/// <summary>
+/// Ancestor structural node in a document hierarchy returned by <c>GET /article</c>.
+/// </summary>
+public sealed class Breadcrumb
+{
+    /// <summary>Canonical URI of the ancestor node.</summary>
+    [JsonPropertyName("node_uri")]
+    public string NodeUri { get; set; } = string.Empty;
+
+    /// <summary>Optional heading label for the ancestor node.</summary>
+    [JsonPropertyName("heading")]
+    public string? Heading { get; set; }
+}
+
+/// <summary>
+/// Response from <c>GET /article</c>.
+/// </summary>
+public sealed class GetArticleResponse
+{
+    /// <summary>Ordered hierarchy breadcrumbs from root to parent.</summary>
+    [JsonPropertyName("breadcrumbs")]
+    public IReadOnlyList<Breadcrumb> Breadcrumbs { get; set; } = Array.Empty<Breadcrumb>();
+
+    /// <summary>Grounded evidence pack containing the requested provision.</summary>
+    [JsonPropertyName("evidence_pack")]
+    public EvidencePack EvidencePack { get; set; } = new();
+}
+
+/// <summary>
+/// Request parameters for <c>GET /as-of</c> and MCP <c>get_law_as_of</c>.
+/// </summary>
+public sealed class GetLawAsOfRequest
+{
+    /// <summary>Canonical document URI (<c>vn/{doc_type}/{year}/{normalized_number}</c>).</summary>
+    [JsonPropertyName("doc_uri")]
+    public string DocUri { get; set; } = string.Empty;
+
+    /// <summary>Point-in-time evaluation date (<c>YYYY-MM-DD</c>).</summary>
+    [JsonPropertyName("as_of_date")]
+    public string AsOfDate { get; set; } = string.Empty;
+
+    /// <summary>Optional localization preference (<c>vi</c> or <c>en</c>).</summary>
+    [JsonPropertyName("locale")]
+    public string? Locale { get; set; }
+}
+
+/// <summary>
+/// Response from <c>GET /as-of</c>.
+/// </summary>
+public sealed class LawAsOfResponse
+{
+    /// <summary>Canonical document URI.</summary>
+    [JsonPropertyName("doc_uri")]
+    public string DocUri { get; set; } = string.Empty;
+
+    /// <summary>Target date (<c>YYYY-MM-DD</c>).</summary>
+    [JsonPropertyName("as_of_date")]
+    public string AsOfDate { get; set; } = string.Empty;
+
+    /// <summary>How the consolidated text was produced (<see cref="Dos.Law.ConsolidationType"/>).</summary>
+    [JsonPropertyName("consolidation_type")]
+    public string ConsolidationType { get; set; } = string.Empty;
+
+    /// <summary>Official legal source disclaimer.</summary>
+    [JsonPropertyName("official_source_disclaimer")]
+    public string OfficialSourceDisclaimer { get; set; } = string.Empty;
+
+    /// <summary>Grounded evidence pack for the point-in-time document view.</summary>
+    [JsonPropertyName("evidence_pack")]
+    public EvidencePack EvidencePack { get; set; } = new();
+}
+
+/// <summary>
+/// Request payload for <c>POST /effectiveness</c> and MCP <c>check_effectiveness</c>.
+/// </summary>
+public sealed class CheckEffectivenessRequest
+{
+    /// <summary>Canonical document or structural node URI.</summary>
+    [JsonPropertyName("doc_uri_or_node_uri")]
+    public string DocUriOrNodeUri { get; set; } = string.Empty;
+
+    /// <summary>Point-in-time evaluation date (<c>YYYY-MM-DD</c>).</summary>
+    [JsonPropertyName("as_of_date")]
+    public string AsOfDate { get; set; } = string.Empty;
+}
+
+/// <summary>
+/// Temporal graph edge modifying a provision's effectiveness.
+/// </summary>
+public sealed class ModifyingEdge
+{
+    /// <summary>Graph edge UUID.</summary>
+    [JsonPropertyName("edge_id")]
+    public string EdgeId { get; set; } = string.Empty;
+
+    /// <summary>Core directed relationship type (see <see cref="CoreRelationType"/>).</summary>
+    [JsonPropertyName("relation_type")]
+    public string RelationType { get; set; } = string.Empty;
+
+    /// <summary>Source provision Canonical URI.</summary>
+    [JsonPropertyName("source_node_uri")]
+    public string SourceNodeUri { get; set; } = string.Empty;
+
+    /// <summary>Effective date (<c>YYYY-MM-DD</c>).</summary>
+    [JsonPropertyName("effective_from")]
+    public string EffectiveFrom { get; set; } = string.Empty;
+}
+
+/// <summary>
+/// Response from <c>POST /effectiveness</c>.
+/// </summary>
+public sealed class CheckEffectivenessResponse
+{
+    /// <summary>Evaluated Canonical URI.</summary>
+    [JsonPropertyName("uri")]
+    public string Uri { get; set; } = string.Empty;
+
+    /// <summary>Evaluation date (<c>YYYY-MM-DD</c>).</summary>
+    [JsonPropertyName("as_of_date")]
+    public string AsOfDate { get; set; } = string.Empty;
+
+    /// <summary>Resolved effectiveness status (see <see cref="Dos.Law.EffectivenessStatus"/>).</summary>
+    [JsonPropertyName("effectiveness_status")]
+    public string EffectivenessStatus { get; set; } = string.Empty;
+
+    /// <summary>Half-open validity interval <c>[effective_from, effective_to)</c>, or <see langword="null"/>.</summary>
+    [JsonPropertyName("valid_range")]
+    public IReadOnlyList<string?>? ValidRange { get; set; }
+
+    /// <summary>Temporal edges impacting this provision.</summary>
+    [JsonPropertyName("modifying_edges")]
+    public IReadOnlyList<ModifyingEdge> ModifyingEdges { get; set; } = Array.Empty<ModifyingEdge>();
+
+    /// <summary>Non-fatal warnings.</summary>
+    [JsonPropertyName("warnings")]
+    public IReadOnlyList<string> Warnings { get; set; } = Array.Empty<string>();
+}
+
+/// <summary>
+/// Request payload for <c>POST /compare</c> and MCP <c>compare_versions</c>.
+/// </summary>
+public sealed class CompareVersionsRequest
+{
+    /// <summary>Canonical structural node URI.</summary>
+    [JsonPropertyName("node_uri")]
+    public string NodeUri { get; set; } = string.Empty;
+
+    /// <summary>Baseline comparison date (<c>YYYY-MM-DD</c>).</summary>
+    [JsonPropertyName("date_a")]
+    public string DateA { get; set; } = string.Empty;
+
+    /// <summary>Target comparison date (<c>YYYY-MM-DD</c>).</summary>
+    [JsonPropertyName("date_b")]
+    public string DateB { get; set; } = string.Empty;
+}
+
+/// <summary>
+/// Single diff hunk in a clause-level version comparison.
+/// </summary>
+public sealed class DiffHunk
+{
+    /// <summary>Diff operation (see <see cref="DiffOp"/>).</summary>
+    [JsonPropertyName("op")]
+    public string Op { get; set; } = string.Empty;
+
+    /// <summary>Text at <c>date_a</c>, when applicable.</summary>
+    [JsonPropertyName("text_a")]
+    public string? TextA { get; set; }
+
+    /// <summary>Text at <c>date_b</c>, when applicable.</summary>
+    [JsonPropertyName("text_b")]
+    public string? TextB { get; set; }
+}
+
+/// <summary>
+/// Response from <c>POST /compare</c>.
+/// </summary>
+public sealed class CompareVersionsResponse
+{
+    /// <summary>Canonical node URI compared.</summary>
+    [JsonPropertyName("node_uri")]
+    public string NodeUri { get; set; } = string.Empty;
+
+    /// <summary>Baseline comparison date (<c>YYYY-MM-DD</c>).</summary>
+    [JsonPropertyName("date_a")]
+    public string DateA { get; set; } = string.Empty;
+
+    /// <summary>Target comparison date (<c>YYYY-MM-DD</c>).</summary>
+    [JsonPropertyName("date_b")]
+    public string DateB { get; set; } = string.Empty;
+
+    /// <summary>Version UUID at <c>date_a</c>, or <see langword="null"/>.</summary>
+    [JsonPropertyName("version_a_id")]
+    public string? VersionAId { get; set; }
+
+    /// <summary>Version UUID at <c>date_b</c>, or <see langword="null"/>.</summary>
+    [JsonPropertyName("version_b_id")]
+    public string? VersionBId { get; set; }
+
+    /// <summary>Whether the provision changed between the two dates.</summary>
+    [JsonPropertyName("changed")]
+    public bool Changed { get; set; }
+
+    /// <summary>Structured clause-level diff hunks.</summary>
+    [JsonPropertyName("diff_hunks")]
+    public IReadOnlyList<DiffHunk> DiffHunks { get; set; } = Array.Empty<DiffHunk>();
+}
+
+/// <summary>
+/// Request payload for <c>POST /related</c> and MCP <c>get_related_laws</c>.
+/// </summary>
+public sealed class GetRelatedLawsRequest
+{
+    /// <summary>Root Canonical document URI.</summary>
+    [JsonPropertyName("doc_uri")]
+    public string DocUri { get; set; } = string.Empty;
+
+    /// <summary>Optional relation type filters (see <see cref="CoreRelationType"/>).</summary>
+    [JsonPropertyName("relation_types")]
+    public IReadOnlyList<string>? RelationTypes { get; set; }
+
+    /// <summary>Optional graph traversal depth (1..3).</summary>
+    [JsonPropertyName("depth")]
+    public int? Depth { get; set; }
+}
+
+/// <summary>
+/// Directed temporal relationship edge between legal nodes.
+/// </summary>
+public sealed class RelatedLawEdge
+{
+    /// <summary>Graph edge UUID.</summary>
+    [JsonPropertyName("edge_id")]
+    public string EdgeId { get; set; } = string.Empty;
+
+    /// <summary>Source Canonical URI.</summary>
+    [JsonPropertyName("source_node_uri")]
+    public string SourceNodeUri { get; set; } = string.Empty;
+
+    /// <summary>Target Canonical URI.</summary>
+    [JsonPropertyName("target_node_uri")]
+    public string TargetNodeUri { get; set; } = string.Empty;
+
+    /// <summary>Directed relationship type (see <see cref="CoreRelationType"/>).</summary>
+    [JsonPropertyName("relation_type")]
+    public string RelationType { get; set; } = string.Empty;
+
+    /// <summary>Half-open validity interval <c>[effective_from, effective_to)</c>.</summary>
+    [JsonPropertyName("valid_range")]
+    public IReadOnlyList<string?> ValidRange { get; set; } = Array.Empty<string?>();
+
+    /// <summary>Edge confidence score (0..1).</summary>
+    [JsonPropertyName("confidence")]
+    public double Confidence { get; set; }
+}
+
+/// <summary>
+/// Response from <c>POST /related</c>.
+/// </summary>
+public sealed class GetRelatedLawsResponse
+{
+    /// <summary>Root Canonical document URI.</summary>
+    [JsonPropertyName("root_doc_uri")]
+    public string RootDocUri { get; set; } = string.Empty;
+
+    /// <summary>Traversed graph depth.</summary>
+    [JsonPropertyName("depth")]
+    public int Depth { get; set; }
+
+    /// <summary>Discovered relationship edges.</summary>
+    [JsonPropertyName("edges")]
+    public IReadOnlyList<RelatedLawEdge> Edges { get; set; } = Array.Empty<RelatedLawEdge>();
+}
+
+/// <summary>
+/// Request payload for <c>POST /recent-changes</c> and MCP <c>get_recent_changes</c>.
+/// </summary>
+public sealed class GetRecentChangesRequest
+{
+    /// <summary>Inclusive start date (<c>YYYY-MM-DD</c>).</summary>
+    [JsonPropertyName("since_date")]
+    public string SinceDate { get; set; } = string.Empty;
+
+    /// <summary>Optional legal domain filter slugs.</summary>
+    [JsonPropertyName("domains")]
+    public IReadOnlyList<string>? Domains { get; set; }
+
+    /// <summary>Optional minimum impact level filter (see <see cref="Dos.Law.ImpactLevel"/>).</summary>
+    [JsonPropertyName("impact_level")]
+    public string? ImpactLevel { get; set; }
+}
+
+/// <summary>
+/// Entry in the recent or upcoming legal changes feed.
+/// </summary>
+public sealed class RecentChange
+{
+    /// <summary>Canonical document URI.</summary>
+    [JsonPropertyName("doc_uri")]
+    public string DocUri { get; set; } = string.Empty;
+
+    /// <summary>Official document number.</summary>
+    [JsonPropertyName("doc_number")]
+    public string DocNumber { get; set; } = string.Empty;
+
+    /// <summary>Document title.</summary>
+    [JsonPropertyName("title")]
+    public string Title { get; set; } = string.Empty;
+
+    /// <summary>Change classification (see <see cref="RecentChangeType"/>).</summary>
+    [JsonPropertyName("change_type")]
+    public string ChangeType { get; set; } = string.Empty;
+
+    /// <summary>Effective date (<c>YYYY-MM-DD</c>).</summary>
+    [JsonPropertyName("effective_from")]
+    public string EffectiveFrom { get; set; } = string.Empty;
+
+    /// <summary>Impact significance (see <see cref="Dos.Law.ImpactLevel"/>).</summary>
+    [JsonPropertyName("impact_level")]
+    public string ImpactLevel { get; set; } = string.Empty;
+
+    /// <summary>True when pending final human review.</summary>
+    [JsonPropertyName("preliminary")]
+    public bool Preliminary { get; set; }
+
+    /// <summary>Assigned legal domain slugs.</summary>
+    [JsonPropertyName("domains")]
+    public IReadOnlyList<string> Domains { get; set; } = Array.Empty<string>();
+}
+
+/// <summary>
+/// Response from <c>POST /recent-changes</c>.
+/// </summary>
+public sealed class GetRecentChangesResponse
+{
+    /// <summary>Queried start date (<c>YYYY-MM-DD</c>).</summary>
+    [JsonPropertyName("since_date")]
+    public string SinceDate { get; set; } = string.Empty;
+
+    /// <summary>Matching legal change entries.</summary>
+    [JsonPropertyName("changes")]
+    public IReadOnlyList<RecentChange> Changes { get; set; } = Array.Empty<RecentChange>();
+}
+
+/// <summary>
+/// Query parameters for <c>GET /catalog</c>.
+/// </summary>
+public sealed class BrowseCatalogRequest
+{
+    /// <summary>Optional legal domain slug.</summary>
+    [JsonPropertyName("domain")]
+    public string? Domain { get; set; }
+
+    /// <summary>Optional document type filter (see <see cref="CatalogDocTypeInput"/>).</summary>
+    [JsonPropertyName("doc_type")]
+    public string? DocType { get; set; }
+
+    /// <summary>Optional point-in-time evaluation date (<c>YYYY-MM-DD</c>).</summary>
+    [JsonPropertyName("as_of_date")]
+    public string? AsOfDate { get; set; }
+
+    /// <summary>Optional effectiveness status filter (see <see cref="EffectivenessStatus"/>).</summary>
+    [JsonPropertyName("status")]
+    public string? Status { get; set; }
+
+    /// <summary>Optional issuing authority filter (1..120 characters).</summary>
+    [JsonPropertyName("issuer")]
+    public string? Issuer { get; set; }
+
+    /// <summary>Optional promulgation year filter (1945..2100).</summary>
+    [JsonPropertyName("year")]
+    public int? Year { get; set; }
+
+    /// <summary>Optional sort order (see <see cref="BrowseCatalogSort"/>).</summary>
+    [JsonPropertyName("sort")]
+    public string? Sort { get; set; }
+
+    /// <summary>Optional 1-based page number.</summary>
+    [JsonPropertyName("page")]
+    public int? Page { get; set; }
+
+    /// <summary>Optional page size.</summary>
+    [JsonPropertyName("limit")]
+    public int? Limit { get; set; }
+
+    /// <summary>Optional territorial jurisdiction scope (see <see cref="JurisdictionScope"/>).</summary>
+    [JsonPropertyName("scope")]
+    public string? Scope { get; set; }
+
+    /// <summary>Optional province slug or Vietnamese province name.</summary>
+    [JsonPropertyName("province")]
+    public string? Province { get; set; }
+}
+
+/// <summary>
+/// Aggregate facet count bucket in <see cref="CatalogFacets"/>.
+/// </summary>
+public sealed class CatalogFacetBucket
+{
+    /// <summary>Facet key.</summary>
+    [JsonPropertyName("key")]
+    public string Key { get; set; } = string.Empty;
+
+    /// <summary>Human-readable display label.</summary>
+    [JsonPropertyName("label")]
+    public string Label { get; set; } = string.Empty;
+
+    /// <summary>Matching document count.</summary>
+    [JsonPropertyName("count")]
+    public int Count { get; set; }
+}
+
+/// <summary>
+/// Pagination metadata returned by <c>GET /catalog</c>.
+/// </summary>
+public sealed class CatalogPagination
+{
+    /// <summary>Current 1-based page number.</summary>
+    [JsonPropertyName("page")]
+    public int Page { get; set; }
+
+    /// <summary>Requested page size.</summary>
+    [JsonPropertyName("limit")]
+    public int Limit { get; set; }
+
+    /// <summary>Total matching items.</summary>
+    [JsonPropertyName("total_items")]
+    public int TotalItems { get; set; }
+
+    /// <summary>Total available pages.</summary>
+    [JsonPropertyName("total_pages")]
+    public int TotalPages { get; set; }
+}
+
+/// <summary>
+/// Aggregate facet counts returned by <c>GET /catalog</c>.
+/// </summary>
+public sealed class CatalogFacets
+{
+    /// <summary>Total matching documents.</summary>
+    [JsonPropertyName("total_documents")]
+    public int TotalDocuments { get; set; }
+
+    /// <summary>Document counts grouped by domain.</summary>
+    [JsonPropertyName("counts_by_domain")]
+    public IReadOnlyList<CatalogFacetBucket> CountsByDomain { get; set; } = Array.Empty<CatalogFacetBucket>();
+
+    /// <summary>Document counts grouped by document type.</summary>
+    [JsonPropertyName("counts_by_doc_type")]
+    public IReadOnlyList<CatalogFacetBucket> CountsByDocType { get; set; } = Array.Empty<CatalogFacetBucket>();
+
+    /// <summary>Optional document counts grouped by territorial jurisdiction scope.</summary>
+    [JsonPropertyName("counts_by_scope")]
+    public IReadOnlyList<CatalogFacetBucket>? CountsByScope { get; set; }
+
+    /// <summary>Optional document counts grouped by province.</summary>
+    [JsonPropertyName("counts_by_province")]
+    public IReadOnlyList<CatalogFacetBucket>? CountsByProvince { get; set; }
+}
+
+/// <summary>
+/// Legal document summary entry in <see cref="CatalogResponse"/>.
+/// </summary>
+public sealed class CatalogItem
+{
+    /// <summary>Canonical document URI.</summary>
+    [JsonPropertyName("doc_uri")]
+    public string DocUri { get; set; } = string.Empty;
+
+    /// <summary>Official document number.</summary>
+    [JsonPropertyName("doc_number")]
+    public string DocNumber { get; set; } = string.Empty;
+
+    /// <summary>Document display title.</summary>
+    [JsonPropertyName("title")]
+    public string Title { get; set; } = string.Empty;
+
+    /// <summary>Canonical document type code.</summary>
+    [JsonPropertyName("doc_type")]
+    public string DocType { get; set; } = string.Empty;
+
+    /// <summary>Human-readable Vietnamese label for <see cref="DocType"/>.</summary>
+    [JsonPropertyName("doc_type_label")]
+    public string DocTypeLabel { get; set; } = string.Empty;
+
+    /// <summary>Issuing authority.</summary>
+    [JsonPropertyName("issuer")]
+    public string Issuer { get; set; } = string.Empty;
+
+    /// <summary>Optional promulgation date (<c>YYYY-MM-DD</c>).</summary>
+    [JsonPropertyName("issued_date")]
+    public string? IssuedDate { get; set; }
+
+    /// <summary>Optional initial effective date (<c>YYYY-MM-DD</c>).</summary>
+    [JsonPropertyName("effective_date")]
+    public string? EffectiveDate { get; set; }
+
+    /// <summary>Assigned legal domain slugs.</summary>
+    [JsonPropertyName("domains")]
+    public IReadOnlyList<string> Domains { get; set; } = Array.Empty<string>();
+
+    /// <summary>Effectiveness status (see <see cref="Dos.Law.EffectivenessStatus"/>).</summary>
+    [JsonPropertyName("effectiveness_status")]
+    public string EffectivenessStatus { get; set; } = string.Empty;
+
+    /// <summary>Optional official Vietnamese government source URL.</summary>
+    [JsonPropertyName("official_url")]
+    public string? OfficialUrl { get; set; }
+
+    /// <summary>Medallion data quality tier (see <see cref="Dos.Law.QualityTier"/>).</summary>
+    [JsonPropertyName("quality_tier")]
+    public string QualityTier { get; set; } = string.Empty;
+
+    /// <summary>Optional document-level jurisdiction scope (<c>central</c> or <c>provincial</c>).</summary>
+    [JsonPropertyName("jurisdiction_scope")]
+    public string? JurisdictionScope { get; set; }
+
+    /// <summary>Optional canonical province slug.</summary>
+    [JsonPropertyName("province_code")]
+    public string? ProvinceCode { get; set; }
+
+    /// <summary>Optional Vietnamese display name for <see cref="ProvinceCode"/>.</summary>
+    [JsonPropertyName("province_name")]
+    public string? ProvinceName { get; set; }
+}
+
+/// <summary>
+/// Response from <c>GET /catalog</c>.
+/// </summary>
+public sealed class CatalogResponse
+{
+    /// <summary>Matching catalog document summaries.</summary>
+    [JsonPropertyName("items")]
+    public IReadOnlyList<CatalogItem> Items { get; set; } = Array.Empty<CatalogItem>();
+
+    /// <summary>Pagination metadata.</summary>
+    [JsonPropertyName("pagination")]
+    public CatalogPagination Pagination { get; set; } = new();
+
+    /// <summary>Aggregate facet counts.</summary>
+    [JsonPropertyName("facets")]
+    public CatalogFacets Facets { get; set; } = new();
+
+    /// <summary>Evaluation date (<c>YYYY-MM-DD</c>).</summary>
+    [JsonPropertyName("as_of_date")]
+    public string AsOfDate { get; set; } = string.Empty;
+}
+
+/// <summary>
+/// Request payload for <c>POST /wiki/topics</c> and MCP <c>get_wiki_topic</c>.
+/// </summary>
+public sealed class GetWikiTopicRequest
+{
+    /// <summary>Legal Wiki slug or natural-language topic query.</summary>
+    [JsonPropertyName("slug_or_query")]
+    public string SlugOrQuery { get; set; } = string.Empty;
+
+    /// <summary>Optional flag to include stale wiki syntheses.</summary>
+    [JsonPropertyName("include_stale")]
+    public bool? IncludeStale { get; set; }
+}
+
+/// <summary>
+/// Response from <c>POST /wiki/topics</c> and <c>GET /wiki/topics/{slug}</c>.
+/// </summary>
+public sealed class GetWikiTopicResponse
+{
+    /// <summary>Wiki page UUID.</summary>
+    [JsonPropertyName("page_id")]
+    public string PageId { get; set; } = string.Empty;
+
+    /// <summary>Canonical wiki topic slug.</summary>
+    [JsonPropertyName("slug")]
+    public string Slug { get; set; } = string.Empty;
+
+    /// <summary>Topic category.</summary>
+    [JsonPropertyName("category")]
+    public string Category { get; set; } = string.Empty;
+
+    /// <summary>Topic display title.</summary>
+    [JsonPropertyName("title")]
+    public string Title { get; set; } = string.Empty;
+
+    /// <summary>Markdown synthesis content.</summary>
+    [JsonPropertyName("summary_md")]
+    public string SummaryMd { get; set; } = string.Empty;
+
+    /// <summary>Evaluation date (<c>YYYY-MM-DD</c>).</summary>
+    [JsonPropertyName("as_of_date")]
+    public string AsOfDate { get; set; } = string.Empty;
+
+    /// <summary>Verification status (see <see cref="WikiVerificationStatus"/>).</summary>
+    [JsonPropertyName("verification_status")]
+    public string VerificationStatus { get; set; } = string.Empty;
+
+    /// <summary>Optional explanation when <see cref="VerificationStatus"/> is <c>stale</c>.</summary>
+    [JsonPropertyName("staleness_reason")]
+    public string? StalenessReason { get; set; }
+
+    /// <summary>Source legal provision version UUIDs backing the synthesis.</summary>
+    [JsonPropertyName("source_version_ids")]
+    public IReadOnlyList<string> SourceVersionIds { get; set; } = Array.Empty<string>();
+}
+
+/// <summary>
+/// Request payload for <c>POST /citations/verify</c> and MCP <c>verify_citation</c>.
+/// </summary>
+public sealed class VerifyCitationRequest
+{
+    /// <summary>Legal assertion or claim to verify.</summary>
+    [JsonPropertyName("claim_text")]
+    public string ClaimText { get; set; } = string.Empty;
+
+    /// <summary>Cited official document number (e.g., <c>123/2020/ND-CP</c>).</summary>
+    [JsonPropertyName("cited_doc_number")]
+    public string CitedDocNumber { get; set; } = string.Empty;
+
+    /// <summary>Optional cited article/clause reference (e.g., <c>Điều 10</c>).</summary>
+    [JsonPropertyName("cited_article")]
+    public string? CitedArticle { get; set; }
+
+    /// <summary>Optional point-in-time evaluation date (<c>YYYY-MM-DD</c>).</summary>
+    [JsonPropertyName("as_of_date")]
+    public string? AsOfDate { get; set; }
+}
+
+/// <summary>
+/// Response from <c>POST /citations/verify</c>.
+/// </summary>
+public sealed class VerifyCitationResponse
+{
+    /// <summary>Verification verdict (see <see cref="CitationVerdict"/>).</summary>
+    [JsonPropertyName("verdict")]
+    public string Verdict { get; set; } = string.Empty;
+
+    /// <summary>True when the cited provision exists in the legal corpus.</summary>
+    [JsonPropertyName("citation_exists")]
+    public bool CitationExists { get; set; }
+
+    /// <summary>Whether the cited provision was effective on the evaluated date, or <see langword="null"/>.</summary>
+    [JsonPropertyName("effective_on_date")]
+    public bool? EffectiveOnDate { get; set; }
+
+    /// <summary>Supporting grounded evidence pack.</summary>
+    [JsonPropertyName("evidence_pack")]
+    public EvidencePack EvidencePack { get; set; } = new();
+}
+
+/// <summary>
+/// Request payload for <c>POST /compliance/obligations</c> and MCP <c>check_obligations</c>.
+/// Supply either <see cref="EntityProfile"/> or <see cref="EntityProfileId"/>.
+/// </summary>
+public sealed class CheckObligationsRequest
+{
+    /// <summary>Inline entity profile for stateless lookup.</summary>
+    [JsonPropertyName("entity_profile")]
+    public EntityProfile? EntityProfile { get; set; }
+
+    /// <summary>Saved tenant entity profile UUID.</summary>
+    [JsonPropertyName("entity_profile_id")]
+    public string? EntityProfileId { get; set; }
+
+    /// <summary>Compliance period in <c>YYYY-MM</c> format.</summary>
+    [JsonPropertyName("period_ym")]
+    public string PeriodYM { get; set; } = string.Empty;
+}
+
+/// <summary>
+/// Human-approved deterministic statutory compliance obligation.
+/// </summary>
+public sealed class ComplianceObligation
+{
+    /// <summary>Rule UUID.</summary>
+    [JsonPropertyName("rule_id")]
+    public string RuleId { get; set; } = string.Empty;
+
+    /// <summary>Canonical rule code (e.g., <c>VAT_MONTHLY_FILING</c>).</summary>
+    [JsonPropertyName("rule_code")]
+    public string RuleCode { get; set; } = string.Empty;
+
+    /// <summary>Legal domain slug.</summary>
+    [JsonPropertyName("domain")]
+    public string Domain { get; set; } = string.Empty;
+
+    /// <summary>Display title of the obligation.</summary>
+    [JsonPropertyName("title")]
+    public string Title { get; set; } = string.Empty;
+
+    /// <summary>Optional due date (<c>YYYY-MM-DD</c>).</summary>
+    [JsonPropertyName("due_date")]
+    public string? DueDate { get; set; }
+
+    /// <summary>Approval status (e.g., <c>human_approved</c>).</summary>
+    [JsonPropertyName("status")]
+    public string Status { get; set; } = string.Empty;
+
+    /// <summary>Source provision version UUIDs.</summary>
+    [JsonPropertyName("source_version_ids")]
+    public IReadOnlyList<string> SourceVersionIds { get; set; } = Array.Empty<string>();
+
+    /// <summary>Structured rule metadata dictionary.</summary>
+    [JsonPropertyName("details_jsonb")]
+    public IReadOnlyDictionary<string, JsonElement> DetailsJsonb { get; set; } =
+        new Dictionary<string, JsonElement>();
+}
+
+/// <summary>
+/// Response from <c>POST /compliance/obligations</c>.
+/// </summary>
+public sealed class CheckObligationsResponse
+{
+    /// <summary>Evaluated compliance period (<c>YYYY-MM</c>).</summary>
+    [JsonPropertyName("period_ym")]
+    public string PeriodYM { get; set; } = string.Empty;
+
+    /// <summary>Applicable statutory obligations.</summary>
+    [JsonPropertyName("obligations")]
+    public IReadOnlyList<ComplianceObligation> Obligations { get; set; } = Array.Empty<ComplianceObligation>();
+
+    /// <summary>Non-fatal warnings.</summary>
+    [JsonPropertyName("warnings")]
+    public IReadOnlyList<string> Warnings { get; set; } = Array.Empty<string>();
+}
+
+/// <summary>
+/// Request payload for <c>POST /watch/subscriptions</c> and MCP <c>subscribe_changes</c>.
+/// Note: <c>tenant_org_id</c> is bound exclusively server-side and is intentionally absent from this type.
+/// </summary>
+public sealed class SubscribeChangesRequest
+{
+    /// <summary>Subscribed legal domain slugs.</summary>
+    [JsonPropertyName("domains")]
+    public IReadOnlyList<string> Domains { get; set; } = Array.Empty<string>();
+
+    /// <summary>Optional specific Canonical document URIs to watch.</summary>
+    [JsonPropertyName("doc_uris")]
+    public IReadOnlyList<string>? DocUris { get; set; }
+
+    /// <summary>Optional saved entity profile UUID to watch for impacted obligations.</summary>
+    [JsonPropertyName("entity_profile_id")]
+    public string? EntityProfileId { get; set; }
+
+    /// <summary>Destination HTTPS webhook endpoint URL.</summary>
+    [JsonPropertyName("webhook_url")]
+    public string WebhookUrl { get; set; } = string.Empty;
+}
+
+/// <summary>
+/// Response from <c>POST /watch/subscriptions</c>.
+/// </summary>
+public sealed class SubscribeChangesResponse
+{
+    /// <summary>Created subscription UUID.</summary>
+    [JsonPropertyName("subscription_id")]
+    public string SubscriptionId { get; set; } = string.Empty;
+
+    /// <summary>Subscribed legal domains.</summary>
+    [JsonPropertyName("domains")]
+    public IReadOnlyList<string> Domains { get; set; } = Array.Empty<string>();
+
+    /// <summary>Subscribed document URIs.</summary>
+    [JsonPropertyName("doc_uris")]
+    public IReadOnlyList<string> DocUris { get; set; } = Array.Empty<string>();
+
+    /// <summary>Associated entity profile UUID, if any.</summary>
+    [JsonPropertyName("entity_profile_id")]
+    public string? EntityProfileId { get; set; }
+
+    /// <summary>Sanitized destination webhook hostname.</summary>
+    [JsonPropertyName("webhook_url_host")]
+    public string WebhookUrlHost { get; set; } = string.Empty;
+
+    /// <summary>One-time HMAC-SHA256 signing secret returned upon creation.</summary>
+    [JsonPropertyName("signing_secret_once")]
+    public string SigningSecretOnce { get; set; } = string.Empty;
+
+    /// <summary>ISO-8601 UTC creation timestamp.</summary>
+    [JsonPropertyName("created_at")]
+    public string CreatedAt { get; set; } = string.Empty;
+}
+
+/// <summary>
+/// Summary of an active Legal Watch webhook subscription.
+/// </summary>
+public sealed class WatchSubscription
+{
+    /// <summary>Subscription UUID.</summary>
+    [JsonPropertyName("subscription_id")]
+    public string SubscriptionId { get; set; } = string.Empty;
+
+    /// <summary>Subscribed legal domains.</summary>
+    [JsonPropertyName("domains")]
+    public IReadOnlyList<string> Domains { get; set; } = Array.Empty<string>();
+
+    /// <summary>Subscribed document URIs.</summary>
+    [JsonPropertyName("doc_uris")]
+    public IReadOnlyList<string> DocUris { get; set; } = Array.Empty<string>();
+
+    /// <summary>Associated entity profile UUID, if any.</summary>
+    [JsonPropertyName("entity_profile_id")]
+    public string? EntityProfileId { get; set; }
+
+    /// <summary>Sanitized destination webhook hostname.</summary>
+    [JsonPropertyName("webhook_url_host")]
+    public string WebhookUrlHost { get; set; } = string.Empty;
+
+    /// <summary>Whether the subscription is currently active.</summary>
+    [JsonPropertyName("active")]
+    public bool? Active { get; set; }
+
+    /// <summary>ISO-8601 UTC creation timestamp.</summary>
+    [JsonPropertyName("created_at")]
+    public string CreatedAt { get; set; } = string.Empty;
+}
+
+/// <summary>
+/// Response from <c>GET /watch/subscriptions</c>.
+/// </summary>
+public sealed class ListWatchSubscriptionsResponse
+{
+    /// <summary>Active subscriptions owned by the authenticated tenant.</summary>
+    [JsonPropertyName("subscriptions")]
+    public IReadOnlyList<WatchSubscription> Subscriptions { get; set; } = Array.Empty<WatchSubscription>();
+}
+
+/// <summary>
+/// Response from <c>DELETE /watch/subscriptions/{id}</c>.
+/// </summary>
+public sealed class DeleteWatchSubscriptionResponse
+{
+    /// <summary>True when the subscription was deleted.</summary>
+    [JsonPropertyName("deleted")]
+    public bool Deleted { get; set; }
+}
+
+/// <summary>
+/// Request payload for <c>POST /feedback</c>.
+/// </summary>
+public sealed class SubmitFeedbackRequest
+{
+    /// <summary>Feedback category (see <see cref="FeedbackCategory"/>).</summary>
+    [JsonPropertyName("category")]
+    public string Category { get; set; } = string.Empty;
+
+    /// <summary>Concise description of the legal issue or observation.</summary>
+    [JsonPropertyName("summary")]
+    public string Summary { get; set; } = string.Empty;
+
+    /// <summary>Optional Canonical URI of the affected node.</summary>
+    [JsonPropertyName("node_uri")]
+    public string? NodeUri { get; set; }
+
+    /// <summary>Optional affected official document number.</summary>
+    [JsonPropertyName("doc_number")]
+    public string? DocNumber { get; set; }
+
+    /// <summary>Optional target date (<c>YYYY-MM-DD</c>).</summary>
+    [JsonPropertyName("as_of_date")]
+    public string? AsOfDate { get; set; }
+
+    /// <summary>Optional official reference URL.</summary>
+    [JsonPropertyName("official_reference_url")]
+    public string? OfficialReferenceUrl { get; set; }
+
+    /// <summary>Optional practitioner role (see <see cref="Dos.Law.PractitionerRole"/>).</summary>
+    [JsonPropertyName("practitioner_role")]
+    public string? PractitionerRole { get; set; }
+}
+
+/// <summary>
+/// Receipt returned by <c>POST /feedback</c>.
+/// </summary>
+public sealed class FeedbackSubmissionReceipt
+{
+    /// <summary>Feedback ticket UUID.</summary>
+    [JsonPropertyName("ticketId")]
+    public string TicketId { get; set; } = string.Empty;
+
+    /// <summary>Queue status (e.g., <c>queued_for_review</c>).</summary>
+    [JsonPropertyName("status")]
+    public string Status { get; set; } = string.Empty;
+
+    /// <summary>ISO-8601 UTC submission timestamp.</summary>
+    [JsonPropertyName("submittedAt")]
+    public string SubmittedAt { get; set; } = string.Empty;
+
+    /// <summary>Submitted feedback category.</summary>
+    [JsonPropertyName("category")]
+    public string Category { get; set; } = string.Empty;
+
+    /// <summary>Sanitized target reference.</summary>
+    [JsonPropertyName("sanitizedTarget")]
+    public string SanitizedTarget { get; set; } = string.Empty;
+
+    /// <summary>Whether submitted in preview mode.</summary>
+    [JsonPropertyName("previewMode")]
+    public bool PreviewMode { get; set; }
+}
+
+/// <summary>
+/// Request payload for <c>POST /annotations</c>.
+/// </summary>
+public sealed class CreateAnnotationRequest
+{
+    /// <summary>Annotation classification (see <see cref="AnnotationKind"/>).</summary>
+    [JsonPropertyName("kind")]
+    public string Kind { get; set; } = string.Empty;
+
+    /// <summary>Canonical URI being annotated.</summary>
+    [JsonPropertyName("node_uri")]
+    public string NodeUri { get; set; } = string.Empty;
+
+    /// <summary>Annotation title.</summary>
+    [JsonPropertyName("title")]
+    public string Title { get; set; } = string.Empty;
+
+    /// <summary>Optional note body.</summary>
+    [JsonPropertyName("note_body")]
+    public string? NoteBody { get; set; }
+}
+
+/// <summary>
+/// Tenant-isolated legal bookmark, note, or watchlist entry.
+/// </summary>
+public sealed class TenantAnnotation
+{
+    /// <summary>Annotation UUID.</summary>
+    [JsonPropertyName("id")]
+    public string Id { get; set; } = string.Empty;
+
+    /// <summary>Annotation classification (see <see cref="AnnotationKind"/>).</summary>
+    [JsonPropertyName("kind")]
+    public string Kind { get; set; } = string.Empty;
+
+    /// <summary>Annotated Canonical URI.</summary>
+    [JsonPropertyName("nodeUri")]
+    public string NodeUri { get; set; } = string.Empty;
+
+    /// <summary>Annotation title.</summary>
+    [JsonPropertyName("title")]
+    public string Title { get; set; } = string.Empty;
+
+    /// <summary>Optional note body.</summary>
+    [JsonPropertyName("noteBody")]
+    public string? NoteBody { get; set; }
+
+    /// <summary>ISO-8601 UTC last-updated timestamp.</summary>
+    [JsonPropertyName("updatedAt")]
+    public string UpdatedAt { get; set; } = string.Empty;
+}
+
+/// <summary>
+/// Response from <c>DELETE /annotations/{id}</c>.
+/// </summary>
+public sealed class DeleteAnnotationResponse
+{
+    /// <summary>True when the annotation was deleted.</summary>
+    [JsonPropertyName("deleted")]
+    public bool Deleted { get; set; }
+}
+
+/// <summary>
+/// Flat discriminated Legal Watch webhook event payload.
+/// </summary>
+public sealed class WebhookEvent
+{
+    /// <summary>Webhook event type discriminator (see <see cref="Dos.Law.WebhookEventType"/>).</summary>
+    [JsonPropertyName("event_type")]
+    public string EventType { get; set; } = string.Empty;
+
+    /// <summary>Unique delivery UUID.</summary>
+    [JsonPropertyName("delivery_id")]
+    public string DeliveryId { get; set; } = string.Empty;
+
+    /// <summary>ISO-8601 UTC occurrence timestamp.</summary>
+    [JsonPropertyName("occurred_at")]
+    public string OccurredAt { get; set; } = string.Empty;
+
+    /// <summary>Optional Canonical document URI.</summary>
+    [JsonPropertyName("doc_uri")]
+    public string? DocUri { get; set; }
+
+    /// <summary>Optional official document number.</summary>
+    [JsonPropertyName("doc_number")]
+    public string? DocNumber { get; set; }
+
+    /// <summary>Optional legal domain slugs.</summary>
+    [JsonPropertyName("domains")]
+    public IReadOnlyList<string>? Domains { get; set; }
+
+    /// <summary>Optional effective date (<c>YYYY-MM-DD</c>).</summary>
+    [JsonPropertyName("effective_from")]
+    public string? EffectiveFrom { get; set; }
+
+    /// <summary>Optional impacted entity profile slugs for <c>legal.obligation.impacted</c> events.</summary>
+    [JsonPropertyName("affected_entity_profiles")]
+    public IReadOnlyList<string>? AffectedEntityProfiles { get; set; }
+
+    /// <summary>Optional Gold verification flag.</summary>
+    [JsonPropertyName("gold_verified")]
+    public bool? GoldVerified { get; set; }
+
+    /// <summary>Optional preliminary notice flag.</summary>
+    [JsonPropertyName("preliminary")]
+    public bool? Preliminary { get; set; }
+
+    /// <summary>Optional human-readable event summary.</summary>
+    [JsonPropertyName("summary")]
+    public string? Summary { get; set; }
+}

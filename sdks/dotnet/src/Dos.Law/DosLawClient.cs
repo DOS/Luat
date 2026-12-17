@@ -1,0 +1,1114 @@
+using System.Collections.Frozen;
+using System.Globalization;
+using System.Net;
+using System.Net.Http.Headers;
+using System.Text;
+using System.Text.Json;
+using System.Text.Json.Serialization;
+
+namespace Dos.Law;
+
+/// <summary>
+/// Configuration options for <see cref="DosLawClient"/>.
+/// </summary>
+public sealed class DosLawClientOptions
+{
+    /// <summary>Unified DOS API key (<c>dos_sk_...</c>).</summary>
+    public string? ApiKey { get; set; }
+
+    /// <summary>REST v1 gateway base URL. Non-loopback endpoints must use <c>https://</c>.</summary>
+    public string BaseUrl { get; set; } = LawConstants.DefaultBaseUrl;
+
+    /// <summary>Per-attempt HTTP request timeout (default 30 seconds).</summary>
+    public TimeSpan Timeout { get; set; } = TimeSpan.FromSeconds(30);
+
+    /// <summary>Maximum automatic retry attempts on <c>429</c>/<c>503</c> for safe routes (0..5, default 2).</summary>
+    public int MaxRetries { get; set; } = 2;
+
+    /// <summary>Base exponential backoff delay for automatic retries (default 250ms).</summary>
+    public TimeSpan RetryBaseDelay { get; set; } = TimeSpan.FromMilliseconds(250);
+
+    /// <summary>Maximum retry delay cap, including <c>Retry-After</c> ceilings (default 10s).</summary>
+    public TimeSpan RetryMaxDelay { get; set; } = TimeSpan.FromSeconds(10);
+
+    /// <summary>Custom <c>User-Agent</c> header sent on outbound REST requests.</summary>
+    public string UserAgent { get; set; } = LawClientShared.DefaultUserAgent;
+
+    /// <summary>Optional pre-configured <see cref="System.Net.Http.HttpClient"/> instance.</summary>
+    public HttpClient? HttpClient { get; set; }
+
+    /// <summary>Optional custom <see cref="System.Net.Http.HttpMessageHandler"/> when <see cref="HttpClient"/> is not supplied.</summary>
+    public HttpMessageHandler? HttpMessageHandler { get; set; }
+}
+
+internal static class LawClientShared
+{
+    internal const int MaxAllowedRetries = 5;
+    internal const int MaxIssuerRunes = 120;
+    internal const int MinLegalYear = 1945;
+    internal const int MaxLegalYear = 2100;
+    internal const string DefaultUserAgent = $"dos-law-dotnet/{LawConstants.SdkVersion}";
+
+    private static readonly FrozenSet<string> CatalogDocTypeSet =
+        LawConstants.CatalogDocTypeInputs.ToFrozenSet(StringComparer.Ordinal);
+
+    private static readonly FrozenSet<string> EffectivenessStatusSet =
+        LawConstants.EffectivenessStatuses.ToFrozenSet(StringComparer.Ordinal);
+
+    private static readonly FrozenSet<string> SearchInScopeSet =
+        LawConstants.SearchInScopes.ToFrozenSet(StringComparer.Ordinal);
+
+    private static readonly FrozenSet<string> JurisdictionScopeSet =
+        LawConstants.JurisdictionScopes.ToFrozenSet(StringComparer.Ordinal);
+
+    private static readonly FrozenSet<string> CatalogSortSet =
+        LawConstants.BrowseCatalogSorts.ToFrozenSet(StringComparer.Ordinal);
+
+    private static readonly FrozenSet<string> LegalLocaleSet =
+        LawConstants.LegalLocales.ToFrozenSet(StringComparer.Ordinal);
+
+    internal static string? TrimToNull(string? value)
+    {
+        if (string.IsNullOrWhiteSpace(value))
+        {
+            return null;
+        }
+
+        return value.Trim();
+    }
+
+    internal static string ValidateApiKey(string? apiKey, string paramName)
+    {
+        if (string.IsNullOrWhiteSpace(apiKey))
+        {
+            throw new ArgumentException("A non-empty apiKey (dos_sk_...) is required.", paramName);
+        }
+
+        return apiKey;
+    }
+
+    internal static string ValidateEndpointUrl(string? rawUrl, string fieldName)
+    {
+        var trimmed = rawUrl?.Trim() ?? string.Empty;
+        if (trimmed.Length == 0)
+        {
+            throw new ArgumentException($"doslaw: {fieldName} must not be empty.", fieldName);
+        }
+
+        if (trimmed.IndexOfAny([' ', '\t', '\r', '\n']) >= 0)
+        {
+            throw new ArgumentException($"doslaw: {fieldName} must not contain whitespace.", fieldName);
+        }
+
+        if (!Uri.TryCreate(trimmed, UriKind.Absolute, out var parsed))
+        {
+            throw new ArgumentException($"doslaw: invalid {fieldName}: '{trimmed}'.", fieldName);
+        }
+
+        if (!string.IsNullOrEmpty(parsed.UserInfo))
+        {
+            throw new ArgumentException($"doslaw: {fieldName} must not include embedded credentials.", fieldName);
+        }
+
+        if (trimmed.IndexOfAny(['?', '#']) >= 0 ||
+            !string.IsNullOrEmpty(parsed.Query) ||
+            !string.IsNullOrEmpty(parsed.Fragment))
+        {
+            throw new ArgumentException($"doslaw: {fieldName} must not include query parameters or fragments.", fieldName);
+        }
+
+        var host = parsed.DnsSafeHost;
+        if (string.IsNullOrEmpty(host))
+        {
+            throw new ArgumentException($"doslaw: {fieldName} must include a host.", fieldName);
+        }
+
+        if (parsed.Port is < 1 or > 65535)
+        {
+            throw new ArgumentException($"doslaw: invalid port in {fieldName}.", fieldName);
+        }
+
+        var scheme = parsed.Scheme.ToLowerInvariant();
+        if (scheme == "https")
+        {
+            // Always allowed.
+        }
+        else if (scheme == "http")
+        {
+            if (!IsLoopbackHost(host))
+            {
+                throw new ArgumentException(
+                    $"doslaw: {fieldName} must use https:// for non-loopback hosts (got {parsed.Authority}).",
+                    fieldName);
+            }
+        }
+        else
+        {
+            throw new ArgumentException(
+                $"doslaw: {fieldName} must use https:// (got scheme '{parsed.Scheme}').",
+                fieldName);
+        }
+
+        return trimmed.TrimEnd('/');
+    }
+
+    internal static bool IsLoopbackHost(string host)
+    {
+        if (string.Equals(host, "localhost", StringComparison.OrdinalIgnoreCase))
+        {
+            return true;
+        }
+
+        var unbracketed = host.TrimStart('[').TrimEnd(']');
+        return IPAddress.TryParse(unbracketed, out var ip) && IPAddress.IsLoopback(ip);
+    }
+
+    internal static void ValidateTimeoutAndRetryConfig(
+        TimeSpan timeout,
+        int maxRetries,
+        TimeSpan retryBaseDelay,
+        TimeSpan retryMaxDelay)
+    {
+        if (timeout <= TimeSpan.Zero)
+        {
+            throw new ArgumentOutOfRangeException(nameof(timeout), $"doslaw: timeout must be positive, got {timeout}.");
+        }
+
+        if (maxRetries < 0 || maxRetries > MaxAllowedRetries)
+        {
+            throw new ArgumentOutOfRangeException(
+                nameof(maxRetries),
+                $"doslaw: maxRetries must be between 0 and {MaxAllowedRetries}, got {maxRetries}.");
+        }
+
+        if (retryBaseDelay < TimeSpan.Zero)
+        {
+            throw new ArgumentOutOfRangeException(nameof(retryBaseDelay), "doslaw: retryBaseDelay must be non-negative.");
+        }
+
+        if (retryMaxDelay < TimeSpan.Zero)
+        {
+            throw new ArgumentOutOfRangeException(nameof(retryMaxDelay), "doslaw: retryMaxDelay must be non-negative.");
+        }
+    }
+
+    internal static HttpClient ResolveHttpClient(
+        HttpClient? httpClient,
+        HttpMessageHandler? handler,
+        out bool ownsHttpClient)
+    {
+        if (httpClient is not null)
+        {
+            ownsHttpClient = false;
+            return httpClient;
+        }
+
+        ownsHttpClient = true;
+        if (handler is not null)
+        {
+            return new HttpClient(handler, disposeHandler: false)
+            {
+                Timeout = Timeout.InfiniteTimeSpan,
+            };
+        }
+
+        return new HttpClient
+        {
+            Timeout = Timeout.InfiniteTimeSpan,
+        };
+    }
+
+    internal static TimeSpan? ParseRetryAfter(HttpResponseHeaders headers)
+    {
+        if (headers.TryGetValues("Retry-After", out var values))
+        {
+            foreach (var raw in values)
+            {
+                var trimmed = raw?.Trim();
+                if (!string.IsNullOrEmpty(trimmed) &&
+                    int.TryParse(trimmed, NumberStyles.None, CultureInfo.InvariantCulture, out var secs) &&
+                    secs >= 0)
+                {
+                    return TimeSpan.FromSeconds(secs);
+                }
+            }
+        }
+
+        if (headers.RetryAfter?.Delta is { } delta && delta >= TimeSpan.Zero)
+        {
+            return delta;
+        }
+
+        return null;
+    }
+
+    internal static TimeSpan? ComputeRetryDelay(
+        int attempt,
+        TimeSpan? retryAfter,
+        TimeSpan baseDelay,
+        TimeSpan maxDelay)
+    {
+        if (retryAfter.HasValue)
+        {
+            return retryAfter.Value > maxDelay ? null : retryAfter.Value;
+        }
+
+        var delay = baseDelay;
+        for (var i = 0; i < attempt; i++)
+        {
+            if (delay >= maxDelay)
+            {
+                return maxDelay;
+            }
+
+            delay = delay > maxDelay / 2 ? maxDelay : delay * 2;
+        }
+
+        return delay > maxDelay ? maxDelay : delay;
+    }
+
+    internal static async Task<(HttpStatusCode StatusCode, HttpResponseHeaders Headers, string? ContentType, byte[] RawBody)> SendAttemptAsync(
+        HttpClient httpClient,
+        TimeSpan timeout,
+        Func<HttpRequestMessage> buildRequest,
+        CancellationToken cancellationToken)
+    {
+        using var attemptCts = timeout > TimeSpan.Zero
+            ? CancellationTokenSource.CreateLinkedTokenSource(cancellationToken)
+            : null;
+        attemptCts?.CancelAfter(timeout);
+        var effectiveToken = attemptCts?.Token ?? cancellationToken;
+
+        using var request = buildRequest();
+        try
+        {
+            using var response = await httpClient
+                .SendAsync(request, HttpCompletionOption.ResponseContentRead, effectiveToken)
+                .ConfigureAwait(false);
+            var rawBody = await response.Content.ReadAsByteArrayAsync(effectiveToken).ConfigureAwait(false);
+            var contentType = response.Content.Headers.ContentType?.MediaType;
+            return (response.StatusCode, response.Headers, contentType, rawBody);
+        }
+        catch (OperationCanceledException ex) when (!cancellationToken.IsCancellationRequested && attemptCts?.IsCancellationRequested == true)
+        {
+            throw new TimeoutException($"doslaw: HTTP request timed out after {timeout}.", ex);
+        }
+    }
+
+    internal static string? ExtractRequestId(HttpResponseHeaders headers)
+    {
+        if (headers.TryGetValues("X-Request-Id", out var values))
+        {
+            foreach (var v in values)
+            {
+                var trimmed = TrimToNull(v);
+                if (trimmed is not null)
+                {
+                    return trimmed;
+                }
+            }
+        }
+
+        return null;
+    }
+
+    internal static (string? Scope, string? Province) ValidateJurisdictionFilter(string? scope, string? province)
+    {
+        var cleanScope = TrimToNull(scope);
+        var cleanProvince = TrimToNull(province);
+
+        if (cleanScope is not null && !JurisdictionScopeSet.Contains(cleanScope))
+        {
+            throw new ArgumentException(
+                $"doslaw: invalid jurisdiction scope '{cleanScope}' (must be central, provincial, or all).",
+                nameof(scope));
+        }
+
+        if (string.Equals(cleanScope, JurisdictionScope.Central, StringComparison.Ordinal) && cleanProvince is not null)
+        {
+            throw new ArgumentException(
+                "doslaw: invalid jurisdiction filter: scope 'central' cannot be combined with a province filter.");
+        }
+
+        return (cleanScope, cleanProvince);
+    }
+
+    internal static (string? DocType, string? Status, string? Issuer, int? Year, string? SearchIn) ValidateAdvancedFilters(
+        string? docType,
+        string? status,
+        string? issuer,
+        int? year,
+        string? searchIn)
+    {
+        var cleanDocType = TrimToNull(docType);
+        if (cleanDocType is not null && !CatalogDocTypeSet.Contains(cleanDocType))
+        {
+            throw new ArgumentException($"doslaw: invalid doc_type '{cleanDocType}'.", nameof(docType));
+        }
+
+        var cleanStatus = TrimToNull(status);
+        if (cleanStatus is not null && !EffectivenessStatusSet.Contains(cleanStatus))
+        {
+            throw new ArgumentException($"doslaw: invalid status '{cleanStatus}'.", nameof(status));
+        }
+
+        var cleanIssuer = TrimToNull(issuer);
+        if (cleanIssuer is not null && cleanIssuer.EnumerateRunes().Count() > MaxIssuerRunes)
+        {
+            throw new ArgumentException($"doslaw: issuer must be at most {MaxIssuerRunes} characters.", nameof(issuer));
+        }
+
+        if (year.HasValue && (year.Value < MinLegalYear || year.Value > MaxLegalYear))
+        {
+            throw new ArgumentOutOfRangeException(
+                nameof(year),
+                $"doslaw: year must be between {MinLegalYear} and {MaxLegalYear}.");
+        }
+
+        var cleanSearchIn = TrimToNull(searchIn);
+        if (cleanSearchIn is not null && !SearchInScopeSet.Contains(cleanSearchIn))
+        {
+            throw new ArgumentException(
+                $"doslaw: invalid search_in '{cleanSearchIn}' (must be all, number, title, or content).",
+                nameof(searchIn));
+        }
+
+        return (cleanDocType, cleanStatus, cleanIssuer, year, cleanSearchIn);
+    }
+
+    internal static string? ValidateLocale(string? locale)
+    {
+        var cleanLocale = TrimToNull(locale);
+        if (cleanLocale is not null && !LegalLocaleSet.Contains(cleanLocale))
+        {
+            throw new ArgumentException($"doslaw: invalid locale '{cleanLocale}' (must be vi or en).", nameof(locale));
+        }
+
+        return cleanLocale;
+    }
+
+    internal static string? ValidateCatalogSort(string? sort)
+    {
+        var cleanSort = TrimToNull(sort);
+        if (cleanSort is not null && !CatalogSortSet.Contains(cleanSort))
+        {
+            throw new ArgumentException($"doslaw: invalid sort '{cleanSort}'.", nameof(sort));
+        }
+
+        return cleanSort;
+    }
+
+    internal static SearchLawsRequest BuildSearchLawsPayload(SearchLawsRequest? req)
+    {
+        if (req is null || string.IsNullOrWhiteSpace(req.Query))
+        {
+            throw new ArgumentException("doslaw: SearchLaws requires a non-empty Query.", nameof(req));
+        }
+
+        var (scope, province) = ValidateJurisdictionFilter(req.Scope, req.Province);
+        var (docType, status, issuer, year, searchIn) = ValidateAdvancedFilters(
+            req.DocType,
+            req.Status,
+            req.Issuer,
+            req.Year,
+            req.SearchIn);
+
+        if (req.Limit is < 0)
+        {
+            throw new ArgumentOutOfRangeException(nameof(req), "doslaw: Limit must be non-negative.");
+        }
+
+        return new SearchLawsRequest
+        {
+            Query = req.Query,
+            Domains = req.Domains,
+            AsOfDate = TrimToNull(req.AsOfDate),
+            MinTier = TrimToNull(req.MinTier),
+            Limit = req.Limit is > 0 ? req.Limit : null,
+            Scope = scope,
+            Province = province,
+            DocType = docType,
+            Status = status,
+            Issuer = issuer,
+            Year = year,
+            SearchIn = searchIn,
+        };
+    }
+
+    internal static ByteArrayContent CreateJsonContent<T>(T payload)
+    {
+        var bytes = JsonSerializer.SerializeToUtf8Bytes(payload, DosLawJson.Options);
+        var content = new ByteArrayContent(bytes);
+        content.Headers.ContentType = new MediaTypeHeaderValue("application/json");
+        return content;
+    }
+
+    internal static LawApiException BuildApiException(
+        HttpStatusCode statusCode,
+        HttpResponseHeaders headers,
+        byte[] rawBody,
+        string fallbackMessage)
+    {
+        var requestId = ExtractRequestId(headers);
+        var retryAfter = ParseRetryAfter(headers);
+        var rawText = rawBody.Length > 0 ? Encoding.UTF8.GetString(rawBody) : null;
+
+        string? errType = null;
+        string? errCode = null;
+        var message = fallbackMessage;
+
+        if (rawBody.Length > 0)
+        {
+            try
+            {
+                var env = JsonSerializer.Deserialize<ApiErrorEnvelope>(rawBody, DosLawJson.Options);
+                if (env?.Error is { } err)
+                {
+                    errType = err.Type;
+                    errCode = err.Code;
+                    if (!string.IsNullOrWhiteSpace(err.Message))
+                    {
+                        message = err.Message;
+                    }
+
+                    if (!string.IsNullOrWhiteSpace(err.RequestId))
+                    {
+                        requestId = err.RequestId.Trim();
+                    }
+                }
+            }
+            catch (JsonException)
+            {
+                // Ignore non-JSON error bodies and surface status + raw body.
+            }
+        }
+
+        return new LawApiException(
+            message: message,
+            statusCode: (int)statusCode,
+            code: errCode,
+            errorType: errType,
+            requestId: requestId,
+            retryAfter: retryAfter,
+            rawBody: rawText);
+    }
+
+    private sealed class ApiErrorEnvelope
+    {
+        [JsonPropertyName("error")]
+        public ApiErrorDetail? Error { get; set; }
+    }
+
+    private sealed class ApiErrorDetail
+    {
+        [JsonPropertyName("type")]
+        public string? Type { get; set; }
+
+        [JsonPropertyName("code")]
+        public string? Code { get; set; }
+
+        [JsonPropertyName("message")]
+        public string? Message { get; set; }
+
+        [JsonPropertyName("request_id")]
+        public string? RequestId { get; set; }
+    }
+}
+
+/// <summary>
+/// Zero-dependency async REST v1 client for the DOS Legal Core API (<c>https://api.dos.ai/v1/law</c>).
+/// </summary>
+public sealed class DosLawClient : IDisposable
+{
+    /// <summary>Production unified DOS Legal REST v1 gateway URL.</summary>
+    public const string DefaultBaseUrl = LawConstants.DefaultBaseUrl;
+
+    private readonly string _apiKey;
+    private readonly string _baseUrl;
+    private readonly HttpClient _httpClient;
+    private readonly bool _ownsHttpClient;
+    private readonly TimeSpan _timeout;
+    private readonly int _maxRetries;
+    private readonly TimeSpan _retryBaseDelay;
+    private readonly TimeSpan _retryMaxDelay;
+    private readonly string _userAgent;
+    private bool _disposed;
+
+    /// <summary>
+    /// Initializes a new <see cref="DosLawClient"/> with an API key and optional configuration.
+    /// </summary>
+    public DosLawClient(string apiKey, DosLawClientOptions? options = null)
+        : this(apiKey, options?.HttpClient, options?.HttpMessageHandler, options)
+    {
+    }
+
+    /// <summary>
+    /// Initializes a new <see cref="DosLawClient"/> from <see cref="DosLawClientOptions"/>.
+    /// </summary>
+    public DosLawClient(DosLawClientOptions options)
+        : this(
+            (options ?? throw new ArgumentNullException(nameof(options))).ApiKey!,
+            options.HttpClient,
+            options.HttpMessageHandler,
+            options)
+    {
+    }
+
+    /// <summary>
+    /// Initializes a new <see cref="DosLawClient"/> using an injected <see cref="HttpClient"/> (e.g., via <c>IHttpClientFactory</c> DI).
+    /// </summary>
+    public DosLawClient(HttpClient httpClient, DosLawClientOptions options)
+        : this(
+            (options ?? throw new ArgumentNullException(nameof(options))).ApiKey!,
+            httpClient ?? throw new ArgumentNullException(nameof(httpClient)),
+            null,
+            options)
+    {
+    }
+
+    /// <summary>
+    /// Initializes a new <see cref="DosLawClient"/> using an API key and injected <see cref="HttpClient"/>.
+    /// </summary>
+    public DosLawClient(string apiKey, HttpClient httpClient, DosLawClientOptions? options = null)
+        : this(apiKey, httpClient ?? throw new ArgumentNullException(nameof(httpClient)), null, options)
+    {
+    }
+
+    /// <summary>
+    /// Initializes a new <see cref="DosLawClient"/> using an API key and custom <see cref="HttpMessageHandler"/>.
+    /// </summary>
+    public DosLawClient(string apiKey, HttpMessageHandler handler, DosLawClientOptions? options = null)
+        : this(apiKey, null, handler ?? throw new ArgumentNullException(nameof(handler)), options)
+    {
+    }
+
+    private DosLawClient(
+        string apiKey,
+        HttpClient? httpClient,
+        HttpMessageHandler? handler,
+        DosLawClientOptions? options)
+    {
+        _apiKey = LawClientShared.ValidateApiKey(apiKey, nameof(apiKey));
+        var opts = options ?? new DosLawClientOptions();
+
+        _baseUrl = LawClientShared.ValidateEndpointUrl(opts.BaseUrl, nameof(opts.BaseUrl));
+        LawClientShared.ValidateTimeoutAndRetryConfig(
+            opts.Timeout,
+            opts.MaxRetries,
+            opts.RetryBaseDelay,
+            opts.RetryMaxDelay);
+
+        _timeout = opts.Timeout;
+        _maxRetries = opts.MaxRetries;
+        _retryBaseDelay = opts.RetryBaseDelay;
+        _retryMaxDelay = opts.RetryMaxDelay;
+        _userAgent = LawClientShared.TrimToNull(opts.UserAgent) ?? LawClientShared.DefaultUserAgent;
+        _httpClient = LawClientShared.ResolveHttpClient(httpClient, handler, out _ownsHttpClient);
+    }
+
+    /// <summary>Calls <c>GET /catalog</c> with optional domain, doc_type, temporal, jurisdiction, and pagination filters.</summary>
+    public Task<CatalogResponse> BrowseCatalogAsync(
+        BrowseCatalogRequest? request = null,
+        CancellationToken cancellationToken = default)
+    {
+        var query = BuildBrowseCatalogQuery(request);
+        return SendAsync<object, CatalogResponse>(HttpMethod.Get, "/catalog", query, null, retryable: true, cancellationToken);
+    }
+
+    /// <summary>Calls <c>POST /search</c> for hybrid bitemporal Vietnamese legal search.</summary>
+    public Task<EvidencePack> SearchLawsAsync(
+        SearchLawsRequest request,
+        CancellationToken cancellationToken = default)
+    {
+        var payload = LawClientShared.BuildSearchLawsPayload(request);
+        return SendAsync<SearchLawsRequest, EvidencePack>(HttpMethod.Post, "/search", null, payload, retryable: true, cancellationToken);
+    }
+
+    /// <summary>Calls <c>GET /article</c> to fetch an exact clause/article by Canonical URI.</summary>
+    public Task<GetArticleResponse> GetArticleAsync(
+        GetArticleRequest request,
+        CancellationToken cancellationToken = default)
+    {
+        if (request is null || string.IsNullOrWhiteSpace(request.NodeUri))
+        {
+            throw new ArgumentException("doslaw: GetArticleAsync requires a non-empty NodeUri.", nameof(request));
+        }
+
+        var query = new List<KeyValuePair<string, string>>
+        {
+            new("node_uri", request.NodeUri),
+        };
+        if (LawClientShared.TrimToNull(request.AsOfDate) is { } asOf)
+        {
+            query.Add(new("as_of_date", asOf));
+        }
+
+        return SendAsync<object, GetArticleResponse>(HttpMethod.Get, "/article", query, null, retryable: true, cancellationToken);
+    }
+
+    /// <summary>Calls <c>GET /as-of</c> to reconstruct a point-in-time consolidated document view.</summary>
+    public Task<LawAsOfResponse> GetLawAsOfAsync(
+        GetLawAsOfRequest request,
+        CancellationToken cancellationToken = default)
+    {
+        if (request is null || string.IsNullOrWhiteSpace(request.DocUri) || string.IsNullOrWhiteSpace(request.AsOfDate))
+        {
+            throw new ArgumentException("doslaw: GetLawAsOfAsync requires non-empty DocUri and AsOfDate.", nameof(request));
+        }
+
+        var query = new List<KeyValuePair<string, string>>
+        {
+            new("doc_uri", request.DocUri),
+            new("as_of_date", request.AsOfDate),
+        };
+        if (LawClientShared.ValidateLocale(request.Locale) is { } locale)
+        {
+            query.Add(new("locale", locale));
+        }
+
+        return SendAsync<object, LawAsOfResponse>(HttpMethod.Get, "/as-of", query, null, retryable: true, cancellationToken);
+    }
+
+    /// <summary>Calls <c>POST /effectiveness</c> for deterministic point-in-time effectiveness verification.</summary>
+    public Task<CheckEffectivenessResponse> CheckEffectivenessAsync(
+        CheckEffectivenessRequest request,
+        CancellationToken cancellationToken = default)
+    {
+        if (request is null || string.IsNullOrWhiteSpace(request.DocUriOrNodeUri) || string.IsNullOrWhiteSpace(request.AsOfDate))
+        {
+            throw new ArgumentException(
+                "doslaw: CheckEffectivenessAsync requires non-empty DocUriOrNodeUri and AsOfDate.",
+                nameof(request));
+        }
+
+        return SendAsync<CheckEffectivenessRequest, CheckEffectivenessResponse>(
+            HttpMethod.Post, "/effectiveness", null, request, retryable: true, cancellationToken);
+    }
+
+    /// <summary>Calls <c>POST /compare</c> for a clause-level diff between two legal dates.</summary>
+    public Task<CompareVersionsResponse> CompareVersionsAsync(
+        CompareVersionsRequest request,
+        CancellationToken cancellationToken = default)
+    {
+        if (request is null ||
+            string.IsNullOrWhiteSpace(request.NodeUri) ||
+            string.IsNullOrWhiteSpace(request.DateA) ||
+            string.IsNullOrWhiteSpace(request.DateB))
+        {
+            throw new ArgumentException(
+                "doslaw: CompareVersionsAsync requires non-empty NodeUri, DateA, and DateB.",
+                nameof(request));
+        }
+
+        return SendAsync<CompareVersionsRequest, CompareVersionsResponse>(
+            HttpMethod.Post, "/compare", null, request, retryable: true, cancellationToken);
+    }
+
+    /// <summary>Calls <c>POST /related</c> for recursive temporal knowledge graph traversal.</summary>
+    public Task<GetRelatedLawsResponse> GetRelatedLawsAsync(
+        GetRelatedLawsRequest request,
+        CancellationToken cancellationToken = default)
+    {
+        if (request is null || string.IsNullOrWhiteSpace(request.DocUri))
+        {
+            throw new ArgumentException("doslaw: GetRelatedLawsAsync requires a non-empty DocUri.", nameof(request));
+        }
+
+        return SendAsync<GetRelatedLawsRequest, GetRelatedLawsResponse>(
+            HttpMethod.Post, "/related", null, request, retryable: true, cancellationToken);
+    }
+
+    /// <summary>Calls <c>POST /recent-changes</c> to list newly published, amended, repealed, or upcoming legal changes.</summary>
+    public Task<GetRecentChangesResponse> GetRecentChangesAsync(
+        GetRecentChangesRequest request,
+        CancellationToken cancellationToken = default)
+    {
+        if (request is null || string.IsNullOrWhiteSpace(request.SinceDate))
+        {
+            throw new ArgumentException("doslaw: GetRecentChangesAsync requires a non-empty SinceDate.", nameof(request));
+        }
+
+        return SendAsync<GetRecentChangesRequest, GetRecentChangesResponse>(
+            HttpMethod.Post, "/recent-changes", null, request, retryable: true, cancellationToken);
+    }
+
+    /// <summary>Calls <c>POST /wiki/topics</c> to fetch a derived Legal Wiki synthesis by slug or query.</summary>
+    public Task<GetWikiTopicResponse> GetWikiTopicAsync(
+        GetWikiTopicRequest request,
+        CancellationToken cancellationToken = default)
+    {
+        if (request is null || string.IsNullOrWhiteSpace(request.SlugOrQuery))
+        {
+            throw new ArgumentException("doslaw: GetWikiTopicAsync requires a non-empty SlugOrQuery.", nameof(request));
+        }
+
+        return SendAsync<GetWikiTopicRequest, GetWikiTopicResponse>(
+            HttpMethod.Post, "/wiki/topics", null, request, retryable: true, cancellationToken);
+    }
+
+    /// <summary>Calls <c>GET /wiki/topics/{slug}</c> to fetch a derived Legal Wiki synthesis by exact slug.</summary>
+    public Task<GetWikiTopicResponse> GetWikiTopicBySlugAsync(
+        string slug,
+        bool? includeStale = null,
+        CancellationToken cancellationToken = default)
+    {
+        var cleanSlug = LawClientShared.TrimToNull(slug)
+            ?? throw new ArgumentException("doslaw: GetWikiTopicBySlugAsync requires a non-empty slug.", nameof(slug));
+
+        List<KeyValuePair<string, string>>? query = null;
+        if (includeStale.HasValue)
+        {
+            query = [new("include_stale", includeStale.Value ? "true" : "false")];
+        }
+
+        return SendAsync<object, GetWikiTopicResponse>(
+            HttpMethod.Get,
+            "/wiki/topics/" + Uri.EscapeDataString(cleanSlug),
+            query,
+            null,
+            retryable: true,
+            cancellationToken);
+    }
+
+    /// <summary>Calls <c>POST /citations/verify</c> for anti-hallucination citation verification.</summary>
+    public Task<VerifyCitationResponse> VerifyCitationAsync(
+        VerifyCitationRequest request,
+        CancellationToken cancellationToken = default)
+    {
+        if (request is null ||
+            string.IsNullOrWhiteSpace(request.ClaimText) ||
+            string.IsNullOrWhiteSpace(request.CitedDocNumber))
+        {
+            throw new ArgumentException(
+                "doslaw: VerifyCitationAsync requires non-empty ClaimText and CitedDocNumber.",
+                nameof(request));
+        }
+
+        return SendAsync<VerifyCitationRequest, VerifyCitationResponse>(
+            HttpMethod.Post, "/citations/verify", null, request, retryable: true, cancellationToken);
+    }
+
+    /// <summary>Calls <c>POST /compliance/obligations</c> to query human-approved statutory compliance rules.</summary>
+    public Task<CheckObligationsResponse> CheckObligationsAsync(
+        CheckObligationsRequest request,
+        CancellationToken cancellationToken = default)
+    {
+        if (request is null || (request.EntityProfile is null && string.IsNullOrWhiteSpace(request.EntityProfileId)))
+        {
+            throw new ArgumentException(
+                "doslaw: CheckObligationsAsync requires either EntityProfile or EntityProfileId.",
+                nameof(request));
+        }
+
+        if (string.IsNullOrWhiteSpace(request.PeriodYM))
+        {
+            throw new ArgumentException("doslaw: CheckObligationsAsync requires a non-empty PeriodYM.", nameof(request));
+        }
+
+        return SendAsync<CheckObligationsRequest, CheckObligationsResponse>(
+            HttpMethod.Post, "/compliance/obligations", null, request, retryable: true, cancellationToken);
+    }
+
+    /// <summary>Calls <c>GET /watch/subscriptions</c> to list active Legal Watch webhook subscriptions.</summary>
+    public Task<ListWatchSubscriptionsResponse> ListWatchSubscriptionsAsync(
+        CancellationToken cancellationToken = default) =>
+        SendAsync<object, ListWatchSubscriptionsResponse>(
+            HttpMethod.Get, "/watch/subscriptions", null, null, retryable: true, cancellationToken);
+
+    /// <summary>
+    /// Calls <c>POST /watch/subscriptions</c> to create a Legal Watch HMAC webhook subscription.
+    /// Note: <c>tenant_org_id</c> is bound server-side and is never sent; this mutating call is never auto-retried.
+    /// </summary>
+    public Task<SubscribeChangesResponse> SubscribeChangesAsync(
+        SubscribeChangesRequest request,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+
+        var payload = new SubscribeChangesRequest
+        {
+            Domains = request.Domains,
+            DocUris = request.DocUris,
+            EntityProfileId = request.EntityProfileId,
+            WebhookUrl = request.WebhookUrl,
+        };
+
+        return SendAsync<SubscribeChangesRequest, SubscribeChangesResponse>(
+            HttpMethod.Post, "/watch/subscriptions", null, payload, retryable: false, cancellationToken);
+    }
+
+    /// <summary>Calls <c>DELETE /watch/subscriptions/{id}</c>.</summary>
+    public Task<DeleteWatchSubscriptionResponse> DeleteWatchSubscriptionAsync(
+        string subscriptionId,
+        CancellationToken cancellationToken = default)
+    {
+        var cleanId = LawClientShared.TrimToNull(subscriptionId)
+            ?? throw new ArgumentException(
+                "doslaw: DeleteWatchSubscriptionAsync requires a non-empty subscriptionId.",
+                nameof(subscriptionId));
+
+        return SendAsync<object, DeleteWatchSubscriptionResponse>(
+            HttpMethod.Delete,
+            "/watch/subscriptions/" + Uri.EscapeDataString(cleanId),
+            null,
+            null,
+            retryable: true,
+            cancellationToken);
+    }
+
+    /// <summary>Calls <c>POST /feedback</c> to submit practitioner legal feedback (non-retryable).</summary>
+    public Task<FeedbackSubmissionReceipt> SubmitFeedbackAsync(
+        SubmitFeedbackRequest request,
+        CancellationToken cancellationToken = default)
+    {
+        if (request is null ||
+            string.IsNullOrWhiteSpace(request.Category) ||
+            string.IsNullOrWhiteSpace(request.Summary))
+        {
+            throw new ArgumentException(
+                "doslaw: SubmitFeedbackAsync requires non-empty Category and Summary.",
+                nameof(request));
+        }
+
+        return SendAsync<SubmitFeedbackRequest, FeedbackSubmissionReceipt>(
+            HttpMethod.Post, "/feedback", null, request, retryable: false, cancellationToken);
+    }
+
+    /// <summary>Calls <c>GET /annotations</c> to list tenant-isolated legal bookmarks, notes, and watchlists.</summary>
+    public Task<IReadOnlyList<TenantAnnotation>> ListAnnotationsAsync(
+        CancellationToken cancellationToken = default) =>
+        SendAsync<object, IReadOnlyList<TenantAnnotation>>(
+            HttpMethod.Get, "/annotations", null, null, retryable: true, cancellationToken);
+
+    /// <summary>Calls <c>POST /annotations</c> to create a tenant-isolated annotation (non-retryable).</summary>
+    public Task<TenantAnnotation> CreateAnnotationAsync(
+        CreateAnnotationRequest request,
+        CancellationToken cancellationToken = default)
+    {
+        if (request is null ||
+            string.IsNullOrWhiteSpace(request.Kind) ||
+            string.IsNullOrWhiteSpace(request.NodeUri) ||
+            string.IsNullOrWhiteSpace(request.Title))
+        {
+            throw new ArgumentException(
+                "doslaw: CreateAnnotationAsync requires non-empty Kind, NodeUri, and Title.",
+                nameof(request));
+        }
+
+        return SendAsync<CreateAnnotationRequest, TenantAnnotation>(
+            HttpMethod.Post, "/annotations", null, request, retryable: false, cancellationToken);
+    }
+
+    /// <summary>Calls <c>DELETE /annotations/{id}</c>.</summary>
+    public Task<DeleteAnnotationResponse> DeleteAnnotationAsync(
+        string annotationId,
+        CancellationToken cancellationToken = default)
+    {
+        var cleanId = LawClientShared.TrimToNull(annotationId)
+            ?? throw new ArgumentException(
+                "doslaw: DeleteAnnotationAsync requires a non-empty annotationId.",
+                nameof(annotationId));
+
+        return SendAsync<object, DeleteAnnotationResponse>(
+            HttpMethod.Delete,
+            "/annotations/" + Uri.EscapeDataString(cleanId),
+            null,
+            null,
+            retryable: true,
+            cancellationToken);
+    }
+
+    /// <summary>Calls <c>GET /openapi.json</c> to fetch the live OpenAPI 3.1 document.</summary>
+    public Task<JsonElement> GetOpenApiSpecAsync(CancellationToken cancellationToken = default) =>
+        SendAsync<object, JsonElement>(
+            HttpMethod.Get, "/openapi.json", null, null, retryable: true, cancellationToken);
+
+    /// <inheritdoc />
+    public void Dispose()
+    {
+        if (!_disposed)
+        {
+            if (_ownsHttpClient)
+            {
+                _httpClient.Dispose();
+            }
+
+            _disposed = true;
+        }
+    }
+
+    private static List<KeyValuePair<string, string>>? BuildBrowseCatalogQuery(BrowseCatalogRequest? req)
+    {
+        if (req is null)
+        {
+            return null;
+        }
+
+        var (scope, province) = LawClientShared.ValidateJurisdictionFilter(req.Scope, req.Province);
+        var (docType, status, issuer, year, _) = LawClientShared.ValidateAdvancedFilters(
+            req.DocType,
+            req.Status,
+            req.Issuer,
+            req.Year,
+            null);
+        var sort = LawClientShared.ValidateCatalogSort(req.Sort);
+
+        if (req.Page is < 0)
+        {
+            throw new ArgumentOutOfRangeException(nameof(req), "doslaw: Page must be non-negative.");
+        }
+
+        if (req.Limit is < 0)
+        {
+            throw new ArgumentOutOfRangeException(nameof(req), "doslaw: Limit must be non-negative.");
+        }
+
+        var query = new List<KeyValuePair<string, string>>();
+        if (LawClientShared.TrimToNull(req.Domain) is { } domain)
+        {
+            query.Add(new("domain", domain));
+        }
+
+        if (docType is not null)
+        {
+            query.Add(new("doc_type", docType));
+        }
+
+        if (LawClientShared.TrimToNull(req.AsOfDate) is { } asOf)
+        {
+            query.Add(new("as_of_date", asOf));
+        }
+
+        if (status is not null)
+        {
+            query.Add(new("status", status));
+        }
+
+        if (issuer is not null)
+        {
+            query.Add(new("issuer", issuer));
+        }
+
+        if (year.HasValue)
+        {
+            query.Add(new("year", year.Value.ToString(CultureInfo.InvariantCulture)));
+        }
+
+        if (sort is not null)
+        {
+            query.Add(new("sort", sort));
+        }
+
+        if (req.Page is > 0)
+        {
+            query.Add(new("page", req.Page.Value.ToString(CultureInfo.InvariantCulture)));
+        }
+
+        if (req.Limit is > 0)
+        {
+            query.Add(new("limit", req.Limit.Value.ToString(CultureInfo.InvariantCulture)));
+        }
+
+        if (scope is not null)
+        {
+            query.Add(new("scope", scope));
+        }
+
+        if (province is not null)
+        {
+            query.Add(new("province", province));
+        }
+
+        return query.Count > 0 ? query : null;
+    }
+
+    private async Task<TResponse> SendAsync<TRequest, TResponse>(
+        HttpMethod method,
+        string path,
+        List<KeyValuePair<string, string>>? query,
+        TRequest? body,
+        bool retryable,
+        CancellationToken cancellationToken)
+    {
+        ObjectDisposedException.ThrowIf(_disposed, this);
+
+        var targetUrl = _baseUrl + path;
+        if (query is { Count: > 0 })
+        {
+            var sb = new StringBuilder(targetUrl.Length + query.Count * 24);
+            sb.Append(targetUrl);
+            for (var i = 0; i < query.Count; i++)
+            {
+                sb.Append(i == 0 ? '?' : '&');
+                sb.Append(Uri.EscapeDataString(query[i].Key));
+                sb.Append('=');
+                sb.Append(Uri.EscapeDataString(query[i].Value));
+            }
+
+            targetUrl = sb.ToString();
+        }
+
+        for (var attempt = 0; ; attempt++)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+
+            HttpRequestMessage BuildRequest()
+            {
+                var req = new HttpRequestMessage(method, targetUrl);
+                req.Headers.Authorization = new AuthenticationHeaderValue("Bearer", _apiKey);
+                req.Headers.Accept.Add(new MediaTypeWithQualityHeaderValue("application/json"));
+                req.Headers.TryAddWithoutValidation("User-Agent", _userAgent);
+                if (body is not null)
+                {
+                    req.Content = LawClientShared.CreateJsonContent(body);
+                }
+
+                return req;
+            }
+
+            var (statusCode, headers, _, rawBody) = await LawClientShared
+                .SendAttemptAsync(_httpClient, _timeout, BuildRequest, cancellationToken)
+                .ConfigureAwait(false);
+
+            var codeInt = (int)statusCode;
+            if (codeInt is >= 200 and < 300)
+            {
+                if (rawBody.Length == 0)
+                {
+                    throw new JsonException($"doslaw: unexpected empty 2xx response body from {path}.");
+                }
+
+                var decoded = JsonSerializer.Deserialize<TResponse>(rawBody, DosLawJson.Options)
+                    ?? throw new JsonException($"doslaw: unexpected null JSON response body from {path}.");
+                return decoded;
+            }
+
+            if (retryable &&
+                (statusCode == HttpStatusCode.TooManyRequests || statusCode == HttpStatusCode.ServiceUnavailable) &&
+                attempt < _maxRetries)
+            {
+                var retryAfter = LawClientShared.ParseRetryAfter(headers);
+                var delay = LawClientShared.ComputeRetryDelay(attempt, retryAfter, _retryBaseDelay, _retryMaxDelay);
+                if (delay.HasValue)
+                {
+                    if (delay.Value > TimeSpan.Zero)
+                    {
+                        await Task.Delay(delay.Value, cancellationToken).ConfigureAwait(false);
+                    }
+                    else
+                    {
+                        cancellationToken.ThrowIfCancellationRequested();
+                    }
+
+                    continue;
+                }
+            }
+
+            throw LawClientShared.BuildApiException(
+                statusCode,
+                headers,
+                rawBody,
+                $"HTTP {codeInt} from {path}");
+        }
+    }
+}
