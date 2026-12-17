@@ -1,0 +1,445 @@
+{
+  "name": "DOS Legal Watch — HMAC-SHA256 Webhook Alert",
+  "flow": [
+    {
+      "id": 1,
+      "module": "gateway:CustomWebHook",
+      "version": 1,
+      "parameters": {
+        "hook": null,
+        "maxResults": 1,
+        "getHeaders": true,
+        "jsonPassThrough": true
+      },
+      "mapper": {},
+      "metadata": {
+        "designer": {
+          "x": 0,
+          "y": 0,
+          "name": "Legal Watch Webhook"
+        },
+        "restore": {
+          "parameters": {
+            "hook": {
+              "label": "DOS Legal Watch Webhook (Headers + JSON Pass-through)"
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "hook",
+            "type": "hook:gateway-webhook",
+            "label": "Webhook",
+            "required": true
+          },
+          {
+            "name": "maxResults",
+            "type": "number",
+            "label": "Maximum number of results"
+          }
+        ]
+      }
+    },
+    {
+      "id": 2,
+      "module": "util:SetVariables",
+      "version": 1,
+      "parameters": {},
+      "mapper": {
+        "variables": [
+          {
+            "name": "webhook_secret",
+            "value": "<DOS_WEBHOOK_SECRET>"
+          },
+          {
+            "name": "raw_body",
+            "value": "{{ifempty(1.body; 1.value)}}"
+          },
+          {
+            "name": "timestamp_header",
+            "value": "{{first(map(1.headers; \"value\"; \"name\"; \"x-dos-legal-timestamp\"))}}"
+          },
+          {
+            "name": "delivery_id",
+            "value": "{{first(map(1.headers; \"value\"; \"name\"; \"x-dos-legal-delivery-id\"))}}"
+          },
+          {
+            "name": "signature_header",
+            "value": "{{first(map(1.headers; \"value\"; \"name\"; \"x-dos-legal-signature\"))}}"
+          },
+          {
+            "name": "timestamp_header_count",
+            "value": "{{length(map(1.headers; \"value\"; \"name\"; \"x-dos-legal-timestamp\"))}}"
+          },
+          {
+            "name": "delivery_id_header_count",
+            "value": "{{length(map(1.headers; \"value\"; \"name\"; \"x-dos-legal-delivery-id\"))}}"
+          },
+          {
+            "name": "signature_header_count",
+            "value": "{{length(map(1.headers; \"value\"; \"name\"; \"x-dos-legal-signature\"))}}"
+          }
+        ],
+        "scope": "roundtrip"
+      },
+      "metadata": {
+        "designer": {
+          "x": 280,
+          "y": 0,
+          "name": "Extract Legal Watch Headers & Raw Body"
+        }
+      }
+    },
+    {
+      "id": 3,
+      "module": "util:SetVariables",
+      "version": 1,
+      "parameters": {},
+      "mapper": {
+        "variables": [
+          {
+            "name": "secret_length",
+            "value": "{{length(2.webhook_secret)}}"
+          },
+          {
+            "name": "timestamp_age_seconds",
+            "value": "{{abs(parseNumber(formatDate(now; \"X\")) - parseNumber(2.timestamp_header))}}"
+          },
+          {
+            "name": "expected_signature",
+            "value": "v1={{sha256(2.timestamp_header + \".\" + 2.raw_body; \"hex\"; 2.webhook_secret)}}"
+          }
+        ],
+        "scope": "roundtrip"
+      },
+      "metadata": {
+        "designer": {
+          "x": 560,
+          "y": 0,
+          "name": "Compute Replay Age & Expected HMAC-SHA256"
+        }
+      }
+    },
+    {
+      "id": 4,
+      "module": "builtin:BasicRouter",
+      "version": 1,
+      "parameters": {},
+      "mapper": null,
+      "metadata": {
+        "designer": {
+          "x": 840,
+          "y": 0,
+          "name": "Verify Signature & Replay Window"
+        }
+      },
+      "routes": [
+        {
+          "flow": [
+            {
+              "id": 5,
+              "module": "json:ParseJSON",
+              "version": 1,
+              "filter": {
+                "name": "Valid Headers, Replay Window (<=300s) & HMAC-SHA256",
+                "conditions": [
+                  [
+                    {
+                      "a": "{{3.secret_length}}",
+                      "o": "number:greater",
+                      "b": "15"
+                    },
+                    {
+                      "a": "{{2.timestamp_header_count}}",
+                      "o": "number:equal",
+                      "b": "1"
+                    },
+                    {
+                      "a": "{{2.delivery_id_header_count}}",
+                      "o": "number:equal",
+                      "b": "1"
+                    },
+                    {
+                      "a": "{{2.signature_header_count}}",
+                      "o": "number:equal",
+                      "b": "1"
+                    },
+                    {
+                      "a": "{{2.timestamp_header}}",
+                      "o": "text:notcontain",
+                      "b": ","
+                    },
+                    {
+                      "a": "{{2.delivery_id}}",
+                      "o": "text:notcontain",
+                      "b": ","
+                    },
+                    {
+                      "a": "{{2.signature_header}}",
+                      "o": "text:notcontain",
+                      "b": ","
+                    },
+                    {
+                      "a": "{{2.timestamp_header}}",
+                      "o": "text:pattern",
+                      "b": "^[1-9][0-9]*$"
+                    },
+                    {
+                      "a": "{{2.delivery_id}}",
+                      "o": "text:pattern",
+                      "b": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$"
+                    },
+                    {
+                      "a": "{{3.timestamp_age_seconds}}",
+                      "o": "number:less",
+                      "b": "301"
+                    },
+                    {
+                      "a": "{{2.signature_header}}",
+                      "o": "text:equal",
+                      "b": "{{3.expected_signature}}"
+                    }
+                  ]
+                ]
+              },
+              "parameters": {
+                "type": ""
+              },
+              "mapper": {
+                "json": "{{2.raw_body}}"
+              },
+              "metadata": {
+                "designer": {
+                  "x": 1140,
+                  "y": -160,
+                  "name": "Parse Legal Watch Event"
+                }
+              }
+            },
+            {
+              "id": 6,
+              "module": "gateway:WebhookRespond",
+              "version": 1,
+              "parameters": {},
+              "mapper": {
+                "status": 200,
+                "headers": [
+                  {
+                    "name": "Content-Type",
+                    "value": "application/json; charset=utf-8"
+                  }
+                ],
+                "body": "{\"status\": \"accepted\", \"delivery_id\": \"{{2.delivery_id}}\", \"event_type\": \"{{5.event_type}}\"}"
+              },
+              "metadata": {
+                "designer": {
+                  "x": 1420,
+                  "y": -160,
+                  "name": "Respond 200 OK"
+                }
+              }
+            },
+            {
+              "id": 7,
+              "module": "util:SetVariables",
+              "version": 1,
+              "parameters": {},
+              "mapper": {
+                "variables": [
+                  {
+                    "name": "luat_url",
+                    "value": "https://luat.app/{{ifempty(5.doc_uri; emptystring)}}"
+                  },
+                  {
+                    "name": "alert_title",
+                    "value": "{{switch(5.event_type; \"legal.obligation.impacted\"; \"🚨 Cảnh báo Nghĩa vụ Tuân thủ bị ảnh hưởng\"; \"legal.document.published\"; \"📜 Văn bản pháp luật mới ban hành\"; \"legal.document.amended\"; \"📝 Văn bản pháp luật được sửa đổi, bổ sung\"; \"legal.document.repealed\"; \"⛔ Văn bản pháp luật hết hiệu lực / bãi bỏ\"; \"legal.wiki.stale\"; \"⚠️ Trang Legal Wiki cần rà soát cập nhật\"; \"🔔 Sự kiện pháp lý: \" + 5.event_type)}}"
+                  },
+                  {
+                    "name": "alert_text",
+                    "value": "{{switch(5.event_type; \"legal.obligation.impacted\"; \"🚨 Cảnh báo Nghĩa vụ Tuân thủ bị ảnh hưởng\"; \"legal.document.published\"; \"📜 Văn bản pháp luật mới ban hành\"; \"legal.document.amended\"; \"📝 Văn bản pháp luật được sửa đổi, bổ sung\"; \"legal.document.repealed\"; \"⛔ Văn bản pháp luật hết hiệu lực / bãi bỏ\"; \"legal.wiki.stale\"; \"⚠️ Trang Legal Wiki cần rà soát cập nhật\"; \"🔔 Sự kiện pháp lý: \" + 5.event_type)}}\n• Văn bản: {{ifempty(5.doc_number; ifempty(5.doc_uri; \"Chưa gắn số hiệu\"))}}{{if(5.doc_uri; \" (\" + 5.doc_uri + \")\"; emptystring)}}\n• Lĩnh vực: {{if(length(5.domains) > 0; join(5.domains; \", \"); \"Không rõ\")}}\n• Hiệu lực từ: {{ifempty(5.effective_from; \"Chưa xác định\")}}\n• Tham chiếu: https://luat.app/{{ifempty(5.doc_uri; emptystring)}}\n• Mã giao nhận: {{2.delivery_id}} ({{5.occurred_at}})"
+                  },
+                  {
+                    "name": "email_subject",
+                    "value": "[DOS Legal Watch] {{5.event_type}} — {{ifempty(5.doc_number; ifempty(5.doc_uri; 2.delivery_id))}}"
+                  }
+                ],
+                "scope": "roundtrip"
+              },
+              "metadata": {
+                "designer": {
+                  "x": 1700,
+                  "y": -160,
+                  "name": "Format Vietnamese Legal Alert"
+                }
+              }
+            },
+            {
+              "id": 8,
+              "module": "builtin:BasicRouter",
+              "version": 1,
+              "parameters": {},
+              "mapper": null,
+              "metadata": {
+                "designer": {
+                  "x": 1980,
+                  "y": -160,
+                  "name": "Route Alerts (Telegram / Slack / Email)"
+                }
+              },
+              "routes": [
+                {
+                  "flow": [
+                    {
+                      "id": 9,
+                      "module": "telegram:sendAMessage",
+                      "version": 1,
+                      "parameters": {
+                        "connection": null
+                      },
+                      "mapper": {
+                        "chat_id": "<TELEGRAM_CHAT_ID>",
+                        "text": "{{7.alert_text}}",
+                        "parse_mode": "HTML",
+                        "disable_web_page_preview": true
+                      },
+                      "metadata": {
+                        "designer": {
+                          "x": 2280,
+                          "y": -340,
+                          "name": "Telegram Alert"
+                        },
+                        "restore": {
+                          "parameters": {
+                            "connection": {
+                              "label": "Telegram Bot Connection"
+                            }
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "flow": [
+                    {
+                      "id": 10,
+                      "module": "slack:createMessage",
+                      "version": 1,
+                      "parameters": {
+                        "connection": null
+                      },
+                      "mapper": {
+                        "channel": "<SLACK_CHANNEL_ID>",
+                        "text": "{{7.alert_text}}"
+                      },
+                      "metadata": {
+                        "designer": {
+                          "x": 2280,
+                          "y": -160,
+                          "name": "Slack Alert"
+                        },
+                        "restore": {
+                          "parameters": {
+                            "connection": {
+                              "label": "Slack Workspace Connection"
+                            }
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "flow": [
+                    {
+                      "id": 11,
+                      "module": "email:sendAnEmail",
+                      "version": 1,
+                      "parameters": {
+                        "connection": null
+                      },
+                      "mapper": {
+                        "to": [
+                          "compliance-team@example.com"
+                        ],
+                        "subject": "{{7.email_subject}}",
+                        "contentType": "text",
+                        "content": "{{7.alert_text}}"
+                      },
+                      "metadata": {
+                        "designer": {
+                          "x": 2280,
+                          "y": 20,
+                          "name": "Email Alert"
+                        },
+                        "restore": {
+                          "parameters": {
+                            "connection": {
+                              "label": "Email / SMTP Connection"
+                            }
+                          }
+                        }
+                      }
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "flow": [
+            {
+              "id": 12,
+              "module": "gateway:WebhookRespond",
+              "version": 1,
+              "filter": {
+                "name": "Invalid Signature or Replay Expired (401)",
+                "fallback": true,
+                "conditions": []
+              },
+              "parameters": {},
+              "mapper": {
+                "status": 401,
+                "headers": [
+                  {
+                    "name": "Content-Type",
+                    "value": "application/json; charset=utf-8"
+                  }
+                ],
+                "body": "{\"error\": \"WEBHOOK_SIGNATURE_INVALID\", \"reason\": \"missing_expired_or_invalid_signature\", \"delivery_id\": \"{{2.delivery_id}}\"}"
+              },
+              "metadata": {
+                "designer": {
+                  "x": 1140,
+                  "y": 160,
+                  "name": "Respond 401 Unauthorized"
+                }
+              }
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "metadata": {
+    "instant": true,
+    "version": 1,
+    "scenario": {
+      "roundtrips": 1,
+      "maxErrors": 3,
+      "autoCommit": true,
+      "autoCommitTriggerLast": true,
+      "sequential": false,
+      "slots": null,
+      "confidential": false,
+      "dataloss": false,
+      "dlq": false,
+      "freshVariables": false
+    },
+    "designer": {
+      "orphans": []
+    },
+    "zone": "us1.make.com"
+  }
+}
