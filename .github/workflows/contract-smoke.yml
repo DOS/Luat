@@ -24,18 +24,61 @@ jobs:
     name: Daily Live Contract Smoke Check
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    permissions:
+      contents: read
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: "24"
       - name: Run offline contract smoke tests
         run: node --test tests/smoke-live-contract.test.mjs
+      - name: Explain gated scheduled live smoke check
+        if: github.event_name == 'schedule' && vars.ENABLE_LIVE_CONTRACT_SMOKE != 'true'
+        run: |
+          echo "Scheduled live Prod smoke checks are gated until ENABLE_LIVE_CONTRACT_SMOKE=true is enabled after Production api.dos.ai/v1/law rollout completes."
+          if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then
+            {
+              echo "## Live Contract Smoke Check: GATED"
+              echo ""
+              echo "- Scheduled live Production smoke checks against \`https://api.dos.ai/v1/law\` and \`https://api.dos.ai/mcp/law\` are gated until repository variable \`ENABLE_LIVE_CONTRACT_SMOKE=true\` is enabled after Production \`api.dos.ai/v1/law\` rollout completes."
+              echo "- Offline contract smoke tests (\`node --test tests/smoke-live-contract.test.mjs\`) ran and passed."
+              echo "- Manual \`workflow_dispatch\` runs remain enabled (for example against Beta \`https://beta-api.dos.ai/v1/law\` & \`https://beta-api.dos.ai/mcp/law\`)."
+            } >> "${GITHUB_STEP_SUMMARY}"
+          fi
       - name: Run live gateway contract smoke check
+        if: github.event_name == 'workflow_dispatch' || vars.ENABLE_LIVE_CONTRACT_SMOKE == 'true'
         env:
           SMOKE_BASE_URL: ${{ inputs.base_url || 'https://api.dos.ai/v1/law' }}
           SMOKE_MCP_URL: ${{ inputs.mcp_url || 'https://api.dos.ai/mcp/law' }}
+          DOS_API_KEY: ${{ secrets.DOS_SMOKE_API_KEY }}
         run: |
+          node -e '
+            for (const [name, raw] of [
+              ["SMOKE_BASE_URL", process.env.SMOKE_BASE_URL],
+              ["SMOKE_MCP_URL", process.env.SMOKE_MCP_URL],
+            ]) {
+              let parsed;
+              try {
+                parsed = new URL((raw ?? "").trim());
+              } catch {
+                console.error(`${name} must be a valid https:// URL targeting dos.ai`);
+                process.exit(1);
+              }
+              if (
+                parsed.protocol !== "https:" ||
+                parsed.port !== "" ||
+                parsed.username ||
+                parsed.password ||
+                (parsed.hostname !== "dos.ai" && !parsed.hostname.endsWith(".dos.ai"))
+              ) {
+                console.error(`${name} must target an https:// dos.ai host (got ${parsed.origin})`);
+                process.exit(1);
+              }
+            }
+          '
           node scripts/smoke-live-contract.mjs \
             --base-url "${SMOKE_BASE_URL}" \
             --mcp-url "${SMOKE_MCP_URL}"

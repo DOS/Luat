@@ -6,6 +6,7 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { describe, it } from "node:test";
 import { fileURLToPath } from "node:url";
+import { parseSimpleYaml } from "../scripts/build-docs-site.mjs";
 import {
   DEFAULT_BASE_URL,
   DEFAULT_MCP_URL,
@@ -13,6 +14,7 @@ import {
   joinEndpointPath,
   loadExpectedMcpTools,
   loadExpectedOpenApiOperations,
+  normalizeApiKey,
   normalizeOpenApiPath,
   parseSseJsonRpc,
   redactSecrets,
@@ -22,6 +24,12 @@ import {
 
 const REPO_ROOT = resolve(fileURLToPath(new URL("..", import.meta.url)));
 const SCRIPT_PATH = join(REPO_ROOT, "scripts", "smoke-live-contract.mjs");
+const WORKFLOW_PATH = join(
+  REPO_ROOT,
+  ".github",
+  "workflows",
+  "contract-smoke.yml"
+);
 
 function buildOpenApiPaths(operations, prefix = "") {
   const paths = {};
@@ -71,10 +79,12 @@ function readRequestBody(req) {
 
 function runCli(args, envOverrides = {}) {
   return new Promise((resolvePromise, reject) => {
+    const cleanEnv = { ...process.env };
+    delete cleanEnv.DOS_API_KEY;
     const child = spawn(process.execPath, [SCRIPT_PATH, ...args], {
       cwd: REPO_ROOT,
       env: {
-        ...process.env,
+        ...cleanEnv,
         ...envOverrides,
       },
     });
@@ -672,5 +682,356 @@ describe("smoke-live-contract loopback integration", () => {
     ]);
     assert.equal(badUrlRes.status, 1);
     assert.match(badUrlRes.stderr, /HTTPS/i);
+  });
+
+  it("normalizes optional DOS_API_KEY and sends Authorization Bearer headers without leaking secrets", async () => {
+    assert.equal(normalizeApiKey(undefined), null);
+    assert.equal(normalizeApiKey(""), null);
+    assert.equal(normalizeApiKey("   \t  "), null);
+    assert.equal(
+      normalizeApiKey("  dos_sk_trimmed_1234  "),
+      "dos_sk_trimmed_1234"
+    );
+    assert.throws(
+      () => normalizeApiKey("dos_sk_bad\nline"),
+      /newline/i
+    );
+
+    const { operations } = loadExpectedOpenApiOperations(REPO_ROOT);
+    const { tools } = loadExpectedMcpTools(REPO_ROOT);
+    const token = "dos_sk_smoke_auth_9876543210";
+    const observedAuthHeaders = [];
+
+    await withMockGateway(async (req, res) => {
+      observedAuthHeaders.push({
+        target: `${req.method} ${req.url}`,
+        auth: req.headers.authorization ?? null,
+      });
+
+      if (req.method === "GET" && req.url === "/v1/law/openapi.json") {
+        if (req.headers.authorization !== `Bearer ${token}`) {
+          res.writeHead(401, { "Content-Type": "application/json" });
+          res.end(JSON.stringify({ error: "unauthorized" }));
+          return;
+        }
+        res.writeHead(200, { "Content-Type": "application/json" });
+        res.end(
+          JSON.stringify({
+            openapi: "3.1.0",
+            servers: [{ url: "/v1/law" }],
+            paths: buildOpenApiPaths(operations),
+          })
+        );
+        return;
+      }
+
+      if (req.method === "POST" && req.url === "/mcp/law") {
+        if (req.headers.authorization !== `Bearer ${token}`) {
+          res.writeHead(401, { "Content-Type": "application/json" });
+          res.end(JSON.stringify({ error: "unauthorized" }));
+          return;
+        }
+        const body = JSON.parse(await readRequestBody(req));
+        if (body.method === "initialize") {
+          res.writeHead(200, {
+            "Content-Type": "application/json",
+            "Mcp-Session-Id": "sess-auth-1",
+          });
+          res.end(
+            JSON.stringify({
+              jsonrpc: "2.0",
+              id: body.id,
+              result: { protocolVersion: "2025-03-26", capabilities: {} },
+            })
+          );
+          return;
+        }
+        if (body.method === "notifications/initialized") {
+          res.writeHead(202, { "Mcp-Session-Id": "sess-auth-1" });
+          res.end();
+          return;
+        }
+        if (body.method === "tools/list") {
+          res.writeHead(200, {
+            "Content-Type": "application/json",
+            "Mcp-Session-Id": "sess-auth-1",
+          });
+          res.end(
+            JSON.stringify({
+              jsonrpc: "2.0",
+              id: body.id,
+              result: { tools: tools.map((name) => ({ name })) },
+            })
+          );
+          return;
+        }
+      }
+
+      res.writeHead(404);
+      res.end("not found");
+    }, async (origin) => {
+      const tempDir = mkdtempSync(join(tmpdir(), "dos-luat-smoke-auth-"));
+      const summaryFile = join(tempDir, "summary.md");
+      try {
+        // Empty/whitespace DOS_API_KEY must omit Authorization header (401 on protected endpoint).
+        const emptyKeyRes = await runCli(
+          [
+            "--base-url",
+            `${origin}/v1/law`,
+            "--mcp-url",
+            `${origin}/mcp/law`,
+            "--json",
+          ],
+          { DOS_API_KEY: "   " }
+        );
+        assert.equal(emptyKeyRes.status, 1);
+        assert.ok(
+          observedAuthHeaders.every((entry) => entry.auth === null),
+          "Expected whitespace DOS_API_KEY to omit Authorization header"
+        );
+
+        observedAuthHeaders.length = 0;
+
+        // Trimmed DOS_API_KEY sends Authorization: Bearer <key> on REST + all MCP steps.
+        const authRes = await runCli(
+          [
+            "--base-url",
+            `${origin}/v1/law`,
+            "--mcp-url",
+            `${origin}/mcp/law`,
+            "--json",
+          ],
+          {
+            DOS_API_KEY: `  ${token}  `,
+            GITHUB_STEP_SUMMARY: summaryFile,
+          }
+        );
+        assert.equal(authRes.status, 0, authRes.stderr);
+        const parsed = JSON.parse(authRes.stdout);
+        assert.equal(parsed.ok, true);
+        assert.equal(observedAuthHeaders.length, 4);
+        assert.ok(
+          observedAuthHeaders.every(
+            (entry) => entry.auth === `Bearer ${token}`
+          )
+        );
+        assert.equal(authRes.stdout.includes(token), false);
+        assert.equal(authRes.stderr.includes(token), false);
+        assert.equal(readFileSync(summaryFile, "utf8").includes(token), false);
+      } finally {
+        rmSync(tempDir, { recursive: true, force: true });
+      }
+    });
+  });
+
+  it("strictly redacts DOS_API_KEY, dos_sk_ keys, and Bearer tokens across error responses, stdout, stderr, JSON, and summary", async () => {
+    const customToken = "opaque_custom_smoke_token_4242";
+    const dosKeyToken = "dos_sk_error_echo_secret_5678";
+
+    // Test JSON-safe redaction directly with extraSecrets.
+    const jsonSample = JSON.stringify({
+      error: `Auth failed for Bearer ${customToken} and ${dosKeyToken}`,
+    });
+    const redactedJson = redactSecrets(jsonSample, [customToken]);
+    const reparsed = JSON.parse(redactedJson);
+    assert.equal(reparsed.error.includes(customToken), false);
+    assert.equal(reparsed.error.includes(dosKeyToken), false);
+    assert.ok(reparsed.error.includes("[REDACTED]"));
+
+    await withMockGateway(async (req, res) => {
+      if (req.url === "/v1/law/openapi.json") {
+        res.writeHead(401, { "Content-Type": "application/json" });
+        res.end(
+          JSON.stringify({
+            error: `Rejected key ${customToken} and Authorization: Bearer ${dosKeyToken}`,
+          })
+        );
+        return;
+      }
+      if (req.url === "/mcp/law") {
+        const body = JSON.parse(await readRequestBody(req));
+        res.writeHead(200, { "Content-Type": "application/json" });
+        res.end(
+          JSON.stringify({
+            jsonrpc: "2.0",
+            id: body.id,
+            error: {
+              code: -32001,
+              message: `Invalid token ${customToken} (Bearer ${dosKeyToken})`,
+            },
+          })
+        );
+        return;
+      }
+      res.writeHead(404);
+      res.end();
+    }, async (origin) => {
+      const tempDir = mkdtempSync(join(tmpdir(), "dos-luat-smoke-redact-"));
+      const jsonSummaryFile = join(tempDir, "summary-json.md");
+      const textSummaryFile = join(tempDir, "summary-text.md");
+      try {
+        const jsonRes = await runCli(
+          [
+            "--base-url",
+            `${origin}/v1/law`,
+            "--mcp-url",
+            `${origin}/mcp/law`,
+            "--json",
+          ],
+          {
+            DOS_API_KEY: customToken,
+            GITHUB_STEP_SUMMARY: jsonSummaryFile,
+          }
+        );
+        assert.equal(jsonRes.status, 1);
+        const report = JSON.parse(jsonRes.stdout);
+        assert.equal(report.ok, false);
+        assert.equal(report.rest.httpStatus, 401);
+        assert.equal(report.mcp.status, "error");
+
+        for (const text of [
+          jsonRes.stdout,
+          jsonRes.stderr,
+          readFileSync(jsonSummaryFile, "utf8"),
+        ]) {
+          assert.equal(text.includes(customToken), false);
+          assert.equal(text.includes(dosKeyToken), false);
+        }
+        assert.ok(report.rest.error.includes("[REDACTED]"));
+        assert.ok(report.mcp.error.includes("[REDACTED]"));
+
+        const textRes = await runCli(
+          [
+            "--base-url",
+            `${origin}/v1/law`,
+            "--mcp-url",
+            `${origin}/mcp/law`,
+          ],
+          {
+            DOS_API_KEY: customToken,
+            GITHUB_STEP_SUMMARY: textSummaryFile,
+          }
+        );
+        assert.equal(textRes.status, 1);
+        for (const text of [
+          textRes.stdout,
+          textRes.stderr,
+          readFileSync(textSummaryFile, "utf8"),
+        ]) {
+          assert.equal(text.includes(customToken), false);
+          assert.equal(text.includes(dosKeyToken), false);
+        }
+        assert.ok(textRes.stdout.includes("[REDACTED]"));
+      } finally {
+        rmSync(tempDir, { recursive: true, force: true });
+      }
+    });
+  });
+});
+
+describe(".github/workflows/contract-smoke.yml safety & gate checks", () => {
+  it("always runs offline tests, gates scheduled live checks on ENABLE_LIVE_CONTRACT_SMOKE, allows workflow_dispatch, and protects DOS_SMOKE_API_KEY", () => {
+    const raw = readFileSync(WORKFLOW_PATH, "utf8");
+    const wf = parseSimpleYaml(raw);
+
+    assert.deepEqual(
+      Object.keys(wf.on ?? {}).sort(),
+      ["schedule", "workflow_dispatch"]
+    );
+    assert.ok(
+      Array.isArray(wf.on?.schedule) && wf.on.schedule.length > 0,
+      "workflow must keep daily schedule trigger"
+    );
+    assert.equal(
+      wf.on?.workflow_dispatch?.inputs?.base_url?.default,
+      "https://api.dos.ai/v1/law"
+    );
+    assert.equal(
+      wf.on?.workflow_dispatch?.inputs?.mcp_url?.default,
+      "https://api.dos.ai/mcp/law"
+    );
+
+    assert.equal(wf.permissions?.contents, "read");
+    assert.equal(wf.permissions?.["id-token"], undefined);
+    assert.equal(wf.permissions?.issues, undefined);
+
+    const job = wf.jobs?.["contract-smoke"];
+    assert.ok(job, "contract-smoke job must exist");
+    assert.equal(job.permissions?.contents, "read");
+
+    const checkoutStep = job.steps?.find((s) =>
+      String(s.uses ?? "").startsWith("actions/checkout@")
+    );
+    assert.match(
+      String(checkoutStep?.uses ?? ""),
+      /^actions\/checkout@[a-f0-9]{40}$/
+    );
+    assert.equal(checkoutStep?.with?.["persist-credentials"], false);
+
+    const setupNodeStep = job.steps?.find((s) =>
+      String(s.uses ?? "").startsWith("actions/setup-node@")
+    );
+    assert.match(
+      String(setupNodeStep?.uses ?? ""),
+      /^actions\/setup-node@[a-f0-9]{40}$/
+    );
+
+    const offlineTestStep = job.steps?.find((s) =>
+      String(s.run ?? "").includes("node --test tests/smoke-live-contract.test.mjs")
+    );
+    assert.ok(offlineTestStep, "offline self-test step must exist");
+    assert.equal(
+      offlineTestStep.if,
+      undefined,
+      "offline self-test step must always run on both schedule and workflow_dispatch"
+    );
+
+    const gatedNoticeStep = job.steps?.find(
+      (s) =>
+        s.if ===
+        "github.event_name == 'schedule' && vars.ENABLE_LIVE_CONTRACT_SMOKE != 'true'"
+    );
+    assert.ok(
+      gatedNoticeStep,
+      "informational step for gated scheduled runs must exist"
+    );
+    assert.ok(
+      String(gatedNoticeStep.run ?? "").includes("ENABLE_LIVE_CONTRACT_SMOKE=true"),
+      "informational step must explain ENABLE_LIVE_CONTRACT_SMOKE=true"
+    );
+    assert.ok(
+      String(gatedNoticeStep.run ?? "").includes("api.dos.ai/v1/law"),
+      "informational step must reference Production api.dos.ai/v1/law rollout"
+    );
+    assert.equal(gatedNoticeStep.env?.DOS_API_KEY, undefined);
+
+    const liveStep = job.steps?.find((s) =>
+      String(s.run ?? "").includes("node scripts/smoke-live-contract.mjs")
+    );
+    assert.ok(liveStep, "live gateway check step must exist");
+    assert.equal(
+      liveStep.if,
+      "github.event_name == 'workflow_dispatch' || vars.ENABLE_LIVE_CONTRACT_SMOKE == 'true'"
+    );
+    assert.equal(
+      liveStep.env?.DOS_API_KEY,
+      "${{ secrets.DOS_SMOKE_API_KEY }}"
+    );
+    assert.equal(
+      liveStep.env?.SMOKE_BASE_URL,
+      "${{ inputs.base_url || 'https://api.dos.ai/v1/law' }}"
+    );
+    assert.equal(
+      liveStep.env?.SMOKE_MCP_URL,
+      "${{ inputs.mcp_url || 'https://api.dos.ai/mcp/law' }}"
+    );
+
+    const liveRun = String(liveStep.run ?? "");
+    assert.ok(!liveRun.includes("DOS_API_KEY"));
+    assert.ok(!liveRun.includes("DOS_SMOKE_API_KEY"));
+    assert.ok(!liveRun.includes("${{"));
+    assert.ok(liveRun.includes(".dos.ai"));
+    assert.ok(!raw.includes("pull_request_target"));
+    assert.ok(!/\blaw\.dos\.ai\b/i.test(raw));
   });
 });

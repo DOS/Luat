@@ -26,19 +26,85 @@ const LOOPBACK_HOSTNAMES = new Set(["localhost", "127.0.0.1", "::1", "[::1]"]);
 const MAX_ERROR_SNIPPET_CHARS = 240;
 const MAX_MCP_TOOL_PAGES = 20;
 
-export function redactSecrets(text) {
-  if (typeof text !== "string") return "";
-  return text
-    .replace(/dos_sk_[A-Za-z0-9_.-]+/g, "dos_sk_[REDACTED]")
-    .replace(/Bearer\s+(?!\[REDACTED\])\S+/gi, "Bearer [REDACTED]")
-    .replace(
-      /(authorization\s*[:=]\s*)(?!Bearer\s+\[REDACTED\])(?!\[REDACTED\])\S+/gi,
-      "$1[REDACTED]"
-    );
+export function normalizeApiKey(rawKey) {
+  if (rawKey === undefined || rawKey === null) return null;
+  if (typeof rawKey !== "string") {
+    throw new Error("DOS_API_KEY must be a string");
+  }
+  const trimmed = rawKey.trim();
+  if (trimmed.length === 0) return null;
+  if (/[\r\n]/.test(trimmed)) {
+    throw new Error("DOS_API_KEY must not contain newline characters");
+  }
+  return trimmed;
 }
 
-function summarizeErrorSnippet(rawText) {
-  const cleaned = redactSecrets(String(rawText ?? ""))
+function collectRedactionSecrets(extraSecrets = []) {
+  const candidates = Array.isArray(extraSecrets)
+    ? extraSecrets
+    : extraSecrets
+      ? [extraSecrets]
+      : [];
+  const envKey =
+    typeof process.env.DOS_API_KEY === "string" ? process.env.DOS_API_KEY : "";
+
+  const variants = new Set();
+  for (const raw of [...candidates, envKey]) {
+    if (typeof raw !== "string") continue;
+    const trimmed = raw.trim();
+    if (trimmed.length < 4) continue;
+    variants.add(trimmed);
+    try {
+      const encoded = encodeURIComponent(trimmed);
+      if (encoded && encoded !== trimmed) {
+        variants.add(encoded);
+      }
+    } catch {
+      // Ignore encoding edge cases for malformed strings.
+    }
+  }
+  return Array.from(variants).sort((a, b) => b.length - a.length);
+}
+
+export function redactSecrets(text, extraSecrets = []) {
+  if (typeof text !== "string") return "";
+  let out = text
+    .replace(/dos_sk_[A-Za-z0-9_.-]+/g, "dos_sk_[REDACTED]")
+    .replace(/Bearer\s+(?!\[REDACTED\])[^\s"',;}\])]+/gi, "Bearer [REDACTED]")
+    .replace(
+      /(["']?authorization["']?\s*[:=]\s*["']?)(?!Bearer\s+\[REDACTED\])(?!\[REDACTED\])[^\s"',;}\])]+/gi,
+      "$1[REDACTED]"
+    )
+    .replace(
+      /([?&](?:api_?key|token|access_token|secret)=)[^&#\s"']+/gi,
+      "$1[REDACTED]"
+    );
+
+  for (const secret of collectRedactionSecrets(extraSecrets)) {
+    out = out.replaceAll(secret, "[REDACTED]");
+  }
+  return out;
+}
+
+function sanitizeReportValue(value, extraSecrets = []) {
+  if (typeof value === "string") {
+    return redactSecrets(value, extraSecrets);
+  }
+  if (Array.isArray(value)) {
+    return value.map((item) => sanitizeReportValue(item, extraSecrets));
+  }
+  if (value && typeof value === "object") {
+    const out = {};
+    for (const [k, v] of Object.entries(value)) {
+      out[k] = sanitizeReportValue(v, extraSecrets);
+    }
+    return out;
+  }
+  return value;
+}
+
+function summarizeErrorSnippet(rawText, extraSecrets = []) {
+  const cleaned = redactSecrets(String(rawText ?? ""), extraSecrets)
     .replace(/\s+/g, " ")
     .trim();
   if (cleaned.length <= MAX_ERROR_SNIPPET_CHARS) {
@@ -52,7 +118,7 @@ export function isLoopbackHostname(hostname) {
 }
 
 export function validateEndpointUrl(rawUrl, label = "Endpoint URL", options = {}) {
-  const { requireLoopback = false } = options;
+  const { requireLoopback = false, extraSecrets = [] } = options;
   if (typeof rawUrl !== "string" || rawUrl.trim().length === 0) {
     throw new Error(`${label} must be a non-empty URL`);
   }
@@ -61,7 +127,7 @@ export function validateEndpointUrl(rawUrl, label = "Endpoint URL", options = {}
   try {
     parsed = new URL(rawUrl.trim());
   } catch {
-    throw new Error(`${label} is not a valid URL: ${redactSecrets(rawUrl)}`);
+    throw new Error(`${label} is not a valid URL: ${redactSecrets(rawUrl, extraSecrets)}`);
   }
 
   if (parsed.username || parsed.password) {
@@ -290,7 +356,7 @@ export function parseSseJsonRpc(rawSse, expectedId = undefined) {
   return rpcResponse ?? messages[messages.length - 1];
 }
 
-async function fetchWithTimeout(fetchImpl, url, init, timeoutMs) {
+async function fetchWithTimeout(fetchImpl, url, init, timeoutMs, extraSecrets = []) {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
 
@@ -300,11 +366,12 @@ async function fetchWithTimeout(fetchImpl, url, init, timeoutMs) {
       signal: controller.signal,
     });
   } catch (err) {
+    const safeUrl = redactSecrets(url, extraSecrets);
     if (err && typeof err === "object" && err.name === "AbortError") {
-      throw new Error(`Request timed out after ${timeoutMs}ms (${url})`);
+      throw new Error(`Request timed out after ${timeoutMs}ms (${safeUrl})`);
     }
     const message = err instanceof Error ? err.message : String(err);
-    throw new Error(`Network error requesting ${url}: ${redactSecrets(message)}`);
+    throw new Error(`Network error requesting ${safeUrl}: ${redactSecrets(message, extraSecrets)}`);
   } finally {
     clearTimeout(timer);
   }
@@ -315,58 +382,73 @@ export async function checkRestOpenApi({
   timeoutMs = DEFAULT_TIMEOUT_MS,
   fetchImpl = globalThis.fetch,
   expectedOperations,
+  apiKey = process.env.DOS_API_KEY,
 }) {
+  const normalizedApiKey = normalizeApiKey(apiKey);
+  const secrets = normalizedApiKey ? [normalizedApiKey] : [];
   const discoveryUrl = joinEndpointPath(baseUrl, "/openapi.json");
   const expectedList = Array.from(new Set(expectedOperations)).sort((a, b) =>
     a.localeCompare(b)
   );
 
   try {
+    const headers = {
+      Accept: "application/json",
+    };
+    if (normalizedApiKey) {
+      headers.Authorization = `Bearer ${normalizedApiKey}`;
+    }
+
     const response = await fetchWithTimeout(
       fetchImpl,
       discoveryUrl,
       {
         method: "GET",
-        headers: {
-          Accept: "application/json",
-        },
+        headers,
       },
-      timeoutMs
+      timeoutMs,
+      secrets
     );
 
     const rawBody = await response.text();
     if (response.status !== 200) {
-      const snippet = summarizeErrorSnippet(rawBody);
-      return {
-        ok: false,
-        status: "error",
-        url: discoveryUrl,
-        httpStatus: response.status,
-        expectedCount: expectedList.length,
-        liveCount: 0,
-        missing: expectedList,
-        extra: [],
-        liveOperations: [],
-        error: `HTTP ${response.status} from ${discoveryUrl}${snippet ? `: ${snippet}` : ""}`,
-      };
+      const snippet = summarizeErrorSnippet(rawBody, secrets);
+      return sanitizeReportValue(
+        {
+          ok: false,
+          status: "error",
+          url: discoveryUrl,
+          httpStatus: response.status,
+          expectedCount: expectedList.length,
+          liveCount: 0,
+          missing: expectedList,
+          extra: [],
+          liveOperations: [],
+          error: `HTTP ${response.status} from ${discoveryUrl}${snippet ? `: ${snippet}` : ""}`,
+        },
+        secrets
+      );
     }
 
     let doc;
     try {
       doc = JSON.parse(rawBody);
     } catch {
-      return {
-        ok: false,
-        status: "error",
-        url: discoveryUrl,
-        httpStatus: response.status,
-        expectedCount: expectedList.length,
-        liveCount: 0,
-        missing: expectedList,
-        extra: [],
-        liveOperations: [],
-        error: `Invalid JSON returned from ${discoveryUrl}`,
-      };
+      return sanitizeReportValue(
+        {
+          ok: false,
+          status: "error",
+          url: discoveryUrl,
+          httpStatus: response.status,
+          expectedCount: expectedList.length,
+          liveCount: 0,
+          missing: expectedList,
+          extra: [],
+          liveOperations: [],
+          error: `Invalid JSON returned from ${discoveryUrl}`,
+        },
+        secrets
+      );
     }
 
     if (
@@ -377,18 +459,21 @@ export async function checkRestOpenApi({
       typeof doc.paths !== "object" ||
       Array.isArray(doc.paths)
     ) {
-      return {
-        ok: false,
-        status: "error",
-        url: discoveryUrl,
-        httpStatus: response.status,
-        expectedCount: expectedList.length,
-        liveCount: 0,
-        missing: expectedList,
-        extra: [],
-        liveOperations: [],
-        error: `OpenAPI JSON from ${discoveryUrl} is missing a valid 'paths' object`,
-      };
+      return sanitizeReportValue(
+        {
+          ok: false,
+          status: "error",
+          url: discoveryUrl,
+          httpStatus: response.status,
+          expectedCount: expectedList.length,
+          liveCount: 0,
+          missing: expectedList,
+          extra: [],
+          liveOperations: [],
+          error: `OpenAPI JSON from ${discoveryUrl} is missing a valid 'paths' object`,
+        },
+        secrets
+      );
     }
 
     const basePathname = new URL(baseUrl).pathname;
@@ -396,40 +481,49 @@ export async function checkRestOpenApi({
     const { missing, extra } = diffExpectedVsLive(expectedList, liveOperations);
     const ok = missing.length === 0 && extra.length === 0;
 
-    return {
-      ok,
-      status: ok ? "pass" : "drift",
-      url: discoveryUrl,
-      httpStatus: response.status,
-      expectedCount: expectedList.length,
-      liveCount: liveOperations.length,
-      missing,
-      extra,
-      liveOperations,
-      error: null,
-    };
+    return sanitizeReportValue(
+      {
+        ok,
+        status: ok ? "pass" : "drift",
+        url: discoveryUrl,
+        httpStatus: response.status,
+        expectedCount: expectedList.length,
+        liveCount: liveOperations.length,
+        missing,
+        extra,
+        liveOperations,
+        error: null,
+      },
+      secrets
+    );
   } catch (err) {
-    return {
-      ok: false,
-      status: "error",
-      url: discoveryUrl,
-      httpStatus: null,
-      expectedCount: expectedList.length,
-      liveCount: 0,
-      missing: expectedList,
-      extra: [],
-      liveOperations: [],
-      error: redactSecrets(err instanceof Error ? err.message : String(err)),
-    };
+    return sanitizeReportValue(
+      {
+        ok: false,
+        status: "error",
+        url: discoveryUrl,
+        httpStatus: null,
+        expectedCount: expectedList.length,
+        liveCount: 0,
+        missing: expectedList,
+        extra: [],
+        liveOperations: [],
+        error: redactSecrets(err instanceof Error ? err.message : String(err), secrets),
+      },
+      secrets
+    );
   }
 }
 
-function buildMcpHeaders(protocolVersion, sessionId) {
+function buildMcpHeaders(protocolVersion, sessionId, apiKey = null) {
   const headers = {
     "Content-Type": "application/json",
     Accept: "application/json, text/event-stream",
     "MCP-Protocol-Version": protocolVersion,
   };
+  if (apiKey) {
+    headers.Authorization = `Bearer ${apiKey}`;
+  }
   if (sessionId) {
     headers["Mcp-Session-Id"] = sessionId;
   }
@@ -441,6 +535,8 @@ async function sendMcpStep({
   mcpUrl,
   protocolVersion,
   sessionId,
+  apiKey = null,
+  secrets = [],
   payload,
   timeoutMs,
   stepLabel,
@@ -451,10 +547,11 @@ async function sendMcpStep({
     mcpUrl,
     {
       method: "POST",
-      headers: buildMcpHeaders(protocolVersion, sessionId),
+      headers: buildMcpHeaders(protocolVersion, sessionId, apiKey),
       body: JSON.stringify(payload),
     },
-    timeoutMs
+    timeoutMs,
+    secrets
   );
 
   const nextSessionId = response.headers.get("mcp-session-id")?.trim() || sessionId;
@@ -462,7 +559,7 @@ async function sendMcpStep({
   const rawBody = await response.text();
 
   if (!response.ok) {
-    const snippet = summarizeErrorSnippet(rawBody);
+    const snippet = summarizeErrorSnippet(rawBody, secrets);
     const err = new Error(
       `MCP ${stepLabel} failed with HTTP ${response.status}${snippet ? `: ${snippet}` : ""}`
     );
@@ -488,7 +585,10 @@ async function sendMcpStep({
       envelope = JSON.parse(rawBody);
     }
   } catch (parseErr) {
-    const msg = parseErr instanceof Error ? parseErr.message : String(parseErr);
+    const msg = redactSecrets(
+      parseErr instanceof Error ? parseErr.message : String(parseErr),
+      secrets
+    );
     const err = new Error(`MCP ${stepLabel} returned invalid response payload: ${msg}`);
     err.httpStatus = response.status;
     err.contentType = contentType;
@@ -503,8 +603,8 @@ async function sendMcpStep({
   }
 
   if (envelope.error) {
-    const code = envelope.error.code ?? "unknown";
-    const msg = redactSecrets(String(envelope.error.message ?? "JSON-RPC error"));
+    const code = redactSecrets(String(envelope.error.code ?? "unknown"), secrets);
+    const msg = redactSecrets(String(envelope.error.message ?? "JSON-RPC error"), secrets);
     const err = new Error(`MCP ${stepLabel} JSON-RPC error ${code}: ${msg}`);
     err.httpStatus = response.status;
     err.contentType = contentType;
@@ -525,7 +625,10 @@ export async function checkMcpDiscovery({
   fetchImpl = globalThis.fetch,
   expectedTools,
   protocolVersion = MCP_PROTOCOL_VERSION,
+  apiKey = process.env.DOS_API_KEY,
 }) {
+  const normalizedApiKey = normalizeApiKey(apiKey);
+  const secrets = normalizedApiKey ? [normalizedApiKey] : [];
   const expectedList = Array.from(new Set(expectedTools)).sort((a, b) =>
     a.localeCompare(b)
   );
@@ -542,6 +645,8 @@ export async function checkMcpDiscovery({
       mcpUrl,
       protocolVersion,
       sessionId,
+      apiKey: normalizedApiKey,
+      secrets,
       payload: {
         jsonrpc: "2.0",
         id: nextId++,
@@ -571,6 +676,8 @@ export async function checkMcpDiscovery({
       mcpUrl,
       protocolVersion,
       sessionId,
+      apiKey: normalizedApiKey,
+      secrets,
       payload: {
         jsonrpc: "2.0",
         method: "notifications/initialized",
@@ -589,6 +696,8 @@ export async function checkMcpDiscovery({
         mcpUrl,
         protocolVersion,
         sessionId,
+        apiKey: normalizedApiKey,
+        secrets,
         payload: {
           jsonrpc: "2.0",
           id: nextId++,
@@ -628,40 +737,46 @@ export async function checkMcpDiscovery({
     const { missing, extra } = diffExpectedVsLive(expectedList, liveTools);
     const ok = missing.length === 0 && extra.length === 0;
 
-    return {
-      ok,
-      status: ok ? "pass" : "drift",
-      url: mcpUrl,
-      httpStatus: lastHttpStatus,
-      sessionIdReceived: Boolean(sessionId),
-      responseContentType: lastContentType || null,
-      serverProtocolVersion,
-      expectedCount: expectedList.length,
-      liveCount: liveTools.length,
-      missing,
-      extra,
-      liveTools,
-      error: null,
-    };
+    return sanitizeReportValue(
+      {
+        ok,
+        status: ok ? "pass" : "drift",
+        url: mcpUrl,
+        httpStatus: lastHttpStatus,
+        sessionIdReceived: Boolean(sessionId),
+        responseContentType: lastContentType || null,
+        serverProtocolVersion,
+        expectedCount: expectedList.length,
+        liveCount: liveTools.length,
+        missing,
+        extra,
+        liveTools,
+        error: null,
+      },
+      secrets
+    );
   } catch (err) {
-    return {
-      ok: false,
-      status: "error",
-      url: mcpUrl,
-      httpStatus: err && typeof err === "object" && "httpStatus" in err ? err.httpStatus : lastHttpStatus,
-      sessionIdReceived: Boolean(sessionId),
-      responseContentType:
-        err && typeof err === "object" && "contentType" in err
-          ? err.contentType || null
-          : lastContentType || null,
-      serverProtocolVersion,
-      expectedCount: expectedList.length,
-      liveCount: 0,
-      missing: expectedList,
-      extra: [],
-      liveTools: [],
-      error: redactSecrets(err instanceof Error ? err.message : String(err)),
-    };
+    return sanitizeReportValue(
+      {
+        ok: false,
+        status: "error",
+        url: mcpUrl,
+        httpStatus: err && typeof err === "object" && "httpStatus" in err ? err.httpStatus : lastHttpStatus,
+        sessionIdReceived: Boolean(sessionId),
+        responseContentType:
+          err && typeof err === "object" && "contentType" in err
+            ? err.contentType || null
+            : lastContentType || null,
+        serverProtocolVersion,
+        expectedCount: expectedList.length,
+        liveCount: 0,
+        missing: expectedList,
+        extra: [],
+        liveTools: [],
+        error: redactSecrets(err instanceof Error ? err.message : String(err), secrets),
+      },
+      secrets
+    );
   }
 }
 
@@ -675,11 +790,15 @@ export async function runSmokeCheck(options = {}) {
     fetchImpl = globalThis.fetch,
     hasCustomBaseUrl = baseUrl !== DEFAULT_BASE_URL,
     hasCustomMcpUrl = mcpUrl !== DEFAULT_MCP_URL,
+    apiKey = process.env.DOS_API_KEY,
   } = options;
 
   if (!Number.isInteger(timeoutMs) || timeoutMs <= 0) {
     throw new Error(`--timeout-ms must be a positive integer (got ${timeoutMs})`);
   }
+
+  const normalizedApiKey = normalizeApiKey(apiKey);
+  const secrets = normalizedApiKey ? [normalizedApiKey] : [];
 
   const expectedOpenApi = loadExpectedOpenApiOperations(repoRoot);
   const expectedMcp = loadExpectedMcpTools(repoRoot);
@@ -687,44 +806,49 @@ export async function runSmokeCheck(options = {}) {
   const requireLoopback = offline && (hasCustomBaseUrl || hasCustomMcpUrl);
   const validatedBaseUrl = validateEndpointUrl(baseUrl, "--base-url", {
     requireLoopback,
+    extraSecrets: secrets,
   });
   const validatedMcpUrl = validateEndpointUrl(mcpUrl, "--mcp-url", {
     requireLoopback,
+    extraSecrets: secrets,
   });
 
   if (offline && !hasCustomBaseUrl && !hasCustomMcpUrl) {
-    return {
-      ok: true,
-      mode: "offline-specs",
-      checkedAt: new Date().toISOString(),
-      rest: {
+    return sanitizeReportValue(
+      {
         ok: true,
-        status: "offline",
-        url: joinEndpointPath(validatedBaseUrl, "/openapi.json"),
-        httpStatus: null,
-        expectedCount: expectedOpenApi.operations.length,
-        liveCount: expectedOpenApi.operations.length,
-        missing: [],
-        extra: [],
-        liveOperations: expectedOpenApi.operations,
-        error: null,
+        mode: "offline-specs",
+        checkedAt: new Date().toISOString(),
+        rest: {
+          ok: true,
+          status: "offline",
+          url: joinEndpointPath(validatedBaseUrl, "/openapi.json"),
+          httpStatus: null,
+          expectedCount: expectedOpenApi.operations.length,
+          liveCount: expectedOpenApi.operations.length,
+          missing: [],
+          extra: [],
+          liveOperations: expectedOpenApi.operations,
+          error: null,
+        },
+        mcp: {
+          ok: true,
+          status: "offline",
+          url: validatedMcpUrl,
+          httpStatus: null,
+          sessionIdReceived: false,
+          responseContentType: null,
+          serverProtocolVersion: expectedMcp.protocolVersion,
+          expectedCount: expectedMcp.tools.length,
+          liveCount: expectedMcp.tools.length,
+          missing: [],
+          extra: [],
+          liveTools: expectedMcp.tools,
+          error: null,
+        },
       },
-      mcp: {
-        ok: true,
-        status: "offline",
-        url: validatedMcpUrl,
-        httpStatus: null,
-        sessionIdReceived: false,
-        responseContentType: null,
-        serverProtocolVersion: expectedMcp.protocolVersion,
-        expectedCount: expectedMcp.tools.length,
-        liveCount: expectedMcp.tools.length,
-        missing: [],
-        extra: [],
-        liveTools: expectedMcp.tools,
-        error: null,
-      },
-    };
+      secrets
+    );
   }
 
   const [rest, mcp] = await Promise.all([
@@ -733,6 +857,7 @@ export async function runSmokeCheck(options = {}) {
       timeoutMs,
       fetchImpl,
       expectedOperations: expectedOpenApi.operations,
+      apiKey: normalizedApiKey ?? "",
     }),
     checkMcpDiscovery({
       mcpUrl: validatedMcpUrl,
@@ -740,19 +865,23 @@ export async function runSmokeCheck(options = {}) {
       fetchImpl,
       expectedTools: expectedMcp.tools,
       protocolVersion: expectedMcp.protocolVersion,
+      apiKey: normalizedApiKey ?? "",
     }),
   ]);
 
-  return {
-    ok: rest.ok && mcp.ok,
-    mode: offline ? "loopback" : "live",
-    checkedAt: new Date().toISOString(),
-    rest,
-    mcp,
-  };
+  return sanitizeReportValue(
+    {
+      ok: rest.ok && mcp.ok,
+      mode: offline ? "loopback" : "live",
+      checkedAt: new Date().toISOString(),
+      rest,
+      mcp,
+    },
+    secrets
+  );
 }
 
-export function formatTextReport(report) {
+export function formatTextReport(report, extraSecrets = []) {
   const lines = [
     `DOS/Luat Contract Smoke Check (${report.mode}) — ${report.ok ? "PASS" : "FAIL"}`,
     `Checked at: ${report.checkedAt}`,
@@ -789,10 +918,10 @@ export function formatTextReport(report) {
     lines.push(`  Extra live tools (${report.mcp.extra.length}): ${report.mcp.extra.join(", ")}`);
   }
 
-  return lines.join("\n");
+  return redactSecrets(lines.join("\n"), extraSecrets);
 }
 
-export function formatMarkdownSummary(report) {
+export function formatMarkdownSummary(report, extraSecrets = []) {
   const badge = report.ok ? "PASS" : "FAIL";
   const lines = [
     `## Live Contract Smoke Check: ${badge}`,
@@ -838,24 +967,25 @@ export function formatMarkdownSummary(report) {
     lines.push("", "### Drift & Error Details", "", ...details);
   }
 
-  return `${lines.join("\n")}\n`;
+  return `${redactSecrets(lines.join("\n"), extraSecrets)}\n`;
 }
 
 export function appendGithubStepSummary(
   report,
-  summaryPath = process.env.GITHUB_STEP_SUMMARY
+  summaryPath = process.env.GITHUB_STEP_SUMMARY,
+  extraSecrets = []
 ) {
   if (typeof summaryPath !== "string" || summaryPath.trim().length === 0) {
     return false;
   }
-  appendFileSync(summaryPath, formatMarkdownSummary(report), "utf8");
+  appendFileSync(summaryPath, formatMarkdownSummary(report, extraSecrets), "utf8");
   return true;
 }
 
 export const HELP_TEXT = `Usage: node scripts/smoke-live-contract.mjs [options]
 
 Verify live REST OpenAPI and MCP 2025-03-26 tool contract parity against DOS/Luat specs
-(docs/openapi-v1.yaml and mcp/tools.json) without requiring API secrets.
+(docs/openapi-v1.yaml and mcp/tools.json); optionally uses DOS_API_KEY for authenticated endpoints.
 
 Options:
   --base-url <url>     REST v1 base URL (default: ${DEFAULT_BASE_URL})
@@ -863,7 +993,10 @@ Options:
   --timeout-ms <n>     Per-request timeout in ms (default: ${DEFAULT_TIMEOUT_MS})
   --json               Emit machine-readable JSON report to stdout
   --offline            Offline mode: verify local specs (or loopback URLs only)
-  --help, -h           Show this help message`;
+  --help, -h           Show this help message
+
+Environment:
+  DOS_API_KEY          Optional Bearer API key (trimmed; omitted when empty)`;
 
 export function parseCliArgs(argv) {
   const opts = {
@@ -930,19 +1063,30 @@ export function parseCliArgs(argv) {
 }
 
 export async function main(argv = process.argv.slice(2)) {
+  const rawApiKey = process.env.DOS_API_KEY;
+  const secrets =
+    typeof rawApiKey === "string" && rawApiKey.trim().length > 0
+      ? [rawApiKey.trim()]
+      : [];
   const opts = parseCliArgs(argv);
   if (opts.help) {
     console.log(HELP_TEXT);
     return 0;
   }
 
-  const report = await runSmokeCheck(opts);
-  appendGithubStepSummary(report);
+  const report = sanitizeReportValue(
+    await runSmokeCheck({
+      ...opts,
+      apiKey: rawApiKey,
+    }),
+    secrets
+  );
+  appendGithubStepSummary(report, process.env.GITHUB_STEP_SUMMARY, secrets);
 
   if (opts.json) {
     console.log(JSON.stringify(report, null, 2));
   } else {
-    console.log(formatTextReport(report));
+    console.log(formatTextReport(report, secrets));
   }
 
   return report.ok ? 0 : 1;
@@ -962,12 +1106,19 @@ function isMainModule() {
 }
 
 if (isMainModule()) {
+  const rawApiKey = process.env.DOS_API_KEY;
+  const secrets =
+    typeof rawApiKey === "string" && rawApiKey.trim().length > 0
+      ? [rawApiKey.trim()]
+      : [];
   main()
     .then((code) => {
       process.exitCode = code;
     })
     .catch((err) => {
-      console.error(redactSecrets(err instanceof Error ? err.message : String(err)));
+      console.error(
+        redactSecrets(err instanceof Error ? err.message : String(err), secrets)
+      );
       process.exitCode = 1;
     });
 }
