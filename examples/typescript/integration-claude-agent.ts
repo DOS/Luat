@@ -689,9 +689,10 @@ export function createVerifyCitationPostHook(
   };
 }
 
-const DOC_NUMBER_IN_TEXT_RE = /\b\d+\/\d{4}\/[A-ZĐ][A-Z0-9Đ-]*(?:-[A-Z0-9Đ]+)*/gi;
-const CANONICAL_URI_IN_TEXT_RE = /\bvn\/[a-z]+\/\d{4}\/[a-z0-9-]+(?:\/[a-z0-9-]+)*/gi;
-const ARTICLE_IN_TEXT_RE = /\bĐiều\s+(\d+[a-z]?)\b/gi;
+const DOC_NUMBER_IN_TEXT_RE = /(?<![\p{L}\p{N}_])\d+\/\d{4}\/[A-ZĐ][A-Z0-9Đ]*(?:-[A-Z0-9Đ]+)*(?![\p{L}\p{N}_])/giu;
+const CANONICAL_URI_IN_TEXT_RE =
+  /(?<![\p{L}\p{N}_])vn\/[a-z]+\/\d{4}\/[a-z0-9-]+(?:\/[a-z0-9-]+)*(?![\p{L}\p{N}_])/giu;
+const ARTICLE_IN_TEXT_RE = /(?<![\p{L}\p{N}_])Điều\s+(\d+[a-z]?)(?![\p{L}\p{N}_])/giu;
 
 /**
  * Ensures at least one `verify_citation` call passed the PostToolUse guard before emitting an answer.
@@ -1075,7 +1076,10 @@ export async function runAnthropicMessagesLoopWithHooks(options: {
 
       if (mode === "knowledge") {
         if (abstainRequired && toolbox.ledger.length === 0) {
-          if (/\b\d+\/\d{4}\/[A-ZĐ]/i.test(answer) || /\bvn\/[a-z]+\/\d{4}\//i.test(answer)) {
+          if (
+            /(?<![\p{L}\p{N}_])\d+\/\d{4}\/[A-ZĐ]/iu.test(answer) ||
+            /(?<![\p{L}\p{N}_])vn\/[a-z]+\/\d{4}\//iu.test(answer)
+          ) {
             throw new CitationGuardError(
               "Fail-closed citation guard: answer cited legal provisions despite insufficient_evidence abstention.",
               { code: "ABSTAIN_VIOLATED", verdict: null }
