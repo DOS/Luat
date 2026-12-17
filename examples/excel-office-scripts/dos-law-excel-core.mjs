@@ -1223,7 +1223,7 @@ export function resolveBatchColumns(initialHeaders) {
     "uri",
   ]);
   if (inputCol < 0) {
-    inputCol = nonOutputIndices.length > 0 ? nonOutputIndices[0] : 0;
+    inputCol = 0;
   }
 
   const optionalPool = nonOutputIndices.filter((i) => i !== inputCol);

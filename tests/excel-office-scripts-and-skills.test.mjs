@@ -320,6 +320,11 @@ describe("dos-law-excel-core.mjs pure helpers & validators", () => {
     assert.equal(customInputCol.effectiveInputCol, 0);
     assert.equal(customInputCol.outputColIndices[0], 2);
     assert.equal(customInputCol.headers[2], "Canonical URI (Chuẩn hóa)");
+
+    const customInputSecondRun = resolveBatchColumns(customInputCol.headers);
+    assert.equal(customInputSecondRun.effectiveInputCol, 0);
+    assert.equal(customInputSecondRun.outputColIndices[0], 2);
+    assert.equal(customInputSecondRun.headers.length, 7);
   });
 
   it("rejects insecure non-loopback HTTP URLs and formats 401/402/429 in Vietnamese", () => {
