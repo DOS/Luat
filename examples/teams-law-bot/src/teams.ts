@@ -20,11 +20,21 @@ import {
 } from "./sdk.ts";
 
 export const TEAMS_AUTHORIZATION_HEADER = "authorization";
+export const TEAMS_REPLAY_TOLERANCE_SECONDS = 300; // ±5 minutes
 
 const BASE64_RE = /^[A-Za-z0-9+/]+={0,2}$/;
 const HMAC_AUTH_RE = /^HMAC\s+([A-Za-z0-9+/]+={0,2})$/i;
 const MENTION_TAG_RE = /<at(?:\s[^>]*)?>[\s\S]*?<\/at>/gi;
-const TEAMS_WRAPPER_TAG_RE = /<\/?(?:p|div|span|br)(?:\s[^>]*)?\/?>/gi;
+const TEAMS_WRAPPER_TAG_RE =
+  /<\/?(?:p|div|span|br|strong|em|b|i|code)(?:\s[^>]*)?\/?>/gi;
+const HTML_ENTITIES: Record<string, string> = {
+  nbsp: " ",
+  amp: "&",
+  lt: "<",
+  gt: ">",
+  quot: '"',
+  "#39": "'",
+};
 
 const ALLOWED_TEAMS_WEBHOOK_TARGETS: ReadonlyArray<{
   hostSuffix: string;
@@ -91,6 +101,10 @@ export interface TeamsOutgoingWebhookHandlerOptions {
   hmacSecretBase64: string;
   lawClient: LawApiClient;
   maxBodyBytes?: number;
+  toleranceSeconds?: number;
+  nowSeconds?: () => number;
+  commandTimeoutMs?: number;
+  maxSeenActivities?: number;
   getTodayIsoDate?: () => string;
   secrets?: ReadonlyArray<string | undefined>;
   onError?: (redactedMessage: string) => void;
@@ -109,11 +123,11 @@ function decodeStrictBase64(raw: string): Buffer | null {
 }
 
 /**
- * Validates that a Teams Outgoing Webhook secret is strict base64 encoding at least 16 bytes.
+ * Validates that a Teams Outgoing Webhook secret is strict non-zero base64 encoding at least 16 bytes.
  */
 export function isValidTeamsHmacSecret(secretBase64: string): boolean {
   const buf = decodeStrictBase64(secretBase64);
-  return buf !== null && buf.length >= 16;
+  return buf !== null && buf.length >= 16 && !buf.every((b) => b === 0);
 }
 
 /**
@@ -146,10 +160,10 @@ export function computeTeamsHmacSignature(params: {
 export function verifyTeamsHmacSignature(
   options: VerifyTeamsHmacOptions
 ): TeamsVerificationResult {
-  const keyBuf = decodeStrictBase64(options.hmacSecretBase64);
-  if (!keyBuf || keyBuf.length < 16) {
+  if (!isValidTeamsHmacSecret(options.hmacSecretBase64)) {
     return { valid: false, reason: "invalid_or_missing_teams_hmac_secret" };
   }
+  const keyBuf = decodeStrictBase64(options.hmacSecretBase64)!;
 
   const authLookup = getSingleHeader(
     options.headers,
@@ -330,7 +344,13 @@ export function extractTeamsCommandText(
 
   if (Array.isArray(activity.entities)) {
     for (const entity of activity.entities) {
-      if (entity.type === "mention" && typeof entity.text === "string" && entity.text) {
+      if (
+        entity &&
+        typeof entity === "object" &&
+        entity.type === "mention" &&
+        typeof entity.text === "string" &&
+        entity.text
+      ) {
         text = text.replaceAll(entity.text, " ");
       }
     }
@@ -339,12 +359,9 @@ export function extractTeamsCommandText(
   text = text
     .replace(MENTION_TAG_RE, " ")
     .replace(TEAMS_WRAPPER_TAG_RE, " ")
-    .replace(/&nbsp;/gi, " ")
-    .replace(/&amp;/gi, "&")
-    .replace(/&lt;/gi, "<")
-    .replace(/&gt;/gi, ">")
-    .replace(/&quot;/gi, '"')
-    .replace(/&#39;/gi, "'");
+    .replace(/&(nbsp|amp|lt|gt|quot|#39);/gi, (match, key: string) =>
+      HTML_ENTITIES[key.toLowerCase()] ?? match
+    );
 
   return text.replace(/\s+/g, " ").trim();
 }
@@ -384,6 +401,21 @@ export async function handleTeamsOutgoingActivity(
   return renderTeamsCommandCard(outcome, options.secrets);
 }
 
+function recordBoundedActivityCache(
+  cache: Map<string, TeamsMessagePayload>,
+  id: string,
+  payload: TeamsMessagePayload,
+  maxEntries: number
+): void {
+  if (!cache.has(id) && cache.size >= maxEntries) {
+    const oldest = cache.keys().next().value;
+    if (oldest !== undefined) {
+      cache.delete(oldest);
+    }
+  }
+  cache.set(id, payload);
+}
+
 /**
  * Creates the `node:http` handler for Microsoft Teams Outgoing Webhooks (`POST /teams/messages`).
  */
@@ -391,6 +423,12 @@ export function createTeamsOutgoingWebhookHandler(
   options: TeamsOutgoingWebhookHandlerOptions
 ) {
   const maxBodyBytes = options.maxBodyBytes ?? MAX_WEBHOOK_BODY_BYTES;
+  const toleranceSeconds =
+    options.toleranceSeconds ?? TEAMS_REPLAY_TOLERANCE_SECONDS;
+  const commandTimeoutMs = options.commandTimeoutMs ?? 4_000;
+  const maxSeenActivities = options.maxSeenActivities ?? 1_000;
+  const seenActivityResponses = new Map<string, TeamsMessagePayload>();
+  const inFlightActivityIds = new Set<string>();
   const secrets = options.secrets ?? [options.hmacSecretBase64];
 
   return async function handleTeamsRequest(
@@ -443,6 +481,41 @@ export function createTeamsOutgoingWebhookHandler(
     }
 
     const activity = parsed as TeamsOutgoingWebhookActivity;
+
+    // Replay defense: when Teams includes signed `timestamp` in the Activity JSON, validate ±5 min window.
+    if (activity.timestamp !== undefined) {
+      if (
+        typeof activity.timestamp !== "string" ||
+        !Number.isFinite(toleranceSeconds) ||
+        toleranceSeconds < 0
+      ) {
+        sendJson(res, 401, {
+          ok: false,
+          error: "unauthorized",
+          reason: "invalid_activity_timestamp",
+        });
+        return;
+      }
+      const tsMs = Date.parse(activity.timestamp);
+      const nowMs = (options.nowSeconds ? options.nowSeconds() * 1000 : Date.now());
+      if (!Number.isFinite(tsMs)) {
+        sendJson(res, 401, {
+          ok: false,
+          error: "unauthorized",
+          reason: "invalid_activity_timestamp",
+        });
+        return;
+      }
+      if (Math.abs(nowMs - tsMs) > toleranceSeconds * 1000) {
+        sendJson(res, 401, {
+          ok: false,
+          error: "unauthorized",
+          reason: "timestamp_outside_tolerance",
+        });
+        return;
+      }
+    }
+
     if (typeof activity.type === "string" && activity.type !== "message") {
       sendJson(res, 200, {
         type: "message",
@@ -451,13 +524,56 @@ export function createTeamsOutgoingWebhookHandler(
       return;
     }
 
+    const activityId =
+      typeof activity.id === "string" ? activity.id.trim() : "";
+    if (activityId) {
+      const cached = seenActivityResponses.get(activityId);
+      if (cached) {
+        sendJson(res, 200, cached as unknown as Record<string, unknown>);
+        return;
+      }
+      if (inFlightActivityIds.has(activityId)) {
+        sendJson(res, 409, { ok: false, error: "in_progress" });
+        return;
+      }
+      inFlightActivityIds.add(activityId);
+    }
+
+    let timeoutHandle: ReturnType<typeof setTimeout> | undefined;
     try {
-      const cardPayload = await handleTeamsOutgoingActivity(activity, {
-        lawClient: options.lawClient,
-        getTodayIsoDate: options.getTodayIsoDate,
-        secrets,
-        onError: options.onError,
-      });
+      const cardPayload = await Promise.race([
+        handleTeamsOutgoingActivity(activity, {
+          lawClient: options.lawClient,
+          getTodayIsoDate: options.getTodayIsoDate,
+          secrets,
+          onError: options.onError,
+        }),
+        new Promise<TeamsMessagePayload>((resolveTimeout) => {
+          timeoutHandle = setTimeout(() => {
+            resolveTimeout(
+              renderTeamsCommandCard(
+                {
+                  kind: "error",
+                  summaryVi:
+                    "Yêu cầu tra cứu vượt quá giới hạn phản hồi 5 giây của Microsoft Teams.",
+                  detailVi:
+                    "Máy chủ pháp lý phản hồi chậm hơn thời gian chờ của Outgoing Webhook. Vui lòng thử lại với từ khóa ngắn gọn hơn.",
+                },
+                secrets
+              )
+            );
+          }, commandTimeoutMs);
+          timeoutHandle.unref();
+        }),
+      ]);
+      if (activityId) {
+        recordBoundedActivityCache(
+          seenActivityResponses,
+          activityId,
+          cardPayload,
+          maxSeenActivities
+        );
+      }
       sendJson(res, 200, cardPayload as unknown as Record<string, unknown>);
     } catch (err) {
       const detail =
@@ -469,6 +585,13 @@ export function createTeamsOutgoingWebhookHandler(
         )
       );
       sendJson(res, 500, { ok: false, error: "internal_error" });
+    } finally {
+      if (timeoutHandle !== undefined) {
+        clearTimeout(timeoutHandle);
+      }
+      if (activityId) {
+        inFlightActivityIds.delete(activityId);
+      }
     }
   };
 }

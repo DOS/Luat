@@ -12,7 +12,7 @@ Zero-dependency (beyond `@dos.ai/law` and Node 22+ built-ins `node:http`, `node:
 
 | Endpoint | Protocol | Security & Capabilities |
 |---|---|---|
-| `POST /discord/interactions` | Discord HTTP Interactions | Fail-closed Ed25519 verification (`X-Signature-Ed25519` + `X-Signature-Timestamp`, ±5 min window) using Node native `crypto.verify`; handles `PING` (`type: 1`) handshake and `/luat` slash subcommands (`tra`, `hieuluc`, `xacminh`, `help`), returning rich Discord Embeds (`type: 4` sync or optional `type: 5` deferred PATCH) |
+| `POST /discord/interactions` | Discord HTTP Interactions | Fail-closed Ed25519 verification (`X-Signature-Ed25519` + `X-Signature-Timestamp`, ±5 min window) using Node native `crypto.verify`; handles `PING` (`type: 1`) handshake and `/luat` slash subcommands (`tra`, `hieuluc`, `xacminh`, `help`), returning immediate `type: 4` for instant replies or `type: 5` deferred follow-ups by default for API-backed queries |
 | `POST /webhooks/dos-law` | DOS Legal Watch Webhooks | Verifies `X-DOS-Legal-Signature` via `@dos.ai/law`'s `verifyWebhookSignature` (±5 min replay protection + `delivery_id` idempotency + in-flight coalescing), forwarding Discord Embeds for all 5 canonical event types to a validated `https://discord.com/api/webhooks/...` URL (`redirect: "error"`) |
 | `GET /`, `GET /healthz` | Health check | Returns `200 {"ok":true,"service":"discord-law-bot"}` |
 
@@ -104,7 +104,7 @@ console.log(res.status, await res.text());
 | `DOS_LEGAL_WEBHOOK_SECRET` | Yes | — | HMAC-SHA256 Legal Watch secret (≥ 16 characters) |
 | `DISCORD_PUBLIC_KEY` | Yes | — | Discord App Ed25519 Public Key (64 hex characters) |
 | `DISCORD_WEBHOOK_URL` | No | — | Validated Discord webhook URL (`https://discord.com/api/webhooks/...`) for Legal Watch alerts |
-| `DISCORD_DEFER_RESPONSE` | No | `false` | If `true`, acks with `type: 5` and PATCHes `@original` asynchronously |
+| `DISCORD_DEFER_RESPONSE` | No | `true` | Ack API-backed commands with `type: 5` and PATCH `@original` (or post ephemeral follow-up on error) to stay within Discord's 3s deadline |
 | `PORT` | No | `8080` | HTTP server port |
 | `HOST` | No | `0.0.0.0` | HTTP server bind host |
 | `DISCORD_INTERACTIONS_PATH` | No | `/discord/interactions` | Discord HTTP Interactions route |

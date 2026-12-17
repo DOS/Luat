@@ -20,6 +20,7 @@ import {
 import {
   ADAPTIVE_CARD_CONTENT_TYPE,
   ADAPTIVE_CARD_SCHEMA_URL,
+  buildLuatAppUrl,
   escapeTeamsMarkdown,
   formatTeamsLegalWatchCard,
   renderTeamsCommandCard,
@@ -54,7 +55,7 @@ const FAKE_DOS_API_KEY = "dos_sk_fake_test_key";
 const FAKE_LEGAL_WATCH_SECRET = "whsec_teams_test_secret_1234567";
 const FAKE_TEAMS_HMAC_SECRET = randomBytes(32).toString("base64");
 const FAKE_TEAMS_INCOMING_WEBHOOK =
-  "https://contoso.webhook.office.com/webhookb2/00000000-0000-0000-0000-000000000001@00000000-0000-0000-0000-000000000002/IncomingWebhook/abcdef1234567890/00000000-0000-0000-0000-000000000003";
+  "https://contoso.webhook.office.com/webhookb2/11111111-1111-1111-1111-111111111111@22222222-2222-2222-2222-222222222222/IncomingWebhook/abcdef1234567890/33333333-3333-3333-3333-333333333333";
 const FAKE_TEAMS_WORKFLOWS_WEBHOOK =
   "https://prod-01.southeastasia.logic.azure.com:443/workflows/0123456789abcdef/triggers/manual/paths/invoke?api-version=2016-06-01&sp=%2Ftriggers%2Fmanual%2Frun&sv=1.0&sig=fake_sig_value";
 
@@ -179,8 +180,12 @@ test("Teams Authorization: HMAC <base64> constant-time verification fails closed
     false
   );
 
-  // Invalid / too short secret fails closed
+  // Invalid / too short / all-zero secret fails closed
   assert.equal(isValidTeamsHmacSecret("not-valid-base64!"), false);
+  assert.equal(
+    isValidTeamsHmacSecret(Buffer.alloc(32, 0).toString("base64")),
+    false
+  );
   assert.equal(
     isValidTeamsHmacSecret(randomBytes(8).toString("base64")),
     false
@@ -224,10 +229,22 @@ test("Teams mention extraction, command parsing, SSRF webhook validation, and se
   assert.equal(
     extractTeamsCommandText({
       textFormat: "html",
-      text: "<p><at>LuatBot</at>&nbsp;/xacminh Điều 10 123/2020/NĐ-CP | Thuế &lt; 10%</p>",
+      entities: [null as unknown as { type: string }],
+      text: "<p><at>LuatBot</at>&nbsp;/xacminh Điều 10 123/2020/NĐ-CP | Thuế &lt; 10% &amp;lt;literal&amp;gt;</p>",
     }),
-    "/xacminh Điều 10 123/2020/NĐ-CP | Thuế < 10%"
+    "/xacminh Điều 10 123/2020/NĐ-CP | Thuế < 10% &lt;literal&gt;"
   );
+
+  assert.deepEqual(
+    parseCitationInput("Điều 2 Quyết định 123/QĐ-TTg", "2026-01-15"),
+    {
+      claim_text: "Điều 2 Quyết định 123/QĐ-TTg",
+      cited_doc_number: "123/QĐ-TTg",
+      cited_article: "Điều 2",
+      as_of_date: "2026-01-15",
+    }
+  );
+  assert.doesNotThrow(() => buildLuatAppUrl(`${"a".repeat(199)}🚨`));
 
   assert.deepEqual(parseLawCommand("/tra hóa đơn điện tử", { requireSlash: true }), {
     command: "tra",
@@ -466,6 +483,7 @@ test("unified HTTP server handles Teams Outgoing Webhook, Adaptive Card v1.4, Le
     assert.equal(badTeams.status, 401);
 
     // 2. Valid HMAC commands: /help, /tra, /hieuluc, /xacminh, unknown, guide
+    let msgIdx = 0;
     for (const [text, expectedSnippet] of [
       ["<at>LuatBot</at> /help", "/tra"],
       ["<at>LuatBot</at> /tra hóa đơn điện tử", "123/2020/NĐ-CP"],
@@ -479,9 +497,11 @@ test("unified HTTP server handles Teams Outgoing Webhook, Adaptive Card v1.4, Le
       ["<at>LuatBot</at> /unknown_cmd", "chưa được hỗ trợ"],
       ["<at>LuatBot</at> xin chào", "Hướng dẫn tra cứu nhanh"],
     ] as const) {
+      msgIdx++;
       const payload = JSON.stringify({
         type: "message",
-        id: "1765800000000",
+        id: `1765800000000-${msgIdx}`,
+        timestamp: new Date(nowSec * 1000).toISOString(),
         text,
       });
       const auth = computeTeamsHmacSignature({
@@ -506,6 +526,26 @@ test("unified HTTP server handles Teams Outgoing Webhook, Adaptive Card v1.4, Le
       assert.equal(cardMsg.attachments[0].content.version, "1.4");
       assert.ok(JSON.stringify(cardMsg).includes(expectedSnippet), text);
     }
+
+    // Stale activity.timestamp (> 5 minutes) rejected with 401
+    const staleTeamsBody = JSON.stringify({
+      type: "message",
+      id: "msg-stale-1",
+      timestamp: new Date((nowSec - 301) * 1000).toISOString(),
+      text: "<at>LuatBot</at> /tra thuế",
+    });
+    const staleTeamsRes = await fetch(`${base}/teams/messages`, {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        authorization: computeTeamsHmacSignature({
+          hmacSecretBase64: FAKE_TEAMS_HMAC_SECRET,
+          rawBody: staleTeamsBody,
+        }),
+      },
+      body: staleTeamsBody,
+    });
+    assert.equal(staleTeamsRes.status, 401);
 
     // 3. Strict 1 MiB body cap (413)
     const oversized = JSON.stringify({ padding: "x".repeat(1024 * 1024 + 64) });
@@ -660,12 +700,14 @@ test("Teams outbound sender (redirect:error), concurrent in_progress 409, API er
     createTeamsWebhookSender({ webhookUrl: "https://127.0.0.1/hook" })
   );
 
-  // Concurrent duplicate delivery_id returns 409 in_progress
+  // Concurrent duplicate delivery_id returns 409 in_progress,
+  // and onEvent error retry does not duplicate Teams post
   let releaseWebhook!: () => void;
   const webhookGate = new Promise<void>((r) => {
     releaseWebhook = r;
   });
   let forwardCount = 0;
+  let failOnEventOnce = true;
   const nowSec = 1_765_800_000;
   const slowServer = createServer(
     createTeamsBotServerHandler({
@@ -679,6 +721,12 @@ test("Teams outbound sender (redirect:error), concurrent in_progress 409, API er
           forwardCount++;
           await webhookGate;
         },
+      },
+      async onLegalWatchEvent() {
+        if (failOnEventOnce) {
+          failOnEventOnce = false;
+          throw new Error("Callback transient failure");
+        }
       },
     })
   );
@@ -713,11 +761,61 @@ test("Teams outbound sender (redirect:error), concurrent in_progress 409, API er
     assert.equal(r2.status, 409);
     assert.equal(((await r2.json()) as { status: string }).status, "in_progress");
     releaseWebhook();
-    assert.equal((await p1).status, 200);
+    assert.equal((await p1).status, 500);
+    assert.equal(forwardCount, 1);
+
+    const r3 = await fetch(`http://127.0.0.1:${port}/webhooks/dos-law`, {
+      method: "POST",
+      headers: { "content-type": "application/json", ...signed.headers },
+      body,
+    });
+    assert.equal(r3.status, 200);
     assert.equal(forwardCount, 1);
   } finally {
     await new Promise<void>((r) => slowServer.close(() => r()));
   }
+
+  // Search heading escapes user-provided Markdown links and redacts secrets BEFORE Markdown escaping
+  const escapedSearchCard = renderTeamsCommandCard({
+    kind: "search",
+    query: "[phishing](https://evil.example) thuế",
+    pack: makeEvidencePack(),
+  });
+  const searchHeading = escapedSearchCard.attachments[0].content.body[0];
+  assert.equal(searchHeading?.type, "TextBlock");
+  if (searchHeading?.type === "TextBlock") {
+    assert.ok(searchHeading.text.includes("\\[phishing\\]\\(https://evil.example\\)"));
+  }
+
+  const verifWithSecret = renderTeamsCommandCard(
+    {
+      kind: "verification",
+      rawInput: `Điều 10 123/2020/NĐ-CP | key=${FAKE_DOS_API_KEY}`,
+      result: makeVerifyCitationResponse(),
+    },
+    [FAKE_DOS_API_KEY]
+  );
+  const verifSerialized = JSON.stringify(verifWithSecret);
+  assert.ok(!verifSerialized.includes("fake_test_key"));
+  assert.ok(!verifSerialized.includes("fake\\_test\\_key"));
+
+  // Article-level hieuluc checks /art-10 and rejects malformed date suffixes
+  let checkedUri = "";
+  await executeLawCommand(parseLawCommand("/hieuluc Điều 10 123/2020/NĐ-CP"), {
+    lawClient: createMockLawClient({
+      async checkEffectiveness(p) {
+        checkedUri = p.doc_uri_or_node_uri;
+        return makeEffectivenessResponse({ uri: checkedUri });
+      },
+    }),
+  });
+  assert.equal(checkedUri, "vn/nd/2020/123-nd-cp/art-10");
+
+  const malformedDate = await executeLawCommand(
+    parseLawCommand("/hieuluc 123/2020/NĐ-CP 2021-2-01"),
+    { lawClient: createMockLawClient() }
+  );
+  assert.equal(malformedDate.kind, "invalid_date");
 
   // API error redaction
   const logs: string[] = [];
@@ -739,7 +837,7 @@ test("Teams outbound sender (redirect:error), concurrent in_progress 409, API er
   assert.ok(!JSON.stringify(errCard).includes(FAKE_DOS_API_KEY));
   assert.ok(!logs[0]!.includes(FAKE_DOS_API_KEY));
 
-  // loadBotConfig validation
+  // loadBotConfig validation & placeholder rejection
   const cfg = loadBotConfig({
     DOS_API_KEY: FAKE_DOS_API_KEY,
     DOS_LEGAL_WEBHOOK_SECRET: FAKE_LEGAL_WATCH_SECRET,
@@ -750,21 +848,49 @@ test("Teams outbound sender (redirect:error), concurrent in_progress 409, API er
   assert.equal(cfg.teamsWebhookPath, "/teams/messages");
   assert.equal(cfg.dosLegalWebhookPath, "/webhooks/dos-law");
 
-  assert.throws(() =>
-    loadBotConfig({
+  for (const badEnv of [
+    {
+      DOS_API_KEY: "dos_sk_replace_me",
+      DOS_LEGAL_WEBHOOK_SECRET: FAKE_LEGAL_WATCH_SECRET,
+      TEAMS_OUTGOING_HMAC_SECRET: FAKE_TEAMS_HMAC_SECRET,
+    },
+    {
+      DOS_API_KEY: FAKE_DOS_API_KEY,
+      DOS_LEGAL_WEBHOOK_SECRET: "whsec_replace_with_at_least_16_chars",
+      TEAMS_OUTGOING_HMAC_SECRET: FAKE_TEAMS_HMAC_SECRET,
+    },
+    {
+      DOS_API_KEY: FAKE_DOS_API_KEY,
+      DOS_LEGAL_WEBHOOK_SECRET: FAKE_LEGAL_WATCH_SECRET,
+      TEAMS_OUTGOING_HMAC_SECRET: Buffer.alloc(32, 0).toString("base64"),
+    },
+    {
       DOS_API_KEY: FAKE_DOS_API_KEY,
       DOS_LEGAL_WEBHOOK_SECRET: FAKE_LEGAL_WATCH_SECRET,
       TEAMS_OUTGOING_HMAC_SECRET: "not-valid-base64",
-    })
-  );
-  assert.throws(() =>
-    loadBotConfig({
+    },
+    {
       DOS_API_KEY: FAKE_DOS_API_KEY,
       DOS_LEGAL_WEBHOOK_SECRET: FAKE_LEGAL_WATCH_SECRET,
       TEAMS_OUTGOING_HMAC_SECRET: FAKE_TEAMS_HMAC_SECRET,
       TEAMS_WEBHOOK_URL: "http://169.254.169.254/latest",
-    })
-  );
+    },
+    {
+      DOS_API_KEY: FAKE_DOS_API_KEY,
+      DOS_LEGAL_WEBHOOK_SECRET: FAKE_LEGAL_WATCH_SECRET,
+      TEAMS_OUTGOING_HMAC_SECRET: FAKE_TEAMS_HMAC_SECRET,
+      TEAMS_WEBHOOK_URL:
+        "https://contoso.webhook.office.com/webhookb2/00000000-0000-0000-0000-000000000001@00000000-0000-0000-0000-000000000002/IncomingWebhook/replace_with_webhook_id/00000000-0000-0000-0000-000000000003",
+    },
+    {
+      DOS_API_KEY: FAKE_DOS_API_KEY,
+      DOS_LEGAL_WEBHOOK_SECRET: FAKE_LEGAL_WATCH_SECRET,
+      TEAMS_OUTGOING_HMAC_SECRET: FAKE_TEAMS_HMAC_SECRET,
+      PORT: "8080abc",
+    },
+  ]) {
+    assert.throws(() => loadBotConfig(badEnv));
+  }
 
   // Real DosLawClient constructor offline check
   const client = await createDosLawClient({

@@ -27,6 +27,7 @@ import {
   type DiscordWebhookSender,
 } from "../src/discord.ts";
 import {
+  buildLuatAppUrl,
   DISCORD_EPHEMERAL_FLAG,
   escapeDiscordMarkdown,
   formatDiscordLegalWatchPayload,
@@ -345,14 +346,15 @@ test("Discord slash option parser, date validation, SSRF webhook validation, and
     recognized: true,
   });
   assert.deepEqual(
-    parseCitationInput("Điều 10 123/2020/NĐ-CP | Hóa đơn điện tử", "2026-01-15"),
+    parseCitationInput("Điều 2 Quyết định 123/QĐ-TTg", "2026-01-15"),
     {
-      claim_text: "Hóa đơn điện tử",
-      cited_doc_number: "123/2020/NĐ-CP",
-      cited_article: "Điều 10",
+      claim_text: "Điều 2 Quyết định 123/QĐ-TTg",
+      cited_doc_number: "123/QĐ-TTg",
+      cited_article: "Điều 2",
       as_of_date: "2026-01-15",
     }
   );
+  assert.doesNotThrow(() => buildLuatAppUrl(`${"a".repeat(199)}🚨`));
 
   // SSRF validation on Discord webhook URLs
   assert.equal(
@@ -838,14 +840,14 @@ test("Discord deferred response mode, outbound webhook sender (redirect:error), 
   const { publicKeyHex, privateKey } = createEd25519TestKeyPair();
   const nowSec = 1_765_800_000;
 
-  // Outbound webhook sender checks redirect: "error", 204 No Content, and secret redaction on error
+  // Outbound webhook sender checks wait=true, redirect: "error", JSON confirmation, and secret redaction
   const fetchCalls: Array<{
     url: string;
     method: string | undefined;
     redirect: string | undefined;
     body: string;
   }> = [];
-  let failWebhookFetch = false;
+  let webhookMode: "ok" | "bad_json" | "http_err" = "ok";
 
   const sender = createDiscordWebhookSender({
     webhookUrl: FAKE_DISCORD_WEBHOOK_URL,
@@ -856,21 +858,33 @@ test("Discord deferred response mode, outbound webhook sender (redirect:error), 
         redirect: init?.redirect,
         body: typeof init?.body === "string" ? init.body : "",
       });
-      if (failWebhookFetch) {
+      if (webhookMode === "http_err") {
         return new Response(`Error for ${FAKE_DISCORD_WEBHOOK_URL}`, {
           status: 400,
         });
       }
-      return new Response(null, { status: 204 });
+      if (webhookMode === "bad_json") {
+        return new Response(null, { status: 204 });
+      }
+      return new Response(JSON.stringify({ id: "msg_confirmed_1" }), {
+        status: 200,
+        headers: { "content-type": "application/json" },
+      });
     },
   });
 
   await sender.sendEmbeds({ embeds: [{ title: "Test" }] });
   assert.equal(fetchCalls.length, 1);
-  assert.equal(fetchCalls[0]!.url, FAKE_DISCORD_WEBHOOK_URL);
+  assert.equal(fetchCalls[0]!.url, `${FAKE_DISCORD_WEBHOOK_URL}?wait=true`);
   assert.equal(fetchCalls[0]!.redirect, "error");
 
-  failWebhookFetch = true;
+  webhookMode = "bad_json";
+  await assert.rejects(
+    () => sender.sendEmbeds({ embeds: [{ title: "Test" }] }),
+    /confirmation missing valid JSON/
+  );
+
+  webhookMode = "http_err";
   await assert.rejects(
     () => sender.sendEmbeds({ embeds: [{ title: "Test" }] }),
     (err: Error) => !err.message.includes("fake_discord_webhook_token_12345")
@@ -881,20 +895,28 @@ test("Discord deferred response mode, outbound webhook sender (redirect:error), 
     createDiscordWebhookSender({ webhookUrl: "https://evil.example/hook" })
   );
 
-  // Deferred interaction PATCH mode
+  // Deferred interaction PATCH mode (strips flags on public PATCH, uses ephemeral follow-up + DELETE on error)
   const patchCalls: Array<{
     url: string;
     method: string | undefined;
     redirect: string | undefined;
     body: string;
   }> = [];
+  let failSearchWithApiErr = false;
   const deferHandler = createDiscordBotServerHandler({
     dosLegalWebhookSecret: FAKE_LEGAL_WATCH_SECRET,
     verifyWebhookSignature,
     discordPublicKey: publicKeyHex,
     deferResponse: true,
     nowSeconds: () => nowSec,
-    lawClient: createMockLawClient(),
+    lawClient: createMockLawClient({
+      async searchLaws() {
+        if (failSearchWithApiErr) {
+          throw new DosLawApiError("Rate limited", 429, undefined, "RATE_LIMITED");
+        }
+        return makeEvidencePack();
+      },
+    }),
     fetchImpl: async (input, init) => {
       patchCalls.push({
         url: String(input),
@@ -946,9 +968,71 @@ test("Discord deferred response mode, outbound webhook sender (redirect:error), 
     assert.equal(patchCalls[0]!.method, "PATCH");
     assert.equal(patchCalls[0]!.redirect, "error");
     assert.ok(patchCalls[0]!.body.includes("123/2020/NĐ-CP"));
+    assert.equal((JSON.parse(patchCalls[0]!.body) as { flags?: number }).flags, undefined);
+
+    // Ephemeral API error uses POST ephemeral follow-up + DELETE @original
+    failSearchWithApiErr = true;
+    const resErr = await fetch(`http://127.0.0.1:${port}/discord/interactions`, {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        "x-signature-timestamp": String(nowSec),
+        "x-signature-ed25519": sig,
+      },
+      body,
+    });
+    assert.equal(resErr.status, 200);
+    assert.deepEqual(await resErr.json(), { type: 5 });
+    await new Promise((r) => setTimeout(r, 30));
+    assert.equal(patchCalls.length, 3);
+    assert.equal(patchCalls[1]!.method, "POST");
+    assert.equal(
+      patchCalls[1]!.url,
+      "https://discord.com/api/v10/webhooks/123456789012345678/interaction_token_test_1234567890"
+    );
+    assert.equal(
+      (JSON.parse(patchCalls[1]!.body) as { flags?: number }).flags,
+      DISCORD_EPHEMERAL_FLAG
+    );
+    assert.equal(patchCalls[2]!.method, "DELETE");
+    assert.equal(
+      patchCalls[2]!.url,
+      "https://discord.com/api/v10/webhooks/123456789012345678/interaction_token_test_1234567890/messages/@original"
+    );
   } finally {
     await new Promise<void>((r) => deferServer.close(() => r()));
   }
+
+  // Redact BEFORE Markdown escaping (underscores in dos_sk_fake_test_key must not bypass redaction)
+  const verifWithSecret = renderDiscordCommandResponse(
+    {
+      kind: "verification",
+      rawInput: `Điều 10 123/2020/NĐ-CP | key=${FAKE_DOS_API_KEY}`,
+      result: makeVerifyCitationResponse(),
+    },
+    [FAKE_DOS_API_KEY]
+  );
+  const verifSerialized = JSON.stringify(verifWithSecret);
+  assert.ok(!verifSerialized.includes("fake_test_key"));
+  assert.ok(!verifSerialized.includes("fake\\_test\\_key"));
+
+  // Article-level hieuluc checks /art-10 (not /art-10/cl-2) and rejects malformed date suffixes
+  let checkedUri = "";
+  await executeLawCommand(parseLawCommand("/luat hieuluc Điều 10 123/2020/NĐ-CP"), {
+    lawClient: createMockLawClient({
+      async checkEffectiveness(p) {
+        checkedUri = p.doc_uri_or_node_uri;
+        return makeEffectivenessResponse({ uri: checkedUri });
+      },
+    }),
+  });
+  assert.equal(checkedUri, "vn/nd/2020/123-nd-cp/art-10");
+
+  const malformedDateOutcome = await executeLawCommand(
+    parseLawCommand("/luat hieuluc 123/2020/NĐ-CP 2021-2-01"),
+    { lawClient: createMockLawClient() }
+  );
+  assert.equal(malformedDateOutcome.kind, "invalid_date");
 
   // API error handling & redaction
   const errLogs: string[] = [];
@@ -971,7 +1055,7 @@ test("Discord deferred response mode, outbound webhook sender (redirect:error), 
   assert.ok(!JSON.stringify(errReply).includes(FAKE_DOS_API_KEY));
   assert.ok(!errLogs[0]!.includes(FAKE_DOS_API_KEY));
 
-  // loadBotConfig validation
+  // loadBotConfig validation & placeholder secret rejection
   const cfg = loadBotConfig({
     DOS_API_KEY: FAKE_DOS_API_KEY,
     DOS_LEGAL_WEBHOOK_SECRET: FAKE_LEGAL_WATCH_SECRET,
@@ -979,8 +1063,35 @@ test("Discord deferred response mode, outbound webhook sender (redirect:error), 
     DISCORD_WEBHOOK_URL: FAKE_DISCORD_WEBHOOK_URL,
   });
   assert.equal(cfg.dosLawBaseUrl, DEFAULT_LAW_BASE_URL);
+  assert.equal(cfg.discordDeferResponse, true);
   assert.equal(cfg.discordInteractionsPath, "/discord/interactions");
   assert.equal(cfg.dosLegalWebhookPath, "/webhooks/dos-law");
+
+  for (const badEnv of [
+    {
+      DOS_API_KEY: "dos_sk_replace_me",
+      DOS_LEGAL_WEBHOOK_SECRET: FAKE_LEGAL_WATCH_SECRET,
+      DISCORD_PUBLIC_KEY: publicKeyHex,
+    },
+    {
+      DOS_API_KEY: FAKE_DOS_API_KEY,
+      DOS_LEGAL_WEBHOOK_SECRET: "whsec_replace_with_at_least_16_chars",
+      DISCORD_PUBLIC_KEY: publicKeyHex,
+    },
+    {
+      DOS_API_KEY: FAKE_DOS_API_KEY,
+      DOS_LEGAL_WEBHOOK_SECRET: FAKE_LEGAL_WATCH_SECRET,
+      DISCORD_PUBLIC_KEY: "0".repeat(64),
+    },
+    {
+      DOS_API_KEY: FAKE_DOS_API_KEY,
+      DOS_LEGAL_WEBHOOK_SECRET: FAKE_LEGAL_WATCH_SECRET,
+      DISCORD_PUBLIC_KEY: publicKeyHex,
+      PORT: "8080abc",
+    },
+  ]) {
+    assert.throws(() => loadBotConfig(badEnv));
+  }
 
   assert.throws(() =>
     loadBotConfig({
@@ -1006,12 +1117,14 @@ test("Discord deferred response mode, outbound webhook sender (redirect:error), 
   });
   assert.equal(typeof client.searchLaws, "function");
 
-  // Concurrent duplicate delivery_id on /webhooks/dos-law returns 409 in_progress
+  // Concurrent duplicate delivery_id on /webhooks/dos-law returns 409 in_progress,
+  // and onEvent error retry does not re-send to Discord
   let releaseWatch!: () => void;
   const watchGate = new Promise<void>((r) => {
     releaseWatch = r;
   });
   let discordSendCount = 0;
+  let failOnEventOnce = true;
   const slowServer = createServer(
     createDiscordBotServerHandler({
       dosLegalWebhookSecret: FAKE_LEGAL_WATCH_SECRET,
@@ -1024,6 +1137,12 @@ test("Discord deferred response mode, outbound webhook sender (redirect:error), 
           discordSendCount++;
           await watchGate;
         },
+      },
+      async onLegalWatchEvent() {
+        if (failOnEventOnce) {
+          failOnEventOnce = false;
+          throw new Error("Callback transient failure");
+        }
       },
     })
   );
@@ -1057,7 +1176,16 @@ test("Discord deferred response mode, outbound webhook sender (redirect:error), 
     assert.equal(r2.status, 409);
     assert.equal(((await r2.json()) as { status: string }).status, "in_progress");
     releaseWatch();
-    assert.equal((await p1).status, 200);
+    assert.equal((await p1).status, 500);
+    assert.equal(discordSendCount, 1);
+
+    // Retry succeeds without duplicating Discord send
+    const r3 = await fetch(`http://127.0.0.1:${port}/webhooks/dos-law`, {
+      method: "POST",
+      headers: { "content-type": "application/json", ...signed.headers },
+      body: evBody,
+    });
+    assert.equal(r3.status, 200);
     assert.equal(discordSendCount, 1);
   } finally {
     await new Promise<void>((r) => slowServer.close(() => r()));

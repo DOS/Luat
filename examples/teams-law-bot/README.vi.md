@@ -12,7 +12,7 @@ Máy chủ HTTP cho Microsoft Teams Outgoing Webhook (`/tra`, `/hieuluc`, `/xacm
 
 | Endpoint | Giao thức | Bảo mật & Khả năng xử lý |
 |---|---|---|
-| `POST /teams/messages` | Teams Outgoing Webhook | Xác thực `Authorization: HMAC <base64>` constant-time (`crypto.timingSafeEqual`) bằng khóa base64 `TEAMS_OUTGOING_HMAC_SECRET`; loại bỏ thẻ `<at>...</at>` và HTML bọc, điều hướng `/tra`, `/hieuluc`, `/xacminh`, `/help` (và `/luat ...`), trả về **Adaptive Card v1.4** JSON |
+| `POST /teams/messages` | Teams Outgoing Webhook | Xác thực `Authorization: HMAC <base64>` constant-time (`crypto.timingSafeEqual`) bằng khóa base64 khác 0 `TEAMS_OUTGOING_HMAC_SECRET`, chống phát lại ±5 phút theo `activity.timestamp`, chống trùng `activity.id`, giới hạn phản hồi 4 giây, loại bỏ thẻ `<at>...</at>` và trả về **Adaptive Card v1.4** JSON |
 | `POST /webhooks/dos-law` | DOS Legal Watch Webhooks | Dùng `verifyWebhookSignature` từ `@dos.ai/law` (chống phát lại ±5 phút + idempotent `delivery_id` + chống chạy trùng in-flight), chuyển tiếp **Adaptive Card v1.4** cho đủ 5 loại sự kiện tới URL HTTPS Microsoft Teams đã kiểm duyệt (`redirect: "error"`) |
 | `GET /`, `GET /healthz` | Kiểm tra trạng thái | Trả về `200 {"ok":true,"service":"teams-law-bot"}` |
 

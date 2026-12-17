@@ -6,7 +6,11 @@ import type {
   QualityTier,
   WebhookEvent,
 } from "@dos.ai/law";
-import { redactPayloadStrings, type CommandOutcome } from "./commands.ts";
+import {
+  redactPayloadStrings,
+  redactSecrets,
+  type CommandOutcome,
+} from "./commands.ts";
 
 export const LUAT_APP_URL = "https://luat.app";
 export const LUAT_API_MCP_URL = "https://luat.app/api-mcp";
@@ -115,11 +119,8 @@ const CITATION_VERDICT_LABELS: Record<CitationVerdict, string> = {
   partially_supported: "🟡 XÁC MINH MỘT PHẦN — Cần đối chiếu thêm",
   contradicted: "❌ KHÔNG PHÙ HỢP — Mâu thuẫn với văn bản gốc",
   expired: "⛔ TRÍCH DẪN HẾT HIỆU LỰC",
-  not_found: "❓ KHÔNG TÌM THY TRÍCH DẪN",
+  not_found: "❓ KHÔNG TÌM THẤY TRÍCH DẪN",
 };
-
-// Keep exact spelling for Vietnamese verdict label:
-CITATION_VERDICT_LABELS.not_found = "❓ KHÔNG TÌM THẤY TRÍCH DẪN";
 
 const RELATION_LABELS: Record<string, string> = {
   amends: "Sửa đổi, bổ sung",
@@ -195,6 +196,21 @@ export function sanitizeHttpUrl(
   }
 }
 
+function sliceUtf16Safe(text: string, maxUnits: number): string {
+  if (maxUnits <= 0) {
+    return "";
+  }
+  if (text.length <= maxUnits) {
+    return text;
+  }
+  let end = maxUnits;
+  const prevCode = text.charCodeAt(end - 1);
+  if (prevCode >= 0xd800 && prevCode <= 0xdbff) {
+    end -= 1;
+  }
+  return text.slice(0, end);
+}
+
 /**
  * Builds a `https://luat.app` link for a query, document number, or canonical URI.
  */
@@ -204,13 +220,13 @@ export function buildLuatAppUrl(queryOrDocNumber?: string): string {
     return LUAT_APP_URL;
   }
   if (/^vn\/[a-z0-9/_-]+$/i.test(cleaned)) {
-    return `${LUAT_APP_URL}/${cleaned.slice(0, 256).toLowerCase()}`;
+    return `${LUAT_APP_URL}/${sliceUtf16Safe(cleaned, 256).toLowerCase()}`;
   }
-  return `${LUAT_APP_URL}/?q=${encodeURIComponent(cleaned.slice(0, 200))}`;
+  return `${LUAT_APP_URL}/?q=${encodeURIComponent(sliceUtf16Safe(cleaned, 200))}`;
 }
 
 /**
- * Truncates plain text cleanly to `maxLength` characters with an ellipsis.
+ * Truncates plain text cleanly to `maxLength` characters with an ellipsis without splitting surrogate pairs.
  */
 export function truncatePlainText(text: string, maxLength: number): string {
   const normalized = text.replace(/\s+/g, " ").trim();
@@ -221,9 +237,9 @@ export function truncatePlainText(text: string, maxLength: number): string {
     return normalized;
   }
   if (maxLength <= 1) {
-    return normalized.slice(0, maxLength);
+    return sliceUtf16Safe(normalized, maxLength);
   }
-  return `${normalized.slice(0, maxLength - 1).trimEnd()}…`;
+  return `${sliceUtf16Safe(normalized, maxLength - 1).trimEnd()}…`;
 }
 
 /**
@@ -332,17 +348,25 @@ function wrapTeamsAdaptiveCard(
 
 function formatEvidenceContainer(
   item: EvidenceItem,
-  index: number
+  index: number,
+  secrets: ReadonlyArray<string | undefined> = []
 ): AdaptiveCardContainer {
   const statusLabel =
     EFFECTIVENESS_LABELS[item.effectiveness_at_date] ??
     String(item.effectiveness_at_date);
   const tierLabel =
     QUALITY_TIER_LABELS[item.quality_tier] ?? String(item.quality_tier);
-  const docTitle = item.title
-    ? ` — ${escapeTeamsMarkdown(truncatePlainText(item.title, 100))}`
+  const safeDocNumber = redactSecrets(item.doc_number, secrets);
+  const safeTitle = item.title ? redactSecrets(item.title, secrets) : undefined;
+  const docTitle = safeTitle
+    ? ` — ${escapeTeamsMarkdown(truncatePlainText(safeTitle, 100))}`
     : "";
-  const luatUrl = buildLuatAppUrl(item.node_uri || item.doc_number);
+  const safeNodeUri = redactSecrets(item.node_uri, secrets);
+  const safeBreadcrumb = item.breadcrumb
+    ? redactSecrets(item.breadcrumb, secrets)
+    : undefined;
+  const safeExcerpt = redactSecrets(item.excerpt, secrets);
+  const luatUrl = buildLuatAppUrl(safeNodeUri || safeDocNumber);
   const safeOfficial = sanitizeHttpUrl(item.official_url);
 
   const links = [formatTeamsLink(luatUrl, "Xem trên Luat.app")];
@@ -353,7 +377,7 @@ function formatEvidenceContainer(
   const items: AdaptiveCardElement[] = [
     {
       type: "TextBlock",
-      text: `**${index + 1}. ${escapeTeamsMarkdown(item.doc_number)}**${docTitle}`,
+      text: `**${index + 1}. ${escapeTeamsMarkdown(safeDocNumber)}**${docTitle}`,
       wrap: true,
       weight: "bolder",
     },
@@ -363,15 +387,15 @@ function formatEvidenceContainer(
         { title: "Hiệu lực", value: statusLabel },
         { title: "Chuẩn dữ liệu", value: tierLabel },
         { title: "Khoảng hiệu lực", value: formatValidRange(item.valid_range) },
-        { title: "Canonical URI", value: item.node_uri },
-        ...(item.breadcrumb
-          ? [{ title: "Vị trí", value: truncatePlainText(item.breadcrumb, 90) }]
+        { title: "Canonical URI", value: safeNodeUri },
+        ...(safeBreadcrumb
+          ? [{ title: "Vị trí", value: truncatePlainText(safeBreadcrumb, 90) }]
           : []),
       ],
     },
     {
       type: "TextBlock",
-      text: `“${escapeTeamsMarkdown(truncatePlainText(item.excerpt, 240))}”`,
+      text: `“${escapeTeamsMarkdown(truncatePlainText(safeExcerpt, 240))}”`,
       wrap: true,
     },
     {
@@ -495,7 +519,8 @@ export function renderTeamsCommandCard(
       break;
     }
 
-    case "invalid_date":
+    case "invalid_date": {
+      const safeDate = redactSecrets(outcome.rawDate, secrets);
       payload = wrapTeamsAdaptiveCard([
         {
           type: "Container",
@@ -512,15 +537,19 @@ export function renderTeamsCommandCard(
         },
         {
           type: "TextBlock",
-          text: `Giá trị \`${escapeTeamsCode(truncatePlainText(outcome.rawDate, 64))}\` không đúng định dạng ngày \`YYYY-MM-DD\` hợp lệ (ví dụ: \`2026-07-01\`).`,
+          text: `Giá trị \`${escapeTeamsCode(truncatePlainText(safeDate, 64))}\` không đúng định dạng ngày \`YYYY-MM-DD\` hợp lệ (ví dụ: \`2026-07-01\`).`,
           wrap: true,
         },
         disclaimerBlock(),
       ]);
       break;
+    }
 
     case "unknown": {
-      const safeCmd = truncatePlainText(outcome.rawCommand, 120);
+      const safeCmd = truncatePlainText(
+        redactSecrets(outcome.rawCommand, secrets),
+        120
+      );
       payload = wrapTeamsAdaptiveCard([
         {
           type: "Container",
@@ -545,13 +574,16 @@ export function renderTeamsCommandCard(
     }
 
     case "search": {
-      const { query, pack } = outcome;
+      const safeQuery = redactSecrets(outcome.query, secrets);
+      const { pack } = outcome;
       const confidence = CONFIDENCE_LABELS[pack.confidence] ?? pack.confidence;
-      const luatSearchUrl = buildLuatAppUrl(query);
+      const luatSearchUrl = buildLuatAppUrl(safeQuery);
       const body: AdaptiveCardElement[] = [
         {
           type: "TextBlock",
-          text: truncatePlainText(`🔎 Kết quả tra cứu: ${query}`, 120),
+          text: escapeTeamsMarkdown(
+            truncatePlainText(`🔎 Kết quả tra cứu: ${safeQuery}`, 120)
+          ),
           wrap: true,
           weight: "bolder",
           size: "medium",
@@ -573,7 +605,7 @@ export function renderTeamsCommandCard(
         });
       } else {
         for (const [idx, item] of pack.evidence.slice(0, 5).entries()) {
-          body.push(formatEvidenceContainer(item, idx));
+          body.push(formatEvidenceContainer(item, idx, secrets));
         }
       }
 
@@ -582,7 +614,10 @@ export function renderTeamsCommandCard(
           type: "TextBlock",
           text: `⚠️ **Cảnh báo:**\n\n${pack.warnings
             .slice(0, 3)
-            .map((w) => `• ${escapeTeamsMarkdown(truncatePlainText(w, 200))}`)
+            .map(
+              (w) =>
+                `• ${escapeTeamsMarkdown(truncatePlainText(redactSecrets(w, secrets), 200))}`
+            )
             .join("\n\n")}`,
           wrap: true,
           color: "warning",
@@ -601,7 +636,11 @@ export function renderTeamsCommandCard(
       const statusLabel =
         EFFECTIVENESS_LABELS[result.effectiveness_status] ??
         String(result.effectiveness_status);
-      const luatUrl = buildLuatAppUrl(result.uri || docNumber);
+      const safeUri = redactSecrets(result.uri, secrets);
+      const safeCitation = resolvedFromCitation
+        ? redactSecrets(resolvedFromCitation, secrets)
+        : undefined;
+      const luatUrl = buildLuatAppUrl(safeUri || docNumber);
       const style: AdaptiveCardContainerStyle =
         result.effectiveness_status === "effective"
           ? "good"
@@ -623,11 +662,11 @@ export function renderTeamsCommandCard(
             },
           ],
         },
-        ...(resolvedFromCitation
+        ...(safeCitation
           ? [
               {
                 type: "TextBlock" as const,
-                text: `📎 **Trích dẫn đầu vào:** “${escapeTeamsMarkdown(truncatePlainText(resolvedFromCitation, 140))}”`,
+                text: `📎 **Trích dẫn đầu vào:** “${escapeTeamsMarkdown(truncatePlainText(safeCitation, 140))}”`,
                 wrap: true,
               },
             ]
@@ -635,7 +674,7 @@ export function renderTeamsCommandCard(
         {
           type: "FactSet",
           facts: [
-            { title: "Canonical URI", value: result.uri },
+            { title: "Canonical URI", value: safeUri },
             { title: "Tại ngày", value: result.as_of_date },
             { title: "Trạng thái", value: statusLabel },
             {
@@ -649,7 +688,8 @@ export function renderTeamsCommandCard(
       if (result.modifying_edges.length > 0) {
         const edgeLines = result.modifying_edges.slice(0, 6).map((edge) => {
           const rel = RELATION_LABELS[edge.relation_type] ?? edge.relation_type;
-          return `• **${escapeTeamsMarkdown(rel)}** từ \`${escapeTeamsCode(edge.source_node_uri)}\` (hiệu lực ${escapeTeamsMarkdown(edge.effective_from)})`;
+          const safeSrc = redactSecrets(edge.source_node_uri, secrets);
+          return `• **${escapeTeamsMarkdown(rel)}** từ \`${escapeTeamsCode(safeSrc)}\` (hiệu lực ${escapeTeamsMarkdown(edge.effective_from)})`;
         });
         body.push({
           type: "TextBlock",
@@ -664,7 +704,10 @@ export function renderTeamsCommandCard(
           type: "TextBlock",
           text: `⚠️ **Cảnh báo:**\n\n${result.warnings
             .slice(0, 3)
-            .map((w) => `• ${escapeTeamsMarkdown(truncatePlainText(w, 200))}`)
+            .map(
+              (w) =>
+                `• ${escapeTeamsMarkdown(truncatePlainText(redactSecrets(w, secrets), 200))}`
+            )
             .join("\n\n")}`,
           wrap: true,
           color: "warning",
@@ -678,7 +721,8 @@ export function renderTeamsCommandCard(
       break;
     }
 
-    case "unresolvable_citation":
+    case "unresolvable_citation": {
+      const safeTarget = redactSecrets(outcome.target, secrets);
       payload = wrapTeamsAdaptiveCard(
         [
           {
@@ -695,7 +739,7 @@ export function renderTeamsCommandCard(
           },
           {
             type: "TextBlock",
-            text: `Không xác định được Canonical URI cho “${escapeTeamsMarkdown(truncatePlainText(outcome.target, 140))}”. Vui lòng nhập số hiệu đầy đủ (vd: \`123/2020/NĐ-CP\`) hoặc dùng \`/tra\`.`,
+            text: `Không xác định được Canonical URI cho “${escapeTeamsMarkdown(truncatePlainText(safeTarget, 140))}”. Vui lòng nhập số hiệu đầy đủ (vd: \`123/2020/NĐ-CP\`) hoặc dùng \`/tra\`.`,
             wrap: true,
           },
           disclaimerBlock(),
@@ -703,14 +747,16 @@ export function renderTeamsCommandCard(
         [
           makeOpenUrlAction(
             "Tra cứu trên Luat.app",
-            buildLuatAppUrl(outcome.target)
+            buildLuatAppUrl(safeTarget)
           ),
         ]
       );
       break;
+    }
 
     case "verification": {
-      const { rawInput, result } = outcome;
+      const safeRawInput = redactSecrets(outcome.rawInput, secrets);
+      const { result } = outcome;
       const verdictLabel =
         CITATION_VERDICT_LABELS[result.verdict] ?? String(result.verdict);
       const existsLabel = result.citation_exists
@@ -745,7 +791,7 @@ export function renderTeamsCommandCard(
         },
         {
           type: "TextBlock",
-          text: `📎 **Đầu vào:** “${escapeTeamsMarkdown(truncatePlainText(rawInput, 180))}”\n\n📌 **Kết luận:** **${escapeTeamsMarkdown(verdictLabel)}**`,
+          text: `📎 **Đầu vào:** “${escapeTeamsMarkdown(truncatePlainText(safeRawInput, 180))}”\n\n📌 **Kết luận:** **${escapeTeamsMarkdown(verdictLabel)}**`,
           wrap: true,
         },
         {
@@ -763,7 +809,7 @@ export function renderTeamsCommandCard(
       for (const [idx, item] of result.evidence_pack.evidence
         .slice(0, 3)
         .entries()) {
-        body.push(formatEvidenceContainer(item, idx));
+        body.push(formatEvidenceContainer(item, idx, secrets));
       }
 
       if (result.evidence_pack.warnings.length > 0) {
@@ -771,7 +817,10 @@ export function renderTeamsCommandCard(
           type: "TextBlock",
           text: `⚠️ **Cảnh báo:**\n\n${result.evidence_pack.warnings
             .slice(0, 3)
-            .map((w) => `• ${escapeTeamsMarkdown(truncatePlainText(w, 200))}`)
+            .map(
+              (w) =>
+                `• ${escapeTeamsMarkdown(truncatePlainText(redactSecrets(w, secrets), 200))}`
+            )
             .join("\n\n")}`,
           wrap: true,
           color: "warning",
@@ -785,7 +834,7 @@ export function renderTeamsCommandCard(
           ? [
               makeOpenUrlAction(
                 "Tra cứu lại trên Luat.app",
-                buildLuatAppUrl(rawInput)
+                buildLuatAppUrl(safeRawInput)
               ),
             ]
           : []
@@ -793,7 +842,9 @@ export function renderTeamsCommandCard(
       break;
     }
 
-    case "error":
+    case "error": {
+      const safeSummary = redactSecrets(outcome.summaryVi, secrets);
+      const safeDetail = redactSecrets(outcome.detailVi, secrets);
       payload = wrapTeamsAdaptiveCard([
         {
           type: "Container",
@@ -801,7 +852,7 @@ export function renderTeamsCommandCard(
           items: [
             {
               type: "TextBlock",
-              text: `⚠️ ${truncatePlainText(outcome.summaryVi, 140)}`,
+              text: `⚠️ ${escapeTeamsMarkdown(truncatePlainText(safeSummary, 140))}`,
               wrap: true,
               weight: "bolder",
               color: "attention",
@@ -810,12 +861,13 @@ export function renderTeamsCommandCard(
         },
         {
           type: "TextBlock",
-          text: escapeTeamsMarkdown(outcome.detailVi),
+          text: escapeTeamsMarkdown(safeDetail),
           wrap: true,
         },
         disclaimerBlock(),
       ]);
       break;
+    }
   }
 
   return redactPayloadStrings(payload, secrets);
@@ -826,7 +878,8 @@ export function renderTeamsCommandCard(
  */
 export function formatTeamsLegalWatchCard(
   event: WebhookEvent,
-  deliveryId: string
+  deliveryId: string,
+  secrets: ReadonlyArray<string | undefined> = []
 ): TeamsMessagePayload {
   const meta = WEBHOOK_EVENT_META[event.event_type] ?? {
     title: `🔔 Sự kiện pháp lý: ${event.event_type}`,
@@ -834,16 +887,22 @@ export function formatTeamsLegalWatchCard(
     color: "accent" as AdaptiveCardColor,
     badge: event.event_type,
   };
-  const docLabel = event.doc_number ?? event.doc_uri ?? "Chưa gắn số hiệu";
+  const safeDocNumber = event.doc_number
+    ? redactSecrets(event.doc_number, secrets)
+    : undefined;
+  const safeDocUri = event.doc_uri
+    ? redactSecrets(event.doc_uri, secrets)
+    : undefined;
+  const docLabel = safeDocNumber ?? safeDocUri ?? "Chưa gắn số hiệu";
   const domainsText =
     Array.isArray(event.domains) && event.domains.length > 0
-      ? event.domains.join(", ")
+      ? redactSecrets(event.domains.join(", "), secrets)
       : "Không rõ";
-  const luatUrl = buildLuatAppUrl(event.doc_uri ?? event.doc_number);
+  const luatUrl = buildLuatAppUrl(safeDocUri ?? safeDocNumber);
 
   const facts: Array<{ title: string; value: string }> = [
     { title: "Văn bản", value: docLabel },
-    ...(event.doc_uri ? [{ title: "Canonical URI", value: event.doc_uri }] : []),
+    ...(safeDocUri ? [{ title: "Canonical URI", value: safeDocUri }] : []),
     { title: "Lĩnh vực", value: domainsText },
     { title: "Loại sự kiện", value: meta.badge },
     { title: "Hiệu lực từ", value: event.effective_from ?? "Chưa xác định" },
@@ -874,7 +933,7 @@ export function formatTeamsLegalWatchCard(
   if (event.event_type === "legal.obligation.impacted") {
     const profiles =
       event.affected_entity_profiles.length > 0
-        ? event.affected_entity_profiles.join(", ")
+        ? redactSecrets(event.affected_entity_profiles.join(", "), secrets)
         : "Không chỉ định";
     body.push({
       type: "TextBlock",
@@ -893,7 +952,7 @@ export function formatTeamsLegalWatchCard(
       ? "Sơ bộ (chờ rà soát biên tập) ⚠️"
       : "Đã xác nhận ✅";
     const summaryBlock = event.summary
-      ? `\n\n• **Tóm tắt:** ${escapeTeamsMarkdown(truncatePlainText(event.summary, 600))}`
+      ? `\n\n• **Tóm tắt:** ${escapeTeamsMarkdown(truncatePlainText(redactSecrets(event.summary, secrets), 600))}`
       : "";
     body.push({
       type: "TextBlock",
@@ -903,9 +962,16 @@ export function formatTeamsLegalWatchCard(
     });
   }
 
-  body.push(disclaimerBlock(`Mã giao nhận: \`${escapeTeamsCode(deliveryId)}\``));
+  body.push(
+    disclaimerBlock(
+      `Mã giao nhận: \`${escapeTeamsCode(redactSecrets(deliveryId, secrets))}\``
+    )
+  );
 
-  return wrapTeamsAdaptiveCard(body, [
-    makeOpenUrlAction("Xem chi tiết trên Luat.app", luatUrl),
-  ]);
+  return redactPayloadStrings(
+    wrapTeamsAdaptiveCard(body, [
+      makeOpenUrlAction("Xem chi tiết trên Luat.app", luatUrl),
+    ]),
+    secrets
+  );
 }

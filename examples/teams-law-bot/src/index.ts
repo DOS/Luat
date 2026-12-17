@@ -94,6 +94,8 @@ export function createTeamsBotServerHandler(options: TeamsBotServerOptions) {
     hmacSecretBase64: options.teamsOutgoingHmacSecret,
     lawClient: options.lawClient,
     maxBodyBytes,
+    toleranceSeconds: options.toleranceSeconds,
+    nowSeconds: options.nowSeconds,
     getTodayIsoDate: options.getTodayIsoDate,
     secrets,
     onError: options.onError,
@@ -163,6 +165,11 @@ export function createTeamsBotServerHandler(options: TeamsBotServerOptions) {
   };
 }
 
+const PLACEHOLDER_API_KEYS = new Set(["dos_sk_replace_me"]);
+const PLACEHOLDER_WEBHOOK_SECRETS = new Set([
+  "whsec_replace_with_at_least_16_chars",
+]);
+
 /**
  * Parses and validates runtime environment configuration for the Microsoft Teams Legal Bot.
  */
@@ -170,15 +177,20 @@ export function loadBotConfig(
   env: Record<string, string | undefined> = process.env
 ): TeamsBotConfig {
   const dosApiKey = env["DOS_API_KEY"]?.trim() ?? "";
-  if (!dosApiKey) {
-    throw new Error("Missing required environment variable DOS_API_KEY.");
+  if (!dosApiKey || PLACEHOLDER_API_KEYS.has(dosApiKey)) {
+    throw new Error(
+      "Missing or placeholder environment variable DOS_API_KEY."
+    );
   }
 
   const dosLegalWebhookSecret =
     env["DOS_LEGAL_WEBHOOK_SECRET"]?.trim() ?? "";
-  if (dosLegalWebhookSecret.length < 16) {
+  if (
+    dosLegalWebhookSecret.length < 16 ||
+    PLACEHOLDER_WEBHOOK_SECRETS.has(dosLegalWebhookSecret)
+  ) {
     throw new Error(
-      "Missing or too short DOS_LEGAL_WEBHOOK_SECRET (minimum 16 characters)."
+      "Missing, placeholder, or too short DOS_LEGAL_WEBHOOK_SECRET (minimum 16 characters)."
     );
   }
 
@@ -186,11 +198,20 @@ export function loadBotConfig(
     env["TEAMS_OUTGOING_HMAC_SECRET"]?.trim() ?? "";
   if (!isValidTeamsHmacSecret(teamsOutgoingHmacSecret)) {
     throw new Error(
-      "Missing or invalid TEAMS_OUTGOING_HMAC_SECRET (expected base64 encoding at least 16 bytes)."
+      "Missing or invalid TEAMS_OUTGOING_HMAC_SECRET (expected non-zero base64 encoding at least 16 bytes)."
     );
   }
 
   const rawWebhookUrl = env["TEAMS_WEBHOOK_URL"]?.trim() || undefined;
+  if (
+    rawWebhookUrl &&
+    (rawWebhookUrl.includes("replace_with_") ||
+      rawWebhookUrl.includes("00000000-0000-0000-0000-000000000001"))
+  ) {
+    throw new Error(
+      "Placeholder TEAMS_WEBHOOK_URL detected: replace with your real Microsoft Teams webhook URL."
+    );
+  }
   const teamsWebhookUrl = rawWebhookUrl
     ? validateTeamsWebhookUrl(rawWebhookUrl) ?? undefined
     : undefined;
@@ -200,7 +221,10 @@ export function loadBotConfig(
     );
   }
 
-  const rawPort = env["PORT"]?.trim() ?? "8080";
+  const rawPort = env["PORT"]?.trim() || "8080";
+  if (!/^\d+$/.test(rawPort)) {
+    throw new Error(`Invalid PORT "${rawPort}". Expected integer 1..65535.`);
+  }
   const port = Number.parseInt(rawPort, 10);
   if (!Number.isInteger(port) || port < 1 || port > 65535) {
     throw new Error(`Invalid PORT "${rawPort}". Expected integer 1..65535.`);
@@ -250,6 +274,8 @@ async function main(): Promise<void> {
   const lawClient = await createDosLawClient({
     apiKey: config.dosApiKey,
     baseUrl: config.dosLawBaseUrl,
+    timeoutMs: 3_800,
+    maxRetries: 0,
   });
 
   const teamsSender = config.teamsWebhookUrl

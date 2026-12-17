@@ -4,7 +4,7 @@ import type {
   WebhookEvent,
   WebhookVerificationResult,
 } from "@dos.ai/law";
-import { redactPayloadStrings, redactSecrets } from "./commands.ts";
+import { redactSecrets } from "./commands.ts";
 import type { DiscordWebhookSender } from "./discord.ts";
 import { formatDiscordLegalWatchPayload } from "./format.ts";
 import {
@@ -92,6 +92,7 @@ export function isValidWebhookEvent(value: unknown): value is WebhookEvent {
  */
 export function createLegalWatchHandler(options: LegalWatchHandlerOptions) {
   const seen = options.seenDeliveryIds ?? new Set<string>();
+  const forwardedDeliveries = new Set<string>();
   const inFlight = new Set<string>();
   const maxSeenEntries = options.maxSeenEntries ?? 10_000;
   const maxBodyBytes = options.maxBodyBytes ?? MAX_WEBHOOK_BODY_BYTES;
@@ -187,16 +188,18 @@ export function createLegalWatchHandler(options: LegalWatchHandlerOptions) {
 
     inFlight.add(deliveryKey);
     try {
-      const discordPayload = redactPayloadStrings(
-        formatDiscordLegalWatchPayload(parsed, verification.deliveryId),
+      const discordPayload = formatDiscordLegalWatchPayload(
+        parsed,
+        verification.deliveryId,
         secrets
       );
 
-      let forwarded = false;
-      if (options.discordSender) {
+      let forwarded = forwardedDeliveries.has(deliveryKey);
+      if (options.discordSender && !forwarded) {
         try {
           await options.discordSender.sendEmbeds(discordPayload);
           forwarded = true;
+          recordBoundedSeen(forwardedDeliveries, deliveryKey, maxSeenEntries);
         } catch (err) {
           const detail = err instanceof Error ? err.message : String(err);
           options.onError?.(
@@ -220,6 +223,7 @@ export function createLegalWatchHandler(options: LegalWatchHandlerOptions) {
 
       // Mark complete only after outbound forwarding & callbacks succeed.
       recordBoundedSeen(seen, deliveryKey, maxSeenEntries);
+      forwardedDeliveries.delete(deliveryKey);
 
       sendJson(res, 200, {
         ok: true,

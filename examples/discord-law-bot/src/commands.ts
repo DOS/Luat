@@ -5,7 +5,10 @@ import type {
   VerifyCitationParams,
   VerifyCitationResponse,
 } from "@dos.ai/law";
-import { resolveDocumentUri, type LawApiClient } from "./sdk.ts";
+import {
+  resolveCitationEffectivenessUri,
+  type LawApiClient,
+} from "./sdk.ts";
 
 export type CommandName = "help" | "tra" | "hieuluc" | "xacminh";
 
@@ -39,9 +42,9 @@ export type CommandOutcome =
     };
 
 const ISO_DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
-const ISO_DATE_SUFFIX_RE = /^(.*?)\s+(\d{4}-\d{2}-\d{2})$/;
+const DATE_LIKE_TOKEN_RE = /^(?:\d{4}[-/.]\d{1,2}[-/.]\d{1,2}|\d{1,2}[-/.]\d{1,2}[-/.]\d{4})$/;
 const DOC_NUMBER_RE =
-  /(?:^|[\s,;:(])(\d{1,5}\/\d{4}\/[A-Za-z0-9Đđ-]+)(?=$|[\s,;:.)|])/u;
+  /(?:^|[\s,;:(])(\d{1,5}(?:\/\d{4})?\/(?=[A-Za-z0-9Đđ-]*[A-Za-zĐđ])[A-Za-z0-9Đđ-]+)(?=$|[\s,;:.)|])/u;
 const ARTICLE_RE = /(?:Khoản\s+\d+[a-zđ]?\s+)?Điều\s+\d+[a-zđ]?/iu;
 
 /**
@@ -224,19 +227,19 @@ function splitTargetAndOptionalDate(
   defaultDate: string
 ): { target: string; asOfDate: string; invalidDate?: string } {
   const trimmed = rawArgs.trim();
-  const match = ISO_DATE_SUFFIX_RE.exec(trimmed);
-  if (!match) {
+  const wsMatch = /^([\s\S]*?)\s+(\S+)$/.exec(trimmed);
+  if (!wsMatch) {
     return { target: trimmed, asOfDate: defaultDate };
   }
-  const target = (match[1] ?? "").trim();
-  const dateStr = match[2] ?? defaultDate;
-  if (!target) {
+  const target = (wsMatch[1] ?? "").trim();
+  const lastToken = (wsMatch[2] ?? "").trim();
+  if (!target || !DATE_LIKE_TOKEN_RE.test(lastToken)) {
     return { target: trimmed, asOfDate: defaultDate };
   }
-  if (!isValidIsoDate(dateStr)) {
-    return { target, asOfDate: defaultDate, invalidDate: dateStr };
+  if (!isValidIsoDate(lastToken)) {
+    return { target, asOfDate: defaultDate, invalidDate: lastToken };
   }
-  return { target, asOfDate: dateStr };
+  return { target, asOfDate: lastToken };
 }
 
 function classifyLawApiError(
@@ -437,9 +440,13 @@ export async function executeLawCommand(
           return { kind: "unresolvable_citation", target };
         }
 
-        const targetUri = verifyParams.cited_article
-          ? resolvedItem.node_uri
-          : await resolveDocumentUri(resolvedItem.node_uri);
+        const targetUri = await resolveCitationEffectivenessUri(
+          verification.evidence_pack.evidence,
+          verifyParams.cited_article
+        );
+        if (!targetUri) {
+          return { kind: "unresolvable_citation", target };
+        }
         const result = await options.lawClient.checkEffectiveness({
           doc_uri_or_node_uri: targetUri,
           as_of_date: asOfDate,

@@ -88,6 +88,77 @@ export async function resolveDocumentUri(nodeUri: string): Promise<string> {
 }
 
 /**
+ * Resolves the appropriate Canonical URI level (`document`, `article`, or `clause`)
+ * from verification evidence items so article-level queries do not silently narrow to clause 2.
+ */
+export async function resolveCitationEffectivenessUri(
+  evidence: ReadonlyArray<{ node_uri: string }>,
+  citedArticle?: string
+): Promise<string | undefined> {
+  const firstUri = evidence[0]?.node_uri;
+  if (!firstUri) {
+    return undefined;
+  }
+
+  let parseCanonicalUri: DosLawSdkModule["parseCanonicalUri"] | undefined;
+  try {
+    const sdk = await loadDosLawSdk();
+    parseCanonicalUri = sdk.parseCanonicalUri;
+  } catch {
+    return firstUri;
+  }
+
+  if (!citedArticle) {
+    return parseCanonicalUri(firstUri)?.docUri ?? firstUri;
+  }
+
+  const artMatch = /Điều\s+(\d+[a-zđ]?)/iu.exec(citedArticle);
+  const clauseMatch = /Khoản\s+(\d+[a-zđ]?)/iu.exec(citedArticle);
+  const wantedArt = artMatch?.[1]?.toLowerCase();
+  const wantedClause = clauseMatch?.[1]?.toLowerCase();
+
+  let selectedUri = firstUri;
+  if (wantedArt) {
+    for (const item of evidence) {
+      const parsed = parseCanonicalUri(item.node_uri);
+      if (!parsed) continue;
+      const artSeg = parsed.segments.find((s) => s.prefix === "art");
+      if (artSeg?.id !== wantedArt) continue;
+      if (wantedClause) {
+        const clSeg = parsed.segments.find((s) => s.prefix === "cl");
+        if (clSeg?.id === wantedClause) {
+          selectedUri = item.node_uri;
+          break;
+        }
+      } else {
+        selectedUri = item.node_uri;
+        break;
+      }
+    }
+  }
+
+  const parsedSelected = parseCanonicalUri(selectedUri);
+  if (!parsedSelected) {
+    return selectedUri;
+  }
+
+  if (!wantedClause && wantedArt) {
+    const artIdx = parsedSelected.segments.findIndex(
+      (s) => s.prefix === "art"
+    );
+    if (artIdx >= 0) {
+      const prefixSegs = parsedSelected.segments
+        .slice(0, artIdx + 1)
+        .map((s) => `${s.prefix}-${s.id}`)
+        .join("/");
+      return `${parsedSelected.docUri}/${prefixSegs}`;
+    }
+  }
+
+  return parsedSelected.raw;
+}
+
+/**
  * Records a key in a bounded `Set` using FIFO eviction when `maxEntries` is reached.
  */
 export function recordBoundedSeen(

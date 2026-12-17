@@ -2,6 +2,7 @@ import { createPublicKey, verify, type KeyObject } from "node:crypto";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import {
   executeLawCommand,
+  isValidIsoDate,
   parseLawCommand,
   redactSecrets,
   type ParsedLawCommand,
@@ -161,6 +162,7 @@ export interface DiscordInteractionHandlerOptions {
   nowSeconds?: () => number;
   getTodayIsoDate?: () => string;
   deferResponse?: boolean;
+  commandTimeoutMs?: number;
   fetchImpl?: typeof globalThis.fetch;
   secrets?: ReadonlyArray<string | undefined>;
   onError?: (redactedMessage: string) => void;
@@ -168,7 +170,7 @@ export interface DiscordInteractionHandlerOptions {
 
 function createEd25519PublicKey(publicKeyHex: string): KeyObject | null {
   const cleaned = publicKeyHex.trim();
-  if (!HEX_64_RE.test(cleaned)) {
+  if (!HEX_64_RE.test(cleaned) || /^0+$/.test(cleaned)) {
     return null;
   }
   try {
@@ -316,6 +318,7 @@ export function validateDiscordWebhookUrl(
 
 /**
  * Creates a zero-dep, SSRF-hardened (`redirect: "error"`) Discord Incoming Webhook sender.
+ * Sets `?wait=true` by default so Discord confirms persistence before Legal Watch marks delivery complete.
  */
 export function createDiscordWebhookSender(
   options: DiscordWebhookSenderOptions
@@ -326,6 +329,12 @@ export function createDiscordWebhookSender(
       "Invalid DISCORD_WEBHOOK_URL: expected https://discord.com/api/webhooks/<id>/<token>."
     );
   }
+  const deliveryUrlObj = new URL(validatedUrl);
+  if (!deliveryUrlObj.searchParams.has("wait")) {
+    deliveryUrlObj.searchParams.set("wait", "true");
+  }
+  const deliveryUrl = deliveryUrlObj.toString();
+  const waitEnabled = deliveryUrlObj.searchParams.get("wait") !== "false";
   const fetchImpl = options.fetchImpl ?? globalThis.fetch;
   const timeoutMs = options.timeoutMs ?? 15_000;
 
@@ -333,10 +342,10 @@ export function createDiscordWebhookSender(
     async sendEmbeds(payload: DiscordWebhookPayload): Promise<unknown> {
       const controller = new AbortController();
       const timer = setTimeout(() => controller.abort(), timeoutMs);
-      const secretList = [options.webhookUrl, validatedUrl];
+      const secretList = [options.webhookUrl, validatedUrl, deliveryUrl];
 
       try {
-        const res = await fetchImpl(validatedUrl, {
+        const res = await fetchImpl(deliveryUrl, {
           method: "POST",
           headers: {
             "content-type": "application/json; charset=utf-8",
@@ -356,14 +365,27 @@ export function createDiscordWebhookSender(
             )
           );
         }
-        if (res.status === 204 || text.length === 0) {
+        if (!waitEnabled && (res.status === 204 || text.length === 0)) {
           return { ok: true, status: res.status };
         }
+        let parsed: unknown;
         try {
-          return JSON.parse(text) as unknown;
+          parsed = text.length > 0 ? (JSON.parse(text) as unknown) : undefined;
         } catch {
-          return { ok: true, status: res.status };
+          parsed = undefined;
         }
+        if (
+          waitEnabled &&
+          (!parsed || typeof parsed !== "object" || Array.isArray(parsed))
+        ) {
+          throw new Error(
+            redactSecrets(
+              `Discord webhook confirmation missing valid JSON response (HTTP ${res.status}).`,
+              secretList
+            )
+          );
+        }
+        return parsed ?? { ok: true, status: res.status };
       } catch (err) {
         if (
           err instanceof Error &&
@@ -537,9 +559,9 @@ export async function handleDiscordSlashInteraction(
   return renderDiscordCommandResponse(outcome, options.secrets);
 }
 
-function buildDiscordFollowupPatchUrl(
+function buildDiscordFollowupEndpoints(
   interaction: DiscordInteractionPayload
-): string | null {
+): { patchOriginalUrl: string; followupPostUrl: string } | null {
   const appId = interaction.application_id?.trim() ?? "";
   const token = interaction.token?.trim() ?? "";
   if (!SNOWFLAKE_RE.test(appId) || !INTERACTION_TOKEN_RE.test(token)) {
@@ -548,7 +570,11 @@ function buildDiscordFollowupPatchUrl(
   if (token.includes("..")) {
     return null;
   }
-  return `https://discord.com/api/v10/webhooks/${appId}/${token}/messages/@original`;
+  const base = `https://discord.com/api/v10/webhooks/${appId}/${token}`;
+  return {
+    patchOriginalUrl: `${base}/messages/@original`,
+    followupPostUrl: base,
+  };
 }
 
 /**
@@ -560,6 +586,8 @@ export function createDiscordInteractionHandler(
   const maxBodyBytes = options.maxBodyBytes ?? MAX_WEBHOOK_BODY_BYTES;
   const secrets = options.secrets ?? [options.publicKeyHex];
   const fetchImpl = options.fetchImpl ?? globalThis.fetch;
+  const deferResponse = options.deferResponse ?? true;
+  const commandTimeoutMs = options.commandTimeoutMs ?? 2_400;
 
   return async function handleDiscordInteractionRequest(
     req: IncomingMessage,
@@ -626,21 +654,22 @@ export function createDiscordInteractionHandler(
       return;
     }
 
-    const followupUrl = options.deferResponse
-      ? buildDiscordFollowupPatchUrl(interaction)
-      : null;
+    const { parsed: cmdPreview, explicitAsOfDate } =
+      extractDiscordCommandInput(interaction);
+    const needsApiCall =
+      cmdPreview.recognized &&
+      cmdPreview.command !== "help" &&
+      Boolean(cmdPreview.args) &&
+      (explicitAsOfDate === undefined || isValidIsoDate(explicitAsOfDate));
 
-    if (followupUrl) {
-      const { parsed: cmdPreview } = extractDiscordCommandInput(interaction);
-      const isEphemeralCommand =
-        cmdPreview.command === "help" || !cmdPreview.recognized;
+    const followupEndpoints =
+      deferResponse && needsApiCall
+        ? buildDiscordFollowupEndpoints(interaction)
+        : null;
 
-      sendJson(res, 200, {
-        type: 5,
-        ...(isEphemeralCommand
-          ? { data: { flags: DISCORD_EPHEMERAL_FLAG } }
-          : {}),
-      });
+    if (followupEndpoints) {
+      // Acknowledge immediately (type: 5) well within Discord's 3-second deadline.
+      sendJson(res, 200, { type: 5 });
 
       const allSecrets = [...secrets, interaction.token];
       void handleDiscordSlashInteraction(interaction, {
@@ -650,10 +679,53 @@ export function createDiscordInteractionHandler(
         onError: options.onError,
       })
         .then(async (reply) => {
-          const resp = await fetchImpl(followupUrl, {
+          const data = reply.data ?? {};
+          const isEphemeralOutcome = data.flags === DISCORD_EPHEMERAL_FLAG;
+
+          if (isEphemeralOutcome) {
+            // Post private ephemeral follow-up, then delete the public "thinking..." placeholder.
+            const postResp = await fetchImpl(
+              followupEndpoints.followupPostUrl,
+              {
+                method: "POST",
+                headers: { "content-type": "application/json; charset=utf-8" },
+                body: JSON.stringify({
+                  ...data,
+                  flags: DISCORD_EPHEMERAL_FLAG,
+                }),
+                redirect: "error",
+                signal: AbortSignal.timeout(10_000),
+              }
+            );
+            if (!postResp.ok) {
+              const errText = await postResp.text().catch(() => "");
+              throw new Error(
+                `Follow-up POST HTTP ${postResp.status}${errText ? `: ${errText.slice(0, 140)}` : ""}`
+              );
+            }
+            const delResp = await fetchImpl(
+              followupEndpoints.patchOriginalUrl,
+              {
+                method: "DELETE",
+                redirect: "error",
+                signal: AbortSignal.timeout(10_000),
+              }
+            );
+            if (!delResp.ok && delResp.status !== 404) {
+              const errText = await delResp.text().catch(() => "");
+              throw new Error(
+                `Original DELETE HTTP ${delResp.status}${errText ? `: ${errText.slice(0, 140)}` : ""}`
+              );
+            }
+            return;
+          }
+
+          // Strip flags on PATCH @original (Discord rejects changing ephemeral flag after type: 5).
+          const { flags: _ignoredFlags, ...patchPayload } = data;
+          const resp = await fetchImpl(followupEndpoints.patchOriginalUrl, {
             method: "PATCH",
             headers: { "content-type": "application/json; charset=utf-8" },
-            body: JSON.stringify(reply.data ?? {}),
+            body: JSON.stringify(patchPayload),
             redirect: "error",
             signal: AbortSignal.timeout(10_000),
           });
@@ -668,7 +740,7 @@ export function createDiscordInteractionHandler(
           const detail = err instanceof Error ? err.message : String(err);
           options.onError?.(
             redactSecrets(
-              `[discord-law-bot] Deferred interaction PATCH failed: ${detail}`,
+              `[discord-law-bot] Deferred interaction follow-up failed: ${detail}`,
               allSecrets
             )
           );
@@ -676,13 +748,37 @@ export function createDiscordInteractionHandler(
       return;
     }
 
+    let timeoutHandle: ReturnType<typeof setTimeout> | undefined;
     try {
-      const reply = await handleDiscordSlashInteraction(interaction, {
+      const workPromise = handleDiscordSlashInteraction(interaction, {
         lawClient: options.lawClient,
         getTodayIsoDate: options.getTodayIsoDate,
         secrets,
         onError: options.onError,
       });
+      const reply = needsApiCall
+        ? await Promise.race([
+            workPromise,
+            new Promise<DiscordInteractionResponse>((resolveTimeout) => {
+              timeoutHandle = setTimeout(() => {
+                resolveTimeout(
+                  renderDiscordCommandResponse(
+                    {
+                      kind: "error",
+                      summaryVi:
+                        "Yêu cầu tra cứu vượt quá giới hạn phản hồi 3 giây của Discord.",
+                      detailVi:
+                        "Vui lòng bật DISCORD_DEFER_RESPONSE=true hoặc thử lại với từ khóa cụ thể hơn.",
+                      ephemeral: true,
+                    },
+                    secrets
+                  )
+                );
+              }, commandTimeoutMs);
+              timeoutHandle.unref();
+            }),
+          ])
+        : await workPromise;
       sendJson(res, 200, reply as unknown as Record<string, unknown>);
     } catch (err) {
       const detail = err instanceof Error ? (err.stack ?? err.message) : String(err);
@@ -693,6 +789,10 @@ export function createDiscordInteractionHandler(
         )
       );
       sendJson(res, 500, { ok: false, error: "internal_error" });
+    } finally {
+      if (timeoutHandle !== undefined) {
+        clearTimeout(timeoutHandle);
+      }
     }
   };
 }

@@ -6,7 +6,11 @@ import type {
   QualityTier,
   WebhookEvent,
 } from "@dos.ai/law";
-import { redactPayloadStrings, type CommandOutcome } from "./commands.ts";
+import {
+  redactPayloadStrings,
+  redactSecrets,
+  type CommandOutcome,
+} from "./commands.ts";
 
 export const LUAT_APP_URL = "https://luat.app";
 export const LUAT_API_MCP_URL = "https://luat.app/api-mcp";
@@ -145,6 +149,21 @@ export function sanitizeHttpUrl(
   }
 }
 
+function sliceUtf16Safe(text: string, maxUnits: number): string {
+  if (maxUnits <= 0) {
+    return "";
+  }
+  if (text.length <= maxUnits) {
+    return text;
+  }
+  let end = maxUnits;
+  const prevCode = text.charCodeAt(end - 1);
+  if (prevCode >= 0xd800 && prevCode <= 0xdbff) {
+    end -= 1;
+  }
+  return text.slice(0, end);
+}
+
 /**
  * Builds a `https://luat.app` link for a query, document number, or canonical URI.
  */
@@ -154,13 +173,13 @@ export function buildLuatAppUrl(queryOrDocNumber?: string): string {
     return LUAT_APP_URL;
   }
   if (/^vn\/[a-z0-9/_-]+$/i.test(cleaned)) {
-    return `${LUAT_APP_URL}/${cleaned.slice(0, 256).toLowerCase()}`;
+    return `${LUAT_APP_URL}/${sliceUtf16Safe(cleaned, 256).toLowerCase()}`;
   }
-  return `${LUAT_APP_URL}/?q=${encodeURIComponent(cleaned.slice(0, 200))}`;
+  return `${LUAT_APP_URL}/?q=${encodeURIComponent(sliceUtf16Safe(cleaned, 200))}`;
 }
 
 /**
- * Truncates plain text cleanly to `maxLength` characters with an ellipsis.
+ * Truncates plain text cleanly to `maxLength` characters with an ellipsis without splitting surrogate pairs.
  */
 export function truncatePlainText(text: string, maxLength: number): string {
   const normalized = text.replace(/\s+/g, " ").trim();
@@ -171,9 +190,9 @@ export function truncatePlainText(text: string, maxLength: number): string {
     return normalized;
   }
   if (maxLength <= 1) {
-    return normalized.slice(0, maxLength);
+    return sliceUtf16Safe(normalized, maxLength);
   }
-  return `${normalized.slice(0, maxLength - 1).trimEnd()}…`;
+  return `${sliceUtf16Safe(normalized, maxLength - 1).trimEnd()}…`;
 }
 
 function truncatePreservingNewlines(text: string, maxLength: number): string {
@@ -185,9 +204,9 @@ function truncatePreservingNewlines(text: string, maxLength: number): string {
     return normalized;
   }
   if (maxLength <= 1) {
-    return normalized.slice(0, maxLength);
+    return sliceUtf16Safe(normalized, maxLength);
   }
-  return `${normalized.slice(0, maxLength - 1).trimEnd()}…`;
+  return `${sliceUtf16Safe(normalized, maxLength - 1).trimEnd()}…`;
 }
 
 /**
@@ -292,7 +311,17 @@ function enforceDiscordEmbedLimits(embeds: DiscordEmbed[]): DiscordEmbed[] {
     }
 
     if (trimmed.length === 0) {
-      const remaining = Math.max(200, BUDGET - baseLen);
+      let clampedDesc = embed.description;
+      if (baseLen > BUDGET && clampedDesc) {
+        const nonDescLen = baseLen - clampedDesc.length;
+        const maxDescLen = Math.max(0, BUDGET - nonDescLen);
+        clampedDesc = maxDescLen > 0 ? truncatePreservingNewlines(clampedDesc, maxDescLen) : undefined;
+      }
+      const adjustedBaseLen =
+        (embed.title?.length ?? 0) +
+        (clampedDesc?.length ?? 0) +
+        (embed.footer?.text.length ?? 0);
+      const remaining = Math.max(0, BUDGET - adjustedBaseLen);
       const keptFields: DiscordEmbedField[] = [];
       let used = 0;
       for (const f of embed.fields ?? []) {
@@ -306,6 +335,7 @@ function enforceDiscordEmbedLimits(embeds: DiscordEmbed[]): DiscordEmbed[] {
       }
       trimmed.push({
         ...embed,
+        ...(clampedDesc !== undefined ? { description: clampedDesc } : {}),
         ...(embed.fields ? { fields: keptFields } : {}),
       });
     }
@@ -317,23 +347,29 @@ function enforceDiscordEmbedLimits(embeds: DiscordEmbed[]): DiscordEmbed[] {
 
 function formatEvidenceField(
   item: EvidenceItem,
-  index: number
+  index: number,
+  secrets: ReadonlyArray<string | undefined> = []
 ): DiscordEmbedField {
   const statusLabel =
     EFFECTIVENESS_LABELS[item.effectiveness_at_date] ??
     String(item.effectiveness_at_date);
   const tierLabel =
     QUALITY_TIER_LABELS[item.quality_tier] ?? String(item.quality_tier);
-  const docTitle = item.title
-    ? ` — ${truncatePlainText(item.title, 80)}`
-    : "";
-  const fieldName = `${index + 1}. ${item.doc_number}${docTitle}`;
+  const safeDocNumber = redactSecrets(item.doc_number, secrets);
+  const safeTitle = item.title ? redactSecrets(item.title, secrets) : undefined;
+  const docTitle = safeTitle ? ` — ${truncatePlainText(safeTitle, 80)}` : "";
+  const fieldName = `${index + 1}. ${safeDocNumber}${docTitle}`;
 
-  const breadcrumbLine = item.breadcrumb
-    ? `📍 *${escapeDiscordMarkdown(truncatePlainText(item.breadcrumb, 80))}*\n`
+  const safeBreadcrumb = item.breadcrumb
+    ? redactSecrets(item.breadcrumb, secrets)
+    : undefined;
+  const breadcrumbLine = safeBreadcrumb
+    ? `📍 *${escapeDiscordMarkdown(truncatePlainText(safeBreadcrumb, 80))}*\n`
     : "";
-  const excerpt = escapeDiscordMarkdown(truncatePlainText(item.excerpt, 200));
-  const luatUrl = buildLuatAppUrl(item.node_uri || item.doc_number);
+  const safeExcerpt = redactSecrets(item.excerpt, secrets);
+  const excerpt = escapeDiscordMarkdown(truncatePlainText(safeExcerpt, 200));
+  const safeNodeUri = redactSecrets(item.node_uri, secrets);
+  const luatUrl = buildLuatAppUrl(safeNodeUri || safeDocNumber);
   const safeOfficial = sanitizeHttpUrl(item.official_url);
 
   const links = [formatDiscordLink(luatUrl, "Luat.app")];
@@ -343,7 +379,7 @@ function formatEvidenceField(
 
   const value = [
     `${statusLabel} · Chuẩn **${escapeDiscordMarkdown(tierLabel)}** · ${escapeDiscordMarkdown(formatValidRange(item.valid_range))}`,
-    `URI: \`${escapeDiscordCode(item.node_uri)}\``,
+    `URI: \`${escapeDiscordCode(safeNodeUri)}\``,
     `${breadcrumbLine}> “${excerpt}”`,
     `🔗 ${links.join(" · ")}`,
   ].join("\n");
@@ -421,7 +457,8 @@ export function renderDiscordCommandResponse(
       break;
     }
 
-    case "invalid_date":
+    case "invalid_date": {
+      const safeDate = redactSecrets(outcome.rawDate, secrets);
       response = {
         type: 4,
         data: {
@@ -430,16 +467,20 @@ export function renderDiscordCommandResponse(
             {
               title: "⚠️ Ngày tra cứu không hợp lệ",
               color: DISCORD_COLORS.amber,
-              description: `Giá trị \`${escapeDiscordCode(truncatePlainText(outcome.rawDate, 64))}\` không đúng định dạng ngày \`YYYY-MM-DD\` hợp lệ (ví dụ: \`2026-07-01\`).`,
+              description: `Giá trị \`${escapeDiscordCode(truncatePlainText(safeDate, 64))}\` không đúng định dạng ngày \`YYYY-MM-DD\` hợp lệ (ví dụ: \`2026-07-01\`).`,
               footer: { text: LEGAL_DISCLAIMER_TEXT },
             },
           ]),
         },
       };
       break;
+    }
 
     case "unknown": {
-      const safeCmd = truncatePlainText(outcome.rawCommand, 120);
+      const safeCmd = truncatePlainText(
+        redactSecrets(outcome.rawCommand, secrets),
+        120
+      );
       response = {
         type: 4,
         data: {
@@ -458,9 +499,10 @@ export function renderDiscordCommandResponse(
     }
 
     case "search": {
-      const { query, pack } = outcome;
+      const safeQuery = redactSecrets(outcome.query, secrets);
+      const { pack } = outcome;
       const confidence = CONFIDENCE_LABELS[pack.confidence] ?? pack.confidence;
-      const luatSearchUrl = buildLuatAppUrl(query);
+      const luatSearchUrl = buildLuatAppUrl(safeQuery);
 
       const fields: DiscordEmbedField[] = [
         makeField("Mốc thời gian", `\`${escapeDiscordCode(pack.query_as_of_date)}\``, true),
@@ -476,7 +518,7 @@ export function renderDiscordCommandResponse(
         );
       } else {
         for (const [idx, item] of pack.evidence.slice(0, 5).entries()) {
-          fields.push(formatEvidenceField(item, idx));
+          fields.push(formatEvidenceField(item, idx, secrets));
         }
       }
 
@@ -486,7 +528,10 @@ export function renderDiscordCommandResponse(
             "⚠️ Cảnh báo",
             pack.warnings
               .slice(0, 3)
-              .map((w) => `• ${escapeDiscordMarkdown(truncatePlainText(w, 200))}`)
+              .map(
+                (w) =>
+                  `• ${escapeDiscordMarkdown(truncatePlainText(redactSecrets(w, secrets), 200))}`
+              )
               .join("\n")
           )
         );
@@ -497,7 +542,7 @@ export function renderDiscordCommandResponse(
         data: {
           embeds: enforceDiscordEmbedLimits([
             {
-              title: `🔎 Kết quả tra cứu: ${truncatePlainText(query, 200)}`,
+              title: `🔎 Kết quả tra cứu: ${truncatePlainText(safeQuery, 200)}`,
               url: luatSearchUrl,
               color: DISCORD_COLORS.emerald,
               fields,
@@ -514,7 +559,11 @@ export function renderDiscordCommandResponse(
       const statusLabel =
         EFFECTIVENESS_LABELS[result.effectiveness_status] ??
         String(result.effectiveness_status);
-      const luatUrl = buildLuatAppUrl(result.uri || docNumber);
+      const safeUri = redactSecrets(result.uri, secrets);
+      const safeCitation = resolvedFromCitation
+        ? redactSecrets(resolvedFromCitation, secrets)
+        : undefined;
+      const luatUrl = buildLuatAppUrl(safeUri || docNumber);
       const color =
         result.effectiveness_status === "effective"
           ? DISCORD_COLORS.green
@@ -523,7 +572,7 @@ export function renderDiscordCommandResponse(
             : DISCORD_COLORS.amber;
 
       const fields: DiscordEmbedField[] = [
-        makeField("Canonical URI", `\`${escapeDiscordCode(result.uri)}\``, true),
+        makeField("Canonical URI", `\`${escapeDiscordCode(safeUri)}\``, true),
         makeField("Tại ngày", `\`${escapeDiscordCode(result.as_of_date)}\``, true),
         makeField("Trạng thái", `**${escapeDiscordMarkdown(statusLabel)}**`, true),
         makeField(
@@ -536,7 +585,8 @@ export function renderDiscordCommandResponse(
       if (result.modifying_edges.length > 0) {
         const edgeLines = result.modifying_edges.slice(0, 6).map((edge) => {
           const rel = RELATION_LABELS[edge.relation_type] ?? edge.relation_type;
-          return `• **${escapeDiscordMarkdown(rel)}** từ \`${escapeDiscordCode(edge.source_node_uri)}\` (hiệu lực ${escapeDiscordMarkdown(edge.effective_from)})`;
+          const safeSrc = redactSecrets(edge.source_node_uri, secrets);
+          return `• **${escapeDiscordMarkdown(rel)}** từ \`${escapeDiscordCode(safeSrc)}\` (hiệu lực ${escapeDiscordMarkdown(edge.effective_from)})`;
         });
         fields.push(makeField("🔄 Văn bản tác động liên quan", edgeLines.join("\n")));
       }
@@ -547,7 +597,10 @@ export function renderDiscordCommandResponse(
             "⚠️ Cảnh báo",
             result.warnings
               .slice(0, 3)
-              .map((w) => `• ${escapeDiscordMarkdown(truncatePlainText(w, 200))}`)
+              .map(
+                (w) =>
+                  `• ${escapeDiscordMarkdown(truncatePlainText(redactSecrets(w, secrets), 200))}`
+              )
               .join("\n")
           )
         );
@@ -568,9 +621,9 @@ export function renderDiscordCommandResponse(
               title: "📜 Kiểm tra hiệu lực văn bản",
               url: luatUrl,
               color,
-              ...(resolvedFromCitation
+              ...(safeCitation
                 ? {
-                    description: `📎 **Trích dẫn đầu vào:** “${escapeDiscordMarkdown(truncatePlainText(resolvedFromCitation, 140))}”`,
+                    description: `📎 **Trích dẫn đầu vào:** “${escapeDiscordMarkdown(truncatePlainText(safeCitation, 140))}”`,
                   }
                 : {}),
               fields,
@@ -582,7 +635,8 @@ export function renderDiscordCommandResponse(
       break;
     }
 
-    case "unresolvable_citation":
+    case "unresolvable_citation": {
+      const safeTarget = redactSecrets(outcome.target, secrets);
       response = {
         type: 4,
         data: {
@@ -591,16 +645,18 @@ export function renderDiscordCommandResponse(
             {
               title: "❓ Chưa xác định được Canonical URI",
               color: DISCORD_COLORS.amber,
-              description: `Không xác định được Canonical URI cho “${escapeDiscordMarkdown(truncatePlainText(outcome.target, 140))}”.\nVui lòng nhập số hiệu đầy đủ (vd: \`123/2020/NĐ-CP\`), dùng \`/luat tra\` để lấy URI chuẩn, hoặc tra cứu tại ${formatDiscordLink(buildLuatAppUrl(outcome.target), "luat.app")}.`,
+              description: `Không xác định được Canonical URI cho “${escapeDiscordMarkdown(truncatePlainText(safeTarget, 140))}”.\nVui lòng nhập số hiệu đầy đủ (vd: \`123/2020/NĐ-CP\`), dùng \`/luat tra\` để lấy URI chuẩn, hoặc tra cứu tại ${formatDiscordLink(buildLuatAppUrl(safeTarget), "luat.app")}.`,
               footer: { text: LEGAL_DISCLAIMER_TEXT },
             },
           ]),
         },
       };
       break;
+    }
 
     case "verification": {
-      const { rawInput, result } = outcome;
+      const safeRawInput = redactSecrets(outcome.rawInput, secrets);
+      const { result } = outcome;
       const verdictLabel =
         CITATION_VERDICT_LABELS[result.verdict] ?? String(result.verdict);
       const existsLabel = result.citation_exists
@@ -631,14 +687,14 @@ export function renderDiscordCommandResponse(
       for (const [idx, item] of result.evidence_pack.evidence
         .slice(0, 3)
         .entries()) {
-        fields.push(formatEvidenceField(item, idx));
+        fields.push(formatEvidenceField(item, idx, secrets));
       }
 
       if (result.evidence_pack.evidence.length === 0) {
         fields.push(
           makeField(
             "Tra cứu lại",
-            `🔗 ${formatDiscordLink(buildLuatAppUrl(rawInput), "Mở Luat.app")}`
+            `🔗 ${formatDiscordLink(buildLuatAppUrl(safeRawInput), "Mở Luat.app")}`
           )
         );
       }
@@ -649,7 +705,10 @@ export function renderDiscordCommandResponse(
             "⚠️ Cảnh báo",
             result.evidence_pack.warnings
               .slice(0, 3)
-              .map((w) => `• ${escapeDiscordMarkdown(truncatePlainText(w, 200))}`)
+              .map(
+                (w) =>
+                  `• ${escapeDiscordMarkdown(truncatePlainText(redactSecrets(w, secrets), 200))}`
+              )
               .join("\n")
           )
         );
@@ -661,9 +720,9 @@ export function renderDiscordCommandResponse(
           embeds: enforceDiscordEmbedLimits([
             {
               title: "🛡️ Xác minh trích dẫn pháp lý",
-              url: buildLuatAppUrl(rawInput),
+              url: buildLuatAppUrl(safeRawInput),
               color,
-              description: `📎 **Đầu vào:** “${escapeDiscordMarkdown(truncatePlainText(rawInput, 180))}”\n📌 **Kết luận:** **${escapeDiscordMarkdown(verdictLabel)}**`,
+              description: `📎 **Đầu vào:** “${escapeDiscordMarkdown(truncatePlainText(safeRawInput, 180))}”\n📌 **Kết luận:** **${escapeDiscordMarkdown(verdictLabel)}**`,
               fields,
               footer: { text: LEGAL_DISCLAIMER_TEXT },
             },
@@ -673,22 +732,25 @@ export function renderDiscordCommandResponse(
       break;
     }
 
-    case "error":
+    case "error": {
+      const safeSummary = redactSecrets(outcome.summaryVi, secrets);
+      const safeDetail = redactSecrets(outcome.detailVi, secrets);
       response = {
         type: 4,
         data: {
           flags: DISCORD_EPHEMERAL_FLAG,
           embeds: enforceDiscordEmbedLimits([
             {
-              title: `⚠️ ${truncatePlainText(outcome.summaryVi, 240)}`,
+              title: `⚠️ ${truncatePlainText(safeSummary, 240)}`,
               color: DISCORD_COLORS.red,
-              description: escapeDiscordMarkdown(outcome.detailVi),
+              description: escapeDiscordMarkdown(safeDetail),
               footer: { text: LEGAL_DISCLAIMER_TEXT },
             },
           ]),
         },
       };
       break;
+    }
   }
 
   return redactPayloadStrings(response, secrets);
@@ -699,24 +761,31 @@ export function renderDiscordCommandResponse(
  */
 export function formatDiscordLegalWatchPayload(
   event: WebhookEvent,
-  deliveryId: string
+  deliveryId: string,
+  secrets: ReadonlyArray<string | undefined> = []
 ): DiscordWebhookPayload {
   const meta = WEBHOOK_EVENT_META[event.event_type] ?? {
     title: `🔔 Sự kiện pháp lý: ${event.event_type}`,
     color: DISCORD_COLORS.blue,
     badge: event.event_type,
   };
-  const docLabel = event.doc_number ?? event.doc_uri ?? "Chưa gắn số hiệu";
+  const safeDocNumber = event.doc_number
+    ? redactSecrets(event.doc_number, secrets)
+    : undefined;
+  const safeDocUri = event.doc_uri
+    ? redactSecrets(event.doc_uri, secrets)
+    : undefined;
+  const docLabel = safeDocNumber ?? safeDocUri ?? "Chưa gắn số hiệu";
   const domainsText =
     Array.isArray(event.domains) && event.domains.length > 0
-      ? event.domains.join(", ")
+      ? redactSecrets(event.domains.join(", "), secrets)
       : "Không rõ";
-  const luatUrl = buildLuatAppUrl(event.doc_uri ?? event.doc_number);
+  const luatUrl = buildLuatAppUrl(safeDocUri ?? safeDocNumber);
 
   const fields: DiscordEmbedField[] = [
     makeField(
       "Văn bản",
-      `${escapeDiscordMarkdown(docLabel)}${event.doc_uri ? `\n\`${escapeDiscordCode(event.doc_uri)}\`` : ""}`,
+      `${escapeDiscordMarkdown(docLabel)}${safeDocUri ? `\n\`${escapeDiscordCode(safeDocUri)}\`` : ""}`,
       true
     ),
     makeField("Lĩnh vực", escapeDiscordMarkdown(domainsText), true),
@@ -731,7 +800,7 @@ export function formatDiscordLegalWatchPayload(
   if (event.event_type === "legal.obligation.impacted") {
     const profiles =
       event.affected_entity_profiles.length > 0
-        ? event.affected_entity_profiles.join(", ")
+        ? redactSecrets(event.affected_entity_profiles.join(", "), secrets)
         : "Không chỉ định";
     fields.push(
       makeField("Đối tượng ảnh hưởng", escapeDiscordMarkdown(profiles), true),
@@ -754,10 +823,11 @@ export function formatDiscordLegalWatchPayload(
       )
     );
     if (event.summary) {
+      const safeSummary = redactSecrets(event.summary, secrets);
       fields.push(
         makeField(
           "Tóm tắt",
-          escapeDiscordMarkdown(truncatePlainText(event.summary, 600)),
+          escapeDiscordMarkdown(truncatePlainText(safeSummary, 600)),
           false
         )
       );
@@ -767,7 +837,7 @@ export function formatDiscordLegalWatchPayload(
   fields.push(
     makeField(
       "Chi tiết",
-      `🔗 ${formatDiscordLink(luatUrl, "Xem chi tiết trên Luat.app")} · Mã giao nhận: \`${escapeDiscordCode(deliveryId)}\``,
+      `🔗 ${formatDiscordLink(luatUrl, "Xem chi tiết trên Luat.app")} · Mã giao nhận: \`${escapeDiscordCode(redactSecrets(deliveryId, secrets))}\``,
       false
     )
   );
@@ -786,8 +856,11 @@ export function formatDiscordLegalWatchPayload(
     },
   ]);
 
-  return {
-    username: "DOS Legal Watch",
-    embeds,
-  };
+  return redactPayloadStrings(
+    {
+      username: "DOS Legal Watch",
+      embeds,
+    },
+    secrets
+  );
 }

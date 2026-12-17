@@ -12,7 +12,7 @@ Zero-dependency (beyond `@dos.ai/law` and Node 22+ built-ins `node:http`, `node:
 
 | Endpoint | Protocol | Security & Capabilities |
 |---|---|---|
-| `POST /teams/messages` | Microsoft Teams Outgoing Webhook | Verifies `Authorization: HMAC <base64>` in constant time (`crypto.timingSafeEqual`) using base64 `TEAMS_OUTGOING_HMAC_SECRET`; strips `<at>...</at>` mentions & HTML wrappers, routes `/tra`, `/hieuluc`, `/xacminh`, `/help` (and `/luat ...`), and responds with **Adaptive Card v1.4** JSON |
+| `POST /teams/messages` | Microsoft Teams Outgoing Webhook | Verifies `Authorization: HMAC <base64>` in constant time (`crypto.timingSafeEqual`) using non-zero base64 `TEAMS_OUTGOING_HMAC_SECRET`, checks ±5-min replay window on `activity.timestamp`, deduplicates `activity.id`, enforces a 4s response deadline, strips `<at>...</at>` mentions & HTML wrappers, and responds with **Adaptive Card v1.4** JSON |
 | `POST /webhooks/dos-law` | DOS Legal Watch Webhooks | Verifies `X-DOS-Legal-Signature` via `@dos.ai/law`'s `verifyWebhookSignature` (±5 min replay protection + `delivery_id` idempotency + in-flight coalescing), forwarding **Adaptive Card v1.4** alerts for all 5 canonical event types to a validated Teams HTTPS webhook URL (`redirect: "error"`) |
 | `GET /`, `GET /healthz` | Health check | Returns `200 {"ok":true,"service":"teams-law-bot"}` |
 

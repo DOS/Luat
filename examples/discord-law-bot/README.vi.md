@@ -12,7 +12,7 @@ Máy chủ HTTP Discord Interactions (`/luat`) và webhook nhận cảnh báo DO
 
 | Endpoint | Giao thức | Bảo mật & Khả năng xử lý |
 |---|---|---|
-| `POST /discord/interactions` | Discord HTTP Interactions | Xác thực Ed25519 fail-closed (`X-Signature-Ed25519` + `X-Signature-Timestamp`, ±5 phút) bằng `crypto.verify`; xử lý bắt tay `PING` (`type: 1`) và các lệnh `/luat` (`tra`, `hieuluc`, `xacminh`, `help`), trả về Discord Embed (`type: 4` đồng bộ hoặc `type: 5` bất đồng bộ khi bật) |
+| `POST /discord/interactions` | Discord HTTP Interactions | Xác thực Ed25519 fail-closed (`X-Signature-Ed25519` + `X-Signature-Timestamp`, ±5 phút) bằng `crypto.verify`; xử lý bắt tay `PING` (`type: 1`) và các lệnh `/luat` (`tra`, `hieuluc`, `xacminh`, `help`), trả về `type: 4` tức thì hoặc `type: 5` bất đồng bộ mặc định cho truy vấn API |
 | `POST /webhooks/dos-law` | DOS Legal Watch Webhooks | Dùng `verifyWebhookSignature` từ `@dos.ai/law` (chống phát lại ±5 phút + idempotent `delivery_id` + chống chạy trùng in-flight), chuyển tiếp Discord Embed cho đủ 5 loại sự kiện tới URL `https://discord.com/api/webhooks/...` đã kiểm duyệt (`redirect: "error"`) |
 | `GET /`, `GET /healthz` | Kiểm tra trạng thái | Trả về `200 {"ok":true,"service":"discord-law-bot"}` |
 
@@ -104,7 +104,7 @@ console.log(res.status, await res.text());
 | `DOS_LEGAL_WEBHOOK_SECRET` | Có | — | Khóa ký HMAC-SHA256 Legal Watch (tối thiểu 16 ký tự) |
 | `DISCORD_PUBLIC_KEY` | Có | — | Ed25519 Public Key của Discord App (64 ký tự hex) |
 | `DISCORD_WEBHOOK_URL` | Không | — | URL Discord Webhook hợp lệ (`https://discord.com/api/webhooks/...`) nhận cảnh báo Legal Watch |
-| `DISCORD_DEFER_RESPONSE` | Không | `false` | Nếu `true`, phản hồi `type: 5` ngay và cập nhật `@original` bất đồng bộ |
+| `DISCORD_DEFER_RESPONSE` | Không | `true` | Phản hồi `type: 5` ngay và PATCH `@original` (hoặc gửi ephemeral follow-up khi lỗi) để luôn kịp giới hạn 3 giây của Discord |
 | `PORT` | Không | `8080` | Cổng lắng nghe HTTP |
 | `HOST` | Không | `0.0.0.0` | Địa chỉ bind HTTP |
 | `DISCORD_INTERACTIONS_PATH` | Không | `/discord/interactions` | Đường dẫn nhận Discord HTTP Interactions |

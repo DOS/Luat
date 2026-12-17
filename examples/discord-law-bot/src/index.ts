@@ -171,6 +171,11 @@ export function createDiscordBotServerHandler(
   };
 }
 
+const PLACEHOLDER_API_KEYS = new Set(["dos_sk_replace_me"]);
+const PLACEHOLDER_WEBHOOK_SECRETS = new Set([
+  "whsec_replace_with_at_least_16_chars",
+]);
+
 /**
  * Parses and validates runtime environment configuration for the Discord Legal Bot.
  */
@@ -178,26 +183,40 @@ export function loadBotConfig(
   env: Record<string, string | undefined> = process.env
 ): DiscordBotConfig {
   const dosApiKey = env["DOS_API_KEY"]?.trim() ?? "";
-  if (!dosApiKey) {
-    throw new Error("Missing required environment variable DOS_API_KEY.");
+  if (!dosApiKey || PLACEHOLDER_API_KEYS.has(dosApiKey)) {
+    throw new Error(
+      "Missing or placeholder environment variable DOS_API_KEY."
+    );
   }
 
   const dosLegalWebhookSecret =
     env["DOS_LEGAL_WEBHOOK_SECRET"]?.trim() ?? "";
-  if (dosLegalWebhookSecret.length < 16) {
+  if (
+    dosLegalWebhookSecret.length < 16 ||
+    PLACEHOLDER_WEBHOOK_SECRETS.has(dosLegalWebhookSecret)
+  ) {
     throw new Error(
-      "Missing or too short DOS_LEGAL_WEBHOOK_SECRET (minimum 16 characters)."
+      "Missing, placeholder, or too short DOS_LEGAL_WEBHOOK_SECRET (minimum 16 characters)."
     );
   }
 
   const discordPublicKey = env["DISCORD_PUBLIC_KEY"]?.trim() ?? "";
-  if (!/^[0-9a-f]{64}$/i.test(discordPublicKey)) {
+  if (!/^[0-9a-f]{64}$/i.test(discordPublicKey) || /^0+$/.test(discordPublicKey)) {
     throw new Error(
-      "Missing or invalid DISCORD_PUBLIC_KEY (expected 64-character hex Ed25519 public key)."
+      "Missing or invalid DISCORD_PUBLIC_KEY (expected non-zero 64-character hex Ed25519 public key)."
     );
   }
 
   const rawWebhookUrl = env["DISCORD_WEBHOOK_URL"]?.trim() || undefined;
+  if (
+    rawWebhookUrl &&
+    (rawWebhookUrl.includes("replace_with_") ||
+      /\/webhooks\/0+\//.test(rawWebhookUrl))
+  ) {
+    throw new Error(
+      "Placeholder DISCORD_WEBHOOK_URL detected: replace with your real Discord webhook URL."
+    );
+  }
   const discordWebhookUrl = rawWebhookUrl
     ? validateDiscordWebhookUrl(rawWebhookUrl) ?? undefined
     : undefined;
@@ -207,7 +226,10 @@ export function loadBotConfig(
     );
   }
 
-  const rawPort = env["PORT"]?.trim() ?? "8080";
+  const rawPort = env["PORT"]?.trim() || "8080";
+  if (!/^\d+$/.test(rawPort)) {
+    throw new Error(`Invalid PORT "${rawPort}". Expected integer 1..65535.`);
+  }
   const port = Number.parseInt(rawPort, 10);
   if (!Number.isInteger(port) || port < 1 || port > 65535) {
     throw new Error(`Invalid PORT "${rawPort}". Expected integer 1..65535.`);
@@ -223,8 +245,8 @@ export function loadBotConfig(
   }
 
   const discordDeferResponse =
-    (env["DISCORD_DEFER_RESPONSE"]?.trim().toLowerCase() ?? "false") ===
-    "true";
+    (env["DISCORD_DEFER_RESPONSE"]?.trim().toLowerCase() ?? "true") !==
+    "false";
 
   return {
     dosApiKey,
