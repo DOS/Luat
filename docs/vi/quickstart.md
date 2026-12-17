@@ -15,6 +15,8 @@ Truy cập **[https://luat.app](https://luat.app)** để tra cứu miễn phí 
 > **1 tên miền gốc thống nhất + 1 API key (`dos_sk_...`):** Toàn bộ endpoint REST (`https://api.dos.ai/v1/law`, Beta: `https://beta-api.dos.ai/v1/law`), Remote MCP (`https://api.dos.ai/mcp/law`, Beta: `https://beta-api.dos.ai/mcp/law`) và OpenAPI (`GET https://api.dos.ai/v1/law/openapi.json`) dùng chung gateway thống nhất `api.dos.ai` (thay thế tên miền cũ `law.dos.ai`) với **1 API key `dos_sk_...` duy nhất xuyên suốt toàn hệ sinh thái DOS**. Xem thêm tại **[https://luat.app/api-mcp](https://luat.app/api-mcp)**.
 >
 > **Người dùng Claude.ai Web/Mobile & ChatGPT Connector:** Bạn có thể kết nối trực tiếp tới `https://api.dos.ai/mcp/law` mà **không cần** cài đặt mã nguồn từ GitHub; đăng nhập 1-click **DOS.Me OAuth** được vận hành phía server bởi `api.dos.ai`. Repository này chỉ lưu trữ cấu hình CLI/IDE cục bộ, tệp OpenAPI cho Custom GPT Action và các SDK (xem [`../../connectors/README.vi.md`](../../connectors/README.vi.md)).
+>
+> **Lưu ý khả dụng (Beta & Production):** `https://beta-api.dos.ai/v1/law` và `https://beta-api.dos.ai/mcp/law` đang hoạt động cho kiểm thử Beta trong khi quá trình triển khai Production `https://api.dos.ai/v1/law` và `https://api.dos.ai/mcp/law` từ `DOS/DOS.AI` đang được hoàn tất. Kiểm thử smoke hợp đồng trực tiếp theo lịch trong [`.github/workflows/contract-smoke.yml`](../../.github/workflows/contract-smoke.yml) được kích hoạt qua `ENABLE_LIVE_CONTRACT_SMOKE=true`.
 
 ### Lấy API Key (`dos_sk_...`)
 

@@ -13,6 +13,8 @@ Sign in with **DOS.Me SSO** to unlock tenant-isolated bookmarks, private per-art
 ## 2. Unified Developer API & MCP Platform (`api.dos.ai`)
 
 > **1 Unified Base Domain + 1 API Key:** All DOS Legal Core REST endpoints (`https://api.dos.ai/v1/law`, Beta: `https://beta-api.dos.ai/v1/law`), Remote MCP (`https://api.dos.ai/mcp/law`, Beta: `https://beta-api.dos.ai/mcp/law`), and OpenAPI discovery (`GET https://api.dos.ai/v1/law/openapi.json`) run on the unified `api.dos.ai` gateway (replaces the retired `law.dos.ai` subdomain) with **1 unified `dos_sk_...` API key across the entire DOS ecosystem**. See **[https://luat.app/api-mcp](https://luat.app/api-mcp)**.
+>
+> **Availability Note (Beta vs. Production Rollout):** `https://beta-api.dos.ai/v1/law` and `https://beta-api.dos.ai/mcp/law` are live for Beta testing while Production `https://api.dos.ai/v1/law` and `https://api.dos.ai/mcp/law` rollout is in progress from `DOS/DOS.AI`. Scheduled live contract smoke checks in [`.github/workflows/contract-smoke.yml`](../.github/workflows/contract-smoke.yml) activate via `ENABLE_LIVE_CONTRACT_SMOKE=true`.
 
 ### Obtain an API Key (`dos_sk_...`)
 
