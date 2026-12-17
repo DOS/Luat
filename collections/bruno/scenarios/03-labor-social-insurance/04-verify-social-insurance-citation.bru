@@ -1,0 +1,38 @@
+meta {
+  name: 04. Verify Social Insurance Citation
+  type: http
+  seq: 4
+}
+
+post {
+  url: {{base_url}}/citations/verify
+  body: json
+  auth: bearer
+}
+
+headers {
+  Content-Type: application/json
+  Accept: application/json
+}
+
+auth:bearer {
+  token: {{api_key}}
+}
+
+body:json {
+  {
+    "claim_text": "Người lao động làm việc theo hợp đồng lao động xác định thời hạn có thời hạn từ đủ 01 tháng trở lên thuộc đối tượng tham gia bảo hiểm xã hội bắt buộc.",
+    "cited_doc_number": "41/2024/QH15",
+    "cited_article": "Điều 2",
+    "as_of_date": "2026-01-01"
+  }
+}
+
+docs {
+  Step 4/4 (Lao động & BHXH): Verify HR citation on >= 1-month definite-term contracts under 41/2024/QH15 Điều 2.
+
+  Anti-hallucination citation verification
+
+  Operation ID: verifyCitation
+  Access: Free & Paid tiers
+}

@@ -2,7 +2,7 @@
 
 > **Language / Ngôn ngữ:** English | [Tiếng Việt](./README.vi.md)
 
-Ready-to-import **Postman**, **Insomnia**, and **Bruno** collections generated deterministically from [`docs/openapi-v1.yaml`](../docs/openapi-v1.yaml) (all **19 REST v1 operations** plus **`GET /openapi.json`** = **20 requests** across 5 domain folders).
+Ready-to-import **Postman**, **Insomnia**, and **Bruno** collections generated deterministically from [`docs/openapi-v1.yaml`](../docs/openapi-v1.yaml) (all **19 REST v1 operations** plus **`GET /openapi.json`** = **20 endpoint requests** across 5 domain folders, plus **4 end-to-end Vietnamese legal workflow scenario packs** = **16 scenario requests** under `Scenarios`).
 
 ---
 
@@ -57,6 +57,28 @@ All collections default `base_url` to `https://api.dos.ai/v1/law` and leave `api
 > - Optional query parameters without active defaults (such as `locale` on `/v1/law/as-of`, `as_of_date`/`status`/`issuer`/`year`/`scope`/`province` on `/v1/law/catalog`, and `include_stale` on `/v1/law/wiki/topics/{slug}`) are included in each collection as disabled examples so requests succeed immediately and can be toggled on in one click. Note that `province` cannot be combined with `scope=central` (HTTP 400).
 > - **Tenant isolation (`tenant_org_id`):** Organization ownership is always derived server-side from your `dos_sk_...` API key or `DOS.Me` SSO JWT (see [`docs/authentication.md`](../docs/authentication.md)). Never include `tenant_org_id` in `POST /v1/law/watch/subscriptions` or any request payload.
 > - **Secret hygiene:** Never commit real `dos_sk_...` keys into `collections/` or any repository file.
+
+---
+
+## End-to-End Vietnamese Legal Scenario Packs (`Scenarios/`, 16 Requests)
+
+Alongside the 5 OpenAPI domain folders, every collection includes a **`Scenarios`** folder (`collections/bruno/scenarios/`) with **4 ready-to-run real-world workflow packs** (4 sequential steps each) demonstrating bitemporal point-in-time queries, citation verification, compliance rules, and Legal Watch webhooks:
+
+| Scenario Pack | Domain Focus | Sequential API Workflow | Tier & Notes |
+|---|---|---|---|
+| **1. VAT & Tax Rate Transitions 2025 → 2026 (`Thuế GTGT`)** | VAT law & 2025–2026 transition (`48/2024/QH15`) | `POST /search` → `GET /as-of` → `POST /compare` → `POST /citations/verify` | Free & Paid tiers (`as_of_date`: `2026-01-01`, diff `2025-01-01` → `2026-01-01`) |
+| **2. E-Invoice & Accounting Compliance (`Hóa đơn điện tử`)** | POS e-invoices (`vn/nd/2020/123-nd-cp/art-10/cl-2`) | `GET /article` → `POST /effectiveness` → `POST /related` → `POST /compliance/obligations` | Steps 1–3 Free & Paid; Step 4 (`checkObligations`) Paid tier (`period_ym`: `2026-07`) |
+| **3. Labor & Social Insurance HR Check (`Lao động & BHXH`)** | Mandatory SI & labor contracts (`41/2024/QH15`) | `POST /search` → `POST /wiki/topics` (`get_wiki_topic`) → `POST /effectiveness` → `POST /citations/verify` | Free & Paid tiers (`as_of_date`: `2026-01-01`; Wiki discovery verified against primary clause) |
+| **4. Legal Watch & Change Monitoring (`Theo dõi biến động pháp luật`)** | Regulatory watch & webhook lifecycle | `POST /recent-changes` → `POST /watch/subscriptions` → `GET /watch/subscriptions` → `DELETE /watch/subscriptions/{id}` | Step 1 Free & Paid; Steps 2–4 Paid tier (non-viewer role for mutations; uses `https://example.com/webhooks/dos-law` placeholder) |
+
+> **Running a scenario pack:**
+> - **Postman:** Select any subfolder under **Scenarios** and click **Run folder** in Collection Runner. In Scenario 4, Step 2 automatically stores `subscription_id` in the `watch_subscription_id` collection variable so Step 4 deletes the newly created subscription (replace `https://example.com/webhooks/dos-law` in Step 2 with your HTTPS webhook endpoint before running live).
+> - **Insomnia:** Run steps `01` → `04` inside the target subfolder under **Scenarios**. In Scenario 4, update `watch_subscription_id` in **Base Environment** with the `subscription_id` returned by Step 2 or Step 3 before running Step 4.
+> - **Bruno CLI:** Run a single scenario folder directly (Step 2 of Scenario 4 captures `watch_subscription_id` via `vars:post-response` for Step 4 cleanup):
+>   ```bash
+>   bru run scenarios/01-vat-tax-transitions --env production --env-var api_key="dos_sk_<your_key>"
+>   ```
+>   *(Before running Scenario 4 against a live Paid-tier key, replace `https://example.com/webhooks/dos-law` in Step 2 with your HTTPS webhook endpoint.)*
 
 ---
 

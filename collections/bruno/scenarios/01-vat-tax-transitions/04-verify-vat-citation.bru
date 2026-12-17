@@ -1,0 +1,38 @@
+meta {
+  name: 04. Verify VAT Citation
+  type: http
+  seq: 4
+}
+
+post {
+  url: {{base_url}}/citations/verify
+  body: json
+  auth: bearer
+}
+
+headers {
+  Content-Type: application/json
+  Accept: application/json
+}
+
+auth:bearer {
+  token: {{api_key}}
+}
+
+body:json {
+  {
+    "claim_text": "Mức thuế suất thuế giá trị gia tăng 10% áp dụng đối với hàng hóa, dịch vụ không thuộc đối tượng không chịu thuế hoặc thuế suất 0%, 5% theo Luật Thuế giá trị gia tăng 2024.",
+    "cited_doc_number": "48/2024/QH15",
+    "cited_article": "Điều 9",
+    "as_of_date": "2026-01-01"
+  }
+}
+
+docs {
+  Step 4/4 (Thuế GTGT): Anti-hallucination verification for the 10% standard VAT rate claim under 48/2024/QH15 Điều 9 on 2026-01-01.
+
+  Anti-hallucination citation verification
+
+  Operation ID: verifyCitation
+  Access: Free & Paid tiers
+}

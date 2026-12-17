@@ -1,0 +1,41 @@
+meta {
+  name: 03. Get Related Laws (123/2020/ND-CP)
+  type: http
+  seq: 3
+}
+
+post {
+  url: {{base_url}}/related
+  body: json
+  auth: bearer
+}
+
+headers {
+  Content-Type: application/json
+  Accept: application/json
+}
+
+auth:bearer {
+  token: {{api_key}}
+}
+
+body:json {
+  {
+    "doc_uri": "vn/nd/2020/123-nd-cp",
+    "relation_types": [
+      "amends",
+      "guides",
+      "implements"
+    ],
+    "depth": 2
+  }
+}
+
+docs {
+  Step 3/4 (Hóa đơn điện tử): Traverse temporal knowledge graph edges (amends, guides, implements) from Decree 123/2020/NĐ-CP.
+
+  Recursive PostgreSQL temporal knowledge graph traversal
+
+  Operation ID: getRelatedLaws
+  Access: Free & Paid tiers
+}

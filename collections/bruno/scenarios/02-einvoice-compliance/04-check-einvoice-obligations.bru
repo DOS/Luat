@@ -1,0 +1,41 @@
+meta {
+  name: 04. Check Obligations (SME Period 2026-07)
+  type: http
+  seq: 4
+}
+
+post {
+  url: {{base_url}}/compliance/obligations
+  body: json
+  auth: bearer
+}
+
+headers {
+  Content-Type: application/json
+  Accept: application/json
+}
+
+auth:bearer {
+  token: {{api_key}}
+}
+
+body:json {
+  {
+    "entity_profile": {
+      "entity_type": "sme",
+      "industry_code": "4711",
+      "annual_revenue_vnd": 15000000000,
+      "tax_method": "deduction"
+    },
+    "period_ym": "2026-07"
+  }
+}
+
+docs {
+  Step 4/4 (Hóa đơn điện tử): Query human-approved compliance obligations for a retail SME in period 2026-07 (Paid tier).
+
+  Query human-approved statutory compliance rules
+
+  Operation ID: checkObligations
+  Access: Paid tier
+}

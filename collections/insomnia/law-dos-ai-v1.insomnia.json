@@ -22,12 +22,14 @@
       "name": "Base Environment",
       "data": {
         "base_url": "https://api.dos.ai/v1/law",
-        "api_key": ""
+        "api_key": "",
+        "watch_subscription_id": "01950000-0000-7000-8000-000000000001"
       },
       "dataPropertyOrder": {
         "&": [
           "base_url",
-          "api_key"
+          "api_key",
+          "watch_subscription_id"
         ]
       },
       "color": null,
@@ -93,6 +95,66 @@
       "environment": {},
       "environmentPropertyOrder": null,
       "metaSortKey": 5000,
+      "_type": "request_group"
+    },
+    {
+      "_id": "fld_741e5ec828d845a69788a814",
+      "parentId": "wrk_abb2fe5a19cba4a2caa440a9",
+      "modified": 1765584000000,
+      "created": 1765584000000,
+      "name": "Scenarios",
+      "description": "Curated end-to-end Vietnamese legal workflow scenario packs (VAT transitions, e-invoice compliance, labor & social insurance HR checks, and Legal Watch monitoring).",
+      "environment": {},
+      "environmentPropertyOrder": null,
+      "metaSortKey": 6000,
+      "_type": "request_group"
+    },
+    {
+      "_id": "fld_139edddd00c947b0b72d0ea1",
+      "parentId": "fld_741e5ec828d845a69788a814",
+      "modified": 1765584000000,
+      "created": 1765584000000,
+      "name": "Scenario 1 — VAT & Tax Rate Transitions 2025 → 2026 (Thuế GTGT)",
+      "description": "End-to-end Thuế GTGT workflow across 2025–2026 transitions: search rules, reconstruct consolidated Law 48/2024/QH15 as of 2026-01-01, diff Article 9 across dates, and verify the statutory VAT rate citation.",
+      "environment": {},
+      "environmentPropertyOrder": null,
+      "metaSortKey": 1000,
+      "_type": "request_group"
+    },
+    {
+      "_id": "fld_fe04e43a37889ff56aeeeaec",
+      "parentId": "fld_741e5ec828d845a69788a814",
+      "modified": 1765584000000,
+      "created": 1765584000000,
+      "name": "Scenario 2 — E-Invoice & Accounting Compliance (Hóa đơn điện tử)",
+      "description": "End-to-end Hóa đơn điện tử compliance workflow: fetch Decree 123/2020/NĐ-CP Art. 10 Cl. 2, check effectiveness at 2026-07-01, traverse amending/guiding instruments, and evaluate SME statutory obligations.",
+      "environment": {},
+      "environmentPropertyOrder": null,
+      "metaSortKey": 2000,
+      "_type": "request_group"
+    },
+    {
+      "_id": "fld_a57e6227ddecee5f7b0e63b8",
+      "parentId": "fld_741e5ec828d845a69788a814",
+      "modified": 1765584000000,
+      "created": 1765584000000,
+      "name": "Scenario 3 — Labor & Social Insurance HR Check (Lao động & BHXH)",
+      "description": "End-to-end Lao động & BHXH HR compliance check: search mandatory social insurance rules, inspect Legal Wiki synthesis, check Law on Social Insurance 41/2024/QH15 effectiveness, and verify the statutory citation.",
+      "environment": {},
+      "environmentPropertyOrder": null,
+      "metaSortKey": 3000,
+      "_type": "request_group"
+    },
+    {
+      "_id": "fld_6e35fbd12bc0bb4abf79cba2",
+      "parentId": "fld_741e5ec828d845a69788a814",
+      "modified": 1765584000000,
+      "created": 1765584000000,
+      "name": "Scenario 4 — Legal Watch & Change Monitoring (Theo dõi biến động pháp luật)",
+      "description": "End-to-end Legal Watch lifecycle: inspect high-impact recent regulatory changes, subscribe an HTTPS webhook (server-bound tenant isolation), list active subscriptions, and delete by UUID.",
+      "environment": {},
+      "environmentPropertyOrder": null,
+      "metaSortKey": 4000,
       "_type": "request_group"
     },
     {
@@ -908,6 +970,639 @@
         {
           "name": "id",
           "value": "01950000-0000-7000-8000-000000000009"
+        }
+      ],
+      "headers": [
+        {
+          "name": "Accept",
+          "value": "application/json"
+        }
+      ],
+      "authentication": {
+        "type": "bearer",
+        "token": "{{ _.api_key }}"
+      },
+      "metaSortKey": 400,
+      "isPrivate": false,
+      "settingStoreCookies": true,
+      "settingSendCookies": true,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true,
+      "settingFollowRedirects": "global",
+      "_type": "request"
+    },
+    {
+      "_id": "req_515e84982b20ee110836b2ae",
+      "parentId": "fld_139edddd00c947b0b72d0ea1",
+      "modified": 1765584000000,
+      "created": 1765584000000,
+      "url": "{{ _.base_url }}/search",
+      "name": "01. Search VAT Transitions (2025 -> 2026)",
+      "description": "Step 1/4 (Thuế GTGT): Search Vietnamese VAT provisions and 2025–2026 tax rate transition rules as of 2026-01-01.\n\nHybrid bitemporal Vietnamese legal search\n\nHybrid search (exact + FTS + vector + graph rerank) filtered by point-in-time validity (as_of_date), domains, min_tier, document type (doc_type), effectiveness status (status), issuing authority (issuer), promulgation year (year), target field scope (search_in), jurisdiction scope (scope), and province (cannot combine scope=central with province).\n\nOperation ID: searchLaws\nAccess: Free & Paid tiers",
+      "method": "POST",
+      "body": {
+        "mimeType": "application/json",
+        "text": "{\n  \"query\": \"thuế suất thuế giá trị gia tăng 8% 10% chuyển tiếp 2025 2026\",\n  \"domains\": [\n    \"tax\"\n  ],\n  \"as_of_date\": \"2026-01-01\",\n  \"min_tier\": \"silver\",\n  \"search_in\": \"all\",\n  \"scope\": \"central\",\n  \"limit\": 5\n}"
+      },
+      "parameters": [],
+      "pathParameters": [],
+      "headers": [
+        {
+          "name": "Content-Type",
+          "value": "application/json"
+        },
+        {
+          "name": "Accept",
+          "value": "application/json"
+        }
+      ],
+      "authentication": {
+        "type": "bearer",
+        "token": "{{ _.api_key }}"
+      },
+      "metaSortKey": 100,
+      "isPrivate": false,
+      "settingStoreCookies": true,
+      "settingSendCookies": true,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true,
+      "settingFollowRedirects": "global",
+      "_type": "request"
+    },
+    {
+      "_id": "req_0a049251e73dd93e129dc565",
+      "parentId": "fld_139edddd00c947b0b72d0ea1",
+      "modified": 1765584000000,
+      "created": 1765584000000,
+      "url": "{{ _.base_url }}/as-of",
+      "name": "02. Get VAT Law As Of (2026-01-01)",
+      "description": "Step 2/4 (Thuế GTGT): Reconstruct point-in-time consolidated view of Law on VAT 48/2024/QH15 (vn/luat/2024/48-2024-qh15) as of 2026-01-01.\n\nReconstruct point-in-time consolidated document view\n\nOperation ID: getLawAsOf\nAccess: Free & Paid tiers",
+      "method": "GET",
+      "body": {},
+      "parameters": [
+        {
+          "name": "doc_uri",
+          "value": "vn/luat/2024/48-2024-qh15",
+          "disabled": false,
+          "description": "Canonical document URI (e.g., vn/nd/2020/123-nd-cp)"
+        },
+        {
+          "name": "as_of_date",
+          "value": "2026-01-01",
+          "disabled": false,
+          "description": ""
+        },
+        {
+          "name": "locale",
+          "value": "vi",
+          "disabled": false,
+          "description": "Optional localization preference for rendered metadata and disclaimers (vi or en)."
+        }
+      ],
+      "pathParameters": [],
+      "headers": [
+        {
+          "name": "Accept",
+          "value": "application/json"
+        }
+      ],
+      "authentication": {
+        "type": "bearer",
+        "token": "{{ _.api_key }}"
+      },
+      "metaSortKey": 200,
+      "isPrivate": false,
+      "settingStoreCookies": true,
+      "settingSendCookies": true,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true,
+      "settingFollowRedirects": "global",
+      "_type": "request"
+    },
+    {
+      "_id": "req_494fea9d880668ca8c584942",
+      "parentId": "fld_139edddd00c947b0b72d0ea1",
+      "modified": 1765584000000,
+      "created": 1765584000000,
+      "url": "{{ _.base_url }}/compare",
+      "name": "03. Compare VAT Versions (2025 vs 2026)",
+      "description": "Step 3/4 (Thuế GTGT): Compare clause-level text of Article 9 (Tax Rates) between 2025-01-01 and 2026-01-01.\n\nStructured clause-level diff between two legal dates\n\nOperation ID: compareVersions\nAccess: Free & Paid tiers",
+      "method": "POST",
+      "body": {
+        "mimeType": "application/json",
+        "text": "{\n  \"node_uri\": \"vn/luat/2024/48-2024-qh15/art-9\",\n  \"date_a\": \"2025-01-01\",\n  \"date_b\": \"2026-01-01\"\n}"
+      },
+      "parameters": [],
+      "pathParameters": [],
+      "headers": [
+        {
+          "name": "Content-Type",
+          "value": "application/json"
+        },
+        {
+          "name": "Accept",
+          "value": "application/json"
+        }
+      ],
+      "authentication": {
+        "type": "bearer",
+        "token": "{{ _.api_key }}"
+      },
+      "metaSortKey": 300,
+      "isPrivate": false,
+      "settingStoreCookies": true,
+      "settingSendCookies": true,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true,
+      "settingFollowRedirects": "global",
+      "_type": "request"
+    },
+    {
+      "_id": "req_40c42865f2ee9ce8411b5673",
+      "parentId": "fld_139edddd00c947b0b72d0ea1",
+      "modified": 1765584000000,
+      "created": 1765584000000,
+      "url": "{{ _.base_url }}/citations/verify",
+      "name": "04. Verify VAT Citation",
+      "description": "Step 4/4 (Thuế GTGT): Anti-hallucination verification for the 10% standard VAT rate claim under 48/2024/QH15 Điều 9 on 2026-01-01.\n\nAnti-hallucination citation verification\n\nOperation ID: verifyCitation\nAccess: Free & Paid tiers",
+      "method": "POST",
+      "body": {
+        "mimeType": "application/json",
+        "text": "{\n  \"claim_text\": \"Mức thuế suất thuế giá trị gia tăng 10% áp dụng đối với hàng hóa, dịch vụ không thuộc đối tượng không chịu thuế hoặc thuế suất 0%, 5% theo Luật Thuế giá trị gia tăng 2024.\",\n  \"cited_doc_number\": \"48/2024/QH15\",\n  \"cited_article\": \"Điều 9\",\n  \"as_of_date\": \"2026-01-01\"\n}"
+      },
+      "parameters": [],
+      "pathParameters": [],
+      "headers": [
+        {
+          "name": "Content-Type",
+          "value": "application/json"
+        },
+        {
+          "name": "Accept",
+          "value": "application/json"
+        }
+      ],
+      "authentication": {
+        "type": "bearer",
+        "token": "{{ _.api_key }}"
+      },
+      "metaSortKey": 400,
+      "isPrivate": false,
+      "settingStoreCookies": true,
+      "settingSendCookies": true,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true,
+      "settingFollowRedirects": "global",
+      "_type": "request"
+    },
+    {
+      "_id": "req_6d9c7a60cb6a0632982339b7",
+      "parentId": "fld_fe04e43a37889ff56aeeeaec",
+      "modified": 1765584000000,
+      "created": 1765584000000,
+      "url": "{{ _.base_url }}/article",
+      "name": "01. Get Article (123/2020/ND-CP Art. 10 Cl. 2)",
+      "description": "Step 1/4 (Hóa đơn điện tử): Fetch exact clause vn/nd/2020/123-nd-cp/art-10/cl-2 and breadcrumbs as of 2026-07-01.\n\nFetch exact clause/article by Canonical URI\n\nOperation ID: getArticle\nAccess: Free & Paid tiers",
+      "method": "GET",
+      "body": {},
+      "parameters": [
+        {
+          "name": "node_uri",
+          "value": "vn/nd/2020/123-nd-cp/art-10/cl-2",
+          "disabled": false,
+          "description": "Canonical node URI (e.g., vn/nd/2020/123-nd-cp/art-10/cl-2)"
+        },
+        {
+          "name": "as_of_date",
+          "value": "2026-07-01",
+          "disabled": false,
+          "description": ""
+        }
+      ],
+      "pathParameters": [],
+      "headers": [
+        {
+          "name": "Accept",
+          "value": "application/json"
+        }
+      ],
+      "authentication": {
+        "type": "bearer",
+        "token": "{{ _.api_key }}"
+      },
+      "metaSortKey": 100,
+      "isPrivate": false,
+      "settingStoreCookies": true,
+      "settingSendCookies": true,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true,
+      "settingFollowRedirects": "global",
+      "_type": "request"
+    },
+    {
+      "_id": "req_ec50a53bbd781210330fbef4",
+      "parentId": "fld_fe04e43a37889ff56aeeeaec",
+      "modified": 1765584000000,
+      "created": 1765584000000,
+      "url": "{{ _.base_url }}/effectiveness",
+      "name": "02. Check Effectiveness (2026-07-01)",
+      "description": "Step 2/4 (Hóa đơn điện tử): Deterministically check whether vn/nd/2020/123-nd-cp/art-10/cl-2 is effective or amended on 2026-07-01.\n\nDeterministic point-in-time legal effectiveness check\n\nOperation ID: checkEffectiveness\nAccess: Free & Paid tiers",
+      "method": "POST",
+      "body": {
+        "mimeType": "application/json",
+        "text": "{\n  \"doc_uri_or_node_uri\": \"vn/nd/2020/123-nd-cp/art-10/cl-2\",\n  \"as_of_date\": \"2026-07-01\"\n}"
+      },
+      "parameters": [],
+      "pathParameters": [],
+      "headers": [
+        {
+          "name": "Content-Type",
+          "value": "application/json"
+        },
+        {
+          "name": "Accept",
+          "value": "application/json"
+        }
+      ],
+      "authentication": {
+        "type": "bearer",
+        "token": "{{ _.api_key }}"
+      },
+      "metaSortKey": 200,
+      "isPrivate": false,
+      "settingStoreCookies": true,
+      "settingSendCookies": true,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true,
+      "settingFollowRedirects": "global",
+      "_type": "request"
+    },
+    {
+      "_id": "req_1aad896b374b8da171f0dad1",
+      "parentId": "fld_fe04e43a37889ff56aeeeaec",
+      "modified": 1765584000000,
+      "created": 1765584000000,
+      "url": "{{ _.base_url }}/related",
+      "name": "03. Get Related Laws (123/2020/ND-CP)",
+      "description": "Step 3/4 (Hóa đơn điện tử): Traverse temporal knowledge graph edges (amends, guides, implements) from Decree 123/2020/NĐ-CP.\n\nRecursive PostgreSQL temporal knowledge graph traversal\n\nOperation ID: getRelatedLaws\nAccess: Free & Paid tiers",
+      "method": "POST",
+      "body": {
+        "mimeType": "application/json",
+        "text": "{\n  \"doc_uri\": \"vn/nd/2020/123-nd-cp\",\n  \"relation_types\": [\n    \"amends\",\n    \"guides\",\n    \"implements\"\n  ],\n  \"depth\": 2\n}"
+      },
+      "parameters": [],
+      "pathParameters": [],
+      "headers": [
+        {
+          "name": "Content-Type",
+          "value": "application/json"
+        },
+        {
+          "name": "Accept",
+          "value": "application/json"
+        }
+      ],
+      "authentication": {
+        "type": "bearer",
+        "token": "{{ _.api_key }}"
+      },
+      "metaSortKey": 300,
+      "isPrivate": false,
+      "settingStoreCookies": true,
+      "settingSendCookies": true,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true,
+      "settingFollowRedirects": "global",
+      "_type": "request"
+    },
+    {
+      "_id": "req_9a5baecc715706d87b5f2ff8",
+      "parentId": "fld_fe04e43a37889ff56aeeeaec",
+      "modified": 1765584000000,
+      "created": 1765584000000,
+      "url": "{{ _.base_url }}/compliance/obligations",
+      "name": "04. Check Obligations (SME Period 2026-07)",
+      "description": "Step 4/4 (Hóa đơn điện tử): Query human-approved compliance obligations for a retail SME in period 2026-07 (Paid tier).\n\nQuery human-approved statutory compliance rules\n\nOperation ID: checkObligations\nAccess: Paid tier",
+      "method": "POST",
+      "body": {
+        "mimeType": "application/json",
+        "text": "{\n  \"entity_profile\": {\n    \"entity_type\": \"sme\",\n    \"industry_code\": \"4711\",\n    \"annual_revenue_vnd\": 15000000000,\n    \"tax_method\": \"deduction\"\n  },\n  \"period_ym\": \"2026-07\"\n}"
+      },
+      "parameters": [],
+      "pathParameters": [],
+      "headers": [
+        {
+          "name": "Content-Type",
+          "value": "application/json"
+        },
+        {
+          "name": "Accept",
+          "value": "application/json"
+        }
+      ],
+      "authentication": {
+        "type": "bearer",
+        "token": "{{ _.api_key }}"
+      },
+      "metaSortKey": 400,
+      "isPrivate": false,
+      "settingStoreCookies": true,
+      "settingSendCookies": true,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true,
+      "settingFollowRedirects": "global",
+      "_type": "request"
+    },
+    {
+      "_id": "req_23df79fe32fddb7ea6757e6e",
+      "parentId": "fld_a57e6227ddecee5f7b0e63b8",
+      "modified": 1765584000000,
+      "created": 1765584000000,
+      "url": "{{ _.base_url }}/search",
+      "name": "01. Search Labor & Social Insurance",
+      "description": "Step 1/4 (Lao động & BHXH): Search mandatory social insurance eligibility for labor contracts >= 1 month as of 2026-01-01.\n\nHybrid bitemporal Vietnamese legal search\n\nHybrid search (exact + FTS + vector + graph rerank) filtered by point-in-time validity (as_of_date), domains, min_tier, document type (doc_type), effectiveness status (status), issuing authority (issuer), promulgation year (year), target field scope (search_in), jurisdiction scope (scope), and province (cannot combine scope=central with province).\n\nOperation ID: searchLaws\nAccess: Free & Paid tiers",
+      "method": "POST",
+      "body": {
+        "mimeType": "application/json",
+        "text": "{\n  \"query\": \"đối tượng tham gia bảo hiểm xã hội bắt buộc hợp đồng lao động từ 1 tháng\",\n  \"domains\": [\n    \"labor\",\n    \"social_insurance\"\n  ],\n  \"as_of_date\": \"2026-01-01\",\n  \"min_tier\": \"silver\",\n  \"search_in\": \"all\",\n  \"scope\": \"central\",\n  \"limit\": 5\n}"
+      },
+      "parameters": [],
+      "pathParameters": [],
+      "headers": [
+        {
+          "name": "Content-Type",
+          "value": "application/json"
+        },
+        {
+          "name": "Accept",
+          "value": "application/json"
+        }
+      ],
+      "authentication": {
+        "type": "bearer",
+        "token": "{{ _.api_key }}"
+      },
+      "metaSortKey": 100,
+      "isPrivate": false,
+      "settingStoreCookies": true,
+      "settingSendCookies": true,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true,
+      "settingFollowRedirects": "global",
+      "_type": "request"
+    },
+    {
+      "_id": "req_ae588f17e88351c002c9c21e",
+      "parentId": "fld_a57e6227ddecee5f7b0e63b8",
+      "modified": 1765584000000,
+      "created": 1765584000000,
+      "url": "{{ _.base_url }}/wiki/topics",
+      "name": "02. Get Wiki Topic (Social Insurance)",
+      "description": "Step 2/4 (Lao động & BHXH): Fetch Legal Wiki synthesis on mandatory social insurance (discovery-only; verify primary articles next).\n\nFetch derived Legal Wiki synthesis by slug or search query\n\nOperation ID: getWikiTopic\nAccess: Free & Paid tiers",
+      "method": "POST",
+      "body": {
+        "mimeType": "application/json",
+        "text": "{\n  \"slug_or_query\": \"bao-hiem-xa-hoi-bat-buoc\",\n  \"include_stale\": false\n}"
+      },
+      "parameters": [],
+      "pathParameters": [],
+      "headers": [
+        {
+          "name": "Content-Type",
+          "value": "application/json"
+        },
+        {
+          "name": "Accept",
+          "value": "application/json"
+        }
+      ],
+      "authentication": {
+        "type": "bearer",
+        "token": "{{ _.api_key }}"
+      },
+      "metaSortKey": 200,
+      "isPrivate": false,
+      "settingStoreCookies": true,
+      "settingSendCookies": true,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true,
+      "settingFollowRedirects": "global",
+      "_type": "request"
+    },
+    {
+      "_id": "req_03dfe89b20efb2ccd8ccddbb",
+      "parentId": "fld_a57e6227ddecee5f7b0e63b8",
+      "modified": 1765584000000,
+      "created": 1765584000000,
+      "url": "{{ _.base_url }}/effectiveness",
+      "name": "03. Check Effectiveness (41/2024/QH15 Art. 2)",
+      "description": "Step 3/4 (Lao động & BHXH): Verify point-in-time effectiveness of Law on Social Insurance 41/2024/QH15 Điều 2 on 2026-01-01.\n\nDeterministic point-in-time legal effectiveness check\n\nOperation ID: checkEffectiveness\nAccess: Free & Paid tiers",
+      "method": "POST",
+      "body": {
+        "mimeType": "application/json",
+        "text": "{\n  \"doc_uri_or_node_uri\": \"vn/luat/2024/41-2024-qh15/art-2\",\n  \"as_of_date\": \"2026-01-01\"\n}"
+      },
+      "parameters": [],
+      "pathParameters": [],
+      "headers": [
+        {
+          "name": "Content-Type",
+          "value": "application/json"
+        },
+        {
+          "name": "Accept",
+          "value": "application/json"
+        }
+      ],
+      "authentication": {
+        "type": "bearer",
+        "token": "{{ _.api_key }}"
+      },
+      "metaSortKey": 300,
+      "isPrivate": false,
+      "settingStoreCookies": true,
+      "settingSendCookies": true,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true,
+      "settingFollowRedirects": "global",
+      "_type": "request"
+    },
+    {
+      "_id": "req_861dcaa5756efdb3913d6d4b",
+      "parentId": "fld_a57e6227ddecee5f7b0e63b8",
+      "modified": 1765584000000,
+      "created": 1765584000000,
+      "url": "{{ _.base_url }}/citations/verify",
+      "name": "04. Verify Social Insurance Citation",
+      "description": "Step 4/4 (Lao động & BHXH): Verify HR citation on >= 1-month definite-term contracts under 41/2024/QH15 Điều 2.\n\nAnti-hallucination citation verification\n\nOperation ID: verifyCitation\nAccess: Free & Paid tiers",
+      "method": "POST",
+      "body": {
+        "mimeType": "application/json",
+        "text": "{\n  \"claim_text\": \"Người lao động làm việc theo hợp đồng lao động xác định thời hạn có thời hạn từ đủ 01 tháng trở lên thuộc đối tượng tham gia bảo hiểm xã hội bắt buộc.\",\n  \"cited_doc_number\": \"41/2024/QH15\",\n  \"cited_article\": \"Điều 2\",\n  \"as_of_date\": \"2026-01-01\"\n}"
+      },
+      "parameters": [],
+      "pathParameters": [],
+      "headers": [
+        {
+          "name": "Content-Type",
+          "value": "application/json"
+        },
+        {
+          "name": "Accept",
+          "value": "application/json"
+        }
+      ],
+      "authentication": {
+        "type": "bearer",
+        "token": "{{ _.api_key }}"
+      },
+      "metaSortKey": 400,
+      "isPrivate": false,
+      "settingStoreCookies": true,
+      "settingSendCookies": true,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true,
+      "settingFollowRedirects": "global",
+      "_type": "request"
+    },
+    {
+      "_id": "req_07d100b5029181d7622d828c",
+      "parentId": "fld_6e35fbd12bc0bb4abf79cba2",
+      "modified": 1765584000000,
+      "created": 1765584000000,
+      "url": "{{ _.base_url }}/recent-changes",
+      "name": "01. Get Recent Legal Changes",
+      "description": "Step 1/4 (Theo dõi biến động pháp luật): Poll high-impact regulatory changes in tax, e-invoices, and labor since 2026-01-01.\n\nList newly published, amended, repealed, or upcoming legal provisions\n\nOperation ID: getRecentChanges\nAccess: Free & Paid tiers",
+      "method": "POST",
+      "body": {
+        "mimeType": "application/json",
+        "text": "{\n  \"since_date\": \"2026-01-01\",\n  \"domains\": [\n    \"tax\",\n    \"e-invoices\",\n    \"labor\"\n  ],\n  \"impact_level\": \"high\"\n}"
+      },
+      "parameters": [],
+      "pathParameters": [],
+      "headers": [
+        {
+          "name": "Content-Type",
+          "value": "application/json"
+        },
+        {
+          "name": "Accept",
+          "value": "application/json"
+        }
+      ],
+      "authentication": {
+        "type": "bearer",
+        "token": "{{ _.api_key }}"
+      },
+      "metaSortKey": 100,
+      "isPrivate": false,
+      "settingStoreCookies": true,
+      "settingSendCookies": true,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true,
+      "settingFollowRedirects": "global",
+      "_type": "request"
+    },
+    {
+      "_id": "req_243b38460f8587fdfc337ef2",
+      "parentId": "fld_6e35fbd12bc0bb4abf79cba2",
+      "modified": 1765584000000,
+      "created": 1765584000000,
+      "url": "{{ _.base_url }}/watch/subscriptions",
+      "name": "02. Subscribe Legal Watch Webhook",
+      "description": "Step 2/4 (Theo dõi biến động pháp luật): Register an HTTPS webhook subscription using placeholder https://example.com/webhooks/dos-law (Paid tier, non-viewer role; tenant ID is bound server-side). Captures subscription_id into watch_subscription_id for Step 4 cleanup.\n\nCreate a Legal Watch HMAC-signed webhook subscription\n\nRegisters a Legal Watch subscription for the server-verified authenticated tenant. tenant organization ID is bound exclusively server-side from the verified gateway claim and is never caller-supplied. webhook_url enforces HTTPS-only delivery and SSRF egress blocking.\n\nOperation ID: subscribeChanges\nAccess: Paid tier (non-viewer organization role required)\nSecurity: tenant organization ID is strictly server-bound from the verified API key / DOS.Me claim and must never be sent in the request body.",
+      "method": "POST",
+      "body": {
+        "mimeType": "application/json",
+        "text": "{\n  \"domains\": [\n    \"tax\",\n    \"e-invoices\",\n    \"labor\"\n  ],\n  \"doc_uris\": [\n    \"vn/nd/2020/123-nd-cp\",\n    \"vn/luat/2024/48-2024-qh15\"\n  ],\n  \"webhook_url\": \"https://example.com/webhooks/dos-law\"\n}"
+      },
+      "parameters": [],
+      "pathParameters": [],
+      "headers": [
+        {
+          "name": "Content-Type",
+          "value": "application/json"
+        },
+        {
+          "name": "Accept",
+          "value": "application/json"
+        }
+      ],
+      "authentication": {
+        "type": "bearer",
+        "token": "{{ _.api_key }}"
+      },
+      "metaSortKey": 200,
+      "isPrivate": false,
+      "settingStoreCookies": true,
+      "settingSendCookies": true,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true,
+      "settingFollowRedirects": "global",
+      "_type": "request"
+    },
+    {
+      "_id": "req_535b53e8d16336c57dc18ff5",
+      "parentId": "fld_6e35fbd12bc0bb4abf79cba2",
+      "modified": 1765584000000,
+      "created": 1765584000000,
+      "url": "{{ _.base_url }}/watch/subscriptions",
+      "name": "03. List Watch Subscriptions",
+      "description": "Step 3/4 (Theo dõi biến động pháp luật): List active tenant webhook subscriptions and confirm webhook_url_host without exposing signing secrets.\n\nList active Legal Watch webhook subscriptions for the authenticated tenant\n\nOperation ID: listWatchSubscriptions\nAccess: Paid tier",
+      "method": "GET",
+      "body": {},
+      "parameters": [],
+      "pathParameters": [],
+      "headers": [
+        {
+          "name": "Accept",
+          "value": "application/json"
+        }
+      ],
+      "authentication": {
+        "type": "bearer",
+        "token": "{{ _.api_key }}"
+      },
+      "metaSortKey": 300,
+      "isPrivate": false,
+      "settingStoreCookies": true,
+      "settingSendCookies": true,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true,
+      "settingFollowRedirects": "global",
+      "_type": "request"
+    },
+    {
+      "_id": "req_2b9eea0c2cd569406507eccb",
+      "parentId": "fld_6e35fbd12bc0bb4abf79cba2",
+      "modified": 1765584000000,
+      "created": 1765584000000,
+      "url": "{{ _.base_url }}/watch/subscriptions/:id",
+      "name": "04. Delete Watch Subscription",
+      "description": "Step 4/4 (Theo dõi biến động pháp luật): Clean up subscription using {{watch_subscription_id}} (auto-captured in Postman/Bruno from Step 2; in Insomnia update watch_subscription_id in Base Environment).\n\nDelete a Legal Watch webhook subscription by UUID\n\nOperation ID: deleteWatchSubscription\nAccess: Paid tier (non-viewer organization role required)",
+      "method": "DELETE",
+      "body": {},
+      "parameters": [],
+      "pathParameters": [
+        {
+          "name": "id",
+          "value": "{{ _.watch_subscription_id }}"
         }
       ],
       "headers": [

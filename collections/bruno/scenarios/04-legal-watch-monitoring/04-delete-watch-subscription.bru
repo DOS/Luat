@@ -1,0 +1,32 @@
+meta {
+  name: 04. Delete Watch Subscription
+  type: http
+  seq: 4
+}
+
+delete {
+  url: {{base_url}}/watch/subscriptions/:id
+  body: none
+  auth: bearer
+}
+
+params:path {
+  id: {{watch_subscription_id}}
+}
+
+headers {
+  Accept: application/json
+}
+
+auth:bearer {
+  token: {{api_key}}
+}
+
+docs {
+  Step 4/4 (Theo dõi biến động pháp luật): Clean up subscription using watch_subscription_id (auto-captured in Postman/Bruno from Step 2; in Insomnia update watch_subscription_id in Base Environment).
+
+  Delete a Legal Watch webhook subscription by UUID
+
+  Operation ID: deleteWatchSubscription
+  Access: Paid tier (non-viewer organization role required)
+}

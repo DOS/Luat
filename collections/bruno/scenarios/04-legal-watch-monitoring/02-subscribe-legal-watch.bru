@@ -1,0 +1,51 @@
+meta {
+  name: 02. Subscribe Legal Watch Webhook
+  type: http
+  seq: 2
+}
+
+post {
+  url: {{base_url}}/watch/subscriptions
+  body: json
+  auth: bearer
+}
+
+headers {
+  Content-Type: application/json
+  Accept: application/json
+}
+
+auth:bearer {
+  token: {{api_key}}
+}
+
+body:json {
+  {
+    "domains": [
+      "tax",
+      "e-invoices",
+      "labor"
+    ],
+    "doc_uris": [
+      "vn/nd/2020/123-nd-cp",
+      "vn/luat/2024/48-2024-qh15"
+    ],
+    "webhook_url": "https://example.com/webhooks/dos-law"
+  }
+}
+
+vars:post-response {
+  watch_subscription_id: res.body?.subscription_id ?? bru.getEnvVar("watch_subscription_id")
+}
+
+docs {
+  Step 2/4 (Theo dõi biến động pháp luật): Register an HTTPS webhook subscription using placeholder https://example.com/webhooks/dos-law (Paid tier, non-viewer role; tenant ID is bound server-side). Captures subscription_id into watch_subscription_id for Step 4 cleanup.
+
+  Create a Legal Watch HMAC-signed webhook subscription
+
+  Registers a Legal Watch subscription for the server-verified authenticated tenant. tenant organization ID is bound exclusively server-side from the verified gateway claim and is never caller-supplied. webhook_url enforces HTTPS-only delivery and SSRF egress blocking.
+
+  Operation ID: subscribeChanges
+  Access: Paid tier (non-viewer organization role required)
+  Security: tenant organization ID is strictly server-bound from the verified API key / DOS.Me claim and must never be sent in the request body.
+}

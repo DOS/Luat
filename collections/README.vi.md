@@ -2,7 +2,7 @@
 
 > **Ngôn ngữ / Language:** Tiếng Việt | [English](./README.md)
 
-Bộ sưu tập sẵn sàng import cho **Postman**, **Insomnia** và **Bruno**, được sinh tất định (*deterministic*) từ [`docs/openapi-v1.yaml`](../docs/openapi-v1.yaml) (bao gồm đầy đủ **19 thao tác REST v1** và **`GET /openapi.json`** = **20 request** chia theo 5 nhóm nghiệp vụ).
+Bộ sưu tập sẵn sàng import cho **Postman**, **Insomnia** và **Bruno**, được sinh tất định (*deterministic*) từ [`docs/openapi-v1.yaml`](../docs/openapi-v1.yaml) (bao gồm đầy đủ **19 thao tác REST v1** và **`GET /openapi.json`** = **20 request endpoint** chia theo 5 nhóm nghiệp vụ, cộng thêm **4 bộ kịch bản pháp lý thực tế đầu-cuối** = **16 request kịch bản** trong thư mục `Scenarios`).
 
 ---
 
@@ -57,6 +57,28 @@ Tất cả bộ sưu tập đều đặt sẵn `base_url` là `https://api.dos.a
 > - Các tham số query tùy chọn chưa có giá trị mặc định đang bật (như `locale` ở `/v1/law/as-of`, `as_of_date`/`status`/`issuer`/`year`/`scope`/`province` ở `/v1/law/catalog`, hay `include_stale` ở `/v1/law/wiki/topics/{slug}`) đều được điền sẵn mẫu hợp lệ ở trạng thái tắt (*disabled*) để request chạy được ngay và có thể bật lên chỉ với một cú nhấp chuột. Lưu ý không kết hợp `province` với `scope=central` (sẽ trả về lỗi `400`).
 > - **Cách ly tổ chức (`tenant_org_id`):** Quyền sở hữu tổ chức luôn được gắn phía server từ khóa `dos_sk_...` hoặc `DOS.Me` SSO JWT (xem [`docs/authentication.md`](../docs/authentication.md)). Không bao giờ truyền `tenant_org_id` trong body của `POST /v1/law/watch/subscriptions` hoặc bất kỳ request nào.
 > - **Vệ sinh bí mật:** Không bao giờ commit khóa `dos_sk_...` thật vào `collections/` hoặc bất kỳ tệp nào trong kho mã nguồn.
+
+---
+
+## 4 Bộ Kịch bản Pháp lý Việt Nam Đầu-Cuối (`Scenarios/`, 16 Request)
+
+Bên cạnh 5 nhóm endpoint OpenAPI, cả 3 bộ sưu tập đều đi kèm thư mục **`Scenarios`** (`collections/bruno/scenarios/`) gồm **4 bộ kịch bản quy trình thực tế** (mỗi bộ 4 bước nối tiếp) minh họa truy vấn lưỡng thời (*bitemporal*), đối chiếu trích dẫn chống ảo giác, kiểm tra nghĩa vụ tuân thủ và theo dõi biến động qua webhook:
+
+| Bộ kịch bản | Trọng tâm nghiệp vụ | Chuỗi API nối tiếp | Gói dịch vụ & Lưu ý |
+|---|---|---|---|
+| **1. VAT & Tax Rate Transitions 2025 → 2026 (`Thuế GTGT`)** | Chuyển tiếp thuế suất GTGT 2025 → 2026 (`48/2024/QH15`) | `POST /search` → `GET /as-of` → `POST /compare` → `POST /citations/verify` | Gói Free & Paid (`as_of_date`: `2026-01-01`, so sánh `2025-01-01` → `2026-01-01`) |
+| **2. E-Invoice & Accounting Compliance (`Hóa đơn điện tử`)** | Hóa đơn điện tử khởi tạo từ máy tính tiền (`vn/nd/2020/123-nd-cp/art-10/cl-2`) | `GET /article` → `POST /effectiveness` → `POST /related` → `POST /compliance/obligations` | Bước 1–3 Free & Paid; Bước 4 (`checkObligations`) gói Paid (`period_ym`: `2026-07`) |
+| **3. Labor & Social Insurance HR Check (`Lao động & BHXH`)** | Hợp đồng lao động & BHXH bắt buộc (`41/2024/QH15`) | `POST /search` → `POST /wiki/topics` (`get_wiki_topic`) → `POST /effectiveness` → `POST /citations/verify` | Gói Free & Paid (`as_of_date`: `2026-01-01`; tra cứu Wiki rồi xác minh lại điều khoản gốc) |
+| **4. Legal Watch & Change Monitoring (`Theo dõi biến động pháp luật`)** | Theo dõi văn bản mới & vòng đời webhook | `POST /recent-changes` → `POST /watch/subscriptions` → `GET /watch/subscriptions` → `DELETE /watch/subscriptions/{id}` | Bước 1 Free & Paid; Bước 2–4 gói Paid (thao tác ghi cần quyền khác viewer; dùng URL mẫu `https://example.com/webhooks/dos-law`) |
+
+> **Cách chạy một bộ kịch bản:**
+> - **Postman:** Chọn thư mục con bất kỳ trong **Scenarios** và nhấn **Run folder** trên Collection Runner. Ở Kịch bản 4, Bước 2 tự động lưu `subscription_id` vào biến collection `watch_subscription_id` để Bước 4 xóa đúng subscription vừa tạo (hãy thay `https://example.com/webhooks/dos-law` ở Bước 2 bằng endpoint HTTPS của bạn trước khi chạy live).
+> - **Insomnia:** Chạy lần lượt các bước `01` → `04` trong thư mục kịch bản tương ứng. Ở Kịch bản 4, cập nhật biến `watch_subscription_id` trong **Base Environment** bằng `subscription_id` nhận được từ Bước 2 hoặc Bước 3 trước khi chạy Bước 4.
+> - **Bruno CLI:** Chạy trực tiếp một thư mục kịch bản (Bước 2 của Kịch bản 4 tự động lưu `watch_subscription_id` qua `vars:post-response` để Bước 4 dọn dẹp):
+>   ```bash
+>   bru run scenarios/01-vat-tax-transitions --env production --env-var api_key="dos_sk_<your_key>"
+>   ```
+>   *(Trước khi chạy Kịch bản 4 với khóa Paid thật, hãy thay `https://example.com/webhooks/dos-law` ở Bước 2 bằng endpoint HTTPS của bạn.)*
 
 ---
 

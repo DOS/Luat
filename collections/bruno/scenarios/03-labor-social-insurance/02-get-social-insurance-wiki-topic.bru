@@ -1,0 +1,36 @@
+meta {
+  name: 02. Get Wiki Topic (Social Insurance)
+  type: http
+  seq: 2
+}
+
+post {
+  url: {{base_url}}/wiki/topics
+  body: json
+  auth: bearer
+}
+
+headers {
+  Content-Type: application/json
+  Accept: application/json
+}
+
+auth:bearer {
+  token: {{api_key}}
+}
+
+body:json {
+  {
+    "slug_or_query": "bao-hiem-xa-hoi-bat-buoc",
+    "include_stale": false
+  }
+}
+
+docs {
+  Step 2/4 (Lao động & BHXH): Fetch Legal Wiki synthesis on mandatory social insurance (discovery-only; verify primary articles next).
+
+  Fetch derived Legal Wiki synthesis by slug or search query
+
+  Operation ID: getWikiTopic
+  Access: Free & Paid tiers
+}

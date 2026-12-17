@@ -1,0 +1,45 @@
+meta {
+  name: 01. Search VAT Transitions (2025 -> 2026)
+  type: http
+  seq: 1
+}
+
+post {
+  url: {{base_url}}/search
+  body: json
+  auth: bearer
+}
+
+headers {
+  Content-Type: application/json
+  Accept: application/json
+}
+
+auth:bearer {
+  token: {{api_key}}
+}
+
+body:json {
+  {
+    "query": "thuế suất thuế giá trị gia tăng 8% 10% chuyển tiếp 2025 2026",
+    "domains": [
+      "tax"
+    ],
+    "as_of_date": "2026-01-01",
+    "min_tier": "silver",
+    "search_in": "all",
+    "scope": "central",
+    "limit": 5
+  }
+}
+
+docs {
+  Step 1/4 (Thuế GTGT): Search Vietnamese VAT provisions and 2025–2026 tax rate transition rules as of 2026-01-01.
+
+  Hybrid bitemporal Vietnamese legal search
+
+  Hybrid search (exact + FTS + vector + graph rerank) filtered by point-in-time validity (as_of_date), domains, min_tier, document type (doc_type), effectiveness status (status), issuing authority (issuer), promulgation year (year), target field scope (search_in), jurisdiction scope (scope), and province (cannot combine scope=central with province).
+
+  Operation ID: searchLaws
+  Access: Free & Paid tiers
+}
