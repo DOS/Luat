@@ -44,6 +44,7 @@ DEFAULT_CLAIM_TEXT = (
     "Hóa đơn điện tử khởi tạo từ máy tính tiền kết nối chuyển dữ liệu "
     "điện tử với cơ quan thuế."
 )
+EFFECTIVE_STATUSES: frozenset[str] = frozenset({"effective", "amended"})
 
 _JSON_TYPE_MAP: dict[str, Any] = {
     "string": str,
@@ -756,6 +757,25 @@ async def run_pydantic_ai_workflow(
     )
 
     effectiveness_status = eff_pack.get("effectiveness_status")
+    if effectiveness_status not in EFFECTIVE_STATUSES:
+        return assert_structured_answer_grounded(
+            StructuredLegalAnswer(
+                mode=mode,
+                backend=toolset.backend,
+                as_of_date=as_of_date,
+                abstained=True,
+                confidence="insufficient_evidence",
+                answer=(
+                    f"Abstained (effectiveness_status={effectiveness_status}): "
+                    f"{doc_number} ({node_uri}) is not effective as of {as_of_date}."
+                ),
+                citations=(),
+                warnings=warnings,
+                paid_tool_blocked=paid_tool_blocked,
+                tool_names=tool_names,
+            )
+        )
+
     citation_verdict = str(verify_pack.get("verdict"))
     article_evidence = (article_pack.get("evidence_pack") or {}).get("evidence") or []
     article_excerpt = str(

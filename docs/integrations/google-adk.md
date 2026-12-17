@@ -87,6 +87,7 @@ verified = verify_citations_guard(
 ```
 
 > `validate_citation_verdict` / `verify_citations_guard` fails closed unless `verdict == "supported"` (or `"partially_supported"` when `allow_partial=True` is explicitly enabled), `citation_exists is True`, and `effective_on_date is not False`.
+> Note: Importing `examples.python.integration_google_adk` directly requires the repository root on `PYTHONPATH` (e.g., `PYTHONPATH=.:sdks/python/src`), or copy `examples/python/integration_google_adk.py` into your application package.
 
 ## 3. Streamable HTTP MCP Alternative (`https://api.dos.ai/mcp/law`)
 

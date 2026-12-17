@@ -87,6 +87,7 @@ verified = verify_citations_guard(
 ```
 
 > `validate_citation_verdict` / `verify_citations_guard` fail-closed trừ khi `verdict == "supported"` (hoặc `"partially_supported"` nếu bật rõ `allow_partial=True`), `citation_exists is True` và `effective_on_date` không phải `False`.
+> Lưu ý: Để import trực tiếp `examples.python.integration_google_adk`, cần đưa thư mục gốc repo vào `PYTHONPATH` (ví dụ `PYTHONPATH=.:sdks/python/src`), hoặc copy file template vào gói mã nguồn ứng dụng của bạn.
 
 ## 3. Kết nối trực tiếp qua Streamable HTTP MCP (`https://api.dos.ai/mcp/law`)
 

@@ -496,6 +496,49 @@ class GoogleAdkIntegrationTests(unittest.TestCase):
         self.assertTrue(abstained["abstained"])
         self.assertEqual(abstained["confidence"], "insufficient_evidence")
 
+    def test_google_adk_abstains_on_non_effective_status_and_allows_amended(self) -> None:
+        for bad_status in ("expired", "not_yet_effective"):
+            server = integration_google_adk._start_offline_mock_server(
+                effectiveness_status=bad_status
+            )
+            try:
+                port = server.server_address[1]
+                client = DosLawClient(
+                    api_key=integration_google_adk.OFFLINE_DEMO_API_KEY,
+                    base_url=f"http://127.0.0.1:{port}",
+                    max_retries=0,
+                )
+                res = integration_google_adk.run_google_adk_workflow(
+                    client, mode="offline", include_paid=False
+                )
+                self.assertTrue(res["abstained"])
+                self.assertEqual(res["effectiveness_status"], bad_status)
+                self.assertIsNone(res["citation_verdict"])
+                self.assertIn(f"effectiveness_status={bad_status}", res["final_answer"])
+            finally:
+                server.shutdown()
+                server.server_close()
+
+        amended_server = integration_google_adk._start_offline_mock_server(
+            effectiveness_status="amended"
+        )
+        try:
+            port = amended_server.server_address[1]
+            client = DosLawClient(
+                api_key=integration_google_adk.OFFLINE_DEMO_API_KEY,
+                base_url=f"http://127.0.0.1:{port}",
+                max_retries=0,
+            )
+            res = integration_google_adk.run_google_adk_workflow(
+                client, mode="offline", include_paid=False
+            )
+            self.assertFalse(res["abstained"])
+            self.assertEqual(res["effectiveness_status"], "amended")
+            self.assertEqual(res["citation_verdict"], "supported")
+        finally:
+            amended_server.shutdown()
+            amended_server.server_close()
+
     def test_google_adk_reads_canonical_get_article_evidence_pack(self) -> None:
         distinct_excerpt = (
             "Điều 11 Nghị định 123/2020/NĐ-CP (canonical get_article excerpt)."
@@ -958,6 +1001,48 @@ class PydanticAiIntegrationTests(unittest.IsolatedAsyncioTestCase):
             self.assertTrue(abstained.abstained)
             self.assertEqual(abstained.confidence, "insufficient_evidence")
             self.assertEqual(abstained.citations, ())
+
+    async def test_pydantic_ai_abstains_on_non_effective_status_and_allows_amended(self) -> None:
+        for bad_status in ("expired", "not_yet_effective"):
+            server = integration_pydantic_ai._start_offline_mock_server(
+                effectiveness_status=bad_status
+            )
+            try:
+                port = server.server_address[1]
+                async with AsyncDosLawClient(
+                    api_key=integration_pydantic_ai.OFFLINE_DEMO_API_KEY,
+                    base_url=f"http://127.0.0.1:{port}",
+                    max_retries=0,
+                ) as client:
+                    res = await integration_pydantic_ai.run_pydantic_ai_workflow(
+                        client, mode="offline", include_paid=False
+                    )
+                    self.assertTrue(res.abstained)
+                    self.assertEqual(res.citations, ())
+                    self.assertIn(f"effectiveness_status={bad_status}", res.answer)
+            finally:
+                server.shutdown()
+                server.server_close()
+
+        amended_server = integration_pydantic_ai._start_offline_mock_server(
+            effectiveness_status="amended"
+        )
+        try:
+            port = amended_server.server_address[1]
+            async with AsyncDosLawClient(
+                api_key=integration_pydantic_ai.OFFLINE_DEMO_API_KEY,
+                base_url=f"http://127.0.0.1:{port}",
+                max_retries=0,
+            ) as client:
+                res = await integration_pydantic_ai.run_pydantic_ai_workflow(
+                    client, mode="offline", include_paid=False
+                )
+                self.assertFalse(res.abstained)
+                self.assertEqual(res.citations[0].effectiveness_status, "amended")
+                self.assertEqual(res.citations[0].citation_verdict, "supported")
+        finally:
+            amended_server.shutdown()
+            amended_server.server_close()
 
     async def test_pydantic_ai_reads_canonical_get_article_evidence_pack(self) -> None:
         distinct_excerpt = (

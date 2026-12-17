@@ -58,6 +58,7 @@ CITATION_VERIFIER_TOOLS: tuple[LawToolName, ...] = (
     "verify_citation",
     "check_effectiveness",
 )
+EFFECTIVE_STATUSES: frozenset[str] = frozenset({"effective", "amended"})
 
 _JSON_TYPE_MAP: dict[str, Any] = {
     "string": str,
@@ -616,16 +617,17 @@ def _run_knowledge_researcher_agent(
         {"doc_uri_or_node_uri": node_uri, "as_of_date": as_of_date},
     )
     effectiveness_status = eff_pack.get("effectiveness_status")
+    is_effective = effectiveness_status in EFFECTIVE_STATUSES
 
     return {
-        "abstained": False,
-        "confidence": confidence,
+        "abstained": not is_effective,
+        "confidence": confidence if is_effective else "insufficient_evidence",
         "warnings": search_pack.get("warnings", []),
-        "node_uri": node_uri,
-        "doc_number": doc_number,
-        "version_id": version_id,
-        "official_url": official_url,
-        "claim_text": claim_text,
+        "node_uri": node_uri if is_effective else None,
+        "doc_number": doc_number if is_effective else None,
+        "version_id": version_id if is_effective else None,
+        "official_url": official_url if is_effective else None,
+        "claim_text": claim_text if is_effective else None,
         "effectiveness_status": effectiveness_status,
     }
 
@@ -645,11 +647,17 @@ def _run_citation_verifier_agent(
         or not doc_number
         or not node_uri
     ):
+        eff_status = research_finding.get("effectiveness_status")
+        reason = (
+            f"effectiveness_status={eff_status}"
+            if eff_status and eff_status not in EFFECTIVE_STATUSES
+            else "insufficient_evidence"
+        )
         return {
             "abstained": True,
             "citation_verdict": None,
             "final_answer": (
-                "Abstained (insufficient_evidence): no verified Vietnamese legal "
+                f"Abstained ({reason}): no verified effective Vietnamese legal "
                 f"provision met grounding requirements as of {as_of_date}."
             ),
         }

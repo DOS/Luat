@@ -24,7 +24,7 @@ Truyền `AsyncDosLawClient` qua `RunContext[DosLawDeps]`, ràng buộc `output_
 
 ```python
 import os
-from pydantic_ai import Agent, RunContext
+from pydantic_ai import Agent, ModelRetry, RunContext
 from dos_law import AsyncDosLawClient
 from examples.python.integration_pydantic_ai import (
     DosLawDeps,
@@ -57,20 +57,23 @@ async def verify_structured_citations(
     ctx: RunContext[DosLawDeps],
     output: StructuredLegalAnswer,
 ) -> StructuredLegalAnswer:
-    assert_structured_answer_grounded(output)
-    if output.abstained:
-        return output
+    try:
+        assert_structured_answer_grounded(output)
+        if output.abstained:
+            return output
 
-    by_name = {t.name: t for t in law_tools}
-    for citation in output.citations:
-        await async_verify_citations_guard(
-            by_name,
-            ctx,
-            claim_text=citation.excerpt,
-            cited_doc_number=citation.doc_number,
-            cited_article=extract_cited_article(citation.node_uri),
-            as_of_date=output.as_of_date or ctx.deps.as_of_date,
-        )
+        by_name = {t.name: t for t in law_tools}
+        for citation in output.citations:
+            await async_verify_citations_guard(
+                by_name,
+                ctx,
+                claim_text=citation.excerpt,
+                cited_doc_number=citation.doc_number,
+                cited_article=extract_cited_article(citation.node_uri),
+                as_of_date=output.as_of_date or ctx.deps.as_of_date,
+            )
+    except RuntimeError as exc:
+        raise ModelRetry(str(exc)) from exc
     return output
 
 
@@ -87,7 +90,7 @@ async def run_verified_qa() -> StructuredLegalAnswer:
         return result.output
 ```
 
-Hoặc gọi trực tiếp `run_pydantic_ai_workflow(client, mode="live")` từ [`examples/python/integration_pydantic_ai.py`](../../examples/python/integration_pydantic_ai.py) để chạy `search_laws` rồi thực thi song song (`asyncio.gather`) `get_article`, `check_effectiveness` và `async_verify_citations_guard`.
+Hoặc gọi trực tiếp `run_pydantic_ai_workflow(client, mode="live")` từ [`examples/python/integration_pydantic_ai.py`](../../examples/python/integration_pydantic_ai.py) để chạy `search_laws` rồi thực thi song song (`asyncio.gather`) `get_article`, `check_effectiveness` và `async_verify_citations_guard`. (Khi import `examples.python.integration_pydantic_ai`, cần đưa thư mục gốc repo vào `PYTHONPATH`, ví dụ `PYTHONPATH=.:sdks/python/src`, hoặc copy module vào ứng dụng của bạn.)
 
 ## 3. Kết nối trực tiếp qua Streamable HTTP MCP (`https://api.dos.ai/mcp/law`)
 
