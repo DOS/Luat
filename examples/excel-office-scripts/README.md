@@ -2,7 +2,7 @@
 
 > **Language / Ngôn ngữ:** English | [Tiếng Việt](./README.vi.md)
 
-Use **DOS Legal Core (`https://api.dos.ai/v1/law`)** directly inside **Microsoft Excel on the web** and **Microsoft 365 Desktop** via TypeScript Office Scripts (`.osts`) — zero local server, zero third-party packages, and optional Power Automate secure key flow.
+Use **DOS Legal Core (`https://api.dos.ai/v1/law`)** directly inside **Microsoft Excel on the web** and **Microsoft 365 Desktop** via TypeScript Office Scripts (`.osts`) — zero local server, zero third-party packages, and a Power Automate secure key flow.
 
 ---
 
@@ -10,17 +10,18 @@ Use **DOS Legal Core (`https://api.dos.ai/v1/law`)** directly inside **Microsoft
 
 | File / Workflow | Endpoint | What It Does |
 |---|---|---|
-| [`dos-law-excel.osts`](./dos-law-excel.osts) | `https://api.dos.ai/v1/law` | Ready-to-paste Excel Office Script exposing `main(workbook, apiKey, action, ...)` plus `traCuuLuat`, `kiemTraHieuLuc`, `xacMinhTrichDan`, and the active-table batch runner. |
+| [`dos-law-excel.osts`](./dos-law-excel.osts) | `https://api.dos.ai/v1/law` | Ready-to-paste Excel Office Script exposing `main(workbook, apiKey, action, ...)` plus `traCuuLuat`, `kiemTraHieuLuc`, `xacMinhTrichDan`, `runActiveTableBatch`, and `writePreFetchedTableResults`. |
 | [`dos-law-excel-core.mjs`](./dos-law-excel-core.mjs) | `https://api.dos.ai/v1/law` | Zero-dependency Node.js mirror used for offline unit & loopback HTTP verification (`node --test tests/excel-office-scripts-and-skills.test.mjs`). |
 
 ### Actions in `dos-law-excel.osts`
 
 | `action` value | Function | Endpoint Called | Output |
 |---|---|---|---|
-| `batch_table` *(default)* | `runActiveTableBatch` | `/effectiveness` (+ `/citations/verify` fallback), `/citations/verify`, or `/search` per row | Auto-fills 5 Vietnamese columns on the active Excel Table (`Canonical URI`, `Trạng thái hiệu lực`, `Khoảng hiệu lực (valid_range)`, `Nguồn chính thức (official_url)`, `Ghi chú / Cảnh báo`). |
-| `tra_cuu` | `traCuuLuat` | `POST /v1/law/search` | Hybrid legal search filtered by optional `domains`, `limit` (`1..50`), and `as_of_date` (`YYYY-MM-DD`). |
-| `kiem_tra_hieu_luc` | `kiemTraHieuLuc` | `POST /v1/law/effectiveness` (with `POST /v1/law/citations/verify` fallback for non-URI citations) | Deterministic point-in-time status (`Còn hiệu lực`, `Sửa đổi một phần`, `Hết hiệu lực`, `Chưa có hiệu lực`) with `valid_range` and modifying edges. |
-| `xac_minh_trich_dan` | `xacMinhTrichDan` | `POST /v1/law/citations/verify` | Anti-hallucination citation check returning verdict, existence, effectiveness on date, Canonical URI, and `official_url`. |
+| `batch_table` *(default, Excel interactive)* | `runActiveTableBatch` | `/effectiveness` (+ `/citations/verify` fallback), `/citations/verify`, or `/search` per row | Auto-fills 5 Vietnamese columns on the active Excel Table (`Canonical URI`, `Trạng thái hiệu lực`, `Khoảng hiệu lực (valid_range)`, `Nguồn chính thức (official_url)`, `Ghi chú / Cảnh báo`). |
+| `tra_cuu` *(Excel interactive)* | `traCuuLuat` | `POST /v1/law/search` | Hybrid legal search filtered by optional `domains`, `limit` (`1..50`), and `as_of_date` (`YYYY-MM-DD`). |
+| `kiem_tra_hieu_luc` *(Excel interactive)* | `kiemTraHieuLuc` | `POST /v1/law/effectiveness` (with `POST /v1/law/citations/verify` fallback for non-URI citations) | Deterministic point-in-time status (`Còn hiệu lực`, `Sửa đổi một phần`, `Hết hiệu lực`, `Chưa có hiệu lực`) with `valid_range` and modifying edges. |
+| `xac_minh_trich_dan` *(Excel interactive)* | `xacMinhTrichDan` | `POST /v1/law/citations/verify` | Anti-hallucination citation check returning verdict, existence, effectiveness on date, Canonical URI, and `official_url`. |
+| `write_pre_fetched` *(Power Automate flow)* | `writePreFetchedTableResults` | None *(uses JSON from Power Automate's HTTP action)* | Writes Power Automate **HTTP** responses directly into the 5 Vietnamese table columns without calling `fetch()` inside the script. |
 
 ---
 
@@ -39,26 +40,30 @@ Use **DOS Legal Core (`https://api.dos.ai/v1/law`)** directly inside **Microsoft
    - Go to **Automate → New Script → Create in Code Editor**.
    - Delete the starter code, paste the entire contents of [`dos-law-excel.osts`](./dos-law-excel.osts), rename it to `DOS Law Check`, and click **Save script**.
 4. **Run with runtime `apiKey` (never hardcoded):**
-   - Click **Run** in the **Code Editor** pane.
+   - Click inside your Excel Table and click **Run** in the **Code Editor** pane.
    - Paste your `dos_sk_...` key into the **`apiKey`** parameter box, leave `action` as `batch_table`, optionally set `asOfDate` (e.g. `2026-07-01`), and click **Run**.
    - *(Security rule: never paste `dos_sk_...` inside `.osts` source code or worksheet cells!)*
 
 ### Option B — Power Automate Secure Key Flow (Recommended for Teams)
 
-Share a legal review workbook with non-technical teammates without exposing your `dos_sk_...` key:
+Microsoft Office Scripts blocks `fetch()` when executed via Power Automate's headless **Run script** runner (`External API call support in Office Scripts`). For team-shared workbooks where employees must never see the `dos_sk_...` key, let Power Automate make the HTTPS call and pass the JSON result into `dos-law-excel.osts`:
 
-1. Store `DOS_API_KEY` in a Power Automate **Environment Variable (Secret / Azure Key Vault)** or a manual trigger's **Secret / Secure input**.
-2. Create an Instant (or Scheduled) Cloud Flow and add the **Excel Online (Business) → Run script** action pointing to `DOS Law Check`.
-3. Click `...` → **Settings** on the **Run script** action and turn **ON** **Secure Inputs** (and **Secure Outputs** if desired) so the `apiKey` parameter is masked in Power Automate run history.
-4. Map your secret into the **`apiKey`** parameter and set `action` to `batch_table`.
-5. Teammates can trigger the flow safely without ever seeing or typing the API key.
+1. Store `DOS_API_KEY` in a Power Automate **Environment Variable (Secret / Azure Key Vault)**.
+2. In your Cloud Flow, loop over table rows (**Excel Online (Business) → List rows present in a table**) and add an **HTTP** action calling `https://api.dos.ai/v1/law/effectiveness` (or `/citations/verify` / `/search`) with header `Authorization: Bearer <secret>`.
+3. On that **HTTP** action, click `...` → **Settings** and turn **ON** **Secure Inputs** (and **Secure Outputs** if desired) so `dos_sk_...` is masked from run history.
+4. Collect the HTTP response objects into an array and pass `string(bodyArray)` to **Excel Online (Business) → Run script** (`DOS Law Check`) with:
+   - `apiKey`: leave blank `""`
+   - `action`: `write_pre_fetched`
+   - `preFetchedJson`: the JSON array string from the HTTP action
+5. Teammates trigger the flow without ever touching the API key, and the script writes all 5 Vietnamese columns cleanly with zero `fetch()` calls.
 
 ---
 
 ## Date Validation, Rate Limits & Troubleshooting
 
 - **`YYYY-MM-DD` validation:** Format date cells as **Text** (`YYYY-MM-DD`, e.g., `2026-07-01`) so Excel does not rewrite dates to `DD/MM/YYYY`. Invalid dates like `2026-02-30` or `01/07/2026` are rejected row-by-row with a clear Vietnamese message without crashing the batch.
-- **`Lỗi 401 (UNAUTHORIZED)`:** Check the runtime `apiKey` parameter or Power Automate Secure Input; generate a fresh key at [`https://app.dos.ai`](https://app.dos.ai).
+- **`fetch is not defined` in Power Automate:** Do not call `batch_table` from Power Automate; use **Option B** (`HTTP` action with **Secure Inputs** + `action: "write_pre_fetched"`).
+- **`Lỗi 401 (UNAUTHORIZED)`:** Check the runtime `apiKey` parameter or Power Automate **Secure Inputs**; generate a fresh key at [`https://app.dos.ai`](https://app.dos.ai).
 - **`Lỗi 402 (Payment Required)`:** Upgrade your plan or top up credits at [`https://app.dos.ai/billing`](https://app.dos.ai/billing).
 - **`Lỗi 429 (Rate Limit)`:** Too many rows called at once; wait for the `Retry-After` interval shown in the message or split large tables into smaller batches.
 - **Offline verification (for developers):** Run `node --test tests/excel-office-scripts-and-skills.test.mjs` from the repository root (zero external dependencies, loopback HTTP only).

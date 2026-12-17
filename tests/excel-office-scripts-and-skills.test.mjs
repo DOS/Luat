@@ -9,8 +9,11 @@ import {
   buildSearchPayload,
   buildVerifyCitationPayload,
   callDosLawApi,
+  DEFAULT_BASE_URL,
+  EFFECTIVENESS_STATUS_VI,
   escapeSpreadsheetFormula,
   formatHttpErrorVi,
+  formatPreFetchedBatchRows,
   formatValidRange,
   isAllowedBaseUrl,
   isCanonicalUri,
@@ -24,6 +27,7 @@ import {
   traCuuLuat,
   validateApiKey,
   validateAsOfDate,
+  VERDICT_LABELS_VI,
   xacMinhTrichDan,
 } from "../examples/excel-office-scripts/dos-law-excel-core.mjs";
 
@@ -73,22 +77,50 @@ function startLoopbackServer(handler) {
   });
 }
 
-describe("Excel Office Scripts (.osts) structure & security hygiene", () => {
+describe("Excel Office Scripts (.osts) structure, parity & security hygiene", () => {
   const ostsPath = join(EXCEL_DIR, "dos-law-excel.osts");
   const osts = readFileSync(ostsPath, "utf8");
+  const coreSrc = readFileSync(join(EXCEL_DIR, "dos-law-excel-core.mjs"), "utf8");
 
-  it("defines Office Script main() and required Vietnamese legal workflows", () => {
+  it("defines Office Script main() with uniform ScriptRunResult return type and required workflows", () => {
     assert.ok(existsSync(ostsPath), "Missing dos-law-excel.osts");
     assert.ok(osts.includes("ExcelScript.Workbook"), "Missing ExcelScript.Workbook type");
-    assert.match(osts, /async\s+function\s+main\s*\(\s*workbook:\s*ExcelScript\.Workbook/);
+    assert.match(
+      osts,
+      /async\s+function\s+main\s*\(\s*workbook:\s*ExcelScript\.Workbook[\s\S]*?\):\s*Promise<ScriptRunResult>/
+    );
+    assert.equal(osts.includes("Promise<BatchRunSummary | string>"), false);
+    assert.ok(osts.includes("table.getRowCount() === 0"), "Must guard 0-row Excel Tables");
     for (const fnName of [
       "traCuuLuat",
       "kiemTraHieuLuc",
       "xacMinhTrichDan",
       "runActiveTableBatch",
+      "writePreFetchedTableResults",
     ]) {
       assert.ok(osts.includes(`function ${fnName}`), `Missing function ${fnName}`);
     }
+  });
+
+  it("keeps constants, regexes, and Vietnamese label maps synchronized with dos-law-excel-core.mjs", () => {
+    assert.ok(osts.includes(`"${DEFAULT_BASE_URL}"`));
+    const coreCanonicalRe = coreSrc.match(/const CANONICAL_URI_RE =\s*\n\s*(\/[^\n]+\/);/);
+    const ostsCanonicalRe = osts.match(/const CANONICAL_URI_RE =\s*\n\s*(\/[^\n]+\/);/);
+    assert.ok(coreCanonicalRe && ostsCanonicalRe);
+    assert.equal(ostsCanonicalRe[1], coreCanonicalRe[1]);
+
+    const coreIsoRe = coreSrc.match(/const ISO_DATE_RE = (\/[^\n]+\/);/);
+    const ostsIsoRe = osts.match(/const ISO_DATE_RE = (\/[^\n]+\/);/);
+    assert.ok(coreIsoRe && ostsIsoRe);
+    assert.equal(ostsIsoRe[1], coreIsoRe[1]);
+
+    for (const [k, v] of Object.entries(EFFECTIVENESS_STATUS_VI)) {
+      assert.ok(osts.includes(`${k}: "${v}"`), `Missing status label ${k}`);
+    }
+    for (const [k, v] of Object.entries(VERDICT_LABELS_VI)) {
+      assert.ok(osts.includes(`${k}: "${v}"`), `Missing verdict label ${k}`);
+    }
+    assert.ok(osts.includes('"changeme"'), ".osts validateApiKey_ must match core placeholders");
   });
 
   it("targets https://api.dos.ai/v1/law and covers /search, /effectiveness, /citations/verify", () => {
@@ -148,6 +180,7 @@ describe("dos-law-excel-core.mjs pure helpers & validators", () => {
     assert.equal(validateApiKey("").ok, false);
     assert.equal(validateApiKey("dos_sk_...").ok, false);
     assert.equal(validateApiKey("PASTE_YOUR_DOS_API_KEY").ok, false);
+    assert.equal(validateApiKey("changeme").ok, false);
     assert.equal(validateApiKey("bad key").ok, false);
     assert.deepEqual(validateApiKey("test-runtime-key"), { ok: true, value: "test-runtime-key" });
 
@@ -202,7 +235,7 @@ describe("dos-law-excel-core.mjs pure helpers & validators", () => {
     });
   });
 
-  it("maps Vietnamese labels, formats valid_range, and neutralizes formula injection", () => {
+  it("maps Vietnamese labels, formats valid_range, normalizes batch modes safely, and formats Power Automate payloads", () => {
     assert.equal(mapEffectivenessStatusVi("effective"), "Còn hiệu lực");
     assert.equal(mapEffectivenessStatusVi("amended"), "Sửa đổi một phần");
     assert.equal(mapEffectivenessStatusVi("expired"), "Hết hiệu lực");
@@ -221,6 +254,30 @@ describe("dos-law-excel-core.mjs pure helpers & validators", () => {
     assert.equal(normalizeBatchMode("xác minh"), "xac_minh_trich_dan");
     assert.equal(normalizeBatchMode("tra cứu"), "tra_cuu");
     assert.equal(normalizeBatchMode("hiệu lực"), "kiem_tra_hieu_luc");
+    // Must not confuse "kiểm tra" (which contains "tra") with "tra_cuu"
+    assert.equal(normalizeBatchMode("kiểm tra"), "kiem_tra_hieu_luc");
+
+    const preFetched = formatPreFetchedBatchRows([
+      {
+        uri: "vn/nd/2020/123-nd-cp/art-10",
+        as_of_date: "2026-07-01",
+        effectiveness_status: "effective",
+        valid_range: ["2020-10-19", null],
+        modifying_edges: [],
+        warnings: ["=HYPERLINK(\"https://evil.example\")"],
+      },
+      {
+        ok: false,
+        canonicalUri: "",
+        statusVi: "Lỗi",
+        notes: "=CMD()",
+      },
+    ]);
+    assert.equal(preFetched.length, 2);
+    assert.equal(preFetched[0].canonicalUri, "vn/nd/2020/123-nd-cp/art-10");
+    assert.equal(preFetched[0].statusVi, "Còn hiệu lực");
+    assert.ok(preFetched[0].notes.includes("Lưu ý: =HYPERLINK"));
+    assert.equal(preFetched[1].notes, "'=CMD()");
   });
 
   it("rejects insecure non-loopback HTTP URLs and formats 401/402/429 in Vietnamese", () => {
@@ -236,7 +293,7 @@ describe("dos-law-excel-core.mjs pure helpers & validators", () => {
 });
 
 describe("dos-law-excel-core.mjs loopback HTTP execution", () => {
-  it("executes traCuuLuat, kiemTraHieuLuc (URI & non-URI fallback), xacMinhTrichDan, and runBatchRows", async () => {
+  it("executes traCuuLuat, kiemTraHieuLuc (URI, citation fallback, fail-closed not_found, expired, silver), xacMinhTrichDan, and runBatchRows", async () => {
     const requests = [];
     const runtimeSecret = "local-loopback-bearer-secret";
 
@@ -274,7 +331,7 @@ describe("dos-law-excel-core.mjs loopback HTTP execution", () => {
                 node_uri: "vn/nd/2020/123-nd-cp/art-10/cl-2",
                 version_id: "01950000-0000-7000-8000-000000000001",
                 doc_number: "123/2020/NĐ-CP",
-                quality_tier: "gold",
+                quality_tier: "silver",
                 effectiveness_at_date: "effective",
                 valid_range: ["2020-10-19", null],
                 excerpt: "Hóa đơn điện tử khởi tạo từ máy tính tiền...",
@@ -290,6 +347,68 @@ describe("dos-law-excel-core.mjs loopback HTTP execution", () => {
       }
 
       if (req.url === "/v1/law/citations/verify" && req.method === "POST") {
+        if (body.cited_doc_number === "999/2099/NĐ-CP") {
+          res.writeHead(200, { "Content-Type": "application/json" });
+          res.end(
+            JSON.stringify({
+              verdict: "not_found",
+              citation_exists: false,
+              effective_on_date: null,
+              evidence_pack: {
+                query_as_of_date: body.as_of_date || "2026-07-01",
+                answer_mode: "knowledge",
+                confidence: "insufficient_evidence",
+                evidence: [
+                  {
+                    node_uri: "vn/nd/2020/123-nd-cp/art-10",
+                    version_id: "01950000-0000-7000-8000-000000000099",
+                    doc_number: "123/2020/NĐ-CP",
+                    quality_tier: "silver",
+                    effectiveness_at_date: "effective",
+                    valid_range: ["2020-10-19", null],
+                    excerpt: "Candidate snippet.",
+                    official_url: "https://vanban.chinhphu.vn/?pageid=27160&docid=201319",
+                    related_modifications: [],
+                  },
+                ],
+                wiki_context: [],
+                warnings: [],
+              },
+            })
+          );
+          return;
+        }
+        if (body.cited_doc_number === "119/2018/NĐ-CP") {
+          res.writeHead(200, { "Content-Type": "application/json" });
+          res.end(
+            JSON.stringify({
+              verdict: "expired",
+              citation_exists: true,
+              effective_on_date: false,
+              evidence_pack: {
+                query_as_of_date: body.as_of_date || "2026-07-01",
+                answer_mode: "knowledge",
+                confidence: "high",
+                evidence: [
+                  {
+                    node_uri: "vn/nd/2018/119-nd-cp",
+                    version_id: "01950000-0000-7000-8000-000000000019",
+                    doc_number: "119/2018/NĐ-CP",
+                    quality_tier: "silver",
+                    effectiveness_at_date: "expired",
+                    valid_range: ["2018-11-01", "2022-07-01"],
+                    excerpt: "Nghị định 119/2018/NĐ-CP.",
+                    official_url: "https://vanban.chinhphu.vn/?pageid=27160&docid=194688",
+                    related_modifications: [],
+                  },
+                ],
+                wiki_context: [],
+                warnings: [],
+              },
+            })
+          );
+          return;
+        }
         res.writeHead(200, { "Content-Type": "application/json" });
         res.end(
           JSON.stringify({
@@ -322,6 +441,27 @@ describe("dos-law-excel-core.mjs loopback HTTP execution", () => {
       }
 
       if (req.url === "/v1/law/effectiveness" && req.method === "POST") {
+        if (body.doc_uri_or_node_uri === "vn/nd/2018/119-nd-cp") {
+          res.writeHead(200, { "Content-Type": "application/json" });
+          res.end(
+            JSON.stringify({
+              uri: "vn/nd/2018/119-nd-cp",
+              as_of_date: body.as_of_date,
+              effectiveness_status: "expired",
+              valid_range: ["2018-11-01", "2022-07-01"],
+              modifying_edges: [
+                {
+                  edge_id: "01950000-0000-7000-8000-000000000020",
+                  relation_type: "replaced_by",
+                  source_node_uri: "vn/nd/2020/123-nd-cp",
+                  effective_from: "2022-07-01",
+                },
+              ],
+              warnings: [],
+            })
+          );
+          return;
+        }
         res.writeHead(200, { "Content-Type": "application/json" });
         res.end(
           JSON.stringify({
@@ -344,6 +484,40 @@ describe("dos-law-excel-core.mjs loopback HTTP execution", () => {
       }
 
       if (req.url.startsWith("/v1/law/article?") && req.method === "GET") {
+        if (req.url.includes("missing-doc")) {
+          res.writeHead(404, { "Content-Type": "application/json" });
+          res.end(JSON.stringify({ error: { code: "NOT_FOUND", message: "URI not found" } }));
+          return;
+        }
+        if (req.url.includes("formula-uri-test")) {
+          res.writeHead(200, { "Content-Type": "application/json" });
+          res.end(
+            JSON.stringify({
+              breadcrumbs: [{ node_uri: "vn/nd/2020/formula-uri-test", heading: "Test" }],
+              evidence_pack: {
+                query_as_of_date: "2026-07-01",
+                answer_mode: "knowledge",
+                confidence: "high",
+                evidence: [
+                  {
+                    node_uri: "vn/nd/2020/formula-uri-test",
+                    version_id: "01950000-0000-7000-8000-000000000077",
+                    doc_number: "123/2020/NĐ-CP",
+                    quality_tier: "gold",
+                    effectiveness_at_date: "effective",
+                    valid_range: ["2020-10-19", null],
+                    excerpt: "=CMD()",
+                    official_url: "+https://vanban.chinhphu.vn/",
+                    related_modifications: [],
+                  },
+                ],
+                wiki_context: [],
+                warnings: [],
+              },
+            })
+          );
+          return;
+        }
         res.writeHead(200, { "Content-Type": "application/json" });
         res.end(
           JSON.stringify({
@@ -390,7 +564,7 @@ describe("dos-law-excel-core.mjs loopback HTTP execution", () => {
       assert.equal(searchOk.canonicalUri, "vn/nd/2020/123-nd-cp/art-10/cl-2");
       assert.equal(searchOk.statusVi, "Còn hiệu lực");
       assert.equal(searchOk.validRangeText, "2020-10-19 → hiện tại");
-      assert.ok(searchOk.officialUrl.includes("vanban.chinhphu.vn"));
+      assert.ok(searchOk.notes.includes("silver"));
 
       const searchEmpty = await traCuuLuat({
         query: "empty-query-test",
@@ -411,6 +585,29 @@ describe("dos-law-excel-core.mjs loopback HTTP execution", () => {
       assert.equal(effFromCitation.statusVi, "Sửa đổi một phần");
       assert.equal(effFromCitation.officialUrl, "https://vanban.chinhphu.vn/?pageid=27160&docid=201319");
 
+      // Must fail closed when /citations/verify returns citation_exists=false / verdict=not_found even with candidate evidence
+      const effNotFound = await kiemTraHieuLuc({
+        uriOrCitation: "Nghị định 999/2099/NĐ-CP",
+        asOfDate: "2026-07-01",
+        apiKey: runtimeSecret,
+        baseUrl: srv.baseUrl,
+      });
+      assert.equal(effNotFound.ok, true);
+      assert.equal(effNotFound.canonicalUri, "");
+      assert.equal(effNotFound.statusVi, "Không tìm thấy căn cứ");
+
+      // Must allow expired verified citation to proceed to /effectiveness and surface silver caveat
+      const effExpired = await kiemTraHieuLuc({
+        uriOrCitation: "Nghị định 119/2018/NĐ-CP",
+        asOfDate: "2026-07-01",
+        apiKey: runtimeSecret,
+        baseUrl: srv.baseUrl,
+      });
+      assert.equal(effExpired.ok, true);
+      assert.equal(effExpired.canonicalUri, "vn/nd/2018/119-nd-cp");
+      assert.equal(effExpired.statusVi, "Hết hiệu lực");
+      assert.ok(effExpired.notes.includes("silver"));
+
       const effFromUri = await kiemTraHieuLuc({
         uriOrCitation: "vn/nd/2020/123-nd-cp/art-10",
         asOfDate: "2026-07-01",
@@ -421,14 +618,34 @@ describe("dos-law-excel-core.mjs loopback HTTP execution", () => {
       assert.equal(effFromUri.canonicalUri, "vn/nd/2020/123-nd-cp/art-10");
       assert.equal(effFromUri.officialUrl, "https://vanban.chinhphu.vn/?pageid=27160&docid=201319");
 
-      const verifyRes = await xacMinhTrichDan({
+      const verifyUri = await xacMinhTrichDan({
         citation: "vn/nd/2020/123-nd-cp/art-10",
         asOfDate: "2026-07-01",
         apiKey: runtimeSecret,
         baseUrl: srv.baseUrl,
       });
-      assert.equal(verifyRes.ok, true);
-      assert.equal(verifyRes.statusVi, "Hợp lệ (Có căn cứ)");
+      assert.equal(verifyUri.ok, true);
+      assert.equal(verifyUri.statusVi, "Hợp lệ (Có căn cứ)");
+
+      const verifyNonUri = await xacMinhTrichDan({
+        citation: "Điều 10 Nghị định 123/2020/NĐ-CP",
+        asOfDate: "2026-07-01",
+        apiKey: runtimeSecret,
+        baseUrl: srv.baseUrl,
+      });
+      assert.equal(verifyNonUri.ok, true);
+      assert.equal(verifyNonUri.canonicalUri, "vn/nd/2020/123-nd-cp/art-10");
+      assert.equal(verifyNonUri.statusVi, "Hợp lệ (Có căn cứ)");
+
+      const verifyMissingUri = await xacMinhTrichDan({
+        citation: "vn/nd/2020/missing-doc/art-1",
+        asOfDate: "2026-07-01",
+        apiKey: runtimeSecret,
+        baseUrl: srv.baseUrl,
+      });
+      assert.equal(verifyMissingUri.ok, true);
+      assert.equal(verifyMissingUri.statusVi, "Không tìm thấy căn cứ");
+      assert.equal(verifyMissingUri.citationExists, false);
 
       const batchOut = await runBatchRows(
         [
@@ -436,19 +653,22 @@ describe("dos-law-excel-core.mjs loopback HTTP execution", () => {
           { input: "Điều 10 Nghị định 123/2020/NĐ-CP", mode: "xac_minh", asOfDate: "2026-07-01" },
           { input: "hóa đơn điện tử", mode: "tra_cuu", domains: "tax" },
           { input: "123/2020/NĐ-CP", mode: "hieu_luc", asOfDate: "2026-02-30" },
+          { input: "vn/nd/2020/formula-uri-test", mode: "hieu_luc", asOfDate: "2026-07-01" },
           { input: "   ", mode: "hieu_luc" },
         ],
         { apiKey: runtimeSecret, baseUrl: srv.baseUrl }
       );
-      assert.equal(batchOut.length, 5);
+      assert.equal(batchOut.length, 6);
       assert.equal(batchOut[0].ok, true);
       assert.equal(batchOut[0].canonicalUri, "vn/nd/2020/123-nd-cp/art-10");
       assert.equal(batchOut[0].statusVi, "Sửa đổi một phần");
+      assert.ok(batchOut[0].notes.includes("=IMPORTXML"));
       assert.equal(batchOut[1].statusVi, "Hợp lệ (Có căn cứ)");
       assert.equal(batchOut[2].canonicalUri, "vn/nd/2020/123-nd-cp/art-10/cl-2");
       assert.equal(batchOut[3].ok, false);
       assert.equal(batchOut[3].statusVi, "Lỗi ngày tra cứu");
-      assert.equal(batchOut[4].skipped, true);
+      assert.equal(batchOut[4].officialUrl, "'+https://vanban.chinhphu.vn/");
+      assert.equal(batchOut[5].skipped, true);
 
       assert.ok(requests.every((r) => r.auth === `Bearer ${runtimeSecret}`));
     } finally {
@@ -456,7 +676,7 @@ describe("dos-law-excel-core.mjs loopback HTTP execution", () => {
     }
   });
 
-  it("maps HTTP 401, 402, 429 to clear Vietnamese messages and never leaks apiKey", async () => {
+  it("maps HTTP 401, 402, 429 and network errors to clear Vietnamese messages without leaking apiKey", async () => {
     const secretKey = "dos_sk_test_SecretLeakCheck";
     let nextStatus = 401;
 
@@ -498,6 +718,21 @@ describe("dos-law-excel-core.mjs loopback HTTP execution", () => {
         assert.ok(res.message.includes(expectedSnippet), `Missing snippet for ${status}: ${res.message}`);
         assert.equal(res.message.includes(secretKey), false, "Caller secret leaked in error");
       }
+
+      const netErrRes = await callDosLawApi({
+        baseUrl: srv.baseUrl,
+        apiKey: secretKey,
+        method: "POST",
+        path: "/search",
+        body: { query: "test", limit: 1 },
+        fetchImpl: async () => {
+          throw new Error(`network failure with ${secretKey}`);
+        },
+      });
+      assert.equal(netErrRes.ok, false);
+      assert.equal(netErrRes.status, 0);
+      assert.ok(netErrRes.message.includes("Lỗi kết nối tới api.dos.ai"));
+      assert.equal(netErrRes.message.includes(secretKey), false);
     } finally {
       await srv.close();
     }
@@ -505,7 +740,7 @@ describe("dos-law-excel-core.mjs loopback HTTP execution", () => {
 });
 
 describe("Excel Office Scripts bilingual READMEs", () => {
-  it("provides EN/VI switchers, Power Automate secure key instructions, and zero secrets/retired hosts", () => {
+  it("provides EN/VI switchers, accurate Power Automate HTTP + Secure Inputs flow, and zero secrets/retired hosts", () => {
     const en = readFileSync(join(EXCEL_DIR, "README.md"), "utf8");
     const vi = readFileSync(join(EXCEL_DIR, "README.vi.md"), "utf8");
 
@@ -520,6 +755,7 @@ describe("Excel Office Scripts bilingual READMEs", () => {
       assert.ok(content.includes("https://luat.app/api-mcp"), `${label} missing https://luat.app/api-mcp`);
       assert.ok(content.includes("Power Automate"), `${label} missing Power Automate guide`);
       assert.ok(content.includes("Secure Inputs"), `${label} missing Secure Inputs guidance`);
+      assert.ok(content.includes("write_pre_fetched"), `${label} missing write_pre_fetched Power Automate mode`);
       assert.equal(/\blaw\.dos\.ai\b/i.test(content), false, `${label} referenced retired host`);
       assert.equal(/dos_sk_[A-Za-z0-9]{16,}/.test(content), false, `${label} leaked key`);
     }
@@ -630,7 +866,6 @@ describe("DOS/Luat 6 Vietnamese Legal Agent Skills & index tables", () => {
         assert.ok(md.includes(`./${skill}/SKILL.md`), `${label} missing link to ${skill}/SKILL.md`);
       }
 
-      // Extract skill table rows and confirm every backticked tool exists in mcp/tools.json
       const tableRows = md
         .split(/\r?\n/)
         .filter((line) => line.startsWith("| **`vn-"));

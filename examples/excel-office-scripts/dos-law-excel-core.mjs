@@ -2,7 +2,8 @@
  * Zero-dependency Node-testable core logic for DOS Legal Excel Office Scripts.
  * Mirrors payload building, Canonical URI validation, citation parsing,
  * Vietnamese effectiveness/verdict label mapping, formula-injection escaping,
- * and REST v1 execution against https://api.dos.ai/v1/law (or loopback test URLs).
+ * pre-fetched Power Automate payload formatting, and REST v1 execution against
+ * https://api.dos.ai/v1/law (or loopback test URLs).
  *
  * @license Apache-2.0
  */
@@ -119,7 +120,7 @@ export function validateApiKey(apiKey) {
     return {
       ok: false,
       message:
-        "Thiếu API key: Vui lòng truyền tham số apiKey (hoặc cấu hình Secure Input trong Power Automate). Lấy khóa tại https://app.dos.ai.",
+        "Thiếu API key: Vui lòng truyền tham số apiKey khi chạy trong Excel (hoặc dùng bước HTTP của Power Automate). Lấy khóa tại https://app.dos.ai.",
     };
   }
   if (
@@ -374,7 +375,7 @@ export function formatHttpErrorVi(status, parsedBody, headers = {}, extraSecrets
   if (status === 401) {
     return (
       "Lỗi 401 (UNAUTHORIZED): API key không hợp lệ hoặc đã hết hạn. " +
-      "Kiểm tra lại tham số apiKey hoặc Power Automate Secure Input." +
+      "Kiểm tra lại tham số apiKey hoặc Secure Input trong Power Automate." +
       reqSuffix
     );
   }
@@ -522,6 +523,199 @@ export async function callDosLawApi({
 }
 
 /**
+ * Formats a /search EvidencePack payload into Vietnamese spreadsheet cells.
+ */
+export function formatSearchEvidencePack(pack) {
+  const safePack = pack || {};
+  const evidence = Array.isArray(safePack.evidence) ? safePack.evidence : [];
+  const warnings = Array.isArray(safePack.warnings) ? [...safePack.warnings] : [];
+
+  if (safePack.confidence === "insufficient_evidence" || evidence.length === 0) {
+    const emptyMsg =
+      "Không đủ căn cứ pháp lý xác thực cho truy vấn này." +
+      (warnings.length > 0 ? ` Lưu ý: ${warnings.join(" | ")}` : "");
+    return {
+      ok: true,
+      canonicalUri: "",
+      docNumber: "",
+      statusVi: "Không đủ căn cứ",
+      validRange: null,
+      validRangeText: "",
+      officialUrl: "",
+      notes: emptyMsg,
+      summary: emptyMsg,
+      evidence: [],
+      warnings,
+    };
+  }
+
+  const top = evidence[0] || {};
+  if (evidence.some((item) => item && item.quality_tier === "silver")) {
+    warnings.push("Có nguồn mức silver: khuyến nghị đối chiếu văn bản gốc.");
+  }
+
+  const lines = evidence.map((item, idx) => {
+    const statusLabel = mapEffectivenessStatusVi(item.effectiveness_at_date);
+    const rangeLabel = formatValidRange(item.valid_range);
+    const heading = item.breadcrumb || item.title || "";
+    const snippet = String(item.excerpt || "").trim().replace(/\s+/g, " ").slice(0, 220);
+    return (
+      `[${idx + 1}] ${item.doc_number || "N/A"}` +
+      (heading ? ` — ${heading}` : "") +
+      ` | ${statusLabel} (${rangeLabel})` +
+      ` | URI: ${item.node_uri || ""}` +
+      ` | Nguồn: ${item.official_url || ""}` +
+      (snippet ? `\n    Trích: ${snippet}` : "")
+    );
+  });
+  if (warnings.length > 0) {
+    lines.push(`Lưu ý: ${warnings.join(" | ")}`);
+  }
+
+  const statusVi = mapEffectivenessStatusVi(top.effectiveness_at_date);
+  const validRangeText = formatValidRange(top.valid_range);
+  const notesParts = [];
+  if (top.doc_number) notesParts.push(top.doc_number);
+  if (evidence.length > 1) notesParts.push(`Tổng ${evidence.length} căn cứ`);
+  if (warnings.length > 0) notesParts.push(`Lưu ý: ${warnings.join(" | ")}`);
+
+  return {
+    ok: true,
+    canonicalUri: top.node_uri || "",
+    docNumber: top.doc_number || "",
+    statusVi,
+    validRange: top.valid_range || null,
+    validRangeText,
+    officialUrl: top.official_url || "",
+    notes: notesParts.join(" | "),
+    summary: lines.join("\n"),
+    evidence,
+    warnings,
+  };
+}
+
+/**
+ * Formats a /effectiveness payload into Vietnamese spreadsheet cells.
+ */
+export function formatEffectivenessResponse(eff, meta = {}) {
+  const safeEff = eff || {};
+  const finalUri = safeEff.uri || meta.fallbackUri || "";
+  let docNumber = meta.docNumber || "";
+  const officialUrl = meta.officialUrl || "";
+  const extraNotes = [...(meta.extraNotes || [])];
+  if (docNumber && !extraNotes.includes(docNumber)) {
+    extraNotes.unshift(docNumber);
+  }
+  if (meta.hasSilver) {
+    extraNotes.push("Có nguồn mức silver: khuyến nghị đối chiếu văn bản gốc.");
+  }
+
+  const statusVi = mapEffectivenessStatusVi(safeEff.effectiveness_status);
+  const validRangeText = formatValidRange(safeEff.valid_range);
+  const edges = Array.isArray(safeEff.modifying_edges) ? safeEff.modifying_edges : [];
+  const warnings = Array.isArray(safeEff.warnings) ? safeEff.warnings : [];
+
+  if (edges.length > 0) {
+    const edgeText = edges
+      .slice(0, 3)
+      .map(
+        (e) =>
+          `${e.relation_type || "modified_by"}: ${e.source_node_uri || ""}` +
+          (e.effective_from ? ` (${e.effective_from})` : "")
+      )
+      .join("; ");
+    extraNotes.push(`Tác động: ${edgeText}`);
+  }
+  if (warnings.length > 0) {
+    extraNotes.push(`Lưu ý: ${warnings.join(" | ")}`);
+  }
+
+  const summaryParts = [
+    `${statusVi} (mốc ${safeEff.as_of_date || meta.asOfDate || ""})${docNumber ? ` — ${docNumber}` : ""}`,
+    `Khoảng hiệu lực: ${validRangeText}`,
+    `URI: ${finalUri}`,
+  ];
+  if (officialUrl) summaryParts.push(`Nguồn: ${officialUrl}`);
+  if (extraNotes.length > 0) summaryParts.push(extraNotes.join(" | "));
+
+  return {
+    ok: true,
+    canonicalUri: finalUri,
+    docNumber,
+    asOfDate: safeEff.as_of_date || meta.asOfDate || "",
+    effectivenessStatus: safeEff.effectiveness_status || "",
+    statusVi,
+    validRange: safeEff.valid_range || null,
+    validRangeText,
+    officialUrl,
+    modifyingEdges: edges,
+    warnings,
+    notes: extraNotes.join(" | "),
+    summary: summaryParts.join(" | "),
+  };
+}
+
+/**
+ * Formats a /citations/verify payload into Vietnamese spreadsheet cells.
+ */
+export function formatVerifyCitationResponse(res, fallbackUri = "", fallbackDocNumber = "") {
+  const safeRes = res || {};
+  const verdictVi = mapVerdictVi(safeRes.verdict);
+  const evidence = Array.isArray(safeRes.evidence_pack?.evidence)
+    ? safeRes.evidence_pack.evidence
+    : [];
+  const top = evidence[0] || {};
+  const warnings = Array.isArray(safeRes.evidence_pack?.warnings)
+    ? [...safeRes.evidence_pack.warnings]
+    : [];
+  if (top.quality_tier === "silver") {
+    warnings.push("Nguồn mức silver: khuyến nghị đối chiếu văn bản gốc.");
+  }
+
+  const effText =
+    safeRes.effective_on_date === true
+      ? "Còn hiệu lực"
+      : safeRes.effective_on_date === false
+      ? "Không còn hiệu lực"
+      : "Chưa xác định hiệu lực";
+
+  const canonicalUri = top.node_uri || fallbackUri || "";
+  const validRangeText = formatValidRange(top.valid_range);
+  const officialUrl = top.official_url || "";
+  const notesParts = [
+    `Tồn tại: ${safeRes.citation_exists ? "Có" : "Không"}`,
+    `Hiệu lực: ${effText}`,
+  ];
+  if (top.doc_number) notesParts.unshift(top.doc_number);
+  if (warnings.length > 0) notesParts.push(`Lưu ý: ${warnings.join(" | ")}`);
+
+  const summaryParts = [
+    verdictVi,
+    `Tồn tại: ${safeRes.citation_exists ? "Có" : "Không"}`,
+    `Hiệu lực: ${effText}`,
+  ];
+  if (canonicalUri) summaryParts.push(`URI: ${canonicalUri}`);
+  if (officialUrl) summaryParts.push(`Nguồn: ${officialUrl}`);
+  if (warnings.length > 0) summaryParts.push(`Lưu ý: ${warnings.join(" | ")}`);
+
+  return {
+    ok: true,
+    verdict: safeRes.verdict || "",
+    citationExists: Boolean(safeRes.citation_exists),
+    effectiveOnDate: safeRes.effective_on_date ?? null,
+    canonicalUri,
+    docNumber: top.doc_number || fallbackDocNumber || "",
+    statusVi: verdictVi,
+    validRange: top.valid_range || null,
+    validRangeText,
+    officialUrl,
+    warnings,
+    notes: notesParts.join(" | "),
+    summary: summaryParts.join(" | "),
+  };
+}
+
+/**
  * Searches Vietnamese legal provisions via POST /v1/law/search.
  */
 export async function traCuuLuat({
@@ -571,71 +765,7 @@ export async function traCuuLuat({
     };
   }
 
-  const pack = res.data || {};
-  const evidence = Array.isArray(pack.evidence) ? pack.evidence : [];
-  const warnings = Array.isArray(pack.warnings) ? [...pack.warnings] : [];
-
-  if (pack.confidence === "insufficient_evidence" || evidence.length === 0) {
-    const emptyMsg =
-      "Không đủ căn cứ pháp lý xác thực cho truy vấn này." +
-      (warnings.length > 0 ? ` Lưu ý: ${warnings.join(" | ")}` : "");
-    return {
-      ok: true,
-      canonicalUri: "",
-      statusVi: "Không đủ căn cứ",
-      validRangeText: "",
-      officialUrl: "",
-      notes: emptyMsg,
-      summary: emptyMsg,
-      evidence: [],
-      warnings,
-    };
-  }
-
-  const top = evidence[0] || {};
-  const hasSilver = evidence.some((item) => item && item.quality_tier === "silver");
-  if (hasSilver) {
-    warnings.push("Có nguồn mức silver: khuyến nghị đối chiếu văn bản gốc.");
-  }
-
-  const lines = evidence.map((item, idx) => {
-    const statusLabel = mapEffectivenessStatusVi(item.effectiveness_at_date);
-    const rangeLabel = formatValidRange(item.valid_range);
-    const heading = item.breadcrumb || item.title || "";
-    const snippet = String(item.excerpt || "").trim().replace(/\s+/g, " ").slice(0, 220);
-    return (
-      `[${idx + 1}] ${item.doc_number || "N/A"}` +
-      (heading ? ` — ${heading}` : "") +
-      ` | ${statusLabel} (${rangeLabel})` +
-      ` | URI: ${item.node_uri || ""}` +
-      ` | Nguồn: ${item.official_url || ""}` +
-      (snippet ? `\n    Trích: ${snippet}` : "")
-    );
-  });
-  if (warnings.length > 0) {
-    lines.push(`Lưu ý: ${warnings.join(" | ")}`);
-  }
-
-  const statusVi = mapEffectivenessStatusVi(top.effectiveness_at_date);
-  const validRangeText = formatValidRange(top.valid_range);
-  const notesParts = [];
-  if (top.doc_number) notesParts.push(top.doc_number);
-  if (evidence.length > 1) notesParts.push(`Tổng ${evidence.length} căn cứ`);
-  if (warnings.length > 0) notesParts.push(`Lưu ý: ${warnings.join(" | ")}`);
-
-  return {
-    ok: true,
-    canonicalUri: top.node_uri || "",
-    docNumber: top.doc_number || "",
-    statusVi,
-    validRange: top.valid_range || null,
-    validRangeText,
-    officialUrl: top.official_url || "",
-    notes: notesParts.join(" | "),
-    summary: lines.join("\n"),
-    evidence,
-    warnings,
-  };
+  return formatSearchEvidencePack(res.data);
 }
 
 /**
@@ -681,7 +811,7 @@ export async function kiemTraHieuLuc({
   let resolvedUri = target;
   let docNumber = "";
   let officialUrl = "";
-  const extraNotes = [];
+  let hasSilver = false;
 
   if (!isCanonicalUri(target)) {
     const parsed = parseCitationString(target);
@@ -728,14 +858,26 @@ export async function kiemTraHieuLuc({
     const vEvidence = Array.isArray(vData.evidence_pack?.evidence)
       ? vData.evidence_pack.evidence
       : [];
-    if (vEvidence.length === 0 || !vEvidence[0]?.node_uri) {
-      const notFoundMsg = `Không tìm thấy Canonical URI xác thực cho "${target}" tại ngày ${dateStr}.`;
+    const allowedVerdicts = new Set(["supported", "partially_supported", "expired"]);
+    const verdictBlocked =
+      vData.citation_exists === false ||
+      (vData.verdict && !allowedVerdicts.has(vData.verdict));
+
+    if (verdictBlocked || vEvidence.length === 0 || !vEvidence[0]?.node_uri) {
+      const verdictStatus =
+        vData.verdict === "contradicted"
+          ? mapVerdictVi("contradicted")
+          : "Không tìm thấy căn cứ";
+      const notFoundMsg =
+        vData.verdict === "contradicted"
+          ? `Trích dẫn "${target}" mâu thuẫn với văn bản gốc tại ngày ${dateStr}.`
+          : `Không tìm thấy Canonical URI xác thực cho "${target}" tại ngày ${dateStr}.`;
       return {
         ok: true,
         canonicalUri: "",
-        statusVi: "Không tìm thấy căn cứ",
+        statusVi: verdictStatus,
         validRangeText: "",
-        officialUrl: "",
+        officialUrl: vEvidence[0]?.official_url || "",
         notes: notFoundMsg,
         summary: notFoundMsg,
       };
@@ -743,9 +885,7 @@ export async function kiemTraHieuLuc({
     resolvedUri = vEvidence[0].node_uri;
     docNumber = vEvidence[0].doc_number || "";
     officialUrl = vEvidence[0].official_url || "";
-    if (docNumber) {
-      extraNotes.push(docNumber);
-    }
+    hasSilver = vEvidence[0].quality_tier === "silver";
   }
 
   const effRes = await callDosLawApi({
@@ -792,54 +932,20 @@ export async function kiemTraHieuLuc({
       }
       if (!docNumber && topArt?.doc_number) {
         docNumber = topArt.doc_number;
-        extraNotes.push(docNumber);
+      }
+      if (topArt?.quality_tier === "silver") {
+        hasSilver = true;
       }
     }
   }
 
-  const statusVi = mapEffectivenessStatusVi(eff.effectiveness_status);
-  const validRangeText = formatValidRange(eff.valid_range);
-  const edges = Array.isArray(eff.modifying_edges) ? eff.modifying_edges : [];
-  const warnings = Array.isArray(eff.warnings) ? eff.warnings : [];
-
-  if (edges.length > 0) {
-    const edgeText = edges
-      .slice(0, 3)
-      .map(
-        (e) =>
-          `${e.relation_type || "modified_by"}: ${e.source_node_uri || ""}` +
-          (e.effective_from ? ` (${e.effective_from})` : "")
-      )
-      .join("; ");
-    extraNotes.push(`Tác động: ${edgeText}`);
-  }
-  if (warnings.length > 0) {
-    extraNotes.push(`Lưu ý: ${warnings.join(" | ")}`);
-  }
-
-  const summaryParts = [
-    `${statusVi} (mốc ${eff.as_of_date || dateStr})${docNumber ? ` — ${docNumber}` : ""}`,
-    `Khoảng hiệu lực: ${validRangeText}`,
-    `URI: ${finalUri}`,
-  ];
-  if (officialUrl) summaryParts.push(`Nguồn: ${officialUrl}`);
-  if (extraNotes.length > 0) summaryParts.push(extraNotes.join(" | "));
-
-  return {
-    ok: true,
-    canonicalUri: finalUri,
+  return formatEffectivenessResponse(eff, {
+    fallbackUri: resolvedUri,
     docNumber,
-    asOfDate: eff.as_of_date || dateStr,
-    effectivenessStatus: eff.effectiveness_status || "",
-    statusVi,
-    validRange: eff.valid_range || null,
-    validRangeText,
     officialUrl,
-    modifyingEdges: edges,
-    warnings,
-    notes: extraNotes.join(" | "),
-    summary: summaryParts.join(" | "),
-  };
+    hasSilver,
+    asOfDate: dateStr,
+  });
 }
 
 /**
@@ -854,7 +960,7 @@ export async function xacMinhTrichDan({
 }) {
   const cleanCitation = String(citation ?? "").trim();
   if (!cleanCitation) {
-    const msg = "Thiếu trích dẫn pháp lý cần xác minh.";
+    const msg = "Thiếu trích dẫn cần xác minh.";
     return {
       ok: false,
       canonicalUri: "",
@@ -897,6 +1003,22 @@ export async function xacMinhTrichDan({
       fetchImpl,
     });
     if (!artRes.ok) {
+      if (artRes.status === 404) {
+        const notFoundMsg = `Không tìm thấy căn cứ cho Canonical URI: ${cleanCitation}`;
+        return {
+          ok: true,
+          verdict: "not_found",
+          citationExists: false,
+          effectiveOnDate: null,
+          canonicalUri: cleanCitation,
+          docNumber: "",
+          statusVi: "Không tìm thấy căn cứ",
+          validRangeText: "",
+          officialUrl: "",
+          notes: notFoundMsg,
+          summary: notFoundMsg,
+        };
+      }
       return {
         ok: false,
         status: artRes.status,
@@ -915,7 +1037,11 @@ export async function xacMinhTrichDan({
       const notFoundMsg = `Không tìm thấy căn cứ cho Canonical URI: ${cleanCitation}`;
       return {
         ok: true,
+        verdict: "not_found",
+        citationExists: false,
+        effectiveOnDate: null,
         canonicalUri: cleanCitation,
+        docNumber: "",
         statusVi: "Không tìm thấy căn cứ",
         validRangeText: "",
         officialUrl: "",
@@ -971,64 +1097,16 @@ export async function xacMinhTrichDan({
     };
   }
 
-  const res = verifyRes.data || {};
-  const verdictVi = mapVerdictVi(res.verdict);
-  const evidence = Array.isArray(res.evidence_pack?.evidence)
-    ? res.evidence_pack.evidence
-    : [];
-  const top = evidence[0] || {};
-  const warnings = Array.isArray(res.evidence_pack?.warnings)
-    ? [...res.evidence_pack.warnings]
-    : [];
-  if (top.quality_tier === "silver") {
-    warnings.push("Nguồn mức silver: khuyến nghị đối chiếu văn bản gốc.");
-  }
-
-  const effText =
-    res.effective_on_date === true
-      ? "Còn hiệu lực"
-      : res.effective_on_date === false
-      ? "Không còn hiệu lực"
-      : "Chưa xác định hiệu lực";
-
-  const canonicalUri = top.node_uri || (isCanonicalUri(cleanCitation) ? cleanCitation : "");
-  const validRangeText = formatValidRange(top.valid_range);
-  const officialUrl = top.official_url || "";
-  const notesParts = [
-    `Tồn tại: ${res.citation_exists ? "Có" : "Không"}`,
-    `Hiệu lực: ${effText}`,
-  ];
-  if (top.doc_number) notesParts.unshift(top.doc_number);
-  if (warnings.length > 0) notesParts.push(`Lưu ý: ${warnings.join(" | ")}`);
-
-  const summaryParts = [
-    verdictVi,
-    `Tồn tại: ${res.citation_exists ? "Có" : "Không"}`,
-    `Hiệu lực: ${effText}`,
-  ];
-  if (canonicalUri) summaryParts.push(`URI: ${canonicalUri}`);
-  if (officialUrl) summaryParts.push(`Nguồn: ${officialUrl}`);
-  if (warnings.length > 0) summaryParts.push(`Lưu ý: ${warnings.join(" | ")}`);
-
-  return {
-    ok: true,
-    verdict: res.verdict || "",
-    citationExists: Boolean(res.citation_exists),
-    effectiveOnDate: res.effective_on_date ?? null,
-    canonicalUri,
-    docNumber: top.doc_number || citedDocNumber,
-    statusVi: verdictVi,
-    validRange: top.valid_range || null,
-    validRangeText,
-    officialUrl,
-    warnings,
-    notes: notesParts.join(" | "),
-    summary: summaryParts.join(" | "),
-  };
+  return formatVerifyCitationResponse(
+    verifyRes.data,
+    isCanonicalUri(cleanCitation) ? cleanCitation : "",
+    citedDocNumber
+  );
 }
 
 /**
  * Normalizes batch mode keywords from Vietnamese or English table cells.
+ * Avoids loose substring matching (e.g. "kiem tra" stays default effectiveness check).
  */
 export function normalizeBatchMode(rawMode) {
   const normalized = String(rawMode ?? "")
@@ -1036,18 +1114,80 @@ export function normalizeBatchMode(rawMode) {
     .toLowerCase()
     .normalize("NFD")
     .replace(/[\u0300-\u036f]/g, "")
-    .replace(/đ/g, "d");
+    .replace(/đ/g, "d")
+    .replace(/[\s-]+/g, "_");
 
-  if (!normalized || normalized.includes("hieu") || normalized.includes("effect")) {
+  if (
+    !normalized ||
+    normalized === "hieu_luc" ||
+    normalized === "kiem_tra_hieu_luc" ||
+    normalized === "effectiveness" ||
+    normalized === "effect"
+  ) {
     return "kiem_tra_hieu_luc";
   }
-  if (normalized.includes("xac") || normalized.includes("verify")) {
+  if (
+    normalized === "xac_minh" ||
+    normalized === "xac_minh_trich_dan" ||
+    normalized === "verify" ||
+    normalized === "verify_citation"
+  ) {
     return "xac_minh_trich_dan";
   }
-  if (normalized.includes("tra") || normalized.includes("search")) {
+  if (
+    normalized === "tra_cuu" ||
+    normalized === "tra_cuu_luat" ||
+    normalized === "search"
+  ) {
     return "tra_cuu";
   }
   return "kiem_tra_hieu_luc";
+}
+
+/**
+ * Formats pre-fetched REST v1 payloads passed from Power Automate HTTP actions
+ * (where Power Automate holds the API key via Secure Inputs and the script performs zero fetch() calls).
+ */
+export function formatPreFetchedBatchRows(preFetchedItems) {
+  const list = Array.isArray(preFetchedItems) ? preFetchedItems : [];
+  return list.map((item) => {
+    if (!item || typeof item !== "object") {
+      return {
+        ok: false,
+        canonicalUri: "",
+        statusVi: "Lỗi dữ liệu",
+        validRangeText: "",
+        officialUrl: "",
+        notes: "Dữ liệu Power Automate không hợp lệ.",
+      };
+    }
+    let formatted;
+    if ("effectiveness_status" in item) {
+      formatted = formatEffectivenessResponse(item);
+    } else if ("verdict" in item) {
+      formatted = formatVerifyCitationResponse(item);
+    } else if ("evidence" in item) {
+      formatted = formatSearchEvidencePack(item);
+    } else {
+      formatted = {
+        ok: Boolean(item.ok ?? true),
+        canonicalUri: String(item.canonicalUri ?? item.node_uri ?? item.uri ?? ""),
+        statusVi: String(item.statusVi ?? item.status ?? ""),
+        validRangeText: String(item.validRangeText ?? formatValidRange(item.valid_range)),
+        officialUrl: String(item.officialUrl ?? item.official_url ?? ""),
+        notes: sanitizeSecrets(String(item.notes ?? item.message ?? "")),
+      };
+    }
+
+    return {
+      ok: Boolean(formatted.ok),
+      canonicalUri: escapeSpreadsheetFormula(formatted.canonicalUri || ""),
+      statusVi: escapeSpreadsheetFormula(formatted.statusVi || ""),
+      validRangeText: escapeSpreadsheetFormula(formatted.validRangeText || ""),
+      officialUrl: escapeSpreadsheetFormula(formatted.officialUrl || ""),
+      notes: escapeSpreadsheetFormula(sanitizeSecrets(formatted.notes || "")),
+    };
+  });
 }
 
 /**
