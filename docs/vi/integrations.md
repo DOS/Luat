@@ -2,7 +2,7 @@
 
 > **Ngôn ngữ / Language:** Tiếng Việt | [English](../integrations/README.md)
 
-Kết nối trực tiếp **[Luat.app API & MCP](https://luat.app/api-mcp)** qua gateway thống nhất **`api.dos.ai`** (**1 tên miền gốc `api.dos.ai` + 1 API key `dos_sk_...`** trên toàn hệ sinh thái DOS, thay thế tên miền cũ `law.dos.ai`) vào các AI framework phổ biến (**Vercel AI SDK**, **LangChain / LangGraph**, **OpenAI Agents SDK**, **CrewAI**, **LlamaIndex**) hoặc các vòng lặp agent không phụ thuộc ngoài để tra cứu pháp luật Việt Nam có kiểm chứng hiệu lực theo thời điểm (*point-in-time*) và chống bịa đặt trích dẫn.
+Kết nối trực tiếp **[Luat.app API & MCP](https://luat.app/api-mcp)** qua gateway thống nhất **`api.dos.ai`** (**1 tên miền gốc `api.dos.ai` + 1 API key `dos_sk_...`** trên toàn hệ sinh thái DOS, thay thế tên miền cũ `law.dos.ai`) vào các AI framework phổ biến (**Vercel AI SDK**, **LangChain / LangGraph**, **OpenAI Agents SDK**, **CrewAI**, **LlamaIndex**, **Google ADK**, **PydanticAI**, **Claude Agent SDK**) hoặc các vòng lặp agent không phụ thuộc ngoài để tra cứu pháp luật Việt Nam có kiểm chứng hiệu lực theo thời điểm (*point-in-time*) và chống bịa đặt trích dẫn.
 
 ---
 
@@ -216,7 +216,56 @@ Xem hướng dẫn đầy đủ tại [`integrations-llamaindex.md`](./integrati
 
 ---
 
-## 8. Vòng lặp Agent thuần không phụ thuộc ngoài (`fetch` / `urllib`)
+## 8. Google ADK (Python — `dos-law`)
+
+Template [`examples/python/integration_google_adk.py`](../../examples/python/integration_google_adk.py) chuyển đổi `dos_law.get_law_tool_definitions` và `dos_law.execute_law_tool` thành `GoogleAdkLawTool` / `GoogleAdkLawToolset` (tự nâng cấp lên `google.adk.tools.FunctionTool` khi cài `google-adk`), triển khai pipeline 2 agent (`knowledge_researcher` -> `citation_verifier`) kèm `verify_citations_guard`:
+
+```bash
+# Chạy chế độ --offline (không cần cài google-adk hay API key)
+PYTHONPATH=sdks/python/src python3 examples/python/integration_google_adk.py --offline
+
+# Chạy trực tiếp với https://api.dos.ai/v1/law
+DOS_API_KEY="dos_sk_..." PYTHONPATH=sdks/python/src python3 examples/python/integration_google_adk.py
+```
+
+Xem hướng dẫn đầy đủ tại [`integrations-google-adk.md`](./integrations-google-adk.md) ([English](../integrations/google-adk.md)).
+
+---
+
+## 9. PydanticAI (Python — `dos-law` `AsyncDosLawClient`)
+
+Template [`examples/python/integration_pydantic_ai.py`](../../examples/python/integration_pydantic_ai.py) kết nối `AsyncDosLawClient` và `async_execute_law_tool` thành `PydanticAiLawTool` / `PydanticAiLawToolset` với `RunContext[DosLawDeps]`, đầu ra cấu trúc `StructuredLegalAnswer` và hậu kiểm fail-closed `async_verify_citations_guard` (tự nâng cấp lên `pydantic_ai.Tool` khi cài `pydantic-ai`):
+
+```bash
+# Chạy chế độ --offline (không cần cài pydantic-ai hay API key)
+PYTHONPATH=sdks/python/src python3 examples/python/integration_pydantic_ai.py --offline
+
+# Chạy trực tiếp với https://api.dos.ai/v1/law
+DOS_API_KEY="dos_sk_..." PYTHONPATH=sdks/python/src python3 examples/python/integration_pydantic_ai.py
+```
+
+Xem hướng dẫn đầy đủ tại [`integrations-pydantic-ai.md`](./integrations-pydantic-ai.md) ([English](../integrations/pydantic-ai.md)).
+
+---
+
+## 10. Claude Agent SDK (TypeScript — `@dos.ai/law`)
+
+Template [`examples/typescript/integration-claude-agent.ts`](../../examples/typescript/integration-claude-agent.ts) cung cấp cấu hình Streamable HTTP MCP (`createClaudeSdkQueryOptions` / `createClaudeAgentMcpConfig`) cùng `toAnthropicTools`, `createLawToolExecutor` và cặp hook `PreToolUse` (`createModePreToolUseHook`) / `PostToolUse` (`createVerifyCitationPostHook`, `assertTurnHasVerifiedCitations`) tách biệt nghiêm ngặt chế độ `knowledge` và `execution`:
+
+```bash
+# Build @dos.ai/law cục bộ một lần và chạy chế độ --offline (không cần API key hay gói ngoài)
+pnpm --dir sdks/typescript install --frozen-lockfile && pnpm --dir sdks/typescript run build
+node --experimental-strip-types examples/typescript/integration-claude-agent.ts --offline
+
+# Chạy trực tiếp với https://api.dos.ai/v1/law
+DOS_API_KEY="dos_sk_..." node --experimental-strip-types examples/typescript/integration-claude-agent.ts
+```
+
+Xem hướng dẫn đầy đủ tại [`integrations-claude-agent-sdk.md`](./integrations-claude-agent-sdk.md) ([English](../integrations/claude-agent-sdk.md)).
+
+---
+
+## 11. Vòng lặp Agent thuần không phụ thuộc ngoài (`fetch` / `urllib`)
 
 Nếu bạn muốn gọi trực tiếp OpenAI, Anthropic Claude hoặc Google Gemini mà không cài bất kỳ AI framework nào, hãy xem 6 mẫu chạy sẵn trong [`../../examples/README.md`](../../examples/README.md):
 
@@ -239,6 +288,10 @@ Nếu bạn muốn gọi trực tiếp OpenAI, Anthropic Claude hoặc Google Ge
 - [Đặc tả EvidencePack, Lỗi chuẩn & Webhook (Tiếng Việt)](./evidence-pack.md)
 - [Hướng dẫn tích hợp CrewAI (Tiếng Việt)](./integrations-crewai.md) · [English](../integrations/crewai.md)
 - [Hướng dẫn tích hợp LlamaIndex (Tiếng Việt)](./integrations-llamaindex.md) · [English](../integrations/llamaindex.md)
+- [Hướng dẫn tích hợp Google ADK (Tiếng Việt)](./integrations-google-adk.md) · [English](../integrations/google-adk.md)
+- [Hướng dẫn tích hợp PydanticAI (Tiếng Việt)](./integrations-pydantic-ai.md) · [English](../integrations/pydantic-ai.md)
+- [Hướng dẫn tích hợp Claude Agent SDK (Tiếng Việt)](./integrations-claude-agent-sdk.md) · [English](../integrations/claude-agent-sdk.md)
+- [Pre-commit Hook kiểm toán trích dẫn (Tiếng Việt)](./pre-commit.md) · [English](../pre-commit.md)
 - [Mẫu prompt chống bịa đặt trích dẫn](../integrations/citation-prompt-patterns.md)
 - [Tất cả ví dụ chạy được (`examples/README.md`)](../../examples/README.md)
 - [Bộ kết nối CLI/IDE & ChatGPT (`connectors/README.vi.md`)](../../connectors/README.vi.md)

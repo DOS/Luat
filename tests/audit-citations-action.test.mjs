@@ -292,7 +292,7 @@ describe("actions/audit-citations helpers & security guards", () => {
       exists: (p) => p === consumerPlantedCli,
       execPath: "/usr/local/bin/node",
       platform: "linux",
-      packageSpec: "@dos.ai/law@0.6.0",
+      packageSpec: "@dos.ai/law@0.7.0",
     });
     assert.equal(untrustedIgnored.source, "npx");
     assert.notEqual(untrustedIgnored.cliPath, consumerPlantedCli);
@@ -313,7 +313,7 @@ describe("actions/audit-citations helpers & security guards", () => {
       exists: (p) => p === winNpxCli,
       execPath: "C:\\Program Files\\nodejs\\node.exe",
       platform: "win32",
-      packageSpec: "@dos.ai/law@0.6.0",
+      packageSpec: "@dos.ai/law@0.7.0",
     });
     assert.equal(winInv.source, "npx");
     assert.equal(winInv.command, "C:\\Program Files\\nodejs\\node.exe");
@@ -321,7 +321,7 @@ describe("actions/audit-citations helpers & security guards", () => {
       winNpxCli,
       "--yes",
       "--package",
-      "@dos.ai/law@0.6.0",
+      "@dos.ai/law@0.7.0",
       "dos-law-check",
     ]);
 
@@ -331,7 +331,7 @@ describe("actions/audit-citations helpers & security guards", () => {
       exists: () => false,
     });
     assert.equal(pinnedFromRepo.source, "npx");
-    assert.equal(pinnedFromRepo.packageSpec, "@dos.ai/law@0.6.0");
+    assert.equal(pinnedFromRepo.packageSpec, "@dos.ai/law@0.7.0");
   });
 
   it("detects malformed Canonical URIs while ignoring valid URIs and https URLs", () => {
@@ -983,6 +983,7 @@ describe("action metadata, docs, and bilingual ROADMAP hygiene", () => {
         "v0.4.0",
         "v0.5.0",
         "v0.6.0",
+        "v0.7.0",
         "TTHC",
         "Watch Alerts",
         "Legal Risk Lookup",

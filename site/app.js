@@ -2895,7 +2895,7 @@
       sampleArgs: {
         protocolVersion: DATA.meta?.mcpProtocolVersion || "2025-03-26",
         clientName: "luat-sandbox-explorer",
-        clientVersion: DATA.meta?.tsSdk?.version || "0.6.0",
+        clientVersion: DATA.meta?.tsSdk?.version || "0.7.0",
       },
       parameters: [
         {
@@ -2917,7 +2917,7 @@
           type: "string",
           required: false,
           description: "Client semantic version in initialize.clientInfo.version.",
-          defaultValue: DATA.meta?.tsSdk?.version || "0.6.0",
+          defaultValue: DATA.meta?.tsSdk?.version || "0.7.0",
         },
       ],
     };
@@ -3704,7 +3704,7 @@
         capabilities: {},
         clientInfo: {
           name: normalized.clientName || "luat-sandbox-explorer",
-          version: normalized.clientVersion || "0.6.0",
+          version: normalized.clientVersion || "0.7.0",
         },
       };
     }
@@ -4083,7 +4083,7 @@
         }
         if (payloadObj.clientInfo?.name || payloadObj.clientInfo?.version) {
           goMcpOpts.push(
-            `doslaw.WithMCPClientInfo(${JSON.stringify(payloadObj.clientInfo?.name || "dos-law-go")}, ${JSON.stringify(payloadObj.clientInfo?.version || "0.6.0")})`
+            `doslaw.WithMCPClientInfo(${JSON.stringify(payloadObj.clientInfo?.name || "dos-law-go")}, ${JSON.stringify(payloadObj.clientInfo?.version || "0.7.0")})`
           );
         }
       }
@@ -4824,7 +4824,7 @@
       const resultObj = {
         protocolVersion: payloadObj.protocolVersion || "2025-03-26",
         capabilities: { tools: { listChanged: false } },
-        serverInfo: { name: "dos-law-mcp", version: DATA.meta?.tsSdk?.version || "0.6.0" },
+        serverInfo: { name: "dos-law-mcp", version: DATA.meta?.tsSdk?.version || "0.7.0" },
       };
       responseBody = { jsonrpc: "2.0", id: 1, result: resultObj };
       structuredView = { kind: "mcp_init", data: resultObj };

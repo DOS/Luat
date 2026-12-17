@@ -1,6 +1,6 @@
 # Runnable Examples (`DOS/Luat`)
 
-Self-contained TypeScript (`@dos.ai/law`), Python (`dos-law`), Go (`sdks/go`), Google Sheets Apps Script, and Telegram / Zalo OA / Slack & Lark Bot examples targeting **[`https://api.dos.ai/v1/law`](https://luat.app/api-mcp)**. See the integration guides in [English](../docs/integrations/README.md) and [Tiếng Việt](../docs/vi/integrations.md), no-code templates in [`workflows/`](../workflows/README.md), and Agent Skills in [`skills/`](../skills/README.md).
+Self-contained TypeScript (`@dos.ai/law`), Python (`dos-law`), Go (`sdks/go`), Google Sheets Apps Script, and Telegram / Zalo OA / Slack & Lark / Discord / Microsoft Teams Bot examples targeting **[`https://api.dos.ai/v1/law`](https://luat.app/api-mcp)**. See the integration guides in [English](../docs/integrations/README.md) and [Tiếng Việt](../docs/vi/integrations.md), no-code templates in [`workflows/`](../workflows/README.md), and Agent Skills in [`skills/`](../skills/README.md).
 
 > **Security:** Never hardcode real `dos_sk_...` API keys or webhook secrets in source code. Always pass them through environment variables (`DOS_API_KEY`, `DOS_LEGAL_WEBHOOK_SECRET`).
 
@@ -21,6 +21,7 @@ cd sdks/typescript && pnpm install && pnpm run build && cd ../..
 | [`agent-claude.ts`](./typescript/agent-claude.ts) | Zero-provider-SDK Anthropic Messages agent loop (`fetch` + `toAnthropicTools` + `createLawToolExecutor`) | `DOS_API_KEY="dos_sk_..." ANTHROPIC_API_KEY="sk-ant-..." node --experimental-strip-types examples/typescript/agent-claude.ts` |
 | [`agent-gemini.ts`](./typescript/agent-gemini.ts) | Zero-provider-SDK Gemini `generateContent` REST agent loop (`fetch` + `toGeminiTools` + `createLawToolExecutor`) | `DOS_API_KEY="dos_sk_..." GEMINI_API_KEY="AIza..." node --experimental-strip-types examples/typescript/agent-gemini.ts` |
 | [`integration-vercel-ai.ts`](./typescript/integration-vercel-ai.ts) | Vercel AI SDK tool-map bridge (`createLawToolMap` + `createLawToolExecutor`, supports `--offline` loopback demo & live `DOS_API_KEY`) | `node --experimental-strip-types examples/typescript/integration-vercel-ai.ts --offline` |
+| [`integration-claude-agent.ts`](./typescript/integration-claude-agent.ts) | Claude Agent SDK (`@anthropic-ai/claude-agent-sdk`) Streamable HTTP MCP config + `toAnthropicTools` + fail-closed `PreToolUse`/`PostToolUse` `verify_citation` & `check_obligations` hooks (supports `--offline` & live `DOS_API_KEY`) | `node --experimental-strip-types examples/typescript/integration-claude-agent.ts --offline` |
 
 ## Python Examples (`examples/python/`)
 
@@ -36,8 +37,10 @@ cd sdks/typescript && pnpm install && pnpm run build && cd ../..
 | [`integration_openai_agents.py`](./python/integration_openai_agents.py) | OpenAI Agents SDK async `FunctionTool` bridge (`AsyncDosLawClient` + `to_openai_tools` + `async_execute_law_tool`, supports `--offline` & live `DOS_API_KEY`) | `PYTHONPATH=sdks/python/src python3 examples/python/integration_openai_agents.py --offline` |
 | [`integration_crewai.py`](./python/integration_crewai.py) | CrewAI `BaseTool` bridge & 2-role research/verification crew (`get_law_tool_definitions` + `execute_law_tool` + `verify_citations_guard`, supports `--offline` & live `DOS_API_KEY`) | `PYTHONPATH=sdks/python/src python3 examples/python/integration_crewai.py --offline` |
 | [`integration_llamaindex.py`](./python/integration_llamaindex.py) | LlamaIndex async `FunctionTool` bridge & concurrent citation guard (`AsyncDosLawClient` + `async_execute_law_tool` + `async_verify_citations_guard`, supports `--offline` & live `DOS_API_KEY`) | `PYTHONPATH=sdks/python/src python3 examples/python/integration_llamaindex.py --offline` |
+| [`integration_google_adk.py`](./python/integration_google_adk.py) | Google ADK `FunctionTool` / `BaseToolset` bridge & 2-agent `knowledge_researcher` / `citation_verifier` pipeline (`get_law_tool_definitions` + `execute_law_tool` + `verify_citations_guard`, supports `--offline` & live `DOS_API_KEY`) | `PYTHONPATH=sdks/python/src python3 examples/python/integration_google_adk.py --offline` |
+| [`integration_pydantic_ai.py`](./python/integration_pydantic_ai.py) | PydanticAI async `RunContext` / `Tool` bridge & `StructuredLegalAnswer` fail-closed validator (`AsyncDosLawClient` + `async_execute_law_tool` + `async_verify_citations_guard`, supports `--offline` & live `DOS_API_KEY`) | `PYTHONPATH=sdks/python/src python3 examples/python/integration_pydantic_ai.py --offline` |
 
-Pass `--offline` (or `DOS_OFFLINE=1`) to `integration-vercel-ai.ts`, `integration_langchain.py`, `integration_openai_agents.py`, `integration_crewai.py`, and `integration_llamaindex.py` to spin up a self-contained local loopback mock server with zero external dependencies or API keys; omit `--offline` and set `DOS_API_KEY="dos_sk_..."` to query `https://api.dos.ai/v1/law` live.
+Pass `--offline` (or `DOS_OFFLINE=1`) to `integration-vercel-ai.ts`, `integration-claude-agent.ts`, `integration_langchain.py`, `integration_openai_agents.py`, `integration_crewai.py`, `integration_llamaindex.py`, `integration_google_adk.py`, and `integration_pydantic_ai.py` to spin up a self-contained local loopback mock server with zero external dependencies or API keys; omit `--offline` and set `DOS_API_KEY="dos_sk_..."` to query `https://api.dos.ai/v1/law` live.
 
 Optional environment overrides for all 6 agent-loop examples: `OPENAI_MODEL` (default `gpt-4.1`), `ANTHROPIC_MODEL` (default `claude-sonnet-5-5`), `GEMINI_MODEL` (default `gemini-2.5-flash`), `DOS_AGENT_PROMPT`, `DOS_MAX_ROUNDS` (default `6`), and `DOS_LAW_BASE_URL` / provider `*_BASE_URL`. Running without required API keys exits cleanly with setup instructions and makes zero network calls.
 
@@ -49,6 +52,8 @@ Optional environment overrides for all 6 agent-loop examples: `OPENAI_MODEL` (de
 | [`telegram-law-bot/`](./telegram-law-bot/README.md) ([Tiếng Việt](./telegram-law-bot/README.vi.md)) | Zero-dep Node 22+ Telegram Vietnamese Legal Assistant bot (`/tra`, `/hieuluc`, `/xacminh`) with Polling & constant-time HTTPS Webhook modes + offline unit tests | `node --experimental-strip-types --test examples/telegram-law-bot/test/*.test.ts` (or `npm install && npm test` standalone) |
 | [`zalo-oa-law-bot/`](./zalo-oa-law-bot/README.md) ([Tiếng Việt](./zalo-oa-law-bot/README.vi.md)) | Zero-dep Node 22+ Zalo OA Vietnamese Legal Assistant bot (`/tra`, `/hieuluc`, `/xacminh`, `X-ZEvent-Signature`) & HMAC-SHA256 Legal Watch fan-out alerts + offline unit tests | `npm --prefix examples/zalo-oa-law-bot test` |
 | [`slack-lark-law-bot/`](./slack-lark-law-bot/README.md) ([Tiếng Việt](./slack-lark-law-bot/README.vi.md)) | Zero-dep Node 22+ unified Slack (`/luat`) & Lark/Feishu Vietnamese Legal Bot + Slack Block Kit / Lark Interactive Card Legal Watch alerts + offline unit tests | `npm --prefix examples/slack-lark-law-bot test` |
+| [`discord-law-bot/`](./discord-law-bot/README.md) ([Tiếng Việt](./discord-law-bot/README.vi.md)) | Zero-dep Node 22+ Discord HTTP Interactions bot (`/luat tra\|hieuluc\|xacminh\|help`, Ed25519 `crypto.verify`) & HMAC-SHA256 Legal Watch Embed alerts + offline unit tests | `npm --prefix examples/discord-law-bot test` |
+| [`teams-law-bot/`](./teams-law-bot/README.md) ([Tiếng Việt](./teams-law-bot/README.vi.md)) | Zero-dep Node 22+ Microsoft Teams Outgoing Webhook bot (`/tra`, `/hieuluc`, `/xacminh`, `/help`, Adaptive Card v1.4) & HMAC-SHA256 Legal Watch alerts + offline unit tests | `npm --prefix examples/teams-law-bot test` |
 | [`workflows/`](../workflows/README.md) ([Tiếng Việt](../workflows/README.vi.md)) | Importable **n8n** workflow blueprints (`law-search-and-verify`, `legal-watch-webhook-alert`) and **Dify** OpenAPI + Chatflow DSL | Import JSON/YAML directly into n8n or Dify |
 | [`sdks/go/`](../sdks/go/README.md) | Zero-dependency Go 1.22+ REST v1, MCP `2025-03-26`, Canonical URI & HMAC-SHA256 SDK (`doslaw`) | `cd sdks/go && go test -race -v ./...` |
 
@@ -58,6 +63,7 @@ Run the 3-SDK (TypeScript + Python + Go) offline conformance suite and unit test
 
 ```bash
 node --experimental-strip-types scripts/run-conformance.mjs
-node --test tests/smoke-live-contract.test.mjs tests/site-explorer.test.mjs tests/audit-citations-action.test.mjs
-PYTHONPATH=sdks/python/src python3 -W error -m unittest discover -s tests -p "test_integrations_crewai_llamaindex.py" -v
+node --test tests/smoke-live-contract.test.mjs tests/site-explorer.test.mjs tests/audit-citations-action.test.mjs tests/mcp-registry.test.mjs tests/collections-scenarios.test.mjs tests/claude-agent-and-precommit.test.mjs
+PYTHONPATH=sdks/python/src python3 -W error -m unittest discover -s tests -p "test_integrations_*.py" -v
+npm --prefix examples/zalo-oa-law-bot test && npm --prefix examples/slack-lark-law-bot test && npm --prefix examples/discord-law-bot test && npm --prefix examples/teams-law-bot test
 ```

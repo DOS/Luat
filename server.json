@@ -3,7 +3,7 @@
   "name": "ai.dos/law",
   "title": "DOS Legal Core (Vietnamese Law MCP)",
   "description": "Vietnamese legal intelligence MCP: hybrid search, bitemporal consolidation, citations & compliance.",
-  "version": "0.6.0",
+  "version": "0.7.0",
   "websiteUrl": "https://luat.app/api-mcp",
   "repository": {
     "url": "https://github.com/DOS/Luat",
@@ -44,7 +44,7 @@
       "registryType": "npm",
       "registryBaseUrl": "https://registry.npmjs.org",
       "identifier": "@dos.ai/law",
-      "version": "0.6.0",
+      "version": "0.7.0",
       "runtimeHint": "npx",
       "transport": {
         "type": "stdio"

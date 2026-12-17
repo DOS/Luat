@@ -27,6 +27,9 @@ Always configure your agent prompt and tool policy around the two safety modes:
 | [`langchain.md`](./langchain.md) | **LangChain / LangGraph** (Python `dos-law` tools + citation verification guard) |
 | [`crewai.md`](./crewai.md) | **CrewAI** (Python `dos-law` `BaseTool` wrappers + 2-role `Knowledge Researcher` / `Citation Verifier` crew) |
 | [`llamaindex.md`](./llamaindex.md) | **LlamaIndex** (Python `AsyncDosLawClient` async `FunctionTool`s + concurrent citation verification guard) |
+| [`google-adk.md`](./google-adk.md) | **Google ADK** (Python `dos-law` `FunctionTool` / `BaseToolset` + 2-agent `LlmAgent` / `SequentialAgent` + `McpToolset`) |
+| [`pydantic-ai.md`](./pydantic-ai.md) | **PydanticAI** (Python `AsyncDosLawClient` `RunContext[DosLawDeps]` + `StructuredLegalAnswer` validator + `MCPServerStreamableHTTP`) |
+| [`claude-agent-sdk.md`](./claude-agent-sdk.md) | **Claude Agent SDK** (TypeScript `@anthropic-ai/claude-agent-sdk` Streamable HTTP MCP + `toAnthropicTools` + fail-closed `PreToolUse`/`PostToolUse` hooks) |
 | [`citation-prompt-patterns.md`](./citation-prompt-patterns.md) | **Anti-Hallucination Prompt Templates** (Vietnamese + English for Knowledge & Execution Agents) |
 
 ## Zero-Dependency Provider Agent Loops (`fetch` / `urllib`)
@@ -50,3 +53,6 @@ Zero-dependency framework bridge templates (each runnable immediately with `--of
 | **OpenAI Agents SDK** (Python) | [`examples/python/integration_openai_agents.py`](../../examples/python/integration_openai_agents.py) | `AsyncDosLawClient`, `to_openai_tools`, `async_execute_law_tool` |
 | **CrewAI** (Python) | [`examples/python/integration_crewai.py`](../../examples/python/integration_crewai.py) | `get_law_tool_definitions`, `execute_law_tool`, `CrewAiLawTool`, `verify_citations_guard` |
 | **LlamaIndex** (Python) | [`examples/python/integration_llamaindex.py`](../../examples/python/integration_llamaindex.py) | `AsyncDosLawClient`, `async_execute_law_tool`, `LlamaIndexLawTool`, `async_verify_citations_guard` |
+| **Google ADK** (Python) | [`examples/python/integration_google_adk.py`](../../examples/python/integration_google_adk.py) | `get_law_tool_definitions`, `execute_law_tool`, `GoogleAdkLawTool`, `GoogleAdkLawToolset`, `verify_citations_guard` |
+| **PydanticAI** (Python) | [`examples/python/integration_pydantic_ai.py`](../../examples/python/integration_pydantic_ai.py) | `AsyncDosLawClient`, `async_execute_law_tool`, `PydanticAiLawTool`, `DosLawDeps`, `StructuredLegalAnswer`, `async_verify_citations_guard` |
+| **Claude Agent SDK** (TypeScript) | [`examples/typescript/integration-claude-agent.ts`](../../examples/typescript/integration-claude-agent.ts) | `toAnthropicTools`, `createLawToolExecutor`, `createClaudeSdkQueryOptions`, `createVerifyCitationPostHook`, `assertTurnHasVerifiedCitations` |
