@@ -490,7 +490,7 @@ func (m *MCPClient) CallTool(ctx context.Context, name string, args any) (*MCPTo
 	return &out, nil
 }
 
-// Typed convenience wrappers for all 11 canonical MCP tools:
+// Typed convenience wrappers for all 13 canonical MCP tools:
 
 // SearchLaws calls the `search_laws` MCP tool after validating jurisdiction and search filters.
 func (m *MCPClient) SearchLaws(ctx context.Context, req *SearchLawsRequest) (*MCPToolCallResult, error) {
@@ -588,14 +588,27 @@ func (m *MCPClient) CheckObligations(ctx context.Context, req *CheckObligationsR
 
 // SubscribeChanges calls the `subscribe_changes` MCP tool (never sends tenant_org_id, never auto-retried).
 func (m *MCPClient) SubscribeChanges(ctx context.Context, req *SubscribeChangesRequest) (*MCPToolCallResult, error) {
-	if req == nil {
-		return nil, errors.New("doslaw: MCP SubscribeChanges requires a non-nil request")
-	}
-	payload := SubscribeChangesRequest{
-		Domains:         req.Domains,
-		DocURIs:         req.DocURIs,
-		EntityProfileID: req.EntityProfileID,
-		WebhookURL:      req.WebhookURL,
+	payload, err := buildSubscribeChangesPayload(req)
+	if err != nil {
+		return nil, err
 	}
 	return m.CallTool(ctx, "subscribe_changes", payload)
+}
+
+// CheckBusinessRisk calls the `check_business_risk` MCP tool.
+func (m *MCPClient) CheckBusinessRisk(ctx context.Context, req *CheckBusinessRiskRequest) (*MCPToolCallResult, error) {
+	payload, err := buildCheckBusinessRiskPayload(req)
+	if err != nil {
+		return nil, err
+	}
+	return m.CallTool(ctx, "check_business_risk", payload)
+}
+
+// CheckInvoiceVendorRisk calls the `check_invoice_vendor_risk` MCP tool.
+func (m *MCPClient) CheckInvoiceVendorRisk(ctx context.Context, req *CheckInvoiceVendorRiskRequest) (*MCPToolCallResult, error) {
+	payload, err := buildCheckInvoiceVendorRiskPayload(req)
+	if err != nil {
+		return nil, err
+	}
+	return m.CallTool(ctx, "check_invoice_vendor_risk", payload)
 }

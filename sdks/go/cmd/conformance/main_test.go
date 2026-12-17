@@ -1,0 +1,159 @@
+package main
+
+import (
+	"encoding/json"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"testing"
+
+	doslaw "github.com/DOS/Luat/sdks/go"
+)
+
+func TestVerifyBusinessRiskConformanceGuard(t *testing.T) {
+	restSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		switch {
+		case r.Method == http.MethodGet && r.URL.Path == "/v1/law/catalog":
+			_, _ = io.WriteString(w, `{"items":[{},{},{}],"pagination":{"page":1,"limit":20,"total_items":3,"total_pages":1},"facets":{"total_documents":3,"counts_by_domain":[],"counts_by_doc_type":[],"counts_by_scope":[{"key":"central","label":"Central","count":2},{"key":"provincial","label":"Provincial","count":1}]},"as_of_date":"2026-12-12"}`)
+		case r.Method == http.MethodPost && r.URL.Path == "/v1/law/search":
+			_, _ = io.WriteString(w, `{"query_as_of_date":"2025-12-31","answer_mode":"knowledge","confidence":"high","evidence":[{"highlights":[{"start":0,"end":5},{"start":6,"end":10}]},{},{}],"wiki_context":[],"warnings":[]}`)
+		case r.Method == http.MethodGet && r.URL.Path == "/v1/law/article":
+			_, _ = io.WriteString(w, `{"breadcrumbs":[{"node_uri":"vn/nd/2020/123-nd-cp/art-10","heading":"Dieu 10"}],"evidence_pack":{"evidence":[{}]}}`)
+		case r.Method == http.MethodGet && r.URL.Path == "/v1/law/as-of":
+			_, _ = io.WriteString(w, `{"doc_uri":"vn/nd/2020/123-nd-cp","as_of_date":"2025-12-31","consolidation_type":"synthesized","official_source_disclaimer":"Ref","evidence_pack":{"evidence":[{}]}}`)
+		case r.Method == http.MethodPost && r.URL.Path == "/v1/law/effectiveness":
+			_, _ = io.WriteString(w, `{"uri":"vn/nd/2020/123-nd-cp/art-10/cl-2","as_of_date":"2025-12-31","effectiveness_status":"effective","modifying_edges":[{"edge_id":"01950000-0000-7000-8000-000000000001","relation_type":"amends","source_node_uri":"vn/nd/2025/70-2025-nd-cp","effective_from":"2025-06-01"}],"warnings":[]}`)
+		case r.Method == http.MethodPost && r.URL.Path == "/v1/law/compare":
+			_, _ = io.WriteString(w, `{"node_uri":"vn/nd/2020/123-nd-cp/art-10/cl-2","date_a":"2025-01-01","date_b":"2026-07-01","changed":true,"diff_hunks":[{"op":"replace","text_a":"a","text_b":"b"}]}`)
+		case r.Method == http.MethodPost && r.URL.Path == "/v1/law/related":
+			_, _ = io.WriteString(w, `{"root_doc_uri":"vn/nd/2020/123-nd-cp","depth":2,"edges":[{"edge_id":"01950000-0000-7000-8000-000000000001"}]}`)
+		case r.Method == http.MethodPost && r.URL.Path == "/v1/law/recent-changes":
+			_, _ = io.WriteString(w, `{"since_date":"2026-01-01","changes":[{"change_type":"amended"}]}`)
+		case r.Method == http.MethodPost && r.URL.Path == "/v1/law/wiki/topics":
+			_, _ = io.WriteString(w, `{"page_id":"01950000-0000-7000-8000-000000000001","slug":"hoa-don-dien-tu","verification_status":"verified"}`)
+		case r.Method == http.MethodGet && r.URL.Path == "/v1/law/wiki/topics/hoa-don-dien-tu":
+			_, _ = io.WriteString(w, `{"page_id":"01950000-0000-7000-8000-000000000001","slug":"hoa-don-dien-tu","verification_status":"verified"}`)
+		case r.Method == http.MethodPost && r.URL.Path == "/v1/law/citations/verify":
+			_, _ = io.WriteString(w, `{"verdict":"supported","citation_exists":true,"effective_on_date":true}`)
+		case r.Method == http.MethodPost && r.URL.Path == "/v1/law/compliance/obligations":
+			_, _ = io.WriteString(w, `{"period_ym":"2026-07","obligations":[{"status":"human_approved"}]}`)
+		case r.Method == http.MethodPost && r.URL.Path == "/v1/law/watch/subscriptions":
+			_, _ = io.WriteString(w, `{"subscription_id":"01950000-0000-7000-8000-000000000010","domains":["tax"],"doc_uris":["vn/nd/2020/123-nd-cp"],"webhook_url_host":"example.com","signing_secret_once":"whsec_12345678901234567890123456789012","created_at":"2026-12-17T08:00:00Z"}`)
+		case r.Method == http.MethodGet && r.URL.Path == "/v1/law/watch/subscriptions":
+			_, _ = io.WriteString(w, `{"subscriptions":[{"subscription_id":"01950000-0000-7000-8000-000000000010","webhook_url_host":"example.com"}]}`)
+		case r.Method == http.MethodDelete && r.URL.Path == "/v1/law/watch/subscriptions/01950000-0000-7000-8000-000000000010":
+			_, _ = io.WriteString(w, `{"deleted":true}`)
+		case r.Method == http.MethodPost && r.URL.Path == "/v1/law/feedback":
+			_, _ = io.WriteString(w, `{"ticketId":"01950000-0000-7000-8000-000000000030","status":"queued_for_review","previewMode":false}`)
+		case r.Method == http.MethodGet && r.URL.Path == "/v1/law/annotations":
+			_, _ = io.WriteString(w, `[{"id":"01950000-0000-7000-8000-000000000020","kind":"bookmark","nodeUri":"vn/nd/2020/123-nd-cp/art-10","title":"E-invoice"}]`)
+		case r.Method == http.MethodPost && r.URL.Path == "/v1/law/annotations":
+			_, _ = io.WriteString(w, `{"id":"01950000-0000-7000-8000-000000000020","kind":"bookmark","nodeUri":"vn/nd/2020/123-nd-cp/art-10","title":"E-invoice","noteBody":"Key provision"}`)
+		case r.Method == http.MethodDelete && r.URL.Path == "/v1/law/annotations/01950000-0000-7000-8000-000000000020":
+			_, _ = io.WriteString(w, `{"deleted":true}`)
+		case r.Method == http.MethodGet && r.URL.Path == "/v1/law/entitlements":
+			_, _ = io.WriteString(w, `{"tier":"usage_based_cloud","watchlist_plan":"starter","watchlist_max_msts":50,"can_write":true}`)
+		case r.Method == http.MethodPost && r.URL.Path == "/v1/law/risk/lookup":
+			_, _ = io.WriteString(w, `{"tax_code":"0100109106","overall_status":"no_adverse_record"}`)
+		case r.Method == http.MethodPost && r.URL.Path == "/v1/law/risk/invoice-check":
+			_, _ = io.WriteString(w, `{"tax_code":"0100109106","temporal_verdict":"no_notice_recorded_verify_directly"}`)
+		case r.Method == http.MethodGet && r.URL.Path == "/v1/law/risk/watchlist":
+			_, _ = io.WriteString(w, `{"items":[],"total":0,"watchlist_plan":"starter","watchlist_max_msts":50,"sweep_cadence":"daily"}`)
+		case r.Method == http.MethodPost && r.URL.Path == "/v1/law/risk/watchlist":
+			_, _ = io.WriteString(w, `{"subscription_id":"01950000-0000-7000-8000-000000000010","added":[],"skipped_duplicates":[],"total_watched":1,"watchlist_max_msts":50}`)
+		case r.Method == http.MethodDelete && r.URL.Path == "/v1/law/risk/watchlist/01950000-0000-7000-8000-000000000030":
+			_, _ = io.WriteString(w, `{"deleted":true,"item_id":"01950000-0000-7000-8000-000000000030","tax_code":"0100109106","total_watched":0}`)
+		case r.Method == http.MethodPost && r.URL.Path == "/v1/law/risk/corrections":
+			_, _ = io.WriteString(w, `{"request_id":"01950000-0000-7000-8000-000000000040","tax_code":"0100109106","status":"open","created_at":"2026-12-17T08:00:00Z"}`)
+		default:
+			w.WriteHeader(http.StatusNotFound)
+		}
+	}))
+	defer restSrv.Close()
+
+	// Stage A mode: 19 REST routes
+	repA := &reporter{}
+	routesA := verifyREST(repA, restSrv.URL+"/v1/law", "dos_sk_test", false)
+	if len(repA.errors) != 0 || len(routesA) != 19 {
+		t.Fatalf("Stage A verifyREST failed: len=%d errors=%v", len(routesA), repA.errors)
+	}
+
+	// Stage B1 mode: 26 REST routes + TaxCode checks
+	repB := &reporter{}
+	routesB := verifyREST(repB, restSrv.URL+"/v1/law", "dos_sk_test", true)
+	if len(repB.errors) != 0 || len(routesB) != 26 {
+		t.Fatalf("Stage B1 verifyREST failed: len=%d errors=%v", len(routesB), repB.errors)
+	}
+
+	// MCP mock server parameterized by tool list (11 vs 13)
+	newMCPServer := func(toolNames []string) *httptest.Server {
+		return httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			raw, _ := io.ReadAll(r.Body)
+			var body struct {
+				ID     any            `json:"id"`
+				Method string         `json:"method"`
+				Params map[string]any `json:"params"`
+			}
+			_ = json.Unmarshal(raw, &body)
+			w.Header().Set("Content-Type", "application/json")
+			switch body.Method {
+			case "initialize":
+				w.Header().Set("Mcp-Session-Id", "mock-sess-2026")
+				_ = json.NewEncoder(w).Encode(map[string]any{
+					"jsonrpc": "2.0",
+					"id":      body.ID,
+					"result":  map[string]any{"protocolVersion": doslaw.MCPProtocolVersion},
+				})
+			case "notifications/initialized":
+				w.WriteHeader(http.StatusAccepted)
+			case "ping":
+				_ = json.NewEncoder(w).Encode(map[string]any{"jsonrpc": "2.0", "id": body.ID, "result": map[string]any{}})
+			case "tools/list":
+				tools := make([]map[string]any, len(toolNames))
+				for i, n := range toolNames {
+					tools[i] = map[string]any{"name": n}
+				}
+				_ = json.NewEncoder(w).Encode(map[string]any{"jsonrpc": "2.0", "id": body.ID, "result": map[string]any{"tools": tools}})
+			case "tools/call":
+				name, _ := body.Params["name"].(string)
+				sess := "missing"
+				if r.Header.Get("Mcp-Session-Id") == "mock-sess-2026" {
+					sess = "seen"
+				}
+				_ = json.NewEncoder(w).Encode(map[string]any{
+					"jsonrpc": "2.0",
+					"id":      body.ID,
+					"result": map[string]any{
+						"content":           []map[string]any{{"type": "text", "text": "{}"}},
+						"structuredContent": map[string]any{"ok": true, "tool": name, "session": sess},
+						"isError":           false,
+					},
+				})
+			}
+		}))
+	}
+
+	tools11 := []string{
+		"search_laws", "get_article", "get_law_as_of", "check_effectiveness",
+		"compare_versions", "get_related_laws", "get_recent_changes",
+		"get_wiki_topic", "verify_citation", "check_obligations", "subscribe_changes",
+	}
+	tools13 := append(append([]string(nil), tools11...), "check_business_risk", "check_invoice_vendor_risk")
+
+	mcp11 := newMCPServer(tools11)
+	defer mcp11.Close()
+	repMCP11 := &reporter{}
+	called11 := verifyMCP(repMCP11, mcp11.URL, "dos_sk_test", tools11, false)
+	if len(repMCP11.errors) != 0 || len(called11) != 11 {
+		t.Fatalf("Stage A verifyMCP (11 tools) failed: len=%d errors=%v", len(called11), repMCP11.errors)
+	}
+
+	mcp13 := newMCPServer(tools13)
+	defer mcp13.Close()
+	repMCP13 := &reporter{}
+	called13 := verifyMCP(repMCP13, mcp13.URL, "dos_sk_test", tools13, false)
+	if len(repMCP13.errors) != 0 || len(called13) != 13 {
+		t.Fatalf("Stage B1 verifyMCP (13 tools auto-detected) failed: len=%d errors=%v", len(called13), repMCP13.errors)
+	}
+}

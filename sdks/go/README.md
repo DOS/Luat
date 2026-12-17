@@ -2,10 +2,10 @@
 
 Official, zero-dependency Go 1.22+ SDK (`Apache-2.0`) for **DOS Legal Core API (`https://api.dos.ai/v1/law` / [Luat.app](https://luat.app))**:
 
-- `Client` — Typed REST v1 client covering all 19 verified unified endpoints + `GetOpenAPISpec` (`https://api.dos.ai/v1/law`), with functional options, HTTPS enforcement on non-loopback endpoints, trailing-slash-safe URL joining, and bounded automatic retries on HTTP `429`/`503` for safe idempotent routes.
-- `MCPClient` — Streamable HTTP JSON-RPC 2.0 (`MCP 2025-03-26`) client targeting `https://api.dos.ai/mcp/law`, supporting both JSON and `text/event-stream` (SSE) responses plus `Mcp-Session-Id` sticky sessions.
-- `SignWebhookPayload` / `VerifyWebhookSignature` — Constant-time (`hmac.Equal`) HMAC-SHA256 webhook signing and verification (`X-DOS-Legal-Timestamp`, `X-DOS-Legal-Delivery-Id`, `X-DOS-Legal-Signature: v1=...`) with ±5-minute (`300s`) replay protection.
-- Canonical ELI/AKN URI parser & validator (`ParseCanonicalURI`, `ValidateCanonicalURI`, `IsValidCanonicalURI`, `BuildDocumentURI`, `BuildNodeURI`).
+- `Client` — Typed REST v1 client covering all 26 verified unified endpoints (including Business Risk lookup, E-Invoice Vendor Risk check, Entitlements, MST Watchlist CRUD, and Right-of-Correction) + `GetOpenAPISpec` (`https://api.dos.ai/v1/law`), with functional options, HTTPS enforcement on non-loopback endpoints, trailing-slash-safe URL joining, and bounded automatic retries on HTTP `429`/`503` for safe idempotent routes.
+- `MCPClient` — Streamable HTTP JSON-RPC 2.0 (`MCP 2025-03-26`) client targeting `https://api.dos.ai/mcp/law` with typed wrappers for all 13 MCP tools (including `check_business_risk` and `check_invoice_vendor_risk`), supporting both JSON and `text/event-stream` (SSE) responses plus `Mcp-Session-Id` sticky sessions.
+- `SignWebhookPayload` / `VerifyWebhookSignature` — Constant-time (`hmac.Equal`) HMAC-SHA256 webhook signing and verification (`X-DOS-Legal-Timestamp`, `X-DOS-Legal-Delivery-Id`, `X-DOS-Legal-Signature: v1=...`) with ±5-minute (`300s`) replay protection, supporting Legal Watch and Business Risk (`business.risk.detected`, `business.status.changed`) events.
+- Canonical ELI/AKN URI parser & validator (`ParseCanonicalURI`, `ValidateCanonicalURI`, `IsValidCanonicalURI`, `BuildDocumentURI`, `BuildNodeURI`) and strict ASCII Vietnamese Tax Code helpers (`IsValidTaxCode`, `ClassifyTaxCodeKind`).
 
 ## Installation
 

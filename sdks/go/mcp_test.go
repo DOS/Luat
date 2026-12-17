@@ -256,9 +256,10 @@ func TestMCPRetriesErrorsAnd11Tools(t *testing.T) {
 	}
 
 	// subscribe_changes must NEVER retry 503
+	hookURL := "https://example.com/hook"
 	_, err = mcp.SubscribeChanges(ctx, &SubscribeChangesRequest{
 		Domains:    []string{"tax"},
-		WebhookURL: "https://example.com/hook",
+		WebhookURL: &hookURL,
 	})
 	if err == nil || writeAttempts.Load() != 1 {
 		t.Fatalf("subscribe_changes should fail immediately without retry, attempts=%d err=%v", writeAttempts.Load(), err)
