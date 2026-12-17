@@ -1,0 +1,466 @@
+import type {
+  CheckEffectivenessResponse,
+  DosLawApiError,
+  EvidencePack,
+  VerifyCitationParams,
+  VerifyCitationResponse,
+} from "@dos.ai/law";
+import { resolveDocumentUri, type LawApiClient } from "./sdk.ts";
+
+export type CommandName = "help" | "tra" | "hieuluc" | "xacminh";
+
+export interface ParsedLawCommand {
+  command: string;
+  args: string;
+  recognized: boolean;
+}
+
+export type CommandOutcome =
+  | { kind: "help" }
+  | { kind: "guide" }
+  | { kind: "usage"; command: "tra" | "hieuluc" | "xacminh" }
+  | { kind: "invalid_date"; rawDate: string }
+  | { kind: "unknown"; rawCommand: string }
+  | { kind: "search"; query: string; pack: EvidencePack }
+  | {
+      kind: "effectiveness";
+      result: CheckEffectivenessResponse;
+      resolvedFromCitation?: string;
+      docNumber?: string;
+    }
+  | { kind: "unresolvable_citation"; target: string }
+  | { kind: "verification"; rawInput: string; result: VerifyCitationResponse }
+  | {
+      kind: "error";
+      status?: number;
+      code?: string;
+      summaryVi: string;
+      detailVi: string;
+    };
+
+const ISO_DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
+const ISO_DATE_SUFFIX_RE = /^(.*?)\s+(\d{4}-\d{2}-\d{2})$/;
+const DOC_NUMBER_RE =
+  /(?:^|[\s,;:(])(\d{1,5}\/\d{4}\/[A-Za-z0-9Đđ-]+)(?=$|[\s,;:.)|])/u;
+const ARTICLE_RE = /(?:Khoản\s+\d+[a-zđ]?\s+)?Điều\s+\d+[a-zđ]?/iu;
+
+/**
+ * Returns today's date in `YYYY-MM-DD` using Vietnam timezone (`Asia/Ho_Chi_Minh`).
+ */
+export function getVietnamTodayIsoDate(now: Date = new Date()): string {
+  return new Intl.DateTimeFormat("en-CA", {
+    timeZone: "Asia/Ho_Chi_Minh",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).format(now);
+}
+
+/**
+ * Validates a calendar `YYYY-MM-DD` string strictly (including month/day bounds).
+ */
+export function isValidIsoDate(rawDate: string): boolean {
+  if (!ISO_DATE_RE.test(rawDate)) {
+    return false;
+  }
+  const [yStr, mStr, dStr] = rawDate.split("-");
+  const year = Number(yStr);
+  const month = Number(mStr);
+  const day = Number(dStr);
+  const dt = new Date(Date.UTC(year, month - 1, day));
+  return (
+    dt.getUTCFullYear() === year &&
+    dt.getUTCMonth() === month - 1 &&
+    dt.getUTCDate() === day
+  );
+}
+
+/**
+ * Structural check matching `@dos.ai/law`'s `DosLawApiError` without a runtime import.
+ */
+export function isDosLawApiError(error: unknown): error is DosLawApiError {
+  if (!(error instanceof Error)) {
+    return false;
+  }
+  const candidate = error as Partial<DosLawApiError>;
+  return (
+    typeof candidate.status === "number" &&
+    Number.isInteger(candidate.status) &&
+    (error.name === "DosLawApiError" ||
+      "body" in candidate ||
+      "code" in candidate)
+  );
+}
+
+/**
+ * Redacts API keys, Microsoft Teams webhook URLs/HMAC secrets, webhook secrets, and bearer tokens.
+ */
+export function redactSecrets(
+  text: string,
+  secrets: ReadonlyArray<string | undefined> = []
+): string {
+  const literals = new Set<string>();
+  for (const secret of secrets) {
+    if (!secret) continue;
+    const trimmed = secret.trim();
+    if (trimmed.length >= 4) {
+      literals.add(trimmed);
+      literals.add(encodeURIComponent(trimmed));
+    }
+  }
+  const sortedLiterals = Array.from(literals).sort(
+    (a, b) => b.length - a.length
+  );
+
+  let output = text
+    .replace(/Bearer\s+[^\s"',;]+/gi, "Bearer [REDACTED]")
+    .replace(/HMAC\s+[A-Za-z0-9+/=]{12,}/gi, "HMAC [REDACTED]")
+    .replace(
+      /https:\/\/[^\s"')>]+\.(?:webhook\.office\.com|webhook\.office365\.us|logic\.azure\.com|api\.powerplatform\.com)(?::443)?\/[^\s"')>]+/gi,
+      "https://[TEAMS_WEBHOOK_REDACTED]"
+    )
+    .replace(/dos_sk_[A-Za-z0-9_.-]+/g, "dos_sk_[REDACTED]")
+    .replace(/whsec_[A-Za-z0-9_.-]+/g, "whsec_[REDACTED]");
+
+  for (const literal of sortedLiterals) {
+    output = output.replaceAll(literal, "[REDACTED]");
+  }
+  return output;
+}
+
+/**
+ * Recursively redacts secrets across all string values inside a JSON-compatible structure
+ * without mutating non-string primitives (booleans, numbers, nulls).
+ */
+export function redactPayloadStrings<T>(
+  value: T,
+  secrets: ReadonlyArray<string | undefined> = []
+): T {
+  if (typeof value === "string") {
+    return redactSecrets(value, secrets) as T;
+  }
+  if (Array.isArray(value)) {
+    return value.map((item) => redactPayloadStrings(item, secrets)) as T;
+  }
+  if (value && typeof value === "object") {
+    const out: Record<string, unknown> = {};
+    for (const [k, v] of Object.entries(value)) {
+      out[k] = redactPayloadStrings(v, secrets);
+    }
+    return out as T;
+  }
+  return value;
+}
+
+/**
+ * Parses Teams Outgoing Webhook commands (`/tra`, `/hieuluc`, `/xacminh`, `/help`, or `/luat ...`).
+ */
+export function parseLawCommand(
+  rawText: string,
+  options?: { requireSlash?: boolean }
+): ParsedLawCommand {
+  const cleaned = rawText.trim();
+  if (!cleaned) {
+    return { command: "help", args: "", recognized: true };
+  }
+
+  let body = cleaned;
+  if (/^\/luat(?:\s+|$)/i.test(body)) {
+    body = body.replace(/^\/luat\s*/i, "").trim();
+    if (!body) {
+      return { command: "help", args: "", recognized: true };
+    }
+  } else if (options?.requireSlash && !body.startsWith("/")) {
+    return { command: "", args: cleaned, recognized: false };
+  }
+
+  const normalized = body.startsWith("/") ? body.slice(1) : body;
+  const match = /^([a-zA-Z0-9_-]+)(?:\s+([\s\S]*))?$/.exec(normalized);
+  if (!match) {
+    return { command: "", args: cleaned, recognized: false };
+  }
+
+  const head = (match[1] ?? "").toLowerCase();
+  const rest = (match[2] ?? "").trim();
+
+  if (head === "start" || head === "help") {
+    return { command: "help", args: rest, recognized: true };
+  }
+  if (head === "tra" || head === "hieuluc" || head === "xacminh") {
+    return { command: head, args: rest, recognized: true };
+  }
+
+  return { command: head, args: rest, recognized: false };
+}
+
+/**
+ * Extracts `cited_doc_number`, optional `cited_article`, and `claim_text` from user input.
+ */
+export function parseCitationInput(
+  rawInput: string,
+  asOfDate?: string
+): VerifyCitationParams {
+  const trimmed = rawInput.trim();
+  const pipeIndex = trimmed.indexOf("|");
+  const citationPart = (
+    pipeIndex >= 0 ? trimmed.slice(0, pipeIndex) : trimmed
+  ).trim();
+  const claimPart = (
+    pipeIndex >= 0 ? trimmed.slice(pipeIndex + 1) : trimmed
+  ).trim();
+
+  const docMatch = DOC_NUMBER_RE.exec(citationPart);
+  const articleMatch = ARTICLE_RE.exec(citationPart);
+
+  const citedDocNumber = (docMatch?.[1] ?? citationPart).slice(0, 128);
+  const citedArticle = articleMatch?.[0]?.trim().slice(0, 128);
+  const claimText = (claimPart.length > 0 ? claimPart : trimmed).slice(0, 4000);
+
+  return {
+    claim_text: claimText,
+    cited_doc_number: citedDocNumber,
+    ...(citedArticle ? { cited_article: citedArticle } : {}),
+    ...(asOfDate ? { as_of_date: asOfDate } : {}),
+  };
+}
+
+function splitTargetAndOptionalDate(
+  rawArgs: string,
+  defaultDate: string
+): { target: string; asOfDate: string; invalidDate?: string } {
+  const trimmed = rawArgs.trim();
+  const match = ISO_DATE_SUFFIX_RE.exec(trimmed);
+  if (!match) {
+    return { target: trimmed, asOfDate: defaultDate };
+  }
+  const target = (match[1] ?? "").trim();
+  const dateStr = match[2] ?? defaultDate;
+  if (!target) {
+    return { target: trimmed, asOfDate: defaultDate };
+  }
+  if (!isValidIsoDate(dateStr)) {
+    return { target, asOfDate: defaultDate, invalidDate: dateStr };
+  }
+  return { target, asOfDate: dateStr };
+}
+
+function classifyLawApiError(
+  error: unknown,
+  secrets: ReadonlyArray<string | undefined>
+): Extract<CommandOutcome, { kind: "error" }> {
+  if (isDosLawApiError(error)) {
+    const code = error.code ? String(error.code) : undefined;
+    if (code === "AI_DISABLED") {
+      return {
+        kind: "error",
+        status: error.status,
+        code,
+        summaryVi: "Tính năng AI / tra cứu nâng cao đang tạm tắt (AI_DISABLED).",
+        detailVi:
+          "Khóa API hiện tại chưa bật quyền truy cập tính năng này. Bạn vẫn có thể tra cứu miễn phí tại https://luat.app.",
+      };
+    }
+    if (error.status === 401 || code === "UNAUTHORIZED") {
+      return {
+        kind: "error",
+        status: error.status,
+        code: "UNAUTHORIZED",
+        summaryVi: "Lỗi xác thực API (401 Unauthorized).",
+        detailVi:
+          "Khóa DOS_API_KEY không hợp lệ hoặc đã hết hạn. Quản trị viên cần kiểm tra khóa tại https://app.dos.ai.",
+      };
+    }
+    if (error.status === 402 || error.errorType === "insufficient_quota") {
+      return {
+        kind: "error",
+        status: error.status,
+        code,
+        summaryVi: "Tài khoản API đã hết hạn mức sử dụng (402 Payment Required).",
+        detailVi:
+          "Vui lòng nâng cấp hoặc nạp thêm hạn mức tại https://app.dos.ai để tiếp tục truy vấn.",
+      };
+    }
+    if (error.status === 429 || code === "RATE_LIMITED") {
+      const waitHint =
+        error.retryAfterSeconds !== undefined
+          ? `Vui lòng thử lại sau ${error.retryAfterSeconds} giây.`
+          : "Vui lòng đợi một chút rồi thử lại.";
+      return {
+        kind: "error",
+        status: error.status,
+        code: "RATE_LIMITED",
+        summaryVi: "Hệ thống đang quá tải yêu cầu (429 Rate Limited).",
+        detailVi: waitHint,
+      };
+    }
+    if (
+      error.status === 400 ||
+      code === "INVALID_URI" ||
+      code === "INVALID_DATE_RANGE"
+    ) {
+      return {
+        kind: "error",
+        status: error.status,
+        code,
+        summaryVi: `Tham số hoặc Canonical URI không hợp lệ (${code ?? error.status}).`,
+        detailVi:
+          "Ví dụ URI chuẩn: vn/nd/2020/123-nd-cp/art-10/cl-2 hoặc ngày dạng YYYY-MM-DD.",
+      };
+    }
+    if (error.status === 404 || code === "NOT_FOUND") {
+      return {
+        kind: "error",
+        status: error.status,
+        code: "NOT_FOUND",
+        summaryVi: "Không tìm thấy văn bản hoặc điều khoản phù hợp (404).",
+        detailVi: "Hãy thử tìm kiếm rộng hơn bằng lệnh /tra <từ khóa>.",
+      };
+    }
+    if (error.status >= 500) {
+      return {
+        kind: "error",
+        status: error.status,
+        code,
+        summaryVi: `Máy chủ tra cứu pháp luật tạm thời gián đoạn (${error.status}).`,
+        detailVi: "Vui lòng thử lại sau ít phút.",
+      };
+    }
+    return {
+      kind: "error",
+      status: error.status,
+      code,
+      summaryVi: `Không thể hoàn tất yêu cầu (${error.status}).`,
+      detailVi: redactSecrets(error.message, secrets).slice(0, 180),
+    };
+  }
+
+  const rawDetail = error instanceof Error ? error.message : String(error);
+  const isNetworkOrTimeout =
+    (error instanceof Error &&
+      (error.name === "AbortError" || error.name === "TimeoutError")) ||
+    /fetch failed|ECONNREFUSED|ENOTFOUND|ETIMEDOUT|EAI_AGAIN|network|timeout/i.test(
+      rawDetail
+    );
+
+  return {
+    kind: "error",
+    summaryVi: isNetworkOrTimeout
+      ? "Không thể kết nối tới máy chủ tra cứu pháp luật."
+      : "Đã xảy ra lỗi hệ thống khi xử lý yêu cầu.",
+    detailVi: isNetworkOrTimeout
+      ? "Kết nối mạng bị gián đoạn hoặc quá thời gian chờ. Vui lòng thử lại sau."
+      : "Vui lòng thử lại sau ít phút.",
+  };
+}
+
+export interface ExecuteCommandOptions {
+  lawClient: LawApiClient;
+  secrets?: ReadonlyArray<string | undefined>;
+  getTodayIsoDate?: () => string;
+  onError?: (redactedMessage: string) => void;
+  logPrefix?: string;
+}
+
+/**
+ * Executes a parsed Vietnamese legal command against `@dos.ai/law` and returns
+ * a structured outcome suitable for Microsoft Teams Adaptive Card v1.4 rendering.
+ */
+export async function executeLawCommand(
+  parsed: ParsedLawCommand,
+  options: ExecuteCommandOptions
+): Promise<CommandOutcome> {
+  if (!parsed.recognized) {
+    return {
+      kind: "unknown",
+      rawCommand: parsed.command || parsed.args,
+    };
+  }
+
+  const todayIsoDate = (options.getTodayIsoDate ?? getVietnamTodayIsoDate)();
+  const secrets = options.secrets ?? [];
+  const prefix = options.logPrefix ?? "[teams-law-bot]";
+
+  try {
+    switch (parsed.command) {
+      case "help":
+        return { kind: "help" };
+
+      case "tra": {
+        if (!parsed.args) {
+          return { kind: "usage", command: "tra" };
+        }
+        const query = parsed.args.slice(0, 1000);
+        const pack = await options.lawClient.searchLaws({ query, limit: 5 });
+        return { kind: "search", query, pack };
+      }
+
+      case "hieuluc": {
+        if (!parsed.args) {
+          return { kind: "usage", command: "hieuluc" };
+        }
+        const split = splitTargetAndOptionalDate(parsed.args, todayIsoDate);
+        if (split.invalidDate) {
+          return { kind: "invalid_date", rawDate: split.invalidDate };
+        }
+        const { target, asOfDate } = split;
+
+        if (target.toLowerCase().startsWith("vn/")) {
+          const result = await options.lawClient.checkEffectiveness({
+            doc_uri_or_node_uri: target.toLowerCase(),
+            as_of_date: asOfDate,
+          });
+          return { kind: "effectiveness", result };
+        }
+
+        const verifyParams = parseCitationInput(target, asOfDate);
+        const verification =
+          await options.lawClient.verifyCitation(verifyParams);
+        const resolvedItem = verification.evidence_pack.evidence[0];
+
+        if (
+          !verification.citation_exists ||
+          verification.verdict === "not_found" ||
+          !resolvedItem?.node_uri
+        ) {
+          return { kind: "unresolvable_citation", target };
+        }
+
+        const targetUri = verifyParams.cited_article
+          ? resolvedItem.node_uri
+          : await resolveDocumentUri(resolvedItem.node_uri);
+        const result = await options.lawClient.checkEffectiveness({
+          doc_uri_or_node_uri: targetUri,
+          as_of_date: asOfDate,
+        });
+        return {
+          kind: "effectiveness",
+          result,
+          resolvedFromCitation: target,
+          docNumber: resolvedItem.doc_number,
+        };
+      }
+
+      case "xacminh": {
+        if (!parsed.args) {
+          return { kind: "usage", command: "xacminh" };
+        }
+        const verifyParams = parseCitationInput(parsed.args, todayIsoDate);
+        const result = await options.lawClient.verifyCitation(verifyParams);
+        return { kind: "verification", rawInput: parsed.args, result };
+      }
+
+      default:
+        return { kind: "unknown", rawCommand: parsed.command };
+    }
+  } catch (err) {
+    const rawDetail =
+      err instanceof Error ? (err.stack ?? err.message) : String(err);
+    options.onError?.(
+      redactSecrets(
+        `${prefix} Command /${parsed.command} failed: ${rawDetail}`,
+        secrets
+      )
+    );
+    return classifyLawApiError(err, secrets);
+  }
+}
