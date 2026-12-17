@@ -1,0 +1,1630 @@
+/**
+ * DOS Law Microsoft Excel Office Script (https://api.dos.ai/v1/law)
+ *
+ * Compatible with Microsoft Excel on the web and Microsoft 365 Desktop (interactive fetch()),
+ * plus a zero-fetch Power Automate writer mode ("write_pre_fetched") for flows using Power
+ * Automate's native HTTP action with Secure Inputs.
+ * Zero third-party dependencies. Never hardcode dos_sk_... keys in this file or workbook cells.
+ *
+ * Supported workflows:
+ *   1. batch_table         — Check every row in the active Excel Table (or used range) via fetch()
+ *                            and write: Canonical URI | Trạng thái hiệu lực | Khoảng hiệu lực (valid_range) | Nguồn chính thức (official_url) | Ghi chú / Cảnh báo
+ *   2. tra_cuu             — traCuuLuat(): POST /v1/law/search
+ *   3. kiem_tra_hieu_luc   — kiemTraHieuLuc(): POST /v1/law/effectiveness (auto /citations/verify fallback for non-URI citations)
+ *   4. xac_minh_trich_dan  — xacMinhTrichDan(): POST /v1/law/citations/verify
+ *   5. write_pre_fetched   — Write pre-fetched JSON results from a Power Automate HTTP action into the active table (zero fetch() calls)
+ *
+ * @license Apache-2.0
+ */
+
+const DOS_LAW_BASE_URL = "https://api.dos.ai/v1/law";
+const MAX_QUERY_CHARS = 1000;
+const MAX_CLAIM_CHARS = 4000;
+const MAX_DOC_NUMBER_CHARS = 128;
+const MAX_DOMAINS = 20;
+
+const ISO_DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
+const CANONICAL_URI_RE =
+  /^vn\/(?:hp|bl|luat|nq|pl|l|nd|qd|tt|ttlt|ct|vbhn|cv|tb|khac)\/(?:19|20|21)\d{2}\/[a-z0-9](?:[a-z0-9-]{0,62}[a-z0-9])?(?:\/(?:part|ch|sec|art|cl|pt|app)-[a-z0-9]+(?:-[a-z0-9]+)*)*$/;
+const SEGMENT_RE = /^(part|ch|sec|art|cl|pt|app)-([a-z0-9]+(?:-[a-z0-9]+)*)$/;
+const SEGMENT_DEPTH: Record<string, number> = {
+  part: 1,
+  app: 1,
+  ch: 2,
+  sec: 3,
+  art: 4,
+  cl: 5,
+  pt: 6,
+};
+
+const EFFECTIVENESS_STATUS_VI: Record<string, string> = {
+  effective: "Còn hiệu lực",
+  amended: "Sửa đổi một phần",
+  expired: "Hết hiệu lực",
+  not_yet_effective: "Chưa có hiệu lực",
+};
+
+const VERDICT_LABELS_VI: Record<string, string> = {
+  supported: "Hợp lệ (Có căn cứ)",
+  partially_supported: "Hỗ trợ một phần (Cần kiểm tra thêm)",
+  contradicted: "Mâu thuẫn với văn bản gốc",
+  not_found: "Không tìm thấy căn cứ",
+  expired: "Hết hiệu lực tại mốc ngày tra cứu",
+};
+
+type OfficeAction =
+  | "batch_table"
+  | "tra_cuu"
+  | "kiem_tra_hieu_luc"
+  | "xac_minh_trich_dan"
+  | "write_pre_fetched";
+
+interface ApiCallResult {
+  ok: boolean;
+  status: number;
+  data?: Record<string, unknown>;
+  message?: string;
+}
+
+interface LawRowResult {
+  ok: boolean;
+  status?: number;
+  canonicalUri: string;
+  statusVi: string;
+  validRangeText: string;
+  officialUrl: string;
+  notes: string;
+  summary: string;
+}
+
+interface ScriptRunResult {
+  ok: boolean;
+  action: OfficeAction;
+  processedRows: number;
+  succeededRows: number;
+  errorRows: number;
+  targetName: string;
+  canonicalUri: string;
+  statusVi: string;
+  validRangeText: string;
+  officialUrl: string;
+  message: string;
+}
+
+/**
+ * Main Office Script entry point for Excel on the web, M365 Desktop, and Power Automate.
+ * Returns a single uniform ScriptRunResult interface (per Office Scripts schema rules).
+ *
+ * Note on Power Automate: Microsoft Office Scripts blocks fetch() inside Power Automate's
+ * headless runner. Use action="write_pre_fetched" with preFetchedJson from Power Automate's
+ * native HTTP action (Secure Inputs enabled), or run batch_table/tra_cuu/kiem_tra_hieu_luc/xac_minh_trich_dan
+ * interactively inside Excel on the web / M365 Desktop with a runtime apiKey.
+ *
+ * @param workbook Active Excel workbook injected by Office Scripts.
+ * @param apiKey Runtime DOS API key (dos_sk_...) for interactive Excel runs. Leave empty for write_pre_fetched.
+ * @param action Workflow action: "batch_table" | "tra_cuu" | "kiem_tra_hieu_luc" | "xac_minh_trich_dan" | "write_pre_fetched".
+ * @param inputText Query, Canonical URI, or citation for single-item actions (optional: defaults to active cell).
+ * @param asOfDate Point-in-time date in YYYY-MM-DD format (e.g., "2026-07-01").
+ * @param domains Optional comma-separated legal domain slugs (e.g., "tax,e-invoices").
+ * @param limit Maximum results for tra_cuu (1..50, default 3).
+ * @param targetSheetName Optional worksheet name (defaults to active worksheet).
+ * @param tableName Optional Excel Table name on the worksheet (defaults to active-cell table or first table).
+ * @param preFetchedJson Optional JSON array string of REST v1 responses when action="write_pre_fetched" from Power Automate.
+ */
+async function main(
+  workbook: ExcelScript.Workbook,
+  apiKey: string = "",
+  action: OfficeAction = "batch_table",
+  inputText: string = "",
+  asOfDate: string = "",
+  domains: string = "",
+  limit: number = 3,
+  targetSheetName: string = "",
+  tableName: string = "",
+  preFetchedJson: string = ""
+): Promise<ScriptRunResult> {
+  const validActions: OfficeAction[] = [
+    "batch_table",
+    "tra_cuu",
+    "kiem_tra_hieu_luc",
+    "xac_minh_trich_dan",
+    "write_pre_fetched",
+  ];
+  if (validActions.indexOf(action) === -1) {
+    throw new Error(
+      `Tham số action không hợp lệ ("${String(action)}"). Chỉ chấp nhận: ${validActions.join(", ")}.`
+    );
+  }
+
+  if (action === "write_pre_fetched") {
+    return writePreFetchedTableResults(workbook, preFetchedJson, targetSheetName, tableName);
+  }
+
+  const keyCheck = validateApiKey_(apiKey);
+  if (!keyCheck.ok) {
+    throw new Error(keyCheck.message);
+  }
+
+  const trimmedDate = String(asOfDate ?? "").trim();
+  if (trimmedDate) {
+    const dateCheck = validateAsOfDate_(trimmedDate, { allowEmpty: false });
+    if (!dateCheck.ok) {
+      throw new Error(dateCheck.message);
+    }
+  }
+
+  if (action === "batch_table") {
+    return runActiveTableBatch(workbook, keyCheck.value, trimmedDate, targetSheetName, tableName);
+  }
+
+  const activeCell = workbook.getActiveCell();
+  const effectiveInput = String(inputText ?? "").trim() || String(activeCell.getText() ?? "").trim();
+  if (!effectiveInput) {
+    throw new Error(
+      "Thiếu nội dung đầu vào: Vui lòng nhập tham số inputText hoặc chọn ô chứa từ khóa/trích dẫn trước khi chạy."
+    );
+  }
+
+  let result: LawRowResult;
+  if (action === "tra_cuu") {
+    result = await traCuuLuat(keyCheck.value, effectiveInput, domains, limit, trimmedDate);
+  } else if (action === "kiem_tra_hieu_luc") {
+    result = await kiemTraHieuLuc(keyCheck.value, effectiveInput, trimmedDate);
+  } else if (action === "xac_minh_trich_dan") {
+    result = await xacMinhTrichDan(keyCheck.value, effectiveInput, trimmedDate);
+  } else {
+    throw new Error(`Tham số action không hợp lệ ("${String(action)}").`);
+  }
+
+  if (!String(inputText ?? "").trim()) {
+    const sheet = activeCell.getWorksheet();
+    const outCell = sheet.getCell(activeCell.getRowIndex(), activeCell.getColumnIndex() + 1);
+    if (!String(outCell.getText() ?? "").trim()) {
+      outCell.setValue(escapeSpreadsheetFormula_(result.summary));
+    }
+  }
+
+  return {
+    ok: result.ok,
+    action,
+    processedRows: 1,
+    succeededRows: result.ok ? 1 : 0,
+    errorRows: result.ok ? 0 : 1,
+    targetName: activeCell.getWorksheet().getName(),
+    canonicalUri: result.canonicalUri,
+    statusVi: result.statusVi,
+    validRangeText: result.validRangeText,
+    officialUrl: result.officialUrl,
+    message: result.summary,
+  };
+}
+
+/**
+ * Tra cứu quy định pháp luật Việt Nam qua POST /v1/law/search.
+ */
+async function traCuuLuat(
+  apiKey: string,
+  query: string,
+  domains: string = "",
+  limit: number = 3,
+  asOfDate: string = ""
+): Promise<LawRowResult> {
+  const cleanQuery = String(query ?? "").trim().slice(0, MAX_QUERY_CHARS);
+  if (!cleanQuery) {
+    const msg = "Thiếu câu hỏi hoặc từ khóa tra cứu pháp luật.";
+    return {
+      ok: false,
+      canonicalUri: "",
+      statusVi: "Lỗi đầu vào",
+      validRangeText: "",
+      officialUrl: "",
+      notes: msg,
+      summary: msg,
+    };
+  }
+
+  const dateCheck = validateAsOfDate_(asOfDate, { allowEmpty: true });
+  if (!dateCheck.ok) {
+    return {
+      ok: false,
+      canonicalUri: "",
+      statusVi: "Lỗi ngày tra cứu",
+      validRangeText: "",
+      officialUrl: "",
+      notes: dateCheck.message,
+      summary: dateCheck.message,
+    };
+  }
+
+  const payload: Record<string, unknown> = {
+    query: cleanQuery,
+    limit: normalizeLimit_(limit, 3),
+  };
+  const parsedDomains = normalizeDomains_(domains);
+  if (parsedDomains.length > 0) {
+    payload.domains = parsedDomains;
+  }
+  if (dateCheck.value) {
+    payload.as_of_date = dateCheck.value;
+  }
+
+  const res = await callDosLawApi_(apiKey, "POST", "/search", payload);
+  if (!res.ok) {
+    return {
+      ok: false,
+      status: res.status,
+      canonicalUri: "",
+      statusVi: `Lỗi HTTP ${res.status || "kết nối"}`,
+      validRangeText: "",
+      officialUrl: "",
+      notes: res.message || "Lỗi gọi API",
+      summary: res.message || "Lỗi gọi API",
+    };
+  }
+
+  return formatSearchPack_(res.data || {});
+}
+
+/**
+ * Kiểm tra hiệu lực theo thời điểm qua POST /v1/law/effectiveness.
+ * Tự động gọi POST /v1/law/citations/verify làm fallback nếu đầu vào chưa phải Canonical URI.
+ */
+async function kiemTraHieuLuc(
+  apiKey: string,
+  uriOrCitation: string,
+  asOfDate: string = ""
+): Promise<LawRowResult> {
+  const target = String(uriOrCitation ?? "").trim();
+  if (!target) {
+    const msg = "Thiếu Canonical URI hoặc trích dẫn văn bản cần kiểm tra hiệu lực.";
+    return {
+      ok: false,
+      canonicalUri: "",
+      statusVi: "Lỗi đầu vào",
+      validRangeText: "",
+      officialUrl: "",
+      notes: msg,
+      summary: msg,
+    };
+  }
+
+  const dateCheck = validateAsOfDate_(asOfDate, { defaultToToday: true });
+  if (!dateCheck.ok) {
+    return {
+      ok: false,
+      canonicalUri: isCanonicalUri_(target) ? target : "",
+      statusVi: "Lỗi ngày tra cứu",
+      validRangeText: "",
+      officialUrl: "",
+      notes: dateCheck.message,
+      summary: dateCheck.message,
+    };
+  }
+  const dateStr = dateCheck.value;
+
+  let resolvedUri = target;
+  let docNumber = "";
+  let officialUrl = "";
+  let hasSilver = false;
+
+  if (!isCanonicalUri_(target)) {
+    const parsed = parseCitationString_(target);
+    const verifyPayload: Record<string, unknown> = {
+      claim_text: parsed.claimText,
+      cited_doc_number: parsed.citedDocNumber,
+      as_of_date: dateStr,
+    };
+    if (parsed.citedArticle) {
+      verifyPayload.cited_article = parsed.citedArticle;
+    }
+
+    const verifyRes = await callDosLawApi_(apiKey, "POST", "/citations/verify", verifyPayload);
+    if (!verifyRes.ok) {
+      return {
+        ok: false,
+        status: verifyRes.status,
+        canonicalUri: "",
+        statusVi: `Lỗi HTTP ${verifyRes.status || "kết nối"}`,
+        validRangeText: "",
+        officialUrl: "",
+        notes: verifyRes.message || "Lỗi xác minh trích dẫn",
+        summary: verifyRes.message || "Lỗi xác minh trích dẫn",
+      };
+    }
+
+    const vData = verifyRes.data || {};
+    const vPack = (vData.evidence_pack as Record<string, unknown>) || {};
+    const vEvidence = Array.isArray(vPack.evidence)
+      ? (vPack.evidence as Record<string, unknown>[])
+      : [];
+    const verdict = String(vData.verdict || "");
+    const allowedVerdict =
+      !verdict ||
+      verdict === "supported" ||
+      verdict === "partially_supported" ||
+      verdict === "expired";
+
+    if (vData.citation_exists === false || !allowedVerdict || vEvidence.length === 0 || !vEvidence[0]?.node_uri) {
+      const statusVi =
+        verdict === "contradicted" ? mapVerdictVi_("contradicted") : "Không tìm thấy căn cứ";
+      const notFoundMsg =
+        verdict === "contradicted"
+          ? `Trích dẫn "${target}" mâu thuẫn với văn bản gốc tại ngày ${dateStr}.`
+          : `Không tìm thấy Canonical URI xác thực cho "${target}" tại ngày ${dateStr}.`;
+      return {
+        ok: true,
+        canonicalUri: "",
+        statusVi,
+        validRangeText: "",
+        officialUrl: String(vEvidence[0]?.official_url || ""),
+        notes: notFoundMsg,
+        summary: notFoundMsg,
+      };
+    }
+
+    resolvedUri = String(vEvidence[0].node_uri);
+    docNumber = String(vEvidence[0].doc_number || "");
+    officialUrl = String(vEvidence[0].official_url || "");
+    hasSilver = vEvidence[0].quality_tier === "silver";
+  }
+
+  const effRes = await callDosLawApi_(apiKey, "POST", "/effectiveness", {
+    doc_uri_or_node_uri: resolvedUri,
+    as_of_date: dateStr,
+  });
+  if (!effRes.ok) {
+    return {
+      ok: false,
+      status: effRes.status,
+      canonicalUri: resolvedUri,
+      statusVi: `Lỗi HTTP ${effRes.status || "kết nối"}`,
+      validRangeText: "",
+      officialUrl,
+      notes: effRes.message || "Lỗi kiểm tra hiệu lực",
+      summary: effRes.message || "Lỗi kiểm tra hiệu lực",
+    };
+  }
+
+  const eff = effRes.data || {};
+  const finalUri = String(eff.uri || resolvedUri);
+
+  // Best-effort lookup for official_url when caller passed a Canonical URI directly.
+  if (!officialUrl && finalUri) {
+    const artRes = await callDosLawApi_(apiKey, "GET", "/article", undefined, {
+      node_uri: finalUri,
+      as_of_date: dateStr,
+    });
+    if (artRes.ok) {
+      const artPack = (artRes.data?.evidence_pack as Record<string, unknown>) || {};
+      const artEv = Array.isArray(artPack.evidence)
+        ? (artPack.evidence as Record<string, unknown>[])
+        : [];
+      if (artEv[0]?.official_url) {
+        officialUrl = String(artEv[0].official_url);
+      }
+      if (!docNumber && artEv[0]?.doc_number) {
+        docNumber = String(artEv[0].doc_number);
+      }
+      if (artEv[0]?.quality_tier === "silver") {
+        hasSilver = true;
+      }
+    }
+  }
+
+  return formatEffectivenessData_(eff, resolvedUri, docNumber, officialUrl, hasSilver, dateStr);
+}
+
+/**
+ * Xác minh trích dẫn pháp lý chống bịa đặt qua POST /v1/law/citations/verify.
+ */
+async function xacMinhTrichDan(
+  apiKey: string,
+  citation: string,
+  asOfDate: string = ""
+): Promise<LawRowResult> {
+  const cleanCitation = String(citation ?? "").trim();
+  if (!cleanCitation) {
+    const msg = "Thiếu trích dẫn cần xác minh.";
+    return {
+      ok: false,
+      canonicalUri: "",
+      statusVi: "Lỗi đầu vào",
+      validRangeText: "",
+      officialUrl: "",
+      notes: msg,
+      summary: msg,
+    };
+  }
+
+  const dateCheck = validateAsOfDate_(asOfDate, { allowEmpty: true });
+  if (!dateCheck.ok) {
+    return {
+      ok: false,
+      canonicalUri: isCanonicalUri_(cleanCitation) ? cleanCitation : "",
+      statusVi: "Lỗi ngày tra cứu",
+      validRangeText: "",
+      officialUrl: "",
+      notes: dateCheck.message,
+      summary: dateCheck.message,
+    };
+  }
+  const dateStr = dateCheck.value;
+
+  let citedDocNumber = "";
+  let citedArticle = "";
+  let claimText = cleanCitation;
+  const uriExistenceOnly = isCanonicalUri_(cleanCitation);
+
+  if (uriExistenceOnly) {
+    const artRes = await callDosLawApi_(apiKey, "GET", "/article", undefined, {
+      node_uri: cleanCitation,
+      ...(dateStr ? { as_of_date: dateStr } : {}),
+    });
+    if (!artRes.ok) {
+      if (artRes.status === 404) {
+        const notFoundUri = `Không tìm thấy căn cứ cho Canonical URI: ${cleanCitation}`;
+        return {
+          ok: true,
+          canonicalUri: cleanCitation,
+          statusVi: "Không tìm thấy căn cứ",
+          validRangeText: "",
+          officialUrl: "",
+          notes: notFoundUri,
+          summary: notFoundUri,
+        };
+      }
+      return {
+        ok: false,
+        status: artRes.status,
+        canonicalUri: cleanCitation,
+        statusVi: `Lỗi HTTP ${artRes.status || "kết nối"}`,
+        validRangeText: "",
+        officialUrl: "",
+        notes: artRes.message || "Lỗi truy vấn điều khoản",
+        summary: artRes.message || "Lỗi truy vấn điều khoản",
+      };
+    }
+    const artPack = (artRes.data?.evidence_pack as Record<string, unknown>) || {};
+    const artEv = Array.isArray(artPack.evidence)
+      ? (artPack.evidence as Record<string, unknown>[])
+      : [];
+    if (artEv.length === 0 || !artEv[0]?.doc_number) {
+      const notFoundUri = `Không tìm thấy căn cứ cho Canonical URI: ${cleanCitation}`;
+      return {
+        ok: true,
+        canonicalUri: cleanCitation,
+        statusVi: "Không tìm thấy căn cứ",
+        validRangeText: "",
+        officialUrl: "",
+        notes: notFoundUri,
+        summary: notFoundUri,
+      };
+    }
+    citedDocNumber = String(artEv[0].doc_number);
+    claimText = String(artEv[0].excerpt || cleanCitation);
+  } else {
+    const parsed = parseCitationString_(cleanCitation);
+    citedDocNumber = parsed.citedDocNumber;
+    citedArticle = parsed.citedArticle;
+    claimText = parsed.claimText;
+  }
+
+  const verifyPayload: Record<string, unknown> = {
+    claim_text: claimText.slice(0, MAX_CLAIM_CHARS),
+    cited_doc_number: citedDocNumber.slice(0, MAX_DOC_NUMBER_CHARS),
+  };
+  if (citedArticle) {
+    verifyPayload.cited_article = citedArticle.slice(0, MAX_DOC_NUMBER_CHARS);
+  }
+  if (dateStr) {
+    verifyPayload.as_of_date = dateStr;
+  }
+
+  const verifyRes = await callDosLawApi_(apiKey, "POST", "/citations/verify", verifyPayload);
+  if (!verifyRes.ok) {
+    return {
+      ok: false,
+      status: verifyRes.status,
+      canonicalUri: "",
+      statusVi: `Lỗi HTTP ${verifyRes.status || "kết nối"}`,
+      validRangeText: "",
+      officialUrl: "",
+      notes: verifyRes.message || "Lỗi xác minh trích dẫn",
+      summary: verifyRes.message || "Lỗi xác minh trích dẫn",
+    };
+  }
+
+  return formatVerifyResponse_(
+    verifyRes.data || {},
+    uriExistenceOnly ? cleanCitation : "",
+    uriExistenceOnly
+  );
+}
+
+/**
+ * Batch runner across rows of the active Excel Table (selected cell's table or first table,
+ * or active sheet used range). Writes structured Vietnamese output columns:
+ *   Canonical URI | Trạng thái hiệu lực | Khoảng hiệu lực (valid_range) | Nguồn chính thức (official_url) | Ghi chú / Cảnh báo
+ */
+async function runActiveTableBatch(
+  workbook: ExcelScript.Workbook,
+  apiKey: string,
+  defaultAsOfDate: string = "",
+  targetSheetName: string = "",
+  tableName: string = ""
+): Promise<ScriptRunResult> {
+  const ctx = resolveTargetTableContext_(workbook, targetSheetName, tableName);
+  if (ctx.rows.length === 0) {
+    return {
+      ok: true,
+      action: "batch_table",
+      processedRows: 0,
+      succeededRows: 0,
+      errorRows: 0,
+      targetName: ctx.targetName,
+      canonicalUri: "",
+      statusVi: "",
+      validRangeText: "",
+      officialUrl: "",
+      message: "Bảng hiện chưa có dòng dữ liệu nào để kiểm tra.",
+    };
+  }
+
+  const cols = resolveBatchColumns_(ctx);
+  let processedRows = 0;
+  let succeededRows = 0;
+  let errorRows = 0;
+  let stoppedEarlyStatus = 0;
+  let stoppedAtRow = 0;
+  const colBuffers: string[][] = cols.outputColIndices.map(() => []);
+
+  for (let r = 0; r < ctx.rows.length; r += 1) {
+    const row = ctx.rows[r] || [];
+    const cellInput = String(row[cols.effectiveInputCol] ?? "").trim();
+    if (!cellInput) {
+      for (let c = 0; c < cols.outputColIndices.length; c += 1) {
+        colBuffers[c].push("");
+      }
+      continue;
+    }
+
+    processedRows += 1;
+    const rawMode = cols.modeCol >= 0 ? String(row[cols.modeCol] ?? "") : "";
+    const rawDate = cols.dateCol >= 0 ? String(row[cols.dateCol] ?? "").trim() : "";
+    const rowDate = rawDate || defaultAsOfDate;
+    const rowDomains = cols.domainCol >= 0 ? String(row[cols.domainCol] ?? "") : "";
+    const mode = normalizeBatchMode_(rawMode);
+
+    let res: LawRowResult;
+    if (mode === null) {
+      res = {
+        ok: false,
+        canonicalUri: "",
+        statusVi: "Lỗi chế độ",
+        validRangeText: "",
+        officialUrl: "",
+        notes: `Chế độ không hợp lệ ("${rawMode.trim()}"). Chỉ hỗ trợ: hieu_luc, xac_minh, tra_cuu.`,
+        summary: "",
+      };
+    } else if (mode === "tra_cuu") {
+      res = await traCuuLuat(apiKey, cellInput, rowDomains, 3, rowDate);
+    } else if (mode === "xac_minh_trich_dan") {
+      res = await xacMinhTrichDan(apiKey, cellInput, rowDate);
+    } else {
+      res = await kiemTraHieuLuc(apiKey, cellInput, rowDate);
+    }
+
+    if (res.ok) {
+      succeededRows += 1;
+    } else {
+      errorRows += 1;
+    }
+
+    colBuffers[0].push(escapeSpreadsheetFormula_(res.canonicalUri));
+    colBuffers[1].push(escapeSpreadsheetFormula_(res.statusVi));
+    colBuffers[2].push(escapeSpreadsheetFormula_(res.validRangeText));
+    colBuffers[3].push(escapeSpreadsheetFormula_(res.officialUrl));
+    colBuffers[4].push(escapeSpreadsheetFormula_(sanitizeSecrets_(res.notes, apiKey)));
+
+    if (!res.ok && (res.status === 401 || res.status === 402 || res.status === 429)) {
+      stoppedEarlyStatus = res.status;
+      stoppedAtRow = r + 1;
+      break;
+    }
+  }
+
+  writeBatchBuffers_(ctx, cols, colBuffers, colBuffers[0].length);
+
+  const message = stoppedEarlyStatus
+    ? `Đã dừng sớm tại dòng ${stoppedAtRow} do lỗi HTTP ${stoppedEarlyStatus} và lưu ${colBuffers[0].length} dòng đã xử lý trên "${ctx.targetName}" (${succeededRows} thành công, ${errorRows} lỗi).`
+    : `Đã xử lý ${processedRows} dòng trên "${ctx.targetName}" (${succeededRows} thành công, ${errorRows} lỗi).`;
+
+  return {
+    ok: errorRows === 0,
+    action: "batch_table",
+    processedRows,
+    succeededRows,
+    errorRows,
+    targetName: ctx.targetName,
+    canonicalUri: "",
+    statusVi: "",
+    validRangeText: "",
+    officialUrl: "",
+    message,
+  };
+}
+
+/**
+ * Power Automate-safe writer: takes JSON responses produced by Power Automate's native HTTP action
+ * (which holds DOS_API_KEY via Secure Inputs) and writes the 5 Vietnamese output columns into Excel
+ * without making any fetch() call inside Office Scripts.
+ * Requires a JSON array whose length and order match the table rows 1:1 (pass {} or null for blank rows).
+ */
+function writePreFetchedTableResults(
+  workbook: ExcelScript.Workbook,
+  preFetchedJson: string,
+  targetSheetName: string = "",
+  tableName: string = ""
+): ScriptRunResult {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(String(preFetchedJson ?? ""));
+  } catch {
+    throw new Error("Tham số preFetchedJson không phải JSON hợp lệ từ Power Automate HTTP.");
+  }
+  if (!Array.isArray(parsed)) {
+    throw new Error("Tham số preFetchedJson phải là một mảng JSON ([...]) khớp từng dòng của bảng.");
+  }
+  const items = parsed as unknown[];
+
+  const ctx = resolveTargetTableContext_(workbook, targetSheetName, tableName);
+  if (ctx.rows.length === 0) {
+    if (items.length > 0) {
+      throw new Error(
+        `Bảng hiện có 0 dòng dữ liệu nhưng preFetchedJson có ${items.length} phần tử.`
+      );
+    }
+    return {
+      ok: true,
+      action: "write_pre_fetched",
+      processedRows: 0,
+      succeededRows: 0,
+      errorRows: 0,
+      targetName: ctx.targetName,
+      canonicalUri: "",
+      statusVi: "",
+      validRangeText: "",
+      officialUrl: "",
+      message: "Bảng hiện chưa có dòng dữ liệu nào để ghi kết quả.",
+    };
+  }
+
+  if (items.length !== ctx.rows.length) {
+    throw new Error(
+      `Số phần tử trong preFetchedJson (${items.length}) không khớp số dòng trong bảng (${ctx.rows.length}). Hãy truyền đúng ${ctx.rows.length} phần tử (dùng {} hoặc null cho dòng trống) để tránh lệch dòng.`
+    );
+  }
+
+  const cols = resolveBatchColumns_(ctx);
+  const colBuffers: string[][] = cols.outputColIndices.map(() => []);
+  let processedRows = 0;
+  let succeededRows = 0;
+  let errorRows = 0;
+
+  for (let r = 0; r < ctx.rows.length; r += 1) {
+    const rawItem = items[r];
+    if (!rawItem || typeof rawItem !== "object" || Array.isArray(rawItem) || Object.keys(rawItem).length === 0) {
+      for (let c = 0; c < cols.outputColIndices.length; c += 1) {
+        colBuffers[c].push("");
+      }
+      continue;
+    }
+
+    const rawRec = rawItem as Record<string, unknown>;
+    const hasHttpStatus = typeof rawRec.statusCode === "number" && Number.isFinite(rawRec.statusCode);
+    const wrappedBody =
+      hasHttpStatus && rawRec.body && typeof rawRec.body === "object" && !Array.isArray(rawRec.body)
+        ? (rawRec.body as Record<string, unknown>)
+        : null;
+    const item = wrappedBody || rawRec;
+
+    processedRows += 1;
+    let formatted: LawRowResult;
+    if (hasHttpStatus && (rawRec.statusCode as number) >= 400) {
+      const statusNum = rawRec.statusCode as number;
+      const errObj =
+        item.error && typeof item.error === "object" ? (item.error as Record<string, unknown>) : {};
+      const errCode = errObj.code ? String(errObj.code) : "";
+      const errMsg = sanitizeSecrets_(
+        String(errObj.message ?? item.message ?? (typeof item.error === "string" ? item.error : ""))
+      );
+      formatted = {
+        ok: false,
+        canonicalUri: "",
+        statusVi: `Lỗi HTTP ${statusNum}${errCode ? ` (${errCode})` : ""}`,
+        validRangeText: "",
+        officialUrl: "",
+        notes: errMsg || `Power Automate HTTP trả về mã lỗi ${statusNum}.`,
+        summary: "",
+      };
+    } else if (
+      item.error !== undefined &&
+      item.error !== null &&
+      item.error !== false &&
+      item.error !== ""
+    ) {
+      if (typeof item.error === "object") {
+        const errObj = item.error as Record<string, unknown>;
+        const errCode = errObj.code ? String(errObj.code) : "";
+        const errMsg = sanitizeSecrets_(errObj.message ? String(errObj.message) : "");
+        formatted = {
+          ok: false,
+          canonicalUri: "",
+          statusVi: errCode ? `Lỗi API (${errCode})` : "Lỗi API",
+          validRangeText: "",
+          officialUrl: "",
+          notes: errMsg || "Lỗi phản hồi từ API DOS.",
+          summary: "",
+        };
+      } else {
+        formatted = {
+          ok: false,
+          canonicalUri: "",
+          statusVi: "Lỗi API",
+          validRangeText: "",
+          officialUrl: "",
+          notes: sanitizeSecrets_(String(item.error)),
+          summary: "",
+        };
+      }
+    } else if ("effectiveness_status" in item) {
+      formatted = formatEffectivenessData_(
+        item,
+        "",
+        String(item.doc_number ?? ""),
+        String(item.official_url ?? ""),
+        Boolean(item.has_silver ?? item.quality_tier === "silver"),
+        String(item.as_of_date ?? "")
+      );
+    } else if ("verdict" in item) {
+      formatted = formatVerifyResponse_(item, "");
+    } else if ("evidence" in item) {
+      formatted = formatSearchPack_(item);
+    } else {
+      formatted = {
+        ok: Boolean(item.ok ?? true),
+        canonicalUri: String(item.canonicalUri ?? item.node_uri ?? item.uri ?? ""),
+        statusVi: String(item.statusVi ?? item.status ?? ""),
+        validRangeText: String(item.validRangeText ?? formatValidRange_(item.valid_range)),
+        officialUrl: String(item.officialUrl ?? item.official_url ?? ""),
+        notes: String(item.notes ?? item.message ?? ""),
+        summary: "",
+      };
+    }
+
+    if (formatted.ok) {
+      succeededRows += 1;
+    } else {
+      errorRows += 1;
+    }
+
+    colBuffers[0].push(escapeSpreadsheetFormula_(formatted.canonicalUri));
+    colBuffers[1].push(escapeSpreadsheetFormula_(formatted.statusVi));
+    colBuffers[2].push(escapeSpreadsheetFormula_(formatted.validRangeText));
+    colBuffers[3].push(escapeSpreadsheetFormula_(formatted.officialUrl));
+    colBuffers[4].push(escapeSpreadsheetFormula_(sanitizeSecrets_(formatted.notes)));
+  }
+
+  writeBatchBuffers_(ctx, cols, colBuffers, ctx.rows.length);
+
+  return {
+    ok: errorRows === 0,
+    action: "write_pre_fetched",
+    processedRows,
+    succeededRows,
+    errorRows,
+    targetName: ctx.targetName,
+    canonicalUri: "",
+    statusVi: "",
+    validRangeText: "",
+    officialUrl: "",
+    message: `Đã ghi ${processedRows} dòng từ Power Automate HTTP vào "${ctx.targetName}" (${succeededRows} thành công, ${errorRows} lỗi).`,
+  };
+}
+
+// ============================================================================
+// Table resolution & formatting helpers (zero external dependencies)
+// ============================================================================
+
+interface TableContext {
+  sheet: ExcelScript.Worksheet;
+  table: ExcelScript.Table | undefined;
+  headers: string[];
+  rows: string[][];
+  startRowIndex: number;
+  startColIndex: number;
+  targetName: string;
+}
+
+interface BatchColumns {
+  effectiveInputCol: number;
+  modeCol: number;
+  dateCol: number;
+  domainCol: number;
+  outputColIndices: number[];
+}
+
+function resolveTargetTableContext_(
+  workbook: ExcelScript.Workbook,
+  targetSheetName: string,
+  tableName: string
+): TableContext {
+  const sheet = targetSheetName
+    ? workbook.getWorksheet(targetSheetName)
+    : workbook.getActiveWorksheet();
+  if (!sheet) {
+    throw new Error(`Không tìm thấy trang tính "${targetSheetName}".`);
+  }
+
+  let table: ExcelScript.Table | undefined;
+  if (tableName) {
+    table = sheet.getTable(tableName) || workbook.getTable(tableName);
+    if (!table) {
+      throw new Error(`Không tìm thấy Excel Table "${tableName}".`);
+    }
+  } else {
+    const tables = sheet.getTables();
+    if (tables.length > 0) {
+      const activeCell = workbook.getActiveCell();
+      const activeRow = activeCell.getRowIndex();
+      const activeCol = activeCell.getColumnIndex();
+      const inSameSheet = activeCell.getWorksheet().getName() === sheet.getName();
+      if (inSameSheet) {
+        table = tables.find((t) => rangeContainsCell_(t.getRange(), activeRow, activeCol));
+      }
+      if (!table) {
+        table = tables[0];
+      }
+    }
+  }
+
+  if (table) {
+    const targetName = `${sheet.getName()} / ${table.getName()}`;
+    const headers = (table.getHeaderRowRange().getTexts()[0] || []).map((h) => String(h ?? ""));
+    if (table.getRowCount() === 0) {
+      return {
+        sheet,
+        table,
+        headers,
+        rows: [],
+        startRowIndex: table.getHeaderRowRange().getRowIndex() + 1,
+        startColIndex: table.getHeaderRowRange().getColumnIndex(),
+        targetName,
+      };
+    }
+    const bodyRange = table.getRangeBetweenHeaderAndTotal();
+    const rows = bodyRange.getTexts().map((r) => r.map((c) => String(c ?? "")));
+    return {
+      sheet,
+      table,
+      headers,
+      rows,
+      startRowIndex: bodyRange.getRowIndex(),
+      startColIndex: bodyRange.getColumnIndex(),
+      targetName,
+    };
+  }
+
+  const usedRange = sheet.getUsedRange();
+  if (!usedRange || usedRange.getRowCount() < 2) {
+    throw new Error(
+      "Trang tính chưa có dữ liệu bảng. Hãy tạo bảng (Ctrl+T) có dòng tiêu đề (vd: 'Trích dẫn / URI') và ít nhất 1 dòng dữ liệu."
+    );
+  }
+  const allTexts = usedRange.getTexts();
+  return {
+    sheet,
+    table: undefined,
+    headers: (allTexts[0] || []).map((h) => String(h ?? "")),
+    rows: allTexts.slice(1).map((r) => r.map((c) => String(c ?? ""))),
+    startRowIndex: usedRange.getRowIndex() + 1,
+    startColIndex: usedRange.getColumnIndex(),
+    targetName: sheet.getName(),
+  };
+}
+
+function rangeContainsCell_(range: ExcelScript.Range, row: number, col: number): boolean {
+  const r0 = range.getRowIndex();
+  const c0 = range.getColumnIndex();
+  return (
+    row >= r0 &&
+    row < r0 + range.getRowCount() &&
+    col >= c0 &&
+    col < c0 + range.getColumnCount()
+  );
+}
+
+function resolveBatchColumns_(ctx: TableContext): BatchColumns {
+  const reservedOutputAliases = [
+    "canonical uri",
+    "canonical uri (chuan hoa)",
+    "node_uri",
+    "trang thai hieu luc",
+    "trang thai hieu luc (ket qua)",
+    "khoang hieu luc (valid_range)",
+    "khoang hieu luc (ket qua)",
+    "khoang hieu luc",
+    "valid_range",
+    "nguon chinh thuc (official_url)",
+    "nguon chinh thuc (ket qua)",
+    "nguon chinh thuc",
+    "official_url",
+    "ghi chu / canh bao",
+    "ghi chu / canh bao (ket qua)",
+  ];
+
+  const isReservedOutputHeader = (headerText: string): boolean => {
+    const norm = normalizeHeader_(headerText);
+    return reservedOutputAliases.some((a) => norm === a);
+  };
+
+  // Search non-output columns first so re-running never misidentifies output columns as input.
+  const nonOutputIndices: number[] = [];
+  for (let i = 0; i < ctx.headers.length; i += 1) {
+    if (!isReservedOutputHeader(ctx.headers[i])) {
+      nonOutputIndices.push(i);
+    }
+  }
+
+  let inputCol = findColumnIndexFromPool_(ctx.headers, nonOutputIndices, [
+    "trich dan / uri",
+    "trich dan",
+    "citation",
+    "van ban",
+    "truy van",
+    "query",
+    "uri",
+  ]);
+  if (inputCol < 0) {
+    inputCol = 0;
+  }
+
+  const optionalPool = nonOutputIndices.filter((i) => i !== inputCol);
+  const modeCol = findColumnIndexFromPool_(ctx.headers, optionalPool, [
+    "che do",
+    "hanh dong",
+    "mode",
+    "action",
+  ]);
+  const dateCol = findColumnIndexFromPool_(ctx.headers, optionalPool, [
+    "ngay tra cuu",
+    "moc ngay",
+    "as_of_date",
+    "as of date",
+  ]);
+  const domainCol = findColumnIndexFromPool_(ctx.headers, optionalPool, [
+    "linh vuc",
+    "domains",
+    "domain",
+  ]);
+
+  const inputColsSet = new Set<number>([inputCol]);
+  if (modeCol >= 0) inputColsSet.add(modeCol);
+  if (dateCol >= 0) inputColsSet.add(dateCol);
+  if (domainCol >= 0) inputColsSet.add(domainCol);
+
+  const outputSpec = [
+    {
+      name: "Canonical URI",
+      fallbackName: "Canonical URI (Chuẩn hóa)",
+      aliases: ["canonical uri (chuan hoa)", "canonical uri", "node_uri"],
+    },
+    {
+      name: "Trạng thái hiệu lực",
+      fallbackName: "Trạng thái hiệu lực (Kết quả)",
+      aliases: ["trang thai hieu luc (ket qua)", "trang thai hieu luc"],
+    },
+    {
+      name: "Khoảng hiệu lực (valid_range)",
+      fallbackName: "Khoảng hiệu lực (Kết quả)",
+      aliases: ["khoang hieu luc (valid_range)", "khoang hieu luc (ket qua)", "khoang hieu luc", "valid_range"],
+    },
+    {
+      name: "Nguồn chính thức (official_url)",
+      fallbackName: "Nguồn chính thức (Kết quả)",
+      aliases: ["nguon chinh thuc (official_url)", "nguon chinh thuc (ket qua)", "nguon chinh thuc", "official_url"],
+    },
+    {
+      name: "Ghi chú / Cảnh báo",
+      fallbackName: "Ghi chú / Cảnh báo (Kết quả)",
+      aliases: ["ghi chu / canh bao (ket qua)", "ghi chu / canh bao"],
+    },
+  ];
+
+  const outputPool: number[] = [];
+  for (let i = 0; i < ctx.headers.length; i += 1) {
+    if (!inputColsSet.has(i)) {
+      outputPool.push(i);
+    }
+  }
+
+  const outputColIndices: number[] = [];
+  for (const colDef of outputSpec) {
+    // Match output columns strictly by exact normalized header so user columns like
+    // "Ghi chú nội bộ" or "Trạng thái hồ sơ" are never overwritten.
+    let idx = findColumnIndexFromPool_(ctx.headers, outputPool, colDef.aliases, true);
+    if (idx < 0) {
+      idx = ctx.headers.length;
+      const collidesWithInput = Array.from(inputColsSet).some(
+        (k) => normalizeHeader_(ctx.headers[k]) === normalizeHeader_(colDef.name)
+      );
+      const headerLabel = collidesWithInput ? colDef.fallbackName : colDef.name;
+      if (ctx.table) {
+        ctx.table.addColumn(idx, undefined, headerLabel);
+      } else {
+        ctx.sheet.getCell(ctx.startRowIndex - 1, ctx.startColIndex + idx).setValue(headerLabel);
+      }
+      ctx.headers.push(headerLabel);
+    }
+    outputColIndices.push(idx);
+  }
+
+  return {
+    effectiveInputCol: inputCol,
+    modeCol,
+    dateCol,
+    domainCol,
+    outputColIndices,
+  };
+}
+
+function writeBatchBuffers_(
+  ctx: TableContext,
+  cols: BatchColumns,
+  colBuffers: string[][],
+  rowCount: number = ctx.rows.length
+): void {
+  if (rowCount > 0) {
+    for (let c = 0; c < cols.outputColIndices.length; c += 1) {
+      const colIdx = cols.outputColIndices[c];
+      const values2D = colBuffers[c].slice(0, rowCount).map((v) => [v]);
+      const targetRange = ctx.sheet.getRangeByIndexes(
+        ctx.startRowIndex,
+        ctx.startColIndex + colIdx,
+        rowCount,
+        1
+      );
+      targetRange.setValues(values2D);
+    }
+  }
+
+  ctx.sheet
+    .getRangeByIndexes(
+      ctx.startRowIndex - 1,
+      ctx.startColIndex,
+      ctx.rows.length + 1,
+      ctx.headers.length
+    )
+    .getFormat()
+    .autofitColumns();
+}
+
+function formatSearchPack_(pack: Record<string, unknown>): LawRowResult {
+  const evidence = Array.isArray(pack.evidence) ? (pack.evidence as Record<string, unknown>[]) : [];
+  const warnings = Array.isArray(pack.warnings) ? [...(pack.warnings as string[])] : [];
+
+  if (pack.confidence === "insufficient_evidence" || evidence.length === 0) {
+    const emptyMsg =
+      "Không đủ căn cứ pháp lý xác thực cho truy vấn này." +
+      (warnings.length > 0 ? ` Lưu ý: ${warnings.join(" | ")}` : "");
+    return {
+      ok: true,
+      canonicalUri: "",
+      statusVi: "Không đủ căn cứ",
+      validRangeText: "",
+      officialUrl: "",
+      notes: emptyMsg,
+      summary: emptyMsg,
+    };
+  }
+
+  if (evidence.some((item) => item && item.quality_tier === "silver")) {
+    warnings.push("Có nguồn mức silver: khuyến nghị đối chiếu văn bản gốc.");
+  }
+
+  const top = evidence[0] || {};
+  const lines = evidence.map((item, idx) => {
+    const statusLabel = mapEffectivenessStatusVi_(String(item.effectiveness_at_date || ""));
+    const rangeLabel = formatValidRange_(item.valid_range);
+    const heading = String(item.breadcrumb || item.title || "");
+    const excerpt = String(item.excerpt || "").trim().replace(/\s+/g, " ").slice(0, 220);
+    return (
+      `[${idx + 1}] ${String(item.doc_number || "N/A")}` +
+      (heading ? ` — ${heading}` : "") +
+      ` | ${statusLabel} (${rangeLabel})` +
+      ` | URI: ${String(item.node_uri || "")}` +
+      ` | Nguồn: ${String(item.official_url || "")}` +
+      (excerpt ? `\n    Trích: ${excerpt}` : "")
+    );
+  });
+  if (warnings.length > 0) {
+    lines.push(`Lưu ý: ${warnings.join(" | ")}`);
+  }
+
+  const notesParts: string[] = [];
+  if (top.doc_number) notesParts.push(String(top.doc_number));
+  if (evidence.length > 1) notesParts.push(`Tổng ${evidence.length} căn cứ`);
+  if (warnings.length > 0) notesParts.push(`Lưu ý: ${warnings.join(" | ")}`);
+
+  return {
+    ok: true,
+    canonicalUri: String(top.node_uri || ""),
+    statusVi: mapEffectivenessStatusVi_(String(top.effectiveness_at_date || "")),
+    validRangeText: formatValidRange_(top.valid_range),
+    officialUrl: String(top.official_url || ""),
+    notes: notesParts.join(" | "),
+    summary: lines.join("\n"),
+  };
+}
+
+function formatEffectivenessData_(
+  eff: Record<string, unknown>,
+  fallbackUri: string,
+  docNumber: string,
+  officialUrl: string,
+  hasSilver: boolean,
+  dateStr: string
+): LawRowResult {
+  const finalUri = String(eff.uri || fallbackUri || "");
+  const extraNotes: string[] = [];
+  if (docNumber) {
+    extraNotes.push(docNumber);
+  }
+  if (hasSilver) {
+    extraNotes.push("Có nguồn mức silver: khuyến nghị đối chiếu văn bản gốc.");
+  }
+
+  const statusVi = mapEffectivenessStatusVi_(String(eff.effectiveness_status || ""));
+  const validRangeText = formatValidRange_(eff.valid_range);
+  const edges = Array.isArray(eff.modifying_edges)
+    ? (eff.modifying_edges as Record<string, unknown>[])
+    : [];
+  const warnings = Array.isArray(eff.warnings) ? (eff.warnings as string[]) : [];
+
+  if (edges.length > 0) {
+    const edgesSummary = edges
+      .slice(0, 3)
+      .map(
+        (edge) =>
+          `${String(edge.relation_type || "modified_by")}: ${String(edge.source_node_uri || "")}` +
+          (edge.effective_from ? ` (${String(edge.effective_from)})` : "")
+      )
+      .join("; ");
+    extraNotes.push(`Tác động: ${edgesSummary}`);
+  }
+  if (warnings.length > 0) {
+    extraNotes.push(`Lưu ý: ${warnings.join(" | ")}`);
+  }
+
+  const summaryParts = [
+    `${statusVi} (mốc ${String(eff.as_of_date || dateStr)})${docNumber ? ` — ${docNumber}` : ""}`,
+    `Khoảng hiệu lực: ${validRangeText}`,
+    `URI: ${finalUri}`,
+  ];
+  if (officialUrl) summaryParts.push(`Nguồn: ${officialUrl}`);
+  if (extraNotes.length > 0) summaryParts.push(extraNotes.join(" | "));
+
+  return {
+    ok: true,
+    canonicalUri: finalUri,
+    statusVi,
+    validRangeText,
+    officialUrl,
+    notes: extraNotes.join(" | "),
+    summary: summaryParts.join(" | "),
+  };
+}
+
+function formatVerifyResponse_(
+  res: Record<string, unknown>,
+  fallbackUri: string,
+  uriExistenceOnly: boolean = false
+): LawRowResult {
+  const verdict = String(res.verdict || "");
+  const verdictVi =
+    uriExistenceOnly && verdict === "supported"
+      ? "URI tồn tại (Có căn cứ)"
+      : mapVerdictVi_(verdict);
+  const pack = (res.evidence_pack as Record<string, unknown>) || {};
+  const evidence = Array.isArray(pack.evidence) ? (pack.evidence as Record<string, unknown>[]) : [];
+  const top = evidence[0] || {};
+  const warnings = Array.isArray(pack.warnings) ? [...(pack.warnings as string[])] : [];
+  if (top.quality_tier === "silver") {
+    warnings.push("Nguồn mức silver: khuyến nghị đối chiếu văn bản gốc.");
+  }
+
+  const effText =
+    res.effective_on_date === true
+      ? "Còn hiệu lực"
+      : res.effective_on_date === false
+      ? "Không còn hiệu lực"
+      : "Chưa xác định hiệu lực";
+
+  const canonicalUri = String(top.node_uri || fallbackUri || "");
+  const validRangeText = formatValidRange_(top.valid_range);
+  const officialUrl = String(top.official_url || "");
+  const notesParts = [
+    `Tồn tại: ${res.citation_exists ? "Có" : "Không"}`,
+    `Hiệu lực: ${effText}`,
+  ];
+  if (uriExistenceOnly) {
+    notesParts.push("Kiểm tra tồn tại URI (không phải nhận định tự do)");
+  }
+  if (top.doc_number) notesParts.unshift(String(top.doc_number));
+  if (warnings.length > 0) notesParts.push(`Lưu ý: ${warnings.join(" | ")}`);
+
+  const summaryParts = [
+    verdictVi,
+    `Tồn tại: ${res.citation_exists ? "Có" : "Không"}`,
+    `Hiệu lực: ${effText}`,
+  ];
+  if (canonicalUri) summaryParts.push(`URI: ${canonicalUri}`);
+  if (officialUrl) summaryParts.push(`Nguồn: ${officialUrl}`);
+  if (warnings.length > 0) summaryParts.push(`Lưu ý: ${warnings.join(" | ")}`);
+
+  return {
+    ok: true,
+    canonicalUri,
+    statusVi: verdictVi,
+    validRangeText,
+    officialUrl,
+    notes: notesParts.join(" | "),
+    summary: summaryParts.join(" | "),
+  };
+}
+
+async function callDosLawApi_(
+  apiKey: string,
+  method: string,
+  path: string,
+  body?: Record<string, unknown>,
+  query?: Record<string, string | undefined>
+): Promise<ApiCallResult> {
+  const keyCheck = validateApiKey_(apiKey);
+  if (!keyCheck.ok) {
+    return { ok: false, status: 0, message: keyCheck.message };
+  }
+
+  let url = DOS_LAW_BASE_URL + path;
+  if (query) {
+    const qsParts: string[] = [];
+    for (const key of Object.keys(query)) {
+      const val = query[key];
+      if (val !== undefined && val !== null && String(val) !== "") {
+        qsParts.push(`${encodeURIComponent(key)}=${encodeURIComponent(String(val))}`);
+      }
+    }
+    if (qsParts.length > 0) {
+      url += `?${qsParts.join("&")}`;
+    }
+  }
+
+  const headers: Record<string, string> = {
+    Authorization: `Bearer ${keyCheck.value}`,
+    Accept: "application/json",
+  };
+  const init: RequestInit = {
+    method: method.toUpperCase(),
+    headers,
+  };
+  if (body !== undefined) {
+    headers["Content-Type"] = "application/json";
+    init.body = JSON.stringify(body);
+  }
+
+  let response: Response;
+  try {
+    response = await fetch(url, init);
+  } catch (err) {
+    const errText = sanitizeSecrets_(err instanceof Error ? err.message : String(err), keyCheck.value);
+    return { ok: false, status: 0, message: `Lỗi kết nối api.dos.ai: ${errText}` };
+  }
+
+  const rawText = await response.text();
+  let parsed: Record<string, unknown> | null = null;
+  if (rawText) {
+    try {
+      parsed = JSON.parse(rawText) as Record<string, unknown>;
+    } catch {
+      parsed = null;
+    }
+  }
+
+  if (response.status >= 200 && response.status < 300) {
+    return { ok: true, status: response.status, data: parsed || {} };
+  }
+
+  const errObj = (parsed?.error as Record<string, unknown>) || {};
+  const errCode = errObj.code ? String(errObj.code) : "";
+  const errMsg = sanitizeSecrets_(errObj.message ? String(errObj.message) : "", keyCheck.value);
+  const reqId = String(errObj.request_id || response.headers.get("x-request-id") || "");
+  const reqSuffix = reqId ? ` [Request-Id: ${sanitizeSecrets_(reqId, keyCheck.value)}]` : "";
+
+  if (response.status === 401) {
+    return {
+      ok: false,
+      status: 401,
+      message:
+        "Lỗi 401 (UNAUTHORIZED): API key không hợp lệ hoặc đã hết hạn. Kiểm tra lại tham số apiKey hoặc Secure Input trong Power Automate." +
+        reqSuffix,
+    };
+  }
+  if (response.status === 402) {
+    return {
+      ok: false,
+      status: 402,
+      message:
+        "Lỗi 402 (Payment Required): Tài khoản đã hết hạn mức hoặc tính năng yêu cầu nâng cấp gói / nạp credit tại https://app.dos.ai/billing." +
+        reqSuffix,
+    };
+  }
+  if (response.status === 429) {
+    const retryAfter = response.headers.get("retry-after") || "";
+    const retryNote = retryAfter
+      ? ` Vui lòng thử lại sau ${retryAfter} giây.`
+      : " Vui lòng thử lại sau ít phút.";
+    return {
+      ok: false,
+      status: 429,
+      message: `Lỗi 429 (Rate Limit): Vượt giới hạn tần suất gọi API.${retryNote}${reqSuffix}`,
+    };
+  }
+  if (response.status === 503 && errCode === "AI_DISABLED") {
+    return {
+      ok: false,
+      status: 503,
+      message: `Lỗi 503 (AI_DISABLED): Tính năng AI đang bị tắt cho tổ chức/môi trường.${reqSuffix}`,
+    };
+  }
+
+  return {
+    ok: false,
+    status: response.status,
+    message:
+      `Lỗi API HTTP ${response.status}` +
+      (errCode ? ` (${errCode})` : "") +
+      (errMsg ? `: ${errMsg}` : "") +
+      reqSuffix,
+  };
+}
+
+function validateApiKey_(apiKey: string): { ok: true; value: string } | { ok: false; message: string } {
+  const clean = typeof apiKey === "string" ? apiKey.trim() : "";
+  if (!clean) {
+    return {
+      ok: false,
+      message:
+        "Thiếu API key: Vui lòng truyền tham số apiKey khi chạy trong Excel (hoặc dùng bước HTTP của Power Automate). Lấy khóa tại https://app.dos.ai.",
+    };
+  }
+  const lower = clean.toLowerCase();
+  if (
+    lower === "dos_sk_..." ||
+    lower === "your_api_key" ||
+    lower === "your-dos-api-key" ||
+    lower === "paste_your_dos_api_key" ||
+    lower === "changeme" ||
+    clean.includes("...") ||
+    /\s/.test(clean)
+  ) {
+    return {
+      ok: false,
+      message: "API key không hợp lệ: Vui lòng nhập khóa dos_sk_... thực tế từ https://app.dos.ai.",
+    };
+  }
+  return { ok: true, value: clean };
+}
+
+function validateAsOfDate_(
+  rawDate: string,
+  options: { allowEmpty?: boolean; defaultToToday?: boolean }
+): { ok: true; value: string } | { ok: false; message: string } {
+  const text = String(rawDate ?? "").trim();
+  if (!text) {
+    if (options.defaultToToday) {
+      return { ok: true, value: getTodayIsoDate_() };
+    }
+    if (options.allowEmpty) {
+      return { ok: true, value: "" };
+    }
+    return {
+      ok: false,
+      message: "Thiếu ngày as_of_date: Vui lòng nhập theo định dạng YYYY-MM-DD (vd: 2026-07-01).",
+    };
+  }
+
+  if (!ISO_DATE_RE.test(text)) {
+    return {
+      ok: false,
+      message: `Ngày không đúng định dạng YYYY-MM-DD ("${text}"). Ví dụ hợp lệ: 2026-07-01.`,
+    };
+  }
+
+  const parts = text.split("-");
+  const year = Number(parts[0]);
+  const month = Number(parts[1]);
+  const day = Number(parts[2]);
+  const dt = new Date(Date.UTC(year, month - 1, day));
+  if (dt.getUTCFullYear() !== year || dt.getUTCMonth() !== month - 1 || dt.getUTCDate() !== day) {
+    return {
+      ok: false,
+      message: `Ngày lịch không tồn tại ("${text}"). Vui lòng kiểm tra lại định dạng YYYY-MM-DD.`,
+    };
+  }
+
+  return { ok: true, value: text };
+}
+
+function getTodayIsoDate_(): string {
+  try {
+    return new Intl.DateTimeFormat("en-CA", {
+      timeZone: "Asia/Ho_Chi_Minh",
+      year: "numeric",
+      month: "2-digit",
+      day: "2-digit",
+    }).format(new Date());
+  } catch {
+    return new Date().toISOString().slice(0, 10);
+  }
+}
+
+function isCanonicalUri_(value: string): boolean {
+  const trimmed = String(value ?? "").trim();
+  if (trimmed.length < 8 || trimmed.length > 256 || !CANONICAL_URI_RE.test(trimmed)) {
+    return false;
+  }
+  const segments = trimmed.split("/").slice(4);
+  let lastDepth = 0;
+  for (const seg of segments) {
+    const m = seg.match(SEGMENT_RE);
+    if (!m) return false;
+    const depth = SEGMENT_DEPTH[m[1]] || 0;
+    if (depth <= lastDepth) return false;
+    lastDepth = depth;
+  }
+  return true;
+}
+
+function parseCitationString_(rawText: string): {
+  claimText: string;
+  citedDocNumber: string;
+  citedArticle: string;
+} {
+  const text = String(rawText ?? "").trim().replace(/\s+/g, " ");
+  const docMatch = text.match(/\d{1,5}(?:\/\d{4})?\/[A-Za-z0-9ĐđÀ-ỹ-]+/i);
+  const articleMatch = text.match(
+    /(?:Điểm\s+[a-zđ0-9]+\s+)?(?:Khoản\s+\d+[a-z]?\s+)?Điều\s+\d+[a-z]?/i
+  );
+  return {
+    claimText: text.slice(0, MAX_CLAIM_CHARS),
+    citedDocNumber: (docMatch ? docMatch[0] : text).slice(0, MAX_DOC_NUMBER_CHARS),
+    citedArticle: articleMatch ? articleMatch[0].trim().slice(0, MAX_DOC_NUMBER_CHARS) : "",
+  };
+}
+
+function normalizeDomains_(domains: string): string[] {
+  if (!domains) return [];
+  const items: string[] = [];
+  for (const part of String(domains).split(",")) {
+    const clean = part.trim();
+    if (clean && items.indexOf(clean) === -1) {
+      items.push(clean);
+    }
+  }
+  return items.slice(0, MAX_DOMAINS);
+}
+
+function normalizeLimit_(limit: number, defaultVal: number): number {
+  const n = Number.parseInt(String(limit ?? ""), 10);
+  if (!Number.isFinite(n)) return defaultVal;
+  return Math.min(Math.max(n, 1), 50);
+}
+
+function mapEffectivenessStatusVi_(status: string): string {
+  return EFFECTIVENESS_STATUS_VI[status] || status || "Chưa rõ";
+}
+
+function mapVerdictVi_(verdict: string): string {
+  return VERDICT_LABELS_VI[verdict] || verdict || "Chưa rõ";
+}
+
+function formatValidRange_(validRange: unknown): string {
+  if (!Array.isArray(validRange) || validRange.length !== 2) {
+    return "Không rõ";
+  }
+  return `${validRange[0] || "..."} → ${validRange[1] || "hiện tại"}`;
+}
+
+function normalizeHeader_(text: string): string {
+  return String(text ?? "")
+    .trim()
+    .toLowerCase()
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .replace(/đ/g, "d")
+    .replace(/\s+/g, " ");
+}
+
+function findColumnIndexFromPool_(
+  headers: string[],
+  pool: number[],
+  aliases: string[],
+  exactOnly: boolean = false
+): number {
+  // Pass 1: exact normalized match.
+  for (const alias of aliases) {
+    for (const i of pool) {
+      const norm = normalizeHeader_(headers[i]);
+      if (norm && norm === alias) {
+        return i;
+      }
+    }
+  }
+  if (exactOnly) {
+    return -1;
+  }
+  // Pass 2: word-boundary match so "mode" never matches "model".
+  for (const alias of aliases) {
+    const escaped = alias.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    const wordRe = new RegExp(`(?:^|[^a-z0-9])${escaped}(?:$|[^a-z0-9])`);
+    for (const i of pool) {
+      const norm = normalizeHeader_(headers[i]);
+      if (norm && wordRe.test(norm)) {
+        return i;
+      }
+    }
+  }
+  return -1;
+}
+
+function normalizeBatchMode_(
+  rawMode: string
+): "kiem_tra_hieu_luc" | "xac_minh_trich_dan" | "tra_cuu" | null {
+  const norm = normalizeHeader_(rawMode).replace(/[\s-]+/g, "_");
+  if (
+    !norm ||
+    norm === "hieu_luc" ||
+    norm === "kiem_tra_hieu_luc" ||
+    norm === "effectiveness" ||
+    norm === "effect"
+  ) {
+    return "kiem_tra_hieu_luc";
+  }
+  if (
+    norm === "xac_minh" ||
+    norm === "xac_minh_trich_dan" ||
+    norm === "verify" ||
+    norm === "verify_citation"
+  ) {
+    return "xac_minh_trich_dan";
+  }
+  if (norm === "tra_cuu" || norm === "tra_cuu_luat" || norm === "search") {
+    return "tra_cuu";
+  }
+  return null;
+}
+
+function escapeSpreadsheetFormula_(value: string): string {
+  const str = String(value ?? "");
+  return /^[=+\-@\t\r]/.test(str) ? "'" + str : str;
+}
+
+function sanitizeSecrets_(text: string, extraSecret: string = ""): string {
+  let out = String(text ?? "")
+    .replace(/Bearer\s+[^\s"',;]+/gi, "Bearer [REDACTED]")
+    .replace(/dos_sk_[A-Za-z0-9_.-]+/g, "dos_sk_[REDACTED]");
+  if (extraSecret && extraSecret.length >= 6) {
+    out = out.split(extraSecret).join("[REDACTED]");
+  }
+  return out;
+}
