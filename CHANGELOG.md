@@ -6,6 +6,20 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.7.0] - 2026-12-17
+
+### Added
+- **Discord & Microsoft Teams Vietnamese Legal Bot Starters (`examples/discord-law-bot/`, `examples/teams-law-bot/`):** Added zero-extra-dependency Node 22+ bot starters powered by `@dos.ai/law` supporting Discord `/luat` slash subcommands (`tra`, `hieuluc`, `xacminh`, `help`, fail-closed Ed25519 `crypto.verify` + deferred follow-ups and Discord Embed alerts) and Microsoft Teams Outgoing Webhook commands (`/tra`, `/hieuluc`, `/xacminh`, `/help`, constant-time HMAC verification + ±5-minute timestamp/activity deduplication + Adaptive Card v1.4 responses), fail-closed Legal Watch `HMAC-SHA256` intake with SSRF-guarded outbound URL allowlists, bilingual docs, and offline unit tests (#131, PR #139).
+- **Google ADK & PydanticAI Python Integration Templates & Guides:** Added zero-extra-dependency Python templates (`examples/python/integration_google_adk.py` with `GoogleAdkLawTool`/`GoogleAdkLawToolset` + 2-agent `knowledge_researcher` / `citation_verifier` pipeline, and `examples/python/integration_pydantic_ai.py` with `AsyncDosLawClient` `RunContext[DosLawDeps]` + `StructuredLegalAnswer` fail-closed validator) supporting `--offline` loopback mocks and live `DOS_API_KEY`, bilingual guides (`docs/integrations/google-adk.md`, `docs/integrations/pydantic-ai.md`, `docs/vi/integrations-google-adk.md`, `docs/vi/integrations-pydantic-ai.md`), and `tests/test_integrations_adk_pydantic.py` (#132, PR #138).
+- **Claude Agent SDK TypeScript Template & `pre-commit` Citation Audit Hook:** Added zero-extra-dependency TypeScript Claude Agent SDK integration (`examples/typescript/integration-claude-agent.ts` with Streamable HTTP MCP config helpers, `toAnthropicTools`, `createLawToolExecutor`, scoped `PreToolUse` mode isolation, fail-closed `PostToolUse` `verify_citation`/`check_obligations` guards, and `assertTurnHasVerifiedCitations`), local `pre-commit` hooks (`.pre-commit-hooks.yaml`, `scripts/precommit-audit-citations.mjs` with workspace-bounded path checks and isolated temp-dir `npx` fallback), bilingual guides (`docs/integrations/claude-agent-sdk.md`, `docs/vi/integrations-claude-agent-sdk.md`, `docs/pre-commit.md`, `docs/vi/pre-commit.md`), and `tests/claude-agent-and-precommit.test.mjs` (#133, PR #140).
+- **Real-World Vietnamese Legal Workflow Scenario Packs (`collections/`):** Expanded deterministic Postman, Insomnia, and Bruno API collections (`scripts/generate-collections.mjs`, `collections/`) with 4 end-to-end 4-step workflow scenario packs (`VAT & Tax Rate Transitions 2025 → 2026`, `E-Invoice & Accounting Compliance`, `Labor & Social Insurance HR Check`, `Legal Watch & Change Monitoring`), bilingual docs (`collections/README.md`, `collections/README.vi.md`), and `tests/collections-scenarios.test.mjs` (#134, PR #136).
+- **Official MCP Registry Publishing Workflow, Validator & npm `mcpName` Readiness:** Added opt-in `.github/workflows/mcp-registry-publish.yml` supporting both `ai.dos/law` (DNS TXT) and `io.github.DOS/luat` (GitHub OIDC) with pinned SHA-256 `mcp-publisher` verification, zero-dep `scripts/validate-mcp-registry.mjs` (checking `2025-12-11` schema, cross-SDK version parity, and `--require-mcp-name`), bilingual guide (`docs/mcp-registry.md`, `docs/vi/mcp-registry.md`), `tests/mcp-registry.test.mjs`, and `"mcpName": "ai.dos/law"` in `sdks/typescript/package.json` (#135, PR #137, #141).
+
+### Changed
+- Wired `scripts/validate-mcp-registry.mjs --require-mcp-name`, `tests/mcp-registry.test.mjs`, `tests/collections-scenarios.test.mjs`, `tests/claude-agent-and-precommit.test.mjs`, `tests/test_integrations_adk_pydantic.py`, and offline `tsc --noEmit` + unit checks for `examples/discord-law-bot` and `examples/teams-law-bot` (using local `sdks/typescript/dist/index.js` without registry `npm install`) into `.github/workflows/ci.yml` (#141).
+- Updated cross-links across `README.md`, `README.vi.md`, `examples/README.md`, `docs/integrations/README.md`, `docs/vi/integrations.md`, `docs/vi/README.md`, `ROADMAP.md`, and `ROADMAP.vi.md` (#141).
+- Bumped `@dos.ai/law` (`sdks/typescript`), `dos-law` (`sdks/python`), `doslaw` (`sdks/go`), `server.json`, `skills/` references, `examples/{telegram,zalo-oa,slack-lark,discord,teams}-law-bot`, `scripts/precommit-audit-citations.mjs`, `docs/pre-commit.md`, `docs/vi/pre-commit.md`, `docs/mcp-registry.md`, `docs/vi/mcp-registry.md`, `scripts/build-docs-site.mjs`, `site/app.js`, `tests/audit-citations-action.test.mjs`, `tests/claude-agent-and-precommit.test.mjs`, and regenerated `site/llms.txt` / `site/llms-full.txt` from `0.6.0` to `0.7.0` (#141).
+
 ## [0.6.0] - 2026-12-16
 
 ### Added
@@ -98,7 +112,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Thin zero-dependency `dos-law-check` developer CLI (`mcp-check`, `uri-check`, `webhook-sign`, `webhook-verify`, `webhook-send`) inside `@dos/law-sdk` (#15, #18).
 - CC-PO repository configuration (`docs/product-owner-config.md`) (#2).
 
-[Unreleased]: https://github.com/DOS/Luat/compare/v0.6.0...HEAD
+[Unreleased]: https://github.com/DOS/Luat/compare/v0.7.0...HEAD
+[0.7.0]: https://github.com/DOS/Luat/compare/v0.6.0...v0.7.0
 [0.6.0]: https://github.com/DOS/Luat/compare/v0.5.0...v0.6.0
 [0.5.0]: https://github.com/DOS/Luat/compare/v0.4.0...v0.5.0
 [0.4.0]: https://github.com/DOS/Luat/compare/v0.3.0...v0.4.0

@@ -19,7 +19,7 @@ This roadmap tracks the **DOS Legal Open Ecosystem (`DOS/Luat`)** — public SDK
 
 ---
 
-## Shipped Milestones (`v0.1.0` – `v0.6.0`)
+## Shipped Milestones (`v0.1.0` – `v0.7.0`)
 
 ### `v0.1.0` (2026-12-11) — Specs, MCP, TS/Python SDKs & Conformance Foundation
 - Established Closed Core + Open Ecosystem (`Apache-2.0`) repository layout and boundary guards.
@@ -64,6 +64,20 @@ All five Wave `v0.6.0` deliverables are **Shipped / Ready** on `main` (release-r
 
 ---
 
+### `v0.7.0` (2026-12-17) — Discord & Teams Bots, Google ADK / PydanticAI / Claude Agent SDK, `pre-commit` Hook, 4 Scenario Packs & MCP Registry Publishing
+
+All five Wave `v0.7.0` deliverables are **Shipped / Ready** on `main` (release-ready via [`#141`](https://github.com/DOS/Luat/issues/141)):
+
+| Deliverable | Tracking | Scope & Status |
+| --- | --- | --- |
+| **Discord & Microsoft Teams Legal Bot & Legal Watch Alert Starters** | [`#131`](https://github.com/DOS/Luat/issues/131) (PR `#139`) | **Shipped:** Zero-extra-dependency Node 22+ starters (`examples/discord-law-bot/`, `examples/teams-law-bot/`) with native Ed25519 (`crypto.verify`) / HMAC (`crypto.timingSafeEqual`) signature verification, Discord Embeds, Teams Adaptive Cards v1.4, SSRF-guarded outbound webhooks, and Legal Watch `HMAC-SHA256` alerts. |
+| **Google ADK & PydanticAI Python Guides & Templates** | [`#132`](https://github.com/DOS/Luat/issues/132) (PR `#138`) | **Shipped:** Zero-dependency Python guides and offline/live templates (`docs/integrations/{google-adk,pydantic-ai}.md`, `docs/vi/integrations-{google-adk,pydantic-ai}.md`, `examples/python/integration_{google_adk,pydantic_ai}.py`) with `FunctionTool`/`BaseToolset` and async `RunContext[DosLawDeps]` + `StructuredLegalAnswer` fail-closed citation guards. |
+| **Claude Agent SDK Template & `pre-commit` Citation Audit Hook** | [`#133`](https://github.com/DOS/Luat/issues/133) (PR `#140`) | **Shipped:** TypeScript Claude Agent SDK integration (`examples/typescript/integration-claude-agent.ts`, `docs/integrations/claude-agent-sdk.md`) with fail-closed `PreToolUse`/`PostToolUse` hooks, plus `.pre-commit-hooks.yaml`, `scripts/precommit-audit-citations.mjs`, and bilingual `pre-commit` docs (`docs/pre-commit.md`, `docs/vi/pre-commit.md`). |
+| **Real-World Vietnamese Legal Workflow Scenario Packs** | [`#134`](https://github.com/DOS/Luat/issues/134) (PR `#136`) | **Shipped:** Added 4 sequential 4-step workflow scenario packs (`VAT & Tax Transitions 2025 → 2026`, `E-Invoice & Accounting`, `Labor & Social Insurance`, `Legal Watch Monitoring`) across Postman, Insomnia, and Bruno (`collections/`, `scripts/generate-collections.mjs`, `tests/collections-scenarios.test.mjs`). |
+| **Official MCP Registry Publishing Workflow, Validator & npm `mcpName`** | [`#135`](https://github.com/DOS/Luat/issues/135) (PR `#137`), [`#141`](https://github.com/DOS/Luat/issues/141) | **Shipped:** Added opt-in `.github/workflows/mcp-registry-publish.yml`, zero-dep `scripts/validate-mcp-registry.mjs` (`--require-mcp-name` wired in CI), bilingual guide (`docs/mcp-registry.md`, `docs/vi/mcp-registry.md`), and `"mcpName": "ai.dos/law"` in `sdks/typescript/package.json`. |
+
+---
+
 ## Upcoming Upstream-Gated Milestones
 
 These ecosystem expansions depend on upstream `DOS/DOS.AI` core/gateway releases or owner-approved publication gates before OpenAPI/SDK/docs integration lands in `DOS/Luat`:
@@ -74,7 +88,7 @@ These ecosystem expansions depend on upstream `DOS/DOS.AI` core/gateway releases
 | **Enhanced Legal Watch Alerts** | Upstream `DOS/DOS.AI` | Legal Watch pipeline & granular change-diff webhook rollout | Extended `WebhookEvent` schema variants, clause-level diff alert templates, and channel starters for proactive regulatory monitoring. |
 | **Legal Risk Lookup** | Upstream `DOS/DOS.AI` | Compliance risk engine & API contract publication | Public schema, OpenAPI/MCP documentation, and SDK methods for structured statutory risk & penalty lookup anchored to Gold `version_id`s. |
 | **Vietnamese Legal AI Benchmark Scoreboard** | [`#5`](https://github.com/DOS/Luat/issues/5) | `DOS/DOS.AI#9835` (`packages/luat-eval`) Wave 1 Stream 4 Beta corpus runs | Publish sanitized `v0.1.0` 8-axis benchmark JSON & Markdown reports under `benchmarks/scoreboards/reports/` and update `benchmarks/README.md` via `scripts/render-scoreboard.mjs`. |
-| **Official MCP Registry Listing & Registry Releases** | [`server.json`](./server.json) | Owner approval & `ENABLE_REGISTRY_PUBLISH` OIDC activation | Live submission of `ai.dos/law` to the Official MCP Registry and tag-gated publishing of `@dos.ai/law` (npm) and `dos-law` (PyPI). |
+| **Official MCP Registry Listing & Registry Releases** | [`server.json`](./server.json) | Owner approval & `ENABLE_REGISTRY_PUBLISH` / `ENABLE_MCP_REGISTRY_PUBLISH` activation | Workflows, `mcpName`, and validators are ready; awaiting tag-gated publishing of `@dos.ai/law` (npm) & `dos-law` (PyPI) and live submission of `ai.dos/law` to the Official MCP Registry. |
 
 ---
 

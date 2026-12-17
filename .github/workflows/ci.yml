@@ -15,10 +15,13 @@ jobs:
         with:
           node-version: 22
       - run: node scripts/validate-specs.mjs
+      - run: node scripts/validate-mcp-registry.mjs --require-mcp-name
       - run: node scripts/render-scoreboard.mjs --check
       - run: node scripts/build-docs-site.mjs --check
       - run: node --test tests/smoke-live-contract.test.mjs
       - run: node --test tests/site-explorer.test.mjs
+      - run: node --test tests/mcp-registry.test.mjs
+      - run: node --test tests/collections-scenarios.test.mjs
 
   typescript-sdk:
     name: TypeScript SDK (@dos.ai/law)
@@ -82,12 +85,18 @@ jobs:
           pnpm exec tsc -p ../../examples/typescript/tsconfig.json &&
           pnpm exec tsc --noEmit -p ../../examples/zalo-oa-law-bot/tsconfig.json &&
           pnpm exec tsc --noEmit -p ../../examples/slack-lark-law-bot/tsconfig.json &&
-          pnpm exec tsc --noEmit -p ../../examples/telegram-law-bot/tsconfig.json
+          pnpm exec tsc --noEmit -p ../../examples/telegram-law-bot/tsconfig.json &&
+          pnpm exec tsc --noEmit -p ../../examples/discord-law-bot/tsconfig.json &&
+          pnpm exec tsc --noEmit -p ../../examples/teams-law-bot/tsconfig.json
       - run: node --experimental-strip-types scripts/run-conformance.mjs
       - run: node --test tests/audit-citations-action.test.mjs
+      - run: node --test tests/claude-agent-and-precommit.test.mjs
       - run: PYTHONPATH=sdks/python/src python -W error -m unittest discover -s tests -p "test_integrations_crewai_llamaindex.py" -v
+      - run: PYTHONPATH=sdks/python/src python -W error -m unittest discover -s tests -p "test_integrations_adk_pydantic.py" -v
       - run: npm --prefix examples/zalo-oa-law-bot test
       - run: npm --prefix examples/slack-lark-law-bot test
+      - run: npm --prefix examples/discord-law-bot test
+      - run: npm --prefix examples/teams-law-bot test
       - run: node --experimental-strip-types --test examples/telegram-law-bot/test/*.test.ts
 
   go-sdk:

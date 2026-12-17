@@ -19,7 +19,7 @@ Tài liệu này theo dõi lộ trình phát triển của **Hệ sinh thái M�
 
 ---
 
-## Các cột mốc đã phát hành (`v0.1.0` – `v0.6.0`)
+## Các cột mốc đã phát hành (`v0.1.0` – `v0.7.0`)
 
 ### `v0.1.0` (2026-12-11) — Nền tảng Đặc tả, MCP, SDK TypeScript/Python & Conformance
 - Thiết lập cấu trúc repository Closed Core + Open Ecosystem (`Apache-2.0`) và kiểm tra ranh giới tự động.
@@ -64,6 +64,20 @@ Toàn bộ 5 hạng mục của đợt phát hành `v0.6.0` đã hoàn tất (**
 
 ---
 
+### `v0.7.0` (2026-12-17) — Bot Discord & Teams, Google ADK / PydanticAI / Claude Agent SDK, Hook `pre-commit`, 4 Bộ kịch bản & MCP Registry
+
+Toàn bộ 5 hạng mục của đợt phát hành `v0.7.0` đã hoàn tất (**Shipped / Ready** trên `main`, đóng gói phát hành qua [`#141`](https://github.com/DOS/Luat/issues/141)):
+
+| Hạng mục | Issue | Phạm vi & Trạng thái |
+| --- | --- | --- |
+| **Bot Discord & Microsoft Teams kèm cảnh báo Legal Watch** | [`#131`](https://github.com/DOS/Luat/issues/131) (PR `#139`) | **Shipped:** Bộ khởi tạo Node 22+ không phụ thuộc ngoài (`examples/discord-law-bot/`, `examples/teams-law-bot/`) hỗ trợ xác minh Ed25519 (`crypto.verify`) / HMAC (`crypto.timingSafeEqual`), Discord Embeds, Teams Adaptive Card v1.4, chống SSRF và cảnh báo Legal Watch `HMAC-SHA256`. |
+| **Hướng dẫn & Mẫu tích hợp Python cho Google ADK & PydanticAI** | [`#132`](https://github.com/DOS/Luat/issues/132) (PR `#138`) | **Shipped:** Hướng dẫn và mẫu tích hợp Python ngoại tuyến/trực tiếp (`docs/vi/integrations-{google-adk,pydantic-ai}.md`, `examples/python/integration_{google_adk,pydantic_ai}.py`) với `FunctionTool`/`BaseToolset` và `RunContext[DosLawDeps]` + `StructuredLegalAnswer` fail-closed. |
+| **Mẫu Claude Agent SDK & `pre-commit` Hook kiểm toán trích dẫn** | [`#133`](https://github.com/DOS/Luat/issues/133) (PR `#140`) | **Shipped:** Mẫu tích hợp TypeScript (`examples/typescript/integration-claude-agent.ts`, `docs/vi/integrations-claude-agent-sdk.md`) với hook `PreToolUse`/`PostToolUse` fail-closed, cùng `.pre-commit-hooks.yaml`, `scripts/precommit-audit-citations.mjs` và tài liệu `docs/vi/pre-commit.md` / `docs/pre-commit.md`. |
+| **4 Bộ kịch bản Quy trình Pháp lý Việt Nam thực tế** | [`#134`](https://github.com/DOS/Luat/issues/134) (PR `#136`) | **Shipped:** Bổ sung 4 bộ kịch bản nối tiếp 4 bước (`Thuế GTGT 2025 → 2026`, `Hóa đơn điện tử`, `Lao động & BHXH`, `Legal Watch`) trên Postman, Insomnia và Bruno (`collections/`, `scripts/generate-collections.mjs`, `tests/collections-scenarios.test.mjs`). |
+| **Workflow phát hành Official MCP Registry, Validator & npm `mcpName`** | [`#135`](https://github.com/DOS/Luat/issues/135) (PR `#137`), [`#141`](https://github.com/DOS/Luat/issues/141) | **Shipped:** Bổ sung workflow opt-in `.github/workflows/mcp-registry-publish.yml`, trình kiểm tra `scripts/validate-mcp-registry.mjs` (`--require-mcp-name` trong CI), hướng dẫn song ngữ (`docs/vi/mcp-registry.md`, `docs/mcp-registry.md`) và `"mcpName": "ai.dos/law"` trong `sdks/typescript/package.json`. |
+
+---
+
 ## Các cột mốc sắp tới (Phụ thuộc Lõi Upstream / Cổng phê duyệt)
 
 Các mở rộng hệ sinh thái sau phụ thuộc vào tiến độ phát hành từ lõi/gateway `DOS/DOS.AI` hoặc phê duyệt phát hành của chủ sở hữu trước khi tích hợp vào `DOS/Luat`:
@@ -74,7 +88,7 @@ Các mở rộng hệ sinh thái sau phụ thuộc vào tiến độ phát hành
 | **Cảnh báo Legal Watch nâng cao (`Watch Alerts`)** | Upstream `DOS/DOS.AI` | Hoàn tất pipeline Legal Watch & webhook diff chi tiết từ lõi | Mở rộng schema `WebhookEvent`, mẫu cảnh báo biến động tới từng điều/khoản và bộ tích hợp kênh thông báo chủ động. |
 | **Tra cứu Rủi ro Pháp lý (`Legal Risk Lookup`)** | Upstream `DOS/DOS.AI` | Hoàn tất engine đánh giá rủi ro tuân thủ & công bố hợp đồng API | Bổ sung schema công khai, tài liệu OpenAPI/MCP và hàm SDK tra cứu rủi ro tuân thủ/chế tài xử phạt gắn `version_id` chuẩn Gold. |
 | **Công bố Bảng điểm Benchmark Vietnamese Legal AI** | [`#5`](https://github.com/DOS/Luat/issues/5) | Hoàn tất chạy đánh giá Wave 1 Stream 4 (`DOS/DOS.AI#9835` / `packages/luat-eval`) trên kho Beta | Công bố báo cáo JSON & Markdown 8 trục đã làm sạch theo `specs/benchmark-report.schema.json` tại `benchmarks/scoreboards/reports/` và cập nhật `benchmarks/README.md` qua `scripts/render-scoreboard.mjs`. |
-| **Niêm yết Official MCP Registry & Phát hành gói chính thức** | [`server.json`](./server.json) | Phê duyệt của chủ sở hữu & bật cờ `ENABLE_REGISTRY_PUBLISH` OIDC | Gửi đăng ký chính thức `ai.dos/law` lên Official MCP Registry và phát hành theo tag lên npm (`@dos.ai/law`) & PyPI (`dos-law`). |
+| **Niêm yết Official MCP Registry & Phát hành gói chính thức** | [`server.json`](./server.json) | Phê duyệt của chủ sở hữu & bật cờ `ENABLE_REGISTRY_PUBLISH` / `ENABLE_MCP_REGISTRY_PUBLISH` | Workflow, `mcpName` và bộ kiểm tra đã sẵn sàng; chờ kích hoạt phát hành theo tag lên npm (`@dos.ai/law`) & PyPI (`dos-law`) và gửi đăng ký `ai.dos/law` lên Official MCP Registry. |
 
 ---
 
