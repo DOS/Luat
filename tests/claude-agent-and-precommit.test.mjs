@@ -316,6 +316,46 @@ describe("Claude Agent SDK TypeScript template (examples/typescript/integration-
       claudeMod.assertTurnHasVerifiedCitations(pairedLedger, {
         answerText: "Theo Điều 11 Nghị định 123/2020/NĐ-CP và 59/2020/QH14 (Điều 5).",
       });
+      // Plain array-shaped MCP content block tool_response is also unwrapped cleanly
+      const arrayLedger = [];
+      const postHookArray = claudeMod.createVerifyCitationPostHook({
+        mode: "knowledge",
+        failMode: "throw",
+        ledger: arrayLedger,
+      });
+      await postHookArray({
+        hook_event_name: "PostToolUse",
+        tool_name: "mcp__dos-law__verify_citation",
+        tool_input: { cited_doc_number: "123/2020/NĐ-CP", cited_article: "Điều 11", as_of_date: "2025-12-31" },
+        tool_response: [
+          {
+            type: "text",
+            text: JSON.stringify({
+              verdict: "supported",
+              citation_exists: true,
+              effective_on_date: true,
+              evidence_pack: {
+                confidence: "high",
+                evidence: [{ node_uri: "vn/nd/2020/123-nd-cp/art-11", effectiveness_at_date: "effective" }],
+              },
+            }),
+          },
+        ],
+      });
+      assert.equal(arrayLedger.length, 1);
+
+      // Short document form check ("Nghị định 99/2021" rejected, verified short form & month/year dates pass)
+      assert.throws(
+        () =>
+          claudeMod.assertTurnHasVerifiedCitations(ledger, {
+            answerText: "Theo Nghị định 99/2021.",
+          }),
+        /unverified document/
+      );
+      claudeMod.assertTurnHasVerifiedCitations(ledger, {
+        answerText: "Theo Nghị định 123/2020 (Điều 11), hiệu lực từ tháng 07/2022.",
+      });
+
       claudeMod.assertTurnHasVerifiedCitations(ledger, {
         consume: true,
         answerText: "Theo 123/2020/NĐ-CP (vn/nd/2020/123-nd-cp/art-11).",
@@ -799,6 +839,7 @@ describe(".pre-commit-hooks.yaml schema and scripts/precommit-audit-citations.mj
       mkdirSync(outside, { recursive: true });
 
       writeFileSync(join(repo, "README.md"), "# Root\n", "utf8");
+      writeFileSync(join(repo, "..notes.md"), "# Leading double-dot filename\n", "utf8");
       writeFileSync(join(repo, "docs", "policy.md"), "Policy\n", "utf8");
       writeFileSync(join(outside, "secret.md"), "Secret\n", "utf8");
 
@@ -806,10 +847,10 @@ describe(".pre-commit-hooks.yaml schema and scripts/precommit-audit-citations.mj
       symlinkSync(outside, join(repo, "docs", "evil-dir"));
       symlinkSync(repo, repoLink);
 
-      const okResolved = resolveRepoFilePaths(["README.md", "docs/./policy.md"], repo);
+      const okResolved = resolveRepoFilePaths(["README.md", "..notes.md", "docs/./policy.md"], repo);
       assert.deepEqual(
         okResolved.files.map((f) => f.relPath),
-        ["docs/policy.md", "README.md"]
+        ["..notes.md", "docs/policy.md", "README.md"]
       );
 
       // Symlinked repo root + absolute path inside symlinked root (macOS /var vs /private/var)
@@ -882,6 +923,16 @@ describe(".pre-commit-hooks.yaml schema and scripts/precommit-audit-citations.mj
       "@dos.ai/law@0.6.0",
       "dos-law-check",
     ]);
+    assert.throws(
+      () =>
+        resolvePrecommitCliInvocation({
+          scriptDir: "/tmp/hook/scripts",
+          exists: () => false,
+          execPath: "C:\\Program Files\\nodejs\\node.exe",
+          platform: "win32",
+        }),
+      /npx-cli\.js/
+    );
   });
 
   it("validates flags, URLs, strict-mode invariants, and invokes execFileSync safely without shell", async () => {

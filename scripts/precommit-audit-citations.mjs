@@ -12,7 +12,7 @@ import {
   statSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
-import { dirname, isAbsolute, join, posix, relative, resolve, win32 } from "node:path";
+import { dirname, isAbsolute, join, posix, relative, resolve, sep, win32 } from "node:path";
 import { fileURLToPath } from "node:url";
 
 export const DEFAULT_BASE_URL = "https://api.dos.ai/v1/law";
@@ -281,7 +281,7 @@ export function parsePrecommitArgs(argv, env = process.env) {
 
 function isWithinRoot(repoRoot, targetPath) {
   const rel = relative(repoRoot, targetPath);
-  return rel === "" || (!rel.startsWith("..") && !isAbsolute(rel));
+  return rel === "" || (rel !== ".." && !rel.startsWith(`..${sep}`) && !isAbsolute(rel));
 }
 
 function resolveWithExistingAncestor(targetPath) {
@@ -434,6 +434,12 @@ export function resolvePrecommitCliInvocation({
         packageSpec: resolvedPkg,
       };
     }
+  }
+
+  if (platform === "win32") {
+    throw new Error(
+      `Could not locate npm's npx-cli.js alongside "${execPath}" on Windows (shell execution of npx.cmd is disabled for security). Build sdks/typescript first or install Node.js with bundled npm.`
+    );
   }
 
   return {

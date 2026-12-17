@@ -264,6 +264,9 @@ function unwrapHookToolPayload(raw: unknown): Record<string, unknown> {
     const parsed: unknown = JSON.parse(trimmed);
     return unwrapHookToolPayload(parsed);
   }
+  if (Array.isArray(raw)) {
+    return unwrapHookToolPayload({ content: raw });
+  }
   if (!isPlainRecord(raw)) {
     throw new CitationGuardError("Tool response payload must be a JSON object.", {
       code: "MALFORMED_TOOL_RESPONSE",
@@ -690,6 +693,9 @@ export function createVerifyCitationPostHook(
 }
 
 const DOC_NUMBER_IN_TEXT_RE = /(?<![\p{L}\p{N}_])\d+\/\d{4}\/[A-ZĐ][A-Z0-9Đ]*(?:-[A-Z0-9Đ]+)*(?![\p{L}\p{N}_])/giu;
+const SHORT_DOC_NUMBER_SOURCE =
+  "(?<![\\p{L}\\p{N}_])(?:Nghị\\s*định|Thông\\s*tư(?:\\s+liên\\s+tịch)?|Quyết\\s*định|Luật|Nghị\\s*quyết|Pháp\\s*lệnh|Chỉ\\s*thị)\\s+(?:số\\s+)?(\\d+\\/\\d{4})(?![\\/\\p{L}\\p{N}_])";
+const SHORT_DOC_NUMBER_IN_TEXT_RE = new RegExp(SHORT_DOC_NUMBER_SOURCE, "giu");
 const CANONICAL_URI_IN_TEXT_RE =
   /(?<![\p{L}\p{N}_])vn\/[a-z]+\/\d{4}\/[a-z0-9-]+(?:\/[a-z0-9-]+)*(?![\p{L}\p{N}_])/giu;
 const ARTICLE_IN_TEXT_RE = /(?<![\p{L}\p{N}_])Điều\s+(\d+[a-z]?)(?![\p{L}\p{N}_])/giu;
@@ -802,6 +808,18 @@ export function assertTurnHasVerifiedCitations(
     }
 
     const docOccurrences: Array<{ doc: string; start: number; end: number }> = [];
+    const verifiedByPrefix = new Map<string, Set<string>>();
+    for (const normDoc of verifiedDocs) {
+      const prefixMatch = /^(\d+-\d{4})(?:-|$)/.exec(normDoc);
+      if (prefixMatch?.[1]) {
+        let docsForPrefix = verifiedByPrefix.get(prefixMatch[1]);
+        if (!docsForPrefix) {
+          docsForPrefix = new Set<string>();
+          verifiedByPrefix.set(prefixMatch[1], docsForPrefix);
+        }
+        docsForPrefix.add(normDoc);
+      }
+    }
     for (const docMatch of options.answerText.matchAll(DOC_NUMBER_IN_TEXT_RE)) {
       const rawDoc = docMatch[0];
       const normDoc = normalizeDocNumber(rawDoc);
@@ -814,6 +832,23 @@ export function assertTurnHasVerifiedCitations(
       const start = docMatch.index ?? 0;
       docOccurrences.push({ doc: normDoc, start, end: start + rawDoc.length });
     }
+    for (const shortMatch of options.answerText.matchAll(SHORT_DOC_NUMBER_IN_TEXT_RE)) {
+      const shortNum = shortMatch[1];
+      if (!shortNum) continue;
+      const matchingDocs = verifiedByPrefix.get(normalizeDocNumber(shortNum));
+      if (!matchingDocs || matchingDocs.size === 0) {
+        throw new CitationGuardError(
+          `Fail-closed citation guard: answer cites unverified document "${shortMatch[0]}".`,
+          { code: "UNVERIFIED_CITATION", verdict: null, citedDocNumber: shortNum }
+        );
+      }
+      if (matchingDocs.size === 1) {
+        const [onlyDoc] = Array.from(matchingDocs);
+        const start = shortMatch.index ?? 0;
+        docOccurrences.push({ doc: onlyDoc, start, end: start + shortMatch[0].length });
+      }
+    }
+    docOccurrences.sort((a, b) => a.start - b.start);
 
     for (const articleMatch of options.answerText.matchAll(ARTICLE_IN_TEXT_RE)) {
       const artId = articleMatch[1]?.toLowerCase();
@@ -1177,6 +1212,7 @@ export async function runAnthropicMessagesLoopWithHooks(options: {
         if (abstainRequired && toolbox.ledger.length === 0) {
           if (
             /(?<![\p{L}\p{N}_])\d+\/\d{4}\/[A-ZĐ]/iu.test(answer) ||
+            new RegExp(SHORT_DOC_NUMBER_SOURCE, "iu").test(answer) ||
             /(?<![\p{L}\p{N}_])vn\/[a-z]+\/\d{4}\//iu.test(answer) ||
             /(?<![\p{L}\p{N}_])Điều\s+\d+[a-z]?(?![\p{L}\p{N}_])/iu.test(answer)
           ) {
