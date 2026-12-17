@@ -38,6 +38,7 @@ import {
   type VerifiedCitationRecord,
 } from "../../examples/typescript/integration-claude-agent.ts";
 
+// Luôn tạo mới verifiedLedger và sdkOptions cho từng query/phiên (không dùng chung giữa các phiên song song).
 const verifiedLedger: VerifiedCitationRecord[] = [];
 const sdkOptions = createClaudeSdkQueryOptions({
   mode: "knowledge",

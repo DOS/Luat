@@ -38,6 +38,7 @@ import {
   type VerifiedCitationRecord,
 } from "../../examples/typescript/integration-claude-agent.ts";
 
+// Create a fresh verifiedLedger & sdkOptions per query/session (never share across concurrent sessions).
 const verifiedLedger: VerifiedCitationRecord[] = [];
 const sdkOptions = createClaudeSdkQueryOptions({
   mode: "knowledge",

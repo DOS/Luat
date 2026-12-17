@@ -617,6 +617,65 @@ describe("Claude Agent SDK TypeScript template (examples/typescript/integration-
         fetchImpl: insufficientFetch,
       });
       assert.equal(abstainRes.abstained, true);
+
+      // Default failMode:"block" in Messages loop returns is_error tool_result when verify_citation contradicts, and still fails closed at turn end
+      let blockRound = 0;
+      let sawBlockedToolResult = false;
+      const contradictFetch = async (url, init) => {
+        if (String(url).endsWith("/v1/messages")) {
+          blockRound += 1;
+          if (blockRound === 1) {
+            return Response.json({
+              content: [
+                {
+                  type: "tool_use",
+                  id: "tu_c",
+                  name: "verify_citation",
+                  input: { claim_text: "bad", cited_doc_number: "999/2020/NĐ-CP" },
+                },
+              ],
+            });
+          }
+          const parsedBody = JSON.parse(String(init?.body ?? "{}"));
+          const lastUser = parsedBody.messages[parsedBody.messages.length - 1].content;
+          if (lastUser?.[0]?.is_error === true) {
+            sawBlockedToolResult = true;
+          }
+          return Response.json({
+            content: [{ type: "text", text: "Unable to verify." }],
+          });
+        }
+        return Response.json({
+          verdict: "contradicted",
+          citation_exists: true,
+          effective_on_date: true,
+          evidence_pack: {
+            query_as_of_date: "2025-12-31",
+            answer_mode: "knowledge",
+            confidence: "high",
+            evidence: [{ node_uri: "vn/nd/2020/999-nd-cp", effectiveness_at_date: "effective" }],
+            wiki_context: [],
+            warnings: [],
+          },
+        });
+      };
+      const contradictClient = new DosLawClient({
+        apiKey: "dos_sk_mock_contra",
+        baseUrl: "https://api.dos.ai/v1/law",
+        fetch: contradictFetch,
+        maxRetries: 0,
+      });
+      await assert.rejects(
+        () =>
+          claudeMod.runAnthropicMessagesLoopWithHooks({
+            dosClient: contradictClient,
+            anthropicApiKey: "sk-ant-mock-contra",
+            prompt: "Verify bad citation",
+            fetchImpl: contradictFetch,
+          }),
+        /NO_VERIFIED_CITATIONS/
+      );
+      assert.equal(sawBlockedToolResult, true);
     `);
   });
 });
@@ -890,6 +949,60 @@ describe(".pre-commit-hooks.yaml schema and scripts/precommit-audit-citations.mj
       assert.ok(calls[0].args.includes(realpathSync(specialFile)));
       assert.equal(outLines.join("\n").includes(secret), false);
       assert.equal(errLines.join("\n").includes(secret), false);
+
+      // Deduplicates malformed URI entries already reported by CLI
+      const badUriFile = join(ws, "dup-bad.md");
+      writeFileSync(badUriFile, "vn/nd/2020/123-nd-cp//art-10\n", "utf8");
+      const dupRes = await runPrecommitAudit({
+        argv: ["dup-bad.md"],
+        cwd: ws,
+        stdout: () => {},
+        stderr: () => {},
+        execFileSyncImpl: () =>
+          JSON.stringify({
+            ok: true,
+            mode: "offline",
+            citations: [
+              {
+                key: "bad-uri:vn/nd/2020/123-nd-cp//art-10",
+                kind: "canonical_uri",
+                matchedText: "vn/nd/2020/123-nd-cp//art-10",
+                canonicalUri: "vn/nd/2020/123-nd-cp//art-10",
+                status: "INVALID_URI",
+                invalid: true,
+                lines: [1],
+              },
+            ],
+          }),
+      });
+      assert.equal(dupRes.exitCode, 1);
+      assert.equal(dupRes.total, 1);
+      assert.equal(dupRes.issues, 1);
+
+      // Files > 2 MiB skip with WARN in non-strict mode, fail closed in strict mode
+      const hugeFile = join(ws, "huge.md");
+      writeFileSync(hugeFile, "a".repeat(2 * 1024 * 1024 + 16), "utf8");
+      const nonStrictHugeOut = [];
+      const nonStrictHuge = await runPrecommitAudit({
+        argv: ["huge.md"],
+        cwd: ws,
+        stdout: (l) => nonStrictHugeOut.push(l),
+        stderr: () => {},
+        execFileSyncImpl: () => {
+          throw new Error("Should not invoke CLI on skipped >2MiB file");
+        },
+      });
+      assert.equal(nonStrictHuge.exitCode, 0);
+      assert.match(nonStrictHugeOut.join("\n"), /WARN: huge\.md:1 \[SKIPPED\]/);
+
+      const strictHuge = await runPrecommitAudit({
+        argv: ["--strict", "huge.md"],
+        cwd: ws,
+        env: { DOS_API_KEY: secret },
+        stdout: () => {},
+        stderr: () => {},
+      });
+      assert.equal(strictHuge.exitCode, 1);
     } finally {
       rmSync(ws, { recursive: true, force: true });
     }

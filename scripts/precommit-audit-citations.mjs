@@ -303,9 +303,11 @@ function resolveWithExistingAncestor(targetPath) {
  * Resolves repository-bounded file paths while blocking `..` traversal,
  * out-of-repo absolute paths, and symlinks escaping `repoRoot`.
  */
-export function resolveRepoFilePaths(rawFiles, repoRootDir) {
+export function resolveRepoFilePaths(rawFiles, repoRootDir, options = {}) {
+  const strict = options.strict === true;
   const repoRoot = realpathSync(resolve(repoRootDir));
   const resolvedMap = new Map();
+  const skippedLargeFiles = [];
 
   for (const rawFile of rawFiles) {
     if (typeof rawFile !== "string" || rawFile.trim().length === 0 || rawFile.includes("\0") || rawFile === "-") {
@@ -360,13 +362,17 @@ export function resolveRepoFilePaths(rawFiles, repoRootDir) {
     if (!targetStat.isFile() || (!lstat.isFile() && !lstat.isSymbolicLink())) {
       throw new Error(`Path "${rawFile}" is not a regular file.`);
     }
+    const relPath = relative(repoRoot, candidateAbs).replace(/\\/g, "/");
     if (targetStat.size > MAX_AUDIT_FILE_BYTES) {
-      throw new Error(
-        `File "${rawFile}" (${targetStat.size} bytes) exceeds maximum allowed size of 2 MiB (${MAX_AUDIT_FILE_BYTES} bytes).`
-      );
+      if (strict) {
+        throw new Error(
+          `File "${rawFile}" (${targetStat.size} bytes) exceeds maximum allowed size of 2 MiB (${MAX_AUDIT_FILE_BYTES} bytes).`
+        );
+      }
+      skippedLargeFiles.push({ relPath, size: targetStat.size });
+      continue;
     }
 
-    const relPath = relative(repoRoot, candidateAbs).replace(/\\/g, "/");
     if (!resolvedMap.has(relPath)) {
       resolvedMap.set(relPath, { absPath: realTarget, relPath });
     }
@@ -375,6 +381,7 @@ export function resolveRepoFilePaths(rawFiles, repoRootDir) {
   return {
     repoRoot,
     files: Array.from(resolvedMap.values()).sort((a, b) => a.relPath.localeCompare(b.relPath)),
+    skippedLargeFiles,
   };
 }
 
@@ -707,7 +714,7 @@ export async function runPrecommitAudit(options = {}) {
 
   let resolved;
   try {
-    resolved = resolveRepoFilePaths(parsed.files, cwd);
+    resolved = resolveRepoFilePaths(parsed.files, cwd, { strict: parsed.strict });
   } catch (err) {
     const msg = sanitizeSingleLineError(err instanceof Error ? err.message : String(err), secretList);
     logErr(msg);
@@ -736,7 +743,9 @@ export async function runPrecommitAudit(options = {}) {
 
   const fileReports = [];
   const failures = [];
-  const warnings = [];
+  const warnings = resolved.skippedLargeFiles.map(
+    (entry) => `${entry.relPath}:1 [SKIPPED] Exceeds 2 MiB limit (${entry.size} bytes) in non-strict mode`
+  );
   let totalCitations = 0;
 
   try {
@@ -791,8 +800,13 @@ export async function runPrecommitAudit(options = {}) {
       }
 
       const textContent = readFileSync(file.absPath, "utf8");
-      const malformedUris = findMalformedCanonicalUris(textContent);
       const cliCitations = Array.isArray(report.citations) ? report.citations : [];
+      const seenCliUris = new Set(
+        cliCitations.flatMap((c) => [c?.canonicalUri, c?.matchedText].filter(Boolean))
+      );
+      const malformedUris = findMalformedCanonicalUris(textContent).filter(
+        (m) => !seenCliUris.has(m.canonicalUri) && !seenCliUris.has(m.matchedText)
+      );
       const combinedCitations = [...cliCitations, ...malformedUris];
       totalCitations += combinedCitations.length;
 

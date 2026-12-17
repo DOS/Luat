@@ -19,6 +19,8 @@ Mặc định cả hai hook quét các tệp văn bản và Markdown khớp bi�
 
 ## Cài đặt nhanh (`.pre-commit-config.yaml`)
 
+> **Lưu ý quan trọng (Trước khi phát hành npm):** Khi dùng hook từ xa (`repo: https://github.com/DOS/Luat`), bản clone git chưa có `sdks/typescript/dist/cli.js` nên sẽ fallback về `npx --package @dos.ai/law@0.6.0 dos-law-check`. Trước khi `@dos.ai/law` được phát hành lên npm (`ENABLE_REGISTRY_PUBLISH`), hãy dùng **Chạy nội bộ trong repo (`repo: local`)** bên dưới trên bản checkout `DOS/Luat` đã build để chạy trực tiếp `sdks/typescript/dist/cli.js`.
+
 ### 1. Hook chuẩn (Mặc định ngoại tuyến, tự chạy live khi có `DOS_API_KEY`)
 
 Thêm vào tệp `.pre-commit-config.yaml` trong dự án của bạn:

@@ -99,6 +99,7 @@ export interface ClaudeAgentToolboxOptions {
   includePaid?: boolean;
   readOnlyOnly?: boolean;
   allowSubscribeChanges?: boolean;
+  failMode?: "throw" | "block";
   names?: readonly LawToolName[];
 }
 
@@ -849,6 +850,9 @@ export interface ClaudeSdkQueryOptions {
  * Builds a complete `options` object ready to pass to `@anthropic-ai/claude-agent-sdk`'s
  * `query({ prompt, options })` with Streamable HTTP MCP (`https://api.dos.ai/mcp/law`)
  * and `PreToolUse` / `PostToolUse` citation & safety-split guards.
+ *
+ * Always create fresh options and `ledger` / `executionLedger` instances per session/query —
+ * never share one `options` object or ledger across concurrent agent sessions.
  */
 export function createClaudeSdkQueryOptions(options: {
   mode?: ClaudeAgentSafetyMode;
@@ -869,6 +873,8 @@ export function createClaudeSdkQueryOptions(options: {
     );
   }
   const mode: ClaudeAgentSafetyMode = options.mode ?? "knowledge";
+  const ledger = options.ledger ?? [];
+  const executionLedger = options.executionLedger ?? [];
   const mcp = createClaudeAgentMcpConfig({
     mode,
     apiKey,
@@ -886,8 +892,8 @@ export function createClaudeSdkQueryOptions(options: {
     ...(options.allowSubscribeChanges !== undefined
       ? { allowSubscribeChanges: options.allowSubscribeChanges }
       : {}),
-    ...(options.ledger !== undefined ? { ledger: options.ledger } : {}),
-    ...(options.executionLedger !== undefined ? { executionLedger: options.executionLedger } : {}),
+    ledger,
+    executionLedger,
   });
 
   return {
@@ -936,7 +942,7 @@ export function buildClaudeAgentLawToolbox(
   const executionLedger: CheckObligationsResponse[] = [];
   const hooks = createClaudeAgentHooks({
     mode,
-    failMode: "throw",
+    failMode: options.failMode ?? "throw",
     allowSubscribeChanges,
     ledger,
     executionLedger,
@@ -964,6 +970,7 @@ export async function runAnthropicMessagesLoopWithHooks(options: {
   prompt: string;
   mode?: ClaudeAgentSafetyMode;
   allowSubscribeChanges?: boolean;
+  failMode?: "throw" | "block";
   model?: string;
   maxRounds?: number;
   maxTokens?: number;
@@ -984,6 +991,7 @@ export async function runAnthropicMessagesLoopWithHooks(options: {
   const toolbox = buildClaudeAgentLawToolbox(options.dosClient, {
     mode,
     allowSubscribeChanges: options.allowSubscribeChanges,
+    failMode: options.failMode ?? "block",
   });
   const fetchImpl = options.fetchImpl ?? globalThis.fetch;
   const anthropicVersion = options.anthropicVersion ?? DEFAULT_ANTHROPIC_VERSION;

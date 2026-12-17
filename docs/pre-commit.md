@@ -19,6 +19,8 @@ By default, both hooks target Markdown and plain-text legal files matching `\.(?
 
 ## Quick Setup (`.pre-commit-config.yaml`)
 
+> **Important (Pre-publish Note):** Remote `pre-commit` checkouts (`repo: https://github.com/DOS/Luat`) do not contain built `sdks/typescript/dist/cli.js` and fall back to `npx --package @dos.ai/law@0.6.0 dos-law-check`. Until `@dos.ai/law` is published to npm (`ENABLE_REGISTRY_PUBLISH`), use the **Local Repository Hook** (`repo: local`) below inside a built `DOS/Luat` checkout so the hook runs directly from `sdks/typescript/dist/cli.js`.
+
 ### 1. Standard Hook (Offline Syntax Check by Default, Live with `DOS_API_KEY`)
 
 Add to your repository's `.pre-commit-config.yaml`:
