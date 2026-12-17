@@ -1,6 +1,6 @@
 # Runnable Examples (`DOS/Luat`)
 
-Self-contained TypeScript (`@dos.ai/law`), Python (`dos-law`), Go (`sdks/go`), PHP (`sdks/php`), C# / .NET (`sdks/dotnet`), Google Sheets Apps Script, Microsoft Excel Office Scripts (`.osts`), and Telegram / Zalo OA / Slack & Lark / Discord / Microsoft Teams Bot examples targeting **[`https://api.dos.ai/v1/law`](https://luat.app/api-mcp)**. See the integration guides in [English](../docs/integrations/README.md) and [Tiếng Việt](../docs/vi/integrations.md), no-code templates in [`workflows/`](../workflows/README.md), and 6 Agent Skills in [`skills/`](../skills/README.md).
+Self-contained TypeScript (`@dos.ai/law`), Python (`dos-law`), Go (`sdks/go`), PHP (`sdks/php`), C# / .NET (`sdks/dotnet`), Google Sheets Apps Script, Microsoft Excel Office Scripts (`.osts`), and Telegram / Zalo OA / Slack & Lark / Discord / Microsoft Teams Bot examples targeting **[`https://api.dos.ai/v1/law`](https://luat.app/api-mcp)**. See the integration guides in [English](../docs/integrations/README.md) and [Tiếng Việt](../docs/vi/integrations.md), no-code templates in [`workflows/`](../workflows/README.md), and 7 Agent Skills in [`skills/`](../skills/README.md).
 
 > **Security:** Never hardcode real `dos_sk_...` API keys or webhook secrets in source code. Always pass them through environment variables (`DOS_API_KEY`, `DOS_LEGAL_WEBHOOK_SECRET`).
 
@@ -15,6 +15,7 @@ cd sdks/typescript && pnpm install && pnpm run build && cd ../..
 | Example | Description | Run Command (Node 22.7.0+) |
 |---|---|---|
 | [`search-and-effectiveness.ts`](./typescript/search-and-effectiveness.ts) | REST v1 search, point-in-time effectiveness (`2025-12-31` vs `2026-07-01`), citation verification, and compliance obligations | `DOS_API_KEY="dos_sk_..." node --experimental-strip-types examples/typescript/search-and-effectiveness.ts` |
+| [`business-risk-audit.ts`](./typescript/business-risk-audit.ts) | Entitlements, Business Risk MST lookup (`POST /v1/law/risk/lookup`), and point-in-time e-invoice vendor risk audit (`POST /v1/law/risk/invoice-check`) with fail-closed `temporal_verdict` & `EXECUTION_GATE_BLOCKED` handling | `DOS_API_KEY="dos_sk_..." node --experimental-strip-types examples/typescript/business-risk-audit.ts` |
 | [`mcp-agent-tool-call.ts`](./typescript/mcp-agent-tool-call.ts) | Streamable HTTP `MCP 2025-03-26` `initialize`, `listTools`, and tool calls | `DOS_API_KEY="dos_sk_..." node --experimental-strip-types examples/typescript/mcp-agent-tool-call.ts` |
 | [`webhook-receiver.ts`](./typescript/webhook-receiver.ts) | Zero-dep `node:http` Legal Watch webhook receiver with constant-time HMAC-SHA256 verification, ±5-min replay protection, 1 MiB cap, and idempotent `delivery_id` deduplication | `DOS_LEGAL_WEBHOOK_SECRET="whsec_..." node --experimental-strip-types examples/typescript/webhook-receiver.ts` |
 | [`agent-openai.ts`](./typescript/agent-openai.ts) | Zero-provider-SDK OpenAI Chat Completions agent loop (`fetch` + `toOpenAiTools` + `createLawToolExecutor`) | `DOS_API_KEY="dos_sk_..." OPENAI_API_KEY="sk-..." node --experimental-strip-types examples/typescript/agent-openai.ts` |

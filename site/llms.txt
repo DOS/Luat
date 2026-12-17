@@ -31,7 +31,7 @@
 - [MCP 13-Tool Manifest (mcp/tools.json)](https://github.com/DOS/Luat/blob/main/mcp/tools.json): Canonical JSON inputSchema & outputSchema definitions for all 13 tools
 - [13 Local CLI/IDE MCP Configs (mcp/configs/)](https://github.com/DOS/Luat/tree/main/mcp/configs): Ready-to-use templates for Claude Desktop, Claude Code, Gemini CLI, OpenAI Codex CLI, VS Code Copilot, Cursor, Antigravity, OpenClaw / DOSClaw, Windsurf, Zed, Cline / Roo Code, JetBrains AI, Cherry Studio
 - [Claude Code Plugin & AI Coding Rule Packs (connectors/)](https://github.com/DOS/Luat/tree/main/connectors): Self-contained Claude Code plugin bundle (`connectors/claude-code-plugin/` `dos-law`) and drop-in Cursor/Windsurf/Copilot/CLAUDE rule packs (`connectors/ai-rules/`)
-- [Agent Skills (skills/ — npx skills add DOS/Luat)](https://github.com/DOS/Luat/tree/main/skills): `vn-citation-verify`, `vn-compliance-check`, `vn-contract-review`, `vn-labor-hr-check`, `vn-law-research`, `vn-tax-deadline-check`
+- [Agent Skills (skills/ — npx skills add DOS/Luat)](https://github.com/DOS/Luat/tree/main/skills): `vn-citation-verify`, `vn-compliance-check`, `vn-contract-review`, `vn-invoice-vendor-risk-check`, `vn-labor-hr-check`, `vn-law-research`, `vn-tax-deadline-check`
 
 ## Documentation, Workflows & Examples
 
