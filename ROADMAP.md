@@ -12,14 +12,14 @@ This roadmap tracks the **DOS Legal Open Ecosystem (`DOS/Luat`)** — public SDK
 
 | Layer | Repository | License | Scope |
 | --- | --- | --- | --- |
-| **Open Ecosystem** | `DOS/Luat` | `Apache-2.0` | Thin TypeScript (`@dos.ai/law`), Python (`dos-law`), and Go (`sdks/go`) SDKs; `dos-law-check` CLI & GitHub Action (`actions/audit-citations/`); `MCP 2025-03-26` manifest & 13 client configs (`mcp/`, `connectors/`, `server.json`); OpenAPI v1 & bilingual developer docs (`docs/`, `site/`); Agent Skills (`skills/`); No-Code templates (`workflows/`, `collections/`, `examples/`); Canonical URI, `EvidencePack`, Webhook & Benchmark specs (`specs/`, `benchmarks/`). |
+| **Open Ecosystem** | `DOS/Luat` | `Apache-2.0` | Thin TypeScript (`@dos.ai/law`), Python (`dos-law`), Go (`sdks/go`), PHP (`sdks/php`), and C#/.NET (`sdks/dotnet`) SDKs; `dos-law-check` CLI, `pre-commit` hook & GitHub Action (`actions/audit-citations/`); `MCP 2025-03-26` manifest, 13 client configs, Claude Code plugin & AI rule packs (`mcp/`, `connectors/`, `server.json`); OpenAPI v1 & bilingual developer docs (`docs/`, `site/`); 6 Agent Skills (`skills/`); No-Code/spreadsheet templates (`workflows/`, `collections/`, `examples/`); Canonical URI, `EvidencePack`, Webhook & Benchmark specs (`specs/`, `benchmarks/`). |
 | **Closed Core** | `DOS/DOS.AI` | Proprietary | Vietnamese legal corpus ingestion & normalization pipeline, Bitemporal Graph, Hybrid GraphRAG retrieval engine, Legal Wiki synthesis, human-approved Compliance Rules engine, Gold editorial workflow, `luat.app` web app, and `api.dos.ai` commercial gateway (DOS.Me OAuth 2.1, metering, tenant isolation). |
 
 > **Dataset Licensing Note:** Official Vietnamese normative legal texts (*văn bản quy phạm pháp luật*) are excluded from copyright protection under Clause 2, Article 15 of the Vietnam Intellectual Property Law. Bootstrap open dataset metadata attribution (`CC BY 4.0`, `th1nhng0/vietnamese-legal-documents`) is strictly separate from the `Apache-2.0` software license of `DOS/Luat`; zero corpus dumps are stored in this repository.
 
 ---
 
-## Shipped Milestones (`v0.1.0` – `v0.7.0`)
+## Shipped Milestones (`v0.1.0` – `v0.8.0`)
 
 ### `v0.1.0` (2026-12-11) — Specs, MCP, TS/Python SDKs & Conformance Foundation
 - Established Closed Core + Open Ecosystem (`Apache-2.0`) repository layout and boundary guards.
@@ -78,13 +78,29 @@ All five Wave `v0.7.0` deliverables are **Shipped / Ready** on `main` (release-r
 
 ---
 
+### `v0.8.0` (2026-12-17) — PHP & .NET SDKs, 5-SDK Conformance, Excel Office Scripts, 6 Agent Skills, Make.com / Flowise, Claude Code Plugin & AI Rule Packs
+
+All Wave `v0.8.0` deliverables are **Shipped / Ready** on `main` (release-ready via [`#155`](https://github.com/DOS/Luat/issues/155)):
+
+| Deliverable | Tracking | Scope & Status |
+| --- | --- | --- |
+| **Contract Smoke Scheduling & Optional `DOS_API_KEY` Gate** | [`#143`](https://github.com/DOS/Luat/issues/143) (PR `#144`) | **Shipped:** Separated always-on offline smoke tests from scheduled live OpenAPI/MCP checks (`ENABLE_LIVE_CONTRACT_SMOKE == 'true'`) and safely skipped unkeyed live steps on non-scheduled triggers unless required. |
+| **Microsoft Excel Office Scripts & 3 Enterprise Legal Agent Skills** | [`#145`](https://github.com/DOS/Luat/issues/145) (PR `#152`) | **Shipped:** Added Excel TypeScript Office Script (`examples/excel-office-scripts/dos-law-excel.osts` + Power Automate flow + `dos-law-excel-core.mjs` tests) and expanded `skills/` to **6 skills** (`vn-contract-review`, `vn-tax-deadline-check`, `vn-labor-hr-check`). |
+| **Zero-Dependency PHP 8.2+ SDK (`sdks/php`, `dos-ai/law`)** | [`#146`](https://github.com/DOS/Luat/issues/146) (PR `#153`) | **Shipped:** Pure PHP 8.2+ REST v1 (`DosLawClient`), `MCP 2025-03-26` (`DosLawMcpClient`), Canonical `Uri`, constant-time `Webhooks`, `Autoload.php`, unit tests & `bin/conformance.php`. |
+| **Zero-Dependency C# / .NET 8+ SDK (`sdks/dotnet`, `Dos.Law`)** | [`#147`](https://github.com/DOS/Luat/issues/147) (PR `#151`) | **Shipped:** 100% .NET BCL SDK (`DosLawClient`, `DosLawMcpClient`, `CanonicalUri`, `WebhookVerifier`, `LawConstants`), unit tests & `Dos.Law.Conformance` runner. |
+| **Make.com Scenario Blueprints & Flowise Agentflow / Custom Tools** | [`#148`](https://github.com/DOS/Luat/issues/148) (PR `#154`) | **Shipped:** Added importable Make.com search/verify & Legal Watch webhook blueprints (`workflows/make/`) and Flowise Agentflow V2 + 4-tool bundle (`workflows/flowise/`) with offline sandbox tests. |
+| **Claude Code Plugin (`dos-law`) & IDE AI Coding Rule Packs** | [`#149`](https://github.com/DOS/Luat/issues/149) (PR `#150`) | **Shipped:** Added `connectors/claude-code-plugin/` (`.mcp.json` + `/dos-law:luat-search`, `/dos-law:luat-verify`, `/dos-law:luat-audit`) and drop-in `connectors/ai-rules/` for Cursor, Windsurf, Copilot & `CLAUDE.md`. |
+| **Wave `v0.8.0` 5-SDK Conformance, CI Jobs & Portal Sync** | [`#155`](https://github.com/DOS/Luat/issues/155) | **Shipped:** Wired PHP & .NET into `scripts/run-conformance.mjs` (**5-SDK parity**), `.github/workflows/ci.yml`, and `.github/workflows/release.yml`, bumped ecosystem manifests to `0.8.0`, and synced `site/` & `llms*.txt`. |
+
+---
+
 ## Upcoming Upstream-Gated Milestones
 
 These ecosystem expansions depend on upstream `DOS/DOS.AI` core/gateway releases or owner-approved publication gates before OpenAPI/SDK/docs integration lands in `DOS/Luat`:
 
 | Milestone | Tracking | Upstream Gate | Planned Open Ecosystem Scope |
 | --- | --- | --- | --- |
-| **Administrative Procedures (`TTHC`)** | Upstream `DOS/DOS.AI` | Core TTHC corpus ingestion, schema & REST/MCP gateway endpoints | OpenAPI v1 routes, MCP tool schemas, Canonical URI / `EvidencePack` extensions, and typed TS/Python/Go SDK helpers for Vietnamese administrative procedures (*thủ tục hành chính*: dossiers, timelines, fees, authorities, and legal bases). |
+| **Administrative Procedures (`TTHC`)** | Upstream `DOS/DOS.AI` | Core TTHC corpus ingestion, schema & REST/MCP gateway endpoints | OpenAPI v1 routes, MCP tool schemas, Canonical URI / `EvidencePack` extensions, and typed TS/Python/Go/PHP/.NET SDK helpers for Vietnamese administrative procedures (*thủ tục hành chính*: dossiers, timelines, fees, authorities, and legal bases). |
 | **Enhanced Legal Watch Alerts** | Upstream `DOS/DOS.AI` | Legal Watch pipeline & granular change-diff webhook rollout | Extended `WebhookEvent` schema variants, clause-level diff alert templates, and channel starters for proactive regulatory monitoring. |
 | **Legal Risk Lookup** | Upstream `DOS/DOS.AI` | Compliance risk engine & API contract publication | Public schema, OpenAPI/MCP documentation, and SDK methods for structured statutory risk & penalty lookup anchored to Gold `version_id`s. |
 | **Vietnamese Legal AI Benchmark Scoreboard** | [`#5`](https://github.com/DOS/Luat/issues/5) | `DOS/DOS.AI#9835` (`packages/luat-eval`) Wave 1 Stream 4 Beta corpus runs | Publish sanitized `v0.1.0` 8-axis benchmark JSON & Markdown reports under `benchmarks/scoreboards/reports/` and update `benchmarks/README.md` via `scripts/render-scoreboard.mjs`. |

@@ -186,6 +186,8 @@ const SHARED_URI_VECTORS = [
 ];
 
 const goBin = process.env.GO_BIN || "go";
+const phpBin = process.env.PHP_BIN || "php";
+const dotnetBin = process.env.DOTNET_BIN || "dotnet";
 
 function buildGoConformanceRunner() {
   const tmpDir = mkdtempSync(join(tmpdir(), "luat-go-conformance-"));
@@ -213,13 +215,48 @@ function buildGoConformanceRunner() {
   return { tmpDir, binPath };
 }
 
-async function runGoConformance(binPath, mode, payload) {
-  if (!binPath) {
-    return { ok: false, errors: ["Go conformance binary is unavailable (build failed)"] };
+function buildDotnetConformanceRunner() {
+  const tmpDir = mkdtempSync(join(tmpdir(), "luat-dotnet-conformance-"));
+  const res = spawnSync(
+    dotnetBin,
+    [
+      "build",
+      "tests/Dos.Law.Conformance/Dos.Law.Conformance.csproj",
+      "-o",
+      tmpDir,
+      "--nologo",
+    ],
+    {
+      cwd: join(ROOT, "sdks/dotnet"),
+      encoding: "utf8",
+      env: process.env,
+    }
+  );
+  if (res.status !== 0) {
+    const detail = res.error?.message || res.stderr || res.stdout;
+    assert(
+      false,
+      `.NET conformance runner build failed (exit ${res.status}): ${detail}`
+    );
+    return { tmpDir, dllPath: null };
+  }
+  return { tmpDir, dllPath: join(tmpDir, "Dos.Law.Conformance.dll") };
+}
+
+async function runConformanceProcess(
+  { label, command, baseArgs = [], cwd, unavailableMessage },
+  mode,
+  payload
+) {
+  if (!command) {
+    return {
+      ok: false,
+      errors: [unavailableMessage || `${label} conformance runner is unavailable`],
+    };
   }
   const proc = await new Promise((resolveProc) => {
-    const child = spawn(binPath, ["-mode", mode], {
-      cwd: join(ROOT, "sdks/go"),
+    const child = spawn(command, [...baseArgs, "--mode", mode], {
+      cwd,
       env: process.env,
     });
     let stdout = "";
@@ -253,7 +290,7 @@ async function runGoConformance(binPath, mode, payload) {
         proc.status !== 0 &&
         (!Array.isArray(parsed.errors) || parsed.errors.length === 0)
       ) {
-        parsed.errors = [proc.stderr.trim() || `Go conformance exited ${proc.status}`];
+        parsed.errors = [proc.stderr.trim() || `${label} conformance exited ${proc.status}`];
       }
       return parsed;
     } catch {
@@ -263,7 +300,7 @@ async function runGoConformance(binPath, mode, payload) {
   return {
     ok: false,
     errors: [
-      `Go conformance (${mode}) failed (exit ${proc.status}): ${proc.stderr || proc.stdout}`,
+      `${label} conformance (${mode}) failed (exit ${proc.status}): ${proc.stderr || proc.stdout}`,
     ],
   };
 }
@@ -625,14 +662,94 @@ for (const axis of bmFixture.axes) {
   }
 }
 
-// 4. Cross-SDK TS <-> Python <-> Go HMAC-SHA256 interoperability + webhook receiver tests
+// 4. Cross-SDK TS <-> Python <-> Go <-> PHP <-> .NET HMAC-SHA256 interoperability + webhook receiver tests
 const vectors = readJson("tests/conformance/fixtures/hmac-vectors.json");
 const pythonBin = process.env.PYTHON_BIN || "python3";
 const goRunner = buildGoConformanceRunner();
+const dotnetRunner = buildDotnetConformanceRunner();
+const externalRunners = [
+  {
+    id: "go",
+    label: "Go",
+    command: goRunner.binPath,
+    baseArgs: [],
+    cwd: join(ROOT, "sdks/go"),
+    userAgentPrefix: "dos-law-go/",
+    unavailableMessage: "Go conformance binary is unavailable (build failed)",
+  },
+  {
+    id: "php",
+    label: "PHP",
+    command: phpBin,
+    baseArgs: [join(ROOT, "sdks/php/bin/conformance.php")],
+    cwd: join(ROOT, "sdks/php"),
+    userAgentPrefix: "dos-law-php/",
+  },
+  {
+    id: "dotnet",
+    label: ".NET",
+    command: dotnetRunner.dllPath ? dotnetBin : null,
+    baseArgs: dotnetRunner.dllPath ? [dotnetRunner.dllPath] : [],
+    cwd: join(ROOT, "sdks/dotnet"),
+    userAgentPrefix: "dos-law-dotnet/",
+    unavailableMessage: ".NET conformance runner is unavailable (build failed)",
+  },
+];
+const externalRunnerById = Object.fromEntries(externalRunners.map((r) => [r.id, r]));
+
+function verifyExternalHmacResults(label, hmacResults, expectedVectors) {
+  assert(
+    hmacResults.length === expectedVectors.length,
+    `${label} HMAC returned ${hmacResults.length} results, expected ${expectedVectors.length}`
+  );
+  for (let i = 0; i < expectedVectors.length; i++) {
+    const vec = expectedVectors[i];
+    const extRes = hmacResults[i];
+    if (!extRes) continue;
+    assert(
+      extRes.signature === vec.expectedSignature,
+      `${label} signature mismatch for ${vec.name}: ${extRes.signature} !== ${vec.expectedSignature}`
+    );
+    const crossToTs = assertValidWebhookSignature({
+      secret: vec.secret,
+      rawBody: vec.rawBody,
+      headers: extRes.headers,
+      nowSeconds: vec.timestampSec + 5,
+    });
+    assert(crossToTs.deliveryId === vec.deliveryId, `${label} -> TS cross-verify failed`);
+
+    const pyVerifyProc = spawnSync(
+      pythonBin,
+      [
+        "-c",
+        `import json, sys
+from dos_law import assert_valid_webhook_signature
+p = json.loads(sys.stdin.read())
+res = assert_valid_webhook_signature(p["secret"], p["rawBody"].encode("utf-8"), p["headers"], now_seconds=p["timestampSec"] + 5)
+assert res.delivery_id == p["deliveryId"]`,
+      ],
+      {
+        input: JSON.stringify({
+          secret: vec.secret,
+          rawBody: vec.rawBody,
+          headers: extRes.headers,
+          timestampSec: vec.timestampSec,
+          deliveryId: vec.deliveryId,
+        }),
+        encoding: "utf8",
+        env: { ...process.env, PYTHONPATH: join(ROOT, "sdks/python/src") },
+      }
+    );
+    assert(
+      pyVerifyProc.status === 0,
+      `${label} -> Python cross-verify failed: ${pyVerifyProc.stderr || pyVerifyProc.stdout}`
+    );
+  }
+}
 
 try {
 {
-const hmacVectorsForGo = [];
+const hmacVectorsForPeers = [];
 for (const vec of vectors) {
   const tsSigned = signWebhookPayload({
     secret: vec.secret,
@@ -743,7 +860,7 @@ print(json.dumps({"pyHeaders": py_signed.headers, "pySignature": py_signed.signa
       false,
       `Python interop check failed (exit ${pyProc.status}): ${pyProc.stderr || pyProc.stdout}`
     );
-    hmacVectorsForGo.push({ ...vec, tsHeaders: tsSigned.headers });
+    hmacVectorsForPeers.push({ ...vec, tsHeaders: tsSigned.headers });
     continue;
   }
 
@@ -760,15 +877,15 @@ print(json.dumps({"pyHeaders": py_signed.headers, "pySignature": py_signed.signa
     nowSeconds: vec.timestampSec + 5,
   });
   assert(crossTs.deliveryId === vec.deliveryId, "Python -> TS cross-verify failed");
-  hmacVectorsForGo.push({
+  hmacVectorsForPeers.push({
     ...vec,
     tsHeaders: tsSigned.headers,
     pyHeaders: pyOut.pyHeaders,
   });
 }
 
-const goHmacOut = await runGoConformance(goRunner.binPath, "hmac", {
-  hmacVectors: hmacVectorsForGo,
+const goHmacOut = await runConformanceProcess(externalRunnerById.go, "hmac", {
+  hmacVectors: hmacVectorsForPeers,
   webhookEvents: whFixtures,
 });
 if (!goHmacOut.ok) {
@@ -778,51 +895,32 @@ if (!goHmacOut.ok) {
   );
 } else {
   const goResults = goHmacOut.hmacResults ?? [];
-  assert(
-    goResults.length === hmacVectorsForGo.length,
-    `Go HMAC returned ${goResults.length} results, expected ${hmacVectorsForGo.length}`
-  );
-  for (let i = 0; i < hmacVectorsForGo.length; i++) {
-    const vec = hmacVectorsForGo[i];
-    const goRes = goResults[i];
-    if (!goRes) continue;
-    assert(
-      goRes.signature === vec.expectedSignature,
-      `Go signature mismatch for ${vec.name}: ${goRes.signature} !== ${vec.expectedSignature}`
-    );
-    const crossGoToTs = assertValidWebhookSignature({
-      secret: vec.secret,
-      rawBody: vec.rawBody,
-      headers: goRes.headers,
-      nowSeconds: vec.timestampSec + 5,
-    });
-    assert(crossGoToTs.deliveryId === vec.deliveryId, "Go -> TS cross-verify failed");
+  verifyExternalHmacResults("Go", goResults, hmacVectorsForPeers);
+  for (let i = 0; i < hmacVectorsForPeers.length; i++) {
+    if (goResults[i]?.headers) {
+      hmacVectorsForPeers[i] = {
+        ...hmacVectorsForPeers[i],
+        goHeaders: goResults[i].headers,
+      };
+    }
+  }
+}
 
-    const pyVerifyGoProc = spawnSync(
-      pythonBin,
-      [
-        "-c",
-        `import json, sys
-from dos_law import assert_valid_webhook_signature
-p = json.loads(sys.stdin.read())
-res = assert_valid_webhook_signature(p["secret"], p["rawBody"].encode("utf-8"), p["headers"], now_seconds=p["timestampSec"] + 5)
-assert res.delivery_id == p["deliveryId"]`,
-      ],
-      {
-        input: JSON.stringify({
-          secret: vec.secret,
-          rawBody: vec.rawBody,
-          headers: goRes.headers,
-          timestampSec: vec.timestampSec,
-          deliveryId: vec.deliveryId,
-        }),
-        encoding: "utf8",
-        env: { ...process.env, PYTHONPATH: join(ROOT, "sdks/python/src") },
-      }
-    );
+for (const peerRunner of [externalRunnerById.php, externalRunnerById.dotnet]) {
+  const peerHmacOut = await runConformanceProcess(peerRunner, "hmac", {
+    hmacVectors: hmacVectorsForPeers,
+    webhookEvents: whFixtures,
+  });
+  if (!peerHmacOut.ok) {
     assert(
-      pyVerifyGoProc.status === 0,
-      `Go -> Python cross-verify failed: ${pyVerifyGoProc.stderr || pyVerifyGoProc.stdout}`
+      false,
+      `${peerRunner.label} HMAC conformance failed: ${(peerHmacOut.errors ?? []).join("; ")}`
+    );
+  } else {
+    verifyExternalHmacResults(
+      peerRunner.label,
+      peerHmacOut.hmacResults ?? [],
+      hmacVectorsForPeers
     );
   }
 }
@@ -946,11 +1044,17 @@ assert res.delivery_id == p["deliveryId"]`,
   }
 }
 
-// 6. Full 11-tool Streamable HTTP MCP 2025-03-26 Mock Server E2E (TS + Python + Go SDKs)
+// 6. Full 11-tool Streamable HTTP MCP 2025-03-26 Mock Server E2E (TS + Python + Go + PHP + .NET SDKs)
 {
   const mcpManifest = readJson("mcp/tools.json");
   const expectedApiKey = "dos_sk_conformance_mock_key";
-  const calledToolsByClient = { ts: new Set(), py: new Set(), go: new Set() };
+  const calledToolsByClient = {
+    ts: new Set(),
+    py: new Set(),
+    go: new Set(),
+    php: new Set(),
+    dotnet: new Set(),
+  };
   let notificationsInitializedCount = 0;
 
   const mcpServer = createServer(async (req, res) => {
@@ -1162,28 +1266,32 @@ print(json.dumps({"called": seen}))
       assert(calledToolsByClient.py.size === 11, "Python MCP did not cover all 11 tools");
     }
 
-    // 6c. Go MCPClient across all 11 tools against the same live loopback mock server
-    const goMcpOut = await runGoConformance(goRunner.binPath, "mcp", {
-      mcpEndpoint: mcpUrl,
-      mcpApiKey: expectedApiKey,
-      expectedMcpTools: mcpManifest.tools.map((t) => t.name),
-    });
-    if (!goMcpOut.ok) {
-      assert(
-        false,
-        `Go 11-tool MCP E2E failed: ${(goMcpOut.errors ?? []).join("; ")}`
-      );
-    } else {
-      for (const n of goMcpOut.mcpTools ?? []) calledToolsByClient.go.add(n);
-      assert(
-        calledToolsByClient.go.size === 11,
-        `Go MCP did not cover all 11 tools (got ${calledToolsByClient.go.size})`
-      );
+    // 6c. Go + PHP + .NET MCP clients across all 11 tools against the same live loopback mock server
+    for (const runner of externalRunners) {
+      const extMcpOut = await runConformanceProcess(runner, "mcp", {
+        mcpEndpoint: mcpUrl,
+        mcpApiKey: expectedApiKey,
+        expectedMcpTools: mcpManifest.tools.map((t) => t.name),
+      });
+      if (!extMcpOut.ok) {
+        assert(
+          false,
+          `${runner.label} 11-tool MCP E2E failed: ${(extMcpOut.errors ?? []).join("; ")}`
+        );
+      } else {
+        for (const n of extMcpOut.mcpTools ?? []) {
+          calledToolsByClient[runner.id].add(n);
+        }
+        assert(
+          calledToolsByClient[runner.id].size === 11,
+          `${runner.label} MCP did not cover all 11 tools (got ${calledToolsByClient[runner.id].size})`
+        );
+      }
     }
 
     assert(
-      notificationsInitializedCount === 3,
-      `Expected 3 notifications/initialized handshakes (TS + Python + Go), got ${notificationsInitializedCount}`
+      notificationsInitializedCount === 5,
+      `Expected 5 notifications/initialized handshakes (TS + Python + Go + PHP + .NET), got ${notificationsInitializedCount}`
     );
   } finally {
     await new Promise((resolveClose) => mcpServer.close(resolveClose));
@@ -1436,7 +1544,7 @@ print(json.dumps({
     }
   }
 
-  // 7b. Cross-SDK Canonical URI vector parity (TS + Python + Go) & Go constants parity
+  // 7b. Cross-SDK Canonical URI vector parity (TS + Python + Go + PHP + .NET) & constants parity
   for (const vec of SHARED_URI_VECTORS) {
     assert(
       isValidCanonicalUri(vec.uri) === vec.validCanonical,
@@ -1514,27 +1622,33 @@ for vec in vectors:
     `Python Canonical URI vector parity failed: ${pyUriProc.stderr || pyUriProc.stdout}`
   );
 
-  const goConstAndUriOut = await runGoConformance(goRunner.binPath, "constants,uri", {
-    constants: {
-      defaultBaseUrl: "https://api.dos.ai/v1/law",
-      defaultMcpUrl: "https://api.dos.ai/mcp/law",
-      mcpProtocolVersion: MCP_PROTOCOL_VERSION,
-      vietnamProvinceCodes: CANONICAL_VIETNAM_PROVINCE_CODES,
-      searchInScopes: expectedSearchInScope,
-      lawErrorCodes: epSchema.$defs.LawErrorCode.enum,
-    },
-    uriVectors: SHARED_URI_VECTORS,
-  });
-  if (!goConstAndUriOut.ok) {
-    assert(
-      false,
-      `Go constants/URI conformance failed: ${(goConstAndUriOut.errors ?? []).join("; ")}`
+  for (const runner of externalRunners) {
+    const extConstAndUriOut = await runConformanceProcess(
+      runner,
+      "constants,uri",
+      {
+        constants: {
+          defaultBaseUrl: "https://api.dos.ai/v1/law",
+          defaultMcpUrl: "https://api.dos.ai/mcp/law",
+          mcpProtocolVersion: MCP_PROTOCOL_VERSION,
+          vietnamProvinceCodes: CANONICAL_VIETNAM_PROVINCE_CODES,
+          searchInScopes: expectedSearchInScope,
+          lawErrorCodes: epSchema.$defs.LawErrorCode.enum,
+        },
+        uriVectors: SHARED_URI_VECTORS,
+      }
     );
-  } else {
-    assert(
-      goConstAndUriOut.uriChecked === SHARED_URI_VECTORS.length,
-      `Go URI conformance checked ${goConstAndUriOut.uriChecked} vectors, expected ${SHARED_URI_VECTORS.length}`
-    );
+    if (!extConstAndUriOut.ok) {
+      assert(
+        false,
+        `${runner.label} constants/URI conformance failed: ${(extConstAndUriOut.errors ?? []).join("; ")}`
+      );
+    } else {
+      assert(
+        extConstAndUriOut.uriChecked === SHARED_URI_VECTORS.length,
+        `${runner.label} URI conformance checked ${extConstAndUriOut.uriChecked} vectors, expected ${SHARED_URI_VECTORS.length}`
+      );
+    }
   }
 }
 
@@ -2211,7 +2325,7 @@ print(json.dumps({"oa": oa, "cl": cl, "gm": gm}, ensure_ascii=False))
   }
 }
 
-// 10. All 19 REST v1 Endpoints Loopback Conformance (TS + Python + Go)
+// 10. All 19 REST v1 Endpoints Loopback Conformance (TS + Python + Go + PHP + .NET)
 {
   const restApiKey = "dos_sk_conformance_mock_key";
   const catalogFixture = readJson("tests/conformance/fixtures/browse-catalog.valid.json");
@@ -2240,6 +2354,8 @@ print(json.dumps({"oa": oa, "cl": cl, "gm": gm}, ensure_ascii=False))
     ts: new Set(),
     py: new Set(),
     go: new Set(),
+    php: new Set(),
+    dotnet: new Set(),
   };
   let activeRestSdk = "ts";
   const restServerErrors = [];
@@ -2262,12 +2378,13 @@ print(json.dumps({"oa": oa, "cl": cl, "gm": gm}, ensure_ascii=False))
       res.end(JSON.stringify({ error: { code: "INVALID_REQUEST", message: "Missing Accept" } }));
       return;
     }
+    const expectedUaPrefix = externalRunnerById[activeRestSdk]?.userAgentPrefix;
     if (
-      activeRestSdk === "go" &&
-      !(req.headers["user-agent"] ?? "").startsWith("dos-law-go/")
+      expectedUaPrefix &&
+      !(req.headers["user-agent"] ?? "").startsWith(expectedUaPrefix)
     ) {
       restServerErrors.push(
-        `go ${routeKey}: expected User-Agent dos-law-go/..., got ${req.headers["user-agent"]}`
+        `${activeRestSdk} ${routeKey}: expected User-Agent ${expectedUaPrefix}..., got ${req.headers["user-agent"]}`
       );
       res.writeHead(400, { "content-type": "application/json" });
       res.end(JSON.stringify({ error: { code: "INVALID_REQUEST", message: "Bad User-Agent" } }));
@@ -2750,25 +2867,27 @@ print(json.dumps({"ok": True}))
       `Python 19-endpoint REST v1 E2E failed: ${pyRestProc.stderr || pyRestProc.stdout}`
     );
 
-    // 10c. Go doslaw.Client across all 19 REST v1 endpoints
-    activeRestSdk = "go";
-    const goRestOut = await runGoConformance(goRunner.binPath, "rest", {
-      restBaseUrl,
-      restApiKey,
-    });
-    if (!goRestOut.ok) {
-      assert(
-        false,
-        `Go 19-endpoint REST v1 E2E failed: ${(goRestOut.errors ?? []).join("; ")}`
-      );
-    } else {
-      assert(
-        (goRestOut.restRoutes ?? []).length === 19,
-        `Go REST v1 expected 19 captured routes, got ${(goRestOut.restRoutes ?? []).length}`
-      );
+    // 10c. Go + PHP + .NET clients across all 19 REST v1 endpoints
+    for (const runner of externalRunners) {
+      activeRestSdk = runner.id;
+      const extRestOut = await runConformanceProcess(runner, "rest", {
+        restBaseUrl,
+        restApiKey,
+      });
+      if (!extRestOut.ok) {
+        assert(
+          false,
+          `${runner.label} 19-endpoint REST v1 E2E failed: ${(extRestOut.errors ?? []).join("; ")}`
+        );
+      } else {
+        assert(
+          (extRestOut.restRoutes ?? []).length === 19,
+          `${runner.label} REST v1 expected 19 captured routes, got ${(extRestOut.restRoutes ?? []).length}`
+        );
+      }
     }
 
-    for (const sdkName of ["ts", "py", "go"]) {
+    for (const sdkName of ["ts", "py", "go", "php", "dotnet"]) {
       for (const route of expectedRestRoutes) {
         assert(
           seenRestRoutes[sdkName].has(route),
@@ -2792,6 +2911,9 @@ print(json.dumps({"ok": True}))
   if (goRunner.tmpDir) {
     rmSync(goRunner.tmpDir, { recursive: true, force: true });
   }
+  if (dotnetRunner.tmpDir) {
+    rmSync(dotnetRunner.tmpDir, { recursive: true, force: true });
+  }
 }
 
 if (errors.length > 0) {
@@ -2803,5 +2925,5 @@ if (errors.length > 0) {
 }
 
 console.log(
-  "All JSON Schema fixtures, TS/Python/Go Canonical URI & constants parity, byte-identical TS <-> Python <-> Go HMAC interop, webhook receivers, 19-endpoint REST v1 E2E, 11-tool MCP 2025-03-26 E2E, and offline OpenAI/Claude/Gemini agent-loop checks PASSED."
+  "All JSON Schema fixtures, 5-SDK (TS/Python/Go/PHP/.NET) Canonical URI & constants parity, byte-identical 5-SDK HMAC interop, webhook receivers, 19-endpoint REST v1 E2E, 11-tool MCP 2025-03-26 E2E, and offline OpenAI/Claude/Gemini agent-loop checks PASSED."
 );

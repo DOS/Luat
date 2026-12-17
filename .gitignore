@@ -6,6 +6,11 @@ dist-examples/
 site/dist/
 *.tsbuildinfo
 
+# .NET & PHP build/vendor artifacts
+bin/
+obj/
+vendor/
+
 # Python
 .venv/
 venv/

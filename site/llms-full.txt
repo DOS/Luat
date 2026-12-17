@@ -1,6 +1,6 @@
 # DOS/Luat — Complete Developer & AI Agent Reference (llms-full.txt)
 
-> Version: 0.7.0 | License: Apache-2.0 | OpenAPI: 3.1.0 | MCP: 2025-03-26 | REST Base: https://api.dos.ai/v1/law | MCP Endpoint: https://api.dos.ai/mcp/law
+> Version: 0.8.0 | License: Apache-2.0 | OpenAPI: 3.1.0 | MCP: 2025-03-26 | REST Base: https://api.dos.ai/v1/law | MCP Endpoint: https://api.dos.ai/mcp/law
 
 ## 1. Platform Overview & Architecture Boundary
 
@@ -59,6 +59,30 @@ pack, err := client.SearchLaws(ctx, &doslaw.SearchLawsRequest{
 })
 ```
 
+### PHP (`dos-ai/law` in `sdks/php`, PHP 8.2+)
+
+```bash
+composer require dos-ai/law
+```
+
+```php
+use Dos\Law\DosLawClient;
+$client = new DosLawClient(apiKey: getenv("DOS_API_KEY") ?: "");
+$pack = $client->searchLaws(["query" => "hóa đơn điện tử", "as_of_date" => "2026-01-01", "limit" => 5]);
+```
+
+### C# / .NET (`Dos.Law` in `sdks/dotnet`, .NET 8+)
+
+```bash
+dotnet add package Dos.Law
+```
+
+```csharp
+using Dos.Law;
+using var client = new DosLawClient(Environment.GetEnvironmentVariable("DOS_API_KEY")!);
+var pack = await client.SearchLawsAsync(new SearchLawsRequest { Query = "hóa đơn điện tử", AsOfDate = "2026-01-01", Limit = 5 });
+```
+
 ### CLI Diagnostics (`dos-law-check`)
 
 ```bash
@@ -76,9 +100,10 @@ npx --package @dos.ai/law dos-law-check uri-check "vn/nd/2020/123-nd-cp/art-10/c
 
 ## 4. MCP Registry, Local Configs, Agent Skills & Workflows
 
-- **Official MCP Registry (`server.json`):** `ai.dos/law` v0.7.0 -> `https://api.dos.ai/mcp/law` & npm `@dos.ai/law` (`mcpName: "ai.dos/law"`) stdio proxy (`dos-law-check mcp-proxy`); validated via `scripts/validate-mcp-registry.mjs` & `.github/workflows/mcp-registry-publish.yml`
+- **Official MCP Registry (`server.json`):** `ai.dos/law` v0.8.0 -> `https://api.dos.ai/mcp/law` & npm `@dos.ai/law` (`mcpName: "ai.dos/law"`) stdio proxy (`dos-law-check mcp-proxy`); validated via `scripts/validate-mcp-registry.mjs` & `.github/workflows/mcp-registry-publish.yml`
 - **13 Local CLI/IDE Configs (`mcp/configs/`):** `claude-desktop.json` (Claude Desktop), `claude-code.json` (Claude Code), `gemini-cli.json` (Gemini CLI), `codex-cli.toml` (OpenAI Codex CLI), `vscode.json` (VS Code Copilot), `cursor.json` (Cursor), `antigravity.json` (Antigravity), `dosclaw.json` (OpenClaw / DOSClaw), `windsurf.json` (Windsurf), `zed.json` (Zed), `cline.json` (Cline / Roo Code), `jetbrains.json` (JetBrains AI), `cherry-studio.json` (Cherry Studio)
-- **Agent Skills (`npx skills add DOS/Luat`):**
+- **Claude Code Plugin & AI Coding Rule Packs (`connectors/`):** `connectors/claude-code-plugin/` (`dos-law` plugin with `/dos-law:luat-search`, `/dos-law:luat-verify`, `/dos-law:luat-audit`) and `connectors/ai-rules/` (Cursor `.mdc`, Windsurf, Copilot, `CLAUDE.md`)
+- **6 Agent Skills (`npx skills add DOS/Luat`):**
   - `vn-citation-verify` (`skills/vn-citation-verify/SKILL.md`): Enforce strict anti-hallucination verification for Vietnamese legal citations using DOS Legal Core MCP tools (`verify_citation`, `check_effectiveness`) and Canonical URI checks before outputting any Vietnamese law citation. Use before finalizing any legal answer, contract review, memo, or compliance analysis that cites a Vietnamese statute, decree, circular, or article.
   - `vn-compliance-check` (`skills/vn-compliance-check/SKILL.md`): Run Vietnamese enterprise compliance obligation checks, Legal Wiki discovery, regulatory change monitoring, and HMAC-SHA256 Legal Watch webhook subscriptions via DOS Legal Core MCP tools (`check_obligations`, `get_wiki_topic`, `get_recent_changes`, `subscribe_changes`). Use for tax filing deadlines, statutory thresholds, regulatory updates, or Legal Watch webhook setup.
   - `vn-contract-review` (`skills/vn-contract-review/SKILL.md`): Review Vietnamese contracts and verify every governing statutory or regulatory citation via DOS Legal Core MCP tools (`search_laws`, `get_article`, `get_law_as_of`, `check_effectiveness`, `compare_versions`, `get_related_laws`, `verify_citation`) with strict fail-closed `insufficient_evidence` and Canonical URI guardrails. Use when reviewing B2B commercial contracts, service agreements, employment contracts, leases, NDAs, or data-privacy clauses governed by Vietnamese law.
@@ -89,8 +114,10 @@ npx --package @dos.ai/law dos-law-check uri-check "vn/nd/2020/123-nd-cp/art-10/c
   - `workflows/n8n/law-search-and-verify.workflow.json`
   - `workflows/n8n/legal-watch-webhook-alert.workflow.json`
   - `workflows/dify/dos-law-openapi-tool.yaml` & `workflows/dify/vn-legal-assistant.dsl.yml`
+  - `workflows/make/law-search-and-verify.blueprint.json` & `workflows/make/legal-watch-webhook-alert.blueprint.json`
+  - `workflows/flowise/vn-legal-agentflow.json` & `workflows/flowise/dos-law-custom-tools.json`
   - `collections/{postman,insomnia,bruno}/`: 20 OpenAPI v1 requests + 4 end-to-end Vietnamese legal workflow scenario packs (VAT transitions, e-invoice compliance, labor/SI, Legal Watch)
-- **Starter Examples (`examples/`):** `examples/typescript/` (including `integration-claude-agent.ts`), `examples/python/` (including `integration_crewai.py`, `integration_llamaindex.py`, `integration_google_adk.py`, & `integration_pydantic_ai.py`), `examples/google-sheets/Code.gs`, `examples/telegram-law-bot/`, `examples/zalo-oa-law-bot/`, `examples/slack-lark-law-bot/`, `examples/discord-law-bot/`, `examples/teams-law-bot/`
+- **Starter Examples (`examples/`):** `examples/typescript/` (including `integration-claude-agent.ts`), `examples/python/` (including `integration_crewai.py`, `integration_llamaindex.py`, `integration_google_adk.py`, & `integration_pydantic_ai.py`), `examples/google-sheets/Code.gs`, `examples/excel-office-scripts/dos-law-excel.osts` (Microsoft Excel Office Scripts + Power Automate), `examples/telegram-law-bot/`, `examples/zalo-oa-law-bot/`, `examples/slack-lark-law-bot/`, `examples/discord-law-bot/`, `examples/teams-law-bot/`
 - **Citation Audit GitHub Action & Pre-commit Hook (`actions/audit-citations/`, `.pre-commit-hooks.yaml`):** Reusable composite GitHub Action and local `pre-commit` hook (`scripts/precommit-audit-citations.mjs`) auditing Markdown, contracts, and docs for Vietnamese legal citations and Canonical ELI/AKN URIs (`offline` & `live` modes).
 - **Offline Sandbox Explorer (`site/` / GitHub Pages):** 100% client-side bilingual (EN/VI) Interactive API & MCP Sandbox Explorer (`#sandbox-explorer`) covering all 19 REST v1 routes and 11 MCP `2025-03-26` tools + `initialize` + `tools/list`, Prod/Beta toggle, live Canonical URI & ISO date validation, visual `EvidencePack` cards, Raw Request/Response JSON tabs, and 1-click `$DOS_API_KEY` terminal commands.
 

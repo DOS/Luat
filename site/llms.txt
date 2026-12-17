@@ -1,9 +1,9 @@
 # DOS/Luat — Vietnamese Legal Intelligence Open Ecosystem (Luat.app)
 
-> Closed-Core, Open-Ecosystem Vietnamese Legal Intelligence Infrastructure (Apache-2.0). Unified REST API v1 (https://api.dos.ai/v1/law, 19 operations across 17 paths), Streamable HTTP MCP (https://api.dos.ai/mcp/law, MCP 2025-03-26, 11 tools), official TypeScript/Python/Go SDKs, Agent Skills, and no-code templates backing https://luat.app.
+> Closed-Core, Open-Ecosystem Vietnamese Legal Intelligence Infrastructure (Apache-2.0). Unified REST API v1 (https://api.dos.ai/v1/law, 19 operations across 17 paths), Streamable HTTP MCP (https://api.dos.ai/mcp/law, MCP 2025-03-26, 11 tools), official TypeScript/Python/Go/PHP/.NET SDKs, 6 Agent Skills, Claude Code plugin & AI rules, Excel Office Scripts, and no-code templates backing https://luat.app.
 
 - Unified API Key & OAuth 2.1: 1 unified `dos_sk_...` key (or DOS.Me OAuth 2.1) at https://app.dos.ai and https://luat.app/api-mcp
-- MCP Registry ID: `ai.dos/law` (v0.7.0)
+- MCP Registry ID: `ai.dos/law` (v0.8.0)
 - Zero-Hallucination Grounding: Every retrieval/verification call returns an `EvidencePack` with Canonical ELI/AKN URIs (`vn/{doc_type}/{year}/{normalized_number}`) and immutable `version_id`s
 
 ## Core Endpoints & Machine-Readable Specs
@@ -19,23 +19,26 @@
 
 ## Official SDKs (Zero Runtime Dependencies)
 
-- [TypeScript SDK (@dos.ai/law v0.7.0)](https://www.npmjs.com/package/@dos.ai/law): npm package `@dos.ai/law` + `dos-law-check` CLI (source: https://github.com/DOS/Luat/tree/main/sdks/typescript)
-- [Python SDK (dos-law v0.7.0)](https://pypi.org/project/dos-law/): PyPI package `dos-law` (`import dos_law`) with sync & async REST/MCP clients (source: https://github.com/DOS/Luat/tree/main/sdks/python)
+- [TypeScript SDK (@dos.ai/law v0.8.0)](https://www.npmjs.com/package/@dos.ai/law): npm package `@dos.ai/law` + `dos-law-check` CLI (source: https://github.com/DOS/Luat/tree/main/sdks/typescript)
+- [Python SDK (dos-law v0.8.0)](https://pypi.org/project/dos-law/): PyPI package `dos-law` (`import dos_law`) with sync & async REST/MCP clients (source: https://github.com/DOS/Luat/tree/main/sdks/python)
 - [Go SDK (github.com/DOS/Luat/sdks/go)](https://github.com/DOS/Luat/tree/main/sdks/go): Zero-dependency Go 1.22+ module (`doslaw`) for REST v1, MCP 2025-03-26, Canonical URIs, and HMAC-SHA256 webhooks
+- [PHP SDK (dos-ai/law v0.8.0)](https://github.com/DOS/Luat/tree/main/sdks/php): Zero-dependency PHP 8.2+ SDK (`Dos\Law\`) for REST v1, MCP 2025-03-26, Canonical URIs, and HMAC-SHA256 webhooks
+- [.NET SDK (Dos.Law v0.8.0)](https://github.com/DOS/Luat/tree/main/sdks/dotnet): Zero-dependency C# / .NET 8+ SDK (`Dos.Law`, 100% .NET BCL) for REST v1, MCP 2025-03-26, Canonical URIs, and HMAC-SHA256 webhooks
 
-## MCP Registry, Client Configs & Agent Skills
+## MCP Registry, Client Configs, Plugins & Agent Skills
 
 - [Official MCP Registry Manifest (server.json)](https://github.com/DOS/Luat/blob/main/server.json): Official MCP Registry descriptor for `ai.dos/law` with matching `sdks/typescript/package.json` `mcpName` and publishing workflow ([Guide](https://github.com/DOS/Luat/blob/main/docs/mcp-registry.md))
 - [MCP 11-Tool Manifest (mcp/tools.json)](https://github.com/DOS/Luat/blob/main/mcp/tools.json): Canonical JSON inputSchema & outputSchema definitions for all 11 tools
 - [13 Local CLI/IDE MCP Configs (mcp/configs/)](https://github.com/DOS/Luat/tree/main/mcp/configs): Ready-to-use templates for Claude Desktop, Claude Code, Gemini CLI, OpenAI Codex CLI, VS Code Copilot, Cursor, Antigravity, OpenClaw / DOSClaw, Windsurf, Zed, Cline / Roo Code, JetBrains AI, Cherry Studio
+- [Claude Code Plugin & AI Coding Rule Packs (connectors/)](https://github.com/DOS/Luat/tree/main/connectors): Self-contained Claude Code plugin bundle (`connectors/claude-code-plugin/` `dos-law`) and drop-in Cursor/Windsurf/Copilot/CLAUDE rule packs (`connectors/ai-rules/`)
 - [Agent Skills (skills/ — npx skills add DOS/Luat)](https://github.com/DOS/Luat/tree/main/skills): `vn-citation-verify`, `vn-compliance-check`, `vn-contract-review`, `vn-labor-hr-check`, `vn-law-research`, `vn-tax-deadline-check`
 
 ## Documentation, Workflows & Examples
 
 - [Documentation Hub (docs/)](https://github.com/DOS/Luat/tree/main/docs): Quickstart, authentication & error codes, MCP tool guide, AI framework integrations (Vercel AI SDK, LangChain, OpenAI Agents SDK, CrewAI, LlamaIndex, Google ADK, PydanticAI, Claude Agent SDK), pre-commit citation hook (https://github.com/DOS/Luat/blob/main/docs/pre-commit.md), MCP Registry publishing (https://github.com/DOS/Luat/blob/main/docs/mcp-registry.md), and Vietnamese docs (https://github.com/DOS/Luat/tree/main/docs/vi)
 - [Canonical Specifications (specs/)](https://github.com/DOS/Luat/tree/main/specs): Canonical ELI/AKN URI grammar, EvidencePack JSON Schema, Legal Ontology, Webhook events schema, and Benchmark schema
-- [No-Code Workflows (workflows/)](https://github.com/DOS/Luat/tree/main/workflows): Importable n8n workflow JSON blueprints and Dify OpenAPI tool + Chatflow DSL templates
-- [Runnable Examples (examples/)](https://github.com/DOS/Luat/tree/main/examples): TypeScript (incl. Claude Agent SDK) & Python (incl. CrewAI, LlamaIndex, Google ADK & PydanticAI), zero-code Google Sheets Apps Script (`examples/google-sheets/`), Telegram (`examples/telegram-law-bot/`), Zalo OA (`examples/zalo-oa-law-bot/`), Slack/Lark (`examples/slack-lark-law-bot/`), Discord (`examples/discord-law-bot/`), and Microsoft Teams (`examples/teams-law-bot/`) Vietnamese Legal Bots
+- [No-Code Workflows (workflows/)](https://github.com/DOS/Luat/tree/main/workflows): Importable n8n workflow JSON blueprints, Dify OpenAPI tool + Chatflow DSL, Make.com scenario blueprints (`workflows/make/`), and Flowise Agentflow V2 + Custom Tools (`workflows/flowise/`)
+- [Runnable Examples (examples/)](https://github.com/DOS/Luat/tree/main/examples): TypeScript (incl. Claude Agent SDK) & Python (incl. CrewAI, LlamaIndex, Google ADK & PydanticAI), Google Sheets Apps Script (`examples/google-sheets/`), Microsoft Excel Office Scripts (`examples/excel-office-scripts/`), Telegram (`examples/telegram-law-bot/`), Zalo OA (`examples/zalo-oa-law-bot/`), Slack/Lark (`examples/slack-lark-law-bot/`), Discord (`examples/discord-law-bot/`), and Microsoft Teams (`examples/teams-law-bot/`) Vietnamese Legal Bots
 - [Citation Audit GitHub Action & Pre-commit Hook](https://github.com/DOS/Luat/tree/main/actions/audit-citations): Reusable composite GitHub Action (`actions/audit-citations/`) and local `pre-commit` hook (`.pre-commit-hooks.yaml`) wrapping `dos-law-check audit-citations` for offline & live citation verification
 
 ## Optional

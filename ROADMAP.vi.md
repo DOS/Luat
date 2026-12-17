@@ -12,14 +12,14 @@ Tài liệu này theo dõi lộ trình phát triển của **Hệ sinh thái M�
 
 | Tầng | Repository | Giấy phép | Phạm vi |
 | --- | --- | --- | --- |
-| **Hệ sinh thái Mở (Open Ecosystem)** | `DOS/Luat` | `Apache-2.0` | SDK TypeScript (`@dos.ai/law`), Python (`dos-law`) & Go (`sdks/go`) gọn nhẹ; CLI `dos-law-check` & GitHub Action (`actions/audit-citations/`); manifest `MCP 2025-03-26` & 13 cấu hình client (`mcp/`, `connectors/`, `server.json`); đặc tả OpenAPI v1 & cổng tài liệu song ngữ (`docs/`, `site/`); Agent Skills (`skills/`); mẫu workflow No-Code (`workflows/`, `collections/`, `examples/`); đặc tả Canonical URI, `EvidencePack`, Webhook & Benchmark (`specs/`, `benchmarks/`). |
+| **Hệ sinh thái Mở (Open Ecosystem)** | `DOS/Luat` | `Apache-2.0` | SDK TypeScript (`@dos.ai/law`), Python (`dos-law`), Go (`sdks/go`), PHP (`sdks/php`) & C#/.NET (`sdks/dotnet`) gọn nhẹ; CLI `dos-law-check`, `pre-commit` hook & GitHub Action (`actions/audit-citations/`); manifest `MCP 2025-03-26`, 13 cấu hình client, Plugin Claude Code & bộ quy tắc AI (`mcp/`, `connectors/`, `server.json`); đặc tả OpenAPI v1 & cổng tài liệu song ngữ (`docs/`, `site/`); 6 Agent Skills (`skills/`); mẫu workflow No-Code/bảng tính (`workflows/`, `collections/`, `examples/`); đặc tả Canonical URI, `EvidencePack`, Webhook & Benchmark (`specs/`, `benchmarks/`). |
 | **Lõi Đóng (Closed Core)** | `DOS/DOS.AI` | Độc quyền (Proprietary) | Pipeline thu thập & chuẩn hóa kho văn bản pháp luật Việt Nam, Bitemporal Graph, engine truy xuất Hybrid GraphRAG, tổng hợp Legal Wiki, engine Quy tắc Tuân thủ được chuyên gia phê duyệt, quy trình kiểm chứng Gold, ứng dụng web `luat.app` và gateway thương mại `api.dos.ai` (DOS.Me OAuth 2.1, đo lường hạn mức, cô lập tenant). |
 
 > **Lưu ý về giấy phép dữ liệu:** Theo Khoản 2 Điều 15 Luật Sở hữu trí tuệ Việt Nam, văn bản quy phạm pháp luật chính thức không thuộc đối tượng bảo hộ quyền tác giả. Ghi nhận nguồn metadata tập dữ liệu mở khởi tạo (`CC BY 4.0`, `th1nhng0/vietnamese-legal-documents`) tách biệt hoàn toàn với giấy phép phần mềm `Apache-2.0` của `DOS/Luat`; không có bản sao kho văn bản (corpus dump) nào được lưu trong repository này.
 
 ---
 
-## Các cột mốc đã phát hành (`v0.1.0` – `v0.7.0`)
+## Các cột mốc đã phát hành (`v0.1.0` – `v0.8.0`)
 
 ### `v0.1.0` (2026-12-11) — Nền tảng Đặc tả, MCP, SDK TypeScript/Python & Conformance
 - Thiết lập cấu trúc repository Closed Core + Open Ecosystem (`Apache-2.0`) và kiểm tra ranh giới tự động.
@@ -78,13 +78,29 @@ Toàn bộ 5 hạng mục của đợt phát hành `v0.7.0` đã hoàn tất (**
 
 ---
 
+### `v0.8.0` (2026-12-17) — SDK PHP & .NET, Conformance 5-SDK, Excel Office Scripts, 6 Agent Skills, Make.com / Flowise, Plugin Claude Code & Bộ quy tắc AI
+
+Toàn bộ các hạng mục của đợt phát hành `v0.8.0` đã hoàn tất (**Shipped / Ready** trên `main`, đóng gói phát hành qua [`#155`](https://github.com/DOS/Luat/issues/155)):
+
+| Hạng mục | Issue | Phạm vi & Trạng thái |
+| --- | --- | --- |
+| **Gating kiểm thử Contract Smoke theo lịch & `DOS_API_KEY` tùy chọn** | [`#143`](https://github.com/DOS/Luat/issues/143) (PR `#144`) | **Shipped:** Tách biệt test smoke ngoại tuyến luôn chạy với kiểm tra live OpenAPI/MCP theo lịch (`ENABLE_LIVE_CONTRACT_SMOKE == 'true'`) và bỏ qua an toàn khi chạy thủ công không có `DOS_API_KEY`. |
+| **Microsoft Excel Office Scripts & 3 Agent Skills Doanh nghiệp** | [`#145`](https://github.com/DOS/Luat/issues/145) (PR `#152`) | **Shipped:** Bổ sung Office Script cho Excel (`examples/excel-office-scripts/dos-law-excel.osts` + Power Automate + test `dos-law-excel-core.mjs`) và mở rộng `skills/` lên **6 kỹ năng** (`vn-contract-review`, `vn-tax-deadline-check`, `vn-labor-hr-check`). |
+| **SDK PHP 8.2+ không phụ thuộc ngoài (`sdks/php`, `dos-ai/law`)** | [`#146`](https://github.com/DOS/Luat/issues/146) (PR `#153`) | **Shipped:** SDK PHP thuần (`DosLawClient`, `DosLawMcpClient`, `Uri`, `Webhooks`, `Constants`, `Autoload.php`), unit test & `bin/conformance.php`. |
+| **SDK C# / .NET 8+ không phụ thuộc ngoài (`sdks/dotnet`, `Dos.Law`)** | [`#147`](https://github.com/DOS/Luat/issues/147) (PR `#151`) | **Shipped:** SDK 100% .NET BCL (`DosLawClient`, `DosLawMcpClient`, `CanonicalUri`, `WebhookVerifier`, `LawConstants`), unit test & `Dos.Law.Conformance`. |
+| **Blueprint Make.com & Agentflow / Custom Tools Flowise** | [`#148`](https://github.com/DOS/Luat/issues/148) (PR `#154`) | **Shipped:** Bổ sung blueprint Make.com tra cứu/xác minh & webhook Legal Watch (`workflows/make/`) cùng Flowise Agentflow V2 + 4 Custom Tools (`workflows/flowise/`). |
+| **Plugin Claude Code (`dos-law`) & Bộ quy tắc AI Coding** | [`#149`](https://github.com/DOS/Luat/issues/149) (PR `#150`) | **Shipped:** Bổ sung `connectors/claude-code-plugin/` (`.mcp.json` + `/dos-law:luat-search`, `/dos-law:luat-verify`, `/dos-law:luat-audit`) và bộ quy tắc `connectors/ai-rules/` cho Cursor, Windsurf, Copilot & `CLAUDE.md`. |
+| **Đồng bộ Conformance 5-SDK, CI Jobs & Docs Portal `v0.8.0`** | [`#155`](https://github.com/DOS/Luat/issues/155) | **Shipped:** Đưa PHP & .NET vào `scripts/run-conformance.mjs` (**5-SDK parity**), `.github/workflows/ci.yml` & `release.yml`, nâng phiên bản lên `0.8.0` và đồng bộ `site/` & `llms*.txt`. |
+
+---
+
 ## Các cột mốc sắp tới (Phụ thuộc Lõi Upstream / Cổng phê duyệt)
 
 Các mở rộng hệ sinh thái sau phụ thuộc vào tiến độ phát hành từ lõi/gateway `DOS/DOS.AI` hoặc phê duyệt phát hành của chủ sở hữu trước khi tích hợp vào `DOS/Luat`:
 
 | Cột mốc | Theo dõi | Điều kiện tiên quyết (Upstream Gate) | Phạm vi dự kiến trên Hệ sinh thái Mở |
 | --- | --- | --- | --- |
-| **Thủ tục hành chính (`TTHC`)** | Upstream `DOS/DOS.AI` | Hoàn tất thu thập dữ liệu TTHC lõi, schema & API trên gateway | Bổ sung tuyến OpenAPI v1, công cụ MCP, mở rộng Canonical URI / `EvidencePack` và SDK TS/Python/Go cho TTHC (thành phần hồ sơ, thời hạn giải quyết, lệ phí, cơ quan thực hiện và căn cứ pháp lý). |
+| **Thủ tục hành chính (`TTHC`)** | Upstream `DOS/DOS.AI` | Hoàn tất thu thập dữ liệu TTHC lõi, schema & API trên gateway | Bổ sung tuyến OpenAPI v1, công cụ MCP, mở rộng Canonical URI / `EvidencePack` và SDK TS/Python/Go/PHP/.NET cho TTHC (thành phần hồ sơ, thời hạn giải quyết, lệ phí, cơ quan thực hiện và căn cứ pháp lý). |
 | **Cảnh báo Legal Watch nâng cao (`Watch Alerts`)** | Upstream `DOS/DOS.AI` | Hoàn tất pipeline Legal Watch & webhook diff chi tiết từ lõi | Mở rộng schema `WebhookEvent`, mẫu cảnh báo biến động tới từng điều/khoản và bộ tích hợp kênh thông báo chủ động. |
 | **Tra cứu Rủi ro Pháp lý (`Legal Risk Lookup`)** | Upstream `DOS/DOS.AI` | Hoàn tất engine đánh giá rủi ro tuân thủ & công bố hợp đồng API | Bổ sung schema công khai, tài liệu OpenAPI/MCP và hàm SDK tra cứu rủi ro tuân thủ/chế tài xử phạt gắn `version_id` chuẩn Gold. |
 | **Công bố Bảng điểm Benchmark Vietnamese Legal AI** | [`#5`](https://github.com/DOS/Luat/issues/5) | Hoàn tất chạy đánh giá Wave 1 Stream 4 (`DOS/DOS.AI#9835` / `packages/luat-eval`) trên kho Beta | Công bố báo cáo JSON & Markdown 8 trục đã làm sạch theo `specs/benchmark-report.schema.json` tại `benchmarks/scoreboards/reports/` và cập nhật `benchmarks/README.md` qua `scripts/render-scoreboard.mjs`. |

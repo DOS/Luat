@@ -5,7 +5,7 @@ description: Perform point-in-time Vietnamese tax, VAT, e-invoice, and filing de
 
 # Vietnamese Tax, E-Invoice & Point-in-Time Deadline Check (`api.dos.ai/mcp/law`)
 
-Research Vietnamese tax, VAT (GTGT), CIT (TNDN), PIT (TNCN), and e-invoice regulations across transition dates and query deterministic compliance deadlines via `https://api.dos.ai/mcp/law` (or `dos-law-check mcp-proxy` from `@dos.ai/law@0.7.0` with `DOS_API_KEY`).
+Research Vietnamese tax, VAT (GTGT), CIT (TNDN), PIT (TNCN), and e-invoice regulations across transition dates and query deterministic compliance deadlines via `https://api.dos.ai/mcp/law` (or `dos-law-check mcp-proxy` from `@dos.ai/law@0.8.0` with `DOS_API_KEY`).
 
 ## Execution Safety & Temporal Rules
 

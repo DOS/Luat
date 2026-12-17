@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
-import { extname, join, relative, resolve } from "node:path";
+import { extname, isAbsolute, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import {
   CANONICAL_VIETNAM_PROVINCE_CODES,
@@ -997,6 +997,9 @@ const SKIP_DIRS = new Set([
   "dist-test",
   ".venv",
   "__pycache__",
+  "bin",
+  "obj",
+  "vendor",
 ]);
 const FORBIDDEN_EXTENSIONS = new Set([".parquet", ".sql", ".dump", ".tf"]);
 const FORBIDDEN_CODE_PATTERNS = [
@@ -1181,6 +1184,122 @@ if (existsSync(n8nDir)) {
   }
 }
 
+const makeDir = join(ROOT, "workflows/make");
+assert(existsSync(makeDir), "Missing workflows/make directory");
+if (existsSync(makeDir)) {
+  const makeFiles = readdirSync(makeDir)
+    .filter((f) => f.endsWith(".blueprint.json"))
+    .sort();
+  assert(
+    makeFiles.length >= 2,
+    `Expected at least 2 *.blueprint.json templates in workflows/make, found ${makeFiles.length}`
+  );
+  for (const file of makeFiles) {
+    const rel = `workflows/make/${file}`;
+    try {
+      const parsed = JSON.parse(readFileSync(join(ROOT, rel), "utf8"));
+      assert(
+        typeof parsed.name === "string" &&
+          parsed.name.length > 0 &&
+          Array.isArray(parsed.flow) &&
+          parsed.flow.length > 0 &&
+          parsed.metadata &&
+          typeof parsed.metadata === "object" &&
+          !Array.isArray(parsed.metadata),
+        `${rel} must define non-empty name, flow array, and metadata object`
+      );
+    } catch (err) {
+      assert(false, `${rel} failed JSON.parse: ${err.message}`);
+    }
+  }
+}
+
+const flowiseDir = join(ROOT, "workflows/flowise");
+assert(existsSync(flowiseDir), "Missing workflows/flowise directory");
+if (existsSync(flowiseDir)) {
+  const flowiseFiles = readdirSync(flowiseDir)
+    .filter((f) => f.endsWith(".json"))
+    .sort();
+  assert(
+    flowiseFiles.length >= 2,
+    `Expected at least 2 *.json templates in workflows/flowise, found ${flowiseFiles.length}`
+  );
+  for (const file of flowiseFiles) {
+    const rel = `workflows/flowise/${file}`;
+    try {
+      const parsed = JSON.parse(readFileSync(join(ROOT, rel), "utf8"));
+      const isAgentflow =
+        Array.isArray(parsed.nodes) &&
+        parsed.nodes.length > 0 &&
+        Array.isArray(parsed.edges) &&
+        parsed.edges.length > 0;
+      const isCustomToolBundle =
+        Array.isArray(parsed.Tool) &&
+        parsed.Tool.length > 0 &&
+        parsed.Tool.every(
+          (tool) =>
+            typeof tool?.name === "string" &&
+            tool.name.length > 0 &&
+            typeof tool?.func === "string" &&
+            tool.func.length > 0
+        );
+      assert(
+        isAgentflow || isCustomToolBundle,
+        `${rel} must define Flowise Agentflow nodes/edges or non-empty Tool[] bundle`
+      );
+    } catch (err) {
+      assert(false, `${rel} failed JSON.parse: ${err.message}`);
+    }
+  }
+}
+
+const claudePluginDir = join(ROOT, "connectors/claude-code-plugin");
+const claudePluginManifestRel = "connectors/claude-code-plugin/.claude-plugin/plugin.json";
+const claudePluginManifestPath = join(ROOT, claudePluginManifestRel);
+assert(existsSync(claudePluginManifestPath), `Missing ${claudePluginManifestRel}`);
+if (existsSync(claudePluginManifestPath)) {
+  try {
+    const pluginJson = JSON.parse(readFileSync(claudePluginManifestPath, "utf8"));
+    const isWithinPluginDir = (targetPath) => {
+      const rel = relative(claudePluginDir, targetPath);
+      return rel !== "" && rel !== ".." && !rel.startsWith("../") && !isAbsolute(rel);
+    };
+    assert(
+      pluginJson.name === "dos-law" &&
+        typeof pluginJson.version === "string" &&
+        pluginJson.version.length > 0 &&
+        pluginJson.license === "Apache-2.0" &&
+        typeof pluginJson.description === "string" &&
+        pluginJson.description.trim().length > 0,
+      `${claudePluginManifestRel} must define name 'dos-law', version, license 'Apache-2.0', and non-empty description`
+    );
+    assert(
+      typeof pluginJson.mcpServers === "string" && pluginJson.mcpServers.length > 0,
+      `${claudePluginManifestRel} must define mcpServers path`
+    );
+    if (typeof pluginJson.mcpServers === "string" && pluginJson.mcpServers.length > 0) {
+      const mcpResolved = resolve(claudePluginDir, pluginJson.mcpServers);
+      assert(
+        isWithinPluginDir(mcpResolved) && existsSync(mcpResolved),
+        `${claudePluginManifestRel} mcpServers must resolve to an existing file inside connectors/claude-code-plugin`
+      );
+    }
+    assert(
+      Array.isArray(pluginJson.commands) && pluginJson.commands.length >= 3,
+      `${claudePluginManifestRel} must list at least 3 slash commands`
+    );
+    for (const cmdRel of pluginJson.commands ?? []) {
+      const cmdResolved = typeof cmdRel === "string" ? resolve(claudePluginDir, cmdRel) : null;
+      assert(
+        Boolean(cmdResolved) && isWithinPluginDir(cmdResolved) && existsSync(cmdResolved),
+        `${claudePluginManifestRel} references missing or out-of-bundle command: ${cmdRel}`
+      );
+    }
+  } catch (err) {
+    assert(false, `${claudePluginManifestRel} failed JSON.parse: ${err.message}`);
+  }
+}
+
 const skillsDir = join(ROOT, "skills");
 assert(existsSync(skillsDir), "Missing skills directory");
 if (existsSync(skillsDir)) {
@@ -1192,6 +1311,9 @@ if (existsSync(skillsDir)) {
     "vn-law-research",
     "vn-citation-verify",
     "vn-compliance-check",
+    "vn-contract-review",
+    "vn-tax-deadline-check",
+    "vn-labor-hr-check",
   ]) {
     assert(
       skillDirs.includes(expectedSkill),
