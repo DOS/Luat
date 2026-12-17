@@ -344,12 +344,6 @@ describe("Make.com scenario blueprints (workflows/make/)", () => {
     );
     assert.ok(
       sigConditions.some(
-        (c) => String(c.a).includes("webhook_secret") && c.o === "text:notcontain" && c.b === "<"
-      ),
-      "Must reject any template placeholder containing '<'"
-    );
-    assert.ok(
-      sigConditions.some(
         (c) => String(c.a).includes("signature_header") && String(c.b).includes("expected_signature")
       ),
       "ParseJSON filter must verify signature_header == expected_signature"

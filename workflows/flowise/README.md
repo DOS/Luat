@@ -17,10 +17,8 @@ Ready-to-import **Flowise** templates connecting to **DOS Legal Core** via **RES
 
 ## Step 1: Configure `DOS_API_KEY` in Flowise
 
-Choose one (or set both so Agentflow and Custom Tools work seamlessly):
-
-- **Environment Variable (`process.env.DOS_API_KEY`):** Recommended for self-hosted/Docker Flowise deployments running [`dos-law-custom-tools.json`](./dos-law-custom-tools.json). Export `DOS_API_KEY="dos_sk_<your_key>"` in your Flowise server environment. *(On older Flowise `NodeVM` builds without global `fetch`, also set `TOOL_FUNCTION_EXTERNAL_DEP=node-fetch`.)*
-- **Flowise Global Variable (`$vars.DOS_API_KEY`):** Open **Flowise → Variables → Add Variable**, set **Name** to `DOS_API_KEY`, **Type** to `Static`, and paste your `dos_sk_...` key from [`app.dos.ai`](https://app.dos.ai) *(never commit real keys into exported JSON files)*.
+- **Flowise Global Variable (`$vars.DOS_API_KEY` — Required for `vn-legal-agentflow.json` MCP):** Open **Flowise → Variables → Add Variable**, set **Name** to `DOS_API_KEY`, **Type** to `Static`, and paste your `dos_sk_...` key from [`app.dos.ai`](https://app.dos.ai). *(The `customMCP` node in `vn-legal-agentflow.json` resolves `Bearer {{$vars.DOS_API_KEY}}` from Flowise Variables; never commit real keys into exported JSON files.)*
+- **Environment Variable (`process.env.DOS_API_KEY` — Recommended for Custom Tools):** Export `DOS_API_KEY="dos_sk_<your_key>"` in your self-hosted/Docker Flowise server environment for [`dos-law-custom-tools.json`](./dos-law-custom-tools.json) and the Agentflow `Custom Function` precheck (both also fall back to `$vars.DOS_API_KEY`). *(On older Flowise `NodeVM` builds without global `fetch`, also set `TOOL_FUNCTION_EXTERNAL_DEP=node-fetch`.)*
 
 ---
 

@@ -188,11 +188,6 @@
                       "b": "<DOS_WEBHOOK_SECRET>"
                     },
                     {
-                      "a": "{{2.webhook_secret}}",
-                      "o": "text:notcontain",
-                      "b": "<"
-                    },
-                    {
                       "a": "{{3.secret_length}}",
                       "o": "number:greater",
                       "b": "15"
