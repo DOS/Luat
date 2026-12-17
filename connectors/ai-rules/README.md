@@ -1,0 +1,86 @@
+# DOS Law AI Coding Rules (`connectors/ai-rules/`)
+
+> **Language / Ngôn ngữ:** English | [Tiếng Việt](./README.vi.md)
+
+Drop-in, copy-paste **AI coding rule packs** (`Apache-2.0`) for **Cursor**, **Windsurf**, **GitHub Copilot**, and **Claude Code / OpenAI Codex CLI (`CLAUDE.md` / `AGENTS.md`)**. Every pack enforces:
+
+- Official **[Luat.app API & MCP](https://luat.app/api-mcp)** endpoints (`https://api.dos.ai/mcp/law` and `https://api.dos.ai/v1/law`)
+- Environment-variable authentication (`${DOS_API_KEY}` — never hardcode `dos_sk_...` keys)
+- Mandatory point-in-time `as_of_date` (`YYYY-MM-DD`) and Canonical ELI/AKN URIs (`vn/{doc_type}/{year}/{normalized_number}...`)
+- Strict alignment with all **11 MCP tools** in [`../../mcp/tools.json`](../../mcp/tools.json)
+- Fail-closed citation verification (`check_effectiveness` + `verify_citation`) and Knowledge-vs-Execution separation (`check_obligations` `human_approved` + Gold `source_version_ids`)
+
+---
+
+## Included Rule Packs
+
+| Assistant / IDE | Rule File | Target Path in Your Repo | Pair with MCP Config |
+|---|---|---|---|
+| **Cursor** | [`cursor/dos-law.mdc`](./cursor/dos-law.mdc) | `.cursor/rules/dos-law.mdc` | [`../../mcp/configs/cursor.json`](../../mcp/configs/cursor.json) |
+| **Windsurf** | [`windsurf/dos-law.md`](./windsurf/dos-law.md) | `.windsurf/rules/dos-law.md` | [`../../mcp/configs/windsurf.json`](../../mcp/configs/windsurf.json) |
+| **GitHub Copilot** | [`copilot/copilot-instructions.md`](./copilot/copilot-instructions.md) | `.github/copilot-instructions.md` | [`../../mcp/configs/vscode.json`](../../mcp/configs/vscode.json) |
+| **Claude Code / Codex (`AGENTS.md`)** | [`CLAUDE.md`](./CLAUDE.md) | `CLAUDE.md` or `AGENTS.md` | [`../../mcp/configs/claude-code.json`](../../mcp/configs/claude-code.json) / [`codex-cli.toml`](../../mcp/configs/codex-cli.toml) |
+
+> **Using Claude Code?** You can also load the full **Claude Code Plugin** (`.mcp.json` + `/dos-law:luat-search`, `/dos-law:luat-verify`, `/dos-law:luat-audit` slash commands) from [`../claude-code-plugin/README.md`](../claude-code-plugin/README.md).
+
+---
+
+## Copy-Paste Install Commands
+
+Set your unified `DOS.AI` API key from [`https://app.dos.ai`](https://app.dos.ai) once in your shell:
+
+```bash
+export DOS_API_KEY="dos_sk_your_key_here"
+```
+
+### 1. Cursor (`.cursor/rules/dos-law.mdc` + MCP)
+
+```bash
+mkdir -p .cursor/rules
+curl -fsSL https://raw.githubusercontent.com/DOS/Luat/main/connectors/ai-rules/cursor/dos-law.mdc \
+  -o .cursor/rules/dos-law.mdc
+npx --package @dos.ai/law dos-law-check init cursor --write .cursor/mcp.json
+```
+
+*(If installing from a local `DOS/Luat` clone: `cp connectors/ai-rules/cursor/dos-law.mdc /path/to/your-repo/.cursor/rules/dos-law.mdc`.)*
+
+### 2. Windsurf (`.windsurf/rules/dos-law.md` + MCP)
+
+```bash
+mkdir -p .windsurf/rules
+curl -fsSL https://raw.githubusercontent.com/DOS/Luat/main/connectors/ai-rules/windsurf/dos-law.md \
+  -o .windsurf/rules/dos-law.md
+npx --package @dos.ai/law dos-law-check init windsurf --write ~/.codeium/windsurf/mcp_config.json
+```
+
+*(Defaults to `trigger: model_decision`; change frontmatter to `trigger: always_on` if your entire workspace handles Vietnamese law.)*
+
+### 3. GitHub Copilot (`.github/copilot-instructions.md` + VS Code MCP)
+
+```bash
+mkdir -p .github
+curl -fsSL https://raw.githubusercontent.com/DOS/Luat/main/connectors/ai-rules/copilot/copilot-instructions.md \
+  -o .github/copilot-instructions.md
+npx --package @dos.ai/law dos-law-check init vscode --write .vscode/mcp.json
+```
+
+*(If `.github/copilot-instructions.md` already exists in your repository, append the snippet rather than overwriting existing instructions.)*
+
+### 4. Claude Code / Codex CLI (`CLAUDE.md` / `AGENTS.md`)
+
+```bash
+# Append to CLAUDE.md (or AGENTS.md) in your project root
+curl -fsSL https://raw.githubusercontent.com/DOS/Luat/main/connectors/ai-rules/CLAUDE.md >> CLAUDE.md
+
+# Register Streamable HTTP MCP for Claude Code or Codex CLI
+npx --package @dos.ai/law dos-law-check init claude-code --write .mcp.json
+# Or for Codex CLI:
+npx --package @dos.ai/law dos-law-check init codex-cli --write ~/.codex/config.toml
+```
+
+---
+
+## Security Reminder
+
+- Never commit a literal `dos_sk_...` API key or `whsec_...` webhook secret in `.cursor/mcp.json`, `mcp_config.json`, `.vscode/mcp.json`, `.mcp.json`, or rule files — always reference `${DOS_API_KEY}`, `${env:DOS_API_KEY}`, or `${input:dos_api_key}`.
+- Pair these rules with [`../../skills/`](../../skills/README.md) (`npx skills add DOS/Luat`) and the [`pre-commit` citation audit hook](../../docs/pre-commit.md) for defense-in-depth.

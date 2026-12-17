@@ -1,0 +1,411 @@
+import assert from "node:assert/strict";
+import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
+import { dirname, isAbsolute, join, relative, resolve } from "node:path";
+import { describe, it } from "node:test";
+import { fileURLToPath } from "node:url";
+import { parseSimpleYaml } from "../scripts/build-docs-site.mjs";
+import { findMalformedCanonicalUris } from "../scripts/precommit-audit-citations.mjs";
+
+const REPO_ROOT = resolve(fileURLToPath(new URL("..", import.meta.url)));
+const PLUGIN_ROOT = join(REPO_ROOT, "connectors", "claude-code-plugin");
+const AI_RULES_ROOT = join(REPO_ROOT, "connectors", "ai-rules");
+
+const EXPECTED_PLUGIN_FILES = [
+  "connectors/claude-code-plugin/.claude-plugin/plugin.json",
+  "connectors/claude-code-plugin/.mcp.json",
+  "connectors/claude-code-plugin/commands/luat-search.md",
+  "connectors/claude-code-plugin/commands/luat-verify.md",
+  "connectors/claude-code-plugin/commands/luat-audit.md",
+  "connectors/claude-code-plugin/README.md",
+  "connectors/claude-code-plugin/README.vi.md",
+];
+
+const EXPECTED_AI_RULE_FILES = [
+  "connectors/ai-rules/cursor/dos-law.mdc",
+  "connectors/ai-rules/windsurf/dos-law.md",
+  "connectors/ai-rules/copilot/copilot-instructions.md",
+  "connectors/ai-rules/CLAUDE.md",
+  "connectors/ai-rules/README.md",
+  "connectors/ai-rules/README.vi.md",
+];
+
+const ALL_DELIVERABLE_FILES = [...EXPECTED_PLUGIN_FILES, ...EXPECTED_AI_RULE_FILES];
+
+const RETIRED_HOST_RE = new RegExp(`\\b${["law", "dos", "ai"].join("\\.")}\\b`, "i");
+const REAL_API_KEY_RE = /\bdos_sk_[A-Za-z0-9]{20,}\b/;
+const REAL_WEBHOOK_SECRET_RE = /\bwhsec_[A-Za-z0-9]{20,}\b/;
+const ALLOWED_BEARER_PLACEHOLDERS = new Set([
+  "${DOS_API_KEY}",
+  "${env:DOS_API_KEY}",
+  "${input:dos_api_key}",
+  "dos_sk_...",
+  "dos_sk_your_key_here",
+]);
+
+function readRepoText(relPath) {
+  return readFileSync(join(REPO_ROOT, relPath), "utf8");
+}
+
+function readMcpManifest() {
+  return JSON.parse(readRepoText("mcp/tools.json"));
+}
+
+function extractYamlFrontmatter(markdownText, relPath) {
+  const match = markdownText.match(/^---\r?\n([\s\S]*?)\r?\n---\r?\n([\s\S]*)$/);
+  assert.ok(match, `${relPath} must start with valid YAML frontmatter (--- ... ---)`);
+  const parsed = parseSimpleYaml(match[1]);
+  assert.ok(
+    parsed && typeof parsed === "object" && !Array.isArray(parsed),
+    `${relPath} YAML frontmatter must parse as a mapping`
+  );
+  return { frontmatter: parsed, body: match[2] };
+}
+
+function collectFilesRecursive(rootDir) {
+  const files = [];
+  for (const entry of readdirSync(rootDir, { withFileTypes: true })) {
+    const abs = join(rootDir, entry.name);
+    if (entry.isDirectory()) {
+      files.push(...collectFilesRecursive(abs));
+    } else if (entry.isFile()) {
+      files.push(relative(REPO_ROOT, abs).replace(/\\/g, "/"));
+    }
+  }
+  return files.sort();
+}
+
+function isWithinDirectory(parentDir, targetPath) {
+  const rel = relative(parentDir, targetPath);
+  return rel !== "" && rel !== ".." && !rel.startsWith("../") && !isAbsolute(rel);
+}
+
+function extractLocalMarkdownLinks(markdownText) {
+  const links = [];
+  const linkRe = /\[[^\]]+\]\(([^)\s]+)(?:\s+"[^"]*")?\)/g;
+  let match;
+  while ((match = linkRe.exec(markdownText)) !== null) {
+    const href = match[1];
+    if (
+      href.startsWith("http://") ||
+      href.startsWith("https://") ||
+      href.startsWith("mailto:") ||
+      href.startsWith("#")
+    ) {
+      continue;
+    }
+    const cleanTarget = href.split("#")[0];
+    if (cleanTarget) {
+      links.push(cleanTarget);
+    }
+  }
+  return links;
+}
+
+describe("Claude Code plugin bundle (connectors/claude-code-plugin/)", () => {
+  it("contains only the expected plugin files with no stray artifacts", () => {
+    const actualFiles = collectFilesRecursive(PLUGIN_ROOT);
+    assert.deepEqual(actualFiles, [...EXPECTED_PLUGIN_FILES].sort());
+  });
+
+  it("validates .claude-plugin/plugin.json metadata and internal file references", () => {
+    const pluginJson = JSON.parse(
+      readRepoText("connectors/claude-code-plugin/.claude-plugin/plugin.json")
+    );
+    assert.equal(pluginJson.name, "dos-law");
+    assert.equal(pluginJson.version, "0.7.0");
+    assert.equal(pluginJson.license, "Apache-2.0");
+    assert.equal(typeof pluginJson.description, "string");
+    assert.ok(pluginJson.description.trim().length >= 30);
+    assert.equal(pluginJson.homepage, "https://luat.app/api-mcp");
+    assert.equal(pluginJson.privacyPolicyUrl, "https://luat.app/api-mcp");
+    assert.equal(pluginJson.repository, "https://github.com/DOS/Luat");
+
+    assert.equal(pluginJson.mcpServers, "./.mcp.json");
+    const mcpResolved = resolve(PLUGIN_ROOT, pluginJson.mcpServers);
+    assert.ok(isWithinDirectory(PLUGIN_ROOT, mcpResolved));
+    assert.equal(existsSync(mcpResolved), true);
+
+    assert.ok(Array.isArray(pluginJson.commands), "plugin.json must reference commands");
+    assert.deepEqual(
+      [...pluginJson.commands].sort(),
+      [
+        "./commands/luat-audit.md",
+        "./commands/luat-search.md",
+        "./commands/luat-verify.md",
+      ]
+    );
+    for (const cmdRel of pluginJson.commands) {
+      const resolved = resolve(PLUGIN_ROOT, cmdRel);
+      assert.ok(
+        isWithinDirectory(PLUGIN_ROOT, resolved),
+        `Command path escapes plugin root: ${cmdRel}`
+      );
+      assert.equal(existsSync(resolved), true, `Missing referenced command: ${cmdRel}`);
+    }
+  });
+
+  it("aligns .mcp.json with mcp/tools.json and mcp/configs/claude-code.json", () => {
+    const mcpManifest = readMcpManifest();
+    const referenceConfig = JSON.parse(readRepoText("mcp/configs/claude-code.json"));
+    const pluginMcp = JSON.parse(readRepoText("connectors/claude-code-plugin/.mcp.json"));
+
+    assert.deepEqual(pluginMcp, referenceConfig);
+    const server = pluginMcp.mcpServers["dos-law"];
+    assert.ok(server, "Missing dos-law entry in plugin .mcp.json");
+    assert.equal(server.type, "http");
+    assert.equal(server.url, mcpManifest.endpoint);
+    assert.equal(server.url, "https://api.dos.ai/mcp/law");
+    assert.equal(server.headers.Authorization, "Bearer ${DOS_API_KEY}");
+    assert.equal(server.headers["MCP-Protocol-Version"], mcpManifest.protocolVersion);
+    assert.equal(server.headers["MCP-Protocol-Version"], "2025-03-26");
+  });
+
+  it("validates slash commands (frontmatter, as_of_date, Canonical URIs, fail-closed checks, and 11 MCP tools)", () => {
+    const mcpManifest = readMcpManifest();
+    const canonicalToolNames = mcpManifest.tools.map((t) => t.name);
+    assert.equal(canonicalToolNames.length, 11);
+
+    const commandFiles = [
+      "connectors/claude-code-plugin/commands/luat-search.md",
+      "connectors/claude-code-plugin/commands/luat-verify.md",
+      "connectors/claude-code-plugin/commands/luat-audit.md",
+    ];
+
+    const combinedText = commandFiles
+      .map((relPath) => {
+        const raw = readRepoText(relPath);
+        const { frontmatter, body } = extractYamlFrontmatter(raw, relPath);
+        assert.equal(typeof frontmatter.description, "string");
+        assert.ok(frontmatter.description.trim().length > 20, `${relPath} needs clear description`);
+        assert.equal(typeof frontmatter["argument-hint"], "string");
+        assert.ok(
+          frontmatter["argument-hint"].includes("--as-of YYYY-MM-DD"),
+          `${relPath} argument-hint should document --as-of YYYY-MM-DD`
+        );
+        assert.ok(body.includes("as_of_date"), `${relPath} must enforce as_of_date`);
+        assert.ok(
+          body.includes("vn/{doc_type}/{year}/{normalized_number}"),
+          `${relPath} must document Canonical ELI/AKN URI grammar`
+        );
+        assert.ok(
+          body.includes("check_effectiveness") && body.includes("verify_citation"),
+          `${relPath} must require check_effectiveness and verify_citation`
+        );
+        assert.ok(
+          body.includes("insufficient_evidence") && body.includes("official_url"),
+          `${relPath} must enforce fail-closed handling on insufficient_evidence and surface official_url`
+        );
+        return raw;
+      })
+      .join("\n");
+
+    for (const toolName of canonicalToolNames) {
+      assert.ok(
+        combinedText.includes(toolName),
+        `Slash commands missing canonical MCP tool from mcp/tools.json: ${toolName}`
+      );
+    }
+
+    // luat-audit.md maps the entire 11-tool surface and Knowledge-vs-Execution gate
+    const auditText = readRepoText("connectors/claude-code-plugin/commands/luat-audit.md");
+    for (const toolName of canonicalToolNames) {
+      assert.ok(
+        auditText.includes(toolName),
+        `luat-audit.md must align with canonical MCP tool: ${toolName}`
+      );
+    }
+    assert.ok(auditText.includes("human_approved"));
+    assert.ok(auditText.includes("tenant_org_id"));
+  });
+});
+
+describe("AI coding rule packs (connectors/ai-rules/)", () => {
+  it("contains only the expected rule pack files", () => {
+    const actualFiles = collectFilesRecursive(AI_RULES_ROOT);
+    assert.deepEqual(actualFiles, [...EXPECTED_AI_RULE_FILES].sort());
+  });
+
+  it("validates Cursor .mdc YAML frontmatter (description, globs, alwaysApply: false) and content", () => {
+    const relPath = "connectors/ai-rules/cursor/dos-law.mdc";
+    const { frontmatter, body } = extractYamlFrontmatter(readRepoText(relPath), relPath);
+
+    assert.equal(typeof frontmatter.description, "string");
+    assert.ok(frontmatter.description.trim().length >= 20);
+    assert.equal(typeof frontmatter.globs, "string");
+    assert.ok(frontmatter.globs.includes("md") && frontmatter.globs.includes("ts"));
+    assert.strictEqual(frontmatter.alwaysApply, false);
+
+    assert.ok(body.includes("https://api.dos.ai/mcp/law"));
+    assert.ok(body.includes("https://api.dos.ai/v1/law"));
+    assert.ok(body.includes("https://luat.app/api-mcp"));
+    assert.ok(body.includes("as_of_date"));
+    assert.ok(body.includes("vn/{doc_type}/{year}/{normalized_number}"));
+    assert.ok(body.includes("human_approved"));
+    assert.ok(body.includes("tenant_org_id"));
+  });
+
+  it("validates Windsurf rule YAML frontmatter and required invariants", () => {
+    const relPath = "connectors/ai-rules/windsurf/dos-law.md";
+    const { frontmatter, body } = extractYamlFrontmatter(readRepoText(relPath), relPath);
+
+    assert.ok(
+      ["model_decision", "always_on", "glob", "manual"].includes(frontmatter.trigger),
+      `Unexpected Windsurf trigger: ${String(frontmatter.trigger)}`
+    );
+    assert.equal(typeof frontmatter.description, "string");
+    assert.ok(frontmatter.description.trim().length >= 20);
+    assert.ok(body.includes("https://api.dos.ai/mcp/law"));
+    assert.ok(body.includes("https://api.dos.ai/v1/law"));
+    assert.ok(body.includes("as_of_date"));
+  });
+
+  it("aligns all 4 AI rule packs with the exact 11 tools in mcp/tools.json and fail-closed invariants", () => {
+    const canonicalToolNames = readMcpManifest().tools.map((t) => t.name);
+    const ruleFiles = [
+      "connectors/ai-rules/cursor/dos-law.mdc",
+      "connectors/ai-rules/windsurf/dos-law.md",
+      "connectors/ai-rules/copilot/copilot-instructions.md",
+      "connectors/ai-rules/CLAUDE.md",
+    ];
+
+    for (const relPath of ruleFiles) {
+      const content = readRepoText(relPath);
+      for (const toolName of canonicalToolNames) {
+        assert.ok(
+          content.includes(toolName),
+          `${relPath} missing canonical MCP tool from mcp/tools.json: ${toolName}`
+        );
+      }
+      for (const requiredMarker of [
+        "https://api.dos.ai/mcp/law",
+        "https://api.dos.ai/v1/law",
+        "https://luat.app/api-mcp",
+        "${DOS_API_KEY}",
+        "as_of_date",
+        "vn/{doc_type}/{year}/{normalized_number}",
+        "version_id",
+        "official_url",
+        "insufficient_evidence",
+        "human_approved",
+        "source_version_ids",
+        "tenant_org_id",
+      ]) {
+        assert.ok(content.includes(requiredMarker), `${relPath} missing required marker: ${requiredMarker}`);
+      }
+    }
+  });
+});
+
+describe("Bilingual READMEs, link integrity, and boundary/secret hygiene", () => {
+  it("verifies EN/VI language switchers and relative links across all 4 READMEs", () => {
+    const pairs = [
+      [
+        "connectors/claude-code-plugin/README.md",
+        "connectors/claude-code-plugin/README.vi.md",
+        ["/dos-law:luat-search", "/dos-law:luat-verify", "/dos-law:luat-audit", "claude --plugin-dir"],
+      ],
+      [
+        "connectors/ai-rules/README.md",
+        "connectors/ai-rules/README.vi.md",
+        [".cursor/rules/dos-law.mdc", ".windsurf/rules/dos-law.md", ".github/copilot-instructions.md", "CLAUDE.md"],
+      ],
+    ];
+
+    const canonicalToolNames = readMcpManifest().tools.map((t) => t.name);
+
+    for (const [enPath, viPath, requiredMarkers] of pairs) {
+      const enText = readRepoText(enPath);
+      const viText = readRepoText(viPath);
+
+      assert.ok(enText.includes("(./README.vi.md)"), `${enPath} missing link to ./README.vi.md`);
+      assert.ok(viText.includes("(./README.md)"), `${viPath} missing link to ./README.md`);
+
+      for (const [docPath, text] of [
+        [enPath, enText],
+        [viPath, viText],
+      ]) {
+        for (const marker of requiredMarkers) {
+          assert.ok(text.includes(marker), `${docPath} missing expected marker ${marker}`);
+        }
+        for (const linkTarget of extractLocalMarkdownLinks(text)) {
+          const absTarget = resolve(dirname(join(REPO_ROOT, docPath)), linkTarget);
+          assert.ok(
+            isWithinDirectory(REPO_ROOT, absTarget),
+            `Link in ${docPath} escapes repository root: ${linkTarget}`
+          );
+          assert.equal(
+            existsSync(absTarget) && statSync(absTarget).isFile(),
+            true,
+            `Broken relative link in ${docPath}: ${linkTarget}`
+          );
+        }
+      }
+    }
+
+    const pluginDocs = [
+      readRepoText("connectors/claude-code-plugin/README.md"),
+      readRepoText("connectors/claude-code-plugin/README.vi.md"),
+    ];
+    for (const docText of pluginDocs) {
+      for (const toolName of canonicalToolNames) {
+        assert.ok(docText.includes(toolName), `Plugin README missing MCP tool: ${toolName}`);
+      }
+    }
+  });
+
+  it("enforces zero retired host references, zero hardcoded secrets, zero misspelled MCP tools, and valid Canonical URIs", () => {
+    const forbiddenMistypedTools = [
+      /\bsearch_law\b/,
+      /\bget_articles\b/,
+      /\bverify_citations\b/,
+      /\bcheck_obligation\b/,
+      /\bsubscribe_change\b/,
+      /\bcheck_effectivity\b/,
+      /\bmcp__dos-law__(?!search_laws|get_article|get_law_as_of|check_effectiveness|compare_versions|get_related_laws|get_recent_changes|get_wiki_topic|verify_citation|check_obligations|subscribe_changes\b)/,
+    ];
+
+    for (const relPath of ALL_DELIVERABLE_FILES) {
+      const content = readRepoText(relPath);
+
+      assert.equal(
+        RETIRED_HOST_RE.test(content),
+        false,
+        `Retired host reference found in ${relPath}`
+      );
+      assert.equal(
+        REAL_API_KEY_RE.test(content),
+        false,
+        `Potential real dos_sk_ API key found in ${relPath}`
+      );
+      assert.equal(
+        REAL_WEBHOOK_SECRET_RE.test(content),
+        false,
+        `Potential real whsec_ webhook secret found in ${relPath}`
+      );
+
+      for (const match of content.matchAll(/Authorization:\s*Bearer\s+([^\s"'`\\]+)/gi)) {
+        const token = match[1];
+        assert.ok(
+          ALLOWED_BEARER_PLACEHOLDERS.has(token),
+          `Disallowed Authorization Bearer token literal "${token}" in ${relPath}`
+        );
+      }
+      assert.equal(
+        /\bBearer\s+(?:dos_sk_[A-Za-z0-9]{10,}|sk-[A-Za-z0-9]{10,}|eyJ[A-Za-z0-9_-]{10,})/.test(content),
+        false,
+        `Potential hardcoded Bearer credential found in ${relPath}`
+      );
+
+      for (const badRe of forbiddenMistypedTools) {
+        assert.equal(badRe.test(content), false, `Misspelled MCP tool (${badRe}) in ${relPath}`);
+      }
+
+      const malformedUris = findMalformedCanonicalUris(content);
+      assert.deepEqual(
+        malformedUris,
+        [],
+        `Malformed Canonical URI(s) in ${relPath}: ${JSON.stringify(malformedUris)}`
+      );
+    }
+  });
+});

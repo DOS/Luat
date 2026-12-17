@@ -1,0 +1,48 @@
+---
+description: "Enforce grounded Vietnamese legal research, Canonical ELI/AKN URIs, point-in-time as_of_date checks, and fail-closed citation verification using DOS Legal Core (https://api.dos.ai/mcp/law & https://api.dos.ai/v1/law)."
+globs: "**/*.{md,mdx,txt,ts,tsx,js,mjs,py,go,json,yaml,yml}"
+alwaysApply: false
+---
+
+# DOS Legal Core — Cursor Project Rule (`dos-law`)
+
+Apply these rules whenever editing, generating, or reviewing Vietnamese legal citations, compliance logic, or integrations against **[Luat.app API & MCP](https://luat.app/api-mcp)** (`https://api.dos.ai/mcp/law`, `https://api.dos.ai/v1/law`).
+
+## 1. Security & Gateway Hygiene
+
+- **Unified Gateway Endpoints:** Use `https://api.dos.ai/mcp/law` (`MCP 2025-03-26`, Streamable HTTP) and `https://api.dos.ai/v1/law` (REST OpenAPI v1; Beta: `https://beta-api.dos.ai/...`).
+- **Zero Hardcoded Secrets:** Always read `DOS_API_KEY` from environment variables (`${env:DOS_API_KEY}` in `.cursor/mcp.json`, `${DOS_API_KEY}`, `process.env.DOS_API_KEY`, or `os.environ["DOS_API_KEY"]`). Never commit real `dos_sk_...` keys or `whsec_...` webhook secrets.
+- **Server-Bound Tenant Isolation:** Never pass `tenant_org_id` in tool or API parameters (`subscribe_changes` binds tenant identity exclusively server-side from `DOS_API_KEY`).
+
+## 2. Grounding & Canonical URI Invariants
+
+- **Never Cite from Memory:** Never guess Vietnamese `doc_number`s, `Điều`/`Khoản`/`Điểm` numbers, effective dates, or repeal status. Ground every legal claim in DOS Legal Core tool outputs.
+- **Always Pin `as_of_date` (`YYYY-MM-DD`):** Specify the exact transaction, tax-period, or evaluation date on every lookup.
+- **Use Canonical ELI/AKN URIs (`8..256` chars, lowercase ASCII):**
+  - Document URI: `vn/{doc_type}/{year}/{normalized_number}` (e.g., `vn/nd/2020/123-nd-cp`, `vn/luat/2019/38-2019-qh14`).
+  - Node URI: `vn/{doc_type}/{year}/{normalized_number}[/part-{id}][/ch-{id}][/sec-{id}][/art-{id}][/cl-{id}][/pt-{id}][/app-{id}]` (e.g., `vn/nd/2020/123-nd-cp/art-10/cl-2`).
+  - 15 canonical `doc_type` codes: `hp`, `bl`, `luat`, `nq`, `pl`, `l`, `nd`, `qd`, `tt`, `ttlt`, `ct`, `vbhn`, `cv`, `tb`, `khac`.
+  - Strictly increasing hierarchy depth: `part`/`app` (1) < `ch` (2) < `sec` (3) < `art` (4) < `cl` (5) < `pt` (6).
+  - Always report immutable `version_id` (`uuidv7`) and `official_url` alongside `node_uri`.
+
+## 3. Exact 11 MCP Tools (`mcp/tools.json`)
+
+Use only these 11 canonical tool names:
+
+1. `search_laws` — Hybrid search (`query`, `domains?`, `as_of_date?`, `min_tier?`, `doc_type?`, `status?`, `issuer?`, `year?`, `search_in?`, `scope?`, `province?`, `limit?`). Never combine `province` with `scope: "central"`.
+2. `get_article` — Exact clause/article (`node_uri`, `as_of_date?`) with breadcrumbs and active amendments.
+3. `get_law_as_of` — Point-in-time consolidated document (`doc_uri`, `as_of_date`, `locale?`); always surface `consolidation_type` (`synthesized` vs `official_consolidated`) and `official_source_disclaimer`.
+4. `check_effectiveness` — Deterministic validity check (`doc_uri_or_node_uri`, `as_of_date`).
+5. `compare_versions` — Clause-level diff across two dates (`node_uri`, `date_a`, `date_b`).
+6. `get_related_laws` — Knowledge graph traversal (`doc_uri`, `relation_types?`, `depth?`).
+7. `get_recent_changes` — Newly published/amended/repealed/upcoming provisions (`since_date`, `domains?`, `impact_level?`); flag `preliminary: true` items.
+8. `get_wiki_topic` — Derived Legal Wiki discovery (`slug_or_query`, `include_stale?`); discovery-only, never authoritative alone.
+9. `verify_citation` — Anti-hallucination verifier (`claim_text`, `cited_doc_number`, `cited_article?`, `as_of_date?`).
+10. `check_obligations` — Paid deterministic `human_approved` Compliance Rules (`entity_profile`, `period_ym`) backed by Gold `source_version_ids`.
+11. `subscribe_changes` — Paid Legal Watch HTTPS webhook registration (`domains`, `doc_uris?`, `entity_profile_id?`, `webhook_url`); HTTPS-only with SSRF blocking.
+
+## 4. Fail-Closed Verification & Execution Safety
+
+- **Verify Before Finalizing:** Require `check_effectiveness` + `verify_citation` with `verdict === "supported"`, `citation_exists === true`, and `effective_on_date === true`. Abstain if `confidence === "insufficient_evidence"` or `verdict === "not_found"`.
+- **Knowledge vs. Execution Split:** Never derive statutory tax rates, thresholds, or deadlines from `get_wiki_topic` or `silver`-tier snippets. Production compliance logic must use `check_obligations` (`status: "human_approved"` + Gold `source_version_ids`) and halt for human escalation on missing rules, stale warnings, or `402` / `EXECUTION_GATE_BLOCKED`.
+- **SDK & Webhook Integrity:** Use `@dos.ai/law` (TS), `dos-law` (Python), or `sdks/go` (Go) with built-in HMAC-SHA256 webhook verification over raw unparsed request body bytes.

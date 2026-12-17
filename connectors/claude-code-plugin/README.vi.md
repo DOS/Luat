@@ -1,0 +1,91 @@
+# Plugin Claude Code cho DOS Law (`dos-law`)
+
+> **Ngôn ngữ / Language:** Tiếng Việt | [English](./README.md)
+
+**Plugin chính thức cho Claude Code** (`Apache-2.0`) cung cấp **trí tuệ pháp lý Việt Nam song thời (bitemporal)** thông qua **[Luat.app API & MCP](https://luat.app/api-mcp)** (`https://api.dos.ai/mcp/law`, `MCP 2025-03-26`, 11 công cụ chuẩn) và REST API v1 (`https://api.dos.ai/v1/law`).
+
+Thành phần đi kèm:
+- Cấu hình **Streamable HTTP MCP server** sẵn sàng (`.mcp.json`) trỏ tới `https://api.dos.ai/mcp/law` dùng biến môi trường `${DOS_API_KEY}`
+- **3 lệnh slash command kiểm soát chặt (fail-closed):**
+  - `/dos-law:luat-search` — Tra cứu pháp luật theo ngày hiệu lực `as_of_date`, Canonical ELI/AKN URI và kiểm chứng trước khi trả lời
+  - `/dos-law:luat-verify` — Kiểm chứng trích dẫn chống bịa đặt (`check_effectiveness` + `verify_citation`)
+  - `/dos-law:luat-audit` — Kiểm toán tài liệu, PR diff và cấu hình tuân thủ về tính hợp lệ của trích dẫn, ranh giới Knowledge/Execution và vệ sinh bảo mật
+
+---
+
+## Cài đặt nhanh trong 1 phút
+
+### 1. Thiết lập API Key thống nhất (`DOS_API_KEY`)
+
+Lấy khóa `dos_sk_...` thống nhất tại [`https://app.dos.ai`](https://app.dos.ai) (xem thêm [`https://luat.app/api-mcp`](https://luat.app/api-mcp)):
+
+```bash
+export DOS_API_KEY="dos_sk_your_key_here"
+```
+
+> **Quy tắc bảo mật:** Không bao giờ commit API key `dos_sk_...` thật vào Git. Tệp `.mcp.json` tự động đọc `${DOS_API_KEY}` từ môi trường shell lúc chạy.
+
+### 2. Nạp Plugin vào Claude Code
+
+**Cách A — Chạy trực tiếp từ bản clone cục bộ `DOS/Luat` (`--plugin-dir`):**
+
+```bash
+git clone https://github.com/DOS/Luat.git
+cd Luat
+claude --plugin-dir ./connectors/claude-code-plugin
+```
+
+**Cách B — Kiểm tra hợp lệ plugin bằng Claude Code CLI:**
+
+```bash
+claude plugin validate ./connectors/claude-code-plugin
+```
+
+**Cách C — Chỉ cấu hình MCP cho dự án (không cần nạp toàn bộ plugin):**
+
+Chép [`../../mcp/configs/claude-code.json`](../../mcp/configs/claude-code.json) thành `.mcp.json` trong dự án, hoặc chạy lệnh:
+
+```bash
+claude mcp add --transport http dos-law https://api.dos.ai/mcp/law \
+  --header "Authorization: Bearer ${DOS_API_KEY}" \
+  --header "MCP-Protocol-Version: 2025-03-26"
+```
+
+> **Lưu ý Beta Gateway:** Nếu bạn thử nghiệm trên môi trường Beta khi Production đang hoàn tất triển khai, hãy trỏ URL sang `https://beta-api.dos.ai/mcp/law`.
+
+---
+
+## Các Slash Command đi kèm
+
+| Lệnh | Mục đích | Nguyên tắc kiểm soát (Fail-Closed) |
+|---|---|---|
+| `/dos-law:luat-search` | Tra cứu pháp luật Việt Nam theo thời điểm | Bắt buộc có `as_of_date`, Canonical URI (`vn/...`), `version_id` và chạy `verify_citation` trước khi trả lời |
+| `/dos-law:luat-verify` | Kiểm chứng một trích dẫn hoặc nhận định cụ thể | Chạy song song `check_effectiveness` + `verify_citation`; từ chối ngay khi gặp `not_found`, `expired`, `contradicted` hoặc `insufficient_evidence` |
+| `/dos-law:luat-audit` | Kiểm toán file Markdown, hợp đồng hoặc code diff | Kiểm tra ngữ pháp Canonical URI, hiệu lực điều khoản, ranh giới `check_obligations` (`human_approved`) và quét lộ key bí mật |
+
+---
+
+## Danh sách 11 công cụ MCP (đồng bộ với `mcp/tools.json`)
+
+| # | Công cụ | Gói / Chế độ | Chức năng chính |
+|---:|---|---|---|
+| 1 | `search_laws` | Miễn phí (Knowledge) | Tìm kiếm lai với `as_of_date`, `scope`/`province`, `doc_type`, `status`, `issuer`, `year`, `search_in` |
+| 2 | `get_article` | Miễn phí (Knowledge) | Lấy nội dung điều/khoản theo `node_uri` kèm breadcrumb và sửa đổi đang hiệu lực |
+| 3 | `get_law_as_of` | Miễn phí (Knowledge) | Tái dựng văn bản hợp nhất tại thời điểm `as_of_date` (`synthesized` hoặc `official_consolidated`) |
+| 4 | `check_effectiveness` | Miễn phí (Knowledge) | Kiểm tra hiệu lực pháp lý tại ngày `as_of_date` theo đồ thị sửa đổi/bãi bỏ |
+| 5 | `compare_versions` | Miễn phí (Knowledge) | So sánh diff từng điều khoản giữa `date_a` và `date_b` |
+| 6 | `get_related_laws` | Miễn phí (Knowledge) | Duyệt đồ thị văn bản liên quan (`amends`, `guides`, `repeals`, `exception_to`, ...) |
+| 7 | `get_recent_changes` | Miễn phí (Knowledge) | Theo dõi văn bản mới ban hành, sửa đổi, bãi bỏ hoặc sắp có hiệu lực từ `since_date` |
+| 8 | `get_wiki_topic` | Miễn phí (Knowledge) | Tổng hợp Legal Wiki gắn `source_version_ids` (chỉ dùng định hướng/khám phá) |
+| 9 | `verify_citation` | Miễn phí (Knowledge) | Kiểm chứng chống bịa đặt về sự tồn tại, hiệu lực và mức độ hậu thuẫn nhận định |
+| 10 | `check_obligations` | Trả phí (Execution) | Truy vấn quy tắc tuân thủ `human_approved` gắn Gold `source_version_ids` |
+| 11 | `subscribe_changes` | Trả phí (Watch) | Đăng ký webhook Legal Watch HTTPS (`tenant_org_id` gắn cố định phía server; chặn SSRF) |
+
+---
+
+## Quyền riêng tư & Bảo mật
+
+- **Chính sách quyền riêng tư:** Áp dụng theo điều khoản DOS Legal Gateway tại [`https://luat.app/api-mcp`](https://luat.app/api-mcp) và [`https://app.dos.ai`](https://app.dos.ai).
+- **Cô lập Tenant:** `tenant_org_id` được xác định hoàn toàn ở phía server trên `api.dos.ai` từ `DOS_API_KEY` và không bao giờ truyền qua tham số công cụ.
+- **Kết hợp Agent Skills & AI Rules:** Dùng kèm [`../../skills/README.vi.md`](../../skills/README.vi.md) (`npx skills add DOS/Luat`) hoặc [`../ai-rules/CLAUDE.md`](../ai-rules/CLAUDE.md).
+- **Giấy phép:** [Apache License 2.0](../../LICENSE).

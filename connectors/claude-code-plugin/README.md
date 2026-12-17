@@ -1,0 +1,91 @@
+# DOS Law Claude Code Plugin (`dos-law`)
+
+> **Language / Ngôn ngữ:** English | [Tiếng Việt](./README.vi.md)
+
+Official **Claude Code plugin** (`Apache-2.0`) for **Vietnamese bitemporal legal intelligence** powered by **[Luat.app API & MCP](https://luat.app/api-mcp)** (`https://api.dos.ai/mcp/law`, `MCP 2025-03-26`, 11 structured tools) and REST API v1 (`https://api.dos.ai/v1/law`).
+
+Includes:
+- Pre-configured **Streamable HTTP MCP server** (`.mcp.json`) targeting `https://api.dos.ai/mcp/law` using `${DOS_API_KEY}`
+- **3 fail-closed legal slash commands:**
+  - `/dos-law:luat-search` — Bitemporal legal search with `as_of_date`, Canonical ELI/AKN URIs, and pre-output verification
+  - `/dos-law:luat-verify` — Strict anti-hallucination citation verification (`check_effectiveness` + `verify_citation`)
+  - `/dos-law:luat-audit` — Audit documents, PR diffs, and compliance configs for citation validity, Knowledge-vs-Execution boundaries, and secret/endpoint hygiene
+
+---
+
+## 1-Minute Setup
+
+### 1. Export Your Unified DOS API Key
+
+Obtain a unified `dos_sk_...` key at [`https://app.dos.ai`](https://app.dos.ai) (see [`https://luat.app/api-mcp`](https://luat.app/api-mcp)):
+
+```bash
+export DOS_API_KEY="dos_sk_your_key_here"
+```
+
+> **Security Hygiene:** Never commit a real `dos_sk_...` key to Git. `.mcp.json` expands `${DOS_API_KEY}` from your environment at runtime.
+
+### 2. Load the Plugin in Claude Code
+
+**Option A — Run directly from a local `DOS/Luat` clone (`--plugin-dir`):**
+
+```bash
+git clone https://github.com/DOS/Luat.git
+cd Luat
+claude --plugin-dir ./connectors/claude-code-plugin
+```
+
+**Option B — Validate locally with Claude Code CLI:**
+
+```bash
+claude plugin validate ./connectors/claude-code-plugin
+```
+
+**Option C — Standalone project MCP config (without the full plugin):**
+
+Copy [`../../mcp/configs/claude-code.json`](../../mcp/configs/claude-code.json) to `.mcp.json`, or register via CLI:
+
+```bash
+claude mcp add --transport http dos-law https://api.dos.ai/mcp/law \
+  --header "Authorization: Bearer ${DOS_API_KEY}" \
+  --header "MCP-Protocol-Version: 2025-03-26"
+```
+
+> **Beta Gateway Note:** To test against Beta while Production rollout is progressing, temporarily point `.mcp.json` at `https://beta-api.dos.ai/mcp/law`.
+
+---
+
+## Included Slash Commands
+
+| Command | Purpose | Key Guardrails |
+|---|---|---|
+| `/dos-law:luat-search` | Bitemporal Vietnamese legal research | Requires `as_of_date`, Canonical URIs (`vn/...`), `version_id`, and `verify_citation` before answering |
+| `/dos-law:luat-verify` | Verify a specific document/article claim | Runs `check_effectiveness` + `verify_citation`; fails closed on `not_found`, `expired`, `contradicted`, or `insufficient_evidence` |
+| `/dos-law:luat-audit` | Audit Markdown, contracts, or diffs | Checks Canonical URI syntax, citation validity, `check_obligations` `human_approved` split, and zero hardcoded keys |
+
+---
+
+## Exposed MCP Tools (11 Tools Aligned with `mcp/tools.json`)
+
+| # | Tool | Tier / Mode | Purpose |
+|---:|---|---|---|
+| 1 | `search_laws` | Free (Knowledge) | Hybrid search with `as_of_date`, `scope`/`province`, `doc_type`, `status`, `issuer`, `year`, `search_in` |
+| 2 | `get_article` | Free (Knowledge) | Exact article/clause text by `node_uri` with breadcrumbs and active amendments |
+| 3 | `get_law_as_of` | Free (Knowledge) | Point-in-time consolidated text (`synthesized` vs `official_consolidated`) |
+| 4 | `check_effectiveness` | Free (Knowledge) | Deterministic temporal validity check at `as_of_date` |
+| 5 | `compare_versions` | Free (Knowledge) | Structured clause-level diff between `date_a` and `date_b` |
+| 6 | `get_related_laws` | Free (Knowledge) | Temporal knowledge graph traversal (`amends`, `guides`, `repeals`, `exception_to`, ...) |
+| 7 | `get_recent_changes` | Free (Knowledge) | Newly published, amended, repealed, or upcoming provisions since `since_date` |
+| 8 | `get_wiki_topic` | Free (Knowledge) | Derived Legal Wiki synthesis grounded to `source_version_ids` (discovery only) |
+| 9 | `verify_citation` | Free (Knowledge) | Anti-hallucination verifier checking existence, effectiveness, and claim support |
+| 10 | `check_obligations` | Paid (Execution) | Deterministic `human_approved` Compliance Rules backed by Gold `source_version_ids` |
+| 11 | `subscribe_changes` | Paid (Watch) | Register HTTPS Legal Watch webhooks (`tenant_org_id` strictly server-bound; SSRF-protected) |
+
+---
+
+## Privacy & Security
+
+- **Privacy & Terms:** Managed under DOS Legal Gateway policies at [`https://luat.app/api-mcp`](https://luat.app/api-mcp) and [`https://app.dos.ai`](https://app.dos.ai).
+- **Tenant Isolation:** `tenant_org_id` is derived exclusively server-side on `api.dos.ai` from `DOS_API_KEY` and is never passed as a tool parameter.
+- **Pair with Agent Skills & AI Rules:** Combine with [`../../skills/`](../../skills/README.md) (`npx skills add DOS/Luat`) or drop-in [`../ai-rules/CLAUDE.md`](../ai-rules/CLAUDE.md).
+- **License:** [Apache License 2.0](../../LICENSE).

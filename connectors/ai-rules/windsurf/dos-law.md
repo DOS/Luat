@@ -1,0 +1,48 @@
+---
+trigger: model_decision
+description: "Vietnamese legal engineering, Canonical ELI/AKN URI, point-in-time as_of_date, and fail-closed citation verification rules for DOS Legal Core (https://api.dos.ai/mcp/law)."
+---
+
+# DOS Legal Core — Windsurf Rule (`dos-law`)
+
+Follow these rules whenever researching Vietnamese regulations, generating legal citations, or writing code that calls **[Luat.app API & MCP](https://luat.app/api-mcp)** (`https://api.dos.ai/mcp/law` and `https://api.dos.ai/v1/law`).
+
+## 1. Security & Endpoint Rules
+
+- **Allowed Endpoints:** `https://api.dos.ai/mcp/law` (`MCP 2025-03-26`, Streamable HTTP) and `https://api.dos.ai/v1/law` (REST OpenAPI v1; Beta: `https://beta-api.dos.ai/...`).
+- **Environment Placeholders Only:** Always inject `${DOS_API_KEY}` from environment variables (`~/.codeium/windsurf/mcp_config.json`, `process.env.DOS_API_KEY`, or `os.environ["DOS_API_KEY"]`). Never hardcode real `dos_sk_...` API keys or `whsec_...` webhook secrets.
+- **No `tenant_org_id` Argument:** `subscribe_changes` binds `tenant_org_id` strictly server-side from `DOS_API_KEY`. Never add `tenant_org_id` to client payloads.
+
+## 2. Temporal & Canonical URI Discipline
+
+- **Always Specify `as_of_date` (`YYYY-MM-DD`):** Every legal query, article lookup, and citation verification must pin an explicit evaluation date (`as_of_date`).
+- **Canonical ELI/AKN URIs (`8..256` chars, lowercase ASCII):**
+  - Document: `vn/{doc_type}/{year}/{normalized_number}` (e.g., `vn/nd/2020/123-nd-cp`, `vn/luat/2019/38-2019-qh14`).
+  - Structural Node: `vn/{doc_type}/{year}/{normalized_number}[/part-{id}][/ch-{id}][/sec-{id}][/art-{id}][/cl-{id}][/pt-{id}][/app-{id}]` (e.g., `vn/nd/2020/123-nd-cp/art-10/cl-2`).
+  - Valid `doc_type` codes (15): `hp`, `bl`, `luat`, `nq`, `pl`, `l`, `nd`, `qd`, `tt`, `ttlt`, `ct`, `vbhn`, `cv`, `tb`, `khac`.
+  - Depth ordering must strictly increase: `part`/`app` (1) < `ch` (2) < `sec` (3) < `art` (4) < `cl` (5) < `pt` (6).
+- **Mandatory Citation Fields:** Report `doc_number`, structural article/clause/point, `node_uri`, immutable `version_id` (`uuidv7`), `effectiveness_at_date` + `valid_range`, and `official_url`.
+
+## 3. Exact 11 MCP Tools (`mcp/tools.json`)
+
+Only invoke or reference these exact 11 tools:
+
+| Tool | Role | Key Rule |
+|---|---|---|
+| `search_laws` | Hybrid bitemporal search | Pass `as_of_date`; never combine `province` with `scope: "central"` |
+| `get_article` | Exact clause & breadcrumbs | Query by `node_uri` + optional `as_of_date` |
+| `get_law_as_of` | Point-in-time consolidation | Surface `consolidation_type` (`synthesized` vs `official_consolidated`) and `official_source_disclaimer` |
+| `check_effectiveness` | Deterministic validity check | Required before citing any provision as active |
+| `compare_versions` | Date-to-date clause diff | Diff `node_uri` across `date_a` and `date_b` |
+| `get_related_laws` | Graph traversal (`depth` `1..3`) | Trace `amends`, `replaces`, `repeals`, `guides`, `exception_to` |
+| `get_recent_changes` | Regulatory change feed | Flag `preliminary: true` items for verification |
+| `get_wiki_topic` | Legal Wiki synthesis | Discovery-only; check `verification_status` / `staleness_reason` |
+| `verify_citation` | Anti-hallucination gate | Require `verdict === "supported"` and `citation_exists === true` |
+| `check_obligations` | Deterministic compliance rules | Require `status: "human_approved"` + Gold `source_version_ids` |
+| `subscribe_changes` | Legal Watch webhook setup | Enforce public `https://` SSRF-safe `webhook_url`; omit `tenant_org_id` |
+
+## 4. Fail-Closed Verification Gate
+
+- **Abstain on Unverified Citations:** Never cite a law from memory. If `verify_citation` returns `"not_found"`, `"contradicted"`, `"expired"`, or `evidence_pack.confidence === "insufficient_evidence"`, fail closed and refuse or escalate rather than guessing.
+- **Knowledge vs. Execution Split:** Never calculate taxes, statutory thresholds, or filing deadlines from `get_wiki_topic` prose or `silver`-tier snippets. Require `check_obligations` (`human_approved`) and stop on missing rules or `402` / `EXECUTION_GATE_BLOCKED`.
+- **SDK & Local Checks:** Prefer `@dos.ai/law` (TypeScript), `dos-law` (Python), or `sdks/go` (Go); verify webhook signatures via HMAC-SHA256 on raw body bytes and validate URIs with `dos-law-check uri-check`.
