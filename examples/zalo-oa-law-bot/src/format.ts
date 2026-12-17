@@ -67,6 +67,8 @@ const WEBHOOK_EVENT_TITLES_VI: Record<WebhookEvent["event_type"], string> = {
   "legal.document.amended": "📝 Văn bản pháp luật được sửa đổi, bổ sung",
   "legal.document.repealed": "⛔ Văn bản pháp luật hết hiệu lực / bãi bỏ",
   "legal.wiki.stale": "⚠️ Trang Legal Wiki cần rà soát cập nhật",
+  "business.risk.detected": "🚨 Phát hiện rủi ro pháp lý doanh nghiệp / MST",
+  "business.status.changed": "⚠️ Thay đổi tình trạng thuế doanh nghiệp / MST",
 };
 
 /**
@@ -501,6 +503,17 @@ export function formatLegalWatchAlert(
           : "Chưa xác nhận Gold ⚠️"
       }`
     );
+  } else if (
+    event.event_type === "business.risk.detected" ||
+    event.event_type === "business.status.changed"
+  ) {
+    lines.push(`• Mã số thuế (MST): ${event.tax_code}`);
+    if (event.tax_status_code) {
+      lines.push(`• Trạng thái thuế: ${event.tax_status_code}`);
+    }
+    if (event.summary) {
+      lines.push(`• Tóm tắt: ${truncatePlainText(event.summary, 450)}`);
+    }
   } else {
     const isPreliminary =
       event.preliminary !== undefined ? Boolean(event.preliminary) : true;

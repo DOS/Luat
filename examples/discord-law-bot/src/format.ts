@@ -126,6 +126,16 @@ const WEBHOOK_EVENT_META: Record<
     color: DISCORD_COLORS.amber,
     badge: "🟠 Wiki cần cập nhật",
   },
+  "business.risk.detected": {
+    title: "🚨 Phát hiện rủi ro pháp lý doanh nghiệp / MST",
+    color: DISCORD_COLORS.red,
+    badge: "🔴 Rủi ro doanh nghiệp / MST",
+  },
+  "business.status.changed": {
+    title: "⚠️ Thay đổi tình trạng thuế doanh nghiệp / MST",
+    color: DISCORD_COLORS.amber,
+    badge: "🟠 Biến động trạng thái MST",
+  },
 };
 
 /**
@@ -810,6 +820,28 @@ export function formatDiscordLegalWatchPayload(
         true
       )
     );
+  } else if (
+    event.event_type === "business.risk.detected" ||
+    event.event_type === "business.status.changed"
+  ) {
+    fields.push(
+      makeField("Mã số thuế (MST)", `\`${escapeDiscordCode(event.tax_code)}\``, true)
+    );
+    if (event.tax_status_code) {
+      fields.push(
+        makeField("Trạng thái thuế", `\`${escapeDiscordCode(event.tax_status_code)}\``, true)
+      );
+    }
+    if (event.summary) {
+      const safeSummary = redactSecrets(event.summary, secrets);
+      fields.push(
+        makeField(
+          "Tóm tắt",
+          escapeDiscordMarkdown(truncatePlainText(safeSummary, 600)),
+          false
+        )
+      );
+    }
   } else {
     const isPreliminary =
       event.preliminary !== undefined ? Boolean(event.preliminary) : true;
