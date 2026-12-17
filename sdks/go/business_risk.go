@@ -26,13 +26,13 @@ const (
 type TaxStatusCode string
 
 const (
-	TaxStatusActive             TaxStatusCode = "00"
-	TaxStatusCeasedClosed       TaxStatusCode = "01"
-	TaxStatusCeasedNotClosed    TaxStatusCode = "03"
-	TaxStatusOperatingUnreg     TaxStatusCode = "04"
-	TaxStatusTemporarilyPaused  TaxStatusCode = "05"
-	TaxStatusAbandonedAddress   TaxStatusCode = "06"
-	TaxStatusUnknown            TaxStatusCode = "unknown"
+	TaxStatusActive            TaxStatusCode = "00"
+	TaxStatusCeasedClosed      TaxStatusCode = "01"
+	TaxStatusCeasedNotClosed   TaxStatusCode = "03"
+	TaxStatusOperatingUnreg    TaxStatusCode = "04"
+	TaxStatusTemporarilyPaused TaxStatusCode = "05"
+	TaxStatusAbandonedAddress  TaxStatusCode = "06"
+	TaxStatusUnknown           TaxStatusCode = "unknown"
 )
 
 // TaxpayerLookupProvider identifies the upstream source used to resolve a taxpayer profile.
@@ -123,23 +123,23 @@ const (
 type InvoiceTemporalVerdict string
 
 const (
-	InvoiceVerdictNoNoticeRecordedVerifyDirectly    InvoiceTemporalVerdict = "no_notice_recorded_verify_directly"
-	InvoiceVerdictIssuedBeforeNotice                InvoiceTemporalVerdict = "issued_before_notice"
-	InvoiceVerdictIssuedDuringAdverseNoticeWindow   InvoiceTemporalVerdict = "issued_during_adverse_notice_window"
-	InvoiceVerdictSellerStatusAbnormalDateUnknown   InvoiceTemporalVerdict = "seller_status_abnormal_date_unknown"
-	InvoiceVerdictSellerStatusUnverified            InvoiceTemporalVerdict = "seller_status_unverified"
-	InvoiceVerdictSellerNotFound                    InvoiceTemporalVerdict = "seller_not_found"
-	InvoiceVerdictVerificationRequiredUnapproved    InvoiceTemporalVerdict = "verification_required_unapproved_rule"
+	InvoiceVerdictNoNoticeRecordedVerifyDirectly  InvoiceTemporalVerdict = "no_notice_recorded_verify_directly"
+	InvoiceVerdictIssuedBeforeNotice              InvoiceTemporalVerdict = "issued_before_notice"
+	InvoiceVerdictIssuedDuringAdverseNoticeWindow InvoiceTemporalVerdict = "issued_during_adverse_notice_window"
+	InvoiceVerdictSellerStatusAbnormalDateUnknown InvoiceTemporalVerdict = "seller_status_abnormal_date_unknown"
+	InvoiceVerdictSellerStatusUnverified          InvoiceTemporalVerdict = "seller_status_unverified"
+	InvoiceVerdictSellerNotFound                  InvoiceTemporalVerdict = "seller_not_found"
+	InvoiceVerdictVerificationRequiredUnapproved  InvoiceTemporalVerdict = "verification_required_unapproved_rule"
 )
 
 // CashlessProofRequirement indicates whether non-cash payment proof is required.
 type CashlessProofRequirement string
 
 const (
-	CashlessProofMandatory                CashlessProofRequirement = "mandatory"
+	CashlessProofMandatory                 CashlessProofRequirement = "mandatory"
 	CashlessProofConditionalOnSameDayTotal CashlessProofRequirement = "conditional_on_same_day_total"
-	CashlessProofRecommended              CashlessProofRequirement = "recommended"
-	CashlessProofUnknownAmount            CashlessProofRequirement = "unknown_amount"
+	CashlessProofRecommended               CashlessProofRequirement = "recommended"
+	CashlessProofUnknownAmount             CashlessProofRequirement = "unknown_amount"
 )
 
 // ChecklistRequiredLevel classifies the requirement level of an explanatory dossier item.
@@ -162,12 +162,12 @@ const (
 )
 
 const (
-	maxWatchlistLimit            = 500
-	maxWatchlistOffset           = 10000
-	maxWatchlistItemsPerRequest  = 500
-	maxWatchlistLabelRunes       = 120
-	maxReinstatementNoticeRunes  = 128
-	maxCorrectionEvidenceRunes   = 4000
+	maxWatchlistLimit           = 500
+	maxWatchlistOffset          = 10000
+	maxWatchlistItemsPerRequest = 500
+	maxWatchlistLabelRunes      = 120
+	maxReinstatementNoticeRunes = 128
+	maxCorrectionEvidenceRunes  = 4000
 )
 
 var invoiceTypeSet = map[InvoiceType]struct{}{

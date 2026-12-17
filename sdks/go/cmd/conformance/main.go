@@ -868,15 +868,28 @@ func verifyMCP(rep *reporter, endpoint, apiKey string, expectedTools []string, e
 	rep.check(err == nil, "MCP Ping failed: %v", err)
 
 	toolsRes, err := mcp.ListTools(ctx)
-	rep.check(err == nil && toolsRes != nil && (len(toolsRes.Tools) == 11 || len(toolsRes.Tools) == 13), "MCP ListTools failed: res=%+v err=%v", toolsRes, err)
+	if enableBusinessRisk {
+		rep.check(err == nil && toolsRes != nil && len(toolsRes.Tools) == 13, "MCP ListTools with enableBusinessRisk=true failed: res=%+v err=%v", toolsRes, err)
+	} else {
+		rep.check(err == nil && toolsRes != nil && (len(toolsRes.Tools) == 11 || len(toolsRes.Tools) == 13), "MCP ListTools failed: res=%+v err=%v", toolsRes, err)
+	}
 	hasBusinessRisk := enableBusinessRisk
+	hasCheckRisk := false
+	hasInvoiceRisk := false
 	if toolsRes != nil {
 		gotNames := make([]string, len(toolsRes.Tools))
 		for i, t := range toolsRes.Tools {
 			gotNames[i] = t.Name
 			if t.Name == "check_business_risk" {
 				hasBusinessRisk = true
+				hasCheckRisk = true
 			}
+			if t.Name == "check_invoice_vendor_risk" {
+				hasInvoiceRisk = true
+			}
+		}
+		if enableBusinessRisk {
+			rep.check(hasCheckRisk && hasInvoiceRisk, "MCP ListTools missing Business Risk tools when enableBusinessRisk=true (got %v)", gotNames)
 		}
 		if len(expectedTools) > 0 {
 			rep.check(reflect.DeepEqual(gotNames, expectedTools), "MCP tools/list diverged: got %v, want %v", gotNames, expectedTools)
