@@ -55,7 +55,7 @@ Microsoft Office Scripts blocks `fetch()` when executed via Power Automate's hea
    - `apiKey`: leave blank `""`
    - `action`: `write_pre_fetched`
    - `preFetchedJson`: the JSON array string from the HTTP action
-5. Teammates trigger the flow without ever touching the API key, and the script writes all 5 Vietnamese columns cleanly with zero `fetch()` calls.
+5. Teammates trigger the flow without ever touching the API key, and the script writes the Vietnamese columns cleanly with zero `fetch()` calls. *(Note: if your flow calls `/effectiveness` alone without merging `official_url`/`doc_number` from `/article` or `/citations/verify`, `Nguồn chính thức (official_url)` remains blank unless those optional fields are included in each JSON item.)*
 
 ---
 

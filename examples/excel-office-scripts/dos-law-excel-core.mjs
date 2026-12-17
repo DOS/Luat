@@ -1145,6 +1145,171 @@ export function normalizeBatchMode(rawMode) {
 }
 
 /**
+ * Normalizes spreadsheet headers (lowercase, ASCII, collapsed spaces) and resolves
+ * input/output column positions safely without overwriting user note/status columns.
+ */
+export function normalizeHeader(text) {
+  return String(text ?? "")
+    .trim()
+    .toLowerCase()
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .replace(/đ/g, "d")
+    .replace(/\s+/g, " ");
+}
+
+function findColumnIndexFromPool(headers, pool, aliases, exactOnly = false) {
+  for (const alias of aliases) {
+    for (const i of pool) {
+      const norm = normalizeHeader(headers[i]);
+      if (norm && norm === alias) {
+        return i;
+      }
+    }
+  }
+  if (exactOnly) {
+    return -1;
+  }
+  for (const alias of aliases) {
+    const escaped = alias.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    const wordRe = new RegExp(`(?:^|[^a-z0-9])${escaped}(?:$|[^a-z0-9])`);
+    for (const i of pool) {
+      const norm = normalizeHeader(headers[i]);
+      if (norm && wordRe.test(norm)) {
+        return i;
+      }
+    }
+  }
+  return -1;
+}
+
+export function resolveBatchColumns(initialHeaders) {
+  const headers = [...initialHeaders];
+  const reservedOutputAliases = [
+    "canonical uri",
+    "canonical uri (chuan hoa)",
+    "node_uri",
+    "trang thai hieu luc",
+    "trang thai hieu luc (ket qua)",
+    "khoang hieu luc (valid_range)",
+    "khoang hieu luc (ket qua)",
+    "khoang hieu luc",
+    "valid_range",
+    "nguon chinh thuc (official_url)",
+    "nguon chinh thuc (ket qua)",
+    "nguon chinh thuc",
+    "official_url",
+    "ghi chu / canh bao",
+    "ghi chu / canh bao (ket qua)",
+    "ghi chu",
+    "canh bao",
+  ];
+  const isReservedOutput = (h) => reservedOutputAliases.includes(normalizeHeader(h));
+
+  const nonOutputIndices = [];
+  for (let i = 0; i < headers.length; i += 1) {
+    if (!isReservedOutput(headers[i])) {
+      nonOutputIndices.push(i);
+    }
+  }
+
+  let inputCol = findColumnIndexFromPool(headers, nonOutputIndices, [
+    "trich dan / uri",
+    "trich dan",
+    "citation",
+    "van ban",
+    "truy van",
+    "query",
+    "uri",
+  ]);
+  if (inputCol < 0) {
+    inputCol = nonOutputIndices.length > 0 ? nonOutputIndices[0] : 0;
+  }
+
+  const optionalPool = nonOutputIndices.filter((i) => i !== inputCol);
+  const modeCol = findColumnIndexFromPool(headers, optionalPool, [
+    "che do",
+    "hanh dong",
+    "mode",
+    "action",
+  ]);
+  const dateCol = findColumnIndexFromPool(headers, optionalPool, [
+    "ngay tra cuu",
+    "moc ngay",
+    "as_of_date",
+    "as of date",
+  ]);
+  const domainCol = findColumnIndexFromPool(headers, optionalPool, [
+    "linh vuc",
+    "domains",
+    "domain",
+  ]);
+
+  const inputColsSet = new Set([inputCol]);
+  if (modeCol >= 0) inputColsSet.add(modeCol);
+  if (dateCol >= 0) inputColsSet.add(dateCol);
+  if (domainCol >= 0) inputColsSet.add(domainCol);
+
+  const outputSpec = [
+    {
+      name: "Canonical URI",
+      fallbackName: "Canonical URI (Chuẩn hóa)",
+      aliases: ["canonical uri (chuan hoa)", "canonical uri", "node_uri"],
+    },
+    {
+      name: "Trạng thái hiệu lực",
+      fallbackName: "Trạng thái hiệu lực (Kết quả)",
+      aliases: ["trang thai hieu luc (ket qua)", "trang thai hieu luc", "trang thai"],
+    },
+    {
+      name: "Khoảng hiệu lực (valid_range)",
+      fallbackName: "Khoảng hiệu lực (Kết quả)",
+      aliases: ["khoang hieu luc (valid_range)", "khoang hieu luc (ket qua)", "khoang hieu luc", "valid_range"],
+    },
+    {
+      name: "Nguồn chính thức (official_url)",
+      fallbackName: "Nguồn chính thức (Kết quả)",
+      aliases: ["nguon chinh thuc (official_url)", "nguon chinh thuc (ket qua)", "nguon chinh thuc", "official_url"],
+    },
+    {
+      name: "Ghi chú / Cảnh báo",
+      fallbackName: "Ghi chú / Cảnh báo (Kết quả)",
+      aliases: ["ghi chu / canh bao (ket qua)", "ghi chu / canh bao", "ghi chu", "canh bao"],
+    },
+  ];
+
+  const outputPool = [];
+  for (let i = 0; i < headers.length; i += 1) {
+    if (!inputColsSet.has(i)) {
+      outputPool.push(i);
+    }
+  }
+
+  const outputColIndices = [];
+  for (const colDef of outputSpec) {
+    let idx = findColumnIndexFromPool(headers, outputPool, colDef.aliases, true);
+    if (idx < 0) {
+      idx = headers.length;
+      const collidesWithInput = Array.from(inputColsSet).some(
+        (k) => normalizeHeader(headers[k]) === normalizeHeader(colDef.name)
+      );
+      const headerLabel = collidesWithInput ? colDef.fallbackName : colDef.name;
+      headers.push(headerLabel);
+    }
+    outputColIndices.push(idx);
+  }
+
+  return {
+    effectiveInputCol: inputCol,
+    modeCol,
+    dateCol,
+    domainCol,
+    outputColIndices,
+    headers,
+  };
+}
+
+/**
  * Formats pre-fetched REST v1 payloads passed from Power Automate HTTP actions
  * (where Power Automate holds the API key via Secure Inputs and the script performs zero fetch() calls).
  */
@@ -1163,7 +1328,12 @@ export function formatPreFetchedBatchRows(preFetchedItems) {
     }
     let formatted;
     if ("effectiveness_status" in item) {
-      formatted = formatEffectivenessResponse(item);
+      formatted = formatEffectivenessResponse(item, {
+        docNumber: String(item.doc_number ?? ""),
+        officialUrl: String(item.official_url ?? ""),
+        hasSilver: Boolean(item.has_silver ?? item.quality_tier === "silver"),
+        asOfDate: String(item.as_of_date ?? ""),
+      });
     } else if ("verdict" in item) {
       formatted = formatVerifyCitationResponse(item);
     } else if ("evidence" in item) {

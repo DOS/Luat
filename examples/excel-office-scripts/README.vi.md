@@ -55,7 +55,7 @@ Theo tài liệu Microsoft (*External API call support in Office Scripts*), hàm
    - `apiKey`: để trống `""`
    - `action`: `write_pre_fetched`
    - `preFetchedJson`: chuỗi JSON mảng kết quả từ bước HTTP
-5. Nhân sự chỉ cần chạy Flow mà không bao giờ thấy khóa API; script sẽ ghi đủ 5 cột tiếng Việt mà không cần gọi `fetch()`.
+5. Nhân sự chỉ cần chạy Flow mà không bao giờ thấy khóa API; script sẽ ghi các cột kết quả tiếng Việt mà không cần gọi `fetch()`. *(Lưu ý: nếu Flow chỉ gọi riêng `/effectiveness` mà chưa gộp thêm `official_url`/`doc_number` từ `/article` hoặc `/citations/verify`, cột `Nguồn chính thức (official_url)` sẽ để trống trừ khi JSON truyền vào có đính kèm các trường tùy chọn này.)*
 
 ---
 

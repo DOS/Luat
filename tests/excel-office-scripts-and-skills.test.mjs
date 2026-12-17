@@ -22,6 +22,7 @@ import {
   mapVerdictVi,
   normalizeBatchMode,
   parseCitationString,
+  resolveBatchColumns,
   runBatchRows,
   sanitizeSecrets,
   traCuuLuat,
@@ -91,6 +92,10 @@ describe("Excel Office Scripts (.osts) structure, parity & security hygiene", ()
     );
     assert.equal(osts.includes("Promise<BatchRunSummary | string>"), false);
     assert.ok(osts.includes("table.getRowCount() === 0"), "Must guard 0-row Excel Tables");
+    assert.ok(
+      osts.includes("findColumnIndexFromPool_(ctx.headers, outputPool, colDef.aliases, true)"),
+      "Output columns must match exactOnly=true so user note/status columns are never overwritten"
+    );
     for (const fnName of [
       "traCuuLuat",
       "kiemTraHieuLuc",
@@ -267,17 +272,54 @@ describe("dos-law-excel-core.mjs pure helpers & validators", () => {
         warnings: ["=HYPERLINK(\"https://evil.example\")"],
       },
       {
+        uri: "vn/nd/2020/123-nd-cp/art-10",
+        as_of_date: "2026-07-01",
+        effectiveness_status: "amended",
+        valid_range: ["2020-10-19", null],
+        doc_number: "123/2020/NĐ-CP",
+        official_url: "https://vanban.chinhphu.vn/?pageid=27160&docid=201319",
+        modifying_edges: [],
+        warnings: [],
+      },
+      {
         ok: false,
         canonicalUri: "",
         statusVi: "Lỗi",
         notes: "=CMD()",
       },
     ]);
-    assert.equal(preFetched.length, 2);
+    assert.equal(preFetched.length, 3);
     assert.equal(preFetched[0].canonicalUri, "vn/nd/2020/123-nd-cp/art-10");
     assert.equal(preFetched[0].statusVi, "Còn hiệu lực");
+    assert.equal(preFetched[0].officialUrl, "");
     assert.ok(preFetched[0].notes.includes("Lưu ý: =HYPERLINK"));
-    assert.equal(preFetched[1].notes, "'=CMD()");
+    assert.equal(preFetched[1].officialUrl, "https://vanban.chinhphu.vn/?pageid=27160&docid=201319");
+    assert.ok(preFetched[1].notes.includes("123/2020/NĐ-CP"));
+    assert.equal(preFetched[2].notes, "'=CMD()");
+  });
+
+  it("preserves user note/status/warning columns like 'Ghi chú nội bộ' across batch runs", () => {
+    const firstRun = resolveBatchColumns([
+      "Trích dẫn / URI",
+      "Ghi chú nội bộ",
+      "Trạng thái hồ sơ",
+      "Cảnh báo rủi ro",
+    ]);
+    assert.equal(firstRun.effectiveInputCol, 0);
+    assert.deepEqual(firstRun.outputColIndices, [4, 5, 6, 7, 8]);
+    assert.equal(firstRun.headers[1], "Ghi chú nội bộ");
+    assert.equal(firstRun.headers[2], "Trạng thái hồ sơ");
+    assert.equal(firstRun.headers[3], "Cảnh báo rủi ro");
+
+    const secondRun = resolveBatchColumns(firstRun.headers);
+    assert.equal(secondRun.effectiveInputCol, 0);
+    assert.deepEqual(secondRun.outputColIndices, [4, 5, 6, 7, 8]);
+    assert.equal(secondRun.headers.length, 9);
+
+    const customInputCol = resolveBatchColumns(["Canonical URI", "Ghi chú nội bộ"]);
+    assert.equal(customInputCol.effectiveInputCol, 0);
+    assert.equal(customInputCol.outputColIndices[0], 2);
+    assert.equal(customInputCol.headers[2], "Canonical URI (Chuẩn hóa)");
   });
 
   it("rejects insecure non-loopback HTTP URLs and formats 401/402/429 in Vietnamese", () => {

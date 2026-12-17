@@ -661,7 +661,14 @@ function writePreFetchedTableResults(
     processedRows += 1;
     let formatted: LawRowResult;
     if ("effectiveness_status" in item) {
-      formatted = formatEffectivenessData_(item, "", "", "", false, "");
+      formatted = formatEffectivenessData_(
+        item,
+        "",
+        String(item.doc_number ?? ""),
+        String(item.official_url ?? ""),
+        Boolean(item.has_silver ?? item.quality_tier === "silver"),
+        String(item.as_of_date ?? "")
+      );
     } else if ("verdict" in item) {
       formatted = formatVerifyResponse_(item, "");
     } else if ("evidence" in item) {
@@ -826,13 +833,17 @@ function resolveBatchColumns_(ctx: TableContext): BatchColumns {
     "canonical uri (chuan hoa)",
     "node_uri",
     "trang thai hieu luc",
+    "trang thai hieu luc (ket qua)",
     "khoang hieu luc (valid_range)",
+    "khoang hieu luc (ket qua)",
     "khoang hieu luc",
     "valid_range",
     "nguon chinh thuc (official_url)",
+    "nguon chinh thuc (ket qua)",
     "nguon chinh thuc",
     "official_url",
     "ghi chu / canh bao",
+    "ghi chu / canh bao (ket qua)",
     "ghi chu",
     "canh bao",
   ];
@@ -901,12 +912,12 @@ function resolveBatchColumns_(ctx: TableContext): BatchColumns {
     {
       name: "Khoảng hiệu lực (valid_range)",
       fallbackName: "Khoảng hiệu lực (Kết quả)",
-      aliases: ["khoang hieu luc (valid_range)", "khoang hieu luc", "valid_range"],
+      aliases: ["khoang hieu luc (valid_range)", "khoang hieu luc (ket qua)", "khoang hieu luc", "valid_range"],
     },
     {
       name: "Nguồn chính thức (official_url)",
       fallbackName: "Nguồn chính thức (Kết quả)",
-      aliases: ["nguon chinh thuc (official_url)", "nguon chinh thuc", "official_url"],
+      aliases: ["nguon chinh thuc (official_url)", "nguon chinh thuc (ket qua)", "nguon chinh thuc", "official_url"],
     },
     {
       name: "Ghi chú / Cảnh báo",
@@ -924,13 +935,15 @@ function resolveBatchColumns_(ctx: TableContext): BatchColumns {
 
   const outputColIndices: number[] = [];
   for (const colDef of outputSpec) {
-    let idx = findColumnIndexFromPool_(ctx.headers, outputPool, colDef.aliases);
+    // Match output columns strictly by exact normalized header so user columns like
+    // "Ghi chú nội bộ" or "Trạng thái hồ sơ" are never overwritten.
+    let idx = findColumnIndexFromPool_(ctx.headers, outputPool, colDef.aliases, true);
     if (idx < 0) {
       idx = ctx.headers.length;
-      const headerLabel = inputColsSet.has(inputCol) &&
-        normalizeHeader_(ctx.headers[inputCol]) === normalizeHeader_(colDef.name)
-        ? colDef.fallbackName
-        : colDef.name;
+      const collidesWithInput = Array.from(inputColsSet).some(
+        (k) => normalizeHeader_(ctx.headers[k]) === normalizeHeader_(colDef.name)
+      );
+      const headerLabel = collidesWithInput ? colDef.fallbackName : colDef.name;
       if (ctx.table) {
         ctx.table.addColumn(idx, undefined, headerLabel);
       } else {
@@ -1419,7 +1432,8 @@ function normalizeHeader_(text: string): string {
 function findColumnIndexFromPool_(
   headers: string[],
   pool: number[],
-  aliases: string[]
+  aliases: string[],
+  exactOnly: boolean = false
 ): number {
   // Pass 1: exact normalized match.
   for (const alias of aliases) {
@@ -1429,6 +1443,9 @@ function findColumnIndexFromPool_(
         return i;
       }
     }
+  }
+  if (exactOnly) {
+    return -1;
   }
   // Pass 2: word-boundary match so "mode" never matches "model".
   for (const alias of aliases) {
