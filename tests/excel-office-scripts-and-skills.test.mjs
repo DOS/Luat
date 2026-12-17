@@ -326,6 +326,8 @@ describe("Excel Office Scripts (.osts) structure, parity & security hygiene", ()
       [
         ["vn/nd/2020/123-nd-cp/art-10", "Đang rà soát", "Hợp đồng A", "Cần duyệt"],
         ["123/2020/NĐ-CP", "Chờ xử lý", "Hợp đồng B", "Thấp"],
+        ["45/2019/QH14", "Chờ xử lý", "Hợp đồng C", "Thấp"],
+        ["38/2019/QH14", "Chờ xử lý", "Hợp đồng D", "Thấp"],
       ]
     );
     const preFetchedPayload = JSON.stringify([
@@ -340,6 +342,8 @@ describe("Excel Office Scripts (.osts) structure, parity & security hygiene", ()
         warnings: [],
       },
       { error: { code: "RATE_LIMITED", message: "Too many requests" } },
+      { error: "Upstream timeout from gateway" },
+      { statusCode: 429, body: { error: { code: "RATE_LIMITED", message: "Retry after 10s" } } },
     ]);
     const preRes = await sandbox.main(
       preMock.workbook,
@@ -354,9 +358,9 @@ describe("Excel Office Scripts (.osts) structure, parity & security hygiene", ()
       preFetchedPayload
     );
     assert.equal(preRes.ok, false);
-    assert.equal(preRes.processedRows, 2);
+    assert.equal(preRes.processedRows, 4);
     assert.equal(preRes.succeededRows, 1);
-    assert.equal(preRes.errorRows, 1);
+    assert.equal(preRes.errorRows, 3);
     assert.equal(preMock.grid[0].length, 9);
     assert.equal(preMock.grid[1][1], "Đang rà soát");
     assert.equal(preMock.grid[1][2], "Hợp đồng A");
@@ -366,6 +370,10 @@ describe("Excel Office Scripts (.osts) structure, parity & security hygiene", ()
     assert.equal(preMock.grid[1][7], "https://vanban.chinhphu.vn/?pageid=27160&docid=201319");
     assert.equal(preMock.grid[2][5], "Lỗi API (RATE_LIMITED)");
     assert.equal(preMock.grid[2][8], "Too many requests");
+    assert.equal(preMock.grid[3][5], "Lỗi API");
+    assert.equal(preMock.grid[3][8], "Upstream timeout from gateway");
+    assert.equal(preMock.grid[4][5], "Lỗi HTTP 429 (RATE_LIMITED)");
+    assert.equal(preMock.grid[4][8], "Retry after 10s");
 
     // 2. Reject invalid preFetchedJson shapes / mismatched lengths BEFORE creating columns or writing cells.
     for (const badPayload of ["{}", "[]", JSON.stringify([{ ok: true }])]) {
@@ -597,8 +605,10 @@ describe("dos-law-excel-core.mjs pure helpers & validators", () => {
     assert.equal(normalizeBatchMode("xác minh"), "xac_minh_trich_dan");
     assert.equal(normalizeBatchMode("tra cứu"), "tra_cuu");
     assert.equal(normalizeBatchMode("hiệu lực"), "kiem_tra_hieu_luc");
-    // Must not confuse "kiểm tra" (which contains "tra") with "tra_cuu"
-    assert.equal(normalizeBatchMode("kiểm tra"), "kiem_tra_hieu_luc");
+    assert.equal(normalizeBatchMode(""), "kiem_tra_hieu_luc");
+    // Unrecognized non-empty modes must return null (explicit per-row error, never silent billed fallback)
+    assert.equal(normalizeBatchMode("xac minh trich dan 2"), null);
+    assert.equal(normalizeBatchMode("kiểm tra"), null);
 
     const preFetched = formatPreFetchedBatchRows([
       {
@@ -623,13 +633,20 @@ describe("dos-law-excel-core.mjs pure helpers & validators", () => {
         error: { code: "RATE_LIMITED", message: "Too many requests" },
       },
       {
+        error: "String error payload",
+      },
+      {
+        statusCode: 401,
+        body: { error: { code: "UNAUTHORIZED", message: "Invalid key" } },
+      },
+      {
         ok: false,
         canonicalUri: "",
         statusVi: "Lỗi",
         notes: "=CMD()",
       },
     ]);
-    assert.equal(preFetched.length, 4);
+    assert.equal(preFetched.length, 6);
     assert.equal(preFetched[0].canonicalUri, "vn/nd/2020/123-nd-cp/art-10");
     assert.equal(preFetched[0].statusVi, "Còn hiệu lực");
     assert.equal(preFetched[0].officialUrl, "");
@@ -639,7 +656,12 @@ describe("dos-law-excel-core.mjs pure helpers & validators", () => {
     assert.equal(preFetched[2].ok, false);
     assert.equal(preFetched[2].statusVi, "Lỗi API (RATE_LIMITED)");
     assert.equal(preFetched[2].notes, "Too many requests");
-    assert.equal(preFetched[3].notes, "'=CMD()");
+    assert.equal(preFetched[3].ok, false);
+    assert.equal(preFetched[3].statusVi, "Lỗi API");
+    assert.equal(preFetched[3].notes, "String error payload");
+    assert.equal(preFetched[4].ok, false);
+    assert.equal(preFetched[4].statusVi, "Lỗi HTTP 401 (UNAUTHORIZED)");
+    assert.equal(preFetched[5].notes, "'=CMD()");
   });
 
   it("preserves user columns ('Trạng thái', 'Ghi chú', 'Cảnh báo', 'Ghi chú nội bộ') across batch runs", () => {
@@ -1058,11 +1080,12 @@ describe("dos-law-excel-core.mjs loopback HTTP execution", () => {
           { input: "hóa đơn điện tử", mode: "tra_cuu", domains: "tax" },
           { input: "123/2020/NĐ-CP", mode: "hieu_luc", asOfDate: "2026-02-30" },
           { input: "vn/nd/2020/formula-uri-test", mode: "hieu_luc", asOfDate: "2026-07-01" },
+          { input: "123/2020/NĐ-CP", mode: "xac minh trich dan 2", asOfDate: "2026-07-01" },
           { input: "   ", mode: "hieu_luc" },
         ],
         { apiKey: runtimeSecret, baseUrl: srv.baseUrl }
       );
-      assert.equal(batchOut.length, 6);
+      assert.equal(batchOut.length, 7);
       assert.equal(batchOut[0].ok, true);
       assert.equal(batchOut[0].canonicalUri, "vn/nd/2020/123-nd-cp/art-10");
       assert.equal(batchOut[0].statusVi, "Sửa đổi một phần");
@@ -1072,7 +1095,9 @@ describe("dos-law-excel-core.mjs loopback HTTP execution", () => {
       assert.equal(batchOut[3].ok, false);
       assert.equal(batchOut[3].statusVi, "Lỗi ngày tra cứu");
       assert.equal(batchOut[4].officialUrl, "'+https://vanban.chinhphu.vn/");
-      assert.equal(batchOut[5].skipped, true);
+      assert.equal(batchOut[5].ok, false);
+      assert.equal(batchOut[5].statusVi, "Lỗi chế độ");
+      assert.equal(batchOut[6].skipped, true);
 
       assert.ok(requests.every((r) => r.auth === `Bearer ${runtimeSecret}`));
     } finally {

@@ -596,7 +596,17 @@ async function runActiveTableBatch(
     const mode = normalizeBatchMode_(rawMode);
 
     let res: LawRowResult;
-    if (mode === "tra_cuu") {
+    if (mode === null) {
+      res = {
+        ok: false,
+        canonicalUri: "",
+        statusVi: "Lỗi chế độ",
+        validRangeText: "",
+        officialUrl: "",
+        notes: `Chế độ không hợp lệ ("${rawMode.trim()}"). Chỉ hỗ trợ: hieu_luc, xac_minh, tra_cuu.`,
+        summary: "",
+      };
+    } else if (mode === "tra_cuu") {
       res = await traCuuLuat(apiKey, cellInput, rowDomains, 3, rowDate);
     } else if (mode === "xac_minh_trich_dan") {
       res = await xacMinhTrichDan(apiKey, cellInput, rowDate);
@@ -710,22 +720,63 @@ function writePreFetchedTableResults(
       continue;
     }
 
-    const item = rawItem as Record<string, unknown>;
+    const rawRec = rawItem as Record<string, unknown>;
+    const hasHttpStatus = typeof rawRec.statusCode === "number" && Number.isFinite(rawRec.statusCode);
+    const wrappedBody =
+      hasHttpStatus && rawRec.body && typeof rawRec.body === "object" && !Array.isArray(rawRec.body)
+        ? (rawRec.body as Record<string, unknown>)
+        : null;
+    const item = wrappedBody || rawRec;
+
     processedRows += 1;
     let formatted: LawRowResult;
-    if (item.error && typeof item.error === "object") {
-      const errObj = item.error as Record<string, unknown>;
+    if (hasHttpStatus && (rawRec.statusCode as number) >= 400) {
+      const statusNum = rawRec.statusCode as number;
+      const errObj =
+        item.error && typeof item.error === "object" ? (item.error as Record<string, unknown>) : {};
       const errCode = errObj.code ? String(errObj.code) : "";
-      const errMsg = sanitizeSecrets_(errObj.message ? String(errObj.message) : "");
+      const errMsg = sanitizeSecrets_(
+        String(errObj.message ?? item.message ?? (typeof item.error === "string" ? item.error : ""))
+      );
       formatted = {
         ok: false,
         canonicalUri: "",
-        statusVi: errCode ? `Lỗi API (${errCode})` : "Lỗi API",
+        statusVi: `Lỗi HTTP ${statusNum}${errCode ? ` (${errCode})` : ""}`,
         validRangeText: "",
         officialUrl: "",
-        notes: errMsg || "Lỗi phản hồi từ API DOS.",
+        notes: errMsg || `Power Automate HTTP trả về mã lỗi ${statusNum}.`,
         summary: "",
       };
+    } else if (
+      item.error !== undefined &&
+      item.error !== null &&
+      item.error !== false &&
+      item.error !== ""
+    ) {
+      if (typeof item.error === "object") {
+        const errObj = item.error as Record<string, unknown>;
+        const errCode = errObj.code ? String(errObj.code) : "";
+        const errMsg = sanitizeSecrets_(errObj.message ? String(errObj.message) : "");
+        formatted = {
+          ok: false,
+          canonicalUri: "",
+          statusVi: errCode ? `Lỗi API (${errCode})` : "Lỗi API",
+          validRangeText: "",
+          officialUrl: "",
+          notes: errMsg || "Lỗi phản hồi từ API DOS.",
+          summary: "",
+        };
+      } else {
+        formatted = {
+          ok: false,
+          canonicalUri: "",
+          statusVi: "Lỗi API",
+          validRangeText: "",
+          officialUrl: "",
+          notes: sanitizeSecrets_(String(item.error)),
+          summary: "",
+        };
+      }
     } else if ("effectiveness_status" in item) {
       formatted = formatEffectivenessData_(
         item,
@@ -1536,7 +1587,9 @@ function findColumnIndexFromPool_(
   return -1;
 }
 
-function normalizeBatchMode_(rawMode: string): "kiem_tra_hieu_luc" | "xac_minh_trich_dan" | "tra_cuu" {
+function normalizeBatchMode_(
+  rawMode: string
+): "kiem_tra_hieu_luc" | "xac_minh_trich_dan" | "tra_cuu" | null {
   const norm = normalizeHeader_(rawMode).replace(/[\s-]+/g, "_");
   if (
     !norm ||
@@ -1558,7 +1611,7 @@ function normalizeBatchMode_(rawMode: string): "kiem_tra_hieu_luc" | "xac_minh_t
   if (norm === "tra_cuu" || norm === "tra_cuu_luat" || norm === "search") {
     return "tra_cuu";
   }
-  return "kiem_tra_hieu_luc";
+  return null;
 }
 
 function escapeSpreadsheetFormula_(value: string): string {

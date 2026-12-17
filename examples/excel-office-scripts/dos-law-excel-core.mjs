@@ -1155,7 +1155,7 @@ export function normalizeBatchMode(rawMode) {
   ) {
     return "tra_cuu";
   }
-  return "kiem_tra_hieu_luc";
+  return null;
 }
 
 /**
@@ -1346,37 +1346,74 @@ export function formatPreFetchedBatchRows(preFetchedItems, expectedRowCount = nu
         notes: "",
       };
     }
+    const hasHttpStatus = typeof item.statusCode === "number" && Number.isFinite(item.statusCode);
+    const wrappedBody =
+      hasHttpStatus && item.body && typeof item.body === "object" && !Array.isArray(item.body)
+        ? item.body
+        : null;
+    const payload = wrappedBody || item;
+
     let formatted;
-    if (item.error && typeof item.error === "object") {
-      const errCode = item.error.code ? String(item.error.code) : "";
-      const errMsg = sanitizeSecrets(item.error.message ? String(item.error.message) : "");
+    if (hasHttpStatus && item.statusCode >= 400) {
+      const errObj = payload.error && typeof payload.error === "object" ? payload.error : {};
+      const errCode = errObj.code ? String(errObj.code) : "";
+      const errMsg = sanitizeSecrets(
+        String(errObj.message ?? payload.message ?? (typeof payload.error === "string" ? payload.error : ""))
+      );
       formatted = {
         ok: false,
         canonicalUri: "",
-        statusVi: errCode ? `Lỗi API (${errCode})` : "Lỗi API",
+        statusVi: `Lỗi HTTP ${item.statusCode}${errCode ? ` (${errCode})` : ""}`,
         validRangeText: "",
         officialUrl: "",
-        notes: errMsg || "Lỗi phản hồi từ API DOS.",
+        notes: errMsg || `Power Automate HTTP trả về mã lỗi ${item.statusCode}.`,
       };
-    } else if ("effectiveness_status" in item) {
-      formatted = formatEffectivenessResponse(item, {
-        docNumber: String(item.doc_number ?? ""),
-        officialUrl: String(item.official_url ?? ""),
-        hasSilver: Boolean(item.has_silver ?? item.quality_tier === "silver"),
-        asOfDate: String(item.as_of_date ?? ""),
+    } else if (
+      payload.error !== undefined &&
+      payload.error !== null &&
+      payload.error !== false &&
+      payload.error !== ""
+    ) {
+      if (typeof payload.error === "object") {
+        const errCode = payload.error.code ? String(payload.error.code) : "";
+        const errMsg = sanitizeSecrets(payload.error.message ? String(payload.error.message) : "");
+        formatted = {
+          ok: false,
+          canonicalUri: "",
+          statusVi: errCode ? `Lỗi API (${errCode})` : "Lỗi API",
+          validRangeText: "",
+          officialUrl: "",
+          notes: errMsg || "Lỗi phản hồi từ API DOS.",
+        };
+      } else {
+        formatted = {
+          ok: false,
+          canonicalUri: "",
+          statusVi: "Lỗi API",
+          validRangeText: "",
+          officialUrl: "",
+          notes: sanitizeSecrets(String(payload.error)),
+        };
+      }
+    } else if ("effectiveness_status" in payload) {
+      formatted = formatEffectivenessResponse(payload, {
+        docNumber: String(payload.doc_number ?? ""),
+        officialUrl: String(payload.official_url ?? ""),
+        hasSilver: Boolean(payload.has_silver ?? payload.quality_tier === "silver"),
+        asOfDate: String(payload.as_of_date ?? ""),
       });
-    } else if ("verdict" in item) {
-      formatted = formatVerifyCitationResponse(item);
-    } else if ("evidence" in item) {
-      formatted = formatSearchEvidencePack(item);
+    } else if ("verdict" in payload) {
+      formatted = formatVerifyCitationResponse(payload);
+    } else if ("evidence" in payload) {
+      formatted = formatSearchEvidencePack(payload);
     } else {
       formatted = {
-        ok: Boolean(item.ok ?? true),
-        canonicalUri: String(item.canonicalUri ?? item.node_uri ?? item.uri ?? ""),
-        statusVi: String(item.statusVi ?? item.status ?? ""),
-        validRangeText: String(item.validRangeText ?? formatValidRange(item.valid_range)),
-        officialUrl: String(item.officialUrl ?? item.official_url ?? ""),
-        notes: sanitizeSecrets(String(item.notes ?? item.message ?? "")),
+        ok: Boolean(payload.ok ?? true),
+        canonicalUri: String(payload.canonicalUri ?? payload.node_uri ?? payload.uri ?? ""),
+        statusVi: String(payload.statusVi ?? payload.status ?? ""),
+        validRangeText: String(payload.validRangeText ?? formatValidRange(payload.valid_range)),
+        officialUrl: String(payload.officialUrl ?? payload.official_url ?? ""),
+        notes: sanitizeSecrets(String(payload.notes ?? payload.message ?? "")),
       };
     }
 
@@ -1418,7 +1455,16 @@ export async function runBatchRows(
     const asOfDate = String(row?.asOfDate ?? "").trim() || defaultAsOfDate;
 
     let res;
-    if (mode === "tra_cuu") {
+    if (mode === null) {
+      res = {
+        ok: false,
+        canonicalUri: "",
+        statusVi: "Lỗi chế độ",
+        validRangeText: "",
+        officialUrl: "",
+        notes: `Chế độ không hợp lệ ("${String(row?.mode ?? "").trim()}"). Chỉ hỗ trợ: hieu_luc, xac_minh, tra_cuu.`,
+      };
+    } else if (mode === "tra_cuu") {
       res = await traCuuLuat({
         query: input,
         domains: row?.domains || "",
