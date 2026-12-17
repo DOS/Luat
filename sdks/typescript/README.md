@@ -2,10 +2,10 @@
 
 Thin, zero-runtime-dependency TypeScript SDK (`Apache-2.0`) for **DOS Legal Core API (`https://api.dos.ai/v1/law` / [Luat.app](https://luat.app))**:
 
-- `DosLawClient` — Typed REST API v1 client for all 11 Vietnamese legal intelligence endpoints (base URL `https://api.dos.ai/v1/law`).
-- `DosLawMcpClient` — Streamable HTTP JSON-RPC 2.0 (`MCP 2025-03-26`) client targeting `https://api.dos.ai/mcp/law`.
-- `verifyWebhookSignature` / `assertValidWebhookSignature` — Constant-time HMAC-SHA256 webhook verification with ±5-minute replay protection.
-- Canonical ELI/AKN URI parsers & builders (`parseCanonicalUri`, `isValidCanonicalUri`, `buildDocumentUri`, `buildNodeUri`).
+- `DosLawClient` — Typed REST API v1 client for Vietnamese legal intelligence, Business Risk & Invoice Check, MST Watchlist, Entitlements, and Legal Watch endpoints (base URL `https://api.dos.ai/v1/law`).
+- `DosLawMcpClient` — Streamable HTTP JSON-RPC 2.0 (`MCP 2025-03-26`) client targeting `https://api.dos.ai/mcp/law` (including `checkBusinessRisk` and `checkInvoiceVendorRisk`).
+- `verifyWebhookSignature` / `assertValidWebhookSignature` — Constant-time HMAC-SHA256 webhook verification with ±5-minute replay protection (supports legal and `business.risk.detected` / `business.status.changed` events).
+- Canonical ELI/AKN URI parsers & builders (`parseCanonicalUri`, `isValidCanonicalUri`, `buildDocumentUri`, `buildNodeUri`) and strict ASCII Vietnamese tax code helpers (`isValidTaxCode`, `classifyTaxCodeKind`).
 
 ## Usage
 
@@ -37,10 +37,35 @@ const verified = assertValidWebhookSignature({
 });
 ```
 
+## Business Risk, Invoice Check & MST Watchlist
+
+```ts
+import {
+  DosLawClient,
+  classifyTaxCodeKind,
+  isValidTaxCode,
+} from "@dos.ai/law";
+
+if (isValidTaxCode("0101234567")) {
+  console.log(classifyTaxCodeKind("0101234567")); // "enterprise" | "branch" | "household"
+}
+
+const client = new DosLawClient({ apiKey: process.env.DOS_API_KEY! });
+const entitlements = await client.getEntitlements();
+const risk = await client.checkBusinessRisk({ tax_code: "0101234567" }); // POST JSON body (never query string)
+const invoiceRisk = await client.checkInvoiceVendorRisk({
+  tax_code: "0101234567",
+  invoice_date: "2025-07-15",
+  invoice_amount_vnd: 10_000_000,
+});
+const watchlist = await client.listMstWatchlist({ limit: 50, offset: 0 });
+await client.addMstWatchlist({ items: [{ tax_code: "0101234567", label: "Key Vendor" }] });
+```
+
 ## AI Agent Tool Adapters & Automatic Retries
 
-- **Bounded automatic retries:** Safe read-only REST and MCP calls automatically retry HTTP `429` (honoring `Retry-After` up to `retryMaxDelayMs`) and `503` (exponential backoff, default `maxRetries: 2`). Mutating writes (`subscribeChanges`, `submitFeedback`, `createAnnotation`) are never auto-retried.
-- **Zero-dependency framework adapters:** Export `toOpenAiTools`, `toAnthropicTools`, `toGeminiTools`, `createLawToolExecutor`, and `createLawToolMap` synced 1:1 with the 11 canonical DOS Legal Core tools (`api.dos.ai/mcp/law`):
+- **Bounded automatic retries:** Safe read-only REST and MCP calls automatically retry HTTP `429` (honoring `Retry-After` up to `retryMaxDelayMs`) and `503` (exponential backoff, default `maxRetries: 2`). Mutating writes (`subscribeChanges`, `submitFeedback`, `createAnnotation`, `addMstWatchlist`, `createBusinessRiskCorrection`) are never auto-retried.
+- **Zero-dependency framework adapters:** Export `toOpenAiTools`, `toAnthropicTools`, `toGeminiTools`, `createLawToolExecutor`, and `createLawToolMap` synced 1:1 with canonical DOS Legal Core tools (`api.dos.ai/mcp/law`). Pass `{ includeBusinessRisk: true }` to include `check_business_risk` and `check_invoice_vendor_risk`:
 
 ```ts
 import {

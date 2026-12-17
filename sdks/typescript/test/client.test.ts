@@ -117,22 +117,14 @@ describe("DosLawClient", () => {
     );
   });
 
-  it("omits tenant_org_id from subscribeChanges payload even if passed dynamically", async () => {
-    let sentBody: Record<string, unknown> = {};
-    const mockFetch: typeof globalThis.fetch = async (_input, init) => {
-      sentBody = JSON.parse(String(init?.body)) as Record<string, unknown>;
-      return new Response(
-        JSON.stringify({
-          subscription_id: "01950000-0000-7000-8000-000000000010",
-          domains: ["tax"],
-          doc_uris: [],
-          entity_profile_id: null,
-          webhook_url_host: "example.com",
-          signing_secret_once: "whsec_generated_123456789012345678901234",
-          created_at: "2026-12-10T02:00:00Z",
-        }),
-        { status: 201, headers: { "content-type": "application/json" } }
-      );
+  it("rejects caller-supplied tenant_org_id in subscribeChanges before issuing network requests", async () => {
+    let fetchCalls = 0;
+    const mockFetch: typeof globalThis.fetch = async () => {
+      fetchCalls++;
+      return new Response(JSON.stringify({}), {
+        status: 201,
+        headers: { "content-type": "application/json" },
+      });
     };
 
     const client = new DosLawClient({ apiKey: "dos_sk_test_key", fetch: mockFetch });
@@ -142,9 +134,11 @@ describe("DosLawClient", () => {
       tenant_org_id: "should-never-be-sent",
     } as Parameters<DosLawClient["subscribeChanges"]>[0];
 
-    const sub = await client.subscribeChanges(extraParams);
-    assert.equal("tenant_org_id" in sentBody, false);
-    assert.equal(sub.webhook_url_host, "example.com");
+    await assert.rejects(
+      () => client.subscribeChanges(extraParams),
+      (err: unknown) => err instanceof RangeError && /tenant_org_id/i.test(err.message)
+    );
+    assert.equal(fetchCalls, 0);
   });
 
   it("maps non-2xx API responses to DosLawApiError", async () => {
@@ -1151,5 +1145,430 @@ describe("DosLawClient", () => {
       "https://api.dos.ai/v1/law/openapi.json",
       "https://beta-api.dos.ai/v1/law/catalog?domain=tax",
     ]);
+  });
+
+  it("maps all 7 Business Risk & Entitlements REST v1 routes with strict POST-body privacy and client validation", async () => {
+    const calls: Array<{ method?: string; url: string; body?: unknown }> = [];
+    const mockFetch: typeof globalThis.fetch = async (input, init) => {
+      const url = String(input);
+      const parsedUrl = new URL(url);
+      calls.push({
+        method: init?.method,
+        url,
+        body: init?.body ? JSON.parse(String(init.body)) : undefined,
+      });
+
+      if (parsedUrl.pathname === "/v1/law/entitlements") {
+        return new Response(
+          JSON.stringify({
+            tier: "usage_based_cloud",
+            watchlist_plan: "starter",
+            watchlist_max_msts: 50,
+            can_write: true,
+          }),
+          { status: 200, headers: { "content-type": "application/json" } }
+        );
+      }
+      if (parsedUrl.pathname === "/v1/law/risk/lookup") {
+        return new Response(
+          JSON.stringify({
+            tax_code: "001090012345",
+            evaluated_at: "2026-12-17T09:00:00Z",
+            entity_profile: {
+              entity_kind: "household",
+              official_name: "HKD NGUYEN VAN A",
+              official_address: "Ha Noi",
+              tax_department: "Chi cuc Thue Ba Dinh",
+              tax_status_code: "00",
+              tax_status_verbatim: "NNT đang hoạt động",
+              primary_industry: null,
+              industries: [],
+              provider: "casso_idkit",
+              degraded: false,
+              fetched_at: "2026-12-17T09:00:00Z",
+            },
+            overall_status: "no_adverse_record",
+            confirmed_signals: [],
+            fuzzy_candidates: [],
+            official_deep_links: {
+              gdt_taxpayer_lookup: "https://tracuunnt.gdt.gov.vn/tcnnt/mstdn.jsp",
+              gdt_invoice_risk_lookup: "https://tracuuhoadon.gdt.gov.vn/",
+              gdt_public_disclosure: "https://congkhaithongtin.gdt.gov.vn/",
+              moj_secured_transactions: "https://dktructuyen.moj.gov.vn/",
+              procurement_violators: "https://muasamcong.mof.gov.vn/",
+              court_judgments_search: "https://congbobanan.toaan.gov.vn/",
+            },
+            coverage_disclaimers: ["Official verification recommended."],
+          }),
+          { status: 200, headers: { "content-type": "application/json" } }
+        );
+      }
+      if (parsedUrl.pathname === "/v1/law/risk/invoice-check") {
+        return new Response(
+          JSON.stringify({
+            tax_code: "0101234567",
+            invoice_date: "2025-07-15",
+            temporal_verdict: "no_notice_recorded_verify_directly",
+            applicable_regime: {
+              regime_label: "Law 48/2024/QH15 (from 2025-07-01)",
+              gate4_approved: true,
+              cashless_threshold_vnd: 5_000_000,
+              cashless_proof_required: "mandatory",
+            },
+            earliest_subsequent_adverse_notice_date: null,
+            triggering_notices: [],
+            statutory_citations: [],
+            explanatory_dossier_checklist: [],
+            warnings: [],
+            business_risk_summary: {
+              tax_code: "0101234567",
+              evaluated_at: "2026-12-17T09:00:00Z",
+              entity_profile: {
+                entity_kind: "enterprise",
+                official_name: "CONG TY TNHH ABC",
+                official_address: "TP.HCM",
+                tax_department: "Cuc Thue TP.HCM",
+                tax_status_code: "00",
+                tax_status_verbatim: "NNT đang hoạt động",
+                primary_industry: null,
+                industries: [],
+                provider: "casso_idkit",
+                degraded: false,
+                fetched_at: "2026-12-17T09:00:00Z",
+              },
+              overall_status: "no_adverse_record",
+              confirmed_signals: [],
+              fuzzy_candidates: [],
+              official_deep_links: {
+                gdt_taxpayer_lookup: "https://tracuunnt.gdt.gov.vn/tcnnt/mstdn.jsp",
+                gdt_invoice_risk_lookup: "https://tracuuhoadon.gdt.gov.vn/",
+                gdt_public_disclosure: "https://congkhaithongtin.gdt.gov.vn/",
+                moj_secured_transactions: "https://dktructuyen.moj.gov.vn/",
+                procurement_violators: "https://muasamcong.mof.gov.vn/",
+                court_judgments_search: "https://congbobanan.toaan.gov.vn/",
+              },
+              coverage_disclaimers: ["Official verification recommended."],
+            },
+          }),
+          { status: 200, headers: { "content-type": "application/json" } }
+        );
+      }
+      if (parsedUrl.pathname === "/v1/law/risk/watchlist" && init?.method === "GET") {
+        return new Response(
+          JSON.stringify({
+            subscription_id: "01950000-0000-7000-8000-000000000050",
+            items: [],
+            total: 0,
+            watchlist_plan: "starter",
+            watchlist_max_msts: 50,
+            sweep_cadence: "daily",
+          }),
+          { status: 200, headers: { "content-type": "application/json" } }
+        );
+      }
+      if (parsedUrl.pathname === "/v1/law/risk/watchlist" && init?.method === "POST") {
+        return new Response(
+          JSON.stringify({
+            subscription_id: "01950000-0000-7000-8000-000000000050",
+            added: [],
+            skipped_duplicates: [],
+            total_watched: 1,
+            watchlist_max_msts: 50,
+          }),
+          { status: 201, headers: { "content-type": "application/json" } }
+        );
+      }
+      if (parsedUrl.pathname.startsWith("/v1/law/risk/watchlist/") && init?.method === "DELETE") {
+        return new Response(
+          JSON.stringify({
+            deleted: true,
+            item_id: "01950000-0000-7000-8000-000000000051",
+            tax_code: "0101234567",
+            total_watched: 0,
+          }),
+          { status: 200, headers: { "content-type": "application/json" } }
+        );
+      }
+      if (parsedUrl.pathname === "/v1/law/risk/corrections") {
+        return new Response(
+          JSON.stringify({
+            request_id: "01950000-0000-7000-8000-000000000052",
+            tax_code: "0101234567",
+            status: "open",
+            created_at: "2026-12-17T09:05:00Z",
+          }),
+          { status: 201, headers: { "content-type": "application/json" } }
+        );
+      }
+      return new Response(JSON.stringify({ ok: true }), {
+        status: 200,
+        headers: { "content-type": "application/json" },
+      });
+    };
+
+    const client = new DosLawClient({ apiKey: "dos_sk_test_key", fetch: mockFetch });
+
+    const entitlements = await client.getEntitlements();
+    assert.equal(entitlements.tier, "usage_based_cloud");
+    assert.equal(entitlements.watchlist_max_msts, 50);
+
+    // 12-digit CCCD HKD tax code MUST go in JSON POST body and NEVER in URL query string
+    const risk = await client.checkBusinessRisk({
+      tax_code: "  001090012345  ",
+      include_industries: true,
+      include_fuzzy_matches: false,
+      force_refresh: false,
+    });
+    assert.equal(risk.overall_status, "no_adverse_record");
+
+    const inv = await client.checkInvoiceVendorRisk({
+      tax_code: "0101234567",
+      invoice_date: "2025-07-15",
+      invoice_amount_vnd: 12_000_000,
+      same_day_total_vnd: 12_000_000,
+      invoice_type: "vat_einvoice",
+    });
+    assert.equal(inv.applicable_regime?.gate4_approved, true);
+
+    await client.listMstWatchlist();
+    await client.listMstWatchlist({ limit: 50, offset: 100 });
+    await client.addMstWatchlist({
+      subscription_id: "01950000-0000-7000-8000-000000000050",
+      items: [
+        { tax_code: "0101234567", label: "  Vendor A  " },
+        { tax_code: "0101234567-001", label: null },
+      ],
+    });
+    const delRes = await client.deleteMstWatchlistItem(
+      "01950000-0000-7000-8000-000000000051"
+    );
+    assert.equal(delRes.deleted, true);
+
+    const corr = await client.createBusinessRiskCorrection({
+      tax_code: "0101234567",
+      target_record_id: "01950000-0000-7000-8000-000000000060",
+      reinstatement_notice_number: "TB-123/2026",
+      evidence_note: "Reinstated by tax authority on 2026-12-10.",
+    });
+    assert.equal(corr.status, "open");
+
+    assert.deepEqual(
+      calls.map((c) => `${c.method} ${new URL(c.url).pathname}`),
+      [
+        "GET /v1/law/entitlements",
+        "POST /v1/law/risk/lookup",
+        "POST /v1/law/risk/invoice-check",
+        "GET /v1/law/risk/watchlist",
+        "GET /v1/law/risk/watchlist",
+        "POST /v1/law/risk/watchlist",
+        "DELETE /v1/law/risk/watchlist/01950000-0000-7000-8000-000000000051",
+        "POST /v1/law/risk/corrections",
+      ]
+    );
+
+    // Privacy check: 12-digit CCCD tax code must never appear in URL or query string
+    const lookupCall = calls[1]!;
+    assert.equal(new URL(lookupCall.url).search, "");
+    assert.equal(lookupCall.url.includes("001090012345"), false);
+    assert.deepEqual(lookupCall.body, {
+      tax_code: "001090012345",
+      include_industries: true,
+      include_fuzzy_matches: false,
+      force_refresh: false,
+    });
+
+    // Watchlist query params
+    assert.equal(new URL(calls[3]!.url).search, "");
+    assert.equal(new URL(calls[4]!.url).search, "?limit=50&offset=100");
+
+    // Add watchlist trimmed label
+    assert.deepEqual(calls[5]!.body, {
+      subscription_id: "01950000-0000-7000-8000-000000000050",
+      items: [
+        { tax_code: "0101234567", label: "Vendor A" },
+        { tax_code: "0101234567-001", label: null },
+      ],
+    });
+
+    // Validation rejections before network call
+    const beforeValidationCount = calls.length;
+    await assert.rejects(
+      () => client.checkBusinessRisk({ tax_code: "٠١٢٣٤٥٦٧٨٩" }),
+      RangeError
+    );
+    await assert.rejects(
+      () =>
+        client.checkInvoiceVendorRisk({
+          tax_code: "0101234567",
+          invoice_date: "2025-02-30",
+        }),
+      RangeError
+    );
+    await assert.rejects(
+      () =>
+        client.checkInvoiceVendorRisk({
+          tax_code: "0101234567",
+          invoice_date: "2025-07-15",
+          invoice_amount_vnd: -100,
+        }),
+      RangeError
+    );
+    await assert.rejects(() => client.listMstWatchlist({ limit: 0 }), RangeError);
+    await assert.rejects(() => client.listMstWatchlist({ limit: 501 }), RangeError);
+    await assert.rejects(() => client.listMstWatchlist({ offset: -1 }), RangeError);
+    await assert.rejects(() => client.listMstWatchlist({ offset: 10001 }), RangeError);
+    await assert.rejects(
+      () => client.addMstWatchlist({ items: [] }),
+      RangeError
+    );
+    await assert.rejects(
+      () => client.deleteMstWatchlistItem("not-a-uuid"),
+      RangeError
+    );
+    await assert.rejects(
+      () =>
+        client.createBusinessRiskCorrection({
+          tax_code: "0101234567",
+          evidence_note: "   ",
+        }),
+      RangeError
+    );
+    assert.equal(calls.length, beforeValidationCount);
+  });
+
+  it("supports flexible subscribeChanges (doc_uris-only, in_app_only, business_risk_mst) and rejects non-HTTPS webhook_url", async () => {
+    const sentBodies: Array<Record<string, unknown>> = [];
+    const mockFetch: typeof globalThis.fetch = async (_input, init) => {
+      const body = JSON.parse(String(init?.body)) as Record<string, unknown>;
+      sentBodies.push(body);
+      const isInApp = body["delivery_mode"] === "in_app_only" || body["webhook_url"] == null;
+      return new Response(
+        JSON.stringify({
+          subscription_id: "01950000-0000-7000-8000-000000000070",
+          domains: (body["domains"] as string[] | undefined) ?? [],
+          doc_uris: (body["doc_uris"] as string[] | undefined) ?? [],
+          entity_profile_id: null,
+          webhook_url_host: isInApp ? null : "hooks.example.com",
+          signing_secret_once: isInApp ? null : "whsec_generated_123456789012345678901234",
+          subscription_scope: body["subscription_scope"],
+          delivery_mode: body["delivery_mode"],
+          created_at: "2026-12-17T09:10:00Z",
+        }),
+        { status: 201, headers: { "content-type": "application/json" } }
+      );
+    };
+
+    const client = new DosLawClient({ apiKey: "dos_sk_test_key", fetch: mockFetch });
+
+    // 1. doc_uris-only + in_app_only (nullable webhook_url_host & signing_secret_once)
+    const docOnly = await client.subscribeChanges({
+      doc_uris: ["vn/nd/2020/123-nd-cp"],
+      delivery_mode: "in_app_only",
+    });
+    assert.equal(docOnly.webhook_url_host, null);
+    assert.equal(docOnly.signing_secret_once, null);
+    assert.deepEqual(sentBodies[0], {
+      doc_uris: ["vn/nd/2020/123-nd-cp"],
+      delivery_mode: "in_app_only",
+    });
+
+    // 2. business_risk_mst scope without domains or doc_uris
+    const mstOnly = await client.subscribeChanges({
+      subscription_scope: "business_risk_mst",
+      delivery_mode: "in_app_only",
+      webhook_url: null,
+    });
+    assert.equal(mstOnly.subscription_scope, "business_risk_mst");
+    assert.equal(mstOnly.webhook_url_host, null);
+
+    // 3. both scope with HTTPS webhook
+    const bothSub = await client.subscribeChanges({
+      domains: ["tax"],
+      subscription_scope: "both",
+      delivery_mode: "webhook",
+      webhook_url: "https://hooks.example.com/dos-law",
+    });
+    assert.equal(bothSub.webhook_url_host, "hooks.example.com");
+
+    // Validation rejections
+    const beforeRejectCount = sentBodies.length;
+    await assert.rejects(
+      () =>
+        client.subscribeChanges({
+          domains: ["tax"],
+          webhook_url: "http://insecure.example.com/hook",
+        }),
+      RangeError
+    );
+    await assert.rejects(
+      () =>
+        client.subscribeChanges({
+          domains: ["tax"],
+          webhook_url: "https://user:pass@example.com/hook",
+        }),
+      RangeError
+    );
+    await assert.rejects(
+      () =>
+        client.subscribeChanges({
+          domains: ["tax"],
+          delivery_mode: "webhook",
+        }),
+      RangeError
+    );
+    await assert.rejects(
+      () =>
+        client.subscribeChanges({
+          domains: ["tax"],
+          delivery_mode: "in_app_only",
+          webhook_url: "https://hooks.example.com/hook",
+        }),
+      RangeError
+    );
+    await assert.rejects(
+      () => client.subscribeChanges({ domains: [], doc_uris: [] }),
+      RangeError
+    );
+    assert.equal(sentBodies.length, beforeRejectCount);
+  });
+
+  it("parses CompareVersionsResponse Wave 2 word_diff_ops and amendment provenance fields", async () => {
+    const client = new DosLawClient({
+      apiKey: "dos_sk_test_key",
+      fetch: async () =>
+        new Response(
+          JSON.stringify({
+            node_uri: "vn/nd/2020/123-nd-cp/art-10",
+            date_a: "2024-01-01",
+            date_b: "2025-07-01",
+            version_a_id: "01950000-0000-7000-8000-000000000001",
+            version_b_id: "01950000-0000-7000-8000-000000000002",
+            changed: true,
+            diff_hunks: [{ op: "replace", text_a: "20 triệu", text_b: "5 triệu" }],
+            word_diff_ops: [
+              { type: "delete", text: "20" },
+              { type: "insert", text: "5" },
+              { type: "equal", text: " triệu" },
+            ],
+            amending_doc_number: "70/2025/ND-CP",
+            amending_doc_uri: "vn/nd/2025/70-nd-cp",
+            amendment_effective_date: "2025-06-01",
+            prior_version_date: "2022-07-01",
+          }),
+          { status: 200, headers: { "content-type": "application/json" } }
+        ),
+    });
+
+    const diff = await client.compareVersions({
+      node_uri: "vn/nd/2020/123-nd-cp/art-10",
+      date_a: "2024-01-01",
+      date_b: "2025-07-01",
+    });
+    assert.equal(diff.word_diff_ops?.length, 3);
+    assert.equal(diff.word_diff_ops?.[1]?.type, "insert");
+    assert.equal(diff.amending_doc_number, "70/2025/ND-CP");
+    assert.equal(diff.amending_doc_uri, "vn/nd/2025/70-nd-cp");
+    assert.equal(diff.amendment_effective_date, "2025-06-01");
+    assert.equal(diff.prior_version_date, "2022-07-01");
   });
 });

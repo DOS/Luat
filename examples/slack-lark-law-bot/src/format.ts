@@ -138,6 +138,16 @@ const WEBHOOK_EVENT_META: Record<
     larkTemplate: "orange",
     slackBadge: "🟠 Wiki cần cập nhật",
   },
+  "business.risk.detected": {
+    title: "🚨 Phát hiện rủi ro pháp lý doanh nghiệp / MST",
+    larkTemplate: "red",
+    slackBadge: "🔴 Rủi ro doanh nghiệp / MST",
+  },
+  "business.status.changed": {
+    title: "⚠️ Thay đổi tình trạng thuế doanh nghiệp / MST",
+    larkTemplate: "orange",
+    slackBadge: "🟠 Biến động trạng thái MST",
+  },
 };
 
 /**
@@ -1212,6 +1222,21 @@ export function formatSlackLegalWatchPayload(
         }`
       )
     );
+  } else if (
+    event.event_type === "business.risk.detected" ||
+    event.event_type === "business.status.changed"
+  ) {
+    const statusLine = event.tax_status_code
+      ? `\n• *Trạng thái thuế:* \`${escapeSlackMrkdwn(event.tax_status_code)}\``
+      : "";
+    const summaryLine = event.summary
+      ? `\n• *Tóm tắt:* ${escapeSlackMrkdwn(truncatePlainText(event.summary, 600))}`
+      : "";
+    blocks.push(
+      slackSection(
+        `• *Mã số thuế (MST):* \`${escapeSlackMrkdwn(event.tax_code)}\`${statusLine}${summaryLine}`
+      )
+    );
   } else {
     const isPreliminary =
       event.preliminary !== undefined ? Boolean(event.preliminary) : true;
@@ -1308,6 +1333,23 @@ export function formatLarkLegalWatchCard(
             ? "Đã kiểm chứng Gold ✅"
             : "Chưa xác nhận Gold ⚠️"
         }`,
+      },
+    });
+  } else if (
+    event.event_type === "business.risk.detected" ||
+    event.event_type === "business.status.changed"
+  ) {
+    const statusLine = event.tax_status_code
+      ? `\n• **Trạng thái thuế:** \`${escapeLarkCode(event.tax_status_code)}\``
+      : "";
+    const summaryLine = event.summary
+      ? `\n• **Tóm tắt:** ${escapeLarkMarkdown(truncatePlainText(event.summary, 600))}`
+      : "";
+    elements.push({
+      tag: "div",
+      text: {
+        tag: "lark_md",
+        content: `• **Mã số thuế (MST):** \`${escapeLarkCode(event.tax_code)}\`${statusLine}${summaryLine}`,
       },
     });
   } else {

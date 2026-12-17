@@ -327,6 +327,13 @@ export interface DiffHunk {
   text_b?: string;
 }
 
+export type WordDiffOpType = "equal" | "delete" | "insert";
+
+export interface WordDiffOp {
+  type: WordDiffOpType;
+  text: string;
+}
+
 export interface CompareVersionsResponse {
   node_uri: string;
   date_a: string;
@@ -335,6 +342,11 @@ export interface CompareVersionsResponse {
   version_b_id: string | null;
   changed: boolean;
   diff_hunks: DiffHunk[];
+  word_diff_ops?: WordDiffOp[];
+  amending_doc_number?: string | null;
+  amending_doc_uri?: string | null;
+  amendment_effective_date?: string | null;
+  prior_version_date?: string | null;
 }
 
 export interface GetRelatedLawsParams {
@@ -538,25 +550,46 @@ export interface CheckObligationsResponse {
   warnings: string[];
 }
 
+export const WATCH_SUBSCRIPTION_SCOPES = [
+  "legal",
+  "business_risk_mst",
+  "both",
+] as const;
+export type WatchSubscriptionScope = (typeof WATCH_SUBSCRIPTION_SCOPES)[number];
+
+export const WATCH_DELIVERY_MODES = ["in_app_only", "webhook"] as const;
+export type WatchDeliveryMode = (typeof WATCH_DELIVERY_MODES)[number];
+
+export const WATCH_SWEEP_CADENCES = ["daily", "weekly"] as const;
+export type WatchSweepCadence = (typeof WATCH_SWEEP_CADENCES)[number];
+
 /**
  * Parameters for Legal Watch subscription.
+ * Supports `domains`, `doc_uris`-only, `subscription_scope` (`legal | business_risk_mst | both`),
+ * and `delivery_mode` (`in_app_only | webhook`) with optional/nullable `webhook_url`.
  * Note: tenant_org_id is bound exclusively server-side from the verified
  * gateway claim and is intentionally absent from this type.
  */
 export interface SubscribeChangesParams {
-  domains: string[];
+  domains?: string[];
   doc_uris?: string[];
   entity_profile_id?: string;
-  webhook_url: string;
+  webhook_url?: string | null;
+  subscription_scope?: WatchSubscriptionScope;
+  delivery_mode?: WatchDeliveryMode;
 }
+
+export type SubscribeChangesRequest = SubscribeChangesParams;
 
 export interface SubscribeChangesResponse {
   subscription_id: string;
   domains: string[];
   doc_uris: string[];
   entity_profile_id: string | null;
-  webhook_url_host: string;
-  signing_secret_once: string;
+  webhook_url_host: string | null;
+  signing_secret_once: string | null;
+  subscription_scope?: WatchSubscriptionScope;
+  delivery_mode?: WatchDeliveryMode;
   created_at: string;
 }
 
@@ -565,7 +598,9 @@ export interface WatchSubscriptionSummary {
   domains: string[];
   doc_uris: string[];
   entity_profile_id: string | null;
-  webhook_url_host: string;
+  webhook_url_host: string | null;
+  subscription_scope?: WatchSubscriptionScope;
+  delivery_mode?: WatchDeliveryMode;
   active?: boolean;
   created_at: string;
 }
@@ -633,23 +668,421 @@ export interface DeleteAnnotationResponse {
   deleted: boolean;
 }
 
+// Business Risk, Entitlements, Invoice Check, MST Watchlist & Right-of-Correction
+// (synced 1:1 with packages/luat-contracts/src/business-risk.ts)
+
+export const BUSINESS_ENTITY_KINDS = [
+  "enterprise",
+  "branch",
+  "household",
+  "not_found",
+] as const;
+export type BusinessEntityKind = (typeof BUSINESS_ENTITY_KINDS)[number];
+
+export const TAX_STATUS_CODES = [
+  "00",
+  "01",
+  "03",
+  "04",
+  "05",
+  "06",
+  "unknown",
+] as const;
+export type TaxStatusCode = (typeof TAX_STATUS_CODES)[number];
+
+export const ABNORMAL_TAX_STATUS_CODES: ReadonlySet<TaxStatusCode> = new Set([
+  "01",
+  "03",
+  "04",
+  "05",
+  "06",
+]);
+
+export const TAXPAYER_LOOKUP_PROVIDERS = [
+  "casso_idkit",
+  "vietqr_fallback",
+  "cache_only",
+] as const;
+export type TaxpayerLookupProvider = (typeof TAXPAYER_LOOKUP_PROVIDERS)[number];
+
+export const BUSINESS_RISK_NOTICE_TYPES = [
+  "tax_high_risk_invoice",
+  "tax_abandoned_address",
+  "tax_status_03_ceased",
+  "tax_invoice_suspension",
+  "tax_invoice_suspension_lifted",
+  "tax_debt_public",
+  "tax_exit_ban",
+  "bhxh_delinquent",
+  "procurement_ban",
+  "food_safety_violation",
+  "securities_sanction",
+  "ecommerce_violation",
+] as const;
+export type BusinessRiskNoticeType = (typeof BUSINESS_RISK_NOTICE_TYPES)[number];
+
+export const ADVERSE_BUSINESS_RISK_NOTICE_TYPES = [
+  "tax_high_risk_invoice",
+  "tax_abandoned_address",
+  "tax_status_03_ceased",
+  "tax_invoice_suspension",
+  "tax_debt_public",
+  "tax_exit_ban",
+  "bhxh_delinquent",
+  "procurement_ban",
+  "food_safety_violation",
+  "securities_sanction",
+  "ecommerce_violation",
+] as const;
+export type AdverseBusinessRiskNoticeType =
+  (typeof ADVERSE_BUSINESS_RISK_NOTICE_TYPES)[number];
+
+export const ADVERSE_TAX_INVOICE_NOTICE_TYPES = [
+  "tax_high_risk_invoice",
+  "tax_abandoned_address",
+  "tax_status_03_ceased",
+  "tax_invoice_suspension",
+] as const;
+export type AdverseTaxInvoiceNoticeType =
+  (typeof ADVERSE_TAX_INVOICE_NOTICE_TYPES)[number];
+
+export const BUSINESS_RISK_MATCH_CONFIDENCES = [
+  "exact_mst",
+  "exact_org_code",
+  "normalized_name_address",
+] as const;
+export type BusinessRiskMatchConfidence =
+  (typeof BUSINESS_RISK_MATCH_CONFIDENCES)[number];
+export type ExactEntityMatchConfidence = "exact_mst" | "exact_org_code";
+
+export const LAW_COMMERCIAL_TIERS = [
+  "free",
+  "usage_based_cloud",
+  "enterprise",
+  "private_deployment",
+] as const;
+export type LawCommercialTier = (typeof LAW_COMMERCIAL_TIERS)[number];
+
+export const WATCHLIST_PLANS = [
+  "free",
+  "starter",
+  "business",
+  "enterprise",
+] as const;
+export type WatchlistPlan = (typeof WATCHLIST_PLANS)[number];
+
+export const WATCHLIST_MAX_MSTS_BY_PLAN: Readonly<
+  Record<WatchlistPlan, 5 | 50 | 200 | 500>
+> = {
+  free: 5,
+  starter: 50,
+  business: 200,
+  enterprise: 500,
+} as const;
+
+export const WATCHLIST_SWEEP_CADENCE_BY_PLAN: Readonly<
+  Record<WatchlistPlan, WatchSweepCadence>
+> = {
+  free: "weekly",
+  starter: "daily",
+  business: "daily",
+  enterprise: "daily",
+} as const;
+
+export interface LawEntitlementsResponse {
+  tier: LawCommercialTier;
+  watchlist_plan: WatchlistPlan;
+  watchlist_max_msts: number;
+  can_write: boolean;
+}
+
+export interface RiskEvidenceSignal {
+  record_id: string;
+  notice_type: BusinessRiskNoticeType;
+  source_name: string;
+  notice_number: string;
+  issuing_authority: string;
+  notice_date: string;
+  effective_from: string | null;
+  effective_to: string | null;
+  status_summary_verbatim: string;
+  amount_vnd: number | null;
+  source_url: string;
+  synced_at: string;
+  match_confidence: BusinessRiskMatchConfidence;
+  is_active: boolean;
+}
+
+export interface ConfirmedRiskEvidenceSignal extends RiskEvidenceSignal {
+  notice_type: AdverseBusinessRiskNoticeType;
+  match_confidence: ExactEntityMatchConfidence;
+  is_active: true;
+}
+
+export interface UpcomingRiskEvidenceSignal extends RiskEvidenceSignal {
+  notice_type: AdverseBusinessRiskNoticeType;
+  match_confidence: ExactEntityMatchConfidence;
+  is_active: false;
+}
+
+export interface FuzzyRiskEvidenceSignal extends RiskEvidenceSignal {
+  match_confidence: "normalized_name_address";
+}
+
+export interface TriggeringTaxNoticeSignal extends RiskEvidenceSignal {
+  notice_type: AdverseTaxInvoiceNoticeType;
+  match_confidence: ExactEntityMatchConfidence;
+}
+
+export interface BusinessIndustryItem {
+  code: string;
+  name: string;
+}
+
+export interface BusinessEntityProfile {
+  entity_kind: BusinessEntityKind;
+  official_name: string | null;
+  official_address: string | null;
+  tax_department: string | null;
+  tax_status_code: TaxStatusCode;
+  tax_status_verbatim: string | null;
+  primary_industry: BusinessIndustryItem | null;
+  industries: BusinessIndustryItem[];
+  provider: TaxpayerLookupProvider;
+  degraded: boolean;
+  fetched_at: string;
+}
+
+export const BUSINESS_RISK_OVERALL_STATUSES = [
+  "no_adverse_record",
+  "tax_status_abnormal",
+  "status_unverified",
+  "adverse_bulletin_recorded",
+  "not_found",
+] as const;
+export type BusinessRiskOverallStatus =
+  (typeof BUSINESS_RISK_OVERALL_STATUSES)[number];
+
+export interface OfficialDeepLinks {
+  gdt_taxpayer_lookup: string;
+  gdt_invoice_risk_lookup: string;
+  gdt_public_disclosure: string;
+  moj_secured_transactions: string;
+  procurement_violators: string;
+  court_judgments_search: string;
+}
+
+export interface CheckBusinessRiskRequest {
+  tax_code: string;
+  include_industries?: boolean;
+  include_fuzzy_matches?: boolean;
+  force_refresh?: boolean;
+}
+
+export type CheckBusinessRiskParams = CheckBusinessRiskRequest;
+
+export interface CheckBusinessRiskResponse {
+  tax_code: string;
+  evaluated_at: string;
+  entity_profile: BusinessEntityProfile;
+  overall_status: BusinessRiskOverallStatus;
+  confirmed_signals: ConfirmedRiskEvidenceSignal[];
+  upcoming_notices?: UpcomingRiskEvidenceSignal[];
+  fuzzy_candidates: FuzzyRiskEvidenceSignal[];
+  official_deep_links: OfficialDeepLinks;
+  coverage_disclaimers: string[];
+}
+
+export const INVOICE_TYPES = [
+  "vat_einvoice",
+  "sales_einvoice",
+  "pos_cash_register",
+] as const;
+export type InvoiceType = (typeof INVOICE_TYPES)[number];
+
+export interface CheckInvoiceVendorRiskRequest {
+  tax_code: string;
+  invoice_date: string;
+  invoice_amount_vnd?: number;
+  same_day_total_vnd?: number;
+  invoice_type?: InvoiceType;
+}
+
+export type CheckInvoiceVendorRiskParams = CheckInvoiceVendorRiskRequest;
+
+export const INVOICE_TEMPORAL_VERDICTS = [
+  "no_notice_recorded_verify_directly",
+  "issued_before_notice",
+  "issued_during_adverse_notice_window",
+  "seller_status_abnormal_date_unknown",
+  "seller_status_unverified",
+  "seller_not_found",
+  "verification_required_unapproved_rule",
+] as const;
+export type InvoiceTemporalVerdict = (typeof INVOICE_TEMPORAL_VERDICTS)[number];
+
+export const CASHLESS_PROOF_REQUIREMENTS = [
+  "mandatory",
+  "conditional_on_same_day_total",
+  "recommended",
+  "unknown_amount",
+] as const;
+export type CashlessProofRequirement =
+  (typeof CASHLESS_PROOF_REQUIREMENTS)[number];
+
+export interface ApprovedApplicableInvoiceRegime {
+  regime_label: string;
+  gate4_approved: true;
+  cashless_threshold_vnd: number;
+  cashless_proof_required: CashlessProofRequirement;
+}
+
+export interface UnapprovedApplicableInvoiceRegime {
+  regime_label: string;
+  gate4_approved: false;
+  cashless_threshold_vnd: null;
+  cashless_proof_required: null;
+}
+
+export type ApplicableInvoiceRegime =
+  | ApprovedApplicableInvoiceRegime
+  | UnapprovedApplicableInvoiceRegime
+  | null;
+
+export interface StatutoryCitationItem {
+  node_uri: string;
+  doc_number: string;
+  heading: string;
+}
+
+export interface ExplanatoryDossierChecklistItem {
+  item_code: string;
+  title_vi: string;
+  required_level: "mandatory" | "conditional" | "recommended";
+  notes_vi: string;
+}
+
+export interface CheckInvoiceVendorRiskResponse {
+  tax_code: string;
+  invoice_date: string;
+  temporal_verdict: InvoiceTemporalVerdict;
+  applicable_regime: ApplicableInvoiceRegime;
+  earliest_subsequent_adverse_notice_date: string | null;
+  triggering_notices: TriggeringTaxNoticeSignal[];
+  statutory_citations: StatutoryCitationItem[];
+  explanatory_dossier_checklist: ExplanatoryDossierChecklistItem[];
+  warnings: string[];
+  business_risk_summary: CheckBusinessRiskResponse;
+}
+
+export interface MstWatchlistItem {
+  item_id: string;
+  subscription_id: string;
+  tax_code: string;
+  label: string | null;
+  last_tax_status_code: TaxStatusCode | null;
+  last_active_risk_count: number;
+  last_risk_digest: string | null;
+  last_checked_at: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface ListMstWatchlistQuery {
+  limit?: number;
+  offset?: number;
+}
+
+export interface ListMstWatchlistResponse {
+  subscription_id: string | null;
+  items: MstWatchlistItem[];
+  total: number;
+  watchlist_plan: WatchlistPlan;
+  watchlist_max_msts: number;
+  sweep_cadence: WatchSweepCadence;
+}
+
+export interface AddMstWatchlistItemInput {
+  tax_code: string;
+  label?: string | null;
+}
+
+export interface AddMstWatchlistRequest {
+  subscription_id?: string;
+  items: AddMstWatchlistItemInput[];
+}
+
+export interface AddMstWatchlistResponse {
+  subscription_id: string;
+  added: MstWatchlistItem[];
+  skipped_duplicates: string[];
+  total_watched: number;
+  watchlist_max_msts: number;
+}
+
+export interface DeleteMstWatchlistItemResponse {
+  deleted: true;
+  item_id: string;
+  tax_code: string;
+  total_watched: number;
+}
+
+export const BUSINESS_RISK_CORRECTION_STATUSES = [
+  "open",
+  "in_review",
+  "approved",
+  "rejected",
+] as const;
+export type BusinessRiskCorrectionStatus =
+  (typeof BUSINESS_RISK_CORRECTION_STATUSES)[number];
+
+export interface CreateBusinessRiskCorrectionRequest {
+  tax_code: string;
+  target_record_id?: string | null;
+  reinstatement_notice_number?: string | null;
+  evidence_note: string;
+}
+
+export interface CreateBusinessRiskCorrectionResponse {
+  request_id: string;
+  tax_code: string;
+  status: BusinessRiskCorrectionStatus;
+  created_at: string;
+}
+
 export interface McpToolCallResult<T = unknown> {
   content: Array<{ type: string; text?: string }>;
   structuredContent?: T;
   isError?: boolean;
 }
 
-export type WebhookEventType =
-  | "legal.document.published"
-  | "legal.document.amended"
-  | "legal.document.repealed"
-  | "legal.wiki.stale"
-  | "legal.obligation.impacted";
+export const LEGAL_WEBHOOK_EVENT_TYPES = [
+  "legal.document.published",
+  "legal.document.amended",
+  "legal.document.repealed",
+  "legal.wiki.stale",
+  "legal.obligation.impacted",
+] as const;
+export type LegalWebhookEventType = (typeof LEGAL_WEBHOOK_EVENT_TYPES)[number];
+
+export const BUSINESS_RISK_WEBHOOK_EVENT_TYPES = [
+  "business.risk.detected",
+  "business.status.changed",
+] as const;
+export type BusinessRiskWebhookEventType =
+  (typeof BUSINESS_RISK_WEBHOOK_EVENT_TYPES)[number];
+
+export const WEBHOOK_EVENT_TYPES = [
+  ...LEGAL_WEBHOOK_EVENT_TYPES,
+  ...BUSINESS_RISK_WEBHOOK_EVENT_TYPES,
+] as const;
+export type WebhookEventType = (typeof WEBHOOK_EVENT_TYPES)[number];
 
 export interface BaseWebhookEvent {
   delivery_id: string;
   occurred_at: string;
   doc_uri?: string;
+  node_uri?: string;
   doc_number?: string;
   domains?: string[];
 }
@@ -673,6 +1106,31 @@ export interface StandardLegalWebhookEvent extends BaseWebhookEvent {
   summary?: string;
 }
 
+export interface BusinessRiskDetectedWebhookEvent extends BaseWebhookEvent {
+  event_type: "business.risk.detected";
+  tax_code: string;
+  tax_status_code?: TaxStatusCode;
+  effective_from?: string;
+  summary?: string;
+  provenance: ConfirmedRiskEvidenceSignal;
+}
+
+export interface BusinessStatusChangedWebhookEvent extends BaseWebhookEvent {
+  event_type: "business.status.changed";
+  tax_code: string;
+  tax_status_code: TaxStatusCode;
+  previous_tax_status_code?: TaxStatusCode | null;
+  effective_from?: string;
+  summary?: string;
+  provenance?: RiskEvidenceSignal | null;
+}
+
+export type BusinessRiskWebhookEvent =
+  | BusinessRiskDetectedWebhookEvent
+  | BusinessStatusChangedWebhookEvent;
+
 export type WebhookEvent =
   | ObligationImpactedWebhookEvent
-  | StandardLegalWebhookEvent;
+  | StandardLegalWebhookEvent
+  | BusinessRiskDetectedWebhookEvent
+  | BusinessStatusChangedWebhookEvent;
