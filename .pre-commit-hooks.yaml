@@ -1,0 +1,22 @@
+- id: dos-law-audit-citations
+  name: DOS Law — Audit Vietnamese Legal Citations
+  description: >-
+    Extract Vietnamese legal citations and validate Canonical ELI/AKN URI syntax
+    offline by default; runs live effectiveness verification against
+    https://api.dos.ai/v1/law when DOS_API_KEY is set or --live is passed.
+  entry: scripts/precommit-audit-citations.mjs
+  language: script
+  files: \.(?:md|markdown|mdx|txt)$
+  types: [text]
+  minimum_pre_commit_version: "2.0.0"
+
+- id: dos-law-audit-citations-strict
+  name: DOS Law — Audit Vietnamese Legal Citations (Strict Fail-Closed)
+  description: >-
+    Fail closed on any invalid, expired, repealed, replaced, unresolved, or
+    unverified Vietnamese legal citation (requires live DOS_API_KEY verification).
+  entry: scripts/precommit-audit-citations.mjs --strict
+  language: script
+  files: \.(?:md|markdown|mdx|txt)$
+  types: [text]
+  minimum_pre_commit_version: "2.0.0"
