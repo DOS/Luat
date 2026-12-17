@@ -54,7 +54,10 @@ for await (const message of query({
   options: sdkOptions as Record<string, unknown>,
 })) {
   if ("result" in message) {
-    assertTurnHasVerifiedCitations(verifiedLedger, { consume: true });
+    assertTurnHasVerifiedCitations(verifiedLedger, {
+      consume: true,
+      answerText: String(message.result ?? ""),
+    });
     console.log(message.result);
   }
 }

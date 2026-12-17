@@ -6,6 +6,7 @@ import {
   DosLawClient,
   MCP_PROTOCOL_VERSION,
   createLawToolExecutor,
+  normalizeDocNumber,
   toAnthropicTools,
   type AnthropicTool,
   type CheckObligationsResponse,
@@ -687,13 +688,17 @@ export function createVerifyCitationPostHook(
   };
 }
 
+const DOC_NUMBER_IN_TEXT_RE = /\b\d+\/\d{4}\/[A-ZĐ][A-Z0-9Đ-]*(?:-[A-Z0-9Đ]+)*/gi;
+const CANONICAL_URI_IN_TEXT_RE = /\bvn\/[a-z]+\/\d{4}\/[a-z0-9-]+(?:\/[a-z0-9-]+)*/gi;
+
 /**
  * Ensures at least one `verify_citation` call passed the PostToolUse guard before emitting an answer.
- * Pass `{ consume: true }` in multi-turn loops so prior-turn verifications cannot satisfy later turns.
+ * When `answerText` is provided, every document number and Canonical URI cited in the answer must
+ * match a verified ledger entry. Pass `{ consume: true }` in multi-turn loops.
  */
 export function assertTurnHasVerifiedCitations(
   ledger: VerifiedCitationRecord[],
-  options: { consume?: boolean } = {}
+  options: { consume?: boolean; answerText?: string } = {}
 ): void {
   if (ledger.length === 0) {
     throw new CitationGuardError(
@@ -701,6 +706,40 @@ export function assertTurnHasVerifiedCitations(
       { code: "NO_VERIFIED_CITATIONS", verdict: null }
     );
   }
+
+  if (typeof options.answerText === "string" && options.answerText.length > 0) {
+    const verifiedDocs = new Set(ledger.map((item) => normalizeDocNumber(item.citedDocNumber)));
+    const verifiedUris = new Set(
+      ledger
+        .map((item) => item.resolvedNodeUri?.trim().toLowerCase())
+        .filter((uri): uri is string => Boolean(uri))
+    );
+
+    const docMatches = options.answerText.match(DOC_NUMBER_IN_TEXT_RE) ?? [];
+    for (const rawDoc of docMatches) {
+      if (!verifiedDocs.has(normalizeDocNumber(rawDoc))) {
+        throw new CitationGuardError(
+          `Fail-closed citation guard: answer cites unverified document "${rawDoc}".`,
+          { code: "UNVERIFIED_CITATION", verdict: null, citedDocNumber: rawDoc }
+        );
+      }
+    }
+
+    const uriMatches = options.answerText.match(CANONICAL_URI_IN_TEXT_RE) ?? [];
+    for (const rawUri of uriMatches) {
+      const normalizedUri = rawUri.trim().toLowerCase();
+      const matched = Array.from(verifiedUris).some(
+        (verified) => verified === normalizedUri || verified.startsWith(`${normalizedUri}/`)
+      );
+      if (!matched) {
+        throw new CitationGuardError(
+          `Fail-closed citation guard: answer cites unverified Canonical URI "${rawUri}".`,
+          { code: "UNVERIFIED_CITATION", verdict: null }
+        );
+      }
+    }
+  }
+
   if (options.consume) {
     ledger.length = 0;
   }
@@ -813,7 +852,7 @@ export interface ClaudeSdkQueryOptions {
  */
 export function createClaudeSdkQueryOptions(options: {
   mode?: ClaudeAgentSafetyMode;
-  apiKey?: string;
+  apiKey: string;
   endpoint?: string;
   serverName?: string;
   model?: string;
@@ -822,11 +861,17 @@ export function createClaudeSdkQueryOptions(options: {
   allowSubscribeChanges?: boolean;
   ledger?: VerifiedCitationRecord[];
   executionLedger?: CheckObligationsResponse[];
-} = {}): ClaudeSdkQueryOptions {
+}): ClaudeSdkQueryOptions {
+  const apiKey = options.apiKey?.trim();
+  if (!apiKey) {
+    throw new Error(
+      "createClaudeSdkQueryOptions requires a non-empty apiKey (DOS_API_KEY); query() does not expand ${DOS_API_KEY} placeholders."
+    );
+  }
   const mode: ClaudeAgentSafetyMode = options.mode ?? "knowledge";
   const mcp = createClaudeAgentMcpConfig({
     mode,
-    ...(options.apiKey !== undefined ? { apiKey: options.apiKey } : {}),
+    apiKey,
     ...(options.endpoint !== undefined ? { endpoint: options.endpoint } : {}),
     ...(options.serverName !== undefined ? { serverName: options.serverName } : {}),
     ...(options.allowSubscribeChanges !== undefined
@@ -1012,7 +1057,7 @@ export async function runAnthropicMessagesLoopWithHooks(options: {
           };
         }
         if (options.requireVerifiedCitation ?? true) {
-          assertTurnHasVerifiedCitations(toolbox.ledger);
+          assertTurnHasVerifiedCitations(toolbox.ledger, { answerText: answer });
         }
       } else if (options.requireApprovedObligations ?? true) {
         assertTurnHasApprovedObligations(toolbox.executionLedger);

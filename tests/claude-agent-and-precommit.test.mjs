@@ -181,6 +181,10 @@ describe("Claude Agent SDK TypeScript template (examples/typescript/integration-
       );
 
       assert.throws(
+        () => claudeMod.createClaudeSdkQueryOptions({ apiKey: "   " }),
+        /requires a non-empty apiKey/
+      );
+      assert.throws(
         () => claudeMod.createClaudeAgentMcpConfig({ serverName: "bad__name" }),
         /Invalid MCP serverName/
       );
@@ -258,7 +262,24 @@ describe("Claude Agent SDK TypeScript template (examples/typescript/integration-
       });
       assert.match(okOut.hookSpecificOutput?.additionalContext ?? "", /Citation verified/);
       assert.equal(ledger.length, 1);
-      claudeMod.assertTurnHasVerifiedCitations(ledger, { consume: true });
+      assert.throws(
+        () =>
+          claudeMod.assertTurnHasVerifiedCitations(ledger, {
+            answerText: "Theo 123/2020/NĐ-CP và 999/2024/NĐ-CP.",
+          }),
+        /unverified document/
+      );
+      assert.throws(
+        () =>
+          claudeMod.assertTurnHasVerifiedCitations(ledger, {
+            answerText: "Xem vn/nd/2020/123-nd-cp/art-11 và vn/nd/2024/999-nd-cp.",
+          }),
+        /unverified Canonical URI/
+      );
+      claudeMod.assertTurnHasVerifiedCitations(ledger, {
+        consume: true,
+        answerText: "Theo 123/2020/NĐ-CP (vn/nd/2020/123-nd-cp/art-11).",
+      });
       assert.equal(ledger.length, 0);
       assert.throws(() => claudeMod.assertTurnHasVerifiedCitations(ledger), /NO_VERIFIED_CITATIONS|cannot be released/);
 
@@ -777,11 +798,13 @@ describe(".pre-commit-hooks.yaml schema and scripts/precommit-audit-citations.mj
       false
     );
 
-    // Malformed URI scanner catches //, 3-digit years, uppercase/underscores, trailing slash while allowing valid trailing period & URLs
+    // Malformed URI scanner catches //, 3-digit years, uppercase/underscores, trailing slash while allowing valid trailing period, luat.app URLs, and .vn URLs
     const malformed = findMalformedCanonicalUris(
       [
         "Valid: vn/nd/2020/123-nd-cp/art-10.",
         "URL ignored: https://luat.app/vn/nd/2020/123-nd-cp/cl-2/art-10",
+        "Official VBPL URL ignored: https://vbpl.vn/TW/Pages/vbpq-toanvan.aspx?ItemID=1",
+        "TVPL URL ignored: https://thuvienphapluat.vn/van-ban/a/b",
         "Double slash: vn/nd/2020/123-nd-cp//art-10",
         "Short year: vn/nd/202/123-nd-cp",
         "Bad slug: vn/nd/2020/123_ND",

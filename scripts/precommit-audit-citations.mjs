@@ -378,27 +378,6 @@ export function resolveRepoFilePaths(rawFiles, repoRootDir) {
   };
 }
 
-function readTrustedSdkPackageSpec(scriptDir) {
-  try {
-    const pkgPath = resolve(scriptDir, "../sdks/typescript/package.json");
-    if (!existsSync(pkgPath)) {
-      return PINNED_FALLBACK_PACKAGE_SPEC;
-    }
-    const pkg = JSON.parse(readFileSync(pkgPath, "utf8"));
-    if (
-      pkg &&
-      pkg.name === "@dos.ai/law" &&
-      typeof pkg.version === "string" &&
-      /^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$/.test(pkg.version)
-    ) {
-      return `@dos.ai/law@${pkg.version}`;
-    }
-  } catch {
-    // Fall back to pinned package spec.
-  }
-  return PINNED_FALLBACK_PACKAGE_SPEC;
-}
-
 /**
  * Resolves the trusted CLI strictly from this hook repository checkout
  * (`sdks/typescript/dist/cli.js` relative to `scriptDir`), never from untrusted consumer
@@ -421,7 +400,7 @@ export function resolvePrecommitCliInvocation({
     };
   }
 
-  const resolvedPkg = packageSpec ?? readTrustedSdkPackageSpec(scriptDir);
+  const resolvedPkg = packageSpec ?? PINNED_FALLBACK_PACKAGE_SPEC;
   const npxArgs = ["--yes", "--package", resolvedPkg, "dos-law-check"];
 
   const pathImpl = platform === "win32" ? win32 : posix;
@@ -500,7 +479,7 @@ function validateCanonicalUriSyntax(rawCandidate) {
 
 function isUriBoundaryChar(ch) {
   if (!ch) return false;
-  if (ch === "/" || ch === "-" || ch === "_") return true;
+  if (ch === "/" || ch === "-" || ch === "_" || ch === ".") return true;
   return /[\p{L}\p{N}\p{M}]/u.test(ch);
 }
 
@@ -537,11 +516,16 @@ export function findMalformedCanonicalUris(text) {
     if (!raw || isUriBoundaryChar(text[start - 1])) {
       continue;
     }
+    const line = getLineNumber(start);
+    const prefixSlice = text.slice(lineStarts[line - 1], start);
+    const tokenBefore = prefixSlice.match(/[^\s"'`<>()[\]{},;!?]*$/)?.[0] ?? "";
+    if (tokenBefore.length > 0) {
+      continue;
+    }
     const errReason = validateCanonicalUriSyntax(raw);
     if (!errReason) {
       continue;
     }
-    const line = getLineNumber(start);
     const key = `bad-uri:${raw}`;
     const existing = found.get(key);
     if (!existing) {
