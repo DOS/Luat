@@ -1,0 +1,331 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Dos\Law;
+
+/**
+ * Canonical Vietnamese Legal URI (ELI / AKN-inspired) parser, validator, and builder
+ * matching specs/canonical-uri.md and specs/evidence-pack.schema.json.
+ */
+final class Uri
+{
+    public const SEGMENT_PART = 'part';
+    public const SEGMENT_CHAPTER = 'ch';
+    public const SEGMENT_SECTION = 'sec';
+    public const SEGMENT_ARTICLE = 'art';
+    public const SEGMENT_CLAUSE = 'cl';
+    public const SEGMENT_POINT = 'pt';
+    public const SEGMENT_APPENDIX = 'app';
+
+    private const SEGMENT_TO_NODE_TYPE = [
+        self::SEGMENT_PART => 'chapter',
+        self::SEGMENT_CHAPTER => 'chapter',
+        self::SEGMENT_SECTION => 'section',
+        self::SEGMENT_ARTICLE => 'article',
+        self::SEGMENT_CLAUSE => 'clause',
+        self::SEGMENT_POINT => 'point',
+        self::SEGMENT_APPENDIX => 'appendix',
+    ];
+
+    private const SEGMENT_DEPTH = [
+        self::SEGMENT_PART => 1,
+        self::SEGMENT_CHAPTER => 2,
+        self::SEGMENT_SECTION => 3,
+        self::SEGMENT_ARTICLE => 4,
+        self::SEGMENT_CLAUSE => 5,
+        self::SEGMENT_POINT => 6,
+        self::SEGMENT_APPENDIX => 1,
+    ];
+
+    private const YEAR_PATTERN = '/^(19\d{2}|20\d{2}|21\d{2})\z/';
+    private const DOC_NUMBER_SLUG_PATTERN = '/^[a-z0-9](?:[a-z0-9-]{0,62}[a-z0-9])?\z/';
+    private const NODE_SEGMENT_PATTERN = '/^(part|ch|sec|art|cl|pt|app)-([a-z0-9]+(?:-[a-z0-9]+)*)\z/';
+
+    /**
+     * UTF-8 precomposed Latin / Vietnamese character folding map (zero ext-intl dependency).
+     */
+    private const LATIN_FOLD_MAP = [
+        'đ' => 'd', 'Đ' => 'd',
+        'á' => 'a', 'à' => 'a', 'ả' => 'a', 'ã' => 'a', 'ạ' => 'a',
+        'ă' => 'a', 'ắ' => 'a', 'ằ' => 'a', 'ẳ' => 'a', 'ẵ' => 'a', 'ặ' => 'a',
+        'â' => 'a', 'ấ' => 'a', 'ầ' => 'a', 'ẩ' => 'a', 'ẫ' => 'a', 'ậ' => 'a',
+        'ä' => 'a', 'å' => 'a',
+        'Á' => 'a', 'À' => 'a', 'Ả' => 'a', 'Ã' => 'a', 'Ạ' => 'a',
+        'Ă' => 'a', 'Ắ' => 'a', 'Ằ' => 'a', 'Ẳ' => 'a', 'Ẵ' => 'a', 'Ặ' => 'a',
+        'Â' => 'a', 'Ấ' => 'a', 'Ầ' => 'a', 'Ẩ' => 'a', 'Ẫ' => 'a', 'Ậ' => 'a',
+        'Ä' => 'a', 'Å' => 'a',
+        'é' => 'e', 'è' => 'e', 'ẻ' => 'e', 'ẽ' => 'e', 'ẹ' => 'e',
+        'ê' => 'e', 'ế' => 'e', 'ề' => 'e', 'ể' => 'e', 'ễ' => 'e', 'ệ' => 'e',
+        'ë' => 'e',
+        'É' => 'e', 'È' => 'e', 'Ẻ' => 'e', 'Ẽ' => 'e', 'Ẹ' => 'e',
+        'Ê' => 'e', 'Ế' => 'e', 'Ề' => 'e', 'Ể' => 'e', 'Ễ' => 'e', 'Ệ' => 'e',
+        'Ë' => 'e',
+        'í' => 'i', 'ì' => 'i', 'ỉ' => 'i', 'ĩ' => 'i', 'ị' => 'i', 'î' => 'i', 'ï' => 'i',
+        'Í' => 'i', 'Ì' => 'i', 'Ỉ' => 'i', 'Ĩ' => 'i', 'Ị' => 'i', 'Î' => 'i', 'Ï' => 'i',
+        'ó' => 'o', 'ò' => 'o', 'ỏ' => 'o', 'õ' => 'o', 'ọ' => 'o',
+        'ô' => 'o', 'ố' => 'o', 'ồ' => 'o', 'ổ' => 'o', 'ỗ' => 'o', 'ộ' => 'o',
+        'ơ' => 'o', 'ớ' => 'o', 'ờ' => 'o', 'ở' => 'o', 'ỡ' => 'o', 'ợ' => 'o',
+        'ö' => 'o', 'ø' => 'o',
+        'Ó' => 'o', 'Ò' => 'o', 'Ỏ' => 'o', 'Õ' => 'o', 'Ọ' => 'o',
+        'Ô' => 'o', 'Ố' => 'o', 'Ồ' => 'o', 'Ổ' => 'o', 'Ỗ' => 'o', 'Ộ' => 'o',
+        'Ơ' => 'o', 'Ớ' => 'o', 'Ờ' => 'o', 'Ở' => 'o', 'Ỡ' => 'o', 'Ợ' => 'o',
+        'Ö' => 'o', 'Ø' => 'o',
+        'ú' => 'u', 'ù' => 'u', 'ủ' => 'u', 'ũ' => 'u', 'ụ' => 'u',
+        'ư' => 'u', 'ứ' => 'u', 'ừ' => 'u', 'ử' => 'u', 'ữ' => 'u', 'ự' => 'u',
+        'û' => 'u', 'ü' => 'u',
+        'Ú' => 'u', 'Ù' => 'u', 'Ủ' => 'u', 'Ũ' => 'u', 'Ụ' => 'u',
+        'Ư' => 'u', 'Ứ' => 'u', 'Ừ' => 'u', 'Ử' => 'u', 'Ữ' => 'u', 'Ự' => 'u',
+        'Û' => 'u', 'Ü' => 'u',
+        'ý' => 'y', 'ỳ' => 'y', 'ỷ' => 'y', 'ỹ' => 'y', 'ỵ' => 'y', 'ÿ' => 'y',
+        'Ý' => 'y', 'Ỳ' => 'y', 'Ỷ' => 'y', 'Ỹ' => 'y', 'Ỵ' => 'y', 'Ÿ' => 'y',
+        'ç' => 'c', 'Ç' => 'c',
+        'ñ' => 'n', 'Ñ' => 'n',
+    ];
+
+    /**
+     * Normalize a raw Vietnamese legal document number (e.g. "123/2020/NĐ-CP")
+     * into a canonical lowercase ASCII hyphenated slug ("123-2020-nd-cp").
+     */
+    public static function normalizeDocNumber(string $rawNumber): string
+    {
+        // Strip NFD combining marks first via PCRE Unicode properties, then fold precomposed chars.
+        $stripped = preg_replace('/\p{Mn}+/u', '', $rawNumber) ?? $rawNumber;
+        $folded = strtr($stripped, self::LATIN_FOLD_MAP);
+        $lower = strtolower($folded);
+        $slug = preg_replace('/[^a-z0-9]+/', '-', $lower) ?? $lower;
+
+        return trim($slug, '-');
+    }
+
+    /**
+     * Parse and validate a Canonical Vietnamese Legal URI (`vn/{doc_type}/{year}/{normalized_number}[/segments...]`).
+     *
+     * @return array{
+     *     raw: string,
+     *     country: string,
+     *     docType: string,
+     *     year: int,
+     *     normalizedNumber: string,
+     *     docUri: string,
+     *     segments: list<array{prefix: string, id: string}>,
+     *     nodeType: string,
+     *     isDocumentUri: bool
+     * }|null
+     */
+    public static function parseCanonicalUri(string $uri): ?array
+    {
+        $len = strlen($uri);
+        if ($len < 8 || $len > 256) {
+            return null;
+        }
+        if (
+            $uri !== trim($uri) ||
+            str_contains($uri, '..') ||
+            str_contains($uri, '//') ||
+            str_contains($uri, '\\')
+        ) {
+            return null;
+        }
+
+        $parts = explode('/', $uri);
+        if (count($parts) < 4) {
+            return null;
+        }
+
+        [$country, $docType, $rawYear, $normalizedNumber] = $parts;
+        if ($country !== 'vn') {
+            return null;
+        }
+        if (!in_array($docType, Constants::DOC_TYPES, true)) {
+            return null;
+        }
+        if (preg_match(self::YEAR_PATTERN, $rawYear) !== 1) {
+            return null;
+        }
+        if (preg_match(self::DOC_NUMBER_SLUG_PATTERN, $normalizedNumber) !== 1) {
+            return null;
+        }
+
+        $segments = [];
+        $lastDepth = 0;
+        $segCount = count($parts);
+        for ($i = 4; $i < $segCount; $i++) {
+            $rawSeg = $parts[$i];
+            if (preg_match(self::NODE_SEGMENT_PATTERN, $rawSeg, $matches) !== 1) {
+                return null;
+            }
+            $prefix = $matches[1];
+            $id = $matches[2];
+            $depth = self::SEGMENT_DEPTH[$prefix];
+            if ($depth <= $lastDepth) {
+                return null;
+            }
+            $lastDepth = $depth;
+            $segments[] = ['prefix' => $prefix, 'id' => $id];
+        }
+
+        $docUri = sprintf('vn/%s/%s/%s', $docType, $rawYear, $normalizedNumber);
+        $lastSeg = $segments !== [] ? $segments[count($segments) - 1] : null;
+        $nodeType = $lastSeg !== null ? self::SEGMENT_TO_NODE_TYPE[$lastSeg['prefix']] : 'document';
+
+        return [
+            'raw' => $uri,
+            'country' => 'vn',
+            'docType' => $docType,
+            'year' => (int) $rawYear,
+            'normalizedNumber' => $normalizedNumber,
+            'docUri' => $docUri,
+            'segments' => $segments,
+            'nodeType' => $nodeType,
+            'isDocumentUri' => $segments === [],
+        ];
+    }
+
+    /**
+     * Validate a Canonical document or structural node URI and throw on failure.
+     */
+    public static function validateCanonicalUri(string $uri): void
+    {
+        if (self::parseCanonicalUri($uri) === null) {
+            throw new \InvalidArgumentException(sprintf('Invalid Canonical Legal URI: %s', $uri));
+        }
+    }
+
+    /**
+     * Report whether $uri is a valid Canonical document or structural node URI.
+     */
+    public static function isValidCanonicalUri(string $uri): bool
+    {
+        return self::parseCanonicalUri($uri) !== null;
+    }
+
+    /**
+     * Report whether $uri is a valid Canonical document URI (no structural segments).
+     */
+    public static function isValidDocumentUri(string $uri): bool
+    {
+        $parsed = self::parseCanonicalUri($uri);
+
+        return $parsed !== null && $parsed['isDocumentUri'];
+    }
+
+    /**
+     * Report whether $uri is a valid Canonical node URI.
+     */
+    public static function isValidNodeUri(string $uri): bool
+    {
+        return self::isValidCanonicalUri($uri);
+    }
+
+    /**
+     * Extract the parent document URI (`vn/{doc_type}/{year}/{normalized_number}`) from any valid URI.
+     */
+    public static function extractDocumentUri(string $uri): string
+    {
+        $parsed = self::parseCanonicalUri($uri);
+        if ($parsed === null) {
+            throw new \InvalidArgumentException(sprintf('Invalid Canonical Legal URI: %s', $uri));
+        }
+
+        return $parsed['docUri'];
+    }
+
+    /**
+     * Construct and validate a Canonical document URI from its components.
+     */
+    public static function buildDocumentUri(string $docType, int|string $year, string $normalizedNumber): string
+    {
+        $cleanType = strtolower(trim($docType));
+        $cleanYear = trim((string) $year);
+        $cleanNumber = strtolower(trim($normalizedNumber));
+        $candidate = sprintf('vn/%s/%s/%s', $cleanType, $cleanYear, $cleanNumber);
+        $parsed = self::parseCanonicalUri($candidate);
+        if ($parsed === null || !$parsed['isDocumentUri']) {
+            throw new \InvalidArgumentException(sprintf('Invalid Canonical Document URI components: %s', $candidate));
+        }
+
+        return $parsed['docUri'];
+    }
+
+    /**
+     * Construct and validate a structural node URI under a Canonical document URI.
+     *
+     * @param list<array{prefix: string, id: string}> $segments
+     */
+    public static function buildNodeUri(string $docUri, array $segments): string
+    {
+        $parsedDoc = self::parseCanonicalUri($docUri);
+        if ($parsedDoc === null || !$parsedDoc['isDocumentUri']) {
+            throw new \InvalidArgumentException(sprintf('Invalid Canonical Document URI: %s', $docUri));
+        }
+        if ($segments === []) {
+            return $parsedDoc['docUri'];
+        }
+
+        $parts = [];
+        foreach ($segments as $seg) {
+            $prefix = strtolower(trim((string) ($seg['prefix'] ?? '')));
+            $id = strtolower(trim((string) ($seg['id'] ?? '')));
+            $parts[] = sprintf('%s-%s', $prefix, $id);
+        }
+
+        $candidate = $parsedDoc['docUri'] . '/' . implode('/', $parts);
+        $parsed = self::parseCanonicalUri($candidate);
+        if ($parsed === null) {
+            throw new \InvalidArgumentException(sprintf('Invalid Canonical Node URI: %s', $candidate));
+        }
+
+        return $parsed['raw'];
+    }
+}
+
+if (!function_exists('Dos\\Law\\isValidCanonicalUri')) {
+    function normalizeDocNumber(string $rawNumber): string
+    {
+        return Uri::normalizeDocNumber($rawNumber);
+    }
+
+    function parseCanonicalUri(string $uri): ?array
+    {
+        return Uri::parseCanonicalUri($uri);
+    }
+
+    function validateCanonicalUri(string $uri): void
+    {
+        Uri::validateCanonicalUri($uri);
+    }
+
+    function isValidCanonicalUri(string $uri): bool
+    {
+        return Uri::isValidCanonicalUri($uri);
+    }
+
+    function isValidDocumentUri(string $uri): bool
+    {
+        return Uri::isValidDocumentUri($uri);
+    }
+
+    function isValidNodeUri(string $uri): bool
+    {
+        return Uri::isValidNodeUri($uri);
+    }
+
+    function extractDocumentUri(string $uri): string
+    {
+        return Uri::extractDocumentUri($uri);
+    }
+
+    function buildDocumentUri(string $docType, int|string $year, string $normalizedNumber): string
+    {
+        return Uri::buildDocumentUri($docType, $year, $normalizedNumber);
+    }
+
+    /**
+     * @param list<array{prefix: string, id: string}> $segments
+     */
+    function buildNodeUri(string $docUri, array $segments): string
+    {
+        return Uri::buildNodeUri($docUri, $segments);
+    }
+}
