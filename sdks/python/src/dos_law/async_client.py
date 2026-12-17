@@ -7,6 +7,15 @@ import urllib.parse
 from typing import Any, Awaitable, Callable, Mapping, Sequence, cast
 
 from .agent_tools import LawToolName, get_law_tool_definitions
+from .business_risk import (
+    _build_add_mst_watchlist_payload,
+    _build_check_business_risk_payload,
+    _build_check_invoice_vendor_risk_payload,
+    _build_create_business_risk_correction_payload,
+    _build_list_mst_watchlist_query,
+    _build_subscribe_changes_payload,
+    _validate_uuid,
+)
 from .client import (
     DEFAULT_BASE_URL,
     DEFAULT_MAX_RETRIES,
@@ -28,23 +37,36 @@ from .mcp import (
     _parse_sse_jsonrpc,
 )
 from .types import (
+    AddMstWatchlistItemInput,
+    AddMstWatchlistResponse,
     AnnotationKind,
     BrowseCatalogOutput,
     BrowseCatalogSort,
     CatalogDocTypeInput,
+    CheckBusinessRiskOutput,
+    CheckInvoiceVendorRiskOutput,
+    CompareVersionsResponse,
     CoreRelationType,
+    CreateBusinessRiskCorrectionResponse,
+    DeleteMstWatchlistItemResponse,
     EffectivenessStatus,
     EntityProfile,
     EvidencePack,
     FeedbackCategory,
     FeedbackSubmissionReceipt,
     ImpactLevel,
+    InvoiceType,
     JurisdictionScope,
+    LawEntitlementsResponse,
     LegalLocale,
+    ListMstWatchlistResponse,
     PractitionerRole,
     QualityTier,
     SearchInScope,
+    SubscribeChangesResponse,
     TenantAnnotation,
+    WatchDeliveryMode,
+    WatchSubscriptionScope,
 )
 
 AsyncOrSyncTransport = Callable[
@@ -412,7 +434,7 @@ class AsyncDosLawClient(_AsyncHttpBase):
 
     async def compare_versions(
         self, *, node_uri: str, date_a: str, date_b: str
-    ) -> dict[str, Any]:
+    ) -> CompareVersionsResponse:
         return await self._request(
             "POST",
             "/compare",
@@ -519,20 +541,22 @@ class AsyncDosLawClient(_AsyncHttpBase):
     async def subscribe_changes(
         self,
         *,
-        domains: Sequence[str],
-        webhook_url: str,
+        domains: Sequence[str] | None = None,
+        webhook_url: str | None = None,
         doc_uris: Sequence[str] | None = None,
         entity_profile_id: str | None = None,
-    ) -> dict[str, Any]:
+        subscription_scope: WatchSubscriptionScope | None = None,
+        delivery_mode: WatchDeliveryMode | None = None,
+    ) -> SubscribeChangesResponse:
         # tenant_org_id is strictly server-bound and never accepted here.
-        payload: dict[str, Any] = {
-            "domains": list(domains),
-            "webhook_url": webhook_url,
-        }
-        if doc_uris is not None:
-            payload["doc_uris"] = list(doc_uris)
-        if entity_profile_id is not None:
-            payload["entity_profile_id"] = entity_profile_id
+        payload = _build_subscribe_changes_payload(
+            domains=domains,
+            webhook_url=webhook_url,
+            doc_uris=doc_uris,
+            entity_profile_id=entity_profile_id,
+            subscription_scope=subscription_scope,
+            delivery_mode=delivery_mode,
+        )
         return await self._request(
             "POST", "/watch/subscriptions", body=payload, retryable=False
         )
@@ -600,6 +624,102 @@ class AsyncDosLawClient(_AsyncHttpBase):
         encoded = urllib.parse.quote(annotation_id, safe="")
         return await self._request(
             "DELETE", f"/annotations/{encoded}", retryable=True
+        )
+
+    async def get_entitlements(self) -> LawEntitlementsResponse:
+        return await self._request("GET", "/entitlements", retryable=True)
+
+    async def check_business_risk(
+        self,
+        *,
+        tax_code: str,
+        include_industries: bool | None = None,
+        include_fuzzy_matches: bool | None = None,
+        force_refresh: bool | None = None,
+    ) -> CheckBusinessRiskOutput:
+        # Strictly JSON POST body; tax codes are never sent in query strings.
+        payload = _build_check_business_risk_payload(
+            tax_code=tax_code,
+            include_industries=include_industries,
+            include_fuzzy_matches=include_fuzzy_matches,
+            force_refresh=force_refresh,
+        )
+        return await self._request(
+            "POST", "/risk/lookup", body=payload, retryable=True
+        )
+
+    async def check_invoice_vendor_risk(
+        self,
+        *,
+        tax_code: str,
+        invoice_date: str,
+        invoice_amount_vnd: int | float | None = None,
+        same_day_total_vnd: int | float | None = None,
+        invoice_type: InvoiceType | None = None,
+    ) -> CheckInvoiceVendorRiskOutput:
+        payload = _build_check_invoice_vendor_risk_payload(
+            tax_code=tax_code,
+            invoice_date=invoice_date,
+            invoice_amount_vnd=invoice_amount_vnd,
+            same_day_total_vnd=same_day_total_vnd,
+            invoice_type=invoice_type,
+        )
+        return await self._request(
+            "POST", "/risk/invoice-check", body=payload, retryable=True
+        )
+
+    async def list_mst_watchlist(
+        self,
+        *,
+        limit: int | None = None,
+        offset: int | None = None,
+    ) -> ListMstWatchlistResponse:
+        query = _build_list_mst_watchlist_query(limit=limit, offset=offset)
+        return await self._request(
+            "GET",
+            "/risk/watchlist",
+            query=query or None,
+            retryable=True,
+        )
+
+    async def add_mst_watchlist(
+        self,
+        *,
+        items: Sequence[AddMstWatchlistItemInput | Mapping[str, Any]],
+        subscription_id: str | None = None,
+    ) -> AddMstWatchlistResponse:
+        payload = _build_add_mst_watchlist_payload(
+            items=items,
+            subscription_id=subscription_id,
+        )
+        return await self._request(
+            "POST", "/risk/watchlist", body=payload, retryable=False
+        )
+
+    async def delete_mst_watchlist_item(
+        self, item_id: str
+    ) -> DeleteMstWatchlistItemResponse:
+        validated_id = _validate_uuid(item_id, field_name="item_id")
+        return await self._request(
+            "DELETE", f"/risk/watchlist/{validated_id}", retryable=True
+        )
+
+    async def create_business_risk_correction(
+        self,
+        *,
+        tax_code: str,
+        evidence_note: str,
+        target_record_id: str | None = None,
+        reinstatement_notice_number: str | None = None,
+    ) -> CreateBusinessRiskCorrectionResponse:
+        payload = _build_create_business_risk_correction_payload(
+            tax_code=tax_code,
+            evidence_note=evidence_note,
+            target_record_id=target_record_id,
+            reinstatement_notice_number=reinstatement_notice_number,
+        )
+        return await self._request(
+            "POST", "/risk/corrections", body=payload, retryable=False
         )
 
     async def get_openapi_spec(self) -> dict[str, Any]:
@@ -924,20 +1044,56 @@ class AsyncDosLawMcpClient(_AsyncHttpBase):
     async def subscribe_changes(
         self,
         *,
-        domains: Sequence[str],
-        webhook_url: str,
+        domains: Sequence[str] | None = None,
+        webhook_url: str | None = None,
         doc_uris: Sequence[str] | None = None,
         entity_profile_id: str | None = None,
+        subscription_scope: WatchSubscriptionScope | None = None,
+        delivery_mode: WatchDeliveryMode | None = None,
     ) -> Any:
-        args: dict[str, Any] = {
-            "domains": list(domains),
-            "webhook_url": webhook_url,
-        }
-        if doc_uris is not None:
-            args["doc_uris"] = list(doc_uris)
-        if entity_profile_id is not None:
-            args["entity_profile_id"] = entity_profile_id
+        args = _build_subscribe_changes_payload(
+            domains=domains,
+            webhook_url=webhook_url,
+            doc_uris=doc_uris,
+            entity_profile_id=entity_profile_id,
+            subscription_scope=subscription_scope,
+            delivery_mode=delivery_mode,
+        )
         return await self.call_tool("subscribe_changes", args)
+
+    async def check_business_risk(
+        self,
+        *,
+        tax_code: str,
+        include_industries: bool | None = None,
+        include_fuzzy_matches: bool | None = None,
+        force_refresh: bool | None = None,
+    ) -> Any:
+        args = _build_check_business_risk_payload(
+            tax_code=tax_code,
+            include_industries=include_industries,
+            include_fuzzy_matches=include_fuzzy_matches,
+            force_refresh=force_refresh,
+        )
+        return await self.call_tool("check_business_risk", args)
+
+    async def check_invoice_vendor_risk(
+        self,
+        *,
+        tax_code: str,
+        invoice_date: str,
+        invoice_amount_vnd: int | float | None = None,
+        same_day_total_vnd: int | float | None = None,
+        invoice_type: InvoiceType | None = None,
+    ) -> Any:
+        args = _build_check_invoice_vendor_risk_payload(
+            tax_code=tax_code,
+            invoice_date=invoice_date,
+            invoice_amount_vnd=invoice_amount_vnd,
+            same_day_total_vnd=same_day_total_vnd,
+            invoice_type=invoice_type,
+        )
+        return await self.call_tool("check_invoice_vendor_risk", args)
 
 
 _ASYNC_TOOL_DISPATCH: dict[
@@ -1002,10 +1158,25 @@ _ASYNC_TOOL_DISPATCH: dict[
     ),
     # Explicit field pick guarantees tenant_org_id is never forwarded.
     "subscribe_changes": lambda c, a: c.subscribe_changes(
-        domains=a["domains"],
-        webhook_url=a["webhook_url"],
+        domains=a.get("domains"),
+        webhook_url=a.get("webhook_url"),
         doc_uris=a.get("doc_uris"),
         entity_profile_id=a.get("entity_profile_id"),
+        subscription_scope=a.get("subscription_scope"),
+        delivery_mode=a.get("delivery_mode"),
+    ),
+    "check_business_risk": lambda c, a: c.check_business_risk(
+        tax_code=a["tax_code"],
+        include_industries=a.get("include_industries"),
+        include_fuzzy_matches=a.get("include_fuzzy_matches"),
+        force_refresh=a.get("force_refresh"),
+    ),
+    "check_invoice_vendor_risk": lambda c, a: c.check_invoice_vendor_risk(
+        tax_code=a["tax_code"],
+        invoice_date=a["invoice_date"],
+        invoice_amount_vnd=a.get("invoice_amount_vnd"),
+        same_day_total_vnd=a.get("same_day_total_vnd"),
+        invoice_type=a.get("invoice_type"),
     ),
 }
 
@@ -1017,6 +1188,7 @@ async def async_execute_law_tool(
     *,
     include_paid: bool = True,
     read_only_only: bool = False,
+    include_business_risk: bool = False,
     names: Sequence[LawToolName] | None = None,
 ) -> Any:
     """Async counterpart of `execute_law_tool` with policy filters and tenant_org_id stripping."""
@@ -1025,6 +1197,7 @@ async def async_execute_law_tool(
         for item in get_law_tool_definitions(
             include_paid=include_paid,
             read_only_only=read_only_only,
+            include_business_risk=include_business_risk,
             names=names,
         )
     }

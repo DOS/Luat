@@ -2,9 +2,10 @@
 
 Thin, zero-runtime-dependency Python 3.11+ SDK (`Apache-2.0`) for **DOS Legal Core API (`https://api.dos.ai/v1/law` / [Luat.app](https://luat.app))**:
 
-- `DosLawClient` / `AsyncDosLawClient` — Typed sync and async REST API v1 clients for all Vietnamese legal intelligence endpoints (base URL `https://api.dos.ai/v1/law`).
+- `DosLawClient` / `AsyncDosLawClient` — Typed sync and async REST API v1 clients for all Vietnamese legal intelligence, Business Risk & Invoice Vendor Risk, MST Watchlist, Entitlements, and Legal Watch endpoints (base URL `https://api.dos.ai/v1/law`).
 - `DosLawMcpClient` / `AsyncDosLawMcpClient` — Streamable HTTP JSON-RPC 2.0 (`MCP 2025-03-26`) sync and async clients targeting `https://api.dos.ai/mcp/law`.
-- `verify_webhook_signature` / `assert_valid_webhook_signature` — Constant-time HMAC-SHA256 webhook verification with ±5-minute replay protection.
+- `is_valid_tax_code` / `classify_tax_code_kind` — Strict ASCII Vietnamese tax code (`MST` 10-digit enterprise, 10-3 branch, 12-digit CCCD HKD) validators and classifiers.
+- `verify_webhook_signature` / `assert_valid_webhook_signature` — Constant-time HMAC-SHA256 webhook verification with ±5-minute replay protection (supporting both legal and `business.risk.detected` / `business.status.changed` events).
 - Canonical ELI/AKN URI parsers & builders (`parse_canonical_uri`, `is_valid_canonical_uri`, `build_document_uri`, `build_node_uri`).
 
 ## Usage
@@ -38,9 +39,32 @@ result = assert_valid_webhook_signature(
 )
 ```
 
+## Business Risk, Invoice Vendor Check & MST Watchlist
+
+`DosLawClient` and `AsyncDosLawClient` expose all Business Risk & Entitlements REST v1 routes (`get_entitlements`, `check_business_risk`, `check_invoice_vendor_risk`, `list_mst_watchlist`, `add_mst_watchlist`, `delete_mst_watchlist_item`, `create_business_risk_correction`), and `DosLawMcpClient` / `AsyncDosLawMcpClient` expose `check_business_risk` and `check_invoice_vendor_risk`:
+
+```python
+from dos_law import DosLawClient, classify_tax_code_kind, is_valid_tax_code
+
+assert is_valid_tax_code("0101234567")
+assert classify_tax_code_kind("0101234567-001") == "branch"
+
+client = DosLawClient(api_key=os.environ["DOS_API_KEY"])
+entitlements = client.get_entitlements()
+risk = client.check_business_risk(tax_code="0101234567", include_industries=True)
+invoice = client.check_invoice_vendor_risk(
+    tax_code="0101234567",
+    invoice_date="2026-03-15",
+    invoice_amount_vnd=12_000_000,
+    invoice_type="vat_einvoice",
+)
+```
+
+> Pass `include_business_risk=True` to `get_law_tool_definitions`, `to_openai_tools`, `to_anthropic_tools`, `to_gemini_tools`, `execute_law_tool`, or `async_execute_law_tool` to include `check_business_risk` and `check_invoice_vendor_risk` alongside the 11 core legal tools.
+
 ## AI Agent Tool Adapters & Automatic Retries
 
-- **Bounded automatic retries:** Read-only/idempotent REST and MCP calls automatically retry HTTP `429` (honoring `Retry-After` up to `retry_max_delay`) and `503` (exponential backoff, default `max_retries=2`). Mutating writes (`subscribe_changes`, `submit_feedback`, `create_annotation`) are never auto-retried.
+- **Bounded automatic retries:** Read-only/idempotent REST and MCP calls automatically retry HTTP `429` (honoring `Retry-After` up to `retry_max_delay`) and `503` (exponential backoff, default `max_retries=2`). Mutating writes (`subscribe_changes`, `add_mst_watchlist`, `create_business_risk_correction`, `submit_feedback`, `create_annotation`) are never auto-retried.
 - **Zero-dependency framework adapters:** Export `to_openai_tools`, `to_anthropic_tools`, `to_gemini_tools`, and `execute_law_tool` synced 1:1 with the 11 canonical DOS Legal Core tools (`api.dos.ai/mcp/law`):
 
 ```python
