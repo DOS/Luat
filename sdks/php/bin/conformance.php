@@ -15,6 +15,7 @@ use Dos\Law\Constants;
 use Dos\Law\DosLawClient;
 use Dos\Law\DosLawMcpClient;
 use Dos\Law\LawApiException;
+use Dos\Law\TaxCode;
 use Dos\Law\Uri;
 use Dos\Law\Version;
 use Dos\Law\Webhooks;
@@ -271,6 +272,27 @@ function verifyUris(array &$errors, array $vectors): int
 
 /**
  * @param list<string> $errors
+ */
+function verifyTaxCode(array &$errors): void
+{
+    checkCondition($errors, TaxCode::isValid('0101234567') === true, 'TaxCode::isValid enterprise failed');
+    checkCondition($errors, TaxCode::classifyKind('0101234567') === 'enterprise', 'TaxCode::classifyKind enterprise failed');
+    checkCondition($errors, TaxCode::isValid('0101234567-001') === true, 'TaxCode::isValid branch failed');
+    checkCondition($errors, TaxCode::classifyKind('0101234567-001') === 'branch', 'TaxCode::classifyKind branch failed');
+    checkCondition($errors, TaxCode::isValid('012345678901') === true, 'TaxCode::isValid household failed');
+    checkCondition($errors, TaxCode::classifyKind('012345678901') === 'household', 'TaxCode::classifyKind household failed');
+
+    foreach (['', '123456789', '0101234567-01', "0101234567\n", ' 0101234567', '0101234567 ', '٠١٠١٢٣٤٥٦٧', '０１０１２３４５６７'] as $bad) {
+        checkCondition(
+            $errors,
+            TaxCode::isValid($bad) === false,
+            sprintf('TaxCode::isValid expected false for %s', json_encode($bad))
+        );
+    }
+}
+
+/**
+ * @param list<string> $errors
  * @param list<array<string, mixed>> $vectors
  * @param list<array<string, mixed>> $webhookEvents
  * @return list<array<string, mixed>>
@@ -389,7 +411,7 @@ function verifyHmac(array &$errors, array $vectors, array $webhookEvents): array
  * @param list<string> $errors
  * @return list<string>
  */
-function verifyRest(array &$errors, string $baseUrl, string $apiKey): array
+function verifyRest(array &$errors, string $baseUrl, string $apiKey, bool $enableBusinessRisk = false): array
 {
     try {
         requireLoopbackEndpoint($baseUrl, 'REST');
@@ -661,6 +683,53 @@ function verifyRest(array &$errors, string $baseUrl, string $apiKey): array
         // 19. deleteAnnotation
         $delAnn = $client->deleteAnnotation('01950000-0000-7000-8000-000000000020');
         checkCondition($errors, ($delAnn['deleted'] ?? false) === true, 'deleteAnnotation assertion failed');
+
+        if ($enableBusinessRisk) {
+            verifyTaxCode($errors);
+
+            // 20. getEntitlements
+            $ent = $client->getEntitlements();
+            checkCondition($errors, !empty($ent['tier']) && !empty($ent['watchlist_plan']), 'getEntitlements assertion failed');
+
+            // 21. checkBusinessRisk (strictly POST JSON body, never query string)
+            $risk = $client->checkBusinessRisk([
+                'tax_code' => '0101234567',
+                'include_industries' => true,
+            ]);
+            checkCondition($errors, ($risk['tax_code'] ?? '') === '0101234567' && !empty($risk['overall_status']), 'checkBusinessRisk assertion failed');
+
+            // 22. checkInvoiceVendorRisk
+            $inv = $client->checkInvoiceVendorRisk([
+                'tax_code' => '0101234567',
+                'invoice_date' => '2026-01-15',
+                'invoice_amount_vnd' => 25_000_000,
+                'invoice_type' => 'vat_einvoice',
+            ]);
+            checkCondition($errors, ($inv['tax_code'] ?? '') === '0101234567' && !empty($inv['temporal_verdict']), 'checkInvoiceVendorRisk assertion failed');
+
+            // 23. listMstWatchlist
+            $wl = $client->listMstWatchlist(['limit' => 20, 'offset' => 0]);
+            checkCondition($errors, isset($wl['items']) && is_array($wl['items']), 'listMstWatchlist assertion failed');
+
+            // 24. addMstWatchlist
+            $wlAdd = $client->addMstWatchlist([
+                'items' => [
+                    ['tax_code' => '0101234567', 'label' => 'Vendor A'],
+                ],
+            ]);
+            checkCondition($errors, !empty($wlAdd['subscription_id']) && isset($wlAdd['added']), 'addMstWatchlist assertion failed');
+
+            // 25. deleteMstWatchlistItem
+            $wlDel = $client->deleteMstWatchlistItem('01950000-0000-7000-8000-000000000040');
+            checkCondition($errors, ($wlDel['deleted'] ?? false) === true, 'deleteMstWatchlistItem assertion failed');
+
+            // 26. createBusinessRiskCorrection
+            $corr = $client->createBusinessRiskCorrection([
+                'tax_code' => '0101234567',
+                'evidence_note' => 'Reinstated per official tax authority notice.',
+            ]);
+            checkCondition($errors, !empty($corr['request_id']) && !empty($corr['status']), 'createBusinessRiskCorrection assertion failed');
+        }
     } catch (\Throwable $e) {
         $errors[] = 'REST conformance exception: ' . $e->getMessage();
         return [];
@@ -687,6 +756,17 @@ function verifyRest(array &$errors, string $baseUrl, string $apiKey): array
         ['POST', '/v1/law/annotations', true],
         ['DELETE', '/v1/law/annotations/01950000-0000-7000-8000-000000000020', false],
     ];
+    if ($enableBusinessRisk) {
+        $expectedRoutes = array_merge($expectedRoutes, [
+            ['GET', '/v1/law/entitlements', false],
+            ['POST', '/v1/law/risk/lookup', true],
+            ['POST', '/v1/law/risk/invoice-check', true],
+            ['GET', '/v1/law/risk/watchlist', false],
+            ['POST', '/v1/law/risk/watchlist', true],
+            ['DELETE', '/v1/law/risk/watchlist/01950000-0000-7000-8000-000000000040', false],
+            ['POST', '/v1/law/risk/corrections', true],
+        ]);
+    }
 
     checkCondition(
         $errors,
@@ -756,6 +836,20 @@ function verifyRest(array &$errors, string $baseUrl, string $apiKey): array
         );
     }
 
+    if ($enableBusinessRisk && count($captured) >= 26) {
+        checkCondition(
+            $errors,
+            $captured[20]['query'] === '',
+            'checkBusinessRisk must never send tax_code in query string'
+        );
+        parse_str($captured[22]['query'], $qWatchlist);
+        checkCondition(
+            $errors,
+            ($qWatchlist['limit'] ?? '') === '20' && ($qWatchlist['offset'] ?? '') === '0',
+            'listMstWatchlist query mismatch'
+        );
+    }
+
     return $routes;
 }
 
@@ -764,7 +858,7 @@ function verifyRest(array &$errors, string $baseUrl, string $apiKey): array
  * @param list<string> $expectedTools
  * @return list<string>
  */
-function verifyMcp(array &$errors, string $endpoint, string $apiKey, array $expectedTools): array
+function verifyMcp(array &$errors, string $endpoint, string $apiKey, array $expectedTools, bool $enableBusinessRisk = false): array
 {
     try {
         requireLoopbackEndpoint($endpoint, 'MCP');
@@ -809,11 +903,18 @@ function verifyMcp(array &$errors, string $endpoint, string $apiKey, array $expe
 
         $toolsRes = $mcp->listTools();
         $tools = $toolsRes['tools'] ?? [];
-        checkCondition($errors, is_array($tools) && count($tools) === 11, 'MCP tools/list expected 11 tools');
+        checkCondition(
+            $errors,
+            is_array($tools) && (count($tools) === 11 || count($tools) === 13),
+            sprintf('MCP tools/list expected 11 or 13 tools, got %d', is_array($tools) ? count($tools) : 0)
+        );
+        $gotNames = is_array($tools)
+            ? array_map(static fn (array $t): string => (string) ($t['name'] ?? ''), $tools)
+            : [];
         if ($expectedTools !== [] && is_array($tools)) {
-            $gotNames = array_map(static fn (array $t): string => (string) ($t['name'] ?? ''), $tools);
             checkCondition($errors, $gotNames === array_values($expectedTools), 'MCP tools/list names diverged');
         }
+        $hasBusinessRisk = $enableBusinessRisk || in_array('check_business_risk', $gotNames, true);
 
         $assertToolResult = static function (string $label, string $expectedTool, array $res) use (&$errors): bool {
             $sc = $res['structuredContent'] ?? null;
@@ -845,6 +946,11 @@ function verifyMcp(array &$errors, string $endpoint, string $apiKey, array $expe
             ['check_obligations', fn (): array => $mcp->checkObligations(['entity_profile' => ['entity_type' => 'sme'], 'period_ym' => '2026-07'])],
             ['subscribe_changes', fn (): array => $mcp->subscribeChanges(['domains' => ['tax'], 'webhook_url' => 'https://example.com/hook'])],
         ];
+        if ($hasBusinessRisk) {
+            verifyTaxCode($errors);
+            $toolCalls[] = ['check_business_risk', fn (): array => $mcp->checkBusinessRisk(['tax_code' => '0101234567'])];
+            $toolCalls[] = ['check_invoice_vendor_risk', fn (): array => $mcp->checkInvoiceVendorRisk(['tax_code' => '0101234567', 'invoice_date' => '2026-01-15'])];
+        }
 
         foreach ($toolCalls as [$toolName, $fn]) {
             $res = $fn();
@@ -857,7 +963,12 @@ function verifyMcp(array &$errors, string $endpoint, string $apiKey, array $expe
         return [];
     }
 
-    checkCondition($errors, count($captured) === 16, sprintf('Expected 16 MCP HTTP requests, captured %d', count($captured)));
+    $expectedRequestCount = 5 + count($toolCalls);
+    checkCondition(
+        $errors,
+        count($captured) === $expectedRequestCount,
+        sprintf('Expected %d MCP HTTP requests, captured %d', $expectedRequestCount, count($captured))
+    );
     $wantAuth = 'Bearer ' . $apiKey;
     $wantUA = 'dos-law-php/' . Version::SDK_VERSION;
 
@@ -900,11 +1011,15 @@ $out = [
     'uriChecked' => 0,
 ];
 $executed = 0;
+$enableBusinessRisk = !empty($cfg['enableBusinessRisk']);
 
 if (!empty($modes['all']) || !empty($modes['constants'])) {
     if (isset($cfg['constants']) && is_array($cfg['constants'])) {
         $executed++;
         verifyConstants($errors, $cfg['constants']);
+        if ($enableBusinessRisk) {
+            verifyTaxCode($errors);
+        }
     } elseif (empty($modes['all'])) {
         $errors[] = 'constants mode requested without constants input';
     }
@@ -932,7 +1047,7 @@ if (!empty($modes['all']) || !empty($modes['hmac'])) {
 if (!empty($modes['all']) || !empty($modes['rest'])) {
     if (!empty($cfg['restBaseUrl'])) {
         $executed++;
-        $out['restRoutes'] = verifyRest($errors, (string) $cfg['restBaseUrl'], (string) ($cfg['restApiKey'] ?? ''));
+        $out['restRoutes'] = verifyRest($errors, (string) $cfg['restBaseUrl'], (string) ($cfg['restApiKey'] ?? ''), $enableBusinessRisk);
     } elseif (empty($modes['all'])) {
         $errors[] = 'rest mode requested without restBaseUrl input';
     }
@@ -944,7 +1059,7 @@ if (!empty($modes['all']) || !empty($modes['mcp'])) {
         $expectedMcpTools = isset($cfg['expectedMcpTools']) && is_array($cfg['expectedMcpTools'])
             ? array_values($cfg['expectedMcpTools'])
             : [];
-        $out['mcpTools'] = verifyMcp($errors, (string) $cfg['mcpEndpoint'], (string) ($cfg['mcpApiKey'] ?? ''), $expectedMcpTools);
+        $out['mcpTools'] = verifyMcp($errors, (string) $cfg['mcpEndpoint'], (string) ($cfg['mcpApiKey'] ?? ''), $expectedMcpTools, $enableBusinessRisk);
     } elseif (empty($modes['all'])) {
         $errors[] = 'mcp mode requested without mcpEndpoint input';
     }

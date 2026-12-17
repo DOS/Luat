@@ -155,13 +155,144 @@ if (!class_exists(Constants::class, false)) {
         'suspends',
     ];
 
-    /** @var list<string> Canonical Legal Watch webhook event types. */
+    /** @var list<string> Canonical Legal Watch legal webhook event types. */
+    public const LEGAL_WEBHOOK_EVENT_TYPES = [
+        'legal.document.published',
+        'legal.document.amended',
+        'legal.document.repealed',
+        'legal.wiki.stale',
+        'legal.obligation.impacted',
+    ];
+
+    /** @var list<string> Canonical Business Risk webhook event types. */
+    public const BUSINESS_RISK_WEBHOOK_EVENT_TYPES = [
+        'business.risk.detected',
+        'business.status.changed',
+    ];
+
+    /** @var list<string> All canonical Legal Watch & Business Risk webhook event types. */
     public const WEBHOOK_EVENT_TYPES = [
         'legal.document.published',
         'legal.document.amended',
         'legal.document.repealed',
         'legal.wiki.stale',
         'legal.obligation.impacted',
+        'business.risk.detected',
+        'business.status.changed',
+    ];
+
+    /** @var list<string> Canonical Business Risk entity kinds. */
+    public const BUSINESS_ENTITY_KINDS = [
+        'enterprise',
+        'branch',
+        'household',
+        'not_found',
+    ];
+
+    /** @var list<string> Canonical Vietnamese taxpayer status codes. */
+    public const TAX_STATUS_CODES = [
+        '00',
+        '01',
+        '03',
+        '04',
+        '05',
+        '06',
+        'unknown',
+    ];
+
+    /** @var list<string> Canonical Business Risk public bulletin notice types. */
+    public const BUSINESS_RISK_NOTICE_TYPES = [
+        'tax_high_risk_invoice',
+        'tax_abandoned_address',
+        'tax_status_03_ceased',
+        'tax_invoice_suspension',
+        'tax_invoice_suspension_lifted',
+        'tax_debt_public',
+        'tax_exit_ban',
+        'bhxh_delinquent',
+        'procurement_ban',
+        'food_safety_violation',
+        'securities_sanction',
+        'ecommerce_violation',
+    ];
+
+    /** @var list<string> Canonical Business Risk overall lookup statuses. */
+    public const BUSINESS_RISK_OVERALL_STATUSES = [
+        'no_adverse_record',
+        'tax_status_abnormal',
+        'status_unverified',
+        'adverse_bulletin_recorded',
+        'not_found',
+    ];
+
+    /** @var list<string> Canonical Vietnamese e-invoice types. */
+    public const INVOICE_TYPES = [
+        'vat_einvoice',
+        'sales_einvoice',
+        'pos_cash_register',
+    ];
+
+    /** @var list<string> Canonical point-in-time invoice vendor risk verdicts. */
+    public const INVOICE_TEMPORAL_VERDICTS = [
+        'no_notice_recorded_verify_directly',
+        'issued_before_notice',
+        'issued_during_adverse_notice_window',
+        'seller_status_abnormal_date_unknown',
+        'seller_status_unverified',
+        'seller_not_found',
+        'verification_required_unapproved_rule',
+    ];
+
+    /** @var list<string> Canonical cashless payment proof requirement levels. */
+    public const CASHLESS_PROOF_REQUIREMENTS = [
+        'mandatory',
+        'conditional_on_same_day_total',
+        'recommended',
+        'unknown_amount',
+    ];
+
+    /** @var list<string> Canonical commercial API Gateway tiers. */
+    public const LAW_COMMERCIAL_TIERS = [
+        'free',
+        'usage_based_cloud',
+        'enterprise',
+        'private_deployment',
+    ];
+
+    /** @var list<string> Canonical MST Watchlist subscription plans. */
+    public const WATCHLIST_PLANS = [
+        'free',
+        'starter',
+        'business',
+        'enterprise',
+    ];
+
+    /** @var list<string> Canonical Legal Watch subscription scopes. */
+    public const WATCH_SUBSCRIPTION_SCOPES = [
+        'legal',
+        'business_risk_mst',
+        'both',
+    ];
+
+    /** @var list<string> Canonical Legal Watch delivery modes. */
+    public const WATCH_DELIVERY_MODES = [
+        'in_app_only',
+        'webhook',
+    ];
+
+    /** @var list<string> Canonical Business Risk correction request statuses. */
+    public const BUSINESS_RISK_CORRECTION_STATUSES = [
+        'open',
+        'in_review',
+        'approved',
+        'rejected',
+    ];
+
+    /** @var list<string> Canonical compare_versions word-level diff op types. */
+    public const WORD_DIFF_OPS = [
+        'equal',
+        'delete',
+        'insert',
     ];
 
     /**
@@ -251,6 +382,21 @@ if (!defined('Dos\\Law\\LAW_ERROR_CODES')) {
     define('Dos\\Law\\LEGAL_LOCALES', Constants::LEGAL_LOCALES);
     define('Dos\\Law\\QUALITY_TIERS', Constants::QUALITY_TIERS);
     define('Dos\\Law\\CORE_RELATION_TYPES', Constants::CORE_RELATION_TYPES);
+    define('Dos\\Law\\LEGAL_WEBHOOK_EVENT_TYPES', Constants::LEGAL_WEBHOOK_EVENT_TYPES);
+    define('Dos\\Law\\BUSINESS_RISK_WEBHOOK_EVENT_TYPES', Constants::BUSINESS_RISK_WEBHOOK_EVENT_TYPES);
     define('Dos\\Law\\WEBHOOK_EVENT_TYPES', Constants::WEBHOOK_EVENT_TYPES);
+    define('Dos\\Law\\BUSINESS_ENTITY_KINDS', Constants::BUSINESS_ENTITY_KINDS);
+    define('Dos\\Law\\TAX_STATUS_CODES', Constants::TAX_STATUS_CODES);
+    define('Dos\\Law\\BUSINESS_RISK_NOTICE_TYPES', Constants::BUSINESS_RISK_NOTICE_TYPES);
+    define('Dos\\Law\\BUSINESS_RISK_OVERALL_STATUSES', Constants::BUSINESS_RISK_OVERALL_STATUSES);
+    define('Dos\\Law\\INVOICE_TYPES', Constants::INVOICE_TYPES);
+    define('Dos\\Law\\INVOICE_TEMPORAL_VERDICTS', Constants::INVOICE_TEMPORAL_VERDICTS);
+    define('Dos\\Law\\CASHLESS_PROOF_REQUIREMENTS', Constants::CASHLESS_PROOF_REQUIREMENTS);
+    define('Dos\\Law\\LAW_COMMERCIAL_TIERS', Constants::LAW_COMMERCIAL_TIERS);
+    define('Dos\\Law\\WATCHLIST_PLANS', Constants::WATCHLIST_PLANS);
+    define('Dos\\Law\\WATCH_SUBSCRIPTION_SCOPES', Constants::WATCH_SUBSCRIPTION_SCOPES);
+    define('Dos\\Law\\WATCH_DELIVERY_MODES', Constants::WATCH_DELIVERY_MODES);
+    define('Dos\\Law\\BUSINESS_RISK_CORRECTION_STATUSES', Constants::BUSINESS_RISK_CORRECTION_STATUSES);
+    define('Dos\\Law\\WORD_DIFF_OPS', Constants::WORD_DIFF_OPS);
     define('Dos\\Law\\VIETNAM_PROVINCE_CODES', Constants::VIETNAM_PROVINCE_CODES);
 }

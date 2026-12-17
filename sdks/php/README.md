@@ -4,8 +4,9 @@
 
 Official, zero-dependency PHP 8.2+ SDK (`Apache-2.0`) for **DOS Legal Core API (`https://api.dos.ai/v1/law`, `https://api.dos.ai/mcp/law`, [Luat.app](https://luat.app))**:
 
-- `DosLawClient` — REST v1 client covering all 19 verified endpoints + `getOpenApiSpec()` (`https://api.dos.ai/v1/law`), with HTTPS enforcement on non-loopback URLs, bounded automatic retries on HTTP `429`/`503` honoring `Retry-After`, `X-Request-Id` capture, pure PHP `ext-curl` transport with automatic `stream_context_create` fallback, and injectable HTTP transport.
-- `DosLawMcpClient` — Streamable HTTP JSON-RPC 2.0 (`MCP 2025-03-26`) client targeting `https://api.dos.ai/mcp/law`, handling `initialize` + `notifications/initialized`, `Mcp-Session-Id` sticky sessions, `MCP-Protocol-Version`, JSON and `text/event-stream` (SSE) responses, `listTools()`, `callTool()`, and typed helpers for all 11 canonical MCP tools.
+- `DosLawClient` — REST v1 client covering all 26 verified endpoints (19 core legal + 7 Business Risk & Entitlements) + `getOpenApiSpec()` (`https://api.dos.ai/v1/law`), with HTTPS enforcement on non-loopback URLs, bounded automatic retries on HTTP `429`/`503` honoring `Retry-After`, `X-Request-Id` capture, pure PHP `ext-curl` transport with automatic `stream_context_create` fallback, and injectable HTTP transport.
+- `DosLawMcpClient` — Streamable HTTP JSON-RPC 2.0 (`MCP 2025-03-26`) client targeting `https://api.dos.ai/mcp/law`, handling `initialize` + `notifications/initialized`, `Mcp-Session-Id` sticky sessions, `MCP-Protocol-Version`, JSON and `text/event-stream` (SSE) responses, `listTools()`, `callTool()`, and typed helpers for all 13 canonical MCP tools (11 core legal + 2 Business Risk).
+- `TaxCode` — Strict ASCII Vietnamese MST / CCCD HKD validator and classifier (`isValid`, `classifyKind` -> `enterprise`, `branch`, `household`).
 - `Webhooks` — Constant-time (`hash_equals`) HMAC-SHA256 webhook signing and verification (`X-DOS-Legal-Timestamp`, `X-DOS-Legal-Delivery-Id` strict UUID, `X-DOS-Legal-Signature: v1=...`) with ±300s replay protection.
 - `Uri` — Canonical ELI/AKN URI parser, validator, normalizer, and builders (`parseCanonicalUri`, `isValidCanonicalUri`, `isValidDocumentUri`, `buildDocumentUri`, `buildNodeUri`).
 - `LawApiException` — Structured error mapping (`httpStatus`, `errorCode`, `requestId`, `retryAfterSeconds`, `details`) with automatic API key and Bearer token redaction.
@@ -181,9 +182,9 @@ class LawWebhookController extends Controller
 
 ## Endpoint & Tool Coverage
 
-- **19 REST v1 operations (+ `getOpenApiSpec`):** `browseCatalog`, `searchLaws`, `getArticle`, `getLawAsOf`, `checkEffectiveness`, `compareVersions`, `getRelatedLaws`, `getRecentChanges`, `getWikiTopic`, `getWikiTopicBySlug`, `verifyCitation`, `checkObligations`, `subscribeChanges`, `listWatchSubscriptions`, `deleteWatchSubscription`, `submitFeedback`, `listAnnotations`, `createAnnotation`, `deleteAnnotation`, `getOpenApiSpec`.
-- **11 MCP `2025-03-26` tools:** `searchLaws`, `getArticle`, `getLawAsOf`, `checkEffectiveness`, `compareVersions`, `getRelatedLaws`, `getRecentChanges`, `getWikiTopic`, `verifyCitation`, `checkObligations`, `subscribeChanges`.
-- **Write safety:** Mutating calls (`subscribeChanges`, `submitFeedback`, `createAnnotation`) are never auto-retried, and `tenant_org_id` is never accepted or forwarded by the SDK.
+- **26 REST v1 operations (+ `getOpenApiSpec`):** `browseCatalog`, `searchLaws`, `getArticle`, `getLawAsOf`, `checkEffectiveness`, `compareVersions` (including Wave 2 `word_diff_ops` and amendment provenance), `getRelatedLaws`, `getRecentChanges`, `getWikiTopic`, `getWikiTopicBySlug`, `verifyCitation`, `checkObligations`, `subscribeChanges` (supports `doc_uris`-only, `subscription_scope`, `delivery_mode`, optional/nullable HTTPS `webhook_url`), `listWatchSubscriptions`, `deleteWatchSubscription`, `submitFeedback`, `listAnnotations`, `createAnnotation`, `deleteAnnotation`, `getEntitlements`, `checkBusinessRisk`, `checkInvoiceVendorRisk`, `listMstWatchlist`, `addMstWatchlist`, `deleteMstWatchlistItem`, `createBusinessRiskCorrection`, `getOpenApiSpec`.
+- **13 MCP `2025-03-26` tools:** `searchLaws`, `getArticle`, `getLawAsOf`, `checkEffectiveness`, `compareVersions`, `getRelatedLaws`, `getRecentChanges`, `getWikiTopic`, `verifyCitation`, `checkObligations`, `subscribeChanges`, `checkBusinessRisk`, `checkInvoiceVendorRisk`.
+- **Write safety:** Mutating calls (`subscribeChanges`, `submitFeedback`, `createAnnotation`, `addMstWatchlist`, `createBusinessRiskCorrection`) are never auto-retried, `tenant_org_id` and non-HTTPS `webhook_url` are strictly rejected, and `checkBusinessRisk` always sends `tax_code` in the JSON POST body (never in a query string).
 
 ## Development & Tests
 

@@ -4,8 +4,9 @@
 
 SDK PHP 8.2+ chính thức không phụ thuộc thư viện ngoài (*zero-dependency*, giấy phép `Apache-2.0`) cho **DOS Legal Core API (`https://api.dos.ai/v1/law`, `https://api.dos.ai/mcp/law`, [Luat.app](https://luat.app))**:
 
-- `DosLawClient` — Client REST v1 bao phủ đầy đủ **19 thao tác v1** + `getOpenApiSpec()` (`https://api.dos.ai/v1/law`), bắt buộc `https://` cho máy chủ ngoài *loopback*, tự động thử lại có giới hạn cho `429`/`503` tuân theo `Retry-After`, ghi nhận `X-Request-Id`, dùng `ext-curl` thuần PHP kèm phương án dự phòng `stream_context_create`, và hỗ trợ chèn transport tùy biến.
-- `DosLawMcpClient` — Client Streamable HTTP JSON-RPC 2.0 (`MCP 2025-03-26`) kết nối tới `https://api.dos.ai/mcp/law`, hỗ trợ bắt tay `initialize` + `notifications/initialized`, duy trì phiên `Mcp-Session-Id`, header `MCP-Protocol-Version`, giải mã cả JSON lẫn `text/event-stream` (SSE), `listTools()`, `callTool()` và 11 hàm gọi công cụ có định kiểu.
+- `DosLawClient` — Client REST v1 bao phủ đầy đủ **26 thao tác v1** (19 pháp luật cốt lõi + 7 Rủi ro Doanh nghiệp & Quyền lợi) + `getOpenApiSpec()` (`https://api.dos.ai/v1/law`), bắt buộc `https://` cho máy chủ ngoài *loopback*, tự động thử lại có giới hạn cho `429`/`503` tuân theo `Retry-After`, ghi nhận `X-Request-Id`, dùng `ext-curl` thuần PHP kèm phương án dự phòng `stream_context_create`, và hỗ trợ chèn transport tùy biến.
+- `DosLawMcpClient` — Client Streamable HTTP JSON-RPC 2.0 (`MCP 2025-03-26`) kết nối tới `https://api.dos.ai/mcp/law`, hỗ trợ bắt tay `initialize` + `notifications/initialized`, duy trì phiên `Mcp-Session-Id`, header `MCP-Protocol-Version`, giải mã cả JSON lẫn `text/event-stream` (SSE), `listTools()`, `callTool()` và 13 hàm gọi công cụ có định kiểu (11 pháp luật cốt lõi + 2 Rủi ro Doanh nghiệp).
+- `TaxCode` — Bộ kiểm tra và phân loại MST / CCCD HKD Việt Nam chuẩn ASCII nghiêm ngặt (`isValid`, `classifyKind` -> `enterprise`, `branch`, `household`).
 - `Webhooks` — Ký và xác thực chữ ký HMAC-SHA256 theo thời gian hằng (`hash_equals`) cho các header `X-DOS-Legal-Timestamp`, `X-DOS-Legal-Delivery-Id` (UUID chuẩn), `X-DOS-Legal-Signature: v1=...` với cửa sổ chống phát lại ±300 giây.
 - `Uri` — Phân tích, kiểm tra hợp lệ, chuẩn hóa số hiệu văn bản và tạo Canonical Legal URI (`parseCanonicalUri`, `isValidCanonicalUri`, `isValidDocumentUri`, `buildDocumentUri`, `buildNodeUri`).
 - `LawApiException` — Ngoại lệ chuẩn hóa (`httpStatus`, `errorCode`, `requestId`, `retryAfterSeconds`, `details`), tự động che giấu mọi khóa `dos_sk_...` và Bearer token.
@@ -181,9 +182,9 @@ class LawWebhookController extends Controller
 
 ## Phạm vi Endpoint & Công cụ
 
-- **19 thao tác REST v1 (+ `getOpenApiSpec`):** `browseCatalog`, `searchLaws`, `getArticle`, `getLawAsOf`, `checkEffectiveness`, `compareVersions`, `getRelatedLaws`, `getRecentChanges`, `getWikiTopic`, `getWikiTopicBySlug`, `verifyCitation`, `checkObligations`, `subscribeChanges`, `listWatchSubscriptions`, `deleteWatchSubscription`, `submitFeedback`, `listAnnotations`, `createAnnotation`, `deleteAnnotation`, `getOpenApiSpec`.
-- **11 công cụ MCP `2025-03-26`:** `searchLaws`, `getArticle`, `getLawAsOf`, `checkEffectiveness`, `compareVersions`, `getRelatedLaws`, `getRecentChanges`, `getWikiTopic`, `verifyCitation`, `checkObligations`, `subscribeChanges`.
-- **An toàn ghi dữ liệu:** Các thao tác ghi (`subscribeChanges`, `submitFeedback`, `createAnnotation`) không bao giờ tự động thử lại, và SDK không bao giờ chấp nhận hay gửi tham số `tenant_org_id`.
+- **26 thao tác REST v1 (+ `getOpenApiSpec`):** `browseCatalog`, `searchLaws`, `getArticle`, `getLawAsOf`, `checkEffectiveness`, `compareVersions` (hỗ trợ `word_diff_ops` và metadata văn bản sửa đổi Wave 2), `getRelatedLaws`, `getRecentChanges`, `getWikiTopic`, `getWikiTopicBySlug`, `verifyCitation`, `checkObligations`, `subscribeChanges` (hỗ trợ chỉ `doc_uris`, `subscription_scope`, `delivery_mode`, `webhook_url` HTTPS tùy chọn/null), `listWatchSubscriptions`, `deleteWatchSubscription`, `submitFeedback`, `listAnnotations`, `createAnnotation`, `deleteAnnotation`, `getEntitlements`, `checkBusinessRisk`, `checkInvoiceVendorRisk`, `listMstWatchlist`, `addMstWatchlist`, `deleteMstWatchlistItem`, `createBusinessRiskCorrection`, `getOpenApiSpec`.
+- **13 công cụ MCP `2025-03-26`:** `searchLaws`, `getArticle`, `getLawAsOf`, `checkEffectiveness`, `compareVersions`, `getRelatedLaws`, `getRecentChanges`, `getWikiTopic`, `verifyCitation`, `checkObligations`, `subscribeChanges`, `checkBusinessRisk`, `checkInvoiceVendorRisk`.
+- **An toàn ghi dữ liệu:** Các thao tác ghi (`subscribeChanges`, `submitFeedback`, `createAnnotation`, `addMstWatchlist`, `createBusinessRiskCorrection`) không bao giờ tự động thử lại; SDK từ chối nghiêm ngặt `tenant_org_id` và `webhook_url` không dùng `https://`; `checkBusinessRisk` luôn gửi `tax_code` qua thân JSON POST (không bao giờ qua query string).
 
 ## Phát triển & Kiểm thử
 

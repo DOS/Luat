@@ -10,8 +10,8 @@ namespace Dos\Law;
  *
  * Supports initialize + notifications/initialized handshake, Mcp-Session-Id
  * sticky session tracking, MCP-Protocol-Version header, JSON & SSE parsing,
- * bounded 429/503 retries on safe calls, listTools, callTool, and all 11
- * canonical typed tool helpers.
+ * bounded 429/503 retries on safe calls, listTools, callTool, and all 13
+ * canonical typed tool helpers (11 core legal + 2 Business Risk).
  */
 final class DosLawMcpClient
 {
@@ -190,7 +190,7 @@ final class DosLawMcpClient
     }
 
     // =========================================================================
-    // 11 Typed Canonical MCP Tool Helpers
+    // 13 Typed Canonical MCP Tool Helpers (11 Core Legal + 2 Business Risk)
     // =========================================================================
 
     /**
@@ -255,6 +255,10 @@ final class DosLawMcpClient
     }
 
     /**
+     * Call `compare_versions` MCP tool (returns `diff_hunks` and optional Wave 2
+     * word-level diff fields: `word_diff_ops`, `amending_doc_number`,
+     * `amending_doc_uri`, `amendment_effective_date`, `prior_version_date`).
+     *
      * @param array<string, mixed> $params
      * @return array<string, mixed>
      */
@@ -376,30 +380,42 @@ final class DosLawMcpClient
     }
 
     /**
-     * Call `subscribe_changes` MCP tool (never sends tenant_org_id, never auto-retried).
+     * Call `subscribe_changes` MCP tool (rejects `tenant_org_id` and non-HTTPS `webhook_url`, never auto-retried).
      *
      * @param array<string, mixed> $params
      * @return array<string, mixed>
      */
     public function subscribeChanges(array $params): array
     {
-        if (!isset($params['domains']) || !is_array($params['domains']) || $params['domains'] === []) {
-            throw new \InvalidArgumentException('DosLawMcpClient::subscribeChanges requires a non-empty domains list');
-        }
-        $webhookUrl = self::requireNonEmptyString($params, 'webhook_url', 'subscribeChanges');
-
-        $args = [
-            'domains' => array_values($params['domains']),
-            'webhook_url' => $webhookUrl,
-        ];
-        if (isset($params['doc_uris']) && is_array($params['doc_uris'])) {
-            $args['doc_uris'] = array_values($params['doc_uris']);
-        }
-        if (isset($params['entity_profile_id']) && is_string($params['entity_profile_id']) && trim($params['entity_profile_id']) !== '') {
-            $args['entity_profile_id'] = trim($params['entity_profile_id']);
-        }
+        $args = DosLawClient::buildSubscribeChangesPayload($params);
 
         return $this->callTool('subscribe_changes', $args);
+    }
+
+    /**
+     * Call `check_business_risk` MCP tool to inspect taxpayer status (MST/HKD) and public risk bulletins.
+     *
+     * @param array<string, mixed> $args
+     * @return array<string, mixed>
+     */
+    public function checkBusinessRisk(array $args): array
+    {
+        $payload = DosLawClient::buildCheckBusinessRiskPayload($args);
+
+        return $this->callTool('check_business_risk', $payload);
+    }
+
+    /**
+     * Call `check_invoice_vendor_risk` MCP tool to evaluate point-in-time e-invoice vendor legal risk.
+     *
+     * @param array<string, mixed> $args
+     * @return array<string, mixed>
+     */
+    public function checkInvoiceVendorRisk(array $args): array
+    {
+        $payload = DosLawClient::buildCheckInvoiceVendorRiskPayload($args);
+
+        return $this->callTool('check_invoice_vendor_risk', $payload);
     }
 
     /**
