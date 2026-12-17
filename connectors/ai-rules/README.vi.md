@@ -40,6 +40,7 @@ mkdir -p .cursor/rules
 curl -fsSL https://raw.githubusercontent.com/DOS/Luat/main/connectors/ai-rules/cursor/dos-law.mdc \
   -o .cursor/rules/dos-law.mdc
 npx --package @dos.ai/law dos-law-check init cursor --write .cursor/mcp.json
+# Nếu .cursor/mcp.json đã tồn tại, thêm --force để gộp dos-law an toàn
 ```
 
 *(Nếu cài từ bản clone cục bộ `DOS/Luat`: `cp connectors/ai-rules/cursor/dos-law.mdc /duong-dan/repo-cua-ban/.cursor/rules/dos-law.mdc`.)*
@@ -51,6 +52,7 @@ mkdir -p .windsurf/rules
 curl -fsSL https://raw.githubusercontent.com/DOS/Luat/main/connectors/ai-rules/windsurf/dos-law.md \
   -o .windsurf/rules/dos-law.md
 npx --package @dos.ai/law dos-law-check init windsurf --write ~/.codeium/windsurf/mcp_config.json
+# Nếu mcp_config.json đã tồn tại, thêm --force để gộp dos-law an toàn
 ```
 
 *(Mặc định dùng `trigger: model_decision`; hãy đổi sang `trigger: always_on` nếu toàn bộ workspace của bạn xử lý pháp luật Việt Nam.)*
@@ -62,6 +64,7 @@ mkdir -p .github
 curl -fsSL https://raw.githubusercontent.com/DOS/Luat/main/connectors/ai-rules/copilot/copilot-instructions.md \
   -o .github/copilot-instructions.md
 npx --package @dos.ai/law dos-law-check init vscode --write .vscode/mcp.json
+# Nếu .vscode/mcp.json đã tồn tại, thêm --force để gộp dos-law an toàn
 ```
 
 *(Nếu repository đã có sẵn `.github/copilot-instructions.md`, hãy nối thêm nội dung thay vì ghi đè toàn bộ tệp cũ.)*
@@ -69,12 +72,15 @@ npx --package @dos.ai/law dos-law-check init vscode --write .vscode/mcp.json
 ### 4. Claude Code / Codex CLI (`CLAUDE.md` / `AGENTS.md`)
 
 ```bash
-# Nối thêm vào CLAUDE.md (hoặc AGENTS.md) ở thư mục gốc dự án
-curl -fsSL https://raw.githubusercontent.com/DOS/Luat/main/connectors/ai-rules/CLAUDE.md >> CLAUDE.md
+# Nối vào CLAUDE.md (hoặc AGENTS.md) một lần duy nhất (tránh lặp quy tắc khi chạy lại)
+touch CLAUDE.md
+grep -q "https://api.dos.ai/mcp/law" CLAUDE.md || \
+  curl -fsSL https://raw.githubusercontent.com/DOS/Luat/main/connectors/ai-rules/CLAUDE.md >> CLAUDE.md
 
 # Khởi tạo cấu hình Streamable HTTP MCP cho Claude Code hoặc Codex CLI
 npx --package @dos.ai/law dos-law-check init claude-code --write .mcp.json
-# Hoặc cho Codex CLI:
+# (Thêm --force để gộp dos-law vào tệp .mcp.json đã có)
+# Hoặc cho Codex CLI (lưu ý: --force ghi đè tệp TOML chứ không gộp; hãy sao lưu config.toml trước nếu đã có):
 npx --package @dos.ai/law dos-law-check init codex-cli --write ~/.codex/config.toml
 ```
 

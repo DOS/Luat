@@ -361,7 +361,7 @@ describe("Bilingual READMEs, link integrity, and boundary/secret hygiene", () =>
       /\bcheck_obligation\b/,
       /\bsubscribe_change\b/,
       /\bcheck_effectivity\b/,
-      /\bmcp__dos-law__(?!search_laws|get_article|get_law_as_of|check_effectiveness|compare_versions|get_related_laws|get_recent_changes|get_wiki_topic|verify_citation|check_obligations|subscribe_changes\b)/,
+      /\bmcp__dos-law__(?!(?:search_laws|get_article|get_law_as_of|check_effectiveness|compare_versions|get_related_laws|get_recent_changes|get_wiki_topic|verify_citation|check_obligations|subscribe_changes)\b)/,
     ];
 
     for (const relPath of ALL_DELIVERABLE_FILES) {
@@ -383,7 +383,7 @@ describe("Bilingual READMEs, link integrity, and boundary/secret hygiene", () =>
         `Potential real whsec_ webhook secret found in ${relPath}`
       );
 
-      for (const match of content.matchAll(/Authorization:\s*Bearer\s+([^\s"'`\\]+)/gi)) {
+      for (const match of content.matchAll(/Authorization["']?\s*:\s*["']?Bearer\s+([^\s"'`\\]+)/gi)) {
         const token = match[1];
         assert.ok(
           ALLOWED_BEARER_PLACEHOLDERS.has(token),

@@ -37,7 +37,7 @@ Only invoke or reference these exact 11 tools:
 | `get_related_laws` | Graph traversal (`depth` `1..3`) | Trace `amends`, `replaces`, `repeals`, `guides`, `exception_to` |
 | `get_recent_changes` | Regulatory change feed | Flag `preliminary: true` items for verification |
 | `get_wiki_topic` | Legal Wiki synthesis | Discovery-only; check `verification_status` / `staleness_reason` |
-| `verify_citation` | Anti-hallucination gate | Require `verdict === "supported"` and `citation_exists === true` |
+| `verify_citation` | Anti-hallucination gate | Require `verdict === "supported"`, `citation_exists === true`, and `effective_on_date === true` |
 | `check_obligations` | Deterministic compliance rules | Require `status: "human_approved"` + Gold `source_version_ids` |
 | `subscribe_changes` | Legal Watch webhook setup | Enforce public `https://` SSRF-safe `webhook_url`; omit `tenant_org_id` |
 

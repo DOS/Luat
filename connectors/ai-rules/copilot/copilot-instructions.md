@@ -39,4 +39,4 @@ Follow these repository rules whenever generating, reviewing, or explaining Viet
 
 - **Citation Gate:** Accept a citation as binding ONLY when `check_effectiveness` confirms validity on `as_of_date` AND `verify_citation` returns `verdict === "supported"`, `citation_exists === true`, and `effective_on_date === true` (with `evidence_pack.confidence !== "insufficient_evidence"`). Otherwise abstain, downgrade, or mark expired.
 - **Execution Gate:** Production compliance workflows must rely exclusively on `check_obligations` rules with `status === "human_approved"` and valid Gold `source_version_ids`; halt and escalate to human review if missing, stale, or blocked (`402` / `EXECUTION_GATE_BLOCKED`).
-- **SDKs & CI:** Use `@dos.ai/law` (TypeScript), `dos-law` (Python), or `sdks/go` (Go); validate URIs and citations locally with `dos-law-check uri-check` or `dos-law-audit-citations --strict`.
+- **SDKs & CI:** Use `@dos.ai/law` (TypeScript), `dos-law` (Python), or `sdks/go` (Go); validate URIs and citations locally with `dos-law-check uri-check`, `dos-law-check audit-citations <file> --fail-on-invalid`, or the `dos-law-audit-citations-strict` `pre-commit` hook.

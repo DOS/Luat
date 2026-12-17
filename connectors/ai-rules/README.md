@@ -40,6 +40,7 @@ mkdir -p .cursor/rules
 curl -fsSL https://raw.githubusercontent.com/DOS/Luat/main/connectors/ai-rules/cursor/dos-law.mdc \
   -o .cursor/rules/dos-law.mdc
 npx --package @dos.ai/law dos-law-check init cursor --write .cursor/mcp.json
+# If .cursor/mcp.json already exists, pass --force to merge dos-law non-destructively
 ```
 
 *(If installing from a local `DOS/Luat` clone: `cp connectors/ai-rules/cursor/dos-law.mdc /path/to/your-repo/.cursor/rules/dos-law.mdc`.)*
@@ -51,6 +52,7 @@ mkdir -p .windsurf/rules
 curl -fsSL https://raw.githubusercontent.com/DOS/Luat/main/connectors/ai-rules/windsurf/dos-law.md \
   -o .windsurf/rules/dos-law.md
 npx --package @dos.ai/law dos-law-check init windsurf --write ~/.codeium/windsurf/mcp_config.json
+# If mcp_config.json already exists, pass --force to merge dos-law non-destructively
 ```
 
 *(Defaults to `trigger: model_decision`; change frontmatter to `trigger: always_on` if your entire workspace handles Vietnamese law.)*
@@ -62,6 +64,7 @@ mkdir -p .github
 curl -fsSL https://raw.githubusercontent.com/DOS/Luat/main/connectors/ai-rules/copilot/copilot-instructions.md \
   -o .github/copilot-instructions.md
 npx --package @dos.ai/law dos-law-check init vscode --write .vscode/mcp.json
+# If .vscode/mcp.json already exists, pass --force to merge dos-law non-destructively
 ```
 
 *(If `.github/copilot-instructions.md` already exists in your repository, append the snippet rather than overwriting existing instructions.)*
@@ -69,12 +72,15 @@ npx --package @dos.ai/law dos-law-check init vscode --write .vscode/mcp.json
 ### 4. Claude Code / Codex CLI (`CLAUDE.md` / `AGENTS.md`)
 
 ```bash
-# Append to CLAUDE.md (or AGENTS.md) in your project root
-curl -fsSL https://raw.githubusercontent.com/DOS/Luat/main/connectors/ai-rules/CLAUDE.md >> CLAUDE.md
+# Append to CLAUDE.md (or AGENTS.md) once (idempotent guard avoids duplicating rules)
+touch CLAUDE.md
+grep -q "https://api.dos.ai/mcp/law" CLAUDE.md || \
+  curl -fsSL https://raw.githubusercontent.com/DOS/Luat/main/connectors/ai-rules/CLAUDE.md >> CLAUDE.md
 
 # Register Streamable HTTP MCP for Claude Code or Codex CLI
 npx --package @dos.ai/law dos-law-check init claude-code --write .mcp.json
-# Or for Codex CLI:
+# (Pass --force to merge dos-law into an existing .mcp.json)
+# Or for Codex CLI (note: --force overwrites TOML rather than merging; back up existing config.toml first):
 npx --package @dos.ai/law dos-law-check init codex-cli --write ~/.codex/config.toml
 ```
 

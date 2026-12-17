@@ -33,7 +33,7 @@ Independently verify every Vietnamese legal citation or legal proposition in `$A
 |---|---|
 | `verdict === "supported"` AND `citation_exists === true` AND `effective_on_date === true` AND `evidence_pack.confidence !== "insufficient_evidence"` | **VERIFIED:** Safe to cite with `doc_number`, `node_uri`, immutable `version_id` (`uuidv7`), `valid_range`, and `official_url`. |
 | `verdict === "partially_supported"` | **PARTIAL (DOWNGRADE REQUIRED):** Narrow the claim strictly to what `evidence_pack.evidence` proves; list unsupported portions explicitly. |
-| `verdict === "expired"` OR `effectiveness_status === "expired"` OR `effective_on_date === false` | **FAIL CLOSED — NOT EFFECTIVE:** Do not cite as binding on `as_of_date`; report `valid_range` and superseding `modifying_edges` / `get_related_laws` targets. |
+| `verdict === "expired"` OR `effectiveness_status` in `{"expired", "not_yet_effective"}` OR `effective_on_date === false` | **FAIL CLOSED — NOT EFFECTIVE:** Do not cite as binding on `as_of_date`; report `valid_range` and superseding `modifying_edges` / `get_related_laws` targets. |
 | `verdict === "contradicted"` | **FAIL CLOSED — CONTRADICTED:** Reject the claim and quote the contradicting primary provision from `get_article` / `evidence_pack`. |
 | `verdict === "not_found"` OR `citation_exists === false` OR `evidence_pack.confidence === "insufficient_evidence"` | **FAIL CLOSED — ABSTAIN:** Report unverified/missing citation; never substitute guessed document or article numbers. |
 | `quality_tier === "silver"` OR non-empty `warnings` | Emit a visible verification warning advising manual review of `official_url`. |
