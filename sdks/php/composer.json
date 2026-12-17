@@ -29,6 +29,7 @@
         "files": [
             "src/Version.php",
             "src/Constants.php",
+            "src/TaxCode.php",
             "src/Uri.php",
             "src/Webhooks.php"
         ]

@@ -27,6 +27,7 @@ if (!defined('DOS_LAW_AUTOLOAD_REGISTERED')) {
     // Load non-class constants and helper functions eagerly for zero-Composer usage.
     require_once __DIR__ . '/Version.php';
     require_once __DIR__ . '/Constants.php';
+    require_once __DIR__ . '/TaxCode.php';
     require_once __DIR__ . '/Uri.php';
     require_once __DIR__ . '/Webhooks.php';
 }

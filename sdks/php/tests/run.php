@@ -21,6 +21,7 @@ use Dos\Law\Constants;
 use Dos\Law\DosLawClient;
 use Dos\Law\DosLawMcpClient;
 use Dos\Law\LawApiException;
+use Dos\Law\TaxCode;
 use Dos\Law\Uri;
 use Dos\Law\Version;
 use Dos\Law\Webhooks;
@@ -111,6 +112,54 @@ runTest('Version and Constants match evidence-pack schema and OpenAPI v1', stati
     $schema = json_decode((string) file_get_contents($schemaPath), true, 512, JSON_THROW_ON_ERROR);
     assertSame($schema['$defs']['VietnamProvinceCode']['enum'], Constants::VIETNAM_PROVINCE_CODES, 'province codes parity');
     assertSame($schema['$defs']['LawErrorCode']['enum'], Constants::LAW_ERROR_CODES, 'error codes parity');
+
+    // Business Risk & Watch constants
+    assertSame(5, count(Constants::LEGAL_WEBHOOK_EVENT_TYPES), 'LEGAL_WEBHOOK_EVENT_TYPES count');
+    assertSame(2, count(Constants::BUSINESS_RISK_WEBHOOK_EVENT_TYPES), 'BUSINESS_RISK_WEBHOOK_EVENT_TYPES count');
+    assertSame(7, count(Constants::WEBHOOK_EVENT_TYPES), 'WEBHOOK_EVENT_TYPES count');
+    assertSame(['legal', 'business_risk_mst', 'both'], Constants::WATCH_SUBSCRIPTION_SCOPES, 'WATCH_SUBSCRIPTION_SCOPES');
+    assertSame(['in_app_only', 'webhook'], Constants::WATCH_DELIVERY_MODES, 'WATCH_DELIVERY_MODES');
+    assertSame(['vat_einvoice', 'sales_einvoice', 'pos_cash_register'], Constants::INVOICE_TYPES, 'INVOICE_TYPES');
+    assertSame(['equal', 'delete', 'insert'], Constants::WORD_DIFF_OPS, 'WORD_DIFF_OPS');
+    assertSame(12, count(Constants::BUSINESS_RISK_NOTICE_TYPES), 'BUSINESS_RISK_NOTICE_TYPES count');
+    assertSame(7, count(Constants::INVOICE_TEMPORAL_VERDICTS), 'INVOICE_TEMPORAL_VERDICTS count');
+});
+
+// =========================================================================
+// 1b. Strict ASCII TaxCode Tests
+// =========================================================================
+runTest('TaxCode validates and classifies strict ASCII Vietnamese MST/CCCD codes', static function (): void {
+    assertSame(true, TaxCode::isValid('0101234567'), '10-digit enterprise valid');
+    assertSame(true, \Dos\Law\isValidTaxCode('0101234567'), 'ns isValidTaxCode enterprise');
+    assertSame('enterprise', TaxCode::classifyKind('0101234567'), 'enterprise kind');
+    assertSame('enterprise', \Dos\Law\classifyTaxCodeKind('0101234567'), 'ns classifyTaxCodeKind enterprise');
+
+    assertSame(true, TaxCode::isValid('0101234567-001'), '10-3 branch valid');
+    assertSame('branch', TaxCode::classifyKind('0101234567-001'), 'branch kind');
+
+    assertSame(true, TaxCode::isValid('012345678901'), '12-digit household CCCD valid');
+    assertSame('household', TaxCode::classifyKind('012345678901'), 'household kind');
+
+    $invalidCodes = [
+        '',
+        '123456789',
+        '12345678901',
+        '1234567890123',
+        '0101234567-01',
+        '0101234567-0001',
+        '0101234567_001',
+        '010123456a',
+        "0101234567\n",
+        "\n0101234567",
+        ' 0101234567',
+        '0101234567 ',
+        '٠١٠١٢٣٤٥٦٧', // Arabic-Indic digits
+        '０１０１２３４５６７', // Fullwidth digits
+    ];
+    foreach ($invalidCodes as $bad) {
+        assertSame(false, TaxCode::isValid($bad), 'invalid tax code rejected: ' . json_encode($bad));
+        assertThrows(\InvalidArgumentException::class, static fn () => TaxCode::classifyKind($bad), 'classifyKind throws on invalid: ' . json_encode($bad));
+    }
 });
 
 // =========================================================================
@@ -335,6 +384,38 @@ runTest('DosLawClient rejects bad configs/filters, sanitizes secrets, retries 42
     assertThrows(\InvalidArgumentException::class, static fn () => $vClient->getRelatedLaws(['doc_uri' => 'vn/nd/2020/123-nd-cp', 'depth' => 0]), 'depth === 0 rejected');
     assertThrows(\InvalidArgumentException::class, static fn () => $vClient->searchLaws(['query' => 'thuế', 'search_in' => 'body']), 'invalid search_in');
     assertThrows(\InvalidArgumentException::class, static fn () => $vClient->checkObligations(['period_ym' => '2026-07']), 'missing entity profile');
+
+    // Business Risk & Watch validation before HTTP
+    assertThrows(\InvalidArgumentException::class, static fn () => $vClient->checkBusinessRisk(['tax_code' => '12345']), 'invalid tax_code in checkBusinessRisk');
+    assertThrows(\InvalidArgumentException::class, static fn () => $vClient->checkBusinessRisk(['tax_code' => "0101234567\n"]), 'newline tax_code rejected');
+    assertThrows(\InvalidArgumentException::class, static fn () => $vClient->checkBusinessRisk(['tax_code' => '٠١٠١٢٣٤٥٦٧']), 'non-ASCII tax_code rejected');
+    assertThrows(\InvalidArgumentException::class, static fn () => $vClient->checkBusinessRisk(['tax_code' => '0101234567', 'include_industries' => 'yes']), 'non-bool include_industries');
+    assertThrows(\InvalidArgumentException::class, static fn () => $vClient->checkInvoiceVendorRisk(['tax_code' => '0101234567', 'invoice_date' => '2026-02-31']), 'invalid calendar invoice_date');
+    assertThrows(\InvalidArgumentException::class, static fn () => $vClient->checkInvoiceVendorRisk(['tax_code' => '0101234567', 'invoice_date' => '2026-01-15', 'invoice_amount_vnd' => -1]), 'negative invoice_amount_vnd');
+    assertThrows(\InvalidArgumentException::class, static fn () => $vClient->checkInvoiceVendorRisk(['tax_code' => '0101234567', 'invoice_date' => '2026-01-15', 'invoice_type' => 'paper']), 'invalid invoice_type');
+    assertThrows(\InvalidArgumentException::class, static fn () => $vClient->listMstWatchlist(['limit' => 0]), 'watchlist limit=0');
+    assertThrows(\InvalidArgumentException::class, static fn () => $vClient->listMstWatchlist(['limit' => 501]), 'watchlist limit=501');
+    assertThrows(\InvalidArgumentException::class, static fn () => $vClient->listMstWatchlist(['offset' => -1]), 'watchlist offset=-1');
+    assertThrows(\InvalidArgumentException::class, static fn () => $vClient->listMstWatchlist(['offset' => 10_001]), 'watchlist offset=10001');
+    assertThrows(\InvalidArgumentException::class, static fn () => $vClient->addMstWatchlist(['items' => []]), 'empty watchlist items');
+    assertThrows(\InvalidArgumentException::class, static fn () => $vClient->addMstWatchlist(['items' => [['tax_code' => 'bad']]]), 'invalid watchlist tax_code');
+    assertThrows(\InvalidArgumentException::class, static fn () => $vClient->addMstWatchlist(['subscription_id' => 'not-a-uuid', 'items' => [['tax_code' => '0101234567']]]), 'invalid subscription_id UUID');
+    assertThrows(\InvalidArgumentException::class, static fn () => $vClient->deleteMstWatchlistItem('not-a-uuid'), 'deleteMstWatchlistItem rejects non-UUID');
+    assertThrows(\InvalidArgumentException::class, static fn () => $vClient->createBusinessRiskCorrection(['tax_code' => '0101234567', 'evidence_note' => '   ']), 'blank evidence_note rejected');
+    assertThrows(\InvalidArgumentException::class, static fn () => $vClient->createBusinessRiskCorrection(['tax_code' => '0101234567', 'target_record_id' => 'bad-uuid', 'evidence_note' => 'ok']), 'bad target_record_id UUID');
+
+    // Flexible subscribeChanges validation (rejects tenant_org_id & non-HTTPS webhook_url)
+    assertThrows(\InvalidArgumentException::class, static fn () => $vClient->subscribeChanges(['domains' => ['tax'], 'webhook_url' => 'https://example.com/hook', 'tenant_org_id' => 'evil_tenant']), 'tenant_org_id rejected');
+    assertThrows(\InvalidArgumentException::class, static fn () => $vClient->subscribeChanges(['domains' => ['tax'], 'webhook_url' => 'http://example.com/hook']), 'http webhook_url rejected');
+    assertThrows(\InvalidArgumentException::class, static fn () => $vClient->subscribeChanges(['domains' => ['tax'], 'webhook_url' => 'http://127.0.0.1:8080/hook']), 'loopback http webhook_url rejected');
+    assertThrows(\InvalidArgumentException::class, static fn () => $vClient->subscribeChanges(['domains' => ['tax'], 'webhook_url' => 'https://user:pass@example.com/hook']), 'embedded creds webhook_url rejected');
+    assertThrows(\InvalidArgumentException::class, static fn () => $vClient->subscribeChanges(['domains' => ['tax'], 'delivery_mode' => 'webhook']), 'webhook delivery_mode requires webhook_url');
+    assertThrows(\InvalidArgumentException::class, static fn () => $vClient->subscribeChanges(['domains' => ['tax'], 'delivery_mode' => 'webhook', 'webhook_url' => null]), 'webhook delivery_mode rejects null webhook_url');
+    assertThrows(\InvalidArgumentException::class, static fn () => $vClient->subscribeChanges(['domains' => ['tax'], 'delivery_mode' => 'in_app_only', 'webhook_url' => 'https://example.com/hook']), 'in_app_only rejects webhook_url');
+    assertThrows(\InvalidArgumentException::class, static fn () => $vClient->subscribeChanges(['subscription_scope' => 'invalid_scope', 'domains' => ['tax']]), 'invalid subscription_scope');
+    assertThrows(\InvalidArgumentException::class, static fn () => $vClient->subscribeChanges(['delivery_mode' => 'sms', 'domains' => ['tax']]), 'invalid delivery_mode');
+    assertThrows(\InvalidArgumentException::class, static fn () => $vClient->subscribeChanges(['subscription_scope' => 'legal']), 'legal scope requires domains or doc_uris');
+
     assertSame(0, $calls, 'zero HTTP calls on invalid inputs');
 
     // Non-0-indexed header array values normalize cleanly
@@ -433,7 +514,7 @@ runTest('DosLawClient rejects bad configs/filters, sanitizes secrets, retries 42
     assertSame(3600, $capErr->retryAfterSeconds, 'retryAfterSeconds');
     assertSame('req-cap-429', $capErr->requestId, 'header X-Request-Id captured');
 
-    // Non-retryable mutating endpoints + tenant_org_id stripping on subscribeChanges
+    // Non-retryable mutating endpoints (subscribeChanges, submitFeedback, createAnnotation, addMstWatchlist, createBusinessRiskCorrection)
     $writeCalls = 0;
     $capturedBodies = [];
     $writeClient = new DosLawClient(
@@ -450,11 +531,12 @@ runTest('DosLawClient rejects bad configs/filters, sanitizes secrets, retries 42
     assertThrows(LawApiException::class, static fn () => $writeClient->subscribeChanges([
         'domains' => ['tax'],
         'webhook_url' => 'https://example.com/hook',
-        'tenant_org_id' => 'evil_tenant',
     ]), 'subscribeChanges fails without retry');
     assertThrows(LawApiException::class, static fn () => $writeClient->submitFeedback(['category' => 'text_error', 'summary' => 'Clause 2 wording check']), 'submitFeedback fails without retry');
     assertThrows(LawApiException::class, static fn () => $writeClient->createAnnotation(['kind' => 'bookmark', 'node_uri' => 'vn/nd/2020/123-nd-cp/art-10', 'title' => 'BM']), 'createAnnotation fails without retry');
-    assertSame(3, $writeCalls, 'mutating endpoints never retried');
+    assertThrows(LawApiException::class, static fn () => $writeClient->addMstWatchlist(['items' => [['tax_code' => '0101234567']]]), 'addMstWatchlist fails without retry');
+    assertThrows(LawApiException::class, static fn () => $writeClient->createBusinessRiskCorrection(['tax_code' => '0101234567', 'evidence_note' => 'Correction note']), 'createBusinessRiskCorrection fails without retry');
+    assertSame(5, $writeCalls, 'mutating endpoints never retried');
     assertTrue(!str_contains((string) $capturedBodies[0], 'tenant_org_id'), 'tenant_org_id never transmitted');
 });
 
@@ -583,7 +665,24 @@ switch ($route) {
         echo json_encode(['uri' => $body['doc_uri_or_node_uri'], 'as_of_date' => $body['as_of_date'], 'effectiveness_status' => 'effective', 'valid_range' => ['2022-07-01', null], 'modifying_edges' => [], 'warnings' => []]);
         break;
     case 'POST /v1/law/compare':
-        echo json_encode(['node_uri' => $body['node_uri'], 'date_a' => $body['date_a'], 'date_b' => $body['date_b'], 'version_a_id' => null, 'version_b_id' => null, 'changed' => true, 'diff_hunks' => []]);
+        echo json_encode([
+            'node_uri' => $body['node_uri'],
+            'date_a' => $body['date_a'],
+            'date_b' => $body['date_b'],
+            'version_a_id' => null,
+            'version_b_id' => null,
+            'changed' => true,
+            'diff_hunks' => [],
+            'word_diff_ops' => [
+                ['type' => 'equal', 'text' => 'Mức phạt '],
+                ['type' => 'delete', 'text' => '20 triệu'],
+                ['type' => 'insert', 'text' => '5 triệu'],
+            ],
+            'amending_doc_number' => '70/2025/NĐ-CP',
+            'amending_doc_uri' => 'vn/nd/2025/70-2025-nd-cp',
+            'amendment_effective_date' => '2025-07-01',
+            'prior_version_date' => '2025-01-01',
+        ]);
         break;
     case 'POST /v1/law/related':
         echo json_encode(['root_doc_uri' => $body['doc_uri'], 'depth' => $body['depth'] ?? 1, 'edges' => []]);
@@ -603,7 +702,18 @@ switch ($route) {
         break;
     case 'POST /v1/law/watch/subscriptions':
         http_response_code(201);
-        echo json_encode(['subscription_id' => '01950000-0000-7000-8000-000000000010', 'domains' => $body['domains'], 'doc_uris' => $body['doc_uris'] ?? [], 'entity_profile_id' => null, 'webhook_url_host' => 'example.com', 'signing_secret_once' => 'whsec_test_123456789012345678901234', 'created_at' => '2026-12-10T02:00:00Z']);
+        $hasWebhook = isset($body['webhook_url']) && is_string($body['webhook_url']);
+        echo json_encode([
+            'subscription_id' => '01950000-0000-7000-8000-000000000010',
+            'domains' => $body['domains'] ?? [],
+            'doc_uris' => $body['doc_uris'] ?? [],
+            'entity_profile_id' => $body['entity_profile_id'] ?? null,
+            'webhook_url_host' => $hasWebhook ? (parse_url($body['webhook_url'], PHP_URL_HOST) ?: 'example.com') : null,
+            'signing_secret_once' => $hasWebhook ? 'whsec_test_123456789012345678901234' : null,
+            'subscription_scope' => $body['subscription_scope'] ?? 'legal',
+            'delivery_mode' => $body['delivery_mode'] ?? ($hasWebhook ? 'webhook' : 'in_app_only'),
+            'created_at' => '2026-12-10T02:00:00Z',
+        ]);
         break;
     case 'GET /v1/law/watch/subscriptions':
         echo json_encode(['subscriptions' => []]);
@@ -624,6 +734,29 @@ switch ($route) {
         break;
     case 'DELETE /v1/law/annotations/01950000-0000-7000-8000-000000000020':
         echo json_encode(['deleted' => true]);
+        break;
+    case 'GET /v1/law/entitlements':
+        echo json_encode(['tier' => 'usage_based_cloud', 'watchlist_plan' => 'starter', 'watchlist_max_msts' => 50, 'can_write' => true]);
+        break;
+    case 'POST /v1/law/risk/lookup':
+        echo json_encode(['tax_code' => $body['tax_code'] ?? '', 'query_empty' => ($_SERVER['QUERY_STRING'] ?? '') === '', 'overall_status' => 'no_adverse_record', 'confirmed_signals' => [], 'fuzzy_candidates' => []]);
+        break;
+    case 'POST /v1/law/risk/invoice-check':
+        echo json_encode(['tax_code' => $body['tax_code'] ?? '', 'invoice_date' => $body['invoice_date'] ?? '', 'temporal_verdict' => 'no_notice_recorded_verify_directly', 'triggering_notices' => []]);
+        break;
+    case 'GET /v1/law/risk/watchlist':
+        echo json_encode(['subscription_id' => '01950000-0000-7000-8000-000000000010', 'items' => [], 'total' => 0, 'watchlist_plan' => 'starter', 'watchlist_max_msts' => 50, 'sweep_cadence' => 'daily', 'query' => $_GET]);
+        break;
+    case 'POST /v1/law/risk/watchlist':
+        http_response_code(201);
+        echo json_encode(['subscription_id' => '01950000-0000-7000-8000-000000000010', 'added' => [['item_id' => '01950000-0000-7000-8000-000000000040', 'tax_code' => $body['items'][0]['tax_code'] ?? '']], 'skipped_duplicates' => [], 'total_watched' => 1, 'watchlist_max_msts' => 50]);
+        break;
+    case 'DELETE /v1/law/risk/watchlist/01950000-0000-7000-8000-000000000040':
+        echo json_encode(['deleted' => true, 'item_id' => '01950000-0000-7000-8000-000000000040', 'tax_code' => '0101234567', 'total_watched' => 0]);
+        break;
+    case 'POST /v1/law/risk/corrections':
+        http_response_code(201);
+        echo json_encode(['request_id' => '01950000-0000-7000-8000-000000000050', 'tax_code' => $body['tax_code'] ?? '', 'status' => 'open', 'created_at' => '2026-12-10T02:00:00Z']);
         break;
     case 'GET /v1/law/openapi.json':
         echo json_encode(['openapi' => '3.1.0']);
@@ -683,6 +816,11 @@ PHP;
 
             $cmp = $client->compareVersions(['node_uri' => 'vn/nd/2020/123-nd-cp/art-10/cl-2', 'date_a' => '2025-01-01', 'date_b' => '2026-07-01']);
             assertSame(true, $cmp['changed'], "{$modeName} compareVersions");
+            assertSame(3, count($cmp['word_diff_ops'] ?? []), "{$modeName} compareVersions word_diff_ops");
+            assertSame('70/2025/NĐ-CP', $cmp['amending_doc_number'] ?? '', "{$modeName} compareVersions amending_doc_number");
+            assertSame('vn/nd/2025/70-2025-nd-cp', $cmp['amending_doc_uri'] ?? '', "{$modeName} compareVersions amending_doc_uri");
+            assertSame('2025-07-01', $cmp['amendment_effective_date'] ?? '', "{$modeName} compareVersions amendment_effective_date");
+            assertSame('2025-01-01', $cmp['prior_version_date'] ?? '', "{$modeName} compareVersions prior_version_date");
 
             $rel = $client->getRelatedLaws(['doc_uri' => 'vn/nd/2020/123-nd-cp', 'depth' => 2]);
             assertSame(2, $rel['depth'], "{$modeName} getRelatedLaws");
@@ -705,6 +843,13 @@ PHP;
             $sub = $client->subscribeChanges(['domains' => ['tax'], 'webhook_url' => 'https://example.com/hook']);
             assertSame('example.com', $sub['webhook_url_host'], "{$modeName} subscribeChanges");
 
+            $subDocOnly = $client->subscribeChanges(['doc_uris' => ['vn/nd/2020/123-nd-cp'], 'delivery_mode' => 'in_app_only', 'webhook_url' => null]);
+            assertSame('in_app_only', $subDocOnly['delivery_mode'], "{$modeName} subscribeChanges doc_uris-only in_app_only");
+            assertSame(null, $subDocOnly['webhook_url_host'], "{$modeName} subscribeChanges in_app_only null host");
+
+            $subMstOnly = $client->subscribeChanges(['subscription_scope' => 'business_risk_mst', 'delivery_mode' => 'in_app_only']);
+            assertSame('business_risk_mst', $subMstOnly['subscription_scope'], "{$modeName} subscribeChanges business_risk_mst");
+
             $subs = $client->listWatchSubscriptions();
             assertSame([], $subs['subscriptions'], "{$modeName} listWatchSubscriptions");
 
@@ -722,6 +867,30 @@ PHP;
 
             $delAnn = $client->deleteAnnotation('01950000-0000-7000-8000-000000000020');
             assertSame(true, $delAnn['deleted'], "{$modeName} deleteAnnotation");
+
+            // 7 Business Risk & Entitlements REST routes
+            $ent = $client->getEntitlements();
+            assertSame('starter', $ent['watchlist_plan'], "{$modeName} getEntitlements");
+
+            $risk = $client->checkBusinessRisk(['tax_code' => '0101234567', 'include_industries' => true]);
+            assertSame('0101234567', $risk['tax_code'], "{$modeName} checkBusinessRisk tax_code");
+            assertSame(true, $risk['query_empty'], "{$modeName} checkBusinessRisk never sends query string");
+
+            $inv = $client->checkInvoiceVendorRisk(['tax_code' => '0101234567-001', 'invoice_date' => '2026-01-15', 'invoice_amount_vnd' => 25_000_000, 'invoice_type' => 'vat_einvoice']);
+            assertSame('0101234567-001', $inv['tax_code'], "{$modeName} checkInvoiceVendorRisk");
+
+            $wl = $client->listMstWatchlist(['limit' => 25, 'offset' => 5]);
+            assertSame('25', $wl['query']['limit'] ?? '', "{$modeName} listMstWatchlist limit");
+            assertSame('5', $wl['query']['offset'] ?? '', "{$modeName} listMstWatchlist offset");
+
+            $wlAdd = $client->addMstWatchlist(['items' => [['tax_code' => '012345678901', 'label' => 'HKD A']]]);
+            assertSame('012345678901', $wlAdd['added'][0]['tax_code'] ?? '', "{$modeName} addMstWatchlist");
+
+            $wlDel = $client->deleteMstWatchlistItem('01950000-0000-7000-8000-000000000040');
+            assertSame(true, $wlDel['deleted'], "{$modeName} deleteMstWatchlistItem");
+
+            $corr = $client->createBusinessRiskCorrection(['tax_code' => '0101234567', 'evidence_note' => 'Reinstated per official notice.']);
+            assertSame('open', $corr['status'], "{$modeName} createBusinessRiskCorrection");
 
             $spec = $client->getOpenApiSpec();
             assertSame('3.1.0', $spec['openapi'], "{$modeName} getOpenApiSpec");
@@ -753,7 +922,9 @@ PHP;
                 ['get_wiki_topic', static fn (): array => $mcp->getWikiTopic(['slug_or_query' => 'hoa-don-dien-tu'])],
                 ['verify_citation', static fn (): array => $mcp->verifyCitation(['claim_text' => 'claim', 'cited_doc_number' => '123/2020/ND-CP'])],
                 ['check_obligations', static fn (): array => $mcp->checkObligations(['entity_profile' => ['entity_type' => 'sme'], 'period_ym' => '2026-07'])],
-                ['subscribe_changes', static fn (): array => $mcp->subscribeChanges(['domains' => ['tax'], 'webhook_url' => 'https://example.com/hook', 'tenant_org_id' => 'ignored'])],
+                ['subscribe_changes', static fn (): array => $mcp->subscribeChanges(['domains' => ['tax'], 'webhook_url' => 'https://example.com/hook'])],
+                ['check_business_risk', static fn (): array => $mcp->checkBusinessRisk(['tax_code' => '0101234567', 'include_industries' => true])],
+                ['check_invoice_vendor_risk', static fn (): array => $mcp->checkInvoiceVendorRisk(['tax_code' => '0101234567', 'invoice_date' => '2026-01-15', 'invoice_type' => 'vat_einvoice'])],
             ];
             foreach ($mcpCalls as [$toolName, $fn]) {
                 $sc = DosLawMcpClient::extractStructuredContent($fn());
@@ -842,6 +1013,10 @@ runTest('DosLawMcpClient retries, gateway error codes, SSE ID matching, and auto
 
     assertThrows(LawApiException::class, static fn () => $mcpMock->subscribeChanges(['domains' => ['tax'], 'webhook_url' => 'https://example.com/hook']), 'MCP subscribeChanges no retry');
     assertSame(1, $subAttempts, 'MCP subscribeChanges must never retry');
+    assertThrows(\InvalidArgumentException::class, static fn () => $mcpMock->subscribeChanges(['domains' => ['tax'], 'webhook_url' => 'https://example.com/hook', 'tenant_org_id' => 'evil']), 'MCP subscribeChanges rejects tenant_org_id');
+    assertThrows(\InvalidArgumentException::class, static fn () => $mcpMock->subscribeChanges(['domains' => ['tax'], 'webhook_url' => 'http://example.com/hook']), 'MCP subscribeChanges rejects http webhook_url');
+    assertThrows(\InvalidArgumentException::class, static fn () => $mcpMock->checkBusinessRisk(['tax_code' => 'invalid']), 'MCP checkBusinessRisk validates tax_code');
+    assertThrows(\InvalidArgumentException::class, static fn () => $mcpMock->checkInvoiceVendorRisk(['tax_code' => '0101234567', 'invoice_date' => 'bad-date']), 'MCP checkInvoiceVendorRisk validates invoice_date');
 
     /** @var LawApiException $gwErr */
     $gwErr = assertThrows(LawApiException::class, static fn () => $mcpMock->ping(), 'MCP gateway string error code');
@@ -928,7 +1103,7 @@ runTest('DosLawMcpClient retries, gateway error codes, SSE ID matching, and auto
     assertTrue(str_contains($capturedArtUrl, 'node_uri=vn%2Fnd%2F2020%2F123-nd-cp%2Fart-10'), 'requireNonEmptyString trims node_uri');
 
     // Composer files (plain require) after Autoload.php (require_once) must not fatal
-    foreach (['Version.php', 'Constants.php', 'Uri.php', 'Webhooks.php'] as $f) {
+    foreach (['Version.php', 'Constants.php', 'TaxCode.php', 'Uri.php', 'Webhooks.php'] as $f) {
         require __DIR__ . '/../src/' . $f;
     }
 

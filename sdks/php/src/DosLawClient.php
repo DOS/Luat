@@ -7,9 +7,10 @@ namespace Dos\Law;
 /**
  * Zero-dependency REST v1 client for the DOS Legal Core API (https://api.dos.ai/v1/law).
  *
- * Covers all 19 REST v1 operations plus GET /openapi.json, bounded 429/503 retries
- * honoring Retry-After, X-Request-Id capture, injectable HTTP transport, and pure PHP
- * cURL with automatic stream_context_create fallback.
+ * Covers all 26 REST v1 operations (19 core legal + 7 Business Risk & Entitlements)
+ * plus GET /openapi.json, bounded 429/503 retries honoring Retry-After,
+ * X-Request-Id capture, injectable HTTP transport, and pure PHP cURL with
+ * automatic stream_context_create fallback.
  */
 final class DosLawClient
 {
@@ -22,6 +23,14 @@ final class DosLawClient
     private const MAX_ISSUER_CHARS = 120;
     private const MIN_LEGAL_YEAR = 1945;
     private const MAX_LEGAL_YEAR = 2100;
+    private const MAX_WATCHLIST_LABEL_CHARS = 120;
+    private const MAX_WATCHLIST_BATCH_ITEMS = 500;
+    private const MAX_WATCHLIST_LIMIT = 500;
+    private const MAX_WATCHLIST_OFFSET = 10_000;
+    private const MAX_REINSTATEMENT_NOTICE_CHARS = 128;
+    private const MAX_EVIDENCE_NOTE_CHARS = 4000;
+    private const UUID_PATTERN = '/\A[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\z/i';
+    private const ISO_DATE_PATTERN = '/\A([0-9]{4})-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])\z/';
 
     private string $apiKey;
     private string $baseUrl;
@@ -104,7 +113,7 @@ final class DosLawClient
     }
 
     // =========================================================================
-    // 19 REST v1 Operations + OpenAPI Discovery
+    // 26 REST v1 Operations (19 Core Legal + 7 Business Risk) + OpenAPI Discovery
     // =========================================================================
 
     /**
@@ -192,6 +201,10 @@ final class DosLawClient
 
     /**
      * POST /compare — Structured clause-level diff between two legal dates.
+     *
+     * Response includes `diff_hunks` and optional Wave 2 word-level diff fields:
+     * `word_diff_ops`, `amending_doc_number`, `amending_doc_uri`,
+     * `amendment_effective_date`, and `prior_version_date`.
      *
      * @param array<string, mixed> $params
      * @return array<string, mixed>
@@ -356,30 +369,17 @@ final class DosLawClient
     }
 
     /**
-     * POST /watch/subscriptions — Create a Legal Watch webhook subscription (non-retryable).
-     * Note: tenant_org_id is strictly server-bound and is never forwarded by this SDK.
+     * POST /watch/subscriptions — Create a Legal Watch subscription (non-retryable).
+     * Supports `domains`, `doc_uris`-only, `subscription_scope` (`legal | business_risk_mst | both`),
+     * `delivery_mode` (`in_app_only | webhook`), and optional/nullable HTTPS `webhook_url`.
+     * Note: `tenant_org_id` is strictly server-bound and rejected if supplied.
      *
      * @param array<string, mixed> $params
      * @return array<string, mixed>
      */
     public function subscribeChanges(array $params): array
     {
-        if (!isset($params['domains']) || !is_array($params['domains']) || $params['domains'] === []) {
-            throw new \InvalidArgumentException('DosLawClient::subscribeChanges requires a non-empty domains list');
-        }
-        $webhookUrl = self::requireNonEmptyString($params, 'webhook_url', 'subscribeChanges');
-
-        $payload = [
-            'domains' => array_values($params['domains']),
-            'webhook_url' => $webhookUrl,
-        ];
-        if (isset($params['doc_uris']) && is_array($params['doc_uris'])) {
-            $payload['doc_uris'] = array_values($params['doc_uris']);
-        }
-        $entityProfileId = self::optionalTrimmedString($params['entity_profile_id'] ?? null);
-        if ($entityProfileId !== null) {
-            $payload['entity_profile_id'] = $entityProfileId;
-        }
+        $payload = self::buildSubscribeChangesPayload($params);
 
         return $this->request('POST', '/watch/subscriptions', [], $payload, false);
     }
@@ -482,6 +482,178 @@ final class DosLawClient
         }
 
         return $this->request('DELETE', '/annotations/' . rawurlencode($cleanId), [], null, true);
+    }
+
+    /**
+     * GET /entitlements — Fetch authenticated caller's commercial tier, MST watchlist plan, cap, and write capability.
+     *
+     * @return array<string, mixed>
+     */
+    public function getEntitlements(): array
+    {
+        return $this->request('GET', '/entitlements', [], null, true);
+    }
+
+    /**
+     * POST /risk/lookup — Look up Vietnamese taxpayer registration status (MST/HKD) and public risk bulletins.
+     * Strictly transmits `tax_code` in the JSON POST body (never in a GET query string).
+     *
+     * @param array<string, mixed> $params
+     * @return array<string, mixed>
+     */
+    public function checkBusinessRisk(array $params): array
+    {
+        $payload = self::buildCheckBusinessRiskPayload($params);
+
+        return $this->request('POST', '/risk/lookup', [], $payload, true);
+    }
+
+    /**
+     * POST /risk/invoice-check — Evaluate point-in-time Vietnamese e-invoice vendor legal risk.
+     *
+     * @param array<string, mixed> $params
+     * @return array<string, mixed>
+     */
+    public function checkInvoiceVendorRisk(array $params): array
+    {
+        $payload = self::buildCheckInvoiceVendorRiskPayload($params);
+
+        return $this->request('POST', '/risk/invoice-check', [], $payload, true);
+    }
+
+    /**
+     * GET /risk/watchlist — List watched Vietnamese taxpayer codes (MSTs) with pagination.
+     *
+     * @param array{limit?: int, offset?: int} $query
+     * @return array<string, mixed>
+     */
+    public function listMstWatchlist(array $query = []): array
+    {
+        $q = [];
+        if (array_key_exists('limit', $query) && $query['limit'] !== null) {
+            if (!is_int($query['limit']) || $query['limit'] < 1 || $query['limit'] > self::MAX_WATCHLIST_LIMIT) {
+                throw new \InvalidArgumentException(
+                    sprintf('doslaw: listMstWatchlist limit must be an integer between 1 and %d', self::MAX_WATCHLIST_LIMIT)
+                );
+            }
+            $q['limit'] = (string) $query['limit'];
+        }
+        if (array_key_exists('offset', $query) && $query['offset'] !== null) {
+            if (!is_int($query['offset']) || $query['offset'] < 0 || $query['offset'] > self::MAX_WATCHLIST_OFFSET) {
+                throw new \InvalidArgumentException(
+                    sprintf('doslaw: listMstWatchlist offset must be an integer between 0 and %d', self::MAX_WATCHLIST_OFFSET)
+                );
+            }
+            $q['offset'] = (string) $query['offset'];
+        }
+
+        return $this->request('GET', '/risk/watchlist', $q, null, true);
+    }
+
+    /**
+     * POST /risk/watchlist — Add one or more Vietnamese tax codes to the MST Watchlist (non-retryable).
+     *
+     * @param array<string, mixed> $params
+     * @return array<string, mixed>
+     */
+    public function addMstWatchlist(array $params): array
+    {
+        $rawItems = $params['items'] ?? null;
+        if (!is_array($rawItems) || $rawItems === [] || count($rawItems) > self::MAX_WATCHLIST_BATCH_ITEMS) {
+            throw new \InvalidArgumentException(
+                sprintf('doslaw: addMstWatchlist requires 1 to %d items', self::MAX_WATCHLIST_BATCH_ITEMS)
+            );
+        }
+
+        $items = [];
+        foreach ($rawItems as $idx => $item) {
+            if (!is_array($item)) {
+                throw new \InvalidArgumentException(sprintf('doslaw: addMstWatchlist items[%s] must be an array', (string) $idx));
+            }
+            $taxCode = self::requireTaxCode($item, 'tax_code', 'addMstWatchlist');
+            $normalizedItem = ['tax_code' => $taxCode];
+            if (array_key_exists('label', $item)) {
+                if ($item['label'] === null) {
+                    $normalizedItem['label'] = null;
+                } elseif (is_string($item['label'])) {
+                    $cleanLabel = trim($item['label']);
+                    if ($cleanLabel === '' || self::utf8Length($cleanLabel) > self::MAX_WATCHLIST_LABEL_CHARS) {
+                        throw new \InvalidArgumentException(
+                            sprintf('doslaw: addMstWatchlist label must be 1 to %d characters', self::MAX_WATCHLIST_LABEL_CHARS)
+                        );
+                    }
+                    $normalizedItem['label'] = $cleanLabel;
+                } else {
+                    throw new \InvalidArgumentException('doslaw: addMstWatchlist label must be a string or null');
+                }
+            }
+            $items[] = $normalizedItem;
+        }
+
+        $payload = ['items' => $items];
+        if (array_key_exists('subscription_id', $params) && $params['subscription_id'] !== null) {
+            $payload['subscription_id'] = self::requireUuid($params['subscription_id'], 'subscription_id', 'addMstWatchlist');
+        }
+
+        return $this->request('POST', '/risk/watchlist', [], $payload, false);
+    }
+
+    /**
+     * DELETE /risk/watchlist/{id} — Remove a single MST Watchlist item by UUID.
+     *
+     * @return array<string, mixed>
+     */
+    public function deleteMstWatchlistItem(string $itemId): array
+    {
+        $cleanId = self::requireUuid($itemId, 'itemId', 'deleteMstWatchlistItem');
+
+        return $this->request('DELETE', '/risk/watchlist/' . rawurlencode($cleanId), [], null, true);
+    }
+
+    /**
+     * POST /risk/corrections — Submit a right-of-correction request for a Business Risk record (non-retryable).
+     *
+     * @param array<string, mixed> $params
+     * @return array<string, mixed>
+     */
+    public function createBusinessRiskCorrection(array $params): array
+    {
+        $taxCode = self::requireTaxCode($params, 'tax_code', 'createBusinessRiskCorrection');
+        $evidenceNote = self::requireNonEmptyString($params, 'evidence_note', 'createBusinessRiskCorrection');
+        if (self::utf8Length($evidenceNote) > self::MAX_EVIDENCE_NOTE_CHARS) {
+            throw new \InvalidArgumentException(
+                sprintf('doslaw: createBusinessRiskCorrection evidence_note must be at most %d characters', self::MAX_EVIDENCE_NOTE_CHARS)
+            );
+        }
+
+        $payload = [
+            'tax_code' => $taxCode,
+            'evidence_note' => $evidenceNote,
+        ];
+
+        if (array_key_exists('target_record_id', $params)) {
+            $payload['target_record_id'] = $params['target_record_id'] === null
+                ? null
+                : self::requireUuid($params['target_record_id'], 'target_record_id', 'createBusinessRiskCorrection');
+        }
+
+        if (array_key_exists('reinstatement_notice_number', $params)) {
+            if ($params['reinstatement_notice_number'] === null) {
+                $payload['reinstatement_notice_number'] = null;
+            } elseif (is_string($params['reinstatement_notice_number'])) {
+                $cleanNotice = trim($params['reinstatement_notice_number']);
+                if ($cleanNotice === '' || self::utf8Length($cleanNotice) > self::MAX_REINSTATEMENT_NOTICE_CHARS) {
+                    throw new \InvalidArgumentException(
+                        sprintf('doslaw: createBusinessRiskCorrection reinstatement_notice_number must be 1 to %d characters', self::MAX_REINSTATEMENT_NOTICE_CHARS)
+                    );
+                }
+                $payload['reinstatement_notice_number'] = $cleanNotice;
+            } else {
+                throw new \InvalidArgumentException('doslaw: createBusinessRiskCorrection reinstatement_notice_number must be a string or null');
+            }
+        }
+
+        return $this->request('POST', '/risk/corrections', [], $payload, false);
     }
 
     /**
@@ -783,6 +955,221 @@ final class DosLawClient
         }
 
         return $q;
+    }
+
+    /**
+     * Validate and build normalized payload for subscribeChanges (shared by REST and MCP).
+     *
+     * @param array<string, mixed> $params
+     * @return array<string, mixed>
+     */
+    public static function buildSubscribeChangesPayload(array $params): array
+    {
+        if (array_key_exists('tenant_org_id', $params)) {
+            throw new \InvalidArgumentException(
+                'doslaw: subscribeChanges rejects tenant_org_id (tenant is strictly server-bound)'
+            );
+        }
+
+        $subscriptionScope = self::optionalTrimmedString($params['subscription_scope'] ?? null);
+        if ($subscriptionScope !== null && !in_array($subscriptionScope, Constants::WATCH_SUBSCRIPTION_SCOPES, true)) {
+            throw new \InvalidArgumentException(
+                sprintf('doslaw: invalid subscription_scope %s (must be legal, business_risk_mst, or both)', $subscriptionScope)
+            );
+        }
+
+        $deliveryMode = self::optionalTrimmedString($params['delivery_mode'] ?? null);
+        if ($deliveryMode !== null && !in_array($deliveryMode, Constants::WATCH_DELIVERY_MODES, true)) {
+            throw new \InvalidArgumentException(
+                sprintf('doslaw: invalid delivery_mode %s (must be in_app_only or webhook)', $deliveryMode)
+            );
+        }
+
+        $hasDomainsKey = array_key_exists('domains', $params) && $params['domains'] !== null;
+        $domains = [];
+        if ($hasDomainsKey) {
+            if (!is_array($params['domains'])) {
+                throw new \InvalidArgumentException('doslaw: subscribeChanges domains must be an array of non-empty strings');
+            }
+            foreach ($params['domains'] as $d) {
+                if (!is_string($d) || trim($d) === '') {
+                    throw new \InvalidArgumentException('doslaw: subscribeChanges domains must contain only non-empty strings');
+                }
+                $domains[] = trim($d);
+            }
+        }
+
+        $hasDocUrisKey = array_key_exists('doc_uris', $params) && $params['doc_uris'] !== null;
+        $docUris = [];
+        if ($hasDocUrisKey) {
+            if (!is_array($params['doc_uris'])) {
+                throw new \InvalidArgumentException('doslaw: subscribeChanges doc_uris must be an array of non-empty strings');
+            }
+            foreach ($params['doc_uris'] as $u) {
+                if (!is_string($u) || trim($u) === '') {
+                    throw new \InvalidArgumentException('doslaw: subscribeChanges doc_uris must contain only non-empty strings');
+                }
+                $docUris[] = trim($u);
+            }
+        }
+
+        if ($subscriptionScope !== 'business_risk_mst' && $domains === [] && $docUris === []) {
+            throw new \InvalidArgumentException(
+                'doslaw: subscribeChanges requires at least one domain or doc_uri (unless subscription_scope is business_risk_mst)'
+            );
+        }
+
+        $payload = [];
+        if ($hasDomainsKey) {
+            $payload['domains'] = $domains;
+        }
+        if ($hasDocUrisKey) {
+            $payload['doc_uris'] = $docUris;
+        }
+
+        if (array_key_exists('webhook_url', $params)) {
+            $rawWebhookUrl = $params['webhook_url'];
+            if ($rawWebhookUrl === null) {
+                if ($deliveryMode === 'webhook') {
+                    throw new \InvalidArgumentException(
+                        'doslaw: subscribeChanges requires an https:// webhook_url when delivery_mode is webhook'
+                    );
+                }
+                $payload['webhook_url'] = null;
+            } elseif (is_string($rawWebhookUrl)) {
+                if ($deliveryMode === 'in_app_only') {
+                    throw new \InvalidArgumentException(
+                        'doslaw: subscribeChanges webhook_url must be omitted or null when delivery_mode is in_app_only'
+                    );
+                }
+                $payload['webhook_url'] = self::validateWebhookUrl($rawWebhookUrl);
+            } else {
+                throw new \InvalidArgumentException('doslaw: subscribeChanges webhook_url must be an https:// string or null');
+            }
+        } elseif ($deliveryMode === 'webhook') {
+            throw new \InvalidArgumentException(
+                'doslaw: subscribeChanges requires an https:// webhook_url when delivery_mode is webhook'
+            );
+        }
+
+        if (array_key_exists('entity_profile_id', $params) && $params['entity_profile_id'] !== null) {
+            $payload['entity_profile_id'] = self::requireUuid($params['entity_profile_id'], 'entity_profile_id', 'subscribeChanges');
+        }
+        if ($subscriptionScope !== null) {
+            $payload['subscription_scope'] = $subscriptionScope;
+        }
+        if ($deliveryMode !== null) {
+            $payload['delivery_mode'] = $deliveryMode;
+        }
+
+        return $payload;
+    }
+
+    /**
+     * Validate and build normalized payload for checkBusinessRisk (shared by REST and MCP).
+     *
+     * @param array<string, mixed> $params
+     * @return array<string, mixed>
+     */
+    public static function buildCheckBusinessRiskPayload(array $params): array
+    {
+        $taxCode = self::requireTaxCode($params, 'tax_code', 'checkBusinessRisk');
+        $payload = ['tax_code' => $taxCode];
+
+        foreach (['include_industries', 'include_fuzzy_matches', 'force_refresh'] as $boolKey) {
+            if (array_key_exists($boolKey, $params) && $params[$boolKey] !== null) {
+                if (!is_bool($params[$boolKey])) {
+                    throw new \InvalidArgumentException(
+                        sprintf('doslaw: checkBusinessRisk %s must be a boolean', $boolKey)
+                    );
+                }
+                $payload[$boolKey] = $params[$boolKey];
+            }
+        }
+
+        return $payload;
+    }
+
+    /**
+     * Validate and build normalized payload for checkInvoiceVendorRisk (shared by REST and MCP).
+     *
+     * @param array<string, mixed> $params
+     * @return array<string, mixed>
+     */
+    public static function buildCheckInvoiceVendorRiskPayload(array $params): array
+    {
+        $taxCode = self::requireTaxCode($params, 'tax_code', 'checkInvoiceVendorRisk');
+        $invoiceDate = self::requireIsoDate($params, 'invoice_date', 'checkInvoiceVendorRisk');
+
+        $payload = [
+            'tax_code' => $taxCode,
+            'invoice_date' => $invoiceDate,
+        ];
+
+        foreach (['invoice_amount_vnd', 'same_day_total_vnd'] as $numKey) {
+            if (array_key_exists($numKey, $params) && $params[$numKey] !== null) {
+                $val = $params[$numKey];
+                if ((!is_int($val) && !is_float($val)) || !is_finite((float) $val) || $val < 0) {
+                    throw new \InvalidArgumentException(
+                        sprintf('doslaw: checkInvoiceVendorRisk %s must be a non-negative finite number', $numKey)
+                    );
+                }
+                $payload[$numKey] = $val;
+            }
+        }
+
+        $invoiceType = self::optionalTrimmedString($params['invoice_type'] ?? null);
+        if ($invoiceType !== null) {
+            if (!in_array($invoiceType, Constants::INVOICE_TYPES, true)) {
+                throw new \InvalidArgumentException(
+                    sprintf('doslaw: invalid invoice_type %s (must be vat_einvoice, sales_einvoice, or pos_cash_register)', $invoiceType)
+                );
+            }
+            $payload['invoice_type'] = $invoiceType;
+        }
+
+        return $payload;
+    }
+
+    /**
+     * Validate a Legal Watch webhook callback URL: strictly requires https://,
+     * a host, no whitespace/control characters, and no embedded credentials.
+     */
+    public static function validateWebhookUrl(string $rawUrl): string
+    {
+        $trimmed = trim($rawUrl);
+        if ($trimmed === '') {
+            throw new \InvalidArgumentException('doslaw: webhook_url must not be empty');
+        }
+        if (preg_match('/[\s\r\n\t\0]/', $trimmed) === 1) {
+            throw new \InvalidArgumentException('doslaw: webhook_url must not contain whitespace or control characters');
+        }
+
+        $parsed = parse_url($trimmed);
+        if (!is_array($parsed)) {
+            throw new \InvalidArgumentException('doslaw: invalid webhook_url');
+        }
+        $scheme = strtolower((string) ($parsed['scheme'] ?? ''));
+        if ($scheme !== 'https') {
+            throw new \InvalidArgumentException(
+                sprintf('doslaw: webhook_url must use https:// (got scheme %s)', $scheme !== '' ? $scheme : 'none')
+            );
+        }
+        $host = (string) ($parsed['host'] ?? '');
+        if ($host === '') {
+            throw new \InvalidArgumentException('doslaw: webhook_url must include a host');
+        }
+        if (isset($parsed['user']) || isset($parsed['pass'])) {
+            throw new \InvalidArgumentException('doslaw: webhook_url must not include embedded credentials');
+        }
+        if (isset($parsed['port'])) {
+            $port = (int) $parsed['port'];
+            if ($port < 1 || $port > 65535) {
+                throw new \InvalidArgumentException('doslaw: invalid port in webhook_url');
+            }
+        }
+
+        return $trimmed;
     }
 
     /**
@@ -1298,5 +1685,59 @@ final class DosLawClient
         $trimmed = trim($val);
 
         return $trimmed !== '' ? $trimmed : null;
+    }
+
+    /**
+     * @param array<string, mixed> $params
+     */
+    private static function requireTaxCode(array $params, string $key, string $method): string
+    {
+        $val = $params[$key] ?? null;
+        if (!is_string($val)) {
+            throw new \InvalidArgumentException(sprintf('doslaw: %s requires a valid %s string', $method, $key));
+        }
+        $trimmed = trim($val, " \t");
+        if (!TaxCode::isValid($trimmed)) {
+            throw new \InvalidArgumentException(
+                sprintf('doslaw: %s invalid Vietnamese tax_code (expected 10-digit, 10-3 branch, or 12-digit CCCD)', $method)
+            );
+        }
+
+        return $trimmed;
+    }
+
+    /**
+     * @param array<string, mixed> $params
+     */
+    private static function requireIsoDate(array $params, string $key, string $method): string
+    {
+        $val = self::requireNonEmptyString($params, $key, $method);
+        if (preg_match(self::ISO_DATE_PATTERN, $val, $m) !== 1 || !checkdate((int) $m[2], (int) $m[3], (int) $m[1])) {
+            throw new \InvalidArgumentException(
+                sprintf('doslaw: %s requires %s in valid YYYY-MM-DD format', $method, $key)
+            );
+        }
+
+        return $val;
+    }
+
+    private static function requireUuid(mixed $val, string $fieldName, string $method): string
+    {
+        if (!is_string($val)) {
+            throw new \InvalidArgumentException(sprintf('doslaw: %s requires %s to be a valid UUID string', $method, $fieldName));
+        }
+        $trimmed = trim($val);
+        if (preg_match(self::UUID_PATTERN, $trimmed) !== 1) {
+            throw new \InvalidArgumentException(sprintf('doslaw: %s requires %s to be a valid UUID', $method, $fieldName));
+        }
+
+        return $trimmed;
+    }
+
+    private static function utf8Length(string $value): int
+    {
+        $count = preg_match_all('/./us', $value);
+
+        return $count === false ? strlen($value) : $count;
     }
 }
