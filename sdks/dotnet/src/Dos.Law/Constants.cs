@@ -225,7 +225,7 @@ public static class LawConstants
         LegalLocale.En,
     ]);
 
-    /// <summary>All 5 Legal Watch webhook event type discriminators.</summary>
+    /// <summary>All 7 Legal Watch and Business Risk webhook event type discriminators.</summary>
     public static IReadOnlyList<string> WebhookEventTypes { get; } = Array.AsReadOnly(
     [
         WebhookEventType.DocumentPublished,
@@ -233,6 +233,79 @@ public static class LawConstants
         WebhookEventType.DocumentRepealed,
         WebhookEventType.WikiStale,
         WebhookEventType.ObligationImpacted,
+        WebhookEventType.BusinessRiskDetected,
+        WebhookEventType.BusinessStatusChanged,
+    ]);
+
+    /// <summary>All canonical Business Entity classification values.</summary>
+    public static IReadOnlyList<string> BusinessEntityKinds { get; } = Array.AsReadOnly(
+    [
+        BusinessEntityKind.Enterprise,
+        BusinessEntityKind.Branch,
+        BusinessEntityKind.Household,
+        BusinessEntityKind.NotFound,
+    ]);
+
+    /// <summary>All canonical Vietnamese taxpayer registration status codes.</summary>
+    public static IReadOnlyList<string> TaxStatusCodes { get; } = Array.AsReadOnly(
+    [
+        TaxStatusCode.Active,
+        TaxStatusCode.CeasedClosed,
+        TaxStatusCode.CeasedUnclosed,
+        TaxStatusCode.OperatingNoCert,
+        TaxStatusCode.TemporarilySuspended,
+        TaxStatusCode.NotOperatingAtAddress,
+        TaxStatusCode.Unknown,
+    ]);
+
+    /// <summary>Abnormal Vietnamese taxpayer status codes (<c>01</c>, <c>03</c>, <c>04</c>, <c>05</c>, <c>06</c>).</summary>
+    public static IReadOnlyList<string> AbnormalTaxStatusCodes { get; } = Array.AsReadOnly(
+    [
+        TaxStatusCode.CeasedClosed,
+        TaxStatusCode.CeasedUnclosed,
+        TaxStatusCode.OperatingNoCert,
+        TaxStatusCode.TemporarilySuspended,
+        TaxStatusCode.NotOperatingAtAddress,
+    ]);
+
+    /// <summary>All 12 canonical public Business Risk notice types.</summary>
+    public static IReadOnlyList<string> BusinessRiskNoticeTypes { get; } = Array.AsReadOnly(
+    [
+        BusinessRiskNoticeType.TaxHighRiskInvoice,
+        BusinessRiskNoticeType.TaxAbandonedAddress,
+        BusinessRiskNoticeType.TaxStatus03Ceased,
+        BusinessRiskNoticeType.TaxInvoiceSuspension,
+        BusinessRiskNoticeType.TaxInvoiceSuspensionLifted,
+        BusinessRiskNoticeType.TaxDebtPublic,
+        BusinessRiskNoticeType.TaxExitBan,
+        BusinessRiskNoticeType.BhxhDelinquent,
+        BusinessRiskNoticeType.ProcurementBan,
+        BusinessRiskNoticeType.FoodSafetyViolation,
+        BusinessRiskNoticeType.SecuritiesSanction,
+        BusinessRiskNoticeType.EcommerceViolation,
+    ]);
+
+    /// <summary>All canonical Vietnamese e-invoice types for vendor risk checks.</summary>
+    public static IReadOnlyList<string> InvoiceTypes { get; } = Array.AsReadOnly(
+    [
+        InvoiceType.VatEinvoice,
+        InvoiceType.SalesEinvoice,
+        InvoiceType.PosCashRegister,
+    ]);
+
+    /// <summary>All canonical Legal Watch subscription scopes.</summary>
+    public static IReadOnlyList<string> WatchSubscriptionScopes { get; } = Array.AsReadOnly(
+    [
+        WatchSubscriptionScope.Legal,
+        WatchSubscriptionScope.BusinessRiskMst,
+        WatchSubscriptionScope.Both,
+    ]);
+
+    /// <summary>All canonical Legal Watch delivery modes.</summary>
+    public static IReadOnlyList<string> WatchDeliveryModes { get; } = Array.AsReadOnly(
+    [
+        WatchDeliveryMode.InAppOnly,
+        WatchDeliveryMode.Webhook,
     ]);
 }
 
@@ -853,4 +926,297 @@ public static class WebhookEventType
 
     /// <summary>Statutory compliance obligation impacted.</summary>
     public const string ObligationImpacted = "legal.obligation.impacted";
+
+    /// <summary>Active adverse Business Risk notice detected for a watched MST.</summary>
+    public const string BusinessRiskDetected = "business.risk.detected";
+
+    /// <summary>Taxpayer registration status changed for a watched MST.</summary>
+    public const string BusinessStatusChanged = "business.status.changed";
+}
+
+/// <summary>Word-level diff operation constants for <see cref="WordDiffOp"/>.</summary>
+public static class WordDiffOpType
+{
+    /// <summary>Unchanged token.</summary>
+    public const string Equal = "equal";
+
+    /// <summary>Deleted token.</summary>
+    public const string Delete = "delete";
+
+    /// <summary>Inserted token.</summary>
+    public const string Insert = "insert";
+}
+
+/// <summary>Legal Watch subscription scope constants.</summary>
+public static class WatchSubscriptionScope
+{
+    /// <summary>Legal document / domain watch only.</summary>
+    public const string Legal = "legal";
+
+    /// <summary>Business Risk MST watchlist only.</summary>
+    public const string BusinessRiskMst = "business_risk_mst";
+
+    /// <summary>Both legal watch and MST watchlist.</summary>
+    public const string Both = "both";
+}
+
+/// <summary>Legal Watch notification delivery mode constants.</summary>
+public static class WatchDeliveryMode
+{
+    /// <summary>In-app notifications only (no outbound HTTPS webhook).</summary>
+    public const string InAppOnly = "in_app_only";
+
+    /// <summary>HTTPS HMAC-signed webhook delivery.</summary>
+    public const string Webhook = "webhook";
+}
+
+/// <summary>MST watchlist sweep cadence constants.</summary>
+public static class WatchSweepCadence
+{
+    /// <summary>Weekly automated sweep (free plan).</summary>
+    public const string Weekly = "weekly";
+
+    /// <summary>Daily automated sweep (starter/business/enterprise plans).</summary>
+    public const string Daily = "daily";
+}
+
+/// <summary>Business entity classification constants for Business Risk lookups.</summary>
+public static class BusinessEntityKind
+{
+    /// <summary>10-digit enterprise MST.</summary>
+    public const string Enterprise = "enterprise";
+
+    /// <summary>10-3 branch MST.</summary>
+    public const string Branch = "branch";
+
+    /// <summary>12-digit household business / individual CCCD tax code.</summary>
+    public const string Household = "household";
+
+    /// <summary>Taxpayer record not found.</summary>
+    public const string NotFound = "not_found";
+}
+
+/// <summary>Vietnamese taxpayer registration status code constants.</summary>
+public static class TaxStatusCode
+{
+    /// <summary>00 — Operating normally (Đang hoạt động).</summary>
+    public const string Active = "00";
+
+    /// <summary>01 — Ceased operations and closed tax code.</summary>
+    public const string CeasedClosed = "01";
+
+    /// <summary>03 — Ceased operations, tax code closure not yet completed.</summary>
+    public const string CeasedUnclosed = "03";
+
+    /// <summary>04 — Operating without tax registration certificate.</summary>
+    public const string OperatingNoCert = "04";
+
+    /// <summary>05 — Temporarily suspended business operations.</summary>
+    public const string TemporarilySuspended = "05";
+
+    /// <summary>06 — Not operating at registered address.</summary>
+    public const string NotOperatingAtAddress = "06";
+
+    /// <summary>Status unknown or unverified.</summary>
+    public const string Unknown = "unknown";
+}
+
+/// <summary>Upstream taxpayer lookup provider constants.</summary>
+public static class TaxpayerLookupProvider
+{
+    /// <summary>Primary Casso IDKit provider.</summary>
+    public const string CassoIdkit = "casso_idkit";
+
+    /// <summary>VietQR fallback provider.</summary>
+    public const string VietqrFallback = "vietqr_fallback";
+
+    /// <summary>Cached snapshot only.</summary>
+    public const string CacheOnly = "cache_only";
+}
+
+/// <summary>Public Business Risk notice type constants.</summary>
+public static class BusinessRiskNoticeType
+{
+    /// <summary>High-risk tax invoice notice.</summary>
+    public const string TaxHighRiskInvoice = "tax_high_risk_invoice";
+
+    /// <summary>Abandoned registered business address notice.</summary>
+    public const string TaxAbandonedAddress = "tax_abandoned_address";
+
+    /// <summary>Tax status 03 ceased operations notice.</summary>
+    public const string TaxStatus03Ceased = "tax_status_03_ceased";
+
+    /// <summary>Invoice usage suspension notice.</summary>
+    public const string TaxInvoiceSuspension = "tax_invoice_suspension";
+
+    /// <summary>Invoice usage suspension lifted / reinstated notice.</summary>
+    public const string TaxInvoiceSuspensionLifted = "tax_invoice_suspension_lifted";
+
+    /// <summary>Public tax debt disclosure notice.</summary>
+    public const string TaxDebtPublic = "tax_debt_public";
+
+    /// <summary>Tax exit ban notice.</summary>
+    public const string TaxExitBan = "tax_exit_ban";
+
+    /// <summary>Social insurance (BHXH) delinquency notice.</summary>
+    public const string BhxhDelinquent = "bhxh_delinquent";
+
+    /// <summary>Public procurement ban notice.</summary>
+    public const string ProcurementBan = "procurement_ban";
+
+    /// <summary>Food safety administrative violation notice.</summary>
+    public const string FoodSafetyViolation = "food_safety_violation";
+
+    /// <summary>Securities market administrative sanction notice.</summary>
+    public const string SecuritiesSanction = "securities_sanction";
+
+    /// <summary>E-commerce regulatory violation notice.</summary>
+    public const string EcommerceViolation = "ecommerce_violation";
+}
+
+/// <summary>Evidence match confidence constants for Business Risk signals.</summary>
+public static class BusinessRiskMatchConfidence
+{
+    /// <summary>Exact MST match.</summary>
+    public const string ExactMst = "exact_mst";
+
+    /// <summary>Exact organization code match.</summary>
+    public const string ExactOrgCode = "exact_org_code";
+
+    /// <summary>Normalized name and address fuzzy match.</summary>
+    public const string NormalizedNameAddress = "normalized_name_address";
+}
+
+/// <summary>Commercial Gateway tier constants.</summary>
+public static class LawCommercialTier
+{
+    /// <summary>Free tier.</summary>
+    public const string Free = "free";
+
+    /// <summary>Usage-based cloud tier.</summary>
+    public const string UsageBasedCloud = "usage_based_cloud";
+
+    /// <summary>Enterprise tier.</summary>
+    public const string Enterprise = "enterprise";
+
+    /// <summary>Private deployment tier.</summary>
+    public const string PrivateDeployment = "private_deployment";
+}
+
+/// <summary>Orthogonal MST Watchlist subscription plan constants.</summary>
+public static class WatchlistPlan
+{
+    /// <summary>Free plan (up to 5 MSTs, weekly sweep).</summary>
+    public const string Free = "free";
+
+    /// <summary>Starter plan (up to 50 MSTs, daily sweep).</summary>
+    public const string Starter = "starter";
+
+    /// <summary>Business plan (up to 200 MSTs, daily sweep).</summary>
+    public const string Business = "business";
+
+    /// <summary>Enterprise plan (up to 500 MSTs, daily sweep).</summary>
+    public const string Enterprise = "enterprise";
+}
+
+/// <summary>Overall Business Risk assessment status constants.</summary>
+public static class BusinessRiskOverallStatus
+{
+    /// <summary>No adverse bulletin recorded and taxpayer status is 00.</summary>
+    public const string NoAdverseRecord = "no_adverse_record";
+
+    /// <summary>Abnormal taxpayer status code (01, 03, 04, 05, or 06).</summary>
+    public const string TaxStatusAbnormal = "tax_status_abnormal";
+
+    /// <summary>Taxpayer status could not be verified (unknown).</summary>
+    public const string StatusUnverified = "status_unverified";
+
+    /// <summary>At least one active confirmed adverse bulletin is recorded.</summary>
+    public const string AdverseBulletinRecorded = "adverse_bulletin_recorded";
+
+    /// <summary>Taxpayer entity not found.</summary>
+    public const string NotFound = "not_found";
+}
+
+/// <summary>Vietnamese e-invoice classification constants for vendor risk checks.</summary>
+public static class InvoiceType
+{
+    /// <summary>VAT e-invoice (Hóa đơn GTGT điện tử).</summary>
+    public const string VatEinvoice = "vat_einvoice";
+
+    /// <summary>Sales e-invoice (Hóa đơn bán hàng điện tử).</summary>
+    public const string SalesEinvoice = "sales_einvoice";
+
+    /// <summary>POS cash register e-invoice (Hóa đơn khởi tạo từ máy tính tiền).</summary>
+    public const string PosCashRegister = "pos_cash_register";
+}
+
+/// <summary>Point-in-time invoice vendor risk temporal verdict constants.</summary>
+public static class InvoiceTemporalVerdict
+{
+    /// <summary>No adverse notice recorded; verify directly on official portal.</summary>
+    public const string NoNoticeRecordedVerifyDirectly = "no_notice_recorded_verify_directly";
+
+    /// <summary>Invoice issued strictly before the earliest subsequent adverse notice.</summary>
+    public const string IssuedBeforeNotice = "issued_before_notice";
+
+    /// <summary>Invoice issued during an active adverse tax notice window.</summary>
+    public const string IssuedDuringAdverseNoticeWindow = "issued_during_adverse_notice_window";
+
+    /// <summary>Seller has abnormal tax status without a dated adverse notice window.</summary>
+    public const string SellerStatusAbnormalDateUnknown = "seller_status_abnormal_date_unknown";
+
+    /// <summary>Seller tax status could not be verified.</summary>
+    public const string SellerStatusUnverified = "seller_status_unverified";
+
+    /// <summary>Seller entity not found.</summary>
+    public const string SellerNotFound = "seller_not_found";
+
+    /// <summary>Gate 4 human-approved statutory rule is not yet approved; manual verification required.</summary>
+    public const string VerificationRequiredUnapprovedRule = "verification_required_unapproved_rule";
+}
+
+/// <summary>Cashless payment proof requirement constants for invoice deduction checks.</summary>
+public static class CashlessProofRequirement
+{
+    /// <summary>Cashless payment proof is mandatory.</summary>
+    public const string Mandatory = "mandatory";
+
+    /// <summary>Depends on cumulative same-day purchases from the same seller.</summary>
+    public const string ConditionalOnSameDayTotal = "conditional_on_same_day_total";
+
+    /// <summary>Cashless payment proof is recommended.</summary>
+    public const string Recommended = "recommended";
+
+    /// <summary>Invoice amount was not provided.</summary>
+    public const string UnknownAmount = "unknown_amount";
+}
+
+/// <summary>Explanatory dossier checklist requirement level constants.</summary>
+public static class ChecklistRequiredLevel
+{
+    /// <summary>Mandatory dossier document.</summary>
+    public const string Mandatory = "mandatory";
+
+    /// <summary>Conditional dossier document.</summary>
+    public const string Conditional = "conditional";
+
+    /// <summary>Recommended dossier document.</summary>
+    public const string Recommended = "recommended";
+}
+
+/// <summary>Right-of-correction request workflow status constants.</summary>
+public static class BusinessRiskCorrectionStatus
+{
+    /// <summary>Newly submitted and open for triage.</summary>
+    public const string Open = "open";
+
+    /// <summary>Currently under human review.</summary>
+    public const string InReview = "in_review";
+
+    /// <summary>Correction approved.</summary>
+    public const string Approved = "approved";
+
+    /// <summary>Correction rejected.</summary>
+    public const string Rejected = "rejected";
 }

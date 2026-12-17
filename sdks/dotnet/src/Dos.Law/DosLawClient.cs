@@ -5,6 +5,7 @@ using System.Net.Http.Headers;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using System.Text.RegularExpressions;
 
 namespace Dos.Law;
 
@@ -41,13 +42,19 @@ public sealed class DosLawClientOptions
     public HttpMessageHandler? HttpMessageHandler { get; set; }
 }
 
-internal static class LawClientShared
+internal static partial class LawClientShared
 {
     internal const int MaxAllowedRetries = 5;
     internal const int MaxIssuerRunes = 120;
     internal const int MinLegalYear = 1945;
     internal const int MaxLegalYear = 2100;
     internal const string DefaultUserAgent = $"dos-law-dotnet/{LawConstants.SdkVersion}";
+
+    [GeneratedRegex(@"\A[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}\z", RegexOptions.CultureInvariant)]
+    private static partial Regex UuidPattern();
+
+    [GeneratedRegex(@"\A[0-9]{4}-[0-9]{2}-[0-9]{2}\z", RegexOptions.CultureInvariant)]
+    private static partial Regex IsoDatePattern();
 
     private static readonly FrozenSet<string> CatalogDocTypeSet =
         LawConstants.CatalogDocTypeInputs.ToFrozenSet(StringComparer.Ordinal);
@@ -66,6 +73,15 @@ internal static class LawClientShared
 
     private static readonly FrozenSet<string> LegalLocaleSet =
         LawConstants.LegalLocales.ToFrozenSet(StringComparer.Ordinal);
+
+    private static readonly FrozenSet<string> InvoiceTypeSet =
+        LawConstants.InvoiceTypes.ToFrozenSet(StringComparer.Ordinal);
+
+    private static readonly FrozenSet<string> WatchSubscriptionScopeSet =
+        LawConstants.WatchSubscriptionScopes.ToFrozenSet(StringComparer.Ordinal);
+
+    private static readonly FrozenSet<string> WatchDeliveryModeSet =
+        LawConstants.WatchDeliveryModes.ToFrozenSet(StringComparer.Ordinal);
 
     internal static string? TrimToNull(string? value)
     {
@@ -432,6 +448,233 @@ internal static class LawClientShared
             Issuer = issuer,
             Year = year,
             SearchIn = searchIn,
+        };
+    }
+
+    internal static string ValidateUuid(string? value, string paramName, string label)
+    {
+        if (value is null || !UuidPattern().IsMatch(value))
+        {
+            throw new ArgumentException($"doslaw: {label} must be a valid UUID.", paramName);
+        }
+
+        return value;
+    }
+
+    internal static string ValidateIsoDate(string? value, string paramName, string label)
+    {
+        if (value is null ||
+            !IsoDatePattern().IsMatch(value) ||
+            !DateOnly.TryParseExact(value, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out _))
+        {
+            throw new ArgumentException($"doslaw: {label} must be a valid ISO date (YYYY-MM-DD).", paramName);
+        }
+
+        return value;
+    }
+
+    internal static SubscribeChangesRequest BuildSubscribeChangesPayload(SubscribeChangesRequest? req)
+    {
+        ArgumentNullException.ThrowIfNull(req);
+
+        var scope = TrimToNull(req.SubscriptionScope);
+        if (scope is not null && !WatchSubscriptionScopeSet.Contains(scope))
+        {
+            throw new ArgumentException(
+                $"doslaw: invalid subscription_scope '{scope}' (must be legal, business_risk_mst, or both).",
+                nameof(req));
+        }
+
+        var deliveryMode = TrimToNull(req.DeliveryMode);
+        if (deliveryMode is not null && !WatchDeliveryModeSet.Contains(deliveryMode))
+        {
+            throw new ArgumentException(
+                $"doslaw: invalid delivery_mode '{deliveryMode}' (must be in_app_only or webhook).",
+                nameof(req));
+        }
+
+        var hasDomains = req.Domains is { Count: > 0 };
+        var hasDocUris = req.DocUris is { Count: > 0 };
+        var isBusinessRiskOnly = string.Equals(scope, WatchSubscriptionScope.BusinessRiskMst, StringComparison.Ordinal);
+
+        if (!isBusinessRiskOnly && !hasDomains && !hasDocUris)
+        {
+            throw new ArgumentException(
+                "doslaw: SubscribeChanges requires at least one domain or doc_uri (unless subscription_scope is business_risk_mst).",
+                nameof(req));
+        }
+
+        var webhookUrl = TrimToNull(req.WebhookUrl);
+        if (string.Equals(deliveryMode, WatchDeliveryMode.Webhook, StringComparison.Ordinal) && webhookUrl is null)
+        {
+            throw new ArgumentException(
+                "doslaw: webhook_url is required when delivery_mode is webhook.",
+                nameof(req));
+        }
+
+        if (string.Equals(deliveryMode, WatchDeliveryMode.InAppOnly, StringComparison.Ordinal) && webhookUrl is not null)
+        {
+            throw new ArgumentException(
+                "doslaw: webhook_url must be omitted or null when delivery_mode is in_app_only.",
+                nameof(req));
+        }
+
+        string? entityProfileId = null;
+        if (req.EntityProfileId is not null)
+        {
+            entityProfileId = ValidateUuid(req.EntityProfileId, nameof(req), "entity_profile_id");
+        }
+
+        return new SubscribeChangesRequest
+        {
+            Domains = req.Domains,
+            DocUris = req.DocUris,
+            EntityProfileId = entityProfileId,
+            WebhookUrl = webhookUrl,
+            SubscriptionScope = scope,
+            DeliveryMode = deliveryMode,
+        };
+    }
+
+    internal static CheckBusinessRiskRequest BuildCheckBusinessRiskPayload(CheckBusinessRiskRequest? req)
+    {
+        ArgumentNullException.ThrowIfNull(req);
+        TaxCodeValidator.ValidateTaxCode(req.TaxCode, nameof(req));
+
+        return new CheckBusinessRiskRequest
+        {
+            TaxCode = req.TaxCode,
+            IncludeIndustries = req.IncludeIndustries,
+            IncludeFuzzyMatches = req.IncludeFuzzyMatches,
+            ForceRefresh = req.ForceRefresh,
+        };
+    }
+
+    internal static CheckInvoiceVendorRiskRequest BuildCheckInvoiceVendorRiskPayload(CheckInvoiceVendorRiskRequest? req)
+    {
+        ArgumentNullException.ThrowIfNull(req);
+        TaxCodeValidator.ValidateTaxCode(req.TaxCode, nameof(req));
+        var invoiceDate = ValidateIsoDate(req.InvoiceDate, nameof(req), "invoice_date");
+
+        if (req.InvoiceAmountVnd is { } amt && (!double.IsFinite(amt) || amt < 0))
+        {
+            throw new ArgumentOutOfRangeException(nameof(req), "doslaw: invoice_amount_vnd must be a finite non-negative number.");
+        }
+
+        if (req.SameDayTotalVnd is { } sameDay && (!double.IsFinite(sameDay) || sameDay < 0))
+        {
+            throw new ArgumentOutOfRangeException(nameof(req), "doslaw: same_day_total_vnd must be a finite non-negative number.");
+        }
+
+        var invoiceType = TrimToNull(req.InvoiceType);
+        if (invoiceType is not null && !InvoiceTypeSet.Contains(invoiceType))
+        {
+            throw new ArgumentException(
+                $"doslaw: invalid invoice_type '{invoiceType}' (must be vat_einvoice, sales_einvoice, or pos_cash_register).",
+                nameof(req));
+        }
+
+        return new CheckInvoiceVendorRiskRequest
+        {
+            TaxCode = req.TaxCode,
+            InvoiceDate = invoiceDate,
+            InvoiceAmountVnd = req.InvoiceAmountVnd,
+            SameDayTotalVnd = req.SameDayTotalVnd,
+            InvoiceType = invoiceType,
+        };
+    }
+
+    internal static AddMstWatchlistRequest BuildAddMstWatchlistPayload(AddMstWatchlistRequest? req)
+    {
+        ArgumentNullException.ThrowIfNull(req);
+
+        string? subscriptionId = null;
+        if (req.SubscriptionId is not null)
+        {
+            subscriptionId = ValidateUuid(req.SubscriptionId, nameof(req), "subscription_id");
+        }
+
+        if (req.Items is null || req.Items.Count == 0 || req.Items.Count > 500)
+        {
+            throw new ArgumentException("doslaw: AddMstWatchlist requires between 1 and 500 items.", nameof(req));
+        }
+
+        var normalizedItems = new List<AddMstWatchlistItemInput>(req.Items.Count);
+        foreach (var item in req.Items)
+        {
+            if (item is null)
+            {
+                throw new ArgumentException("doslaw: AddMstWatchlist items cannot contain null entries.", nameof(req));
+            }
+
+            TaxCodeValidator.ValidateTaxCode(item.TaxCode, nameof(req));
+
+            string? label = null;
+            if (item.Label is not null)
+            {
+                var trimmedLabel = item.Label.Trim();
+                if (trimmedLabel.Length is < 1 or > 120)
+                {
+                    throw new ArgumentException("doslaw: watchlist item label must be 1..120 non-blank characters.", nameof(req));
+                }
+
+                label = trimmedLabel;
+            }
+
+            normalizedItems.Add(new AddMstWatchlistItemInput
+            {
+                TaxCode = item.TaxCode,
+                Label = label,
+            });
+        }
+
+        return new AddMstWatchlistRequest
+        {
+            SubscriptionId = subscriptionId,
+            Items = normalizedItems,
+        };
+    }
+
+    internal static CreateBusinessRiskCorrectionRequest BuildCreateBusinessRiskCorrectionPayload(
+        CreateBusinessRiskCorrectionRequest? req)
+    {
+        ArgumentNullException.ThrowIfNull(req);
+        TaxCodeValidator.ValidateTaxCode(req.TaxCode, nameof(req));
+
+        string? targetRecordId = null;
+        if (req.TargetRecordId is not null)
+        {
+            targetRecordId = ValidateUuid(req.TargetRecordId, nameof(req), "target_record_id");
+        }
+
+        string? reinstatementNotice = null;
+        if (req.ReinstatementNoticeNumber is not null)
+        {
+            var trimmedNotice = req.ReinstatementNoticeNumber.Trim();
+            if (trimmedNotice.Length is < 1 or > 128)
+            {
+                throw new ArgumentException(
+                    "doslaw: reinstatement_notice_number must be 1..128 non-blank characters.",
+                    nameof(req));
+            }
+
+            reinstatementNotice = trimmedNotice;
+        }
+
+        var trimmedNote = req.EvidenceNote?.Trim() ?? string.Empty;
+        if (trimmedNote.Length is < 1 or > 4000)
+        {
+            throw new ArgumentException(
+                "doslaw: evidence_note must be 1..4000 non-blank characters.",
+                nameof(req));
+        }
+
+        return new CreateBusinessRiskCorrectionRequest
+        {
+            TaxCode = req.TaxCode,
+            TargetRecordId = targetRecordId,
+            ReinstatementNoticeNumber = reinstatementNotice,
+            EvidenceNote = trimmedNote,
         };
     }
 
@@ -816,22 +1059,14 @@ public sealed class DosLawClient : IDisposable
             HttpMethod.Get, "/watch/subscriptions", null, null, retryable: true, cancellationToken);
 
     /// <summary>
-    /// Calls <c>POST /watch/subscriptions</c> to create a Legal Watch HMAC webhook subscription.
+    /// Calls <c>POST /watch/subscriptions</c> to create a Legal Watch in-app or HMAC webhook subscription.
     /// Note: <c>tenant_org_id</c> is bound server-side and is never sent; this mutating call is never auto-retried.
     /// </summary>
     public Task<SubscribeChangesResponse> SubscribeChangesAsync(
         SubscribeChangesRequest request,
         CancellationToken cancellationToken = default)
     {
-        ArgumentNullException.ThrowIfNull(request);
-
-        var payload = new SubscribeChangesRequest
-        {
-            Domains = request.Domains,
-            DocUris = request.DocUris,
-            EntityProfileId = request.EntityProfileId,
-            WebhookUrl = request.WebhookUrl,
-        };
+        var payload = LawClientShared.BuildSubscribeChangesPayload(request);
 
         return SendAsync<SubscribeChangesRequest, SubscribeChangesResponse>(
             HttpMethod.Post, "/watch/subscriptions", null, payload, retryable: false, cancellationToken);
@@ -916,6 +1151,111 @@ public sealed class DosLawClient : IDisposable
             null,
             retryable: true,
             cancellationToken);
+    }
+
+    /// <summary>Calls <c>GET /entitlements</c> to fetch the authenticated tenant's commercial tier and MST watchlist plan.</summary>
+    public Task<LawEntitlementsResponse> GetEntitlementsAsync(
+        CancellationToken cancellationToken = default) =>
+        SendAsync<object, LawEntitlementsResponse>(
+            HttpMethod.Get, "/entitlements", null, null, retryable: true, cancellationToken);
+
+    /// <summary>
+    /// Calls <c>POST /risk/lookup</c> with a JSON body (never query string) to look up Vietnamese taxpayer status
+    /// and public Business Risk bulletins.
+    /// </summary>
+    public Task<CheckBusinessRiskResponse> CheckBusinessRiskAsync(
+        CheckBusinessRiskRequest request,
+        CancellationToken cancellationToken = default)
+    {
+        var payload = LawClientShared.BuildCheckBusinessRiskPayload(request);
+        return SendAsync<CheckBusinessRiskRequest, CheckBusinessRiskResponse>(
+            HttpMethod.Post, "/risk/lookup", null, payload, retryable: true, cancellationToken);
+    }
+
+    /// <summary>
+    /// Calls <c>POST /risk/invoice-check</c> to evaluate point-in-time Vietnamese e-invoice vendor legal risk.
+    /// </summary>
+    public Task<CheckInvoiceVendorRiskResponse> CheckInvoiceVendorRiskAsync(
+        CheckInvoiceVendorRiskRequest request,
+        CancellationToken cancellationToken = default)
+    {
+        var payload = LawClientShared.BuildCheckInvoiceVendorRiskPayload(request);
+        return SendAsync<CheckInvoiceVendorRiskRequest, CheckInvoiceVendorRiskResponse>(
+            HttpMethod.Post, "/risk/invoice-check", null, payload, retryable: true, cancellationToken);
+    }
+
+    /// <summary>Calls <c>GET /risk/watchlist</c> to list the tenant's watched MSTs.</summary>
+    public Task<ListMstWatchlistResponse> ListMstWatchlistAsync(
+        ListMstWatchlistQuery? query = null,
+        CancellationToken cancellationToken = default)
+    {
+        List<KeyValuePair<string, string>>? queryParams = null;
+        if (query is not null)
+        {
+            if (query.Limit is { } limit && (limit < 1 || limit > 500))
+            {
+                throw new ArgumentOutOfRangeException(nameof(query), "doslaw: Limit must be between 1 and 500.");
+            }
+
+            if (query.Offset is { } offset && (offset < 0 || offset > 10_000))
+            {
+                throw new ArgumentOutOfRangeException(nameof(query), "doslaw: Offset must be between 0 and 10000.");
+            }
+
+            queryParams = [];
+            if (query.Limit.HasValue)
+            {
+                queryParams.Add(new("limit", query.Limit.Value.ToString(CultureInfo.InvariantCulture)));
+            }
+
+            if (query.Offset.HasValue)
+            {
+                queryParams.Add(new("offset", query.Offset.Value.ToString(CultureInfo.InvariantCulture)));
+            }
+
+            if (queryParams.Count == 0)
+            {
+                queryParams = null;
+            }
+        }
+
+        return SendAsync<object, ListMstWatchlistResponse>(
+            HttpMethod.Get, "/risk/watchlist", queryParams, null, retryable: true, cancellationToken);
+    }
+
+    /// <summary>Calls <c>POST /risk/watchlist</c> to add MSTs to the tenant's watchlist (non-retryable).</summary>
+    public Task<AddMstWatchlistResponse> AddMstWatchlistAsync(
+        AddMstWatchlistRequest request,
+        CancellationToken cancellationToken = default)
+    {
+        var payload = LawClientShared.BuildAddMstWatchlistPayload(request);
+        return SendAsync<AddMstWatchlistRequest, AddMstWatchlistResponse>(
+            HttpMethod.Post, "/risk/watchlist", null, payload, retryable: false, cancellationToken);
+    }
+
+    /// <summary>Calls <c>DELETE /risk/watchlist/{id}</c> to remove a watched MST item by UUID.</summary>
+    public Task<DeleteMstWatchlistItemResponse> DeleteMstWatchlistItemAsync(
+        string itemId,
+        CancellationToken cancellationToken = default)
+    {
+        var validId = LawClientShared.ValidateUuid(itemId, nameof(itemId), "itemId");
+        return SendAsync<object, DeleteMstWatchlistItemResponse>(
+            HttpMethod.Delete,
+            "/risk/watchlist/" + Uri.EscapeDataString(validId),
+            null,
+            null,
+            retryable: true,
+            cancellationToken);
+    }
+
+    /// <summary>Calls <c>POST /risk/corrections</c> to submit a right-of-correction request (non-retryable).</summary>
+    public Task<CreateBusinessRiskCorrectionResponse> CreateBusinessRiskCorrectionAsync(
+        CreateBusinessRiskCorrectionRequest request,
+        CancellationToken cancellationToken = default)
+    {
+        var payload = LawClientShared.BuildCreateBusinessRiskCorrectionPayload(request);
+        return SendAsync<CreateBusinessRiskCorrectionRequest, CreateBusinessRiskCorrectionResponse>(
+            HttpMethod.Post, "/risk/corrections", null, payload, retryable: false, cancellationToken);
     }
 
     /// <summary>Calls <c>GET /openapi.json</c> to fetch the live OpenAPI 3.1 document.</summary>
