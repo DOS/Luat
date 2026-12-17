@@ -24,13 +24,14 @@ Bộ mẫu kịch bản **Make.com** (`blueprint.json`) sẵn sàng import để
 5. Mở cả 2 module HTTP (**DOS Law Search** và **Verify Top Citation**):
    - Tại header **`Authorization`**, thay `dos_sk_<your_key>` bằng API key `dos_sk_...` của bạn lấy từ [`app.dos.ai`](https://app.dos.ai) *(hoặc lưu vào biến Make Team/Organization nếu dùng gói Pro+)*.
    - Giữ **`Parse response`** ở trạng thái bật (`Yes`) và tắt **`Evaluate all states as errors`** (`handleErrors: false`) để các mã lỗi HTTP khác 2xx đi thẳng tới nhánh từ chối an toàn (fail-closed).
-6. Nhấn **Run once** và gửi thử yêu cầu `POST` JSON tới Webhook URL:
+6. Nhấn **Run once** và gửi thử yêu cầu `POST` JSON tới Webhook URL (`query` là trường bắt buộc — thiếu hoặc rỗng `query` sẽ trả về HTTP `400` fail-closed; có thể truyền thêm `claim_text` để xác minh một mệnh đề cụ thể thay vì đối chiếu theo `query`; `domains` hỗ trợ cả mảng JSON lẫn chuỗi phân cách dấu phẩy):
    ```json
    {
      "query": "hóa đơn điện tử khởi tạo từ máy tính tiền",
      "domains": ["tax", "einvoice"],
      "as_of_date": "2026-01-01",
-     "limit": 5
+     "limit": 5,
+     "claim_text": "Hóa đơn điện tử khởi tạo từ máy tính tiền có kết nối chuyển dữ liệu điện tử với cơ quan thuế"
    }
    ```
 7. Kiểm tra phản hồi HTTP `200` gồm `top_citation.node_uri`, `top_citation.official_url`, `verification.verdict` và `summary_vi`. Nếu `confidence` là `"insufficient_evidence"` hoặc `/citations/verify` không trả về `supported` / `partially_supported`, nhánh fail-closed sẽ chặn xuất bản và hướng dẫn kiểm tra trên [`https://luat.app`](https://luat.app).

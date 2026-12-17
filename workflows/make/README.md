@@ -24,13 +24,14 @@ Ready-to-import **Make.com** scenario blueprints connecting directly to **DOS Le
 5. Open both HTTP modules (**DOS Law Search** and **Verify Top Citation**):
    - In the **`Authorization`** header, replace `dos_sk_<your_key>` with your unified `dos_sk_...` key from [`app.dos.ai`](https://app.dos.ai) *(or store it in a Make Team/Organization variable on Pro+ plans)*.
    - Keep **`Parse response`** enabled (`Yes`) and **`Evaluate all states as errors`** disabled (`handleErrors: false`) so non-2xx responses flow cleanly to the fail-closed refusal branch.
-6. Click **Run once** and send a test `POST` JSON request to your Make Webhook URL:
+6. Click **Run once** and send a test `POST` JSON request to your Make Webhook URL (`query` is required — empty/missing `query` fails closed with HTTP `400`; optional `claim_text` lets you verify an explicit legal proposition instead of falling back to `query`; `domains` accepts either an array or comma-separated string):
    ```json
    {
      "query": "hóa đơn điện tử khởi tạo từ máy tính tiền",
      "domains": ["tax", "einvoice"],
      "as_of_date": "2026-01-01",
-     "limit": 5
+     "limit": 5,
+     "claim_text": "Hóa đơn điện tử khởi tạo từ máy tính tiền có kết nối chuyển dữ liệu điện tử với cơ quan thuế"
    }
    ```
 7. Inspect the HTTP `200` response containing `top_citation.node_uri`, `top_citation.official_url`, `verification.verdict`, and `summary_vi`. If `confidence` is `"insufficient_evidence"` or `/citations/verify` does not return `supported` / `partially_supported`, the fail-closed branch blocks unverified output and directs users to [`https://luat.app`](https://luat.app).

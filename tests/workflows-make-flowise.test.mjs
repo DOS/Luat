@@ -195,9 +195,26 @@ describe("Make.com scenario blueprints (workflows/make/)", () => {
     const limitVar = setVars?.mapper?.variables?.find((v) => v.name === "limit")?.value ?? "";
     const dateVar = setVars?.mapper?.variables?.find((v) => v.name === "as_of_date")?.value ?? "";
     const queryVar = setVars?.mapper?.variables?.find((v) => v.name === "query")?.value ?? "";
+    const domainsVar = setVars?.mapper?.variables?.find((v) => v.name === "domains_clause")?.value ?? "";
     assert.ok(queryVar.includes("0; 1000"), "Must clamp query to 1000 chars");
+    assert.equal(
+      queryVar.includes("ifempty("),
+      false,
+      "Missing/empty query must not silently fall back to a hardcoded legal question"
+    );
+    assert.ok(domainsVar.includes("split("), "domains normalization must support both array and comma-separated strings");
     assert.ok(limitVar.includes("min(max(parseNumber"), "Must sanitize and clamp limit 1..50");
     assert.ok(dateVar.includes("[0-9]{4}-[0-9]{2}-[0-9]{2}"), "Must validate YYYY-MM-DD format");
+
+    assert.equal(
+      verifyMod.mapper.data.includes("excerpt"),
+      false,
+      "Verify claim_text must not tautologically fall back to evidence[1].excerpt"
+    );
+    assert.ok(
+      verifyMod.mapper.data.includes("ifempty(2.claim_text; 2.query)"),
+      "Verify claim_text should fall back to caller's 2.query when omitted"
+    );
 
     const confidenceConditions = verifyMod.filter?.conditions?.flat() ?? [];
     assert.ok(
@@ -215,7 +232,16 @@ describe("Make.com scenario blueprints (workflows/make/)", () => {
     );
 
     const responseModules = modules.filter((m) => m.module === "gateway:WebhookRespond");
-    assert.equal(responseModules.length, 3, "Expected grounded 200 + unverified refusal + insufficient_evidence refusal");
+    assert.equal(
+      responseModules.length,
+      4,
+      "Expected missing-query 400 + grounded 200 + unverified refusal + insufficient_evidence refusal"
+    );
+
+    const missingQueryResp = responseModules.find(
+      (m) => m.filter?.fallback === true && Number(m.mapper?.status) === 400
+    );
+    assert.ok(missingQueryResp, "Missing HTTP 400 fail-closed branch for empty/missing query");
 
     const groundedResp = responseModules.find(
       (m) => !m.filter?.fallback && m.mapper?.body?.includes('"status": "ok"')
@@ -225,12 +251,12 @@ describe("Make.com scenario blueprints (workflows/make/)", () => {
     assert.equal(verdictOrGroups.length, 2, "Must allow only supported or partially_supported verdicts");
     assert.ok(
       verdictOrGroups.every((group) =>
-        group.some((c) => String(c.a).includes("5.statusCode") && c.b === "200")
+        group.some((c) => String(c.a).includes("6.statusCode") && c.b === "200")
       )
     );
     const allowedVerdicts = verdictOrGroups
       .flatMap((g) => g)
-      .filter((c) => String(c.a).includes("5.data.verdict") && c.o === "text:equal")
+      .filter((c) => String(c.a).includes("6.data.verdict") && c.o === "text:equal")
       .map((c) => c.b)
       .sort();
     assert.deepEqual(allowedVerdicts, ["partially_supported", "supported"]);

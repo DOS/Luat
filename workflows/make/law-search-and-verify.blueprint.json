@@ -47,7 +47,11 @@
         "variables": [
           {
             "name": "query",
-            "value": "{{substring(ifempty(trim(toString(1.query)); \"hóa đơn điện tử khởi tạo từ máy tính tiền\"); 0; 1000)}}"
+            "value": "{{substring(trim(toString(1.query)); 0; 1000)}}"
+          },
+          {
+            "name": "query_length",
+            "value": "{{length(trim(toString(1.query)))}}"
           },
           {
             "name": "as_of_date",
@@ -58,8 +62,12 @@
             "value": "{{if(and(length(toString(1.limit)) > 0; length(replace(toString(1.limit); \"/^[0-9]+$/\"; emptystring)) = 0); min(max(parseNumber(toString(1.limit)); 1); 50); 5)}}"
           },
           {
+            "name": "domains_raw_len",
+            "value": "{{length(trim(toString(1.domains)))}}"
+          },
+          {
             "name": "domains_clause",
-            "value": ", \"domains\": [\"{{replace(escapeJSON(join(slice(1.domains; 0; 20); \"__DOS_DOM_SEP__\")); \"__DOS_DOM_SEP__\"; \"\\\", \\\"\")}}\"]"
+            "value": ", \"domains\": [\"{{replace(escapeJSON(join(slice(split(replace(trim(toString(1.domains)); \"/\\\\s*,\\\\s*/g\"; \",\"); \",\"); 0; 20); \"__DOS_DOM_SEP__\")); \"__DOS_DOM_SEP__\"; \"\\\", \\\"\")}}\"]"
           },
           {
             "name": "claim_text",
@@ -78,95 +86,30 @@
     },
     {
       "id": 3,
-      "module": "http:ActionSendData",
-      "version": 3,
-      "parameters": {
-        "handleErrors": false,
-        "useNewZLibDeCompress": true
-      },
-      "mapper": {
-        "url": "https://api.dos.ai/v1/law/search",
-        "serializeUrl": false,
-        "method": "post",
-        "headers": [
-          {
-            "name": "Authorization",
-            "value": "Bearer dos_sk_<your_key>"
-          },
-          {
-            "name": "Content-Type",
-            "value": "application/json"
-          },
-          {
-            "name": "Accept",
-            "value": "application/json"
-          }
-        ],
-        "qs": [],
-        "bodyType": "raw",
-        "contentType": "application/json",
-        "data": "{\"query\": \"{{escapeJSON(2.query)}}\", \"as_of_date\": \"{{escapeJSON(2.as_of_date)}}\", \"limit\": {{2.limit}}{{if(length(1.domains) > 0; 2.domains_clause; emptystring)}}}",
-        "parseResponse": true,
-        "shareCookies": false,
-        "timeout": 30
-      },
-      "metadata": {
-        "designer": {
-          "x": 600,
-          "y": 0,
-          "name": "DOS Law Search (POST /v1/law/search)"
-        },
-        "restore": {
-          "expect": {
-            "method": {
-              "label": "POST"
-            },
-            "bodyType": {
-              "label": "Raw"
-            },
-            "contentType": {
-              "label": "JSON (application/json)"
-            }
-          }
-        }
-      }
-    },
-    {
-      "id": 4,
       "module": "builtin:BasicRouter",
       "version": 1,
       "parameters": {},
       "mapper": null,
       "metadata": {
         "designer": {
-          "x": 900,
+          "x": 600,
           "y": 0,
-          "name": "Confidence Filter (Fail-Closed Gate)"
+          "name": "Require Non-Empty Query (Fail-Closed)"
         }
       },
       "routes": [
         {
           "flow": [
             {
-              "id": 5,
+              "id": 4,
               "module": "http:ActionSendData",
               "version": 3,
               "filter": {
-                "name": "Has Grounded Evidence (confidence != insufficient_evidence)",
+                "name": "Query Present (length > 0)",
                 "conditions": [
                   [
                     {
-                      "a": "{{3.statusCode}}",
-                      "o": "number:equal",
-                      "b": "200"
-                    },
-                    {
-                      "a": "{{3.data.confidence}}",
-                      "o": "text:notequal",
-                      "b": "insufficient_evidence"
-                    },
-                    {
-                      "a": "{{length(3.data.evidence)}}",
+                      "a": "{{2.query_length}}",
                       "o": "number:greater",
                       "b": "0"
                     }
@@ -178,7 +121,7 @@
                 "useNewZLibDeCompress": true
               },
               "mapper": {
-                "url": "https://api.dos.ai/v1/law/citations/verify",
+                "url": "https://api.dos.ai/v1/law/search",
                 "serializeUrl": false,
                 "method": "post",
                 "headers": [
@@ -198,16 +141,16 @@
                 "qs": [],
                 "bodyType": "raw",
                 "contentType": "application/json",
-                "data": "{\"claim_text\": \"{{escapeJSON(substring(ifempty(2.claim_text; ifempty(3.data.evidence[1].excerpt; 2.query)); 0; 3900))}}\", \"cited_doc_number\": \"{{escapeJSON(substring(3.data.evidence[1].doc_number; 0; 128))}}\", \"cited_article\": \"{{escapeJSON(substring(ifempty(3.data.evidence[1].breadcrumb; 3.data.evidence[1].node_uri); 0; 128))}}\", \"as_of_date\": \"{{escapeJSON(ifempty(3.data.query_as_of_date; 2.as_of_date))}}\"}",
+                "data": "{\"query\": \"{{escapeJSON(2.query)}}\", \"as_of_date\": \"{{escapeJSON(2.as_of_date)}}\", \"limit\": {{2.limit}}{{if(2.domains_raw_len > 0; 2.domains_clause; emptystring)}}}",
                 "parseResponse": true,
                 "shareCookies": false,
                 "timeout": 30
               },
               "metadata": {
                 "designer": {
-                  "x": 1220,
-                  "y": -160,
-                  "name": "Verify Top Citation (POST /v1/law/citations/verify)"
+                  "x": 920,
+                  "y": -140,
+                  "name": "DOS Law Search (POST /v1/law/search)"
                 },
                 "restore": {
                   "expect": {
@@ -225,102 +168,231 @@
               }
             },
             {
-              "id": 6,
+              "id": 5,
               "module": "builtin:BasicRouter",
               "version": 1,
               "parameters": {},
               "mapper": null,
               "metadata": {
                 "designer": {
-                  "x": 1520,
-                  "y": -160,
-                  "name": "Verification Verdict Gate"
+                  "x": 1240,
+                  "y": -140,
+                  "name": "Confidence Filter (Fail-Closed Gate)"
                 }
               },
               "routes": [
                 {
                   "flow": [
                     {
-                      "id": 7,
-                      "module": "gateway:WebhookRespond",
-                      "version": 1,
+                      "id": 6,
+                      "module": "http:ActionSendData",
+                      "version": 3,
                       "filter": {
-                        "name": "Citation Verified (supported or partially_supported)",
+                        "name": "Has Grounded Evidence (confidence != insufficient_evidence)",
                         "conditions": [
                           [
                             {
-                              "a": "{{5.statusCode}}",
+                              "a": "{{4.statusCode}}",
                               "o": "number:equal",
                               "b": "200"
                             },
                             {
-                              "a": "{{5.data.verdict}}",
-                              "o": "text:equal",
-                              "b": "supported"
-                            }
-                          ],
-                          [
-                            {
-                              "a": "{{5.statusCode}}",
-                              "o": "number:equal",
-                              "b": "200"
+                              "a": "{{4.data.confidence}}",
+                              "o": "text:notequal",
+                              "b": "insufficient_evidence"
                             },
                             {
-                              "a": "{{5.data.verdict}}",
-                              "o": "text:equal",
-                              "b": "partially_supported"
+                              "a": "{{length(4.data.evidence)}}",
+                              "o": "number:greater",
+                              "b": "0"
                             }
                           ]
                         ]
                       },
-                      "parameters": {},
+                      "parameters": {
+                        "handleErrors": false,
+                        "useNewZLibDeCompress": true
+                      },
                       "mapper": {
-                        "status": 200,
+                        "url": "https://api.dos.ai/v1/law/citations/verify",
+                        "serializeUrl": false,
+                        "method": "post",
                         "headers": [
                           {
+                            "name": "Authorization",
+                            "value": "Bearer dos_sk_<your_key>"
+                          },
+                          {
                             "name": "Content-Type",
-                            "value": "application/json; charset=utf-8"
+                            "value": "application/json"
+                          },
+                          {
+                            "name": "Accept",
+                            "value": "application/json"
                           }
                         ],
-                        "body": "{\"status\": \"ok\", \"query\": \"{{escapeJSON(2.query)}}\", \"query_as_of_date\": \"{{escapeJSON(3.data.query_as_of_date)}}\", \"answer_mode\": \"{{escapeJSON(3.data.answer_mode)}}\", \"confidence\": \"{{escapeJSON(3.data.confidence)}}\", \"top_citation\": {\"doc_number\": \"{{escapeJSON(3.data.evidence[1].doc_number)}}\", \"node_uri\": \"{{escapeJSON(3.data.evidence[1].node_uri)}}\", \"version_id\": \"{{escapeJSON(3.data.evidence[1].version_id)}}\", \"quality_tier\": \"{{escapeJSON(3.data.evidence[1].quality_tier)}}\", \"effectiveness_at_date\": \"{{escapeJSON(3.data.evidence[1].effectiveness_at_date)}}\", \"official_url\": \"{{escapeJSON(3.data.evidence[1].official_url)}}\"}, \"verification\": {\"verdict\": \"{{escapeJSON(5.data.verdict)}}\", \"citation_exists\": {{if(5.data.citation_exists = true; true; false)}}, \"effective_on_date\": {{if(5.data.effective_on_date = true; true; if(5.data.effective_on_date = false; false; null))}}}, \"summary_vi\": \"{{escapeJSON(join(3.data.warnings; \"; \"))}}{{if(length(3.data.warnings) > 0; \" | \"; emptystring)}}Kết quả tra cứu pháp luật Việt Nam (mốc {{escapeJSON(3.data.query_as_of_date)}}) — Độ tin cậy: {{escapeJSON(3.data.confidence)}}. Văn bản hàng đầu: {{escapeJSON(3.data.evidence[1].doc_number)}} | Canonical URI: {{escapeJSON(3.data.evidence[1].node_uri)}} | Version: {{escapeJSON(3.data.evidence[1].version_id)}} | Hiệu lực: {{escapeJSON(3.data.evidence[1].effectiveness_at_date)}} | Xác minh trích dẫn: {{escapeJSON(5.data.verdict)}} | Nguồn chính thức: {{escapeJSON(3.data.evidence[1].official_url)}}{{if(3.data.evidence[1].quality_tier = \"silver\"; \" (Lưu ý: nguồn mức silver, khuyến nghị đối chiếu văn bản gốc trên cổng thông tin nhà nước.)\"; emptystring)}}\"}"
+                        "qs": [],
+                        "bodyType": "raw",
+                        "contentType": "application/json",
+                        "data": "{\"claim_text\": \"{{escapeJSON(substring(ifempty(2.claim_text; 2.query); 0; 3900))}}\", \"cited_doc_number\": \"{{escapeJSON(substring(4.data.evidence[1].doc_number; 0; 128))}}\", \"cited_article\": \"{{escapeJSON(substring(ifempty(4.data.evidence[1].breadcrumb; 4.data.evidence[1].node_uri); 0; 128))}}\", \"as_of_date\": \"{{escapeJSON(ifempty(4.data.query_as_of_date; 2.as_of_date))}}\"}",
+                        "parseResponse": true,
+                        "shareCookies": false,
+                        "timeout": 30
                       },
                       "metadata": {
                         "designer": {
-                          "x": 1840,
+                          "x": 1560,
                           "y": -280,
-                          "name": "Respond Grounded Vietnamese Summary"
+                          "name": "Verify Top Citation (POST /v1/law/citations/verify)"
+                        },
+                        "restore": {
+                          "expect": {
+                            "method": {
+                              "label": "POST"
+                            },
+                            "bodyType": {
+                              "label": "Raw"
+                            },
+                            "contentType": {
+                              "label": "JSON (application/json)"
+                            }
+                          }
                         }
                       }
+                    },
+                    {
+                      "id": 7,
+                      "module": "builtin:BasicRouter",
+                      "version": 1,
+                      "parameters": {},
+                      "mapper": null,
+                      "metadata": {
+                        "designer": {
+                          "x": 1860,
+                          "y": -280,
+                          "name": "Verification Verdict Gate"
+                        }
+                      },
+                      "routes": [
+                        {
+                          "flow": [
+                            {
+                              "id": 8,
+                              "module": "gateway:WebhookRespond",
+                              "version": 1,
+                              "filter": {
+                                "name": "Citation Verified (supported or partially_supported)",
+                                "conditions": [
+                                  [
+                                    {
+                                      "a": "{{6.statusCode}}",
+                                      "o": "number:equal",
+                                      "b": "200"
+                                    },
+                                    {
+                                      "a": "{{6.data.verdict}}",
+                                      "o": "text:equal",
+                                      "b": "supported"
+                                    }
+                                  ],
+                                  [
+                                    {
+                                      "a": "{{6.statusCode}}",
+                                      "o": "number:equal",
+                                      "b": "200"
+                                    },
+                                    {
+                                      "a": "{{6.data.verdict}}",
+                                      "o": "text:equal",
+                                      "b": "partially_supported"
+                                    }
+                                  ]
+                                ]
+                              },
+                              "parameters": {},
+                              "mapper": {
+                                "status": 200,
+                                "headers": [
+                                  {
+                                    "name": "Content-Type",
+                                    "value": "application/json; charset=utf-8"
+                                  }
+                                ],
+                                "body": "{\"status\": \"ok\", \"query\": \"{{escapeJSON(2.query)}}\", \"query_as_of_date\": \"{{escapeJSON(4.data.query_as_of_date)}}\", \"answer_mode\": \"{{escapeJSON(4.data.answer_mode)}}\", \"confidence\": \"{{escapeJSON(4.data.confidence)}}\", \"top_citation\": {\"doc_number\": \"{{escapeJSON(4.data.evidence[1].doc_number)}}\", \"node_uri\": \"{{escapeJSON(4.data.evidence[1].node_uri)}}\", \"version_id\": \"{{escapeJSON(4.data.evidence[1].version_id)}}\", \"quality_tier\": \"{{escapeJSON(4.data.evidence[1].quality_tier)}}\", \"effectiveness_at_date\": \"{{escapeJSON(4.data.evidence[1].effectiveness_at_date)}}\", \"official_url\": \"{{escapeJSON(4.data.evidence[1].official_url)}}\"}, \"verification\": {\"verdict\": \"{{escapeJSON(6.data.verdict)}}\", \"citation_exists\": {{if(6.data.citation_exists = true; true; false)}}, \"effective_on_date\": {{if(6.data.effective_on_date = true; true; if(6.data.effective_on_date = false; false; null))}}}, \"summary_vi\": \"{{escapeJSON(join(4.data.warnings; \"; \"))}}{{if(length(4.data.warnings) > 0; \" | \"; emptystring)}}Kết quả tra cứu pháp luật Việt Nam (mốc {{escapeJSON(4.data.query_as_of_date)}}) — Độ tin cậy: {{escapeJSON(4.data.confidence)}}. Văn bản hàng đầu: {{escapeJSON(4.data.evidence[1].doc_number)}} | Canonical URI: {{escapeJSON(4.data.evidence[1].node_uri)}} | Version: {{escapeJSON(4.data.evidence[1].version_id)}} | Hiệu lực: {{escapeJSON(4.data.evidence[1].effectiveness_at_date)}} | Xác minh trích dẫn: {{escapeJSON(6.data.verdict)}} | Nguồn chính thức: {{escapeJSON(4.data.evidence[1].official_url)}}{{if(4.data.evidence[1].quality_tier = \"silver\"; \" (Lưu ý: nguồn mức silver, khuyến nghị đối chiếu văn bản gốc trên cổng thông tin nhà nước.)\"; emptystring)}}\"}"
+                              },
+                              "metadata": {
+                                "designer": {
+                                  "x": 2180,
+                                  "y": -380,
+                                  "name": "Respond Grounded Vietnamese Summary"
+                                }
+                              }
+                            }
+                          ]
+                        },
+                        {
+                          "flow": [
+                            {
+                              "id": 9,
+                              "module": "gateway:WebhookRespond",
+                              "version": 1,
+                              "filter": {
+                                "name": "Verification Failed or Contradicted (Fail-Closed)",
+                                "fallback": true,
+                                "conditions": []
+                              },
+                              "parameters": {},
+                              "mapper": {
+                                "status": "{{if(6.statusCode = 200; 200; ifempty(6.statusCode; 502))}}",
+                                "headers": [
+                                  {
+                                    "name": "Content-Type",
+                                    "value": "application/json; charset=utf-8"
+                                  }
+                                ],
+                                "body": "{\"status\": \"unverified\", \"query\": \"{{escapeJSON(2.query)}}\", \"query_as_of_date\": \"{{escapeJSON(ifempty(4.data.query_as_of_date; 2.as_of_date))}}\", \"confidence\": \"{{escapeJSON(4.data.confidence)}}\", \"verification\": {\"verdict\": \"{{escapeJSON(ifempty(6.data.verdict; \"unverified\"))}}\"}, \"official_url\": \"https://luat.app\", \"summary_vi\": \"⚠️ Không thể xác nhận trích dẫn hàng đầu qua /v1/law/citations/verify (verdict: {{escapeJSON(ifempty(6.data.verdict; \"error\"))}}, HTTP {{ifempty(6.statusCode; 502)}}). Hệ thống chặn xuất bản câu trả lời chưa kiểm chứng. Vui lòng đối chiếu trực tiếp trên https://luat.app.\"}"
+                              },
+                              "metadata": {
+                                "designer": {
+                                  "x": 2180,
+                                  "y": -160,
+                                  "name": "Respond Unverified Refusal"
+                                }
+                              }
+                            }
+                          ]
+                        }
+                      ]
                     }
                   ]
                 },
                 {
                   "flow": [
                     {
-                      "id": 8,
+                      "id": 10,
                       "module": "gateway:WebhookRespond",
                       "version": 1,
                       "filter": {
-                        "name": "Verification Failed or Contradicted (Fail-Closed)",
+                        "name": "Insufficient Evidence or API Error (Fail-Closed)",
                         "fallback": true,
                         "conditions": []
                       },
                       "parameters": {},
                       "mapper": {
-                        "status": "{{if(5.statusCode = 200; 200; ifempty(5.statusCode; 502))}}",
+                        "status": "{{if(4.statusCode = 200; 200; ifempty(4.statusCode; 502))}}",
                         "headers": [
                           {
                             "name": "Content-Type",
                             "value": "application/json; charset=utf-8"
                           }
                         ],
-                        "body": "{\"status\": \"unverified\", \"query\": \"{{escapeJSON(2.query)}}\", \"query_as_of_date\": \"{{escapeJSON(ifempty(3.data.query_as_of_date; 2.as_of_date))}}\", \"confidence\": \"{{escapeJSON(3.data.confidence)}}\", \"verification\": {\"verdict\": \"{{escapeJSON(ifempty(5.data.verdict; \"unverified\"))}}\"}, \"official_url\": \"https://luat.app\", \"summary_vi\": \"⚠️ Không thể xác nhận trích dẫn hàng đầu qua /v1/law/citations/verify (verdict: {{escapeJSON(ifempty(5.data.verdict; \"error\"))}}, HTTP {{ifempty(5.statusCode; 502)}}). Hệ thống chặn xuất bản câu trả lời chưa kiểm chứng. Vui lòng đối chiếu trực tiếp trên https://luat.app.\"}"
+                        "body": "{\"status\": \"{{if(4.statusCode = 200; \"insufficient_evidence\"; \"error\")}}\", \"query\": \"{{escapeJSON(2.query)}}\", \"query_as_of_date\": \"{{escapeJSON(ifempty(4.data.query_as_of_date; 2.as_of_date))}}\", \"confidence\": \"{{escapeJSON(ifempty(4.data.confidence; \"insufficient_evidence\"))}}\", \"official_url\": \"https://luat.app\", \"summary_vi\": \"⚠️ Chưa đủ căn cứ pháp lý xác thực tại mốc ngày {{escapeJSON(ifempty(4.data.query_as_of_date; 2.as_of_date))}} (status HTTP {{ifempty(4.statusCode; 502)}}). Hệ thống từ chối trả lời để tránh suy diễn hoặc bịa đặt trích dẫn. Vui lòng kiểm tra lại số hiệu văn bản trên https://luat.app.\"}"
                       },
                       "metadata": {
                         "designer": {
-                          "x": 1840,
-                          "y": -40,
-                          "name": "Respond Unverified Refusal"
+                          "x": 1560,
+                          "y": 0,
+                          "name": "Respond Fail-Closed Refusal"
                         }
                       }
                     }
@@ -333,30 +405,30 @@
         {
           "flow": [
             {
-              "id": 9,
+              "id": 11,
               "module": "gateway:WebhookRespond",
               "version": 1,
               "filter": {
-                "name": "Insufficient Evidence or API Error (Fail-Closed)",
+                "name": "Missing or Empty Query (400)",
                 "fallback": true,
                 "conditions": []
               },
               "parameters": {},
               "mapper": {
-                "status": "{{if(3.statusCode = 200; 200; ifempty(3.statusCode; 502))}}",
+                "status": 400,
                 "headers": [
                   {
                     "name": "Content-Type",
                     "value": "application/json; charset=utf-8"
                   }
                 ],
-                "body": "{\"status\": \"{{if(3.statusCode = 200; \"insufficient_evidence\"; \"error\")}}\", \"query\": \"{{escapeJSON(2.query)}}\", \"query_as_of_date\": \"{{escapeJSON(ifempty(3.data.query_as_of_date; 2.as_of_date))}}\", \"confidence\": \"{{escapeJSON(ifempty(3.data.confidence; \"insufficient_evidence\"))}}\", \"official_url\": \"https://luat.app\", \"summary_vi\": \"⚠️ Chưa đủ căn cứ pháp lý xác thực tại mốc ngày {{escapeJSON(ifempty(3.data.query_as_of_date; 2.as_of_date))}} (status HTTP {{ifempty(3.statusCode; 502)}}). Hệ thống từ chối trả lời để tránh suy diễn hoặc bịa đặt trích dẫn. Vui lòng kiểm tra lại số hiệu văn bản trên https://luat.app.\"}"
+                "body": "{\"error\": {\"code\": \"INVALID_INPUT\", \"message\": \"Missing required field: query (1..1000 chars).\"}, \"official_url\": \"https://luat.app\", \"summary_vi\": \"⚠️ Thiếu tham số bắt buộc `query`. Vui lòng gửi câu hỏi pháp lý hợp lệ hoặc tra cứu trực tiếp trên https://luat.app.\"}"
               },
               "metadata": {
                 "designer": {
-                  "x": 1220,
-                  "y": 180,
-                  "name": "Respond Fail-Closed Refusal"
+                  "x": 920,
+                  "y": 160,
+                  "name": "Respond 400 Missing Query"
                 }
               }
             }
