@@ -1,6 +1,6 @@
 # DOS/Luat — Vietnamese Legal Intelligence Open Ecosystem (Luat.app)
 
-> Closed-Core, Open-Ecosystem Vietnamese Legal Intelligence Infrastructure (Apache-2.0). Unified REST API v1 (https://api.dos.ai/v1/law, 26 operations across 23 paths), Streamable HTTP MCP (https://api.dos.ai/mcp/law, MCP 2025-03-26, 13 tools), official TypeScript/Python/Go/PHP/.NET SDKs, 6 Agent Skills, Claude Code plugin & AI rules, Excel Office Scripts, and no-code templates backing https://luat.app.
+> Closed-Core, Open-Ecosystem Vietnamese Legal Intelligence Infrastructure (Apache-2.0). Unified REST API v1 (https://api.dos.ai/v1/law, 26 operations across 23 paths), Streamable HTTP MCP (https://api.dos.ai/mcp/law, MCP 2025-03-26, 13 tools), official TypeScript/Python/Go/PHP/.NET SDKs, 7 Agent Skills, Claude Code plugin & AI rules, Excel Office Scripts, and no-code templates backing https://luat.app.
 
 - Unified API Key & OAuth 2.1: 1 unified `dos_sk_...` key (or DOS.Me OAuth 2.1) at https://app.dos.ai and https://luat.app/api-mcp
 - MCP Registry ID: `ai.dos/law` (v0.9.0)
@@ -31,7 +31,7 @@
 - [MCP 13-Tool Manifest (mcp/tools.json)](https://github.com/DOS/Luat/blob/main/mcp/tools.json): Canonical JSON inputSchema & outputSchema definitions for all 13 tools
 - [13 Local CLI/IDE MCP Configs (mcp/configs/)](https://github.com/DOS/Luat/tree/main/mcp/configs): Ready-to-use templates for Claude Desktop, Claude Code, Gemini CLI, OpenAI Codex CLI, VS Code Copilot, Cursor, Antigravity, OpenClaw / DOSClaw, Windsurf, Zed, Cline / Roo Code, JetBrains AI, Cherry Studio
 - [Claude Code Plugin & AI Coding Rule Packs (connectors/)](https://github.com/DOS/Luat/tree/main/connectors): Self-contained Claude Code plugin bundle (`connectors/claude-code-plugin/` `dos-law`) and drop-in Cursor/Windsurf/Copilot/CLAUDE rule packs (`connectors/ai-rules/`)
-- [Agent Skills (skills/ — npx skills add DOS/Luat)](https://github.com/DOS/Luat/tree/main/skills): `vn-citation-verify`, `vn-compliance-check`, `vn-contract-review`, `vn-labor-hr-check`, `vn-law-research`, `vn-tax-deadline-check`
+- [Agent Skills (skills/ — npx skills add DOS/Luat)](https://github.com/DOS/Luat/tree/main/skills): `vn-citation-verify`, `vn-compliance-check`, `vn-contract-review`, `vn-invoice-vendor-risk-check`, `vn-labor-hr-check`, `vn-law-research`, `vn-tax-deadline-check`
 
 ## Documentation, Workflows & Examples
 

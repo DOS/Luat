@@ -43,6 +43,7 @@ const EXPECTED_SKILLS = [
   "vn-citation-verify",
   "vn-compliance-check",
   "vn-contract-review",
+  "vn-invoice-vendor-risk-check",
   "vn-labor-hr-check",
   "vn-law-research",
   "vn-tax-deadline-check",
@@ -1191,11 +1192,11 @@ describe("Excel Office Scripts bilingual READMEs", () => {
   });
 });
 
-describe("DOS/Luat 6 Vietnamese Legal Agent Skills & index tables", () => {
+describe("DOS/Luat 7 Vietnamese Legal Agent Skills & index tables", () => {
   const mcpToolsJson = JSON.parse(readFileSync(MCP_TOOLS_PATH, "utf8"));
   const validToolNames = new Set(mcpToolsJson.tools.map((t) => t.name));
 
-  it("includes all 6 skill directories with valid YAML frontmatter and exact tool names", () => {
+  it("includes all 7 skill directories with valid YAML frontmatter and exact tool names", () => {
     assert.equal(validToolNames.size, 13);
 
     const actualDirs = readdirSync(SKILLS_DIR, { withFileTypes: true })
@@ -1252,7 +1253,7 @@ describe("DOS/Luat 6 Vietnamese Legal Agent Skills & index tables", () => {
     }
   });
 
-  it("enforces specialized guardrails on vn-contract-review, vn-tax-deadline-check, and vn-labor-hr-check", () => {
+  it("enforces specialized guardrails on vn-contract-review, vn-tax-deadline-check, vn-labor-hr-check, and vn-invoice-vendor-risk-check", () => {
     const contractSkill = readFileSync(join(SKILLS_DIR, "vn-contract-review/SKILL.md"), "utf8");
     assert.ok(contractSkill.includes("insufficient_evidence"));
     assert.ok(contractSkill.includes("verify_citation"));
@@ -1275,9 +1276,35 @@ describe("DOS/Luat 6 Vietnamese Legal Agent Skills & index tables", () => {
     assert.ok(laborSkill.includes("province"));
     assert.match(laborSkill, /NEVER combine `province` with `scope: "central"`/i);
     assert.ok(laborSkill.includes("check_obligations"));
+
+    const invoiceSkill = readFileSync(
+      join(SKILLS_DIR, "vn-invoice-vendor-risk-check/SKILL.md"),
+      "utf8"
+    );
+    for (const marker of [
+      "check_business_risk",
+      "check_invoice_vendor_risk",
+      "verify_citation",
+      "check_effectiveness",
+      "125/2020/NĐ-CP",
+      "48/2024/QH15",
+      "5,000,000 VND",
+      "20,000,000 VND",
+      "2025-07-01",
+      "OUT_OF_MODERN_EINVOICE_WINDOW",
+      "2022-07-01",
+      "EXECUTION_GATE_BLOCKED",
+      "tracuunnt.gdt.gov.vn",
+      "tracuuhoadon.gdt.gov.vn",
+    ]) {
+      assert.ok(
+        invoiceSkill.includes(marker),
+        `vn-invoice-vendor-risk-check missing ${marker}`
+      );
+    }
   });
 
-  it("updates skills/README.md and skills/README.vi.md index tables with all 6 skills and valid MCP tools", () => {
+  it("updates skills/README.md and skills/README.vi.md index tables with all 7 skills and valid MCP tools", () => {
     const readmeEn = readFileSync(join(SKILLS_DIR, "README.md"), "utf8");
     const readmeVi = readFileSync(join(SKILLS_DIR, "README.vi.md"), "utf8");
 
@@ -1298,7 +1325,7 @@ describe("DOS/Luat 6 Vietnamese Legal Agent Skills & index tables", () => {
       const tableRows = md
         .split(/\r?\n/)
         .filter((line) => line.startsWith("| **`vn-"));
-      assert.equal(tableRows.length, 6, `${label} expected 6 skill table rows`);
+      assert.equal(tableRows.length, 7, `${label} expected 7 skill table rows`);
       for (const row of tableRows) {
         const cols = row.split("|").map((c) => c.trim());
         const toolsCol = cols[3] || "";

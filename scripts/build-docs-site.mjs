@@ -1777,7 +1777,7 @@ export function generateLlmsTxt(data, repoRoot = REPO_ROOT) {
   const lines = [
     "# DOS/Luat — Vietnamese Legal Intelligence Open Ecosystem (Luat.app)",
     "",
-    `> Closed-Core, Open-Ecosystem Vietnamese Legal Intelligence Infrastructure (Apache-2.0). Unified REST API v1 (${data.meta.restBaseUrl}, ${data.meta.counts.restOpsTotal} operations across ${data.meta.counts.restPathsTotal} paths), Streamable HTTP MCP (${data.meta.mcpEndpoint}, MCP ${data.meta.mcpProtocolVersion}, ${data.meta.counts.mcpToolsTotal} tools), official TypeScript/Python/Go/PHP/.NET SDKs, 6 Agent Skills, Claude Code plugin & AI rules, Excel Office Scripts, and no-code templates backing https://luat.app.`,
+    `> Closed-Core, Open-Ecosystem Vietnamese Legal Intelligence Infrastructure (Apache-2.0). Unified REST API v1 (${data.meta.restBaseUrl}, ${data.meta.counts.restOpsTotal} operations across ${data.meta.counts.restPathsTotal} paths), Streamable HTTP MCP (${data.meta.mcpEndpoint}, MCP ${data.meta.mcpProtocolVersion}, ${data.meta.counts.mcpToolsTotal} tools), official TypeScript/Python/Go/PHP/.NET SDKs, ${skills.length} Agent Skills, Claude Code plugin & AI rules, Excel Office Scripts, and no-code templates backing https://luat.app.`,
     "",
     `- Unified API Key & OAuth 2.1: 1 unified \`dos_sk_...\` key (or DOS.Me OAuth 2.1) at https://app.dos.ai and https://luat.app/api-mcp`,
     `- MCP Registry ID: \`${serverJson.name}\` (v${serverJson.version})`,

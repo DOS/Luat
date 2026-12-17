@@ -79,7 +79,8 @@
         "vn-compliance-check",
         "vn-contract-review",
         "vn-tax-deadline-check",
-        "vn-labor-hr-check"
+        "vn-labor-hr-check",
+        "vn-invoice-vendor-risk-check"
       ]
     }
   }
