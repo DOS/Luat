@@ -1,0 +1,28 @@
+{
+  "name": "dos-law",
+  "version": "0.7.0",
+  "description": "Vietnamese bitemporal legal intelligence plugin for Claude Code (https://api.dos.ai/mcp/law): Streamable HTTP MCP server with 11 structured tools, Canonical ELI/AKN URI grounding, point-in-time as_of_date checks, and fail-closed citation verification commands.",
+  "author": {
+    "name": "DOS",
+    "url": "https://luat.app/api-mcp"
+  },
+  "homepage": "https://luat.app/api-mcp",
+  "privacyPolicyUrl": "https://luat.app/api-mcp",
+  "repository": "https://github.com/DOS/Luat",
+  "license": "Apache-2.0",
+  "keywords": [
+    "vietnamese-law",
+    "legal-ai",
+    "mcp",
+    "citations",
+    "compliance",
+    "dos-law",
+    "luat"
+  ],
+  "commands": [
+    "./commands/luat-search.md",
+    "./commands/luat-verify.md",
+    "./commands/luat-audit.md"
+  ],
+  "mcpServers": "./.mcp.json"
+}
