@@ -1,0 +1,1072 @@
+/**
+ * DOS Law Microsoft Excel Office Script (https://api.dos.ai/v1/law)
+ *
+ * Compatible with Microsoft Excel on the web, Microsoft 365 Desktop, and Power Automate.
+ * Zero third-party dependencies. Never hardcode dos_sk_... keys in this file or workbook cells.
+ *
+ * Supported workflows:
+ *   1. batch_table         — Check every row in the active Excel Table (or used range) and write:
+ *                            Canonical URI | Trạng thái hiệu lực | Khoảng hiệu lực (valid_range) | Nguồn chính thức (official_url) | Ghi chú / Cảnh báo
+ *   2. tra_cuu             — traCuuLuat(): POST /v1/law/search
+ *   3. kiem_tra_hieu_luc   — kiemTraHieuLuc(): POST /v1/law/effectiveness (auto /citations/verify fallback for non-URI citations)
+ *   4. xac_minh_trich_dan  — xacMinhTrichDan(): POST /v1/law/citations/verify
+ *
+ * @license Apache-2.0
+ */
+
+const DOS_LAW_BASE_URL = "https://api.dos.ai/v1/law";
+const MAX_QUERY_CHARS = 1000;
+const MAX_CLAIM_CHARS = 4000;
+const MAX_DOC_NUMBER_CHARS = 128;
+const MAX_DOMAINS = 20;
+
+const ISO_DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
+const CANONICAL_URI_RE =
+  /^vn\/(?:hp|bl|luat|nq|pl|l|nd|qd|tt|ttlt|ct|vbhn|cv|tb|khac)\/(?:19|20|21)\d{2}\/[a-z0-9](?:[a-z0-9-]{0,62}[a-z0-9])?(?:\/(?:part|ch|sec|art|cl|pt|app)-[a-z0-9]+(?:-[a-z0-9]+)*)*$/;
+const SEGMENT_RE = /^(part|ch|sec|art|cl|pt|app)-([a-z0-9]+(?:-[a-z0-9]+)*)$/;
+const SEGMENT_DEPTH: Record<string, number> = {
+  part: 1,
+  app: 1,
+  ch: 2,
+  sec: 3,
+  art: 4,
+  cl: 5,
+  pt: 6,
+};
+
+const EFFECTIVENESS_STATUS_VI: Record<string, string> = {
+  effective: "Còn hiệu lực",
+  amended: "Sửa đổi một phần",
+  expired: "Hết hiệu lực",
+  not_yet_effective: "Chưa có hiệu lực",
+};
+
+const VERDICT_LABELS_VI: Record<string, string> = {
+  supported: "Hợp lệ (Có căn cứ)",
+  partially_supported: "Hỗ trợ một phần (Cần kiểm tra thêm)",
+  contradicted: "Mâu thuẫn với văn bản gốc",
+  not_found: "Không tìm thấy căn cứ",
+  expired: "Hết hiệu lực tại mốc ngày tra cứu",
+};
+
+type OfficeAction =
+  | "batch_table"
+  | "tra_cuu"
+  | "kiem_tra_hieu_luc"
+  | "xac_minh_trich_dan";
+
+interface ApiCallResult {
+  ok: boolean;
+  status: number;
+  data?: Record<string, unknown>;
+  message?: string;
+}
+
+interface LawRowResult {
+  ok: boolean;
+  canonicalUri: string;
+  statusVi: string;
+  validRangeText: string;
+  officialUrl: string;
+  notes: string;
+  summary: string;
+}
+
+interface BatchRunSummary {
+  processedRows: number;
+  succeededRows: number;
+  errorRows: number;
+  targetName: string;
+  message: string;
+}
+
+/**
+ * Main Office Script entry point for Excel on the web, M365 Desktop, and Power Automate.
+ *
+ * @param workbook Active Excel workbook injected by Office Scripts.
+ * @param apiKey Runtime DOS API key (dos_sk_...) or Power Automate Secure Input. Never hardcode here.
+ * @param action Workflow action: "batch_table" | "tra_cuu" | "kiem_tra_hieu_luc" | "xac_minh_trich_dan".
+ * @param inputText Query, Canonical URI, or citation for single-item actions (optional: defaults to active cell).
+ * @param asOfDate Point-in-time date in YYYY-MM-DD format (e.g., "2026-07-01").
+ * @param domains Optional comma-separated legal domain slugs (e.g., "tax,e-invoices").
+ * @param limit Maximum results for tra_cuu (1..50, default 3).
+ * @param targetSheetName Optional worksheet name (defaults to active worksheet).
+ */
+async function main(
+  workbook: ExcelScript.Workbook,
+  apiKey: string = "",
+  action: OfficeAction = "batch_table",
+  inputText: string = "",
+  asOfDate: string = "",
+  domains: string = "",
+  limit: number = 3,
+  targetSheetName: string = ""
+): Promise<BatchRunSummary | string> {
+  const keyCheck = validateApiKey_(apiKey);
+  if (!keyCheck.ok) {
+    throw new Error(keyCheck.message);
+  }
+
+  const trimmedDate = String(asOfDate ?? "").trim();
+  if (trimmedDate) {
+    const dateCheck = validateAsOfDate_(trimmedDate, { allowEmpty: false });
+    if (!dateCheck.ok) {
+      throw new Error(dateCheck.message);
+    }
+  }
+
+  if (action === "batch_table") {
+    return runActiveTableBatch(workbook, keyCheck.value, trimmedDate, targetSheetName);
+  }
+
+  const activeCell = workbook.getActiveCell();
+  const effectiveInput = String(inputText ?? "").trim() || String(activeCell.getText() ?? "").trim();
+  if (!effectiveInput) {
+    throw new Error(
+      "Thiếu nội dung đầu vào: Vui lòng nhập tham số inputText hoặc chọn ô chứa từ khóa/trích dẫn trước khi chạy."
+    );
+  }
+
+  let result: LawRowResult;
+  if (action === "tra_cuu") {
+    result = await traCuuLuat(keyCheck.value, effectiveInput, domains, limit, trimmedDate);
+  } else if (action === "kiem_tra_hieu_luc") {
+    result = await kiemTraHieuLuc(keyCheck.value, effectiveInput, trimmedDate);
+  } else {
+    result = await xacMinhTrichDan(keyCheck.value, effectiveInput, trimmedDate);
+  }
+
+  // If the user ran from an active cell without explicit inputText, write the summary to the neighbor cell.
+  if (!String(inputText ?? "").trim()) {
+    const sheet = activeCell.getWorksheet();
+    const outCell = sheet.getCell(activeCell.getRowIndex(), activeCell.getColumnIndex() + 1);
+    outCell.setValue(escapeSpreadsheetFormula_(result.summary));
+  }
+
+  return result.summary;
+}
+
+/**
+ * Tra cứu quy định pháp luật Việt Nam qua POST /v1/law/search.
+ */
+async function traCuuLuat(
+  apiKey: string,
+  query: string,
+  domains: string = "",
+  limit: number = 3,
+  asOfDate: string = ""
+): Promise<LawRowResult> {
+  const cleanQuery = String(query ?? "").trim().slice(0, MAX_QUERY_CHARS);
+  if (!cleanQuery) {
+    const msg = "Thiếu câu hỏi hoặc từ khóa tra cứu pháp luật.";
+    return {
+      ok: false,
+      canonicalUri: "",
+      statusVi: "Lỗi đầu vào",
+      validRangeText: "",
+      officialUrl: "",
+      notes: msg,
+      summary: msg,
+    };
+  }
+
+  const dateCheck = validateAsOfDate_(asOfDate, { allowEmpty: true });
+  if (!dateCheck.ok) {
+    return {
+      ok: false,
+      canonicalUri: "",
+      statusVi: "Lỗi ngày tra cứu",
+      validRangeText: "",
+      officialUrl: "",
+      notes: dateCheck.message,
+      summary: dateCheck.message,
+    };
+  }
+
+  const payload: Record<string, unknown> = {
+    query: cleanQuery,
+    limit: normalizeLimit_(limit, 3),
+  };
+  const parsedDomains = normalizeDomains_(domains);
+  if (parsedDomains.length > 0) {
+    payload.domains = parsedDomains;
+  }
+  if (dateCheck.value) {
+    payload.as_of_date = dateCheck.value;
+  }
+
+  const res = await callDosLawApi_(apiKey, "POST", "/search", payload);
+  if (!res.ok) {
+    return {
+      ok: false,
+      canonicalUri: "",
+      statusVi: `Lỗi HTTP ${res.status || "kết nối"}`,
+      validRangeText: "",
+      officialUrl: "",
+      notes: res.message || "Lỗi gọi API",
+      summary: res.message || "Lỗi gọi API",
+    };
+  }
+
+  const pack = res.data || {};
+  const evidence = Array.isArray(pack.evidence) ? (pack.evidence as Record<string, unknown>[]) : [];
+  const warnings = Array.isArray(pack.warnings) ? [...(pack.warnings as string[])] : [];
+
+  if (pack.confidence === "insufficient_evidence" || evidence.length === 0) {
+    const emptyMsg =
+      "Không đủ căn cứ pháp lý xác thực cho truy vấn này." +
+      (warnings.length > 0 ? ` Lưu ý: ${warnings.join(" | ")}` : "");
+    return {
+      ok: true,
+      canonicalUri: "",
+      statusVi: "Không đủ căn cứ",
+      validRangeText: "",
+      officialUrl: "",
+      notes: emptyMsg,
+      summary: emptyMsg,
+    };
+  }
+
+  if (evidence.some((item) => item && item.quality_tier === "silver")) {
+    warnings.push("Có nguồn mức silver: khuyến nghị đối chiếu văn bản gốc.");
+  }
+
+  const top = evidence[0] || {};
+  const lines = evidence.map((item, idx) => {
+    const statusLabel = mapEffectivenessStatusVi_(String(item.effectiveness_at_date || ""));
+    const rangeLabel = formatValidRange_(item.valid_range);
+    const heading = String(item.breadcrumb || item.title || "");
+    const excerpt = String(item.excerpt || "").trim().replace(/\s+/g, " ").slice(0, 220);
+    return (
+      `[${idx + 1}] ${String(item.doc_number || "N/A")}` +
+      (heading ? ` — ${heading}` : "") +
+      ` | ${statusLabel} (${rangeLabel})` +
+      ` | URI: ${String(item.node_uri || "")}` +
+      ` | Nguồn: ${String(item.official_url || "")}` +
+      (excerpt ? `\n    Trích: ${excerpt}` : "")
+    );
+  });
+  if (warnings.length > 0) {
+    lines.push(`Lưu ý: ${warnings.join(" | ")}`);
+  }
+
+  const notesParts: string[] = [];
+  if (top.doc_number) notesParts.push(String(top.doc_number));
+  if (evidence.length > 1) notesParts.push(`Tổng ${evidence.length} căn cứ`);
+  if (warnings.length > 0) notesParts.push(`Lưu ý: ${warnings.join(" | ")}`);
+
+  return {
+    ok: true,
+    canonicalUri: String(top.node_uri || ""),
+    statusVi: mapEffectivenessStatusVi_(String(top.effectiveness_at_date || "")),
+    validRangeText: formatValidRange_(top.valid_range),
+    officialUrl: String(top.official_url || ""),
+    notes: notesParts.join(" | "),
+    summary: lines.join("\n"),
+  };
+}
+
+/**
+ * Kiểm tra hiệu lực theo thời điểm qua POST /v1/law/effectiveness.
+ * Tự động gọi POST /v1/law/citations/verify làm fallback nếu đầu vào chưa phải Canonical URI.
+ */
+async function kiemTraHieuLuc(
+  apiKey: string,
+  uriOrCitation: string,
+  asOfDate: string = ""
+): Promise<LawRowResult> {
+  const target = String(uriOrCitation ?? "").trim();
+  if (!target) {
+    const msg = "Thiếu Canonical URI hoặc trích dẫn văn bản cần kiểm tra hiệu lực.";
+    return {
+      ok: false,
+      canonicalUri: "",
+      statusVi: "Lỗi đầu vào",
+      validRangeText: "",
+      officialUrl: "",
+      notes: msg,
+      summary: msg,
+    };
+  }
+
+  const dateCheck = validateAsOfDate_(asOfDate, { defaultToToday: true });
+  if (!dateCheck.ok) {
+    return {
+      ok: false,
+      canonicalUri: isCanonicalUri_(target) ? target : "",
+      statusVi: "Lỗi ngày tra cứu",
+      validRangeText: "",
+      officialUrl: "",
+      notes: dateCheck.message,
+      summary: dateCheck.message,
+    };
+  }
+  const dateStr = dateCheck.value;
+
+  let resolvedUri = target;
+  let docNumber = "";
+  let officialUrl = "";
+  const extraNotes: string[] = [];
+
+  if (!isCanonicalUri_(target)) {
+    const parsed = parseCitationString_(target);
+    const verifyPayload: Record<string, unknown> = {
+      claim_text: parsed.claimText,
+      cited_doc_number: parsed.citedDocNumber,
+      as_of_date: dateStr,
+    };
+    if (parsed.citedArticle) {
+      verifyPayload.cited_article = parsed.citedArticle;
+    }
+
+    const verifyRes = await callDosLawApi_(apiKey, "POST", "/citations/verify", verifyPayload);
+    if (!verifyRes.ok) {
+      return {
+        ok: false,
+        canonicalUri: "",
+        statusVi: `Lỗi HTTP ${verifyRes.status || "kết nối"}`,
+        validRangeText: "",
+        officialUrl: "",
+        notes: verifyRes.message || "Lỗi xác minh trích dẫn",
+        summary: verifyRes.message || "Lỗi xác minh trích dẫn",
+      };
+    }
+
+    const vData = verifyRes.data || {};
+    const vPack = (vData.evidence_pack as Record<string, unknown>) || {};
+    const vEvidence = Array.isArray(vPack.evidence)
+      ? (vPack.evidence as Record<string, unknown>[])
+      : [];
+
+    if (vEvidence.length === 0 || !vEvidence[0]?.node_uri) {
+      const notFoundMsg = `Không tìm thấy Canonical URI xác thực cho "${target}" tại ngày ${dateStr}.`;
+      return {
+        ok: true,
+        canonicalUri: "",
+        statusVi: "Không tìm thấy căn cứ",
+        validRangeText: "",
+        officialUrl: "",
+        notes: notFoundMsg,
+        summary: notFoundMsg,
+      };
+    }
+
+    resolvedUri = String(vEvidence[0].node_uri);
+    docNumber = String(vEvidence[0].doc_number || "");
+    officialUrl = String(vEvidence[0].official_url || "");
+    if (docNumber) {
+      extraNotes.push(docNumber);
+    }
+  }
+
+  const effRes = await callDosLawApi_(apiKey, "POST", "/effectiveness", {
+    doc_uri_or_node_uri: resolvedUri,
+    as_of_date: dateStr,
+  });
+  if (!effRes.ok) {
+    return {
+      ok: false,
+      canonicalUri: resolvedUri,
+      statusVi: `Lỗi HTTP ${effRes.status || "kết nối"}`,
+      validRangeText: "",
+      officialUrl,
+      notes: effRes.message || "Lỗi kiểm tra hiệu lực",
+      summary: effRes.message || "Lỗi kiểm tra hiệu lực",
+    };
+  }
+
+  const eff = effRes.data || {};
+  const finalUri = String(eff.uri || resolvedUri);
+
+  // Best-effort lookup for official_url when caller passed a Canonical URI directly.
+  if (!officialUrl && finalUri) {
+    const artRes = await callDosLawApi_(apiKey, "GET", "/article", undefined, {
+      node_uri: finalUri,
+      as_of_date: dateStr,
+    });
+    if (artRes.ok) {
+      const artPack = (artRes.data?.evidence_pack as Record<string, unknown>) || {};
+      const artEv = Array.isArray(artPack.evidence)
+        ? (artPack.evidence as Record<string, unknown>[])
+        : [];
+      if (artEv[0]?.official_url) {
+        officialUrl = String(artEv[0].official_url);
+      }
+      if (!docNumber && artEv[0]?.doc_number) {
+        docNumber = String(artEv[0].doc_number);
+        extraNotes.push(docNumber);
+      }
+    }
+  }
+
+  const statusVi = mapEffectivenessStatusVi_(String(eff.effectiveness_status || ""));
+  const validRangeText = formatValidRange_(eff.valid_range);
+  const edges = Array.isArray(eff.modifying_edges)
+    ? (eff.modifying_edges as Record<string, unknown>[])
+    : [];
+  const warnings = Array.isArray(eff.warnings) ? (eff.warnings as string[]) : [];
+
+  if (edges.length > 0) {
+    const edgesSummary = edges
+      .slice(0, 3)
+      .map(
+        (edge) =>
+          `${String(edge.relation_type || "modified_by")}: ${String(edge.source_node_uri || "")}` +
+          (edge.effective_from ? ` (${String(edge.effective_from)})` : "")
+      )
+      .join("; ");
+    extraNotes.push(`Tác động: ${edgesSummary}`);
+  }
+  if (warnings.length > 0) {
+    extraNotes.push(`Lưu ý: ${warnings.join(" | ")}`);
+  }
+
+  const summaryParts = [
+    `${statusVi} (mốc ${String(eff.as_of_date || dateStr)})${docNumber ? ` — ${docNumber}` : ""}`,
+    `Khoảng hiệu lực: ${validRangeText}`,
+    `URI: ${finalUri}`,
+  ];
+  if (officialUrl) summaryParts.push(`Nguồn: ${officialUrl}`);
+  if (extraNotes.length > 0) summaryParts.push(extraNotes.join(" | "));
+
+  return {
+    ok: true,
+    canonicalUri: finalUri,
+    statusVi,
+    validRangeText,
+    officialUrl,
+    notes: extraNotes.join(" | "),
+    summary: summaryParts.join(" | "),
+  };
+}
+
+/**
+ * Xác minh trích dẫn pháp lý chống bịa đặt qua POST /v1/law/citations/verify.
+ */
+async function xacMinhTrichDan(
+  apiKey: string,
+  citation: string,
+  asOfDate: string = ""
+): Promise<LawRowResult> {
+  const cleanCitation = String(citation ?? "").trim();
+  if (!cleanCitation) {
+    const msg = "Thiếu trích dẫn cần xác minh.";
+    return {
+      ok: false,
+      canonicalUri: "",
+      statusVi: "Lỗi đầu vào",
+      validRangeText: "",
+      officialUrl: "",
+      notes: msg,
+      summary: msg,
+    };
+  }
+
+  const dateCheck = validateAsOfDate_(asOfDate, { allowEmpty: true });
+  if (!dateCheck.ok) {
+    return {
+      ok: false,
+      canonicalUri: isCanonicalUri_(cleanCitation) ? cleanCitation : "",
+      statusVi: "Lỗi ngày tra cứu",
+      validRangeText: "",
+      officialUrl: "",
+      notes: dateCheck.message,
+      summary: dateCheck.message,
+    };
+  }
+  const dateStr = dateCheck.value;
+
+  let citedDocNumber = "";
+  let citedArticle = "";
+  let claimText = cleanCitation;
+
+  if (isCanonicalUri_(cleanCitation)) {
+    const artRes = await callDosLawApi_(apiKey, "GET", "/article", undefined, {
+      node_uri: cleanCitation,
+      ...(dateStr ? { as_of_date: dateStr } : {}),
+    });
+    if (!artRes.ok) {
+      return {
+        ok: false,
+        canonicalUri: cleanCitation,
+        statusVi: `Lỗi HTTP ${artRes.status || "kết nối"}`,
+        validRangeText: "",
+        officialUrl: "",
+        notes: artRes.message || "Lỗi truy vấn điều khoản",
+        summary: artRes.message || "Lỗi truy vấn điều khoản",
+      };
+    }
+    const artPack = (artRes.data?.evidence_pack as Record<string, unknown>) || {};
+    const artEv = Array.isArray(artPack.evidence)
+      ? (artPack.evidence as Record<string, unknown>[])
+      : [];
+    if (artEv.length === 0 || !artEv[0]?.doc_number) {
+      const notFoundUri = `Không tìm thấy căn cứ cho Canonical URI: ${cleanCitation}`;
+      return {
+        ok: true,
+        canonicalUri: cleanCitation,
+        statusVi: "Không tìm thấy căn cứ",
+        validRangeText: "",
+        officialUrl: "",
+        notes: notFoundUri,
+        summary: notFoundUri,
+      };
+    }
+    citedDocNumber = String(artEv[0].doc_number);
+    claimText = String(artEv[0].excerpt || cleanCitation);
+  } else {
+    const parsed = parseCitationString_(cleanCitation);
+    citedDocNumber = parsed.citedDocNumber;
+    citedArticle = parsed.citedArticle;
+    claimText = parsed.claimText;
+  }
+
+  const verifyPayload: Record<string, unknown> = {
+    claim_text: claimText.slice(0, MAX_CLAIM_CHARS),
+    cited_doc_number: citedDocNumber.slice(0, MAX_DOC_NUMBER_CHARS),
+  };
+  if (citedArticle) {
+    verifyPayload.cited_article = citedArticle.slice(0, MAX_DOC_NUMBER_CHARS);
+  }
+  if (dateStr) {
+    verifyPayload.as_of_date = dateStr;
+  }
+
+  const verifyRes = await callDosLawApi_(apiKey, "POST", "/citations/verify", verifyPayload);
+  if (!verifyRes.ok) {
+    return {
+      ok: false,
+      canonicalUri: "",
+      statusVi: `Lỗi HTTP ${verifyRes.status || "kết nối"}`,
+      validRangeText: "",
+      officialUrl: "",
+      notes: verifyRes.message || "Lỗi xác minh trích dẫn",
+      summary: verifyRes.message || "Lỗi xác minh trích dẫn",
+    };
+  }
+
+  const res = verifyRes.data || {};
+  const verdictVi = mapVerdictVi_(String(res.verdict || ""));
+  const pack = (res.evidence_pack as Record<string, unknown>) || {};
+  const evidence = Array.isArray(pack.evidence) ? (pack.evidence as Record<string, unknown>[]) : [];
+  const top = evidence[0] || {};
+  const warnings = Array.isArray(pack.warnings) ? [...(pack.warnings as string[])] : [];
+  if (top.quality_tier === "silver") {
+    warnings.push("Nguồn mức silver: khuyến nghị đối chiếu văn bản gốc.");
+  }
+
+  const effText =
+    res.effective_on_date === true
+      ? "Còn hiệu lực"
+      : res.effective_on_date === false
+      ? "Không còn hiệu lực"
+      : "Chưa xác định hiệu lực";
+
+  const canonicalUri = String(
+    top.node_uri || (isCanonicalUri_(cleanCitation) ? cleanCitation : "")
+  );
+  const validRangeText = formatValidRange_(top.valid_range);
+  const officialUrl = String(top.official_url || "");
+  const notesParts = [
+    `Tồn tại: ${res.citation_exists ? "Có" : "Không"}`,
+    `Hiệu lực: ${effText}`,
+  ];
+  if (top.doc_number) notesParts.unshift(String(top.doc_number));
+  if (warnings.length > 0) notesParts.push(`Lưu ý: ${warnings.join(" | ")}`);
+
+  const summaryParts = [
+    verdictVi,
+    `Tồn tại: ${res.citation_exists ? "Có" : "Không"}`,
+    `Hiệu lực: ${effText}`,
+  ];
+  if (canonicalUri) summaryParts.push(`URI: ${canonicalUri}`);
+  if (officialUrl) summaryParts.push(`Nguồn: ${officialUrl}`);
+  if (warnings.length > 0) summaryParts.push(`Lưu ý: ${warnings.join(" | ")}`);
+
+  return {
+    ok: true,
+    canonicalUri,
+    statusVi: verdictVi,
+    validRangeText,
+    officialUrl,
+    notes: notesParts.join(" | "),
+    summary: summaryParts.join(" | "),
+  };
+}
+
+/**
+ * Batch runner across rows of the active Excel Table (or active sheet used range).
+ * Writes structured Vietnamese output columns:
+ *   Canonical URI | Trạng thái hiệu lực | Khoảng hiệu lực (valid_range) | Nguồn chính thức (official_url) | Ghi chú / Cảnh báo
+ */
+async function runActiveTableBatch(
+  workbook: ExcelScript.Workbook,
+  apiKey: string,
+  defaultAsOfDate: string = "",
+  targetSheetName: string = ""
+): Promise<BatchRunSummary> {
+  const sheet = targetSheetName
+    ? workbook.getWorksheet(targetSheetName)
+    : workbook.getActiveWorksheet();
+  if (!sheet) {
+    throw new Error(`Không tìm thấy trang tính "${targetSheetName}".`);
+  }
+
+  const tables = sheet.getTables();
+  const table = tables.length > 0 ? tables[0] : undefined;
+
+  let headers: string[] = [];
+  let rows: string[][] = [];
+  let startRowIndex = 0;
+  let startColIndex = 0;
+  let targetName = sheet.getName();
+
+  if (table) {
+    targetName = `${sheet.getName()} / ${table.getName()}`;
+    headers = (table.getHeaderRowRange().getTexts()[0] || []).map((h) => String(h ?? ""));
+    const bodyRange = table.getRangeBetweenHeaderAndTotal();
+    rows = bodyRange.getTexts().map((r) => r.map((c) => String(c ?? "")));
+    startRowIndex = bodyRange.getRowIndex();
+    startColIndex = bodyRange.getColumnIndex();
+  } else {
+    const usedRange = sheet.getUsedRange();
+    if (!usedRange || usedRange.getRowCount() < 2) {
+      throw new Error(
+        "Trang tính chưa có dữ liệu bảng. Hãy tạo bảng (Ctrl+T) có dòng tiêu đề (vd: 'Trích dẫn / URI') và ít nhất 1 dòng dữ liệu."
+      );
+    }
+    const allTexts = usedRange.getTexts();
+    headers = (allTexts[0] || []).map((h) => String(h ?? ""));
+    rows = allTexts.slice(1).map((r) => r.map((c) => String(c ?? "")));
+    startRowIndex = usedRange.getRowIndex() + 1;
+    startColIndex = usedRange.getColumnIndex();
+  }
+
+  if (rows.length === 0) {
+    return {
+      processedRows: 0,
+      succeededRows: 0,
+      errorRows: 0,
+      targetName,
+      message: "Bảng hiện chưa có dòng dữ liệu nào để kiểm tra.",
+    };
+  }
+
+  const inputCol = findColumnIndex_(headers, [
+    "trich dan",
+    "citation",
+    "uri",
+    "van ban",
+    "truy van",
+    "query",
+  ]);
+  const effectiveInputCol = inputCol >= 0 ? inputCol : 0;
+  const modeCol = findColumnIndex_(headers, ["che do", "hanh dong", "mode", "action"]);
+  const dateCol = findColumnIndex_(headers, ["ngay tra cuu", "moc ngay", "as_of_date", "as of date"]);
+  const domainCol = findColumnIndex_(headers, ["linh vuc", "domains", "domain"]);
+
+  const outputSpec = [
+    { name: "Canonical URI", aliases: ["canonical uri", "node_uri"] },
+    { name: "Trạng thái hiệu lực", aliases: ["trang thai hieu luc", "trang thai", "status"] },
+    { name: "Khoảng hiệu lực (valid_range)", aliases: ["khoang hieu luc", "valid_range"] },
+    { name: "Nguồn chính thức (official_url)", aliases: ["nguon chinh thuc", "official_url"] },
+    { name: "Ghi chú / Cảnh báo", aliases: ["ghi chu", "canh bao", "notes", "warnings"] },
+  ];
+
+  const outputColIndices: number[] = [];
+  for (const colDef of outputSpec) {
+    let idx = findColumnIndex_(headers, colDef.aliases);
+    if (idx < 0) {
+      idx = headers.length;
+      if (table) {
+        table.addColumn(idx, undefined, colDef.name);
+      } else {
+        sheet.getCell(startRowIndex - 1, startColIndex + idx).setValue(colDef.name);
+      }
+      headers.push(colDef.name);
+    }
+    outputColIndices.push(idx);
+  }
+
+  let processedRows = 0;
+  let succeededRows = 0;
+  let errorRows = 0;
+
+  const colBuffers: string[][] = outputColIndices.map(() => []);
+
+  for (let r = 0; r < rows.length; r += 1) {
+    const row = rows[r] || [];
+    const cellInput = String(row[effectiveInputCol] ?? "").trim();
+    if (!cellInput) {
+      for (let c = 0; c < outputColIndices.length; c += 1) {
+        colBuffers[c].push("");
+      }
+      continue;
+    }
+
+    processedRows += 1;
+    const rawMode = modeCol >= 0 ? String(row[modeCol] ?? "") : "";
+    const rawDate = dateCol >= 0 ? String(row[dateCol] ?? "").trim() : "";
+    const rowDate = rawDate || defaultAsOfDate;
+    const rowDomains = domainCol >= 0 ? String(row[domainCol] ?? "") : "";
+    const mode = normalizeBatchMode_(rawMode);
+
+    let res: LawRowResult;
+    if (mode === "tra_cuu") {
+      res = await traCuuLuat(apiKey, cellInput, rowDomains, 3, rowDate);
+    } else if (mode === "xac_minh_trich_dan") {
+      res = await xacMinhTrichDan(apiKey, cellInput, rowDate);
+    } else {
+      res = await kiemTraHieuLuc(apiKey, cellInput, rowDate);
+    }
+
+    if (res.ok) {
+      succeededRows += 1;
+    } else {
+      errorRows += 1;
+    }
+
+    colBuffers[0].push(escapeSpreadsheetFormula_(res.canonicalUri));
+    colBuffers[1].push(escapeSpreadsheetFormula_(res.statusVi));
+    colBuffers[2].push(escapeSpreadsheetFormula_(res.validRangeText));
+    colBuffers[3].push(escapeSpreadsheetFormula_(res.officialUrl));
+    colBuffers[4].push(escapeSpreadsheetFormula_(res.notes));
+  }
+
+  for (let c = 0; c < outputColIndices.length; c += 1) {
+    const colIdx = outputColIndices[c];
+    const values2D = colBuffers[c].map((v) => [v]);
+    const targetRange = sheet.getRangeByIndexes(startRowIndex, startColIndex + colIdx, rows.length, 1);
+    targetRange.setValues(values2D);
+  }
+
+  sheet
+    .getRangeByIndexes(startRowIndex - 1, startColIndex, rows.length + 1, headers.length)
+    .getFormat()
+    .autofitColumns();
+
+  return {
+    processedRows,
+    succeededRows,
+    errorRows,
+    targetName,
+    message: `Đã xử lý ${processedRows} dòng trên "${targetName}" (${succeededRows} thành công, ${errorRows} lỗi).`,
+  };
+}
+
+// ============================================================================
+// Internal helpers (zero external dependencies)
+// ============================================================================
+
+async function callDosLawApi_(
+  apiKey: string,
+  method: string,
+  path: string,
+  body?: Record<string, unknown>,
+  query?: Record<string, string | undefined>
+): Promise<ApiCallResult> {
+  const keyCheck = validateApiKey_(apiKey);
+  if (!keyCheck.ok) {
+    return { ok: false, status: 0, message: keyCheck.message };
+  }
+
+  let url = DOS_LAW_BASE_URL + path;
+  if (query) {
+    const qsParts: string[] = [];
+    for (const key of Object.keys(query)) {
+      const val = query[key];
+      if (val !== undefined && val !== null && String(val) !== "") {
+        qsParts.push(`${encodeURIComponent(key)}=${encodeURIComponent(String(val))}`);
+      }
+    }
+    if (qsParts.length > 0) {
+      url += `?${qsParts.join("&")}`;
+    }
+  }
+
+  const headers: Record<string, string> = {
+    Authorization: `Bearer ${keyCheck.value}`,
+    Accept: "application/json",
+  };
+  const init: RequestInit = {
+    method: method.toUpperCase(),
+    headers,
+  };
+  if (body !== undefined) {
+    headers["Content-Type"] = "application/json";
+    init.body = JSON.stringify(body);
+  }
+
+  let response: Response;
+  try {
+    response = await fetch(url, init);
+  } catch (err) {
+    const errText = sanitizeSecrets_(err instanceof Error ? err.message : String(err), keyCheck.value);
+    return { ok: false, status: 0, message: `Lỗi kết nối api.dos.ai: ${errText}` };
+  }
+
+  const rawText = await response.text();
+  let parsed: Record<string, unknown> | null = null;
+  if (rawText) {
+    try {
+      parsed = JSON.parse(rawText) as Record<string, unknown>;
+    } catch {
+      parsed = null;
+    }
+  }
+
+  if (response.status >= 200 && response.status < 300) {
+    return { ok: true, status: response.status, data: parsed || {} };
+  }
+
+  const errObj = (parsed?.error as Record<string, unknown>) || {};
+  const errCode = errObj.code ? String(errObj.code) : "";
+  const errMsg = sanitizeSecrets_(errObj.message ? String(errObj.message) : "", keyCheck.value);
+  const reqId = String(errObj.request_id || response.headers.get("x-request-id") || "");
+  const reqSuffix = reqId ? ` [Request-Id: ${sanitizeSecrets_(reqId, keyCheck.value)}]` : "";
+
+  if (response.status === 401) {
+    return {
+      ok: false,
+      status: 401,
+      message:
+        "Lỗi 401 (UNAUTHORIZED): API key không hợp lệ hoặc đã hết hạn. Kiểm tra lại tham số apiKey hoặc Power Automate Secure Input." +
+        reqSuffix,
+    };
+  }
+  if (response.status === 402) {
+    return {
+      ok: false,
+      status: 402,
+      message:
+        "Lỗi 402 (Payment Required): Tài khoản đã hết hạn mức hoặc tính năng yêu cầu nâng cấp gói / nạp credit tại https://app.dos.ai/billing." +
+        reqSuffix,
+    };
+  }
+  if (response.status === 429) {
+    const retryAfter = response.headers.get("retry-after") || "";
+    const retryNote = retryAfter
+      ? ` Vui lòng thử lại sau ${retryAfter} giây.`
+      : " Vui lòng thử lại sau ít phút.";
+    return {
+      ok: false,
+      status: 429,
+      message: `Lỗi 429 (Rate Limit): Vượt giới hạn tần suất gọi API.${retryNote}${reqSuffix}`,
+    };
+  }
+  if (response.status === 503 && errCode === "AI_DISABLED") {
+    return {
+      ok: false,
+      status: 503,
+      message: `Lỗi 503 (AI_DISABLED): Tính năng AI đang bị tắt cho tổ chức/môi trường.${reqSuffix}`,
+    };
+  }
+
+  return {
+    ok: false,
+    status: response.status,
+    message:
+      `Lỗi API HTTP ${response.status}` +
+      (errCode ? ` (${errCode})` : "") +
+      (errMsg ? `: ${errMsg}` : "") +
+      reqSuffix,
+  };
+}
+
+function validateApiKey_(apiKey: string): { ok: true; value: string } | { ok: false; message: string } {
+  const clean = typeof apiKey === "string" ? apiKey.trim() : "";
+  if (!clean) {
+    return {
+      ok: false,
+      message:
+        "Thiếu API key: Vui lòng truyền tham số apiKey khi chạy Script (hoặc qua Power Automate Secure Input). Lấy khóa tại https://app.dos.ai.",
+    };
+  }
+  const lower = clean.toLowerCase();
+  if (
+    lower === "dos_sk_..." ||
+    lower === "your_api_key" ||
+    lower === "your-dos-api-key" ||
+    lower === "paste_your_dos_api_key" ||
+    clean.includes("...") ||
+    /\s/.test(clean)
+  ) {
+    return {
+      ok: false,
+      message: "API key không hợp lệ: Vui lòng nhập khóa dos_sk_... thực tế từ https://app.dos.ai.",
+    };
+  }
+  return { ok: true, value: clean };
+}
+
+function validateAsOfDate_(
+  rawDate: string,
+  options: { allowEmpty?: boolean; defaultToToday?: boolean }
+): { ok: true; value: string } | { ok: false; message: string } {
+  const text = String(rawDate ?? "").trim();
+  if (!text) {
+    if (options.defaultToToday) {
+      return { ok: true, value: getTodayIsoDate_() };
+    }
+    if (options.allowEmpty) {
+      return { ok: true, value: "" };
+    }
+    return {
+      ok: false,
+      message: "Thiếu ngày as_of_date: Vui lòng nhập theo định dạng YYYY-MM-DD (vd: 2026-07-01).",
+    };
+  }
+
+  if (!ISO_DATE_RE.test(text)) {
+    return {
+      ok: false,
+      message: `Ngày không đúng định dạng YYYY-MM-DD ("${text}"). Ví dụ hợp lệ: 2026-07-01.`,
+    };
+  }
+
+  const parts = text.split("-");
+  const year = Number(parts[0]);
+  const month = Number(parts[1]);
+  const day = Number(parts[2]);
+  const dt = new Date(Date.UTC(year, month - 1, day));
+  if (dt.getUTCFullYear() !== year || dt.getUTCMonth() !== month - 1 || dt.getUTCDate() !== day) {
+    return {
+      ok: false,
+      message: `Ngày lịch không tồn tại ("${text}"). Vui lòng kiểm tra lại định dạng YYYY-MM-DD.`,
+    };
+  }
+
+  return { ok: true, value: text };
+}
+
+function getTodayIsoDate_(): string {
+  try {
+    return new Intl.DateTimeFormat("en-CA", {
+      timeZone: "Asia/Ho_Chi_Minh",
+      year: "numeric",
+      month: "2-digit",
+      day: "2-digit",
+    }).format(new Date());
+  } catch {
+    return new Date().toISOString().slice(0, 10);
+  }
+}
+
+function isCanonicalUri_(value: string): boolean {
+  const trimmed = String(value ?? "").trim();
+  if (trimmed.length < 8 || trimmed.length > 256 || !CANONICAL_URI_RE.test(trimmed)) {
+    return false;
+  }
+  const segments = trimmed.split("/").slice(4);
+  let lastDepth = 0;
+  for (const seg of segments) {
+    const m = seg.match(SEGMENT_RE);
+    if (!m) return false;
+    const depth = SEGMENT_DEPTH[m[1]] || 0;
+    if (depth <= lastDepth) return false;
+    lastDepth = depth;
+  }
+  return true;
+}
+
+function parseCitationString_(rawText: string): {
+  claimText: string;
+  citedDocNumber: string;
+  citedArticle: string;
+} {
+  const text = String(rawText ?? "").trim().replace(/\s+/g, " ");
+  const docMatch = text.match(/\d{1,5}(?:\/\d{4})?\/[A-Za-z0-9ĐđÀ-ỹ-]+/i);
+  const articleMatch = text.match(
+    /(?:Điểm\s+[a-zđ0-9]+\s+)?(?:Khoản\s+\d+[a-z]?\s+)?Điều\s+\d+[a-z]?/i
+  );
+  return {
+    claimText: text.slice(0, MAX_CLAIM_CHARS),
+    citedDocNumber: (docMatch ? docMatch[0] : text).slice(0, MAX_DOC_NUMBER_CHARS),
+    citedArticle: articleMatch ? articleMatch[0].trim().slice(0, MAX_DOC_NUMBER_CHARS) : "",
+  };
+}
+
+function normalizeDomains_(domains: string): string[] {
+  if (!domains) return [];
+  const items: string[] = [];
+  for (const part of String(domains).split(",")) {
+    const clean = part.trim();
+    if (clean && items.indexOf(clean) === -1) {
+      items.push(clean);
+    }
+  }
+  return items.slice(0, MAX_DOMAINS);
+}
+
+function normalizeLimit_(limit: number, defaultVal: number): number {
+  const n = Number.parseInt(String(limit ?? ""), 10);
+  if (!Number.isFinite(n)) return defaultVal;
+  return Math.min(Math.max(n, 1), 50);
+}
+
+function mapEffectivenessStatusVi_(status: string): string {
+  return EFFECTIVENESS_STATUS_VI[status] || status || "Chưa rõ";
+}
+
+function mapVerdictVi_(verdict: string): string {
+  return VERDICT_LABELS_VI[verdict] || verdict || "Chưa rõ";
+}
+
+function formatValidRange_(validRange: unknown): string {
+  if (!Array.isArray(validRange) || validRange.length !== 2) {
+    return "Không rõ";
+  }
+  return `${validRange[0] || "..."} → ${validRange[1] || "hiện tại"}`;
+}
+
+function normalizeHeader_(text: string): string {
+  return String(text ?? "")
+    .trim()
+    .toLowerCase()
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .replace(/đ/g, "d")
+    .replace(/\s+/g, " ");
+}
+
+function findColumnIndex_(headers: string[], aliases: string[]): number {
+  for (let i = 0; i < headers.length; i += 1) {
+    const norm = normalizeHeader_(headers[i]);
+    if (!norm) continue;
+    for (const alias of aliases) {
+      if (norm === alias || norm.includes(alias)) {
+        return i;
+      }
+    }
+  }
+  return -1;
+}
+
+function normalizeBatchMode_(rawMode: string): "kiem_tra_hieu_luc" | "xac_minh_trich_dan" | "tra_cuu" {
+  const norm = normalizeHeader_(rawMode);
+  if (!norm || norm.includes("hieu") || norm.includes("effect")) {
+    return "kiem_tra_hieu_luc";
+  }
+  if (norm.includes("xac") || norm.includes("verify")) {
+    return "xac_minh_trich_dan";
+  }
+  if (norm.includes("tra") || norm.includes("search")) {
+    return "tra_cuu";
+  }
+  return "kiem_tra_hieu_luc";
+}
+
+function escapeSpreadsheetFormula_(value: string): string {
+  const str = String(value ?? "");
+  return /^[=+\-@\t\r]/.test(str) ? "'" + str : str;
+}
+
+function sanitizeSecrets_(text: string, extraSecret: string = ""): string {
+  let out = String(text ?? "")
+    .replace(/Bearer\s+[^\s"',;]+/gi, "Bearer [REDACTED]")
+    .replace(/dos_sk_[A-Za-z0-9_.-]+/g, "dos_sk_[REDACTED]");
+  if (extraSecret && extraSecret.length >= 6) {
+    out = out.split(extraSecret).join("[REDACTED]");
+  }
+  return out;
+}

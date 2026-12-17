@@ -2,7 +2,7 @@
 
 > **Language / Ngôn ngữ:** English | [Tiếng Việt](./README.vi.md)
 
-Reusable, open-source (`Apache-2.0`) **Agent Skills** (`SKILL.md`) designed around **DOS Legal Core** (`https://api.dos.ai/mcp/law`, `MCP 2025-03-26`, and [`@dos.ai/law@0.7.0`](../sdks/typescript/README.md)) for accurate Vietnamese legal research, anti-hallucination citation checks, and enterprise compliance monitoring.
+Reusable, open-source (`Apache-2.0`) **Agent Skills** (`SKILL.md`) designed around **DOS Legal Core** (`https://api.dos.ai/mcp/law`, `MCP 2025-03-26`, and [`@dos.ai/law@0.7.0`](../sdks/typescript/README.md)) for accurate Vietnamese legal research, anti-hallucination citation checks, contract review, tax deadline verification, labor/HR checks, and enterprise compliance monitoring.
 
 ## Included Skills
 
@@ -11,12 +11,15 @@ Reusable, open-source (`Apache-2.0`) **Agent Skills** (`SKILL.md`) designed arou
 | **`vn-law-research`** | [`vn-law-research/SKILL.md`](./vn-law-research/SKILL.md) | `search_laws`, `get_article`, `get_law_as_of`, `compare_versions`, `get_related_laws` | Bitemporal Vietnamese legal search (central & 64 provinces, 5 advanced filters), point-in-time consolidation, clause diffs, and relation graphs |
 | **`vn-citation-verify`** | [`vn-citation-verify/SKILL.md`](./vn-citation-verify/SKILL.md) | `verify_citation`, `check_effectiveness` | Strict anti-hallucination citation verification requiring Canonical URIs, immutable `version_id`s, and `as_of_date` effectiveness checks |
 | **`vn-compliance-check`** | [`vn-compliance-check/SKILL.md`](./vn-compliance-check/SKILL.md) | `check_obligations`, `get_wiki_topic`, `get_recent_changes`, `subscribe_changes` | Fail-closed enterprise compliance obligations (`human_approved` rules), Legal Wiki discovery, change feeds, and HMAC-SHA256 webhooks |
+| **`vn-contract-review`** | [`vn-contract-review/SKILL.md`](./vn-contract-review/SKILL.md) | `search_laws`, `get_article`, `get_law_as_of`, `check_effectiveness`, `compare_versions`, `get_related_laws`, `verify_citation` | Contract clause review and statutory citation verification with strict fail-closed `insufficient_evidence` guardrails and dual `as_of_date` checks |
+| **`vn-tax-deadline-check`** | [`vn-tax-deadline-check/SKILL.md`](./vn-tax-deadline-check/SKILL.md) | `search_laws`, `get_article`, `get_law_as_of`, `compare_versions`, `get_related_laws`, `check_effectiveness`, `verify_citation`, `get_wiki_topic`, `get_recent_changes`, `check_obligations`, `subscribe_changes` | Point-in-time VAT, e-invoice, and tax research (`as_of_date`, consolidated views, clause diffs, guiding circulars) paired with `human_approved` filing deadlines (`check_obligations`) |
+| **`vn-labor-hr-check`** | [`vn-labor-hr-check/SKILL.md`](./vn-labor-hr-check/SKILL.md) | `search_laws`, `get_article`, `get_law_as_of`, `check_effectiveness`, `compare_versions`, `get_related_laws`, `get_recent_changes`, `get_wiki_topic`, `verify_citation`, `check_obligations`, `subscribe_changes` | Labor Code, BHXH/BHYT/BHTN social insurance, and regional minimum-wage checks enforcing valid `scope`/`province` combinations (never `province` with `scope: "central"`) |
 
 ---
 
 ## Quick Install (`npx skills`)
 
-Install all 3 skills directly from `DOS/Luat`:
+Install all 6 skills directly from `DOS/Luat`:
 
 ```bash
 # List available skills in DOS/Luat
@@ -24,7 +27,7 @@ npx skills add DOS/Luat --list
 
 # Install all skills interactively or specify individual skills
 npx skills add DOS/Luat
-npx skills add DOS/Luat --skill vn-law-research --skill vn-citation-verify --skill vn-compliance-check
+npx skills add DOS/Luat --skill vn-law-research --skill vn-citation-verify --skill vn-compliance-check --skill vn-contract-review --skill vn-tax-deadline-check --skill vn-labor-hr-check
 ```
 
 ---
@@ -41,7 +44,7 @@ These skills instruct your agent to call the **11 tools** exposed by `https://ap
 
 ## Install Manually by AI Coding Client
 
-Copy the desired skill folders (`vn-law-research/`, `vn-citation-verify/`, `vn-compliance-check/`) into your client's skills directory, and pair with the matching MCP config template from [`../mcp/configs/`](../mcp/configs/):
+Copy the desired skill folders (`vn-law-research/`, `vn-citation-verify/`, `vn-compliance-check/`, `vn-contract-review/`, `vn-tax-deadline-check/`, `vn-labor-hr-check/`) into your client's skills directory, and pair with the matching MCP config template from [`../mcp/configs/`](../mcp/configs/):
 
 ### Claude Code
 - **Project scope:** `.claude/skills/<skill-name>/SKILL.md`
