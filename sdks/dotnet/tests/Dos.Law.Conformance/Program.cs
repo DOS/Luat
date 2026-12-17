@@ -84,12 +84,41 @@ if (modes.Contains("all") || modes.Contains("hmac"))
     }
 }
 
+var businessRiskAdvertised = cfg.EnableBusinessRisk;
+
+if (modes.Contains("all") || modes.Contains("mcp"))
+{
+    if (!string.IsNullOrEmpty(cfg.McpEndpoint))
+    {
+        executed++;
+        var (mcpTools, advertised) = await VerifyMcpAsync(
+            rep,
+            cfg.McpEndpoint,
+            cfg.McpApiKey ?? string.Empty,
+            cfg.ExpectedMcpTools,
+            cfg.EnableBusinessRisk);
+        output.McpTools = mcpTools;
+        if (advertised)
+        {
+            businessRiskAdvertised = true;
+        }
+    }
+    else if (!modes.Contains("all"))
+    {
+        rep.Check(false, "mcp mode requested without mcpEndpoint input");
+    }
+}
+
 if (modes.Contains("all") || modes.Contains("rest"))
 {
     if (!string.IsNullOrEmpty(cfg.RestBaseUrl))
     {
         executed++;
-        output.RestRoutes = await VerifyRestAsync(rep, cfg.RestBaseUrl, cfg.RestApiKey ?? string.Empty);
+        output.RestRoutes = await VerifyRestAsync(
+            rep,
+            cfg.RestBaseUrl,
+            cfg.RestApiKey ?? string.Empty,
+            businessRiskAdvertised);
     }
     else if (!modes.Contains("all"))
     {
@@ -97,21 +126,9 @@ if (modes.Contains("all") || modes.Contains("rest"))
     }
 }
 
-if (modes.Contains("all") || modes.Contains("mcp"))
+if (businessRiskAdvertised)
 {
-    if (!string.IsNullOrEmpty(cfg.McpEndpoint))
-    {
-        executed++;
-        output.McpTools = await VerifyMcpAsync(
-            rep,
-            cfg.McpEndpoint,
-            cfg.McpApiKey ?? string.Empty,
-            cfg.ExpectedMcpTools);
-    }
-    else if (!modes.Contains("all"))
-    {
-        rep.Check(false, "mcp mode requested without mcpEndpoint input");
-    }
+    VerifyTaxCodeValidator(rep);
 }
 
 if (executed == 0)
@@ -475,7 +492,24 @@ static List<HmacVectorOutput> VerifyHmac(
     return results;
 }
 
-static async Task<List<string>?> VerifyRestAsync(Reporter rep, string baseUrl, string apiKey)
+static void VerifyTaxCodeValidator(Reporter rep)
+{
+    rep.Check(TaxCodeValidator.IsValidTaxCode("0101234567"), "TaxCodeValidator should accept 10-digit enterprise MST");
+    rep.Check(TaxCodeValidator.IsValidTaxCode("0101234567-001"), "TaxCodeValidator should accept 10-3 branch MST");
+    rep.Check(TaxCodeValidator.IsValidTaxCode("079090001234"), "TaxCodeValidator should accept 12-digit CCCD HKD");
+    rep.Check(TaxCodeValidator.ClassifyTaxCodeKind("0101234567") == BusinessEntityKind.Enterprise, "ClassifyTaxCodeKind 10-digit");
+    rep.Check(TaxCodeValidator.ClassifyTaxCodeKind("0101234567-001") == BusinessEntityKind.Branch, "ClassifyTaxCodeKind 10-3");
+    rep.Check(TaxCodeValidator.ClassifyTaxCodeKind("079090001234") == BusinessEntityKind.Household, "ClassifyTaxCodeKind 12-digit");
+
+    // Strict ASCII guards (reject Unicode digits, newlines, whitespace, invalid lengths)
+    rep.Check(!TaxCodeValidator.IsValidTaxCode("0101234567\n"), "TaxCodeValidator must reject trailing newline");
+    rep.Check(!TaxCodeValidator.IsValidTaxCode("01012345\u0666\u0667"), "TaxCodeValidator must reject Arabic-Indic digits");
+    rep.Check(!TaxCodeValidator.IsValidTaxCode("01012345\uff16\uff17"), "TaxCodeValidator must reject fullwidth digits");
+    rep.Check(!TaxCodeValidator.IsValidTaxCode("010123456"), "TaxCodeValidator must reject 9-digit code");
+    rep.Check(!TaxCodeValidator.IsValidTaxCode(" 0101234567"), "TaxCodeValidator must reject leading whitespace");
+}
+
+static async Task<List<string>?> VerifyRestAsync(Reporter rep, string baseUrl, string apiKey, bool enableBusinessRisk)
 {
     if (!TryRequireLoopbackEndpoint(baseUrl, "REST", out var loopErr))
     {
@@ -664,14 +698,64 @@ static async Task<List<string>?> VerifyRestAsync(Reporter rep, string baseUrl, s
         // 19. DeleteAnnotation -> DELETE /annotations/{id}
         var delAnn = await client.DeleteAnnotationAsync("01950000-0000-7000-8000-000000000020", ct);
         rep.Check(delAnn.Deleted, "DeleteAnnotation response mismatch");
+
+        if (enableBusinessRisk)
+        {
+            // 20. GetEntitlements -> GET /entitlements
+            var ent = await client.GetEntitlementsAsync(ct);
+            rep.Check(!string.IsNullOrEmpty(ent.Tier) && !string.IsNullOrEmpty(ent.WatchlistPlan) && ent.WatchlistMaxMsts >= 5, "GetEntitlements response mismatch");
+
+            // 21. CheckBusinessRisk -> POST /risk/lookup (JSON POST body, never query string)
+            var risk = await client.CheckBusinessRiskAsync(new CheckBusinessRiskRequest
+            {
+                TaxCode = "0101234567",
+                IncludeIndustries = true,
+                IncludeFuzzyMatches = false,
+            }, ct);
+            rep.Check(risk.TaxCode == "0101234567" && !string.IsNullOrEmpty(risk.OverallStatus), "CheckBusinessRisk response mismatch");
+
+            // 22. CheckInvoiceVendorRisk -> POST /risk/invoice-check
+            var inv = await client.CheckInvoiceVendorRiskAsync(new CheckInvoiceVendorRiskRequest
+            {
+                TaxCode = "0101234567",
+                InvoiceDate = "2025-08-15",
+                InvoiceAmountVnd = 10_000_000,
+                InvoiceType = InvoiceType.VatEinvoice,
+            }, ct);
+            rep.Check(inv.TaxCode == "0101234567" && !string.IsNullOrEmpty(inv.TemporalVerdict), "CheckInvoiceVendorRisk response mismatch");
+
+            // 23. ListMstWatchlist -> GET /risk/watchlist
+            var wl = await client.ListMstWatchlistAsync(new ListMstWatchlistQuery { Limit = 50, Offset = 0 }, ct);
+            rep.Check(!string.IsNullOrEmpty(wl.WatchlistPlan) && wl.WatchlistMaxMsts >= 5, "ListMstWatchlist response mismatch");
+
+            // 24. AddMstWatchlist -> POST /risk/watchlist
+            var added = await client.AddMstWatchlistAsync(new AddMstWatchlistRequest
+            {
+                Items = [new AddMstWatchlistItemInput { TaxCode = "0101234567", Label = "Vendor A" }],
+            }, ct);
+            rep.Check(!string.IsNullOrEmpty(added.SubscriptionId), "AddMstWatchlist response mismatch");
+
+            // 25. DeleteMstWatchlistItem -> DELETE /risk/watchlist/{id}
+            var delWl = await client.DeleteMstWatchlistItemAsync("01950000-0000-7000-8000-000000000030", ct);
+            rep.Check(delWl.Deleted && delWl.ItemId == "01950000-0000-7000-8000-000000000030", "DeleteMstWatchlistItem response mismatch");
+
+            // 26. CreateBusinessRiskCorrection -> POST /risk/corrections
+            var corr = await client.CreateBusinessRiskCorrectionAsync(new CreateBusinessRiskCorrectionRequest
+            {
+                TaxCode = "0101234567",
+                ReinstatementNoticeNumber = "TB-2026-001",
+                EvidenceNote = "Taxpayer status restored to 00 per official notice.",
+            }, ct);
+            rep.Check(!string.IsNullOrEmpty(corr.RequestId) && corr.TaxCode == "0101234567", "CreateBusinessRiskCorrection response mismatch");
+        }
     }
     catch (Exception ex)
     {
         rep.Check(false, $"REST verification threw exception: {ex.Message}");
     }
 
-    (string Method, string Path, bool HasBody)[] expectedRoutes =
-    [
+    var expectedRoutesList = new List<(string Method, string Path, bool HasBody)>
+    {
         ("GET", "/v1/law/catalog", false),
         ("POST", "/v1/law/search", true),
         ("GET", "/v1/law/article", false),
@@ -691,7 +775,19 @@ static async Task<List<string>?> VerifyRestAsync(Reporter rep, string baseUrl, s
         ("GET", "/v1/law/annotations", false),
         ("POST", "/v1/law/annotations", true),
         ("DELETE", "/v1/law/annotations/01950000-0000-7000-8000-000000000020", false),
-    ];
+    };
+    if (enableBusinessRisk)
+    {
+        expectedRoutesList.Add(("GET", "/v1/law/entitlements", false));
+        expectedRoutesList.Add(("POST", "/v1/law/risk/lookup", true));
+        expectedRoutesList.Add(("POST", "/v1/law/risk/invoice-check", true));
+        expectedRoutesList.Add(("GET", "/v1/law/risk/watchlist", false));
+        expectedRoutesList.Add(("POST", "/v1/law/risk/watchlist", true));
+        expectedRoutesList.Add(("DELETE", "/v1/law/risk/watchlist/01950000-0000-7000-8000-000000000030", false));
+        expectedRoutesList.Add(("POST", "/v1/law/risk/corrections", true));
+    }
+
+    var expectedRoutes = expectedRoutesList.ToArray();
 
     var captured = recording.Snapshot();
     rep.Check(captured.Count == expectedRoutes.Length, $"expected {expectedRoutes.Length} REST requests, captured {captured.Count}");
@@ -753,16 +849,17 @@ static async Task<List<string>?> VerifyRestAsync(Reporter rep, string baseUrl, s
     return routes;
 }
 
-static async Task<List<string>?> VerifyMcpAsync(
+static async Task<(List<string>? Tools, bool BusinessRiskAdvertised)> VerifyMcpAsync(
     Reporter rep,
     string endpoint,
     string apiKey,
-    List<string>? expectedTools)
+    List<string>? expectedTools,
+    bool enableBusinessRisk)
 {
     if (!TryRequireLoopbackEndpoint(endpoint, "MCP", out var loopErr))
     {
         rep.Check(false, loopErr);
-        return null;
+        return (null, false);
     }
 
     using var innerHandler = new SocketsHttpHandler { AllowAutoRedirect = false };
@@ -780,6 +877,7 @@ static async Task<List<string>?> VerifyMcpAsync(
     using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(15));
     var ct = cts.Token;
     var called = new List<string>();
+    var hasBusinessRisk = enableBusinessRisk;
 
     try
     {
@@ -790,7 +888,12 @@ static async Task<List<string>?> VerifyMcpAsync(
         await mcp.PingAsync(ct);
 
         var toolsRes = await mcp.ListToolsAsync(ct);
-        rep.Check(toolsRes.Tools.Count == 11, $"MCP ListTools count = {toolsRes.Tools.Count}, want 11");
+        rep.Check(toolsRes.Tools.Count is 11 or 13, $"MCP ListTools count = {toolsRes.Tools.Count}, want 11 or 13");
+        if (toolsRes.Tools.Any(t => string.Equals(t.Name, "check_business_risk", StringComparison.Ordinal)))
+        {
+            hasBusinessRisk = true;
+        }
+
         if (expectedTools is { Count: > 0 })
         {
             var gotNames = toolsRes.Tools.Select(t => t.Name).ToList();
@@ -800,8 +903,8 @@ static async Task<List<string>?> VerifyMcpAsync(
         var rawRes = await mcp.CallToolAsync("search_laws", new Dictionary<string, object?> { ["query"] = "hóa đơn điện tử" }, ct);
         AssertMcpToolResult(rep, "CallTool(search_laws)", "search_laws", rawRes);
 
-        (string Name, Func<Task<McpToolCallResult>> Call)[] toolCalls =
-        [
+        var toolCalls = new List<(string Name, Func<Task<McpToolCallResult>> Call)>
+        {
             ("search_laws", () => mcp.SearchLawsAsync(new SearchLawsRequest { Query = "hóa đơn điện tử" }, ct)),
             ("get_article", () => mcp.GetArticleAsync(new GetArticleRequest { NodeUri = "vn/nd/2020/123-nd-cp/art-10/cl-2" }, ct)),
             ("get_law_as_of", () => mcp.GetLawAsOfAsync(new GetLawAsOfRequest { DocUri = "vn/nd/2020/123-nd-cp", AsOfDate = "2025-12-31" }, ct)),
@@ -813,7 +916,13 @@ static async Task<List<string>?> VerifyMcpAsync(
             ("verify_citation", () => mcp.VerifyCitationAsync(new VerifyCitationRequest { ClaimText = "claim", CitedDocNumber = "123/2020/ND-CP" }, ct)),
             ("check_obligations", () => mcp.CheckObligationsAsync(new CheckObligationsRequest { EntityProfile = new EntityProfile { EntityType = EntityType.Sme }, PeriodYM = "2026-07" }, ct)),
             ("subscribe_changes", () => mcp.SubscribeChangesAsync(new SubscribeChangesRequest { Domains = ["tax"], WebhookUrl = "https://example.com/hook" }, ct)),
-        ];
+        };
+
+        if (hasBusinessRisk)
+        {
+            toolCalls.Add(("check_business_risk", () => mcp.CheckBusinessRiskAsync(new CheckBusinessRiskRequest { TaxCode = "0101234567" }, ct)));
+            toolCalls.Add(("check_invoice_vendor_risk", () => mcp.CheckInvoiceVendorRiskAsync(new CheckInvoiceVendorRiskRequest { TaxCode = "0101234567", InvoiceDate = "2025-08-15" }, ct)));
+        }
 
         foreach (var (name, call) in toolCalls)
         {
@@ -829,8 +938,9 @@ static async Task<List<string>?> VerifyMcpAsync(
         rep.Check(false, $"MCP verification threw exception: {ex.Message}");
     }
 
+    var expectedRequests = hasBusinessRisk ? 18 : 16;
     var captured = recording.Snapshot();
-    rep.Check(captured.Count == 16, $"expected 16 MCP HTTP requests, captured {captured.Count}");
+    rep.Check(captured.Count == expectedRequests, $"expected {expectedRequests} MCP HTTP requests, captured {captured.Count}");
 
     var wantAuth = "Bearer " + apiKey;
     var wantUa = $"dos-law-dotnet/{LawConstants.SdkVersion}";
@@ -849,7 +959,7 @@ static async Task<List<string>?> VerifyMcpAsync(
         }
     }
 
-    return called;
+    return (called, hasBusinessRisk);
 }
 
 static bool AssertMcpToolResult(Reporter rep, string label, string expectedTool, McpToolCallResult res)
@@ -1059,6 +1169,9 @@ internal sealed class ConformanceInput
 
     [JsonPropertyName("expectedMcpTools")]
     public List<string>? ExpectedMcpTools { get; set; }
+
+    [JsonPropertyName("enableBusinessRisk")]
+    public bool EnableBusinessRisk { get; set; }
 }
 
 internal sealed class HmacVectorOutput

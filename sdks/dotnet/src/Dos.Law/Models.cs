@@ -477,6 +477,20 @@ public sealed class DiffHunk
 }
 
 /// <summary>
+/// Single word-level diff operation in a version comparison.
+/// </summary>
+public sealed class WordDiffOp
+{
+    /// <summary>Word diff operation type (see <see cref="WordDiffOpType"/>).</summary>
+    [JsonPropertyName("type")]
+    public string Type { get; set; } = string.Empty;
+
+    /// <summary>Non-empty token or text segment.</summary>
+    [JsonPropertyName("text")]
+    public string Text { get; set; } = string.Empty;
+}
+
+/// <summary>
 /// Response from <c>POST /compare</c>.
 /// </summary>
 public sealed class CompareVersionsResponse
@@ -508,6 +522,26 @@ public sealed class CompareVersionsResponse
     /// <summary>Structured clause-level diff hunks.</summary>
     [JsonPropertyName("diff_hunks")]
     public IReadOnlyList<DiffHunk> DiffHunks { get; set; } = Array.Empty<DiffHunk>();
+
+    /// <summary>Optional word-level diff operations.</summary>
+    [JsonPropertyName("word_diff_ops")]
+    public IReadOnlyList<WordDiffOp>? WordDiffOps { get; set; }
+
+    /// <summary>Optional official document number of the amending instrument.</summary>
+    [JsonPropertyName("amending_doc_number")]
+    public string? AmendingDocNumber { get; set; }
+
+    /// <summary>Optional Canonical document URI of the amending instrument.</summary>
+    [JsonPropertyName("amending_doc_uri")]
+    public string? AmendingDocUri { get; set; }
+
+    /// <summary>Optional effective date (<c>YYYY-MM-DD</c>) of the amendment.</summary>
+    [JsonPropertyName("amendment_effective_date")]
+    public string? AmendmentEffectiveDate { get; set; }
+
+    /// <summary>Optional effective date (<c>YYYY-MM-DD</c>) of the prior version.</summary>
+    [JsonPropertyName("prior_version_date")]
+    public string? PriorVersionDate { get; set; }
 }
 
 /// <summary>
@@ -1032,9 +1066,9 @@ public sealed class CheckObligationsResponse
 /// </summary>
 public sealed class SubscribeChangesRequest
 {
-    /// <summary>Subscribed legal domain slugs.</summary>
+    /// <summary>Optional subscribed legal domain slugs (may be empty when <see cref="DocUris"/> or <c>business_risk_mst</c> scope is provided).</summary>
     [JsonPropertyName("domains")]
-    public IReadOnlyList<string> Domains { get; set; } = Array.Empty<string>();
+    public IReadOnlyList<string>? Domains { get; set; }
 
     /// <summary>Optional specific Canonical document URIs to watch.</summary>
     [JsonPropertyName("doc_uris")]
@@ -1044,9 +1078,17 @@ public sealed class SubscribeChangesRequest
     [JsonPropertyName("entity_profile_id")]
     public string? EntityProfileId { get; set; }
 
-    /// <summary>Destination HTTPS webhook endpoint URL.</summary>
+    /// <summary>Optional destination HTTPS webhook endpoint URL (<see langword="null"/> or omitted for <c>in_app_only</c>).</summary>
     [JsonPropertyName("webhook_url")]
-    public string WebhookUrl { get; set; } = string.Empty;
+    public string? WebhookUrl { get; set; }
+
+    /// <summary>Optional subscription scope (see <see cref="WatchSubscriptionScope"/>: <c>legal</c>, <c>business_risk_mst</c>, or <c>both</c>).</summary>
+    [JsonPropertyName("subscription_scope")]
+    public string? SubscriptionScope { get; set; }
+
+    /// <summary>Optional notification delivery mode (see <see cref="WatchDeliveryMode"/>: <c>in_app_only</c> or <c>webhook</c>).</summary>
+    [JsonPropertyName("delivery_mode")]
+    public string? DeliveryMode { get; set; }
 }
 
 /// <summary>
@@ -1070,13 +1112,21 @@ public sealed class SubscribeChangesResponse
     [JsonPropertyName("entity_profile_id")]
     public string? EntityProfileId { get; set; }
 
-    /// <summary>Sanitized destination webhook hostname.</summary>
+    /// <summary>Sanitized destination webhook hostname, or <see langword="null"/> when <c>in_app_only</c>.</summary>
     [JsonPropertyName("webhook_url_host")]
-    public string WebhookUrlHost { get; set; } = string.Empty;
+    public string? WebhookUrlHost { get; set; }
 
-    /// <summary>One-time HMAC-SHA256 signing secret returned upon creation.</summary>
+    /// <summary>One-time HMAC-SHA256 signing secret returned upon creation, or <see langword="null"/> when <c>in_app_only</c>.</summary>
     [JsonPropertyName("signing_secret_once")]
-    public string SigningSecretOnce { get; set; } = string.Empty;
+    public string? SigningSecretOnce { get; set; }
+
+    /// <summary>Optional subscription scope (see <see cref="WatchSubscriptionScope"/>).</summary>
+    [JsonPropertyName("subscription_scope")]
+    public string? SubscriptionScope { get; set; }
+
+    /// <summary>Optional delivery mode (see <see cref="WatchDeliveryMode"/>).</summary>
+    [JsonPropertyName("delivery_mode")]
+    public string? DeliveryMode { get; set; }
 
     /// <summary>ISO-8601 UTC creation timestamp.</summary>
     [JsonPropertyName("created_at")]
@@ -1084,7 +1134,7 @@ public sealed class SubscribeChangesResponse
 }
 
 /// <summary>
-/// Summary of an active Legal Watch webhook subscription.
+/// Summary of an active Legal Watch subscription.
 /// </summary>
 public sealed class WatchSubscription
 {
@@ -1104,9 +1154,17 @@ public sealed class WatchSubscription
     [JsonPropertyName("entity_profile_id")]
     public string? EntityProfileId { get; set; }
 
-    /// <summary>Sanitized destination webhook hostname.</summary>
+    /// <summary>Sanitized destination webhook hostname, or <see langword="null"/> when <c>in_app_only</c>.</summary>
     [JsonPropertyName("webhook_url_host")]
-    public string WebhookUrlHost { get; set; } = string.Empty;
+    public string? WebhookUrlHost { get; set; }
+
+    /// <summary>Optional subscription scope (see <see cref="WatchSubscriptionScope"/>).</summary>
+    [JsonPropertyName("subscription_scope")]
+    public string? SubscriptionScope { get; set; }
+
+    /// <summary>Optional delivery mode (see <see cref="WatchDeliveryMode"/>).</summary>
+    [JsonPropertyName("delivery_mode")]
+    public string? DeliveryMode { get; set; }
 
     /// <summary>Whether the subscription is currently active.</summary>
     [JsonPropertyName("active")]
@@ -1264,7 +1322,7 @@ public sealed class DeleteAnnotationResponse
 }
 
 /// <summary>
-/// Flat discriminated Legal Watch webhook event payload.
+/// Flat discriminated Legal Watch and Business Risk webhook event payload.
 /// </summary>
 public sealed class WebhookEvent
 {
@@ -1283,6 +1341,10 @@ public sealed class WebhookEvent
     /// <summary>Optional Canonical document URI.</summary>
     [JsonPropertyName("doc_uri")]
     public string? DocUri { get; set; }
+
+    /// <summary>Optional Canonical structural node URI.</summary>
+    [JsonPropertyName("node_uri")]
+    public string? NodeUri { get; set; }
 
     /// <summary>Optional official document number.</summary>
     [JsonPropertyName("doc_number")]
@@ -1311,4 +1373,607 @@ public sealed class WebhookEvent
     /// <summary>Optional human-readable event summary.</summary>
     [JsonPropertyName("summary")]
     public string? Summary { get; set; }
+
+    /// <summary>Optional Vietnamese tax code (MST/HKD) for Business Risk webhook events.</summary>
+    [JsonPropertyName("tax_code")]
+    public string? TaxCode { get; set; }
+
+    /// <summary>Optional taxpayer registration status code (see <see cref="Dos.Law.TaxStatusCode"/>) for Business Risk webhook events.</summary>
+    [JsonPropertyName("tax_status_code")]
+    public string? TaxStatusCode { get; set; }
+
+    /// <summary>Optional previous taxpayer status code for <c>business.status.changed</c> events.</summary>
+    [JsonPropertyName("previous_tax_status_code")]
+    public string? PreviousTaxStatusCode { get; set; }
+
+    /// <summary>Optional verified risk evidence provenance signal for Business Risk webhook events.</summary>
+    [JsonPropertyName("provenance")]
+    public RiskEvidenceSignal? Provenance { get; set; }
+}
+
+/// <summary>
+/// Response from <c>GET /entitlements</c> describing the authenticated tenant's commercial tier and MST watchlist plan.
+/// </summary>
+public sealed class LawEntitlementsResponse
+{
+    /// <summary>Commercial Gateway tier (see <see cref="LawCommercialTier"/>).</summary>
+    [JsonPropertyName("tier")]
+    public string Tier { get; set; } = string.Empty;
+
+    /// <summary>Orthogonal MST watchlist subscription plan (see <see cref="Dos.Law.WatchlistPlan"/>).</summary>
+    [JsonPropertyName("watchlist_plan")]
+    public string WatchlistPlan { get; set; } = string.Empty;
+
+    /// <summary>Maximum number of MSTs allowed in the tenant's watchlist (5..500).</summary>
+    [JsonPropertyName("watchlist_max_msts")]
+    public int WatchlistMaxMsts { get; set; }
+
+    /// <summary>Whether the authenticated key can perform write mutations.</summary>
+    [JsonPropertyName("can_write")]
+    public bool CanWrite { get; set; }
+}
+
+/// <summary>
+/// Uniform Business Risk evidence provenance signal shared across risk lookups, invoice checks, watch alerts, and webhooks.
+/// </summary>
+public sealed class RiskEvidenceSignal
+{
+    /// <summary>Canonical evidence record UUID.</summary>
+    [JsonPropertyName("record_id")]
+    public string RecordId { get; set; } = string.Empty;
+
+    /// <summary>Notice category (see <see cref="BusinessRiskNoticeType"/>).</summary>
+    [JsonPropertyName("notice_type")]
+    public string NoticeType { get; set; } = string.Empty;
+
+    /// <summary>Official public bulletin source name.</summary>
+    [JsonPropertyName("source_name")]
+    public string SourceName { get; set; } = string.Empty;
+
+    /// <summary>Official notice or decision number.</summary>
+    [JsonPropertyName("notice_number")]
+    public string NoticeNumber { get; set; } = string.Empty;
+
+    /// <summary>Issuing tax, social insurance, or regulatory authority.</summary>
+    [JsonPropertyName("issuing_authority")]
+    public string IssuingAuthority { get; set; } = string.Empty;
+
+    /// <summary>Notice publication date (<c>YYYY-MM-DD</c>).</summary>
+    [JsonPropertyName("notice_date")]
+    public string NoticeDate { get; set; } = string.Empty;
+
+    /// <summary>Optional effective start date (<c>YYYY-MM-DD</c>).</summary>
+    [JsonPropertyName("effective_from")]
+    public string? EffectiveFrom { get; set; }
+
+    /// <summary>Optional effective end date (<c>YYYY-MM-DD</c>).</summary>
+    [JsonPropertyName("effective_to")]
+    public string? EffectiveTo { get; set; }
+
+    /// <summary>Verbatim status summary from the official notice.</summary>
+    [JsonPropertyName("status_summary_verbatim")]
+    public string StatusSummaryVerbatim { get; set; } = string.Empty;
+
+    /// <summary>Optional monetary amount in VND, when applicable.</summary>
+    [JsonPropertyName("amount_vnd")]
+    public double? AmountVnd { get; set; }
+
+    /// <summary>Absolute official source HTTP/HTTPS URL.</summary>
+    [JsonPropertyName("source_url")]
+    public string SourceUrl { get; set; } = string.Empty;
+
+    /// <summary>ISO-8601 timestamp when the record was last synchronized.</summary>
+    [JsonPropertyName("synced_at")]
+    public string SyncedAt { get; set; } = string.Empty;
+
+    /// <summary>Entity match confidence (see <see cref="BusinessRiskMatchConfidence"/>).</summary>
+    [JsonPropertyName("match_confidence")]
+    public string MatchConfidence { get; set; } = string.Empty;
+
+    /// <summary>Whether the signal is currently active.</summary>
+    [JsonPropertyName("is_active")]
+    public bool IsActive { get; set; }
+}
+
+/// <summary>
+/// Registered Vietnamese business line / VSIC industry entry.
+/// </summary>
+public sealed class BusinessIndustryItem
+{
+    /// <summary>VSIC industry code.</summary>
+    [JsonPropertyName("code")]
+    public string Code { get; set; } = string.Empty;
+
+    /// <summary>Registered industry description.</summary>
+    [JsonPropertyName("name")]
+    public string Name { get; set; } = string.Empty;
+}
+
+/// <summary>
+/// Taxpayer registration profile returned inside <see cref="CheckBusinessRiskResponse"/>.
+/// </summary>
+public sealed class BusinessEntityProfile
+{
+    /// <summary>Entity classification (see <see cref="BusinessEntityKind"/>).</summary>
+    [JsonPropertyName("entity_kind")]
+    public string EntityKind { get; set; } = string.Empty;
+
+    /// <summary>Official registered name, or <see langword="null"/> if not found.</summary>
+    [JsonPropertyName("official_name")]
+    public string? OfficialName { get; set; }
+
+    /// <summary>Official registered address, or <see langword="null"/> if unavailable.</summary>
+    [JsonPropertyName("official_address")]
+    public string? OfficialAddress { get; set; }
+
+    /// <summary>Managing tax department, or <see langword="null"/> if unavailable.</summary>
+    [JsonPropertyName("tax_department")]
+    public string? TaxDepartment { get; set; }
+
+    /// <summary>Taxpayer status code (see <see cref="Dos.Law.TaxStatusCode"/>).</summary>
+    [JsonPropertyName("tax_status_code")]
+    public string TaxStatusCode { get; set; } = string.Empty;
+
+    /// <summary>Verbatim status description from the registry, if available.</summary>
+    [JsonPropertyName("tax_status_verbatim")]
+    public string? TaxStatusVerbatim { get; set; }
+
+    /// <summary>Primary registered industry, if available.</summary>
+    [JsonPropertyName("primary_industry")]
+    public BusinessIndustryItem? PrimaryIndustry { get; set; }
+
+    /// <summary>Registered business industries.</summary>
+    [JsonPropertyName("industries")]
+    public IReadOnlyList<BusinessIndustryItem> Industries { get; set; } = Array.Empty<BusinessIndustryItem>();
+
+    /// <summary>Upstream lookup provider (see <see cref="TaxpayerLookupProvider"/>).</summary>
+    [JsonPropertyName("provider")]
+    public string Provider { get; set; } = string.Empty;
+
+    /// <summary>True when returned from a degraded fallback or cache snapshot.</summary>
+    [JsonPropertyName("degraded")]
+    public bool Degraded { get; set; }
+
+    /// <summary>ISO-8601 timestamp when the taxpayer profile was fetched.</summary>
+    [JsonPropertyName("fetched_at")]
+    public string FetchedAt { get; set; } = string.Empty;
+}
+
+/// <summary>
+/// 1-click official Vietnamese government portal deep links for direct human verification.
+/// </summary>
+public sealed class OfficialDeepLinks
+{
+    /// <summary>GDT taxpayer lookup portal (<c>tracuunnt.gdt.gov.vn</c>).</summary>
+    [JsonPropertyName("gdt_taxpayer_lookup")]
+    public string GdtTaxpayerLookup { get; set; } = string.Empty;
+
+    /// <summary>GDT invoice risk lookup portal (<c>tracuuhoadon.gdt.gov.vn</c>).</summary>
+    [JsonPropertyName("gdt_invoice_risk_lookup")]
+    public string GdtInvoiceRiskLookup { get; set; } = string.Empty;
+
+    /// <summary>GDT public disclosure portal (<c>congkhaithongtin.gdt.gov.vn</c>).</summary>
+    [JsonPropertyName("gdt_public_disclosure")]
+    public string GdtPublicDisclosure { get; set; } = string.Empty;
+
+    /// <summary>MOJ secured transactions portal (<c>dktructuyen.moj.gov.vn</c>).</summary>
+    [JsonPropertyName("moj_secured_transactions")]
+    public string MojSecuredTransactions { get; set; } = string.Empty;
+
+    /// <summary>MOF procurement violators portal (<c>muasamcong.mof.gov.vn</c>).</summary>
+    [JsonPropertyName("procurement_violators")]
+    public string ProcurementViolators { get; set; } = string.Empty;
+
+    /// <summary>Supreme People's Court judgments portal (<c>congbobanan.toaan.gov.vn</c>).</summary>
+    [JsonPropertyName("court_judgments_search")]
+    public string CourtJudgmentsSearch { get; set; } = string.Empty;
+}
+
+/// <summary>
+/// Request payload for <c>POST /risk/lookup</c> and MCP <c>check_business_risk</c>.
+/// </summary>
+public sealed class CheckBusinessRiskRequest
+{
+    /// <summary>Vietnamese tax code (10-digit enterprise, 10-3 branch, or 12-digit CCCD HKD).</summary>
+    [JsonPropertyName("tax_code")]
+    public string TaxCode { get; set; } = string.Empty;
+
+    /// <summary>Optional flag to include registered VSIC business industries.</summary>
+    [JsonPropertyName("include_industries")]
+    public bool? IncludeIndustries { get; set; }
+
+    /// <summary>Optional flag to include normalized name/address fuzzy candidate notices.</summary>
+    [JsonPropertyName("include_fuzzy_matches")]
+    public bool? IncludeFuzzyMatches { get; set; }
+
+    /// <summary>Optional flag to bypass short-term cache and refresh upstream taxpayer status.</summary>
+    [JsonPropertyName("force_refresh")]
+    public bool? ForceRefresh { get; set; }
+}
+
+/// <summary>
+/// Response from <c>POST /risk/lookup</c> and MCP <c>check_business_risk</c>.
+/// </summary>
+public sealed class CheckBusinessRiskResponse
+{
+    /// <summary>Evaluated Vietnamese tax code.</summary>
+    [JsonPropertyName("tax_code")]
+    public string TaxCode { get; set; } = string.Empty;
+
+    /// <summary>ISO-8601 timestamp when the risk evaluation occurred.</summary>
+    [JsonPropertyName("evaluated_at")]
+    public string EvaluatedAt { get; set; } = string.Empty;
+
+    /// <summary>Official taxpayer registration profile.</summary>
+    [JsonPropertyName("entity_profile")]
+    public BusinessEntityProfile EntityProfile { get; set; } = new();
+
+    /// <summary>Overall risk status classification (see <see cref="BusinessRiskOverallStatus"/>).</summary>
+    [JsonPropertyName("overall_status")]
+    public string OverallStatus { get; set; } = string.Empty;
+
+    /// <summary>Active confirmed adverse risk signals matched by exact MST or org code.</summary>
+    [JsonPropertyName("confirmed_signals")]
+    public IReadOnlyList<RiskEvidenceSignal> ConfirmedSignals { get; set; } = Array.Empty<RiskEvidenceSignal>();
+
+    /// <summary>Optional upcoming adverse notices effective after <see cref="EvaluatedAt"/>.</summary>
+    [JsonPropertyName("upcoming_notices")]
+    public IReadOnlyList<RiskEvidenceSignal>? UpcomingNotices { get; set; }
+
+    /// <summary>Unverified normalized name/address fuzzy candidate notices.</summary>
+    [JsonPropertyName("fuzzy_candidates")]
+    public IReadOnlyList<RiskEvidenceSignal> FuzzyCandidates { get; set; } = Array.Empty<RiskEvidenceSignal>();
+
+    /// <summary>1-click official verification portal deep links.</summary>
+    [JsonPropertyName("official_deep_links")]
+    public OfficialDeepLinks OfficialDeepLinks { get; set; } = new();
+
+    /// <summary>Mandatory coverage and verification disclaimers.</summary>
+    [JsonPropertyName("coverage_disclaimers")]
+    public IReadOnlyList<string> CoverageDisclaimers { get; set; } = Array.Empty<string>();
+}
+
+/// <summary>
+/// Request payload for <c>POST /risk/invoice-check</c> and MCP <c>check_invoice_vendor_risk</c>.
+/// </summary>
+public sealed class CheckInvoiceVendorRiskRequest
+{
+    /// <summary>Seller Vietnamese tax code (10-digit enterprise, 10-3 branch, or 12-digit CCCD HKD).</summary>
+    [JsonPropertyName("tax_code")]
+    public string TaxCode { get; set; } = string.Empty;
+
+    /// <summary>Invoice issue date (<c>YYYY-MM-DD</c>).</summary>
+    [JsonPropertyName("invoice_date")]
+    public string InvoiceDate { get; set; } = string.Empty;
+
+    /// <summary>Optional invoice total amount in VND (non-negative).</summary>
+    [JsonPropertyName("invoice_amount_vnd")]
+    public double? InvoiceAmountVnd { get; set; }
+
+    /// <summary>Optional cumulative same-day purchase total from the same seller in VND (non-negative).</summary>
+    [JsonPropertyName("same_day_total_vnd")]
+    public double? SameDayTotalVnd { get; set; }
+
+    /// <summary>Optional Vietnamese e-invoice type (see <see cref="Dos.Law.InvoiceType"/>).</summary>
+    [JsonPropertyName("invoice_type")]
+    public string? InvoiceType { get; set; }
+}
+
+/// <summary>
+/// Applicable statutory cashless payment threshold regime for an invoice date.
+/// </summary>
+public sealed class ApplicableInvoiceRegime
+{
+    /// <summary>Human-readable statutory regime label.</summary>
+    [JsonPropertyName("regime_label")]
+    public string RegimeLabel { get; set; } = string.Empty;
+
+    /// <summary>True when backed by a Gate 4 human-approved statutory compliance rule.</summary>
+    [JsonPropertyName("gate4_approved")]
+    public bool Gate4Approved { get; set; }
+
+    /// <summary>Cashless payment threshold in VND, or <see langword="null"/> when not Gate 4 approved.</summary>
+    [JsonPropertyName("cashless_threshold_vnd")]
+    public double? CashlessThresholdVnd { get; set; }
+
+    /// <summary>Cashless proof requirement (see <see cref="CashlessProofRequirement"/>), or <see langword="null"/> when not Gate 4 approved.</summary>
+    [JsonPropertyName("cashless_proof_required")]
+    public string? CashlessProofRequired { get; set; }
+}
+
+/// <summary>
+/// Grounded statutory citation supporting an invoice vendor risk assessment.
+/// </summary>
+public sealed class StatutoryCitationItem
+{
+    /// <summary>Canonical ELI/AKN Legal node URI.</summary>
+    [JsonPropertyName("node_uri")]
+    public string NodeUri { get; set; } = string.Empty;
+
+    /// <summary>Official legal document number.</summary>
+    [JsonPropertyName("doc_number")]
+    public string DocNumber { get; set; } = string.Empty;
+
+    /// <summary>Article or clause heading.</summary>
+    [JsonPropertyName("heading")]
+    public string Heading { get; set; } = string.Empty;
+}
+
+/// <summary>
+/// Explanatory dossier checklist item for tax inspection defense.
+/// </summary>
+public sealed class ExplanatoryDossierChecklistItem
+{
+    /// <summary>Machine-readable checklist item code.</summary>
+    [JsonPropertyName("item_code")]
+    public string ItemCode { get; set; } = string.Empty;
+
+    /// <summary>Vietnamese display title of the checklist item.</summary>
+    [JsonPropertyName("title_vi")]
+    public string TitleVi { get; set; } = string.Empty;
+
+    /// <summary>Requirement level (see <see cref="ChecklistRequiredLevel"/>).</summary>
+    [JsonPropertyName("required_level")]
+    public string RequiredLevel { get; set; } = string.Empty;
+
+    /// <summary>Vietnamese practitioner guidance notes.</summary>
+    [JsonPropertyName("notes_vi")]
+    public string NotesVi { get; set; } = string.Empty;
+}
+
+/// <summary>
+/// Response from <c>POST /risk/invoice-check</c> and MCP <c>check_invoice_vendor_risk</c>.
+/// </summary>
+public sealed class CheckInvoiceVendorRiskResponse
+{
+    /// <summary>Evaluated seller Vietnamese tax code.</summary>
+    [JsonPropertyName("tax_code")]
+    public string TaxCode { get; set; } = string.Empty;
+
+    /// <summary>Evaluated invoice issue date (<c>YYYY-MM-DD</c>).</summary>
+    [JsonPropertyName("invoice_date")]
+    public string InvoiceDate { get; set; } = string.Empty;
+
+    /// <summary>Temporal risk verdict (see <see cref="InvoiceTemporalVerdict"/>).</summary>
+    [JsonPropertyName("temporal_verdict")]
+    public string TemporalVerdict { get; set; } = string.Empty;
+
+    /// <summary>Applicable statutory cashless threshold regime, or <see langword="null"/> when unavailable/unapproved.</summary>
+    [JsonPropertyName("applicable_regime")]
+    public ApplicableInvoiceRegime? ApplicableRegime { get; set; }
+
+    /// <summary>Earliest subsequent adverse tax notice date (<c>YYYY-MM-DD</c>) strictly after <see cref="InvoiceDate"/>, if any.</summary>
+    [JsonPropertyName("earliest_subsequent_adverse_notice_date")]
+    public string? EarliestSubsequentAdverseNoticeDate { get; set; }
+
+    /// <summary>Exact-MST adverse tax notices covering or following <see cref="InvoiceDate"/>.</summary>
+    [JsonPropertyName("triggering_notices")]
+    public IReadOnlyList<RiskEvidenceSignal> TriggeringNotices { get; set; } = Array.Empty<RiskEvidenceSignal>();
+
+    /// <summary>Grounded statutory citations backing the assessment.</summary>
+    [JsonPropertyName("statutory_citations")]
+    public IReadOnlyList<StatutoryCitationItem> StatutoryCitations { get; set; } = Array.Empty<StatutoryCitationItem>();
+
+    /// <summary>Explanatory dossier checklist items (empty when not Gate 4 approved).</summary>
+    [JsonPropertyName("explanatory_dossier_checklist")]
+    public IReadOnlyList<ExplanatoryDossierChecklistItem> ExplanatoryDossierChecklist { get; set; } =
+        Array.Empty<ExplanatoryDossierChecklistItem>();
+
+    /// <summary>Non-fatal warnings (e.g., <c>EXECUTION_GATE_BLOCKED</c>, <c>OUT_OF_MODERN_EINVOICE_WINDOW</c>).</summary>
+    [JsonPropertyName("warnings")]
+    public IReadOnlyList<string> Warnings { get; set; } = Array.Empty<string>();
+
+    /// <summary>Full current Business Risk summary for the seller.</summary>
+    [JsonPropertyName("business_risk_summary")]
+    public CheckBusinessRiskResponse BusinessRiskSummary { get; set; } = new();
+}
+
+/// <summary>
+/// Single watched MST entry in the tenant's Business Risk watchlist.
+/// </summary>
+public sealed class MstWatchlistItem
+{
+    /// <summary>Watchlist item UUID.</summary>
+    [JsonPropertyName("item_id")]
+    public string ItemId { get; set; } = string.Empty;
+
+    /// <summary>Parent Legal Watch subscription UUID.</summary>
+    [JsonPropertyName("subscription_id")]
+    public string SubscriptionId { get; set; } = string.Empty;
+
+    /// <summary>Watched Vietnamese tax code.</summary>
+    [JsonPropertyName("tax_code")]
+    public string TaxCode { get; set; } = string.Empty;
+
+    /// <summary>Optional caller-supplied display label.</summary>
+    [JsonPropertyName("label")]
+    public string? Label { get; set; }
+
+    /// <summary>Most recently observed taxpayer status code, if swept.</summary>
+    [JsonPropertyName("last_tax_status_code")]
+    public string? LastTaxStatusCode { get; set; }
+
+    /// <summary>Most recently observed count of active adverse risk signals.</summary>
+    [JsonPropertyName("last_active_risk_count")]
+    public int LastActiveRiskCount { get; set; }
+
+    /// <summary>Digest of the last risk evaluation, if swept.</summary>
+    [JsonPropertyName("last_risk_digest")]
+    public string? LastRiskDigest { get; set; }
+
+    /// <summary>ISO-8601 timestamp of the last sweep check, if any.</summary>
+    [JsonPropertyName("last_checked_at")]
+    public string? LastCheckedAt { get; set; }
+
+    /// <summary>ISO-8601 creation timestamp.</summary>
+    [JsonPropertyName("created_at")]
+    public string CreatedAt { get; set; } = string.Empty;
+
+    /// <summary>ISO-8601 last-updated timestamp.</summary>
+    [JsonPropertyName("updated_at")]
+    public string UpdatedAt { get; set; } = string.Empty;
+}
+
+/// <summary>
+/// Query parameters for <c>GET /risk/watchlist</c>.
+/// </summary>
+public sealed class ListMstWatchlistQuery
+{
+    /// <summary>Optional maximum number of items to return (1..500).</summary>
+    [JsonPropertyName("limit")]
+    public int? Limit { get; set; }
+
+    /// <summary>Optional pagination offset (0..10000).</summary>
+    [JsonPropertyName("offset")]
+    public int? Offset { get; set; }
+}
+
+/// <summary>
+/// Response from <c>GET /risk/watchlist</c>.
+/// </summary>
+public sealed class ListMstWatchlistResponse
+{
+    /// <summary>Active MST watchlist subscription UUID, or <see langword="null"/> if none exists yet.</summary>
+    [JsonPropertyName("subscription_id")]
+    public string? SubscriptionId { get; set; }
+
+    /// <summary>Watched MST items on the current page.</summary>
+    [JsonPropertyName("items")]
+    public IReadOnlyList<MstWatchlistItem> Items { get; set; } = Array.Empty<MstWatchlistItem>();
+
+    /// <summary>Total number of watched MST items.</summary>
+    [JsonPropertyName("total")]
+    public int Total { get; set; }
+
+    /// <summary>Active MST watchlist plan (see <see cref="Dos.Law.WatchlistPlan"/>).</summary>
+    [JsonPropertyName("watchlist_plan")]
+    public string WatchlistPlan { get; set; } = string.Empty;
+
+    /// <summary>Maximum allowed MSTs for the tenant's plan (5..500).</summary>
+    [JsonPropertyName("watchlist_max_msts")]
+    public int WatchlistMaxMsts { get; set; }
+
+    /// <summary>Automated sweep cadence (see <see cref="WatchSweepCadence"/>).</summary>
+    [JsonPropertyName("sweep_cadence")]
+    public string SweepCadence { get; set; } = string.Empty;
+}
+
+/// <summary>
+/// Single MST item to add to the tenant's Business Risk watchlist.
+/// </summary>
+public sealed class AddMstWatchlistItemInput
+{
+    /// <summary>Vietnamese tax code to watch (10-digit enterprise, 10-3 branch, or 12-digit CCCD HKD).</summary>
+    [JsonPropertyName("tax_code")]
+    public string TaxCode { get; set; } = string.Empty;
+
+    /// <summary>Optional human-readable label (1..120 characters).</summary>
+    [JsonPropertyName("label")]
+    public string? Label { get; set; }
+}
+
+/// <summary>
+/// Request payload for <c>POST /risk/watchlist</c>.
+/// </summary>
+public sealed class AddMstWatchlistRequest
+{
+    /// <summary>Optional target Legal Watch subscription UUID.</summary>
+    [JsonPropertyName("subscription_id")]
+    public string? SubscriptionId { get; set; }
+
+    /// <summary>Non-empty batch of 1..500 MST items to add.</summary>
+    [JsonPropertyName("items")]
+    public IReadOnlyList<AddMstWatchlistItemInput> Items { get; set; } = Array.Empty<AddMstWatchlistItemInput>();
+}
+
+/// <summary>
+/// Response from <c>POST /risk/watchlist</c>.
+/// </summary>
+public sealed class AddMstWatchlistResponse
+{
+    /// <summary>Subscription UUID owning the added watchlist items.</summary>
+    [JsonPropertyName("subscription_id")]
+    public string SubscriptionId { get; set; } = string.Empty;
+
+    /// <summary>Newly added watchlist items.</summary>
+    [JsonPropertyName("added")]
+    public IReadOnlyList<MstWatchlistItem> Added { get; set; } = Array.Empty<MstWatchlistItem>();
+
+    /// <summary>Tax codes skipped because they were already watched.</summary>
+    [JsonPropertyName("skipped_duplicates")]
+    public IReadOnlyList<string> SkippedDuplicates { get; set; } = Array.Empty<string>();
+
+    /// <summary>Total number of MSTs currently watched after the operation.</summary>
+    [JsonPropertyName("total_watched")]
+    public int TotalWatched { get; set; }
+
+    /// <summary>Maximum allowed MSTs for the tenant's plan (5..500).</summary>
+    [JsonPropertyName("watchlist_max_msts")]
+    public int WatchlistMaxMsts { get; set; }
+}
+
+/// <summary>
+/// Response from <c>DELETE /risk/watchlist/{id}</c>.
+/// </summary>
+public sealed class DeleteMstWatchlistItemResponse
+{
+    /// <summary>True when the watchlist item was deleted.</summary>
+    [JsonPropertyName("deleted")]
+    public bool Deleted { get; set; }
+
+    /// <summary>Deleted watchlist item UUID.</summary>
+    [JsonPropertyName("item_id")]
+    public string ItemId { get; set; } = string.Empty;
+
+    /// <summary>Tax code that was removed from the watchlist.</summary>
+    [JsonPropertyName("tax_code")]
+    public string TaxCode { get; set; } = string.Empty;
+
+    /// <summary>Remaining number of watched MSTs.</summary>
+    [JsonPropertyName("total_watched")]
+    public int TotalWatched { get; set; }
+}
+
+/// <summary>
+/// Request payload for <c>POST /risk/corrections</c> (right-of-correction request).
+/// </summary>
+public sealed class CreateBusinessRiskCorrectionRequest
+{
+    /// <summary>Vietnamese tax code affected by the correction request.</summary>
+    [JsonPropertyName("tax_code")]
+    public string TaxCode { get; set; } = string.Empty;
+
+    /// <summary>Optional target evidence record UUID being disputed or updated.</summary>
+    [JsonPropertyName("target_record_id")]
+    public string? TargetRecordId { get; set; }
+
+    /// <summary>Optional official reinstatement or lifting notice number (1..128 characters).</summary>
+    [JsonPropertyName("reinstatement_notice_number")]
+    public string? ReinstatementNoticeNumber { get; set; }
+
+    /// <summary>Required supporting evidence note (1..4000 characters).</summary>
+    [JsonPropertyName("evidence_note")]
+    public string EvidenceNote { get; set; } = string.Empty;
+}
+
+/// <summary>
+/// Response from <c>POST /risk/corrections</c>.
+/// </summary>
+public sealed class CreateBusinessRiskCorrectionResponse
+{
+    /// <summary>Created correction request UUID.</summary>
+    [JsonPropertyName("request_id")]
+    public string RequestId { get; set; } = string.Empty;
+
+    /// <summary>Associated Vietnamese tax code.</summary>
+    [JsonPropertyName("tax_code")]
+    public string TaxCode { get; set; } = string.Empty;
+
+    /// <summary>Workflow status (see <see cref="BusinessRiskCorrectionStatus"/>).</summary>
+    [JsonPropertyName("status")]
+    public string Status { get; set; } = string.Empty;
+
+    /// <summary>ISO-8601 creation timestamp.</summary>
+    [JsonPropertyName("created_at")]
+    public string CreatedAt { get; set; } = string.Empty;
 }

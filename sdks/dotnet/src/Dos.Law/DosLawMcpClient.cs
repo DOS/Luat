@@ -363,7 +363,7 @@ public sealed class DosLawMcpClient : IDisposable
             cancellationToken);
     }
 
-    // Typed convenience helpers for all 11 canonical MCP tools:
+    // Typed convenience helpers for all 13 canonical MCP tools:
 
     /// <summary>Calls the <c>search_laws</c> MCP tool after validating jurisdiction and search filters.</summary>
     public Task<McpToolCallResult> SearchLawsAsync(
@@ -524,16 +524,26 @@ public sealed class DosLawMcpClient : IDisposable
         SubscribeChangesRequest request,
         CancellationToken cancellationToken = default)
     {
-        ArgumentNullException.ThrowIfNull(request);
-
-        var payload = new SubscribeChangesRequest
-        {
-            Domains = request.Domains,
-            DocUris = request.DocUris,
-            EntityProfileId = request.EntityProfileId,
-            WebhookUrl = request.WebhookUrl,
-        };
+        var payload = LawClientShared.BuildSubscribeChangesPayload(request);
         return CallToolAsync("subscribe_changes", payload, cancellationToken);
+    }
+
+    /// <summary>Calls the <c>check_business_risk</c> MCP tool.</summary>
+    public Task<McpToolCallResult> CheckBusinessRiskAsync(
+        CheckBusinessRiskRequest request,
+        CancellationToken cancellationToken = default)
+    {
+        var payload = LawClientShared.BuildCheckBusinessRiskPayload(request);
+        return CallToolAsync("check_business_risk", payload, cancellationToken);
+    }
+
+    /// <summary>Calls the <c>check_invoice_vendor_risk</c> MCP tool.</summary>
+    public Task<McpToolCallResult> CheckInvoiceVendorRiskAsync(
+        CheckInvoiceVendorRiskRequest request,
+        CancellationToken cancellationToken = default)
+    {
+        var payload = LawClientShared.BuildCheckInvoiceVendorRiskPayload(request);
+        return CallToolAsync("check_invoice_vendor_risk", payload, cancellationToken);
     }
 
     /// <inheritdoc />

@@ -10,11 +10,15 @@ var runner = new TestRunner();
 
 runner.Run("TestConstantsAndParityLists", TestConstantsAndParityLists);
 runner.Run("TestCanonicalUriAndAll23SharedVectors", TestCanonicalUriAndAll23SharedVectors);
+runner.Run("TestTaxCodeValidatorStrictAscii", TestTaxCodeValidatorStrictAscii);
 runner.RunAsync("TestWebhookVerifierAndFixturesAsync", TestWebhookVerifierAndFixturesAsync).GetAwaiter().GetResult();
 runner.RunAsync("TestClientValidationAndBaseUrlAsync", TestClientValidationAndBaseUrlAsync).GetAwaiter().GetResult();
 runner.RunAsync("TestAll20RestEndpointsLoopbackAsync", TestAll20RestEndpointsLoopbackAsync).GetAwaiter().GetResult();
+runner.RunAsync("TestBusinessRiskRestEndpointsAndValidationAsync", TestBusinessRiskRestEndpointsAndValidationAsync).GetAwaiter().GetResult();
 runner.RunAsync("TestRetriesErrorMappingAndCancellationAsync", TestRetriesErrorMappingAndCancellationAsync).GetAwaiter().GetResult();
 runner.RunAsync("TestMcpHandshakeSseRetriesAnd11ToolsAsync", TestMcpHandshakeSseRetriesAnd11ToolsAsync).GetAwaiter().GetResult();
+runner.RunAsync("TestBusinessRiskMcpToolsAsync", TestBusinessRiskMcpToolsAsync).GetAwaiter().GetResult();
+runner.RunAsync("TestCompareWordDiffFlexibleWatchAndBusinessRiskWebhooksAsync", TestCompareWordDiffFlexibleWatchAndBusinessRiskWebhooksAsync).GetAwaiter().GetResult();
 
 return runner.Summarize();
 
@@ -61,6 +65,54 @@ static void TestConstantsAndParityLists()
     Assert.Equal(64, LawConstants.VietnamProvinceCodes.Count, "VietnamProvinceCodes count");
     Assert.Equal(64, LawConstants.VietnamProvinceCodes.Distinct(StringComparer.Ordinal).Count(), "VietnamProvinceCodes unique");
     Assert.True(LawConstants.VietnamProvinceCodes.SequenceEqual(expected64), "VietnamProvinceCodes canonical order");
+
+    Assert.Equal(7, LawConstants.WebhookEventTypes.Count, "WebhookEventTypes count");
+    Assert.True(LawConstants.WebhookEventTypes.Contains(WebhookEventType.BusinessRiskDetected), "BusinessRiskDetected");
+    Assert.True(LawConstants.WebhookEventTypes.Contains(WebhookEventType.BusinessStatusChanged), "BusinessStatusChanged");
+    Assert.Equal(12, LawConstants.BusinessRiskNoticeTypes.Count, "BusinessRiskNoticeTypes count");
+    Assert.Equal(3, LawConstants.InvoiceTypes.Count, "InvoiceTypes count");
+    Assert.Equal(3, LawConstants.WatchSubscriptionScopes.Count, "WatchSubscriptionScopes count");
+    Assert.Equal(2, LawConstants.WatchDeliveryModes.Count, "WatchDeliveryModes count");
+}
+
+static void TestTaxCodeValidatorStrictAscii()
+{
+    Assert.True(TaxCodeValidator.IsValidTaxCode("0101234567"), "10-digit enterprise");
+    Assert.True(TaxCodeValidator.IsValidTaxCode("0101234567-001"), "10-3 branch");
+    Assert.True(TaxCodeValidator.IsValidTaxCode("079090001234"), "12-digit CCCD HKD");
+
+    Assert.Equal(BusinessEntityKind.Enterprise, TaxCodeValidator.ClassifyTaxCodeKind("0101234567"), "Classify enterprise");
+    Assert.Equal(BusinessEntityKind.Branch, TaxCodeValidator.ClassifyTaxCodeKind("0101234567-001"), "Classify branch");
+    Assert.Equal(BusinessEntityKind.Household, TaxCodeValidator.ClassifyTaxCodeKind("079090001234"), "Classify household");
+
+    string?[] invalidCodes =
+    [
+        null,
+        "",
+        "   ",
+        "010123456",
+        "01012345678",
+        "0101234567890",
+        "0101234567-01",
+        "0101234567-0001",
+        "0101234567-",
+        "0101234567\n",
+        "\n0101234567",
+        " 0101234567",
+        "0101234567 ",
+        "010123456A",
+        "01012345\u0666\u0667",
+        "01012345\uff16\uff17",
+        "\u0966101234567",
+        "0101234567-\u0660\u0660\u0661",
+    ];
+
+    foreach (var bad in invalidCodes)
+    {
+        Assert.False(TaxCodeValidator.IsValidTaxCode(bad), $"IsValidTaxCode should reject '{bad}'");
+        Assert.Throws<ArgumentException>(() => TaxCodeValidator.ValidateTaxCode(bad));
+        Assert.Throws<ArgumentException>(() => TaxCodeValidator.ClassifyTaxCodeKind(bad!));
+    }
 }
 
 static void TestCanonicalUriAndAll23SharedVectors()
@@ -1035,6 +1087,558 @@ static string ReadFixture(string repoRelativePath)
     }
 
     throw new FileNotFoundException($"Could not locate fixture '{repoRelativePath}' from current or base directory.");
+}
+
+static async Task TestBusinessRiskRestEndpointsAndValidationAsync()
+{
+    const string subId = "01950000-0000-7000-8000-000000000101";
+    const string itemId = "01950000-0000-7000-8000-000000000102";
+    const string recordId = "01950000-0000-7000-8000-000000000103";
+    const string corrId = "01950000-0000-7000-8000-000000000104";
+
+    var requests = new ConcurrentQueue<CapturedServerRequest>();
+    var addAttempts = 0;
+    var corrAttempts = 0;
+
+    await using var server = new LoopbackHttpServer((req, _) =>
+    {
+        requests.Enqueue(req);
+
+        return (req.Method, req.Path) switch
+        {
+            ("GET", "/v1/law/entitlements") => (200, """
+                {"tier":"enterprise","watchlist_plan":"business","watchlist_max_msts":200,"can_write":true}
+                """, []),
+            ("POST", "/v1/law/risk/lookup") => (200, $$"""
+                {
+                  "tax_code": "0101234567",
+                  "evaluated_at": "2026-12-17T08:00:00Z",
+                  "entity_profile": {
+                    "entity_kind": "enterprise",
+                    "official_name": "CONG TY TNHH DEMO",
+                    "official_address": "Ha Noi",
+                    "tax_department": "Cuc Thue TP Ha Noi",
+                    "tax_status_code": "00",
+                    "tax_status_verbatim": "NNT dang hoat dong",
+                    "primary_industry": {"code": "6201", "name": "Lap trinh may vi tinh"},
+                    "industries": [{"code": "6201", "name": "Lap trinh may vi tinh"}],
+                    "provider": "casso_idkit",
+                    "degraded": false,
+                    "fetched_at": "2026-12-17T07:59:00Z"
+                  },
+                  "overall_status": "no_adverse_record",
+                  "confirmed_signals": [],
+                  "upcoming_notices": [],
+                  "fuzzy_candidates": [],
+                  "official_deep_links": {
+                    "gdt_taxpayer_lookup": "https://tracuunnt.gdt.gov.vn/tcnnt/mstdn.jsp",
+                    "gdt_invoice_risk_lookup": "https://tracuuhoadon.gdt.gov.vn/",
+                    "gdt_public_disclosure": "https://congkhaithongtin.gdt.gov.vn/",
+                    "moj_secured_transactions": "https://dktructuyen.moj.gov.vn/",
+                    "procurement_violators": "https://muasamcong.mof.gov.vn/",
+                    "court_judgments_search": "https://congbobanan.toaan.gov.vn/"
+                  },
+                  "coverage_disclaimers": ["Verify directly on official portals."]
+                }
+                """, []),
+            ("POST", "/v1/law/risk/invoice-check") => (200, $$"""
+                {
+                  "tax_code": "0101234567",
+                  "invoice_date": "2025-08-15",
+                  "temporal_verdict": "no_notice_recorded_verify_directly",
+                  "applicable_regime": {
+                    "regime_label": "Law 48/2024/QH15 (>= 2025-07-01)",
+                    "gate4_approved": true,
+                    "cashless_threshold_vnd": 5000000,
+                    "cashless_proof_required": "mandatory"
+                  },
+                  "earliest_subsequent_adverse_notice_date": null,
+                  "triggering_notices": [],
+                  "statutory_citations": [
+                    {"node_uri": "vn/luat/2024/48-2024-qh15/art-14", "doc_number": "48/2024/QH15", "heading": "Dieu 14"}
+                  ],
+                  "explanatory_dossier_checklist": [
+                    {"item_code": "BANK_SLIP", "title_vi": "Chung tu thanh toan khong dung tien mat", "required_level": "mandatory", "notes_vi": "Bat buoc tu 5 trieu VND"}
+                  ],
+                  "warnings": [],
+                  "business_risk_summary": {
+                    "tax_code": "0101234567",
+                    "evaluated_at": "2026-12-17T08:00:00Z",
+                    "entity_profile": {
+                      "entity_kind": "enterprise",
+                      "official_name": "CONG TY TNHH DEMO",
+                      "official_address": "Ha Noi",
+                      "tax_department": "Cuc Thue TP Ha Noi",
+                      "tax_status_code": "00",
+                      "tax_status_verbatim": "NNT dang hoat dong",
+                      "primary_industry": null,
+                      "industries": [],
+                      "provider": "casso_idkit",
+                      "degraded": false,
+                      "fetched_at": "2026-12-17T07:59:00Z"
+                    },
+                    "overall_status": "no_adverse_record",
+                    "confirmed_signals": [],
+                    "fuzzy_candidates": [],
+                    "official_deep_links": {
+                      "gdt_taxpayer_lookup": "https://tracuunnt.gdt.gov.vn/tcnnt/mstdn.jsp",
+                      "gdt_invoice_risk_lookup": "https://tracuuhoadon.gdt.gov.vn/",
+                      "gdt_public_disclosure": "https://congkhaithongtin.gdt.gov.vn/",
+                      "moj_secured_transactions": "https://dktructuyen.moj.gov.vn/",
+                      "procurement_violators": "https://muasamcong.mof.gov.vn/",
+                      "court_judgments_search": "https://congbobanan.toaan.gov.vn/"
+                    },
+                    "coverage_disclaimers": ["Verify directly on official portals."]
+                  }
+                }
+                """, []),
+            ("GET", "/v1/law/risk/watchlist") => (200, $$"""
+                {
+                  "subscription_id": "{{subId}}",
+                  "items": [
+                    {
+                      "item_id": "{{itemId}}",
+                      "subscription_id": "{{subId}}",
+                      "tax_code": "0101234567",
+                      "label": "Vendor A",
+                      "last_tax_status_code": "00",
+                      "last_active_risk_count": 0,
+                      "last_risk_digest": "sha256:abc",
+                      "last_checked_at": "2026-12-17T06:00:00Z",
+                      "created_at": "2026-12-01T00:00:00Z",
+                      "updated_at": "2026-12-17T06:00:00Z"
+                    }
+                  ],
+                  "total": 1,
+                  "watchlist_plan": "business",
+                  "watchlist_max_msts": 200,
+                  "sweep_cadence": "daily"
+                }
+                """, []),
+            ("POST", "/v1/law/risk/watchlist") => Interlocked.Increment(ref addAttempts) == 1
+                ? (201, $$"""
+                    {
+                      "subscription_id": "{{subId}}",
+                      "added": [
+                        {
+                          "item_id": "{{itemId}}",
+                          "subscription_id": "{{subId}}",
+                          "tax_code": "0101234567",
+                          "label": "Vendor A",
+                          "last_tax_status_code": null,
+                          "last_active_risk_count": 0,
+                          "last_risk_digest": null,
+                          "last_checked_at": null,
+                          "created_at": "2026-12-17T08:00:00Z",
+                          "updated_at": "2026-12-17T08:00:00Z"
+                        }
+                      ],
+                      "skipped_duplicates": [],
+                      "total_watched": 1,
+                      "watchlist_max_msts": 200
+                    }
+                    """, [])
+                : (503, """{"error":{"code":"INTERNAL_ERROR","message":"busy"}}""", []),
+            ("DELETE", $"/v1/law/risk/watchlist/{itemId}") => (200, $$"""
+                {"deleted":true,"item_id":"{{itemId}}","tax_code":"0101234567","total_watched":0}
+                """, []),
+            ("POST", "/v1/law/risk/corrections") => Interlocked.Increment(ref corrAttempts) == 1
+                ? (201, $$"""
+                    {"request_id":"{{corrId}}","tax_code":"0101234567","status":"open","created_at":"2026-12-17T08:05:00Z"}
+                    """, [])
+                : (503, """{"error":{"code":"INTERNAL_ERROR","message":"busy"}}""", []),
+            _ => (404, """{"error":{"code":"NOT_FOUND","message":"not found"}}""", []),
+        };
+    });
+
+    using var client = new DosLawClient("dos_sk_test_key", new DosLawClientOptions
+    {
+        BaseUrl = server.BaseUrl + "/v1/law",
+        MaxRetries = 2,
+        RetryBaseDelay = TimeSpan.FromMilliseconds(1),
+    });
+
+    var ent = await client.GetEntitlementsAsync();
+    Assert.Equal(LawCommercialTier.Enterprise, ent.Tier, "Entitlements.Tier");
+    Assert.Equal(WatchlistPlan.Business, ent.WatchlistPlan, "Entitlements.WatchlistPlan");
+    Assert.Equal(200, ent.WatchlistMaxMsts, "Entitlements.WatchlistMaxMsts");
+    Assert.True(ent.CanWrite, "Entitlements.CanWrite");
+
+    var risk = await client.CheckBusinessRiskAsync(new CheckBusinessRiskRequest
+    {
+        TaxCode = "0101234567",
+        IncludeIndustries = true,
+        IncludeFuzzyMatches = false,
+        ForceRefresh = false,
+    });
+    Assert.Equal("0101234567", risk.TaxCode, "Risk.TaxCode");
+    Assert.Equal(BusinessRiskOverallStatus.NoAdverseRecord, risk.OverallStatus, "Risk.OverallStatus");
+    Assert.Equal(BusinessEntityKind.Enterprise, risk.EntityProfile.EntityKind, "Risk.EntityKind");
+    Assert.Equal("6201", risk.EntityProfile.PrimaryIndustry?.Code, "Risk.PrimaryIndustry");
+
+    var inv = await client.CheckInvoiceVendorRiskAsync(new CheckInvoiceVendorRiskRequest
+    {
+        TaxCode = "0101234567",
+        InvoiceDate = "2025-08-15",
+        InvoiceAmountVnd = 10_000_000,
+        SameDayTotalVnd = 12_000_000,
+        InvoiceType = InvoiceType.VatEinvoice,
+    });
+    Assert.Equal(InvoiceTemporalVerdict.NoNoticeRecordedVerifyDirectly, inv.TemporalVerdict, "Inv.TemporalVerdict");
+    Assert.Equal(true, inv.ApplicableRegime?.Gate4Approved, "Inv.Gate4Approved");
+    Assert.Equal(5_000_000d, inv.ApplicableRegime?.CashlessThresholdVnd, "Inv.Threshold");
+    Assert.Equal(1, inv.StatutoryCitations.Count, "Inv.Citations");
+    Assert.Equal(1, inv.ExplanatoryDossierChecklist.Count, "Inv.Checklist");
+
+    var wl = await client.ListMstWatchlistAsync(new ListMstWatchlistQuery { Limit = 50, Offset = 0 });
+    Assert.Equal(subId, wl.SubscriptionId, "Watchlist.SubId");
+    Assert.Equal(1, wl.Items.Count, "Watchlist.Items.Count");
+    Assert.Equal(WatchSweepCadence.Daily, wl.SweepCadence, "Watchlist.SweepCadence");
+
+    var added = await client.AddMstWatchlistAsync(new AddMstWatchlistRequest
+    {
+        SubscriptionId = subId,
+        Items = [new AddMstWatchlistItemInput { TaxCode = "0101234567", Label = "Vendor A" }],
+    });
+    Assert.Equal(subId, added.SubscriptionId, "AddWatchlist.SubId");
+    Assert.Equal(1, added.Added.Count, "AddWatchlist.Added.Count");
+
+    // Verify POST /risk/watchlist is non-retryable on 503
+    await Assert.ThrowsAsync<LawApiException>(() => client.AddMstWatchlistAsync(new AddMstWatchlistRequest
+    {
+        Items = [new AddMstWatchlistItemInput { TaxCode = "0101234567" }],
+    }));
+    Assert.Equal(2, addAttempts, "AddMstWatchlist must not auto-retry on 503");
+
+    var del = await client.DeleteMstWatchlistItemAsync(itemId);
+    Assert.True(del.Deleted, "DeleteWatchlist.Deleted");
+    Assert.Equal(itemId, del.ItemId, "DeleteWatchlist.ItemId");
+
+    var corr = await client.CreateBusinessRiskCorrectionAsync(new CreateBusinessRiskCorrectionRequest
+    {
+        TaxCode = "0101234567",
+        TargetRecordId = recordId,
+        ReinstatementNoticeNumber = "TB-2026-001",
+        EvidenceNote = "Reinstated per official GDT notice.",
+    });
+    Assert.Equal(corrId, corr.RequestId, "Correction.RequestId");
+    Assert.Equal(BusinessRiskCorrectionStatus.Open, corr.Status, "Correction.Status");
+
+    // Verify POST /risk/corrections is non-retryable on 503
+    await Assert.ThrowsAsync<LawApiException>(() => client.CreateBusinessRiskCorrectionAsync(new CreateBusinessRiskCorrectionRequest
+    {
+        TaxCode = "0101234567",
+        EvidenceNote = "Retry guard check.",
+    }));
+    Assert.Equal(2, corrAttempts, "CreateBusinessRiskCorrection must not auto-retry on 503");
+
+    // Verify POST /risk/lookup strictly used JSON POST body and never query string
+    var captured = requests.ToArray();
+    var lookupReq = captured.Single(r => r.Path == "/v1/law/risk/lookup");
+    Assert.Equal("POST", lookupReq.Method, "Lookup method must be POST");
+    Assert.Equal("", lookupReq.RawQuery, "Lookup must never put tax_code in query string");
+    Assert.True(lookupReq.BodyText.Contains("\"tax_code\":\"0101234567\"", StringComparison.Ordinal), "Lookup JSON body must contain tax_code");
+
+    var listReq = captured.Single(r => r.Method == "GET" && r.Path == "/v1/law/risk/watchlist");
+    Assert.Equal("?limit=50&offset=0", listReq.RawQuery, "ListMstWatchlist query string");
+
+    // Client-side validation guards
+    await Assert.ThrowsAsync<ArgumentException>(() => client.CheckBusinessRiskAsync(new CheckBusinessRiskRequest { TaxCode = "01012345\u0666\u0667" }));
+    await Assert.ThrowsAsync<ArgumentException>(() => client.CheckBusinessRiskAsync(new CheckBusinessRiskRequest { TaxCode = "0101234567\n" }));
+    await Assert.ThrowsAsync<ArgumentException>(() => client.CheckInvoiceVendorRiskAsync(new CheckInvoiceVendorRiskRequest { TaxCode = "0101234567", InvoiceDate = "2025-02-30" }));
+    await Assert.ThrowsAsync<ArgumentOutOfRangeException>(() => client.CheckInvoiceVendorRiskAsync(new CheckInvoiceVendorRiskRequest { TaxCode = "0101234567", InvoiceDate = "2025-08-15", InvoiceAmountVnd = -1 }));
+    await Assert.ThrowsAsync<ArgumentOutOfRangeException>(() => client.CheckInvoiceVendorRiskAsync(new CheckInvoiceVendorRiskRequest { TaxCode = "0101234567", InvoiceDate = "2025-08-15", SameDayTotalVnd = double.NaN }));
+    await Assert.ThrowsAsync<ArgumentException>(() => client.CheckInvoiceVendorRiskAsync(new CheckInvoiceVendorRiskRequest { TaxCode = "0101234567", InvoiceDate = "2025-08-15", InvoiceType = "paper" }));
+    await Assert.ThrowsAsync<ArgumentOutOfRangeException>(() => client.ListMstWatchlistAsync(new ListMstWatchlistQuery { Limit = 0 }));
+    await Assert.ThrowsAsync<ArgumentOutOfRangeException>(() => client.ListMstWatchlistAsync(new ListMstWatchlistQuery { Limit = 501 }));
+    await Assert.ThrowsAsync<ArgumentOutOfRangeException>(() => client.ListMstWatchlistAsync(new ListMstWatchlistQuery { Offset = -1 }));
+    await Assert.ThrowsAsync<ArgumentException>(() => client.AddMstWatchlistAsync(new AddMstWatchlistRequest { Items = [] }));
+    await Assert.ThrowsAsync<ArgumentException>(() => client.AddMstWatchlistAsync(new AddMstWatchlistRequest { SubscriptionId = "not-a-uuid", Items = [new AddMstWatchlistItemInput { TaxCode = "0101234567" }] }));
+    await Assert.ThrowsAsync<ArgumentException>(() => client.AddMstWatchlistAsync(new AddMstWatchlistRequest { Items = [new AddMstWatchlistItemInput { TaxCode = "0101234567", Label = "   " }] }));
+    await Assert.ThrowsAsync<ArgumentException>(() => client.DeleteMstWatchlistItemAsync("not-a-uuid"));
+    await Assert.ThrowsAsync<ArgumentException>(() => client.DeleteMstWatchlistItemAsync($"{itemId}\n"));
+    await Assert.ThrowsAsync<ArgumentException>(() => client.CreateBusinessRiskCorrectionAsync(new CreateBusinessRiskCorrectionRequest { TaxCode = "0101234567", EvidenceNote = "   " }));
+    await Assert.ThrowsAsync<ArgumentException>(() => client.CreateBusinessRiskCorrectionAsync(new CreateBusinessRiskCorrectionRequest { TaxCode = "0101234567", TargetRecordId = "bad-uuid", EvidenceNote = "valid" }));
+}
+
+static async Task TestBusinessRiskMcpToolsAsync()
+{
+    var calledTools = new ConcurrentQueue<string>();
+
+    await using var server = new LoopbackHttpServer((req, _) =>
+    {
+        using var doc = JsonDocument.Parse(req.BodyText);
+        var root = doc.RootElement;
+        var method = root.GetProperty("method").GetString();
+        var id = root.TryGetProperty("id", out var idEl) && idEl.ValueKind == JsonValueKind.Number ? idEl.GetInt64() : 0;
+
+        if (method == "initialize")
+        {
+            return (200, $$"""{"jsonrpc":"2.0","id":{{id}},"result":{"protocolVersion":"2025-03-26","capabilities":{},"serverInfo":{"name":"mock","version":"1.0"} } }""",
+                [("Mcp-Session-Id", "sess-br-1")]);
+        }
+
+        if (method == "notifications/initialized")
+        {
+            return (202, "", []);
+        }
+
+        if (method == "tools/call")
+        {
+            var p = root.GetProperty("params");
+            var name = p.GetProperty("name").GetString()!;
+            calledTools.Enqueue(name);
+
+            if (name == "check_business_risk")
+            {
+                return (200, $$"""
+                    {
+                      "jsonrpc":"2.0","id":{{id}},
+                      "result":{
+                        "content":[{"type":"text","text":"ok"}],
+                        "structuredContent":{
+                          "tax_code":"0101234567",
+                          "evaluated_at":"2026-12-17T08:00:00Z",
+                          "entity_profile":{
+                            "entity_kind":"enterprise","official_name":"CONG TY TNHH DEMO",
+                            "official_address":"Ha Noi","tax_department":"Cuc Thue TP Ha Noi",
+                            "tax_status_code":"00","tax_status_verbatim":"Dang hoat dong",
+                            "primary_industry":null,"industries":[],"provider":"casso_idkit",
+                            "degraded":false,"fetched_at":"2026-12-17T08:00:00Z"
+                          },
+                          "overall_status":"no_adverse_record",
+                          "confirmed_signals":[],
+                          "fuzzy_candidates":[],
+                          "official_deep_links":{
+                            "gdt_taxpayer_lookup":"https://tracuunnt.gdt.gov.vn/",
+                            "gdt_invoice_risk_lookup":"https://tracuuhoadon.gdt.gov.vn/",
+                            "gdt_public_disclosure":"https://congkhaithongtin.gdt.gov.vn/",
+                            "moj_secured_transactions":"https://dktructuyen.moj.gov.vn/",
+                            "procurement_violators":"https://muasamcong.mof.gov.vn/",
+                            "court_judgments_search":"https://congbobanan.toaan.gov.vn/"
+                          },
+                          "coverage_disclaimers":["Verify on GDT."]
+                        }
+                      }
+                    }
+                    """, []);
+            }
+
+            if (name == "check_invoice_vendor_risk")
+            {
+                return (200, $$"""
+                    {
+                      "jsonrpc":"2.0","id":{{id}},
+                      "result":{
+                        "content":[{"type":"text","text":"ok"}],
+                        "structuredContent":{
+                          "tax_code":"0101234567",
+                          "invoice_date":"2025-08-15",
+                          "temporal_verdict":"no_notice_recorded_verify_directly",
+                          "applicable_regime":{"regime_label":"Law 48/2024","gate4_approved":true,"cashless_threshold_vnd":5000000,"cashless_proof_required":"mandatory"},
+                          "earliest_subsequent_adverse_notice_date":null,
+                          "triggering_notices":[],
+                          "statutory_citations":[],
+                          "explanatory_dossier_checklist":[],
+                          "warnings":[],
+                          "business_risk_summary":{
+                            "tax_code":"0101234567","evaluated_at":"2026-12-17T08:00:00Z",
+                            "entity_profile":{"entity_kind":"enterprise","official_name":"CONG TY TNHH DEMO","official_address":null,"tax_department":null,"tax_status_code":"00","tax_status_verbatim":null,"primary_industry":null,"industries":[],"provider":"casso_idkit","degraded":false,"fetched_at":"2026-12-17T08:00:00Z"},
+                            "overall_status":"no_adverse_record","confirmed_signals":[],"fuzzy_candidates":[],
+                            "official_deep_links":{"gdt_taxpayer_lookup":"https://tracuunnt.gdt.gov.vn/","gdt_invoice_risk_lookup":"https://tracuuhoadon.gdt.gov.vn/","gdt_public_disclosure":"https://congkhaithongtin.gdt.gov.vn/","moj_secured_transactions":"https://dktructuyen.moj.gov.vn/","procurement_violators":"https://muasamcong.mof.gov.vn/","court_judgments_search":"https://congbobanan.toaan.gov.vn/"},
+                            "coverage_disclaimers":["Verify on GDT."]
+                          }
+                        }
+                      }
+                    }
+                    """, []);
+            }
+        }
+
+        return (400, """{"jsonrpc":"2.0","id":0,"error":{"code":-32601,"message":"unknown"}}""", []);
+    });
+
+    using var mcp = new DosLawMcpClient("dos_sk_test_key", new DosLawMcpClientOptions
+    {
+        Endpoint = server.BaseUrl + "/mcp/law",
+        MaxRetries = 0,
+    });
+
+    await mcp.InitializeAsync();
+
+    var riskRes = await mcp.CheckBusinessRiskAsync(new CheckBusinessRiskRequest { TaxCode = "0101234567" });
+    var risk = riskRes.DeserializeStructured<CheckBusinessRiskResponse>();
+    Assert.Equal("0101234567", risk.TaxCode, "MCP CheckBusinessRisk tax_code");
+    Assert.Equal(BusinessRiskOverallStatus.NoAdverseRecord, risk.OverallStatus, "MCP CheckBusinessRisk overall_status");
+
+    var invRes = await mcp.CheckInvoiceVendorRiskAsync(new CheckInvoiceVendorRiskRequest
+    {
+        TaxCode = "0101234567",
+        InvoiceDate = "2025-08-15",
+        InvoiceAmountVnd = 10_000_000,
+    });
+    var inv = invRes.DeserializeStructured<CheckInvoiceVendorRiskResponse>();
+    Assert.Equal(InvoiceTemporalVerdict.NoNoticeRecordedVerifyDirectly, inv.TemporalVerdict, "MCP CheckInvoiceVendorRisk verdict");
+
+    Assert.True(calledTools.ToArray().SequenceEqual(["check_business_risk", "check_invoice_vendor_risk"]), "MCP tool names");
+
+    await Assert.ThrowsAsync<ArgumentException>(() => mcp.CheckBusinessRiskAsync(new CheckBusinessRiskRequest { TaxCode = "bad" }));
+    await Assert.ThrowsAsync<ArgumentException>(() => mcp.CheckInvoiceVendorRiskAsync(new CheckInvoiceVendorRiskRequest { TaxCode = "0101234567", InvoiceDate = "bad" }));
+}
+
+static async Task TestCompareWordDiffFlexibleWatchAndBusinessRiskWebhooksAsync()
+{
+    // 1. CompareVersionsResponse word_diff_ops & amendment metadata
+    var cmpJson = """
+        {
+          "node_uri": "vn/nd/2020/123-nd-cp/art-10/cl-2",
+          "date_a": "2025-01-01",
+          "date_b": "2026-07-01",
+          "version_a_id": "01950000-0000-7000-8000-000000000201",
+          "version_b_id": "01950000-0000-7000-8000-000000000202",
+          "changed": true,
+          "diff_hunks": [{"op": "replace", "text_a": "old", "text_b": "new"}],
+          "word_diff_ops": [
+            {"type": "equal", "text": "Dieu 10 "},
+            {"type": "delete", "text": "old"},
+            {"type": "insert", "text": "new"}
+          ],
+          "amending_doc_number": "70/2025/ND-CP",
+          "amending_doc_uri": "vn/nd/2025/70-2025-nd-cp",
+          "amendment_effective_date": "2025-06-01",
+          "prior_version_date": "2022-07-01"
+        }
+        """;
+    var cmp = JsonSerializer.Deserialize<CompareVersionsResponse>(cmpJson)!;
+    Assert.Equal(3, cmp.WordDiffOps?.Count ?? 0, "WordDiffOps count");
+    Assert.Equal(WordDiffOpType.Insert, cmp.WordDiffOps![2].Type, "WordDiffOps[2].Type");
+    Assert.Equal("70/2025/ND-CP", cmp.AmendingDocNumber, "AmendingDocNumber");
+    Assert.Equal("vn/nd/2025/70-2025-nd-cp", cmp.AmendingDocUri, "AmendingDocUri");
+    Assert.Equal("2025-06-01", cmp.AmendmentEffectiveDate, "AmendmentEffectiveDate");
+    Assert.Equal("2022-07-01", cmp.PriorVersionDate, "PriorVersionDate");
+
+    // 2. Flexible SubscribeChanges (doc_uris-only, in_app_only, business_risk_mst, no tenant_org_id)
+    var watchBodies = new ConcurrentQueue<string>();
+    await using var server = new LoopbackHttpServer((req, _) =>
+    {
+        watchBodies.Enqueue(req.BodyText);
+        return (201, """
+            {
+              "subscription_id": "01950000-0000-7000-8000-000000000210",
+              "domains": [],
+              "doc_uris": ["vn/nd/2020/123-nd-cp"],
+              "entity_profile_id": null,
+              "webhook_url_host": null,
+              "signing_secret_once": null,
+              "subscription_scope": "business_risk_mst",
+              "delivery_mode": "in_app_only",
+              "created_at": "2026-12-17T08:00:00Z"
+            }
+            """, []);
+    });
+
+    using var client = new DosLawClient("dos_sk_test_key", new DosLawClientOptions
+    {
+        BaseUrl = server.BaseUrl + "/v1/law",
+        MaxRetries = 0,
+    });
+
+    // doc_uris-only + in_app_only
+    var sub1 = await client.SubscribeChangesAsync(new SubscribeChangesRequest
+    {
+        DocUris = ["vn/nd/2020/123-nd-cp"],
+        DeliveryMode = WatchDeliveryMode.InAppOnly,
+    });
+    Assert.True(sub1.WebhookUrlHost is null && sub1.SigningSecretOnce is null, "Nullable webhook fields for in_app_only");
+    Assert.Equal(WatchDeliveryMode.InAppOnly, sub1.DeliveryMode, "DeliveryMode");
+
+    // business_risk_mst without domains or doc_uris
+    var sub2 = await client.SubscribeChangesAsync(new SubscribeChangesRequest
+    {
+        SubscriptionScope = WatchSubscriptionScope.BusinessRiskMst,
+        DeliveryMode = WatchDeliveryMode.InAppOnly,
+    });
+    Assert.Equal(WatchSubscriptionScope.BusinessRiskMst, sub2.SubscriptionScope, "SubscriptionScope");
+
+    foreach (var body in watchBodies)
+    {
+        Assert.False(body.Contains("tenant_org_id", StringComparison.Ordinal), "Must never send tenant_org_id");
+    }
+
+    // Invalid SubscribeChanges combinations
+    await Assert.ThrowsAsync<ArgumentException>(() => client.SubscribeChangesAsync(new SubscribeChangesRequest()));
+    await Assert.ThrowsAsync<ArgumentException>(() => client.SubscribeChangesAsync(new SubscribeChangesRequest
+    {
+        Domains = ["tax"],
+        DeliveryMode = WatchDeliveryMode.InAppOnly,
+        WebhookUrl = "https://example.com/hook",
+    }));
+    await Assert.ThrowsAsync<ArgumentException>(() => client.SubscribeChangesAsync(new SubscribeChangesRequest
+    {
+        Domains = ["tax"],
+        DeliveryMode = WatchDeliveryMode.Webhook,
+    }));
+    await Assert.ThrowsAsync<ArgumentException>(() => client.SubscribeChangesAsync(new SubscribeChangesRequest
+    {
+        Domains = ["tax"],
+        SubscriptionScope = "invalid_scope",
+    }));
+
+    // 3. Business Risk WebhookEvent parsing (business.risk.detected & business.status.changed + optional node_uri)
+    var riskDetectedJson = """
+        {
+          "event_type": "business.risk.detected",
+          "delivery_id": "01950000-0000-7000-8000-000000000220",
+          "occurred_at": "2026-12-17T08:00:00Z",
+          "node_uri": "vn/nd/2020/123-nd-cp/art-10",
+          "domains": [],
+          "tax_code": "0101234567",
+          "tax_status_code": "06",
+          "effective_from": "2026-12-10",
+          "summary": "Taxpayer abandoned registered address.",
+          "provenance": {
+            "record_id": "01950000-0000-7000-8000-000000000221",
+            "notice_type": "tax_abandoned_address",
+            "source_name": "GDT Public Disclosure",
+            "notice_number": "TB-99/2026",
+            "issuing_authority": "Cuc Thue TP Ha Noi",
+            "notice_date": "2026-12-10",
+            "effective_from": "2026-12-10",
+            "effective_to": null,
+            "status_summary_verbatim": "NNT khong hoat dong tai dia chi da dang ky",
+            "amount_vnd": null,
+            "source_url": "https://congkhaithongtin.gdt.gov.vn/notice/99",
+            "synced_at": "2026-12-17T07:00:00Z",
+            "match_confidence": "exact_mst",
+            "is_active": true
+          }
+        }
+        """;
+    var ev1 = WebhookVerifier.ParseWebhookEvent(riskDetectedJson);
+    Assert.Equal(WebhookEventType.BusinessRiskDetected, ev1.EventType, "ev1.EventType");
+    Assert.Equal("0101234567", ev1.TaxCode, "ev1.TaxCode");
+    Assert.Equal(TaxStatusCode.NotOperatingAtAddress, ev1.TaxStatusCode, "ev1.TaxStatusCode");
+    Assert.Equal("vn/nd/2020/123-nd-cp/art-10", ev1.NodeUri, "ev1.NodeUri");
+    Assert.Equal(BusinessRiskNoticeType.TaxAbandonedAddress, ev1.Provenance?.NoticeType, "ev1.Provenance.NoticeType");
+
+    var statusChangedJson = """
+        {
+          "event_type": "business.status.changed",
+          "delivery_id": "01950000-0000-7000-8000-000000000222",
+          "occurred_at": "2026-12-17T09:00:00Z",
+          "domains": [],
+          "tax_code": "0101234567",
+          "tax_status_code": "00",
+          "previous_tax_status_code": "06",
+          "summary": "Taxpayer status restored to 00.",
+          "provenance": null
+        }
+        """;
+    var ev2 = WebhookVerifier.ParseWebhookEvent(statusChangedJson);
+    Assert.Equal(WebhookEventType.BusinessStatusChanged, ev2.EventType, "ev2.EventType");
+    Assert.Equal(TaxStatusCode.Active, ev2.TaxStatusCode, "ev2.TaxStatusCode");
+    Assert.Equal(TaxStatusCode.NotOperatingAtAddress, ev2.PreviousTaxStatusCode, "ev2.PreviousTaxStatusCode");
+    Assert.True(ev2.Provenance is null, "ev2.Provenance nullable");
 }
 
 internal sealed class TestRunner
