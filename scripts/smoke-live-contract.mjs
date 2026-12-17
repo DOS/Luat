@@ -23,6 +23,7 @@ const HTTP_METHODS = new Set([
 ]);
 
 const LOOPBACK_HOSTNAMES = new Set(["localhost", "127.0.0.1", "::1", "[::1]"]);
+const TRUSTED_AUTH_HOSTNAMES = new Set(["api.dos.ai", "beta-api.dos.ai"]);
 const MAX_ERROR_SNIPPET_CHARS = 240;
 const MAX_MCP_TOOL_PAGES = 20;
 
@@ -66,24 +67,34 @@ function collectRedactionSecrets(extraSecrets = []) {
   return Array.from(variants).sort((a, b) => b.length - a.length);
 }
 
+function redactPreservingTrailingPunct(prefix, token) {
+  const match = token.match(/^([\s\S]*?)([",;}\])]+)$/);
+  if (match && match[1].length > 0) {
+    return `${prefix}[REDACTED]${match[2]}`;
+  }
+  return `${prefix}[REDACTED]`;
+}
+
 export function redactSecrets(text, extraSecrets = []) {
   if (typeof text !== "string") return "";
-  let out = text
+  let out = text;
+  // Replace explicit literal secrets first so multi-word or delimiter-containing keys are scrubbed whole.
+  for (const secret of collectRedactionSecrets(extraSecrets)) {
+    out = out.replaceAll(secret, "[REDACTED]");
+  }
+  return out
     .replace(/dos_sk_[A-Za-z0-9_.-]+/g, "dos_sk_[REDACTED]")
-    .replace(/Bearer\s+(?!\[REDACTED\])[^\s"',;}\])]+/gi, "Bearer [REDACTED]")
+    .replace(/Bearer\s+(?!\[REDACTED\])([^\s"']+)/gi, (_full, token) =>
+      redactPreservingTrailingPunct("Bearer ", token)
+    )
     .replace(
-      /(["']?authorization["']?\s*[:=]\s*["']?)(?!Bearer\s+\[REDACTED\])(?!\[REDACTED\])[^\s"',;}\])]+/gi,
-      "$1[REDACTED]"
+      /(["']?authorization["']?\s*[:=]\s*["']?)(?!Bearer\s+\[REDACTED\])(?!\[REDACTED\])((?:(?:Basic|Digest|Token|ApiKey)\s+)?[^\s"']+)/gi,
+      (_full, prefix, token) => redactPreservingTrailingPunct(prefix, token)
     )
     .replace(
       /([?&](?:api_?key|token|access_token|secret)=)[^&#\s"']+/gi,
       "$1[REDACTED]"
     );
-
-  for (const secret of collectRedactionSecrets(extraSecrets)) {
-    out = out.replaceAll(secret, "[REDACTED]");
-  }
-  return out;
 }
 
 function sanitizeReportValue(value, extraSecrets = []) {
@@ -115,6 +126,43 @@ function summarizeErrorSnippet(rawText, extraSecrets = []) {
 
 export function isLoopbackHostname(hostname) {
   return LOOPBACK_HOSTNAMES.has(String(hostname ?? "").toLowerCase());
+}
+
+export function isTrustedAuthEndpoint(rawUrl) {
+  let parsed;
+  try {
+    parsed = new URL(String(rawUrl ?? "").trim());
+  } catch {
+    return false;
+  }
+  if (parsed.username || parsed.password) {
+    return false;
+  }
+  const hostname = parsed.hostname.toLowerCase();
+  if (isLoopbackHostname(hostname)) {
+    return parsed.protocol === "http:" || parsed.protocol === "https:";
+  }
+  return (
+    parsed.protocol === "https:" &&
+    parsed.port === "" &&
+    TRUSTED_AUTH_HOSTNAMES.has(hostname)
+  );
+}
+
+function assertTrustedAuthEndpoint(rawUrl, allowCustomAuthHost = false) {
+  if (allowCustomAuthHost || isTrustedAuthEndpoint(rawUrl)) {
+    return;
+  }
+  const origin = (() => {
+    try {
+      return new URL(String(rawUrl ?? "").trim()).origin;
+    } catch {
+      return "invalid-url";
+    }
+  })();
+  throw new Error(
+    `Refusing to send DOS_API_KEY to untrusted host ${origin} (trusted hosts: api.dos.ai, beta-api.dos.ai, and loopback; pass --allow-custom-auth-host to opt in)`
+  );
 }
 
 export function validateEndpointUrl(rawUrl, label = "Endpoint URL", options = {}) {
@@ -363,6 +411,7 @@ async function fetchWithTimeout(fetchImpl, url, init, timeoutMs, extraSecrets = 
   try {
     return await fetchImpl(url, {
       ...init,
+      redirect: init.redirect ?? "error",
       signal: controller.signal,
     });
   } catch (err) {
@@ -383,10 +432,14 @@ export async function checkRestOpenApi({
   fetchImpl = globalThis.fetch,
   expectedOperations,
   apiKey = process.env.DOS_API_KEY,
+  allowCustomAuthHost = false,
 }) {
   const normalizedApiKey = normalizeApiKey(apiKey);
   const secrets = normalizedApiKey ? [normalizedApiKey] : [];
   const discoveryUrl = joinEndpointPath(baseUrl, "/openapi.json");
+  if (normalizedApiKey) {
+    assertTrustedAuthEndpoint(discoveryUrl, allowCustomAuthHost);
+  }
   const expectedList = Array.from(new Set(expectedOperations)).sort((a, b) =>
     a.localeCompare(b)
   );
@@ -578,18 +631,18 @@ async function sendMcpStep({
   }
 
   let envelope;
+  const isSse = contentType.toLowerCase().includes("text/event-stream");
   try {
-    if (contentType.toLowerCase().includes("text/event-stream")) {
+    if (isSse) {
       envelope = parseSseJsonRpc(rawBody, payload.id);
     } else {
       envelope = JSON.parse(rawBody);
     }
-  } catch (parseErr) {
-    const msg = redactSecrets(
-      parseErr instanceof Error ? parseErr.message : String(parseErr),
-      secrets
+  } catch {
+    // Avoid forwarding parser diagnostics because JSON.parse errors can include truncated response prefixes.
+    const err = new Error(
+      `MCP ${stepLabel} returned invalid ${isSse ? "SSE" : "JSON-RPC"} response payload`
     );
-    const err = new Error(`MCP ${stepLabel} returned invalid response payload: ${msg}`);
     err.httpStatus = response.status;
     err.contentType = contentType;
     throw err;
@@ -626,9 +679,13 @@ export async function checkMcpDiscovery({
   expectedTools,
   protocolVersion = MCP_PROTOCOL_VERSION,
   apiKey = process.env.DOS_API_KEY,
+  allowCustomAuthHost = false,
 }) {
   const normalizedApiKey = normalizeApiKey(apiKey);
   const secrets = normalizedApiKey ? [normalizedApiKey] : [];
+  if (normalizedApiKey) {
+    assertTrustedAuthEndpoint(mcpUrl, allowCustomAuthHost);
+  }
   const expectedList = Array.from(new Set(expectedTools)).sort((a, b) =>
     a.localeCompare(b)
   );
@@ -791,6 +848,7 @@ export async function runSmokeCheck(options = {}) {
     hasCustomBaseUrl = baseUrl !== DEFAULT_BASE_URL,
     hasCustomMcpUrl = mcpUrl !== DEFAULT_MCP_URL,
     apiKey = process.env.DOS_API_KEY,
+    allowCustomAuthHost = false,
   } = options;
 
   if (!Number.isInteger(timeoutMs) || timeoutMs <= 0) {
@@ -851,6 +909,11 @@ export async function runSmokeCheck(options = {}) {
     );
   }
 
+  if (normalizedApiKey) {
+    assertTrustedAuthEndpoint(validatedBaseUrl, allowCustomAuthHost);
+    assertTrustedAuthEndpoint(validatedMcpUrl, allowCustomAuthHost);
+  }
+
   const [rest, mcp] = await Promise.all([
     checkRestOpenApi({
       baseUrl: validatedBaseUrl,
@@ -858,6 +921,7 @@ export async function runSmokeCheck(options = {}) {
       fetchImpl,
       expectedOperations: expectedOpenApi.operations,
       apiKey: normalizedApiKey ?? "",
+      allowCustomAuthHost,
     }),
     checkMcpDiscovery({
       mcpUrl: validatedMcpUrl,
@@ -866,6 +930,7 @@ export async function runSmokeCheck(options = {}) {
       expectedTools: expectedMcp.tools,
       protocolVersion: expectedMcp.protocolVersion,
       apiKey: normalizedApiKey ?? "",
+      allowCustomAuthHost,
     }),
   ]);
 
@@ -988,12 +1053,13 @@ Verify live REST OpenAPI and MCP 2025-03-26 tool contract parity against DOS/Lua
 (docs/openapi-v1.yaml and mcp/tools.json); optionally uses DOS_API_KEY for authenticated endpoints.
 
 Options:
-  --base-url <url>     REST v1 base URL (default: ${DEFAULT_BASE_URL})
-  --mcp-url <url>      Streamable HTTP MCP URL (default: ${DEFAULT_MCP_URL})
-  --timeout-ms <n>     Per-request timeout in ms (default: ${DEFAULT_TIMEOUT_MS})
-  --json               Emit machine-readable JSON report to stdout
-  --offline            Offline mode: verify local specs (or loopback URLs only)
-  --help, -h           Show this help message
+  --base-url <url>          REST v1 base URL (default: ${DEFAULT_BASE_URL})
+  --mcp-url <url>           Streamable HTTP MCP URL (default: ${DEFAULT_MCP_URL})
+  --timeout-ms <n>          Per-request timeout in ms (default: ${DEFAULT_TIMEOUT_MS})
+  --allow-custom-auth-host  Allow sending DOS_API_KEY to non-default custom hosts
+  --json                    Emit machine-readable JSON report to stdout
+  --offline                 Offline mode: verify local specs (or loopback URLs only)
+  --help, -h                Show this help message
 
 Environment:
   DOS_API_KEY          Optional Bearer API key (trimmed; omitted when empty)`;
@@ -1003,6 +1069,7 @@ export function parseCliArgs(argv) {
     baseUrl: DEFAULT_BASE_URL,
     mcpUrl: DEFAULT_MCP_URL,
     timeoutMs: DEFAULT_TIMEOUT_MS,
+    allowCustomAuthHost: false,
     json: false,
     offline: false,
     help: false,
@@ -1022,6 +1089,10 @@ export function parseCliArgs(argv) {
     }
     if (arg === "--offline") {
       opts.offline = true;
+      continue;
+    }
+    if (arg === "--allow-custom-auth-host") {
+      opts.allowCustomAuthHost = true;
       continue;
     }
 

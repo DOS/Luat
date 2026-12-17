@@ -11,11 +11,13 @@ import {
   DEFAULT_BASE_URL,
   DEFAULT_MCP_URL,
   isAllowedEndpointUrl,
+  isTrustedAuthEndpoint,
   joinEndpointPath,
   loadExpectedMcpTools,
   loadExpectedOpenApiOperations,
   normalizeApiKey,
   normalizeOpenApiPath,
+  parseCliArgs,
   parseSseJsonRpc,
   redactSecrets,
   runSmokeCheck,
@@ -81,6 +83,7 @@ function runCli(args, envOverrides = {}) {
   return new Promise((resolvePromise, reject) => {
     const cleanEnv = { ...process.env };
     delete cleanEnv.DOS_API_KEY;
+    delete cleanEnv.GITHUB_STEP_SUMMARY;
     const child = spawn(process.execPath, [SCRIPT_PATH, ...args], {
       cwd: REPO_ROOT,
       env: {
@@ -665,6 +668,10 @@ describe("smoke-live-contract loopback integration", () => {
     assert.equal(helpRes.status, 0);
     assert.ok(helpRes.stdout.includes("--base-url"));
     assert.ok(helpRes.stdout.includes("--mcp-url"));
+    assert.ok(helpRes.stdout.includes("--allow-custom-auth-host"));
+    assert.ok(helpRes.stdout.includes("DOS_API_KEY"));
+    assert.equal(parseCliArgs(["--allow-custom-auth-host"]).allowCustomAuthHost, true);
+    assert.equal(parseCliArgs([]).allowCustomAuthHost, false);
 
     const offlineRes = await runCli(["--offline", "--json"]);
     assert.equal(offlineRes.status, 0, offlineRes.stderr);
@@ -696,10 +703,96 @@ describe("smoke-live-contract loopback integration", () => {
       () => normalizeApiKey("dos_sk_bad\nline"),
       /newline/i
     );
+    assert.throws(
+      () => normalizeApiKey("dos_sk_bad\rline"),
+      /newline/i
+    );
+
+    assert.equal(isTrustedAuthEndpoint("https://api.dos.ai/v1/law"), true);
+    assert.equal(isTrustedAuthEndpoint("https://beta-api.dos.ai/mcp/law"), true);
+    assert.equal(isTrustedAuthEndpoint("http://127.0.0.1:8787/mcp/law"), true);
+    assert.equal(isTrustedAuthEndpoint("http://localhost:8787/v1/law"), true);
+    assert.equal(isTrustedAuthEndpoint("http://[::1]:8787/v1/law"), true);
+    assert.equal(isTrustedAuthEndpoint("https://evil.dos.ai/v1/law"), false);
+    assert.equal(isTrustedAuthEndpoint("https://api.dos.ai:8443/v1/law"), false);
+    assert.equal(isTrustedAuthEndpoint("https://example.com/v1/law"), false);
+
+    await assert.rejects(
+      () =>
+        runSmokeCheck({
+          baseUrl: "https://evil.dos.ai/v1/law",
+          mcpUrl: "https://beta-api.dos.ai/mcp/law",
+          apiKey: "dos_sk_should_not_forward_1234",
+        }),
+      /untrusted host/i
+    );
+
+    const untrustedCli = await runCli(
+      [
+        "--base-url",
+        "https://api.dos.ai/v1/law",
+        "--mcp-url",
+        "https://evil.example.com/mcp/law",
+      ],
+      { DOS_API_KEY: "dos_sk_should_not_forward_1234" }
+    );
+    assert.equal(untrustedCli.status, 1);
+    assert.match(untrustedCli.stderr, /untrusted host/i);
+    assert.equal(
+      untrustedCli.stderr.includes("dos_sk_should_not_forward_1234"),
+      false
+    );
 
     const { operations } = loadExpectedOpenApiOperations(REPO_ROOT);
     const { tools } = loadExpectedMcpTools(REPO_ROOT);
     const token = "dos_sk_smoke_auth_9876543210";
+
+    const seenRedirectPolicies = [];
+    const customHostReport = await runSmokeCheck({
+      baseUrl: "https://staging.example.com/v1/law",
+      mcpUrl: "https://staging.example.com/mcp/law",
+      apiKey: token,
+      allowCustomAuthHost: true,
+      fetchImpl: async (url, init) => {
+        seenRedirectPolicies.push(init.redirect);
+        assert.equal(init.headers.Authorization, `Bearer ${token}`);
+        if (String(url).endsWith("/openapi.json")) {
+          return new Response(
+            JSON.stringify({
+              openapi: "3.1.0",
+              servers: [{ url: "/v1/law" }],
+              paths: buildOpenApiPaths(operations),
+            }),
+            { status: 200, headers: { "Content-Type": "application/json" } }
+          );
+        }
+        const body = JSON.parse(init.body);
+        if (body.method === "initialize") {
+          return new Response(
+            JSON.stringify({
+              jsonrpc: "2.0",
+              id: body.id,
+              result: { protocolVersion: "2025-03-26" },
+            }),
+            { status: 200, headers: { "Content-Type": "application/json" } }
+          );
+        }
+        if (body.method === "notifications/initialized") {
+          return new Response(null, { status: 202 });
+        }
+        return new Response(
+          JSON.stringify({
+            jsonrpc: "2.0",
+            id: body.id,
+            result: { tools: tools.map((name) => ({ name })) },
+          }),
+          { status: 200, headers: { "Content-Type": "application/json" } }
+        );
+      },
+    });
+    assert.equal(customHostReport.ok, true);
+    assert.ok(seenRedirectPolicies.every((r) => r === "error"));
+
     const observedAuthHeaders = [];
 
     await withMockGateway(async (req, res) => {
@@ -827,16 +920,32 @@ describe("smoke-live-contract loopback integration", () => {
   it("strictly redacts DOS_API_KEY, dos_sk_ keys, and Bearer tokens across error responses, stdout, stderr, JSON, and summary", async () => {
     const customToken = "opaque_custom_smoke_token_4242";
     const dosKeyToken = "dos_sk_error_echo_secret_5678";
+    const multiWordToken = "multi word smoke secret 9999";
 
-    // Test JSON-safe redaction directly with extraSecrets.
+    // Test JSON-safe redaction, trailing delimiters, Basic auth, and multi-word secrets.
     const jsonSample = JSON.stringify({
       error: `Auth failed for Bearer ${customToken} and ${dosKeyToken}`,
+      paren: "Bearer abc)def",
+      basic: "Authorization: Basic dXNlcjpwYXNz",
+      multi: `Rejected ${multiWordToken}`,
     });
-    const redactedJson = redactSecrets(jsonSample, [customToken]);
+    const redactedJson = redactSecrets(jsonSample, [customToken, multiWordToken]);
     const reparsed = JSON.parse(redactedJson);
     assert.equal(reparsed.error.includes(customToken), false);
     assert.equal(reparsed.error.includes(dosKeyToken), false);
     assert.ok(reparsed.error.includes("[REDACTED]"));
+    assert.equal(reparsed.paren, "Bearer [REDACTED]");
+    assert.equal(reparsed.basic, "Authorization: [REDACTED]");
+    assert.equal(reparsed.multi, "Rejected [REDACTED]");
+
+    // Verify fatal CLI error path on stderr redacts any secret in the failing input.
+    const fatalCliRes = await runCli(
+      ["--base-url", `not-a-url-${customToken}`],
+      { DOS_API_KEY: customToken }
+    );
+    assert.equal(fatalCliRes.status, 1);
+    assert.equal(fatalCliRes.stderr.includes(customToken), false);
+    assert.ok(fatalCliRes.stderr.includes("[REDACTED]"));
 
     await withMockGateway(async (req, res) => {
       if (req.url === "/v1/law/openapi.json") {
@@ -926,6 +1035,46 @@ describe("smoke-live-contract loopback integration", () => {
         rmSync(tempDir, { recursive: true, force: true });
       }
     });
+
+    // Ensure malformed JSON and malformed SSE MCP payloads starting with the secret never leak truncated prefixes (e.g. opaque_cus).
+    for (const contentType of ["application/json", "text/event-stream"]) {
+      await withMockGateway(async (req, res) => {
+        if (req.url === "/v1/law/openapi.json") {
+          res.writeHead(200, { "Content-Type": "application/json" });
+          res.end(
+            JSON.stringify({
+              openapi: "3.1.0",
+              servers: [{ url: "/v1/law" }],
+              paths: buildOpenApiPaths(loadExpectedOpenApiOperations(REPO_ROOT).operations),
+            })
+          );
+          return;
+        }
+        res.writeHead(200, { "Content-Type": contentType });
+        if (contentType === "text/event-stream") {
+          res.end(`event: message\ndata: ${customToken}_malformed_sse\n\n`);
+        } else {
+          res.end(`${customToken}_malformed_json`);
+        }
+      }, async (origin) => {
+        const res = await runCli(
+          [
+            "--base-url",
+            `${origin}/v1/law`,
+            "--mcp-url",
+            `${origin}/mcp/law`,
+            "--json",
+          ],
+          { DOS_API_KEY: customToken }
+        );
+        assert.equal(res.status, 1);
+        const report = JSON.parse(res.stdout);
+        assert.equal(report.mcp.status, "error");
+        assert.equal(res.stdout.includes("opaque_cus"), false);
+        assert.equal(res.stderr.includes("opaque_cus"), false);
+        assert.match(report.mcp.error, /invalid (JSON-RPC|SSE) response payload/);
+      });
+    }
   });
 });
 
@@ -1030,7 +1179,8 @@ describe(".github/workflows/contract-smoke.yml safety & gate checks", () => {
     assert.ok(!liveRun.includes("DOS_API_KEY"));
     assert.ok(!liveRun.includes("DOS_SMOKE_API_KEY"));
     assert.ok(!liveRun.includes("${{"));
-    assert.ok(liveRun.includes(".dos.ai"));
+    assert.ok(liveRun.includes("api.dos.ai"));
+    assert.ok(liveRun.includes("beta-api.dos.ai"));
     assert.ok(!raw.includes("pull_request_target"));
     assert.ok(!/\blaw\.dos\.ai\b/i.test(raw));
   });

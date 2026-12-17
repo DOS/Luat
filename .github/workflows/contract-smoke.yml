@@ -72,9 +72,9 @@ jobs:
                 parsed.port !== "" ||
                 parsed.username ||
                 parsed.password ||
-                (parsed.hostname !== "dos.ai" && !parsed.hostname.endsWith(".dos.ai"))
+                !["api.dos.ai", "beta-api.dos.ai"].includes(parsed.hostname)
               ) {
-                console.error(`${name} must target an https:// dos.ai host (got ${parsed.origin})`);
+                console.error(`${name} must target https://api.dos.ai or https://beta-api.dos.ai (got ${parsed.origin})`);
                 process.exit(1);
               }
             }
