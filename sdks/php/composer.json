@@ -1,0 +1,40 @@
+{
+    "name": "dos-ai/law",
+    "description": "Official zero-dependency PHP 8.2+ SDK for DOS Legal Core API (https://api.dos.ai/v1/law, https://api.dos.ai/mcp/law, Luat.app).",
+    "type": "library",
+    "license": "Apache-2.0",
+    "homepage": "https://luat.app",
+    "keywords": [
+        "vietnam",
+        "legal",
+        "law",
+        "dos-ai",
+        "luat",
+        "mcp",
+        "bitemporal",
+        "webhooks"
+    ],
+    "require": {
+        "php": ">=8.2",
+        "ext-json": "*",
+        "ext-hash": "*"
+    },
+    "suggest": {
+        "ext-curl": "Recommended for HTTP transport (falls back to PHP streams when unavailable)"
+    },
+    "autoload": {
+        "psr-4": {
+            "Dos\\Law\\": "src/"
+        },
+        "files": [
+            "src/Version.php",
+            "src/Constants.php",
+            "src/Uri.php",
+            "src/Webhooks.php"
+        ]
+    },
+    "scripts": {
+        "test": "php tests/run.php"
+    },
+    "minimum-stability": "stable"
+}

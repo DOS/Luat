@@ -1,0 +1,963 @@
+#!/usr/bin/env php
+<?php
+
+declare(strict_types=1);
+
+/**
+ * Stdin/stdout JSON conformance runner for the DOS Legal PHP SDK (dos-ai/law),
+ * matching the sdks/go/cmd/conformance/main.go protocol across modes:
+ * constants, uri, hmac, rest, mcp, or all.
+ */
+
+require_once __DIR__ . '/../src/Autoload.php';
+
+use Dos\Law\Constants;
+use Dos\Law\DosLawClient;
+use Dos\Law\DosLawMcpClient;
+use Dos\Law\LawApiException;
+use Dos\Law\Uri;
+use Dos\Law\Version;
+use Dos\Law\Webhooks;
+
+/**
+ * @param list<string> $argv
+ * @return array{mode: string, input: string}
+ */
+function parseCliArgs(array $argv): array
+{
+    $mode = 'all';
+    $input = '';
+    $count = count($argv);
+
+    for ($i = 1; $i < $count; $i++) {
+        $arg = $argv[$i];
+        if (str_starts_with($arg, '--mode=')) {
+            $mode = substr($arg, 7);
+        } elseif (str_starts_with($arg, '-mode=')) {
+            $mode = substr($arg, 6);
+        } elseif ($arg === '--mode' || $arg === '-mode') {
+            if ($i + 1 >= $count) {
+                throw new \InvalidArgumentException("Missing value for {$arg}");
+            }
+            $mode = $argv[++$i];
+        } elseif (str_starts_with($arg, '--input=')) {
+            $input = substr($arg, 8);
+        } elseif (str_starts_with($arg, '-input=')) {
+            $input = substr($arg, 7);
+        } elseif ($arg === '--input' || $arg === '-input') {
+            if ($i + 1 >= $count) {
+                throw new \InvalidArgumentException("Missing value for {$arg}");
+            }
+            $input = $argv[++$i];
+        } else {
+            throw new \InvalidArgumentException("Unknown argument: {$arg}");
+        }
+    }
+
+    return ['mode' => $mode, 'input' => $input];
+}
+
+/**
+ * @return array<string, bool>
+ */
+function parseModes(string $raw): array
+{
+    $valid = [
+        'all' => true,
+        'constants' => true,
+        'uri' => true,
+        'hmac' => true,
+        'rest' => true,
+        'mcp' => true,
+    ];
+    $out = [];
+    foreach (explode(',', $raw) as $part) {
+        $clean = strtolower(trim($part));
+        if ($clean === '') {
+            continue;
+        }
+        if (!isset($valid[$clean])) {
+            throw new \InvalidArgumentException(sprintf('Unknown conformance mode "%s"', $clean));
+        }
+        $out[$clean] = true;
+    }
+    if ($out === []) {
+        throw new \InvalidArgumentException('conformance --mode must not be empty');
+    }
+
+    return $out;
+}
+
+/**
+ * @return array<string, mixed>
+ */
+function readConformanceInput(string $inputPath): array
+{
+    if (trim($inputPath) !== '') {
+        if (!is_file($inputPath)) {
+            throw new \RuntimeException(sprintf('Input file not found: %s', $inputPath));
+        }
+        $raw = file_get_contents($inputPath);
+    } else {
+        $raw = stream_get_contents(STDIN);
+    }
+    if (!is_string($raw) || trim($raw) === '') {
+        throw new \RuntimeException('Empty conformance input JSON');
+    }
+    $decoded = json_decode($raw, true, 512, JSON_THROW_ON_ERROR);
+    if (!is_array($decoded)) {
+        throw new \RuntimeException('Conformance input JSON must be an object');
+    }
+
+    return $decoded;
+}
+
+function requireLoopbackEndpoint(string $rawUrl, string $label): void
+{
+    $parsed = parse_url(trim($rawUrl));
+    if (!is_array($parsed)) {
+        throw new \InvalidArgumentException(sprintf('Invalid %s URL', $label));
+    }
+    $scheme = strtolower((string) ($parsed['scheme'] ?? ''));
+    if ($scheme !== 'http' && $scheme !== 'https') {
+        throw new \InvalidArgumentException(sprintf('%s URL must use http/https (got "%s")', $label, $scheme));
+    }
+    $host = (string) ($parsed['host'] ?? '');
+    if (!DosLawClient::isLoopbackHost($host)) {
+        throw new \InvalidArgumentException(sprintf('%s URL must target a loopback host (got "%s")', $label, $host));
+    }
+}
+
+/**
+ * @param list<string> $errors
+ */
+function checkCondition(array &$errors, bool $cond, string $message): void
+{
+    if (!$cond) {
+        $errors[] = $message;
+    }
+}
+
+/**
+ * @param list<string> $errors
+ * @param array<string, mixed> $want
+ */
+function verifyConstants(array &$errors, array $want): void
+{
+    if (isset($want['defaultBaseUrl'])) {
+        checkCondition(
+            $errors,
+            Version::DEFAULT_BASE_URL === $want['defaultBaseUrl'],
+            sprintf('DEFAULT_BASE_URL = %s, want %s', Version::DEFAULT_BASE_URL, (string) $want['defaultBaseUrl'])
+        );
+    }
+    if (isset($want['defaultMcpUrl'])) {
+        checkCondition(
+            $errors,
+            Version::DEFAULT_MCP_URL === $want['defaultMcpUrl'],
+            sprintf('DEFAULT_MCP_URL = %s, want %s', Version::DEFAULT_MCP_URL, (string) $want['defaultMcpUrl'])
+        );
+    }
+    if (isset($want['mcpProtocolVersion'])) {
+        checkCondition(
+            $errors,
+            Version::MCP_PROTOCOL_VERSION === $want['mcpProtocolVersion'],
+            sprintf('MCP_PROTOCOL_VERSION = %s, want %s', Version::MCP_PROTOCOL_VERSION, (string) $want['mcpProtocolVersion'])
+        );
+    }
+    if (isset($want['vietnamProvinceCodes']) && is_array($want['vietnamProvinceCodes'])) {
+        checkCondition(
+            $errors,
+            Constants::VIETNAM_PROVINCE_CODES === array_values($want['vietnamProvinceCodes']),
+            sprintf(
+                'VIETNAM_PROVINCE_CODES diverged (got %d, want %d)',
+                count(Constants::VIETNAM_PROVINCE_CODES),
+                count($want['vietnamProvinceCodes'])
+            )
+        );
+    }
+    if (isset($want['searchInScopes']) && is_array($want['searchInScopes'])) {
+        checkCondition(
+            $errors,
+            Constants::SEARCH_IN_SCOPES === array_values($want['searchInScopes']),
+            'SEARCH_IN_SCOPES diverged from expected list'
+        );
+    }
+    if (isset($want['lawErrorCodes']) && is_array($want['lawErrorCodes']) && $want['lawErrorCodes'] !== []) {
+        $gotSet = array_flip(Constants::LAW_ERROR_CODES);
+        checkCondition(
+            $errors,
+            count(Constants::LAW_ERROR_CODES) === count($want['lawErrorCodes']),
+            sprintf('LAW_ERROR_CODES len = %d, want %d', count(Constants::LAW_ERROR_CODES), count($want['lawErrorCodes']))
+        );
+        foreach ($want['lawErrorCodes'] as $code) {
+            checkCondition($errors, isset($gotSet[(string) $code]), sprintf('LAW_ERROR_CODES missing "%s"', (string) $code));
+        }
+    }
+}
+
+/**
+ * @param list<string> $errors
+ * @param list<array<string, mixed>> $vectors
+ */
+function verifyUris(array &$errors, array $vectors): int
+{
+    $checked = 0;
+    foreach ($vectors as $vec) {
+        $checked++;
+        $uri = (string) ($vec['uri'] ?? '');
+        $wantCanonical = (bool) ($vec['validCanonical'] ?? false);
+        $wantDocument = (bool) ($vec['validDocument'] ?? false);
+
+        checkCondition(
+            $errors,
+            Uri::isValidCanonicalUri($uri) === $wantCanonical,
+            sprintf('isValidCanonicalUri(%s) mismatch', json_encode($uri))
+        );
+        checkCondition(
+            $errors,
+            Uri::isValidDocumentUri($uri) === $wantDocument,
+            sprintf('isValidDocumentUri(%s) mismatch', json_encode($uri))
+        );
+
+        $parsed = Uri::parseCanonicalUri($uri);
+        if (!$wantCanonical) {
+            checkCondition($errors, $parsed === null, sprintf('parseCanonicalUri(%s) expected null', json_encode($uri)));
+            continue;
+        }
+
+        checkCondition($errors, $parsed !== null, sprintf('parseCanonicalUri(%s) returned null', json_encode($uri)));
+        if ($parsed === null) {
+            continue;
+        }
+
+        checkCondition(
+            $errors,
+            $parsed['isDocumentUri'] === $wantDocument,
+            sprintf('parseCanonicalUri(%s).isDocumentUri mismatch', json_encode($uri))
+        );
+        if (!empty($vec['expectedCountry'])) {
+            checkCondition($errors, $parsed['country'] === $vec['expectedCountry'], 'expectedCountry mismatch for ' . $uri);
+        }
+        if (!empty($vec['expectedDocType'])) {
+            checkCondition($errors, $parsed['docType'] === $vec['expectedDocType'], 'expectedDocType mismatch for ' . $uri);
+        }
+        if (!empty($vec['expectedYear'])) {
+            checkCondition($errors, $parsed['year'] === (int) $vec['expectedYear'], 'expectedYear mismatch for ' . $uri);
+        }
+        if (!empty($vec['expectedNormalizedNumber'])) {
+            checkCondition($errors, $parsed['normalizedNumber'] === $vec['expectedNormalizedNumber'], 'expectedNormalizedNumber mismatch for ' . $uri);
+        }
+        if (!empty($vec['expectedDocURI'])) {
+            checkCondition($errors, $parsed['docUri'] === $vec['expectedDocURI'], 'expectedDocURI mismatch for ' . $uri);
+        }
+        if (!empty($vec['expectedNodeType'])) {
+            checkCondition($errors, $parsed['nodeType'] === $vec['expectedNodeType'], 'expectedNodeType mismatch for ' . $uri);
+        }
+        if (array_key_exists('expectedSegments', $vec) && is_array($vec['expectedSegments'])) {
+            checkCondition(
+                $errors,
+                $parsed['segments'] === $vec['expectedSegments'],
+                sprintf('expectedSegments mismatch for %s', $uri)
+            );
+        }
+
+        $extracted = Uri::extractDocumentUri($parsed['raw']);
+        checkCondition($errors, $extracted === $parsed['docUri'], 'extractDocumentUri mismatch for ' . $uri);
+    }
+
+    return $checked;
+}
+
+/**
+ * @param list<string> $errors
+ * @param list<array<string, mixed>> $vectors
+ * @param list<array<string, mixed>> $webhookEvents
+ * @return list<array<string, mixed>>
+ */
+function verifyHmac(array &$errors, array $vectors, array $webhookEvents): array
+{
+    $results = [];
+
+    foreach ($vectors as $vec) {
+        $name = (string) ($vec['name'] ?? 'unnamed');
+        $secret = (string) ($vec['secret'] ?? '');
+        $timestampSec = (int) ($vec['timestampSec'] ?? 0);
+        $deliveryId = (string) ($vec['deliveryId'] ?? '');
+        $rawBody = (string) ($vec['rawBody'] ?? '');
+        $expectedSignature = (string) ($vec['expectedSignature'] ?? '');
+
+        try {
+            $signed = Webhooks::signWebhookPayload($secret, $rawBody, $timestampSec, $deliveryId);
+        } catch (\Throwable $e) {
+            $errors[] = sprintf('signWebhookPayload(%s) failed: %s', $name, $e->getMessage());
+            continue;
+        }
+
+        checkCondition(
+            $errors,
+            $signed['signature'] === $expectedSignature,
+            sprintf('signWebhookPayload(%s) = %s, want %s', $name, $signed['signature'], $expectedSignature)
+        );
+
+        $selfRes = Webhooks::verifyWebhookSignature($secret, $rawBody, $signed['headers'], Webhooks::DEFAULT_TOLERANCE_SECONDS, $timestampSec + 5);
+        checkCondition(
+            $errors,
+            ($selfRes['valid'] ?? false) === true &&
+                ($selfRes['deliveryId'] ?? '') === $deliveryId &&
+                ($selfRes['timestamp'] ?? 0) === $timestampSec,
+            sprintf('PHP self-verify(%s) failed', $name)
+        );
+
+        foreach (['tsHeaders' => 'TS', 'pyHeaders' => 'Python', 'goHeaders' => 'Go'] as $key => $label) {
+            if (!empty($vec[$key]) && is_array($vec[$key])) {
+                $cross = Webhooks::verifyWebhookSignature($secret, $rawBody, $vec[$key], Webhooks::DEFAULT_TOLERANCE_SECONDS, $timestampSec + 5);
+                checkCondition(
+                    $errors,
+                    ($cross['valid'] ?? false) === true && ($cross['deliveryId'] ?? '') === $deliveryId,
+                    sprintf('%s->PHP cross-verify(%s) failed', $label, $name)
+                );
+            }
+        }
+
+        // Replay-window rejection (±300s)
+        $past = Webhooks::verifyWebhookSignature($secret, $rawBody, $signed['headers'], Webhooks::DEFAULT_TOLERANCE_SECONDS, $timestampSec + 301);
+        checkCondition(
+            $errors,
+            $past['valid'] === false && ($past['code'] ?? '') === Constants::ERR_CODE_WEBHOOK_REPLAY_EXPIRED,
+            sprintf('replay past expired (%s) failed', $name)
+        );
+
+        $future = Webhooks::verifyWebhookSignature($secret, $rawBody, $signed['headers'], Webhooks::DEFAULT_TOLERANCE_SECONDS, $timestampSec - 301);
+        checkCondition(
+            $errors,
+            $future['valid'] === false && ($future['code'] ?? '') === Constants::ERR_CODE_WEBHOOK_REPLAY_EXPIRED,
+            sprintf('replay future expired (%s) failed', $name)
+        );
+
+        // Wrong secret
+        $wrongSecret = Webhooks::verifyWebhookSignature($secret . '_wrong', $rawBody, $signed['headers'], Webhooks::DEFAULT_TOLERANCE_SECONDS, $timestampSec);
+        checkCondition(
+            $errors,
+            $wrongSecret['valid'] === false && ($wrongSecret['code'] ?? '') === Constants::ERR_CODE_WEBHOOK_SIGNATURE_INVALID,
+            sprintf('wrong secret (%s) failed', $name)
+        );
+
+        // Tampered body
+        $tampered = Webhooks::verifyWebhookSignature($secret, $rawBody . ' ', $signed['headers'], Webhooks::DEFAULT_TOLERANCE_SECONDS, $timestampSec);
+        checkCondition(
+            $errors,
+            $tampered['valid'] === false && ($tampered['code'] ?? '') === Constants::ERR_CODE_WEBHOOK_SIGNATURE_INVALID,
+            sprintf('tampered body (%s) failed', $name)
+        );
+
+        // Duplicate header rejection
+        $dupHeaders = $signed['headers'];
+        $dupHeaders[Webhooks::HEADER_TIMESTAMP] = [(string) $timestampSec, (string) $timestampSec];
+        $dup = Webhooks::verifyWebhookSignature($secret, $rawBody, $dupHeaders, Webhooks::DEFAULT_TOLERANCE_SECONDS, $timestampSec);
+        checkCondition(
+            $errors,
+            $dup['valid'] === false && ($dup['code'] ?? '') === Constants::ERR_CODE_WEBHOOK_SIGNATURE_INVALID,
+            sprintf('duplicate header (%s) failed', $name)
+        );
+
+        $results[] = [
+            'name' => $name,
+            'signature' => $signed['signature'],
+            'headers' => $signed['headers'],
+        ];
+    }
+
+    foreach ($webhookEvents as $idx => $ev) {
+        try {
+            $rawEvent = is_string($ev) ? $ev : json_encode($ev, JSON_THROW_ON_ERROR);
+            $parsedEv = Webhooks::parseWebhookEvent($rawEvent);
+            checkCondition(
+                $errors,
+                !empty($parsedEv['event_type']) && !empty($parsedEv['delivery_id']),
+                sprintf('parseWebhookEvent[%d] missing required fields', $idx)
+            );
+        } catch (\Throwable $e) {
+            $errors[] = sprintf('parseWebhookEvent[%d] failed: %s', $idx, $e->getMessage());
+        }
+    }
+
+    return $results;
+}
+
+/**
+ * @param list<string> $errors
+ * @return list<string>
+ */
+function verifyRest(array &$errors, string $baseUrl, string $apiKey): array
+{
+    try {
+        requireLoopbackEndpoint($baseUrl, 'REST');
+    } catch (\Throwable $e) {
+        $errors[] = $e->getMessage();
+        return [];
+    }
+
+    $captured = [];
+    $recordingTransport = static function (string $method, string $url, array $headers, ?string $body, float $timeout) use (&$captured, $apiKey): array {
+        $parts = parse_url($url);
+        $captured[] = [
+            'method' => $method,
+            'path' => (string) ($parts['path'] ?? '/'),
+            'query' => (string) ($parts['query'] ?? ''),
+            'headers' => DosLawClient::normalizeHeaders($headers),
+        ];
+
+        return DosLawClient::sendHttpRequest($method, $url, $headers, $body, $timeout, [$apiKey]);
+    };
+
+    try {
+        $client = new DosLawClient(
+            apiKey: $apiKey,
+            baseUrl: $baseUrl,
+            timeoutSeconds: 15.0,
+            maxRetries: 0,
+            transport: $recordingTransport,
+        );
+
+        // 1. browseCatalog
+        $cat = $client->browseCatalog([
+            'domain' => 'tax',
+            'doc_type' => 'nghi_dinh',
+            'as_of_date' => '2026-12-12',
+            'status' => 'effective',
+            'issuer' => 'Chính phủ',
+            'year' => 2020,
+            'sort' => 'effective_desc',
+            'page' => 1,
+            'limit' => 20,
+            'scope' => 'all',
+            'province' => 'ho-chi-minh',
+        ]);
+        checkCondition(
+            $errors,
+            count($cat['items'] ?? []) === 3 &&
+                ($cat['facets']['total_documents'] ?? 0) === 3 &&
+                count($cat['facets']['counts_by_scope'] ?? []) === 2,
+            'browseCatalog assertion failed'
+        );
+
+        // 2. searchLaws
+        $pack = $client->searchLaws([
+            'query' => 'hóa đơn điện tử',
+            'domains' => ['tax', 'einvoice'],
+            'as_of_date' => '2025-12-31',
+            'min_tier' => 'gold',
+            'limit' => 10,
+            'scope' => 'all',
+            'province' => 'ha-noi',
+            'doc_type' => 'nd',
+            'status' => 'effective',
+            'issuer' => 'Chính phủ',
+            'year' => 2020,
+            'search_in' => 'content',
+        ]);
+        checkCondition(
+            $errors,
+            ($pack['confidence'] ?? '') === 'high' &&
+                count($pack['evidence'] ?? []) === 3 &&
+                count($pack['evidence'][0]['highlights'] ?? []) === 2,
+            'searchLaws assertion failed'
+        );
+
+        // 3. getArticle
+        $art = $client->getArticle([
+            'node_uri' => 'vn/nd/2020/123-nd-cp/art-10/cl-2',
+            'as_of_date' => '2025-12-31',
+        ]);
+        checkCondition(
+            $errors,
+            count($art['breadcrumbs'] ?? []) === 1 && count($art['evidence_pack']['evidence'] ?? []) === 1,
+            'getArticle assertion failed'
+        );
+
+        // 4. getLawAsOf
+        $asOf = $client->getLawAsOf([
+            'doc_uri' => 'vn/nd/2020/123-nd-cp',
+            'as_of_date' => '2025-12-31',
+            'locale' => 'en',
+        ]);
+        checkCondition(
+            $errors,
+            ($asOf['doc_uri'] ?? '') === 'vn/nd/2020/123-nd-cp' &&
+                ($asOf['consolidation_type'] ?? '') === 'synthesized' &&
+                count($asOf['evidence_pack']['evidence'] ?? []) === 1,
+            'getLawAsOf assertion failed'
+        );
+
+        // 5. checkEffectiveness
+        $eff = $client->checkEffectiveness([
+            'doc_uri_or_node_uri' => 'vn/nd/2020/123-nd-cp/art-10/cl-2',
+            'as_of_date' => '2025-12-31',
+        ]);
+        checkCondition(
+            $errors,
+            ($eff['effectiveness_status'] ?? '') === 'effective' && count($eff['modifying_edges'] ?? []) === 1,
+            'checkEffectiveness assertion failed'
+        );
+
+        // 6. compareVersions
+        $cmp = $client->compareVersions([
+            'node_uri' => 'vn/nd/2020/123-nd-cp/art-10/cl-2',
+            'date_a' => '2025-01-01',
+            'date_b' => '2026-07-01',
+        ]);
+        checkCondition(
+            $errors,
+            ($cmp['changed'] ?? false) === true &&
+                count($cmp['diff_hunks'] ?? []) === 1 &&
+                ($cmp['diff_hunks'][0]['op'] ?? '') === 'replace',
+            'compareVersions assertion failed'
+        );
+
+        // 7. getRelatedLaws
+        $rel = $client->getRelatedLaws([
+            'doc_uri' => 'vn/nd/2020/123-nd-cp',
+            'relation_types' => ['guides', 'amends'],
+            'depth' => 2,
+        ]);
+        checkCondition(
+            $errors,
+            ($rel['root_doc_uri'] ?? '') === 'vn/nd/2020/123-nd-cp' &&
+                ($rel['depth'] ?? 0) === 2 &&
+                count($rel['edges'] ?? []) === 1,
+            'getRelatedLaws assertion failed'
+        );
+
+        // 8. getRecentChanges
+        $chg = $client->getRecentChanges([
+            'since_date' => '2026-01-01',
+            'domains' => ['tax'],
+            'impact_level' => 'high',
+        ]);
+        checkCondition(
+            $errors,
+            ($chg['since_date'] ?? '') === '2026-01-01' &&
+                count($chg['changes'] ?? []) === 1 &&
+                ($chg['changes'][0]['change_type'] ?? '') === 'amended',
+            'getRecentChanges assertion failed'
+        );
+
+        // 9. getWikiTopic
+        $wikiPost = $client->getWikiTopic(['slug_or_query' => 'hoa-don-dien-tu']);
+        checkCondition(
+            $errors,
+            ($wikiPost['slug'] ?? '') === 'hoa-don-dien-tu' &&
+                ($wikiPost['verification_status'] ?? '') === 'verified',
+            'getWikiTopic assertion failed'
+        );
+
+        // 10. getWikiTopicBySlug
+        $wikiGet = $client->getWikiTopicBySlug('hoa-don-dien-tu', ['include_stale' => true]);
+        checkCondition(
+            $errors,
+            ($wikiGet['slug'] ?? '') === 'hoa-don-dien-tu' && !empty($wikiGet['page_id']),
+            'getWikiTopicBySlug assertion failed'
+        );
+
+        // 11. verifyCitation
+        $ver = $client->verifyCitation([
+            'claim_text' => 'Hóa đơn điện tử từ máy tính tiền',
+            'cited_doc_number' => '123/2020/ND-CP',
+            'cited_article' => 'Điều 10',
+            'as_of_date' => '2025-12-31',
+        ]);
+        checkCondition(
+            $errors,
+            ($ver['verdict'] ?? '') === 'supported' &&
+                ($ver['citation_exists'] ?? false) === true &&
+                ($ver['effective_on_date'] ?? false) === true,
+            'verifyCitation assertion failed'
+        );
+
+        // 12. checkObligations
+        $obl = $client->checkObligations([
+            'entity_profile' => [
+                'entity_type' => 'sme',
+                'tax_method' => 'deduction',
+            ],
+            'period_ym' => '2026-07',
+        ]);
+        checkCondition(
+            $errors,
+            ($obl['period_ym'] ?? '') === '2026-07' &&
+                count($obl['obligations'] ?? []) === 1 &&
+                ($obl['obligations'][0]['status'] ?? '') === 'human_approved',
+            'checkObligations assertion failed'
+        );
+
+        // 13. subscribeChanges
+        $sub = $client->subscribeChanges([
+            'domains' => ['tax'],
+            'doc_uris' => ['vn/nd/2020/123-nd-cp'],
+            'webhook_url' => 'https://example.com/hook',
+        ]);
+        checkCondition(
+            $errors,
+            !empty($sub['subscription_id']) &&
+                ($sub['webhook_url_host'] ?? '') === 'example.com' &&
+                !empty($sub['signing_secret_once']),
+            'subscribeChanges assertion failed'
+        );
+
+        // 14. listWatchSubscriptions
+        $subs = $client->listWatchSubscriptions();
+        checkCondition(
+            $errors,
+            count($subs['subscriptions'] ?? []) === 1 &&
+                ($subs['subscriptions'][0]['webhook_url_host'] ?? '') === 'example.com',
+            'listWatchSubscriptions assertion failed'
+        );
+
+        // 15. deleteWatchSubscription
+        $delSub = $client->deleteWatchSubscription('01950000-0000-7000-8000-000000000010');
+        checkCondition($errors, ($delSub['deleted'] ?? false) === true, 'deleteWatchSubscription assertion failed');
+
+        // 16. submitFeedback
+        $fb = $client->submitFeedback([
+            'category' => 'text_error',
+            'summary' => 'Clause 2 wording differs from official gazette PDF.',
+            'node_uri' => 'vn/nd/2020/123-nd-cp/art-10/cl-2',
+            'practitioner_role' => 'accountant',
+        ]);
+        checkCondition(
+            $errors,
+            !empty($fb['ticketId']) &&
+                ($fb['status'] ?? '') === 'queued_for_review' &&
+                ($fb['previewMode'] ?? true) === false,
+            'submitFeedback assertion failed'
+        );
+
+        // 17. listAnnotations
+        $anns = $client->listAnnotations();
+        checkCondition(
+            $errors,
+            count($anns) === 1 &&
+                ($anns[0]['kind'] ?? '') === 'bookmark' &&
+                ($anns[0]['nodeUri'] ?? '') === 'vn/nd/2020/123-nd-cp/art-10',
+            'listAnnotations assertion failed'
+        );
+
+        // 18. createAnnotation
+        $ann = $client->createAnnotation([
+            'kind' => 'bookmark',
+            'node_uri' => 'vn/nd/2020/123-nd-cp/art-10',
+            'title' => 'E-invoice',
+            'note_body' => 'Key provision',
+        ]);
+        checkCondition(
+            $errors,
+            !empty($ann['id']) &&
+                ($ann['title'] ?? '') === 'E-invoice' &&
+                ($ann['noteBody'] ?? '') === 'Key provision',
+            'createAnnotation assertion failed'
+        );
+
+        // 19. deleteAnnotation
+        $delAnn = $client->deleteAnnotation('01950000-0000-7000-8000-000000000020');
+        checkCondition($errors, ($delAnn['deleted'] ?? false) === true, 'deleteAnnotation assertion failed');
+    } catch (\Throwable $e) {
+        $errors[] = 'REST conformance exception: ' . $e->getMessage();
+        return [];
+    }
+
+    $expectedRoutes = [
+        ['GET', '/v1/law/catalog', false],
+        ['POST', '/v1/law/search', true],
+        ['GET', '/v1/law/article', false],
+        ['GET', '/v1/law/as-of', false],
+        ['POST', '/v1/law/effectiveness', true],
+        ['POST', '/v1/law/compare', true],
+        ['POST', '/v1/law/related', true],
+        ['POST', '/v1/law/recent-changes', true],
+        ['POST', '/v1/law/wiki/topics', true],
+        ['GET', '/v1/law/wiki/topics/hoa-don-dien-tu', false],
+        ['POST', '/v1/law/citations/verify', true],
+        ['POST', '/v1/law/compliance/obligations', true],
+        ['POST', '/v1/law/watch/subscriptions', true],
+        ['GET', '/v1/law/watch/subscriptions', false],
+        ['DELETE', '/v1/law/watch/subscriptions/01950000-0000-7000-8000-000000000010', false],
+        ['POST', '/v1/law/feedback', true],
+        ['GET', '/v1/law/annotations', false],
+        ['POST', '/v1/law/annotations', true],
+        ['DELETE', '/v1/law/annotations/01950000-0000-7000-8000-000000000020', false],
+    ];
+
+    checkCondition(
+        $errors,
+        count($captured) === count($expectedRoutes),
+        sprintf('Expected %d REST requests, captured %d', count($expectedRoutes), count($captured))
+    );
+
+    $routes = [];
+    $wantAuth = 'Bearer ' . $apiKey;
+    $wantUA = 'dos-law-php/' . Version::SDK_VERSION;
+
+    foreach ($captured as $i => $req) {
+        $route = $req['method'] . ' ' . $req['path'];
+        $routes[] = $route;
+        if (isset($expectedRoutes[$i])) {
+            [$expMethod, $expPath, $hasBody] = $expectedRoutes[$i];
+            checkCondition(
+                $errors,
+                $req['method'] === $expMethod && $req['path'] === $expPath,
+                sprintf('REST route[%d] = "%s", want "%s %s"', $i, $route, $expMethod, $expPath)
+            );
+            if ($hasBody) {
+                checkCondition(
+                    $errors,
+                    ($req['headers']['content-type'] ?? '') === 'application/json',
+                    sprintf('REST route[%d] (%s) Content-Type mismatch', $i, $route)
+                );
+            }
+        }
+        checkCondition($errors, ($req['headers']['authorization'] ?? '') === $wantAuth, sprintf('REST route[%d] Authorization mismatch', $i));
+        checkCondition($errors, ($req['headers']['accept'] ?? '') === 'application/json', sprintf('REST route[%d] Accept mismatch', $i));
+        checkCondition($errors, ($req['headers']['user-agent'] ?? '') === $wantUA, sprintf('REST route[%d] User-Agent mismatch', $i));
+    }
+
+    if (count($captured) >= 10) {
+        parse_str($captured[0]['query'], $qCatalog);
+        checkCondition(
+            $errors,
+            ($qCatalog['domain'] ?? '') === 'tax' &&
+                ($qCatalog['doc_type'] ?? '') === 'nghi_dinh' &&
+                ($qCatalog['province'] ?? '') === 'ho-chi-minh',
+            'browseCatalog query mismatch'
+        );
+
+        parse_str($captured[2]['query'], $qArticle);
+        checkCondition(
+            $errors,
+            ($qArticle['node_uri'] ?? '') === 'vn/nd/2020/123-nd-cp/art-10/cl-2' &&
+                ($qArticle['as_of_date'] ?? '') === '2025-12-31',
+            'getArticle query mismatch'
+        );
+
+        parse_str($captured[3]['query'], $qAsOf);
+        checkCondition(
+            $errors,
+            ($qAsOf['doc_uri'] ?? '') === 'vn/nd/2020/123-nd-cp' &&
+                ($qAsOf['as_of_date'] ?? '') === '2025-12-31' &&
+                ($qAsOf['locale'] ?? '') === 'en',
+            'getLawAsOf query mismatch'
+        );
+
+        parse_str($captured[9]['query'], $qWiki);
+        checkCondition(
+            $errors,
+            ($qWiki['include_stale'] ?? '') === 'true',
+            'getWikiTopicBySlug query mismatch'
+        );
+    }
+
+    return $routes;
+}
+
+/**
+ * @param list<string> $errors
+ * @param list<string> $expectedTools
+ * @return list<string>
+ */
+function verifyMcp(array &$errors, string $endpoint, string $apiKey, array $expectedTools): array
+{
+    try {
+        requireLoopbackEndpoint($endpoint, 'MCP');
+    } catch (\Throwable $e) {
+        $errors[] = $e->getMessage();
+        return [];
+    }
+
+    $captured = [];
+    $recordingTransport = static function (string $method, string $url, array $headers, ?string $body, float $timeout) use (&$captured, $apiKey): array {
+        $captured[] = [
+            'method' => $method,
+            'headers' => DosLawClient::normalizeHeaders($headers),
+        ];
+
+        return DosLawClient::sendHttpRequest($method, $url, $headers, $body, $timeout, [$apiKey]);
+    };
+
+    $called = [];
+    try {
+        $mcp = new DosLawMcpClient(
+            apiKey: $apiKey,
+            endpoint: $endpoint,
+            timeoutSeconds: 15.0,
+            maxRetries: 0,
+            transport: $recordingTransport,
+        );
+
+        $initRes = $mcp->initialize();
+        checkCondition(
+            $errors,
+            ($initRes['protocolVersion'] ?? '') === Version::MCP_PROTOCOL_VERSION,
+            'MCP initialize protocolVersion mismatch'
+        );
+        checkCondition(
+            $errors,
+            $mcp->getSessionId() === 'mock-sess-2026',
+            sprintf('MCP sessionId = "%s", want "mock-sess-2026"', (string) $mcp->getSessionId())
+        );
+
+        $mcp->ping();
+
+        $toolsRes = $mcp->listTools();
+        $tools = $toolsRes['tools'] ?? [];
+        checkCondition($errors, is_array($tools) && count($tools) === 11, 'MCP tools/list expected 11 tools');
+        if ($expectedTools !== [] && is_array($tools)) {
+            $gotNames = array_map(static fn (array $t): string => (string) ($t['name'] ?? ''), $tools);
+            checkCondition($errors, $gotNames === array_values($expectedTools), 'MCP tools/list names diverged');
+        }
+
+        $assertToolResult = static function (string $label, string $expectedTool, array $res) use (&$errors): bool {
+            $sc = $res['structuredContent'] ?? null;
+            if (!is_array($sc)) {
+                $errors[] = sprintf('MCP tool %s missing structuredContent', $label);
+                return false;
+            }
+            $ok = !($res['isError'] ?? false) &&
+                ($sc['ok'] ?? false) === true &&
+                ($sc['tool'] ?? '') === $expectedTool &&
+                ($sc['session'] ?? '') === 'seen';
+            checkCondition($errors, $ok, sprintf('MCP tool %s unexpected structuredContent', $label));
+            return $ok;
+        };
+
+        $rawRes = $mcp->callTool('search_laws', ['query' => 'hóa đơn điện tử']);
+        $assertToolResult('callTool(search_laws)', 'search_laws', $rawRes);
+
+        $toolCalls = [
+            ['search_laws', fn (): array => $mcp->searchLaws(['query' => 'hóa đơn điện tử'])],
+            ['get_article', fn (): array => $mcp->getArticle(['node_uri' => 'vn/nd/2020/123-nd-cp/art-10/cl-2'])],
+            ['get_law_as_of', fn (): array => $mcp->getLawAsOf(['doc_uri' => 'vn/nd/2020/123-nd-cp', 'as_of_date' => '2025-12-31'])],
+            ['check_effectiveness', fn (): array => $mcp->checkEffectiveness(['doc_uri_or_node_uri' => 'vn/nd/2020/123-nd-cp', 'as_of_date' => '2025-12-31'])],
+            ['compare_versions', fn (): array => $mcp->compareVersions(['node_uri' => 'vn/nd/2020/123-nd-cp/art-10', 'date_a' => '2025-01-01', 'date_b' => '2026-07-01'])],
+            ['get_related_laws', fn (): array => $mcp->getRelatedLaws(['doc_uri' => 'vn/nd/2020/123-nd-cp', 'depth' => 2])],
+            ['get_recent_changes', fn (): array => $mcp->getRecentChanges(['since_date' => '2026-01-01'])],
+            ['get_wiki_topic', fn (): array => $mcp->getWikiTopic(['slug_or_query' => 'hoa-don-dien-tu'])],
+            ['verify_citation', fn (): array => $mcp->verifyCitation(['claim_text' => 'claim', 'cited_doc_number' => '123/2020/ND-CP'])],
+            ['check_obligations', fn (): array => $mcp->checkObligations(['entity_profile' => ['entity_type' => 'sme'], 'period_ym' => '2026-07'])],
+            ['subscribe_changes', fn (): array => $mcp->subscribeChanges(['domains' => ['tax'], 'webhook_url' => 'https://example.com/hook'])],
+        ];
+
+        foreach ($toolCalls as [$toolName, $fn]) {
+            $res = $fn();
+            if ($assertToolResult($toolName, $toolName, $res)) {
+                $called[] = $toolName;
+            }
+        }
+    } catch (\Throwable $e) {
+        $errors[] = 'MCP conformance exception: ' . $e->getMessage();
+        return [];
+    }
+
+    checkCondition($errors, count($captured) === 16, sprintf('Expected 16 MCP HTTP requests, captured %d', count($captured)));
+    $wantAuth = 'Bearer ' . $apiKey;
+    $wantUA = 'dos-law-php/' . Version::SDK_VERSION;
+
+    foreach ($captured as $i => $req) {
+        checkCondition($errors, $req['method'] === 'POST', sprintf('MCP request[%d] method mismatch', $i));
+        checkCondition($errors, ($req['headers']['authorization'] ?? '') === $wantAuth, sprintf('MCP request[%d] Authorization mismatch', $i));
+        checkCondition($errors, ($req['headers']['accept'] ?? '') === 'application/json, text/event-stream', sprintf('MCP request[%d] Accept mismatch', $i));
+        checkCondition($errors, ($req['headers']['content-type'] ?? '') === 'application/json', sprintf('MCP request[%d] Content-Type mismatch', $i));
+        checkCondition($errors, ($req['headers']['user-agent'] ?? '') === $wantUA, sprintf('MCP request[%d] User-Agent mismatch', $i));
+        checkCondition($errors, ($req['headers']['mcp-protocol-version'] ?? '') === Version::MCP_PROTOCOL_VERSION, sprintf('MCP request[%d] MCP-Protocol-Version mismatch', $i));
+        if ($i > 0) {
+            checkCondition(
+                $errors,
+                ($req['headers']['mcp-session-id'] ?? '') === 'mock-sess-2026',
+                sprintf('MCP request[%d] missing Mcp-Session-Id=mock-sess-2026', $i)
+            );
+        }
+    }
+
+    return $called;
+}
+
+// Main execution
+try {
+    $cli = parseCliArgs($argv);
+    $modes = parseModes($cli['mode']);
+    $cfg = readConformanceInput($cli['input']);
+} catch (\Throwable $e) {
+    fwrite(STDOUT, json_encode([
+        'ok' => false,
+        'uriChecked' => 0,
+        'errors' => [LawApiException::sanitizeString($e->getMessage())],
+    ], JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE) . "\n");
+    exit(1);
+}
+
+$errors = [];
+$out = [
+    'ok' => true,
+    'uriChecked' => 0,
+];
+$executed = 0;
+
+if (!empty($modes['all']) || !empty($modes['constants'])) {
+    if (isset($cfg['constants']) && is_array($cfg['constants'])) {
+        $executed++;
+        verifyConstants($errors, $cfg['constants']);
+    } elseif (empty($modes['all'])) {
+        $errors[] = 'constants mode requested without constants input';
+    }
+}
+
+if (!empty($modes['all']) || !empty($modes['uri'])) {
+    if (isset($cfg['uriVectors']) && is_array($cfg['uriVectors']) && $cfg['uriVectors'] !== []) {
+        $executed++;
+        $out['uriChecked'] = verifyUris($errors, $cfg['uriVectors']);
+    } elseif (empty($modes['all'])) {
+        $errors[] = 'uri mode requested without uriVectors input';
+    }
+}
+
+if (!empty($modes['all']) || !empty($modes['hmac'])) {
+    if (isset($cfg['hmacVectors']) && is_array($cfg['hmacVectors']) && $cfg['hmacVectors'] !== []) {
+        $executed++;
+        $webhookEvents = isset($cfg['webhookEvents']) && is_array($cfg['webhookEvents']) ? $cfg['webhookEvents'] : [];
+        $out['hmacResults'] = verifyHmac($errors, $cfg['hmacVectors'], $webhookEvents);
+    } elseif (empty($modes['all'])) {
+        $errors[] = 'hmac mode requested without hmacVectors input';
+    }
+}
+
+if (!empty($modes['all']) || !empty($modes['rest'])) {
+    if (!empty($cfg['restBaseUrl'])) {
+        $executed++;
+        $out['restRoutes'] = verifyRest($errors, (string) $cfg['restBaseUrl'], (string) ($cfg['restApiKey'] ?? ''));
+    } elseif (empty($modes['all'])) {
+        $errors[] = 'rest mode requested without restBaseUrl input';
+    }
+}
+
+if (!empty($modes['all']) || !empty($modes['mcp'])) {
+    if (!empty($cfg['mcpEndpoint'])) {
+        $executed++;
+        $expectedMcpTools = isset($cfg['expectedMcpTools']) && is_array($cfg['expectedMcpTools'])
+            ? array_values($cfg['expectedMcpTools'])
+            : [];
+        $out['mcpTools'] = verifyMcp($errors, (string) $cfg['mcpEndpoint'], (string) ($cfg['mcpApiKey'] ?? ''), $expectedMcpTools);
+    } elseif (empty($modes['all'])) {
+        $errors[] = 'mcp mode requested without mcpEndpoint input';
+    }
+}
+
+if ($executed === 0) {
+    $errors[] = 'no conformance suites executed (check --mode and JSON input)';
+}
+
+$out['ok'] = ($errors === []);
+if ($errors !== []) {
+    $out['errors'] = $errors;
+}
+
+fwrite(STDOUT, json_encode($out, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE) . "\n");
+exit($out['ok'] ? 0 : 1);

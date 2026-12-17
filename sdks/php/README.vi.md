@@ -1,0 +1,193 @@
+# `dos-ai/law` (PHP 8.2+ SDK)
+
+> **Ngôn ngữ / Language:** Tiếng Việt | [English](./README.md)
+
+SDK PHP 8.2+ chính thức không phụ thuộc thư viện ngoài (*zero-dependency*, giấy phép `Apache-2.0`) cho **DOS Legal Core API (`https://api.dos.ai/v1/law`, `https://api.dos.ai/mcp/law`, [Luat.app](https://luat.app))**:
+
+- `DosLawClient` — Client REST v1 bao phủ đầy đủ **19 thao tác v1** + `getOpenApiSpec()` (`https://api.dos.ai/v1/law`), bắt buộc `https://` cho máy chủ ngoài *loopback*, tự động thử lại có giới hạn cho `429`/`503` tuân theo `Retry-After`, ghi nhận `X-Request-Id`, dùng `ext-curl` thuần PHP kèm phương án dự phòng `stream_context_create`, và hỗ trợ chèn transport tùy biến.
+- `DosLawMcpClient` — Client Streamable HTTP JSON-RPC 2.0 (`MCP 2025-03-26`) kết nối tới `https://api.dos.ai/mcp/law`, hỗ trợ bắt tay `initialize` + `notifications/initialized`, duy trì phiên `Mcp-Session-Id`, header `MCP-Protocol-Version`, giải mã cả JSON lẫn `text/event-stream` (SSE), `listTools()`, `callTool()` và 11 hàm gọi công cụ có định kiểu.
+- `Webhooks` — Ký và xác thực chữ ký HMAC-SHA256 theo thời gian hằng (`hash_equals`) cho các header `X-DOS-Legal-Timestamp`, `X-DOS-Legal-Delivery-Id` (UUID chuẩn), `X-DOS-Legal-Signature: v1=...` với cửa sổ chống phát lại ±300 giây.
+- `Uri` — Phân tích, kiểm tra hợp lệ, chuẩn hóa số hiệu văn bản và tạo Canonical Legal URI (`parseCanonicalUri`, `isValidCanonicalUri`, `isValidDocumentUri`, `buildDocumentUri`, `buildNodeUri`).
+- `LawApiException` — Ngoại lệ chuẩn hóa (`httpStatus`, `errorCode`, `requestId`, `retryAfterSeconds`, `details`), tự động che giấu mọi khóa `dos_sk_...` và Bearer token.
+
+## Cài đặt
+
+### Composer
+
+```bash
+composer require dos-ai/law
+```
+
+Yêu cầu PHP `>= 8.2`, `ext-json` và `ext-hash` (không có thư viện bên thứ ba; tự động dùng `ext-curl` nếu có hoặc rơi về PHP streams).
+
+### Dùng trực tiếp không cần Composer
+
+```php
+<?php
+require_once __DIR__ . '/sdks/php/src/Autoload.php';
+```
+
+Quản lý API key tại **[https://luat.app/api-mcp](https://luat.app/api-mcp)**. Không bao giờ commit khóa `dos_sk_...` thật vào mã nguồn.
+
+## Hướng dẫn nhanh (PHP thuần)
+
+### 1. Tìm kiếm pháp luật lưỡng thời & Lọc danh mục (REST v1)
+
+```php
+<?php
+declare(strict_types=1);
+
+require_once __DIR__ . '/vendor/autoload.php'; // hoặc src/Autoload.php
+
+use Dos\Law\DosLawClient;
+use Dos\Law\LawApiException;
+
+$client = new DosLawClient(
+    apiKey: getenv('DOS_API_KEY') ?: '',
+    maxRetries: 2,
+);
+
+try {
+    $pack = $client->searchLaws([
+        'query' => 'hóa đơn điện tử khởi tạo từ máy tính tiền',
+        'domains' => ['tax', 'einvoice'],
+        'as_of_date' => '2026-01-01',
+        'doc_type' => 'nd',
+        'status' => 'effective',
+        'year' => 2020,
+        'search_in' => 'content',
+    ]);
+
+    echo sprintf("Độ tin cậy=%s, Số trích dẫn=%d\n", $pack['confidence'], count($pack['evidence']));
+    foreach ($pack['evidence'] as $item) {
+        echo sprintf("- %s (%s): %s\n", $item['doc_number'], $item['node_uri'], $item['excerpt']);
+    }
+} catch (LawApiException $e) {
+    fwrite(STDERR, sprintf(
+        "Lỗi API %d (%s, request_id=%s): %s\n",
+        $e->httpStatus,
+        $e->errorCode ?? 'UNKNOWN',
+        $e->requestId ?? 'none',
+        $e->getMessage()
+    ));
+}
+```
+
+### 2. Gọi công cụ Streamable HTTP MCP `2025-03-26`
+
+```php
+<?php
+use Dos\Law\DosLawMcpClient;
+
+$mcp = new DosLawMcpClient(apiKey: getenv('DOS_API_KEY') ?: '');
+$mcp->initialize();
+
+$res = $mcp->checkEffectiveness([
+    'doc_uri_or_node_uri' => 'vn/nd/2020/123-nd-cp/art-10/cl-2',
+    'as_of_date' => '2025-12-31',
+]);
+
+$eff = DosLawMcpClient::extractStructuredContent($res);
+echo $eff['effectiveness_status'] . "\n";
+```
+
+### 3. Xác thực Webhook Legal Watch & Phân tích Canonical URI
+
+```php
+<?php
+use Dos\Law\LawApiException;
+use Dos\Law\Uri;
+use Dos\Law\Webhooks;
+
+$rawBody = file_get_contents('php://input') ?: '';
+$headers = function_exists('getallheaders') ? getallheaders() : [];
+
+try {
+    $verified = Webhooks::assertValidWebhookSignature(
+        secret: getenv('DOS_LEGAL_WEBHOOK_SECRET') ?: '',
+        rawBody: $rawBody,
+        headers: $headers,
+    );
+    $event = Webhooks::parseWebhookEvent($rawBody);
+    http_response_code(200);
+    echo json_encode(['status' => 'processed', 'delivery_id' => $verified['deliveryId']]);
+} catch (LawApiException $e) {
+    http_response_code(401);
+    echo json_encode(['error' => $e->errorCode, 'message' => $e->getMessage()]);
+}
+
+$parsed = Uri::parseCanonicalUri('vn/nd/2020/123-nd-cp/art-10/cl-2');
+// ['docUri' => 'vn/nd/2020/123-nd-cp', 'nodeType' => 'clause', ...]
+```
+
+## Tích hợp với Laravel
+
+Đăng ký `DosLawClient` dạng singleton trong `app/Providers/AppServiceProvider.php`:
+
+```php
+<?php
+namespace App\Providers;
+
+use Dos\Law\DosLawClient;
+use Illuminate\Support\ServiceProvider;
+
+class AppServiceProvider extends ServiceProvider
+{
+    public function register(): void
+    {
+        $this->app->singleton(DosLawClient::class, function (): DosLawClient {
+            return new DosLawClient(
+                apiKey: (string) config('services.dos_law.api_key'),
+                timeoutSeconds: 15.0,
+                maxRetries: 2,
+            );
+        });
+    }
+}
+```
+
+Xác thực webhook Legal Watch trong controller Laravel (`app/Http/Controllers/LawWebhookController.php`):
+
+```php
+<?php
+namespace App\Http\Controllers;
+
+use Dos\Law\LawApiException;
+use Dos\Law\Webhooks;
+use Illuminate\Http\JsonResponse;
+use Illuminate\Http\Request;
+
+class LawWebhookController extends Controller
+{
+    public function __invoke(Request $request): JsonResponse
+    {
+        $rawBody = $request->getContent();
+        try {
+            $verified = Webhooks::assertValidWebhookSignature(
+                secret: (string) config('services.dos_law.webhook_secret'),
+                rawBody: $rawBody,
+                headers: $request->headers->all(),
+            );
+            $event = Webhooks::parseWebhookEvent($rawBody);
+        } catch (LawApiException $e) {
+            return response()->json(['error' => $e->errorCode], 401);
+        }
+
+        // Xử lý $event['event_type'] đảm bảo idempotent theo $verified['deliveryId']
+        return response()->json(['status' => 'processed', 'delivery_id' => $verified['deliveryId']]);
+    }
+}
+```
+
+## Phạm vi Endpoint & Công cụ
+
+- **19 thao tác REST v1 (+ `getOpenApiSpec`):** `browseCatalog`, `searchLaws`, `getArticle`, `getLawAsOf`, `checkEffectiveness`, `compareVersions`, `getRelatedLaws`, `getRecentChanges`, `getWikiTopic`, `getWikiTopicBySlug`, `verifyCitation`, `checkObligations`, `subscribeChanges`, `listWatchSubscriptions`, `deleteWatchSubscription`, `submitFeedback`, `listAnnotations`, `createAnnotation`, `deleteAnnotation`, `getOpenApiSpec`.
+- **11 công cụ MCP `2025-03-26`:** `searchLaws`, `getArticle`, `getLawAsOf`, `checkEffectiveness`, `compareVersions`, `getRelatedLaws`, `getRecentChanges`, `getWikiTopic`, `verifyCitation`, `checkObligations`, `subscribeChanges`.
+- **An toàn ghi dữ liệu:** Các thao tác ghi (`subscribeChanges`, `submitFeedback`, `createAnnotation`) không bao giờ tự động thử lại, và SDK không bao giờ chấp nhận hay gửi tham số `tenant_org_id`.
+
+## Phát triển & Kiểm thử
+
+```bash
+php sdks/php/tests/run.php
+php sdks/php/bin/conformance.php --mode=constants,uri < input.json
+```
