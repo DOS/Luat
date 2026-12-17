@@ -272,6 +272,13 @@ describe("Claude Agent SDK TypeScript template (examples/typescript/integration-
       assert.throws(
         () =>
           claudeMod.assertTurnHasVerifiedCitations(ledger, {
+            answerText: "Theo Điều 99 Nghị định 123/2020/NĐ-CP.",
+          }),
+        /unverified article/
+      );
+      assert.throws(
+        () =>
+          claudeMod.assertTurnHasVerifiedCitations(ledger, {
             answerText: "Xem vn/nd/2020/123-nd-cp/art-11 và vn/nd/2024/999-nd-cp.",
           }),
         /unverified Canonical URI/
@@ -673,7 +680,7 @@ describe("Claude Agent SDK TypeScript template (examples/typescript/integration-
             prompt: "Verify bad citation",
             fetchImpl: contradictFetch,
           }),
-        /NO_VERIFIED_CITATIONS/
+        (err) => err instanceof claudeMod.CitationGuardError && err.code === "NO_VERIFIED_CITATIONS"
       );
       assert.equal(sawBlockedToolResult, true);
     `);
@@ -888,6 +895,7 @@ describe(".pre-commit-hooks.yaml schema and scripts/precommit-audit-citations.mj
       const npxRes = await runPrecommitAudit({
         argv: ["doc.md"],
         cwd: wsNpx,
+        env: {},
         scriptDir: join(wsNpx, "no-dist-scripts"),
         stdout: () => {},
         stderr: () => {},
@@ -956,6 +964,7 @@ describe(".pre-commit-hooks.yaml schema and scripts/precommit-audit-citations.mj
       const dupRes = await runPrecommitAudit({
         argv: ["dup-bad.md"],
         cwd: ws,
+        env: {},
         stdout: () => {},
         stderr: () => {},
         execFileSyncImpl: () =>
@@ -986,6 +995,7 @@ describe(".pre-commit-hooks.yaml schema and scripts/precommit-audit-citations.mj
       const nonStrictHuge = await runPrecommitAudit({
         argv: ["huge.md"],
         cwd: ws,
+        env: {},
         stdout: (l) => nonStrictHugeOut.push(l),
         stderr: () => {},
         execFileSyncImpl: () => {

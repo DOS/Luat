@@ -567,6 +567,7 @@ function executeCliCaptured({
   env,
   execFileSyncImpl,
   useTempStdoutFile,
+  timeoutMs = 120_000,
 }) {
   if (!useTempStdoutFile) {
     return execFileSyncImpl(command, args, {
@@ -574,6 +575,8 @@ function executeCliCaptured({
       env,
       encoding: "utf8",
       maxBuffer: MAX_CLI_OUTPUT_BYTES,
+      timeout: timeoutMs,
+      killSignal: "SIGKILL",
       stdio: ["ignore", "pipe", "pipe"],
       shell: false,
     });
@@ -587,6 +590,8 @@ function executeCliCaptured({
       cwd,
       env,
       maxBuffer: MAX_CLI_OUTPUT_BYTES,
+      timeout: timeoutMs,
+      killSignal: "SIGKILL",
       stdio: ["ignore", outFd, "pipe"],
       shell: false,
     });

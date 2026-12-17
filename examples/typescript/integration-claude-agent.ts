@@ -691,11 +691,12 @@ export function createVerifyCitationPostHook(
 
 const DOC_NUMBER_IN_TEXT_RE = /\b\d+\/\d{4}\/[A-ZĐ][A-Z0-9Đ-]*(?:-[A-Z0-9Đ]+)*/gi;
 const CANONICAL_URI_IN_TEXT_RE = /\bvn\/[a-z]+\/\d{4}\/[a-z0-9-]+(?:\/[a-z0-9-]+)*/gi;
+const ARTICLE_IN_TEXT_RE = /\bĐiều\s+(\d+[a-z]?)\b/gi;
 
 /**
  * Ensures at least one `verify_citation` call passed the PostToolUse guard before emitting an answer.
- * When `answerText` is provided, every document number and Canonical URI cited in the answer must
- * match a verified ledger entry. Pass `{ consume: true }` in multi-turn loops.
+ * When `answerText` is provided, every document number, cited article (`Điều N`), and Canonical URI
+ * in the answer must match a verified ledger entry. Pass `{ consume: true }` in multi-turn loops.
  */
 export function assertTurnHasVerifiedCitations(
   ledger: VerifiedCitationRecord[],
@@ -715,6 +716,21 @@ export function assertTurnHasVerifiedCitations(
         .map((item) => item.resolvedNodeUri?.trim().toLowerCase())
         .filter((uri): uri is string => Boolean(uri))
     );
+    const verifiedArticles = new Set<string>();
+    for (const item of ledger) {
+      const citedMatch = item.citedArticle
+        ? /(\d+[a-z]?)/i.exec(item.citedArticle)
+        : null;
+      if (citedMatch?.[1]) {
+        verifiedArticles.add(citedMatch[1].toLowerCase());
+      }
+      const uriMatch = item.resolvedNodeUri
+        ? /\/art-(\d+[a-z]?)(?:\/|$)/i.exec(item.resolvedNodeUri)
+        : null;
+      if (uriMatch?.[1]) {
+        verifiedArticles.add(uriMatch[1].toLowerCase());
+      }
+    }
 
     const docMatches = options.answerText.match(DOC_NUMBER_IN_TEXT_RE) ?? [];
     for (const rawDoc of docMatches) {
@@ -722,6 +738,16 @@ export function assertTurnHasVerifiedCitations(
         throw new CitationGuardError(
           `Fail-closed citation guard: answer cites unverified document "${rawDoc}".`,
           { code: "UNVERIFIED_CITATION", verdict: null, citedDocNumber: rawDoc }
+        );
+      }
+    }
+
+    for (const articleMatch of options.answerText.matchAll(ARTICLE_IN_TEXT_RE)) {
+      const artId = articleMatch[1]?.toLowerCase();
+      if (artId && !verifiedArticles.has(artId)) {
+        throw new CitationGuardError(
+          `Fail-closed citation guard: answer cites unverified article "Điều ${articleMatch[1]}".`,
+          { code: "UNVERIFIED_CITATION", verdict: null }
         );
       }
     }
