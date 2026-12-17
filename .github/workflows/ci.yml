@@ -22,6 +22,9 @@ jobs:
       - run: node --test tests/site-explorer.test.mjs
       - run: node --test tests/mcp-registry.test.mjs
       - run: node --test tests/collections-scenarios.test.mjs
+      - run: node --test tests/excel-office-scripts-and-skills.test.mjs
+      - run: node --test tests/workflows-make-flowise.test.mjs
+      - run: node --test tests/ai-rules-and-claude-plugin.test.mjs
 
   typescript-sdk:
     name: TypeScript SDK (@dos.ai/law)
@@ -78,6 +81,14 @@ jobs:
         with:
           go-version: "1.24"
           cache: false
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: "8.3"
+          tools: none
+          coverage: none
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: "8.0.x"
       - working-directory: sdks/typescript
         run: >-
           pnpm install &&
@@ -113,3 +124,37 @@ jobs:
           cache: false
       - run: go vet ./...
       - run: go test -race -v ./...
+
+  php-sdk:
+    name: PHP SDK (sdks/php)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: sdks/php
+    steps:
+      - uses: actions/checkout@v4
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: "8.3"
+          tools: none
+          coverage: none
+      - run: find src bin tests -name '*.php' -print0 | xargs -0 -n1 php -l
+      - run: php tests/run.php
+      - run: >-
+          php -r '$c = json_decode(file_get_contents("composer.json"), true, 512, JSON_THROW_ON_ERROR);
+          if (($c["name"] ?? null) !== "dos-ai/law" || ($c["license"] ?? null) !== "Apache-2.0") {
+          fwrite(STDERR, "composer.json metadata check failed\n"); exit(1); }'
+
+  dotnet-sdk:
+    name: .NET SDK (sdks/dotnet)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: sdks/dotnet
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: "8.0.x"
+      - run: dotnet build Dos.Law.sln --warnaserror
+      - run: dotnet run --project tests/Dos.Law.Tests

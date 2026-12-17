@@ -17,6 +17,8 @@ Kết nối **[Luat.app API & MCP](https://luat.app/api-mcp)** qua gateway thố
 | **Claude.ai (Web / Mobile)** | Remote MCP trực tiếp (`https://api.dos.ai/mcp/law`) — không cần mã nguồn GitHub | [`claude/README.md`](./claude/README.md) |
 | **Claude Desktop** | Cấu hình JSON MCP cục bộ | [`../mcp/configs/claude-desktop.json`](../mcp/configs/claude-desktop.json), [`claude/README.md`](./claude/README.md) |
 | **Claude Code** | `.mcp.json` hoặc `claude mcp add --transport http` | [`../mcp/configs/claude-code.json`](../mcp/configs/claude-code.json), [`claude/README.md`](./claude/README.md) |
+| **Plugin Claude Code (`dos-law`)** | Gói plugin sẵn dùng (`.mcp.json` + `/dos-law:luat-search`, `/dos-law:luat-verify`, `/dos-law:luat-audit`) | [`claude-code-plugin/README.vi.md`](./claude-code-plugin/README.vi.md), [`claude-code-plugin/.claude-plugin/plugin.json`](./claude-code-plugin/.claude-plugin/plugin.json) |
+| **Bộ quy tắc AI (Cursor / Windsurf / Copilot / `CLAUDE.md`)** | Bộ quy tắc kiểm chứng trích dẫn & `as_of_date` dán trực tiếp vào repo | [`ai-rules/README.vi.md`](./ai-rules/README.vi.md) |
 | **ChatGPT Connectors** | Remote MCP trực tiếp (`https://api.dos.ai/mcp/law`) — không cần mã nguồn GitHub | [`chatgpt/README.md`](./chatgpt/README.md) |
 | **ChatGPT Custom GPT Actions** | OpenAPI 3.1.0 JSON rút gọn 10 thao tác chỉ đọc | [`chatgpt/openapi-custom-gpt.json`](./chatgpt/openapi-custom-gpt.json), [`chatgpt/README.md`](./chatgpt/README.md) |
 | **OpenAI Codex CLI** | `~/.codex/config.toml` (`bearer_token_env_var`) | [`../mcp/configs/codex-cli.toml`](../mcp/configs/codex-cli.toml) |

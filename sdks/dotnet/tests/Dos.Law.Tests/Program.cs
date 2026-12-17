@@ -20,7 +20,7 @@ return runner.Summarize();
 
 static void TestConstantsAndParityLists()
 {
-    Assert.Equal("0.7.0", LawConstants.SdkVersion, "SdkVersion");
+    Assert.Equal("0.8.0", LawConstants.SdkVersion, "SdkVersion");
     Assert.Equal("https://api.dos.ai/v1/law", LawConstants.DefaultBaseUrl, "DefaultBaseUrl");
     Assert.Equal("https://api.dos.ai/mcp/law", LawConstants.DefaultMcpUrl, "DefaultMcpUrl");
     Assert.Equal("2025-03-26", LawConstants.McpProtocolVersion, "McpProtocolVersion");

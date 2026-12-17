@@ -1330,8 +1330,36 @@ function extractPythonSdkMeta(repoRoot) {
   const requiresMatch = raw.match(/^\s*requires-python\s*=\s*"([^"]+)"/m);
   return {
     name: nameMatch?.[1] ?? "dos-law",
-    version: versionMatch?.[1] ?? "0.7.0",
+    version: versionMatch?.[1] ?? "0.8.0",
     requiresPython: requiresMatch?.[1] ?? ">=3.11",
+  };
+}
+
+function extractPhpSdkMeta(repoRoot) {
+  const composer = JSON.parse(
+    readFileSync(join(repoRoot, "sdks/php/composer.json"), "utf8")
+  );
+  const versionRaw = readFileSync(join(repoRoot, "sdks/php/src/Version.php"), "utf8");
+  const versionMatch = versionRaw.match(/SDK_VERSION\s*=\s*['"]([^'"]+)['"]/);
+  return {
+    name: composer.name ?? "dos-ai/law",
+    version: versionMatch?.[1] ?? "0.8.0",
+    requiresPhp: composer.require?.php ?? ">=8.2",
+  };
+}
+
+function extractDotnetSdkMeta(repoRoot) {
+  const csproj = readFileSync(
+    join(repoRoot, "sdks/dotnet/src/Dos.Law/Dos.Law.csproj"),
+    "utf8"
+  );
+  const pkgMatch = csproj.match(/<PackageId>([^<]+)<\/PackageId>/);
+  const versionMatch = csproj.match(/<Version>([^<]+)<\/Version>/);
+  const tfmMatch = csproj.match(/<TargetFramework>([^<]+)<\/TargetFramework>/);
+  return {
+    name: pkgMatch?.[1] ?? "Dos.Law",
+    version: versionMatch?.[1] ?? "0.8.0",
+    targetFramework: tfmMatch?.[1] ?? "net8.0",
   };
 }
 
@@ -1350,6 +1378,8 @@ function collectPortalData(repoRoot) {
 
   const tsPkg = extractTsSdkMeta(repoRoot);
   const pyPkg = extractPythonSdkMeta(repoRoot);
+  const phpPkg = extractPhpSdkMeta(repoRoot);
+  const dotnetPkg = extractDotnetSdkMeta(repoRoot);
 
   // 1. MCP Tools
   const tools = (mcpManifest.tools ?? []).map((tool, index) => {
@@ -1540,6 +1570,8 @@ function collectPortalData(repoRoot) {
         version: pyPkg.version,
         requiresPython: pyPkg.requiresPython,
       },
+      phpSdk: phpPkg,
+      dotnetSdk: dotnetPkg,
       counts: {
         mcpToolsTotal: tools.length,
         mcpToolsFree: tools.filter((t) => t.tier === "free").length,
@@ -1612,7 +1644,7 @@ export function generateLlmsTxt(data, repoRoot = REPO_ROOT) {
   const lines = [
     "# DOS/Luat — Vietnamese Legal Intelligence Open Ecosystem (Luat.app)",
     "",
-    `> Closed-Core, Open-Ecosystem Vietnamese Legal Intelligence Infrastructure (Apache-2.0). Unified REST API v1 (${data.meta.restBaseUrl}, ${data.meta.counts.restOpsTotal} operations across ${data.meta.counts.restPathsTotal} paths), Streamable HTTP MCP (${data.meta.mcpEndpoint}, MCP ${data.meta.mcpProtocolVersion}, ${data.meta.counts.mcpToolsTotal} tools), official TypeScript/Python/Go SDKs, Agent Skills, and no-code templates backing https://luat.app.`,
+    `> Closed-Core, Open-Ecosystem Vietnamese Legal Intelligence Infrastructure (Apache-2.0). Unified REST API v1 (${data.meta.restBaseUrl}, ${data.meta.counts.restOpsTotal} operations across ${data.meta.counts.restPathsTotal} paths), Streamable HTTP MCP (${data.meta.mcpEndpoint}, MCP ${data.meta.mcpProtocolVersion}, ${data.meta.counts.mcpToolsTotal} tools), official TypeScript/Python/Go/PHP/.NET SDKs, 6 Agent Skills, Claude Code plugin & AI rules, Excel Office Scripts, and no-code templates backing https://luat.app.`,
     "",
     `- Unified API Key & OAuth 2.1: 1 unified \`dos_sk_...\` key (or DOS.Me OAuth 2.1) at https://app.dos.ai and https://luat.app/api-mcp`,
     `- MCP Registry ID: \`${serverJson.name}\` (v${serverJson.version})`,
@@ -1634,20 +1666,23 @@ export function generateLlmsTxt(data, repoRoot = REPO_ROOT) {
     `- [TypeScript SDK (@dos.ai/law v${data.meta.tsSdk.version})](https://www.npmjs.com/package/@dos.ai/law): npm package \`@dos.ai/law\` + \`dos-law-check\` CLI (source: ${githubTreeBase}/sdks/typescript)`,
     `- [Python SDK (dos-law v${data.meta.pySdk.version})](https://pypi.org/project/dos-law/): PyPI package \`dos-law\` (\`import dos_law\`) with sync & async REST/MCP clients (source: ${githubTreeBase}/sdks/python)`,
     `- [Go SDK (github.com/DOS/Luat/sdks/go)](${githubTreeBase}/sdks/go): Zero-dependency Go 1.22+ module (\`doslaw\`) for REST v1, MCP 2025-03-26, Canonical URIs, and HMAC-SHA256 webhooks`,
+    `- [PHP SDK (dos-ai/law v${data.meta.phpSdk.version})](${githubTreeBase}/sdks/php): Zero-dependency PHP 8.2+ SDK (\`Dos\\Law\\\`) for REST v1, MCP 2025-03-26, Canonical URIs, and HMAC-SHA256 webhooks`,
+    `- [.NET SDK (Dos.Law v${data.meta.dotnetSdk.version})](${githubTreeBase}/sdks/dotnet): Zero-dependency C# / .NET 8+ SDK (\`Dos.Law\`, 100% .NET BCL) for REST v1, MCP 2025-03-26, Canonical URIs, and HMAC-SHA256 webhooks`,
     "",
-    "## MCP Registry, Client Configs & Agent Skills",
+    "## MCP Registry, Client Configs, Plugins & Agent Skills",
     "",
     `- [Official MCP Registry Manifest (server.json)](${githubBlobBase}/server.json): Official MCP Registry descriptor for \`${serverJson.name}\` with matching \`sdks/typescript/package.json\` \`mcpName\` and publishing workflow ([Guide](${githubBlobBase}/docs/mcp-registry.md))`,
     `- [MCP 11-Tool Manifest (mcp/tools.json)](${githubBlobBase}/mcp/tools.json): Canonical JSON inputSchema & outputSchema definitions for all 11 tools`,
     `- [${data.meta.counts.localConfigsTotal} Local CLI/IDE MCP Configs (mcp/configs/)](${githubTreeBase}/mcp/configs): Ready-to-use templates for ${data.localConfigs.map((c) => c.label).join(", ")}`,
+    `- [Claude Code Plugin & AI Coding Rule Packs (connectors/)](${githubTreeBase}/connectors): Self-contained Claude Code plugin bundle (\`connectors/claude-code-plugin/\` \`dos-law\`) and drop-in Cursor/Windsurf/Copilot/CLAUDE rule packs (\`connectors/ai-rules/\`)`,
     `- [Agent Skills (skills/ — npx skills add DOS/Luat)](${githubTreeBase}/skills): ${skills.map((s) => `\`${s.name}\``).join(", ")}`,
     "",
     "## Documentation, Workflows & Examples",
     "",
     `- [Documentation Hub (docs/)](${githubTreeBase}/docs): Quickstart, authentication & error codes, MCP tool guide, AI framework integrations (Vercel AI SDK, LangChain, OpenAI Agents SDK, CrewAI, LlamaIndex, Google ADK, PydanticAI, Claude Agent SDK), pre-commit citation hook (${githubBlobBase}/docs/pre-commit.md), MCP Registry publishing (${githubBlobBase}/docs/mcp-registry.md), and Vietnamese docs (${githubTreeBase}/docs/vi)`,
     `- [Canonical Specifications (specs/)](${githubTreeBase}/specs): Canonical ELI/AKN URI grammar, EvidencePack JSON Schema, Legal Ontology, Webhook events schema, and Benchmark schema`,
-    `- [No-Code Workflows (workflows/)](${githubTreeBase}/workflows): Importable n8n workflow JSON blueprints and Dify OpenAPI tool + Chatflow DSL templates`,
-    `- [Runnable Examples (examples/)](${githubTreeBase}/examples): TypeScript (incl. Claude Agent SDK) & Python (incl. CrewAI, LlamaIndex, Google ADK & PydanticAI), zero-code Google Sheets Apps Script (\`examples/google-sheets/\`), Telegram (\`examples/telegram-law-bot/\`), Zalo OA (\`examples/zalo-oa-law-bot/\`), Slack/Lark (\`examples/slack-lark-law-bot/\`), Discord (\`examples/discord-law-bot/\`), and Microsoft Teams (\`examples/teams-law-bot/\`) Vietnamese Legal Bots`,
+    `- [No-Code Workflows (workflows/)](${githubTreeBase}/workflows): Importable n8n workflow JSON blueprints, Dify OpenAPI tool + Chatflow DSL, Make.com scenario blueprints (\`workflows/make/\`), and Flowise Agentflow V2 + Custom Tools (\`workflows/flowise/\`)`,
+    `- [Runnable Examples (examples/)](${githubTreeBase}/examples): TypeScript (incl. Claude Agent SDK) & Python (incl. CrewAI, LlamaIndex, Google ADK & PydanticAI), Google Sheets Apps Script (\`examples/google-sheets/\`), Microsoft Excel Office Scripts (\`examples/excel-office-scripts/\`), Telegram (\`examples/telegram-law-bot/\`), Zalo OA (\`examples/zalo-oa-law-bot/\`), Slack/Lark (\`examples/slack-lark-law-bot/\`), Discord (\`examples/discord-law-bot/\`), and Microsoft Teams (\`examples/teams-law-bot/\`) Vietnamese Legal Bots`,
     `- [Citation Audit GitHub Action & Pre-commit Hook](${githubTreeBase}/actions/audit-citations): Reusable composite GitHub Action (\`actions/audit-citations/\`) and local \`pre-commit\` hook (\`.pre-commit-hooks.yaml\`) wrapping \`dos-law-check audit-citations\` for offline & live citation verification`,
     "",
     "## Optional",
@@ -1748,6 +1783,30 @@ export function generateLlmsFullTxt(data, repoRoot = REPO_ROOT) {
     "})",
     "```",
     "",
+    "### PHP (`dos-ai/law` in `sdks/php`, PHP 8.2+)",
+    "",
+    "```bash",
+    "composer require dos-ai/law",
+    "```",
+    "",
+    "```php",
+    'use Dos\\Law\\DosLawClient;',
+    '$client = new DosLawClient(apiKey: getenv("DOS_API_KEY") ?: "");',
+    '$pack = $client->searchLaws(["query" => "hóa đơn điện tử", "as_of_date" => "2026-01-01", "limit" => 5]);',
+    "```",
+    "",
+    "### C# / .NET (`Dos.Law` in `sdks/dotnet`, .NET 8+)",
+    "",
+    "```bash",
+    "dotnet add package Dos.Law",
+    "```",
+    "",
+    "```csharp",
+    "using Dos.Law;",
+    'using var client = new DosLawClient(Environment.GetEnvironmentVariable("DOS_API_KEY")!);',
+    'var pack = await client.SearchLawsAsync(new SearchLawsRequest { Query = "hóa đơn điện tử", AsOfDate = "2026-01-01", Limit = 5 });',
+    "```",
+    "",
     "### CLI Diagnostics (`dos-law-check`)",
     "",
     "```bash",
@@ -1767,13 +1826,16 @@ export function generateLlmsFullTxt(data, repoRoot = REPO_ROOT) {
     "",
     `- **Official MCP Registry (\`server.json\`):** \`${serverJson.name}\` v${serverJson.version} -> \`${serverJson.remotes?.[0]?.url}\` & npm \`@dos.ai/law\` (\`mcpName: "${serverJson.name}"\`) stdio proxy (\`dos-law-check mcp-proxy\`); validated via \`scripts/validate-mcp-registry.mjs\` & \`.github/workflows/mcp-registry-publish.yml\``,
     `- **${data.meta.counts.localConfigsTotal} Local CLI/IDE Configs (\`mcp/configs/\`):** ${data.localConfigs.map((c) => `\`${c.fileName}\` (${c.label})`).join(", ")}`,
-    "- **Agent Skills (`npx skills add DOS/Luat`):**",
+    "- **Claude Code Plugin & AI Coding Rule Packs (`connectors/`):** `connectors/claude-code-plugin/` (`dos-law` plugin with `/dos-law:luat-search`, `/dos-law:luat-verify`, `/dos-law:luat-audit`) and `connectors/ai-rules/` (Cursor `.mdc`, Windsurf, Copilot, `CLAUDE.md`)",
+    `- **${skills.length} Agent Skills (\`npx skills add DOS/Luat\`):**`,
     ...skills.map((s) => `  - \`${s.name}\` (\`skills/${s.dir}/SKILL.md\`): ${s.description}`),
     "- **No-Code Workflows & Collections (`workflows/`, `collections/`):**",
     ...n8nWorkflows.map((f) => `  - \`workflows/n8n/${f}\``),
     "  - `workflows/dify/dos-law-openapi-tool.yaml` & `workflows/dify/vn-legal-assistant.dsl.yml`",
+    "  - `workflows/make/law-search-and-verify.blueprint.json` & `workflows/make/legal-watch-webhook-alert.blueprint.json`",
+    "  - `workflows/flowise/vn-legal-agentflow.json` & `workflows/flowise/dos-law-custom-tools.json`",
     "  - `collections/{postman,insomnia,bruno}/`: 20 OpenAPI v1 requests + 4 end-to-end Vietnamese legal workflow scenario packs (VAT transitions, e-invoice compliance, labor/SI, Legal Watch)",
-    "- **Starter Examples (`examples/`):** `examples/typescript/` (including `integration-claude-agent.ts`), `examples/python/` (including `integration_crewai.py`, `integration_llamaindex.py`, `integration_google_adk.py`, & `integration_pydantic_ai.py`), `examples/google-sheets/Code.gs`, `examples/telegram-law-bot/`, `examples/zalo-oa-law-bot/`, `examples/slack-lark-law-bot/`, `examples/discord-law-bot/`, `examples/teams-law-bot/`",
+    "- **Starter Examples (`examples/`):** `examples/typescript/` (including `integration-claude-agent.ts`), `examples/python/` (including `integration_crewai.py`, `integration_llamaindex.py`, `integration_google_adk.py`, & `integration_pydantic_ai.py`), `examples/google-sheets/Code.gs`, `examples/excel-office-scripts/dos-law-excel.osts` (Microsoft Excel Office Scripts + Power Automate), `examples/telegram-law-bot/`, `examples/zalo-oa-law-bot/`, `examples/slack-lark-law-bot/`, `examples/discord-law-bot/`, `examples/teams-law-bot/`",
     "- **Citation Audit GitHub Action & Pre-commit Hook (`actions/audit-citations/`, `.pre-commit-hooks.yaml`):** Reusable composite GitHub Action and local `pre-commit` hook (`scripts/precommit-audit-citations.mjs`) auditing Markdown, contracts, and docs for Vietnamese legal citations and Canonical ELI/AKN URIs (`offline` & `live` modes).",
     "- **Offline Sandbox Explorer (`site/` / GitHub Pages):** 100% client-side bilingual (EN/VI) Interactive API & MCP Sandbox Explorer (`#sandbox-explorer`) covering all 19 REST v1 routes and 11 MCP `2025-03-26` tools + `initialize` + `tools/list`, Prod/Beta toggle, live Canonical URI & ISO date validation, visual `EvidencePack` cards, Raw Request/Response JSON tabs, and 1-click `$DOS_API_KEY` terminal commands.",
     "",

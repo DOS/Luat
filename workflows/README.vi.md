@@ -1,8 +1,8 @@
-# Mẫu Tự động hóa Không cần Code (`n8n` & `Dify`)
+# Mẫu Tự động hóa Không cần Code (`n8n`, `Dify`, `Make.com` & `Flowise`)
 
 > **Ngôn ngữ / Language:** Tiếng Việt | [English](./README.md)
 
-Bộ mẫu quy trình **n8n** (JSON) và trợ lý AI **Dify** (OpenAPI Custom Tool + Chatflow DSL) sẵn sàng import để kết nối trực tiếp tới nền tảng API pháp lý Việt Nam **[`https://api.dos.ai/v1/law`](https://luat.app/api-mcp)** chỉ với 1 API key `dos_sk_...` lấy từ [`app.dos.ai`](https://app.dos.ai).
+Bộ mẫu quy trình **n8n** (JSON), trợ lý AI **Dify** (OpenAPI Custom Tool + Chatflow DSL), kịch bản **Make.com** (`blueprint.json`) và **Flowise** (Agentflow V2 + Custom Tools) sẵn sàng import để kết nối trực tiếp tới nền tảng API pháp lý Việt Nam **[`https://api.dos.ai/v1/law`](https://luat.app/api-mcp)** và Streamable HTTP MCP (`https://api.dos.ai/mcp/law`) chỉ với 1 API key `dos_sk_...` lấy từ [`app.dos.ai`](https://app.dos.ai).
 
 ---
 
@@ -15,8 +15,12 @@ Bộ mẫu quy trình **n8n** (JSON) và trợ lý AI **Dify** (OpenAPI Custom T
 | **Dify** | [`dify/dos-law-openapi-tool.yaml`](./dify/dos-law-openapi-tool.yaml) | Tệp đặc tả **OpenAPI 3.0.3** rút gọn (10 thao tác chỉ đọc cốt lõi) tương thích chuẩn khi import làm Custom Tool trên Dify. |
 | **Dify** | [`dify/vn-legal-assistant.dsl.yml`](./dify/vn-legal-assistant.dsl.yml) | Mẫu Chatflow Dify (`advanced-chat`) cho Trợ lý Pháp lý Việt Nam chống bịa đặt trích dẫn, tự động từ chối an toàn khi thiếu căn cứ. |
 | **Dify** | [`dify/README.md`](./dify/README.md) | Hướng dẫn từng bước import Custom Tool và Chatflow DSL vào Dify. |
+| **Make.com** | [`make/law-search-and-verify.blueprint.json`](./make/law-search-and-verify.blueprint.json) | Blueprint Make.com gọi `POST /v1/law/search`, lọc `confidence != "insufficient_evidence"`, xác minh trích dẫn qua `POST /v1/law/citations/verify` (`supported` / `partially_supported`) và từ chối an toàn (fail-closed) khi thiếu truy vấn hoặc thiếu căn cứ. |
+| **Make.com** | [`make/legal-watch-webhook-alert.blueprint.json`](./make/legal-watch-webhook-alert.blueprint.json) | Blueprint Make.com nhận webhook Legal Watch (`getHeaders` + `jsonPassThrough`), xác thực `X-DOS-Legal-Timestamp` (±300 giây) và chữ ký `X-DOS-Legal-Signature` HMAC-SHA256 trước khi gửi cảnh báo tiếng Việt tới Telegram, Slack hoặc Email ([Hướng dẫn](./make/README.vi.md)). |
+| **Flowise** | [`flowise/vn-legal-agentflow.json`](./flowise/vn-legal-agentflow.json) | Sơ đồ **Flowise Agentflow V2** (`Start` → precheck `/v1/law/search` → cổng `Condition` nhị phân → `Agent` kết nối Streamable HTTP MCP `https://api.dos.ai/mcp/law` hoặc `DirectReply` từ chối an toàn). |
+| **Flowise** | [`flowise/dos-law-custom-tools.json`](./flowise/dos-law-custom-tools.json) | Bộ Custom Tools Flowise (`search_laws`, `verify_citation`, `check_effectiveness`, `get_law_as_of`) gọi `https://api.dos.ai/v1/law` bằng `DOS_API_KEY` ([Hướng dẫn](./flowise/README.vi.md)). |
 
-> **Dành cho Google Trang tính (Google Sheets):** Xem hướng dẫn cài hàm `=LUAT_TRA_CUU`, `=LUAT_HIEU_LUC`, `=LUAT_XAC_MINH` cho người không rành kỹ thuật tại [`examples/google-sheets/README.vi.md`](../examples/google-sheets/README.vi.md).
+> **Dành cho Google Sheets & Microsoft Excel:** Xem công thức `=LUAT_TRA_CUU`, `=LUAT_HIEU_LUC`, `=LUAT_XAC_MINH` cho Google Sheets tại [`examples/google-sheets/README.vi.md`](../examples/google-sheets/README.vi.md) và mẫu Office Scripts (`.osts`) + Power Automate cho Excel tại [`examples/excel-office-scripts/README.vi.md`](../examples/excel-office-scripts/README.vi.md).
 
 ---
 
@@ -54,8 +58,20 @@ Làm theo từng bước trong [`dify/README.md`](./dify/README.md) để import
 
 ---
 
+## Hướng dẫn nhanh cho Make.com
+
+Xem [`make/README.vi.md`](./make/README.vi.md) ([English](./make/README.md)) để import [`make/law-search-and-verify.blueprint.json`](./make/law-search-and-verify.blueprint.json) hoặc [`make/legal-watch-webhook-alert.blueprint.json`](./make/legal-watch-webhook-alert.blueprint.json) qua **Make.com → More (`...`) → Import Blueprint**, cấu hình header Bearer `dos_sk_...` / webhook secret và kiểm tra nhánh fail-closed.
+
+---
+
+## Hướng dẫn nhanh cho Flowise
+
+Xem [`flowise/README.vi.md`](./flowise/README.vi.md) ([English](./flowise/README.md)) để cấu hình `DOS_API_KEY` (và `$vars.DOS_API_KEY`) rồi import [`flowise/dos-law-custom-tools.json`](./flowise/dos-law-custom-tools.json) và/hoặc [`flowise/vn-legal-agentflow.json`](./flowise/vn-legal-agentflow.json).
+
+---
+
 ## Quy tắc Bảo mật & Chống Bịa đặt
 
-- **Không bao giờ lưu khóa thật trong file workflow:** Luôn lưu `dos_sk_...` trong mục Credentials của n8n / cấu hình Auth của Dify Tool và lưu `DOS_WEBHOOK_SECRET` trong biến môi trường.
+- **Không bao giờ lưu khóa thật trong file workflow:** Luôn lưu `dos_sk_...` trong mục Credentials của n8n, biến Make, Flowise `$vars.DOS_API_KEY` / biến môi trường hoặc cấu hình Auth của Dify Tool và lưu `DOS_WEBHOOK_SECRET` trong biến bảo mật runtime.
 - **Cô lập tổ chức phía máy chủ:** `tenant_org_id` luôn được xác định phía server trên `api.dos.ai`, không bao giờ truyền trong nội dung JSON.
-- **Chống bịa đặt trích dẫn:** Cả quy trình n8n và Chatflow Dify đều kiểm tra `EvidencePack`, giữ nguyên `node_uri` + `version_id` + `official_url` và dừng an toàn khi `confidence === "insufficient_evidence"`.
+- **Chống bịa đặt trích dẫn:** Các mẫu n8n, Make.com, Flowise và Dify đều kiểm tra `EvidencePack`, giữ nguyên `node_uri` + `version_id` + `official_url` và dừng an toàn khi `confidence === "insufficient_evidence"`.

@@ -17,6 +17,8 @@ Connect **[Luat.app API & MCP](https://luat.app/api-mcp)** via the unified **`ap
 | **Claude.ai (Web / Mobile)** | Direct Remote MCP (`https://api.dos.ai/mcp/law`) — no GitHub code required | [`claude/README.md`](./claude/README.md) |
 | **Claude Desktop** | Local MCP JSON config | [`../mcp/configs/claude-desktop.json`](../mcp/configs/claude-desktop.json), [`claude/README.md`](./claude/README.md) |
 | **Claude Code** | `.mcp.json` or `claude mcp add --transport http` | [`../mcp/configs/claude-code.json`](../mcp/configs/claude-code.json), [`claude/README.md`](./claude/README.md) |
+| **Claude Code Plugin (`dos-law`)** | Self-contained plugin bundle (`.mcp.json` + `/dos-law:luat-search`, `/dos-law:luat-verify`, `/dos-law:luat-audit`) | [`claude-code-plugin/README.md`](./claude-code-plugin/README.md), [`claude-code-plugin/.claude-plugin/plugin.json`](./claude-code-plugin/.claude-plugin/plugin.json) |
+| **Cursor / Windsurf / Copilot / `CLAUDE.md` AI Rules** | Drop-in legal citation & `as_of_date` rule packs | [`ai-rules/README.md`](./ai-rules/README.md) |
 | **ChatGPT Connectors** | Direct Remote MCP (`https://api.dos.ai/mcp/law`) — no GitHub code required | [`chatgpt/README.md`](./chatgpt/README.md) |
 | **ChatGPT Custom GPT Actions** | Trimmed 10-operation read-only OpenAPI 3.1.0 JSON | [`chatgpt/openapi-custom-gpt.json`](./chatgpt/openapi-custom-gpt.json), [`chatgpt/README.md`](./chatgpt/README.md) |
 | **OpenAI Codex CLI** | `~/.codex/config.toml` (`bearer_token_env_var`) | [`../mcp/configs/codex-cli.toml`](../mcp/configs/codex-cli.toml) |

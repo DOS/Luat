@@ -93,7 +93,7 @@
       filterMethodAll: "Mọi Method",
       quickstartTitle: "4. Bắt đầu nhanh, SDK, CLI (dos-law-check) & Mã lỗi chuẩn",
       quickstartLead:
-        "Cả TypeScript SDK (@dos.ai/law), Python SDK (dos-law) và Go SDK (sdks/go) đều không có phụ thuộc runtime bên thứ ba, hỗ trợ REST v1, MCP 2025-03-26, retry 429/503 và xác thực webhook HMAC-SHA256.",
+        "Cả 5 SDK chính thức — TypeScript (@dos.ai/law), Python (dos-law), Go (sdks/go), PHP (sdks/php) và .NET (sdks/dotnet) — đều không có phụ thuộc runtime bên thứ ba, hỗ trợ REST v1, MCP 2025-03-26, retry 429/503 và xác thực webhook HMAC-SHA256.",
       errorsTitle: "13 mã lỗi chuẩn (LawErrorCode) & xử lý HTTP Gateway",
       errorsLead:
         "Khi gặp 402 Payment Required, 429 Too Many Requests hoặc 503 Service Unavailable, luôn kiểm tra header Retry-After và lưu lại X-Request-Id để đối chiếu.",
@@ -275,7 +275,7 @@
       colLayer: "Thành phần",
       colRepo: "Nơi lưu trữ / Vận hành",
       colLicense: "Giấy phép & Quyền truy cập",
-      rowSdkTitle: "SDK TypeScript (@dos.ai/law), Python (dos-law), Go (sdks/go) & CLI dos-law-check",
+      rowSdkTitle: "SDK TypeScript (@dos.ai/law), Python (dos-law), Go (sdks/go), PHP (sdks/php), .NET (sdks/dotnet) & CLI dos-law-check",
       rowSdkLicense: "Apache-2.0 · Công khai trên GitHub",
       rowMcpTitle: "Manifest MCP (server.json, 11 công cụ), 13 cấu hình CLI/IDE, Agent Skills & Workflows",
       rowMcpLicense: "Apache-2.0 · Công khai trên GitHub",
@@ -404,7 +404,7 @@
       filterMethodAll: "All Methods",
       quickstartTitle: "4. Quickstart, SDKs, CLI (dos-law-check) & Error Codes",
       quickstartLead:
-        "All three official SDKs — TypeScript (@dos.ai/law), Python (dos-law), and Go (sdks/go) — ship with zero runtime dependencies, automatic 429/503 retries, MCP 2025-03-26, and HMAC-SHA256 webhook verification.",
+        "All five official SDKs — TypeScript (@dos.ai/law), Python (dos-law), Go (sdks/go), PHP (sdks/php), and .NET (sdks/dotnet) — ship with zero runtime dependencies, automatic 429/503 retries, MCP 2025-03-26, and HMAC-SHA256 webhook verification.",
       errorsTitle: "13 Canonical LawErrorCode Values & Gateway Handling",
       errorsLead:
         "On 402 Payment Required, 429 Too Many Requests, or 503 Service Unavailable, inspect Retry-After and record X-Request-Id for support diagnostics.",
@@ -586,7 +586,7 @@
       colLayer: "Layer",
       colRepo: "Repository / Runtime",
       colLicense: "License & Access",
-      rowSdkTitle: "TypeScript (@dos.ai/law), Python (dos-law), Go (sdks/go) SDKs & dos-law-check CLI",
+      rowSdkTitle: "TypeScript (@dos.ai/law), Python (dos-law), Go (sdks/go), PHP (sdks/php), .NET (sdks/dotnet) SDKs & dos-law-check CLI",
       rowSdkLicense: "Apache-2.0 · Public on GitHub",
       rowMcpTitle: "MCP Registry (server.json, 11 Tools), 13 CLI/IDE Configs, Agent Skills & Workflows",
       rowMcpLicense: "Apache-2.0 · Public on GitHub",
@@ -2895,7 +2895,7 @@
       sampleArgs: {
         protocolVersion: DATA.meta?.mcpProtocolVersion || "2025-03-26",
         clientName: "luat-sandbox-explorer",
-        clientVersion: DATA.meta?.tsSdk?.version || "0.7.0",
+        clientVersion: DATA.meta?.tsSdk?.version || "0.8.0",
       },
       parameters: [
         {
@@ -2917,7 +2917,7 @@
           type: "string",
           required: false,
           description: "Client semantic version in initialize.clientInfo.version.",
-          defaultValue: DATA.meta?.tsSdk?.version || "0.7.0",
+          defaultValue: DATA.meta?.tsSdk?.version || "0.8.0",
         },
       ],
     };
@@ -3704,7 +3704,7 @@
         capabilities: {},
         clientInfo: {
           name: normalized.clientName || "luat-sandbox-explorer",
-          version: normalized.clientVersion || "0.7.0",
+          version: normalized.clientVersion || "0.8.0",
         },
       };
     }
@@ -4083,7 +4083,7 @@
         }
         if (payloadObj.clientInfo?.name || payloadObj.clientInfo?.version) {
           goMcpOpts.push(
-            `doslaw.WithMCPClientInfo(${JSON.stringify(payloadObj.clientInfo?.name || "dos-law-go")}, ${JSON.stringify(payloadObj.clientInfo?.version || "0.7.0")})`
+            `doslaw.WithMCPClientInfo(${JSON.stringify(payloadObj.clientInfo?.name || "dos-law-go")}, ${JSON.stringify(payloadObj.clientInfo?.version || "0.8.0")})`
           );
         }
       }
@@ -4824,7 +4824,7 @@
       const resultObj = {
         protocolVersion: payloadObj.protocolVersion || "2025-03-26",
         capabilities: { tools: { listChanged: false } },
-        serverInfo: { name: "dos-law-mcp", version: DATA.meta?.tsSdk?.version || "0.7.0" },
+        serverInfo: { name: "dos-law-mcp", version: DATA.meta?.tsSdk?.version || "0.8.0" },
       };
       responseBody = { jsonrpc: "2.0", id: 1, result: resultObj };
       structuredView = { kind: "mcp_init", data: resultObj };

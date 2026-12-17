@@ -1,8 +1,8 @@
-# No-Code Automation Templates (`n8n` & `Dify`)
+# No-Code Automation Templates (`n8n`, `Dify`, `Make.com` & `Flowise`)
 
 > **Language / Ngôn ngữ:** English | [Tiếng Việt](./README.vi.md)
 
-Ready-to-import **n8n** workflow JSON blueprints and **Dify** OpenAPI tool + Chatflow DSL templates connecting directly to the unified DOS Legal Core REST API at **[`https://api.dos.ai/v1/law`](https://luat.app/api-mcp)** using a single `dos_sk_...` API key from [`app.dos.ai`](https://app.dos.ai).
+Ready-to-import **n8n** workflow JSON blueprints, **Dify** OpenAPI tool + Chatflow DSL templates, **Make.com** scenario blueprints, and **Flowise** Agentflow V2 + Custom Tool bundles connecting directly to the unified DOS Legal Core REST API at **[`https://api.dos.ai/v1/law`](https://luat.app/api-mcp)** and Streamable HTTP MCP (`https://api.dos.ai/mcp/law`) using a single `dos_sk_...` API key from [`app.dos.ai`](https://app.dos.ai).
 
 ---
 
@@ -15,8 +15,12 @@ Ready-to-import **n8n** workflow JSON blueprints and **Dify** OpenAPI tool + Cha
 | **Dify** | [`dify/dos-law-openapi-tool.yaml`](./dify/dos-law-openapi-tool.yaml) | Trimmed **OpenAPI 3.0.3** specification (10 read-only core operations) built specifically for Dify Custom API Tool import. |
 | **Dify** | [`dify/vn-legal-assistant.dsl.yml`](./dify/vn-legal-assistant.dsl.yml) | Importable Dify Chatflow (`advanced-chat`) DSL for a citation-grounded Vietnamese legal research assistant with fail-safe refusal when evidence is insufficient. |
 | **Dify** | [`dify/README.md`](./dify/README.md) | Step-by-step Dify Custom Tool + DSL import and configuration guide. |
+| **Make.com** | [`make/law-search-and-verify.blueprint.json`](./make/law-search-and-verify.blueprint.json) | Importable Make.com scenario calling `POST /v1/law/search`, gating on `confidence != "insufficient_evidence"`, verifying the top citation via `POST /v1/law/citations/verify` (`supported` / `partially_supported`), and failing closed on missing queries or unverified citations. |
+| **Make.com** | [`make/legal-watch-webhook-alert.blueprint.json`](./make/legal-watch-webhook-alert.blueprint.json) | Make.com Legal Watch webhook scenario (`getHeaders` + `jsonPassThrough`) verifying `X-DOS-Legal-Timestamp` (±300s) and `X-DOS-Legal-Signature` HMAC-SHA256 before routing Vietnamese alerts to Telegram, Slack, or Email ([Guide](./make/README.md)). |
+| **Flowise** | [`flowise/vn-legal-agentflow.json`](./flowise/vn-legal-agentflow.json) | Importable **Flowise Agentflow V2** graph (`Start` → `/v1/law/search` precheck → binary `Condition` gate → `Agent` wired to Streamable HTTP MCP `https://api.dos.ai/mcp/law` or `DirectReply` fail-closed refusal). |
+| **Flowise** | [`flowise/dos-law-custom-tools.json`](./flowise/dos-law-custom-tools.json) | Importable Flowise Custom Tool bundle (`search_laws`, `verify_citation`, `check_effectiveness`, `get_law_as_of`) targeting `https://api.dos.ai/v1/law` via `DOS_API_KEY` ([Guide](./flowise/README.md)). |
 
-> **Looking for Spreadsheets?** See [`examples/google-sheets/`](../examples/google-sheets/README.md) for no-code Google Sheets custom formulas (`=LUAT_TRA_CUU`, `=LUAT_HIEU_LUC`, `=LUAT_XAC_MINH`).
+> **Looking for Spreadsheets?** See [`examples/google-sheets/`](../examples/google-sheets/README.md) for Google Sheets formulas (`=LUAT_TRA_CUU`, `=LUAT_HIEU_LUC`, `=LUAT_XAC_MINH`) and [`examples/excel-office-scripts/`](../examples/excel-office-scripts/README.md) for Microsoft Excel Office Scripts (`.osts`) + Power Automate workflows.
 
 ---
 
@@ -54,8 +58,20 @@ Follow the step-by-step instructions in [`dify/README.md`](./dify/README.md) to 
 
 ---
 
+## Quick Setup: Make.com
+
+Follow [`make/README.md`](./make/README.md) ([Tiếng Việt](./make/README.vi.md)) to import [`make/law-search-and-verify.blueprint.json`](./make/law-search-and-verify.blueprint.json) or [`make/legal-watch-webhook-alert.blueprint.json`](./make/legal-watch-webhook-alert.blueprint.json) via **Make.com → More (`...`) → Import Blueprint**, configure your `dos_sk_...` Bearer header / webhook secret, and verify fail-closed routing.
+
+---
+
+## Quick Setup: Flowise
+
+Follow [`flowise/README.md`](./flowise/README.md) ([Tiếng Việt](./flowise/README.vi.md)) to set `DOS_API_KEY` (and `$vars.DOS_API_KEY`) and import [`flowise/dos-law-custom-tools.json`](./flowise/dos-law-custom-tools.json) and/or [`flowise/vn-legal-agentflow.json`](./flowise/vn-legal-agentflow.json).
+
+---
+
 ## Security & Secret Hygiene
 
-- **Never commit real keys or webhook secrets:** Always store `dos_sk_...` in n8n Credentials / Dify Custom Tool Bearer Auth and store `DOS_WEBHOOK_SECRET` in environment variables.
+- **Never commit real keys or webhook secrets:** Always store `dos_sk_...` in n8n Credentials, Make variables, Flowise `$vars.DOS_API_KEY` / environment variables, or Dify Custom Tool Bearer Auth and store `DOS_WEBHOOK_SECRET` in runtime/team secrets.
 - **Server-bound tenant isolation:** `tenant_org_id` is always resolved server-side on `api.dos.ai` and is never exposed in workflow payloads.
-- **Anti-hallucination guardrails:** Both the n8n Search & Verify workflow and the Dify Chatflow enforce `EvidencePack` grounding and fail closed when `confidence === "insufficient_evidence"`.
+- **Anti-hallucination guardrails:** The n8n, Make.com, Flowise, and Dify templates enforce `EvidencePack` grounding and fail closed when `confidence === "insufficient_evidence"`.

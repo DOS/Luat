@@ -1,6 +1,6 @@
 # Runnable Examples (`DOS/Luat`)
 
-Self-contained TypeScript (`@dos.ai/law`), Python (`dos-law`), Go (`sdks/go`), Google Sheets Apps Script, and Telegram / Zalo OA / Slack & Lark / Discord / Microsoft Teams Bot examples targeting **[`https://api.dos.ai/v1/law`](https://luat.app/api-mcp)**. See the integration guides in [English](../docs/integrations/README.md) and [Tiếng Việt](../docs/vi/integrations.md), no-code templates in [`workflows/`](../workflows/README.md), and Agent Skills in [`skills/`](../skills/README.md).
+Self-contained TypeScript (`@dos.ai/law`), Python (`dos-law`), Go (`sdks/go`), PHP (`sdks/php`), C# / .NET (`sdks/dotnet`), Google Sheets Apps Script, Microsoft Excel Office Scripts (`.osts`), and Telegram / Zalo OA / Slack & Lark / Discord / Microsoft Teams Bot examples targeting **[`https://api.dos.ai/v1/law`](https://luat.app/api-mcp)**. See the integration guides in [English](../docs/integrations/README.md) and [Tiếng Việt](../docs/vi/integrations.md), no-code templates in [`workflows/`](../workflows/README.md), and 6 Agent Skills in [`skills/`](../skills/README.md).
 
 > **Security:** Never hardcode real `dos_sk_...` API keys or webhook secrets in source code. Always pass them through environment variables (`DOS_API_KEY`, `DOS_LEGAL_WEBHOOK_SECRET`).
 
@@ -44,26 +44,32 @@ Pass `--offline` (or `DOS_OFFLINE=1`) to `integration-vercel-ai.ts`, `integratio
 
 Optional environment overrides for all 6 agent-loop examples: `OPENAI_MODEL` (default `gpt-4.1`), `ANTHROPIC_MODEL` (default `claude-sonnet-5-5`), `GEMINI_MODEL` (default `gemini-2.5-flash`), `DOS_AGENT_PROMPT`, `DOS_MAX_ROUNDS` (default `6`), and `DOS_LAW_BASE_URL` / provider `*_BASE_URL`. Running without required API keys exits cleanly with setup instructions and makes zero network calls.
 
-## No-Code, Spreadsheets, Bot & Go Starters
+## No-Code, Spreadsheets, Bot & Native SDK Starters
 
 | Starter | Description | Quickstart |
 |---|---|---|
 | [`google-sheets/`](./google-sheets/README.md) ([Tiếng Việt](./google-sheets/README.vi.md)) | Zero-code Google Sheets Apps Script custom formulas (`=LUAT_TRA_CUU`, `=LUAT_HIEU_LUC`, `=LUAT_XAC_MINH`) in [`Code.gs`](./google-sheets/Code.gs) with 10-minute `CacheService` caching | Paste `Code.gs` into **Extensions → Apps Script** & set `DOS_API_KEY` in Script Properties |
+| [`excel-office-scripts/`](./excel-office-scripts/README.md) ([Tiếng Việt](./excel-office-scripts/README.vi.md)) | Microsoft Excel on the web / M365 Desktop TypeScript Office Script (`dos-law-excel.osts`) & Power Automate HTTP flow for batch effectiveness and citation audits | Paste `dos-law-excel.osts` in **Automate → New Script** & supply `apiKey` at runtime |
 | [`telegram-law-bot/`](./telegram-law-bot/README.md) ([Tiếng Việt](./telegram-law-bot/README.vi.md)) | Zero-dep Node 22+ Telegram Vietnamese Legal Assistant bot (`/tra`, `/hieuluc`, `/xacminh`) with Polling & constant-time HTTPS Webhook modes + offline unit tests | `node --experimental-strip-types --test examples/telegram-law-bot/test/*.test.ts` (or `npm install && npm test` standalone) |
 | [`zalo-oa-law-bot/`](./zalo-oa-law-bot/README.md) ([Tiếng Việt](./zalo-oa-law-bot/README.vi.md)) | Zero-dep Node 22+ Zalo OA Vietnamese Legal Assistant bot (`/tra`, `/hieuluc`, `/xacminh`, `X-ZEvent-Signature`) & HMAC-SHA256 Legal Watch fan-out alerts + offline unit tests | `npm --prefix examples/zalo-oa-law-bot test` |
 | [`slack-lark-law-bot/`](./slack-lark-law-bot/README.md) ([Tiếng Việt](./slack-lark-law-bot/README.vi.md)) | Zero-dep Node 22+ unified Slack (`/luat`) & Lark/Feishu Vietnamese Legal Bot + Slack Block Kit / Lark Interactive Card Legal Watch alerts + offline unit tests | `npm --prefix examples/slack-lark-law-bot test` |
 | [`discord-law-bot/`](./discord-law-bot/README.md) ([Tiếng Việt](./discord-law-bot/README.vi.md)) | Zero-dep Node 22+ Discord HTTP Interactions bot (`/luat tra\|hieuluc\|xacminh\|help`, Ed25519 `crypto.verify`) & HMAC-SHA256 Legal Watch Embed alerts + offline unit tests | `npm --prefix examples/discord-law-bot test` |
 | [`teams-law-bot/`](./teams-law-bot/README.md) ([Tiếng Việt](./teams-law-bot/README.vi.md)) | Zero-dep Node 22+ Microsoft Teams Outgoing Webhook bot (`/tra`, `/hieuluc`, `/xacminh`, `/help`, Adaptive Card v1.4) & HMAC-SHA256 Legal Watch alerts + offline unit tests | `npm --prefix examples/teams-law-bot test` |
-| [`workflows/`](../workflows/README.md) ([Tiếng Việt](../workflows/README.vi.md)) | Importable **n8n** workflow blueprints (`law-search-and-verify`, `legal-watch-webhook-alert`) and **Dify** OpenAPI + Chatflow DSL | Import JSON/YAML directly into n8n or Dify |
+| [`workflows/`](../workflows/README.md) ([Tiếng Việt](../workflows/README.vi.md)) | Importable **n8n** blueprints, **Dify** OpenAPI + Chatflow DSL, **Make.com** scenario blueprints (`workflows/make/`), and **Flowise** Agentflow V2 + Custom Tools (`workflows/flowise/`) | Import JSON/YAML blueprints directly into n8n, Dify, Make.com, or Flowise |
 | [`sdks/go/`](../sdks/go/README.md) | Zero-dependency Go 1.22+ REST v1, MCP `2025-03-26`, Canonical URI & HMAC-SHA256 SDK (`doslaw`) | `cd sdks/go && go test -race -v ./...` |
+| [`sdks/php/`](../sdks/php/README.md) ([Tiếng Việt](../sdks/php/README.vi.md)) | Zero-dependency PHP 8.2+ REST v1, MCP `2025-03-26`, Canonical URI & HMAC-SHA256 SDK (`dos-ai/law`) | `php sdks/php/tests/run.php` |
+| [`sdks/dotnet/`](../sdks/dotnet/README.md) ([Tiếng Việt](../sdks/dotnet/README.vi.md)) | Zero-dependency C# / .NET 8+ REST v1, MCP `2025-03-26`, Canonical URI & HMAC-SHA256 SDK (`Dos.Law`) | `dotnet run --project sdks/dotnet/tests/Dos.Law.Tests` |
 
 ## Offline Conformance & Contract Smoke Verification
 
-Run the 3-SDK (TypeScript + Python + Go) offline conformance suite and unit test suites (zero real network calls):
+Run the **5-SDK** (TypeScript + Python + Go + PHP + .NET) offline conformance suite and unit test suites (zero real network calls):
 
 ```bash
 node --experimental-strip-types scripts/run-conformance.mjs
-node --test tests/smoke-live-contract.test.mjs tests/site-explorer.test.mjs tests/audit-citations-action.test.mjs tests/mcp-registry.test.mjs tests/collections-scenarios.test.mjs tests/claude-agent-and-precommit.test.mjs
+node --test tests/*.test.mjs
 PYTHONPATH=sdks/python/src python3 -W error -m unittest discover -s tests -p "test_integrations_*.py" -v
+php sdks/php/tests/run.php
+dotnet build sdks/dotnet/Dos.Law.sln --warnaserror && dotnet run --project sdks/dotnet/tests/Dos.Law.Tests
+(cd sdks/go && go test -race -v ./...)
 npm --prefix examples/zalo-oa-law-bot test && npm --prefix examples/slack-lark-law-bot test && npm --prefix examples/discord-law-bot test && npm --prefix examples/teams-law-bot test
 ```

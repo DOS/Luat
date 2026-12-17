@@ -6,6 +6,22 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.8.0] - 2026-12-17
+
+### Added
+- **Zero-Dependency PHP 8.2+ SDK (`sdks/php/`, `dos-ai/law`):** Added pure-PHP SDK (`Dos\Law\DosLawClient`, `DosLawMcpClient`, `Uri`, `Webhooks`, `Constants`, `LawApiException`, standalone `Autoload.php`, `ext-curl` + PHP stream fallback) covering all 19 REST v1 routes, `MCP 2025-03-26` (JSON & SSE), Canonical URI parsing/builders, and constant-time HMAC-SHA256 webhook verification, plus `sdks/php/bin/conformance.php` and unit tests (`#146`, PR `#153`).
+- **Zero-Dependency C# / .NET 8+ SDK (`sdks/dotnet/`, `Dos.Law`):** Added 100% .NET BCL SDK (`DosLawClient`, `DosLawMcpClient`, `CanonicalUri`, `WebhookVerifier`, `LawConstants`, `DosLawApiException`) covering all 19 REST v1 routes, `MCP 2025-03-26` (JSON & SSE), Canonical URI parsing/builders, and constant-time HMAC-SHA256 webhook verification, plus `sdks/dotnet/tests/Dos.Law.Conformance` and unit tests (`#147`, PR `#151`).
+- **Microsoft Excel Office Scripts & 3 Enterprise Legal Agent Skills (`examples/excel-office-scripts/`, `skills/`):** Added Office Script TypeScript template (`dos-law-excel.osts` + Power Automate `write_pre_fetched` flow + zero-dep `dos-law-excel-core.mjs` mirror & tests) and 3 new Vietnamese legal Agent Skills (`vn-contract-review`, `vn-tax-deadline-check`, `vn-labor-hr-check` — expanding `skills/` to 6 total installable via `npx skills add DOS/Luat`) (`#145`, PR `#152`).
+- **Make.com & Flowise No-Code Automation Templates (`workflows/make/`, `workflows/flowise/`):** Added ready-to-import Make.com scenario blueprints (`law-search-and-verify.blueprint.json`, `legal-watch-webhook-alert.blueprint.json`) with IML escaping, fail-closed verdict gates, and HMAC-SHA256 verification, plus Flowise Agentflow V2 (`vn-legal-agentflow.json`) and 4-tool Custom Tool bundle (`dos-law-custom-tools.json`) with offline sandbox execution tests (`#148`, PR `#154`).
+- **Claude Code Plugin & AI Coding Rule Packs (`connectors/claude-code-plugin/`, `connectors/ai-rules/`):** Added self-contained Claude Code plugin bundle (`dos-law` with `.claude-plugin/plugin.json`, `.mcp.json`, `/dos-law:luat-search`, `/dos-law:luat-verify`, `/dos-law:luat-audit`) and drop-in rule packs for Cursor (`.mdc`), Windsurf, GitHub Copilot, and Claude Code / Codex CLI (`CLAUDE.md`) aligned with all 11 MCP tools and fail-closed citation guards (`#149`, PR `#150`).
+
+### Fixed
+- **Contract Smoke Scheduling & Optional Live Key Gate (`.github/workflows/contract-smoke.yml`):** Separated always-on offline smoke tests from scheduled live OpenAPI/MCP parity checks (gated behind `vars.ENABLE_LIVE_CONTRACT_SMOKE == 'true'`) and safely skipped live checks when `DOS_API_KEY` is absent on non-scheduled triggers unless explicitly required (`#143`, PR `#144`).
+
+### Changed
+- **5-SDK Conformance, CI Jobs & Release Verification (`scripts/run-conformance.mjs`, `.github/workflows/ci.yml`, `.github/workflows/release.yml`):** Integrated `sdks/php/bin/conformance.php` and pre-built `Dos.Law.Conformance` (with `<RollForward>Major</RollForward>`) into `scripts/run-conformance.mjs` for full **TypeScript + Python + Go + PHP + .NET** 5-SDK parity, added dedicated `php-sdk` and `dotnet-sdk` CI jobs plus Wave `v0.8.0` test suites (`excel-office-scripts-and-skills`, `workflows-make-flowise`, `ai-rules-and-claude-plugin`), updated `scripts/validate-specs.mjs` (scoping build/vendor exclusions to `sdks/dotnet/{bin,obj}` and `sdks/php/vendor` so `sdks/php/bin/` stays scanned, requiring all 6 skills, and validating Make/Flowise/Claude plugin manifests), and wired Go/PHP/.NET + `--require-mcp-name` into `.github/workflows/release.yml` (`#155`).
+- Bumped `@dos.ai/law` (`sdks/typescript`), `dos-law` (`sdks/python`), `doslaw` (`sdks/go`), `dos-ai/law` (`sdks/php`), `Dos.Law` (`sdks/dotnet`), `server.json` (adding all 6 skills), `connectors/claude-code-plugin/.claude-plugin/plugin.json`, `examples/{telegram,zalo-oa,slack-lark,discord,teams}-law-bot`, `scripts/precommit-audit-citations.mjs`, `skills/` references, `docs/{,vi/}{mcp-registry,pre-commit}.md`, `scripts/build-docs-site.mjs`, `site/`, and test assertions from `0.7.0` to `0.8.0`, synced bilingual READMEs/Roadmap, and regenerated `site/llms.txt` / `site/llms-full.txt` (`#155`).
+
 ## [0.7.0] - 2026-12-17
 
 ### Added
@@ -112,7 +128,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Thin zero-dependency `dos-law-check` developer CLI (`mcp-check`, `uri-check`, `webhook-sign`, `webhook-verify`, `webhook-send`) inside `@dos/law-sdk` (#15, #18).
 - CC-PO repository configuration (`docs/product-owner-config.md`) (#2).
 
-[Unreleased]: https://github.com/DOS/Luat/compare/v0.7.0...HEAD
+[Unreleased]: https://github.com/DOS/Luat/compare/v0.8.0...HEAD
+[0.8.0]: https://github.com/DOS/Luat/compare/v0.7.0...v0.8.0
 [0.7.0]: https://github.com/DOS/Luat/compare/v0.6.0...v0.7.0
 [0.6.0]: https://github.com/DOS/Luat/compare/v0.5.0...v0.6.0
 [0.5.0]: https://github.com/DOS/Luat/compare/v0.4.0...v0.5.0
