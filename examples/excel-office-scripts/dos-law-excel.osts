@@ -163,7 +163,9 @@ async function main(
   if (!String(inputText ?? "").trim()) {
     const sheet = activeCell.getWorksheet();
     const outCell = sheet.getCell(activeCell.getRowIndex(), activeCell.getColumnIndex() + 1);
-    outCell.setValue(escapeSpreadsheetFormula_(result.summary));
+    if (!String(outCell.getText() ?? "").trim()) {
+      outCell.setValue(escapeSpreadsheetFormula_(result.summary));
+    }
   }
 
   return {
@@ -660,7 +662,20 @@ function writePreFetchedTableResults(
 
     processedRows += 1;
     let formatted: LawRowResult;
-    if ("effectiveness_status" in item) {
+    if (item.error && typeof item.error === "object") {
+      const errObj = item.error as Record<string, unknown>;
+      const errCode = errObj.code ? String(errObj.code) : "";
+      const errMsg = sanitizeSecrets_(errObj.message ? String(errObj.message) : "");
+      formatted = {
+        ok: false,
+        canonicalUri: "",
+        statusVi: errCode ? `Lỗi API (${errCode})` : "Lỗi API",
+        validRangeText: "",
+        officialUrl: "",
+        notes: errMsg || "Lỗi phản hồi từ API DOS.",
+        summary: "",
+      };
+    } else if ("effectiveness_status" in item) {
       formatted = formatEffectivenessData_(
         item,
         "",
@@ -844,8 +859,6 @@ function resolveBatchColumns_(ctx: TableContext): BatchColumns {
     "official_url",
     "ghi chu / canh bao",
     "ghi chu / canh bao (ket qua)",
-    "ghi chu",
-    "canh bao",
   ];
 
   const isReservedOutputHeader = (headerText: string): boolean => {
@@ -907,7 +920,7 @@ function resolveBatchColumns_(ctx: TableContext): BatchColumns {
     {
       name: "Trạng thái hiệu lực",
       fallbackName: "Trạng thái hiệu lực (Kết quả)",
-      aliases: ["trang thai hieu luc (ket qua)", "trang thai hieu luc", "trang thai"],
+      aliases: ["trang thai hieu luc (ket qua)", "trang thai hieu luc"],
     },
     {
       name: "Khoảng hiệu lực (valid_range)",
@@ -922,7 +935,7 @@ function resolveBatchColumns_(ctx: TableContext): BatchColumns {
     {
       name: "Ghi chú / Cảnh báo",
       fallbackName: "Ghi chú / Cảnh báo (Kết quả)",
-      aliases: ["ghi chu / canh bao (ket qua)", "ghi chu / canh bao", "ghi chu", "canh bao"],
+      aliases: ["ghi chu / canh bao (ket qua)", "ghi chu / canh bao"],
     },
   ];
 

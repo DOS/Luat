@@ -1201,8 +1201,6 @@ export function resolveBatchColumns(initialHeaders) {
     "official_url",
     "ghi chu / canh bao",
     "ghi chu / canh bao (ket qua)",
-    "ghi chu",
-    "canh bao",
   ];
   const isReservedOutput = (h) => reservedOutputAliases.includes(normalizeHeader(h));
 
@@ -1259,7 +1257,7 @@ export function resolveBatchColumns(initialHeaders) {
     {
       name: "Trạng thái hiệu lực",
       fallbackName: "Trạng thái hiệu lực (Kết quả)",
-      aliases: ["trang thai hieu luc (ket qua)", "trang thai hieu luc", "trang thai"],
+      aliases: ["trang thai hieu luc (ket qua)", "trang thai hieu luc"],
     },
     {
       name: "Khoảng hiệu lực (valid_range)",
@@ -1274,7 +1272,7 @@ export function resolveBatchColumns(initialHeaders) {
     {
       name: "Ghi chú / Cảnh báo",
       fallbackName: "Ghi chú / Cảnh báo (Kết quả)",
-      aliases: ["ghi chu / canh bao (ket qua)", "ghi chu / canh bao", "ghi chu", "canh bao"],
+      aliases: ["ghi chu / canh bao (ket qua)", "ghi chu / canh bao"],
     },
   ];
 
@@ -1327,7 +1325,18 @@ export function formatPreFetchedBatchRows(preFetchedItems) {
       };
     }
     let formatted;
-    if ("effectiveness_status" in item) {
+    if (item.error && typeof item.error === "object") {
+      const errCode = item.error.code ? String(item.error.code) : "";
+      const errMsg = sanitizeSecrets(item.error.message ? String(item.error.message) : "");
+      formatted = {
+        ok: false,
+        canonicalUri: "",
+        statusVi: errCode ? `Lỗi API (${errCode})` : "Lỗi API",
+        validRangeText: "",
+        officialUrl: "",
+        notes: errMsg || "Lỗi phản hồi từ API DOS.",
+      };
+    } else if ("effectiveness_status" in item) {
       formatted = formatEffectivenessResponse(item, {
         docNumber: String(item.doc_number ?? ""),
         officialUrl: String(item.official_url ?? ""),

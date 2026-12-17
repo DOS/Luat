@@ -1,9 +1,11 @@
 import assert from "node:assert/strict";
 import { createServer } from "node:http";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
+import { stripTypeScriptTypes } from "node:module";
 import { join, resolve } from "node:path";
 import { describe, it } from "node:test";
 import { fileURLToPath } from "node:url";
+import vm from "node:vm";
 import {
   buildEffectivenessPayload,
   buildSearchPayload,
@@ -154,6 +156,234 @@ describe("Excel Office Scripts (.osts) structure, parity & security hygiene", ()
     assert.ok(osts.includes("429"));
     assert.ok(osts.includes("https://app.dos.ai/billing"));
   });
+
+  it("executes dos-law-excel.osts directly via stripTypeScriptTypes against a mock ExcelScript.Workbook", async () => {
+    const jsCode = stripTypeScriptTypes(osts, { mode: "strip" });
+    const fetchCalls = [];
+    const mockFetch = async (url, init) => {
+      fetchCalls.push({ url, method: init?.method || "GET", body: init?.body ? JSON.parse(init.body) : null });
+      if (url.endsWith("/effectiveness")) {
+        return {
+          status: 200,
+          headers: new Map(),
+          text: async () =>
+            JSON.stringify({
+              uri: "vn/nd/2020/123-nd-cp/art-10",
+              as_of_date: "2026-07-01",
+              effectiveness_status: "effective",
+              valid_range: ["2020-10-19", null],
+              modifying_edges: [],
+              warnings: [],
+            }),
+        };
+      }
+      if (url.includes("/article?")) {
+        return {
+          status: 200,
+          headers: new Map(),
+          text: async () =>
+            JSON.stringify({
+              breadcrumbs: [],
+              evidence_pack: {
+                evidence: [
+                  {
+                    doc_number: "123/2020/NĐ-CP",
+                    official_url: "https://vanban.chinhphu.vn/?pageid=27160&docid=201319",
+                  },
+                ],
+              },
+            }),
+        };
+      }
+      return {
+        status: 200,
+        headers: new Map(),
+        text: async () =>
+          JSON.stringify({
+            query_as_of_date: "2026-07-01",
+            answer_mode: "knowledge",
+            confidence: "high",
+            evidence: [
+              {
+                node_uri: "vn/nd/2020/123-nd-cp/art-10",
+                version_id: "01950000-0000-7000-8000-000000000001",
+                doc_number: "123/2020/NĐ-CP",
+                quality_tier: "gold",
+                effectiveness_at_date: "effective",
+                valid_range: ["2020-10-19", null],
+                excerpt: "Điều 10",
+                official_url: "https://vanban.chinhphu.vn/?pageid=27160&docid=201319",
+                related_modifications: [],
+              },
+            ],
+            wiki_context: [],
+            warnings: [],
+          }),
+      };
+    };
+
+    const sandbox = vm.createContext({
+      fetch: mockFetch,
+      URL,
+      Intl,
+      RegExp,
+      Set,
+      Map,
+      Array,
+      Object,
+      String,
+      Number,
+      Boolean,
+      Error,
+      JSON,
+      Promise,
+      Math,
+      Date,
+      encodeURIComponent,
+    });
+    vm.runInContext(jsCode, sandbox);
+
+    function makeMockWorkbook(headers, dataRows, activeCellRow = 1, activeCellCol = 0) {
+      const grid = [headers.slice(), ...dataRows.map((r) => r.slice())];
+      const ensureCell = (r, c) => {
+        while (grid.length <= r) grid.push([]);
+        while (grid[r].length <= c) grid[r].push("");
+      };
+      const makeRange = (r0, c0, rCount, cCount) => ({
+        getRowIndex: () => r0,
+        getColumnIndex: () => c0,
+        getRowCount: () => rCount,
+        getColumnCount: () => cCount,
+        getTexts: () => {
+          const out = [];
+          for (let r = 0; r < rCount; r += 1) {
+            const row = [];
+            for (let c = 0; c < cCount; c += 1) {
+              row.push(String(grid[r0 + r]?.[c0 + c] ?? ""));
+            }
+            out.push(row);
+          }
+          return out;
+        },
+        setValues: (vals2D) => {
+          for (let r = 0; r < vals2D.length; r += 1) {
+            for (let c = 0; c < vals2D[r].length; c += 1) {
+              ensureCell(r0 + r, c0 + c);
+              grid[r0 + r][c0 + c] = vals2D[r][c];
+            }
+          }
+        },
+        getFormat: () => ({ autofitColumns: () => {} }),
+      });
+
+      const table = {
+        getName: () => "Table1",
+        getRowCount: () => Math.max(grid.length - 1, 0),
+        getRange: () => makeRange(0, 0, grid.length, grid[0].length),
+        getHeaderRowRange: () => makeRange(0, 0, 1, grid[0].length),
+        getRangeBetweenHeaderAndTotal: () => makeRange(1, 0, Math.max(grid.length - 1, 0), grid[0].length),
+        addColumn: (idx, _vals, name) => {
+          grid[0].splice(idx, 0, name);
+          for (let r = 1; r < grid.length; r += 1) {
+            grid[r].splice(idx, 0, "");
+          }
+        },
+      };
+
+      const sheet = {
+        getName: () => "Sheet1",
+        getTables: () => [table],
+        getTable: (name) => (name === "Table1" ? table : undefined),
+        getRangeByIndexes: (r0, c0, rc, cc) => makeRange(r0, c0, rc, cc),
+        getCell: (r, c) => ({
+          getText: () => String(grid[r]?.[c] ?? ""),
+          setValue: (v) => {
+            ensureCell(r, c);
+            grid[r][c] = v;
+          },
+        }),
+      };
+
+      const workbook = {
+        getActiveWorksheet: () => sheet,
+        getWorksheet: (name) => (name === "Sheet1" ? sheet : undefined),
+        getTable: (name) => (name === "Table1" ? table : undefined),
+        getActiveCell: () => ({
+          getRowIndex: () => activeCellRow,
+          getColumnIndex: () => activeCellCol,
+          getText: () => String(grid[activeCellRow]?.[activeCellCol] ?? ""),
+          getWorksheet: () => sheet,
+        }),
+      };
+
+      return { workbook, grid };
+    }
+
+    // 1. write_pre_fetched preserves generic user columns ("Trạng thái", "Ghi chú", "Cảnh báo"),
+    // passes through official_url on /effectiveness items, and handles API error payloads safely.
+    const preMock = makeMockWorkbook(
+      ["Trích dẫn / URI", "Trạng thái", "Ghi chú", "Cảnh báo"],
+      [
+        ["vn/nd/2020/123-nd-cp/art-10", "Đang rà soát", "Hợp đồng A", "Cần duyệt"],
+        ["123/2020/NĐ-CP", "Chờ xử lý", "Hợp đồng B", "Thấp"],
+      ]
+    );
+    const preFetchedPayload = JSON.stringify([
+      {
+        uri: "vn/nd/2020/123-nd-cp/art-10",
+        as_of_date: "2026-07-01",
+        effectiveness_status: "effective",
+        valid_range: ["2020-10-19", null],
+        doc_number: "123/2020/NĐ-CP",
+        official_url: "https://vanban.chinhphu.vn/?pageid=27160&docid=201319",
+        modifying_edges: [],
+        warnings: [],
+      },
+      { error: { code: "RATE_LIMITED", message: "Too many requests" } },
+    ]);
+    const preRes = await sandbox.main(
+      preMock.workbook,
+      "",
+      "write_pre_fetched",
+      "",
+      "",
+      "",
+      3,
+      "",
+      "",
+      preFetchedPayload
+    );
+    assert.equal(preRes.ok, false);
+    assert.equal(preRes.processedRows, 2);
+    assert.equal(preRes.succeededRows, 1);
+    assert.equal(preRes.errorRows, 1);
+    assert.equal(preMock.grid[0].length, 9);
+    assert.equal(preMock.grid[1][1], "Đang rà soát");
+    assert.equal(preMock.grid[1][2], "Hợp đồng A");
+    assert.equal(preMock.grid[1][3], "Cần duyệt");
+    assert.equal(preMock.grid[1][4], "vn/nd/2020/123-nd-cp/art-10");
+    assert.equal(preMock.grid[1][5], "Còn hiệu lực");
+    assert.equal(preMock.grid[1][7], "https://vanban.chinhphu.vn/?pageid=27160&docid=201319");
+    assert.equal(preMock.grid[2][5], "Lỗi API (RATE_LIMITED)");
+    assert.equal(preMock.grid[2][8], "Too many requests");
+
+    // 2. Single-item active-cell run must NOT overwrite an already-populated neighbor cell.
+    const cellMock = makeMockWorkbook(["Query", "Existing"], [["hóa đơn điện tử", "Do not overwrite"]], 1, 0);
+    const singleRes = await sandbox.main(cellMock.workbook, "runtime-key-123", "tra_cuu");
+    assert.equal(singleRes.ok, true);
+    assert.equal(cellMock.grid[1][1], "Do not overwrite");
+    assert.ok(singleRes.message.includes("123/2020/NĐ-CP"));
+
+    // 3. batch_table executes fetch() end-to-end against mockFetch.
+    const batchMock = makeMockWorkbook(["Trích dẫn / URI"], [["vn/nd/2020/123-nd-cp/art-10"]]);
+    const batchRes = await sandbox.main(batchMock.workbook, "runtime-key-123", "batch_table", "", "2026-07-01");
+    assert.equal(batchRes.ok, true);
+    assert.equal(batchRes.processedRows, 1);
+    assert.equal(batchMock.grid[1][1], "vn/nd/2020/123-nd-cp/art-10");
+    assert.equal(batchMock.grid[1][2], "Còn hiệu lực");
+    assert.equal(batchMock.grid[1][4], "https://vanban.chinhphu.vn/?pageid=27160&docid=201319");
+    assert.ok(fetchCalls.some((c) => c.url.endsWith("/effectiveness")));
+  });
 });
 
 describe("dos-law-excel-core.mjs pure helpers & validators", () => {
@@ -282,23 +512,41 @@ describe("dos-law-excel-core.mjs pure helpers & validators", () => {
         warnings: [],
       },
       {
+        error: { code: "RATE_LIMITED", message: "Too many requests" },
+      },
+      {
         ok: false,
         canonicalUri: "",
         statusVi: "Lỗi",
         notes: "=CMD()",
       },
     ]);
-    assert.equal(preFetched.length, 3);
+    assert.equal(preFetched.length, 4);
     assert.equal(preFetched[0].canonicalUri, "vn/nd/2020/123-nd-cp/art-10");
     assert.equal(preFetched[0].statusVi, "Còn hiệu lực");
     assert.equal(preFetched[0].officialUrl, "");
     assert.ok(preFetched[0].notes.includes("Lưu ý: =HYPERLINK"));
     assert.equal(preFetched[1].officialUrl, "https://vanban.chinhphu.vn/?pageid=27160&docid=201319");
     assert.ok(preFetched[1].notes.includes("123/2020/NĐ-CP"));
-    assert.equal(preFetched[2].notes, "'=CMD()");
+    assert.equal(preFetched[2].ok, false);
+    assert.equal(preFetched[2].statusVi, "Lỗi API (RATE_LIMITED)");
+    assert.equal(preFetched[2].notes, "Too many requests");
+    assert.equal(preFetched[3].notes, "'=CMD()");
   });
 
-  it("preserves user note/status/warning columns like 'Ghi chú nội bộ' across batch runs", () => {
+  it("preserves user columns ('Trạng thái', 'Ghi chú', 'Cảnh báo', 'Ghi chú nội bộ') across batch runs", () => {
+    const genericHeadersRun = resolveBatchColumns([
+      "Trích dẫn / URI",
+      "Trạng thái",
+      "Ghi chú",
+      "Cảnh báo",
+    ]);
+    assert.equal(genericHeadersRun.effectiveInputCol, 0);
+    assert.deepEqual(genericHeadersRun.outputColIndices, [4, 5, 6, 7, 8]);
+    assert.equal(genericHeadersRun.headers[1], "Trạng thái");
+    assert.equal(genericHeadersRun.headers[2], "Ghi chú");
+    assert.equal(genericHeadersRun.headers[3], "Cảnh báo");
+
     const firstRun = resolveBatchColumns([
       "Trích dẫn / URI",
       "Ghi chú nội bộ",
