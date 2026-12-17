@@ -129,7 +129,7 @@ tools = mcp.list_tools()["tools"]
 Always separate Google ADK agents into `knowledge` vs `execution` policies:
 
 - **`knowledge` mode (Q&A, Legal Research):**
-  - Configure `build_google_adk_law_tools(client, include_paid=False, read_only_only=True)` (or `build_google_adk_law_toolset(...)`) so only the 9 Free read-only tools are exposed.
+  - Configure `build_google_adk_law_tools(client, include_paid=False, read_only_only=True)` (or `build_google_adk_law_toolset(...)` passed as `[toolset]` / `list(toolset)`) so only the 9 Free read-only tools are exposed.
   - Enforce the loop `search_laws` → `get_article` → `check_effectiveness` → `verify_citation`.
   - Include `doc_number`, `node_uri`, `version_id`, `effectiveness_status`, and `official_url` in every citation.
   - **Abstain immediately** whenever `confidence == "insufficient_evidence"` and **fail closed** unless `verify_citation` confirms `verdict == "supported"` (with `citation_exists is True` and `effective_on_date is not False`).

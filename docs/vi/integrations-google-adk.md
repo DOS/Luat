@@ -129,7 +129,7 @@ tools = mcp.list_tools()["tools"]
 Luôn cấu hình quyền công cụ và luồng Google ADK tách biệt rõ hai chế độ:
 
 - **Chế độ `knowledge` (Hỏi đáp, nghiên cứu pháp lý):**
-  - Truyền `include_paid=False, read_only_only=True` vào `build_google_adk_law_tools(...)` hoặc `build_google_adk_law_toolset(...)` để giới hạn đúng 9 công cụ miễn phí chỉ đọc.
+  - Truyền `include_paid=False, read_only_only=True` vào `build_google_adk_law_tools(...)` (hoặc `build_google_adk_law_toolset(...)` truyền dưới dạng `[toolset]` / `list(toolset)`) để giới hạn đúng 9 công cụ miễn phí chỉ đọc.
   - Bắt buộc đi qua chuỗi `search_laws` → `get_article` → `check_effectiveness` → `verify_citation`.
   - Mọi trích dẫn phải kèm `doc_number`, `node_uri`, `version_id`, `effectiveness_status` và `official_url`.
   - **Từ chối trả lời an toàn (abstain)** ngay khi `confidence == "insufficient_evidence"` và **fail-closed** trừ khi `verify_citation` xác nhận `verdict == "supported"` (`citation_exists is True`, `effective_on_date` khác `False`).

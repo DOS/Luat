@@ -69,6 +69,18 @@ _JSON_TYPE_MAP: dict[str, Any] = {
 }
 
 
+def _resolve_json_type(prop_spec: Mapping[str, Any]) -> Any:
+    raw_type = str(prop_spec.get("type", ""))
+    if raw_type == "array":
+        items_spec = prop_spec.get("items")
+        if isinstance(items_spec, Mapping):
+            item_py_type = _JSON_TYPE_MAP.get(str(items_spec.get("type", "")))
+            if item_py_type is not None:
+                return list[item_py_type]
+        return list[Any]
+    return _JSON_TYPE_MAP.get(raw_type, Any)
+
+
 def _module_available(module_name: str) -> bool:
     try:
         return importlib.util.find_spec(module_name) is not None
@@ -132,7 +144,7 @@ def _build_adk_signature_and_doc(
 
     for prop_name in ordered_names:
         prop_spec = props[prop_name]
-        py_type = _JSON_TYPE_MAP.get(str(prop_spec.get("type", "")), Any)
+        py_type = _resolve_json_type(prop_spec)
         prop_desc = str(prop_spec.get("description", "")).strip()
         if prop_name in required:
             params.append(
@@ -232,6 +244,13 @@ class GoogleAdkLawToolset:
         """Return ADK-compatible tools for `LlmAgent` toolset resolution."""
         del readonly_context
         return list(self.tools)
+
+    async def close(self) -> None:
+        """Close toolset resources (no-op for stateless REST clients)."""
+        return None
+
+    def __getitem__(self, index: int) -> Any:
+        return self.tools[index]
 
     def __iter__(self) -> Iterator[Any]:
         return iter(self.tools)
@@ -377,6 +396,60 @@ def build_google_adk_law_tools(
     return tools, backend
 
 
+def _try_upgrade_to_adk_toolset(
+    tools: tuple[Any, ...],
+    *,
+    backend: str,
+    include_paid: bool,
+    read_only_only: bool,
+) -> Any | None:
+    if not (_module_available("google.adk") or _module_available("google.adk.tools")):
+        return None
+    base_toolset_cls: Any = None
+    try:
+        from google.adk.tools.base_toolset import (  # type: ignore[import-not-found]
+            BaseToolset,
+        )
+
+        base_toolset_cls = BaseToolset
+    except ImportError:
+        try:
+            from google.adk.tools import BaseToolset  # type: ignore[import-not-found]
+
+            base_toolset_cls = BaseToolset
+        except ImportError:
+            return None
+
+    class _BoundAdkLawToolset(base_toolset_cls):  # type: ignore[misc,valid-type]
+        def __init__(self) -> None:
+            super().__init__()
+            self.tools = tools
+            self.backend = backend
+            self.include_paid = include_paid
+            self.read_only_only = read_only_only
+
+        def by_name(self) -> dict[str, Any]:
+            return {_tool_name(tool): tool for tool in self.tools}
+
+        async def get_tools(self, readonly_context: Any = None) -> list[Any]:
+            del readonly_context
+            return list(self.tools)
+
+        async def close(self) -> None:
+            return None
+
+        def __getitem__(self, index: int) -> Any:
+            return self.tools[index]
+
+        def __iter__(self) -> Iterator[Any]:
+            return iter(self.tools)
+
+        def __len__(self) -> int:
+            return len(self.tools)
+
+    return _BoundAdkLawToolset()
+
+
 def build_google_adk_law_toolset(
     client: DosLawClient,
     *,
@@ -384,8 +457,8 @@ def build_google_adk_law_toolset(
     read_only_only: bool = False,
     names: Sequence[LawToolName] | None = None,
     prefer_google_adk: bool = True,
-) -> GoogleAdkLawToolset:
-    """Build a Google ADK `GoogleAdkLawToolset` ready for `LlmAgent(tools=...)`."""
+) -> Any:
+    """Build a Google ADK `BaseToolset`-compatible toolset ready for `LlmAgent(tools=[toolset])`."""
     tools, backend = build_google_adk_law_tools(
         client,
         include_paid=include_paid,
@@ -393,8 +466,18 @@ def build_google_adk_law_toolset(
         names=names,
         prefer_google_adk=prefer_google_adk,
     )
+    tool_tuple = tuple(tools)
+    if prefer_google_adk:
+        upgraded = _try_upgrade_to_adk_toolset(
+            tool_tuple,
+            backend=backend,
+            include_paid=include_paid,
+            read_only_only=read_only_only,
+        )
+        if upgraded is not None:
+            return upgraded
     return GoogleAdkLawToolset(
-        tools=tuple(tools),
+        tools=tool_tuple,
         backend=backend,
         include_paid=include_paid,
         read_only_only=read_only_only,
@@ -408,6 +491,10 @@ def validate_citation_verdict(
     allow_partial: bool = False,
 ) -> dict[str, Any]:
     """Fail closed unless `verify_citation` confirms existence, validity, and support."""
+    if not isinstance(verify_pack, Mapping):
+        raise RuntimeError(
+            f"Citation verification failed closed: invalid payload doc={cited_doc_number}"
+        )
     verdict = verify_pack.get("verdict")
     allowed_verdicts = (
         ("supported", "partially_supported") if allow_partial else ("supported",)
@@ -485,6 +572,18 @@ def _run_knowledge_researcher_agent(
         }
 
     top = evidence[0]
+    if not isinstance(top, Mapping):
+        return {
+            "abstained": True,
+            "confidence": "insufficient_evidence",
+            "warnings": search_pack.get("warnings", []),
+            "node_uri": None,
+            "doc_number": None,
+            "version_id": None,
+            "official_url": None,
+            "claim_text": None,
+            "effectiveness_status": None,
+        }
     node_uri = top.get("node_uri")
     doc_number = top.get("doc_number")
     version_id = top.get("version_id")

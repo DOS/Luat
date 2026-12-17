@@ -55,6 +55,18 @@ _JSON_TYPE_MAP: dict[str, Any] = {
 }
 
 
+def _resolve_json_type(prop_spec: Mapping[str, Any]) -> Any:
+    raw_type = str(prop_spec.get("type", ""))
+    if raw_type == "array":
+        items_spec = prop_spec.get("items")
+        if isinstance(items_spec, Mapping):
+            item_py_type = _JSON_TYPE_MAP.get(str(items_spec.get("type", "")))
+            if item_py_type is not None:
+                return list[item_py_type]
+        return list[Any]
+    return _JSON_TYPE_MAP.get(raw_type, Any)
+
+
 def _module_available(module_name: str) -> bool:
     try:
         return importlib.util.find_spec(module_name) is not None
@@ -82,13 +94,17 @@ def _parse_tool_input(
     return parsed
 
 
-def _extract_cited_article(node_uri: str | None) -> str | None:
+def extract_cited_article(node_uri: str | None) -> str | None:
+    """Extract canonical Vietnamese article header (e.g. `Điều 11`) from an ELI URI."""
     if not node_uri:
         return None
     match = re.search(r"/art-(\d+[a-z]?)", node_uri)
     if not match:
         return None
     return f"Điều {match.group(1)}"
+
+
+_extract_cited_article = extract_cited_article
 
 
 @dataclass(frozen=True)
@@ -170,8 +186,12 @@ def assert_structured_answer_grounded(
     )
     for citation in result.citations:
         if (
-            not citation.doc_number
-            or not citation.node_uri
+            not isinstance(citation.doc_number, str)
+            or not citation.doc_number.strip()
+            or not isinstance(citation.node_uri, str)
+            or not citation.node_uri.strip()
+            or not isinstance(citation.excerpt, str)
+            or not citation.excerpt.strip()
             or citation.citation_verdict not in allowed_verdicts
         ):
             raise RuntimeError(
@@ -195,6 +215,8 @@ def _build_pydantic_ai_signature_and_doc(
     tool_name: str,
     description: str,
     input_schema: Mapping[str, Any],
+    *,
+    ctx_annotation: Any = PydanticAiRunContext,
 ) -> tuple[inspect.Signature, dict[str, Any], str]:
     props = input_schema.get("properties") or {}
     required = set(input_schema.get("required") or [])
@@ -206,18 +228,18 @@ def _build_pydantic_ai_signature_and_doc(
         inspect.Parameter(
             "ctx",
             inspect.Parameter.POSITIONAL_OR_KEYWORD,
-            annotation=PydanticAiRunContext,
+            annotation=ctx_annotation,
         )
     ]
     annotations: dict[str, Any] = {
-        "ctx": PydanticAiRunContext,
+        "ctx": ctx_annotation,
         "return": str,
     }
     arg_docs: list[str] = []
 
     for prop_name in ordered_names:
         prop_spec = props[prop_name]
-        py_type = _JSON_TYPE_MAP.get(str(prop_spec.get("type", "")), Any)
+        py_type = _resolve_json_type(prop_spec)
         prop_desc = str(prop_spec.get("description", "")).strip()
         if prop_name in required:
             params.append(
@@ -316,6 +338,9 @@ class PydanticAiLawToolset:
         """Return a mapping of tool name to tool object."""
         return {_tool_name(tool): tool for tool in self.tools}
 
+    def __getitem__(self, index: int) -> Any:
+        return self.tools[index]
+
     def __iter__(self) -> Iterator[Any]:
         return iter(self.tools)
 
@@ -328,12 +353,14 @@ def _make_pydantic_ai_callable(
     *,
     include_paid: bool,
     read_only_only: bool,
+    ctx_annotation: Any = PydanticAiRunContext,
 ) -> Callable[..., Awaitable[str]]:
     tool_name = str(defn["name"])
     sig, annotations, doc = _build_pydantic_ai_signature_and_doc(
         tool_name,
         str(defn["description"]),
         defn["input_schema"],
+        ctx_annotation=ctx_annotation,
     )
 
     async def _pydantic_tool_fn(ctx: Any, *args: Any, **kwargs: Any) -> str:
@@ -365,19 +392,63 @@ def _make_pydantic_ai_callable(
     return _pydantic_tool_fn
 
 
-def _try_upgrade_to_pydantic_ai_tool(wrapper: PydanticAiLawTool) -> Any | None:
+def _resolve_pydantic_ai_tool_and_ctx() -> tuple[Any, Any] | None:
     if not _module_available("pydantic_ai"):
         return None
+    tool_cls: Any = None
     try:
         from pydantic_ai import Tool  # type: ignore[import-not-found]
+
+        tool_cls = Tool
     except ImportError:
         try:
             from pydantic_ai.tools import Tool  # type: ignore[import-not-found]
+
+            tool_cls = Tool
         except ImportError:
             return None
 
-    return Tool(
-        wrapper.function,
+    run_context_cls: Any = None
+    try:
+        from pydantic_ai import RunContext  # type: ignore[import-not-found]
+
+        run_context_cls = RunContext
+    except ImportError:
+        try:
+            from pydantic_ai.tools import (  # type: ignore[import-not-found]
+                RunContext,
+            )
+
+            run_context_cls = RunContext
+        except ImportError:
+            run_context_cls = None
+
+    if run_context_cls is None:
+        ctx_annotation: Any = PydanticAiRunContext
+    else:
+        try:
+            ctx_annotation = run_context_cls[DosLawDeps]
+        except TypeError:
+            ctx_annotation = run_context_cls
+    return tool_cls, ctx_annotation
+
+
+def _try_upgrade_to_pydantic_ai_tool(
+    defn: Mapping[str, Any],
+    wrapper: PydanticAiLawTool,
+) -> Any | None:
+    resolved = _resolve_pydantic_ai_tool_and_ctx()
+    if resolved is None:
+        return None
+    tool_cls, ctx_annotation = resolved
+    upgraded_fn = _make_pydantic_ai_callable(
+        defn,
+        include_paid=wrapper._include_paid,
+        read_only_only=wrapper._read_only_only,
+        ctx_annotation=ctx_annotation,
+    )
+    return tool_cls(
+        upgraded_fn,
         takes_ctx=True,
         name=wrapper.name,
         description=wrapper.description,
@@ -400,7 +471,7 @@ async def _call_pydantic_tool(
     /,
     **kwargs: Any,
 ) -> dict[str, Any]:
-    if hasattr(tool, "run"):
+    if isinstance(tool, PydanticAiLawTool):
         raw = await tool.run(ctx, tool_input, **kwargs)
     else:
         parsed = _parse_tool_input(tool_input, kwargs)
@@ -449,7 +520,9 @@ def build_pydantic_ai_law_tools(
             _read_only_only=read_only_only,
         )
         upgraded = (
-            _try_upgrade_to_pydantic_ai_tool(wrapper) if prefer_pydantic_ai else None
+            _try_upgrade_to_pydantic_ai_tool(defn, wrapper)
+            if prefer_pydantic_ai
+            else None
         )
         if upgraded is not None:
             tools.append(upgraded)
@@ -494,6 +567,10 @@ def validate_citation_verdict(
     allow_partial: bool = False,
 ) -> dict[str, Any]:
     """Fail closed unless `verify_citation` confirms existence, validity, and support."""
+    if not isinstance(verify_pack, Mapping):
+        raise RuntimeError(
+            f"Citation verification failed closed: invalid payload doc={cited_doc_number}"
+        )
     verdict = verify_pack.get("verdict")
     allowed_verdicts = (
         ("supported", "partially_supported") if allow_partial else ("supported",)
@@ -610,6 +687,24 @@ async def run_pydantic_ai_workflow(
         )
 
     top = evidence[0]
+    if not isinstance(top, Mapping):
+        return assert_structured_answer_grounded(
+            StructuredLegalAnswer(
+                mode=mode,
+                backend=toolset.backend,
+                as_of_date=as_of_date,
+                abstained=True,
+                confidence="insufficient_evidence",
+                answer=(
+                    "Abstained (insufficient_evidence): retrieved item lacked canonical "
+                    f"node_uri or doc_number as of {as_of_date}."
+                ),
+                citations=(),
+                warnings=warnings,
+                paid_tool_blocked=paid_tool_blocked,
+                tool_names=tool_names,
+            )
+        )
     node_uri = top.get("node_uri")
     doc_number = top.get("doc_number")
     version_id = top.get("version_id")

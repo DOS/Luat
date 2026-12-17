@@ -25,13 +25,14 @@ Inject `AsyncDosLawClient` via `RunContext[DosLawDeps]`, enforce `output_type=St
 ```python
 import os
 from pydantic_ai import Agent, RunContext
-from dos_law import AsyncDosLawClient, async_execute_law_tool
+from dos_law import AsyncDosLawClient
 from examples.python.integration_pydantic_ai import (
     DosLawDeps,
     StructuredLegalAnswer,
     assert_structured_answer_grounded,
     async_verify_citations_guard,
     build_pydantic_ai_law_tools,
+    extract_cited_article,
 )
 
 law_tools, _ = build_pydantic_ai_law_tools(
@@ -67,7 +68,8 @@ async def verify_structured_citations(
             ctx,
             claim_text=citation.excerpt,
             cited_doc_number=citation.doc_number,
-            as_of_date=output.as_of_date,
+            cited_article=extract_cited_article(citation.node_uri),
+            as_of_date=output.as_of_date or ctx.deps.as_of_date,
         )
     return output
 

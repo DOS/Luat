@@ -15,7 +15,7 @@ import subprocess
 import sys
 import types
 import unittest
-from typing import Any, Iterator, Mapping
+from typing import Any, Iterator, Mapping, Optional, get_origin
 import urllib.parse
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
@@ -177,6 +177,7 @@ def _assert_validate_citation_verdict_contract(
     test_case.assertEqual(undated["verdict"], "supported")
 
     for bad_payload in (
+        "not-a-mapping",
         {"citation_exists": True, "effective_on_date": True},
         {"verdict": None, "citation_exists": True, "effective_on_date": True},
         {"verdict": "unknown_verdict", "citation_exists": True, "effective_on_date": True},
@@ -297,6 +298,14 @@ class GoogleAdkIntegrationTests(unittest.TestCase):
         sig = inspect.signature(subscribe.func)
         self.assertEqual(list(sig.parameters)[:2], ["domains", "webhook_url"])
         self.assertNotIn("tenant_org_id", sig.parameters)
+        self.assertEqual(sig.parameters["domains"].annotation, list[str])
+        self.assertEqual(sig.parameters["doc_uris"].annotation, Optional[list[str]])
+        with self.assertRaises(TypeError):
+            subscribe.func(
+                domains=["tax"],
+                webhook_url="https://example.com/hook",
+                tenant_org_id="must-not-be-accepted",
+            )
 
         subscribe.run(
             {
@@ -313,6 +322,12 @@ class GoogleAdkIntegrationTests(unittest.TestCase):
         google_mod = types.ModuleType("google")
         adk_mod = types.ModuleType("google.adk")
         adk_tools_mod = types.ModuleType("google.adk.tools")
+        adk_base_toolset_mod = types.ModuleType("google.adk.tools.base_toolset")
+        adk_function_tool_mod = types.ModuleType("google.adk.tools.function_tool")
+
+        class _FakeBaseToolset:
+            def __init__(self) -> None:
+                self._adk_initialized = True
 
         class _FakeAdkFunctionTool:
             def __init__(self, func: Any) -> None:
@@ -327,7 +342,11 @@ class GoogleAdkIntegrationTests(unittest.TestCase):
                 del tool_context
                 return self.func(**dict(args))
 
+        adk_base_toolset_mod.BaseToolset = _FakeBaseToolset  # type: ignore[attr-defined]
+        adk_function_tool_mod.FunctionTool = _FakeAdkFunctionTool  # type: ignore[attr-defined]
         adk_tools_mod.FunctionTool = _FakeAdkFunctionTool  # type: ignore[attr-defined]
+        adk_tools_mod.base_toolset = adk_base_toolset_mod  # type: ignore[attr-defined]
+        adk_tools_mod.function_tool = adk_function_tool_mod  # type: ignore[attr-defined]
         adk_mod.tools = adk_tools_mod  # type: ignore[attr-defined]
         google_mod.adk = adk_mod  # type: ignore[attr-defined]
 
@@ -345,6 +364,8 @@ class GoogleAdkIntegrationTests(unittest.TestCase):
                     "google": google_mod,
                     "google.adk": adk_mod,
                     "google.adk.tools": adk_tools_mod,
+                    "google.adk.tools.base_toolset": adk_base_toolset_mod,
+                    "google.adk.tools.function_tool": adk_function_tool_mod,
                 },
             ):
                 tools, backend = integration_google_adk.build_google_adk_law_tools(
@@ -354,6 +375,10 @@ class GoogleAdkIntegrationTests(unittest.TestCase):
                 self.assertTrue(all(isinstance(t, _FakeAdkFunctionTool) for t in tools))
                 search_tool = next(t for t in tools if t.name == "search_laws")
                 self.assertIn("query", search_tool.signature.parameters)
+                self.assertEqual(
+                    search_tool.signature.parameters["domains"].annotation,
+                    Optional[list[str]],
+                )
                 self.assertIn("Args:", search_tool.description)
 
                 direct_res = search_tool.func(query="hóa đơn điện tử")
@@ -363,6 +388,13 @@ class GoogleAdkIntegrationTests(unittest.TestCase):
                 self.assertEqual(direct_res["confidence"], "high")
                 self.assertEqual(async_res["confidence"], "high")
 
+                toolset = integration_google_adk.build_google_adk_law_toolset(
+                    client, include_paid=False, prefer_google_adk=True
+                )
+                self.assertIsInstance(toolset, _FakeBaseToolset)
+                self.assertEqual(len(asyncio.run(toolset.get_tools())), 9)
+                asyncio.run(toolset.close())
+
                 workflow_res = integration_google_adk.run_google_adk_workflow(
                     client, mode="offline", include_paid=True
                 )
@@ -370,9 +402,99 @@ class GoogleAdkIntegrationTests(unittest.TestCase):
                 self.assertEqual(len(workflow_res["tool_names"]), 11)
                 self.assertFalse(workflow_res["paid_tool_blocked"])
                 self.assertEqual(workflow_res["citation_verdict"], "supported")
+
+            # Verify fallback import path (`google.adk.tools.function_tool.FunctionTool`).
+            adk_tools_no_top = types.ModuleType("google.adk.tools")
+            adk_tools_no_top.function_tool = adk_function_tool_mod  # type: ignore[attr-defined]
+            with _fake_framework_modules(
+                package_names=("google.adk", "google.adk.tools"),
+                modules={
+                    "google": google_mod,
+                    "google.adk": adk_mod,
+                    "google.adk.tools": adk_tools_no_top,
+                    "google.adk.tools.function_tool": adk_function_tool_mod,
+                },
+            ):
+                tools_sub, backend_sub = integration_google_adk.build_google_adk_law_tools(
+                    client, include_paid=False, prefer_google_adk=True
+                )
+                self.assertEqual(backend_sub, "google.adk.tools.FunctionTool")
+                self.assertTrue(all(isinstance(t, _FakeAdkFunctionTool) for t in tools_sub))
+                toolset_fallback = integration_google_adk.build_google_adk_law_toolset(
+                    client, include_paid=False, prefer_google_adk=True
+                )
+                self.assertIsInstance(
+                    toolset_fallback, integration_google_adk.GoogleAdkLawToolset
+                )
+                asyncio.run(toolset_fallback.close())
+
+            # Verify graceful fallback when `google.adk` spec exists without importable tools.
+            with _fake_framework_modules(
+                package_names=("google.adk",),
+                modules={"google": google_mod, "google.adk": types.ModuleType("google.adk")},
+            ):
+                fallback_tools, fallback_backend = (
+                    integration_google_adk.build_google_adk_law_tools(
+                        client, include_paid=False, prefer_google_adk=True
+                    )
+                )
+                self.assertIn("GoogleAdkLawTool", fallback_backend)
+                self.assertTrue(
+                    all(
+                        isinstance(t, integration_google_adk.GoogleAdkLawTool)
+                        for t in fallback_tools
+                    )
+                )
         finally:
             server.shutdown()
             server.server_close()
+
+    def test_google_adk_callable_preserves_falsy_args_and_handles_malformed_evidence(self) -> None:
+        captured_bodies: list[dict[str, Any]] = []
+
+        def transport(
+            method: str,
+            url: str,
+            headers: Mapping[str, str],
+            body: bytes | None,
+            timeout: float,
+        ) -> HttpResponse:
+            del method, headers, timeout
+            if body:
+                captured_bodies.append(json.loads(body.decode("utf-8")))
+            path = urllib.parse.urlparse(url).path
+            if path.endswith("/search"):
+                payload: Any = {
+                    "query_as_of_date": "2025-12-31",
+                    "answer_mode": "knowledge",
+                    "confidence": "high",
+                    "evidence": [{"doc_number": "123/2020/NĐ-CP"}],  # missing node_uri
+                    "wiki_context": [],
+                    "warnings": [],
+                }
+            else:
+                payload = {"topic": "e-invoice", "include_stale": False}
+            return HttpResponse(
+                status=200,
+                headers={"content-type": "application/json"},
+                body=json.dumps(payload).encode("utf-8"),
+            )
+
+        client = DosLawClient("dos_sk_adk_test", transport=transport)
+        tools, _ = integration_google_adk.build_google_adk_law_tools(
+            client, include_paid=False, prefer_google_adk=False
+        )
+        wiki_tool = next(t for t in tools if t.name == "get_wiki_topic")
+        wiki_res = wiki_tool.func(slug_or_query="e-invoice", include_stale=False)
+        self.assertFalse(wiki_res["include_stale"])
+        self.assertIn("include_stale", captured_bodies[-1])
+        self.assertIs(captured_bodies[-1]["include_stale"], False)
+
+        abstained = integration_google_adk.run_google_adk_workflow(
+            client, mode="offline", include_paid=False
+        )
+        self.assertTrue(abstained["abstained"])
+        self.assertEqual(abstained["confidence"], "insufficient_evidence")
 
     def test_google_adk_reads_canonical_get_article_evidence_pack(self) -> None:
         distinct_excerpt = (
@@ -485,6 +607,9 @@ class GoogleAdkIntegrationTests(unittest.TestCase):
             self.assertTrue(tool_payload["abstain"])
             self.assertEqual(tool_payload["reason"], "insufficient_evidence")
             self.assertEqual(tool_payload["confidence"], "insufficient_evidence")
+            fn_payload = search_tool.func(query="quy định không tồn tại")
+            self.assertTrue(fn_payload["abstain"])
+            self.assertEqual(fn_payload["reason"], "insufficient_evidence")
 
             workflow_result = integration_google_adk.run_google_adk_workflow(
                 client, mode="offline", include_paid=False
@@ -534,6 +659,32 @@ class GoogleAdkIntegrationTests(unittest.TestCase):
         _assert_validate_citation_verdict_contract(
             self, integration_google_adk.validate_citation_verdict
         )
+
+        partial_server = integration_google_adk._start_offline_mock_server(
+            verdict="partially_supported"
+        )
+        try:
+            port = partial_server.server_address[1]
+            client = DosLawClient(
+                api_key=integration_google_adk.OFFLINE_DEMO_API_KEY,
+                base_url=f"http://127.0.0.1:{port}",
+                max_retries=0,
+            )
+            tools, _ = integration_google_adk.build_google_adk_law_tools(
+                client, include_paid=False, prefer_google_adk=False
+            )
+            by_name = {t.name: t for t in tools}
+            allowed_partial = integration_google_adk.verify_citations_guard(
+                by_name,
+                claim_text="Test claim",
+                cited_doc_number="123/2020/NĐ-CP",
+                as_of_date="2025-12-31",
+                allow_partial=True,
+            )
+            self.assertEqual(allowed_partial["verdict"], "partially_supported")
+        finally:
+            partial_server.shutdown()
+            partial_server.server_close()
 
     def test_google_adk_cli_offline_env_flags_and_missing_key_clean_exit(self) -> None:
         _assert_cli_offline_env_and_missing_key(
@@ -593,6 +744,15 @@ class PydanticAiIntegrationTests(unittest.IsolatedAsyncioTestCase):
         sig = inspect.signature(subscribe.function)
         self.assertEqual(list(sig.parameters)[:3], ["ctx", "domains", "webhook_url"])
         self.assertNotIn("tenant_org_id", sig.parameters)
+        self.assertEqual(sig.parameters["domains"].annotation, list[str])
+        self.assertEqual(sig.parameters["doc_uris"].annotation, Optional[list[str]])
+        with self.assertRaises(TypeError):
+            await subscribe.function(
+                object(),
+                domains=["tax"],
+                webhook_url="https://example.com/hook",
+                tenant_org_id="must-not-be-accepted",
+            )
 
         async with AsyncDosLawClient("dos_sk_pydantic_test", transport=transport) as client:
             ctx = integration_pydantic_ai.PydanticAiRunContext(
@@ -612,6 +772,11 @@ class PydanticAiIntegrationTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_upgrades_to_pydantic_ai_tool_and_runs_workflow(self) -> None:
         pydantic_ai_mod = types.ModuleType("pydantic_ai")
+        pydantic_ai_tools_mod = types.ModuleType("pydantic_ai.tools")
+
+        class _FakeRunContext:
+            def __class_getitem__(cls, item: Any) -> Any:
+                return types.GenericAlias(cls, (item,))
 
         class _FakePydanticTool:
             def __init__(
@@ -627,8 +792,29 @@ class PydanticAiIntegrationTests(unittest.IsolatedAsyncioTestCase):
                 self.name = name or function.__name__
                 self.description = description or (function.__doc__ or "")
                 self.signature = inspect.signature(function)
+                if takes_ctx:
+                    params = list(self.signature.parameters.values())
+                    first_ann = params[0].annotation if params else None
+                    if not (
+                        first_ann is _FakeRunContext
+                        or get_origin(first_ann) is _FakeRunContext
+                    ):
+                        raise RuntimeError(
+                            "First parameter of tools that take context must be annotated with RunContext[...]"
+                        )
 
+            async def run(
+                self, message: Any, run_context: Any, extra: Any
+            ) -> Any:
+                raise AssertionError(
+                    "Real pydantic_ai.Tool.run has an incompatible signature and must not be called"
+                )
+
+        pydantic_ai_mod.RunContext = _FakeRunContext  # type: ignore[attr-defined]
         pydantic_ai_mod.Tool = _FakePydanticTool  # type: ignore[attr-defined]
+        pydantic_ai_tools_mod.RunContext = _FakeRunContext  # type: ignore[attr-defined]
+        pydantic_ai_tools_mod.Tool = _FakePydanticTool  # type: ignore[attr-defined]
+        pydantic_ai_mod.tools = pydantic_ai_tools_mod  # type: ignore[attr-defined]
 
         server = integration_pydantic_ai._start_offline_mock_server()
         try:
@@ -640,7 +826,10 @@ class PydanticAiIntegrationTests(unittest.IsolatedAsyncioTestCase):
             ) as client:
                 with _fake_framework_modules(
                     package_names=("pydantic_ai",),
-                    modules={"pydantic_ai": pydantic_ai_mod},
+                    modules={
+                        "pydantic_ai": pydantic_ai_mod,
+                        "pydantic_ai.tools": pydantic_ai_tools_mod,
+                    },
                 ):
                     tools, backend = integration_pydantic_ai.build_pydantic_ai_law_tools(
                         include_paid=False, prefer_pydantic_ai=True
@@ -651,6 +840,14 @@ class PydanticAiIntegrationTests(unittest.IsolatedAsyncioTestCase):
                     self.assertTrue(search_tool.takes_ctx)
                     self.assertEqual(
                         list(search_tool.signature.parameters)[:2], ["ctx", "query"]
+                    )
+                    self.assertEqual(
+                        get_origin(search_tool.signature.parameters["ctx"].annotation),
+                        _FakeRunContext,
+                    )
+                    self.assertEqual(
+                        search_tool.signature.parameters["domains"].annotation,
+                        Optional[list[str]],
                     )
 
                     ctx = integration_pydantic_ai.PydanticAiRunContext(
@@ -669,9 +866,98 @@ class PydanticAiIntegrationTests(unittest.IsolatedAsyncioTestCase):
                     self.assertEqual(len(workflow_res.tool_names), 11)
                     self.assertFalse(workflow_res.paid_tool_blocked)
                     self.assertEqual(workflow_res.citations[0].citation_verdict, "supported")
+
+                # Verify fallback import path (`pydantic_ai.tools.Tool` & `pydantic_ai.tools.RunContext`).
+                pydantic_ai_sub_only = types.ModuleType("pydantic_ai")
+                pydantic_ai_sub_only.tools = pydantic_ai_tools_mod  # type: ignore[attr-defined]
+                with _fake_framework_modules(
+                    package_names=("pydantic_ai",),
+                    modules={
+                        "pydantic_ai": pydantic_ai_sub_only,
+                        "pydantic_ai.tools": pydantic_ai_tools_mod,
+                    },
+                ):
+                    sub_tools, sub_backend = (
+                        integration_pydantic_ai.build_pydantic_ai_law_tools(
+                            include_paid=False, prefer_pydantic_ai=True
+                        )
+                    )
+                    self.assertEqual(sub_backend, "pydantic_ai.Tool")
+                    self.assertTrue(all(isinstance(t, _FakePydanticTool) for t in sub_tools))
+
+                # Verify graceful fallback when `pydantic_ai` spec exists without importable Tool.
+                with _fake_framework_modules(
+                    package_names=("pydantic_ai",),
+                    modules={"pydantic_ai": types.ModuleType("pydantic_ai")},
+                ):
+                    fb_tools, fb_backend = (
+                        integration_pydantic_ai.build_pydantic_ai_law_tools(
+                            include_paid=False, prefer_pydantic_ai=True
+                        )
+                    )
+                    self.assertIn("PydanticAiLawTool", fb_backend)
+                    self.assertTrue(
+                        all(
+                            isinstance(t, integration_pydantic_ai.PydanticAiLawTool)
+                            for t in fb_tools
+                        )
+                    )
         finally:
             server.shutdown()
             server.server_close()
+
+    async def test_pydantic_ai_callable_preserves_falsy_args_and_handles_malformed_evidence(self) -> None:
+        captured_bodies: list[dict[str, Any]] = []
+
+        async def transport(
+            method: str,
+            url: str,
+            headers: Mapping[str, str],
+            body: bytes | None,
+            timeout: float,
+        ) -> HttpResponse:
+            del method, headers, timeout
+            if body:
+                captured_bodies.append(json.loads(body.decode("utf-8")))
+            path = urllib.parse.urlparse(url).path
+            if path.endswith("/search"):
+                payload: Any = {
+                    "query_as_of_date": "2025-12-31",
+                    "answer_mode": "knowledge",
+                    "confidence": "high",
+                    "evidence": ["not-a-mapping"],
+                    "wiki_context": [],
+                    "warnings": [],
+                }
+            else:
+                payload = {"topic": "e-invoice", "include_stale": False}
+            return HttpResponse(
+                status=200,
+                headers={"content-type": "application/json"},
+                body=json.dumps(payload).encode("utf-8"),
+            )
+
+        async with AsyncDosLawClient("dos_sk_pydantic_test", transport=transport) as client:
+            tools, _ = integration_pydantic_ai.build_pydantic_ai_law_tools(
+                include_paid=False, prefer_pydantic_ai=False
+            )
+            wiki_tool = next(t for t in tools if t.name == "get_wiki_topic")
+            ctx = integration_pydantic_ai.PydanticAiRunContext(
+                deps=integration_pydantic_ai.DosLawDeps(client=client)
+            )
+            wiki_res = json.loads(
+                await wiki_tool.function(ctx, slug_or_query="e-invoice", include_stale=False)
+            )
+            self.assertFalse(wiki_res["include_stale"])
+            self.assertIn("include_stale", captured_bodies[-1])
+            self.assertIs(captured_bodies[-1]["include_stale"], False)
+
+            abstained = await integration_pydantic_ai.run_pydantic_ai_workflow(
+                client, mode="offline", include_paid=False
+            )
+            self.assertTrue(abstained.abstained)
+            self.assertEqual(abstained.confidence, "insufficient_evidence")
+            self.assertEqual(abstained.citations, ())
 
     async def test_pydantic_ai_reads_canonical_get_article_evidence_pack(self) -> None:
         distinct_excerpt = (
@@ -806,6 +1092,11 @@ class PydanticAiIntegrationTests(unittest.IsolatedAsyncioTestCase):
                 self.assertTrue(tool_payload["abstain"])
                 self.assertEqual(tool_payload["reason"], "insufficient_evidence")
                 self.assertEqual(tool_payload["confidence"], "insufficient_evidence")
+                fn_payload = json.loads(
+                    await search_tool.function(ctx, query="quy định không tồn tại")
+                )
+                self.assertTrue(fn_payload["abstain"])
+                self.assertEqual(fn_payload["reason"], "insufficient_evidence")
 
                 workflow_result = await integration_pydantic_ai.run_pydantic_ai_workflow(
                     client, mode="offline", include_paid=False
@@ -858,13 +1149,106 @@ class PydanticAiIntegrationTests(unittest.IsolatedAsyncioTestCase):
             self, integration_pydantic_ai.validate_citation_verdict
         )
 
-        # Structured output guard also fails closed on missing or unverified citations.
+        partial_server = integration_pydantic_ai._start_offline_mock_server(
+            verdict="partially_supported"
+        )
+        try:
+            port = partial_server.server_address[1]
+            async with AsyncDosLawClient(
+                api_key=integration_pydantic_ai.OFFLINE_DEMO_API_KEY,
+                base_url=f"http://127.0.0.1:{port}",
+                max_retries=0,
+            ) as client:
+                tools, _ = integration_pydantic_ai.build_pydantic_ai_law_tools(
+                    include_paid=False, prefer_pydantic_ai=False
+                )
+                by_name = {t.name: t for t in tools}
+                ctx = integration_pydantic_ai.PydanticAiRunContext(
+                    deps=integration_pydantic_ai.DosLawDeps(client=client)
+                )
+                allowed_partial = await integration_pydantic_ai.async_verify_citations_guard(
+                    by_name,
+                    ctx,
+                    claim_text="Test claim",
+                    cited_doc_number="123/2020/NĐ-CP",
+                    as_of_date="2025-12-31",
+                    allow_partial=True,
+                )
+                self.assertEqual(allowed_partial["verdict"], "partially_supported")
+        finally:
+            partial_server.shutdown()
+            partial_server.server_close()
+
+        # Structured output guard allows clean abstention and optional allow_partial=True,
+        # while failing closed on missing, blank, or unverified citations.
+        clean_abstention = integration_pydantic_ai.StructuredLegalAnswer(
+            mode="offline",
+            backend="test",
+            as_of_date="2025-12-31",
+            abstained=True,
+            confidence="insufficient_evidence",
+            answer="Abstained",
+            citations=(),
+            warnings=(),
+            paid_tool_blocked=True,
+            tool_names=(),
+        )
+        self.assertTrue(
+            integration_pydantic_ai.assert_structured_answer_grounded(clean_abstention).abstained
+        )
+        partial_citation = integration_pydantic_ai.VerifiedLegalCitation(
+            doc_number="123/2020/NĐ-CP",
+            node_uri="vn/nd/2020/123-nd-cp/art-11",
+            version_id="v1",
+            effectiveness_status="effective",
+            citation_verdict="partially_supported",
+            official_url="https://vbpl.vn/TW/Pages/vbpq-toanvan.aspx?ItemID=144510",
+            excerpt="Excerpt",
+        )
+        partial_output = integration_pydantic_ai.StructuredLegalAnswer(
+            mode="offline",
+            backend="test",
+            as_of_date="2025-12-31",
+            abstained=False,
+            confidence="medium",
+            answer="Partially supported",
+            citations=(partial_citation,),
+            warnings=(),
+            paid_tool_blocked=True,
+            tool_names=(),
+        )
+        with self.assertRaises(RuntimeError):
+            integration_pydantic_ai.assert_structured_answer_grounded(partial_output)
+        self.assertFalse(
+            integration_pydantic_ai.assert_structured_answer_grounded(
+                partial_output, allow_partial=True
+            ).abstained
+        )
+
         unverified_citation = integration_pydantic_ai.VerifiedLegalCitation(
             doc_number="123/2020/NĐ-CP",
             node_uri="vn/nd/2020/123-nd-cp/art-11",
             version_id="v1",
             effectiveness_status="effective",
             citation_verdict="contradicted",
+            official_url="https://vbpl.vn/TW/Pages/vbpq-toanvan.aspx?ItemID=144510",
+            excerpt="Excerpt",
+        )
+        blank_excerpt_citation = integration_pydantic_ai.VerifiedLegalCitation(
+            doc_number="123/2020/NĐ-CP",
+            node_uri="vn/nd/2020/123-nd-cp/art-11",
+            version_id="v1",
+            effectiveness_status="effective",
+            citation_verdict="supported",
+            official_url="https://vbpl.vn/TW/Pages/vbpq-toanvan.aspx?ItemID=144510",
+            excerpt="   ",
+        )
+        blank_doc_citation = integration_pydantic_ai.VerifiedLegalCitation(
+            doc_number="  ",
+            node_uri="vn/nd/2020/123-nd-cp/art-11",
+            version_id="v1",
+            effectiveness_status="effective",
+            citation_verdict="supported",
             official_url="https://vbpl.vn/TW/Pages/vbpq-toanvan.aspx?ItemID=144510",
             excerpt="Excerpt",
         )
@@ -886,9 +1270,45 @@ class PydanticAiIntegrationTests(unittest.IsolatedAsyncioTestCase):
                 backend="test",
                 as_of_date="2025-12-31",
                 abstained=False,
+                confidence="insufficient_evidence",
+                answer="Insufficient evidence cannot be non-abstained",
+                citations=(partial_citation,),
+                warnings=(),
+                paid_tool_blocked=True,
+                tool_names=(),
+            ),
+            integration_pydantic_ai.StructuredLegalAnswer(
+                mode="offline",
+                backend="test",
+                as_of_date="2025-12-31",
+                abstained=False,
                 confidence="high",
                 answer="Unverified citation",
                 citations=(unverified_citation,),
+                warnings=(),
+                paid_tool_blocked=True,
+                tool_names=(),
+            ),
+            integration_pydantic_ai.StructuredLegalAnswer(
+                mode="offline",
+                backend="test",
+                as_of_date="2025-12-31",
+                abstained=False,
+                confidence="high",
+                answer="Blank excerpt",
+                citations=(blank_excerpt_citation,),
+                warnings=(),
+                paid_tool_blocked=True,
+                tool_names=(),
+            ),
+            integration_pydantic_ai.StructuredLegalAnswer(
+                mode="offline",
+                backend="test",
+                as_of_date="2025-12-31",
+                abstained=False,
+                confidence="high",
+                answer="Blank doc_number",
+                citations=(blank_doc_citation,),
                 warnings=(),
                 paid_tool_blocked=True,
                 tool_names=(),
