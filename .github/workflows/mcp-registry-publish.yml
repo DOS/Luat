@@ -1,0 +1,199 @@
+name: Publish to Official MCP Registry
+
+on:
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: "Validate server.json only without publishing to registry.modelcontextprotocol.io"
+        required: false
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: mcp-registry-publish-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  MCP_PUBLISHER_VERSION: v1.8.34
+  MCP_PUBLISHER_SHA256_LINUX_AMD64: 30151c42b54148b753b35822aad96b3c408455adbd253a88a41acf94b00a8692
+  MCP_PUBLISHER_SHA256_LINUX_ARM64: 507da843cfb64af8176173867cca13429d2c0917b675b04e2bbf68bbbb945435
+
+jobs:
+  validate:
+    name: Validate server.json & Registry Contract
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 22
+      - name: Validate server.json against Official MCP Registry 2025-12-11 contract
+        run: node scripts/validate-mcp-registry.mjs --allow-github-namespace
+      - name: Run offline MCP Registry unit tests
+        run: node --test tests/mcp-registry.test.mjs
+      - name: Write workflow status summary
+        env:
+          DRY_RUN: ${{ inputs.dry_run }}
+          PUBLISH_ENABLED: ${{ vars.ENABLE_MCP_REGISTRY_PUBLISH }}
+          TARGET_REF: ${{ github.ref }}
+        run: |
+          {
+            echo "### Official MCP Registry Workflow"
+            echo ""
+            echo "- **ref:** \`${TARGET_REF}\`"
+            echo "- **dry_run:** \`${DRY_RUN}\`"
+            echo "- **ENABLE_MCP_REGISTRY_PUBLISH:** \`${PUBLISH_ENABLED:-unset}\`"
+            if [ "${DRY_RUN}" != "false" ] || [ "${PUBLISH_ENABLED:-}" != "true" ] || [ "${TARGET_REF}" != "refs/heads/main" ]; then
+              echo "- **Live publish:** Skipped (requires \`dry_run=false\`, repository variable \`ENABLE_MCP_REGISTRY_PUBLISH=true\`, and \`refs/heads/main\`)."
+            else
+              echo "- **Live publish:** Armed for the \`publish\` job on \`mcp-registry-publish\` environment."
+            fi
+          } >> "${GITHUB_STEP_SUMMARY}"
+
+  publish:
+    name: Publish to Official MCP Registry (Opt-In)
+    needs: validate
+    if: inputs.dry_run == false && vars.ENABLE_MCP_REGISTRY_PUBLISH == 'true' && github.ref == 'refs/heads/main'
+    environment: mcp-registry-publish
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      id-token: write
+      contents: read
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 22
+
+      - name: Re-verify server.json offline contract & mcpName before publish
+        run: node scripts/validate-mcp-registry.mjs --allow-github-namespace --require-mcp-name
+
+      - name: Verify published npm package & mcpName ownership metadata
+        run: |
+          node --input-type=module <<'JS'
+          import { readFileSync } from "node:fs";
+
+          const server = JSON.parse(readFileSync("server.json", "utf8"));
+          const npmPackages = (server.packages ?? []).filter(
+            (p) => p.registryType === "npm"
+          );
+          if (npmPackages.length === 0) {
+            throw new Error("server.json missing npm package entry");
+          }
+          for (const npmPkg of npmPackages) {
+            if (
+              npmPkg.registryBaseUrl &&
+              npmPkg.registryBaseUrl !== "https://registry.npmjs.org"
+            ) {
+              throw new Error(
+                `Expected public npm registryBaseUrl, got ${npmPkg.registryBaseUrl}`
+              );
+            }
+            const url = `https://registry.npmjs.org/${encodeURIComponent(npmPkg.identifier)}/${encodeURIComponent(npmPkg.version)}`;
+            const res = await fetch(url, {
+              redirect: "error",
+              signal: AbortSignal.timeout(15_000),
+            });
+            if (!res.ok) {
+              throw new Error(
+                `Expected ${npmPkg.identifier}@${npmPkg.version} on npm (${url}), got HTTP ${res.status}. Publish ${npmPkg.identifier} to npm before publishing to the Official MCP Registry.`
+              );
+            }
+            const meta = await res.json();
+            if (meta.name !== npmPkg.identifier || meta.version !== npmPkg.version) {
+              throw new Error(
+                `npm metadata mismatch: expected ${npmPkg.identifier}@${npmPkg.version}, got ${meta.name}@${meta.version}`
+              );
+            }
+            if (meta.mcpName !== server.name) {
+              throw new Error(
+                `npm package.json mcpName mismatch for ${npmPkg.identifier}: expected '${server.name}', got ${JSON.stringify(meta.mcpName)}`
+              );
+            }
+            console.log(`Verified npm package ${meta.name}@${meta.version} with mcpName=${meta.mcpName}`);
+          }
+          JS
+
+      - name: Download and verify pinned mcp-publisher binary (SHA-256)
+        run: |
+          set -euo pipefail
+          os="$(uname -s | tr '[:upper:]' '[:lower:]')"
+          arch="$(uname -m | sed 's/x86_64/amd64/;s/aarch64/arm64/')"
+          if [ "${os}" != "linux" ]; then
+            echo "Unsupported runner OS: ${os}" >&2
+            exit 1
+          fi
+          case "${arch}" in
+            amd64) expected_sha="${MCP_PUBLISHER_SHA256_LINUX_AMD64}" ;;
+            arm64) expected_sha="${MCP_PUBLISHER_SHA256_LINUX_ARM64}" ;;
+            *)
+              echo "Unsupported runner architecture: ${arch}" >&2
+              exit 1
+              ;;
+          esac
+
+          archive="mcp-publisher_${os}_${arch}.tar.gz"
+          url="https://github.com/modelcontextprotocol/registry/releases/download/${MCP_PUBLISHER_VERSION}/${archive}"
+          tmp_dir="$(mktemp -d)"
+
+          curl --fail --location --proto '=https' --tlsv1.2 --silent --show-error \
+            --output "${tmp_dir}/${archive}" "${url}"
+          echo "${expected_sha}  ${tmp_dir}/${archive}" | sha256sum -c -
+          tar -xzf "${tmp_dir}/${archive}" -C "${tmp_dir}" mcp-publisher
+          rm -f "${tmp_dir}/${archive}"
+          chmod +x "${tmp_dir}/mcp-publisher"
+          echo "MCP_PUBLISHER_DIR=${tmp_dir}" >> "${GITHUB_ENV}"
+          echo "MCP_PUBLISHER_BIN=${tmp_dir}/mcp-publisher" >> "${GITHUB_ENV}"
+
+      - name: Validate server.json against Official MCP Registry API
+        run: |
+          "${MCP_PUBLISHER_BIN}" validate server.json
+
+      - name: Authenticate and publish server.json to Official MCP Registry
+        if: inputs.dry_run == false && vars.ENABLE_MCP_REGISTRY_PUBLISH == 'true' && github.ref == 'refs/heads/main'
+        env:
+          MCP_PRIVATE_KEY: ${{ secrets.MCP_PRIVATE_KEY }}
+        run: |
+          set -euo pipefail
+          server_name="$(node -p 'JSON.parse(require("node:fs").readFileSync("server.json", "utf8")).name')"
+          case "${server_name}" in
+            io.github.DOS/*)
+              echo "Authenticating via GitHub Actions OIDC for ${server_name}..."
+              "${MCP_PUBLISHER_BIN}" login github-oidc
+              ;;
+            ai.dos/*)
+              if [ -z "${MCP_PRIVATE_KEY:-}" ]; then
+                echo "Error: ${server_name} uses custom domain namespace 'dos.ai' which requires DNS TXT verification and secrets.MCP_PRIVATE_KEY (configured on the mcp-registry-publish environment)." >&2
+                echo "Configure MCP_PRIVATE_KEY + apex DNS TXT record on dos.ai, or switch server.json to io.github.DOS/luat for zero-DNS GitHub OIDC (see docs/mcp-registry.md)." >&2
+                exit 1
+              fi
+              echo "Authenticating via DNS verification on dos.ai for ${server_name}..."
+              # mcp-publisher v1.8.34 reads hex key from MCP_PRIVATE_KEY env var (official docs & resolvePrivateKey), keeping the secret off CLI args
+              "${MCP_PUBLISHER_BIN}" login dns --domain dos.ai
+              ;;
+            *)
+              echo "Unsupported server.json namespace: ${server_name}" >&2
+              exit 1
+              ;;
+          esac
+
+          "${MCP_PUBLISHER_BIN}" publish server.json
+
+      - name: Clean up mcp-publisher tokens and binary
+        if: always()
+        run: |
+          rm -f "${HOME}/.config/mcp-publisher/token.json" "${HOME}/.mcp_publisher_token"
+          if [ -n "${MCP_PUBLISHER_DIR:-}" ] && [ -d "${MCP_PUBLISHER_DIR}" ]; then
+            rm -rf "${MCP_PUBLISHER_DIR}"
+          fi
