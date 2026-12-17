@@ -44,7 +44,7 @@
 ├── .pre-commit-hooks.yaml # Bộ hook pre-commit kiểm toán trích dẫn cục bộ (docs/vi/pre-commit.md)
 ├── actions/               # GitHub Action tái sử dụng kiểm toán trích dẫn (actions/audit-citations/)
 ├── server.json            # Manifest cho Official MCP Registry (ai.dos/law — docs/vi/mcp-registry.md)
-├── skills/                # 6 Agent Skills Pháp lý Việt Nam mở (npx skills add DOS/Luat)
+├── skills/                # 7 Agent Skills Pháp lý Việt Nam mở (npx skills add DOS/Luat)
 ├── workflows/             # Mẫu tự động hóa không cần code cho n8n, Dify, Make.com & Flowise
 ├── collections/           # Bộ sưu tập API cho Postman, Insomnia & Bruno + 5 bộ kịch bản thực tế đồng bộ OpenAPI v1
 ├── connectors/            # Plugin Claude Code (dos-law), bộ quy tắc Cursor/Windsurf/Copilot/CLAUDE, hướng dẫn OAuth 2.1 & Custom GPT Action OpenAPI

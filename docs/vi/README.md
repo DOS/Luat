@@ -25,7 +25,7 @@ Chào mừng bạn đến với bộ tài liệu dành cho lập trình viên v�
 | [`evidence-pack.md`](./evidence-pack.md) | Đặc tả `EvidencePack`, 12 trường mở rộng của `EvidenceItem` (gồm `jurisdiction_scope`, 64 mã `VietnamProvinceCode`), tách biệt chế độ `knowledge` vs `execution`, phong bì lỗi `LawApiError` (13 mã) và `WebhookEvent` |
 | [`connectors/README.vi.md`](../../connectors/README.vi.md) | Hướng dẫn kết nối Claude.ai Web/Mobile, ChatGPT Connectors & Custom GPT Actions, **13 client cục bộ**, **Plugin Claude Code (`dos-law`)** ([hướng dẫn](../../connectors/claude-code-plugin/README.vi.md)) và **bộ quy tắc AI Cursor/Windsurf/Copilot/`CLAUDE.md`** ([hướng dẫn](../../connectors/ai-rules/README.vi.md)) |
 | [`workflows/README.vi.md`](../../workflows/README.vi.md) | Mẫu tự động hóa No-Code cho **n8n**, **Dify**, **Make.com** (`workflows/make/`) và **Flowise** (`workflows/flowise/`) |
-| [`skills/README.vi.md`](../../skills/README.vi.md) | 6 Agent Skills pháp lý Việt Nam (`vn-law-research`, `vn-citation-verify`, `vn-compliance-check`, `vn-contract-review`, `vn-tax-deadline-check`, `vn-labor-hr-check`) |
+| [`skills/README.vi.md`](../../skills/README.vi.md) | 7 Agent Skills pháp lý Việt Nam (`vn-law-research`, `vn-citation-verify`, `vn-compliance-check`, `vn-contract-review`, `vn-tax-deadline-check`, `vn-labor-hr-check`, `vn-invoice-vendor-risk-check`) |
 | [`collections/README.vi.md`](../../collections/README.vi.md) | Bộ sưu tập API cho Postman, Insomnia và Bruno đồng bộ 100% với OpenAPI v1 (20 request endpoint + 4 bộ kịch bản pháp lý thực tế đầu-cuối) |
 
 ---

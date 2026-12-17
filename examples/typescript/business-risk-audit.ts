@@ -21,14 +21,22 @@ function summarizeInvoiceVerdict(result: CheckInvoiceVendorRiskResponse): void {
   console.log("Invoice date:", result.invoice_date);
   console.log("Temporal verdict:", result.temporal_verdict);
 
-  // Fail closed whenever Gate 4 human-approved rules are absent or seller status cannot be verified.
+  // Fail closed whenever invoice_date predates the modern e-invoice window (2022-07-01),
+  // Gate 4 human-approved rules are absent, or seller status cannot be verified.
+  const outOfModernWindow =
+    result.invoice_date < "2022-07-01" ||
+    result.warnings.some((w) => w.includes("OUT_OF_MODERN_EINVOICE_WINDOW"));
+
   if (
+    outOfModernWindow ||
     FAIL_CLOSED_VERDICTS.has(result.temporal_verdict) ||
     result.applicable_regime === null ||
     result.applicable_regime.gate4_approved === false
   ) {
     console.warn(
-      "[FAIL-CLOSED] Automated VAT/CIT tax deductibility advice halted: unapproved rule or unverified seller status."
+      outOfModernWindow
+        ? "[FAIL-CLOSED] OUT_OF_MODERN_EINVOICE_WINDOW (pre-2022-07-01): Automated modern e-invoice evaluation halted."
+        : "[FAIL-CLOSED] Automated VAT/CIT tax deductibility advice halted: unapproved rule or unverified seller status."
     );
     console.warn(
       "Escalate to a licensed tax advisor / chief accountant with official deep links below."

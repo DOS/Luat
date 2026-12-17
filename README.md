@@ -44,7 +44,7 @@
 ├── .pre-commit-hooks.yaml # Local pre-commit citation audit hooks (docs/pre-commit.md)
 ├── actions/               # Reusable composite GitHub Action (actions/audit-citations/)
 ├── server.json            # Official MCP Registry manifest (ai.dos/law — docs/mcp-registry.md)
-├── skills/                # 6 open Vietnamese Legal Agent Skills (npx skills add DOS/Luat)
+├── skills/                # 7 open Vietnamese Legal Agent Skills (npx skills add DOS/Luat)
 ├── workflows/             # Importable n8n, Dify, Make.com blueprints & Flowise Agentflow/Custom Tool templates
 ├── collections/           # Ready-to-import Postman, Insomnia & Bruno API collections + 5 real-world scenario packs
 ├── connectors/            # Claude Code plugin (dos-law), Cursor/Windsurf/Copilot/CLAUDE AI rule packs, OAuth 2.1 setup guides & Custom GPT Action OpenAPI
