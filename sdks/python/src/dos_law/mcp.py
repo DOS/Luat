@@ -4,6 +4,11 @@ import json
 import time
 from typing import Any, Callable, Mapping, Sequence
 
+from .business_risk import (
+    _build_check_business_risk_payload,
+    _build_check_invoice_vendor_risk_payload,
+    _build_subscribe_changes_payload,
+)
 from .client import (
     DEFAULT_MAX_RETRIES,
     DEFAULT_RETRY_BASE_DELAY,
@@ -19,10 +24,13 @@ from .types import (
     CoreRelationType,
     EffectivenessStatus,
     ImpactLevel,
+    InvoiceType,
     JurisdictionScope,
     LegalLocale,
     QualityTier,
     SearchInScope,
+    WatchDeliveryMode,
+    WatchSubscriptionScope,
 )
 
 MCP_PROTOCOL_VERSION = "2025-03-26"
@@ -373,17 +381,53 @@ class DosLawMcpClient:
     def subscribe_changes(
         self,
         *,
-        domains: Sequence[str],
-        webhook_url: str,
+        domains: Sequence[str] | None = None,
+        webhook_url: str | None = None,
         doc_uris: Sequence[str] | None = None,
         entity_profile_id: str | None = None,
+        subscription_scope: WatchSubscriptionScope | None = None,
+        delivery_mode: WatchDeliveryMode | None = None,
     ) -> Any:
-        args: dict[str, Any] = {
-            "domains": list(domains),
-            "webhook_url": webhook_url,
-        }
-        if doc_uris is not None:
-            args["doc_uris"] = list(doc_uris)
-        if entity_profile_id is not None:
-            args["entity_profile_id"] = entity_profile_id
+        args = _build_subscribe_changes_payload(
+            domains=domains,
+            webhook_url=webhook_url,
+            doc_uris=doc_uris,
+            entity_profile_id=entity_profile_id,
+            subscription_scope=subscription_scope,
+            delivery_mode=delivery_mode,
+        )
         return self.call_tool("subscribe_changes", args)
+
+    def check_business_risk(
+        self,
+        *,
+        tax_code: str,
+        include_industries: bool | None = None,
+        include_fuzzy_matches: bool | None = None,
+        force_refresh: bool | None = None,
+    ) -> Any:
+        args = _build_check_business_risk_payload(
+            tax_code=tax_code,
+            include_industries=include_industries,
+            include_fuzzy_matches=include_fuzzy_matches,
+            force_refresh=force_refresh,
+        )
+        return self.call_tool("check_business_risk", args)
+
+    def check_invoice_vendor_risk(
+        self,
+        *,
+        tax_code: str,
+        invoice_date: str,
+        invoice_amount_vnd: int | float | None = None,
+        same_day_total_vnd: int | float | None = None,
+        invoice_type: InvoiceType | None = None,
+    ) -> Any:
+        args = _build_check_invoice_vendor_risk_payload(
+            tax_code=tax_code,
+            invoice_date=invoice_date,
+            invoice_amount_vnd=invoice_amount_vnd,
+            same_day_total_vnd=same_day_total_vnd,
+            invoice_type=invoice_type,
+        )
+        return self.call_tool("check_invoice_vendor_risk", args)

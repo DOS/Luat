@@ -9,24 +9,46 @@ import urllib.request
 from dataclasses import dataclass
 from typing import Any, Callable, Mapping, Sequence
 
+from .business_risk import (
+    _build_add_mst_watchlist_payload,
+    _build_check_business_risk_payload,
+    _build_check_invoice_vendor_risk_payload,
+    _build_create_business_risk_correction_payload,
+    _build_list_mst_watchlist_query,
+    _build_subscribe_changes_payload,
+    _validate_uuid,
+)
 from .types import (
+    AddMstWatchlistItemInput,
+    AddMstWatchlistResponse,
     AnnotationKind,
     BrowseCatalogOutput,
     BrowseCatalogSort,
     CatalogDocTypeInput,
+    CheckBusinessRiskOutput,
+    CheckInvoiceVendorRiskOutput,
+    CompareVersionsResponse,
     CoreRelationType,
+    CreateBusinessRiskCorrectionResponse,
+    DeleteMstWatchlistItemResponse,
     EffectivenessStatus,
     EntityProfile,
     EvidencePack,
     FeedbackCategory,
     FeedbackSubmissionReceipt,
     ImpactLevel,
+    InvoiceType,
     JurisdictionScope,
+    LawEntitlementsResponse,
     LegalLocale,
+    ListMstWatchlistResponse,
     PractitionerRole,
     QualityTier,
     SearchInScope,
+    SubscribeChangesResponse,
     TenantAnnotation,
+    WatchDeliveryMode,
+    WatchSubscriptionScope,
 )
 
 
@@ -430,7 +452,7 @@ class DosLawClient:
 
     def compare_versions(
         self, *, node_uri: str, date_a: str, date_b: str
-    ) -> dict[str, Any]:
+    ) -> CompareVersionsResponse:
         return self._request(
             "POST",
             "/compare",
@@ -533,20 +555,22 @@ class DosLawClient:
     def subscribe_changes(
         self,
         *,
-        domains: Sequence[str],
-        webhook_url: str,
+        domains: Sequence[str] | None = None,
+        webhook_url: str | None = None,
         doc_uris: Sequence[str] | None = None,
         entity_profile_id: str | None = None,
-    ) -> dict[str, Any]:
+        subscription_scope: WatchSubscriptionScope | None = None,
+        delivery_mode: WatchDeliveryMode | None = None,
+    ) -> SubscribeChangesResponse:
         # tenant_org_id is strictly server-bound and never accepted here.
-        payload: dict[str, Any] = {
-            "domains": list(domains),
-            "webhook_url": webhook_url,
-        }
-        if doc_uris is not None:
-            payload["doc_uris"] = list(doc_uris)
-        if entity_profile_id is not None:
-            payload["entity_profile_id"] = entity_profile_id
+        payload = _build_subscribe_changes_payload(
+            domains=domains,
+            webhook_url=webhook_url,
+            doc_uris=doc_uris,
+            entity_profile_id=entity_profile_id,
+            subscription_scope=subscription_scope,
+            delivery_mode=delivery_mode,
+        )
         return self._request(
             "POST", "/watch/subscriptions", body=payload, retryable=False
         )
@@ -609,6 +633,100 @@ class DosLawClient:
     def delete_annotation(self, annotation_id: str) -> dict[str, Any]:
         encoded = urllib.parse.quote(annotation_id, safe="")
         return self._request("DELETE", f"/annotations/{encoded}", retryable=True)
+
+    def get_entitlements(self) -> LawEntitlementsResponse:
+        return self._request("GET", "/entitlements", retryable=True)
+
+    def check_business_risk(
+        self,
+        *,
+        tax_code: str,
+        include_industries: bool | None = None,
+        include_fuzzy_matches: bool | None = None,
+        force_refresh: bool | None = None,
+    ) -> CheckBusinessRiskOutput:
+        # Strictly JSON POST body; tax codes are never sent in query strings.
+        payload = _build_check_business_risk_payload(
+            tax_code=tax_code,
+            include_industries=include_industries,
+            include_fuzzy_matches=include_fuzzy_matches,
+            force_refresh=force_refresh,
+        )
+        return self._request("POST", "/risk/lookup", body=payload, retryable=True)
+
+    def check_invoice_vendor_risk(
+        self,
+        *,
+        tax_code: str,
+        invoice_date: str,
+        invoice_amount_vnd: int | float | None = None,
+        same_day_total_vnd: int | float | None = None,
+        invoice_type: InvoiceType | None = None,
+    ) -> CheckInvoiceVendorRiskOutput:
+        payload = _build_check_invoice_vendor_risk_payload(
+            tax_code=tax_code,
+            invoice_date=invoice_date,
+            invoice_amount_vnd=invoice_amount_vnd,
+            same_day_total_vnd=same_day_total_vnd,
+            invoice_type=invoice_type,
+        )
+        return self._request(
+            "POST", "/risk/invoice-check", body=payload, retryable=True
+        )
+
+    def list_mst_watchlist(
+        self,
+        *,
+        limit: int | None = None,
+        offset: int | None = None,
+    ) -> ListMstWatchlistResponse:
+        query = _build_list_mst_watchlist_query(limit=limit, offset=offset)
+        return self._request(
+            "GET",
+            "/risk/watchlist",
+            query=query or None,
+            retryable=True,
+        )
+
+    def add_mst_watchlist(
+        self,
+        *,
+        items: Sequence[AddMstWatchlistItemInput | Mapping[str, Any]],
+        subscription_id: str | None = None,
+    ) -> AddMstWatchlistResponse:
+        payload = _build_add_mst_watchlist_payload(
+            items=items,
+            subscription_id=subscription_id,
+        )
+        return self._request(
+            "POST", "/risk/watchlist", body=payload, retryable=False
+        )
+
+    def delete_mst_watchlist_item(
+        self, item_id: str
+    ) -> DeleteMstWatchlistItemResponse:
+        validated_id = _validate_uuid(item_id, field_name="item_id")
+        return self._request(
+            "DELETE", f"/risk/watchlist/{validated_id}", retryable=True
+        )
+
+    def create_business_risk_correction(
+        self,
+        *,
+        tax_code: str,
+        evidence_note: str,
+        target_record_id: str | None = None,
+        reinstatement_notice_number: str | None = None,
+    ) -> CreateBusinessRiskCorrectionResponse:
+        payload = _build_create_business_risk_correction_payload(
+            tax_code=tax_code,
+            evidence_note=evidence_note,
+            target_record_id=target_record_id,
+            reinstatement_notice_number=reinstatement_notice_number,
+        )
+        return self._request(
+            "POST", "/risk/corrections", body=payload, retryable=False
+        )
 
     def get_openapi_spec(self) -> dict[str, Any]:
         return self._request("GET", "/openapi.json", retryable=True)

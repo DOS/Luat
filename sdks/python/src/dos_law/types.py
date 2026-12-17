@@ -222,12 +222,25 @@ WebhookErrorCode = Literal[
     "WEBHOOK_REPLAY_EXPIRED",
     "WEBHOOK_SIGNATURE_INVALID",
 ]
+LegalWebhookEventType = Literal[
+    "legal.document.published",
+    "legal.document.amended",
+    "legal.document.repealed",
+    "legal.wiki.stale",
+    "legal.obligation.impacted",
+]
+BusinessRiskWebhookEventType = Literal[
+    "business.risk.detected",
+    "business.status.changed",
+]
 WebhookEventType = Literal[
     "legal.document.published",
     "legal.document.amended",
     "legal.document.repealed",
     "legal.wiki.stale",
     "legal.obligation.impacted",
+    "business.risk.detected",
+    "business.status.changed",
 ]
 EntityType = Literal["sme", "hkd", "llc", "jsc", "fdi", "individual", "other"]
 TaxMethod = Literal["deduction", "direct", "presumptive"]
@@ -413,17 +426,398 @@ class EntityProfile(TypedDict):
     tax_method: NotRequired[TaxMethod]
 
 
-class SubscribeChangesParams(TypedDict):
-    """Parameters for Legal Watch subscription.
+WatchSubscriptionScope = Literal["legal", "business_risk_mst", "both"]
+WatchDeliveryMode = Literal["in_app_only", "webhook"]
+WatchSweepCadence = Literal["daily", "weekly"]
+
+WordDiffOpType = Literal["equal", "delete", "insert"]
+DiffHunkOp = Literal["equal", "insert", "delete", "replace"]
+
+
+class WordDiffOp(TypedDict):
+    type: WordDiffOpType
+    text: str
+
+
+class CompareVersionsDiffHunk(TypedDict):
+    op: DiffHunkOp
+    text_a: NotRequired[str]
+    text_b: NotRequired[str]
+
+
+class CompareVersionsResponse(TypedDict):
+    node_uri: str
+    date_a: str
+    date_b: str
+    version_a_id: str | None
+    version_b_id: str | None
+    changed: bool
+    diff_hunks: list[CompareVersionsDiffHunk]
+    word_diff_ops: NotRequired[list[WordDiffOp]]
+    amending_doc_number: NotRequired[str | None]
+    amending_doc_uri: NotRequired[str | None]
+    amendment_effective_date: NotRequired[str | None]
+    prior_version_date: NotRequired[str | None]
+
+
+class SubscribeChangesRequest(TypedDict, total=False):
+    """Parameters for flexible Legal Watch / MST Watch subscription.
 
     tenant_org_id is bound exclusively server-side from the verified gateway
     claim and is intentionally omitted.
     """
 
     domains: list[str]
-    webhook_url: str
-    doc_uris: NotRequired[list[str]]
-    entity_profile_id: NotRequired[str]
+    doc_uris: list[str]
+    entity_profile_id: str
+    webhook_url: str | None
+    subscription_scope: WatchSubscriptionScope
+    delivery_mode: WatchDeliveryMode
+
+
+SubscribeChangesParams = SubscribeChangesRequest
+
+
+class SubscribeChangesResponse(TypedDict):
+    subscription_id: str
+    domains: list[str]
+    doc_uris: list[str]
+    entity_profile_id: str | None
+    webhook_url_host: str | None
+    signing_secret_once: str | None
+    subscription_scope: NotRequired[WatchSubscriptionScope]
+    delivery_mode: NotRequired[WatchDeliveryMode]
+    created_at: str
+
+
+TaxCodeKind = Literal["enterprise", "branch", "household"]
+BusinessEntityKind = Literal["enterprise", "branch", "household", "not_found"]
+TaxStatusCode = Literal["00", "01", "03", "04", "05", "06", "unknown"]
+TaxpayerLookupProvider = Literal["casso_idkit", "vietqr_fallback", "cache_only"]
+BusinessRiskNoticeType = Literal[
+    "tax_high_risk_invoice",
+    "tax_abandoned_address",
+    "tax_status_03_ceased",
+    "tax_invoice_suspension",
+    "tax_invoice_suspension_lifted",
+    "tax_debt_public",
+    "tax_exit_ban",
+    "bhxh_delinquent",
+    "procurement_ban",
+    "food_safety_violation",
+    "securities_sanction",
+    "ecommerce_violation",
+]
+AdverseBusinessRiskNoticeType = Literal[
+    "tax_high_risk_invoice",
+    "tax_abandoned_address",
+    "tax_status_03_ceased",
+    "tax_invoice_suspension",
+    "tax_debt_public",
+    "tax_exit_ban",
+    "bhxh_delinquent",
+    "procurement_ban",
+    "food_safety_violation",
+    "securities_sanction",
+    "ecommerce_violation",
+]
+AdverseTaxInvoiceNoticeType = Literal[
+    "tax_high_risk_invoice",
+    "tax_abandoned_address",
+    "tax_status_03_ceased",
+    "tax_invoice_suspension",
+]
+BusinessRiskMatchConfidence = Literal[
+    "exact_mst",
+    "exact_org_code",
+    "normalized_name_address",
+]
+ExactEntityMatchConfidence = Literal["exact_mst", "exact_org_code"]
+LawCommercialTier = Literal[
+    "free",
+    "usage_based_cloud",
+    "enterprise",
+    "private_deployment",
+]
+WatchlistPlan = Literal["free", "starter", "business", "enterprise"]
+BusinessRiskOverallStatus = Literal[
+    "no_adverse_record",
+    "tax_status_abnormal",
+    "status_unverified",
+    "adverse_bulletin_recorded",
+    "not_found",
+]
+InvoiceType = Literal["vat_einvoice", "sales_einvoice", "pos_cash_register"]
+InvoiceTemporalVerdict = Literal[
+    "no_notice_recorded_verify_directly",
+    "issued_before_notice",
+    "issued_during_adverse_notice_window",
+    "seller_status_abnormal_date_unknown",
+    "seller_status_unverified",
+    "seller_not_found",
+    "verification_required_unapproved_rule",
+]
+CashlessProofRequirement = Literal[
+    "mandatory",
+    "conditional_on_same_day_total",
+    "recommended",
+    "unknown_amount",
+]
+ChecklistRequiredLevel = Literal["mandatory", "conditional", "recommended"]
+BusinessRiskCorrectionStatus = Literal["open", "in_review", "approved", "rejected"]
+
+
+class LawEntitlementsResponse(TypedDict):
+    tier: LawCommercialTier
+    watchlist_plan: WatchlistPlan
+    watchlist_max_msts: int
+    can_write: bool
+
+
+class RiskEvidenceSignal(TypedDict):
+    record_id: str
+    notice_type: BusinessRiskNoticeType
+    source_name: str
+    notice_number: str
+    issuing_authority: str
+    notice_date: str
+    effective_from: str | None
+    effective_to: str | None
+    status_summary_verbatim: str
+    amount_vnd: int | float | None
+    source_url: str
+    synced_at: str
+    match_confidence: BusinessRiskMatchConfidence
+    is_active: bool
+
+
+class ConfirmedRiskEvidenceSignal(TypedDict):
+    record_id: str
+    notice_type: AdverseBusinessRiskNoticeType
+    source_name: str
+    notice_number: str
+    issuing_authority: str
+    notice_date: str
+    effective_from: str | None
+    effective_to: str | None
+    status_summary_verbatim: str
+    amount_vnd: int | float | None
+    source_url: str
+    synced_at: str
+    match_confidence: ExactEntityMatchConfidence
+    is_active: Literal[True]
+
+
+class UpcomingRiskEvidenceSignal(TypedDict):
+    record_id: str
+    notice_type: AdverseBusinessRiskNoticeType
+    source_name: str
+    notice_number: str
+    issuing_authority: str
+    notice_date: str
+    effective_from: str | None
+    effective_to: str | None
+    status_summary_verbatim: str
+    amount_vnd: int | float | None
+    source_url: str
+    synced_at: str
+    match_confidence: ExactEntityMatchConfidence
+    is_active: Literal[False]
+
+
+class FuzzyRiskEvidenceSignal(TypedDict):
+    record_id: str
+    notice_type: BusinessRiskNoticeType
+    source_name: str
+    notice_number: str
+    issuing_authority: str
+    notice_date: str
+    effective_from: str | None
+    effective_to: str | None
+    status_summary_verbatim: str
+    amount_vnd: int | float | None
+    source_url: str
+    synced_at: str
+    match_confidence: Literal["normalized_name_address"]
+    is_active: bool
+
+
+class TriggeringTaxNoticeSignal(TypedDict):
+    record_id: str
+    notice_type: AdverseTaxInvoiceNoticeType
+    source_name: str
+    notice_number: str
+    issuing_authority: str
+    notice_date: str
+    effective_from: str | None
+    effective_to: str | None
+    status_summary_verbatim: str
+    amount_vnd: int | float | None
+    source_url: str
+    synced_at: str
+    match_confidence: ExactEntityMatchConfidence
+    is_active: bool
+
+
+class BusinessIndustryItem(TypedDict):
+    code: str
+    name: str
+
+
+class BusinessEntityProfile(TypedDict):
+    entity_kind: BusinessEntityKind
+    official_name: str | None
+    official_address: str | None
+    tax_department: str | None
+    tax_status_code: TaxStatusCode
+    tax_status_verbatim: str | None
+    primary_industry: BusinessIndustryItem | None
+    industries: list[BusinessIndustryItem]
+    provider: TaxpayerLookupProvider
+    degraded: bool
+    fetched_at: str
+
+
+class OfficialDeepLinks(TypedDict):
+    gdt_taxpayer_lookup: str
+    gdt_invoice_risk_lookup: str
+    gdt_public_disclosure: str
+    moj_secured_transactions: str
+    procurement_violators: str
+    court_judgments_search: str
+
+
+class CheckBusinessRiskInput(TypedDict):
+    tax_code: str
+    include_industries: NotRequired[bool]
+    include_fuzzy_matches: NotRequired[bool]
+    force_refresh: NotRequired[bool]
+
+
+class CheckBusinessRiskOutput(TypedDict):
+    tax_code: str
+    evaluated_at: str
+    entity_profile: BusinessEntityProfile
+    overall_status: BusinessRiskOverallStatus
+    confirmed_signals: list[ConfirmedRiskEvidenceSignal]
+    upcoming_notices: NotRequired[list[UpcomingRiskEvidenceSignal]]
+    fuzzy_candidates: list[FuzzyRiskEvidenceSignal]
+    official_deep_links: OfficialDeepLinks
+    coverage_disclaimers: list[str]
+
+
+class CheckInvoiceVendorRiskInput(TypedDict):
+    tax_code: str
+    invoice_date: str
+    invoice_amount_vnd: NotRequired[int | float]
+    same_day_total_vnd: NotRequired[int | float]
+    invoice_type: NotRequired[InvoiceType]
+
+
+class ApprovedApplicableInvoiceRegime(TypedDict):
+    regime_label: str
+    gate4_approved: Literal[True]
+    cashless_threshold_vnd: int | float
+    cashless_proof_required: CashlessProofRequirement
+
+
+class UnapprovedApplicableInvoiceRegime(TypedDict):
+    regime_label: str
+    gate4_approved: Literal[False]
+    cashless_threshold_vnd: None
+    cashless_proof_required: None
+
+
+ApplicableInvoiceRegime = (
+    ApprovedApplicableInvoiceRegime | UnapprovedApplicableInvoiceRegime | None
+)
+
+
+class StatutoryCitationItem(TypedDict):
+    node_uri: str
+    doc_number: str
+    heading: str
+
+
+class ExplanatoryDossierChecklistItem(TypedDict):
+    item_code: str
+    title_vi: str
+    required_level: ChecklistRequiredLevel
+    notes_vi: str
+
+
+class CheckInvoiceVendorRiskOutput(TypedDict):
+    tax_code: str
+    invoice_date: str
+    temporal_verdict: InvoiceTemporalVerdict
+    applicable_regime: ApplicableInvoiceRegime
+    earliest_subsequent_adverse_notice_date: str | None
+    triggering_notices: list[TriggeringTaxNoticeSignal]
+    statutory_citations: list[StatutoryCitationItem]
+    explanatory_dossier_checklist: list[ExplanatoryDossierChecklistItem]
+    warnings: list[str]
+    business_risk_summary: CheckBusinessRiskOutput
+
+
+class MstWatchlistItem(TypedDict):
+    item_id: str
+    subscription_id: str
+    tax_code: str
+    label: str | None
+    last_tax_status_code: TaxStatusCode | None
+    last_active_risk_count: int
+    last_risk_digest: str | None
+    last_checked_at: str | None
+    created_at: str
+    updated_at: str
+
+
+class ListMstWatchlistResponse(TypedDict):
+    subscription_id: str | None
+    items: list[MstWatchlistItem]
+    total: int
+    watchlist_plan: WatchlistPlan
+    watchlist_max_msts: int
+    sweep_cadence: WatchSweepCadence
+
+
+class AddMstWatchlistItemInput(TypedDict):
+    tax_code: str
+    label: NotRequired[str | None]
+
+
+class AddMstWatchlistRequest(TypedDict):
+    items: list[AddMstWatchlistItemInput]
+    subscription_id: NotRequired[str]
+
+
+class AddMstWatchlistResponse(TypedDict):
+    subscription_id: str
+    added: list[MstWatchlistItem]
+    skipped_duplicates: list[str]
+    total_watched: int
+    watchlist_max_msts: int
+
+
+class DeleteMstWatchlistItemResponse(TypedDict):
+    deleted: Literal[True]
+    item_id: str
+    tax_code: str
+    total_watched: int
+
+
+class CreateBusinessRiskCorrectionRequest(TypedDict):
+    tax_code: str
+    evidence_note: str
+    target_record_id: NotRequired[str | None]
+    reinstatement_notice_number: NotRequired[str | None]
+
+
+class CreateBusinessRiskCorrectionResponse(TypedDict):
+    request_id: str
+    tax_code: str
+    status: BusinessRiskCorrectionStatus
+    created_at: str
 
 
 class FeedbackSubmissionReceipt(TypedDict):
@@ -453,6 +847,7 @@ class ObligationImpactedWebhookEvent(TypedDict):
     affected_entity_profiles: list[str]
     gold_verified: bool
     doc_uri: NotRequired[str]
+    node_uri: NotRequired[str]
     doc_number: NotRequired[str]
 
 
@@ -466,6 +861,7 @@ class StandardLegalWebhookEvent(TypedDict):
     delivery_id: str
     occurred_at: str
     doc_uri: NotRequired[str]
+    node_uri: NotRequired[str]
     doc_number: NotRequired[str]
     domains: NotRequired[list[str]]
     effective_from: NotRequired[str]
@@ -473,4 +869,44 @@ class StandardLegalWebhookEvent(TypedDict):
     summary: NotRequired[str]
 
 
-WebhookEvent = ObligationImpactedWebhookEvent | StandardLegalWebhookEvent
+class BusinessRiskDetectedWebhookEvent(TypedDict):
+    event_type: Literal["business.risk.detected"]
+    delivery_id: str
+    occurred_at: str
+    tax_code: str
+    provenance: ConfirmedRiskEvidenceSignal
+    tax_status_code: NotRequired[TaxStatusCode]
+    effective_from: NotRequired[str]
+    summary: NotRequired[str]
+    doc_uri: NotRequired[str]
+    node_uri: NotRequired[str]
+    doc_number: NotRequired[str]
+    domains: NotRequired[list[str]]
+
+
+class BusinessStatusChangedWebhookEvent(TypedDict):
+    event_type: Literal["business.status.changed"]
+    delivery_id: str
+    occurred_at: str
+    tax_code: str
+    tax_status_code: TaxStatusCode
+    previous_tax_status_code: NotRequired[TaxStatusCode | None]
+    effective_from: NotRequired[str]
+    summary: NotRequired[str]
+    provenance: NotRequired[RiskEvidenceSignal | None]
+    doc_uri: NotRequired[str]
+    node_uri: NotRequired[str]
+    doc_number: NotRequired[str]
+    domains: NotRequired[list[str]]
+
+
+BusinessRiskWebhookEvent = (
+    BusinessRiskDetectedWebhookEvent | BusinessStatusChangedWebhookEvent
+)
+
+WebhookEvent = (
+    ObligationImpactedWebhookEvent
+    | StandardLegalWebhookEvent
+    | BusinessRiskDetectedWebhookEvent
+    | BusinessStatusChangedWebhookEvent
+)

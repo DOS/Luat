@@ -18,6 +18,8 @@ LawToolName = Literal[
     "verify_citation",
     "check_obligations",
     "subscribe_changes",
+    "check_business_risk",
+    "check_invoice_vendor_risk",
 ]
 
 
@@ -358,6 +360,60 @@ LAW_TOOL_DEFINITIONS: tuple[LawToolDefinition, ...] = (
 )
 
 
+BUSINESS_RISK_LAW_TOOL_DEFINITIONS: tuple[LawToolDefinition, ...] = (
+    {
+        "name": "check_business_risk",
+        "description": "Look up official Vietnamese taxpayer registration status (MST/HKD) and CAPTCHA-free public risk bulletins (Tax, BHXH, Procurement) with full evidence provenance and 1-click official deep links.",
+        "tier": "free",
+        "read_only": True,
+        "input_schema": {
+            "type": "object",
+            "additionalProperties": False,
+            "required": ["tax_code"],
+            "properties": {
+                "tax_code": {
+                    "type": "string",
+                    "pattern": "^([0-9]{10}(-[0-9]{3})?|[0-9]{12})$",
+                    "description": "Vietnamese tax code (10-digit enterprise, 10-3 branch, or 12-digit CCCD HKD).",
+                },
+                "include_industries": {"type": "boolean", "default": False},
+                "include_fuzzy_matches": {"type": "boolean", "default": False},
+                "force_refresh": {"type": "boolean", "default": False},
+            },
+        },
+    },
+    {
+        "name": "check_invoice_vendor_risk",
+        "description": "Evaluate point-in-time Vietnamese e-invoice vendor legal risk against historical tax notice windows and Gate 4 human-approved statutory thresholds (Decree 125/2020, Law 48/2024, Law 108/2025).",
+        "tier": "free",
+        "read_only": True,
+        "input_schema": {
+            "type": "object",
+            "additionalProperties": False,
+            "required": ["tax_code", "invoice_date"],
+            "properties": {
+                "tax_code": {
+                    "type": "string",
+                    "pattern": "^([0-9]{10}(-[0-9]{3})?|[0-9]{12})$",
+                    "description": "Seller Vietnamese tax code (10-digit enterprise, 10-3 branch, or 12-digit CCCD HKD).",
+                },
+                "invoice_date": {
+                    "type": "string",
+                    "format": "date",
+                    "description": "Invoice issuance date (YYYY-MM-DD).",
+                },
+                "invoice_amount_vnd": {"type": "number", "minimum": 0},
+                "same_day_total_vnd": {"type": "number", "minimum": 0},
+                "invoice_type": {
+                    "type": "string",
+                    "enum": ["vat_einvoice", "sales_einvoice", "pos_cash_register"],
+                },
+            },
+        },
+    },
+)
+
+
 def _sanitize_gemini_schema(value: Any) -> Any:
     if isinstance(value, list):
         return [_sanitize_gemini_schema(item) for item in value]
@@ -374,11 +430,17 @@ def get_law_tool_definitions(
     *,
     include_paid: bool = True,
     read_only_only: bool = False,
+    include_business_risk: bool = False,
     names: Sequence[LawToolName] | None = None,
 ) -> list[LawToolDefinition]:
     allowed_names = set(names) if names is not None else None
+    source_defs: tuple[LawToolDefinition, ...] = (
+        (*LAW_TOOL_DEFINITIONS, *BUSINESS_RISK_LAW_TOOL_DEFINITIONS)
+        if include_business_risk
+        else LAW_TOOL_DEFINITIONS
+    )
     result: list[LawToolDefinition] = []
-    for item in LAW_TOOL_DEFINITIONS:
+    for item in source_defs:
         if not include_paid and item["tier"] == "paid":
             continue
         if read_only_only and not item["read_only"]:
@@ -393,6 +455,7 @@ def to_openai_tools(
     *,
     include_paid: bool = True,
     read_only_only: bool = False,
+    include_business_risk: bool = False,
     names: Sequence[LawToolName] | None = None,
 ) -> list[dict[str, Any]]:
     return [
@@ -407,6 +470,7 @@ def to_openai_tools(
         for item in get_law_tool_definitions(
             include_paid=include_paid,
             read_only_only=read_only_only,
+            include_business_risk=include_business_risk,
             names=names,
         )
     ]
@@ -416,6 +480,7 @@ def to_anthropic_tools(
     *,
     include_paid: bool = True,
     read_only_only: bool = False,
+    include_business_risk: bool = False,
     names: Sequence[LawToolName] | None = None,
 ) -> list[dict[str, Any]]:
     return [
@@ -427,6 +492,7 @@ def to_anthropic_tools(
         for item in get_law_tool_definitions(
             include_paid=include_paid,
             read_only_only=read_only_only,
+            include_business_risk=include_business_risk,
             names=names,
         )
     ]
@@ -436,6 +502,7 @@ def to_gemini_tools(
     *,
     include_paid: bool = True,
     read_only_only: bool = False,
+    include_business_risk: bool = False,
     names: Sequence[LawToolName] | None = None,
 ) -> list[dict[str, Any]]:
     return [
@@ -449,6 +516,7 @@ def to_gemini_tools(
                 for item in get_law_tool_definitions(
                     include_paid=include_paid,
                     read_only_only=read_only_only,
+                    include_business_risk=include_business_risk,
                     names=names,
                 )
             ]
@@ -463,6 +531,7 @@ def execute_law_tool(
     *,
     include_paid: bool = True,
     read_only_only: bool = False,
+    include_business_risk: bool = False,
     names: Sequence[LawToolName] | None = None,
 ) -> Any:
     allowed = {
@@ -470,6 +539,7 @@ def execute_law_tool(
         for item in get_law_tool_definitions(
             include_paid=include_paid,
             read_only_only=read_only_only,
+            include_business_risk=include_business_risk,
             names=names,
         )
     }
@@ -546,9 +616,26 @@ def execute_law_tool(
     if name == "subscribe_changes":
         # Explicit field pick guarantees tenant_org_id is never forwarded.
         return client.subscribe_changes(
-            domains=arguments["domains"],
-            webhook_url=arguments["webhook_url"],
+            domains=arguments.get("domains"),
+            webhook_url=arguments.get("webhook_url"),
             doc_uris=arguments.get("doc_uris"),
             entity_profile_id=arguments.get("entity_profile_id"),
+            subscription_scope=arguments.get("subscription_scope"),
+            delivery_mode=arguments.get("delivery_mode"),
+        )
+    if name == "check_business_risk":
+        return client.check_business_risk(
+            tax_code=arguments["tax_code"],
+            include_industries=arguments.get("include_industries"),
+            include_fuzzy_matches=arguments.get("include_fuzzy_matches"),
+            force_refresh=arguments.get("force_refresh"),
+        )
+    if name == "check_invoice_vendor_risk":
+        return client.check_invoice_vendor_risk(
+            tax_code=arguments["tax_code"],
+            invoice_date=arguments["invoice_date"],
+            invoice_amount_vnd=arguments.get("invoice_amount_vnd"),
+            same_day_total_vnd=arguments.get("same_day_total_vnd"),
+            invoice_type=arguments.get("invoice_type"),
         )
     raise ValueError(f"Unsupported DOS Law tool: {name}")
