@@ -14,6 +14,7 @@ from .client import (
     DEFAULT_RETRY_BASE_DELAY,
     DEFAULT_RETRY_MAX_DELAY,
     HttpTransport,
+    _build_assess_regulatory_impact_payload,
     _build_search_laws_payload,
     _compute_retry_delay_seconds,
     _default_transport,
@@ -23,6 +24,7 @@ from .types import (
     CatalogDocTypeInput,
     CoreRelationType,
     EffectivenessStatus,
+    EntityProfile,
     ImpactLevel,
     InvoiceType,
     JurisdictionScope,
@@ -377,6 +379,31 @@ class DosLawMcpClient:
             "check_obligations",
             {"entity_profile": dict(entity_profile), "period_ym": period_ym},
         )
+
+    def assess_regulatory_impact(
+        self,
+        *,
+        date_a: str,
+        date_b: str,
+        node_uri: str | None = None,
+        doc_uri: str | None = None,
+        entity_profile: EntityProfile | Mapping[str, Any] | None = None,
+        entity_profile_id: str | None = None,
+        project_id: str | None = None,
+        domains: Sequence[str] | None = None,
+    ) -> Any:
+        # tenant_org_id is strictly server-bound and never accepted here.
+        args = _build_assess_regulatory_impact_payload(
+            date_a=date_a,
+            date_b=date_b,
+            node_uri=node_uri,
+            doc_uri=doc_uri,
+            entity_profile=entity_profile,
+            entity_profile_id=entity_profile_id,
+            project_id=project_id,
+            domains=domains,
+        )
+        return self.call_tool("assess_regulatory_impact", args)
 
     def subscribe_changes(
         self,

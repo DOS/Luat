@@ -18,6 +18,7 @@ LawToolName = Literal[
     "verify_citation",
     "check_obligations",
     "subscribe_changes",
+    "assess_regulatory_impact",
     "check_business_risk",
     "check_invoice_vendor_risk",
 ]
@@ -456,6 +457,105 @@ BUSINESS_RISK_LAW_TOOL_DEFINITIONS: tuple[LawToolDefinition, ...] = (
 )
 
 
+REGULATORY_IMPACT_LAW_TOOL_DEFINITIONS: tuple[LawToolDefinition, ...] = (
+    {
+        "name": "assess_regulatory_impact",
+        "description": "Deterministic before-vs-after regulatory impact assessment correlating clause-level legal diffs between date_a and date_b with human_approved compliance obligation deltas (always human_review_required: true).",
+        "tier": "paid",
+        "read_only": True,
+        "input_schema": {
+            "type": "object",
+            "additionalProperties": False,
+            "required": ["date_a", "date_b"],
+            "properties": {
+                "node_uri": {
+                    "type": "string",
+                    "minLength": 8,
+                    "maxLength": 256,
+                    "description": "Canonical ELI/AKN legal node URI (e.g., 'vn/nd/2020/123-nd-cp/art-10'). Provide node_uri or doc_uri.",
+                },
+                "doc_uri": {
+                    "type": "string",
+                    "minLength": 8,
+                    "maxLength": 256,
+                    "description": "Canonical ELI/AKN legal document URI (e.g., 'vn/nd/2020/123-nd-cp'). Provide node_uri or doc_uri.",
+                },
+                "date_a": {
+                    "type": "string",
+                    "format": "date",
+                    "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+                    "description": "Baseline ISO date (YYYY-MM-DD); must satisfy date_a <= date_b.",
+                },
+                "date_b": {
+                    "type": "string",
+                    "format": "date",
+                    "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+                    "description": "Comparison ISO date (YYYY-MM-DD); must satisfy date_a <= date_b.",
+                },
+                "entity_profile": {
+                    "type": "object",
+                    "additionalProperties": False,
+                    "required": ["entity_type"],
+                    "properties": {
+                        "entity_type": {
+                            "type": "string",
+                            "enum": [
+                                "sme",
+                                "hkd",
+                                "llc",
+                                "jsc",
+                                "fdi",
+                                "individual",
+                                "other",
+                            ],
+                        },
+                        "industry_code": {"type": "string", "minLength": 1},
+                        "annual_revenue_vnd": {"type": "number", "minimum": 0},
+                        "employee_count": {"type": "integer", "minimum": 0},
+                        "region_code": {"type": "string", "minLength": 1},
+                        "tax_method": {
+                            "type": "string",
+                            "enum": ["deduction", "direct", "presumptive"],
+                        },
+                    },
+                },
+                "entity_profile_id": {
+                    "type": "string",
+                    "format": "uuid",
+                    "description": "UUID of a saved tenant entity profile.",
+                },
+                "project_id": {
+                    "type": "string",
+                    "format": "uuid",
+                    "description": "UUID of a saved tenant compliance project.",
+                },
+                "domains": {
+                    "type": "array",
+                    "maxItems": 20,
+                    "items": {"type": "string", "minLength": 1},
+                    "description": "Optional legal domain slugs to scope compliance obligation deltas.",
+                },
+            },
+            "allOf": [
+                {
+                    "anyOf": [
+                        {"required": ["node_uri"]},
+                        {"required": ["doc_uri"]},
+                    ]
+                },
+                {
+                    "anyOf": [
+                        {"required": ["entity_profile"]},
+                        {"required": ["entity_profile_id"]},
+                        {"required": ["project_id"]},
+                    ]
+                },
+            ],
+        },
+    },
+)
+
+
 def _sanitize_gemini_schema(value: Any) -> Any:
     if isinstance(value, list):
         return [_sanitize_gemini_schema(item) for item in value]
@@ -473,14 +573,15 @@ def get_law_tool_definitions(
     include_paid: bool = True,
     read_only_only: bool = False,
     include_business_risk: bool = True,
+    include_regulatory_impact: bool = False,
     names: Sequence[LawToolName] | None = None,
 ) -> list[LawToolDefinition]:
     allowed_names = set(names) if names is not None else None
-    source_defs: tuple[LawToolDefinition, ...] = (
-        (*LAW_TOOL_DEFINITIONS, *BUSINESS_RISK_LAW_TOOL_DEFINITIONS)
-        if include_business_risk
-        else LAW_TOOL_DEFINITIONS
-    )
+    source_defs: list[LawToolDefinition] = list(LAW_TOOL_DEFINITIONS)
+    if include_regulatory_impact:
+        source_defs.extend(REGULATORY_IMPACT_LAW_TOOL_DEFINITIONS)
+    if include_business_risk:
+        source_defs.extend(BUSINESS_RISK_LAW_TOOL_DEFINITIONS)
     result: list[LawToolDefinition] = []
     for item in source_defs:
         if not include_paid and item["tier"] == "paid":
@@ -498,6 +599,7 @@ def to_openai_tools(
     include_paid: bool = True,
     read_only_only: bool = False,
     include_business_risk: bool = True,
+    include_regulatory_impact: bool = False,
     names: Sequence[LawToolName] | None = None,
 ) -> list[dict[str, Any]]:
     return [
@@ -513,6 +615,7 @@ def to_openai_tools(
             include_paid=include_paid,
             read_only_only=read_only_only,
             include_business_risk=include_business_risk,
+            include_regulatory_impact=include_regulatory_impact,
             names=names,
         )
     ]
@@ -523,6 +626,7 @@ def to_anthropic_tools(
     include_paid: bool = True,
     read_only_only: bool = False,
     include_business_risk: bool = True,
+    include_regulatory_impact: bool = False,
     names: Sequence[LawToolName] | None = None,
 ) -> list[dict[str, Any]]:
     return [
@@ -535,6 +639,7 @@ def to_anthropic_tools(
             include_paid=include_paid,
             read_only_only=read_only_only,
             include_business_risk=include_business_risk,
+            include_regulatory_impact=include_regulatory_impact,
             names=names,
         )
     ]
@@ -545,6 +650,7 @@ def to_gemini_tools(
     include_paid: bool = True,
     read_only_only: bool = False,
     include_business_risk: bool = True,
+    include_regulatory_impact: bool = False,
     names: Sequence[LawToolName] | None = None,
 ) -> list[dict[str, Any]]:
     return [
@@ -559,6 +665,7 @@ def to_gemini_tools(
                     include_paid=include_paid,
                     read_only_only=read_only_only,
                     include_business_risk=include_business_risk,
+                    include_regulatory_impact=include_regulatory_impact,
                     names=names,
                 )
             ]
@@ -574,6 +681,7 @@ def execute_law_tool(
     include_paid: bool = True,
     read_only_only: bool = False,
     include_business_risk: bool = True,
+    include_regulatory_impact: bool = False,
     names: Sequence[LawToolName] | None = None,
 ) -> Any:
     allowed = {
@@ -582,6 +690,7 @@ def execute_law_tool(
             include_paid=include_paid,
             read_only_only=read_only_only,
             include_business_risk=include_business_risk,
+            include_regulatory_impact=include_regulatory_impact,
             names=names,
         )
     }
@@ -664,6 +773,21 @@ def execute_law_tool(
             entity_profile_id=arguments.get("entity_profile_id"),
             subscription_scope=arguments.get("subscription_scope"),
             delivery_mode=arguments.get("delivery_mode"),
+        )
+    if name == "assess_regulatory_impact":
+        if "tenant_org_id" in arguments:
+            raise ValueError(
+                "tenant_org_id is strictly server-bound and must not be provided."
+            )
+        return client.assess_regulatory_impact(
+            date_a=arguments["date_a"],
+            date_b=arguments["date_b"],
+            node_uri=arguments.get("node_uri"),
+            doc_uri=arguments.get("doc_uri"),
+            entity_profile=arguments.get("entity_profile"),
+            entity_profile_id=arguments.get("entity_profile_id"),
+            project_id=arguments.get("project_id"),
+            domains=arguments.get("domains"),
         )
     if name == "check_business_risk":
         return client.check_business_risk(

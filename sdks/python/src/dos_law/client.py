@@ -16,12 +16,15 @@ from .business_risk import (
     _build_create_business_risk_correction_payload,
     _build_list_mst_watchlist_query,
     _build_subscribe_changes_payload,
+    _validate_iso_date,
+    _validate_non_negative_number,
     _validate_uuid,
 )
 from .types import (
     AddMstWatchlistItemInput,
     AddMstWatchlistResponse,
     AnnotationKind,
+    AssessRegulatoryImpactResponse,
     BrowseCatalogOutput,
     BrowseCatalogSort,
     CatalogDocTypeInput,
@@ -50,6 +53,7 @@ from .types import (
     WatchDeliveryMode,
     WatchSubscriptionScope,
 )
+from .uri import is_valid_document_uri, is_valid_node_uri
 
 
 @dataclass(frozen=True)
@@ -234,6 +238,142 @@ def _build_browse_catalog_query(
         "scope": scope,
         "province": cleaned_province,
     }
+
+
+_ENTITY_TYPE_SET = frozenset(
+    ("sme", "hkd", "llc", "jsc", "fdi", "individual", "other")
+)
+_TAX_METHOD_SET = frozenset(("deduction", "direct", "presumptive"))
+_ENTITY_PROFILE_ALLOWED_KEYS = frozenset(
+    (
+        "entity_type",
+        "industry_code",
+        "annual_revenue_vnd",
+        "employee_count",
+        "region_code",
+        "tax_method",
+    )
+)
+
+
+def _validate_entity_profile(
+    entity_profile: EntityProfile | Mapping[str, Any],
+) -> dict[str, Any]:
+    if not isinstance(entity_profile, Mapping):
+        raise ValueError("entity_profile must be a mapping.")
+    if "tenant_org_id" in entity_profile:
+        raise ValueError(
+            "tenant_org_id is strictly server-bound and must not be provided."
+        )
+    unknown_keys = set(entity_profile.keys()) - _ENTITY_PROFILE_ALLOWED_KEYS
+    if unknown_keys:
+        raise ValueError(
+            f"entity_profile contains unexpected keys: {sorted(unknown_keys)}"
+        )
+    entity_type = entity_profile.get("entity_type")
+    if not isinstance(entity_type, str) or entity_type not in _ENTITY_TYPE_SET:
+        raise ValueError(
+            "entity_profile.entity_type must be one of 'sme', 'hkd', 'llc', 'jsc', 'fdi', 'individual', or 'other'."
+        )
+    normalized: dict[str, Any] = {"entity_type": entity_type}
+    for str_key in ("industry_code", "region_code"):
+        if str_key in entity_profile and entity_profile[str_key] is not None:
+            raw_val = entity_profile[str_key]
+            if not isinstance(raw_val, str) or len(raw_val) < 1:
+                raise ValueError(f"entity_profile.{str_key} must be a non-empty string.")
+            normalized[str_key] = raw_val
+    if (
+        "annual_revenue_vnd" in entity_profile
+        and entity_profile["annual_revenue_vnd"] is not None
+    ):
+        normalized["annual_revenue_vnd"] = _validate_non_negative_number(
+            entity_profile["annual_revenue_vnd"],
+            field_name="entity_profile.annual_revenue_vnd",
+        )
+    if (
+        "employee_count" in entity_profile
+        and entity_profile["employee_count"] is not None
+    ):
+        emp = entity_profile["employee_count"]
+        if isinstance(emp, bool) or not isinstance(emp, int) or emp < 0:
+            raise ValueError(
+                "entity_profile.employee_count must be a non-negative integer."
+            )
+        normalized["employee_count"] = emp
+    if "tax_method" in entity_profile and entity_profile["tax_method"] is not None:
+        tax_method = entity_profile["tax_method"]
+        if not isinstance(tax_method, str) or tax_method not in _TAX_METHOD_SET:
+            raise ValueError(
+                "entity_profile.tax_method must be one of 'deduction', 'direct', or 'presumptive'."
+            )
+        normalized["tax_method"] = tax_method
+    return normalized
+
+
+def _build_assess_regulatory_impact_payload(
+    *,
+    date_a: str,
+    date_b: str,
+    node_uri: str | None = None,
+    doc_uri: str | None = None,
+    entity_profile: EntityProfile | Mapping[str, Any] | None = None,
+    entity_profile_id: str | None = None,
+    project_id: str | None = None,
+    domains: Sequence[str] | None = None,
+) -> dict[str, Any]:
+    """Build and validate a request/tool payload for assess_regulatory_impact.
+
+    tenant_org_id is strictly server-bound and never accepted here.
+    """
+    if node_uri is None and doc_uri is None:
+        raise ValueError(
+            "Provide either node_uri or doc_uri to assess regulatory impact."
+        )
+    if entity_profile is None and entity_profile_id is None and project_id is None:
+        raise ValueError(
+            "Provide entity_profile, entity_profile_id, or project_id."
+        )
+
+    validated_date_a = _validate_iso_date(date_a, field_name="date_a")
+    validated_date_b = _validate_iso_date(date_b, field_name="date_b")
+    if validated_date_a > validated_date_b:
+        raise ValueError("date_a must be less than or equal to date_b.")
+
+    payload: dict[str, Any] = {
+        "date_a": validated_date_a,
+        "date_b": validated_date_b,
+    }
+    if node_uri is not None:
+        if not is_valid_node_uri(node_uri):
+            raise ValueError(
+                "node_uri must be a valid canonical ELI/AKN legal node URI."
+            )
+        payload["node_uri"] = node_uri
+    if doc_uri is not None:
+        if not is_valid_document_uri(doc_uri):
+            raise ValueError(
+                "doc_uri must be a valid canonical ELI/AKN legal document URI."
+            )
+        payload["doc_uri"] = doc_uri
+    if entity_profile is not None:
+        payload["entity_profile"] = _validate_entity_profile(entity_profile)
+    if entity_profile_id is not None:
+        payload["entity_profile_id"] = _validate_uuid(
+            entity_profile_id, field_name="entity_profile_id"
+        )
+    if project_id is not None:
+        payload["project_id"] = _validate_uuid(project_id, field_name="project_id")
+    if domains is not None:
+        if not isinstance(domains, Sequence) or isinstance(domains, (str, bytes)):
+            raise ValueError("domains must be a sequence of non-empty strings.")
+        domains_list = list(domains)
+        if len(domains_list) > 20:
+            raise ValueError("domains must contain at most 20 items.")
+        for idx, item in enumerate(domains_list):
+            if not isinstance(item, str) or len(item) < 1:
+                raise ValueError(f"domains[{idx}] must be a non-empty string.")
+        payload["domains"] = domains_list
+    return payload
 
 
 class DosLawClient:
@@ -548,6 +688,36 @@ class DosLawClient:
         return self._request(
             "POST",
             "/compliance/obligations",
+            body=payload,
+            retryable=True,
+        )
+
+    def assess_regulatory_impact(
+        self,
+        *,
+        date_a: str,
+        date_b: str,
+        node_uri: str | None = None,
+        doc_uri: str | None = None,
+        entity_profile: EntityProfile | Mapping[str, Any] | None = None,
+        entity_profile_id: str | None = None,
+        project_id: str | None = None,
+        domains: Sequence[str] | None = None,
+    ) -> AssessRegulatoryImpactResponse:
+        # tenant_org_id is strictly server-bound and never accepted here.
+        payload = _build_assess_regulatory_impact_payload(
+            date_a=date_a,
+            date_b=date_b,
+            node_uri=node_uri,
+            doc_uri=doc_uri,
+            entity_profile=entity_profile,
+            entity_profile_id=entity_profile_id,
+            project_id=project_id,
+            domains=domains,
+        )
+        return self._request(
+            "POST",
+            "/compliance/impact",
             body=payload,
             retryable=True,
         )

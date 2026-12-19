@@ -60,7 +60,25 @@ invoice = client.check_invoice_vendor_risk(
 )
 ```
 
-> All 13 canonical tools (11 core legal tools + `check_business_risk` and `check_invoice_vendor_risk`) are included by default in `get_law_tool_definitions`, `to_openai_tools`, `to_anthropic_tools`, `to_gemini_tools`, `execute_law_tool`, and `async_execute_law_tool` (pass `include_business_risk=False` to restrict to the 11 core legal tools).
+> All 13 canonical tools (11 core legal tools + `check_business_risk` and `check_invoice_vendor_risk`) are included by default in `get_law_tool_definitions`, `to_openai_tools`, `to_anthropic_tools`, `to_gemini_tools`, `execute_law_tool`, and `async_execute_law_tool` (pass `include_business_risk=False` to restrict to the 11 core legal tools, and pass `include_regulatory_impact=True` to opt in to `assess_regulatory_impact` in Stage A).
+
+## Regulatory Impact Assessment (`POST /v1/law/compliance/impact`)
+
+`DosLawClient`, `AsyncDosLawClient`, `DosLawMcpClient`, and `AsyncDosLawMcpClient` expose `assess_regulatory_impact(...)` for deterministic before-vs-after legal diff + `human_approved` compliance obligation delta analysis (`human_review_required: True`):
+
+```python
+from dos_law import DosLawClient
+
+client = DosLawClient(api_key=os.environ["DOS_API_KEY"])
+impact = client.assess_regulatory_impact(
+    node_uri="vn/nd/2020/123-nd-cp/art-10",
+    date_a="2025-01-01",
+    date_b="2026-07-01",
+    entity_profile={"entity_type": "sme", "tax_method": "deduction"},
+    domains=["tax", "e-invoices"],
+)
+assert impact["human_review_required"] is True
+```
 
 ## AI Agent Tool Adapters & Automatic Retries
 
