@@ -17,6 +17,23 @@ Official **zero-dependency** Rust SDK (`edition = "2021"`, MSRV `1.75+`, `#![for
   - Constant-time HMAC-SHA256 webhook verifier with `±300s` replay window and duplicate-header rejection.
 - **Pluggable `HttpTransport`:** Built-in `StdHttpTransport` uses pure-Rust `std::net::TcpStream` for `http://` and secret-safe `curl --config -` stdin for `https://` (API keys never appear in process `argv`/`ps`), and lets production apps plug in `reqwest`, `ureq`, or any custom HTTP client.
 
+## Installation
+
+Install from [crates.io](https://crates.io/crates/dos-law):
+
+```bash
+cargo add dos-law
+```
+
+Or add it directly to your `Cargo.toml`:
+
+```toml
+[dependencies]
+dos-law = "0.11"
+```
+
+Pre-packaged `.crate` archives (e.g. `dos-law-<version>.crate`, built with zero external dependencies) are also attached to [GitHub Releases](https://github.com/DOS/Luat/releases) for air-gapped or offline vendoring.
+
 ## Quick Start
 
 ```rust
