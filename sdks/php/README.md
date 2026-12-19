@@ -13,7 +13,7 @@ Official, zero-dependency PHP 8.2+ SDK (`Apache-2.0`) for **DOS Legal Core API (
 
 ## Installation
 
-### Composer
+### Composer (Packagist)
 
 ```bash
 composer require dos-ai/law
@@ -21,11 +21,18 @@ composer require dos-ai/law
 
 Requires PHP `>= 8.2`, `ext-json`, and `ext-hash` (zero third-party runtime dependencies; uses `ext-curl` when available and falls back to PHP streams automatically).
 
-### Zero-Composer Standalone Autoloader
+> **Packagist & Release Notes:** `sdks/php/composer.json` is configured for [Packagist](https://packagist.org/packages/dos-ai/law) distribution via a subtree-split mirror of `sdks/php/` tagged on `v*` releases (`archive.exclude` strips `/tests` and `/bin/conformance.php` from dist archives). See [`docs/PUBLISHING.md`](../../docs/PUBLISHING.md) for maintainer setup and workflow status.
+
+### GitHub Release Tarball & Zero-Composer Autoloader
+
+If you prefer installing from a pinned release archive or running without Composer, download the release tarball from **[GitHub Releases](https://github.com/DOS/Luat/releases)**, verify its checksum, extract it, and include the built-in PSR-4 autoloader:
 
 ```php
 <?php
+// From the monorepo source tarball:
 require_once __DIR__ . '/sdks/php/src/Autoload.php';
+// Or from a standalone PHP SDK archive (root = sdks/php):
+// require_once __DIR__ . '/src/Autoload.php';
 ```
 
 Manage your API keys at **[https://luat.app/api-mcp](https://luat.app/api-mcp)**. Never commit real `dos_sk_...` keys to source control.

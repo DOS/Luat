@@ -4,6 +4,17 @@
     "type": "library",
     "license": "Apache-2.0",
     "homepage": "https://luat.app",
+    "authors": [
+        {
+            "name": "DOS.AI Legal Core Team",
+            "homepage": "https://github.com/DOS"
+        }
+    ],
+    "support": {
+        "issues": "https://github.com/DOS/Luat/issues",
+        "source": "https://github.com/DOS/Luat/tree/main/sdks/php",
+        "docs": "https://github.com/DOS/Luat/blob/main/sdks/php/README.md"
+    },
     "keywords": [
         "vietnam",
         "legal",
@@ -36,6 +47,12 @@
     },
     "scripts": {
         "test": "php tests/run.php"
+    },
+    "archive": {
+        "exclude": [
+            "/tests",
+            "/bin/conformance.php"
+        ]
     },
     "minimum-stability": "stable"
 }

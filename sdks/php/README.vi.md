@@ -13,7 +13,7 @@ SDK PHP 8.2+ chính thức không phụ thuộc thư viện ngoài (*zero-depend
 
 ## Cài đặt
 
-### Composer
+### Composer (Packagist)
 
 ```bash
 composer require dos-ai/law
@@ -21,11 +21,18 @@ composer require dos-ai/law
 
 Yêu cầu PHP `>= 8.2`, `ext-json` và `ext-hash` (không có thư viện bên thứ ba; tự động dùng `ext-curl` nếu có hoặc rơi về PHP streams).
 
-### Dùng trực tiếp không cần Composer
+> **Ghi chú Packagist & Bản phát hành:** `sdks/php/composer.json` được cấu hình sẵn sàng cho phân phối trên [Packagist](https://packagist.org/packages/dos-ai/law) thông qua mirror `git subtree split` của thư mục `sdks/php/` gắn tag `v*` (cấu hình `archive.exclude` loại bỏ `/tests` và `/bin/conformance.php` khỏi bản dist). Xem chi tiết thiết lập và trạng thái workflow tại [`docs/vi/PUBLISHING.md`](../../docs/vi/PUBLISHING.md).
+
+### Gói nén GitHub Release & Dùng trực tiếp không cần Composer
+
+Nếu bạn muốn cài đặt từ bản lưu trữ phát hành cố định hoặc chạy không cần Composer, hãy tải tarball phát hành tại **[GitHub Releases](https://github.com/DOS/Luat/releases)**, kiểm tra checksum, giải nén và nạp trực tiếp bộ autoloader PSR-4 tích hợp sẵn:
 
 ```php
 <?php
+// Từ tarball mã nguồn monorepo:
 require_once __DIR__ . '/sdks/php/src/Autoload.php';
+// Hoặc từ bản nén PHP SDK độc lập (thư mục gốc = sdks/php):
+// require_once __DIR__ . '/src/Autoload.php';
 ```
 
 Quản lý API key tại **[https://luat.app/api-mcp](https://luat.app/api-mcp)**. Không bao giờ commit khóa `dos_sk_...` thật vào mã nguồn.
