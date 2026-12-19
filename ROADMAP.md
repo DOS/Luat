@@ -19,7 +19,7 @@ This roadmap tracks the **DOS Legal Open Ecosystem (`DOS/Luat`)** — public SDK
 
 ---
 
-## Shipped Milestones (`v0.1.0` – `v0.9.0`)
+## Shipped Milestones (`v0.1.0` – `v0.10.0`)
 
 ### `v0.1.0` (2026-12-11) — Specs, MCP, TS/Python SDKs & Conformance Foundation
 - Established Closed Core + Open Ecosystem (`Apache-2.0`) repository layout and boundary guards.

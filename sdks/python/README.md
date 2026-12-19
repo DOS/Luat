@@ -60,7 +60,7 @@ invoice = client.check_invoice_vendor_risk(
 )
 ```
 
-> All 13 canonical tools (11 core legal tools + `check_business_risk` and `check_invoice_vendor_risk`) are included by default in `get_law_tool_definitions`, `to_openai_tools`, `to_anthropic_tools`, `to_gemini_tools`, `execute_law_tool`, and `async_execute_law_tool` (pass `include_business_risk=False` to restrict to the 11 core legal tools, and pass `include_regulatory_impact=True` to opt in to `assess_regulatory_impact` in Stage A).
+> All 14 canonical tools (11 core legal tools + `assess_regulatory_impact` at #12 + `check_business_risk` and `check_invoice_vendor_risk`) are included by default in `get_law_tool_definitions`, `to_openai_tools`, `to_anthropic_tools`, `to_gemini_tools`, `execute_law_tool`, and `async_execute_law_tool` (pass `include_regulatory_impact=False` or `include_business_risk=False` to opt out).
 
 ## Regulatory Impact Assessment (`POST /v1/law/compliance/impact`)
 

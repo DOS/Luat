@@ -65,7 +65,7 @@ claude mcp add --transport http dos-law https://api.dos.ai/mcp/law \
 
 ---
 
-## Exposed MCP Tools (13 Tools Aligned with `mcp/tools.json`)
+## Exposed MCP Tools (14 Tools Aligned with `mcp/tools.json`)
 
 | # | Tool | Tier / Mode | Purpose |
 |---:|---|---|---|
@@ -80,8 +80,9 @@ claude mcp add --transport http dos-law https://api.dos.ai/mcp/law \
 | 9 | `verify_citation` | Free (Knowledge) | Anti-hallucination verifier checking existence, effectiveness, and claim support |
 | 10 | `check_obligations` | Paid (Execution) | Deterministic `human_approved` Compliance Rules backed by Gold `source_version_ids` |
 | 11 | `subscribe_changes` | Paid (Watch) | Register in-app or HTTPS Legal Watch webhooks (`subscription_scope`, `delivery_mode`; `tenant_org_id` strictly server-bound; SSRF-protected) |
-| 12 | `check_business_risk` | Paid (Risk) | Look up Vietnamese taxpayer registration status (MST/HKD) & public risk bulletins (Tax, BHXH, Procurement) with official deep links |
-| 13 | `check_invoice_vendor_risk` | Paid (Risk) | Evaluate point-in-time e-invoice vendor legal risk against historical tax notice windows & Gate 4 cashless thresholds |
+| 12 | `assess_regulatory_impact` | Paid (Impact) | Deterministic before-vs-after regulatory impact assessment correlating legal diffs with `human_approved` compliance obligations (always `human_review_required: true`) |
+| 13 | `check_business_risk` | Paid (Risk) | Look up Vietnamese taxpayer registration status (MST/HKD) & public risk bulletins (Tax, BHXH, Procurement) with official deep links |
+| 14 | `check_invoice_vendor_risk` | Paid (Risk) | Evaluate point-in-time e-invoice vendor legal risk against historical tax notice windows & Gate 4 cashless thresholds |
 
 ---
 

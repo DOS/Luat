@@ -687,15 +687,15 @@ export function getLawToolDefinitions(
   const includePaid = options?.includePaid ?? true;
   const readOnlyOnly = options?.readOnlyOnly ?? false;
   const includeBusinessRisk = options?.includeBusinessRisk ?? true;
-  const includeRegulatoryImpact = options?.includeRegulatoryImpact ?? false;
+  const includeRegulatoryImpact = options?.includeRegulatoryImpact ?? true;
   const allowedNames = options?.names ? new Set(options.names) : null;
 
   const pool: LawToolDefinition[] = [...LAW_TOOL_DEFINITIONS];
-  if (includeBusinessRisk) {
-    pool.push(...BUSINESS_RISK_LAW_TOOL_DEFINITIONS);
-  }
   if (includeRegulatoryImpact) {
     pool.push(ASSESS_REGULATORY_IMPACT_TOOL_DEFINITION);
+  }
+  if (includeBusinessRisk) {
+    pool.push(...BUSINESS_RISK_LAW_TOOL_DEFINITIONS);
   }
 
   return pool.filter((def) => {

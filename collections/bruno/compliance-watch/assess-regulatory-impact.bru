@@ -1,0 +1,48 @@
+meta {
+  name: Assess Regulatory Impact
+  type: http
+  seq: 2
+}
+
+post {
+  url: {{base_url}}/compliance/impact
+  body: json
+  auth: bearer
+}
+
+headers {
+  Content-Type: application/json
+  Accept: application/json
+}
+
+auth:bearer {
+  token: {{api_key}}
+}
+
+body:json {
+  {
+    "node_uri": "vn/nd/2020/123-nd-cp/art-10/cl-2",
+    "date_a": "2025-01-01",
+    "date_b": "2026-07-01",
+    "entity_profile": {
+      "entity_type": "sme",
+      "industry_code": "4711",
+      "annual_revenue_vnd": 5000000000,
+      "employee_count": 25,
+      "tax_method": "deduction"
+    },
+    "domains": [
+      "tax",
+      "e-invoices"
+    ]
+  }
+}
+
+docs {
+  Deterministic before-vs-after regulatory impact assessment correlating legal diffs with human-approved compliance obligations
+
+  Paid tenant endpoint that correlates clause-level legal diffs between date_a and date_b (date_a <= date_b) with human_approved compliance obligation deltas for an inline entity_profile, saved entity_profile_id, or project_id. Always returns human_review_required: true.
+
+  Operation ID: assessRegulatoryImpact
+  Access: Paid tier
+}

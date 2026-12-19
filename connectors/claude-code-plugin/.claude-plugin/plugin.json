@@ -1,7 +1,7 @@
 {
   "name": "dos-law",
-  "version": "0.9.0",
-  "description": "Vietnamese bitemporal legal intelligence & Business Risk plugin for Claude Code (https://api.dos.ai/mcp/law): Streamable HTTP MCP server with 13 structured tools, Canonical ELI/AKN URI grounding, point-in-time as_of_date checks, and fail-closed citation verification commands.",
+  "version": "0.10.0",
+  "description": "Vietnamese bitemporal legal intelligence, Regulatory Impact Assessment, & Business Risk plugin for Claude Code (https://api.dos.ai/mcp/law): Streamable HTTP MCP server with 14 structured tools, Canonical ELI/AKN URI grounding, point-in-time as_of_date checks, and fail-closed citation verification commands.",
   "author": {
     "name": "DOS",
     "url": "https://luat.app/api-mcp"

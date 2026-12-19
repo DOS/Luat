@@ -525,18 +525,13 @@ class RegulatoryImpactMcpAndAsyncTests(unittest.TestCase):
         )
 
 
-class RegulatoryImpactAgentToolsStageAGuardTests(unittest.TestCase):
-    def test_stage_a_guard_excludes_by_default_and_includes_when_opted_in(self) -> None:
+class RegulatoryImpactAgentToolsTests(unittest.TestCase):
+    def test_included_by_default_at_position_12_and_allows_opt_out(self) -> None:
         default_defs = get_law_tool_definitions()
-        self.assertEqual(len(default_defs), 13)
-        self.assertNotIn(
-            "assess_regulatory_impact", [t["name"] for t in default_defs]
-        )
-
-        opted_in = get_law_tool_definitions(include_regulatory_impact=True)
-        self.assertEqual(len(opted_in), 14)
+        self.assertEqual(len(default_defs), 14)
+        self.assertEqual(default_defs[11]["name"], "assess_regulatory_impact")
         impact_tool = next(
-            t for t in opted_in if t["name"] == "assess_regulatory_impact"
+            t for t in default_defs if t["name"] == "assess_regulatory_impact"
         )
         self.assertEqual(impact_tool["tier"], "paid")
         self.assertTrue(impact_tool["read_only"])
@@ -545,24 +540,26 @@ class RegulatoryImpactAgentToolsStageAGuardTests(unittest.TestCase):
             impact_tool["input_schema"]["required"], ["date_a", "date_b"]
         )
 
-        # Free-only filter excludes paid assess_regulatory_impact even when opted in
-        free_opted_in = get_law_tool_definitions(
-            include_paid=False, include_regulatory_impact=True
-        )
+        opted_out = get_law_tool_definitions(include_regulatory_impact=False)
+        self.assertEqual(len(opted_out), 13)
         self.assertNotIn(
-            "assess_regulatory_impact", [t["name"] for t in free_opted_in]
+            "assess_regulatory_impact", [t["name"] for t in opted_out]
         )
 
-        # OpenAI / Anthropic / Gemini adapters respect include_regulatory_impact
-        openai_tools = to_openai_tools(include_regulatory_impact=True)
-        self.assertEqual(len(openai_tools), 14)
-        anthropic_tools = to_anthropic_tools(
-            include_regulatory_impact=True, names=["assess_regulatory_impact"]
+        # Free-only filter excludes paid assess_regulatory_impact
+        free_tools = get_law_tool_definitions(include_paid=False)
+        self.assertNotIn(
+            "assess_regulatory_impact", [t["name"] for t in free_tools]
         )
+
+        # OpenAI / Anthropic / Gemini adapters include all 14 tools by default
+        openai_tools = to_openai_tools()
+        self.assertEqual(len(openai_tools), 14)
+        anthropic_tools = to_anthropic_tools(names=["assess_regulatory_impact"])
         self.assertEqual(len(anthropic_tools), 1)
         self.assertEqual(anthropic_tools[0]["name"], "assess_regulatory_impact")
 
-        gemini_tools = to_gemini_tools(include_regulatory_impact=True)
+        gemini_tools = to_gemini_tools()
         self.assertEqual(len(gemini_tools[0]["function_declarations"]), 14)
         serialized = json.dumps(
             [d["parameters"] for d in gemini_tools[0]["function_declarations"]]
@@ -570,7 +567,7 @@ class RegulatoryImpactAgentToolsStageAGuardTests(unittest.TestCase):
         self.assertNotIn("additionalProperties", serialized)
         self.assertNotIn("tenant_org_id", serialized)
 
-    def test_execute_and_async_execute_guard_and_reject_tenant_org_id(self) -> None:
+    def test_execute_and_async_execute_opt_out_and_reject_tenant_org_id(self) -> None:
         calls: list[tuple[str, str, dict[str, Any]]] = []
 
         def transport(
@@ -598,27 +595,30 @@ class RegulatoryImpactAgentToolsStageAGuardTests(unittest.TestCase):
             "entity_profile": {"entity_type": "sme"},
         }
 
-        # Blocked by default (Stage A guard)
+        # Blocked when opted out
         with self.assertRaises(ValueError):
-            execute_law_tool(sync_client, "assess_regulatory_impact", valid_args)
+            execute_law_tool(
+                sync_client,
+                "assess_regulatory_impact",
+                valid_args,
+                include_regulatory_impact=False,
+            )
 
-        # Allowed when opted in
+        # Allowed by default
         res = execute_law_tool(
             sync_client,
             "assess_regulatory_impact",
             valid_args,
-            include_regulatory_impact=True,
         )
         self.assertEqual(res["impact_level"], "high")
         self.assertEqual(calls[0][1], "/v1/law/compliance/impact")
 
-        # Strictly rejects tenant_org_id even when opted in
+        # Strictly rejects tenant_org_id
         with self.assertRaises(ValueError):
             execute_law_tool(
                 sync_client,
                 "assess_regulatory_impact",
                 {**valid_args, "tenant_org_id": "forged"},
-                include_regulatory_impact=True,
             )
 
         # Async execute parity
@@ -628,14 +628,16 @@ class RegulatoryImpactAgentToolsStageAGuardTests(unittest.TestCase):
             ) as async_client:
                 with self.assertRaises(ValueError):
                     await async_execute_law_tool(
-                        async_client, "assess_regulatory_impact", valid_args
+                        async_client,
+                        "assess_regulatory_impact",
+                        valid_args,
+                        include_regulatory_impact=False,
                     )
 
                 async_res = await async_execute_law_tool(
                     async_client,
                     "assess_regulatory_impact",
                     valid_args,
-                    include_regulatory_impact=True,
                 )
                 self.assertTrue(async_res["human_review_required"])
 
@@ -644,7 +646,6 @@ class RegulatoryImpactAgentToolsStageAGuardTests(unittest.TestCase):
                         async_client,
                         "assess_regulatory_impact",
                         {**valid_args, "tenant_org_id": "forged"},
-                        include_regulatory_impact=True,
                     )
 
         asyncio.run(run_async())

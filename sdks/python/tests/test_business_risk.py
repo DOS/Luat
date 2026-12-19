@@ -525,17 +525,18 @@ class BusinessRiskMcpAndAgentToolsTests(unittest.TestCase):
         )
 
     def test_business_risk_tools_enabled_by_default_and_opt_out_flag(self) -> None:
-        # v0.9.0 default: all 13 tools, subscribe_changes supports subscription_scope & delivery_mode
+        # v0.10.0 default: all 14 tools, subscribe_changes supports subscription_scope & delivery_mode
         default_defs = get_law_tool_definitions()
-        self.assertEqual(len(default_defs), 13)
+        self.assertEqual(len(default_defs), 14)
+        self.assertEqual(default_defs[11]["name"], "assess_regulatory_impact")
         sub_def = next(d for d in default_defs if d["name"] == "subscribe_changes")
         self.assertNotIn("required", sub_def["input_schema"])
         self.assertIn("anyOf", sub_def["input_schema"])
         self.assertIn("allOf", sub_def["input_schema"])
 
-        # Opt-out include_business_risk=False: 11 core legal tools
+        # Opt-out include_business_risk=False: 12 legal tools (11 core + assess_regulatory_impact)
         core_defs = get_law_tool_definitions(include_business_risk=False)
-        self.assertEqual(len(core_defs), 11)
+        self.assertEqual(len(core_defs), 12)
 
         # Business Risk tools are paid & read-only
         self.assertEqual(len(BUSINESS_RISK_LAW_TOOL_DEFINITIONS), 2)
@@ -547,11 +548,11 @@ class BusinessRiskMcpAndAgentToolsTests(unittest.TestCase):
             ["check_business_risk", "check_invoice_vendor_risk"],
         )
 
-        self.assertEqual(len(to_openai_tools()), 13)
-        self.assertEqual(len(to_anthropic_tools()), 13)
+        self.assertEqual(len(to_openai_tools()), 14)
+        self.assertEqual(len(to_anthropic_tools()), 14)
         self.assertEqual(
             len(to_gemini_tools()[0]["function_declarations"]),
-            13,
+            14,
         )
 
         calls: list[tuple[str, str, dict[str, Any] | None]] = []
@@ -740,7 +741,7 @@ class BusinessRiskAsyncTests(unittest.IsolatedAsyncioTestCase):
         )
 
     def test_stage_a_version_stays_0_8_0(self) -> None:
-        self.assertEqual(dos_law.__version__, "0.9.0")
+        self.assertEqual(dos_law.__version__, "0.10.0")
 
 
 if __name__ == "__main__":

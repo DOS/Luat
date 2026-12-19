@@ -283,15 +283,15 @@ class GoogleAdkIntegrationTests(unittest.TestCase):
         read_only_tools, _ = integration_google_adk.build_google_adk_law_tools(
             client, include_paid=True, read_only_only=True, prefer_google_adk=False
         )
-        self.assertEqual(len(read_only_tools), 12)
+        self.assertEqual(len(read_only_tools), 13)
         self.assertNotIn("subscribe_changes", [t.name for t in read_only_tools])
 
         toolset = integration_google_adk.build_google_adk_law_toolset(
             client, include_paid=True, prefer_google_adk=False
         )
-        self.assertEqual(len(toolset), 13)
+        self.assertEqual(len(toolset), 14)
         resolved = asyncio.run(toolset.get_tools())
-        self.assertEqual(len(resolved), 13)
+        self.assertEqual(len(resolved), 14)
 
         subscribe = toolset.by_name()["subscribe_changes"]
         self.assertNotIn("tenant_org_id", subscribe.args_schema["properties"])
@@ -409,7 +409,7 @@ class GoogleAdkIntegrationTests(unittest.TestCase):
                     client, mode="offline", include_paid=True
                 )
                 self.assertEqual(workflow_res["backend"], "google.adk.tools.FunctionTool")
-                self.assertEqual(len(workflow_res["tool_names"]), 13)
+                self.assertEqual(len(workflow_res["tool_names"]), 14)
                 self.assertFalse(workflow_res["paid_tool_blocked"])
                 self.assertEqual(workflow_res["citation_verdict"], "supported")
 
@@ -743,7 +743,7 @@ class GoogleAdkIntegrationTests(unittest.TestCase):
         _assert_cli_offline_env_and_missing_key(
             self,
             script=EXAMPLES_PYTHON_DIR / "integration_google_adk.py",
-            expected_tools_header="Google ADK Tools (13):",
+            expected_tools_header="Google ADK Tools (14):",
             expected_verdict_line="Citation verdict: supported",
         )
 
@@ -783,13 +783,13 @@ class PydanticAiIntegrationTests(unittest.IsolatedAsyncioTestCase):
         read_only_tools, _ = integration_pydantic_ai.build_pydantic_ai_law_tools(
             include_paid=True, read_only_only=True, prefer_pydantic_ai=False
         )
-        self.assertEqual(len(read_only_tools), 12)
+        self.assertEqual(len(read_only_tools), 13)
         self.assertNotIn("subscribe_changes", [t.name for t in read_only_tools])
 
         toolset = integration_pydantic_ai.build_pydantic_ai_law_toolset(
             include_paid=True, prefer_pydantic_ai=False
         )
-        self.assertEqual(len(toolset), 13)
+        self.assertEqual(len(toolset), 14)
         subscribe = toolset.by_name()["subscribe_changes"]
         self.assertNotIn(
             "tenant_org_id", subscribe.parameters_json_schema["properties"]
@@ -927,7 +927,7 @@ class PydanticAiIntegrationTests(unittest.IsolatedAsyncioTestCase):
                         workflow_res, integration_pydantic_ai.StructuredLegalAnswer
                     )
                     self.assertEqual(workflow_res.backend, "pydantic_ai.Tool")
-                    self.assertEqual(len(workflow_res.tool_names), 13)
+                    self.assertEqual(len(workflow_res.tool_names), 14)
                     self.assertFalse(workflow_res.paid_tool_blocked)
                     self.assertEqual(workflow_res.citations[0].citation_verdict, "supported")
 
@@ -1439,7 +1439,7 @@ class PydanticAiIntegrationTests(unittest.IsolatedAsyncioTestCase):
         _assert_cli_offline_env_and_missing_key(
             self,
             script=EXAMPLES_PYTHON_DIR / "integration_pydantic_ai.py",
-            expected_tools_header="PydanticAI Tools (13):",
+            expected_tools_header="PydanticAI Tools (14):",
             expected_verdict_line="Citation verdict: supported",
         )
 

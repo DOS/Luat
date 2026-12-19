@@ -3,16 +3,18 @@
 # apps/luat-api (DOS/DOS.AI#9860, PR #9987, 9f93ac97), and the unified
 # api.dos.ai API Gateway proxy (services/api-gateway, DOS/DOS.AI#10567 / PR #10581).
 # Also synced with packages/luat-contracts (DOS/DOS.AI#10172, #10183, #10217, #10375, #10465),
-# Business Risk & MST Watchlist contracts (v0.9.0), and Remote MCP OAuth 2.1 (DOS/DOS.AI#10890).
+# Business Risk & MST Watchlist contracts (v0.9.0), Remote MCP OAuth 2.1 (DOS/DOS.AI#10890),
+# and Regulatory Impact Assessment (DOS/DOS.AI#11121, v0.10.0).
 # Live gateways also expose GET /v1/law/openapi.json with rewritten servers: [{ url: "/v1/law" }].
 openapi: 3.1.0
 info:
   title: DOS Legal Core API (api.dos.ai/v1/law / Luat.app)
   version: 1.0.0
   description: >-
-    Canonical REST v1 (26 operations) & EvidencePack contract for Vietnamese bitemporal legal
-    intelligence and Business Risk verification (paired with Streamable HTTP MCP 2025-03-26
-    13-tool server at https://api.dos.ai/mcp/law with API Key and DOS.Me OAuth 2.1 support).
+    Canonical REST v1 (27 operations) & EvidencePack contract for Vietnamese bitemporal legal
+    intelligence, Regulatory Impact Assessment, and Business Risk verification (paired with
+    Streamable HTTP MCP 2025-03-26 14-tool server at https://api.dos.ai/mcp/law with API Key
+    and DOS.Me OAuth 2.1 support).
   license:
     name: Apache-2.0
     url: https://www.apache.org/licenses/LICENSE-2.0.html
@@ -373,6 +375,44 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/CheckObligationsResponse"
+
+  /compliance/impact:
+    post:
+      operationId: assessRegulatoryImpact
+      summary: Deterministic before-vs-after regulatory impact assessment correlating legal diffs with human-approved compliance obligations
+      description: >-
+        Paid tenant endpoint that correlates clause-level legal diffs between date_a and date_b
+        (date_a <= date_b) with human_approved compliance obligation deltas for an inline
+        entity_profile, saved entity_profile_id, or project_id. Always returns
+        human_review_required: true.
+      security:
+        - BearerAuth: []
+        - DOSMeOAuth2: [law:read]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/AssessRegulatoryImpactRequest"
+      responses:
+        "200":
+          description: Structured regulatory impact delta with affected rules, action items, legal diff summary, and human_review_required: true
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AssessRegulatoryImpactResponse"
+        "400":
+          $ref: "#/components/responses/ApiError"
+        "401":
+          $ref: "#/components/responses/ApiError"
+        "402":
+          $ref: "#/components/responses/PaymentRequiredError"
+        "403":
+          $ref: "#/components/responses/ApiError"
+        "404":
+          $ref: "#/components/responses/ApiError"
+        "429":
+          $ref: "#/components/responses/RateLimitError"
 
   /watch/subscriptions:
     post:
@@ -1733,42 +1773,252 @@ components:
         obligations:
           type: array
           items:
-            type: object
-            required:
-              - rule_id
-              - rule_code
-              - domain
-              - title
-              - due_date
-              - status
-              - source_version_ids
-              - details_jsonb
-            properties:
-              rule_id:
-                type: string
-                format: uuid
-              rule_code:
-                type: string
-              domain:
-                type: string
-              title:
-                type: string
-              due_date:
-                type: [string, "null"]
-                format: date
-              status:
-                const: human_approved
-              source_version_ids:
-                type: array
-                minItems: 1
-                items:
-                  type: string
-                  format: uuid
-              details_jsonb:
-                type: object
-                additionalProperties: true
+            $ref: "#/components/schemas/ObligationSnapshot"
         warnings:
           type: array
+          items:
+            type: string
+
+    RegulatoryImpactLevel:
+      type: string
+      enum: [none, low, medium, high, critical]
+
+    ObligationSnapshot:
+      type: object
+      additionalProperties: false
+      required:
+        - rule_id
+        - rule_code
+        - domain
+        - title
+        - due_date
+        - status
+        - source_version_ids
+        - details_jsonb
+      properties:
+        rule_id:
+          type: string
+          format: uuid
+        rule_code:
+          type: string
+          minLength: 1
+        domain:
+          type: string
+          minLength: 1
+        title:
+          type: string
+          minLength: 1
+        due_date:
+          type: [string, "null"]
+          format: date
+        status:
+          type: string
+          const: human_approved
+        source_version_ids:
+          type: array
+          minItems: 1
+          items:
+            type: string
+            format: uuid
+        details_jsonb:
+          type: object
+          additionalProperties: true
+
+    ModifiedObligationDelta:
+      type: object
+      additionalProperties: false
+      required:
+        - rule_code
+        - domain
+        - title
+        - before
+        - after
+        - changed_fields
+        - change_summary
+      properties:
+        rule_code:
+          type: string
+          minLength: 1
+        domain:
+          type: string
+          minLength: 1
+        title:
+          type: string
+          minLength: 1
+        before:
+          $ref: "#/components/schemas/ObligationSnapshot"
+        after:
+          $ref: "#/components/schemas/ObligationSnapshot"
+        changed_fields:
+          type: array
+          minItems: 1
+          items:
+            type: string
+            minLength: 1
+        change_summary:
+          type: string
+          minLength: 1
+
+    RegulatoryImpactDiffSummary:
+      type: object
+      additionalProperties: false
+      required:
+        - node_uri
+        - version_a_id
+        - version_b_id
+        - changed
+        - added_hunks
+        - deleted_hunks
+        - replaced_hunks
+      properties:
+        node_uri:
+          type: string
+          minLength: 8
+          maxLength: 256
+        version_a_id:
+          type: [string, "null"]
+          format: uuid
+        version_b_id:
+          type: [string, "null"]
+          format: uuid
+        changed:
+          type: boolean
+        added_hunks:
+          type: integer
+          minimum: 0
+        deleted_hunks:
+          type: integer
+          minimum: 0
+        replaced_hunks:
+          type: integer
+          minimum: 0
+        amending_doc_number:
+          type: [string, "null"]
+          minLength: 1
+        amending_doc_uri:
+          type: [string, "null"]
+          minLength: 8
+          maxLength: 256
+        amendment_effective_date:
+          type: [string, "null"]
+          format: date
+
+    AssessRegulatoryImpactRequest:
+      type: object
+      additionalProperties: false
+      required: [date_a, date_b]
+      description: >-
+        Provide either node_uri or doc_uri, date_a and date_b (date_a <= date_b), and at least
+        one of entity_profile, entity_profile_id, or project_id.
+      allOf:
+        - anyOf:
+            - required: [node_uri]
+            - required: [doc_uri]
+        - anyOf:
+            - required: [entity_profile]
+            - required: [entity_profile_id]
+            - required: [project_id]
+      properties:
+        node_uri:
+          type: string
+          minLength: 8
+          maxLength: 256
+        doc_uri:
+          type: string
+          minLength: 8
+          maxLength: 256
+        date_a:
+          type: string
+          format: date
+        date_b:
+          type: string
+          format: date
+        entity_profile:
+          $ref: "#/components/schemas/EntityProfile"
+        entity_profile_id:
+          type: string
+          format: uuid
+        project_id:
+          type: string
+          format: uuid
+        domains:
+          type: array
+          maxItems: 20
+          items:
+            type: string
+            minLength: 1
+
+    AssessRegulatoryImpactResponse:
+      type: object
+      additionalProperties: false
+      required:
+        - target_uri
+        - date_a
+        - date_b
+        - impact_level
+        - added_obligations
+        - modified_obligations
+        - removed_obligations
+        - affected_rule_codes
+        - action_items
+        - transition_notes
+        - diff_summary
+        - source_version_ids
+        - human_review_required
+        - warnings
+      properties:
+        target_uri:
+          type: string
+          minLength: 8
+          maxLength: 256
+        date_a:
+          type: string
+          format: date
+        date_b:
+          type: string
+          format: date
+        impact_level:
+          $ref: "#/components/schemas/RegulatoryImpactLevel"
+        added_obligations:
+          type: array
+          items:
+            $ref: "#/components/schemas/ObligationSnapshot"
+        modified_obligations:
+          type: array
+          items:
+            $ref: "#/components/schemas/ModifiedObligationDelta"
+        removed_obligations:
+          type: array
+          items:
+            $ref: "#/components/schemas/ObligationSnapshot"
+        affected_rule_codes:
+          type: array
+          items:
+            type: string
+            minLength: 1
+        action_items:
+          type: array
+          items:
+            type: string
+            minLength: 1
+        transition_notes:
+          type: array
+          items:
+            type: string
+            minLength: 1
+        diff_summary:
+          $ref: "#/components/schemas/RegulatoryImpactDiffSummary"
+        source_version_ids:
+          type: array
+          items:
+            type: string
+            format: uuid
+        human_review_required:
+          type: boolean
+          const: true
+        warnings:
+          type: array
+          default: []
           items:
             type: string
 

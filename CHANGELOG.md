@@ -6,6 +6,16 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.10.0] - 2026-12-19
+
+### Added
+- **Regulatory Impact Assessment Across All 5 SDKs (`sdks/{typescript,python,go,php,dotnet}/`):** Added full REST (`POST /v1/law/compliance/impact`) and MCP (`assess_regulatory_impact`) support with strict client-side validation (`node_uri` or `doc_uri`, `date_a <= date_b`, `entity_profile` / `entity_profile_id` / `project_id`, server-bound `tenant_org_id` guard, non-retryable POST) and strongly typed `AssessRegulatoryImpactRequest`/`Response`, `ObligationSnapshot`, `ModifiedObligationDelta`, and `RegulatoryImpactDiffSummary` models (`#173`–`#177`).
+- **27-Route OpenAPI v1 & 14-Tool MCP Manifest (`docs/openapi-v1.yaml`, `mcp/tools.json`):** Atomically expanded OpenAPI from 26 to 27 REST operations (`POST /compliance/impact`, `operationId: assessRegulatoryImpact`, Paid tenant tier, `BearerAuth` + `DOSMeOAuth2: [law:read]`) and expanded `mcp/tools.json` from 13 to 14 tools with `assess_regulatory_impact` at canonical position #12 (`#178`).
+- **Collections, AI Rules, Claude Code Plugin & Offline Docs Portal (`collections/`, `connectors/`, `docs/`, `site/`):** Regenerated Postman/Insomnia/Bruno collections (28 operations = 27 REST v1 + `GET /openapi.json`), updated all 4 AI rule packs and the Claude Code plugin to all 14 MCP tools, added bilingual documentation (`docs/{,vi/}{mcp-tools,quickstart}.md`), and added zero-network offline Sandbox Explorer fixtures for `POST /compliance/impact` and `assess_regulatory_impact` in `site/` (`#178`).
+
+### Changed
+- **Default 14-Tool Agent Adapters & 5-SDK Conformance (`sdks/{typescript,python}/`, `scripts/run-conformance.mjs`):** Flipped `includeRegulatoryImpact` / `include_regulatory_impact` default to `true` at canonical position #12 across TypeScript and Python agent-tool adapters (updating `examples/typescript/integration-claude-agent.ts` to all 14 tools), expanded `scripts/run-conformance.mjs` to test all 27 REST routes + 14 MCP tools across TS, Python, Go, PHP, and .NET, and bumped active version from `0.9.0` to `0.10.0` across all 5 SDKs, `server.json`, Claude Code plugin, bot starters, `scripts/precommit-audit-citations.mjs`, docs, and tests (`#178`).
+
 ## [0.9.0] - 2026-12-17
 
 ### Added

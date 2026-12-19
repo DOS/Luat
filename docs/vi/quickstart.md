@@ -12,11 +12,11 @@ Truy cập **[https://luat.app](https://luat.app)** để tra cứu miễn phí 
 
 ## 2. Nền tảng Developer API & MCP thống nhất (`api.dos.ai`)
 
-> **1 tên miền gốc thống nhất + Xác thực song song (`dos_sk_...` & `DOS.Me` OAuth 2.1):** Toàn bộ 26 endpoint REST v1 (`https://api.dos.ai/v1/law`, Beta: `https://beta-api.dos.ai/v1/law`), máy chủ Remote MCP 13 công cụ (`https://api.dos.ai/mcp/law`, Beta: `https://beta-api.dos.ai/mcp/law`) và OpenAPI (`GET https://api.dos.ai/v1/law/openapi.json`) dùng chung gateway `api.dos.ai` với **1 API key `dos_sk_...`** hoặc **đăng nhập 1-click `DOS.Me` OAuth 2.1** (PKCE S256, scopes `law:read`, `law:risk:read`, `law:watch:write`, bật trên Gateway qua `LAW_MCP_OAUTH_ENABLED`). Xem thêm tại **[https://luat.app/api-mcp](https://luat.app/api-mcp)**.
+> **1 tên miền gốc thống nhất + Xác thực song song (`dos_sk_...` & `DOS.Me` OAuth 2.1):** Toàn bộ 27 endpoint REST v1 (`https://api.dos.ai/v1/law`, Beta: `https://beta-api.dos.ai/v1/law`), máy chủ Remote MCP 14 công cụ (`https://api.dos.ai/mcp/law`, Beta: `https://beta-api.dos.ai/mcp/law`) và OpenAPI (`GET https://api.dos.ai/v1/law/openapi.json`) dùng chung gateway `api.dos.ai` với **1 API key `dos_sk_...`** hoặc **đăng nhập 1-click `DOS.Me` OAuth 2.1** (PKCE S256, scopes `law:read`, `law:risk:read`, `law:watch:write`, bật trên Gateway qua `LAW_MCP_OAUTH_ENABLED`). Xem thêm tại **[https://luat.app/api-mcp](https://luat.app/api-mcp)**.
 >
 > **Người dùng Claude.ai Web/Mobile & ChatGPT Connector:** Bạn có thể kết nối trực tiếp tới `https://api.dos.ai/mcp/law` mà **không cần** cài đặt mã nguồn từ GitHub; đăng nhập 1-click **DOS.Me OAuth** được vận hành phía server bởi `api.dos.ai`. Repository này chỉ lưu trữ cấu hình CLI/IDE cục bộ, tệp OpenAPI cho Custom GPT Action và các SDK (xem [`../../connectors/README.vi.md`](../../connectors/README.vi.md)).
 >
-> **Lưu ý khả dụng (Production & Beta):** Các endpoint Production `https://api.dos.ai/v1/law` (`200 OK` tại `/openapi.json`) và `https://api.dos.ai/mcp/law` (cổng xác thực `dos_sk_*` trực tiếp) đã **LIVE** song song với Beta (`https://beta-api.dos.ai/v1/law` và `https://beta-api.dos.ai/mcp/law`). Đăng nhập `DOS.Me` Remote MCP OAuth 2.1 được mở riêng qua biến Gateway `LAW_MCP_OAUTH_ENABLED`, và kiểm thử smoke hợp đồng trực tiếp theo lịch trong [`.github/workflows/contract-smoke.yml`](../../.github/workflows/contract-smoke.yml) sẽ kích hoạt qua `ENABLE_LIVE_CONTRACT_SMOKE=true` khi `/v1/law/openapi.json` trên Production xuất đủ cả 26 tuyến và `DOS_SMOKE_API_KEY` được cấu hình.
+> **Lưu ý khả dụng (Production & Beta):** Các endpoint Production `https://api.dos.ai/v1/law` (`200 OK` tại `/openapi.json`) và `https://api.dos.ai/mcp/law` (cổng xác thực `dos_sk_*` trực tiếp) đã **LIVE** song song với Beta (`https://beta-api.dos.ai/v1/law` và `https://beta-api.dos.ai/mcp/law`). Đăng nhập `DOS.Me` Remote MCP OAuth 2.1 được mở riêng qua biến Gateway `LAW_MCP_OAUTH_ENABLED`, và kiểm thử smoke hợp đồng trực tiếp theo lịch trong [`.github/workflows/contract-smoke.yml`](../../.github/workflows/contract-smoke.yml) sẽ kích hoạt qua `ENABLE_LIVE_CONTRACT_SMOKE=true` khi `/v1/law/openapi.json` trên Production xuất đủ cả 27 tuyến và `DOS_SMOKE_API_KEY` được cấu hình.
 
 ### Lấy API Key (`dos_sk_...`)
 
@@ -115,7 +115,7 @@ DOS_LEGAL_WEBHOOK_SECRET="whsec_..." npx --package @dos.ai/law dos-law-check web
 - [Mẫu prompt chống bịa đặt trích dẫn (Anti-Hallucination Citation Prompt Patterns)](../integrations/citation-prompt-patterns.md)
 - [Ví dụ TypeScript & Python chạy trực tiếp](../../examples/README.md)
 - [Xác thực & Bảo mật Webhook](./authentication.md)
-- [Tài liệu tham chiếu 13 công cụ MCP (`MCP 2025-03-26`)](./mcp-tools.md)
-- [Đặc tả OpenAPI v1 (26 thao tác REST)](../openapi-v1.yaml)
+- [Tài liệu tham chiếu 14 công cụ MCP (`MCP 2025-03-26`)](./mcp-tools.md)
+- [Đặc tả OpenAPI v1 (27 thao tác REST)](../openapi-v1.yaml)
 - [Đặc tả Canonical URI](./canonical-uri.md)
 - [Đặc tả EvidencePack, Lỗi chuẩn & Webhook](./evidence-pack.md)

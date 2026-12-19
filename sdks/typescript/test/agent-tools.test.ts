@@ -13,9 +13,10 @@ import {
 } from "../src/index.js";
 
 describe("AI Agent tool adapters", () => {
-  it("exposes all 13 canonical tools by default and supports Free-tier and read-only filters", () => {
+  it("exposes all 14 canonical tools by default and supports Free-tier and read-only filters", () => {
     const all = getLawToolDefinitions();
-    assert.equal(all.length, 13);
+    assert.equal(all.length, 14);
+    assert.equal(all[11]!.name, "assess_regulatory_impact");
 
     const freeOnly = getLawToolDefinitions({ includePaid: false });
     assert.equal(freeOnly.length, 9);
@@ -24,6 +25,7 @@ describe("AI Agent tool adapters", () => {
         (t) =>
           t.name === "check_obligations" ||
           t.name === "subscribe_changes" ||
+          t.name === "assess_regulatory_impact" ||
           t.name === "check_business_risk" ||
           t.name === "check_invoice_vendor_risk"
       ),
@@ -31,7 +33,7 @@ describe("AI Agent tool adapters", () => {
     );
 
     const readOnly = getLawToolDefinitions({ readOnlyOnly: true });
-    assert.equal(readOnly.length, 12);
+    assert.equal(readOnly.length, 13);
     assert.equal(readOnly.some((t) => t.name === "subscribe_changes"), false);
 
     const subscribe = all.find((t) => t.name === "subscribe_changes")!;
@@ -53,7 +55,7 @@ describe("AI Agent tool adapters", () => {
 
     const gemini = toGeminiTools();
     assert.equal(gemini.length, 1);
-    assert.equal(gemini[0]!.functionDeclarations.length, 13);
+    assert.equal(gemini[0]!.functionDeclarations.length, 14);
     const serializedGeminiParams = JSON.stringify(
       gemini[0]!.functionDeclarations.map((d) => d.parameters)
     );
@@ -296,16 +298,17 @@ describe("AI Agent tool adapters", () => {
     });
   });
 
-  it("includes Business Risk tools by default (13 tools) and allows opting out via includeBusinessRisk: false", async () => {
+  it("includes Business Risk tools by default (14 tools) and allows opting out via includeBusinessRisk: false", async () => {
     assert.equal(BUSINESS_RISK_LAW_TOOL_DEFINITIONS.length, 2);
     for (const def of BUSINESS_RISK_LAW_TOOL_DEFINITIONS) {
       assert.equal(def.tier, "paid");
       assert.equal(def.readOnly, true);
     }
 
-    // Default (v0.9.0): all 13 tools, subscribe_changes supports subscription_scope & delivery_mode
+    // Default (v0.10.0): all 14 tools, subscribe_changes supports subscription_scope & delivery_mode
     const defaultDefs = getLawToolDefinitions();
-    assert.equal(defaultDefs.length, 13);
+    assert.equal(defaultDefs.length, 14);
+    assert.equal(defaultDefs[11]!.name, "assess_regulatory_impact");
     assert.equal(
       defaultDefs.some((t) => t.name === "check_business_risk"),
       true
@@ -319,11 +322,11 @@ describe("AI Agent tool adapters", () => {
     assert.ok(Array.isArray(subscribeDef.inputSchema["anyOf"]));
     assert.ok(Array.isArray(subscribeDef.inputSchema["allOf"]));
 
-    // Opt-out: 11 core legal tools
-    const core11 = getLawToolDefinitions({ includeBusinessRisk: false });
-    assert.equal(core11.length, 11);
+    // Opt-out: 12 legal tools (11 core + assess_regulatory_impact)
+    const withoutRisk = getLawToolDefinitions({ includeBusinessRisk: false });
+    assert.equal(withoutRisk.length, 12);
     assert.equal(
-      core11.some(
+      withoutRisk.some(
         (t) =>
           t.name === "check_business_risk" ||
           t.name === "check_invoice_vendor_risk"
@@ -337,14 +340,14 @@ describe("AI Agent tool adapters", () => {
     );
     assert.equal(
       getLawToolDefinitions({ includeBusinessRisk: true, readOnlyOnly: true }).length,
-      12
+      13
     );
 
-    assert.equal(toOpenAiTools().length, 13);
-    assert.equal(toAnthropicTools().length, 13);
+    assert.equal(toOpenAiTools().length, 14);
+    assert.equal(toAnthropicTools().length, 14);
     assert.equal(
       toGeminiTools()[0]!.functionDeclarations.length,
-      13
+      14
     );
 
     const calls: Array<{ method?: string; path: string; body?: Record<string, unknown> }> = [];
@@ -412,25 +415,26 @@ describe("AI Agent tool adapters", () => {
     ]);
   });
 
-  it("gates assess_regulatory_impact behind includeRegulatoryImpact (default false in Stage A) and dispatches cleanly when enabled", async () => {
+  it("includes assess_regulatory_impact by default (position #12) and allows opting out via includeRegulatoryImpact: false", async () => {
     assert.equal(ASSESS_REGULATORY_IMPACT_TOOL_DEFINITION.name, "assess_regulatory_impact");
     assert.equal(ASSESS_REGULATORY_IMPACT_TOOL_DEFINITION.tier, "paid");
     assert.equal(ASSESS_REGULATORY_IMPACT_TOOL_DEFINITION.readOnly, true);
 
-    // Stage A guard: excluded by default so default count stays 13
+    // Default (v0.10.0): included at canonical position #12 (14 tools total)
     const defaultDefs = getLawToolDefinitions();
-    assert.equal(defaultDefs.length, 13);
+    assert.equal(defaultDefs.length, 14);
+    assert.equal(defaultDefs[11]!.name, "assess_regulatory_impact");
     assert.equal(
       defaultDefs.some((t) => t.name === "assess_regulatory_impact"),
-      false
+      true
     );
 
-    // Opt-in: 14 tools total; excluded by includePaid: false; included by readOnlyOnly: true
-    const allWithImpact = getLawToolDefinitions({ includeRegulatoryImpact: true });
-    assert.equal(allWithImpact.length, 14);
+    // Opt-out: 13 tools total
+    const withoutImpact = getLawToolDefinitions({ includeRegulatoryImpact: false });
+    assert.equal(withoutImpact.length, 13);
     assert.equal(
-      allWithImpact.some((t) => t.name === "assess_regulatory_impact"),
-      true
+      withoutImpact.some((t) => t.name === "assess_regulatory_impact"),
+      false
     );
     assert.equal(
       getLawToolDefinitions({ includeRegulatoryImpact: true, includePaid: false }).length,
@@ -441,9 +445,9 @@ describe("AI Agent tool adapters", () => {
       13
     );
 
-    assert.equal(toOpenAiTools({ includeRegulatoryImpact: true }).length, 14);
-    assert.equal(toAnthropicTools({ includeRegulatoryImpact: true }).length, 14);
-    const geminiWithImpact = toGeminiTools({ includeRegulatoryImpact: true });
+    assert.equal(toOpenAiTools().length, 14);
+    assert.equal(toAnthropicTools().length, 14);
+    const geminiWithImpact = toGeminiTools();
     assert.equal(geminiWithImpact[0]!.functionDeclarations.length, 14);
     assert.equal(
       JSON.stringify(geminiWithImpact).includes("additionalProperties"),
@@ -468,11 +472,11 @@ describe("AI Agent tool adapters", () => {
       },
     });
 
-    // Disallowed by default
-    const defaultExec = createLawToolExecutor(client);
+    // Disallowed when includeRegulatoryImpact: false
+    const optOutExec = createLawToolExecutor(client, { includeRegulatoryImpact: false });
     await assert.rejects(
       () =>
-        defaultExec("assess_regulatory_impact", {
+        optOutExec("assess_regulatory_impact", {
           doc_uri: "vn/nd/2020/123-nd-cp",
           date_a: "2024-01-01",
           date_b: "2025-07-01",
@@ -481,9 +485,8 @@ describe("AI Agent tool adapters", () => {
       /Disallowed or unknown/
     );
 
-    // Allowed when includeRegulatoryImpact: true, and strips tenant_org_id
+    // Allowed by default, and strips tenant_org_id
     const impactMap = createLawToolMap(client, {
-      includeRegulatoryImpact: true,
       names: ["assess_regulatory_impact"],
     });
     assert.deepEqual(Object.keys(impactMap), ["assess_regulatory_impact"]);
