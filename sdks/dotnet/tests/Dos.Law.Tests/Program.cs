@@ -77,6 +77,9 @@ static void TestConstantsAndParityLists()
     Assert.True(
         LawConstants.RegulatoryImpactLevels.SequenceEqual(["none", "low", "medium", "high", "critical"]),
         "RegulatoryImpactLevels order");
+    Assert.True(
+        LawConstants.RegulatoryImpactBases.SequenceEqual(["mapped_obligations", "unmapped_text_change", "no_change"]),
+        "RegulatoryImpactBases order");
     Assert.Equal(7, LawConstants.EntityTypes.Count, "EntityTypes count");
     Assert.Equal(3, LawConstants.TaxMethods.Count, "TaxMethods count");
 }
@@ -206,6 +209,40 @@ static void TestCanonicalUriAndAll23SharedVectors()
     Assert.Equal("vn/luat/2019/38-2019-qh14/art-10a/cl-2", nodeUri, "BuildNodeUri");
     Assert.True(CanonicalUri.IsValidNodeUri(nodeUri), "IsValidNodeUri");
     Assert.Throws<ArgumentException>(() => CanonicalUri.ValidateCanonicalUri("bad/uri"));
+
+    // Golden VBHN consolidated legal document reference vectors (#11148)
+    (string? DocUri, string? DocNumber, bool Expected, string Label)[] vbhnVectors =
+    [
+        ("vn/vbhn/2026/03-vbhn-btc", null, true, "canonical vbhn doc URI"),
+        ("vn/vbhn/2026/03-vbhn-btc/art-4", null, true, "canonical vbhn node URI"),
+        ("VN/VBHN/2026/03-VBHN-BTC", null, true, "uppercase vbhn URI prefix"),
+        ("  vn/vbhn/2026/03-vbhn-btc  ", null, true, "trimmed vbhn URI"),
+        ("vn/nd/2025/181-nd-cp", "03/VBHN-BTC", true, "non-vbhn URI with VBHN doc number"),
+        ("not-a-uri", "03/VBHN-BTC", true, "malformed URI falls back to doc number"),
+        (null, "03/VBHN-BTC", true, "slash-hyphen VBHN doc number"),
+        (null, "VBHN", true, "bare uppercase VBHN"),
+        (null, "vbhn", true, "bare lowercase vbhn"),
+        (null, "03 VBHN BTC", true, "space-delimited VBHN"),
+        (null, "03\u00A0VBHN\u00A0BTC", true, "NBSP-delimited VBHN"),
+        (null, "12-vbhn-2026", true, "hyphen-delimited vbhn"),
+        (null, "VBHN/03", true, "leading VBHN slash"),
+        (null, "03/vbhn", true, "trailing vbhn slash"),
+        ("vn/nd/2026/144-nd-cp", "144/2026/NĐ-CP", false, "operative amending decree"),
+        ("vn/nd/2026/144-nd-cp", null, false, "non-vbhn URI only"),
+        (null, "03/VBHN2026-BTC", false, "vbhn attached to digits"),
+        (null, "myvbhn", false, "vbhn substring inside word"),
+        (null, "03_VBHN_BTC", false, "underscore-delimited VBHN"),
+        (null, null, false, "both null"),
+        ("   ", "   ", false, "both whitespace"),
+    ];
+    foreach (var v in vbhnVectors)
+    {
+        Assert.Equal(
+            v.Expected,
+            CanonicalUri.IsConsolidatedLegalDocRef(v.DocUri, v.DocNumber),
+            $"IsConsolidatedLegalDocRef ({v.Label})");
+    }
+    Assert.False(CanonicalUri.IsConsolidatedLegalDocRef(), "IsConsolidatedLegalDocRef default args");
 }
 
 static async Task TestWebhookVerifierAndFixturesAsync()
@@ -1751,6 +1788,59 @@ static async Task TestRegulatoryImpactRestMcpAndValidationAsync()
                 return (503, """{"error":{"code":"INTERNAL_ERROR","message":"transient"}}""", []);
             }
 
+            if (req.BodyText.Contains("181-nd-cp", StringComparison.Ordinal))
+            {
+                return (200, $$"""
+                    {
+                      "target_uri": "vn/nd/2025/181-nd-cp",
+                      "date_a": "2026-01-01",
+                      "date_b": "2026-12-01",
+                      "impact_level": "low",
+                      "impact_basis": "unmapped_text_change",
+                      "added_obligations": [],
+                      "modified_obligations": [],
+                      "removed_obligations": [],
+                      "affected_rule_codes": [],
+                      "action_items": [],
+                      "transition_notes": [],
+                      "diff_summary": {
+                        "node_uri": "vn/nd/2025/181-nd-cp",
+                        "version_a_id": "{{verAId}}",
+                        "version_b_id": "{{verBId}}",
+                        "changed": true,
+                        "added_hunks": 2,
+                        "deleted_hunks": 0,
+                        "replaced_hunks": 1,
+                        "amending_doc_number": null,
+                        "amending_doc_uri": null,
+                        "amendment_effective_date": null,
+                        "operative_amending_acts": [
+                          {
+                            "doc_uri": "vn/nd/2026/144-nd-cp",
+                            "doc_number": "144/2026/NĐ-CP",
+                            "effective_date": "2026-06-20",
+                            "relation_type": "amends",
+                            "affected_node_uris": ["vn/nd/2025/181-nd-cp/art-4"]
+                          },
+                          {
+                            "doc_uri": "vn/nd/2026/421-nd-cp",
+                            "doc_number": "421/2026/NĐ-CP",
+                            "effective_date": "2026-11-26",
+                            "relation_type": "amends",
+                            "affected_node_uris": ["vn/nd/2025/181-nd-cp/app-2"]
+                          }
+                        ],
+                        "consolidated_source_doc_number": "03/VBHN-BTC",
+                        "consolidated_source_doc_uri": "vn/vbhn/2026/03-vbhn-btc",
+                        "consolidated_source_effective_date": "2026-11-26"
+                      },
+                      "source_version_ids": ["{{verAId}}", "{{verBId}}"],
+                      "human_review_required": true,
+                      "warnings": []
+                    }
+                    """, []);
+            }
+
             return (200, sampleResponseJson, []);
         }
 
@@ -1803,7 +1893,44 @@ static async Task TestRegulatoryImpactRestMcpAndValidationAsync()
     Assert.Equal("70/2025/ND-CP", impact1.DiffSummary.AmendingDocNumber, "DiffSummary.AmendingDocNumber");
     Assert.Equal("vn/nd/2025/70-2025-nd-cp", impact1.DiffSummary.AmendingDocUri, "DiffSummary.AmendingDocUri");
     Assert.Equal("2025-06-01", impact1.DiffSummary.AmendmentEffectiveDate, "DiffSummary.AmendmentEffectiveDate");
+    Assert.True(impact1.ImpactBasis is null, "ImpactBasis optional when omitted");
+    Assert.True(impact1.DiffSummary.OperativeAmendingActs is null, "OperativeAmendingActs optional when omitted");
+    Assert.True(impact1.DiffSummary.ConsolidatedSourceDocUri is null, "ConsolidatedSourceDocUri optional when omitted");
     Assert.Equal(2, impact1.SourceVersionIds.Count, "SourceVersionIds.Count");
+
+    // 1b. REST call exercising #11148 impact_basis, operative_amending_acts, and VBHN consolidated source fields
+    var impactVbhn = await client.AssessRegulatoryImpactAsync(new AssessRegulatoryImpactRequest
+    {
+        DocUri = "vn/nd/2025/181-nd-cp",
+        DateA = "2026-01-01",
+        DateB = "2026-12-01",
+        EntityProfile = new EntityProfile { EntityType = EntityType.Sme },
+    });
+    Assert.Equal(RegulatoryImpactLevel.Low, impactVbhn.ImpactLevel, "VBHN ImpactLevel");
+    Assert.Equal(RegulatoryImpactBasis.UnmappedTextChange, impactVbhn.ImpactBasis, "VBHN ImpactBasis");
+    Assert.True(impactVbhn.DiffSummary.AmendingDocNumber is null, "VBHN AmendingDocNumber null");
+    Assert.True(impactVbhn.DiffSummary.AmendingDocUri is null, "VBHN AmendingDocUri null");
+    Assert.Equal("03/VBHN-BTC", impactVbhn.DiffSummary.ConsolidatedSourceDocNumber, "ConsolidatedSourceDocNumber");
+    Assert.Equal("vn/vbhn/2026/03-vbhn-btc", impactVbhn.DiffSummary.ConsolidatedSourceDocUri, "ConsolidatedSourceDocUri");
+    Assert.Equal("2026-11-26", impactVbhn.DiffSummary.ConsolidatedSourceEffectiveDate, "ConsolidatedSourceEffectiveDate");
+    Assert.True(
+        CanonicalUri.IsConsolidatedLegalDocRef(
+            impactVbhn.DiffSummary.ConsolidatedSourceDocUri,
+            impactVbhn.DiffSummary.ConsolidatedSourceDocNumber),
+        "Consolidated source recognized as VBHN");
+    Assert.True(impactVbhn.DiffSummary.OperativeAmendingActs is { Count: 2 }, "OperativeAmendingActs count");
+    Assert.Equal("vn/nd/2026/144-nd-cp", impactVbhn.DiffSummary.OperativeAmendingActs![0].DocUri, "Act[0].DocUri");
+    Assert.Equal("144/2026/NĐ-CP", impactVbhn.DiffSummary.OperativeAmendingActs[0].DocNumber, "Act[0].DocNumber");
+    Assert.Equal("2026-06-20", impactVbhn.DiffSummary.OperativeAmendingActs[0].EffectiveDate, "Act[0].EffectiveDate");
+    Assert.Equal("amends", impactVbhn.DiffSummary.OperativeAmendingActs[0].RelationType, "Act[0].RelationType");
+    Assert.True(
+        impactVbhn.DiffSummary.OperativeAmendingActs[0].AffectedNodeUris!.SequenceEqual(["vn/nd/2025/181-nd-cp/art-4"]),
+        "Act[0].AffectedNodeUris");
+    Assert.False(
+        CanonicalUri.IsConsolidatedLegalDocRef(
+            impactVbhn.DiffSummary.OperativeAmendingActs[0].DocUri,
+            impactVbhn.DiffSummary.OperativeAmendingActs[0].DocNumber),
+        "Operative amending act is not VBHN");
 
     // 2. REST call with DocUri + EntityProfileId (equal dates allowed: date_a == date_b)
     var impact2 = await client.AssessRegulatoryImpactAsync(new AssessRegulatoryImpactRequest

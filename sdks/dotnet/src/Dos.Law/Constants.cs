@@ -318,6 +318,14 @@ public static class LawConstants
         RegulatoryImpactLevel.Critical,
     ]);
 
+    /// <summary>All canonical regulatory impact basis classifications for <c>POST /compliance/impact</c>.</summary>
+    public static IReadOnlyList<string> RegulatoryImpactBases { get; } = Array.AsReadOnly(
+    [
+        RegulatoryImpactBasis.MappedObligations,
+        RegulatoryImpactBasis.UnmappedTextChange,
+        RegulatoryImpactBasis.NoChange,
+    ]);
+
     /// <summary>All canonical entity type values for <see cref="EntityProfile"/>.</summary>
     public static IReadOnlyList<string> EntityTypes { get; } = Array.AsReadOnly(
     [
@@ -751,6 +759,19 @@ public static class RegulatoryImpactLevel
 
     /// <summary>Critical regulatory impact.</summary>
     public const string Critical = "critical";
+}
+
+/// <summary>Regulatory impact basis classification constants for <c>POST /compliance/impact</c>.</summary>
+public static class RegulatoryImpactBasis
+{
+    /// <summary>Impact derived from mapped human-approved compliance obligations.</summary>
+    public const string MappedObligations = "mapped_obligations";
+
+    /// <summary>Underlying legal text changed without mapped compliance obligation deltas.</summary>
+    public const string UnmappedTextChange = "unmapped_text_change";
+
+    /// <summary>No legal text or obligation change detected between the two dates.</summary>
+    public const string NoChange = "no_change";
 }
 
 /// <summary>Legal Wiki verification state constants.</summary>

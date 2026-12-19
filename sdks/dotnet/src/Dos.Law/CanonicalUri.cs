@@ -106,6 +106,9 @@ public static partial class CanonicalUri
     [GeneratedRegex(@"\A(part|ch|sec|art|cl|pt|app)-([a-z0-9]+(?:-[a-z0-9]+)*)\z", RegexOptions.CultureInvariant)]
     private static partial Regex NodeSegmentPattern();
 
+    [GeneratedRegex(@"(?:\A|[/\s-])vbhn(?:[/\s-]|\z)", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    private static partial Regex VbhnDocNumberPattern();
+
     /// <summary>
     /// Normalizes a raw Vietnamese legal document number (e.g., <c>"123/2020/NĐ-CP"</c>)
     /// into a canonical lowercase ASCII hyphenated slug (<c>"123-2020-nd-cp"</c>).
@@ -200,6 +203,41 @@ public static partial class CanonicalUri
         }
 
         return parsed.DocUri;
+    }
+
+    /// <summary>
+    /// Returns <see langword="true"/> when a legal document URI or document number identifies an official
+    /// consolidated text (Văn bản hợp nhất — VBHN) rather than an operative amending act.
+    /// </summary>
+    /// <param name="docUri">Optional Canonical document or node URI.</param>
+    /// <param name="docNumber">Optional official Vietnamese legal document number.</param>
+    /// <returns><see langword="true"/> if either reference identifies a VBHN consolidated text; otherwise <see langword="false"/>.</returns>
+    public static bool IsConsolidatedLegalDocRef(string? docUri = null, string? docNumber = null)
+    {
+        if (!string.IsNullOrWhiteSpace(docUri))
+        {
+            var trimmedUri = docUri.Trim();
+            if (trimmedUri.StartsWith("vn/vbhn/", StringComparison.OrdinalIgnoreCase))
+            {
+                return true;
+            }
+
+            if (TryParseInternal(trimmedUri, out var parsed, out _) &&
+                string.Equals(parsed?.DocType, DocType.Vbhn, StringComparison.Ordinal))
+            {
+                return true;
+            }
+        }
+
+        if (!string.IsNullOrWhiteSpace(docNumber))
+        {
+            if (VbhnDocNumberPattern().IsMatch(docNumber.Trim()))
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     /// <summary>

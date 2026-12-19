@@ -249,6 +249,13 @@ public final class LawConstants {
         "business.status.changed"
     );
 
+    /** All canonical regulatory impact basis classifications for {@code POST /compliance/impact}. */
+    public static final List<String> REGULATORY_IMPACT_BASES = List.of(
+        "mapped_obligations",
+        "unmapped_text_change",
+        "no_change"
+    );
+
     /** All 14 canonical MCP tool names in exact {@code mcp/tools.json} order. */
     public static final List<String> CANONICAL_MCP_TOOLS = List.of(
         "search_laws",
@@ -275,4 +282,5 @@ public final class LawConstants {
     public static final Set<String> EFFECTIVENESS_STATUS_SET = Set.copyOf(EFFECTIVENESS_STATUSES);
     public static final Set<String> BROWSE_CATALOG_SORT_SET = Set.copyOf(BROWSE_CATALOG_SORTS);
     public static final Set<String> LEGAL_LOCALE_SET = Set.copyOf(LEGAL_LOCALES);
+    public static final Set<String> REGULATORY_IMPACT_BASIS_SET = Set.copyOf(REGULATORY_IMPACT_BASES);
 }

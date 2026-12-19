@@ -72,6 +72,12 @@ public final class CanonicalUri {
     private static final Pattern NODE_SEGMENT_PATTERN =
         Pattern.compile("\\A(part|ch|sec|art|cl|pt|app)-([a-z0-9]+(?:-[a-z0-9]+)*)\\z");
 
+    private static final Pattern VBHN_URI_PREFIX_PATTERN =
+        Pattern.compile("\\Avn/vbhn/", Pattern.CASE_INSENSITIVE);
+
+    private static final Pattern VBHN_DOC_NUMBER_PATTERN =
+        Pattern.compile("(?:\\A|[/\\s-])vbhn(?:[/\\s-]|\\z)", Pattern.CASE_INSENSITIVE | Pattern.UNICODE_CHARACTER_CLASS);
+
     private CanonicalUri() {
     }
 
@@ -181,6 +187,36 @@ public final class CanonicalUri {
             throw new IllegalArgumentException(err.toString());
         }
         return parsed.docUri();
+    }
+
+    /**
+     * Returns {@code true} when a legal document URI or document number identifies an official
+     * consolidated text (Văn bản hợp nhất — VBHN) rather than an operative amending act.
+     *
+     * @param docUri optional Canonical document or node URI (may be {@code null})
+     * @param docNumber optional official Vietnamese legal document number (may be {@code null})
+     * @return {@code true} if either reference identifies a VBHN consolidated text
+     */
+    public static boolean isConsolidatedLegalDocRef(String docUri, String docNumber) {
+        if (docUri != null) {
+            String trimmedUri = docUri.strip();
+            if (!trimmedUri.isEmpty()) {
+                if (VBHN_URI_PREFIX_PATTERN.matcher(trimmedUri).find()) {
+                    return true;
+                }
+                ParsedCanonicalUri parsed = parseInternal(trimmedUri, null);
+                if (parsed != null && "vbhn".equals(parsed.docType())) {
+                    return true;
+                }
+            }
+        }
+        if (docNumber != null) {
+            String trimmedNumber = docNumber.strip();
+            if (!trimmedNumber.isEmpty() && VBHN_DOC_NUMBER_PATTERN.matcher(trimmedNumber).find()) {
+                return true;
+            }
+        }
+        return false;
     }
 
     /**

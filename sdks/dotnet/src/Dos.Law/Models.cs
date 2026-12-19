@@ -1135,6 +1135,32 @@ public sealed class ModifiedObligationDelta
 }
 
 /// <summary>
+/// Operative amending instrument that modified a legal provision between <c>date_a</c> and <c>date_b</c>.
+/// </summary>
+public sealed class OperativeAmendingAct
+{
+    /// <summary>Canonical document URI of the operative amending instrument.</summary>
+    [JsonPropertyName("doc_uri")]
+    public string DocUri { get; set; } = string.Empty;
+
+    /// <summary>Optional official document number of the operative amending instrument.</summary>
+    [JsonPropertyName("doc_number")]
+    public string? DocNumber { get; set; }
+
+    /// <summary>Optional effective date (<c>YYYY-MM-DD</c>) of the operative amending instrument.</summary>
+    [JsonPropertyName("effective_date")]
+    public string? EffectiveDate { get; set; }
+
+    /// <summary>Optional temporal legal relationship type (e.g., <c>amends</c>, <c>replaces</c>).</summary>
+    [JsonPropertyName("relation_type")]
+    public string? RelationType { get; set; }
+
+    /// <summary>Optional Canonical node URIs affected by this operative amending instrument.</summary>
+    [JsonPropertyName("affected_node_uris")]
+    public IReadOnlyList<string>? AffectedNodeUris { get; set; }
+}
+
+/// <summary>
 /// Clause-level legal text diff summary attached to <see cref="AssessRegulatoryImpactResponse"/>.
 /// </summary>
 public sealed class RegulatoryImpactDiffSummary
@@ -1178,6 +1204,22 @@ public sealed class RegulatoryImpactDiffSummary
     /// <summary>Optional effective date (<c>YYYY-MM-DD</c>) of the amendment.</summary>
     [JsonPropertyName("amendment_effective_date")]
     public string? AmendmentEffectiveDate { get; set; }
+
+    /// <summary>Optional operative amending acts behind the text change (excluding consolidated VBHN sources).</summary>
+    [JsonPropertyName("operative_amending_acts")]
+    public IReadOnlyList<OperativeAmendingAct>? OperativeAmendingActs { get; set; }
+
+    /// <summary>Optional official document number of the consolidated text (VBHN) source.</summary>
+    [JsonPropertyName("consolidated_source_doc_number")]
+    public string? ConsolidatedSourceDocNumber { get; set; }
+
+    /// <summary>Optional Canonical document URI of the consolidated text (VBHN) source.</summary>
+    [JsonPropertyName("consolidated_source_doc_uri")]
+    public string? ConsolidatedSourceDocUri { get; set; }
+
+    /// <summary>Optional effective date (<c>YYYY-MM-DD</c>) of the consolidated text (VBHN) source.</summary>
+    [JsonPropertyName("consolidated_source_effective_date")]
+    public string? ConsolidatedSourceEffectiveDate { get; set; }
 }
 
 /// <summary>
@@ -1200,6 +1242,10 @@ public sealed class AssessRegulatoryImpactResponse
     /// <summary>Overall regulatory impact severity (see <see cref="RegulatoryImpactLevel"/>).</summary>
     [JsonPropertyName("impact_level")]
     public string ImpactLevel { get; set; } = string.Empty;
+
+    /// <summary>Optional regulatory impact basis classification (see <see cref="RegulatoryImpactBasis"/>).</summary>
+    [JsonPropertyName("impact_basis")]
+    public string? ImpactBasis { get; set; }
 
     /// <summary>Newly applicable human-approved obligations introduced between <c>date_a</c> and <c>date_b</c>.</summary>
     [JsonPropertyName("added_obligations")]
