@@ -1501,7 +1501,7 @@ function extractPythonSdkMeta(repoRoot) {
   const requiresMatch = raw.match(/^\s*requires-python\s*=\s*"([^"]+)"/m);
   return {
     name: nameMatch?.[1] ?? "dos-law",
-    version: versionMatch?.[1] ?? "0.11.0",
+    version: versionMatch?.[1] ?? "0.12.0",
     requiresPython: requiresMatch?.[1] ?? ">=3.11",
   };
 }
@@ -1514,7 +1514,7 @@ function extractPhpSdkMeta(repoRoot) {
   const versionMatch = versionRaw.match(/SDK_VERSION\s*=\s*['"]([^'"]+)['"]/);
   return {
     name: composer.name ?? "dos-ai/law",
-    version: versionMatch?.[1] ?? "0.11.0",
+    version: versionMatch?.[1] ?? "0.12.0",
     requiresPhp: composer.require?.php ?? ">=8.2",
   };
 }
@@ -1529,7 +1529,7 @@ function extractDotnetSdkMeta(repoRoot) {
   const tfmMatch = csproj.match(/<TargetFramework>([^<]+)<\/TargetFramework>/);
   return {
     name: pkgMatch?.[1] ?? "Dos.Law",
-    version: versionMatch?.[1] ?? "0.11.0",
+    version: versionMatch?.[1] ?? "0.12.0",
     targetFramework: tfmMatch?.[1] ?? "net8.0",
   };
 }
@@ -1542,7 +1542,7 @@ function extractJavaSdkMeta(repoRoot) {
   const releaseMatch = pom.match(/<maven\.compiler\.release>([^<]+)<\/maven\.compiler\.release>/);
   return {
     name: `${groupMatch?.[1] ?? "ai.dos"}:${artifactMatch?.[1] ?? "dos-law"}`,
-    version: versionMatch?.[1] ?? "0.11.0",
+    version: versionMatch?.[1] ?? "0.12.0",
     javaRelease: releaseMatch?.[1] ?? "17",
   };
 }
@@ -1554,7 +1554,7 @@ function extractRustSdkMeta(repoRoot) {
   const msrvMatch = cargo.match(/^\s*rust-version\s*=\s*"([^"]+)"/m);
   return {
     name: nameMatch?.[1] ?? "dos-law",
-    version: versionMatch?.[1] ?? "0.11.0",
+    version: versionMatch?.[1] ?? "0.12.0",
     rustVersion: msrvMatch?.[1] ?? "1.75",
   };
 }
@@ -1881,7 +1881,7 @@ export function generateLlmsTxt(data, repoRoot = REPO_ROOT) {
     "",
     "## Documentation, Workflows & Examples",
     "",
-    `- [Documentation Hub (docs/)](${githubTreeBase}/docs): Quickstart, authentication & error codes, MCP tool guide, AI framework integrations (Vercel AI SDK, LangChain, OpenAI Agents SDK, CrewAI, LlamaIndex, Google ADK, PydanticAI, Claude Agent SDK), pre-commit citation hook (${githubBlobBase}/docs/pre-commit.md), MCP Registry publishing (${githubBlobBase}/docs/mcp-registry.md), and Vietnamese docs (${githubTreeBase}/docs/vi)`,
+    `- [Documentation Hub (docs/)](${githubTreeBase}/docs): Quickstart, authentication & error codes, MCP tool guide, AI framework integrations (Vercel AI SDK, LangChain, OpenAI Agents SDK, CrewAI, LlamaIndex, Google ADK, PydanticAI, Claude Agent SDK), pre-commit citation hook (${githubBlobBase}/docs/pre-commit.md), MCP Registry publishing (${githubBlobBase}/docs/mcp-registry.md), multi-registry SDK publishing (${githubBlobBase}/docs/PUBLISHING.md · [Tiếng Việt](${githubBlobBase}/docs/vi/PUBLISHING.md)), and Vietnamese docs (${githubTreeBase}/docs/vi)`,
     `- [Canonical Specifications (specs/)](${githubTreeBase}/specs): Canonical ELI/AKN URI grammar, EvidencePack JSON Schema, Legal Ontology, Webhook events schema, and Benchmark schema`,
     `- [No-Code Workflows (workflows/)](${githubTreeBase}/workflows): Importable n8n workflow JSON blueprints, Dify OpenAPI tool + Chatflow DSL, Make.com scenario blueprints (\`workflows/make/\`), and Flowise Agentflow V2 + Custom Tools (\`workflows/flowise/\`)`,
     `- [Runnable Examples (examples/)](${githubTreeBase}/examples): TypeScript (incl. Claude Agent SDK) & Python (incl. CrewAI, LlamaIndex, Google ADK & PydanticAI), Google Sheets Apps Script (\`examples/google-sheets/\`), Microsoft Excel Office Scripts (\`examples/excel-office-scripts/\`), Telegram (\`examples/telegram-law-bot/\`), Zalo OA (\`examples/zalo-oa-law-bot/\`), Slack/Lark (\`examples/slack-lark-law-bot/\`), Discord (\`examples/discord-law-bot/\`), and Microsoft Teams (\`examples/teams-law-bot/\`) Vietnamese Legal Bots`,
@@ -2049,6 +2049,7 @@ export function generateLlmsFullTxt(data, repoRoot = REPO_ROOT) {
     "## 4. MCP Registry, Local Configs, Agent Skills & Workflows",
     "",
     `- **Official MCP Registry (\`server.json\`):** \`${serverJson.name}\` v${serverJson.version} -> \`${serverJson.remotes?.[0]?.url}\` & npm \`@dos.ai/law\` (\`mcpName: "${serverJson.name}"\`) stdio proxy (\`dos-law-check mcp-proxy\`); validated via \`scripts/validate-mcp-registry.mjs\` & \`.github/workflows/mcp-registry-publish.yml\``,
+    `- **Multi-Registry SDK Publishing (\`docs/PUBLISHING.md\` / \`docs/vi/PUBLISHING.md\`):** Opt-in release automation in \`.github/workflows/release.yml\` for npm, PyPI, NuGet.org (\`Dos.Law\`), crates.io (\`dos-law\`), Maven Central Portal (\`ai.dos:dos-law\`), and Packagist (\`dos-ai/law\`) + Go Module Proxy tag \`sdks/go/v<ver>\`, guarded by \`scripts/validate-package-manifests.mjs\``,
     `- **${data.meta.counts.localConfigsTotal} Local CLI/IDE Configs (\`mcp/configs/\`):** ${data.localConfigs.map((c) => `\`${c.fileName}\` (${c.label})`).join(", ")}`,
     "- **Claude Code Plugin & AI Coding Rule Packs (`connectors/`):** `connectors/claude-code-plugin/` (`dos-law` plugin with `/dos-law:luat-search`, `/dos-law:luat-verify`, `/dos-law:luat-audit`) and `connectors/ai-rules/` (Cursor `.mdc`, Windsurf, Copilot, `CLAUDE.md`)",
     `- **${skills.length} Agent Skills (\`npx skills add DOS/Luat\`):**`,

@@ -13,6 +13,7 @@ sdks/php/vendor/
 sdks/java/build/
 sdks/java/target/
 sdks/rust/target/
+sdks/rust/Cargo.lock
 
 # Python
 .venv/

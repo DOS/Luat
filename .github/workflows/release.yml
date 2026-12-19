@@ -41,9 +41,10 @@ jobs:
           java-version: "21"
       - uses: dtolnay/rust-toolchain@stable
 
-      - name: Validate specs, MCP registry, scoreboard, docs site & Closed-Core boundary
+      - name: Validate specs, package manifests, MCP registry, scoreboard, docs site & Closed-Core boundary
         run: |
           node scripts/validate-specs.mjs
+          node scripts/validate-package-manifests.mjs
           node scripts/validate-mcp-registry.mjs --require-mcp-name
           node scripts/render-scoreboard.mjs --check
           node scripts/build-docs-site.mjs --check
@@ -65,6 +66,35 @@ jobs:
           PYTHONPATH=src python -m unittest discover -s tests -v
           python -m pip install --upgrade build
           python -m build --outdir ../../release-artifacts/python
+
+      - name: Build, test & pack .NET SDK (Dos.Law)
+        run: |
+          mkdir -p release-artifacts/nuget
+          dotnet build sdks/dotnet/Dos.Law.sln --warnaserror
+          dotnet run --project sdks/dotnet/tests/Dos.Law.Tests
+          dotnet pack sdks/dotnet/src/Dos.Law/Dos.Law.csproj -c Release -o release-artifacts/nuget
+
+      - name: Test & pack Rust SDK (dos-law)
+        run: |
+          mkdir -p release-artifacts/rust
+          cargo test --manifest-path sdks/rust/Cargo.toml
+          cargo package --manifest-path sdks/rust/Cargo.toml --offline --target-dir /tmp/rust-pkg
+          cp /tmp/rust-pkg/package/dos-law-*.crate release-artifacts/rust/
+
+      - name: Pack Java SDK Maven artifacts (ai.dos:dos-law)
+        run: |
+          mkdir -p release-artifacts/java
+          node scripts/pack-java-bundle.mjs --out-dir release-artifacts/java
+
+      - name: Test & pack PHP SDK tarball (dos-ai/law)
+        run: |
+          mkdir -p release-artifacts/php
+          php sdks/php/tests/run.php
+          VERSION="$(node -p 'JSON.parse(require("node:fs").readFileSync("sdks/typescript/package.json","utf8")).version')"
+          tar -czf "release-artifacts/php/dos-law-php-${VERSION}.tar.gz" \
+            --exclude='tests' \
+            --exclude='bin/conformance.php' \
+            -C sdks/php .
 
       - name: Typecheck TS examples & run cross-SDK conformance suite
         run: |
@@ -96,6 +126,10 @@ jobs:
           gh release create "${GITHUB_REF_NAME}" \
             release-artifacts/npm/* \
             release-artifacts/python/* \
+            release-artifacts/nuget/* \
+            release-artifacts/rust/* \
+            release-artifacts/java/* \
+            release-artifacts/php/* \
             --title "DOS/Luat ${GITHUB_REF_NAME}" \
             --generate-notes
 
@@ -161,3 +195,154 @@ jobs:
       - uses: pypa/gh-action-pypi-publish@release/v1
         with:
           packages-dir: release-artifacts/python
+
+  publish-nuget:
+    name: Publish Dos.Law to NuGet.org (OIDC, opt-in)
+    needs: [verify-and-build, github-release]
+    if: vars.ENABLE_NUGET_PUBLISH == 'true'
+    runs-on: ubuntu-latest
+    environment: nuget-publish
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: release-artifacts
+          path: release-artifacts
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: "8.0.x"
+      - name: Authenticate to NuGet.org via OIDC Trusted Publishing
+        id: nuget-login
+        if: vars.NUGET_USER != ''
+        uses: NuGet/login@v1
+        with:
+          user: ${{ vars.NUGET_USER }}
+      - name: Push Dos.Law .nupkg & .snupkg to NuGet.org
+        env:
+          NUGET_API_KEY: ${{ steps.nuget-login.outputs.NUGET_API_KEY || secrets.NUGET_API_KEY }}
+        run: |
+          if [ -z "${NUGET_API_KEY}" ]; then
+            echo "Missing NuGet credentials: configure vars.NUGET_USER (OIDC) or secrets.NUGET_API_KEY" >&2
+            exit 1
+          fi
+          dotnet nuget push "release-artifacts/nuget/*.nupkg" \
+            --source https://api.nuget.org/v3/index.json \
+            --api-key "${NUGET_API_KEY}" \
+            --skip-duplicate
+
+  publish-crates:
+    name: Publish dos-law to crates.io (OIDC, opt-in)
+    needs: [verify-and-build, github-release]
+    if: vars.ENABLE_CRATES_PUBLISH == 'true'
+    runs-on: ubuntu-latest
+    environment: crates-publish
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Authenticate to crates.io via OIDC Trusted Publishing
+        id: crates-auth
+        if: ${{ secrets.CARGO_REGISTRY_TOKEN == '' }}
+        uses: rust-lang/crates-io-auth-action@v1
+      - name: Publish dos-law crate to crates.io
+        env:
+          CARGO_REGISTRY_TOKEN: ${{ steps.crates-auth.outputs.token || secrets.CARGO_REGISTRY_TOKEN }}
+        run: |
+          if [ -z "${CARGO_REGISTRY_TOKEN}" ]; then
+            echo "Missing crates.io credentials: configure OIDC Trusted Publishing or secrets.CARGO_REGISTRY_TOKEN" >&2
+            exit 1
+          fi
+          cargo publish --manifest-path sdks/rust/Cargo.toml
+
+  publish-maven:
+    name: Publish ai.dos:dos-law to Maven Central Portal (opt-in)
+    needs: [verify-and-build, github-release]
+    if: vars.ENABLE_MAVEN_PUBLISH == 'true'
+    runs-on: ubuntu-latest
+    environment: maven-central-publish
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+      - name: Sign & upload Central Portal bundle
+        env:
+          MAVEN_GPG_PRIVATE_KEY: ${{ secrets.MAVEN_GPG_PRIVATE_KEY }}
+          MAVEN_GPG_PASSPHRASE: ${{ secrets.MAVEN_GPG_PASSPHRASE }}
+          MAVEN_CENTRAL_USERNAME: ${{ secrets.MAVEN_CENTRAL_USERNAME }}
+          MAVEN_CENTRAL_PASSWORD: ${{ secrets.MAVEN_CENTRAL_PASSWORD }}
+        run: |
+          if [ -z "${MAVEN_GPG_PRIVATE_KEY}" ] || [ -z "${MAVEN_CENTRAL_USERNAME}" ] || [ -z "${MAVEN_CENTRAL_PASSWORD}" ]; then
+            echo "Missing Maven Central secrets (MAVEN_GPG_PRIVATE_KEY, MAVEN_CENTRAL_USERNAME, MAVEN_CENTRAL_PASSWORD)" >&2
+            exit 1
+          fi
+          GNUPGHOME="$(mktemp -d)"
+          export GNUPGHOME
+          chmod 700 "${GNUPGHOME}"
+          trap 'rm -rf "${GNUPGHOME}" /tmp/maven-dist /tmp/dos-law-portal.zip' EXIT
+          printf '%s\n' "${MAVEN_GPG_PRIVATE_KEY}" | gpg --batch --import
+          node scripts/pack-java-bundle.mjs \
+            --out-dir /tmp/maven-dist \
+            --sign \
+            --portal-zip /tmp/dos-law-portal.zip
+          BEARER_TOKEN="$(printf '%s:%s' "${MAVEN_CENTRAL_USERNAME}" "${MAVEN_CENTRAL_PASSWORD}" | base64 | tr -d '\n')"
+          curl -fsSL -X POST \
+            "https://central.sonatype.com/api/v1/publisher/upload?publishingType=AUTOMATIC" \
+            -H "Authorization: Bearer ${BEARER_TOKEN}" \
+            -F "bundle=@/tmp/dos-law-portal.zip"
+
+  publish-packagist:
+    name: Publish dos-ai/law to Packagist via subtree split (opt-in)
+    needs: [verify-and-build, github-release]
+    if: vars.ENABLE_PACKAGIST_PUBLISH == 'true'
+    runs-on: ubuntu-latest
+    environment: packagist-publish
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Split sdks/php subtree, push to mirror repo & ping Packagist
+        env:
+          PACKAGIST_SPLIT_REPO: ${{ vars.PACKAGIST_SPLIT_REPO }}
+          PACKAGIST_MIRROR_TOKEN: ${{ secrets.PACKAGIST_MIRROR_TOKEN }}
+          PACKAGIST_USERNAME: ${{ secrets.PACKAGIST_USERNAME }}
+          PACKAGIST_API_TOKEN: ${{ secrets.PACKAGIST_API_TOKEN }}
+        run: |
+          if [ -z "${PACKAGIST_SPLIT_REPO}" ] || [ -z "${PACKAGIST_MIRROR_TOKEN}" ]; then
+            echo "Missing Packagist mirror config: vars.PACKAGIST_SPLIT_REPO and secrets.PACKAGIST_MIRROR_TOKEN are required" >&2
+            exit 1
+          fi
+          case "${PACKAGIST_SPLIT_REPO}" in
+            *[!A-Za-z0-9._/-]*|*..*|/*|*/)
+              echo "Invalid PACKAGIST_SPLIT_REPO format: expected owner/repo" >&2
+              exit 1
+              ;;
+          esac
+          git subtree split --prefix=sdks/php -b packagist-split
+          MIRROR_URL="https://github.com/${PACKAGIST_SPLIT_REPO}.git"
+          AUTH_HEADER="AUTHORIZATION: basic $(printf 'x-access-token:%s' "${PACKAGIST_MIRROR_TOKEN}" | base64 | tr -d '\n')"
+          git -c "http.https://github.com/.extraheader=${AUTH_HEADER}" \
+            push "${MIRROR_URL}" "packagist-split:refs/heads/main"
+          if ! git -c "http.https://github.com/.extraheader=${AUTH_HEADER}" \
+            ls-remote --exit-code --tags "${MIRROR_URL}" "refs/tags/${GITHUB_REF_NAME}" >/dev/null 2>&1; then
+            git -c "http.https://github.com/.extraheader=${AUTH_HEADER}" \
+              push "${MIRROR_URL}" "packagist-split:refs/tags/${GITHUB_REF_NAME}"
+          fi
+          if [ -n "${PACKAGIST_USERNAME}" ] && [ -n "${PACKAGIST_API_TOKEN}" ]; then
+            curl -sS --fail-with-body -X POST \
+              "https://packagist.org/api/update-package?username=${PACKAGIST_USERNAME}&apiToken=${PACKAGIST_API_TOKEN}" \
+              -H "Content-Type: application/json" \
+              -d "{\"repository\":{\"url\":\"https://github.com/${PACKAGIST_SPLIT_REPO}\"}}"
+          fi

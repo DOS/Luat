@@ -6,6 +6,18 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.12.0] - 2026-12-19
+
+### Added
+- **7-SDK Package Manifest Validator & Multi-Registry Publishing Tests (`scripts/validate-package-manifests.mjs`, `tests/multi-registry-publishing.test.mjs`):** Added zero-dependency validator verifying exact version parity, `Apache-2.0` licensing, zero runtime dependencies, zero retired `law.dos.ai` refs, and registry-required metadata across all 7 SDKs (`sdks/{typescript,python,go,php,dotnet,java,rust}`) and `server.json`, plus unit/integration tests covering the validator, offline `scripts/pack-java-bundle.mjs` Central Portal bundle generation, and `.github/workflows/release.yml` opt-in gates & OIDC permissions (`#195`).
+- **Zero-Maven Central Portal Bundle Packager (`scripts/pack-java-bundle.mjs`):** Added pure Node.js + JDK 17+/21 packager producing `.jar`, `-sources.jar`, `-javadoc.jar`, `.pom`, `.md5`/`.sha1` checksums, optional detached GPG `.asc` signatures (`--sign`), and Central Portal upload `.zip` without `META-INF/MANIFEST.MF` (`#192`).
+- **Bilingual Multi-Registry Publishing Guide (`docs/PUBLISHING.md`, `docs/vi/PUBLISHING.md`):** Documented all 8 publication channels (npm, PyPI, Go Module Proxy, NuGet.org, crates.io, Maven Central Portal, Packagist, Official MCP Registry), GitHub Environments, OIDC Trusted Publishing, and end-to-end release verification (`#194`).
+
+### Changed
+- **Multi-Registry Release Workflow & CI Wiring (`.github/workflows/release.yml`, `.github/workflows/ci.yml`):** Upgraded `verify-and-build` to run `scripts/validate-package-manifests.mjs` and pack all 6 release artifact sets (`npm`, `python`, `nuget`, `rust`, `java`, `php`) for `github-release`, added 4 cleanly gated opt-in publish jobs (`publish-nuget` with `NuGet/login@v1` OIDC, `publish-crates` with `rust-lang/crates-io-auth-action@v1` OIDC, `publish-maven` with GPG signing & Central Portal upload, `publish-packagist` with `git subtree split --prefix=sdks/php` & optional webhook), and wired `validate-package-manifests.mjs` + `tests/multi-registry-publishing.test.mjs` into CI (`#195`).
+- **SDK Packaging Hardening (`sdks/dotnet/`, `sdks/rust/`, `sdks/php/`):** Hardened `Dos.Law.csproj` (`PackageReadmeFile`, `IncludeSymbols`, `snupkg`, `Deterministic`), `Cargo.toml` (`authors`, `readme`, `include`), and `composer.json` (`authors`, `support`, `archive.exclude`, omitting `"version"` for Git-tag-driven Packagist releases) (`#191`, `#193`).
+- **Version Bump (`0.11.0 -> 0.12.0`) & Docs Portal Sync:** Bumped active version from `0.11.0` to `0.12.0` across all 7 SDKs, `server.json`, Claude Code plugin, all 5 bot starters, `scripts/precommit-audit-citations.mjs`, skills, docs, and tests, synced bilingual READMEs & Roadmap, and updated `scripts/build-docs-site.mjs` + regenerated `site/**` (`#195`).
+
 ## [0.11.0] - 2026-12-19
 
 ### Added
