@@ -559,6 +559,21 @@ export const REGULATORY_IMPACT_LEVELS = [
 ] as const;
 export type RegulatoryImpactLevel = (typeof REGULATORY_IMPACT_LEVELS)[number];
 
+export const REGULATORY_IMPACT_BASES = [
+  "mapped_obligations",
+  "unmapped_text_change",
+  "no_change",
+] as const;
+export type RegulatoryImpactBasis = (typeof REGULATORY_IMPACT_BASES)[number];
+
+export interface OperativeAmendingAct {
+  doc_uri: string;
+  doc_number?: string | null;
+  effective_date?: string | null;
+  relation_type?: string;
+  affected_node_uris?: string[];
+}
+
 export type ObligationSnapshot = ComplianceObligation;
 
 export interface ModifiedObligationDelta {
@@ -582,6 +597,10 @@ export interface RegulatoryImpactDiffSummary {
   amending_doc_number?: string | null;
   amending_doc_uri?: string | null;
   amendment_effective_date?: string | null;
+  operative_amending_acts?: OperativeAmendingAct[];
+  consolidated_source_doc_number?: string | null;
+  consolidated_source_doc_uri?: string | null;
+  consolidated_source_effective_date?: string | null;
 }
 
 /**
@@ -610,6 +629,7 @@ export interface AssessRegulatoryImpactResponse {
   date_a: string;
   date_b: string;
   impact_level: RegulatoryImpactLevel;
+  impact_basis?: RegulatoryImpactBasis;
   added_obligations: ComplianceObligation[];
   modified_obligations: ModifiedObligationDelta[];
   removed_obligations: ComplianceObligation[];

@@ -53,6 +53,10 @@ _DOC_NUMBER_SLUG_RE = re.compile(r"^[a-z0-9](?:[a-z0-9-]{0,62}[a-z0-9])?$")
 _NODE_SEG_RE = re.compile(
     r"^(part|ch|sec|art|cl|pt|app)-([a-z0-9]+(?:-[a-z0-9]+)*)$"
 )
+_CONSOLIDATED_URI_PREFIX_RE = re.compile(r"^vn/vbhn/", re.IGNORECASE)
+_CONSOLIDATED_DOC_NUMBER_RE = re.compile(
+    r"(?:^|[/\s-])vbhn(?:[/\s-]|$)", re.IGNORECASE
+)
 
 
 @dataclass(frozen=True)
@@ -175,3 +179,25 @@ def build_node_uri(doc_uri: str, segments: Sequence[StructuralSegment]) -> str:
     if parsed is None:
         raise ValueError(f"Invalid Canonical Node URI: {candidate}")
     return parsed.raw
+
+
+def is_consolidated_legal_doc_ref(
+    doc_uri: str | None = None,
+    doc_number: str | None = None,
+) -> bool:
+    trimmed_uri = doc_uri.strip() if isinstance(doc_uri, str) else ""
+    if trimmed_uri:
+        if _CONSOLIDATED_URI_PREFIX_RE.match(trimmed_uri):
+            return True
+        try:
+            parsed = parse_canonical_uri(trimmed_uri)
+            if parsed is not None and parsed.doc_type == "vbhn":
+                return True
+        except Exception:
+            pass
+
+    trimmed_number = doc_number.strip() if isinstance(doc_number, str) else ""
+    if trimmed_number:
+        return bool(_CONSOLIDATED_DOC_NUMBER_RE.search(trimmed_number))
+
+    return False
