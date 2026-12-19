@@ -16,7 +16,7 @@ Truy cập **[https://luat.app](https://luat.app)** để tra cứu miễn phí 
 >
 > **Người dùng Claude.ai Web/Mobile & ChatGPT Connector:** Bạn có thể kết nối trực tiếp tới `https://api.dos.ai/mcp/law` mà **không cần** cài đặt mã nguồn từ GitHub; đăng nhập 1-click **DOS.Me OAuth** được vận hành phía server bởi `api.dos.ai`. Repository này chỉ lưu trữ cấu hình CLI/IDE cục bộ, tệp OpenAPI cho Custom GPT Action và các SDK (xem [`../../connectors/README.vi.md`](../../connectors/README.vi.md)).
 >
-> **Lưu ý khả dụng (Beta & Production):** `https://beta-api.dos.ai/v1/law` và `https://beta-api.dos.ai/mcp/law` đang hoạt động cho kiểm thử Beta trong khi quá trình triển khai Production `https://api.dos.ai/v1/law` và `https://api.dos.ai/mcp/law` từ `DOS/DOS.AI` đang được hoàn tất. Kiểm thử smoke hợp đồng trực tiếp theo lịch trong [`.github/workflows/contract-smoke.yml`](../../.github/workflows/contract-smoke.yml) được kích hoạt qua `ENABLE_LIVE_CONTRACT_SMOKE=true`.
+> **Lưu ý khả dụng (Production & Beta):** Các endpoint Production `https://api.dos.ai/v1/law` (`200 OK` tại `/openapi.json`) và `https://api.dos.ai/mcp/law` (cổng xác thực `dos_sk_*` trực tiếp) đã **LIVE** song song với Beta (`https://beta-api.dos.ai/v1/law` và `https://beta-api.dos.ai/mcp/law`). Đăng nhập `DOS.Me` Remote MCP OAuth 2.1 được mở riêng qua biến Gateway `LAW_MCP_OAUTH_ENABLED`, và kiểm thử smoke hợp đồng trực tiếp theo lịch trong [`.github/workflows/contract-smoke.yml`](../../.github/workflows/contract-smoke.yml) sẽ kích hoạt qua `ENABLE_LIVE_CONTRACT_SMOKE=true` khi `/v1/law/openapi.json` trên Production xuất đủ cả 26 tuyến và `DOS_SMOKE_API_KEY` được cấu hình.
 
 ### Lấy API Key (`dos_sk_...`)
 
