@@ -745,6 +745,7 @@
           },
           "entity_profile": {
             "type": "object",
+            "additionalProperties": false,
             "required": ["entity_type"],
             "properties": {
               "entity_type": {

@@ -57,7 +57,7 @@ export interface LawToolFilterOptions {
   readOnlyOnly?: boolean;
   /** Include Business Risk MCP tools (`check_business_risk`, `check_invoice_vendor_risk`). Default: `true`. */
   includeBusinessRisk?: boolean;
-  /** Include Regulatory Impact Assessment MCP tool (`assess_regulatory_impact`). Default: `false` (Stage A guard). */
+  /** Include Regulatory Impact Assessment MCP tool (`assess_regulatory_impact`). Default: `true`. */
   includeRegulatoryImpact?: boolean;
   /** Optional explicit subset of canonical tool names. */
   names?: readonly LawToolName[];

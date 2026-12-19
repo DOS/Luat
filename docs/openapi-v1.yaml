@@ -396,7 +396,7 @@ paths:
               $ref: "#/components/schemas/AssessRegulatoryImpactRequest"
       responses:
         "200":
-          description: Structured regulatory impact delta with affected rules, action items, legal diff summary, and human_review_required: true
+          description: "Structured regulatory impact delta with affected rules, action items, legal diff summary, and human_review_required: true"
           content:
             application/json:
               schema:
