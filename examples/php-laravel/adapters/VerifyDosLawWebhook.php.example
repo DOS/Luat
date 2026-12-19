@@ -1,0 +1,112 @@
+<?php
+
+declare(strict_types=1);
+
+/**
+ * Drop-in Laravel 11 Middleware for DOS Legal Watch & Business Risk Webhooks.
+ *
+ * Copy into `app/Http/Middleware/VerifyDosLawWebhook.php` and register the route
+ * snippet below in `routes/api.php` and `app/Providers/AppServiceProvider.php`.
+ *
+ * IMPORTANT: Always verify against the raw, unparsed HTTP body (`$request->getContent()`)
+ * before Laravel's JSON parser or any middleware mutates whitespace/key order.
+ */
+
+namespace App\Http\Middleware;
+
+use Closure;
+use Dos\Law\Examples\Laravel\DosLawWebhookMiddleware;
+use Illuminate\Http\Request;
+use Symfony\Component\HttpFoundation\Response;
+
+final class VerifyDosLawWebhook
+{
+    public function __construct(
+        private readonly DosLawWebhookMiddleware $webhookMiddleware,
+    ) {}
+
+    public function handle(Request $request, Closure $next): Response
+    {
+        // Always pass the exact raw bytes received over the wire for HMAC-SHA256 verification.
+        $rawBody = (string) $request->getContent();
+        /** @var array<string, list<string|null>> $headers */
+        $headers = $request->headers->all();
+
+        $result = $this->webhookMiddleware->handle($rawBody, $headers);
+
+        if ($result['status'] !== 200) {
+            return response()->json(
+                $result['body'],
+                $result['status'],
+                $result['headers']
+            );
+        }
+
+        // Attach the verified event, delivery metadata, and action classification for downstream controllers/jobs.
+        $request->attributes->set('dos_law_webhook', $result);
+
+        return $next($request);
+    }
+}
+
+/*
+|--------------------------------------------------------------------------
+| 1. `config/services.php` snippet
+|--------------------------------------------------------------------------
+|
+| 'dos_law' => [
+|     'api_key' => env('DOS_API_KEY'),
+|     'base_url' => env('DOS_LAW_BASE_URL', 'https://api.dos.ai/v1/law'),
+|     'webhook_secret' => env('DOS_LEGAL_WEBHOOK_SECRET'),
+| ],
+|
+|--------------------------------------------------------------------------
+| 2. `app/Providers/AppServiceProvider.php` singleton binding
+|--------------------------------------------------------------------------
+|
+| use Dos\Law\DosLawClient;
+| use Dos\Law\Examples\Laravel\DeliveryIdStore;
+| use Dos\Law\Examples\Laravel\DosLawWebhookMiddleware;
+| use Dos\Law\Examples\Laravel\LegalComplianceGuard;
+|
+| public function register(): void
+| {
+|     $this->app->singleton(DosLawClient::class, function (): DosLawClient {
+|         return new DosLawClient(
+|             apiKey: (string) config('services.dos_law.api_key'),
+|             baseUrl: (string) config('services.dos_law.base_url', 'https://api.dos.ai/v1/law'),
+|         );
+|     });
+|
+|     $this->app->singleton(LegalComplianceGuard::class, function ($app): LegalComplianceGuard {
+|         return new LegalComplianceGuard($app->make(DosLawClient::class));
+|     });
+|
+|     // Note: For multi-worker PHP-FPM / Laravel Octane, wrap idempotency with
+|     // atomic Redis `Cache::lock` / `SET NX EX` keyed by `dos_law:delivery:{id}`.
+|     $this->app->singleton(DosLawWebhookMiddleware::class, function (): DosLawWebhookMiddleware {
+|         return new DosLawWebhookMiddleware(
+|             webhookSecret: (string) config('services.dos_law.webhook_secret'),
+|             deliveryIdStore: new DeliveryIdStore(ttlSeconds: 600, maxEntries: 10_000),
+|         );
+|     });
+| }
+|
+|--------------------------------------------------------------------------
+| 3. `routes/api.php` snippet (Laravel 11)
+|--------------------------------------------------------------------------
+|
+| use App\Http\Middleware\VerifyDosLawWebhook;
+| use Illuminate\Http\JsonResponse;
+| use Illuminate\Http\Request;
+| use Illuminate\Support\Facades\Route;
+|
+| Route::post('/webhooks/dos-law', function (Request $request): JsonResponse {
+|     /** @var array<string, mixed> $verified *\/
+|     $verified = $request->attributes->get('dos_law_webhook');
+|
+|     // Queue async domain jobs (e.g. cache invalidation, AP payment hold) here
+|     // so the webhook returns 200 OK quickly without blocking DOS Legal Watch.
+|     return response()->json($verified['body'], 200, $verified['headers']);
+| })->middleware([VerifyDosLawWebhook::class]);
+*/
