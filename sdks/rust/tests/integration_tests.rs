@@ -1,0 +1,611 @@
+#![forbid(unsafe_code)]
+
+use std::collections::BTreeMap;
+use std::io::{BufRead, BufReader, Read, Write};
+use std::net::TcpListener;
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::Arc;
+use std::thread;
+use std::time::Duration;
+
+use dos_law::{
+    DosLawClient, DosLawClientConfig, DosLawError, DosLawMcpClient, DosLawMcpClientConfig,
+    JsonValue, CANONICAL_MCP_TOOLS, DEFAULT_BASE_URL, DEFAULT_MCP_URL, DEFAULT_USER_AGENT,
+    LAW_ERROR_CODES, MCP_PROTOCOL_VERSION, VIETNAM_PROVINCE_CODES,
+};
+
+fn obj(pairs: Vec<(&str, JsonValue)>) -> JsonValue {
+    let mut map = BTreeMap::new();
+    for (k, v) in pairs {
+        map.insert(k.to_string(), v);
+    }
+    JsonValue::Object(map)
+}
+
+#[derive(Debug, Clone)]
+struct RecordedHttp {
+    method: String,
+    path: String,
+    query: String,
+    headers: BTreeMap<String, String>,
+    body: String,
+}
+
+fn read_http_request(stream: &mut std::net::TcpStream) -> Option<RecordedHttp> {
+    let mut reader = BufReader::new(stream);
+    let mut request_line = String::new();
+    if reader.read_line(&mut request_line).ok()? == 0 {
+        return None;
+    }
+    let mut parts = request_line.split_whitespace();
+    let method = parts.next()?.to_string();
+    let target = parts.next()?.to_string();
+    let (path, query) = match target.split_once('?') {
+        Some((p, q)) => (p.to_string(), q.to_string()),
+        None => (target, String::new()),
+    };
+
+    let mut headers = BTreeMap::new();
+    let mut content_length: usize = 0;
+    loop {
+        let mut line = String::new();
+        if reader.read_line(&mut line).ok()? == 0 {
+            break;
+        }
+        let trimmed = line.trim_end_matches(['\r', '\n']);
+        if trimmed.is_empty() {
+            break;
+        }
+        if let Some((k, v)) = trimmed.split_once(':') {
+            let kl = k.trim().to_ascii_lowercase();
+            let val = v.trim().to_string();
+            if kl == "content-length" {
+                content_length = val.parse().unwrap_or(0);
+            }
+            headers.insert(kl, val);
+        }
+    }
+
+    let mut body_bytes = vec![0u8; content_length];
+    if content_length > 0 {
+        reader.read_exact(&mut body_bytes).ok()?;
+    }
+    let body = String::from_utf8_lossy(&body_bytes).to_string();
+    Some(RecordedHttp {
+        method,
+        path,
+        query,
+        headers,
+        body,
+    })
+}
+
+fn spawn_mock_server<F>(
+    max_requests: usize,
+    handler: F,
+) -> (String, thread::JoinHandle<Vec<RecordedHttp>>)
+where
+    F: Fn(&RecordedHttp) -> (u16, Vec<(&'static str, String)>, String, bool) + Send + 'static,
+{
+    let listener = TcpListener::bind("127.0.0.1:0").expect("bind loopback");
+    let addr = listener.local_addr().expect("local addr");
+    let base = format!("http://{addr}");
+
+    let handle = thread::spawn(move || {
+        let mut recorded = Vec::with_capacity(max_requests);
+        for _ in 0..max_requests {
+            let (mut stream, _) = match listener.accept() {
+                Ok(pair) => pair,
+                Err(_) => break,
+            };
+            let _ = stream.set_read_timeout(Some(Duration::from_secs(5)));
+            let Some(req) = read_http_request(&mut stream) else {
+                continue;
+            };
+            let (status, extra_headers, body, chunked) = handler(&req);
+            recorded.push(req);
+
+            let mut resp = format!("HTTP/1.1 {status} OK\r\nConnection: close\r\n");
+            for (k, v) in extra_headers {
+                resp.push_str(&format!("{k}: {v}\r\n"));
+            }
+            if chunked {
+                resp.push_str("Transfer-Encoding: chunked\r\n\r\n");
+                let _ = stream.write_all(resp.as_bytes());
+                let bytes = body.as_bytes();
+                let mid = bytes.len() / 2;
+                if mid > 0 {
+                    let _ = write!(stream, "{:x}\r\n", mid);
+                    let _ = stream.write_all(&bytes[..mid]);
+                    let _ = stream.write_all(b"\r\n");
+                }
+                let rem = &bytes[mid..];
+                if !rem.is_empty() {
+                    let _ = write!(stream, "{:x}\r\n", rem.len());
+                    let _ = stream.write_all(rem);
+                    let _ = stream.write_all(b"\r\n");
+                }
+                let _ = stream.write_all(b"0\r\n\r\n");
+            } else {
+                resp.push_str(&format!("Content-Length: {}\r\n\r\n", body.len()));
+                let _ = stream.write_all(resp.as_bytes());
+                let _ = stream.write_all(body.as_bytes());
+            }
+            let _ = stream.flush();
+        }
+        recorded
+    });
+
+    (base, handle)
+}
+
+#[test]
+fn constants_match_canonical_spec() {
+    assert_eq!(DEFAULT_BASE_URL, "https://api.dos.ai/v1/law");
+    assert_eq!(DEFAULT_MCP_URL, "https://api.dos.ai/mcp/law");
+    assert_eq!(MCP_PROTOCOL_VERSION, "2025-03-26");
+    assert_eq!(VIETNAM_PROVINCE_CODES.len(), 64);
+    assert_eq!(LAW_ERROR_CODES.len(), 13);
+    assert_eq!(CANONICAL_MCP_TOOLS.len(), 14);
+}
+
+#[test]
+fn e2e_all_27_rest_v1_operations_and_openapi_spec() {
+    let (base, handle) = spawn_mock_server(28, |req| {
+        let chunked = req.path == "/v1/law/search";
+        let body = match (req.method.as_str(), req.path.as_str()) {
+            ("GET", "/v1/law/annotations") => r#"[{"id":"a1","kind":"bookmark","nodeUri":"vn/nd/2020/123-nd-cp/art-10","title":"E-invoice"}]"#.to_string(),
+            _ => format!(r#"{{"ok":true,"method":"{}","path":"{}"}}"#, req.method, req.path),
+        };
+        (
+            200,
+            vec![("Content-Type", "application/json".to_string())],
+            body,
+            chunked,
+        )
+    });
+
+    let client = DosLawClient::with_config(
+        DosLawClientConfig::new("dos_sk_test_key_123456")
+            .with_base_url(format!("{base}/v1/law"))
+            .with_max_retries(0),
+    )
+    .expect("client");
+
+    // All 27 REST v1 operations + get_openapi_spec
+    assert!(client
+        .browse_catalog(&obj(vec![("domain", JsonValue::from("tax"))]))
+        .is_ok());
+    assert!(client
+        .search_laws(&obj(vec![("query", JsonValue::from("hóa đơn điện tử"))]))
+        .is_ok());
+    assert!(client
+        .get_article("vn/nd/2020/123-nd-cp/art-10/cl-2", Some("2025-12-31"))
+        .is_ok());
+    assert!(client
+        .get_law_as_of("vn/nd/2020/123-nd-cp", "2025-12-31", Some("en"))
+        .is_ok());
+    assert!(client
+        .check_effectiveness(&obj(vec![
+            (
+                "doc_uri_or_node_uri",
+                JsonValue::from("vn/nd/2020/123-nd-cp")
+            ),
+            ("as_of_date", JsonValue::from("2025-12-31")),
+        ]))
+        .is_ok());
+    assert!(client
+        .compare_versions(&obj(vec![
+            ("node_uri", JsonValue::from("vn/nd/2020/123-nd-cp/art-10")),
+            ("date_a", JsonValue::from("2025-01-01")),
+            ("date_b", JsonValue::from("2026-07-01")),
+        ]))
+        .is_ok());
+    assert!(client
+        .get_related_laws(&obj(vec![(
+            "doc_uri",
+            JsonValue::from("vn/nd/2020/123-nd-cp")
+        )]))
+        .is_ok());
+    assert!(client
+        .get_recent_changes(&obj(vec![("since_date", JsonValue::from("2026-01-01"))]))
+        .is_ok());
+    assert!(client
+        .get_wiki_topic(&obj(vec![(
+            "slug_or_query",
+            JsonValue::from("hoa-don-dien-tu")
+        )]))
+        .is_ok());
+    assert!(client
+        .get_wiki_topic_by_slug("hoa-don-dien-tu", Some(true))
+        .is_ok());
+    assert!(client
+        .verify_citation(&obj(vec![
+            ("claim_text", JsonValue::from("claim")),
+            ("cited_doc_number", JsonValue::from("123/2020/ND-CP")),
+        ]))
+        .is_ok());
+    assert!(client
+        .check_obligations(&obj(vec![
+            (
+                "entity_profile",
+                obj(vec![("entity_type", JsonValue::from("sme"))])
+            ),
+            ("period_ym", JsonValue::from("2026-07")),
+        ]))
+        .is_ok());
+    assert!(client
+        .assess_regulatory_impact(&obj(vec![
+            (
+                "node_uri",
+                JsonValue::from("vn/nd/2020/123-nd-cp/art-10/cl-2")
+            ),
+            ("date_a", JsonValue::from("2025-01-01")),
+            ("date_b", JsonValue::from("2026-07-01")),
+            (
+                "entity_profile",
+                obj(vec![("entity_type", JsonValue::from("sme"))])
+            ),
+        ]))
+        .is_ok());
+    assert!(client
+        .subscribe_changes(&obj(vec![
+            ("domains", JsonValue::from(vec!["tax".to_string()])),
+            ("webhook_url", JsonValue::from("https://example.com/hook")),
+        ]))
+        .is_ok());
+    assert!(client.list_watch_subscriptions().is_ok());
+    assert!(client
+        .delete_watch_subscription("01950000-0000-7000-8000-000000000010")
+        .is_ok());
+    assert!(client
+        .submit_feedback(&obj(vec![
+            ("category", JsonValue::from("text_error")),
+            ("summary", JsonValue::from("Clause wording mismatch")),
+        ]))
+        .is_ok());
+    assert!(client.list_annotations().is_ok());
+    assert!(client
+        .create_annotation(&obj(vec![
+            ("kind", JsonValue::from("bookmark")),
+            ("node_uri", JsonValue::from("vn/nd/2020/123-nd-cp/art-10")),
+            ("title", JsonValue::from("E-invoice")),
+        ]))
+        .is_ok());
+    assert!(client
+        .delete_annotation("01950000-0000-7000-8000-000000000020")
+        .is_ok());
+    assert!(client.get_entitlements().is_ok());
+    assert!(client
+        .check_business_risk(&obj(vec![
+            ("tax_code", JsonValue::from("0100109106")),
+            ("include_industries", JsonValue::Bool(true)),
+        ]))
+        .is_ok());
+    assert!(client
+        .check_invoice_vendor_risk(&obj(vec![
+            ("tax_code", JsonValue::from("0100109106")),
+            ("invoice_date", JsonValue::from("2026-07-01")),
+        ]))
+        .is_ok());
+    assert!(client.list_mst_watchlist(Some(50), Some(0)).is_ok());
+    assert!(client
+        .add_mst_watchlist(&obj(vec![(
+            "items",
+            JsonValue::Array(vec![obj(vec![("tax_code", JsonValue::from("0100109106"))])]),
+        )]))
+        .is_ok());
+    assert!(client
+        .delete_mst_watchlist_item("01950000-0000-7000-8000-000000000030")
+        .is_ok());
+    assert!(client
+        .create_business_risk_correction(&obj(vec![
+            ("tax_code", JsonValue::from("0100109106")),
+            (
+                "evidence_note",
+                JsonValue::from("Official reinstatement notice")
+            ),
+        ]))
+        .is_ok());
+    assert!(client.get_openapi_spec().is_ok());
+
+    let recorded = handle.join().expect("server thread");
+    assert_eq!(recorded.len(), 28);
+    for req in &recorded {
+        assert_eq!(
+            req.headers.get("authorization").map(String::as_str),
+            Some("Bearer dos_sk_test_key_123456")
+        );
+        assert_eq!(
+            req.headers.get("user-agent").map(String::as_str),
+            Some(DEFAULT_USER_AGENT)
+        );
+    }
+
+    // Verify check_business_risk strictly POST JSON body with empty query string.
+    let risk_req = recorded
+        .iter()
+        .find(|r| r.path == "/v1/law/risk/lookup")
+        .expect("risk/lookup request");
+    assert_eq!(risk_req.method, "POST");
+    assert!(risk_req.query.is_empty());
+    assert!(risk_req.body.contains("\"tax_code\":\"0100109106\""));
+}
+
+#[test]
+fn e2e_all_14_mcp_tools_with_sse_and_session_id() {
+    // initialize + notifications/initialized + ping + list_tools + 14 tool calls = 18 requests
+    let (base, handle) = spawn_mock_server(18, |req| {
+        let parsed = JsonValue::parse(&req.body).expect("jsonrpc");
+        let method = parsed.get_str("method").unwrap_or("");
+        let id = parsed.get_i64("id").unwrap_or(0);
+        if method == "notifications/initialized" {
+            return (202, vec![], String::new(), false);
+        }
+        if method == "initialize" {
+            let body = format!(
+                r#"{{"jsonrpc":"2.0","id":{id},"result":{{"protocolVersion":"2025-03-26","capabilities":{{}},"serverInfo":{{"name":"mock","version":"0.10.0"}}}}}}"#
+            );
+            return (
+                200,
+                vec![
+                    ("Content-Type", "application/json".to_string()),
+                    ("Mcp-Session-Id", "sess-rust-1".to_string()),
+                ],
+                body,
+                false,
+            );
+        }
+        if method == "ping" {
+            return (
+                200,
+                vec![("Content-Type", "application/json".to_string())],
+                format!(r#"{{"jsonrpc":"2.0","id":{id},"result":{{}}}}"#),
+                false,
+            );
+        }
+        if method == "tools/list" {
+            let tools: Vec<JsonValue> = CANONICAL_MCP_TOOLS
+                .iter()
+                .map(|&name| obj(vec![("name", JsonValue::from(name))]))
+                .collect();
+            let resp = obj(vec![
+                ("jsonrpc", JsonValue::from("2.0")),
+                ("id", JsonValue::from(id)),
+                ("result", obj(vec![("tools", JsonValue::Array(tools))])),
+            ]);
+            return (
+                200,
+                vec![("Content-Type", "application/json".to_string())],
+                resp.to_json_string(),
+                false,
+            );
+        }
+        // tools/call: return SSE for search_laws to test SSE parser, JSON for others
+        let tool_name = parsed
+            .get("params")
+            .and_then(|p| p.get_str("name"))
+            .unwrap_or("");
+        let has_sess = req.headers.get("mcp-session-id").map(String::as_str) == Some("sess-rust-1");
+        let resp = obj(vec![
+            ("jsonrpc", JsonValue::from("2.0")),
+            ("id", JsonValue::from(id)),
+            (
+                "result",
+                obj(vec![
+                    ("content", JsonValue::Array(vec![])),
+                    (
+                        "structuredContent",
+                        obj(vec![
+                            ("ok", JsonValue::Bool(true)),
+                            ("tool", JsonValue::from(tool_name)),
+                            (
+                                "session",
+                                JsonValue::from(if has_sess { "seen" } else { "missing" }),
+                            ),
+                        ]),
+                    ),
+                ]),
+            ),
+        ]);
+        if tool_name == "search_laws" {
+            let sse = format!("event: message\ndata: {}\n\n", resp.to_json_string());
+            (
+                200,
+                vec![("Content-Type", "text/event-stream".to_string())],
+                sse,
+                false,
+            )
+        } else {
+            (
+                200,
+                vec![("Content-Type", "application/json".to_string())],
+                resp.to_json_string(),
+                false,
+            )
+        }
+    });
+
+    let mcp = DosLawMcpClient::with_config(
+        DosLawMcpClientConfig::new("dos_sk_mcp_key_123456")
+            .with_endpoint(format!("{base}/mcp/law"))
+            .with_max_retries(0),
+    )
+    .expect("mcp client");
+
+    let init = mcp.initialize().expect("init");
+    assert_eq!(init.get_str("protocolVersion"), Some(MCP_PROTOCOL_VERSION));
+    assert_eq!(mcp.session_id().as_deref(), Some("sess-rust-1"));
+    mcp.ping().expect("ping");
+
+    let tools = mcp.list_tools().expect("list_tools");
+    let names: Vec<&str> = tools
+        .get_array("tools")
+        .unwrap()
+        .iter()
+        .filter_map(|t| t.get_str("name"))
+        .collect();
+    assert_eq!(names.as_slice(), CANONICAL_MCP_TOOLS.as_slice());
+
+    // All 14 MCP tool convenience methods in canonical order
+    let results = vec![
+        mcp.search_laws(&obj(vec![("query", JsonValue::from("thuế"))])),
+        mcp.get_article("vn/nd/2020/123-nd-cp/art-10", None),
+        mcp.get_law_as_of("vn/nd/2020/123-nd-cp", "2025-12-31", Some("vi")),
+        mcp.check_effectiveness(&obj(vec![
+            (
+                "doc_uri_or_node_uri",
+                JsonValue::from("vn/nd/2020/123-nd-cp"),
+            ),
+            ("as_of_date", JsonValue::from("2025-12-31")),
+        ])),
+        mcp.compare_versions(&obj(vec![
+            ("node_uri", JsonValue::from("vn/nd/2020/123-nd-cp/art-10")),
+            ("date_a", JsonValue::from("2025-01-01")),
+            ("date_b", JsonValue::from("2026-07-01")),
+        ])),
+        mcp.get_related_laws(&obj(vec![(
+            "doc_uri",
+            JsonValue::from("vn/nd/2020/123-nd-cp"),
+        )])),
+        mcp.get_recent_changes(&obj(vec![("since_date", JsonValue::from("2026-01-01"))])),
+        mcp.get_wiki_topic(&obj(vec![(
+            "slug_or_query",
+            JsonValue::from("hoa-don-dien-tu"),
+        )])),
+        mcp.verify_citation(&obj(vec![
+            ("claim_text", JsonValue::from("claim")),
+            ("cited_doc_number", JsonValue::from("123/2020/ND-CP")),
+        ])),
+        mcp.check_obligations(&obj(vec![
+            (
+                "entity_profile",
+                obj(vec![("entity_type", JsonValue::from("sme"))]),
+            ),
+            ("period_ym", JsonValue::from("2026-07")),
+        ])),
+        mcp.subscribe_changes(&obj(vec![
+            ("domains", JsonValue::from(vec!["tax".to_string()])),
+            ("webhook_url", JsonValue::from("https://example.com/hook")),
+        ])),
+        mcp.assess_regulatory_impact(&obj(vec![
+            (
+                "node_uri",
+                JsonValue::from("vn/nd/2020/123-nd-cp/art-10/cl-2"),
+            ),
+            ("date_a", JsonValue::from("2025-01-01")),
+            ("date_b", JsonValue::from("2026-07-01")),
+            (
+                "entity_profile",
+                obj(vec![("entity_type", JsonValue::from("sme"))]),
+            ),
+        ])),
+        mcp.check_business_risk(&obj(vec![("tax_code", JsonValue::from("0100109106"))])),
+        mcp.check_invoice_vendor_risk(&obj(vec![
+            ("tax_code", JsonValue::from("0100109106")),
+            ("invoice_date", JsonValue::from("2026-07-01")),
+        ])),
+    ];
+
+    for (expected_name, res) in CANONICAL_MCP_TOOLS.iter().zip(results) {
+        let val = res.expect("tool call ok");
+        let sc = val.get("structuredContent").expect("structuredContent");
+        assert_eq!(sc.get_bool("ok"), Some(true));
+        assert_eq!(sc.get_str("tool"), Some(*expected_name));
+        assert_eq!(sc.get_str("session"), Some("seen"));
+    }
+
+    let recorded = handle.join().expect("server");
+    assert_eq!(recorded.len(), 18);
+}
+
+#[test]
+fn rejects_tenant_org_id_non_https_webhook_and_retries_only_safe_routes() {
+    let client = DosLawClient::new("dos_sk_test_123456").expect("client");
+
+    // Reject tenant_org_id
+    let err = client
+        .subscribe_changes(&obj(vec![
+            ("domains", JsonValue::from(vec!["tax".to_string()])),
+            ("tenant_org_id", JsonValue::from("org_spoof")),
+            ("webhook_url", JsonValue::from("https://example.com/hook")),
+        ]))
+        .unwrap_err();
+    assert!(matches!(err, DosLawError::Validation(_)));
+
+    // Reject non-HTTPS webhook_url
+    let err = client
+        .subscribe_changes(&obj(vec![
+            ("domains", JsonValue::from(vec!["tax".to_string()])),
+            ("webhook_url", JsonValue::from("http://example.com/hook")),
+        ]))
+        .unwrap_err();
+    assert!(matches!(err, DosLawError::Validation(_)));
+
+    // Retry 429 on safe GET, do NOT retry 503 on mutating POST /watch/subscriptions
+    let calls = Arc::new(AtomicUsize::new(0));
+    let calls_srv = calls.clone();
+    let (base, handle) = spawn_mock_server(3, move |req| {
+        let n = calls_srv.fetch_add(1, Ordering::SeqCst);
+        if req.path == "/v1/law/entitlements" && n == 0 {
+            return (
+                429,
+                vec![
+                    ("Content-Type", "application/json".to_string()),
+                    ("Retry-After", "0".to_string()),
+                ],
+                r#"{"error":{"type":"rate_limit_error","code":"RATE_LIMITED","message":"slow down"}}"#.to_string(),
+                false,
+            );
+        }
+        if req.path == "/v1/law/watch/subscriptions" {
+            return (
+                503,
+                vec![
+                    ("Content-Type", "application/json".to_string()),
+                    ("X-Request-Id", "req-503".to_string()),
+                ],
+                r#"{"error":{"type":"server_error","code":"INTERNAL_ERROR","message":"busy"}}"#
+                    .to_string(),
+                false,
+            );
+        }
+        (
+            200,
+            vec![("Content-Type", "application/json".to_string())],
+            r#"{"tier":"pro","watchlist_max_msts":100}"#.to_string(),
+            false,
+        )
+    });
+
+    let retry_client = DosLawClient::with_config(
+        DosLawClientConfig::new("dos_sk_retry_test")
+            .with_base_url(format!("{base}/v1/law"))
+            .with_max_retries(2)
+            .with_retry_delays(Duration::from_millis(1), Duration::from_secs(1)),
+    )
+    .expect("retry client");
+
+    let ent = retry_client
+        .get_entitlements()
+        .expect("should retry 429 and succeed");
+    assert_eq!(ent.get_str("tier"), Some("pro"));
+
+    let sub_err = retry_client
+        .subscribe_changes(&obj(vec![
+            ("domains", JsonValue::from(vec!["tax".to_string()])),
+            ("webhook_url", JsonValue::from("https://example.com/hook")),
+        ]))
+        .unwrap_err();
+    match sub_err {
+        DosLawError::Api(api) => {
+            assert_eq!(api.status_code, 503);
+            assert_eq!(api.code.as_deref(), Some("INTERNAL_ERROR"));
+            assert_eq!(api.request_id.as_deref(), Some("req-503"));
+        }
+        other => panic!("expected ApiError, got {other:?}"),
+    }
+
+    let recorded = handle.join().expect("server");
+    assert_eq!(recorded.len(), 3); // 2 for entitlements + 1 (not retried) for subscribe_changes
+}

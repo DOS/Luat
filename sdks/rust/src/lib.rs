@@ -1,0 +1,45 @@
+//! Official zero-dependency Rust SDK for the DOS Legal Core REST v1 API
+//! (`https://api.dos.ai/v1/law`) and Streamable HTTP MCP 2025-03-26 server
+//! (`https://api.dos.ai/mcp/law`).
+
+#![forbid(unsafe_code)]
+
+pub mod client;
+pub mod constants;
+pub mod crypto;
+pub mod error;
+pub mod json;
+pub mod mcp;
+pub mod tax_code;
+pub mod transport;
+pub mod uri;
+pub mod webhooks;
+
+pub use client::{DosLawClient, DosLawClientConfig};
+pub use constants::{
+    BROWSE_CATALOG_SORTS, CANONICAL_MCP_TOOLS, CATALOG_DOC_TYPE_INPUTS, DEFAULT_BASE_URL,
+    DEFAULT_MCP_URL, DEFAULT_USER_AGENT, DEFAULT_WEBHOOK_TOLERANCE_SECONDS, EFFECTIVENESS_STATUSES,
+    ENTITY_TYPES, HEADER_WEBHOOK_DELIVERY_ID, HEADER_WEBHOOK_SIGNATURE, HEADER_WEBHOOK_TIMESTAMP,
+    INVOICE_TYPES, JURISDICTION_SCOPES, LAW_ERROR_CODES, LEGAL_DOC_TYPES, LEGAL_LOCALES,
+    MCP_PROTOCOL_VERSION, MIN_WEBHOOK_SECRET_LENGTH, SDK_VERSION, SEARCH_IN_SCOPES, TAX_METHODS,
+    VIETNAM_PROVINCE_CODES, WATCH_DELIVERY_MODES, WATCH_SUBSCRIPTION_SCOPES, WEBHOOK_EVENT_TYPES,
+};
+pub use crypto::{ct_eq, generate_uuid_v4, hex_decode_lower, hex_encode, hmac_sha256, sha256};
+pub use error::{ApiError, DosLawError, McpError, Result, WebhookVerificationError};
+pub use json::JsonValue;
+pub use mcp::{DosLawMcpClient, DosLawMcpClientConfig};
+pub use tax_code::{classify_tax_code_kind, is_valid_tax_code, normalize_tax_code};
+pub use transport::{
+    encode_query, is_loopback_host, percent_encode, validate_endpoint_url, HttpRequest,
+    HttpResponse, HttpTransport, StdHttpTransport,
+};
+pub use uri::{
+    build_document_uri, build_node_uri, extract_document_uri, is_valid_canonical_uri,
+    is_valid_document_uri, is_valid_node_uri, normalize_doc_number, parse_canonical_uri,
+    validate_canonical_uri, CanonicalUri, StructuralSegment,
+};
+pub use webhooks::{
+    compute_webhook_signature, headers_map_to_pairs, is_valid_uuid, parse_webhook_event,
+    sign_webhook_payload, verify_webhook_signature, SignWebhookOptions, SignedWebhookPayload,
+    VerifyWebhookOptions, WebhookEvent, WebhookVerificationResult,
+};

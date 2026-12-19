@@ -1,0 +1,372 @@
+//! Canonical Vietnamese Legal URI (ELI / AKN-inspired) parser, validator, and builder.
+
+use crate::constants::LEGAL_DOC_TYPES;
+use crate::error::{DosLawError, Result};
+
+/// A single structural segment inside a Canonical Legal URI (e.g. `art-10`, `cl-2`, `pt-a`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct StructuralSegment {
+    /// Segment prefix (`part`, `ch`, `sec`, `art`, `cl`, `pt`, or `app`).
+    pub prefix: String,
+    /// Normalized lowercase ASCII segment identifier.
+    pub id: String,
+}
+
+/// Parsed Canonical Vietnamese Legal URI (`specs/canonical-uri.md`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CanonicalUri {
+    /// Original validated URI string.
+    pub raw: String,
+    /// Jurisdiction code (always `"vn"`).
+    pub country: String,
+    /// Canonical 15-value document type code (`nd`, `luat`, `tt`, etc.).
+    pub doc_type: String,
+    /// Promulgation year (`1900..=2199`).
+    pub year: u16,
+    /// Lowercase ASCII normalized document number slug (`1..=64` chars).
+    pub normalized_number: String,
+    /// Parent document URI (`vn/{doc_type}/{year}/{normalized_number}`).
+    pub doc_uri: String,
+    /// Ordered structural segments (empty for document URIs).
+    pub segments: Vec<StructuralSegment>,
+    /// Mapped node type (`document`, `chapter`, `section`, `article`, `clause`, `point`, `appendix`).
+    pub node_type: String,
+    /// `true` when this URI addresses a document without structural segments.
+    pub is_document_uri: bool,
+}
+
+fn segment_info(prefix: &str) -> Option<(u8, &'static str)> {
+    match prefix {
+        "part" => Some((1, "chapter")),
+        "app" => Some((1, "appendix")),
+        "ch" => Some((2, "chapter")),
+        "sec" => Some((3, "section")),
+        "art" => Some((4, "article")),
+        "cl" => Some((5, "clause")),
+        "pt" => Some((6, "point")),
+        _ => None,
+    }
+}
+
+fn is_valid_year(raw: &str) -> Option<u16> {
+    let bytes = raw.as_bytes();
+    if bytes.len() != 4 || !bytes.iter().all(|b| b.is_ascii_digit()) {
+        return None;
+    }
+    let year: u16 = raw.parse().ok()?;
+    if (1900..=2199).contains(&year) {
+        Some(year)
+    } else {
+        None
+    }
+}
+
+fn is_valid_doc_number_slug(raw: &str) -> bool {
+    let bytes = raw.as_bytes();
+    if bytes.is_empty() || bytes.len() > 64 {
+        return false;
+    }
+    let is_alnum = |b: u8| b.is_ascii_lowercase() || b.is_ascii_digit();
+    if !is_alnum(bytes[0]) || !is_alnum(bytes[bytes.len() - 1]) {
+        return false;
+    }
+    bytes.iter().all(|&b| is_alnum(b) || b == b'-')
+}
+
+fn is_valid_segment_id(raw: &str) -> bool {
+    if raw.is_empty() {
+        return false;
+    }
+    let is_alnum = |b: u8| b.is_ascii_lowercase() || b.is_ascii_digit();
+    for part in raw.split('-') {
+        if part.is_empty() || !part.as_bytes().iter().all(|&b| is_alnum(b)) {
+            return false;
+        }
+    }
+    true
+}
+
+/// Normalizes a raw Vietnamese legal document number (e.g. `"123/2020/NĐ-CP"`)
+/// into a canonical lowercase ASCII hyphenated slug (`"123-2020-nd-cp"`).
+pub fn normalize_doc_number(raw_number: &str) -> String {
+    let mut out = String::with_capacity(raw_number.len());
+    let mut last_hyphen = true;
+
+    for ch in raw_number.chars() {
+        if is_combining_mark(ch) {
+            continue;
+        }
+        let folded = fold_latin_char(ch);
+        if folded.is_ascii_lowercase() || folded.is_ascii_digit() {
+            out.push(folded);
+            last_hyphen = false;
+        } else if !last_hyphen {
+            out.push('-');
+            last_hyphen = true;
+        }
+    }
+
+    out.trim_matches('-').to_string()
+}
+
+fn is_combining_mark(ch: char) -> bool {
+    let cp = ch as u32;
+    (0x0300..=0x036F).contains(&cp)
+        || (0x1AB0..=0x1AFF).contains(&cp)
+        || (0x1DC0..=0x1DFF).contains(&cp)
+        || (0x20D0..=0x20FF).contains(&cp)
+        || (0xFE20..=0xFE2F).contains(&cp)
+}
+
+fn fold_latin_char(ch: char) -> char {
+    match ch {
+        'A'..='Z' => ((ch as u8) + (b'a' - b'A')) as char,
+        'a'..='z' | '0'..='9' => ch,
+        'đ' | 'Đ' => 'd',
+        'á' | 'à' | 'ả' | 'ã' | 'ạ' | 'ă' | 'ắ' | 'ằ' | 'ẳ' | 'ẵ' | 'ặ' | 'â' | 'ấ' | 'ầ' | 'ẩ'
+        | 'ẫ' | 'ậ' | 'ä' | 'å' | 'Á' | 'À' | 'Ả' | 'Ã' | 'Ạ' | 'Ă' | 'Ắ' | 'Ằ' | 'Ẳ' | 'Ẵ'
+        | 'Ặ' | 'Â' | 'Ấ' | 'Ầ' | 'Ẩ' | 'Ẫ' | 'Ậ' | 'Ä' | 'Å' => 'a',
+        'é' | 'è' | 'ẻ' | 'ẽ' | 'ẹ' | 'ê' | 'ế' | 'ề' | 'ể' | 'ễ' | 'ệ' | 'ë' | 'É' | 'È' | 'Ẻ'
+        | 'Ẽ' | 'Ẹ' | 'Ê' | 'Ế' | 'Ề' | 'Ể' | 'Ễ' | 'Ệ' | 'Ë' => 'e',
+        'í' | 'ì' | 'ỉ' | 'ĩ' | 'ị' | 'î' | 'ï' | 'Í' | 'Ì' | 'Ỉ' | 'Ĩ' | 'Ị' | 'Î' | 'Ï' => {
+            'i'
+        }
+        'ó' | 'ò' | 'ỏ' | 'õ' | 'ọ' | 'ô' | 'ố' | 'ồ' | 'ổ' | 'ỗ' | 'ộ' | 'ơ' | 'ớ' | 'ờ' | 'ở'
+        | 'ỡ' | 'ợ' | 'ö' | 'ø' | 'Ó' | 'Ò' | 'Ỏ' | 'Õ' | 'Ọ' | 'Ô' | 'Ố' | 'Ồ' | 'Ổ' | 'Ỗ'
+        | 'Ộ' | 'Ơ' | 'Ớ' | 'Ờ' | 'Ở' | 'Ỡ' | 'Ợ' | 'Ö' | 'Ø' => 'o',
+        'ú' | 'ù' | 'ủ' | 'ũ' | 'ụ' | 'ư' | 'ứ' | 'ừ' | 'ử' | 'ữ' | 'ự' | 'û' | 'ü' | 'Ú' | 'Ù'
+        | 'Ủ' | 'Ũ' | 'Ụ' | 'Ư' | 'Ứ' | 'Ừ' | 'Ử' | 'Ữ' | 'Ự' | 'Û' | 'Ü' => 'u',
+        'ý' | 'ỳ' | 'ỷ' | 'ỹ' | 'ỵ' | 'ÿ' | 'Ý' | 'Ỳ' | 'Ỷ' | 'Ỹ' | 'Ỵ' | 'Ÿ' => {
+            'y'
+        }
+        'ç' | 'Ç' => 'c',
+        'ñ' | 'Ñ' => 'n',
+        other => other,
+    }
+}
+
+/// Parses and validates a Canonical Vietnamese Legal URI (`specs/canonical-uri.md`).
+pub fn parse_canonical_uri(uri: &str) -> Result<CanonicalUri> {
+    if uri.len() < 8 || uri.len() > 256 {
+        return Err(DosLawError::Validation(format!(
+            "invalid canonical URI length {} (must be 8..=256)",
+            uri.len()
+        )));
+    }
+    if uri != uri.trim() || uri.contains("..") || uri.contains("//") || uri.contains('\\') {
+        return Err(DosLawError::Validation(
+            "invalid canonical URI: unsafe whitespace, path traversal, or slashes".to_string(),
+        ));
+    }
+
+    let parts: Vec<&str> = uri.split('/').collect();
+    if parts.len() < 4 {
+        return Err(DosLawError::Validation(
+            "invalid canonical URI: expected at least 4 path segments".to_string(),
+        ));
+    }
+
+    let (country, raw_doc_type, raw_year, normalized_number) =
+        (parts[0], parts[1], parts[2], parts[3]);
+
+    if country != "vn" {
+        return Err(DosLawError::Validation(format!(
+            "invalid canonical URI jurisdiction {country:?} (expected \"vn\")"
+        )));
+    }
+    if !LEGAL_DOC_TYPES.contains(&raw_doc_type) {
+        return Err(DosLawError::Validation(format!(
+            "invalid canonical URI doc_type {raw_doc_type:?}"
+        )));
+    }
+    let year = is_valid_year(raw_year).ok_or_else(|| {
+        DosLawError::Validation(format!("invalid canonical URI year {raw_year:?}"))
+    })?;
+    if !is_valid_doc_number_slug(normalized_number) {
+        return Err(DosLawError::Validation(format!(
+            "invalid canonical URI normalized_number {normalized_number:?}"
+        )));
+    }
+
+    let mut segments = Vec::with_capacity(parts.len() - 4);
+    let mut last_depth: u8 = 0;
+    let mut node_type = "document";
+
+    for &raw_seg in &parts[4..] {
+        let Some((prefix, id)) = raw_seg.split_once('-') else {
+            return Err(DosLawError::Validation(format!(
+                "invalid canonical URI structural segment {raw_seg:?}"
+            )));
+        };
+        let Some((depth, mapped_node_type)) = segment_info(prefix) else {
+            return Err(DosLawError::Validation(format!(
+                "invalid canonical URI structural prefix {prefix:?}"
+            )));
+        };
+        if !is_valid_segment_id(id) {
+            return Err(DosLawError::Validation(format!(
+                "invalid canonical URI structural segment id {raw_seg:?}"
+            )));
+        }
+        if depth <= last_depth {
+            return Err(DosLawError::Validation(format!(
+                "invalid canonical URI hierarchy order at segment {raw_seg:?}"
+            )));
+        }
+        last_depth = depth;
+        node_type = mapped_node_type;
+        segments.push(StructuralSegment {
+            prefix: prefix.to_string(),
+            id: id.to_string(),
+        });
+    }
+
+    let doc_uri = format!("vn/{raw_doc_type}/{raw_year}/{normalized_number}");
+    let is_document_uri = segments.is_empty();
+
+    Ok(CanonicalUri {
+        raw: uri.to_string(),
+        country: "vn".to_string(),
+        doc_type: raw_doc_type.to_string(),
+        year,
+        normalized_number: normalized_number.to_string(),
+        doc_uri,
+        segments,
+        node_type: node_type.to_string(),
+        is_document_uri,
+    })
+}
+
+/// Validates a Canonical Vietnamese Legal URI, returning `Ok(())` if valid.
+pub fn validate_canonical_uri(uri: &str) -> Result<()> {
+    parse_canonical_uri(uri).map(|_| ())
+}
+
+/// Reports whether `uri` is a valid Canonical document or structural node URI.
+pub fn is_valid_canonical_uri(uri: &str) -> bool {
+    parse_canonical_uri(uri).is_ok()
+}
+
+/// Reports whether `uri` is a valid Canonical document URI (without structural segments).
+pub fn is_valid_document_uri(uri: &str) -> bool {
+    parse_canonical_uri(uri).is_ok_and(|p| p.is_document_uri)
+}
+
+/// Reports whether `uri` is a valid Canonical node URI.
+pub fn is_valid_node_uri(uri: &str) -> bool {
+    is_valid_canonical_uri(uri)
+}
+
+/// Extracts the parent document URI (`vn/{doc_type}/{year}/{normalized_number}`) from any valid URI.
+pub fn extract_document_uri(uri: &str) -> Result<String> {
+    parse_canonical_uri(uri).map(|p| p.doc_uri)
+}
+
+/// Builds and validates a Canonical document URI from its components.
+pub fn build_document_uri(doc_type: &str, year: u16, normalized_number: &str) -> Result<String> {
+    let candidate = format!(
+        "vn/{}/{}/{}",
+        doc_type.trim().to_ascii_lowercase(),
+        year,
+        normalized_number.trim().to_ascii_lowercase()
+    );
+    let parsed = parse_canonical_uri(&candidate)?;
+    if !parsed.is_document_uri {
+        return Err(DosLawError::Validation(format!(
+            "invalid canonical document URI components: {candidate}"
+        )));
+    }
+    Ok(parsed.doc_uri)
+}
+
+/// Builds and validates a structural node URI under a Canonical document URI.
+pub fn build_node_uri(doc_uri: &str, segments: &[StructuralSegment]) -> Result<String> {
+    let parsed_doc = parse_canonical_uri(doc_uri)?;
+    if !parsed_doc.is_document_uri {
+        return Err(DosLawError::Validation(format!(
+            "invalid canonical document URI: {doc_uri}"
+        )));
+    }
+    if segments.is_empty() {
+        return Ok(parsed_doc.doc_uri);
+    }
+    let mut candidate = parsed_doc.doc_uri;
+    for seg in segments {
+        candidate.push('/');
+        candidate.push_str(&seg.prefix);
+        candidate.push('-');
+        candidate.push_str(&seg.id.trim().to_ascii_lowercase());
+    }
+    parse_canonical_uri(&candidate).map(|p| p.raw)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn passes_all_23_golden_vectors() {
+        let valid_docs = [
+            "vn/luat/2019/38-2019-qh14",
+            "vn/nq/2025/01-2025-nq-hdnd",
+            "vn/hp/2013/hien-phap-2013",
+        ];
+        for u in valid_docs {
+            assert!(is_valid_canonical_uri(u), "expected canonical: {u}");
+            assert!(is_valid_document_uri(u), "expected doc: {u}");
+            let p = parse_canonical_uri(u).unwrap();
+            assert_eq!(p.node_type, "document");
+            assert_eq!(extract_document_uri(u).unwrap(), u);
+        }
+
+        let valid_nodes = [
+            ("vn/nd/2020/123-nd-cp/art-10/cl-2/pt-a", "point", 3),
+            (
+                "vn/nd/2020/123-nd-cp/part-1/ch-2/sec-1/art-15",
+                "article",
+                4,
+            ),
+            ("vn/tt/2021/78-2021-tt-btc/app-1", "appendix", 1),
+            ("vn/luat/2019/38-2019-qh14/art-10a/cl-2", "clause", 2),
+        ];
+        for (u, expected_type, seg_len) in valid_nodes {
+            assert!(is_valid_canonical_uri(u), "expected canonical: {u}");
+            assert!(!is_valid_document_uri(u), "expected non-doc: {u}");
+            let p = parse_canonical_uri(u).unwrap();
+            assert_eq!(p.node_type, expected_type);
+            assert_eq!(p.segments.len(), seg_len);
+        }
+
+        let long_slug = format!("vn/nd/2020/{}", "a".repeat(65));
+        let long_uri = format!("vn/nd/2020/123-nd-cp/art-{}", "a".repeat(250));
+        let invalid = [
+            "",
+            "vn/nd",
+            "us/nd/2020/123-nd-cp",
+            "vn/unknown/2020/123-nd-cp",
+            "vn/nd/1899/123-nd-cp",
+            "vn/nd/2200/123-nd-cp",
+            "vn/ND/2020/123-nd-cp",
+            "vn/nd/2020/123-nd-cp/cl-2/art-10",
+            "vn/nd/2020/123-nd-cp/part-1/app-1",
+            "vn/nd/2020/123-nd-cp/art-1/art-2",
+            " vn/nd/2020/123-nd-cp",
+            "vn/nd/2020/../123-nd-cp",
+            "vn/nd/2020//123-nd-cp",
+            "vn/nd/2020\\123-nd-cp",
+            long_slug.as_str(),
+            long_uri.as_str(),
+        ];
+        assert_eq!(valid_docs.len() + valid_nodes.len() + invalid.len(), 23);
+        for u in invalid {
+            assert!(!is_valid_canonical_uri(u), "expected invalid: {u:?}");
+            assert!(!is_valid_document_uri(u), "expected invalid doc: {u:?}");
+        }
+    }
+
+    #[test]
+    fn normalizes_vietnamese_doc_number() {
+        assert_eq!(normalize_doc_number("123/2020/NĐ-CP"), "123-2020-nd-cp");
+        assert_eq!(normalize_doc_number("  78/2021/TT-BTC  "), "78-2021-tt-btc");
+    }
+}
