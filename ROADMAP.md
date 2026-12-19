@@ -12,14 +12,14 @@ This roadmap tracks the **DOS Legal Open Ecosystem (`DOS/Luat`)** — public SDK
 
 | Layer | Repository | License | Scope |
 | --- | --- | --- | --- |
-| **Open Ecosystem** | `DOS/Luat` | `Apache-2.0` | Thin TypeScript (`@dos.ai/law`), Python (`dos-law`), Go (`sdks/go`), PHP (`sdks/php`), and C#/.NET (`sdks/dotnet`) SDKs; `dos-law-check` CLI, `pre-commit` hook & GitHub Action (`actions/audit-citations/`); `MCP 2025-03-26` manifest, 13 client configs, Claude Code plugin & AI rule packs (`mcp/`, `connectors/`, `server.json`); OpenAPI v1 & bilingual developer docs (`docs/`, `site/`); 6 Agent Skills (`skills/`); No-Code/spreadsheet templates (`workflows/`, `collections/`, `examples/`); Canonical URI, `EvidencePack`, Webhook & Benchmark specs (`specs/`, `benchmarks/`). |
+| **Open Ecosystem** | `DOS/Luat` | `Apache-2.0` | 7 zero-dependency SDKs — TypeScript (`@dos.ai/law`), Python (`dos-law`), Go (`sdks/go`), PHP (`sdks/php`), C#/.NET (`sdks/dotnet`), Java/Kotlin (`sdks/java`), and Rust (`sdks/rust`); `dos-law-check` CLI, `pre-commit` hook & GitHub Action (`actions/audit-citations/`); `MCP 2025-03-26` 14-tool manifest, 13 client configs, Claude Code plugin & AI rule packs (`mcp/`, `connectors/`, `server.json`); OpenAPI v1 (27 ops) & bilingual developer docs (`docs/`, `site/`); 7 Agent Skills (`skills/`); No-Code/spreadsheet templates (`workflows/`, `collections/`, `examples/`); Canonical URI, `EvidencePack`, Webhook & Benchmark specs (`specs/`, `benchmarks/`). |
 | **Closed Core** | `DOS/DOS.AI` | Proprietary | Vietnamese legal corpus ingestion & normalization pipeline, Bitemporal Graph, Hybrid GraphRAG retrieval engine, Legal Wiki synthesis, human-approved Compliance Rules engine, Gold editorial workflow, `luat.app` web app, and `api.dos.ai` commercial gateway (DOS.Me OAuth 2.1, metering, tenant isolation). |
 
 > **Dataset Licensing Note:** Official Vietnamese normative legal texts (*văn bản quy phạm pháp luật*) are excluded from copyright protection under Clause 2, Article 15 of the Vietnam Intellectual Property Law. Bootstrap open dataset metadata attribution (`CC BY 4.0`, `th1nhng0/vietnamese-legal-documents`) is strictly separate from the `Apache-2.0` software license of `DOS/Luat`; zero corpus dumps are stored in this repository.
 
 ---
 
-## Shipped Milestones (`v0.1.0` – `v0.10.0`)
+## Shipped Milestones (`v0.1.0` – `v0.11.0`)
 
 ### `v0.1.0` (2026-12-11) — Specs, MCP, TS/Python SDKs & Conformance Foundation
 - Established Closed Core + Open Ecosystem (`Apache-2.0`) repository layout and boundary guards.
@@ -94,13 +94,42 @@ All Wave `v0.8.0` deliverables are **Shipped / Ready** on `main` (release-ready 
 
 ---
 
+### `v0.9.0` (2026-12-17) — Business Risk & MST Watchlist, 26-Route OpenAPI, 13-Tool MCP, OAuth 2.1 Docs & 7th Agent Skill
+
+| Deliverable | Tracking | Scope & Status |
+| --- | --- | --- |
+| **Business Risk & MST Watchlist Across 5 SDKs (`TS`, `Python`, `Go`, `PHP`, `.NET`)** | [`#156`](https://github.com/DOS/Luat/issues/156)–[`#161`](https://github.com/DOS/Luat/issues/161) | **Shipped:** Added `GET /entitlements`, `POST /risk/lookup`, `POST /risk/invoice-check`, `GET/POST/DELETE /risk/watchlist`, `POST /risk/corrections`, `check_business_risk` & `check_invoice_vendor_risk` MCP tools, `TaxCode` helpers, and Business Risk webhook events (`business.risk.detected`, `business.status.changed`). |
+| **26-Route OpenAPI v1, 13-Tool MCP, OAuth 2.1 Docs & 5th Scenario Pack** | [`#162`](https://github.com/DOS/Luat/issues/162) | **Shipped:** Synchronized OpenAPI v1 (26 routes + `DOSMeOAuth2` PKCE S256), `mcp/tools.json` (13 tools), 4-branch `WebhookEvent` schema, Postman/Insomnia/Bruno collections + Business Risk invoice audit scenario pack, and offline Sandbox Explorer fixtures. |
+| **7th Agent Skill (`vn-invoice-vendor-risk-check`) & TS Audit Starter** | [`#163`](https://github.com/DOS/Luat/issues/163) (PR `#170`) | **Shipped:** Added `skills/vn-invoice-vendor-risk-check/` (Law 48/2024/QH15 5,000,000 VND cashless threshold, Decree 125/2020/NĐ-CP) and zero-extra-dependency TypeScript starter `examples/typescript/business-risk-audit.ts`. |
+
+---
+
+### `v0.10.0` (2026-12-19) — Regulatory Impact Assessment (`POST /compliance/impact`, 27-Route OpenAPI & 14-Tool MCP)
+
+| Deliverable | Tracking | Scope & Status |
+| --- | --- | --- |
+| **Regulatory Impact Assessment Across 5 SDKs (`TS`, `Python`, `Go`, `PHP`, `.NET`)** | [`#173`](https://github.com/DOS/Luat/issues/173)–[`#177`](https://github.com/DOS/Luat/issues/177) (PR `#179`–`#183`) | **Shipped:** Added `POST /v1/law/compliance/impact` and `assess_regulatory_impact` MCP tool with strict client-side validation (`date_a <= date_b`, server-bound `tenant_org_id` guard) and typed diff/delta models. |
+| **27-Route OpenAPI v1, 14-Tool MCP, Collections, Connectors & Portal Sync** | [`#178`](https://github.com/DOS/Luat/issues/178) (PR `#184`) | **Shipped:** Expanded OpenAPI to 27 routes, `mcp/tools.json` to 14 tools (canonical position #12), flipped default agent adapters to 14 tools, regenerated collections/AI rules/Claude Code plugin/`site/`, and expanded 5-SDK conformance. |
+
+---
+
+### `v0.11.0` (2026-12-19) — Zero-Dependency Java 17+/Kotlin & Rust SDKs + 7-SDK Cross-Conformance
+
+| Deliverable | Tracking | Scope & Status |
+| --- | --- | --- |
+| **Zero-Dependency Java 17+ / Kotlin SDK (`sdks/java`, `ai.dos:dos-law`)** | [`#185`](https://github.com/DOS/Luat/issues/185) (PR `#188`) | **Shipped:** Pure JDK 17+ stdlib (`java.net.http.HttpClient`, `javax.crypto.Mac`, zero `<dependencies>`) covering all 27 REST v1 operations, 14 `MCP 2025-03-26` tools (JSON + SSE), Canonical URI, `TaxCode`, HMAC-SHA256 webhooks, unit tests & `ConformanceMain`. |
+| **Zero-Dependency Rust SDK (`sdks/rust`, `dos-law`)** | [`#186`](https://github.com/DOS/Luat/issues/186) (PR `#189`) | **Shipped:** Pure Rust 1.75+ stdlib (`#![forbid(unsafe_code)]`, zero crate dependencies) covering all 27 REST v1 operations, 14 `MCP 2025-03-26` tools, Canonical URI, `TaxCode`, constant-time HMAC-SHA256 webhooks, unit/integration tests & `src/bin/conformance.rs`. |
+| **Wave `v0.11.0` 7-SDK Conformance, CI/Release Wiring & Portal Sync** | [`#187`](https://github.com/DOS/Luat/issues/187) | **Shipped:** Wired `java-sdk` & `rust-sdk` into `.github/workflows/ci.yml` (10 CI checks) and `.github/workflows/release.yml`, expanded `scripts/run-conformance.mjs` to **7-SDK parity** (TS/Python/Go/PHP/.NET/Java/Rust), bumped active version to `0.11.0`, and synced bilingual READMEs, Roadmap & `site/`. |
+
+---
+
 ## Upcoming Upstream-Gated Milestones
 
 These ecosystem expansions depend on upstream `DOS/DOS.AI` core/gateway releases or owner-approved publication gates before OpenAPI/SDK/docs integration lands in `DOS/Luat`:
 
 | Milestone | Tracking | Upstream Gate | Planned Open Ecosystem Scope |
 | --- | --- | --- | --- |
-| **Administrative Procedures (`TTHC`)** | Upstream `DOS/DOS.AI` | Core TTHC corpus ingestion, schema & REST/MCP gateway endpoints | OpenAPI v1 routes, MCP tool schemas, Canonical URI / `EvidencePack` extensions, and typed TS/Python/Go/PHP/.NET SDK helpers for Vietnamese administrative procedures (*thủ tục hành chính*: dossiers, timelines, fees, authorities, and legal bases). |
+| **Administrative Procedures (`TTHC`)** | Upstream `DOS/DOS.AI` | Core TTHC corpus ingestion, schema & REST/MCP gateway endpoints | OpenAPI v1 routes, MCP tool schemas, Canonical URI / `EvidencePack` extensions, and typed TS/Python/Go/PHP/.NET/Java/Rust SDK helpers for Vietnamese administrative procedures (*thủ tục hành chính*: dossiers, timelines, fees, authorities, and legal bases). |
 | **Enhanced Legal Watch Alerts** | Upstream `DOS/DOS.AI` | Legal Watch pipeline & granular change-diff webhook rollout | Extended `WebhookEvent` schema variants, clause-level diff alert templates, and channel starters for proactive regulatory monitoring. |
 | **Legal Risk Lookup** | Upstream `DOS/DOS.AI` | Compliance risk engine & API contract publication | Public schema, OpenAPI/MCP documentation, and SDK methods for structured statutory risk & penalty lookup anchored to Gold `version_id`s. |
 | **Vietnamese Legal AI Benchmark Scoreboard** | [`#5`](https://github.com/DOS/Luat/issues/5) | `DOS/DOS.AI#9835` (`packages/luat-eval`) Wave 1 Stream 4 Beta corpus runs | Publish sanitized `v0.1.0` 8-axis benchmark JSON & Markdown reports under `benchmarks/scoreboards/reports/` and update `benchmarks/README.md` via `scripts/render-scoreboard.mjs`. |

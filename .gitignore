@@ -6,10 +6,13 @@ dist-examples/
 site/dist/
 *.tsbuildinfo
 
-# .NET & PHP build/vendor artifacts
+# .NET, PHP, Java & Rust build/vendor artifacts
 sdks/dotnet/**/bin/
 sdks/dotnet/**/obj/
 sdks/php/vendor/
+sdks/java/build/
+sdks/java/target/
+sdks/rust/target/
 
 # Python
 .venv/

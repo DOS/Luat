@@ -2,7 +2,7 @@
 
 [![npm @dos.ai/law](https://img.shields.io/npm/v/@dos.ai/law?logo=npm&label=npm%20%40dos.ai%2Flaw&color=0AA06E)](https://www.npmjs.com/package/@dos.ai/law)
 [![PyPI dos-law](https://img.shields.io/pypi/v/dos-law?logo=pypi&logoColor=white&label=PyPI%20dos-law&color=0AA06E)](https://pypi.org/project/dos-law/)
-[![Release v0.10.0](https://img.shields.io/github/v/release/DOS/Luat?label=Release&color=0AA06E)](https://github.com/DOS/Luat/releases/tag/v0.10.0)
+[![Release v0.11.0](https://img.shields.io/github/v/release/DOS/Luat?label=Release&color=0AA06E)](https://github.com/DOS/Luat/releases/tag/v0.11.0)
 [![CI](https://github.com/DOS/Luat/actions/workflows/ci.yml/badge.svg)](https://github.com/DOS/Luat/actions/workflows/ci.yml)
 [![MCP Protocol](https://img.shields.io/badge/MCP-2025--03--26-0AA06E.svg)](./mcp/README.md)
 [![License](https://img.shields.io/badge/License-Apache_2.0-blue.svg)](./LICENSE)
@@ -14,7 +14,7 @@
 - **Dành cho người dùng — [Luat.app](https://luat.app)** (*Powered by DOS*): Cổng tra cứu văn bản quy phạm pháp luật Việt Nam miễn phí với cấu trúc điều khoản rõ ràng, dòng thời gian sửa đổi/bãi bỏ, so sánh phiên bản, liên kết nguồn chính thức và phản hồi thực tiễn.
 - **Dành cho lập trình viên & AI Agents — [api.dos.ai/v1/law](https://luat.app/api-mcp)** (*Gateway thống nhất của DOS*): REST API theo phiên bản (`https://api.dos.ai/v1/law`, OpenAPI v1, 27 thao tác), máy chủ Streamable HTTP MCP (`https://api.dos.ai/mcp/law`, `MCP 2025-03-26`, 14 công cụ có cấu trúc) và webhook Legal Watch & Business Risk ký bằng `HMAC-SHA256` — **1 tên miền gốc thống nhất (`api.dos.ai`) + 1 API key `dos_sk_...` hoặc đăng nhập 1-click `DOS.Me` OAuth 2.1**.
 
-> **Trạng thái đồng bộ đặc tả:** Các đặc tả công khai, 27 tuyến REST OpenAPI v1, `inputSchema`/`outputSchema` + quy trình handshake của 14 công cụ `MCP 2025-03-26`, schema webhook 4 nhánh, SDK TypeScript/Python/Go/PHP/.NET (`v0.10.0`) và schema Báo cáo Benchmark công khai (`1.0.0`) được **đồng bộ 100%** với `packages/luat-contracts`, `packages/luat-eval` và `apps/luat-api`.
+> **Trạng thái đồng bộ đặc tả:** Các đặc tả công khai, 27 tuyến REST OpenAPI v1, `inputSchema`/`outputSchema` + quy trình handshake của 14 công cụ `MCP 2025-03-26`, schema webhook 4 nhánh, 7 SDK không phụ thuộc ngoài — TypeScript, Python, Go, PHP, .NET, Java/Kotlin và Rust (`v0.11.0`) — và schema Báo cáo Benchmark công khai (`1.0.0`) được **đồng bộ 100%** với `packages/luat-contracts`, `packages/luat-eval` và `apps/luat-api`.
 
 > **Gateway thống nhất & Người dùng ChatGPT / Claude trên web & di động:** Toàn bộ REST API (`https://api.dos.ai/v1/law`, Beta: `https://beta-api.dos.ai/v1/law`), Remote MCP (`https://api.dos.ai/mcp/law`, Beta: `https://beta-api.dos.ai/mcp/law`) và OpenAPI (`GET https://api.dos.ai/v1/law/openapi.json`) dùng chung **1 tên miền gốc `api.dos.ai` + 1 API key `dos_sk_...`** (xem **[luat.app/api-mcp](https://luat.app/api-mcp)** và [`app.dos.ai`](https://app.dos.ai)). Người dùng **Claude.ai Web/Mobile** và **ChatGPT Connector** kết nối trực tiếp tới `https://api.dos.ai/mcp/law` mà **không cần** clone GitHub hay chạy mã nguồn cục bộ; đăng nhập 1-click **DOS.Me OAuth** được vận hành phía server bởi `api.dos.ai`. Repository `DOS/Luat` này lưu trữ cấu hình CLI/IDE cục bộ, tệp OpenAPI cho Custom GPT Action và các SDK/tài liệu công khai.
 >
@@ -28,7 +28,7 @@
 
 | Thành phần | Vị trí | Giấy phép |
 |---|---|---|
-| SDK TypeScript (`@dos.ai/law`), Python (`dos-law`), Go (`sdks/go`), PHP (`sdks/php`) & .NET (`sdks/dotnet`) gọn nhẹ (REST, MCP, retries, AI tool adapters, CLI `dos-law-check`) + [`actions/audit-citations/`](./actions/audit-citations/README.vi.md) & [`pre-commit`](./docs/vi/pre-commit.md) | `DOS/Luat` (`sdks/`, `actions/`, `.pre-commit-hooks.yaml`) | `Apache-2.0` |
+| 7 SDK không phụ thuộc ngoài: TypeScript (`@dos.ai/law`), Python (`dos-law`), Go (`sdks/go`), PHP (`sdks/php`), .NET (`sdks/dotnet`), Java/Kotlin (`sdks/java`) & Rust (`sdks/rust`) (REST, MCP, retries, AI tool adapters, CLI `dos-law-check`) + [`actions/audit-citations/`](./actions/audit-citations/README.vi.md) & [`pre-commit`](./docs/vi/pre-commit.md) | `DOS/Luat` (`sdks/`, `actions/`, `.pre-commit-hooks.yaml`) | `Apache-2.0` |
 | Manifest MCP Registry (`server.json`, [hướng dẫn](./docs/vi/mcp-registry.md)), Agent Skills (`skills/`), cấu hình MCP CLI/IDE (`mcp/`, `connectors/`) & Workflow No-Code (`workflows/`) | `DOS/Luat` (`server.json`, `skills/`, `mcp/`, `connectors/`, `workflows/`) | `Apache-2.0` |
 | Tài liệu công khai OpenAPI v1 (27 tuyến), 14 công cụ MCP & tài liệu chuẩn LLM (`llms.txt`) | `DOS/Luat` (`docs/`, `site/`) | `Apache-2.0` |
 | Đặc tả Canonical ELI/AKN URI, `EvidencePack`, Legal Ontology, Webhook & Benchmark Report | `DOS/Luat` (`specs/`) | `Apache-2.0` |
@@ -48,20 +48,22 @@
 ├── workflows/             # Mẫu tự động hóa không cần code cho n8n, Dify, Make.com & Flowise
 ├── collections/           # Bộ sưu tập API cho Postman, Insomnia & Bruno + 5 bộ kịch bản thực tế đồng bộ OpenAPI v1
 ├── connectors/            # Plugin Claude Code (dos-law), bộ quy tắc Cursor/Windsurf/Copilot/CLAUDE, hướng dẫn OAuth 2.1 & Custom GPT Action OpenAPI
-├── docs/                  # Bắt đầu nhanh, xác thực & gói cước, 13 công cụ MCP, 26 tuyến OpenAPI v1, AI Agent, pre-commit & MCP Registry (docs/vi/)
+├── docs/                  # Bắt đầu nhanh, xác thực & gói cước, 14 công cụ MCP, 27 tuyến OpenAPI v1, AI Agent, pre-commit & MCP Registry (docs/vi/)
 ├── examples/              # Ví dụ TS/Python (Claude Agent SDK, Google ADK, PydanticAI, CrewAI, LlamaIndex), Google Sheets, Excel Office Scripts (.osts) & 5 Bot pháp lý
 ├── specs/                 # Ngữ pháp Canonical URI, JSON Schema cho EvidencePack, Webhook & Benchmark, Legal Ontology
-├── mcp/                   # Manifest 13 công cụ MCP 2025-03-26 + 13 cấu hình cục bộ (Claude, Gemini CLI, Codex, VS Code, Cursor, Windsurf, Zed, Cline, JetBrains, Cherry Studio, Antigravity, DOSClaw)
+├── mcp/                   # Manifest 14 công cụ MCP 2025-03-26 + 13 cấu hình cục bộ (Claude, Gemini CLI, Codex, VS Code, Cursor, Windsurf, Zed, Cline, JetBrains, Cherry Studio, Antigravity, DOSClaw)
 ├── sdks/
 │   ├── typescript/        # @dos.ai/law (REST + MCP + kiểm tra webhook HMAC không phụ thuộc ngoài, Node 20+)
 │   ├── python/            # dos-law (REST + MCP + kiểm tra webhook HMAC không phụ thuộc ngoài, Python 3.11+)
 │   ├── go/                # github.com/DOS/Luat/sdks/go (Go 1.22+ không phụ thuộc ngoài: REST + MCP + URI + HMAC)
 │   ├── php/               # dos-ai/law (PHP 8.2+ không phụ thuộc ngoài: REST + MCP + URI + HMAC)
-│   └── dotnet/            # Dos.Law (C# / .NET 8+ không phụ thuộc ngoài: REST + MCP + URI + HMAC)
+│   ├── dotnet/            # Dos.Law (C# / .NET 8+ không phụ thuộc ngoài: REST + MCP + URI + HMAC)
+│   ├── java/              # ai.dos:dos-law (Java 17+ / Kotlin không phụ thuộc ngoài: REST + MCP + URI + TaxCode + HMAC)
+│   └── rust/              # dos-law (Rust 1.75+ stdlib không phụ thuộc ngoài: REST + MCP + URI + TaxCode + HMAC)
 ├── tests/                 # Bộ test conformance, smoke ngoại tuyến, Sandbox Explorer, MCP Registry, kịch bản, pre-commit, Excel/Make/Flowise, plugin/AI rules & tích hợp AI
 ├── benchmarks/            # Phương pháp luận & bảng điểm Vietnamese Legal AI Benchmark 8 trục
 ├── site/                  # Cổng tài liệu song ngữ (VI/EN), Sandbox Explorer API & MCP ngoại tuyến, llms.txt & llms-full.txt
-└── scripts/               # Trình kiểm tra đặc tả, tương thích chéo 5-SDK (TS + Python + Go + PHP + .NET), smoke, docs portal & ranh giới repo
+└── scripts/               # Trình kiểm tra đặc tả, tương thích chéo 7-SDK (TS + Python + Go + PHP + .NET + Java + Rust), smoke, docs portal & ranh giới repo
 ```
 
 ---
@@ -159,7 +161,7 @@ func main() {
 }
 ```
 
-Xem [`sdks/go/README.md`](./sdks/go/README.md) để dùng `Client`, `MCPClient`, bộ phân tích Canonical URI và `VerifyWebhookSignature` bằng Go thuần không phụ thuộc ngoài, cũng như các SDK không phụ thuộc ngoài cho **PHP 8.2+** ([`sdks/php/README.vi.md`](./sdks/php/README.vi.md)) và **C# / .NET 8+** ([`sdks/dotnet/README.vi.md`](./sdks/dotnet/README.vi.md)).
+Xem [`sdks/go/README.md`](./sdks/go/README.md) để dùng `Client`, `MCPClient`, bộ phân tích Canonical URI và `VerifyWebhookSignature` bằng Go thuần không phụ thuộc ngoài, cũng như các SDK không phụ thuộc ngoài cho **PHP 8.2+** ([`sdks/php/README.vi.md`](./sdks/php/README.vi.md)), **C# / .NET 8+** ([`sdks/dotnet/README.vi.md`](./sdks/dotnet/README.vi.md)), **Java 17+ / Kotlin** ([`sdks/java/README.vi.md`](./sdks/java/README.vi.md)) và **Rust** ([`sdks/rust/README.vi.md`](./sdks/rust/README.vi.md)).
 
 ### 5. Xác minh Legal Watch Webhooks (`HMAC-SHA256`)
 
@@ -185,11 +187,11 @@ Xem chi tiết đầy đủ về API key, gói thương mại, 13 mã lỗi chu�
 - **GitHub Action & `pre-commit` Hook Kiểm toán Trích dẫn (`actions/audit-citations/`, `.pre-commit-hooks.yaml`):** Tự động quét Markdown, hợp đồng và SOP để kiểm tra trích dẫn pháp luật Việt Nam & Canonical ELI/AKN URI trên mỗi PR/push ([`actions/audit-citations/`](./actions/audit-citations/README.vi.md), [English](./actions/audit-citations/README.md)) hoặc ngay trước `git commit` với [`pre-commit`](./docs/vi/pre-commit.md) ([English](./docs/pre-commit.md)) ở chế độ offline hoặc trực tiếp qua `https://api.dos.ai/v1/law`.
 - **Workflow No-Code & Bộ kịch bản thực tế (`workflows/`, `collections/`):** Mẫu **n8n**, **Dify**, **Make.com** (`workflows/make/`) và **Flowise** (`workflows/flowise/`) sẵn sàng import — xem [`workflows/README.vi.md`](./workflows/README.vi.md) — cùng 4 bộ kịch bản pháp lý thực tế đầu-cuối cho **Postman / Insomnia / Bruno** tại [`collections/README.vi.md`](./collections/README.vi.md) ([English](./collections/README.md)).
 - **Mẫu tích hợp sẵn (`examples/`):** Công thức **Google Sheets** (`=LUAT_TRA_CUU`, `=LUAT_HIEU_LUC`, `=LUAT_XAC_MINH`) tại [`examples/google-sheets/`](./examples/google-sheets/README.vi.md), **Microsoft Excel Office Scripts** (`dos-law-excel.osts` + Power Automate) tại [`examples/excel-office-scripts/`](./examples/excel-office-scripts/README.vi.md), bot **Telegram** không phụ thuộc ngoài ([`examples/telegram-law-bot/`](./examples/telegram-law-bot/README.vi.md); chế độ polling & webhook `/tra`, `/hieuluc`, `/xacminh`), cùng **Zalo OA** ([`examples/zalo-oa-law-bot/`](./examples/zalo-oa-law-bot/README.vi.md)), **Slack / Lark** ([`examples/slack-lark-law-bot/`](./examples/slack-lark-law-bot/README.vi.md)), **Discord** ([`examples/discord-law-bot/`](./examples/discord-law-bot/README.vi.md)) và **Microsoft Teams** ([`examples/teams-law-bot/`](./examples/teams-law-bot/README.vi.md)) hỗ trợ tra cứu và phát cảnh báo Legal Watch `HMAC-SHA256`.
-- **Kiểm thử tương thích chéo 5-SDK & Hợp đồng API hằng ngày:** `node --experimental-strip-types scripts/run-conformance.mjs` kiểm chứng đồng bộ **TypeScript + Python + Go + PHP + .NET** 5-SDK conformance (REST v1, `MCP 2025-03-26`, Canonical URI và HMAC-SHA256); [`.github/workflows/contract-smoke.yml`](./.github/workflows/contract-smoke.yml) luôn chạy test smoke ngoại tuyến hằng ngày (`node --test tests/smoke-live-contract.test.mjs`) và kích hoạt đối chiếu trực tiếp OpenAPI v1 & 13 công cụ MCP theo lịch qua `ENABLE_LIVE_CONTRACT_SMOKE=true` (chạy thủ công `workflow_dispatch` luôn bật và tự động skip bước live nếu thiếu `DOS_API_KEY`). Theo dõi các cột mốc tại [`ROADMAP.vi.md`](./ROADMAP.vi.md) ([`ROADMAP.md`](./ROADMAP.md)).
+- **Kiểm thử tương thích chéo 7-SDK & Hợp đồng API hằng ngày:** `node --experimental-strip-types scripts/run-conformance.mjs` kiểm chứng đồng bộ **TypeScript + Python + Go + PHP + .NET + Java + Rust** 7-SDK conformance (27 tuyến REST v1, 14 công cụ `MCP 2025-03-26`, Canonical URI, `TaxCode` và HMAC-SHA256); [`.github/workflows/contract-smoke.yml`](./.github/workflows/contract-smoke.yml) luôn chạy test smoke ngoại tuyến hằng ngày (`node --test tests/smoke-live-contract.test.mjs`) và kích hoạt đối chiếu trực tiếp OpenAPI v1 & 14 công cụ MCP theo lịch qua `ENABLE_LIVE_CONTRACT_SMOKE=true` (chạy thủ công `workflow_dispatch` luôn bật và tự động skip bước live nếu thiếu `DOS_API_KEY`). Theo dõi các cột mốc tại [`ROADMAP.vi.md`](./ROADMAP.vi.md) ([`ROADMAP.md`](./ROADMAP.md)).
 
 ### 7. Cổng tài liệu tương tác, Sandbox Explorer & Tài liệu chuẩn LLM (`site/`)
 
-Mở cổng tài liệu trực tuyến tại **[https://dos.github.io/Luat/](https://dos.github.io/Luat/)** — tích hợp **Interactive API & MCP Sandbox Explorer** chạy 100% phía trình duyệt (`#sandbox-explorer` thử nghiệm 26 tuyến REST v1 & 13 công cụ `MCP 2025-03-26` + `initialize` + `tools/list`, chuyển Prod/Beta, kiểm tra URI & ngày ISO, thẻ `EvidencePack` trực quan, tab JSON thô, sao chép lệnh `$DOS_API_KEY` 1 chạm), trình kiểm tra Canonical URI và Web Crypto HMAC — hoặc cấp trực tiếp [`site/llms.txt`](./site/llms.txt) / [`site/llms-full.txt`](./site/llms-full.txt) cho các công cụ AI. Tạo bản cục bộ vào `site/dist/`:
+Mở cổng tài liệu trực tuyến tại **[https://dos.github.io/Luat/](https://dos.github.io/Luat/)** — tích hợp **Interactive API & MCP Sandbox Explorer** chạy 100% phía trình duyệt (`#sandbox-explorer` thử nghiệm 27 tuyến REST v1 & 14 công cụ `MCP 2025-03-26` + `initialize` + `tools/list`, chuyển Prod/Beta, kiểm tra URI & ngày ISO, thẻ `EvidencePack` trực quan, tab JSON thô, sao chép lệnh `$DOS_API_KEY` 1 chạm), trình kiểm tra Canonical URI và Web Crypto HMAC — hoặc cấp trực tiếp [`site/llms.txt`](./site/llms.txt) / [`site/llms-full.txt`](./site/llms-full.txt) cho các công cụ AI. Tạo bản cục bộ vào `site/dist/`:
 
 ```bash
 node scripts/build-docs-site.mjs

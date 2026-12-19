@@ -1501,7 +1501,7 @@ function extractPythonSdkMeta(repoRoot) {
   const requiresMatch = raw.match(/^\s*requires-python\s*=\s*"([^"]+)"/m);
   return {
     name: nameMatch?.[1] ?? "dos-law",
-    version: versionMatch?.[1] ?? "0.10.0",
+    version: versionMatch?.[1] ?? "0.11.0",
     requiresPython: requiresMatch?.[1] ?? ">=3.11",
   };
 }
@@ -1514,7 +1514,7 @@ function extractPhpSdkMeta(repoRoot) {
   const versionMatch = versionRaw.match(/SDK_VERSION\s*=\s*['"]([^'"]+)['"]/);
   return {
     name: composer.name ?? "dos-ai/law",
-    version: versionMatch?.[1] ?? "0.10.0",
+    version: versionMatch?.[1] ?? "0.11.0",
     requiresPhp: composer.require?.php ?? ">=8.2",
   };
 }
@@ -1529,8 +1529,33 @@ function extractDotnetSdkMeta(repoRoot) {
   const tfmMatch = csproj.match(/<TargetFramework>([^<]+)<\/TargetFramework>/);
   return {
     name: pkgMatch?.[1] ?? "Dos.Law",
-    version: versionMatch?.[1] ?? "0.10.0",
+    version: versionMatch?.[1] ?? "0.11.0",
     targetFramework: tfmMatch?.[1] ?? "net8.0",
+  };
+}
+
+function extractJavaSdkMeta(repoRoot) {
+  const pom = readFileSync(join(repoRoot, "sdks/java/pom.xml"), "utf8");
+  const groupMatch = pom.match(/<groupId>([^<]+)<\/groupId>/);
+  const artifactMatch = pom.match(/<artifactId>([^<]+)<\/artifactId>/);
+  const versionMatch = pom.match(/<version>([^<]+)<\/version>/);
+  const releaseMatch = pom.match(/<maven\.compiler\.release>([^<]+)<\/maven\.compiler\.release>/);
+  return {
+    name: `${groupMatch?.[1] ?? "ai.dos"}:${artifactMatch?.[1] ?? "dos-law"}`,
+    version: versionMatch?.[1] ?? "0.11.0",
+    javaRelease: releaseMatch?.[1] ?? "17",
+  };
+}
+
+function extractRustSdkMeta(repoRoot) {
+  const cargo = readFileSync(join(repoRoot, "sdks/rust/Cargo.toml"), "utf8");
+  const nameMatch = cargo.match(/^\s*name\s*=\s*"([^"]+)"/m);
+  const versionMatch = cargo.match(/^\s*version\s*=\s*"([^"]+)"/m);
+  const msrvMatch = cargo.match(/^\s*rust-version\s*=\s*"([^"]+)"/m);
+  return {
+    name: nameMatch?.[1] ?? "dos-law",
+    version: versionMatch?.[1] ?? "0.11.0",
+    rustVersion: msrvMatch?.[1] ?? "1.75",
   };
 }
 
@@ -1551,6 +1576,8 @@ function collectPortalData(repoRoot) {
   const pyPkg = extractPythonSdkMeta(repoRoot);
   const phpPkg = extractPhpSdkMeta(repoRoot);
   const dotnetPkg = extractDotnetSdkMeta(repoRoot);
+  const javaPkg = extractJavaSdkMeta(repoRoot);
+  const rustPkg = extractRustSdkMeta(repoRoot);
 
   // 1. MCP Tools
   const tools = (mcpManifest.tools ?? []).map((tool, index) => {
@@ -1743,6 +1770,8 @@ function collectPortalData(repoRoot) {
       },
       phpSdk: phpPkg,
       dotnetSdk: dotnetPkg,
+      javaSdk: javaPkg,
+      rustSdk: rustPkg,
       counts: {
         mcpToolsTotal: tools.length,
         mcpToolsFree: tools.filter((t) => t.tier === "free").length,
@@ -1815,7 +1844,7 @@ export function generateLlmsTxt(data, repoRoot = REPO_ROOT) {
   const lines = [
     "# DOS/Luat — Vietnamese Legal Intelligence Open Ecosystem (Luat.app)",
     "",
-    `> Closed-Core, Open-Ecosystem Vietnamese Legal Intelligence Infrastructure (Apache-2.0). Unified REST API v1 (${data.meta.restBaseUrl}, ${data.meta.counts.restOpsTotal} operations across ${data.meta.counts.restPathsTotal} paths), Streamable HTTP MCP (${data.meta.mcpEndpoint}, MCP ${data.meta.mcpProtocolVersion}, ${data.meta.counts.mcpToolsTotal} tools), official TypeScript/Python/Go/PHP/.NET SDKs, ${skills.length} Agent Skills, Claude Code plugin & AI rules, Excel Office Scripts, and no-code templates backing https://luat.app.`,
+    `> Closed-Core, Open-Ecosystem Vietnamese Legal Intelligence Infrastructure (Apache-2.0). Unified REST API v1 (${data.meta.restBaseUrl}, ${data.meta.counts.restOpsTotal} operations across ${data.meta.counts.restPathsTotal} paths), Streamable HTTP MCP (${data.meta.mcpEndpoint}, MCP ${data.meta.mcpProtocolVersion}, ${data.meta.counts.mcpToolsTotal} tools), 7 zero-dependency SDKs (TypeScript/Python/Go/PHP/.NET/Java-Kotlin/Rust), ${skills.length} Agent Skills, Claude Code plugin & AI rules, Excel Office Scripts, and no-code templates backing https://luat.app.`,
     "",
     `- Unified API Key & OAuth 2.1: 1 unified \`dos_sk_...\` key (or DOS.Me OAuth 2.1) at https://app.dos.ai and https://luat.app/api-mcp`,
     `- MCP Registry ID: \`${serverJson.name}\` (v${serverJson.version})`,
@@ -1839,6 +1868,8 @@ export function generateLlmsTxt(data, repoRoot = REPO_ROOT) {
     `- [Go SDK (github.com/DOS/Luat/sdks/go)](${githubTreeBase}/sdks/go): Zero-dependency Go 1.22+ module (\`doslaw\`) for REST v1, MCP 2025-03-26, Canonical URIs, and HMAC-SHA256 webhooks`,
     `- [PHP SDK (dos-ai/law v${data.meta.phpSdk.version})](${githubTreeBase}/sdks/php): Zero-dependency PHP 8.2+ SDK (\`Dos\\Law\\\`) for REST v1, MCP 2025-03-26, Canonical URIs, and HMAC-SHA256 webhooks`,
     `- [.NET SDK (Dos.Law v${data.meta.dotnetSdk.version})](${githubTreeBase}/sdks/dotnet): Zero-dependency C# / .NET 8+ SDK (\`Dos.Law\`, 100% .NET BCL) for REST v1, MCP 2025-03-26, Canonical URIs, and HMAC-SHA256 webhooks`,
+    `- [Java / Kotlin SDK (ai.dos:dos-law v${data.meta.javaSdk.version})](${githubTreeBase}/sdks/java): Zero-dependency Java 17+ / Kotlin SDK (\`ai.dos.law\`, pure JDK stdlib) for REST v1, MCP 2025-03-26, Canonical URIs, TaxCode, and HMAC-SHA256 webhooks`,
+    `- [Rust SDK (dos-law v${data.meta.rustSdk.version})](${githubTreeBase}/sdks/rust): Zero-dependency Rust 1.75+ stdlib SDK (\`dos_law\`, \`#![forbid(unsafe_code)]\`) for REST v1, MCP 2025-03-26, Canonical URIs, TaxCode, and HMAC-SHA256 webhooks`,
     "",
     "## MCP Registry, Client Configs, Plugins & Agent Skills",
     "",
@@ -1976,6 +2007,28 @@ export function generateLlmsFullTxt(data, repoRoot = REPO_ROOT) {
     "using Dos.Law;",
     'using var client = new DosLawClient(Environment.GetEnvironmentVariable("DOS_API_KEY")!);',
     'var pack = await client.SearchLawsAsync(new SearchLawsRequest { Query = "hóa đơn điện tử", AsOfDate = "2026-01-01", Limit = 5 });',
+    "```",
+    "",
+    "### Java 17+ / Kotlin (`ai.dos:dos-law` in `sdks/java`, JDK 17+)",
+    "",
+    "```java",
+    "import ai.dos.law.DosLawClient;",
+    "import java.util.Map;",
+    'var client = DosLawClient.builder(System.getenv("DOS_API_KEY")).build();',
+    'var pack = client.searchLaws(Map.of("query", "hóa đơn điện tử", "as_of_date", "2026-01-01", "limit", 5));',
+    "```",
+    "",
+    "### Rust (`dos-law` in `sdks/rust`, Rust 1.75+)",
+    "",
+    "```rust",
+    "use std::collections::BTreeMap;",
+    "use dos_law::{DosLawClient, JsonValue};",
+    'let client = DosLawClient::new(std::env::var("DOS_API_KEY")?)?;',
+    "let mut params = BTreeMap::new();",
+    'params.insert("query".into(), JsonValue::from("hóa đơn điện tử"));',
+    'params.insert("as_of_date".into(), JsonValue::from("2026-01-01"));',
+    'params.insert("limit".into(), JsonValue::from(5));',
+    "let pack = client.search_laws(&JsonValue::Object(params))?;",
     "```",
     "",
     "### CLI Diagnostics (`dos-law-check`)",

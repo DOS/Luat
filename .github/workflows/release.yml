@@ -35,6 +35,11 @@ jobs:
       - uses: actions/setup-dotnet@v4
         with:
           dotnet-version: "8.0.x"
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+      - uses: dtolnay/rust-toolchain@stable
 
       - name: Validate specs, MCP registry, scoreboard, docs site & Closed-Core boundary
         run: |

@@ -12,14 +12,14 @@ Tài liệu này theo dõi lộ trình phát triển của **Hệ sinh thái M�
 
 | Tầng | Repository | Giấy phép | Phạm vi |
 | --- | --- | --- | --- |
-| **Hệ sinh thái Mở (Open Ecosystem)** | `DOS/Luat` | `Apache-2.0` | SDK TypeScript (`@dos.ai/law`), Python (`dos-law`), Go (`sdks/go`), PHP (`sdks/php`) & C#/.NET (`sdks/dotnet`) gọn nhẹ; CLI `dos-law-check`, `pre-commit` hook & GitHub Action (`actions/audit-citations/`); manifest `MCP 2025-03-26`, 13 cấu hình client, Plugin Claude Code & bộ quy tắc AI (`mcp/`, `connectors/`, `server.json`); đặc tả OpenAPI v1 & cổng tài liệu song ngữ (`docs/`, `site/`); 6 Agent Skills (`skills/`); mẫu workflow No-Code/bảng tính (`workflows/`, `collections/`, `examples/`); đặc tả Canonical URI, `EvidencePack`, Webhook & Benchmark (`specs/`, `benchmarks/`). |
+| **Hệ sinh thái Mở (Open Ecosystem)** | `DOS/Luat` | `Apache-2.0` | 7 SDK không phụ thuộc ngoài — TypeScript (`@dos.ai/law`), Python (`dos-law`), Go (`sdks/go`), PHP (`sdks/php`), C#/.NET (`sdks/dotnet`), Java/Kotlin (`sdks/java`) & Rust (`sdks/rust`); CLI `dos-law-check`, `pre-commit` hook & GitHub Action (`actions/audit-citations/`); manifest 14 công cụ `MCP 2025-03-26`, 13 cấu hình client, Plugin Claude Code & bộ quy tắc AI (`mcp/`, `connectors/`, `server.json`); đặc tả OpenAPI v1 (27 tuyến) & cổng tài liệu song ngữ (`docs/`, `site/`); 7 Agent Skills (`skills/`); mẫu workflow No-Code/bảng tính (`workflows/`, `collections/`, `examples/`); đặc tả Canonical URI, `EvidencePack`, Webhook & Benchmark (`specs/`, `benchmarks/`). |
 | **Lõi Đóng (Closed Core)** | `DOS/DOS.AI` | Độc quyền (Proprietary) | Pipeline thu thập & chuẩn hóa kho văn bản pháp luật Việt Nam, Bitemporal Graph, engine truy xuất Hybrid GraphRAG, tổng hợp Legal Wiki, engine Quy tắc Tuân thủ được chuyên gia phê duyệt, quy trình kiểm chứng Gold, ứng dụng web `luat.app` và gateway thương mại `api.dos.ai` (DOS.Me OAuth 2.1, đo lường hạn mức, cô lập tenant). |
 
 > **Lưu ý về giấy phép dữ liệu:** Theo Khoản 2 Điều 15 Luật Sở hữu trí tuệ Việt Nam, văn bản quy phạm pháp luật chính thức không thuộc đối tượng bảo hộ quyền tác giả. Ghi nhận nguồn metadata tập dữ liệu mở khởi tạo (`CC BY 4.0`, `th1nhng0/vietnamese-legal-documents`) tách biệt hoàn toàn với giấy phép phần mềm `Apache-2.0` của `DOS/Luat`; không có bản sao kho văn bản (corpus dump) nào được lưu trong repository này.
 
 ---
 
-## Các cột mốc đã phát hành (`v0.1.0` – `v0.10.0`)
+## Các cột mốc đã phát hành (`v0.1.0` – `v0.11.0`)
 
 ### `v0.1.0` (2026-12-11) — Nền tảng Đặc tả, MCP, SDK TypeScript/Python & Conformance
 - Thiết lập cấu trúc repository Closed Core + Open Ecosystem (`Apache-2.0`) và kiểm tra ranh giới tự động.
@@ -94,13 +94,42 @@ Toàn bộ các hạng mục của đợt phát hành `v0.8.0` đã hoàn tất 
 
 ---
 
+### `v0.9.0` (2026-12-17) — Tra cứu Rủi ro Doanh nghiệp & MST Watchlist, 26 tuyến OpenAPI, 13 công cụ MCP, OAuth 2.1 & Agent Skill thứ 7
+
+| Hạng mục | Issue | Phạm vi & Trạng thái |
+| --- | --- | --- |
+| **Business Risk & MST Watchlist trên 5 SDK (`TS`, `Python`, `Go`, `PHP`, `.NET`)** | [`#156`](https://github.com/DOS/Luat/issues/156)–[`#161`](https://github.com/DOS/Luat/issues/161) | **Shipped:** Bổ sung `GET /entitlements`, `POST /risk/lookup`, `POST /risk/invoice-check`, `GET/POST/DELETE /risk/watchlist`, `POST /risk/corrections`, công cụ MCP `check_business_risk` & `check_invoice_vendor_risk`, bộ kiểm tra `TaxCode` và sự kiện webhook `business.risk.detected`, `business.status.changed`. |
+| **26 tuyến OpenAPI v1, 13 công cụ MCP, tài liệu OAuth 2.1 & Bộ kịch bản thứ 5** | [`#162`](https://github.com/DOS/Luat/issues/162) | **Shipped:** Đồng bộ OpenAPI v1 (26 tuyến + `DOSMeOAuth2` PKCE S256), `mcp/tools.json` (13 công cụ), schema `WebhookEvent` 4 nhánh, bộ sưu tập Postman/Insomnia/Bruno + kịch bản kiểm toán rủi ro hóa đơn & MST, và dữ liệu mẫu Sandbox Explorer ngoại tuyến. |
+| **Agent Skill thứ 7 (`vn-invoice-vendor-risk-check`) & Mẫu TS Kiểm toán MST** | [`#163`](https://github.com/DOS/Luat/issues/163) (PR `#170`) | **Shipped:** Bổ sung `skills/vn-invoice-vendor-risk-check/` (ngưỡng thanh toán không dùng tiền mặt 5.000.000 VNĐ theo Luật 48/2024/QH15, Nghị định 125/2020/NĐ-CP) và mẫu TypeScript `examples/typescript/business-risk-audit.ts`. |
+
+---
+
+### `v0.10.0` (2026-12-19) — Đánh giá Tác động Quy định (`POST /compliance/impact`, 27 tuyến OpenAPI & 14 công cụ MCP)
+
+| Hạng mục | Issue | Phạm vi & Trạng thái |
+| --- | --- | --- |
+| **Đánh giá Tác động Quy định trên 5 SDK (`TS`, `Python`, `Go`, `PHP`, `.NET`)** | [`#173`](https://github.com/DOS/Luat/issues/173)–[`#177`](https://github.com/DOS/Luat/issues/177) (PR `#179`–`#183`) | **Shipped:** Bổ sung `POST /v1/law/compliance/impact` và công cụ MCP `assess_regulatory_impact` với kiểm tra đầu vào phía client (`date_a <= date_b`, chặn giả mạo `tenant_org_id`) cùng mô hình dữ liệu delta/diff chặt chẽ. |
+| **27 tuyến OpenAPI v1, 14 công cụ MCP, Collections, Connectors & Docs Portal** | [`#178`](https://github.com/DOS/Luat/issues/178) (PR `#184`) | **Shipped:** Mở rộng OpenAPI lên 27 tuyến, `mcp/tools.json` lên 14 công cụ (vị trí chuẩn #12), bật mặc định đủ 14 công cụ trên bộ adapter AI Agent, tái tạo collections/AI rules/Plugin Claude Code/`site/` và mở rộng conformance 5-SDK. |
+
+---
+
+### `v0.11.0` (2026-12-19) — SDK Java 17+/Kotlin & Rust không phụ thuộc ngoài + Conformance chéo 7-SDK
+
+| Hạng mục | Issue | Phạm vi & Trạng thái |
+| --- | --- | --- |
+| **SDK Java 17+ / Kotlin không phụ thuộc ngoài (`sdks/java`, `ai.dos:dos-law`)** | [`#185`](https://github.com/DOS/Luat/issues/185) (PR `#188`) | **Shipped:** Thuần thư viện chuẩn JDK 17+ (`java.net.http.HttpClient`, `javax.crypto.Mac`, zero `<dependencies>`) phủ đủ 27 tuyến REST v1, 14 công cụ `MCP 2025-03-26` (JSON + SSE), Canonical URI, `TaxCode`, webhook HMAC-SHA256, unit test & `ConformanceMain`. |
+| **SDK Rust không phụ thuộc ngoài (`sdks/rust`, `dos-law`)** | [`#186`](https://github.com/DOS/Luat/issues/186) (PR `#189`) | **Shipped:** Thuần thư viện chuẩn Rust 1.75+ (`#![forbid(unsafe_code)]`, 0 crate phụ thuộc) phủ đủ 27 tuyến REST v1, 14 công cụ `MCP 2025-03-26`, Canonical URI, `TaxCode`, webhook HMAC-SHA256 hằng thời gian, unit/integration test & `src/bin/conformance.rs`. |
+| **Đồng bộ Conformance 7-SDK, CI/Release & Docs Portal `v0.11.0`** | [`#187`](https://github.com/DOS/Luat/issues/187) | **Shipped:** Tích hợp job `java-sdk` & `rust-sdk` vào `.github/workflows/ci.yml` (10 CI checks) và `.github/workflows/release.yml`, mở rộng `scripts/run-conformance.mjs` lên **7-SDK parity** (TS/Python/Go/PHP/.NET/Java/Rust), nâng phiên bản lên `0.11.0` và đồng bộ README, Roadmap & `site/`. |
+
+---
+
 ## Các cột mốc sắp tới (Phụ thuộc Lõi Upstream / Cổng phê duyệt)
 
 Các mở rộng hệ sinh thái sau phụ thuộc vào tiến độ phát hành từ lõi/gateway `DOS/DOS.AI` hoặc phê duyệt phát hành của chủ sở hữu trước khi tích hợp vào `DOS/Luat`:
 
 | Cột mốc | Theo dõi | Điều kiện tiên quyết (Upstream Gate) | Phạm vi dự kiến trên Hệ sinh thái Mở |
 | --- | --- | --- | --- |
-| **Thủ tục hành chính (`TTHC`)** | Upstream `DOS/DOS.AI` | Hoàn tất thu thập dữ liệu TTHC lõi, schema & API trên gateway | Bổ sung tuyến OpenAPI v1, công cụ MCP, mở rộng Canonical URI / `EvidencePack` và SDK TS/Python/Go/PHP/.NET cho TTHC (thành phần hồ sơ, thời hạn giải quyết, lệ phí, cơ quan thực hiện và căn cứ pháp lý). |
+| **Thủ tục hành chính (`TTHC`)** | Upstream `DOS/DOS.AI` | Hoàn tất thu thập dữ liệu TTHC lõi, schema & API trên gateway | Bổ sung tuyến OpenAPI v1, công cụ MCP, mở rộng Canonical URI / `EvidencePack` và SDK TS/Python/Go/PHP/.NET/Java/Rust cho TTHC (thành phần hồ sơ, thời hạn giải quyết, lệ phí, cơ quan thực hiện và căn cứ pháp lý). |
 | **Cảnh báo Legal Watch nâng cao (`Watch Alerts`)** | Upstream `DOS/DOS.AI` | Hoàn tất pipeline Legal Watch & webhook diff chi tiết từ lõi | Mở rộng schema `WebhookEvent`, mẫu cảnh báo biến động tới từng điều/khoản và bộ tích hợp kênh thông báo chủ động. |
 | **Tra cứu Rủi ro Pháp lý (`Legal Risk Lookup`)** | Upstream `DOS/DOS.AI` | Hoàn tất engine đánh giá rủi ro tuân thủ & công bố hợp đồng API | Bổ sung schema công khai, tài liệu OpenAPI/MCP và hàm SDK tra cứu rủi ro tuân thủ/chế tài xử phạt gắn `version_id` chuẩn Gold. |
 | **Công bố Bảng điểm Benchmark Vietnamese Legal AI** | [`#5`](https://github.com/DOS/Luat/issues/5) | Hoàn tất chạy đánh giá Wave 1 Stream 4 (`DOS/DOS.AI#9835` / `packages/luat-eval`) trên kho Beta | Công bố báo cáo JSON & Markdown 8 trục đã làm sạch theo `specs/benchmark-report.schema.json` tại `benchmarks/scoreboards/reports/` và cập nhật `benchmarks/README.md` qua `scripts/render-scoreboard.mjs`. |

@@ -6,6 +6,16 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.11.0] - 2026-12-19
+
+### Added
+- **Zero-Dependency Java 17+ / Kotlin SDK (`sdks/java/`, `ai.dos:dos-law`):** Added pure JDK 17+ stdlib SDK (`DosLawClient`, `DosLawMcpClient`, `CanonicalUri`, `TaxCode`, `WebhookVerifier`, `LawConstants`, `DosLawException`, `Json`, zero `<dependencies>`) covering all 27 REST v1 operations, all 14 `MCP 2025-03-26` tools (JSON + SSE), Canonical ELI/AKN URIs, Vietnamese Tax Code validation, and constant-time HMAC-SHA256 webhook verification, plus unit tests (`TestRunner`) and `ConformanceMain` (`#185`, PR `#188`).
+- **Zero-Dependency Rust SDK (`sdks/rust/`, `dos-law`):** Added pure Rust 1.75+ stdlib SDK (`#![forbid(unsafe_code)]`, zero crate dependencies; `DosLawClient`, `DosLawMcpClient`, `uri`, `tax_code`, `webhooks`, `crypto`, `json`, `constants`, `error`, `transport`) covering all 27 REST v1 operations, all 14 `MCP 2025-03-26` tools, Canonical ELI/AKN URIs, Vietnamese Tax Code validation, and constant-time HMAC-SHA256 webhooks, plus unit/integration tests and `src/bin/conformance.rs` (`#186`, PR `#189`).
+
+### Changed
+- **7-SDK Cross-Conformance, CI Jobs & Release Verification (`scripts/run-conformance.mjs`, `.github/workflows/ci.yml`, `.github/workflows/release.yml`):** Added dedicated `java-sdk` (JDK 21 / `--release 17 -Xlint:all -Werror` + `pom.xml` zero-dep check) and `rust-sdk` (`cargo fmt --check`, `cargo clippy --all-targets -- -D warnings`, `cargo test`, `cargo build --bin conformance`, `Cargo.toml` zero-dep check) CI jobs, wired Java 21 + Rust into `conformance` (CI) and `verify-and-build` (Release), and integrated Java + Rust into `scripts/run-conformance.mjs` for full **7-SDK parity** (TypeScript + Python + Go + PHP + .NET + Java + Rust across 27 REST routes, 14 MCP tools, 23 URI vectors, `TaxCode`, and HMAC-SHA256 webhooks) (`#187`).
+- **Hygiene, Version Bump (`0.10.0 -> 0.11.0`) & Bilingual Docs/Portal Sync:** Added `sdks/java/{build,target}/` and `sdks/rust/target/` to `.gitignore` and `shouldSkipBuildOrVendorDir` in `scripts/validate-specs.mjs`, bumped active version from `0.10.0` to `0.11.0` across all 7 SDKs, `server.json`, Claude Code plugin, all 5 bot starters, `scripts/precommit-audit-citations.mjs`, skills, docs, and tests, synced `README*.md` and `ROADMAP*.md` (adding shipped `v0.9.0`, `v0.10.0`, and `v0.11.0` rows), and updated `scripts/build-docs-site.mjs` + regenerated `site/**` (`#187`).
+
 ## [0.10.0] - 2026-12-19
 
 ### Added

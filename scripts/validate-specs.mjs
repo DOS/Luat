@@ -1106,7 +1106,10 @@ const SKIP_DIRS = new Set([
 function shouldSkipBuildOrVendorDir(rel) {
   return (
     (rel.startsWith("sdks/dotnet/") && /(?:^|\/)(?:bin|obj)$/.test(rel)) ||
-    rel === "sdks/php/vendor"
+    rel === "sdks/php/vendor" ||
+    rel === "sdks/java/build" ||
+    rel === "sdks/java/target" ||
+    rel === "sdks/rust/target"
   );
 }
 const FORBIDDEN_EXTENSIONS = new Set([".parquet", ".sql", ".dump", ".tf"]);

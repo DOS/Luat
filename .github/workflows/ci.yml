@@ -89,6 +89,11 @@ jobs:
       - uses: actions/setup-dotnet@v4
         with:
           dotnet-version: "8.0.x"
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+      - uses: dtolnay/rust-toolchain@stable
       - working-directory: sdks/typescript
         run: >-
           pnpm install &&
@@ -158,3 +163,62 @@ jobs:
           dotnet-version: "8.0.x"
       - run: dotnet build Dos.Law.sln --warnaserror
       - run: dotnet run --project tests/Dos.Law.Tests
+
+  java-sdk:
+    name: Java / Kotlin SDK (sdks/java)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: sdks/java
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+      - name: Compile Java 17+ SDK, tests & conformance with -Xlint:all -Werror and run tests
+        run: |
+          TMP_OUT="$(mktemp -d)"
+          trap 'rm -rf "$TMP_OUT"' EXIT
+          find src/main/java src/test/java src/conformance/java -name '*.java' -print0 | xargs -0 javac --release 17 -Xlint:all -Werror -d "$TMP_OUT"
+          java -cp "$TMP_OUT" ai.dos.law.tests.TestRunner
+      - name: Verify pom.xml metadata & zero dependencies
+        run: |
+          python3 -c '
+          import xml.etree.ElementTree as ET
+          ns = {"m": "http://maven.apache.org/POM/4.0.0"}
+          root = ET.parse("pom.xml").getroot()
+          assert root.findtext("m:groupId", namespaces=ns) == "ai.dos", "groupId mismatch"
+          assert root.findtext("m:artifactId", namespaces=ns) == "dos-law", "artifactId mismatch"
+          lic_name = root.findtext("m:licenses/m:license/m:name", namespaces=ns) or ""
+          lic_url = root.findtext("m:licenses/m:license/m:url", namespaces=ns) or ""
+          assert "Apache" in lic_name and "2.0" in lic_name and "LICENSE-2.0" in lic_url, "Apache-2.0 license mismatch"
+          deps = root.findall(".//m:dependencies/m:dependency", namespaces=ns)
+          assert len(deps) == 0, f"Expected zero dependencies, found {len(deps)}"
+          '
+
+  rust-sdk:
+    name: Rust SDK (sdks/rust)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: sdks/rust
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+      - run: cargo fmt --check
+      - run: cargo clippy --all-targets -- -D warnings
+      - run: cargo test
+      - run: cargo build --bin conformance
+      - name: Verify Cargo.toml metadata & zero dependencies
+        run: |
+          python3 -c '
+          import pathlib, tomllib
+          d = tomllib.loads(pathlib.Path("Cargo.toml").read_text())
+          assert d["package"]["name"] == "dos-law", "crate name mismatch"
+          assert d["package"]["license"] == "Apache-2.0", "license mismatch"
+          for key in ("dependencies", "dev-dependencies", "build-dependencies"):
+              assert not d.get(key), f"Expected zero {key}, found {d.get(key)}"
+          '

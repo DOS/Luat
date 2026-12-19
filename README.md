@@ -2,7 +2,7 @@
 
 [![npm @dos.ai/law](https://img.shields.io/npm/v/@dos.ai/law?logo=npm&label=npm%20%40dos.ai%2Flaw&color=0AA06E)](https://www.npmjs.com/package/@dos.ai/law)
 [![PyPI dos-law](https://img.shields.io/pypi/v/dos-law?logo=pypi&logoColor=white&label=PyPI%20dos-law&color=0AA06E)](https://pypi.org/project/dos-law/)
-[![Release v0.10.0](https://img.shields.io/github/v/release/DOS/Luat?label=Release&color=0AA06E)](https://github.com/DOS/Luat/releases/tag/v0.10.0)
+[![Release v0.11.0](https://img.shields.io/github/v/release/DOS/Luat?label=Release&color=0AA06E)](https://github.com/DOS/Luat/releases/tag/v0.11.0)
 [![CI](https://github.com/DOS/Luat/actions/workflows/ci.yml/badge.svg)](https://github.com/DOS/Luat/actions/workflows/ci.yml)
 [![MCP Protocol](https://img.shields.io/badge/MCP-2025--03--26-0AA06E.svg)](./mcp/README.md)
 [![License](https://img.shields.io/badge/License-Apache_2.0-blue.svg)](./LICENSE)
@@ -14,7 +14,7 @@
 - **For Humans — [Luat.app](https://luat.app)** (*Powered by DOS*): Free Vietnamese legal search portal with structured articles, amendment/repeal timelines, version diffs, official source links, and practitioner feedback.
 - **For Developers & AI Agents — [api.dos.ai/v1/law](https://luat.app/api-mcp)** (*Unified DOS Gateway*): Versioned REST API (`https://api.dos.ai/v1/law`, OpenAPI v1, 27 operations), Streamable HTTP MCP Server (`https://api.dos.ai/mcp/law`, `MCP 2025-03-26`, 14 structured tools), and HMAC-SHA256 signed Legal Watch & Business Risk webhooks — **1 unified base domain (`api.dos.ai`) + 1 `dos_sk_...` API key or 1-click `DOS.Me` OAuth 2.1** across the entire DOS ecosystem.
 
-> **Contract Sync Status:** Public specs, 27 OpenAPI v1 REST routes, `MCP 2025-03-26` 14-tool `inputSchema`/`outputSchema` + handshake, 4-branch webhook schema, thin TypeScript/Python/Go/PHP/.NET SDKs (`v0.10.0`), and public Benchmark Report schema (`1.0.0`) are **100% synchronized** with `packages/luat-contracts`, `packages/luat-eval`, and `apps/luat-api`.
+> **Contract Sync Status:** Public specs, 27 OpenAPI v1 REST routes, `MCP 2025-03-26` 14-tool `inputSchema`/`outputSchema` + handshake, 4-branch webhook schema, 7 zero-dependency SDKs — TypeScript, Python, Go, PHP, .NET, Java/Kotlin, and Rust (`v0.11.0`) — and public Benchmark Report schema (`1.0.0`) are **100% synchronized** with `packages/luat-contracts`, `packages/luat-eval`, and `apps/luat-api`.
 >
 > **Unified Gateway & Web Connectors:** **1 unified base domain (`api.dos.ai`) + 1 `dos_sk_...` API key** serves all DOS Legal Core APIs — Production REST `https://api.dos.ai/v1/law` (Beta: `https://beta-api.dos.ai/v1/law`), Remote MCP `https://api.dos.ai/mcp/law` (Beta: `https://beta-api.dos.ai/mcp/law`), and OpenAPI discovery `GET https://api.dos.ai/v1/law/openapi.json` (see **[luat.app/api-mcp](https://luat.app/api-mcp)** and [`app.dos.ai`](https://app.dos.ai)). **Claude.ai Web/Mobile** and **ChatGPT Connector** users connect directly to `https://api.dos.ai/mcp/law` with zero local setup (1-click **DOS.Me OAuth 2.1** is handled server-side on `api.dos.ai`).
 >
@@ -28,7 +28,7 @@
 
 | Layer | Location | License |
 |---|---|---|
-| Thin TypeScript (`@dos.ai/law`), Python (`dos-law`), Go (`sdks/go`), PHP (`sdks/php`) & .NET (`sdks/dotnet`) SDKs (REST, MCP, retries, AI tool adapters, `dos-law-check` CLI) + [`actions/audit-citations/`](./actions/audit-citations/README.md) & [`pre-commit`](./docs/pre-commit.md) | `DOS/Luat` (`sdks/`, `actions/`, `.pre-commit-hooks.yaml`) | `Apache-2.0` |
+| 7 Zero-Dependency SDKs: TypeScript (`@dos.ai/law`), Python (`dos-law`), Go (`sdks/go`), PHP (`sdks/php`), .NET (`sdks/dotnet`), Java/Kotlin (`sdks/java`) & Rust (`sdks/rust`) (REST, MCP, retries, AI tool adapters, `dos-law-check` CLI) + [`actions/audit-citations/`](./actions/audit-citations/README.md) & [`pre-commit`](./docs/pre-commit.md) | `DOS/Luat` (`sdks/`, `actions/`, `.pre-commit-hooks.yaml`) | `Apache-2.0` |
 | Official MCP Registry (`server.json`, [guide](./docs/mcp-registry.md)), Agent Skills (`skills/`), CLI/IDE MCP Configs (`mcp/`, `connectors/`) & No-Code Workflows (`workflows/`) | `DOS/Luat` (`server.json`, `skills/`, `mcp/`, `connectors/`, `workflows/`) | `Apache-2.0` |
 | Public OpenAPI v1 (27 ops), 14-Tool MCP Docs & LLM-Native Reference (`llms.txt`) | `DOS/Luat` (`docs/`, `site/`) | `Apache-2.0` |
 | Canonical ELI/AKN URI, `EvidencePack`, Legal Ontology, Webhook & Benchmark Report Specs | `DOS/Luat` (`specs/`) | `Apache-2.0` |
@@ -48,20 +48,22 @@
 ├── workflows/             # Importable n8n, Dify, Make.com blueprints & Flowise Agentflow/Custom Tool templates
 ├── collections/           # Ready-to-import Postman, Insomnia & Bruno API collections + 5 real-world scenario packs
 ├── connectors/            # Claude Code plugin (dos-law), Cursor/Windsurf/Copilot/CLAUDE AI rule packs, OAuth 2.1 setup guides & Custom GPT Action OpenAPI
-├── docs/                  # Quickstart, auth & tiers, 13-tool MCP docs, 26-op OpenAPI v1, AI Agent, pre-commit & MCP Registry guides, Vietnamese suite (docs/vi/)
+├── docs/                  # Quickstart, auth & tiers, 14-tool MCP docs, 27-op OpenAPI v1, AI Agent, pre-commit & MCP Registry guides, Vietnamese suite (docs/vi/)
 ├── examples/              # Runnable TS/Python (Claude Agent SDK, Google ADK, PydanticAI, CrewAI, LlamaIndex), Google Sheets, Excel Office Scripts (.osts) & 5 Legal Bots
 ├── specs/                 # Canonical URI grammar, EvidencePack, Webhook & Benchmark JSON Schemas, Legal Ontology
-├── mcp/                   # MCP 2025-03-26 tool manifest + 13 local configs (Claude, Gemini CLI, Codex, VS Code, Cursor, Windsurf, Zed, Cline, JetBrains, Cherry Studio, Antigravity, DOSClaw)
+├── mcp/                   # MCP 2025-03-26 14-tool manifest + 13 local configs (Claude, Gemini CLI, Codex, VS Code, Cursor, Windsurf, Zed, Cline, JetBrains, Cherry Studio, Antigravity, DOSClaw)
 ├── sdks/
 │   ├── typescript/        # @dos.ai/law (zero-dep Node 20+ REST + MCP + HMAC webhook verifier)
 │   ├── python/            # dos-law (zero-dep Python 3.11+ REST + MCP + HMAC webhook verifier)
 │   ├── go/                # github.com/DOS/Luat/sdks/go (zero-dep Go 1.22+ REST + MCP + URI + HMAC webhook verifier)
 │   ├── php/               # dos-ai/law (zero-dep PHP 8.2+ REST + MCP + URI + HMAC webhook verifier)
-│   └── dotnet/            # Dos.Law (zero-dep C# / .NET 8+ REST + MCP + URI + HMAC webhook verifier)
+│   ├── dotnet/            # Dos.Law (zero-dep C# / .NET 8+ REST + MCP + URI + HMAC webhook verifier)
+│   ├── java/              # ai.dos:dos-law (zero-dep Java 17+ / Kotlin REST + MCP + URI + TaxCode + HMAC webhook verifier)
+│   └── rust/              # dos-law (zero-dep Rust 1.75+ stdlib REST + MCP + URI + TaxCode + HMAC webhook verifier)
 ├── tests/                 # Golden JSON Schema fixtures, offline smoke, site explorer, MCP registry, scenarios, pre-commit, Excel/Make/Flowise, plugin/AI rules & integration tests
 ├── benchmarks/            # 8-axis Vietnamese Legal AI Benchmark methodology & scoreboards
 ├── site/                  # Bilingual (VI/EN) developer portal, Offline API & MCP Sandbox Explorer, llms.txt & llms-full.txt
-└── scripts/               # Spec, 5-SDK conformance (TS + Python + Go + PHP + .NET), smoke, docs portal, and boundary validators
+└── scripts/               # Spec, 7-SDK conformance (TS + Python + Go + PHP + .NET + Java + Rust), smoke, docs portal, and boundary validators
 ```
 
 ---
@@ -161,7 +163,7 @@ func main() {
 }
 ```
 
-See [`sdks/go/README.md`](./sdks/go/README.md) for the zero-dependency Go `Client`, `MCPClient`, Canonical URI helpers, and `VerifyWebhookSignature`, plus zero-dependency **PHP 8.2+** ([`sdks/php/README.md`](./sdks/php/README.md)) and **C# / .NET 8+** ([`sdks/dotnet/README.md`](./sdks/dotnet/README.md)) SDKs.
+See [`sdks/go/README.md`](./sdks/go/README.md) for the zero-dependency Go `Client`, `MCPClient`, Canonical URI helpers, and `VerifyWebhookSignature`, plus zero-dependency **PHP 8.2+** ([`sdks/php/README.md`](./sdks/php/README.md)), **C# / .NET 8+** ([`sdks/dotnet/README.md`](./sdks/dotnet/README.md)), **Java 17+ / Kotlin** ([`sdks/java/README.md`](./sdks/java/README.md)), and **Rust** ([`sdks/rust/README.md`](./sdks/rust/README.md)) SDKs.
 
 ### 5. Verify Legal Watch Webhooks (HMAC-SHA256)
 
@@ -187,11 +189,11 @@ See [`docs/authentication.md`](./docs/authentication.md) for full details.
 - **Reusable Citation Audit GitHub Action & `pre-commit` Hook (`actions/audit-citations/`, `.pre-commit-hooks.yaml`):** Automatically audit Markdown, contracts, and SOPs for Vietnamese legal citations and Canonical ELI/AKN URIs on PRs/pushes ([`actions/audit-citations/`](./actions/audit-citations/README.md), [Tiếng Việt](./actions/audit-citations/README.vi.md)) or locally before `git commit` via [`pre-commit`](./docs/pre-commit.md) ([Tiếng Việt](./docs/vi/pre-commit.md)) in offline syntax mode or live against `https://api.dos.ai/v1/law`.
 - **No-Code Workflows & Scenario Packs (`workflows/`, `collections/`):** Ready-to-import **n8n**, **Dify**, **Make.com** (`workflows/make/`), and **Flowise** (`workflows/flowise/`) automation templates — see [`workflows/README.md`](./workflows/README.md) — plus 4 end-to-end **Postman / Insomnia / Bruno** Vietnamese legal workflow scenario packs in [`collections/README.md`](./collections/README.md) ([Tiếng Việt](./collections/README.vi.md)).
 - **Zero-Code Spreadsheets & Bot Starters (`examples/`):** Custom **Google Sheets** legal formulas (`=LUAT_TRA_CUU`, `=LUAT_HIEU_LUC`, `=LUAT_XAC_MINH`) in [`examples/google-sheets/`](./examples/google-sheets/README.md), **Microsoft Excel Office Scripts** (`dos-law-excel.osts` + Power Automate flow) in [`examples/excel-office-scripts/`](./examples/excel-office-scripts/README.md), zero-dep **Telegram** bot ([`examples/telegram-law-bot/`](./examples/telegram-law-bot/README.md); polling & webhook `/tra`, `/hieuluc`, `/xacminh`), plus **Zalo OA** ([`examples/zalo-oa-law-bot/`](./examples/zalo-oa-law-bot/README.md)), **Slack / Lark** ([`examples/slack-lark-law-bot/`](./examples/slack-lark-law-bot/README.md)), **Discord** ([`examples/discord-law-bot/`](./examples/discord-law-bot/README.md)), and **Microsoft Teams** ([`examples/teams-law-bot/`](./examples/teams-law-bot/README.md)) Legal Bot & Legal Watch `HMAC-SHA256` webhook alert starters.
-- **5-SDK Cross-Conformance & Live Contract Smoke Verification:** `node --experimental-strip-types scripts/run-conformance.mjs` verifies full **TypeScript + Python + Go + PHP + .NET** 5-SDK conformance (REST v1, `MCP 2025-03-26`, Canonical URI, and HMAC-SHA256 golden vectors), and [`.github/workflows/contract-smoke.yml`](./.github/workflows/contract-smoke.yml) runs offline smoke tests daily (`node --test tests/smoke-live-contract.test.mjs`) while scheduled live OpenAPI v1 & 13-tool MCP parity checks activate via `ENABLE_LIVE_CONTRACT_SMOKE=true` (manual `workflow_dispatch` is always enabled; live steps gracefully skip on unkeyed non-scheduled runs). See [`ROADMAP.md`](./ROADMAP.md) ([Tiếng Việt](./ROADMAP.vi.md)) for release history and upcoming upstream milestones.
+- **7-SDK Cross-Conformance & Live Contract Smoke Verification:** `node --experimental-strip-types scripts/run-conformance.mjs` verifies full **TypeScript + Python + Go + PHP + .NET + Java + Rust** 7-SDK conformance (27 REST v1 routes, 14 `MCP 2025-03-26` tools, Canonical URI, `TaxCode`, and HMAC-SHA256 golden vectors), and [`.github/workflows/contract-smoke.yml`](./.github/workflows/contract-smoke.yml) runs offline smoke tests daily (`node --test tests/smoke-live-contract.test.mjs`) while scheduled live OpenAPI v1 & 14-tool MCP parity checks activate via `ENABLE_LIVE_CONTRACT_SMOKE=true` (manual `workflow_dispatch` is always enabled; live steps gracefully skip on unkeyed non-scheduled runs). See [`ROADMAP.md`](./ROADMAP.md) ([Tiếng Việt](./ROADMAP.vi.md)) for release history and upcoming upstream milestones.
 
 ### 7. Interactive Developer Portal, Sandbox Explorer & LLM-Native Docs (`site/`)
 
-Explore the live bilingual portal at **[https://dos.github.io/Luat/](https://dos.github.io/Luat/)** — featuring the 100% client-side **Interactive API & MCP Sandbox Explorer** (`#sandbox-explorer` covering all 26 REST v1 routes and 13 `MCP 2025-03-26` tools + `initialize` + `tools/list`, Prod/Beta toggle, live URI/ISO date validation, visual `EvidencePack` cards, Raw JSON tabs, and 1-click `$DOS_API_KEY` snippets), Canonical URI Inspector, and Web Crypto HMAC tester — or feed [`site/llms.txt`](./site/llms.txt) / [`site/llms-full.txt`](./site/llms-full.txt) directly to AI coding tools. Build locally into `site/dist/`:
+Explore the live bilingual portal at **[https://dos.github.io/Luat/](https://dos.github.io/Luat/)** — featuring the 100% client-side **Interactive API & MCP Sandbox Explorer** (`#sandbox-explorer` covering all 27 REST v1 routes and 14 `MCP 2025-03-26` tools + `initialize` + `tools/list`, Prod/Beta toggle, live URI/ISO date validation, visual `EvidencePack` cards, Raw JSON tabs, and 1-click `$DOS_API_KEY` snippets), Canonical URI Inspector, and Web Crypto HMAC tester — or feed [`site/llms.txt`](./site/llms.txt) / [`site/llms-full.txt`](./site/llms-full.txt) directly to AI coding tools. Build locally into `site/dist/`:
 
 ```bash
 node scripts/build-docs-site.mjs

@@ -4,6 +4,7 @@ import {
   copyFileSync,
   mkdirSync,
   mkdtempSync,
+  readdirSync,
   readFileSync,
   rmSync,
   writeFileSync,
@@ -188,6 +189,9 @@ const SHARED_URI_VECTORS = [
 const goBin = process.env.GO_BIN || "go";
 const phpBin = process.env.PHP_BIN || "php";
 const dotnetBin = process.env.DOTNET_BIN || "dotnet";
+const javacBin = process.env.JAVAC_BIN || "javac";
+const javaBin = process.env.JAVA_BIN || "java";
+const cargoBin = process.env.CARGO_BIN || "cargo";
 
 function buildGoConformanceRunner() {
   const tmpDir = mkdtempSync(join(tmpdir(), "luat-go-conformance-"));
@@ -241,6 +245,75 @@ function buildDotnetConformanceRunner() {
     return { tmpDir, dllPath: null };
   }
   return { tmpDir, dllPath: join(tmpDir, "Dos.Law.Conformance.dll") };
+}
+
+function collectJavaFiles(rootDir) {
+  const files = [];
+  for (const entry of readdirSync(rootDir, { withFileTypes: true })) {
+    const fullPath = join(rootDir, entry.name);
+    if (entry.isDirectory()) {
+      files.push(...collectJavaFiles(fullPath));
+    } else if (entry.isFile() && entry.name.endsWith(".java")) {
+      files.push(fullPath);
+    }
+  }
+  return files;
+}
+
+function buildJavaConformanceRunner() {
+  const tmpDir = mkdtempSync(join(tmpdir(), "luat-java-conformance-"));
+  const javaSdkRoot = join(ROOT, "sdks/java");
+  const javaSources = [
+    ...collectJavaFiles(join(javaSdkRoot, "src/main/java")),
+    ...collectJavaFiles(join(javaSdkRoot, "src/conformance/java")),
+  ];
+  const res = spawnSync(
+    javacBin,
+    ["--release", "17", "-Xlint:all", "-Werror", "-d", tmpDir, ...javaSources],
+    {
+      cwd: javaSdkRoot,
+      encoding: "utf8",
+      env: process.env,
+    }
+  );
+  if (res.status !== 0) {
+    const detail = res.error?.message || res.stderr || res.stdout;
+    assert(
+      false,
+      `Java conformance runner build failed (exit ${res.status}): ${detail}`
+    );
+    return { tmpDir, classesDir: null };
+  }
+  return { tmpDir, classesDir: tmpDir };
+}
+
+function buildRustConformanceRunner() {
+  const tmpDir = mkdtempSync(join(tmpdir(), "luat-rust-conformance-"));
+  const res = spawnSync(
+    cargoBin,
+    ["build", "--bin", "conformance", "--target-dir", tmpDir],
+    {
+      cwd: join(ROOT, "sdks/rust"),
+      encoding: "utf8",
+      env: process.env,
+    }
+  );
+  if (res.status !== 0) {
+    const detail = res.error?.message || res.stderr || res.stdout;
+    assert(
+      false,
+      `Rust conformance runner build failed (exit ${res.status}): ${detail}`
+    );
+    return { tmpDir, binPath: null };
+  }
+  return {
+    tmpDir,
+    binPath: join(
+      tmpDir,
+      "debug",
+      process.platform === "win32" ? "conformance.exe" : "conformance"
+    ),
+  };
 }
 
 async function runConformanceProcess(
@@ -662,7 +735,7 @@ for (const axis of bmFixture.axes) {
   }
 }
 
-// 4. Cross-SDK TS <-> Python <-> Go <-> PHP <-> .NET HMAC-SHA256 interoperability + webhook receiver tests
+// 4. Cross-SDK TS <-> Python <-> Go <-> PHP <-> .NET <-> Java <-> Rust HMAC-SHA256 interoperability + webhook receiver tests
 const vectors = readJson("tests/conformance/fixtures/hmac-vectors.json");
 const pythonBin = process.env.PYTHON_BIN || "python3";
 
@@ -718,10 +791,14 @@ assert res.delivery_id == p["deliveryId"]`,
 
 let goRunner = null;
 let dotnetRunner = null;
+let javaRunner = null;
+let rustRunner = null;
 
 try {
 goRunner = buildGoConformanceRunner();
 dotnetRunner = buildDotnetConformanceRunner();
+javaRunner = buildJavaConformanceRunner();
+rustRunner = buildRustConformanceRunner();
 const externalRunners = [
   {
     id: "go",
@@ -748,6 +825,26 @@ const externalRunners = [
     cwd: join(ROOT, "sdks/dotnet"),
     userAgentPrefix: "dos-law-dotnet/",
     unavailableMessage: ".NET conformance runner is unavailable (build failed)",
+  },
+  {
+    id: "java",
+    label: "Java",
+    command: javaRunner.classesDir ? javaBin : null,
+    baseArgs: javaRunner.classesDir
+      ? ["-cp", javaRunner.classesDir, "ai.dos.law.conformance.ConformanceMain"]
+      : [],
+    cwd: join(ROOT, "sdks/java"),
+    userAgentPrefix: "dos-law-java/",
+    unavailableMessage: "Java conformance runner is unavailable (build failed)",
+  },
+  {
+    id: "rust",
+    label: "Rust",
+    command: rustRunner.binPath,
+    baseArgs: [],
+    cwd: join(ROOT, "sdks/rust"),
+    userAgentPrefix: "dos-law-rust/",
+    unavailableMessage: "Rust conformance binary is unavailable (build failed)",
   },
 ];
 const externalRunnerById = Object.fromEntries(externalRunners.map((r) => [r.id, r]));
@@ -910,7 +1007,12 @@ if (!goHmacOut.ok) {
   }
 }
 
-for (const peerRunner of [externalRunnerById.php, externalRunnerById.dotnet]) {
+for (const peerRunner of [
+  externalRunnerById.php,
+  externalRunnerById.dotnet,
+  externalRunnerById.java,
+  externalRunnerById.rust,
+]) {
   const peerHmacOut = await runConformanceProcess(peerRunner, "hmac", {
     hmacVectors: hmacVectorsForPeers,
     webhookEvents: whFixtures,
@@ -1058,6 +1160,8 @@ for (const peerRunner of [externalRunnerById.php, externalRunnerById.dotnet]) {
     go: new Set(),
     php: new Set(),
     dotnet: new Set(),
+    java: new Set(),
+    rust: new Set(),
   };
   let notificationsInitializedCount = 0;
 
@@ -1276,7 +1380,7 @@ print(json.dumps({"called": seen}))
       assert(calledToolsByClient.py.size === 14, "Python MCP did not cover all 14 tools");
     }
 
-    // 6c. Go + PHP + .NET MCP clients across all 14 tools against the same live loopback mock server
+    // 6c. Go + PHP + .NET + Java + Rust MCP clients across all 14 tools against the same live loopback mock server
     for (const runner of externalRunners) {
       const extMcpOut = await runConformanceProcess(runner, "mcp", {
         mcpEndpoint: mcpUrl,
@@ -1302,8 +1406,8 @@ print(json.dumps({"called": seen}))
     }
 
     assert(
-      notificationsInitializedCount === 5,
-      `Expected 5 notifications/initialized handshakes (TS + Python + Go + PHP + .NET), got ${notificationsInitializedCount}`
+      notificationsInitializedCount === 7,
+      `Expected 7 notifications/initialized handshakes (TS + Python + Go + PHP + .NET + Java + Rust), got ${notificationsInitializedCount}`
     );
   } finally {
     await new Promise((resolveClose) => mcpServer.close(resolveClose));
@@ -2376,6 +2480,8 @@ print(json.dumps({"oa": oa, "cl": cl, "gm": gm}, ensure_ascii=False))
     go: new Set(),
     php: new Set(),
     dotnet: new Set(),
+    java: new Set(),
+    rust: new Set(),
   };
   let activeRestSdk = "ts";
   const restServerErrors = [];
@@ -3197,7 +3303,7 @@ print(json.dumps({"ok": True}))
       `Python 27-endpoint REST v1 E2E failed: ${pyRestProc.stderr || pyRestProc.stdout}`
     );
 
-    // 10c. Go + PHP + .NET clients across all 27 REST v1 endpoints
+    // 10c. Go + PHP + .NET + Java + Rust clients across all 27 REST v1 endpoints
     for (const runner of externalRunners) {
       activeRestSdk = runner.id;
       const extRestOut = await runConformanceProcess(runner, "rest", {
@@ -3219,7 +3325,7 @@ print(json.dumps({"ok": True}))
       }
     }
 
-    for (const sdkName of ["ts", "py", "go", "php", "dotnet"]) {
+    for (const sdkName of ["ts", "py", "go", "php", "dotnet", "java", "rust"]) {
       for (const route of expectedRestRoutes) {
         assert(
           seenRestRoutes[sdkName].has(route),
@@ -3246,6 +3352,12 @@ print(json.dumps({"ok": True}))
   if (dotnetRunner?.tmpDir) {
     rmSync(dotnetRunner.tmpDir, { recursive: true, force: true });
   }
+  if (javaRunner?.tmpDir) {
+    rmSync(javaRunner.tmpDir, { recursive: true, force: true });
+  }
+  if (rustRunner?.tmpDir) {
+    rmSync(rustRunner.tmpDir, { recursive: true, force: true });
+  }
 }
 
 if (errors.length > 0) {
@@ -3257,5 +3369,5 @@ if (errors.length > 0) {
 }
 
 console.log(
-  "All JSON Schema fixtures, 5-SDK (TS/Python/Go/PHP/.NET) Canonical URI & TaxCode parity, byte-identical 5-SDK HMAC interop, webhook receivers, 27-endpoint REST v1 E2E, 14-tool MCP 2025-03-26 E2E, and offline OpenAI/Claude/Gemini agent-loop checks PASSED."
+  "All JSON Schema fixtures, 7-SDK (TS/Python/Go/PHP/.NET/Java/Rust) Canonical URI & TaxCode parity, byte-identical 7-SDK HMAC interop, webhook receivers, 27-endpoint REST v1 E2E, 14-tool MCP 2025-03-26 E2E, and offline OpenAI/Claude/Gemini agent-loop checks PASSED."
 );

@@ -11,7 +11,7 @@ use std::time::Duration;
 use dos_law::{
     DosLawClient, DosLawClientConfig, DosLawError, DosLawMcpClient, DosLawMcpClientConfig,
     JsonValue, CANONICAL_MCP_TOOLS, DEFAULT_BASE_URL, DEFAULT_MCP_URL, DEFAULT_USER_AGENT,
-    LAW_ERROR_CODES, MCP_PROTOCOL_VERSION, VIETNAM_PROVINCE_CODES,
+    LAW_ERROR_CODES, MCP_PROTOCOL_VERSION, SDK_VERSION, VIETNAM_PROVINCE_CODES,
 };
 
 fn obj(pairs: Vec<(&str, JsonValue)>) -> JsonValue {
@@ -147,6 +147,7 @@ fn constants_match_canonical_spec() {
     assert_eq!(VIETNAM_PROVINCE_CODES.len(), 64);
     assert_eq!(LAW_ERROR_CODES.len(), 13);
     assert_eq!(CANONICAL_MCP_TOOLS.len(), 14);
+    assert_eq!(DEFAULT_USER_AGENT, format!("dos-law-rust/{SDK_VERSION}"));
 }
 
 #[test]
@@ -344,7 +345,7 @@ fn e2e_all_14_mcp_tools_with_sse_and_session_id() {
         }
         if method == "initialize" {
             let body = format!(
-                r#"{{"jsonrpc":"2.0","id":{id},"result":{{"protocolVersion":"2025-03-26","capabilities":{{}},"serverInfo":{{"name":"mock","version":"0.10.0"}}}}}}"#
+                r#"{{"jsonrpc":"2.0","id":{id},"result":{{"protocolVersion":"2025-03-26","capabilities":{{}},"serverInfo":{{"name":"mock","version":"0.11.0"}}}}}}"#
             );
             return (
                 200,
