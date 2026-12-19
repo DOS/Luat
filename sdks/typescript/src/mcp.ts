@@ -1,4 +1,5 @@
 import {
+  buildAssessRegulatoryImpactPayload,
   buildCheckBusinessRiskPayload,
   buildCheckInvoiceVendorRiskPayload,
   buildSearchLawsPayload,
@@ -7,6 +8,7 @@ import {
   validateRetryConfig,
 } from "./client.js";
 import type {
+  AssessRegulatoryImpactRequest,
   CheckBusinessRiskRequest,
   CheckEffectivenessParams,
   CheckInvoiceVendorRiskRequest,
@@ -360,5 +362,10 @@ export class DosLawMcpClient {
   async checkInvoiceVendorRisk(params: CheckInvoiceVendorRiskRequest) {
     const payload = buildCheckInvoiceVendorRiskPayload(params);
     return this.callTool("check_invoice_vendor_risk", { ...payload });
+  }
+
+  async assessRegulatoryImpact(args: AssessRegulatoryImpactRequest) {
+    const payload = buildAssessRegulatoryImpactPayload(args);
+    return this.callTool("assess_regulatory_impact", { ...payload });
   }
 }

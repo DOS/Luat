@@ -1,6 +1,7 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import {
+  ASSESS_REGULATORY_IMPACT_TOOL_DEFINITION,
   BUSINESS_RISK_LAW_TOOL_DEFINITIONS,
   DosLawClient,
   createLawToolExecutor,
@@ -406,6 +407,106 @@ describe("AI Agent tool adapters", () => {
           invoice_date: "2025-07-15",
           invoice_amount_vnd: 5_000_000,
           invoice_type: "vat_einvoice",
+        },
+      },
+    ]);
+  });
+
+  it("gates assess_regulatory_impact behind includeRegulatoryImpact (default false in Stage A) and dispatches cleanly when enabled", async () => {
+    assert.equal(ASSESS_REGULATORY_IMPACT_TOOL_DEFINITION.name, "assess_regulatory_impact");
+    assert.equal(ASSESS_REGULATORY_IMPACT_TOOL_DEFINITION.tier, "paid");
+    assert.equal(ASSESS_REGULATORY_IMPACT_TOOL_DEFINITION.readOnly, true);
+
+    // Stage A guard: excluded by default so default count stays 13
+    const defaultDefs = getLawToolDefinitions();
+    assert.equal(defaultDefs.length, 13);
+    assert.equal(
+      defaultDefs.some((t) => t.name === "assess_regulatory_impact"),
+      false
+    );
+
+    // Opt-in: 14 tools total; excluded by includePaid: false; included by readOnlyOnly: true
+    const allWithImpact = getLawToolDefinitions({ includeRegulatoryImpact: true });
+    assert.equal(allWithImpact.length, 14);
+    assert.equal(
+      allWithImpact.some((t) => t.name === "assess_regulatory_impact"),
+      true
+    );
+    assert.equal(
+      getLawToolDefinitions({ includeRegulatoryImpact: true, includePaid: false }).length,
+      9
+    );
+    assert.equal(
+      getLawToolDefinitions({ includeRegulatoryImpact: true, readOnlyOnly: true }).length,
+      13
+    );
+
+    assert.equal(toOpenAiTools({ includeRegulatoryImpact: true }).length, 14);
+    assert.equal(toAnthropicTools({ includeRegulatoryImpact: true }).length, 14);
+    const geminiWithImpact = toGeminiTools({ includeRegulatoryImpact: true });
+    assert.equal(geminiWithImpact[0]!.functionDeclarations.length, 14);
+    assert.equal(
+      JSON.stringify(geminiWithImpact).includes("additionalProperties"),
+      false
+    );
+
+    const calls: Array<{ method?: string; path: string; body?: Record<string, unknown> }> = [];
+    const client = new DosLawClient({
+      apiKey: "dos_sk_agent_test",
+      fetch: async (input, init) => {
+        calls.push({
+          method: init?.method,
+          path: new URL(String(input)).pathname,
+          body: init?.body
+            ? (JSON.parse(String(init.body)) as Record<string, unknown>)
+            : undefined,
+        });
+        return new Response(JSON.stringify({ ok: true }), {
+          status: 200,
+          headers: { "content-type": "application/json" },
+        });
+      },
+    });
+
+    // Disallowed by default
+    const defaultExec = createLawToolExecutor(client);
+    await assert.rejects(
+      () =>
+        defaultExec("assess_regulatory_impact", {
+          doc_uri: "vn/nd/2020/123-nd-cp",
+          date_a: "2024-01-01",
+          date_b: "2025-07-01",
+          entity_profile: { entity_type: "sme" },
+        }),
+      /Disallowed or unknown/
+    );
+
+    // Allowed when includeRegulatoryImpact: true, and strips tenant_org_id
+    const impactMap = createLawToolMap(client, {
+      includeRegulatoryImpact: true,
+      names: ["assess_regulatory_impact"],
+    });
+    assert.deepEqual(Object.keys(impactMap), ["assess_regulatory_impact"]);
+
+    await impactMap["assess_regulatory_impact"]!.execute({
+      node_uri: "vn/nd/2020/123-nd-cp/art-10",
+      date_a: "2024-01-01",
+      date_b: "2025-07-01",
+      entity_profile: { entity_type: "sme" },
+      domains: ["tax"],
+      tenant_org_id: "must-be-stripped",
+    });
+
+    assert.deepEqual(calls, [
+      {
+        method: "POST",
+        path: "/v1/law/compliance/impact",
+        body: {
+          node_uri: "vn/nd/2020/123-nd-cp/art-10",
+          date_a: "2024-01-01",
+          date_b: "2025-07-01",
+          entity_profile: { entity_type: "sme" },
+          domains: ["tax"],
         },
       },
     ]);

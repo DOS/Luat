@@ -62,6 +62,23 @@ const watchlist = await client.listMstWatchlist({ limit: 50, offset: 0 });
 await client.addMstWatchlist({ items: [{ tax_code: "0101234567", label: "Key Vendor" }] });
 ```
 
+## Regulatory Impact Assessment
+
+Correlate clause-level legal diffs between `date_a` and `date_b` with `human_approved` compliance obligations (`POST /v1/law/compliance/impact` and MCP `assess_regulatory_impact`):
+
+```ts
+const impact = await client.assessRegulatoryImpact({
+  node_uri: "vn/nd/2020/123-nd-cp/art-10",
+  date_a: "2024-01-01",
+  date_b: "2025-07-01",
+  entity_profile: { entity_type: "sme", annual_revenue_vnd: 5_000_000_000 },
+  domains: ["tax", "e-invoices"],
+});
+console.log(impact.impact_level, impact.human_review_required); // always true
+```
+
+To expose `assess_regulatory_impact` in the AI Agent tool adapters (`toOpenAiTools`, `toAnthropicTools`, `toGeminiTools`, `createLawToolExecutor`, `createLawToolMap`), pass `{ includeRegulatoryImpact: true }`.
+
 ## AI Agent Tool Adapters & Automatic Retries
 
 - **Bounded automatic retries:** Safe read-only REST and MCP calls automatically retry HTTP `429` (honoring `Retry-After` up to `retryMaxDelayMs`) and `503` (exponential backoff, default `maxRetries: 2`). Mutating writes (`subscribeChanges`, `submitFeedback`, `createAnnotation`, `addMstWatchlist`, `createBusinessRiskCorrection`) are never auto-retried.
