@@ -2777,6 +2777,7 @@ print(json.dumps({"oa": oa, "cl": cl, "gm": gm}, ensure_ascii=False))
           date_a: typeof body.date_a === "string" ? body.date_a : "2025-01-01",
           date_b: typeof body.date_b === "string" ? body.date_b : "2026-07-01",
           impact_level: "high",
+          impact_basis: "mapped_obligations",
           added_obligations: [
             {
               rule_id: "01950000-0000-7000-8000-000000000411",
@@ -2805,6 +2806,18 @@ print(json.dumps({"oa": oa, "cl": cl, "gm": gm}, ensure_ascii=False))
             amending_doc_number: "70/2025/NĐ-CP",
             amending_doc_uri: "vn/nd/2025/70-nd-cp",
             amendment_effective_date: "2025-06-01",
+            operative_amending_acts: [
+              {
+                doc_uri: "vn/nd/2025/70-nd-cp",
+                doc_number: "70/2025/NĐ-CP",
+                effective_date: "2025-06-01",
+                relation_type: "amends",
+                affected_node_uris: [targetUri],
+              },
+            ],
+            consolidated_source_doc_number: "01/VBHN-BTC",
+            consolidated_source_doc_uri: "vn/vbhn/2025/01-vbhn-btc",
+            consolidated_source_effective_date: "2025-06-15",
           },
           source_version_ids: [
             "01950000-0000-7000-8000-000000000001",
@@ -3133,7 +3146,39 @@ print(json.dumps({"oa": oa, "cl": cl, "gm": gm}, ensure_ascii=False))
     const tsObl = await tsClient.checkObligations({ entity_profile: { entity_type: "sme", tax_method: "deduction" }, period_ym: "2026-07" });
     assert(tsObl.obligations.length === 1, "TS checkObligations failed");
     const tsImpact = await tsClient.assessRegulatoryImpact({ node_uri: "vn/nd/2020/123-nd-cp/art-10/cl-2", date_a: "2025-01-01", date_b: "2026-07-01", entity_profile: { entity_type: "sme", tax_method: "deduction" }, domains: ["tax"] });
-    assert(tsImpact.impact_level === "high" && tsImpact.human_review_required === true, "TS assessRegulatoryImpact failed");
+    assert(
+      tsImpact.impact_level === "high" &&
+        tsImpact.human_review_required === true &&
+        tsImpact.impact_basis === "mapped_obligations" &&
+        tsSdk.REGULATORY_IMPACT_BASES.includes(tsImpact.impact_basis) &&
+        tsImpact.diff_summary.operative_amending_acts?.length === 1 &&
+        tsImpact.diff_summary.operative_amending_acts[0].doc_uri === "vn/nd/2025/70-nd-cp" &&
+        tsImpact.diff_summary.consolidated_source_doc_uri === "vn/vbhn/2025/01-vbhn-btc" &&
+        tsImpact.diff_summary.consolidated_source_doc_number === "01/VBHN-BTC",
+      "TS assessRegulatoryImpact (#11148) failed"
+    );
+    const vbhnVectors = [
+      ["vn/vbhn/2025/01-vbhn-vpqh", "", true],
+      ["VN/VBHN/2025/01-vbhn-vpqh", "", true],
+      ["vn/vbhn/2025/01-vbhn-vpqh/art-10/cl-2", "", true],
+      ["", "01/VBHN-VPQH", true],
+      ["", "12/vbhn-btc", true],
+      ["", "VBHN 05/2025", true],
+      ["", "01/2025/VBHN", true],
+      ["vn/nd/2020/123-nd-cp", "01/VBHN-BTC", true],
+      ["", "", false],
+      ["vn/nd/2020/123-nd-cp", "123/2020/NĐ-CP", false],
+      ["vn/luat/2019/38-2019-qh14", "38/2019/QH14", false],
+      ["vn/nd/2020/123-nd-cp", "01/VBHNA-VPQH", false],
+      ["vn/nd/2020/123-nd-cp", "01/XVBHN-VPQH", false],
+      ["vn/nd/2020/123-nd-cp", "01/VBHN_VPQH", false],
+    ];
+    for (const [docUri, docNumber, want] of vbhnVectors) {
+      assert(
+        tsSdk.isConsolidatedLegalDocRef(docUri, docNumber) === want,
+        `TS isConsolidatedLegalDocRef(${JSON.stringify(docUri)}, ${JSON.stringify(docNumber)}) mismatch`
+      );
+    }
     const tsSub = await tsClient.subscribeChanges({ domains: ["tax"], doc_uris: ["vn/nd/2020/123-nd-cp"], webhook_url: "https://example.com/hook" });
     assert(tsSub.webhook_url_host === "example.com", "TS subscribeChanges failed");
     const tsSubs = await tsClient.listWatchSubscriptions();
@@ -3246,7 +3291,29 @@ check(r_ver["verdict"] == "supported", "verify_citation")
 r_obl = c.check_obligations(entity_profile={"entity_type": "sme", "tax_method": "deduction"}, period_ym="2026-07")
 check(len(r_obl["obligations"]) == 1, "check_obligations")
 r_imp = c.assess_regulatory_impact(node_uri="vn/nd/2020/123-nd-cp/art-10/cl-2", date_a="2025-01-01", date_b="2026-07-01", entity_profile={"entity_type": "sme", "tax_method": "deduction"}, domains=["tax"])
+from dos_law import REGULATORY_IMPACT_BASES, is_consolidated_legal_doc_ref
 check(r_imp["impact_level"] == "high" and r_imp["human_review_required"] is True, "assess_regulatory_impact")
+check(r_imp.get("impact_basis") == "mapped_obligations" and r_imp.get("impact_basis") in REGULATORY_IMPACT_BASES, "assess_regulatory_impact impact_basis")
+op_acts = r_imp["diff_summary"].get("operative_amending_acts") or []
+check(len(op_acts) == 1 and op_acts[0]["doc_uri"] == "vn/nd/2025/70-nd-cp", "assess_regulatory_impact operative_amending_acts")
+check(r_imp["diff_summary"].get("consolidated_source_doc_uri") == "vn/vbhn/2025/01-vbhn-btc" and r_imp["diff_summary"].get("consolidated_source_doc_number") == "01/VBHN-BTC", "assess_regulatory_impact consolidated_source_doc")
+for doc_uri, doc_num, want in [
+    ("vn/vbhn/2025/01-vbhn-vpqh", "", True),
+    ("VN/VBHN/2025/01-vbhn-vpqh", "", True),
+    ("vn/vbhn/2025/01-vbhn-vpqh/art-10/cl-2", "", True),
+    ("", "01/VBHN-VPQH", True),
+    ("", "12/vbhn-btc", True),
+    ("", "VBHN 05/2025", True),
+    ("", "01/2025/VBHN", True),
+    ("vn/nd/2020/123-nd-cp", "01/VBHN-BTC", True),
+    ("", "", False),
+    ("vn/nd/2020/123-nd-cp", "123/2020/NĐ-CP", False),
+    ("vn/luat/2019/38-2019-qh14", "38/2019/QH14", False),
+    ("vn/nd/2020/123-nd-cp", "01/VBHNA-VPQH", False),
+    ("vn/nd/2020/123-nd-cp", "01/XVBHN-VPQH", False),
+    ("vn/nd/2020/123-nd-cp", "01/VBHN_VPQH", False),
+]:
+    check(is_consolidated_legal_doc_ref(doc_uri, doc_num) is want, f"vbhn_vector:{doc_uri}|{doc_num}")
 r_sub = c.subscribe_changes(domains=["tax"], doc_uris=["vn/nd/2020/123-nd-cp"], webhook_url="https://example.com/hook")
 check(r_sub["webhook_url_host"] == "example.com", "subscribe_changes")
 r_subs = c.list_watch_subscriptions()

@@ -2,7 +2,7 @@
 
 > **Language / Ngôn ngữ:** English | [Tiếng Việt](./README.vi.md)
 
-Reusable, open-source (`Apache-2.0`) **Agent Skills** (`SKILL.md`) designed around **DOS Legal Core** (`https://api.dos.ai/mcp/law`, `MCP 2025-03-26`, and [`@dos.ai/law@0.12.0`](../sdks/typescript/README.md)) for accurate Vietnamese legal research, anti-hallucination citation checks, contract review, tax deadline verification, labor/HR checks, e-invoice vendor risk audits, and enterprise compliance monitoring.
+Reusable, open-source (`Apache-2.0`) **Agent Skills** (`SKILL.md`) designed around **DOS Legal Core** (`https://api.dos.ai/mcp/law`, `MCP 2025-03-26`, and [`@dos.ai/law@0.13.0`](../sdks/typescript/README.md)) for accurate Vietnamese legal research, anti-hallucination citation checks, contract review, tax deadline verification, labor/HR checks, e-invoice vendor risk audits, regulatory impact assessments, and enterprise compliance monitoring.
 
 ## Included Skills
 
@@ -15,12 +15,13 @@ Reusable, open-source (`Apache-2.0`) **Agent Skills** (`SKILL.md`) designed arou
 | **`vn-tax-deadline-check`** | [`vn-tax-deadline-check/SKILL.md`](./vn-tax-deadline-check/SKILL.md) | `search_laws`, `get_article`, `get_law_as_of`, `compare_versions`, `get_related_laws`, `check_effectiveness`, `verify_citation`, `get_wiki_topic`, `get_recent_changes`, `check_obligations`, `subscribe_changes` | Point-in-time VAT, e-invoice, and tax research (`as_of_date`, consolidated views, clause diffs, guiding circulars) paired with `human_approved` filing deadlines (`check_obligations`) |
 | **`vn-labor-hr-check`** | [`vn-labor-hr-check/SKILL.md`](./vn-labor-hr-check/SKILL.md) | `search_laws`, `get_article`, `get_law_as_of`, `check_effectiveness`, `compare_versions`, `get_related_laws`, `get_recent_changes`, `get_wiki_topic`, `verify_citation`, `check_obligations`, `subscribe_changes` | Labor Code, BHXH/BHYT/BHTN social insurance, and regional minimum-wage checks enforcing valid `scope`/`province` combinations (never `province` with `scope: "central"`) |
 | **`vn-invoice-vendor-risk-check`** | [`vn-invoice-vendor-risk-check/SKILL.md`](./vn-invoice-vendor-risk-check/SKILL.md) | `check_business_risk`, `check_invoice_vendor_risk`, `verify_citation`, `check_effectiveness` | Point-in-time Vietnamese e-invoice & vendor MST legal risk audit (Decree 125/2020/NĐ-CP, Law 48/2024/QH15 5M VND cashless threshold from `2025-07-01`, `EXECUTION_GATE_BLOCKED` fail-closed guards, 1-click official deep links) |
+| **`vn-regulatory-impact`** | [`vn-regulatory-impact/SKILL.md`](./vn-regulatory-impact/SKILL.md) | `assess_regulatory_impact`, `compare_versions`, `get_law_as_of`, `check_obligations`, `verify_citation`, `check_effectiveness` | Deterministic before-vs-after regulatory impact assessment with `#11148` fail-closed `impact_basis` checks, strict `operative_amending_acts` vs `VBHN` (`consolidated_source_doc_*`) separation, immutable `version_id` citations, and `human_review_required: true` |
 
 ---
 
 ## Quick Install (`npx skills`)
 
-Install all 7 skills directly from `DOS/Luat`:
+Install all 8 skills directly from `DOS/Luat`:
 
 ```bash
 # List available skills in DOS/Luat
@@ -28,14 +29,14 @@ npx skills add DOS/Luat --list
 
 # Install all skills interactively or specify individual skills
 npx skills add DOS/Luat
-npx skills add DOS/Luat --skill vn-law-research --skill vn-citation-verify --skill vn-compliance-check --skill vn-contract-review --skill vn-tax-deadline-check --skill vn-labor-hr-check --skill vn-invoice-vendor-risk-check
+npx skills add DOS/Luat --skill vn-law-research --skill vn-citation-verify --skill vn-compliance-check --skill vn-contract-review --skill vn-tax-deadline-check --skill vn-labor-hr-check --skill vn-invoice-vendor-risk-check --skill vn-regulatory-impact
 ```
 
 ---
 
 ## Prerequisite: Connect the DOS Legal MCP Server
 
-These skills instruct your agent to call the **13 tools** exposed by `https://api.dos.ai/mcp/law` (see [`../mcp/README.md`](../mcp/README.md) and [`https://luat.app/api-mcp`](https://luat.app/api-mcp)):
+These skills instruct your agent to call the **14 tools** exposed by `https://api.dos.ai/mcp/law` (see [`../mcp/README.md`](../mcp/README.md) and [`https://luat.app/api-mcp`](https://luat.app/api-mcp)):
 
 - **Unified MCP endpoint:** `https://api.dos.ai/mcp/law` (`Authorization: Bearer ${DOS_API_KEY}`, get a key at [`https://app.dos.ai`](https://app.dos.ai))
 - **Official MCP Registry name:** `ai.dos/law` (manifest in [`../server.json`](../server.json))
@@ -45,7 +46,7 @@ These skills instruct your agent to call the **13 tools** exposed by `https://ap
 
 ## Install Manually by AI Coding Client
 
-Copy the desired skill folders (`vn-law-research/`, `vn-citation-verify/`, `vn-compliance-check/`, `vn-contract-review/`, `vn-tax-deadline-check/`, `vn-labor-hr-check/`, `vn-invoice-vendor-risk-check/`) into your client's skills directory, and pair with the matching MCP config template from [`../mcp/configs/`](../mcp/configs/):
+Copy the desired skill folders (`vn-law-research/`, `vn-citation-verify/`, `vn-compliance-check/`, `vn-contract-review/`, `vn-tax-deadline-check/`, `vn-labor-hr-check/`, `vn-invoice-vendor-risk-check/`, `vn-regulatory-impact/`) into your client's skills directory, and pair with the matching MCP config template from [`../mcp/configs/`](../mcp/configs/):
 
 ### Claude Code
 - **Project scope:** `.claude/skills/<skill-name>/SKILL.md`

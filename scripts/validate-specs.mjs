@@ -1428,6 +1428,7 @@ if (existsSync(skillsDir)) {
     "vn-tax-deadline-check",
     "vn-labor-hr-check",
     "vn-invoice-vendor-risk-check",
+    "vn-regulatory-impact",
   ]) {
     assert(
       skillDirs.includes(expectedSkill),

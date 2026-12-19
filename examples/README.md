@@ -1,6 +1,6 @@
 # Runnable Examples (`DOS/Luat`)
 
-Self-contained TypeScript (`@dos.ai/law`), Python (`dos-law`), Go (`sdks/go`), PHP (`sdks/php`), C# / .NET (`sdks/dotnet`), Google Sheets Apps Script, Microsoft Excel Office Scripts (`.osts`), and Telegram / Zalo OA / Slack & Lark / Discord / Microsoft Teams Bot examples targeting **[`https://api.dos.ai/v1/law`](https://luat.app/api-mcp)**. See the integration guides in [English](../docs/integrations/README.md) and [Tiếng Việt](../docs/vi/integrations.md), no-code templates in [`workflows/`](../workflows/README.md), and 7 Agent Skills in [`skills/`](../skills/README.md).
+Self-contained TypeScript (`@dos.ai/law`), Python (`dos-law`), Go (`sdks/go`), PHP (`sdks/php`), C# / .NET (`sdks/dotnet`), Java/Kotlin (`sdks/java`), Rust (`sdks/rust`), Google Sheets Apps Script, Microsoft Excel Office Scripts (`.osts`), and Telegram / Zalo OA / Slack & Lark / Discord / Microsoft Teams Bot examples targeting **[`https://api.dos.ai/v1/law`](https://luat.app/api-mcp)**. See the integration guides in [English](../docs/integrations/README.md) and [Tiếng Việt](../docs/vi/integrations.md), no-code templates in [`workflows/`](../workflows/README.md), and 8 Agent Skills in [`skills/`](../skills/README.md).
 
 > **Security:** Never hardcode real `dos_sk_...` API keys or webhook secrets in source code. Always pass them through environment variables (`DOS_API_KEY`, `DOS_LEGAL_WEBHOOK_SECRET`).
 
@@ -16,6 +16,7 @@ cd sdks/typescript && pnpm install && pnpm run build && cd ../..
 |---|---|---|
 | [`search-and-effectiveness.ts`](./typescript/search-and-effectiveness.ts) | REST v1 search, point-in-time effectiveness (`2025-12-31` vs `2026-07-01`), citation verification, and compliance obligations | `DOS_API_KEY="dos_sk_..." node --experimental-strip-types examples/typescript/search-and-effectiveness.ts` |
 | [`business-risk-audit.ts`](./typescript/business-risk-audit.ts) | Entitlements, Business Risk MST lookup (`POST /v1/law/risk/lookup`), and point-in-time e-invoice vendor risk audit (`POST /v1/law/risk/invoice-check`) with fail-closed `temporal_verdict` & `EXECUTION_GATE_BLOCKED` handling | `DOS_API_KEY="dos_sk_..." node --experimental-strip-types examples/typescript/business-risk-audit.ts` |
+| [`regulatory-impact-report.ts`](./typescript/regulatory-impact-report.ts) | Deterministic before-vs-after Regulatory Impact Assessment (`POST /v1/law/compliance/impact`) with `#11148` `impact_basis`, `operative_amending_acts` vs `VBHN` (`isConsolidatedLegalDocRef`) separation, and `--mock` offline loopback mode | `node --experimental-strip-types examples/typescript/regulatory-impact-report.ts --mock` |
 | [`mcp-agent-tool-call.ts`](./typescript/mcp-agent-tool-call.ts) | Streamable HTTP `MCP 2025-03-26` `initialize`, `listTools`, and tool calls | `DOS_API_KEY="dos_sk_..." node --experimental-strip-types examples/typescript/mcp-agent-tool-call.ts` |
 | [`webhook-receiver.ts`](./typescript/webhook-receiver.ts) | Zero-dep `node:http` Legal Watch webhook receiver with constant-time HMAC-SHA256 verification, ±5-min replay protection, 1 MiB cap, and idempotent `delivery_id` deduplication | `DOS_LEGAL_WEBHOOK_SECRET="whsec_..." node --experimental-strip-types examples/typescript/webhook-receiver.ts` |
 | [`agent-openai.ts`](./typescript/agent-openai.ts) | Zero-provider-SDK OpenAI Chat Completions agent loop (`fetch` + `toOpenAiTools` + `createLawToolExecutor`) | `DOS_API_KEY="dos_sk_..." OPENAI_API_KEY="sk-..." node --experimental-strip-types examples/typescript/agent-openai.ts` |
@@ -29,6 +30,7 @@ cd sdks/typescript && pnpm install && pnpm run build && cd ../..
 | Example | Description | Run Command (Python 3.11+) |
 |---|---|---|
 | [`search_and_effectiveness.py`](./python/search_and_effectiveness.py) | REST v1 search, point-in-time effectiveness, citation verification, and compliance obligations | `DOS_API_KEY="dos_sk_..." PYTHONPATH=sdks/python/src python3 examples/python/search_and_effectiveness.py` |
+| [`regulatory_impact_report.py`](./python/regulatory_impact_report.py) | Deterministic before-vs-after Regulatory Impact Assessment (`POST /v1/law/compliance/impact`) with `#11148` `impact_basis`, `operative_amending_acts` vs `VBHN` (`is_consolidated_legal_doc_ref`) separation, and `--mock` offline loopback mode | `PYTHONPATH=sdks/python/src python3 examples/python/regulatory_impact_report.py --mock` |
 | [`mcp_agent_tool_call.py`](./python/mcp_agent_tool_call.py) | Streamable HTTP `MCP 2025-03-26` `initialize`, `list_tools`, and tool calls | `DOS_API_KEY="dos_sk_..." PYTHONPATH=sdks/python/src python3 examples/python/mcp_agent_tool_call.py` |
 | [`webhook_receiver.py`](./python/webhook_receiver.py) | Zero-dep Python `http.server` Legal Watch webhook receiver with HMAC-SHA256 verification & idempotency | `DOS_LEGAL_WEBHOOK_SECRET="whsec_..." PYTHONPATH=sdks/python/src python3 examples/python/webhook_receiver.py` |
 | [`agent_openai.py`](./python/agent_openai.py) | Stdlib `urllib` OpenAI Chat Completions agent loop (`to_openai_tools` + `execute_law_tool`) | `DOS_API_KEY="dos_sk_..." OPENAI_API_KEY="sk-..." PYTHONPATH=sdks/python/src python3 examples/python/agent_openai.py` |
@@ -63,7 +65,7 @@ Optional environment overrides for all 6 agent-loop examples: `OPENAI_MODEL` (de
 
 ## Offline Conformance & Contract Smoke Verification
 
-Run the **5-SDK** (TypeScript + Python + Go + PHP + .NET) offline conformance suite and unit test suites (zero real network calls):
+Run the **7-SDK** (TypeScript + Python + Go + PHP + .NET + Java/Kotlin + Rust) offline conformance suite and unit test suites (zero real network calls):
 
 ```bash
 node --experimental-strip-types scripts/run-conformance.mjs

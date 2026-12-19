@@ -12,14 +12,14 @@ Tài liệu này theo dõi lộ trình phát triển của **Hệ sinh thái M�
 
 | Tầng | Repository | Giấy phép | Phạm vi |
 | --- | --- | --- | --- |
-| **Hệ sinh thái Mở (Open Ecosystem)** | `DOS/Luat` | `Apache-2.0` | 7 SDK không phụ thuộc ngoài — TypeScript (`@dos.ai/law`), Python (`dos-law`), Go (`sdks/go`), PHP (`sdks/php`), C#/.NET (`sdks/dotnet`), Java/Kotlin (`sdks/java`) & Rust (`sdks/rust`); CLI `dos-law-check`, `pre-commit` hook & GitHub Action (`actions/audit-citations/`); manifest 14 công cụ `MCP 2025-03-26`, 13 cấu hình client, Plugin Claude Code & bộ quy tắc AI (`mcp/`, `connectors/`, `server.json`); đặc tả OpenAPI v1 (27 tuyến) & cổng tài liệu song ngữ (`docs/`, `site/`); 7 Agent Skills (`skills/`); mẫu workflow No-Code/bảng tính (`workflows/`, `collections/`, `examples/`); đặc tả Canonical URI, `EvidencePack`, Webhook & Benchmark (`specs/`, `benchmarks/`). |
+| **Hệ sinh thái Mở (Open Ecosystem)** | `DOS/Luat` | `Apache-2.0` | 7 SDK không phụ thuộc ngoài — TypeScript (`@dos.ai/law`), Python (`dos-law`), Go (`sdks/go`), PHP (`sdks/php`), C#/.NET (`sdks/dotnet`), Java/Kotlin (`sdks/java`) & Rust (`sdks/rust`); CLI `dos-law-check`, `pre-commit` hook & GitHub Action (`actions/audit-citations/`); manifest 14 công cụ `MCP 2025-03-26`, 13 cấu hình client, Plugin Claude Code & bộ quy tắc AI (`mcp/`, `connectors/`, `server.json`); đặc tả OpenAPI v1 (27 tuyến) & cổng tài liệu song ngữ (`docs/`, `site/`); 8 Agent Skills (`skills/`); mẫu workflow No-Code/bảng tính (`workflows/`, `collections/`, `examples/`); đặc tả Canonical URI, `EvidencePack`, Webhook & Benchmark (`specs/`, `benchmarks/`). |
 | **Lõi Đóng (Closed Core)** | `DOS/DOS.AI` | Độc quyền (Proprietary) | Pipeline thu thập & chuẩn hóa kho văn bản pháp luật Việt Nam, Bitemporal Graph, engine truy xuất Hybrid GraphRAG, tổng hợp Legal Wiki, engine Quy tắc Tuân thủ được chuyên gia phê duyệt, quy trình kiểm chứng Gold, ứng dụng web `luat.app` và gateway thương mại `api.dos.ai` (DOS.Me OAuth 2.1, đo lường hạn mức, cô lập tenant). |
 
 > **Lưu ý về giấy phép dữ liệu:** Theo Khoản 2 Điều 15 Luật Sở hữu trí tuệ Việt Nam, văn bản quy phạm pháp luật chính thức không thuộc đối tượng bảo hộ quyền tác giả. Ghi nhận nguồn metadata tập dữ liệu mở khởi tạo (`CC BY 4.0`, `th1nhng0/vietnamese-legal-documents`) tách biệt hoàn toàn với giấy phép phần mềm `Apache-2.0` của `DOS/Luat`; không có bản sao kho văn bản (corpus dump) nào được lưu trong repository này.
 
 ---
 
-## Các cột mốc đã phát hành (`v0.1.0` – `v0.12.0`)
+## Các cột mốc đã phát hành (`v0.1.0` – `v0.13.0`)
 
 ### `v0.1.0` (2026-12-11) — Nền tảng Đặc tả, MCP, SDK TypeScript/Python & Conformance
 - Thiết lập cấu trúc repository Closed Core + Open Ecosystem (`Apache-2.0`) và kiểm tra ranh giới tự động.
@@ -127,11 +127,21 @@ Toàn bộ các hạng mục của đợt phát hành `v0.8.0` đã hoàn tất 
 
 | Hạng mục | Issue | Phạm vi & Trạng thái |
 | --- | --- | --- |
-| **Chuẩn hóa đóng gói NuGet & crates.io (`Dos.Law`, `dos-law`)** | [`#191`](https://github.com/DOS/Luat/issues/191) | **Shipped:** Bổ sung metadata phát hành cho `sdks/dotnet/src/Dos.Law/Dos.Law.csproj` (`PackageReadmeFile`, `IncludeSymbols`, `snupkg`, `Deterministic`) và `sdks/rust/Cargo.toml` (`authors`, `readme`, `include`, sẵn sàng `cargo package --offline`). |
-| **Trình đóng gói Maven Central Portal không cần Maven (`scripts/pack-java-bundle.mjs`)** | [`#192`](https://github.com/DOS/Luat/issues/192) | **Shipped:** Script Node.js + JDK 17+/21 thuần sinh `.jar`, `-sources.jar`, `-javadoc.jar`, `.pom`, checksum `.md5`/`.sha1`, chữ ký GPG `.asc` tùy chọn và file `.zip` cho Central Portal không chứa `META-INF/MANIFEST.MF`. |
-| **Chuẩn hóa metadata Packagist (`sdks/php/composer.json`)** | [`#193`](https://github.com/DOS/Luat/issues/193) | **Shipped:** Bổ sung `authors`, `support` và `archive.exclude` (`/tests`, `/bin/conformance.php`), bỏ trường `"version"` để Packagist suy diễn từ Git tag qua mirror subtree-split. |
-| **Hướng dẫn phát hành đa Registry song ngữ (`docs/PUBLISHING.md`, `docs/vi/PUBLISHING.md`)** | [`#194`](https://github.com/DOS/Luat/issues/194) | **Shipped:** Tài liệu chi tiết cả 8 kênh phát hành (npm, PyPI, Go Proxy, NuGet.org, crates.io, Maven Central Portal, Packagist, Official MCP Registry), GitHub Environments, OIDC Trusted Publishing và checklist phát hành. |
+| **Chuẩn hóa đóng gói NuGet (`Dos.Law`)** | [`#191`](https://github.com/DOS/Luat/issues/191) | **Shipped:** Bổ sung metadata phát hành cho `sdks/dotnet/src/Dos.Law/Dos.Law.csproj` (`PackageReadmeFile`, `IncludeSymbols`, `snupkg`, `Deterministic`). |
+| **Chuẩn hóa đóng gói Rust crates.io (`dos-law`)** | [`#192`](https://github.com/DOS/Luat/issues/192) | **Shipped:** Bổ sung metadata phát hành cho `sdks/rust/Cargo.toml` (`authors`, `readme`, `include`, sẵn sàng `cargo package --offline`). |
+| **Trình đóng gói Maven Central Portal không cần Maven (`scripts/pack-java-bundle.mjs`)** | [`#193`](https://github.com/DOS/Luat/issues/193) | **Shipped:** Script Node.js + JDK 17+/21 thuần sinh `.jar`, `-sources.jar`, `-javadoc.jar`, `.pom`, checksum `.md5`/`.sha1`, chữ ký GPG `.asc` tùy chọn và file `.zip` cho Central Portal không chứa `META-INF/MANIFEST.MF`. |
+| **Chuẩn hóa metadata Packagist & Hướng dẫn phát hành đa Registry song ngữ** | [`#194`](https://github.com/DOS/Luat/issues/194) | **Shipped:** Chuẩn hóa `sdks/php/composer.json` (`authors`, `support`, `archive.exclude`, bỏ `"version"` để Packagist suy diễn từ Git tag) và bổ sung `docs/PUBLISHING.md` & `docs/vi/PUBLISHING.md` cho cả 8 kênh phát hành (npm, PyPI, Go Proxy, NuGet.org, crates.io, Maven Central Portal, Packagist, Official MCP Registry). |
 | **Tích hợp `release.yml` đa Registry, Validator 7-SDK & Đồng bộ Docs Portal `v0.12.0`** | [`#195`](https://github.com/DOS/Luat/issues/195) | **Shipped:** Bổ sung `scripts/validate-package-manifests.mjs` & `tests/multi-registry-publishing.test.mjs` vào CI, nâng cấp `.github/workflows/release.yml` đính kèm đủ 6 nhóm artifact (`npm`, `python`, `nuget`, `rust`, `java`, `php`) cùng 4 job opt-in (`publish-nuget`, `publish-crates`, `publish-maven`, `publish-packagist`), nâng phiên bản lên `0.12.0` và đồng bộ tài liệu & `site/`. |
+
+---
+
+### `v0.13.0` (2026-12-19) — Đồng bộ `#11148` Provenance & Rào chắn VBHN trên cả 7 SDK, Agent Skill thứ 8 & Mẫu Đánh giá Tác động TS/Python
+
+| Hạng mục | Issue | Phạm vi & Trạng thái |
+| --- | --- | --- |
+| **Đồng bộ đặc tả OpenAPI, MCP & Canonical URI VBHN (`#11148`)** | PR `#207` | **Shipped:** Bổ sung `RegulatoryImpactBasis` (`mapped_obligations`, `unmapped_text_change`, `no_change`), `OperativeAmendingAct`, các trường `consolidated_source_doc_*` và quy tắc rào chắn `VBHN` không có hiệu lực sửa đổi trên `docs/openapi-v1.yaml`, `mcp/tools.json` và `specs/canonical-uri.md`. |
+| **Đồng bộ `#11148` Provenance & `isConsolidatedLegalDocRef` trên cả 7 SDK** | PR `#208`–`#211` | **Shipped:** Đồng bộ `impact_basis`, `operative_amending_acts`, `consolidated_source_doc_*` và hàm `isConsolidatedLegalDocRef` / `is_consolidated_legal_doc_ref` trên TypeScript, Python, Rust, .NET, Java/Kotlin, Go và PHP kèm bộ vector kiểm thử VBHN chuẩn. |
+| **Agent Skill thứ 8 (`vn-regulatory-impact`), Mẫu TS/Python, Conformance 7-SDK & chuẩn bị `v0.13.0`** | [`#206`](https://github.com/DOS/Luat/issues/206) | **Shipped:** Bổ sung `skills/vn-regulatory-impact/SKILL.md` (tổng 8 kỹ năng), mẫu chạy `--mock`/live (`examples/typescript/regulatory-impact-report.ts`, `examples/python/regulatory_impact_report.py`) + kiểm thử CI (`tests/regulatory-impact-starters.test.mjs`), nâng cấp conformance 7-SDK `#11148` trong `scripts/run-conformance.mjs`, nâng đủ 17 điểm neo phiên bản lên `0.13.0` và đồng bộ tài liệu & `site/`. |
 
 ---
 
@@ -145,7 +155,6 @@ Các mở rộng hệ sinh thái sau phụ thuộc vào tiến độ phát hành
 | **Cảnh báo Legal Watch nâng cao (`Watch Alerts`)** | Upstream `DOS/DOS.AI` | Hoàn tất pipeline Legal Watch & webhook diff chi tiết từ lõi | Mở rộng schema `WebhookEvent`, mẫu cảnh báo biến động tới từng điều/khoản và bộ tích hợp kênh thông báo chủ động. |
 | **Tra cứu Rủi ro Pháp lý (`Legal Risk Lookup`)** | Upstream `DOS/DOS.AI` | Hoàn tất engine đánh giá rủi ro tuân thủ & công bố hợp đồng API | Bổ sung schema công khai, tài liệu OpenAPI/MCP và hàm SDK tra cứu rủi ro tuân thủ/chế tài xử phạt gắn `version_id` chuẩn Gold. |
 | **Công bố Bảng điểm Benchmark Vietnamese Legal AI** | [`#5`](https://github.com/DOS/Luat/issues/5) | Hoàn tất chạy đánh giá Wave 1 Stream 4 (`DOS/DOS.AI#9835` / `packages/luat-eval`) trên kho Beta | Công bố báo cáo JSON & Markdown 8 trục đã làm sạch theo `specs/benchmark-report.schema.json` tại `benchmarks/scoreboards/reports/` và cập nhật `benchmarks/README.md` qua `scripts/render-scoreboard.mjs`. |
-| **Niêm yết Official MCP Registry & Phát hành gói chính thức** | [`server.json`](./server.json) | Phê duyệt của chủ sở hữu & bật cờ `ENABLE_REGISTRY_PUBLISH` / `ENABLE_MCP_REGISTRY_PUBLISH` | Workflow, `mcpName` và bộ kiểm tra đã sẵn sàng; chờ kích hoạt phát hành theo tag lên npm (`@dos.ai/law`) & PyPI (`dos-law`) và gửi đăng ký `ai.dos/law` lên Official MCP Registry. |
 
 ---
 

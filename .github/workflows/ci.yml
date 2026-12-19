@@ -106,6 +106,7 @@ jobs:
           pnpm exec tsc --noEmit -p ../../examples/discord-law-bot/tsconfig.json &&
           pnpm exec tsc --noEmit -p ../../examples/teams-law-bot/tsconfig.json
       - run: node --experimental-strip-types scripts/run-conformance.mjs
+      - run: node --experimental-strip-types --test tests/regulatory-impact-starters.test.mjs
       - run: node --test tests/multi-registry-publishing.test.mjs
       - run: node --test tests/audit-citations-action.test.mjs
       - run: node --test tests/claude-agent-and-precommit.test.mjs
