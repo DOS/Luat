@@ -414,4 +414,101 @@ describe("DosLawMcpClient", () => {
       RangeError
     );
   });
+
+  it("exposes assessRegulatoryImpact MCP convenience method with strict validation", async () => {
+    const toolCalls: Array<{ name: string; arguments: Record<string, unknown> }> = [];
+    let fetchCalls = 0;
+    const mcp = new DosLawMcpClient({
+      apiKey: "dos_sk_test_key",
+      fetch: async (_url, init) => {
+        fetchCalls++;
+        const body = JSON.parse(String(init?.body)) as {
+          id: number;
+          params: { name: string; arguments: Record<string, unknown> };
+        };
+        toolCalls.push(body.params);
+        return new Response(
+          JSON.stringify({ jsonrpc: "2.0", id: body.id, result: { content: [] } }),
+          { status: 200, headers: { "content-type": "application/json" } }
+        );
+      },
+    });
+
+    await assert.rejects(
+      () =>
+        mcp.assessRegulatoryImpact({
+          date_a: "2024-01-01",
+          date_b: "2025-07-01",
+          entity_profile: { entity_type: "sme" },
+        }),
+      RangeError
+    );
+    await assert.rejects(
+      () =>
+        mcp.assessRegulatoryImpact({
+          doc_uri: "vn/nd/2020/123-nd-cp",
+          date_a: "2025-08-01",
+          date_b: "2025-07-01",
+          entity_profile: { entity_type: "sme" },
+        }),
+      RangeError
+    );
+    await assert.rejects(
+      () =>
+        mcp.assessRegulatoryImpact({
+          doc_uri: "vn/nd/2020/123-nd-cp",
+          date_a: "2024-01-01",
+          date_b: "2025-07-01",
+          entity_profile: { entity_type: "sme" },
+          tenant_org_id: "forbidden",
+        } as Parameters<DosLawMcpClient["assessRegulatoryImpact"]>[0]),
+      RangeError
+    );
+    assert.equal(fetchCalls, 0);
+
+    await mcp.assessRegulatoryImpact({
+      node_uri: "vn/nd/2020/123-nd-cp/art-10",
+      date_a: "2024-01-01",
+      date_b: "2025-07-01",
+      entity_profile_id: "01950000-0000-7000-8000-000000000088",
+      domains: ["tax"],
+    });
+
+    assert.deepEqual(toolCalls[0], {
+      name: "assess_regulatory_impact",
+      arguments: {
+        node_uri: "vn/nd/2020/123-nd-cp/art-10",
+        date_a: "2024-01-01",
+        date_b: "2025-07-01",
+        entity_profile_id: "01950000-0000-7000-8000-000000000088",
+        domains: ["tax"],
+      },
+    });
+
+    // Non-retryable: HTTP 429 must NOT retry assess_regulatory_impact
+    let retryTestCalls = 0;
+    const mcpNoRetry = new DosLawMcpClient({
+      apiKey: "dos_sk_test_key",
+      maxRetries: 3,
+      sleep: async () => {},
+      fetch: async () => {
+        retryTestCalls++;
+        return new Response("rate limited", {
+          status: 429,
+          headers: { "retry-after": "1" },
+        });
+      },
+    });
+    await assert.rejects(
+      () =>
+        mcpNoRetry.assessRegulatoryImpact({
+          doc_uri: "vn/nd/2020/123-nd-cp",
+          date_a: "2024-01-01",
+          date_b: "2025-07-01",
+          entity_profile: { entity_type: "sme" },
+        }),
+      /MCP HTTP 429/
+    );
+    assert.equal(retryTestCalls, 1);
+  });
 });

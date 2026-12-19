@@ -1571,4 +1571,364 @@ describe("DosLawClient", () => {
     assert.equal(diff.amendment_effective_date, "2025-06-01");
     assert.equal(diff.prior_version_date, "2022-07-01");
   });
+
+  it("supports assessRegulatoryImpact (POST /compliance/impact), enforces strict validation, and does not auto-retry", async () => {
+    const calls: Array<{ method?: string; path: string; body: Record<string, unknown> }> = [];
+    let statusToReturn = 200;
+    const mockFetch: typeof globalThis.fetch = async (input, init) => {
+      const body = JSON.parse(String(init?.body)) as Record<string, unknown>;
+      calls.push({
+        method: init?.method,
+        path: new URL(String(input)).pathname,
+        body,
+      });
+      if (statusToReturn !== 200) {
+        return new Response(
+          JSON.stringify({
+            error: { code: "RATE_LIMITED", message: "Too many requests" },
+          }),
+          {
+            status: statusToReturn,
+            headers: { "content-type": "application/json", "retry-after": "1" },
+          }
+        );
+      }
+      return new Response(
+        JSON.stringify({
+          target_uri: (body["node_uri"] ?? body["doc_uri"]) as string,
+          date_a: body["date_a"],
+          date_b: body["date_b"],
+          impact_level: "high",
+          added_obligations: [
+            {
+              rule_id: "01950000-0000-7000-8000-000000000101",
+              rule_code: "EINVOICE_POS_2025",
+              domain: "e-invoices",
+              title: "Mandatory POS e-invoice issuance",
+              due_date: "2025-06-01",
+              status: "human_approved",
+              source_version_ids: ["01950000-0000-7000-8000-000000000201"],
+              details_jsonb: { threshold_vnd: 1_000_000_000 },
+            },
+          ],
+          modified_obligations: [
+            {
+              rule_code: "VAT_NONCASH_THRESHOLD",
+              domain: "tax",
+              title: "Non-cash payment threshold for VAT deduction",
+              before: {
+                rule_id: "01950000-0000-7000-8000-000000000102",
+                rule_code: "VAT_NONCASH_THRESHOLD",
+                domain: "tax",
+                title: "Non-cash payment threshold",
+                due_date: null,
+                status: "human_approved",
+                source_version_ids: ["01950000-0000-7000-8000-000000000202"],
+                details_jsonb: { threshold_vnd: 20_000_000 },
+              },
+              after: {
+                rule_id: "01950000-0000-7000-8000-000000000103",
+                rule_code: "VAT_NONCASH_THRESHOLD",
+                domain: "tax",
+                title: "Non-cash payment threshold",
+                due_date: "2025-07-01",
+                status: "human_approved",
+                source_version_ids: ["01950000-0000-7000-8000-000000000203"],
+                details_jsonb: { threshold_vnd: 5_000_000 },
+              },
+              changed_fields: ["due_date", "details_jsonb.threshold_vnd"],
+              change_summary: "Threshold lowered from 20M VND to 5M VND.",
+            },
+          ],
+          removed_obligations: [],
+          affected_rule_codes: ["EINVOICE_POS_2025", "VAT_NONCASH_THRESHOLD"],
+          action_items: ["Update ERP non-cash VAT threshold to 5M VND."],
+          transition_notes: ["Transitional grace period ends 2025-07-01."],
+          diff_summary: {
+            node_uri: "vn/nd/2020/123-nd-cp/art-10",
+            version_a_id: "01950000-0000-7000-8000-000000000301",
+            version_b_id: "01950000-0000-7000-8000-000000000302",
+            changed: true,
+            added_hunks: 1,
+            deleted_hunks: 0,
+            replaced_hunks: 1,
+            amending_doc_number: "70/2025/ND-CP",
+            amending_doc_uri: "vn/nd/2025/70-nd-cp",
+            amendment_effective_date: "2025-06-01",
+          },
+          source_version_ids: [
+            "01950000-0000-7000-8000-000000000201",
+            "01950000-0000-7000-8000-000000000203",
+          ],
+          human_review_required: true,
+          warnings: [],
+        }),
+        { status: 200, headers: { "content-type": "application/json" } }
+      );
+    };
+
+    const client = new DosLawClient({
+      apiKey: "dos_sk_test_key",
+      fetch: mockFetch,
+      maxRetries: 3,
+      sleep: async () => {},
+    });
+
+    // 1. node_uri + inline entity_profile + domains
+    const res1 = await client.assessRegulatoryImpact({
+      node_uri: "vn/nd/2020/123-nd-cp/art-10",
+      date_a: "2024-01-01",
+      date_b: "2025-07-01",
+      entity_profile: { entity_type: "sme", annual_revenue_vnd: 5_000_000_000 },
+      domains: [" tax ", "e-invoices"],
+    });
+    assert.equal(res1.impact_level, "high");
+    assert.equal(res1.human_review_required, true);
+    assert.equal(res1.added_obligations.length, 1);
+    assert.equal(res1.modified_obligations.length, 1);
+    assert.equal(res1.diff_summary.amending_doc_number, "70/2025/ND-CP");
+    assert.equal(calls[0]!.method, "POST");
+    assert.equal(calls[0]!.path, "/v1/law/compliance/impact");
+    assert.deepEqual(calls[0]!.body, {
+      node_uri: "vn/nd/2020/123-nd-cp/art-10",
+      date_a: "2024-01-01",
+      date_b: "2025-07-01",
+      entity_profile: { entity_type: "sme", annual_revenue_vnd: 5_000_000_000 },
+      domains: ["tax", "e-invoices"],
+    });
+
+    // 2. doc_uri + project_id (same-day date_a === date_b allowed)
+    await client.assessRegulatoryImpact({
+      doc_uri: "vn/nd/2020/123-nd-cp",
+      date_a: "2025-07-01",
+      date_b: "2025-07-01",
+      project_id: "01950000-0000-7000-8000-000000000099",
+    });
+    assert.deepEqual(calls[1]!.body, {
+      doc_uri: "vn/nd/2020/123-nd-cp",
+      date_a: "2025-07-01",
+      date_b: "2025-07-01",
+      project_id: "01950000-0000-7000-8000-000000000099",
+    });
+
+    // 3. entity_profile_id
+    await client.assessRegulatoryImpact({
+      doc_uri: "vn/nd/2020/123-nd-cp",
+      date_a: "2024-01-01",
+      date_b: "2025-07-01",
+      entity_profile_id: "01950000-0000-7000-8000-000000000088",
+    });
+    assert.equal(calls.length, 3);
+
+    // 4. Non-retryable POST: 429 must NOT retry
+    statusToReturn = 429;
+    await assert.rejects(
+      () =>
+        client.assessRegulatoryImpact({
+          doc_uri: "vn/nd/2020/123-nd-cp",
+          date_a: "2024-01-01",
+          date_b: "2025-07-01",
+          entity_profile: { entity_type: "sme" },
+        }),
+      (err: unknown) => err instanceof DosLawApiError && err.status === 429
+    );
+    assert.equal(calls.length, 4);
+
+    // 5. Strict client-side validation (zero network calls)
+    statusToReturn = 200;
+    const beforeReject = calls.length;
+
+    // Missing node_uri and doc_uri
+    await assert.rejects(
+      () =>
+        client.assessRegulatoryImpact({
+          date_a: "2024-01-01",
+          date_b: "2025-07-01",
+          entity_profile: { entity_type: "sme" },
+        }),
+      RangeError
+    );
+
+    // Invalid node_uri
+    await assert.rejects(
+      () =>
+        client.assessRegulatoryImpact({
+          node_uri: "not-a-valid-uri",
+          date_a: "2024-01-01",
+          date_b: "2025-07-01",
+          entity_profile: { entity_type: "sme" },
+        }),
+      RangeError
+    );
+
+    // Node URI passed to doc_uri (must be document-level URI)
+    await assert.rejects(
+      () =>
+        client.assessRegulatoryImpact({
+          doc_uri: "vn/nd/2020/123-nd-cp/art-10",
+          date_a: "2024-01-01",
+          date_b: "2025-07-01",
+          entity_profile: { entity_type: "sme" },
+        }),
+      RangeError
+    );
+
+    // Missing entity_profile, entity_profile_id, and project_id
+    await assert.rejects(
+      () =>
+        client.assessRegulatoryImpact({
+          doc_uri: "vn/nd/2020/123-nd-cp",
+          date_a: "2024-01-01",
+          date_b: "2025-07-01",
+        }),
+      RangeError
+    );
+
+    // Invalid UUIDs
+    await assert.rejects(
+      () =>
+        client.assessRegulatoryImpact({
+          doc_uri: "vn/nd/2020/123-nd-cp",
+          date_a: "2024-01-01",
+          date_b: "2025-07-01",
+          entity_profile_id: "not-a-uuid",
+        }),
+      RangeError
+    );
+    await assert.rejects(
+      () =>
+        client.assessRegulatoryImpact({
+          doc_uri: "vn/nd/2020/123-nd-cp",
+          date_a: "2024-01-01",
+          date_b: "2025-07-01",
+          project_id: "not-a-uuid",
+        }),
+      RangeError
+    );
+
+    // Invalid dates & date_a > date_b
+    await assert.rejects(
+      () =>
+        client.assessRegulatoryImpact({
+          doc_uri: "vn/nd/2020/123-nd-cp",
+          date_a: "2025-02-30",
+          date_b: "2025-07-01",
+          entity_profile: { entity_type: "sme" },
+        }),
+      RangeError
+    );
+    await assert.rejects(
+      () =>
+        client.assessRegulatoryImpact({
+          doc_uri: "vn/nd/2020/123-nd-cp",
+          date_a: "2025-07-02",
+          date_b: "2025-07-01",
+          entity_profile: { entity_type: "sme" },
+        }),
+      (err: unknown) => err instanceof RangeError && /date_a/i.test(err.message)
+    );
+
+    // Strictly reject tenant_org_id (top-level and nested) + unknown entity_profile keys + invalid entity_profile & domains
+    await assert.rejects(
+      () =>
+        client.assessRegulatoryImpact({
+          doc_uri: "vn/nd/2020/123-nd-cp",
+          date_a: "2024-01-01",
+          date_b: "2025-07-01",
+          entity_profile: { entity_type: "sme" },
+          tenant_org_id: "01950000-0000-7000-8000-000000000000",
+        } as Parameters<DosLawClient["assessRegulatoryImpact"]>[0]),
+      (err: unknown) => err instanceof RangeError && /tenant_org_id/i.test(err.message)
+    );
+    await assert.rejects(
+      () =>
+        client.assessRegulatoryImpact({
+          doc_uri: "vn/nd/2020/123-nd-cp",
+          date_a: "2024-01-01",
+          date_b: "2025-07-01",
+          entity_profile: {
+            entity_type: "sme",
+            tenant_org_id: "spoofed",
+          } as unknown as { entity_type: "sme" },
+        }),
+      (err: unknown) => err instanceof RangeError && /tenant_org_id/i.test(err.message)
+    );
+    await assert.rejects(
+      () =>
+        client.assessRegulatoryImpact({
+          doc_uri: "vn/nd/2020/123-nd-cp",
+          date_a: "2024-01-01",
+          date_b: "2025-07-01",
+          entity_profile: {
+            entity_type: "sme",
+            extra_field: "nope",
+          } as unknown as { entity_type: "sme" },
+        }),
+      RangeError
+    );
+    await assert.rejects(
+      () =>
+        client.assessRegulatoryImpact({
+          doc_uri: "vn/nd/2020/123-nd-cp",
+          date_a: "2024-01-01",
+          date_b: "2025-07-01",
+          entity_profile: { entity_type: "sme", industry_code: "   " },
+        }),
+      RangeError
+    );
+    await assert.rejects(
+      () =>
+        client.assessRegulatoryImpact({
+          doc_uri: "vn/nd/2020/123-nd-cp",
+          date_a: "2024-01-01",
+          date_b: "2025-07-01",
+          entity_profile: { entity_type: "sme", region_code: "" },
+        }),
+      RangeError
+    );
+    await assert.rejects(
+      () =>
+        client.assessRegulatoryImpact({
+          doc_uri: "vn/nd/2020/123-nd-cp",
+          date_a: "2024-01-01",
+          date_b: "2025-07-01",
+          entity_profile: { entity_type: "sme", annual_revenue_vnd: -1 },
+        }),
+      RangeError
+    );
+    await assert.rejects(
+      () =>
+        client.assessRegulatoryImpact({
+          doc_uri: "vn/nd/2020/123-nd-cp",
+          date_a: "2024-01-01",
+          date_b: "2025-07-01",
+          entity_profile: { entity_type: "sme", employee_count: 1e20 },
+        }),
+      RangeError
+    );
+    await assert.rejects(
+      () =>
+        client.assessRegulatoryImpact({
+          doc_uri: "vn/nd/2020/123-nd-cp",
+          date_a: "2024-01-01",
+          date_b: "2025-07-01",
+          entity_profile: { entity_type: "sme" },
+          domains: ["tax", "   "],
+        }),
+      RangeError
+    );
+    await assert.rejects(
+      () =>
+        client.assessRegulatoryImpact({
+          doc_uri: "vn/nd/2020/123-nd-cp",
+          date_a: "2024-01-01",
+          date_b: "2025-07-01",
+          entity_profile: { entity_type: "sme" },
+          domains: Array.from({ length: 21 }, (_, i) => `d${i}`),
+        }),
+      RangeError
+    );
+
+    assert.equal(calls.length, beforeReject);
+  });
 });

@@ -9,6 +9,7 @@ import {
   type CheckObligationsParams,
   type CompareVersionsParams,
   type EffectivenessStatus,
+  type EntityProfile,
   type GetArticleParams,
   type GetRecentChangesParams,
   type GetRelatedLawsParams,
@@ -38,7 +39,8 @@ export type LawToolName =
   | "check_obligations"
   | "subscribe_changes"
   | "check_business_risk"
-  | "check_invoice_vendor_risk";
+  | "check_invoice_vendor_risk"
+  | "assess_regulatory_impact";
 
 export interface LawToolDefinition {
   readonly name: LawToolName;
@@ -55,6 +57,8 @@ export interface LawToolFilterOptions {
   readOnlyOnly?: boolean;
   /** Include Business Risk MCP tools (`check_business_risk`, `check_invoice_vendor_risk`). Default: `true`. */
   includeBusinessRisk?: boolean;
+  /** Include Regulatory Impact Assessment MCP tool (`assess_regulatory_impact`). Default: `false` (Stage A guard). */
+  includeRegulatoryImpact?: boolean;
   /** Optional explicit subset of canonical tool names. */
   names?: readonly LawToolName[];
 }
@@ -560,6 +564,92 @@ export const BUSINESS_RISK_LAW_TOOL_DEFINITIONS: readonly LawToolDefinition[] = 
   },
 ];
 
+export const ASSESS_REGULATORY_IMPACT_TOOL_DEFINITION: LawToolDefinition = {
+  name: "assess_regulatory_impact",
+  description:
+    "Deterministic before-vs-after regulatory impact assessment correlating clause-level legal diffs between date_a and date_b with human_approved compliance obligation deltas (always human_review_required: true).",
+  tier: "paid",
+  readOnly: true,
+  inputSchema: {
+    type: "object",
+    additionalProperties: false,
+    required: ["date_a", "date_b"],
+    properties: {
+      node_uri: {
+        type: "string",
+        minLength: 8,
+        maxLength: 256,
+        description:
+          "Canonical ELI/AKN legal node URI (e.g., 'vn/nd/2020/123-nd-cp/art-10'). Provide node_uri or doc_uri.",
+      },
+      doc_uri: {
+        type: "string",
+        minLength: 8,
+        maxLength: 256,
+        description:
+          "Canonical ELI/AKN legal document URI (e.g., 'vn/nd/2020/123-nd-cp'). Provide node_uri or doc_uri.",
+      },
+      date_a: {
+        type: "string",
+        format: "date",
+        description: "Baseline comparison date (YYYY-MM-DD, must be <= date_b).",
+      },
+      date_b: {
+        type: "string",
+        format: "date",
+        description: "Target comparison date (YYYY-MM-DD, must be >= date_a).",
+      },
+      entity_profile: {
+        type: "object",
+        additionalProperties: false,
+        required: ["entity_type"],
+        properties: {
+          entity_type: {
+            type: "string",
+            enum: ["sme", "hkd", "llc", "jsc", "fdi", "individual", "other"],
+          },
+          industry_code: { type: "string", minLength: 1 },
+          annual_revenue_vnd: { type: "number", minimum: 0 },
+          employee_count: { type: "integer", minimum: 0 },
+          region_code: { type: "string", minLength: 1 },
+          tax_method: {
+            type: "string",
+            enum: ["deduction", "direct", "presumptive"],
+          },
+        },
+      },
+      entity_profile_id: {
+        type: "string",
+        format: "uuid",
+        description: "Saved tenant entity profile UUID.",
+      },
+      project_id: {
+        type: "string",
+        format: "uuid",
+        description: "Saved tenant project UUID.",
+      },
+      domains: {
+        type: "array",
+        maxItems: 20,
+        items: { type: "string", minLength: 1 },
+        description: "Optional legal domain slugs to scope obligation correlation.",
+      },
+    },
+    allOf: [
+      {
+        anyOf: [{ required: ["node_uri"] }, { required: ["doc_uri"] }],
+      },
+      {
+        anyOf: [
+          { required: ["entity_profile"] },
+          { required: ["entity_profile_id"] },
+          { required: ["project_id"] },
+        ],
+      },
+    ],
+  },
+};
+
 function cloneSchema(value: unknown): unknown {
   if (Array.isArray(value)) {
     return value.map((item) => cloneSchema(item));
@@ -597,11 +687,16 @@ export function getLawToolDefinitions(
   const includePaid = options?.includePaid ?? true;
   const readOnlyOnly = options?.readOnlyOnly ?? false;
   const includeBusinessRisk = options?.includeBusinessRisk ?? true;
+  const includeRegulatoryImpact = options?.includeRegulatoryImpact ?? false;
   const allowedNames = options?.names ? new Set(options.names) : null;
 
-  const pool = includeBusinessRisk
-    ? [...LAW_TOOL_DEFINITIONS, ...BUSINESS_RISK_LAW_TOOL_DEFINITIONS]
-    : LAW_TOOL_DEFINITIONS;
+  const pool: LawToolDefinition[] = [...LAW_TOOL_DEFINITIONS];
+  if (includeBusinessRisk) {
+    pool.push(...BUSINESS_RISK_LAW_TOOL_DEFINITIONS);
+  }
+  if (includeRegulatoryImpact) {
+    pool.push(ASSESS_REGULATORY_IMPACT_TOOL_DEFINITION);
+  }
 
   return pool.filter((def) => {
     if (!includePaid && def.tier === "paid") return false;
@@ -795,6 +890,93 @@ export function createLawToolExecutor(
             ? { invoice_type: args["invoice_type"] as InvoiceType }
             : {}),
         });
+      case "assess_regulatory_impact": {
+        // Explicit pick guarantees tenant_org_id (top-level or nested) is never forwarded.
+        const rawProfile = args["entity_profile"];
+        const entityProfile =
+          rawProfile &&
+          typeof rawProfile === "object" &&
+          !Array.isArray(rawProfile)
+            ? ({
+                entity_type: (rawProfile as Record<string, unknown>)[
+                  "entity_type"
+                ],
+                ...((rawProfile as Record<string, unknown>)["industry_code"] !==
+                  undefined &&
+                (rawProfile as Record<string, unknown>)["industry_code"] !== null
+                  ? {
+                      industry_code: (rawProfile as Record<string, unknown>)[
+                        "industry_code"
+                      ],
+                    }
+                  : {}),
+                ...((rawProfile as Record<string, unknown>)[
+                  "annual_revenue_vnd"
+                ] !== undefined &&
+                (rawProfile as Record<string, unknown>)[
+                  "annual_revenue_vnd"
+                ] !== null
+                  ? {
+                      annual_revenue_vnd: (
+                        rawProfile as Record<string, unknown>
+                      )["annual_revenue_vnd"],
+                    }
+                  : {}),
+                ...((rawProfile as Record<string, unknown>)[
+                  "employee_count"
+                ] !== undefined &&
+                (rawProfile as Record<string, unknown>)["employee_count"] !==
+                  null
+                  ? {
+                      employee_count: (rawProfile as Record<string, unknown>)[
+                        "employee_count"
+                      ],
+                    }
+                  : {}),
+                ...((rawProfile as Record<string, unknown>)["region_code"] !==
+                  undefined &&
+                (rawProfile as Record<string, unknown>)["region_code"] !== null
+                  ? {
+                      region_code: (rawProfile as Record<string, unknown>)[
+                        "region_code"
+                      ],
+                    }
+                  : {}),
+                ...((rawProfile as Record<string, unknown>)["tax_method"] !==
+                  undefined &&
+                (rawProfile as Record<string, unknown>)["tax_method"] !== null
+                  ? {
+                      tax_method: (rawProfile as Record<string, unknown>)[
+                        "tax_method"
+                      ],
+                    }
+                  : {}),
+              } as EntityProfile)
+            : undefined;
+        return client.assessRegulatoryImpact({
+          ...(args["node_uri"] !== undefined && args["node_uri"] !== null
+            ? { node_uri: args["node_uri"] as string }
+            : {}),
+          ...(args["doc_uri"] !== undefined && args["doc_uri"] !== null
+            ? { doc_uri: args["doc_uri"] as string }
+            : {}),
+          date_a: args["date_a"] as string,
+          date_b: args["date_b"] as string,
+          ...(entityProfile !== undefined
+            ? { entity_profile: entityProfile }
+            : {}),
+          ...(args["entity_profile_id"] !== undefined &&
+          args["entity_profile_id"] !== null
+            ? { entity_profile_id: args["entity_profile_id"] as string }
+            : {}),
+          ...(args["project_id"] !== undefined && args["project_id"] !== null
+            ? { project_id: args["project_id"] as string }
+            : {}),
+          ...(args["domains"] !== undefined && args["domains"] !== null
+            ? { domains: args["domains"] as string[] }
+            : {}),
+        });
+      }
     }
   };
 }

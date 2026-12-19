@@ -550,6 +550,78 @@ export interface CheckObligationsResponse {
   warnings: string[];
 }
 
+export const REGULATORY_IMPACT_LEVELS = [
+  "none",
+  "low",
+  "medium",
+  "high",
+  "critical",
+] as const;
+export type RegulatoryImpactLevel = (typeof REGULATORY_IMPACT_LEVELS)[number];
+
+export type ObligationSnapshot = ComplianceObligation;
+
+export interface ModifiedObligationDelta {
+  rule_code: string;
+  domain: string;
+  title: string;
+  before: ComplianceObligation;
+  after: ComplianceObligation;
+  changed_fields: string[];
+  change_summary: string;
+}
+
+export interface RegulatoryImpactDiffSummary {
+  node_uri: string;
+  version_a_id: string | null;
+  version_b_id: string | null;
+  changed: boolean;
+  added_hunks: number;
+  deleted_hunks: number;
+  replaced_hunks: number;
+  amending_doc_number?: string | null;
+  amending_doc_uri?: string | null;
+  amendment_effective_date?: string | null;
+}
+
+/**
+ * Parameters for deterministic before-vs-after Regulatory Impact Assessment.
+ * Supply `node_uri` or `doc_uri` (at least one), and at least one of
+ * `entity_profile`, `entity_profile_id` (UUID), or `project_id` (UUID).
+ * `date_a` and `date_b` must be valid YYYY-MM-DD dates with `date_a <= date_b`.
+ * Note: `tenant_org_id` is bound exclusively server-side from the verified
+ * gateway claim and is strictly rejected if supplied.
+ */
+export interface AssessRegulatoryImpactRequest {
+  node_uri?: string;
+  doc_uri?: string;
+  date_a: string;
+  date_b: string;
+  entity_profile?: EntityProfile;
+  entity_profile_id?: string;
+  project_id?: string;
+  domains?: string[];
+}
+
+export type AssessRegulatoryImpactParams = AssessRegulatoryImpactRequest;
+
+export interface AssessRegulatoryImpactResponse {
+  target_uri: string;
+  date_a: string;
+  date_b: string;
+  impact_level: RegulatoryImpactLevel;
+  added_obligations: ComplianceObligation[];
+  modified_obligations: ModifiedObligationDelta[];
+  removed_obligations: ComplianceObligation[];
+  affected_rule_codes: string[];
+  action_items: string[];
+  transition_notes: string[];
+  diff_summary: RegulatoryImpactDiffSummary;
+  source_version_ids: string[];
+  human_review_required: true;
+  warnings: string[];
+}
+
 export const WATCH_SUBSCRIPTION_SCOPES = [
   "legal",
   "business_risk_mst",

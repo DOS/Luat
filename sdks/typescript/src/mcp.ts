@@ -1,4 +1,5 @@
 import {
+  buildAssessRegulatoryImpactPayload,
   buildCheckBusinessRiskPayload,
   buildCheckInvoiceVendorRiskPayload,
   buildSearchLawsPayload,
@@ -7,6 +8,7 @@ import {
   validateRetryConfig,
 } from "./client.js";
 import type {
+  AssessRegulatoryImpactRequest,
   CheckBusinessRiskRequest,
   CheckEffectivenessParams,
   CheckInvoiceVendorRiskRequest,
@@ -22,6 +24,11 @@ import type {
   SubscribeChangesParams,
   VerifyCitationParams,
 } from "./types.js";
+
+const NON_RETRYABLE_MCP_TOOLS: ReadonlySet<string> = new Set([
+  "subscribe_changes",
+  "assess_regulatory_impact",
+]);
 
 export const MCP_PROTOCOL_VERSION = "2025-03-26";
 export const DEFAULT_MCP_URL = "https://api.dos.ai/mcp/law";
@@ -296,11 +303,11 @@ export class DosLawMcpClient {
     name: string,
     args: Record<string, unknown>
   ): Promise<T> {
-    const retryable = name !== "subscribe_changes";
+    const retryable = !NON_RETRYABLE_MCP_TOOLS.has(name);
     return this.rpc<T>("tools/call", { name, arguments: args }, retryable);
   }
 
-  // Typed convenience wrappers for all 11 canonical MCP tools
+  // Typed convenience wrappers for canonical MCP tools
 
   async searchLaws(params: SearchLawsParams) {
     const payload = buildSearchLawsPayload(params);
@@ -360,5 +367,10 @@ export class DosLawMcpClient {
   async checkInvoiceVendorRisk(params: CheckInvoiceVendorRiskRequest) {
     const payload = buildCheckInvoiceVendorRiskPayload(params);
     return this.callTool("check_invoice_vendor_risk", { ...payload });
+  }
+
+  async assessRegulatoryImpact(args: AssessRegulatoryImpactRequest) {
+    const payload = buildAssessRegulatoryImpactPayload(args);
+    return this.callTool("assess_regulatory_impact", { ...payload });
   }
 }

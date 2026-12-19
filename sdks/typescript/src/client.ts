@@ -1,4 +1,5 @@
 import { normalizeTaxCode } from "./tax-code.js";
+import { isValidCanonicalUri, isValidDocumentUri } from "./uri.js";
 import {
   INVOICE_TYPES,
   WATCH_DELIVERY_MODES,
@@ -6,6 +7,8 @@ import {
   type AddMstWatchlistItemInput,
   type AddMstWatchlistRequest,
   type AddMstWatchlistResponse,
+  type AssessRegulatoryImpactRequest,
+  type AssessRegulatoryImpactResponse,
   type BrowseCatalogInput,
   type BrowseCatalogOutput,
   type CatalogDocTypeInput,
@@ -26,6 +29,7 @@ import {
   type DeleteMstWatchlistItemResponse,
   type DeleteWatchSubscriptionResponse,
   type EffectivenessStatus,
+  type EntityProfile,
   type EvidencePack,
   type FeedbackSubmissionParams,
   type FeedbackSubmissionReceipt,
@@ -84,6 +88,28 @@ const WATCH_DELIVERY_MODE_SET: ReadonlySet<string> = new Set(
   WATCH_DELIVERY_MODES
 );
 const INVOICE_TYPE_SET: ReadonlySet<string> = new Set(INVOICE_TYPES);
+const ENTITY_TYPE_SET: ReadonlySet<string> = new Set([
+  "sme",
+  "hkd",
+  "llc",
+  "jsc",
+  "fdi",
+  "individual",
+  "other",
+]);
+const TAX_METHOD_SET: ReadonlySet<string> = new Set([
+  "deduction",
+  "direct",
+  "presumptive",
+]);
+const ALLOWED_ENTITY_PROFILE_KEYS: ReadonlySet<string> = new Set([
+  "entity_type",
+  "industry_code",
+  "annual_revenue_vnd",
+  "employee_count",
+  "region_code",
+  "tax_method",
+]);
 
 function validateUuid(value: string, fieldName: string): string {
   if (typeof value !== "string") {
@@ -142,6 +168,201 @@ function validateHttpsWebhookUrl(value: string): string {
     );
   }
   return trimmed;
+}
+
+/**
+ * Validates and constructs a normalized `AssessRegulatoryImpactRequest` payload for REST/MCP.
+ * Strictly rejects caller-supplied `tenant_org_id`, validates canonical/document URIs,
+ * UUIDs, `YYYY-MM-DD` date ordering (`date_a <= date_b`), and required target/entity selectors.
+ */
+export function buildAssessRegulatoryImpactPayload(
+  req: AssessRegulatoryImpactRequest
+): AssessRegulatoryImpactRequest {
+  if (req === null || typeof req !== "object" || Array.isArray(req)) {
+    throw new RangeError("assessRegulatoryImpact requires a request object.");
+  }
+  if ("tenant_org_id" in (req as unknown as Record<string, unknown>)) {
+    throw new RangeError(
+      "tenant_org_id must never be caller-supplied; it is bound exclusively server-side."
+    );
+  }
+
+  if (req.node_uri === undefined && req.doc_uri === undefined) {
+    throw new RangeError(
+      "Provide either node_uri or doc_uri to assess regulatory impact."
+    );
+  }
+
+  let nodeUri: string | undefined;
+  if (req.node_uri !== undefined) {
+    if (typeof req.node_uri !== "string" || !isValidCanonicalUri(req.node_uri)) {
+      throw new RangeError(
+        "node_uri must be a valid canonical Vietnamese legal URI."
+      );
+    }
+    nodeUri = req.node_uri;
+  }
+
+  let docUri: string | undefined;
+  if (req.doc_uri !== undefined) {
+    if (typeof req.doc_uri !== "string" || !isValidDocumentUri(req.doc_uri)) {
+      throw new RangeError(
+        "doc_uri must be a valid canonical Vietnamese legal document URI."
+      );
+    }
+    docUri = req.doc_uri;
+  }
+
+  const dateA = validateIsoDate(req.date_a, "date_a");
+  const dateB = validateIsoDate(req.date_b, "date_b");
+  if (dateA > dateB) {
+    throw new RangeError("date_a must be less than or equal to date_b.");
+  }
+
+  if (
+    req.entity_profile === undefined &&
+    req.entity_profile_id === undefined &&
+    req.project_id === undefined
+  ) {
+    throw new RangeError(
+      "Provide entity_profile, entity_profile_id, or project_id."
+    );
+  }
+
+  let normalizedEntityProfile: EntityProfile | undefined;
+  if (req.entity_profile !== undefined) {
+    const profile = req.entity_profile;
+    if (
+      profile === null ||
+      typeof profile !== "object" ||
+      Array.isArray(profile) ||
+      !ENTITY_TYPE_SET.has(profile.entity_type)
+    ) {
+      throw new RangeError(
+        "entity_profile must be an object with a valid entity_type."
+      );
+    }
+    const profileRecord = profile as unknown as Record<string, unknown>;
+    if ("tenant_org_id" in profileRecord) {
+      throw new RangeError(
+        "tenant_org_id must never be caller-supplied; it is bound exclusively server-side."
+      );
+    }
+    for (const key of Object.keys(profileRecord)) {
+      if (!ALLOWED_ENTITY_PROFILE_KEYS.has(key)) {
+        throw new RangeError(`Unknown entity_profile field: ${key}.`);
+      }
+    }
+
+    let industryCode: string | undefined;
+    if (profile.industry_code !== undefined) {
+      if (
+        typeof profile.industry_code !== "string" ||
+        profile.industry_code.trim().length === 0
+      ) {
+        throw new RangeError(
+          "entity_profile.industry_code must be a non-empty string."
+        );
+      }
+      industryCode = profile.industry_code.trim();
+    }
+
+    let regionCode: string | undefined;
+    if (profile.region_code !== undefined) {
+      if (
+        typeof profile.region_code !== "string" ||
+        profile.region_code.trim().length === 0
+      ) {
+        throw new RangeError(
+          "entity_profile.region_code must be a non-empty string."
+        );
+      }
+      regionCode = profile.region_code.trim();
+    }
+
+    if (
+      profile.annual_revenue_vnd !== undefined &&
+      (typeof profile.annual_revenue_vnd !== "number" ||
+        !Number.isFinite(profile.annual_revenue_vnd) ||
+        profile.annual_revenue_vnd < 0)
+    ) {
+      throw new RangeError(
+        "entity_profile.annual_revenue_vnd must be a non-negative finite number."
+      );
+    }
+    if (
+      profile.employee_count !== undefined &&
+      (typeof profile.employee_count !== "number" ||
+        !Number.isSafeInteger(profile.employee_count) ||
+        profile.employee_count < 0)
+    ) {
+      throw new RangeError(
+        "entity_profile.employee_count must be a non-negative safe integer."
+      );
+    }
+    if (
+      profile.tax_method !== undefined &&
+      !TAX_METHOD_SET.has(profile.tax_method)
+    ) {
+      throw new RangeError(
+        `Invalid entity_profile.tax_method: ${String(profile.tax_method)}.`
+      );
+    }
+
+    normalizedEntityProfile = {
+      entity_type: profile.entity_type,
+      ...(industryCode !== undefined ? { industry_code: industryCode } : {}),
+      ...(profile.annual_revenue_vnd !== undefined
+        ? { annual_revenue_vnd: profile.annual_revenue_vnd }
+        : {}),
+      ...(profile.employee_count !== undefined
+        ? { employee_count: profile.employee_count }
+        : {}),
+      ...(regionCode !== undefined ? { region_code: regionCode } : {}),
+      ...(profile.tax_method !== undefined
+        ? { tax_method: profile.tax_method }
+        : {}),
+    };
+  }
+
+  const entityProfileId =
+    req.entity_profile_id !== undefined
+      ? validateUuid(req.entity_profile_id, "entity_profile_id")
+      : undefined;
+
+  const projectId =
+    req.project_id !== undefined
+      ? validateUuid(req.project_id, "project_id")
+      : undefined;
+
+  let domains: string[] | undefined;
+  if (req.domains !== undefined) {
+    if (
+      !Array.isArray(req.domains) ||
+      req.domains.length > 20 ||
+      req.domains.some((d) => typeof d !== "string" || d.trim().length === 0)
+    ) {
+      throw new RangeError(
+        "domains must be an array of up to 20 non-empty strings."
+      );
+    }
+    domains = req.domains.map((d) => d.trim());
+  }
+
+  return {
+    ...(nodeUri !== undefined ? { node_uri: nodeUri } : {}),
+    ...(docUri !== undefined ? { doc_uri: docUri } : {}),
+    date_a: dateA,
+    date_b: dateB,
+    ...(normalizedEntityProfile !== undefined
+      ? { entity_profile: normalizedEntityProfile }
+      : {}),
+    ...(entityProfileId !== undefined
+      ? { entity_profile_id: entityProfileId }
+      : {}),
+    ...(projectId !== undefined ? { project_id: projectId } : {}),
+    ...(domains !== undefined ? { domains } : {}),
+  };
 }
 
 /**
@@ -720,6 +941,17 @@ export class DosLawClient {
       "POST",
       "/compliance/obligations",
       { body: params, retryable: true }
+    );
+  }
+
+  async assessRegulatoryImpact(
+    req: AssessRegulatoryImpactRequest
+  ): Promise<AssessRegulatoryImpactResponse> {
+    const payload = buildAssessRegulatoryImpactPayload(req);
+    return this.request<AssessRegulatoryImpactResponse>(
+      "POST",
+      "/compliance/impact",
+      { body: payload, retryable: false }
     );
   }
 
