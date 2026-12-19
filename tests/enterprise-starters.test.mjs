@@ -12,7 +12,7 @@ const ENTERPRISE_STARTERS = [
     name: "Java Spring Boot / Kotlin",
     dir: "examples/java-spring-boot",
     sourceExts: [".java", ".kt.example", ".java.example"],
-    hmacPattern: /\bWebhookVerifier\b|\bHMAC-SHA256\b/,
+    hmacPattern: /\bWebhookVerifier\b/,
     replayPattern: /\bWebhookReplayCache\b/,
     vbhnPattern: /\bisConsolidatedLegalDocRef\b/,
   },
@@ -20,7 +20,7 @@ const ENTERPRISE_STARTERS = [
     name: ".NET ASP.NET Core",
     dir: "examples/dotnet-aspnet-core",
     sourceExts: [".cs"],
-    hmacPattern: /\bWebhookVerifier\b|\bHMAC-SHA256\b/,
+    hmacPattern: /\bWebhookVerifier\b/,
     replayPattern: /\bWebhookReplayCache\b/,
     vbhnPattern: /\bIsConsolidatedLegalDocRef\b/,
   },
@@ -28,7 +28,7 @@ const ENTERPRISE_STARTERS = [
     name: "PHP Laravel / Symfony",
     dir: "examples/php-laravel",
     sourceExts: [".php", ".php.example"],
-    hmacPattern: /\bWebhooks::verify\b|\bHMAC-SHA256\b/,
+    hmacPattern: /\bWebhooks::verifyWebhookSignature\b/,
     replayPattern: /\bDeliveryIdStore\b/,
     vbhnPattern: /\bisConsolidatedLegalDocRef\b/,
   },
@@ -36,7 +36,7 @@ const ENTERPRISE_STARTERS = [
     name: "Go Gin / Fiber",
     dir: "examples/go-gin",
     sourceExts: [".go", ".go.example"],
-    hmacPattern: /\bVerifyWebhook\b|\bHMAC-SHA256\b/,
+    hmacPattern: /\bVerifyWebhookSignature\b/,
     replayPattern: /\bReplayCache\b/,
     vbhnPattern: /\bIsConsolidatedLegalDocRef\b/,
   },
@@ -44,7 +44,7 @@ const ENTERPRISE_STARTERS = [
     name: "Rust Axum",
     dir: "examples/rust-axum",
     sourceExts: [".rs", ".rs.example"],
-    hmacPattern: /\bverify_webhook\b|\bHMAC-SHA256\b/,
+    hmacPattern: /\bverify_webhook_signature\b/,
     replayPattern: /\bReplayCache\b/,
     vbhnPattern: /\bis_consolidated_legal_doc_ref\b/,
   },
@@ -54,7 +54,7 @@ const RETIRED_HOST_RE = /\blaw\.dos\.ai\b/i;
 const REAL_API_KEY_RE =
   /\bdos_sk_(?!replace_me\b|test_|mock_|loopback_|unconfigured_|secret_token_9999\b|example|placeholder)[A-Za-z0-9_-]{12,}/;
 const FORBIDDEN_COMMITTED_PATH_RE =
-  /(?:^|\/)(?:bin|obj|target|vendor)\/|(?:^|\/)Cargo\.lock$|\.class$/i;
+  /(?:^|\/)(?:bin|obj|target|vendor|build)\/|(?:^|\/)Cargo\.lock$|\.class$/i;
 
 function walkFiles(dirPath, skipBuildDirs = false) {
   const results = [];
@@ -139,9 +139,14 @@ describe("Wave v0.14.0 Enterprise Framework Starters hygiene & security parity",
     const cargoToml = readFileSync(cargoPath, "utf8");
     assert.match(cargoToml, /^publish\s*=\s*false\b/m, "examples/rust-axum/Cargo.toml must set publish = false");
     assert.match(cargoToml, /^license\s*=\s*"Apache-2\.0"/m);
-    assert.ok(
-      !/^\[(?:dev-dependencies|build-dependencies)\]/m.test(cargoToml),
-      "examples/rust-axum/Cargo.toml must not declare dev-dependencies or build-dependencies"
+    const tomlSections = [...cargoToml.matchAll(/^\s*\[([^\]]+)\]\s*$/gm)].map((m) => m[1].trim());
+    const extraDepSections = tomlSections.filter(
+      (sec) => sec !== "dependencies" && /\bdependencies\b/i.test(sec)
+    );
+    assert.deepEqual(
+      extraDepSections,
+      [],
+      `examples/rust-axum/Cargo.toml must not declare extra dependency tables: ${JSON.stringify(extraDepSections)}`
     );
     const depsBlock = cargoToml.split(/^\[dependencies\]\s*$/m)[1] ?? "";
     const depLines = depsBlock
@@ -224,9 +229,11 @@ describe("Wave v0.14.0 Enterprise Framework Starters hygiene & security parity",
 
   it("all 5 enterprise starters implement required HMAC, replay cache, EXECUTION_GATE_BLOCKED, VBHN, and impact_basis security markers", () => {
     for (const starter of ENTERPRISE_STARTERS) {
-      const files = walkFiles(join(REPO_ROOT, starter.dir), true).filter((f) =>
-        starter.sourceExts.some((ext) => f.endsWith(ext))
-      );
+      const files = walkFiles(join(REPO_ROOT, starter.dir), true).filter((f) => {
+        const rel = relative(join(REPO_ROOT, starter.dir), f).replace(/\\/g, "/");
+        if (/(?:^|\/)(?:test|tests)\/|_test\.go$/i.test(rel)) return false;
+        return starter.sourceExts.some((ext) => f.endsWith(ext));
+      });
       assert.ok(
         files.length > 0,
         `Expected source files matching ${starter.sourceExts.join(", ")} in ${starter.dir}`
@@ -252,7 +259,10 @@ describe("Wave v0.14.0 Enterprise Framework Starters hygiene & security parity",
         `${starter.dir} missing VBHN / ConsolidatedLegalDocRef separation guard`
       );
       assert.ok(
-        combined.includes("impact_basis") && combined.includes("unmapped_text_change"),
+        /\b(?:impact_basis|ImpactBasis)\b/.test(combined) &&
+          /\b(?:unmapped_text_change|UnmappedTextChange|RegulatoryImpactBasisUnmappedTextChange)\b/.test(
+            combined
+          ),
         `${starter.dir} missing impact_basis / unmapped_text_change fail-closed guard`
       );
     }
