@@ -1,0 +1,177 @@
+// Drop-in Gin adapter template for DOS Legal Watch HMAC-SHA256 webhooks and
+// fail-closed compliance guard routes.
+//
+// This file uses the `.go.example` suffix so `examples/go-gin/go.mod` remains
+// strictly zero-dependency. To use in your Gin service:
+//   1. Copy this file into your project as `gin_adapter.go`
+//   2. Run `go get github.com/gin-gonic/gin`
+//   3. Wire `RegisterDosLawGinRoutes(router, client, webhookSecret)`
+package adapters
+
+import (
+	"bytes"
+	"errors"
+	"io"
+	"net/http"
+	"strings"
+
+	doslawguard "github.com/DOS/Luat/examples/go-gin"
+	doslaw "github.com/DOS/Luat/sdks/go"
+	"github.com/gin-gonic/gin"
+)
+
+const ginVerifiedWebhookKey = "doslaw.verified_webhook"
+
+// GinWebhookMiddleware validates X-DOS-Legal-Timestamp, X-DOS-Legal-Delivery-Id,
+// and X-DOS-Legal-Signature (v1 HMAC-SHA256) with bounded body size (413),
+// constant-time verification (401), and ReplayCache deduplication (409).
+func GinWebhookMiddleware(cfg doslawguard.WebhookMiddlewareConfig) gin.HandlerFunc {
+	maxBytes := cfg.MaxBodyBytes
+	if maxBytes <= 0 {
+		maxBytes = doslawguard.DefaultMaxWebhookBodyBytes
+	}
+	cache := cfg.ReplayCache
+	if cache == nil {
+		ttl := doslawguard.DefaultReplayCacheTTL
+		if cfg.Tolerance > 0 && cfg.Tolerance*2 > ttl {
+			ttl = cfg.Tolerance * 2
+		}
+		cache = doslawguard.NewReplayCache(ttl, doslawguard.DefaultReplayCacheMaxEntries, cfg.Now)
+	}
+
+	return func(c *gin.Context) {
+		c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, maxBytes)
+		rawBody, err := io.ReadAll(c.Request.Body)
+		if err != nil {
+			var maxBytesErr *http.MaxBytesError
+			if errors.As(err, &maxBytesErr) {
+				c.AbortWithStatusJSON(http.StatusRequestEntityTooLarge, gin.H{
+					"error": gin.H{
+						"code":    "PAYLOAD_TOO_LARGE",
+						"message": "webhook payload exceeds maximum allowed size",
+					},
+				})
+				return
+			}
+			c.AbortWithStatusJSON(http.StatusBadRequest, gin.H{
+				"error": gin.H{
+					"code":    "INVALID_BODY",
+					"message": "failed to read webhook request body",
+				},
+			})
+			return
+		}
+
+		verifyOpts := doslaw.VerifyWebhookOptions{Tolerance: cfg.Tolerance}
+		if cfg.Now != nil {
+			verifyOpts.Now = cfg.Now()
+		}
+
+		result, err := doslaw.VerifyWebhookSignature(cfg.Secret, rawBody, c.Request.Header, verifyOpts)
+		if err != nil {
+			code := string(doslaw.ErrCodeWebhookSignatureInvalid)
+			var verifyErr *doslaw.WebhookVerificationError
+			if errors.As(err, &verifyErr) {
+				code = string(verifyErr.Code)
+			}
+			c.AbortWithStatusJSON(http.StatusUnauthorized, gin.H{
+				"error": gin.H{
+					"code":    code,
+					"message": err.Error(),
+				},
+			})
+			return
+		}
+
+		event, err := doslaw.ParseWebhookEvent(rawBody)
+		if err != nil || strings.TrimSpace(string(event.EventType)) == "" {
+			c.AbortWithStatusJSON(http.StatusBadRequest, gin.H{
+				"error": gin.H{
+					"code":    "INVALID_WEBHOOK_PAYLOAD",
+					"message": "verified webhook payload is missing required fields",
+				},
+			})
+			return
+		}
+		bodyID := strings.TrimSpace(event.DeliveryID)
+		if bodyID == "" || !strings.EqualFold(bodyID, result.DeliveryID) {
+			c.AbortWithStatusJSON(http.StatusUnauthorized, gin.H{
+				"error": gin.H{
+					"code":    string(doslaw.ErrCodeWebhookSignatureInvalid),
+					"message": "signed payload delivery_id is missing or does not match X-DOS-Legal-Delivery-Id header",
+				},
+			})
+			return
+		}
+
+		if cache.MarkSeen(result.DeliveryID) {
+			c.AbortWithStatusJSON(http.StatusConflict, gin.H{
+				"error": gin.H{
+					"code":        "WEBHOOK_DUPLICATE_DELIVERY",
+					"message":     "webhook delivery_id was already processed",
+					"delivery_id": result.DeliveryID,
+				},
+			})
+			return
+		}
+
+		c.Request.Body = io.NopCloser(bytes.NewReader(rawBody))
+		c.Set(ginVerifiedWebhookKey, &doslawguard.VerifiedWebhook{
+			Verification: result,
+			Event:        event,
+			RawBody:      rawBody,
+		})
+		completed := false
+		defer func() {
+			if !completed || c.Writer.Status() >= http.StatusInternalServerError {
+				cache.Forget(result.DeliveryID)
+			}
+		}()
+		c.Next()
+		completed = true
+	}
+}
+
+// RegisterDosLawGinRoutes mounts the DOS Legal webhook and compliance guard
+// endpoints onto an existing *gin.Engine.
+func RegisterDosLawGinRoutes(r *gin.Engine, client *doslaw.Client, webhookSecret string) error {
+	guard, err := doslawguard.NewLegalGuardHandler(doslawguard.LegalGuardConfig{
+		Client:        client,
+		WebhookSecret: webhookSecret,
+	})
+	if err != nil {
+		return err
+	}
+
+	// Native Gin webhook route with GinWebhookMiddleware:
+	r.POST(
+		"/webhooks/dos-law",
+		GinWebhookMiddleware(doslawguard.WebhookMiddlewareConfig{Secret: webhookSecret}),
+		func(c *gin.Context) {
+			raw, exists := c.Get(ginVerifiedWebhookKey)
+			if !exists {
+				c.AbortWithStatusJSON(http.StatusUnauthorized, gin.H{"error": "missing verified webhook"})
+				return
+			}
+			verified, ok := raw.(*doslawguard.VerifiedWebhook)
+			if !ok || verified == nil {
+				c.AbortWithStatusJSON(http.StatusUnauthorized, gin.H{"error": "invalid verified webhook context"})
+				return
+			}
+			c.JSON(http.StatusOK, doslawguard.WebhookAckResponse{
+				Status:             "accepted",
+				DeliveryID:         verified.Verification.DeliveryID,
+				EventType:          verified.Event.EventType,
+				DocURI:             verified.Event.DocURI,
+				DocNumber:          verified.Event.DocNumber,
+				TaxCode:            verified.Event.TaxCode,
+				IsConsolidatedVBHN: doslaw.IsConsolidatedLegalDocRef(verified.Event.DocURI, verified.Event.DocNumber),
+			})
+		},
+	)
+
+	// Reuse the stdlib net/http LegalGuardHandler directly for compliance guards:
+	r.POST("/guard/invoice-risk", gin.WrapF(guard.HandleInvoiceRisk))
+	r.POST("/guard/citation-audit", gin.WrapF(guard.HandleCitationAudit))
+	return nil
+}

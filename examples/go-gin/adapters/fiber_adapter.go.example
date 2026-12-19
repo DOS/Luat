@@ -1,0 +1,234 @@
+// Drop-in Fiber v2 adapter template for DOS Legal Watch HMAC-SHA256 webhooks
+// and fail-closed compliance guard routes.
+//
+// This file uses the `.go.example` suffix so `examples/go-gin/go.mod` remains
+// strictly zero-dependency. To use in your Fiber service:
+//   1. Copy this file into your project as `fiber_adapter.go`
+//   2. Run `go get github.com/gofiber/fiber/v2`
+//   3. Wire `RegisterDosLawFiberRoutes(app, client, webhookSecret)`
+package adapters
+
+import (
+	"errors"
+	"net/http"
+	"strings"
+
+	doslawguard "github.com/DOS/Luat/examples/go-gin"
+	doslaw "github.com/DOS/Luat/sdks/go"
+	"github.com/gofiber/fiber/v2"
+)
+
+const fiberVerifiedWebhookKey = "doslaw.verified_webhook"
+
+// FiberWebhookMiddleware validates X-DOS-Legal-Timestamp, X-DOS-Legal-Delivery-Id,
+// and X-DOS-Legal-Signature (v1 HMAC-SHA256) with bounded body size (413),
+// constant-time verification (401), and ReplayCache deduplication (409).
+func FiberWebhookMiddleware(cfg doslawguard.WebhookMiddlewareConfig) fiber.Handler {
+	maxBytes := cfg.MaxBodyBytes
+	if maxBytes <= 0 {
+		maxBytes = doslawguard.DefaultMaxWebhookBodyBytes
+	}
+	cache := cfg.ReplayCache
+	if cache == nil {
+		ttl := doslawguard.DefaultReplayCacheTTL
+		if cfg.Tolerance > 0 && cfg.Tolerance*2 > ttl {
+			ttl = cfg.Tolerance * 2
+		}
+		cache = doslawguard.NewReplayCache(ttl, doslawguard.DefaultReplayCacheMaxEntries, cfg.Now)
+	}
+
+	return func(c *fiber.Ctx) error {
+		rawBody := c.Body()
+		if int64(len(rawBody)) > maxBytes {
+			return c.Status(fiber.StatusRequestEntityTooLarge).JSON(fiber.Map{
+				"error": fiber.Map{
+					"code":    "PAYLOAD_TOO_LARGE",
+					"message": "webhook payload exceeds maximum allowed size",
+				},
+			})
+		}
+
+		// Preserve multi-value headers so duplicate signature/timestamp headers are rejected.
+		headers := make(http.Header)
+		c.Request().Header.VisitAll(func(k, v []byte) {
+			headers.Add(string(k), string(v))
+		})
+
+		verifyOpts := doslaw.VerifyWebhookOptions{Tolerance: cfg.Tolerance}
+		if cfg.Now != nil {
+			verifyOpts.Now = cfg.Now()
+		}
+
+		result, err := doslaw.VerifyWebhookSignature(cfg.Secret, rawBody, headers, verifyOpts)
+		if err != nil {
+			code := string(doslaw.ErrCodeWebhookSignatureInvalid)
+			var verifyErr *doslaw.WebhookVerificationError
+			if errors.As(err, &verifyErr) {
+				code = string(verifyErr.Code)
+			}
+			return c.Status(fiber.StatusUnauthorized).JSON(fiber.Map{
+				"error": fiber.Map{
+					"code":    code,
+					"message": err.Error(),
+				},
+			})
+		}
+
+		event, err := doslaw.ParseWebhookEvent(rawBody)
+		if err != nil || strings.TrimSpace(string(event.EventType)) == "" {
+			return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{
+				"error": fiber.Map{
+					"code":    "INVALID_WEBHOOK_PAYLOAD",
+					"message": "verified webhook payload is missing required fields",
+				},
+			})
+		}
+		bodyID := strings.TrimSpace(event.DeliveryID)
+		if bodyID == "" || !strings.EqualFold(bodyID, result.DeliveryID) {
+			return c.Status(fiber.StatusUnauthorized).JSON(fiber.Map{
+				"error": fiber.Map{
+					"code":    string(doslaw.ErrCodeWebhookSignatureInvalid),
+					"message": "signed payload delivery_id is missing or does not match X-DOS-Legal-Delivery-Id header",
+				},
+			})
+		}
+
+		if cache.MarkSeen(result.DeliveryID) {
+			return c.Status(fiber.StatusConflict).JSON(fiber.Map{
+				"error": fiber.Map{
+					"code":        "WEBHOOK_DUPLICATE_DELIVERY",
+					"message":     "webhook delivery_id was already processed",
+					"delivery_id": result.DeliveryID,
+				},
+			})
+		}
+
+		// Copy rawBody because Fiber reuses underlying request buffers across requests.
+		bodyCopy := append([]byte(nil), rawBody...)
+		c.Locals(fiberVerifiedWebhookKey, &doslawguard.VerifiedWebhook{
+			Verification: result,
+			Event:        event,
+			RawBody:      bodyCopy,
+		})
+		completed := false
+		var nextErr error
+		defer func() {
+			if !completed || nextErr != nil || c.Response().StatusCode() >= fiber.StatusInternalServerError {
+				cache.Forget(result.DeliveryID)
+			}
+		}()
+		nextErr = c.Next()
+		completed = true
+		return nextErr
+	}
+}
+
+// RegisterDosLawFiberRoutes mounts the DOS Legal webhook and compliance guard
+// endpoints onto an existing *fiber.App (ensure fiber.Config{BodyLimit: 1 << 20}).
+func RegisterDosLawFiberRoutes(app *fiber.App, client *doslaw.Client, webhookSecret string) {
+	app.Post(
+		"/webhooks/dos-law",
+		FiberWebhookMiddleware(doslawguard.WebhookMiddlewareConfig{Secret: webhookSecret}),
+		func(c *fiber.Ctx) error {
+			verified, ok := c.Locals(fiberVerifiedWebhookKey).(*doslawguard.VerifiedWebhook)
+			if !ok || verified == nil {
+				return c.Status(fiber.StatusUnauthorized).JSON(fiber.Map{"error": "missing verified webhook"})
+			}
+			return c.Status(fiber.StatusOK).JSON(doslawguard.WebhookAckResponse{
+				Status:             "accepted",
+				DeliveryID:         verified.Verification.DeliveryID,
+				EventType:          verified.Event.EventType,
+				DocURI:             verified.Event.DocURI,
+				DocNumber:          verified.Event.DocNumber,
+				TaxCode:            verified.Event.TaxCode,
+				IsConsolidatedVBHN: doslaw.IsConsolidatedLegalDocRef(verified.Event.DocURI, verified.Event.DocNumber),
+			})
+		},
+	)
+
+	app.Post("/guard/invoice-risk", func(c *fiber.Ctx) error {
+		var req doslaw.CheckInvoiceVendorRiskRequest
+		if err := c.BodyParser(&req); err != nil {
+			return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{"error": "invalid JSON body"})
+		}
+		resp, err := client.CheckInvoiceVendorRisk(c.UserContext(), &req)
+		if err != nil {
+			var apiErr *doslaw.APIError
+			if errors.As(err, &apiErr) && apiErr.Code == doslaw.ErrCodeExecutionGateBlocked {
+				return c.Status(fiber.StatusUnprocessableEntity).JSON(doslawguard.InvoiceRiskGuardDecision{
+					Decision:             "hold",
+					ExecutionGateBlocked: true,
+					HumanReviewRequired:  true,
+					ErrorCode:            apiErr.Code,
+					Reasons:              []string{"upstream_execution_gate_blocked", apiErr.Message},
+				})
+			}
+			return c.Status(fiber.StatusBadGateway).JSON(doslawguard.InvoiceRiskGuardDecision{
+				Decision:            "hold",
+				HumanReviewRequired: true,
+				Reasons:             []string{"upstream_invoice_risk_error"},
+			})
+		}
+		return c.Status(fiber.StatusOK).JSON(doslawguard.EvaluateInvoiceRisk(resp))
+	})
+
+	app.Post("/guard/citation-audit", func(c *fiber.Ctx) error {
+		var req doslawguard.CitationAuditRequest
+		if err := c.BodyParser(&req); err != nil {
+			return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{"error": "invalid JSON body"})
+		}
+		verifyResp, err := client.VerifyCitation(c.UserContext(), &doslaw.VerifyCitationRequest{
+			ClaimText:      req.ClaimText,
+			CitedDocNumber: req.CitedDocNumber,
+			CitedArticle:   req.CitedArticle,
+			AsOfDate:       req.AsOfDate,
+		})
+		if err != nil {
+			var apiErr *doslaw.APIError
+			if errors.As(err, &apiErr) && apiErr.Code == doslaw.ErrCodeExecutionGateBlocked {
+				return c.Status(fiber.StatusUnprocessableEntity).JSON(doslawguard.CitationAuditDecision{
+					Decision:                 "hold",
+					ExecutionGateBlocked:     true,
+					HumanReviewRequired:      true,
+					ErrorCode:                apiErr.Code,
+					Reasons:                  []string{"upstream_execution_gate_blocked", apiErr.Message},
+					OperativeEvidence:        []doslaw.EvidenceItem{},
+					ConsolidatedVBHNEvidence: []doslaw.EvidenceItem{},
+				})
+			}
+			return c.Status(fiber.StatusBadGateway).JSON(doslawguard.CitationAuditDecision{
+				Decision:                 "hold",
+				HumanReviewRequired:      true,
+				Reasons:                  []string{"upstream_citation_verify_error"},
+				OperativeEvidence:        []doslaw.EvidenceItem{},
+				ConsolidatedVBHNEvidence: []doslaw.EvidenceItem{},
+			})
+		}
+		var impactResp *doslaw.AssessRegulatoryImpactResponse
+		if req.Impact != nil {
+			impactResp, err = client.AssessRegulatoryImpact(c.UserContext(), req.Impact)
+			if err != nil {
+				var apiErr *doslaw.APIError
+				if errors.As(err, &apiErr) && apiErr.Code == doslaw.ErrCodeExecutionGateBlocked {
+					return c.Status(fiber.StatusUnprocessableEntity).JSON(doslawguard.CitationAuditDecision{
+						Decision:                 "hold",
+						ExecutionGateBlocked:     true,
+						HumanReviewRequired:      true,
+						ErrorCode:                apiErr.Code,
+						Reasons:                  []string{"upstream_execution_gate_blocked", apiErr.Message},
+						OperativeEvidence:        []doslaw.EvidenceItem{},
+						ConsolidatedVBHNEvidence: []doslaw.EvidenceItem{},
+					})
+				}
+				return c.Status(fiber.StatusBadGateway).JSON(doslawguard.CitationAuditDecision{
+					Decision:                 "hold",
+					HumanReviewRequired:      true,
+					Reasons:                  []string{"upstream_regulatory_impact_error"},
+					OperativeEvidence:        []doslaw.EvidenceItem{},
+					ConsolidatedVBHNEvidence: []doslaw.EvidenceItem{},
+				})
+			}
+		}
+		return c.Status(fiber.StatusOK).JSON(doslawguard.EvaluateCitationAudit(req.CitedDocURI, req.CitedDocNumber, verifyResp, impactResp))
+	})
+}
