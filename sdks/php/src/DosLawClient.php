@@ -7,7 +7,7 @@ namespace Dos\Law;
 /**
  * Zero-dependency REST v1 client for the DOS Legal Core API (https://api.dos.ai/v1/law).
  *
- * Covers all 26 REST v1 operations (19 core legal + 7 Business Risk & Entitlements)
+ * Covers all 27 REST v1 operations (20 core legal + 7 Business Risk & Entitlements)
  * plus GET /openapi.json, bounded 429/503 retries honoring Retry-After,
  * X-Request-Id capture, injectable HTTP transport, and pure PHP cURL with
  * automatic stream_context_create fallback.
@@ -29,6 +29,7 @@ final class DosLawClient
     private const MAX_WATCHLIST_OFFSET = 10_000;
     private const MAX_REINSTATEMENT_NOTICE_CHARS = 128;
     private const MAX_EVIDENCE_NOTE_CHARS = 4000;
+    private const MAX_IMPACT_DOMAINS = 20;
     private const UUID_PATTERN = '/\A[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\z/i';
     private const ISO_DATE_PATTERN = '/\A([0-9]{4})-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])\z/';
 
@@ -113,7 +114,7 @@ final class DosLawClient
     }
 
     // =========================================================================
-    // 26 REST v1 Operations (19 Core Legal + 7 Business Risk) + OpenAPI Discovery
+    // 27 REST v1 Operations (20 Core Legal + 7 Business Risk) + OpenAPI Discovery
     // =========================================================================
 
     /**
@@ -366,6 +367,22 @@ final class DosLawClient
         }
 
         return $this->request('POST', '/compliance/obligations', [], $payload, true);
+    }
+
+    /**
+     * POST /compliance/impact — Deterministic before-vs-after regulatory impact assessment
+     * correlating clause-level legal diffs between `date_a` and `date_b` with `human_approved`
+     * compliance obligation deltas (always `human_review_required: true`).
+     * Note: `tenant_org_id` is strictly server-bound and rejected if supplied.
+     *
+     * @param array<string, mixed> $params
+     * @return array<string, mixed>
+     */
+    public function assessRegulatoryImpact(array $params): array
+    {
+        $payload = self::buildAssessRegulatoryImpactPayload($params);
+
+        return $this->request('POST', '/compliance/impact', [], $payload, true);
     }
 
     /**
@@ -1129,6 +1146,184 @@ final class DosLawClient
         }
 
         return $payload;
+    }
+
+    /**
+     * Validate and build normalized payload for assessRegulatoryImpact (shared by REST and MCP).
+     *
+     * @param array<string, mixed> $params
+     * @return array<string, mixed>
+     */
+    public static function buildAssessRegulatoryImpactPayload(array $params): array
+    {
+        if (array_key_exists('tenant_org_id', $params)) {
+            throw new \InvalidArgumentException(
+                'doslaw: assessRegulatoryImpact rejects tenant_org_id (tenant is strictly server-bound)'
+            );
+        }
+
+        $nodeUri = self::optionalTrimmedString($params['node_uri'] ?? null);
+        $docUri = self::optionalTrimmedString($params['doc_uri'] ?? null);
+        if ($nodeUri === null && $docUri === null) {
+            throw new \InvalidArgumentException(
+                'doslaw: assessRegulatoryImpact requires either node_uri or doc_uri'
+            );
+        }
+        if ($nodeUri !== null && !Uri::isValidCanonicalUri($nodeUri)) {
+            throw new \InvalidArgumentException(
+                'doslaw: assessRegulatoryImpact requires node_uri to be a valid canonical legal URI'
+            );
+        }
+        if ($docUri !== null && !Uri::isValidDocumentUri($docUri)) {
+            throw new \InvalidArgumentException(
+                'doslaw: assessRegulatoryImpact requires doc_uri to be a valid canonical document URI'
+            );
+        }
+
+        $dateA = self::requireIsoDate($params, 'date_a', 'assessRegulatoryImpact');
+        $dateB = self::requireIsoDate($params, 'date_b', 'assessRegulatoryImpact');
+        if ($dateA > $dateB) {
+            throw new \InvalidArgumentException(
+                'doslaw: assessRegulatoryImpact requires date_a <= date_b'
+            );
+        }
+
+        $entityProfile = null;
+        if (array_key_exists('entity_profile', $params) && $params['entity_profile'] !== null) {
+            $entityProfile = self::validateEntityProfile($params['entity_profile'], 'assessRegulatoryImpact');
+        }
+
+        $entityProfileId = null;
+        if (array_key_exists('entity_profile_id', $params) && $params['entity_profile_id'] !== null) {
+            $entityProfileId = self::requireUuid($params['entity_profile_id'], 'entity_profile_id', 'assessRegulatoryImpact');
+        }
+
+        $projectId = null;
+        if (array_key_exists('project_id', $params) && $params['project_id'] !== null) {
+            $projectId = self::requireUuid($params['project_id'], 'project_id', 'assessRegulatoryImpact');
+        }
+
+        if ($entityProfile === null && $entityProfileId === null && $projectId === null) {
+            throw new \InvalidArgumentException(
+                'doslaw: assessRegulatoryImpact requires entity_profile, entity_profile_id, or project_id'
+            );
+        }
+
+        $payload = [
+            'date_a' => $dateA,
+            'date_b' => $dateB,
+        ];
+        if ($nodeUri !== null) {
+            $payload['node_uri'] = $nodeUri;
+        }
+        if ($docUri !== null) {
+            $payload['doc_uri'] = $docUri;
+        }
+        if ($entityProfile !== null) {
+            $payload['entity_profile'] = $entityProfile;
+        }
+        if ($entityProfileId !== null) {
+            $payload['entity_profile_id'] = $entityProfileId;
+        }
+        if ($projectId !== null) {
+            $payload['project_id'] = $projectId;
+        }
+
+        if (array_key_exists('domains', $params) && $params['domains'] !== null) {
+            if (!is_array($params['domains'])) {
+                throw new \InvalidArgumentException(
+                    'doslaw: assessRegulatoryImpact domains must be an array of non-empty strings'
+                );
+            }
+            if (count($params['domains']) > self::MAX_IMPACT_DOMAINS) {
+                throw new \InvalidArgumentException(
+                    sprintf('doslaw: assessRegulatoryImpact domains must contain at most %d items', self::MAX_IMPACT_DOMAINS)
+                );
+            }
+            $domains = [];
+            foreach ($params['domains'] as $d) {
+                if (!is_string($d) || trim($d) === '') {
+                    throw new \InvalidArgumentException(
+                        'doslaw: assessRegulatoryImpact domains must contain only non-empty strings'
+                    );
+                }
+                $domains[] = trim($d);
+            }
+            $payload['domains'] = $domains;
+        }
+
+        return $payload;
+    }
+
+    /**
+     * Validate and normalize an inline compliance entity_profile object.
+     *
+     * @return array<string, mixed>
+     */
+    private static function validateEntityProfile(mixed $rawProfile, string $method): array
+    {
+        if (!is_array($rawProfile) || $rawProfile === []) {
+            throw new \InvalidArgumentException(
+                sprintf('doslaw: %s entity_profile must be a non-empty associative array', $method)
+            );
+        }
+        if (array_key_exists('tenant_org_id', $rawProfile)) {
+            throw new \InvalidArgumentException(
+                sprintf('doslaw: %s entity_profile rejects tenant_org_id (tenant is strictly server-bound)', $method)
+            );
+        }
+
+        $entityType = self::optionalTrimmedString($rawProfile['entity_type'] ?? null);
+        if ($entityType === null || !in_array($entityType, Constants::ENTITY_TYPES, true)) {
+            throw new \InvalidArgumentException(
+                sprintf('doslaw: %s entity_profile requires a valid entity_type', $method)
+            );
+        }
+
+        $normalized = ['entity_type' => $entityType];
+
+        if (array_key_exists('tax_method', $rawProfile) && $rawProfile['tax_method'] !== null) {
+            $taxMethod = self::optionalTrimmedString($rawProfile['tax_method']);
+            if ($taxMethod === null || !in_array($taxMethod, Constants::TAX_METHODS, true)) {
+                throw new \InvalidArgumentException(
+                    sprintf('doslaw: %s entity_profile invalid tax_method', $method)
+                );
+            }
+            $normalized['tax_method'] = $taxMethod;
+        }
+
+        if (array_key_exists('annual_revenue_vnd', $rawProfile) && $rawProfile['annual_revenue_vnd'] !== null) {
+            $rev = $rawProfile['annual_revenue_vnd'];
+            if ((!is_int($rev) && !is_float($rev)) || !is_finite((float) $rev) || $rev < 0) {
+                throw new \InvalidArgumentException(
+                    sprintf('doslaw: %s entity_profile annual_revenue_vnd must be a non-negative finite number', $method)
+                );
+            }
+            $normalized['annual_revenue_vnd'] = $rev;
+        }
+
+        if (array_key_exists('employee_count', $rawProfile) && $rawProfile['employee_count'] !== null) {
+            $emp = $rawProfile['employee_count'];
+            if (!is_int($emp) || $emp < 0) {
+                throw new \InvalidArgumentException(
+                    sprintf('doslaw: %s entity_profile employee_count must be a non-negative integer', $method)
+                );
+            }
+            $normalized['employee_count'] = $emp;
+        }
+
+        foreach (['industry_code', 'region_code'] as $strKey) {
+            if (array_key_exists($strKey, $rawProfile) && $rawProfile[$strKey] !== null) {
+                if (!is_string($rawProfile[$strKey]) || trim($rawProfile[$strKey]) === '') {
+                    throw new \InvalidArgumentException(
+                        sprintf('doslaw: %s entity_profile %s must be a non-empty string', $method, $strKey)
+                    );
+                }
+                $normalized[$strKey] = trim($rawProfile[$strKey]);
+            }
+        }
+
+        return $normalized;
     }
 
     /**

@@ -10,8 +10,8 @@ namespace Dos\Law;
  *
  * Supports initialize + notifications/initialized handshake, Mcp-Session-Id
  * sticky session tracking, MCP-Protocol-Version header, JSON & SSE parsing,
- * bounded 429/503 retries on safe calls, listTools, callTool, and all 13
- * canonical typed tool helpers (11 core legal + 2 Business Risk).
+ * bounded 429/503 retries on safe calls, listTools, callTool, and all 14
+ * canonical typed tool helpers (12 core legal + 2 Business Risk).
  */
 final class DosLawMcpClient
 {
@@ -190,7 +190,7 @@ final class DosLawMcpClient
     }
 
     // =========================================================================
-    // 13 Typed Canonical MCP Tool Helpers (11 Core Legal + 2 Business Risk)
+    // 14 Typed Canonical MCP Tool Helpers (12 Core Legal + 2 Business Risk)
     // =========================================================================
 
     /**
@@ -377,6 +377,22 @@ final class DosLawMcpClient
         }
 
         return $this->callTool('check_obligations', $args);
+    }
+
+    /**
+     * Call `assess_regulatory_impact` MCP tool for deterministic before-vs-after
+     * regulatory impact assessment correlating clause-level legal diffs between
+     * `date_a` and `date_b` with `human_approved` compliance obligation deltas
+     * (always `human_review_required: true`).
+     *
+     * @param array<string, mixed> $params
+     * @return array<string, mixed>
+     */
+    public function assessRegulatoryImpact(array $params): array
+    {
+        $payload = DosLawClient::buildAssessRegulatoryImpactPayload($params);
+
+        return $this->callTool('assess_regulatory_impact', $payload);
     }
 
     /**

@@ -411,7 +411,13 @@ function verifyHmac(array &$errors, array $vectors, array $webhookEvents): array
  * @param list<string> $errors
  * @return list<string>
  */
-function verifyRest(array &$errors, string $baseUrl, string $apiKey, bool $enableBusinessRisk = false): array
+function verifyRest(
+    array &$errors,
+    string $baseUrl,
+    string $apiKey,
+    bool $enableBusinessRisk = false,
+    bool $enableRegulatoryImpact = false,
+): array
 {
     try {
         requireLoopbackEndpoint($baseUrl, 'REST');
@@ -730,6 +736,27 @@ function verifyRest(array &$errors, string $baseUrl, string $apiKey, bool $enabl
             ]);
             checkCondition($errors, !empty($corr['request_id']) && !empty($corr['status']), 'createBusinessRiskCorrection assertion failed');
         }
+
+        if ($enableRegulatoryImpact) {
+            // 27. assessRegulatoryImpact
+            $impact = $client->assessRegulatoryImpact([
+                'node_uri' => 'vn/nd/2020/123-nd-cp/art-10/cl-2',
+                'date_a' => '2025-01-01',
+                'date_b' => '2026-07-01',
+                'entity_profile' => [
+                    'entity_type' => 'sme',
+                    'tax_method' => 'deduction',
+                ],
+                'domains' => ['tax', 'einvoice'],
+            ]);
+            checkCondition(
+                $errors,
+                ($impact['target_uri'] ?? '') === 'vn/nd/2020/123-nd-cp/art-10/cl-2' &&
+                    ($impact['human_review_required'] ?? false) === true &&
+                    in_array($impact['impact_level'] ?? '', Constants::REGULATORY_IMPACT_LEVELS, true),
+                'assessRegulatoryImpact assertion failed'
+            );
+        }
     } catch (\Throwable $e) {
         $errors[] = 'REST conformance exception: ' . $e->getMessage();
         return [];
@@ -766,6 +793,9 @@ function verifyRest(array &$errors, string $baseUrl, string $apiKey, bool $enabl
             ['DELETE', '/v1/law/risk/watchlist/01950000-0000-7000-8000-000000000040', false],
             ['POST', '/v1/law/risk/corrections', true],
         ]);
+    }
+    if ($enableRegulatoryImpact) {
+        $expectedRoutes[] = ['POST', '/v1/law/compliance/impact', true];
     }
 
     checkCondition(
@@ -858,7 +888,14 @@ function verifyRest(array &$errors, string $baseUrl, string $apiKey, bool $enabl
  * @param list<string> $expectedTools
  * @return list<string>
  */
-function verifyMcp(array &$errors, string $endpoint, string $apiKey, array $expectedTools, bool $enableBusinessRisk = false): array
+function verifyMcp(
+    array &$errors,
+    string $endpoint,
+    string $apiKey,
+    array $expectedTools,
+    bool $enableBusinessRisk = false,
+    bool $enableRegulatoryImpact = false,
+): array
 {
     try {
         requireLoopbackEndpoint($endpoint, 'MCP');
@@ -905,8 +942,8 @@ function verifyMcp(array &$errors, string $endpoint, string $apiKey, array $expe
         $tools = $toolsRes['tools'] ?? [];
         checkCondition(
             $errors,
-            is_array($tools) && (count($tools) === 11 || count($tools) === 13),
-            sprintf('MCP tools/list expected 11 or 13 tools, got %d', is_array($tools) ? count($tools) : 0)
+            is_array($tools) && (count($tools) === 11 || count($tools) === 13 || count($tools) === 14),
+            sprintf('MCP tools/list expected 11, 13, or 14 tools, got %d', is_array($tools) ? count($tools) : 0)
         );
         $gotNames = is_array($tools)
             ? array_map(static fn (array $t): string => (string) ($t['name'] ?? ''), $tools)
@@ -915,6 +952,7 @@ function verifyMcp(array &$errors, string $endpoint, string $apiKey, array $expe
             checkCondition($errors, $gotNames === array_values($expectedTools), 'MCP tools/list names diverged');
         }
         $hasBusinessRisk = $enableBusinessRisk || in_array('check_business_risk', $gotNames, true);
+        $hasRegulatoryImpact = $enableRegulatoryImpact || in_array('assess_regulatory_impact', $gotNames, true);
 
         $assertToolResult = static function (string $label, string $expectedTool, array $res) use (&$errors): bool {
             $sc = $res['structuredContent'] ?? null;
@@ -950,6 +988,18 @@ function verifyMcp(array &$errors, string $endpoint, string $apiKey, array $expe
             verifyTaxCode($errors);
             $toolCalls[] = ['check_business_risk', fn (): array => $mcp->checkBusinessRisk(['tax_code' => '0101234567'])];
             $toolCalls[] = ['check_invoice_vendor_risk', fn (): array => $mcp->checkInvoiceVendorRisk(['tax_code' => '0101234567', 'invoice_date' => '2026-01-15'])];
+        }
+        if ($hasRegulatoryImpact) {
+            $toolCalls[] = [
+                'assess_regulatory_impact',
+                fn (): array => $mcp->assessRegulatoryImpact([
+                    'node_uri' => 'vn/nd/2020/123-nd-cp/art-10/cl-2',
+                    'date_a' => '2025-01-01',
+                    'date_b' => '2026-07-01',
+                    'entity_profile' => ['entity_type' => 'sme', 'tax_method' => 'deduction'],
+                    'domains' => ['tax'],
+                ]),
+            ];
         }
 
         foreach ($toolCalls as [$toolName, $fn]) {
@@ -1012,6 +1062,7 @@ $out = [
 ];
 $executed = 0;
 $enableBusinessRisk = !empty($cfg['enableBusinessRisk']);
+$enableRegulatoryImpact = !empty($cfg['enableRegulatoryImpact']);
 
 if (!empty($modes['all']) || !empty($modes['constants'])) {
     if (isset($cfg['constants']) && is_array($cfg['constants'])) {
@@ -1047,7 +1098,7 @@ if (!empty($modes['all']) || !empty($modes['hmac'])) {
 if (!empty($modes['all']) || !empty($modes['rest'])) {
     if (!empty($cfg['restBaseUrl'])) {
         $executed++;
-        $out['restRoutes'] = verifyRest($errors, (string) $cfg['restBaseUrl'], (string) ($cfg['restApiKey'] ?? ''), $enableBusinessRisk);
+        $out['restRoutes'] = verifyRest($errors, (string) $cfg['restBaseUrl'], (string) ($cfg['restApiKey'] ?? ''), $enableBusinessRisk, $enableRegulatoryImpact);
     } elseif (empty($modes['all'])) {
         $errors[] = 'rest mode requested without restBaseUrl input';
     }
@@ -1059,7 +1110,7 @@ if (!empty($modes['all']) || !empty($modes['mcp'])) {
         $expectedMcpTools = isset($cfg['expectedMcpTools']) && is_array($cfg['expectedMcpTools'])
             ? array_values($cfg['expectedMcpTools'])
             : [];
-        $out['mcpTools'] = verifyMcp($errors, (string) $cfg['mcpEndpoint'], (string) ($cfg['mcpApiKey'] ?? ''), $expectedMcpTools, $enableBusinessRisk);
+        $out['mcpTools'] = verifyMcp($errors, (string) $cfg['mcpEndpoint'], (string) ($cfg['mcpApiKey'] ?? ''), $expectedMcpTools, $enableBusinessRisk, $enableRegulatoryImpact);
     } elseif (empty($modes['all'])) {
         $errors[] = 'mcp mode requested without mcpEndpoint input';
     }
