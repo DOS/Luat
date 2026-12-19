@@ -1,0 +1,17 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net8.0</TargetFramework>
+    <RollForward>Major</RollForward>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <IsPackable>false</IsPackable>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\Dos.Law.AspNetCore\Dos.Law.AspNetCore.csproj" />
+    <ProjectReference Include="..\..\..\..\sdks\dotnet\src\Dos.Law\Dos.Law.csproj" />
+  </ItemGroup>
+
+</Project>
