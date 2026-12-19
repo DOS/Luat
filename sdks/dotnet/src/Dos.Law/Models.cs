@@ -1061,6 +1061,188 @@ public sealed class CheckObligationsResponse
 }
 
 /// <summary>
+/// Request payload for <c>POST /compliance/impact</c> and MCP <c>assess_regulatory_impact</c>.
+/// Supply either <see cref="NodeUri"/> or <see cref="DocUri"/>, and at least one of
+/// <see cref="EntityProfile"/>, <see cref="EntityProfileId"/>, or <see cref="ProjectId"/>.
+/// </summary>
+public sealed class AssessRegulatoryImpactRequest
+{
+    /// <summary>Optional Canonical structural node URI (or document URI) to evaluate.</summary>
+    [JsonPropertyName("node_uri")]
+    public string? NodeUri { get; set; }
+
+    /// <summary>Optional Canonical document URI to evaluate.</summary>
+    [JsonPropertyName("doc_uri")]
+    public string? DocUri { get; set; }
+
+    /// <summary>Baseline evaluation date (<c>YYYY-MM-DD</c>); must be &lt;= <see cref="DateB"/>.</summary>
+    [JsonPropertyName("date_a")]
+    public string DateA { get; set; } = string.Empty;
+
+    /// <summary>Target evaluation date (<c>YYYY-MM-DD</c>); must be &gt;= <see cref="DateA"/>.</summary>
+    [JsonPropertyName("date_b")]
+    public string DateB { get; set; } = string.Empty;
+
+    /// <summary>Optional inline entity profile for stateless regulatory impact assessment.</summary>
+    [JsonPropertyName("entity_profile")]
+    public EntityProfile? EntityProfile { get; set; }
+
+    /// <summary>Optional saved tenant entity profile UUID.</summary>
+    [JsonPropertyName("entity_profile_id")]
+    public string? EntityProfileId { get; set; }
+
+    /// <summary>Optional saved tenant project UUID.</summary>
+    [JsonPropertyName("project_id")]
+    public string? ProjectId { get; set; }
+
+    /// <summary>Optional legal domain filter slugs (maximum 20 items).</summary>
+    [JsonPropertyName("domains")]
+    public IReadOnlyList<string>? Domains { get; set; }
+}
+
+/// <summary>
+/// Before-vs-after delta for a human-approved compliance obligation modified between <c>date_a</c> and <c>date_b</c>.
+/// </summary>
+public sealed class ModifiedObligationDelta
+{
+    /// <summary>Canonical rule code (e.g., <c>VAT_MONTHLY_FILING</c>).</summary>
+    [JsonPropertyName("rule_code")]
+    public string RuleCode { get; set; } = string.Empty;
+
+    /// <summary>Legal domain slug.</summary>
+    [JsonPropertyName("domain")]
+    public string Domain { get; set; } = string.Empty;
+
+    /// <summary>Display title of the obligation.</summary>
+    [JsonPropertyName("title")]
+    public string Title { get; set; } = string.Empty;
+
+    /// <summary>Obligation snapshot at <c>date_a</c>.</summary>
+    [JsonPropertyName("before")]
+    public ComplianceObligation Before { get; set; } = new();
+
+    /// <summary>Obligation snapshot at <c>date_b</c>.</summary>
+    [JsonPropertyName("after")]
+    public ComplianceObligation After { get; set; } = new();
+
+    /// <summary>List of obligation field names that changed between <see cref="Before"/> and <see cref="After"/>.</summary>
+    [JsonPropertyName("changed_fields")]
+    public IReadOnlyList<string> ChangedFields { get; set; } = Array.Empty<string>();
+
+    /// <summary>Human-readable summary of the obligation delta.</summary>
+    [JsonPropertyName("change_summary")]
+    public string ChangeSummary { get; set; } = string.Empty;
+}
+
+/// <summary>
+/// Clause-level legal text diff summary attached to <see cref="AssessRegulatoryImpactResponse"/>.
+/// </summary>
+public sealed class RegulatoryImpactDiffSummary
+{
+    /// <summary>Canonical node URI compared.</summary>
+    [JsonPropertyName("node_uri")]
+    public string NodeUri { get; set; } = string.Empty;
+
+    /// <summary>Version UUID at <c>date_a</c>, or <see langword="null"/>.</summary>
+    [JsonPropertyName("version_a_id")]
+    public string? VersionAId { get; set; }
+
+    /// <summary>Version UUID at <c>date_b</c>, or <see langword="null"/>.</summary>
+    [JsonPropertyName("version_b_id")]
+    public string? VersionBId { get; set; }
+
+    /// <summary>Whether the underlying legal provision changed between the two dates.</summary>
+    [JsonPropertyName("changed")]
+    public bool Changed { get; set; }
+
+    /// <summary>Count of added diff hunks.</summary>
+    [JsonPropertyName("added_hunks")]
+    public int AddedHunks { get; set; }
+
+    /// <summary>Count of deleted diff hunks.</summary>
+    [JsonPropertyName("deleted_hunks")]
+    public int DeletedHunks { get; set; }
+
+    /// <summary>Count of replaced diff hunks.</summary>
+    [JsonPropertyName("replaced_hunks")]
+    public int ReplacedHunks { get; set; }
+
+    /// <summary>Optional official document number of the amending instrument.</summary>
+    [JsonPropertyName("amending_doc_number")]
+    public string? AmendingDocNumber { get; set; }
+
+    /// <summary>Optional Canonical document URI of the amending instrument.</summary>
+    [JsonPropertyName("amending_doc_uri")]
+    public string? AmendingDocUri { get; set; }
+
+    /// <summary>Optional effective date (<c>YYYY-MM-DD</c>) of the amendment.</summary>
+    [JsonPropertyName("amendment_effective_date")]
+    public string? AmendmentEffectiveDate { get; set; }
+}
+
+/// <summary>
+/// Response from <c>POST /compliance/impact</c> and MCP <c>assess_regulatory_impact</c>.
+/// </summary>
+public sealed class AssessRegulatoryImpactResponse
+{
+    /// <summary>Resolved Canonical target URI evaluated.</summary>
+    [JsonPropertyName("target_uri")]
+    public string TargetUri { get; set; } = string.Empty;
+
+    /// <summary>Baseline evaluation date (<c>YYYY-MM-DD</c>).</summary>
+    [JsonPropertyName("date_a")]
+    public string DateA { get; set; } = string.Empty;
+
+    /// <summary>Target evaluation date (<c>YYYY-MM-DD</c>).</summary>
+    [JsonPropertyName("date_b")]
+    public string DateB { get; set; } = string.Empty;
+
+    /// <summary>Overall regulatory impact severity (see <see cref="RegulatoryImpactLevel"/>).</summary>
+    [JsonPropertyName("impact_level")]
+    public string ImpactLevel { get; set; } = string.Empty;
+
+    /// <summary>Newly applicable human-approved obligations introduced between <c>date_a</c> and <c>date_b</c>.</summary>
+    [JsonPropertyName("added_obligations")]
+    public IReadOnlyList<ComplianceObligation> AddedObligations { get; set; } = Array.Empty<ComplianceObligation>();
+
+    /// <summary>Existing human-approved obligations modified between <c>date_a</c> and <c>date_b</c>.</summary>
+    [JsonPropertyName("modified_obligations")]
+    public IReadOnlyList<ModifiedObligationDelta> ModifiedObligations { get; set; } = Array.Empty<ModifiedObligationDelta>();
+
+    /// <summary>Previously applicable obligations no longer in force at <c>date_b</c>.</summary>
+    [JsonPropertyName("removed_obligations")]
+    public IReadOnlyList<ComplianceObligation> RemovedObligations { get; set; } = Array.Empty<ComplianceObligation>();
+
+    /// <summary>Distinct canonical rule codes affected by the regulatory change.</summary>
+    [JsonPropertyName("affected_rule_codes")]
+    public IReadOnlyList<string> AffectedRuleCodes { get; set; } = Array.Empty<string>();
+
+    /// <summary>Recommended compliance action items.</summary>
+    [JsonPropertyName("action_items")]
+    public IReadOnlyList<string> ActionItems { get; set; } = Array.Empty<string>();
+
+    /// <summary>Transition guidance and grandfathering notes.</summary>
+    [JsonPropertyName("transition_notes")]
+    public IReadOnlyList<string> TransitionNotes { get; set; } = Array.Empty<string>();
+
+    /// <summary>Correlated clause-level legal text diff summary.</summary>
+    [JsonPropertyName("diff_summary")]
+    public RegulatoryImpactDiffSummary DiffSummary { get; set; } = new();
+
+    /// <summary>Source provision version UUIDs backing the assessment.</summary>
+    [JsonPropertyName("source_version_ids")]
+    public IReadOnlyList<string> SourceVersionIds { get; set; } = Array.Empty<string>();
+
+    /// <summary>Always <see langword="true"/>: deterministic impact assessments require human legal review before execution.</summary>
+    [JsonPropertyName("human_review_required")]
+    public bool HumanReviewRequired { get; set; }
+
+    /// <summary>Non-fatal warnings.</summary>
+    [JsonPropertyName("warnings")]
+    public IReadOnlyList<string> Warnings { get; set; } = Array.Empty<string>();
+}
+
+/// <summary>
 /// Request payload for <c>POST /watch/subscriptions</c> and MCP <c>subscribe_changes</c>.
 /// Note: <c>tenant_org_id</c> is bound exclusively server-side and is intentionally absent from this type.
 /// </summary>

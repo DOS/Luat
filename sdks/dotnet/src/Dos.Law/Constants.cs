@@ -307,6 +307,36 @@ public static class LawConstants
         WatchDeliveryMode.InAppOnly,
         WatchDeliveryMode.Webhook,
     ]);
+
+    /// <summary>All canonical regulatory impact severity levels for <c>POST /compliance/impact</c>.</summary>
+    public static IReadOnlyList<string> RegulatoryImpactLevels { get; } = Array.AsReadOnly(
+    [
+        RegulatoryImpactLevel.None,
+        RegulatoryImpactLevel.Low,
+        RegulatoryImpactLevel.Medium,
+        RegulatoryImpactLevel.High,
+        RegulatoryImpactLevel.Critical,
+    ]);
+
+    /// <summary>All canonical entity type values for <see cref="EntityProfile"/>.</summary>
+    public static IReadOnlyList<string> EntityTypes { get; } = Array.AsReadOnly(
+    [
+        EntityType.Sme,
+        EntityType.Hkd,
+        EntityType.Llc,
+        EntityType.Jsc,
+        EntityType.Fdi,
+        EntityType.Individual,
+        EntityType.Other,
+    ]);
+
+    /// <summary>All canonical tax calculation method values for <see cref="EntityProfile"/>.</summary>
+    public static IReadOnlyList<string> TaxMethods { get; } = Array.AsReadOnly(
+    [
+        TaxMethod.Deduction,
+        TaxMethod.Direct,
+        TaxMethod.Presumptive,
+    ]);
 }
 
 /// <summary>Canonical DOS Legal API error code constants.</summary>
@@ -701,6 +731,25 @@ public static class ImpactLevel
     public const string High = "high";
 
     /// <summary>Critical impact.</summary>
+    public const string Critical = "critical";
+}
+
+/// <summary>Regulatory impact severity classification constants for <c>POST /compliance/impact</c>.</summary>
+public static class RegulatoryImpactLevel
+{
+    /// <summary>No obligation impact detected.</summary>
+    public const string None = "none";
+
+    /// <summary>Low regulatory impact.</summary>
+    public const string Low = "low";
+
+    /// <summary>Medium regulatory impact.</summary>
+    public const string Medium = "medium";
+
+    /// <summary>High regulatory impact.</summary>
+    public const string High = "high";
+
+    /// <summary>Critical regulatory impact.</summary>
     public const string Critical = "critical";
 }
 
