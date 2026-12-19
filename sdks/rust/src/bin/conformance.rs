@@ -14,14 +14,14 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use dos_law::{
-    classify_tax_code_kind, extract_document_uri, headers_map_to_pairs, is_loopback_host,
-    is_valid_canonical_uri, is_valid_document_uri, is_valid_tax_code, parse_canonical_uri,
-    parse_webhook_event, sign_webhook_payload, verify_webhook_signature, DosLawClient,
-    DosLawClientConfig, DosLawError, DosLawMcpClient, DosLawMcpClientConfig, HttpRequest,
-    HttpResponse, HttpTransport, JsonValue, SignWebhookOptions, StdHttpTransport,
-    VerifyWebhookOptions, DEFAULT_BASE_URL, DEFAULT_MCP_URL, DEFAULT_USER_AGENT,
-    HEADER_WEBHOOK_TIMESTAMP, LAW_ERROR_CODES, MCP_PROTOCOL_VERSION, SEARCH_IN_SCOPES,
-    VIETNAM_PROVINCE_CODES,
+    classify_tax_code_kind, extract_document_uri, headers_map_to_pairs,
+    is_consolidated_legal_doc_ref, is_loopback_host, is_valid_canonical_uri, is_valid_document_uri,
+    is_valid_tax_code, parse_canonical_uri, parse_webhook_event, sign_webhook_payload,
+    verify_webhook_signature, DosLawClient, DosLawClientConfig, DosLawError, DosLawMcpClient,
+    DosLawMcpClientConfig, HttpRequest, HttpResponse, HttpTransport, JsonValue, SignWebhookOptions,
+    StdHttpTransport, VerifyWebhookOptions, DEFAULT_BASE_URL, DEFAULT_MCP_URL, DEFAULT_USER_AGENT,
+    HEADER_WEBHOOK_TIMESTAMP, LAW_ERROR_CODES, MCP_PROTOCOL_VERSION, REGULATORY_IMPACT_BASES,
+    SEARCH_IN_SCOPES, VIETNAM_PROVINCE_CODES,
 };
 
 #[derive(Default)]
@@ -424,6 +424,66 @@ fn verify_constants(rep: &mut Reporter, want: &JsonValue) {
             }
         }
     }
+    if let Some(bases) = want.get_array("regulatoryImpactBases") {
+        let want_vec: Vec<&str> = bases.iter().filter_map(JsonValue::as_str).collect();
+        rep.check(REGULATORY_IMPACT_BASES == want_vec.as_slice(), || {
+            format!("REGULATORY_IMPACT_BASES diverged: want {want_vec:?}")
+        });
+    }
+    rep.check(
+        REGULATORY_IMPACT_BASES == ["mapped_obligations", "unmapped_text_change", "no_change"],
+        || format!("REGULATORY_IMPACT_BASES unexpected: {REGULATORY_IMPACT_BASES:?}"),
+    );
+}
+
+fn verify_vbhn_vectors(rep: &mut Reporter) {
+    let cases: &[(Option<&str>, Option<&str>, bool)] = &[
+        (Some("vn/vbhn/2025/01-vbhn-vpqh"), None, true),
+        (Some("VN/VBHN/2025/01-vbhn-vpqh"), None, true),
+        (Some("  vn/vbhn/2025/01-vbhn-vpqh/art-1  "), None, true),
+        (None, Some("01/VBHN-VPQH"), true),
+        (None, Some("VBHN 02/2025"), true),
+        (None, Some("2025-vbhn-btc"), true),
+        (None, Some("VBHN"), true),
+        (Some("vn/nd/2020/123-nd-cp"), Some("01/VBHN-VPQH"), true),
+        (Some("not-a-uri"), Some("01/VBHN-VPQH"), true),
+        (None, Some("abcVBHNdef"), false),
+        (Some("vn/nd/2020/123-nd-cp"), Some("123/2020/NĐ-CP"), false),
+        (None, None, false),
+    ];
+    for &(doc_uri, doc_number, want) in cases {
+        let got = is_consolidated_legal_doc_ref(doc_uri, doc_number);
+        rep.check(got == want, || {
+            format!(
+                "is_consolidated_legal_doc_ref({doc_uri:?}, {doc_number:?}) = {got}, want {want}"
+            )
+        });
+    }
+}
+
+fn verify_optional_impact_and_vbhn_fields(rep: &mut Reporter, label: &str, val: &JsonValue) {
+    if let Some(basis) = val.get("impact_basis").filter(|v| !v.is_null()) {
+        rep.check(
+            basis
+                .as_str()
+                .is_some_and(|s| REGULATORY_IMPACT_BASES.contains(&s)),
+            || format!("{label}: invalid impact_basis {basis:?}"),
+        );
+    }
+    if let Some(acts) = val.get("operative_amending_acts").filter(|v| !v.is_null()) {
+        rep.check(acts.as_array().is_some(), || {
+            format!("{label}: operative_amending_acts must be an array, got {acts:?}")
+        });
+    }
+    if let Some(obj_map) = val.as_object() {
+        for (k, v) in obj_map {
+            if k.starts_with("consolidated_source_") && !v.is_null() {
+                rep.check(v.as_str().is_some_and(|s| !s.is_empty()), || {
+                    format!("{label}: {k} must be a non-empty string, got {v:?}")
+                });
+            }
+        }
+    }
 }
 
 fn verify_uris(rep: &mut Reporter, vectors: &[JsonValue]) -> usize {
@@ -512,6 +572,7 @@ fn verify_uris(rep: &mut Reporter, vectors: &[JsonValue]) -> usize {
             || format!("extract_document_uri({:?}) mismatch", p.raw),
         );
     }
+    verify_vbhn_vectors(rep);
     checked
 }
 
@@ -834,6 +895,9 @@ fn verify_rest(
         }),
         || format!("get_law_as_of failed: {as_of:?}"),
     );
+    if let Ok(ref v) = as_of {
+        verify_optional_impact_and_vbhn_fields(rep, "get_law_as_of", v);
+    }
 
     // 5. CheckEffectiveness -> POST /effectiveness
     let eff = client.check_effectiveness(&obj(vec![
@@ -1174,6 +1238,9 @@ fn verify_rest(
                 .is_ok_and(|v| v.get_bool("human_review_required") == Some(true)),
             || format!("assess_regulatory_impact failed: {impact:?}"),
         );
+        if let Ok(ref v) = impact {
+            verify_optional_impact_and_vbhn_fields(rep, "assess_regulatory_impact", v);
+        }
 
         expected_routes.push(("POST", "/v1/law/compliance/impact", true));
     }

@@ -9,9 +9,10 @@ use std::thread;
 use std::time::Duration;
 
 use dos_law::{
-    DosLawClient, DosLawClientConfig, DosLawError, DosLawMcpClient, DosLawMcpClientConfig,
-    JsonValue, CANONICAL_MCP_TOOLS, DEFAULT_BASE_URL, DEFAULT_MCP_URL, DEFAULT_USER_AGENT,
-    LAW_ERROR_CODES, MCP_PROTOCOL_VERSION, SDK_VERSION, VIETNAM_PROVINCE_CODES,
+    is_consolidated_legal_doc_ref, DosLawClient, DosLawClientConfig, DosLawError, DosLawMcpClient,
+    DosLawMcpClientConfig, JsonValue, CANONICAL_MCP_TOOLS, DEFAULT_BASE_URL, DEFAULT_MCP_URL,
+    DEFAULT_USER_AGENT, LAW_ERROR_CODES, MCP_PROTOCOL_VERSION, REGULATORY_IMPACT_BASES,
+    SDK_VERSION, VIETNAM_PROVINCE_CODES,
 };
 
 fn obj(pairs: Vec<(&str, JsonValue)>) -> JsonValue {
@@ -147,7 +148,119 @@ fn constants_match_canonical_spec() {
     assert_eq!(VIETNAM_PROVINCE_CODES.len(), 64);
     assert_eq!(LAW_ERROR_CODES.len(), 13);
     assert_eq!(CANONICAL_MCP_TOOLS.len(), 14);
+    assert_eq!(
+        REGULATORY_IMPACT_BASES,
+        &["mapped_obligations", "unmapped_text_change", "no_change"]
+    );
     assert_eq!(DEFAULT_USER_AGENT, format!("dos-law-rust/{SDK_VERSION}"));
+}
+
+#[test]
+fn consolidated_legal_doc_ref_and_impact_vbhn_fields() {
+    assert!(is_consolidated_legal_doc_ref(
+        Some("vn/vbhn/2025/01-vbhn-vpqh"),
+        None
+    ));
+    assert!(is_consolidated_legal_doc_ref(
+        Some("VN/VBHN/2025/01-vbhn-vpqh/art-2"),
+        None
+    ));
+    assert!(is_consolidated_legal_doc_ref(None, Some("01/VBHN-VPQH")));
+    assert!(is_consolidated_legal_doc_ref(None, Some("VBHN 02/2025")));
+    assert!(is_consolidated_legal_doc_ref(None, Some("2025-vbhn-btc")));
+    assert!(is_consolidated_legal_doc_ref(None, Some("VBHN")));
+    assert!(!is_consolidated_legal_doc_ref(None, Some("abcVBHNdef")));
+    assert!(!is_consolidated_legal_doc_ref(
+        Some("vn/nd/2020/123-nd-cp"),
+        Some("123/2020/NĐ-CP")
+    ));
+
+    let (base, handle) = spawn_mock_server(2, |req| {
+        let body = match (req.method.as_str(), req.path.as_str()) {
+            ("POST", "/v1/law/compliance/impact") => r#"{
+                "target_uri": "vn/nd/2020/123-nd-cp/art-10/cl-2",
+                "impact_level": "high",
+                "impact_basis": "unmapped_text_change",
+                "operative_amending_acts": [
+                    {"doc_uri": "vn/nd/2025/70-nd-cp", "doc_number": "70/2025/NĐ-CP"}
+                ],
+                "human_review_required": true
+            }"#
+            .to_string(),
+            ("GET", "/v1/law/as-of") => r#"{
+                "doc_uri": "vn/nd/2020/123-nd-cp",
+                "as_of_date": "2025-12-31",
+                "consolidation_type": "official_vbhn",
+                "consolidated_source_doc_uri": "vn/vbhn/2025/01-vbhn-vpqh",
+                "consolidated_source_doc_number": "01/VBHN-VPQH",
+                "consolidated_source_issued_date": "2025-08-01",
+                "operative_amending_acts": [
+                    {"doc_uri": "vn/nd/2025/70-nd-cp", "doc_number": "70/2025/NĐ-CP"}
+                ]
+            }"#
+            .to_string(),
+            _ => r#"{"ok":false}"#.to_string(),
+        };
+        (
+            200,
+            vec![("Content-Type", "application/json".to_string())],
+            body,
+            false,
+        )
+    });
+
+    let client = DosLawClient::with_config(
+        DosLawClientConfig::new("dos_sk_test_key_123456")
+            .with_base_url(format!("{base}/v1/law"))
+            .with_max_retries(0),
+    )
+    .expect("client");
+
+    let impact = client
+        .assess_regulatory_impact(&obj(vec![
+            (
+                "node_uri",
+                JsonValue::from("vn/nd/2020/123-nd-cp/art-10/cl-2"),
+            ),
+            ("date_a", JsonValue::from("2025-01-01")),
+            ("date_b", JsonValue::from("2026-07-01")),
+            (
+                "entity_profile",
+                obj(vec![("entity_type", JsonValue::from("sme"))]),
+            ),
+        ]))
+        .expect("assess_regulatory_impact");
+    let basis = impact.get_str("impact_basis").expect("impact_basis");
+    assert!(REGULATORY_IMPACT_BASES.contains(&basis));
+    assert_eq!(basis, "unmapped_text_change");
+    assert_eq!(
+        impact
+            .get_array("operative_amending_acts")
+            .expect("operative_amending_acts")
+            .len(),
+        1
+    );
+
+    let as_of = client
+        .get_law_as_of("vn/nd/2020/123-nd-cp", "2025-12-31", Some("vi"))
+        .expect("get_law_as_of");
+    let src_uri = as_of.get_str("consolidated_source_doc_uri");
+    let src_num = as_of.get_str("consolidated_source_doc_number");
+    assert!(is_consolidated_legal_doc_ref(src_uri, src_num));
+    assert_eq!(
+        as_of.get_str("consolidated_source_issued_date"),
+        Some("2025-08-01")
+    );
+    assert_eq!(
+        as_of
+            .get_array("operative_amending_acts")
+            .expect("operative_amending_acts")
+            .len(),
+        1
+    );
+
+    let recorded = handle.join().expect("server");
+    assert_eq!(recorded.len(), 2);
 }
 
 #[test]

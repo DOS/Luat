@@ -98,6 +98,10 @@ pub const TAX_METHODS: [&str; 3] = ["deduction", "direct", "presumptive"];
 /// All 3 e-invoice types.
 pub const INVOICE_TYPES: [&str; 3] = ["vat_einvoice", "sales_einvoice", "pos_cash_register"];
 
+/// All 3 canonical regulatory impact basis values (`assess_regulatory_impact`).
+pub const REGULATORY_IMPACT_BASES: &[&str] =
+    &["mapped_obligations", "unmapped_text_change", "no_change"];
+
 /// All 13 canonical DOS Legal API error codes (`specs/evidence-pack.schema.json`).
 pub const LAW_ERROR_CODES: [&str; 13] = [
     "INVALID_URI",

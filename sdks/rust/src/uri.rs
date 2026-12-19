@@ -300,6 +300,66 @@ pub fn build_node_uri(doc_uri: &str, segments: &[StructuralSegment]) -> Result<S
     parse_canonical_uri(&candidate).map(|p| p.raw)
 }
 
+fn is_vbhn_boundary(ch: char) -> bool {
+    ch == '/' || ch == '-' || ch.is_whitespace()
+}
+
+fn contains_vbhn_token(raw: &str) -> bool {
+    let bytes = raw.as_bytes();
+    if bytes.len() < 4 {
+        return false;
+    }
+    for i in 0..=bytes.len() - 4 {
+        if bytes[i..i + 4].eq_ignore_ascii_case(b"vbhn") {
+            let prev_ok = match raw[..i].chars().next_back() {
+                None => true,
+                Some(ch) => is_vbhn_boundary(ch),
+            };
+            let next_ok = match raw[i + 4..].chars().next() {
+                None => true,
+                Some(ch) => is_vbhn_boundary(ch),
+            };
+            if prev_ok && next_ok {
+                return true;
+            }
+        }
+    }
+    false
+}
+
+/// Reports whether a legal document reference (`doc_uri` and/or `doc_number`)
+/// identifies a Vietnamese consolidated legal document (Văn bản hợp nhất / VBHN).
+///
+/// Semantics match upstream `DOS/DOS.AI#11148`:
+/// 1. If trimmed `doc_uri` is non-empty: returns `true` if it starts with ASCII
+///    case-insensitive `"vn/vbhn/"` or `parse_canonical_uri(trimmed)` succeeds
+///    with `doc_type == "vbhn"` (parse errors are ignored and fall through to `doc_number`).
+/// 2. If trimmed `doc_number` is non-empty: returns `true` if the ASCII
+///    case-insensitive token `"vbhn"` appears bounded on both sides by start/end
+///    of string, `'/'`, `'-'`, or Unicode whitespace (`char::is_whitespace`).
+/// 3. Otherwise returns `false`.
+pub fn is_consolidated_legal_doc_ref(doc_uri: Option<&str>, doc_number: Option<&str>) -> bool {
+    if let Some(raw_uri) = doc_uri {
+        let trimmed = raw_uri.trim();
+        if !trimmed.is_empty() {
+            let has_vbhn_prefix =
+                trimmed.len() >= 8 && trimmed.as_bytes()[..8].eq_ignore_ascii_case(b"vn/vbhn/");
+            if has_vbhn_prefix || parse_canonical_uri(trimmed).is_ok_and(|p| p.doc_type == "vbhn") {
+                return true;
+            }
+        }
+    }
+
+    if let Some(raw_number) = doc_number {
+        let trimmed = raw_number.trim();
+        if !trimmed.is_empty() && contains_vbhn_token(trimmed) {
+            return true;
+        }
+    }
+
+    false
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -368,5 +428,77 @@ mod tests {
     fn normalizes_vietnamese_doc_number() {
         assert_eq!(normalize_doc_number("123/2020/NĐ-CP"), "123-2020-nd-cp");
         assert_eq!(normalize_doc_number("  78/2021/TT-BTC  "), "78-2021-tt-btc");
+    }
+
+    #[test]
+    fn detects_consolidated_legal_doc_refs() {
+        // Positive cases via doc_uri
+        assert!(is_consolidated_legal_doc_ref(
+            Some("vn/vbhn/2025/01-vbhn-vpqh"),
+            None
+        ));
+        assert!(is_consolidated_legal_doc_ref(
+            Some("VN/VBHN/2025/01-vbhn-vpqh"),
+            None
+        ));
+        assert!(is_consolidated_legal_doc_ref(
+            Some("  Vn/VbHn/2025/01-vbhn-vpqh/art-10  "),
+            None
+        ));
+        assert!(is_consolidated_legal_doc_ref(
+            Some("vn/vbhn/non-canonical-trailing-segment"),
+            None
+        ));
+        assert!(is_consolidated_legal_doc_ref(Some("vn/vbhn/điều-1"), None));
+
+        // Positive cases via doc_number
+        assert!(is_consolidated_legal_doc_ref(None, Some("01/VBHN-VPQH")));
+        assert!(is_consolidated_legal_doc_ref(None, Some("VBHN 02/2025")));
+        assert!(is_consolidated_legal_doc_ref(None, Some("2025-vbhn-btc")));
+        assert!(is_consolidated_legal_doc_ref(None, Some("VBHN")));
+        assert!(is_consolidated_legal_doc_ref(None, Some("  vbhn  ")));
+        assert!(is_consolidated_legal_doc_ref(
+            None,
+            Some("Số\u{00A0}VBHN\u{2003}01")
+        ));
+        assert!(is_consolidated_legal_doc_ref(None, Some("Số/VBHN/Độc")));
+        assert!(is_consolidated_legal_doc_ref(
+            None,
+            Some("abcVBHN/01/VBHN-VPQH")
+        ));
+
+        // Fallback from non-vbhn or invalid doc_uri to doc_number
+        assert!(is_consolidated_legal_doc_ref(
+            Some("vn/nd/2020/123-nd-cp"),
+            Some("01/VBHN-VPQH")
+        ));
+        assert!(is_consolidated_legal_doc_ref(
+            Some("invalid-uri"),
+            Some("VBHN 02/2025")
+        ));
+        assert!(is_consolidated_legal_doc_ref(
+            Some("vn/vbhn"),
+            Some("2025-vbhn-btc")
+        ));
+
+        // Negative cases
+        assert!(!is_consolidated_legal_doc_ref(None, None));
+        assert!(!is_consolidated_legal_doc_ref(Some(""), Some("")));
+        assert!(!is_consolidated_legal_doc_ref(Some("   "), Some("   ")));
+        assert!(!is_consolidated_legal_doc_ref(None, Some("abcVBHNdef")));
+        assert!(!is_consolidated_legal_doc_ref(None, Some("abcVBHN")));
+        assert!(!is_consolidated_legal_doc_ref(None, Some("VBHNdef")));
+        assert!(!is_consolidated_legal_doc_ref(None, Some("VBHN_01")));
+        assert!(!is_consolidated_legal_doc_ref(None, Some("01.VBHN.2025")));
+        assert!(!is_consolidated_legal_doc_ref(None, Some("SốVBHNĐộc")));
+        assert!(!is_consolidated_legal_doc_ref(None, Some("vbh")));
+        assert!(!is_consolidated_legal_doc_ref(
+            Some("vn/nd/2020/123-nd-cp"),
+            Some("123/2020/NĐ-CP")
+        ));
+        assert!(!is_consolidated_legal_doc_ref(
+            Some("vn/vbhn"),
+            Some("123/2020/NĐ-CP")
+        ));
     }
 }
