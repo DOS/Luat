@@ -8,8 +8,10 @@ import {
   DosLawApiError,
   DosLawClient,
   EFFECTIVENESS_STATUSES,
+  REGULATORY_IMPACT_BASES,
   SEARCH_IN_SCOPES,
   VIETNAM_PROVINCE_CODES,
+  type AssessRegulatoryImpactResponse,
   type BrowseCatalogInput,
   type BrowseCatalogItem,
   type BrowseCatalogOutput,
@@ -25,6 +27,9 @@ import {
   type JurisdictionScope,
   type LawErrorCode,
   type LegalLocale,
+  type OperativeAmendingAct,
+  type RegulatoryImpactBasis,
+  type RegulatoryImpactDiffSummary,
   type SearchInScope,
   type SearchLawsParams,
   type VietnamProvinceCode,
@@ -1930,5 +1935,81 @@ describe("DosLawClient", () => {
     );
 
     assert.equal(calls.length, beforeReject);
+  });
+
+  it("supports #11148 impact_basis, operative_amending_acts, and VBHN consolidated source fields on assessRegulatoryImpact", async () => {
+    assert.deepEqual(REGULATORY_IMPACT_BASES, [
+      "mapped_obligations",
+      "unmapped_text_change",
+      "no_change",
+    ]);
+
+    const operativeAct: OperativeAmendingAct = {
+      doc_uri: "vn/nd/2025/70-nd-cp",
+      doc_number: "70/2025/NĐ-CP",
+      effective_date: "2025-06-01",
+      relation_type: "amends",
+      affected_node_uris: ["vn/nd/2020/123-nd-cp/art-10"],
+    };
+    const basis: RegulatoryImpactBasis = "unmapped_text_change";
+    const diffSummary: RegulatoryImpactDiffSummary = {
+      node_uri: "vn/nd/2020/123-nd-cp/art-10",
+      version_a_id: "01950000-0000-7000-8000-000000000301",
+      version_b_id: "01950000-0000-7000-8000-000000000302",
+      changed: true,
+      added_hunks: 1,
+      deleted_hunks: 0,
+      replaced_hunks: 1,
+      amending_doc_number: "70/2025/NĐ-CP",
+      amending_doc_uri: "vn/nd/2025/70-nd-cp",
+      amendment_effective_date: "2025-06-01",
+      operative_amending_acts: [operativeAct],
+      consolidated_source_doc_number: "01/VBHN-BTC",
+      consolidated_source_doc_uri: "vn/vbhn/2025/01-vbhn-btc",
+      consolidated_source_effective_date: "2025-07-01",
+    };
+    const mockResponse: AssessRegulatoryImpactResponse = {
+      target_uri: "vn/nd/2020/123-nd-cp/art-10",
+      date_a: "2025-01-01",
+      date_b: "2025-07-01",
+      impact_level: "medium",
+      impact_basis: basis,
+      added_obligations: [],
+      modified_obligations: [],
+      removed_obligations: [],
+      affected_rule_codes: [],
+      action_items: ["Review unmapped statutory text change."],
+      transition_notes: [],
+      diff_summary: diffSummary,
+      source_version_ids: ["01950000-0000-7000-8000-000000000302"],
+      human_review_required: true,
+      warnings: [],
+    };
+
+    const client = new DosLawClient({
+      apiKey: "dos_sk_test_key",
+      fetch: async () =>
+        new Response(JSON.stringify(mockResponse), {
+          status: 200,
+          headers: { "content-type": "application/json" },
+        }),
+    });
+
+    const res = await client.assessRegulatoryImpact({
+      node_uri: "vn/nd/2020/123-nd-cp/art-10",
+      date_a: "2025-01-01",
+      date_b: "2025-07-01",
+      entity_profile: { entity_type: "sme" },
+    });
+
+    assert.equal(res.impact_basis, "unmapped_text_change");
+    assert.deepEqual(res.diff_summary.operative_amending_acts, [operativeAct]);
+    assert.equal(res.diff_summary.consolidated_source_doc_number, "01/VBHN-BTC");
+    assert.equal(
+      res.diff_summary.consolidated_source_doc_uri,
+      "vn/vbhn/2025/01-vbhn-btc"
+    );
+    assert.equal(res.diff_summary.consolidated_source_effective_date, "2025-07-01");
+    assert.equal(res.diff_summary.amending_doc_number, "70/2025/NĐ-CP");
   });
 });

@@ -4,12 +4,13 @@ import {
   buildDocumentUri,
   buildNodeUri,
   extractDocumentUri,
+  isConsolidatedLegalDocRef,
   isValidCanonicalUri,
   isValidDocumentUri,
   LEGAL_DOC_TYPES,
   normalizeDocNumber,
   parseCanonicalUri,
-} from "../src/uri.js";
+} from "../src/index.js";
 
 describe("Canonical URI helpers", () => {
   it("parses valid document and structural node URIs across canonical doc_types", () => {
@@ -53,5 +54,45 @@ describe("Canonical URI helpers", () => {
     assert.equal(isValidCanonicalUri("vn/nd/2020/123-nd-cp/cl-2/art-10"), false);
     assert.equal(isValidCanonicalUri("vn/nd/2020/123-nd-cp/part-1/app-1"), false);
     assert.equal(isValidCanonicalUri("vn/ND/2020/123-nd-cp"), false);
+  });
+
+  it("detects consolidated legal document references (VBHN) via URI or doc number", () => {
+    assert.equal(isConsolidatedLegalDocRef("vn/vbhn/2025/01-vbhn-btc"), true);
+    assert.equal(
+      isConsolidatedLegalDocRef("  VN/VBHN/2025/01-VBHN-BTC  "),
+      true
+    );
+    assert.equal(
+      isConsolidatedLegalDocRef("vn/vbhn/2025/01-vbhn-btc/art-10"),
+      true
+    );
+    assert.equal(isConsolidatedLegalDocRef(null, "01/VBHN-VPQH"), true);
+    assert.equal(isConsolidatedLegalDocRef(undefined, "VBHN 02/2025"), true);
+    assert.equal(isConsolidatedLegalDocRef("", "2025-vbhn-btc"), true);
+    assert.equal(isConsolidatedLegalDocRef("   ", "  vbhn  "), true);
+    // Falls through to docNumber when docUri is non-VBHN or unparseable
+    assert.equal(
+      isConsolidatedLegalDocRef("vn/nd/2025/70-nd-cp", "01/VBHN-VPQH"),
+      true
+    );
+    assert.equal(
+      isConsolidatedLegalDocRef("not-a-canonical-uri", "VBHN 02/2025"),
+      true
+    );
+
+    // Non-VBHN documents, substring false positives, and empty/nullish inputs
+    assert.equal(isConsolidatedLegalDocRef("vn/nd/2025/70-nd-cp"), false);
+    assert.equal(
+      isConsolidatedLegalDocRef("vn/nd/2025/70-nd-cp", "70/2025/NĐ-CP"),
+      false
+    );
+    assert.equal(isConsolidatedLegalDocRef(null, "70/2025/NĐ-CP"), false);
+    assert.equal(isConsolidatedLegalDocRef(null, "abcVBHNdef"), false);
+    assert.equal(isConsolidatedLegalDocRef(null, "VBHN123"), false);
+    assert.equal(isConsolidatedLegalDocRef(null, "123VBHN"), false);
+    assert.equal(isConsolidatedLegalDocRef("", ""), false);
+    assert.equal(isConsolidatedLegalDocRef("   ", "   "), false);
+    assert.equal(isConsolidatedLegalDocRef(null, null), false);
+    assert.equal(isConsolidatedLegalDocRef(), false);
   });
 });

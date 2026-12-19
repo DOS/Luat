@@ -70,6 +70,8 @@ const YEAR_PATTERN = /^(19\d{2}|20\d{2}|21\d{2})$/;
 const DOC_NUMBER_SLUG_PATTERN = /^[a-z0-9](?:[a-z0-9-]{0,62}[a-z0-9])?$/;
 const NODE_SEGMENT_PATTERN =
   /^(part|ch|sec|art|cl|pt|app)-([a-z0-9]+(?:-[a-z0-9]+)*)$/;
+const CONSOLIDATED_URI_PREFIX_PATTERN = /^vn\/vbhn\//i;
+const CONSOLIDATED_DOC_NUMBER_PATTERN = /(?:^|[\/\s-])vbhn(?:[\/\s-]|$)/i;
 
 export function normalizeDocNumber(rawNumber: string): string {
   return rawNumber
@@ -205,4 +207,30 @@ export function buildNodeUri(
     throw new Error(`Invalid Canonical Node URI: ${candidate}`);
   }
   return parsed.raw;
+}
+
+export function isConsolidatedLegalDocRef(
+  docUri?: string | null,
+  docNumber?: string | null
+): boolean {
+  const trimmedUri = typeof docUri === "string" ? docUri.trim() : "";
+  if (trimmedUri.length > 0) {
+    if (CONSOLIDATED_URI_PREFIX_PATTERN.test(trimmedUri)) {
+      return true;
+    }
+    try {
+      if (parseCanonicalUri(trimmedUri)?.docType === "vbhn") {
+        return true;
+      }
+    } catch {
+      // Ignore parse errors and fall through to docNumber check.
+    }
+  }
+
+  const trimmedNumber = typeof docNumber === "string" ? docNumber.trim() : "";
+  if (trimmedNumber.length > 0) {
+    return CONSOLIDATED_DOC_NUMBER_PATTERN.test(trimmedNumber);
+  }
+
+  return false;
 }

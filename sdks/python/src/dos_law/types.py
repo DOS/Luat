@@ -60,6 +60,16 @@ RelationType = Literal[
 ]
 ImpactLevel = Literal["low", "medium", "high", "critical"]
 RegulatoryImpactLevel = Literal["none", "low", "medium", "high", "critical"]
+RegulatoryImpactBasis = Literal[
+    "mapped_obligations",
+    "unmapped_text_change",
+    "no_change",
+]
+REGULATORY_IMPACT_BASES: tuple[RegulatoryImpactBasis, ...] = (
+    "mapped_obligations",
+    "unmapped_text_change",
+    "no_change",
+)
 WikiVerificationStatus = Literal["auto_generated", "stale", "verified"]
 CitationVerdict = Literal[
     "supported",
@@ -448,6 +458,14 @@ class ModifiedObligationDelta(TypedDict):
     change_summary: str
 
 
+class OperativeAmendingAct(TypedDict):
+    doc_uri: str
+    doc_number: NotRequired[str | None]
+    effective_date: NotRequired[str | None]
+    relation_type: NotRequired[str]
+    affected_node_uris: NotRequired[list[str]]
+
+
 class RegulatoryImpactDiffSummary(TypedDict):
     node_uri: str
     version_a_id: str | None
@@ -459,6 +477,10 @@ class RegulatoryImpactDiffSummary(TypedDict):
     amending_doc_number: NotRequired[str | None]
     amending_doc_uri: NotRequired[str | None]
     amendment_effective_date: NotRequired[str | None]
+    operative_amending_acts: NotRequired[list[OperativeAmendingAct]]
+    consolidated_source_doc_number: NotRequired[str | None]
+    consolidated_source_doc_uri: NotRequired[str | None]
+    consolidated_source_effective_date: NotRequired[str | None]
 
 
 class AssessRegulatoryImpactRequest(TypedDict):
@@ -483,6 +505,7 @@ class AssessRegulatoryImpactResponse(TypedDict):
     date_a: str
     date_b: str
     impact_level: RegulatoryImpactLevel
+    impact_basis: NotRequired[RegulatoryImpactBasis]
     added_obligations: list[ObligationSnapshot]
     modified_obligations: list[ModifiedObligationDelta]
     removed_obligations: list[ObligationSnapshot]

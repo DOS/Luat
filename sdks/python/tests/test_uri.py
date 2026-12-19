@@ -6,6 +6,7 @@ from dos_law import (
     build_document_uri,
     build_node_uri,
     extract_document_uri,
+    is_consolidated_legal_doc_ref,
     is_valid_canonical_uri,
     is_valid_document_uri,
     normalize_doc_number,
@@ -55,6 +56,40 @@ class CanonicalUriTests(unittest.TestCase):
         self.assertFalse(is_valid_canonical_uri("vn/nd/2020/123-nd-cp/cl-2/art-10"))
         self.assertFalse(is_valid_canonical_uri("vn/nd/2020/123-nd-cp/part-1/app-1"))
         self.assertFalse(is_valid_canonical_uri("vn/ND/2020/123-nd-cp"))
+
+    def test_is_consolidated_legal_doc_ref(self) -> None:
+        self.assertTrue(is_consolidated_legal_doc_ref("vn/vbhn/2025/01-vbhn-btc"))
+        self.assertTrue(
+            is_consolidated_legal_doc_ref("  VN/VBHN/2025/01-VBHN-BTC  ")
+        )
+        self.assertTrue(
+            is_consolidated_legal_doc_ref("vn/vbhn/2025/01-vbhn-btc/art-10")
+        )
+        self.assertTrue(is_consolidated_legal_doc_ref(None, "01/VBHN-VPQH"))
+        self.assertTrue(is_consolidated_legal_doc_ref(doc_number="VBHN 02/2025"))
+        self.assertTrue(is_consolidated_legal_doc_ref("", "2025-vbhn-btc"))
+        self.assertTrue(is_consolidated_legal_doc_ref("   ", "  vbhn  "))
+        # Falls through to doc_number when doc_uri is non-VBHN or unparseable
+        self.assertTrue(
+            is_consolidated_legal_doc_ref("vn/nd/2025/70-nd-cp", "01/VBHN-VPQH")
+        )
+        self.assertTrue(
+            is_consolidated_legal_doc_ref("not-a-canonical-uri", "VBHN 02/2025")
+        )
+
+        # Non-VBHN documents, substring false positives, and empty/None inputs
+        self.assertFalse(is_consolidated_legal_doc_ref("vn/nd/2025/70-nd-cp"))
+        self.assertFalse(
+            is_consolidated_legal_doc_ref("vn/nd/2025/70-nd-cp", "70/2025/NĐ-CP")
+        )
+        self.assertFalse(is_consolidated_legal_doc_ref(None, "70/2025/NĐ-CP"))
+        self.assertFalse(is_consolidated_legal_doc_ref(None, "abcVBHNdef"))
+        self.assertFalse(is_consolidated_legal_doc_ref(None, "VBHN123"))
+        self.assertFalse(is_consolidated_legal_doc_ref(None, "123VBHN"))
+        self.assertFalse(is_consolidated_legal_doc_ref("", ""))
+        self.assertFalse(is_consolidated_legal_doc_ref("   ", "   "))
+        self.assertFalse(is_consolidated_legal_doc_ref(None, None))
+        self.assertFalse(is_consolidated_legal_doc_ref())
 
 
 if __name__ == "__main__":

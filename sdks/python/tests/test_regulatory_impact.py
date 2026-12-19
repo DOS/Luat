@@ -5,6 +5,7 @@ import urllib.parse
 from typing import Any, Mapping, get_args
 
 from dos_law import (
+    REGULATORY_IMPACT_BASES,
     REGULATORY_IMPACT_LAW_TOOL_DEFINITIONS,
     AssessRegulatoryImpactRequest,
     AssessRegulatoryImpactResponse,
@@ -15,6 +16,8 @@ from dos_law import (
     HttpResponse,
     ModifiedObligationDelta,
     ObligationSnapshot,
+    OperativeAmendingAct,
+    RegulatoryImpactBasis,
     RegulatoryImpactDiffSummary,
     RegulatoryImpactLevel,
     async_execute_law_tool,
@@ -61,6 +64,13 @@ def _sample_impact_response() -> AssessRegulatoryImpactResponse:
         "changed_fields": ["due_date", "details_jsonb.threshold_vnd"],
         "change_summary": "Threshold lowered from 1B VND to 500M VND.",
     }
+    operative_act: OperativeAmendingAct = {
+        "doc_uri": "vn/nd/2025/70-2025-nd-cp",
+        "doc_number": "70/2025/NĐ-CP",
+        "effective_date": "2025-06-01",
+        "relation_type": "amends",
+        "affected_node_uris": ["vn/nd/2020/123-nd-cp/art-10"],
+    }
     diff_summary: RegulatoryImpactDiffSummary = {
         "node_uri": "vn/nd/2020/123-nd-cp/art-10",
         "version_a_id": SAMPLE_UUID_2,
@@ -72,12 +82,17 @@ def _sample_impact_response() -> AssessRegulatoryImpactResponse:
         "amending_doc_number": "70/2025/NĐ-CP",
         "amending_doc_uri": "vn/nd/2025/70-2025-nd-cp",
         "amendment_effective_date": "2025-06-01",
+        "operative_amending_acts": [operative_act],
+        "consolidated_source_doc_number": "01/VBHN-BTC",
+        "consolidated_source_doc_uri": "vn/vbhn/2025/01-vbhn-btc",
+        "consolidated_source_effective_date": "2025-07-01",
     }
     return {
         "target_uri": "vn/nd/2020/123-nd-cp/art-10",
         "date_a": "2025-01-01",
         "date_b": "2026-07-01",
         "impact_level": "high",
+        "impact_basis": "mapped_obligations",
         "added_obligations": [],
         "modified_obligations": [modified_delta],
         "removed_obligations": [],
@@ -97,6 +112,14 @@ class RegulatoryImpactTypesTests(unittest.TestCase):
             get_args(RegulatoryImpactLevel),
             ("none", "low", "medium", "high", "critical"),
         )
+        self.assertEqual(
+            REGULATORY_IMPACT_BASES,
+            ("mapped_obligations", "unmapped_text_change", "no_change"),
+        )
+        self.assertEqual(
+            get_args(RegulatoryImpactBasis),
+            REGULATORY_IMPACT_BASES,
+        )
         req: AssessRegulatoryImpactRequest = {
             "node_uri": "vn/nd/2020/123-nd-cp/art-10",
             "date_a": "2025-01-01",
@@ -108,6 +131,15 @@ class RegulatoryImpactTypesTests(unittest.TestCase):
         resp = _sample_impact_response()
         self.assertTrue(resp["human_review_required"])
         self.assertEqual(resp["impact_level"], "high")
+        self.assertEqual(resp["impact_basis"], "mapped_obligations")
+        self.assertEqual(
+            resp["diff_summary"]["consolidated_source_doc_uri"],
+            "vn/vbhn/2025/01-vbhn-btc",
+        )
+        self.assertEqual(
+            len(resp["diff_summary"]["operative_amending_acts"]),
+            1,
+        )
         self.assertEqual(len(REGULATORY_IMPACT_LAW_TOOL_DEFINITIONS), 1)
 
 
@@ -164,6 +196,23 @@ class RegulatoryImpactSyncClientTests(unittest.TestCase):
         )
         self.assertNotIn("tenant_org_id", captured["body"])
         self.assertEqual(res["impact_level"], "high")
+        self.assertEqual(res["impact_basis"], "mapped_obligations")
+        self.assertEqual(
+            res["diff_summary"]["operative_amending_acts"][0]["doc_uri"],
+            "vn/nd/2025/70-2025-nd-cp",
+        )
+        self.assertEqual(
+            res["diff_summary"]["consolidated_source_doc_number"],
+            "01/VBHN-BTC",
+        )
+        self.assertEqual(
+            res["diff_summary"]["consolidated_source_doc_uri"],
+            "vn/vbhn/2025/01-vbhn-btc",
+        )
+        self.assertEqual(
+            res["diff_summary"]["consolidated_source_effective_date"],
+            "2025-07-01",
+        )
         self.assertTrue(res["human_review_required"])
 
     def test_accepts_doc_uri_and_entity_profile_id_or_project_id_and_equal_dates(
@@ -486,6 +535,15 @@ class RegulatoryImpactMcpAndAsyncTests(unittest.TestCase):
                     entity_profile_id=SAMPLE_UUID_1,
                 )
                 self.assertTrue(rest_res["human_review_required"])
+                self.assertEqual(rest_res["impact_basis"], "mapped_obligations")
+                self.assertEqual(
+                    rest_res["diff_summary"]["consolidated_source_doc_uri"],
+                    "vn/vbhn/2025/01-vbhn-btc",
+                )
+                self.assertEqual(
+                    rest_res["diff_summary"]["operative_amending_acts"][0]["doc_number"],
+                    "70/2025/NĐ-CP",
+                )
 
                 with self.assertRaises(ValueError):
                     await client.assess_regulatory_impact(
