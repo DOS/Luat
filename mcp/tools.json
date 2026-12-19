@@ -807,6 +807,10 @@
             "type": "string",
             "enum": ["none", "low", "medium", "high", "critical"]
           },
+          "impact_basis": {
+            "type": "string",
+            "enum": ["mapped_obligations", "unmapped_text_change", "no_change"]
+          },
           "added_obligations": {
             "type": "array",
             "items": {
@@ -986,7 +990,28 @@
               "replaced_hunks": { "type": "integer", "minimum": 0 },
               "amending_doc_number": { "type": ["string", "null"], "minLength": 1 },
               "amending_doc_uri": { "type": ["string", "null"], "minLength": 8, "maxLength": 256 },
-              "amendment_effective_date": { "type": ["string", "null"], "format": "date" }
+              "amendment_effective_date": { "type": ["string", "null"], "format": "date" },
+              "operative_amending_acts": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": ["doc_uri"],
+                  "properties": {
+                    "doc_uri": { "type": "string", "minLength": 8, "maxLength": 256 },
+                    "doc_number": { "type": ["string", "null"], "minLength": 1 },
+                    "effective_date": { "type": ["string", "null"], "format": "date" },
+                    "relation_type": { "type": "string", "minLength": 1 },
+                    "affected_node_uris": {
+                      "type": "array",
+                      "items": { "type": "string", "minLength": 8, "maxLength": 256 }
+                    }
+                  }
+                }
+              },
+              "consolidated_source_doc_number": { "type": ["string", "null"], "minLength": 1 },
+              "consolidated_source_doc_uri": { "type": ["string", "null"], "minLength": 8, "maxLength": 256 },
+              "consolidated_source_effective_date": { "type": ["string", "null"], "format": "date" }
             }
           },
           "source_version_ids": {

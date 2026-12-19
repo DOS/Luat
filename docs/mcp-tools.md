@@ -84,7 +84,9 @@ All retrieval and verification tools return structured [`EvidencePack`](../specs
 
 ### 12. `assess_regulatory_impact`
 - **Parameters:** `node_uri?` or `doc_uri?` (at least one required, `8..256` chars), `date_a` (`YYYY-MM-DD`, required, `<= date_b`), `date_b` (`YYYY-MM-DD`, required), at least one of `entity_profile?` (`EntityProfile`), `entity_profile_id?` (UUID), or `project_id?` (UUID), plus optional `domains?` (up to 20 strings). `tenant_org_id` is strictly rejected (`additionalProperties: false`).
-- **Returns:** `{ target_uri, date_a, date_b, impact_level, added_obligations, modified_obligations, removed_obligations, affected_rule_codes, action_items, transition_notes, diff_summary, source_version_ids, human_review_required: true, warnings }`.
+- **Returns:** `{ target_uri, date_a, date_b, impact_level, impact_basis?, added_obligations, modified_obligations, removed_obligations, affected_rule_codes, action_items, transition_notes, diff_summary, source_version_ids, human_review_required: true, warnings }`:
+  - `impact_basis?` (`"mapped_obligations" | "unmapped_text_change" | "no_change"`): clarifies whether `impact_level` was driven by matched `human_approved` obligation deltas, an unmapped legal text change, or no change.
+  - `diff_summary` preserves `amending_doc_*` and adds optional `operative_amending_acts` (`OperativeAmendingAct[]`: `{ doc_uri, doc_number?, effective_date?, relation_type?, affected_node_uris? }`) alongside `consolidated_source_doc_number?`, `consolidated_source_doc_uri?`, and `consolidated_source_effective_date?` to separate official consolidated text (`vbhn`) provenance from operative amending acts.
 - **Execution Safety & REST Parity:** Paid tier (`law:read`). REST equivalent is `POST /v1/law/compliance/impact`. Only correlates `human_approved` compliance rules and always sets `human_review_required: true`.
 
 ### 13. `check_business_risk`

@@ -94,7 +94,9 @@ Mọi công cụ truy xuất và kiểm chứng đều trả về payload [`Evid
 
 ### 12. `assess_regulatory_impact`
 - **Tham số:** `node_uri?` hoặc `doc_uri?` (bắt buộc ít nhất một, `8..256` ký tự), `date_a` (`YYYY-MM-DD`, bắt buộc, `<= date_b`), `date_b` (`YYYY-MM-DD`, bắt buộc), ít nhất một trong `entity_profile?` (`EntityProfile`), `entity_profile_id?` (UUID) hoặc `project_id?` (UUID), và tùy chọn `domains?` (tối đa 20 chuỗi). Từ chối nghiêm ngặt `tenant_org_id` (`additionalProperties: false`).
-- **Kết quả:** `{ target_uri, date_a, date_b, impact_level, added_obligations, modified_obligations, removed_obligations, affected_rule_codes, action_items, transition_notes, diff_summary, source_version_ids, human_review_required: true, warnings }`.
+- **Kết quả:** `{ target_uri, date_a, date_b, impact_level, impact_basis?, added_obligations, modified_obligations, removed_obligations, affected_rule_codes, action_items, transition_notes, diff_summary, source_version_ids, human_review_required: true, warnings }`:
+  - `impact_basis?` (`"mapped_obligations" | "unmapped_text_change" | "no_change"`): giải thích cơ sở tính `impact_level` — từ thay đổi nghĩa vụ `human_approved` đã ánh xạ (`mapped_obligations`), thay đổi lời văn pháp lý chưa có quy tắc ánh xạ (`unmapped_text_change`), hoặc không thay đổi (`no_change`).
+  - `diff_summary` giữ nguyên các trường `amending_doc_*` và bổ sung tùy chọn `operative_amending_acts` (`OperativeAmendingAct[]`: `{ doc_uri, doc_number?, effective_date?, relation_type?, affected_node_uris? }`) cùng `consolidated_source_doc_number?`, `consolidated_source_doc_uri?`, `consolidated_source_effective_date?` để tách bạch nguồn Văn bản hợp nhất (`vbhn`) với văn bản sửa đổi có hiệu lực pháp lý trực tiếp.
 - **An toàn thực thi & REST:** Gói trả phí (`law:read`). Endpoint REST tương ứng là `POST /v1/law/compliance/impact`. Chỉ đối chiếu quy tắc tuân thủ đã duyệt `human_approved` và luôn đặt `human_review_required: true`.
 
 ### 13. `check_business_risk`
