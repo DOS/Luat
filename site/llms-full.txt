@@ -87,6 +87,7 @@ var pack = await client.SearchLawsAsync(new SearchLawsRequest { Query = "hóa đ
 
 ```java
 import ai.dos.law.DosLawClient;
+import java.util.Map;
 var client = DosLawClient.builder(System.getenv("DOS_API_KEY")).build();
 var pack = client.searchLaws(Map.of("query", "hóa đơn điện tử", "as_of_date", "2026-01-01", "limit", 5));
 ```
@@ -94,9 +95,14 @@ var pack = client.searchLaws(Map.of("query", "hóa đơn điện tử", "as_of_d
 ### Rust (`dos-law` in `sdks/rust`, Rust 1.75+)
 
 ```rust
-use dos_law::{DosLawClient, DosLawClientConfig, JsonValue};
-let client = DosLawClient::new(DosLawClientConfig::new(std::env::var("DOS_API_KEY")?))?;
-let pack = client.search_laws(&JsonValue::object(vec![("query", JsonValue::from("hóa đơn điện tử")), ("as_of_date", JsonValue::from("2026-01-01")), ("limit", JsonValue::from(5))]))?;
+use std::collections::BTreeMap;
+use dos_law::{DosLawClient, JsonValue};
+let client = DosLawClient::new(std::env::var("DOS_API_KEY")?)?;
+let mut params = BTreeMap::new();
+params.insert("query".into(), JsonValue::from("hóa đơn điện tử"));
+params.insert("as_of_date".into(), JsonValue::from("2026-01-01"));
+params.insert("limit".into(), JsonValue::from(5));
+let pack = client.search_laws(&JsonValue::Object(params))?;
 ```
 
 ### CLI Diagnostics (`dos-law-check`)

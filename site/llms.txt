@@ -1,6 +1,6 @@
 # DOS/Luat — Vietnamese Legal Intelligence Open Ecosystem (Luat.app)
 
-> Closed-Core, Open-Ecosystem Vietnamese Legal Intelligence Infrastructure (Apache-2.0). Unified REST API v1 (https://api.dos.ai/v1/law, 27 operations across 24 paths), Streamable HTTP MCP (https://api.dos.ai/mcp/law, MCP 2025-03-26, 14 tools), official TypeScript/Python/Go/PHP/.NET SDKs, 7 Agent Skills, Claude Code plugin & AI rules, Excel Office Scripts, and no-code templates backing https://luat.app.
+> Closed-Core, Open-Ecosystem Vietnamese Legal Intelligence Infrastructure (Apache-2.0). Unified REST API v1 (https://api.dos.ai/v1/law, 27 operations across 24 paths), Streamable HTTP MCP (https://api.dos.ai/mcp/law, MCP 2025-03-26, 14 tools), 7 zero-dependency SDKs (TypeScript/Python/Go/PHP/.NET/Java-Kotlin/Rust), 7 Agent Skills, Claude Code plugin & AI rules, Excel Office Scripts, and no-code templates backing https://luat.app.
 
 - Unified API Key & OAuth 2.1: 1 unified `dos_sk_...` key (or DOS.Me OAuth 2.1) at https://app.dos.ai and https://luat.app/api-mcp
 - MCP Registry ID: `ai.dos/law` (v0.11.0)
