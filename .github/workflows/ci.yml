@@ -15,6 +15,7 @@ jobs:
         with:
           node-version: 22
       - run: node scripts/validate-specs.mjs
+      - run: node scripts/validate-package-manifests.mjs
       - run: node scripts/validate-mcp-registry.mjs --require-mcp-name
       - run: node scripts/render-scoreboard.mjs --check
       - run: node scripts/build-docs-site.mjs --check
@@ -105,6 +106,7 @@ jobs:
           pnpm exec tsc --noEmit -p ../../examples/discord-law-bot/tsconfig.json &&
           pnpm exec tsc --noEmit -p ../../examples/teams-law-bot/tsconfig.json
       - run: node --experimental-strip-types scripts/run-conformance.mjs
+      - run: node --test tests/multi-registry-publishing.test.mjs
       - run: node --test tests/audit-citations-action.test.mjs
       - run: node --test tests/claude-agent-and-precommit.test.mjs
       - run: PYTHONPATH=sdks/python/src python -W error -m unittest discover -s tests -p "test_integrations_crewai_llamaindex.py" -v

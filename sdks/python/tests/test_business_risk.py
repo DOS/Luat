@@ -741,7 +741,7 @@ class BusinessRiskAsyncTests(unittest.IsolatedAsyncioTestCase):
         )
 
     def test_stage_a_version_stays_0_8_0(self) -> None:
-        self.assertEqual(dos_law.__version__, "0.11.0")
+        self.assertEqual(dos_law.__version__, "0.12.0")
 
 
 if __name__ == "__main__":

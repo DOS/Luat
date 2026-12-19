@@ -19,7 +19,7 @@ Tài liệu này theo dõi lộ trình phát triển của **Hệ sinh thái M�
 
 ---
 
-## Các cột mốc đã phát hành (`v0.1.0` – `v0.11.0`)
+## Các cột mốc đã phát hành (`v0.1.0` – `v0.12.0`)
 
 ### `v0.1.0` (2026-12-11) — Nền tảng Đặc tả, MCP, SDK TypeScript/Python & Conformance
 - Thiết lập cấu trúc repository Closed Core + Open Ecosystem (`Apache-2.0`) và kiểm tra ranh giới tự động.
@@ -120,6 +120,18 @@ Toàn bộ các hạng mục của đợt phát hành `v0.8.0` đã hoàn tất 
 | **SDK Java 17+ / Kotlin không phụ thuộc ngoài (`sdks/java`, `ai.dos:dos-law`)** | [`#185`](https://github.com/DOS/Luat/issues/185) (PR `#188`) | **Shipped:** Thuần thư viện chuẩn JDK 17+ (`java.net.http.HttpClient`, `javax.crypto.Mac`, zero `<dependencies>`) phủ đủ 27 tuyến REST v1, 14 công cụ `MCP 2025-03-26` (JSON + SSE), Canonical URI, `TaxCode`, webhook HMAC-SHA256, unit test & `ConformanceMain`. |
 | **SDK Rust không phụ thuộc ngoài (`sdks/rust`, `dos-law`)** | [`#186`](https://github.com/DOS/Luat/issues/186) (PR `#189`) | **Shipped:** Thuần thư viện chuẩn Rust 1.75+ (`#![forbid(unsafe_code)]`, 0 crate phụ thuộc) phủ đủ 27 tuyến REST v1, 14 công cụ `MCP 2025-03-26`, Canonical URI, `TaxCode`, webhook HMAC-SHA256 hằng thời gian, unit/integration test & `src/bin/conformance.rs`. |
 | **Đồng bộ Conformance 7-SDK, CI/Release & Docs Portal `v0.11.0`** | [`#187`](https://github.com/DOS/Luat/issues/187) | **Shipped:** Tích hợp job `java-sdk` & `rust-sdk` vào `.github/workflows/ci.yml` (10 CI checks) và `.github/workflows/release.yml`, mở rộng `scripts/run-conformance.mjs` lên **7-SDK parity** (TS/Python/Go/PHP/.NET/Java/Rust), nâng phiên bản lên `0.11.0` và đồng bộ README, Roadmap & `site/`. |
+
+---
+
+### `v0.12.0` (2026-12-19) — Tự động hóa phát hành đa Registry (NuGet, crates.io, Maven Central Portal, Packagist) & Trình kiểm tra Manifest 7-SDK
+
+| Hạng mục | Issue | Phạm vi & Trạng thái |
+| --- | --- | --- |
+| **Chuẩn hóa đóng gói NuGet & crates.io (`Dos.Law`, `dos-law`)** | [`#191`](https://github.com/DOS/Luat/issues/191) | **Shipped:** Bổ sung metadata phát hành cho `sdks/dotnet/src/Dos.Law/Dos.Law.csproj` (`PackageReadmeFile`, `IncludeSymbols`, `snupkg`, `Deterministic`) và `sdks/rust/Cargo.toml` (`authors`, `readme`, `include`, sẵn sàng `cargo package --offline`). |
+| **Trình đóng gói Maven Central Portal không cần Maven (`scripts/pack-java-bundle.mjs`)** | [`#192`](https://github.com/DOS/Luat/issues/192) | **Shipped:** Script Node.js + JDK 17+/21 thuần sinh `.jar`, `-sources.jar`, `-javadoc.jar`, `.pom`, checksum `.md5`/`.sha1`, chữ ký GPG `.asc` tùy chọn và file `.zip` cho Central Portal không chứa `META-INF/MANIFEST.MF`. |
+| **Chuẩn hóa metadata Packagist (`sdks/php/composer.json`)** | [`#193`](https://github.com/DOS/Luat/issues/193) | **Shipped:** Bổ sung `authors`, `support` và `archive.exclude` (`/tests`, `/bin/conformance.php`), bỏ trường `"version"` để Packagist suy diễn từ Git tag qua mirror subtree-split. |
+| **Hướng dẫn phát hành đa Registry song ngữ (`docs/PUBLISHING.md`, `docs/vi/PUBLISHING.md`)** | [`#194`](https://github.com/DOS/Luat/issues/194) | **Shipped:** Tài liệu chi tiết cả 8 kênh phát hành (npm, PyPI, Go Proxy, NuGet.org, crates.io, Maven Central Portal, Packagist, Official MCP Registry), GitHub Environments, OIDC Trusted Publishing và checklist phát hành. |
+| **Tích hợp `release.yml` đa Registry, Validator 7-SDK & Đồng bộ Docs Portal `v0.12.0`** | [`#195`](https://github.com/DOS/Luat/issues/195) | **Shipped:** Bổ sung `scripts/validate-package-manifests.mjs` & `tests/multi-registry-publishing.test.mjs` vào CI, nâng cấp `.github/workflows/release.yml` đính kèm đủ 6 nhóm artifact (`npm`, `python`, `nuget`, `rust`, `java`, `php`) cùng 4 job opt-in (`publish-nuget`, `publish-crates`, `publish-maven`, `publish-packagist`), nâng phiên bản lên `0.12.0` và đồng bộ tài liệu & `site/`. |
 
 ---
 

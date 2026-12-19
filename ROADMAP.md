@@ -19,7 +19,7 @@ This roadmap tracks the **DOS Legal Open Ecosystem (`DOS/Luat`)** — public SDK
 
 ---
 
-## Shipped Milestones (`v0.1.0` – `v0.11.0`)
+## Shipped Milestones (`v0.1.0` – `v0.12.0`)
 
 ### `v0.1.0` (2026-12-11) — Specs, MCP, TS/Python SDKs & Conformance Foundation
 - Established Closed Core + Open Ecosystem (`Apache-2.0`) repository layout and boundary guards.
@@ -120,6 +120,18 @@ All Wave `v0.8.0` deliverables are **Shipped / Ready** on `main` (release-ready 
 | **Zero-Dependency Java 17+ / Kotlin SDK (`sdks/java`, `ai.dos:dos-law`)** | [`#185`](https://github.com/DOS/Luat/issues/185) (PR `#188`) | **Shipped:** Pure JDK 17+ stdlib (`java.net.http.HttpClient`, `javax.crypto.Mac`, zero `<dependencies>`) covering all 27 REST v1 operations, 14 `MCP 2025-03-26` tools (JSON + SSE), Canonical URI, `TaxCode`, HMAC-SHA256 webhooks, unit tests & `ConformanceMain`. |
 | **Zero-Dependency Rust SDK (`sdks/rust`, `dos-law`)** | [`#186`](https://github.com/DOS/Luat/issues/186) (PR `#189`) | **Shipped:** Pure Rust 1.75+ stdlib (`#![forbid(unsafe_code)]`, zero crate dependencies) covering all 27 REST v1 operations, 14 `MCP 2025-03-26` tools, Canonical URI, `TaxCode`, constant-time HMAC-SHA256 webhooks, unit/integration tests & `src/bin/conformance.rs`. |
 | **Wave `v0.11.0` 7-SDK Conformance, CI/Release Wiring & Portal Sync** | [`#187`](https://github.com/DOS/Luat/issues/187) | **Shipped:** Wired `java-sdk` & `rust-sdk` into `.github/workflows/ci.yml` (10 CI checks) and `.github/workflows/release.yml`, expanded `scripts/run-conformance.mjs` to **7-SDK parity** (TS/Python/Go/PHP/.NET/Java/Rust), bumped active version to `0.11.0`, and synced bilingual READMEs, Roadmap & `site/`. |
+
+---
+
+### `v0.12.0` (2026-12-19) — Multi-Registry SDK Publishing Automation (NuGet, crates.io, Maven Central Portal, Packagist) & 7-SDK Manifest Validator
+
+| Deliverable | Tracking | Scope & Status |
+| --- | --- | --- |
+| **NuGet & crates.io Packaging Hardening (`Dos.Law`, `dos-law`)** | [`#191`](https://github.com/DOS/Luat/issues/191) | **Shipped:** Hardened `sdks/dotnet/src/Dos.Law/Dos.Law.csproj` (`PackageReadmeFile`, `IncludeSymbols`, `snupkg`, `Deterministic`) and `sdks/rust/Cargo.toml` (`authors`, `readme`, `include`, offline `cargo package` readiness). |
+| **Zero-Maven Central Portal Bundle Packager (`scripts/pack-java-bundle.mjs`)** | [`#192`](https://github.com/DOS/Luat/issues/192) | **Shipped:** Pure Node.js + JDK 17+/21 packager producing `.jar`, `-sources.jar`, `-javadoc.jar`, `.pom`, `.md5`/`.sha1` checksums, optional GPG `.asc` signatures, and Central Portal upload `.zip` without `META-INF/MANIFEST.MF`. |
+| **Packagist Metadata Hardening (`sdks/php/composer.json`)** | [`#193`](https://github.com/DOS/Luat/issues/193) | **Shipped:** Added `authors`, `support`, and `archive.exclude` (`/tests`, `/bin/conformance.php`) while omitting `"version"` for Git-tag-driven Packagist subtree-split releases. |
+| **Bilingual Multi-Registry Publishing Guide (`docs/PUBLISHING.md`, `docs/vi/PUBLISHING.md`)** | [`#194`](https://github.com/DOS/Luat/issues/194) | **Shipped:** Documented all 8 publication channels (npm, PyPI, Go Proxy, NuGet.org, crates.io, Maven Central Portal, Packagist, Official MCP Registry), GitHub Environments, OIDC Trusted Publishing, and release checklists. |
+| **Wave `v0.12.0` Multi-Registry `release.yml`, 7-SDK Manifest Validator & Portal Sync** | [`#195`](https://github.com/DOS/Luat/issues/195) | **Shipped:** Added `scripts/validate-package-manifests.mjs` & `tests/multi-registry-publishing.test.mjs` in CI, upgraded `.github/workflows/release.yml` to attach all 6 artifact sets (`npm`, `python`, `nuget`, `rust`, `java`, `php`) and added 4 opt-in registry jobs (`publish-nuget`, `publish-crates`, `publish-maven`, `publish-packagist`), bumped active version to `0.12.0`, and synced docs & `site/`. |
 
 ---
 

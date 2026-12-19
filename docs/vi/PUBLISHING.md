@@ -6,7 +6,7 @@ Tài liệu này hướng dẫn chi tiết các bước thiết lập một lầ
 
 Mọi job phát hành tự động trong [`.github/workflows/release.yml`](../../.github/workflows/release.yml) và [`.github/workflows/mcp-registry-publish.yml`](../../.github/workflows/mcp-registry-publish.yml) đều **tắt theo mặc định (strictly opt-in)** và ưu tiên **OIDC Trusted Publishing không cần secret dài hạn** ở mọi registry có hỗ trợ.
 
-> **Ghi chú trạng thái triển khai:** Kênh 1–2 (`npm`, `PyPI`), Kênh 3 (`Go Module Proxy`, chạy theo tag) và Kênh 8 (`Official MCP Registry`) đã được nối vào workflow hiện tại. Lưu ý `publish-npm` và `publish-pypi` trong `release.yml` hiện chưa khai báo `environment:` (xem mục §3.1–3.2 trước khi điền tên environment vào Trusted Publisher). Kênh 4–7 (`NuGet.org`, `crates.io`, `Maven Central Portal`, `Packagist`) mô tả cả **lệnh phát hành thủ công** có thể dùng ngay lẫn **hợp đồng tự động hóa mục tiêu cho `release.yml`** (biến opt-in, GitHub Environment và tên OIDC/secret) đang được nối trong đợt mở rộng workflow phát hành đa registry.
+> **Ghi chú trạng thái triển khai:** Cả 8 kênh đều đã được nối vào workflow: Kênh 1–2 (`npm`, `PyPI`) và Kênh 4–7 (`NuGet.org`, `crates.io`, `Maven Central Portal`, `Packagist`) là các job opt-in trong `.github/workflows/release.yml`, Kênh 3 (`Go Module Proxy`) chạy theo tag (`sdks/go/v<ver>`) và Kênh 8 (`Official MCP Registry`) nằm trong `.github/workflows/mcp-registry-publish.yml`. Lưu ý `publish-npm` và `publish-pypi` trong `release.yml` hiện chưa khai báo `environment:` (xem mục §3.1–3.2 trước khi điền tên environment vào Trusted Publisher), trong khi `publish-nuget`, `publish-crates`, `publish-maven` và `publish-packagist` đã gắn trực tiếp vào GitHub Environment riêng.
 
 ---
 
@@ -17,10 +17,10 @@ Mọi job phát hành tự động trong [`.github/workflows/release.yml`](../..
 | 1 | **npm** | `@dos.ai/law` | `sdks/typescript` | Đã nối `release.yml` *(chờ gắn env)* | OIDC Trusted Publishing không cần token (`npm >= 11.5.1`) | `npm-publish` | `ENABLE_REGISTRY_PUBLISH=true` | Không cần (OIDC) |
 | 2 | **PyPI** | `dos-law` | `sdks/python` | Đã nối `release.yml` *(chờ gắn env)* | OIDC Trusted Publishing không cần token (`pypa/gh-action-pypi-publish@release/v1`) | `pypi-publish` | `ENABLE_REGISTRY_PUBLISH=true` | Không cần (OIDC) |
 | 3 | **Go Module Proxy** | `github.com/DOS/Luat/sdks/go` | `sdks/go` | Hoạt động (theo tag) | Git tag `sdks/go/v<ver>` (VCS công khai) | Không cần | Không cần (theo tag) | Không cần |
-| 4 | **NuGet.org** | `Dos.Law` | `sdks/dotnet` | Hợp đồng workflow mục tiêu / thủ công | OIDC không cần token (`NuGet/login@v1`) hoặc API key dự phòng | `nuget-publish` | `ENABLE_NUGET_PUBLISH=true` | `NUGET_USER` (biến, cho OIDC) hoặc `NUGET_API_KEY` (secret dự phòng) |
-| 5 | **crates.io** | `dos-law` | `sdks/rust` | Hợp đồng workflow mục tiêu / thủ công | OIDC không cần token (`rust-lang/crates-io-auth-action@v1`) hoặc token dự phòng | `crates-publish` | `ENABLE_CRATES_PUBLISH=true` | Không cần cho OIDC, hoặc `CARGO_REGISTRY_TOKEN` (secret dự phòng) |
-| 6 | **Maven Central Portal** | `ai.dos:dos-law` | `sdks/java` | Hợp đồng workflow mục tiêu / thủ công | Central Portal User Token + ký GPG | `maven-central-publish` | `ENABLE_MAVEN_PUBLISH=true` | `MAVEN_CENTRAL_USERNAME`, `MAVEN_CENTRAL_PASSWORD`, `MAVEN_GPG_PRIVATE_KEY`, `MAVEN_GPG_PASSPHRASE` |
-| 7 | **Packagist** | `dos-ai/law` | `sdks/php` | Hợp đồng workflow mục tiêu / thủ công | `git subtree split --prefix=sdks/php` sang repo mirror + webhook | `packagist-publish` | `ENABLE_PACKAGIST_PUBLISH=true` | `PACKAGIST_SPLIT_REPO` (biến), `PACKAGIST_MIRROR_TOKEN` hoặc `PACKAGIST_DEPLOY_KEY` (secret) |
+| 4 | **NuGet.org** | `Dos.Law` | `sdks/dotnet` | Đã nối `release.yml` | OIDC không cần token (`NuGet/login@v1`) hoặc API key dự phòng | `nuget-publish` | `ENABLE_NUGET_PUBLISH=true` | `NUGET_USER` (biến, cho OIDC) hoặc `NUGET_API_KEY` (secret dự phòng) |
+| 5 | **crates.io** | `dos-law` | `sdks/rust` | Đã nối `release.yml` | OIDC không cần token (`rust-lang/crates-io-auth-action@v1`) hoặc token dự phòng | `crates-publish` | `ENABLE_CRATES_PUBLISH=true` | Không cần cho OIDC, hoặc `CARGO_REGISTRY_TOKEN` (secret dự phòng) |
+| 6 | **Maven Central Portal** | `ai.dos:dos-law` | `sdks/java` | Đã nối `release.yml` | Central Portal User Token + ký GPG | `maven-central-publish` | `ENABLE_MAVEN_PUBLISH=true` | `MAVEN_CENTRAL_USERNAME`, `MAVEN_CENTRAL_PASSWORD`, `MAVEN_GPG_PRIVATE_KEY`, `MAVEN_GPG_PASSPHRASE` |
+| 7 | **Packagist** | `dos-ai/law` | `sdks/php` | Đã nối `release.yml` | `git subtree split --prefix=sdks/php` sang repo mirror + webhook | `packagist-publish` | `ENABLE_PACKAGIST_PUBLISH=true` | `PACKAGIST_SPLIT_REPO` (biến), `PACKAGIST_MIRROR_TOKEN` (secret), tùy chọn `PACKAGIST_USERNAME`/`PACKAGIST_API_TOKEN` |
 | 8 | **Official MCP Registry** | `ai.dos/law` | `server.json` | Đã nối `mcp-registry-publish.yml` | DNS Ed25519 TXT tại apex `dos.ai` + `mcp-registry-publish.yml` | `mcp-registry-publish` | `ENABLE_MCP_REGISTRY_PUBLISH=true` | `MCP_PRIVATE_KEY` (secret; không cần nếu dùng OIDC `io.github.DOS/luat`) |
 
 ---
@@ -296,6 +296,7 @@ fi
 2. **Kiểm tra trước khi gắn tag:** Đảm bảo mọi kiểm tra cục bộ (khớp `release.yml`) và toàn bộ CI GitHub Actions trên `main` đều xanh:
    ```bash
    node scripts/validate-specs.mjs
+   node scripts/validate-package-manifests.mjs
    node scripts/validate-mcp-registry.mjs --require-mcp-name
    node scripts/render-scoreboard.mjs --check
    node scripts/build-docs-site.mjs --check
