@@ -14,9 +14,13 @@ Official, zero-dependency .NET 8+ SDK (`Apache-2.0`, 100% .NET BCL: `System.Net.
 
 ## Installation
 
+Install from [NuGet.org](https://www.nuget.org/packages/Dos.Law):
+
 ```bash
 dotnet add package Dos.Law
 ```
+
+Prebuilt `.nupkg` and `.snupkg` symbol package artifacts are also published on [GitHub Releases](https://github.com/DOS/Luat/releases) for offline or air-gapped installation (for example, `dotnet add package Dos.Law --source ./path/to/downloaded-packages`).
 
 Or inside this repository, reference `sdks/dotnet/src/Dos.Law/Dos.Law.csproj` directly (zero external NuGet packages required).
 

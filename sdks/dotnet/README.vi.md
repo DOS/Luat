@@ -14,9 +14,13 @@ SDK C# / .NET 8+ chính thức, không phụ thuộc thư viện bên thứ ba (
 
 ## Cài đặt
 
+Cài đặt từ [NuGet.org](https://www.nuget.org/packages/Dos.Law):
+
 ```bash
 dotnet add package Dos.Law
 ```
+
+Các gói `.nupkg` và gói symbol `.snupkg` dựng sẵn cũng được đính kèm tại [GitHub Releases](https://github.com/DOS/Luat/releases) để cài đặt ngoại tuyến (ví dụ: `dotnet add package Dos.Law --source ./path/to/downloaded-packages`).
 
 Hoặc ngay trong repository này, tham chiếu trực tiếp `sdks/dotnet/src/Dos.Law/Dos.Law.csproj` (không cần cài thêm gói NuGet ngoài).
 
