@@ -1106,10 +1106,15 @@ const SKIP_DIRS = new Set([
 function shouldSkipBuildOrVendorDir(rel) {
   return (
     (rel.startsWith("sdks/dotnet/") && /(?:^|\/)(?:bin|obj)$/.test(rel)) ||
+    (rel.startsWith("examples/dotnet-aspnet-core/") && /(?:^|\/)(?:bin|obj)$/.test(rel)) ||
     rel === "sdks/php/vendor" ||
+    rel === "examples/php-laravel/vendor" ||
     rel === "sdks/java/build" ||
     rel === "sdks/java/target" ||
-    rel === "sdks/rust/target"
+    rel === "examples/java-spring-boot/build" ||
+    rel === "examples/java-spring-boot/target" ||
+    rel === "sdks/rust/target" ||
+    rel === "examples/rust-axum/target"
   );
 }
 const FORBIDDEN_EXTENSIONS = new Set([".parquet", ".sql", ".dump", ".tf"]);

@@ -1501,7 +1501,7 @@ function extractPythonSdkMeta(repoRoot) {
   const requiresMatch = raw.match(/^\s*requires-python\s*=\s*"([^"]+)"/m);
   return {
     name: nameMatch?.[1] ?? "dos-law",
-    version: versionMatch?.[1] ?? "0.13.0",
+    version: versionMatch?.[1] ?? "0.14.0",
     requiresPython: requiresMatch?.[1] ?? ">=3.11",
   };
 }
@@ -1514,7 +1514,7 @@ function extractPhpSdkMeta(repoRoot) {
   const versionMatch = versionRaw.match(/SDK_VERSION\s*=\s*['"]([^'"]+)['"]/);
   return {
     name: composer.name ?? "dos-ai/law",
-    version: versionMatch?.[1] ?? "0.13.0",
+    version: versionMatch?.[1] ?? "0.14.0",
     requiresPhp: composer.require?.php ?? ">=8.2",
   };
 }
@@ -1529,7 +1529,7 @@ function extractDotnetSdkMeta(repoRoot) {
   const tfmMatch = csproj.match(/<TargetFramework>([^<]+)<\/TargetFramework>/);
   return {
     name: pkgMatch?.[1] ?? "Dos.Law",
-    version: versionMatch?.[1] ?? "0.13.0",
+    version: versionMatch?.[1] ?? "0.14.0",
     targetFramework: tfmMatch?.[1] ?? "net8.0",
   };
 }
@@ -1542,7 +1542,7 @@ function extractJavaSdkMeta(repoRoot) {
   const releaseMatch = pom.match(/<maven\.compiler\.release>([^<]+)<\/maven\.compiler\.release>/);
   return {
     name: `${groupMatch?.[1] ?? "ai.dos"}:${artifactMatch?.[1] ?? "dos-law"}`,
-    version: versionMatch?.[1] ?? "0.13.0",
+    version: versionMatch?.[1] ?? "0.14.0",
     javaRelease: releaseMatch?.[1] ?? "17",
   };
 }
@@ -1554,7 +1554,7 @@ function extractRustSdkMeta(repoRoot) {
   const msrvMatch = cargo.match(/^\s*rust-version\s*=\s*"([^"]+)"/m);
   return {
     name: nameMatch?.[1] ?? "dos-law",
-    version: versionMatch?.[1] ?? "0.13.0",
+    version: versionMatch?.[1] ?? "0.14.0",
     rustVersion: msrvMatch?.[1] ?? "1.75",
   };
 }
@@ -1884,7 +1884,7 @@ export function generateLlmsTxt(data, repoRoot = REPO_ROOT) {
     `- [Documentation Hub (docs/)](${githubTreeBase}/docs): Quickstart, authentication & error codes, MCP tool guide, AI framework integrations (Vercel AI SDK, LangChain, OpenAI Agents SDK, CrewAI, LlamaIndex, Google ADK, PydanticAI, Claude Agent SDK), pre-commit citation hook (${githubBlobBase}/docs/pre-commit.md), MCP Registry publishing (${githubBlobBase}/docs/mcp-registry.md), multi-registry SDK publishing (${githubBlobBase}/docs/PUBLISHING.md · [Tiếng Việt](${githubBlobBase}/docs/vi/PUBLISHING.md)), and Vietnamese docs (${githubTreeBase}/docs/vi)`,
     `- [Canonical Specifications (specs/)](${githubTreeBase}/specs): Canonical ELI/AKN URI grammar, EvidencePack JSON Schema, Legal Ontology, Webhook events schema, and Benchmark schema`,
     `- [No-Code Workflows (workflows/)](${githubTreeBase}/workflows): Importable n8n workflow JSON blueprints, Dify OpenAPI tool + Chatflow DSL, Make.com scenario blueprints (\`workflows/make/\`), and Flowise Agentflow V2 + Custom Tools (\`workflows/flowise/\`)`,
-    `- [Runnable Examples (examples/)](${githubTreeBase}/examples): TypeScript (incl. Claude Agent SDK) & Python (incl. CrewAI, LlamaIndex, Google ADK & PydanticAI), Google Sheets Apps Script (\`examples/google-sheets/\`), Microsoft Excel Office Scripts (\`examples/excel-office-scripts/\`), Telegram (\`examples/telegram-law-bot/\`), Zalo OA (\`examples/zalo-oa-law-bot/\`), Slack/Lark (\`examples/slack-lark-law-bot/\`), Discord (\`examples/discord-law-bot/\`), and Microsoft Teams (\`examples/teams-law-bot/\`) Vietnamese Legal Bots`,
+    `- [Runnable Examples (examples/)](${githubTreeBase}/examples): TypeScript (incl. Claude Agent SDK) & Python (incl. CrewAI, LlamaIndex, Google ADK & PydanticAI), 5 Zero-Dependency Enterprise Framework Starters (\`examples/java-spring-boot/\`, \`examples/dotnet-aspnet-core/\`, \`examples/php-laravel/\`, \`examples/go-gin/\`, \`examples/rust-axum/\`), Google Sheets Apps Script (\`examples/google-sheets/\`), Microsoft Excel Office Scripts (\`examples/excel-office-scripts/\`), Telegram (\`examples/telegram-law-bot/\`), Zalo OA (\`examples/zalo-oa-law-bot/\`), Slack/Lark (\`examples/slack-lark-law-bot/\`), Discord (\`examples/discord-law-bot/\`), and Microsoft Teams (\`examples/teams-law-bot/\`) Vietnamese Legal Bots`,
     `- [Citation Audit GitHub Action & Pre-commit Hook](${githubTreeBase}/actions/audit-citations): Reusable composite GitHub Action (\`actions/audit-citations/\`) and local \`pre-commit\` hook (\`.pre-commit-hooks.yaml\`) wrapping \`dos-law-check audit-citations\` for offline & live citation verification`,
     "",
     "## Optional",
@@ -2060,7 +2060,7 @@ export function generateLlmsFullTxt(data, repoRoot = REPO_ROOT) {
     "  - `workflows/make/law-search-and-verify.blueprint.json` & `workflows/make/legal-watch-webhook-alert.blueprint.json`",
     "  - `workflows/flowise/vn-legal-agentflow.json` & `workflows/flowise/dos-law-custom-tools.json`",
     "  - `collections/{postman,insomnia,bruno}/`: 20 OpenAPI v1 requests + 4 end-to-end Vietnamese legal workflow scenario packs (VAT transitions, e-invoice compliance, labor/SI, Legal Watch)",
-    "- **Starter Examples (`examples/`):** `examples/typescript/` (including `integration-claude-agent.ts`), `examples/python/` (including `integration_crewai.py`, `integration_llamaindex.py`, `integration_google_adk.py`, & `integration_pydantic_ai.py`), `examples/google-sheets/Code.gs`, `examples/excel-office-scripts/dos-law-excel.osts` (Microsoft Excel Office Scripts + Power Automate), `examples/telegram-law-bot/`, `examples/zalo-oa-law-bot/`, `examples/slack-lark-law-bot/`, `examples/discord-law-bot/`, `examples/teams-law-bot/`",
+    "- **Starter Examples (`examples/`):** `examples/typescript/` (including `integration-claude-agent.ts` & `regulatory-impact-report.ts`), `examples/python/` (including `integration_crewai.py`, `integration_llamaindex.py`, `integration_google_adk.py`, `integration_pydantic_ai.py` & `regulatory_impact_report.py`), 5 Enterprise Framework Starters (`examples/java-spring-boot/`, `examples/dotnet-aspnet-core/`, `examples/php-laravel/`, `examples/go-gin/`, `examples/rust-axum/`), `examples/google-sheets/Code.gs`, `examples/excel-office-scripts/dos-law-excel.osts` (Microsoft Excel Office Scripts + Power Automate), `examples/telegram-law-bot/`, `examples/zalo-oa-law-bot/`, `examples/slack-lark-law-bot/`, `examples/discord-law-bot/`, `examples/teams-law-bot/`",
     "- **Citation Audit GitHub Action & Pre-commit Hook (`actions/audit-citations/`, `.pre-commit-hooks.yaml`):** Reusable composite GitHub Action and local `pre-commit` hook (`scripts/precommit-audit-citations.mjs`) auditing Markdown, contracts, and docs for Vietnamese legal citations and Canonical ELI/AKN URIs (`offline` & `live` modes).",
     "- **Offline Sandbox Explorer (`site/` / GitHub Pages):** 100% client-side bilingual (EN/VI) Interactive API & MCP Sandbox Explorer (`#sandbox-explorer`) covering all 27 REST v1 routes and 14 MCP `2025-03-26` tools + `initialize` + `tools/list`, Prod/Beta toggle, live Canonical URI & ISO date validation, visual `EvidencePack` cards, Raw Request/Response JSON tabs, and 1-click `$DOS_API_KEY` terminal commands.",
     "",

@@ -19,7 +19,7 @@ Tài liệu này theo dõi lộ trình phát triển của **Hệ sinh thái M�
 
 ---
 
-## Các cột mốc đã phát hành (`v0.1.0` – `v0.13.0`)
+## Các cột mốc đã phát hành (`v0.1.0` – `v0.14.0`)
 
 ### `v0.1.0` (2026-12-11) — Nền tảng Đặc tả, MCP, SDK TypeScript/Python & Conformance
 - Thiết lập cấu trúc repository Closed Core + Open Ecosystem (`Apache-2.0`) và kiểm tra ranh giới tự động.
@@ -142,6 +142,19 @@ Toàn bộ các hạng mục của đợt phát hành `v0.8.0` đã hoàn tất 
 | **Đồng bộ đặc tả OpenAPI, MCP & Canonical URI VBHN (`#11148`)** | PR `#207` | **Shipped:** Bổ sung `RegulatoryImpactBasis` (`mapped_obligations`, `unmapped_text_change`, `no_change`), `OperativeAmendingAct`, các trường `consolidated_source_doc_*` và quy tắc rào chắn `VBHN` không có hiệu lực sửa đổi trên `docs/openapi-v1.yaml`, `mcp/tools.json` và `specs/canonical-uri.md`. |
 | **Đồng bộ `#11148` Provenance & `isConsolidatedLegalDocRef` trên cả 7 SDK** | PR `#208`–`#211` | **Shipped:** Đồng bộ `impact_basis`, `operative_amending_acts`, `consolidated_source_doc_*` và hàm `isConsolidatedLegalDocRef` / `is_consolidated_legal_doc_ref` trên TypeScript, Python, Rust, .NET, Java/Kotlin, Go và PHP kèm bộ vector kiểm thử VBHN chuẩn. |
 | **Agent Skill thứ 8 (`vn-regulatory-impact`), Mẫu TS/Python, Conformance 7-SDK & chuẩn bị `v0.13.0`** | [`#206`](https://github.com/DOS/Luat/issues/206) | **Shipped:** Bổ sung `skills/vn-regulatory-impact/SKILL.md` (tổng 8 kỹ năng), mẫu chạy `--mock`/live (`examples/typescript/regulatory-impact-report.ts`, `examples/python/regulatory_impact_report.py`) + kiểm thử CI (`tests/regulatory-impact-starters.test.mjs`), nâng cấp conformance 7-SDK `#11148` trong `scripts/run-conformance.mjs`, nâng đủ 17 điểm neo phiên bản lên `0.13.0` và đồng bộ tài liệu & `site/`. |
+
+---
+
+### `v0.14.0` (2026-12-19) — 5 Bộ khởi tạo Enterprise Framework không phụ thuộc ngoài (Spring Boot/Kotlin, ASP.NET Core, Laravel/Symfony, Go Gin/Fiber, Rust Axum) & Bộ kiểm thử Hygiene CI
+
+| Hạng mục | Issue | Phạm vi & Trạng thái |
+| --- | --- | --- |
+| **Enterprise Starter Java Spring Boot 3 / Kotlin (`examples/java-spring-boot/`)** | [`#213`](https://github.com/DOS/Luat/issues/213) (PR `#222`) | **Shipped:** Thuần JDK 17+ gồm `WebhookReplayCache`, `DosLawWebhookVerifier`, `LegalComplianceGuard` (`EXECUTION_GATE_BLOCKED`, `impact_basis`, tách bạch `VBHN`), `DemoHttpServer`, adapter Spring Boot `OncePerRequestFilter` & Kotlin DSL cùng `SpringStarterTestRunner`. |
+| **Enterprise Starter .NET 8+ ASP.NET Core (`examples/dotnet-aspnet-core/`)** | [`#214`](https://github.com/DOS/Luat/issues/214) (PR `#220`) | **Shipped:** Thuần .NET 8 BCL gồm middleware ASP.NET Core Minimal API, `WebhookReplayCache`, `DosLawWebhookGuard`, `LegalComplianceGuard` và bộ kiểm thử đầu-cuối ngoại tuyến (`Dos.Law.AspNetCore.Tests`). |
+| **Enterprise Starter PHP 8.2+ Laravel 11 / Symfony (`examples/php-laravel/`)** | [`#215`](https://github.com/DOS/Luat/issues/215) (PR `#219`) | **Shipped:** Không phụ thuộc ngoài gồm `DeliveryIdStore`, `DosLawWebhookMiddleware`, `LegalComplianceGuard`, adapter Laravel middleware & Symfony `EventSubscriber` và kiểm thử ngoại tuyến (`tests/run.php`). |
+| **Enterprise Starter Go 1.22+ `net/http`, Gin & Fiber (`examples/go-gin/`)** | [`#216`](https://github.com/DOS/Luat/issues/216) (PR `#221`) | **Shipped:** Thuần Go stdlib gồm `ReplayCache`, middleware webhook HMAC, bộ bảo vệ tuân thủ (`EXECUTION_GATE_BLOCKED`, `VBHN`, `impact_basis`), mẫu adapter Gin & Fiber và kiểm thử `-race` (`guard_test.go`). |
+| **Enterprise Starter Rust 1.75+ Axum (`examples/rust-axum/`)** | [`#217`](https://github.com/DOS/Luat/issues/217) (PR `#223`) | **Shipped:** `#![forbid(unsafe_code)]` không crate ngoài gồm `ReplayCache`, `WebhookGuard`, `LegalComplianceService`, mẫu adapter router Axum và bộ kiểm thử tích hợp ngoại tuyến (`tests/starter_tests.rs`). |
+| **Tích hợp CI Wave `v0.14.0`, Bộ kiểm thử Hygiene, Đồng bộ Docs/Portal & nâng `0.14.0`** | [`#218`](https://github.com/DOS/Luat/issues/218) | **Shipped:** Đưa đủ 5 enterprise starter vào đúng job ngôn ngữ trong `.github/workflows/ci.yml`, thêm `tests/enterprise-starters.test.mjs` vào `validate-specs`, cập nhật `.gitignore` & `validate-specs.mjs`, nâng đủ 17 điểm neo phiên bản lên `0.14.0`, và đồng bộ `examples/README.md`, `README*.md`, `ROADMAP*.md`, `CHANGELOG.md`, `docs/{,vi/}PUBLISHING.md` & `site/**`. |
 
 ---
 

@@ -19,7 +19,7 @@ This roadmap tracks the **DOS Legal Open Ecosystem (`DOS/Luat`)** — public SDK
 
 ---
 
-## Shipped Milestones (`v0.1.0` – `v0.13.0`)
+## Shipped Milestones (`v0.1.0` – `v0.14.0`)
 
 ### `v0.1.0` (2026-12-11) — Specs, MCP, TS/Python SDKs & Conformance Foundation
 - Established Closed Core + Open Ecosystem (`Apache-2.0`) repository layout and boundary guards.
@@ -142,6 +142,19 @@ All Wave `v0.8.0` deliverables are **Shipped / Ready** on `main` (release-ready 
 | **`#11148` OpenAPI, MCP & Canonical URI VBHN Spec Sync** | PR `#207` | **Shipped:** Added `RegulatoryImpactBasis` (`mapped_obligations`, `unmapped_text_change`, `no_change`), `OperativeAmendingAct`, `consolidated_source_doc_*` fields, and `VBHN` non-operative reference guardrails across `docs/openapi-v1.yaml`, `mcp/tools.json`, and `specs/canonical-uri.md`. |
 | **`#11148` Provenance & `isConsolidatedLegalDocRef` Across All 7 SDKs** | PR `#208`–`#211` | **Shipped:** Synchronized `impact_basis`, `operative_amending_acts`, `consolidated_source_doc_*`, and `isConsolidatedLegalDocRef` / `is_consolidated_legal_doc_ref` helpers across TypeScript, Python, Rust, .NET, Java/Kotlin, Go, and PHP SDKs with golden VBHN unit & conformance tests. |
 | **8th Agent Skill (`vn-regulatory-impact`), TS/Python Starters, 7-SDK Conformance & `v0.13.0` Prep** | [`#206`](https://github.com/DOS/Luat/issues/206) | **Shipped:** Added `skills/vn-regulatory-impact/SKILL.md` (8 skills total), runnable `--mock`/live starters (`examples/typescript/regulatory-impact-report.ts`, `examples/python/regulatory_impact_report.py`) + CI test (`tests/regulatory-impact-starters.test.mjs`), enriched 7-SDK `#11148` conformance in `scripts/run-conformance.mjs`, bumped all 17 version anchors to `0.13.0`, and synced docs & `site/`. |
+
+---
+
+### `v0.14.0` (2026-12-19) — 5 Zero-Dependency Enterprise Framework Starters (Spring Boot/Kotlin, ASP.NET Core, Laravel/Symfony, Go Gin/Fiber, Rust Axum) & CI Hygiene Suite
+
+| Deliverable | Tracking | Scope & Status |
+| --- | --- | --- |
+| **Java Spring Boot 3 / Kotlin Enterprise Starter (`examples/java-spring-boot/`)** | [`#213`](https://github.com/DOS/Luat/issues/213) (PR `#222`) | **Shipped:** Pure JDK 17+ `WebhookReplayCache`, `DosLawWebhookVerifier`, `LegalComplianceGuard` (`EXECUTION_GATE_BLOCKED`, `impact_basis`, `VBHN` separation), `DemoHttpServer`, Spring Boot `OncePerRequestFilter` & Kotlin DSL adapters, and `SpringStarterTestRunner`. |
+| **.NET 8+ ASP.NET Core Enterprise Starter (`examples/dotnet-aspnet-core/`)** | [`#214`](https://github.com/DOS/Luat/issues/214) (PR `#220`) | **Shipped:** Pure .NET 8 BCL ASP.NET Core Minimal API middleware, `WebhookReplayCache`, `DosLawWebhookGuard`, `LegalComplianceGuard`, and offline end-to-end test runner (`Dos.Law.AspNetCore.Tests`). |
+| **PHP 8.2+ Laravel 11 / Symfony Enterprise Starter (`examples/php-laravel/`)** | [`#215`](https://github.com/DOS/Luat/issues/215) (PR `#219`) | **Shipped:** Zero-dependency `DeliveryIdStore`, `DosLawWebhookMiddleware`, `LegalComplianceGuard`, Laravel middleware & Symfony `EventSubscriber` adapters, and offline unit/loopback tests (`tests/run.php`). |
+| **Go 1.22+ `net/http`, Gin & Fiber Enterprise Starter (`examples/go-gin/`)** | [`#216`](https://github.com/DOS/Luat/issues/216) (PR `#221`) | **Shipped:** Pure Go stdlib `ReplayCache`, HMAC webhook middleware, compliance guard (`EXECUTION_GATE_BLOCKED`, `VBHN`, `impact_basis`), Gin & Fiber adapter templates, and `-race` test suite (`guard_test.go`). |
+| **Rust 1.75+ Axum Enterprise Starter (`examples/rust-axum/`)** | [`#217`](https://github.com/DOS/Luat/issues/217) (PR `#223`) | **Shipped:** `#![forbid(unsafe_code)]` zero-external-crate `ReplayCache`, `WebhookGuard`, `LegalComplianceService`, Axum router adapter template, and offline integration tests (`tests/starter_tests.rs`). |
+| **Wave `v0.14.0` CI Wiring, Hygiene Test Suite, Docs/Portal Sync & `0.14.0` Bump** | [`#218`](https://github.com/DOS/Luat/issues/218) | **Shipped:** Wired all 5 enterprise starters into their respective language jobs in `.github/workflows/ci.yml`, added `tests/enterprise-starters.test.mjs` in `validate-specs`, hardened `.gitignore` & `validate-specs.mjs` build-dir exclusions, bumped all 17 version anchors to `0.14.0`, and synced `examples/README.md`, `README*.md`, `ROADMAP*.md`, `CHANGELOG.md`, `docs/{,vi/}PUBLISHING.md` & `site/**`. |
 
 ---
 
