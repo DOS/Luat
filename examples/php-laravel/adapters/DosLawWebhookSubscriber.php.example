@@ -1,0 +1,133 @@
+<?php
+
+declare(strict_types=1);
+
+/**
+ * Drop-in Symfony 7 EventSubscriber & Controller snippet for DOS Legal Watch Webhooks.
+ *
+ * Copy into `src/EventSubscriber/DosLawWebhookSubscriber.php` and configure the
+ * services snippet in `config/services.yaml`.
+ *
+ * IMPORTANT: Always verify against the exact raw HTTP body (`$request->getContent()`)
+ * before any JSON decoding or serializer normalizes the payload.
+ */
+
+namespace App\EventSubscriber;
+
+use Dos\Law\Examples\Laravel\DosLawWebhookMiddleware;
+use Symfony\Component\EventDispatcher\EventSubscriberInterface;
+use Symfony\Component\HttpFoundation\JsonResponse;
+use Symfony\Component\HttpKernel\Event\RequestEvent;
+use Symfony\Component\HttpKernel\KernelEvents;
+
+final class DosLawWebhookSubscriber implements EventSubscriberInterface
+{
+    public function __construct(
+        private readonly DosLawWebhookMiddleware $webhookMiddleware,
+        private readonly string $webhookPath = '/webhooks/dos-law',
+    ) {}
+
+    /**
+     * @return array<string, array{0: string, 1: int}>
+     */
+    public static function getSubscribedEvents(): array
+    {
+        // High priority ensures signature, payload ceiling, and replay checks run before controllers.
+        return [
+            KernelEvents::REQUEST => ['onKernelRequest', 32],
+        ];
+    }
+
+    public function onKernelRequest(RequestEvent $event): void
+    {
+        if (!$event->isMainRequest()) {
+            return;
+        }
+
+        $request = $event->getRequest();
+        if ($request->getPathInfo() !== $this->webhookPath || !$request->isMethod('POST')) {
+            return;
+        }
+
+        $rawBody = (string) $request->getContent();
+        /** @var array<string, list<string|null>> $headers */
+        $headers = $request->headers->all();
+
+        $result = $this->webhookMiddleware->handle($rawBody, $headers);
+
+        if ($result['status'] !== 200) {
+            $event->setResponse(new JsonResponse(
+                $result['body'],
+                $result['status'],
+                $result['headers']
+            ));
+
+            return;
+        }
+
+        // Store verified event + metadata on the Symfony Request for the controller.
+        $request->attributes->set('dos_law_webhook', $result);
+    }
+}
+
+/*
+|--------------------------------------------------------------------------
+| 1. `src/Controller/DosLawWebhookController.php` snippet (Symfony 7)
+|--------------------------------------------------------------------------
+|
+| namespace App\Controller;
+|
+| use Symfony\Bundle\FrameworkBundle\Controller\AbstractController;
+| use Symfony\Component\HttpFoundation\JsonResponse;
+| use Symfony\Component\HttpFoundation\Request;
+| use Symfony\Component\Routing\Attribute\Route;
+|
+| final class DosLawWebhookController extends AbstractController
+| {
+|     #[Route('/webhooks/dos-law', name: 'dos_law_webhook', methods: ['POST'])]
+|     public function receive(Request $request): JsonResponse
+|     {
+|         /** @var array<string, mixed> $verified *\/
+|         $verified = $request->attributes->get('dos_law_webhook');
+|
+|         // Dispatch Symfony Messenger message for async processing (ERP cache / AP hold).
+|         return new JsonResponse($verified['body'], 200, $verified['headers']);
+|     }
+| }
+|
+|--------------------------------------------------------------------------
+| 2. `config/services.yaml` snippet
+|--------------------------------------------------------------------------
+|
+| services:
+|     Dos\Law\DosLawClient:
+|         arguments:
+|             $apiKey: '%env(string:DOS_API_KEY)%'
+|             $baseUrl: '%env(default:dos_law_default_base_url:DOS_LAW_BASE_URL)%'
+|
+|     Dos\Law\Examples\Laravel\LegalComplianceGuard:
+|         arguments:
+|             $client: '@Dos\Law\DosLawClient'
+|
+|     # Note: For multi-worker PHP-FPM / FrankenPHP, back delivery_id idempotency
+|     # with an atomic Redis SET NX EX or database unique constraint.
+|     Dos\Law\Examples\Laravel\DeliveryIdStore:
+|         arguments:
+|             $ttlSeconds: 600
+|             $maxEntries: 10000
+|
+|     Dos\Law\Examples\Laravel\DosLawWebhookMiddleware:
+|         arguments:
+|             $webhookSecret: '%env(string:DOS_LEGAL_WEBHOOK_SECRET)%'
+|             $deliveryIdStore: '@Dos\Law\Examples\Laravel\DeliveryIdStore'
+|
+|     App\EventSubscriber\DosLawWebhookSubscriber:
+|         arguments:
+|             $webhookMiddleware: '@Dos\Law\Examples\Laravel\DosLawWebhookMiddleware'
+|             $webhookPath: '/webhooks/dos-law'
+|         tags:
+|             - { name: kernel.event_subscriber }
+|
+| parameters:
+|     dos_law_default_base_url: 'https://api.dos.ai/v1/law'
+*/
