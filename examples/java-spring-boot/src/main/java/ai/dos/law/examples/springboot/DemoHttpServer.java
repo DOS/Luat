@@ -172,9 +172,18 @@ public final class DemoHttpServer implements AutoCloseable {
                 return;
             }
 
-            DosLawWebhookVerifier.VerificationDecision decision =
-                webhookVerifier.verifyAndDispatch(rawBody, exchange.getRequestHeaders(), eventHandler);
-            writeJson(exchange, decision.httpStatus(), decision.toResponseMap());
+            try {
+                DosLawWebhookVerifier.VerificationDecision decision =
+                    webhookVerifier.verifyAndDispatch(rawBody, exchange.getRequestHeaders(), eventHandler);
+                writeJson(exchange, decision.httpStatus(), decision.toResponseMap());
+            } catch (RuntimeException ex) {
+                writeJson(exchange, 500, Map.of(
+                    "ok", false,
+                    "status", 500,
+                    "code", LawConstants.ERR_INTERNAL_ERROR,
+                    "reason", "Webhook handler failed; delivery_id released for retry"
+                ));
+            }
         } finally {
             exchange.close();
         }

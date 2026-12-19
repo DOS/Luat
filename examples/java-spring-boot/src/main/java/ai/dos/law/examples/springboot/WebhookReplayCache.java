@@ -132,6 +132,16 @@ public final class WebhookReplayCache {
     }
 
     /**
+     * Removes {@code deliveryId} from the cache so a failed downstream handler can allow a retry.
+     */
+    public synchronized void forget(String deliveryId) {
+        if (deliveryId == null || deliveryId.isBlank()) {
+            return;
+        }
+        seenDeliveries.remove(normalizeKey(deliveryId));
+    }
+
+    /**
      * Clears all entries from the cache.
      */
     public synchronized void clear() {

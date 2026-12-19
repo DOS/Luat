@@ -70,10 +70,13 @@ export HOST="127.0.0.1"
 export PORT="8080"
 ```
 
-Chạy `DemoHttpServer`:
+Biên dịch và khởi chạy `DemoHttpServer`:
 
 ```bash
-java -cp /tmp/dos-law-spring-213 ai.dos.law.examples.springboot.DemoHttpServer
+mkdir -p /tmp/dos-law-spring-demo
+javac --release 17 -Xlint:all -Werror -d /tmp/dos-law-spring-demo \
+  $(find sdks/java/src/main/java examples/java-spring-boot/src/main/java -name '*.java')
+java -cp /tmp/dos-law-spring-demo ai.dos.law.examples.springboot.DemoHttpServer
 ```
 
 ### Danh Sách Tuyến HTTP

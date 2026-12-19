@@ -288,6 +288,9 @@ public final class DosLawWebhookVerifier {
 
     /**
      * Verifies the delivery and invokes {@code handler} only if the decision is {@code 200 OK}.
+     *
+     * <p>If {@code handler} throws an unchecked exception, the {@code delivery_id} is removed from
+     * the replay cache so subsequent webhook retries are not rejected as {@code 409 Conflict}.
      */
     public VerificationDecision verifyAndDispatch(
         byte[] rawBody,
@@ -297,9 +300,22 @@ public final class DosLawWebhookVerifier {
         Objects.requireNonNull(handler, "handler must not be null");
         VerificationDecision decision = verifyMultiValueHeaders(rawBody, headers);
         if (decision.accepted() && decision.event() != null) {
-            handler.onEvent(decision.event());
+            try {
+                handler.onEvent(decision.event());
+            } catch (RuntimeException ex) {
+                replayCache.forget(decision.event().deliveryId());
+                throw ex;
+            }
         }
         return decision;
+    }
+
+    /**
+     * Releases a previously recorded {@code delivery_id} from the replay cache when downstream
+     * processing fails and the caller wants to allow webhook redelivery.
+     */
+    public void releaseDelivery(String deliveryId) {
+        replayCache.forget(deliveryId);
     }
 
     /**

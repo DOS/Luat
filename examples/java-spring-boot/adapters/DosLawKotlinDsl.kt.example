@@ -102,13 +102,22 @@ class DosLawKotlinConfig {
         return jsonResponse(decision.httpStatus(), decision.toResponseMap())
     }
 
+    private sealed interface BodyResult {
+        data class Parsed(val data: Map<String, Any?>) : BodyResult
+        data object TooLarge : BodyResult
+        data object InvalidJson : BodyResult
+    }
+
     private fun handleInvoiceRisk(
         req: ServerRequest,
         guard: LegalComplianceGuard,
         maxBodyBytes: Int,
     ): ServerResponse {
-        val body = readJsonObject(req, maxBodyBytes)
-            ?: return jsonResponse(400, mapOf("ok" to false, "code" to "INVALID_JSON"))
+        val body = when (val parsed = readJsonObject(req, maxBodyBytes)) {
+            is BodyResult.Parsed -> parsed.data
+            BodyResult.TooLarge -> return jsonResponse(413, mapOf("ok" to false, "code" to "PAYLOAD_TOO_LARGE"))
+            BodyResult.InvalidJson -> return jsonResponse(400, mapOf("ok" to false, "code" to "INVALID_JSON"))
+        }
 
         val taxCode = body["tax_code"] as? String
         val invoiceDate = body["invoice_date"] as? String
@@ -124,8 +133,11 @@ class DosLawKotlinConfig {
         guard: LegalComplianceGuard,
         maxBodyBytes: Int,
     ): ServerResponse {
-        val body = readJsonObject(req, maxBodyBytes)
-            ?: return jsonResponse(400, mapOf("ok" to false, "code" to "INVALID_JSON"))
+        val body = when (val parsed = readJsonObject(req, maxBodyBytes)) {
+            is BodyResult.Parsed -> parsed.data
+            BodyResult.TooLarge -> return jsonResponse(413, mapOf("ok" to false, "code" to "PAYLOAD_TOO_LARGE"))
+            BodyResult.InvalidJson -> return jsonResponse(400, mapOf("ok" to false, "code" to "INVALID_JSON"))
+        }
 
         val result = guard.auditCitation(body)
         val status = if (result.allowed()) 200 else 422
@@ -137,20 +149,23 @@ class DosLawKotlinConfig {
         guard: LegalComplianceGuard,
         maxBodyBytes: Int,
     ): ServerResponse {
-        val body = readJsonObject(req, maxBodyBytes)
-            ?: return jsonResponse(400, mapOf("ok" to false, "code" to "INVALID_JSON"))
+        val body = when (val parsed = readJsonObject(req, maxBodyBytes)) {
+            is BodyResult.Parsed -> parsed.data
+            BodyResult.TooLarge -> return jsonResponse(413, mapOf("ok" to false, "code" to "PAYLOAD_TOO_LARGE"))
+            BodyResult.InvalidJson -> return jsonResponse(400, mapOf("ok" to false, "code" to "INVALID_JSON"))
+        }
 
         val result = guard.evaluateRegulatoryImpact(body)
         val status = if (result.requiresManualLegalReview()) 422 else 200
         return jsonResponse(status, result.toResponseMap())
     }
 
-    private fun readJsonObject(req: ServerRequest, maxBodyBytes: Int): Map<String, Any?>? {
-        val bytes = readBoundedBytes(req, maxBodyBytes) ?: return null
+    private fun readJsonObject(req: ServerRequest, maxBodyBytes: Int): BodyResult {
+        val bytes = readBoundedBytes(req, maxBodyBytes) ?: return BodyResult.TooLarge
         return try {
-            Json.parseObject(String(bytes, StandardCharsets.UTF_8))
+            BodyResult.Parsed(Json.parseObject(String(bytes, StandardCharsets.UTF_8)))
         } catch (_: IllegalArgumentException) {
-            null
+            BodyResult.InvalidJson
         }
     }
 

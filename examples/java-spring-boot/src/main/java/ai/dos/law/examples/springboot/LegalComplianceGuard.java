@@ -162,25 +162,29 @@ public final class LegalComplianceGuard {
         Set<String> consolidatedSources = new LinkedHashSet<>();
         List<String> warnings = new ArrayList<>();
 
-        collectSourceReference(
-            asString(response.get("doc_uri")),
-            asString(response.get("node_uri")),
-            asString(response.get("doc_number")),
-            operativeSources,
-            consolidatedSources
-        );
-        collectSourceList(response.get("sources"), operativeSources, consolidatedSources);
-        collectSourceList(response.get("citations"), operativeSources, consolidatedSources);
-        collectSourceList(response.get("evidence"), operativeSources, consolidatedSources);
+        if (citationValid) {
+            collectSourceReference(
+                asString(response.get("doc_uri")),
+                asString(response.get("node_uri")),
+                asString(response.get("doc_number")),
+                operativeSources,
+                consolidatedSources
+            );
+            collectSourceList(response.get("sources"), operativeSources, consolidatedSources);
+            collectSourceList(response.get("citations"), operativeSources, consolidatedSources);
+            collectSourceList(response.get("evidence"), operativeSources, consolidatedSources);
 
-        // Also inspect caller-supplied doc_uri / citation hints if the server returned minimal metadata.
-        collectSourceReference(
-            asString(request.get("doc_uri")),
-            asString(request.get("node_uri")),
-            asString(request.get("citation")),
-            operativeSources,
-            consolidatedSources
-        );
+            // Only fall back to caller-supplied canonical URIs when the verified response returned no sources.
+            if (operativeSources.isEmpty() && consolidatedSources.isEmpty()) {
+                collectSourceReference(
+                    asString(request.get("doc_uri")),
+                    asString(request.get("node_uri")),
+                    null,
+                    operativeSources,
+                    consolidatedSources
+                );
+            }
+        }
 
         boolean hasVbhn = !consolidatedSources.isEmpty();
         if (!citationValid) {

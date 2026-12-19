@@ -68,6 +68,7 @@ public final class SpringStarterTestRunner {
         runTest("Webhooks: replayed delivery_id including uppercase UUID variant (409 Conflict)", SpringStarterTestRunner::testReplayedDeliveryId);
         runTest("Webhooks: oversized payload cap (413 Payload Too Large)", SpringStarterTestRunner::testOversizedWebhookPayload);
         runTest("Webhooks: duplicate signature header & delivery_id header/body mismatch (401)", SpringStarterTestRunner::testDuplicateHeaderAndDeliveryIdMismatch);
+        runTest("Webhooks: handler failure releases delivery_id for retry (500 -> 200)", SpringStarterTestRunner::testHandlerFailureReleasesDeliveryId);
         runTest("Invoice Risk Guard: ALLOW, REVIEW, HIGH/CRITICAL HOLD, EXECUTION_GATE_BLOCKED & 500 fail-closed", SpringStarterTestRunner::testInvoiceVendorRiskGate);
         runTest("Citation & VBHN Audit: operative vs VBHN separation, VBHN-only warning & fail-closed invalid", SpringStarterTestRunner::testCitationAndVbhnAudit);
         runTest("Regulatory Impact Basis: mapped_obligations, no_change, unmapped_text_change & missing fail-closed", SpringStarterTestRunner::testRegulatoryImpactBasis);
@@ -312,6 +313,33 @@ public final class SpringStarterTestRunner {
         assertEquals(401, dup.httpStatus(), "Duplicate signature header must return 401");
     }
 
+    private static void testHandlerFailureReleasesDeliveryId() throws Exception {
+        Instant fixedNow = Instant.parse("2026-12-19T12:00:00Z");
+        Clock clock = Clock.fixed(fixedNow, ZoneOffset.UTC);
+        AtomicInteger attempts = new AtomicInteger(0);
+
+        DosLawWebhookVerifier.EventHandler flakyHandler = event -> {
+            if (attempts.incrementAndGet() == 1) {
+                throw new IllegalStateException("Transient downstream database failure");
+            }
+        };
+
+        try (TestHarness harness = new TestHarness(clock, 4096, flakyHandler, req -> MockResponse.json(200, Map.of()))) {
+            String deliveryId = UUID.randomUUID().toString();
+            String payload = Json.stringify(Map.of("delivery_id", deliveryId, "event_type", "law.changed"));
+            WebhookVerifier.SignedPayload signed = WebhookVerifier.signPayload(
+                TEST_SECRET, payload, fixedNow.getEpochSecond(), deliveryId
+            );
+
+            HttpResponse<String> first = harness.post("/webhooks/dos-law", payload, signed.headers());
+            assertEquals(500, first.statusCode(), "Failed handler should return 500");
+
+            HttpResponse<String> retry = harness.post("/webhooks/dos-law", payload, signed.headers());
+            assertEquals(200, retry.statusCode(), "Retry after handler failure must succeed instead of 409");
+            assertEquals(2, attempts.get(), "Handler should have been invoked twice");
+        }
+    }
+
     private static void testInvoiceVendorRiskGate() throws Exception {
         Instant fixedNow = Instant.parse("2026-12-19T12:00:00Z");
         Clock clock = Clock.fixed(fixedNow, ZoneOffset.UTC);
@@ -429,7 +457,7 @@ public final class SpringStarterTestRunner {
                     )
                 ));
             }
-            if (citation.contains("12/VBHN-BTC-ONLY")) {
+            if (citation.contains("Văn bản hợp nhất số 12/2023")) {
                 return MockResponse.json(200, Map.of(
                     "verdict", "supported",
                     "doc_uri", "vn/vbhn/2023/12-vbhn-btc",
@@ -465,26 +493,30 @@ public final class SpringStarterTestRunner {
             assertTrue(operative.contains("vn/nd/2020/123-2020-nd-cp"), "Operative source must be isolated");
             assertTrue(vbhn.contains("vn/vbhn/2023/12-vbhn-btc"), "VBHN source must be isolated");
 
-            // 3. VBHN-only citation -> warning about pairing with operative act
+            // 3. VBHN-only citation (even when caller prose omits literal "VBHN") -> operative_sources stays empty & warning emitted
             HttpResponse<String> vbhnOnlyResp = harness.post(
                 "/guard/citation-audit",
-                Json.stringify(Map.of("citation", "12/VBHN-BTC-ONLY")),
+                Json.stringify(Map.of("citation", "Điều 10 Văn bản hợp nhất số 12/2023")),
                 Map.of()
             );
             assertEquals(200, vbhnOnlyResp.statusCode(), "VBHN-only supported citation should return 200 with warning");
             Map<String, Object> vbhnOnlyJson = Json.parseObject(vbhnOnlyResp.body());
             assertEquals(Boolean.TRUE, vbhnOnlyJson.get("has_consolidated_vbhn_source"), "VBHN must be flagged");
-            assertTrue(Json.asArray(vbhnOnlyJson.get("operative_sources")).isEmpty(), "Operative sources should be empty");
-            assertFalse(Json.asArray(vbhnOnlyJson.get("warnings")).isEmpty(), "VBHN-only citation must emit warning");
+            assertTrue(Json.asArray(vbhnOnlyJson.get("operative_sources")).isEmpty(), "Operative sources must stay empty");
+            List<Object> vbhnWarnings = Json.asArray(vbhnOnlyJson.get("warnings"));
+            assertFalse(vbhnWarnings.isEmpty(), "VBHN-only citation must emit warning");
+            assertTrue(String.valueOf(vbhnWarnings.get(0)).contains("without an operative amending act"), "Must emit VBHN-only warning");
 
-            // 4. Contradicted / invalid citation -> fail-closed 422
+            // 4. Contradicted / invalid citation -> fail-closed 422 and zero operative_sources pollution
             HttpResponse<String> badResp = harness.post(
                 "/guard/citation-audit",
                 Json.stringify(Map.of("citation", "Điều 999 Luật Không Tồn Tại")),
                 Map.of()
             );
             assertEquals(422, badResp.statusCode(), "Contradicted citation must fail closed with 422");
-            assertEquals(Boolean.FALSE, Json.parseObject(badResp.body()).get("allowed"), "allowed must be false");
+            Map<String, Object> badJson = Json.parseObject(badResp.body());
+            assertEquals(Boolean.FALSE, badJson.get("allowed"), "allowed must be false");
+            assertTrue(Json.asArray(badJson.get("operative_sources")).isEmpty(), "Contradicted citation must not populate operative_sources");
         }
     }
 
