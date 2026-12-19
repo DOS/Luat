@@ -1,0 +1,192 @@
+// Copy-paste Kotlin Spring Boot 3 Functional Router + Bean Configuration template.
+// Rename to DosLawKotlinDsl.kt inside your Kotlin Spring Boot 3 project.
+//
+// Gradle Kotlin DSL dependency:
+//   implementation("ai.dos:dos-law:0.13.0")
+
+package com.example.compliance.doslaw
+
+import ai.dos.law.DosLawClient
+import ai.dos.law.Json
+import ai.dos.law.LawConstants
+import ai.dos.law.WebhookVerifier
+import ai.dos.law.examples.springboot.DosLawWebhookVerifier
+import ai.dos.law.examples.springboot.LegalComplianceGuard
+import ai.dos.law.examples.springboot.WebhookReplayCache
+import org.springframework.beans.factory.annotation.Value
+import org.springframework.context.annotation.Bean
+import org.springframework.context.annotation.Configuration
+import org.springframework.http.MediaType
+import org.springframework.web.servlet.function.RouterFunction
+import org.springframework.web.servlet.function.ServerRequest
+import org.springframework.web.servlet.function.ServerResponse
+import org.springframework.web.servlet.function.router
+import java.io.ByteArrayOutputStream
+import java.nio.charset.StandardCharsets
+import java.time.Clock
+import java.time.Duration
+
+@Configuration
+class DosLawKotlinConfig {
+
+    @Bean
+    fun dosLawClient(
+        @Value("\${dos.law.api-key}") apiKey: String,
+        @Value("\${dos.law.base-url:${LawConstants.DEFAULT_BASE_URL}}") baseUrl: String,
+    ): DosLawClient =
+        DosLawClient.builder(apiKey)
+            .baseUrl(baseUrl)
+            .timeout(Duration.ofSeconds(15))
+            .maxRetries(2)
+            .build()
+
+    @Bean
+    fun webhookReplayCache(): WebhookReplayCache =
+        WebhookReplayCache(10_000, Duration.ofMinutes(10), Clock.systemUTC())
+
+    @Bean
+    fun dosLawWebhookVerifier(
+        @Value("\${dos.law.webhook-secret}") webhookSecret: String,
+        replayCache: WebhookReplayCache,
+    ): DosLawWebhookVerifier =
+        DosLawWebhookVerifier(
+            webhookSecret,
+            replayCache,
+            WebhookVerifier.DEFAULT_TOLERANCE,
+            DosLawWebhookVerifier.DEFAULT_MAX_BODY_BYTES,
+            Clock.systemUTC(),
+        )
+
+    @Bean
+    fun legalComplianceGuard(client: DosLawClient): LegalComplianceGuard =
+        LegalComplianceGuard(client)
+
+    @Bean
+    fun dosLawRoutes(
+        verifier: DosLawWebhookVerifier,
+        guard: LegalComplianceGuard,
+    ): RouterFunction<ServerResponse> = router {
+        POST("/webhooks/dos-law") { req -> handleWebhook(req, verifier) }
+        POST("/guard/invoice-risk") { req -> handleInvoiceRisk(req, guard, verifier.maxBodyBytes) }
+        POST("/guard/citation-audit") { req -> handleCitationAudit(req, guard, verifier.maxBodyBytes) }
+        POST("/guard/regulatory-impact") { req -> handleRegulatoryImpact(req, guard, verifier.maxBodyBytes) }
+    }
+
+    private fun handleWebhook(
+        req: ServerRequest,
+        verifier: DosLawWebhookVerifier,
+    ): ServerResponse {
+        val rawBody = readBoundedBytes(req, verifier.maxBodyBytes)
+            ?: return jsonResponse(
+                413,
+                mapOf("ok" to false, "code" to "PAYLOAD_TOO_LARGE", "reason" to "Webhook body exceeds cap"),
+            )
+
+        val multiHeaders: Map<String, List<String>> = req.headers().asHttpHeaders()
+        val decision = verifier.verifyAndDispatch(rawBody, multiHeaders) { event ->
+            when (event.kind()) {
+                DosLawWebhookVerifier.EventKind.LAW_CHANGED -> {
+                    // Handle legal document publication, amendment, or repeal.
+                }
+                DosLawWebhookVerifier.EventKind.COMPLIANCE_RULE_UPDATED -> {
+                    // Refresh compliance rules and notify legal ops.
+                }
+                DosLawWebhookVerifier.EventKind.BUSINESS_RISK_DETECTED -> {
+                    // Hold pending disbursements for flagged vendor MST.
+                }
+                DosLawWebhookVerifier.EventKind.BUSINESS_STATUS_CHANGED -> {
+                    // Update vendor taxpayer status in ERP master data.
+                }
+            }
+        }
+        return jsonResponse(decision.httpStatus(), decision.toResponseMap())
+    }
+
+    private sealed interface BodyResult {
+        data class Parsed(val data: Map<String, Any?>) : BodyResult
+        data object TooLarge : BodyResult
+        data object InvalidJson : BodyResult
+    }
+
+    private fun handleInvoiceRisk(
+        req: ServerRequest,
+        guard: LegalComplianceGuard,
+        maxBodyBytes: Int,
+    ): ServerResponse {
+        val body = when (val parsed = readJsonObject(req, maxBodyBytes)) {
+            is BodyResult.Parsed -> parsed.data
+            BodyResult.TooLarge -> return jsonResponse(413, mapOf("ok" to false, "code" to "PAYLOAD_TOO_LARGE"))
+            BodyResult.InvalidJson -> return jsonResponse(400, mapOf("ok" to false, "code" to "INVALID_JSON"))
+        }
+
+        val taxCode = body["tax_code"] as? String
+        val invoiceDate = body["invoice_date"] as? String
+        val extras = body.filterKeys { it != "tax_code" && it != "invoice_date" }
+
+        val decision = guard.evaluateInvoiceVendorRisk(taxCode, invoiceDate, extras)
+        val status = if (decision.allowed()) 200 else 422
+        return jsonResponse(status, decision.toResponseMap())
+    }
+
+    private fun handleCitationAudit(
+        req: ServerRequest,
+        guard: LegalComplianceGuard,
+        maxBodyBytes: Int,
+    ): ServerResponse {
+        val body = when (val parsed = readJsonObject(req, maxBodyBytes)) {
+            is BodyResult.Parsed -> parsed.data
+            BodyResult.TooLarge -> return jsonResponse(413, mapOf("ok" to false, "code" to "PAYLOAD_TOO_LARGE"))
+            BodyResult.InvalidJson -> return jsonResponse(400, mapOf("ok" to false, "code" to "INVALID_JSON"))
+        }
+
+        val result = guard.auditCitation(body)
+        val status = if (result.allowed()) 200 else 422
+        return jsonResponse(status, result.toResponseMap())
+    }
+
+    private fun handleRegulatoryImpact(
+        req: ServerRequest,
+        guard: LegalComplianceGuard,
+        maxBodyBytes: Int,
+    ): ServerResponse {
+        val body = when (val parsed = readJsonObject(req, maxBodyBytes)) {
+            is BodyResult.Parsed -> parsed.data
+            BodyResult.TooLarge -> return jsonResponse(413, mapOf("ok" to false, "code" to "PAYLOAD_TOO_LARGE"))
+            BodyResult.InvalidJson -> return jsonResponse(400, mapOf("ok" to false, "code" to "INVALID_JSON"))
+        }
+
+        val result = guard.evaluateRegulatoryImpact(body)
+        val status = if (result.requiresManualLegalReview()) 422 else 200
+        return jsonResponse(status, result.toResponseMap())
+    }
+
+    private fun readJsonObject(req: ServerRequest, maxBodyBytes: Int): BodyResult {
+        val bytes = readBoundedBytes(req, maxBodyBytes) ?: return BodyResult.TooLarge
+        return try {
+            BodyResult.Parsed(Json.parseObject(String(bytes, StandardCharsets.UTF_8)))
+        } catch (_: IllegalArgumentException) {
+            BodyResult.InvalidJson
+        }
+    }
+
+    private fun readBoundedBytes(req: ServerRequest, maxBytes: Int): ByteArray? {
+        val out = ByteArrayOutputStream()
+        val buf = ByteArray(8192)
+        var total = 0
+        req.servletRequest().inputStream.use { input ->
+            while (true) {
+                val read = input.read(buf)
+                if (read == -1) break
+                total += read
+                if (total > maxBytes) return null
+                out.write(buf, 0, read)
+            }
+        }
+        return out.toByteArray()
+    }
+
+    private fun jsonResponse(status: Int, payload: Map<String, Any?>): ServerResponse =
+        ServerResponse.status(status)
+            .contentType(MediaType.APPLICATION_JSON)
+            .body(Json.stringify(payload))
+}

@@ -1,0 +1,271 @@
+// Copy-paste Spring Boot 3 (Java 17+ / Jakarta Servlet) integration template.
+// Rename to DosLawSpringBootFilter.java inside your Spring Boot application package
+// (DosLawSpringConfiguration and DosLawComplianceController are package-private so all
+// three classes compile cleanly in a single file, or split them into separate files).
+//
+// Maven coordinates (zero-dependency core SDK):
+//   ai.dos:dos-law:0.13.0
+
+package com.example.compliance.doslaw;
+
+import ai.dos.law.DosLawClient;
+import ai.dos.law.Json;
+import ai.dos.law.LawConstants;
+import ai.dos.law.WebhookVerifier;
+import ai.dos.law.examples.springboot.DosLawWebhookVerifier;
+import ai.dos.law.examples.springboot.LegalComplianceGuard;
+import ai.dos.law.examples.springboot.WebhookReplayCache;
+import jakarta.servlet.FilterChain;
+import jakarta.servlet.ServletException;
+import jakarta.servlet.http.HttpServletRequest;
+import jakarta.servlet.http.HttpServletResponse;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.boot.web.servlet.FilterRegistrationBean;
+import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Configuration;
+import org.springframework.http.HttpStatus;
+import org.springframework.http.MediaType;
+import org.springframework.http.ResponseEntity;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestAttribute;
+import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RestController;
+import org.springframework.web.filter.OncePerRequestFilter;
+
+import java.io.ByteArrayOutputStream;
+import java.io.IOException;
+import java.io.InputStream;
+import java.nio.charset.StandardCharsets;
+import java.time.Clock;
+import java.time.Duration;
+import java.util.Collections;
+import java.util.Enumeration;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+
+/**
+ * Spring Boot 3 configuration wiring {@link DosLawClient}, {@link DosLawWebhookVerifier},
+ * and {@link LegalComplianceGuard} as singleton beans.
+ */
+@Configuration
+class DosLawSpringConfiguration {
+
+    @Bean
+    public DosLawClient dosLawClient(
+        @Value("${dos.law.api-key}") String apiKey,
+        @Value("${dos.law.base-url:" + LawConstants.DEFAULT_BASE_URL + "}") String baseUrl
+    ) {
+        return DosLawClient.builder(apiKey)
+            .baseUrl(baseUrl)
+            .timeout(Duration.ofSeconds(15))
+            .maxRetries(2)
+            .build();
+    }
+
+    @Bean
+    public WebhookReplayCache webhookReplayCache() {
+        return new WebhookReplayCache(10_000, Duration.ofMinutes(10), Clock.systemUTC());
+    }
+
+    @Bean
+    public DosLawWebhookVerifier dosLawWebhookVerifier(
+        @Value("${dos.law.webhook-secret}") String webhookSecret,
+        WebhookReplayCache replayCache
+    ) {
+        return new DosLawWebhookVerifier(
+            webhookSecret,
+            replayCache,
+            WebhookVerifier.DEFAULT_TOLERANCE,
+            DosLawWebhookVerifier.DEFAULT_MAX_BODY_BYTES,
+            Clock.systemUTC()
+        );
+    }
+
+    @Bean
+    public LegalComplianceGuard legalComplianceGuard(DosLawClient client) {
+        return new LegalComplianceGuard(client);
+    }
+
+    @Bean
+    public FilterRegistrationBean<DosLawSpringBootFilter> dosLawWebhookFilter(
+        DosLawWebhookVerifier verifier
+    ) {
+        FilterRegistrationBean<DosLawSpringBootFilter> registration = new FilterRegistrationBean<>();
+        registration.setFilter(new DosLawSpringBootFilter(verifier));
+        registration.addUrlPatterns(DosLawSpringBootFilter.WEBHOOK_PATH);
+        registration.setOrder(1);
+        return registration;
+    }
+}
+
+/**
+ * Spring Boot 3 {@link OncePerRequestFilter} that verifies {@code POST /webhooks/dos-law}
+ * deliveries in constant time before dispatching to the controller.
+ *
+ * <p>Reads the exact raw HTTP body bytes with a strict cap ({@code 413 Payload Too Large}),
+ * validates {@code X-DOS-Legal-Timestamp}, {@code X-DOS-Legal-Delivery-Id}, and
+ * {@code X-DOS-Legal-Signature: v1=...}, enforces {@code delivery_id} idempotency ({@code 409}),
+ * and attaches the verified {@link DosLawWebhookVerifier.WebhookEvent} as a request attribute.
+ */
+public class DosLawSpringBootFilter extends OncePerRequestFilter {
+
+    public static final String VERIFIED_EVENT_ATTR = "dos.law.verifiedWebhookEvent";
+    static final String WEBHOOK_PATH = "/webhooks/dos-law";
+
+    private final DosLawWebhookVerifier verifier;
+
+    public DosLawSpringBootFilter(DosLawWebhookVerifier verifier) {
+        this.verifier = verifier;
+    }
+
+    @Override
+    protected boolean shouldNotFilter(HttpServletRequest request) {
+        return !WEBHOOK_PATH.equals(request.getServletPath());
+    }
+
+    @Override
+    protected void doFilterInternal(
+        HttpServletRequest request,
+        HttpServletResponse response,
+        FilterChain filterChain
+    ) throws ServletException, IOException {
+        if (!"POST".equalsIgnoreCase(request.getMethod())) {
+            writeJson(response, 405, Map.of("ok", false, "code", "METHOD_NOT_ALLOWED"));
+            return;
+        }
+
+        byte[] rawBody = readBoundedBytes(request.getInputStream(), verifier.getMaxBodyBytes());
+        if (rawBody == null) {
+            writeJson(response, 413, Map.of(
+                "ok", false,
+                "code", "PAYLOAD_TOO_LARGE",
+                "reason", "Webhook payload exceeds configured maxBodyBytes"
+            ));
+            return;
+        }
+
+        Map<String, List<String>> headers = extractMultiValueHeaders(request);
+        DosLawWebhookVerifier.VerificationDecision decision =
+            verifier.verifyMultiValueHeaders(rawBody, headers);
+
+        if (!decision.accepted()) {
+            writeJson(response, decision.httpStatus(), decision.toResponseMap());
+            return;
+        }
+
+        request.setAttribute(VERIFIED_EVENT_ATTR, decision.event());
+        try {
+            filterChain.doFilter(request, response);
+        } catch (ServletException | IOException | RuntimeException ex) {
+            verifier.releaseDelivery(decision.event().deliveryId());
+            throw ex;
+        }
+    }
+
+    private static Map<String, List<String>> extractMultiValueHeaders(HttpServletRequest request) {
+        Map<String, List<String>> headers = new LinkedHashMap<>();
+        Enumeration<String> names = request.getHeaderNames();
+        while (names != null && names.hasMoreElements()) {
+            String name = names.nextElement();
+            headers.put(name, Collections.list(request.getHeaders(name)));
+        }
+        return headers;
+    }
+
+    private static byte[] readBoundedBytes(InputStream in, int maxBytes) throws IOException {
+        ByteArrayOutputStream out = new ByteArrayOutputStream();
+        byte[] buf = new byte[8192];
+        int total = 0;
+        int read;
+        while ((read = in.read(buf)) != -1) {
+            total += read;
+            if (total > maxBytes) {
+                return null;
+            }
+            out.write(buf, 0, read);
+        }
+        return out.toByteArray();
+    }
+
+    private static void writeJson(HttpServletResponse response, int status, Map<String, Object> body)
+        throws IOException {
+        response.setStatus(status);
+        response.setContentType(MediaType.APPLICATION_JSON_VALUE);
+        response.setCharacterEncoding(StandardCharsets.UTF_8.name());
+        response.getWriter().write(Json.stringify(body));
+    }
+}
+
+/**
+ * Spring Boot 3 {@link RestController} wiring the verified Legal Watch webhook route and
+ * fail-closed compliance guards.
+ */
+@RestController
+@RequestMapping
+class DosLawComplianceController {
+
+    private final LegalComplianceGuard guard;
+
+    public DosLawComplianceController(LegalComplianceGuard guard) {
+        this.guard = guard;
+    }
+
+    @PostMapping("/webhooks/dos-law")
+    public ResponseEntity<Map<String, Object>> handleVerifiedWebhook(
+        @RequestAttribute(DosLawSpringBootFilter.VERIFIED_EVENT_ATTR)
+        DosLawWebhookVerifier.WebhookEvent event
+    ) {
+        switch (event.kind()) {
+            case LAW_CHANGED -> {
+                // Trigger legal document re-indexing / contract policy review workflow.
+            }
+            case COMPLIANCE_RULE_UPDATED -> {
+                // Refresh deterministic compliance ruleset cache and notify compliance officers.
+            }
+            case BUSINESS_RISK_DETECTED -> {
+                // Place vendor MST on ERP payment hold queue.
+            }
+            case BUSINESS_STATUS_CHANGED -> {
+                // Sync taxpayer active/suspended/dissolved status into master vendor ledger.
+            }
+        }
+        return ResponseEntity.ok(Map.of(
+            "ok", true,
+            "delivery_id", event.deliveryId(),
+            "event_type", event.eventType(),
+            "event_kind", event.kind().name()
+        ));
+    }
+
+    @PostMapping("/guard/invoice-risk")
+    public ResponseEntity<Map<String, Object>> checkInvoiceRisk(@RequestBody Map<String, Object> body) {
+        String taxCode = body.get("tax_code") instanceof String s ? s : null;
+        String invoiceDate = body.get("invoice_date") instanceof String s ? s : null;
+        Map<String, Object> extras = new LinkedHashMap<>(body);
+        extras.remove("tax_code");
+        extras.remove("invoice_date");
+
+        LegalComplianceGuard.InvoiceRiskDecision decision =
+            guard.evaluateInvoiceVendorRisk(taxCode, invoiceDate, extras);
+        HttpStatus status = decision.allowed() ? HttpStatus.OK : HttpStatus.UNPROCESSABLE_ENTITY;
+        return ResponseEntity.status(status).body(decision.toResponseMap());
+    }
+
+    @PostMapping("/guard/citation-audit")
+    public ResponseEntity<Map<String, Object>> auditCitation(@RequestBody Map<String, Object> body) {
+        LegalComplianceGuard.CitationAuditResult result = guard.auditCitation(body);
+        HttpStatus status = result.allowed() ? HttpStatus.OK : HttpStatus.UNPROCESSABLE_ENTITY;
+        return ResponseEntity.status(status).body(result.toResponseMap());
+    }
+
+    @PostMapping("/guard/regulatory-impact")
+    public ResponseEntity<Map<String, Object>> checkRegulatoryImpact(@RequestBody Map<String, Object> body) {
+        LegalComplianceGuard.RegulatoryImpactResult result = guard.evaluateRegulatoryImpact(body);
+        HttpStatus status = result.requiresManualLegalReview()
+            ? HttpStatus.UNPROCESSABLE_ENTITY
+            : HttpStatus.OK;
+        return ResponseEntity.status(status).body(result.toResponseMap());
+    }
+}
