@@ -1,0 +1,62 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0"
+         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd">
+  <modelVersion>4.0.0</modelVersion>
+
+  <groupId>ai.dos</groupId>
+  <artifactId>dos-law</artifactId>
+  <version>0.10.0</version>
+  <packaging>jar</packaging>
+
+  <name>DOS Legal Core Java / Kotlin SDK</name>
+  <description>Zero-dependency Java 17+ and Kotlin SDK for the DOS Legal Core REST v1 API, Streamable HTTP MCP 2025-03-26, Canonical ELI/AKN URIs, Vietnamese Tax Code validation, and constant-time HMAC-SHA256 webhooks.</description>
+  <url>https://github.com/DOS/Luat</url>
+
+  <licenses>
+    <license>
+      <name>Apache License, Version 2.0</name>
+      <url>https://www.apache.org/licenses/LICENSE-2.0.txt</url>
+      <distribution>repo</distribution>
+    </license>
+  </licenses>
+
+  <developers>
+    <developer>
+      <id>dos-ai</id>
+      <name>DOS.AI Legal Core Team</name>
+      <url>https://github.com/DOS</url>
+    </developer>
+  </developers>
+
+  <scm>
+    <connection>scm:git:https://github.com/DOS/Luat.git</connection>
+    <developerConnection>scm:git:ssh://git@github.com/DOS/Luat.git</developerConnection>
+    <url>https://github.com/DOS/Luat</url>
+  </scm>
+
+  <properties>
+    <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
+    <maven.compiler.release>17</maven.compiler.release>
+  </properties>
+
+  <!-- Strictly zero third-party runtime or test dependencies (pure JDK 17+ stdlib). -->
+  <dependencies/>
+
+  <build>
+    <plugins>
+      <plugin>
+        <groupId>org.apache.maven.plugins</groupId>
+        <artifactId>maven-compiler-plugin</artifactId>
+        <version>3.13.0</version>
+        <configuration>
+          <release>17</release>
+          <compilerArgs>
+            <arg>-Xlint:all</arg>
+            <arg>-Werror</arg>
+          </compilerArgs>
+        </configuration>
+      </plugin>
+    </plugins>
+  </build>
+</project>

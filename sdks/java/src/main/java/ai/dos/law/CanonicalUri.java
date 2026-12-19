@@ -1,0 +1,318 @@
+package ai.dos.law;
+
+import java.text.Normalizer;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.Objects;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
+
+/**
+ * Canonical ELI/AKN-inspired Vietnamese Legal URI parser, validator, normalizer, and builder
+ * implementing {@code specs/canonical-uri.md}.
+ */
+public final class CanonicalUri {
+
+    /**
+     * Single structural hierarchy segment in a Canonical Legal URI
+     * (e.g., {@code art-10}, {@code cl-2}, {@code pt-a}).
+     */
+    public record StructuralSegment(String prefix, String id) {
+        public StructuralSegment {
+            Objects.requireNonNull(prefix, "prefix must not be null");
+            Objects.requireNonNull(id, "id must not be null");
+        }
+    }
+
+    /**
+     * Parsed representation of a Canonical Vietnamese Legal URI
+     * ({@code vn/{doc_type}/{year}/{normalized_number}[/segments...]}).
+     */
+    public record ParsedCanonicalUri(
+        String raw,
+        String country,
+        String docType,
+        int year,
+        String normalizedNumber,
+        String docUri,
+        List<StructuralSegment> segments,
+        String nodeType,
+        boolean isDocumentUri
+    ) {
+    }
+
+    private static final Map<String, String> SEGMENT_TO_NODE_TYPE = Map.of(
+        "part", "chapter",
+        "ch", "chapter",
+        "sec", "section",
+        "art", "article",
+        "cl", "clause",
+        "pt", "point",
+        "app", "appendix"
+    );
+
+    private static final Map<String, Integer> SEGMENT_DEPTH = Map.of(
+        "part", 1,
+        "app", 1,
+        "ch", 2,
+        "sec", 3,
+        "art", 4,
+        "cl", 5,
+        "pt", 6
+    );
+
+    private static final Pattern YEAR_PATTERN =
+        Pattern.compile("\\A(?:19|20|21)[0-9]{2}\\z");
+
+    private static final Pattern DOC_NUMBER_SLUG_PATTERN =
+        Pattern.compile("\\A[a-z0-9](?:[a-z0-9-]{0,62}[a-z0-9])?\\z");
+
+    private static final Pattern NODE_SEGMENT_PATTERN =
+        Pattern.compile("\\A(part|ch|sec|art|cl|pt|app)-([a-z0-9]+(?:-[a-z0-9]+)*)\\z");
+
+    private CanonicalUri() {
+    }
+
+    /**
+     * Normalizes a raw Vietnamese legal document number (e.g., {@code "123/2020/NĐ-CP"})
+     * into a canonical lowercase ASCII hyphenated slug ({@code "123-2020-nd-cp"}).
+     */
+    public static String normalizeDocNumber(String rawNumber) {
+        Objects.requireNonNull(rawNumber, "rawNumber must not be null");
+        String decomposed = Normalizer.normalize(rawNumber, Normalizer.Form.NFD);
+        StringBuilder sb = new StringBuilder(decomposed.length());
+        boolean lastHyphen = true;
+
+        for (int i = 0; i < decomposed.length(); i++) {
+            char ch = decomposed.charAt(i);
+            if (Character.getType(ch) == Character.NON_SPACING_MARK) {
+                continue;
+            }
+            char mapped;
+            if (ch == 'đ' || ch == 'Đ') {
+                mapped = 'd';
+            } else if (ch >= 'A' && ch <= 'Z') {
+                mapped = (char) (ch + ('a' - 'A'));
+            } else {
+                mapped = ch;
+            }
+
+            if ((mapped >= 'a' && mapped <= 'z') || (mapped >= '0' && mapped <= '9')) {
+                sb.append(mapped);
+                lastHyphen = false;
+            } else if (!lastHyphen) {
+                sb.append('-');
+                lastHyphen = true;
+            }
+        }
+
+        int end = sb.length();
+        while (end > 0 && sb.charAt(end - 1) == '-') {
+            end--;
+        }
+        return sb.substring(0, end);
+    }
+
+    /**
+     * Parses and validates a Canonical Vietnamese Legal URI.
+     *
+     * @return {@link ParsedCanonicalUri}, or {@code null} if invalid
+     */
+    public static ParsedCanonicalUri parse(String uri) {
+        return parseInternal(uri, null);
+    }
+
+    /**
+     * Alias for {@link #parse(String)} matching cross-SDK naming.
+     */
+    public static ParsedCanonicalUri parseCanonicalUri(String uri) {
+        return parse(uri);
+    }
+
+    /**
+     * Validates a Canonical Vietnamese Legal URI, throwing {@link IllegalArgumentException} if invalid.
+     */
+    public static void validate(String uri) {
+        StringBuilder err = new StringBuilder();
+        if (parseInternal(uri, err) == null) {
+            throw new IllegalArgumentException(err.toString());
+        }
+    }
+
+    /**
+     * Reports whether {@code uri} is a valid Canonical document or structural node URI.
+     */
+    public static boolean isValid(String uri) {
+        return parseInternal(uri, null) != null;
+    }
+
+    /**
+     * Alias for {@link #isValid(String)} matching cross-SDK naming.
+     */
+    public static boolean isValidCanonicalUri(String uri) {
+        return isValid(uri);
+    }
+
+    /**
+     * Reports whether {@code uri} is a valid Canonical document URI (zero structural segments).
+     */
+    public static boolean isValidDocumentUri(String uri) {
+        ParsedCanonicalUri parsed = parseInternal(uri, null);
+        return parsed != null && parsed.isDocumentUri();
+    }
+
+    /**
+     * Reports whether {@code uri} is a valid Canonical node URI.
+     */
+    public static boolean isValidNodeUri(String uri) {
+        return isValid(uri);
+    }
+
+    /**
+     * Extracts the parent document URI ({@code vn/{doc_type}/{year}/{normalized_number}})
+     * from any valid document or structural node URI.
+     */
+    public static String extractDocumentUri(String uri) {
+        StringBuilder err = new StringBuilder();
+        ParsedCanonicalUri parsed = parseInternal(uri, err);
+        if (parsed == null) {
+            throw new IllegalArgumentException(err.toString());
+        }
+        return parsed.docUri();
+    }
+
+    /**
+     * Constructs and validates a Canonical document URI from its components.
+     */
+    public static String buildDocumentUri(String docType, int year, String normalizedNumber) {
+        Objects.requireNonNull(docType, "docType must not be null");
+        Objects.requireNonNull(normalizedNumber, "normalizedNumber must not be null");
+        String candidate = "vn/"
+            + docType.trim().toLowerCase(Locale.ROOT)
+            + "/" + year
+            + "/" + normalizedNumber.trim().toLowerCase(Locale.ROOT);
+        ParsedCanonicalUri parsed = parseInternal(candidate, null);
+        if (parsed == null || !parsed.isDocumentUri()) {
+            throw new IllegalArgumentException("Invalid canonical document URI components: " + candidate);
+        }
+        return parsed.docUri();
+    }
+
+    /**
+     * Constructs and validates a structural node URI under a Canonical document URI.
+     */
+    public static String buildNodeUri(String docUri, List<StructuralSegment> segments) {
+        Objects.requireNonNull(segments, "segments must not be null");
+        ParsedCanonicalUri parsedDoc = parseInternal(docUri, null);
+        if (parsedDoc == null || !parsedDoc.isDocumentUri()) {
+            throw new IllegalArgumentException("Invalid canonical document URI: " + docUri);
+        }
+        if (segments.isEmpty()) {
+            return parsedDoc.docUri();
+        }
+        StringBuilder candidate = new StringBuilder(parsedDoc.docUri());
+        for (StructuralSegment seg : segments) {
+            candidate.append('/')
+                .append(seg.prefix().trim().toLowerCase(Locale.ROOT))
+                .append('-')
+                .append(seg.id().trim().toLowerCase(Locale.ROOT));
+        }
+        StringBuilder err = new StringBuilder();
+        ParsedCanonicalUri parsed = parseInternal(candidate.toString(), err);
+        if (parsed == null) {
+            throw new IllegalArgumentException(err.toString());
+        }
+        return parsed.raw();
+    }
+
+    private static ParsedCanonicalUri parseInternal(String uri, StringBuilder errOut) {
+        if (uri == null || uri.length() < 8 || uri.length() > 256) {
+            setErr(errOut, "Invalid canonical URI length " + (uri == null ? 0 : uri.length()) + " (must be 8..256).");
+            return null;
+        }
+        if (!uri.equals(uri.trim())
+            || uri.indexOf('\n') >= 0
+            || uri.indexOf('\r') >= 0
+            || uri.contains("..")
+            || uri.contains("//")
+            || uri.indexOf('\\') >= 0) {
+            setErr(errOut, "Invalid canonical URI: unsafe whitespace, path traversal, or slashes.");
+            return null;
+        }
+
+        String[] parts = uri.split("/", -1);
+        if (parts.length < 4) {
+            setErr(errOut, "Invalid canonical URI: expected at least 4 path segments.");
+            return null;
+        }
+
+        String country = parts[0];
+        String rawDocType = parts[1];
+        String rawYear = parts[2];
+        String normalizedNumber = parts[3];
+
+        if (!"vn".equals(country)) {
+            setErr(errOut, "Invalid canonical URI jurisdiction '" + country + "' (expected 'vn').");
+            return null;
+        }
+        if (!LawConstants.DOC_TYPE_SET.contains(rawDocType)) {
+            setErr(errOut, "Invalid canonical URI doc_type '" + rawDocType + "'.");
+            return null;
+        }
+        if (!YEAR_PATTERN.matcher(rawYear).matches()) {
+            setErr(errOut, "Invalid canonical URI year '" + rawYear + "'.");
+            return null;
+        }
+        if (!DOC_NUMBER_SLUG_PATTERN.matcher(normalizedNumber).matches()) {
+            setErr(errOut, "Invalid canonical URI normalized_number '" + normalizedNumber + "'.");
+            return null;
+        }
+
+        List<StructuralSegment> segments = new ArrayList<>(Math.max(0, parts.length - 4));
+        int lastDepth = 0;
+        for (int i = 4; i < parts.length; i++) {
+            String rawSeg = parts[i];
+            Matcher m = NODE_SEGMENT_PATTERN.matcher(rawSeg);
+            if (!m.matches()) {
+                setErr(errOut, "Invalid canonical URI structural segment '" + rawSeg + "'.");
+                return null;
+            }
+            String prefix = m.group(1);
+            String id = m.group(2);
+            int depth = SEGMENT_DEPTH.get(prefix);
+            if (depth <= lastDepth) {
+                setErr(errOut, "Invalid canonical URI hierarchy order at segment '" + rawSeg + "'.");
+                return null;
+            }
+            lastDepth = depth;
+            segments.add(new StructuralSegment(prefix, id));
+        }
+
+        int year = Integer.parseInt(rawYear);
+        String docUri = "vn/" + rawDocType + "/" + rawYear + "/" + normalizedNumber;
+        String nodeType = segments.isEmpty()
+            ? "document"
+            : SEGMENT_TO_NODE_TYPE.get(segments.get(segments.size() - 1).prefix());
+
+        return new ParsedCanonicalUri(
+            uri,
+            "vn",
+            rawDocType,
+            year,
+            normalizedNumber,
+            docUri,
+            List.copyOf(segments),
+            nodeType,
+            segments.isEmpty()
+        );
+    }
+
+    private static void setErr(StringBuilder errOut, String msg) {
+        if (errOut != null) {
+            errOut.setLength(0);
+            errOut.append(msg);
+        }
+    }
+}
