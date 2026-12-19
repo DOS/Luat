@@ -4,12 +4,15 @@ version = "0.11.0"
 edition = "2021"
 rust-version = "1.75"
 license = "Apache-2.0"
+readme = "README.md"
+authors = ["DOS.AI Legal Core Team <hello@dos.ai>"]
 description = "Official zero-dependency Rust SDK for the DOS Legal Core REST v1 API and Streamable HTTP MCP 2025-03-26 server"
 repository = "https://github.com/DOS/Luat"
 homepage = "https://github.com/DOS/Luat"
 documentation = "https://github.com/DOS/Luat/tree/main/sdks/rust"
 keywords = ["vietnam", "law", "legal", "mcp", "dos"]
 categories = ["api-bindings", "web-programming::http-client"]
+include = ["Cargo.toml", "README.md", "README.vi.md", "src/**", "tests/**"]
 
 [lib]
 name = "dos_law"

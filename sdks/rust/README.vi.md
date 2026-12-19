@@ -17,6 +17,23 @@ SDK Rust chính thức **không phụ thuộc thư viện ngoài (zero-dependenc
   - Xác thực chữ ký webhook HMAC-SHA256 với cửa sổ chống phát lại `±300s` và từ chối header trùng lặp.
 - **`HttpTransport` linh hoạt:** `StdHttpTransport` mặc định dùng `std::net::TcpStream` thuần Rust cho `http://` và `curl --config -` qua stdin cho `https://` (không bao giờ để lộ `Authorization: Bearer ...` trên dòng lệnh `argv`/`ps`), đồng thời cho phép cắm adapter `reqwest` hoặc `ureq` trong môi trường sản xuất.
 
+## Cài đặt
+
+Cài đặt từ [crates.io](https://crates.io/crates/dos-law):
+
+```bash
+cargo add dos-law
+```
+
+Hoặc thêm trực tiếp vào tệp `Cargo.toml`:
+
+```toml
+[dependencies]
+dos-law = "0.11"
+```
+
+Bản đóng gói sẵn `.crate` (ví dụ `dos-law-<version>.crate`, không phụ thuộc thư viện ngoài) cũng được đính kèm trên [GitHub Releases](https://github.com/DOS/Luat/releases) để phục vụ môi trường nội bộ hoặc cài đặt offline.
+
 ## Khởi động nhanh
 
 ```rust
