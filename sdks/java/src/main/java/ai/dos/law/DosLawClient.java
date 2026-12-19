@@ -337,13 +337,13 @@ public final class DosLawClient {
         return getObject("/entitlements", Map.of());
     }
 
-    /** 22. {@code POST /risk/lookup} — Check Vietnamese taxpayer registration & public risk bulletins (POST JSON body only). */
+    /** 22. {@code POST /risk/lookup} — Check Vietnamese taxpayer registration &amp; public risk bulletins (POST JSON body only). */
     public Map<String, Object> checkBusinessRisk(String taxCode) {
         TaxCode.validate(taxCode);
         return checkBusinessRisk(Map.of("tax_code", taxCode));
     }
 
-    /** 22. {@code POST /risk/lookup} — Check Vietnamese taxpayer registration & public risk bulletins (strictly POST JSON body, never GET). */
+    /** 22. {@code POST /risk/lookup} — Check Vietnamese taxpayer registration &amp; public risk bulletins (strictly POST JSON body, never GET). */
     public Map<String, Object> checkBusinessRisk(Map<String, Object> body) {
         Objects.requireNonNull(body, "body must not be null");
         rejectTenantOrgId(body);

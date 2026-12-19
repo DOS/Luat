@@ -107,6 +107,18 @@ javac --release 17 -Xlint:all -Werror -d /tmp/dos-law-java-build \
 java -cp /tmp/dos-law-java-build ai.dos.law.tests.TestRunner
 ```
 
+## Đóng gói gói phát hành Maven Central Portal (không cần Maven)
+
+Từ thư mục gốc của kho mã nguồn (yêu cầu JDK 17+/21 và Node.js 20+):
+
+```bash
+node scripts/pack-java-bundle.mjs \
+  --out-dir release-artifacts/java \
+  --portal-zip release-artifacts/dos-law-java-portal.zip
+```
+
+Thêm cờ `--sign` (kèm biến môi trường `MAVEN_GPG_PASSPHRASE`, hoặc `--passphrase-env <VAR>`) để tạo chữ ký GPG `.asc` cho quy trình phát hành lên Maven Central Portal.
+
 ## Giấy phép
 
 Apache License 2.0 (`Apache-2.0`).

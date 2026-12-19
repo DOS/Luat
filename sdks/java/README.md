@@ -122,6 +122,18 @@ javac --release 17 -Xlint:all -Werror -d /tmp/dos-law-java-build \
 java -cp /tmp/dos-law-java-build ai.dos.law.tests.TestRunner
 ```
 
+## Packaging a Maven Central Portal Bundle (Zero-Maven)
+
+From the repository root (requires JDK 17+/21 and Node.js 20+):
+
+```bash
+node scripts/pack-java-bundle.mjs \
+  --out-dir release-artifacts/java \
+  --portal-zip release-artifacts/dos-law-java-portal.zip
+```
+
+Pass `--sign` (with `MAVEN_GPG_PASSPHRASE` set in the environment, or `--passphrase-env <VAR>`) to generate detached ASCII-armored `.asc` signatures for Maven Central Portal upload.
+
 ## License
 
 Apache License 2.0 (`Apache-2.0`).
