@@ -14,6 +14,13 @@ sdks/java/build/
 sdks/java/target/
 sdks/rust/target/
 sdks/rust/Cargo.lock
+examples/dotnet-aspnet-core/**/bin/
+examples/dotnet-aspnet-core/**/obj/
+examples/php-laravel/vendor/
+examples/java-spring-boot/build/
+examples/java-spring-boot/target/
+examples/rust-axum/target/
+examples/rust-axum/Cargo.lock
 
 # Python
 .venv/

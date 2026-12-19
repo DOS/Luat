@@ -1,6 +1,6 @@
 # DOS/Luat — Complete Developer & AI Agent Reference (llms-full.txt)
 
-> Version: 0.13.0 | License: Apache-2.0 | OpenAPI: 3.1.0 | MCP: 2025-03-26 | REST Base: https://api.dos.ai/v1/law | MCP Endpoint: https://api.dos.ai/mcp/law
+> Version: 0.14.0 | License: Apache-2.0 | OpenAPI: 3.1.0 | MCP: 2025-03-26 | REST Base: https://api.dos.ai/v1/law | MCP Endpoint: https://api.dos.ai/mcp/law
 
 ## 1. Platform Overview & Architecture Boundary
 
@@ -122,7 +122,7 @@ npx --package @dos.ai/law dos-law-check uri-check "vn/nd/2020/123-nd-cp/art-10/c
 
 ## 4. MCP Registry, Local Configs, Agent Skills & Workflows
 
-- **Official MCP Registry (`server.json`):** `ai.dos/law` v0.13.0 -> `https://api.dos.ai/mcp/law` & npm `@dos.ai/law` (`mcpName: "ai.dos/law"`) stdio proxy (`dos-law-check mcp-proxy`); validated via `scripts/validate-mcp-registry.mjs` & `.github/workflows/mcp-registry-publish.yml`
+- **Official MCP Registry (`server.json`):** `ai.dos/law` v0.14.0 -> `https://api.dos.ai/mcp/law` & npm `@dos.ai/law` (`mcpName: "ai.dos/law"`) stdio proxy (`dos-law-check mcp-proxy`); validated via `scripts/validate-mcp-registry.mjs` & `.github/workflows/mcp-registry-publish.yml`
 - **Multi-Registry SDK Publishing (`docs/PUBLISHING.md` / `docs/vi/PUBLISHING.md`):** Opt-in release automation in `.github/workflows/release.yml` for npm, PyPI, NuGet.org (`Dos.Law`), crates.io (`dos-law`), Maven Central Portal (`ai.dos:dos-law`), and Packagist (`dos-ai/law`) + Go Module Proxy tag `sdks/go/v<ver>`, guarded by `scripts/validate-package-manifests.mjs`
 - **13 Local CLI/IDE Configs (`mcp/configs/`):** `claude-desktop.json` (Claude Desktop), `claude-code.json` (Claude Code), `gemini-cli.json` (Gemini CLI), `codex-cli.toml` (OpenAI Codex CLI), `vscode.json` (VS Code Copilot), `cursor.json` (Cursor), `antigravity.json` (Antigravity), `dosclaw.json` (OpenClaw / DOSClaw), `windsurf.json` (Windsurf), `zed.json` (Zed), `cline.json` (Cline / Roo Code), `jetbrains.json` (JetBrains AI), `cherry-studio.json` (Cherry Studio)
 - **Claude Code Plugin & AI Coding Rule Packs (`connectors/`):** `connectors/claude-code-plugin/` (`dos-law` plugin with `/dos-law:luat-search`, `/dos-law:luat-verify`, `/dos-law:luat-audit`) and `connectors/ai-rules/` (Cursor `.mdc`, Windsurf, Copilot, `CLAUDE.md`)
@@ -142,7 +142,7 @@ npx --package @dos.ai/law dos-law-check uri-check "vn/nd/2020/123-nd-cp/art-10/c
   - `workflows/make/law-search-and-verify.blueprint.json` & `workflows/make/legal-watch-webhook-alert.blueprint.json`
   - `workflows/flowise/vn-legal-agentflow.json` & `workflows/flowise/dos-law-custom-tools.json`
   - `collections/{postman,insomnia,bruno}/`: 20 OpenAPI v1 requests + 4 end-to-end Vietnamese legal workflow scenario packs (VAT transitions, e-invoice compliance, labor/SI, Legal Watch)
-- **Starter Examples (`examples/`):** `examples/typescript/` (including `integration-claude-agent.ts`), `examples/python/` (including `integration_crewai.py`, `integration_llamaindex.py`, `integration_google_adk.py`, & `integration_pydantic_ai.py`), `examples/google-sheets/Code.gs`, `examples/excel-office-scripts/dos-law-excel.osts` (Microsoft Excel Office Scripts + Power Automate), `examples/telegram-law-bot/`, `examples/zalo-oa-law-bot/`, `examples/slack-lark-law-bot/`, `examples/discord-law-bot/`, `examples/teams-law-bot/`
+- **Starter Examples (`examples/`):** `examples/typescript/` (including `integration-claude-agent.ts` & `regulatory-impact-report.ts`), `examples/python/` (including `integration_crewai.py`, `integration_llamaindex.py`, `integration_google_adk.py`, `integration_pydantic_ai.py` & `regulatory_impact_report.py`), 5 Enterprise Framework Starters (`examples/java-spring-boot/`, `examples/dotnet-aspnet-core/`, `examples/php-laravel/`, `examples/go-gin/`, `examples/rust-axum/`), `examples/google-sheets/Code.gs`, `examples/excel-office-scripts/dos-law-excel.osts` (Microsoft Excel Office Scripts + Power Automate), `examples/telegram-law-bot/`, `examples/zalo-oa-law-bot/`, `examples/slack-lark-law-bot/`, `examples/discord-law-bot/`, `examples/teams-law-bot/`
 - **Citation Audit GitHub Action & Pre-commit Hook (`actions/audit-citations/`, `.pre-commit-hooks.yaml`):** Reusable composite GitHub Action and local `pre-commit` hook (`scripts/precommit-audit-citations.mjs`) auditing Markdown, contracts, and docs for Vietnamese legal citations and Canonical ELI/AKN URIs (`offline` & `live` modes).
 - **Offline Sandbox Explorer (`site/` / GitHub Pages):** 100% client-side bilingual (EN/VI) Interactive API & MCP Sandbox Explorer (`#sandbox-explorer`) covering all 27 REST v1 routes and 14 MCP `2025-03-26` tools + `initialize` + `tools/list`, Prod/Beta toggle, live Canonical URI & ISO date validation, visual `EvidencePack` cards, Raw Request/Response JSON tabs, and 1-click `$DOS_API_KEY` terminal commands.
 

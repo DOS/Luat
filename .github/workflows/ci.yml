@@ -26,6 +26,7 @@ jobs:
       - run: node --test tests/excel-office-scripts-and-skills.test.mjs
       - run: node --test tests/workflows-make-flowise.test.mjs
       - run: node --test tests/ai-rules-and-claude-plugin.test.mjs
+      - run: node --test tests/enterprise-starters.test.mjs
 
   typescript-sdk:
     name: TypeScript SDK (@dos.ai/law)
@@ -132,6 +133,11 @@ jobs:
           cache: false
       - run: go vet ./...
       - run: go test -race -v ./...
+      - name: Verify Go Gin / Fiber enterprise starter (examples/go-gin)
+        working-directory: examples/go-gin
+        run: |
+          go vet ./...
+          go test -race -v ./...
 
   php-sdk:
     name: PHP SDK (sdks/php)
@@ -152,6 +158,11 @@ jobs:
           php -r '$c = json_decode(file_get_contents("composer.json"), true, 512, JSON_THROW_ON_ERROR);
           if (($c["name"] ?? null) !== "dos-ai/law" || ($c["license"] ?? null) !== "Apache-2.0") {
           fwrite(STDERR, "composer.json metadata check failed\n"); exit(1); }'
+      - name: Verify PHP Laravel / Symfony enterprise starter (examples/php-laravel)
+        working-directory: .
+        run: |
+          find examples/php-laravel/src examples/php-laravel/tests -name '*.php' -print0 | xargs -0 -n1 php -l
+          php examples/php-laravel/tests/run.php
 
   dotnet-sdk:
     name: .NET SDK (sdks/dotnet)
@@ -166,6 +177,11 @@ jobs:
           dotnet-version: "8.0.x"
       - run: dotnet build Dos.Law.sln --warnaserror
       - run: dotnet run --project tests/Dos.Law.Tests
+      - name: Verify ASP.NET Core enterprise starter (examples/dotnet-aspnet-core)
+        working-directory: .
+        run: |
+          dotnet build examples/dotnet-aspnet-core/Dos.Law.AspNetCore.sln --warnaserror
+          dotnet run --project examples/dotnet-aspnet-core/tests/Dos.Law.AspNetCore.Tests
 
   java-sdk:
     name: Java / Kotlin SDK (sdks/java)
@@ -199,6 +215,13 @@ jobs:
           deps = root.findall(".//m:dependencies/m:dependency", namespaces=ns)
           assert len(deps) == 0, f"Expected zero dependencies, found {len(deps)}"
           '
+      - name: Verify Java Spring Boot / Kotlin enterprise starter (examples/java-spring-boot)
+        working-directory: .
+        run: |
+          TMP_OUT="$(mktemp -d)"
+          trap 'rm -rf "$TMP_OUT"' EXIT
+          find sdks/java/src/main/java examples/java-spring-boot/src/main/java examples/java-spring-boot/src/test/java -name '*.java' -print0 | xargs -0 javac --release 17 -Xlint:all -Werror -d "$TMP_OUT"
+          java -cp "$TMP_OUT" ai.dos.law.examples.springboot.SpringStarterTestRunner
 
   rust-sdk:
     name: Rust SDK (sdks/rust)
@@ -225,3 +248,9 @@ jobs:
           for key in ("dependencies", "dev-dependencies", "build-dependencies"):
               assert not d.get(key), f"Expected zero {key}, found {d.get(key)}"
           '
+      - name: Verify Rust Axum enterprise starter (examples/rust-axum)
+        working-directory: examples/rust-axum
+        run: |
+          cargo fmt --check
+          cargo clippy --all-targets -- -D warnings
+          cargo test --offline

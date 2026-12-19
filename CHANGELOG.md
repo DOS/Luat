@@ -6,6 +6,16 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.14.0] - 2026-12-19
+
+### Added
+- **5 Zero-Dependency Enterprise Framework Starters (`examples/{java-spring-boot,dotnet-aspnet-core,php-laravel,go-gin,rust-axum}/`):** Added production-ready, fail-closed backend starters across Java 17+ / Spring Boot 3 & Kotlin (`#213`, PR `#222`), .NET 8+ / ASP.NET Core Minimal API (`#214`, PR `#220`), PHP 8.2+ / Laravel 11 & Symfony (`#215`, PR `#219`), Go 1.22+ / `net/http`, Gin & Fiber (`#216`, PR `#221`), and Rust 1.75+ / Axum (`#217`, PR `#223`). Each starter implements constant-time HMAC-SHA256 Legal Watch webhook verification, bounded `delivery_id` replay deduplication, 1 MiB body caps, fail-closed ERP e-invoice vendor risk holds (`EXECUTION_GATE_BLOCKED`), `#11148` `impact_basis` checks (`unmapped_text_change`), and `VBHN` (`isConsolidatedLegalDocRef`) separation with bilingual READMEs and offline tests.
+- **Enterprise Starters Hygiene & Parity Test Suite (`tests/enterprise-starters.test.mjs`):** Added zero-dependency `node:test` suite wired into `validate-specs` verifying bilingual READMEs, zero third-party manifest dependencies (`go.mod`, `Cargo.toml`, `.csproj`), zero retired `law.dos.ai` refs, zero hardcoded real `dos_sk_` keys, zero committed build/vendor artifacts, and required HMAC/replay/`EXECUTION_GATE_BLOCKED`/`VBHN`/`impact_basis` markers across all 5 starters (`#218`).
+
+### Changed
+- **CI Wiring & Ignore Hygiene (`.github/workflows/ci.yml`, `.gitignore`, `scripts/validate-specs.mjs`):** Wired all 5 enterprise starters into their existing language CI jobs (`java-sdk`, `dotnet-sdk`, `php-sdk`, `go-sdk`, `rust-sdk` — zero extra runners), added starter build/lock exclusions (`examples/rust-axum/{Cargo.lock,target/}`, `examples/dotnet-aspnet-core/**/{bin,obj}/`, `examples/php-laravel/vendor/`, `examples/java-spring-boot/{build,target}/`) to `.gitignore` and `scripts/validate-specs.mjs` (`#218`).
+- **Docs, Roadmap, Portal & Version Bump (`0.13.0 -> 0.14.0`):** Updated `examples/README.md`, `README.md`, `README.vi.md` (fixing stale MCP tool counts to `14`), `ROADMAP.md`, `ROADMAP.vi.md`, `docs/{,vi/}PUBLISHING.md`, `server.json`, and `scripts/build-docs-site.mjs` (listing all 5 enterprise starters in `llms.txt`/`llms-full.txt`), bumped all 17 manifest/version anchors (`validate-package-manifests.mjs`) + plugin/bot/skill/test/starter refs to `0.14.0`, and regenerated `site/**` (`#218`).
+
 ## [0.13.0] - 2026-12-19
 
 ### Added

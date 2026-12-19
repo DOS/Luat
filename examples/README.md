@@ -47,6 +47,18 @@ Pass `--offline` (or `DOS_OFFLINE=1`) to `integration-vercel-ai.ts`, `integratio
 
 Optional environment overrides for all 6 agent-loop examples: `OPENAI_MODEL` (default `gpt-4.1`), `ANTHROPIC_MODEL` (default `claude-sonnet-5-5`), `GEMINI_MODEL` (default `gemini-2.5-flash`), `DOS_AGENT_PROMPT`, `DOS_MAX_ROUNDS` (default `6`), and `DOS_LAW_BASE_URL` / provider `*_BASE_URL`. Running without required API keys exits cleanly with setup instructions and makes zero network calls.
 
+## Enterprise Framework Starters (Zero Third-Party Dependencies)
+
+Production-oriented, fail-closed enterprise backend starters built directly on the zero-dependency native SDKs (`sdks/{java,dotnet,php,go,rust}`). Every starter implements constant-time HMAC-SHA256 Legal Watch webhook verification, bounded `delivery_id` replay protection, 1 MiB payload limits, fail-closed e-invoice vendor risk holds (`EXECUTION_GATE_BLOCKED`), `#11148` `impact_basis` checks (`unmapped_text_change`), and `VBHN` (`isConsolidatedLegalDocRef`) separation with offline unit tests:
+
+| Starter | Stack & Adapter Templates | Offline Verification Command |
+|---|---|---|
+| [`java-spring-boot/`](./java-spring-boot/README.md) ([Tiếng Việt](./java-spring-boot/README.vi.md)) | Java 17+ / Spring Boot 3 `OncePerRequestFilter` & Kotlin DSL adapters (`ai.dos:dos-law`), `WebhookReplayCache`, `DosLawWebhookVerifier`, `LegalComplianceGuard` | `TMP_OUT="$(mktemp -d)" && find sdks/java/src/main/java examples/java-spring-boot/src/main/java examples/java-spring-boot/src/test/java -name '*.java' -print0 \| xargs -0 javac --release 17 -Xlint:all -Werror -d "$TMP_OUT" && java -cp "$TMP_OUT" ai.dos.law.examples.springboot.SpringStarterTestRunner` |
+| [`dotnet-aspnet-core/`](./dotnet-aspnet-core/README.md) ([Tiếng Việt](./dotnet-aspnet-core/README.vi.md)) | .NET 8+ / ASP.NET Core Minimal API middleware & compliance guard (`Dos.Law`), `WebhookReplayCache`, `DosLawWebhookGuard`, `LegalComplianceGuard` | `dotnet build examples/dotnet-aspnet-core/Dos.Law.AspNetCore.sln --warnaserror && dotnet run --project examples/dotnet-aspnet-core/tests/Dos.Law.AspNetCore.Tests` |
+| [`php-laravel/`](./php-laravel/README.md) ([Tiếng Việt](./php-laravel/README.vi.md)) | PHP 8.2+ / Laravel 11 middleware & Symfony `EventSubscriber` adapters (`dos-ai/law`), `DeliveryIdStore`, `DosLawWebhookMiddleware`, `LegalComplianceGuard` | `php examples/php-laravel/tests/run.php` |
+| [`go-gin/`](./go-gin/README.md) ([Tiếng Việt](./go-gin/README.vi.md)) | Go 1.22+ / `net/http` + Gin & Fiber adapter templates (`github.com/DOS/Luat/sdks/go`), `ReplayCache`, webhook middleware & compliance guard | `(cd examples/go-gin && go vet ./... && go test -race -v ./...)` |
+| [`rust-axum/`](./rust-axum/README.md) ([Tiếng Việt](./rust-axum/README.vi.md)) | Rust 1.75+ / Axum router adapter template (`dos-law`, `#![forbid(unsafe_code)]`), `ReplayCache`, `WebhookGuard`, `LegalComplianceService` | `(cd examples/rust-axum && cargo fmt --check && cargo clippy --all-targets -- -D warnings && cargo test --offline)` |
+
 ## No-Code, Spreadsheets, Bot & Native SDK Starters
 
 | Starter | Description | Quickstart |
@@ -74,5 +86,9 @@ PYTHONPATH=sdks/python/src python3 -W error -m unittest discover -s tests -p "te
 php sdks/php/tests/run.php
 dotnet build sdks/dotnet/Dos.Law.sln --warnaserror && dotnet run --project sdks/dotnet/tests/Dos.Law.Tests
 (cd sdks/go && go test -race -v ./...)
+(cd examples/go-gin && go vet ./... && go test -race -v ./...)
+php examples/php-laravel/tests/run.php
+dotnet build examples/dotnet-aspnet-core/Dos.Law.AspNetCore.sln --warnaserror && dotnet run --project examples/dotnet-aspnet-core/tests/Dos.Law.AspNetCore.Tests
+(cd examples/rust-axum && cargo fmt --check && cargo clippy --all-targets -- -D warnings && cargo test --offline)
 npm --prefix examples/zalo-oa-law-bot test && npm --prefix examples/slack-lark-law-bot test && npm --prefix examples/discord-law-bot test && npm --prefix examples/teams-law-bot test
 ```
