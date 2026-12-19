@@ -275,10 +275,15 @@ public final class DosLawMcpClient {
         String contentType = response.headers().firstValue("Content-Type").orElse("").toLowerCase(Locale.ROOT);
 
         Map<String, Object> rpcResp;
-        if (contentType.contains("text/event-stream")) {
-            rpcResp = parseSseJsonRpcResponse(rawBody, id);
-        } else {
-            rpcResp = Json.parseObject(rawBody);
+        try {
+            if (contentType.contains("text/event-stream")) {
+                rpcResp = parseSseJsonRpcResponse(rawBody, id);
+            } else {
+                rpcResp = Json.parseObject(rawBody);
+            }
+        } catch (IllegalArgumentException ex) {
+            String reqId = response.headers().firstValue("X-Request-Id").orElse(null);
+            throw new DosLawException(response.statusCode(), LawConstants.ERR_INTERNAL_ERROR, "Invalid MCP JSON response: " + ex.getMessage(), reqId, null);
         }
 
         if (rpcResp.get("error") instanceof Map<?, ?> errMap) {

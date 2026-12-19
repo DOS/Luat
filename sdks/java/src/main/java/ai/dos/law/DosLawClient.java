@@ -339,6 +339,7 @@ public final class DosLawClient {
 
     /** 22. {@code POST /risk/lookup} — Check Vietnamese taxpayer registration & public risk bulletins (POST JSON body only). */
     public Map<String, Object> checkBusinessRisk(String taxCode) {
+        TaxCode.validate(taxCode);
         return checkBusinessRisk(Map.of("tax_code", taxCode));
     }
 
@@ -498,7 +499,12 @@ public final class DosLawClient {
                 if (rawBody.isBlank()) {
                     return Map.of();
                 }
-                return Json.parse(rawBody);
+                try {
+                    return Json.parse(rawBody);
+                } catch (IllegalArgumentException ex) {
+                    String reqId = response.headers().firstValue("X-Request-Id").orElse(null);
+                    throw new DosLawException(status, LawConstants.ERR_INTERNAL_ERROR, "Invalid JSON response: " + ex.getMessage(), reqId, null);
+                }
             }
 
             throw buildApiException(status, response.headers(), rawBody);
@@ -682,6 +688,10 @@ public final class DosLawClient {
             }
         } else if (value instanceof Iterable<?> iterable) {
             for (Object item : iterable) {
+                rejectTenantOrgId(item);
+            }
+        } else if (value instanceof Object[] array) {
+            for (Object item : array) {
                 rejectTenantOrgId(item);
             }
         }
