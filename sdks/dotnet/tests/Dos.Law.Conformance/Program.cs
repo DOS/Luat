@@ -85,22 +85,29 @@ if (modes.Contains("all") || modes.Contains("hmac"))
 }
 
 var businessRiskAdvertised = cfg.EnableBusinessRisk;
+var regulatoryImpactAdvertised = cfg.EnableRegulatoryImpact;
 
 if (modes.Contains("all") || modes.Contains("mcp"))
 {
     if (!string.IsNullOrEmpty(cfg.McpEndpoint))
     {
         executed++;
-        var (mcpTools, advertised) = await VerifyMcpAsync(
+        var (mcpTools, advertisedBusinessRisk, advertisedRegulatoryImpact) = await VerifyMcpAsync(
             rep,
             cfg.McpEndpoint,
             cfg.McpApiKey ?? string.Empty,
             cfg.ExpectedMcpTools,
-            cfg.EnableBusinessRisk);
+            cfg.EnableBusinessRisk,
+            cfg.EnableRegulatoryImpact);
         output.McpTools = mcpTools;
-        if (advertised)
+        if (advertisedBusinessRisk)
         {
             businessRiskAdvertised = true;
+        }
+
+        if (advertisedRegulatoryImpact)
+        {
+            regulatoryImpactAdvertised = true;
         }
     }
     else if (!modes.Contains("all"))
@@ -118,7 +125,8 @@ if (modes.Contains("all") || modes.Contains("rest"))
             rep,
             cfg.RestBaseUrl,
             cfg.RestApiKey ?? string.Empty,
-            businessRiskAdvertised);
+            businessRiskAdvertised,
+            regulatoryImpactAdvertised);
     }
     else if (!modes.Contains("all"))
     {
@@ -509,7 +517,12 @@ static void VerifyTaxCodeValidator(Reporter rep)
     rep.Check(!TaxCodeValidator.IsValidTaxCode(" 0101234567"), "TaxCodeValidator must reject leading whitespace");
 }
 
-static async Task<List<string>?> VerifyRestAsync(Reporter rep, string baseUrl, string apiKey, bool enableBusinessRisk)
+static async Task<List<string>?> VerifyRestAsync(
+    Reporter rep,
+    string baseUrl,
+    string apiKey,
+    bool enableBusinessRisk,
+    bool enableRegulatoryImpact)
 {
     if (!TryRequireLoopbackEndpoint(baseUrl, "REST", out var loopErr))
     {
@@ -748,6 +761,28 @@ static async Task<List<string>?> VerifyRestAsync(Reporter rep, string baseUrl, s
             }, ct);
             rep.Check(!string.IsNullOrEmpty(corr.RequestId) && corr.TaxCode == "0101234567", "CreateBusinessRiskCorrection response mismatch");
         }
+
+        if (enableRegulatoryImpact)
+        {
+            // 27. AssessRegulatoryImpact -> POST /compliance/impact
+            var impact = await client.AssessRegulatoryImpactAsync(new AssessRegulatoryImpactRequest
+            {
+                NodeUri = "vn/nd/2020/123-nd-cp/art-10/cl-2",
+                DateA = "2025-01-01",
+                DateB = "2026-07-01",
+                EntityProfile = new EntityProfile
+                {
+                    EntityType = EntityType.Sme,
+                    TaxMethod = TaxMethod.Deduction,
+                },
+            }, ct);
+            rep.Check(
+                !string.IsNullOrEmpty(impact.TargetUri) &&
+                !string.IsNullOrEmpty(impact.ImpactLevel) &&
+                impact.HumanReviewRequired &&
+                impact.DiffSummary is not null,
+                "AssessRegulatoryImpact response mismatch");
+        }
     }
     catch (Exception ex)
     {
@@ -785,6 +820,11 @@ static async Task<List<string>?> VerifyRestAsync(Reporter rep, string baseUrl, s
         expectedRoutesList.Add(("POST", "/v1/law/risk/watchlist", true));
         expectedRoutesList.Add(("DELETE", "/v1/law/risk/watchlist/01950000-0000-7000-8000-000000000030", false));
         expectedRoutesList.Add(("POST", "/v1/law/risk/corrections", true));
+    }
+
+    if (enableRegulatoryImpact)
+    {
+        expectedRoutesList.Add(("POST", "/v1/law/compliance/impact", true));
     }
 
     var expectedRoutes = expectedRoutesList.ToArray();
@@ -849,17 +889,18 @@ static async Task<List<string>?> VerifyRestAsync(Reporter rep, string baseUrl, s
     return routes;
 }
 
-static async Task<(List<string>? Tools, bool BusinessRiskAdvertised)> VerifyMcpAsync(
+static async Task<(List<string>? Tools, bool BusinessRiskAdvertised, bool RegulatoryImpactAdvertised)> VerifyMcpAsync(
     Reporter rep,
     string endpoint,
     string apiKey,
     List<string>? expectedTools,
-    bool enableBusinessRisk)
+    bool enableBusinessRisk,
+    bool enableRegulatoryImpact)
 {
     if (!TryRequireLoopbackEndpoint(endpoint, "MCP", out var loopErr))
     {
         rep.Check(false, loopErr);
-        return (null, false);
+        return (null, false, false);
     }
 
     using var innerHandler = new SocketsHttpHandler { AllowAutoRedirect = false };
@@ -878,6 +919,7 @@ static async Task<(List<string>? Tools, bool BusinessRiskAdvertised)> VerifyMcpA
     var ct = cts.Token;
     var called = new List<string>();
     var hasBusinessRisk = enableBusinessRisk;
+    var hasRegulatoryImpact = enableRegulatoryImpact;
 
     try
     {
@@ -888,10 +930,15 @@ static async Task<(List<string>? Tools, bool BusinessRiskAdvertised)> VerifyMcpA
         await mcp.PingAsync(ct);
 
         var toolsRes = await mcp.ListToolsAsync(ct);
-        rep.Check(toolsRes.Tools.Count is 11 or 13, $"MCP ListTools count = {toolsRes.Tools.Count}, want 11 or 13");
+        rep.Check(toolsRes.Tools.Count is 11 or 13 or 14, $"MCP ListTools count = {toolsRes.Tools.Count}, want 11, 13, or 14");
         if (toolsRes.Tools.Any(t => string.Equals(t.Name, "check_business_risk", StringComparison.Ordinal)))
         {
             hasBusinessRisk = true;
+        }
+
+        if (toolsRes.Tools.Any(t => string.Equals(t.Name, "assess_regulatory_impact", StringComparison.Ordinal)))
+        {
+            hasRegulatoryImpact = true;
         }
 
         if (expectedTools is { Count: > 0 })
@@ -924,6 +971,17 @@ static async Task<(List<string>? Tools, bool BusinessRiskAdvertised)> VerifyMcpA
             toolCalls.Add(("check_invoice_vendor_risk", () => mcp.CheckInvoiceVendorRiskAsync(new CheckInvoiceVendorRiskRequest { TaxCode = "0101234567", InvoiceDate = "2025-08-15" }, ct)));
         }
 
+        if (hasRegulatoryImpact)
+        {
+            toolCalls.Add(("assess_regulatory_impact", () => mcp.AssessRegulatoryImpactAsync(new AssessRegulatoryImpactRequest
+            {
+                NodeUri = "vn/nd/2020/123-nd-cp/art-10/cl-2",
+                DateA = "2025-01-01",
+                DateB = "2026-07-01",
+                EntityProfile = new EntityProfile { EntityType = EntityType.Sme, TaxMethod = TaxMethod.Deduction },
+            }, ct)));
+        }
+
         foreach (var (name, call) in toolCalls)
         {
             var res = await call();
@@ -938,7 +996,7 @@ static async Task<(List<string>? Tools, bool BusinessRiskAdvertised)> VerifyMcpA
         rep.Check(false, $"MCP verification threw exception: {ex.Message}");
     }
 
-    var expectedRequests = hasBusinessRisk ? 18 : 16;
+    var expectedRequests = 16 + (hasBusinessRisk ? 2 : 0) + (hasRegulatoryImpact ? 1 : 0);
     var captured = recording.Snapshot();
     rep.Check(captured.Count == expectedRequests, $"expected {expectedRequests} MCP HTTP requests, captured {captured.Count}");
 
@@ -959,7 +1017,7 @@ static async Task<(List<string>? Tools, bool BusinessRiskAdvertised)> VerifyMcpA
         }
     }
 
-    return (called, hasBusinessRisk);
+    return (called, hasBusinessRisk, hasRegulatoryImpact);
 }
 
 static bool AssertMcpToolResult(Reporter rep, string label, string expectedTool, McpToolCallResult res)
@@ -1172,6 +1230,9 @@ internal sealed class ConformanceInput
 
     [JsonPropertyName("enableBusinessRisk")]
     public bool EnableBusinessRisk { get; set; }
+
+    [JsonPropertyName("enableRegulatoryImpact")]
+    public bool EnableRegulatoryImpact { get; set; }
 }
 
 internal sealed class HmacVectorOutput

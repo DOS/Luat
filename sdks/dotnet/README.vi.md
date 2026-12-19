@@ -4,8 +4,8 @@
 
 SDK C# / .NET 8+ chính thức, không phụ thuộc thư viện bên thứ ba (`Apache-2.0`, 100% .NET BCL: `System.Net.Http`, `System.Text.Json`, `System.Security.Cryptography`) dành cho **DOS Legal Core API (`https://api.dos.ai/v1/law` / [Luat.app](https://luat.app/api-mcp))**:
 
-- `DosLawClient` — REST v1 async client bao phủ đủ 26 endpoint hợp nhất (bao gồm tra cứu rủi ro doanh nghiệp, kiểm tra rủi ro hóa đơn nhà cung cấp, quản lý danh sách theo dõi MST, yêu cầu đính chính và kiểm tra quyền gói) + `GetOpenApiSpecAsync`, hỗ trợ `CancellationToken`, inject `HttpClient`/`HttpMessageHandler`, bắt buộc `https://` cho host không phải loopback, và tự động retry có giới hạn khi gặp HTTP `429`/`503` (tuân thủ `Retry-After`) trên các route đọc/idempotent.
-- `DosLawMcpClient` — Streamable HTTP JSON-RPC 2.0 (`MCP 2025-03-26`) client trỏ tới `https://api.dos.ai/mcp/law`, hỗ trợ cả phản hồi JSON lẫn `text/event-stream` (SSE), giữ phiên `Mcp-Session-Id`, và có sẵn 13 hàm helper định kiểu cho toàn bộ 13 công cụ MCP chuẩn (bao gồm `check_business_risk` và `check_invoice_vendor_risk`).
+- `DosLawClient` — REST v1 async client bao phủ đủ 27 endpoint hợp nhất (bao gồm đánh giá tác động quy định pháp luật, tra cứu rủi ro doanh nghiệp, kiểm tra rủi ro hóa đơn nhà cung cấp, quản lý danh sách theo dõi MST, yêu cầu đính chính và kiểm tra quyền gói) + `GetOpenApiSpecAsync`, hỗ trợ `CancellationToken`, inject `HttpClient`/`HttpMessageHandler`, bắt buộc `https://` cho host không phải loopback, và tự động retry có giới hạn khi gặp HTTP `429`/`503` (tuân thủ `Retry-After`) trên các route đọc/idempotent.
+- `DosLawMcpClient` — Streamable HTTP JSON-RPC 2.0 (`MCP 2025-03-26`) client trỏ tới `https://api.dos.ai/mcp/law`, hỗ trợ cả phản hồi JSON lẫn `text/event-stream` (SSE), giữ phiên `Mcp-Session-Id`, và có sẵn 14 hàm helper định kiểu cho toàn bộ 14 công cụ MCP chuẩn (bao gồm `assess_regulatory_impact`, `check_business_risk` và `check_invoice_vendor_risk`).
 - `WebhookVerifier` — Ký và xác thực chữ ký HMAC-SHA256 constant-time (`CryptographicOperations.FixedTimeEquals`) cho Legal Watch & Business Risk (`X-DOS-Legal-Timestamp`, `X-DOS-Legal-Delivery-Id`, `X-DOS-Legal-Signature: v1=...`) với cửa sổ chống phát lại ±5 phút (`300s`) cho cả 7 loại sự kiện webhook.
 - `CanonicalUri` — Phân tích, kiểm tra hợp lệ, chuẩn hóa số hiệu và dựng Canonical ELI/AKN Legal URI (`ParseCanonicalUri`, `IsValidCanonicalUri`, `IsValidDocumentUri`, `NormalizeDocNumber`, `BuildDocumentUri`, `BuildNodeUri`).
 - `TaxCodeValidator` — Kiểm tra định dạng ASCII nghiêm ngặt và phân loại mã số thuế Việt Nam (`IsValidTaxCode`, `ClassifyTaxCodeKind`) cho MST doanh nghiệp 10 số, MST chi nhánh 10-3 và MST hộ kinh doanh/CCCD 12 số.
@@ -188,6 +188,28 @@ if (TaxCodeValidator.IsValidTaxCode("0101234567"))
 
     Console.WriteLine($"Loại={kind}, Rủi ro={risk.OverallStatus}, Kết luận={invoiceCheck.TemporalVerdict}");
 }
+```
+
+### 7. Đánh giá tác động quy định pháp luật (REST v1 & MCP)
+
+```csharp
+using Dos.Law;
+
+var impact = await client.AssessRegulatoryImpactAsync(new AssessRegulatoryImpactRequest
+{
+    NodeUri = "vn/nd/2020/123-nd-cp/art-10/cl-2",
+    DateA = "2025-01-01",
+    DateB = "2026-07-01",
+    EntityProfile = new EntityProfile
+    {
+        EntityType = EntityType.Sme,
+        TaxMethod = TaxMethod.Deduction,
+    },
+});
+
+Console.WriteLine(
+    $"Mức độ={impact.ImpactLevel}, Thêm mới={impact.AddedObligations.Count}, " +
+    $"Thay đổi={impact.ModifiedObligations.Count}, Cần rà soát={impact.HumanReviewRequired}");
 ```
 
 ---

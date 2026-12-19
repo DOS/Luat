@@ -19,6 +19,7 @@ runner.RunAsync("TestRetriesErrorMappingAndCancellationAsync", TestRetriesErrorM
 runner.RunAsync("TestMcpHandshakeSseRetriesAnd11ToolsAsync", TestMcpHandshakeSseRetriesAnd11ToolsAsync).GetAwaiter().GetResult();
 runner.RunAsync("TestBusinessRiskMcpToolsAsync", TestBusinessRiskMcpToolsAsync).GetAwaiter().GetResult();
 runner.RunAsync("TestCompareWordDiffFlexibleWatchAndBusinessRiskWebhooksAsync", TestCompareWordDiffFlexibleWatchAndBusinessRiskWebhooksAsync).GetAwaiter().GetResult();
+runner.RunAsync("TestRegulatoryImpactRestMcpAndValidationAsync", TestRegulatoryImpactRestMcpAndValidationAsync).GetAwaiter().GetResult();
 
 return runner.Summarize();
 
@@ -73,6 +74,11 @@ static void TestConstantsAndParityLists()
     Assert.Equal(3, LawConstants.InvoiceTypes.Count, "InvoiceTypes count");
     Assert.Equal(3, LawConstants.WatchSubscriptionScopes.Count, "WatchSubscriptionScopes count");
     Assert.Equal(2, LawConstants.WatchDeliveryModes.Count, "WatchDeliveryModes count");
+    Assert.True(
+        LawConstants.RegulatoryImpactLevels.SequenceEqual(["none", "low", "medium", "high", "critical"]),
+        "RegulatoryImpactLevels order");
+    Assert.Equal(7, LawConstants.EntityTypes.Count, "EntityTypes count");
+    Assert.Equal(3, LawConstants.TaxMethods.Count, "TaxMethods count");
 }
 
 static void TestTaxCodeValidatorStrictAscii()
@@ -1639,6 +1645,338 @@ static async Task TestCompareWordDiffFlexibleWatchAndBusinessRiskWebhooksAsync()
     Assert.Equal(TaxStatusCode.Active, ev2.TaxStatusCode, "ev2.TaxStatusCode");
     Assert.Equal(TaxStatusCode.NotOperatingAtAddress, ev2.PreviousTaxStatusCode, "ev2.PreviousTaxStatusCode");
     Assert.True(ev2.Provenance is null, "ev2.Provenance nullable");
+}
+
+static async Task TestRegulatoryImpactRestMcpAndValidationAsync()
+{
+    const string ruleAddedId = "01950000-0000-7000-8000-000000000301";
+    const string ruleModBeforeId = "01950000-0000-7000-8000-000000000302";
+    const string ruleModAfterId = "01950000-0000-7000-8000-000000000303";
+    const string ruleRemovedId = "01950000-0000-7000-8000-000000000304";
+    const string verAId = "01950000-0000-7000-8000-000000000310";
+    const string verBId = "01950000-0000-7000-8000-000000000311";
+    const string profileId = "01950000-0000-7000-8000-000000000320";
+    const string projectId = "01950000-0000-7000-8000-000000000321";
+
+    var sampleResponseJson = $$"""
+        {
+          "target_uri": "vn/nd/2020/123-nd-cp/art-10/cl-2",
+          "date_a": "2025-01-01",
+          "date_b": "2026-07-01",
+          "impact_level": "high",
+          "added_obligations": [
+            {
+              "rule_id": "{{ruleAddedId}}",
+              "rule_code": "POS_EINVOICE_SYNC",
+              "domain": "einvoice",
+              "title": "Sync POS cash register e-invoices with GDT",
+              "due_date": "2026-07-20",
+              "status": "human_approved",
+              "source_version_ids": ["{{verBId}}"],
+              "details_jsonb": {"frequency": "monthly"}
+            }
+          ],
+          "modified_obligations": [
+            {
+              "rule_code": "VAT_MONTHLY_FILING",
+              "domain": "tax",
+              "title": "Monthly VAT filing deadline",
+              "before": {
+                "rule_id": "{{ruleModBeforeId}}",
+                "rule_code": "VAT_MONTHLY_FILING",
+                "domain": "tax",
+                "title": "Monthly VAT filing deadline",
+                "due_date": "2025-01-20",
+                "status": "human_approved",
+                "source_version_ids": ["{{verAId}}"],
+                "details_jsonb": {"threshold_vnd": 20000000}
+              },
+              "after": {
+                "rule_id": "{{ruleModAfterId}}",
+                "rule_code": "VAT_MONTHLY_FILING",
+                "domain": "tax",
+                "title": "Monthly VAT filing deadline",
+                "due_date": "2026-07-20",
+                "status": "human_approved",
+                "source_version_ids": ["{{verBId}}"],
+                "details_jsonb": {"threshold_vnd": 5000000}
+              },
+              "changed_fields": ["due_date", "details_jsonb.threshold_vnd"],
+              "change_summary": "Cashless threshold lowered from 20M VND to 5M VND."
+            }
+          ],
+          "removed_obligations": [
+            {
+              "rule_id": "{{ruleRemovedId}}",
+              "rule_code": "LEGACY_PAPER_INVOICE",
+              "domain": "einvoice",
+              "title": "Legacy paper invoice reporting",
+              "due_date": null,
+              "status": "human_approved",
+              "source_version_ids": ["{{verAId}}"],
+              "details_jsonb": {}
+            }
+          ],
+          "affected_rule_codes": ["POS_EINVOICE_SYNC", "VAT_MONTHLY_FILING", "LEGACY_PAPER_INVOICE"],
+          "action_items": ["Upgrade POS e-invoice connector before 2026-07-01."],
+          "transition_notes": ["Existing paper invoice stock expires on 2026-06-30."],
+          "diff_summary": {
+            "node_uri": "vn/nd/2020/123-nd-cp/art-10/cl-2",
+            "version_a_id": "{{verAId}}",
+            "version_b_id": "{{verBId}}",
+            "changed": true,
+            "added_hunks": 1,
+            "deleted_hunks": 0,
+            "replaced_hunks": 2,
+            "amending_doc_number": "70/2025/ND-CP",
+            "amending_doc_uri": "vn/nd/2025/70-2025-nd-cp",
+            "amendment_effective_date": "2025-06-01"
+          },
+          "source_version_ids": ["{{verAId}}", "{{verBId}}"],
+          "human_review_required": true,
+          "warnings": []
+        }
+        """;
+
+    var capturedRest = new ConcurrentQueue<CapturedServerRequest>();
+    var restCalls = 0;
+
+    await using var restServer = new LoopbackHttpServer((req, _) =>
+    {
+        capturedRest.Enqueue(req);
+        if (req.Method == "POST" && req.Path == "/v1/law/compliance/impact")
+        {
+            if (Interlocked.Increment(ref restCalls) == 1)
+            {
+                return (503, """{"error":{"code":"INTERNAL_ERROR","message":"transient"}}""", []);
+            }
+
+            return (200, sampleResponseJson, []);
+        }
+
+        return (404, """{"error":{"code":"NOT_FOUND","message":"not found"}}""", []);
+    });
+
+    using var client = new DosLawClient("dos_sk_test_key", new DosLawClientOptions
+    {
+        BaseUrl = restServer.BaseUrl + "/v1/law",
+        MaxRetries = 2,
+        RetryBaseDelay = TimeSpan.FromMilliseconds(1),
+    });
+
+    // 1. REST call with NodeUri + EntityProfile + Domains (verifies retry on 503 for idempotent POST)
+    var impact1 = await client.AssessRegulatoryImpactAsync(new AssessRegulatoryImpactRequest
+    {
+        NodeUri = "vn/nd/2020/123-nd-cp/art-10/cl-2",
+        DateA = "2025-01-01",
+        DateB = "2026-07-01",
+        EntityProfile = new EntityProfile
+        {
+            EntityType = EntityType.Sme,
+            IndustryCode = "6201",
+            AnnualRevenueVnd = 50_000_000_000,
+            EmployeeCount = 45,
+            RegionCode = "ha-noi",
+            TaxMethod = TaxMethod.Deduction,
+        },
+        Domains = ["tax", "einvoice"],
+    });
+
+    Assert.Equal(2, restCalls, "AssessRegulatoryImpactAsync should auto-retry on 503");
+    Assert.Equal("vn/nd/2020/123-nd-cp/art-10/cl-2", impact1.TargetUri, "TargetUri");
+    Assert.Equal(RegulatoryImpactLevel.High, impact1.ImpactLevel, "ImpactLevel");
+    Assert.True(impact1.HumanReviewRequired, "HumanReviewRequired");
+    Assert.Equal(1, impact1.AddedObligations.Count, "AddedObligations.Count");
+    Assert.Equal("POS_EINVOICE_SYNC", impact1.AddedObligations[0].RuleCode, "AddedObligations[0].RuleCode");
+    Assert.Equal(1, impact1.ModifiedObligations.Count, "ModifiedObligations.Count");
+    Assert.Equal("VAT_MONTHLY_FILING", impact1.ModifiedObligations[0].RuleCode, "ModifiedObligations[0].RuleCode");
+    Assert.Equal(2, impact1.ModifiedObligations[0].ChangedFields.Count, "ChangedFields.Count");
+    Assert.Equal(ruleModBeforeId, impact1.ModifiedObligations[0].Before.RuleId, "Before.RuleId");
+    Assert.Equal(ruleModAfterId, impact1.ModifiedObligations[0].After.RuleId, "After.RuleId");
+    Assert.Equal(1, impact1.RemovedObligations.Count, "RemovedObligations.Count");
+    Assert.Equal(3, impact1.AffectedRuleCodes.Count, "AffectedRuleCodes.Count");
+    Assert.Equal(1, impact1.ActionItems.Count, "ActionItems.Count");
+    Assert.Equal(1, impact1.TransitionNotes.Count, "TransitionNotes.Count");
+    Assert.True(impact1.DiffSummary.Changed, "DiffSummary.Changed");
+    Assert.Equal(1, impact1.DiffSummary.AddedHunks, "DiffSummary.AddedHunks");
+    Assert.Equal(2, impact1.DiffSummary.ReplacedHunks, "DiffSummary.ReplacedHunks");
+    Assert.Equal("70/2025/ND-CP", impact1.DiffSummary.AmendingDocNumber, "DiffSummary.AmendingDocNumber");
+    Assert.Equal("vn/nd/2025/70-2025-nd-cp", impact1.DiffSummary.AmendingDocUri, "DiffSummary.AmendingDocUri");
+    Assert.Equal("2025-06-01", impact1.DiffSummary.AmendmentEffectiveDate, "DiffSummary.AmendmentEffectiveDate");
+    Assert.Equal(2, impact1.SourceVersionIds.Count, "SourceVersionIds.Count");
+
+    // 2. REST call with DocUri + EntityProfileId (equal dates allowed: date_a == date_b)
+    var impact2 = await client.AssessRegulatoryImpactAsync(new AssessRegulatoryImpactRequest
+    {
+        DocUri = "vn/nd/2020/123-nd-cp",
+        DateA = "2026-07-01",
+        DateB = "2026-07-01",
+        EntityProfileId = profileId,
+    });
+    Assert.True(impact2.HumanReviewRequired, "DocUri + EntityProfileId HumanReviewRequired");
+
+    // 3. REST call with DocUri + ProjectId
+    var impact3 = await client.AssessRegulatoryImpactAsync(new AssessRegulatoryImpactRequest
+    {
+        DocUri = "vn/nd/2020/123-nd-cp",
+        DateA = "2025-01-01",
+        DateB = "2026-07-01",
+        ProjectId = projectId,
+    });
+    Assert.True(impact3.HumanReviewRequired, "DocUri + ProjectId HumanReviewRequired");
+
+    // 4. MCP assess_regulatory_impact tool call
+    var calledTools = new ConcurrentQueue<string>();
+    await using var mcpServer = new LoopbackHttpServer((req, _) =>
+    {
+        using var doc = JsonDocument.Parse(req.BodyText);
+        var root = doc.RootElement;
+        var method = root.GetProperty("method").GetString();
+        var id = root.TryGetProperty("id", out var idEl) && idEl.ValueKind == JsonValueKind.Number ? idEl.GetInt64() : 0;
+
+        if (method == "initialize")
+        {
+            return (200, $$"""{"jsonrpc":"2.0","id":{{id}},"result":{"protocolVersion":"2025-03-26","capabilities":{},"serverInfo":{"name":"mock","version":"1.0"} } }""",
+                [("Mcp-Session-Id", "sess-impact-1")]);
+        }
+
+        if (method == "notifications/initialized")
+        {
+            return (202, "", []);
+        }
+
+        if (method == "tools/call")
+        {
+            var p = root.GetProperty("params");
+            var name = p.GetProperty("name").GetString()!;
+            calledTools.Enqueue(name);
+            if (name == "assess_regulatory_impact")
+            {
+                return (200, $$"""
+                    {
+                      "jsonrpc":"2.0","id":{{id}},
+                      "result":{
+                        "content":[{"type":"text","text":"impact assessed"}],
+                        "structuredContent":{{sampleResponseJson}}
+                      }
+                    }
+                    """, []);
+            }
+        }
+
+        return (400, """{"jsonrpc":"2.0","id":0,"error":{"code":-32601,"message":"unknown"}}""", []);
+    });
+
+    using var mcp = new DosLawMcpClient("dos_sk_test_key", new DosLawMcpClientOptions
+    {
+        Endpoint = mcpServer.BaseUrl + "/mcp/law",
+        MaxRetries = 0,
+    });
+    await mcp.InitializeAsync();
+
+    var mcpRes = await mcp.AssessRegulatoryImpactAsync(new AssessRegulatoryImpactRequest
+    {
+        NodeUri = "vn/nd/2020/123-nd-cp/art-10/cl-2",
+        DateA = "2025-01-01",
+        DateB = "2026-07-01",
+        EntityProfile = new EntityProfile { EntityType = EntityType.Sme },
+    });
+    var mcpImpact = mcpRes.DeserializeStructured<AssessRegulatoryImpactResponse>();
+    Assert.Equal(RegulatoryImpactLevel.High, mcpImpact.ImpactLevel, "MCP ImpactLevel");
+    Assert.True(mcpImpact.HumanReviewRequired, "MCP HumanReviewRequired");
+    Assert.True(calledTools.ToArray().SequenceEqual(["assess_regulatory_impact"]), "MCP tool name");
+
+    // 5. Strict client-side validation guards (REST & MCP)
+    await Assert.ThrowsAsync<ArgumentNullException>(() => client.AssessRegulatoryImpactAsync(null!));
+    await Assert.ThrowsAsync<ArgumentNullException>(() => mcp.AssessRegulatoryImpactAsync(null!));
+
+    // Missing both NodeUri and DocUri
+    await Assert.ThrowsAsync<ArgumentException>(() => client.AssessRegulatoryImpactAsync(new AssessRegulatoryImpactRequest
+    {
+        DateA = "2025-01-01",
+        DateB = "2026-07-01",
+        EntityProfile = new EntityProfile { EntityType = EntityType.Sme },
+    }));
+
+    // Invalid NodeUri / DocUri
+    await Assert.ThrowsAsync<ArgumentException>(() => client.AssessRegulatoryImpactAsync(new AssessRegulatoryImpactRequest
+    {
+        NodeUri = "invalid/uri",
+        DateA = "2025-01-01",
+        DateB = "2026-07-01",
+        EntityProfile = new EntityProfile { EntityType = EntityType.Sme },
+    }));
+    await Assert.ThrowsAsync<ArgumentException>(() => client.AssessRegulatoryImpactAsync(new AssessRegulatoryImpactRequest
+    {
+        DocUri = "vn/nd/2020/123-nd-cp/art-10", // node URI, not document URI
+        DateA = "2025-01-01",
+        DateB = "2026-07-01",
+        EntityProfile = new EntityProfile { EntityType = EntityType.Sme },
+    }));
+
+    // Missing EntityProfile, EntityProfileId, and ProjectId
+    await Assert.ThrowsAsync<ArgumentException>(() => client.AssessRegulatoryImpactAsync(new AssessRegulatoryImpactRequest
+    {
+        NodeUri = "vn/nd/2020/123-nd-cp/art-10/cl-2",
+        DateA = "2025-01-01",
+        DateB = "2026-07-01",
+    }));
+
+    // Inverted date range (date_a > date_b) and invalid ISO dates
+    await Assert.ThrowsAsync<ArgumentException>(() => client.AssessRegulatoryImpactAsync(new AssessRegulatoryImpactRequest
+    {
+        NodeUri = "vn/nd/2020/123-nd-cp/art-10/cl-2",
+        DateA = "2026-07-02",
+        DateB = "2026-07-01",
+        EntityProfile = new EntityProfile { EntityType = EntityType.Sme },
+    }));
+    await Assert.ThrowsAsync<ArgumentException>(() => mcp.AssessRegulatoryImpactAsync(new AssessRegulatoryImpactRequest
+    {
+        NodeUri = "vn/nd/2020/123-nd-cp/art-10/cl-2",
+        DateA = "2025-02-30",
+        DateB = "2026-07-01",
+        EntityProfile = new EntityProfile { EntityType = EntityType.Sme },
+    }));
+
+    // Invalid UUIDs
+    await Assert.ThrowsAsync<ArgumentException>(() => client.AssessRegulatoryImpactAsync(new AssessRegulatoryImpactRequest
+    {
+        DocUri = "vn/nd/2020/123-nd-cp",
+        DateA = "2025-01-01",
+        DateB = "2026-07-01",
+        EntityProfileId = "not-a-uuid",
+    }));
+    await Assert.ThrowsAsync<ArgumentException>(() => client.AssessRegulatoryImpactAsync(new AssessRegulatoryImpactRequest
+    {
+        DocUri = "vn/nd/2020/123-nd-cp",
+        DateA = "2025-01-01",
+        DateB = "2026-07-01",
+        ProjectId = "not-a-uuid",
+    }));
+
+    // Invalid EntityProfile fields & Domains limits
+    await Assert.ThrowsAsync<ArgumentException>(() => client.AssessRegulatoryImpactAsync(new AssessRegulatoryImpactRequest
+    {
+        DocUri = "vn/nd/2020/123-nd-cp",
+        DateA = "2025-01-01",
+        DateB = "2026-07-01",
+        EntityProfile = new EntityProfile { EntityType = "corporation" },
+    }));
+    await Assert.ThrowsAsync<ArgumentOutOfRangeException>(() => client.AssessRegulatoryImpactAsync(new AssessRegulatoryImpactRequest
+    {
+        DocUri = "vn/nd/2020/123-nd-cp",
+        DateA = "2025-01-01",
+        DateB = "2026-07-01",
+        EntityProfile = new EntityProfile { EntityType = EntityType.Sme, AnnualRevenueVnd = -1 },
+    }));
+    await Assert.ThrowsAsync<ArgumentException>(() => client.AssessRegulatoryImpactAsync(new AssessRegulatoryImpactRequest
+    {
+        DocUri = "vn/nd/2020/123-nd-cp",
+        DateA = "2025-01-01",
+        DateB = "2026-07-01",
+        EntityProfile = new EntityProfile { EntityType = EntityType.Sme },
+        Domains = Enumerable.Range(0, 21).Select(i => $"domain-{i}").ToArray(),
+    }));
 }
 
 internal sealed class TestRunner

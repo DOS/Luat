@@ -363,7 +363,7 @@ public sealed class DosLawMcpClient : IDisposable
             cancellationToken);
     }
 
-    // Typed convenience helpers for all 13 canonical MCP tools:
+    // Typed convenience helpers for all 14 canonical MCP tools:
 
     /// <summary>Calls the <c>search_laws</c> MCP tool after validating jurisdiction and search filters.</summary>
     public Task<McpToolCallResult> SearchLawsAsync(
@@ -544,6 +544,15 @@ public sealed class DosLawMcpClient : IDisposable
     {
         var payload = LawClientShared.BuildCheckInvoiceVendorRiskPayload(request);
         return CallToolAsync("check_invoice_vendor_risk", payload, cancellationToken);
+    }
+
+    /// <summary>Calls the <c>assess_regulatory_impact</c> MCP tool.</summary>
+    public Task<McpToolCallResult> AssessRegulatoryImpactAsync(
+        AssessRegulatoryImpactRequest request,
+        CancellationToken cancellationToken = default)
+    {
+        var payload = LawClientShared.BuildAssessRegulatoryImpactPayload(request);
+        return CallToolAsync("assess_regulatory_impact", payload, cancellationToken);
     }
 
     /// <inheritdoc />

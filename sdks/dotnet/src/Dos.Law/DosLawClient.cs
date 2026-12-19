@@ -83,6 +83,12 @@ internal static partial class LawClientShared
     private static readonly FrozenSet<string> WatchDeliveryModeSet =
         LawConstants.WatchDeliveryModes.ToFrozenSet(StringComparer.Ordinal);
 
+    private static readonly FrozenSet<string> EntityTypeSet =
+        LawConstants.EntityTypes.ToFrozenSet(StringComparer.Ordinal);
+
+    private static readonly FrozenSet<string> TaxMethodSet =
+        LawConstants.TaxMethods.ToFrozenSet(StringComparer.Ordinal);
+
     internal static string? TrimToNull(string? value)
     {
         if (string.IsNullOrWhiteSpace(value))
@@ -678,6 +684,154 @@ internal static partial class LawClientShared
         };
     }
 
+    internal static AssessRegulatoryImpactRequest BuildAssessRegulatoryImpactPayload(
+        AssessRegulatoryImpactRequest? req)
+    {
+        ArgumentNullException.ThrowIfNull(req);
+
+        var nodeUri = TrimToNull(req.NodeUri);
+        var docUri = TrimToNull(req.DocUri);
+        if (nodeUri is null && docUri is null)
+        {
+            throw new ArgumentException(
+                "doslaw: AssessRegulatoryImpact requires either NodeUri or DocUri.",
+                nameof(req));
+        }
+
+        if (nodeUri is not null && !CanonicalUri.IsValidCanonicalUri(nodeUri))
+        {
+            throw new ArgumentException($"doslaw: invalid node_uri '{nodeUri}'.", nameof(req));
+        }
+
+        if (docUri is not null && !CanonicalUri.IsValidDocumentUri(docUri))
+        {
+            throw new ArgumentException($"doslaw: invalid doc_uri '{docUri}'.", nameof(req));
+        }
+
+        var dateA = ValidateIsoDate(req.DateA, nameof(req), "date_a");
+        var dateB = ValidateIsoDate(req.DateB, nameof(req), "date_b");
+        if (string.CompareOrdinal(dateA, dateB) > 0)
+        {
+            throw new ArgumentException(
+                "doslaw: date_a must be less than or equal to date_b.",
+                nameof(req));
+        }
+
+        string? entityProfileId = null;
+        if (req.EntityProfileId is not null)
+        {
+            entityProfileId = ValidateUuid(req.EntityProfileId, nameof(req), "entity_profile_id");
+        }
+
+        string? projectId = null;
+        if (req.ProjectId is not null)
+        {
+            projectId = ValidateUuid(req.ProjectId, nameof(req), "project_id");
+        }
+
+        EntityProfile? normalizedProfile = null;
+        if (req.EntityProfile is { } ep)
+        {
+            var entityType = TrimToNull(ep.EntityType);
+            if (entityType is null || !EntityTypeSet.Contains(entityType))
+            {
+                throw new ArgumentException(
+                    $"doslaw: invalid entity_profile.entity_type '{ep.EntityType}'.",
+                    nameof(req));
+            }
+
+            string? industryCode = null;
+            if (ep.IndustryCode is not null)
+            {
+                industryCode = TrimToNull(ep.IndustryCode)
+                    ?? throw new ArgumentException("doslaw: entity_profile.industry_code must not be blank.", nameof(req));
+            }
+
+            if (ep.AnnualRevenueVnd is { } rev && (!double.IsFinite(rev) || rev < 0))
+            {
+                throw new ArgumentOutOfRangeException(
+                    nameof(req),
+                    "doslaw: entity_profile.annual_revenue_vnd must be a finite non-negative number.");
+            }
+
+            if (ep.EmployeeCount is < 0)
+            {
+                throw new ArgumentOutOfRangeException(
+                    nameof(req),
+                    "doslaw: entity_profile.employee_count must be non-negative.");
+            }
+
+            string? regionCode = null;
+            if (ep.RegionCode is not null)
+            {
+                regionCode = TrimToNull(ep.RegionCode)
+                    ?? throw new ArgumentException("doslaw: entity_profile.region_code must not be blank.", nameof(req));
+            }
+
+            string? taxMethod = null;
+            if (ep.TaxMethod is not null)
+            {
+                taxMethod = TrimToNull(ep.TaxMethod);
+                if (taxMethod is null || !TaxMethodSet.Contains(taxMethod))
+                {
+                    throw new ArgumentException(
+                        $"doslaw: invalid entity_profile.tax_method '{ep.TaxMethod}'.",
+                        nameof(req));
+                }
+            }
+
+            normalizedProfile = new EntityProfile
+            {
+                EntityType = entityType,
+                IndustryCode = industryCode,
+                AnnualRevenueVnd = ep.AnnualRevenueVnd,
+                EmployeeCount = ep.EmployeeCount,
+                RegionCode = regionCode,
+                TaxMethod = taxMethod,
+            };
+        }
+
+        if (normalizedProfile is null && entityProfileId is null && projectId is null)
+        {
+            throw new ArgumentException(
+                "doslaw: AssessRegulatoryImpact requires EntityProfile, EntityProfileId, or ProjectId.",
+                nameof(req));
+        }
+
+        IReadOnlyList<string>? normalizedDomains = null;
+        if (req.Domains is not null)
+        {
+            if (req.Domains.Count > 20)
+            {
+                throw new ArgumentException(
+                    "doslaw: domains must contain at most 20 items.",
+                    nameof(req));
+            }
+
+            var domainList = new List<string>(req.Domains.Count);
+            foreach (var d in req.Domains)
+            {
+                var trimmedDomain = TrimToNull(d)
+                    ?? throw new ArgumentException("doslaw: domains entries must be non-empty strings.", nameof(req));
+                domainList.Add(trimmedDomain);
+            }
+
+            normalizedDomains = domainList;
+        }
+
+        return new AssessRegulatoryImpactRequest
+        {
+            NodeUri = nodeUri,
+            DocUri = docUri,
+            DateA = dateA,
+            DateB = dateB,
+            EntityProfile = normalizedProfile,
+            EntityProfileId = entityProfileId,
+            ProjectId = projectId,
+            Domains = normalizedDomains,
+        };
+    }
+
     internal static ByteArrayContent CreateJsonContent<T>(T payload)
     {
         var bytes = JsonSerializer.SerializeToUtf8Bytes(payload, DosLawJson.Options);
@@ -1050,6 +1204,19 @@ public sealed class DosLawClient : IDisposable
 
         return SendAsync<CheckObligationsRequest, CheckObligationsResponse>(
             HttpMethod.Post, "/compliance/obligations", null, request, retryable: true, cancellationToken);
+    }
+
+    /// <summary>
+    /// Calls <c>POST /compliance/impact</c> for deterministic before-vs-after regulatory impact assessment
+    /// correlating clause-level legal diffs between <c>date_a</c> and <c>date_b</c> with human-approved compliance obligations.
+    /// </summary>
+    public Task<AssessRegulatoryImpactResponse> AssessRegulatoryImpactAsync(
+        AssessRegulatoryImpactRequest request,
+        CancellationToken cancellationToken = default)
+    {
+        var payload = LawClientShared.BuildAssessRegulatoryImpactPayload(request);
+        return SendAsync<AssessRegulatoryImpactRequest, AssessRegulatoryImpactResponse>(
+            HttpMethod.Post, "/compliance/impact", null, payload, retryable: true, cancellationToken);
     }
 
     /// <summary>Calls <c>GET /watch/subscriptions</c> to list active Legal Watch webhook subscriptions.</summary>

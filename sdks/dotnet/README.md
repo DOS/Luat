@@ -4,8 +4,8 @@
 
 Official, zero-dependency .NET 8+ SDK (`Apache-2.0`, 100% .NET BCL: `System.Net.Http`, `System.Text.Json`, `System.Security.Cryptography`) for **DOS Legal Core API (`https://api.dos.ai/v1/law` / [Luat.app](https://luat.app/api-mcp))**:
 
-- `DosLawClient` — Async REST v1 client covering all 26 verified unified endpoints (including Business Risk lookup, invoice vendor risk check, MST watchlist CRUD, right-of-correction, and entitlements) + `GetOpenApiSpecAsync`, with `CancellationToken` support, injectable `HttpClient`/`HttpMessageHandler`, HTTPS enforcement on non-loopback endpoints, and bounded automatic retries on HTTP `429`/`503` (honoring `Retry-After`) for safe idempotent routes.
-- `DosLawMcpClient` — Streamable HTTP JSON-RPC 2.0 (`MCP 2025-03-26`) client targeting `https://api.dos.ai/mcp/law`, supporting both JSON and `text/event-stream` (SSE) responses, `Mcp-Session-Id` sticky sessions, and typed helpers for all 13 canonical MCP tools (including `check_business_risk` and `check_invoice_vendor_risk`).
+- `DosLawClient` — Async REST v1 client covering all 27 verified unified endpoints (including Regulatory Impact Assessment, Business Risk lookup, invoice vendor risk check, MST watchlist CRUD, right-of-correction, and entitlements) + `GetOpenApiSpecAsync`, with `CancellationToken` support, injectable `HttpClient`/`HttpMessageHandler`, HTTPS enforcement on non-loopback endpoints, and bounded automatic retries on HTTP `429`/`503` (honoring `Retry-After`) for safe idempotent routes.
+- `DosLawMcpClient` — Streamable HTTP JSON-RPC 2.0 (`MCP 2025-03-26`) client targeting `https://api.dos.ai/mcp/law`, supporting both JSON and `text/event-stream` (SSE) responses, `Mcp-Session-Id` sticky sessions, and typed helpers for all 14 canonical MCP tools (including `assess_regulatory_impact`, `check_business_risk`, and `check_invoice_vendor_risk`).
 - `WebhookVerifier` — Constant-time (`CryptographicOperations.FixedTimeEquals`) HMAC-SHA256 webhook signing and verification (`X-DOS-Legal-Timestamp`, `X-DOS-Legal-Delivery-Id`, `X-DOS-Legal-Signature: v1=...`) with ±5-minute (`300s`) replay protection across all 7 Legal Watch and Business Risk event types.
 - `CanonicalUri` — Canonical ELI/AKN Legal URI parser, validator, normalizer, and builder (`ParseCanonicalUri`, `IsValidCanonicalUri`, `IsValidDocumentUri`, `NormalizeDocNumber`, `BuildDocumentUri`, `BuildNodeUri`).
 - `TaxCodeValidator` — Strict ASCII Vietnamese tax code validator and classifier (`IsValidTaxCode`, `ClassifyTaxCodeKind`) supporting 10-digit enterprise MST, 10-3 branch MST, and 12-digit CCCD household tax codes.
@@ -188,6 +188,28 @@ if (TaxCodeValidator.IsValidTaxCode("0101234567"))
 
     Console.WriteLine($"Kind={kind}, Risk={risk.OverallStatus}, Verdict={invoiceCheck.TemporalVerdict}");
 }
+```
+
+### 7. Regulatory Impact Assessment (REST v1 & MCP)
+
+```csharp
+using Dos.Law;
+
+var impact = await client.AssessRegulatoryImpactAsync(new AssessRegulatoryImpactRequest
+{
+    NodeUri = "vn/nd/2020/123-nd-cp/art-10/cl-2",
+    DateA = "2025-01-01",
+    DateB = "2026-07-01",
+    EntityProfile = new EntityProfile
+    {
+        EntityType = EntityType.Sme,
+        TaxMethod = TaxMethod.Deduction,
+    },
+});
+
+Console.WriteLine(
+    $"Impact={impact.ImpactLevel}, Added={impact.AddedObligations.Count}, " +
+    $"Modified={impact.ModifiedObligations.Count}, HumanReviewRequired={impact.HumanReviewRequired}");
 ```
 
 ---
