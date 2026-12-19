@@ -448,12 +448,13 @@ const expectedTools = [
   "verify_citation",
   "check_obligations",
   "subscribe_changes",
+  "assess_regulatory_impact",
   "check_business_risk",
   "check_invoice_vendor_risk",
 ];
 assert(
-  Array.isArray(mcpManifest.tools) && mcpManifest.tools.length === 13,
-  `mcp/tools.json must define exactly 13 tools, found ${mcpManifest.tools?.length}`
+  Array.isArray(mcpManifest.tools) && mcpManifest.tools.length === 14,
+  `mcp/tools.json must define exactly 14 tools, found ${mcpManifest.tools?.length}`
 );
 const toolNames = (mcpManifest.tools ?? []).map((t) => t.name);
 assert(
@@ -490,6 +491,30 @@ for (const prop of [
   assert(
     prop in subscribeProps,
     `subscribe_changes missing property: ${prop}`
+  );
+}
+
+const impactTool = (mcpManifest.tools ?? []).find(
+  (t) => t.name === "assess_regulatory_impact"
+);
+const impactProps = impactTool?.inputSchema?.properties ?? {};
+assert(
+  !("tenant_org_id" in impactProps),
+  "assess_regulatory_impact MUST NOT expose tenant_org_id (must be server-bound)"
+);
+for (const prop of [
+  "node_uri",
+  "doc_uri",
+  "date_a",
+  "date_b",
+  "entity_profile",
+  "entity_profile_id",
+  "project_id",
+  "domains",
+]) {
+  assert(
+    prop in impactProps,
+    `assess_regulatory_impact missing property: ${prop}`
   );
 }
 
@@ -850,6 +875,7 @@ const expectedPaths = [
   "/risk/watchlist:",
   "/risk/watchlist/{id}:",
   "/risk/corrections:",
+  "/compliance/impact:",
 ];
 for (const p of expectedPaths) {
   assert(openapi.includes(p), `docs/openapi-v1.yaml missing path ${p}`);
@@ -942,6 +968,12 @@ for (const schemaName of [
   "CatalogPagination",
   "BrowseCatalogItem",
   "BrowseCatalogResponse",
+  "RegulatoryImpactLevel",
+  "ObligationSnapshot",
+  "ModifiedObligationDelta",
+  "RegulatoryImpactDiffSummary",
+  "AssessRegulatoryImpactRequest",
+  "AssessRegulatoryImpactResponse",
 ]) {
   assert(
     Boolean(oaSchemas[schemaName]),
@@ -1480,5 +1512,5 @@ if (errors.length > 0) {
 }
 
 console.log(
-  "All canonical specs, benchmark schema, 13-tool MCP manifest, 13 MCP client configs, 26-route OpenAPI v1, and Closed-Core boundary checks PASSED."
+  "All canonical specs, benchmark schema, 14-tool MCP manifest, 13 MCP client configs, 27-route OpenAPI v1, and Closed-Core boundary checks PASSED."
 );

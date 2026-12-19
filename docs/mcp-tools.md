@@ -26,8 +26,9 @@ All retrieval and verification tools return structured [`EvidencePack`](../specs
 | 9 | `verify_citation` | `verify_citation(claim_text, cited_doc_number, cited_article?, as_of_date?)` | Anti-hallucination verifier checking existence, effectiveness, and claim support |
 | 10 | `check_obligations` | `check_obligations(entity_profile, period_ym)` | Query `human_approved` Compliance Rules for filing deadlines & obligations |
 | 11 | `subscribe_changes` | `subscribe_changes(domains?, doc_uris?, entity_profile_id?, webhook_url?, subscription_scope?, delivery_mode?)` | Register Legal Watch in-app or HTTPS webhook notifications for authenticated tenant |
-| 12 | `check_business_risk` | `check_business_risk(tax_code, include_industries?, include_fuzzy_matches?, force_refresh?)` | Look up Vietnamese taxpayer status (MST/HKD) & public risk bulletins (Tax, BHXH, Procurement) with 1-click official deep links |
-| 13 | `check_invoice_vendor_risk` | `check_invoice_vendor_risk(tax_code, invoice_date, invoice_amount_vnd?, same_day_total_vnd?, invoice_type?)` | Evaluate point-in-time e-invoice vendor legal risk against historical tax notice windows & Gate 4 cashless thresholds |
+| 12 | `assess_regulatory_impact` | `assess_regulatory_impact(node_uri? \| doc_uri?, date_a, date_b, entity_profile? \| entity_profile_id? \| project_id?, domains?)` | Deterministic before-vs-after regulatory impact assessment correlating legal diffs with `human_approved` compliance obligations (always `human_review_required: true`) |
+| 13 | `check_business_risk` | `check_business_risk(tax_code, include_industries?, include_fuzzy_matches?, force_refresh?)` | Look up Vietnamese taxpayer status (MST/HKD) & public risk bulletins (Tax, BHXH, Procurement) with 1-click official deep links |
+| 14 | `check_invoice_vendor_risk` | `check_invoice_vendor_risk(tax_code, invoice_date, invoice_amount_vnd?, same_day_total_vnd?, invoice_type?)` | Evaluate point-in-time e-invoice vendor legal risk against historical tax notice windows & Gate 4 cashless thresholds |
 
 ---
 
@@ -81,12 +82,17 @@ All retrieval and verification tools return structured [`EvidencePack`](../specs
   - `webhook_url` enforces HTTPS-only delivery and SSRF egress blocking (loopback, RFC 1918, link-local, and cloud metadata IP ranges are rejected).
   - `signing_secret_once` is returned once at creation time (`>= 32` chars) and must never be logged.
 
-### 12. `check_business_risk`
+### 12. `assess_regulatory_impact`
+- **Parameters:** `node_uri?` or `doc_uri?` (at least one required, `8..256` chars), `date_a` (`YYYY-MM-DD`, required, `<= date_b`), `date_b` (`YYYY-MM-DD`, required), at least one of `entity_profile?` (`EntityProfile`), `entity_profile_id?` (UUID), or `project_id?` (UUID), plus optional `domains?` (up to 20 strings). `tenant_org_id` is strictly rejected (`additionalProperties: false`).
+- **Returns:** `{ target_uri, date_a, date_b, impact_level, added_obligations, modified_obligations, removed_obligations, affected_rule_codes, action_items, transition_notes, diff_summary, source_version_ids, human_review_required: true, warnings }`.
+- **Execution Safety & REST Parity:** Paid tier (`law:read`). REST equivalent is `POST /v1/law/compliance/impact`. Only correlates `human_approved` compliance rules and always sets `human_review_required: true`.
+
+### 13. `check_business_risk`
 - **Parameters:** `tax_code` (required — 10-digit enterprise MST, `10-3` branch MST, or 12-digit CCCD household HKD), `include_industries?` (boolean, default `false`), `include_fuzzy_matches?` (boolean, default `false`), `force_refresh?` (boolean, default `false`).
 - **Returns:** `{ tax_code, evaluated_at, entity_profile, overall_status, confirmed_signals, upcoming_notices?, fuzzy_candidates, official_deep_links, coverage_disclaimers }`.
 - **Privacy & REST Parity:** Paid tier (`law:risk:read`). The REST equivalent is strictly `POST /v1/law/risk/lookup` (JSON body, never GET) so tax codes never leak into URLs or access logs.
 
-### 13. `check_invoice_vendor_risk`
+### 14. `check_invoice_vendor_risk`
 - **Parameters:** `tax_code` (required), `invoice_date` (`YYYY-MM-DD`, required), `invoice_amount_vnd?` (non-negative number), `same_day_total_vnd?` (non-negative number), `invoice_type?` (`"vat_einvoice" | "sales_einvoice" | "pos_cash_register"`).
 - **Returns:** `{ tax_code, invoice_date, temporal_verdict, applicable_regime, earliest_subsequent_adverse_notice_date, triggering_notices, statutory_citations, explanatory_dossier_checklist, warnings, business_risk_summary }`.
 - **Execution Safety:** Paid tier (`law:risk:read`). Evaluates Gate 4 `human_approved` statutory cashless thresholds (`20,000,000 VND` before `2025-07-01`; `5,000,000 VND` on/after `2025-07-01`) and fails closed (`verification_required_unapproved_rule` + `EXECUTION_GATE_BLOCKED`) whenever Gate 4 approval is absent.

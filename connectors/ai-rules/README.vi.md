@@ -7,7 +7,7 @@ Bộ **quy tắc AI coding sẵn dùng** (`Apache-2.0`) dành cho **Cursor**, **
 - Sử dụng endpoint chính thức của **[Luat.app API & MCP](https://luat.app/api-mcp)** (`https://api.dos.ai/mcp/law` và `https://api.dos.ai/v1/law`)
 - Xác thực qua biến môi trường (`${DOS_API_KEY}` — tuyệt đối không ghi cứng API key `dos_sk_...`)
 - Bắt buộc gắn ngày hiệu lực `as_of_date` (`YYYY-MM-DD`) và Canonical ELI/AKN URI (`vn/{doc_type}/{year}/{normalized_number}...`)
-- Khớp chính xác toàn bộ **13 công cụ MCP** trong [`../../mcp/tools.json`](../../mcp/tools.json)
+- Khớp chính xác toàn bộ **14 công cụ MCP** trong [`../../mcp/tools.json`](../../mcp/tools.json)
 - Kiểm chứng trích dẫn theo cơ chế fail-closed (`check_effectiveness` + `verify_citation`) và tách biệt ranh giới Knowledge vs. Execution (`check_obligations` với `human_approved` + Gold `source_version_ids`)
 
 ---

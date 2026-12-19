@@ -1197,7 +1197,7 @@ describe("DOS/Luat 7 Vietnamese Legal Agent Skills & index tables", () => {
   const validToolNames = new Set(mcpToolsJson.tools.map((t) => t.name));
 
   it("includes all 7 skill directories with valid YAML frontmatter and exact tool names", () => {
-    assert.equal(validToolNames.size, 13);
+    assert.equal(validToolNames.size, 14);
 
     const actualDirs = readdirSync(SKILLS_DIR, { withFileTypes: true })
       .filter((d) => d.isDirectory())

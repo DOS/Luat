@@ -2,7 +2,7 @@
 
 [![npm @dos.ai/law](https://img.shields.io/npm/v/@dos.ai/law?logo=npm&label=npm%20%40dos.ai%2Flaw&color=0AA06E)](https://www.npmjs.com/package/@dos.ai/law)
 [![PyPI dos-law](https://img.shields.io/pypi/v/dos-law?logo=pypi&logoColor=white&label=PyPI%20dos-law&color=0AA06E)](https://pypi.org/project/dos-law/)
-[![Release v0.9.0](https://img.shields.io/github/v/release/DOS/Luat?label=Release&color=0AA06E)](https://github.com/DOS/Luat/releases/tag/v0.9.0)
+[![Release v0.10.0](https://img.shields.io/github/v/release/DOS/Luat?label=Release&color=0AA06E)](https://github.com/DOS/Luat/releases/tag/v0.10.0)
 [![CI](https://github.com/DOS/Luat/actions/workflows/ci.yml/badge.svg)](https://github.com/DOS/Luat/actions/workflows/ci.yml)
 [![MCP Protocol](https://img.shields.io/badge/MCP-2025--03--26-0AA06E.svg)](./mcp/README.md)
 [![License](https://img.shields.io/badge/License-Apache_2.0-blue.svg)](./LICENSE)
@@ -12,13 +12,13 @@
 **Closed-Core, Open-Ecosystem Vietnamese Legal Intelligence Infrastructure for Humans & AI Agents.**
 
 - **For Humans — [Luat.app](https://luat.app)** (*Powered by DOS*): Free Vietnamese legal search portal with structured articles, amendment/repeal timelines, version diffs, official source links, and practitioner feedback.
-- **For Developers & AI Agents — [api.dos.ai/v1/law](https://luat.app/api-mcp)** (*Unified DOS Gateway*): Versioned REST API (`https://api.dos.ai/v1/law`, OpenAPI v1, 26 operations), Streamable HTTP MCP Server (`https://api.dos.ai/mcp/law`, `MCP 2025-03-26`, 13 structured tools), and HMAC-SHA256 signed Legal Watch & Business Risk webhooks — **1 unified base domain (`api.dos.ai`) + 1 `dos_sk_...` API key or 1-click `DOS.Me` OAuth 2.1** across the entire DOS ecosystem.
+- **For Developers & AI Agents — [api.dos.ai/v1/law](https://luat.app/api-mcp)** (*Unified DOS Gateway*): Versioned REST API (`https://api.dos.ai/v1/law`, OpenAPI v1, 27 operations), Streamable HTTP MCP Server (`https://api.dos.ai/mcp/law`, `MCP 2025-03-26`, 14 structured tools), and HMAC-SHA256 signed Legal Watch & Business Risk webhooks — **1 unified base domain (`api.dos.ai`) + 1 `dos_sk_...` API key or 1-click `DOS.Me` OAuth 2.1** across the entire DOS ecosystem.
 
-> **Contract Sync Status:** Public specs, 26 OpenAPI v1 REST routes, `MCP 2025-03-26` 13-tool `inputSchema`/`outputSchema` + handshake, 4-branch webhook schema, thin TypeScript/Python/Go/PHP/.NET SDKs (`v0.9.0`), and public Benchmark Report schema (`1.0.0`) are **100% synchronized** with `packages/luat-contracts`, `packages/luat-eval`, and `apps/luat-api`.
+> **Contract Sync Status:** Public specs, 27 OpenAPI v1 REST routes, `MCP 2025-03-26` 14-tool `inputSchema`/`outputSchema` + handshake, 4-branch webhook schema, thin TypeScript/Python/Go/PHP/.NET SDKs (`v0.10.0`), and public Benchmark Report schema (`1.0.0`) are **100% synchronized** with `packages/luat-contracts`, `packages/luat-eval`, and `apps/luat-api`.
 >
 > **Unified Gateway & Web Connectors:** **1 unified base domain (`api.dos.ai`) + 1 `dos_sk_...` API key** serves all DOS Legal Core APIs — Production REST `https://api.dos.ai/v1/law` (Beta: `https://beta-api.dos.ai/v1/law`), Remote MCP `https://api.dos.ai/mcp/law` (Beta: `https://beta-api.dos.ai/mcp/law`), and OpenAPI discovery `GET https://api.dos.ai/v1/law/openapi.json` (see **[luat.app/api-mcp](https://luat.app/api-mcp)** and [`app.dos.ai`](https://app.dos.ai)). **Claude.ai Web/Mobile** and **ChatGPT Connector** users connect directly to `https://api.dos.ai/mcp/law` with zero local setup (1-click **DOS.Me OAuth 2.1** is handled server-side on `api.dos.ai`).
 >
-> **Current Availability (Production & Beta):** Production `https://api.dos.ai/v1/law` (`200 OK` on `/openapi.json`) and `https://api.dos.ai/mcp/law` (live `dos_sk_*` auth gate) are **LIVE** alongside Beta (`https://beta-api.dos.ai/v1/law` and `https://beta-api.dos.ai/mcp/law`). `DOS.Me` Remote MCP OAuth 2.1 rolls out separately via Gateway `LAW_MCP_OAUTH_ENABLED`. Scheduled live contract smoke checks in [`.github/workflows/contract-smoke.yml`](./.github/workflows/contract-smoke.yml) activate via `ENABLE_LIVE_CONTRACT_SMOKE=true` once Production `/v1/law/openapi.json` exports all 26 paths and `DOS_SMOKE_API_KEY` is configured (offline smoke tests run daily, and manual `workflow_dispatch` runs remain enabled).
+> **Current Availability (Production & Beta):** Production `https://api.dos.ai/v1/law` (`200 OK` on `/openapi.json`) and `https://api.dos.ai/mcp/law` (live `dos_sk_*` auth gate) are **LIVE** alongside Beta (`https://beta-api.dos.ai/v1/law` and `https://beta-api.dos.ai/mcp/law`). `DOS.Me` Remote MCP OAuth 2.1 rolls out separately via Gateway `LAW_MCP_OAUTH_ENABLED`. Scheduled live contract smoke checks in [`.github/workflows/contract-smoke.yml`](./.github/workflows/contract-smoke.yml) activate via `ENABLE_LIVE_CONTRACT_SMOKE=true` once Production `/v1/law/openapi.json` exports all 27 paths and `DOS_SMOKE_API_KEY` is configured (offline smoke tests run daily, and manual `workflow_dispatch` runs remain enabled).
 
 ---
 
@@ -30,7 +30,7 @@
 |---|---|---|
 | Thin TypeScript (`@dos.ai/law`), Python (`dos-law`), Go (`sdks/go`), PHP (`sdks/php`) & .NET (`sdks/dotnet`) SDKs (REST, MCP, retries, AI tool adapters, `dos-law-check` CLI) + [`actions/audit-citations/`](./actions/audit-citations/README.md) & [`pre-commit`](./docs/pre-commit.md) | `DOS/Luat` (`sdks/`, `actions/`, `.pre-commit-hooks.yaml`) | `Apache-2.0` |
 | Official MCP Registry (`server.json`, [guide](./docs/mcp-registry.md)), Agent Skills (`skills/`), CLI/IDE MCP Configs (`mcp/`, `connectors/`) & No-Code Workflows (`workflows/`) | `DOS/Luat` (`server.json`, `skills/`, `mcp/`, `connectors/`, `workflows/`) | `Apache-2.0` |
-| Public OpenAPI v1 (26 ops), 13-Tool MCP Docs & LLM-Native Reference (`llms.txt`) | `DOS/Luat` (`docs/`, `site/`) | `Apache-2.0` |
+| Public OpenAPI v1 (27 ops), 14-Tool MCP Docs & LLM-Native Reference (`llms.txt`) | `DOS/Luat` (`docs/`, `site/`) | `Apache-2.0` |
 | Canonical ELI/AKN URI, `EvidencePack`, Legal Ontology, Webhook & Benchmark Report Specs | `DOS/Luat` (`specs/`) | `Apache-2.0` |
 | Public Vietnamese Legal AI Benchmark Methodology & Scoreboards | `DOS/Luat` (`benchmarks/`) | `Apache-2.0` |
 | Legal Corpus Pipeline, Bitemporal Graph, Hybrid GraphRAG, Legal Wiki, Compliance Rules, `luat.app`, `api.dos.ai` Gateway | `DOS/DOS.AI` (Private) | Proprietary |

@@ -48,6 +48,7 @@ const ALL_DOS_LAW_TOOL_NAMES: readonly LawToolName[] = [
   ...KNOWLEDGE_READ_ONLY_TOOL_NAMES,
   "check_obligations",
   "subscribe_changes",
+  "assess_regulatory_impact",
   "check_business_risk",
   "check_invoice_vendor_risk",
 ];

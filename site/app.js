@@ -3726,7 +3726,7 @@
         capabilities: {},
         clientInfo: {
           name: normalized.clientName || "luat-sandbox-explorer",
-          version: normalized.clientVersion || "0.9.0",
+          version: normalized.clientVersion || "0.10.0",
         },
       };
     }
@@ -3775,6 +3775,7 @@
     verify_citation: "verify_citation",
     check_obligations: "check_obligations",
     subscribe_changes: "subscribe_changes",
+    assess_regulatory_impact: "assess_regulatory_impact",
     check_business_risk: "check_business_risk",
     check_invoice_vendor_risk: "check_invoice_vendor_risk",
   };
@@ -3792,6 +3793,7 @@
     getWikiTopicBySlug: "get_wiki_topic_by_slug",
     verifyCitation: "verify_citation",
     checkObligations: "check_obligations",
+    assessRegulatoryImpact: "assess_regulatory_impact",
     subscribeChanges: "subscribe_changes",
     listWatchSubscriptions: "list_watch_subscriptions",
     deleteWatchSubscription: "delete_watch_subscription",
@@ -3888,6 +3890,36 @@
         if (p.entity_profile_id) reqParts.push(`EntityProfileID: ${JSON.stringify(p.entity_profile_id)}`);
         reqParts.push(`PeriodYM: ${JSON.stringify(p.period_ym || "2026-07")}`);
         const callLine = `res, err := client.CheckObligations(ctx, &doslaw.CheckObligationsRequest{${reqParts.join(", ")}})`;
+        return prefixLines.length > 0 ? `${prefixLines.join("\n\t")}\n\t${callLine}` : callLine;
+      }
+      case "assessRegulatoryImpact": {
+        const prefixLines = [];
+        const reqParts = [];
+        if (p.node_uri) reqParts.push(`NodeURI: ${JSON.stringify(p.node_uri)}`);
+        if (p.doc_uri) reqParts.push(`DocURI: ${JSON.stringify(p.doc_uri)}`);
+        reqParts.push(`DateA: ${JSON.stringify(p.date_a || "2025-01-01")}`);
+        reqParts.push(`DateB: ${JSON.stringify(p.date_b || "2026-07-01")}`);
+        const ep = p.entity_profile;
+        if (ep) {
+          const epFields = [`EntityType: doslaw.EntityType(${JSON.stringify(ep.entity_type || "sme")})`];
+          if (ep.industry_code) epFields.push(`IndustryCode: ${JSON.stringify(ep.industry_code)}`);
+          if (ep.annual_revenue_vnd !== undefined) {
+            prefixLines.push(`var revenue float64 = ${ep.annual_revenue_vnd}`);
+            epFields.push("AnnualRevenueVND: &revenue");
+          }
+          if (ep.employee_count !== undefined) {
+            prefixLines.push(`employees := ${Math.trunc(ep.employee_count)}`);
+            epFields.push("EmployeeCount: &employees");
+          }
+          if (ep.tax_method) epFields.push(`TaxMethod: doslaw.TaxMethod(${JSON.stringify(ep.tax_method)})`);
+          reqParts.push(`EntityProfile: &doslaw.EntityProfile{${epFields.join(", ")}}`);
+        }
+        if (p.entity_profile_id) reqParts.push(`EntityProfileID: ${JSON.stringify(p.entity_profile_id)}`);
+        if (p.project_id) reqParts.push(`ProjectID: ${JSON.stringify(p.project_id)}`);
+        if (Array.isArray(p.domains) && p.domains.length > 0) {
+          reqParts.push(`Domains: ${formatGoStringSlice(p.domains)}`);
+        }
+        const callLine = `res, err := client.AssessRegulatoryImpact(ctx, &doslaw.AssessRegulatoryImpactRequest{${reqParts.join(", ")}})`;
         return prefixLines.length > 0 ? `${prefixLines.join("\n\t")}\n\t${callLine}` : callLine;
       }
       case "subscribeChanges": {
@@ -4656,6 +4688,97 @@
           payload: out,
           evidencePack: null,
           structuredView: { kind: "obligations", data: out },
+          status: 200,
+        };
+      }
+      case "assessRegulatoryImpact":
+      case "assess_regulatory_impact": {
+        const targetUri =
+          payloadObj.node_uri || payloadObj.doc_uri || "vn/nd/2020/123-nd-cp/art-10/cl-2";
+        const dateA = payloadObj.date_a || "2025-01-01";
+        const dateB = payloadObj.date_b || "2026-07-01";
+        const entityType = payloadObj.entity_profile?.entity_type || "sme";
+        const out = {
+          target_uri: targetUri,
+          date_a: dateA,
+          date_b: dateB,
+          impact_level: "high",
+          added_obligations: [
+            {
+              rule_id: "01950000-0000-7000-8000-000000000701",
+              rule_code: "EINVOICE_POS_SYNC_2025",
+              domain: "e-invoices",
+              title: "Áp dụng hóa đơn điện tử khởi tạo từ máy tính tiền kết nối chuyển dữ liệu cơ quan thuế",
+              due_date: dateB,
+              status: "human_approved",
+              source_version_ids: ["01950000-0000-7000-8000-000000000070"],
+              details_jsonb: {
+                entity_type: entityType,
+                legal_basis: "70/2025/NĐ-CP",
+              },
+            },
+          ],
+          modified_obligations: [
+            {
+              rule_code: "VAT_NONCASH_THRESHOLD",
+              domain: "tax",
+              title: "Ngưỡng chứng từ thanh toán không dùng tiền mặt khấu trừ thuế GTGT",
+              before: {
+                rule_id: "01950000-0000-7000-8000-000000000702",
+                rule_code: "VAT_NONCASH_THRESHOLD",
+                domain: "tax",
+                title: "Ngưỡng thanh toán không dùng tiền mặt >= 20.000.000 VND",
+                due_date: null,
+                status: "human_approved",
+                source_version_ids: ["01950000-0000-7000-8000-000000000005"],
+                details_jsonb: { threshold_vnd: 20000000 },
+              },
+              after: {
+                rule_id: "01950000-0000-7000-8000-000000000703",
+                rule_code: "VAT_NONCASH_THRESHOLD",
+                domain: "tax",
+                title: "Ngưỡng thanh toán không dùng tiền mặt >= 5.000.000 VND",
+                due_date: null,
+                status: "human_approved",
+                source_version_ids: ["01950000-0000-7000-8000-000000000070"],
+                details_jsonb: { threshold_vnd: 5000000 },
+              },
+              changed_fields: ["details_jsonb.threshold_vnd", "title"],
+              change_summary: "Giảm ngưỡng chứng từ thanh toán không dùng tiền mặt từ 20.000.000 VND xuống 5.000.000 VND.",
+            },
+          ],
+          removed_obligations: [],
+          affected_rule_codes: ["EINVOICE_POS_SYNC_2025", "VAT_NONCASH_THRESHOLD"],
+          action_items: [
+            "Rà soát quy trình lập hóa đơn điện tử khởi tạo từ máy tính tiền theo Nghị định 70/2025/NĐ-CP.",
+            "Cập nhật quy chế thanh toán không dùng tiền mặt cho hóa đơn từ 5.000.000 VND trở lên.",
+          ],
+          transition_notes: [
+            `Đối chiếu thay đổi pháp lý giữa ${dateA} và ${dateB} dựa trên quy tắc đã duyệt (human_approved).`,
+          ],
+          diff_summary: {
+            node_uri: targetUri,
+            version_a_id: "01950000-0000-7000-8000-000000000005",
+            version_b_id: "01950000-0000-7000-8000-000000000070",
+            changed: true,
+            added_hunks: 2,
+            deleted_hunks: 0,
+            replaced_hunks: 1,
+            amending_doc_number: "70/2025/NĐ-CP",
+            amending_doc_uri: "vn/nd/2025/70-nd-cp",
+            amendment_effective_date: "2025-06-01",
+          },
+          source_version_ids: [
+            "01950000-0000-7000-8000-000000000005",
+            "01950000-0000-7000-8000-000000000070",
+          ],
+          human_review_required: true,
+          warnings: [],
+        };
+        return {
+          payload: out,
+          evidencePack: null,
+          structuredView: { kind: "json", data: out },
           status: 200,
         };
       }

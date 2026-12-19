@@ -1183,13 +1183,13 @@ for (const peerRunner of [externalRunnerById.php, externalRunnerById.dotnet]) {
   const mcpUrl = `http://127.0.0.1:${port}/mcp/law`;
 
   try {
-    // 6a. TypeScript DosLawMcpClient across all 13 tools
+    // 6a. TypeScript DosLawMcpClient across all 14 tools
     const tsMcp = new DosLawMcpClient({ apiKey: expectedApiKey, endpoint: mcpUrl });
     const tsInit = await tsMcp.initialize();
     assert(tsInit.protocolVersion === MCP_PROTOCOL_VERSION, "TS MCP initialize failed");
     await tsMcp.ping();
     const tsTools = await tsMcp.listTools();
-    assert(tsTools.tools.length === 13, `TS MCP tools/list expected 13, got ${tsTools.tools.length}`);
+    assert(tsTools.tools.length === 14, `TS MCP tools/list expected 14, got ${tsTools.tools.length}`);
 
     const tsToolCalls = [
       ["search_laws", () => tsMcp.searchLaws({ query: "hóa đơn điện tử" })],
@@ -1203,6 +1203,7 @@ for (const peerRunner of [externalRunnerById.php, externalRunnerById.dotnet]) {
       ["verify_citation", () => tsMcp.verifyCitation({ claim_text: "claim", cited_doc_number: "123/2020/ND-CP" })],
       ["check_obligations", () => tsMcp.checkObligations({ entity_profile: { entity_type: "sme" }, period_ym: "2026-07" })],
       ["subscribe_changes", () => tsMcp.subscribeChanges({ domains: ["tax"], webhook_url: "https://example.com/hook" })],
+      ["assess_regulatory_impact", () => tsMcp.assessRegulatoryImpact({ node_uri: "vn/nd/2020/123-nd-cp/art-10/cl-2", date_a: "2025-01-01", date_b: "2026-07-01", entity_profile: { entity_type: "sme" } })],
       ["check_business_risk", () => tsMcp.checkBusinessRisk({ tax_code: "0101234567" })],
       ["check_invoice_vendor_risk", () => tsMcp.checkInvoiceVendorRisk({ tax_code: "0101234567", invoice_date: "2026-03-15" })],
     ];
@@ -1211,9 +1212,9 @@ for (const peerRunner of [externalRunnerById.php, externalRunnerById.dotnet]) {
       assert(res?.structuredContent?.tool === name && res?.structuredContent?.session === "seen", `TS MCP tool ${name} failed`);
       calledToolsByClient.ts.add(name);
     }
-    assert(calledToolsByClient.ts.size === 13, "TS MCP did not cover all 13 tools");
+    assert(calledToolsByClient.ts.size === 14, "TS MCP did not cover all 14 tools");
 
-    // 6b. Python DosLawMcpClient across all 13 tools against the same live loopback mock server
+    // 6b. Python DosLawMcpClient across all 14 tools against the same live loopback mock server
     const pyMcpScript = `
 import json, sys
 from dos_law import DosLawMcpClient, MCP_PROTOCOL_VERSION
@@ -1224,7 +1225,7 @@ init_res = mcp.initialize()
 assert init_res["protocolVersion"] == MCP_PROTOCOL_VERSION
 mcp.ping()
 tools_res = mcp.list_tools()
-assert len(tools_res["tools"]) == 13
+assert len(tools_res["tools"]) == 14
 
 calls = [
     ("search_laws", lambda: mcp.search_laws(query="hóa đơn điện tử")),
@@ -1238,6 +1239,7 @@ calls = [
     ("verify_citation", lambda: mcp.verify_citation(claim_text="claim", cited_doc_number="123/2020/ND-CP")),
     ("check_obligations", lambda: mcp.check_obligations(entity_profile={"entity_type": "sme"}, period_ym="2026-07")),
     ("subscribe_changes", lambda: mcp.subscribe_changes(domains=["tax"], webhook_url="https://example.com/hook")),
+    ("assess_regulatory_impact", lambda: mcp.assess_regulatory_impact(node_uri="vn/nd/2020/123-nd-cp/art-10/cl-2", date_a="2025-01-01", date_b="2026-07-01", entity_profile={"entity_type": "sme"})),
     ("check_business_risk", lambda: mcp.check_business_risk(tax_code="0101234567")),
     ("check_invoice_vendor_risk", lambda: mcp.check_invoice_vendor_risk(tax_code="0101234567", invoice_date="2026-03-15")),
 ]
@@ -1267,33 +1269,34 @@ print(json.dumps({"called": seen}))
       child.stdin.end();
     });
     if (pyMcpProc.status !== 0) {
-      assert(false, `Python 13-tool MCP E2E failed: ${pyMcpProc.stderr || pyMcpProc.stdout}`);
+      assert(false, `Python 14-tool MCP E2E failed: ${pyMcpProc.stderr || pyMcpProc.stdout}`);
     } else {
       const pyMcpOut = JSON.parse(pyMcpProc.stdout.trim());
       for (const n of pyMcpOut.called) calledToolsByClient.py.add(n);
-      assert(calledToolsByClient.py.size === 13, "Python MCP did not cover all 13 tools");
+      assert(calledToolsByClient.py.size === 14, "Python MCP did not cover all 14 tools");
     }
 
-    // 6c. Go + PHP + .NET MCP clients across all 13 tools against the same live loopback mock server
+    // 6c. Go + PHP + .NET MCP clients across all 14 tools against the same live loopback mock server
     for (const runner of externalRunners) {
       const extMcpOut = await runConformanceProcess(runner, "mcp", {
         mcpEndpoint: mcpUrl,
         mcpApiKey: expectedApiKey,
         expectedMcpTools: mcpManifest.tools.map((t) => t.name),
         enableBusinessRisk: true,
+        enableRegulatoryImpact: true,
       });
       if (!extMcpOut.ok) {
         assert(
           false,
-          `${runner.label} 13-tool MCP E2E failed: ${(extMcpOut.errors ?? []).join("; ")}`
+          `${runner.label} 14-tool MCP E2E failed: ${(extMcpOut.errors ?? []).join("; ")}`
         );
       } else {
         for (const n of extMcpOut.mcpTools ?? []) {
           calledToolsByClient[runner.id].add(n);
         }
         assert(
-          calledToolsByClient[runner.id].size === 13,
-          `${runner.label} MCP did not cover all 13 tools (got ${calledToolsByClient[runner.id].size})`
+          calledToolsByClient[runner.id].size === 14,
+          `${runner.label} MCP did not cover all 14 tools (got ${calledToolsByClient[runner.id].size})`
         );
       }
     }
@@ -2351,6 +2354,7 @@ print(json.dumps({"oa": oa, "cl": cl, "gm": gm}, ensure_ascii=False))
     "GET /v1/law/wiki/topics/hoa-don-dien-tu",
     "POST /v1/law/citations/verify",
     "POST /v1/law/compliance/obligations",
+    "POST /v1/law/compliance/impact",
     "POST /v1/law/watch/subscriptions",
     "GET /v1/law/watch/subscriptions",
     "DELETE /v1/law/watch/subscriptions/01950000-0000-7000-8000-000000000010",
@@ -2652,6 +2656,59 @@ print(json.dumps({"oa": oa, "cl": cl, "gm": gm}, ensure_ascii=False))
           warnings: [],
         });
         return;
+      case "POST /v1/law/compliance/impact": {
+        if ("tenant_org_id" in body) {
+          restServerErrors.push(`${activeRestSdk} ${routeKey} leaked tenant_org_id: ${rawBody}`);
+        }
+        const targetUri =
+          typeof body.node_uri === "string"
+            ? body.node_uri
+            : typeof body.doc_uri === "string"
+              ? body.doc_uri
+              : "vn/nd/2020/123-nd-cp/art-10/cl-2";
+        sendJson(200, {
+          target_uri: targetUri,
+          date_a: typeof body.date_a === "string" ? body.date_a : "2025-01-01",
+          date_b: typeof body.date_b === "string" ? body.date_b : "2026-07-01",
+          impact_level: "high",
+          added_obligations: [
+            {
+              rule_id: "01950000-0000-7000-8000-000000000411",
+              rule_code: "EINVOICE_POS_SYNC_2025",
+              domain: "e-invoices",
+              title: "Hóa đơn điện tử khởi tạo từ máy tính tiền",
+              due_date: "2026-07-20",
+              status: "human_approved",
+              source_version_ids: ["01950000-0000-7000-8000-000000000001"],
+              details_jsonb: { legal_basis: "70/2025/NĐ-CP" },
+            },
+          ],
+          modified_obligations: [],
+          removed_obligations: [],
+          affected_rule_codes: ["EINVOICE_POS_SYNC_2025"],
+          action_items: ["Cập nhật quy trình hóa đơn điện tử từ máy tính tiền."],
+          transition_notes: ["Áp dụng cho kỳ tuân thủ 2026."],
+          diff_summary: {
+            node_uri: targetUri,
+            version_a_id: "01950000-0000-7000-8000-000000000001",
+            version_b_id: "01950000-0000-7000-8000-000000000002",
+            changed: true,
+            added_hunks: 1,
+            deleted_hunks: 0,
+            replaced_hunks: 0,
+            amending_doc_number: "70/2025/NĐ-CP",
+            amending_doc_uri: "vn/nd/2025/70-nd-cp",
+            amendment_effective_date: "2025-06-01",
+          },
+          source_version_ids: [
+            "01950000-0000-7000-8000-000000000001",
+            "01950000-0000-7000-8000-000000000002",
+          ],
+          human_review_required: true,
+          warnings: [],
+        });
+        return;
+      }
       case "POST /v1/law/watch/subscriptions":
         if ("tenant_org_id" in body) {
           restServerErrors.push(`${activeRestSdk} ${routeKey} leaked tenant_org_id: ${rawBody}`);
@@ -2969,6 +3026,8 @@ print(json.dumps({"oa": oa, "cl": cl, "gm": gm}, ensure_ascii=False))
     assert(tsVer.verdict === "supported", "TS verifyCitation failed");
     const tsObl = await tsClient.checkObligations({ entity_profile: { entity_type: "sme", tax_method: "deduction" }, period_ym: "2026-07" });
     assert(tsObl.obligations.length === 1, "TS checkObligations failed");
+    const tsImpact = await tsClient.assessRegulatoryImpact({ node_uri: "vn/nd/2020/123-nd-cp/art-10/cl-2", date_a: "2025-01-01", date_b: "2026-07-01", entity_profile: { entity_type: "sme", tax_method: "deduction" }, domains: ["tax"] });
+    assert(tsImpact.impact_level === "high" && tsImpact.human_review_required === true, "TS assessRegulatoryImpact failed");
     const tsSub = await tsClient.subscribeChanges({ domains: ["tax"], doc_uris: ["vn/nd/2020/123-nd-cp"], webhook_url: "https://example.com/hook" });
     assert(tsSub.webhook_url_host === "example.com", "TS subscribeChanges failed");
     const tsSubs = await tsClient.listWatchSubscriptions();
@@ -3080,6 +3139,8 @@ r_ver = c.verify_citation(claim_text="Hóa đơn điện tử từ máy tính ti
 check(r_ver["verdict"] == "supported", "verify_citation")
 r_obl = c.check_obligations(entity_profile={"entity_type": "sme", "tax_method": "deduction"}, period_ym="2026-07")
 check(len(r_obl["obligations"]) == 1, "check_obligations")
+r_imp = c.assess_regulatory_impact(node_uri="vn/nd/2020/123-nd-cp/art-10/cl-2", date_a="2025-01-01", date_b="2026-07-01", entity_profile={"entity_type": "sme", "tax_method": "deduction"}, domains=["tax"])
+check(r_imp["impact_level"] == "high" and r_imp["human_review_required"] is True, "assess_regulatory_impact")
 r_sub = c.subscribe_changes(domains=["tax"], doc_uris=["vn/nd/2020/123-nd-cp"], webhook_url="https://example.com/hook")
 check(r_sub["webhook_url_host"] == "example.com", "subscribe_changes")
 r_subs = c.list_watch_subscriptions()
@@ -3133,26 +3194,27 @@ print(json.dumps({"ok": True}))
     });
     assert(
       pyRestProc.status === 0,
-      `Python 26-endpoint REST v1 E2E failed: ${pyRestProc.stderr || pyRestProc.stdout}`
+      `Python 27-endpoint REST v1 E2E failed: ${pyRestProc.stderr || pyRestProc.stdout}`
     );
 
-    // 10c. Go + PHP + .NET clients across all 26 REST v1 endpoints
+    // 10c. Go + PHP + .NET clients across all 27 REST v1 endpoints
     for (const runner of externalRunners) {
       activeRestSdk = runner.id;
       const extRestOut = await runConformanceProcess(runner, "rest", {
         restBaseUrl,
         restApiKey,
         enableBusinessRisk: true,
+        enableRegulatoryImpact: true,
       });
       if (!extRestOut.ok) {
         assert(
           false,
-          `${runner.label} 26-endpoint REST v1 E2E failed: ${(extRestOut.errors ?? []).join("; ")}`
+          `${runner.label} 27-endpoint REST v1 E2E failed: ${(extRestOut.errors ?? []).join("; ")}`
         );
       } else {
         assert(
-          (extRestOut.restRoutes ?? []).length === 26,
-          `${runner.label} REST v1 expected 26 captured routes, got ${(extRestOut.restRoutes ?? []).length}`
+          (extRestOut.restRoutes ?? []).length === 27,
+          `${runner.label} REST v1 expected 27 captured routes, got ${(extRestOut.restRoutes ?? []).length}`
         );
       }
     }
@@ -3165,8 +3227,8 @@ print(json.dumps({"ok": True}))
         );
       }
       assert(
-        seenRestRoutes[sdkName].size === 26,
-        `${sdkName.toUpperCase()} REST v1 expected 26 distinct routes, got ${seenRestRoutes[sdkName].size}`
+        seenRestRoutes[sdkName].size === 27,
+        `${sdkName.toUpperCase()} REST v1 expected 27 distinct routes, got ${seenRestRoutes[sdkName].size}`
       );
     }
     for (const srvErr of restServerErrors) {
@@ -3195,5 +3257,5 @@ if (errors.length > 0) {
 }
 
 console.log(
-  "All JSON Schema fixtures, 5-SDK (TS/Python/Go/PHP/.NET) Canonical URI & TaxCode parity, byte-identical 5-SDK HMAC interop, webhook receivers, 26-endpoint REST v1 E2E, 13-tool MCP 2025-03-26 E2E, and offline OpenAI/Claude/Gemini agent-loop checks PASSED."
+  "All JSON Schema fixtures, 5-SDK (TS/Python/Go/PHP/.NET) Canonical URI & TaxCode parity, byte-identical 5-SDK HMAC interop, webhook receivers, 27-endpoint REST v1 E2E, 14-tool MCP 2025-03-26 E2E, and offline OpenAI/Claude/Gemini agent-loop checks PASSED."
 );

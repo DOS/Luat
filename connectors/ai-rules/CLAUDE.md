@@ -22,9 +22,9 @@ Drop-in `CLAUDE.md` / `AGENTS.md` instructions for AI coding agents working with
    - Strictly increasing depth order: `part`/`app` (1) < `ch` (2) < `sec` (3) < `art` (4) < `cl` (5) < `pt` (6); normalize via NFD diacritic stripping (`Đ`/`đ` -> `d`).
 4. **Required Citation Output Fields:** Every cited provision must surface `doc_number`, `node_uri`, immutable `uuidv7` `version_id`, `effectiveness_at_date` + `valid_range`, `official_url`, and any `silver` `quality_tier` / `warnings` caveats.
 
-## 3. Exact 13 MCP Tools (`mcp/tools.json`)
+## 3. Exact 14 MCP Tools (`mcp/tools.json`)
 
-Only call or document these exact 13 canonical tools:
+Only call or document these exact 14 canonical tools:
 
 1. `search_laws(query, domains?, as_of_date?, min_tier?, doc_type?, status?, issuer?, year?, search_in?, scope?, province?, limit?)` — Never combine `province` with `scope: "central"`.
 2. `get_article(node_uri, as_of_date?)` — Exact clause/article, hierarchy breadcrumbs, and active amendments.
@@ -37,8 +37,9 @@ Only call or document these exact 13 canonical tools:
 9. `verify_citation(claim_text, cited_doc_number, cited_article?, as_of_date?)` — Anti-hallucination existence, effectiveness, and claim-support verifier.
 10. `check_obligations(entity_profile, period_ym)` — Paid deterministic `human_approved` Compliance Rules (`status: "human_approved"` + Gold `source_version_ids`).
 11. `subscribe_changes(domains?, doc_uris?, entity_profile_id?, webhook_url?, subscription_scope?, delivery_mode?)` — Paid Legal Watch in-app or HTTPS webhook registration (`webhook_url` enforces HTTPS-only + SSRF blocking; `tenant_org_id` server-bound).
-12. `check_business_risk(tax_code, include_industries?, include_fuzzy_matches?, force_refresh?)` — Paid Vietnamese taxpayer registration status (MST/HKD) & public risk bulletins (REST route is strictly `POST /v1/law/risk/lookup` JSON body, never GET).
-13. `check_invoice_vendor_risk(tax_code, invoice_date, invoice_amount_vnd?, same_day_total_vnd?, invoice_type?)` — Paid point-in-time e-invoice vendor risk evaluation against historical adverse tax notice windows and Gate 4 human-approved cashless thresholds.
+12. `assess_regulatory_impact(node_uri? | doc_uri?, date_a, date_b, entity_profile? | entity_profile_id? | project_id?, domains?)` — Paid deterministic before-vs-after regulatory impact assessment correlating legal diffs with `human_approved` compliance obligations (`POST /v1/law/compliance/impact`; always `human_review_required: true`).
+13. `check_business_risk(tax_code, include_industries?, include_fuzzy_matches?, force_refresh?)` — Paid Vietnamese taxpayer registration status (MST/HKD) & public risk bulletins (REST route is strictly `POST /v1/law/risk/lookup` JSON body, never GET).
+14. `check_invoice_vendor_risk(tax_code, invoice_date, invoice_amount_vnd?, same_day_total_vnd?, invoice_type?)` — Paid point-in-time e-invoice vendor risk evaluation against historical adverse tax notice windows and Gate 4 human-approved cashless thresholds.
 
 ## 4. Fail-Closed Verification & Knowledge-vs-Execution Split
 

@@ -57,7 +57,7 @@ export interface LawToolFilterOptions {
   readOnlyOnly?: boolean;
   /** Include Business Risk MCP tools (`check_business_risk`, `check_invoice_vendor_risk`). Default: `true`. */
   includeBusinessRisk?: boolean;
-  /** Include Regulatory Impact Assessment MCP tool (`assess_regulatory_impact`). Default: `false` (Stage A guard). */
+  /** Include Regulatory Impact Assessment MCP tool (`assess_regulatory_impact`). Default: `true`. */
   includeRegulatoryImpact?: boolean;
   /** Optional explicit subset of canonical tool names. */
   names?: readonly LawToolName[];
@@ -687,15 +687,15 @@ export function getLawToolDefinitions(
   const includePaid = options?.includePaid ?? true;
   const readOnlyOnly = options?.readOnlyOnly ?? false;
   const includeBusinessRisk = options?.includeBusinessRisk ?? true;
-  const includeRegulatoryImpact = options?.includeRegulatoryImpact ?? false;
+  const includeRegulatoryImpact = options?.includeRegulatoryImpact ?? true;
   const allowedNames = options?.names ? new Set(options.names) : null;
 
   const pool: LawToolDefinition[] = [...LAW_TOOL_DEFINITIONS];
-  if (includeBusinessRisk) {
-    pool.push(...BUSINESS_RISK_LAW_TOOL_DEFINITIONS);
-  }
   if (includeRegulatoryImpact) {
     pool.push(ASSESS_REGULATORY_IMPACT_TOOL_DEFINITION);
+  }
+  if (includeBusinessRisk) {
+    pool.push(...BUSINESS_RISK_LAW_TOOL_DEFINITIONS);
   }
 
   return pool.filter((def) => {

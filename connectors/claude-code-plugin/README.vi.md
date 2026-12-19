@@ -2,7 +2,7 @@
 
 > **Ngôn ngữ / Language:** Tiếng Việt | [English](./README.md)
 
-**Plugin chính thức cho Claude Code** (`Apache-2.0`) cung cấp **trí tuệ pháp lý Việt Nam song thời (bitemporal) & kiểm tra rủi ro doanh nghiệp** thông qua **[Luat.app API & MCP](https://luat.app/api-mcp)** (`https://api.dos.ai/mcp/law`, `MCP 2025-03-26`, 13 công cụ chuẩn) và REST API v1 (`https://api.dos.ai/v1/law`).
+**Plugin chính thức cho Claude Code** (`Apache-2.0`) cung cấp **trí tuệ pháp lý Việt Nam song thời (bitemporal), đánh giá tác động pháp lý & kiểm tra rủi ro doanh nghiệp** thông qua **[Luat.app API & MCP](https://luat.app/api-mcp)** (`https://api.dos.ai/mcp/law`, `MCP 2025-03-26`, 14 công cụ chuẩn) và REST API v1 (`https://api.dos.ai/v1/law`).
 
 Thành phần đi kèm:
 - Cấu hình **Streamable HTTP MCP server** sẵn sàng (`.mcp.json`) trỏ tới `https://api.dos.ai/mcp/law` dùng biến môi trường `${DOS_API_KEY}`
@@ -65,7 +65,7 @@ claude mcp add --transport http dos-law https://api.dos.ai/mcp/law \
 
 ---
 
-## Danh sách 13 công cụ MCP (đồng bộ với `mcp/tools.json`)
+## Danh sách 14 công cụ MCP (đồng bộ với `mcp/tools.json`)
 
 | # | Công cụ | Gói / Chế độ | Chức năng chính |
 |---:|---|---|---|
@@ -80,8 +80,9 @@ claude mcp add --transport http dos-law https://api.dos.ai/mcp/law \
 | 9 | `verify_citation` | Miễn phí (Knowledge) | Kiểm chứng chống bịa đặt về sự tồn tại, hiệu lực và mức độ hậu thuẫn nhận định |
 | 10 | `check_obligations` | Trả phí (Execution) | Truy vấn quy tắc tuân thủ `human_approved` gắn Gold `source_version_ids` |
 | 11 | `subscribe_changes` | Trả phí (Watch) | Đăng ký theo dõi in-app hoặc webhook Legal Watch HTTPS (`subscription_scope`, `delivery_mode`; `tenant_org_id` gắn cố định phía server; chặn SSRF) |
-| 12 | `check_business_risk` | Trả phí (Risk) | Tra cứu tình trạng thuế doanh nghiệp/HKD (MST) và danh sách rủi ro công khai (Thuế, BHXH, Đấu thầu) kèm liên kết xác minh chính thức |
-| 13 | `check_invoice_vendor_risk` | Trả phí (Risk) | Đánh giá rủi ro pháp lý hóa đơn điện tử theo ngày lập đối chiếu khung thông báo thuế lịch sử và ngưỡng thanh toán không dùng tiền mặt Gate 4 |
+| 12 | `assess_regulatory_impact` | Trả phí (Impact) | Đánh giá tác động pháp lý định lượng trước–sau đối chiếu diff điều khoản giữa `date_a` và `date_b` với nghĩa vụ tuân thủ `human_approved` (luôn trả `human_review_required: true`) |
+| 13 | `check_business_risk` | Trả phí (Risk) | Tra cứu tình trạng thuế doanh nghiệp/HKD (MST) và danh sách rủi ro công khai (Thuế, BHXH, Đấu thầu) kèm liên kết xác minh chính thức |
+| 14 | `check_invoice_vendor_risk` | Trả phí (Risk) | Đánh giá rủi ro pháp lý hóa đơn điện tử theo ngày lập đối chiếu khung thông báo thuế lịch sử và ngưỡng thanh toán không dùng tiền mặt Gate 4 |
 
 ---
 

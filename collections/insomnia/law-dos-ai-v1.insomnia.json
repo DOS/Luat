@@ -10,7 +10,7 @@
       "modified": 1765584000000,
       "created": 1765584000000,
       "name": "DOS Legal Core API (api.dos.ai/v1/law / Luat.app)",
-      "description": "Canonical REST v1 (26 operations) & EvidencePack contract for Vietnamese bitemporal legal intelligence and Business Risk verification (paired with Streamable HTTP MCP 2025-03-26 13-tool server at https://api.dos.ai/mcp/law with API Key and DOS.Me OAuth 2.1 support). (OpenAPI 3.1.0, v1.0.0)",
+      "description": "Canonical REST v1 (27 operations) & EvidencePack contract for Vietnamese bitemporal legal intelligence, Regulatory Impact Assessment, and Business Risk verification (paired with Streamable HTTP MCP 2025-03-26 14-tool server at https://api.dos.ai/mcp/law with API Key and DOS.Me OAuth 2.1 support). (OpenAPI 3.1.0, v1.0.0)",
       "scope": "collection",
       "_type": "workspace"
     },
@@ -762,6 +762,45 @@
       "_type": "request"
     },
     {
+      "_id": "req_8596be2ad198f6b3e015050c",
+      "parentId": "fld_b44a26012ab2becfdb5641aa",
+      "modified": 1765584000000,
+      "created": 1765584000000,
+      "url": "{{ _.base_url }}/compliance/impact",
+      "name": "Assess Regulatory Impact",
+      "description": "Deterministic before-vs-after regulatory impact assessment correlating legal diffs with human-approved compliance obligations\n\nPaid tenant endpoint that correlates clause-level legal diffs between date_a and date_b (date_a <= date_b) with human_approved compliance obligation deltas for an inline entity_profile, saved entity_profile_id, or project_id. Always returns human_review_required: true.\n\nOperation ID: assessRegulatoryImpact\nAccess: Paid tier",
+      "method": "POST",
+      "body": {
+        "mimeType": "application/json",
+        "text": "{\n  \"node_uri\": \"vn/nd/2020/123-nd-cp/art-10/cl-2\",\n  \"date_a\": \"2025-01-01\",\n  \"date_b\": \"2026-07-01\",\n  \"entity_profile\": {\n    \"entity_type\": \"sme\",\n    \"industry_code\": \"4711\",\n    \"annual_revenue_vnd\": 5000000000,\n    \"employee_count\": 25,\n    \"tax_method\": \"deduction\"\n  },\n  \"domains\": [\n    \"tax\",\n    \"e-invoices\"\n  ]\n}"
+      },
+      "parameters": [],
+      "pathParameters": [],
+      "headers": [
+        {
+          "name": "Content-Type",
+          "value": "application/json"
+        },
+        {
+          "name": "Accept",
+          "value": "application/json"
+        }
+      ],
+      "authentication": {
+        "type": "bearer",
+        "token": "{{ _.api_key }}"
+      },
+      "metaSortKey": 200,
+      "isPrivate": false,
+      "settingStoreCookies": true,
+      "settingSendCookies": true,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true,
+      "settingFollowRedirects": "global",
+      "_type": "request"
+    },
+    {
       "_id": "req_3d80580725306f71b497c2a2",
       "parentId": "fld_b44a26012ab2becfdb5641aa",
       "modified": 1765584000000,
@@ -790,7 +829,7 @@
         "type": "bearer",
         "token": "{{ _.api_key }}"
       },
-      "metaSortKey": 200,
+      "metaSortKey": 300,
       "isPrivate": false,
       "settingStoreCookies": true,
       "settingSendCookies": true,
@@ -822,7 +861,7 @@
         "type": "bearer",
         "token": "{{ _.api_key }}"
       },
-      "metaSortKey": 300,
+      "metaSortKey": 400,
       "isPrivate": false,
       "settingStoreCookies": true,
       "settingSendCookies": true,
@@ -859,7 +898,7 @@
         "type": "bearer",
         "token": "{{ _.api_key }}"
       },
-      "metaSortKey": 400,
+      "metaSortKey": 500,
       "isPrivate": false,
       "settingStoreCookies": true,
       "settingSendCookies": true,

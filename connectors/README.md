@@ -4,7 +4,7 @@
 
 Connect **[Luat.app API & MCP](https://luat.app/api-mcp)** via the unified **`api.dos.ai`** gateway (Vietnamese bitemporal legal intelligence, `MCP 2025-03-26` at `https://api.dos.ai/mcp/law` + OpenAPI v1 at `https://api.dos.ai/v1/law`) to mainstream AI chat apps, local coding CLIs/IDEs, Custom GPTs, and agent frameworks — **1 unified base domain (`api.dos.ai`) + 1 `dos_sk_...` API key across the entire DOS ecosystem** (replaces the retired `law.dos.ai` subdomain).
 
-> **Mainstream Web Users (Claude.ai Web/Mobile & ChatGPT Connectors):** You do **not** need to clone GitHub or install any local code. Simply connect directly to the hosted Remote MCP URL `https://api.dos.ai/mcp/law` (Beta: `https://beta-api.dos.ai/mcp/law`) — supports **13 structured MCP tools** (11 core legal tools + `check_business_risk` & `check_invoice_vendor_risk`) with either a unified `dos_sk_...` Bearer API key from [`app.dos.ai`](https://app.dos.ai) or **1-click `DOS.Me` OAuth 2.1** sign-in.
+> **Mainstream Web Users (Claude.ai Web/Mobile & ChatGPT Connectors):** You do **not** need to clone GitHub or install any local code. Simply connect directly to the hosted Remote MCP URL `https://api.dos.ai/mcp/law` (Beta: `https://beta-api.dos.ai/mcp/law`) — supports **14 structured MCP tools** (11 core legal tools + `assess_regulatory_impact` + `check_business_risk` & `check_invoice_vendor_risk`) with either a unified `dos_sk_...` Bearer API key from [`app.dos.ai`](https://app.dos.ai) or **1-click `DOS.Me` OAuth 2.1** sign-in.
 >
 > This directory focuses on **local developer tools (CLIs & IDEs)**, **ChatGPT Custom GPT Actions**, and **SDK adapters** that need declarative config files or trimmed OpenAPI schemas.
 

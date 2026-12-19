@@ -573,7 +573,7 @@ def get_law_tool_definitions(
     include_paid: bool = True,
     read_only_only: bool = False,
     include_business_risk: bool = True,
-    include_regulatory_impact: bool = False,
+    include_regulatory_impact: bool = True,
     names: Sequence[LawToolName] | None = None,
 ) -> list[LawToolDefinition]:
     allowed_names = set(names) if names is not None else None
@@ -599,7 +599,7 @@ def to_openai_tools(
     include_paid: bool = True,
     read_only_only: bool = False,
     include_business_risk: bool = True,
-    include_regulatory_impact: bool = False,
+    include_regulatory_impact: bool = True,
     names: Sequence[LawToolName] | None = None,
 ) -> list[dict[str, Any]]:
     return [
@@ -626,7 +626,7 @@ def to_anthropic_tools(
     include_paid: bool = True,
     read_only_only: bool = False,
     include_business_risk: bool = True,
-    include_regulatory_impact: bool = False,
+    include_regulatory_impact: bool = True,
     names: Sequence[LawToolName] | None = None,
 ) -> list[dict[str, Any]]:
     return [
@@ -650,7 +650,7 @@ def to_gemini_tools(
     include_paid: bool = True,
     read_only_only: bool = False,
     include_business_risk: bool = True,
-    include_regulatory_impact: bool = False,
+    include_regulatory_impact: bool = True,
     names: Sequence[LawToolName] | None = None,
 ) -> list[dict[str, Any]]:
     return [
@@ -681,7 +681,7 @@ def execute_law_tool(
     include_paid: bool = True,
     read_only_only: bool = False,
     include_business_risk: bool = True,
-    include_regulatory_impact: bool = False,
+    include_regulatory_impact: bool = True,
     names: Sequence[LawToolName] | None = None,
 ) -> Any:
     allowed = {
