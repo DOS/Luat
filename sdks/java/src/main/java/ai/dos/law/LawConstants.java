@@ -1,0 +1,278 @@
+package ai.dos.law;
+
+import java.util.List;
+import java.util.Set;
+
+/**
+ * Canonical constants, error codes, enumerations, and schema-aligned lists for the
+ * DOS Legal Core Java / Kotlin SDK ({@code ai.dos:dos-law}).
+ */
+public final class LawConstants {
+
+    private LawConstants() {
+    }
+
+    /** Semantic version of the {@code ai.dos:dos-law} Java / Kotlin SDK. */
+    public static final String SDK_VERSION = "0.10.0";
+
+    /** Production unified DOS Legal REST v1 gateway base URL. */
+    public static final String DEFAULT_BASE_URL = "https://api.dos.ai/v1/law";
+
+    /** Production unified Streamable HTTP MCP 2025-03-26 endpoint. */
+    public static final String DEFAULT_MCP_URL = "https://api.dos.ai/mcp/law";
+
+    /** Alias for {@link #DEFAULT_MCP_URL}. */
+    public static final String DEFAULT_MCP_ENDPOINT = DEFAULT_MCP_URL;
+
+    /** Streamable HTTP MCP protocol version supported by {@code api.dos.ai/mcp/law}. */
+    public static final String MCP_PROTOCOL_VERSION = "2025-03-26";
+
+    /** Default {@code User-Agent} header sent on outbound REST and MCP requests. */
+    public static final String DEFAULT_USER_AGENT = "dos-law-java/" + SDK_VERSION;
+
+    /** Default webhook timestamp replay tolerance in seconds (+/-5 minutes). */
+    public static final int DEFAULT_WEBHOOK_TOLERANCE_SECONDS = 300;
+
+    /** Minimum accepted length for a Legal Watch webhook signing secret. */
+    public static final int MIN_WEBHOOK_SECRET_LENGTH = 16;
+
+    // -------------------------------------------------------------------------
+    // Canonical Error Codes (13 values matching specs/evidence-pack.schema.json)
+    // -------------------------------------------------------------------------
+    public static final String ERR_INVALID_URI = "INVALID_URI";
+    public static final String ERR_INVALID_DATE_RANGE = "INVALID_DATE_RANGE";
+    public static final String ERR_NOT_FOUND = "NOT_FOUND";
+    public static final String ERR_INSUFFICIENT_EVIDENCE = "INSUFFICIENT_EVIDENCE";
+    public static final String ERR_EXECUTION_GATE_BLOCKED = "EXECUTION_GATE_BLOCKED";
+    public static final String ERR_UNAUTHORIZED = "UNAUTHORIZED";
+    public static final String ERR_FORBIDDEN_REVIEWER_ROLE = "FORBIDDEN_REVIEWER_ROLE";
+    public static final String ERR_SSRF_BLOCKED = "SSRF_BLOCKED";
+    public static final String ERR_WEBHOOK_REPLAY_EXPIRED = "WEBHOOK_REPLAY_EXPIRED";
+    public static final String ERR_WEBHOOK_SIGNATURE_INVALID = "WEBHOOK_SIGNATURE_INVALID";
+    public static final String ERR_RATE_LIMITED = "RATE_LIMITED";
+    public static final String ERR_AI_DISABLED = "AI_DISABLED";
+    public static final String ERR_INTERNAL_ERROR = "INTERNAL_ERROR";
+
+    /** All 13 canonical DOS Legal API error codes in schema order. */
+    public static final List<String> LAW_ERROR_CODES = List.of(
+        ERR_INVALID_URI,
+        ERR_INVALID_DATE_RANGE,
+        ERR_NOT_FOUND,
+        ERR_INSUFFICIENT_EVIDENCE,
+        ERR_EXECUTION_GATE_BLOCKED,
+        ERR_UNAUTHORIZED,
+        ERR_FORBIDDEN_REVIEWER_ROLE,
+        ERR_SSRF_BLOCKED,
+        ERR_WEBHOOK_REPLAY_EXPIRED,
+        ERR_WEBHOOK_SIGNATURE_INVALID,
+        ERR_RATE_LIMITED,
+        ERR_AI_DISABLED,
+        ERR_INTERNAL_ERROR
+    );
+
+    /** All 15 canonical Vietnamese legal document type codes. */
+    public static final List<String> DOC_TYPES = List.of(
+        "hp",
+        "bl",
+        "luat",
+        "nq",
+        "pl",
+        "l",
+        "nd",
+        "qd",
+        "tt",
+        "ttlt",
+        "ct",
+        "vbhn",
+        "cv",
+        "tb",
+        "khac"
+    );
+
+    /** All 28 accepted document type filter values (15 canonical codes + 13 snake_case aliases). */
+    public static final List<String> CATALOG_DOC_TYPE_INPUTS = List.of(
+        "hp",
+        "bl",
+        "luat",
+        "nq",
+        "pl",
+        "l",
+        "nd",
+        "qd",
+        "tt",
+        "ttlt",
+        "ct",
+        "vbhn",
+        "cv",
+        "tb",
+        "khac",
+        "hien_phap",
+        "bo_luat",
+        "nghi_quyet",
+        "phap_lenh",
+        "lenh",
+        "nghi_dinh",
+        "quyet_dinh",
+        "thong_tu",
+        "thong_tu_lien_tich",
+        "chi_thi",
+        "van_ban_hop_nhat",
+        "cong_van",
+        "thong_bao"
+    );
+
+    /** All canonical {@code search_in} target scope values. */
+    public static final List<String> SEARCH_IN_SCOPES = List.of(
+        "all",
+        "number",
+        "title",
+        "content"
+    );
+
+    /** All query-level territorial jurisdiction scope values. */
+    public static final List<String> JURISDICTION_SCOPES = List.of(
+        "central",
+        "provincial",
+        "all"
+    );
+
+    /** All document-level territorial jurisdiction scope values. */
+    public static final List<String> DOCUMENT_JURISDICTION_SCOPES = List.of(
+        "central",
+        "provincial"
+    );
+
+    /** All canonical point-in-time effectiveness status values. */
+    public static final List<String> EFFECTIVENESS_STATUSES = List.of(
+        "effective",
+        "amended",
+        "expired",
+        "not_yet_effective"
+    );
+
+    /** All 64 canonical Vietnamese province/municipality slugs in exact schema order. */
+    public static final List<String> VIETNAM_PROVINCE_CODES = List.of(
+        "ha-noi",
+        "ho-chi-minh",
+        "hai-phong",
+        "da-nang",
+        "can-tho",
+        "thua-thien-hue",
+        "an-giang",
+        "ba-ria-vung-tau",
+        "bac-giang",
+        "bac-kan",
+        "bac-lieu",
+        "bac-ninh",
+        "ben-tre",
+        "binh-dinh",
+        "binh-duong",
+        "binh-phuoc",
+        "binh-thuan",
+        "ca-mau",
+        "cao-bang",
+        "dak-lak",
+        "dak-nong",
+        "dien-bien",
+        "dong-nai",
+        "dong-thap",
+        "gia-lai",
+        "ha-giang",
+        "ha-nam",
+        "ha-tinh",
+        "hai-duong",
+        "hau-giang",
+        "hoa-binh",
+        "hung-yen",
+        "khanh-hoa",
+        "kien-giang",
+        "kon-tum",
+        "lai-chau",
+        "lam-dong",
+        "lang-son",
+        "lao-cai",
+        "long-an",
+        "nam-dinh",
+        "nghe-an",
+        "ninh-binh",
+        "ninh-thuan",
+        "phu-tho",
+        "phu-yen",
+        "quang-binh",
+        "quang-nam",
+        "quang-ngai",
+        "quang-ninh",
+        "quang-tri",
+        "soc-trang",
+        "son-la",
+        "tay-ninh",
+        "thai-binh",
+        "thai-nguyen",
+        "thanh-hoa",
+        "tien-giang",
+        "tra-vinh",
+        "tuyen-quang",
+        "vinh-long",
+        "vinh-phuc",
+        "yen-bai",
+        "ha-tay"
+    );
+
+    /** Data quality medallion tier values. */
+    public static final List<String> QUALITY_TIERS = List.of(
+        "bronze",
+        "silver",
+        "gold"
+    );
+
+    /** Catalog sort order values. */
+    public static final List<String> BROWSE_CATALOG_SORTS = List.of(
+        "issued_desc",
+        "effective_desc",
+        "doc_number_asc"
+    );
+
+    /** Supported localization values for {@code GET /as-of}. */
+    public static final List<String> LEGAL_LOCALES = List.of(
+        "vi",
+        "en"
+    );
+
+    /** All 7 Legal Watch and Business Risk webhook event type discriminators. */
+    public static final List<String> WEBHOOK_EVENT_TYPES = List.of(
+        "legal.document.published",
+        "legal.document.amended",
+        "legal.document.repealed",
+        "legal.wiki.stale",
+        "legal.obligation.impacted",
+        "business.risk.detected",
+        "business.status.changed"
+    );
+
+    /** All 14 canonical MCP tool names in exact {@code mcp/tools.json} order. */
+    public static final List<String> CANONICAL_MCP_TOOLS = List.of(
+        "search_laws",
+        "get_article",
+        "get_law_as_of",
+        "check_effectiveness",
+        "compare_versions",
+        "get_related_laws",
+        "get_recent_changes",
+        "get_wiki_topic",
+        "verify_citation",
+        "check_obligations",
+        "subscribe_changes",
+        "assess_regulatory_impact",
+        "check_business_risk",
+        "check_invoice_vendor_risk"
+    );
+
+    /** Fast lookup sets for client-side input validation. */
+    public static final Set<String> DOC_TYPE_SET = Set.copyOf(DOC_TYPES);
+    public static final Set<String> CATALOG_DOC_TYPE_SET = Set.copyOf(CATALOG_DOC_TYPE_INPUTS);
+    public static final Set<String> SEARCH_IN_SCOPE_SET = Set.copyOf(SEARCH_IN_SCOPES);
+    public static final Set<String> JURISDICTION_SCOPE_SET = Set.copyOf(JURISDICTION_SCOPES);
+    public static final Set<String> EFFECTIVENESS_STATUS_SET = Set.copyOf(EFFECTIVENESS_STATUSES);
+    public static final Set<String> BROWSE_CATALOG_SORT_SET = Set.copyOf(BROWSE_CATALOG_SORTS);
+    public static final Set<String> LEGAL_LOCALE_SET = Set.copyOf(LEGAL_LOCALES);
+}

@@ -1,0 +1,581 @@
+package ai.dos.law.tests;
+
+import ai.dos.law.CanonicalUri;
+import ai.dos.law.DosLawClient;
+import ai.dos.law.DosLawException;
+import ai.dos.law.DosLawMcpClient;
+import ai.dos.law.Json;
+import ai.dos.law.LawConstants;
+import ai.dos.law.TaxCode;
+import ai.dos.law.WebhookVerifier;
+import com.sun.net.httpserver.HttpExchange;
+import com.sun.net.httpserver.HttpServer;
+
+import java.io.IOException;
+import java.io.OutputStream;
+import java.net.InetSocketAddress;
+import java.nio.charset.StandardCharsets;
+import java.time.Duration;
+import java.time.Instant;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.concurrent.atomic.AtomicInteger;
+
+/**
+ * Zero-Maven, zero-dependency test runner for {@code ai.dos:dos-law} using JDK 17's
+ * {@link com.sun.net.httpserver.HttpServer} for loopback E2E tests of all 27 REST v1
+ * operations, all 14 MCP tools, 23 Canonical URI vectors, TaxCode, Json, and HMAC-SHA256 webhooks.
+ */
+public final class TestRunner {
+
+    private static int passed = 0;
+    private static int failed = 0;
+    private static final List<String> failures = new ArrayList<>();
+
+    public static void main(String[] args) throws Exception {
+        run("LawConstants", TestRunner::testConstants);
+        run("Json RFC 8259", TestRunner::testJson);
+        run("CanonicalUri 23 golden vectors", TestRunner::testCanonicalUri);
+        run("TaxCode strict ASCII", TestRunner::testTaxCode);
+        run("WebhookVerifier HMAC-SHA256", TestRunner::testWebhookVerifier);
+        run("DosLawClient security guards", TestRunner::testClientGuards);
+        run("DosLawClient 27 REST v1 ops E2E", TestRunner::testRestClientE2e);
+        run("DosLawClient retry & error handling", TestRunner::testRestRetryAndErrors);
+        run("DosLawMcpClient 14 MCP tools + SSE E2E", TestRunner::testMcpClientE2e);
+
+        System.out.println("========================================");
+        System.out.println("dos-law-java TestRunner: " + passed + " passed, " + failed + " failed");
+        if (failed > 0) {
+            for (String f : failures) {
+                System.err.println("  FAIL: " + f);
+            }
+            System.exit(1);
+        }
+    }
+
+    @FunctionalInterface
+    private interface TestCase {
+        void execute() throws Exception;
+    }
+
+    private static void run(String name, TestCase tc) {
+        try {
+            tc.execute();
+            passed++;
+            System.out.println("  PASS: " + name);
+        } catch (Throwable t) {
+            failed++;
+            failures.add(name + " -> " + t.getClass().getSimpleName() + ": " + t.getMessage());
+            t.printStackTrace(System.err);
+        }
+    }
+
+    private static void assertTrue(boolean cond, String msg) {
+        if (!cond) {
+            throw new AssertionError(msg);
+        }
+    }
+
+    private static void assertEquals(Object expected, Object actual, String msg) {
+        if (expected == null ? actual != null : !expected.equals(actual)) {
+            throw new AssertionError(msg + " (expected=" + expected + ", actual=" + actual + ")");
+        }
+    }
+
+    private static void assertThrows(Class<? extends Throwable> exType, Runnable r, String msg) {
+        try {
+            r.run();
+        } catch (Throwable t) {
+            if (exType.isInstance(t)) {
+                return;
+            }
+            throw new AssertionError(msg + " (expected " + exType.getSimpleName() + ", got " + t + ")", t);
+        }
+        throw new AssertionError(msg + " (did not throw " + exType.getSimpleName() + ")");
+    }
+
+    // -------------------------------------------------------------------------
+    // 1. LawConstants
+    // -------------------------------------------------------------------------
+
+    private static void testConstants() {
+        assertEquals("0.10.0", LawConstants.SDK_VERSION, "SDK_VERSION");
+        assertEquals("https://api.dos.ai/v1/law", LawConstants.DEFAULT_BASE_URL, "DEFAULT_BASE_URL");
+        assertEquals("https://api.dos.ai/mcp/law", LawConstants.DEFAULT_MCP_URL, "DEFAULT_MCP_URL");
+        assertEquals("2025-03-26", LawConstants.MCP_PROTOCOL_VERSION, "MCP_PROTOCOL_VERSION");
+        assertEquals(64, LawConstants.VIETNAM_PROVINCE_CODES.size(), "64 canonical Vietnam province codes");
+        assertEquals("ha-noi", LawConstants.VIETNAM_PROVINCE_CODES.get(0), "first province");
+        assertEquals("ha-tay", LawConstants.VIETNAM_PROVINCE_CODES.get(63), "last province");
+        assertEquals(13, LawConstants.LAW_ERROR_CODES.size(), "13 error codes");
+        assertTrue(LawConstants.LAW_ERROR_CODES.contains("AI_DISABLED"), "AI_DISABLED included");
+        assertEquals(15, LawConstants.DOC_TYPES.size(), "15 doc types");
+        assertEquals(28, LawConstants.CATALOG_DOC_TYPE_INPUTS.size(), "28 catalog doc type inputs");
+        assertEquals(14, LawConstants.CANONICAL_MCP_TOOLS.size(), "14 MCP tools");
+        assertEquals("search_laws", LawConstants.CANONICAL_MCP_TOOLS.get(0), "first MCP tool");
+        assertEquals("check_invoice_vendor_risk", LawConstants.CANONICAL_MCP_TOOLS.get(13), "last MCP tool");
+    }
+
+    // -------------------------------------------------------------------------
+    // 2. Json RFC 8259
+    // -------------------------------------------------------------------------
+
+    private static void testJson() {
+        String sample = "{\"vi\":\"H\\u00f3a \\u0111\\u01a1n \\u0111i\\u1ec7n t\\u1eed\","
+            + "\"emoji\":\"\\uD83D\\uDE80\","
+            + "\"int\":42,\"neg\":-100,\"float\":3.14e2,"
+            + "\"ok\":true,\"no\":false,\"nil\":null,\"arr\":[1,\"a\",{\"k\":[]}]}";
+        Map<String, Object> parsed = Json.parseObject(sample);
+        assertEquals("H\u00f3a \u0111\u01a1n \u0111i\u1ec7n t\u1eed", parsed.get("vi"), "Vietnamese unicode escapes");
+        assertEquals("\uD83D\uDE80", parsed.get("emoji"), "UTF-16 surrogate pair");
+        assertEquals(42L, parsed.get("int"), "int");
+        assertEquals(-100L, parsed.get("neg"), "neg");
+        assertEquals(314.0, parsed.get("float"), "float");
+        assertEquals(Boolean.TRUE, parsed.get("ok"), "true");
+        assertEquals(Boolean.FALSE, parsed.get("no"), "false");
+        assertEquals(null, parsed.get("nil"), "null");
+        assertEquals(3, Json.asArray(parsed.get("arr")).size(), "array size");
+
+        String roundTrip = Json.stringify(parsed);
+        assertEquals(parsed, Json.parseObject(roundTrip), "JSON round-trip equality");
+
+        // Strict RFC 8259 rejections
+        assertThrows(IllegalArgumentException.class, () -> Json.parse("01"), "leading zero");
+        assertThrows(IllegalArgumentException.class, () -> Json.parse("{\"a\":1} trailing"), "trailing garbage");
+        assertThrows(IllegalArgumentException.class, () -> Json.parse("\"raw\nnewline\""), "unescaped newline");
+        assertThrows(IllegalArgumentException.class, () -> Json.parse("\"\\uD83D\""), "unpaired high surrogate");
+        assertThrows(IllegalArgumentException.class, () -> Json.stringify(Double.NaN), "NaN stringify");
+    }
+
+    // -------------------------------------------------------------------------
+    // 3. CanonicalUri (all 23 golden vectors from scripts/run-conformance.mjs)
+    // -------------------------------------------------------------------------
+
+    private static void testCanonicalUri() {
+        record Vec(String uri, boolean validCanonical, boolean validDoc, String nodeType) {
+        }
+
+        List<Vec> vectors = List.of(
+            new Vec("vn/luat/2019/38-2019-qh14", true, true, "document"),
+            new Vec("vn/nd/2020/123-nd-cp/art-10/cl-2/pt-a", true, false, "point"),
+            new Vec("vn/nd/2020/123-nd-cp/part-1/ch-2/sec-1/art-15", true, false, "article"),
+            new Vec("vn/tt/2021/78-2021-tt-btc/app-1", true, false, "appendix"),
+            new Vec("vn/luat/2019/38-2019-qh14/art-10a/cl-2", true, false, "clause"),
+            new Vec("vn/nq/2025/01-2025-nq-hdnd", true, true, "document"),
+            new Vec("vn/hp/2013/hien-phap-2013", true, true, "document"),
+            new Vec("", false, false, null),
+            new Vec("vn/nd", false, false, null),
+            new Vec("us/nd/2020/123-nd-cp", false, false, null),
+            new Vec("vn/unknown/2020/123-nd-cp", false, false, null),
+            new Vec("vn/nd/1899/123-nd-cp", false, false, null),
+            new Vec("vn/nd/2200/123-nd-cp", false, false, null),
+            new Vec("vn/ND/2020/123-nd-cp", false, false, null),
+            new Vec("vn/nd/2020/123-nd-cp/cl-2/art-10", false, false, null),
+            new Vec("vn/nd/2020/123-nd-cp/part-1/app-1", false, false, null),
+            new Vec("vn/nd/2020/123-nd-cp/art-1/art-2", false, false, null),
+            new Vec(" vn/nd/2020/123-nd-cp", false, false, null),
+            new Vec("vn/nd/2020/../123-nd-cp", false, false, null),
+            new Vec("vn/nd/2020//123-nd-cp", false, false, null),
+            new Vec("vn/nd/2020\\123-nd-cp", false, false, null),
+            new Vec("vn/nd/2020/" + "a".repeat(65), false, false, null),
+            new Vec("vn/nd/2020/123-nd-cp/art-" + "a".repeat(250), false, false, null)
+        );
+        assertEquals(23, vectors.size(), "must test all 23 golden vectors");
+
+        for (Vec v : vectors) {
+            assertEquals(v.validCanonical(), CanonicalUri.isValidCanonicalUri(v.uri()), "isValid: " + v.uri());
+            assertEquals(v.validDoc(), CanonicalUri.isValidDocumentUri(v.uri()), "isValidDoc: " + v.uri());
+            CanonicalUri.ParsedCanonicalUri p = CanonicalUri.parse(v.uri());
+            if (v.validCanonical()) {
+                assertTrue(p != null, "parsed non-null: " + v.uri());
+                assertEquals(v.nodeType(), p.nodeType(), "nodeType: " + v.uri());
+                assertEquals(p.docUri(), CanonicalUri.extractDocumentUri(v.uri()), "extractDocUri");
+            } else {
+                assertEquals(null, p, "parsed null: " + v.uri());
+            }
+        }
+
+        assertEquals("123-2020-nd-cp", CanonicalUri.normalizeDocNumber("123/2020/N\u0110-CP"), "normalizeDocNumber");
+        assertEquals("vn/nd/2020/123-nd-cp", CanonicalUri.buildDocumentUri("ND", 2020, "123-nd-cp"), "buildDocumentUri");
+        assertEquals(
+            "vn/nd/2020/123-nd-cp/art-10/cl-2",
+            CanonicalUri.buildNodeUri("vn/nd/2020/123-nd-cp", List.of(
+                new CanonicalUri.StructuralSegment("art", "10"),
+                new CanonicalUri.StructuralSegment("cl", "2")
+            )),
+            "buildNodeUri"
+        );
+    }
+
+    // -------------------------------------------------------------------------
+    // 4. TaxCode strict ASCII
+    // -------------------------------------------------------------------------
+
+    private static void testTaxCode() {
+        assertTrue(TaxCode.isValid("0101234567"), "10-digit MST");
+        assertTrue(TaxCode.isValid("0101234567-001"), "10-3 branch MST");
+        assertTrue(TaxCode.isValid("079090001234"), "12-digit CCCD HKD");
+        assertEquals("enterprise", TaxCode.classifyKind("0101234567"), "enterprise");
+        assertEquals("branch", TaxCode.classifyKind("0101234567-001"), "branch");
+        assertEquals("household", TaxCode.classifyKind("079090001234"), "household");
+
+        for (String bad : List.of(
+            "",
+            "010123456",
+            "01012345678",
+            "0101234567-01",
+            "0101234567\n",
+            " 0101234567",
+            "01012345\u0666\u0667",
+            "01012345\uff16\uff17",
+            "010123456A"
+        )) {
+            assertTrue(!TaxCode.isValid(bad), "must reject: " + bad);
+            assertThrows(IllegalArgumentException.class, () -> TaxCode.classifyKind(bad), "classifyKind rejects: " + bad);
+        }
+    }
+
+    // -------------------------------------------------------------------------
+    // 5. WebhookVerifier HMAC-SHA256
+    // -------------------------------------------------------------------------
+
+    private static void testWebhookVerifier() {
+        String secret = "whsec_test_secret_1234567890";
+        long ts = 1765500000L;
+        String deliveryId = "01950000-0000-7000-8000-000000000099";
+        byte[] body = "{\"event_type\":\"legal.document.amended\",\"delivery_id\":\"01950000-0000-7000-8000-000000000099\"}"
+            .getBytes(StandardCharsets.UTF_8);
+
+        WebhookVerifier.SignedPayload signed = WebhookVerifier.signPayload(secret, body, ts, deliveryId);
+        assertTrue(signed.signature().startsWith("v1=") && signed.signature().length() == 67, "v1=<64-hex>");
+
+        // Case-insensitive headers verification
+        Map<String, String> lowerHeaders = new LinkedHashMap<>();
+        for (Map.Entry<String, String> e : signed.headers().entrySet()) {
+            lowerHeaders.put(e.getKey().toLowerCase(), e.getValue());
+        }
+        WebhookVerifier.VerificationResult ok = WebhookVerifier.verifySignature(
+            secret, body, lowerHeaders, null, Instant.ofEpochSecond(ts + 10));
+        assertTrue(ok.valid(), "case-insensitive verify must pass");
+        assertEquals(deliveryId, ok.deliveryId(), "deliveryId");
+
+        // Replay past & future
+        WebhookVerifier.VerificationResult past = WebhookVerifier.verifySignature(
+            secret, body, signed.headers(), null, Instant.ofEpochSecond(ts + 301));
+        assertTrue(!past.valid() && LawConstants.ERR_WEBHOOK_REPLAY_EXPIRED.equals(past.code()), "past replay");
+
+        WebhookVerifier.VerificationResult future = WebhookVerifier.verifySignature(
+            secret, body, signed.headers(), null, Instant.ofEpochSecond(ts - 301));
+        assertTrue(!future.valid() && LawConstants.ERR_WEBHOOK_REPLAY_EXPIRED.equals(future.code()), "future replay");
+
+        // Wrong secret & tampered body
+        WebhookVerifier.VerificationResult badSecret = WebhookVerifier.verifySignature(
+            secret + "x", body, signed.headers(), null, Instant.ofEpochSecond(ts));
+        assertTrue(!badSecret.valid() && LawConstants.ERR_WEBHOOK_SIGNATURE_INVALID.equals(badSecret.code()), "bad secret");
+
+        // Duplicate headers (entries & comma-concatenated)
+        List<Map.Entry<String, String>> dup = new ArrayList<>(signed.headers().entrySet());
+        dup.add(Map.entry("x-dos-legal-timestamp", Long.toString(ts)));
+        WebhookVerifier.VerificationResult dupRes = WebhookVerifier.verifySignatureEntries(
+            secret, body, dup, null, Instant.ofEpochSecond(ts));
+        assertTrue(!dupRes.valid() && LawConstants.ERR_WEBHOOK_SIGNATURE_INVALID.equals(dupRes.code()), "duplicate header");
+
+        Map<String, String> commaHeader = new LinkedHashMap<>(signed.headers());
+        commaHeader.put(WebhookVerifier.HEADER_SIGNATURE, signed.signature() + ", " + signed.signature());
+        WebhookVerifier.VerificationResult commaRes = WebhookVerifier.verifySignature(
+            secret, body, commaHeader, null, Instant.ofEpochSecond(ts));
+        assertTrue(!commaRes.valid(), "comma duplicate header rejected");
+
+        // assertValidSignature throws DosLawException
+        assertThrows(DosLawException.class, () ->
+            WebhookVerifier.assertValidSignature(secret + "x", body, signed.headers(), null, Instant.ofEpochSecond(ts)),
+            "assertValidSignature throws DosLawException");
+
+        Map<String, Object> ev = WebhookVerifier.parseWebhookEvent(body);
+        assertEquals("legal.document.amended", ev.get("event_type"), "parseWebhookEvent");
+    }
+
+    // -------------------------------------------------------------------------
+    // 6. Client Security Guards
+    // -------------------------------------------------------------------------
+
+    private static void testClientGuards() {
+        // Non-loopback HTTP rejected
+        assertThrows(IllegalArgumentException.class, () ->
+            DosLawClient.builder("dos_sk_test").baseUrl("http://api.dos.ai/v1/law").build(),
+            "non-loopback http rejected");
+
+        // Blank API key rejected
+        assertThrows(IllegalArgumentException.class, () ->
+            DosLawClient.builder("   ").build(),
+            "blank apiKey rejected");
+
+        DosLawClient client = DosLawClient.builder("dos_sk_test")
+            .baseUrl("http://127.0.0.1:9999/v1/law")
+            .build();
+
+        // tenant_org_id rejected (top-level & nested)
+        assertThrows(IllegalArgumentException.class, () ->
+            client.searchLaws(Map.of("query", "tax", "tenant_org_id", "org-123")),
+            "top-level tenant_org_id rejected");
+        assertThrows(IllegalArgumentException.class, () ->
+            client.checkObligations(Map.of("entity_profile", Map.of("entity_type", "sme", "tenant_org_id", "org-123"), "period_ym", "2026-07")),
+            "nested tenant_org_id rejected");
+
+        // non-HTTPS webhook_url rejected
+        assertThrows(IllegalArgumentException.class, () ->
+            client.subscribeChanges(Map.of("domains", List.of("tax"), "webhook_url", "http://example.com/hook")),
+            "http webhook_url rejected");
+
+        // scope=central + province rejected
+        assertThrows(IllegalArgumentException.class, () ->
+            client.browseCatalog(Map.of("scope", "central", "province", "ha-noi")),
+            "scope=central + province rejected");
+
+        // Invalid tax_code rejected before network
+        assertThrows(IllegalArgumentException.class, () ->
+            client.checkBusinessRisk("01012345\uff16\uff17"),
+            "fullwidth tax_code rejected");
+    }
+
+    // -------------------------------------------------------------------------
+    // 7. DosLawClient All 27 REST v1 Operations Loopback E2E
+    // -------------------------------------------------------------------------
+
+    private static void testRestClientE2e() throws Exception {
+        List<String> serverSeen = Collections.synchronizedList(new ArrayList<>());
+        HttpServer server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+        server.createContext("/v1/law", ex -> {
+            String method = ex.getRequestMethod();
+            String path = ex.getRequestURI().getPath();
+            String body = new String(ex.getRequestBody().readAllBytes(), StandardCharsets.UTF_8);
+            serverSeen.add(method + " " + path);
+
+            if ("/v1/law/risk/lookup".equals(path)) {
+                if (!"POST".equals(method) || !body.contains("\"tax_code\"")) {
+                    sendJson(ex, 400, "{\"error\":{\"code\":\"INVALID_REQUEST\",\"message\":\"must be POST JSON\"}}");
+                    return;
+                }
+            }
+
+            if ("GET".equals(method) && "/v1/law/annotations".equals(path)) {
+                sendJson(ex, 200, "[{\"id\":\"ann-1\",\"kind\":\"bookmark\",\"node_uri\":\"vn/nd/2020/123-nd-cp/art-10\"}]");
+                return;
+            }
+            sendJson(ex, 200, "{\"ok\":true,\"method\":\"" + method + "\",\"path\":\"" + path + "\",\"deleted\":true}");
+        });
+        server.start();
+        try {
+            String baseUrl = "http://127.0.0.1:" + server.getAddress().getPort() + "/v1/law";
+            DosLawClient c = DosLawClient.builder("dos_sk_e2e").baseUrl(baseUrl).maxRetries(0).build();
+
+            c.browseCatalog(Map.of("domain", "tax", "province", "ho-chi-minh"));
+            c.searchLaws(Map.of("query", "hoa don dien tu"));
+            c.getArticle("vn/nd/2020/123-nd-cp/art-10/cl-2", "2025-12-31");
+            c.getLawAsOf("vn/nd/2020/123-nd-cp", "2025-12-31", "vi");
+            c.checkEffectiveness("vn/nd/2020/123-nd-cp/art-10", "2025-12-31");
+            c.compareVersions("vn/nd/2020/123-nd-cp/art-10", "2025-01-01", "2026-07-01");
+            c.getRelatedLaws(Map.of("doc_uri", "vn/nd/2020/123-nd-cp", "depth", 2));
+            c.getRecentChanges(Map.of("since_date", "2026-01-01"));
+            c.getWikiTopic(Map.of("slug_or_query", "hoa-don-dien-tu"));
+            c.getWikiTopicBySlug("hoa-don-dien-tu", true);
+            c.verifyCitation(Map.of("claim_text", "claim", "cited_doc_number", "123/2020/ND-CP"));
+            c.checkObligations(Map.of("entity_profile", Map.of("entity_type", "sme"), "period_ym", "2026-07"));
+            c.assessRegulatoryImpact(Map.of("node_uri", "vn/nd/2020/123-nd-cp/art-10", "date_a", "2025-01-01", "date_b", "2026-07-01", "entity_profile", Map.of("entity_type", "sme")));
+            c.subscribeChanges(Map.of("domains", List.of("tax"), "webhook_url", "https://example.com/hook"));
+            c.listWatchSubscriptions();
+            c.deleteWatchSubscription("01950000-0000-7000-8000-000000000010");
+            c.getEntitlements();
+            c.checkBusinessRisk("0101234567");
+            c.checkInvoiceVendorRisk(Map.of("tax_code", "0101234567", "invoice_date", "2025-08-15"));
+            c.listMstWatchlist(Map.of("limit", 10, "offset", 0));
+            c.addMstWatchlist(Map.of("items", List.of(Map.of("tax_code", "0101234567"))));
+            c.deleteMstWatchlistItem("01950000-0000-7000-8000-000000000030");
+            c.createBusinessRiskCorrection(Map.of("tax_code", "0101234567", "evidence_note", "Restored"));
+            c.submitFeedback(Map.of("category", "text_error", "summary", "Typo"));
+            List<Object> anns = c.listAnnotations();
+            assertEquals(1, anns.size(), "listAnnotations count");
+            c.createAnnotation(Map.of("kind", "bookmark", "node_uri", "vn/nd/2020/123-nd-cp/art-10"));
+            c.deleteAnnotation("01950000-0000-7000-8000-000000000020");
+
+            assertEquals(27, serverSeen.size(), "all 27 REST v1 routes hit");
+            assertTrue(serverSeen.contains("POST /v1/law/risk/lookup"), "checkBusinessRisk used POST /risk/lookup");
+        } finally {
+            server.stop(0);
+        }
+    }
+
+    // -------------------------------------------------------------------------
+    // 8. Retry & Structured Error Handling
+    // -------------------------------------------------------------------------
+
+    private static void testRestRetryAndErrors() throws Exception {
+        AtomicInteger hits = new AtomicInteger(0);
+        HttpServer server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+        server.createContext("/v1/law/entitlements", ex -> {
+            if (hits.incrementAndGet() == 1) {
+                ex.getResponseHeaders().add("Retry-After", "0");
+                sendJson(ex, 429, "{\"error\":{\"code\":\"RATE_LIMITED\",\"message\":\"slow down\"}}");
+            } else {
+                sendJson(ex, 200, "{\"tier\":\"pro\"}");
+            }
+        });
+        server.createContext("/v1/law/feedback", ex -> {
+            ex.getResponseHeaders().add("X-Request-Id", "req-err-123");
+            sendJson(ex, 401, "{\"error\":{\"code\":\"UNAUTHORIZED\",\"message\":\"bad key\"}}");
+        });
+        server.start();
+        try {
+            String baseUrl = "http://127.0.0.1:" + server.getAddress().getPort() + "/v1/law";
+            DosLawClient c = DosLawClient.builder("dos_sk_e2e")
+                .baseUrl(baseUrl)
+                .maxRetries(2)
+                .retryBaseDelay(Duration.ofMillis(1))
+                .build();
+
+            Map<String, Object> ent = c.getEntitlements();
+            assertEquals("pro", ent.get("tier"), "retried GET succeeded");
+            assertEquals(2, hits.get(), "exactly 2 attempts on 429 retry");
+
+            try {
+                c.submitFeedback(Map.of("category", "text_error", "summary", "x"));
+                throw new AssertionError("expected DosLawException");
+            } catch (DosLawException ex) {
+                assertEquals(401, ex.getStatusCode(), "statusCode");
+                assertEquals("UNAUTHORIZED", ex.getCode(), "error code");
+                assertEquals("req-err-123", ex.getRequestId(), "requestId");
+            }
+        } finally {
+            server.stop(0);
+        }
+    }
+
+    // -------------------------------------------------------------------------
+    // 9. DosLawMcpClient All 14 MCP Tools + SSE E2E
+    // -------------------------------------------------------------------------
+
+    private static void testMcpClientE2e() throws Exception {
+        HttpServer server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+        server.createContext("/mcp/law", ex -> {
+            String reqBody = new String(ex.getRequestBody().readAllBytes(), StandardCharsets.UTF_8);
+            Map<String, Object> rpc = Json.parseObject(reqBody);
+            String method = Json.asString(rpc.get("method"));
+            Object id = rpc.get("id");
+            String sess = ex.getRequestHeaders().getFirst("Mcp-Session-Id");
+
+            if ("initialize".equals(method)) {
+                ex.getResponseHeaders().add("Mcp-Session-Id", "sess-java-2026");
+                sendJson(ex, 200, Json.stringify(Map.of(
+                    "jsonrpc", "2.0",
+                    "id", id,
+                    "result", Map.of("protocolVersion", "2025-03-26", "capabilities", Map.of())
+                )));
+                return;
+            }
+            if ("notifications/initialized".equals(method)) {
+                ex.sendResponseHeaders(202, -1);
+                ex.close();
+                return;
+            }
+            if ("ping".equals(method)) {
+                sendJson(ex, 200, Json.stringify(Map.of("jsonrpc", "2.0", "id", id, "result", Map.of())));
+                return;
+            }
+            if ("tools/list".equals(method)) {
+                List<Map<String, Object>> tools = new ArrayList<>();
+                for (String t : LawConstants.CANONICAL_MCP_TOOLS) {
+                    tools.add(Map.of("name", t));
+                }
+                sendJson(ex, 200, Json.stringify(Map.of(
+                    "jsonrpc", "2.0",
+                    "id", id,
+                    "result", Map.of("tools", tools)
+                )));
+                return;
+            }
+            if ("tools/call".equals(method)) {
+                Map<String, Object> params = Json.asObject(rpc.get("params"));
+                String toolName = Json.asString(params.get("name"));
+                Map<String, Object> resp = Map.of(
+                    "jsonrpc", "2.0",
+                    "id", id,
+                    "result", Map.of(
+                        "content", List.of(Map.of("type", "text", "text", "ok")),
+                        "structuredContent", Map.of("ok", true, "tool", toolName, "session", "sess-java-2026".equals(sess) ? "seen" : "missing"),
+                        "isError", false
+                    )
+                );
+                // Return SSE for check_business_risk to exercise Streamable HTTP SSE parsing
+                if ("check_business_risk".equals(toolName)) {
+                    byte[] sse = ("event: message\ndata: " + Json.stringify(resp) + "\n\n").getBytes(StandardCharsets.UTF_8);
+                    ex.getResponseHeaders().add("Content-Type", "text/event-stream");
+                    ex.sendResponseHeaders(200, sse.length);
+                    try (OutputStream os = ex.getResponseBody()) {
+                        os.write(sse);
+                    }
+                    return;
+                }
+                sendJson(ex, 200, Json.stringify(resp));
+                return;
+            }
+            sendJson(ex, 200, Json.stringify(Map.of(
+                "jsonrpc", "2.0",
+                "id", id,
+                "error", Map.of("code", -32601, "message", "Method not found")
+            )));
+        });
+        server.start();
+        try {
+            String endpoint = "http://127.0.0.1:" + server.getAddress().getPort() + "/mcp/law";
+            DosLawMcpClient mcp = DosLawMcpClient.builder("dos_sk_mcp")
+                .endpoint(endpoint)
+                .maxRetries(0)
+                .build();
+
+            Map<String, Object> init = mcp.initialize();
+            assertEquals("2025-03-26", init.get("protocolVersion"), "MCP protocolVersion");
+            assertEquals("sess-java-2026", mcp.getSessionId(), "Mcp-Session-Id captured");
+
+            mcp.ping();
+
+            List<Object> tools = Json.asArray(mcp.listTools().get("tools"));
+            assertEquals(14, tools.size(), "14 MCP tools listed");
+
+            List<DosLawMcpClient.ToolCallResult> results = List.of(
+                mcp.searchLaws(Map.of("query", "hoa don")),
+                mcp.getArticle(Map.of("node_uri", "vn/nd/2020/123-nd-cp/art-10")),
+                mcp.getLawAsOf(Map.of("doc_uri", "vn/nd/2020/123-nd-cp", "as_of_date", "2025-12-31")),
+                mcp.checkEffectiveness(Map.of("doc_uri_or_node_uri", "vn/nd/2020/123-nd-cp", "as_of_date", "2025-12-31")),
+                mcp.compareVersions(Map.of("node_uri", "vn/nd/2020/123-nd-cp/art-10", "date_a", "2025-01-01", "date_b", "2026-07-01")),
+                mcp.getRelatedLaws(Map.of("doc_uri", "vn/nd/2020/123-nd-cp")),
+                mcp.getRecentChanges(Map.of("since_date", "2026-01-01")),
+                mcp.getWikiTopic(Map.of("slug_or_query", "hoa-don-dien-tu")),
+                mcp.verifyCitation(Map.of("claim_text", "x", "cited_doc_number", "123/2020/ND-CP")),
+                mcp.checkObligations(Map.of("entity_profile", Map.of("entity_type", "sme"), "period_ym", "2026-07")),
+                mcp.subscribeChanges(Map.of("domains", List.of("tax"), "webhook_url", "https://example.com/hook")),
+                mcp.assessRegulatoryImpact(Map.of("node_uri", "vn/nd/2020/123-nd-cp/art-10", "date_a", "2025-01-01", "date_b", "2026-07-01", "entity_profile", Map.of("entity_type", "sme"))),
+                mcp.checkBusinessRisk(Map.of("tax_code", "0101234567")),
+                mcp.checkInvoiceVendorRisk(Map.of("tax_code", "0101234567", "invoice_date", "2025-08-15"))
+            );
+            assertEquals(14, results.size(), "all 14 MCP tools called");
+            for (int i = 0; i < 14; i++) {
+                Map<String, Object> sc = results.get(i).structuredContent();
+                assertEquals(LawConstants.CANONICAL_MCP_TOOLS.get(i), sc.get("tool"), "tool[" + i + "]");
+                assertEquals("seen", sc.get("session"), "session propagated on tool[" + i + "]");
+            }
+        } finally {
+            server.stop(0);
+        }
+    }
+
+    private static void sendJson(HttpExchange ex, int status, String json) throws IOException {
+        byte[] bytes = json.getBytes(StandardCharsets.UTF_8);
+        ex.getResponseHeaders().add("Content-Type", "application/json");
+        ex.sendResponseHeaders(status, bytes.length);
+        try (OutputStream os = ex.getResponseBody()) {
+            os.write(bytes);
+        }
+    }
+}
