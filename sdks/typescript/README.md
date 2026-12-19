@@ -81,7 +81,7 @@ To expose `assess_regulatory_impact` in the AI Agent tool adapters (`toOpenAiToo
 
 ## AI Agent Tool Adapters & Automatic Retries
 
-- **Bounded automatic retries:** Safe read-only REST and MCP calls automatically retry HTTP `429` (honoring `Retry-After` up to `retryMaxDelayMs`) and `503` (exponential backoff, default `maxRetries: 2`). Mutating writes (`subscribeChanges`, `submitFeedback`, `createAnnotation`, `addMstWatchlist`, `createBusinessRiskCorrection`) are never auto-retried.
+- **Bounded automatic retries:** Safe read-only REST and MCP calls automatically retry HTTP `429` (honoring `Retry-After` up to `retryMaxDelayMs`) and `503` (exponential backoff, default `maxRetries: 2`). Mutating writes and non-retryable POSTs (`assessRegulatoryImpact`, `subscribeChanges`, `submitFeedback`, `createAnnotation`, `addMstWatchlist`, `createBusinessRiskCorrection`) are never auto-retried.
 - **Zero-dependency framework adapters:** Export `toOpenAiTools`, `toAnthropicTools`, `toGeminiTools`, `createLawToolExecutor`, and `createLawToolMap` synced 1:1 with all 13 canonical DOS Legal Core & Business Risk tools (`api.dos.ai/mcp/law`). Business Risk tools (`check_business_risk`, `check_invoice_vendor_risk`) are enabled by default (pass `{ includeBusinessRisk: false }` to exclude them):
 
 ```ts

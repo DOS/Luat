@@ -1828,7 +1828,7 @@ describe("DosLawClient", () => {
       (err: unknown) => err instanceof RangeError && /date_a/i.test(err.message)
     );
 
-    // Strictly reject tenant_org_id
+    // Strictly reject tenant_org_id (top-level and nested) + unknown entity_profile keys + invalid entity_profile & domains
     await assert.rejects(
       () =>
         client.assessRegulatoryImpact({
@@ -1839,6 +1839,94 @@ describe("DosLawClient", () => {
           tenant_org_id: "01950000-0000-7000-8000-000000000000",
         } as Parameters<DosLawClient["assessRegulatoryImpact"]>[0]),
       (err: unknown) => err instanceof RangeError && /tenant_org_id/i.test(err.message)
+    );
+    await assert.rejects(
+      () =>
+        client.assessRegulatoryImpact({
+          doc_uri: "vn/nd/2020/123-nd-cp",
+          date_a: "2024-01-01",
+          date_b: "2025-07-01",
+          entity_profile: {
+            entity_type: "sme",
+            tenant_org_id: "spoofed",
+          } as unknown as { entity_type: "sme" },
+        }),
+      (err: unknown) => err instanceof RangeError && /tenant_org_id/i.test(err.message)
+    );
+    await assert.rejects(
+      () =>
+        client.assessRegulatoryImpact({
+          doc_uri: "vn/nd/2020/123-nd-cp",
+          date_a: "2024-01-01",
+          date_b: "2025-07-01",
+          entity_profile: {
+            entity_type: "sme",
+            extra_field: "nope",
+          } as unknown as { entity_type: "sme" },
+        }),
+      RangeError
+    );
+    await assert.rejects(
+      () =>
+        client.assessRegulatoryImpact({
+          doc_uri: "vn/nd/2020/123-nd-cp",
+          date_a: "2024-01-01",
+          date_b: "2025-07-01",
+          entity_profile: { entity_type: "sme", industry_code: "   " },
+        }),
+      RangeError
+    );
+    await assert.rejects(
+      () =>
+        client.assessRegulatoryImpact({
+          doc_uri: "vn/nd/2020/123-nd-cp",
+          date_a: "2024-01-01",
+          date_b: "2025-07-01",
+          entity_profile: { entity_type: "sme", region_code: "" },
+        }),
+      RangeError
+    );
+    await assert.rejects(
+      () =>
+        client.assessRegulatoryImpact({
+          doc_uri: "vn/nd/2020/123-nd-cp",
+          date_a: "2024-01-01",
+          date_b: "2025-07-01",
+          entity_profile: { entity_type: "sme", annual_revenue_vnd: -1 },
+        }),
+      RangeError
+    );
+    await assert.rejects(
+      () =>
+        client.assessRegulatoryImpact({
+          doc_uri: "vn/nd/2020/123-nd-cp",
+          date_a: "2024-01-01",
+          date_b: "2025-07-01",
+          entity_profile: { entity_type: "sme", employee_count: 1e20 },
+        }),
+      RangeError
+    );
+    await assert.rejects(
+      () =>
+        client.assessRegulatoryImpact({
+          doc_uri: "vn/nd/2020/123-nd-cp",
+          date_a: "2024-01-01",
+          date_b: "2025-07-01",
+          entity_profile: { entity_type: "sme" },
+          domains: ["tax", "   "],
+        }),
+      RangeError
+    );
+    await assert.rejects(
+      () =>
+        client.assessRegulatoryImpact({
+          doc_uri: "vn/nd/2020/123-nd-cp",
+          date_a: "2024-01-01",
+          date_b: "2025-07-01",
+          entity_profile: { entity_type: "sme" },
+          domains: Array.from({ length: 21 }, (_, i) => `d${i}`),
+        }),
+      RangeError
     );
 
     assert.equal(calls.length, beforeReject);

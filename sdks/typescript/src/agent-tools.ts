@@ -890,8 +890,69 @@ export function createLawToolExecutor(
             ? { invoice_type: args["invoice_type"] as InvoiceType }
             : {}),
         });
-      case "assess_regulatory_impact":
-        // Explicit pick guarantees tenant_org_id is never forwarded.
+      case "assess_regulatory_impact": {
+        // Explicit pick guarantees tenant_org_id (top-level or nested) is never forwarded.
+        const rawProfile = args["entity_profile"];
+        const entityProfile =
+          rawProfile &&
+          typeof rawProfile === "object" &&
+          !Array.isArray(rawProfile)
+            ? ({
+                entity_type: (rawProfile as Record<string, unknown>)[
+                  "entity_type"
+                ],
+                ...((rawProfile as Record<string, unknown>)["industry_code"] !==
+                  undefined &&
+                (rawProfile as Record<string, unknown>)["industry_code"] !== null
+                  ? {
+                      industry_code: (rawProfile as Record<string, unknown>)[
+                        "industry_code"
+                      ],
+                    }
+                  : {}),
+                ...((rawProfile as Record<string, unknown>)[
+                  "annual_revenue_vnd"
+                ] !== undefined &&
+                (rawProfile as Record<string, unknown>)[
+                  "annual_revenue_vnd"
+                ] !== null
+                  ? {
+                      annual_revenue_vnd: (
+                        rawProfile as Record<string, unknown>
+                      )["annual_revenue_vnd"],
+                    }
+                  : {}),
+                ...((rawProfile as Record<string, unknown>)[
+                  "employee_count"
+                ] !== undefined &&
+                (rawProfile as Record<string, unknown>)["employee_count"] !==
+                  null
+                  ? {
+                      employee_count: (rawProfile as Record<string, unknown>)[
+                        "employee_count"
+                      ],
+                    }
+                  : {}),
+                ...((rawProfile as Record<string, unknown>)["region_code"] !==
+                  undefined &&
+                (rawProfile as Record<string, unknown>)["region_code"] !== null
+                  ? {
+                      region_code: (rawProfile as Record<string, unknown>)[
+                        "region_code"
+                      ],
+                    }
+                  : {}),
+                ...((rawProfile as Record<string, unknown>)["tax_method"] !==
+                  undefined &&
+                (rawProfile as Record<string, unknown>)["tax_method"] !== null
+                  ? {
+                      tax_method: (rawProfile as Record<string, unknown>)[
+                        "tax_method"
+                      ],
+                    }
+                  : {}),
+              } as EntityProfile)
+            : undefined;
         return client.assessRegulatoryImpact({
           ...(args["node_uri"] !== undefined && args["node_uri"] !== null
             ? { node_uri: args["node_uri"] as string }
@@ -901,9 +962,8 @@ export function createLawToolExecutor(
             : {}),
           date_a: args["date_a"] as string,
           date_b: args["date_b"] as string,
-          ...(args["entity_profile"] !== undefined &&
-          args["entity_profile"] !== null
-            ? { entity_profile: args["entity_profile"] as EntityProfile }
+          ...(entityProfile !== undefined
+            ? { entity_profile: entityProfile }
             : {}),
           ...(args["entity_profile_id"] !== undefined &&
           args["entity_profile_id"] !== null
@@ -916,6 +976,7 @@ export function createLawToolExecutor(
             ? { domains: args["domains"] as string[] }
             : {}),
         });
+      }
     }
   };
 }

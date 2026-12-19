@@ -29,6 +29,7 @@ import {
   type DeleteMstWatchlistItemResponse,
   type DeleteWatchSubscriptionResponse,
   type EffectivenessStatus,
+  type EntityProfile,
   type EvidencePack,
   type FeedbackSubmissionParams,
   type FeedbackSubmissionReceipt,
@@ -100,6 +101,14 @@ const TAX_METHOD_SET: ReadonlySet<string> = new Set([
   "deduction",
   "direct",
   "presumptive",
+]);
+const ALLOWED_ENTITY_PROFILE_KEYS: ReadonlySet<string> = new Set([
+  "entity_type",
+  "industry_code",
+  "annual_revenue_vnd",
+  "employee_count",
+  "region_code",
+  "tax_method",
 ]);
 
 function validateUuid(value: string, fieldName: string): string {
@@ -220,6 +229,7 @@ export function buildAssessRegulatoryImpactPayload(
     );
   }
 
+  let normalizedEntityProfile: EntityProfile | undefined;
   if (req.entity_profile !== undefined) {
     const profile = req.entity_profile;
     if (
@@ -232,6 +242,44 @@ export function buildAssessRegulatoryImpactPayload(
         "entity_profile must be an object with a valid entity_type."
       );
     }
+    const profileRecord = profile as unknown as Record<string, unknown>;
+    if ("tenant_org_id" in profileRecord) {
+      throw new RangeError(
+        "tenant_org_id must never be caller-supplied; it is bound exclusively server-side."
+      );
+    }
+    for (const key of Object.keys(profileRecord)) {
+      if (!ALLOWED_ENTITY_PROFILE_KEYS.has(key)) {
+        throw new RangeError(`Unknown entity_profile field: ${key}.`);
+      }
+    }
+
+    let industryCode: string | undefined;
+    if (profile.industry_code !== undefined) {
+      if (
+        typeof profile.industry_code !== "string" ||
+        profile.industry_code.trim().length === 0
+      ) {
+        throw new RangeError(
+          "entity_profile.industry_code must be a non-empty string."
+        );
+      }
+      industryCode = profile.industry_code.trim();
+    }
+
+    let regionCode: string | undefined;
+    if (profile.region_code !== undefined) {
+      if (
+        typeof profile.region_code !== "string" ||
+        profile.region_code.trim().length === 0
+      ) {
+        throw new RangeError(
+          "entity_profile.region_code must be a non-empty string."
+        );
+      }
+      regionCode = profile.region_code.trim();
+    }
+
     if (
       profile.annual_revenue_vnd !== undefined &&
       (typeof profile.annual_revenue_vnd !== "number" ||
@@ -245,11 +293,11 @@ export function buildAssessRegulatoryImpactPayload(
     if (
       profile.employee_count !== undefined &&
       (typeof profile.employee_count !== "number" ||
-        !Number.isInteger(profile.employee_count) ||
+        !Number.isSafeInteger(profile.employee_count) ||
         profile.employee_count < 0)
     ) {
       throw new RangeError(
-        "entity_profile.employee_count must be a non-negative integer."
+        "entity_profile.employee_count must be a non-negative safe integer."
       );
     }
     if (
@@ -260,6 +308,21 @@ export function buildAssessRegulatoryImpactPayload(
         `Invalid entity_profile.tax_method: ${String(profile.tax_method)}.`
       );
     }
+
+    normalizedEntityProfile = {
+      entity_type: profile.entity_type,
+      ...(industryCode !== undefined ? { industry_code: industryCode } : {}),
+      ...(profile.annual_revenue_vnd !== undefined
+        ? { annual_revenue_vnd: profile.annual_revenue_vnd }
+        : {}),
+      ...(profile.employee_count !== undefined
+        ? { employee_count: profile.employee_count }
+        : {}),
+      ...(regionCode !== undefined ? { region_code: regionCode } : {}),
+      ...(profile.tax_method !== undefined
+        ? { tax_method: profile.tax_method }
+        : {}),
+    };
   }
 
   const entityProfileId =
@@ -291,8 +354,8 @@ export function buildAssessRegulatoryImpactPayload(
     ...(docUri !== undefined ? { doc_uri: docUri } : {}),
     date_a: dateA,
     date_b: dateB,
-    ...(req.entity_profile !== undefined
-      ? { entity_profile: req.entity_profile }
+    ...(normalizedEntityProfile !== undefined
+      ? { entity_profile: normalizedEntityProfile }
       : {}),
     ...(entityProfileId !== undefined
       ? { entity_profile_id: entityProfileId }

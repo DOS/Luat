@@ -484,5 +484,31 @@ describe("DosLawMcpClient", () => {
         domains: ["tax"],
       },
     });
+
+    // Non-retryable: HTTP 429 must NOT retry assess_regulatory_impact
+    let retryTestCalls = 0;
+    const mcpNoRetry = new DosLawMcpClient({
+      apiKey: "dos_sk_test_key",
+      maxRetries: 3,
+      sleep: async () => {},
+      fetch: async () => {
+        retryTestCalls++;
+        return new Response("rate limited", {
+          status: 429,
+          headers: { "retry-after": "1" },
+        });
+      },
+    });
+    await assert.rejects(
+      () =>
+        mcpNoRetry.assessRegulatoryImpact({
+          doc_uri: "vn/nd/2020/123-nd-cp",
+          date_a: "2024-01-01",
+          date_b: "2025-07-01",
+          entity_profile: { entity_type: "sme" },
+        }),
+      /MCP HTTP 429/
+    );
+    assert.equal(retryTestCalls, 1);
   });
 });
