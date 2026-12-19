@@ -296,6 +296,7 @@ fi
 2. **Kiểm tra trước khi gắn tag:** Đảm bảo mọi kiểm tra cục bộ (khớp `release.yml`) và toàn bộ CI GitHub Actions trên `main` đều xanh:
    ```bash
    node scripts/validate-specs.mjs
+   node scripts/validate-package-manifests.mjs
    node scripts/validate-mcp-registry.mjs --require-mcp-name
    node scripts/render-scoreboard.mjs --check
    node scripts/build-docs-site.mjs --check

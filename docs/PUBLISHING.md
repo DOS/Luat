@@ -124,7 +124,7 @@ curl -fsSL "https://proxy.golang.org/github.com/!d!o!s/!luat/sdks/go/@v/v0.12.0.
 ### 3.4 NuGet.org (`Dos.Law`)
 
 - **Manifest:** [`sdks/dotnet/src/Dos.Law/Dos.Law.csproj`](../sdks/dotnet/src/Dos.Law/Dos.Law.csproj) (`PackageId: Dos.Law`, `TargetFramework: net8.0`, `PackageLicenseExpression: Apache-2.0`, zero third-party dependencies).
-- **Status:** Target `release.yml` workflow contract (manual push supported today).
+- **Status:** Wired in `.github/workflows/release.yml` (`publish-nuget`).
 - **Auth:** Keyless OIDC via `NuGet/login@v1` (recommended) or `NUGET_API_KEY` secret fallback.
 - **Target environment:** `nuget-publish`
 - **Target opt-in variable:** `ENABLE_NUGET_PUBLISH=true`
@@ -158,7 +158,7 @@ dotnet nuget push "release-artifacts/nuget/*.nupkg" \
 ### 3.5 crates.io (`dos-law`)
 
 - **Manifest:** [`sdks/rust/Cargo.toml`](../sdks/rust/Cargo.toml) (`name = "dos-law"`, `rust-version = "1.75"`, `license = "Apache-2.0"`, zero external dependencies).
-- **Status:** Target `release.yml` workflow contract (manual `cargo publish` supported today).
+- **Status:** Wired in `.github/workflows/release.yml` (`publish-crates`).
 - **Auth:** Keyless OIDC via `rust-lang/crates-io-auth-action@v1` (recommended) or `CARGO_REGISTRY_TOKEN` secret fallback.
 - **Target environment:** `crates-publish`
 - **Target opt-in variable:** `ENABLE_CRATES_PUBLISH=true`
@@ -184,7 +184,7 @@ dotnet nuget push "release-artifacts/nuget/*.nupkg" \
 ### 3.6 Maven Central Portal (`ai.dos:dos-law`)
 
 - **Manifest:** [`sdks/java/pom.xml`](../sdks/java/pom.xml) (`groupId: ai.dos`, `artifactId: dos-law`, Java 17+, `Apache-2.0`, zero third-party dependencies).
-- **Status:** Target `release.yml` workflow contract (manual Maven deploy supported today).
+- **Status:** Wired in `.github/workflows/release.yml` (`publish-maven`).
 - **Auth:** Sonatype Central Portal User Token + GPG artifact signing (`central.sonatype.com`).
 - **Target environment:** `maven-central-publish`
 - **Target opt-in variable:** `ENABLE_MAVEN_PUBLISH=true`
@@ -204,7 +204,7 @@ dotnet nuget push "release-artifacts/nuget/*.nupkg" \
    - Export the ASCII-armored private key (`gpg --armor --export-secret-keys <KEY_ID>`) and store in the `maven-central-publish` environment secrets:
      - `MAVEN_GPG_PRIVATE_KEY`
      - `MAVEN_GPG_PASSPHRASE`
-4. **Maven Central requirements:** Every deployment bundle must include `.jar`, `-sources.jar`, `-javadoc.jar`, `.pom`, GPG `.asc` signatures, and `.md5`/`.sha1` checksums (handled via Maven plugins / `central-publishing-maven-plugin`).
+4. **Maven Central requirements:** Every deployment bundle must include `.jar`, `-sources.jar`, `-javadoc.jar`, `.pom`, GPG `.asc` signatures, and `.md5`/`.sha1` checksums (handled offline via `node scripts/pack-java-bundle.mjs --sign --portal-zip ...` in `publish-maven`).
 5. Once the `publish-maven` job is wired in `release.yml`, enable the opt-in variable:
    ```bash
    gh variable set ENABLE_MAVEN_PUBLISH --body "true" --repo DOS/Luat
@@ -215,7 +215,7 @@ dotnet nuget push "release-artifacts/nuget/*.nupkg" \
 ### 3.7 Packagist (`dos-ai/law`)
 
 - **Manifest:** [`sdks/php/composer.json`](../sdks/php/composer.json) (`"name": "dos-ai/law"`, `"license": "Apache-2.0"`, PHP `>= 8.2`, zero third-party runtime dependencies).
-- **Status:** Target `release.yml` workflow contract (manual subtree-split push supported today).
+- **Status:** Wired in `.github/workflows/release.yml` (`publish-packagist`).
 - **Why subtree-split mirror:** Packagist requires `composer.json` at the **repository root**, whereas `DOS/Luat` hosts the PHP SDK at `sdks/php/`. Note that `sdks/php/composer.json` intentionally **omits `"version"`** (Packagist derives SemVer versions from Git tags) and sets `"archive": { "exclude": ["/tests", "/bin/conformance.php"] }` so Composer dist archives stay minimal. Keep `sdks/php/src/Version.php` (`SDK_VERSION`) aligned with the Git tag on every release.
 - **Auth:** `git subtree split --prefix=sdks/php` pushed to a read-only mirror repository + Packagist GitHub App / webhook.
 - **Target environment:** `packagist-publish`
@@ -296,6 +296,7 @@ fi
 2. **Local & CI pre-flight:** Confirm all local validators (matching `release.yml`) and GitHub Actions CI checks pass on `main`:
    ```bash
    node scripts/validate-specs.mjs
+   node scripts/validate-package-manifests.mjs
    node scripts/validate-mcp-registry.mjs --require-mcp-name
    node scripts/render-scoreboard.mjs --check
    node scripts/build-docs-site.mjs --check

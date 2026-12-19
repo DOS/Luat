@@ -48,6 +48,12 @@ jobs:
           node scripts/validate-mcp-registry.mjs --require-mcp-name
           node scripts/render-scoreboard.mjs --check
           node scripts/build-docs-site.mjs --check
+          MANIFEST_VERSION="$(node -p 'JSON.parse(require("node:fs").readFileSync("sdks/typescript/package.json","utf8")).version')"
+          TAG_VERSION="${GITHUB_REF_NAME#v}"
+          if [ "${TAG_VERSION}" != "${MANIFEST_VERSION}" ]; then
+            echo "Release tag ${GITHUB_REF_NAME} does not match manifest version ${MANIFEST_VERSION}" >&2
+            exit 1
+          fi
 
       - name: Build, test & pack TypeScript SDK (@dos.ai/law)
         working-directory: sdks/typescript
@@ -244,9 +250,19 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
+      - name: Determine crates.io auth mode (OIDC vs token fallback)
+        id: auth-mode
+        env:
+          FALLBACK_TOKEN: ${{ secrets.CARGO_REGISTRY_TOKEN }}
+        run: |
+          if [ -n "${FALLBACK_TOKEN}" ]; then
+            echo "use_oidc=false" >> "${GITHUB_OUTPUT}"
+          else
+            echo "use_oidc=true" >> "${GITHUB_OUTPUT}"
+          fi
       - name: Authenticate to crates.io via OIDC Trusted Publishing
         id: crates-auth
-        if: ${{ secrets.CARGO_REGISTRY_TOKEN == '' }}
+        if: steps.auth-mode.outputs.use_oidc == 'true'
         uses: rust-lang/crates-io-auth-action@v1
       - name: Publish dos-law crate to crates.io
         env:
@@ -290,13 +306,21 @@ jobs:
           export GNUPGHOME
           chmod 700 "${GNUPGHOME}"
           trap 'rm -rf "${GNUPGHOME}" /tmp/maven-dist /tmp/dos-law-portal.zip' EXIT
-          printf '%s\n' "${MAVEN_GPG_PRIVATE_KEY}" | gpg --batch --import
+          umask 077
+          printf '%s\n' "${MAVEN_GPG_PRIVATE_KEY}" > "${GNUPGHOME}/signing.key"
+          if [ -n "${MAVEN_GPG_PASSPHRASE}" ]; then
+            printf '%s' "${MAVEN_GPG_PASSPHRASE}" | gpg --batch --pinentry-mode loopback --passphrase-fd 0 --import "${GNUPGHOME}/signing.key"
+          else
+            gpg --batch --pinentry-mode loopback --import "${GNUPGHOME}/signing.key"
+          fi
+          rm -f "${GNUPGHOME}/signing.key"
           node scripts/pack-java-bundle.mjs \
             --out-dir /tmp/maven-dist \
             --sign \
             --portal-zip /tmp/dos-law-portal.zip
           BEARER_TOKEN="$(printf '%s:%s' "${MAVEN_CENTRAL_USERNAME}" "${MAVEN_CENTRAL_PASSWORD}" | base64 | tr -d '\n')"
-          curl -fsSL -X POST \
+          echo "::add-mask::${BEARER_TOKEN}"
+          curl -sS --fail-with-body -X POST \
             "https://central.sonatype.com/api/v1/publisher/upload?publishingType=AUTOMATIC" \
             -H "Authorization: Bearer ${BEARER_TOKEN}" \
             -F "bundle=@/tmp/dos-law-portal.zip"
@@ -313,6 +337,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
+          persist-credentials: false
       - name: Split sdks/php subtree, push to mirror repo & ping Packagist
         env:
           PACKAGIST_SPLIT_REPO: ${{ vars.PACKAGIST_SPLIT_REPO }}
@@ -324,25 +349,29 @@ jobs:
             echo "Missing Packagist mirror config: vars.PACKAGIST_SPLIT_REPO and secrets.PACKAGIST_MIRROR_TOKEN are required" >&2
             exit 1
           fi
-          case "${PACKAGIST_SPLIT_REPO}" in
-            *[!A-Za-z0-9._/-]*|*..*|/*|*/)
-              echo "Invalid PACKAGIST_SPLIT_REPO format: expected owner/repo" >&2
-              exit 1
-              ;;
-          esac
+          if ! printf '%s' "${PACKAGIST_SPLIT_REPO}" | grep -Eq '^[A-Za-z0-9][A-Za-z0-9._-]*/[A-Za-z0-9][A-Za-z0-9._-]*$' || printf '%s' "${PACKAGIST_SPLIT_REPO}" | grep -q '\.\.'; then
+            echo "Invalid PACKAGIST_SPLIT_REPO format: expected owner/repo" >&2
+            exit 1
+          fi
           git subtree split --prefix=sdks/php -b packagist-split
           MIRROR_URL="https://github.com/${PACKAGIST_SPLIT_REPO}.git"
           AUTH_HEADER="AUTHORIZATION: basic $(printf 'x-access-token:%s' "${PACKAGIST_MIRROR_TOKEN}" | base64 | tr -d '\n')"
-          git -c "http.https://github.com/.extraheader=${AUTH_HEADER}" \
+          echo "::add-mask::${AUTH_HEADER}"
+          git -c "http.https://github.com/.extraheader=" -c "http.https://github.com/.extraheader=${AUTH_HEADER}" \
             push "${MIRROR_URL}" "packagist-split:refs/heads/main"
-          if ! git -c "http.https://github.com/.extraheader=${AUTH_HEADER}" \
+          if ! git -c "http.https://github.com/.extraheader=" -c "http.https://github.com/.extraheader=${AUTH_HEADER}" \
             ls-remote --exit-code --tags "${MIRROR_URL}" "refs/tags/${GITHUB_REF_NAME}" >/dev/null 2>&1; then
-            git -c "http.https://github.com/.extraheader=${AUTH_HEADER}" \
+            git -c "http.https://github.com/.extraheader=" -c "http.https://github.com/.extraheader=${AUTH_HEADER}" \
               push "${MIRROR_URL}" "packagist-split:refs/tags/${GITHUB_REF_NAME}"
           fi
           if [ -n "${PACKAGIST_USERNAME}" ] && [ -n "${PACKAGIST_API_TOKEN}" ]; then
-            curl -sS --fail-with-body -X POST \
-              "https://packagist.org/api/update-package?username=${PACKAGIST_USERNAME}&apiToken=${PACKAGIST_API_TOKEN}" \
-              -H "Content-Type: application/json" \
-              -d "{\"repository\":{\"url\":\"https://github.com/${PACKAGIST_SPLIT_REPO}\"}}"
+            if ! printf '%s' "${PACKAGIST_USERNAME}" | grep -Eq '^[A-Za-z0-9._-]+$'; then
+              echo "Invalid PACKAGIST_USERNAME format" >&2
+              exit 1
+            fi
+            printf 'url = "https://packagist.org/api/update-package?username=%s&apiToken=%s"\n' \
+              "${PACKAGIST_USERNAME}" "${PACKAGIST_API_TOKEN}" | \
+              curl -sS --fail-with-body -K - -X POST \
+                -H "Content-Type: application/json" \
+                -d "{\"repository\":{\"url\":\"https://github.com/${PACKAGIST_SPLIT_REPO}\"}}"
           fi

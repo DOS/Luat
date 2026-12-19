@@ -256,4 +256,24 @@ describe("Multi-registry release.yml workflow contract & security", () => {
   it("never interpolates vars/secrets/github.event directly inside run: shell blocks", () => {
     assertNoUnsafeRunInterpolation(releaseYml);
   });
+
+  it("never references secrets.* inside any if: expression and disables persist-credentials in publish-packagist", () => {
+    const lines = releaseYml.split(/\r?\n/);
+    for (let i = 0; i < lines.length; i += 1) {
+      const line = lines[i];
+      if (/^\s*if:\s*/.test(line)) {
+        assert.doesNotMatch(
+          line,
+          /\bsecrets\./,
+          `GitHub Actions disallows secrets.* inside if: expressions (line ${i + 1}: ${line.trim()})`
+        );
+      }
+    }
+    const packagistJob = extractJobBlock(releaseYml, "publish-packagist");
+    assert.match(
+      packagistJob,
+      /persist-credentials:\s*false/,
+      "publish-packagist must set persist-credentials: false on actions/checkout to avoid duplicate Authorization headers"
+    );
+  });
 });
