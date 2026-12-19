@@ -72,8 +72,8 @@ impl JsonValue {
             Self::Number(n)
                 if n.is_finite()
                     && n.fract() == 0.0
-                    && *n >= (i64::MIN as f64)
-                    && *n <= (i64::MAX as f64) =>
+                    && *n >= -9_223_372_036_854_775_808.0
+                    && *n < 9_223_372_036_854_775_808.0 =>
             {
                 Some(*n as i64)
             }
@@ -85,7 +85,10 @@ impl JsonValue {
     pub fn as_u64(&self) -> Option<u64> {
         match self {
             Self::Number(n)
-                if n.is_finite() && n.fract() == 0.0 && *n >= 0.0 && *n <= (u64::MAX as f64) =>
+                if n.is_finite()
+                    && n.fract() == 0.0
+                    && *n >= 0.0
+                    && *n < 18_446_744_073_709_551_616.0 =>
             {
                 Some(*n as u64)
             }

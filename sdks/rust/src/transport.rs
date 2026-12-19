@@ -6,6 +6,7 @@
 //!   never appears in process `argv` / `ps`. Production applications can also plug in any custom
 //!   `HttpTransport` (such as `reqwest` or `ureq`).
 
+use std::fmt;
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{IpAddr, SocketAddr, TcpStream, ToSocketAddrs};
 use std::process::{Command, Stdio};
@@ -13,14 +14,39 @@ use std::time::Duration;
 
 use crate::error::{DosLawError, Result};
 
+const MAX_RESPONSE_BODY_BYTES: usize = 32 * 1024 * 1024;
+
 /// Outbound HTTP request passed to [`HttpTransport::send`].
-#[derive(Debug, Clone)]
+#[derive(Clone)]
 pub struct HttpRequest {
     pub method: String,
     pub url: String,
     pub headers: Vec<(String, String)>,
     pub body: Option<Vec<u8>>,
     pub timeout: Duration,
+}
+
+impl fmt::Debug for HttpRequest {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let redacted_headers: Vec<(&str, &str)> = self
+            .headers
+            .iter()
+            .map(|(k, v)| {
+                if k.eq_ignore_ascii_case("authorization") {
+                    (k.as_str(), "<redacted>")
+                } else {
+                    (k.as_str(), v.as_str())
+                }
+            })
+            .collect();
+        f.debug_struct("HttpRequest")
+            .field("method", &self.method)
+            .field("url", &self.url)
+            .field("headers", &redacted_headers)
+            .field("body_len", &self.body.as_ref().map(Vec::len))
+            .field("timeout", &self.timeout)
+            .finish()
+    }
 }
 
 /// Inbound HTTP response returned by [`HttpTransport::send`].
@@ -59,6 +85,7 @@ impl StdHttpTransport {
 
 impl HttpTransport for StdHttpTransport {
     fn send(&self, request: &HttpRequest) -> Result<HttpResponse> {
+        validate_method(&request.method)?;
         validate_headers(&request.headers)?;
         let parsed = parse_url(&request.url)?;
         match parsed.scheme.as_str() {
@@ -87,10 +114,10 @@ pub(crate) fn parse_url(raw: &str) -> Result<ParsedUrl> {
     }
     if trimmed
         .bytes()
-        .any(|b| matches!(b, b' ' | b'\t' | b'\r' | b'\n'))
+        .any(|b| matches!(b, b' ' | b'\t' | b'\r' | b'\n' | b'\0'))
     {
         return Err(DosLawError::Validation(
-            "URL must not contain whitespace".to_string(),
+            "URL must not contain whitespace or NUL bytes".to_string(),
         ));
     }
 
@@ -227,20 +254,29 @@ pub fn encode_query(params: &[(String, String)]) -> String {
         .join("&")
 }
 
+fn validate_method(method: &str) -> Result<()> {
+    if method.is_empty() || !method.bytes().all(|b| b.is_ascii_uppercase()) {
+        return Err(DosLawError::Validation(format!(
+            "invalid HTTP method {method:?}"
+        )));
+    }
+    Ok(())
+}
+
 fn validate_headers(headers: &[(String, String)]) -> Result<()> {
     for (name, value) in headers {
         if name.is_empty()
             || name
                 .bytes()
-                .any(|b| matches!(b, b'\r' | b'\n' | b':' | b' ' | b'\t'))
+                .any(|b| matches!(b, b'\r' | b'\n' | b':' | b' ' | b'\t' | b'\0'))
         {
             return Err(DosLawError::Validation(format!(
                 "invalid HTTP header name {name:?}"
             )));
         }
-        if value.bytes().any(|b| matches!(b, b'\r' | b'\n')) {
+        if value.bytes().any(|b| matches!(b, b'\r' | b'\n' | b'\0')) {
             return Err(DosLawError::Validation(format!(
-                "invalid CRLF in HTTP header {name:?}"
+                "invalid CRLF or NUL byte in HTTP header {name:?}"
             )));
         }
     }
@@ -353,6 +389,11 @@ fn send_http_tcp(parsed: &ParsedUrl, request: &HttpRequest) -> Result<HttpRespon
     } else if is_chunked {
         read_chunked_body(&mut reader)?
     } else if let Some(len) = content_length {
+        if len > MAX_RESPONSE_BODY_BYTES {
+            return Err(DosLawError::Transport(format!(
+                "HTTP response body length {len} exceeds maximum {MAX_RESPONSE_BODY_BYTES} bytes"
+            )));
+        }
         let mut buf = vec![0u8; len];
         reader
             .read_exact(&mut buf)
@@ -361,8 +402,14 @@ fn send_http_tcp(parsed: &ParsedUrl, request: &HttpRequest) -> Result<HttpRespon
     } else {
         let mut buf = Vec::new();
         reader
+            .take((MAX_RESPONSE_BODY_BYTES + 1) as u64)
             .read_to_end(&mut buf)
             .map_err(|e| DosLawError::Transport(format!("read HTTP body to EOF: {e}")))?;
+        if buf.len() > MAX_RESPONSE_BODY_BYTES {
+            return Err(DosLawError::Transport(format!(
+                "HTTP response body exceeds maximum {MAX_RESPONSE_BODY_BYTES} bytes"
+            )));
+        }
         buf
     };
 
@@ -417,6 +464,11 @@ fn read_chunked_body<R: BufRead>(reader: &mut R) -> Result<Vec<u8>> {
             }
             break;
         }
+        if out.len().saturating_add(chunk_len) > MAX_RESPONSE_BODY_BYTES {
+            return Err(DosLawError::Transport(format!(
+                "chunked HTTP response exceeds maximum {MAX_RESPONSE_BODY_BYTES} bytes"
+            )));
+        }
         let mut chunk = vec![0u8; chunk_len];
         reader
             .read_exact(&mut chunk)
@@ -448,14 +500,17 @@ fn escape_curl_config_value(raw: &str) -> String {
     out
 }
 
-/// Secret-safe HTTPS fallback using `curl --config -` over stdin so that
-/// `Authorization: Bearer ...` and request bodies NEVER appear in `argv` / `ps`.
+/// Secret-safe HTTPS fallback using `curl -q --config -` over stdin so that
+/// `~/.curlrc` is ignored, `Authorization: Bearer ...` and request bodies NEVER
+/// appear in `argv` / `ps`, and proxy `CONNECT` headers are suppressed.
 fn send_https_curl(request: &HttpRequest) -> Result<HttpResponse> {
     let mut config = String::new();
     config.push_str("silent\n");
     config.push_str("show-error\n");
     config.push_str("include\n");
     config.push_str("no-progress-meter\n");
+    config.push_str("suppress-connect-headers\n");
+    config.push_str("proto = \"=https\"\n");
     config.push_str("max-redirs = 0\n");
     config.push_str(&format!(
         "max-time = {}\n",
@@ -477,6 +532,11 @@ fn send_https_curl(request: &HttpRequest) -> Result<HttpResponse> {
         ));
     }
     if let Some(body) = &request.body {
+        if body.contains(&0) {
+            return Err(DosLawError::Transport(
+                "HTTPS curl fallback does not allow NUL bytes in request body".to_string(),
+            ));
+        }
         let body_str = std::str::from_utf8(body).map_err(|e| {
             DosLawError::Transport(format!("HTTPS curl fallback requires UTF-8 body: {e}"))
         })?;
@@ -487,6 +547,7 @@ fn send_https_curl(request: &HttpRequest) -> Result<HttpResponse> {
     }
 
     let mut child = Command::new("curl")
+        .arg("-q")
         .arg("--config")
         .arg("-")
         .stdin(Stdio::piped())
@@ -500,9 +561,12 @@ fn send_https_curl(request: &HttpRequest) -> Result<HttpResponse> {
         })?;
 
     if let Some(mut stdin) = child.stdin.take() {
-        stdin
-            .write_all(config.as_bytes())
-            .map_err(|e| DosLawError::Transport(format!("write curl stdin config: {e}")))?;
+        if let Err(e) = stdin.write_all(config.as_bytes()) {
+            let _ = child.wait();
+            return Err(DosLawError::Transport(format!(
+                "write curl stdin config: {e}"
+            )));
+        }
     }
 
     let output = child

@@ -14,7 +14,7 @@ use crate::error::{ApiError, DosLawError, Result};
 use crate::json::JsonValue;
 use crate::tax_code::normalize_tax_code;
 use crate::transport::{
-    encode_query, percent_encode, validate_endpoint_url, HttpRequest, HttpTransport,
+    encode_query, parse_url, percent_encode, validate_endpoint_url, HttpRequest, HttpTransport,
     StdHttpTransport,
 };
 use crate::webhooks::is_valid_uuid;
@@ -1013,7 +1013,8 @@ pub(crate) fn build_subscribe_changes_payload(params: &JsonValue) -> Result<Json
                     "webhook_url must not be blank when provided".to_string(),
                 ));
             }
-            if !trimmed.starts_with("https://") {
+            let parsed = parse_url(trimmed)?;
+            if parsed.scheme != "https" {
                 return Err(DosLawError::Validation(format!(
                     "webhook_url must use https:// (got {trimmed:?})"
                 )));
@@ -1103,9 +1104,9 @@ pub(crate) fn build_check_invoice_vendor_risk_payload(params: &JsonValue) -> Res
             let n = val.as_f64().ok_or_else(|| {
                 DosLawError::Validation(format!("{amount_field} must be a number"))
             })?;
-            if n < 0.0 {
+            if !n.is_finite() || n < 0.0 {
                 return Err(DosLawError::Validation(format!(
-                    "{amount_field} must be non-negative"
+                    "{amount_field} must be a finite non-negative number"
                 )));
             }
             out.insert(amount_field.to_string(), JsonValue::Number(n));
@@ -1221,9 +1222,9 @@ pub(crate) fn build_assess_regulatory_impact_payload(params: &JsonValue) -> Resu
             let n = rev.as_f64().ok_or_else(|| {
                 DosLawError::Validation("annual_revenue_vnd must be a number".to_string())
             })?;
-            if n < 0.0 {
+            if !n.is_finite() || n < 0.0 {
                 return Err(DosLawError::Validation(
-                    "annual_revenue_vnd must be non-negative".to_string(),
+                    "annual_revenue_vnd must be a finite non-negative number".to_string(),
                 ));
             }
             clean_ep.insert("annual_revenue_vnd".to_string(), JsonValue::Number(n));
