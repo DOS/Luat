@@ -1,0 +1,746 @@
+using System.Net;
+using System.Net.Http.Json;
+using System.Text;
+using System.Text.Json;
+using Dos.Law;
+using Dos.Law.AspNetCore;
+using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.Hosting;
+using Microsoft.AspNetCore.Hosting.Server;
+using Microsoft.AspNetCore.Hosting.Server.Features;
+using Microsoft.AspNetCore.Http;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
+
+namespace Dos.Law.AspNetCore.Tests;
+
+internal sealed class ManualTimeProvider : TimeProvider
+{
+    private DateTimeOffset _utcNow;
+
+    public ManualTimeProvider(DateTimeOffset initialUtcNow)
+    {
+        _utcNow = initialUtcNow;
+    }
+
+    public override DateTimeOffset GetUtcNow() => _utcNow;
+
+    public void Advance(TimeSpan delta) => _utcNow += delta;
+}
+
+internal static class Program
+{
+    private const string TestWebhookSecret = "whsec_test_aspnet_core_starter_0123456789abcdef";
+    private const string TestApiKey = "dos_sk_test_loopback_placeholder_key";
+
+    private static int _passed;
+    private static int _failed;
+
+    public static async Task<int> Main()
+    {
+        Console.WriteLine("Running Dos.Law.AspNetCore offline loopback test suite...");
+
+        await RunTestAsync("WebhookReplayCache: dedup, case-insensitivity, TTL eviction, and bounded capacity", TestReplayCacheAsync);
+        await RunTestAsync("Webhook middleware & guard: all events, tamper, stale, replay, mismatch, size limit", TestWebhookEndToEndAsync);
+        await RunTestAsync("LegalComplianceGuard: citation VBHN separation, invoice EXECUTION_GATE_BLOCKED, impact_basis", TestComplianceGuardEndToEndAsync);
+
+        Console.WriteLine($"Summary: {_passed} passed, {_failed} failed.");
+        return _failed == 0 ? 0 : 1;
+    }
+
+    private static async Task RunTestAsync(string name, Func<Task> test)
+    {
+        try
+        {
+            await test().ConfigureAwait(false);
+            _passed++;
+            Console.WriteLine($"  [PASS] {name}");
+        }
+        catch (Exception ex)
+        {
+            _failed++;
+            Console.Error.WriteLine($"  [FAIL] {name}: {ex.Message}");
+            Console.Error.WriteLine(ex);
+        }
+    }
+
+    private static void Assert(bool condition, string message)
+    {
+        if (!condition)
+        {
+            throw new InvalidOperationException($"Assertion failed: {message}");
+        }
+    }
+
+    private static Task TestReplayCacheAsync()
+    {
+        var clock = new ManualTimeProvider(new DateTimeOffset(2026, 12, 19, 12, 0, 0, TimeSpan.Zero));
+        var cache = new WebhookReplayCache(ttl: TimeSpan.FromMinutes(5), maxEntries: 3, timeProvider: clock);
+
+        Assert(!cache.TryClaim(null), "Null delivery_id must be rejected.");
+        Assert(!cache.TryClaim("   "), "Blank delivery_id must be rejected.");
+
+        var id1 = "11111111-1111-4111-8111-111111111111";
+        var id2 = "22222222-2222-4222-8222-222222222222";
+        var id3 = "33333333-3333-4333-8333-333333333333";
+        var id4 = "44444444-4444-4444-8444-444444444444";
+
+        Assert(cache.TryClaim(id1), "First claim of id1 should succeed.");
+        Assert(!cache.TryClaim(id1.ToUpperInvariant()), "Case-variant duplicate of id1 must be rejected.");
+        Assert(cache.TryClaim(id2), "First claim of id2 should succeed.");
+        Assert(cache.TryClaim(id3), "First claim of id3 should succeed.");
+        Assert(cache.Count == 3, "Cache should hold 3 entries.");
+
+        // Inserting id4 evicts oldest (id1) to preserve bounded capacity.
+        Assert(cache.TryClaim(id4), "First claim of id4 should succeed.");
+        Assert(cache.Count == 3, "Cache count must stay bounded at maxEntries=3.");
+        Assert(!cache.TryClaim(id2), "id2 should still be cached.");
+        Assert(cache.TryClaim(id1), "Evicted id1 can be claimed again.");
+
+        // Advance past TTL -> all entries expire.
+        clock.Advance(TimeSpan.FromMinutes(6));
+        Assert(cache.Count == 0, "All entries must expire after TTL.");
+        Assert(cache.TryClaim(id4), "Expired id4 should be claimable after TTL.");
+
+        return Task.CompletedTask;
+    }
+
+    private static async Task TestWebhookEndToEndAsync()
+    {
+        var clock = new ManualTimeProvider(new DateTimeOffset(2026, 12, 19, 12, 0, 0, TimeSpan.Zero));
+        await using var app = DosLawEnterpriseApp.Create(
+            clientOptions: new DosLawClientOptions
+            {
+                ApiKey = TestApiKey,
+                BaseUrl = "http://127.0.0.1:1/v1/law",
+            },
+            webhookOptions: new DosLawWebhookOptions
+            {
+                WebhookPath = "/webhooks/dos-law",
+                SigningSecret = TestWebhookSecret,
+                Tolerance = TimeSpan.FromSeconds(300),
+                MaxBodyBytes = 4096,
+                ReplayTtl = TimeSpan.FromMinutes(10),
+                MaxReplayEntries = 100,
+            },
+            timeProvider: clock,
+            configureBuilder: ConfigureLoopbackTestHost);
+
+        await app.StartAsync().ConfigureAwait(false);
+        var baseUrl = GetServerAddress(app);
+        using var http = new HttpClient { BaseAddress = new Uri(baseUrl) };
+
+        // 1. Health endpoint
+        var health = await http.GetFromJsonAsync<JsonElement>("/healthz").ConfigureAwait(false);
+        Assert(health.GetProperty("ok").GetBoolean(), "/healthz should return ok=true.");
+        Assert(health.GetProperty("sdk_version").GetString() == LawConstants.SdkVersion, "/healthz sdk_version mismatch.");
+
+        // 2. Non-POST on webhook route -> 405
+        using (var getResp = await http.GetAsync("/webhooks/dos-law").ConfigureAwait(false))
+        {
+            Assert(getResp.StatusCode == HttpStatusCode.MethodNotAllowed, "GET /webhooks/dos-law must return 405.");
+        }
+
+        // 3. All 4 core Legal Watch events + obligation + business risk events -> 200 OK
+        var eventExpectations = new (string EventType, string ExpectedAction)[]
+        {
+            (WebhookEventType.DocumentPublished, "index_new_law"),
+            (WebhookEventType.DocumentAmended, "invalidate_law_cache_and_diff"),
+            (WebhookEventType.DocumentRepealed, "quarantine_repealed_citations"),
+            (WebhookEventType.WikiStale, "refresh_legal_wiki"),
+            (WebhookEventType.ObligationImpacted, "trigger_compliance_impact_review"),
+            (WebhookEventType.BusinessRiskDetected, "hold_vendor_payments"),
+            (WebhookEventType.BusinessStatusChanged, "audit_vendor_tax_status"),
+        };
+
+        string? firstDeliveryId = null;
+        string? firstBody = null;
+        SignedWebhookPayload? firstSigned = null;
+
+        foreach (var (eventType, expectedAction) in eventExpectations)
+        {
+            var deliveryId = Guid.NewGuid().ToString("D");
+            var body = JsonSerializer.Serialize(new
+            {
+                event_type = eventType,
+                delivery_id = deliveryId,
+                occurred_at = clock.GetUtcNow().ToString("O"),
+                doc_uri = "vn/nd/2020/123-2020-nd-cp",
+                doc_number = "123/2020/NĐ-CP",
+                tax_code = "0101234567",
+                tax_status_code = TaxStatusCode.NotOperatingAtAddress,
+                previous_tax_status_code = TaxStatusCode.Active,
+            });
+
+            var signed = WebhookVerifier.SignPayload(
+                TestWebhookSecret,
+                body,
+                timestampSec: clock.GetUtcNow().ToUnixTimeSeconds(),
+                deliveryId: deliveryId);
+
+            if (firstDeliveryId is null)
+            {
+                firstDeliveryId = deliveryId;
+                firstBody = body;
+                firstSigned = signed;
+            }
+
+            using var resp = await PostSignedWebhookAsync(http, body, signed.Headers).ConfigureAwait(false);
+            Assert(resp.StatusCode == HttpStatusCode.OK, $"Expected 200 for {eventType}, got {resp.StatusCode}.");
+            var json = await resp.Content.ReadFromJsonAsync<JsonElement>().ConfigureAwait(false);
+            Assert(json.GetProperty("accepted").GetBoolean(), $"Expected accepted=true for {eventType}.");
+            Assert(json.GetProperty("action").GetString() == expectedAction, $"Unexpected action for {eventType}.");
+            Assert(json.GetProperty("delivery_id").GetString() == deliveryId, $"Unexpected delivery_id for {eventType}.");
+        }
+
+        // 4. Replay of already-accepted delivery_id -> 409 Conflict
+        using (var replayResp = await PostSignedWebhookAsync(http, firstBody!, firstSigned!.Headers).ConfigureAwait(false))
+        {
+            Assert(replayResp.StatusCode == HttpStatusCode.Conflict, $"Expected 409 on replay, got {replayResp.StatusCode}.");
+            var err = await replayResp.Content.ReadFromJsonAsync<JsonElement>().ConfigureAwait(false);
+            Assert(
+                err.GetProperty("error").GetProperty("code").GetString() == DosLawWebhookGuard.ErrorDuplicateDelivery,
+                "Expected WEBHOOK_DUPLICATE_DELIVERY error code.");
+        }
+
+        // 5. Tampered body with valid headers -> 401 Unauthorized
+        var tamperedBody = firstBody!.Replace("123/2020/", "999/2020/", StringComparison.Ordinal);
+        Assert(!string.Equals(tamperedBody, firstBody, StringComparison.Ordinal), "Tampered body must differ from signed body.");
+        using (var tamperResp = await PostSignedWebhookAsync(http, tamperedBody, firstSigned.Headers).ConfigureAwait(false))
+        {
+            Assert(tamperResp.StatusCode == HttpStatusCode.Unauthorized, $"Expected 401 on tampered body, got {tamperResp.StatusCode}.");
+            var err = await tamperResp.Content.ReadFromJsonAsync<JsonElement>().ConfigureAwait(false);
+            Assert(
+                err.GetProperty("error").GetProperty("code").GetString() == LawErrorCode.WebhookSignatureInvalid,
+                "Expected WEBHOOK_SIGNATURE_INVALID on tampered body.");
+        }
+
+        // 6. Stale timestamp outside ±300s window -> 401 Unauthorized (WEBHOOK_REPLAY_EXPIRED)
+        var staleId = Guid.NewGuid().ToString("D");
+        var staleBody = JsonSerializer.Serialize(new
+        {
+            event_type = WebhookEventType.DocumentAmended,
+            delivery_id = staleId,
+            occurred_at = clock.GetUtcNow().AddMinutes(-10).ToString("O"),
+        });
+        var staleSigned = WebhookVerifier.SignPayload(
+            TestWebhookSecret,
+            staleBody,
+            timestampSec: clock.GetUtcNow().AddSeconds(-301).ToUnixTimeSeconds(),
+            deliveryId: staleId);
+        using (var staleResp = await PostSignedWebhookAsync(http, staleBody, staleSigned.Headers).ConfigureAwait(false))
+        {
+            Assert(staleResp.StatusCode == HttpStatusCode.Unauthorized, $"Expected 401 on stale timestamp, got {staleResp.StatusCode}.");
+            var err = await staleResp.Content.ReadFromJsonAsync<JsonElement>().ConfigureAwait(false);
+            Assert(
+                err.GetProperty("error").GetProperty("code").GetString() == LawErrorCode.WebhookReplayExpired,
+                "Expected WEBHOOK_REPLAY_EXPIRED on stale timestamp.");
+        }
+
+        // 7. Header/body delivery_id mismatch -> 401 Unauthorized
+        var headerId = Guid.NewGuid().ToString("D");
+        var bodyId = Guid.NewGuid().ToString("D");
+        var mismatchBody = JsonSerializer.Serialize(new
+        {
+            event_type = WebhookEventType.DocumentPublished,
+            delivery_id = bodyId,
+            occurred_at = clock.GetUtcNow().ToString("O"),
+        });
+        var mismatchSigned = WebhookVerifier.SignPayload(
+            TestWebhookSecret,
+            mismatchBody,
+            timestampSec: clock.GetUtcNow().ToUnixTimeSeconds(),
+            deliveryId: headerId);
+        using (var mismatchResp = await PostSignedWebhookAsync(http, mismatchBody, mismatchSigned.Headers).ConfigureAwait(false))
+        {
+            Assert(mismatchResp.StatusCode == HttpStatusCode.Unauthorized, $"Expected 401 on delivery_id mismatch, got {mismatchResp.StatusCode}.");
+            var err = await mismatchResp.Content.ReadFromJsonAsync<JsonElement>().ConfigureAwait(false);
+            Assert(
+                err.GetProperty("error").GetProperty("reason").GetString() == "delivery_id_header_body_mismatch",
+                "Expected delivery_id_header_body_mismatch reason.");
+        }
+
+        // 8. Malformed JSON with valid signature -> 400 Bad Request
+        var badJson = "{not-valid-json";
+        var badJsonSigned = WebhookVerifier.SignPayload(
+            TestWebhookSecret,
+            badJson,
+            timestampSec: clock.GetUtcNow().ToUnixTimeSeconds());
+        using (var badJsonResp = await PostSignedWebhookAsync(http, badJson, badJsonSigned.Headers).ConfigureAwait(false))
+        {
+            Assert(badJsonResp.StatusCode == HttpStatusCode.BadRequest, $"Expected 400 on malformed JSON, got {badJsonResp.StatusCode}.");
+        }
+
+        // 9. Oversized payload (> 4096 bytes) -> 413 Payload Too Large
+        var hugeBody = new string('x', 5000);
+        var hugeSigned = WebhookVerifier.SignPayload(
+            TestWebhookSecret,
+            hugeBody,
+            timestampSec: clock.GetUtcNow().ToUnixTimeSeconds());
+        using (var hugeResp = await PostSignedWebhookAsync(http, hugeBody, hugeSigned.Headers).ConfigureAwait(false))
+        {
+            Assert(hugeResp.StatusCode == HttpStatusCode.RequestEntityTooLarge, $"Expected 413 on oversized body, got {hugeResp.StatusCode}.");
+            var err = await hugeResp.Content.ReadFromJsonAsync<JsonElement>().ConfigureAwait(false);
+            Assert(
+                err.GetProperty("error").GetProperty("code").GetString() == DosLawWebhookGuard.ErrorPayloadTooLarge,
+                "Expected PAYLOAD_TOO_LARGE error code.");
+        }
+
+        await app.StopAsync().ConfigureAwait(false);
+    }
+
+    private static async Task TestComplianceGuardEndToEndAsync()
+    {
+        await using var mockApi = CreateMockDosLegalCoreServer();
+        await mockApi.StartAsync().ConfigureAwait(false);
+        var mockApiBaseUrl = GetServerAddress(mockApi) + "/v1/law";
+
+        await using var app = DosLawEnterpriseApp.Create(
+            clientOptions: new DosLawClientOptions
+            {
+                ApiKey = TestApiKey,
+                BaseUrl = mockApiBaseUrl,
+                MaxRetries = 0,
+            },
+            webhookOptions: new DosLawWebhookOptions
+            {
+                SigningSecret = TestWebhookSecret,
+            },
+            configureBuilder: ConfigureLoopbackTestHost);
+
+        await app.StartAsync().ConfigureAwait(false);
+        var appBaseUrl = GetServerAddress(app);
+        using var http = new HttpClient { BaseAddress = new Uri(appBaseUrl) };
+
+        // 1. Citation audit: operative decree -> ApprovedForExecution = true
+        using (var resp = await http.PostAsJsonAsync("/api/compliance/citations/audit", new CitationAuditInput(
+            ClaimText: "E-invoices must include seller tax code and digital signature.",
+            CitedDocNumber: "123/2020/NĐ-CP",
+            CitedArticle: "Điều 10",
+            CitedDocUri: "vn/nd/2020/123-2020-nd-cp/art-10",
+            AsOfDate: "2026-06-01")).ConfigureAwait(false))
+        {
+            Assert(resp.StatusCode == HttpStatusCode.OK, $"Expected 200 for operative citation audit, got {resp.StatusCode}.");
+            var decision = await resp.Content.ReadFromJsonAsync<CitationAuditDecision>().ConfigureAwait(false);
+            Assert(decision is not null, "CitationAuditDecision must deserialize.");
+            Assert(decision!.ApprovedForExecution, "Operative supported effective citation should be approved.");
+            Assert(!decision.CitedRefIsConsolidatedVbhn, "123/2020/NĐ-CP is not a VBHN.");
+            Assert(decision.OperativeEvidenceUris.Count == 1, "Expected 1 operative evidence URI.");
+            Assert(decision.ConsolidatedVbhnUris.Count == 1, "Expected 1 separated VBHN reference URI.");
+        }
+
+        // 2. Citation audit: consolidated VBHN -> fail-closed ApprovedForExecution = false
+        using (var resp = await http.PostAsJsonAsync("/api/compliance/citations/audit", new CitationAuditInput(
+            ClaimText: "VAT deduction rules under consolidated text.",
+            CitedDocNumber: "01/VBHN-BTC",
+            CitedDocUri: "vn/vbhn/2024/01-vbhn-btc",
+            AsOfDate: "2026-06-01")).ConfigureAwait(false))
+        {
+            Assert(resp.StatusCode == HttpStatusCode.OK, $"Expected 200 for VBHN citation audit, got {resp.StatusCode}.");
+            var decision = await resp.Content.ReadFromJsonAsync<CitationAuditDecision>().ConfigureAwait(false);
+            Assert(decision is not null, "VBHN CitationAuditDecision must deserialize.");
+            Assert(!decision!.ApprovedForExecution, "VBHN citation must be rejected for execution authority.");
+            Assert(decision.CitedRefIsConsolidatedVbhn, "01/VBHN-BTC must be classified as VBHN.");
+            Assert(decision.Warnings.Contains("VBHN_CONSOLIDATED_TEXT_NOT_OPERATIVE_AUTHORITY"), "Expected VBHN warning.");
+        }
+
+        // 3. Invoice vendor risk: clean Gate 4 approved seller -> PaymentAllowed = true
+        using (var resp = await http.PostAsJsonAsync("/api/compliance/invoices/vendor-risk", new CheckInvoiceVendorRiskRequest
+        {
+            TaxCode = "0101234567",
+            InvoiceDate = "2026-05-15",
+            InvoiceAmountVnd = 12_000_000,
+            InvoiceType = InvoiceType.VatEinvoice,
+        }).ConfigureAwait(false))
+        {
+            Assert(resp.StatusCode == HttpStatusCode.OK, $"Expected 200 for clean vendor risk, got {resp.StatusCode}.");
+            var decision = await resp.Content.ReadFromJsonAsync<InvoicePaymentGateDecision>().ConfigureAwait(false);
+            Assert(decision is not null && decision.PaymentAllowed && !decision.HoldPayment && !decision.ExecutionGateBlocked,
+                "Clean Gate 4 approved seller should allow payment.");
+        }
+
+        // 4. Invoice vendor risk: EXECUTION_GATE_BLOCKED warning -> fail-closed HoldPayment = true
+        using (var resp = await http.PostAsJsonAsync("/api/compliance/invoices/vendor-risk", new CheckInvoiceVendorRiskRequest
+        {
+            TaxCode = "0309998887",
+            InvoiceDate = "2026-05-15",
+            InvoiceAmountVnd = 50_000_000,
+            InvoiceType = InvoiceType.VatEinvoice,
+        }).ConfigureAwait(false))
+        {
+            Assert(resp.StatusCode == HttpStatusCode.OK, $"Expected 200 for warning-gated vendor risk, got {resp.StatusCode}.");
+            var decision = await resp.Content.ReadFromJsonAsync<InvoicePaymentGateDecision>().ConfigureAwait(false);
+            Assert(decision is not null && !decision.PaymentAllowed && decision.HoldPayment && decision.ExecutionGateBlocked,
+                "EXECUTION_GATE_BLOCKED warning must trigger fail-closed payment hold.");
+            Assert(decision!.Reason == LawErrorCode.ExecutionGateBlocked, "Expected EXECUTION_GATE_BLOCKED reason.");
+        }
+
+        // 5. Invoice vendor risk: HTTP 422 EXECUTION_GATE_BLOCKED API error -> fail-closed HoldPayment = true
+        using (var resp = await http.PostAsJsonAsync("/api/compliance/invoices/vendor-risk", new CheckInvoiceVendorRiskRequest
+        {
+            TaxCode = "0307776665",
+            InvoiceDate = "2026-05-15",
+            InvoiceAmountVnd = 25_000_000,
+            InvoiceType = InvoiceType.VatEinvoice,
+        }).ConfigureAwait(false))
+        {
+            Assert(resp.StatusCode == HttpStatusCode.OK, $"Expected 200 fail-closed decision on 422 gate error, got {resp.StatusCode}.");
+            var decision = await resp.Content.ReadFromJsonAsync<InvoicePaymentGateDecision>().ConfigureAwait(false);
+            Assert(decision is not null && !decision.PaymentAllowed && decision.HoldPayment && decision.ExecutionGateBlocked,
+                "HTTP 422 EXECUTION_GATE_BLOCKED must trigger fail-closed payment hold.");
+        }
+
+        // 6. Invoice vendor risk: adverse notice window -> HoldPayment = true
+        using (var resp = await http.PostAsJsonAsync("/api/compliance/invoices/vendor-risk", new CheckInvoiceVendorRiskRequest
+        {
+            TaxCode = "0305554443",
+            InvoiceDate = "2026-05-15",
+            InvoiceAmountVnd = 18_000_000,
+            InvoiceType = InvoiceType.VatEinvoice,
+        }).ConfigureAwait(false))
+        {
+            Assert(resp.StatusCode == HttpStatusCode.OK, $"Expected 200 for adverse vendor risk, got {resp.StatusCode}.");
+            var decision = await resp.Content.ReadFromJsonAsync<InvoicePaymentGateDecision>().ConfigureAwait(false);
+            Assert(decision is not null && !decision.PaymentAllowed && decision.HoldPayment && !decision.ExecutionGateBlocked,
+                "Adverse notice window must hold payment.");
+            Assert(decision!.TriggeringNoticeCount == 1, "Expected 1 triggering adverse notice.");
+        }
+
+        // 7. Regulatory impact audit: mapped_obligations + VBHN vs operative act separation
+        using (var resp = await http.PostAsJsonAsync("/api/compliance/regulatory-impact", new AssessRegulatoryImpactRequest
+        {
+            DocUri = "vn/nd/2020/123-2020-nd-cp",
+            DateA = "2025-01-01",
+            DateB = "2025-07-01",
+            EntityProfile = new EntityProfile { EntityType = EntityType.Sme, TaxMethod = TaxMethod.Deduction },
+        }).ConfigureAwait(false))
+        {
+            Assert(resp.StatusCode == HttpStatusCode.OK, $"Expected 200 for mapped impact audit, got {resp.StatusCode}.");
+            var decision = await resp.Content.ReadFromJsonAsync<RegulatoryImpactAuditDecision>().ConfigureAwait(false);
+            Assert(decision is not null, "RegulatoryImpactAuditDecision must deserialize.");
+            Assert(decision!.ImpactBasis == RegulatoryImpactBasis.MappedObligations, "Expected mapped_obligations basis.");
+            Assert(decision.HasMappedObligationDeltas && !decision.HasUnmappedTextChange, "Expected mapped deltas only.");
+            Assert(decision.OperativeAmendingActRefs.Contains("vn/nd/2025/70-2025-nd-cp"), "Operative amending act 70/2025/ND-CP missing.");
+            Assert(decision.ConsolidatedVbhnSourceRefs.Contains("vn/vbhn/2025/01-vbhn-btc"), "Consolidated VBHN source missing.");
+            Assert(!decision.OperativeAmendingActRefs.Any(r => CanonicalUri.IsConsolidatedLegalDocRef(docUri: r, docNumber: r)),
+                "Operative amending acts list must never contain VBHN.");
+        }
+
+        // 8. Regulatory impact audit: unmapped_text_change -> manual legal review warning
+        using (var resp = await http.PostAsJsonAsync("/api/compliance/regulatory-impact", new AssessRegulatoryImpactRequest
+        {
+            NodeUri = "vn/luat/2019/38-2019-qh14/art-44",
+            DateA = "2025-01-01",
+            DateB = "2026-01-01",
+            EntityProfile = new EntityProfile { EntityType = EntityType.Llc, TaxMethod = TaxMethod.Deduction },
+        }).ConfigureAwait(false))
+        {
+            Assert(resp.StatusCode == HttpStatusCode.OK, $"Expected 200 for unmapped impact audit, got {resp.StatusCode}.");
+            var decision = await resp.Content.ReadFromJsonAsync<RegulatoryImpactAuditDecision>().ConfigureAwait(false);
+            Assert(decision is not null, "Unmapped RegulatoryImpactAuditDecision must deserialize.");
+            Assert(decision!.ImpactBasis == RegulatoryImpactBasis.UnmappedTextChange, "Expected unmapped_text_change basis.");
+            Assert(decision.HasUnmappedTextChange && decision.RequiresManualLegalReview, "Unmapped text change must require manual review.");
+            Assert(decision.Warnings.Contains("UNMAPPED_TEXT_CHANGE_MANUAL_REVIEW_REQUIRED"), "Expected unmapped review warning.");
+        }
+
+        await app.StopAsync().ConfigureAwait(false);
+        await mockApi.StopAsync().ConfigureAwait(false);
+    }
+
+    private static WebApplication CreateMockDosLegalCoreServer()
+    {
+        var builder = WebApplication.CreateBuilder();
+        ConfigureLoopbackTestHost(builder);
+        var mock = builder.Build();
+
+        mock.MapPost("/v1/law/citations/verify", async (HttpContext ctx) =>
+        {
+            var req = await ctx.Request.ReadFromJsonAsync<VerifyCitationRequest>().ConfigureAwait(false);
+            var isVbhn = CanonicalUri.IsConsolidatedLegalDocRef(docNumber: req?.CitedDocNumber);
+
+            if (isVbhn)
+            {
+                return Results.Ok(new VerifyCitationResponse
+                {
+                    Verdict = CitationVerdict.Supported,
+                    CitationExists = true,
+                    EffectiveOnDate = true,
+                    EvidencePack = new EvidencePack
+                    {
+                        QueryAsOfDate = req?.AsOfDate ?? "2026-06-01",
+                        AnswerMode = AnswerMode.Knowledge,
+                        Confidence = ConfidenceLevel.High,
+                        Evidence =
+                        [
+                            new EvidenceItem
+                            {
+                                NodeUri = "vn/vbhn/2024/01-vbhn-btc",
+                                VersionId = "00000000-0000-4000-8000-000000000001",
+                                DocNumber = "01/VBHN-BTC",
+                                QualityTier = QualityTier.Gold,
+                                EffectivenessAtDate = EffectivenessStatus.Effective,
+                                Excerpt = "Văn bản hợp nhất tham khảo.",
+                                OfficialUrl = "https://vbpl.vn/example-vbhn",
+                            },
+                        ],
+                    },
+                });
+            }
+
+            return Results.Ok(new VerifyCitationResponse
+            {
+                Verdict = CitationVerdict.Supported,
+                CitationExists = true,
+                EffectiveOnDate = true,
+                EvidencePack = new EvidencePack
+                {
+                    QueryAsOfDate = req?.AsOfDate ?? "2026-06-01",
+                    AnswerMode = AnswerMode.Execution,
+                    Confidence = ConfidenceLevel.High,
+                    Evidence =
+                    [
+                        new EvidenceItem
+                        {
+                            NodeUri = "vn/nd/2020/123-2020-nd-cp/art-10",
+                            VersionId = "00000000-0000-4000-8000-000000000002",
+                            DocNumber = "123/2020/NĐ-CP",
+                            QualityTier = QualityTier.Gold,
+                            EffectivenessAtDate = EffectivenessStatus.Effective,
+                            Excerpt = "Nội dung của hóa đơn điện tử.",
+                            OfficialUrl = "https://vbpl.vn/example-nd123",
+                        },
+                        new EvidenceItem
+                        {
+                            NodeUri = "vn/vbhn/2025/02-vbhn-btc",
+                            VersionId = "00000000-0000-4000-8000-000000000003",
+                            DocNumber = "02/VBHN-BTC",
+                            QualityTier = QualityTier.Silver,
+                            EffectivenessAtDate = EffectivenessStatus.Effective,
+                            Excerpt = "Văn bản hợp nhất tham khảo thêm.",
+                            OfficialUrl = "https://vbpl.vn/example-vbhn-2",
+                        },
+                    ],
+                },
+            });
+        });
+
+        mock.MapPost("/v1/law/risk/invoice-check", async (HttpContext ctx) =>
+        {
+            var req = await ctx.Request.ReadFromJsonAsync<CheckInvoiceVendorRiskRequest>().ConfigureAwait(false);
+            var mst = req?.TaxCode ?? string.Empty;
+
+            if (mst == "0307776665")
+            {
+                return Results.Json(new
+                {
+                    error = new
+                    {
+                        code = LawErrorCode.ExecutionGateBlocked,
+                        message = "Gate 4 human-approved compliance rule required before execution.",
+                    },
+                }, statusCode: StatusCodes.Status422UnprocessableEntity);
+            }
+
+            if (mst == "0309998887")
+            {
+                return Results.Ok(new CheckInvoiceVendorRiskResponse
+                {
+                    TaxCode = mst,
+                    InvoiceDate = req!.InvoiceDate,
+                    TemporalVerdict = InvoiceTemporalVerdict.VerificationRequiredUnapprovedRule,
+                    ApplicableRegime = new ApplicableInvoiceRegime
+                    {
+                        RegimeLabel = "Pending Gate 4 review",
+                        Gate4Approved = false,
+                    },
+                    Warnings = [LawErrorCode.ExecutionGateBlocked],
+                    BusinessRiskSummary = new CheckBusinessRiskResponse
+                    {
+                        TaxCode = mst,
+                        OverallStatus = BusinessRiskOverallStatus.NoAdverseRecord,
+                    },
+                });
+            }
+
+            if (mst == "0305554443")
+            {
+                return Results.Ok(new CheckInvoiceVendorRiskResponse
+                {
+                    TaxCode = mst,
+                    InvoiceDate = req!.InvoiceDate,
+                    TemporalVerdict = InvoiceTemporalVerdict.IssuedDuringAdverseNoticeWindow,
+                    ApplicableRegime = new ApplicableInvoiceRegime
+                    {
+                        RegimeLabel = "Post-2025-07-01 cashless regime",
+                        Gate4Approved = true,
+                        CashlessThresholdVnd = 5_000_000,
+                        CashlessProofRequired = CashlessProofRequirement.Mandatory,
+                    },
+                    TriggeringNotices =
+                    [
+                        new RiskEvidenceSignal
+                        {
+                            RecordId = "00000000-0000-4000-8000-000000000010",
+                            NoticeType = BusinessRiskNoticeType.TaxAbandonedAddress,
+                            SourceName = "GDT Public Disclosure",
+                            NoticeNumber = "TB-2026-001",
+                            IssuingAuthority = "Cục Thuế TP.HCM",
+                            NoticeDate = "2026-05-01",
+                            StatusSummaryVerbatim = "Người nộp thuế không hoạt động tại địa chỉ đã đăng ký.",
+                            SourceUrl = "https://tracuunnt.gdt.gov.vn",
+                            SyncedAt = "2026-05-15T00:00:00Z",
+                            MatchConfidence = BusinessRiskMatchConfidence.ExactMst,
+                            IsActive = true,
+                        },
+                    ],
+                    BusinessRiskSummary = new CheckBusinessRiskResponse
+                    {
+                        TaxCode = mst,
+                        OverallStatus = BusinessRiskOverallStatus.AdverseBulletinRecorded,
+                    },
+                });
+            }
+
+            return Results.Ok(new CheckInvoiceVendorRiskResponse
+            {
+                TaxCode = mst,
+                InvoiceDate = req!.InvoiceDate,
+                TemporalVerdict = InvoiceTemporalVerdict.NoNoticeRecordedVerifyDirectly,
+                ApplicableRegime = new ApplicableInvoiceRegime
+                {
+                    RegimeLabel = "Post-2025-07-01 cashless regime",
+                    Gate4Approved = true,
+                    CashlessThresholdVnd = 5_000_000,
+                    CashlessProofRequired = CashlessProofRequirement.Mandatory,
+                },
+                BusinessRiskSummary = new CheckBusinessRiskResponse
+                {
+                    TaxCode = mst,
+                    OverallStatus = BusinessRiskOverallStatus.NoAdverseRecord,
+                    OfficialDeepLinks = new OfficialDeepLinks
+                    {
+                        GdtTaxpayerLookup = "https://tracuunnt.gdt.gov.vn",
+                        GdtInvoiceRiskLookup = "https://tracuuhoadon.gdt.gov.vn",
+                    },
+                },
+            });
+        });
+
+        mock.MapPost("/v1/law/compliance/impact", async (HttpContext ctx) =>
+        {
+            var req = await ctx.Request.ReadFromJsonAsync<AssessRegulatoryImpactRequest>().ConfigureAwait(false);
+            var target = req?.NodeUri ?? req?.DocUri ?? "vn/nd/2020/123-2020-nd-cp";
+
+            if (target.Contains("38-2019-qh14", StringComparison.Ordinal))
+            {
+                return Results.Ok(new AssessRegulatoryImpactResponse
+                {
+                    TargetUri = target,
+                    DateA = req!.DateA,
+                    DateB = req.DateB,
+                    ImpactLevel = RegulatoryImpactLevel.Medium,
+                    ImpactBasis = RegulatoryImpactBasis.UnmappedTextChange,
+                    HumanReviewRequired = true,
+                    DiffSummary = new RegulatoryImpactDiffSummary
+                    {
+                        NodeUri = target,
+                        Changed = true,
+                        ReplacedHunks = 2,
+                        OperativeAmendingActs =
+                        [
+                            new OperativeAmendingAct
+                            {
+                                DocUri = "vn/luat/2024/56-2024-qh15",
+                                DocNumber = "56/2024/QH15",
+                                EffectiveDate = "2025-01-01",
+                                RelationType = CoreRelationType.Amends,
+                            },
+                        ],
+                    },
+                });
+            }
+
+            return Results.Ok(new AssessRegulatoryImpactResponse
+            {
+                TargetUri = target,
+                DateA = req!.DateA,
+                DateB = req.DateB,
+                ImpactLevel = RegulatoryImpactLevel.High,
+                ImpactBasis = RegulatoryImpactBasis.MappedObligations,
+                AffectedRuleCodes = ["EINVOICE_POS_MANDATE"],
+                HumanReviewRequired = true,
+                AddedObligations =
+                [
+                    new ComplianceObligation
+                    {
+                        RuleId = "00000000-0000-4000-8000-000000000099",
+                        RuleCode = "EINVOICE_POS_MANDATE",
+                        Domain = "einvoice",
+                        Title = "POS cash register e-invoice mandate",
+                        Status = "human_approved",
+                    },
+                ],
+                DiffSummary = new RegulatoryImpactDiffSummary
+                {
+                    NodeUri = target,
+                    Changed = true,
+                    AddedHunks = 3,
+                    OperativeAmendingActs =
+                    [
+                        new OperativeAmendingAct
+                        {
+                            DocUri = "vn/nd/2025/70-2025-nd-cp",
+                            DocNumber = "70/2025/NĐ-CP",
+                            EffectiveDate = "2025-06-01",
+                            RelationType = CoreRelationType.Amends,
+                        },
+                        // Include a VBHN entry to verify LegalComplianceGuard classifies it out of operative acts.
+                        new OperativeAmendingAct
+                        {
+                            DocUri = "vn/vbhn/2025/01-vbhn-btc",
+                            DocNumber = "01/VBHN-BTC",
+                            EffectiveDate = "2025-06-15",
+                            RelationType = CoreRelationType.Amends,
+                        },
+                    ],
+                    ConsolidatedSourceDocUri = "vn/vbhn/2025/01-vbhn-btc",
+                    ConsolidatedSourceDocNumber = "01/VBHN-BTC",
+                },
+            });
+        });
+
+        return mock;
+    }
+
+    private static async Task<HttpResponseMessage> PostSignedWebhookAsync(
+        HttpClient http,
+        string rawBody,
+        IReadOnlyDictionary<string, string> headers)
+    {
+        using var req = new HttpRequestMessage(HttpMethod.Post, "/webhooks/dos-law")
+        {
+            Content = new StringContent(rawBody, Encoding.UTF8, "application/json"),
+        };
+        foreach (var kv in headers)
+        {
+            req.Headers.TryAddWithoutValidation(kv.Key, kv.Value);
+        }
+
+        return await http.SendAsync(req).ConfigureAwait(false);
+    }
+
+    private static void ConfigureLoopbackTestHost(WebApplicationBuilder builder)
+    {
+        builder.WebHost.UseUrls("http://127.0.0.1:0");
+        builder.Logging.ClearProviders();
+    }
+
+    private static string GetServerAddress(WebApplication app)
+    {
+        var server = app.Services.GetRequiredService<IServer>();
+        var addresses = server.Features.Get<IServerAddressesFeature>()?.Addresses;
+        var address = addresses?.FirstOrDefault()
+            ?? throw new InvalidOperationException("Failed to resolve bound loopback Kestrel address.");
+        return address.TrimEnd('/');
+    }
+}
