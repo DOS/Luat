@@ -103,7 +103,28 @@ Mỗi phiên bản hiệu lực cụ thể của một `node_uri` được gán 
 
 ---
 
-## 6. Ví dụ dùng Helper trong `@dos.ai/law` & `dos-law`
+## 6. Văn bản hợp nhất (`vbhn`) và Văn bản sửa đổi có hiệu lực pháp lý trực tiếp
+
+Trong hệ thống pháp luật Việt Nam, **Văn bản hợp nhất** (`doc_type = vbhn`, ví dụ `03/VBHN-BTC` -> `vn/vbhn/2026/03-vbhn-btc`) là văn bản hợp nhất kỹ thuật phục vụ tra cứu từ văn bản gốc cùng các văn bản sửa đổi, bổ sung. Bản thân `vbhn` **không** trực tiếp tạo ra sửa đổi pháp lý mới — hiệu lực sửa đổi thuộc về các **văn bản sửa đổi có hiệu lực pháp lý trực tiếp** (*operative amending acts*, ví dụ `144/2026/NĐ-CP` -> `vn/nd/2026/144-nd-cp`, `421/2026/NĐ-CP` -> `vn/nd/2026/421-nd-cp`).
+
+### Quy tắc nhận diện `isConsolidatedLegalDocRef(docUri, docNumber)`
+
+Hệ thống và SDK phân loại một tham chiếu văn bản là Văn bản hợp nhất (`true`) khi thỏa **một trong hai** điều kiện sau:
+
+1. **Kiểm tra Canonical URI (`docUri`):** Sau khi cắt khoảng trắng đầu/cuối, `docUri` bắt đầu bằng `vn/vbhn/` (không phân biệt hoa/thường, `/^vn\/vbhn\//i`), hoặc khi phân tích bằng `parseLegalUri(docUri)` cho `docType === "vbhn"`. Nếu `docUri` sai định dạng, KHÔNG ném ngoại lệ mà bỏ qua lỗi phân tích và tiếp tục kiểm tra `docNumber`.
+2. **Kiểm tra số hiệu văn bản (`docNumber`):** Sau khi cắt khoảng trắng đầu/cuối, `docNumber` chứa token `vbhn` độc lập (không phân biệt hoa/thường), ngăn cách bởi đầu/cuối chuỗi, `/`, khoảng trắng hoặc `-`: `/(?:^|[\/\s-])vbhn(?:[\/\s-]|$)/i` (khớp `03/VBHN-BTC`, `12/VBHN-VPQH`, `VBHN 05/2026`; không khớp chuỗi con ngẫu nhiên).
+3. Ngược lại trả về `false` (văn bản gốc hoặc văn bản sửa đổi trực tiếp).
+
+### Phân tách nguồn truy xuất trong đánh giá tác động pháp lý
+
+Khi `assess_regulatory_impact` (`POST /v1/law/compliance/impact`) tính toán khác biệt điều khoản từ bản chụp `vbhn`:
+
+- Thông tin Văn bản hợp nhất BẮT BUỘC được ghi vào `diff_summary.consolidated_source_doc_number`, `diff_summary.consolidated_source_doc_uri` và `diff_summary.consolidated_source_effective_date` — không gán nhầm vào `amending_doc_*` hay `operative_amending_acts`.
+- Các luật, nghị định, thông tư thực sự ban hành sửa đổi được liệt kê trong `diff_summary.operative_amending_acts` (`OperativeAmendingAct[]`, mỗi phần tử gồm `doc_uri` và các trường tùy chọn `doc_number`, `effective_date`, `relation_type`, `affected_node_uris`).
+
+---
+
+## 7. Ví dụ dùng Helper trong `@dos.ai/law` & `dos-law`
 
 ### TypeScript (`@dos.ai/law`)
 

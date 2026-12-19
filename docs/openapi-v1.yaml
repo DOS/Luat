@@ -1783,6 +1783,14 @@ components:
       type: string
       enum: [none, low, medium, high, critical]
 
+    RegulatoryImpactBasis:
+      type: string
+      enum: [mapped_obligations, unmapped_text_change, no_change]
+      description: >-
+        Basis for the computed impact_level: mapped_obligations when matched human_approved
+        compliance obligations changed, unmapped_text_change when legal text changed without
+        mapped obligation deltas, or no_change when neither changed.
+
     ObligationSnapshot:
       type: object
       additionalProperties: false
@@ -1859,6 +1867,35 @@ components:
           type: string
           minLength: 1
 
+    OperativeAmendingAct:
+      type: object
+      additionalProperties: false
+      required:
+        - doc_uri
+      description: >-
+        Operative amending, replacing, repealing, or suspending normative act distinct from
+        an official consolidated text (VBHN).
+      properties:
+        doc_uri:
+          type: string
+          minLength: 8
+          maxLength: 256
+        doc_number:
+          type: [string, "null"]
+          minLength: 1
+        effective_date:
+          type: [string, "null"]
+          format: date
+        relation_type:
+          type: string
+          minLength: 1
+        affected_node_uris:
+          type: array
+          items:
+            type: string
+            minLength: 8
+            maxLength: 256
+
     RegulatoryImpactDiffSummary:
       type: object
       additionalProperties: false
@@ -1900,6 +1937,20 @@ components:
           minLength: 8
           maxLength: 256
         amendment_effective_date:
+          type: [string, "null"]
+          format: date
+        operative_amending_acts:
+          type: array
+          items:
+            $ref: "#/components/schemas/OperativeAmendingAct"
+        consolidated_source_doc_number:
+          type: [string, "null"]
+          minLength: 1
+        consolidated_source_doc_uri:
+          type: [string, "null"]
+          minLength: 8
+          maxLength: 256
+        consolidated_source_effective_date:
           type: [string, "null"]
           format: date
 
@@ -1979,6 +2030,8 @@ components:
           format: date
         impact_level:
           $ref: "#/components/schemas/RegulatoryImpactLevel"
+        impact_basis:
+          $ref: "#/components/schemas/RegulatoryImpactBasis"
         added_obligations:
           type: array
           items:

@@ -98,3 +98,24 @@ Every concrete temporal version of a `node_uri` is assigned a globally unique, t
 
 - Citations in `EvidencePack` responses and `Legal Wiki` pages MUST reference both `node_uri` (stable logical address) and `version_id` (immutable text snapshot).
 - If an article is amended on `2026-07-01`, `node_uri` stays `vn/nd/2020/123-nd-cp/art-10/cl-2`, while a new `version_id` is created for the new `valid_range`.
+
+---
+
+## 6. Official Consolidated Texts (`vbhn` — Văn bản hợp nhất) vs Operative Amending Acts
+
+Under Vietnamese legislative consolidation practice, an **Official Consolidated Text** (*Văn bản hợp nhất*, `doc_type = vbhn`, e.g. `03/VBHN-BTC` -> `vn/vbhn/2026/03-vbhn-btc`) is an editorial restatement combining a base normative document with its amendments for reference. A `vbhn` does **not** itself enact new legal amendments — legal force comes from the underlying **operative amending acts** (e.g. `144/2026/NĐ-CP` -> `vn/nd/2026/144-nd-cp`, `421/2026/NĐ-CP` -> `vn/nd/2026/421-nd-cp`).
+
+### `isConsolidatedLegalDocRef(docUri, docNumber)` Detection Rules
+
+Clients and impact-assessment engines classify a document reference as an official consolidated text (`true`) if **either** condition holds:
+
+1. **Canonical URI check (`docUri`):** After trimming whitespace, `docUri` starts with `vn/vbhn/` (case-insensitive, `/^vn\/vbhn\//i`), or parses via `parseLegalUri(docUri)` with `docType === "vbhn"`. Malformed `docUri` strings MUST NOT throw — ignore the parse error and fall back to the `docNumber` check.
+2. **Document number check (`docNumber`):** After trimming whitespace, `docNumber` contains `vbhn` as a case-insensitive standalone token bounded by start/end, `/`, whitespace, or `-`: `/(?:^|[\/\s-])vbhn(?:[\/\s-]|$)/i` (matches `03/VBHN-BTC`, `12/VBHN-VPQH`, `VBHN 05/2026`; does not match arbitrary substrings).
+3. Otherwise return `false` (operative amending or base normative act).
+
+### Provenance Attribution in Regulatory Impact Summaries
+
+When `assess_regulatory_impact` (`POST /v1/law/compliance/impact`) derives a clause diff from a `vbhn` snapshot:
+
+- The consolidated text reference MUST be recorded in `diff_summary.consolidated_source_doc_number`, `diff_summary.consolidated_source_doc_uri`, and `diff_summary.consolidated_source_effective_date` — never misattributed as `amending_doc_*` or inside `operative_amending_acts`.
+- The underlying amending decrees, laws, or circulars that actually enacted the change are listed in `diff_summary.operative_amending_acts` (`OperativeAmendingAct[]`, each carrying `doc_uri` and optional `doc_number`, `effective_date`, `relation_type`, and `affected_node_uris`).
