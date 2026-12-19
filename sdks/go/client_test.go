@@ -72,6 +72,15 @@ func TestConstantsAndParityLists(t *testing.T) {
 	if !reflect.DeepEqual(VietnamProvinceCodes, expected64) {
 		t.Fatalf("VietnamProvinceCodes mismatch with canonical TS/Python list")
 	}
+
+	expectedImpactBases := []RegulatoryImpactBasis{
+		RegulatoryImpactBasisMappedObligations,
+		RegulatoryImpactBasisUnmappedTextChange,
+		RegulatoryImpactBasisNoChange,
+	}
+	if !reflect.DeepEqual(RegulatoryImpactBases, expectedImpactBases) {
+		t.Fatalf("RegulatoryImpactBases = %v, want %v", RegulatoryImpactBases, expectedImpactBases)
+	}
 }
 
 func TestNewClientValidationAndBaseURLJoining(t *testing.T) {

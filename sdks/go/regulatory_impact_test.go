@@ -114,6 +114,96 @@ func TestRegulatoryImpactLevels(t *testing.T) {
 	}
 }
 
+func TestRegulatoryImpactBases(t *testing.T) {
+	want := []RegulatoryImpactBasis{
+		RegulatoryImpactBasisMappedObligations,
+		RegulatoryImpactBasisUnmappedTextChange,
+		RegulatoryImpactBasisNoChange,
+	}
+	if len(RegulatoryImpactBases) != len(want) {
+		t.Fatalf("len(RegulatoryImpactBases) = %d, want %d", len(RegulatoryImpactBases), len(want))
+	}
+	for i, w := range want {
+		if RegulatoryImpactBases[i] != w {
+			t.Errorf("RegulatoryImpactBases[%d] = %q, want %q", i, RegulatoryImpactBases[i], w)
+		}
+	}
+}
+
+func TestAssessRegulatoryImpactWith11148Fields(t *testing.T) {
+	payload := sampleAssessRegulatoryImpactResponse()
+	payload["impact_basis"] = "unmapped_text_change"
+	diffSummary := payload["diff_summary"].(map[string]any)
+	diffSummary["operative_amending_acts"] = []map[string]any{
+		{
+			"doc_uri":            "vn/nd/2025/70-2025-nd-cp",
+			"doc_number":         "70/2025/NĐ-CP",
+			"effective_date":     "2025-06-01",
+			"relation_type":      "amends",
+			"affected_node_uris": []string{"vn/nd/2020/123-nd-cp/art-10/cl-2"},
+		},
+		{
+			"doc_uri":            "vn/luat/2024/56-2024-qh15",
+			"doc_number":         nil,
+			"effective_date":     nil,
+			"relation_type":      "partially_repeals",
+			"affected_node_uris": []string{},
+		},
+	}
+	diffSummary["consolidated_source_doc_number"] = "01/VBHN-BTC"
+	diffSummary["consolidated_source_doc_uri"] = "vn/vbhn/2025/01-vbhn-btc"
+	diffSummary["consolidated_source_effective_date"] = "2025-06-15"
+
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(payload)
+	}))
+	defer srv.Close()
+
+	client, err := NewClient("dos_sk_test", WithBaseURL(srv.URL+"/v1/law"), WithHTTPClient(srv.Client()))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	res, err := client.AssessRegulatoryImpact(context.Background(), &AssessRegulatoryImpactRequest{
+		NodeURI:       "vn/nd/2020/123-nd-cp/art-10/cl-2",
+		DateA:         "2025-01-01",
+		DateB:         "2026-07-01",
+		EntityProfile: &EntityProfile{EntityType: EntityTypeSME},
+	})
+	if err != nil {
+		t.Fatalf("AssessRegulatoryImpact failed: %v", err)
+	}
+
+	if res.ImpactBasis != RegulatoryImpactBasisUnmappedTextChange {
+		t.Errorf("ImpactBasis = %q, want unmapped_text_change", res.ImpactBasis)
+	}
+	if len(res.DiffSummary.OperativeAmendingActs) != 2 {
+		t.Fatalf("len(OperativeAmendingActs) = %d, want 2", len(res.DiffSummary.OperativeAmendingActs))
+	}
+	first := res.DiffSummary.OperativeAmendingActs[0]
+	if first.DocURI != "vn/nd/2025/70-2025-nd-cp" ||
+		first.DocNumber == nil || *first.DocNumber != "70/2025/NĐ-CP" ||
+		first.EffectiveDate == nil || *first.EffectiveDate != "2025-06-01" ||
+		first.RelationType != "amends" ||
+		len(first.AffectedNodeURIs) != 1 || first.AffectedNodeURIs[0] != "vn/nd/2020/123-nd-cp/art-10/cl-2" {
+		t.Errorf("unexpected OperativeAmendingActs[0]: %+v", first)
+	}
+	second := res.DiffSummary.OperativeAmendingActs[1]
+	if second.DocURI != "vn/luat/2024/56-2024-qh15" || second.DocNumber != nil || second.EffectiveDate != nil || second.RelationType != "partially_repeals" {
+		t.Errorf("unexpected OperativeAmendingActs[1]: %+v", second)
+	}
+	if res.DiffSummary.ConsolidatedSourceDocNumber == nil || *res.DiffSummary.ConsolidatedSourceDocNumber != "01/VBHN-BTC" {
+		t.Errorf("unexpected ConsolidatedSourceDocNumber: %+v", res.DiffSummary.ConsolidatedSourceDocNumber)
+	}
+	if res.DiffSummary.ConsolidatedSourceDocURI == nil || *res.DiffSummary.ConsolidatedSourceDocURI != "vn/vbhn/2025/01-vbhn-btc" {
+		t.Errorf("unexpected ConsolidatedSourceDocURI: %+v", res.DiffSummary.ConsolidatedSourceDocURI)
+	}
+	if res.DiffSummary.ConsolidatedSourceEffectiveDate == nil || *res.DiffSummary.ConsolidatedSourceEffectiveDate != "2025-06-15" {
+		t.Errorf("unexpected ConsolidatedSourceEffectiveDate: %+v", res.DiffSummary.ConsolidatedSourceEffectiveDate)
+	}
+}
+
 func TestAssessRegulatoryImpactREST(t *testing.T) {
 	var capturedPath string
 	var capturedMethod string

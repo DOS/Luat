@@ -64,6 +64,8 @@ var (
 	yearPattern          = regexp.MustCompile(`^(19\d{2}|20\d{2}|21\d{2})$`)
 	docNumberSlugPattern = regexp.MustCompile(`^[a-z0-9](?:[a-z0-9-]{0,62}[a-z0-9])?$`)
 	nodeSegmentPattern   = regexp.MustCompile(`^(part|ch|sec|art|cl|pt|app)-([a-z0-9]+(?:-[a-z0-9]+)*)$`)
+	vbhnURIPrefixPattern = regexp.MustCompile(`(?i)^vn/vbhn/`)
+	vbhnDocNumberPattern = regexp.MustCompile(`(?i)(?:^|[/\s\p{Z}-])vbhn(?:[/\s\p{Z}-]|$)`)
 )
 
 // StructuralSegment represents a single structural node component in a Canonical URI.
@@ -289,4 +291,23 @@ func BuildNodeURI(docURI string, segments []StructuralSegment) (string, error) {
 		return "", err
 	}
 	return parsed.Raw, nil
+}
+
+// IsConsolidatedLegalDocRef reports whether docURI or docNumber refers to a
+// Vietnamese consolidated legal document (Văn bản hợp nhất / VBHN).
+func IsConsolidatedLegalDocRef(docURI, docNumber string) bool {
+	trimmedURI := strings.TrimSpace(docURI)
+	if trimmedURI != "" {
+		if vbhnURIPrefixPattern.MatchString(trimmedURI) {
+			return true
+		}
+		if parsed, err := ParseCanonicalURI(trimmedURI); err == nil && parsed.DocType == DocTypeVBHN {
+			return true
+		}
+	}
+	trimmedNumber := strings.TrimSpace(docNumber)
+	if trimmedNumber != "" && vbhnDocNumberPattern.MatchString(trimmedNumber) {
+		return true
+	}
+	return false
 }

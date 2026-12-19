@@ -123,6 +123,8 @@ runTest('Version and Constants match evidence-pack schema and OpenAPI v1', stati
     assertSame(['equal', 'delete', 'insert'], Constants::WORD_DIFF_OPS, 'WORD_DIFF_OPS');
     assertSame(['none', 'low', 'medium', 'high', 'critical'], Constants::REGULATORY_IMPACT_LEVELS, 'REGULATORY_IMPACT_LEVELS');
     assertSame(Constants::REGULATORY_IMPACT_LEVELS, \Dos\Law\REGULATORY_IMPACT_LEVELS, 'ns REGULATORY_IMPACT_LEVELS');
+    assertSame(['mapped_obligations', 'unmapped_text_change', 'no_change'], Constants::REGULATORY_IMPACT_BASES, 'REGULATORY_IMPACT_BASES');
+    assertSame(Constants::REGULATORY_IMPACT_BASES, \Dos\Law\REGULATORY_IMPACT_BASES, 'ns REGULATORY_IMPACT_BASES');
     assertSame(['sme', 'hkd', 'llc', 'jsc', 'fdi', 'individual', 'other'], Constants::ENTITY_TYPES, 'ENTITY_TYPES');
     assertSame(Constants::ENTITY_TYPES, \Dos\Law\ENTITY_TYPES, 'ns ENTITY_TYPES');
     assertSame(['deduction', 'direct', 'presumptive'], Constants::TAX_METHODS, 'TAX_METHODS');
@@ -238,6 +240,37 @@ runTest('Uri passes all 23 SHARED_URI_VECTORS and builders', static function ():
         ]),
         'buildNodeUri'
     );
+
+    // Consolidated legal document (VBHN) detection (#11148)
+    $vbhnCases = [
+        ['vn/vbhn/2025/01-vbhn-vpqh', null, true],
+        ['vn/vbhn/2025/01-vbhn-vpqh/art-10/cl-2', '', true],
+        ['VN/VBHN/2025/01-vbhn-vpqh', null, true],
+        ['  vn/vbhn/2025/01-vbhn-vpqh  ', null, true],
+        [null, '01/VBHN-VPQH', true],
+        ['', '12/vbhn-btc', true],
+        [null, 'VBHN 05/2025', true],
+        [null, '01/2025/VBHN', true],
+        [null, 'VBHN', true],
+        [null, '01-vbhn-2025', true],
+        [null, "01/VBHN\tVPQH", true],
+        [null, "01/VBHN\u{00A0}VPQH", true],
+        ['vn/nd/2020/123-nd-cp', '01/VBHN-BTC', true],
+        [null, null, false],
+        ['', '', false],
+        ['   ', '   ', false],
+        ['vn/nd/2020/123-nd-cp', '123/2020/NĐ-CP', false],
+        ['vn/luat/2019/38-2019-qh14', '38/2019/QH14', false],
+        ['vn/nd/2020/123-nd-cp', '01/VBHNA-VPQH', false],
+        ['vn/nd/2020/123-nd-cp', '01/XVBHN-VPQH', false],
+        ['vn/nd/2020/123-nd-cp', '01/VBHN_VPQH', false],
+        ['vn/nd/2020/01-vbhn-vpqh', '', false],
+    ];
+    foreach ($vbhnCases as [$docUri, $docNumber, $want]) {
+        $label = sprintf('isConsolidatedLegalDocRef(%s, %s)', json_encode($docUri), json_encode($docNumber));
+        assertSame($want, Uri::isConsolidatedLegalDocRef($docUri, $docNumber), $label);
+        assertSame($want, \Dos\Law\isConsolidatedLegalDocRef($docUri, $docNumber), 'ns ' . $label);
+    }
 });
 
 // =========================================================================
@@ -831,6 +864,7 @@ switch ($route) {
             'date_a' => $body['date_a'] ?? '',
             'date_b' => $body['date_b'] ?? '',
             'impact_level' => 'high',
+            'impact_basis' => 'mapped_obligations',
             'added_obligations' => [],
             'modified_obligations' => [],
             'removed_obligations' => [],
@@ -848,6 +882,18 @@ switch ($route) {
                 'amending_doc_number' => '70/2025/NĐ-CP',
                 'amending_doc_uri' => 'vn/nd/2025/70-2025-nd-cp',
                 'amendment_effective_date' => '2025-06-01',
+                'operative_amending_acts' => [
+                    [
+                        'doc_uri' => 'vn/nd/2025/70-2025-nd-cp',
+                        'doc_number' => '70/2025/NĐ-CP',
+                        'effective_date' => '2025-06-01',
+                        'relation_type' => 'amends',
+                        'affected_node_uris' => [$targetUri],
+                    ],
+                ],
+                'consolidated_source_doc_number' => '01/VBHN-BTC',
+                'consolidated_source_doc_uri' => 'vn/vbhn/2025/01-vbhn-btc',
+                'consolidated_source_effective_date' => '2025-06-15',
             ],
             'source_version_ids' => ['01950000-0000-7000-8000-000000000072'],
             'human_review_required' => true,
@@ -1010,8 +1056,14 @@ PHP;
             ]);
             assertSame('vn/nd/2020/123-nd-cp/art-10/cl-2', $impact['target_uri'], "{$modeName} assessRegulatoryImpact target_uri");
             assertSame('high', $impact['impact_level'], "{$modeName} assessRegulatoryImpact impact_level");
+            assertSame('mapped_obligations', $impact['impact_basis'] ?? '', "{$modeName} assessRegulatoryImpact impact_basis");
             assertSame(true, $impact['human_review_required'], "{$modeName} assessRegulatoryImpact human_review_required");
             assertSame(true, $impact['diff_summary']['changed'] ?? false, "{$modeName} assessRegulatoryImpact diff_summary.changed");
+            assertSame(1, count($impact['diff_summary']['operative_amending_acts'] ?? []), "{$modeName} assessRegulatoryImpact operative_amending_acts");
+            assertSame('vn/nd/2025/70-2025-nd-cp', $impact['diff_summary']['operative_amending_acts'][0]['doc_uri'] ?? '', "{$modeName} assessRegulatoryImpact operative_amending_acts[0].doc_uri");
+            assertSame('01/VBHN-BTC', $impact['diff_summary']['consolidated_source_doc_number'] ?? '', "{$modeName} assessRegulatoryImpact consolidated_source_doc_number");
+            assertSame('vn/vbhn/2025/01-vbhn-btc', $impact['diff_summary']['consolidated_source_doc_uri'] ?? '', "{$modeName} assessRegulatoryImpact consolidated_source_doc_uri");
+            assertSame('2025-06-15', $impact['diff_summary']['consolidated_source_effective_date'] ?? '', "{$modeName} assessRegulatoryImpact consolidated_source_effective_date");
 
             $sub = $client->subscribeChanges(['domains' => ['tax'], 'webhook_url' => 'https://example.com/hook']);
             assertSame('example.com', $sub['webhook_url_host'], "{$modeName} subscribeChanges");

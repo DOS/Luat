@@ -35,6 +35,32 @@ var RegulatoryImpactLevels = []RegulatoryImpactLevel{
 	RegulatoryImpactLevelCritical,
 }
 
+// RegulatoryImpactBasis explains what drove the regulatory impact assessment result.
+type RegulatoryImpactBasis string
+
+const (
+	RegulatoryImpactBasisMappedObligations  RegulatoryImpactBasis = "mapped_obligations"
+	RegulatoryImpactBasisUnmappedTextChange RegulatoryImpactBasis = "unmapped_text_change"
+	RegulatoryImpactBasisNoChange           RegulatoryImpactBasis = "no_change"
+)
+
+// RegulatoryImpactBases lists all 3 canonical RegulatoryImpactBasis values.
+var RegulatoryImpactBases = []RegulatoryImpactBasis{
+	RegulatoryImpactBasisMappedObligations,
+	RegulatoryImpactBasisUnmappedTextChange,
+	RegulatoryImpactBasisNoChange,
+}
+
+// OperativeAmendingAct identifies an underlying operative amending act that modified
+// provisions between date_a and date_b (particularly when comparing consolidated VBHN texts).
+type OperativeAmendingAct struct {
+	DocURI           string   `json:"doc_uri"`
+	DocNumber        *string  `json:"doc_number,omitempty"`
+	EffectiveDate    *string  `json:"effective_date,omitempty"`
+	RelationType     string   `json:"relation_type"`
+	AffectedNodeURIs []string `json:"affected_node_uris"`
+}
+
 var (
 	entityTypeSet = map[EntityType]struct{}{
 		EntityTypeSME:        {},
@@ -69,16 +95,20 @@ type ModifiedObligationDelta struct {
 
 // RegulatoryImpactDiffSummary summarizes the clause-level legal text diff between date_a and date_b.
 type RegulatoryImpactDiffSummary struct {
-	NodeURI                string  `json:"node_uri"`
-	VersionAID             *string `json:"version_a_id"`
-	VersionBID             *string `json:"version_b_id"`
-	Changed                bool    `json:"changed"`
-	AddedHunks             int     `json:"added_hunks"`
-	DeletedHunks           int     `json:"deleted_hunks"`
-	ReplacedHunks          int     `json:"replaced_hunks"`
-	AmendingDocNumber      *string `json:"amending_doc_number,omitempty"`
-	AmendingDocURI         *string `json:"amending_doc_uri,omitempty"`
-	AmendmentEffectiveDate *string `json:"amendment_effective_date,omitempty"`
+	NodeURI                         string                 `json:"node_uri"`
+	VersionAID                      *string                `json:"version_a_id"`
+	VersionBID                      *string                `json:"version_b_id"`
+	Changed                         bool                   `json:"changed"`
+	AddedHunks                      int                    `json:"added_hunks"`
+	DeletedHunks                    int                    `json:"deleted_hunks"`
+	ReplacedHunks                   int                    `json:"replaced_hunks"`
+	AmendingDocNumber               *string                `json:"amending_doc_number,omitempty"`
+	AmendingDocURI                  *string                `json:"amending_doc_uri,omitempty"`
+	AmendmentEffectiveDate          *string                `json:"amendment_effective_date,omitempty"`
+	OperativeAmendingActs           []OperativeAmendingAct `json:"operative_amending_acts,omitempty"`
+	ConsolidatedSourceDocNumber     *string                `json:"consolidated_source_doc_number,omitempty"`
+	ConsolidatedSourceDocURI        *string                `json:"consolidated_source_doc_uri,omitempty"`
+	ConsolidatedSourceEffectiveDate *string                `json:"consolidated_source_effective_date,omitempty"`
 }
 
 // AssessRegulatoryImpactRequest specifies parameters for POST /compliance/impact
@@ -101,6 +131,7 @@ type AssessRegulatoryImpactResponse struct {
 	DateA               string                      `json:"date_a"`
 	DateB               string                      `json:"date_b"`
 	ImpactLevel         RegulatoryImpactLevel       `json:"impact_level"`
+	ImpactBasis         RegulatoryImpactBasis       `json:"impact_basis,omitempty"`
 	AddedObligations    []ObligationSnapshot        `json:"added_obligations"`
 	ModifiedObligations []ModifiedObligationDelta   `json:"modified_obligations"`
 	RemovedObligations  []ObligationSnapshot        `json:"removed_obligations"`

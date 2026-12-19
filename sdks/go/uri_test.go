@@ -135,3 +135,42 @@ func TestRejectsMalformedURIs(t *testing.T) {
 		}
 	}
 }
+
+func TestIsConsolidatedLegalDocRef(t *testing.T) {
+	cases := []struct {
+		name      string
+		docURI    string
+		docNumber string
+		want      bool
+	}{
+		{"canonical vbhn doc URI", "vn/vbhn/2025/01-vbhn-vpqh", "", true},
+		{"canonical vbhn node URI", "vn/vbhn/2025/01-vbhn-vpqh/art-10/cl-2", "", true},
+		{"uppercase vbhn URI prefix", "VN/VBHN/2025/01-vbhn-vpqh", "", true},
+		{"trimmed vbhn URI", "  vn/vbhn/2025/01-vbhn-vpqh  ", "", true},
+		{"docNumber slash hyphen", "", "01/VBHN-VPQH", true},
+		{"docNumber lowercase", "", "12/vbhn-btc", true},
+		{"docNumber leading VBHN space", "", "VBHN 05/2025", true},
+		{"docNumber trailing VBHN", "", "01/2025/VBHN", true},
+		{"docNumber exact VBHN", "", "VBHN", true},
+		{"docNumber hyphen surrounded", "", "01-vbhn-2025", true},
+		{"docNumber tab separator", "", "01/VBHN\tVPQH", true},
+		{"docNumber NBSP separator", "", "01/VBHN\u00a0VPQH", true},
+		{"non-vbhn URI with vbhn docNumber", "vn/nd/2020/123-nd-cp", "01/VBHN-BTC", true},
+		{"empty both", "", "", false},
+		{"whitespace both", "   ", "   ", false},
+		{"standard nd", "vn/nd/2020/123-nd-cp", "123/2020/NĐ-CP", false},
+		{"standard luat", "vn/luat/2019/38-2019-qh14", "38/2019/QH14", false},
+		{"substring VBHNA rejected", "vn/nd/2020/123-nd-cp", "01/VBHNA-VPQH", false},
+		{"substring XVBHN rejected", "vn/nd/2020/123-nd-cp", "01/XVBHN-VPQH", false},
+		{"underscore boundary rejected", "vn/nd/2020/123-nd-cp", "01/VBHN_VPQH", false},
+		{"nd URI with vbhn in slug only", "vn/nd/2020/01-vbhn-vpqh", "", false},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := IsConsolidatedLegalDocRef(tc.docURI, tc.docNumber); got != tc.want {
+				t.Errorf("IsConsolidatedLegalDocRef(%q, %q) = %v, want %v", tc.docURI, tc.docNumber, got, tc.want)
+			}
+		})
+	}
+}

@@ -304,6 +304,13 @@ if (!class_exists(Constants::class, false)) {
         'critical',
     ];
 
+    /** @var list<string> Canonical Regulatory Impact Assessment impact basis values. */
+    public const REGULATORY_IMPACT_BASES = [
+        'mapped_obligations',
+        'unmapped_text_change',
+        'no_change',
+    ];
+
     /** @var list<string> Canonical compliance entity_profile entity_type values. */
     public const ENTITY_TYPES = [
         'sme',
@@ -426,6 +433,7 @@ if (!defined('Dos\\Law\\LAW_ERROR_CODES')) {
     define('Dos\\Law\\BUSINESS_RISK_CORRECTION_STATUSES', Constants::BUSINESS_RISK_CORRECTION_STATUSES);
     define('Dos\\Law\\WORD_DIFF_OPS', Constants::WORD_DIFF_OPS);
     define('Dos\\Law\\REGULATORY_IMPACT_LEVELS', Constants::REGULATORY_IMPACT_LEVELS);
+    define('Dos\\Law\\REGULATORY_IMPACT_BASES', Constants::REGULATORY_IMPACT_BASES);
     define('Dos\\Law\\ENTITY_TYPES', Constants::ENTITY_TYPES);
     define('Dos\\Law\\TAX_METHODS', Constants::TAX_METHODS);
     define('Dos\\Law\\VIETNAM_PROVINCE_CODES', Constants::VIETNAM_PROVINCE_CODES);
