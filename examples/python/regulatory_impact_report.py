@@ -163,6 +163,13 @@ def format_regulatory_impact_markdown(result: dict[str, Any]) -> str:
                 "> **[FAIL-CLOSED] Unmapped Statutory Text Change:** Statutory text changed between `date_a` and `date_b`, but zero `human_approved` compliance obligation rules are mapped to this target yet. Do NOT treat this change as `low` or no-impact — escalate for qualified Vietnamese legal/compliance review.",
             ]
         )
+    elif not basis_recognized:
+        lines.extend(
+            [
+                "",
+                f"> **[FAIL-CLOSED] Unrecognized or Missing `impact_basis` (`{basis}`):** Do NOT rely on `impact_level` (`{result['impact_level']}`) without verifying statutory diffs (`diff_summary.changed={str(bool(diff_summary.get('changed'))).lower()}`) and escalating for qualified Vietnamese legal/compliance review.",
+            ]
+        )
 
     lines.extend(["", "## Operative Amending Acts"])
     if not operative_acts:

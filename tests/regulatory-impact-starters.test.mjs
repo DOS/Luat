@@ -117,6 +117,35 @@ describe("Regulatory Impact Assessment TS & Python starters (#11148)", () => {
     const md = formatRegulatoryImpactMarkdown(unmapped);
     assert.ok(md.includes("[FAIL-CLOSED] Unmapped Statutory Text Change"));
     assert.ok(md.includes("Do NOT treat this change as `low`"));
+
+    const missingBasis = buildMockImpactResponse();
+    delete missingBasis.impact_basis;
+    const mdMissing = formatRegulatoryImpactMarkdown(missingBasis);
+    assert.ok(mdMissing.includes("[FAIL-CLOSED] Unrecognized or Missing `impact_basis`"));
+
+    const pyCheck = spawnSync(
+      PYTHON_BIN,
+      [
+        "-c",
+        `import sys
+sys.path.insert(0, ${JSON.stringify(join(REPO_ROOT, "examples/python"))})
+import regulatory_impact_report as mod
+r = mod.build_mock_impact_response()
+r.pop("impact_basis", None)
+r["diff_summary"]["operative_amending_acts"].insert(0, {"doc_uri": "vn/vbhn/2025/01-vbhn-btc", "doc_number": "01/VBHN-BTC", "effective_date": "2025-06-15", "relation_type": "amends", "affected_node_uris": []})
+op, cons = mod.separate_operative_from_consolidated(r)
+assert len(op) == 1 and op[0]["doc_uri"] == "vn/nd/2025/70-nd-cp"
+assert len(cons) == 1 and cons[0]["doc_uri"] == "vn/vbhn/2025/01-vbhn-btc"
+md = mod.format_regulatory_impact_markdown(r)
+assert "[FAIL-CLOSED] Unrecognized or Missing" in md`,
+      ],
+      {
+        cwd: REPO_ROOT,
+        encoding: "utf8",
+        env: { ...process.env, PYTHONPATH: join(REPO_ROOT, "sdks/python/src") },
+      }
+    );
+    assert.equal(pyCheck.status, 0, `Python fail-closed check failed: ${pyCheck.stderr || pyCheck.stdout}`);
   });
 
   it("maintains strict boundary and secret hygiene across both starters", () => {

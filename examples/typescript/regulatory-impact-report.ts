@@ -160,6 +160,11 @@ export function formatRegulatoryImpactMarkdown(
       "",
       "> **[FAIL-CLOSED] Unmapped Statutory Text Change:** Statutory text changed between `date_a` and `date_b`, but zero `human_approved` compliance obligation rules are mapped to this target yet. Do NOT treat this change as `low` or no-impact — escalate for qualified Vietnamese legal/compliance review."
     );
+  } else if (!basisRecognized) {
+    lines.push(
+      "",
+      `> **[FAIL-CLOSED] Unrecognized or Missing \`impact_basis\` (\`${basis}\`):** Do NOT rely on \`impact_level\` (\`${result.impact_level}\`) without verifying statutory diffs (\`diff_summary.changed=${String(result.diff_summary.changed)}\`) and escalating for qualified Vietnamese legal/compliance review.`
+    );
   }
 
   lines.push("", "## Operative Amending Acts");
