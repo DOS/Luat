@@ -59,6 +59,7 @@ RelationType = Literal[
     "suspended_by",
 ]
 ImpactLevel = Literal["low", "medium", "high", "critical"]
+RegulatoryImpactLevel = Literal["none", "low", "medium", "high", "critical"]
 WikiVerificationStatus = Literal["auto_generated", "stale", "verified"]
 CitationVerdict = Literal[
     "supported",
@@ -424,6 +425,74 @@ class EntityProfile(TypedDict):
     employee_count: NotRequired[int]
     region_code: NotRequired[str]
     tax_method: NotRequired[TaxMethod]
+
+
+class ObligationSnapshot(TypedDict):
+    rule_id: str
+    rule_code: str
+    domain: str
+    title: str
+    due_date: str | None
+    status: Literal["human_approved"]
+    source_version_ids: list[str]
+    details_jsonb: dict[str, Any]
+
+
+class ModifiedObligationDelta(TypedDict):
+    rule_code: str
+    domain: str
+    title: str
+    before: ObligationSnapshot
+    after: ObligationSnapshot
+    changed_fields: list[str]
+    change_summary: str
+
+
+class RegulatoryImpactDiffSummary(TypedDict):
+    node_uri: str
+    version_a_id: str | None
+    version_b_id: str | None
+    changed: bool
+    added_hunks: int
+    deleted_hunks: int
+    replaced_hunks: int
+    amending_doc_number: NotRequired[str | None]
+    amending_doc_uri: NotRequired[str | None]
+    amendment_effective_date: NotRequired[str | None]
+
+
+class AssessRegulatoryImpactRequest(TypedDict):
+    """Request payload for deterministic before-vs-after regulatory impact assessment.
+
+    tenant_org_id is bound exclusively server-side from the verified gateway
+    claim and is intentionally omitted.
+    """
+
+    date_a: str
+    date_b: str
+    node_uri: NotRequired[str]
+    doc_uri: NotRequired[str]
+    entity_profile: NotRequired[EntityProfile]
+    entity_profile_id: NotRequired[str]
+    project_id: NotRequired[str]
+    domains: NotRequired[list[str]]
+
+
+class AssessRegulatoryImpactResponse(TypedDict):
+    target_uri: str
+    date_a: str
+    date_b: str
+    impact_level: RegulatoryImpactLevel
+    added_obligations: list[ObligationSnapshot]
+    modified_obligations: list[ModifiedObligationDelta]
+    removed_obligations: list[ObligationSnapshot]
+    affected_rule_codes: list[str]
+    action_items: list[str]
+    transition_notes: list[str]
+    diff_summary: RegulatoryImpactDiffSummary
+    source_version_ids: list[str]
+    human_review_required: Literal[True]
+    warnings: list[str]
 
 
 WatchSubscriptionScope = Literal["legal", "business_risk_mst", "both"]

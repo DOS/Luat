@@ -24,6 +24,7 @@ from .client import (
     DosLawApiError,
     HttpResponse,
     HttpTransport,
+    _build_assess_regulatory_impact_payload,
     _build_browse_catalog_query,
     _build_search_laws_payload,
     _compute_retry_delay_seconds,
@@ -40,6 +41,7 @@ from .types import (
     AddMstWatchlistItemInput,
     AddMstWatchlistResponse,
     AnnotationKind,
+    AssessRegulatoryImpactResponse,
     BrowseCatalogOutput,
     BrowseCatalogSort,
     CatalogDocTypeInput,
@@ -534,6 +536,36 @@ class AsyncDosLawClient(_AsyncHttpBase):
         return await self._request(
             "POST",
             "/compliance/obligations",
+            body=payload,
+            retryable=True,
+        )
+
+    async def assess_regulatory_impact(
+        self,
+        *,
+        date_a: str,
+        date_b: str,
+        node_uri: str | None = None,
+        doc_uri: str | None = None,
+        entity_profile: EntityProfile | Mapping[str, Any] | None = None,
+        entity_profile_id: str | None = None,
+        project_id: str | None = None,
+        domains: Sequence[str] | None = None,
+    ) -> AssessRegulatoryImpactResponse:
+        # tenant_org_id is strictly server-bound and never accepted here.
+        payload = _build_assess_regulatory_impact_payload(
+            date_a=date_a,
+            date_b=date_b,
+            node_uri=node_uri,
+            doc_uri=doc_uri,
+            entity_profile=entity_profile,
+            entity_profile_id=entity_profile_id,
+            project_id=project_id,
+            domains=domains,
+        )
+        return await self._request(
+            "POST",
+            "/compliance/impact",
             body=payload,
             retryable=True,
         )
@@ -1041,6 +1073,31 @@ class AsyncDosLawMcpClient(_AsyncHttpBase):
             {"entity_profile": dict(entity_profile), "period_ym": period_ym},
         )
 
+    async def assess_regulatory_impact(
+        self,
+        *,
+        date_a: str,
+        date_b: str,
+        node_uri: str | None = None,
+        doc_uri: str | None = None,
+        entity_profile: EntityProfile | Mapping[str, Any] | None = None,
+        entity_profile_id: str | None = None,
+        project_id: str | None = None,
+        domains: Sequence[str] | None = None,
+    ) -> Any:
+        # tenant_org_id is strictly server-bound and never accepted here.
+        args = _build_assess_regulatory_impact_payload(
+            date_a=date_a,
+            date_b=date_b,
+            node_uri=node_uri,
+            doc_uri=doc_uri,
+            entity_profile=entity_profile,
+            entity_profile_id=entity_profile_id,
+            project_id=project_id,
+            domains=domains,
+        )
+        return await self.call_tool("assess_regulatory_impact", args)
+
     async def subscribe_changes(
         self,
         *,
@@ -1165,6 +1222,16 @@ _ASYNC_TOOL_DISPATCH: dict[
         subscription_scope=a.get("subscription_scope"),
         delivery_mode=a.get("delivery_mode"),
     ),
+    "assess_regulatory_impact": lambda c, a: c.assess_regulatory_impact(
+        date_a=a["date_a"],
+        date_b=a["date_b"],
+        node_uri=a.get("node_uri"),
+        doc_uri=a.get("doc_uri"),
+        entity_profile=a.get("entity_profile"),
+        entity_profile_id=a.get("entity_profile_id"),
+        project_id=a.get("project_id"),
+        domains=a.get("domains"),
+    ),
     "check_business_risk": lambda c, a: c.check_business_risk(
         tax_code=a["tax_code"],
         include_industries=a.get("include_industries"),
@@ -1189,20 +1256,27 @@ async def async_execute_law_tool(
     include_paid: bool = True,
     read_only_only: bool = False,
     include_business_risk: bool = True,
+    include_regulatory_impact: bool = False,
     names: Sequence[LawToolName] | None = None,
 ) -> Any:
-    """Async counterpart of `execute_law_tool` with policy filters and tenant_org_id stripping."""
+    """Async counterpart of `execute_law_tool` with policy filters and tenant_org_id guard."""
     allowed = {
         item["name"]
         for item in get_law_tool_definitions(
             include_paid=include_paid,
             read_only_only=read_only_only,
             include_business_risk=include_business_risk,
+            include_regulatory_impact=include_regulatory_impact,
             names=names,
         )
     }
     if name not in allowed:
         raise ValueError(f"Disallowed or unknown DOS Law tool: {name}")
+
+    if name == "assess_regulatory_impact" and "tenant_org_id" in arguments:
+        raise ValueError(
+            "tenant_org_id is strictly server-bound and must not be provided."
+        )
 
     handler = _ASYNC_TOOL_DISPATCH.get(name)
     if handler is None:
