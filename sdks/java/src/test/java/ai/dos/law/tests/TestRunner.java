@@ -116,6 +116,12 @@ public final class TestRunner {
         assertEquals(14, LawConstants.CANONICAL_MCP_TOOLS.size(), "14 MCP tools");
         assertEquals("search_laws", LawConstants.CANONICAL_MCP_TOOLS.get(0), "first MCP tool");
         assertEquals("check_invoice_vendor_risk", LawConstants.CANONICAL_MCP_TOOLS.get(13), "last MCP tool");
+        assertEquals(
+            List.of("mapped_obligations", "unmapped_text_change", "no_change"),
+            LawConstants.REGULATORY_IMPACT_BASES,
+            "REGULATORY_IMPACT_BASES"
+        );
+        assertEquals(3, LawConstants.REGULATORY_IMPACT_BASIS_SET.size(), "REGULATORY_IMPACT_BASIS_SET size");
     }
 
     // -------------------------------------------------------------------------
@@ -207,6 +213,40 @@ public final class TestRunner {
             )),
             "buildNodeUri"
         );
+
+        // Golden VBHN consolidated legal document reference vectors (#11148)
+        record VbhnVec(String docUri, String docNumber, boolean expected, String label) {
+        }
+        List<VbhnVec> vbhnVectors = List.of(
+            new VbhnVec("vn/vbhn/2026/03-vbhn-btc", null, true, "canonical vbhn doc URI"),
+            new VbhnVec("vn/vbhn/2026/03-vbhn-btc/art-4", null, true, "canonical vbhn node URI"),
+            new VbhnVec("VN/VBHN/2026/03-VBHN-BTC", null, true, "uppercase vbhn URI prefix"),
+            new VbhnVec("  vn/vbhn/2026/03-vbhn-btc  ", null, true, "trimmed vbhn URI"),
+            new VbhnVec("vn/nd/2025/181-nd-cp", "03/VBHN-BTC", true, "non-vbhn URI with VBHN doc number"),
+            new VbhnVec("not-a-uri", "03/VBHN-BTC", true, "malformed URI falls back to doc number"),
+            new VbhnVec(null, "03/VBHN-BTC", true, "slash-hyphen VBHN doc number"),
+            new VbhnVec(null, "VBHN", true, "bare uppercase VBHN"),
+            new VbhnVec(null, "vbhn", true, "bare lowercase vbhn"),
+            new VbhnVec(null, "03 VBHN BTC", true, "space-delimited VBHN"),
+            new VbhnVec(null, "03\u00A0VBHN\u00A0BTC", true, "NBSP-delimited VBHN"),
+            new VbhnVec(null, "12-vbhn-2026", true, "hyphen-delimited vbhn"),
+            new VbhnVec(null, "VBHN/03", true, "leading VBHN slash"),
+            new VbhnVec(null, "03/vbhn", true, "trailing vbhn slash"),
+            new VbhnVec("vn/nd/2026/144-nd-cp", "144/2026/N\u0110-CP", false, "operative amending decree"),
+            new VbhnVec("vn/nd/2026/144-nd-cp", null, false, "non-vbhn URI only"),
+            new VbhnVec(null, "03/VBHN2026-BTC", false, "vbhn attached to digits"),
+            new VbhnVec(null, "myvbhn", false, "vbhn substring inside word"),
+            new VbhnVec(null, "03_VBHN_BTC", false, "underscore-delimited VBHN"),
+            new VbhnVec(null, null, false, "both null"),
+            new VbhnVec("   ", "   ", false, "both whitespace")
+        );
+        for (VbhnVec v : vbhnVectors) {
+            assertEquals(
+                v.expected(),
+                CanonicalUri.isConsolidatedLegalDocRef(v.docUri(), v.docNumber()),
+                "isConsolidatedLegalDocRef: " + v.label()
+            );
+        }
     }
 
     // -------------------------------------------------------------------------
@@ -364,6 +404,18 @@ public final class TestRunner {
                 sendJson(ex, 200, "[{\"id\":\"ann-1\",\"kind\":\"bookmark\",\"node_uri\":\"vn/nd/2020/123-nd-cp/art-10\"}]");
                 return;
             }
+            if ("POST".equals(method) && "/v1/law/compliance/impact".equals(path)) {
+                sendJson(ex, 200, "{\"ok\":true,\"target_uri\":\"vn/nd/2025/181-nd-cp\",\"impact_level\":\"low\","
+                    + "\"impact_basis\":\"unmapped_text_change\",\"human_review_required\":true,"
+                    + "\"diff_summary\":{\"node_uri\":\"vn/nd/2025/181-nd-cp\",\"changed\":true,"
+                    + "\"operative_amending_acts\":[{\"doc_uri\":\"vn/nd/2026/144-nd-cp\",\"doc_number\":\"144/2026/N\\u0110-CP\","
+                    + "\"effective_date\":\"2026-06-20\",\"relation_type\":\"amends\","
+                    + "\"affected_node_uris\":[\"vn/nd/2025/181-nd-cp/art-4\"]}],"
+                    + "\"consolidated_source_doc_number\":\"03/VBHN-BTC\","
+                    + "\"consolidated_source_doc_uri\":\"vn/vbhn/2026/03-vbhn-btc\","
+                    + "\"consolidated_source_effective_date\":\"2026-11-26\"}}");
+                return;
+            }
             sendJson(ex, 200, "{\"ok\":true,\"method\":\"" + method + "\",\"path\":\"" + path + "\",\"deleted\":true}");
         });
         server.start();
@@ -383,7 +435,16 @@ public final class TestRunner {
             c.getWikiTopicBySlug("hoa-don-dien-tu", true);
             c.verifyCitation(Map.of("claim_text", "claim", "cited_doc_number", "123/2020/ND-CP"));
             c.checkObligations(Map.of("entity_profile", Map.of("entity_type", "sme"), "period_ym", "2026-07"));
-            c.assessRegulatoryImpact(Map.of("node_uri", "vn/nd/2020/123-nd-cp/art-10", "date_a", "2025-01-01", "date_b", "2026-07-01", "entity_profile", Map.of("entity_type", "sme")));
+            Map<String, Object> impact = c.assessRegulatoryImpact(Map.of("node_uri", "vn/nd/2020/123-nd-cp/art-10", "date_a", "2025-01-01", "date_b", "2026-07-01", "entity_profile", Map.of("entity_type", "sme")));
+            assertEquals("unmapped_text_change", impact.get("impact_basis"), "assessRegulatoryImpact impact_basis");
+            Map<String, Object> diffSummary = Json.asObject(impact.get("diff_summary"));
+            assertTrue(diffSummary != null, "diff_summary present");
+            assertEquals("03/VBHN-BTC", diffSummary.get("consolidated_source_doc_number"), "consolidated_source_doc_number");
+            assertEquals("vn/vbhn/2026/03-vbhn-btc", diffSummary.get("consolidated_source_doc_uri"), "consolidated_source_doc_uri");
+            assertEquals("2026-11-26", diffSummary.get("consolidated_source_effective_date"), "consolidated_source_effective_date");
+            List<Object> acts = Json.asArray(diffSummary.get("operative_amending_acts"));
+            assertEquals(1, acts.size(), "operative_amending_acts count");
+            assertEquals("vn/nd/2026/144-nd-cp", Json.asObject(acts.get(0)).get("doc_uri"), "operative act doc_uri");
             c.subscribeChanges(Map.of("domains", List.of("tax"), "webhook_url", "https://example.com/hook"));
             c.listWatchSubscriptions();
             c.deleteWatchSubscription("01950000-0000-7000-8000-000000000010");

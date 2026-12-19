@@ -301,6 +301,16 @@ public final class ConformanceMain {
                 rep.check(gotSet.contains(code), "LAW_ERROR_CODES missing '" + code + "'");
             }
         }
+
+        List<String> canonicalImpactBases = List.of("mapped_obligations", "unmapped_text_change", "no_change");
+        rep.check(LawConstants.REGULATORY_IMPACT_BASES.equals(canonicalImpactBases),
+            "REGULATORY_IMPACT_BASES diverged: got " + LawConstants.REGULATORY_IMPACT_BASES);
+        List<String> wantImpactBases = toStringList(Json.asArray(want.get("regulatoryImpactBases")));
+        if (!wantImpactBases.isEmpty()) {
+            rep.check(LawConstants.REGULATORY_IMPACT_BASES.equals(wantImpactBases),
+                "REGULATORY_IMPACT_BASES diverged from expectation: got " + LawConstants.REGULATORY_IMPACT_BASES
+                    + ", want " + wantImpactBases);
+        }
     }
 
     private static int verifyUris(Reporter rep, List<Object> vectors) {
@@ -379,6 +389,26 @@ public final class ConformanceMain {
                 rep.check(false, "extractDocumentUri('" + parsed.raw() + "') threw: " + ex.getMessage());
             }
         }
+
+        // Golden VBHN consolidated legal document reference checks (#11148)
+        record VbhnVec(String docUri, String docNumber, boolean expected) {
+        }
+        List<VbhnVec> vbhnVectors = List.of(
+            new VbhnVec("vn/vbhn/2026/03-vbhn-btc", null, true),
+            new VbhnVec("VN/VBHN/2026/03-VBHN-BTC/art-4", null, true),
+            new VbhnVec("vn/nd/2025/181-nd-cp", "03/VBHN-BTC", true),
+            new VbhnVec("not-a-uri", "12-vbhn-2026", true),
+            new VbhnVec(null, "03 VBHN BTC", true),
+            new VbhnVec("vn/nd/2026/144-nd-cp", "144/2026/N\u0110-CP", false),
+            new VbhnVec(null, "03/VBHN2026-BTC", false),
+            new VbhnVec(null, null, false)
+        );
+        for (VbhnVec v : vbhnVectors) {
+            boolean got = CanonicalUri.isConsolidatedLegalDocRef(v.docUri(), v.docNumber());
+            rep.check(got == v.expected(),
+                "isConsolidatedLegalDocRef('" + v.docUri() + "', '" + v.docNumber() + "') = " + got + ", want " + v.expected());
+        }
+
         return checked;
     }
 
@@ -703,6 +733,30 @@ public final class ConformanceMain {
                 ));
                 rep.check(Boolean.TRUE.equals(impact.get("human_review_required")),
                     "assessRegulatoryImpact response mismatch");
+                String impactBasis = Json.asString(impact.get("impact_basis"));
+                if (impactBasis != null) {
+                    rep.check(LawConstants.REGULATORY_IMPACT_BASIS_SET.contains(impactBasis),
+                        "assessRegulatoryImpact unexpected impact_basis '" + impactBasis + "'");
+                }
+                Map<String, Object> diffSummary = Json.asObject(impact.get("diff_summary"));
+                if (diffSummary != null) {
+                    List<Object> opActs = Json.asArray(diffSummary.get("operative_amending_acts"));
+                    if (opActs != null) {
+                        for (Object actObj : opActs) {
+                            Map<String, Object> act = Json.asObject(actObj);
+                            String actUri = act != null ? Json.asString(act.get("doc_uri")) : null;
+                            rep.check(actUri != null && CanonicalUri.isValidDocumentUri(actUri),
+                                "assessRegulatoryImpact operative_amending_acts invalid doc_uri '" + actUri + "'");
+                        }
+                    }
+                    String consUri = Json.asString(diffSummary.get("consolidated_source_doc_uri"));
+                    String consNum = Json.asString(diffSummary.get("consolidated_source_doc_number"));
+                    if (consUri != null) {
+                        rep.check(CanonicalUri.isValidDocumentUri(consUri)
+                                && CanonicalUri.isConsolidatedLegalDocRef(consUri, consNum),
+                            "assessRegulatoryImpact invalid consolidated_source_doc_uri '" + consUri + "'");
+                    }
+                }
             }
         } catch (Exception ex) {
             rep.check(false, "REST verification threw exception: " + ex.getMessage());

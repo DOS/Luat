@@ -292,6 +292,17 @@ static void VerifyConstants(Reporter rep, ConstantsExpectation want)
             rep.Check(gotSet.Contains(code), $"LawErrorCodes missing '{code}'");
         }
     }
+
+    string[] canonicalImpactBases = ["mapped_obligations", "unmapped_text_change", "no_change"];
+    rep.Check(
+        LawConstants.RegulatoryImpactBases.SequenceEqual(canonicalImpactBases, StringComparer.Ordinal),
+        $"RegulatoryImpactBases diverged: got [{string.Join(", ", LawConstants.RegulatoryImpactBases)}]");
+    if (want.RegulatoryImpactBases is { Count: > 0 })
+    {
+        rep.Check(
+            LawConstants.RegulatoryImpactBases.SequenceEqual(want.RegulatoryImpactBases, StringComparer.Ordinal),
+            $"RegulatoryImpactBases diverged from expectation: got [{string.Join(", ", LawConstants.RegulatoryImpactBases)}], want [{string.Join(", ", want.RegulatoryImpactBases)}]");
+    }
 }
 
 static int VerifyUris(Reporter rep, List<UriVector> vectors)
@@ -366,6 +377,26 @@ static int VerifyUris(Reporter rep, List<UriVector> vectors)
         {
             rep.Check(false, $"ExtractDocumentUri('{parsed.Raw}') threw: {ex.Message}");
         }
+    }
+
+    // Golden VBHN consolidated legal document reference checks (#11148)
+    (string? DocUri, string? DocNumber, bool Expected)[] vbhnVectors =
+    [
+        ("vn/vbhn/2026/03-vbhn-btc", null, true),
+        ("VN/VBHN/2026/03-VBHN-BTC/art-4", null, true),
+        ("vn/nd/2025/181-nd-cp", "03/VBHN-BTC", true),
+        ("not-a-uri", "12-vbhn-2026", true),
+        (null, "03 VBHN BTC", true),
+        ("vn/nd/2026/144-nd-cp", "144/2026/NĐ-CP", false),
+        (null, "03/VBHN2026-BTC", false),
+        (null, null, false),
+    ];
+    foreach (var (docUri, docNumber, expected) in vbhnVectors)
+    {
+        var got = CanonicalUri.IsConsolidatedLegalDocRef(docUri, docNumber);
+        rep.Check(
+            got == expected,
+            $"IsConsolidatedLegalDocRef('{docUri}', '{docNumber}') = {got}, want {expected}");
     }
 
     return checkedCount;
@@ -782,6 +813,32 @@ static async Task<List<string>?> VerifyRestAsync(
                 impact.HumanReviewRequired &&
                 impact.DiffSummary is not null,
                 "AssessRegulatoryImpact response mismatch");
+            if (impact.ImpactBasis is not null)
+            {
+                rep.Check(
+                    LawConstants.RegulatoryImpactBases.Contains(impact.ImpactBasis, StringComparer.Ordinal),
+                    $"AssessRegulatoryImpact unexpected impact_basis '{impact.ImpactBasis}'");
+            }
+
+            if (impact.DiffSummary?.OperativeAmendingActs is not null)
+            {
+                foreach (var act in impact.DiffSummary.OperativeAmendingActs)
+                {
+                    rep.Check(
+                        CanonicalUri.IsValidDocumentUri(act.DocUri),
+                        $"AssessRegulatoryImpact operative_amending_acts invalid doc_uri '{act.DocUri}'");
+                }
+            }
+
+            if (impact.DiffSummary?.ConsolidatedSourceDocUri is not null)
+            {
+                rep.Check(
+                    CanonicalUri.IsValidDocumentUri(impact.DiffSummary.ConsolidatedSourceDocUri) &&
+                    CanonicalUri.IsConsolidatedLegalDocRef(
+                        impact.DiffSummary.ConsolidatedSourceDocUri,
+                        impact.DiffSummary.ConsolidatedSourceDocNumber),
+                    $"AssessRegulatoryImpact invalid consolidated_source_doc_uri '{impact.DiffSummary.ConsolidatedSourceDocUri}'");
+            }
         }
     }
     catch (Exception ex)
@@ -1197,6 +1254,9 @@ internal sealed class ConstantsExpectation
 
     [JsonPropertyName("lawErrorCodes")]
     public List<string>? LawErrorCodes { get; set; }
+
+    [JsonPropertyName("regulatoryImpactBases")]
+    public List<string>? RegulatoryImpactBases { get; set; }
 }
 
 internal sealed class ConformanceInput
