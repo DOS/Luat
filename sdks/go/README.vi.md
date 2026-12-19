@@ -2,8 +2,8 @@
 
 SDK Go 1.22+ chính thức, không phụ thuộc bên ngoài (`Apache-2.0`) cho **DOS Legal Core API (`https://api.dos.ai/v1/law` / [Luat.app](https://luat.app))**:
 
-- `Client` — Client REST v1 có kiểu tĩnh cho toàn bộ 26 endpoint hợp nhất (bao gồm Tra cứu rủi ro doanh nghiệp, Kiểm tra rủi ro nhà cung cấp hóa đơn điện tử, Quyền gói dịch vụ, Danh sách theo dõi MST, và Yêu cầu đính chính) + `GetOpenAPISpec` (`https://api.dos.ai/v1/law`), hỗ trợ functional options, bắt buộc HTTPS với host không phải loopback, và tự động retry có giới hạn với HTTP `429`/`503` trên các tuyến an toàn.
-- `MCPClient` — Client Streamable HTTP JSON-RPC 2.0 (`MCP 2025-03-26`) kết nối `https://api.dos.ai/mcp/law` với wrapper cho toàn bộ 13 công cụ MCP (bao gồm `check_business_risk` và `check_invoice_vendor_risk`), hỗ trợ cả JSON và `text/event-stream` (SSE) cùng phiên `Mcp-Session-Id`.
+- `Client` — Client REST v1 có kiểu tĩnh cho toàn bộ 27 endpoint hợp nhất (bao gồm Đánh giá tác động quy định `POST /v1/law/compliance/impact`, Tra cứu rủi ro doanh nghiệp, Kiểm tra rủi ro nhà cung cấp hóa đơn điện tử, Quyền gói dịch vụ, Danh sách theo dõi MST, và Yêu cầu đính chính) + `GetOpenAPISpec` (`https://api.dos.ai/v1/law`), hỗ trợ functional options, bắt buộc HTTPS với host không phải loopback, và tự động retry có giới hạn với HTTP `429`/`503` trên các tuyến an toàn.
+- `MCPClient` — Client Streamable HTTP JSON-RPC 2.0 (`MCP 2025-03-26`) kết nối `https://api.dos.ai/mcp/law` với wrapper cho toàn bộ 14 công cụ MCP (bao gồm `assess_regulatory_impact`, `check_business_risk`, và `check_invoice_vendor_risk`), hỗ trợ cả JSON và `text/event-stream` (SSE) cùng phiên `Mcp-Session-Id`.
 - `SignWebhookPayload` / `VerifyWebhookSignature` — Ký và xác thực HMAC-SHA256 theo thời gian hằng (`hmac.Equal`) cho webhook Legal Watch và Business Risk (`business.risk.detected`, `business.status.changed`) với cửa sổ chống phát lại ±5 phút (`300s`).
 - Bộ phân tích & kiểm tra Canonical ELI/AKN URI (`ParseCanonicalURI`, `ValidateCanonicalURI`, `IsValidCanonicalURI`, `BuildDocumentURI`, `BuildNodeURI`) và bộ kiểm tra mã số thuế Việt Nam chuẩn ASCII (`IsValidTaxCode`, `ClassifyTaxCodeKind`).
 
