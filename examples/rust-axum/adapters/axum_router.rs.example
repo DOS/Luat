@@ -1,0 +1,357 @@
+//! Drop-in Axum 0.8 `Router` + `tower::Layer` template powered by `dos-law-axum-starter`.
+//!
+//! This file is an `.rs.example` template so the core crate remains 100% zero-dependency
+//! (`cargo test --offline` needs zero crates.io downloads).
+//!
+//! To enable in a production Axum 0.8 service, add to your `Cargo.toml`:
+//! ```toml
+//! [dependencies]
+//! axum = "0.8"
+//! bytes = "1"
+//! tokio = { version = "1", features = ["macros", "rt-multi-thread"] }
+//! tower = "0.5"
+//! dos-law = { path = "../../sdks/rust" }
+//! dos-law-axum-starter = { path = "." }
+//! ```
+
+#![forbid(unsafe_code)]
+
+use std::collections::BTreeMap;
+use std::future::Future;
+use std::pin::Pin;
+use std::sync::Arc;
+use std::task::{Context, Poll};
+
+use axum::body::Bytes;
+use axum::extract::{DefaultBodyLimit, Request, State};
+use axum::http::{HeaderMap, StatusCode};
+use axum::response::{IntoResponse, Response};
+use axum::routing::post;
+use axum::Router;
+use dos_law::{DosLawClient, DosLawClientConfig, JsonValue, DEFAULT_BASE_URL};
+use dos_law_axum_starter::{
+    LegalComplianceService, LegalWatchEvent, PaymentDecision, WebhookGuard, WebhookGuardConfig,
+    WebhookOutcome, DEFAULT_MAX_PAYLOAD_BYTES,
+};
+use tower::{Layer, Service};
+
+/// Shared Axum application state.
+#[derive(Clone)]
+pub struct AppState {
+    pub webhook_guard: WebhookGuard,
+    pub compliance: LegalComplianceService,
+}
+
+impl AppState {
+    /// Builds `AppState` from `DOS_API_KEY` and `DOS_LEGAL_WEBHOOK_SECRET` environment variables.
+    pub fn from_env() -> Result<Self, Box<dyn std::error::Error>> {
+        let api_key = std::env::var("DOS_API_KEY")?;
+        let base_url =
+            std::env::var("DOS_LAW_BASE_URL").unwrap_or_else(|_| DEFAULT_BASE_URL.to_string());
+        let webhook_secret = std::env::var("DOS_LEGAL_WEBHOOK_SECRET")?;
+
+        let client = Arc::new(DosLawClient::with_config(
+            DosLawClientConfig::new(api_key).with_base_url(base_url),
+        )?);
+        let webhook_guard = WebhookGuard::new(WebhookGuardConfig::new(webhook_secret))?;
+        let compliance = LegalComplianceService::new(client);
+
+        Ok(Self {
+            webhook_guard,
+            compliance,
+        })
+    }
+}
+
+/// Converts an Axum `HeaderMap` into `(name, value)` pairs while preserving duplicate headers
+/// so `dos_law::verify_webhook_signature` can strictly detect and reject duplicate headers.
+fn header_map_to_pairs(headers: &HeaderMap) -> Vec<(String, String)> {
+    headers
+        .iter()
+        .filter_map(|(name, value)| {
+            value
+                .to_str()
+                .ok()
+                .map(|v| (name.as_str().to_string(), v.to_string()))
+        })
+        .collect()
+}
+
+/// Builds an Axum 0.8 `Router` with Legal Watch webhook ingestion and compliance routes.
+pub fn build_router(state: AppState) -> Router {
+    Router::new()
+        .route("/webhooks/dos-legal", post(handle_legal_watch_webhook))
+        .route("/compliance/invoice-gate", post(handle_invoice_payment_gate))
+        .route("/compliance/citation-audit", post(handle_citation_audit))
+        .layer(DefaultBodyLimit::max(DEFAULT_MAX_PAYLOAD_BYTES))
+        .layer(AuditHeaderLayer::new("dos-law-axum-starter"))
+        .with_state(state)
+}
+
+/// `POST /webhooks/dos-legal` — verifies constant-time HMAC-SHA256, replay window,
+/// payload size, and idempotency before dispatching all 4 `LegalWatchEvent` branches.
+async fn handle_legal_watch_webhook(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    raw_body: Bytes,
+) -> impl IntoResponse {
+    let header_pairs = header_map_to_pairs(&headers);
+
+    match state
+        .webhook_guard
+        .verify_and_dispatch(raw_body.as_ref(), &header_pairs)
+    {
+        WebhookOutcome::Accepted(accepted) => {
+            match &accepted.typed_event {
+                LegalWatchEvent::StandardLegal {
+                    event_type,
+                    doc_number,
+                    ..
+                } => {
+                    // Queue legal document sync or wiki refresh job here.
+                    let _ = (event_type, doc_number);
+                }
+                LegalWatchEvent::ObligationImpacted {
+                    domains,
+                    gold_verified,
+                    ..
+                } => {
+                    // Trigger compliance owner notification when obligations shift.
+                    let _ = (domains, gold_verified);
+                }
+                LegalWatchEvent::BusinessRiskDetected {
+                    tax_code,
+                    provenance_notice_type,
+                    ..
+                } => {
+                    // Immediately freeze AP payouts for this seller MST.
+                    let _ = (tax_code, provenance_notice_type);
+                }
+                LegalWatchEvent::BusinessStatusChanged {
+                    tax_code,
+                    tax_status_code,
+                    ..
+                } => {
+                    // Update ERP vendor master status table.
+                    let _ = (tax_code, tax_status_code);
+                }
+            }
+            (
+                StatusCode::OK,
+                format!(
+                    r#"{{"status":"accepted","delivery_id":"{}","event_type":"{}"}}"#,
+                    accepted.verification.delivery_id,
+                    accepted.typed_event.event_type()
+                ),
+            )
+        }
+        WebhookOutcome::Duplicate { delivery_id, .. } => (
+            StatusCode::OK,
+            format!(r#"{{"status":"duplicate","delivery_id":"{delivery_id}"}}"#),
+        ),
+        WebhookOutcome::Unauthorized { code, reason, .. } => (
+            StatusCode::UNAUTHORIZED,
+            format!(r#"{{"error":"{code}","reason":"{reason}"}}"#),
+        ),
+        WebhookOutcome::PayloadTooLarge {
+            max_bytes,
+            actual_bytes,
+        } => (
+            StatusCode::PAYLOAD_TOO_LARGE,
+            format!(
+                r#"{{"error":"PAYLOAD_TOO_LARGE","max_bytes":{max_bytes},"actual_bytes":{actual_bytes}}}"#
+            ),
+        ),
+    }
+}
+
+/// `POST /compliance/invoice-gate` — offloads blocking `DosLawClient` call to `spawn_blocking`
+/// and returns HTTP 200 (Release) or HTTP 422 (Fail-Closed Payment Hold).
+async fn handle_invoice_payment_gate(
+    State(state): State<AppState>,
+    raw_body: Bytes,
+) -> impl IntoResponse {
+    let text = match std::str::from_utf8(&raw_body) {
+        Ok(s) => s,
+        Err(_) => {
+            return (
+                StatusCode::BAD_REQUEST,
+                r#"{"error":"INVALID_UTF8"}"#.to_string(),
+            );
+        }
+    };
+    let payload = match JsonValue::parse(text) {
+        Ok(v) => v,
+        Err(_) => {
+            return (
+                StatusCode::BAD_REQUEST,
+                r#"{"error":"INVALID_JSON"}"#.to_string(),
+            );
+        }
+    };
+
+    let tax_code = payload.get_str("tax_code").unwrap_or("").to_string();
+    let invoice_date = payload.get_str("invoice_date").unwrap_or("").to_string();
+    let amount = payload.get("invoice_amount_vnd").and_then(JsonValue::as_f64);
+    let invoice_type = payload.get_str("invoice_type").map(ToString::to_string);
+
+    let compliance = state.compliance.clone();
+    let audit_result = tokio::task::spawn_blocking(move || {
+        compliance.evaluate_invoice_payment(
+            &tax_code,
+            &invoice_date,
+            amount,
+            None,
+            invoice_type.as_deref(),
+        )
+    })
+    .await;
+
+    match audit_result {
+        Ok(Ok(audit)) => match audit.decision {
+            PaymentDecision::Release => (
+                StatusCode::OK,
+                r#"{"decision":"release","fail_closed":false}"#.to_string(),
+            ),
+            PaymentDecision::Hold { code, reason } => {
+                let mut obj = BTreeMap::new();
+                obj.insert(
+                    "decision".to_string(),
+                    JsonValue::String("hold".to_string()),
+                );
+                obj.insert("fail_closed".to_string(), JsonValue::Bool(true));
+                obj.insert("code".to_string(), JsonValue::String(code));
+                obj.insert("reason".to_string(), JsonValue::String(reason));
+                (
+                    StatusCode::UNPROCESSABLE_ENTITY,
+                    JsonValue::Object(obj).to_json_string(),
+                )
+            }
+        },
+        Ok(Err(err)) => (
+            StatusCode::BAD_GATEWAY,
+            format!(r#"{{"error":"UPSTREAM_ERROR","message":"{err}"}}"#),
+        ),
+        Err(_) => (
+            StatusCode::INTERNAL_SERVER_ERROR,
+            r#"{"error":"TASK_JOIN_ERROR"}"#.to_string(),
+        ),
+    }
+}
+
+/// `POST /compliance/citation-audit` — verifies citations and flags VBHN references fail-closed.
+async fn handle_citation_audit(
+    State(state): State<AppState>,
+    raw_body: Bytes,
+) -> impl IntoResponse {
+    let Ok(text) = std::str::from_utf8(&raw_body) else {
+        return (
+            StatusCode::BAD_REQUEST,
+            r#"{"error":"INVALID_UTF8"}"#.to_string(),
+        );
+    };
+    let Ok(payload) = JsonValue::parse(text) else {
+        return (
+            StatusCode::BAD_REQUEST,
+            r#"{"error":"INVALID_JSON"}"#.to_string(),
+        );
+    };
+
+    let claim_text = payload.get_str("claim_text").unwrap_or("").to_string();
+    let cited_doc_number = payload
+        .get_str("cited_doc_number")
+        .unwrap_or("")
+        .to_string();
+    let cited_article = payload.get_str("cited_article").map(ToString::to_string);
+    let as_of_date = payload.get_str("as_of_date").map(ToString::to_string);
+
+    let compliance = state.compliance.clone();
+    let result = tokio::task::spawn_blocking(move || {
+        compliance.audit_citation(
+            &claim_text,
+            &cited_doc_number,
+            cited_article.as_deref(),
+            as_of_date.as_deref(),
+        )
+    })
+    .await;
+
+    match result {
+        Ok(Ok(report)) => {
+            let mut obj = BTreeMap::new();
+            obj.insert(
+                "verdict".to_string(),
+                JsonValue::String(format!("{:?}", report.verdict)),
+            );
+            obj.insert(
+                "is_consolidated_vbhn".to_string(),
+                JsonValue::Bool(report.is_consolidated_vbhn),
+            );
+            (StatusCode::OK, JsonValue::Object(obj).to_json_string())
+        }
+        Ok(Err(err)) => (
+            StatusCode::BAD_GATEWAY,
+            format!(r#"{{"error":"UPSTREAM_ERROR","message":"{err}"}}"#),
+        ),
+        Err(_) => (
+            StatusCode::INTERNAL_SERVER_ERROR,
+            r#"{"error":"TASK_JOIN_ERROR"}"#.to_string(),
+        ),
+    }
+}
+
+/// Idiomatic `tower::Layer` attaching an `X-DOS-Compliance-Guard` response header
+/// for enterprise observability and gateway audit trails.
+#[derive(Clone)]
+pub struct AuditHeaderLayer {
+    guard_name: &'static str,
+}
+
+impl AuditHeaderLayer {
+    pub const fn new(guard_name: &'static str) -> Self {
+        Self { guard_name }
+    }
+}
+
+impl<S> Layer<S> for AuditHeaderLayer {
+    type Service = AuditHeaderService<S>;
+
+    fn layer(&self, inner: S) -> Self::Service {
+        AuditHeaderService {
+            inner,
+            guard_name: self.guard_name,
+        }
+    }
+}
+
+#[derive(Clone)]
+pub struct AuditHeaderService<S> {
+    inner: S,
+    guard_name: &'static str,
+}
+
+impl<S> Service<Request> for AuditHeaderService<S>
+where
+    S: Service<Request, Response = Response> + Send + 'static,
+    S::Future: Send + 'static,
+{
+    type Response = S::Response;
+    type Error = S::Error;
+    type Future = Pin<Box<dyn Future<Output = Result<Self::Response, Self::Error>> + Send>>;
+
+    fn poll_ready(&mut self, cx: &mut Context<'_>) -> Poll<Result<(), Self::Error>> {
+        self.inner.poll_ready(cx)
+    }
+
+    fn call(&mut self, req: Request) -> Self::Future {
+        let guard_name = self.guard_name;
+        let fut = self.inner.call(req);
+        Box::pin(async move {
+            let mut resp = fut.await?;
+            if let Ok(val) = guard_name.parse() {
+                resp.headers_mut().insert("x-dos-compliance-guard", val);
+            }
+            Ok(resp)
+        })
+    }
+}

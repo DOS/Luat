@@ -1,0 +1,11 @@
+[package]
+name = "dos-law-axum-starter"
+version = "0.13.0"
+edition = "2021"
+rust-version = "1.75"
+license = "Apache-2.0"
+publish = false
+description = "Enterprise Rust 1.75+ & Axum starter for DOS Legal Core: HMAC-SHA256 Legal Watch webhook guard, bounded replay cache, citation/VBHN audit, and fail-closed e-invoice vendor risk service"
+
+[dependencies]
+dos-law = { path = "../../sdks/rust" }
