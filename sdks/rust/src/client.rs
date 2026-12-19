@@ -1,0 +1,1287 @@
+//! Zero-dependency REST v1 client (`DosLawClient`) covering all 27 DOS Legal Core operations.
+
+use std::collections::BTreeMap;
+use std::sync::Arc;
+use std::thread;
+use std::time::Duration;
+
+use crate::constants::{
+    BROWSE_CATALOG_SORTS, CATALOG_DOC_TYPE_INPUTS, DEFAULT_BASE_URL, DEFAULT_USER_AGENT,
+    EFFECTIVENESS_STATUSES, ENTITY_TYPES, INVOICE_TYPES, JURISDICTION_SCOPES, LEGAL_LOCALES,
+    SEARCH_IN_SCOPES, TAX_METHODS, WATCH_DELIVERY_MODES, WATCH_SUBSCRIPTION_SCOPES,
+};
+use crate::error::{ApiError, DosLawError, Result};
+use crate::json::JsonValue;
+use crate::tax_code::normalize_tax_code;
+use crate::transport::{
+    encode_query, parse_url, percent_encode, validate_endpoint_url, HttpRequest, HttpTransport,
+    StdHttpTransport,
+};
+use crate::webhooks::is_valid_uuid;
+
+const DEFAULT_MAX_RETRIES: u32 = 2;
+const MAX_ALLOWED_RETRIES: u32 = 5;
+const DEFAULT_TIMEOUT_SECS: u64 = 30;
+const DEFAULT_RETRY_BASE_MS: u64 = 250;
+const DEFAULT_RETRY_MAX_SECS: u64 = 10;
+const MAX_ISSUER_CHARS: usize = 120;
+const MIN_LEGAL_YEAR: i64 = 1945;
+const MAX_LEGAL_YEAR: i64 = 2100;
+const MIN_LEGAL_URI_CHARS: usize = 8;
+const MAX_LEGAL_URI_CHARS: usize = 256;
+const MAX_IMPACT_DOMAINS: usize = 20;
+const MAX_WATCHLIST_LIMIT: i64 = 200;
+const MAX_WATCHLIST_OFFSET: i64 = 100_000;
+const MAX_WATCHLIST_ITEMS: usize = 50;
+const MAX_WATCHLIST_LABEL_CHARS: usize = 120;
+const MAX_REINSTATEMENT_NOTICE_CHARS: usize = 120;
+const MAX_CORRECTION_EVIDENCE_CHARS: usize = 2000;
+
+/// Configuration for [`DosLawClient`].
+pub struct DosLawClientConfig {
+    pub api_key: String,
+    pub base_url: String,
+    pub timeout: Duration,
+    pub max_retries: u32,
+    pub retry_base_delay: Duration,
+    pub retry_max_delay: Duration,
+    pub user_agent: String,
+    pub transport: Arc<dyn HttpTransport>,
+}
+
+impl DosLawClientConfig {
+    /// Creates a new configuration with production defaults (`https://api.dos.ai/v1/law`).
+    pub fn new(api_key: impl Into<String>) -> Self {
+        Self {
+            api_key: api_key.into(),
+            base_url: DEFAULT_BASE_URL.to_string(),
+            timeout: Duration::from_secs(DEFAULT_TIMEOUT_SECS),
+            max_retries: DEFAULT_MAX_RETRIES,
+            retry_base_delay: Duration::from_millis(DEFAULT_RETRY_BASE_MS),
+            retry_max_delay: Duration::from_secs(DEFAULT_RETRY_MAX_SECS),
+            user_agent: DEFAULT_USER_AGENT.to_string(),
+            transport: Arc::new(StdHttpTransport::new()),
+        }
+    }
+
+    pub fn with_base_url(mut self, base_url: impl Into<String>) -> Self {
+        self.base_url = base_url.into();
+        self
+    }
+
+    pub fn with_timeout(mut self, timeout: Duration) -> Self {
+        self.timeout = timeout;
+        self
+    }
+
+    pub fn with_max_retries(mut self, max_retries: u32) -> Self {
+        self.max_retries = max_retries;
+        self
+    }
+
+    pub fn with_retry_delays(mut self, base_delay: Duration, max_delay: Duration) -> Self {
+        self.retry_base_delay = base_delay;
+        self.retry_max_delay = max_delay;
+        self
+    }
+
+    pub fn with_user_agent(mut self, user_agent: impl Into<String>) -> Self {
+        let trimmed = user_agent.into();
+        if !trimmed.trim().is_empty() {
+            self.user_agent = trimmed.trim().to_string();
+        }
+        self
+    }
+
+    pub fn with_transport(mut self, transport: Arc<dyn HttpTransport>) -> Self {
+        self.transport = transport;
+        self
+    }
+}
+
+/// Zero-dependency REST v1 client for the DOS Legal Core API.
+pub struct DosLawClient {
+    api_key: String,
+    base_url: String,
+    timeout: Duration,
+    max_retries: u32,
+    retry_base_delay: Duration,
+    retry_max_delay: Duration,
+    user_agent: String,
+    transport: Arc<dyn HttpTransport>,
+}
+
+impl DosLawClient {
+    /// Creates a new client with default configuration targeting `https://api.dos.ai/v1/law`.
+    pub fn new(api_key: impl Into<String>) -> Result<Self> {
+        Self::with_config(DosLawClientConfig::new(api_key))
+    }
+
+    /// Creates a new client from an explicit [`DosLawClientConfig`].
+    pub fn with_config(config: DosLawClientConfig) -> Result<Self> {
+        if config.api_key.trim().is_empty() {
+            return Err(DosLawError::Validation(
+                "DosLawClient requires a non-empty api_key (dos_sk_...)".to_string(),
+            ));
+        }
+        if config.timeout.is_zero() {
+            return Err(DosLawError::Validation(
+                "timeout must be positive".to_string(),
+            ));
+        }
+        if config.max_retries > MAX_ALLOWED_RETRIES {
+            return Err(DosLawError::Validation(format!(
+                "max_retries must be between 0 and {MAX_ALLOWED_RETRIES}"
+            )));
+        }
+        let base_url = validate_endpoint_url(&config.base_url, "base_url")?;
+
+        Ok(Self {
+            api_key: config.api_key,
+            base_url,
+            timeout: config.timeout,
+            max_retries: config.max_retries,
+            retry_base_delay: config.retry_base_delay,
+            retry_max_delay: config.retry_max_delay,
+            user_agent: config.user_agent,
+            transport: config.transport,
+        })
+    }
+
+    /// Returns the normalized base URL.
+    pub fn base_url(&self) -> &str {
+        &self.base_url
+    }
+
+    fn do_request(
+        &self,
+        method: &str,
+        path: &str,
+        query: &[(String, String)],
+        body: Option<&JsonValue>,
+        retryable: bool,
+    ) -> Result<JsonValue> {
+        let mut url = format!("{}{}", self.base_url, path);
+        if !query.is_empty() {
+            url.push('?');
+            url.push_str(&encode_query(query));
+        }
+
+        let payload = body.map(|v| v.to_json_string().into_bytes());
+
+        let mut headers = vec![
+            (
+                "Authorization".to_string(),
+                format!("Bearer {}", self.api_key),
+            ),
+            ("Accept".to_string(), "application/json".to_string()),
+            ("User-Agent".to_string(), self.user_agent.clone()),
+        ];
+        if payload.is_some() {
+            headers.push(("Content-Type".to_string(), "application/json".to_string()));
+        }
+
+        let mut attempt: u32 = 0;
+        loop {
+            let req = HttpRequest {
+                method: method.to_string(),
+                url: url.clone(),
+                headers: headers.clone(),
+                body: payload.clone(),
+                timeout: self.timeout,
+            };
+            let resp = self.transport.send(&req)?;
+
+            if (200..300).contains(&resp.status_code) {
+                if resp.body.is_empty() {
+                    return Ok(JsonValue::Null);
+                }
+                let text = std::str::from_utf8(&resp.body).map_err(|e| {
+                    DosLawError::Json(format!("non-UTF-8 response body from {path}: {e}"))
+                })?;
+                return JsonValue::parse(text);
+            }
+
+            let retry_after_secs = parse_retry_after_secs(resp.header("Retry-After"));
+            if retryable && matches!(resp.status_code, 429 | 503) && attempt < self.max_retries {
+                if let Some(delay) = compute_retry_delay(
+                    attempt,
+                    retry_after_secs,
+                    self.retry_base_delay,
+                    self.retry_max_delay,
+                ) {
+                    if !delay.is_zero() {
+                        thread::sleep(delay);
+                    }
+                    attempt += 1;
+                    continue;
+                }
+            }
+
+            let mut api_err = ApiError {
+                status_code: resp.status_code,
+                error_type: None,
+                code: None,
+                message: format!("HTTP {} from {path}", resp.status_code),
+                request_id: resp
+                    .header("X-Request-Id")
+                    .map(|s| s.trim().to_string())
+                    .filter(|s| !s.is_empty()),
+                retry_after_secs,
+                raw_body: resp.body.clone(),
+            };
+
+            if let Ok(text) = std::str::from_utf8(&resp.body) {
+                if let Ok(parsed) = JsonValue::parse(text) {
+                    if let Some(err_obj) = parsed.get_object("error") {
+                        if let Some(t) = err_obj.get("type").and_then(JsonValue::as_str) {
+                            api_err.error_type = Some(t.to_string());
+                        }
+                        if let Some(c) = err_obj.get("code").and_then(JsonValue::as_str) {
+                            api_err.code = Some(c.to_string());
+                        }
+                        if let Some(m) = err_obj
+                            .get("message")
+                            .and_then(JsonValue::as_str)
+                            .filter(|s| !s.is_empty())
+                        {
+                            api_err.message = m.to_string();
+                        }
+                        if let Some(rid) = err_obj
+                            .get("request_id")
+                            .and_then(JsonValue::as_str)
+                            .filter(|s| !s.is_empty())
+                        {
+                            api_err.request_id = Some(rid.to_string());
+                        }
+                    }
+                }
+            }
+
+            return Err(DosLawError::Api(Box::new(api_err)));
+        }
+    }
+
+    // 1. GET /catalog
+    pub fn browse_catalog(&self, params: &JsonValue) -> Result<JsonValue> {
+        let map = require_object(params, "browse_catalog")?;
+        let scope = optional_trimmed_str(map, "scope");
+        let province = optional_trimmed_str(map, "province");
+        validate_jurisdiction_filter(scope.as_deref(), province.as_deref())?;
+
+        let doc_type = optional_trimmed_str(map, "doc_type");
+        let status = optional_trimmed_str(map, "status");
+        let issuer = optional_trimmed_str(map, "issuer");
+        let year = optional_i64(map, "year")?;
+        validate_advanced_filters(
+            doc_type.as_deref(),
+            status.as_deref(),
+            issuer.as_deref(),
+            year,
+            None,
+        )?;
+
+        let sort = optional_trimmed_str(map, "sort");
+        if let Some(s) = sort.as_deref() {
+            if !BROWSE_CATALOG_SORTS.contains(&s) {
+                return Err(DosLawError::Validation(format!("invalid sort {s:?}")));
+            }
+        }
+
+        let page = optional_i64(map, "page")?;
+        if let Some(p) = page {
+            if p < 0 {
+                return Err(DosLawError::Validation(
+                    "page must be non-negative".to_string(),
+                ));
+            }
+        }
+        let limit = optional_i64(map, "limit")?;
+        if let Some(l) = limit {
+            if l < 0 {
+                return Err(DosLawError::Validation(
+                    "limit must be non-negative".to_string(),
+                ));
+            }
+        }
+
+        let mut query = Vec::new();
+        if let Some(v) = optional_trimmed_str(map, "domain") {
+            query.push(("domain".to_string(), v));
+        }
+        if let Some(v) = doc_type {
+            query.push(("doc_type".to_string(), v));
+        }
+        if let Some(v) = optional_trimmed_str(map, "as_of_date") {
+            query.push(("as_of_date".to_string(), v));
+        }
+        if let Some(v) = status {
+            query.push(("status".to_string(), v));
+        }
+        if let Some(v) = issuer {
+            query.push(("issuer".to_string(), v));
+        }
+        if let Some(v) = year.filter(|&y| y != 0) {
+            query.push(("year".to_string(), v.to_string()));
+        }
+        if let Some(v) = sort {
+            query.push(("sort".to_string(), v));
+        }
+        if let Some(v) = page.filter(|&p| p > 0) {
+            query.push(("page".to_string(), v.to_string()));
+        }
+        if let Some(v) = limit.filter(|&l| l > 0) {
+            query.push(("limit".to_string(), v.to_string()));
+        }
+        if let Some(v) = scope {
+            query.push(("scope".to_string(), v));
+        }
+        if let Some(v) = province {
+            query.push(("province".to_string(), v));
+        }
+
+        self.do_request("GET", "/catalog", &query, None, true)
+    }
+
+    // 2. POST /search
+    pub fn search_laws(&self, params: &JsonValue) -> Result<JsonValue> {
+        let payload = build_search_laws_payload(params)?;
+        self.do_request("POST", "/search", &[], Some(&payload), true)
+    }
+
+    // 3. GET /article
+    pub fn get_article(&self, node_uri: &str, as_of_date: Option<&str>) -> Result<JsonValue> {
+        if node_uri.trim().is_empty() {
+            return Err(DosLawError::Validation(
+                "get_article requires a non-empty node_uri".to_string(),
+            ));
+        }
+        let mut query = vec![("node_uri".to_string(), node_uri.to_string())];
+        if let Some(date) = as_of_date.map(str::trim).filter(|s| !s.is_empty()) {
+            query.push(("as_of_date".to_string(), date.to_string()));
+        }
+        self.do_request("GET", "/article", &query, None, true)
+    }
+
+    // 4. GET /as-of
+    pub fn get_law_as_of(
+        &self,
+        doc_uri: &str,
+        as_of_date: &str,
+        locale: Option<&str>,
+    ) -> Result<JsonValue> {
+        if doc_uri.trim().is_empty() || as_of_date.trim().is_empty() {
+            return Err(DosLawError::Validation(
+                "get_law_as_of requires non-empty doc_uri and as_of_date".to_string(),
+            ));
+        }
+        let mut query = vec![
+            ("doc_uri".to_string(), doc_uri.to_string()),
+            ("as_of_date".to_string(), as_of_date.to_string()),
+        ];
+        if let Some(loc) = locale.map(str::trim).filter(|s| !s.is_empty()) {
+            if !LEGAL_LOCALES.contains(&loc) {
+                return Err(DosLawError::Validation(format!(
+                    "invalid locale {loc:?} (must be vi or en)"
+                )));
+            }
+            query.push(("locale".to_string(), loc.to_string()));
+        }
+        self.do_request("GET", "/as-of", &query, None, true)
+    }
+
+    // 5. POST /effectiveness
+    pub fn check_effectiveness(&self, params: &JsonValue) -> Result<JsonValue> {
+        let map = require_object(params, "check_effectiveness")?;
+        require_non_empty_str(map, "doc_uri_or_node_uri", "check_effectiveness")?;
+        require_non_empty_str(map, "as_of_date", "check_effectiveness")?;
+        self.do_request("POST", "/effectiveness", &[], Some(params), true)
+    }
+
+    // 6. POST /compare
+    pub fn compare_versions(&self, params: &JsonValue) -> Result<JsonValue> {
+        let map = require_object(params, "compare_versions")?;
+        require_non_empty_str(map, "node_uri", "compare_versions")?;
+        require_non_empty_str(map, "date_a", "compare_versions")?;
+        require_non_empty_str(map, "date_b", "compare_versions")?;
+        self.do_request("POST", "/compare", &[], Some(params), true)
+    }
+
+    // 7. POST /related
+    pub fn get_related_laws(&self, params: &JsonValue) -> Result<JsonValue> {
+        let map = require_object(params, "get_related_laws")?;
+        require_non_empty_str(map, "doc_uri", "get_related_laws")?;
+        self.do_request("POST", "/related", &[], Some(params), true)
+    }
+
+    // 8. POST /recent-changes
+    pub fn get_recent_changes(&self, params: &JsonValue) -> Result<JsonValue> {
+        let map = require_object(params, "get_recent_changes")?;
+        require_non_empty_str(map, "since_date", "get_recent_changes")?;
+        self.do_request("POST", "/recent-changes", &[], Some(params), true)
+    }
+
+    // 9. POST /wiki/topics
+    pub fn get_wiki_topic(&self, params: &JsonValue) -> Result<JsonValue> {
+        let map = require_object(params, "get_wiki_topic")?;
+        require_non_empty_str(map, "slug_or_query", "get_wiki_topic")?;
+        self.do_request("POST", "/wiki/topics", &[], Some(params), true)
+    }
+
+    // 10. GET /wiki/topics/{slug}
+    pub fn get_wiki_topic_by_slug(
+        &self,
+        slug: &str,
+        include_stale: Option<bool>,
+    ) -> Result<JsonValue> {
+        let clean = slug.trim();
+        if clean.is_empty() {
+            return Err(DosLawError::Validation(
+                "get_wiki_topic_by_slug requires a non-empty slug".to_string(),
+            ));
+        }
+        let mut query = Vec::new();
+        if let Some(stale) = include_stale {
+            query.push((
+                "include_stale".to_string(),
+                if stale { "true" } else { "false" }.to_string(),
+            ));
+        }
+        let path = format!("/wiki/topics/{}", percent_encode(clean));
+        self.do_request("GET", &path, &query, None, true)
+    }
+
+    // 11. POST /citations/verify
+    pub fn verify_citation(&self, params: &JsonValue) -> Result<JsonValue> {
+        let map = require_object(params, "verify_citation")?;
+        require_non_empty_str(map, "claim_text", "verify_citation")?;
+        require_non_empty_str(map, "cited_doc_number", "verify_citation")?;
+        self.do_request("POST", "/citations/verify", &[], Some(params), true)
+    }
+
+    // 12. POST /compliance/obligations
+    pub fn check_obligations(&self, params: &JsonValue) -> Result<JsonValue> {
+        let map = require_object(params, "check_obligations")?;
+        let has_profile = map.get("entity_profile").is_some_and(|v| !v.is_null());
+        let has_profile_id = optional_trimmed_str(map, "entity_profile_id").is_some();
+        if !has_profile && !has_profile_id {
+            return Err(DosLawError::Validation(
+                "check_obligations requires entity_profile or entity_profile_id".to_string(),
+            ));
+        }
+        require_non_empty_str(map, "period_ym", "check_obligations")?;
+        self.do_request("POST", "/compliance/obligations", &[], Some(params), true)
+    }
+
+    // 13. POST /compliance/impact
+    pub fn assess_regulatory_impact(&self, params: &JsonValue) -> Result<JsonValue> {
+        let payload = build_assess_regulatory_impact_payload(params)?;
+        self.do_request("POST", "/compliance/impact", &[], Some(&payload), true)
+    }
+
+    // 14. POST /watch/subscriptions (non-retryable)
+    pub fn subscribe_changes(&self, params: &JsonValue) -> Result<JsonValue> {
+        let payload = build_subscribe_changes_payload(params)?;
+        self.do_request("POST", "/watch/subscriptions", &[], Some(&payload), false)
+    }
+
+    // 15. GET /watch/subscriptions
+    pub fn list_watch_subscriptions(&self) -> Result<JsonValue> {
+        self.do_request("GET", "/watch/subscriptions", &[], None, true)
+    }
+
+    // 16. DELETE /watch/subscriptions/{id}
+    pub fn delete_watch_subscription(&self, subscription_id: &str) -> Result<JsonValue> {
+        let clean = subscription_id.trim();
+        if clean.is_empty() {
+            return Err(DosLawError::Validation(
+                "delete_watch_subscription requires a non-empty subscription_id".to_string(),
+            ));
+        }
+        let path = format!("/watch/subscriptions/{}", percent_encode(clean));
+        self.do_request("DELETE", &path, &[], None, true)
+    }
+
+    // 17. POST /feedback (non-retryable)
+    pub fn submit_feedback(&self, params: &JsonValue) -> Result<JsonValue> {
+        let map = require_object(params, "submit_feedback")?;
+        require_non_empty_str(map, "category", "submit_feedback")?;
+        require_non_empty_str(map, "summary", "submit_feedback")?;
+        self.do_request("POST", "/feedback", &[], Some(params), false)
+    }
+
+    // 18. GET /annotations
+    pub fn list_annotations(&self) -> Result<JsonValue> {
+        self.do_request("GET", "/annotations", &[], None, true)
+    }
+
+    // 19. POST /annotations (non-retryable)
+    pub fn create_annotation(&self, params: &JsonValue) -> Result<JsonValue> {
+        let map = require_object(params, "create_annotation")?;
+        require_non_empty_str(map, "kind", "create_annotation")?;
+        require_non_empty_str(map, "node_uri", "create_annotation")?;
+        require_non_empty_str(map, "title", "create_annotation")?;
+        self.do_request("POST", "/annotations", &[], Some(params), false)
+    }
+
+    // 20. DELETE /annotations/{id}
+    pub fn delete_annotation(&self, annotation_id: &str) -> Result<JsonValue> {
+        let clean = annotation_id.trim();
+        if clean.is_empty() {
+            return Err(DosLawError::Validation(
+                "delete_annotation requires a non-empty annotation_id".to_string(),
+            ));
+        }
+        let path = format!("/annotations/{}", percent_encode(clean));
+        self.do_request("DELETE", &path, &[], None, true)
+    }
+
+    // 21. GET /entitlements
+    pub fn get_entitlements(&self) -> Result<JsonValue> {
+        self.do_request("GET", "/entitlements", &[], None, true)
+    }
+
+    // 22. POST /risk/lookup (strictly POST JSON body, never query string)
+    pub fn check_business_risk(&self, params: &JsonValue) -> Result<JsonValue> {
+        let payload = build_check_business_risk_payload(params)?;
+        self.do_request("POST", "/risk/lookup", &[], Some(&payload), true)
+    }
+
+    // 23. POST /risk/invoice-check
+    pub fn check_invoice_vendor_risk(&self, params: &JsonValue) -> Result<JsonValue> {
+        let payload = build_check_invoice_vendor_risk_payload(params)?;
+        self.do_request("POST", "/risk/invoice-check", &[], Some(&payload), true)
+    }
+
+    // 24. GET /risk/watchlist
+    pub fn list_mst_watchlist(&self, limit: Option<i64>, offset: Option<i64>) -> Result<JsonValue> {
+        let mut query = Vec::new();
+        if let Some(l) = limit {
+            if !(0..=MAX_WATCHLIST_LIMIT).contains(&l) {
+                return Err(DosLawError::Validation(format!(
+                    "list_mst_watchlist limit must be between 0 and {MAX_WATCHLIST_LIMIT}"
+                )));
+            }
+            if l > 0 {
+                query.push(("limit".to_string(), l.to_string()));
+            }
+        }
+        if let Some(o) = offset {
+            if !(0..=MAX_WATCHLIST_OFFSET).contains(&o) {
+                return Err(DosLawError::Validation(format!(
+                    "list_mst_watchlist offset must be between 0 and {MAX_WATCHLIST_OFFSET}"
+                )));
+            }
+            if o > 0 {
+                query.push(("offset".to_string(), o.to_string()));
+            }
+        }
+        self.do_request("GET", "/risk/watchlist", &query, None, true)
+    }
+
+    // 25. POST /risk/watchlist (non-retryable)
+    pub fn add_mst_watchlist(&self, params: &JsonValue) -> Result<JsonValue> {
+        let map = require_object(params, "add_mst_watchlist")?;
+        reject_tenant_org_id(map, "add_mst_watchlist")?;
+        let items = map
+            .get("items")
+            .and_then(JsonValue::as_array)
+            .ok_or_else(|| {
+                DosLawError::Validation("add_mst_watchlist requires at least 1 item".to_string())
+            })?;
+        if items.is_empty() {
+            return Err(DosLawError::Validation(
+                "add_mst_watchlist requires at least 1 item".to_string(),
+            ));
+        }
+        if items.len() > MAX_WATCHLIST_ITEMS {
+            return Err(DosLawError::Validation(format!(
+                "add_mst_watchlist accepts at most {MAX_WATCHLIST_ITEMS} items per request"
+            )));
+        }
+
+        let mut out = BTreeMap::new();
+        if let Some(sub_id) = optional_trimmed_str(map, "subscription_id") {
+            if !is_valid_uuid(&sub_id) {
+                return Err(DosLawError::Validation(format!(
+                    "add_mst_watchlist subscription_id must be a valid UUID, got {sub_id:?}"
+                )));
+            }
+            out.insert("subscription_id".to_string(), JsonValue::String(sub_id));
+        }
+
+        let mut clean_items = Vec::with_capacity(items.len());
+        for (i, item) in items.iter().enumerate() {
+            let item_map = item.as_object().ok_or_else(|| {
+                DosLawError::Validation(format!("add_mst_watchlist items[{i}] must be an object"))
+            })?;
+            let raw_tc = item_map
+                .get("tax_code")
+                .and_then(JsonValue::as_str)
+                .unwrap_or("");
+            let tc = normalize_tax_code(raw_tc)?;
+            let mut clean_item = BTreeMap::new();
+            clean_item.insert("tax_code".to_string(), JsonValue::String(tc));
+            if let Some(label_val) = item_map.get("label").filter(|v| !v.is_null()) {
+                let label = label_val.as_str().map(str::trim).ok_or_else(|| {
+                    DosLawError::Validation(format!(
+                        "add_mst_watchlist items[{i}].label must be a string"
+                    ))
+                })?;
+                if label.is_empty() || label.chars().count() > MAX_WATCHLIST_LABEL_CHARS {
+                    return Err(DosLawError::Validation(format!(
+                        "add_mst_watchlist items[{i}].label must be 1..={MAX_WATCHLIST_LABEL_CHARS} characters"
+                    )));
+                }
+                clean_item.insert("label".to_string(), JsonValue::String(label.to_string()));
+            }
+            clean_items.push(JsonValue::Object(clean_item));
+        }
+        out.insert("items".to_string(), JsonValue::Array(clean_items));
+        let payload = JsonValue::Object(out);
+
+        self.do_request("POST", "/risk/watchlist", &[], Some(&payload), false)
+    }
+
+    // 26. DELETE /risk/watchlist/{id}
+    pub fn delete_mst_watchlist_item(&self, item_id: &str) -> Result<JsonValue> {
+        let clean = item_id.trim();
+        if !is_valid_uuid(clean) {
+            return Err(DosLawError::Validation(format!(
+                "delete_mst_watchlist_item requires a valid UUID item_id, got {item_id:?}"
+            )));
+        }
+        let path = format!("/risk/watchlist/{}", percent_encode(clean));
+        self.do_request("DELETE", &path, &[], None, true)
+    }
+
+    // 27. POST /risk/corrections (non-retryable)
+    pub fn create_business_risk_correction(&self, params: &JsonValue) -> Result<JsonValue> {
+        let map = require_object(params, "create_business_risk_correction")?;
+        reject_tenant_org_id(map, "create_business_risk_correction")?;
+        let raw_tc = map
+            .get("tax_code")
+            .and_then(JsonValue::as_str)
+            .unwrap_or("");
+        let tc = normalize_tax_code(raw_tc)?;
+
+        let mut out = BTreeMap::new();
+        out.insert("tax_code".to_string(), JsonValue::String(tc));
+
+        if let Some(target_id) = optional_trimmed_str(map, "target_record_id") {
+            if !is_valid_uuid(&target_id) {
+                return Err(DosLawError::Validation(format!(
+                    "create_business_risk_correction target_record_id must be a valid UUID, got {target_id:?}"
+                )));
+            }
+            out.insert("target_record_id".to_string(), JsonValue::String(target_id));
+        }
+
+        if let Some(notice_val) = map
+            .get("reinstatement_notice_number")
+            .filter(|v| !v.is_null())
+        {
+            let notice = notice_val.as_str().map(str::trim).ok_or_else(|| {
+                DosLawError::Validation("reinstatement_notice_number must be a string".to_string())
+            })?;
+            if notice.is_empty() || notice.chars().count() > MAX_REINSTATEMENT_NOTICE_CHARS {
+                return Err(DosLawError::Validation(format!(
+                    "reinstatement_notice_number must be 1..={MAX_REINSTATEMENT_NOTICE_CHARS} characters"
+                )));
+            }
+            out.insert(
+                "reinstatement_notice_number".to_string(),
+                JsonValue::String(notice.to_string()),
+            );
+        }
+
+        let note = map
+            .get("evidence_note")
+            .and_then(JsonValue::as_str)
+            .map(str::trim)
+            .unwrap_or("");
+        if note.is_empty() || note.chars().count() > MAX_CORRECTION_EVIDENCE_CHARS {
+            return Err(DosLawError::Validation(format!(
+                "evidence_note must be 1..={MAX_CORRECTION_EVIDENCE_CHARS} characters"
+            )));
+        }
+        out.insert(
+            "evidence_note".to_string(),
+            JsonValue::String(note.to_string()),
+        );
+        let payload = JsonValue::Object(out);
+
+        self.do_request("POST", "/risk/corrections", &[], Some(&payload), false)
+    }
+
+    /// Calls `GET /openapi.json` to fetch the live OpenAPI 3.1 specification.
+    pub fn get_openapi_spec(&self) -> Result<JsonValue> {
+        self.do_request("GET", "/openapi.json", &[], None, true)
+    }
+}
+
+pub(crate) fn parse_retry_after_secs(header: Option<&str>) -> Option<u64> {
+    header.and_then(|s| s.trim().parse::<u64>().ok())
+}
+
+pub(crate) fn compute_retry_delay(
+    attempt: u32,
+    retry_after_secs: Option<u64>,
+    base_delay: Duration,
+    max_delay: Duration,
+) -> Option<Duration> {
+    if let Some(secs) = retry_after_secs {
+        let d = Duration::from_secs(secs);
+        if d > max_delay {
+            return None;
+        }
+        return Some(d);
+    }
+    let mut delay = base_delay;
+    for _ in 0..attempt {
+        delay = delay.saturating_mul(2).min(max_delay);
+    }
+    Some(delay.min(max_delay))
+}
+
+fn require_object<'a>(
+    value: &'a JsonValue,
+    op_name: &str,
+) -> Result<&'a BTreeMap<String, JsonValue>> {
+    value
+        .as_object()
+        .ok_or_else(|| DosLawError::Validation(format!("{op_name} requires a JSON object payload")))
+}
+
+fn reject_tenant_org_id(map: &BTreeMap<String, JsonValue>, op_name: &str) -> Result<()> {
+    if map.contains_key("tenant_org_id") {
+        return Err(DosLawError::Validation(format!(
+            "{op_name} must not include tenant_org_id (strictly server-bound)"
+        )));
+    }
+    Ok(())
+}
+
+fn require_non_empty_str(
+    map: &BTreeMap<String, JsonValue>,
+    field: &str,
+    op_name: &str,
+) -> Result<String> {
+    let val = map
+        .get(field)
+        .and_then(JsonValue::as_str)
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .ok_or_else(|| {
+            DosLawError::Validation(format!("{op_name} requires a non-empty {field}"))
+        })?;
+    Ok(val.to_string())
+}
+
+fn optional_trimmed_str(map: &BTreeMap<String, JsonValue>, field: &str) -> Option<String> {
+    map.get(field)
+        .and_then(JsonValue::as_str)
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(ToString::to_string)
+}
+
+fn optional_i64(map: &BTreeMap<String, JsonValue>, field: &str) -> Result<Option<i64>> {
+    match map.get(field) {
+        None | Some(JsonValue::Null) => Ok(None),
+        Some(v) => v
+            .as_i64()
+            .map(Some)
+            .ok_or_else(|| DosLawError::Validation(format!("{field} must be an integer"))),
+    }
+}
+
+fn validate_jurisdiction_filter(scope: Option<&str>, province: Option<&str>) -> Result<()> {
+    if let Some(s) = scope {
+        if !JURISDICTION_SCOPES.contains(&s) {
+            return Err(DosLawError::Validation(format!(
+                "invalid jurisdiction scope {s:?} (must be central, provincial, or all)"
+            )));
+        }
+        if s == "central" && province.is_some() {
+            return Err(DosLawError::Validation(
+                "invalid jurisdiction filter: scope \"central\" cannot be combined with a province filter".to_string(),
+            ));
+        }
+    }
+    Ok(())
+}
+
+fn validate_advanced_filters(
+    doc_type: Option<&str>,
+    status: Option<&str>,
+    issuer: Option<&str>,
+    year: Option<i64>,
+    search_in: Option<&str>,
+) -> Result<()> {
+    if let Some(dt) = doc_type {
+        if !CATALOG_DOC_TYPE_INPUTS.contains(&dt) {
+            return Err(DosLawError::Validation(format!("invalid doc_type {dt:?}")));
+        }
+    }
+    if let Some(st) = status {
+        if !EFFECTIVENESS_STATUSES.contains(&st) {
+            return Err(DosLawError::Validation(format!("invalid status {st:?}")));
+        }
+    }
+    if let Some(iss) = issuer {
+        if iss.chars().count() > MAX_ISSUER_CHARS {
+            return Err(DosLawError::Validation(format!(
+                "issuer must be at most {MAX_ISSUER_CHARS} characters"
+            )));
+        }
+    }
+    if let Some(y) = year.filter(|&y| y != 0) {
+        if !(MIN_LEGAL_YEAR..=MAX_LEGAL_YEAR).contains(&y) {
+            return Err(DosLawError::Validation(format!(
+                "year must be between {MIN_LEGAL_YEAR} and {MAX_LEGAL_YEAR}"
+            )));
+        }
+    }
+    if let Some(si) = search_in {
+        if !SEARCH_IN_SCOPES.contains(&si) {
+            return Err(DosLawError::Validation(format!(
+                "invalid search_in {si:?} (must be all, number, title, or content)"
+            )));
+        }
+    }
+    Ok(())
+}
+
+pub(crate) fn validate_iso_date(raw: &str, field_name: &str) -> Result<String> {
+    let trimmed = raw.trim();
+    let b = trimmed.as_bytes();
+    if b.len() != 10
+        || b[4] != b'-'
+        || b[7] != b'-'
+        || !b[0..4].iter().all(|c| c.is_ascii_digit())
+        || !b[5..7].iter().all(|c| c.is_ascii_digit())
+        || !b[8..10].iter().all(|c| c.is_ascii_digit())
+    {
+        return Err(DosLawError::Validation(format!(
+            "{field_name} must be a valid YYYY-MM-DD date, got {raw:?}"
+        )));
+    }
+    let year: u32 = trimmed[0..4].parse().unwrap_or(0);
+    let month: u32 = trimmed[5..7].parse().unwrap_or(0);
+    let day: u32 = trimmed[8..10].parse().unwrap_or(0);
+    let is_leap = (year % 4 == 0 && year % 100 != 0) || (year % 400 == 0);
+    let max_day = match month {
+        1 | 3 | 5 | 7 | 8 | 10 | 12 => 31,
+        4 | 6 | 9 | 11 => 30,
+        2 if is_leap => 29,
+        2 => 28,
+        _ => {
+            return Err(DosLawError::Validation(format!(
+                "{field_name} is not a valid calendar date: {raw:?}"
+            )));
+        }
+    };
+    if day == 0 || day > max_day {
+        return Err(DosLawError::Validation(format!(
+            "{field_name} is not a valid calendar date: {raw:?}"
+        )));
+    }
+    Ok(trimmed.to_string())
+}
+
+pub(crate) fn build_search_laws_payload(params: &JsonValue) -> Result<JsonValue> {
+    let map = require_object(params, "search_laws")?;
+    let query = map
+        .get("query")
+        .and_then(JsonValue::as_str)
+        .filter(|s| !s.trim().is_empty())
+        .ok_or_else(|| {
+            DosLawError::Validation("search_laws requires a non-empty query".to_string())
+        })?;
+
+    let scope = optional_trimmed_str(map, "scope");
+    let province = optional_trimmed_str(map, "province");
+    validate_jurisdiction_filter(scope.as_deref(), province.as_deref())?;
+
+    let doc_type = optional_trimmed_str(map, "doc_type");
+    let status = optional_trimmed_str(map, "status");
+    let issuer = optional_trimmed_str(map, "issuer");
+    let year = optional_i64(map, "year")?;
+    let search_in = optional_trimmed_str(map, "search_in");
+    validate_advanced_filters(
+        doc_type.as_deref(),
+        status.as_deref(),
+        issuer.as_deref(),
+        year,
+        search_in.as_deref(),
+    )?;
+
+    let limit = optional_i64(map, "limit")?;
+    if let Some(l) = limit {
+        if l < 0 {
+            return Err(DosLawError::Validation(
+                "limit must be non-negative".to_string(),
+            ));
+        }
+    }
+
+    let mut out = BTreeMap::new();
+    out.insert("query".to_string(), JsonValue::String(query.to_string()));
+    if let Some(domains) = map.get("domains").filter(|v| !v.is_null()) {
+        out.insert("domains".to_string(), domains.clone());
+    }
+    if let Some(v) = optional_trimmed_str(map, "as_of_date") {
+        out.insert("as_of_date".to_string(), JsonValue::String(v));
+    }
+    if let Some(v) = optional_trimmed_str(map, "min_tier") {
+        out.insert("min_tier".to_string(), JsonValue::String(v));
+    }
+    if let Some(v) = limit.filter(|&l| l > 0) {
+        out.insert("limit".to_string(), JsonValue::from(v));
+    }
+    if let Some(v) = scope {
+        out.insert("scope".to_string(), JsonValue::String(v));
+    }
+    if let Some(v) = province {
+        out.insert("province".to_string(), JsonValue::String(v));
+    }
+    if let Some(v) = doc_type {
+        out.insert("doc_type".to_string(), JsonValue::String(v));
+    }
+    if let Some(v) = status {
+        out.insert("status".to_string(), JsonValue::String(v));
+    }
+    if let Some(v) = issuer {
+        out.insert("issuer".to_string(), JsonValue::String(v));
+    }
+    if let Some(v) = year.filter(|&y| y != 0) {
+        out.insert("year".to_string(), JsonValue::from(v));
+    }
+    if let Some(v) = search_in {
+        out.insert("search_in".to_string(), JsonValue::String(v));
+    }
+    Ok(JsonValue::Object(out))
+}
+
+pub(crate) fn build_subscribe_changes_payload(params: &JsonValue) -> Result<JsonValue> {
+    let map = require_object(params, "subscribe_changes")?;
+    reject_tenant_org_id(map, "subscribe_changes")?;
+
+    let scope = optional_trimmed_str(map, "subscription_scope");
+    if let Some(s) = scope.as_deref() {
+        if !WATCH_SUBSCRIPTION_SCOPES.contains(&s) {
+            return Err(DosLawError::Validation(format!(
+                "invalid subscription_scope {s:?} (must be legal, business_risk_mst, or both)"
+            )));
+        }
+    }
+
+    let delivery_mode = optional_trimmed_str(map, "delivery_mode");
+    if let Some(m) = delivery_mode.as_deref() {
+        if !WATCH_DELIVERY_MODES.contains(&m) {
+            return Err(DosLawError::Validation(format!(
+                "invalid delivery_mode {m:?} (must be in_app_only or webhook)"
+            )));
+        }
+    }
+
+    let domains_len = map
+        .get("domains")
+        .and_then(JsonValue::as_array)
+        .map_or(0, |a| a.len());
+    let doc_uris_len = map
+        .get("doc_uris")
+        .and_then(JsonValue::as_array)
+        .map_or(0, |a| a.len());
+
+    if scope.as_deref() != Some("business_risk_mst") && domains_len == 0 && doc_uris_len == 0 {
+        return Err(DosLawError::Validation(
+            "subscribe_changes requires at least one domain or doc_uri (unless subscription_scope is business_risk_mst)".to_string(),
+        ));
+    }
+
+    let clean_webhook_url = match map.get("webhook_url") {
+        None | Some(JsonValue::Null) => None,
+        Some(v) => {
+            let raw = v.as_str().ok_or_else(|| {
+                DosLawError::Validation("webhook_url must be a string or null".to_string())
+            })?;
+            let trimmed = raw.trim();
+            if trimmed.is_empty() {
+                return Err(DosLawError::Validation(
+                    "webhook_url must not be blank when provided".to_string(),
+                ));
+            }
+            let parsed = parse_url(trimmed)?;
+            if parsed.scheme != "https" {
+                return Err(DosLawError::Validation(format!(
+                    "webhook_url must use https:// (got {trimmed:?})"
+                )));
+            }
+            Some(trimmed.to_string())
+        }
+    };
+
+    if delivery_mode.as_deref() == Some("webhook") && clean_webhook_url.is_none() {
+        return Err(DosLawError::Validation(
+            "webhook_url is required when delivery_mode is webhook".to_string(),
+        ));
+    }
+    if delivery_mode.as_deref() == Some("in_app_only") && clean_webhook_url.is_some() {
+        return Err(DosLawError::Validation(
+            "webhook_url must be omitted or null when delivery_mode is in_app_only".to_string(),
+        ));
+    }
+
+    let mut out = BTreeMap::new();
+    if let Some(d) = map.get("domains").filter(|v| !v.is_null()) {
+        out.insert("domains".to_string(), d.clone());
+    }
+    if let Some(u) = map.get("doc_uris").filter(|v| !v.is_null()) {
+        out.insert("doc_uris".to_string(), u.clone());
+    }
+    if let Some(v) = optional_trimmed_str(map, "entity_profile_id") {
+        out.insert("entity_profile_id".to_string(), JsonValue::String(v));
+    }
+    if let Some(url) = clean_webhook_url {
+        out.insert("webhook_url".to_string(), JsonValue::String(url));
+    }
+    if let Some(s) = scope {
+        out.insert("subscription_scope".to_string(), JsonValue::String(s));
+    }
+    if let Some(m) = delivery_mode {
+        out.insert("delivery_mode".to_string(), JsonValue::String(m));
+    }
+    Ok(JsonValue::Object(out))
+}
+
+pub(crate) fn build_check_business_risk_payload(params: &JsonValue) -> Result<JsonValue> {
+    let map = require_object(params, "check_business_risk")?;
+    reject_tenant_org_id(map, "check_business_risk")?;
+    let raw_tc = map
+        .get("tax_code")
+        .and_then(JsonValue::as_str)
+        .unwrap_or("");
+    let tc = normalize_tax_code(raw_tc)?;
+
+    let mut out = BTreeMap::new();
+    out.insert("tax_code".to_string(), JsonValue::String(tc));
+    for flag in [
+        "include_industries",
+        "include_fuzzy_matches",
+        "force_refresh",
+    ] {
+        if let Some(b) = map.get(flag).and_then(JsonValue::as_bool) {
+            if b {
+                out.insert(flag.to_string(), JsonValue::Bool(true));
+            }
+        }
+    }
+    Ok(JsonValue::Object(out))
+}
+
+pub(crate) fn build_check_invoice_vendor_risk_payload(params: &JsonValue) -> Result<JsonValue> {
+    let map = require_object(params, "check_invoice_vendor_risk")?;
+    reject_tenant_org_id(map, "check_invoice_vendor_risk")?;
+    let raw_tc = map
+        .get("tax_code")
+        .and_then(JsonValue::as_str)
+        .unwrap_or("");
+    let tc = normalize_tax_code(raw_tc)?;
+    let raw_date = map
+        .get("invoice_date")
+        .and_then(JsonValue::as_str)
+        .unwrap_or("");
+    let invoice_date = validate_iso_date(raw_date, "invoice_date")?;
+
+    let mut out = BTreeMap::new();
+    out.insert("tax_code".to_string(), JsonValue::String(tc));
+    out.insert("invoice_date".to_string(), JsonValue::String(invoice_date));
+
+    for amount_field in ["invoice_amount_vnd", "same_day_total_vnd"] {
+        if let Some(val) = map.get(amount_field).filter(|v| !v.is_null()) {
+            let n = val.as_f64().ok_or_else(|| {
+                DosLawError::Validation(format!("{amount_field} must be a number"))
+            })?;
+            if !n.is_finite() || n < 0.0 {
+                return Err(DosLawError::Validation(format!(
+                    "{amount_field} must be a finite non-negative number"
+                )));
+            }
+            out.insert(amount_field.to_string(), JsonValue::Number(n));
+        }
+    }
+
+    if let Some(inv_type) = optional_trimmed_str(map, "invoice_type") {
+        if !INVOICE_TYPES.contains(&inv_type.as_str()) {
+            return Err(DosLawError::Validation(format!(
+                "invalid invoice_type {inv_type:?} (must be vat_einvoice, sales_einvoice, or pos_cash_register)"
+            )));
+        }
+        out.insert("invoice_type".to_string(), JsonValue::String(inv_type));
+    }
+
+    Ok(JsonValue::Object(out))
+}
+
+pub(crate) fn build_assess_regulatory_impact_payload(params: &JsonValue) -> Result<JsonValue> {
+    let map = require_object(params, "assess_regulatory_impact")?;
+    reject_tenant_org_id(map, "assess_regulatory_impact")?;
+
+    let node_uri = optional_trimmed_str(map, "node_uri");
+    let doc_uri = optional_trimmed_str(map, "doc_uri");
+    if node_uri.is_none() && doc_uri.is_none() {
+        return Err(DosLawError::Validation(
+            "assess_regulatory_impact requires either node_uri or doc_uri".to_string(),
+        ));
+    }
+    if let Some(ref u) = node_uri {
+        let len = u.chars().count();
+        if !(MIN_LEGAL_URI_CHARS..=MAX_LEGAL_URI_CHARS).contains(&len) {
+            return Err(DosLawError::Validation(format!(
+                "node_uri must be between {MIN_LEGAL_URI_CHARS} and {MAX_LEGAL_URI_CHARS} characters"
+            )));
+        }
+    }
+    if let Some(ref u) = doc_uri {
+        let len = u.chars().count();
+        if !(MIN_LEGAL_URI_CHARS..=MAX_LEGAL_URI_CHARS).contains(&len) {
+            return Err(DosLawError::Validation(format!(
+                "doc_uri must be between {MIN_LEGAL_URI_CHARS} and {MAX_LEGAL_URI_CHARS} characters"
+            )));
+        }
+    }
+
+    let date_a = validate_iso_date(
+        map.get("date_a").and_then(JsonValue::as_str).unwrap_or(""),
+        "date_a",
+    )?;
+    let date_b = validate_iso_date(
+        map.get("date_b").and_then(JsonValue::as_str).unwrap_or(""),
+        "date_b",
+    )?;
+    if date_a > date_b {
+        return Err(DosLawError::Validation(format!(
+            "date_a ({date_a}) must be less than or equal to date_b ({date_b})"
+        )));
+    }
+
+    let entity_profile = map.get("entity_profile").filter(|v| !v.is_null());
+    let entity_profile_id = optional_trimmed_str(map, "entity_profile_id");
+    let project_id = optional_trimmed_str(map, "project_id");
+    if entity_profile.is_none() && entity_profile_id.is_none() && project_id.is_none() {
+        return Err(DosLawError::Validation(
+            "assess_regulatory_impact requires entity_profile, entity_profile_id, or project_id"
+                .to_string(),
+        ));
+    }
+    if let Some(ref id) = entity_profile_id {
+        if !is_valid_uuid(id) {
+            return Err(DosLawError::Validation(format!(
+                "entity_profile_id must be a valid UUID, got {id:?}"
+            )));
+        }
+    }
+    if let Some(ref id) = project_id {
+        if !is_valid_uuid(id) {
+            return Err(DosLawError::Validation(format!(
+                "project_id must be a valid UUID, got {id:?}"
+            )));
+        }
+    }
+
+    let mut out = BTreeMap::new();
+    if let Some(u) = node_uri {
+        out.insert("node_uri".to_string(), JsonValue::String(u));
+    }
+    if let Some(u) = doc_uri {
+        out.insert("doc_uri".to_string(), JsonValue::String(u));
+    }
+    out.insert("date_a".to_string(), JsonValue::String(date_a));
+    out.insert("date_b".to_string(), JsonValue::String(date_b));
+
+    if let Some(ep) = entity_profile {
+        let ep_map = ep.as_object().ok_or_else(|| {
+            DosLawError::Validation("entity_profile must be a JSON object".to_string())
+        })?;
+        let entity_type = optional_trimmed_str(ep_map, "entity_type").ok_or_else(|| {
+            DosLawError::Validation("entity_profile.entity_type is required".to_string())
+        })?;
+        if !ENTITY_TYPES.contains(&entity_type.as_str()) {
+            return Err(DosLawError::Validation(format!(
+                "invalid entity_type {entity_type:?}"
+            )));
+        }
+        let mut clean_ep = BTreeMap::new();
+        clean_ep.insert("entity_type".to_string(), JsonValue::String(entity_type));
+        if let Some(ic) = optional_trimmed_str(ep_map, "industry_code") {
+            clean_ep.insert("industry_code".to_string(), JsonValue::String(ic));
+        }
+        if let Some(rev) = ep_map.get("annual_revenue_vnd").filter(|v| !v.is_null()) {
+            let n = rev.as_f64().ok_or_else(|| {
+                DosLawError::Validation("annual_revenue_vnd must be a number".to_string())
+            })?;
+            if !n.is_finite() || n < 0.0 {
+                return Err(DosLawError::Validation(
+                    "annual_revenue_vnd must be a finite non-negative number".to_string(),
+                ));
+            }
+            clean_ep.insert("annual_revenue_vnd".to_string(), JsonValue::Number(n));
+        }
+        if let Some(emp) = optional_i64(ep_map, "employee_count")? {
+            if emp < 0 {
+                return Err(DosLawError::Validation(
+                    "employee_count must be non-negative".to_string(),
+                ));
+            }
+            clean_ep.insert("employee_count".to_string(), JsonValue::from(emp));
+        }
+        if let Some(rc) = optional_trimmed_str(ep_map, "region_code") {
+            clean_ep.insert("region_code".to_string(), JsonValue::String(rc));
+        }
+        if let Some(tm) = optional_trimmed_str(ep_map, "tax_method") {
+            if !TAX_METHODS.contains(&tm.as_str()) {
+                return Err(DosLawError::Validation(format!(
+                    "invalid tax_method {tm:?}"
+                )));
+            }
+            clean_ep.insert("tax_method".to_string(), JsonValue::String(tm));
+        }
+        out.insert("entity_profile".to_string(), JsonValue::Object(clean_ep));
+    }
+
+    if let Some(id) = entity_profile_id {
+        out.insert("entity_profile_id".to_string(), JsonValue::String(id));
+    }
+    if let Some(id) = project_id {
+        out.insert("project_id".to_string(), JsonValue::String(id));
+    }
+
+    if let Some(domains_val) = map.get("domains").filter(|v| !v.is_null()) {
+        let domains = domains_val.as_array().ok_or_else(|| {
+            DosLawError::Validation("domains must be an array of strings".to_string())
+        })?;
+        if domains.len() > MAX_IMPACT_DOMAINS {
+            return Err(DosLawError::Validation(format!(
+                "domains accepts at most {MAX_IMPACT_DOMAINS} items"
+            )));
+        }
+        let mut clean_domains = Vec::with_capacity(domains.len());
+        for (i, d) in domains.iter().enumerate() {
+            let s = d
+                .as_str()
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .ok_or_else(|| {
+                    DosLawError::Validation(format!("domains[{i}] must be a non-empty string"))
+                })?;
+            clean_domains.push(JsonValue::String(s.to_string()));
+        }
+        if !clean_domains.is_empty() {
+            out.insert("domains".to_string(), JsonValue::Array(clean_domains));
+        }
+    }
+
+    Ok(JsonValue::Object(out))
+}
