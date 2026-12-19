@@ -56,6 +56,14 @@ final class DeliveryIdStore
     }
 
     /**
+     * Return the configured TTL window in seconds.
+     */
+    public function ttlSeconds(): int
+    {
+        return $this->ttlSeconds;
+    }
+
+    /**
      * Return true if `$deliveryId` is currently active (unexpired) in the store.
      */
     public function isDuplicate(string $deliveryId, ?int $nowSeconds = null): bool

@@ -89,9 +89,19 @@ final class DosLawWebhookMiddleware
         $this->webhookSecret = $webhookSecret;
         $this->toleranceSeconds = $toleranceSeconds;
         $this->maxPayloadBytes = $maxPayloadBytes;
+        $minRequiredTtl = max(1, $toleranceSeconds * 2);
         $this->deliveryIdStore = $deliveryIdStore ?? new DeliveryIdStore(
-            max(DeliveryIdStore::DEFAULT_TTL_SECONDS, $toleranceSeconds * 2)
+            max(DeliveryIdStore::DEFAULT_TTL_SECONDS, $minRequiredTtl)
         );
+        if ($toleranceSeconds > 0 && $this->deliveryIdStore->ttlSeconds() < $minRequiredTtl) {
+            throw new \InvalidArgumentException(
+                sprintf(
+                    'DeliveryIdStore ttlSeconds (%d) must be at least 2 * toleranceSeconds (%d) to prevent replay.',
+                    $this->deliveryIdStore->ttlSeconds(),
+                    $minRequiredTtl
+                )
+            );
+        }
         $this->handlers = $handlers;
         $this->allowedEventTypes = $allowedEventTypes !== null
             ? array_values($allowedEventTypes)
@@ -137,7 +147,7 @@ final class DosLawWebhookMiddleware
     /**
      * Verify, deduplicate, and dispatch an incoming webhook HTTP request.
      *
-     * @param array<string, string|list<string>|null> $headers Request headers (case-insensitive).
+     * @param array<string, string|list<string|null>|null> $headers Request headers (case-insensitive).
      * @return array{
      *     status: int,
      *     headers: array<string, string>,
@@ -242,16 +252,13 @@ final class DosLawWebhookMiddleware
         if ($handler !== null) {
             try {
                 $handlerResult = $handler($event, $meta);
-            } catch (\Throwable $e) {
+            } catch (\Throwable) {
                 $this->deliveryIdStore->forget($verifiedDeliveryId);
 
                 return self::errorResponse(
                     500,
                     'WEBHOOK_HANDLER_ERROR',
-                    LawApiException::sanitizeString(
-                        'Webhook handler failed: ' . $e->getMessage(),
-                        [$this->webhookSecret]
-                    ),
+                    'Internal webhook handler failure.',
                     ['delivery_id' => $verifiedDeliveryId, 'event_type' => $eventType]
                 );
             }

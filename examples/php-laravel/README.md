@@ -44,6 +44,7 @@ DOS_LEGAL_WEBHOOK_SECRET="whsec_replace_with_at_least_16_chars"
 
 ### 3. Framework Integration
 
+- **Autoloading `dos-ai/law` & `src/`:** In this monorepo, `tests/run.php` loads `../../sdks/php/src/Autoload.php` directly with zero Composer install. In an existing Laravel or Symfony project, install `dos-ai/law` via Composer (or require `sdks/php/src/Autoload.php`) and map `Dos\Law\Examples\Laravel\` to `examples/php-laravel/src/` in `composer.json` PSR-4 (or copy the 3 classes into `app/Services/DosLaw/`).
 - **Laravel 11:** Copy `adapters/VerifyDosLawWebhook.php.example` into `app/Http/Middleware/VerifyDosLawWebhook.php`, bind `DosLawClient`, `LegalComplianceGuard`, and `DosLawWebhookMiddleware` in `AppServiceProvider`, and register the `POST /webhooks/dos-law` route in `routes/api.php`.
 - **Symfony 7:** Copy `adapters/DosLawWebhookSubscriber.php.example` into `src/EventSubscriber/DosLawWebhookSubscriber.php`, wire the services in `config/services.yaml`, and add the `POST /webhooks/dos-law` controller route.
 

@@ -142,6 +142,7 @@ runTest('DosLawWebhookMiddleware verifies golden HMAC vectors, all event types, 
     assertThrows(\InvalidArgumentException::class, static fn () => new DosLawWebhookMiddleware('short'), 'short secret rejected');
     assertThrows(\InvalidArgumentException::class, static fn () => new DosLawWebhookMiddleware('whsec_valid_secret_123456', toleranceSeconds: -1), 'negative tolerance rejected');
     assertThrows(\InvalidArgumentException::class, static fn () => new DosLawWebhookMiddleware('whsec_valid_secret_123456', maxPayloadBytes: 0), 'zero maxPayloadBytes rejected');
+    assertThrows(\InvalidArgumentException::class, static fn () => new DosLawWebhookMiddleware('whsec_valid_secret_123456', new DeliveryIdStore(ttlSeconds: 300), toleranceSeconds: 300), 'TTL < 2*tolerance rejected');
 
     $secret = 'whsec_enterprise_laravel_secret_2026';
     $store = new DeliveryIdStore(ttlSeconds: 600, maxEntries: 100);
@@ -300,8 +301,9 @@ runTest('DosLawWebhookMiddleware verifies golden HMAC vectors, all event types, 
     $failRes = $retryMiddleware->handle($retryEventBody, $retrySigned['headers'], $now);
     assertSame(500, $failRes['status'], 'handler throw returns 500');
     $failMsg = (string) ($failRes['body']['error']['message'] ?? '');
-    assertTrue(!str_contains($failMsg, $secret), '500 response must scrub webhook secret');
-    assertTrue(!str_contains($failMsg, 'dos_sk_secret_token_9999'), '500 response must scrub dos_sk_ tokens');
+    assertSame('Internal webhook handler failure.', $failMsg, '500 response returns generic message');
+    assertTrue(!str_contains($failMsg, $secret), '500 response must not leak webhook secret');
+    assertTrue(!str_contains($failMsg, 'dos_sk_secret_token_9999'), '500 response must not leak dos_sk_ tokens');
 
     $recoverRes = $retryMiddleware->handle($retryEventBody, $retrySigned['headers'], $now + 5);
     assertSame(200, $recoverRes['status'], 'retry after 500 succeeds because delivery_id was forgotten');
@@ -570,6 +572,20 @@ runTest('LegalComplianceGuard enforces VBHN separation, EXECUTION_GATE_BLOCKED h
     ]);
     assertSame('FAIL_CLOSED_UNKNOWN_BASIS', $unknownBasisImpact['audit_status'], 'unknown basis fails closed');
     assertSame(true, $unknownBasisImpact['human_review_required'], 'unknown basis forces human review');
+
+    // 3l. Invalid parameters fail closed consistently across auditCitation and auditRegulatoryImpact
+    $invalidCitation = $guard->auditCitation('   ', '123/2020/NĐ-CP');
+    assertSame(false, $invalidCitation['allowed_for_binding_decision'], 'blank claim fails closed');
+    assertSame('INVALID_CITATION_PARAMETERS', $invalidCitation['error']['code'] ?? '', 'invalid citation code');
+
+    $invalidImpact = $guard->auditRegulatoryImpact([
+        'node_uri' => 'vn/nd/2020/123-nd-cp/art-10',
+        'date_a' => '2026-07-01',
+        'date_b' => '2025-01-01',
+        'entity_profile' => ['entity_type' => 'sme'],
+    ]);
+    assertSame('FAIL_CLOSED_INVALID_PARAMETERS', $invalidImpact['audit_status'], 'invalid date range fails closed');
+    assertSame(true, $invalidImpact['human_review_required'], 'invalid date range forces human review');
 });
 
 // =========================================================================

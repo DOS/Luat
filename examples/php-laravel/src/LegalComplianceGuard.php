@@ -108,6 +108,21 @@ final class LegalComplianceGuard
                     'message' => $e->getMessage(),
                 ],
             ];
+        } catch (\InvalidArgumentException $e) {
+            return [
+                'allowed_for_binding_decision' => false,
+                'fail_closed' => true,
+                'verdict' => 'invalid_parameters',
+                'is_consolidated_vbhn' => $isCitedVbhn,
+                'binding_authority' => $isCitedVbhn ? 'reference_only_vbhn' : 'invalid_parameters',
+                'primary_citations' => [],
+                'consolidated_vbhn_citations' => [],
+                'warnings' => $warnings,
+                'error' => [
+                    'code' => 'INVALID_CITATION_PARAMETERS',
+                    'message' => $e->getMessage(),
+                ],
+            ];
         }
 
         $verdict = is_string($response['verdict'] ?? null) ? $response['verdict'] : 'unknown';
@@ -144,7 +159,7 @@ final class LegalComplianceGuard
             && $verdict === 'supported'
             && $citationExists
             && $effectiveOnDate
-            && ($evidenceItems === [] || $primaryCitations !== []);
+            && $primaryCitations !== [];
 
         $bindingAuthority = $isCitedVbhn
             ? 'reference_only_vbhn'
@@ -305,6 +320,20 @@ final class LegalComplianceGuard
                     'code' => $e->errorCode ?? Constants::ERR_CODE_INTERNAL_ERROR,
                     'http_status' => $e->httpStatus,
                     'request_id' => $e->requestId,
+                    'message' => $e->getMessage(),
+                ],
+            ];
+        } catch (\InvalidArgumentException $e) {
+            return [
+                'audit_status' => 'FAIL_CLOSED_INVALID_PARAMETERS',
+                'human_review_required' => true,
+                'fail_closed' => true,
+                'impact_level' => null,
+                'impact_basis' => null,
+                'operative_amending_acts' => [],
+                'consolidated_vbhn_reference' => null,
+                'error' => [
+                    'code' => 'INVALID_IMPACT_PARAMETERS',
                     'message' => $e->getMessage(),
                 ],
             ];

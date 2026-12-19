@@ -44,6 +44,7 @@ DOS_LEGAL_WEBHOOK_SECRET="whsec_replace_with_at_least_16_chars"
 
 ### 3. Tích hợp vào Framework
 
+- **Nạp tự động `dos-ai/law` & `src/`:** Trong kho mã này, `tests/run.php` nạp trực tiếp `../../sdks/php/src/Autoload.php` mà không cần cài Composer. Khi đưa vào dự án Laravel hoặc Symfony sẵn có, hãy cài gói `dos-ai/law` qua Composer (hoặc nạp `sdks/php/src/Autoload.php`) và ánh xạ PSR-4 `Dos\Law\Examples\Laravel\` tới `examples/php-laravel/src/` (hoặc sao chép 3 lớp trong `src/` vào `app/Services/DosLaw/`).
 - **Laravel 11:** Sao chép `adapters/VerifyDosLawWebhook.php.example` thành `app/Http/Middleware/VerifyDosLawWebhook.php`, đăng ký singleton cho `DosLawClient`, `LegalComplianceGuard` và `DosLawWebhookMiddleware` trong `AppServiceProvider`, sau đó khai báo route `POST /webhooks/dos-law` trong `routes/api.php`.
 - **Symfony 7:** Sao chép `adapters/DosLawWebhookSubscriber.php.example` thành `src/EventSubscriber/DosLawWebhookSubscriber.php`, cấu hình service trong `config/services.yaml` và thêm controller nhận `POST /webhooks/dos-law`.
 
