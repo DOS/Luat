@@ -12,14 +12,14 @@ This roadmap tracks the **DOS Legal Open Ecosystem (`DOS/Luat`)** — public SDK
 
 | Layer | Repository | License | Scope |
 | --- | --- | --- | --- |
-| **Open Ecosystem** | `DOS/Luat` | `Apache-2.0` | 7 zero-dependency SDKs — TypeScript (`@dos.ai/law`), Python (`dos-law`), Go (`sdks/go`), PHP (`sdks/php`), C#/.NET (`sdks/dotnet`), Java/Kotlin (`sdks/java`), and Rust (`sdks/rust`); `dos-law-check` CLI, `pre-commit` hook & GitHub Action (`actions/audit-citations/`); `MCP 2025-03-26` 14-tool manifest, 13 client configs, Claude Code plugin & AI rule packs (`mcp/`, `connectors/`, `server.json`); OpenAPI v1 (27 ops) & bilingual developer docs (`docs/`, `site/`); 7 Agent Skills (`skills/`); No-Code/spreadsheet templates (`workflows/`, `collections/`, `examples/`); Canonical URI, `EvidencePack`, Webhook & Benchmark specs (`specs/`, `benchmarks/`). |
+| **Open Ecosystem** | `DOS/Luat` | `Apache-2.0` | 7 zero-dependency SDKs — TypeScript (`@dos.ai/law`), Python (`dos-law`), Go (`sdks/go`), PHP (`sdks/php`), C#/.NET (`sdks/dotnet`), Java/Kotlin (`sdks/java`), and Rust (`sdks/rust`); `dos-law-check` CLI, `pre-commit` hook & GitHub Action (`actions/audit-citations/`); `MCP 2025-03-26` 14-tool manifest, 13 client configs, Claude Code plugin & AI rule packs (`mcp/`, `connectors/`, `server.json`); OpenAPI v1 (27 ops) & bilingual developer docs (`docs/`, `site/`); 8 Agent Skills (`skills/`); No-Code/spreadsheet templates (`workflows/`, `collections/`, `examples/`); Canonical URI, `EvidencePack`, Webhook & Benchmark specs (`specs/`, `benchmarks/`). |
 | **Closed Core** | `DOS/DOS.AI` | Proprietary | Vietnamese legal corpus ingestion & normalization pipeline, Bitemporal Graph, Hybrid GraphRAG retrieval engine, Legal Wiki synthesis, human-approved Compliance Rules engine, Gold editorial workflow, `luat.app` web app, and `api.dos.ai` commercial gateway (DOS.Me OAuth 2.1, metering, tenant isolation). |
 
 > **Dataset Licensing Note:** Official Vietnamese normative legal texts (*văn bản quy phạm pháp luật*) are excluded from copyright protection under Clause 2, Article 15 of the Vietnam Intellectual Property Law. Bootstrap open dataset metadata attribution (`CC BY 4.0`, `th1nhng0/vietnamese-legal-documents`) is strictly separate from the `Apache-2.0` software license of `DOS/Luat`; zero corpus dumps are stored in this repository.
 
 ---
 
-## Shipped Milestones (`v0.1.0` – `v0.12.0`)
+## Shipped Milestones (`v0.1.0` – `v0.13.0`)
 
 ### `v0.1.0` (2026-12-11) — Specs, MCP, TS/Python SDKs & Conformance Foundation
 - Established Closed Core + Open Ecosystem (`Apache-2.0`) repository layout and boundary guards.
@@ -127,11 +127,21 @@ All Wave `v0.8.0` deliverables are **Shipped / Ready** on `main` (release-ready 
 
 | Deliverable | Tracking | Scope & Status |
 | --- | --- | --- |
-| **NuGet & crates.io Packaging Hardening (`Dos.Law`, `dos-law`)** | [`#191`](https://github.com/DOS/Luat/issues/191) | **Shipped:** Hardened `sdks/dotnet/src/Dos.Law/Dos.Law.csproj` (`PackageReadmeFile`, `IncludeSymbols`, `snupkg`, `Deterministic`) and `sdks/rust/Cargo.toml` (`authors`, `readme`, `include`, offline `cargo package` readiness). |
-| **Zero-Maven Central Portal Bundle Packager (`scripts/pack-java-bundle.mjs`)** | [`#192`](https://github.com/DOS/Luat/issues/192) | **Shipped:** Pure Node.js + JDK 17+/21 packager producing `.jar`, `-sources.jar`, `-javadoc.jar`, `.pom`, `.md5`/`.sha1` checksums, optional GPG `.asc` signatures, and Central Portal upload `.zip` without `META-INF/MANIFEST.MF`. |
-| **Packagist Metadata Hardening (`sdks/php/composer.json`)** | [`#193`](https://github.com/DOS/Luat/issues/193) | **Shipped:** Added `authors`, `support`, and `archive.exclude` (`/tests`, `/bin/conformance.php`) while omitting `"version"` for Git-tag-driven Packagist subtree-split releases. |
-| **Bilingual Multi-Registry Publishing Guide (`docs/PUBLISHING.md`, `docs/vi/PUBLISHING.md`)** | [`#194`](https://github.com/DOS/Luat/issues/194) | **Shipped:** Documented all 8 publication channels (npm, PyPI, Go Proxy, NuGet.org, crates.io, Maven Central Portal, Packagist, Official MCP Registry), GitHub Environments, OIDC Trusted Publishing, and release checklists. |
+| **NuGet Packaging Hardening (`Dos.Law`)** | [`#191`](https://github.com/DOS/Luat/issues/191) | **Shipped:** Hardened `sdks/dotnet/src/Dos.Law/Dos.Law.csproj` (`PackageReadmeFile`, `IncludeSymbols`, `snupkg`, `Deterministic`). |
+| **Rust crates.io Packaging Hardening (`dos-law`)** | [`#192`](https://github.com/DOS/Luat/issues/192) | **Shipped:** Hardened `sdks/rust/Cargo.toml` (`authors`, `readme`, `include`, offline `cargo package` readiness). |
+| **Zero-Maven Central Portal Bundle Packager (`scripts/pack-java-bundle.mjs`)** | [`#193`](https://github.com/DOS/Luat/issues/193) | **Shipped:** Pure Node.js + JDK 17+/21 packager producing `.jar`, `-sources.jar`, `-javadoc.jar`, `.pom`, `.md5`/`.sha1` checksums, optional GPG `.asc` signatures, and Central Portal upload `.zip` without `META-INF/MANIFEST.MF`. |
+| **Packagist Metadata Hardening & Bilingual Multi-Registry Publishing Guide** | [`#194`](https://github.com/DOS/Luat/issues/194) | **Shipped:** Hardened `sdks/php/composer.json` (`authors`, `support`, `archive.exclude`, omitting `"version"` for Git-tag-driven Packagist releases) and added `docs/PUBLISHING.md` & `docs/vi/PUBLISHING.md` covering all 8 channels (npm, PyPI, Go Proxy, NuGet.org, crates.io, Maven Central Portal, Packagist, Official MCP Registry). |
 | **Wave `v0.12.0` Multi-Registry `release.yml`, 7-SDK Manifest Validator & Portal Sync** | [`#195`](https://github.com/DOS/Luat/issues/195) | **Shipped:** Added `scripts/validate-package-manifests.mjs` & `tests/multi-registry-publishing.test.mjs` in CI, upgraded `.github/workflows/release.yml` to attach all 6 artifact sets (`npm`, `python`, `nuget`, `rust`, `java`, `php`) and added 4 opt-in registry jobs (`publish-nuget`, `publish-crates`, `publish-maven`, `publish-packagist`), bumped active version to `0.12.0`, and synced docs & `site/`. |
+
+---
+
+### `v0.13.0` (2026-12-19) — `#11148` Regulatory Impact Provenance & VBHN Guardrails Across All 7 SDKs, 8th Agent Skill & TS/Python Impact Starters
+
+| Deliverable | Tracking | Scope & Status |
+| --- | --- | --- |
+| **`#11148` OpenAPI, MCP & Canonical URI VBHN Spec Sync** | PR `#207` | **Shipped:** Added `RegulatoryImpactBasis` (`mapped_obligations`, `unmapped_text_change`, `no_change`), `OperativeAmendingAct`, `consolidated_source_doc_*` fields, and `VBHN` non-operative reference guardrails across `docs/openapi-v1.yaml`, `mcp/tools.json`, and `specs/canonical-uri.md`. |
+| **`#11148` Provenance & `isConsolidatedLegalDocRef` Across All 7 SDKs** | PR `#208`–`#211` | **Shipped:** Synchronized `impact_basis`, `operative_amending_acts`, `consolidated_source_doc_*`, and `isConsolidatedLegalDocRef` / `is_consolidated_legal_doc_ref` helpers across TypeScript, Python, Rust, .NET, Java/Kotlin, Go, and PHP SDKs with golden VBHN unit & conformance tests. |
+| **8th Agent Skill (`vn-regulatory-impact`), TS/Python Starters, 7-SDK Conformance & `v0.13.0` Prep** | [`#206`](https://github.com/DOS/Luat/issues/206) | **Shipped:** Added `skills/vn-regulatory-impact/SKILL.md` (8 skills total), runnable `--mock`/live starters (`examples/typescript/regulatory-impact-report.ts`, `examples/python/regulatory_impact_report.py`) + CI test (`tests/regulatory-impact-starters.test.mjs`), enriched 7-SDK `#11148` conformance in `scripts/run-conformance.mjs`, bumped all 17 version anchors to `0.13.0`, and synced docs & `site/`. |
 
 ---
 
@@ -145,7 +155,6 @@ These ecosystem expansions depend on upstream `DOS/DOS.AI` core/gateway releases
 | **Enhanced Legal Watch Alerts** | Upstream `DOS/DOS.AI` | Legal Watch pipeline & granular change-diff webhook rollout | Extended `WebhookEvent` schema variants, clause-level diff alert templates, and channel starters for proactive regulatory monitoring. |
 | **Legal Risk Lookup** | Upstream `DOS/DOS.AI` | Compliance risk engine & API contract publication | Public schema, OpenAPI/MCP documentation, and SDK methods for structured statutory risk & penalty lookup anchored to Gold `version_id`s. |
 | **Vietnamese Legal AI Benchmark Scoreboard** | [`#5`](https://github.com/DOS/Luat/issues/5) | `DOS/DOS.AI#9835` (`packages/luat-eval`) Wave 1 Stream 4 Beta corpus runs | Publish sanitized `v0.1.0` 8-axis benchmark JSON & Markdown reports under `benchmarks/scoreboards/reports/` and update `benchmarks/README.md` via `scripts/render-scoreboard.mjs`. |
-| **Official MCP Registry Listing & Registry Releases** | [`server.json`](./server.json) | Owner approval & `ENABLE_REGISTRY_PUBLISH` / `ENABLE_MCP_REGISTRY_PUBLISH` activation | Workflows, `mcpName`, and validators are ready; awaiting tag-gated publishing of `@dos.ai/law` (npm) & `dos-law` (PyPI) and live submission of `ai.dos/law` to the Official MCP Registry. |
 
 ---
 

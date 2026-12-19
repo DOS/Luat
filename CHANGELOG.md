@@ -6,6 +6,17 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.13.0] - 2026-12-19
+
+### Added
+- **8th Vietnamese Legal Agent Skill (`skills/vn-regulatory-impact/SKILL.md`):** Added deterministic regulatory impact assessment skill covering `assess_regulatory_impact`, `compare_versions`, `get_law_as_of`, `check_obligations`, `verify_citation`, and `check_effectiveness`, enforcing `#11148` fail-closed `impact_basis` discipline (`mapped_obligations`, `unmapped_text_change`, `no_change`), strict separation of `operative_amending_acts` from non-operative `VBHN` (`consolidated_source_doc_*`) references via `isConsolidatedLegalDocRef`, immutable `version_id` citations, and `human_review_required: true` (`#206`).
+- **Runnable TS & Python Regulatory Impact Starters (`examples/typescript/regulatory-impact-report.ts`, `examples/python/regulatory_impact_report.py`, `tests/regulatory-impact-starters.test.mjs`):** Added zero-extra-dependency `--mock` (offline loopback) and live (`DOS_API_KEY`) starters formatting Markdown/JSON impact reports with fail-closed `unmapped_text_change` and VBHN separation checks, wired into CI (`#206`).
+- **`#11148` Regulatory Impact Provenance & VBHN Helpers Across Specs and All 7 SDKs:** Synchronized `RegulatoryImpactBasis`, `OperativeAmendingAct`, `consolidated_source_doc_*` fields, and `isConsolidatedLegalDocRef` / `is_consolidated_legal_doc_ref` across OpenAPI/MCP/URI specs and TypeScript, Python, Go, PHP, .NET, Java/Kotlin, and Rust SDKs (`#207`–`#211`).
+
+### Changed
+- **7-SDK `#11148` Conformance Upgrade (`scripts/run-conformance.mjs`):** Enriched the mock `POST /v1/law/compliance/impact` fixture with `impact_basis`, `operative_amending_acts`, and `consolidated_source_doc_*` (`vn/vbhn/2025/01-vbhn-btc`) and verified all 7 SDKs against `#11148` fields and 14 golden `isConsolidatedLegalDocRef` VBHN vectors (`#206`).
+- **Skills Index, Roadmap Cleanup, Version Bump (`0.12.0 -> 0.13.0`) & Docs Portal Sync:** Updated `skills/README*.md` (8 skills, fixing stale `13 -> 14` tools count), corrected `ROADMAP*.md` `v0.12.0` issue links (`#191`–`#195`) and removed the stale MCP Registry pending row, bumped all 17 manifest/version anchors (`validate-package-manifests.mjs`) + plugin/bot/test/doc refs to `0.13.0`, and regenerated `site/**` (`#206`).
+
 ## [0.12.0] - 2026-12-19
 
 ### Added

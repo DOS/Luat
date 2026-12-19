@@ -16,7 +16,7 @@ import { dirname, isAbsolute, join, posix, relative, resolve, sep, win32 } from 
 import { fileURLToPath } from "node:url";
 
 export const DEFAULT_BASE_URL = "https://api.dos.ai/v1/law";
-export const PINNED_FALLBACK_PACKAGE_SPEC = "@dos.ai/law@0.12.0";
+export const PINNED_FALLBACK_PACKAGE_SPEC = "@dos.ai/law@0.13.0";
 export const MAX_AUDIT_FILE_BYTES = 2 * 1024 * 1024;
 const MAX_CLI_OUTPUT_BYTES = 16 * 1024 * 1024;
 const ISO_DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
@@ -388,7 +388,7 @@ export function resolveRepoFilePaths(rawFiles, repoRootDir, options = {}) {
 /**
  * Resolves the trusted CLI strictly from this hook repository checkout
  * (`sdks/typescript/dist/cli.js` relative to `scriptDir`), never from untrusted consumer
- * workspace files, falling back to pinned `npx @dos.ai/law@0.12.0`.
+ * workspace files, falling back to pinned `npx @dos.ai/law@0.13.0`.
  */
 export function resolvePrecommitCliInvocation({
   scriptDir = dirname(fileURLToPath(import.meta.url)),
