@@ -490,7 +490,7 @@ func (m *MCPClient) CallTool(ctx context.Context, name string, args any) (*MCPTo
 	return &out, nil
 }
 
-// Typed convenience wrappers for all 13 canonical MCP tools:
+// Typed convenience wrappers for all 14 canonical MCP tools:
 
 // SearchLaws calls the `search_laws` MCP tool after validating jurisdiction and search filters.
 func (m *MCPClient) SearchLaws(ctx context.Context, req *SearchLawsRequest) (*MCPToolCallResult, error) {
@@ -611,4 +611,13 @@ func (m *MCPClient) CheckInvoiceVendorRisk(ctx context.Context, req *CheckInvoic
 		return nil, err
 	}
 	return m.CallTool(ctx, "check_invoice_vendor_risk", payload)
+}
+
+// AssessRegulatoryImpact calls the `assess_regulatory_impact` MCP tool.
+func (m *MCPClient) AssessRegulatoryImpact(ctx context.Context, req *AssessRegulatoryImpactRequest) (*MCPToolCallResult, error) {
+	payload, err := buildAssessRegulatoryImpactPayload(req)
+	if err != nil {
+		return nil, err
+	}
+	return m.CallTool(ctx, "assess_regulatory_impact", payload)
 }

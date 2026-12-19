@@ -66,6 +66,8 @@ func TestVerifyBusinessRiskConformanceGuard(t *testing.T) {
 			_, _ = io.WriteString(w, `{"deleted":true,"item_id":"01950000-0000-7000-8000-000000000030","tax_code":"0100109106","total_watched":0}`)
 		case r.Method == http.MethodPost && r.URL.Path == "/v1/law/risk/corrections":
 			_, _ = io.WriteString(w, `{"request_id":"01950000-0000-7000-8000-000000000040","tax_code":"0100109106","status":"open","created_at":"2026-12-17T08:00:00Z"}`)
+		case r.Method == http.MethodPost && r.URL.Path == "/v1/law/compliance/impact":
+			_, _ = io.WriteString(w, `{"target_uri":"vn/nd/2020/123-nd-cp/art-10/cl-2","date_a":"2025-01-01","date_b":"2026-07-01","impact_level":"high","added_obligations":[],"modified_obligations":[],"removed_obligations":[],"affected_rule_codes":[],"action_items":[],"transition_notes":[],"diff_summary":{"node_uri":"vn/nd/2020/123-nd-cp/art-10/cl-2","version_a_id":null,"version_b_id":null,"changed":true,"added_hunks":1,"deleted_hunks":0,"replaced_hunks":0},"source_version_ids":[],"human_review_required":true,"warnings":[]}`)
 		default:
 			w.WriteHeader(http.StatusNotFound)
 		}
@@ -74,16 +76,23 @@ func TestVerifyBusinessRiskConformanceGuard(t *testing.T) {
 
 	// Stage A mode: 19 REST routes
 	repA := &reporter{}
-	routesA := verifyREST(repA, restSrv.URL+"/v1/law", "dos_sk_test", false)
+	routesA := verifyREST(repA, restSrv.URL+"/v1/law", "dos_sk_test", false, false)
 	if len(repA.errors) != 0 || len(routesA) != 19 {
 		t.Fatalf("Stage A verifyREST failed: len=%d errors=%v", len(routesA), repA.errors)
 	}
 
 	// Stage B1 mode: 26 REST routes + TaxCode checks
 	repB := &reporter{}
-	routesB := verifyREST(repB, restSrv.URL+"/v1/law", "dos_sk_test", true)
+	routesB := verifyREST(repB, restSrv.URL+"/v1/law", "dos_sk_test", true, false)
 	if len(repB.errors) != 0 || len(routesB) != 26 {
 		t.Fatalf("Stage B1 verifyREST failed: len=%d errors=%v", len(routesB), repB.errors)
+	}
+
+	// Stage B2 mode: 27 REST routes (+ Regulatory Impact Assessment)
+	repB2 := &reporter{}
+	routesB2 := verifyREST(repB2, restSrv.URL+"/v1/law", "dos_sk_test", true, true)
+	if len(repB2.errors) != 0 || len(routesB2) != 27 {
+		t.Fatalf("Stage B2 verifyREST failed: len=%d errors=%v", len(routesB2), repB2.errors)
 	}
 
 	// MCP mock server parameterized by tool list (11 vs 13)
@@ -140,11 +149,12 @@ func TestVerifyBusinessRiskConformanceGuard(t *testing.T) {
 		"get_wiki_topic", "verify_citation", "check_obligations", "subscribe_changes",
 	}
 	tools13 := append(append([]string(nil), tools11...), "check_business_risk", "check_invoice_vendor_risk")
+	tools14 := append(append([]string(nil), tools13...), "assess_regulatory_impact")
 
 	mcp11 := newMCPServer(tools11)
 	defer mcp11.Close()
 	repMCP11 := &reporter{}
-	called11 := verifyMCP(repMCP11, mcp11.URL, "dos_sk_test", tools11, false)
+	called11 := verifyMCP(repMCP11, mcp11.URL, "dos_sk_test", tools11, false, false)
 	if len(repMCP11.errors) != 0 || len(called11) != 11 {
 		t.Fatalf("Stage A verifyMCP (11 tools) failed: len=%d errors=%v", len(called11), repMCP11.errors)
 	}
@@ -152,8 +162,22 @@ func TestVerifyBusinessRiskConformanceGuard(t *testing.T) {
 	mcp13 := newMCPServer(tools13)
 	defer mcp13.Close()
 	repMCP13 := &reporter{}
-	called13 := verifyMCP(repMCP13, mcp13.URL, "dos_sk_test", tools13, false)
+	called13 := verifyMCP(repMCP13, mcp13.URL, "dos_sk_test", tools13, true, false)
 	if len(repMCP13.errors) != 0 || len(called13) != 13 {
-		t.Fatalf("Stage B1 verifyMCP (13 tools auto-detected) failed: len=%d errors=%v", len(called13), repMCP13.errors)
+		t.Fatalf("Stage B1 verifyMCP (13 tools) failed: len=%d errors=%v", len(called13), repMCP13.errors)
+	}
+
+	mcp14 := newMCPServer(tools14)
+	defer mcp14.Close()
+	repMCP14Auto := &reporter{}
+	called14Auto := verifyMCP(repMCP14Auto, mcp14.URL, "dos_sk_test", tools14, true, false)
+	if len(repMCP14Auto.errors) != 0 || len(called14Auto) != 14 {
+		t.Fatalf("Stage B2 verifyMCP (14 tools auto-detected) failed: len=%d errors=%v", len(called14Auto), repMCP14Auto.errors)
+	}
+
+	repMCP14Explicit := &reporter{}
+	called14Explicit := verifyMCP(repMCP14Explicit, mcp14.URL, "dos_sk_test", tools14, true, true)
+	if len(repMCP14Explicit.errors) != 0 || len(called14Explicit) != 14 {
+		t.Fatalf("Stage B2 verifyMCP (14 tools explicit) failed: len=%d errors=%v", len(called14Explicit), repMCP14Explicit.errors)
 	}
 }

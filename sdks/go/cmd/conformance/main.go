@@ -56,16 +56,17 @@ type constantsExpectation struct {
 }
 
 type conformanceInput struct {
-	Constants          *constantsExpectation `json:"constants,omitempty"`
-	URIVectors         []uriVector           `json:"uriVectors,omitempty"`
-	HMACVectors        []hmacVectorInput     `json:"hmacVectors,omitempty"`
-	WebhookEvents      []json.RawMessage     `json:"webhookEvents,omitempty"`
-	RESTBaseURL        string                `json:"restBaseUrl,omitempty"`
-	RESTAPIKey         string                `json:"restApiKey,omitempty"`
-	MCPEndpoint        string                `json:"mcpEndpoint,omitempty"`
-	MCPAPIKey          string                `json:"mcpApiKey,omitempty"`
-	ExpectedMCPTools   []string              `json:"expectedMcpTools,omitempty"`
-	EnableBusinessRisk bool                  `json:"enableBusinessRisk,omitempty"`
+	Constants              *constantsExpectation `json:"constants,omitempty"`
+	URIVectors             []uriVector           `json:"uriVectors,omitempty"`
+	HMACVectors            []hmacVectorInput     `json:"hmacVectors,omitempty"`
+	WebhookEvents          []json.RawMessage     `json:"webhookEvents,omitempty"`
+	RESTBaseURL            string                `json:"restBaseUrl,omitempty"`
+	RESTAPIKey             string                `json:"restApiKey,omitempty"`
+	MCPEndpoint            string                `json:"mcpEndpoint,omitempty"`
+	MCPAPIKey              string                `json:"mcpApiKey,omitempty"`
+	ExpectedMCPTools       []string              `json:"expectedMcpTools,omitempty"`
+	EnableBusinessRisk     bool                  `json:"enableBusinessRisk,omitempty"`
+	EnableRegulatoryImpact bool                  `json:"enableRegulatoryImpact,omitempty"`
 }
 
 type hmacVectorOutput struct {
@@ -188,7 +189,7 @@ func main() {
 	if modes["all"] || modes["rest"] {
 		if cfg.RESTBaseURL != "" {
 			executed++
-			out.RESTRoutes = verifyREST(rep, cfg.RESTBaseURL, cfg.RESTAPIKey, cfg.EnableBusinessRisk)
+			out.RESTRoutes = verifyREST(rep, cfg.RESTBaseURL, cfg.RESTAPIKey, cfg.EnableBusinessRisk, cfg.EnableRegulatoryImpact)
 		} else if !modes["all"] {
 			rep.check(false, "rest mode requested without restBaseUrl input")
 		}
@@ -197,7 +198,7 @@ func main() {
 	if modes["all"] || modes["mcp"] {
 		if cfg.MCPEndpoint != "" {
 			executed++
-			out.MCPTools = verifyMCP(rep, cfg.MCPEndpoint, cfg.MCPAPIKey, cfg.ExpectedMCPTools, cfg.EnableBusinessRisk)
+			out.MCPTools = verifyMCP(rep, cfg.MCPEndpoint, cfg.MCPAPIKey, cfg.ExpectedMCPTools, cfg.EnableBusinessRisk, cfg.EnableRegulatoryImpact)
 		} else if !modes["all"] {
 			rep.check(false, "mcp mode requested without mcpEndpoint input")
 		}
@@ -518,7 +519,7 @@ func verifyTaxCodes(rep *reporter) {
 	}
 }
 
-func verifyREST(rep *reporter, baseURL, apiKey string, enableBusinessRisk bool) []string {
+func verifyREST(rep *reporter, baseURL, apiKey string, enableBusinessRisk, enableRegulatoryImpact bool) []string {
 	if err := requireLoopbackEndpoint(baseURL, "REST"); err != nil {
 		rep.check(false, "%v", err)
 		return nil
@@ -799,6 +800,26 @@ func verifyREST(rep *reporter, baseURL, apiKey string, enableBusinessRisk bool) 
 		)
 	}
 
+	if enableRegulatoryImpact {
+		impact, err := client.AssessRegulatoryImpact(ctx, &doslaw.AssessRegulatoryImpactRequest{
+			NodeURI: "vn/nd/2020/123-nd-cp/art-10/cl-2",
+			DateA:   "2025-01-01",
+			DateB:   "2026-07-01",
+			EntityProfile: &doslaw.EntityProfile{
+				EntityType: doslaw.EntityTypeSME,
+				TaxMethod:  doslaw.TaxMethodDeduction,
+			},
+			Domains: []string{"tax"},
+		})
+		rep.check(err == nil && impact != nil && impact.TargetURI != "" && impact.ImpactLevel != "" && impact.HumanReviewRequired, "AssessRegulatoryImpact failed: impact=%+v err=%v", impact, err)
+
+		expectedRoutes = append(expectedRoutes, struct {
+			method  string
+			path    string
+			hasBody bool
+		}{http.MethodPost, "/v1/law/compliance/impact", true})
+	}
+
 	captured := transport.snapshot()
 	rep.check(len(captured) == len(expectedRoutes), "expected %d REST requests, captured %d", len(expectedRoutes), len(captured))
 	if enableBusinessRisk && len(captured) >= 21 {
@@ -840,7 +861,7 @@ func verifyREST(rep *reporter, baseURL, apiKey string, enableBusinessRisk bool) 
 	return routes
 }
 
-func verifyMCP(rep *reporter, endpoint, apiKey string, expectedTools []string, enableBusinessRisk bool) []string {
+func verifyMCP(rep *reporter, endpoint, apiKey string, expectedTools []string, enableBusinessRisk, enableRegulatoryImpact bool) []string {
 	if err := requireLoopbackEndpoint(endpoint, "MCP"); err != nil {
 		rep.check(false, "%v", err)
 		return nil
@@ -869,13 +890,15 @@ func verifyMCP(rep *reporter, endpoint, apiKey string, expectedTools []string, e
 
 	toolsRes, err := mcp.ListTools(ctx)
 	if enableBusinessRisk {
-		rep.check(err == nil && toolsRes != nil && len(toolsRes.Tools) == 13, "MCP ListTools with enableBusinessRisk=true failed: res=%+v err=%v", toolsRes, err)
+		rep.check(err == nil && toolsRes != nil && (len(toolsRes.Tools) == 13 || len(toolsRes.Tools) == 14), "MCP ListTools with enableBusinessRisk=true failed: res=%+v err=%v", toolsRes, err)
 	} else {
-		rep.check(err == nil && toolsRes != nil && (len(toolsRes.Tools) == 11 || len(toolsRes.Tools) == 13), "MCP ListTools failed: res=%+v err=%v", toolsRes, err)
+		rep.check(err == nil && toolsRes != nil && (len(toolsRes.Tools) == 11 || len(toolsRes.Tools) == 13 || len(toolsRes.Tools) == 14), "MCP ListTools failed: res=%+v err=%v", toolsRes, err)
 	}
 	hasBusinessRisk := enableBusinessRisk
 	hasCheckRisk := false
 	hasInvoiceRisk := false
+	hasRegulatoryImpact := enableRegulatoryImpact
+	hasAssessImpactTool := false
 	if toolsRes != nil {
 		gotNames := make([]string, len(toolsRes.Tools))
 		for i, t := range toolsRes.Tools {
@@ -887,9 +910,16 @@ func verifyMCP(rep *reporter, endpoint, apiKey string, expectedTools []string, e
 			if t.Name == "check_invoice_vendor_risk" {
 				hasInvoiceRisk = true
 			}
+			if t.Name == "assess_regulatory_impact" {
+				hasRegulatoryImpact = true
+				hasAssessImpactTool = true
+			}
 		}
 		if enableBusinessRisk {
 			rep.check(hasCheckRisk && hasInvoiceRisk, "MCP ListTools missing Business Risk tools when enableBusinessRisk=true (got %v)", gotNames)
+		}
+		if enableRegulatoryImpact {
+			rep.check(hasAssessImpactTool, "MCP ListTools missing assess_regulatory_impact when enableRegulatoryImpact=true (got %v)", gotNames)
 		}
 		if len(expectedTools) > 0 {
 			rep.check(reflect.DeepEqual(gotNames, expectedTools), "MCP tools/list diverged: got %v, want %v", gotNames, expectedTools)
@@ -956,6 +986,24 @@ func verifyMCP(rep *reporter, endpoint, apiKey string, expectedTools []string, e
 		)
 	}
 
+	if hasRegulatoryImpact {
+		toolCalls = append(toolCalls, struct {
+			name string
+			fn   func() (*doslaw.MCPToolCallResult, error)
+		}{"assess_regulatory_impact", func() (*doslaw.MCPToolCallResult, error) {
+			return mcp.AssessRegulatoryImpact(ctx, &doslaw.AssessRegulatoryImpactRequest{
+				NodeURI: "vn/nd/2020/123-nd-cp/art-10/cl-2",
+				DateA:   "2025-01-01",
+				DateB:   "2026-07-01",
+				EntityProfile: &doslaw.EntityProfile{
+					EntityType: doslaw.EntityTypeSME,
+					TaxMethod:  doslaw.TaxMethodDeduction,
+				},
+				Domains: []string{"tax"},
+			})
+		}})
+	}
+
 	called := make([]string, 0, len(toolCalls))
 	for _, tc := range toolCalls {
 		res, callErr := tc.fn()
@@ -967,7 +1015,10 @@ func verifyMCP(rep *reporter, endpoint, apiKey string, expectedTools []string, e
 	captured := transport.snapshot()
 	expectedReqCount := 16
 	if hasBusinessRisk {
-		expectedReqCount = 18
+		expectedReqCount += 2
+	}
+	if hasRegulatoryImpact {
+		expectedReqCount++
 	}
 	rep.check(len(captured) == expectedReqCount, "expected %d MCP HTTP requests, captured %d", expectedReqCount, len(captured))
 	wantAuth := "Bearer " + apiKey
