@@ -42,6 +42,8 @@ if (!class_exists(Uri::class, false)) {
     private const YEAR_PATTERN = '/^(19\d{2}|20\d{2}|21\d{2})\z/';
     private const DOC_NUMBER_SLUG_PATTERN = '/^[a-z0-9](?:[a-z0-9-]{0,62}[a-z0-9])?\z/';
     private const NODE_SEGMENT_PATTERN = '/^(part|ch|sec|art|cl|pt|app)-([a-z0-9]+(?:-[a-z0-9]+)*)\z/';
+    private const VBHN_URI_PREFIX_PATTERN = '/^vn\/vbhn\//i';
+    private const VBHN_DOC_NUMBER_PATTERN = '/(?:^|[\/\s-])vbhn(?:[\/\s-]|$)/iu';
 
     /**
      * UTF-8 precomposed Latin / Vietnamese character folding map (zero ext-intl dependency).
@@ -279,6 +281,35 @@ if (!class_exists(Uri::class, false)) {
 
         return $parsed['raw'];
     }
+
+    /**
+     * Report whether $docUri or $docNumber refers to a Vietnamese consolidated
+     * legal document (Văn bản hợp nhất / VBHN).
+     */
+    public static function isConsolidatedLegalDocRef(?string $docUri = null, ?string $docNumber = null): bool
+    {
+        if ($docUri !== null) {
+            $trimmedUri = trim($docUri);
+            if ($trimmedUri !== '') {
+                if (preg_match(self::VBHN_URI_PREFIX_PATTERN, $trimmedUri) === 1) {
+                    return true;
+                }
+                $parsed = self::parseCanonicalUri($trimmedUri);
+                if ($parsed !== null && $parsed['docType'] === 'vbhn') {
+                    return true;
+                }
+            }
+        }
+
+        if ($docNumber !== null) {
+            $trimmedNumber = trim($docNumber);
+            if ($trimmedNumber !== '' && preg_match(self::VBHN_DOC_NUMBER_PATTERN, $trimmedNumber) === 1) {
+                return true;
+            }
+        }
+
+        return false;
+    }
     }
 }
 
@@ -329,5 +360,10 @@ if (!function_exists('Dos\\Law\\isValidCanonicalUri')) {
     function buildNodeUri(string $docUri, array $segments): string
     {
         return Uri::buildNodeUri($docUri, $segments);
+    }
+
+    function isConsolidatedLegalDocRef(?string $docUri = null, ?string $docNumber = null): bool
+    {
+        return Uri::isConsolidatedLegalDocRef($docUri, $docNumber);
     }
 }

@@ -195,6 +195,13 @@ function verifyConstants(array &$errors, array $want): void
             checkCondition($errors, isset($gotSet[(string) $code]), sprintf('LAW_ERROR_CODES missing "%s"', (string) $code));
         }
     }
+    if (isset($want['regulatoryImpactBases']) && is_array($want['regulatoryImpactBases'])) {
+        checkCondition(
+            $errors,
+            Constants::REGULATORY_IMPACT_BASES === array_values($want['regulatoryImpactBases']),
+            'REGULATORY_IMPACT_BASES diverged from expected list'
+        );
+    }
 }
 
 /**
@@ -267,7 +274,41 @@ function verifyUris(array &$errors, array $vectors): int
         checkCondition($errors, $extracted === $parsed['docUri'], 'extractDocumentUri mismatch for ' . $uri);
     }
 
+    verifyConsolidatedDocRefs($errors);
+
     return $checked;
+}
+
+/**
+ * @param list<string> $errors
+ */
+function verifyConsolidatedDocRefs(array &$errors): void
+{
+    $vectors = [
+        ['vn/vbhn/2025/01-vbhn-vpqh', null, true],
+        ['VN/VBHN/2025/01-vbhn-vpqh', null, true],
+        ['vn/vbhn/2025/01-vbhn-vpqh/art-10/cl-2', '', true],
+        [null, '01/VBHN-VPQH', true],
+        ['', '12/vbhn-btc', true],
+        [null, 'VBHN 05/2025', true],
+        [null, '01/2025/VBHN', true],
+        ['vn/nd/2020/123-nd-cp', '01/VBHN-BTC', true],
+        [null, null, false],
+        ['', '', false],
+        ['vn/nd/2020/123-nd-cp', '123/2020/NĐ-CP', false],
+        ['vn/luat/2019/38-2019-qh14', '38/2019/QH14', false],
+        ['vn/nd/2020/123-nd-cp', '01/VBHNA-VPQH', false],
+        ['vn/nd/2020/123-nd-cp', '01/XVBHN-VPQH', false],
+        ['vn/nd/2020/123-nd-cp', '01/VBHN_VPQH', false],
+    ];
+    foreach ($vectors as [$docUri, $docNumber, $want]) {
+        $got = Uri::isConsolidatedLegalDocRef($docUri, $docNumber);
+        checkCondition(
+            $errors,
+            $got === $want,
+            sprintf('isConsolidatedLegalDocRef(%s, %s) = %s, want %s', json_encode($docUri), json_encode($docNumber), $got ? 'true' : 'false', $want ? 'true' : 'false')
+        );
+    }
 }
 
 /**
@@ -756,6 +797,40 @@ function verifyRest(
                     in_array($impact['impact_level'] ?? '', Constants::REGULATORY_IMPACT_LEVELS, true),
                 'assessRegulatoryImpact assertion failed'
             );
+            if (array_key_exists('impact_basis', $impact) && $impact['impact_basis'] !== null) {
+                checkCondition(
+                    $errors,
+                    is_string($impact['impact_basis']) && in_array($impact['impact_basis'], Constants::REGULATORY_IMPACT_BASES, true),
+                    sprintf('assessRegulatoryImpact invalid impact_basis: %s', json_encode($impact['impact_basis']))
+                );
+            }
+            $diffSummary = is_array($impact['diff_summary'] ?? null) ? $impact['diff_summary'] : [];
+            if (array_key_exists('operative_amending_acts', $diffSummary) && $diffSummary['operative_amending_acts'] !== null) {
+                checkCondition(
+                    $errors,
+                    is_array($diffSummary['operative_amending_acts']),
+                    'assessRegulatoryImpact operative_amending_acts must be an array'
+                );
+                if (is_array($diffSummary['operative_amending_acts'])) {
+                    foreach ($diffSummary['operative_amending_acts'] as $idx => $act) {
+                        checkCondition(
+                            $errors,
+                            is_array($act) &&
+                                is_string($act['doc_uri'] ?? null) && $act['doc_uri'] !== '' &&
+                                is_string($act['relation_type'] ?? null) && $act['relation_type'] !== '' &&
+                                is_array($act['affected_node_uris'] ?? null),
+                            sprintf('assessRegulatoryImpact operative_amending_acts[%d] missing required fields', $idx)
+                        );
+                    }
+                }
+            }
+            if (isset($diffSummary['consolidated_source_doc_uri']) && is_string($diffSummary['consolidated_source_doc_uri']) && $diffSummary['consolidated_source_doc_uri'] !== '') {
+                checkCondition(
+                    $errors,
+                    Uri::isValidCanonicalUri($diffSummary['consolidated_source_doc_uri']),
+                    sprintf('assessRegulatoryImpact invalid consolidated_source_doc_uri: %s', $diffSummary['consolidated_source_doc_uri'])
+                );
+            }
         }
     } catch (\Throwable $e) {
         $errors[] = 'REST conformance exception: ' . $e->getMessage();

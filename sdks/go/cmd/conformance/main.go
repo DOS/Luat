@@ -47,12 +47,13 @@ type hmacVectorInput struct {
 }
 
 type constantsExpectation struct {
-	DefaultBaseURL       string   `json:"defaultBaseUrl"`
-	DefaultMCPURL        string   `json:"defaultMcpUrl"`
-	MCPProtocolVersion   string   `json:"mcpProtocolVersion"`
-	VietnamProvinceCodes []string `json:"vietnamProvinceCodes"`
-	SearchInScopes       []string `json:"searchInScopes"`
-	LawErrorCodes        []string `json:"lawErrorCodes"`
+	DefaultBaseURL        string   `json:"defaultBaseUrl"`
+	DefaultMCPURL         string   `json:"defaultMcpUrl"`
+	MCPProtocolVersion    string   `json:"mcpProtocolVersion"`
+	VietnamProvinceCodes  []string `json:"vietnamProvinceCodes"`
+	SearchInScopes        []string `json:"searchInScopes"`
+	LawErrorCodes         []string `json:"lawErrorCodes"`
+	RegulatoryImpactBases []string `json:"regulatoryImpactBases,omitempty"`
 }
 
 type conformanceInput struct {
@@ -328,6 +329,14 @@ func verifyConstants(rep *reporter, want *constantsExpectation) {
 			rep.check(gotCodes[c], "LawErrorCodes missing %q", c)
 		}
 	}
+
+	if len(want.RegulatoryImpactBases) > 0 {
+		gotBases := make([]string, len(doslaw.RegulatoryImpactBases))
+		for i, b := range doslaw.RegulatoryImpactBases {
+			gotBases[i] = string(b)
+		}
+		rep.check(reflect.DeepEqual(gotBases, want.RegulatoryImpactBases), "RegulatoryImpactBases diverged: got %v, want %v", gotBases, want.RegulatoryImpactBases)
+	}
 }
 
 func verifyURIs(rep *reporter, vectors []uriVector) int {
@@ -381,7 +390,35 @@ func verifyURIs(rep *reporter, vectors []uriVector) int {
 		extractedDocURI, extractErr := doslaw.ExtractDocumentURI(parsed.Raw)
 		rep.check(extractErr == nil && extractedDocURI == parsed.DocURI, "ExtractDocumentURI(%q) = (%q, %v), want (%q, nil)", parsed.Raw, extractedDocURI, extractErr, parsed.DocURI)
 	}
+	verifyConsolidatedDocRefs(rep)
 	return checked
+}
+
+func verifyConsolidatedDocRefs(rep *reporter) {
+	vbhnVectors := []struct {
+		docURI    string
+		docNumber string
+		want      bool
+	}{
+		{"vn/vbhn/2025/01-vbhn-vpqh", "", true},
+		{"VN/VBHN/2025/01-vbhn-vpqh", "", true},
+		{"vn/vbhn/2025/01-vbhn-vpqh/art-10/cl-2", "", true},
+		{"", "01/VBHN-VPQH", true},
+		{"", "12/vbhn-btc", true},
+		{"", "VBHN 05/2025", true},
+		{"", "01/2025/VBHN", true},
+		{"vn/nd/2020/123-nd-cp", "01/VBHN-BTC", true},
+		{"", "", false},
+		{"vn/nd/2020/123-nd-cp", "123/2020/NĐ-CP", false},
+		{"vn/luat/2019/38-2019-qh14", "38/2019/QH14", false},
+		{"vn/nd/2020/123-nd-cp", "01/VBHNA-VPQH", false},
+		{"vn/nd/2020/123-nd-cp", "01/XVBHN-VPQH", false},
+		{"vn/nd/2020/123-nd-cp", "01/VBHN_VPQH", false},
+	}
+	for _, vec := range vbhnVectors {
+		got := doslaw.IsConsolidatedLegalDocRef(vec.docURI, vec.docNumber)
+		rep.check(got == vec.want, "IsConsolidatedLegalDocRef(%q, %q) = %v, want %v", vec.docURI, vec.docNumber, got, vec.want)
+	}
 }
 
 func toHTTPHeader(m map[string]string) http.Header {
@@ -812,6 +849,20 @@ func verifyREST(rep *reporter, baseURL, apiKey string, enableBusinessRisk, enabl
 			Domains: []string{"tax"},
 		})
 		rep.check(err == nil && impact != nil && impact.TargetURI != "" && impact.ImpactLevel != "" && impact.HumanReviewRequired, "AssessRegulatoryImpact failed: impact=%+v err=%v", impact, err)
+		if impact != nil {
+			if impact.ImpactBasis != "" {
+				validBasis := impact.ImpactBasis == doslaw.RegulatoryImpactBasisMappedObligations ||
+					impact.ImpactBasis == doslaw.RegulatoryImpactBasisUnmappedTextChange ||
+					impact.ImpactBasis == doslaw.RegulatoryImpactBasisNoChange
+				rep.check(validBasis, "AssessRegulatoryImpact invalid impact_basis=%q", impact.ImpactBasis)
+			}
+			for idx, act := range impact.DiffSummary.OperativeAmendingActs {
+				rep.check(act.DocURI != "" && act.RelationType != "", "AssessRegulatoryImpact operative_amending_acts[%d] missing required fields: %+v", idx, act)
+			}
+			if impact.DiffSummary.ConsolidatedSourceDocURI != nil && *impact.DiffSummary.ConsolidatedSourceDocURI != "" {
+				rep.check(doslaw.IsValidCanonicalURI(*impact.DiffSummary.ConsolidatedSourceDocURI), "AssessRegulatoryImpact invalid consolidated_source_doc_uri=%q", *impact.DiffSummary.ConsolidatedSourceDocURI)
+			}
+		}
 
 		expectedRoutes = append(expectedRoutes, struct {
 			method  string
