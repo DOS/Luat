@@ -117,7 +117,7 @@ impl ReplayCache {
     }
 
     fn is_expired(&self, seen_at: i64, now_sec: i64) -> bool {
-        now_sec >= seen_at && now_sec.saturating_sub(seen_at) as u64 >= self.ttl_seconds
+        now_sec >= seen_at && now_sec.saturating_sub(seen_at) as u64 > self.ttl_seconds
     }
 
     fn evict_expired_locked(&self, guard: &mut ReplayCacheInner, now_sec: i64) {

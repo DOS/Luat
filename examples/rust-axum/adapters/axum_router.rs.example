@@ -24,7 +24,7 @@ use std::task::{Context, Poll};
 
 use axum::body::Bytes;
 use axum::extract::{DefaultBodyLimit, Request, State};
-use axum::http::{HeaderMap, StatusCode};
+use axum::http::{header, HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Response};
 use axum::routing::post;
 use axum::Router;
@@ -63,18 +63,42 @@ impl AppState {
     }
 }
 
-/// Converts an Axum `HeaderMap` into `(name, value)` pairs while preserving duplicate headers
-/// so `dos_law::verify_webhook_signature` can strictly detect and reject duplicate headers.
-fn header_map_to_pairs(headers: &HeaderMap) -> Vec<(String, String)> {
-    headers
-        .iter()
-        .filter_map(|(name, value)| {
-            value
-                .to_str()
-                .ok()
-                .map(|v| (name.as_str().to_string(), v.to_string()))
-        })
-        .collect()
+/// Serializes a JSON object response safely via `dos_law::JsonValue` with `Content-Type: application/json`.
+fn json_response(status: StatusCode, fields: Vec<(&str, JsonValue)>) -> Response {
+    let mut obj = BTreeMap::new();
+    for (k, v) in fields {
+        obj.insert(k.to_string(), v);
+    }
+    (
+        status,
+        [(header::CONTENT_TYPE, "application/json; charset=utf-8")],
+        JsonValue::Object(obj).to_json_string(),
+    )
+        .into_response()
+}
+
+/// Converts an Axum `HeaderMap` into `(name, value)` pairs while preserving all duplicate headers.
+///
+/// Rejects non-UTF-8 `X-DOS-Legal-*` header values explicitly so malformed duplicate headers
+/// can never be silently dropped before signature verification.
+fn header_map_to_pairs(headers: &HeaderMap) -> Result<Vec<(String, String)>, &'static str> {
+    let mut pairs = Vec::with_capacity(headers.len());
+    for (name, value) in headers {
+        let name_str = name.as_str();
+        match value.to_str() {
+            Ok(v) => pairs.push((name_str.to_string(), v.to_string())),
+            Err(_) => {
+                if name_str.to_ascii_lowercase().starts_with("x-dos-legal-") {
+                    return Err("non_utf8_webhook_header");
+                }
+                pairs.push((
+                    name_str.to_string(),
+                    String::from_utf8_lossy(value.as_bytes()).into_owned(),
+                ));
+            }
+        }
+    }
+    Ok(pairs)
 }
 
 /// Builds an Axum 0.8 `Router` with Legal Watch webhook ingestion and compliance routes.
@@ -94,8 +118,19 @@ async fn handle_legal_watch_webhook(
     State(state): State<AppState>,
     headers: HeaderMap,
     raw_body: Bytes,
-) -> impl IntoResponse {
-    let header_pairs = header_map_to_pairs(&headers);
+) -> Response {
+    let header_pairs = match header_map_to_pairs(&headers) {
+        Ok(pairs) => pairs,
+        Err(reason) => {
+            return json_response(
+                StatusCode::UNAUTHORIZED,
+                vec![
+                    ("error", JsonValue::String("WEBHOOK_SIGNATURE_INVALID".to_string())),
+                    ("reason", JsonValue::String(reason.to_string())),
+                ],
+            );
+        }
+    };
 
     match state
         .webhook_guard
@@ -136,31 +171,45 @@ async fn handle_legal_watch_webhook(
                     let _ = (tax_code, tax_status_code);
                 }
             }
-            (
+            json_response(
                 StatusCode::OK,
-                format!(
-                    r#"{{"status":"accepted","delivery_id":"{}","event_type":"{}"}}"#,
-                    accepted.verification.delivery_id,
-                    accepted.typed_event.event_type()
-                ),
+                vec![
+                    ("status", JsonValue::String("accepted".to_string())),
+                    (
+                        "delivery_id",
+                        JsonValue::String(accepted.verification.delivery_id.clone()),
+                    ),
+                    (
+                        "event_type",
+                        JsonValue::String(accepted.typed_event.event_type().to_string()),
+                    ),
+                ],
             )
         }
-        WebhookOutcome::Duplicate { delivery_id, .. } => (
+        WebhookOutcome::Duplicate { delivery_id, .. } => json_response(
             StatusCode::OK,
-            format!(r#"{{"status":"duplicate","delivery_id":"{delivery_id}"}}"#),
+            vec![
+                ("status", JsonValue::String("duplicate".to_string())),
+                ("delivery_id", JsonValue::String(delivery_id)),
+            ],
         ),
-        WebhookOutcome::Unauthorized { code, reason, .. } => (
+        WebhookOutcome::Unauthorized { code, reason, .. } => json_response(
             StatusCode::UNAUTHORIZED,
-            format!(r#"{{"error":"{code}","reason":"{reason}"}}"#),
+            vec![
+                ("error", JsonValue::String(code)),
+                ("reason", JsonValue::String(reason)),
+            ],
         ),
         WebhookOutcome::PayloadTooLarge {
             max_bytes,
             actual_bytes,
-        } => (
+        } => json_response(
             StatusCode::PAYLOAD_TOO_LARGE,
-            format!(
-                r#"{{"error":"PAYLOAD_TOO_LARGE","max_bytes":{max_bytes},"actual_bytes":{actual_bytes}}}"#
-            ),
+            vec![
+                ("error", JsonValue::String("PAYLOAD_TOO_LARGE".to_string())),
+                ("max_bytes", JsonValue::from(max_bytes)),
+                ("actual_bytes", JsonValue::from(actual_bytes)),
+            ],
         ),
     }
 }
@@ -170,28 +219,41 @@ async fn handle_legal_watch_webhook(
 async fn handle_invoice_payment_gate(
     State(state): State<AppState>,
     raw_body: Bytes,
-) -> impl IntoResponse {
+) -> Response {
     let text = match std::str::from_utf8(&raw_body) {
         Ok(s) => s,
         Err(_) => {
-            return (
+            return json_response(
                 StatusCode::BAD_REQUEST,
-                r#"{"error":"INVALID_UTF8"}"#.to_string(),
+                vec![("error", JsonValue::String("INVALID_UTF8".to_string()))],
             );
         }
     };
     let payload = match JsonValue::parse(text) {
         Ok(v) => v,
         Err(_) => {
-            return (
+            return json_response(
                 StatusCode::BAD_REQUEST,
-                r#"{"error":"INVALID_JSON"}"#.to_string(),
+                vec![("error", JsonValue::String("INVALID_JSON".to_string()))],
             );
         }
     };
 
-    let tax_code = payload.get_str("tax_code").unwrap_or("").to_string();
-    let invoice_date = payload.get_str("invoice_date").unwrap_or("").to_string();
+    let tax_code = payload.get_str("tax_code").unwrap_or("").trim().to_string();
+    let invoice_date = payload
+        .get_str("invoice_date")
+        .unwrap_or("")
+        .trim()
+        .to_string();
+    if tax_code.is_empty() || invoice_date.is_empty() {
+        return json_response(
+            StatusCode::BAD_REQUEST,
+            vec![(
+                "error",
+                JsonValue::String("MISSING_TAX_CODE_OR_INVOICE_DATE".to_string()),
+            )],
+        );
+    }
     let amount = payload.get("invoice_amount_vnd").and_then(JsonValue::as_f64);
     let invoice_type = payload.get_str("invoice_type").map(ToString::to_string);
 
@@ -209,59 +271,71 @@ async fn handle_invoice_payment_gate(
 
     match audit_result {
         Ok(Ok(audit)) => match audit.decision {
-            PaymentDecision::Release => (
+            PaymentDecision::Release => json_response(
                 StatusCode::OK,
-                r#"{"decision":"release","fail_closed":false}"#.to_string(),
+                vec![
+                    ("decision", JsonValue::String("release".to_string())),
+                    ("fail_closed", JsonValue::Bool(false)),
+                ],
             ),
-            PaymentDecision::Hold { code, reason } => {
-                let mut obj = BTreeMap::new();
-                obj.insert(
-                    "decision".to_string(),
-                    JsonValue::String("hold".to_string()),
-                );
-                obj.insert("fail_closed".to_string(), JsonValue::Bool(true));
-                obj.insert("code".to_string(), JsonValue::String(code));
-                obj.insert("reason".to_string(), JsonValue::String(reason));
-                (
-                    StatusCode::UNPROCESSABLE_ENTITY,
-                    JsonValue::Object(obj).to_json_string(),
-                )
-            }
+            PaymentDecision::Hold { code, reason } => json_response(
+                StatusCode::UNPROCESSABLE_ENTITY,
+                vec![
+                    ("decision", JsonValue::String("hold".to_string())),
+                    ("fail_closed", JsonValue::Bool(true)),
+                    ("code", JsonValue::String(code)),
+                    ("reason", JsonValue::String(reason)),
+                ],
+            ),
         },
-        Ok(Err(err)) => (
+        Ok(Err(err)) => json_response(
             StatusCode::BAD_GATEWAY,
-            format!(r#"{{"error":"UPSTREAM_ERROR","message":"{err}"}}"#),
+            vec![
+                ("error", JsonValue::String("UPSTREAM_ERROR".to_string())),
+                ("message", JsonValue::String(err.to_string())),
+            ],
         ),
-        Err(_) => (
+        Err(_) => json_response(
             StatusCode::INTERNAL_SERVER_ERROR,
-            r#"{"error":"TASK_JOIN_ERROR"}"#.to_string(),
+            vec![("error", JsonValue::String("TASK_JOIN_ERROR".to_string()))],
         ),
     }
 }
 
 /// `POST /compliance/citation-audit` — verifies citations and flags VBHN references fail-closed.
-async fn handle_citation_audit(
-    State(state): State<AppState>,
-    raw_body: Bytes,
-) -> impl IntoResponse {
+async fn handle_citation_audit(State(state): State<AppState>, raw_body: Bytes) -> Response {
     let Ok(text) = std::str::from_utf8(&raw_body) else {
-        return (
+        return json_response(
             StatusCode::BAD_REQUEST,
-            r#"{"error":"INVALID_UTF8"}"#.to_string(),
+            vec![("error", JsonValue::String("INVALID_UTF8".to_string()))],
         );
     };
     let Ok(payload) = JsonValue::parse(text) else {
-        return (
+        return json_response(
             StatusCode::BAD_REQUEST,
-            r#"{"error":"INVALID_JSON"}"#.to_string(),
+            vec![("error", JsonValue::String("INVALID_JSON".to_string()))],
         );
     };
 
-    let claim_text = payload.get_str("claim_text").unwrap_or("").to_string();
+    let claim_text = payload
+        .get_str("claim_text")
+        .unwrap_or("")
+        .trim()
+        .to_string();
     let cited_doc_number = payload
         .get_str("cited_doc_number")
         .unwrap_or("")
+        .trim()
         .to_string();
+    if claim_text.is_empty() || cited_doc_number.is_empty() {
+        return json_response(
+            StatusCode::BAD_REQUEST,
+            vec![(
+                "error",
+                JsonValue::String("MISSING_CLAIM_OR_CITED_DOC".to_string()),
+            )],
+        );
+    }
     let cited_article = payload.get_str("cited_article").map(ToString::to_string);
     let as_of_date = payload.get_str("as_of_date").map(ToString::to_string);
 
@@ -277,25 +351,29 @@ async fn handle_citation_audit(
     .await;
 
     match result {
-        Ok(Ok(report)) => {
-            let mut obj = BTreeMap::new();
-            obj.insert(
-                "verdict".to_string(),
-                JsonValue::String(format!("{:?}", report.verdict)),
-            );
-            obj.insert(
-                "is_consolidated_vbhn".to_string(),
-                JsonValue::Bool(report.is_consolidated_vbhn),
-            );
-            (StatusCode::OK, JsonValue::Object(obj).to_json_string())
-        }
-        Ok(Err(err)) => (
-            StatusCode::BAD_GATEWAY,
-            format!(r#"{{"error":"UPSTREAM_ERROR","message":"{err}"}}"#),
+        Ok(Ok(report)) => json_response(
+            StatusCode::OK,
+            vec![
+                (
+                    "verdict",
+                    JsonValue::String(format!("{:?}", report.verdict)),
+                ),
+                (
+                    "is_consolidated_vbhn",
+                    JsonValue::Bool(report.is_consolidated_vbhn),
+                ),
+            ],
         ),
-        Err(_) => (
+        Ok(Err(err)) => json_response(
+            StatusCode::BAD_GATEWAY,
+            vec![
+                ("error", JsonValue::String("UPSTREAM_ERROR".to_string())),
+                ("message", JsonValue::String(err.to_string())),
+            ],
+        ),
+        Err(_) => json_response(
             StatusCode::INTERNAL_SERVER_ERROR,
-            r#"{"error":"TASK_JOIN_ERROR"}"#.to_string(),
+            vec![("error", JsonValue::String("TASK_JOIN_ERROR".to_string()))],
         ),
     }
 }

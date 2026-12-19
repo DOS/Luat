@@ -29,7 +29,7 @@ pub struct WebhookGuardConfig {
     pub tolerance_seconds: i64,
     /// Maximum number of `delivery_id` entries retained in the replay cache.
     pub cache_max_entries: usize,
-    /// Replay cache TTL in seconds (must be >= `tolerance_seconds`).
+    /// Replay cache TTL in seconds (must be >= `2 * tolerance_seconds`).
     pub cache_ttl_seconds: u64,
 }
 
@@ -235,10 +235,12 @@ impl WebhookGuard {
                 "cache_max_entries must be greater than zero".to_string(),
             ));
         }
-        if config.cache_ttl_seconds < config.tolerance_seconds as u64 {
-            return Err(DosLawError::Validation(
-                "cache_ttl_seconds must be greater than or equal to tolerance_seconds".to_string(),
-            ));
+        let min_cache_ttl = (config.tolerance_seconds as u64).saturating_mul(2);
+        if config.cache_ttl_seconds < min_cache_ttl {
+            return Err(DosLawError::Validation(format!(
+                "cache_ttl_seconds ({}) must be at least 2 * tolerance_seconds ({min_cache_ttl})",
+                config.cache_ttl_seconds
+            )));
         }
 
         Ok(Self {
@@ -418,7 +420,17 @@ fn classify_webhook_event(event: &WebhookEvent) -> std::result::Result<LegalWatc
             if domains.is_empty() {
                 return Err("legal.obligation.impacted requires at least one domain".to_string());
             }
-            let affected_entity_profiles = read_string_array(raw, "affected_entity_profiles");
+            let affected_profiles_arr =
+                raw.get_array("affected_entity_profiles").ok_or_else(|| {
+                    "legal.obligation.impacted missing required affected_entity_profiles array"
+                        .to_string()
+                })?;
+            let affected_entity_profiles = affected_profiles_arr
+                .iter()
+                .filter_map(|item| item.as_str().map(str::trim))
+                .filter(|s| !s.is_empty())
+                .map(ToString::to_string)
+                .collect();
             let gold_verified = raw.get_bool("gold_verified").ok_or_else(|| {
                 "legal.obligation.impacted missing required gold_verified boolean".to_string()
             })?;
@@ -467,7 +479,12 @@ fn classify_webhook_event(event: &WebhookEvent) -> std::result::Result<LegalWatc
                 .filter(|s| !s.trim().is_empty())
                 .ok_or_else(|| "business.risk.detected provenance missing source_url".to_string())?
                 .to_string();
-            let is_active = provenance.get_bool("is_active").unwrap_or(true);
+            let is_active = provenance.get_bool("is_active").ok_or_else(|| {
+                "business.risk.detected provenance missing required is_active boolean".to_string()
+            })?;
+            if !is_active {
+                return Err("business.risk.detected provenance.is_active must be true".to_string());
+            }
 
             Ok(LegalWatchEvent::BusinessRiskDetected {
                 delivery_id: event.delivery_id.clone(),

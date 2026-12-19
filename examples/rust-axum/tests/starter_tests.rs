@@ -317,17 +317,40 @@ fn webhook_guard_redacts_secret_in_debug_and_validates_config() {
     assert!(!guard_debug.contains(TEST_SECRET));
     assert!(guard_debug.contains("[REDACTED]"));
 
-    // Cache TTL < tolerance_seconds rejected fail-closed
+    // Cache TTL < 2 * tolerance_seconds rejected fail-closed
     let bad_ttl = WebhookGuard::new(
         WebhookGuardConfig::new(TEST_SECRET)
             .with_tolerance_seconds(300)
-            .with_cache_ttl_seconds(100),
+            .with_cache_ttl_seconds(599),
     );
     assert!(bad_ttl.is_err());
 
     // Short secret rejected fail-closed
     let short_secret = WebhookGuard::new(WebhookGuardConfig::new("too_short"));
     assert!(short_secret.is_err());
+}
+
+#[test]
+fn webhook_guard_blocks_replay_across_full_two_times_tolerance_window() {
+    let guard = WebhookGuard::new(WebhookGuardConfig::new(TEST_SECRET)).expect("guard");
+    let ts = 1_750_000_000_i64;
+    let id = "01950000-0000-7000-8000-000000000099";
+    let body = format!(
+        r#"{{"event_type":"legal.document.published","delivery_id":"{id}","occurred_at":"2026-07-01T00:00:00Z"}}"#
+    );
+    let headers = sign_test_webhook(id, ts, body.as_bytes());
+
+    // Accepted at earliest valid boundary (ts - 300)
+    let first = guard.verify_and_dispatch_at(body.as_bytes(), &headers, ts - 300);
+    assert!(matches!(first, WebhookOutcome::Accepted(_)));
+
+    // Replayed at latest valid boundary (ts + 300, elapsed = 600s = 2 * tolerance) -> still Duplicate!
+    let replay = guard.verify_and_dispatch_at(body.as_bytes(), &headers, ts + 300);
+    assert_eq!(replay.http_status(), 200);
+    assert!(matches!(
+        replay,
+        WebhookOutcome::Duplicate { ref delivery_id, .. } if delivery_id == id
+    ));
 }
 
 #[test]
