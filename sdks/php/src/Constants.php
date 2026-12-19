@@ -295,6 +295,33 @@ if (!class_exists(Constants::class, false)) {
         'insert',
     ];
 
+    /** @var list<string> Canonical Regulatory Impact Assessment severity levels. */
+    public const REGULATORY_IMPACT_LEVELS = [
+        'none',
+        'low',
+        'medium',
+        'high',
+        'critical',
+    ];
+
+    /** @var list<string> Canonical compliance entity_profile entity_type values. */
+    public const ENTITY_TYPES = [
+        'sme',
+        'hkd',
+        'llc',
+        'jsc',
+        'fdi',
+        'individual',
+        'other',
+    ];
+
+    /** @var list<string> Canonical compliance entity_profile tax_method values. */
+    public const TAX_METHODS = [
+        'deduction',
+        'direct',
+        'presumptive',
+    ];
+
     /**
      * Exact 64 canonical lowercase Vietnamese province/municipality slugs
      * (63 current provinces/municipalities plus historical 'ha-tay') in schema order.
@@ -398,5 +425,8 @@ if (!defined('Dos\\Law\\LAW_ERROR_CODES')) {
     define('Dos\\Law\\WATCH_DELIVERY_MODES', Constants::WATCH_DELIVERY_MODES);
     define('Dos\\Law\\BUSINESS_RISK_CORRECTION_STATUSES', Constants::BUSINESS_RISK_CORRECTION_STATUSES);
     define('Dos\\Law\\WORD_DIFF_OPS', Constants::WORD_DIFF_OPS);
+    define('Dos\\Law\\REGULATORY_IMPACT_LEVELS', Constants::REGULATORY_IMPACT_LEVELS);
+    define('Dos\\Law\\ENTITY_TYPES', Constants::ENTITY_TYPES);
+    define('Dos\\Law\\TAX_METHODS', Constants::TAX_METHODS);
     define('Dos\\Law\\VIETNAM_PROVINCE_CODES', Constants::VIETNAM_PROVINCE_CODES);
 }

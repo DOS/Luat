@@ -121,6 +121,12 @@ runTest('Version and Constants match evidence-pack schema and OpenAPI v1', stati
     assertSame(['in_app_only', 'webhook'], Constants::WATCH_DELIVERY_MODES, 'WATCH_DELIVERY_MODES');
     assertSame(['vat_einvoice', 'sales_einvoice', 'pos_cash_register'], Constants::INVOICE_TYPES, 'INVOICE_TYPES');
     assertSame(['equal', 'delete', 'insert'], Constants::WORD_DIFF_OPS, 'WORD_DIFF_OPS');
+    assertSame(['none', 'low', 'medium', 'high', 'critical'], Constants::REGULATORY_IMPACT_LEVELS, 'REGULATORY_IMPACT_LEVELS');
+    assertSame(Constants::REGULATORY_IMPACT_LEVELS, \Dos\Law\REGULATORY_IMPACT_LEVELS, 'ns REGULATORY_IMPACT_LEVELS');
+    assertSame(['sme', 'hkd', 'llc', 'jsc', 'fdi', 'individual', 'other'], Constants::ENTITY_TYPES, 'ENTITY_TYPES');
+    assertSame(Constants::ENTITY_TYPES, \Dos\Law\ENTITY_TYPES, 'ns ENTITY_TYPES');
+    assertSame(['deduction', 'direct', 'presumptive'], Constants::TAX_METHODS, 'TAX_METHODS');
+    assertSame(Constants::TAX_METHODS, \Dos\Law\TAX_METHODS, 'ns TAX_METHODS');
     assertSame(12, count(Constants::BUSINESS_RISK_NOTICE_TYPES), 'BUSINESS_RISK_NOTICE_TYPES count');
     assertSame(7, count(Constants::INVOICE_TEMPORAL_VERDICTS), 'INVOICE_TEMPORAL_VERDICTS count');
 });
@@ -416,7 +422,125 @@ runTest('DosLawClient rejects bad configs/filters, sanitizes secrets, retries 42
     assertThrows(\InvalidArgumentException::class, static fn () => $vClient->subscribeChanges(['delivery_mode' => 'sms', 'domains' => ['tax']]), 'invalid delivery_mode');
     assertThrows(\InvalidArgumentException::class, static fn () => $vClient->subscribeChanges(['subscription_scope' => 'legal']), 'legal scope requires domains or doc_uris');
 
+    // Regulatory Impact Assessment validation before HTTP
+    assertThrows(\InvalidArgumentException::class, static fn () => $vClient->assessRegulatoryImpact([
+        'node_uri' => 'vn/nd/2020/123-nd-cp/art-10/cl-2',
+        'date_a' => '2025-01-01',
+        'date_b' => '2026-07-01',
+        'entity_profile' => ['entity_type' => 'sme'],
+        'tenant_org_id' => 'evil_tenant',
+    ]), 'assessRegulatoryImpact rejects tenant_org_id');
+    assertThrows(\InvalidArgumentException::class, static fn () => $vClient->assessRegulatoryImpact([
+        'node_uri' => 'vn/nd/2020/123-nd-cp/art-10/cl-2',
+        'date_a' => '2025-01-01',
+        'date_b' => '2026-07-01',
+        'entity_profile' => ['entity_type' => 'sme', 'tenant_org_id' => 'evil_tenant'],
+    ]), 'assessRegulatoryImpact rejects nested tenant_org_id in entity_profile');
+    assertThrows(\InvalidArgumentException::class, static fn () => $vClient->assessRegulatoryImpact([
+        'date_a' => '2025-01-01',
+        'date_b' => '2026-07-01',
+        'entity_profile' => ['entity_type' => 'sme'],
+    ]), 'assessRegulatoryImpact requires node_uri or doc_uri');
+    assertThrows(\InvalidArgumentException::class, static fn () => $vClient->assessRegulatoryImpact([
+        'node_uri' => 'invalid-uri',
+        'date_a' => '2025-01-01',
+        'date_b' => '2026-07-01',
+        'entity_profile' => ['entity_type' => 'sme'],
+    ]), 'assessRegulatoryImpact rejects invalid node_uri');
+    assertThrows(\InvalidArgumentException::class, static fn () => $vClient->assessRegulatoryImpact([
+        'doc_uri' => 'vn/nd/2020/123-nd-cp/art-10',
+        'date_a' => '2025-01-01',
+        'date_b' => '2026-07-01',
+        'entity_profile' => ['entity_type' => 'sme'],
+    ]), 'assessRegulatoryImpact rejects node URI passed as doc_uri');
+    assertThrows(\InvalidArgumentException::class, static fn () => $vClient->assessRegulatoryImpact([
+        'node_uri' => 'vn/nd/2020/123-nd-cp/art-10/cl-2',
+        'date_a' => '2025-01-01',
+        'date_b' => '2026-07-01',
+    ]), 'assessRegulatoryImpact requires entity_profile, entity_profile_id, or project_id');
+    assertThrows(\InvalidArgumentException::class, static fn () => $vClient->assessRegulatoryImpact([
+        'node_uri' => 'vn/nd/2020/123-nd-cp/art-10/cl-2',
+        'date_a' => '2026-07-01',
+        'date_b' => '2025-01-01',
+        'entity_profile' => ['entity_type' => 'sme'],
+    ]), 'assessRegulatoryImpact rejects date_a > date_b');
+    assertThrows(\InvalidArgumentException::class, static fn () => $vClient->assessRegulatoryImpact([
+        'node_uri' => 'vn/nd/2020/123-nd-cp/art-10/cl-2',
+        'date_a' => '2026-02-31',
+        'date_b' => '2026-07-01',
+        'entity_profile' => ['entity_type' => 'sme'],
+    ]), 'assessRegulatoryImpact rejects invalid calendar date_a');
+    assertThrows(\InvalidArgumentException::class, static fn () => $vClient->assessRegulatoryImpact([
+        'node_uri' => 'vn/nd/2020/123-nd-cp/art-10/cl-2',
+        'date_a' => '2025-01-01',
+        'date_b' => '2026-07-01',
+        'entity_profile' => ['entity_type' => 'unknown_type'],
+    ]), 'assessRegulatoryImpact rejects invalid entity_type');
+    assertThrows(\InvalidArgumentException::class, static fn () => $vClient->assessRegulatoryImpact([
+        'node_uri' => 'vn/nd/2020/123-nd-cp/art-10/cl-2',
+        'date_a' => '2025-01-01',
+        'date_b' => '2026-07-01',
+        'entity_profile' => ['entity_type' => 'sme', 'tax_method' => 'flat'],
+    ]), 'assessRegulatoryImpact rejects invalid tax_method');
+    assertThrows(\InvalidArgumentException::class, static fn () => $vClient->assessRegulatoryImpact([
+        'node_uri' => 'vn/nd/2020/123-nd-cp/art-10/cl-2',
+        'date_a' => '2025-01-01',
+        'date_b' => '2026-07-01',
+        'entity_profile' => ['entity_type' => 'sme', 'annual_revenue_vnd' => -1],
+    ]), 'assessRegulatoryImpact rejects negative annual_revenue_vnd');
+    assertThrows(\InvalidArgumentException::class, static fn () => $vClient->assessRegulatoryImpact([
+        'node_uri' => 'vn/nd/2020/123-nd-cp/art-10/cl-2',
+        'date_a' => '2025-01-01',
+        'date_b' => '2026-07-01',
+        'entity_profile' => ['entity_type' => 'sme', 'employee_count' => -5],
+    ]), 'assessRegulatoryImpact rejects negative employee_count');
+    assertThrows(\InvalidArgumentException::class, static fn () => $vClient->assessRegulatoryImpact([
+        'node_uri' => 'vn/nd/2020/123-nd-cp/art-10/cl-2',
+        'date_a' => '2025-01-01',
+        'date_b' => '2026-07-01',
+        'entity_profile_id' => 'not-a-uuid',
+    ]), 'assessRegulatoryImpact rejects invalid entity_profile_id UUID');
+    assertThrows(\InvalidArgumentException::class, static fn () => $vClient->assessRegulatoryImpact([
+        'node_uri' => 'vn/nd/2020/123-nd-cp/art-10/cl-2',
+        'date_a' => '2025-01-01',
+        'date_b' => '2026-07-01',
+        'project_id' => 'not-a-uuid',
+    ]), 'assessRegulatoryImpact rejects invalid project_id UUID');
+    assertThrows(\InvalidArgumentException::class, static fn () => $vClient->assessRegulatoryImpact([
+        'node_uri' => 'vn/nd/2020/123-nd-cp/art-10/cl-2',
+        'date_a' => '2025-01-01',
+        'date_b' => '2026-07-01',
+        'entity_profile' => ['entity_type' => 'sme'],
+        'domains' => array_fill(0, 21, 'tax'),
+    ]), 'assessRegulatoryImpact rejects >20 domains');
+    assertThrows(\InvalidArgumentException::class, static fn () => $vClient->assessRegulatoryImpact([
+        'node_uri' => 'vn/nd/2020/123-nd-cp/art-10/cl-2',
+        'date_a' => '2025-01-01',
+        'date_b' => '2026-07-01',
+        'entity_profile' => ['entity_type' => 'sme'],
+        'domains' => ['tax', '   '],
+    ]), 'assessRegulatoryImpact rejects blank domain item');
+
     assertSame(0, $calls, 'zero HTTP calls on invalid inputs');
+
+    // Valid payload builder variants (same-day date_a === date_b, doc_uri + entity_profile_id, node_uri + project_id)
+    $builtDoc = DosLawClient::buildAssessRegulatoryImpactPayload([
+        'doc_uri' => '  vn/nd/2020/123-nd-cp  ',
+        'date_a' => '2026-07-01',
+        'date_b' => '2026-07-01',
+        'entity_profile_id' => '01950000-0000-7000-8000-000000000060',
+        'domains' => [' tax ', 'einvoice'],
+    ]);
+    assertSame('vn/nd/2020/123-nd-cp', $builtDoc['doc_uri'], 'buildAssessRegulatoryImpactPayload trims doc_uri');
+    assertSame(['tax', 'einvoice'], $builtDoc['domains'], 'buildAssessRegulatoryImpactPayload trims domains');
+
+    $builtProj = DosLawClient::buildAssessRegulatoryImpactPayload([
+        'node_uri' => 'vn/nd/2020/123-nd-cp/art-10/cl-2',
+        'date_a' => '2025-01-01',
+        'date_b' => '2026-07-01',
+        'project_id' => '01950000-0000-7000-8000-000000000061',
+    ]);
+    assertSame('01950000-0000-7000-8000-000000000061', $builtProj['project_id'], 'buildAssessRegulatoryImpactPayload accepts project_id');
 
     // Non-0-indexed header array values normalize cleanly
     $norm = DosLawClient::normalizeHeaders(['X-Request-Id' => [2 => 'req-non-zero']]);
@@ -700,6 +824,36 @@ switch ($route) {
     case 'POST /v1/law/compliance/obligations':
         echo json_encode(['period_ym' => $body['period_ym'], 'obligations' => [], 'warnings' => []]);
         break;
+    case 'POST /v1/law/compliance/impact':
+        $targetUri = $body['node_uri'] ?? $body['doc_uri'] ?? '';
+        echo json_encode([
+            'target_uri' => $targetUri,
+            'date_a' => $body['date_a'] ?? '',
+            'date_b' => $body['date_b'] ?? '',
+            'impact_level' => 'high',
+            'added_obligations' => [],
+            'modified_obligations' => [],
+            'removed_obligations' => [],
+            'affected_rule_codes' => ['EINVOICE_POS_2025'],
+            'action_items' => ['Review POS e-invoice threshold under 70/2025/ND-CP.'],
+            'transition_notes' => ['Effective from 2025-06-01.'],
+            'diff_summary' => [
+                'node_uri' => $targetUri,
+                'version_a_id' => '01950000-0000-7000-8000-000000000071',
+                'version_b_id' => '01950000-0000-7000-8000-000000000072',
+                'changed' => true,
+                'added_hunks' => 1,
+                'deleted_hunks' => 0,
+                'replaced_hunks' => 1,
+                'amending_doc_number' => '70/2025/NĐ-CP',
+                'amending_doc_uri' => 'vn/nd/2025/70-2025-nd-cp',
+                'amendment_effective_date' => '2025-06-01',
+            ],
+            'source_version_ids' => ['01950000-0000-7000-8000-000000000072'],
+            'human_review_required' => true,
+            'warnings' => [],
+        ]);
+        break;
     case 'POST /v1/law/watch/subscriptions':
         http_response_code(201);
         $hasWebhook = isset($body['webhook_url']) && is_string($body['webhook_url']);
@@ -840,6 +994,25 @@ PHP;
             $obl = $client->checkObligations(['entity_profile' => ['entity_type' => 'sme'], 'period_ym' => '2026-07']);
             assertSame('2026-07', $obl['period_ym'], "{$modeName} checkObligations");
 
+            $impact = $client->assessRegulatoryImpact([
+                'node_uri' => 'vn/nd/2020/123-nd-cp/art-10/cl-2',
+                'date_a' => '2025-01-01',
+                'date_b' => '2026-07-01',
+                'entity_profile' => [
+                    'entity_type' => 'sme',
+                    'tax_method' => 'deduction',
+                    'annual_revenue_vnd' => 5_000_000_000,
+                    'employee_count' => 25,
+                    'industry_code' => 'G47',
+                    'region_code' => 'ha-noi',
+                ],
+                'domains' => ['tax', 'einvoice'],
+            ]);
+            assertSame('vn/nd/2020/123-nd-cp/art-10/cl-2', $impact['target_uri'], "{$modeName} assessRegulatoryImpact target_uri");
+            assertSame('high', $impact['impact_level'], "{$modeName} assessRegulatoryImpact impact_level");
+            assertSame(true, $impact['human_review_required'], "{$modeName} assessRegulatoryImpact human_review_required");
+            assertSame(true, $impact['diff_summary']['changed'] ?? false, "{$modeName} assessRegulatoryImpact diff_summary.changed");
+
             $sub = $client->subscribeChanges(['domains' => ['tax'], 'webhook_url' => 'https://example.com/hook']);
             assertSame('example.com', $sub['webhook_url_host'], "{$modeName} subscribeChanges");
 
@@ -922,6 +1095,7 @@ PHP;
                 ['get_wiki_topic', static fn (): array => $mcp->getWikiTopic(['slug_or_query' => 'hoa-don-dien-tu'])],
                 ['verify_citation', static fn (): array => $mcp->verifyCitation(['claim_text' => 'claim', 'cited_doc_number' => '123/2020/ND-CP'])],
                 ['check_obligations', static fn (): array => $mcp->checkObligations(['entity_profile' => ['entity_type' => 'sme'], 'period_ym' => '2026-07'])],
+                ['assess_regulatory_impact', static fn (): array => $mcp->assessRegulatoryImpact(['node_uri' => 'vn/nd/2020/123-nd-cp/art-10/cl-2', 'date_a' => '2025-01-01', 'date_b' => '2026-07-01', 'entity_profile' => ['entity_type' => 'sme', 'tax_method' => 'deduction'], 'domains' => ['tax']])],
                 ['subscribe_changes', static fn (): array => $mcp->subscribeChanges(['domains' => ['tax'], 'webhook_url' => 'https://example.com/hook'])],
                 ['check_business_risk', static fn (): array => $mcp->checkBusinessRisk(['tax_code' => '0101234567', 'include_industries' => true])],
                 ['check_invoice_vendor_risk', static fn (): array => $mcp->checkInvoiceVendorRisk(['tax_code' => '0101234567', 'invoice_date' => '2026-01-15', 'invoice_type' => 'vat_einvoice'])],
@@ -1017,6 +1191,19 @@ runTest('DosLawMcpClient retries, gateway error codes, SSE ID matching, and auto
     assertThrows(\InvalidArgumentException::class, static fn () => $mcpMock->subscribeChanges(['domains' => ['tax'], 'webhook_url' => 'http://example.com/hook']), 'MCP subscribeChanges rejects http webhook_url');
     assertThrows(\InvalidArgumentException::class, static fn () => $mcpMock->checkBusinessRisk(['tax_code' => 'invalid']), 'MCP checkBusinessRisk validates tax_code');
     assertThrows(\InvalidArgumentException::class, static fn () => $mcpMock->checkInvoiceVendorRisk(['tax_code' => '0101234567', 'invoice_date' => 'bad-date']), 'MCP checkInvoiceVendorRisk validates invoice_date');
+    assertThrows(\InvalidArgumentException::class, static fn () => $mcpMock->assessRegulatoryImpact([
+        'node_uri' => 'vn/nd/2020/123-nd-cp/art-10/cl-2',
+        'date_a' => '2025-01-01',
+        'date_b' => '2026-07-01',
+        'entity_profile' => ['entity_type' => 'sme'],
+        'tenant_org_id' => 'evil',
+    ]), 'MCP assessRegulatoryImpact rejects tenant_org_id');
+    assertThrows(\InvalidArgumentException::class, static fn () => $mcpMock->assessRegulatoryImpact([
+        'node_uri' => 'vn/nd/2020/123-nd-cp/art-10/cl-2',
+        'date_a' => '2026-07-01',
+        'date_b' => '2025-01-01',
+        'entity_profile' => ['entity_type' => 'sme'],
+    ]), 'MCP assessRegulatoryImpact rejects date_a > date_b');
 
     /** @var LawApiException $gwErr */
     $gwErr = assertThrows(LawApiException::class, static fn () => $mcpMock->ping(), 'MCP gateway string error code');
