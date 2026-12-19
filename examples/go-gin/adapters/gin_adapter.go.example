@@ -93,11 +93,12 @@ func GinWebhookMiddleware(cfg doslawguard.WebhookMiddlewareConfig) gin.HandlerFu
 			})
 			return
 		}
-		if bodyID := strings.TrimSpace(event.DeliveryID); bodyID != "" && !strings.EqualFold(bodyID, result.DeliveryID) {
+		bodyID := strings.TrimSpace(event.DeliveryID)
+		if bodyID == "" || !strings.EqualFold(bodyID, result.DeliveryID) {
 			c.AbortWithStatusJSON(http.StatusUnauthorized, gin.H{
 				"error": gin.H{
 					"code":    string(doslaw.ErrCodeWebhookSignatureInvalid),
-					"message": "payload delivery_id does not match X-DOS-Legal-Delivery-Id header",
+					"message": "signed payload delivery_id is missing or does not match X-DOS-Legal-Delivery-Id header",
 				},
 			})
 			return
@@ -120,7 +121,14 @@ func GinWebhookMiddleware(cfg doslawguard.WebhookMiddlewareConfig) gin.HandlerFu
 			Event:        event,
 			RawBody:      rawBody,
 		})
+		completed := false
+		defer func() {
+			if !completed || c.Writer.Status() >= http.StatusInternalServerError {
+				cache.Forget(result.DeliveryID)
+			}
+		}()
 		c.Next()
+		completed = true
 	}
 }
 
@@ -145,7 +153,11 @@ func RegisterDosLawGinRoutes(r *gin.Engine, client *doslaw.Client, webhookSecret
 				c.AbortWithStatusJSON(http.StatusUnauthorized, gin.H{"error": "missing verified webhook"})
 				return
 			}
-			verified := raw.(*doslawguard.VerifiedWebhook)
+			verified, ok := raw.(*doslawguard.VerifiedWebhook)
+			if !ok || verified == nil {
+				c.AbortWithStatusJSON(http.StatusUnauthorized, gin.H{"error": "invalid verified webhook context"})
+				return
+			}
 			c.JSON(http.StatusOK, doslawguard.WebhookAckResponse{
 				Status:             "accepted",
 				DeliveryID:         verified.Verification.DeliveryID,

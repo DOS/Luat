@@ -103,6 +103,24 @@ func (c *ReplayCache) MarkSeen(deliveryID string) bool {
 	return false
 }
 
+// Forget removes deliveryID from the cache. Middleware calls Forget when a
+// downstream webhook handler fails with a 5xx status so upstream retries are
+// not rejected with 409 Conflict.
+func (c *ReplayCache) Forget(deliveryID string) {
+	key := normalizeDeliveryKey(deliveryID)
+	if key == "" {
+		return
+	}
+
+	c.mu.Lock()
+	defer c.mu.Unlock()
+
+	if elem, exists := c.entries[key]; exists {
+		c.order.Remove(elem)
+		delete(c.entries, key)
+	}
+}
+
 // Contains reports whether deliveryID is currently present and unexpired in the cache.
 func (c *ReplayCache) Contains(deliveryID string) bool {
 	key := normalizeDeliveryKey(deliveryID)

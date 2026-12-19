@@ -259,7 +259,21 @@ func (h *LegalGuardHandler) HandleInvoiceRisk(w http.ResponseWriter, r *http.Req
 			})
 			return
 		}
-		writeErrorJSON(w, http.StatusBadRequest, "INVALID_INVOICE_RISK_REQUEST", err.Error(), "")
+		if strings.HasPrefix(err.Error(), "doslaw: ") {
+			writeJSON(w, http.StatusBadRequest, InvoiceRiskGuardDecision{
+				Decision:             "hold",
+				ExecutionGateBlocked: false,
+				HumanReviewRequired:  true,
+				Reasons:              []string{"invalid_invoice_risk_request"},
+			})
+			return
+		}
+		writeJSON(w, http.StatusBadGateway, InvoiceRiskGuardDecision{
+			Decision:             "hold",
+			ExecutionGateBlocked: false,
+			HumanReviewRequired:  true,
+			Reasons:              []string{"upstream_transport_error"},
+		})
 		return
 	}
 
@@ -389,7 +403,25 @@ func (h *LegalGuardHandler) writeCitationUpstreamError(w http.ResponseWriter, er
 		})
 		return
 	}
-	writeErrorJSON(w, http.StatusBadRequest, "INVALID_CITATION_AUDIT_REQUEST", err.Error(), "")
+	if strings.HasPrefix(err.Error(), "doslaw: ") {
+		writeJSON(w, http.StatusBadRequest, CitationAuditDecision{
+			Decision:                 "hold",
+			ExecutionGateBlocked:     false,
+			HumanReviewRequired:      true,
+			Reasons:                  []string{"invalid_citation_audit_request"},
+			OperativeEvidence:        []doslaw.EvidenceItem{},
+			ConsolidatedVBHNEvidence: []doslaw.EvidenceItem{},
+		})
+		return
+	}
+	writeJSON(w, http.StatusBadGateway, CitationAuditDecision{
+		Decision:                 "hold",
+		ExecutionGateBlocked:     false,
+		HumanReviewRequired:      true,
+		Reasons:                  []string{"upstream_transport_error"},
+		OperativeEvidence:        []doslaw.EvidenceItem{},
+		ConsolidatedVBHNEvidence: []doslaw.EvidenceItem{},
+	})
 }
 
 // SeparateOperativeFromConsolidated partitions diff_summary.operative_amending_acts

@@ -84,6 +84,16 @@ func writeErrorJSON(w http.ResponseWriter, statusCode int, code, message, delive
 	})
 }
 
+type statusRecorder struct {
+	http.ResponseWriter
+	statusCode int
+}
+
+func (sr *statusRecorder) WriteHeader(code int) {
+	sr.statusCode = code
+	sr.ResponseWriter.WriteHeader(code)
+}
+
 // DosLawWebhookMiddleware returns standard net/http middleware that enforces:
 //   - HTTP POST method check (405)
 //   - Bounded request body reading via http.MaxBytesReader (413)
@@ -158,14 +168,19 @@ func DosLawWebhookMiddleware(cfg WebhookMiddlewareConfig) func(http.Handler) htt
 				writeErrorJSON(w, http.StatusBadRequest, "INVALID_WEBHOOK_PAYLOAD", "webhook payload is missing event_type", result.DeliveryID)
 				return
 			}
-			if bodyDeliveryID := strings.TrimSpace(event.DeliveryID); bodyDeliveryID != "" &&
-				!strings.EqualFold(bodyDeliveryID, result.DeliveryID) {
-				writeErrorJSON(w, http.StatusUnauthorized, string(doslaw.ErrCodeWebhookSignatureInvalid), "payload delivery_id does not match X-DOS-Legal-Delivery-Id header", result.DeliveryID)
+			// X-DOS-Legal-Delivery-Id is not part of the HMAC input "<ts>.<body>", so
+			// require a non-empty signed payload delivery_id matching the header to
+			// prevent replay bypass via header UUID substitution.
+			bodyDeliveryID := strings.TrimSpace(event.DeliveryID)
+			if bodyDeliveryID == "" || !strings.EqualFold(bodyDeliveryID, result.DeliveryID) {
+				writeErrorJSON(w, http.StatusUnauthorized, string(doslaw.ErrCodeWebhookSignatureInvalid), "signed payload delivery_id is missing or does not match X-DOS-Legal-Delivery-Id header", result.DeliveryID)
 				return
 			}
 
-			// Record delivery_id only after cryptographic signature verification succeeds
-			// so unauthenticated requests cannot pollute or exhaust the replay cache.
+			// Record delivery_id atomically only after cryptographic verification succeeds
+			// so unauthenticated requests cannot pollute the replay cache and concurrent
+			// duplicates cannot race through. Forget the key if the downstream handler
+			// panics or returns 5xx so upstream retries can succeed.
 			if cache.MarkSeen(result.DeliveryID) {
 				writeErrorJSON(w, http.StatusConflict, "WEBHOOK_DUPLICATE_DELIVERY", "webhook delivery_id was already processed", result.DeliveryID)
 				return
@@ -177,7 +192,16 @@ func DosLawWebhookMiddleware(cfg WebhookMiddlewareConfig) func(http.Handler) htt
 				Event:        event,
 				RawBody:      rawBody,
 			})
-			next.ServeHTTP(w, r.WithContext(ctx))
+
+			rec := &statusRecorder{ResponseWriter: w, statusCode: http.StatusOK}
+			completed := false
+			defer func() {
+				if !completed || rec.statusCode >= http.StatusInternalServerError {
+					cache.Forget(result.DeliveryID)
+				}
+			}()
+			next.ServeHTTP(rec, r.WithContext(ctx))
+			completed = true
 		})
 	}
 }

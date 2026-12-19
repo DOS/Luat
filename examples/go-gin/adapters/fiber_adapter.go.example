@@ -83,11 +83,12 @@ func FiberWebhookMiddleware(cfg doslawguard.WebhookMiddlewareConfig) fiber.Handl
 				},
 			})
 		}
-		if bodyID := strings.TrimSpace(event.DeliveryID); bodyID != "" && !strings.EqualFold(bodyID, result.DeliveryID) {
+		bodyID := strings.TrimSpace(event.DeliveryID)
+		if bodyID == "" || !strings.EqualFold(bodyID, result.DeliveryID) {
 			return c.Status(fiber.StatusUnauthorized).JSON(fiber.Map{
 				"error": fiber.Map{
 					"code":    string(doslaw.ErrCodeWebhookSignatureInvalid),
-					"message": "payload delivery_id does not match X-DOS-Legal-Delivery-Id header",
+					"message": "signed payload delivery_id is missing or does not match X-DOS-Legal-Delivery-Id header",
 				},
 			})
 		}
@@ -109,7 +110,16 @@ func FiberWebhookMiddleware(cfg doslawguard.WebhookMiddlewareConfig) fiber.Handl
 			Event:        event,
 			RawBody:      bodyCopy,
 		})
-		return c.Next()
+		completed := false
+		var nextErr error
+		defer func() {
+			if !completed || nextErr != nil || c.Response().StatusCode() >= fiber.StatusInternalServerError {
+				cache.Forget(result.DeliveryID)
+			}
+		}()
+		nextErr = c.Next()
+		completed = true
+		return nextErr
 	}
 }
 
@@ -174,6 +184,18 @@ func RegisterDosLawFiberRoutes(app *fiber.App, client *doslaw.Client, webhookSec
 			AsOfDate:       req.AsOfDate,
 		})
 		if err != nil {
+			var apiErr *doslaw.APIError
+			if errors.As(err, &apiErr) && apiErr.Code == doslaw.ErrCodeExecutionGateBlocked {
+				return c.Status(fiber.StatusUnprocessableEntity).JSON(doslawguard.CitationAuditDecision{
+					Decision:                 "hold",
+					ExecutionGateBlocked:     true,
+					HumanReviewRequired:      true,
+					ErrorCode:                apiErr.Code,
+					Reasons:                  []string{"upstream_execution_gate_blocked", apiErr.Message},
+					OperativeEvidence:        []doslaw.EvidenceItem{},
+					ConsolidatedVBHNEvidence: []doslaw.EvidenceItem{},
+				})
+			}
 			return c.Status(fiber.StatusBadGateway).JSON(doslawguard.CitationAuditDecision{
 				Decision:                 "hold",
 				HumanReviewRequired:      true,
@@ -186,6 +208,18 @@ func RegisterDosLawFiberRoutes(app *fiber.App, client *doslaw.Client, webhookSec
 		if req.Impact != nil {
 			impactResp, err = client.AssessRegulatoryImpact(c.UserContext(), req.Impact)
 			if err != nil {
+				var apiErr *doslaw.APIError
+				if errors.As(err, &apiErr) && apiErr.Code == doslaw.ErrCodeExecutionGateBlocked {
+					return c.Status(fiber.StatusUnprocessableEntity).JSON(doslawguard.CitationAuditDecision{
+						Decision:                 "hold",
+						ExecutionGateBlocked:     true,
+						HumanReviewRequired:      true,
+						ErrorCode:                apiErr.Code,
+						Reasons:                  []string{"upstream_execution_gate_blocked", apiErr.Message},
+						OperativeEvidence:        []doslaw.EvidenceItem{},
+						ConsolidatedVBHNEvidence: []doslaw.EvidenceItem{},
+					})
+				}
 				return c.Status(fiber.StatusBadGateway).JSON(doslawguard.CitationAuditDecision{
 					Decision:                 "hold",
 					HumanReviewRequired:      true,

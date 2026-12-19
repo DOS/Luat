@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -220,6 +221,23 @@ func TestWebhookMiddlewareValidTamperedStaleReplayedOversized(t *testing.T) {
 	guard.ServeHTTP(mismatchRec, mismatchReq)
 	if mismatchRec.Code != http.StatusUnauthorized {
 		t.Fatalf("expected 401 for delivery_id header/body mismatch, got %d: %s", mismatchRec.Code, mismatchRec.Body.String())
+	}
+
+	// 6b. Missing body delivery_id (header UUID substitution replay defense) -> 401 Unauthorized
+	noIDPayload := []byte(`{"event_type":"legal.document.amended","occurred_at":"2026-07-01T12:00:00Z","doc_uri":"vn/nd/2025/70-nd-cp"}`)
+	noIDSigned, err := doslaw.SignWebhookPayload(testWebhookSecret, noIDPayload, doslaw.SignWebhookOptions{
+		TimestampSec: fixedNow.Unix(),
+		DeliveryID:   "01950000-0000-7000-8000-0000000000ee",
+	})
+	if err != nil {
+		t.Fatalf("SignWebhookPayload no-id failed: %v", err)
+	}
+	noIDReq := httptest.NewRequest(http.MethodPost, "/webhooks/dos-law", bytes.NewReader(noIDPayload))
+	noIDReq.Header = noIDSigned.Headers.Clone()
+	noIDRec := httptest.NewRecorder()
+	guard.ServeHTTP(noIDRec, noIDReq)
+	if noIDRec.Code != http.StatusUnauthorized {
+		t.Fatalf("expected 401 when signed payload omits delivery_id, got %d: %s", noIDRec.Code, noIDRec.Body.String())
 	}
 
 	// 7. VBHN webhook payload -> accepted with is_consolidated_vbhn=true
@@ -661,4 +679,63 @@ func TestConcurrentWebhookAndGuardRaceSafety(t *testing.T) {
 		}()
 	}
 	wg.Wait()
+}
+
+func TestWebhookRetrySucceedsAfterTransientHandlerFailure(t *testing.T) {
+	t.Parallel()
+
+	fixedNow := time.Date(2026, 7, 1, 12, 0, 0, 0, time.UTC)
+	attempts := 0
+	guard, _ := newTestGuard(
+		t,
+		func(w http.ResponseWriter, _ *http.Request) {
+			w.WriteHeader(http.StatusOK)
+		},
+		func() time.Time { return fixedNow },
+		0,
+		func(_ context.Context, _ *doslaw.WebhookEvent) error {
+			attempts++
+			if attempts == 1 {
+				return errors.New("transient database failure")
+			}
+			return nil
+		},
+	)
+
+	deliveryID := "01950000-0000-7000-8000-0000000000ff"
+	payload := []byte(`{"event_type":"legal.document.amended","delivery_id":"01950000-0000-7000-8000-0000000000ff","occurred_at":"2026-07-01T12:00:00Z","doc_uri":"vn/nd/2025/70-nd-cp"}`)
+	signed, err := doslaw.SignWebhookPayload(testWebhookSecret, payload, doslaw.SignWebhookOptions{
+		TimestampSec: fixedNow.Unix(),
+		DeliveryID:   deliveryID,
+	})
+	if err != nil {
+		t.Fatalf("SignWebhookPayload failed: %v", err)
+	}
+
+	// First attempt fails with 500 -> delivery_id must be forgotten so retry can succeed.
+	req1 := httptest.NewRequest(http.MethodPost, "/webhooks/dos-law", bytes.NewReader(payload))
+	req1.Header = signed.Headers.Clone()
+	rec1 := httptest.NewRecorder()
+	guard.ServeHTTP(rec1, req1)
+	if rec1.Code != http.StatusInternalServerError {
+		t.Fatalf("expected 500 on first attempt, got %d: %s", rec1.Code, rec1.Body.String())
+	}
+
+	// Upstream retry with same delivery_id now succeeds with 200.
+	req2 := httptest.NewRequest(http.MethodPost, "/webhooks/dos-law", bytes.NewReader(payload))
+	req2.Header = signed.Headers.Clone()
+	rec2 := httptest.NewRecorder()
+	guard.ServeHTTP(rec2, req2)
+	if rec2.Code != http.StatusOK {
+		t.Fatalf("expected 200 on retry after transient 500, got %d: %s", rec2.Code, rec2.Body.String())
+	}
+
+	// Third delivery with same delivery_id is now rejected as duplicate 409.
+	req3 := httptest.NewRequest(http.MethodPost, "/webhooks/dos-law", bytes.NewReader(payload))
+	req3.Header = signed.Headers.Clone()
+	rec3 := httptest.NewRecorder()
+	guard.ServeHTTP(rec3, req3)
+	if rec3.Code != http.StatusConflict {
+		t.Fatalf("expected 409 on replay after successful delivery, got %d: %s", rec3.Code, rec3.Body.String())
+	}
 }
