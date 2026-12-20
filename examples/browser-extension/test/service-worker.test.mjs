@@ -509,6 +509,46 @@ describe("service-worker.mjs — mocked chromeApi lifecycle", () => {
     assert.match(undefinedSenderRes.response.error, /Unauthorized/i);
   });
 
+  it("exercises default MV3 fetch lookup path without dynamic import() and validates mode allowlist", async () => {
+    const { chromeApi, listeners } = createMockChrome();
+    const fetchCalls = [];
+    registerServiceWorker(chromeApi, {
+      async fetchImpl(url, init) {
+        fetchCalls.push({ url, init });
+        return {
+          ok: true,
+          status: 200,
+          async json() {
+            return { items: [{ title: "Luật Doanh nghiệp 2020" }] };
+          },
+        };
+      },
+    });
+    const onMessage = listeners.onMessage[0];
+
+    await sendMockMessage(onMessage, {
+      type: MESSAGE_TYPES.SAVE_CONFIG,
+      baseUrl: "https://api.dos.ai",
+      apiKey: "dos_sk_default_path_key",
+    });
+
+    const res = await sendMockMessage(onMessage, {
+      type: MESSAGE_TYPES.LOOKUP,
+      query: "Luật Doanh nghiệp",
+      mode: "arbitrary-untrusted-mode",
+    });
+
+    assert.equal(res.response.ok, true);
+    assert.equal(res.response.data.items[0].title, "Luật Doanh nghiệp 2020");
+    assert.equal(fetchCalls.length, 1);
+    assert.equal(
+      fetchCalls[0].url,
+      "https://api.dos.ai/v1/law/search?q=Lu%E1%BA%ADt+Doanh+nghi%E1%BB%87p",
+    );
+    assert.equal(fetchCalls[0].init.redirect, "error");
+    assert.equal(fetchCalls[0].init.headers["x-api-key"], "dos_sk_default_path_key");
+  });
+
   it("exports pure URL validation, redaction, and session sanitization helpers", () => {
     assert.equal(isAllowedApiBaseUrl("https://api.dos.ai"), true);
     assert.equal(isAllowedApiBaseUrl("https://beta-api.dos.ai"), true);

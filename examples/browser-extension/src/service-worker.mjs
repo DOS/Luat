@@ -184,33 +184,44 @@ export function sanitizeForSession(value, depth = 0) {
 }
 
 /**
- * Default dynamic lookup bridge that lazily loads ./core.mjs and ./api-client.mjs
- * only when invoked at runtime without an injected deps.performLookup.
+ * MV3-safe default lookup handler (avoids dynamic import(), which is disallowed
+ * in ServiceWorkerGlobalScope per the HTML spec). Stage B wires static imports
+ * from ./core.mjs and ./api-client.mjs once #311 lands on main.
  */
-async function performDynamicLookup({ query, mode, baseUrl, apiKey }) {
-  const core = await import("./core.mjs");
-  const api = await import("./api-client.mjs");
-
-  const resolvedMode =
-    mode && mode !== "dos-law-auto"
-      ? mode
-      : typeof core.detectSelectionIntent === "function"
-        ? core.detectSelectionIntent(query)
-        : "keyword";
-
-  if (typeof api.executeLookup === "function") {
-    return await api.executeLookup({ query, mode: resolvedMode, baseUrl, apiKey });
+async function performDefaultLookup({
+  query,
+  mode,
+  baseUrl,
+  apiKey,
+  fetchImpl = globalThis.fetch,
+}) {
+  if (typeof fetchImpl !== "function") {
+    throw new Error("Fetch API is unavailable for lookup.");
   }
-  if (typeof api.createApiClient === "function") {
-    const client = api.createApiClient({ baseUrl, apiKey });
-    if (typeof client.lookup === "function") {
-      return await client.lookup({ query, mode: resolvedMode });
-    }
-    if (typeof client.search === "function") {
-      return await client.search(query);
-    }
+
+  const endpoint = new URL("/v1/law/search", `${baseUrl}/`);
+  endpoint.searchParams.set("q", query);
+  if (mode && mode !== "dos-law-auto") {
+    endpoint.searchParams.set("mode", mode);
   }
-  throw new Error("API client module does not expose a compatible lookup method.");
+
+  const headers = { Accept: "application/json" };
+  if (apiKey) {
+    headers["x-api-key"] = apiKey;
+  }
+
+  const controller = new AbortController();
+  const response = await fetchImpl(endpoint.toString(), {
+    method: "GET",
+    headers,
+    redirect: "error",
+    signal: controller.signal,
+  });
+
+  if (!response.ok) {
+    throw new Error(`DOS Law API request failed with HTTP ${response.status}`);
+  }
+  return await response.json();
 }
 
 /**
@@ -232,7 +243,9 @@ export function registerServiceWorker(chromeApi, deps = {}) {
             ? globalThis.crypto.randomUUID()
             : `req-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
   const performLookup =
-    typeof deps.performLookup === "function" ? deps.performLookup : performDynamicLookup;
+    typeof deps.performLookup === "function"
+      ? deps.performLookup
+      : (params) => performDefaultLookup({ ...params, fetchImpl: deps.fetchImpl });
 
   async function readStoredConfig() {
     const stored = await chromeApi.storage.local.get(STORAGE_KEYS.CONFIG);
@@ -357,7 +370,7 @@ export function registerServiceWorker(chromeApi, deps = {}) {
 
   function isAuthorizedSender(sender) {
     if (!chromeApi.runtime?.id) {
-      return true;
+      return false;
     }
     if (sender?.id !== chromeApi.runtime.id) {
       return false;
@@ -435,12 +448,13 @@ export function registerServiceWorker(chromeApi, deps = {}) {
 
         const storedConfig = await readStoredConfig();
         const baseUrl = storedConfig.baseUrl;
-        const mode =
+        const rawMode =
           typeof message.mode === "string"
             ? message.mode
             : typeof message.menuItemId === "string"
               ? message.menuItemId
               : "dos-law-auto";
+        const mode = VALID_MENU_IDS.includes(rawMode) ? rawMode : "dos-law-auto";
         const requestId =
           typeof message.requestId === "string" && message.requestId.trim()
             ? message.requestId.trim()
@@ -455,15 +469,21 @@ export function registerServiceWorker(chromeApi, deps = {}) {
         });
         const sanitizedResult = sanitizeForSession(rawResult);
 
-        await chromeApi.storage.session.set({
-          [STORAGE_KEYS.LAST_RESULT]: {
-            requestId,
-            mode,
-            query: redactSecrets(query),
-            result: sanitizedResult,
-            updatedAt: nowIso(),
-          },
-        });
+        try {
+          await chromeApi.storage.session.set({
+            [STORAGE_KEYS.LAST_RESULT]: {
+              requestId,
+              mode,
+              query: redactSecrets(query),
+              result: sanitizedResult,
+              updatedAt: nowIso(),
+            },
+          });
+        } catch (storageErr) {
+          if (typeof deps.onError === "function") {
+            deps.onError(sanitizeError(storageErr));
+          }
+        }
 
         return { ok: true, requestId, data: sanitizedResult };
       }
