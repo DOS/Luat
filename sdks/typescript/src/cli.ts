@@ -30,6 +30,11 @@ import {
   redactSecrets,
   runMcpProxy,
 } from "./mcp-proxy.js";
+import {
+  getMcpTestBooleanFlags,
+  MCP_TEST_HELP_TEXT,
+  runMcpTestCommand,
+} from "./mcp-test.js";
 
 export { isAllowedEndpointUrl };
 import { parseCanonicalUri } from "./uri.js";
@@ -58,6 +63,7 @@ Usage:
   dos-law-check search <query> [--query <text>] [--as-of <YYYY-MM-DD>] [--domain <key>] [--doc-type <type>] [--status <status>] [--issuer <text>] [--year <YYYY>] [--search-in <all|number|title|content>] [--scope <central|provincial|all>] [--province <slug|name>] [--min-tier <bronze|silver|gold>] [--limit <n>] [--base-url https://api.dos.ai/v1/law] [--api-key <key>] [--api-key-env DOS_API_KEY] [--json]
   dos-law-check rest-check [--base-url https://api.dos.ai/v1/law] [--api-key-env DOS_API_KEY] [--query "hóa đơn điện tử"]
   dos-law-check mcp-check [--endpoint https://api.dos.ai/mcp/law] [--api-key-env DOS_API_KEY]
+  dos-law-check mcp-test [--endpoint https://api.dos.ai/mcp/law] [--api-key-env DOS_API_KEY] [--tool <name>] [--args <json>] [--all] [--mock] [--json] [--timeout-ms 15000]
   dos-law-check mcp-proxy [--endpoint https://api.dos.ai/mcp/law] [--api-key-env DOS_API_KEY]
   dos-law-check uri-check <canonical-uri>
   dos-law-check webhook-sign --file <path> [--secret-env DOS_LEGAL_WEBHOOK_SECRET] [--timestamp <sec>] [--delivery-id <uuid>]
@@ -129,6 +135,13 @@ export async function runCli(argv: string[], io: CliIo): Promise<number> {
     io.stdout(AUDIT_CITATIONS_HELP_TEXT);
     return 0;
   }
+  if (
+    argv[0] === "mcp-test" &&
+    (argv.includes("--help") || argv.includes("-h"))
+  ) {
+    io.stdout(MCP_TEST_HELP_TEXT);
+    return 0;
+  }
   if (argv.length === 0 || argv.includes("--help") || argv.includes("-h")) {
     io.stdout(HELP_TEXT);
     return 0;
@@ -144,12 +157,18 @@ export async function runCli(argv: string[], io: CliIo): Promise<number> {
           ? new Set(["json"])
           : command === "audit-citations"
             ? getAuditBooleanFlags()
-            : undefined;
+            : command === "mcp-test"
+              ? getMcpTestBooleanFlags()
+              : undefined;
   const parsedArgs = parseFlags(rest, booleanFlags);
   const { positional, flags, missingValueFlags } = parsedArgs;
 
   if (command === "audit-citations") {
     return runAuditCitationsCommand(parsedArgs, io);
+  }
+
+  if (command === "mcp-test") {
+    return runMcpTestCommand(parsedArgs, io);
   }
 
   if (command === "catalog") {

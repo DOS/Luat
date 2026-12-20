@@ -117,8 +117,13 @@ npx dos-law-check init gemini-cli --write ~/.gemini/settings.json --force
 # Check https://api.dos.ai/v1/law/openapi.json and optional authenticated POST /v1/law/search
 DOS_API_KEY="dos_sk_..." npx dos-law-check rest-check
 
-# Check https://api.dos.ai/mcp/law handshake, ping, and 11-tool discovery
+# Check https://api.dos.ai/mcp/law handshake, ping, and 14-tool discovery
 DOS_API_KEY="dos_sk_..." npx dos-law-check mcp-check
+
+# End-to-end MCP tool tester (offline --mock mode needs no network/API key; --all runs 4 safe read-only smoke tools)
+npx dos-law-check mcp-test --mock --all --json
+DOS_API_KEY="dos_sk_..." npx dos-law-check mcp-test --all --json
+DOS_API_KEY="dos_sk_..." npx dos-law-check mcp-test --tool verify_citation --args '{"claim_text":"...","cited_doc_number":"123/2020/ND-CP"}'
 
 # Bridge legacy stdio-only MCP clients to Streamable HTTP (https://api.dos.ai/mcp/law)
 DOS_API_KEY="dos_sk_..." npx dos-law-check mcp-proxy [--endpoint https://api.dos.ai/mcp/law] [--api-key-env DOS_API_KEY]
