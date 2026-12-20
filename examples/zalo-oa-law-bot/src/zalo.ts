@@ -1,5 +1,10 @@
 import { createHash, timingSafeEqual } from "node:crypto";
-import type { CheckInvoiceVendorRiskRequest, InvoiceType } from "@dos.ai/law";
+import type {
+  BrowseCatalogInput,
+  CatalogDocTypeInput,
+  CheckInvoiceVendorRiskRequest,
+  InvoiceType,
+} from "@dos.ai/law";
 import {
   buildLuatAppUrl,
   CASE_LAW_HIERARCHY_DISCLAIMER,
@@ -7,6 +12,7 @@ import {
   formatBusinessRiskResult,
   formatCaseLawDetailResult,
   formatCaseLawSearchResult,
+  formatCatalogResult,
   formatContractDetailResult,
   formatContractSearchResult,
   formatEffectivenessResult,
@@ -36,6 +42,42 @@ import {
 export const ZALO_SIGNATURE_HEADER = "x-zevent-signature";
 export const DEFAULT_ZALO_API_BASE_URL = "https://openapi.zalo.app";
 export const ZALO_REPLAY_TOLERANCE_MS = 300_000; // ±5 minutes
+export const CATALOG_QUERY_MAX_LENGTH = 160;
+
+const CATALOG_DOMAIN_SLUG_RE = /^[a-z0-9]+(?:[-_][a-z0-9]+)*$/;
+const CATALOG_YEAR_RE = /^\d{4}$/;
+const CATALOG_INLINE_FILTER_RE = /^(domain|loai|nam|năm):(.*)$/i;
+const CATALOG_DOC_TYPE_VALUES: ReadonlySet<CatalogDocTypeInput> =
+  new Set<CatalogDocTypeInput>([
+    "hp",
+    "bl",
+    "luat",
+    "nq",
+    "pl",
+    "l",
+    "nd",
+    "qd",
+    "tt",
+    "ttlt",
+    "ct",
+    "vbhn",
+    "cv",
+    "tb",
+    "khac",
+    "hien_phap",
+    "bo_luat",
+    "nghi_quyet",
+    "phap_lenh",
+    "lenh",
+    "nghi_dinh",
+    "quyet_dinh",
+    "thong_tu",
+    "thong_tu_lien_tich",
+    "chi_thi",
+    "van_ban_hop_nhat",
+    "cong_van",
+    "thong_bao",
+  ]);
 
 const MAC_HEADER_RE = /^mac=([0-9a-f]{64})$/i;
 const INTEGER_RE = /^[0-9]+$/;
@@ -601,9 +643,122 @@ export function parseInvoiceCommandArgs(
   };
 }
 
+export type ParseCatalogCommandArgsResult =
+  | {
+      ok: true;
+      q?: string;
+      domain?: string;
+      doc_type?: CatalogDocTypeInput;
+      year?: number;
+    }
+  | {
+      ok: false;
+      reason:
+        | "empty_args"
+        | "query_too_long"
+        | "invalid_domain"
+        | "invalid_doc_type"
+        | "invalid_year";
+      detail: string;
+    };
+
+/**
+ * Parses `/danhmuc` arguments: free-text `q` (trimmed, max 160 chars) plus optional
+ * inline filters (`domain:<slug>`, `loai:<doc_type>`, `nam:<YYYY>`).
+ */
+export function parseCatalogCommandArgs(
+  rawArgs: string
+): ParseCatalogCommandArgsResult {
+  const trimmed = rawArgs.trim();
+  if (!trimmed) {
+    return {
+      ok: false,
+      reason: "empty_args",
+      detail: "Cần nhập từ khóa tìm kiếm (q) hoặc ít nhất một bộ lọc (domain:, loai:, nam:).",
+    };
+  }
+
+  const tokens = trimmed.split(/\s+/).filter(Boolean);
+  let domain: string | undefined;
+  let docType: CatalogDocTypeInput | undefined;
+  let year: number | undefined;
+  const queryTokens: string[] = [];
+
+  for (const token of tokens) {
+    const match = CATALOG_INLINE_FILTER_RE.exec(token);
+    if (!match) {
+      queryTokens.push(token);
+      continue;
+    }
+
+    const filterKey = (match[1] ?? "").toLowerCase();
+    const rawValue = (match[2] ?? "").trim();
+
+    if (filterKey === "domain") {
+      const slug = rawValue.toLowerCase();
+      if (!slug || slug.length > 64 || !CATALOG_DOMAIN_SLUG_RE.test(slug)) {
+        return {
+          ok: false,
+          reason: "invalid_domain",
+          detail: `Bộ lọc domain:${truncatePlainText(rawValue, 40)} không hợp lệ (dùng slug chữ thường không dấu, ví dụ: domain:thue, domain:lao-dong).`,
+        };
+      }
+      domain = slug;
+    } else if (filterKey === "loai") {
+      const normalizedType = rawValue.toLowerCase();
+      if (
+        !normalizedType ||
+        !CATALOG_DOC_TYPE_VALUES.has(normalizedType as CatalogDocTypeInput)
+      ) {
+        return {
+          ok: false,
+          reason: "invalid_doc_type",
+          detail: `Bộ lọc loai:${truncatePlainText(rawValue, 40)} không hợp lệ. Hỗ trợ: luat, nd, tt, qd, nq, vbhn, nghi_dinh, thong_tu, van_ban_hop_nhat…`,
+        };
+      }
+      docType = normalizedType as CatalogDocTypeInput;
+    } else if (filterKey === "nam" || filterKey === "năm") {
+      if (!CATALOG_YEAR_RE.test(rawValue)) {
+        return {
+          ok: false,
+          reason: "invalid_year",
+          detail: `Bộ lọc nam:${truncatePlainText(rawValue, 20)} không hợp lệ (cần năm 4 chữ số YYYY, ví dụ: nam:2020).`,
+        };
+      }
+      const parsedYear = Number.parseInt(rawValue, 10);
+      if (parsedYear < 1945 || parsedYear > 2100) {
+        return {
+          ok: false,
+          reason: "invalid_year",
+          detail: `Năm ban hành ${parsedYear} nằm ngoài phạm vi hợp lệ (1945–2100).`,
+        };
+      }
+      year = parsedYear;
+    }
+  }
+
+  const q = queryTokens.join(" ").trim();
+  if (q.length > CATALOG_QUERY_MAX_LENGTH) {
+    return {
+      ok: false,
+      reason: "query_too_long",
+      detail: `Từ khóa tìm kiếm danh mục (q) dài ${q.length} ký tự, vượt quá giới hạn tối đa ${CATALOG_QUERY_MAX_LENGTH} ký tự (sau khi bỏ khoảng trắng đầu/cuối). Vui lòng rút gọn từ khóa rồi thử lại.`,
+    };
+  }
+
+  return {
+    ok: true,
+    ...(q.length > 0 ? { q } : {}),
+    ...(domain !== undefined ? { domain } : {}),
+    ...(docType !== undefined ? { doc_type: docType } : {}),
+    ...(year !== undefined ? { year } : {}),
+  };
+}
+
 function buildUsageHint(
   command:
     | "tra"
+    | "danhmuc"
     | "hieuluc"
     | "xacminh"
     | "anle"
@@ -619,6 +774,20 @@ function buildUsageHint(
           `ℹ️ Cách dùng /tra:`,
           `Nhập từ khóa, tên văn bản hoặc nội dung pháp lý cần tìm.`,
           `Ví dụ: /tra hóa đơn điện tử khởi tạo từ máy tính tiền`,
+          LEGAL_DISCLAIMER_TEXT,
+        ].join("\n\n")
+      );
+    case "danhmuc":
+      return ensureZaloMaxLength(
+        [
+          `ℹ️ Cách dùng /danhmuc:`,
+          `Nhập từ khóa tìm kiếm danh mục văn bản (tối đa ${CATALOG_QUERY_MAX_LENGTH} ký tự) và tùy chọn bộ lọc nhanh: domain:<slug>, loai:<doc_type>, nam:<YYYY>.`,
+          [
+            `Ví dụ:`,
+            `• /danhmuc hóa đơn điện tử`,
+            `• /danhmuc hóa đơn điện tử domain:thue loai:nd nam:2020`,
+            `• /danhmuc domain:lao-dong loai:luat`,
+          ].join("\n"),
           LEGAL_DISCLAIMER_TEXT,
         ].join("\n\n")
       );
@@ -741,6 +910,40 @@ async function resolveReplyForCommand(
         limit: 5,
       });
       return formatSearchResult(query, pack);
+    }
+
+    case "danhmuc": {
+      if (!parsed.args) {
+        return buildUsageHint("danhmuc");
+      }
+      const parsedCatalog = parseCatalogCommandArgs(parsed.args);
+      if (!parsedCatalog.ok) {
+        if (parsedCatalog.reason === "empty_args") {
+          return buildUsageHint("danhmuc");
+        }
+        return ensureZaloMaxLength(
+          [
+            `⚠️ Tham số /danhmuc không hợp lệ`,
+            parsedCatalog.detail,
+            `Ví dụ: /danhmuc hóa đơn điện tử domain:thue loai:nd nam:2020`,
+            LEGAL_DISCLAIMER_TEXT,
+          ].join("\n\n")
+        );
+      }
+
+      const catalogParams: BrowseCatalogInput = {
+        ...(parsedCatalog.q !== undefined ? { q: parsedCatalog.q } : {}),
+        ...(parsedCatalog.domain !== undefined
+          ? { domain: parsedCatalog.domain }
+          : {}),
+        ...(parsedCatalog.doc_type !== undefined
+          ? { doc_type: parsedCatalog.doc_type }
+          : {}),
+        ...(parsedCatalog.year !== undefined ? { year: parsedCatalog.year } : {}),
+        limit: 5,
+      };
+      const catalogResult = await options.lawClient.browseCatalog(catalogParams);
+      return formatCatalogResult(parsedCatalog, catalogResult);
     }
 
     case "hieuluc": {
@@ -939,7 +1142,7 @@ async function resolveReplyForCommand(
       return ensureZaloMaxLength(
         [
           `❓ Lệnh không được hỗ trợ: /${parsed.command}`,
-          `Vui lòng sử dụng /tra, /hieuluc, /xacminh, /anle, /mst, /hoadon, /bieumau, /hopdong hoặc xem /help.`,
+          `Vui lòng sử dụng /tra, /danhmuc, /hieuluc, /xacminh, /anle, /mst, /hoadon, /bieumau, /hopdong hoặc xem /help.`,
           LEGAL_DISCLAIMER_TEXT,
         ].join("\n\n")
       );
@@ -986,7 +1189,7 @@ export async function handleZaloWebhookEvent(
   if (!parsed.isSlashCommand) {
     const guideText = ensureZaloMaxLength(
       [
-        `💡 Hãy dùng lệnh /tra <nội dung>, /hieuluc <uri_hoặc_số_hiệu> [YYYY-MM-DD], /xacminh <trích dẫn>, /anle <từ khóa | slug>, /mst <mã số thuế>, /hoadon <mst> <YYYY-MM-DD>, /bieumau <từ khóa | id>, hoặc /hopdong <từ khóa | curated:slug>. Nhắn /help để xem ví dụ.`,
+        `💡 Hãy dùng lệnh /tra <nội dung>, /danhmuc <từ khóa q>, /hieuluc <uri_hoặc_số_hiệu> [YYYY-MM-DD], /xacminh <trích dẫn>, /anle <từ khóa | slug>, /mst <mã số thuế>, /hoadon <mst> <YYYY-MM-DD>, /bieumau <từ khóa | id>, hoặc /hopdong <từ khóa | curated:slug>. Nhắn /help để xem ví dụ.`,
         LEGAL_DISCLAIMER_TEXT,
       ].join("\n\n")
     );

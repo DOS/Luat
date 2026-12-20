@@ -1,4 +1,6 @@
 import type {
+  BrowseCatalogItem,
+  BrowseCatalogOutput,
   BusinessRiskNoticeType,
   BusinessRiskOverallStatus,
   CaseLawPrecedentDetail,
@@ -6,6 +8,7 @@ import type {
   CaseLawSearchOutput,
   CaseLawStatus,
   CashlessProofRequirement,
+  CatalogDocTypeInput,
   CheckBusinessRiskResponse,
   CheckEffectivenessResponse,
   CheckInvoiceVendorRiskResponse,
@@ -42,6 +45,8 @@ export const DOCX_DOWNLOAD_PATH_RE =
 
 const OFFICIAL_GOV_HOSTNAME_RE =
   /^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+(?:gov\.vn|vbpl\.vn|quochoi\.vn)$|^(?:vbpl\.vn|quochoi\.vn)$/;
+const OFFICIAL_CATALOG_HOSTNAME_RE =
+  /^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+(?:gov\.vn|chinhphu\.vn|vbpl\.vn|quochoi\.vn)$|^(?:chinhphu\.vn|vbpl\.vn|quochoi\.vn)$/;
 const ASCII_CONTROL_RE = /[\u0000-\u001f\u007f]/;
 const WHITESPACE_RE = /\s/;
 const MAX_OFFICIAL_GOV_URL_LENGTH = 2048;
@@ -56,6 +61,14 @@ export const LEGAL_DISCLAIMER_TEXT =
 export const CASE_LAW_HIERARCHY_DISCLAIMER =
   `⚖️ Thứ bậc nguồn luật: Án lệ TANDTC chỉ có giá trị tham khảo áp dụng tương tự khi pháp luật thành văn chưa quy định trực tiếp, không thay thế văn bản quy phạm pháp luật (Luật, Nghị định, Thông tư). ` +
   `Xem thêm tại ${LUAT_APP_URL}`;
+
+export const CATALOG_DEGRADED_WARNING_BANNER =
+  `⚠️ CẢNH BÁO CHẾ ĐỘ SUY GIẢM (DEGRADED): Kết quả danh mục chỉ là dữ liệu một phần / dự phòng (partial/fallback results; Cache-Control: no-store) — không lưu đệm, vui lòng thử lại sau để nhận dữ liệu đầy đủ.`;
+
+export const VBHN_NON_OPERATIVE_NOTICE =
+  `📌 Tách bạch Văn bản hợp nhất (VBHN): Văn bản hợp nhất chỉ mang tính tham khảo biên tập, KHÔNG phải văn bản quy phạm pháp luật có hiệu lực độc lập (non-operative). Vui lòng luôn đối chiếu văn bản gốc và văn bản sửa đổi, bổ sung.`;
+
+const VBHN_DOC_NUMBER_RE = /(?:^|[\/\s-])vbhn(?:[\/\s-]|$)/i;
 
 const EFFECTIVENESS_LABELS: Record<EffectivenessStatus, string> = {
   effective: "✅ Còn hiệu lực",
@@ -594,6 +607,7 @@ export function formatHelpMessage(): string {
       [
         `Các lệnh hỗ trợ / Supported commands:`,
         `• /tra <nội dung> — Tra cứu văn bản & trích dẫn có đối chiếu hiệu lực`,
+        `• /danhmuc <từ khóa q> [domain:...] [loai:...] [nam:YYYY] — Tìm & lọc danh mục văn bản (≤160 ký tự)`,
         `• /hieuluc <uri_hoặc_số_hiệu> [YYYY-MM-DD] — Kiểm tra hiệu lực theo Canonical URI hoặc số hiệu`,
         `• /xacminh <trích dẫn> — Xác minh trích dẫn điều khoản (hỗ trợ: trích dẫn | nhận định)`,
         `• /anle <từ khóa | slug> — Tra cứu Án lệ TANDTC hoặc xem chi tiết theo slug`,
@@ -606,6 +620,7 @@ export function formatHelpMessage(): string {
       [
         `Ví dụ nhanh:`,
         `• /tra hóa đơn điện tử khởi tạo từ máy tính tiền`,
+        `• /danhmuc hóa đơn điện tử domain:thue loai:nd nam:2020`,
         `• /hieuluc vn/nd/2020/123-nd-cp/art-10/cl-2 2026-07-01`,
         `• /xacminh Điều 10 123/2020/NĐ-CP | Hóa đơn điện tử phải có chữ ký số`,
         `• /anle hợp đồng tín dụng | /anle an-le-so-01-2016-al`,
@@ -657,6 +672,206 @@ export function formatSearchResult(query: string, pack: EvidencePack): string {
   );
   return assembleWithBudget(header, itemBlocks, [
     warningBlock,
+    LEGAL_DISCLAIMER_TEXT,
+  ]);
+}
+
+export interface FormatCatalogQueryContext {
+  q?: string;
+  domain?: string;
+  doc_type?: CatalogDocTypeInput;
+  year?: number;
+}
+
+/**
+ * Identifies whether a catalog entry is an editorial VBHN (Văn bản hợp nhất)
+ * consolidated text, which is non-operative and must be separated from operative statutes.
+ */
+export function isCatalogItemVbhn(item: BrowseCatalogItem): boolean {
+  if (item.doc_type === "vbhn") {
+    return true;
+  }
+  const uri =
+    typeof item.doc_uri === "string" ? item.doc_uri.trim().toLowerCase() : "";
+  if (uri.startsWith("vn/vbhn/")) {
+    return true;
+  }
+  const docNum =
+    typeof item.doc_number === "string" ? item.doc_number.trim() : "";
+  return docNum.length > 0 && VBHN_DOC_NUMBER_RE.test(docNum);
+}
+
+/**
+ * Sanitizes an official Vietnamese legal catalog URL (`*.gov.vn`, `chinhphu.vn`,
+ * `vbpl.vn`, `quochoi.vn`, HTTPS-only, default port, no credentials or control chars).
+ */
+export function sanitizeCatalogOfficialUrl(
+  rawUrl: string | null | undefined
+): string | null {
+  if (typeof rawUrl !== "string" || ASCII_CONTROL_RE.test(rawUrl)) {
+    return null;
+  }
+  const trimmed = rawUrl.trim();
+  if (
+    trimmed.length === 0 ||
+    trimmed.length > MAX_OFFICIAL_GOV_URL_LENGTH ||
+    WHITESPACE_RE.test(trimmed)
+  ) {
+    return null;
+  }
+
+  let parsed: URL;
+  try {
+    parsed = new URL(trimmed);
+  } catch {
+    return null;
+  }
+
+  if (
+    parsed.protocol !== "https:" ||
+    parsed.username !== "" ||
+    parsed.password !== "" ||
+    (parsed.port !== "" && parsed.port !== "443")
+  ) {
+    return null;
+  }
+
+  const hostname = parsed.hostname.toLowerCase();
+  if (!OFFICIAL_CATALOG_HOSTNAME_RE.test(hostname)) {
+    return null;
+  }
+
+  const normalized = parsed.toString();
+  if (
+    normalized.length > MAX_OFFICIAL_GOV_URL_LENGTH ||
+    ASCII_CONTROL_RE.test(normalized) ||
+    WHITESPACE_RE.test(normalized)
+  ) {
+    return null;
+  }
+
+  return normalized;
+}
+
+function formatCatalogItemText(
+  item: BrowseCatalogItem,
+  index: number,
+  isVbhn: boolean
+): string {
+  const statusLabel =
+    EFFECTIVENESS_LABELS[item.effectiveness_status] ??
+    String(item.effectiveness_status);
+  const typeLabel = item.doc_type_label || item.doc_type;
+  const vbhnBadge = isVbhn
+    ? " [VBHN — chỉ tham khảo biên tập, non-operative]"
+    : "";
+  const titleText = truncatePlainText(item.title, 100);
+
+  const metaParts: string[] = [
+    statusLabel,
+    truncatePlainText(typeLabel, 40),
+  ];
+  if (item.issuer) {
+    metaParts.push(truncatePlainText(item.issuer, 50));
+  }
+
+  const dateParts: string[] = [];
+  if (item.issued_date) {
+    dateParts.push(`Ban hành: ${item.issued_date}`);
+  }
+  if (item.effective_date) {
+    dateParts.push(`Hiệu lực: ${item.effective_date}`);
+  }
+
+  const safeOfficialUrl = sanitizeCatalogOfficialUrl(item.official_url);
+  const luatUrl = buildLuatAppUrl(item.doc_uri || item.doc_number);
+  const linkParts = [`Luat.app: ${luatUrl}`];
+  if (safeOfficialUrl) {
+    linkParts.push(`Nguồn: ${safeOfficialUrl}`);
+  }
+
+  return [
+    `${index + 1}. ${item.doc_number} — ${titleText}${vbhnBadge}`,
+    `   ${metaParts.join(" · ")}`,
+    `   URI: ${item.doc_uri}${dateParts.length > 0 ? ` · ${dateParts.join(" · ")}` : ""}`,
+    `   🔗 ${linkParts.join(" | ")}`,
+  ].join("\n");
+}
+
+/**
+ * Formats `/danhmuc` catalog search output (`BrowseCatalogOutput`) for Zalo OA plain text.
+ * Prepends a prominent Vietnamese degraded warning banner (`Cache-Control: no-store`)
+ * whenever `result.degraded === true`, separates non-operative VBHN items, and sanitizes official URLs.
+ */
+export function formatCatalogResult(
+  context: FormatCatalogQueryContext,
+  result: BrowseCatalogOutput
+): string {
+  const filterLabels: string[] = [];
+  if (context.domain) {
+    filterLabels.push(`domain:${context.domain}`);
+  }
+  if (context.doc_type) {
+    filterLabels.push(`loai:${context.doc_type}`);
+  }
+  if (context.year !== undefined) {
+    filterLabels.push(`nam:${context.year}`);
+  }
+
+  const titleSuffix = context.q
+    ? `: “${truncatePlainText(context.q, 100)}”`
+    : filterLabels.length > 0
+      ? ` (${filterLabels.join(" · ")})`
+      : "";
+
+  const headerLines = [
+    `📚 Danh mục Văn bản pháp luật${titleSuffix}`,
+    `📊 Tìm thấy ${result.pagination.total_items} văn bản (hiển thị tối đa ${Math.min(result.items.length, 5)} · mốc ${result.as_of_date})`,
+    ...(context.q && filterLabels.length > 0
+      ? [`🏷️ Bộ lọc: ${filterLabels.join(" · ")}`]
+      : []),
+  ];
+
+  const header =
+    result.degraded === true
+      ? [CATALOG_DEGRADED_WARNING_BANNER, headerLines.join("\n")].join("\n\n")
+      : headerLines.join("\n");
+
+  if (result.items.length === 0) {
+    const emptyBody = [
+      `Không tìm thấy văn bản pháp luật nào phù hợp trong danh mục.`,
+      `Bạn có thể thử từ khóa ngắn gọn hơn, bỏ bớt bộ lọc hoặc tra cứu tại ${buildLuatAppUrl(context.q)}`,
+    ].join("\n");
+    return ensureZaloMaxLength(
+      [header, emptyBody, LEGAL_DISCLAIMER_TEXT].join("\n\n")
+    );
+  }
+
+  const displayedItems = result.items.slice(0, 5);
+  const operativeItems = displayedItems.filter(
+    (item) => !isCatalogItemVbhn(item)
+  );
+  const vbhnItems = displayedItems.filter((item) => isCatalogItemVbhn(item));
+
+  const blocks: string[] = [];
+  operativeItems.forEach((item, idx) => {
+    blocks.push(formatCatalogItemText(item, idx, false));
+  });
+
+  if (vbhnItems.length > 0) {
+    const vbhnHeader = `📎 Văn bản hợp nhất (VBHN — chỉ tham khảo biên tập, KHÔNG có hiệu lực pháp lý độc lập):`;
+    vbhnItems.forEach((item, idx) => {
+      const formatted = formatCatalogItemText(
+        item,
+        operativeItems.length + idx,
+        true
+      );
+      blocks.push(idx === 0 ? `${vbhnHeader}\n${formatted}` : formatted);
+    });
+  }
+
+  return assembleWithBudget(header, blocks, [
+    ...(vbhnItems.length > 0 ? [VBHN_NON_OPERATIVE_NOTICE] : []),
     LEGAL_DISCLAIMER_TEXT,
   ]);
 }
