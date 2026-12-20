@@ -235,13 +235,13 @@ public static class DoctorCommand
         checks.Add(CheckApiKey(apiKeyEnv, explicitApiKey is not null ? "flag:--api-key" : $"env:{apiKeyEnv}", rawApiKey, isMock));
 
         MockLoopbackServer? mockServer = null;
-        var effectiveBaseUrl = baseUrlValid ? normalizedBaseUrl : rawBaseUrl;
-        var effectiveMcpUrl = mcpUrlValid ? normalizedMcpUrl : rawMcpUrl;
+        var effectiveBaseUrl = baseUrlValid ? normalizedBaseUrl : "<invalid>";
+        var effectiveMcpUrl = mcpUrlValid ? normalizedMcpUrl : "<invalid>";
         var effectiveApiKey = string.IsNullOrWhiteSpace(rawApiKey) ? null : rawApiKey.Trim();
 
         try
         {
-            if (isMock)
+            if (isMock && baseUrlValid && mcpUrlValid)
             {
                 mockServer = MockLoopbackServer.Start();
                 effectiveBaseUrl = mockServer.BaseUrl;

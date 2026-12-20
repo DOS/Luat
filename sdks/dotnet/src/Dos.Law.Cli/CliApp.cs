@@ -63,7 +63,8 @@ public static class CliApp
 
     private static int HandleUnknownCommand(string command, CliIo io)
     {
-        io.Error.WriteLine($"Error: unknown command '{command}'. Run `dos-law-check --help` for usage.");
+        var safeCommand = new SecretRedactor([]).Redact(command);
+        io.Error.WriteLine($"Error: unknown command '{safeCommand}'. Run `dos-law-check --help` for usage.");
         return 2;
     }
 }

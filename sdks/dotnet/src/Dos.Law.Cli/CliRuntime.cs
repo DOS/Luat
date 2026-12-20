@@ -150,9 +150,9 @@ public static class UrlValidator
 
         foreach (var ch in trimmed)
         {
-            if (ch <= 0x20 || ch == 0x7F || char.IsWhiteSpace(ch))
+            if (ch <= 0x20 || ch == 0x7F || ch == '\\' || char.IsWhiteSpace(ch))
             {
-                error = $"{flagName} must not contain whitespace or control characters.";
+                error = $"{flagName} must not contain whitespace, backslashes, or control characters.";
                 return false;
             }
         }
