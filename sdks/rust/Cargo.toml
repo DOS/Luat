@@ -22,6 +22,10 @@ path = "src/lib.rs"
 name = "conformance"
 path = "src/bin/conformance.rs"
 
+[[bin]]
+name = "dos-law-check"
+path = "src/bin/dos-law-check.rs"
+
 [dependencies]
 
 [dev-dependencies]

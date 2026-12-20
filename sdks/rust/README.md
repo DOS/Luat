@@ -108,6 +108,28 @@ fn build_with_reqwest(api_key: &str) -> dos_law::Result<DosLawClient> {
 }
 ```
 
+## Developer CLI (`dos-law-check`)
+
+The crate ships a zero-dependency `#![forbid(unsafe_code)]` CLI binary (`dos-law-check`) for local diagnostics, offline MCP smoke tests, template validation/DOCX export, and catalog queries:
+
+```bash
+# Check SDK version, endpoint HTTPS safety, REST /health, and all 18 MCP tools
+cargo run --bin dos-law-check -- doctor --mock --json
+
+# Run self-contained loopback MCP 2025-03-26 smoke test (initialize -> tools/list -> 6 safe tools/call)
+cargo run --bin dos-law-check -- mcp-test --mock --all --json
+
+# Offline template ID & official Vietnamese government download URL validators (zero network)
+cargo run --bin dos-law-check -- templates --validate-id curated:hop-dong-lao-dong --json
+cargo run --bin dos-law-check -- templates --check-url https://dichvucong.gov.vn/files/mau-01.docx --json
+
+# Download a curated contract template as binary .docx (verifies PK\x03\x04 & guards overwrites)
+DOS_API_KEY="dos_sk_..." cargo run --bin dos-law-check -- templates --docx curated:hop-dong-lao-dong --out contract.docx
+
+# Browse & keyword-search the legal catalog (pre-HTTP 160-char q validation & degraded warning)
+DOS_API_KEY="dos_sk_..." cargo run --bin dos-law-check -- catalog --q "hóa đơn điện tử" --limit 5
+```
+
 ## Verification
 
 ```bash
@@ -115,6 +137,7 @@ cargo test
 cargo clippy --all-targets -- -D warnings
 cargo fmt --check
 cargo build --bin conformance
+cargo build --bin dos-law-check
 ```
 
 ## License
