@@ -60,6 +60,7 @@ from dos_law import (
     execute_law_tool,
     get_law_tool_definitions,
     is_consolidated_legal_doc_ref,
+    is_valid_case_law_slug,
     is_valid_curated_template_id,
     is_valid_docx_download_path,
     is_valid_template_id,
@@ -82,30 +83,35 @@ DEFAULT_TEMPLATE_QUERY = "hợp đồng lao động"
 EFFECTIVE_STATUSES: frozenset[str] = frozenset({"effective", "amended"})
 RISK_GATE_ACTIONS: tuple[str, ...] = ("ALLOW", "HOLD", "REFUSE", "SKIPPED")
 
-_REFUSE_VERDICTS: frozenset[str] = frozenset(
+_ALLOW_TEMPORAL_VERDICTS: frozenset[str] = frozenset(
+    {"no_notice_recorded_verify_directly"}
+)
+_HOLD_TEMPORAL_VERDICTS: frozenset[str] = frozenset(
     {
-        "refuse",
-        "high_risk_refuse",
-        "invalid_after_suspension",
-        "issued_after_cessation",
-        "blocked",
+        "issued_before_notice",
+        "seller_status_abnormal_date_unknown",
+        "seller_status_unverified",
+        "verification_required_unapproved_rule",
     }
 )
-_HOLD_VERDICTS: frozenset[str] = frozenset(
+_REFUSE_TEMPORAL_VERDICTS: frozenset[str] = frozenset(
     {
-        "hold",
-        "hold_for_review",
-        "warning",
-        "pending_verification",
-        "manual_review",
+        "issued_during_adverse_notice_window",
+        "seller_not_found",
     }
 )
+_ALLOW_OVERALL_STATUSES: frozenset[str] = frozenset({"no_adverse_record"})
+_HOLD_OVERALL_STATUSES: frozenset[str] = frozenset({"status_unverified"})
 _REFUSE_OVERALL_STATUSES: frozenset[str] = frozenset(
-    {"critical", "high_risk", "suspended", "ceased", "revoked", "refuse"}
+    {
+        "tax_status_abnormal",
+        "adverse_bulletin_recorded",
+        "not_found",
+    }
 )
-_HOLD_OVERALL_STATUSES: frozenset[str] = frozenset(
-    {"medium_risk", "warning", "abnormal", "hold", "review"}
-)
+_RISK_SEVERITY: dict[str, int] = {"ALLOW": 1, "HOLD": 2, "REFUSE": 3}
+_MAX_URL_LENGTH = 2048
+_CONTROL_OR_WHITESPACE_RE = re.compile(r"[\x00-\x1f\x7f\s]")
 
 _JSON_TYPE_MAP: dict[str, Any] = {
     "string": str,
@@ -333,7 +339,12 @@ def sanitize_official_precedent_url(raw_url: str | None) -> str | None:
     if any(ord(ch) < 32 or ord(ch) == 127 for ch in raw_url):
         return None
     trimmed = raw_url.strip()
-    if not trimmed or not trimmed.startswith(ANLE_SOURCE_URL_PREFIX):
+    if (
+        not trimmed
+        or len(trimmed) > _MAX_URL_LENGTH
+        or _CONTROL_OR_WHITESPACE_RE.search(trimmed)
+        or not trimmed.startswith(ANLE_SOURCE_URL_PREFIX)
+    ):
         return None
     try:
         parsed = urllib.parse.urlsplit(trimmed)
@@ -382,6 +393,12 @@ def validate_template_record(record: Mapping[str, Any]) -> dict[str, Any] | None
         ):
             return None
         out = dict(record)
+        for url_field in ("download_url", "source_url"):
+            if out.get(url_field) is not None:
+                safe_url = sanitize_official_gov_download_url(out[url_field])
+                if safe_url is None:
+                    return None
+                out[url_field] = safe_url
         out["id"] = trimmed_id
         out["docx_download_path"] = expected_path
         return out
@@ -416,31 +433,73 @@ def validate_template_record(record: Mapping[str, Any]) -> dict[str, Any] | None
 
 
 def evaluate_vendor_risk_gate(risk_payload: Mapping[str, Any] | None) -> RiskGateAction:
-    """Evaluate `check_invoice_vendor_risk` / `check_business_risk` payload into ALLOW/HOLD/REFUSE."""
+    """Evaluate canonical `check_invoice_vendor_risk` / `check_business_risk` payloads fail-closed.
+
+    Aggregates maximum severity (`REFUSE > HOLD > ALLOW`) across `temporal_verdict`,
+    `overall_status`, nested `business_risk_summary.overall_status`, `triggering_notices`,
+    and `confirmed_signals`. Unknown or empty payloads fail closed to `"HOLD"`.
+    """
     if not isinstance(risk_payload, Mapping):
         return "HOLD"
 
-    rec_action = str(risk_payload.get("recommended_action") or "").strip().upper()
-    if rec_action in ("REFUSE", "BLOCK", "REJECT"):
-        return "REFUSE"
-    if rec_action in ("HOLD", "REVIEW", "WARN"):
+    decisions: list[RiskGateAction] = []
+
+    def _record(action: RiskGateAction) -> None:
+        decisions.append(action)
+
+    # 1. Canonical InvoiceTemporalVerdict (`check_invoice_vendor_risk.temporal_verdict`)
+    if "temporal_verdict" in risk_payload:
+        raw_tv = risk_payload.get("temporal_verdict")
+        tv = raw_tv.strip().lower() if isinstance(raw_tv, str) else ""
+        if tv in _REFUSE_TEMPORAL_VERDICTS:
+            _record("REFUSE")
+        elif tv in _HOLD_TEMPORAL_VERDICTS:
+            _record("HOLD")
+        elif tv in _ALLOW_TEMPORAL_VERDICTS:
+            _record("ALLOW")
+        else:
+            _record("HOLD")
+
+    # 2. Canonical BusinessRiskOverallStatus (top-level & nested business_risk_summary)
+    overall_sources: list[Mapping[str, Any]] = [risk_payload]
+    summary = risk_payload.get("business_risk_summary")
+    if isinstance(summary, Mapping):
+        overall_sources.append(summary)
+    elif summary is not None:
+        _record("HOLD")
+
+    for src in overall_sources:
+        if "overall_status" in src:
+            raw_status = src.get("overall_status")
+            status = raw_status.strip().lower() if isinstance(raw_status, str) else ""
+            if status in _REFUSE_OVERALL_STATUSES:
+                _record("REFUSE")
+            elif status in _HOLD_OVERALL_STATUSES:
+                _record("HOLD")
+            elif status in _ALLOW_OVERALL_STATUSES:
+                _record("ALLOW")
+            else:
+                _record("HOLD")
+
+        confirmed = src.get("confirmed_signals")
+        if isinstance(confirmed, Sequence) and not isinstance(confirmed, (str, bytes)):
+            if len(confirmed) > 0:
+                _record("REFUSE")
+        elif confirmed is not None:
+            _record("HOLD")
+
+    # 3. Triggering adverse tax notices (`check_invoice_vendor_risk.triggering_notices`)
+    triggering = risk_payload.get("triggering_notices")
+    if isinstance(triggering, Sequence) and not isinstance(triggering, (str, bytes)):
+        if len(triggering) > 0:
+            _record("REFUSE")
+    elif triggering is not None:
+        _record("HOLD")
+
+    if not decisions:
         return "HOLD"
 
-    temporal_verdict = str(
-        risk_payload.get("invoice_temporal_verdict") or ""
-    ).strip().lower()
-    if temporal_verdict in _REFUSE_VERDICTS:
-        return "REFUSE"
-    if temporal_verdict in _HOLD_VERDICTS:
-        return "HOLD"
-
-    overall = str(risk_payload.get("overall_status") or "").strip().lower()
-    if overall in _REFUSE_OVERALL_STATUSES:
-        return "REFUSE"
-    if overall in _HOLD_OVERALL_STATUSES:
-        return "HOLD"
-
-    return "ALLOW"
+    return max(decisions, key=lambda act: _RISK_SEVERITY[act])
 
 
 def validate_citation_verdict(
@@ -504,11 +563,12 @@ class LangGraphLawTool:
     ) -> dict[str, Any]:
         """Execute the DOS Law tool synchronously and return a JSON-serializable dict."""
         parsed = _parse_tool_input(tool_input, kwargs)
-        self._check_subscribe_approval(parsed)
+        cleaned = {k: v for k, v in parsed.items() if v is not None}
+        self._check_subscribe_approval(cleaned)
         result = execute_law_tool(
             self._client,
             self.name,
-            parsed,
+            cleaned,
             include_paid=self._include_paid,
             read_only_only=self._read_only_only,
         )
@@ -885,7 +945,14 @@ def vbhn_and_risk_guard_node(
     node_uri = top.get("node_uri")
     doc_number = top.get("doc_number")
     version_id = top.get("version_id")
-    official_url = top.get("official_url")
+    raw_official_url = top.get("official_url")
+    official_url = sanitize_official_gov_download_url(
+        str(raw_official_url) if raw_official_url is not None else None
+    )
+    if raw_official_url is not None and official_url is None:
+        warnings.append(
+            "Dropped untrusted official_url from evidence item (failed official .gov.vn/vbpl.vn/quochoi.vn host check)."
+        )
     claim_text = top.get("excerpt") or query
 
     if not node_uri or not doc_number:
@@ -966,10 +1033,16 @@ def precedents_and_templates_node(
                 continue
             slug = item.get("slug")
             detail: Mapping[str, Any] = item
-            if slug and "get_precedent" in tools_by_name:
-                detail = _invoke_tool(
-                    tools_by_name["get_precedent"], {"slug": str(slug)}
-                )
+            if slug is not None:
+                if not isinstance(slug, str) or not is_valid_case_law_slug(slug):
+                    warnings.append(
+                        f"Dropped precedent '{slug}': invalid case-law slug format."
+                    )
+                    continue
+                if "get_precedent" in tools_by_name:
+                    detail = _invoke_tool(
+                        tools_by_name["get_precedent"], {"slug": slug.strip()}
+                    )
             sanitized = validate_precedent_record(detail)
             if sanitized is not None:
                 verified_precedents.append(sanitized)
@@ -989,11 +1062,17 @@ def precedents_and_templates_node(
                 continue
             tmpl_id = item.get("id")
             detail = item
-            if tmpl_id and "get_template" in tools_by_name:
-                detail = _invoke_tool(
-                    tools_by_name["get_template"],
-                    {"id": str(tmpl_id), "as_of_date": as_of_date},
-                )
+            if tmpl_id is not None:
+                if not isinstance(tmpl_id, str) or not is_valid_template_id(tmpl_id):
+                    warnings.append(
+                        f"Dropped template '{tmpl_id}': invalid canonical template ID."
+                    )
+                    continue
+                if "get_template" in tools_by_name:
+                    detail = _invoke_tool(
+                        tools_by_name["get_template"],
+                        {"id": tmpl_id.strip(), "as_of_date": as_of_date},
+                    )
             sanitized = validate_template_record(detail)
             if sanitized is not None:
                 verified_templates.append(sanitized)
@@ -1020,26 +1099,10 @@ def verify_citations_node(
     trace = list(state.get("trace") or []) + ["verify_citations"]
     warnings = list(state.get("warnings") or [])
     risk_gate_action: RiskGateAction = state.get("risk_gate_action") or "SKIPPED"
-
-    # Explicit human approval gate for subscribe_changes (never auto-subscribe).
-    subscription_result: dict[str, Any] | None = None
-    subscription_blocked = False
     subscribe_request = state.get("subscribe_request")
-    if isinstance(subscribe_request, Mapping) and subscribe_request:
-        if state.get("subscribe_approved") is not True:
-            subscription_blocked = True
-            warnings.append(
-                "Blocked subscribe_changes: explicit human approval (subscribe_approved=True) is required."
-            )
-        elif "subscribe_changes" not in tools_by_name:
-            subscription_blocked = True
-            warnings.append(
-                "Blocked subscribe_changes: paid write tool is not enabled in this toolset."
-            )
-        else:
-            subscription_result = _invoke_tool(
-                tools_by_name["subscribe_changes"], subscribe_request
-            )
+    has_subscribe_request = isinstance(subscribe_request, Mapping) and bool(
+        subscribe_request
+    )
 
     doc_number = state.get("doc_number")
     node_uri = state.get("node_uri")
@@ -1050,13 +1113,17 @@ def verify_citations_node(
         or not node_uri
     ):
         reason = state.get("abstention_reason") or "insufficient_evidence"
+        if has_subscribe_request:
+            warnings.append(
+                f"Blocked subscribe_changes: workflow abstained ({reason}) before subscription clearance."
+            )
         return {
             "abstained": True,
             "top_citation": None,
             "citation_verdict": None,
             "citation_verification": None,
-            "subscription_result": subscription_result,
-            "subscription_blocked": subscription_blocked,
+            "subscription_result": None,
+            "subscription_blocked": has_subscribe_request,
             "warnings": warnings,
             "trace": trace,
             "final_answer": (
@@ -1080,6 +1147,26 @@ def verify_citations_node(
         cited_doc_number=str(doc_number),
         allow_partial=bool(state.get("allow_partial_citation", False)),
     )
+
+    # Explicit human approval gate for subscribe_changes (only after verification clears).
+    subscription_result: dict[str, Any] | None = None
+    subscription_blocked = False
+    if has_subscribe_request:
+        if state.get("subscribe_approved") is not True:
+            subscription_blocked = True
+            warnings.append(
+                "Blocked subscribe_changes: explicit human approval (subscribe_approved=True) is required."
+            )
+        elif "subscribe_changes" not in tools_by_name:
+            subscription_blocked = True
+            warnings.append(
+                "Blocked subscribe_changes: paid write tool is not enabled in this toolset."
+            )
+        else:
+            subscription_result = _invoke_tool(
+                tools_by_name["subscribe_changes"], subscribe_request
+            )
+
     verdict = str(verified["verdict"])
     top_citation = f"{doc_number} ({node_uri})"
     vbhn_count = len(state.get("consolidated_vbhn_references") or [])
@@ -1087,6 +1174,9 @@ def verify_citations_node(
         f" Separated {vbhn_count} non-operative VBHN reference(s)."
         if vbhn_count
         else ""
+    )
+    safe_official_url = sanitize_official_gov_download_url(
+        str(state.get("official_url")) if state.get("official_url") is not None else None
     )
 
     return {
@@ -1102,7 +1192,7 @@ def verify_citations_node(
             f"Verified ({verdict}): {doc_number} ({node_uri}) is "
             f"{state.get('effectiveness_status')} as of {as_of_date} "
             f"[version_id={state.get('version_id')}]. "
-            f"Official source: {state.get('official_url')}.{vbhn_note}"
+            f"Official source: {safe_official_url or 'unverified'}.{vbhn_note}"
         ),
     }
 
@@ -1298,7 +1388,7 @@ def build_langgraph_workflow(
             "precedents_and_templates",
             "verify_citations",
         ],
-        "mcp_config": build_langgraph_mcp_config(),
+        "mcp_config": build_langgraph_mcp_config(api_key="${DOS_API_KEY}"),
     }
     return compiled, metadata
 
@@ -1652,23 +1742,100 @@ def _start_offline_mock_server(
                 )
                 return
 
-            if self.path in ("/risk/invoice-check", "/risk/lookup"):
-                verdict_map = {
-                    "ALLOW": ("valid_active", "active", "ALLOW"),
-                    "HOLD": ("hold_for_review", "warning", "HOLD"),
-                    "REFUSE": ("issued_after_cessation", "ceased", "REFUSE"),
+            if self.path == "/risk/lookup":
+                status_map = {
+                    "ALLOW": ("no_adverse_record", []),
+                    "HOLD": ("status_unverified", []),
+                    "REFUSE": (
+                        "tax_status_abnormal",
+                        [
+                            {
+                                "signal_id": "sig-001",
+                                "notice_type": "tax_abandoned_address",
+                                "notice_date": "2025-11-01",
+                                "match_confidence": "exact_tax_code",
+                            }
+                        ],
+                    ),
                 }
-                temporal, overall, rec = verdict_map.get(
-                    vendor_risk_action, ("valid_active", "active", "ALLOW")
+                overall, confirmed_signals = status_map.get(
+                    vendor_risk_action, ("no_adverse_record", [])
                 )
                 self._send_json(
                     200,
                     {
                         "tax_code": body.get("tax_code", "0101234567"),
+                        "evaluated_at": "2025-12-31T00:00:00Z",
+                        "entity_profile": {"tax_code": body.get("tax_code", "0101234567")},
                         "overall_status": overall,
-                        "invoice_temporal_verdict": temporal,
-                        "recommended_action": rec,
+                        "confirmed_signals": confirmed_signals,
+                        "fuzzy_candidates": [],
+                        "official_deep_links": {},
+                        "coverage_disclaimers": [],
+                    },
+                )
+                return
+
+            if self.path == "/risk/invoice-check":
+                invoice_map = {
+                    "ALLOW": (
+                        "no_notice_recorded_verify_directly",
+                        "no_adverse_record",
+                        [],
+                        [],
+                    ),
+                    "HOLD": (
+                        "seller_status_unverified",
+                        "status_unverified",
+                        [],
+                        [],
+                    ),
+                    "REFUSE": (
+                        "issued_during_adverse_notice_window",
+                        "tax_status_abnormal",
+                        [
+                            {
+                                "notice_type": "tax_abandoned_address",
+                                "notice_date": "2025-11-01",
+                            }
+                        ],
+                        [
+                            {
+                                "signal_id": "sig-001",
+                                "notice_type": "tax_abandoned_address",
+                                "notice_date": "2025-11-01",
+                                "match_confidence": "exact_tax_code",
+                            }
+                        ],
+                    ),
+                }
+                temporal, overall, triggering_notices, confirmed_signals = invoice_map.get(
+                    vendor_risk_action,
+                    ("no_notice_recorded_verify_directly", "no_adverse_record", [], []),
+                )
+                tax_code_val = body.get("tax_code", "0101234567")
+                self._send_json(
+                    200,
+                    {
+                        "tax_code": tax_code_val,
+                        "invoice_date": body.get("invoice_date", DEFAULT_AS_OF_DATE),
+                        "temporal_verdict": temporal,
+                        "applicable_regime": None,
+                        "earliest_subsequent_adverse_notice_date": None,
+                        "triggering_notices": triggering_notices,
+                        "statutory_citations": [],
+                        "explanatory_dossier_checklist": [],
                         "warnings": [],
+                        "business_risk_summary": {
+                            "tax_code": tax_code_val,
+                            "evaluated_at": "2025-12-31T00:00:00Z",
+                            "entity_profile": {"tax_code": tax_code_val},
+                            "overall_status": overall,
+                            "confirmed_signals": confirmed_signals,
+                            "fuzzy_candidates": [],
+                            "official_deep_links": {},
+                            "coverage_disclaimers": [],
+                        },
                     },
                 )
                 return

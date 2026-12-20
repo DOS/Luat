@@ -406,36 +406,69 @@ class LangGraphIntegrationTests(unittest.TestCase):
             vbhn_only_server.server_close()
 
     def test_invoice_and_vendor_risk_gate_hold_refuse_and_allow(self) -> None:
+        # Canonical InvoiceTemporalVerdict & BusinessRiskOverallStatus mapping
         self.assertEqual(
             integration_langgraph.evaluate_vendor_risk_gate(
-                {"recommended_action": "REFUSE"}
-            ),
-            "REFUSE",
-        )
-        self.assertEqual(
-            integration_langgraph.evaluate_vendor_risk_gate(
-                {"recommended_action": "HOLD"}
-            ),
-            "HOLD",
-        )
-        self.assertEqual(
-            integration_langgraph.evaluate_vendor_risk_gate(
-                {"invoice_temporal_verdict": "issued_after_cessation"}
-            ),
-            "REFUSE",
-        )
-        self.assertEqual(
-            integration_langgraph.evaluate_vendor_risk_gate(
-                {"overall_status": "warning"}
-            ),
-            "HOLD",
-        )
-        self.assertEqual(
-            integration_langgraph.evaluate_vendor_risk_gate(
-                {"overall_status": "active", "recommended_action": "ALLOW"}
+                {
+                    "temporal_verdict": "no_notice_recorded_verify_directly",
+                    "triggering_notices": [],
+                    "business_risk_summary": {
+                        "overall_status": "no_adverse_record",
+                        "confirmed_signals": [],
+                    },
+                }
             ),
             "ALLOW",
         )
+        self.assertEqual(
+            integration_langgraph.evaluate_vendor_risk_gate(
+                {"overall_status": "no_adverse_record", "confirmed_signals": []}
+            ),
+            "ALLOW",
+        )
+        for refuse_payload in (
+            {"temporal_verdict": "issued_during_adverse_notice_window"},
+            {"temporal_verdict": "seller_not_found"},
+            {"overall_status": "tax_status_abnormal"},
+            {"overall_status": "adverse_bulletin_recorded"},
+            {"overall_status": "not_found"},
+            # Conflicting signals: max severity (REFUSE > HOLD > ALLOW) must win
+            {
+                "temporal_verdict": "issued_before_notice",
+                "business_risk_summary": {"overall_status": "tax_status_abnormal"},
+            },
+            {
+                "temporal_verdict": "no_notice_recorded_verify_directly",
+                "triggering_notices": [{"notice_type": "tax_abandoned_address"}],
+            },
+            {
+                "overall_status": "no_adverse_record",
+                "confirmed_signals": [{"signal_id": "sig-1"}],
+            },
+        ):
+            self.assertEqual(
+                integration_langgraph.evaluate_vendor_risk_gate(refuse_payload),
+                "REFUSE",
+                f"Expected REFUSE for {refuse_payload!r}",
+            )
+
+        for hold_payload in (
+            {},  # empty payload fails closed
+            None,
+            {"temporal_verdict": "issued_before_notice"},
+            {"temporal_verdict": "seller_status_abnormal_date_unknown"},
+            {"temporal_verdict": "seller_status_unverified"},
+            {"temporal_verdict": "verification_required_unapproved_rule"},
+            {"overall_status": "status_unverified"},
+            {"temporal_verdict": "unknown_future_verdict"},
+            {"overall_status": "unknown_future_status"},
+            {"error": {"code": "UPSTREAM_UNAVAILABLE"}},
+        ):
+            self.assertEqual(
+                integration_langgraph.evaluate_vendor_risk_gate(hold_payload),  # type: ignore[arg-type]
+                "HOLD",
+                f"Expected fail-closed HOLD for {hold_payload!r}",
+            )
 
         for action, expected_reason in (
             ("HOLD", "risk_gate_hold"),
@@ -451,6 +484,7 @@ class LangGraphIntegrationTests(unittest.TestCase):
                     base_url=f"http://127.0.0.1:{port}",
                     max_retries=0,
                 )
+                # Invoice vendor risk path (with invoice_date)
                 wf = integration_langgraph.run_langgraph_legal_workflow(
                     client,
                     mode="offline",
@@ -466,6 +500,17 @@ class LangGraphIntegrationTests(unittest.TestCase):
                     wf["trace"],
                     ["research_laws", "vbhn_and_risk_guard", "verify_citations"],
                 )
+
+                # Business risk lookup path (without invoice_date -> POST /risk/lookup)
+                wf_biz = integration_langgraph.run_langgraph_legal_workflow(
+                    client,
+                    mode="offline",
+                    include_paid=True,
+                    tax_code="0101234567",
+                )
+                self.assertEqual(wf_biz["risk_gate_action"], action)
+                self.assertTrue(wf_biz["abstained"])
+                self.assertEqual(wf_biz["abstention_reason"], expected_reason)
             finally:
                 server.shutdown()
                 server.server_close()
@@ -520,6 +565,7 @@ class LangGraphIntegrationTests(unittest.TestCase):
             "https://evil.com/anle.toaan.gov.vn",
             "https://user:pass@anle.toaan.gov.vn/doc",
             "https://anle.toaan.gov.vn:8443/doc",
+            "https://anle.toaan.gov.vn/doc with space",
             None,
         ):
             self.assertIsNone(
@@ -567,6 +613,11 @@ class LangGraphIntegrationTests(unittest.TestCase):
             {
                 "id": "curated:hop-dong-lao-dong",
                 "docx_download_path": "https://evil.com/hop-dong.docx",
+            },
+            {
+                "id": "curated:hop-dong-lao-dong",
+                "docx_download_path": "/v1/law/templates/curated:hop-dong-lao-dong/docx",
+                "download_url": "https://evil.com/spoofed.docx",
             },
         ):
             self.assertIsNone(integration_langgraph.validate_template_record(bad_tmpl))
@@ -690,6 +741,78 @@ class LangGraphIntegrationTests(unittest.TestCase):
         finally:
             server.shutdown()
             server.server_close()
+
+        # Workflow-level: even when subscribe_approved=True, subscribe_changes MUST NOT fire on REFUSE/abstain
+        refuse_server = integration_langgraph._start_offline_mock_server(
+            vendor_risk_action="REFUSE"
+        )
+        try:
+            port = refuse_server.server_address[1]
+            refuse_client = DosLawClient(
+                api_key=integration_langgraph.OFFLINE_DEMO_API_KEY,
+                base_url=f"http://127.0.0.1:{port}",
+                max_retries=0,
+            )
+            wf_refused = integration_langgraph.run_langgraph_legal_workflow(
+                refuse_client,
+                mode="offline",
+                include_paid=True,
+                tax_code="0101234567",
+                invoice_date="2025-12-15",
+                subscribe_request={"domains": ["tax"], "delivery_mode": "in_app_only"},
+                subscribe_approved=True,
+            )
+            self.assertTrue(wf_refused["abstained"])
+            self.assertTrue(wf_refused["subscription_blocked"])
+            self.assertIsNone(wf_refused["subscription_result"])
+        finally:
+            refuse_server.shutdown()
+            refuse_server.server_close()
+
+    def test_workflow_metadata_never_leaks_env_api_key_and_invoke_drops_none(
+        self,
+    ) -> None:
+        captured_bodies: list[dict[str, Any]] = []
+
+        def transport(
+            method: str,
+            url: str,
+            headers: Mapping[str, str],
+            body: bytes | None,
+            timeout: float,
+        ) -> HttpResponse:
+            del method, url, headers, timeout
+            if body:
+                captured_bodies.append(json.loads(body.decode("utf-8")))
+            return HttpResponse(
+                status=200,
+                headers={"content-type": "application/json"},
+                body=b'{"confidence":"high","evidence":[],"warnings":[]}',
+            )
+
+        client = DosLawClient("dos_sk_langgraph_test", transport=transport)
+        orig_env = os.environ.get("DOS_API_KEY")
+        os.environ["DOS_API_KEY"] = "dos_sk_should_not_leak_in_metadata"
+        try:
+            _, metadata = integration_langgraph.build_langgraph_workflow(
+                client, include_paid=False, prefer_langgraph=False, prefer_langchain_core=False
+            )
+            self.assertEqual(
+                metadata["mcp_config"]["dos_law"]["headers"]["Authorization"],
+                "Bearer ${DOS_API_KEY}",
+            )
+        finally:
+            if orig_env is None:
+                os.environ.pop("DOS_API_KEY", None)
+            else:
+                os.environ["DOS_API_KEY"] = orig_env
+
+        tools, _ = integration_langgraph.build_langgraph_law_tools(
+            client, include_paid=False, prefer_langchain_core=False
+        )
+        search_tool = next(t for t in tools if t.name == "search_laws")
+        search_tool.invoke({"query": "hóa đơn", "limit": None, "domains": None})
+        self.assertEqual(captured_bodies[-1], {"query": "hóa đơn"})
 
     def test_verify_citations_node_fails_closed(self) -> None:
         for bad_verdict in (
