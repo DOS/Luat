@@ -1,0 +1,56 @@
+# Table of contents
+
+* [Overview](README.md)
+
+## Luat.app End-User Guides
+
+* [Legal Search & Effectiveness](luat-app/search-and-effectiveness.md)
+* [Supreme Court Precedents (Án lệ)](luat-app/supreme-court-precedents.md)
+* [Business & E-Invoice Risk](luat-app/business-and-invoice-risk.md)
+* [1-Click AI Connectors](luat-app/one-click-ai-connectors.md)
+
+## Getting Started
+
+* [Quickstart Guide](quickstart.md)
+* [Authentication, Tiers & Webhooks](authentication.md)
+
+## Open Ecosystem Hubs
+
+* [REST API v1 (29 Operations)](ecosystem/rest-api-v1.md)
+* [Zero-Dependency SDKs (7 Languages)](ecosystem/sdks.md)
+* [AI Connectors & Agent Skills](ecosystem/ai-connectors-and-skills.md)
+* [Automation & Workflows](ecosystem/automation-workflows.md)
+* [Vietnam ERPs, Chat Bots & IDE](ecosystem/erp-bots-ide.md)
+
+## MCP Protocol & Registry
+
+* [MCP Server Tool Reference (16 Tools)](mcp-tools.md)
+* [Official MCP Registry Guide](mcp-registry.md)
+
+## AI Agent & Framework Integrations
+
+* [Integrations Overview](integrations/README.md)
+* [13 Local MCP Clients](integrations/mcp-clients.md)
+* [Anti-Hallucination Citation Prompts](integrations/citation-prompt-patterns.md)
+* [Vercel AI SDK](integrations/vercel-ai-sdk.md)
+* [OpenAI Agents SDK](integrations/openai-agents.md)
+* [LangChain & LangGraph](integrations/langchain.md)
+* [CrewAI](integrations/crewai.md)
+* [LlamaIndex](integrations/llamaindex.md)
+* [Google ADK](integrations/google-adk.md)
+* [PydanticAI](integrations/pydantic-ai.md)
+* [Claude Agent SDK](integrations/claude-agent-sdk.md)
+
+## CI/CD, Observability & Governance
+
+* [Pre-Commit Citation Audit Hook](pre-commit.md)
+* [Production Observability & OpenTelemetry](observability.md)
+
+## Open Specifications
+
+* [Canonical Legal URI (ELI/AKN)](specs/canonical-uri.md)
+* [EvidencePack & Error Envelope](specs/evidence-pack.md)
+
+## Publishing & Releases
+
+* [Multi-Registry SDK Publishing](PUBLISHING.md)
