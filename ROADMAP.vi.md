@@ -19,7 +19,7 @@ Tài liệu này theo dõi lộ trình phát triển của **Hệ sinh thái M�
 
 ---
 
-## Các cột mốc đã phát hành (`v0.1.0` – `v0.27.0`)
+## Các cột mốc đã phát hành (`v0.1.0` – `v0.28.0`)
 
 ### `v0.1.0` (2026-12-11) — Nền tảng Đặc tả, MCP, SDK TypeScript/Python & Conformance
 - Thiết lập cấu trúc repository Closed Core + Open Ecosystem (`Apache-2.0`) và kiểm tra ranh giới tự động.
@@ -323,6 +323,17 @@ Toàn bộ các hạng mục của đợt phát hành `v0.8.0` đã hoàn tất 
 | **Telegram Bot `/danhmuc` `q` + Cảnh báo `degraded` (`examples/telegram-law-bot/`)** | [`#373`](https://github.com/DOS/Luat/issues/373) (PR `#376`) | **Shipped:** Bổ sung `/danhmuc` định dạng HTML với kiểm tra `q` (`1..160`) trước HTTP, lưu ý VBHN, URL chính thức `.gov.vn` và biểu ngữ `degraded` (`Cache-Control: no-store`). |
 | **Discord & Microsoft Teams Bots `/danhmuc` `q` + Cảnh báo `degraded` (`examples/discord-law-bot/`, `examples/teams-law-bot/`)** | [`#374`](https://github.com/DOS/Luat/issues/374) (PR `#380`) | **Shipped:** Bổ sung `/luat danhmuc` (Discord) & `/danhmuc` (Teams Adaptive Card v1.4) với kiểm tra `q` (`1..160`) trước HTTP, tách bạch VBHN và khung cảnh báo `degraded` (`Cache-Control: no-store`). |
 | **Wave `v0.27.0` Bộ kiểm thử chéo ERP & Chat Bot, CI Wiring, Đồng bộ GitBook/Docs Portal & chuẩn bị `0.27.0`** | [`#375`](https://github.com/DOS/Luat/issues/375) | **Shipped:** Bổ sung `tests/erp-and-bots-catalog-q.test.mjs` cho đủ 2 ERP + 5 Chat Bot, gắn vào CI, đồng bộ GitBook `docs/en/**` & Docs Portal `site/**`, và nâng toàn bộ 17+ điểm neo phiên bản + manifest starter/connector/extension lên `0.27.0`. |
+
+---
+
+### `v0.28.0` (2026-12-20) — CLI `dos-law-check` không phụ thuộc ngoài cho Go, Rust & .NET SDKs
+
+| Hạng mục | Issue | Phạm vi & Trạng thái |
+| --- | --- | --- |
+| **Go SDK CLI `dos-law-check` (`sdks/go/cmd/dos-law-check`)** | [`#382`](https://github.com/DOS/Luat/issues/382) (PR `#386`) | **Shipped:** CLI Go không phụ thuộc ngoài (`doctor`, `mcp-test`, `templates`, `catalog`) với ẩn bí mật, kiểm tra URL/ID nghiêm ngặt, kiểm tra `.docx` `PK\x03\x04` và `main_test.go`. |
+| **Rust SDK Binary `dos-law-check` (`sdks/rust/src/bin/dos-law-check.rs`)** | [`#383`](https://github.com/DOS/Luat/issues/383) (PR `#387`) | **Shipped:** Binary Rust không phụ thuộc crate ngoài (`#![forbid(unsafe_code)]`) với đủ `doctor`, `mcp-test`, `templates`, `catalog`, ẩn bí mật trên mọi đường lỗi và `tests/cli_tests.rs`. |
+| **.NET SDK Global Tool `Dos.Law.Cli` (`sdks/dotnet/src/Dos.Law.Cli/`)** | [`#384`](https://github.com/DOS/Luat/issues/384) (PR `#388`) | **Shipped:** Công cụ toàn cục .NET 8+ `dos-law-check` không phụ thuộc ngoài với đủ `doctor`, `mcp-test`, `templates`, `catalog`, ẩn bí mật và `tests/Dos.Law.Cli.Tests/`. |
+| **Wave `v0.28.0` Kiểm thử chéo CLI Go/Rust/.NET, CI & Validator Wiring, Đồng bộ Docs & chuẩn bị `0.28.0`** | [`#385`](https://github.com/DOS/Luat/issues/385) | **Shipped:** Bổ sung `tests/cli-go-rust-dotnet-parity.test.mjs`, gắn kiểm thử CLI .NET & chéo 3 CLI vào CI, bổ sung `Dos.Law.Cli.csproj` vào `validate-package-manifests.mjs` (18 điểm neo), đồng bộ GitBook `docs/en/**` & Docs Portal `site/**`, và nâng toàn bộ phiên bản lên `0.28.0`. |
 
 ---
 

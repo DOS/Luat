@@ -19,7 +19,7 @@ This roadmap tracks the **DOS Legal Open Ecosystem (`DOS/Luat`)** — public SDK
 
 ---
 
-## Shipped Milestones (`v0.1.0` – `v0.27.0`)
+## Shipped Milestones (`v0.1.0` – `v0.28.0`)
 
 ### `v0.1.0` (2026-12-11) — Specs, MCP, TS/Python SDKs & Conformance Foundation
 - Established Closed Core + Open Ecosystem (`Apache-2.0`) repository layout and boundary guards.
@@ -323,6 +323,17 @@ All Wave `v0.8.0` deliverables are **Shipped / Ready** on `main` (release-ready 
 | **Telegram Bot `/danhmuc` `q` + `degraded` Warning Banner (`examples/telegram-law-bot/`)** | [`#373`](https://github.com/DOS/Luat/issues/373) (PR `#376`) | **Shipped:** Added `/danhmuc` HTML formatting with `1..160`-char pre-HTTP `q` validation, VBHN non-operative notice, verified `.gov.vn` links, and `degraded` (`Cache-Control: no-store`) banner. |
 | **Discord & Microsoft Teams Bots `/danhmuc` `q` + `degraded` Warning Banner (`examples/discord-law-bot/`, `examples/teams-law-bot/`)** | [`#374`](https://github.com/DOS/Luat/issues/374) (PR `#380`) | **Shipped:** Added `/luat danhmuc` (Discord) and `/danhmuc` (Teams Adaptive Card v1.4) with `1..160`-char pre-HTTP `q` validation, VBHN separation, and `degraded` (`Cache-Control: no-store`) warning callouts. |
 | **Wave `v0.27.0` Cross-Starter Parity Tests, CI Wiring, Bilingual GitBook/Docs Portal Sync & `0.27.0` Prep** | [`#375`](https://github.com/DOS/Luat/issues/375) | **Shipped:** Added `tests/erp-and-bots-catalog-q.test.mjs` covering all 2 ERPs + 5 Chat Bots, wired into CI, synced bilingual GitBook `docs/en/**` & Docs Portal `site/**`, and bumped all 17+ version anchors + starter/connector/extension manifests to `0.27.0`. |
+
+---
+
+### `v0.28.0` (2026-12-20) — Zero-Dependency `dos-law-check` CLIs for Go, Rust & .NET SDKs
+
+| Deliverable | Tracking | Scope & Status |
+| --- | --- | --- |
+| **Go SDK `dos-law-check` CLI (`sdks/go/cmd/dos-law-check`)** | [`#382`](https://github.com/DOS/Luat/issues/382) (PR `#386`) | **Shipped:** Zero-dep Go CLI (`doctor`, `mcp-test`, `templates`, `catalog`) with secret redaction, strict URL/ID validation, `.docx` `PK\x03\x04` checks, and `main_test.go`. |
+| **Rust SDK `dos-law-check` CLI Binary (`sdks/rust/src/bin/dos-law-check.rs`)** | [`#383`](https://github.com/DOS/Luat/issues/383) (PR `#387`) | **Shipped:** Zero-external-crate Rust binary (`#![forbid(unsafe_code)]`) with `doctor`, `mcp-test`, `templates`, `catalog` parity, secret redaction on all paths, and `tests/cli_tests.rs`. |
+| **.NET SDK `Dos.Law.Cli` Global Tool (`sdks/dotnet/src/Dos.Law.Cli/`)** | [`#384`](https://github.com/DOS/Luat/issues/384) (PR `#388`) | **Shipped:** Zero-dep .NET 8+ `dos-law-check` global tool with `doctor`, `mcp-test`, `templates`, `catalog` parity, secret redaction, and `tests/Dos.Law.Cli.Tests/`. |
+| **Wave `v0.28.0` Cross-CLI Parity Test, CI & Manifest Validator Wiring, Docs Sync & `0.28.0` Prep** | [`#385`](https://github.com/DOS/Luat/issues/385) | **Shipped:** Added `tests/cli-go-rust-dotnet-parity.test.mjs`, wired `.NET` CLI tests & cross-CLI parity into CI, added `Dos.Law.Cli.csproj` to `validate-package-manifests.mjs` (18 anchors), synced bilingual GitBook `docs/en/**` & Docs Portal `site/**`, and bumped all anchors & manifests to `0.28.0`. |
 
 ---
 

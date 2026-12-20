@@ -2,7 +2,7 @@
 
 [![npm @dos.ai/law](https://img.shields.io/npm/v/@dos.ai/law?logo=npm&label=npm%20%40dos.ai%2Flaw&color=0AA06E)](https://www.npmjs.com/package/@dos.ai/law)
 [![PyPI dos-law](https://img.shields.io/pypi/v/dos-law?logo=pypi&logoColor=white&label=PyPI%20dos-law&color=0AA06E)](https://pypi.org/project/dos-law/)
-[![Release v0.27.0](https://img.shields.io/github/v/release/DOS/Luat?label=Release&color=0AA06E)](https://github.com/DOS/Luat/releases/tag/v0.27.0)
+[![Release v0.28.0](https://img.shields.io/github/v/release/DOS/Luat?label=Release&color=0AA06E)](https://github.com/DOS/Luat/releases/tag/v0.28.0)
 [![CI](https://github.com/DOS/Luat/actions/workflows/ci.yml/badge.svg)](https://github.com/DOS/Luat/actions/workflows/ci.yml)
 [![MCP Protocol](https://img.shields.io/badge/MCP-2025--03--26-0AA06E.svg)](./mcp/README.md)
 [![License](https://img.shields.io/badge/License-Apache_2.0-blue.svg)](./LICENSE)
@@ -14,7 +14,7 @@
 - **Dành cho người dùng — [Luat.app](https://luat.app)** (*Powered by DOS*): Cổng tra cứu văn bản quy phạm pháp luật Việt Nam miễn phí với cấu trúc điều khoản rõ ràng, dòng thời gian sửa đổi/bãi bỏ, so sánh phiên bản, liên kết nguồn chính thức và phản hồi thực tiễn.
 - **Dành cho lập trình viên & AI Agents — [api.dos.ai/v1/law](https://luat.app/api-mcp)** (*Gateway thống nhất của DOS*): REST API theo phiên bản (`https://api.dos.ai/v1/law`, OpenAPI v1, 32 thao tác), máy chủ Streamable HTTP MCP (`https://api.dos.ai/mcp/law`, `MCP 2025-03-26`, 18 công cụ có cấu trúc) và webhook Legal Watch & Business Risk ký bằng `HMAC-SHA256` — **1 tên miền gốc thống nhất (`api.dos.ai`) + 1 API key `dos_sk_...` hoặc đăng nhập 1-click `DOS.Me` OAuth 2.1**.
 
-> **Trạng thái đồng bộ đặc tả:** Các đặc tả công khai, 32 tuyến REST OpenAPI v1 (29 đường dẫn), `inputSchema`/`outputSchema` + quy trình handshake của 18 công cụ `MCP 2025-03-26`, schema webhook 4 nhánh, 7 SDK không phụ thuộc ngoài — TypeScript, Python, Go, PHP, .NET, Java/Kotlin và Rust (`v0.27.0`, [Hướng dẫn phát hành đa Registry](./docs/vi/PUBLISHING.md)) — và schema Báo cáo Benchmark công khai (`1.0.0`) được **đồng bộ 100%** với `packages/luat-contracts`, `packages/luat-eval` và `apps/luat-api`.
+> **Trạng thái đồng bộ đặc tả:** Các đặc tả công khai, 32 tuyến REST OpenAPI v1 (29 đường dẫn), `inputSchema`/`outputSchema` + quy trình handshake của 18 công cụ `MCP 2025-03-26`, schema webhook 4 nhánh, 7 SDK không phụ thuộc ngoài — TypeScript, Python, Go, PHP, .NET, Java/Kotlin và Rust (`v0.28.0`, [Hướng dẫn phát hành đa Registry](./docs/vi/PUBLISHING.md)) — và schema Báo cáo Benchmark công khai (`1.0.0`) được **đồng bộ 100%** với `packages/luat-contracts`, `packages/luat-eval` và `apps/luat-api`.
 
 > **Gateway thống nhất & Người dùng ChatGPT / Claude trên web & di động:** Toàn bộ REST API (`https://api.dos.ai/v1/law`, Beta: `https://beta-api.dos.ai/v1/law`), Remote MCP (`https://api.dos.ai/mcp/law`, Beta: `https://beta-api.dos.ai/mcp/law`) và OpenAPI (`GET https://api.dos.ai/v1/law/openapi.json`) dùng chung **1 tên miền gốc `api.dos.ai` + 1 API key `dos_sk_...`** (xem **[luat.app/api-mcp](https://luat.app/api-mcp)** và [`app.dos.ai`](https://app.dos.ai)). Người dùng **Claude.ai Web/Mobile** và **ChatGPT Connector** kết nối trực tiếp tới `https://api.dos.ai/mcp/law` mà **không cần** clone GitHub hay chạy mã nguồn cục bộ; đăng nhập 1-click **DOS.Me OAuth** được vận hành phía server bởi `api.dos.ai`. Repository `DOS/Luat` này lưu trữ cấu hình CLI/IDE cục bộ, tệp OpenAPI cho Custom GPT Action và các SDK/tài liệu công khai.
 >

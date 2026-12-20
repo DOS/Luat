@@ -137,6 +137,7 @@ jobs:
       - run: node --test tests/audit-citations-action.test.mjs
       - run: node --test tests/claude-agent-and-precommit.test.mjs
       - run: node --test tests/mcp-directories-and-cli.test.mjs
+      - run: node --test tests/cli-go-rust-dotnet-parity.test.mjs
       - run: PYTHONPATH=sdks/python/src python -W error -m unittest discover -s tests -p "test_integrations_crewai_llamaindex.py" -v
       - run: PYTHONPATH=sdks/python/src python -W error -m unittest discover -s tests -p "test_integrations_adk_pydantic.py" -v
       - run: PYTHONPATH=sdks/python/src python -W error -m unittest discover -s tests -p "test_integrations_langgraph.py" -v
@@ -214,6 +215,7 @@ jobs:
           dotnet-version: "8.0.x"
       - run: dotnet build Dos.Law.sln --warnaserror
       - run: dotnet run --project tests/Dos.Law.Tests
+      - run: dotnet run --project tests/Dos.Law.Cli.Tests
       - name: Verify ASP.NET Core enterprise starter (examples/dotnet-aspnet-core)
         working-directory: .
         run: |

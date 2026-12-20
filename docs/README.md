@@ -2,20 +2,20 @@
 
 **Vietnamese Legal Intelligence Infrastructure for Humans, Enterprises & AI Agents.**
 
-Welcome to the official English documentation hub for **[Luat.app](https://luat.app)** and the **DOS Legal Open Ecosystem (`DOS/Luat`, `v0.27.0`, `Apache-2.0`)**.
+Welcome to the official English documentation hub for **[Luat.app](https://luat.app)** and the **DOS Legal Open Ecosystem (`DOS/Luat`, `v0.28.0`, `Apache-2.0`)**.
 
 - **For Humans — [Luat.app](https://luat.app):** Free Vietnamese legal search portal with structured articles, point-in-time effectiveness timelines, version diffs, official Supreme People's Court Precedents (*Án lệ TANDTC*), Official Legal Templates & Forms (*Biểu mẫu pháp lý*), and Business & E-Invoice Vendor Risk verification.
 - **For Developers & AI Agents — [api.dos.ai/v1/law](https://luat.app/api-mcp):** Unified DOS Gateway providing **REST API v1** (`https://api.dos.ai/v1/law`), **Streamable HTTP MCP** (`https://api.dos.ai/mcp/law`, `MCP 2025-03-26`), and `HMAC-SHA256` signed Legal Watch webhooks — **1 unified base domain (`api.dos.ai`) + 1 `dos_sk_...` API key or 1-click `DOS.Me` OAuth 2.1**.
 
 ---
 
-## Ecosystem at a Glance (`v0.27.0`)
+## Ecosystem at a Glance (`v0.28.0`)
 
 | Surface | Coverage | Start Here |
 |---|---|---|
 | **REST API v1** | **32 REST operations across 29 paths** (`OpenAPI 3.1.0`) | [REST API v1 Overview](ecosystem/rest-api-v1.md) |
 | **Remote MCP Server** | **18 structured MCP tools** (`MCP 2025-03-26`, Streamable HTTP + `DOS.Me` OAuth 2.1) | [MCP Server Tool Reference](mcp-tools.md) |
-| **Zero-Dependency SDKs** | **7 zero-dep SDKs** (TypeScript, Python, Go, PHP, .NET, Java/Kotlin, Rust) | [Zero-Dependency SDKs](ecosystem/sdks.md) |
+| **Zero-Dependency SDKs** | **7 zero-dep SDKs** (TypeScript, Python, Go, PHP, .NET, Java/Kotlin, Rust) + `dos-law-check` CLI (TS, Python, Go, Rust, .NET) | [Zero-Dependency SDKs](ecosystem/sdks.md) |
 | **AI Connectors & Agent Skills** | **10 Agent Skills** (`npx skills add DOS/Luat`), 13 local MCP clients, Claude Code Plugin, AI Rule Packs, OpenAI Apps & Gemini Extensions | [AI Connectors & Agent Skills](ecosystem/ai-connectors-and-skills.md) |
 | **No-Code & CI/CD Automation** | **4 No-Code platforms** (n8n, Make.com, Zapier, Dify & Flowise AI builders) + **3 reusable GitHub Actions** + `pre-commit` hook | [Automation & Workflows](ecosystem/automation-workflows.md) |
 | **Vietnam ERPs, Bots, Browser & IDE/Desktop** | **3 Vietnam ERPs** (Odoo VN, MISA AMIS, Bravo 8R3), **5 Chat Bots** (Telegram, Zalo OA, Slack/Lark, Discord, Microsoft Teams — all supporting `/bieumau` & `/hopdong`), **Chrome/Edge MV3 Extension**, **VS Code & Raycast**, Google Sheets (`=DOS_LAW_TEMPLATES` / `=DOS_LAW_CONTRACT_DOCX`) & Excel Office Scripts | [Vietnam ERPs, Chat Bots & IDE Extensions](ecosystem/erp-bots-ide.md) |
