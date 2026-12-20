@@ -19,20 +19,24 @@ from .business_risk import (
 )
 from .client import (
     DEFAULT_BASE_URL,
+    DEFAULT_DOCX_CONTENT_TYPE,
     DEFAULT_MAX_RETRIES,
     DEFAULT_RETRY_BASE_DELAY,
     DEFAULT_RETRY_MAX_DELAY,
     DosLawApiError,
     HttpResponse,
     HttpTransport,
+    _build_api_error,
     _build_assess_regulatory_impact_payload,
     _build_browse_catalog_query,
     _build_case_law_search_params,
+    _build_docx_result,
     _build_list_templates_params,
     _build_search_laws_payload,
     _compute_retry_delay_seconds,
     _default_transport,
     _validate_case_law_slug,
+    _validate_curated_template_id,
     _validate_retry_config,
     _validate_template_id,
 )
@@ -60,6 +64,7 @@ from .types import (
     CoreRelationType,
     CreateBusinessRiskCorrectionResponse,
     DeleteMstWatchlistItemResponse,
+    DownloadTemplateDocxResult,
     EffectivenessStatus,
     EntityProfile,
     EvidencePack,
@@ -496,6 +501,28 @@ class AsyncDosLawClient(_AsyncHttpBase):
         self, id: str, *, as_of_date: str | None = None
     ) -> TemplateDetail:
         return await self.get_template_by_id(id, as_of_date=as_of_date)
+
+    async def download_template_docx(
+        self, template_id: str
+    ) -> DownloadTemplateDocxResult:
+        validated_id = _validate_curated_template_id(template_id)
+        encoded = urllib.parse.quote(validated_id, safe="")
+        path = f"/templates/{encoded}/docx"
+        url = f"{self._base_url}{path}"
+        headers: dict[str, str] = {
+            "Authorization": f"Bearer {self._api_key}",
+            "Accept": f"{DEFAULT_DOCX_CONTENT_TYPE}, application/json",
+        }
+        response, lower_headers, retry_after_seconds = await self._send_with_retry(
+            "GET",
+            url,
+            lambda: headers,
+            None,
+            retryable=True,
+        )
+        if response.status < 200 or response.status >= 300:
+            raise _build_api_error(response, path, lower_headers, retry_after_seconds)
+        return _build_docx_result(response, lower_headers)
 
     async def get_article(
         self, *, node_uri: str, as_of_date: str | None = None

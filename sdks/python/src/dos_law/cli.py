@@ -8,6 +8,7 @@ import math
 import os
 import re
 import sys
+import tempfile
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -43,7 +44,9 @@ from .types import (
 )
 from .uri import (
     is_valid_case_law_slug,
+    is_valid_curated_template_id,
     is_valid_document_uri,
+    is_valid_docx_download_path,
     is_valid_template_id,
     sanitize_official_gov_download_url,
 )
@@ -1803,6 +1806,16 @@ def _resolve_optional_query_arg(
     return True, cleaned
 
 
+_ASCII_CONTROL_RE = re.compile(r"[\x00-\x1f\x7f]")
+_SAFE_DEFAULT_DOCX_FILENAME_RE = re.compile(
+    r"^[A-Za-z0-9][A-Za-z0-9._-]{0,199}\.docx$", re.ASCII
+)
+
+
+def _strip_terminal_control_chars(value: Any) -> str:
+    return _ASCII_CONTROL_RE.sub("", str(value))
+
+
 def _format_template_detail(
     detail: Mapping[str, Any],
     stdout: TextIO,
@@ -1822,9 +1835,20 @@ def _format_template_detail(
         meta_parts.append(f"As of: {detail['as_of_date']}")
     if detail.get("domain"):
         meta_parts.append(f"Domain: {detail['domain']}")
+    if detail.get("category"):
+        meta_parts.append(f"Category: {_strip_terminal_control_chars(detail['category'])}")
+    if detail.get("language"):
+        meta_parts.append(f"Language: {_strip_terminal_control_chars(detail['language'])}")
     if detail.get("issuing_body"):
         meta_parts.append(f"Issuer: {detail['issuing_body']}")
     _emit_line(stdout, " | ".join(meta_parts), redact)
+
+    if detail.get("summary"):
+        _emit_line(
+            stdout,
+            f"Summary: {_strip_terminal_control_chars(detail['summary'])}",
+            redact,
+        )
 
     basis_parts: list[str] = []
     if detail.get("legal_basis_doc_number"):
@@ -1844,6 +1868,11 @@ def _format_template_detail(
 
     if detail.get("download_url"):
         _emit_line(stdout, f"Download: {detail['download_url']}", redact)
+    docx_download_path = detail.get("docx_download_path")
+    if isinstance(docx_download_path, str) and is_valid_docx_download_path(
+        docx_download_path
+    ):
+        _emit_line(stdout, f"DOCX Export: {docx_download_path.strip()}", redact)
     if detail.get("source_url"):
         _emit_line(stdout, f"Source: {detail['source_url']}", redact)
 
@@ -1881,13 +1910,21 @@ def _handle_templates(args: argparse.Namespace, runtime: CliRuntime) -> int:
 
     mode_count = sum(
         1
-        for flag in (args.validate_id, args.check_url, args.template_id)
+        for flag in (args.validate_id, args.check_url, args.template_id, args.docx_id)
         if flag is not None
     )
     if mode_count > 1:
         _emit_line(
             runtime.stderr,
-            "Error: --validate-id, --check-url, and --id are mutually exclusive.",
+            "Error: --validate-id, --check-url, --id, and --docx are mutually exclusive.",
+            redact,
+        )
+        return 1
+
+    if args.docx_id is None and (args.out_path is not None or args.force):
+        _emit_line(
+            runtime.stderr,
+            "Error: --out and --force can only be used with --docx.",
             redact,
         )
         return 1
@@ -1899,11 +1936,12 @@ def _handle_templates(args: argparse.Namespace, runtime: CliRuntime) -> int:
         normalized = raw_id.strip()
         source_type: str | None = None
         if valid:
-            source_type = (
-                "procedure_attachment"
-                if normalized.startswith("proc:")
-                else "statutory_appendix"
-            )
+            if normalized.startswith("proc:"):
+                source_type = "procedure_attachment"
+            elif normalized.startswith("app:"):
+                source_type = "statutory_appendix"
+            else:
+                source_type = "curated_contract"
         payload: dict[str, Any] = {
             "valid": valid,
             "id": normalized if valid else raw_id,
@@ -1912,7 +1950,8 @@ def _handle_templates(args: argparse.Namespace, runtime: CliRuntime) -> int:
             payload["source_type"] = source_type
         else:
             payload["reason"] = (
-                "Template ID must match ^(?:proc|app):[A-Za-z0-9][A-Za-z0-9._-]{0,190}$ (5..200 chars)."
+                "Template ID must match proc:<id>, app:<version_id> (5..200 chars), "
+                "or curated:<slug> (^curated:[a-z0-9]+(?:-[a-z0-9]+)*$, 9..128 chars)."
             )
         if args.json:
             _emit_json(runtime.stdout, payload, redact)
@@ -1979,6 +2018,192 @@ def _handle_templates(args: argparse.Namespace, runtime: CliRuntime) -> int:
             return 1
         as_of_date = parsed_date
 
+    # DOCX download mode: --docx
+    if args.docx_id is not None:
+        docx_incompatible = [
+            name
+            for name, val in (
+                ("<query>", args.query),
+                ("--query", args.query_flag),
+                ("--source-type", args.source_type),
+                ("--status", args.status),
+                ("--domain", args.domain),
+                ("--as-of", args.as_of_date),
+                ("--page", args.page),
+                ("--limit", args.limit),
+            )
+            if val is not None
+        ]
+        if docx_incompatible:
+            _emit_line(
+                runtime.stderr,
+                f"Error: --docx cannot be combined with list/detail filters ({', '.join(docx_incompatible)}).",
+                redact,
+            )
+            return 1
+        if not is_valid_curated_template_id(args.docx_id):
+            _emit_line(
+                runtime.stderr,
+                f'Error: invalid --docx "{args.docx_id}". Expected ^curated:[a-z0-9]+(?:-[a-z0-9]+)*$ (9..128 chars).',
+                redact,
+            )
+            return 1
+        explicit_out: Path | None = None
+        if args.out_path is not None:
+            raw_out = str(args.out_path).strip()
+            if not raw_out:
+                _emit_line(
+                    runtime.stderr,
+                    "Error: --out must be a non-empty file path.",
+                    redact,
+                )
+                return 1
+            explicit_out = Path(raw_out)
+            if explicit_out.exists():
+                if explicit_out.is_dir():
+                    _emit_line(
+                        runtime.stderr,
+                        f"Error: output path is a directory: {raw_out}.",
+                        redact,
+                    )
+                    return 1
+                if not args.force:
+                    _emit_line(
+                        runtime.stderr,
+                        f"Error: output file already exists: {raw_out}. Re-run with --force to overwrite.",
+                        redact,
+                    )
+                    return 1
+        api_key = _require_api_key_for_query(
+            explicit_api_key=args.api_key,
+            api_key_env=args.api_key_env,
+            runtime=runtime,
+            redact=redact,
+        )
+        if api_key is None:
+            return 1
+        validated_docx_id = args.docx_id.strip()
+        base_url = args.base_url.rstrip("/")
+        effective_transport = runtime.transport or _safe_cli_transport
+        try:
+            client = DosLawClient(
+                api_key=api_key,
+                base_url=base_url,
+                timeout=args.timeout,
+                transport=effective_transport,
+            )
+            result = client.download_template_docx(validated_docx_id)
+        except DosLawApiError as exc:
+            if args.json:
+                _emit_json(
+                    runtime.stderr,
+                    {"ok": False, "error": _format_api_error(exc, redact)},
+                    redact,
+                )
+            else:
+                _emit_line(
+                    runtime.stderr,
+                    f"Templates DOCX download failed (HTTP {exc.status}): {exc}",
+                    redact,
+                )
+            return 1
+        except Exception as exc:
+            if args.json:
+                _emit_json(
+                    runtime.stderr,
+                    {"ok": False, "error": {"message": redact(str(exc))}},
+                    redact,
+                )
+            else:
+                _emit_line(
+                    runtime.stderr,
+                    f"Templates DOCX download failed: {exc}",
+                    redact,
+                )
+            return 1
+
+        default_name = (
+            result.filename
+            if isinstance(result.filename, str)
+            and _SAFE_DEFAULT_DOCX_FILENAME_RE.fullmatch(result.filename)
+            else f"{validated_docx_id.removeprefix('curated:')}.docx"
+        )
+        target = explicit_out if explicit_out is not None else Path(default_name)
+        try:
+            if target.exists() and target.is_dir():
+                _emit_line(
+                    runtime.stderr,
+                    f"Error: output path is a directory: {target}.",
+                    redact,
+                )
+                return 1
+            if target.parent != Path("."):
+                target.parent.mkdir(parents=True, exist_ok=True)
+            if args.force:
+                tmp_path: str | None = None
+                try:
+                    with tempfile.NamedTemporaryFile(
+                        mode="wb",
+                        delete=False,
+                        dir=str(target.parent),
+                        prefix=".dos-law-docx-",
+                        suffix=".tmp",
+                    ) as tmp_file:
+                        tmp_path = tmp_file.name
+                        tmp_file.write(result.data)
+                        tmp_file.flush()
+                    os.replace(tmp_path, target)
+                    tmp_path = None
+                finally:
+                    if tmp_path is not None:
+                        with contextlib.suppress(OSError):
+                            os.unlink(tmp_path)
+            else:
+                try:
+                    with open(target, "xb") as fh:
+                        fh.write(result.data)
+                except FileExistsError:
+                    _emit_line(
+                        runtime.stderr,
+                        f"Error: output file already exists: {target}. Re-run with --force to overwrite.",
+                        redact,
+                    )
+                    return 1
+        except OSError as exc:
+            if args.json:
+                _emit_json(
+                    runtime.stderr,
+                    {"ok": False, "error": {"message": redact(str(exc))}},
+                    redact,
+                )
+            else:
+                _emit_line(
+                    runtime.stderr,
+                    f"Templates DOCX write failed: {exc}",
+                    redact,
+                )
+            return 1
+
+        docx_payload: dict[str, Any] = {
+            "ok": True,
+            "id": validated_docx_id,
+            "path": str(target),
+            "bytes": len(result.data),
+            "content_type": result.content_type,
+            "content_disposition": result.content_disposition,
+            "filename": result.filename,
+            "request_id": result.request_id,
+        }
+        if args.json:
+            _emit_json(runtime.stdout, docx_payload, redact)
+        else:
+            _emit_line(
+                runtime.stdout,
+                f"Downloaded {validated_docx_id} ({len(result.data)} bytes) -> {target}",
+                redact,
+            )
+        return 0
+
     # Detail mode: --id
     if args.template_id is not None:
         list_only_used = [
@@ -2004,7 +2229,7 @@ def _handle_templates(args: argparse.Namespace, runtime: CliRuntime) -> int:
         if not is_valid_template_id(args.template_id):
             _emit_line(
                 runtime.stderr,
-                f'Error: invalid --id "{args.template_id}". Expected ^(?:proc|app):[A-Za-z0-9][A-Za-z0-9._-]{{0,190}}$ (5..200 chars).',
+                f'Error: invalid --id "{args.template_id}". Expected proc:<id>, app:<version_id> (5..200 chars), or curated:<slug> (9..128 chars).',
                 redact,
             )
             return 1
@@ -2175,9 +2400,14 @@ def _handle_templates(args: argparse.Namespace, runtime: CliRuntime) -> int:
     )
     counts = output.get("counts_by_source") if isinstance(output, Mapping) else None
     if isinstance(counts, Mapping):
+        source_parts = [f"all={counts.get('all', 0)}"]
+        if "curated_contract" in counts:
+            source_parts.append(f"curated_contract={counts.get('curated_contract', 0)}")
+        source_parts.append(f"procedure={counts.get('procedure', 0)}")
+        source_parts.append(f"appendix={counts.get('appendix', 0)}")
         _emit_line(
             runtime.stdout,
-            f"Sources: all={counts.get('all', 0)}, procedure={counts.get('procedure', 0)}, appendix={counts.get('appendix', 0)}",
+            f"Sources: {', '.join(source_parts)}",
             redact,
         )
     if not items:
@@ -3049,14 +3279,31 @@ def build_parser() -> argparse.ArgumentParser:
         "--id",
         dest="template_id",
         default=None,
-        help="Fetch single template detail by canonical ID (proc:... or app:...).",
+        help="Fetch single template detail by canonical ID (proc:..., app:..., or curated:...).",
+    )
+    p_templates.add_argument(
+        "--docx",
+        dest="docx_id",
+        default=None,
+        help="Download a curated contract template as a binary .docx file (curated:<slug>).",
+    )
+    p_templates.add_argument(
+        "--out",
+        dest="out_path",
+        default=None,
+        help="Output file path for --docx download (defaults to server filename or <slug>.docx).",
+    )
+    p_templates.add_argument(
+        "--force",
+        action="store_true",
+        help="Overwrite an existing output file when using --docx.",
     )
     p_templates.add_argument(
         "--source-type",
         dest="source_type",
         choices=TEMPLATE_SOURCE_FILTERS,
         default=None,
-        help="Template source filter (all, procedure, appendix).",
+        help="Template source filter (all, curated_contract, procedure, appendix).",
     )
     p_templates.add_argument(
         "--status",

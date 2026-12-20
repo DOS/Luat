@@ -63,6 +63,12 @@ _CASE_LAW_SLUG_RE = re.compile(r"^[a-z0-9]+(?:-[a-z0-9]+)*$", re.ASCII)
 TEMPLATE_ID_RE = re.compile(
     r"^(?:proc|app):[A-Za-z0-9][A-Za-z0-9._-]{0,190}$", re.ASCII
 )
+CURATED_TEMPLATE_ID_RE = re.compile(
+    r"^curated:[a-z0-9]+(?:-[a-z0-9]+)*$", re.ASCII
+)
+DOCX_DOWNLOAD_PATH_RE = re.compile(
+    r"^/v1/law/templates/curated:[a-z0-9]+(?:-[a-z0-9]+)*/docx$", re.ASCII
+)
 _OFFICIAL_GOV_DOWNLOAD_HOST_RE = re.compile(
     r"^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+(?:gov\.vn|vbpl\.vn|quochoi\.vn)$|^(?:vbpl\.vn|quochoi\.vn)$",
     re.ASCII,
@@ -225,13 +231,35 @@ def is_valid_case_law_slug(slug: str) -> bool:
     return bool(_CASE_LAW_SLUG_RE.fullmatch(trimmed))
 
 
+def is_valid_curated_template_id(value: str) -> bool:
+    if not isinstance(value, str):
+        return False
+    trimmed = value.strip()
+    if len(trimmed) < 9 or len(trimmed) > 128:
+        return False
+    return bool(CURATED_TEMPLATE_ID_RE.fullmatch(trimmed))
+
+
 def is_valid_template_id(value: str) -> bool:
     if not isinstance(value, str):
         return False
     trimmed = value.strip()
+    if trimmed.startswith("curated:"):
+        return is_valid_curated_template_id(trimmed)
     if len(trimmed) < 5 or len(trimmed) > 200:
         return False
     return bool(TEMPLATE_ID_RE.fullmatch(trimmed))
+
+
+def is_valid_docx_download_path(value: str) -> bool:
+    if not isinstance(value, str):
+        return False
+    if _ASCII_CONTROL_RE.search(value):
+        return False
+    trimmed = value.strip()
+    if not trimmed or len(trimmed) > 160:
+        return False
+    return bool(DOCX_DOWNLOAD_PATH_RE.fullmatch(trimmed))
 
 
 def sanitize_official_gov_download_url(raw: str | None) -> str | None:
