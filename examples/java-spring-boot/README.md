@@ -30,7 +30,7 @@ Enterprise-grade **Java 17+ / Kotlin / Spring Boot 3** starter powered by the ze
 <dependency>
   <groupId>ai.dos</groupId>
   <artifactId>dos-law</artifactId>
-  <version>0.26.0</version>
+  <version>0.27.0</version>
 </dependency>
 ```
 
@@ -38,7 +38,7 @@ Enterprise-grade **Java 17+ / Kotlin / Spring Boot 3** starter powered by the ze
 
 ```kotlin
 dependencies {
-    implementation("ai.dos:dos-law:0.26.0")
+    implementation("ai.dos:dos-law:0.27.0")
 }
 ```
 
@@ -83,7 +83,7 @@ java -cp /tmp/dos-law-spring-demo ai.dos.law.examples.springboot.DemoHttpServer
 
 | Route | Method | Description |
 |---|---|---|
-| `/healthz` | `GET` | Liveness probe returning service name and SDK version (`0.26.0`) |
+| `/healthz` | `GET` | Liveness probe returning service name and SDK version (`0.27.0`) |
 | `/webhooks/dos-law` | `POST` | Verifies HMAC-SHA256 signature, ±300s timestamp window, 1 MiB body cap, and `delivery_id` idempotency (`200` / `401` / `409` / `413`) |
 | `/guard/invoice-risk` | `POST` | Evaluates Vietnamese MST e-invoice vendor risk (`200 ALLOW` vs fail-closed `422 REVIEW` / `HOLD`) |
 | `/guard/citation-audit` | `POST` | Audits legal citations via `POST /citations/verify` and separates `VBHN` consolidated texts from operative amending acts |
@@ -93,7 +93,7 @@ java -cp /tmp/dos-law-spring-demo ai.dos.law.examples.springboot.DemoHttpServer
 
 ## Integrating into Spring Boot 3 / Kotlin
 
-1. Add `ai.dos:dos-law:0.26.0` to your Maven or Gradle build.
+1. Add `ai.dos:dos-law:0.27.0` to your Maven or Gradle build.
 2. Copy the 3 core classes (`WebhookReplayCache`, `DosLawWebhookVerifier`, `LegalComplianceGuard`) into your application module.
 3. Copy either:
    - `adapters/DosLawSpringBootFilter.java.example` (for Java Spring Boot 3 Servlet `OncePerRequestFilter` + `@RestController`), or

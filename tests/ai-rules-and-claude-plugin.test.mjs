@@ -112,7 +112,7 @@ describe("Claude Code plugin bundle (connectors/claude-code-plugin/)", () => {
       readRepoText("connectors/claude-code-plugin/.claude-plugin/plugin.json")
     );
     assert.equal(pluginJson.name, "dos-law");
-    assert.equal(pluginJson.version, "0.26.0");
+    assert.equal(pluginJson.version, "0.27.0");
     assert.equal(pluginJson.license, "Apache-2.0");
     assert.equal(typeof pluginJson.description, "string");
     assert.ok(pluginJson.description.trim().length >= 30);

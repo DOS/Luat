@@ -1,4 +1,4 @@
-# Zero-Dependency SDKs (7 Languages · `v0.26.0`)
+# Zero-Dependency SDKs (7 Languages · `v0.27.0`)
 
 `DOS/Luat` ships **7 official, zero-dependency SDKs** licensed under `Apache-2.0`. Every SDK relies strictly on its language's standard library — zero transitive runtime dependencies, fast cold starts, and full cross-language conformance verified against shared golden test vectors.
 
@@ -32,7 +32,7 @@ Production-ready starter templates wired to the official SDKs are available in [
 
 ## 7-SDK Cross-Language Conformance
 
-Every release (`v0.26.0`) runs the automated cross-SDK conformance harness verifying:
+Every release (`v0.27.0`) runs the automated cross-SDK conformance harness verifying:
 - REST API v1 request/response serialization & `LawApiError` envelope mapping (all 13 error codes)
 - `MCP 2025-03-26` Streamable HTTP `initialize`, `tools/list`, and `tools/call` parity
 - Canonical ELI/AKN URI parsing, depth-order validation, and `isConsolidatedLegalDocRef` (`VBHN`) detection
