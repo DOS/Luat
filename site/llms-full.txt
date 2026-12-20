@@ -5,6 +5,7 @@
 ## 1. Platform Overview & Architecture Boundary
 
 - **Human Portal:** https://luat.app (Beta: https://beta.luat.app)
+- **GitBook Documentation Hub:** https://docs.luat.app (Bilingual VI/EN developer docs)
 - **Developer API & MCP Portal:** https://luat.app/api-mcp (Provision unified `dos_sk_...` keys at https://app.dos.ai)
 - **Production REST API v1:** `https://api.dos.ai/v1/law` (Beta: `https://beta-api.dos.ai/v1/law`, Live OpenAPI: `https://api.dos.ai/v1/law/openapi.json`)
 - **Production Streamable HTTP MCP:** `https://api.dos.ai/mcp/law` (Beta: `https://beta-api.dos.ai/mcp/law`, Protocol: `2025-03-26`)

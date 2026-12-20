@@ -12,14 +12,29 @@
     return;
   }
 
+  const COUNTS = {
+    mcpToolsTotal: DATA.meta?.counts?.mcpToolsTotal ?? (DATA.tools?.length || 18),
+    mcpToolsFree: DATA.meta?.counts?.mcpToolsFree ?? 11,
+    mcpToolsPaid: DATA.meta?.counts?.mcpToolsPaid ?? 7,
+    restPathsTotal: DATA.meta?.counts?.restPathsTotal ?? 28,
+    restOpsTotal: DATA.meta?.counts?.restOpsTotal ?? (DATA.restRoutes?.length || 31),
+    restOpsFree: DATA.meta?.counts?.restOpsFree ?? 16,
+    restOpsPaid: DATA.meta?.counts?.restOpsPaid ?? 15,
+    localConfigsTotal: DATA.meta?.counts?.localConfigsTotal ?? (DATA.localConfigs?.length || 13),
+    customGptOpsTotal: DATA.meta?.counts?.customGptOpsTotal ?? (DATA.customGpt?.operations?.length || 10),
+    errorCodesTotal: DATA.meta?.counts?.errorCodesTotal ?? (DATA.errorCodes?.length || 13),
+    skillsTotal: DATA.meta?.counts?.skillsTotal ?? 10,
+  };
+  const MCP_VER = DATA.meta?.mcpProtocolVersion ?? "2025-03-26";
+
   const I18N = {
     vi: {
-      docTitle: `DOS/Luat — Cổng Tài liệu Pháp lý Việt Nam & MCP ${DATA.meta?.mcpProtocolVersion ?? "2025-03-26"}`,
+      docTitle: `DOS/Luat — Cổng Tài liệu Pháp lý Việt Nam & MCP ${MCP_VER}`,
       skipLink: "Chuyển đến nội dung chính",
       brandSub: "Cổng Tài liệu Nhà phát triển",
       navLabel: "Điều hướng chính",
       navConnectors: "Bộ kết nối AI",
-      navMcp: "11 công cụ MCP",
+      navMcp: `${COUNTS.mcpToolsTotal} công cụ MCP`,
       navRest: "REST API v1",
       navQuickstart: "Bắt đầu nhanh & SDK",
       navTools: "Sandbox & Công cụ",
@@ -30,8 +45,9 @@
       themeToggleAria: "Chuyển giao diện sáng hoặc tối",
       heroTitle: "Hạ tầng Trí tuệ Pháp lý Việt Nam cho Con người & AI Agents",
       heroLead:
-        "Tài liệu tương tác song ngữ cho hệ sinh thái mở DOS/Luat: kết nối trực tiếp máy chủ Remote MCP tại api.dos.ai/mcp/law, tra cứu 11 công cụ MCP 2025-03-26, 19 thao tác REST v1 và cấu hình sẵn cho Claude, ChatGPT, Gemini, Codex, VS Code, Cursor.",
+        `Tài liệu tương tác song ngữ cho hệ sinh thái mở DOS/Luat: kết nối trực tiếp máy chủ Remote MCP tại api.dos.ai/mcp/law, tra cứu ${COUNTS.mcpToolsTotal} công cụ MCP ${MCP_VER}, ${COUNTS.restOpsTotal} thao tác REST v1 trên ${COUNTS.restPathsTotal} đường dẫn, ${COUNTS.skillsTotal} Agent Skills và cấu hình sẵn cho Claude, ChatGPT, Gemini, Codex, VS Code, Cursor.`,
       ctaLuatApp: "Tra cứu miễn phí trên Luat.app ↗",
+      ctaDocsHub: "Tài liệu GitBook (docs.luat.app) ↗",
       ctaBetaLuat: "Thử nghiệm beta.luat.app ↗",
       ctaApiPortal: "Cổng API & MCP luat.app ↗",
       ctaSandbox: "Sandbox API & MCP Offline ↓",
@@ -39,8 +55,8 @@
       ctaCustomGpt: "Tải Custom GPT OpenAPI (.json)",
       ctaLlmsTxt: "llms.txt",
       ctaLlmsFullTxt: "llms-full.txt",
-      statMcpLabel: "Công cụ MCP (9 Miễn phí · 2 Trả phí)",
-      statRestLabel: "Thao tác REST v1 trên 17 đường dẫn",
+      statMcpLabel: `Công cụ MCP (${COUNTS.mcpToolsFree} Miễn phí · ${COUNTS.mcpToolsPaid} Trả phí)`,
+      statRestLabel: `Thao tác REST v1 trên ${COUNTS.restPathsTotal} đường dẫn`,
       statConfigsLabel: "Mẫu cấu hình CLI/IDE sao chép 1 chạm",
       statGptLabel: "Thao tác Custom GPT chỉ đọc",
       connectorsTitle: "1. Kết nối AI Client: Web Remote MCP, CLI/IDE cục bộ & Custom GPT",
@@ -60,41 +76,41 @@
       chatgptConnCardTitle: "ChatGPT Connectors / Developer Mode",
       chatgptConnCardDesc:
         "Thêm Remote MCP Server với URL https://api.dos.ai/mcp/law (giao thức Streamable HTTP MCP 2025-03-26) và đăng nhập qua DOS.Me OAuth 2.1 phía server.",
-      trackLocalTitle: "Hướng B — Cấu hình CLI & IDE cục bộ (13 mẫu trực tiếp từ mcp/configs/*)",
-      badgeLocalConfig: "13 cấu hình chuẩn",
+      trackLocalTitle: `Hướng B — Cấu hình CLI & IDE cục bộ (${COUNTS.localConfigsTotal} mẫu trực tiếp từ mcp/configs/*)`,
+      badgeLocalConfig: `${COUNTS.localConfigsTotal} cấu hình chuẩn`,
       trackLocalDesc:
         "Chọn công cụ lập trình của bạn để xem đúng tệp cấu hình từ mcp/configs/ và lệnh khởi tạo không ghi đè dữ liệu hiện có bằng dos-law-check init.",
       trackGptTitle: "Hướng C — ChatGPT Custom GPT Actions (OpenAPI 3.1.0 rút gọn)",
-      badgeReadOnly10: "● 10 thao tác chỉ đọc",
+      badgeReadOnly10: `● ${COUNTS.customGptOpsTotal} thao tác chỉ đọc`,
       trackGptDesc:
-        "Dành riêng cho GPT Builder: schema rút gọn từ connectors/chatgpt/openapi-custom-gpt.json với toàn bộ 10 thao tác chỉ đọc (x-openai-isConsequential: false, tuyệt đối không chứa tenant_org_id).",
+        `Dành riêng cho GPT Builder: schema rút gọn từ connectors/chatgpt/openapi-custom-gpt.json với toàn bộ ${COUNTS.customGptOpsTotal} thao tác chỉ đọc (x-openai-isConsequential: false, tuyệt đối không chứa tenant_org_id).`,
       downloadCustomGptBtn: "Tải xuống openapi-custom-gpt.json",
       viewCustomGptBtn: "Mở tệp JSON gốc ↗",
-      mcpTitle: "2. Danh mục 11 công cụ MCP (MCP 2025-03-26)",
+      mcpTitle: `2. Danh mục ${COUNTS.mcpToolsTotal} công cụ MCP (MCP ${MCP_VER})`,
       mcpLead:
         "Được đồng bộ trực tiếp từ mcp/tools.json. Mỗi công cụ trả về EvidencePack gắn chặt Canonical ELI/AKN URI và version_id bất biến.",
       mcpSearchLabel: "Tìm kiếm công cụ MCP (tên, mô tả hoặc tham số)",
       mcpSearchPlaceholder: "Ví dụ: verify_citation, as_of_date, obligations...",
       mcpTierFilterAria: "Lọc theo gói MCP",
-      filterAllMcp: "Tất cả (11)",
-      filterFreeMcp: "● Miễn phí (9)",
-      filterPaidMcp: "◆ Trả phí / Tenant (2)",
+      filterAllMcp: `Tất cả (${COUNTS.mcpToolsTotal})`,
+      filterFreeMcp: `● Miễn phí (${COUNTS.mcpToolsFree})`,
+      filterPaidMcp: `◆ Trả phí / Tenant (${COUNTS.mcpToolsPaid})`,
       restTitle: "3. Trình khám phá REST API v1 (OpenAPI 3.1.0)",
       restLead:
-        "Đọc trực tiếp từ docs/openapi-v1.yaml với máy chủ gốc https://api.dos.ai/v1/law. Bao gồm 11 tuyến tra cứu miễn phí và 8 tuyến tuân thủ, webhook & ghi chú theo tenant.",
+        `Đọc trực tiếp từ docs/openapi-v1.yaml với máy chủ gốc https://api.dos.ai/v1/law. Bao gồm ${COUNTS.restOpsFree} tuyến tra cứu miễn phí và ${COUNTS.restOpsPaid} tuyến tuân thủ, webhook & ghi chú theo tenant trên ${COUNTS.restPathsTotal} đường dẫn.`,
       viewOpenApiBtn: "Xem đặc tả openapi-v1.yaml ↗",
       restSearchLabel: "Tìm tuyến REST v1 (đường dẫn, operationId, mô tả)",
       restSearchPlaceholder: "Ví dụ: /v1/law/effectiveness, /watch/subscriptions, annotations...",
       restTierFilterAria: "Lọc theo gói REST",
-      filterAllRest: "Tất cả (19)",
-      filterFreeRest: "● Miễn phí (11)",
-      filterPaidRest: "◆ Trả phí / Tenant (8)",
+      filterAllRest: `Tất cả (${COUNTS.restOpsTotal})`,
+      filterFreeRest: `● Miễn phí (${COUNTS.restOpsFree})`,
+      filterPaidRest: `◆ Trả phí / Tenant (${COUNTS.restOpsPaid})`,
       restMethodFilterAria: "Lọc theo phương thức HTTP",
       filterMethodAll: "Mọi Method",
       quickstartTitle: "4. Bắt đầu nhanh, SDK, CLI (dos-law-check) & Mã lỗi chuẩn",
       quickstartLead:
         "Cả 5 SDK chính thức — TypeScript (@dos.ai/law), Python (dos-law), Go (sdks/go), PHP (sdks/php) và .NET (sdks/dotnet) — đều không có phụ thuộc runtime bên thứ ba, hỗ trợ REST v1, MCP 2025-03-26, retry 429/503 và xác thực webhook HMAC-SHA256.",
-      errorsTitle: "13 mã lỗi chuẩn (LawErrorCode) & xử lý HTTP Gateway",
+      errorsTitle: `${COUNTS.errorCodesTotal} mã lỗi chuẩn (LawErrorCode) & xử lý HTTP Gateway`,
       errorsLead:
         "Khi gặp 402 Payment Required, 429 Too Many Requests hoặc 503 Service Unavailable, luôn kiểm tra header Retry-After và lưu lại X-Request-Id để đối chiếu.",
       toolsTitle: "5. Sandbox API & MCP + Công cụ thử nghiệm nhanh",
@@ -103,7 +119,7 @@
       sandboxTitle: "Trình mô phỏng Sandbox API & MCP Offline (Interactive API & MCP Sandbox Explorer)",
       badgeOfflineSandbox: "● Offline Sandbox (0 kết nối mạng)",
       sandboxDesc:
-        "Thử nghiệm tương tác toàn bộ 19 tuyến REST v1 và 11 công cụ MCP 2025-03-26 (kèm initialize & tools/list) ngay trên trình duyệt: kiểm tra cú pháp Canonical URI (vn/...) và ngày ISO (YYYY-MM-DD), xem thẻ EvidencePack trực quan, payload JSON-RPC/HTTP thô và sao chép lệnh chạy thật với $DOS_API_KEY.",
+        `Thử nghiệm tương tác toàn bộ ${COUNTS.restOpsTotal} tuyến REST v1 và ${COUNTS.mcpToolsTotal} công cụ MCP ${MCP_VER} (kèm initialize & tools/list) ngay trên trình duyệt: kiểm tra cú pháp Canonical URI (vn/...) và ngày ISO (YYYY-MM-DD), xem thẻ EvidencePack trực quan, payload JSON-RPC/HTTP thô và sao chép lệnh chạy thật với $DOS_API_KEY.`,
       sandboxPresetsLabel: "Kịch bản nhanh:",
       sandboxPresetsAria: "Kịch bản Sandbox nhanh",
       sandboxPresetSearch: "POST /search (Hóa đơn 2026)",
@@ -112,8 +128,8 @@
       sandboxPresetVerify: "POST /citations/verify",
       sandboxModeLabel: "Giao thức Sandbox",
       sandboxModeAria: "Chọn giao thức Sandbox",
-      sandboxModeRest: "REST API v1 (19)",
-      sandboxModeMcp: "MCP 2025-03-26 (11 + 2)",
+      sandboxModeRest: `REST API v1 (${COUNTS.restOpsTotal})`,
+      sandboxModeMcp: `MCP ${MCP_VER} (${COUNTS.mcpToolsTotal} + 2)`,
       sandboxTargetLabel: "Chọn Route REST hoặc Công cụ / Phương thức MCP",
       sandboxEnvLabel: "Môi trường lệnh sao chép",
       sandboxEnvAria: "Chọn môi trường Gateway",
@@ -174,20 +190,20 @@
       sandboxWarnDateOrder: "date_a đang muộn hơn date_b.",
       sandboxMcpInitTitle: "Bắt tay phiên MCP 2025-03-26 (initialize)",
       sandboxMcpInitDesc: "Khởi tạo phiên Streamable HTTP MCP 2025-03-26, thương lượng protocolVersion và nhận Mcp-Session-Id.",
-      sandboxMcpListTitle: "Liệt kê toàn bộ 11 công cụ MCP (tools/list)",
-      sandboxMcpListDesc: "Truy vấn danh sách 11 công cụ pháp lý chuẩn từ manifest mcp/tools.json.",
+      sandboxMcpListTitle: `Liệt kê toàn bộ ${COUNTS.mcpToolsTotal} công cụ MCP (tools/list)`,
+      sandboxMcpListDesc: `Truy vấn danh sách ${COUNTS.mcpToolsTotal} công cụ pháp lý chuẩn từ manifest mcp/tools.json.`,
       sandboxEdgesUnit: "cạnh đồ thị",
       sandboxItemsUnit: "văn bản",
       sandboxToolsUnit: "công cụ",
       snipGenTitle: "Trình tạo mã gọi API & MCP 1 chạm (1-Click Snippet Generator)",
       snipGenDesc:
-        "Chọn bất kỳ tuyến REST v1 (19 thao tác) hoặc công cụ MCP 2025-03-26 (11 công cụ) để lấy ngay đoạn mã chạy thật cho curl, TypeScript (@dos.ai/law), Python (dos-law), Go (sdks/go) và MCP JSON-RPC.",
+        `Chọn bất kỳ tuyến REST v1 (${COUNTS.restOpsTotal} thao tác) hoặc công cụ MCP ${MCP_VER} (${COUNTS.mcpToolsTotal} công cụ) để lấy ngay đoạn mã chạy thật cho curl, TypeScript (@dos.ai/law), Python (dos-law), Go (sdks/go) và MCP JSON-RPC.`,
       snipPresetsLabel: "Mẫu phổ biến:",
       snipPresetsAria: "Mẫu Endpoint phổ biến",
       snipModeLabel: "Chế độ giao thức",
       snipModeAria: "Chọn loại giao thức",
-      snipModeRest: "REST API v1 (19)",
-      snipModeMcp: "Công cụ MCP (11)",
+      snipModeRest: `REST API v1 (${COUNTS.restOpsTotal})`,
+      snipModeMcp: `Công cụ MCP (${COUNTS.mcpToolsTotal})`,
       snipTargetLabel: "Chọn Endpoint hoặc Công cụ MCP",
       snipEnvLabel: "Môi trường Gateway",
       snipEnvProd: "Production (api.dos.ai)",
@@ -232,6 +248,60 @@
       uriDepthLabel: "Độ sâu",
       uriHintPrefix: "Gợi ý sửa:",
       uriSnippetsTitle: "Mã gọi API / SDK cho URI này",
+      tplGovToolTitle: "Trình kiểm tra Mã Biểu mẫu (Template ID) & URL Tải chính thức (.gov.vn)",
+      tplGovToolDesc:
+        "Kiểm tra offline cú pháp mã biểu mẫu pháp lý (proc: / app:, dài 5–200 ký tự) và xác thực URL tải xuống chính thức của cơ quan nhà nước Việt Nam (chỉ HTTPS, tối đa 2048 ký tự, không userinfo/cổng lạ, tên miền *.gov.vn, vbpl.vn hoặc quochoi.vn).",
+      tplIdHeading: "1. Kiểm tra Mã Biểu mẫu (TEMPLATE_ID_RE)",
+      tplIdPresetsLabel: "Mẫu nhanh:",
+      tplIdPresetsAria: "Mẫu mã biểu mẫu nhanh",
+      tplIdPresetProc: "proc: DVCQG",
+      tplIdPresetApp: "app: Phụ lục VBQPPL",
+      tplIdPresetBadPrefix: "Lỗi tiền tố",
+      tplIdPresetShort: "Quá ngắn",
+      tplIdInputLabel: "Nhập Template ID (proc:... hoặc app:...)",
+      tplIdInputPlaceholder: "proc:1.000123-mau-01",
+      tplIdValidTitle: "Hợp lệ — Mã biểu mẫu chuẩn v0.20.0",
+      tplIdInvalidTitle: "Mã biểu mẫu không hợp lệ",
+      tplIdFieldNormalized: "Mã chuẩn hóa (trimmed)",
+      tplIdFieldPrefix: "Nguồn tiền tố",
+      tplIdFieldSlug: "Định danh biểu mẫu",
+      tplIdFieldLength: "Độ dài",
+      tplIdPrefixProcDesc: "proc: · Thủ tục hành chính (Cổng Dịch vụ công Quốc gia)",
+      tplIdPrefixAppDesc: "app: · Phụ lục văn bản quy phạm pháp luật",
+      tplIdSnippetsTitle: "Lệnh tra cứu nhanh (REST & CLI)",
+      tplIdErrEmpty: "Vui lòng nhập Template ID (ví dụ: proc:1.000123-mau-01).",
+      tplIdErrLength: (len) => `Độ dài sau khi trim là ${len} ký tự; yêu cầu từ 5 đến 200 ký tự.`,
+      tplIdErrFormat: "Phải bắt đầu bằng proc: hoặc app:, theo sau là chữ/số và chỉ chứa [A-Za-z0-9._-] (tối đa 191 ký tự sau dấu ':').",
+      tplIdHintFormat: "Ví dụ hợp lệ: proc:1.000123-mau-01 hoặc app:vn-nd-2020-123-mau-01",
+      govUrlHeading: "2. Kiểm tra URL Tải Chính thức (.gov.vn / vbpl.vn / quochoi.vn)",
+      govUrlPresetsLabel: "Mẫu nhanh:",
+      govUrlPresetsAria: "Mẫu URL tải chính thức nhanh",
+      govUrlPresetDvc: "dichvucong.gov.vn",
+      govUrlPresetVbpl: "vbpl.vn",
+      govUrlPresetQuochoi: "quochoi.vn",
+      govUrlPresetHttp: "Lỗi HTTP",
+      govUrlPresetSpoof: "Lỗi tên miền giả",
+      govUrlInputLabel: "Nhập URL tải xuống chính thức (HTTPS)",
+      govUrlInputPlaceholder: "https://dichvucong.gov.vn/p/home/dvc-tai-mau-01.docx",
+      govUrlValidTitle: "Hợp lệ — URL tải chính thức được phép",
+      govUrlInvalidTitle: "URL tải xuống bị từ chối bởi chính sách nguồn chính thức",
+      govUrlFieldNormalized: "URL chuẩn hóa (safe)",
+      govUrlFieldHostname: "Tên miền (hostname)",
+      govUrlFieldMatchedDomain: "Nhóm tên miền tin cậy",
+      govUrlFieldPort: "Cổng (port)",
+      govUrlFieldLength: "Độ dài",
+      govUrlPortDefault: "443 (mặc định HTTPS)",
+      govUrlCopyAria: "Sao chép URL tải chính thức đã chuẩn hóa",
+      govUrlErrEmpty: "Vui lòng nhập URL tải xuống để kiểm tra.",
+      govUrlErrControl: "URL chứa ký tự điều khiển ASCII (0x00–0x1F hoặc 0x7F).",
+      govUrlErrWhitespace: "URL không được chứa khoảng trắng bên trong.",
+      govUrlErrTooLong: (len) => `Độ dài URL là ${len} ký tự (vượt giới hạn tối đa 2048 ký tự).`,
+      govUrlErrParse: "Không thể phân tích cú pháp URL hợp lệ.",
+      govUrlErrHttps: "Bắt buộc dùng giao thức https:// (từ chối http:// và các scheme khác).",
+      govUrlErrUserinfo: "Không cho phép nhúng thông tin xác thực userinfo (user:pass@) trong URL.",
+      govUrlErrPort: (port) => `Không cho phép cổng không mặc định (:${port}); chỉ chấp nhận cổng trống hoặc 443.`,
+      govUrlErrHost: (host) => `Tên miền "${host}" không thuộc danh sách nguồn chính thức (*.gov.vn, vbpl.vn, quochoi.vn).`,
+      govUrlHintHost: "Chỉ chấp nhận URL HTTPS thuộc *.gov.vn (như dichvucong.gov.vn, anle.toaan.gov.vn), vbpl.vn hoặc quochoi.vn.",
       whToolTitle: "Trình ký & kiểm chứng Webhook HMAC-SHA256 (Web Crypto)",
       whWarningTitle: "Cảnh báo bảo mật:",
       whWarningBody:
@@ -277,7 +347,7 @@
       colLicense: "Giấy phép & Quyền truy cập",
       rowSdkTitle: "SDK TypeScript (@dos.ai/law), Python (dos-law), Go (sdks/go), PHP (sdks/php), .NET (sdks/dotnet) & CLI dos-law-check",
       rowSdkLicense: "Apache-2.0 · Công khai trên GitHub",
-      rowMcpTitle: "Manifest MCP (server.json, 11 công cụ), 13 cấu hình CLI/IDE, Agent Skills & Workflows",
+      rowMcpTitle: `Manifest MCP (server.json, ${COUNTS.mcpToolsTotal} công cụ), ${COUNTS.localConfigsTotal} cấu hình CLI/IDE, ${COUNTS.skillsTotal} Agent Skills & Workflows`,
       rowMcpLicense: "Apache-2.0 · Công khai trên GitHub",
       rowSpecTitle: "Đặc tả Canonical ELI/AKN URI, EvidencePack, Webhook & Benchmark 8 trục",
       rowSpecLicense: "Apache-2.0 · Không chứa dump dữ liệu hay secret",
@@ -315,7 +385,7 @@
       targetFileLabel: "Tệp cấu hình đích:",
       cliInitLabel: "Lệnh tạo / gộp an toàn (dos-law-check):",
       customGptPromptTitle: "Prompt chống bịa đặt trích dẫn cho Custom GPT Instructions",
-      customGptOpsTitle: "10 thao tác chỉ đọc có sẵn trong openapi-custom-gpt.json",
+      customGptOpsTitle: `${COUNTS.customGptOpsTotal} thao tác chỉ đọc có sẵn trong openapi-custom-gpt.json`,
       copyJsonBtn: "Sao chép JSON Schema",
       copyInstructionsBtn: "Sao chép Instructions",
       localConfigTabAria: "Chọn công cụ CLI hoặc IDE cục bộ",
@@ -325,12 +395,12 @@
         "Bảo mật: tenant_org_id gắn chặt phía server (tuyệt đối không truyền trong payload). webhook_url bắt buộc HTTPS công khai và chặn SSRF.",
     },
     en: {
-      docTitle: `DOS/Luat — Vietnamese Legal Intelligence & MCP ${DATA.meta?.mcpProtocolVersion ?? "2025-03-26"} Developer Portal`,
+      docTitle: `DOS/Luat — Vietnamese Legal Intelligence & MCP ${MCP_VER} Developer Portal`,
       skipLink: "Skip to main content",
       brandSub: "Developer Documentation Portal",
       navLabel: "Primary navigation",
       navConnectors: "AI Connectors",
-      navMcp: "11 MCP Tools",
+      navMcp: `${COUNTS.mcpToolsTotal} MCP Tools`,
       navRest: "REST API v1",
       navQuickstart: "Quickstart & SDKs",
       navTools: "Sandbox & Tools",
@@ -341,8 +411,9 @@
       themeToggleAria: "Toggle light or dark color scheme",
       heroTitle: "Vietnamese Legal Intelligence Infrastructure for Humans & AI Agents",
       heroLead:
-        "Bilingual interactive developer portal for the DOS/Luat Open Ecosystem: connect directly to the hosted Remote MCP server at api.dos.ai/mcp/law, explore all 11 MCP 2025-03-26 tools, 19 REST v1 operations, and one-click configs for Claude, ChatGPT, Gemini, Codex, VS Code, and Cursor.",
+        `Bilingual interactive developer portal for the DOS/Luat Open Ecosystem: connect directly to the hosted Remote MCP server at api.dos.ai/mcp/law, explore all ${COUNTS.mcpToolsTotal} MCP ${MCP_VER} tools, ${COUNTS.restOpsTotal} REST v1 operations across ${COUNTS.restPathsTotal} paths, ${COUNTS.skillsTotal} Agent Skills, and one-click configs for Claude, ChatGPT, Gemini, Codex, VS Code, and Cursor.`,
       ctaLuatApp: "Search Free on Luat.app ↗",
+      ctaDocsHub: "GitBook Docs (docs.luat.app) ↗",
       ctaBetaLuat: "Try beta.luat.app ↗",
       ctaApiPortal: "API & MCP Portal (luat.app) ↗",
       ctaSandbox: "Offline API & MCP Sandbox ↓",
@@ -350,8 +421,8 @@
       ctaCustomGpt: "Download Custom GPT OpenAPI (.json)",
       ctaLlmsTxt: "llms.txt",
       ctaLlmsFullTxt: "llms-full.txt",
-      statMcpLabel: "MCP Tools (9 Free · 2 Paid)",
-      statRestLabel: "REST v1 Operations across 17 paths",
+      statMcpLabel: `MCP Tools (${COUNTS.mcpToolsFree} Free · ${COUNTS.mcpToolsPaid} Paid)`,
+      statRestLabel: `REST v1 Operations across ${COUNTS.restPathsTotal} paths`,
       statConfigsLabel: "Local CLI/IDE Config Templates",
       statGptLabel: "Read-only Custom GPT Operations",
       connectorsTitle: "1. AI Client Connectors: Hosted Web Remote MCP, Local CLI/IDE & Custom GPT",
@@ -371,41 +442,41 @@
       chatgptConnCardTitle: "ChatGPT Connectors / Developer Mode",
       chatgptConnCardDesc:
         "Add a Remote MCP Server pointing to https://api.dos.ai/mcp/law (Streamable HTTP MCP 2025-03-26) with server-side DOS.Me OAuth 2.1.",
-      trackLocalTitle: "Track B — Local CLI & IDE Configs (13 Templates Live from mcp/configs/*)",
-      badgeLocalConfig: "13 canonical configs",
+      trackLocalTitle: `Track B — Local CLI & IDE Configs (${COUNTS.localConfigsTotal} Templates Live from mcp/configs/*)`,
+      badgeLocalConfig: `${COUNTS.localConfigsTotal} canonical configs`,
       trackLocalDesc:
         "Choose your coding CLI or IDE to copy the exact template from mcp/configs/ or merge safely without overwriting existing servers using dos-law-check init.",
       trackGptTitle: "Track C — ChatGPT Custom GPT Actions (Trimmed OpenAPI 3.1.0)",
-      badgeReadOnly10: "● 10 read-only ops",
+      badgeReadOnly10: `● ${COUNTS.customGptOpsTotal} read-only ops`,
       trackGptDesc:
-        "Purpose-built for GPT Builder from connectors/chatgpt/openapi-custom-gpt.json: 10 read-only operations (x-openai-isConsequential: false, zero tenant_org_id exposure).",
+        `Purpose-built for GPT Builder from connectors/chatgpt/openapi-custom-gpt.json: ${COUNTS.customGptOpsTotal} read-only operations (x-openai-isConsequential: false, zero tenant_org_id exposure).`,
       downloadCustomGptBtn: "Download openapi-custom-gpt.json",
       viewCustomGptBtn: "Open Raw JSON ↗",
-      mcpTitle: "2. Interactive 11-Tool MCP Catalog (MCP 2025-03-26)",
+      mcpTitle: `2. Interactive ${COUNTS.mcpToolsTotal}-Tool MCP Catalog (MCP ${MCP_VER})`,
       mcpLead:
         "Generated directly from mcp/tools.json. Every retrieval and verification tool returns grounded EvidencePack payloads with Canonical ELI/AKN URIs and immutable version_ids.",
       mcpSearchLabel: "Search MCP tools (name, description, or parameters)",
       mcpSearchPlaceholder: "e.g., verify_citation, as_of_date, obligations...",
       mcpTierFilterAria: "Filter MCP tools by tier",
-      filterAllMcp: "All (11)",
-      filterFreeMcp: "● Free (9)",
-      filterPaidMcp: "◆ Paid / Tenant (2)",
+      filterAllMcp: `All (${COUNTS.mcpToolsTotal})`,
+      filterFreeMcp: `● Free (${COUNTS.mcpToolsFree})`,
+      filterPaidMcp: `◆ Paid / Tenant (${COUNTS.mcpToolsPaid})`,
       restTitle: "3. REST API v1 Route Explorer (OpenAPI 3.1.0)",
       restLead:
-        "Parsed live from docs/openapi-v1.yaml targeting https://api.dos.ai/v1/law: 11 Free read-only operations plus 8 Paid/Tenant compliance, webhook, feedback, and annotation operations.",
+        `Parsed live from docs/openapi-v1.yaml targeting https://api.dos.ai/v1/law: ${COUNTS.restOpsFree} Free read-only operations plus ${COUNTS.restOpsPaid} Paid/Tenant compliance, webhook, feedback, and annotation operations across ${COUNTS.restPathsTotal} paths.`,
       viewOpenApiBtn: "View openapi-v1.yaml ↗",
       restSearchLabel: "Filter REST v1 routes (path, operationId, summary)",
       restSearchPlaceholder: "e.g., /v1/law/effectiveness, /watch/subscriptions, annotations...",
       restTierFilterAria: "Filter REST operations by tier",
-      filterAllRest: "All (19)",
-      filterFreeRest: "● Free (11)",
-      filterPaidRest: "◆ Paid / Tenant (8)",
+      filterAllRest: `All (${COUNTS.restOpsTotal})`,
+      filterFreeRest: `● Free (${COUNTS.restOpsFree})`,
+      filterPaidRest: `◆ Paid / Tenant (${COUNTS.restOpsPaid})`,
       restMethodFilterAria: "Filter REST operations by HTTP method",
       filterMethodAll: "All Methods",
       quickstartTitle: "4. Quickstart, SDKs, CLI (dos-law-check) & Error Codes",
       quickstartLead:
         "All five official SDKs — TypeScript (@dos.ai/law), Python (dos-law), Go (sdks/go), PHP (sdks/php), and .NET (sdks/dotnet) — ship with zero runtime dependencies, automatic 429/503 retries, MCP 2025-03-26, and HMAC-SHA256 webhook verification.",
-      errorsTitle: "13 Canonical LawErrorCode Values & Gateway Handling",
+      errorsTitle: `${COUNTS.errorCodesTotal} Canonical LawErrorCode Values & Gateway Handling`,
       errorsLead:
         "On 402 Payment Required, 429 Too Many Requests, or 503 Service Unavailable, inspect Retry-After and record X-Request-Id for support diagnostics.",
       toolsTitle: "5. Interactive Sandbox Explorer & Playgrounds",
@@ -414,7 +485,7 @@
       sandboxTitle: "Interactive API & MCP Sandbox Explorer (100% Offline)",
       badgeOfflineSandbox: "● Offline Sandbox (0 Network Calls)",
       sandboxDesc:
-        "Interactively explore all 19 REST v1 routes and 11 MCP 2025-03-26 tools (plus initialize & tools/list) client-side: live Canonical URI (vn/...) and ISO date (YYYY-MM-DD) validation, visual EvidencePack cards, Raw Request/Response JSON tabs, and 1-click $DOS_API_KEY commands.",
+        `Interactively explore all ${COUNTS.restOpsTotal} REST v1 routes and ${COUNTS.mcpToolsTotal} MCP ${MCP_VER} tools (plus initialize & tools/list) client-side: live Canonical URI (vn/...) and ISO date (YYYY-MM-DD) validation, visual EvidencePack cards, Raw Request/Response JSON tabs, and 1-click $DOS_API_KEY commands.`,
       sandboxPresetsLabel: "Quick scenarios:",
       sandboxPresetsAria: "Quick sandbox scenarios",
       sandboxPresetSearch: "POST /search (E-Invoice 2026)",
@@ -423,8 +494,8 @@
       sandboxPresetVerify: "POST /citations/verify",
       sandboxModeLabel: "Protocol Mode",
       sandboxModeAria: "Select sandbox protocol mode",
-      sandboxModeRest: "REST API v1 (19)",
-      sandboxModeMcp: "MCP 2025-03-26 (11 + 2)",
+      sandboxModeRest: `REST API v1 (${COUNTS.restOpsTotal})`,
+      sandboxModeMcp: `MCP ${MCP_VER} (${COUNTS.mcpToolsTotal} + 2)`,
       sandboxTargetLabel: "Select REST Route or MCP Tool / Method",
       sandboxEnvLabel: "Target Gateway",
       sandboxEnvAria: "Select gateway target environment",
@@ -485,20 +556,20 @@
       sandboxWarnDateOrder: "date_a is later than date_b.",
       sandboxMcpInitTitle: "MCP 2025-03-26 Session Handshake (initialize)",
       sandboxMcpInitDesc: "Initialize Streamable HTTP MCP 2025-03-26 session, negotiate protocolVersion, and obtain Mcp-Session-Id.",
-      sandboxMcpListTitle: "List All 11 MCP Legal Tools (tools/list)",
-      sandboxMcpListDesc: "Discover all 11 canonical Vietnamese legal tools from mcp/tools.json.",
+      sandboxMcpListTitle: `List All ${COUNTS.mcpToolsTotal} MCP Legal Tools (tools/list)`,
+      sandboxMcpListDesc: `Discover all ${COUNTS.mcpToolsTotal} canonical Vietnamese legal tools from mcp/tools.json.`,
       sandboxEdgesUnit: "edges",
       sandboxItemsUnit: "items",
       sandboxToolsUnit: "tools",
       snipGenTitle: "1-Click API & MCP Snippet Generator",
       snipGenDesc:
-        "Pick any of the 19 REST v1 endpoints or 11 MCP 2025-03-26 tools and copy ready-to-run snippets for curl, TypeScript (@dos.ai/law), Python (dos-law), Go (sdks/go), or MCP JSON-RPC.",
+        `Pick any of the ${COUNTS.restOpsTotal} REST v1 endpoints or ${COUNTS.mcpToolsTotal} MCP ${MCP_VER} tools and copy ready-to-run snippets for curl, TypeScript (@dos.ai/law), Python (dos-law), Go (sdks/go), or MCP JSON-RPC.`,
       snipPresetsLabel: "Popular targets:",
       snipPresetsAria: "Popular endpoint presets",
       snipModeLabel: "Protocol mode",
       snipModeAria: "Select protocol mode",
-      snipModeRest: "REST API v1 (19)",
-      snipModeMcp: "MCP Tools (11)",
+      snipModeRest: `REST API v1 (${COUNTS.restOpsTotal})`,
+      snipModeMcp: `MCP Tools (${COUNTS.mcpToolsTotal})`,
       snipTargetLabel: "Select REST Endpoint or MCP Tool",
       snipEnvLabel: "Gateway Environment",
       snipEnvProd: "Production (api.dos.ai)",
@@ -543,6 +614,60 @@
       uriDepthLabel: "Depth",
       uriHintPrefix: "Suggested fix:",
       uriSnippetsTitle: "Copyable API / SDK Snippets for this URI",
+      tplGovToolTitle: "Template ID & Official .gov.vn Download URL Inspector",
+      tplGovToolDesc:
+        "Offline client-side validator for v0.20.0 legal template IDs (proc: / app:, length 5–200) and official Vietnamese government download URLs (HTTPS-only, max 2048 chars, no userinfo/non-default port, hostname strictly matching *.gov.vn, vbpl.vn, or quochoi.vn).",
+      tplIdHeading: "1. Template ID Inspector (TEMPLATE_ID_RE)",
+      tplIdPresetsLabel: "Quick presets:",
+      tplIdPresetsAria: "Template ID quick presets",
+      tplIdPresetProc: "proc: Public Service",
+      tplIdPresetApp: "app: Law Appendix",
+      tplIdPresetBadPrefix: "Invalid prefix",
+      tplIdPresetShort: "Too short",
+      tplIdInputLabel: "Enter Template ID (proc:... or app:...)",
+      tplIdInputPlaceholder: "proc:1.000123-mau-01",
+      tplIdValidTitle: "Valid — Canonical v0.20.0 Template ID",
+      tplIdInvalidTitle: "Invalid Template ID",
+      tplIdFieldNormalized: "Normalized ID (trimmed)",
+      tplIdFieldPrefix: "Source Prefix",
+      tplIdFieldSlug: "Template Identifier",
+      tplIdFieldLength: "Length",
+      tplIdPrefixProcDesc: "proc: · Administrative Procedure (National Public Service Portal)",
+      tplIdPrefixAppDesc: "app: · Normative Legal Document Appendix",
+      tplIdSnippetsTitle: "Copyable Lookup Snippets (REST & CLI)",
+      tplIdErrEmpty: "Enter a Template ID (e.g., proc:1.000123-mau-01).",
+      tplIdErrLength: (len) => `Trimmed length is ${len} chars; must be between 5 and 200 characters.`,
+      tplIdErrFormat: "Must start with proc: or app:, followed by an alphanumeric char and only [A-Za-z0-9._-] (max 191 chars after ':').",
+      tplIdHintFormat: "Valid examples: proc:1.000123-mau-01 or app:vn-nd-2020-123-mau-01",
+      govUrlHeading: "2. Official .gov.vn Download URL Inspector",
+      govUrlPresetsLabel: "Quick presets:",
+      govUrlPresetsAria: "Official government URL quick presets",
+      govUrlPresetDvc: "dichvucong.gov.vn",
+      govUrlPresetVbpl: "vbpl.vn",
+      govUrlPresetQuochoi: "quochoi.vn",
+      govUrlPresetHttp: "HTTP (blocked)",
+      govUrlPresetSpoof: "Spoofed host",
+      govUrlInputLabel: "Enter Official Download URL (HTTPS)",
+      govUrlInputPlaceholder: "https://dichvucong.gov.vn/p/home/dvc-tai-mau-01.docx",
+      govUrlValidTitle: "Valid — Trusted Official Government Download URL",
+      govUrlInvalidTitle: "Rejected by Official Government Download URL Policy",
+      govUrlFieldNormalized: "Normalized Safe URL",
+      govUrlFieldHostname: "Hostname",
+      govUrlFieldMatchedDomain: "Trusted Domain Group",
+      govUrlFieldPort: "Port",
+      govUrlFieldLength: "Length",
+      govUrlPortDefault: "443 (default HTTPS)",
+      govUrlCopyAria: "Copy normalized official download URL",
+      govUrlErrEmpty: "Enter a download URL to inspect.",
+      govUrlErrControl: "URL contains ASCII control characters (0x00–0x1F or 0x7F).",
+      govUrlErrWhitespace: "URL must not contain internal whitespace.",
+      govUrlErrTooLong: (len) => `URL length is ${len} chars (exceeds 2048-character limit).`,
+      govUrlErrParse: "Unable to parse as a valid URL.",
+      govUrlErrHttps: "HTTPS protocol is strictly required (http:// and other schemes are rejected).",
+      govUrlErrUserinfo: "Embedded userinfo credentials (user:pass@) are forbidden.",
+      govUrlErrPort: (port) => `Non-default port (:${port}) is forbidden; only empty or 443 is allowed.`,
+      govUrlErrHost: (host) => `Hostname "${host}" does not match *.gov.vn, vbpl.vn, or quochoi.vn.`,
+      govUrlHintHost: "Only HTTPS URLs hosted on *.gov.vn (e.g., dichvucong.gov.vn, anle.toaan.gov.vn), vbpl.vn, or quochoi.vn are permitted.",
       whToolTitle: "HMAC-SHA256 Webhook Signature Tester (Web Crypto)",
       whWarningTitle: "Security Notice:",
       whWarningBody:
@@ -588,7 +713,7 @@
       colLicense: "License & Access",
       rowSdkTitle: "TypeScript (@dos.ai/law), Python (dos-law), Go (sdks/go), PHP (sdks/php), .NET (sdks/dotnet) SDKs & dos-law-check CLI",
       rowSdkLicense: "Apache-2.0 · Public on GitHub",
-      rowMcpTitle: "MCP Registry (server.json, 11 Tools), 13 CLI/IDE Configs, Agent Skills & Workflows",
+      rowMcpTitle: `MCP Registry (server.json, ${COUNTS.mcpToolsTotal} Tools), ${COUNTS.localConfigsTotal} CLI/IDE Configs, ${COUNTS.skillsTotal} Agent Skills & Workflows`,
       rowMcpLicense: "Apache-2.0 · Public on GitHub",
       rowSpecTitle: "Canonical ELI/AKN URI, EvidencePack, Webhook & 8-Axis Benchmark Specs",
       rowSpecLicense: "Apache-2.0 · No corpus dumps or secrets",
@@ -626,7 +751,7 @@
       targetFileLabel: "Target config file:",
       cliInitLabel: "Safe init/merge command (dos-law-check):",
       customGptPromptTitle: "Anti-Hallucination Custom GPT Instructions",
-      customGptOpsTitle: "10 Read-Only Operations Included in openapi-custom-gpt.json",
+      customGptOpsTitle: `${COUNTS.customGptOpsTotal} Read-Only Operations Included in openapi-custom-gpt.json`,
       copyJsonBtn: "Copy JSON Schema",
       copyInstructionsBtn: "Copy Instructions",
       localConfigTabAria: "Select local CLI or IDE client",
@@ -1136,7 +1261,7 @@
     return container;
   }
 
-  // --- Render 11 MCP Tools ---
+  // --- Render MCP Tools ---
   function renderMcpTools() {
     const listEl = document.getElementById("mcp-tools-list");
     const statusEl = document.getElementById("mcp-status");
@@ -1477,8 +1602,17 @@
           "# Kiểm tra REST v1 & OpenAPI / Verify REST v1 & OpenAPI",
           'DOS_API_KEY="dos_sk_..." npx --package @dos.ai/law dos-law-check rest-check',
           "",
-          "# Kiểm tra bắt tay MCP 2025-03-26 & 11 công cụ / Verify MCP handshake",
+          `# Kiểm tra bắt tay MCP ${MCP_VER} & ${COUNTS.mcpToolsTotal} công cụ / Verify MCP handshake`,
           'DOS_API_KEY="dos_sk_..." npx --package @dos.ai/law dos-law-check mcp-check',
+          "",
+          "# Tìm kiếm pháp luật nhanh / Search Vietnamese laws via CLI",
+          'DOS_API_KEY="dos_sk_..." npx --package @dos.ai/law dos-law-check search "hóa đơn điện tử" --as-of 2026-01-01 --limit 5',
+          "",
+          "# Tra cứu biểu mẫu pháp lý chính thức (v0.21.0+) / Search official legal templates (v0.21.0+)",
+          'DOS_API_KEY="dos_sk_..." npx --package @dos.ai/law dos-law-check templates --query "đăng ký doanh nghiệp" --status valid',
+          "",
+          "# Tra cứu Án lệ TANDTC (v0.21.0+) / Search Supreme People's Court precedents (v0.21.0+)",
+          'DOS_API_KEY="dos_sk_..." npx --package @dos.ai/law dos-law-check precedents --domain dan-su --status active',
           "",
           "# Sinh hoặc gộp cấu hình cục bộ / Init or merge local config",
           "npx --package @dos.ai/law dos-law-check init cursor --write .cursor/mcp.json",
@@ -2074,6 +2208,340 @@
       el("h4", { className: "gpt-subheading" }, t("uriSnippetsTitle")),
       renderSnippetSwitcher("uri", "inspector", snippets, state.uriSnippetTabs, renderUriInspector)
     );
+  }
+
+  // --- Interactive Playground 1b: Template ID & Official .gov.vn Download URL Inspector ---
+  const TEMPLATE_ID_RE = /^(?:proc|app):[A-Za-z0-9][A-Za-z0-9._-]{0,190}$/;
+  const OFFICIAL_GOV_HOSTNAME_RE =
+    /^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+(?:gov\.vn|vbpl\.vn|quochoi\.vn)$|^(?:vbpl\.vn|quochoi\.vn)$/;
+  const ASCII_CONTROL_RE = /[\u0000-\u001f\u007f]/;
+  const WHITESPACE_RE = /\s/;
+  const MAX_OFFICIAL_GOV_URL_LENGTH = 2048;
+
+  function isValidTemplateId(id) {
+    if (typeof id !== "string") return false;
+    const trimmed = id.trim();
+    return trimmed.length >= 5 && trimmed.length <= 200 && TEMPLATE_ID_RE.test(trimmed);
+  }
+
+  function inspectTemplateId(raw) {
+    if (typeof raw !== "string") {
+      return {
+        valid: false,
+        reasonCode: "EMPTY",
+        reason: t("tplIdErrEmpty"),
+        hint: t("tplIdHintFormat"),
+      };
+    }
+    const trimmed = raw.trim();
+    if (!trimmed) {
+      return {
+        valid: false,
+        reasonCode: "EMPTY",
+        reason: t("tplIdErrEmpty"),
+        hint: t("tplIdHintFormat"),
+      };
+    }
+    if (trimmed.length < 5 || trimmed.length > 200) {
+      return {
+        valid: false,
+        reasonCode: "LENGTH",
+        reason: t("tplIdErrLength", trimmed.length),
+        hint: t("tplIdHintFormat"),
+      };
+    }
+    if (!TEMPLATE_ID_RE.test(trimmed)) {
+      return {
+        valid: false,
+        reasonCode: "FORMAT",
+        reason: t("tplIdErrFormat"),
+        hint: t("tplIdHintFormat"),
+      };
+    }
+    const colonIdx = trimmed.indexOf(":");
+    const prefix = trimmed.slice(0, colonIdx);
+    const slug = trimmed.slice(colonIdx + 1);
+    return {
+      valid: true,
+      normalized: trimmed,
+      prefix,
+      slug,
+      length: trimmed.length,
+    };
+  }
+
+  function sanitizeOfficialGovDownloadUrl(raw) {
+    const res = inspectOfficialGovDownloadUrl(raw);
+    return res.valid ? res.normalized : null;
+  }
+
+  function inspectOfficialGovDownloadUrl(raw) {
+    if (typeof raw !== "string") {
+      return {
+        valid: false,
+        reasonCode: "EMPTY",
+        reason: t("govUrlErrEmpty"),
+        hint: t("govUrlHintHost"),
+      };
+    }
+    if (ASCII_CONTROL_RE.test(raw)) {
+      return {
+        valid: false,
+        reasonCode: "CONTROL_CHAR",
+        reason: t("govUrlErrControl"),
+        hint: t("govUrlHintHost"),
+      };
+    }
+    const trimmed = raw.trim();
+    if (!trimmed) {
+      return {
+        valid: false,
+        reasonCode: "EMPTY",
+        reason: t("govUrlErrEmpty"),
+        hint: t("govUrlHintHost"),
+      };
+    }
+    if (trimmed.length > MAX_OFFICIAL_GOV_URL_LENGTH) {
+      return {
+        valid: false,
+        reasonCode: "TOO_LONG",
+        reason: t("govUrlErrTooLong", trimmed.length),
+        hint: t("govUrlHintHost"),
+      };
+    }
+    if (WHITESPACE_RE.test(trimmed)) {
+      return {
+        valid: false,
+        reasonCode: "WHITESPACE",
+        reason: t("govUrlErrWhitespace"),
+        hint: t("govUrlHintHost"),
+      };
+    }
+    let parsed;
+    try {
+      parsed = new URL(trimmed);
+    } catch {
+      return {
+        valid: false,
+        reasonCode: "INVALID_URL",
+        reason: t("govUrlErrParse"),
+        hint: t("govUrlHintHost"),
+      };
+    }
+    if (parsed.protocol !== "https:") {
+      return {
+        valid: false,
+        reasonCode: "HTTPS_REQUIRED",
+        reason: t("govUrlErrHttps"),
+        hint: t("govUrlHintHost"),
+      };
+    }
+    if (parsed.username !== "" || parsed.password !== "") {
+      return {
+        valid: false,
+        reasonCode: "USERINFO_FORBIDDEN",
+        reason: t("govUrlErrUserinfo"),
+        hint: t("govUrlHintHost"),
+      };
+    }
+    if (parsed.port !== "" && parsed.port !== "443") {
+      return {
+        valid: false,
+        reasonCode: "NON_DEFAULT_PORT",
+        reason: t("govUrlErrPort", parsed.port),
+        hint: t("govUrlHintHost"),
+      };
+    }
+    const hostname = parsed.hostname.toLowerCase();
+    if (!OFFICIAL_GOV_HOSTNAME_RE.test(hostname)) {
+      return {
+        valid: false,
+        reasonCode: "UNTRUSTED_HOSTNAME",
+        reason: t("govUrlErrHost", hostname),
+        hint: t("govUrlHintHost"),
+      };
+    }
+    const normalized = parsed.toString();
+    if (normalized.length > MAX_OFFICIAL_GOV_URL_LENGTH) {
+      return {
+        valid: false,
+        reasonCode: "TOO_LONG",
+        reason: t("govUrlErrTooLong", normalized.length),
+        hint: t("govUrlHintHost"),
+      };
+    }
+    if (ASCII_CONTROL_RE.test(normalized) || WHITESPACE_RE.test(normalized)) {
+      return {
+        valid: false,
+        reasonCode: "CONTROL_CHAR",
+        reason: t("govUrlErrControl"),
+        hint: t("govUrlHintHost"),
+      };
+    }
+    const matchedDomain = hostname.endsWith(".gov.vn")
+      ? "*.gov.vn"
+      : hostname === "vbpl.vn" || hostname.endsWith(".vbpl.vn")
+        ? "vbpl.vn"
+        : hostname === "quochoi.vn" || hostname.endsWith(".quochoi.vn")
+          ? "quochoi.vn"
+          : hostname;
+    return {
+      valid: true,
+      normalized,
+      hostname,
+      matchedDomain,
+      port: parsed.port || "443",
+      length: normalized.length,
+    };
+  }
+
+  function renderTemplateIdInspector() {
+    const inputEl = document.getElementById("tpl-id-input");
+    const outEl = document.getElementById("tpl-id-output");
+    if (!inputEl || !outEl) return;
+    outEl.replaceChildren();
+
+    const res = inspectTemplateId(inputEl.value);
+    inputEl.setAttribute("aria-invalid", res.valid ? "false" : "true");
+
+    if (!res.valid) {
+      outEl.append(
+        el(
+          "div",
+          { className: "status-banner status-invalid" },
+          el("span", { className: "status-banner-title" }, `✕ ${t("tplIdInvalidTitle")}`),
+          el("div", { className: "status-banner-detail" }, res.reason),
+          res.hint
+            ? el("div", { className: "status-banner-detail" }, `${t("uriHintPrefix")} ${res.hint}`)
+            : null
+        )
+      );
+      return;
+    }
+
+    const prefixDesc = res.prefix === "proc" ? t("tplIdPrefixProcDesc") : t("tplIdPrefixAppDesc");
+    const cliSnippet = [
+      `# REST v1: GET /v1/law/templates/${encodeURIComponent(res.normalized)}`,
+      `curl -sS "https://api.dos.ai/v1/law/templates/${encodeURIComponent(res.normalized)}" \\`,
+      '  -H "Authorization: Bearer ${DOS_API_KEY}"',
+      "",
+      "# CLI (v0.21.0+): dos-law-check templates",
+      `DOS_API_KEY="dos_sk_..." npx --package @dos.ai/law dos-law-check templates --id ${JSON.stringify(res.normalized)}`,
+      `npx --package @dos.ai/law dos-law-check templates --validate-id ${JSON.stringify(res.normalized)}`,
+    ].join("\n");
+
+    outEl.append(
+      el(
+        "div",
+        { className: "status-banner status-valid" },
+        el("span", { className: "status-banner-title" }, `✓ ${t("tplIdValidTitle")}`),
+        el("span", { className: "badge badge-free" }, `${res.prefix}:`)
+      ),
+      el(
+        "div",
+        { className: "kv-grid" },
+        el(
+          "div",
+          { className: "kv-card" },
+          el("span", { className: "kv-label" }, t("tplIdFieldNormalized")),
+          el("code", {}, res.normalized)
+        ),
+        el(
+          "div",
+          { className: "kv-card" },
+          el("span", { className: "kv-label" }, t("tplIdFieldPrefix")),
+          el("span", {}, prefixDesc)
+        ),
+        el(
+          "div",
+          { className: "kv-card" },
+          el("span", { className: "kv-label" }, t("tplIdFieldSlug")),
+          el("code", {}, res.slug)
+        ),
+        el(
+          "div",
+          { className: "kv-card" },
+          el("span", { className: "kv-label" }, t("tplIdFieldLength")),
+          el("span", {}, `${res.length} / 200`)
+        )
+      ),
+      el("h4", { className: "gpt-subheading" }, t("tplIdSnippetsTitle")),
+      makeCopyableCode("tpl-id-snippet-code", cliSnippet, `${t("copyBtn")} ${t("tplIdSnippetsTitle")}`)
+    );
+  }
+
+  function renderGovUrlInspector() {
+    const inputEl = document.getElementById("gov-url-input");
+    const outEl = document.getElementById("gov-url-output");
+    if (!inputEl || !outEl) return;
+    outEl.replaceChildren();
+
+    const res = inspectOfficialGovDownloadUrl(inputEl.value);
+    inputEl.setAttribute("aria-invalid", res.valid ? "false" : "true");
+
+    if (!res.valid) {
+      outEl.append(
+        el(
+          "div",
+          { className: "status-banner status-invalid" },
+          el("span", { className: "status-banner-title" }, `✕ ${t("govUrlInvalidTitle")}`),
+          el("span", { className: "badge" }, res.reasonCode),
+          el("div", { className: "status-banner-detail" }, res.reason),
+          res.hint
+            ? el("div", { className: "status-banner-detail" }, `${t("uriHintPrefix")} ${res.hint}`)
+            : null
+        )
+      );
+      return;
+    }
+
+    outEl.append(
+      el(
+        "div",
+        { className: "status-banner status-valid" },
+        el("span", { className: "status-banner-title" }, `✓ ${t("govUrlValidTitle")}`),
+        el("span", { className: "badge badge-free" }, res.matchedDomain)
+      ),
+      el(
+        "div",
+        { className: "kv-grid" },
+        el(
+          "div",
+          { className: "kv-card" },
+          el("span", { className: "kv-label" }, t("govUrlFieldHostname")),
+          el("code", {}, res.hostname)
+        ),
+        el(
+          "div",
+          { className: "kv-card" },
+          el("span", { className: "kv-label" }, t("govUrlFieldMatchedDomain")),
+          el("code", {}, res.matchedDomain)
+        ),
+        el(
+          "div",
+          { className: "kv-card" },
+          el("span", { className: "kv-label" }, t("govUrlFieldPort")),
+          el("span", {}, t("govUrlPortDefault"))
+        ),
+        el(
+          "div",
+          { className: "kv-card" },
+          el("span", { className: "kv-label" }, t("govUrlFieldLength")),
+          el("span", {}, `${res.length} / ${MAX_OFFICIAL_GOV_URL_LENGTH}`)
+        )
+      ),
+      el(
+        "div",
+        { className: "kv-card" },
+        el("span", { className: "kv-label" }, t("govUrlFieldNormalized")),
+        makeInlineCopyBadge("gov-url-normalized-code", res.normalized, t("govUrlCopyAria"))
+      )
+    );
+  }
+
+  function renderTemplateGovInspector() {
+    renderTemplateIdInspector();
+    renderGovUrlInspector();
   }
 
   // --- Interactive Playground 2: HMAC-SHA256 Webhook Signature Tester ---
@@ -6428,6 +6896,7 @@
     renderSnippetGenerator();
     populateUriComposerTypes();
     renderUriInspector();
+    renderTemplateGovInspector();
     renderWebhookTester();
   }
 
@@ -6529,6 +6998,52 @@
     });
   }
 
+  const tplIdInputEl = document.getElementById("tpl-id-input");
+  const tplIdClearBtn = document.getElementById("tpl-id-clear-btn");
+  if (tplIdInputEl) {
+    tplIdInputEl.addEventListener("input", () => {
+      renderTemplateIdInspector();
+    });
+  }
+  if (tplIdClearBtn && tplIdInputEl) {
+    tplIdClearBtn.addEventListener("click", () => {
+      tplIdInputEl.value = "";
+      tplIdInputEl.focus();
+      renderTemplateIdInspector();
+    });
+  }
+  for (const btn of document.querySelectorAll(".tpl-id-preset-btn")) {
+    btn.addEventListener("click", () => {
+      if (tplIdInputEl && btn.dataset.tplIdPreset) {
+        tplIdInputEl.value = btn.dataset.tplIdPreset;
+        renderTemplateIdInspector();
+      }
+    });
+  }
+
+  const govUrlInputEl = document.getElementById("gov-url-input");
+  const govUrlClearBtn = document.getElementById("gov-url-clear-btn");
+  if (govUrlInputEl) {
+    govUrlInputEl.addEventListener("input", () => {
+      renderGovUrlInspector();
+    });
+  }
+  if (govUrlClearBtn && govUrlInputEl) {
+    govUrlClearBtn.addEventListener("click", () => {
+      govUrlInputEl.value = "";
+      govUrlInputEl.focus();
+      renderGovUrlInspector();
+    });
+  }
+  for (const btn of document.querySelectorAll(".gov-url-preset-btn")) {
+    btn.addEventListener("click", () => {
+      if (govUrlInputEl && btn.dataset.govUrlPreset) {
+        govUrlInputEl.value = btn.dataset.govUrlPreset;
+        renderGovUrlInspector();
+      }
+    });
+  }
+
   const whSecretEl = document.getElementById("wh-secret");
   const whTimestampEl = document.getElementById("wh-timestamp");
   const whBodyEl = document.getElementById("wh-body");
@@ -6616,6 +7131,12 @@
     validateIsoDate,
     isPrivateOrLocalHostname,
     parseAndValidateCanonicalUri,
+    TEMPLATE_ID_RE,
+    isValidTemplateId,
+    inspectTemplateId,
+    sanitizeOfficialGovDownloadUrl,
+    inspectOfficialGovDownloadUrl,
+    renderTemplateGovInspector,
     computeBrowserHmacSha256,
     constantTimeEqual,
     getSandboxTargets,

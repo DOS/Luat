@@ -28,14 +28,14 @@
     <title>DOS/Luat — Cổng Tài liệu Pháp lý Việt Nam &amp; MCP {{MCP_PROTOCOL_VERSION}}</title>
     <meta
       name="description"
-      content="Cổng tài liệu tương tác song ngữ Việt–Anh cho DOS/Luat (Apache-2.0): 11 công cụ MCP 2025-03-26, OpenAPI v1, cấu hình Claude/ChatGPT/Gemini/VS Code, SDK TypeScript/Python/Go/PHP/.NET và llms.txt cho api.dos.ai và luat.app."
+      content="Cổng tài liệu tương tác song ngữ Việt–Anh cho DOS/Luat (Apache-2.0): {{MCP_TOOLS_TOTAL}} công cụ MCP {{MCP_PROTOCOL_VERSION}}, {{REST_OPS_TOTAL}} thao tác OpenAPI v1 trên {{REST_PATHS_TOTAL}} đường dẫn, cấu hình Claude/ChatGPT/Gemini/VS Code, SDK TypeScript/Python/Go/PHP/.NET/Java/Rust và llms.txt cho api.dos.ai và luat.app."
     />
     <meta property="og:type" content="website" />
     <meta property="og:site_name" content="DOS/Luat — Luat.app Developer Portal" />
     <meta property="og:title" content="DOS/Luat — Vietnamese Legal Intelligence &amp; MCP {{MCP_PROTOCOL_VERSION}}" />
     <meta
       property="og:description"
-      content="Bilingual open-ecosystem developer portal for Luat.app &amp; api.dos.ai: 11 MCP tools, 19 REST v1 endpoints, TypeScript/Python/Go/PHP/.NET SDKs, 6 Agent Skills, and llms.txt."
+      content="Bilingual open-ecosystem developer portal for Luat.app &amp; api.dos.ai: {{MCP_TOOLS_TOTAL}} MCP tools, {{REST_OPS_TOTAL}} REST v1 endpoints across {{REST_PATHS_TOTAL}} paths, TypeScript/Python/Go/PHP/.NET/Java/Rust SDKs, {{SKILLS_TOTAL}} Agent Skills, and llms.txt."
     />
     <meta property="og:url" content="https://dos.github.io/Luat/" />
     <meta property="og:image" content="https://dos.github.io/Luat/favicon.svg" />
@@ -69,7 +69,7 @@
         <nav class="primary-nav" aria-label="Điều hướng chính" data-i18n-aria="navLabel">
           <ul>
             <li><a href="#connectors" data-i18n="navConnectors">Bộ kết nối AI</a></li>
-            <li><a href="#mcp-tools" data-i18n="navMcp">11 công cụ MCP</a></li>
+            <li><a href="#mcp-tools" data-i18n="navMcp">{{MCP_TOOLS_TOTAL}} công cụ MCP</a></li>
             <li><a href="#rest-api" data-i18n="navRest">REST API v1</a></li>
             <li><a href="#quickstart" data-i18n="navQuickstart">Bắt đầu nhanh &amp; SDK</a></li>
             <li><a href="#interactive-tools" data-i18n="navTools">Sandbox &amp; Công cụ</a></li>
@@ -110,12 +110,15 @@
           </h1>
 
           <p class="hero-lead" data-i18n="heroLead">
-            Tài liệu tương tác song ngữ cho hệ sinh thái mở DOS/Luat: kết nối trực tiếp máy chủ Remote MCP tại api.dos.ai/mcp/law, tra cứu 11 công cụ MCP 2025-03-26, 19 thao tác REST v1 và cấu hình sẵn cho Claude, ChatGPT, Gemini, Codex, VS Code, Cursor.
+            Tài liệu tương tác song ngữ cho hệ sinh thái mở DOS/Luat: kết nối trực tiếp máy chủ Remote MCP tại api.dos.ai/mcp/law, tra cứu {{MCP_TOOLS_TOTAL}} công cụ MCP {{MCP_PROTOCOL_VERSION}}, {{REST_OPS_TOTAL}} thao tác REST v1 trên {{REST_PATHS_TOTAL}} đường dẫn, {{SKILLS_TOTAL}} Agent Skills và cấu hình sẵn cho Claude, ChatGPT, Gemini, Codex, VS Code, Cursor.
           </p>
 
           <div class="hero-actions">
             <a class="btn btn-primary" href="https://luat.app" target="_blank" rel="noopener noreferrer" data-i18n="ctaLuatApp">
               Tra cứu miễn phí trên Luat.app ↗
+            </a>
+            <a class="btn btn-teal" href="https://docs.luat.app" target="_blank" rel="noopener noreferrer" data-i18n="ctaDocsHub">
+              Tài liệu GitBook (docs.luat.app) ↗
             </a>
             <a class="btn" href="https://beta.luat.app" target="_blank" rel="noopener noreferrer" data-i18n="ctaBetaLuat">
               Thử nghiệm beta.luat.app ↗
@@ -142,19 +145,19 @@
 
           <div class="stats-grid" id="hero-stats">
             <div class="stat-card">
-              <span class="stat-value" id="stat-mcp-total">11</span>
-              <span class="stat-label" data-i18n="statMcpLabel">Công cụ MCP (9 Miễn phí · 2 Trả phí)</span>
+              <span class="stat-value" id="stat-mcp-total">{{MCP_TOOLS_TOTAL}}</span>
+              <span class="stat-label" data-i18n="statMcpLabel">Công cụ MCP ({{MCP_TOOLS_FREE}} Miễn phí · {{MCP_TOOLS_PAID}} Trả phí)</span>
             </div>
             <div class="stat-card">
-              <span class="stat-value" id="stat-rest-total">19</span>
-              <span class="stat-label" data-i18n="statRestLabel">Thao tác REST v1 trên 17 đường dẫn</span>
+              <span class="stat-value" id="stat-rest-total">{{REST_OPS_TOTAL}}</span>
+              <span class="stat-label" data-i18n="statRestLabel">Thao tác REST v1 trên {{REST_PATHS_TOTAL}} đường dẫn</span>
             </div>
             <div class="stat-card">
-              <span class="stat-value" id="stat-configs-total">13</span>
+              <span class="stat-value" id="stat-configs-total">{{LOCAL_CONFIGS_TOTAL}}</span>
               <span class="stat-label" data-i18n="statConfigsLabel">Mẫu cấu hình CLI/IDE sao chép 1 chạm</span>
             </div>
             <div class="stat-card">
-              <span class="stat-value" id="stat-gpt-total">10</span>
+              <span class="stat-value" id="stat-gpt-total">{{CUSTOM_GPT_OPS_TOTAL}}</span>
               <span class="stat-label" data-i18n="statGptLabel">Thao tác Custom GPT chỉ đọc</span>
             </div>
           </div>
@@ -222,25 +225,25 @@
 
             <article class="track-card">
               <div class="track-header">
-                <h3 data-i18n="trackLocalTitle">Hướng B — Cấu hình CLI &amp; IDE cục bộ (13 mẫu trực tiếp từ mcp/configs/*)</h3>
-                <span class="badge" data-i18n="badgeLocalConfig">13 cấu hình chuẩn</span>
+                <h3 data-i18n="trackLocalTitle">Hướng B — Cấu hình CLI &amp; IDE cục bộ ({{LOCAL_CONFIGS_TOTAL}} mẫu trực tiếp từ mcp/configs/*)</h3>
+                <span class="badge" data-i18n="badgeLocalConfig">{{LOCAL_CONFIGS_TOTAL}} cấu hình chuẩn</span>
               </div>
               <p class="track-desc" data-i18n="trackLocalDesc">
                 Chọn công cụ lập trình của bạn để xem đúng tệp cấu hình từ <code>mcp/configs/</code> và lệnh khởi tạo không ghi đè dữ liệu hiện có bằng <code>dos-law-check init</code>.
               </p>
 
               <div id="local-configs-mount">
-                <noscript>Bật JavaScript để chuyển đổi tương tác giữa 13 cấu hình CLI/IDE.</noscript>
+                <noscript>Bật JavaScript để chuyển đổi tương tác giữa {{LOCAL_CONFIGS_TOTAL}} cấu hình CLI/IDE.</noscript>
               </div>
             </article>
 
             <article class="track-card">
               <div class="track-header">
                 <h3 data-i18n="trackGptTitle">Hướng C — ChatGPT Custom GPT Actions (OpenAPI 3.1.0 rút gọn)</h3>
-                <span class="badge badge-free" data-i18n="badgeReadOnly10">● 10 thao tác chỉ đọc</span>
+                <span class="badge badge-free" data-i18n="badgeReadOnly10">● {{CUSTOM_GPT_OPS_TOTAL}} thao tác chỉ đọc</span>
               </div>
               <p class="track-desc" data-i18n="trackGptDesc">
-                Dành riêng cho GPT Builder: schema rút gọn từ <code>connectors/chatgpt/openapi-custom-gpt.json</code> với toàn bộ 10 thao tác chỉ đọc (<code>x-openai-isConsequential: false</code>, tuyệt đối không chứa <code>tenant_org_id</code>).
+                Dành riêng cho GPT Builder: schema rút gọn từ <code>connectors/chatgpt/openapi-custom-gpt.json</code> với toàn bộ {{CUSTOM_GPT_OPS_TOTAL}} thao tác chỉ đọc (<code>x-openai-isConsequential: false</code>, tuyệt đối không chứa <code>tenant_org_id</code>).
               </p>
 
               <div class="hero-actions">
@@ -262,7 +265,7 @@
         <div class="container">
           <div class="section-head">
             <div>
-              <h2 data-i18n="mcpTitle">2. Danh mục 11 công cụ MCP (MCP 2025-03-26)</h2>
+              <h2 data-i18n="mcpTitle">2. Danh mục {{MCP_TOOLS_TOTAL}} công cụ MCP (MCP {{MCP_PROTOCOL_VERSION}})</h2>
               <p data-i18n="mcpLead">
                 Được đồng bộ trực tiếp từ <code>mcp/tools.json</code>. Mỗi công cụ trả về <code>EvidencePack</code> gắn chặt Canonical ELI/AKN URI và <code>version_id</code> bất biến.
               </p>
@@ -281,9 +284,9 @@
               />
             </div>
             <div class="filter-pills" role="group" aria-label="Lọc theo gói MCP" data-i18n-aria="mcpTierFilterAria">
-              <button type="button" class="pill-btn" data-mcp-tier="all" aria-pressed="true" data-i18n="filterAllMcp">Tất cả (11)</button>
-              <button type="button" class="pill-btn" data-mcp-tier="free" aria-pressed="false" data-i18n="filterFreeMcp">● Miễn phí (9)</button>
-              <button type="button" class="pill-btn" data-mcp-tier="paid" aria-pressed="false" data-i18n="filterPaidMcp">◆ Trả phí / Tenant (2)</button>
+              <button type="button" class="pill-btn" data-mcp-tier="all" aria-pressed="true" data-i18n="filterAllMcp">Tất cả ({{MCP_TOOLS_TOTAL}})</button>
+              <button type="button" class="pill-btn" data-mcp-tier="free" aria-pressed="false" data-i18n="filterFreeMcp">● Miễn phí ({{MCP_TOOLS_FREE}})</button>
+              <button type="button" class="pill-btn" data-mcp-tier="paid" aria-pressed="false" data-i18n="filterPaidMcp">◆ Trả phí / Tenant ({{MCP_TOOLS_PAID}})</button>
             </div>
           </div>
 
@@ -298,7 +301,7 @@
             <div>
               <h2 data-i18n="restTitle">3. Trình khám phá REST API v1 (OpenAPI 3.1.0)</h2>
               <p data-i18n="restLead">
-                Đọc trực tiếp từ <code>docs/openapi-v1.yaml</code> với máy chủ gốc <code>https://api.dos.ai/v1/law</code>. Bao gồm 11 tuyến tra cứu miễn phí và 8 tuyến tuân thủ, webhook &amp; ghi chú theo tenant.
+                Đọc trực tiếp từ <code>docs/openapi-v1.yaml</code> với máy chủ gốc <code>https://api.dos.ai/v1/law</code>. Bao gồm {{REST_OPS_FREE}} tuyến tra cứu miễn phí và {{REST_OPS_PAID}} tuyến tuân thủ, webhook &amp; ghi chú theo tenant trên {{REST_PATHS_TOTAL}} đường dẫn.
               </p>
             </div>
             <a class="btn" href="./openapi-v1.yaml" target="_blank" data-i18n="viewOpenApiBtn">
@@ -318,9 +321,9 @@
               />
             </div>
             <div class="filter-pills" role="group" aria-label="Lọc theo gói REST" data-i18n-aria="restTierFilterAria">
-              <button type="button" class="pill-btn" data-rest-tier="all" aria-pressed="true" data-i18n="filterAllRest">Tất cả (19)</button>
-              <button type="button" class="pill-btn" data-rest-tier="free" aria-pressed="false" data-i18n="filterFreeRest">● Miễn phí (11)</button>
-              <button type="button" class="pill-btn" data-rest-tier="paid" aria-pressed="false" data-i18n="filterPaidRest">◆ Trả phí / Tenant (8)</button>
+              <button type="button" class="pill-btn" data-rest-tier="all" aria-pressed="true" data-i18n="filterAllRest">Tất cả ({{REST_OPS_TOTAL}})</button>
+              <button type="button" class="pill-btn" data-rest-tier="free" aria-pressed="false" data-i18n="filterFreeRest">● Miễn phí ({{REST_OPS_FREE}})</button>
+              <button type="button" class="pill-btn" data-rest-tier="paid" aria-pressed="false" data-i18n="filterPaidRest">◆ Trả phí / Tenant ({{REST_OPS_PAID}})</button>
             </div>
             <div class="filter-pills" role="group" aria-label="Lọc theo phương thức HTTP" data-i18n-aria="restMethodFilterAria">
               <button type="button" class="pill-btn" data-rest-method="ALL" aria-pressed="true" data-i18n="filterMethodAll">Mọi Method</button>
@@ -349,7 +352,7 @@
           <div id="quickstart-mount"></div>
 
           <div class="errors-block">
-            <h3 data-i18n="errorsTitle">13 mã lỗi chuẩn (LawErrorCode) &amp; xử lý HTTP Gateway</h3>
+            <h3 data-i18n="errorsTitle">{{ERROR_CODES_TOTAL}} mã lỗi chuẩn (LawErrorCode) &amp; xử lý HTTP Gateway</h3>
             <p class="catalog-desc" data-i18n="errorsLead">
               Khi gặp <code>402 Payment Required</code>, <code>429 Too Many Requests</code> hoặc <code>503 Service Unavailable</code>, luôn kiểm tra header <code>Retry-After</code> và lưu lại <code>X-Request-Id</code> để đối chiếu.
             </p>
@@ -376,7 +379,7 @@
                 <span class="badge badge-free" data-i18n="badgeOfflineSandbox">● Offline Sandbox (0 kết nối mạng)</span>
               </div>
               <p class="track-desc" data-i18n="sandboxDesc">
-                Thử nghiệm tương tác toàn bộ 19 tuyến REST v1 và 11 công cụ MCP 2025-03-26 (kèm initialize &amp; tools/list) ngay trên trình duyệt: kiểm tra cú pháp Canonical URI (vn/...) và ngày ISO (YYYY-MM-DD), xem thẻ EvidencePack trực quan, payload JSON-RPC/HTTP thô và sao chép lệnh chạy thật với $DOS_API_KEY.
+                Thử nghiệm tương tác toàn bộ {{REST_OPS_TOTAL}} tuyến REST v1 và {{MCP_TOOLS_TOTAL}} công cụ MCP {{MCP_PROTOCOL_VERSION}} (kèm initialize &amp; tools/list) ngay trên trình duyệt: kiểm tra cú pháp Canonical URI (vn/...) và ngày ISO (YYYY-MM-DD), xem thẻ EvidencePack trực quan, payload JSON-RPC/HTTP thô và sao chép lệnh chạy thật với $DOS_API_KEY.
               </p>
 
               <div class="playground-presets">
@@ -397,8 +400,8 @@
                 <div class="playground-field">
                   <span class="preset-label" data-i18n="sandboxModeLabel">Giao thức Sandbox</span>
                   <div class="filter-pills" role="group" aria-label="Chọn giao thức Sandbox" data-i18n-aria="sandboxModeAria">
-                    <button type="button" id="sandbox-mode-rest" class="pill-btn" data-sandbox-mode="rest" aria-pressed="true" data-i18n="sandboxModeRest">REST API v1 (19)</button>
-                    <button type="button" id="sandbox-mode-mcp" class="pill-btn" data-sandbox-mode="mcp" aria-pressed="false" data-i18n="sandboxModeMcp">MCP 2025-03-26 (11 + 2)</button>
+                    <button type="button" id="sandbox-mode-rest" class="pill-btn" data-sandbox-mode="rest" aria-pressed="true" data-i18n="sandboxModeRest">REST API v1 ({{REST_OPS_TOTAL}})</button>
+                    <button type="button" id="sandbox-mode-mcp" class="pill-btn" data-sandbox-mode="mcp" aria-pressed="false" data-i18n="sandboxModeMcp">MCP {{MCP_PROTOCOL_VERSION}} ({{MCP_TOOLS_TOTAL}} + 2)</button>
                   </div>
                 </div>
 
@@ -509,7 +512,7 @@
                 <span class="badge badge-free" data-i18n="badgeClientOnly">● 100% Trình duyệt</span>
               </div>
               <p class="track-desc" data-i18n="snipGenDesc">
-                Chọn bất kỳ tuyến REST v1 (19 thao tác) hoặc công cụ MCP 2025-03-26 (11 công cụ) để lấy ngay đoạn mã chạy thật cho curl, TypeScript (@dos.ai/law), Python (dos-law), Go (sdks/go) và MCP JSON-RPC.
+                Chọn bất kỳ tuyến REST v1 ({{REST_OPS_TOTAL}} thao tác) hoặc công cụ MCP {{MCP_PROTOCOL_VERSION}} ({{MCP_TOOLS_TOTAL}} công cụ) để lấy ngay đoạn mã chạy thật cho curl, TypeScript (@dos.ai/law), Python (dos-law), Go (sdks/go) và MCP JSON-RPC.
               </p>
 
               <div class="playground-presets">
@@ -527,8 +530,8 @@
                 <div class="playground-field">
                   <span class="preset-label" data-i18n="snipModeLabel">Chế độ giao thức</span>
                   <div class="filter-pills" role="group" aria-label="Chọn loại giao thức" data-i18n-aria="snipModeAria">
-                    <button type="button" id="snippet-mode-rest" class="pill-btn" data-snippet-mode="rest" aria-pressed="true" data-i18n="snipModeRest">REST API v1 (19)</button>
-                    <button type="button" id="snippet-mode-mcp" class="pill-btn" data-snippet-mode="mcp" aria-pressed="false" data-i18n="snipModeMcp">Công cụ MCP (11)</button>
+                    <button type="button" id="snippet-mode-rest" class="pill-btn" data-snippet-mode="rest" aria-pressed="true" data-i18n="snipModeRest">REST API v1 ({{REST_OPS_TOTAL}})</button>
+                    <button type="button" id="snippet-mode-mcp" class="pill-btn" data-snippet-mode="mcp" aria-pressed="false" data-i18n="snipModeMcp">Công cụ MCP ({{MCP_TOOLS_TOTAL}})</button>
                   </div>
                 </div>
 
@@ -667,6 +670,81 @@
               <div id="uri-inspector-output" class="playground-output" aria-live="polite"></div>
             </article>
 
+            <article id="template-gov-inspector" class="track-card">
+              <div class="track-header">
+                <h3 data-i18n="tplGovToolTitle">Trình kiểm tra Mã Biểu mẫu (Template ID) &amp; URL Tải chính thức (.gov.vn)</h3>
+                <span class="badge badge-free" data-i18n="badgeClientOnly">● 100% Trình duyệt</span>
+              </div>
+              <p class="track-desc" data-i18n="tplGovToolDesc">
+                Kiểm tra offline cú pháp mã biểu mẫu pháp lý (<code>proc:</code> / <code>app:</code>, dài 5–200 ký tự) và xác thực URL tải xuống chính thức của cơ quan nhà nước Việt Nam (chỉ HTTPS, tối đa 2048 ký tự, không userinfo/cổng lạ, tên miền <code>*.gov.vn</code>, <code>vbpl.vn</code> hoặc <code>quochoi.vn</code>).
+              </p>
+
+              <div class="playground-split">
+                <div class="playground-col inspector-subpanel">
+                  <h4 data-i18n="tplIdHeading">1. Kiểm tra Mã Biểu mẫu (TEMPLATE_ID_RE)</h4>
+                  <div class="playground-presets">
+                    <span class="preset-label" data-i18n="tplIdPresetsLabel">Mẫu nhanh:</span>
+                    <div class="filter-pills" role="group" aria-label="Mẫu mã biểu mẫu nhanh" data-i18n-aria="tplIdPresetsAria">
+                      <button type="button" class="pill-btn tpl-id-preset-btn" data-tpl-id-preset="proc:1.000123-mau-01" data-i18n="tplIdPresetProc">proc: DVCQG</button>
+                      <button type="button" class="pill-btn tpl-id-preset-btn" data-tpl-id-preset="app:vn-nd-2020-123-mau-01" data-i18n="tplIdPresetApp">app: Phụ lục VBQPPL</button>
+                      <button type="button" class="pill-btn tpl-id-preset-btn" data-tpl-id-preset="invalid:mau-01" data-i18n="tplIdPresetBadPrefix">Lỗi tiền tố</button>
+                      <button type="button" class="pill-btn tpl-id-preset-btn" data-tpl-id-preset="app:" data-i18n="tplIdPresetShort">Quá ngắn</button>
+                    </div>
+                  </div>
+                  <div class="playground-field">
+                    <label for="tpl-id-input" data-i18n="tplIdInputLabel">Nhập Template ID (proc:... hoặc app:...)</label>
+                    <div class="input-action-row">
+                      <input
+                        id="tpl-id-input"
+                        class="search-input mono-input"
+                        type="text"
+                        spellcheck="false"
+                        autocomplete="off"
+                        aria-invalid="false"
+                        value="proc:1.000123-mau-01"
+                        placeholder="proc:1.000123-mau-01"
+                        data-i18n-placeholder="tplIdInputPlaceholder"
+                      />
+                      <button type="button" id="tpl-id-clear-btn" class="btn" data-i18n="clearBtn">Xóa</button>
+                    </div>
+                  </div>
+                  <div id="tpl-id-output" class="playground-output" aria-live="polite"></div>
+                </div>
+
+                <div class="playground-col inspector-subpanel">
+                  <h4 data-i18n="govUrlHeading">2. Kiểm tra URL Tải Chính thức (.gov.vn / vbpl.vn / quochoi.vn)</h4>
+                  <div class="playground-presets">
+                    <span class="preset-label" data-i18n="govUrlPresetsLabel">Mẫu nhanh:</span>
+                    <div class="filter-pills" role="group" aria-label="Mẫu URL tải chính thức nhanh" data-i18n-aria="govUrlPresetsAria">
+                      <button type="button" class="pill-btn gov-url-preset-btn" data-gov-url-preset="https://dichvucong.gov.vn/p/home/dvc-tai-mau-01.docx" data-i18n="govUrlPresetDvc">dichvucong.gov.vn</button>
+                      <button type="button" class="pill-btn gov-url-preset-btn" data-gov-url-preset="https://vbpl.vn/TW/Pages/vbpq-toanvan.aspx?ItemID=12345" data-i18n="govUrlPresetVbpl">vbpl.vn</button>
+                      <button type="button" class="pill-btn gov-url-preset-btn" data-gov-url-preset="https://quochoi.vn/UserControls/Publishing/News/BinhLuan/pFormPrint.aspx" data-i18n="govUrlPresetQuochoi">quochoi.vn</button>
+                      <button type="button" class="pill-btn gov-url-preset-btn" data-gov-url-preset="http://dichvucong.gov.vn/mau-01.docx" data-i18n="govUrlPresetHttp">Lỗi HTTP</button>
+                      <button type="button" class="pill-btn gov-url-preset-btn" data-gov-url-preset="https://evil-gov.vn.example.com/mau.docx" data-i18n="govUrlPresetSpoof">Lỗi tên miền giả</button>
+                    </div>
+                  </div>
+                  <div class="playground-field">
+                    <label for="gov-url-input" data-i18n="govUrlInputLabel">Nhập URL tải xuống chính thức (HTTPS)</label>
+                    <div class="input-action-row">
+                      <input
+                        id="gov-url-input"
+                        class="search-input mono-input"
+                        type="url"
+                        spellcheck="false"
+                        autocomplete="off"
+                        aria-invalid="false"
+                        value="https://dichvucong.gov.vn/p/home/dvc-tai-mau-01.docx"
+                        placeholder="https://dichvucong.gov.vn/p/home/dvc-tai-mau-01.docx"
+                        data-i18n-placeholder="govUrlInputPlaceholder"
+                      />
+                      <button type="button" id="gov-url-clear-btn" class="btn" data-i18n="clearBtn">Xóa</button>
+                    </div>
+                  </div>
+                  <div id="gov-url-output" class="playground-output" aria-live="polite"></div>
+                </div>
+              </div>
+            </article>
+
             <article id="webhook-playground" class="track-card">
               <div class="track-header">
                 <h3 data-i18n="whToolTitle">Trình ký &amp; kiểm chứng Webhook HMAC-SHA256 (Web Crypto)</h3>
@@ -788,7 +866,7 @@
                   <td data-i18n="rowSdkLicense">Apache-2.0 · Công khai trên GitHub</td>
                 </tr>
                 <tr>
-                  <th scope="row" data-i18n="rowMcpTitle">Manifest MCP (server.json, 11 công cụ), 13 cấu hình CLI/IDE, Agent Skills &amp; Workflows</th>
+                  <th scope="row" data-i18n="rowMcpTitle">Manifest MCP (server.json, {{MCP_TOOLS_TOTAL}} công cụ), {{LOCAL_CONFIGS_TOTAL}} cấu hình CLI/IDE, {{SKILLS_TOTAL}} Agent Skills &amp; Workflows</th>
                   <td><code>DOS/Luat</code> (<code>mcp/</code>, <code>connectors/</code>, <code>skills/</code>, <code>workflows/</code>)</td>
                   <td data-i18n="rowMcpLicense">Apache-2.0 · Công khai trên GitHub</td>
                 </tr>
@@ -817,6 +895,7 @@
               <h4 data-i18n="linksTitle">Liên kết chính thức trong hệ sinh thái</h4>
               <p>
                 <a href="https://luat.app" target="_blank" rel="noopener noreferrer">https://luat.app</a> ·
+                <a href="https://docs.luat.app" target="_blank" rel="noopener noreferrer">https://docs.luat.app</a> ·
                 <a href="https://beta.luat.app" target="_blank" rel="noopener noreferrer">https://beta.luat.app</a> ·
                 <a href="https://luat.app/api-mcp" target="_blank" rel="noopener noreferrer">https://luat.app/api-mcp</a> ·
                 <a href="https://github.com/DOS/Luat" target="_blank" rel="noopener noreferrer">https://github.com/DOS/Luat</a>
@@ -841,6 +920,7 @@
           <a href="./openapi-v1.yaml" target="_blank">openapi-v1.yaml</a>
           <a href="./openapi-custom-gpt.json" target="_blank">openapi-custom-gpt.json</a>
           <a href="https://luat.app" target="_blank" rel="noopener noreferrer">Luat.app</a>
+          <a href="https://docs.luat.app" target="_blank" rel="noopener noreferrer">Docs (docs.luat.app)</a>
           <a href="https://beta.luat.app" target="_blank" rel="noopener noreferrer">Beta Luat.app</a>
           <a href="https://luat.app/api-mcp" target="_blank" rel="noopener noreferrer">API &amp; MCP Portal</a>
         </div>
