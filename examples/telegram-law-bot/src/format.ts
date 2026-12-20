@@ -19,12 +19,19 @@ import type {
   InvoiceTemporalVerdict,
   QualityTier,
   RiskEvidenceSignal,
+  TemplateDetail,
+  TemplateEffectivenessStatus,
+  TemplateItem,
+  TemplateLanguage,
+  TemplatesListResponse,
+  TemplateSourceType,
   VerifyCitationResponse,
 } from "@dos.ai/law";
 
 export const TELEGRAM_MAX_MESSAGE_LENGTH = 4096;
 export const LUAT_APP_URL = "https://luat.app";
 export const LUAT_API_MCP_URL = "https://luat.app/api-mcp";
+export const DEFAULT_API_BASE_URL = "https://api.dos.ai/v1/law";
 export const ANLE_OFFICIAL_URL_PREFIX = "https://anle.toaan.gov.vn/";
 
 const TRUNCATION_NOTICE_HTML =
@@ -158,6 +165,35 @@ const REQUIRED_LEVEL_LABELS: Record<
   recommended: "Khuyến nghị",
 };
 
+const TEMPLATE_EFFECTIVENESS_LABELS: Record<TemplateEffectivenessStatus, string> = {
+  valid: "✅ Còn hiệu lực",
+  amended: "🟡 Đã sửa đổi / bổ sung",
+  expired: "⛔ Hết hiệu lực",
+  not_yet_effective: "⏳ Chưa có hiệu lực",
+  unknown: "❓ Chưa rõ hiệu lực",
+};
+
+const TEMPLATE_SOURCE_TYPE_LABELS: Record<TemplateSourceType, string> = {
+  procedure_attachment: "Biểu mẫu TTHC",
+  statutory_appendix: "Phụ lục VBQPPL",
+  curated_contract: "Hợp đồng mẫu (.docx)",
+};
+
+const TEMPLATE_LANGUAGE_LABELS: Record<TemplateLanguage, string> = {
+  vi: "Tiếng Việt",
+  "vi-en": "Song ngữ Việt - Anh",
+};
+
+const OFFICIAL_GOV_HOSTNAME_RE =
+  /^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+(?:gov\.vn|vbpl\.vn|quochoi\.vn)$|^(?:vbpl\.vn|quochoi\.vn)$/;
+const DOCX_DOWNLOAD_PATH_RE =
+  /^\/v1\/law\/templates\/curated:[a-z0-9]+(?:-[a-z0-9]+)*\/docx$/;
+const DOCX_PATH_PREFIX_LEN = "/v1/law/templates/".length;
+const DOCX_PATH_SUFFIX_LEN = "/docx".length;
+const ASCII_CONTROL_RE = /[\u0000-\u001f\u007f]/;
+const WHITESPACE_RE = /\s/;
+const MAX_OFFICIAL_GOV_URL_LENGTH = 2048;
+
 /**
  * Escapes HTML special characters for Telegram `parse_mode: "HTML"`.
  */
@@ -223,6 +259,130 @@ export function sanitizeAnLeOfficialUrl(
   } catch {
     return null;
   }
+}
+
+/**
+ * Verifies that an official Vietnamese government template/source URL strictly uses HTTPS,
+ * has no embedded credentials/control chars/whitespace, uses default port 443, and targets
+ * `*.gov.vn`, `vbpl.vn`, or `quochoi.vn`.
+ */
+export function sanitizeOfficialGovUrl(
+  rawUrl: string | null | undefined
+): string | null {
+  if (typeof rawUrl !== "string" || ASCII_CONTROL_RE.test(rawUrl)) {
+    return null;
+  }
+  const trimmed = rawUrl.trim();
+  if (
+    trimmed.length === 0 ||
+    trimmed.length > MAX_OFFICIAL_GOV_URL_LENGTH ||
+    WHITESPACE_RE.test(trimmed)
+  ) {
+    return null;
+  }
+
+  let parsed: URL;
+  try {
+    parsed = new URL(trimmed);
+  } catch {
+    return null;
+  }
+
+  if (parsed.protocol !== "https:") {
+    return null;
+  }
+  if (parsed.username !== "" || parsed.password !== "") {
+    return null;
+  }
+  if (parsed.port !== "" && parsed.port !== "443") {
+    return null;
+  }
+
+  const hostname = parsed.hostname.toLowerCase();
+  if (!OFFICIAL_GOV_HOSTNAME_RE.test(hostname)) {
+    return null;
+  }
+
+  const normalized = parsed.toString();
+  if (
+    normalized.length > MAX_OFFICIAL_GOV_URL_LENGTH ||
+    ASCII_CONTROL_RE.test(normalized) ||
+    WHITESPACE_RE.test(normalized)
+  ) {
+    return null;
+  }
+
+  return normalized;
+}
+
+/**
+ * Resolves a curated contract `.docx` download path against the pinned HTTPS API origin.
+ * Only accepts paths strictly matching `DOCX_DOWNLOAD_PATH_RE` (`/v1/law/templates/curated:<slug>/docx`)
+ * with a curated template ID of length 9..128.
+ */
+export function resolvePinnedDocxDownloadUrl(
+  docxDownloadPath: string | null | undefined,
+  apiBaseUrl: string = DEFAULT_API_BASE_URL
+): string | null {
+  if (
+    typeof docxDownloadPath !== "string" ||
+    ASCII_CONTROL_RE.test(docxDownloadPath)
+  ) {
+    return null;
+  }
+  const trimmedPath = docxDownloadPath.trim();
+  if (
+    trimmedPath.length === 0 ||
+    trimmedPath.length > 160 ||
+    WHITESPACE_RE.test(trimmedPath) ||
+    !DOCX_DOWNLOAD_PATH_RE.test(trimmedPath)
+  ) {
+    return null;
+  }
+
+  const curatedId = trimmedPath.slice(
+    DOCX_PATH_PREFIX_LEN,
+    trimmedPath.length - DOCX_PATH_SUFFIX_LEN
+  );
+  if (curatedId.length < 9 || curatedId.length > 128) {
+    return null;
+  }
+
+  if (typeof apiBaseUrl !== "string" || ASCII_CONTROL_RE.test(apiBaseUrl)) {
+    return null;
+  }
+  let baseParsed: URL;
+  try {
+    baseParsed = new URL(apiBaseUrl.trim());
+  } catch {
+    return null;
+  }
+
+  if (
+    baseParsed.protocol !== "https:" ||
+    baseParsed.username !== "" ||
+    baseParsed.password !== ""
+  ) {
+    return null;
+  }
+
+  let resolved: URL;
+  try {
+    resolved = new URL(trimmedPath, baseParsed.origin);
+  } catch {
+    return null;
+  }
+
+  if (
+    resolved.origin !== baseParsed.origin ||
+    resolved.pathname !== trimmedPath ||
+    resolved.search !== "" ||
+    resolved.hash !== ""
+  ) {
+    return null;
+  }
+
+  return resolved.toString();
 }
 
 /**
@@ -443,6 +603,8 @@ export function formatHelpMessage(): string {
         `• <code>/anle &lt;từ khóa | slug&gt;</code> — Tra cứu Án lệ TANDTC (tìm kiếm theo từ khóa hoặc xem chi tiết theo slug như <code>an-le-so-01-2016-al</code>)`,
         `• <code>/mst &lt;mã_số_thuế&gt;</code> — Kiểm tra rủi ro doanh nghiệp / hộ kinh doanh (MST 10 số, 10-3 hoặc 12 số CCCD)`,
         `• <code>/hoadon &lt;mst&gt; &lt;YYYY-MM-DD&gt; [loại_hđ] [số_tiền_vnd]</code> — Kiểm tra rủi ro hóa đơn &amp; nhà cung cấp theo mốc thời gian xuất hóa đơn`,
+        `• <code>/bieumau &lt;từ khóa | id&gt;</code> — Tra cứu biểu mẫu pháp lý chính thức (<code>*.gov.vn</code>, <code>vbpl.vn</code>, <code>quochoi.vn</code>) hoặc xem chi tiết theo ID (vd: <code>proc:...</code>, <code>app:...</code>)`,
+        `• <code>/hopdong &lt;từ khóa | curated:&lt;slug&gt;&gt;</code> — Tra cứu hợp đồng mẫu biên soạn sẵn (.docx), xem trường cần điền, lưu ý tuân thủ &amp; liên kết tải <code>.docx</code>`,
         `• <code>/help</code> — Xem hướng dẫn sử dụng`,
       ].join("\n"),
       [
@@ -453,6 +615,8 @@ export function formatHelpMessage(): string {
         `• <code>/anle tranh chấp đất đai</code> hoặc <code>/anle an-le-so-01-2016-al</code>`,
         `• <code>/mst 0101234567</code>`,
         `• <code>/hoadon 0101234567 2025-06-15 vat_einvoice 25000000</code>`,
+        `• <code>/bieumau đăng ký doanh nghiệp</code> hoặc <code>/bieumau proc:1.001234</code>`,
+        `• <code>/hopdong hợp đồng lao động</code> hoặc <code>/hopdong curated:hdld-khong-xac-dinh-thoi-han</code>`,
       ].join("\n"),
       LEGAL_DISCLAIMER_HTML,
     ].join("\n\n")
@@ -1039,6 +1203,443 @@ export function formatInvoiceVendorRiskResult(
   return assembleWithBudget(headerLines.join("\n"), blocks, [
     linksLine,
     warningBlock,
+    LEGAL_DISCLAIMER_HTML,
+  ]);
+}
+
+export interface TemplateFormatOptions {
+  apiBaseUrl?: string;
+}
+
+function formatTemplateSummaryItemHtml(
+  item: TemplateItem,
+  index: number,
+  options?: TemplateFormatOptions
+): string {
+  const statusLabel =
+    TEMPLATE_EFFECTIVENESS_LABELS[item.effectiveness_status] ??
+    escapeHtml(item.effectiveness_status);
+  const sourceLabel =
+    TEMPLATE_SOURCE_TYPE_LABELS[item.source_type] ?? item.source_type;
+  const formCodePart = item.form_code
+    ? ` (<code>${escapeHtml(truncatePlainText(item.form_code, 60))}</code>)`
+    : "";
+  const fileTypePart = item.file_type
+    ? ` · <code>${escapeHtml(item.file_type.toUpperCase())}</code>`
+    : "";
+  const detailCmd =
+    item.source_type === "curated_contract" ? "hopdong" : "bieumau";
+
+  const lines: string[] = [
+    `<b>${index + 1}. ${escapeHtml(truncatePlainText(item.title, 120))}</b>${formCodePart}`,
+    `   ${statusLabel} · ${escapeHtml(sourceLabel)}${fileTypePart}`,
+    `   ID: <code>${escapeHtml(item.id)}</code> (chi tiết: <code>/${detailCmd} ${escapeHtml(item.id)}</code>)`,
+  ];
+
+  const metaParts: string[] = [];
+  if (item.issuing_body) {
+    metaParts.push(escapeHtml(truncatePlainText(item.issuing_body, 100)));
+  }
+  if (item.legal_basis_doc_number) {
+    metaParts.push(`Căn cứ: <code>${escapeHtml(truncatePlainText(item.legal_basis_doc_number, 64))}</code>`);
+  }
+  if (metaParts.length > 0) {
+    lines.push(`   🏛️ ${metaParts.join(" · ")}`);
+  }
+
+  if (item.summary) {
+    lines.push(`   📌 ${escapeHtml(truncatePlainText(item.summary, 180))}`);
+  }
+
+  const linkParts: string[] = [];
+  if (item.download_url) {
+    const verifiedGovUrl = sanitizeOfficialGovUrl(item.download_url);
+    if (verifiedGovUrl) {
+      linkParts.push(
+        `<a href="${escapeHtml(verifiedGovUrl)}">Tải biểu mẫu chính thức</a>`
+      );
+    } else {
+      linkParts.push(
+        `<i>(URL tải không thuộc *.gov.vn / vbpl.vn / quochoi.vn — đã ẩn)</i>`
+      );
+    }
+  }
+  if (item.docx_download_path) {
+    const verifiedDocxUrl = resolvePinnedDocxDownloadUrl(
+      item.docx_download_path,
+      options?.apiBaseUrl
+    );
+    if (verifiedDocxUrl) {
+      linkParts.push(`<a href="${escapeHtml(verifiedDocxUrl)}">Tải file .docx</a>`);
+    } else {
+      linkParts.push(`<i>(Đường dẫn .docx không hợp lệ — đã ẩn)</i>`);
+    }
+  }
+  if (linkParts.length > 0) {
+    lines.push(`   🔗 ${linkParts.join(" · ")}`);
+  }
+
+  return lines.join("\n");
+}
+
+/**
+ * Formats `/bieumau <query>` search output (`TemplatesListResponse`) for Telegram HTML.
+ */
+export function formatTemplatesSearchResult(
+  query: string,
+  response: TemplatesListResponse,
+  options?: TemplateFormatOptions
+): string {
+  const header = [
+    `📄 <b>Tra cứu biểu mẫu pháp lý:</b> “${escapeHtml(truncatePlainText(query, 160))}”`,
+    `📚 Tìm thấy <b>${response.pagination.total_items}</b> biểu mẫu (hiển thị ${response.items.length}) · Mốc: <code>${escapeHtml(response.as_of_date)}</code>`,
+  ].join("\n");
+
+  if (response.items.length === 0) {
+    const emptyBody = [
+      `Không tìm thấy biểu mẫu phù hợp với từ khóa này.`,
+      `Thử từ khóa ngắn hơn hoặc dùng <code>/hopdong &lt;từ khóa&gt;</code> để tìm hợp đồng mẫu (.docx).`,
+    ].join("\n");
+    return ensureTelegramMaxLength(
+      [header, emptyBody, LEGAL_DISCLAIMER_HTML].join("\n\n")
+    );
+  }
+
+  const itemBlocks = response.items.map((item, idx) =>
+    formatTemplateSummaryItemHtml(item, idx, options)
+  );
+  return assembleWithBudget(header, itemBlocks, [LEGAL_DISCLAIMER_HTML]);
+}
+
+/**
+ * Formats `/bieumau <id>` detail output (`TemplateDetail`) for Telegram HTML.
+ */
+export function formatTemplateDetailResult(
+  detail: TemplateDetail,
+  options?: TemplateFormatOptions
+): string {
+  if (detail.source_type === "curated_contract") {
+    return formatContractTemplateDetailResult(detail, options);
+  }
+
+  const statusLabel =
+    TEMPLATE_EFFECTIVENESS_LABELS[detail.effectiveness_status] ??
+    escapeHtml(detail.effectiveness_status);
+  const sourceLabel =
+    TEMPLATE_SOURCE_TYPE_LABELS[detail.source_type] ?? detail.source_type;
+
+  const idLineParts = [`🆔 ID: <code>${escapeHtml(detail.id)}</code>`];
+  if (detail.form_code) {
+    idLineParts.push(
+      `Mã mẫu: <code>${escapeHtml(truncatePlainText(detail.form_code, 60))}</code>`
+    );
+  }
+
+  const domainParts = [
+    `🏷️ Lĩnh vực: <b>${escapeHtml(truncatePlainText(detail.domain, 100))}</b>`,
+  ];
+  if (detail.file_type) {
+    domainParts.push(`Định dạng: <code>${escapeHtml(detail.file_type.toUpperCase())}</code>`);
+  }
+
+  const headerLines = [
+    `📄 <b>${escapeHtml(truncatePlainText(detail.title, 200))}</b>`,
+    `📌 Trạng thái: <b>${statusLabel}</b> · Phân loại: <b>${escapeHtml(sourceLabel)}</b>`,
+    idLineParts.join(" · "),
+    domainParts.join(" · "),
+    ...(detail.issuing_body
+      ? [
+          `🏛️ Cơ quan ban hành: ${escapeHtml(truncatePlainText(detail.issuing_body, 140))}`,
+        ]
+      : []),
+    ...(detail.procedure_name
+      ? [
+          `🗂️ Thủ tục hành chính: ${escapeHtml(truncatePlainText(detail.procedure_name, 160))}` +
+            (detail.procedure_code
+              ? ` (<code>${escapeHtml(truncatePlainText(detail.procedure_code, 60))}</code>)`
+              : ""),
+        ]
+      : []),
+    `📅 Mốc đối chiếu: <code>${escapeHtml(detail.as_of_date)}</code>`,
+  ];
+
+  const blocks: string[] = [];
+
+  if (detail.summary) {
+    blocks.push(
+      `📋 <b>Mô tả:</b>\n${escapeHtml(truncatePlainText(detail.summary, 400))}`
+    );
+  }
+
+  if (detail.preview_text) {
+    blocks.push(
+      `📝 <b>Trích đoạn nội dung:</b>\n${escapeHtml(truncatePlainText(detail.preview_text, 600))}`
+    );
+  }
+
+  if (detail.legal_bases && detail.legal_bases.length > 0) {
+    const basisLines = detail.legal_bases.slice(0, 5).map((basis) => {
+      const basisStatus =
+        TEMPLATE_EFFECTIVENESS_LABELS[basis.effectiveness_status] ??
+        escapeHtml(basis.effectiveness_status);
+      return `• <b>${escapeHtml(basis.doc_number)}</b> — ${escapeHtml(truncatePlainText(basis.doc_title, 120))} (${basisStatus}, <code>${escapeHtml(basis.doc_uri)}</code>)`;
+    });
+    blocks.push(
+      `📜 <b>Căn cứ pháp lý (${detail.legal_bases.length}):</b>\n${basisLines.join("\n")}`
+    );
+  } else if (detail.legal_basis_doc_number) {
+    const uriSuffix = detail.legal_basis_doc_uri
+      ? ` (<code>${escapeHtml(detail.legal_basis_doc_uri)}</code>)`
+      : "";
+    blocks.push(
+      `📜 <b>Căn cứ pháp lý:</b>\n• <b>${escapeHtml(detail.legal_basis_doc_number)}</b>${uriSuffix}`
+    );
+  }
+
+  const linkParts: string[] = [];
+  let verifiedDownloadUrl: string | null = null;
+  if (detail.download_url) {
+    verifiedDownloadUrl = sanitizeOfficialGovUrl(detail.download_url);
+    if (verifiedDownloadUrl) {
+      linkParts.push(
+        `<a href="${escapeHtml(verifiedDownloadUrl)}">Tải biểu mẫu chính thức</a>`
+      );
+    } else {
+      linkParts.push(
+        `<i>(URL tải không thuộc *.gov.vn / vbpl.vn / quochoi.vn — đã ẩn để bảo vệ người dùng)</i>`
+      );
+    }
+  }
+
+  if (detail.source_url) {
+    const verifiedSourceUrl = sanitizeOfficialGovUrl(detail.source_url);
+    if (verifiedSourceUrl) {
+      if (verifiedSourceUrl !== verifiedDownloadUrl) {
+        linkParts.push(
+          `<a href="${escapeHtml(verifiedSourceUrl)}">Nguồn chính thức</a>`
+        );
+      }
+    } else {
+      linkParts.push(
+        `<i>(URL nguồn không thuộc *.gov.vn / vbpl.vn / quochoi.vn — đã ẩn)</i>`
+      );
+    }
+  }
+
+  const linksLine = linkParts.length > 0 ? `🔗 ${linkParts.join(" · ")}` : "";
+
+  return assembleWithBudget(headerLines.join("\n"), blocks, [
+    linksLine,
+    LEGAL_DISCLAIMER_HTML,
+  ]);
+}
+
+function formatContractSummaryItemHtml(
+  item: TemplateItem,
+  index: number,
+  options?: TemplateFormatOptions
+): string {
+  const statusLabel =
+    TEMPLATE_EFFECTIVENESS_LABELS[item.effectiveness_status] ??
+    escapeHtml(item.effectiveness_status);
+  const langLabel = item.language
+    ? ` · ${escapeHtml(TEMPLATE_LANGUAGE_LABELS[item.language] ?? item.language)}`
+    : "";
+  const categoryPart = item.category
+    ? ` · <code>${escapeHtml(truncatePlainText(item.category, 60))}</code>`
+    : "";
+
+  const lines: string[] = [
+    `<b>${index + 1}. ${escapeHtml(truncatePlainText(item.title, 120))}</b>`,
+    `   ${statusLabel}${langLabel}${categoryPart}`,
+    `   ID: <code>${escapeHtml(item.id)}</code> (chi tiết: <code>/hopdong ${escapeHtml(item.id)}</code>)`,
+  ];
+
+  if (item.summary) {
+    lines.push(`   📌 ${escapeHtml(truncatePlainText(item.summary, 180))}`);
+  }
+
+  if (item.placeholders && item.placeholders.length > 0) {
+    const preview = item.placeholders
+      .slice(0, 4)
+      .map((p) => `<code>${escapeHtml(truncatePlainText(p, 50))}</code>`)
+      .join(", ");
+    const extra =
+      item.placeholders.length > 4
+        ? ` <i>(+${item.placeholders.length - 4})</i>`
+        : "";
+    lines.push(`   🧩 Trường cần điền: ${preview}${extra}`);
+  }
+
+  if (item.compliance_notes && item.compliance_notes.length > 0) {
+    const firstNote = item.compliance_notes[0]!;
+    lines.push(`   ⚠️ ${escapeHtml(truncatePlainText(firstNote, 160))}`);
+  }
+
+  if (item.docx_download_path) {
+    const verifiedDocxUrl = resolvePinnedDocxDownloadUrl(
+      item.docx_download_path,
+      options?.apiBaseUrl
+    );
+    if (verifiedDocxUrl) {
+      lines.push(
+        `   📥 <a href="${escapeHtml(verifiedDocxUrl)}">Tải hợp đồng mẫu (.docx)</a>`
+      );
+    } else {
+      lines.push(`   <i>(Đường dẫn tải .docx không hợp lệ — đã ẩn)</i>`);
+    }
+  }
+
+  return lines.join("\n");
+}
+
+/**
+ * Formats `/hopdong <query>` search output (`TemplatesListResponse` filtered to `curated_contract`) for Telegram HTML.
+ */
+export function formatContractTemplatesSearchResult(
+  query: string,
+  response: TemplatesListResponse,
+  options?: TemplateFormatOptions
+): string {
+  const header = [
+    `📑 <b>Tra cứu hợp đồng mẫu (.docx):</b> “${escapeHtml(truncatePlainText(query, 160))}”`,
+    `📚 Tìm thấy <b>${response.pagination.total_items}</b> hợp đồng mẫu (hiển thị ${response.items.length}) · Mốc: <code>${escapeHtml(response.as_of_date)}</code>`,
+  ].join("\n");
+
+  if (response.items.length === 0) {
+    const emptyBody = [
+      `Không tìm thấy hợp đồng mẫu nào khớp với từ khóa này.`,
+      `Thử từ khóa ngắn hơn (vd: <code>/hopdong lao động</code>, <code>/hopdong thuê nhà</code>) hoặc tìm biểu mẫu hành chính bằng <code>/bieumau &lt;từ khóa&gt;</code>.`,
+    ].join("\n");
+    return ensureTelegramMaxLength(
+      [header, emptyBody, LEGAL_DISCLAIMER_HTML].join("\n\n")
+    );
+  }
+
+  const itemBlocks = response.items.map((item, idx) =>
+    formatContractSummaryItemHtml(item, idx, options)
+  );
+  return assembleWithBudget(header, itemBlocks, [LEGAL_DISCLAIMER_HTML]);
+}
+
+/**
+ * Formats `/hopdong curated:<slug>` detail output (`TemplateDetail`) for Telegram HTML,
+ * including placeholders, compliance notes, legal bases, and pinned-origin `.docx` download link.
+ */
+export function formatContractTemplateDetailResult(
+  detail: TemplateDetail,
+  options?: TemplateFormatOptions
+): string {
+  const statusLabel =
+    TEMPLATE_EFFECTIVENESS_LABELS[detail.effectiveness_status] ??
+    escapeHtml(detail.effectiveness_status);
+  const langPart = detail.language
+    ? ` · Ngôn ngữ: <b>${escapeHtml(TEMPLATE_LANGUAGE_LABELS[detail.language] ?? detail.language)}</b>`
+    : "";
+  const categoryPart = detail.category
+    ? ` · Danh mục: <code>${escapeHtml(truncatePlainText(detail.category, 60))}</code>`
+    : "";
+
+  const headerLines = [
+    `📑 <b>${escapeHtml(truncatePlainText(detail.title, 200))}</b>`,
+    `📌 Trạng thái: <b>${statusLabel}</b>${langPart}`,
+    `🆔 ID: <code>${escapeHtml(detail.id)}</code>${categoryPart}`,
+    `📅 Mốc đối chiếu: <code>${escapeHtml(detail.as_of_date)}</code>`,
+  ];
+
+  const blocks: string[] = [];
+
+  if (detail.summary) {
+    blocks.push(
+      `📋 <b>Mô tả:</b>\n${escapeHtml(truncatePlainText(detail.summary, 400))}`
+    );
+  }
+
+  if (detail.placeholders && detail.placeholders.length > 0) {
+    const shown = detail.placeholders
+      .slice(0, 15)
+      .map((p) => `<code>${escapeHtml(truncatePlainText(p, 80))}</code>`)
+      .join(", ");
+    const remaining =
+      detail.placeholders.length > 15
+        ? ` <i>(+${detail.placeholders.length - 15} trường khác)</i>`
+        : "";
+    blocks.push(
+      `🧩 <b>Trường cần điền (${detail.placeholders.length}):</b>\n${shown}${remaining}`
+    );
+  }
+
+  if (detail.compliance_notes && detail.compliance_notes.length > 0) {
+    const noteLines = detail.compliance_notes
+      .slice(0, 6)
+      .map((note) => `• ${escapeHtml(truncatePlainText(note, 220))}`);
+    blocks.push(
+      `⚠️ <b>Lưu ý tuân thủ (${detail.compliance_notes.length}):</b>\n${noteLines.join("\n")}`
+    );
+  }
+
+  if (detail.sections && detail.sections.length > 0) {
+    const sectionLines = detail.sections
+      .slice(0, 6)
+      .map((sec) => `• ${escapeHtml(truncatePlainText(sec.heading, 120))}`);
+    blocks.push(
+      `📂 <b>Cấu trúc điều khoản (${detail.sections.length} mục):</b>\n${sectionLines.join("\n")}`
+    );
+  }
+
+  if (detail.curated_legal_bases && detail.curated_legal_bases.length > 0) {
+    const basisLines = detail.curated_legal_bases.slice(0, 5).map((basis) => {
+      const articlePart = basis.articles
+        ? ` (${escapeHtml(truncatePlainText(basis.articles, 60))})`
+        : "";
+      return `• <b>${escapeHtml(basis.doc_number)}</b>${articlePart} — ${escapeHtml(truncatePlainText(basis.title, 120))} (<code>${escapeHtml(basis.doc_uri)}</code>)`;
+    });
+    blocks.push(
+      `📜 <b>Căn cứ pháp lý (${detail.curated_legal_bases.length}):</b>\n${basisLines.join("\n")}`
+    );
+  } else if (detail.legal_bases && detail.legal_bases.length > 0) {
+    const basisLines = detail.legal_bases.slice(0, 5).map((basis) => {
+      return `• <b>${escapeHtml(basis.doc_number)}</b> — ${escapeHtml(truncatePlainText(basis.doc_title, 120))} (<code>${escapeHtml(basis.doc_uri)}</code>)`;
+    });
+    blocks.push(
+      `📜 <b>Căn cứ pháp lý (${detail.legal_bases.length}):</b>\n${basisLines.join("\n")}`
+    );
+  }
+
+  const linkParts: string[] = [];
+  if (detail.docx_download_path) {
+    const verifiedDocxUrl = resolvePinnedDocxDownloadUrl(
+      detail.docx_download_path,
+      options?.apiBaseUrl
+    );
+    if (verifiedDocxUrl) {
+      linkParts.push(
+        `📥 <a href="${escapeHtml(verifiedDocxUrl)}">Tải hợp đồng mẫu (.docx)</a>`
+      );
+    } else {
+      linkParts.push(
+        `<i>(Đường dẫn tải .docx không hợp lệ hoặc API origin không phải HTTPS — đã ẩn)</i>`
+      );
+    }
+  }
+
+  if (detail.source_url) {
+    const verifiedSourceUrl = sanitizeOfficialGovUrl(detail.source_url);
+    if (verifiedSourceUrl) {
+      linkParts.push(
+        `🔗 <a href="${escapeHtml(verifiedSourceUrl)}">Nguồn chính thức</a>`
+      );
+    } else {
+      linkParts.push(
+        `<i>(URL nguồn không thuộc *.gov.vn / vbpl.vn / quochoi.vn — đã ẩn)</i>`
+      );
+    }
+  }
+
+  const linksLine = linkParts.join(" · ");
+
+  return assembleWithBudget(headerLines.join("\n"), blocks, [
+    linksLine,
     LEGAL_DISCLAIMER_HTML,
   ]);
 }

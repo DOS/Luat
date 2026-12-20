@@ -10,8 +10,12 @@ import type {
   CheckInvoiceVendorRiskResponse,
   DosLawApiError,
   EvidencePack,
+  GetTemplateOptions,
   InvoiceType,
+  ListTemplatesParams,
   SearchLawsParams,
+  TemplateDetail,
+  TemplatesListResponse,
   VerifyCitationParams,
   VerifyCitationResponse,
 } from "@dos.ai/law";
@@ -23,10 +27,14 @@ import {
   formatBusinessRiskResult,
   formatCaseLawDetailResult,
   formatCaseLawSearchResult,
+  formatContractTemplateDetailResult,
+  formatContractTemplatesSearchResult,
   formatEffectivenessResult,
   formatHelpMessage,
   formatInvoiceVendorRiskResult,
   formatSearchResult,
+  formatTemplateDetailResult,
+  formatTemplatesSearchResult,
   formatVerificationResult,
   LEGAL_DISCLAIMER_HTML,
   LUAT_APP_URL,
@@ -86,11 +94,14 @@ export interface LawApiClient {
   checkInvoiceVendorRisk(
     req: CheckInvoiceVendorRiskRequest
   ): Promise<CheckInvoiceVendorRiskResponse>;
+  listTemplates(params?: ListTemplatesParams): Promise<TemplatesListResponse>;
+  getTemplate(id: string, options?: GetTemplateOptions): Promise<TemplateDetail>;
 }
 
 export interface HandleUpdateOptions {
   lawClient: LawApiClient;
   telegram: TelegramSender;
+  apiBaseUrl?: string;
   secrets?: ReadonlyArray<string | undefined>;
   getTodayIsoDate?: () => string;
   onError?: (redactedMessage: string) => void;
@@ -113,6 +124,10 @@ const ISO_DATE_SUFFIX_RE = /^(.*?)\s+(\d{4}-\d{2}-\d{2})$/;
 const STRICT_ISO_DATE_RE = /^[0-9]{4}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])$/;
 const VIETNAM_TAX_CODE_RE = /^(?:[0-9]{10}(?:-[0-9]{3})?|[0-9]{12})$/;
 const CASE_LAW_SLUG_INPUT_RE = /^[a-z0-9]+(?:-[a-z0-9]+)+$/;
+const CURATED_TEMPLATE_ID_RE = /^curated:[a-z0-9]+(?:-[a-z0-9]+)*$/;
+const TEMPLATE_ID_RE =
+  /^(?:(?:proc|app):[A-Za-z0-9][A-Za-z0-9._-]{0,190}|curated:[a-z0-9]+(?:-[a-z0-9]+)*)$/;
+const ASCII_CONTROL_RE = /[\u0000-\u001f\u007f]/;
 const VALID_INVOICE_TYPES: ReadonlySet<InvoiceType> = new Set([
   "vat_einvoice",
   "sales_einvoice",
@@ -157,6 +172,39 @@ export function isCaseLawSlugInput(raw: string): boolean {
     normalized.length <= 160 &&
     CASE_LAW_SLUG_INPUT_RE.test(normalized) &&
     /\d/.test(normalized)
+  );
+}
+
+/**
+ * Validates a Curated Contract Template identifier (`curated:<slug>`, length 9..128).
+ */
+export function isValidCuratedTemplateId(raw: string): boolean {
+  if (typeof raw !== "string" || ASCII_CONTROL_RE.test(raw)) {
+    return false;
+  }
+  const trimmed = raw.trim();
+  return (
+    trimmed.length >= 9 &&
+    trimmed.length <= 128 &&
+    CURATED_TEMPLATE_ID_RE.test(trimmed)
+  );
+}
+
+/**
+ * Validates an Official Legal Template (`proc:...`, `app:...`) or Curated Contract (`curated:...`) identifier.
+ */
+export function isValidTemplateId(raw: string): boolean {
+  if (typeof raw !== "string" || ASCII_CONTROL_RE.test(raw)) {
+    return false;
+  }
+  const trimmed = raw.trim();
+  if (trimmed.startsWith("curated:")) {
+    return isValidCuratedTemplateId(trimmed);
+  }
+  return (
+    trimmed.length >= 5 &&
+    trimmed.length <= 200 &&
+    TEMPLATE_ID_RE.test(trimmed)
   );
 }
 
@@ -444,7 +492,7 @@ export function formatLawApiErrorVi(
         `Ví dụ URI chuẩn: <code>vn/nd/2020/123-nd-cp/art-10/cl-2</code> hoặc ngày dạng <code>YYYY-MM-DD</code>.`,
       ].join("\n");
     } else if (error.status === 404 || code === "NOT_FOUND") {
-      message = `🔎 <b>Không tìm thấy văn bản, án lệ hoặc dữ liệu phù hợp (404).</b>\nHãy thử tìm kiếm rộng hơn bằng lệnh <code>/tra &lt;từ khóa&gt;</code> hoặc <code>/anle &lt;từ khóa&gt;</code>.`;
+      message = `🔎 <b>Không tìm thấy văn bản, án lệ, biểu mẫu hoặc dữ liệu phù hợp (404).</b>\nHãy thử tìm kiếm rộng hơn bằng lệnh <code>/tra &lt;từ khóa&gt;</code>, <code>/anle &lt;từ khóa&gt;</code>, <code>/bieumau &lt;từ khóa&gt;</code> hoặc <code>/hopdong &lt;từ khóa&gt;</code>.`;
     } else if (error.status >= 500) {
       message = `🛠️ <b>Máy chủ tra cứu pháp luật tạm thời gián đoạn (${error.status}).</b>\nVui lòng thử lại sau ít phút.`;
     } else {
@@ -476,7 +524,15 @@ export function formatLawApiErrorVi(
 }
 
 function buildUsageHint(
-  command: "tra" | "hieuluc" | "xacminh" | "anle" | "mst" | "hoadon"
+  command:
+    | "tra"
+    | "hieuluc"
+    | "xacminh"
+    | "anle"
+    | "mst"
+    | "hoadon"
+    | "bieumau"
+    | "hopdong"
 ): string {
   switch (command) {
     case "tra":
@@ -552,6 +608,32 @@ function buildUsageHint(
             `Ví dụ:`,
             `• <code>/hoadon 0101234567 2025-06-15</code>`,
             `• <code>/hoadon 0101234567 2025-06-15 vat_einvoice 25000000</code>`,
+          ].join("\n"),
+          LEGAL_DISCLAIMER_HTML,
+        ].join("\n\n")
+      );
+    case "bieumau":
+      return ensureTelegramMaxLength(
+        [
+          `ℹ️ <b>Cách dùng <code>/bieumau</code>:</b>`,
+          `Nhập từ khóa để tìm biểu mẫu pháp lý chính thức (<code>*.gov.vn</code>, <code>vbpl.vn</code>, <code>quochoi.vn</code>) hoặc nhập ID biểu mẫu (<code>proc:...</code>, <code>app:...</code>, <code>curated:...</code>) để xem chi tiết.`,
+          [
+            `Ví dụ:`,
+            `• <code>/bieumau đăng ký doanh nghiệp</code>`,
+            `• <code>/bieumau proc:1.001234</code>`,
+          ].join("\n"),
+          LEGAL_DISCLAIMER_HTML,
+        ].join("\n\n")
+      );
+    case "hopdong":
+      return ensureTelegramMaxLength(
+        [
+          `ℹ️ <b>Cách dùng <code>/hopdong</code>:</b>`,
+          `Nhập từ khóa để tìm hợp đồng mẫu biên soạn sẵn (.docx) hoặc nhập ID <code>curated:&lt;slug&gt;</code> để xem trường cần điền, lưu ý tuân thủ và liên kết tải <code>.docx</code>.`,
+          [
+            `Ví dụ:`,
+            `• <code>/hopdong hợp đồng lao động</code>`,
+            `• <code>/hopdong curated:hdld-khong-xac-dinh-thoi-han</code>`,
           ].join("\n"),
           LEGAL_DISCLAIMER_HTML,
         ].join("\n\n")
@@ -693,11 +775,72 @@ async function resolveReplyForCommand(
       return formatInvoiceVendorRiskResult(invoiceRisk);
     }
 
+    case "bieumau": {
+      if (!parsed.args) {
+        return buildUsageHint("bieumau");
+      }
+      const trimmed = parsed.args.trim();
+      if (isValidTemplateId(trimmed)) {
+        const detail = await options.lawClient.getTemplate(trimmed);
+        return formatTemplateDetailResult(detail, {
+          apiBaseUrl: options.apiBaseUrl,
+        });
+      }
+      if (/^(?:proc|app|curated):/i.test(trimmed)) {
+        return ensureTelegramMaxLength(
+          [
+            `⚠️ <b>Mã biểu mẫu không hợp lệ:</b> <code>${escapeHtml(truncatePlainText(trimmed, 80))}</code>`,
+            `ID hợp lệ có dạng <code>proc:...</code>, <code>app:...</code> (5–200 ký tự) hoặc <code>curated:&lt;slug&gt;</code> (chữ thường, số, dấu gạch ngang, 9–128 ký tự).`,
+            LEGAL_DISCLAIMER_HTML,
+          ].join("\n\n")
+        );
+      }
+      const query = trimmed.slice(0, 300);
+      const list = await options.lawClient.listTemplates({
+        q: query,
+        limit: 5,
+      });
+      return formatTemplatesSearchResult(query, list, {
+        apiBaseUrl: options.apiBaseUrl,
+      });
+    }
+
+    case "hopdong": {
+      if (!parsed.args) {
+        return buildUsageHint("hopdong");
+      }
+      const trimmed = parsed.args.trim();
+      if (isValidCuratedTemplateId(trimmed)) {
+        const detail = await options.lawClient.getTemplate(trimmed);
+        return formatContractTemplateDetailResult(detail, {
+          apiBaseUrl: options.apiBaseUrl,
+        });
+      }
+      if (/^curated:/i.test(trimmed)) {
+        return ensureTelegramMaxLength(
+          [
+            `⚠️ <b>Mã hợp đồng mẫu không hợp lệ:</b> <code>${escapeHtml(truncatePlainText(trimmed, 80))}</code>`,
+            `ID hợp lệ phải có dạng <code>curated:&lt;slug&gt;</code> (chỉ gồm chữ thường <code>a-z</code>, số <code>0-9</code> và dấu gạch ngang <code>-</code>, độ dài 9–128 ký tự, vd: <code>curated:hdld-khong-xac-dinh-thoi-han</code>).`,
+            LEGAL_DISCLAIMER_HTML,
+          ].join("\n\n")
+        );
+      }
+      const query = trimmed.slice(0, 300);
+      const list = await options.lawClient.listTemplates({
+        q: query,
+        source_type: "curated_contract",
+        limit: 5,
+      });
+      return formatContractTemplatesSearchResult(query, list, {
+        apiBaseUrl: options.apiBaseUrl,
+      });
+    }
+
     default:
       return ensureTelegramMaxLength(
         [
           `❓ <b>Lệnh không được hỗ trợ:</b> <code>/${escapeHtml(parsed.command)}</code>`,
-          `Vui lòng sử dụng <code>/tra</code>, <code>/hieuluc</code>, <code>/xacminh</code>, <code>/anle</code>, <code>/mst</code>, <code>/hoadon</code> hoặc xem <code>/help</code>.`,
+          `Vui lòng sử dụng <code>/tra</code>, <code>/hieuluc</code>, <code>/xacminh</code>, <code>/anle</code>, <code>/mst</code>, <code>/hoadon</code>, <code>/bieumau</code>, <code>/hopdong</code> hoặc xem <code>/help</code>.`,
           LEGAL_DISCLAIMER_HTML,
         ].join("\n\n")
       );
@@ -725,7 +868,7 @@ export async function handleTelegramUpdate(
     }
     const guideText = ensureTelegramMaxLength(
       [
-        `💡 Hãy dùng lệnh <code>/tra</code>, <code>/hieuluc</code>, <code>/xacminh</code>, <code>/anle</code>, <code>/mst</code> hoặc <code>/hoadon</code>. Nhấn <code>/help</code> để xem ví dụ.`,
+        `💡 Hãy dùng lệnh <code>/tra</code>, <code>/hieuluc</code>, <code>/xacminh</code>, <code>/anle</code>, <code>/mst</code>, <code>/hoadon</code>, <code>/bieumau</code> hoặc <code>/hopdong</code>. Nhấn <code>/help</code> để xem ví dụ.`,
         LEGAL_DISCLAIMER_HTML,
       ].join("\n\n")
     );

@@ -131,6 +131,7 @@ export function createTelegramClient(
           accept: "application/json",
         },
         body: JSON.stringify(payload),
+        redirect: "error",
         signal: controller.signal,
       });
 
@@ -237,6 +238,7 @@ function isTelegramUpdatePayload(value: unknown): value is TelegramUpdate {
 export interface WebhookHandlerOptions {
   lawClient: LawApiClient;
   telegram: TelegramSender;
+  apiBaseUrl?: string;
   webhookSecret?: string;
   webhookPath?: string;
   maxBodyBytes?: number;
@@ -340,6 +342,7 @@ export function createTelegramWebhookHandler(options: WebhookHandlerOptions) {
       const outcome = await handleTelegramUpdate(parsed, {
         lawClient: options.lawClient,
         telegram: options.telegram,
+        apiBaseUrl: options.apiBaseUrl,
         secrets,
         getTodayIsoDate: options.getTodayIsoDate,
         onError: options.onError,
@@ -365,6 +368,7 @@ export function createTelegramWebhookHandler(options: WebhookHandlerOptions) {
 export interface PollingLoopOptions {
   telegram: TelegramPollingClient;
   lawClient: LawApiClient;
+  apiBaseUrl?: string;
   signal: AbortSignal;
   pollTimeoutSeconds?: number;
   retryDelayMs?: number;
@@ -419,6 +423,7 @@ export async function startPolling(options: PollingLoopOptions): Promise<void> {
           await handleTelegramUpdate(update, {
             lawClient: options.lawClient,
             telegram: options.telegram,
+            apiBaseUrl: options.apiBaseUrl,
             secrets,
             getTodayIsoDate: options.getTodayIsoDate,
             onError: options.onError,
@@ -531,6 +536,7 @@ async function main(): Promise<void> {
       createTelegramWebhookHandler({
         lawClient,
         telegram,
+        apiBaseUrl: config.dosLawBaseUrl,
         webhookSecret: config.webhookSecret,
         webhookPath: config.webhookPath,
         secrets,
@@ -569,6 +575,7 @@ async function main(): Promise<void> {
   await startPolling({
     telegram,
     lawClient,
+    apiBaseUrl: config.dosLawBaseUrl,
     signal: controller.signal,
     pollTimeoutSeconds: config.pollTimeoutSeconds,
     secrets,
