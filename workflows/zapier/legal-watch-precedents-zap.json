@@ -1,0 +1,137 @@
+{
+  "schema_version": "1.0.0",
+  "template_id": "dos-law-zapier-legal-watch-precedents",
+  "title": "DOS Legal Watch — HMAC-SHA256 Webhook + Regulatory Impact & Supreme Court Precedents Alert",
+  "description": "Receives DOS Legal Watch webhook events via Catch Raw Hook, verifies X-DOS-Legal-Timestamp (±300s replay guard), UUID X-DOS-Legal-Delivery-Id, and constant-time HMAC-SHA256 X-DOS-Legal-Signature (v1=...), enriches with POST https://api.dos.ai/v1/law/compliance/impact (preserving VBHN separation) and GET https://api.dos.ai/v1/law/case-law (validating https://anle.toaan.gov.vn/ and status), and routes Vietnamese alerts to Slack, Telegram, or Email.",
+  "api_base_url": "https://api.dos.ai/v1/law",
+  "authentication": {
+    "type": "bearer",
+    "header": "Authorization",
+    "value_placeholder": "Bearer dos_sk_<your_key>",
+    "webhook_secret_placeholder": "<DOS_WEBHOOK_SECRET_MIN_16_CHARS>"
+  },
+  "steps": [
+    {
+      "id": 1,
+      "type": "trigger",
+      "app": "Webhooks by Zapier",
+      "app_slug": "webhooks",
+      "event": "catch_raw_hook",
+      "title": "Catch Raw Legal Watch Webhook",
+      "notes": "MUST use Catch Raw Hook (not Catch Hook) so Zapier preserves the exact unparsed raw HTTP request body bytes required for HMAC-SHA256 signature verification.",
+      "params": {
+        "silent_mode": false
+      },
+      "outputs": [
+        "raw_body",
+        "headers"
+      ]
+    },
+    {
+      "id": 2,
+      "type": "action",
+      "app": "Code by Zapier",
+      "app_slug": "code",
+      "event": "run_javascript",
+      "title": "Verify HMAC-SHA256 & Enrich with Regulatory Impact + Án lệ TANDTC",
+      "code_step_ref": "./code-steps/verify-webhook-and-enrich.js",
+      "params": {
+        "input_data": {
+          "raw_body": "{{1__raw_body}}",
+          "headers_json": "{{1__headers}}",
+          "x_dos_legal_timestamp": "{{1__headers__x-dos-legal-timestamp}}",
+          "x_dos_legal_delivery_id": "{{1__headers__x-dos-legal-delivery-id}}",
+          "x_dos_legal_signature": "{{1__headers__x-dos-legal-signature}}",
+          "webhook_secret": "<DOS_WEBHOOK_SECRET_MIN_16_CHARS>",
+          "api_key": "dos_sk_<your_key>",
+          "entity_type": "sme",
+          "api_base_url": "https://api.dos.ai/v1/law"
+        }
+      },
+      "outputs": [
+        "valid",
+        "code",
+        "reason",
+        "should_notify",
+        "delivery_id",
+        "timestamp",
+        "event_type",
+        "doc_uri",
+        "doc_number",
+        "alert_title_vi",
+        "alert_markdown_vi",
+        "impact_level",
+        "impact_basis",
+        "human_review_required",
+        "operative_amending_docs",
+        "consolidated_vbhn_source",
+        "precedent_count",
+        "active_precedent_count",
+        "anle_urls",
+        "enrichment_warnings"
+      ]
+    },
+    {
+      "id": 3,
+      "type": "filter",
+      "app": "Filter by Zapier",
+      "app_slug": "filter",
+      "event": "filter",
+      "title": "Only Continue If Verified Signature & Notify Enabled",
+      "params": {
+        "conditions": [
+          [
+            {
+              "field": "{{2__valid}}",
+              "operator": "boolean_is_true"
+            },
+            {
+              "field": "{{2__should_notify}}",
+              "operator": "boolean_is_true"
+            }
+          ]
+        ]
+      }
+    },
+    {
+      "id": 4,
+      "type": "action",
+      "app": "Slack",
+      "app_slug": "slack",
+      "event": "channel_message",
+      "title": "Send Legal Watch & Precedents Alert to Slack",
+      "enabled": true,
+      "params": {
+        "channel": "#legal-compliance-alerts",
+        "text": "{{2__alert_markdown_vi}}",
+        "username": "DOS Legal Watch",
+        "unfurl_links": false,
+        "unfurl_media": false
+      }
+    },
+    {
+      "id": 5,
+      "type": "action",
+      "app": "Email by Zapier",
+      "app_slug": "email",
+      "event": "outbound_email",
+      "title": "Send Legal Watch Digest Email (Optional)",
+      "enabled": false,
+      "params": {
+        "to": "compliance-team@example.com",
+        "subject": "[DOS Legal Watch | {{2__impact_level}}] {{2__alert_title_vi}}",
+        "body": "{{2__alert_markdown_vi}}\n\nÁn lệ liên quan ({{2__precedent_count}}): {{2__anle_urls}}"
+      }
+    }
+  ],
+  "security_controls": {
+    "replay_window_seconds": 300,
+    "signature_header": "X-DOS-Legal-Signature",
+    "timestamp_header": "X-DOS-Legal-Timestamp",
+    "delivery_id_header": "X-DOS-Legal-Delivery-Id",
+    "signature_algorithm": "HMAC-SHA256(secret, '<timestamp>.<raw_body>') with v1= prefix and timingSafeEqual",
+    "min_secret_length": 16,
+    "vbhn_separation_enforced": true,
+    "anle_portal_prefix": "https://anle.toaan.gov.vn/"
+  }
+}

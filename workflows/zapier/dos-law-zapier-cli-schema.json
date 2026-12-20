@@ -1,0 +1,297 @@
+{
+  "schema_version": "1.0.0",
+  "app_name": "DOS Law (Vietnam Legal Core)",
+  "app_slug": "dos-law",
+  "base_url": "https://api.dos.ai/v1/law",
+  "docs_url": "https://luat.app/api-mcp",
+  "authentication": {
+    "type": "custom",
+    "fields": [
+      {
+        "key": "api_key",
+        "label": "DOS Unified API Key",
+        "type": "password",
+        "required": true,
+        "helpText": "Create a unified dos_sk_... key at https://app.dos.ai. Tenant isolation is resolved server-side from your Bearer token."
+      }
+    ],
+    "test": {
+      "method": "GET",
+      "url": "https://api.dos.ai/v1/law/entitlements",
+      "headers": {
+        "Authorization": "Bearer {{bundle.authData.api_key}}",
+        "Accept": "application/json"
+      }
+    },
+    "connectionLabel": "DOS Law ({{bundle.inputData.tier}})"
+  },
+  "triggers": {
+    "legal_watch_webhook": {
+      "key": "legal_watch_webhook",
+      "noun": "Legal Watch Event",
+      "display": {
+        "label": "Legal Watch Event (HMAC-SHA256)",
+        "description": "Triggers when a subscribed Vietnamese legal document or monitored MST changes. Use Catch Raw Hook and verify X-DOS-Legal-Signature (v1=...) before processing."
+      },
+      "operation": {
+        "type": "hook",
+        "subscribe": {
+          "method": "POST",
+          "url": "https://api.dos.ai/v1/law/watch/subscriptions",
+          "headers": {
+            "Authorization": "Bearer {{bundle.authData.api_key}}",
+            "Content-Type": "application/json"
+          },
+          "body": {
+            "domains": "{{bundle.inputData.domains}}",
+            "doc_uris": "{{bundle.inputData.doc_uris}}",
+            "subscription_scope": "{{bundle.inputData.subscription_scope}}",
+            "delivery_mode": "webhook",
+            "webhook_url": "{{bundle.targetUrl}}"
+          }
+        },
+        "inputFields": [
+          {
+            "key": "domains",
+            "label": "Legal Domains",
+            "type": "string",
+            "list": true,
+            "required": false,
+            "helpText": "Optional list of legal domain slugs (e.g., tax, einvoice, labor)."
+          },
+          {
+            "key": "doc_uris",
+            "label": "Canonical Document URIs",
+            "type": "string",
+            "list": true,
+            "required": false,
+            "helpText": "Optional list of Canonical Document URIs (e.g., vn/nd/2025/70-2025-nd-cp)."
+          },
+          {
+            "key": "subscription_scope",
+            "label": "Subscription Scope",
+            "type": "string",
+            "required": false,
+            "default": "legal",
+            "choices": ["legal", "business_risk_mst", "both"]
+          }
+        ],
+        "outputFields": [
+          { "key": "delivery_id", "label": "Delivery ID (UUID)", "type": "string" },
+          { "key": "event_type", "label": "Event Type", "type": "string" },
+          { "key": "doc_uri", "label": "Canonical Document URI", "type": "string" },
+          { "key": "doc_number", "label": "Document Number", "type": "string" },
+          { "key": "effective_from", "label": "Effective From (YYYY-MM-DD)", "type": "string" },
+          { "key": "occurred_at", "label": "Occurred At (ISO-8601)", "type": "string" }
+        ]
+      }
+    }
+  },
+  "creates": {
+    "assess_regulatory_impact": {
+      "key": "assess_regulatory_impact",
+      "noun": "Regulatory Impact Assessment",
+      "display": {
+        "label": "Assess Regulatory Impact",
+        "description": "Correlates clause-level legal diffs between date_a and date_b with human_approved compliance obligations, preserving VBHN vs operative amending act separation."
+      },
+      "operation": {
+        "method": "POST",
+        "url": "https://api.dos.ai/v1/law/compliance/impact",
+        "headers": {
+          "Authorization": "Bearer {{bundle.authData.api_key}}",
+          "Content-Type": "application/json",
+          "Accept": "application/json"
+        },
+        "inputFields": [
+          {
+            "key": "doc_uri",
+            "label": "Canonical Document URI",
+            "type": "string",
+            "required": true,
+            "helpText": "Canonical Document URI (e.g., vn/nd/2020/123-2020-nd-cp)."
+          },
+          {
+            "key": "date_a",
+            "label": "Baseline Date (YYYY-MM-DD)",
+            "type": "string",
+            "required": true
+          },
+          {
+            "key": "date_b",
+            "label": "Target Date (YYYY-MM-DD)",
+            "type": "string",
+            "required": true
+          },
+          {
+            "key": "entity_type",
+            "label": "Entity Type",
+            "type": "string",
+            "required": true,
+            "default": "sme",
+            "choices": ["sme", "hkd", "llc", "jsc", "fdi", "individual", "other"]
+          },
+          {
+            "key": "domains",
+            "label": "Domains Filter",
+            "type": "string",
+            "list": true,
+            "required": false
+          }
+        ],
+        "outputFields": [
+          { "key": "target_uri", "label": "Target Canonical URI", "type": "string" },
+          { "key": "impact_level", "label": "Impact Level", "type": "string" },
+          { "key": "impact_basis", "label": "Impact Basis", "type": "string" },
+          { "key": "human_review_required", "label": "Human Review Required", "type": "boolean" },
+          { "key": "action_items", "label": "Action Items", "type": "string" }
+        ]
+      }
+    },
+    "search_case_law_precedents": {
+      "key": "search_case_law_precedents",
+      "noun": "Supreme Court Precedent",
+      "display": {
+        "label": "Search Supreme Court Precedents (Án lệ TANDTC)",
+        "description": "Searches official Vietnamese Supreme People's Court precedents by Canonical Document URI, domain, status, or keyword."
+      },
+      "operation": {
+        "method": "GET",
+        "url": "https://api.dos.ai/v1/law/case-law",
+        "headers": {
+          "Authorization": "Bearer {{bundle.authData.api_key}}",
+          "Accept": "application/json"
+        },
+        "inputFields": [
+          {
+            "key": "doc_uri",
+            "label": "Linked Statutory Canonical Document URI",
+            "type": "string",
+            "required": false,
+            "helpText": "Filter precedents linked to a statutory Canonical Document URI (e.g., vn/bl/2015/91-2015-qh13)."
+          },
+          {
+            "key": "q",
+            "label": "Search Keyword",
+            "type": "string",
+            "required": false
+          },
+          {
+            "key": "status",
+            "label": "Precedent Status",
+            "type": "string",
+            "required": false,
+            "choices": ["active", "superseded", "revoked"]
+          },
+          {
+            "key": "limit",
+            "label": "Max Results (1-50)",
+            "type": "integer",
+            "required": false,
+            "default": "10"
+          }
+        ],
+        "outputFields": [
+          { "key": "total", "label": "Total Matching Precedents", "type": "integer" },
+          { "key": "items", "label": "Precedent Summaries", "type": "string" }
+        ]
+      }
+    },
+    "check_invoice_vendor_risk": {
+      "key": "check_invoice_vendor_risk",
+      "noun": "Invoice Vendor Risk Check",
+      "display": {
+        "label": "Check Vietnamese Invoice Vendor Risk",
+        "description": "Evaluates point-in-time Vietnamese e-invoice seller legal risk against historical tax notice windows and statutory cashless payment thresholds (strictly POST JSON)."
+      },
+      "operation": {
+        "method": "POST",
+        "url": "https://api.dos.ai/v1/law/risk/invoice-check",
+        "headers": {
+          "Authorization": "Bearer {{bundle.authData.api_key}}",
+          "Content-Type": "application/json",
+          "Accept": "application/json"
+        },
+        "inputFields": [
+          {
+            "key": "tax_code",
+            "label": "Seller Tax Code (MST)",
+            "type": "string",
+            "required": true,
+            "helpText": "10-digit enterprise MST or 10-3 branch MST (e.g., 0101234567 or 0101234567-001)."
+          },
+          {
+            "key": "invoice_date",
+            "label": "Invoice Issue Date (YYYY-MM-DD)",
+            "type": "string",
+            "required": true
+          },
+          {
+            "key": "invoice_amount_vnd",
+            "label": "Invoice Amount (VND)",
+            "type": "number",
+            "required": false
+          },
+          {
+            "key": "same_day_total_vnd",
+            "label": "Same-Day Total with Seller (VND)",
+            "type": "number",
+            "required": false
+          },
+          {
+            "key": "invoice_type",
+            "label": "Invoice Type",
+            "type": "string",
+            "required": false,
+            "choices": ["vat_einvoice", "sales_einvoice", "pos_cash_register"]
+          }
+        ],
+        "outputFields": [
+          { "key": "tax_code", "label": "Seller Tax Code", "type": "string" },
+          { "key": "temporal_verdict", "label": "Temporal Verdict", "type": "string" },
+          { "key": "applicable_regime", "label": "Applicable Cashless Regime", "type": "string" },
+          { "key": "business_risk_summary", "label": "Business Risk Summary", "type": "string" }
+        ]
+      }
+    },
+    "check_business_risk": {
+      "key": "check_business_risk",
+      "noun": "Business Risk Lookup",
+      "display": {
+        "label": "Check Vietnamese Business Tax & Risk Status",
+        "description": "Looks up Vietnamese taxpayer registration status and public adverse risk bulletins via POST JSON (never GET)."
+      },
+      "operation": {
+        "method": "POST",
+        "url": "https://api.dos.ai/v1/law/risk/lookup",
+        "headers": {
+          "Authorization": "Bearer {{bundle.authData.api_key}}",
+          "Content-Type": "application/json",
+          "Accept": "application/json"
+        },
+        "inputFields": [
+          {
+            "key": "tax_code",
+            "label": "Taxpayer MST",
+            "type": "string",
+            "required": true,
+            "helpText": "10-digit enterprise MST or 10-3 branch MST."
+          },
+          {
+            "key": "include_industries",
+            "label": "Include Registered Industries",
+            "type": "boolean",
+            "required": false,
+            "default": "false"
+          }
+        ],
+        "outputFields": [
+          { "key": "tax_code", "label": "Tax Code", "type": "string" },
+          { "key": "overall_status", "label": "Overall Risk Status", "type": "string" },
+          { "key": "entity_profile", "label": "Official Taxpayer Profile", "type": "string" },
+          { "key": "confirmed_signals", "label": "Confirmed Risk Signals", "type": "string" }
+        ]
+      }
+    }
+  }
+}
