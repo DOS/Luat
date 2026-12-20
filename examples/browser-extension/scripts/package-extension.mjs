@@ -16,9 +16,10 @@ import {
   existsSync,
   mkdirSync,
   readdirSync,
+  rmSync,
   statSync,
 } from "node:fs";
-import { dirname, isAbsolute, join, relative, resolve } from "node:path";
+import { dirname, isAbsolute, join, parse, relative, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
 export const DEFAULT_EXT_DIR = resolve(
@@ -26,15 +27,23 @@ export const DEFAULT_EXT_DIR = resolve(
   ".."
 );
 
-export const EXCLUDED_DIRS = new Set([
+export const ANY_DEPTH_EXCLUDED_DIRS = new Set([
   ".git",
   "node_modules",
+]);
+
+export const ROOT_EXCLUDED_DIRS = new Set([
   "test",
   "tests",
   "__tests__",
   "scripts",
   "dist",
   "store-assets",
+]);
+
+export const EXCLUDED_DIRS = new Set([
+  ...ANY_DEPTH_EXCLUDED_DIRS,
+  ...ROOT_EXCLUDED_DIRS,
 ]);
 
 export const EXCLUDED_FILES = new Set([
@@ -61,8 +70,10 @@ export const EXCLUDED_FILE_PATTERNS = [
 export const STRICT_REQUIRED_FILES = ["manifest.json"];
 export const STRICT_REQUIRED_DIRS = ["icons", "src", "sidepanel", "options"];
 
-export function isExcludedDirectoryName(name) {
-  return EXCLUDED_DIRS.has(name);
+export function isExcludedDirectoryName(name, depth = 0) {
+  if (ANY_DEPTH_EXCLUDED_DIRS.has(name)) return true;
+  if (depth === 0 && ROOT_EXCLUDED_DIRS.has(name)) return true;
+  return false;
 }
 
 export function isExcludedFileName(name) {
@@ -75,10 +86,16 @@ export function isExcludedRelativePath(relPosixPath) {
   if (!normalized) return true;
   const segments = normalized.split("/");
   for (let i = 0; i < segments.length - 1; i += 1) {
-    if (isExcludedDirectoryName(segments[i])) return true;
+    if (isExcludedDirectoryName(segments[i], i)) return true;
   }
   const leaf = segments[segments.length - 1];
-  return isExcludedDirectoryName(leaf) || isExcludedFileName(leaf);
+  const leafDepth = segments.length - 1;
+  return isExcludedDirectoryName(leaf, leafDepth) || isExcludedFileName(leaf);
+}
+
+function isSubpath(parentDir, candidateDir) {
+  const rel = relative(parentDir, candidateDir).replace(/\\/g, "/");
+  return Boolean(rel) && !isAbsolute(rel) && rel !== ".." && !rel.startsWith("../");
 }
 
 /**
@@ -95,7 +112,7 @@ export function collectExtensionPackageFiles(extDir = DEFAULT_EXT_DIR) {
   const excluded = [];
   const warnings = [];
 
-  function walk(currentDir) {
+  function walk(currentDir, depth = 0) {
     const entries = readdirSync(currentDir, { withFileTypes: true }).sort((a, b) =>
       a.name < b.name ? -1 : a.name > b.name ? 1 : 0
     );
@@ -111,11 +128,11 @@ export function collectExtensionPackageFiles(extDir = DEFAULT_EXT_DIR) {
       }
 
       if (entry.isDirectory()) {
-        if (isExcludedDirectoryName(entry.name)) {
+        if (isExcludedDirectoryName(entry.name, depth)) {
           excluded.push(`${relPosix}/`);
           continue;
         }
-        walk(fullPath);
+        walk(fullPath, depth + 1);
         continue;
       }
 
@@ -133,7 +150,10 @@ export function collectExtensionPackageFiles(extDir = DEFAULT_EXT_DIR) {
     }
   }
 
-  walk(resolvedExtDir);
+  walk(resolvedExtDir, 0);
+
+  included.sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
+  excluded.sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
 
   return {
     extDir: resolvedExtDir,
@@ -172,22 +192,25 @@ export function stageExtensionPackage(extDir, outDir, options = {}) {
   const resolvedExtDir = resolve(extDir);
   const resolvedOutDir = resolve(outDir);
 
+  if (resolvedOutDir === parse(resolvedOutDir).root) {
+    throw new Error("Output directory (--out) must not be the filesystem root.");
+  }
+
   if (resolvedOutDir === resolvedExtDir) {
     throw new Error("Output directory (--out) must not be the same as the source extension directory.");
   }
 
-  const relOutFromExt = relative(resolvedExtDir, resolvedOutDir).replace(/\\/g, "/");
-  if (relOutFromExt && !isAbsolute(relOutFromExt) && !relOutFromExt.startsWith("..")) {
+  if (isSubpath(resolvedExtDir, resolvedOutDir)) {
+    const relOutFromExt = relative(resolvedExtDir, resolvedOutDir).replace(/\\/g, "/");
     const firstSegment = relOutFromExt.split("/")[0];
-    if (!isExcludedDirectoryName(firstSegment)) {
+    if (!isExcludedDirectoryName(firstSegment, 0)) {
       throw new Error(
         `Output directory (${resolvedOutDir}) is inside source directory under non-excluded path '${firstSegment}/'. Use an external path or dist/.`
       );
     }
   }
 
-  const relExtFromOut = relative(resolvedOutDir, resolvedExtDir).replace(/\\/g, "/");
-  if (relExtFromOut && !isAbsolute(relExtFromOut) && !relExtFromOut.startsWith("..")) {
+  if (isSubpath(resolvedOutDir, resolvedExtDir)) {
     throw new Error("Output directory (--out) must not be a parent of the source extension directory.");
   }
 
@@ -202,6 +225,7 @@ export function stageExtensionPackage(extDir, outDir, options = {}) {
     }
   }
 
+  rmSync(resolvedOutDir, { recursive: true, force: true });
   mkdirSync(resolvedOutDir, { recursive: true });
   for (const relPosix of manifest.included) {
     const srcPath = join(resolvedExtDir, relPosix);

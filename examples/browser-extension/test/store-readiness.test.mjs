@@ -6,6 +6,7 @@ import {
   mkdtempSync,
   readFileSync,
   rmSync,
+  symlinkSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
@@ -154,7 +155,7 @@ test("CHROMEWEBSTORE.md covers Permissions Justification, Privacy & Data Use, Ed
   assert.match(cws, /\|\s*0\.21\.0\s*\|/);
 });
 
-test("hygiene: zero retired host, server-bound tenant_org_id, or real dos_sk_ secrets across docs and scripts", () => {
+test("hygiene: zero retired host, server-bound tenant field, or real dos_sk_ secrets across docs and scripts", () => {
   for (const filePath of [README_EN_PATH, README_VI_PATH, CWS_PATH, PACKAGER_PATH]) {
     const content = readFileSync(filePath, "utf8");
     assert.doesNotMatch(content, RETIRED_HOST_RE, `${filePath} must not reference retired host`);
@@ -178,6 +179,7 @@ test("package-extension.mjs includes runtime extension files and strictly exclud
     "icons/icon-128.png",
     "src/background.js",
     "src/client.js",
+    "src/scripts/nested-helper.js",
     "sidepanel/index.html",
     "sidepanel/app.js",
     "options/index.html",
@@ -187,6 +189,7 @@ test("package-extension.mjs includes runtime extension files and strictly exclud
   const excludedFixtures = [
     ".git/HEAD",
     "node_modules/fake-pkg/index.js",
+    "src/node_modules/nested-pkg/index.js",
     ".env",
     ".env.local",
     "CHROMEWEBSTORE.md",
@@ -205,12 +208,24 @@ test("package-extension.mjs includes runtime extension files and strictly exclud
     writeFileSync(full, `fixture:${rel}\n`, "utf8");
   }
 
+  // Symlink inside fixture must be excluded with a warning
+  symlinkSync(join(fixtureRoot, "manifest.json"), join(fixtureRoot, "src", "link.js"));
+
+  // Pre-populate stale file in outDir to ensure stageExtensionPackage cleans it
+  writeFileSync(join(outDir, "stale-old-file.env"), "STALE=1\n", "utf8");
+
   const collected = collectExtensionPackageFiles(fixtureRoot);
   assert.deepEqual(collected.included, expectedIncluded);
+  assert.ok(
+    collected.warnings.some((w) => w.includes("src/link.js")),
+    "Symlinks must be excluded with a warning"
+  );
 
   for (const expectedExcluded of [
     ".git/",
     "node_modules/",
+    "src/node_modules/",
+    "src/link.js",
     ".env",
     ".env.local",
     "CHROMEWEBSTORE.md",
@@ -233,6 +248,7 @@ test("package-extension.mjs includes runtime extension files and strictly exclud
 
   const staged = stageExtensionPackage(fixtureRoot, outDir, { strict: true });
   assert.equal(staged.copiedCount, expectedIncluded.length);
+  assert.ok(!existsSync(join(outDir, "stale-old-file.env")), "Stale files in outDir must be cleared before staging");
   for (const rel of expectedIncluded) {
     assert.ok(existsSync(join(outDir, rel)), `Staged bundle must contain ${rel}`);
   }
@@ -268,6 +284,57 @@ test("package-extension.mjs --strict rejects incomplete fixture missing manifest
   assert.ok(strictCheck.missing.includes("src/"));
   assert.ok(strictCheck.missing.includes("sidepanel/"));
   assert.ok(strictCheck.missing.includes("options/"));
+});
+
+test("package-extension.mjs safety guards reject unsafe --out paths", (t) => {
+  const parentRoot = mkdtempSync(join(tmpdir(), "dos-luat-ext-guards-"));
+  const extRoot = join(parentRoot, "ext");
+  mkdirSync(join(extRoot, "src"), { recursive: true });
+  writeFileSync(join(extRoot, "manifest.json"), "{}\n", "utf8");
+  t.after(() => {
+    rmSync(parentRoot, { recursive: true, force: true });
+  });
+
+  assert.throws(
+    () => stageExtensionPackage(extRoot, extRoot),
+    /must not be the same/
+  );
+  assert.throws(
+    () => stageExtensionPackage(extRoot, parentRoot),
+    /must not be a parent/
+  );
+  assert.throws(
+    () => stageExtensionPackage(extRoot, join(extRoot, "src", "out")),
+    /non-excluded path/
+  );
+});
+
+test("manifest.json parity check (when sibling runtime manifest.json is present in examples/browser-extension)", () => {
+  const manifestPath = join(EXT_DIR, "manifest.json");
+  if (!existsSync(manifestPath)) {
+    // Stage A sibling PRs add manifest.json/icons/src/sidepanel/options in parallel.
+    return;
+  }
+  const manifest = JSON.parse(readFileSync(manifestPath, "utf8"));
+  const cws = readFileSync(CWS_PATH, "utf8");
+
+  assert.equal(manifest.manifest_version, 3, "manifest_version must be 3");
+  assert.ok(
+    !(manifest.host_permissions ?? []).includes("<all_urls>"),
+    "manifest.json must not request <all_urls>"
+  );
+  for (const perm of manifest.permissions ?? []) {
+    assert.ok(
+      cws.includes(`\`${perm}\``),
+      `CHROMEWEBSTORE.md must justify manifest permission '${perm}'`
+    );
+  }
+  for (const host of manifest.host_permissions ?? []) {
+    assert.ok(
+      cws.includes(`\`${host}\``),
+      `CHROMEWEBSTORE.md must justify manifest host_permission '${host}'`
+    );
+  }
 });
 
 test("CLI: package-extension.mjs --dry-run runs cleanly on examples/browser-extension and excludes docs/scripts/test", () => {
