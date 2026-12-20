@@ -355,11 +355,26 @@ export function registerServiceWorker(chromeApi, deps = {}) {
     }
   }
 
+  function isAuthorizedSender(sender) {
+    if (!chromeApi.runtime?.id) {
+      return true;
+    }
+    if (sender?.id !== chromeApi.runtime.id) {
+      return false;
+    }
+    const extensionOrigin =
+      typeof chromeApi.runtime.getURL === "function"
+        ? chromeApi.runtime.getURL("")
+        : `chrome-extension://${chromeApi.runtime.id}/`;
+    if (typeof sender.url === "string") {
+      return sender.url.startsWith(extensionOrigin);
+    }
+    // Reject tab/content-script senders without a verified extension URL
+    return sender.tab == null;
+  }
+
   async function processMessage(message, sender) {
-    if (
-      chromeApi.runtime?.id &&
-      (sender?.id !== chromeApi.runtime.id || sender?.tab != null)
-    ) {
+    if (!isAuthorizedSender(sender)) {
       return { ok: false, error: "Unauthorized message sender." };
     }
 
@@ -379,12 +394,11 @@ export function registerServiceWorker(chromeApi, deps = {}) {
           message.baseUrl !== undefined
             ? normalizeApiBaseUrl(message.baseUrl)
             : current.baseUrl;
+        if (message.apiKey !== undefined && typeof message.apiKey !== "string") {
+          return { ok: false, error: "apiKey must be a string." };
+        }
         const nextApiKey =
-          message.apiKey !== undefined
-            ? typeof message.apiKey === "string"
-              ? message.apiKey.trim()
-              : ""
-            : current.apiKey;
+          message.apiKey !== undefined ? message.apiKey.trim() : current.apiKey;
 
         const nextConfig = { baseUrl: nextBaseUrl, apiKey: nextApiKey };
         await chromeApi.storage.local.set({

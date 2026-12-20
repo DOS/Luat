@@ -77,6 +77,9 @@ function createMockChrome() {
   const chromeApi = {
     runtime: {
       id: "luat-ext-test-id",
+      getURL(p = "") {
+        return `chrome-extension://luat-ext-test-id/${String(p).replace(/^\/+/, "")}`;
+      },
       onInstalled: {
         addListener(fn) {
           listeners.onInstalled.push(fn);
@@ -137,7 +140,10 @@ function createMockChrome() {
   return { chromeApi, listeners, calls, local, session };
 }
 
-const DEFAULT_SENDER = Object.freeze({ id: "luat-ext-test-id" });
+const DEFAULT_SENDER = Object.freeze({
+  id: "luat-ext-test-id",
+  url: "chrome-extension://luat-ext-test-id/sidepanel/sidepanel.html",
+});
 
 function sendMockMessage(listener, message, sender = DEFAULT_SENDER) {
   return new Promise((resolve) => {
@@ -336,7 +342,15 @@ describe("service-worker.mjs — mocked chromeApi lifecycle", () => {
     assert.equal(saved.response.config.apiKeyPreview, "dos_sk_****9876");
     assert.equal(JSON.stringify(saved.response).includes("secret9876"), false);
 
-    // Accept loopback for local dev/testing
+    // Reject non-string apiKey values instead of silently wiping stored key
+    const nonStringKey = await sendMockMessage(onMessage, {
+      type: MESSAGE_TYPES.SAVE_CONFIG,
+      apiKey: null,
+    });
+    assert.equal(nonStringKey.response.ok, false);
+    assert.match(nonStringKey.response.error, /apiKey must be a string/i);
+
+    // Accept loopback for local dev/testing (note: dev server must permit extension origin CORS)
     const loopback = await sendMockMessage(onMessage, {
       type: MESSAGE_TYPES.SAVE_CONFIG,
       baseUrl: "http://127.0.0.1:8787/",
@@ -450,15 +464,28 @@ describe("service-worker.mjs — mocked chromeApi lifecycle", () => {
     assert.equal(errors[0].includes("dos_sk_"), false);
   });
 
-  it("rejects messages from unauthorized, missing-id, or content-script tab senders", async () => {
+  it("accepts options_page tab senders from extension origin and rejects content-script/foreign senders", async () => {
     const { chromeApi, listeners } = createMockChrome();
     registerServiceWorker(chromeApi);
     const onMessage = listeners.onMessage[0];
 
+    // Options page opens in a browser tab (sender.tab is set) with extension origin URL
+    const optionsRes = await sendMockMessage(
+      onMessage,
+      { type: MESSAGE_TYPES.GET_CONFIG },
+      {
+        id: "luat-ext-test-id",
+        tab: { id: 12 },
+        url: "chrome-extension://luat-ext-test-id/options/options.html",
+      },
+    );
+    assert.equal(optionsRes.response.ok, true);
+
     for (const badSender of [
-      { id: "malicious-other-ext" },
+      { id: "malicious-other-ext", url: "chrome-extension://malicious-other-ext/p.html" },
       {},
       null,
+      { id: "luat-ext-test-id", tab: { id: 99 }, url: "https://example.com/article" },
       { id: "luat-ext-test-id", tab: { id: 99 } },
     ]) {
       const res = await sendMockMessage(
