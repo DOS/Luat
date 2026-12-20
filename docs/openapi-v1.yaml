@@ -8,7 +8,7 @@
 # Án lệ TANDTC (DOS/DOS.AI#11206, cb3cab7, v0.16.0), Official Legal Templates & Forms /
 # Biểu mẫu pháp lý (DOS/DOS.AI#11333, v0.20.0), Curated Contract Templates & .docx Export
 # (DOS/DOS.AI#11357, d7e237b, v0.23.0), and GET /catalog q search + degraded flag
-# (DOS/DOS.AI#11405, v0.26.0).
+# (DOS/DOS.AI#11405, v0.27.0).
 # Live gateways also expose GET /v1/law/openapi.json with rewritten servers: [{ url: "/v1/law" }].
 openapi: 3.1.0
 info:

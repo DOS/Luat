@@ -19,7 +19,7 @@ This roadmap tracks the **DOS Legal Open Ecosystem (`DOS/Luat`)** — public SDK
 
 ---
 
-## Shipped Milestones (`v0.1.0` – `v0.26.0`)
+## Shipped Milestones (`v0.1.0` – `v0.27.0`)
 
 ### `v0.1.0` (2026-12-11) — Specs, MCP, TS/Python SDKs & Conformance Foundation
 - Established Closed Core + Open Ecosystem (`Apache-2.0`) repository layout and boundary guards.
@@ -310,6 +310,19 @@ All Wave `v0.8.0` deliverables are **Shipped / Ready** on `main` (release-ready 
 | **Vercel AI SDK v6+ `ToolLoopAgent` & `@ai-sdk/mcp` Upgrade (`examples/typescript/integration-vercel-ai.ts`)** | [`#361`](https://github.com/DOS/Luat/issues/361) (PR `#367`) | **Shipped:** Upgraded starter to AI SDK v6 (`ToolLoopAgent`, `Output.object()`, `stepCountIs(6)`, `tool({ description, inputSchema, execute })`, `toUIMessageStreamResponse()`, `@ai-sdk/mcp`), 18 MCP tools, fail-closed `validateGroundedLegalAnswer`, and `tests/vercel-ai-sdk-integration.test.mjs`. |
 | **18-Tool Agent Frameworks Streamable HTTP MCP Config Pack (`connectors/agent-frameworks/`)** | [`#362`](https://github.com/DOS/Luat/issues/362) (PR `#364`) | **Shipped:** Drop-in 18-tool Streamable HTTP MCP configs (`langgraph-mcp.json`, `autogen-mcp-workbench.json`, `haystack-mcp-toolset.json`, `vercel-ai-sdk-mcp.json`), bilingual READMEs, fail-closed `subscribe_changes` approval policy, and `tests/agent-frameworks-connectors.test.mjs`. |
 | **Wave `v0.26.0` Bilingual GitBook Guides, CI Wiring, GitBook/Docs Portal Sync & `0.26.0` Prep** | [`#363`](https://github.com/DOS/Luat/issues/363) | **Shipped:** Published bilingual EN/VI GitBook guides for LangGraph, AutoGen v0.4+, Haystack 2.x, and Vercel AI SDK v6+, wired all 4 remaining Stage A suites into CI, synced `docs/en/**` & `site/**`, and bumped all 17+ version anchors + starter/connector/extension manifests to `0.26.0`. |
+
+---
+
+### `v0.27.0` (2026-12-20) — Vietnam ERPs & 5 Chat Bots `/danhmuc` + `GET /catalog` `q` (`1..160`) & `degraded` Parity
+
+| Deliverable | Tracking | Scope & Status |
+| --- | --- | --- |
+| **Vietnam ERPs `GET /catalog` `q` + `degraded` Parity (`examples/erp-misa-bravo-adapter/`, `examples/erp-odoo-vn/`)** | [`#370`](https://github.com/DOS/Luat/issues/370) (PR `#379`) | **Shipped:** Added `browseCatalog()` & `GET /v1/erp/catalog` (MISA/Bravo) and `browse_catalog()` + XSS-safe Chatter banner (Odoo VN) with `1..160`-char pre-HTTP `q` validation, VBHN non-operative flags, and `degraded` (`Cache-Control: no-store`) warnings. |
+| **Zalo OA Bot `/danhmuc` `q` + `degraded` Warning Banner (`examples/zalo-oa-law-bot/`)** | [`#371`](https://github.com/DOS/Luat/issues/371) (PR `#377`) | **Shipped:** Added `/danhmuc` with `1..160`-char pre-HTTP `q` validation, inline filters, VBHN separation notice, and prominent `degraded` (`Cache-Control: no-store`) banner. |
+| **Slack & Lark/Feishu Bot `/luat danhmuc` `q` + `degraded` Warning Banner (`examples/slack-lark-law-bot/`)** | [`#372`](https://github.com/DOS/Luat/issues/372) (PR `#378`) | **Shipped:** Added `/luat danhmuc` across Slack Block Kit & Lark Interactive Cards with `1..160`-char pre-HTTP `q` validation, VBHN separation, and `degraded` (`Cache-Control: no-store`) banner. |
+| **Telegram Bot `/danhmuc` `q` + `degraded` Warning Banner (`examples/telegram-law-bot/`)** | [`#373`](https://github.com/DOS/Luat/issues/373) (PR `#376`) | **Shipped:** Added `/danhmuc` HTML formatting with `1..160`-char pre-HTTP `q` validation, VBHN non-operative notice, verified `.gov.vn` links, and `degraded` (`Cache-Control: no-store`) banner. |
+| **Discord & Microsoft Teams Bots `/danhmuc` `q` + `degraded` Warning Banner (`examples/discord-law-bot/`, `examples/teams-law-bot/`)** | [`#374`](https://github.com/DOS/Luat/issues/374) (PR `#380`) | **Shipped:** Added `/luat danhmuc` (Discord) and `/danhmuc` (Teams Adaptive Card v1.4) with `1..160`-char pre-HTTP `q` validation, VBHN separation, and `degraded` (`Cache-Control: no-store`) warning callouts. |
+| **Wave `v0.27.0` Cross-Starter Parity Tests, CI Wiring, Bilingual GitBook/Docs Portal Sync & `0.27.0` Prep** | [`#375`](https://github.com/DOS/Luat/issues/375) | **Shipped:** Added `tests/erp-and-bots-catalog-q.test.mjs` covering all 2 ERPs + 5 Chat Bots, wired into CI, synced bilingual GitBook `docs/en/**` & Docs Portal `site/**`, and bumped all 17+ version anchors + starter/connector/extension manifests to `0.27.0`. |
 
 ---
 

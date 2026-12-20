@@ -43,7 +43,7 @@ import urllib.request
 import uuid
 
 DEFAULT_BASE_URL = "https://api.dos.ai/v1/law"
-USER_AGENT = "dos-law-odoo-vn-starter/0.26.0"
+USER_AGENT = "dos-law-odoo-vn-starter/0.27.0"
 DEFAULT_TIMEOUT_SECONDS = 15.0
 DEFAULT_MAX_RESPONSE_BYTES = 2 * 1024 * 1024  # 2 MiB
 DEFAULT_MAX_WEBHOOK_BYTES = 1024 * 1024  # 1 MiB

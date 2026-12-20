@@ -6,6 +6,22 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.27.0] - 2026-12-20
+
+### Added
+- **Vietnam ERPs & 5 Legal Chat Bots `/danhmuc` + `GET /v1/law/catalog` `q` (`1..160`) & `degraded` (`Cache-Control: no-store`) Parity:**
+  - **Vietnam ERP Adapters (`examples/erp-misa-bravo-adapter/`, `examples/erp-odoo-vn/`):** Added `browseCatalog()` & `GET /v1/erp/catalog` on MISA/Bravo (`src/adapter.mjs`) and `browse_catalog()` + XSS-safe `format_catalog_chatter_html()` on Odoo 17/18 VN (`odoo_dos_law_bridge.py`, `account_move.py.example`) with client-side `q` validation (trim, whitespace-only omission, `>160` pre-HTTP rejection), VBHN non-operative flags, and `degraded: true` warning propagation with `Cache-Control: no-store` (`#370`, PR `#379`).
+  - **Zalo OA Law Bot (`examples/zalo-oa-law-bot/`):** Added `/danhmuc <q> [domain:...] [loai:...] [nam:YYYY]` with `1..160`-char pre-HTTP `q` validation, prominent Vietnamese `degraded` (`Cache-Control: no-store`) warning banner, VBHN separation notice, and official URL sanitization (`#371`, PR `#377`).
+  - **Slack & Lark/Feishu Law Bot (`examples/slack-lark-law-bot/`):** Added `/luat danhmuc <q> [domain:...] [loai:...] [nam:YYYY]` across Slack Block Kit & Lark Interactive Cards with `1..160`-char pre-HTTP `q` validation, `degraded` (`Cache-Control: no-store`) warning banner, and VBHN separation (`#372`, PR `#378`).
+  - **Telegram Law Bot (`examples/telegram-law-bot/`):** Added `/danhmuc <q> [domain:...] [loai:...] [nam:YYYY]` HTML formatting with `1..160`-char pre-HTTP `q` validation, `degraded` (`Cache-Control: no-store`) warning banner, VBHN non-operative notice, and verified `.gov.vn`/`vbpl.vn`/`quochoi.vn`/`chinhphu.vn` URLs (`#373`, PR `#376`).
+  - **Discord & Microsoft Teams Law Bots (`examples/discord-law-bot/`, `examples/teams-law-bot/`):** Added `/luat danhmuc` (Discord slash + embed callout) and `/danhmuc` (Teams Adaptive Card v1.4 callout) with `1..160`-char pre-HTTP `q` validation, `degraded` (`Cache-Control: no-store`) warning banner, and VBHN separation (`#374`, PR `#380`).
+  - **Cross-Starter Parity & Hygiene Test Suite (`tests/erp-and-bots-catalog-q.test.mjs`):** Added zero-dep `node:test` suite verifying `/danhmuc` & ERP `GET /catalog` `q` (`1..160` trim, whitespace omission, `>160` pre-HTTP rejection), `degraded: true` (`Cache-Control: no-store`) warning parity, VBHN separation, bilingual READMEs, and Closed-Core hygiene across all 2 Vietnam ERPs + all 5 Chat Bots (`#375`).
+
+### Changed
+- **CI Wiring, Bilingual GitBook Sync, Docs Portal Rebuild & Atomic `0.27.0` Prep (`0.26.0 -> 0.27.0`):**
+  - Wired `tests/erp-and-bots-catalog-q.test.mjs` into `Validate Specs, MCP & Boundary Hygiene` in `.github/workflows/ci.yml` alongside all 2 ERP and 5 chat-bot suites (`#375`).
+  - Updated `examples/README.md`, `docs/{,vi/}ecosystem/erp-bots-ide.md`, `docs/{,vi/}README.md`, `docs/{,vi/}PUBLISHING.md`, `README*.md`, and `ROADMAP*.md`, synced `docs/en/**` via `scripts/sync-gitbook-docs.mjs --write`, rebuilt Docs Portal `site/**` via `scripts/build-docs-site.mjs`, and atomically bumped all 17+ SDK/`server.json` version anchors + starter/connector/extension manifests to `0.27.0` (`#375`).
+
 ## [0.26.0] - 2026-12-20
 
 ### Added

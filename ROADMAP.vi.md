@@ -19,7 +19,7 @@ Tài liệu này theo dõi lộ trình phát triển của **Hệ sinh thái M�
 
 ---
 
-## Các cột mốc đã phát hành (`v0.1.0` – `v0.26.0`)
+## Các cột mốc đã phát hành (`v0.1.0` – `v0.27.0`)
 
 ### `v0.1.0` (2026-12-11) — Nền tảng Đặc tả, MCP, SDK TypeScript/Python & Conformance
 - Thiết lập cấu trúc repository Closed Core + Open Ecosystem (`Apache-2.0`) và kiểm tra ranh giới tự động.
@@ -310,6 +310,19 @@ Toàn bộ các hạng mục của đợt phát hành `v0.8.0` đã hoàn tất 
 | **Nâng cấp Vercel AI SDK v6+ `ToolLoopAgent` & `@ai-sdk/mcp` (`examples/typescript/integration-vercel-ai.ts`)** | [`#361`](https://github.com/DOS/Luat/issues/361) (PR `#367`) | **Shipped:** Nâng cấp lên AI SDK v6 (`ToolLoopAgent`, `Output.object()`, `stepCountIs(6)`, `tool({ description, inputSchema, execute })`, `toUIMessageStreamResponse()`, `@ai-sdk/mcp`), đủ 18 công cụ MCP, hậu kiểm `validateGroundedLegalAnswer` và `tests/vercel-ai-sdk-integration.test.mjs`. |
 | **Bộ cấu hình Streamable HTTP MCP 18 công cụ (`connectors/agent-frameworks/`)** | [`#362`](https://github.com/DOS/Luat/issues/362) (PR `#364`) | **Shipped:** 4 manifest MCP Streamable HTTP (`langgraph-mcp.json`, `autogen-mcp-workbench.json`, `haystack-mcp-toolset.json`, `vercel-ai-sdk-mcp.json`), README song ngữ, chính sách phê duyệt `subscribe_changes` fail-closed và `tests/agent-frameworks-connectors.test.mjs`. |
 | **Wave `v0.26.0` Hướng dẫn GitBook song ngữ, CI Wiring, Đồng bộ GitBook/Docs Portal & chuẩn bị `0.26.0`** | [`#363`](https://github.com/DOS/Luat/issues/363) | **Shipped:** Xuất bản hướng dẫn GitBook song ngữ EN/VI cho LangGraph, AutoGen v0.4+, Haystack 2.x & Vercel AI SDK v6+, gắn đủ 4 bộ test Stage A còn lại vào CI, đồng bộ `docs/en/**` & `site/**`, và nâng toàn bộ 17+ điểm neo phiên bản + manifest starter/connector/extension lên `0.26.0`. |
+
+---
+
+### `v0.27.0` (2026-12-20) — Đồng bộ `/danhmuc` & `GET /catalog` `q` (`1..160`) + Cảnh báo `degraded` trên 2 ERP Việt Nam & 5 Chat Bot
+
+| Hạng mục | Issue | Phạm vi & Trạng thái |
+| --- | --- | --- |
+| **ERP Việt Nam `GET /catalog` `q` + `degraded` (`examples/erp-misa-bravo-adapter/`, `examples/erp-odoo-vn/`)** | [`#370`](https://github.com/DOS/Luat/issues/370) (PR `#379`) | **Shipped:** Bổ sung `browseCatalog()` & `GET /v1/erp/catalog` (MISA/Bravo) cùng `browse_catalog()` + banner Chatter chống XSS (Odoo VN) với kiểm tra `q` (`1..160`) trước khi gọi HTTP, đánh dấu VBHN không thay thế văn bản gốc và cảnh báo `degraded` (`Cache-Control: no-store`). |
+| **Zalo OA Bot `/danhmuc` `q` + Cảnh báo `degraded` (`examples/zalo-oa-law-bot/`)** | [`#371`](https://github.com/DOS/Luat/issues/371) (PR `#377`) | **Shipped:** Bổ sung `/danhmuc` kiểm tra `q` (`1..160`) trước HTTP, bộ lọc nội tuyến, tách bạch VBHN và biểu ngữ cảnh báo `degraded` (`Cache-Control: no-store`). |
+| **Slack & Lark/Feishu Bot `/luat danhmuc` `q` + Cảnh báo `degraded` (`examples/slack-lark-law-bot/`)** | [`#372`](https://github.com/DOS/Luat/issues/372) (PR `#378`) | **Shipped:** Bổ sung `/luat danhmuc` trên Slack Block Kit & Lark Interactive Cards với kiểm tra `q` (`1..160`) trước HTTP, tách bạch VBHN và biểu ngữ `degraded` (`Cache-Control: no-store`). |
+| **Telegram Bot `/danhmuc` `q` + Cảnh báo `degraded` (`examples/telegram-law-bot/`)** | [`#373`](https://github.com/DOS/Luat/issues/373) (PR `#376`) | **Shipped:** Bổ sung `/danhmuc` định dạng HTML với kiểm tra `q` (`1..160`) trước HTTP, lưu ý VBHN, URL chính thức `.gov.vn` và biểu ngữ `degraded` (`Cache-Control: no-store`). |
+| **Discord & Microsoft Teams Bots `/danhmuc` `q` + Cảnh báo `degraded` (`examples/discord-law-bot/`, `examples/teams-law-bot/`)** | [`#374`](https://github.com/DOS/Luat/issues/374) (PR `#380`) | **Shipped:** Bổ sung `/luat danhmuc` (Discord) & `/danhmuc` (Teams Adaptive Card v1.4) với kiểm tra `q` (`1..160`) trước HTTP, tách bạch VBHN và khung cảnh báo `degraded` (`Cache-Control: no-store`). |
+| **Wave `v0.27.0` Bộ kiểm thử chéo ERP & Chat Bot, CI Wiring, Đồng bộ GitBook/Docs Portal & chuẩn bị `0.27.0`** | [`#375`](https://github.com/DOS/Luat/issues/375) | **Shipped:** Bổ sung `tests/erp-and-bots-catalog-q.test.mjs` cho đủ 2 ERP + 5 Chat Bot, gắn vào CI, đồng bộ GitBook `docs/en/**` & Docs Portal `site/**`, và nâng toàn bộ 17+ điểm neo phiên bản + manifest starter/connector/extension lên `0.27.0`. |
 
 ---
 
