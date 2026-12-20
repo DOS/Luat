@@ -2271,36 +2271,8 @@
   }
 
   function sanitizeOfficialGovDownloadUrl(raw) {
-    if (typeof raw !== "string") return null;
-    if (ASCII_CONTROL_RE.test(raw)) return null;
-    const trimmed = raw.trim();
-    if (
-      trimmed.length === 0 ||
-      trimmed.length > MAX_OFFICIAL_GOV_URL_LENGTH ||
-      WHITESPACE_RE.test(trimmed)
-    ) {
-      return null;
-    }
-    let parsed;
-    try {
-      parsed = new URL(trimmed);
-    } catch {
-      return null;
-    }
-    if (parsed.protocol !== "https:") return null;
-    if (parsed.username !== "" || parsed.password !== "") return null;
-    if (parsed.port !== "" && parsed.port !== "443") return null;
-    const hostname = parsed.hostname.toLowerCase();
-    if (!OFFICIAL_GOV_HOSTNAME_RE.test(hostname)) return null;
-    const normalized = parsed.toString();
-    if (
-      normalized.length > MAX_OFFICIAL_GOV_URL_LENGTH ||
-      ASCII_CONTROL_RE.test(normalized) ||
-      WHITESPACE_RE.test(normalized)
-    ) {
-      return null;
-    }
-    return normalized;
+    const res = inspectOfficialGovDownloadUrl(raw);
+    return res.valid ? res.normalized : null;
   }
 
   function inspectOfficialGovDownloadUrl(raw) {
@@ -2410,7 +2382,9 @@
       ? "*.gov.vn"
       : hostname === "vbpl.vn" || hostname.endsWith(".vbpl.vn")
         ? "vbpl.vn"
-        : "quochoi.vn";
+        : hostname === "quochoi.vn" || hostname.endsWith(".quochoi.vn")
+          ? "quochoi.vn"
+          : hostname;
     return {
       valid: true,
       normalized,
