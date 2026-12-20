@@ -25,7 +25,7 @@ Authorization: Bearer dos_sk_<your_key>
 
 ## 3. Các gói thương mại, Giới hạn tần suất & Xử lý lỗi Gateway
 
-Gateway pháp lý trên `https://api.dos.ai/v1/law` áp dụng 4 gói quyền thương mại (`free`, `usage_based_cloud`, `enterprise`, `private_deployment`) và cung cấp tài liệu OpenAPI 3.1.0 khớp host tại `GET /v1/law/openapi.json` (`https://api.dos.ai/v1/law/openapi.json`, gồm **19 thao tác trên 17 đường dẫn** ở OpenAPI v1):
+Gateway pháp lý trên `https://api.dos.ai/v1/law` áp dụng 4 gói quyền thương mại (`free`, `usage_based_cloud`, `enterprise`, `private_deployment`) và cung cấp tài liệu OpenAPI 3.1.0 khớp host tại `GET /v1/law/openapi.json` (`https://api.dos.ai/v1/law/openapi.json`, gồm **29 thao tác trên 26 đường dẫn** ở OpenAPI v1):
 
 | Khả năng | Gói `free` | Gói `usage_based_cloud` / `enterprise` / `private_deployment` |
 |---|---|---|
