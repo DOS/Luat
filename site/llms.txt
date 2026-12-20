@@ -9,6 +9,7 @@
 ## Core Endpoints & Machine-Readable Specs
 
 - [Luat.app Portal](https://luat.app): Free Vietnamese legal search portal for humans (articles, timelines, diffs, official sources)
+- [GitBook Documentation Hub (docs.luat.app)](https://docs.luat.app): Bilingual (VI/EN) developer documentation hub for REST v1, MCP, SDKs, and Agent Skills
 - [API & MCP Developer Portal](https://luat.app/api-mcp): Unified key provisioning, OAuth 2.1 setup, and tier documentation
 - [REST API v1 Base URL](https://api.dos.ai/v1/law): Production OpenAPI 3.1.0 base (16 free read ops, 15 paid/tenant ops)
 - [Streamable HTTP MCP Endpoint](https://api.dos.ai/mcp/law): Remote MCP 2025-03-26 server (11 free tools, 7 paid/tenant tools)
@@ -50,5 +51,5 @@
 - [API Collections & 4 Scenario Packs (collections/)](https://github.com/DOS/Luat/tree/main/collections): Postman, Insomnia, and Bruno API collections (20 endpoint requests + 4 end-to-end Vietnamese legal workflow scenario packs) synced with OpenAPI v1
 - [Legal AI Benchmarks (benchmarks/)](https://github.com/DOS/Luat/tree/main/benchmarks): 8-axis Vietnamese Legal AI Benchmark methodology and public scoreboards
 - [Public Roadmap (ROADMAP.md)](https://github.com/DOS/Luat/blob/main/ROADMAP.md): Shipped milestones and upstream-gated roadmap ([Tiếng Việt](https://github.com/DOS/Luat/blob/main/ROADMAP.vi.md))
-- [Interactive Developer Portal & Offline Sandbox Explorer](https://dos.github.io/Luat/): Bilingual (VI/EN) portal with 100% client-side Interactive API & MCP Sandbox Explorer (31 REST v1 routes, 18 MCP tools + initialize + tools/list, Prod/Beta target toggle, visual EvidencePack cards, Raw Request/Response JSON tabs, $DOS_API_KEY 1-click commands), Snippet Generator, Canonical URI Inspector, and Web Crypto HMAC tester
+- [Interactive Developer Portal & Offline Sandbox Explorer](https://dos.github.io/Luat/): Bilingual (VI/EN) portal with 100% client-side Interactive API & MCP Sandbox Explorer (31 REST v1 routes, 18 MCP tools + initialize + tools/list, Prod/Beta target toggle, visual EvidencePack cards, Raw Request/Response JSON tabs, $DOS_API_KEY 1-click commands), Snippet Generator, Canonical URI Inspector, Template ID & Official .gov.vn URL Inspector, and Web Crypto HMAC tester
 - [Daily Live Contract Smoke Check](https://github.com/DOS/Luat/blob/main/.github/workflows/contract-smoke.yml): Scheduled contract parity verification against https://api.dos.ai/v1/law and https://api.dos.ai/mcp/law

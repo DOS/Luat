@@ -1194,6 +1194,25 @@
     min-width: 0;
   }
 
+  .inspector-subpanel {
+    padding: 1rem 1.05rem;
+    border-radius: var(--radius-md);
+    border: 1px solid var(--border-color);
+    background-color: var(--bg-page);
+    display: grid;
+    gap: 0.75rem;
+    align-content: start;
+  }
+
+  .inspector-subpanel h4 {
+    margin: 0;
+    font-size: 0.98rem;
+  }
+
+  .search-input[aria-invalid="true"] {
+    border-color: var(--danger);
+  }
+
   .playground-output {
     display: grid;
     gap: 0.85rem;

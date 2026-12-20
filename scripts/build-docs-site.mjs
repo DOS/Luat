@@ -1874,6 +1874,7 @@ function collectPortalData(repoRoot) {
         localConfigsTotal: localConfigs.length,
         customGptOpsTotal: customGptOperations.length,
         errorCodesTotal: errorCodes.length,
+        skillsTotal: readSkillSummaries(repoRoot).length,
       },
     },
     tools,
@@ -1944,11 +1945,12 @@ export function generateLlmsTxt(data, repoRoot = REPO_ROOT) {
     "## Core Endpoints & Machine-Readable Specs",
     "",
     `- [Luat.app Portal](https://luat.app): Free Vietnamese legal search portal for humans (articles, timelines, diffs, official sources)`,
+    `- [GitBook Documentation Hub (docs.luat.app)](https://docs.luat.app): Bilingual (VI/EN) developer documentation hub for REST v1, MCP, SDKs, and Agent Skills`,
     `- [API & MCP Developer Portal](https://luat.app/api-mcp): Unified key provisioning, OAuth 2.1 setup, and tier documentation`,
     `- [REST API v1 Base URL](${data.meta.restBaseUrl}): Production OpenAPI ${data.meta.openApiVersion} base (${data.meta.counts.restOpsFree} free read ops, ${data.meta.counts.restOpsPaid} paid/tenant ops)`,
     `- [Streamable HTTP MCP Endpoint](${data.meta.mcpEndpoint}): Remote MCP ${data.meta.mcpProtocolVersion} server (${data.meta.counts.mcpToolsFree} free tools, ${data.meta.counts.mcpToolsPaid} paid/tenant tools)`,
     `- [Live OpenAPI Discovery](https://api.dos.ai/v1/law/openapi.json): Live OpenAPI 3.1.0 JSON schema served directly by api.dos.ai`,
-    `- [Full LLM Reference (llms-full.txt)](${pagesBase}/llms-full.txt): Complete single-file reference covering all 31 REST endpoints, 18 MCP tools, 13 error codes, and TypeScript/Python/Go/curl/JSON-RPC snippets`,
+    `- [Full LLM Reference (llms-full.txt)](${pagesBase}/llms-full.txt): Complete single-file reference covering all ${data.meta.counts.restOpsTotal} REST endpoints, ${data.meta.counts.mcpToolsTotal} MCP tools, ${data.meta.counts.errorCodesTotal} error codes, and TypeScript/Python/Go/curl/JSON-RPC snippets`,
     `- [Static OpenAPI v1 YAML](${pagesBase}/openapi-v1.yaml): Canonical OpenAPI 3.1.0 specification synced with docs/openapi-v1.yaml`,
     `- [Custom GPT Actions OpenAPI](${pagesBase}/openapi-custom-gpt.json): Trimmed 10-operation read-only OpenAPI JSON for ChatGPT Custom GPT Builder`,
     "",
@@ -1985,7 +1987,7 @@ export function generateLlmsTxt(data, repoRoot = REPO_ROOT) {
     `- [API Collections & 4 Scenario Packs (collections/)](${githubTreeBase}/collections): Postman, Insomnia, and Bruno API collections (20 endpoint requests + 4 end-to-end Vietnamese legal workflow scenario packs) synced with OpenAPI v1`,
     `- [Legal AI Benchmarks (benchmarks/)](${githubTreeBase}/benchmarks): 8-axis Vietnamese Legal AI Benchmark methodology and public scoreboards`,
     `- [Public Roadmap (ROADMAP.md)](${githubBlobBase}/ROADMAP.md): Shipped milestones and upstream-gated roadmap ([Tiếng Việt](${githubBlobBase}/ROADMAP.vi.md))`,
-    `- [Interactive Developer Portal & Offline Sandbox Explorer](${pagesBase}/): Bilingual (VI/EN) portal with 100% client-side Interactive API & MCP Sandbox Explorer (31 REST v1 routes, 18 MCP tools + initialize + tools/list, Prod/Beta target toggle, visual EvidencePack cards, Raw Request/Response JSON tabs, $DOS_API_KEY 1-click commands), Snippet Generator, Canonical URI Inspector, and Web Crypto HMAC tester`,
+    `- [Interactive Developer Portal & Offline Sandbox Explorer](${pagesBase}/): Bilingual (VI/EN) portal with 100% client-side Interactive API & MCP Sandbox Explorer (${data.meta.counts.restOpsTotal} REST v1 routes, ${data.meta.counts.mcpToolsTotal} MCP tools + initialize + tools/list, Prod/Beta target toggle, visual EvidencePack cards, Raw Request/Response JSON tabs, $DOS_API_KEY 1-click commands), Snippet Generator, Canonical URI Inspector, Template ID & Official .gov.vn URL Inspector, and Web Crypto HMAC tester`,
     `- [Daily Live Contract Smoke Check](${githubBlobBase}/.github/workflows/contract-smoke.yml): Scheduled contract parity verification against https://api.dos.ai/v1/law and https://api.dos.ai/mcp/law`,
     "",
   ];
@@ -2039,6 +2041,7 @@ export function generateLlmsFullTxt(data, repoRoot = REPO_ROOT) {
     "## 1. Platform Overview & Architecture Boundary",
     "",
     "- **Human Portal:** https://luat.app (Beta: https://beta.luat.app)",
+    "- **GitBook Documentation Hub:** https://docs.luat.app (Bilingual VI/EN developer docs)",
     "- **Developer API & MCP Portal:** https://luat.app/api-mcp (Provision unified `dos_sk_...` keys at https://app.dos.ai)",
     `- **Production REST API v1:** \`${data.meta.restBaseUrl}\` (Beta: \`https://beta-api.dos.ai/v1/law\`, Live OpenAPI: \`https://api.dos.ai/v1/law/openapi.json\`)`,
     `- **Production Streamable HTTP MCP:** \`${data.meta.mcpEndpoint}\` (Beta: \`https://beta-api.dos.ai/mcp/law\`, Protocol: \`${data.meta.mcpProtocolVersion}\`)`,
@@ -2278,7 +2281,18 @@ export function buildDocsSite({
     .replace(/\{\{TS_SDK_VERSION\}\}/g, data.meta.tsSdk.version)
     .replace(/\{\{PY_SDK_VERSION\}\}/g, data.meta.pySdk.version)
     .replace(/\{\{MCP_PROTOCOL_VERSION\}\}/g, data.meta.mcpProtocolVersion)
-    .replace(/\{\{OPENAPI_VERSION\}\}/g, data.meta.openApiVersion);
+    .replace(/\{\{OPENAPI_VERSION\}\}/g, data.meta.openApiVersion)
+    .replace(/\{\{MCP_TOOLS_TOTAL\}\}/g, String(data.meta.counts.mcpToolsTotal))
+    .replace(/\{\{MCP_TOOLS_FREE\}\}/g, String(data.meta.counts.mcpToolsFree))
+    .replace(/\{\{MCP_TOOLS_PAID\}\}/g, String(data.meta.counts.mcpToolsPaid))
+    .replace(/\{\{REST_OPS_TOTAL\}\}/g, String(data.meta.counts.restOpsTotal))
+    .replace(/\{\{REST_PATHS_TOTAL\}\}/g, String(data.meta.counts.restPathsTotal))
+    .replace(/\{\{REST_OPS_FREE\}\}/g, String(data.meta.counts.restOpsFree))
+    .replace(/\{\{REST_OPS_PAID\}\}/g, String(data.meta.counts.restOpsPaid))
+    .replace(/\{\{LOCAL_CONFIGS_TOTAL\}\}/g, String(data.meta.counts.localConfigsTotal))
+    .replace(/\{\{CUSTOM_GPT_OPS_TOTAL\}\}/g, String(data.meta.counts.customGptOpsTotal))
+    .replace(/\{\{ERROR_CODES_TOTAL\}\}/g, String(data.meta.counts.errorCodesTotal))
+    .replace(/\{\{SKILLS_TOTAL\}\}/g, String(data.meta.counts.skillsTotal));
 
   mkdirSync(outDir, { recursive: true });
   writeFileSync(join(outDir, "index.html"), finalHtml, "utf8");
@@ -2598,6 +2612,7 @@ export function verifyBuiltDocsSite({
     "https://api.dos.ai/v1/law",
     "https://api.dos.ai/mcp/law",
     "https://luat.app",
+    "https://docs.luat.app",
     "@dos.ai/law",
     "dos-law",
     "sdks/go",
@@ -2777,6 +2792,11 @@ export function verifyBuiltDocsSite({
     "uri-playground",
     "uri-input",
     "uri-inspector-output",
+    "template-gov-inspector",
+    "tpl-id-input",
+    "tpl-id-output",
+    "gov-url-input",
+    "gov-url-output",
     "webhook-playground",
     "wh-secret",
     "wh-timestamp",
@@ -2790,16 +2810,22 @@ export function verifyBuiltDocsSite({
     );
   }
   assert(
+    html.includes("https://docs.luat.app"),
+    "index.html must include a prominent link to https://docs.luat.app"
+  );
+  assert(
     js.includes("renderSandboxExplorer") &&
       js.includes("simulateSandboxExecution") &&
       js.includes("validateIsoDate") &&
       js.includes("renderSnippetGenerator") &&
       js.includes("parseAndValidateCanonicalUri") &&
+      js.includes("inspectTemplateId") &&
+      js.includes("inspectOfficialGovDownloadUrl") &&
       js.includes("computeBrowserHmacSha256") &&
       js.includes("constantTimeEqual") &&
       js.includes("crypto?.subtle") &&
       js.includes("SHA-256"),
-    "app.js missing Sandbox Explorer, Snippet Generator, Canonical URI validator, or Web Crypto HMAC-SHA256 tester implementation"
+    "app.js missing Sandbox Explorer, Snippet Generator, Canonical URI validator, Template/Gov URL Inspector, or Web Crypto HMAC-SHA256 tester implementation"
   );
   for (const docType of [
     "hp",

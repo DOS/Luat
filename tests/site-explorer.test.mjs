@@ -987,4 +987,185 @@ describe("DOS/Luat Offline Interactive API & MCP Sandbox Explorer", () => {
       rmSync(tempOut, { recursive: true, force: true });
     }
   });
+
+  it("renders dynamic live REST/MCP/path/skill counts (zero stale 11/19/17 counts), docs.luat.app link, and CLI snippets in VI & EN", () => {
+    const tempOut = mkdtempSync(join(tmpdir(), "dos-luat-explorer-counts-"));
+    try {
+      const { data } = buildDocsSite({ outDir: tempOut, writeLlmsToSrc: false });
+      assert.equal(data.meta.counts.restOpsTotal, 31);
+      assert.equal(data.meta.counts.restPathsTotal, 28);
+      assert.equal(data.meta.counts.mcpToolsTotal, 18);
+      assert.equal(data.meta.counts.skillsTotal, 10);
+
+      const builtHtml = readFileSync(join(tempOut, "index.html"), "utf8");
+      const appJs = readFileSync(join(REPO_ROOT, "site/app.js"), "utf8");
+      const { document, portal } = bootPortalInVm(builtHtml, appJs);
+
+      const stalePatterns = [
+        "11 công cụ MCP",
+        "19 thao tác REST",
+        "11 MCP Tools",
+        "19 REST",
+        "9 Miễn phí · 2 Trả phí",
+        "9 Free · 2 Paid",
+        "17 đường dẫn",
+        "17 paths",
+        "Tất cả (11)",
+        "Tất cả (19)",
+        "All (11)",
+        "All (19)",
+        "11-Tool MCP",
+      ];
+
+      // Built static HTML must not contain stale hardcoded counts
+      for (const stale of stalePatterns) {
+        assert.equal(
+          builtHtml.includes(stale),
+          false,
+          `Built index.html still contains stale hardcoded string: "${stale}"`
+        );
+      }
+
+      // Check VI rendered DOM and I18N.vi
+      const viBodyText = document.body.textContent;
+      for (const stale of stalePatterns) {
+        assert.equal(
+          viBodyText.includes(stale),
+          false,
+          `Rendered VI DOM still contains stale hardcoded string: "${stale}"`
+        );
+      }
+      assert.ok(viBodyText.includes("18 công cụ MCP"));
+      assert.ok(viBodyText.includes("31 thao tác REST v1"));
+      assert.ok(viBodyText.includes("28 đường dẫn"));
+      assert.ok(viBodyText.includes("10 Agent Skills"));
+      assert.ok(viBodyText.includes("Tất cả (18)"));
+      assert.ok(viBodyText.includes("Tất cả (31)"));
+      assert.ok(viBodyText.includes("11 Miễn phí · 7 Trả phí"));
+
+      // Verify https://docs.luat.app link in VI
+      const docsLinks = document.querySelectorAll('a[href="https://docs.luat.app"]');
+      assert.ok(docsLinks.length >= 1, "Expected at least one link to https://docs.luat.app");
+      const docsCta = document.querySelector('[data-i18n="ctaDocsHub"]');
+      assert.ok(docsCta);
+      assert.equal(docsCta.getAttribute("href"), "https://docs.luat.app");
+      assert.equal(docsCta.textContent, "Tài liệu GitBook (docs.luat.app) ↗");
+
+      // Verify Quickstart CLI snippets (templates, precedents, search)
+      const cliTabBtn = document.getElementById("qs-tab-cli");
+      assert.ok(cliTabBtn, "Missing #qs-tab-cli tab button");
+      cliTabBtn.click();
+      const cliCode = document.getElementById("qs-code-cli")?.textContent || "";
+      assert.ok(cliCode.includes("dos-law-check templates"), "CLI quickstart missing dos-law-check templates");
+      assert.ok(cliCode.includes("dos-law-check precedents"), "CLI quickstart missing dos-law-check precedents");
+      assert.ok(cliCode.includes("dos-law-check search"), "CLI quickstart missing dos-law-check search");
+      assert.equal(cliCode.includes("11 công cụ"), false, "CLI quickstart must not hardcode 11 công cụ");
+
+      // Switch to EN and verify zero stale strings + live EN counts + docs.luat.app EN label
+      portal.setLanguage("en", false);
+      const enBodyText = document.body.textContent;
+      for (const stale of stalePatterns) {
+        assert.equal(
+          enBodyText.includes(stale),
+          false,
+          `Rendered EN DOM still contains stale hardcoded string: "${stale}"`
+        );
+      }
+      assert.ok(enBodyText.includes("18 MCP Tools"));
+      assert.ok(enBodyText.includes("31 REST v1"));
+      assert.ok(enBodyText.includes("28 paths"));
+      assert.ok(enBodyText.includes("10 Agent Skills"));
+      assert.ok(enBodyText.includes("All (18)"));
+      assert.ok(enBodyText.includes("All (31)"));
+      assert.ok(enBodyText.includes("11 Free · 7 Paid"));
+      assert.equal(docsCta.textContent, "GitBook Docs (docs.luat.app) ↗");
+    } finally {
+      rmSync(tempOut, { recursive: true, force: true });
+    }
+  });
+
+  it("validates Template IDs (TEMPLATE_ID_RE) and Official .gov.vn/vbpl.vn/quochoi.vn Download URLs in Node VM & DOM", () => {
+    const tempOut = mkdtempSync(join(tmpdir(), "dos-luat-explorer-tplgov-"));
+    try {
+      buildDocsSite({ outDir: tempOut, writeLlmsToSrc: false });
+      const html = readFileSync(join(tempOut, "index.html"), "utf8");
+      const appJs = readFileSync(join(REPO_ROOT, "site/app.js"), "utf8");
+      const { document, portal } = bootPortalInVm(html, appJs);
+
+      // 1. Template ID rules (v0.20.0)
+      assert.equal(portal.isValidTemplateId("proc:1.000123-mau-01"), true);
+      assert.equal(portal.isValidTemplateId("  app:vn-nd-2020-123_mau.01  "), true);
+      assert.equal(portal.isValidTemplateId("app:a"), true); // exact length 5
+      assert.equal(portal.isValidTemplateId("proc:"), false); // length 5 but missing slug char
+      assert.equal(portal.isValidTemplateId("app:"), false); // length 4 < 5
+      assert.equal(portal.isValidTemplateId("invalid:mau-01"), false);
+      assert.equal(portal.isValidTemplateId("proc:-leading-dash"), false);
+      assert.equal(portal.isValidTemplateId("proc:../escape"), false);
+      assert.equal(portal.isValidTemplateId(`proc:${"a".repeat(196)}`), false); // > 200 chars
+
+      const tplOk = portal.inspectTemplateId("  proc:1.000123-mau-01  ");
+      assert.equal(tplOk.valid, true);
+      assert.equal(tplOk.normalized, "proc:1.000123-mau-01");
+      assert.equal(tplOk.prefix, "proc");
+      assert.equal(tplOk.slug, "1.000123-mau-01");
+
+      // 2. Official .gov.vn / vbpl.vn / quochoi.vn Download URL rules (v0.20.0)
+      for (const goodUrl of [
+        "https://dichvucong.gov.vn/p/home/dvc-tai-mau-01.docx",
+        "https://anle.toaan.gov.vn/webcenter/portal/anle/chitietanle?dDocName=TAND000001",
+        "https://vbpl.vn/TW/Pages/vbpq-toanvan.aspx?ItemID=12345",
+        "https://www.vbpl.vn/tw/Pages/home.aspx",
+        "https://quochoi.vn/UserControls/Publishing/News/BinhLuan/pFormPrint.aspx",
+        "https://dichvucong.gov.vn:443/mau.pdf",
+      ]) {
+        const res = portal.inspectOfficialGovDownloadUrl(goodUrl);
+        assert.equal(res.valid, true, `Expected valid official URL: ${goodUrl}`);
+        assert.ok(portal.sanitizeOfficialGovDownloadUrl(goodUrl));
+      }
+
+      const rejectedCases = [
+        ["http://dichvucong.gov.vn/mau.docx", "HTTPS_REQUIRED"],
+        ["https://gov.vn/mau.docx", "UNTRUSTED_HOSTNAME"],
+        ["https://evil-gov.vn.example.com/mau.docx", "UNTRUSTED_HOSTNAME"],
+        ["https://example.com/dichvucong.gov.vn/mau.docx", "UNTRUSTED_HOSTNAME"],
+        ["https://user:pass@dichvucong.gov.vn/mau.docx", "USERINFO_FORBIDDEN"],
+        ["https://dichvucong.gov.vn:8443/mau.docx", "NON_DEFAULT_PORT"],
+        ["https://dichvucong.gov.vn/mau 01.docx", "WHITESPACE"],
+        ["https://dichvucong.gov.vn/mau\n01.docx", "CONTROL_CHAR"],
+        [`https://dichvucong.gov.vn/${"a".repeat(2040)}`, "TOO_LONG"],
+        ["not-a-url", "INVALID_URL"],
+      ];
+      for (const [badUrl, expectedCode] of rejectedCases) {
+        const res = portal.inspectOfficialGovDownloadUrl(badUrl);
+        assert.equal(res.valid, false, `Expected rejected URL: ${badUrl}`);
+        assert.equal(res.reasonCode, expectedCode, `Wrong reasonCode for ${badUrl}`);
+        assert.equal(portal.sanitizeOfficialGovDownloadUrl(badUrl), null);
+      }
+
+      // 3. DOM live interaction & aria-invalid synchronization
+      const tplInput = document.getElementById("tpl-id-input");
+      const tplOut = document.getElementById("tpl-id-output");
+      assert.ok(tplInput && tplOut);
+      assert.equal(tplInput.getAttribute("aria-invalid"), "false");
+      assert.ok(tplOut.textContent.includes("proc:1.000123-mau-01"));
+
+      tplInput.value = "bad:123";
+      tplInput.dispatchEvent({ type: "input", target: tplInput });
+      assert.equal(tplInput.getAttribute("aria-invalid"), "true");
+      assert.ok(tplOut.textContent.includes("không hợp lệ"));
+
+      const govInput = document.getElementById("gov-url-input");
+      const govOut = document.getElementById("gov-url-output");
+      assert.ok(govInput && govOut);
+      assert.equal(govInput.getAttribute("aria-invalid"), "false");
+      assert.ok(govOut.textContent.includes("dichvucong.gov.vn"));
+
+      govInput.value = "http://dichvucong.gov.vn/mau.docx";
+      govInput.dispatchEvent({ type: "input", target: govInput });
+      assert.equal(govInput.getAttribute("aria-invalid"), "true");
+      assert.ok(govOut.textContent.includes("HTTPS_REQUIRED"));
+    } finally {
+      rmSync(tempOut, { recursive: true, force: true });
+    }
+  });
 });
