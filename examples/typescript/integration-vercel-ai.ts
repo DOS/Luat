@@ -425,6 +425,7 @@ const RETIRED_LEGACY_HOST = ["law", "dos", "ai"].join(".");
 /**
  * Validates that a DOS/Luat REST or MCP endpoint URL uses HTTPS (or loopback HTTP for local/offline tests),
  * contains no embedded credentials, and never points to retired legacy hosts.
+ * Note: Any HTTPS host is permitted to support private gateways/proxies; configure trusted endpoints only.
  */
 export function isAllowedEndpointUrl(rawUrl: string): boolean {
   if (typeof rawUrl !== "string" || rawUrl.trim().length === 0) {
@@ -822,7 +823,13 @@ export function buildVercelAiLawTools(
           "TENANT_ORG_ID_FORBIDDEN"
         );
       }
-      if (typeof args?.webhook_url === "string") {
+      if (args && typeof args === "object" && "webhook_url" in args && args.webhook_url !== null && args.webhook_url !== undefined) {
+        if (typeof args.webhook_url !== "string") {
+          throw new SubscribeChangesApprovalError(
+            "Refusing subscribe_changes call with non-string webhook_url.",
+            "WEBHOOK_HTTPS_REQUIRED"
+          );
+        }
         let parsedWebhook: URL;
         try {
           parsedWebhook = new URL(args.webhook_url);
@@ -1535,8 +1542,12 @@ async function main(): Promise<void> {
   console.log(`Effectiveness: ${result.effectivenessStatus ?? "n/a"}`);
   console.log(`Citation verdict: ${result.citationVerdict ?? "n/a"}`);
   console.log(`Grounded answer valid: ${result.groundedAnswerValid}`);
-  console.log(`Precedent host verified: ${result.precedentUrlVerified}`);
-  console.log(`Template ID verified: ${result.templateIdVerified}`);
+  console.log(
+    `Precedent host verified: ${result.mode === "offline" ? result.precedentUrlVerified : "n/a (live mode)"}`
+  );
+  console.log(
+    `Template ID verified: ${result.mode === "offline" ? result.templateIdVerified : "n/a (live mode)"}`
+  );
   console.log(`Paid tools blocked in Free mode: ${result.paidToolBlockedWhenFreeOnly}`);
   console.log(`subscribe_changes approval gate active: ${result.subscribeChangesApprovalBlocked}`);
 }
