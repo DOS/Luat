@@ -1,0 +1,761 @@
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import http from "node:http";
+import { dirname, join } from "node:path";
+import { after, before, describe, it } from "node:test";
+import { fileURLToPath } from "node:url";
+
+import {
+  DEFAULT_BASE_URL,
+  assertAllowedBaseUrl,
+  checkVendorRiskCommand,
+  classifyVendorRisk,
+  getPrecedentDetailCommand,
+  isAllowedBaseUrl,
+  isOfficialAnLeUrl,
+  redactSecrets,
+  searchLawsCommand,
+  searchPrecedentsCommand,
+  validateVietnameseTaxCode,
+  verifyCitationCommand,
+} from "../src/core.mjs";
+
+const __dirname = dirname(fileURLToPath(import.meta.url));
+const EXT_ROOT = join(__dirname, "..");
+
+// Construct dummy test key dynamically so static scanners never see a literal key token
+const TEST_API_KEY = ["dos", "sk", "test", "raycast", "mock", "001"].join("_");
+
+/**
+ * Local loopback mock server implementing canonical DOS Legal REST v1 endpoints.
+ */
+let server;
+let baseUrl = "";
+const capturedRequests = [];
+
+function readRequestBody(req) {
+  return new Promise((resolve, reject) => {
+    let raw = "";
+    req.on("data", (chunk) => {
+      raw += chunk;
+    });
+    req.on("end", () => {
+      try {
+        resolve(raw ? JSON.parse(raw) : {});
+      } catch (err) {
+        reject(err);
+      }
+    });
+    req.on("error", reject);
+  });
+}
+
+before(async () => {
+  server = http.createServer(async (req, res) => {
+    const reqUrl = new URL(req.url, "http://127.0.0.1");
+    const body = req.method === "POST" ? await readRequestBody(req) : null;
+
+    capturedRequests.push({
+      method: req.method,
+      pathname: reqUrl.pathname,
+      search: reqUrl.search,
+      authorization: req.headers.authorization,
+      body,
+    });
+
+    const json = (status, payload) => {
+      res.writeHead(status, { "Content-Type": "application/json; charset=utf-8" });
+      res.end(JSON.stringify(payload));
+    };
+
+    // Redirect trap for SSRF redirect test
+    if (reqUrl.pathname === "/redirect-trap/search") {
+      res.writeHead(302, { Location: "http://169.254.169.254/latest/meta-data/" });
+      res.end();
+      return;
+    }
+
+    // 1. POST /v1/law/search
+    if (req.method === "POST" && reqUrl.pathname === "/v1/law/search") {
+      if (body.query === "insufficient-query") {
+        return json(200, {
+          query_as_of_date: "2026-12-20",
+          answer_mode: "knowledge",
+          confidence: "insufficient_evidence",
+          evidence: [],
+          wiki_context: [],
+          warnings: ["No primary statutory provisions matched the query."],
+        });
+      }
+      if (body.query === "trigger-503") {
+        return json(503, {
+          code: "SERVICE_UNAVAILABLE",
+          message: `Upstream failure echoing Bearer ${TEST_API_KEY}`,
+        });
+      }
+      return json(200, {
+        query_as_of_date: body.as_of_date || "2026-12-20",
+        answer_mode: "knowledge",
+        confidence: "high",
+        evidence: [
+          {
+            node_uri: "vn/nd/2020/123-nd-cp/art-10/cl-2",
+            version_id: "11111111-1111-4111-8111-111111111111",
+            doc_number: "123/2020/NĐ-CP",
+            title: "Nghị định quy định về hóa đơn, chứng từ",
+            quality_tier: "gold",
+            effectiveness_at_date: "effective",
+            valid_range: ["2022-07-01", null],
+            excerpt: "Tên, địa chỉ, mã số thuế của người bán phải thể hiện chính xác.",
+            official_url: "https://vbpl.vn/TW/Pages/vbpq-toanvan.aspx?ItemID=144510",
+            related_modifications: [],
+          },
+        ],
+        wiki_context: [],
+        warnings: [],
+      });
+    }
+
+    // 2. GET /v1/law/case-law
+    if (req.method === "GET" && reqUrl.pathname === "/v1/law/case-law") {
+      return json(200, {
+        total: 2,
+        page: 1,
+        limit: 20,
+        facets: {
+          domains: [{ domain_slug: "dan-su", count: 2 }],
+          statuses: [{ status: "active", count: 2 }],
+          years: [{ year: 2016, count: 2 }],
+        },
+        items: [
+          {
+            id: "22222222-2222-4222-8222-222222222222",
+            slug: "an-le-so-01-2016-al",
+            precedent_number: "Án lệ số 01/2016/AL",
+            title: "Về vụ án giết người",
+            decision_number: "220/QĐ-CA",
+            promulgated_date: "2016-04-06",
+            effective_date: "2016-06-01",
+            status: "active",
+            domain_slug: "hinh-su",
+            legal_issue: "Xác định tội danh đối với đồng phạm.",
+            situation_summary: "Tình huống án lệ mẫu.",
+            legal_solution: "Giải pháp pháp lý mẫu.",
+            source_url: "https://anle.toaan.gov.vn/webcenter/portal/anle/chitietanle?dDocName=TAND01",
+            updated_at: "2026-12-01T00:00:00Z",
+            legal_basis_count: 2,
+            linked_legal_basis_count: 2,
+          },
+          {
+            id: "33333333-3333-4333-8333-333333333333",
+            slug: "an-le-spoofed-url",
+            precedent_number: "Án lệ mẫu URL giả mạo",
+            title: "Kiểm tra lọc tên miền anle.toaan.gov.vn",
+            decision_number: null,
+            promulgated_date: "2020-01-01",
+            effective_date: "2020-02-01",
+            status: "active",
+            domain_slug: "dan-su",
+            legal_issue: "Kiểm tra bảo mật URL.",
+            situation_summary: "URL không thuộc cổng TANDTC.",
+            legal_solution: "Ẩn URL không hợp lệ.",
+            source_url: "https://anle.toaan.gov.vn.evil.example/phish",
+            updated_at: "2026-12-01T00:00:00Z",
+            legal_basis_count: 0,
+            linked_legal_basis_count: 0,
+          },
+        ],
+      });
+    }
+
+    // 3. GET /v1/law/case-law/{slug}
+    if (req.method === "GET" && reqUrl.pathname === "/v1/law/case-law/an-le-so-01-2016-al") {
+      return json(200, {
+        id: "22222222-2222-4222-8222-222222222222",
+        slug: "an-le-so-01-2016-al",
+        precedent_number: "Án lệ số 01/2016/AL",
+        title: "Về vụ án giết người",
+        decision_number: "220/QĐ-CA",
+        promulgated_date: "2016-04-06",
+        effective_date: "2016-06-01",
+        status: "active",
+        domain_slug: "hinh-su",
+        legal_issue: "Xác định tội danh đối với đồng phạm.",
+        situation_summary: "Tình huống án lệ mẫu.",
+        legal_solution: "Giải pháp pháp lý mẫu.",
+        source_url: "https://anle.toaan.gov.vn/webcenter/portal/anle/chitietanle?dDocName=TAND01",
+        updated_at: "2026-12-01T00:00:00Z",
+        legal_basis_count: 1,
+        linked_legal_basis_count: 1,
+        full_text: "Nội dung toàn văn Án lệ số 01/2016/AL được công bố chính thức.",
+        legal_bases: [
+          {
+            id: "44444444-4444-4444-8444-444444444444",
+            citation_text: "Điều 93 Bộ luật Hình sự năm 1999",
+            doc_uri: "vn/bl/1999/15-1999-qh10",
+            node_uri: "vn/bl/1999/15-1999-qh10/art-93",
+            linked_doc_title: "Bộ luật Hình sự",
+            ordinal: 1,
+          },
+        ],
+      });
+    }
+
+    // 4. POST /v1/law/risk/lookup
+    if (req.method === "POST" && reqUrl.pathname === "/v1/law/risk/lookup") {
+      if (body.tax_code === "0109999999") {
+        return json(503, {
+          code: "UPSTREAM_UNAVAILABLE",
+          message: `Provider timeout with token ${TEST_API_KEY}`,
+        });
+      }
+      if (body.tax_code === "0311111111") {
+        return json(200, {
+          tax_code: body.tax_code,
+          evaluated_at: "2026-12-20T04:00:00Z",
+          overall_status: "adverse_bulletin_recorded",
+          entity_profile: {
+            entity_kind: "enterprise",
+            official_name: "CÔNG TY RỦI RO MẪU",
+            official_address: "TP. Hồ Chí Minh",
+            tax_department: "Chi cục Thuế Quận 1",
+            tax_status_code: "06",
+            tax_status_verbatim: "NNT không hoạt động tại địa chỉ đã đăng ký",
+            primary_industry: null,
+            industries: [],
+            provider: "casso_idkit",
+            degraded: false,
+            fetched_at: "2026-12-20T04:00:00Z",
+          },
+          confirmed_signals: [
+            {
+              record_id: "55555555-5555-4555-8555-555555555555",
+              notice_type: "tax_abandoned_address",
+              source_name: "Tổng cục Thuế",
+              notice_number: "TB-999/2026",
+              issuing_authority: "Chi cục Thuế Quận 1",
+              notice_date: "2026-10-01",
+              effective_from: "2026-10-01",
+              effective_to: null,
+              status_summary_verbatim: "Bỏ địa chỉ kinh doanh",
+              amount_vnd: null,
+              source_url: "https://tracuunnt.gdt.gov.vn/",
+              synced_at: "2026-12-20T00:00:00Z",
+              match_confidence: "exact_mst",
+              is_active: true,
+            },
+          ],
+          upcoming_notices: [],
+          fuzzy_candidates: [],
+          official_deep_links: {
+            gdt_taxpayer_lookup: "https://tracuunnt.gdt.gov.vn/tcnnt/mstdn.jsp",
+            gdt_invoice_risk_lookup: "https://hoadondientu.gdt.gov.vn/",
+            gdt_public_disclosure: "https://gdt.gov.vn/",
+            moj_secured_transactions: "https://dktructuyen.moj.gov.vn/",
+            procurement_violators: "https://muasamcong.mpi.gov.vn/",
+            court_judgments_search: "https://congbobanan.toaan.gov.vn/",
+          },
+          coverage_disclaimers: [
+            "Thông tin chỉ phản ánh dữ liệu công khai tại thời điểm tra cứu.",
+          ],
+        });
+      }
+      if (body.tax_code === "0102222222-001") {
+        return json(200, {
+          tax_code: body.tax_code,
+          evaluated_at: "2026-12-20T04:00:00Z",
+          overall_status: "status_unverified",
+          entity_profile: {
+            entity_kind: "branch",
+            official_name: "CHI NHÁNH MẪU DEGRADED",
+            official_address: "Hà Nội",
+            tax_department: "Cục Thuế TP Hà Nội",
+            tax_status_code: "unknown",
+            tax_status_verbatim: null,
+            primary_industry: null,
+            industries: [],
+            provider: "cache_only",
+            degraded: true,
+            fetched_at: "2026-12-20T04:00:00Z",
+          },
+          confirmed_signals: [],
+          upcoming_notices: [],
+          fuzzy_candidates: [],
+          official_deep_links: {
+            gdt_taxpayer_lookup: "https://tracuunnt.gdt.gov.vn/tcnnt/mstdn.jsp",
+            gdt_invoice_risk_lookup: "https://hoadondientu.gdt.gov.vn/",
+            gdt_public_disclosure: "https://gdt.gov.vn/",
+            moj_secured_transactions: "https://dktructuyen.moj.gov.vn/",
+            procurement_violators: "https://muasamcong.mpi.gov.vn/",
+            court_judgments_search: "https://congbobanan.toaan.gov.vn/",
+          },
+          coverage_disclaimers: ["Nguồn dữ liệu tạm thời gián đoạn."],
+        });
+      }
+      // Clean enterprise / CCCD
+      return json(200, {
+        tax_code: body.tax_code,
+        evaluated_at: "2026-12-20T04:00:00Z",
+        overall_status: "no_adverse_record",
+        entity_profile: {
+          entity_kind: body.tax_code.length === 12 ? "household" : "enterprise",
+          official_name: "CÔNG TY HỢP LỆ MẪU",
+          official_address: "Hà Nội",
+          tax_department: "Cục Thuế TP Hà Nội",
+          tax_status_code: "00",
+          tax_status_verbatim: "NNT đang hoạt động",
+          primary_industry: null,
+          industries: [],
+          provider: "casso_idkit",
+          degraded: false,
+          fetched_at: "2026-12-20T04:00:00Z",
+        },
+        confirmed_signals: [],
+        upcoming_notices: [],
+        fuzzy_candidates: [],
+        official_deep_links: {
+          gdt_taxpayer_lookup: "https://tracuunnt.gdt.gov.vn/tcnnt/mstdn.jsp",
+          gdt_invoice_risk_lookup: "https://hoadondientu.gdt.gov.vn/",
+          gdt_public_disclosure: "https://gdt.gov.vn/",
+          moj_secured_transactions: "https://dktructuyen.moj.gov.vn/",
+          procurement_violators: "https://muasamcong.mpi.gov.vn/",
+          court_judgments_search: "https://congbobanan.toaan.gov.vn/",
+        },
+        coverage_disclaimers: [
+          "Không ghi nhận cảnh báo bất lợi; người dùng vẫn cần đối chiếu cổng chính thức.",
+        ],
+      });
+    }
+
+    // 5. POST /v1/law/risk/invoice-check
+    if (req.method === "POST" && reqUrl.pathname === "/v1/law/risk/invoice-check") {
+      if (body.tax_code === "0311111111") {
+        return json(200, {
+          tax_code: body.tax_code,
+          invoice_date: body.invoice_date,
+          temporal_verdict: "issued_during_adverse_notice_window",
+          applicable_regime: {
+            regime_label: "Nghị định 181/2025/NĐ-CP (>= 2025-07-01)",
+            gate4_approved: true,
+            cashless_threshold_vnd: 5_000_000,
+            cashless_proof_required: "mandatory",
+          },
+          earliest_subsequent_adverse_notice_date: "2026-10-01",
+          triggering_notices: [],
+          statutory_citations: [],
+          explanatory_dossier_checklist: [
+            {
+              item_code: "CONTRACT",
+              title_vi: "Hợp đồng kinh tế và biên bản bàn giao",
+              required_level: "mandatory",
+              notes_vi: "Lưu bản gốc có chữ ký hợp lệ.",
+            },
+          ],
+          warnings: ["Hóa đơn phát hành trong giai đoạn NNT bỏ địa chỉ kinh doanh."],
+          business_risk_summary: { overall_status: "adverse_bulletin_recorded" },
+        });
+      }
+      return json(200, {
+        tax_code: body.tax_code,
+        invoice_date: body.invoice_date,
+        temporal_verdict: "no_notice_recorded_verify_directly",
+        applicable_regime: {
+          regime_label: "Nghị định 181/2025/NĐ-CP (>= 2025-07-01)",
+          gate4_approved: true,
+          cashless_threshold_vnd: 5_000_000,
+          cashless_proof_required:
+            (body.invoice_amount_vnd ?? 0) >= 5_000_000 ? "mandatory" : "recommended",
+        },
+        earliest_subsequent_adverse_notice_date: null,
+        triggering_notices: [],
+        statutory_citations: [],
+        explanatory_dossier_checklist: [],
+        warnings: [],
+        business_risk_summary: { overall_status: "no_adverse_record" },
+      });
+    }
+
+    // 6. POST /v1/law/citations/verify
+    if (req.method === "POST" && reqUrl.pathname === "/v1/law/citations/verify") {
+      if (body.cited_doc_number === "999/2099/NĐ-CP") {
+        return json(200, {
+          verdict: "not_found",
+          citation_exists: false,
+          effective_on_date: null,
+          evidence_pack: {
+            query_as_of_date: "2026-12-20",
+            answer_mode: "knowledge",
+            confidence: "insufficient_evidence",
+            evidence: [],
+            wiki_context: [],
+            warnings: ["Citation not found in statutory corpus."],
+          },
+        });
+      }
+      if (body.cited_doc_number === "51/2010/NĐ-CP") {
+        return json(200, {
+          verdict: "expired",
+          citation_exists: true,
+          effective_on_date: false,
+          evidence_pack: {
+            query_as_of_date: "2026-12-20",
+            answer_mode: "knowledge",
+            confidence: "high",
+            evidence: [
+              {
+                node_uri: "vn/nd/2010/51-nd-cp",
+                version_id: "66666666-6666-4666-8666-666666666666",
+                doc_number: "51/2010/NĐ-CP",
+                quality_tier: "gold",
+                effectiveness_at_date: "expired",
+                valid_range: ["2011-01-01", "2022-06-30"],
+                excerpt: "Hết hiệu lực từ ngày 01/07/2022.",
+                official_url: "https://vbpl.vn/",
+                related_modifications: [],
+              },
+            ],
+            wiki_context: [],
+            warnings: ["Nghị định 51/2010/NĐ-CP đã hết hiệu lực."],
+          },
+        });
+      }
+      return json(200, {
+        verdict: "supported",
+        citation_exists: true,
+        effective_on_date: true,
+        evidence_pack: {
+          query_as_of_date: body.as_of_date || "2026-12-20",
+          answer_mode: "knowledge",
+          confidence: "high",
+          evidence: [
+            {
+              node_uri: "vn/nd/2020/123-nd-cp/art-10/cl-2",
+              version_id: "11111111-1111-4111-8111-111111111111",
+              doc_number: "123/2020/NĐ-CP",
+              quality_tier: "gold",
+              effectiveness_at_date: "effective",
+              valid_range: ["2022-07-01", null],
+              excerpt: "Nội dung hóa đơn điện tử theo Điều 10 Khoản 2.",
+              official_url: "https://vbpl.vn/",
+              related_modifications: [],
+            },
+          ],
+          wiki_context: [],
+          warnings: [],
+        },
+      });
+    }
+
+    return json(404, { code: "NOT_FOUND", message: "Route not mocked" });
+  });
+
+  await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+  const addr = server.address();
+  baseUrl = `http://127.0.0.1:${addr.port}/v1/law`;
+});
+
+after(async () => {
+  await new Promise((resolve) => server.close(resolve));
+});
+
+describe("Raycast Extension Manifest (package.json)", () => {
+  it("declares all 4 canonical commands, password preference, default baseUrl, and zero runtime deps", () => {
+    const manifest = JSON.parse(readFileSync(join(EXT_ROOT, "package.json"), "utf8"));
+    assert.deepEqual(
+      manifest.commands.map((c) => c.name),
+      ["search-laws", "search-precedents", "check-vendor-risk", "verify-citation"]
+    );
+    const apiKeyPref = manifest.preferences.find((p) => p.name === "dosApiKey");
+    assert.equal(apiKeyPref.type, "password");
+    assert.equal(apiKeyPref.required, true);
+
+    const baseUrlPref = manifest.preferences.find((p) => p.name === "baseUrl");
+    assert.equal(baseUrlPref.default, DEFAULT_BASE_URL);
+    assert.equal(DEFAULT_BASE_URL, "https://api.dos.ai/v1/law");
+    assert.equal(manifest.dependencies, undefined);
+  });
+});
+
+describe("SSRF Guard, Official Portal URL & Secret Redaction", () => {
+  it("allows HTTPS public hosts and loopback HTTP, blocks non-loopback HTTP & metadata/private IPs", () => {
+    assert.equal(assertAllowedBaseUrl("https://api.dos.ai/v1/law/"), "https://api.dos.ai/v1/law");
+    assert.equal(isAllowedBaseUrl("https://beta-api.dos.ai/v1/law"), true);
+    assert.equal(isAllowedBaseUrl("http://127.0.0.1:8787/v1/law"), true);
+    assert.equal(isAllowedBaseUrl("http://localhost:8787/v1/law"), true);
+    assert.equal(isAllowedBaseUrl("http://[::1]:8787/v1/law"), true);
+
+    // Blocked targets
+    assert.equal(isAllowedBaseUrl("http://api.dos.ai/v1/law"), false);
+    assert.equal(isAllowedBaseUrl("http://169.254.169.254/latest/meta-data"), false);
+    assert.equal(isAllowedBaseUrl("https://169.254.169.254/latest/meta-data"), false);
+    assert.equal(isAllowedBaseUrl("https://10.0.0.1/v1/law"), false);
+    assert.equal(isAllowedBaseUrl("https://192.168.1.10/v1/law"), false);
+    assert.equal(isAllowedBaseUrl("https://172.16.0.5/v1/law"), false);
+    assert.equal(isAllowedBaseUrl("https://metadata.google.internal/computeMetadata"), false);
+    assert.equal(isAllowedBaseUrl("https://user:pass@api.dos.ai/v1/law"), false);
+    assert.equal(isAllowedBaseUrl("https://api.dos.ai/v1/law?foo=bar"), false);
+    assert.equal(isAllowedBaseUrl("file:///etc/passwd"), false);
+  });
+
+  it("blocks HTTP redirects (SSRF redirect bypass protection)", async () => {
+    const redirectBase = baseUrl.replace("/v1/law", "/redirect-trap");
+    const res = await searchLawsCommand(
+      { dosApiKey: TEST_API_KEY, baseUrl: redirectBase },
+      { query: "hóa đơn điện tử" }
+    );
+    assert.equal(res.ok, false);
+    assert.equal(res.decision, "HOLD");
+    assert.equal(res.refused, true);
+  });
+
+  it("verifies official Supreme People's Court portal URLs strictly", () => {
+    assert.equal(
+      isOfficialAnLeUrl("https://anle.toaan.gov.vn/webcenter/portal/anle/chitietanle?dDocName=TAND01"),
+      true
+    );
+    assert.equal(isOfficialAnLeUrl("https://anle.toaan.gov.vn.evil.example/phish"), false);
+    assert.equal(isOfficialAnLeUrl("http://anle.toaan.gov.vn/insecure"), false);
+    assert.equal(isOfficialAnLeUrl("https://user@anle.toaan.gov.vn/test"), false);
+  });
+
+  it("redacts Bearer tokens, dos_sk_ keys, auth headers, and custom secrets", () => {
+    const raw = `Auth failed: Bearer ${TEST_API_KEY} | Authorization: secret-header-123 | key=${TEST_API_KEY}`;
+    const cleaned = redactSecrets(raw, [TEST_API_KEY, "secret-header-123"]);
+    assert.equal(cleaned.includes(TEST_API_KEY), false);
+    assert.equal(cleaned.includes("secret-header-123"), false);
+    assert.match(cleaned, /Bearer \[REDACTED\]/);
+  });
+});
+
+describe("Vietnamese MST & CCCD Tax-ID Validation", () => {
+  it("accepts 10-digit MST, 10-3 branch MST, and 12-digit CCCD", () => {
+    assert.deepEqual(validateVietnameseTaxCode("0101234567"), {
+      valid: true,
+      normalized: "0101234567",
+      kind: "enterprise_mst",
+    });
+    assert.deepEqual(validateVietnameseTaxCode("0101234567-001"), {
+      valid: true,
+      normalized: "0101234567-001",
+      kind: "branch_mst",
+    });
+    assert.deepEqual(validateVietnameseTaxCode("001090012345"), {
+      valid: true,
+      normalized: "001090012345",
+      kind: "personal_cccd",
+    });
+  });
+
+  it("rejects malformed tax codes", () => {
+    for (const bad of ["", "123456789", "0101234567001", "0101234567-01", "ABC1234567", "0101234567;DROP"]) {
+      const res = validateVietnameseTaxCode(bad);
+      assert.equal(res.valid, false, `Expected "${bad}" to be invalid`);
+    }
+  });
+});
+
+describe("Command 1: search-laws (POST /v1/law/search)", () => {
+  it("returns formatted Raycast items on high-confidence EvidencePack", async () => {
+    const res = await searchLawsCommand(
+      { dosApiKey: TEST_API_KEY, baseUrl },
+      { query: "hóa đơn điện tử", as_of_date: "2026-12-20", limit: 5 }
+    );
+    assert.equal(res.ok, true);
+    assert.equal(res.decision, "ALLOW");
+    assert.equal(res.refused, false);
+    assert.equal(res.items.length, 1);
+    assert.equal(res.items[0].docNumber, "123/2020/NĐ-CP");
+    assert.match(res.items[0].detailMarkdown, /vn\/nd\/2020\/123-nd-cp\/art-10\/cl-2/);
+  });
+
+  it("fails closed with explicit refusal on insufficient_evidence", async () => {
+    const res = await searchLawsCommand(
+      { dosApiKey: TEST_API_KEY, baseUrl },
+      { query: "insufficient-query" }
+    );
+    assert.equal(res.ok, false);
+    assert.equal(res.decision, "REFUSE");
+    assert.equal(res.refused, true);
+    assert.equal(res.confidence, "insufficient_evidence");
+    assert.equal(res.items.length, 0);
+    assert.match(res.markdown, /insufficient_evidence/);
+  });
+
+  it("fails closed and redacts secrets on non-2xx API errors", async () => {
+    const res = await searchLawsCommand(
+      { dosApiKey: TEST_API_KEY, baseUrl },
+      { query: "trigger-503" }
+    );
+    assert.equal(res.ok, false);
+    assert.equal(res.decision, "HOLD");
+    assert.equal(res.errorMessage.includes(TEST_API_KEY), false);
+    assert.equal(res.markdown.includes(TEST_API_KEY), false);
+  });
+});
+
+describe("Command 2: search-precedents (GET /v1/law/case-law & /case-law/{slug})", () => {
+  it("lists precedents and strictly filters non-official anle.toaan.gov.vn URLs", async () => {
+    const res = await searchPrecedentsCommand(
+      { dosApiKey: TEST_API_KEY, baseUrl },
+      { q: "giết người", domain: "hinh-su", status: "active", year: 2016 }
+    );
+    assert.equal(res.ok, true);
+    assert.equal(res.total, 2);
+    assert.equal(res.items[0].sourceUrlVerified, true);
+    assert.ok(res.items[0].officialUrl.startsWith("https://anle.toaan.gov.vn/"));
+
+    // Spoofed URL must be rejected & omitted
+    assert.equal(res.items[1].sourceUrlVerified, false);
+    assert.equal(res.items[1].officialUrl, null);
+    assert.match(res.items[1].detailMarkdown, /Unverified URL omitted/);
+  });
+
+  it("fetches full precedent detail and validates kebab-case slug", async () => {
+    const detailRes = await getPrecedentDetailCommand(
+      { dosApiKey: TEST_API_KEY, baseUrl },
+      "an-le-so-01-2016-al"
+    );
+    assert.equal(detailRes.ok, true);
+    assert.equal(detailRes.detail.legalBases.length, 1);
+    assert.match(detailRes.markdown, /Điều 93 Bộ luật Hình sự năm 1999/);
+
+    await assert.rejects(
+      () => getPrecedentDetailCommand({ dosApiKey: TEST_API_KEY, baseUrl }, "../etc/passwd"),
+      /Invalid precedent slug/
+    );
+  });
+});
+
+describe("Command 3: check-vendor-risk (POST /v1/law/risk/lookup & /risk/invoice-check)", () => {
+  it("returns ALLOW for clean MST and sends tax_code strictly in POST JSON body", async () => {
+    const beforeCount = capturedRequests.length;
+    const res = await checkVendorRiskCommand(
+      { dosApiKey: TEST_API_KEY, baseUrl },
+      { tax_code: "0101234567" }
+    );
+    assert.equal(res.ok, true);
+    assert.equal(res.riskLevel, "LOW");
+    assert.equal(res.decision, "ALLOW");
+
+    const req = capturedRequests[beforeCount];
+    assert.equal(req.method, "POST");
+    assert.equal(req.pathname, "/v1/law/risk/lookup");
+    assert.equal(req.search, "");
+    assert.equal(req.body.tax_code, "0101234567");
+  });
+
+  it("returns REVIEW for clean CCCD with mandatory cashless proof invoice threshold (>= 5M VND)", async () => {
+    const res = await checkVendorRiskCommand(
+      { dosApiKey: TEST_API_KEY, baseUrl },
+      { tax_code: "001090012345", invoice_date: "2026-12-01", invoice_amount_vnd: 12_000_000 }
+    );
+    assert.equal(res.ok, true);
+    assert.equal(res.taxCodeKind, "personal_cccd");
+    assert.equal(res.riskLevel, "MEDIUM");
+    assert.equal(res.decision, "REVIEW");
+    assert.match(res.markdown, /5,000,000 VND/);
+  });
+
+  it("returns fail-closed HOLD on HIGH risk (degraded / status_unverified branch MST)", async () => {
+    const res = await checkVendorRiskCommand(
+      { dosApiKey: TEST_API_KEY, baseUrl },
+      { tax_code: "0102222222-001" }
+    );
+    assert.equal(res.ok, true);
+    assert.equal(res.taxCodeKind, "branch_mst");
+    assert.equal(res.riskLevel, "HIGH");
+    assert.equal(res.decision, "HOLD");
+  });
+
+  it("returns fail-closed HOLD on CRITICAL risk (adverse bulletin + invoice during adverse window)", async () => {
+    const res = await checkVendorRiskCommand(
+      { dosApiKey: TEST_API_KEY, baseUrl },
+      { tax_code: "0311111111", invoice_date: "2026-11-15", invoice_amount_vnd: 25_000_000 }
+    );
+    assert.equal(res.ok, true);
+    assert.equal(res.riskLevel, "CRITICAL");
+    assert.equal(res.decision, "HOLD");
+    assert.match(res.markdown, /issued_during_adverse_notice_window/);
+    assert.match(res.markdown, /HOLD/);
+  });
+
+  it("returns fail-closed HOLD and redacts API key on non-2xx /risk/lookup failure", async () => {
+    const res = await checkVendorRiskCommand(
+      { dosApiKey: TEST_API_KEY, baseUrl },
+      { tax_code: "0109999999" }
+    );
+    assert.equal(res.ok, false);
+    assert.equal(res.riskLevel, "HIGH");
+    assert.equal(res.decision, "HOLD");
+    assert.equal(res.errorMessage.includes(TEST_API_KEY), false);
+    assert.equal(res.markdown.includes(TEST_API_KEY), false);
+  });
+
+  it("classifies unapproved Gate-4 invoice regime as HIGH / HOLD", () => {
+    const c = classifyVendorRisk(
+      {
+        overall_status: "no_adverse_record",
+        entity_profile: { tax_status_code: "00", degraded: false },
+        confirmed_signals: [],
+      },
+      {
+        temporal_verdict: "verification_required_unapproved_rule",
+        applicable_regime: {
+          regime_label: "Pending review",
+          gate4_approved: false,
+          cashless_threshold_vnd: null,
+          cashless_proof_required: null,
+        },
+      }
+    );
+    assert.equal(c.riskLevel, "HIGH");
+    assert.equal(c.decision, "HOLD");
+  });
+});
+
+describe("Command 4: verify-citation (POST /v1/law/citations/verify)", () => {
+  it("returns ALLOW for supported, currently effective citation", async () => {
+    const res = await verifyCitationCommand(
+      { dosApiKey: TEST_API_KEY, baseUrl },
+      {
+        claim_text: "Hóa đơn điện tử phải có mã số thuế người bán.",
+        cited_doc_number: "123/2020/NĐ-CP",
+        cited_article: "Điều 10 Khoản 2",
+        as_of_date: "2026-12-20",
+      }
+    );
+    assert.equal(res.ok, true);
+    assert.equal(res.decision, "ALLOW");
+    assert.equal(res.verdict, "supported");
+    assert.equal(res.citationExists, true);
+    assert.equal(res.effectiveOnDate, true);
+  });
+
+  it("returns HOLD for expired statutory citation", async () => {
+    const res = await verifyCitationCommand(
+      { dosApiKey: TEST_API_KEY, baseUrl },
+      {
+        claim_text: "Áp dụng Nghị định 51/2010/NĐ-CP năm 2026.",
+        cited_doc_number: "51/2010/NĐ-CP",
+      }
+    );
+    assert.equal(res.ok, true);
+    assert.equal(res.decision, "HOLD");
+    assert.equal(res.verdict, "expired");
+    assert.equal(res.effectiveOnDate, false);
+  });
+
+  it("fails closed with REFUSE on insufficient_evidence", async () => {
+    const res = await verifyCitationCommand(
+      { dosApiKey: TEST_API_KEY, baseUrl },
+      {
+        claim_text: "Trích dẫn không tồn tại.",
+        cited_doc_number: "999/2099/NĐ-CP",
+      }
+    );
+    assert.equal(res.ok, false);
+    assert.equal(res.decision, "REFUSE");
+    assert.equal(res.refused, true);
+    assert.equal(res.confidence, "insufficient_evidence");
+  });
+});
