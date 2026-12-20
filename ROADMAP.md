@@ -19,7 +19,7 @@ This roadmap tracks the **DOS Legal Open Ecosystem (`DOS/Luat`)** — public SDK
 
 ---
 
-## Shipped Milestones (`v0.1.0` – `v0.18.0`)
+## Shipped Milestones (`v0.1.0` – `v0.19.0`)
 
 ### `v0.1.0` (2026-12-11) — Specs, MCP, TS/Python SDKs & Conformance Foundation
 - Established Closed Core + Open Ecosystem (`Apache-2.0`) repository layout and boundary guards.
@@ -207,6 +207,19 @@ All Wave `v0.8.0` deliverables are **Shipped / Ready** on `main` (release-ready 
 | **OpenTelemetry Python Starter (`examples/observability-otel-python/`)** | [`#264`](https://github.com/DOS/Luat/issues/264) (PR `#269`) | **Shipped:** Added zero-dependency Python 3.11+ stdlib OTLP/HTTP JSON + W3C `traceparent` wrapper & `dos-law` transport adapter, thread-safe metrics aggregator, strict secret/PII redaction, SSRF/redirect guard, and 10 offline `unittest` checks. |
 | **Bilingual OpenTelemetry & SLO Guide + Go OTel Starter (`docs/{,vi/}observability.md`, `examples/observability-otel-go/`)** | [`#265`](https://github.com/DOS/Luat/issues/265) (PR `#270`) | **Shipped:** Added canonical `dos.law.*` semantic conventions (29 REST ops, 16 MCP tools, 7 webhook events), SLOs & PromQL alerts, OTel Collector config, and zero-dependency Go `http.RoundTripper` + OTLP exporter verified with `go test -race`. |
 | **Wave `v0.18.0` Hygiene Suite, CI & Validator Wiring, Docs Portal & `0.18.0` Prep** | [`#266`](https://github.com/DOS/Luat/issues/266) | **Shipped:** Added `tests/ide-desktop-and-observability.test.mjs`, wired all 5 new starter suites into `.github/workflows/ci.yml` & `scripts/validate-specs.mjs`, updated bilingual docs & Docs Portal (`site/**`), and bumped all 17+ version anchors to `0.18.0`. |
+
+---
+
+### `v0.19.0` (2026-12-20) — Vietnam ERP Adapters & Internal Chat Bot Upgrades (`MISA/Bravo`, `Odoo VN`, `Zalo OA`, `Slack/Lark`, `Telegram`)
+
+| Deliverable | Tracking | Scope & Status |
+| --- | --- | --- |
+| **MISA AMIS / meInvoice & Bravo ERP Webhook Adapter Starter (`examples/erp-misa-bravo-adapter/`)** | [`#273`](https://github.com/DOS/Luat/issues/273) (PR `#281`) | **Shipped:** Added zero-dependency Node.js 22+ webhook & batch adapter bridging MISA AMIS/meInvoice & Bravo 8R3 to `POST /v1/law/risk/invoice-check`, `POST /v1/law/risk/lookup`, and `GET /v1/law/case-law`, with SSRF/redirect blocking, HMAC-SHA256 Legal Watch + dedup, fail-closed `HOLD`, `anle.toaan.gov.vn` check, and offline tests. |
+| **Odoo 17/18 Vietnam Localization (`l10n_vn`) Legal Risk & Watch Starter (`examples/erp-odoo-vn/`)** | [`#274`](https://github.com/DOS/Luat/issues/274) (PR `#283`) | **Shipped:** Added pure Python 3.11+ stdlib bridge + Odoo `account.move` addon templates for `res.partner` MST screening, fail-closed `action_post()` pre-posting `HOLD` gate, HMAC-SHA256 Legal Watch Chatter alerts (VBHN separation + `anle.toaan.gov.vn`), SSRF/redirect blocking, and offline `unittest` suite. |
+| **Zalo OA Law Bot Upgrade — `/anle`, `/mst`, `/hoadon` (`examples/zalo-oa-law-bot/`)** | [`#275`](https://github.com/DOS/Luat/issues/275) (PR `#279`) | **Shipped:** Upgraded Zalo OA bot with `/anle` (Supreme Court Precedents + `anle.toaan.gov.vn`), `/mst` (taxpayer risk), and `/hoadon` (point-in-time e-invoice risk) commands, fail-closed `HOLD` banners, secret redaction, and expanded offline tests. |
+| **Slack & Lark/Feishu Law Bot Upgrade — `/luat anle\|mst\|hoadon` (`examples/slack-lark-law-bot/`)** | [`#276`](https://github.com/DOS/Luat/issues/276) (PR `#282`) | **Shipped:** Upgraded unified Slack Block Kit & Lark Interactive Card bot with `/luat anle`, `/luat mst`, and `/luat hoadon` commands, strict `anle.toaan.gov.vn` validation, fail-closed `HOLD`, secret redaction, and expanded offline tests. |
+| **Telegram Law Bot Upgrade — `/anle`, `/mst`, `/hoadon` (`examples/telegram-law-bot/`)** | [`#277`](https://github.com/DOS/Luat/issues/277) (PR `#280`) | **Shipped:** Upgraded Telegram bot with `/anle`, `/mst`, and `/hoadon` commands, strict `anle.toaan.gov.vn` HTML link verification, fail-closed `HOLD` alerts, secret redaction, and expanded offline tests. |
+| **Wave `v0.19.0` Hygiene & Parity Suite, CI & Validator Wiring, Docs Portal & `0.19.0` Prep** | [`#278`](https://github.com/DOS/Luat/issues/278) | **Shipped:** Added `tests/erp-and-chat-bots.test.mjs`, wired ERP & cross-starter suites into `.github/workflows/ci.yml` & `scripts/validate-specs.mjs`, updated bilingual docs & Docs Portal (`site/**`), and bumped all 17+ version anchors to `0.19.0`. |
 
 ---
 

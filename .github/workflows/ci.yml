@@ -34,6 +34,8 @@ jobs:
       - run: node --test examples/vscode-extension/test/extension.test.mjs
       - run: node --test examples/raycast-extension/test/raycast.test.mjs
       - run: node --test examples/observability-otel-ts/test/otel-ts.test.mjs
+      - run: node --test tests/erp-and-chat-bots.test.mjs
+      - run: node --test examples/erp-misa-bravo-adapter/test/erp-adapter.test.mjs
       - run: DOS_SKIP_CLI_PARITY=1 node --test tests/mcp-directories-and-cli.test.mjs
 
   typescript-sdk:
@@ -75,6 +77,9 @@ jobs:
       - name: Verify Python OpenTelemetry observability starter (examples/observability-otel-python)
         working-directory: .
         run: python3 -B -W error -m unittest discover -s examples/observability-otel-python -v
+      - name: Verify Odoo 17/18 Vietnam Localization starter (examples/erp-odoo-vn)
+        working-directory: .
+        run: python3 -B -W error -m unittest discover -s examples/erp-odoo-vn -v
 
   conformance:
     name: Cross-SDK Conformance & Examples
@@ -126,6 +131,7 @@ jobs:
       - run: PYTHONPATH=sdks/python/src python -W error -m unittest discover -s tests -p "test_integrations_crewai_llamaindex.py" -v
       - run: PYTHONPATH=sdks/python/src python -W error -m unittest discover -s tests -p "test_integrations_adk_pydantic.py" -v
       - run: python3 -B -W error -m unittest discover -s examples/observability-otel-python -v
+      - run: python3 -B -W error -m unittest discover -s examples/erp-odoo-vn -v
       - run: npm --prefix examples/zalo-oa-law-bot test
       - run: npm --prefix examples/slack-lark-law-bot test
       - run: npm --prefix examples/discord-law-bot test
