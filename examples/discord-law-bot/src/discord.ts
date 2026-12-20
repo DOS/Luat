@@ -3,8 +3,10 @@ import type { IncomingMessage, ServerResponse } from "node:http";
 import {
   executeLawCommand,
   isValidIsoDate,
+  parseCatalogArgs,
   parseLawCommand,
   redactSecrets,
+  type CatalogFilterOptions,
   type ParsedLawCommand,
 } from "./commands.ts";
 import {
@@ -43,7 +45,7 @@ const ALLOWED_DISCORD_WEBHOOK_HOSTS = new Set([
 const ED25519_SPKI_PREFIX = Buffer.from("302a300506032b6570032100", "hex");
 
 /**
- * Application Command definition for registering `/luat` (`tra`, `hieuluc`, `xacminh`, `bieumau`, `hopdong`, `help`)
+ * Application Command definition for registering `/luat` (`tra`, `danhmuc`, `hieuluc`, `xacminh`, `bieumau`, `hopdong`, `help`)
  * with Discord's Slash Commands API.
  */
 export const DISCORD_LUAT_COMMAND_DEFINITION = {
@@ -61,6 +63,37 @@ export const DISCORD_LUAT_COMMAND_DEFINITION = {
           description: "Từ khóa hoặc câu hỏi pháp lý (vd: hóa đơn điện tử)",
           type: 3,
           required: true,
+        },
+      ],
+    },
+    {
+      name: "danhmuc",
+      description: "Lọc & tìm kiếm danh mục văn bản pháp luật (q, domain:, loai:, nam:)",
+      type: 1,
+      options: [
+        {
+          name: "q",
+          description: "Từ khóa danh mục (tối đa 160 ký tự; hỗ trợ domain:, loai:, nam:)",
+          type: 3,
+          required: false,
+        },
+        {
+          name: "domain",
+          description: "Lọc theo lĩnh vực (vd: thue, lao-dong, doanh-nghiep)",
+          type: 3,
+          required: false,
+        },
+        {
+          name: "loai",
+          description: "Lọc theo loại văn bản (vd: luat, nd, tt, vbhn)",
+          type: 3,
+          required: false,
+        },
+        {
+          name: "nam",
+          description: "Lọc theo năm ban hành (YYYY, vd: 2024)",
+          type: 3,
+          required: false,
         },
       ],
     },
@@ -444,13 +477,35 @@ function getStringOption(
   return undefined;
 }
 
+function getStringOrNumberOption(
+  options: ReadonlyArray<DiscordInteractionOption>,
+  names: ReadonlyArray<string>
+): string | undefined {
+  for (const candidateName of names) {
+    const found = options.find(
+      (opt) => opt.name?.toLowerCase() === candidateName
+    );
+    if (typeof found?.value === "string" && found.value.trim()) {
+      return found.value.trim();
+    }
+    if (typeof found?.value === "number" && Number.isFinite(found.value)) {
+      return String(found.value);
+    }
+  }
+  return undefined;
+}
+
 /**
- * Extracts a normalized command & optional explicit `as_of_date` from a Discord
+ * Extracts a normalized command & optional explicit `as_of_date` / catalog filters from a Discord
  * `APPLICATION_COMMAND` (`type: 2`) interaction payload.
  */
 export function extractDiscordCommandInput(
   interaction: DiscordInteractionPayload
-): { parsed: ParsedLawCommand; explicitAsOfDate?: string } {
+): {
+  parsed: ParsedLawCommand;
+  explicitAsOfDate?: string;
+  explicitCatalogFilters?: CatalogFilterOptions;
+} {
   const rootName = (interaction.data?.name ?? "").trim().toLowerCase();
   const rootOptions = Array.isArray(interaction.data?.options)
     ? interaction.data.options
@@ -503,6 +558,26 @@ export function extractDiscordCommandInput(
         "";
       return {
         parsed: { command: "tra", args: query, recognized: true },
+      };
+    }
+
+    case "danhmuc": {
+      const query =
+        getStringOption(leafOptions, ["q", "query", "tu_khoa", "text"]) ?? "";
+      const domain = getStringOption(leafOptions, ["domain", "linh_vuc"]);
+      const docType = getStringOption(leafOptions, ["loai", "doc_type"]);
+      const year = getStringOrNumberOption(leafOptions, ["nam", "year"]);
+      const explicitCatalogFilters: CatalogFilterOptions | undefined =
+        domain !== undefined || docType !== undefined || year !== undefined
+          ? {
+              ...(domain !== undefined ? { domain } : {}),
+              ...(docType !== undefined ? { docType } : {}),
+              ...(year !== undefined ? { year } : {}),
+            }
+          : undefined;
+      return {
+        parsed: { command: "danhmuc", args: query, recognized: true },
+        ...(explicitCatalogFilters ? { explicitCatalogFilters } : {}),
       };
     }
 
@@ -618,11 +693,13 @@ export async function handleDiscordSlashInteraction(
     onError?: (redactedMessage: string) => void;
   }
 ): Promise<DiscordInteractionResponse> {
-  const { parsed, explicitAsOfDate } = extractDiscordCommandInput(interaction);
+  const { parsed, explicitAsOfDate, explicitCatalogFilters } =
+    extractDiscordCommandInput(interaction);
   const outcome = await executeLawCommand(parsed, {
     lawClient: options.lawClient,
     getTodayIsoDate: options.getTodayIsoDate,
     explicitAsOfDate,
+    explicitCatalogFilters,
     secrets: options.secrets,
     onError: options.onError,
     logPrefix: "[discord-law-bot]",
@@ -729,12 +806,17 @@ export function createDiscordInteractionHandler(
       return;
     }
 
-    const { parsed: cmdPreview, explicitAsOfDate } =
-      extractDiscordCommandInput(interaction);
+    const {
+      parsed: cmdPreview,
+      explicitAsOfDate,
+      explicitCatalogFilters,
+    } = extractDiscordCommandInput(interaction);
     const needsApiCall =
       cmdPreview.recognized &&
       cmdPreview.command !== "help" &&
-      Boolean(cmdPreview.args) &&
+      (cmdPreview.command === "danhmuc"
+        ? parseCatalogArgs(cmdPreview.args, explicitCatalogFilters).ok
+        : Boolean(cmdPreview.args)) &&
       (explicitAsOfDate === undefined || isValidIsoDate(explicitAsOfDate));
 
     const followupEndpoints =

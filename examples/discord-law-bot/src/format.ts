@@ -1,4 +1,5 @@
 import type {
+  BrowseCatalogItem,
   CitationVerdict,
   ConfidenceLevel,
   EffectivenessStatus,
@@ -175,13 +176,16 @@ const WEBHOOK_EVENT_META: Record<
 export function sanitizeHttpUrl(
   rawUrl: string | null | undefined
 ): string | null {
-  if (!rawUrl) {
+  if (!rawUrl || ASCII_CONTROL_RE.test(rawUrl)) {
     return null;
   }
   const trimmed = rawUrl.trim();
   try {
     const parsed = new URL(trimmed);
     if (parsed.protocol !== "https:" && parsed.protocol !== "http:") {
+      return null;
+    }
+    if (parsed.username !== "" || parsed.password !== "") {
       return null;
     }
     return parsed.toString();
@@ -534,6 +538,75 @@ function formatEvidenceField(
   return makeField(fieldName, value, false);
 }
 
+function formatCatalogItemField(
+  item: BrowseCatalogItem,
+  index: number,
+  secrets: ReadonlyArray<string | undefined> = []
+): DiscordEmbedField {
+  const statusLabel =
+    EFFECTIVENESS_LABELS[item.effectiveness_status] ??
+    String(item.effectiveness_status);
+  const tierLabel =
+    QUALITY_TIER_LABELS[item.quality_tier] ?? String(item.quality_tier);
+  const safeDocNumber = redactSecrets(item.doc_number, secrets);
+  const safeTitle = redactSecrets(item.title, secrets);
+  const safeDocUri = redactSecrets(item.doc_uri, secrets);
+  const safeDocTypeLabel = redactSecrets(
+    item.doc_type_label || item.doc_type,
+    secrets
+  );
+  const safeIssuer = item.issuer ? redactSecrets(item.issuer, secrets) : "";
+  const safeDomains =
+    Array.isArray(item.domains) && item.domains.length > 0
+      ? redactSecrets(item.domains.slice(0, 4).join(", "), secrets)
+      : "";
+
+  const isVbhn = item.doc_type === "vbhn";
+  const fieldName = `${index + 1}. ${safeDocNumber}${safeTitle ? ` — ${truncatePlainText(safeTitle, 80)}` : ""}`;
+
+  const dateParts: string[] = [];
+  if (item.issued_date) {
+    dateParts.push(`Ban hành: ${escapeDiscordMarkdown(item.issued_date)}`);
+  }
+  if (item.effective_date) {
+    dateParts.push(`Hiệu lực: ${escapeDiscordMarkdown(item.effective_date)}`);
+  }
+
+  const lines: string[] = [
+    `${statusLabel} · **${escapeDiscordMarkdown(truncatePlainText(safeDocTypeLabel, 48))}** · Chuẩn **${escapeDiscordMarkdown(tierLabel)}**`,
+    `URI: \`${escapeDiscordCode(safeDocUri)}\``,
+  ];
+  if (safeIssuer || dateParts.length > 0) {
+    const metaParts = [
+      ...(safeIssuer
+        ? [escapeDiscordMarkdown(truncatePlainText(safeIssuer, 72))]
+        : []),
+      ...dateParts,
+    ];
+    lines.push(metaParts.join(" · "));
+  }
+  if (safeDomains) {
+    lines.push(
+      `Lĩnh vực: ${escapeDiscordMarkdown(truncatePlainText(safeDomains, 80))}`
+    );
+  }
+  if (isVbhn) {
+    lines.push(
+      "ℹ️ *Văn bản hợp nhất (VBHN): chỉ mang tính tham khảo hợp nhất, không thay thế văn bản gốc/sửa đổi có hiệu lực thi hành.*"
+    );
+  }
+
+  const luatUrl = buildLuatAppUrl(safeDocUri || safeDocNumber);
+  const safeOfficial = sanitizeHttpUrl(item.official_url);
+  const links = [formatDiscordLink(luatUrl, "Luat.app")];
+  if (safeOfficial) {
+    links.push(formatDiscordLink(safeOfficial, "Nguồn chính thức"));
+  }
+  lines.push(`🔗 ${links.join(" · ")}`);
+
+  return makeField(fieldName, lines.join("\n"), false);
+}
+
 function formatTemplateItemField(
   item: TemplateItem,
   index: number,
@@ -794,6 +867,7 @@ export function renderDiscordCommandResponse(
               description: [
                 "**Các lệnh `/luat` hỗ trợ / Supported slash subcommands:**",
                 "• `/luat tra query:<nội dung>` — Tìm kiếm văn bản & trích dẫn có đối chiếu hiệu lực",
+                "• `/luat danhmuc q:<từ khóa> [domain:<slug>] [loai:<loại>] [nam:<YYYY>]` — Lọc & tìm kiếm danh mục văn bản (`q` tối đa 160 ký tự)",
                 "• `/luat hieuluc target:<doc_uri_hoặc_số_hiệu> [as_of_date:YYYY-MM-DD]` — Kiểm tra hiệu lực tại ngày chỉ định",
                 "• `/luat xacminh citation:<trích dẫn> [claim:<nhận định>]` — Xác minh trích dẫn điều khoản, chống suy diễn",
                 "• `/luat bieumau query:<từ_khóa_hoặc_mã>` — Tra cứu & xem biểu mẫu pháp lý chính thức",
@@ -805,6 +879,7 @@ export function renderDiscordCommandResponse(
                   "Ví dụ nhanh / Quick examples",
                   [
                     "• `/luat tra query:hóa đơn điện tử khởi tạo từ máy tính tiền`",
+                    "• `/luat danhmuc q:hóa đơn domain:thue loai:nd nam:2020`",
                     "• `/luat hieuluc target:vn/nd/2020/123-nd-cp/art-10/cl-2 as_of_date:2026-07-01`",
                     "• `/luat xacminh citation:Điều 10 123/2020/NĐ-CP claim:Hóa đơn điện tử phải có chữ ký số`",
                     "• `/luat bieumau query:đăng ký doanh nghiệp` hoặc `/luat bieumau query:proc:1.000123-mau-01`",
@@ -823,6 +898,8 @@ export function renderDiscordCommandResponse(
     case "usage": {
       const hintByCmd: Record<typeof outcome.command, string> = {
         tra: "Nhập từ khóa hoặc câu hỏi pháp lý vào tham số `query`.\nVí dụ: `/luat tra query:hóa đơn điện tử khởi tạo từ máy tính tiền`",
+        danhmuc:
+          "Nhập từ khóa `q` (1–160 ký tự) và/hoặc bộ lọc nội tuyến `domain:<slug>`, `loai:<doc_type>`, `nam:<YYYY>`.\nVí dụ: `/luat danhmuc q:hóa đơn domain:thue loai:nd nam:2020`",
         hieuluc:
           "Nhập Canonical URI (`vn/...`) hoặc số hiệu văn bản vào `target` (có thể thêm `as_of_date:YYYY-MM-DD`).\nVí dụ: `/luat hieuluc target:vn/nd/2020/123-nd-cp/art-10/cl-2 as_of_date:2026-07-01`",
         xacminh:
@@ -868,6 +945,49 @@ export function renderDiscordCommandResponse(
       break;
     }
 
+    case "invalid_catalog_query": {
+      response = {
+        type: 4,
+        data: {
+          flags: DISCORD_EPHEMERAL_FLAG,
+          embeds: enforceDiscordEmbedLimits([
+            {
+              title: "⚠️ Từ khóa danh mục quá dài",
+              color: DISCORD_COLORS.amber,
+              description: `Từ khóa \`q\` sau khi cắt khoảng trắng có **${outcome.length}** ký tự, vượt giới hạn tối đa **${outcome.maxLength}** ký tự của \`GET /v1/law/catalog\`. Vui lòng rút gọn từ khóa hoặc tách bộ lọc \`domain:\`, \`loai:\`, \`nam:\`.`,
+              footer: { text: LEGAL_DISCLAIMER_TEXT },
+            },
+          ]),
+        },
+      };
+      break;
+    }
+
+    case "invalid_catalog_filter": {
+      const safeVal = redactSecrets(outcome.rawValue, secrets);
+      const filterHint =
+        outcome.field === "domain"
+          ? "Slug lĩnh vực chỉ gồm chữ thường, số, `-` hoặc `_` (vd: `domain:thue`, `domain:lao-dong`)."
+          : outcome.field === "loai"
+            ? "Loại văn bản hợp lệ ví dụ: `loai:luat`, `loai:nd`, `loai:tt`, `loai:qd`, `loai:nq`, `loai:vbhn`."
+            : "Năm ban hành phải gồm 4 chữ số từ `1945` đến `2100` (vd: `nam:2024`).";
+      response = {
+        type: 4,
+        data: {
+          flags: DISCORD_EPHEMERAL_FLAG,
+          embeds: enforceDiscordEmbedLimits([
+            {
+              title: "⚠️ Bộ lọc danh mục không hợp lệ",
+              color: DISCORD_COLORS.amber,
+              description: `Bộ lọc \`${outcome.field}:${escapeDiscordCode(truncatePlainText(safeVal, 64))}\` không hợp lệ.\n${filterHint}`,
+              footer: { text: LEGAL_DISCLAIMER_TEXT },
+            },
+          ]),
+        },
+      };
+      break;
+    }
+
     case "unknown": {
       const safeCmd = truncatePlainText(
         redactSecrets(outcome.rawCommand, secrets),
@@ -881,7 +1001,7 @@ export function renderDiscordCommandResponse(
             {
               title: "❓ Lệnh chưa được hỗ trợ",
               color: DISCORD_COLORS.slate,
-              description: `Lệnh \`${escapeDiscordCode(safeCmd)}\` chưa được hỗ trợ. Vui lòng dùng \`/luat tra\`, \`/luat hieuluc\`, \`/luat xacminh\`, \`/luat bieumau\`, \`/luat hopdong\` hoặc \`/luat help\`.`,
+              description: `Lệnh \`${escapeDiscordCode(safeCmd)}\` chưa được hỗ trợ. Vui lòng dùng \`/luat tra\`, \`/luat danhmuc\`, \`/luat hieuluc\`, \`/luat xacminh\`, \`/luat bieumau\`, \`/luat hopdong\` hoặc \`/luat help\`.`,
               footer: { text: LEGAL_DISCLAIMER_TEXT },
             },
           ]),
@@ -937,6 +1057,85 @@ export function renderDiscordCommandResponse(
               title: `🔎 Kết quả tra cứu: ${truncatePlainText(safeQuery, 200)}`,
               url: luatSearchUrl,
               color: DISCORD_COLORS.emerald,
+              fields,
+              footer: { text: LEGAL_DISCLAIMER_TEXT },
+            },
+          ]),
+        },
+      };
+      break;
+    }
+
+    case "catalog": {
+      const { result, filters } = outcome;
+      const safeQuery = outcome.query
+        ? redactSecrets(outcome.query, secrets)
+        : undefined;
+      const isDegraded = result.degraded === true;
+      const filterChips: string[] = [];
+      if (filters.domain) {
+        filterChips.push(`domain:${redactSecrets(filters.domain, secrets)}`);
+      }
+      if (filters.doc_type) {
+        filterChips.push(`loai:${filters.doc_type}`);
+      }
+      if (filters.year !== undefined) {
+        filterChips.push(`nam:${filters.year}`);
+      }
+      const titleSuffix =
+        safeQuery ?? (filterChips.length > 0 ? filterChips.join(" ") : "Tất cả");
+      const luatCatalogUrl = buildLuatAppUrl(safeQuery);
+
+      const fields: DiscordEmbedField[] = [
+        makeField(
+          "Mốc thời gian",
+          `\`${escapeDiscordCode(result.as_of_date)}\``,
+          true
+        ),
+        makeField(
+          "Tổng kết quả",
+          `${result.pagination.total_items} văn bản`,
+          true
+        ),
+      ];
+      if (filterChips.length > 0) {
+        fields.push(
+          makeField(
+            "Bộ lọc",
+            filterChips.map((c) => `\`${escapeDiscordCode(c)}\``).join(" · "),
+            true
+          )
+        );
+      }
+
+      if (result.items.length === 0) {
+        fields.push(
+          makeField(
+            "Không tìm thấy văn bản phù hợp trong danh mục",
+            `Hãy thử từ khóa hoặc bộ lọc khác, hoặc tra cứu trực tiếp tại ${formatDiscordLink(luatCatalogUrl, "luat.app")}.`
+          )
+        );
+      } else {
+        for (const [idx, item] of result.items.slice(0, 5).entries()) {
+          fields.push(formatCatalogItemField(item, idx, secrets));
+        }
+      }
+
+      const degradedBanner = isDegraded
+        ? "⚠️ **Cảnh báo suy giảm dữ liệu (Degraded — `Cache-Control: no-store`):** Hệ thống lọc danh mục đang tạm thời trả về kết quả suy giảm hoặc chưa đầy đủ và **không được lưu đệm**. Vui lòng thử lại sau hoặc đối chiếu trực tiếp trên Luat.app."
+        : undefined;
+
+      response = {
+        type: 4,
+        data: {
+          embeds: enforceDiscordEmbedLimits([
+            {
+              title: `📚 Danh mục văn bản: ${truncatePlainText(titleSuffix, 200)}`,
+              url: luatCatalogUrl,
+              color: isDegraded
+                ? DISCORD_COLORS.amber
+                : DISCORD_COLORS.emerald,
+              ...(degradedBanner ? { description: degradedBanner } : {}),
               fields,
               footer: { text: LEGAL_DISCLAIMER_TEXT },
             },

@@ -2,7 +2,7 @@
 
 > **Ngôn ngữ / Language:** [English](./README.md) | Tiếng Việt
 
-Máy chủ HTTP cho Microsoft Teams Outgoing Webhook (`/tra`, `/hieuluc`, `/xacminh`, `/bieumau`, `/hopdong`, `/help`) và webhook nhận cảnh báo DOS Legal Watch trả về **Adaptive Card v1.4 JSON**, không phụ thuộc thư viện ngoài (chỉ dùng `@dos.ai/law` cùng `node:http`, `node:crypto` và `fetch` có sẵn trong Node 22+), kết nối **[DOS Legal Core API (`https://api.dos.ai/v1/law`)](https://luat.app/api-mcp)** và **[Luat.app](https://luat.app)**.
+Máy chủ HTTP cho Microsoft Teams Outgoing Webhook (`/tra`, `/danhmuc`, `/hieuluc`, `/xacminh`, `/bieumau`, `/hopdong`, `/help`) và webhook nhận cảnh báo DOS Legal Watch trả về **Adaptive Card v1.4 JSON**, không phụ thuộc thư viện ngoài (chỉ dùng `@dos.ai/law` cùng `node:http`, `node:crypto` và `fetch` có sẵn trong Node 22+), kết nối **[DOS Legal Core API (`https://api.dos.ai/v1/law`)](https://luat.app/api-mcp)** và **[Luat.app](https://luat.app)**.
 
 > **Bảo mật:** Tuyệt đối không ghi trực tiếp `TEAMS_OUTGOING_HMAC_SECRET`, `TEAMS_WEBHOOK_URL`, `DOS_API_KEY` (`dos_sk_...`) hay `DOS_LEGAL_WEBHOOK_SECRET` vào mã nguồn. Mọi endpoint đều **fail-closed**, đối chiếu chữ ký constant-time (`crypto.timingSafeEqual`), kiểm tra cửa sổ chống phát lại **±5 phút** trên Legal Watch webhook, chống SSRF khi gửi webhook ra ngoài (`redirect: "error"` + danh sách host Microsoft Teams / Power Automate hợp lệ) và giới hạn payload tối đa **1 MiB**.
 
@@ -22,6 +22,7 @@ Máy chủ HTTP cho Microsoft Teams Outgoing Webhook (`/tra`, `/hieuluc`, `/xacm
 |---|---|---|
 | `/help` | — | Thẻ Adaptive Card v1.4 hướng dẫn lệnh, ví dụ nhanh và lưu ý miễn trừ trách nhiệm pháp lý |
 | `/tra <nội dung>` | `client.searchLaws({ query, limit: 5 })` | Tra cứu pháp luật Việt Nam đa tầng kèm Canonical URI, nút mở `https://luat.app`, nguồn chính thức và trạng thái hiệu lực |
+| `/danhmuc <từ khóa q> [domain:<slug>] [loai:<doc_type>] [nam:<YYYY>]` | `client.browseCatalog(...)` (`GET /v1/law/catalog`) | Lọc & tìm kiếm danh mục văn bản với từ khóa `q` đã cắt khoảng trắng (`1..160` ký tự, từ chối trước khi gọi HTTP nếu `> 160`) và bộ lọc nội tuyến tùy chọn (`domain:`, `loai:`, `nam:`); hiển thị cảnh báo suy giảm dữ liệu (`Cache-Control: no-store`) trên Adaptive Card v1.4 khi `degraded === true` và tách biệt rõ lưu ý VBHN không thay thế văn bản gốc |
 | `/hieuluc <doc_uri_hoặc_số_hiệu> [YYYY-MM-DD]` | `checkEffectiveness` (hoặc `verifyCitation` → `checkEffectiveness`) | Kiểm tra hiệu lực tại thời điểm (tùy chọn `YYYY-MM-DD`) theo Canonical URI `vn/...` hoặc số hiệu văn bản (`123/2020/NĐ-CP`) |
 | `/xacminh <trích dẫn>` | `client.verifyCitation(...)` | Xác minh trích dẫn điều khoản chống bịa đặt (`supported`, `partially_supported`, `contradicted`, `expired`, `not_found`); hỗ trợ cú pháp `trích dẫn \| nhận định` |
 | `/bieumau <từ_khóa\|mã>` | `listTemplates` / `getTemplate` (`GET /v1/law/templates`) | Tìm kiếm hoặc xem chi tiết biểu mẫu pháp lý chính thức (`proc:...`, `app:...`, `curated:...`) dạng Adaptive Card v1.4; lọc nghiêm ngặt `download_url`/`source_url` chỉ cho phép HTTPS `*.gov.vn`, `vbpl.vn`, `quochoi.vn` (cổng mặc định, không userinfo/ký tự điều khiển) |

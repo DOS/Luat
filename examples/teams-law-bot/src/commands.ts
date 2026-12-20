@@ -1,4 +1,6 @@
 import type {
+  BrowseCatalogOutput,
+  CatalogDocTypeInput,
   CheckEffectivenessResponse,
   DosLawApiError,
   EvidencePack,
@@ -12,13 +14,34 @@ import {
   type LawApiClient,
 } from "./sdk.ts";
 
+export const CATALOG_QUERY_MAX_LENGTH = 160;
+
 export type CommandName =
   | "help"
   | "tra"
+  | "danhmuc"
   | "hieuluc"
   | "xacminh"
   | "bieumau"
   | "hopdong";
+
+export interface ParsedCatalogQuery {
+  q?: string;
+  domain?: string;
+  docType?: CatalogDocTypeInput;
+  year?: number;
+}
+
+export type CatalogParseResult =
+  | { ok: true; value: ParsedCatalogQuery }
+  | { ok: false; reason: "empty" }
+  | { ok: false; reason: "query_too_long"; length: number; maxLength: number }
+  | {
+      ok: false;
+      reason: "invalid_filter";
+      field: "domain" | "loai" | "nam";
+      rawValue: string;
+    };
 
 export interface ParsedLawCommand {
   command: string;
@@ -31,11 +54,33 @@ export type CommandOutcome =
   | { kind: "guide" }
   | {
       kind: "usage";
-      command: "tra" | "hieuluc" | "xacminh" | "bieumau" | "hopdong";
+      command:
+        | "tra"
+        | "danhmuc"
+        | "hieuluc"
+        | "xacminh"
+        | "bieumau"
+        | "hopdong";
     }
   | { kind: "invalid_date"; rawDate: string }
+  | { kind: "invalid_catalog_query"; length: number; maxLength: number }
+  | {
+      kind: "invalid_catalog_filter";
+      field: "domain" | "loai" | "nam";
+      rawValue: string;
+    }
   | { kind: "unknown"; rawCommand: string }
   | { kind: "search"; query: string; pack: EvidencePack }
+  | {
+      kind: "catalog";
+      query?: string;
+      filters: {
+        domain?: string;
+        doc_type?: CatalogDocTypeInput;
+        year?: number;
+      };
+      result: BrowseCatalogOutput;
+    }
   | {
       kind: "effectiveness";
       result: CheckEffectivenessResponse;
@@ -72,6 +117,121 @@ const ASCII_CONTROL_RE = /[\u0000-\u001f\u007f]/;
 const CURATED_TEMPLATE_ID_RE = /^curated:[a-z0-9]+(?:-[a-z0-9]+)*$/;
 const TEMPLATE_ID_RE =
   /^(?:(?:proc|app):[A-Za-z0-9][A-Za-z0-9._-]{0,190}|curated:[a-z0-9]+(?:-[a-z0-9]+)*)$/;
+const CATALOG_DOMAIN_SLUG_RE = /^[a-z0-9][a-z0-9_-]{0,63}$/;
+const CATALOG_YEAR_RE = /^\d{4}$/;
+const CATALOG_YEAR_MIN = 1945;
+const CATALOG_YEAR_MAX = 2100;
+const CATALOG_DOC_TYPE_MAP: Record<CatalogDocTypeInput, true> = {
+  hp: true,
+  bl: true,
+  luat: true,
+  nq: true,
+  pl: true,
+  l: true,
+  nd: true,
+  qd: true,
+  tt: true,
+  ttlt: true,
+  ct: true,
+  vbhn: true,
+  cv: true,
+  tb: true,
+  khac: true,
+  hien_phap: true,
+  bo_luat: true,
+  nghi_quyet: true,
+  phap_lenh: true,
+  lenh: true,
+  nghi_dinh: true,
+  quyet_dinh: true,
+  thong_tu: true,
+  thong_tu_lien_tich: true,
+  chi_thi: true,
+  van_ban_hop_nhat: true,
+  cong_van: true,
+  thong_bao: true,
+};
+const VALID_CATALOG_DOC_TYPES: ReadonlySet<string> = new Set(
+  Object.keys(CATALOG_DOC_TYPE_MAP)
+);
+
+/**
+ * Parses `/danhmuc` free-text `q` (`1..160` chars after trim) and optional inline filters
+ * (`domain:<slug>`, `loai:<doc_type>`, `nam:<YYYY>`), rejecting oversized `q` or invalid filters
+ * before any HTTP call.
+ */
+export function parseCatalogArgs(rawArgs: string): CatalogParseResult {
+  const tokens = rawArgs.trim() ? rawArgs.trim().split(/\s+/) : [];
+  const freeTextTokens: string[] = [];
+  let domain: string | undefined;
+  let docType: CatalogDocTypeInput | undefined;
+  let year: number | undefined;
+
+  for (const token of tokens) {
+    const filterMatch = /^(domain|loai|nam):([\s\S]*)$/i.exec(token);
+    if (!filterMatch) {
+      freeTextTokens.push(token);
+      continue;
+    }
+
+    const field = filterMatch[1]!.toLowerCase() as "domain" | "loai" | "nam";
+    const cleaned = (filterMatch[2] ?? "").trim();
+    if (!cleaned || ASCII_CONTROL_RE.test(cleaned)) {
+      return { ok: false, reason: "invalid_filter", field, rawValue: cleaned };
+    }
+
+    if (field === "domain") {
+      const normalized = cleaned.toLowerCase();
+      if (!CATALOG_DOMAIN_SLUG_RE.test(normalized)) {
+        return { ok: false, reason: "invalid_filter", field, rawValue: cleaned };
+      }
+      domain = normalized;
+    } else if (field === "loai") {
+      const normalized = cleaned.toLowerCase();
+      if (!VALID_CATALOG_DOC_TYPES.has(normalized)) {
+        return { ok: false, reason: "invalid_filter", field, rawValue: cleaned };
+      }
+      docType = normalized as CatalogDocTypeInput;
+    } else {
+      if (!CATALOG_YEAR_RE.test(cleaned)) {
+        return { ok: false, reason: "invalid_filter", field, rawValue: cleaned };
+      }
+      const parsedYear = Number.parseInt(cleaned, 10);
+      if (
+        !Number.isSafeInteger(parsedYear) ||
+        parsedYear < CATALOG_YEAR_MIN ||
+        parsedYear > CATALOG_YEAR_MAX
+      ) {
+        return { ok: false, reason: "invalid_filter", field, rawValue: cleaned };
+      }
+      year = parsedYear;
+    }
+  }
+
+  const trimmedQ = freeTextTokens.join(" ").trim();
+  if (trimmedQ.length > CATALOG_QUERY_MAX_LENGTH) {
+    return {
+      ok: false,
+      reason: "query_too_long",
+      length: trimmedQ.length,
+      maxLength: CATALOG_QUERY_MAX_LENGTH,
+    };
+  }
+
+  if (!trimmedQ && !domain && !docType && year === undefined) {
+    return { ok: false, reason: "empty" };
+  }
+
+  return {
+    ok: true,
+    value: {
+      ...(trimmedQ ? { q: trimmedQ } : {}),
+      ...(domain ? { domain } : {}),
+      ...(docType ? { docType } : {}),
+      ...(year !== undefined ? { year } : {}),
+    },
+  };
+}
 
 /**
  * Validates a curated contract template ID (`curated:<slug>`, length 9..128).
@@ -250,6 +410,7 @@ export function parseLawCommand(
   }
   if (
     head === "tra" ||
+    head === "danhmuc" ||
     head === "hieuluc" ||
     head === "xacminh" ||
     head === "bieumau" ||
@@ -460,6 +621,46 @@ export async function executeLawCommand(
         const query = parsed.args.slice(0, 1000);
         const pack = await options.lawClient.searchLaws({ query, limit: 5 });
         return { kind: "search", query, pack };
+      }
+
+      case "danhmuc": {
+        const parsedCatalog = parseCatalogArgs(parsed.args);
+        if (!parsedCatalog.ok) {
+          if (parsedCatalog.reason === "empty") {
+            return { kind: "usage", command: "danhmuc" };
+          }
+          if (parsedCatalog.reason === "query_too_long") {
+            return {
+              kind: "invalid_catalog_query",
+              length: parsedCatalog.length,
+              maxLength: parsedCatalog.maxLength,
+            };
+          }
+          return {
+            kind: "invalid_catalog_filter",
+            field: parsedCatalog.field,
+            rawValue: parsedCatalog.rawValue,
+          };
+        }
+        const { q, domain, docType, year } = parsedCatalog.value;
+        const result = await options.lawClient.browseCatalog({
+          ...(q ? { q } : {}),
+          ...(domain ? { domain } : {}),
+          ...(docType ? { doc_type: docType } : {}),
+          ...(year !== undefined ? { year } : {}),
+          as_of_date: todayIsoDate,
+          limit: 5,
+        });
+        return {
+          kind: "catalog",
+          ...(q ? { query: q } : {}),
+          filters: {
+            ...(domain ? { domain } : {}),
+            ...(docType ? { doc_type: docType } : {}),
+            ...(year !== undefined ? { year } : {}),
+          },
+          result,
+        };
       }
 
       case "hieuluc": {

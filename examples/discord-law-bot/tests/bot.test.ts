@@ -4,6 +4,8 @@ import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import test from "node:test";
 import type {
+  BrowseCatalogInput,
+  BrowseCatalogOutput,
   CheckEffectivenessResponse,
   DosLawApiError as DosLawApiErrorType,
   EvidencePack,
@@ -13,10 +15,12 @@ import type {
   WebhookEvent,
 } from "@dos.ai/law";
 import {
+  CATALOG_QUERY_MAX_LENGTH,
   executeLawCommand,
   isValidCuratedTemplateId,
   isValidIsoDate,
   isValidTemplateId,
+  parseCatalogArgs,
   parseCitationInput,
   parseLawCommand,
   redactSecrets,
@@ -219,9 +223,65 @@ function makeTemplatesListResponse(
   };
 }
 
+function makeBrowseCatalogOutput(
+  overrides?: Partial<BrowseCatalogOutput>
+): BrowseCatalogOutput {
+  return {
+    items: [
+      {
+        doc_uri: "vn/nd/2020/123-nd-cp",
+        doc_number: "123/2020/NĐ-CP",
+        title: "Nghị định quy định về hóa đơn, chứng từ",
+        doc_type: "nd",
+        doc_type_label: "Nghị định",
+        issuer: "Chính phủ",
+        issued_date: "2020-10-19",
+        effective_date: "2022-07-01",
+        domains: ["thue", "ke-toan"],
+        effectiveness_status: "effective",
+        official_url:
+          "https://vanban.chinhphu.vn/default.aspx?pageid=27160&docid=201371",
+        quality_tier: "gold",
+      },
+      {
+        doc_uri: "vn/vbhn/2024/05-vbhn-btc",
+        doc_number: "05/VBHN-BTC",
+        title: "Văn bản hợp nhất hướng dẫn về hóa đơn điện tử",
+        doc_type: "vbhn",
+        doc_type_label: "Văn bản hợp nhất",
+        issuer: "Bộ Tài chính",
+        issued_date: "2024-03-15",
+        effective_date: "2024-03-15",
+        domains: ["thue"],
+        effectiveness_status: "effective",
+        official_url: "javascript:alert(1)",
+        quality_tier: "silver",
+      },
+    ],
+    pagination: {
+      page: 1,
+      limit: 5,
+      total_items: 2,
+      total_pages: 1,
+    },
+    facets: {
+      total_documents: 2,
+      counts_by_domain: [{ key: "thue", label: "Thuế", count: 2 }],
+      counts_by_doc_type: [
+        { key: "nd", label: "Nghị định", count: 1 },
+        { key: "vbhn", label: "Văn bản hợp nhất", count: 1 },
+      ],
+    },
+    as_of_date: "2026-12-20",
+    ...overrides,
+  };
+}
+
 function createMockLawClient(partial?: Partial<LawApiClient>): LawApiClient {
   return {
     searchLaws: partial?.searchLaws ?? (async () => makeEvidencePack()),
+    browseCatalog:
+      partial?.browseCatalog ?? (async () => makeBrowseCatalogOutput()),
     checkEffectiveness:
       partial?.checkEffectiveness ?? (async () => makeEffectivenessResponse()),
     verifyCitation:
@@ -350,7 +410,7 @@ test("Discord slash option parser, date validation, SSRF webhook validation, and
   assert.equal(DISCORD_LUAT_COMMAND_DEFINITION.name, "luat");
   assert.deepEqual(
     DISCORD_LUAT_COMMAND_DEFINITION.options.map((o) => o.name),
-    ["tra", "hieuluc", "xacminh", "bieumau", "hopdong", "help"]
+    ["tra", "danhmuc", "hieuluc", "xacminh", "bieumau", "hopdong", "help"]
   );
 
   const traInteraction: DiscordInteractionPayload = {
@@ -1573,5 +1633,228 @@ test("Discord /bieumau & /hopdong commands, official gov URL sanitization, and p
     assert.ok(serialized.includes("{{NGUOI_LAO_DONG}}"));
   } finally {
     await new Promise<void>((r) => server.close(() => r()));
+  }
+});
+
+test("Discord /luat danhmuc: parses q (1..160) & inline/slash filters, rejects >160 before HTTP call, renders VBHN notice & degraded warning callout", async () => {
+  // 1. Slash command definition includes danhmuc with q + optional domain/loai/nam
+  const danhmucCmd = DISCORD_LUAT_COMMAND_DEFINITION.options.find(
+    (opt) => opt.name === "danhmuc"
+  );
+  assert.ok(danhmucCmd, "DISCORD_LUAT_COMMAND_DEFINITION must define danhmuc");
+  const optionNames = (danhmucCmd.options ?? []).map((o) => o.name);
+  assert.deepEqual(optionNames, ["q", "domain", "loai", "nam"]);
+
+  // 2. Text command parsing & inline filters
+  assert.deepEqual(parseLawCommand("/danhmuc hóa đơn domain:thue loai:nd nam:2020"), {
+    command: "danhmuc",
+    args: "hóa đơn domain:thue loai:nd nam:2020",
+    recognized: true,
+  });
+  assert.deepEqual(parseLawCommand("/luat danhmuc thuế GTGT"), {
+    command: "danhmuc",
+    args: "thuế GTGT",
+    recognized: true,
+  });
+
+  // 3. Exact 160-char trimmed q passes; 161-char q rejected BEFORE HTTP call
+  const exact160 = `  ${"a".repeat(CATALOG_QUERY_MAX_LENGTH)}  `;
+  const parsed160 = parseCatalogArgs(exact160);
+  assert.equal(parsed160.ok, true);
+  if (parsed160.ok) {
+    assert.equal(parsed160.value.q?.length, 160);
+  }
+
+  let catalogCalls = 0;
+  let lastParams: BrowseCatalogInput | undefined;
+  const mockClient = createMockLawClient({
+    browseCatalog: async (params) => {
+      catalogCalls += 1;
+      lastParams = params;
+      return makeBrowseCatalogOutput({
+        degraded: params?.q?.includes("degraded") ? true : false,
+      });
+    },
+  });
+
+  const overLimitOutcome = await executeLawCommand(
+    { command: "danhmuc", args: "a".repeat(161), recognized: true },
+    { lawClient: mockClient, getTodayIsoDate: () => "2026-12-20" }
+  );
+  assert.equal(overLimitOutcome.kind, "invalid_catalog_query");
+  assert.equal(catalogCalls, 0, "Oversized q (>160) must be rejected before HTTP call");
+  const overLimitReply = renderDiscordCommandResponse(overLimitOutcome);
+  assert.equal(overLimitReply.data?.flags, DISCORD_EPHEMERAL_FLAG);
+  assert.ok(JSON.stringify(overLimitReply).includes("160"));
+
+  // Invalid inline filters rejected before HTTP call
+  for (const badArgs of [
+    "hóa đơn nam:abcd",
+    "hóa đơn nam:1800",
+    "hóa đơn loai:not_a_type",
+    "hóa đơn domain:bad/slug",
+  ]) {
+    const badOutcome = await executeLawCommand(
+      { command: "danhmuc", args: badArgs, recognized: true },
+      { lawClient: mockClient, getTodayIsoDate: () => "2026-12-20" }
+    );
+    assert.equal(badOutcome.kind, "invalid_catalog_filter");
+  }
+  assert.equal(catalogCalls, 0, "Invalid filters must be rejected before HTTP call");
+
+  // Empty args returns usage
+  const emptyOutcome = await executeLawCommand(
+    { command: "danhmuc", args: "   ", recognized: true },
+    { lawClient: mockClient, getTodayIsoDate: () => "2026-12-20" }
+  );
+  assert.equal(emptyOutcome.kind, "usage");
+  assert.equal(catalogCalls, 0);
+
+  // 4. Normal catalog search with inline filters + VBHN notice + safe official URLs
+  const normalOutcome = await executeLawCommand(
+    {
+      command: "danhmuc",
+      args: "  hóa đơn điện tử   domain:THUE loai:ND nam:2020  ",
+      recognized: true,
+    },
+    { lawClient: mockClient, getTodayIsoDate: () => "2026-12-20" }
+  );
+  assert.equal(catalogCalls, 1);
+  assert.deepEqual(lastParams, {
+    q: "hóa đơn điện tử",
+    domain: "thue",
+    doc_type: "nd",
+    year: 2020,
+    as_of_date: "2026-12-20",
+    limit: 5,
+  });
+  assert.equal(normalOutcome.kind, "catalog");
+
+  const normalReply = renderDiscordCommandResponse(normalOutcome);
+  const normalJson = JSON.stringify(normalReply);
+  assert.ok(normalJson.includes("123/2020/NĐ-CP"));
+  assert.ok(normalJson.includes("https://vanban.chinhphu.vn/default.aspx?pageid=27160&docid=201371"));
+  assert.ok(!normalJson.includes("javascript:alert"), "Unsafe official_url must be stripped");
+  assert.ok(normalJson.includes("Văn bản hợp nhất (VBHN)"), "VBHN non-operative notice must be rendered");
+  assert.ok(!normalJson.includes("Cache-Control: no-store"), "Non-degraded response must not show degraded banner");
+
+  // 5. Degraded catalog response renders prominent Vietnamese warning callout (Cache-Control: no-store)
+  const degradedOutcome = await executeLawCommand(
+    { command: "danhmuc", args: "hóa đơn degraded", recognized: true },
+    { lawClient: mockClient, getTodayIsoDate: () => "2026-12-20" }
+  );
+  assert.equal(degradedOutcome.kind, "catalog");
+  const degradedReply = renderDiscordCommandResponse(degradedOutcome);
+  const degradedEmbed = degradedReply.data?.embeds?.[0];
+  assert.ok(degradedEmbed?.description?.includes("Cache-Control: no-store"));
+  assert.ok(degradedEmbed?.description?.includes("Cảnh báo suy giảm dữ liệu"));
+
+  // 6. /help includes /luat danhmuc
+  const helpReply = renderDiscordCommandResponse({ kind: "help" });
+  assert.ok(JSON.stringify(helpReply).includes("/luat danhmuc"));
+
+  // 7. End-to-end signed HTTP interaction for /luat danhmuc (slash options + oversized q)
+  const { publicKeyHex, privateKey } = createEd25519TestKeyPair();
+  const nowSec = 1_765_800_000;
+  const server = createServer(
+    createDiscordBotServerHandler({
+      dosLegalWebhookSecret: FAKE_LEGAL_WATCH_SECRET,
+      verifyWebhookSignature,
+      discordPublicKey: publicKeyHex,
+      lawClient: mockClient,
+      deferResponse: false,
+      nowSeconds: () => nowSec,
+      getTodayIsoDate: () => "2026-12-20",
+    })
+  );
+  await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
+  try {
+    const port = (server.address() as AddressInfo).port;
+    const payload = JSON.stringify({
+      type: 2,
+      data: {
+        name: "luat",
+        options: [
+          {
+            name: "danhmuc",
+            type: 1,
+            options: [
+              { name: "q", type: 3, value: "hóa đơn degraded" },
+              { name: "domain", type: 3, value: "thue" },
+              { name: "loai", type: 3, value: "nd" },
+              { name: "nam", type: 3, value: "2020" },
+            ],
+          },
+        ],
+      },
+    });
+    const sig = signDiscordBody(privateKey, nowSec, payload);
+    const res = await fetch(`http://127.0.0.1:${port}/discord/interactions`, {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        "x-signature-ed25519": sig,
+        "x-signature-timestamp": String(nowSec),
+      },
+      body: payload,
+    });
+    assert.equal(res.status, 200);
+    const body = (await res.json()) as DiscordInteractionResponse;
+    assert.equal(body.type, 4);
+    const serialized = JSON.stringify(body);
+    assert.ok(serialized.includes("Cache-Control: no-store"));
+    assert.ok(serialized.includes("123/2020/NĐ-CP"));
+  } finally {
+    await new Promise<void>((r) => server.close(() => r()));
+  }
+
+  // 8. Deferred mode fast-rejects oversized q (>160) with immediate ephemeral type: 4 without HTTP API call
+  const callsBeforeDefer = catalogCalls;
+  const deferServer = createServer(
+    createDiscordBotServerHandler({
+      dosLegalWebhookSecret: FAKE_LEGAL_WATCH_SECRET,
+      verifyWebhookSignature,
+      discordPublicKey: publicKeyHex,
+      lawClient: mockClient,
+      deferResponse: true,
+      nowSeconds: () => nowSec,
+      getTodayIsoDate: () => "2026-12-20",
+    })
+  );
+  await new Promise<void>((r) => deferServer.listen(0, "127.0.0.1", r));
+  try {
+    const port = (deferServer.address() as AddressInfo).port;
+    const oversizedPayload = JSON.stringify({
+      type: 2,
+      application_id: "123456789012345678",
+      token: "interaction_token_valid_1234567890",
+      data: {
+        name: "luat",
+        options: [
+          {
+            name: "danhmuc",
+            type: 1,
+            options: [{ name: "q", type: 3, value: "x".repeat(161) }],
+          },
+        ],
+      },
+    });
+    const sig = signDiscordBody(privateKey, nowSec, oversizedPayload);
+    const res = await fetch(`http://127.0.0.1:${port}/discord/interactions`, {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        "x-signature-ed25519": sig,
+        "x-signature-timestamp": String(nowSec),
+      },
+      body: oversizedPayload,
+    });
+    assert.equal(res.status, 200);
+    const body = (await res.json()) as DiscordInteractionResponse;
+    assert.equal(body.type, 4, "Oversized q must return immediate type: 4, not deferred type: 5");
+    assert.equal(body.data?.flags, DISCORD_EPHEMERAL_FLAG);
+    assert.equal(catalogCalls, callsBeforeDefer, "Oversized q over HTTP must not invoke browseCatalog");
+  } finally {
+    await new Promise<void>((r) => deferServer.close(() => r()));
   }
 });

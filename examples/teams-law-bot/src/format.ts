@@ -1,4 +1,5 @@
 import type {
+  BrowseCatalogItem,
   CitationVerdict,
   ConfidenceLevel,
   EffectivenessStatus,
@@ -224,13 +225,16 @@ const WEBHOOK_EVENT_META: Record<
 export function sanitizeHttpUrl(
   rawUrl: string | null | undefined
 ): string | null {
-  if (!rawUrl) {
+  if (!rawUrl || ASCII_CONTROL_RE.test(rawUrl)) {
     return null;
   }
   const trimmed = rawUrl.trim();
   try {
     const parsed = new URL(trimmed);
     if (parsed.protocol !== "https:" && parsed.protocol !== "http:") {
+      return null;
+    }
+    if (parsed.username !== "" || parsed.password !== "") {
       return null;
     }
     return parsed.toString();
@@ -547,6 +551,95 @@ function formatEvidenceContainer(
       text: `“${escapeTeamsMarkdown(truncatePlainText(safeExcerpt, 240))}”`,
       wrap: true,
     },
+    {
+      type: "TextBlock",
+      text: `🔗 ${links.join(" · ")}`,
+      wrap: true,
+      size: "small",
+    },
+  ];
+
+  return {
+    type: "Container",
+    style: "emphasis",
+    separator: true,
+    spacing: "medium",
+    items,
+  };
+}
+
+function formatCatalogItemContainer(
+  item: BrowseCatalogItem,
+  index: number,
+  secrets: ReadonlyArray<string | undefined> = []
+): AdaptiveCardContainer {
+  const statusLabel =
+    EFFECTIVENESS_LABELS[item.effectiveness_status] ??
+    String(item.effectiveness_status);
+  const tierLabel =
+    QUALITY_TIER_LABELS[item.quality_tier] ?? String(item.quality_tier);
+  const safeDocNumber = redactSecrets(item.doc_number, secrets);
+  const safeTitle = redactSecrets(item.title, secrets);
+  const safeDocUri = redactSecrets(item.doc_uri, secrets);
+  const safeDocTypeLabel = redactSecrets(
+    item.doc_type_label || item.doc_type,
+    secrets
+  );
+  const safeIssuer = item.issuer ? redactSecrets(item.issuer, secrets) : "";
+  const safeDomains =
+    Array.isArray(item.domains) && item.domains.length > 0
+      ? redactSecrets(item.domains.slice(0, 4).join(", "), secrets)
+      : "";
+  const isVbhn = item.doc_type === "vbhn";
+
+  const luatUrl = buildLuatAppUrl(safeDocUri || safeDocNumber);
+  const safeOfficial = sanitizeHttpUrl(item.official_url);
+  const links = [formatTeamsLink(luatUrl, "Xem trên Luat.app")];
+  if (safeOfficial) {
+    links.push(formatTeamsLink(safeOfficial, "Nguồn chính thức"));
+  }
+
+  const facts: Array<{ title: string; value: string }> = [
+    { title: "Hiệu lực", value: statusLabel },
+    { title: "Loại văn bản", value: truncatePlainText(safeDocTypeLabel, 64) },
+    { title: "Chuẩn dữ liệu", value: tierLabel },
+    { title: "Canonical URI", value: truncatePlainText(safeDocUri, 128) },
+    ...(safeIssuer
+      ? [{ title: "Cơ quan ban hành", value: truncatePlainText(safeIssuer, 80) }]
+      : []),
+    ...(item.issued_date
+      ? [{ title: "Ngày ban hành", value: item.issued_date }]
+      : []),
+    ...(item.effective_date
+      ? [{ title: "Ngày hiệu lực", value: item.effective_date }]
+      : []),
+    ...(safeDomains
+      ? [{ title: "Lĩnh vực", value: truncatePlainText(safeDomains, 80) }]
+      : []),
+  ];
+
+  const items: AdaptiveCardElement[] = [
+    {
+      type: "TextBlock",
+      text: `**${index + 1}. ${escapeTeamsMarkdown(safeDocNumber)}**${safeTitle ? ` — ${escapeTeamsMarkdown(truncatePlainText(safeTitle, 100))}` : ""}`,
+      wrap: true,
+      weight: "bolder",
+    },
+    {
+      type: "FactSet",
+      facts,
+    },
+    ...(isVbhn
+      ? [
+          {
+            type: "TextBlock" as const,
+            text: "ℹ️ *Văn bản hợp nhất (VBHN): chỉ mang tính tham khảo hợp nhất, không thay thế văn bản gốc/sửa đổi có hiệu lực thi hành.*",
+            wrap: true,
+            size: "small" as const,
+            color: "warning" as const,
+          },
+        ]
+      : []),
     {
       type: "TextBlock",
       text: `🔗 ${links.join(" · ")}`,
@@ -907,6 +1000,7 @@ export function renderTeamsCommandCard(
             text: [
               "**Các lệnh hỗ trợ / Supported commands:**",
               "• `/tra <nội dung>` — Tìm kiếm văn bản & trích dẫn có đối chiếu hiệu lực",
+              "• `/danhmuc <từ khóa q> [domain:<slug>] [loai:<doc_type>] [nam:<YYYY>]` — Lọc & tìm kiếm danh mục văn bản (`q` tối đa 160 ký tự)",
               "• `/hieuluc <doc_uri_hoặc_số_hiệu> [YYYY-MM-DD]` — Kiểm tra hiệu lực theo Canonical URI (`vn/...`) hoặc số hiệu",
               "• `/xacminh <trích dẫn>` — Xác minh trích dẫn điều khoản, chống suy diễn (hỗ trợ `trích dẫn | nhận định`)",
               "• `/bieumau <từ_khóa_hoặc_mã>` — Tra cứu & xem biểu mẫu pháp lý chính thức",
@@ -920,6 +1014,7 @@ export function renderTeamsCommandCard(
             text: [
               "**Ví dụ nhanh:**",
               "• `@LuatBot /tra hóa đơn điện tử khởi tạo từ máy tính tiền`",
+              "• `@LuatBot /danhmuc hóa đơn domain:thue loai:nd nam:2020`",
               "• `@LuatBot /hieuluc vn/nd/2020/123-nd-cp/art-10/cl-2 2026-07-01`",
               "• `@LuatBot /xacminh Điều 10 123/2020/NĐ-CP | Hóa đơn điện tử phải có chữ ký số`",
               "• `@LuatBot /bieumau đăng ký doanh nghiệp` hoặc `@LuatBot /bieumau proc:1.000123-mau-01`",
@@ -949,7 +1044,7 @@ export function renderTeamsCommandCard(
           },
           {
             type: "TextBlock",
-            text: "Hãy dùng lệnh `/tra <nội dung>`, `/hieuluc <uri_hoặc_số_hiệu> [YYYY-MM-DD]`, `/xacminh <trích dẫn>`, `/bieumau <từ_khóa_hoặc_mã>`, hoặc `/hopdong <từ_khóa_hoặc_curated:slug>`. Nhắn `/help` để xem ví dụ.",
+            text: "Hãy dùng lệnh `/tra <nội dung>`, `/danhmuc <từ khóa q> [domain:...] [loai:...] [nam:...]`, `/hieuluc <uri_hoặc_số_hiệu> [YYYY-MM-DD]`, `/xacminh <trích dẫn>`, `/bieumau <từ_khóa_hoặc_mã>`, hoặc `/hopdong <từ_khóa_hoặc_curated:slug>`. Nhắn `/help` để xem ví dụ.",
             wrap: true,
           },
           disclaimerBlock(),
@@ -961,6 +1056,8 @@ export function renderTeamsCommandCard(
     case "usage": {
       const hintByCmd: Record<typeof outcome.command, string> = {
         tra: "**Cách dùng `/tra`:** Nhập từ khóa hoặc câu hỏi pháp lý.\n\nVí dụ: `/tra hóa đơn điện tử khởi tạo từ máy tính tiền`",
+        danhmuc:
+          "**Cách dùng `/danhmuc`:** Nhập từ khóa `q` (1–160 ký tự) và/hoặc bộ lọc nội tuyến `domain:<slug>`, `loai:<doc_type>`, `nam:<YYYY>`.\n\nVí dụ: `/danhmuc hóa đơn domain:thue loai:nd nam:2020`",
         hieuluc:
           "**Cách dùng `/hieuluc`:** Nhập Canonical URI (`vn/...`) hoặc số hiệu văn bản (có thể kèm ngày `YYYY-MM-DD`).\n\nVí dụ: `/hieuluc vn/nd/2020/123-nd-cp/art-10/cl-2 2026-07-01`",
         xacminh:
@@ -1014,6 +1111,63 @@ export function renderTeamsCommandCard(
       break;
     }
 
+    case "invalid_catalog_query": {
+      payload = wrapTeamsAdaptiveCard([
+        {
+          type: "Container",
+          style: "warning",
+          items: [
+            {
+              type: "TextBlock",
+              text: "⚠️ Từ khóa danh mục quá dài",
+              wrap: true,
+              weight: "bolder",
+              color: "warning",
+            },
+          ],
+        },
+        {
+          type: "TextBlock",
+          text: `Từ khóa \`q\` sau khi cắt khoảng trắng có **${outcome.length}** ký tự, vượt giới hạn tối đa **${outcome.maxLength}** ký tự của \`GET /v1/law/catalog\`. Vui lòng rút gọn từ khóa hoặc tách bộ lọc \`domain:\`, \`loai:\`, \`nam:\`.`,
+          wrap: true,
+        },
+        disclaimerBlock(),
+      ]);
+      break;
+    }
+
+    case "invalid_catalog_filter": {
+      const safeVal = redactSecrets(outcome.rawValue, secrets);
+      const filterHint =
+        outcome.field === "domain"
+          ? "Slug lĩnh vực chỉ gồm chữ thường, số, `-` hoặc `_` (vd: `domain:thue`, `domain:lao-dong`)."
+          : outcome.field === "loai"
+            ? "Loại văn bản hợp lệ ví dụ: `loai:luat`, `loai:nd`, `loai:tt`, `loai:qd`, `loai:nq`, `loai:vbhn`."
+            : "Năm ban hành phải gồm 4 chữ số từ `1945` đến `2100` (vd: `nam:2024`).";
+      payload = wrapTeamsAdaptiveCard([
+        {
+          type: "Container",
+          style: "warning",
+          items: [
+            {
+              type: "TextBlock",
+              text: "⚠️ Bộ lọc danh mục không hợp lệ",
+              wrap: true,
+              weight: "bolder",
+              color: "warning",
+            },
+          ],
+        },
+        {
+          type: "TextBlock",
+          text: `Bộ lọc \`${outcome.field}:${escapeTeamsCode(truncatePlainText(safeVal, 64))}\` không hợp lệ.\n\n${filterHint}`,
+          wrap: true,
+        },
+        disclaimerBlock(),
+      ]);
+      break;
+    }
+
     case "unknown": {
       const safeCmd = truncatePlainText(
         redactSecrets(outcome.rawCommand, secrets),
@@ -1034,7 +1188,7 @@ export function renderTeamsCommandCard(
         },
         {
           type: "TextBlock",
-          text: `Lệnh \`${escapeTeamsCode(safeCmd)}\` chưa được hỗ trợ. Vui lòng dùng \`/tra\`, \`/hieuluc\`, \`/xacminh\`, \`/bieumau\`, \`/hopdong\` hoặc \`/help\`.`,
+          text: `Lệnh \`${escapeTeamsCode(safeCmd)}\` chưa được hỗ trợ. Vui lòng dùng \`/tra\`, \`/danhmuc\`, \`/hieuluc\`, \`/xacminh\`, \`/bieumau\`, \`/hopdong\` hoặc \`/help\`.`,
           wrap: true,
         },
         disclaimerBlock(),
@@ -1096,6 +1250,93 @@ export function renderTeamsCommandCard(
       body.push(disclaimerBlock());
       payload = wrapTeamsAdaptiveCard(body, [
         makeOpenUrlAction("Xem thêm trên Luat.app", luatSearchUrl),
+      ]);
+      break;
+    }
+
+    case "catalog": {
+      const { result, filters } = outcome;
+      const safeQuery = outcome.query
+        ? redactSecrets(outcome.query, secrets)
+        : undefined;
+      const isDegraded = result.degraded === true;
+      const filterChips: string[] = [];
+      if (filters.domain) {
+        filterChips.push(`domain:${redactSecrets(filters.domain, secrets)}`);
+      }
+      if (filters.doc_type) {
+        filterChips.push(`loai:${filters.doc_type}`);
+      }
+      if (filters.year !== undefined) {
+        filterChips.push(`nam:${filters.year}`);
+      }
+      const titleSuffix =
+        safeQuery ?? (filterChips.length > 0 ? filterChips.join(" ") : "Tất cả");
+      const luatCatalogUrl = buildLuatAppUrl(safeQuery);
+
+      const body: AdaptiveCardElement[] = [
+        {
+          type: "Container",
+          style: isDegraded ? "warning" : "accent",
+          items: [
+            {
+              type: "TextBlock",
+              text: escapeTeamsMarkdown(
+                truncatePlainText(`📚 Danh mục văn bản: ${titleSuffix}`, 120)
+              ),
+              wrap: true,
+              weight: "bolder",
+              size: "medium",
+            },
+          ],
+        },
+      ];
+
+      if (isDegraded) {
+        body.push({
+          type: "Container",
+          style: "warning",
+          spacing: "small",
+          items: [
+            {
+              type: "TextBlock",
+              text: "⚠️ **Cảnh báo suy giảm dữ liệu (Degraded — `Cache-Control: no-store`):** Hệ thống lọc danh mục đang tạm thời trả về kết quả suy giảm hoặc chưa đầy đủ và **không được lưu đệm**. Vui lòng thử lại sau hoặc đối chiếu trực tiếp trên Luat.app.",
+              wrap: true,
+              color: "warning",
+            },
+          ],
+        });
+      }
+
+      body.push({
+        type: "FactSet",
+        facts: [
+          { title: "Mốc thời gian", value: result.as_of_date },
+          {
+            title: "Tổng kết quả",
+            value: `${result.pagination.total_items} văn bản`,
+          },
+          ...(filterChips.length > 0
+            ? [{ title: "Bộ lọc", value: filterChips.join(" · ") }]
+            : []),
+        ],
+      });
+
+      if (result.items.length === 0) {
+        body.push({
+          type: "TextBlock",
+          text: `Không tìm thấy văn bản phù hợp trong danh mục. Tra cứu thêm tại ${formatTeamsLink(luatCatalogUrl, "luat.app")}.`,
+          wrap: true,
+        });
+      } else {
+        for (const [idx, item] of result.items.slice(0, 5).entries()) {
+          body.push(formatCatalogItemContainer(item, idx, secrets));
+        }
+      }
+
+      body.push(disclaimerBlock());
+      payload = wrapTeamsAdaptiveCard(body, [
+        makeOpenUrlAction("Xem danh mục trên Luat.app", luatCatalogUrl),
       ]);
       break;
     }
