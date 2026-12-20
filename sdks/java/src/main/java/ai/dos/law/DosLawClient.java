@@ -873,30 +873,18 @@ public final class DosLawClient {
     }
 
     private static int requireIntInRange(Object raw, String field, int min, int max) {
-        int val;
+        long val;
         if (raw instanceof Integer i) {
             val = i;
         } else if (raw instanceof Long l) {
-            if (l < min || l > max) {
-                throw new IllegalArgumentException("doslaw: " + field + " must be between " + min + " and " + max + ".");
-            }
-            val = l.intValue();
-        } else if (raw instanceof Number n) {
-            double d = n.doubleValue();
-            if (!Double.isFinite(d) || Math.rint(d) != d) {
-                throw new IllegalArgumentException("doslaw: " + field + " must be an integer.");
-            }
-            if (d < min || d > max) {
-                throw new IllegalArgumentException("doslaw: " + field + " must be between " + min + " and " + max + ".");
-            }
-            val = (int) d;
+            val = l;
         } else {
             throw new IllegalArgumentException("doslaw: " + field + " must be an integer.");
         }
         if (val < min || val > max) {
             throw new IllegalArgumentException("doslaw: " + field + " must be between " + min + " and " + max + ".");
         }
-        return val;
+        return (int) val;
     }
 
     private static String validatePathSegment(String value, String fieldName) {
