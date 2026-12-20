@@ -189,11 +189,13 @@ describe("core.mjs — detectSelectionIntent, classifyRiskGate & VBHN separation
     assert.equal(prefixed.normalized, "0101234567");
 
     assert.equal(detectSelectionIntent("Án lệ số 01/2016/AL").intent, "precedent");
+    assert.equal(detectSelectionIntent("Án lệ số 5").intent, "precedent");
     assert.equal(detectSelectionIntent("an-le-so-01-2016-al").intent, "precedent");
 
     assert.equal(detectSelectionIntent("Nghị định 123/2020/NĐ-CP").intent, "citation");
     assert.equal(detectSelectionIntent("Luật 48/2024/QH15").intent, "citation");
     assert.equal(detectSelectionIntent("Thông tư 78/2021/TT-BTC").intent, "citation");
+    assert.equal(detectSelectionIntent("Chỉ thị 16 năm 2020").intent, "citation");
     assert.equal(
       detectSelectionIntent("Điều 10 Bộ luật Lao động 2019").intent,
       "citation"
@@ -206,19 +208,81 @@ describe("core.mjs — detectSelectionIntent, classifyRiskGate & VBHN separation
     assert.equal(detectSelectionIntent("   ").intent, "keyword");
   });
 
-  test("classifyRiskGate is strictly fail-closed", () => {
+  test("classifyRiskGate is strictly fail-closed across canonical OpenAPI & conflicting fields", () => {
     assert.equal(classifyRiskGate(null).decision, "REFUSE");
     assert.equal(classifyRiskGate(undefined).decision, "REFUSE");
     assert.equal(classifyRiskGate({ overall_status: "revoked" }).decision, "REFUSE");
+    assert.equal(classifyRiskGate({ overall_status: "not_found" }).decision, "REFUSE");
     assert.equal(
       classifyRiskGate({ temporal_verdict: "seller_not_found" }).decision,
       "REFUSE"
+    );
+
+    // Conflicting fields must fail closed (never ALLOW)
+    assert.equal(
+      classifyRiskGate({ overall_status: "low", status: "revoked" }).decision,
+      "REFUSE"
+    );
+    assert.equal(
+      classifyRiskGate({ overall_status: "low", risk_level: "high" }).decision,
+      "HOLD"
+    );
+    assert.equal(
+      classifyRiskGate({
+        overall_status: "low",
+        temporal_verdict: "unrecognized_verdict",
+      }).decision,
+      "HOLD"
     );
 
     assert.equal(classifyRiskGate({}).decision, "HOLD");
     assert.equal(classifyRiskGate({ overall_status: "mystery" }).decision, "HOLD");
     assert.equal(classifyRiskGate({ overall_status: "high" }).decision, "HOLD");
     assert.equal(classifyRiskGate({ overall_status: "critical" }).decision, "HOLD");
+    assert.equal(
+      classifyRiskGate({ overall_status: "adverse_bulletin_recorded" }).decision,
+      "HOLD"
+    );
+    assert.equal(
+      classifyRiskGate({ overall_status: "tax_status_abnormal" }).decision,
+      "HOLD"
+    );
+    assert.equal(
+      classifyRiskGate({ overall_status: "status_unverified" }).decision,
+      "HOLD"
+    );
+    assert.equal(
+      classifyRiskGate({
+        overall_status: "no_adverse_record",
+        entity_profile: { tax_status_code: "00", degraded: true },
+      }).decision,
+      "HOLD"
+    );
+    assert.equal(
+      classifyRiskGate({
+        temporal_verdict: "no_notice_recorded_verify_directly",
+        applicable_regime: { gate4_approved: false },
+      }).decision,
+      "HOLD"
+    );
+    assert.equal(
+      classifyRiskGate({
+        overall_status: "no_adverse_record",
+        confirmed_signals: [
+          { notice_type: "tax_high_risk_invoice", is_active: true },
+        ],
+      }).decision,
+      "HOLD"
+    );
+    assert.equal(
+      classifyRiskGate({
+        temporal_verdict: "no_notice_recorded_verify_directly",
+        business_risk_summary: {
+          overall_status: "adverse_bulletin_recorded",
+        },
+      }).decision,
+      "HOLD"
+    );
     assert.equal(
       classifyRiskGate({
         overall_status: "low",
@@ -242,24 +306,35 @@ describe("core.mjs — detectSelectionIntent, classifyRiskGate & VBHN separation
 
     assert.equal(classifyRiskGate({ overall_status: "medium" }).decision, "WARN");
     assert.equal(
+      classifyRiskGate({ temporal_verdict: "issued_before_notice" }).decision,
+      "WARN"
+    );
+    assert.equal(
       classifyRiskGate({
-        overall_status: "low",
+        overall_status: "no_adverse_record",
         warnings: ["Partial registry coverage"],
       }).decision,
       "WARN"
     );
 
+    // Canonical OpenAPI ALLOW cases
     assert.equal(
       classifyRiskGate({
-        overall_status: "low",
-        entity_profile: { taxpayer_status: "active", tax_status_code: "00" },
+        overall_status: "no_adverse_record",
+        entity_profile: { tax_status_code: "00", degraded: false },
         confirmed_signals: [],
       }).decision,
       "ALLOW"
     );
     assert.equal(
       classifyRiskGate({
-        temporal_verdict: "no_adverse_notice_on_date",
+        temporal_verdict: "no_notice_recorded_verify_directly",
+        applicable_regime: { gate4_approved: true },
+        business_risk_summary: {
+          overall_status: "no_adverse_record",
+          entity_profile: { tax_status_code: "00", degraded: false },
+          confirmed_signals: [],
+        },
       }).decision,
       "ALLOW"
     );
@@ -412,7 +487,17 @@ describe("api-client.mjs — all 9 REST v1 routes & security guards", () => {
 
       if (reqUrl.pathname === "/v1/law/templates" && req.method === "GET") {
         res.setHeader("Content-Type", "application/json");
-        res.end(JSON.stringify({ items: [{ id: "proc:1.000123-mau-01" }], total: 1 }));
+        res.end(
+          JSON.stringify({
+            items: [
+              {
+                id: "proc:1.000123-mau-01",
+                download_url: "https://dichvucong.gov.vn/files/mau-01.docx",
+              },
+            ],
+            total: 1,
+          })
+        );
         return;
       }
 
@@ -436,8 +521,12 @@ describe("api-client.mjs — all 9 REST v1 routes & security guards", () => {
         res.end(
           JSON.stringify({
             tax_code: jsonBody.tax_code,
-            overall_status: "low",
-            entity_profile: { taxpayer_status: "active", tax_status_code: "00" },
+            overall_status: "no_adverse_record",
+            entity_profile: {
+              taxpayer_status: "active",
+              tax_status_code: "00",
+              degraded: false,
+            },
             confirmed_signals: [],
           })
         );
@@ -450,7 +539,8 @@ describe("api-client.mjs — all 9 REST v1 routes & security guards", () => {
           JSON.stringify({
             tax_code: jsonBody.tax_code,
             invoice_date: jsonBody.invoice_date,
-            temporal_verdict: "no_adverse_notice_on_date",
+            temporal_verdict: "no_notice_recorded_verify_directly",
+            applicable_regime: { gate4_approved: true },
           })
         );
         return;
@@ -513,13 +603,17 @@ describe("api-client.mjs — all 9 REST v1 routes & security guards", () => {
     const caseDetailRes = await client.getCaseLaw("an-le-so-01-2016-al");
     assert.equal(caseDetailRes.source_url_valid, true);
 
-    // 6. listTemplates
+    // 6. listTemplates (verifies download_url sanitization on list items)
     const tplListRes = await client.listTemplates({
       q: "mẫu 01",
       sourceType: "procedure",
       asOfDate: "2025-07-01",
     });
     assert.equal(tplListRes.total, 1);
+    assert.equal(
+      tplListRes.items[0].sanitized_download_url,
+      "https://dichvucong.gov.vn/files/mau-01.docx"
+    );
 
     // 7. getTemplateById (verifies `:` -> `%3A` encoding & gov download URL sanitization)
     const tplDetailRes = await client.getTemplateById(
@@ -545,7 +639,8 @@ describe("api-client.mjs — all 9 REST v1 routes & security guards", () => {
       invoiceDate: "2025-07-15",
       invoiceAmountVnd: 10_000_000,
     });
-    assert.equal(invRes.temporal_verdict, "no_adverse_notice_on_date");
+    assert.equal(invRes.temporal_verdict, "no_notice_recorded_verify_directly");
+    assert.equal(classifyRiskGate(invRes).decision, "ALLOW");
 
     // Verify headers & exact encoded template URL on server
     const tplReq = recordedRequests.find((r) =>
@@ -589,10 +684,6 @@ describe("api-client.mjs — all 9 REST v1 routes & security guards", () => {
     );
 
     // Redirect rejection via redirect: "error"
-    const redirectClient = createDosLawExtensionClient({
-      baseUrl: baseUrl.replace("/v1/law", "/v1/law/redirect-test"),
-    });
-    // Call with a custom fetchImpl pointing to /v1/law/redirect-test
     const directRedirectClient = createDosLawExtensionClient({
       baseUrl,
       fetchImpl: (url, init) => {
@@ -607,7 +698,6 @@ describe("api-client.mjs — all 9 REST v1 routes & security guards", () => {
       () => directRedirectClient.searchLaws({ query: "redirect" }),
       (err) => err instanceof DosLawExtensionApiError && err.code === "NETWORK_ERROR"
     );
-    assert.ok(redirectClient.baseUrl.includes("127.0.0.1"));
 
     // Timeout rejection via AbortController
     const timeoutClient = createDosLawExtensionClient({
@@ -620,6 +710,18 @@ describe("api-client.mjs — all 9 REST v1 routes & security guards", () => {
       () => timeoutClient.searchLaws({ query: "slow" }),
       (err) => err instanceof DosLawExtensionApiError && err.code === "TIMEOUT"
     );
+  });
+
+  test("checkEffectiveness defaults as_of_date to Vietnam local date (Asia/Ho_Chi_Minh)", async () => {
+    // 2025-06-30T18:30:00Z is 2025-07-01 01:30:00 in Asia/Ho_Chi_Minh (UTC+7)
+    const vnClockClient = createDosLawExtensionClient({
+      baseUrl,
+      nowImpl: () => new Date("2025-06-30T18:30:00.000Z"),
+    });
+    const res = await vnClockClient.checkEffectiveness({
+      docUriOrNodeUri: "vn/nd/2020/123-nd-cp",
+    });
+    assert.equal(res.as_of_date, "2025-07-01");
   });
 
   test("validates inputs locally before issuing network requests", async () => {
@@ -652,6 +754,15 @@ describe("api-client.mjs — all 9 REST v1 routes & security guards", () => {
           invoiceDate: "not-a-date",
         }),
       /Invalid invoice_date/
+    );
+    await assert.rejects(
+      () =>
+        client.checkInvoiceVendorRisk({
+          taxCode: "0101234567",
+          invoiceDate: "2025-07-15",
+          invoiceAmountVnd: -100,
+        }),
+      /Invalid invoice_amount_vnd/
     );
   });
 });

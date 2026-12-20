@@ -53,6 +53,12 @@ function generateRequestId() {
   return `ext-${Date.now()}-${Math.random().toString(16).slice(2, 10)}`;
 }
 
+function formatVietnamTodayIsoDate(date = new Date()) {
+  return new Intl.DateTimeFormat("en-CA", {
+    timeZone: "Asia/Ho_Chi_Minh",
+  }).format(date);
+}
+
 /**
  * Creates a zero-dependency REST v1 client for the DOS Legal Browser Extension.
  *
@@ -61,6 +67,7 @@ function generateRequestId() {
  *   apiKey?: string,
  *   fetchImpl?: typeof globalThis.fetch,
  *   timeoutMs?: number,
+ *   nowImpl?: () => Date,
  * }} [options]
  */
 export function createDosLawExtensionClient({
@@ -68,6 +75,7 @@ export function createDosLawExtensionClient({
   apiKey = "",
   fetchImpl = globalThis.fetch,
   timeoutMs = DEFAULT_TIMEOUT_MS,
+  nowImpl = () => new Date(),
 } = {}) {
   const normalizedBaseUrl = assertAllowedApiBaseUrl(baseUrl);
   const trimmedApiKey = typeof apiKey === "string" ? apiKey.trim() : "";
@@ -122,51 +130,64 @@ export function createDosLawExtensionClient({
     }, timeoutMs);
 
     let response;
-    try {
-      response = await fetchImpl(url.toString(), {
-        method,
-        headers,
-        body: body !== undefined ? JSON.stringify(body) : undefined,
-        redirect: "error",
-        signal: controller.signal,
-      });
-    } catch (err) {
-      const isAbort =
-        controller.signal.aborted ||
-        err?.name === "AbortError" ||
-        err?.name === "TimeoutError";
-      const rawMsg =
-        (controller.signal.aborted && controller.signal.reason?.message) ||
-        err?.message ||
-        String(err);
-      const safeMsg = redactSecrets(rawMsg, secretList);
-      throw new DosLawExtensionApiError(
-        `DOS Law ${isAbort ? "timeout" : "network"} error: ${safeMsg}`,
-        {
-          code: isAbort ? "TIMEOUT" : "NETWORK_ERROR",
-          requestId: outboundRequestId,
-        }
-      );
-    } finally {
-      clearTimeout(timer);
-    }
-
-    const responseRequestId =
-      response.headers?.get?.("x-request-id") ?? outboundRequestId;
-
+    let responseRequestId = outboundRequestId;
     let rawText = "";
     try {
-      rawText = await response.text();
-    } catch (err) {
-      const safeMsg = redactSecrets(err?.message || String(err), secretList);
-      throw new DosLawExtensionApiError(
-        `Failed to read DOS Law API response: ${safeMsg}`,
-        {
+      try {
+        response = await fetchImpl(url.toString(), {
+          method,
+          headers,
+          body: body !== undefined ? JSON.stringify(body) : undefined,
+          redirect: "error",
+          signal: controller.signal,
+        });
+      } catch (err) {
+        const isAbort =
+          controller.signal.aborted ||
+          err?.name === "AbortError" ||
+          err?.name === "TimeoutError";
+        const rawMsg =
+          (controller.signal.aborted && controller.signal.reason?.message) ||
+          err?.message ||
+          String(err);
+        const safeMsg = redactSecrets(
+          `DOS Law ${isAbort ? "timeout" : "network"} error: ${rawMsg}`,
+          secretList
+        );
+        throw new DosLawExtensionApiError(safeMsg, {
+          code: isAbort ? "TIMEOUT" : "NETWORK_ERROR",
+          requestId: outboundRequestId,
+        });
+      }
+
+      responseRequestId =
+        response.headers?.get?.("x-request-id") ?? outboundRequestId;
+
+      try {
+        rawText = await response.text();
+      } catch (err) {
+        const isAbort =
+          controller.signal.aborted ||
+          err?.name === "AbortError" ||
+          err?.name === "TimeoutError";
+        const rawMsg =
+          (controller.signal.aborted && controller.signal.reason?.message) ||
+          err?.message ||
+          String(err);
+        const safeMsg = redactSecrets(
+          isAbort
+            ? `DOS Law timeout error while reading response: ${rawMsg}`
+            : `Failed to read DOS Law API response: ${rawMsg}`,
+          secretList
+        );
+        throw new DosLawExtensionApiError(safeMsg, {
           status: response.status,
-          code: "RESPONSE_READ_ERROR",
+          code: isAbort ? "TIMEOUT" : "RESPONSE_READ_ERROR",
           requestId: responseRequestId,
-        }
-      );
+        });
+      }
+    } finally {
+      clearTimeout(timer);
     }
 
     let parsed = null;
@@ -183,15 +204,15 @@ export function createDosLawExtensionClient({
       const rawErrMsg =
         parsed?.error?.message ??
         (rawText.trim().slice(0, 300) || `HTTP ${response.status}`);
-      const safeMsg = redactSecrets(rawErrMsg, secretList);
-      throw new DosLawExtensionApiError(
-        `DOS Law API error (${response.status} ${errCode}): ${safeMsg}`,
-        {
-          status: response.status,
-          code: errCode,
-          requestId: parsed?.error?.request_id ?? responseRequestId,
-        }
+      const safeFullMsg = redactSecrets(
+        `DOS Law API error (${response.status} ${errCode}): ${rawErrMsg}`,
+        secretList
       );
+      throw new DosLawExtensionApiError(safeFullMsg, {
+        status: response.status,
+        code: redactSecrets(String(errCode), secretList),
+        requestId: parsed?.error?.request_id ?? responseRequestId,
+      });
     }
 
     if (parsed === null || typeof parsed !== "object") {
@@ -304,7 +325,7 @@ export function createDosLawExtensionClient({
       const asOfDate = String(
         params?.asOfDate ??
           params?.as_of_date ??
-          new Date().toISOString().slice(0, 10)
+          formatVietnamTodayIsoDate(nowImpl())
       ).trim();
       if (!isValidIsoDate(asOfDate)) {
         throw new Error(`Invalid as_of_date "${asOfDate}" (expected YYYY-MM-DD).`);
@@ -390,7 +411,19 @@ export function createDosLawExtensionClient({
         limit: Number.isInteger(params.limit) ? params.limit : undefined,
       };
 
-      return requestJson("GET", "/templates", { query });
+      const data = await requestJson("GET", "/templates", { query });
+      if (Array.isArray(data.items)) {
+        return {
+          ...data,
+          items: data.items.map((item) => ({
+            ...item,
+            sanitized_download_url: sanitizeOfficialGovDownloadUrl(
+              item?.download_url
+            ),
+          })),
+        };
+      }
+      return data;
     },
 
     /**
@@ -482,20 +515,30 @@ export function createDosLawExtensionClient({
       };
       const invoiceAmountVnd =
         params?.invoiceAmountVnd ?? params?.invoice_amount_vnd;
-      if (
-        typeof invoiceAmountVnd === "number" &&
-        Number.isFinite(invoiceAmountVnd) &&
-        invoiceAmountVnd >= 0
-      ) {
+      if (invoiceAmountVnd !== undefined && invoiceAmountVnd !== null) {
+        if (
+          typeof invoiceAmountVnd !== "number" ||
+          !Number.isFinite(invoiceAmountVnd) ||
+          invoiceAmountVnd < 0
+        ) {
+          throw new Error(
+            "Invalid invoice_amount_vnd: expected a non-negative finite number."
+          );
+        }
         payload.invoice_amount_vnd = invoiceAmountVnd;
       }
       const sameDayTotalVnd =
         params?.sameDayTotalVnd ?? params?.same_day_total_vnd;
-      if (
-        typeof sameDayTotalVnd === "number" &&
-        Number.isFinite(sameDayTotalVnd) &&
-        sameDayTotalVnd >= 0
-      ) {
+      if (sameDayTotalVnd !== undefined && sameDayTotalVnd !== null) {
+        if (
+          typeof sameDayTotalVnd !== "number" ||
+          !Number.isFinite(sameDayTotalVnd) ||
+          sameDayTotalVnd < 0
+        ) {
+          throw new Error(
+            "Invalid same_day_total_vnd: expected a non-negative finite number."
+          );
+        }
         payload.same_day_total_vnd = sameDayTotalVnd;
       }
       const invoiceType = params?.invoiceType ?? params?.invoice_type;

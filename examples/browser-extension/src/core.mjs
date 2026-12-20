@@ -30,13 +30,13 @@ const CANONICAL_URI_RE = /^vn\/[a-z0-9-]+\/\d{4}\/[a-z0-9._-]+(?:\/[a-z0-9._-]+)
 
 const PRECEDENT_TEXT_RE =
   /^(?:[aáàảãạ]n\s+l[eệ]\s+(?:s[oố]\s+)?)?\d{1,3}\/\d{4}\/AL$/i;
-const PRECEDENT_PREFIX_RE = /^(?:[aáàảãạ]n\s+l[eệ])\b/i;
+const PRECEDENT_PREFIX_RE = /^(?:[aáàảãạ]n\s+l[eệ])(?=\s|$)/i;
 
 const STATUTORY_NUMBER_RE =
   /\b\d{1,4}\/\d{4}\/(?:QH\d{1,2}|N[ĐD]-CP|TT-[A-ZĐ0-9-]{2,16}|TTLT-[A-ZĐ0-9-]{2,20}|Q[ĐD]-[A-ZĐ0-9-]{2,16}|NQ-[A-ZĐ0-9-]{2,16}|PL-[A-ZĐ0-9-]{2,16}|CT-[A-ZĐ0-9-]{2,16}|VBHN-[A-ZĐ0-9-]{2,16}|UBTVQH\d{1,2}|L-CTN)\b/i;
 
 const STATUTORY_KEYWORD_PREFIX_RE =
-  /^(?:(?:kho[aả]n\s+\d+[a-z]?\s+)?(?:[đd]i[eề]u\s+\d+[a-z]?\s+)?)?(?:b[oộ]\s+lu[aậ]t|lu[aậ]t|ngh[iị]\s+[đd][iị]nh|ngh[iị]\s+quy[eế]t|th[oô]ng\s+t[uư](?:\s+li[eê]n\s+t[iị]ch)?|quy[eế]t\s+[đd][iị]nh|ph[aá]p\s+l[eệ]nh|ch[iỉ]\s+th[iị]|hi[eế]n\s+ph[aá]p)\b/i;
+  /^(?:(?:kho[aả]n\s+\d+[a-z]?\s+)?(?:[đd]i[eề]u\s+\d+[a-z]?\s+)?)?(?:b[oộ]\s+lu[aậ]t|lu[aậ]t|ngh[iị]\s+[đd][iị]nh|ngh[iị]\s+quy[eế]t|th[oô]ng\s+t[uư](?:\s+li[eê]n\s+t[iị]ch)?|quy[eế]t\s+[đd][iị]nh|ph[aá]p\s+l[eệ]nh|ch[iỉ]\s+th[iị]|hi[eế]n\s+ph[aá]p)(?=\s|$)/i;
 
 const STATUTORY_YEAR_OR_NUM_RE = /\b(?:19\d{2}|20\d{2}|\d{1,4}\/\d{4})\b/;
 
@@ -62,7 +62,13 @@ const HOLD_STATUSES = new Set([
   "abandoned",
   "closed",
   "terminated",
+  "adverse_bulletin_recorded",
+  "tax_status_abnormal",
+  "status_unverified",
   "issued_during_adverse_notice_window",
+  "seller_status_abnormal_date_unknown",
+  "seller_status_unverified",
+  "verification_required_unapproved_rule",
 ]);
 
 const WARN_STATUSES = new Set([
@@ -75,6 +81,7 @@ const WARN_STATUSES = new Set([
   "watch",
   "partial_coverage",
   "issued_near_notice_window",
+  "issued_before_notice",
 ]);
 
 const ALLOW_STATUSES = new Set([
@@ -87,11 +94,26 @@ const ALLOW_STATUSES = new Set([
   "allow",
   "operating",
   "verified_active",
+  "no_adverse_record",
+  "no_notice_recorded_verify_directly",
   "no_adverse_notice_on_date",
 ]);
 
 const ACTIVE_TAXPAYER_STATUSES = new Set(["active", "operating", "normal", "00"]);
 const ADVERSE_TAX_STATUS_CODES = new Set(["01", "03", "04", "05", "06"]);
+const ADVERSE_NOTICE_TYPES = new Set([
+  "tax_high_risk_invoice",
+  "tax_abandoned_address",
+  "tax_status_03_ceased",
+  "tax_invoice_suspension",
+  "tax_debt_public",
+  "tax_exit_ban",
+  "bhxh_delinquent",
+  "procurement_ban",
+  "food_safety_violation",
+  "securities_sanction",
+  "ecommerce_violation",
+]);
 
 /**
  * Validates a strict ISO-8601 calendar date (`YYYY-MM-DD`).
@@ -303,10 +325,14 @@ export function isAllowedApiBaseUrl(url) {
  * @returns {string}
  */
 export function assertAllowedApiBaseUrl(rawUrl = DEFAULT_API_BASE_URL) {
-  const candidate =
-    typeof rawUrl === "string" && rawUrl.trim().length > 0
-      ? rawUrl.trim()
-      : DEFAULT_API_BASE_URL;
+  let candidate;
+  if (rawUrl === undefined || rawUrl === null) {
+    candidate = DEFAULT_API_BASE_URL;
+  } else if (typeof rawUrl === "string") {
+    candidate = rawUrl.trim().length > 0 ? rawUrl.trim() : DEFAULT_API_BASE_URL;
+  } else {
+    throw new Error("Disallowed DOS Law API baseUrl: expected a URL string.");
+  }
 
   if (!isAllowedApiBaseUrl(candidate)) {
     throw new Error(
@@ -371,97 +397,159 @@ export function classifyRiskGate(riskPayload) {
     };
   }
 
-  const rawOverall =
-    riskPayload.overall_status ??
-    riskPayload.risk_level ??
-    riskPayload.temporal_verdict ??
-    riskPayload.status ??
-    "";
-  const overall =
-    typeof rawOverall === "string" ? rawOverall.trim().toLowerCase() : "";
+  const norm = (value) =>
+    typeof value === "string" ? value.trim().toLowerCase() : "";
 
-  const rawTaxpayerStatus =
-    riskPayload.entity_profile?.taxpayer_status ??
-    riskPayload.taxpayer_status ??
-    "";
-  const taxpayerStatus =
-    typeof rawTaxpayerStatus === "string"
-      ? rawTaxpayerStatus.trim().toLowerCase()
-      : "";
+  const nestedSummary =
+    riskPayload.business_risk_summary &&
+    typeof riskPayload.business_risk_summary === "object" &&
+    !Array.isArray(riskPayload.business_risk_summary)
+      ? riskPayload.business_risk_summary
+      : null;
 
-  const rawTaxCodeStatus =
-    riskPayload.entity_profile?.tax_status_code ??
-    riskPayload.tax_status_code ??
-    "";
-  const taxStatusCode =
-    typeof rawTaxCodeStatus === "string" ? rawTaxCodeStatus.trim() : "";
+  const statusFields = [
+    ["overall_status", norm(riskPayload.overall_status)],
+    ["risk_level", norm(riskPayload.risk_level)],
+    ["temporal_verdict", norm(riskPayload.temporal_verdict)],
+    ["status", norm(riskPayload.status)],
+    ["business_risk_summary.overall_status", norm(nestedSummary?.overall_status)],
+  ].filter(([, val]) => val.length > 0);
 
-  const temporalVerdict =
-    typeof riskPayload.temporal_verdict === "string"
-      ? riskPayload.temporal_verdict.trim().toLowerCase()
-      : "";
+  const taxpayerStatuses = [
+    norm(riskPayload.entity_profile?.taxpayer_status),
+    norm(riskPayload.taxpayer_status),
+    norm(nestedSummary?.entity_profile?.taxpayer_status),
+  ].filter((val) => val.length > 0);
 
-  const confirmedSignals = Array.isArray(riskPayload.confirmed_signals)
-    ? riskPayload.confirmed_signals
-    : Array.isArray(riskPayload.adverse_signals)
+  const taxStatusCodes = [
+    typeof riskPayload.entity_profile?.tax_status_code === "string"
+      ? riskPayload.entity_profile.tax_status_code.trim()
+      : "",
+    typeof riskPayload.tax_status_code === "string"
+      ? riskPayload.tax_status_code.trim()
+      : "",
+    typeof nestedSummary?.entity_profile?.tax_status_code === "string"
+      ? nestedSummary.entity_profile.tax_status_code.trim()
+      : "",
+  ].filter((val) => val.length > 0);
+
+  const confirmedSignals = [
+    ...(Array.isArray(riskPayload.confirmed_signals)
+      ? riskPayload.confirmed_signals
+      : []),
+    ...(Array.isArray(riskPayload.adverse_signals)
       ? riskPayload.adverse_signals
-      : [];
+      : []),
+    ...(Array.isArray(nestedSummary?.confirmed_signals)
+      ? nestedSummary.confirmed_signals
+      : []),
+  ];
 
+  const triggeringNotices = Array.isArray(riskPayload.triggering_notices)
+    ? riskPayload.triggering_notices
+    : [];
   const warnings = Array.isArray(riskPayload.warnings) ? riskPayload.warnings : [];
 
-  if (
-    REFUSE_STATUSES.has(overall) ||
-    REFUSE_STATUSES.has(taxpayerStatus) ||
-    REFUSE_STATUSES.has(temporalVerdict)
-  ) {
+  const primaryStatus = statusFields[0]?.[1] ?? taxpayerStatuses[0] ?? "unknown";
+
+  // 1. REFUSE check across all status fields & taxpayer statuses
+  const refuseReasons = [];
+  for (const [field, val] of statusFields) {
+    if (REFUSE_STATUSES.has(val)) {
+      refuseReasons.push(`Refused due to ${field}="${val}".`);
+    }
+  }
+  for (const val of taxpayerStatuses) {
+    if (REFUSE_STATUSES.has(val)) {
+      refuseReasons.push(`Refused due to taxpayer_status="${val}".`);
+    }
+  }
+  if (refuseReasons.length > 0) {
     return {
       decision: "REFUSE",
-      status: overall || temporalVerdict || taxpayerStatus || "refused",
-      reasons: [
-        `Refused due to status "${overall || temporalVerdict || taxpayerStatus}".`,
-      ],
+      status: primaryStatus,
+      reasons: refuseReasons,
     };
   }
 
+  // 2. HOLD check (fail-closed on any adverse, degraded, unapproved-rule, or active adverse signal)
   const holdReasons = [];
-  if (HOLD_STATUSES.has(overall)) {
-    holdReasons.push(`Overall risk status is "${overall}".`);
+  for (const [field, val] of statusFields) {
+    if (HOLD_STATUSES.has(val)) {
+      holdReasons.push(`Field ${field} is "${val}".`);
+    }
   }
-  if (HOLD_STATUSES.has(temporalVerdict) && temporalVerdict !== overall) {
-    holdReasons.push(`Invoice temporal verdict is "${temporalVerdict}".`);
+  for (const val of taxpayerStatuses) {
+    if (HOLD_STATUSES.has(val)) {
+      holdReasons.push(`Taxpayer status is "${val}".`);
+    }
   }
-  if (taxpayerStatus && HOLD_STATUSES.has(taxpayerStatus)) {
-    holdReasons.push(`Taxpayer status is "${taxpayerStatus}".`);
+  for (const code of taxStatusCodes) {
+    if (ADVERSE_TAX_STATUS_CODES.has(code)) {
+      holdReasons.push(`Adverse tax registration status code "${code}".`);
+    }
   }
-  if (taxStatusCode && ADVERSE_TAX_STATUS_CODES.has(taxStatusCode)) {
-    holdReasons.push(`Adverse tax registration status code "${taxStatusCode}".`);
+  if (
+    riskPayload.entity_profile?.degraded === true ||
+    nestedSummary?.entity_profile?.degraded === true
+  ) {
+    holdReasons.push("Entity profile lookup is degraded/stale (fail-closed).");
+  }
+  if (riskPayload.applicable_regime?.gate4_approved === false) {
+    holdReasons.push("Applicable statutory regime lacks Gate 4 approval (fail-closed).");
+  }
+  if (triggeringNotices.length > 0) {
+    holdReasons.push(
+      `Detected ${triggeringNotices.length} triggering adverse notice(s).`
+    );
   }
 
-  const highSignals = confirmedSignals.filter((sig) => {
-    const sev =
-      typeof sig?.severity === "string" ? sig.severity.trim().toLowerCase() : "";
-    return sev === "high" || sev === "critical" || sev === "adverse";
+  const highOrActiveAdverseSignals = confirmedSignals.filter((sig) => {
+    if (!sig || typeof sig !== "object") return true;
+    const sev = norm(sig.severity);
+    if (sev === "high" || sev === "critical" || sev === "adverse") return true;
+    const noticeType = norm(sig.notice_type);
+    if (sig.is_active === true) return true;
+    if (noticeType && ADVERSE_NOTICE_TYPES.has(noticeType) && sig.is_active !== false) {
+      return true;
+    }
+    return false;
   });
-  if (highSignals.length > 0) {
+  if (highOrActiveAdverseSignals.length > 0) {
     holdReasons.push(
-      `Detected ${highSignals.length} high/critical confirmed adverse signal(s).`
+      `Detected ${highOrActiveAdverseSignals.length} active or high/critical adverse signal(s).`
     );
   }
 
   if (holdReasons.length > 0) {
     return {
       decision: "HOLD",
-      status: overall || taxpayerStatus || "hold",
+      status: primaryStatus,
       reasons: holdReasons,
     };
   }
 
-  const warnReasons = [];
-  if (WARN_STATUSES.has(overall)) {
-    warnReasons.push(`Overall risk status is "${overall}".`);
+  // 3. Fail-closed check: any unrecognized status field cannot be downgraded to WARN/ALLOW
+  const unrecognizedFields = statusFields.filter(
+    ([, val]) => !ALLOW_STATUSES.has(val) && !WARN_STATUSES.has(val)
+  );
+  if (unrecognizedFields.length > 0) {
+    return {
+      decision: "HOLD",
+      status: unrecognizedFields[0][1],
+      reasons: unrecognizedFields.map(
+        ([field, val]) =>
+          `Unrecognized or unverified ${field}="${val}" (fail-closed).`
+      ),
+    };
   }
-  if (WARN_STATUSES.has(temporalVerdict) && temporalVerdict !== overall) {
-    warnReasons.push(`Invoice temporal verdict is "${temporalVerdict}".`);
+
+  // 4. WARN check
+  const warnReasons = [];
+  for (const [field, val] of statusFields) {
+    if (WARN_STATUSES.has(val)) {
+      warnReasons.push(`Field ${field} is "${val}".`);
+    }
   }
   if (confirmedSignals.length > 0) {
     warnReasons.push(
@@ -475,26 +563,32 @@ export function classifyRiskGate(riskPayload) {
   if (warnReasons.length > 0) {
     return {
       decision: "WARN",
-      status: overall || "warn",
+      status: primaryStatus,
       reasons: warnReasons,
     };
   }
 
-  const taxpayerVerifiedOrAbsent =
-    (!taxpayerStatus || ACTIVE_TAXPAYER_STATUSES.has(taxpayerStatus)) &&
-    (!taxStatusCode || taxStatusCode === "00");
+  // 5. ALLOW only when at least one status field exists, EVERY status field is in ALLOW_STATUSES,
+  //    and taxpayer status / code (if present) are explicitly active / "00".
+  const allTaxpayerActive =
+    taxpayerStatuses.every((val) => ACTIVE_TAXPAYER_STATUSES.has(val)) &&
+    taxStatusCodes.every((code) => code === "00");
 
-  if (ALLOW_STATUSES.has(overall) && taxpayerVerifiedOrAbsent) {
+  if (
+    statusFields.length > 0 &&
+    statusFields.every(([, val]) => ALLOW_STATUSES.has(val)) &&
+    allTaxpayerActive
+  ) {
     return {
       decision: "ALLOW",
-      status: overall,
+      status: primaryStatus,
       reasons: ["Explicitly verified low/active risk status with no adverse signals."],
     };
   }
 
   return {
     decision: "HOLD",
-    status: overall || "unknown",
+    status: primaryStatus,
     reasons: ["Unrecognized or unverified risk status (fail-closed)."],
   };
 }
