@@ -959,6 +959,49 @@ class TemplatesAndPrecedentsLiveMockTests(unittest.TestCase):
             self.assertEqual(code_b, 1, f"Expected exit 1 for {bad_argv}")
             self.assertIn("Error:", err_b.getvalue())
 
+    def test_templates_detail_sanitizes_control_chars_and_validates_docx_path(self) -> None:
+        def transport(
+            method: str,
+            url: str,
+            headers: Mapping[str, str],
+            body: bytes | None,
+            timeout: float,
+        ) -> HttpResponse:
+            return _json_response(
+                200,
+                {
+                    **SAMPLE_TEMPLATE_DETAIL,
+                    "id": "curated:hop-dong-lao-dong",
+                    "source_type": "curated_contract",
+                    "category": "lao-dong-nhan-su\x1b[31m",
+                    "language": "vi\x07",
+                    "summary": "Safe summary\x1b]0;pwned\x07",
+                    "docx_download_path": "/v1/law/templates/curated:hop-dong-lao-dong/docx\x1b[2J",
+                },
+            )
+
+        out, err = io.StringIO(), io.StringIO()
+        code = run_cli(
+            [
+                "templates",
+                "--id",
+                "curated:hop-dong-lao-dong",
+                "--base-url",
+                "http://127.0.0.1:9999",
+            ],
+            env={"DOS_API_KEY": "dos_sk_test_sanitize_12345"},
+            stdout=out,
+            stderr=err,
+            transport=transport,
+        )
+        self.assertEqual(code, 0, err.getvalue())
+        rendered = out.getvalue()
+        self.assertNotIn("\x1b", rendered)
+        self.assertNotIn("\x07", rendered)
+        self.assertNotIn("DOCX Export:", rendered)
+        self.assertIn("Category: lao-dong-nhan-su[31m", rendered)
+        self.assertIn("Language: vi", rendered)
+
 
 if __name__ == "__main__":
     unittest.main()

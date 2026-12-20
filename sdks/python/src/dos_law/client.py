@@ -278,7 +278,7 @@ def _validate_case_law_slug(slug: str) -> str:
 
 
 _CONTENT_DISPOSITION_FILENAME_STAR_RE = re.compile(
-    r"filename\*\s*=\s*(?:UTF-8''|utf-8'')([^;\r\n]+)", re.IGNORECASE
+    r"(?:^|;\s*)filename\*\s*=\s*(?:UTF-8''|utf-8'')([^;\r\n]+)", re.IGNORECASE
 )
 _CONTENT_DISPOSITION_FILENAME_RE = re.compile(
     r'(?:^|;\s*)filename\s*=\s*(?:"([^"\\]*(?:\\.[^"\\]*)*)"|([^;\s\r\n]+))',
@@ -308,7 +308,7 @@ def _parse_content_disposition_filename(header_value: str | None) -> str | None:
         or candidate in (".", "..")
         or "/" in candidate
         or "\\" in candidate
-        or ".." in candidate
+        or ":" in candidate
         or any(ord(ch) < 32 or ord(ch) == 127 for ch in candidate)
     ):
         return None

@@ -8,6 +8,7 @@ import math
 import os
 import re
 import sys
+import tempfile
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -45,6 +46,7 @@ from .uri import (
     is_valid_case_law_slug,
     is_valid_curated_template_id,
     is_valid_document_uri,
+    is_valid_docx_download_path,
     is_valid_template_id,
     sanitize_official_gov_download_url,
 )
@@ -1804,6 +1806,16 @@ def _resolve_optional_query_arg(
     return True, cleaned
 
 
+_ASCII_CONTROL_RE = re.compile(r"[\x00-\x1f\x7f]")
+_SAFE_DEFAULT_DOCX_FILENAME_RE = re.compile(
+    r"^[A-Za-z0-9][A-Za-z0-9._-]{0,199}\.docx$", re.ASCII
+)
+
+
+def _strip_terminal_control_chars(value: Any) -> str:
+    return _ASCII_CONTROL_RE.sub("", str(value))
+
+
 def _format_template_detail(
     detail: Mapping[str, Any],
     stdout: TextIO,
@@ -1824,15 +1836,19 @@ def _format_template_detail(
     if detail.get("domain"):
         meta_parts.append(f"Domain: {detail['domain']}")
     if detail.get("category"):
-        meta_parts.append(f"Category: {detail['category']}")
+        meta_parts.append(f"Category: {_strip_terminal_control_chars(detail['category'])}")
     if detail.get("language"):
-        meta_parts.append(f"Language: {detail['language']}")
+        meta_parts.append(f"Language: {_strip_terminal_control_chars(detail['language'])}")
     if detail.get("issuing_body"):
         meta_parts.append(f"Issuer: {detail['issuing_body']}")
     _emit_line(stdout, " | ".join(meta_parts), redact)
 
     if detail.get("summary"):
-        _emit_line(stdout, f"Summary: {detail['summary']}", redact)
+        _emit_line(
+            stdout,
+            f"Summary: {_strip_terminal_control_chars(detail['summary'])}",
+            redact,
+        )
 
     basis_parts: list[str] = []
     if detail.get("legal_basis_doc_number"):
@@ -1852,8 +1868,11 @@ def _format_template_detail(
 
     if detail.get("download_url"):
         _emit_line(stdout, f"Download: {detail['download_url']}", redact)
-    if detail.get("docx_download_path"):
-        _emit_line(stdout, f"DOCX Export: {detail['docx_download_path']}", redact)
+    docx_download_path = detail.get("docx_download_path")
+    if isinstance(docx_download_path, str) and is_valid_docx_download_path(
+        docx_download_path
+    ):
+        _emit_line(stdout, f"DOCX Export: {docx_download_path.strip()}", redact)
     if detail.get("source_url"):
         _emit_line(stdout, f"Source: {detail['source_url']}", redact)
 
@@ -2105,29 +2124,51 @@ def _handle_templates(args: argparse.Namespace, runtime: CliRuntime) -> int:
 
         default_name = (
             result.filename
-            if result.filename
+            if isinstance(result.filename, str)
+            and _SAFE_DEFAULT_DOCX_FILENAME_RE.fullmatch(result.filename)
             else f"{validated_docx_id.removeprefix('curated:')}.docx"
         )
         target = explicit_out if explicit_out is not None else Path(default_name)
         try:
-            if target.exists():
-                if target.is_dir():
-                    _emit_line(
-                        runtime.stderr,
-                        f"Error: output path is a directory: {target}.",
-                        redact,
-                    )
-                    return 1
-                if not args.force:
+            if target.exists() and target.is_dir():
+                _emit_line(
+                    runtime.stderr,
+                    f"Error: output path is a directory: {target}.",
+                    redact,
+                )
+                return 1
+            if target.parent != Path("."):
+                target.parent.mkdir(parents=True, exist_ok=True)
+            if args.force:
+                tmp_path: str | None = None
+                try:
+                    with tempfile.NamedTemporaryFile(
+                        mode="wb",
+                        delete=False,
+                        dir=str(target.parent),
+                        prefix=".dos-law-docx-",
+                        suffix=".tmp",
+                    ) as tmp_file:
+                        tmp_path = tmp_file.name
+                        tmp_file.write(result.data)
+                        tmp_file.flush()
+                    os.replace(tmp_path, target)
+                    tmp_path = None
+                finally:
+                    if tmp_path is not None:
+                        with contextlib.suppress(OSError):
+                            os.unlink(tmp_path)
+            else:
+                try:
+                    with open(target, "xb") as fh:
+                        fh.write(result.data)
+                except FileExistsError:
                     _emit_line(
                         runtime.stderr,
                         f"Error: output file already exists: {target}. Re-run with --force to overwrite.",
                         redact,
                     )
                     return 1
-            if target.parent != Path("."):
-                target.parent.mkdir(parents=True, exist_ok=True)
-            target.write_bytes(result.data)
         except OSError as exc:
             if args.json:
                 _emit_json(
