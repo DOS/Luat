@@ -49,6 +49,11 @@ from .mcp_proxy import (
     redact_obj as _redact_obj,
     run_mcp_proxy,
 )
+from .mcp_test import (
+    DEFAULT_MCP_TEST_TIMEOUT_MS,
+    format_mcp_test_report,
+    run_mcp_test,
+)
 from .webhooks import (
     DEFAULT_TOLERANCE_SECONDS,
     HEADER_DELIVERY_ID,
@@ -1670,6 +1675,91 @@ def _handle_mcp_proxy(args: argparse.Namespace, runtime: CliRuntime) -> int:
         return 1
 
 
+def _handle_mcp_test(args: argparse.Namespace, runtime: CliRuntime) -> int:
+    api_key_env = args.api_key_env
+    if not api_key_env.strip():
+        _emit_line(
+            runtime.stderr,
+            "Error: --api-key-env requires a non-empty environment variable name.",
+            create_redactor(runtime.env.get(DEFAULT_API_KEY_ENV)),
+        )
+        return 1
+
+    raw_api_key = runtime.env.get(api_key_env)
+    redact = create_redactor(raw_api_key, runtime.env.get(DEFAULT_API_KEY_ENV))
+
+    if not _validate_positive_timeout(
+        args.timeout_ms, runtime.stderr, redact, flag_name="--timeout-ms"
+    ):
+        return 1
+
+    tool_name: str | None = args.tool
+    if tool_name is not None and not tool_name.strip():
+        _emit_line(
+            runtime.stderr,
+            "Error: --tool must be a non-empty tool name.",
+            redact,
+        )
+        return 1
+
+    parsed_tool_args: dict[str, Any] | None = None
+    if args.args is not None:
+        try:
+            decoded = json.loads(args.args)
+        except json.JSONDecodeError as exc:
+            _emit_line(
+                runtime.stderr,
+                f"Error: --args must be valid JSON: {exc}",
+                redact,
+            )
+            return 1
+        if not isinstance(decoded, dict):
+            _emit_line(
+                runtime.stderr,
+                "Error: --args must be a JSON object (e.g., '{\"query\": \"hóa đơn điện tử\"}').",
+                redact,
+            )
+            return 1
+        parsed_tool_args = decoded
+
+    if not args.mock:
+        if not _validate_url_flag(args.endpoint, "--endpoint", runtime.stderr, redact):
+            return 1
+        if not raw_api_key or not raw_api_key.strip():
+            _emit_line(
+                runtime.stderr,
+                f"Error: environment variable {api_key_env} is not set (pass --mock for offline mode).",
+                redact,
+            )
+            return 1
+
+    try:
+        report = run_mcp_test(
+            api_key=raw_api_key,
+            endpoint=args.endpoint,
+            tool=tool_name.strip() if isinstance(tool_name, str) else None,
+            tool_args=parsed_tool_args,
+            run_all=bool(args.all),
+            mock=bool(args.mock),
+            timeout_ms=args.timeout_ms,
+            transport=None if args.mock else runtime.transport,
+            extra_secrets=(runtime.env.get(DEFAULT_API_KEY_ENV),),
+        )
+    except Exception as exc:
+        _emit_line(runtime.stderr, f"MCP test failed: {exc}", redact)
+        return 1
+
+    if args.json:
+        _emit_json(runtime.stdout, report, redact)
+    else:
+        _emit_line(
+            runtime.stdout,
+            format_mcp_test_report(report, redact=redact),
+            redact,
+        )
+    return 0 if report["ok"] else 1
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="dos-law-check",
@@ -2116,6 +2206,55 @@ def build_parser() -> argparse.ArgumentParser:
         help="Exit with code 1 when any citation is expired, repealed, amended-replaced, or unresolved.",
     )
 
+    # 9. mcp-test
+    p_mcp_test = subparsers.add_parser(
+        "mcp-test",
+        help="Run end-to-end MCP 2025-03-26 handshake, tools/list, and tools/call verification (supports offline --mock).",
+    )
+    p_mcp_test.add_argument(
+        "--endpoint",
+        default=DEFAULT_MCP_ENDPOINT,
+        help=f"Streamable HTTP MCP endpoint URL (default: {DEFAULT_MCP_ENDPOINT}).",
+    )
+    p_mcp_test.add_argument(
+        "--api-key-env",
+        dest="api_key_env",
+        default=DEFAULT_API_KEY_ENV,
+        help=f"Env var holding API key (default: {DEFAULT_API_KEY_ENV}).",
+    )
+    p_mcp_test.add_argument(
+        "--tool",
+        default=None,
+        help="Specific MCP tool name to execute with --args (overrides --all and default search_laws).",
+    )
+    p_mcp_test.add_argument(
+        "--args",
+        default=None,
+        help="JSON object of arguments for --tool (default: '{}').",
+    )
+    p_mcp_test.add_argument(
+        "--all",
+        action="store_true",
+        help="Execute the 4 safe read-only smoke tools (search_laws, verify_citation, check_effectiveness, assess_regulatory_impact).",
+    )
+    p_mcp_test.add_argument(
+        "--mock",
+        action="store_true",
+        help="Start an ephemeral local loopback Streamable HTTP MCP mock server (offline, no API key required).",
+    )
+    p_mcp_test.add_argument(
+        "--json",
+        action="store_true",
+        help="Emit structured JSON report.",
+    )
+    p_mcp_test.add_argument(
+        "--timeout-ms",
+        dest="timeout_ms",
+        type=float,
+        default=DEFAULT_MCP_TEST_TIMEOUT_MS,
+        help=f"HTTP request timeout in milliseconds (default: {int(DEFAULT_MCP_TEST_TIMEOUT_MS)}).",
+    )
+
     return parser
 
 
@@ -2198,6 +2337,7 @@ def run_cli(
         "verify-webhook": _handle_verify_webhook,
         "init": _handle_init,
         "mcp-proxy": _handle_mcp_proxy,
+        "mcp-test": _handle_mcp_test,
     }
     handler = handlers.get(args.command)
     if handler is None:
@@ -2209,3 +2349,7 @@ def run_cli(
 def main(argv: Sequence[str] | None = None) -> int:
     """Console-script entrypoint for `dos-law-check` and `python -m dos_law`."""
     return run_cli(argv)
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
