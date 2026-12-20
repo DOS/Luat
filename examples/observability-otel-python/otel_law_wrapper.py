@@ -13,11 +13,13 @@ Supports:
 
 from __future__ import annotations
 
+from collections import deque, namedtuple
 import ipaddress
 import json
 import math
 import re
 import secrets
+import socket
 import threading
 import time
 import urllib.error
@@ -96,6 +98,43 @@ _BLOCKED_METADATA_HOSTS = frozenset(
 _LOOPBACK_HOSTS = frozenset({"localhost", "127.0.0.1", "::1"})
 
 _CASE_LAW_SLUG_RE = re.compile(r"^[a-z0-9]+(?:-[a-z0-9]+)*$")
+_MAX_CASE_LAW_SLUG_LEN = 160
+
+_ADVERSE_TEMPORAL_VERDICTS = frozenset(
+    {
+        "issued_during_adverse_notice_window",
+        "seller_status_abnormal_date_unknown",
+        "high_risk",
+        "risk_hold",
+    }
+)
+
+_REST_STATIC_OPERATIONS: dict[tuple[str, str], str] = {
+    ("POST", "/search"): "search_laws",
+    ("GET", "/article"): "get_article",
+    ("GET", "/as-of"): "get_law_as_of",
+    ("POST", "/effectiveness"): "check_effectiveness",
+    ("POST", "/compare"): "compare_versions",
+    ("POST", "/related"): "get_related_laws",
+    ("POST", "/recent-changes"): "get_recent_changes",
+    ("GET", "/catalog"): "browse_catalog",
+    ("GET", "/wiki/topics"): "get_wiki_topic",
+    ("POST", "/citations/verify"): "verify_citation",
+    ("POST", "/compliance/obligations"): "check_obligations",
+    ("POST", "/compliance/impact"): "assess_regulatory_impact",
+    ("POST", "/watch/subscriptions"): "subscribe_changes",
+    ("GET", "/watch/subscriptions"): "list_watch_subscriptions",
+    ("POST", "/feedback"): "submit_feedback",
+    ("GET", "/annotations"): "list_annotations",
+    ("POST", "/annotations"): "create_annotation",
+    ("GET", "/entitlements"): "get_entitlements",
+    ("POST", "/risk/lookup"): "check_business_risk",
+    ("POST", "/risk/invoice-check"): "check_invoice_vendor_risk",
+    ("GET", "/risk/watchlist"): "list_mst_watchlist",
+    ("POST", "/risk/watchlist"): "add_mst_watchlist_items",
+    ("POST", "/risk/corrections"): "create_business_risk_correction",
+    ("GET", "/case-law"): "search_precedents",
+}
 
 
 class SsrfGuardError(ValueError):
@@ -136,7 +175,7 @@ class _NoRedirectHandler(urllib.request.HTTPRedirectHandler):
         newurl: str,
     ) -> None:
         raise SsrfGuardError(
-            f"HTTP redirect ({code}) blocked by SSRF guard for {req.full_url}"
+            f"HTTP redirect ({code}) blocked by SSRF guard for {redact_text(req.full_url)}"
         )
 
 
@@ -151,8 +190,10 @@ def validate_endpoint_url(url: str, *, label: str = "endpoint") -> str:
     - Embedded userinfo (``user:pass@host``) is always rejected.
     - ``http://`` is permitted ONLY for explicit loopback hosts
       (``localhost``, ``127.0.0.1``, ``::1``).
-    - Cloud metadata hostnames and private/link-local/unspecified/multicast
-      non-loopback IP literals are always rejected (even over ``https://``).
+    - Cloud metadata hostnames, non-canonical numeric/hex/octal IPv4 literals
+      (``inet_aton``), and non-global IP literals (private, link-local,
+      CGNAT ``100.64.0.0/10``, unspecified, multicast, reserved) are always
+      rejected (even over ``https://``).
     """
     if not isinstance(url, str) or not url.strip():
         raise SsrfGuardError(f"{label} must be a non-empty URL string.")
@@ -180,8 +221,19 @@ def validate_endpoint_url(url: str, *, label: str = "endpoint") -> str:
     except ValueError:
         ip_obj = None
 
+    if ip_obj is None:
+        # Reject non-canonical POSIX inet_aton IPv4 literals (e.g. 2852039166, 0x7f000001, 0251.0376.0251.0376)
+        try:
+            socket.inet_aton(hostname)
+        except OSError:
+            pass
+        else:
+            raise SsrfGuardError(
+                f"{label} non-canonical IPv4 literal '{hostname}' is blocked by SSRF guard."
+            )
+
     if ip_obj is not None:
-        # Unwrap IPv4-mapped IPv6 addresses (e.g. ::ffff:127.0.0.1 or ::ffff:169.254.169.254)
+        # Reject IPv4-mapped IPv6 addresses (e.g. ::ffff:127.0.0.1 or ::ffff:169.254.169.254)
         if isinstance(ip_obj, ipaddress.IPv6Address) and ip_obj.ipv4_mapped is not None:
             raise SsrfGuardError(
                 f"{label} IPv4-mapped IPv6 literal '{hostname}' is blocked by SSRF guard."
@@ -189,14 +241,15 @@ def validate_endpoint_url(url: str, *, label: str = "endpoint") -> str:
         if ip_obj.is_loopback:
             return cleaned
         if (
-            ip_obj.is_private
+            not ip_obj.is_global
+            or ip_obj.is_private
             or ip_obj.is_link_local
             or ip_obj.is_unspecified
             or ip_obj.is_multicast
             or ip_obj.is_reserved
         ):
             raise SsrfGuardError(
-                f"{label} non-loopback private/reserved IP '{hostname}' is blocked by SSRF guard."
+                f"{label} non-global IP '{hostname}' is blocked by SSRF guard."
             )
         if scheme == "http":
             raise SsrfGuardError(
@@ -253,6 +306,103 @@ def redact_headers(headers: Mapping[str, str]) -> dict[str, str]:
         k: (REDACTED if _is_sensitive_key(k) else redact_text(v))
         for k, v in headers.items()
     }
+
+
+def _format_redacted_error(prefix: str, payload: Any) -> str:
+    safe_payload = redact_value(payload)
+    if isinstance(safe_payload, (dict, list)):
+        detail = json.dumps(safe_payload, ensure_ascii=False, separators=(",", ":"))
+    else:
+        detail = redact_text(str(safe_payload))
+    return redact_text(f"{prefix}: {detail}")
+
+
+def _parse_sse_jsonrpc(raw_sse: str) -> Any:
+    """Extract the last JSON-RPC payload from a Streamable HTTP SSE response."""
+    data_lines: list[str] = []
+    last_parsed: Any = None
+    for line in raw_sse.splitlines():
+        if line.startswith("data:"):
+            data_lines.append(line[5:].lstrip())
+        elif not line.strip() and data_lines:
+            payload = "\n".join(data_lines).strip()
+            data_lines.clear()
+            if payload and payload != "[DONE]":
+                last_parsed = json.loads(payload)
+    if data_lines:
+        payload = "\n".join(data_lines).strip()
+        if payload and payload != "[DONE]":
+            last_parsed = json.loads(payload)
+    if last_parsed is None:
+        return raw_sse
+    return last_parsed
+
+
+def _parse_http_payload(resp_bytes: bytes, content_type: str = "") -> Any:
+    """Leniently parse JSON or SSE payloads without crashing on HTML/text error bodies."""
+    if not resp_bytes:
+        return None
+    raw_text = resp_bytes.decode("utf-8", errors="replace")
+    lowered_ct = content_type.lower()
+    if "text/event-stream" in lowered_ct:
+        try:
+            return _parse_sse_jsonrpc(raw_text)
+        except json.JSONDecodeError:
+            return raw_text
+    try:
+        return json.loads(raw_text)
+    except json.JSONDecodeError:
+        return raw_text
+
+
+def _infer_operation(
+    method: str,
+    path: str,
+    transport_kind: str,
+    body: bytes | None = None,
+) -> str:
+    """Map an HTTP or MCP request to a bounded-cardinality canonical operation name."""
+    if transport_kind == "mcp":
+        if body:
+            try:
+                envelope = json.loads(body.decode("utf-8"))
+                if isinstance(envelope, Mapping):
+                    params = envelope.get("params")
+                    if (
+                        envelope.get("method") == "tools/call"
+                        and isinstance(params, Mapping)
+                        and isinstance(params.get("name"), str)
+                        and params["name"].strip()
+                    ):
+                        return params["name"].strip()
+                    if isinstance(envelope.get("method"), str) and envelope["method"].strip():
+                        return envelope["method"].strip()
+            except (UnicodeDecodeError, json.JSONDecodeError):
+                pass
+        return "mcp_request"
+
+    upper_method = method.upper()
+    normalized = path.rstrip("/") or "/"
+    if normalized.startswith("/v1/law/"):
+        normalized = normalized[len("/v1/law"):]
+    elif normalized == "/v1/law":
+        normalized = "/"
+
+    static_op = _REST_STATIC_OPERATIONS.get((upper_method, normalized))
+    if static_op is not None:
+        return static_op
+
+    if upper_method == "GET" and normalized.startswith("/case-law/"):
+        return "get_precedent"
+    if upper_method == "GET" and normalized.startswith("/wiki/topics/"):
+        return "get_wiki_topic_by_slug"
+    if upper_method == "DELETE" and normalized.startswith("/watch/subscriptions/"):
+        return "delete_watch_subscription"
+    if upper_method == "DELETE" and normalized.startswith("/annotations/"):
+        return "delete_annotation"
+    if upper_method == "DELETE" and normalized.startswith("/risk/watchlist/"):
+        return "delete_mst_watchlist_item"
+    return "rest_request"
 
 
 @dataclass(frozen=True)
@@ -407,8 +557,7 @@ class MetricsAggregator:
         self._errors = 0
         self._insufficient_evidence = 0
         self._risk_hold = 0
-        self._latencies_ms: list[float] = []
-        self._max_latency_samples = max(1, max_latency_samples)
+        self._latencies_ms: deque[float] = deque(maxlen=max(1, max_latency_samples))
         self._by_operation: dict[str, int] = {}
         self._by_transport: dict[str, int] = {}
 
@@ -434,8 +583,6 @@ class MetricsAggregator:
                 self._insufficient_evidence += 1
             if risk_hold:
                 self._risk_hold += 1
-            if len(self._latencies_ms) >= self._max_latency_samples:
-                self._latencies_ms.pop(0)
             self._latencies_ms.append(max(0.0, float(duration_ms)))
             self._by_operation[operation] = self._by_operation.get(operation, 0) + 1
             self._by_transport[transport] = self._by_transport.get(transport, 0) + 1
@@ -467,7 +614,12 @@ class OtlpHttpJsonExporter:
         headers: Mapping[str, str] | None = None,
         timeout: float = 10.0,
     ) -> None:
-        self._endpoint = validate_endpoint_url(endpoint, label="otlp_endpoint").rstrip("/")
+        base = validate_endpoint_url(endpoint, label="otlp_endpoint").rstrip("/")
+        for suffix in ("/v1/traces", "/v1/metrics"):
+            if base.endswith(suffix):
+                base = base[: -len(suffix)]
+                break
+        self._endpoint = base
         self._service_name = service_name
         self._service_version = service_version
         self._headers = dict(headers or {})
@@ -475,14 +627,10 @@ class OtlpHttpJsonExporter:
 
     @property
     def traces_url(self) -> str:
-        if self._endpoint.endswith("/v1/traces"):
-            return self._endpoint
         return f"{self._endpoint}/v1/traces"
 
     @property
     def metrics_url(self) -> str:
-        if self._endpoint.endswith("/v1/metrics"):
-            return self._endpoint
         return f"{self._endpoint}/v1/metrics"
 
     def _resource_attributes(self) -> list[dict[str, Any]]:
@@ -666,21 +814,29 @@ def _extract_semantic_signals(
                         break
 
         answer_mode = payload.get("answer_mode")
-        if isinstance(payload.get("verdict"), str) and payload["verdict"].strip():
-            verdict = payload["verdict"].strip()
-        elif (
-            isinstance(payload.get("effectiveness_status"), str)
-            and payload["effectiveness_status"].strip()
+        temporal_verdict = payload.get("temporal_verdict")
+        overall_status = payload.get("overall_status")
+        for candidate in (
+            payload.get("verdict"),
+            temporal_verdict,
+            payload.get("effectiveness_status"),
+            overall_status,
+            answer_mode,
         ):
-            verdict = payload["effectiveness_status"].strip()
-        elif isinstance(answer_mode, str) and answer_mode.strip():
-            verdict = answer_mode.strip()
+            if isinstance(candidate, str) and candidate.strip():
+                verdict = candidate.strip()
+                break
 
         raw_conf = payload.get("confidence")
         if isinstance(raw_conf, (str, int, float)) and not isinstance(raw_conf, bool):
             confidence = raw_conf
 
-        raw_risk = payload.get("risk_level") or payload.get("overall_risk_level")
+        summary = payload.get("business_risk_summary")
+        raw_risk = (
+            payload.get("risk_level")
+            or payload.get("overall_risk_level")
+            or (summary.get("risk_level") if isinstance(summary, Mapping) else None)
+        )
         if isinstance(raw_risk, str) and raw_risk.strip():
             risk_level = raw_risk.strip().lower()
 
@@ -697,6 +853,7 @@ def _extract_semantic_signals(
             payload.get("risk_hold") is True
             or risk_level in ("high", "critical", "risk_hold")
             or verdict == "risk_hold"
+            or (isinstance(temporal_verdict, str) and temporal_verdict.strip().lower() in _ADVERSE_TEMPORAL_VERDICTS)
             or recommendation in ("hold", "block", "risk_hold")
             or decision in ("hold", "block", "risk_hold")
         ):
@@ -718,16 +875,17 @@ def _extract_semantic_signals(
     return attrs, insufficient_evidence, risk_hold
 
 
-def _unwrap_mcp_tool_result(rpc_payload: Any) -> Any:
-    """Extract structured JSON from an MCP ``tools/call`` JSON-RPC response."""
+def _unwrap_mcp_tool_result(rpc_payload: Any) -> tuple[Any, bool]:
+    """Extract structured JSON and ``isError`` flag from an MCP ``tools/call`` JSON-RPC response."""
     if not isinstance(rpc_payload, Mapping):
-        return rpc_payload
+        return rpc_payload, False
     result = rpc_payload.get("result")
     if not isinstance(result, Mapping):
-        return rpc_payload
+        return rpc_payload, False
+    is_tool_error = result.get("isError") is True
     structured = result.get("structuredContent")
     if isinstance(structured, Mapping):
-        return structured
+        return structured, is_tool_error
     content = result.get("content")
     if isinstance(content, list):
         for block in content:
@@ -735,10 +893,10 @@ def _unwrap_mcp_tool_result(rpc_payload: Any) -> Any:
                 text = block.get("text")
                 if isinstance(text, str):
                     try:
-                        return json.loads(text)
+                        return json.loads(text), is_tool_error
                     except json.JSONDecodeError:
-                        return {"text": text}
-    return result
+                        return {"text": text}, is_tool_error
+    return result, is_tool_error
 
 
 class OtelDosLawWrapper:
@@ -756,6 +914,7 @@ class OtelDosLawWrapper:
         timeout: float = 30.0,
         exporter: OtlpHttpJsonExporter | None = None,
         otlp_headers: Mapping[str, str] | None = None,
+        max_buffered_spans: int = 10_000,
     ) -> None:
         if not isinstance(api_key, str) or not api_key.strip():
             raise ValueError("api_key must be a non-empty string.")
@@ -767,8 +926,9 @@ class OtelDosLawWrapper:
             mcp_endpoint, label="mcp_endpoint"
         ).rstrip("/")
         self._timeout = timeout
+        self._max_buffered_spans = max(1, int(max_buffered_spans))
         self._lock = threading.Lock()
-        self._spans: list[SpanRecord] = []
+        self._spans: deque[SpanRecord] = deque(maxlen=self._max_buffered_spans)
         self._rpc_id = 0
         self.metrics = MetricsAggregator()
         if exporter is not None:
@@ -806,7 +966,10 @@ class OtelDosLawWrapper:
             traces_status = self._exporter.export_traces(pending_spans)
         except Exception:
             with self._lock:
-                self._spans = pending_spans + self._spans
+                combined = pending_spans + list(self._spans)
+                if len(combined) > self._max_buffered_spans:
+                    combined = combined[-self._max_buffered_spans :]
+                self._spans = deque(combined, maxlen=self._max_buffered_spans)
             raise
         metrics_status = self._exporter.export_metrics(
             self.metrics.snapshot(),
@@ -879,7 +1042,7 @@ class OtelDosLawWrapper:
             "dos.law.operation": operation,
             "dos.law.transport": "rest",
             "http.request.method": method.upper(),
-            "url.path": normalized_path,
+            "url.path": redact_text(normalized_path),
         }
         if extra_attributes:
             for k, v in extra_attributes.items():
@@ -887,23 +1050,19 @@ class OtelDosLawWrapper:
 
         start_ns = time.time_ns()
         start_perf = time.perf_counter()
-        status_code = 0
         is_error = False
         insufficient_evidence = False
         risk_hold = False
         status_message: str | None = None
 
         try:
-            status_code, _resp_headers, resp_bytes = self._http_call(
+            status_code, resp_headers, resp_bytes = self._http_call(
                 method.upper(), url, headers, payload_bytes
             )
             attrs["http.response.status_code"] = status_code
-            parsed: Any = None
-            if resp_bytes:
-                try:
-                    parsed = json.loads(resp_bytes.decode("utf-8"))
-                except (UnicodeDecodeError, json.JSONDecodeError):
-                    parsed = resp_bytes.decode("utf-8", errors="replace")
+            parsed = _parse_http_payload(
+                resp_bytes, resp_headers.get("content-type", "")
+            )
 
             sem_attrs, insufficient_evidence, risk_hold = _extract_semantic_signals(
                 parsed, fallback_doc_uri=doc_uri
@@ -912,8 +1071,8 @@ class OtelDosLawWrapper:
 
             if status_code < 200 or status_code >= 300:
                 is_error = True
-                status_message = redact_text(
-                    f"HTTP {status_code} from {normalized_path}: {parsed}"
+                status_message = _format_redacted_error(
+                    f"HTTP {status_code} from {redact_text(normalized_path)}", parsed
                 )
                 raise DosLawHttpError(
                     status_message,
@@ -992,7 +1151,9 @@ class OtelDosLawWrapper:
             "dos.law.operation": tool_name,
             "dos.law.transport": "mcp",
             "http.request.method": "POST",
-            "url.path": urllib.parse.urlsplit(self._mcp_endpoint).path or "/mcp/law",
+            "url.path": redact_text(
+                urllib.parse.urlsplit(self._mcp_endpoint).path or "/mcp/law"
+            ),
         }
         inferred_doc_uri = doc_uri
         if not inferred_doc_uri and arguments:
@@ -1010,21 +1171,21 @@ class OtelDosLawWrapper:
         status_message: str | None = None
 
         try:
-            status_code, _resp_headers, resp_bytes = self._http_call(
+            status_code, resp_headers, resp_bytes = self._http_call(
                 "POST",
                 self._mcp_endpoint,
                 headers,
                 json.dumps(envelope).encode("utf-8"),
             )
             attrs["http.response.status_code"] = status_code
-            parsed = (
-                json.loads(resp_bytes.decode("utf-8"))
-                if resp_bytes
-                else {}
+            parsed = _parse_http_payload(
+                resp_bytes, resp_headers.get("content-type", "")
             )
             if status_code < 200 or status_code >= 300:
                 is_error = True
-                status_message = redact_text(f"MCP HTTP {status_code}: {parsed}")
+                status_message = _format_redacted_error(
+                    f"MCP HTTP {status_code}", parsed
+                )
                 raise DosLawHttpError(
                     status_message,
                     status_code=status_code,
@@ -1036,7 +1197,9 @@ class OtelDosLawWrapper:
             if isinstance(parsed, Mapping) and "error" in parsed:
                 is_error = True
                 err_obj = parsed["error"]
-                status_message = redact_text(f"MCP JSON-RPC error: {err_obj}")
+                status_message = _format_redacted_error(
+                    "MCP JSON-RPC error", err_obj
+                )
                 raise DosLawHttpError(
                     status_message,
                     status_code=status_code,
@@ -1046,11 +1209,16 @@ class OtelDosLawWrapper:
                     body=err_obj,
                 )
 
-            tool_result = _unwrap_mcp_tool_result(parsed)
+            tool_result, is_tool_error = _unwrap_mcp_tool_result(parsed)
             sem_attrs, insufficient_evidence, risk_hold = _extract_semantic_signals(
                 tool_result, fallback_doc_uri=inferred_doc_uri
             )
             attrs.update(sem_attrs)
+            if is_tool_error:
+                is_error = True
+                status_message = _format_redacted_error(
+                    "MCP tool returned isError=true", tool_result
+                )
             return tool_result
         except DosLawHttpError:
             raise
@@ -1174,20 +1342,24 @@ class OtelDosLawWrapper:
     def check_invoice_vendor_risk(
         self,
         *,
-        seller_tax_code: str,
+        tax_code: str,
         invoice_date: str,
-        buyer_tax_code: str | None = None,
-        total_amount_vnd: float | None = None,
+        invoice_amount_vnd: float | None = None,
+        same_day_total_vnd: float | None = None,
+        invoice_type: str | None = None,
         parent_traceparent: str | None = None,
     ) -> Any:
+        """Check invoice/vendor risk per ``CheckInvoiceVendorRiskRequest`` in OpenAPI v1."""
         payload: dict[str, Any] = {
-            "seller_tax_code": seller_tax_code,
+            "tax_code": tax_code,
             "invoice_date": invoice_date,
         }
-        if buyer_tax_code is not None:
-            payload["buyer_tax_code"] = buyer_tax_code
-        if total_amount_vnd is not None:
-            payload["total_amount_vnd"] = total_amount_vnd
+        if invoice_amount_vnd is not None:
+            payload["invoice_amount_vnd"] = invoice_amount_vnd
+        if same_day_total_vnd is not None:
+            payload["same_day_total_vnd"] = same_day_total_vnd
+        if invoice_type is not None:
+            payload["invoice_type"] = invoice_type
         return self.request_rest(
             "check_invoice_vendor_risk",
             "POST",
@@ -1219,8 +1391,14 @@ class OtelDosLawWrapper:
         parent_traceparent: str | None = None,
     ) -> Any:
         cleaned_slug = slug.strip()
-        if not _CASE_LAW_SLUG_RE.match(cleaned_slug):
-            raise ValueError("slug must be lowercase kebab-case ASCII.")
+        if (
+            not cleaned_slug
+            or len(cleaned_slug) > _MAX_CASE_LAW_SLUG_LEN
+            or not _CASE_LAW_SLUG_RE.match(cleaned_slug)
+        ):
+            raise ValueError(
+                f"slug must be lowercase kebab-case ASCII (1..{_MAX_CASE_LAW_SLUG_LEN} chars)."
+            )
         return self.request_rest(
             "get_precedent",
             "GET",
@@ -1237,11 +1415,10 @@ class OtelDosLawWrapper:
         """Return a drop-in ``HttpTransport`` for ``dos_law.DosLawClient`` or ``DosLawMcpClient``.
 
         Injects W3C ``traceparent`` on every outbound SDK request, applies the
-        SSRF guard, and records ``dos.law.*`` spans & metrics without requiring
-        any third-party packages.
+        SSRF guard, maps REST/MCP routes to bounded-cardinality canonical
+        operation names, and records ``dos.law.*`` spans & metrics without
+        requiring any third-party packages.
         """
-        from collections import namedtuple
-
         SdkHttpResponse = namedtuple("SdkHttpResponse", ["status", "headers", "body"])
 
         def _instrumented_transport(
@@ -1258,15 +1435,16 @@ class OtelDosLawWrapper:
             )
             ctx = create_child_trace_context(parent_tp)
             req_headers = dict(headers)
-            req_headers.setdefault("traceparent", ctx.traceparent)
+            if not any(k.lower() == "traceparent" for k in req_headers):
+                req_headers["traceparent"] = ctx.traceparent
 
             parsed_url = urllib.parse.urlsplit(url)
-            operation = parsed_url.path.rstrip("/").split("/")[-1] or "request"
+            operation = _infer_operation(method, parsed_url.path, transport_kind, body)
             attrs: dict[str, Any] = {
                 "dos.law.operation": operation,
                 "dos.law.transport": transport_kind,
                 "http.request.method": method.upper(),
-                "url.path": parsed_url.path,
+                "url.path": redact_text(parsed_url.path),
             }
 
             start_ns = time.time_ns()
@@ -1295,11 +1473,28 @@ class OtelDosLawWrapper:
                         exc.close()
 
                 attrs["http.response.status_code"] = status_code
-                if resp_bytes:
-                    try:
-                        parsed_body = json.loads(resp_bytes.decode("utf-8"))
-                    except (UnicodeDecodeError, json.JSONDecodeError):
-                        parsed_body = None
+                parsed_body = _parse_http_payload(
+                    resp_bytes, resp_headers.get("content-type", "")
+                )
+
+                if transport_kind == "mcp" and isinstance(parsed_body, Mapping):
+                    if "error" in parsed_body:
+                        is_error = True
+                        status_message = _format_redacted_error(
+                            "MCP JSON-RPC error", parsed_body["error"]
+                        )
+                    else:
+                        unwrapped, is_tool_error = _unwrap_mcp_tool_result(parsed_body)
+                        sem_attrs, insufficient_evidence, risk_hold = (
+                            _extract_semantic_signals(unwrapped)
+                        )
+                        attrs.update(sem_attrs)
+                        if is_tool_error:
+                            is_error = True
+                            status_message = _format_redacted_error(
+                                "MCP tool returned isError=true", unwrapped
+                            )
+                else:
                     sem_attrs, insufficient_evidence, risk_hold = (
                         _extract_semantic_signals(parsed_body)
                     )

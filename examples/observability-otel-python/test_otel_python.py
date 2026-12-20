@@ -23,8 +23,10 @@ if str(_THIS_DIR) not in sys.path:
 
 from otel_law_wrapper import (  # noqa: E402
     REDACTED,
+    STATUS_CODE_ERROR,
     DosLawHttpError,
     OtelDosLawWrapper,
+    OtlpHttpJsonExporter,
     SsrfGuardError,
     create_child_trace_context,
     parse_traceparent,
@@ -203,14 +205,18 @@ def _make_mock_dos_handler(state: _MockDosApiState) -> type[http.server.BaseHTTP
                 return
 
             if self.path == "/v1/law/risk/invoice-check":
+                # Enforce OpenAPI CheckInvoiceVendorRiskRequest contract
+                if "tax_code" not in body or "invoice_date" not in body:
+                    self._send_json(400, {"error": {"message": "tax_code and invoice_date required"}})
+                    return
                 self._send_json(
                     200,
                     {
+                        "tax_code": body["tax_code"],
+                        "invoice_date": body["invoice_date"],
                         "doc_uri": "vn/nd/2020/123-nd-cp",
-                        "verdict": "risk_hold",
-                        "risk_level": "high",
-                        "risk_hold": True,
-                        "recommendation": "hold",
+                        "temporal_verdict": "issued_during_adverse_notice_window",
+                        "business_risk_summary": {"risk_level": "high"},
                         "confidence": "high",
                     },
                 )
@@ -226,7 +232,10 @@ def _make_mock_dos_handler(state: _MockDosApiState) -> type[http.server.BaseHTTP
                                 f"webhook={FAKE_WEBHOOK_SECRET}, mst={FAKE_TAXPAYER_MST}, "
                                 f"branch={FAKE_TAXPAYER_BRANCH_MST}, email={FAKE_TAXPAYER_EMAIL}, "
                                 f"phone={FAKE_TAXPAYER_PHONE}"
-                            )
+                            ),
+                            "buyer_name": "Công ty TNHH Kế Toán XYZ",
+                            "address": "123 Đường Lê Lợi, Quận 1, TP.HCM",
+                            "secret": "raw-unprefixed-secret-value",
                         }
                     },
                 )
@@ -244,6 +253,52 @@ def _make_mock_dos_handler(state: _MockDosApiState) -> type[http.server.BaseHTTP
                             "error": {
                                 "code": -32000,
                                 "message": f"Tool failed for key {FAKE_API_KEY}",
+                                "buyer_name": "Công ty TNHH Kế Toán XYZ",
+                            },
+                        },
+                    )
+                    return
+                if tool_name == "html_502_tool":
+                    html = b"<html><body>502 Bad Gateway</body></html>"
+                    self.send_response(502)
+                    self.send_header("Content-Type", "text/html")
+                    self.send_header("Content-Length", str(len(html)))
+                    self.end_headers()
+                    self.wfile.write(html)
+                    return
+                if tool_name == "sse_tool":
+                    sse_payload = json.dumps(
+                        {
+                            "jsonrpc": "2.0",
+                            "id": body.get("id"),
+                            "result": {
+                                "structuredContent": {
+                                    "doc_uri": "vn/nd/2020/123-nd-cp/art-10/cl-2",
+                                    "verdict": "effective",
+                                    "confidence": "high",
+                                    "risk_level": "low",
+                                }
+                            },
+                        }
+                    )
+                    raw_sse = f"event: message\ndata: {sse_payload}\n\n".encode("utf-8")
+                    self.send_response(200)
+                    self.send_header("Content-Type", "text/event-stream")
+                    self.send_header("Content-Length", str(len(raw_sse)))
+                    self.end_headers()
+                    self.wfile.write(raw_sse)
+                    return
+                if tool_name == "is_error_tool":
+                    self._send_json(
+                        200,
+                        {
+                            "jsonrpc": "2.0",
+                            "id": body.get("id"),
+                            "result": {
+                                "isError": True,
+                                "content": [
+                                    {"type": "text", "text": "Validation error in tool arguments"}
+                                ],
                             },
                         },
                     )
@@ -482,17 +537,45 @@ class TestOtelPythonStarter(unittest.TestCase):
         self.assertEqual(mcp_attrs["dos.law.risk_level"], "low")
         self.assertEqual(mcp_attrs["http.response.status_code"], 200)
 
+    def test_mcp_sse_html_502_and_is_error_handling(self) -> None:
+        # 1. Streamable HTTP text/event-stream (SSE) response succeeds
+        sse_res = self.wrapper.call_mcp_tool("sse_tool", {})
+        self.assertEqual(sse_res["verdict"], "effective")
+
+        # 2. Non-JSON 502 HTML gateway error raises DosLawHttpError with status_code=502
+        with self.assertRaises(DosLawHttpError) as ctx_502:
+            self.wrapper.call_mcp_tool("html_502_tool", {})
+        self.assertEqual(ctx_502.exception.status_code, 502)
+
+        # 3. MCP result.isError: true is recorded as an error span & metric
+        err_tool_res = self.wrapper.call_mcp_tool("is_error_tool", {})
+        self.assertIn("text", err_tool_res)
+
+        spans = self.wrapper.get_recorded_spans()
+        self.assertEqual(len(spans), 3)
+        self.assertEqual(spans[0].attributes["dos.law.verdict"], "effective")
+        self.assertEqual(spans[1].status_code, STATUS_CODE_ERROR)
+        self.assertEqual(spans[1].attributes["http.response.status_code"], 502)
+        self.assertEqual(spans[2].status_code, STATUS_CODE_ERROR)
+
+        snap = self.wrapper.metrics.snapshot()
+        self.assertEqual(snap.calls, 3)
+        self.assertEqual(snap.errors, 2)
+
     def test_metrics_aggregation_insufficient_evidence_risk_hold_and_errors(self) -> None:
         # 1. Normal call
         self.wrapper.search_laws(query="hóa đơn điện tử")
         # 2. insufficient_evidence call
         self.wrapper.search_laws(query="unknown-provision")
-        # 3. risk_hold call
+        # 3. risk_hold call using canonical CheckInvoiceVendorRiskRequest schema
         risk_res = self.wrapper.check_invoice_vendor_risk(
-            seller_tax_code=FAKE_TAXPAYER_MST,
+            tax_code=FAKE_TAXPAYER_MST,
             invoice_date="2025-12-31",
+            invoice_amount_vnd=50_000_000,
         )
-        self.assertEqual(risk_res["risk_level"], "high")
+        self.assertEqual(
+            risk_res["temporal_verdict"], "issued_during_adverse_notice_window"
+        )
         # 4. REST 500 error call
         with self.assertRaises(DosLawHttpError) as ctx:
             self.wrapper.request_rest("error_leak", "POST", "/error-leak", body={})
@@ -530,23 +613,24 @@ class TestOtelPythonStarter(unittest.TestCase):
         self.assertIn("asDouble", by_name["dos.law.latency.p95"]["gauge"]["dataPoints"][0])
 
     def test_strict_redaction_of_secrets_and_taxpayer_pii(self) -> None:
-        # Trigger error response containing API key, webhook secret, MST, email, phone
+        # Trigger error response containing API key, webhook secret, MST, email, phone,
+        # AND non-regex sensitive JSON keys (buyer_name, address, secret)
         with self.assertRaises(DosLawHttpError) as err_ctx:
             self.wrapper.request_rest(
                 "error_leak",
                 "POST",
                 "/error-leak",
-                body={"seller_tax_code": FAKE_TAXPAYER_MST},
+                body={"tax_code": FAKE_TAXPAYER_MST},
                 extra_attributes={
                     "Authorization": f"Bearer {FAKE_API_KEY}",
                     "x-dos-webhook-secret": FAKE_WEBHOOK_SECRET,
-                    "seller_tax_code": FAKE_TAXPAYER_MST,
+                    "tax_code": FAKE_TAXPAYER_MST,
                     "buyer_name": "Công ty TNHH Kế Toán ABC",
                     "custom_note": f"Contact {FAKE_TAXPAYER_EMAIL} or {FAKE_TAXPAYER_PHONE}",
                 },
             )
 
-        # Error message itself must be redacted
+        # Error message itself must be key- and pattern-redacted
         err_msg = str(err_ctx.exception)
         for sensitive in (
             FAKE_API_KEY,
@@ -555,6 +639,9 @@ class TestOtelPythonStarter(unittest.TestCase):
             FAKE_TAXPAYER_BRANCH_MST,
             FAKE_TAXPAYER_EMAIL,
             FAKE_TAXPAYER_PHONE,
+            "Công ty TNHH Kế Toán XYZ",
+            "123 Đường Lê Lợi",
+            "raw-unprefixed-secret-value",
         ):
             self.assertNotIn(sensitive, err_msg)
 
@@ -569,6 +656,9 @@ class TestOtelPythonStarter(unittest.TestCase):
             FAKE_TAXPAYER_EMAIL,
             FAKE_TAXPAYER_PHONE,
             "Công ty TNHH Kế Toán ABC",
+            "Công ty TNHH Kế Toán XYZ",
+            "123 Đường Lê Lợi",
+            "raw-unprefixed-secret-value",
         ):
             self.assertNotIn(sensitive, raw_traces_json)
             self.assertNotIn(sensitive, raw_metrics_json)
@@ -613,13 +703,17 @@ class TestOtelPythonStarter(unittest.TestCase):
             "http://[::1]:4318",
         )
 
-        # Blocked URLs
+        # Blocked URLs (including CGNAT/Alibaba metadata & non-canonical inet_aton IPv4)
         unsafe_urls = [
             "http://example.com/v1/traces",
             "http://api.dos.ai/v1/law",
             "http://169.254.169.254/latest/meta-data/",
             "https://169.254.169.254/latest/meta-data/",
+            "https://100.100.100.200/latest/meta-data/",
             "https://metadata.google.internal/computeMetadata/v1/",
+            "https://2852039166/",
+            "https://0x7f000001/",
+            "https://0251.0376.0251.0376/",
             "http://10.0.0.1:4318",
             "https://10.0.0.1:4318",
             "http://192.168.1.10:4318",
@@ -638,6 +732,22 @@ class TestOtelPythonStarter(unittest.TestCase):
         with self.assertRaises(SsrfGuardError):
             self.wrapper.request_rest("redirect_test", "GET", "/redirect-ssrf")
 
+    def test_otlp_exporter_url_normalization_and_bounded_span_buffer(self) -> None:
+        exp = OtlpHttpJsonExporter("http://127.0.0.1:4318/v1/traces")
+        self.assertEqual(exp.traces_url, "http://127.0.0.1:4318/v1/traces")
+        self.assertEqual(exp.metrics_url, "http://127.0.0.1:4318/v1/metrics")
+
+        capped = OtelDosLawWrapper(
+            api_key=FAKE_API_KEY,
+            rest_base_url=self.dos_base_url,
+            mcp_endpoint=self.mcp_url,
+            otlp_endpoint=self.otlp_url,
+            max_buffered_spans=2,
+        )
+        for _ in range(3):
+            capped.search_laws(query="hóa đơn điện tử")
+        self.assertEqual(len(capped.get_recorded_spans()), 2)
+
     def test_otlp_flush_preserves_spans_on_collector_failure(self) -> None:
         self.wrapper.search_laws(query="hóa đơn điện tử")
         self.assertEqual(len(self.wrapper.get_recorded_spans()), 1)
@@ -653,28 +763,70 @@ class TestOtelPythonStarter(unittest.TestCase):
         self.assertEqual(metrics_status, 200)
         self.assertEqual(len(self.wrapper.get_recorded_spans()), 0)
 
-    def test_make_sdk_transport_adapter(self) -> None:
-        transport = self.wrapper.make_sdk_transport(transport_kind="rest")
-        resp = transport(
+    def test_make_sdk_transport_adapter_rest_and_mcp_operations(self) -> None:
+        rest_transport = self.wrapper.make_sdk_transport(transport_kind="rest")
+        resp_risk = rest_transport(
             "POST",
-            f"{self.dos_base_url}/effectiveness",
+            f"{self.dos_base_url}/risk/invoice-check",
+            {"Authorization": f"Bearer {FAKE_API_KEY}", "Content-Type": "application/json"},
+            json.dumps(
+                {"tax_code": FAKE_TAXPAYER_MST, "invoice_date": "2025-12-31"}
+            ).encode("utf-8"),
+            5.0,
+        )
+        self.assertEqual(resp_risk.status, 200)
+
+        resp_prec = rest_transport(
+            "GET",
+            f"{self.dos_base_url}/case-law/an-le-01-2016-al",
+            {"Authorization": f"Bearer {FAKE_API_KEY}"},
+            None,
+            5.0,
+        )
+        self.assertEqual(resp_prec.status, 200)
+
+        mcp_transport = self.wrapper.make_sdk_transport(transport_kind="mcp")
+        resp_mcp = mcp_transport(
+            "POST",
+            self.mcp_url,
             {"Authorization": f"Bearer {FAKE_API_KEY}", "Content-Type": "application/json"},
             json.dumps(
                 {
-                    "doc_uri_or_node_uri": "vn/nd/2020/123-nd-cp/art-10/cl-2",
-                    "as_of_date": "2025-12-31",
+                    "jsonrpc": "2.0",
+                    "id": 1,
+                    "method": "tools/call",
+                    "params": {"name": "check_effectiveness", "arguments": {}},
                 }
             ).encode("utf-8"),
             5.0,
         )
-        self.assertEqual(resp.status, 200)
-        self.assertEqual(len(self.dos_state.requests), 1)
-        self.assertRegex(
-            self.dos_state.requests[0]["headers"]["traceparent"], TRACEPARENT_PATTERN
+        self.assertEqual(resp_mcp.status, 200)
+
+        resp_mcp_err = mcp_transport(
+            "POST",
+            self.mcp_url,
+            {"Authorization": f"Bearer {FAKE_API_KEY}", "Content-Type": "application/json"},
+            json.dumps(
+                {
+                    "jsonrpc": "2.0",
+                    "id": 2,
+                    "method": "tools/call",
+                    "params": {"name": "failing_tool", "arguments": {}},
+                }
+            ).encode("utf-8"),
+            5.0,
         )
+        self.assertEqual(resp_mcp_err.status, 200)
+
         spans = self.wrapper.get_recorded_spans()
-        self.assertEqual(len(spans), 1)
-        self.assertEqual(spans[0].attributes["dos.law.verdict"], "effective")
+        self.assertEqual(len(spans), 4)
+        self.assertEqual(spans[0].attributes["dos.law.operation"], "check_invoice_vendor_risk")
+        self.assertEqual(spans[1].attributes["dos.law.operation"], "get_precedent")
+        self.assertEqual(spans[2].attributes["dos.law.operation"], "check_effectiveness")
+        self.assertEqual(spans[2].attributes["dos.law.verdict"], "effective")
+        self.assertEqual(spans[3].attributes["dos.law.operation"], "failing_tool")
+        self.assertEqual(spans[3].status_code, STATUS_CODE_ERROR)
+        self.assertEqual(self.wrapper.metrics.snapshot().errors, 1)
 
     def test_otel_sdk_adapter_example_is_valid_python(self) -> None:
         example_path = _THIS_DIR / "otel_sdk_adapter.py.example"

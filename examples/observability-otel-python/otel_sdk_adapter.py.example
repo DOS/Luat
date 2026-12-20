@@ -10,7 +10,6 @@ starter exporter in ``otel_law_wrapper.py``:
 
 from __future__ import annotations
 
-import json
 import os
 import time
 import urllib.error
@@ -33,6 +32,10 @@ from otel_law_wrapper import (
     DEFAULT_OTLP_ENDPOINT,
     _NO_REDIRECT_OPENER,
     _extract_semantic_signals,
+    _format_redacted_error,
+    _infer_operation,
+    _parse_http_payload,
+    _unwrap_mcp_tool_result,
     redact_text,
     validate_endpoint_url,
 )
@@ -52,6 +55,10 @@ def configure_opentelemetry(
     safe_endpoint = validate_endpoint_url(
         raw_endpoint, label="OTEL_EXPORTER_OTLP_ENDPOINT"
     ).rstrip("/")
+    for suffix in ("/v1/traces", "/v1/metrics"):
+        if safe_endpoint.endswith(suffix):
+            safe_endpoint = safe_endpoint[: -len(suffix)]
+            break
 
     resource = Resource.create(
         {
@@ -115,7 +122,7 @@ def create_otel_sdk_transport(
     ) -> HttpResponse:
         safe_url = validate_endpoint_url(url, label="dos_law_url")
         parsed_url = urllib.parse.urlsplit(safe_url)
-        operation = parsed_url.path.rstrip("/").split("/")[-1] or "request"
+        operation = _infer_operation(method, parsed_url.path, transport_kind, body)
 
         metric_attrs = {
             "dos.law.operation": operation,
@@ -130,7 +137,7 @@ def create_otel_sdk_transport(
                 "dos.law.operation": operation,
                 "dos.law.transport": transport_kind,
                 "http.request.method": method.upper(),
-                "url.path": parsed_url.path,
+                "url.path": redact_text(parsed_url.path),
             },
         ) as span:
             outbound_headers = dict(headers)
@@ -158,19 +165,39 @@ def create_otel_sdk_transport(
 
                 insufficient_evidence = False
                 risk_hold = False
-                if resp_bytes:
-                    try:
-                        parsed_body = json.loads(resp_bytes.decode("utf-8"))
-                    except (UnicodeDecodeError, json.JSONDecodeError):
-                        parsed_body = None
+                is_error = status_code >= 400
+                error_msg = f"HTTP {status_code}" if is_error else None
+
+                parsed_body = _parse_http_payload(
+                    resp_bytes, resp_headers.get("content-type", "")
+                )
+                if transport_kind == "mcp" and isinstance(parsed_body, Mapping):
+                    if "error" in parsed_body:
+                        is_error = True
+                        error_msg = _format_redacted_error(
+                            "MCP JSON-RPC error", parsed_body["error"]
+                        )
+                    else:
+                        unwrapped, is_tool_error = _unwrap_mcp_tool_result(parsed_body)
+                        sem_attrs, insufficient_evidence, risk_hold = (
+                            _extract_semantic_signals(unwrapped)
+                        )
+                        for k, v in sem_attrs.items():
+                            span.set_attribute(k, v)
+                        if is_tool_error:
+                            is_error = True
+                            error_msg = _format_redacted_error(
+                                "MCP tool returned isError=true", unwrapped
+                            )
+                else:
                     sem_attrs, insufficient_evidence, risk_hold = (
                         _extract_semantic_signals(parsed_body)
                     )
                     for k, v in sem_attrs.items():
                         span.set_attribute(k, v)
 
-                if status_code >= 400:
-                    span.set_status(Status(StatusCode.ERROR, f"HTTP {status_code}"))
+                if is_error:
+                    span.set_status(Status(StatusCode.ERROR, error_msg or f"HTTP {status_code}"))
                     errors_counter.add(1, metric_attrs)
                 else:
                     span.set_status(Status(StatusCode.OK))
