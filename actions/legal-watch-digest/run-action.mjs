@@ -945,10 +945,13 @@ export async function runAction(options = {}) {
           ? effResp.modifying_edges
           : [];
         const recentModifyingEdges = modifyingEdges.filter((edge) => {
-          const effFrom =
+          const effFromRaw =
             edge && typeof edge.effective_from === "string" ? edge.effective_from.trim() : "";
+          const effFromDate = effFromRaw.slice(0, 10);
           return (
-            isValidIsoDate(effFrom) && effFrom >= windowDateA && effFrom <= windowDateB
+            isValidIsoDate(effFromDate) &&
+            effFromDate >= windowDateA &&
+            effFromDate <= windowDateB
           );
         });
         const effWarnings = Array.isArray(effResp.warnings)
@@ -1059,26 +1062,49 @@ export async function runAction(options = {}) {
 
         // 3. GET /case-law?doc_uri=... (when include-precedents == true)
         let precedents = [];
+        let caseLawError = null;
         if (inputs.includePrecedents) {
-          const caseLawUrl = `${inputs.baseUrl}/case-law?doc_uri=${encodeURIComponent(parsed.docUri)}&limit=50`;
-          const caseLawResp = await fetchJson({
-            url: caseLawUrl,
-            method: "GET",
-            apiKey: inputs.apiKey,
-            fetchImpl,
-            secretList,
-          });
+          try {
+            const caseLawUrl = `${inputs.baseUrl}/case-law?doc_uri=${encodeURIComponent(parsed.docUri)}&limit=50`;
+            const caseLawResp = await fetchJson({
+              url: caseLawUrl,
+              method: "GET",
+              apiKey: inputs.apiKey,
+              fetchImpl,
+              secretList,
+            });
 
-          if (!caseLawResp || !Array.isArray(caseLawResp.items)) {
-            throw new Error(
-              `Invalid /case-law response for "${parsed.docUri}": missing items array.`
+            if (!caseLawResp || !Array.isArray(caseLawResp.items)) {
+              throw new Error(
+                `Invalid /case-law response for "${parsed.docUri}": missing items array.`
+              );
+            }
+            precedents = caseLawResp.items.map((item) => validateCaseLawPrecedent(item));
+            if (
+              typeof caseLawResp.total === "number" &&
+              caseLawResp.total > precedents.length
+            ) {
+              itemWarnings.push(
+                `Precedent list truncated: showing ${precedents.length} of ${caseLawResp.total} linked precedents for ${parsed.docUri}.`
+              );
+            }
+            for (const p of precedents) {
+              uniquePrecedentKeys.add(p.slug || p.precedent_number || p.source_url);
+            }
+            report.precedents = uniquePrecedentKeys.size;
+          } catch (clErr) {
+            caseLawError = sanitizeSingleLineError(
+              clErr instanceof Error ? clErr.message : String(clErr),
+              secretList
             );
+            report.errors += 1;
+            logOut(
+              formatAnnotation("error", `Failed to fetch precedents for ${uri}: ${caseLawError}`, {
+                title: "Legal Watch Precedents Error",
+              })
+            );
+            logErr(`Error fetching precedents for ${uri}: ${caseLawError}`);
           }
-          precedents = caseLawResp.items.map((item) => validateCaseLawPrecedent(item));
-          for (const p of precedents) {
-            uniquePrecedentKeys.add(p.slug || p.precedent_number || p.source_url);
-          }
-          report.precedents = uniquePrecedentKeys.size;
         }
 
         const itemChanged = effChanged || impactChanged;
@@ -1106,7 +1132,7 @@ export async function runAction(options = {}) {
           impact: impactSummary,
           precedents,
           warnings: itemWarnings,
-          error: null,
+          error: caseLawError,
         });
       } catch (itemErr) {
         const safeErr = sanitizeSingleLineError(
