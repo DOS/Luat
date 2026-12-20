@@ -359,7 +359,7 @@ if (!class_exists(Uri::class, false)) {
         if ($trimmed === '' || strlen($trimmed) > 2048) {
             return null;
         }
-        if (preg_match('/\s/u', $trimmed) === 1) {
+        if (preg_match('/\s/u', $trimmed) !== 0) {
             return null;
         }
 
@@ -390,17 +390,12 @@ if (!class_exists(Uri::class, false)) {
         }
 
         $hostRaw = $authority;
-        $port = null;
         if (str_contains($authority, ':')) {
             $colonParts = explode(':', $authority);
-            if (count($colonParts) !== 2 || preg_match('/^[0-9]+$/D', $colonParts[1]) !== 1) {
+            if (count($colonParts) !== 2 || $colonParts[1] !== '443') {
                 return null;
             }
             $hostRaw = $colonParts[0];
-            $port = (int) $colonParts[1];
-            if ($port !== 443) {
-                return null;
-            }
         } elseif (isset($parsed['port']) && (int) $parsed['port'] !== 443) {
             return null;
         }

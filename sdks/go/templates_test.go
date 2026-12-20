@@ -149,6 +149,7 @@ func TestSanitizeOfficialGovDownloadURL(t *testing.T) {
 		"https://evilquochoi.vn/mau.docx",
 		"https://example.com/mau.docx",
 		"https://dichvucong.gov.vn:8443/mau.docx",
+		"https://dichvucong.gov.vn:0443/mau.docx",
 		"https://dichvucong.gov.vn:/mau.docx",
 		"https://user:pass@dichvucong.gov.vn/mau.docx",
 		"https://@dichvucong.gov.vn/mau.docx",
