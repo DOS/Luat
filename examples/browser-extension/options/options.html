@@ -1,0 +1,86 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <title>Luat.app — Cài đặt DOS.AI Law API</title>
+  <link rel="stylesheet" href="options.css">
+</head>
+<body>
+  <div class="options-shell">
+    <header class="options-header">
+      <div class="brand">
+        <span class="brand-mark" aria-hidden="true">L</span>
+        <div>
+          <h1 class="brand-title" data-i18n="pageTitle">Cài đặt Luat.app</h1>
+          <p class="brand-subtitle" data-i18n="pageSubtitle">Cấu hình kết nối DOS.AI Law REST API v1</p>
+        </div>
+      </div>
+      <button
+        id="btn-lang-toggle"
+        type="button"
+        class="lang-btn"
+        aria-label="Chuyển sang tiếng Anh"
+        data-i18n-aria="langToggleAria"
+      >EN</button>
+    </header>
+
+    <main class="options-card">
+      <form id="options-form" class="options-form" novalidate>
+        <div class="field-group">
+          <label for="input-api-key" data-i18n="apiKeyLabel">DOS.AI API Key</label>
+          <input
+            id="input-api-key"
+            name="apiKey"
+            type="password"
+            autocomplete="off"
+            spellcheck="false"
+            data-i18n-placeholder="apiKeyPlaceholder"
+            placeholder="Dán khóa API DOS.AI của bạn"
+          >
+          <p class="field-hint" data-i18n="apiKeyHint">
+            Lưu trữ cục bộ trong chrome.storage.local của trình duyệt. Không bao giờ ghi log hoặc hiển thị trong DOM.
+          </p>
+          <p id="saved-key-badge" class="saved-key-badge" hidden data-i18n="apiKeyConfigured">
+            Đã cấu hình API Key trong trình duyệt (để trống nếu muốn giữ nguyên khóa hiện tại).
+          </p>
+        </div>
+
+        <div class="field-group">
+          <label for="select-base-url" data-i18n="baseUrlLabel">API Base URL</label>
+          <select id="select-base-url" name="baseUrlPreset">
+            <option value="https://api.dos.ai/v1/law" data-i18n="presetProd">Production — https://api.dos.ai/v1/law</option>
+            <option value="https://beta-api.dos.ai/v1/law" data-i18n="presetBeta">Beta — https://beta-api.dos.ai/v1/law</option>
+            <option value="custom" data-i18n="presetCustom">Local Loopback (Offline Dev) — http://127.0.0.1</option>
+          </select>
+        </div>
+
+        <div id="custom-url-group" class="field-group" hidden>
+          <label for="input-custom-base-url" data-i18n="customBaseUrlLabel">Địa chỉ loopback cục bộ</label>
+          <input
+            id="input-custom-base-url"
+            name="customBaseUrl"
+            type="url"
+            autocomplete="off"
+            spellcheck="false"
+            data-i18n-placeholder="customBaseUrlPlaceholder"
+            placeholder="http://127.0.0.1:8787/v1/law"
+          >
+          <p class="field-hint" data-i18n="customBaseUrlHint">
+            Chỉ cho phép https://api.dos.ai, https://beta-api.dos.ai hoặc loopback http://127.0.0.1 / http://localhost (không chứa thông tin đăng nhập).
+          </p>
+        </div>
+
+        <div class="actions-row">
+          <button id="btn-save" type="submit" class="primary-btn" data-i18n="saveButton">Lưu cài đặt</button>
+          <button id="btn-test" type="button" class="secondary-btn" data-i18n="testButton">Kiểm tra kết nối</button>
+        </div>
+
+        <div id="status-message" class="status-message" role="status" aria-live="polite" hidden></div>
+      </form>
+    </main>
+  </div>
+  <script type="module" src="options.js"></script>
+</body>
+</html>
