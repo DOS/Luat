@@ -129,6 +129,9 @@ if (!class_exists(Constants::class, false)) {
         'doc_number_asc',
     ];
 
+    /** Maximum allowed Unicode character length for the GET /catalog q search parameter. */
+    public const CATALOG_QUERY_MAX_LENGTH = 160;
+
     /** @var list<string> Canonical GetLawAsOf locales. */
     public const LEGAL_LOCALES = [
         'vi',
@@ -491,6 +494,7 @@ if (!defined('Dos\\Law\\LAW_ERROR_CODES')) {
     define('Dos\\Law\\DOCUMENT_JURISDICTION_SCOPES', Constants::DOCUMENT_JURISDICTION_SCOPES);
     define('Dos\\Law\\EFFECTIVENESS_STATUSES', Constants::EFFECTIVENESS_STATUSES);
     define('Dos\\Law\\BROWSE_CATALOG_SORTS', Constants::BROWSE_CATALOG_SORTS);
+    define('Dos\\Law\\CATALOG_QUERY_MAX_LENGTH', Constants::CATALOG_QUERY_MAX_LENGTH);
     define('Dos\\Law\\LEGAL_LOCALES', Constants::LEGAL_LOCALES);
     define('Dos\\Law\\QUALITY_TIERS', Constants::QUALITY_TIERS);
     define('Dos\\Law\\CORE_RELATION_TYPES', Constants::CORE_RELATION_TYPES);

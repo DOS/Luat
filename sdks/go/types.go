@@ -795,8 +795,12 @@ type GetRecentChangesResponse struct {
 	Changes   []RecentChange `json:"changes"`
 }
 
+// CatalogQueryMaxLength is the maximum allowed Unicode character length for the GET /catalog q search parameter.
+const CatalogQueryMaxLength = 160
+
 // BrowseCatalogRequest specifies query parameters for GET /catalog.
 type BrowseCatalogRequest struct {
+	Q        string              `json:"q,omitempty"`
 	Domain   string              `json:"domain,omitempty"`
 	DocType  CatalogDocTypeInput `json:"doc_type,omitempty"`
 	AsOfDate string              `json:"as_of_date,omitempty"`
@@ -865,6 +869,7 @@ type CatalogResponse struct {
 	Pagination CatalogPagination `json:"pagination"`
 	Facets     CatalogFacets     `json:"facets"`
 	AsOfDate   string            `json:"as_of_date"`
+	Degraded   *bool             `json:"degraded,omitempty"`
 }
 
 // BrowseCatalogOutput and BrowseCatalogResponse are aliases for CatalogResponse.

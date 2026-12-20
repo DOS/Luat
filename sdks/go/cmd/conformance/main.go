@@ -65,6 +65,7 @@ type constantsExpectation struct {
 	TemplateFileTypes             []string `json:"templateFileTypes,omitempty"`
 	TemplateLanguages             []string `json:"templateLanguages,omitempty"`
 	CuratedContractCategories     []string `json:"curatedContractCategories,omitempty"`
+	CatalogQueryMaxLength         int      `json:"catalogQueryMaxLength,omitempty"`
 }
 
 type conformanceInput struct {
@@ -82,6 +83,7 @@ type conformanceInput struct {
 	EnableCaseLaw          bool                  `json:"enableCaseLaw,omitempty"`
 	EnableTemplates        bool                  `json:"enableTemplates,omitempty"`
 	EnableCuratedDocx      bool                  `json:"enableCuratedDocx,omitempty"`
+	EnableCatalogQuery     bool                  `json:"enableCatalogQuery,omitempty"`
 }
 
 type hmacVectorOutput struct {
@@ -204,7 +206,7 @@ func main() {
 	if modes["all"] || modes["rest"] {
 		if cfg.RESTBaseURL != "" {
 			executed++
-			out.RESTRoutes = verifyREST(rep, cfg.RESTBaseURL, cfg.RESTAPIKey, cfg.EnableBusinessRisk, cfg.EnableRegulatoryImpact, cfg.EnableCaseLaw, cfg.EnableTemplates, cfg.EnableCuratedDocx)
+			out.RESTRoutes = verifyREST(rep, cfg.RESTBaseURL, cfg.RESTAPIKey, cfg.EnableBusinessRisk, cfg.EnableRegulatoryImpact, cfg.EnableCaseLaw, cfg.EnableTemplates, cfg.EnableCuratedDocx, cfg.EnableCatalogQuery)
 		} else if !modes["all"] {
 			rep.check(false, "rest mode requested without restBaseUrl input")
 		}
@@ -427,6 +429,10 @@ func verifyConstants(rep *reporter, want *constantsExpectation) {
 		}
 		rep.check(reflect.DeepEqual(got, want.CuratedContractCategories), "CuratedContractCategories diverged: got %v, want %v", got, want.CuratedContractCategories)
 	}
+
+	if want.CatalogQueryMaxLength > 0 {
+		rep.check(doslaw.CatalogQueryMaxLength == want.CatalogQueryMaxLength, "CatalogQueryMaxLength = %d, want %d", doslaw.CatalogQueryMaxLength, want.CatalogQueryMaxLength)
+	}
 }
 
 func verifyURIs(rep *reporter, vectors []uriVector) int {
@@ -646,7 +652,7 @@ func verifyTaxCodes(rep *reporter) {
 	}
 }
 
-func verifyREST(rep *reporter, baseURL, apiKey string, enableBusinessRisk, enableRegulatoryImpact, enableCaseLaw, enableTemplates, enableCuratedDocx bool) []string {
+func verifyREST(rep *reporter, baseURL, apiKey string, enableBusinessRisk, enableRegulatoryImpact, enableCaseLaw, enableTemplates, enableCuratedDocx, enableCatalogQuery bool) []string {
 	if err := requireLoopbackEndpoint(baseURL, "REST"); err != nil {
 		rep.check(false, "%v", err)
 		return nil
@@ -1055,6 +1061,28 @@ func verifyREST(rep *reporter, baseURL, apiKey string, enableBusinessRisk, enabl
 		}{http.MethodGet, "/v1/law/templates/curated:hdld-khong-xac-dinh-thoi-han/docx", false})
 	}
 
+	catalogQueryIdx := -1
+	if enableCatalogQuery {
+		rep.check(doslaw.CatalogQueryMaxLength == 160, "CatalogQueryMaxLength = %d, want 160", doslaw.CatalogQueryMaxLength)
+		_, overErr := client.BrowseCatalog(ctx, &doslaw.BrowseCatalogRequest{Q: strings.Repeat("đ", doslaw.CatalogQueryMaxLength+1)})
+		rep.check(overErr != nil, "BrowseCatalog expected client-side error for q > %d runes", doslaw.CatalogQueryMaxLength)
+
+		catalogQueryIdx = len(expectedRoutes)
+		catQ, err := client.BrowseCatalog(ctx, &doslaw.BrowseCatalogRequest{
+			Q:      "  hóa đơn điện tử  ",
+			Domain: "tax",
+			Page:   1,
+			Limit:  20,
+		})
+		rep.check(err == nil && catQ != nil, "BrowseCatalog(q) failed: cat=%+v err=%v", catQ, err)
+
+		expectedRoutes = append(expectedRoutes, struct {
+			method  string
+			path    string
+			hasBody bool
+		}{http.MethodGet, "/v1/law/catalog", false})
+	}
+
 	captured := transport.snapshot()
 	rep.check(len(captured) == len(expectedRoutes), "expected %d REST requests, captured %d", len(expectedRoutes), len(captured))
 	if enableBusinessRisk && len(captured) >= 21 {
@@ -1095,6 +1123,11 @@ func verifyREST(rep *reporter, baseURL, apiKey string, enableBusinessRisk, enabl
 
 		qWiki, qErr := url.ParseQuery(captured[9].RawQuery)
 		rep.check(qErr == nil && qWiki.Get("include_stale") == "true", "GetWikiTopicBySlug query = %q, err=%v", captured[9].RawQuery, qErr)
+	}
+
+	if enableCatalogQuery && catalogQueryIdx >= 0 && catalogQueryIdx < len(captured) {
+		qSearch, qErr := url.ParseQuery(captured[catalogQueryIdx].RawQuery)
+		rep.check(qErr == nil && qSearch.Get("q") == "hóa đơn điện tử", "BrowseCatalog(q) query = %q, err=%v", captured[catalogQueryIdx].RawQuery, qErr)
 	}
 
 	return routes

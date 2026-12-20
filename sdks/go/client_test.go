@@ -629,3 +629,78 @@ func TestErrorMapping402AndAIDisabledAndFixtures(t *testing.T) {
 		t.Errorf("unexpected catalog facets: %+v", cat.Facets)
 	}
 }
+
+func TestBrowseCatalogQueryAndDegradedFlag(t *testing.T) {
+	if CatalogQueryMaxLength != 160 {
+		t.Fatalf("CatalogQueryMaxLength = %d, want 160", CatalogQueryMaxLength)
+	}
+
+	var seenQueries []url.Values
+	var respIdx atomic.Int32
+	responses := []string{
+		`{"items":[],"pagination":{"page":1,"limit":20,"total_items":0,"total_pages":0},"facets":{"total_documents":0,"counts_by_domain":[],"counts_by_doc_type":[]},"as_of_date":"2026-12-20"}`,
+		`{"items":[],"pagination":{"page":1,"limit":20,"total_items":0,"total_pages":0},"facets":{"total_documents":0,"counts_by_domain":[],"counts_by_doc_type":[]},"as_of_date":"2026-12-20","degraded":false}`,
+		`{"items":[],"pagination":{"page":1,"limit":20,"total_items":0,"total_pages":0},"facets":{"total_documents":0,"counts_by_domain":[],"counts_by_doc_type":[]},"as_of_date":"2026-12-20","degraded":true}`,
+	}
+
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		seenQueries = append(seenQueries, r.URL.Query())
+		idx := int(respIdx.Add(1)) - 1
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = io.WriteString(w, responses[idx])
+	}))
+	defer srv.Close()
+
+	client, err := NewClient("dos_sk_test", WithBaseURL(srv.URL+"/v1/law"), WithHTTPClient(srv.Client()), WithMaxRetries(0))
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx := context.Background()
+
+	// 1. Trimmed q sent; omitted degraded unmarshals as nil
+	cat1, err := client.BrowseCatalog(ctx, &BrowseCatalogRequest{Q: "  hóa đơn điện tử  ", Domain: "tax"})
+	if err != nil {
+		t.Fatalf("BrowseCatalog trimmed q failed: %v", err)
+	}
+	if cat1.Degraded != nil {
+		t.Errorf("expected nil Degraded when omitted, got %v", *cat1.Degraded)
+	}
+	if seenQueries[0].Get("q") != "hóa đơn điện tử" || seenQueries[0].Get("domain") != "tax" {
+		t.Errorf("unexpected query[0]: %v", seenQueries[0])
+	}
+
+	// 2. Whitespace-only q cleanly omitted; degraded=false unmarshals as *false
+	cat2, err := client.BrowseCatalog(ctx, &BrowseCatalogRequest{Q: "   \t\n  ", Domain: "tax"})
+	if err != nil {
+		t.Fatalf("BrowseCatalog whitespace q failed: %v", err)
+	}
+	if cat2.Degraded == nil || *cat2.Degraded != false {
+		t.Errorf("expected Degraded=*false, got %v", cat2.Degraded)
+	}
+	if seenQueries[1].Has("q") {
+		t.Errorf("expected whitespace-only q to be omitted, got %q", seenQueries[1].Get("q"))
+	}
+
+	// 3. Exact 160-rune Unicode string passes (even with surrounding whitespace); degraded=true unmarshals as *true
+	exact160 := strings.Repeat("đ", CatalogQueryMaxLength)
+	cat3, err := client.BrowseCatalog(ctx, &BrowseCatalogRequest{Q: "  " + exact160 + "  "})
+	if err != nil {
+		t.Fatalf("BrowseCatalog 160-rune q failed: %v", err)
+	}
+	if cat3.Degraded == nil || *cat3.Degraded != true {
+		t.Errorf("expected Degraded=*true, got %v", cat3.Degraded)
+	}
+	if seenQueries[2].Get("q") != exact160 {
+		t.Errorf("expected 160-rune trimmed q, got len=%d", len(seenQueries[2].Get("q")))
+	}
+
+	// 4. 161-rune Unicode and ASCII strings rejected before HTTP
+	for _, over := range []string{strings.Repeat("đ", CatalogQueryMaxLength+1), strings.Repeat("a", CatalogQueryMaxLength+1)} {
+		if _, err := client.BrowseCatalog(ctx, &BrowseCatalogRequest{Q: over}); err == nil {
+			t.Errorf("expected error for 161-rune q, got nil")
+		}
+	}
+	if len(seenQueries) != 3 {
+		t.Fatalf("expected 0 HTTP calls for over-length q, got total %d calls", len(seenQueries))
+	}
+}

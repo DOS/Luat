@@ -415,6 +415,12 @@ func buildBrowseCatalogQuery(req *BrowseCatalogRequest) (url.Values, error) {
 		}
 	}
 
+	if trimmedQ := strings.TrimSpace(req.Q); trimmedQ != "" {
+		if utf8.RuneCountInString(trimmedQ) > CatalogQueryMaxLength {
+			return nil, fmt.Errorf("doslaw: catalog query q must be at most %d characters", CatalogQueryMaxLength)
+		}
+		q.Set("q", trimmedQ)
+	}
 	if domain := strings.TrimSpace(req.Domain); domain != "" {
 		q.Set("domain", domain)
 	}
