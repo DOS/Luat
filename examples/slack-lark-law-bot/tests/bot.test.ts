@@ -4,7 +4,11 @@ import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import test from "node:test";
 import type {
+  CaseLawPrecedentDetail,
+  CaseLawSearchOutput,
+  CheckBusinessRiskResponse,
   CheckEffectivenessResponse,
+  CheckInvoiceVendorRiskResponse,
   DosLawApiError as DosLawApiErrorType,
   EvidencePack,
   VerifyCitationResponse,
@@ -12,16 +16,23 @@ import type {
 } from "@dos.ai/law";
 import {
   executeLawCommand,
+  isCaseLawSlugInput,
   parseCitationInput,
+  parseInvoiceCommandArgs,
   parseLawCommand,
   redactSecrets,
+  validateVietnameseTaxCode,
 } from "../src/commands.ts";
 import {
+  ANLE_HIERARCHY_GUARDRAIL_VI,
   escapeSlackMrkdwn,
+  evaluateBusinessRiskGate,
+  evaluateInvoiceRiskGate,
   formatLarkLegalWatchCard,
   formatSlackLegalWatchPayload,
   renderLarkCommandCard,
   renderSlackCommandPayload,
+  sanitizeAnleSourceUrl,
   sanitizeHttpUrl,
   type LarkInteractiveCardPayload,
   type SlackBlockKitPayload,
@@ -127,6 +138,155 @@ function makeVerifyCitationResponse(
   };
 }
 
+function makeCaseLawDetail(
+  overrides?: Partial<CaseLawPrecedentDetail>
+): CaseLawPrecedentDetail {
+  return {
+    id: "01950000-0000-7000-8000-000000000201",
+    slug: "an-le-so-25-2018-al",
+    precedent_number: "Án lệ số 25/2018/AL",
+    title: "Về không phải chịu phạt cọc vì lý do khách quan",
+    decision_number: "269/QĐ-CA",
+    promulgated_date: "2018-11-06",
+    effective_date: "2018-11-06",
+    status: "active",
+    domain_slug: "dan-su",
+    legal_issue:
+      "Bên nhận đặt cọc không phải chịu phạt cọc nếu việc không ký kết hợp đồng là do trở ngại khách quan.",
+    situation_summary:
+      "Các bên ký hợp đồng đặt cọc mua bán nhà nhưng cơ quan có thẩm quyền chậm hoàn tất thủ tục pháp lý.",
+    legal_solution:
+      "Tòa án xác định bên nhận đặt cọc không có lỗi nên không phải chịu phạt cọc.",
+    source_url: "https://anle.toaan.gov.vn/webcenter/portal/anle/chitietanle?dDocName=TAND054901",
+    updated_at: "2026-01-10T00:00:00Z",
+    legal_basis_count: 1,
+    linked_legal_basis_count: 1,
+    full_text: "Nội dung toàn văn án lệ số 25/2018/AL...",
+    legal_bases: [
+      {
+        id: "basis-1",
+        citation_text: "Điều 328 Bộ luật Dân sự 2015",
+        doc_uri: "vn/bl/2015/91-2015-qh13",
+        node_uri: "vn/bl/2015/91-2015-qh13/art-328",
+        linked_doc_title: "Bộ luật Dân sự 2015",
+        ordinal: 1,
+      },
+    ],
+    ...overrides,
+  };
+}
+
+function makeCaseLawSearchOutput(
+  overrides?: Partial<CaseLawSearchOutput>
+): CaseLawSearchOutput {
+  const detail = makeCaseLawDetail();
+  return {
+    items: [
+      {
+        id: detail.id,
+        slug: detail.slug,
+        precedent_number: detail.precedent_number,
+        title: detail.title,
+        decision_number: detail.decision_number,
+        promulgated_date: detail.promulgated_date,
+        effective_date: detail.effective_date,
+        status: detail.status,
+        domain_slug: detail.domain_slug,
+        legal_issue: detail.legal_issue,
+        situation_summary: detail.situation_summary,
+        legal_solution: detail.legal_solution,
+        source_url: detail.source_url,
+        updated_at: detail.updated_at,
+        legal_basis_count: detail.legal_basis_count,
+        linked_legal_basis_count: detail.linked_legal_basis_count,
+      },
+    ],
+    total: 1,
+    page: 1,
+    limit: 5,
+    facets: {
+      domains: [{ domain_slug: "dan-su", count: 1 }],
+      statuses: [{ status: "active", count: 1 }],
+      years: [{ year: 2018, count: 1 }],
+    },
+    ...overrides,
+  };
+}
+
+function makeBusinessRiskResponse(
+  overrides?: Partial<CheckBusinessRiskResponse>
+): CheckBusinessRiskResponse {
+  return {
+    tax_code: "0101234567",
+    evaluated_at: "2026-03-20T03:00:00Z",
+    entity_profile: {
+      entity_kind: "enterprise",
+      official_name: "CÔNG TY TNHH THƯƠNG MẠI MẪU",
+      official_address: "Quận Hoàn Kiếm, TP. Hà Nội",
+      tax_department: "Chi cục Thuế khu vực I",
+      tax_status_code: "00",
+      tax_status_verbatim: "NNT đang hoạt động (đã được cấp GCN ĐKT)",
+      primary_industry: { code: "4651", name: "Bán buôn máy vi tính" },
+      industries: [{ code: "4651", name: "Bán buôn máy vi tính" }],
+      provider: "casso_idkit",
+      degraded: false,
+      fetched_at: "2026-03-20T03:00:00Z",
+    },
+    overall_status: "no_adverse_record",
+    confirmed_signals: [],
+    upcoming_notices: [],
+    fuzzy_candidates: [],
+    official_deep_links: {
+      gdt_taxpayer_lookup: "https://tracuunnt.gdt.gov.vn/tcnnt/mstdn.jsp",
+      gdt_invoice_risk_lookup: "https://hoadondientu.gdt.gov.vn/",
+      gdt_public_disclosure: "https://www.gdt.gov.vn/",
+      moj_secured_transactions: "https://dktructuyen.moj.gov.vn/",
+      procurement_violators: "https://muasamcong.mpi.gov.vn/",
+      court_judgments_search: "https://congbobanan.toaan.gov.vn/",
+    },
+    coverage_disclaimers: [
+      "Dữ liệu chỉ phản ánh thông báo công khai tại thời điểm đồng bộ.",
+    ],
+    ...overrides,
+  };
+}
+
+function makeInvoiceVendorRiskResponse(
+  overrides?: Partial<CheckInvoiceVendorRiskResponse>
+): CheckInvoiceVendorRiskResponse {
+  return {
+    tax_code: "0101234567",
+    invoice_date: "2026-03-15",
+    temporal_verdict: "no_notice_recorded_verify_directly",
+    applicable_regime: {
+      regime_label: "Nghị định 70/2025/NĐ-CP & Luật Thuế GTGT 48/2024/QH15",
+      gate4_approved: true,
+      cashless_threshold_vnd: 5_000_000,
+      cashless_proof_required: "mandatory",
+    },
+    earliest_subsequent_adverse_notice_date: null,
+    triggering_notices: [],
+    statutory_citations: [
+      {
+        node_uri: "vn/nd/2020/123-nd-cp/art-10",
+        doc_number: "123/2020/NĐ-CP",
+        heading: "Nội dung của hóa đơn",
+      },
+    ],
+    explanatory_dossier_checklist: [
+      {
+        item_code: "CASHLESS_PAYMENT_PROOF",
+        title_vi: "Chứng từ thanh toán không dùng tiền mặt qua ngân hàng",
+        required_level: "mandatory",
+        notes_vi: "Áp dụng cho hóa đơn từ 5 triệu đồng trở lên từ 01/07/2025.",
+      },
+    ],
+    warnings: [],
+    business_risk_summary: makeBusinessRiskResponse(),
+    ...overrides,
+  };
+}
+
 function createMockLawClient(partial?: Partial<LawApiClient>): LawApiClient {
   return {
     searchLaws: partial?.searchLaws ?? (async () => makeEvidencePack()),
@@ -134,6 +294,15 @@ function createMockLawClient(partial?: Partial<LawApiClient>): LawApiClient {
       partial?.checkEffectiveness ?? (async () => makeEffectivenessResponse()),
     verifyCitation:
       partial?.verifyCitation ?? (async () => makeVerifyCitationResponse()),
+    searchCaseLawPrecedents:
+      partial?.searchCaseLawPrecedents ?? (async () => makeCaseLawSearchOutput()),
+    getCaseLawPrecedent:
+      partial?.getCaseLawPrecedent ?? (async () => makeCaseLawDetail()),
+    checkBusinessRisk:
+      partial?.checkBusinessRisk ?? (async () => makeBusinessRiskResponse()),
+    checkInvoiceVendorRisk:
+      partial?.checkInvoiceVendorRisk ??
+      (async () => makeInvoiceVendorRiskResponse()),
   };
 }
 
@@ -826,6 +995,10 @@ test("outbound Slack/Lark clients, custom bot signing, loadBotConfig, and create
   assert.equal(typeof realLawClient.searchLaws, "function");
   assert.equal(typeof realLawClient.checkEffectiveness, "function");
   assert.equal(typeof realLawClient.verifyCitation, "function");
+  assert.equal(typeof realLawClient.searchCaseLawPrecedents, "function");
+  assert.equal(typeof realLawClient.getCaseLawPrecedent, "function");
+  assert.equal(typeof realLawClient.checkBusinessRisk, "function");
+  assert.equal(typeof realLawClient.checkInvoiceVendorRisk, "function");
 });
 
 test("edge cases: async response_url errors, document-scope hieuluc, Lark concurrency/mentions, JSON-token secret redaction, and malformed req.url", async () => {
@@ -1158,4 +1331,429 @@ test("edge cases: async response_url errors, document-scope hieuluc, Lark concur
   });
   await assert.rejects(() => badLarkClient.sendCardAlert(larkEffCard), /invalid_lark_response_body/);
   await assert.rejects(() => badLarkClient.replyMessage("om_1", larkEffCard), /HTTP 502/);
+});
+
+test("/luat anle supports search & slug detail on Slack Block Kit and Lark Cards with verified anle.toaan.gov.vn link and hierarchy guardrail", async () => {
+  assert.equal(isCaseLawSlugInput("an-le-so-25-2018-al"), true);
+  assert.equal(isCaseLawSlugInput("tranh chấp hợp đồng"), false);
+  assert.equal(isCaseLawSlugInput("thuế"), false);
+  assert.equal(
+    sanitizeAnleSourceUrl("https://anle.toaan.gov.vn/webcenter/portal/anle/test"),
+    "https://anle.toaan.gov.vn/webcenter/portal/anle/test"
+  );
+  assert.equal(sanitizeAnleSourceUrl("https://evil.example.com/anle"), null);
+  assert.equal(sanitizeAnleSourceUrl("http://anle.toaan.gov.vn/insecure"), null);
+  assert.equal(sanitizeAnleSourceUrl("https://user@anle.toaan.gov.vn/anle"), null);
+  assert.equal(sanitizeAnleSourceUrl("https://anle.toaan.gov.vn:8443/anle"), null);
+  assert.equal(sanitizeAnleSourceUrl("javascript:alert(1)"), null);
+
+  let searchedQuery = "";
+  let fetchedSlug = "";
+  const client = createMockLawClient({
+    async searchCaseLawPrecedents(input) {
+      searchedQuery = input?.q ?? "";
+      return makeCaseLawSearchOutput();
+    },
+    async getCaseLawPrecedent(slug) {
+      fetchedSlug = slug;
+      return makeCaseLawDetail({
+        slug,
+        status: "superseded",
+        source_url: "https://untrusted.example.com/spoof",
+      });
+    },
+  });
+
+  // Search query path
+  const searchOutcome = await executeLawCommand(
+    parseLawCommand("/luat anle tranh chấp hợp đồng đặt cọc"),
+    { lawClient: client }
+  );
+  assert.equal(searchOutcome.kind, "anle_search");
+  assert.equal(searchedQuery, "tranh chấp hợp đồng đặt cọc");
+
+  const slackSearch = renderSlackCommandPayload(searchOutcome);
+  const larkSearch = renderLarkCommandCard(searchOutcome);
+  assert.ok(JSON.stringify(slackSearch).includes("Án lệ số 25/2018/AL"));
+  assert.ok(JSON.stringify(slackSearch).includes("https://anle.toaan.gov.vn/"));
+  assert.ok(JSON.stringify(slackSearch).includes(ANLE_HIERARCHY_GUARDRAIL_VI));
+  assert.ok(JSON.stringify(larkSearch).includes("Án lệ số 25/2018/AL"));
+  assert.ok(JSON.stringify(larkSearch).includes("https://anle.toaan.gov.vn/"));
+  assert.ok(JSON.stringify(larkSearch).includes(ANLE_HIERARCHY_GUARDRAIL_VI));
+
+  // Slug detail path (untrusted source_url is stripped & falls back to official anle.toaan.gov.vn root)
+  const detailOutcome = await executeLawCommand(
+    parseLawCommand("/luat anle an-le-so-25-2018-al"),
+    { lawClient: client }
+  );
+  assert.equal(detailOutcome.kind, "anle_detail");
+  assert.equal(fetchedSlug, "an-le-so-25-2018-al");
+
+  const slackDetail = renderSlackCommandPayload(detailOutcome);
+  const larkDetail = renderLarkCommandCard(detailOutcome);
+  assert.ok(JSON.stringify(slackDetail).includes("superseded"));
+  assert.ok(!JSON.stringify(slackDetail).includes("untrusted.example.com"));
+  assert.ok(JSON.stringify(slackDetail).includes("https://anle.toaan.gov.vn/"));
+  assert.ok(JSON.stringify(slackDetail).includes(ANLE_HIERARCHY_GUARDRAIL_VI));
+  assert.equal(larkDetail.card.header.template, "orange");
+  assert.ok(!JSON.stringify(larkDetail).includes("untrusted.example.com"));
+  assert.ok(JSON.stringify(larkDetail).includes("https://anle.toaan.gov.vn/"));
+  assert.ok(JSON.stringify(larkDetail).includes(ANLE_HIERARCHY_GUARDRAIL_VI));
+
+  // Hyphenated search term (e.g. covid-19) falls back to searchCaseLawPrecedents on 404
+  const fallbackClient = createMockLawClient({
+    async getCaseLawPrecedent() {
+      throw new DosLawApiError("Not found", 404, undefined, "NOT_FOUND");
+    },
+    async searchCaseLawPrecedents(input) {
+      searchedQuery = input?.q ?? "";
+      return makeCaseLawSearchOutput();
+    },
+  });
+  const fallbackOutcome = await executeLawCommand(
+    parseLawCommand("/luat anle covid-19"),
+    { lawClient: fallbackClient }
+  );
+  assert.equal(fallbackOutcome.kind, "anle_search");
+  assert.equal(searchedQuery, "covid-19");
+
+  // Empty args -> usage
+  const usageOutcome = await executeLawCommand(parseLawCommand("/luat anle"), {
+    lawClient: client,
+  });
+  assert.equal(usageOutcome.kind, "usage");
+});
+
+test("/luat mst validates 10, 10-3, and 12-digit Vietnamese MSTs and renders PASS vs fail-closed HOLD badges", async () => {
+  assert.equal(validateVietnameseTaxCode("0101234567"), "0101234567");
+  assert.equal(validateVietnameseTaxCode("0101234567-001"), "0101234567-001");
+  assert.equal(validateVietnameseTaxCode("012345678901"), "012345678901");
+  assert.equal(validateVietnameseTaxCode("12345"), null);
+  assert.equal(validateVietnameseTaxCode("0101234567-01"), null);
+  assert.equal(validateVietnameseTaxCode("010123456A"), null);
+
+  let mstCalls = 0;
+  const client = createMockLawClient({
+    async checkBusinessRisk(req) {
+      mstCalls++;
+      if (req.tax_code === "0101234567-001") {
+        return makeBusinessRiskResponse({
+          tax_code: req.tax_code,
+          overall_status: "adverse_bulletin_recorded",
+          entity_profile: {
+            ...makeBusinessRiskResponse().entity_profile,
+            entity_kind: "branch",
+            tax_status_code: "06",
+            tax_status_verbatim: "NNT không hoạt động tại địa chỉ đã đăng ký",
+          },
+          confirmed_signals: [
+            {
+              record_id: "01950000-0000-7000-8000-000000000301",
+              notice_type: "tax_abandoned_address",
+              source_name: "GDT",
+              notice_number: "TB-2026-99",
+              issuing_authority: "Chi cục Thuế khu vực I",
+              notice_date: "2026-02-01",
+              effective_from: "2026-02-01",
+              effective_to: null,
+              status_summary_verbatim: "Bỏ địa chỉ kinh doanh",
+              amount_vnd: null,
+              source_url: "https://tracuunnt.gdt.gov.vn/",
+              synced_at: "2026-03-01T00:00:00Z",
+              match_confidence: "exact_mst",
+              is_active: true,
+            },
+          ],
+        });
+      }
+      return makeBusinessRiskResponse({ tax_code: req.tax_code });
+    },
+  });
+
+  // Invalid MST fails closed before hitting API
+  const badMst = await executeLawCommand(parseLawCommand("/luat mst 12345"), {
+    lawClient: client,
+  });
+  assert.equal(badMst.kind, "error");
+  assert.equal(mstCalls, 0);
+  if (badMst.kind === "error") {
+    assert.equal(badMst.code, "INVALID_TAX_CODE");
+    assert.ok(badMst.summaryVi.includes("HOLD"));
+  }
+
+  // Clean 12-digit CCCD HKD -> PASS
+  const passMst = await executeLawCommand(
+    parseLawCommand("/luat mst 012345678901"),
+    { lawClient: client }
+  );
+  assert.equal(passMst.kind, "business_risk");
+  assert.equal(mstCalls, 1);
+  if (passMst.kind === "business_risk") {
+    assert.equal(evaluateBusinessRiskGate(passMst.result).decision, "PASS");
+  }
+  const slackPass = renderSlackCommandPayload(passMst);
+  const larkPass = renderLarkCommandCard(passMst);
+  assert.ok(slackPass.text.includes("[PASS]"));
+  assert.equal(larkPass.card.header.template, "green");
+
+  // Adverse 10-3 branch -> HOLD
+  const holdMst = await executeLawCommand(
+    parseLawCommand("/luat mst 0101234567-001"),
+    { lawClient: client }
+  );
+  assert.equal(holdMst.kind, "business_risk");
+  const slackHold = renderSlackCommandPayload(holdMst);
+  const larkHold = renderLarkCommandCard(holdMst);
+  assert.ok(slackHold.text.includes("[HOLD]"));
+  assert.ok(JSON.stringify(slackHold).includes("TB-2026-99"));
+  assert.equal(larkHold.card.header.template, "red");
+  assert.ok(JSON.stringify(larkHold).includes("HOLD"));
+
+  // Degraded profile with no_adverse_record still fails closed to HOLD
+  const degradedGate = evaluateBusinessRiskGate(
+    makeBusinessRiskResponse({
+      entity_profile: {
+        ...makeBusinessRiskResponse().entity_profile,
+        degraded: true,
+      },
+    })
+  );
+  assert.equal(degradedGate.decision, "HOLD");
+});
+
+test("/luat hoadon preserves issued_before_notice, validates args, enforces fail-closed HOLD, and redacts secrets", async () => {
+  const parsedFull = parseInvoiceCommandArgs(
+    "0101234567 2026-03-15 vat_einvoice 15,000,000"
+  );
+  assert.equal(parsedFull.ok, true);
+  if (parsedFull.ok) {
+    assert.deepEqual(parsedFull.params, {
+      tax_code: "0101234567",
+      invoice_date: "2026-03-15",
+      invoice_type: "vat_einvoice",
+      invoice_amount_vnd: 15_000_000,
+    });
+  }
+
+  const parsedAmountOnly = parseInvoiceCommandArgs("0101234567 2026-03-15 8000000");
+  assert.equal(parsedAmountOnly.ok, true);
+  if (parsedAmountOnly.ok) {
+    assert.equal(parsedAmountOnly.params.invoice_amount_vnd, 8_000_000);
+    assert.equal(parsedAmountOnly.params.invoice_type, undefined);
+  }
+
+  // Vietnamese thousands separator (e.g. 15.000 and 15.000.000) parsed as integer VND; decimals rejected
+  const parsedViShort = parseInvoiceCommandArgs("0101234567 2026-03-15 15.000");
+  assert.equal(parsedViShort.ok, true);
+  if (parsedViShort.ok) {
+    assert.equal(parsedViShort.params.invoice_amount_vnd, 15_000);
+  }
+  const parsedViFull = parseInvoiceCommandArgs(
+    "0101234567 2026-03-15 vat_einvoice 15.000.000"
+  );
+  assert.equal(parsedViFull.ok, true);
+  if (parsedViFull.ok) {
+    assert.equal(parsedViFull.params.invoice_amount_vnd, 15_000_000);
+  }
+  assert.equal(parseInvoiceCommandArgs("0101234567 2026-03-15 15.5").ok, false);
+
+  // Invalid date (Feb 30) and invalid invoice_type fail closed
+  assert.equal(parseInvoiceCommandArgs("0101234567 2026-02-30").ok, false);
+  assert.equal(
+    parseInvoiceCommandArgs("0101234567 2026-03-15 bad_type 1000").ok,
+    false
+  );
+
+  // Point-in-time issued_before_notice -> PASS with explicit issued_before_notice preserved
+  const issuedBeforeResp = makeInvoiceVendorRiskResponse({
+    temporal_verdict: "issued_before_notice",
+    earliest_subsequent_adverse_notice_date: "2026-04-01",
+  });
+  assert.equal(evaluateInvoiceRiskGate(issuedBeforeResp).decision, "PASS");
+
+  const issuedBeforeOutcome = await executeLawCommand(
+    parseLawCommand("/luat hoadon 0101234567 2026-03-15 vat_einvoice 15000000"),
+    {
+      lawClient: createMockLawClient({
+        checkInvoiceVendorRisk: async () => issuedBeforeResp,
+      }),
+    }
+  );
+  assert.equal(issuedBeforeOutcome.kind, "invoice_risk");
+  const slackBefore = renderSlackCommandPayload(issuedBeforeOutcome);
+  const larkBefore = renderLarkCommandCard(issuedBeforeOutcome);
+  assert.ok(slackBefore.text.includes("[PASS]"));
+  assert.ok(JSON.stringify(slackBefore).includes("issued_before_notice"));
+  assert.ok(JSON.stringify(slackBefore).includes("2026-04-01"));
+  assert.ok(JSON.stringify(larkBefore).includes("issued_before_notice"));
+  assert.equal(larkBefore.card.header.template, "orange");
+
+  // Adverse notice window -> HOLD
+  const adverseOutcome = await executeLawCommand(
+    parseLawCommand("/luat hoadon 0101234567 2026-04-10"),
+    {
+      lawClient: createMockLawClient({
+        checkInvoiceVendorRisk: async () =>
+          makeInvoiceVendorRiskResponse({
+            invoice_date: "2026-04-10",
+            temporal_verdict: "issued_during_adverse_notice_window",
+          }),
+      }),
+    }
+  );
+  const slackAdverse = renderSlackCommandPayload(adverseOutcome);
+  const larkAdverse = renderLarkCommandCard(adverseOutcome);
+  assert.ok(slackAdverse.text.includes("[HOLD]"));
+  assert.equal(larkAdverse.card.header.template, "red");
+
+  // Pre-2022-07-01 or unapproved Gate 4 regime -> fail-closed HOLD
+  assert.equal(
+    evaluateInvoiceRiskGate(
+      makeInvoiceVendorRiskResponse({ invoice_date: "2022-06-30" })
+    ).decision,
+    "HOLD"
+  );
+  assert.equal(
+    evaluateInvoiceRiskGate(
+      makeInvoiceVendorRiskResponse({
+        applicable_regime: {
+          regime_label: "Pending",
+          gate4_approved: false,
+          cashless_threshold_vnd: null,
+          cashless_proof_required: null,
+        },
+      })
+    ).decision,
+    "HOLD"
+  );
+
+  // Unknown future temporal_verdict fails closed to HOLD (allowlist invariant)
+  assert.equal(
+    evaluateInvoiceRiskGate(
+      makeInvoiceVendorRiskResponse({
+        temporal_verdict:
+          "future_unrecognized_verdict" as CheckInvoiceVendorRiskResponse["temporal_verdict"],
+      })
+    ).decision,
+    "HOLD"
+  );
+
+  // EXECUTION_GATE_BLOCKED error fails closed & redacts secrets
+  const errLogs: string[] = [];
+  const gateErrOutcome = await executeLawCommand(
+    parseLawCommand("/luat hoadon 0101234567 2026-03-15"),
+    {
+      lawClient: createMockLawClient({
+        checkInvoiceVendorRisk: async () => {
+          throw new DosLawApiError(
+            `Blocked for ${FAKE_DOS_API_KEY}`,
+            422,
+            undefined,
+            "EXECUTION_GATE_BLOCKED"
+          );
+        },
+      }),
+      secrets: [FAKE_DOS_API_KEY],
+      onError: (msg) => errLogs.push(msg),
+    }
+  );
+  assert.equal(gateErrOutcome.kind, "error");
+  if (gateErrOutcome.kind === "error") {
+    assert.equal(gateErrOutcome.code, "EXECUTION_GATE_BLOCKED");
+    assert.ok(gateErrOutcome.summaryVi.includes("HOLD"));
+  }
+  assert.ok(!errLogs[0]!.includes(FAKE_DOS_API_KEY));
+  const slackGateErr = renderSlackCommandPayload(gateErrOutcome, [FAKE_DOS_API_KEY]);
+  assert.ok(!JSON.stringify(slackGateErr).includes(FAKE_DOS_API_KEY));
+});
+
+test("HTTP server routes /luat anle, /luat mst, and /luat hoadon on both Slack and Lark", async () => {
+  const nowSec = 1_765_800_000;
+  const larkReplies: Array<{ messageId: string; card: LarkInteractiveCardPayload }> = [];
+
+  const server = createServer(
+    createSlackLarkServerHandler({
+      dosLegalWebhookSecret: FAKE_LEGAL_WATCH_SECRET,
+      verifyWebhookSignature,
+      slackSigningSecret: FAKE_SLACK_SIGNING_SECRET,
+      larkVerificationToken: FAKE_LARK_VERIFICATION_TOKEN,
+      lawClient: createMockLawClient(),
+      larkReplySender: {
+        async replyMessage(messageId, card) {
+          larkReplies.push({ messageId, card });
+        },
+      },
+      nowSeconds: () => nowSec,
+    })
+  );
+  await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
+
+  try {
+    const port = (server.address() as AddressInfo).port;
+    const base = `http://127.0.0.1:${port}`;
+
+    for (const [command, text, snippet] of [
+      ["/luat", "anle an-le-so-25-2018-al", "anle.toaan.gov.vn"],
+      ["/luat", "mst 0101234567", "[PASS]"],
+      ["/luat", "hoadon 0101234567 2026-03-15 vat_einvoice 15000000", "[PASS]"],
+      ["/anle", "đặt cọc", "Án lệ số 25/2018/AL"],
+      ["/mst", "0101234567", "0101234567"],
+      ["/hoadon", "0101234567 2026-03-15", "2026-03-15"],
+    ] as const) {
+      const formBody = new URLSearchParams({ command, text }).toString();
+      const sig = computeSlackSignature({
+        signingSecret: FAKE_SLACK_SIGNING_SECRET,
+        timestamp: nowSec,
+        rawBody: formBody,
+      });
+      const res = await fetch(`${base}/slack/commands`, {
+        method: "POST",
+        headers: {
+          "content-type": "application/x-www-form-urlencoded",
+          "x-slack-request-timestamp": String(nowSec),
+          "x-slack-signature": sig,
+        },
+        body: formBody,
+      });
+      assert.equal(res.status, 200);
+      const json = (await res.json()) as SlackBlockKitPayload;
+      assert.ok(JSON.stringify(json).includes(snippet), `${command} ${text}`);
+    }
+
+    for (const [idx, larkText] of [
+      "/anle an-le-so-25-2018-al",
+      "/mst 0101234567",
+      "/hoadon 0101234567 2026-03-15 vat_einvoice 15000000",
+    ].entries()) {
+      const larkRes = await fetch(`${base}/lark/events`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          schema: "2.0",
+          header: {
+            event_id: `evt_new_cmd_${idx}`,
+            event_type: "im.message.receive_v1",
+            token: FAKE_LARK_VERIFICATION_TOKEN,
+          },
+          event: {
+            sender: { sender_type: "user" },
+            message: {
+              message_id: `om_new_${idx}`,
+              chat_type: "p2p",
+              message_type: "text",
+              content: JSON.stringify({ text: larkText }),
+            },
+          },
+        }),
+      });
+      assert.equal(larkRes.status, 200);
+    }
+
+    assert.equal(larkReplies.length, 3);
+    assert.ok(JSON.stringify(larkReplies[0]!.card).includes("anle.toaan.gov.vn"));
+    assert.ok(JSON.stringify(larkReplies[1]!.card).includes("PASS"));
+    assert.ok(JSON.stringify(larkReplies[2]!.card).includes("PASS"));
+  } finally {
+    await new Promise<void>((r) => server.close(() => r()));
+  }
 });
