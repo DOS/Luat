@@ -513,8 +513,8 @@ describe("dos-law-check catalog & search CLI subcommands", () => {
       { args: ["search", "thuế", "--year", "-2020"], expectedErr: /--year must be an integer/ },
       { args: ["search", "thuế", "--search-in", "body"], expectedErr: /--search-in must be one of: all, number, title, content/ },
       { args: ["catalog", "--search-in", "title"], expectedErr: /unknown option --search-in/ },
-      // Missing value / unknown options / positional on catalog / missing key
-      { args: ["catalog", "extra"], expectedErr: /unexpected argument/ },
+      // Missing value / unknown options / extra positional on catalog / missing key
+      { args: ["catalog", "extra1", "extra2"], expectedErr: /unexpected argument/ },
       { args: ["catalog", "--unknown", "x"], expectedErr: /unknown option --unknown/ },
       { args: ["search", "thuế", "--unknown", "x"], expectedErr: /unknown option --unknown/ },
       { args: ["catalog", "--year", "--json"], expectedErr: /--year requires a value/ },
@@ -986,6 +986,163 @@ describe("dos-law-check catalog & search CLI subcommands", () => {
           year: 2100,
           search_in: "content",
         });
+      }
+    );
+  });
+
+  it("supports positional [query], --q, --query, validation, and degraded warning on catalog", async () => {
+    const help = createCaptureIo();
+    assert.equal(await runCli(["--help"], help.io), 0);
+    const catalogHelpLine = help.out
+      .join("\n")
+      .split("\n")
+      .find((line) => line.includes("dos-law-check catalog"));
+    assert.ok(catalogHelpLine);
+    assert.ok(catalogHelpLine.includes("[query]"));
+    assert.ok(catalogHelpLine.includes("--q <text>"));
+    assert.ok(catalogHelpLine.includes("--query <text>"));
+
+    const apiKey = "dos_sk_test_catalog_q_01";
+    const capturedUrls: string[] = [];
+    let respondDegraded = false;
+
+    await withLoopbackServer(
+      async (req, res) => {
+        capturedUrls.push(req.url ?? "");
+        const payload: BrowseCatalogOutput = {
+          ...SAMPLE_CATALOG_RESPONSE,
+          ...(respondDegraded ? { degraded: true } : {}),
+        };
+        res.writeHead(200, {
+          "content-type": "application/json",
+          ...(respondDegraded ? { "cache-control": "no-store" } : {}),
+        });
+        res.end(JSON.stringify(payload));
+      },
+      async (baseUrl) => {
+        // Validation rejects conflicts, >160 chars, and missing value before HTTP call
+        const invalidCases: Array<{ args: string[]; expectedErr: RegExp }> = [
+          {
+            args: ["catalog", "thuế", "--q", "hóa đơn", "--base-url", baseUrl],
+            expectedErr: /conflicting catalog query/,
+          },
+          {
+            args: ["catalog", "thuế", "--query", "hóa đơn", "--base-url", baseUrl],
+            expectedErr: /conflicting catalog query/,
+          },
+          {
+            args: ["catalog", "--q", "thuế", "--query", "hóa đơn", "--base-url", baseUrl],
+            expectedErr: /conflicting catalog query/,
+          },
+          {
+            args: ["catalog", "--q", "thuế", "--q", "hóa đơn", "--base-url", baseUrl],
+            expectedErr: /conflicting catalog query/,
+          },
+          {
+            args: ["catalog", "a".repeat(161), "--base-url", baseUrl],
+            expectedErr: /at most 160 characters/,
+          },
+          {
+            args: ["catalog", "--q", "a".repeat(161), "--base-url", baseUrl],
+            expectedErr: /at most 160 characters/,
+          },
+          {
+            args: ["catalog", "--query", "a".repeat(161), "--base-url", baseUrl],
+            expectedErr: /at most 160 characters/,
+          },
+          {
+            args: ["catalog", "--q", "--json", "--base-url", baseUrl],
+            expectedErr: /--q requires a value/,
+          },
+        ];
+
+        for (const tc of invalidCases) {
+          const cap = createCaptureIo({ DOS_API_KEY: apiKey });
+          const code = await runCli(tc.args, cap.io);
+          assert.equal(code, 1, `Expected exit 1 for ${JSON.stringify(tc.args)}`);
+          assert.match(cap.err.join("\n"), tc.expectedErr);
+        }
+        assert.equal(capturedUrls.length, 0);
+
+        // 1. Positional [query] trimmed and forwarded; non-degraded omits warning
+        const posCap = createCaptureIo({ DOS_API_KEY: apiKey });
+        assert.equal(
+          await runCli(["catalog", "  hóa đơn điện tử  ", "--base-url", baseUrl], posCap.io),
+          0
+        );
+        assert.equal(new URL(capturedUrls[0]!, baseUrl).searchParams.get("q"), "hóa đơn điện tử");
+        assert.equal(posCap.out.join("\n").includes("degraded"), false);
+
+        // 2. --q flag forwarded alongside other filters
+        const qFlagCap = createCaptureIo({ DOS_API_KEY: apiKey });
+        assert.equal(
+          await runCli(
+            ["catalog", "--q", "123/2020/ND-CP", "--domain", "tax", "--base-url", baseUrl],
+            qFlagCap.io
+          ),
+          0
+        );
+        const qFlagUrl = new URL(capturedUrls[1]!, baseUrl);
+        assert.equal(qFlagUrl.searchParams.get("q"), "123/2020/ND-CP");
+        assert.equal(qFlagUrl.searchParams.get("domain"), "tax");
+
+        // 3. --query flag with exact 160-char boundary after trimming
+        const maxQ = "x".repeat(160);
+        const queryFlagCap = createCaptureIo({ DOS_API_KEY: apiKey });
+        assert.equal(
+          await runCli(["catalog", "--query", `  ${maxQ}  `, "--base-url", baseUrl], queryFlagCap.io),
+          0
+        );
+        assert.equal(new URL(capturedUrls[2]!, baseUrl).searchParams.get("q"), maxQ);
+
+        // 4. Whitespace-only positional & --q cleanly omit q param
+        const wsPosCap = createCaptureIo({ DOS_API_KEY: apiKey });
+        assert.equal(
+          await runCli(["catalog", "   ", "--base-url", baseUrl], wsPosCap.io),
+          0
+        );
+        assert.equal(new URL(capturedUrls[3]!, baseUrl).searchParams.has("q"), false);
+
+        const wsFlagCap = createCaptureIo({ DOS_API_KEY: apiKey });
+        assert.equal(
+          await runCli(["catalog", "--q", "   ", "--base-url", baseUrl], wsFlagCap.io),
+          0
+        );
+        assert.equal(new URL(capturedUrls[4]!, baseUrl).searchParams.has("q"), false);
+
+        // 5. Identical duplicate values are accepted without conflict
+        const dupCap = createCaptureIo({ DOS_API_KEY: apiKey });
+        assert.equal(
+          await runCli(["catalog", "thuế", "--q", "thuế", "--base-url", baseUrl], dupCap.io),
+          0
+        );
+        assert.equal(new URL(capturedUrls[5]!, baseUrl).searchParams.get("q"), "thuế");
+
+        // 6. Degraded response emits clear warning in human output and stays pure JSON in --json mode
+        respondDegraded = true;
+        const degHuman = createCaptureIo({ DOS_API_KEY: apiKey });
+        assert.equal(
+          await runCli(["catalog", "--q", "thuế", "--base-url", baseUrl], degHuman.io),
+          0
+        );
+        assert.equal(degHuman.err.length, 0);
+        const degHumanText = degHuman.out.join("\n");
+        assert.ok(
+          degHumanText.includes(
+            "Warning: catalog response is degraded (partial/fallback results; Cache-Control: no-store)."
+          )
+        );
+
+        const degJson = createCaptureIo({ DOS_API_KEY: apiKey });
+        assert.equal(
+          await runCli(["catalog", "--q", "thuế", "--base-url", baseUrl, "--json"], degJson.io),
+          0
+        );
+        assert.equal(degJson.err.length, 0);
+        assert.equal(degJson.out.length, 1);
+        const parsedJson = JSON.parse(degJson.out[0]!) as BrowseCatalogOutput;
+        assert.equal(parsedJson.degraded, true);
+        assert.equal(degJson.out[0]!.includes("Warning:"), false);
       }
     );
   });

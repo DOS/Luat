@@ -9,6 +9,7 @@ import {
 import {
   CASE_LAW_DOMAINS,
   CASE_LAW_STATUSES,
+  CATALOG_QUERY_MAX_LENGTH,
   INVOICE_TYPES,
   TEMPLATE_SOURCE_FILTERS,
   TEMPLATE_STATUS_FILTERS,
@@ -1257,6 +1258,23 @@ export class DosLawClient {
   ): Promise<BrowseCatalogOutput> {
     const query: Record<string, string> = {};
     if (params) {
+      let normalizedQ: string | undefined;
+      if (params.q !== undefined) {
+        if (typeof params.q !== "string") {
+          throw new RangeError(
+            `q must be a string of at most ${CATALOG_QUERY_MAX_LENGTH} characters.`
+          );
+        }
+        const trimmedQ = params.q.trim();
+        if (trimmedQ.length > CATALOG_QUERY_MAX_LENGTH) {
+          throw new RangeError(
+            `q must be at most ${CATALOG_QUERY_MAX_LENGTH} characters after trimming.`
+          );
+        }
+        if (trimmedQ.length > 0) {
+          normalizedQ = trimmedQ;
+        }
+      }
       const { scope, province } = validateJurisdictionFilter(
         params.scope,
         params.province
@@ -1264,6 +1282,7 @@ export class DosLawClient {
       const entries: ReadonlyArray<
         readonly [keyof BrowseCatalogInput, string | number | undefined]
       > = [
+        ["q", normalizedQ],
         ["domain", params.domain],
         ["doc_type", params.doc_type],
         ["as_of_date", params.as_of_date],

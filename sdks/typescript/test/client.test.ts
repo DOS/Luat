@@ -2,6 +2,7 @@ import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import {
   CATALOG_DOC_TYPE_INPUT_VALUES,
+  CATALOG_QUERY_MAX_LENGTH,
   DEFAULT_BASE_URL,
   DEFAULT_MCP_ENDPOINT,
   DEFAULT_MCP_URL,
@@ -533,6 +534,70 @@ describe("DosLawClient", () => {
     assert.equal(parsed.searchParams.get("limit"), "50");
     assert.equal([...parsed.searchParams.keys()].length, 9);
     assert.ok(capturedUrl.includes("issuer=B%E1%BB%99+T%C3%A0i+ch%C3%ADnh+%26+Thu%E1%BA%BF"));
+  });
+
+  it("browseCatalog() trims q, omits whitespace-only q, enforces CATALOG_QUERY_MAX_LENGTH, and round-trips degraded flag", async () => {
+    assert.equal(CATALOG_QUERY_MAX_LENGTH, 160);
+
+    const requestedUrls: string[] = [];
+    let respondDegraded = false;
+    const mockFetch: typeof globalThis.fetch = async (input) => {
+      requestedUrls.push(String(input));
+      const payload: BrowseCatalogOutput = {
+        items: [],
+        pagination: { page: 1, limit: 20, total_items: 0, total_pages: 0 },
+        facets: {
+          total_documents: 0,
+          counts_by_domain: [],
+          counts_by_doc_type: [],
+        },
+        as_of_date: "2026-12-20",
+        ...(respondDegraded ? { degraded: true } : {}),
+      };
+      return new Response(JSON.stringify(payload), {
+        status: 200,
+        headers: {
+          "content-type": "application/json",
+          ...(respondDegraded ? { "cache-control": "no-store" } : {}),
+        },
+      });
+    };
+
+    const client = new DosLawClient({ apiKey: "dos_sk_test_key", fetch: mockFetch });
+
+    // Trims q and forwards URL-encoded query param
+    const res1 = await client.browseCatalog({ q: "  hóa đơn điện tử  " });
+    assert.equal(res1.degraded, undefined);
+    assert.equal(new URL(requestedUrls[0]!).searchParams.get("q"), "hóa đơn điện tử");
+
+    // Whitespace-only & empty q cleanly omitted without throwing
+    await client.browseCatalog({ q: "" });
+    await client.browseCatalog({ q: "   \t\n  " });
+    assert.equal(new URL(requestedUrls[1]!).searchParams.has("q"), false);
+    assert.equal(new URL(requestedUrls[2]!).searchParams.has("q"), false);
+
+    // Exact boundary: 160 chars after trimming succeeds & round-trips degraded: true
+    respondDegraded = true;
+    const maxQ = "a".repeat(CATALOG_QUERY_MAX_LENGTH);
+    const resMax = await client.browseCatalog({ q: `  ${maxQ}  ` });
+    assert.equal(resMax.degraded, true);
+    assert.equal(new URL(requestedUrls[3]!).searchParams.get("q"), maxQ);
+
+    // Over-length (161 chars) and non-string q throw before HTTP request
+    const callsBeforeInvalid = requestedUrls.length;
+    await assert.rejects(
+      () => client.browseCatalog({ q: "a".repeat(CATALOG_QUERY_MAX_LENGTH + 1) }),
+      /at most 160 characters/
+    );
+    await assert.rejects(
+      () => client.browseCatalog({ q: 123 as unknown as string }),
+      /q must be a string/
+    );
+    await assert.rejects(
+      () => client.browseCatalog({ q: null as unknown as string }),
+      /q must be a string/
+    );
+    assert.equal(requestedUrls.length, callsBeforeInvalid);
   });
 
   it("browseCatalog() retries 429/503 with bounded backoff and surfaces 400 errors immediately", async () => {
