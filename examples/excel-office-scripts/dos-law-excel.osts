@@ -11,21 +11,39 @@
  *                            and write: Canonical URI | Trạng thái hiệu lực | Khoảng hiệu lực (valid_range) | Nguồn chính thức (official_url) | Ghi chú / Cảnh báo
  *   2. tra_cuu             — traCuuLuat(): POST /v1/law/search
  *   3. kiem_tra_hieu_luc   — kiemTraHieuLuc(): POST /v1/law/effectiveness (auto /citations/verify fallback for non-URI citations)
- *   4. xac_minh_trich_dan  — xacMinhTrichDan(): POST /v1/law/citations/verify
- *   5. write_pre_fetched   — Write pre-fetched JSON results from a Power Automate HTTP action into the active table (zero fetch() calls)
+ *   4. xac_minh_trich_dan      — xacMinhTrichDan(): POST /v1/law/citations/verify
+ *   5. write_pre_fetched       — Write pre-fetched JSON results from a Power Automate HTTP action into the active table (zero fetch() calls)
+ *   6. templates_batch         — lookupTemplatesBatch(): GET /v1/law/templates across table rows (.gov.vn & curated .docx URLs)
+ *   7. curated_contract_batch  — lookupCuratedContractBatch(): GET /v1/law/templates/{id} for curated:<slug> rows
+ *   8. tra_cuu_bieu_mau        — traCuuBieuMau(): single-item GET /v1/law/templates lookup
+ *   9. hop_dong_mau            — traCuuHopDongMau(): single-item GET /v1/law/templates/{id} curated .docx lookup
  *
  * @license Apache-2.0
  */
 
+const DOS_LAW_ORIGIN = "https://api.dos.ai";
 const DOS_LAW_BASE_URL = "https://api.dos.ai/v1/law";
 const MAX_QUERY_CHARS = 1000;
 const MAX_CLAIM_CHARS = 4000;
 const MAX_DOC_NUMBER_CHARS = 128;
 const MAX_DOMAINS = 20;
+const MAX_URL_LENGTH = 2048;
+
+const TEMPLATE_SOURCE_FILTERS: string[] = [
+  "all",
+  "curated_contract",
+  "procedure",
+  "appendix",
+];
 
 const ISO_DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 const CANONICAL_URI_RE =
   /^vn\/(?:hp|bl|luat|nq|pl|l|nd|qd|tt|ttlt|ct|vbhn|cv|tb|khac)\/(?:19|20|21)\d{2}\/[a-z0-9](?:[a-z0-9-]{0,62}[a-z0-9])?(?:\/(?:part|ch|sec|art|cl|pt|app)-[a-z0-9]+(?:-[a-z0-9]+)*)*$/;
+const CURATED_TEMPLATE_ID_RE = /^curated:[a-z0-9]+(?:-[a-z0-9]+)*$/;
+const TEMPLATE_ID_RE = /^(?:proc|app):[A-Za-z0-9][A-Za-z0-9._-]{0,190}$/;
+const DOCX_DOWNLOAD_PATH_RE =
+  /^\/v1\/law\/templates\/curated:[a-z0-9]+(?:-[a-z0-9]+)*\/docx$/;
+const CONTROL_OR_SPACE_RE = /[\u0000-\u001F\u007F\s]/;
 const SEGMENT_RE = /^(part|ch|sec|art|cl|pt|app)-([a-z0-9]+(?:-[a-z0-9]+)*)$/;
 const SEGMENT_DEPTH: Record<string, number> = {
   part: 1,
@@ -57,7 +75,11 @@ type OfficeAction =
   | "tra_cuu"
   | "kiem_tra_hieu_luc"
   | "xac_minh_trich_dan"
-  | "write_pre_fetched";
+  | "write_pre_fetched"
+  | "templates_batch"
+  | "curated_contract_batch"
+  | "tra_cuu_bieu_mau"
+  | "hop_dong_mau";
 
 interface ApiCallResult {
   ok: boolean;
@@ -129,6 +151,10 @@ async function main(
     "kiem_tra_hieu_luc",
     "xac_minh_trich_dan",
     "write_pre_fetched",
+    "templates_batch",
+    "curated_contract_batch",
+    "tra_cuu_bieu_mau",
+    "hop_dong_mau",
   ];
   if (validActions.indexOf(action) === -1) {
     throw new Error(
@@ -156,6 +182,18 @@ async function main(
   if (action === "batch_table") {
     return runActiveTableBatch(workbook, keyCheck.value, trimmedDate, targetSheetName, tableName);
   }
+  if (action === "templates_batch") {
+    return lookupTemplatesBatch(workbook, keyCheck.value, trimmedDate, targetSheetName, tableName);
+  }
+  if (action === "curated_contract_batch") {
+    return lookupCuratedContractBatch(
+      workbook,
+      keyCheck.value,
+      trimmedDate,
+      targetSheetName,
+      tableName
+    );
+  }
 
   const activeCell = workbook.getActiveCell();
   const effectiveInput = String(inputText ?? "").trim() || String(activeCell.getText() ?? "").trim();
@@ -172,6 +210,10 @@ async function main(
     result = await kiemTraHieuLuc(keyCheck.value, effectiveInput, trimmedDate);
   } else if (action === "xac_minh_trich_dan") {
     result = await xacMinhTrichDan(keyCheck.value, effectiveInput, trimmedDate);
+  } else if (action === "tra_cuu_bieu_mau") {
+    result = await traCuuBieuMau(keyCheck.value, effectiveInput, "all", domains, trimmedDate, limit);
+  } else if (action === "hop_dong_mau") {
+    result = await traCuuHopDongMau(keyCheck.value, effectiveInput, trimmedDate);
   } else {
     throw new Error(`Tham số action không hợp lệ ("${String(action)}").`);
   }
@@ -832,6 +874,417 @@ function writePreFetchedTableResults(
   };
 }
 
+/**
+ * Tra cứu biểu mẫu pháp lý nhà nước (.gov.vn) và hợp đồng mẫu (.docx) qua GET /v1/law/templates.
+ */
+async function traCuuBieuMau(
+  apiKey: string,
+  query: string,
+  sourceType: string = "all",
+  domain: string = "",
+  asOfDate: string = "",
+  limit: number = 10
+): Promise<LawRowResult> {
+  const cleanQuery = String(query ?? "").trim().slice(0, 200);
+  const cleanDomain = String(domain ?? "").trim().slice(0, 160);
+  const cleanSource = String(sourceType ?? "").trim().toLowerCase() || "all";
+
+  if (TEMPLATE_SOURCE_FILTERS.indexOf(cleanSource) === -1) {
+    const msg =
+      `Tham số source_type không hợp lệ ("${cleanSource}"). ` +
+      `Chỉ chấp nhận: ${TEMPLATE_SOURCE_FILTERS.join(", ")}.`;
+    return {
+      ok: false,
+      canonicalUri: "",
+      statusVi: "Lỗi đầu vào",
+      validRangeText: "",
+      officialUrl: "",
+      notes: msg,
+      summary: msg,
+    };
+  }
+
+  const dateCheck = validateAsOfDate_(asOfDate, { allowEmpty: true });
+  if (!dateCheck.ok) {
+    return {
+      ok: false,
+      canonicalUri: "",
+      statusVi: "Lỗi ngày tra cứu",
+      validRangeText: "",
+      officialUrl: "",
+      notes: dateCheck.message,
+      summary: dateCheck.message,
+    };
+  }
+
+  const parsedLimit = Number.parseInt(String(limit ?? ""), 10);
+  const safeLimit = Number.isFinite(parsedLimit) ? Math.min(Math.max(parsedLimit, 1), 100) : 10;
+
+  const queryParams: Record<string, string | undefined> = {
+    source_type: cleanSource,
+    limit: String(safeLimit),
+  };
+  if (cleanQuery) queryParams.q = cleanQuery;
+  if (cleanDomain) queryParams.domain = cleanDomain;
+  if (dateCheck.value) queryParams.as_of_date = dateCheck.value;
+
+  const res = await callDosLawApi_(apiKey, "GET", "/templates", undefined, queryParams);
+  if (!res.ok) {
+    return {
+      ok: false,
+      status: res.status,
+      canonicalUri: "",
+      statusVi: `Lỗi HTTP ${res.status || "kết nối"}`,
+      validRangeText: "",
+      officialUrl: "",
+      notes: res.message || "Lỗi tra cứu biểu mẫu",
+      summary: res.message || "Lỗi tra cứu biểu mẫu",
+    };
+  }
+
+  const rawItems = Array.isArray(res.data?.items)
+    ? (res.data?.items as Record<string, unknown>[])
+    : [];
+  if (rawItems.length === 0) {
+    const emptyMsg = "Không tìm thấy biểu mẫu pháp lý phù hợp.";
+    return {
+      ok: true,
+      canonicalUri: "",
+      statusVi: "Không tìm thấy",
+      validRangeText: "",
+      officialUrl: "",
+      notes: emptyMsg,
+      summary: emptyMsg,
+    };
+  }
+
+  const top = rawItems[0] || {};
+  const topId = String(top.id ?? "");
+  const topTitle = String(top.title ?? "");
+  const topFormCode = String(top.form_code ?? "");
+  const topSource = String(top.source_type ?? "");
+  const topStatus = mapTemplateEffectivenessStatusVi_(String(top.effectiveness_status ?? ""));
+  const topUrl =
+    topSource === "curated_contract" || top.docx_download_path
+      ? resolveDocxDownloadUrl_(String(top.docx_download_path ?? ""))
+      : sanitizeOfficialGovDownloadUrl_(String(top.download_url ?? "")) ||
+        sanitizeOfficialGovDownloadUrl_(String(top.source_url ?? "")) ||
+        "";
+
+  const notesParts: string[] = [topTitle];
+  if (topFormCode) notesParts.push(`Mã: ${topFormCode}`);
+  if (rawItems.length > 1) notesParts.push(`Tổng ${rawItems.length} biểu mẫu`);
+
+  const summaryLines = rawItems.slice(0, 5).map((item, idx) => {
+    const rec = item || {};
+    const src = String(rec.source_type ?? "");
+    const itemUrl =
+      src === "curated_contract" || rec.docx_download_path
+        ? resolveDocxDownloadUrl_(String(rec.docx_download_path ?? ""))
+        : sanitizeOfficialGovDownloadUrl_(String(rec.download_url ?? "")) ||
+          sanitizeOfficialGovDownloadUrl_(String(rec.source_url ?? "")) ||
+          "";
+    const st = mapTemplateEffectivenessStatusVi_(String(rec.effectiveness_status ?? ""));
+    return (
+      `[${idx + 1}] ${String(rec.id ?? "")} — ${String(rec.title ?? "")} (${src} | ${st})` +
+      (itemUrl ? ` | ${itemUrl}` : "")
+    );
+  });
+
+  return {
+    ok: true,
+    canonicalUri: topId,
+    statusVi: topStatus,
+    validRangeText: topSource,
+    officialUrl: topUrl,
+    notes: notesParts.filter(Boolean).join(" | "),
+    summary: summaryLines.join("\n"),
+  };
+}
+
+/**
+ * Tra cứu chi tiết hợp đồng mẫu biên soạn (.docx) qua GET /v1/law/templates/{id}.
+ */
+async function traCuuHopDongMau(
+  apiKey: string,
+  curatedId: string,
+  asOfDate: string = ""
+): Promise<LawRowResult> {
+  const cleanId = String(curatedId ?? "").trim();
+  if (!isValidCuratedTemplateId_(cleanId)) {
+    const msg =
+      `ID hợp đồng mẫu không hợp lệ ("${cleanId}"). ` +
+      "Phải có dạng curated:<slug> chữ thường gạch nối (độ dài 9..128).";
+    return {
+      ok: false,
+      canonicalUri: cleanId,
+      statusVi: "Lỗi đầu vào",
+      validRangeText: "",
+      officialUrl: "",
+      notes: msg,
+      summary: msg,
+    };
+  }
+
+  const dateCheck = validateAsOfDate_(asOfDate, { allowEmpty: true });
+  if (!dateCheck.ok) {
+    return {
+      ok: false,
+      canonicalUri: cleanId,
+      statusVi: "Lỗi ngày tra cứu",
+      validRangeText: "",
+      officialUrl: "",
+      notes: dateCheck.message,
+      summary: dateCheck.message,
+    };
+  }
+
+  const res = await callDosLawApi_(
+    apiKey,
+    "GET",
+    `/templates/${encodeURIComponent(cleanId)}`,
+    undefined,
+    dateCheck.value ? { as_of_date: dateCheck.value } : undefined
+  );
+  if (!res.ok) {
+    return {
+      ok: false,
+      status: res.status,
+      canonicalUri: cleanId,
+      statusVi: `Lỗi HTTP ${res.status || "kết nối"}`,
+      validRangeText: "",
+      officialUrl: "",
+      notes: res.message || "Lỗi tra cứu hợp đồng mẫu",
+      summary: res.message || "Lỗi tra cứu hợp đồng mẫu",
+    };
+  }
+
+  const detail = res.data || {};
+  const resolvedId = String(detail.id ?? cleanId);
+  const title = String(detail.title ?? "");
+  const language = String(detail.language ?? "vi");
+  const statusVi = mapTemplateEffectivenessStatusVi_(String(detail.effectiveness_status ?? ""));
+  const placeholders = Array.isArray(detail.placeholders)
+    ? (detail.placeholders as unknown[]).map((p) => String(p ?? "").trim()).filter(Boolean)
+    : [];
+  const placeholdersSummary =
+    placeholders.length > 0
+      ? `${placeholders.length} biến: ${placeholders.slice(0, 15).join(", ")}${
+          placeholders.length > 15 ? ", ..." : ""
+        }`
+      : "Không có biến cần điền";
+  const complianceList = Array.isArray(detail.compliance_notes)
+    ? (detail.compliance_notes as unknown[]).map((n) => String(n ?? "").trim()).filter(Boolean)
+    : [];
+  const complianceText =
+    complianceList.length > 0 ? complianceList.join(" | ") : "Không có lưu ý bổ sung";
+  const docxUrl = resolveDocxDownloadUrl_(String(detail.docx_download_path ?? ""));
+
+  const notesParts = [title, `Ngôn ngữ: ${language}`, placeholdersSummary];
+  if (complianceList.length > 0) notesParts.push(`Lưu ý: ${complianceText}`);
+
+  const summaryParts = [
+    `${title || resolvedId} (${language})`,
+    `Hiệu lực: ${statusVi}`,
+    `Biến: ${placeholdersSummary}`,
+  ];
+  if (docxUrl) summaryParts.push(`DOCX: ${docxUrl}`);
+  if (complianceList.length > 0) summaryParts.push(`Lưu ý: ${complianceText}`);
+
+  return {
+    ok: true,
+    canonicalUri: resolvedId,
+    statusVi,
+    validRangeText: language,
+    officialUrl: docxUrl,
+    notes: notesParts.filter(Boolean).join(" | "),
+    summary: summaryParts.join(" | "),
+  };
+}
+
+/**
+ * Batch runner across rows of the active Excel Table for GET /v1/law/templates.
+ */
+async function lookupTemplatesBatch(
+  workbook: ExcelScript.Workbook,
+  apiKey: string,
+  defaultAsOfDate: string = "",
+  targetSheetName: string = "",
+  tableName: string = ""
+): Promise<ScriptRunResult> {
+  const ctx = resolveTargetTableContext_(workbook, targetSheetName, tableName);
+  if (ctx.rows.length === 0) {
+    return {
+      ok: true,
+      action: "templates_batch",
+      processedRows: 0,
+      succeededRows: 0,
+      errorRows: 0,
+      targetName: ctx.targetName,
+      canonicalUri: "",
+      statusVi: "",
+      validRangeText: "",
+      officialUrl: "",
+      message: "Bảng hiện chưa có dòng dữ liệu nào để tra cứu biểu mẫu.",
+    };
+  }
+
+  const cols = resolveBatchColumns_(ctx);
+  let processedRows = 0;
+  let succeededRows = 0;
+  let errorRows = 0;
+  let stoppedEarlyStatus = 0;
+  let stoppedAtRow = 0;
+  const colBuffers: string[][] = cols.outputColIndices.map(() => []);
+
+  for (let r = 0; r < ctx.rows.length; r += 1) {
+    const row = ctx.rows[r] || [];
+    const cellInput = String(row[cols.effectiveInputCol] ?? "").trim();
+    const rowDomain = cols.domainCol >= 0 ? String(row[cols.domainCol] ?? "").trim() : "";
+    const rowSource = cols.modeCol >= 0 ? String(row[cols.modeCol] ?? "").trim() : "all";
+    const rowDate =
+      (cols.dateCol >= 0 ? String(row[cols.dateCol] ?? "").trim() : "") || defaultAsOfDate;
+
+    if (!cellInput && !rowDomain) {
+      for (let c = 0; c < cols.outputColIndices.length; c += 1) {
+        colBuffers[c].push("");
+      }
+      continue;
+    }
+
+    processedRows += 1;
+    const res = await traCuuBieuMau(apiKey, cellInput, rowSource || "all", rowDomain, rowDate, 10);
+    if (res.ok) {
+      succeededRows += 1;
+    } else {
+      errorRows += 1;
+    }
+
+    colBuffers[0].push(escapeSpreadsheetFormula_(res.canonicalUri));
+    colBuffers[1].push(escapeSpreadsheetFormula_(res.statusVi));
+    colBuffers[2].push(escapeSpreadsheetFormula_(res.validRangeText));
+    colBuffers[3].push(escapeSpreadsheetFormula_(res.officialUrl));
+    colBuffers[4].push(escapeSpreadsheetFormula_(sanitizeSecrets_(res.notes, apiKey)));
+
+    if (!res.ok && (res.status === 401 || res.status === 402 || res.status === 429)) {
+      stoppedEarlyStatus = res.status;
+      stoppedAtRow = r + 1;
+      break;
+    }
+  }
+
+  writeBatchBuffers_(ctx, cols, colBuffers, colBuffers[0].length);
+
+  const message = stoppedEarlyStatus
+    ? `Đã dừng sớm tại dòng ${stoppedAtRow} do lỗi HTTP ${stoppedEarlyStatus} và lưu ${colBuffers[0].length} dòng tra cứu biểu mẫu trên "${ctx.targetName}" (${succeededRows} thành công, ${errorRows} lỗi).`
+    : `Đã tra cứu biểu mẫu cho ${processedRows} dòng trên "${ctx.targetName}" (${succeededRows} thành công, ${errorRows} lỗi).`;
+
+  return {
+    ok: errorRows === 0,
+    action: "templates_batch",
+    processedRows,
+    succeededRows,
+    errorRows,
+    targetName: ctx.targetName,
+    canonicalUri: "",
+    statusVi: "",
+    validRangeText: "",
+    officialUrl: "",
+    message,
+  };
+}
+
+/**
+ * Batch runner across rows of the active Excel Table for curated contract `.docx` IDs
+ * (`curated:<slug>`) via GET /v1/law/templates/{id}.
+ */
+async function lookupCuratedContractBatch(
+  workbook: ExcelScript.Workbook,
+  apiKey: string,
+  defaultAsOfDate: string = "",
+  targetSheetName: string = "",
+  tableName: string = ""
+): Promise<ScriptRunResult> {
+  const ctx = resolveTargetTableContext_(workbook, targetSheetName, tableName);
+  if (ctx.rows.length === 0) {
+    return {
+      ok: true,
+      action: "curated_contract_batch",
+      processedRows: 0,
+      succeededRows: 0,
+      errorRows: 0,
+      targetName: ctx.targetName,
+      canonicalUri: "",
+      statusVi: "",
+      validRangeText: "",
+      officialUrl: "",
+      message: "Bảng hiện chưa có dòng dữ liệu nào để tra cứu hợp đồng mẫu.",
+    };
+  }
+
+  const cols = resolveBatchColumns_(ctx);
+  let processedRows = 0;
+  let succeededRows = 0;
+  let errorRows = 0;
+  let stoppedEarlyStatus = 0;
+  let stoppedAtRow = 0;
+  const colBuffers: string[][] = cols.outputColIndices.map(() => []);
+
+  for (let r = 0; r < ctx.rows.length; r += 1) {
+    const row = ctx.rows[r] || [];
+    const cellInput = String(row[cols.effectiveInputCol] ?? "").trim();
+    const rowDate =
+      (cols.dateCol >= 0 ? String(row[cols.dateCol] ?? "").trim() : "") || defaultAsOfDate;
+
+    if (!cellInput) {
+      for (let c = 0; c < cols.outputColIndices.length; c += 1) {
+        colBuffers[c].push("");
+      }
+      continue;
+    }
+
+    processedRows += 1;
+    const res = await traCuuHopDongMau(apiKey, cellInput, rowDate);
+    if (res.ok) {
+      succeededRows += 1;
+    } else {
+      errorRows += 1;
+    }
+
+    colBuffers[0].push(escapeSpreadsheetFormula_(res.canonicalUri));
+    colBuffers[1].push(escapeSpreadsheetFormula_(res.statusVi));
+    colBuffers[2].push(escapeSpreadsheetFormula_(res.validRangeText));
+    colBuffers[3].push(escapeSpreadsheetFormula_(res.officialUrl));
+    colBuffers[4].push(escapeSpreadsheetFormula_(sanitizeSecrets_(res.notes, apiKey)));
+
+    if (!res.ok && (res.status === 401 || res.status === 402 || res.status === 429)) {
+      stoppedEarlyStatus = res.status;
+      stoppedAtRow = r + 1;
+      break;
+    }
+  }
+
+  writeBatchBuffers_(ctx, cols, colBuffers, colBuffers[0].length);
+
+  const message = stoppedEarlyStatus
+    ? `Đã dừng sớm tại dòng ${stoppedAtRow} do lỗi HTTP ${stoppedEarlyStatus} và lưu ${colBuffers[0].length} dòng hợp đồng mẫu trên "${ctx.targetName}" (${succeededRows} thành công, ${errorRows} lỗi).`
+    : `Đã tra cứu hợp đồng mẫu cho ${processedRows} dòng trên "${ctx.targetName}" (${succeededRows} thành công, ${errorRows} lỗi).`;
+
+  return {
+    ok: errorRows === 0,
+    action: "curated_contract_batch",
+    processedRows,
+    succeededRows,
+    errorRows,
+    targetName: ctx.targetName,
+    canonicalUri: "",
+    statusVi: "",
+    validRangeText: "",
+    officialUrl: "",
+    message,
+  };
+}
+
 // ============================================================================
 // Table resolution & formatting helpers (zero external dependencies)
 // ============================================================================
@@ -1316,6 +1769,7 @@ async function callDosLawApi_(
   const init: RequestInit = {
     method: method.toUpperCase(),
     headers,
+    redirect: "error",
   };
   if (body !== undefined) {
     headers["Content-Type"] = "application/json";
@@ -1532,6 +1986,96 @@ function normalizeLimit_(limit: number, defaultVal: number): number {
 
 function mapEffectivenessStatusVi_(status: string): string {
   return EFFECTIVENESS_STATUS_VI[status] || status || "Chưa rõ";
+}
+
+function mapTemplateEffectivenessStatusVi_(status: string): string {
+  if (status === "valid") {
+    return "Còn hiệu lực";
+  }
+  return mapEffectivenessStatusVi_(status);
+}
+
+function isValidCuratedTemplateId_(value: string): boolean {
+  const trimmed = String(value ?? "").trim();
+  if (trimmed.length < 9 || trimmed.length > 128) {
+    return false;
+  }
+  return CURATED_TEMPLATE_ID_RE.test(trimmed);
+}
+
+function isValidTemplateId_(value: string): boolean {
+  const trimmed = String(value ?? "").trim();
+  if (trimmed.indexOf("curated:") === 0) {
+    return isValidCuratedTemplateId_(trimmed);
+  }
+  if (trimmed.length < 5 || trimmed.length > 200) {
+    return false;
+  }
+  return TEMPLATE_ID_RE.test(trimmed);
+}
+
+function isValidDocxDownloadPath_(value: string): boolean {
+  if (typeof value !== "string" || value.length === 0 || value.length > 160) {
+    return false;
+  }
+  if (!DOCX_DOWNLOAD_PATH_RE.test(value)) {
+    return false;
+  }
+  const innerId = value.slice("/v1/law/templates/".length, -"/docx".length);
+  return isValidCuratedTemplateId_(innerId);
+}
+
+function resolveDocxDownloadUrl_(docxPath: string): string {
+  if (!isValidDocxDownloadPath_(docxPath)) {
+    return "";
+  }
+  return `${DOS_LAW_ORIGIN}${docxPath}`;
+}
+
+function sanitizeOfficialGovDownloadUrl_(url: string): string | null {
+  if (
+    typeof url !== "string" ||
+    url.length === 0 ||
+    url.length > MAX_URL_LENGTH ||
+    CONTROL_OR_SPACE_RE.test(url)
+  ) {
+    return null;
+  }
+
+  let parsed: URL;
+  try {
+    parsed = new URL(url);
+  } catch {
+    return null;
+  }
+
+  if (parsed.protocol !== "https:") {
+    return null;
+  }
+  if (parsed.username || parsed.password) {
+    return null;
+  }
+  if (parsed.port !== "" && parsed.port !== "443") {
+    return null;
+  }
+
+  const host = parsed.hostname.toLowerCase();
+  if (!host || host.startsWith(".") || host.endsWith(".") || host.includes("..")) {
+    return null;
+  }
+
+  const isGovVn = host.endsWith(".gov.vn") && host.length > ".gov.vn".length;
+  const isAllowedApex =
+    host === "vbpl.vn" ||
+    host === "quochoi.vn" ||
+    host.endsWith(".vbpl.vn") ||
+    host.endsWith(".quochoi.vn");
+
+  if (!isGovVn && !isAllowedApex) {
+    return null;
+  }
+
+  return parsed.href;
 }
 
 function mapVerdictVi_(verdict: string): string {

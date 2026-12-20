@@ -10,7 +10,7 @@ Use **DOS Legal Core (`https://api.dos.ai/v1/law`)** directly inside **Microsoft
 
 | File / Workflow | Endpoint | What It Does |
 |---|---|---|
-| [`dos-law-excel.osts`](./dos-law-excel.osts) | `https://api.dos.ai/v1/law` | Ready-to-paste Excel Office Script exposing `main(workbook, apiKey, action, ...)` plus `traCuuLuat`, `kiemTraHieuLuc`, `xacMinhTrichDan`, `runActiveTableBatch`, and `writePreFetchedTableResults`. |
+| [`dos-law-excel.osts`](./dos-law-excel.osts) | `https://api.dos.ai/v1/law` | Ready-to-paste Excel Office Script exposing `main(workbook, apiKey, action, ...)` plus `traCuuLuat`, `kiemTraHieuLuc`, `xacMinhTrichDan`, `runActiveTableBatch`, `writePreFetchedTableResults`, `lookupTemplatesBatch`, `lookupCuratedContractBatch`, `traCuuBieuMau`, and `traCuuHopDongMau`. |
 | [`dos-law-excel-core.mjs`](./dos-law-excel-core.mjs) | `https://api.dos.ai/v1/law` | Zero-dependency Node.js mirror used for offline unit & loopback HTTP verification (`node --test tests/excel-office-scripts-and-skills.test.mjs`). |
 
 ### Actions in `dos-law-excel.osts`
@@ -22,6 +22,10 @@ Use **DOS Legal Core (`https://api.dos.ai/v1/law`)** directly inside **Microsoft
 | `kiem_tra_hieu_luc` *(Excel interactive)* | `kiemTraHieuLuc` | `POST /v1/law/effectiveness` (with `POST /v1/law/citations/verify` fallback for non-URI citations) | Deterministic point-in-time status (`Còn hiệu lực`, `Sửa đổi một phần`, `Hết hiệu lực`, `Chưa có hiệu lực`) with `valid_range` and modifying edges. |
 | `xac_minh_trich_dan` *(Excel interactive)* | `xacMinhTrichDan` | `POST /v1/law/citations/verify` | Anti-hallucination citation check returning verdict, existence, effectiveness on date, Canonical URI, and `official_url`. *(When passed a bare Canonical URI `vn/...`, checks URI existence & effectiveness and labels it `URI tồn tại`.)* |
 | `write_pre_fetched` *(Power Automate flow)* | `writePreFetchedTableResults` | None *(uses JSON from Power Automate's HTTP action)* | Writes Power Automate **HTTP** responses directly into the 5 Vietnamese table columns without calling `fetch()` inside the script. Requires a JSON array matching the table rows 1:1 (`{}` or `null` for blank rows). |
+| `templates_batch` *(Excel interactive)* | `lookupTemplatesBatch` | `GET /v1/law/templates` | Batch-searches official Vietnamese `.gov.vn`/`vbpl.vn`/`quochoi.vn` templates and curated `.docx` contracts per table row (`source_type`: `all`, `curated_contract`, `procedure`, `appendix`), sanitizing every download URL and neutralizing formula injection. |
+| `curated_contract_batch` *(Excel interactive)* | `lookupCuratedContractBatch` | `GET /v1/law/templates/{id}` | Batch-fetches curated contract metadata (`curated:<slug>`, 9..128 chars), returning title, language, placeholders summary, compliance notes, and strictly validated `.docx` download URLs pinned to `https://api.dos.ai`. |
+| `tra_cuu_bieu_mau` *(Excel interactive)* | `traCuuBieuMau` | `GET /v1/law/templates` | Single-item template lookup from `inputText` or the active cell. |
+| `hop_dong_mau` *(Excel interactive)* | `traCuuHopDongMau` | `GET /v1/law/templates/{id}` | Single-item curated contract `.docx` lookup from `inputText` or the active cell (`curated:<slug>`). |
 
 ---
 
