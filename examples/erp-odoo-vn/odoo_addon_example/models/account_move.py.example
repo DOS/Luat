@@ -20,11 +20,15 @@ from odoo.exceptions import UserError
 from odoo.http import request
 
 from ..odoo_dos_law_bridge import (
+    CATALOG_QUERY_MAX_LENGTH,
     DEFAULT_BASE_URL,
+    DosLawApiError,
     InvalidTaxCodeError,
     OdooDosLawBridge,
+    SsrfGuardError,
     WebhookReplayCache,
     WebhookVerificationError,
+    format_catalog_chatter_html,
     verify_legal_watch_webhook,
 )
 
@@ -235,3 +239,72 @@ class DosLegalWatchWebhookController(http.Controller):
             },
             status=200,
         )
+
+    @http.route(
+        "/dos_law/catalog",
+        type="http",
+        auth="user",
+        methods=["GET"],
+        csrf=False,
+    )
+    def browse_legal_catalog(self, **kwargs):
+        """Proxy ``GET /v1/law/catalog`` with ``q`` (<= 160 chars) and ``degraded`` handling."""
+        try:
+            bridge = _get_bridge(request.env)
+        except UserError as exc:
+            return request.make_json_response(
+                {"error": "BRIDGE_NOT_CONFIGURED", "message": str(exc)},
+                headers=[("Cache-Control", "no-store")],
+                status=500,
+            )
+
+        def _optional_int(name: str, default: int | None = None) -> int | None:
+            raw = kwargs.get(name)
+            if raw is None or str(raw).strip() == "":
+                return default
+            try:
+                return int(str(raw).strip())
+            except ValueError as exc:
+                raise ValueError(f"{name} must be an integer.") from exc
+
+        try:
+            page_val = _optional_int("page", 1)
+            limit_val = _optional_int("limit", 20)
+            result = bridge.browse_catalog(
+                q=kwargs.get("q"),
+                domain=kwargs.get("domain"),
+                doc_type=kwargs.get("doc_type"),
+                status=kwargs.get("status"),
+                year=_optional_int("year"),
+                page=1 if page_val is None else page_val,
+                limit=20 if limit_val is None else limit_val,
+            )
+        except SsrfGuardError as exc:
+            return request.make_json_response(
+                {"error": "UPSTREAM_BLOCKED", "message": str(exc)},
+                headers=[("Cache-Control", "no-store")],
+                status=502,
+            )
+        except ValueError as exc:
+            return request.make_json_response(
+                {
+                    "error": "INVALID_CATALOG_QUERY",
+                    "max_query_length": CATALOG_QUERY_MAX_LENGTH,
+                    "message": str(exc),
+                },
+                headers=[("Cache-Control", "no-store")],
+                status=400,
+            )
+        except DosLawApiError as exc:
+            return request.make_json_response(
+                {
+                    "error": "UPSTREAM_UNAVAILABLE",
+                    "upstream_status": exc.status_code,
+                    "message": str(exc),
+                },
+                headers=[("Cache-Control", "no-store")],
+                status=502,
+            )
+
+        headers = [("Cache-Control", "no-store")] if result.get("degraded") else []
+        return request.make_json_response(result, headers=headers, status=200)

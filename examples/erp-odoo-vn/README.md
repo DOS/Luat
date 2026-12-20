@@ -10,7 +10,7 @@ Built strictly with the **Python standard library** — no third-party runtime p
 
 | File | Purpose |
 | --- | --- |
-| [`odoo_dos_law_bridge.py`](./odoo_dos_law_bridge.py) | Zero-dependency HTTP bridge, Vietnamese MST/CCCD validator (`10`, `10-3`, `12`-digit CCCD), `res.partner` screening (`POST /v1/law/risk/lookup`), fail-closed `account.move` vendor bill gate (`POST /v1/law/risk/invoice-check`), HMAC-SHA256 Legal Watch webhook verifier, Chatter enrichment (`POST /v1/law/compliance/impact` with VBHN separation + `GET /v1/law/case-law`), strict HTTPS/loopback SSRF guard (redirects disabled), and `redact_secrets`. |
+| [`odoo_dos_law_bridge.py`](./odoo_dos_law_bridge.py) | Zero-dependency HTTP bridge, Vietnamese MST/CCCD validator (`10`, `10-3`, `12`-digit CCCD), `res.partner` screening (`POST /v1/law/risk/lookup`), fail-closed `account.move` vendor bill gate (`POST /v1/law/risk/invoice-check`), HMAC-SHA256 Legal Watch webhook verifier, Chatter enrichment (`POST /v1/law/compliance/impact` with VBHN separation + `GET /v1/law/case-law`), legal catalog search (`GET /v1/law/catalog` with `q` <= 160 chars & `degraded` Chatter banner), strict HTTPS/loopback SSRF guard (redirects disabled), and `redact_secrets`. |
 | [`odoo_addon_example/__manifest__.py.example`](./odoo_addon_example/__manifest__.py.example) | Drop-in Odoo 17/18 addon manifest depending on `account`, `l10n_vn`, and `mail`. |
 | [`odoo_addon_example/models/account_move.py.example`](./odoo_addon_example/models/account_move.py.example) | Drop-in Odoo 17/18 model inheritance (`res.partner`, `account.move.action_post`) and `/dos_law/webhook/legal_watch` HTTP controller. |
 | [`test_odoo_bridge.py`](./test_odoo_bridge.py) | 100% offline `unittest` suite running against a loopback mock DOS Legal Core HTTP server. |
@@ -23,6 +23,7 @@ Built strictly with the **Python standard library** — no third-party runtime p
 | `account.move` vendor bill pre-posting gate | `POST /v1/law/risk/invoice-check` | Evaluates point-in-time `invoice_date` against historical tax notice windows and Gate-4 statutory cashless thresholds (20M VND before `2025-07-01`, 5M VND on/after `2025-07-01`). Preserves `issued_before_notice` (`decision="ALLOW_WITH_DOSSIER"`) and fails closed (`decision="HOLD"`, `block_posting=True`) on `HIGH`, `CRITICAL`, `UNVERIFIED`, unapproved Gate-4 rules, or any non-2xx/network/redirect error. |
 | Legal Watch Chatter impact enrichment | `POST /v1/law/compliance/impact` | Strictly separates **operative amending statutes** (`operative_amending_acts` / `amending_doc_number`) from editorial **VBHN (Văn bản hợp nhất)** consolidated texts (`consolidated_source_doc_number`, marked non-operative). Always preserves `human_review_required=True`. |
 | Supreme Court Precedents enrichment | `GET /v1/law/case-law` | Filters to verified `https://anle.toaan.gov.vn/` portal URLs and preserves precedent `status` (`active`, `superseded`, `revoked`), flagging non-active precedents in Chatter. |
+| Legal catalog search (`q` + `degraded`) | `GET /v1/law/catalog` | Trims `q`, omits whitespace-only values, raises `ValueError` before HTTP if `len(q) > 160` (`CATALOG_QUERY_MAX_LENGTH`), flags VBHN texts as editorial references (`is_vbhn`, `is_reference_only`), and propagates `degraded: True` with `degraded_warning`, `Cache-Control: no-store`, and XSS-safe Chatter banner (`format_catalog_chatter_html`). |
 
 ## Quickstart (Standalone Python)
 
@@ -51,6 +52,11 @@ decision = bridge.evaluate_vendor_bill(
 )
 if decision.block_posting:
     raise RuntimeError(f"HOLD: {decision.reason}")
+
+# 3. Search legal catalog with q (max 160 chars) & degraded warning banner
+catalog = bridge.browse_catalog(q="hóa đơn điện tử", domain="tax", year=2025, page=1, limit=20)
+if catalog["degraded"]:
+    print(catalog["degraded_warning"])  # Cache-Control: no-store
 ```
 
 ## Security Controls
