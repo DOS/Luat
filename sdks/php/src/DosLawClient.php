@@ -2171,7 +2171,9 @@ final class DosLawClient
     }
 
     /**
-     * Extract filename from a Content-Disposition header (supports RFC 5987 `filename*` and `filename`).
+     * Extract and sanitize filename from a Content-Disposition header
+     * (supports RFC 5987 `filename*` with optional language tag and `filename`).
+     * Rejects path separators, traversal segments, and ASCII control characters.
      */
     private static function parseContentDispositionFilename(string $header): ?string
     {
@@ -2179,26 +2181,36 @@ final class DosLawClient
         if ($trimmed === '') {
             return null;
         }
-        if (preg_match("/filename\\*\\s*=\\s*(?:UTF-8|utf-8)''([^;\\r\\n]+)/i", $trimmed, $m) === 1) {
-            $decoded = trim(rawurldecode(trim($m[1], " \t\"'")));
-            if ($decoded !== '') {
-                return $decoded;
+        if (preg_match("/(?:^|[;\\s])filename\\*\\s*=\\s*utf-8'[^']*'([^;\\r\\n]+)/i", $trimmed, $m) === 1) {
+            $decoded = rawurldecode(trim($m[1], " \t\"'"));
+            $safe = self::sanitizeContentDispositionFilename($decoded);
+            if ($safe !== null) {
+                return $safe;
             }
+            return null;
         }
-        if (preg_match('/filename\s*=\s*"((?:[^"\\\\]|\\\\.)*)"/i', $trimmed, $m) === 1) {
-            $unescaped = trim(stripslashes($m[1]));
-            if ($unescaped !== '') {
-                return $unescaped;
-            }
+        if (preg_match('/(?:^|[;\s])filename\s*=\s*"((?:[^"\\\\]|\\\\.)*)"/i', $trimmed, $m) === 1) {
+            return self::sanitizeContentDispositionFilename($m[1]);
         }
-        if (preg_match('/filename\s*=\s*([^;\s\r\n]+)/i', $trimmed, $m) === 1) {
+        if (preg_match('/(?:^|[;\s])filename\s*=\s*([^;\s\r\n]+)/i', $trimmed, $m) === 1) {
             $plain = trim($m[1], " \t\"'");
-            if ($plain !== '') {
-                return $plain;
-            }
+            return self::sanitizeContentDispositionFilename($plain);
         }
 
         return null;
+    }
+
+    private static function sanitizeContentDispositionFilename(string $name): ?string
+    {
+        $trimmed = trim($name);
+        if ($trimmed === '' || $trimmed === '.' || $trimmed === '..') {
+            return null;
+        }
+        if (preg_match('/[\x00-\x1F\x7F\/\\\\]/', $trimmed) === 1) {
+            return null;
+        }
+
+        return $trimmed;
     }
 
     /**

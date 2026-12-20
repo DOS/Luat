@@ -2001,6 +2001,37 @@ runTest('Curated Contract Templates & binary .docx download', static function ()
             'reject non-curated ID in downloadTemplateDocx: ' . json_encode($badId)
         );
     }
+
+    // Content-Disposition filename sanitization (RFC 5987 language tag, param boundary, traversal/control-char rejection)
+    $cdCases = [
+        ['attachment; filename*=UTF-8\'vi\'hdld-vi.docx', 'hdld-vi.docx'],
+        ['attachment; xfilename="wrong.docx"; filename="right.docx"', 'right.docx'],
+        ['attachment; filename="../../evil.docx"', null],
+        ['attachment; filename="/etc/passwd"', null],
+        ['attachment; filename="..\\evil.docx"', null],
+        ['attachment; filename="."', null],
+        ['attachment; filename=".."', null],
+        ["attachment; filename*=UTF-8''..%2F..%2Fevil.docx", null],
+        ["attachment; filename*=UTF-8''evil%00.docx", null],
+        ["attachment; filename=\"a\r\nb.docx\"", null],
+    ];
+    foreach ($cdCases as $idx => [$cdHeader, $expectedFn]) {
+        $cdClient = new DosLawClient(
+            apiKey: 'dos_sk_cd_test',
+            baseUrl: 'https://api.dos.ai/v1/law',
+            maxRetries: 0,
+            transport: static fn (): array => [
+                'status' => 200,
+                'headers' => [
+                    'content-type' => 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+                    'content-disposition' => $cdHeader,
+                ],
+                'body' => $rawDocxBytes,
+            ],
+        );
+        $cdRes = $cdClient->downloadTemplateDocx('curated:hdld-test');
+        assertSame($expectedFn, $cdRes['filename'], sprintf('Content-Disposition case[%d] (%s)', $idx, $cdHeader));
+    }
 });
 
 echo sprintf("\nSummary: %d passed, %d failed\n", $passed, $failed);

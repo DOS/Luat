@@ -716,3 +716,39 @@ func TestCuratedTemplatesAndDownloadDocx(t *testing.T) {
 		}
 	}
 }
+
+func TestParseContentDispositionFilenameSanitization(t *testing.T) {
+	validCases := []struct {
+		header string
+		want   string
+	}{
+		{`attachment; filename="hdld-01.docx"`, "hdld-01.docx"},
+		{`attachment; filename=hdld-01.docx`, "hdld-01.docx"},
+		{`attachment; filename*=UTF-8''nda-song-ngu%202026.docx`, "nda-song-ngu 2026.docx"},
+		{`attachment; filename*=UTF-8'vi'hdld-vi.docx`, "hdld-vi.docx"},
+		{`attachment; xfilename="wrong.docx"; filename="right.docx"`, "right.docx"},
+	}
+	for _, tc := range validCases {
+		if got := parseContentDispositionFilename(tc.header); got != tc.want {
+			t.Errorf("parseContentDispositionFilename(%q) = %q, want %q", tc.header, got, tc.want)
+		}
+	}
+
+	unsafeHeaders := []string{
+		"",
+		`attachment`,
+		`attachment; filename="../../evil.docx"`,
+		`attachment; filename="/etc/passwd"`,
+		`attachment; filename="..\\evil.docx"`,
+		`attachment; filename="."`,
+		`attachment; filename=".."`,
+		`attachment; filename*=UTF-8''..%2F..%2Fevil.docx`,
+		`attachment; filename*=UTF-8''evil%00.docx`,
+		"attachment; filename=\"a\r\nb.docx\"",
+	}
+	for _, h := range unsafeHeaders {
+		if got := parseContentDispositionFilename(h); got != "" {
+			t.Errorf("parseContentDispositionFilename(%q) = %q, want empty", h, got)
+		}
+	}
+}

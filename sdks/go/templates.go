@@ -589,6 +589,20 @@ func (c *Client) GetTemplate(ctx context.Context, id string, opts *GetTemplateOp
 	return c.GetTemplateByID(ctx, id, opts)
 }
 
+func sanitizeContentDispositionFilename(name string) string {
+	trimmed := strings.TrimSpace(name)
+	if trimmed == "" || trimmed == "." || trimmed == ".." {
+		return ""
+	}
+	for i := 0; i < len(trimmed); i++ {
+		b := trimmed[i]
+		if b < 0x20 || b == 0x7f || b == '/' || b == '\\' {
+			return ""
+		}
+	}
+	return trimmed
+}
+
 func parseContentDispositionFilename(headerValue string) string {
 	trimmed := strings.TrimSpace(headerValue)
 	if trimmed == "" {
@@ -596,9 +610,7 @@ func parseContentDispositionFilename(headerValue string) string {
 	}
 	_, params, err := mime.ParseMediaType(trimmed)
 	if err == nil {
-		if fn := strings.TrimSpace(params["filename"]); fn != "" {
-			return fn
-		}
+		return sanitizeContentDispositionFilename(params["filename"])
 	}
 	return ""
 }
