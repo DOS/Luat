@@ -1,0 +1,72 @@
+{
+  "$schema": "https://www.raycast.com/schemas/extension.json",
+  "name": "dos-law-quick-lookup",
+  "title": "DOS Legal Quick Lookup (Luat.app)",
+  "description": "Instant macOS/Windows desktop lookup for Vietnamese laws, Supreme Court Precedents (Án lệ TANDTC), citation verification, and MST vendor/invoice risk via api.dos.ai/v1/law.",
+  "icon": "command-icon.png",
+  "author": "dos-ai",
+  "license": "Apache-2.0",
+  "categories": [
+    "Productivity",
+    "Developer Tools",
+    "Finance"
+  ],
+  "type": "module",
+  "engines": {
+    "node": ">=22.0.0"
+  },
+  "commands": [
+    {
+      "name": "search-laws",
+      "title": "Search Vietnamese Laws",
+      "subtitle": "DOS Legal",
+      "description": "Hybrid bitemporal Vietnamese legal search with EvidencePack grounding (POST /v1/law/search).",
+      "mode": "view"
+    },
+    {
+      "name": "search-precedents",
+      "title": "Search Supreme Court Precedents (Án lệ)",
+      "subtitle": "DOS Legal",
+      "description": "Browse and inspect official TANDTC precedents with verified anle.toaan.gov.vn links (GET /v1/law/case-law).",
+      "mode": "view"
+    },
+    {
+      "name": "check-vendor-risk",
+      "title": "Check MST Vendor & Invoice Risk",
+      "subtitle": "DOS Legal",
+      "description": "Verify Vietnamese MST/CCCD tax-ID status and point-in-time e-invoice vendor risk (POST /v1/law/risk/lookup & /risk/invoice-check).",
+      "mode": "view"
+    },
+    {
+      "name": "verify-citation",
+      "title": "Verify Legal Citation",
+      "subtitle": "DOS Legal",
+      "description": "Anti-hallucination legal citation verification against Vietnamese statutory text (POST /v1/law/citations/verify).",
+      "mode": "view"
+    }
+  ],
+  "preferences": [
+    {
+      "name": "dosApiKey",
+      "type": "password",
+      "required": true,
+      "title": "DOS.AI API Key",
+      "description": "Your DOS.AI API key (dos_sk_...) managed via https://luat.app/api-mcp. Stored encrypted in Raycast Preferences.",
+      "placeholder": "dos_sk_..."
+    },
+    {
+      "name": "baseUrl",
+      "type": "textfield",
+      "required": false,
+      "default": "https://api.dos.ai/v1/law",
+      "title": "DOS Legal API Base URL",
+      "description": "Canonical DOS Legal REST v1 base URL (HTTPS required; loopback HTTP allowed for local offline tests)."
+    }
+  ],
+  "scripts": {
+    "test": "node --test test/raycast.test.mjs"
+  },
+  "peerDependencies": {
+    "@raycast/api": "^1.86.0"
+  }
+}

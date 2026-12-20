@@ -1,0 +1,481 @@
+/**
+ * Raycast React UI command wrappers for DOS Legal Quick Lookup (Luat.app).
+ *
+ * To run inside Raycast (`ray develop`), install `@raycast/api` and create thin
+ * 1-line command entrypoints matching `package.json` `commands[].name`:
+ *   - `src/search-laws.tsx`       -> `export { SearchLawsCommand as default } from "./commands";`
+ *   - `src/search-precedents.tsx` -> `export { SearchPrecedentsCommand as default } from "./commands";`
+ *   - `src/check-vendor-risk.tsx` -> `export { CheckVendorRiskCommand as default } from "./commands";`
+ *   - `src/verify-citation.tsx`   -> `export { VerifyCitationCommand as default } from "./commands";`
+ *
+ * All API calls, SSRF guards, MST validation, secret redaction, and fail-closed
+ * decision logic live in the zero-dependency `./core.mjs` module.
+ *
+ * @license Apache-2.0
+ */
+
+import React, { useEffect, useState } from "react";
+import {
+  Action,
+  ActionPanel,
+  Detail,
+  Form,
+  List,
+  Toast,
+  getPreferenceValues,
+  showToast,
+} from "@raycast/api";
+import {
+  CASE_LAW_DOMAINS,
+  DEFAULT_BASE_URL,
+  checkVendorRiskCommand,
+  getPrecedentDetailCommand,
+  redactSecrets,
+  searchLawsCommand,
+  searchPrecedentsCommand,
+  verifyCitationCommand,
+} from "./core.mjs";
+
+interface DosPreferences {
+  dosApiKey: string;
+  baseUrl?: string;
+}
+
+function readPrefs(): DosPreferences {
+  const prefs = getPreferenceValues<DosPreferences>();
+  return {
+    dosApiKey: prefs.dosApiKey,
+    baseUrl: prefs.baseUrl?.trim() || DEFAULT_BASE_URL,
+  };
+}
+
+/* ============================================================================
+ * 1. Search Vietnamese Laws (`search-laws`)
+ * ============================================================================ */
+
+export function SearchLawsCommand() {
+  const [searchText, setSearchText] = useState("");
+  const [isLoading, setIsLoading] = useState(false);
+  const [items, setItems] = useState<Array<any>>([]);
+  const [refusalMarkdown, setRefusalMarkdown] = useState<string | null>(null);
+
+  useEffect(() => {
+    const query = searchText.trim();
+    if (query.length < 2) {
+      setItems([]);
+      setRefusalMarkdown(null);
+      return;
+    }
+
+    let cancelled = false;
+    const timer = setTimeout(async () => {
+      setIsLoading(true);
+      const prefs = readPrefs();
+      try {
+        const result = await searchLawsCommand(prefs, { query, limit: 15 });
+        if (cancelled) return;
+        if (!result.ok && result.errorCode) {
+          setItems([]);
+          setRefusalMarkdown(null);
+          await showToast({
+            style: Toast.Style.Failure,
+            title: `Law search failed (${result.errorCode})`,
+            message: redactSecrets(result.errorMessage, [prefs.dosApiKey]),
+          });
+        } else if (result.decision === "REFUSE") {
+          setItems([]);
+          setRefusalMarkdown(result.markdown);
+        } else {
+          setRefusalMarkdown(null);
+          setItems(result.items);
+        }
+      } catch (err) {
+        if (!cancelled) {
+          await showToast({
+            style: Toast.Style.Failure,
+            title: "Law search failed",
+            message: redactSecrets(err instanceof Error ? err.message : String(err), [
+              prefs.dosApiKey,
+            ]),
+          });
+        }
+      } finally {
+        if (!cancelled) setIsLoading(false);
+      }
+    }, 300);
+
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
+  }, [searchText]);
+
+  return (
+    <List
+      isLoading={isLoading}
+      isShowingDetail={items.length > 0}
+      onSearchTextChange={setSearchText}
+      searchBarPlaceholder="Search Vietnamese laws (e.g., hóa đơn điện tử Nghị định 123)..."
+      throttle
+    >
+      {refusalMarkdown ? (
+        <List.EmptyView
+          title="Insufficient Legal Evidence (Fail-Closed)"
+          description="No primary statutory evidence met the confidence threshold. Refine your query."
+        />
+      ) : (
+        items.map((item) => (
+          <List.Item
+            key={item.id}
+            title={item.title}
+            subtitle={item.subtitle}
+            accessories={item.accessories}
+            detail={<List.Item.Detail markdown={item.detailMarkdown} />}
+            actions={
+              <ActionPanel>
+                <Action.CopyToClipboard
+                  title="Copy Canonical URI"
+                  content={item.nodeUri}
+                />
+                <Action.CopyToClipboard
+                  title="Copy Markdown Summary"
+                  content={item.detailMarkdown}
+                />
+                {item.officialUrl ? (
+                  <Action.OpenInBrowser
+                    title="Open Official Portal"
+                    url={item.officialUrl}
+                  />
+                ) : null}
+              </ActionPanel>
+            }
+          />
+        ))
+      )}
+    </List>
+  );
+}
+
+/* ============================================================================
+ * 2. Search Supreme Court Precedents (`search-precedents`)
+ * ============================================================================ */
+
+function PrecedentDetailView({ slug }: { slug: string }) {
+  const [isLoading, setIsLoading] = useState(true);
+  const [markdown, setMarkdown] = useState("Loading precedent...");
+  const [officialUrl, setOfficialUrl] = useState<string | null>(null);
+
+  useEffect(() => {
+    let cancelled = false;
+    (async () => {
+      const prefs = readPrefs();
+      try {
+        const res = await getPrecedentDetailCommand(prefs, slug);
+        if (!cancelled) {
+          setMarkdown(res.markdown);
+          setOfficialUrl(res.detail?.officialUrl ?? null);
+        }
+      } catch (err) {
+        if (!cancelled) {
+          setMarkdown(
+            `# Error\n\n${redactSecrets(err instanceof Error ? err.message : String(err), [prefs.dosApiKey])}`
+          );
+        }
+      } finally {
+        if (!cancelled) setIsLoading(false);
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [slug]);
+
+  return (
+    <Detail
+      isLoading={isLoading}
+      markdown={markdown}
+      actions={
+        <ActionPanel>
+          <Action.CopyToClipboard title="Copy Precedent Markdown" content={markdown} />
+          {officialUrl ? (
+            <Action.OpenInBrowser
+              title="Open on anle.toaan.gov.vn"
+              url={officialUrl}
+            />
+          ) : null}
+        </ActionPanel>
+      }
+    />
+  );
+}
+
+export function SearchPrecedentsCommand() {
+  const [searchText, setSearchText] = useState("");
+  const [domain, setDomain] = useState("");
+  const [isLoading, setIsLoading] = useState(false);
+  const [items, setItems] = useState<Array<any>>([]);
+
+  useEffect(() => {
+    let cancelled = false;
+    const timer = setTimeout(async () => {
+      setIsLoading(true);
+      const prefs = readPrefs();
+      try {
+        const res = await searchPrecedentsCommand(prefs, {
+          q: searchText.trim() || undefined,
+          domain: domain || undefined,
+          limit: 20,
+        });
+        if (!cancelled) {
+          if (!res.ok) {
+            setItems([]);
+            await showToast({
+              style: Toast.Style.Failure,
+              title: `Precedent search failed (${res.errorCode})`,
+              message: redactSecrets(res.errorMessage, [prefs.dosApiKey]),
+            });
+          } else {
+            setItems(res.items);
+          }
+        }
+      } catch (err) {
+        if (!cancelled) {
+          await showToast({
+            style: Toast.Style.Failure,
+            title: "Precedent search failed",
+            message: redactSecrets(err instanceof Error ? err.message : String(err), [
+              prefs.dosApiKey,
+            ]),
+          });
+        }
+      } finally {
+        if (!cancelled) setIsLoading(false);
+      }
+    }, 250);
+
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
+  }, [searchText, domain]);
+
+  return (
+    <List
+      isLoading={isLoading}
+      isShowingDetail={items.length > 0}
+      onSearchTextChange={setSearchText}
+      searchBarPlaceholder="Search Supreme Court Precedents (Án lệ TANDTC)..."
+      searchBarAccessory={
+        <List.Dropdown tooltip="Filter by Legal Domain" onChange={setDomain}>
+          <List.Dropdown.Item title="All Domains" value="" />
+          {CASE_LAW_DOMAINS.map((d) => (
+            <List.Dropdown.Item key={d} title={d} value={d} />
+          ))}
+        </List.Dropdown>
+      }
+      throttle
+    >
+      {items.map((item) => (
+        <List.Item
+          key={item.id}
+          title={item.title}
+          subtitle={item.subtitle}
+          accessories={item.accessories}
+          detail={<List.Item.Detail markdown={item.detailMarkdown} />}
+          actions={
+            <ActionPanel>
+              <Action.Push
+                title="View Full Precedent Text"
+                target={<PrecedentDetailView slug={item.slug} />}
+              />
+              {item.officialUrl ? (
+                <Action.OpenInBrowser
+                  title="Open on anle.toaan.gov.vn"
+                  url={item.officialUrl}
+                />
+              ) : null}
+              <Action.CopyToClipboard
+                title="Copy Precedent Summary"
+                content={item.detailMarkdown}
+              />
+            </ActionPanel>
+          }
+        />
+      ))}
+    </List>
+  );
+}
+
+/* ============================================================================
+ * 3. Check MST Vendor & Invoice Risk (`check-vendor-risk`)
+ * ============================================================================ */
+
+export function CheckVendorRiskCommand() {
+  const [markdown, setMarkdown] = useState<string | null>(null);
+  const [isLoading, setIsLoading] = useState(false);
+
+  async function handleSubmit(values: {
+    taxCode: string;
+    invoiceDate?: string;
+    invoiceAmountVnd?: string;
+  }) {
+    setIsLoading(true);
+    const prefs = readPrefs();
+    try {
+      const amount =
+        values.invoiceAmountVnd && values.invoiceAmountVnd.trim()
+          ? Number(values.invoiceAmountVnd.trim())
+          : undefined;
+
+      const result = await checkVendorRiskCommand(prefs, {
+        tax_code: values.taxCode,
+        invoice_date: values.invoiceDate?.trim() || undefined,
+        invoice_amount_vnd: amount,
+      });
+
+      setMarkdown(result.markdown);
+      await showToast({
+        style:
+          result.decision === "ALLOW"
+            ? Toast.Style.Success
+            : Toast.Style.Failure,
+        title: `Vendor Risk: ${result.decision} (${result.riskLevel})`,
+      });
+    } catch (err) {
+      await showToast({
+        style: Toast.Style.Failure,
+        title: "Validation or request error",
+        message: redactSecrets(err instanceof Error ? err.message : String(err), [
+          prefs.dosApiKey,
+        ]),
+      });
+    } finally {
+      setIsLoading(false);
+    }
+  }
+
+  if (markdown) {
+    return (
+      <Detail
+        markdown={markdown}
+        actions={
+          <ActionPanel>
+            <Action.CopyToClipboard title="Copy Risk Report" content={markdown} />
+            <Action title="Check Another MST" onAction={() => setMarkdown(null)} />
+          </ActionPanel>
+        }
+      />
+    );
+  }
+
+  return (
+    <Form
+      isLoading={isLoading}
+      actions={
+        <ActionPanel>
+          <Action.SubmitForm title="Check Vendor Risk" onSubmit={handleSubmit} />
+        </ActionPanel>
+      }
+    >
+      <Form.TextField
+        id="taxCode"
+        title="Vietnamese MST / CCCD"
+        placeholder="0101234567, 0101234567-001, or 001090012345"
+      />
+      <Form.TextField
+        id="invoiceDate"
+        title="Invoice Date (Optional)"
+        placeholder="YYYY-MM-DD (runs point-in-time /risk/invoice-check)"
+      />
+      <Form.TextField
+        id="invoiceAmountVnd"
+        title="Invoice Amount VND (Optional)"
+        placeholder="e.g., 15000000"
+      />
+    </Form>
+  );
+}
+
+/* ============================================================================
+ * 4. Verify Legal Citation (`verify-citation`)
+ * ============================================================================ */
+
+export function VerifyCitationCommand() {
+  const [markdown, setMarkdown] = useState<string | null>(null);
+  const [isLoading, setIsLoading] = useState(false);
+
+  async function handleSubmit(values: {
+    claimText: string;
+    citedDocNumber: string;
+    citedArticle?: string;
+    asOfDate?: string;
+  }) {
+    setIsLoading(true);
+    const prefs = readPrefs();
+    try {
+      const result = await verifyCitationCommand(prefs, {
+        claim_text: values.claimText,
+        cited_doc_number: values.citedDocNumber,
+        cited_article: values.citedArticle?.trim() || undefined,
+        as_of_date: values.asOfDate?.trim() || undefined,
+      });
+      setMarkdown(result.markdown);
+    } catch (err) {
+      await showToast({
+        style: Toast.Style.Failure,
+        title: "Citation check failed",
+        message: redactSecrets(err instanceof Error ? err.message : String(err), [
+          prefs.dosApiKey,
+        ]),
+      });
+    } finally {
+      setIsLoading(false);
+    }
+  }
+
+  if (markdown) {
+    return (
+      <Detail
+        markdown={markdown}
+        actions={
+          <ActionPanel>
+            <Action.CopyToClipboard title="Copy Verification Report" content={markdown} />
+            <Action title="Verify Another Citation" onAction={() => setMarkdown(null)} />
+          </ActionPanel>
+        }
+      />
+    );
+  }
+
+  return (
+    <Form
+      isLoading={isLoading}
+      actions={
+        <ActionPanel>
+          <Action.SubmitForm title="Verify Citation" onSubmit={handleSubmit} />
+        </ActionPanel>
+      }
+    >
+      <Form.TextArea
+        id="claimText"
+        title="Legal Claim"
+        placeholder="Paste the legal statement to verify..."
+      />
+      <Form.TextField
+        id="citedDocNumber"
+        title="Cited Document Number"
+        placeholder="e.g., 123/2020/NĐ-CP"
+      />
+      <Form.TextField
+        id="citedArticle"
+        title="Cited Article / Clause (Optional)"
+        placeholder="e.g., Điều 10 Khoản 2"
+      />
+      <Form.TextField
+        id="asOfDate"
+        title="As-Of Date (Optional)"
+        placeholder="YYYY-MM-DD"
+      />
+    </Form>
+  );
+}
