@@ -89,6 +89,7 @@ var regulatoryImpactAdvertised = cfg.EnableRegulatoryImpact;
 var caseLawAdvertised = cfg.EnableCaseLaw;
 var templatesAdvertised = cfg.EnableTemplates;
 var curatedDocxAdvertised = cfg.EnableCuratedDocx;
+var catalogQueryAdvertised = cfg.EnableCatalogQuery;
 
 if (modes.Contains("all") || modes.Contains("mcp"))
 {
@@ -144,7 +145,8 @@ if (modes.Contains("all") || modes.Contains("rest"))
             regulatoryImpactAdvertised,
             caseLawAdvertised,
             templatesAdvertised,
-            curatedDocxAdvertised);
+            curatedDocxAdvertised,
+            catalogQueryAdvertised);
     }
     else if (!modes.Contains("all"))
     {
@@ -358,6 +360,16 @@ static void VerifyConstants(Reporter rep, ConstantsExpectation want)
     rep.Check(
         LawConstants.AnleSourceUrlPrefix == "https://anle.toaan.gov.vn/",
         $"AnleSourceUrlPrefix = '{LawConstants.AnleSourceUrlPrefix}', want 'https://anle.toaan.gov.vn/'");
+
+    rep.Check(
+        LawConstants.CatalogQueryMaxLength == 160,
+        $"CatalogQueryMaxLength = {LawConstants.CatalogQueryMaxLength}, want 160");
+    if (want.CatalogQueryMaxLength is { } wantCatalogQueryMaxLength)
+    {
+        rep.Check(
+            LawConstants.CatalogQueryMaxLength == wantCatalogQueryMaxLength,
+            $"CatalogQueryMaxLength = {LawConstants.CatalogQueryMaxLength}, want {wantCatalogQueryMaxLength}");
+    }
 
     string[] canonicalTemplateSourceTypes = ["procedure_attachment", "statutory_appendix", "curated_contract"];
     rep.Check(
@@ -765,7 +777,8 @@ static async Task<List<string>?> VerifyRestAsync(
     bool enableRegulatoryImpact,
     bool enableCaseLaw,
     bool enableTemplates,
-    bool enableCuratedDocx)
+    bool enableCuratedDocx,
+    bool enableCatalogQuery)
 {
     if (!TryRequireLoopbackEndpoint(baseUrl, "REST", out var loopErr))
     {
@@ -804,8 +817,26 @@ static async Task<List<string>?> VerifyRestAsync(
             Limit = 20,
             Scope = JurisdictionScope.All,
             Province = "ho-chi-minh",
+            Q = enableCatalogQuery ? "  hóa đơn điện tử  " : null,
         }, ct);
         rep.Check(cat.Items.Count == 3 && cat.Facets.TotalDocuments == 3 && cat.Facets.CountsByScope?.Count == 2, "BrowseCatalog response mismatch");
+        if (enableCatalogQuery)
+        {
+            var rejectedOverlong = false;
+            try
+            {
+                await client.BrowseCatalogAsync(new BrowseCatalogRequest
+                {
+                    Q = new string('a', LawConstants.CatalogQueryMaxLength + 1),
+                }, ct);
+            }
+            catch (ArgumentException)
+            {
+                rejectedOverlong = true;
+            }
+
+            rep.Check(rejectedOverlong, "BrowseCatalog must reject q > 160 characters client-side");
+        }
 
         // 2. SearchLaws -> POST /search
         var pack = await client.SearchLawsAsync(new SearchLawsRequest
@@ -1216,6 +1247,12 @@ static async Task<List<string>?> VerifyRestAsync(
             qCatalog.GetValueOrDefault("doc_type") == "nghi_dinh" &&
             qCatalog.GetValueOrDefault("province") == "ho-chi-minh",
             $"BrowseCatalog query mismatch: {captured[0].RawQuery}");
+        if (enableCatalogQuery)
+        {
+            rep.Check(
+                qCatalog.GetValueOrDefault("q") == "hóa đơn điện tử",
+                $"BrowseCatalog q query mismatch: {captured[0].RawQuery}");
+        }
 
         var qArticle = ParseQuery(captured[2].RawQuery);
         rep.Check(
@@ -1622,6 +1659,9 @@ internal sealed class ConstantsExpectation
 
     [JsonPropertyName("curatedContractCategories")]
     public List<string>? CuratedContractCategories { get; set; }
+
+    [JsonPropertyName("catalogQueryMaxLength")]
+    public int? CatalogQueryMaxLength { get; set; }
 }
 
 internal sealed class ConformanceInput
@@ -1667,6 +1707,9 @@ internal sealed class ConformanceInput
 
     [JsonPropertyName("enableCuratedDocx")]
     public bool EnableCuratedDocx { get; set; }
+
+    [JsonPropertyName("enableCatalogQuery")]
+    public bool EnableCatalogQuery { get; set; }
 }
 
 internal sealed class HmacVectorOutput

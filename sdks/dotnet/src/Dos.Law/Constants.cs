@@ -29,6 +29,9 @@ public static class LawConstants
     /// <summary>Canonical official Supreme People's Court Án lệ portal URL prefix.</summary>
     public const string AnleSourceUrlPrefix = "https://anle.toaan.gov.vn/";
 
+    /// <summary>Maximum allowed trimmed length for the optional <c>q</c> search parameter on <c>GET /catalog</c>.</summary>
+    public const int CatalogQueryMaxLength = 160;
+
     /// <summary>All 13 canonical DOS Legal API error codes in schema order.</summary>
     public static IReadOnlyList<string> LawErrorCodes { get; } = Array.AsReadOnly(
     [

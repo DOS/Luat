@@ -133,6 +133,7 @@ public final class ConformanceMain {
         boolean caseLawAdvertised = Boolean.TRUE.equals(cfg.get("enableCaseLaw"));
         boolean templatesAdvertised = Boolean.TRUE.equals(cfg.get("enableTemplates"));
         boolean curatedDocxAdvertised = Boolean.TRUE.equals(cfg.get("enableCuratedDocx"));
+        boolean catalogQueryAdvertised = Boolean.TRUE.equals(cfg.get("enableCatalogQuery"));
 
         if (modes.contains("all") || modes.contains("mcp")) {
             String mcpEndpoint = Json.asString(cfg.get("mcpEndpoint"));
@@ -183,7 +184,8 @@ public final class ConformanceMain {
                     regulatoryImpactAdvertised,
                     caseLawAdvertised,
                     templatesAdvertised,
-                    curatedDocxAdvertised
+                    curatedDocxAdvertised,
+                    catalogQueryAdvertised
                 );
                 if (routes != null) {
                     output.put("restRoutes", routes);
@@ -359,6 +361,14 @@ public final class ConformanceMain {
 
         rep.check("https://anle.toaan.gov.vn/".equals(LawConstants.ANLE_SOURCE_URL_PREFIX),
             "ANLE_SOURCE_URL_PREFIX = '" + LawConstants.ANLE_SOURCE_URL_PREFIX + "'");
+
+        rep.check(LawConstants.CATALOG_QUERY_MAX_LENGTH == 160,
+            "CATALOG_QUERY_MAX_LENGTH = " + LawConstants.CATALOG_QUERY_MAX_LENGTH + ", want 160");
+        Integer wantCatalogQueryMaxLen = Json.asInt(want.get("catalogQueryMaxLength"));
+        if (wantCatalogQueryMaxLen != null) {
+            rep.check(LawConstants.CATALOG_QUERY_MAX_LENGTH == wantCatalogQueryMaxLen,
+                "CATALOG_QUERY_MAX_LENGTH = " + LawConstants.CATALOG_QUERY_MAX_LENGTH + ", want " + wantCatalogQueryMaxLen);
+        }
 
         List<String> canonicalTemplateSourceTypes = List.of("procedure_attachment", "statutory_appendix", "curated_contract");
         rep.check(LawConstants.TEMPLATE_SOURCE_TYPES.equals(canonicalTemplateSourceTypes),
@@ -700,7 +710,8 @@ public final class ConformanceMain {
         boolean enableRegulatoryImpact,
         boolean enableCaseLaw,
         boolean enableTemplates,
-        boolean enableCuratedDocx
+        boolean enableCuratedDocx,
+        boolean enableCatalogQuery
     ) {
         if (!requireLoopbackEndpoint(rep, baseUrl, "REST")) {
             return null;
@@ -727,10 +738,30 @@ public final class ConformanceMain {
             catQuery.put("limit", 20);
             catQuery.put("scope", "all");
             catQuery.put("province", "ho-chi-minh");
+            if (enableCatalogQuery) {
+                catQuery.put("q", "  h\u00f3a \u0111\u01a1n \u0111i\u1ec7n t\u1eed  ");
+            }
             Map<String, Object> cat = client.browseCatalog(catQuery);
             List<Object> catItems = Json.asArray(cat.get("items"));
             Map<String, Object> catFacets = Json.asObject(cat.get("facets"));
             rep.check(catItems != null && catItems.size() == 3 && catFacets != null, "browseCatalog response mismatch");
+            if (enableCatalogQuery) {
+                boolean rejectedOverlong = false;
+                try {
+                    client.browseCatalog(Map.of("q", "a".repeat(LawConstants.CATALOG_QUERY_MAX_LENGTH + 1)));
+                } catch (IllegalArgumentException expectedEx) {
+                    rejectedOverlong = true;
+                }
+                rep.check(rejectedOverlong, "browseCatalog must reject q > 160 characters client-side");
+
+                boolean rejectedNonString = false;
+                try {
+                    client.browseCatalog(Map.of("q", 123));
+                } catch (IllegalArgumentException expectedEx) {
+                    rejectedNonString = true;
+                }
+                rep.check(rejectedNonString, "browseCatalog must reject non-string q client-side");
+            }
 
             // 2. searchLaws -> POST /search
             Map<String, Object> searchBody = new LinkedHashMap<>();
@@ -1060,6 +1091,10 @@ public final class ConformanceMain {
             Map<String, String> qCat = parseQuery(captured.get(0).rawQuery());
             rep.check("tax".equals(qCat.get("domain")) && "nghi_dinh".equals(qCat.get("doc_type"))
                 && "ho-chi-minh".equals(qCat.get("province")), "browseCatalog query mismatch");
+            if (enableCatalogQuery) {
+                rep.check("h\u00f3a \u0111\u01a1n \u0111i\u1ec7n t\u1eed".equals(qCat.get("q")),
+                    "browseCatalog q query mismatch: " + captured.get(0).rawQuery());
+            }
             Map<String, String> qArt = parseQuery(captured.get(2).rawQuery());
             rep.check("vn/nd/2020/123-nd-cp/art-10/cl-2".equals(qArt.get("node_uri")), "getArticle query mismatch");
             Map<String, String> qWiki = parseQuery(captured.get(9).rawQuery());

@@ -39,6 +39,9 @@ public final class LawConstants {
     /** Canonical official Supreme People's Court Án lệ portal URL prefix. */
     public static final String ANLE_SOURCE_URL_PREFIX = "https://anle.toaan.gov.vn/";
 
+    /** Maximum allowed trimmed length for the optional {@code q} search parameter on {@code GET /catalog}. */
+    public static final int CATALOG_QUERY_MAX_LENGTH = 160;
+
     // -------------------------------------------------------------------------
     // Canonical Error Codes (13 values matching specs/evidence-pack.schema.json)
     // -------------------------------------------------------------------------

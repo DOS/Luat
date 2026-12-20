@@ -1976,6 +1976,14 @@ public sealed class DosLawClient : IDisposable
             null);
         var sort = LawClientShared.ValidateCatalogSort(req.Sort);
 
+        var cleanQ = LawClientShared.TrimToNull(req.Q);
+        if (cleanQ is not null && cleanQ.Length > LawConstants.CatalogQueryMaxLength)
+        {
+            throw new ArgumentException(
+                $"doslaw: q must be at most {LawConstants.CatalogQueryMaxLength} characters.",
+                nameof(req));
+        }
+
         if (req.Page is < 0)
         {
             throw new ArgumentOutOfRangeException(nameof(req), "doslaw: Page must be non-negative.");
@@ -2040,6 +2048,11 @@ public sealed class DosLawClient : IDisposable
         if (province is not null)
         {
             query.Add(new("province", province));
+        }
+
+        if (cleanQ is not null)
+        {
+            query.Add(new("q", cleanQ));
         }
 
         return query.Count > 0 ? query : null;

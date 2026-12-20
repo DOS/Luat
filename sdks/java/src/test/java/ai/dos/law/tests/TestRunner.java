@@ -46,6 +46,7 @@ public final class TestRunner {
         run("DosLawClient retry & error handling", TestRunner::testRestRetryAndErrors);
         run("DosLawMcpClient 16 MCP tools + SSE E2E", TestRunner::testMcpClientE2e);
         run("Official Legal Templates REST, MCP & validation", TestRunner::testTemplatesRestMcpAndValidation);
+        run("Catalog q search param & degraded flag parity", TestRunner::testCatalogQueryAndDegradedFlag);
 
         System.out.println("========================================");
         System.out.println("dos-law-java TestRunner: " + passed + " passed, " + failed + " failed");
@@ -114,6 +115,7 @@ public final class TestRunner {
         assertTrue(LawConstants.LAW_ERROR_CODES.contains("AI_DISABLED"), "AI_DISABLED included");
         assertEquals(15, LawConstants.DOC_TYPES.size(), "15 doc types");
         assertEquals(28, LawConstants.CATALOG_DOC_TYPE_INPUTS.size(), "28 catalog doc type inputs");
+        assertEquals(160, LawConstants.CATALOG_QUERY_MAX_LENGTH, "CATALOG_QUERY_MAX_LENGTH");
         assertEquals(18, LawConstants.CANONICAL_MCP_TOOLS.size(), "18 MCP tools");
         assertEquals("search_laws", LawConstants.CANONICAL_MCP_TOOLS.get(0), "first MCP tool");
         assertEquals("search_precedents", LawConstants.CANONICAL_MCP_TOOLS.get(12), "13th MCP tool");
@@ -1047,6 +1049,77 @@ public final class TestRunner {
             assertThrows(IllegalArgumentException.class, () -> curatedClient.downloadTemplateDocx(""), "rejects empty id");
         } finally {
             curatedServer.stop(0);
+        }
+    }
+
+    private static void testCatalogQueryAndDegradedFlag() throws Exception {
+        assertEquals(160, LawConstants.CATALOG_QUERY_MAX_LENGTH, "CATALOG_QUERY_MAX_LENGTH");
+
+        List<String> seenQueries = Collections.synchronizedList(new ArrayList<>());
+        AtomicInteger hits = new AtomicInteger();
+        String[] payloads = new String[] {
+            "{\"items\":[],\"pagination\":{\"page\":1,\"limit\":20,\"total_items\":0,\"total_pages\":0},\"facets\":{\"total_documents\":0,\"counts_by_domain\":[],\"counts_by_doc_type\":[]},\"as_of_date\":\"2026-12-20\",\"degraded\":true}",
+            "{\"items\":[],\"pagination\":{\"page\":1,\"limit\":20,\"total_items\":0,\"total_pages\":0},\"facets\":{\"total_documents\":0,\"counts_by_domain\":[],\"counts_by_doc_type\":[]},\"as_of_date\":\"2026-12-20\",\"degraded\":false}",
+            "{\"items\":[],\"pagination\":{\"page\":1,\"limit\":20,\"total_items\":0,\"total_pages\":0},\"facets\":{\"total_documents\":0,\"counts_by_domain\":[],\"counts_by_doc_type\":[]},\"as_of_date\":\"2026-12-20\"}"
+        };
+
+        HttpServer server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+        server.createContext("/v1/law", ex -> {
+            String rawQuery = ex.getRequestURI().getRawQuery();
+            seenQueries.add(rawQuery != null ? rawQuery : "");
+            int idx = hits.getAndIncrement();
+            sendJson(ex, 200, payloads[Math.min(idx, payloads.length - 1)]);
+        });
+        server.start();
+        try {
+            String baseUrl = "http://127.0.0.1:" + server.getAddress().getPort() + "/v1/law";
+            DosLawClient client = DosLawClient.builder("dos_sk_catalog_q")
+                .baseUrl(baseUrl)
+                .maxRetries(0)
+                .build();
+
+            // 1. Trimmed q forwarded + degraded=true preserved
+            Map<String, Object> res1 = client.browseCatalog(Map.of(
+                "domain", "tax",
+                "q", "  h\u00f3a \u0111\u01a1n \u0111i\u1ec7n t\u1eed  "
+            ));
+            assertEquals(Boolean.TRUE, res1.get("degraded"), "degraded=true preserved");
+            String q1 = seenQueries.get(0);
+            assertTrue(q1.contains("domain=tax") && q1.contains("q=h%C3%B3a+%C4%91%C6%A1n+%C4%91i%E1%BB%87n+t%E1%BB%AD"),
+                "trimmed q must be forwarded, got: " + q1);
+
+            // 2. Whitespace-only q cleanly omitted + degraded=false preserved
+            Map<String, Object> res2 = client.browseCatalog(Map.of(
+                "domain", "tax",
+                "q", "   \t\n  "
+            ));
+            assertEquals(Boolean.FALSE, res2.get("degraded"), "degraded=false preserved");
+            String q2 = seenQueries.get(1);
+            assertTrue(!q2.contains("q="), "whitespace-only q must be omitted, got: " + q2);
+
+            // 3. Exact 160-char trimmed q (with surrounding whitespace) succeeds + omitted degraded absent
+            String exact160 = "a".repeat(LawConstants.CATALOG_QUERY_MAX_LENGTH);
+            Map<String, Object> res3 = client.browseCatalog(Map.of("q", "  " + exact160 + "  "));
+            assertTrue(!res3.containsKey("degraded"), "omitted degraded should not be present");
+            assertEquals("q=" + exact160, seenQueries.get(2), "exact 160-char trimmed q forwarded");
+
+            // 4. Client-side rejections before HTTP request (length > 160 & non-string)
+            int hitsBefore = hits.get();
+            assertThrows(IllegalArgumentException.class,
+                () -> client.browseCatalog(Map.of("q", "a".repeat(LawConstants.CATALOG_QUERY_MAX_LENGTH + 1))),
+                "q > 160 rejected");
+            assertThrows(IllegalArgumentException.class,
+                () -> client.browseCatalog(Map.of("q", 123)),
+                "non-string integer q rejected");
+            assertThrows(IllegalArgumentException.class,
+                () -> client.browseCatalog(Map.of("q", Boolean.TRUE)),
+                "non-string boolean q rejected");
+            assertThrows(IllegalArgumentException.class,
+                () -> client.browseCatalog(Map.of("q", List.of("tax"))),
+                "non-string list q rejected");
+            assertEquals(hitsBefore, hits.get(), "invalid q must execute 0 HTTP requests");
+        } finally {
+            server.stop(0);
         }
     }
 
