@@ -13,6 +13,7 @@ import {
   classifyRiskGate,
   detectSelectionIntent,
   isValidCaseLawSlug,
+  isValidCuratedTemplateId,
   isValidTaxCode,
   isValidTemplateId,
 } from "./core.mjs";
@@ -66,6 +67,7 @@ export const MESSAGE_TYPES = Object.freeze({
   GET_PENDING_LOOKUP: "DOS_LAW_GET_PENDING_LOOKUP",
   CLEAR_PENDING_LOOKUP: "DOS_LAW_CLEAR_PENDING_LOOKUP",
   LOOKUP: "DOS_LAW_LOOKUP",
+  DOWNLOAD_TEMPLATE_DOCX: "DOS_LAW_DOWNLOAD_TEMPLATE_DOCX",
 });
 
 const ALLOWED_HTTPS_HOSTS = Object.freeze(["api.dos.ai", "beta-api.dos.ai"]);
@@ -191,6 +193,21 @@ export function sanitizeForSession(value, depth = 0) {
     return clean;
   }
   return null;
+}
+
+function uint8ArrayToBase64(bytes) {
+  if (!(bytes instanceof Uint8Array) || bytes.length === 0) {
+    return "";
+  }
+  if (typeof globalThis.Buffer === "function") {
+    return globalThis.Buffer.from(bytes).toString("base64");
+  }
+  let binary = "";
+  const chunkSize = 0x8000;
+  for (let i = 0; i < bytes.length; i += chunkSize) {
+    binary += String.fromCharCode(...bytes.subarray(i, i + chunkSize));
+  }
+  return globalThis.btoa(binary);
 }
 
 /**
@@ -638,6 +655,44 @@ export function registerServiceWorker(chromeApi, deps = {}) {
         }
 
         return { ok: true, requestId, data: sanitizedResult };
+      }
+
+      case MESSAGE_TYPES.DOWNLOAD_TEMPLATE_DOCX: {
+        const rawTemplateId =
+          typeof message.templateId === "string"
+            ? message.templateId.trim()
+            : typeof message.id === "string"
+              ? message.id.trim()
+              : "";
+        if (!isValidCuratedTemplateId(rawTemplateId)) {
+          return {
+            ok: false,
+            error: "Invalid curated template id (expected curated:<slug>).",
+          };
+        }
+
+        const storedConfig = await readStoredConfig();
+        const requestId =
+          typeof message.requestId === "string" && message.requestId.trim()
+            ? message.requestId.trim()
+            : generateRequestId();
+        const client = createDosLawExtensionClient({
+          baseUrl: toApiV1BaseUrl(storedConfig.baseUrl),
+          apiKey: storedConfig.apiKey,
+          fetchImpl: deps.fetchImpl,
+        });
+        const download = await client.downloadTemplateDocx(rawTemplateId, {
+          requestId,
+        });
+        return {
+          ok: true,
+          requestId: download.requestId,
+          contentType: download.contentType,
+          contentDisposition: download.contentDisposition,
+          filename: download.filename ?? `${rawTemplateId.slice("curated:".length)}.docx`,
+          base64: uint8ArrayToBase64(download.bytes),
+          byteLength: download.bytes.byteLength,
+        };
       }
 
       default:

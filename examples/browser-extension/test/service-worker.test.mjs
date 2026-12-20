@@ -577,4 +577,86 @@ describe("service-worker.mjs — mocked chromeApi lifecycle", () => {
     assert.deepEqual(sanitized, { ok: true, note: "token [REDACTED_API_KEY]" });
     assert.equal(sanitizeForSession({ nested: "dos_sk_deep" }, 9), null);
   });
+
+  it("handles curated template lookup and DOS_LAW_DOWNLOAD_TEMPLATE_DOCX over MV3 messaging", async () => {
+    const { chromeApi, listeners } = createMockChrome();
+    const binaryBytes = new Uint8Array([0x50, 0x4b, 0x03, 0x04, 0x01, 0x02]);
+    const fetchCalls = [];
+    registerServiceWorker(chromeApi, {
+      async fetchImpl(url, init) {
+        fetchCalls.push({ url, init });
+        if (url.endsWith("/docx")) {
+          return {
+            ok: true,
+            status: 200,
+            headers: new Headers({
+              "content-type":
+                "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+              "content-disposition": 'attachment; filename="hop-dong-dich-vu.docx"',
+              "x-request-id": "req-sw-docx-1",
+            }),
+            async arrayBuffer() {
+              return binaryBytes.buffer.slice(0);
+            },
+          };
+        }
+        return {
+          ok: true,
+          status: 200,
+          headers: new Headers({ "content-type": "application/json" }),
+          async text() {
+            return JSON.stringify({
+              id: "curated:hop-dong-dich-vu",
+              title: "Hợp đồng dịch vụ",
+              source_type: "curated_contract",
+              docx_download_path: "/v1/law/templates/curated:hop-dong-dich-vu/docx",
+            });
+          },
+        };
+      },
+    });
+    const onMessage = listeners.onMessage[0];
+
+    await sendMockMessage(onMessage, {
+      type: MESSAGE_TYPES.SAVE_CONFIG,
+      baseUrl: "https://api.dos.ai",
+      apiKey: "dos_sk_sw_curated_key",
+    });
+
+    const lookupRes = await sendMockMessage(onMessage, {
+      type: MESSAGE_TYPES.LOOKUP,
+      query: "curated:hop-dong-dich-vu",
+      mode: "dos-law-auto",
+    });
+    assert.equal(lookupRes.response.ok, true);
+    assert.equal(lookupRes.response.data.id, "curated:hop-dong-dich-vu");
+    assert.equal(
+      fetchCalls[0].url,
+      "https://api.dos.ai/v1/law/templates/curated%3Ahop-dong-dich-vu",
+    );
+
+    const dlRes = await sendMockMessage(onMessage, {
+      type: MESSAGE_TYPES.DOWNLOAD_TEMPLATE_DOCX,
+      templateId: "curated:hop-dong-dich-vu",
+    });
+    assert.equal(dlRes.response.ok, true);
+    assert.equal(dlRes.response.filename, "hop-dong-dich-vu.docx");
+    assert.equal(dlRes.response.byteLength, binaryBytes.byteLength);
+    assert.equal(
+      Buffer.from(dlRes.response.base64, "base64").compare(Buffer.from(binaryBytes)),
+      0,
+    );
+    assert.equal(
+      fetchCalls[1].url,
+      "https://api.dos.ai/v1/law/templates/curated%3Ahop-dong-dich-vu/docx",
+    );
+    assert.equal(fetchCalls[1].init.redirect, "error");
+
+    const badRes = await sendMockMessage(onMessage, {
+      type: MESSAGE_TYPES.DOWNLOAD_TEMPLATE_DOCX,
+      templateId: "proc:1.000123-01",
+    });
+    assert.equal(badRes.response.ok, false);
+    assert.match(badRes.response.error, /Invalid curated template id/);
+  });
 });

@@ -121,11 +121,27 @@ pub const CASE_LAW_DOMAINS: &[&str] = &[
 /// Official Supreme People's Court (TANDTC) Án lệ portal URL prefix.
 pub const ANLE_SOURCE_URL_PREFIX: &str = "https://anle.toaan.gov.vn/";
 
-/// All 2 canonical Official Legal Template source types (`DOS/DOS.AI#11333`).
-pub const TEMPLATE_SOURCE_TYPES: &[&str] = &["procedure_attachment", "statutory_appendix"];
+/// All 3 canonical Official & Curated Legal Template source types (`DOS/DOS.AI#11333`, `DOS/DOS.AI#11357`).
+pub const TEMPLATE_SOURCE_TYPES: &[&str] = &[
+    "procedure_attachment",
+    "statutory_appendix",
+    "curated_contract",
+];
 
-/// All 3 canonical Official Legal Template `source_type` filter values.
-pub const TEMPLATE_SOURCE_FILTERS: &[&str] = &["all", "procedure", "appendix"];
+/// All 4 canonical Official & Curated Legal Template `source_type` filter values.
+pub const TEMPLATE_SOURCE_FILTERS: &[&str] = &["all", "curated_contract", "procedure", "appendix"];
+
+/// All 2 canonical Curated Contract Template language codes (`DOS/DOS.AI#11357`).
+pub const TEMPLATE_LANGUAGES: &[&str] = &["vi", "vi-en"];
+
+/// All 5 canonical Curated Contract Template category slugs (`DOS/DOS.AI#11357`).
+pub const CURATED_CONTRACT_CATEGORIES: &[&str] = &[
+    "lao-dong-nhan-su",
+    "thuong-mai-dich-vu",
+    "bat-dong-san-thue",
+    "doanh-nghiep-dau-tu",
+    "dan-su",
+];
 
 /// All 5 canonical Official Legal Template effectiveness status values.
 pub const TEMPLATE_EFFECTIVENESS_STATUSES: &[&str] = &[

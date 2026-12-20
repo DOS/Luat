@@ -4,7 +4,11 @@ import { after, before, describe, test } from "node:test";
 
 import {
   BETA_API_BASE_URL,
+  CURATED_CONTRACT_CATEGORIES,
   DEFAULT_API_BASE_URL,
+  TEMPLATE_LANGUAGES,
+  TEMPLATE_SOURCE_FILTERS,
+  TEMPLATE_SOURCE_TYPES,
   assertAllowedApiBaseUrl,
   classifyRiskGate,
   detectSelectionIntent,
@@ -12,6 +16,8 @@ import {
   isConsolidatedVbhn,
   isOfficialPrecedentUrl,
   isValidCaseLawSlug,
+  isValidCuratedTemplateId,
+  isValidDocxDownloadPath,
   isValidIsoDate,
   isValidTaxCode,
   isValidTemplateId,
@@ -744,6 +750,14 @@ describe("api-client.mjs — all 9 REST v1 routes & security guards", () => {
     await assert.rejects(() => client.getCaseLaw("Bad_Slug"), /Invalid case-law slug/);
     await assert.rejects(() => client.getTemplateById("bad:id"), /Invalid template id/);
     await assert.rejects(
+      () => client.downloadTemplateDocx("proc:1.000123-01"),
+      /Invalid curated template id/
+    );
+    await assert.rejects(
+      () => client.downloadTemplateDocx("curated:BAD_ID"),
+      /Invalid curated template id/
+    );
+    await assert.rejects(
       () => client.lookupBusinessRisk({ taxCode: "12345" }),
       /Invalid tax_code/
     );
@@ -764,5 +778,92 @@ describe("api-client.mjs — all 9 REST v1 routes & security guards", () => {
         }),
       /Invalid invoice_amount_vnd/
     );
+  });
+
+  test("curated contract template validators, intent detection, and binary downloadTemplateDocx", async () => {
+    assert.deepEqual(TEMPLATE_SOURCE_TYPES, [
+      "procedure_attachment",
+      "statutory_appendix",
+      "curated_contract",
+    ]);
+    assert.deepEqual(TEMPLATE_SOURCE_FILTERS, [
+      "all",
+      "curated_contract",
+      "procedure",
+      "appendix",
+    ]);
+    assert.deepEqual(TEMPLATE_LANGUAGES, ["vi", "vi-en"]);
+    assert.deepEqual(CURATED_CONTRACT_CATEGORIES, [
+      "lao-dong-nhan-su",
+      "thuong-mai-dich-vu",
+      "bat-dong-san-thue",
+      "doanh-nghiep-dau-tu",
+      "dan-su",
+    ]);
+
+    const curatedId = "curated:hop-dong-lao-dong-khong-xac-dinh-thoi-han";
+    assert.equal(isValidCuratedTemplateId(curatedId), true);
+    assert.equal(isValidCuratedTemplateId("  curated:nda-song-ngu-01  "), true);
+    assert.equal(isValidCuratedTemplateId(`curated:${"a".repeat(120)}`), true);
+    assert.equal(isValidCuratedTemplateId(`curated:${"a".repeat(121)}`), false);
+    assert.equal(isValidCuratedTemplateId("curated:"), false);
+    assert.equal(isValidCuratedTemplateId("curated:-bad"), false);
+    assert.equal(isValidCuratedTemplateId("curated:a--b"), false);
+    assert.equal(isValidCuratedTemplateId("curated:UPPER"), false);
+    assert.equal(isValidCuratedTemplateId("proc:1.000123-01"), false);
+
+    assert.equal(isValidTemplateId(curatedId), true);
+    assert.equal(isValidTemplateId("curated:BAD"), false);
+
+    assert.equal(isValidDocxDownloadPath(`/v1/law/templates/${curatedId}/docx`), true);
+    assert.equal(isValidDocxDownloadPath("/v1/law/templates/proc:1.000123-01/docx"), false);
+    assert.equal(isValidDocxDownloadPath(`https://api.dos.ai/v1/law/templates/${curatedId}/docx`), false);
+    assert.equal(isValidDocxDownloadPath(`/v1/law/templates/curated:${"a".repeat(130)}/docx`), false);
+
+    const intent = detectSelectionIntent(`  ${curatedId}  `);
+    assert.equal(intent.intent, "template_id");
+    assert.equal(intent.normalized, curatedId);
+
+    const binaryBytes = new Uint8Array([0x50, 0x4b, 0x03, 0x04, 0xff, 0x00, 0xfe, 0x80]);
+    const calls = [];
+    const client = createDosLawExtensionClient({
+      baseUrl: "https://api.dos.ai/v1/law",
+      apiKey: "dos_sk_curated_ext_secret",
+      async fetchImpl(url, init) {
+        calls.push({ url, init });
+        return {
+          ok: true,
+          status: 200,
+          headers: new Headers({
+            "content-type":
+              "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+            "content-disposition":
+              'attachment; filename="hdld.docx"; filename*=UTF-8\'\'hop-dong-lao-dong.docx',
+            "x-request-id": "req-ext-docx-1",
+          }),
+          async arrayBuffer() {
+            return binaryBytes.buffer.slice(0);
+          },
+        };
+      },
+    });
+
+    const result = await client.downloadTemplateDocx(`  ${curatedId}  `);
+    assert.equal(calls.length, 1);
+    assert.equal(
+      calls[0].url,
+      "https://api.dos.ai/v1/law/templates/curated%3Ahop-dong-lao-dong-khong-xac-dinh-thoi-han/docx"
+    );
+    assert.equal(calls[0].init.method, "GET");
+    assert.equal(calls[0].init.redirect, "error");
+    assert.equal(calls[0].init.headers.Authorization, "Bearer dos_sk_curated_ext_secret");
+    assert.ok(result.bytes instanceof Uint8Array);
+    assert.deepEqual(Array.from(result.bytes), Array.from(binaryBytes));
+    assert.equal(
+      result.contentType,
+      "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+    );
+    assert.equal(result.filename, "hop-dong-lao-dong.docx");
+    assert.equal(result.requestId, "req-ext-docx-1");
   });
 });

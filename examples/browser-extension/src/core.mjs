@@ -13,6 +13,26 @@ export const DEFAULT_TIMEOUT_MS = 15_000;
 export const OFFICIAL_PRECEDENT_HOST = "anle.toaan.gov.vn";
 export const MAX_URL_LENGTH = 2048;
 
+export const TEMPLATE_SOURCE_TYPES = Object.freeze([
+  "procedure_attachment",
+  "statutory_appendix",
+  "curated_contract",
+]);
+export const TEMPLATE_SOURCE_FILTERS = Object.freeze([
+  "all",
+  "curated_contract",
+  "procedure",
+  "appendix",
+]);
+export const TEMPLATE_LANGUAGES = Object.freeze(["vi", "vi-en"]);
+export const CURATED_CONTRACT_CATEGORIES = Object.freeze([
+  "lao-dong-nhan-su",
+  "thuong-mai-dich-vu",
+  "bat-dong-san-thue",
+  "doanh-nghiep-dau-tu",
+  "dan-su",
+]);
+
 const ALLOWED_HTTPS_API_HOSTS = new Set(["api.dos.ai", "beta-api.dos.ai"]);
 const ALLOWED_LOOPBACK_HOSTS = new Set(["127.0.0.1", "localhost", "::1", "[::1]"]);
 const ALLOWED_GOV_APEX_HOSTS = new Set(["vbpl.vn", "quochoi.vn"]);
@@ -25,6 +45,9 @@ const PREFIXED_TAX_CODE_RE =
   /^(?:(?:m[aã]\s*s[oố]\s*thu[eế]|mst|cccd|cmnd|tax\s*(?:code|id))\s*[:#-]?\s*)(\d{10}(?:-\d{3})?|\d{12})$/i;
 
 const TEMPLATE_ID_RE = /^(?:proc|app):[A-Za-z0-9][A-Za-z0-9._-]{0,190}$/;
+const CURATED_TEMPLATE_ID_RE = /^curated:[a-z0-9]+(?:-[a-z0-9]+)*$/;
+const DOCX_DOWNLOAD_PATH_RE =
+  /^\/v1\/law\/templates\/curated:[a-z0-9]+(?:-[a-z0-9]+)*\/docx$/;
 const CASE_LAW_SLUG_RE = /^[a-z0-9][a-z0-9-]{2,159}$/;
 const CANONICAL_URI_RE = /^vn\/[a-z0-9-]+\/\d{4}\/[a-z0-9._-]+(?:\/[a-z0-9._-]+)*$/;
 
@@ -152,7 +175,25 @@ export function isValidTaxCode(value) {
 }
 
 /**
- * Validates a canonical DOS Legal template ID (`proc:...` or `app:...`, 5..200 chars).
+ * Validates a Curated Contract Template ID (`curated:<slug>`, trimmed length 9..128).
+ *
+ * @param {unknown} value
+ * @returns {boolean}
+ */
+export function isValidCuratedTemplateId(value) {
+  if (typeof value !== "string") {
+    return false;
+  }
+  const trimmed = value.trim();
+  if (trimmed.length < 9 || trimmed.length > 128) {
+    return false;
+  }
+  return CURATED_TEMPLATE_ID_RE.test(trimmed);
+}
+
+/**
+ * Validates a canonical DOS Legal template ID (`proc:...` / `app:...`, 5..200 chars,
+ * or `curated:<slug>`, 9..128 chars).
  *
  * @param {unknown} value
  * @returns {boolean}
@@ -162,10 +203,31 @@ export function isValidTemplateId(value) {
     return false;
   }
   const trimmed = value.trim();
+  if (trimmed.startsWith("curated:")) {
+    return isValidCuratedTemplateId(trimmed);
+  }
   if (trimmed.length < 5 || trimmed.length > 200) {
     return false;
   }
   return TEMPLATE_ID_RE.test(trimmed);
+}
+
+/**
+ * Validates a relative `.docx` download path for a curated contract template
+ * (`/v1/law/templates/curated:<slug>/docx`, max 160 chars).
+ *
+ * @param {unknown} value
+ * @returns {boolean}
+ */
+export function isValidDocxDownloadPath(value) {
+  if (typeof value !== "string" || value.length === 0 || value.length > 160) {
+    return false;
+  }
+  if (!DOCX_DOWNLOAD_PATH_RE.test(value)) {
+    return false;
+  }
+  const innerId = value.slice("/v1/law/templates/".length, -"/docx".length);
+  return isValidCuratedTemplateId(innerId);
 }
 
 /**
@@ -689,7 +751,7 @@ export function partitionOperativeAndVbhn(items) {
  * `{ intent, normalized, raw }`.
  *
  * Intents (in priority order):
- * 1. `"template_id"`   - `proc:...` or `app:...` canonical template ID
+ * 1. `"template_id"`   - `proc:...`, `app:...`, or `curated:<slug>` canonical template ID
  * 2. `"canonical_uri"` - `vn/{doc_type}/{year}/{slug}(/...)` ELI/AKN URI
  * 3. `"mst"`           - 10-digit MST, 10-3 branch MST, or 12-digit CCCD
  * 4. `"precedent"`     - Supreme People's Court precedent (`Án lệ số 01/2016/AL` or `an-le-...`)

@@ -380,12 +380,38 @@ pub fn is_valid_case_law_slug(slug: &str) -> bool {
     true
 }
 
-/// Reports whether `id` is a valid Official Legal Template identifier (`DOS/DOS.AI#11333`).
+/// Reports whether `id` is a valid Curated Contract Template identifier (`DOS/DOS.AI#11357`).
 ///
-/// After trimming leading and trailing whitespace, a valid template ID has length `5..=200`
-/// and matches `^(?:proc|app):[A-Za-z0-9][A-Za-z0-9._-]{0,190}$`.
+/// After trimming leading and trailing whitespace, a valid curated template ID has length
+/// `9..=128` and matches `^curated:[a-z0-9]+(?:-[a-z0-9]+)*$`.
+pub fn is_valid_curated_template_id(id: &str) -> bool {
+    let trimmed = id.trim();
+    if trimmed.len() < 9 || trimmed.len() > 128 {
+        return false;
+    }
+    let Some(slug) = trimmed.strip_prefix("curated:") else {
+        return false;
+    };
+    let is_alnum = |b: u8| b.is_ascii_lowercase() || b.is_ascii_digit();
+    for part in slug.split('-') {
+        if part.is_empty() || !part.as_bytes().iter().all(|&b| is_alnum(b)) {
+            return false;
+        }
+    }
+    true
+}
+
+/// Reports whether `id` is a valid Official or Curated Legal Template identifier
+/// (`DOS/DOS.AI#11333`, `DOS/DOS.AI#11357`).
+///
+/// After trimming leading and trailing whitespace, accepts either:
+/// - `proc:<id>` or `app:<version_id>` (length `5..=200`, `^(?:proc|app):[A-Za-z0-9][A-Za-z0-9._-]{0,190}$`), or
+/// - `curated:<slug>` (length `9..=128`, `^curated:[a-z0-9]+(?:-[a-z0-9]+)*$`).
 pub fn is_valid_template_id(id: &str) -> bool {
     let trimmed = id.trim();
+    if trimmed.starts_with("curated:") {
+        return is_valid_curated_template_id(trimmed);
+    }
     if trimmed.len() < 5 || trimmed.len() > 200 {
         return false;
     }
@@ -405,6 +431,27 @@ pub fn is_valid_template_id(id: &str) -> bool {
     suffix[1..]
         .iter()
         .all(|&b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'_' | b'-'))
+}
+
+/// Reports whether `path` is a valid relative `.docx` download path for a curated contract
+/// template (`DOS/DOS.AI#11357`).
+///
+/// Strictly matches `^/v1/law/templates/curated:[a-z0-9]+(?:-[a-z0-9]+)*/docx$` with length
+/// at most `160` bytes (no leading/trailing whitespace).
+pub fn is_valid_docx_download_path(path: &str) -> bool {
+    if path.is_empty() || path.len() > 160 {
+        return false;
+    }
+    let Some(rest) = path.strip_prefix("/v1/law/templates/") else {
+        return false;
+    };
+    let Some(id) = rest.strip_suffix("/docx") else {
+        return false;
+    };
+    if id != id.trim() {
+        return false;
+    }
+    is_valid_curated_template_id(id)
 }
 
 fn is_valid_dns_label(label: &str) -> bool {
@@ -686,10 +733,46 @@ mod tests {
             "proc:1.000123-01",
             "  proc:1.000123_01-A  ",
             "app:vn_tt_2021_80-app-1.docx",
+            "curated:a",
+            "curated:hop-dong-lao-dong-khong-xac-dinh-thoi-han",
+            "  curated:nda-song-ngu-01  ",
             max_proc.as_str(),
             max_app.as_str(),
         ] {
             assert!(is_valid_template_id(valid), "expected valid: {valid:?}");
+        }
+
+        let max_curated = format!("curated:{}", "a".repeat(120));
+        let too_long_curated = format!("curated:{}", "a".repeat(121));
+        assert!(is_valid_curated_template_id("curated:a"));
+        assert!(is_valid_curated_template_id(
+            "  curated:hop-dong-dich-vu-2026  "
+        ));
+        assert!(is_valid_curated_template_id(&max_curated));
+        assert!(is_valid_template_id(&max_curated));
+        assert!(!is_valid_curated_template_id(&too_long_curated));
+        assert!(!is_valid_template_id(&too_long_curated));
+
+        for bad_curated in [
+            "",
+            "   ",
+            "curated:",
+            "curated:-abc",
+            "curated:abc-",
+            "curated:a--b",
+            "curated:ABC",
+            "curated:a_b",
+            "curated:a.b",
+            "curated:a/b",
+            "CURATED:abc",
+            "proc:1.000123-01",
+            "app:1",
+            too_long_curated.as_str(),
+        ] {
+            assert!(
+                !is_valid_curated_template_id(bad_curated),
+                "expected invalid curated id: {bad_curated:?}"
+            );
         }
 
         for invalid in [
@@ -697,6 +780,12 @@ mod tests {
             "   ",
             "app:",
             "proc:",
+            "curated:",
+            "curated:-abc",
+            "curated:abc-",
+            "curated:a--b",
+            "curated:ABC",
+            "curated:a_b",
             "proc:.abc",
             "proc:-abc",
             "proc:_abc",
@@ -715,6 +804,49 @@ mod tests {
             assert!(
                 !is_valid_template_id(invalid),
                 "expected invalid: {invalid:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn validates_docx_download_paths() {
+        let max_id_path = format!("/v1/law/templates/curated:{}/docx", "a".repeat(120));
+        let too_long_id_path = format!("/v1/law/templates/curated:{}/docx", "a".repeat(121));
+        let too_long_path = format!("/v1/law/templates/curated:{}/docx", "a".repeat(130));
+        assert!(max_id_path.len() <= 160);
+        assert!(too_long_path.len() > 160);
+
+        for valid in [
+            "/v1/law/templates/curated:a/docx",
+            "/v1/law/templates/curated:hop-dong-lao-dong-khong-xac-dinh-thoi-han/docx",
+            max_id_path.as_str(),
+        ] {
+            assert!(
+                is_valid_docx_download_path(valid),
+                "expected valid docx path: {valid:?}"
+            );
+        }
+
+        for invalid in [
+            "",
+            " /v1/law/templates/curated:a/docx",
+            "/v1/law/templates/curated:a/docx ",
+            "/v1/law/templates/ curated:a /docx",
+            "/v1/law/templates/proc:1.000123-01/docx",
+            "/v1/law/templates/app:1/docx",
+            "/v1/law/templates/curated:/docx",
+            "/v1/law/templates/curated:ABC/docx",
+            "/v1/law/templates/curated:a--b/docx",
+            "/v1/law/templates/curated:a/pdf",
+            "/v1/law/templates/curated:a/docx?foo=1",
+            "https://api.dos.ai/v1/law/templates/curated:a/docx",
+            "//api.dos.ai/v1/law/templates/curated:a/docx",
+            too_long_id_path.as_str(),
+            too_long_path.as_str(),
+        ] {
+            assert!(
+                !is_valid_docx_download_path(invalid),
+                "expected invalid docx path: {invalid:?}"
             );
         }
     }
