@@ -1317,20 +1317,35 @@ export interface GetCaseLawPrecedentInput {
 }
 
 // Official Legal Templates & Forms (/v1/law/templates)
-// (synced 1:1 with DOS/DOS.AI#11333)
+// (synced 1:1 with DOS/DOS.AI#11333 & DOS/DOS.AI#11357)
 
 export const TEMPLATE_SOURCE_TYPES = [
   "procedure_attachment",
   "statutory_appendix",
+  "curated_contract",
 ] as const;
 export type TemplateSourceType = (typeof TEMPLATE_SOURCE_TYPES)[number];
 
 export const TEMPLATE_SOURCE_FILTERS = [
   "all",
+  "curated_contract",
   "procedure",
   "appendix",
 ] as const;
 export type TemplateSourceFilter = (typeof TEMPLATE_SOURCE_FILTERS)[number];
+
+export const TEMPLATE_LANGUAGES = ["vi", "vi-en"] as const;
+export type TemplateLanguage = (typeof TEMPLATE_LANGUAGES)[number];
+
+export const CURATED_CONTRACT_CATEGORIES = [
+  "lao-dong-nhan-su",
+  "thuong-mai-dich-vu",
+  "bat-dong-san-thue",
+  "doanh-nghiep-dau-tu",
+  "dan-su",
+] as const;
+export type CuratedContractCategory =
+  (typeof CURATED_CONTRACT_CATEGORIES)[number];
 
 export const TEMPLATE_EFFECTIVENESS_STATUSES = [
   "valid",
@@ -1353,6 +1368,20 @@ export type TemplateStatusFilter = (typeof TEMPLATE_STATUS_FILTERS)[number];
 export const TEMPLATE_FILE_TYPES = ["docx", "doc", "pdf", "html"] as const;
 export type TemplateFileType = (typeof TEMPLATE_FILE_TYPES)[number];
 
+export interface CuratedLegalBasis {
+  doc_uri: string;
+  doc_number: string;
+  title: string;
+  articles?: string;
+  effective_from?: string;
+  verified_in_corpus?: boolean;
+}
+
+export interface CuratedContractSection {
+  heading: string;
+  clauses: string[];
+}
+
 export interface TemplateItem {
   id: string;
   title: string;
@@ -1369,6 +1398,14 @@ export interface TemplateItem {
   procedure_code: string | null;
   procedure_slug?: string | null;
   procedure_name?: string | null;
+  language?: TemplateLanguage;
+  category?: string | null;
+  summary?: string | null;
+  placeholders?: string[];
+  sections?: CuratedContractSection[];
+  curated_legal_bases?: CuratedLegalBasis[];
+  compliance_notes?: string[];
+  docx_download_path?: string | null;
   updated_at: string;
 }
 
@@ -1390,6 +1427,7 @@ export interface TemplateCountsBySource {
   all: number;
   procedure: number;
   appendix: number;
+  curated_contract?: number;
 }
 
 export interface TemplatesListResponse {
@@ -1415,6 +1453,14 @@ export interface TemplateDetail extends TemplateItem {
   preview_text: string | null;
   legal_bases: TemplateLegalBasis[];
   source_url: string | null;
+}
+
+export interface DownloadTemplateDocxResult {
+  bytes: Uint8Array;
+  contentType: string;
+  contentDisposition: string | null;
+  filename: string | null;
+  requestId: string | null;
 }
 
 export interface ListTemplatesParams {

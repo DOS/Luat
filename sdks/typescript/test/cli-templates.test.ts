@@ -1,7 +1,10 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
+import { mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { runCli, type CliIo } from "../src/cli.js";
 import type {
@@ -243,6 +246,28 @@ describe("dos-law-check templates & precedents CLI subcommands", () => {
       id: "app:01_2021_nd_cp.att1",
       prefix: "app",
       source_type: "statutory_appendix",
+      isCurated: false,
+    });
+
+    const validCuratedJson = createCaptureIo({}, { fetch: NEVER_FETCH });
+    assert.equal(
+      await runCli(
+        [
+          "templates",
+          "--validate-id",
+          "curated:hdld-khong-thoi-han",
+          "--json",
+        ],
+        validCuratedJson.io
+      ),
+      0
+    );
+    assert.deepEqual(JSON.parse(validCuratedJson.out.join("\n")), {
+      valid: true,
+      id: "curated:hdld-khong-thoi-han",
+      prefix: "curated",
+      source_type: "curated_contract",
+      isCurated: true,
     });
 
     const invalidHuman = createCaptureIo({}, { fetch: NEVER_FETCH });
@@ -877,5 +902,226 @@ describe("dos-law-check templates & precedents CLI subcommands", () => {
     ]);
     assert.equal(validSlug.status, 0);
     assert.equal(JSON.parse(validSlug.stdout).valid, true);
+  });
+
+  it("supports --source-type curated_contract and --docx <curated:slug> [--out] [--force] [--json]", async () => {
+    const fakeDocx = Buffer.from([0x50, 0x4b, 0x03, 0x04, 0x14, 0x00, 0x08, 0x00]);
+    const tempDir = mkdtempSync(join(tmpdir(), "dos-law-docx-test-"));
+    try {
+      // Offline validation rejects non-curated IDs for --docx before any network call
+      const badDocxId = createCaptureIo(
+        { DOS_API_KEY: "dos_sk_test_key" },
+        { fetch: NEVER_FETCH }
+      );
+      assert.equal(
+        await runCli(["templates", "--docx", "proc:1.000123-mau-01"], badDocxId.io),
+        1
+      );
+      assert.match(badDocxId.err.join("\n"), /invalid --docx/i);
+
+      await withLoopbackServer(
+        (req, res) => {
+          const url = new URL(req.url ?? "/", "http://127.0.0.1");
+          if (url.pathname === "/templates") {
+            assert.equal(url.searchParams.get("source_type"), "curated_contract");
+            res.writeHead(200, { "content-type": "application/json" });
+            res.end(
+              JSON.stringify({
+                ...SAMPLE_TEMPLATES_LIST,
+                filters: {
+                  ...SAMPLE_TEMPLATES_LIST.filters,
+                  source_type: "curated_contract",
+                },
+                counts_by_source: {
+                  all: 5,
+                  curated_contract: 2,
+                  procedure: 2,
+                  appendix: 1,
+                },
+              })
+            );
+            return;
+          }
+          if (url.pathname === "/templates/curated%3Ahdld-khong-thoi-han/docx") {
+            res.writeHead(200, {
+              "content-type":
+                "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+              "content-disposition":
+                'attachment; filename="hdld-khong-thoi-han.docx"',
+              "x-request-id": "req_cli_docx_01",
+            });
+            res.end(fakeDocx);
+            return;
+          }
+          res.writeHead(404, { "content-type": "application/json" });
+          res.end(
+            JSON.stringify({
+              error: {
+                code: "TEMPLATE_NOT_FOUND",
+                message: "Not found",
+                request_id: "req_cli_404",
+              },
+            })
+          );
+        },
+        async (baseUrl) => {
+          // 1. --source-type curated_contract
+          const listCap = createCaptureIo({ DOS_API_KEY: "dos_sk_test_key" });
+          assert.equal(
+            await runCli(
+              [
+                "templates",
+                "--source-type",
+                "curated_contract",
+                "--base-url",
+                baseUrl,
+              ],
+              listCap.io
+            ),
+            0
+          );
+          assert.match(listCap.out.join("\n"), /curated_contract \(2\)/);
+
+          // 2. --docx metadata-only mode (no --out)
+          const metaCap = createCaptureIo({ DOS_API_KEY: "dos_sk_test_key" });
+          assert.equal(
+            await runCli(
+              [
+                "templates",
+                "--docx",
+                "curated:hdld-khong-thoi-han",
+                "--base-url",
+                baseUrl,
+                "--json",
+              ],
+              metaCap.io
+            ),
+            0
+          );
+          const metaJson = JSON.parse(metaCap.out.join("\n")) as Record<
+            string,
+            unknown
+          >;
+          assert.equal(metaJson["ok"], true);
+          assert.equal(metaJson["bytes"], fakeDocx.byteLength);
+          assert.equal(metaJson["filename"], "hdld-khong-thoi-han.docx");
+          assert.equal(metaJson["request_id"], "req_cli_docx_01");
+
+          // 3. --docx --out writes verified bytes
+          const outPath = join(tempDir, "nested", "hdld.docx");
+          const writeCap = createCaptureIo({ DOS_API_KEY: "dos_sk_test_key" });
+          assert.equal(
+            await runCli(
+              [
+                "templates",
+                "--docx",
+                "curated:hdld-khong-thoi-han",
+                "--out",
+                outPath,
+                "--base-url",
+                baseUrl,
+              ],
+              writeCap.io
+            ),
+            0
+          );
+          assert.deepEqual(readFileSync(outPath), fakeDocx);
+          assert.match(writeCap.out.join("\n"), /Downloaded DOCX template/);
+
+          // 4. --out refuses accidental overwrite without --force
+          const clobberCap = createCaptureIo(
+            { DOS_API_KEY: "dos_sk_test_key" },
+            { fetch: NEVER_FETCH }
+          );
+          assert.equal(
+            await runCli(
+              [
+                "templates",
+                "--docx",
+                "curated:hdld-khong-thoi-han",
+                "--out",
+                outPath,
+                "--base-url",
+                baseUrl,
+              ],
+              clobberCap.io
+            ),
+            1
+          );
+          assert.match(clobberCap.err.join("\n"), /already exists.*--force/i);
+
+          // 5. --out with --force overwrites existing file
+          writeFileSync(outPath, "old-content");
+          const forceCap = createCaptureIo({ DOS_API_KEY: "dos_sk_test_key" });
+          assert.equal(
+            await runCli(
+              [
+                "templates",
+                "--docx",
+                "curated:hdld-khong-thoi-han",
+                "--out",
+                outPath,
+                "--force",
+                "--base-url",
+                baseUrl,
+                "--json",
+              ],
+              forceCap.io
+            ),
+            0
+          );
+          assert.deepEqual(readFileSync(outPath), fakeDocx);
+
+          // 6. --out refuses symlinks and directories
+          const linkPath = join(tempDir, "link.docx");
+          symlinkSync(outPath, linkPath);
+          const linkCap = createCaptureIo(
+            { DOS_API_KEY: "dos_sk_test_key" },
+            { fetch: NEVER_FETCH }
+          );
+          assert.equal(
+            await runCli(
+              [
+                "templates",
+                "--docx",
+                "curated:hdld-khong-thoi-han",
+                "--out",
+                linkPath,
+                "--force",
+                "--base-url",
+                baseUrl,
+              ],
+              linkCap.io
+            ),
+            1
+          );
+          assert.match(linkCap.err.join("\n"), /symbolic link/i);
+
+          const dirCap = createCaptureIo(
+            { DOS_API_KEY: "dos_sk_test_key" },
+            { fetch: NEVER_FETCH }
+          );
+          assert.equal(
+            await runCli(
+              [
+                "templates",
+                "--docx",
+                "curated:hdld-khong-thoi-han",
+                "--out",
+                tempDir,
+                "--force",
+                "--base-url",
+                baseUrl,
+              ],
+              dirCap.io
+            ),
+            1
+          );
+          assert.match(dirCap.err.join("\n"), /directory/i);
+        }
+      );
+    } finally {
+      rmSync(tempDir, { recursive: true, force: true });
+    }
   });
 });
