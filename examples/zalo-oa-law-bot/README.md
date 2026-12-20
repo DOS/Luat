@@ -20,6 +20,9 @@ Verified via Zalo OA `X-ZEvent-Signature` (`mac=sha256(appId + rawBody + timesta
 | `/tra <query>` | `client.searchLaws({ query, limit: 5 })` | Hybrid Vietnamese legal search with Canonical URI, `https://luat.app` link, official source URL, and effectiveness status |
 | `/hieuluc <doc_uri> [date]` | `checkEffectiveness` (or `verifyCitation` → `checkEffectiveness`) | Deterministic point-in-time effectiveness check for `vn/...` Canonical URIs or raw citations (`123/2020/NĐ-CP`), with optional `YYYY-MM-DD` date |
 | `/xacminh <citation>` | `client.verifyCitation(...)` | Anti-hallucination citation verifier with verdict badge (`supported`, `partially_supported`, `contradicted`, `expired`, `not_found`); supports `citation \| claim` syntax |
+| `/anle <keyword \| slug>` | `searchCaseLawPrecedents` / `getCaseLawPrecedent` | Supreme Court Precedents (Án lệ TANDTC) search or slug detail (auto-detected via `isValidCaseLawSlug`), showing precedent number, `active` vs `superseded`/`revoked` status, verified `https://anle.toaan.gov.vn/` URL, and statutory hierarchy disclaimer |
+| `/mst <tax_code>` | `client.checkBusinessRisk(...)` | Validates Vietnamese MST (`10`, `10-3`, or `12`-digit CCCD) and screens business/tax risk; **fails closed (`HOLD`)** on invalid MST, `HIGH`/`CRITICAL` risk, degraded/unverified status, or API error |
+| `/hoadon <mst> <YYYY-MM-DD> [type] [amount]` | `client.checkInvoiceVendorRisk(...)` | Point-in-time invoice vendor risk screening (`vat_einvoice`, `sales_einvoice`, `pos_cash_register`); preserves `issued_before_notice` as `ĐẠT (PASS)` and outputs clear `CHẶN THANH TOÁN (HOLD)` vs `ĐẠT (PASS)` decisions |
 
 ### 2. DOS Legal Watch Webhook Receiver (`POST /webhooks/dos-law`)
 

@@ -20,6 +20,9 @@ Xác thực qua header `X-ZEvent-Signature` (`mac=sha256(appId + rawBody + times
 | `/tra <nội dung>` | `client.searchLaws({ query, limit: 5 })` | Tra cứu pháp luật Việt Nam đa tầng kèm Canonical URI, liên kết `https://luat.app`, nguồn chính thức và trạng thái hiệu lực |
 | `/hieuluc <doc_uri> [ngày]` | `checkEffectiveness` (hoặc `verifyCitation` → `checkEffectiveness`) | Kiểm tra hiệu lực tại thời điểm (tùy chọn `YYYY-MM-DD`) theo Canonical URI `vn/...` hoặc số hiệu văn bản (`123/2020/NĐ-CP`) |
 | `/xacminh <trích dẫn>` | `client.verifyCitation(...)` | Xác minh trích dẫn điều khoản chống bịa đặt (`supported`, `partially_supported`, `contradicted`, `expired`, `not_found`); hỗ trợ `trích dẫn \| nhận định` |
+| `/anle <từ khóa \| slug>` | `searchCaseLawPrecedents` / `getCaseLawPrecedent` | Tra cứu Án lệ TANDTC theo từ khóa hoặc xem chi tiết theo slug (`isValidCaseLawSlug`), hiển thị số án lệ, trạng thái (`active` vs `superseded`/`revoked`), nguồn xác thực `https://anle.toaan.gov.vn/` và lưu ý thứ bậc nguồn luật |
+| `/mst <mã số thuế>` | `client.checkBusinessRisk(...)` | Kiểm tra định dạng MST Việt Nam (`10`, `10-3`, hoặc `12` chữ số CCCD) và sàng lọc rủi ro doanh nghiệp; **fail-closed (`HOLD`)** khi MST sai, rủi ro `HIGH`/`CRITICAL`, chưa xác minh hoặc lỗi API |
+| `/hoadon <mst> <YYYY-MM-DD> [loại_hđ] [số_tiền]` | `client.checkInvoiceVendorRisk(...)` | Sàng lọc rủi ro hóa đơn theo mốc thời điểm (`vat_einvoice`, `sales_einvoice`, `pos_cash_register`); bảo toàn trạng thái `issued_before_notice` là `ĐẠT (PASS)` và hiển thị rõ `CHẶN THANH TOÁN (HOLD)` so với `ĐẠT (PASS)` |
 
 ### 2. Bộ nhận Webhook Legal Watch (`POST /webhooks/dos-law`)
 

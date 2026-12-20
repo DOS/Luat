@@ -1,12 +1,23 @@
 import type {
+  BusinessRiskNoticeType,
+  BusinessRiskOverallStatus,
+  CaseLawPrecedentDetail,
+  CaseLawPrecedentSummary,
+  CaseLawSearchOutput,
+  CaseLawStatus,
+  CashlessProofRequirement,
+  CheckBusinessRiskResponse,
   CheckEffectivenessResponse,
+  CheckInvoiceVendorRiskResponse,
   CitationVerdict,
   ConfidenceLevel,
   DosLawApiError,
   EffectivenessStatus,
   EvidenceItem,
   EvidencePack,
+  InvoiceTemporalVerdict,
   QualityTier,
+  RiskEvidenceSignal,
   VerifyCitationResponse,
   WebhookEvent,
 } from "@dos.ai/law";
@@ -14,6 +25,7 @@ import type {
 export const ZALO_MAX_MESSAGE_LENGTH = 2000;
 export const LUAT_APP_URL = "https://luat.app";
 export const LUAT_API_MCP_URL = "https://luat.app/api-mcp";
+export const ANLE_OFFICIAL_URL_PREFIX = "https://anle.toaan.gov.vn/";
 
 const TRUNCATION_NOTICE =
   "\n\n… (nội dung đã rút gọn do giới hạn 2000 ký tự của Zalo OA)";
@@ -21,6 +33,10 @@ const TRUNCATION_NOTICE =
 export const LEGAL_DISCLAIMER_TEXT =
   `⚖️ Lưu ý: Thông tin chỉ phục vụ tra cứu văn bản, không phải tư vấn pháp lý. ` +
   `Xem đầy đủ tại ${LUAT_APP_URL}`;
+
+export const CASE_LAW_HIERARCHY_DISCLAIMER =
+  `⚖️ Thứ bậc nguồn luật: Án lệ TANDTC chỉ có giá trị tham khảo áp dụng tương tự khi pháp luật thành văn chưa quy định trực tiếp, không thay thế văn bản quy phạm pháp luật (Luật, Nghị định, Thông tư). ` +
+  `Xem thêm tại ${LUAT_APP_URL}`;
 
 const EFFECTIVENESS_LABELS: Record<EffectivenessStatus, string> = {
   effective: "✅ Còn hiệu lực",
@@ -70,6 +86,93 @@ const WEBHOOK_EVENT_TITLES_VI: Record<WebhookEvent["event_type"], string> = {
   "business.risk.detected": "🚨 Phát hiện rủi ro pháp lý doanh nghiệp / MST",
   "business.status.changed": "⚠️ Thay đổi tình trạng thuế doanh nghiệp / MST",
 };
+
+const CASE_LAW_STATUS_LABELS: Record<CaseLawStatus, string> = {
+  active: "✅ Đang có hiệu lực áp dụng (active)",
+  superseded: "🟡 Đã bị thay thế (superseded)",
+  revoked: "⛔ Đã bị bãi bỏ (revoked)",
+};
+
+const BUSINESS_RISK_STATUS_LABELS: Record<BusinessRiskOverallStatus, string> = {
+  no_adverse_record: "Chưa ghi nhận cảnh báo bất lợi",
+  tax_status_abnormal: "Trạng thái thuế bất thường",
+  status_unverified: "Chưa xác minh được trạng thái thuế",
+  adverse_bulletin_recorded: "Có thông báo rủi ro bất lợi",
+  not_found: "Không tìm thấy MST trong hệ thống",
+};
+
+const BUSINESS_RISK_NOTICE_LABELS: Record<BusinessRiskNoticeType, string> = {
+  tax_high_risk_invoice: "Rủi ro cao về hóa đơn",
+  tax_abandoned_address: "Bỏ địa chỉ kinh doanh",
+  tax_status_03_ceased: "Ngừng hoạt động / đóng MST (03)",
+  tax_invoice_suspension: "Ngừng sử dụng hóa đơn",
+  tax_invoice_suspension_lifted: "Đã khôi phục sử dụng hóa đơn",
+  tax_debt_public: "Công khai nợ thuế",
+  tax_exit_ban: "Tạm hoãn xuất cảnh",
+  bhxh_delinquent: "Chậm đóng BHXH",
+  procurement_ban: "Cấm tham gia đấu thầu",
+  food_safety_violation: "Vi phạm an toàn thực phẩm",
+  securities_sanction: "Xử phạt chứng khoán",
+  ecommerce_violation: "Vi phạm thương mại điện tử",
+};
+
+const ADVERSE_TAX_INVOICE_NOTICES: ReadonlySet<BusinessRiskNoticeType> =
+  new Set([
+    "tax_high_risk_invoice",
+    "tax_abandoned_address",
+    "tax_status_03_ceased",
+    "tax_invoice_suspension",
+  ]);
+
+const INVOICE_TEMPORAL_VERDICT_LABELS: Record<InvoiceTemporalVerdict, string> =
+  {
+    no_notice_recorded_verify_directly:
+      "Chưa ghi nhận thông báo bất lợi (cần đối chiếu trực tiếp Tổng cục Thuế)",
+    issued_before_notice:
+      "Hóa đơn lập TRƯỚC ngày có thông báo rủi ro (issued_before_notice)",
+    issued_during_adverse_notice_window:
+      "Hóa đơn lập TRONG thời gian có thông báo rủi ro thuế",
+    seller_status_abnormal_date_unknown:
+      "Người bán có trạng thái thuế bất thường, chưa rõ mốc thời điểm",
+    seller_status_unverified:
+      "Chưa xác minh được trạng thái thuế của người bán",
+    seller_not_found: "Không tìm thấy mã số thuế người bán",
+    verification_required_unapproved_rule:
+      "Cần rà soát thủ công (quy tắc chưa được phê duyệt Gate 4)",
+  };
+
+const CASHLESS_PROOF_LABELS: Record<CashlessProofRequirement, string> = {
+  mandatory: "Bắt buộc chứng từ thanh toán không dùng tiền mặt",
+  conditional_on_same_day_total:
+    "Phụ thuộc tổng giá trị hóa đơn mua cùng ngày từ cùng người bán",
+  recommended: "Khuyến nghị thanh toán không dùng tiền mặt",
+  unknown_amount: "Chưa nhập số tiền hóa đơn để xét ngưỡng thanh toán",
+};
+
+/**
+ * Verifies that a case-law source URL points strictly to `https://anle.toaan.gov.vn/`.
+ */
+export function sanitizeAnLeSourceUrl(
+  rawUrl: string | null | undefined
+): string | null {
+  const safe = sanitizeHttpUrl(rawUrl);
+  if (!safe) {
+    return null;
+  }
+  try {
+    const parsed = new URL(safe);
+    if (
+      parsed.origin !== "https://anle.toaan.gov.vn" ||
+      parsed.username ||
+      parsed.password
+    ) {
+      return null;
+    }
+    return parsed.toString();
+  } catch {
+    return null;
+  }
+}
 
 /**
  * Sanitizes external URLs, allowing only `http:` and `https:`.
@@ -303,17 +406,22 @@ export function formatHelpMessage(): string {
       `Vietnamese Legal Assistant powered by ${LUAT_API_MCP_URL}`,
       [
         `Các lệnh hỗ trợ / Supported commands:`,
-        `• /tra <nội dung> — Tìm kiếm văn bản & trích dẫn có đối chiếu hiệu lực`,
-        `• /hieuluc <doc_uri_hoặc_số_hiệu> [YYYY-MM-DD] — Kiểm tra hiệu lực theo Canonical URI (vn/...) hoặc số hiệu`,
-        `• /xacminh <trích dẫn> — Xác minh trích dẫn điều khoản, chống suy diễn (hỗ trợ: trích dẫn | nhận định)`,
+        `• /tra <nội dung> — Tra cứu văn bản & trích dẫn có đối chiếu hiệu lực`,
+        `• /hieuluc <uri_hoặc_số_hiệu> [YYYY-MM-DD] — Kiểm tra hiệu lực theo Canonical URI hoặc số hiệu`,
+        `• /xacminh <trích dẫn> — Xác minh trích dẫn điều khoản (hỗ trợ: trích dẫn | nhận định)`,
+        `• /anle <từ khóa | slug> — Tra cứu Án lệ TANDTC hoặc xem chi tiết theo slug`,
+        `• /mst <mã số thuế> — Kiểm tra rủi ro pháp lý doanh nghiệp / MST (10, 10-3, 12 số)`,
+        `• /hoadon <mst> <YYYY-MM-DD> [loại_hđ] [số_tiền] — Kiểm tra rủi ro hóa đơn theo mốc thời điểm`,
         `• /help — Xem hướng dẫn sử dụng`,
       ].join("\n"),
       [
         `Ví dụ nhanh:`,
         `• /tra hóa đơn điện tử khởi tạo từ máy tính tiền`,
         `• /hieuluc vn/nd/2020/123-nd-cp/art-10/cl-2 2026-07-01`,
-        `• /hieuluc 123/2020/NĐ-CP`,
         `• /xacminh Điều 10 123/2020/NĐ-CP | Hóa đơn điện tử phải có chữ ký số`,
+        `• /anle hợp đồng tín dụng | /anle an-le-so-01-2016-al`,
+        `• /mst 0101234567`,
+        `• /hoadon 0101234567 2026-03-15 vat_einvoice 25000000`,
       ].join("\n"),
       LEGAL_DISCLAIMER_TEXT,
     ].join("\n\n")
@@ -458,6 +566,325 @@ export function formatVerificationResult(
     warningBlock,
     LEGAL_DISCLAIMER_TEXT,
   ]);
+}
+
+function formatVndAmount(amount: number): string {
+  return `${Math.round(amount).toLocaleString("en-US")} VND`;
+}
+
+function formatCaseLawSummaryItem(
+  item: CaseLawPrecedentSummary,
+  index: number
+): string {
+  const statusLabel =
+    CASE_LAW_STATUS_LABELS[item.status] ?? String(item.status);
+  const officialUrl =
+    sanitizeAnLeSourceUrl(item.source_url) ?? ANLE_OFFICIAL_URL_PREFIX;
+  const issueText = truncatePlainText(item.legal_issue, 160);
+
+  return [
+    `${index + 1}. Án lệ số ${item.precedent_number} — ${truncatePlainText(item.title, 100)}`,
+    `   ${statusLabel} · Slug: ${item.slug}`,
+    ...(issueText ? [`   Vấn đề pháp lý: ${issueText}`] : []),
+    `   🔗 Nguồn TANDTC: ${officialUrl}`,
+  ].join("\n");
+}
+
+/**
+ * Formats `/anle <query>` search output (`CaseLawSearchOutput`) for Zalo OA plain text.
+ */
+export function formatCaseLawSearchResult(
+  query: string,
+  result: CaseLawSearchOutput
+): string {
+  const header = [
+    `⚖️ Tra cứu Án lệ TANDTC: “${truncatePlainText(query, 140)}”`,
+    `📊 Tìm thấy ${result.total} án lệ phù hợp (hiển thị tối đa ${Math.min(result.items.length, 5)})`,
+  ].join("\n");
+
+  if (result.items.length === 0) {
+    return ensureZaloMaxLength(
+      [
+        header,
+        `Không tìm thấy án lệ TANDTC phù hợp với từ khóa này.\nBạn có thể tra cứu thêm tại ${ANLE_OFFICIAL_URL_PREFIX}`,
+        CASE_LAW_HIERARCHY_DISCLAIMER,
+      ].join("\n\n")
+    );
+  }
+
+  const blocks = result.items
+    .slice(0, 5)
+    .map((item, idx) => formatCaseLawSummaryItem(item, idx));
+  const detailHint = `💡 Xem chi tiết án lệ bằng lệnh: /anle <slug>`;
+
+  return assembleWithBudget(header, blocks, [
+    detailHint,
+    CASE_LAW_HIERARCHY_DISCLAIMER,
+  ]);
+}
+
+/**
+ * Formats `/anle <slug>` detail output (`CaseLawPrecedentDetail`) for Zalo OA plain text.
+ */
+export function formatCaseLawDetailResult(
+  detail: CaseLawPrecedentDetail
+): string {
+  const statusLabel =
+    CASE_LAW_STATUS_LABELS[detail.status] ?? String(detail.status);
+  const officialUrl =
+    sanitizeAnLeSourceUrl(detail.source_url) ?? ANLE_OFFICIAL_URL_PREFIX;
+
+  const headerLines = [
+    `⚖️ Án lệ số ${detail.precedent_number}`,
+    `📌 ${truncatePlainText(detail.title, 180)}`,
+    `• Trạng thái: ${statusLabel}`,
+    `• Slug: ${detail.slug} · Lĩnh vực: ${detail.domain_slug}`,
+    ...(detail.decision_number
+      ? [`• Quyết định công bố: ${truncatePlainText(detail.decision_number, 100)}`]
+      : []),
+    ...(detail.effective_date
+      ? [`• Ngày áp dụng: ${detail.effective_date}`]
+      : []),
+  ];
+
+  const blocks: string[] = [];
+  if (detail.legal_issue) {
+    blocks.push(
+      `📎 Khái quát nội dung án lệ:\n${truncatePlainText(detail.legal_issue, 300)}`
+    );
+  }
+  if (detail.situation_summary) {
+    blocks.push(
+      `📄 Tình huống án lệ:\n${truncatePlainText(detail.situation_summary, 300)}`
+    );
+  }
+  if (detail.legal_solution) {
+    blocks.push(
+      `✅ Giải pháp pháp lý:\n${truncatePlainText(detail.legal_solution, 300)}`
+    );
+  }
+  if (detail.legal_bases.length > 0) {
+    const basisLines = detail.legal_bases.slice(0, 3).map((b) => {
+      const uriSuffix = b.node_uri
+        ? ` (${b.node_uri})`
+        : b.doc_uri
+          ? ` (${b.doc_uri})`
+          : "";
+      return `• ${truncatePlainText(b.citation_text, 120)}${uriSuffix}`;
+    });
+    blocks.push(`📚 Căn cứ pháp luật liên quan:\n${basisLines.join("\n")}`);
+  }
+
+  const sourceLine = `🔗 Nguồn chính thức TANDTC: ${officialUrl}`;
+  return assembleWithBudget(headerLines.join("\n"), blocks, [
+    sourceLine,
+    CASE_LAW_HIERARCHY_DISCLAIMER,
+  ]);
+}
+
+function formatRiskSignalLine(signal: RiskEvidenceSignal): string {
+  const noticeLabel =
+    BUSINESS_RISK_NOTICE_LABELS[signal.notice_type] ?? signal.notice_type;
+  const summary = truncatePlainText(signal.status_summary_verbatim, 140);
+  return `• [${noticeLabel}] Số ${signal.notice_number} (${signal.notice_date}, ${truncatePlainText(signal.issuing_authority, 60)}): ${summary}`;
+}
+
+/**
+ * Formats `/mst <tax_code>` business risk screening output (`CheckBusinessRiskResponse`),
+ * failing closed on HIGH/CRITICAL/abnormal/unverified/not_found states.
+ */
+export function formatBusinessRiskResult(
+  result: CheckBusinessRiskResponse
+): string {
+  const hasCriticalNotice = result.confirmed_signals.some((s) =>
+    ADVERSE_TAX_INVOICE_NOTICES.has(s.notice_type)
+  );
+  const isCritical =
+    result.overall_status === "tax_status_abnormal" || hasCriticalNotice;
+  const isHigh =
+    !isCritical &&
+    (result.overall_status !== "no_adverse_record" ||
+      result.entity_profile.degraded ||
+      result.confirmed_signals.length > 0);
+
+  const actionBanner = isCritical
+    ? `🛑 RỦI RO NGHIÊM TRỌNG (CRITICAL) — CHẶN GIAO DỊCH (FAIL-CLOSED / HOLD)`
+    : isHigh
+      ? `🚨 RỦI RO CAO (HIGH) — CHẶN / CẦN RÀ SOÁT TRƯỚC KHI GIAO DỊCH (FAIL-CLOSED / HOLD)`
+      : `✅ ĐẠT (PASS) — Chưa ghi nhận cảnh báo rủi ro bất lợi`;
+
+  const overallLabel =
+    BUSINESS_RISK_STATUS_LABELS[result.overall_status] ??
+    String(result.overall_status);
+  const profile = result.entity_profile;
+  const taxStatusLine = profile.tax_status_verbatim
+    ? `${profile.tax_status_code} — ${truncatePlainText(profile.tax_status_verbatim, 90)}`
+    : profile.tax_status_code;
+
+  const headerLines = [
+    `🏢 Kiểm tra rủi ro doanh nghiệp / MST: ${result.tax_code}`,
+    actionBanner,
+    `• Kết luận tổng quát: ${overallLabel}`,
+    `• Tên đơn vị: ${profile.official_name ? truncatePlainText(profile.official_name, 120) : "Chưa có thông tin"}`,
+    `• Trạng thái thuế: ${taxStatusLine}`,
+    ...(profile.tax_department
+      ? [`• Cơ quan thuế: ${truncatePlainText(profile.tax_department, 100)}`]
+      : []),
+    ...(profile.degraded
+      ? [`• ⚠️ Dữ liệu tra cứu đang ở trạng thái suy giảm (degraded) — áp dụng nguyên tắc fail-closed.`]
+      : []),
+  ];
+
+  const blocks: string[] = [];
+  if (result.confirmed_signals.length > 0) {
+    const signalLines = result.confirmed_signals
+      .slice(0, 3)
+      .map(formatRiskSignalLine);
+    blocks.push(`🚨 Cảnh báo đã xác nhận:\n${signalLines.join("\n")}`);
+  }
+  if (result.upcoming_notices && result.upcoming_notices.length > 0) {
+    const upcomingLines = result.upcoming_notices
+      .slice(0, 2)
+      .map(formatRiskSignalLine);
+    blocks.push(`⏳ Thông báo sắp có hiệu lực:\n${upcomingLines.join("\n")}`);
+  }
+
+  const gdtUrl = sanitizeHttpUrl(result.official_deep_links.gdt_taxpayer_lookup);
+  const linkLine = gdtUrl ? `🔗 Tra cứu chính thức Tổng cục Thuế: ${gdtUrl}` : "";
+  const coverageLine =
+    result.coverage_disclaimers.length > 0
+      ? `ℹ️ ${truncatePlainText(result.coverage_disclaimers[0]!, 200)}`
+      : "";
+
+  return assembleWithBudget(headerLines.join("\n"), blocks, [
+    linkLine,
+    coverageLine,
+    LEGAL_DISCLAIMER_TEXT,
+  ]);
+}
+
+/**
+ * Formats `/hoadon <mst> <YYYY-MM-DD> [loại_hđ] [số_tiền]` output (`CheckInvoiceVendorRiskResponse`),
+ * preserving point-in-time `issued_before_notice` and formatting clear `CHẶN THANH TOÁN (HOLD)` vs `ĐẠT (PASS)`.
+ */
+export function formatInvoiceVendorRiskResult(
+  result: CheckInvoiceVendorRiskResponse
+): string {
+  const verdict = result.temporal_verdict;
+  const isPass =
+    verdict === "no_notice_recorded_verify_directly" ||
+    verdict === "issued_before_notice";
+
+  const decisionBanner =
+    verdict === "issued_before_notice"
+      ? `✅ ĐẠT (PASS) — Hóa đơn lập trước ngày thông báo rủi ro (issued_before_notice)`
+      : isPass
+        ? `✅ ĐẠT (PASS) — Chưa ghi nhận thông báo rủi ro tại ngày lập hóa đơn`
+        : `🛑 CHẶN THANH TOÁN (HOLD) — Rủi ro hóa đơn / người bán (FAIL-CLOSED)`;
+
+  const verdictLabel =
+    INVOICE_TEMPORAL_VERDICT_LABELS[verdict] ?? String(verdict);
+  const profile = result.business_risk_summary.entity_profile;
+
+  const headerLines = [
+    `🧾 Kiểm tra rủi ro hóa đơn & người bán`,
+    decisionBanner,
+    `• MST người bán: ${result.tax_code}${profile.official_name ? ` — ${truncatePlainText(profile.official_name, 100)}` : ""}`,
+    `• Ngày lập hóa đơn: ${result.invoice_date}`,
+    `• Đánh giá thời điểm: ${verdictLabel}`,
+    `• Trạng thái thuế hiện tại: ${profile.tax_status_code}${profile.tax_status_verbatim ? ` (${truncatePlainText(profile.tax_status_verbatim, 80)})` : ""}`,
+    ...(result.earliest_subsequent_adverse_notice_date
+      ? [
+          `• Ngày thông báo bất lợi sớm nhất sau đó: ${result.earliest_subsequent_adverse_notice_date}`,
+        ]
+      : []),
+  ];
+
+  const blocks: string[] = [];
+
+  if (result.applicable_regime) {
+    const regime = result.applicable_regime;
+    if (regime.gate4_approved) {
+      const proofLabel =
+        CASHLESS_PROOF_LABELS[regime.cashless_proof_required] ??
+        String(regime.cashless_proof_required);
+      blocks.push(
+        [
+          `📋 Chế độ hóa đơn áp dụng: ${truncatePlainText(regime.regime_label, 100)}`,
+          `• Ngưỡng không dùng tiền mặt: ${formatVndAmount(regime.cashless_threshold_vnd)}`,
+          `• Chứng từ thanh toán: ${proofLabel}`,
+        ].join("\n")
+      );
+    } else {
+      blocks.push(
+        `📋 Chế độ hóa đơn áp dụng: ${truncatePlainText(regime.regime_label, 100)} (chưa phê duyệt Gate 4 — cần kiểm tra thủ công)`
+      );
+    }
+  }
+
+  if (result.triggering_notices.length > 0) {
+    const triggerLines = result.triggering_notices
+      .slice(0, 3)
+      .map(formatRiskSignalLine);
+    blocks.push(`🚨 Thông báo kích hoạt cảnh báo:\n${triggerLines.join("\n")}`);
+  }
+
+  if (result.explanatory_dossier_checklist.length > 0) {
+    const checklistLines = result.explanatory_dossier_checklist
+      .slice(0, 3)
+      .map(
+        (item) =>
+          `• [${item.required_level}] ${truncatePlainText(item.title_vi, 120)}`
+      );
+    blocks.push(`🗂️ Hồ sơ giải trình cần chuẩn bị:\n${checklistLines.join("\n")}`);
+  }
+
+  if (result.statutory_citations.length > 0) {
+    const citLines = result.statutory_citations
+      .slice(0, 2)
+      .map(
+        (c) =>
+          `• ${c.doc_number}: ${truncatePlainText(c.heading, 100)} (${c.node_uri})`
+      );
+    blocks.push(`📜 Căn cứ pháp lý:\n${citLines.join("\n")}`);
+  }
+
+  const warningBlock =
+    result.warnings.length > 0
+      ? `⚠️ Cảnh báo:\n${result.warnings
+          .slice(0, 2)
+          .map((w) => `• ${truncatePlainText(w, 180)}`)
+          .join("\n")}`
+      : "";
+
+  const gdtInvoiceUrl = sanitizeHttpUrl(
+    result.business_risk_summary.official_deep_links.gdt_invoice_risk_lookup
+  );
+  const linkLine = gdtInvoiceUrl
+    ? `🔗 Đối chiếu hóa đơn Tổng cục Thuế: ${gdtInvoiceUrl}`
+    : "";
+
+  return assembleWithBudget(headerLines.join("\n"), blocks, [
+    linkLine,
+    warningBlock,
+    LEGAL_DISCLAIMER_TEXT,
+  ]);
+}
+
+/**
+ * Wraps API/network errors with an explicit fail-closed HOLD banner for `/mst` and `/hoadon`.
+ */
+export function formatFailClosedRiskErrorVi(
+  command: "mst" | "hoadon",
+  error: unknown,
+  secrets: ReadonlyArray<string | undefined> = []
+): string {
+  const banner =
+    command === "hoadon"
+      ? `🛑 CHẶN THANH TOÁN (HOLD — FAIL-CLOSED): Không thể xác minh rủi ro hóa đơn do lỗi kết nối/API. Không duyệt thanh toán cho đến khi kiểm tra lại thành công.`
+      : `🛑 CHẶN GIAO DỊCH (HOLD — FAIL-CLOSED): Không thể xác minh rủi ro MST do lỗi kết nối/API. Không tiếp tục giao dịch cho đến khi kiểm tra lại thành công.`;
+  const baseError = formatLawApiErrorVi(error, secrets);
+  return ensureZaloMaxLength(`${banner}\n\n${baseError}`);
 }
 
 /**

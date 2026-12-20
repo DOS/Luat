@@ -1,7 +1,14 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
 import type {
+  CaseLawPrecedentDetail,
+  CaseLawSearchInput,
+  CaseLawSearchOutput,
+  CheckBusinessRiskRequest,
+  CheckBusinessRiskResponse,
   CheckEffectivenessParams,
   CheckEffectivenessResponse,
+  CheckInvoiceVendorRiskRequest,
+  CheckInvoiceVendorRiskResponse,
   DosLawClient,
   DosLawClientOptions,
   EvidencePack,
@@ -18,6 +25,16 @@ export interface LawApiClient {
     params: CheckEffectivenessParams
   ): Promise<CheckEffectivenessResponse>;
   verifyCitation(params: VerifyCitationParams): Promise<VerifyCitationResponse>;
+  searchCaseLawPrecedents(
+    input?: CaseLawSearchInput
+  ): Promise<CaseLawSearchOutput>;
+  getCaseLawPrecedent(slug: string): Promise<CaseLawPrecedentDetail>;
+  checkBusinessRisk(
+    req: CheckBusinessRiskRequest
+  ): Promise<CheckBusinessRiskResponse>;
+  checkInvoiceVendorRisk(
+    req: CheckInvoiceVendorRiskRequest
+  ): Promise<CheckInvoiceVendorRiskResponse>;
 }
 
 export const DEFAULT_LAW_BASE_URL = "https://api.dos.ai/v1/law";
@@ -84,6 +101,41 @@ export async function resolveDocumentUri(nodeUri: string): Promise<string> {
     return sdk.parseCanonicalUri(nodeUri)?.docUri ?? nodeUri;
   } catch {
     return nodeUri;
+  }
+}
+
+const FALLBACK_CASE_LAW_SLUG_RE = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
+const FALLBACK_VIETNAM_TAX_CODE_RE = /^(?:[0-9]{10}(?:-[0-9]{3})?|[0-9]{12})$/;
+
+/**
+ * Validates whether `slug` is a valid case-law precedent slug using `@dos.ai/law`'s
+ * `isValidCaseLawSlug`, with an equivalent fallback if the SDK cannot be loaded.
+ */
+export async function checkIsValidCaseLawSlug(slug: string): Promise<boolean> {
+  const trimmed = slug.trim();
+  try {
+    const sdk = await loadDosLawSdk();
+    return sdk.isValidCaseLawSlug(trimmed);
+  } catch {
+    return (
+      trimmed.length >= 1 &&
+      trimmed.length <= 160 &&
+      FALLBACK_CASE_LAW_SLUG_RE.test(trimmed)
+    );
+  }
+}
+
+/**
+ * Validates whether `code` is a syntactically valid Vietnamese tax code (10-digit enterprise,
+ * 10-3 branch, or 12-digit CCCD household) using `@dos.ai/law`'s `isValidTaxCode`.
+ */
+export async function checkIsValidTaxCode(code: string): Promise<boolean> {
+  const trimmed = code.trim();
+  try {
+    const sdk = await loadDosLawSdk();
+    return sdk.isValidTaxCode(trimmed);
+  } catch {
+    return FALLBACK_VIETNAM_TAX_CODE_RE.test(trimmed);
   }
 }
 
