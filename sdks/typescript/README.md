@@ -131,6 +131,17 @@ DOS_API_KEY="dos_sk_..." npx dos-law-check mcp-proxy [--endpoint https://api.dos
 # Validate & parse a Canonical Vietnamese Legal URI
 npx dos-law-check uri-check vn/nd/2020/123-nd-cp/art-10/cl-2
 
+# Search/inspect Official Legal Templates (/v1/law/templates) & run zero-network offline validators
+DOS_API_KEY="dos_sk_..." npx dos-law-check templates "đăng ký doanh nghiệp" --source-type procedure --status valid --json
+DOS_API_KEY="dos_sk_..." npx dos-law-check templates --id proc:1.000123-mau-01 --as-of 2026-12-20
+npx dos-law-check templates --validate-id proc:1.000123-mau-01 --json
+npx dos-law-check templates --check-url https://dichvucong.gov.vn/files/mau-01.docx --json
+
+# Search/inspect Supreme Court Precedents (Án lệ TANDTC, /v1/law/case-law) & offline slug validation
+DOS_API_KEY="dos_sk_..." npx dos-law-check precedents "hợp đồng đặt cọc" --domain dan-su --status active --json
+DOS_API_KEY="dos_sk_..." npx dos-law-check precedents --slug an-le-so-01-2016-al
+npx dos-law-check precedents --validate-slug an-le-so-01-2016-al --json
+
 # Scan a Markdown/text contract or memo for Vietnamese legal citations (--offline or live effectiveness check)
 npx dos-law-check audit-citations contract.md --offline
 DOS_API_KEY="dos_sk_..." npx dos-law-check audit-citations contract.md --as-of 2026-12-16 --fail-on-invalid
