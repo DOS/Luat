@@ -1,0 +1,514 @@
+{
+  "schemaVersion": "1.0.0",
+  "name": "dos-law",
+  "displayName": "DOS Law — Vietnamese Bitemporal Legal Intelligence & Business Risk",
+  "version": "0.14.0",
+  "license": "Apache-2.0",
+  "description": "Vertex AI Agent Builder and Gemini function-calling tool configuration for DOS Law (https://api.dos.ai/v1/law and https://api.dos.ai/mcp/law) covering all 14 canonical Vietnamese legal, regulatory impact, and business risk tools.",
+  "endpoints": {
+    "restBaseUrl": "https://api.dos.ai/v1/law",
+    "mcpStreamableHttpUrl": "https://api.dos.ai/mcp/law",
+    "betaRestBaseUrl": "https://beta-api.dos.ai/v1/law",
+    "betaMcpStreamableHttpUrl": "https://beta-api.dos.ai/mcp/law",
+    "docsUrl": "https://luat.app/api-mcp"
+  },
+  "authentication": {
+    "type": "http_bearer",
+    "header": "Authorization",
+    "scheme": "Bearer",
+    "envVar": "DOS_API_KEY",
+    "mcpProtocolVersion": "2025-03-26",
+    "tenantIsolation": "server_bound"
+  },
+  "mcpServer": {
+    "transport": "streamable-http",
+    "url": "https://api.dos.ai/mcp/law",
+    "headers": {
+      "Authorization": "Bearer ${DOS_API_KEY}",
+      "MCP-Protocol-Version": "2025-03-26"
+    }
+  },
+  "restOperationMap": {
+    "search_laws": { "method": "POST", "path": "/search" },
+    "get_article": { "method": "GET", "path": "/article" },
+    "get_law_as_of": { "method": "GET", "path": "/as-of" },
+    "check_effectiveness": { "method": "POST", "path": "/effectiveness" },
+    "compare_versions": { "method": "POST", "path": "/compare" },
+    "get_related_laws": { "method": "POST", "path": "/related" },
+    "get_recent_changes": { "method": "POST", "path": "/recent-changes" },
+    "get_wiki_topic": { "method": "POST", "path": "/wiki/topics" },
+    "verify_citation": { "method": "POST", "path": "/citations/verify" },
+    "check_obligations": { "method": "POST", "path": "/compliance/obligations" },
+    "subscribe_changes": { "method": "POST", "path": "/watch/subscriptions" },
+    "assess_regulatory_impact": { "method": "POST", "path": "/compliance/impact" },
+    "check_business_risk": { "method": "POST", "path": "/risk/lookup" },
+    "check_invoice_vendor_risk": { "method": "POST", "path": "/risk/invoice-check" }
+  },
+  "tools": [
+    {
+      "functionDeclarations": [
+        {
+          "name": "search_laws",
+          "description": "Hybrid Vietnamese legal search (exact + FTS + vector + graph rerank) filtered by temporal validity.",
+          "parameters": {
+            "type": "object",
+            "required": ["query"],
+            "properties": {
+              "query": {
+                "type": "string",
+                "description": "Natural language legal query or document/article citation (1..1000 chars)."
+              },
+              "domains": {
+                "type": "array",
+                "items": { "type": "string" },
+                "description": "Optional legal domain slugs (max 20; e.g., ['tax', 'e-invoices', 'labor'])."
+              },
+              "as_of_date": {
+                "type": "string",
+                "description": "Point-in-time legal date (YYYY-MM-DD)."
+              },
+              "min_tier": {
+                "type": "string",
+                "enum": ["bronze", "silver", "gold"],
+                "description": "Minimum data quality medallion tier."
+              },
+              "doc_type": {
+                "type": "string",
+                "enum": [
+                  "hp",
+                  "bl",
+                  "luat",
+                  "nq",
+                  "pl",
+                  "l",
+                  "nd",
+                  "qd",
+                  "tt",
+                  "ttlt",
+                  "ct",
+                  "vbhn",
+                  "cv",
+                  "tb",
+                  "khac",
+                  "hien_phap",
+                  "bo_luat",
+                  "nghi_quyet",
+                  "phap_lenh",
+                  "lenh",
+                  "nghi_dinh",
+                  "quyet_dinh",
+                  "thong_tu",
+                  "thong_tu_lien_tich",
+                  "chi_thi",
+                  "van_ban_hop_nhat",
+                  "cong_van",
+                  "thong_bao"
+                ],
+                "description": "Optional document type filter (15 canonical LegalDocType codes or 13 snake_case Vietnamese aliases)."
+              },
+              "status": {
+                "type": "string",
+                "enum": ["effective", "amended", "expired", "not_yet_effective"],
+                "description": "Optional effectiveness status filter at as_of_date."
+              },
+              "issuer": {
+                "type": "string",
+                "description": "Optional issuing authority filter (1..120 chars; e.g., 'Quốc hội', 'Chính phủ', 'Bộ Tài chính')."
+              },
+              "year": {
+                "type": "integer",
+                "description": "Optional promulgation year filter (1945..2100)."
+              },
+              "search_in": {
+                "type": "string",
+                "enum": ["all", "number", "title", "content"],
+                "description": "Optional search target scope."
+              },
+              "scope": {
+                "type": "string",
+                "enum": ["central", "provincial", "all"],
+                "description": "Optional territorial jurisdiction scope filter. Cannot be combined with province when scope='central'."
+              },
+              "province": {
+                "type": "string",
+                "description": "Optional Vietnamese province/municipality slug or name (1..120 chars). Cannot be combined with scope='central'."
+              },
+              "limit": {
+                "type": "integer",
+                "description": "Maximum results to return (1..50, default 10)."
+              }
+            }
+          }
+        },
+        {
+          "name": "get_article",
+          "description": "Fetch an exact legal clause/article by canonical ELI/AKN URI with hierarchy breadcrumbs and active amendments.",
+          "parameters": {
+            "type": "object",
+            "required": ["node_uri"],
+            "properties": {
+              "node_uri": {
+                "type": "string",
+                "description": "Canonical ELI/AKN URI (e.g., 'vn/nd/2020/123-nd-cp/art-10/cl-2')."
+              },
+              "as_of_date": {
+                "type": "string",
+                "description": "Point-in-time legal date (YYYY-MM-DD)."
+              }
+            }
+          }
+        },
+        {
+          "name": "get_law_as_of",
+          "description": "Reconstruct a point-in-time consolidated view of a legal document, explicitly marked synthesized vs official_consolidated.",
+          "parameters": {
+            "type": "object",
+            "required": ["doc_uri", "as_of_date"],
+            "properties": {
+              "doc_uri": {
+                "type": "string",
+                "description": "Canonical ELI/AKN document URI (e.g., 'vn/nd/2020/123-nd-cp')."
+              },
+              "as_of_date": {
+                "type": "string",
+                "description": "Point-in-time legal date (YYYY-MM-DD)."
+              },
+              "locale": {
+                "type": "string",
+                "enum": ["vi", "en"],
+                "description": "Optional localization preference for rendered metadata and disclaimers."
+              }
+            }
+          }
+        },
+        {
+          "name": "check_effectiveness",
+          "description": "Deterministic point-in-time effectiveness and amendment/repeal validity check for a document or node URI.",
+          "parameters": {
+            "type": "object",
+            "required": ["doc_uri_or_node_uri", "as_of_date"],
+            "properties": {
+              "doc_uri_or_node_uri": {
+                "type": "string",
+                "description": "Canonical ELI/AKN document or node URI."
+              },
+              "as_of_date": {
+                "type": "string",
+                "description": "Point-in-time legal date (YYYY-MM-DD)."
+              }
+            }
+          }
+        },
+        {
+          "name": "compare_versions",
+          "description": "Structured clause-level diff between two legal dates for a canonical node URI.",
+          "parameters": {
+            "type": "object",
+            "required": ["node_uri", "date_a", "date_b"],
+            "properties": {
+              "node_uri": {
+                "type": "string",
+                "description": "Canonical ELI/AKN node URI."
+              },
+              "date_a": {
+                "type": "string",
+                "description": "Baseline ISO date (YYYY-MM-DD)."
+              },
+              "date_b": {
+                "type": "string",
+                "description": "Comparison ISO date (YYYY-MM-DD)."
+              }
+            }
+          }
+        },
+        {
+          "name": "get_related_laws",
+          "description": "Recursive PostgreSQL temporal knowledge graph traversal (amends, guides, repeals, exceptions).",
+          "parameters": {
+            "type": "object",
+            "required": ["doc_uri"],
+            "properties": {
+              "doc_uri": {
+                "type": "string",
+                "description": "Canonical ELI/AKN document URI."
+              },
+              "relation_types": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "enum": [
+                    "amends",
+                    "replaces",
+                    "repeals",
+                    "partially_repeals",
+                    "guides",
+                    "implements",
+                    "cites",
+                    "exception_to",
+                    "suspends"
+                  ]
+                },
+                "description": "Optional relation type filters (max 9)."
+              },
+              "depth": {
+                "type": "integer",
+                "description": "Graph traversal depth (1..3, default 1)."
+              }
+            }
+          }
+        },
+        {
+          "name": "get_recent_changes",
+          "description": "List newly published, amended, repealed, or soon-to-take-effect legal provisions.",
+          "parameters": {
+            "type": "object",
+            "required": ["since_date"],
+            "properties": {
+              "since_date": {
+                "type": "string",
+                "description": "Start ISO date (YYYY-MM-DD)."
+              },
+              "domains": {
+                "type": "array",
+                "items": { "type": "string" },
+                "description": "Optional legal domain slugs (max 20)."
+              },
+              "impact_level": {
+                "type": "string",
+                "enum": ["low", "medium", "high", "critical"],
+                "description": "Optional impact level filter."
+              }
+            }
+          }
+        },
+        {
+          "name": "get_wiki_topic",
+          "description": "Fetch a derived Legal Wiki synthesis with grounded immutable version_id citations.",
+          "parameters": {
+            "type": "object",
+            "required": ["slug_or_query"],
+            "properties": {
+              "slug_or_query": {
+                "type": "string",
+                "description": "Legal Wiki slug or topic query (1..500 chars)."
+              },
+              "include_stale": {
+                "type": "boolean",
+                "description": "Whether to include stale wiki pages (default false)."
+              }
+            }
+          }
+        },
+        {
+          "name": "verify_citation",
+          "description": "Anti-hallucination citation verifier checking existence, point-in-time effectiveness, and claim support.",
+          "parameters": {
+            "type": "object",
+            "required": ["claim_text", "cited_doc_number"],
+            "properties": {
+              "claim_text": {
+                "type": "string",
+                "description": "Legal claim text to verify (1..4000 chars)."
+              },
+              "cited_doc_number": {
+                "type": "string",
+                "description": "Cited Vietnamese document number (e.g., '123/2020/NĐ-CP')."
+              },
+              "cited_article": {
+                "type": "string",
+                "description": "Optional cited article or clause (e.g., 'Điều 10 Khoản 2')."
+              },
+              "as_of_date": {
+                "type": "string",
+                "description": "Point-in-time legal date (YYYY-MM-DD)."
+              }
+            }
+          }
+        },
+        {
+          "name": "check_obligations",
+          "description": "Query human_approved deterministic Compliance Rules for filing deadlines, tax thresholds, and statutory obligations.",
+          "parameters": {
+            "type": "object",
+            "required": ["entity_profile", "period_ym"],
+            "properties": {
+              "entity_profile": {
+                "type": "object",
+                "required": ["entity_type"],
+                "properties": {
+                  "entity_type": {
+                    "type": "string",
+                    "enum": ["sme", "hkd", "llc", "jsc", "fdi", "individual", "other"]
+                  },
+                  "industry_code": { "type": "string" },
+                  "annual_revenue_vnd": { "type": "number" },
+                  "employee_count": { "type": "integer" },
+                  "region_code": { "type": "string" },
+                  "tax_method": {
+                    "type": "string",
+                    "enum": ["deduction", "direct", "presumptive"]
+                  }
+                }
+              },
+              "period_ym": {
+                "type": "string",
+                "description": "Compliance period in YYYY-MM format."
+              }
+            }
+          }
+        },
+        {
+          "name": "subscribe_changes",
+          "description": "Register Legal Watch in-app and optional HTTPS webhook notifications for the server-verified authenticated tenant (webhook_url enforces HTTPS-only + SSRF blocking). Provide at least one of domains, doc_uris, or subscription_scope='business_risk_mst'. When delivery_mode='webhook', webhook_url is required; when delivery_mode='in_app_only', omit webhook_url.",
+          "parameters": {
+            "type": "object",
+            "properties": {
+              "domains": {
+                "type": "array",
+                "items": { "type": "string" },
+                "description": "Legal domain slugs to watch (max 20)."
+              },
+              "doc_uris": {
+                "type": "array",
+                "items": { "type": "string" },
+                "description": "Canonical document URIs to watch (max 100)."
+              },
+              "entity_profile_id": {
+                "type": "string",
+                "description": "Optional saved entity profile UUID."
+              },
+              "webhook_url": {
+                "type": "string",
+                "description": "Optional HTTPS webhook callback URL (required when delivery_mode='webhook')."
+              },
+              "subscription_scope": {
+                "type": "string",
+                "enum": ["legal", "business_risk_mst", "both"],
+                "description": "Subscription scope."
+              },
+              "delivery_mode": {
+                "type": "string",
+                "enum": ["in_app_only", "webhook"],
+                "description": "Notification delivery mode."
+              }
+            }
+          }
+        },
+        {
+          "name": "assess_regulatory_impact",
+          "description": "Deterministic before-vs-after regulatory impact assessment correlating clause-level legal diffs between date_a and date_b with human_approved compliance obligation deltas (always human_review_required: true). Requires either node_uri or doc_uri, and requires one of entity_profile, entity_profile_id, or project_id.",
+          "parameters": {
+            "type": "object",
+            "required": ["date_a", "date_b"],
+            "properties": {
+              "node_uri": {
+                "type": "string",
+                "description": "Canonical node URI to compare (provide node_uri or doc_uri)."
+              },
+              "doc_uri": {
+                "type": "string",
+                "description": "Canonical document URI to compare (provide node_uri or doc_uri)."
+              },
+              "date_a": {
+                "type": "string",
+                "description": "Baseline ISO date (YYYY-MM-DD, must be <= date_b)."
+              },
+              "date_b": {
+                "type": "string",
+                "description": "Comparison ISO date (YYYY-MM-DD, must be >= date_a)."
+              },
+              "entity_profile": {
+                "type": "object",
+                "required": ["entity_type"],
+                "properties": {
+                  "entity_type": {
+                    "type": "string",
+                    "enum": ["sme", "hkd", "llc", "jsc", "fdi", "individual", "other"]
+                  },
+                  "industry_code": { "type": "string" },
+                  "annual_revenue_vnd": { "type": "number" },
+                  "employee_count": { "type": "integer" },
+                  "region_code": { "type": "string" },
+                  "tax_method": {
+                    "type": "string",
+                    "enum": ["deduction", "direct", "presumptive"]
+                  }
+                }
+              },
+              "entity_profile_id": {
+                "type": "string",
+                "description": "Saved tenant entity profile UUID."
+              },
+              "project_id": {
+                "type": "string",
+                "description": "Saved compliance project UUID whose entity profile is resolved server-side."
+              },
+              "domains": {
+                "type": "array",
+                "items": { "type": "string" },
+                "description": "Optional legal domain filter slugs (max 20)."
+              }
+            }
+          }
+        },
+        {
+          "name": "check_business_risk",
+          "description": "Look up official Vietnamese taxpayer registration status (MST/HKD) and CAPTCHA-free public risk bulletins (Tax, BHXH, Procurement) with full evidence provenance and 1-click official deep links.",
+          "parameters": {
+            "type": "object",
+            "required": ["tax_code"],
+            "properties": {
+              "tax_code": {
+                "type": "string",
+                "description": "Vietnamese tax code: 10-digit enterprise MST, 10-3 branch MST, or 12-digit CCCD household business (HKD)."
+              },
+              "include_industries": {
+                "type": "boolean",
+                "description": "Include registered industry codes (default false)."
+              },
+              "include_fuzzy_matches": {
+                "type": "boolean",
+                "description": "Include normalized name/address fuzzy candidates (default false)."
+              },
+              "force_refresh": {
+                "type": "boolean",
+                "description": "Force live upstream refresh bypassing cache (default false)."
+              }
+            }
+          }
+        },
+        {
+          "name": "check_invoice_vendor_risk",
+          "description": "Evaluate point-in-time Vietnamese e-invoice vendor legal risk against historical tax notice windows and Gate 4 human-approved statutory thresholds (Decree 125/2020, Law 48/2024, Law 108/2025).",
+          "parameters": {
+            "type": "object",
+            "required": ["tax_code", "invoice_date"],
+            "properties": {
+              "tax_code": {
+                "type": "string",
+                "description": "Seller Vietnamese tax code (10-digit enterprise MST, 10-3 branch, or 12-digit CCCD HKD)."
+              },
+              "invoice_date": {
+                "type": "string",
+                "description": "Point-in-time invoice issuance date (YYYY-MM-DD)."
+              },
+              "invoice_amount_vnd": {
+                "type": "number",
+                "description": "Invoice amount in VND (>= 0)."
+              },
+              "same_day_total_vnd": {
+                "type": "number",
+                "description": "Cumulative same-day invoice total from this seller in VND (>= 0)."
+              },
+              "invoice_type": {
+                "type": "string",
+                "enum": ["vat_einvoice", "sales_einvoice", "pos_cash_register"],
+                "description": "E-invoice document type."
+              }
+            }
+          }
+        }
+      ]
+    }
+  ]
+}
