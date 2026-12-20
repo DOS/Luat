@@ -1,0 +1,23 @@
+# Rename to `__manifest__.py` when copying this folder into your Odoo 17/18 custom addons path
+# (for example, `addons/l10n_vn_dos_law_gate/__manifest__.py`).
+{
+    "name": "Vietnam Localization — DOS Legal Risk & Watch Gate",
+    "summary": (
+        "Fail-closed vendor MST/CCCD screening, point-in-time vendor bill pre-posting gate, "
+        "and HMAC-verified Legal Watch Chatter alerts via api.dos.ai/v1/law."
+    ),
+    "version": "18.0.1.0.0",
+    "category": "Accounting/Localizations/Vietnam",
+    "author": "DOS.AI Open Ecosystem Contributors",
+    "website": "https://api.dos.ai/v1/law",
+    "license": "Apache-2.0",
+    "depends": [
+        "account",
+        "l10n_vn",
+        "mail",
+    ],
+    "data": [],
+    "installable": True,
+    "application": False,
+    "auto_install": False,
+}
