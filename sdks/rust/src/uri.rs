@@ -360,6 +360,26 @@ pub fn is_consolidated_legal_doc_ref(doc_uri: Option<&str>, doc_number: Option<&
     false
 }
 
+/// Reports whether `slug` is a valid Supreme Court Precedent (Án lệ TANDTC) slug.
+///
+/// After trimming leading and trailing whitespace, a valid slug has length `1..=160`
+/// and consists of lowercase ASCII `[a-z0-9]` segments separated by single `'-'`
+/// characters (no leading, trailing, or consecutive `'-'`).
+pub fn is_valid_case_law_slug(slug: &str) -> bool {
+    let trimmed = slug.trim();
+    let bytes = trimmed.as_bytes();
+    if bytes.is_empty() || bytes.len() > 160 {
+        return false;
+    }
+    let is_alnum = |b: u8| b.is_ascii_lowercase() || b.is_ascii_digit();
+    for part in trimmed.split('-') {
+        if part.is_empty() || !part.as_bytes().iter().all(|&b| is_alnum(b)) {
+            return false;
+        }
+    }
+    true
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -500,5 +520,46 @@ mod tests {
             Some("vn/vbhn"),
             Some("123/2020/NĐ-CP")
         ));
+    }
+
+    #[test]
+    fn validates_case_law_slugs() {
+        let max_len_slug = "a".repeat(160);
+        let too_long_slug = "a".repeat(161);
+
+        for valid in [
+            "a",
+            "0",
+            "an-le-01-2016-al",
+            "  an-le-01-2016-al  ",
+            "an-le-72-2024-al",
+            "abc123",
+            max_len_slug.as_str(),
+        ] {
+            assert!(is_valid_case_law_slug(valid), "expected valid: {valid:?}");
+        }
+
+        for invalid in [
+            "",
+            "   ",
+            "-an-le-01",
+            "an-le-01-",
+            "an--le-01",
+            "An-Le-01",
+            "AN-LE-01",
+            "an_le_01",
+            "an.le.01",
+            "an le 01",
+            "an-lệ-01",
+            "../an-le-01",
+            "an-le-01/extra",
+            "an-le-01?x=1",
+            too_long_slug.as_str(),
+        ] {
+            assert!(
+                !is_valid_case_law_slug(invalid),
+                "expected invalid: {invalid:?}"
+            );
+        }
     }
 }

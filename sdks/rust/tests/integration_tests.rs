@@ -9,8 +9,9 @@ use std::thread;
 use std::time::Duration;
 
 use dos_law::{
-    is_consolidated_legal_doc_ref, DosLawClient, DosLawClientConfig, DosLawError, DosLawMcpClient,
-    DosLawMcpClientConfig, JsonValue, CANONICAL_MCP_TOOLS, DEFAULT_BASE_URL, DEFAULT_MCP_URL,
+    is_consolidated_legal_doc_ref, is_valid_case_law_slug, DosLawClient, DosLawClientConfig,
+    DosLawError, DosLawMcpClient, DosLawMcpClientConfig, JsonValue, ANLE_SOURCE_URL_PREFIX,
+    CANONICAL_MCP_TOOLS, CASE_LAW_DOMAINS, CASE_LAW_STATUSES, DEFAULT_BASE_URL, DEFAULT_MCP_URL,
     DEFAULT_USER_AGENT, LAW_ERROR_CODES, MCP_PROTOCOL_VERSION, REGULATORY_IMPACT_BASES,
     SDK_VERSION, VIETNAM_PROVINCE_CODES,
 };
@@ -152,6 +153,22 @@ fn constants_match_canonical_spec() {
         REGULATORY_IMPACT_BASES,
         &["mapped_obligations", "unmapped_text_change", "no_change"]
     );
+    assert_eq!(CASE_LAW_STATUSES, &["active", "superseded", "revoked"]);
+    assert_eq!(
+        CASE_LAW_DOMAINS,
+        &[
+            "dan-su",
+            "hinh-su",
+            "hanh-chinh",
+            "kinh-doanh-thuong-mai",
+            "lao-dong",
+            "hon-nhan-gia-dinh",
+            "dat-dai",
+            "thue-tai-chinh",
+            "khac",
+        ]
+    );
+    assert_eq!(ANLE_SOURCE_URL_PREFIX, "https://anle.toaan.gov.vn/");
     assert_eq!(DEFAULT_USER_AGENT, format!("dos-law-rust/{SDK_VERSION}"));
 }
 
@@ -722,4 +739,216 @@ fn rejects_tenant_org_id_non_https_webhook_and_retries_only_safe_routes() {
 
     let recorded = handle.join().expect("server");
     assert_eq!(recorded.len(), 3); // 2 for entitlements + 1 (not retried) for subscribe_changes
+}
+
+#[test]
+fn case_law_rest_and_mcp_e2e_and_validation() {
+    assert!(is_valid_case_law_slug("an-le-01-2016-al"));
+    assert!(!is_valid_case_law_slug("../bad"));
+
+    let offline_client = DosLawClient::new("dos_sk_test_123456").expect("client");
+    let offline_mcp = DosLawMcpClient::new("dos_sk_test_123456").expect("mcp client");
+
+    // REST & MCP client-side validation checks
+    let long_q = "a".repeat(301);
+    let invalid_search_cases = vec![
+        obj(vec![("q", JsonValue::from(""))]),
+        obj(vec![("q", JsonValue::from("   "))]),
+        obj(vec![("q", JsonValue::from(long_q.as_str()))]),
+        obj(vec![("q", JsonValue::from(123))]),
+        obj(vec![("domain", JsonValue::from("unknown-domain"))]),
+        obj(vec![("status", JsonValue::from("draft"))]),
+        obj(vec![("year", JsonValue::from(1999))]),
+        obj(vec![("year", JsonValue::from(2101))]),
+        obj(vec![("year", JsonValue::from("2020"))]),
+        obj(vec![("doc_uri", JsonValue::from("not-a-uri"))]),
+        obj(vec![("page", JsonValue::from(0))]),
+        obj(vec![("page", JsonValue::from(201))]),
+        obj(vec![("limit", JsonValue::from(0))]),
+        obj(vec![("limit", JsonValue::from(51))]),
+    ];
+    for case in &invalid_search_cases {
+        assert!(
+            matches!(
+                offline_client.search_case_law_precedents(case),
+                Err(DosLawError::Validation(_))
+            ),
+            "expected REST validation error for {case}"
+        );
+        assert!(
+            matches!(
+                offline_mcp.search_precedents(case),
+                Err(DosLawError::Validation(_))
+            ),
+            "expected MCP validation error for {case}"
+        );
+    }
+
+    for bad_slug in [
+        "",
+        "   ",
+        "An-Le-01",
+        "an--le-01",
+        "-an-le",
+        "an-le-",
+        "../etc",
+    ] {
+        assert!(matches!(
+            offline_client.get_case_law_precedent(bad_slug),
+            Err(DosLawError::Validation(_))
+        ));
+        assert!(matches!(
+            offline_mcp.get_precedent(bad_slug),
+            Err(DosLawError::Validation(_))
+        ));
+    }
+
+    // E2E REST: GET /case-law (with all filters + empty params) and GET /case-law/{slug}
+    let (rest_base, rest_handle) = spawn_mock_server(3, |req| {
+        let body = match (req.method.as_str(), req.path.as_str()) {
+            ("GET", "/v1/law/case-law") => r#"{
+                "items": [{"slug": "an-le-01-2016-al", "domain": "hinh-su", "status": "active", "year": 2016}],
+                "total": 1,
+                "page": 1,
+                "limit": 10
+            }"#
+            .to_string(),
+            ("GET", "/v1/law/case-law/an-le-01-2016-al") => r#"{
+                "slug": "an-le-01-2016-al",
+                "domain": "hinh-su",
+                "status": "active",
+                "source_url": "https://anle.toaan.gov.vn/webcenter/portal/anle/chitietanle?dDocName=TAND0001"
+            }"#
+            .to_string(),
+            _ => r#"{"ok":false}"#.to_string(),
+        };
+        (
+            200,
+            vec![("Content-Type", "application/json".to_string())],
+            body,
+            false,
+        )
+    });
+
+    let rest_client = DosLawClient::with_config(
+        DosLawClientConfig::new("dos_sk_case_law_rest")
+            .with_base_url(format!("{rest_base}/v1/law"))
+            .with_max_retries(0),
+    )
+    .expect("rest client");
+
+    let filtered = rest_client
+        .search_case_law_precedents(&obj(vec![
+            ("q", JsonValue::from("hợp đồng")),
+            ("domain", JsonValue::from("dan-su")),
+            ("status", JsonValue::from("active")),
+            ("year", JsonValue::from(2016)),
+            ("doc_uri", JsonValue::from("vn/bl/2015/91-2015-qh13")),
+            ("page", JsonValue::from(1)),
+            ("limit", JsonValue::from(10)),
+        ]))
+        .expect("filtered search_case_law_precedents");
+    assert_eq!(filtered.get_i64("total"), Some(1));
+
+    let unfiltered = rest_client
+        .search_case_law_precedents(&JsonValue::object())
+        .expect("unfiltered search_case_law_precedents");
+    assert_eq!(unfiltered.get_i64("total"), Some(1));
+
+    let detail = rest_client
+        .get_case_law_precedent("  an-le-01-2016-al  ")
+        .expect("get_case_law_precedent");
+    assert_eq!(detail.get_str("slug"), Some("an-le-01-2016-al"));
+    assert!(detail
+        .get_str("source_url")
+        .is_some_and(|u| u.starts_with(ANLE_SOURCE_URL_PREFIX)));
+
+    let rest_recorded = rest_handle.join().expect("rest server");
+    assert_eq!(rest_recorded.len(), 3);
+    assert_eq!(rest_recorded[0].method, "GET");
+    assert_eq!(rest_recorded[0].path, "/v1/law/case-law");
+    assert!(rest_recorded[0].query.contains("domain=dan-su"));
+    assert!(rest_recorded[0].query.contains("status=active"));
+    assert!(rest_recorded[0].query.contains("year=2016"));
+    assert!(rest_recorded[0].query.contains("page=1"));
+    assert!(rest_recorded[0].query.contains("limit=10"));
+    assert_eq!(rest_recorded[1].path, "/v1/law/case-law");
+    assert!(rest_recorded[1].query.is_empty());
+    assert_eq!(rest_recorded[2].method, "GET");
+    assert_eq!(rest_recorded[2].path, "/v1/law/case-law/an-le-01-2016-al");
+
+    // E2E MCP: search_precedents + get_precedent
+    let (mcp_base, mcp_handle) = spawn_mock_server(2, |req| {
+        let parsed = JsonValue::parse(&req.body).expect("jsonrpc");
+        let id = parsed.get_i64("id").unwrap_or(0);
+        let tool_name = parsed
+            .get("params")
+            .and_then(|p| p.get_str("name"))
+            .unwrap_or("");
+        let arguments = parsed
+            .get("params")
+            .and_then(|p| p.get("arguments"))
+            .cloned()
+            .unwrap_or_else(JsonValue::object);
+        let resp = obj(vec![
+            ("jsonrpc", JsonValue::from("2.0")),
+            ("id", JsonValue::from(id)),
+            (
+                "result",
+                obj(vec![
+                    ("content", JsonValue::Array(vec![])),
+                    (
+                        "structuredContent",
+                        obj(vec![
+                            ("ok", JsonValue::Bool(true)),
+                            ("tool", JsonValue::from(tool_name)),
+                            ("arguments", arguments),
+                        ]),
+                    ),
+                ]),
+            ),
+        ]);
+        (
+            200,
+            vec![("Content-Type", "application/json".to_string())],
+            resp.to_json_string(),
+            false,
+        )
+    });
+
+    let mcp_client = DosLawMcpClient::with_config(
+        DosLawMcpClientConfig::new("dos_sk_case_law_mcp")
+            .with_endpoint(format!("{mcp_base}/mcp/law"))
+            .with_max_retries(0),
+    )
+    .expect("mcp client");
+
+    let mcp_search = mcp_client
+        .search_precedents(&obj(vec![
+            ("q", JsonValue::from("thừa kế")),
+            ("domain", JsonValue::from("dan-su")),
+            ("limit", JsonValue::from(5)),
+        ]))
+        .expect("mcp search_precedents");
+    let sc_search = mcp_search
+        .get("structuredContent")
+        .expect("structuredContent");
+    assert_eq!(sc_search.get_str("tool"), Some("search_precedents"));
+    assert_eq!(
+        sc_search.get("arguments").and_then(|a| a.get_str("domain")),
+        Some("dan-su")
+    );
+
+    let mcp_get = mcp_client
+        .get_precedent("  an-le-01-2016-al  ")
+        .expect("mcp get_precedent");
+    let sc_get = mcp_get.get("structuredContent").expect("structuredContent");
+    assert_eq!(sc_get.get_str("tool"), Some("get_precedent"));
+    assert_eq!(
+        sc_get.get("arguments").and_then(|a| a.get_str("slug")),
+        Some("an-le-01-2016-al")
+    );
+
+    let mcp_recorded = mcp_handle.join().expect("mcp server");
+    assert_eq!(mcp_recorded.len(), 2);
 }

@@ -17,13 +17,13 @@ pub mod webhooks;
 
 pub use client::{DosLawClient, DosLawClientConfig};
 pub use constants::{
-    BROWSE_CATALOG_SORTS, CANONICAL_MCP_TOOLS, CATALOG_DOC_TYPE_INPUTS, DEFAULT_BASE_URL,
-    DEFAULT_MCP_URL, DEFAULT_USER_AGENT, DEFAULT_WEBHOOK_TOLERANCE_SECONDS, EFFECTIVENESS_STATUSES,
-    ENTITY_TYPES, HEADER_WEBHOOK_DELIVERY_ID, HEADER_WEBHOOK_SIGNATURE, HEADER_WEBHOOK_TIMESTAMP,
-    INVOICE_TYPES, JURISDICTION_SCOPES, LAW_ERROR_CODES, LEGAL_DOC_TYPES, LEGAL_LOCALES,
-    MCP_PROTOCOL_VERSION, MIN_WEBHOOK_SECRET_LENGTH, REGULATORY_IMPACT_BASES, SDK_VERSION,
-    SEARCH_IN_SCOPES, TAX_METHODS, VIETNAM_PROVINCE_CODES, WATCH_DELIVERY_MODES,
-    WATCH_SUBSCRIPTION_SCOPES, WEBHOOK_EVENT_TYPES,
+    ANLE_SOURCE_URL_PREFIX, BROWSE_CATALOG_SORTS, CANONICAL_MCP_TOOLS, CASE_LAW_DOMAINS,
+    CASE_LAW_STATUSES, CATALOG_DOC_TYPE_INPUTS, DEFAULT_BASE_URL, DEFAULT_MCP_URL,
+    DEFAULT_USER_AGENT, DEFAULT_WEBHOOK_TOLERANCE_SECONDS, EFFECTIVENESS_STATUSES, ENTITY_TYPES,
+    HEADER_WEBHOOK_DELIVERY_ID, HEADER_WEBHOOK_SIGNATURE, HEADER_WEBHOOK_TIMESTAMP, INVOICE_TYPES,
+    JURISDICTION_SCOPES, LAW_ERROR_CODES, LEGAL_DOC_TYPES, LEGAL_LOCALES, MCP_PROTOCOL_VERSION,
+    MIN_WEBHOOK_SECRET_LENGTH, REGULATORY_IMPACT_BASES, SDK_VERSION, SEARCH_IN_SCOPES, TAX_METHODS,
+    VIETNAM_PROVINCE_CODES, WATCH_DELIVERY_MODES, WATCH_SUBSCRIPTION_SCOPES, WEBHOOK_EVENT_TYPES,
 };
 pub use crypto::{ct_eq, generate_uuid_v4, hex_decode_lower, hex_encode, hmac_sha256, sha256};
 pub use error::{ApiError, DosLawError, McpError, Result, WebhookVerificationError};
@@ -36,8 +36,9 @@ pub use transport::{
 };
 pub use uri::{
     build_document_uri, build_node_uri, extract_document_uri, is_consolidated_legal_doc_ref,
-    is_valid_canonical_uri, is_valid_document_uri, is_valid_node_uri, normalize_doc_number,
-    parse_canonical_uri, validate_canonical_uri, CanonicalUri, StructuralSegment,
+    is_valid_canonical_uri, is_valid_case_law_slug, is_valid_document_uri, is_valid_node_uri,
+    normalize_doc_number, parse_canonical_uri, validate_canonical_uri, CanonicalUri,
+    StructuralSegment,
 };
 pub use webhooks::{
     compute_webhook_signature, headers_map_to_pairs, is_valid_uuid, parse_webhook_event,

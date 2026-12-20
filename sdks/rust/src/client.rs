@@ -6,9 +6,10 @@ use std::thread;
 use std::time::Duration;
 
 use crate::constants::{
-    BROWSE_CATALOG_SORTS, CATALOG_DOC_TYPE_INPUTS, DEFAULT_BASE_URL, DEFAULT_USER_AGENT,
-    EFFECTIVENESS_STATUSES, ENTITY_TYPES, INVOICE_TYPES, JURISDICTION_SCOPES, LEGAL_LOCALES,
-    SEARCH_IN_SCOPES, TAX_METHODS, WATCH_DELIVERY_MODES, WATCH_SUBSCRIPTION_SCOPES,
+    BROWSE_CATALOG_SORTS, CASE_LAW_DOMAINS, CASE_LAW_STATUSES, CATALOG_DOC_TYPE_INPUTS,
+    DEFAULT_BASE_URL, DEFAULT_USER_AGENT, EFFECTIVENESS_STATUSES, ENTITY_TYPES, INVOICE_TYPES,
+    JURISDICTION_SCOPES, LEGAL_LOCALES, SEARCH_IN_SCOPES, TAX_METHODS, WATCH_DELIVERY_MODES,
+    WATCH_SUBSCRIPTION_SCOPES,
 };
 use crate::error::{ApiError, DosLawError, Result};
 use crate::json::JsonValue;
@@ -17,6 +18,7 @@ use crate::transport::{
     encode_query, parse_url, percent_encode, validate_endpoint_url, HttpRequest, HttpTransport,
     StdHttpTransport,
 };
+use crate::uri::{is_valid_case_law_slug, validate_canonical_uri};
 use crate::webhooks::is_valid_uuid;
 
 const DEFAULT_MAX_RETRIES: u32 = 2;
@@ -36,6 +38,13 @@ const MAX_WATCHLIST_ITEMS: usize = 50;
 const MAX_WATCHLIST_LABEL_CHARS: usize = 120;
 const MAX_REINSTATEMENT_NOTICE_CHARS: usize = 120;
 const MAX_CORRECTION_EVIDENCE_CHARS: usize = 2000;
+const MAX_CASE_LAW_QUERY_CHARS: usize = 300;
+const MIN_CASE_LAW_YEAR: i64 = 2000;
+const MAX_CASE_LAW_YEAR: i64 = 2100;
+const MIN_CASE_LAW_PAGE: i64 = 1;
+const MAX_CASE_LAW_PAGE: i64 = 200;
+const MIN_CASE_LAW_LIMIT: i64 = 1;
+const MAX_CASE_LAW_LIMIT: i64 = 50;
 
 /// Configuration for [`DosLawClient`].
 pub struct DosLawClientConfig {
@@ -714,6 +723,36 @@ impl DosLawClient {
         self.do_request("POST", "/risk/corrections", &[], Some(&payload), false)
     }
 
+    // 28. GET /case-law
+    pub fn search_case_law_precedents(&self, params: &JsonValue) -> Result<JsonValue> {
+        let payload = build_search_case_law_payload(params)?;
+        let mut query = Vec::new();
+        if let Some(map) = payload.as_object() {
+            for key in ["q", "domain", "status", "year", "doc_uri", "page", "limit"] {
+                if let Some(val) = map.get(key) {
+                    if let Some(s) = val.as_str() {
+                        query.push((key.to_string(), s.to_string()));
+                    } else if let Some(n) = val.as_i64() {
+                        query.push((key.to_string(), n.to_string()));
+                    }
+                }
+            }
+        }
+        self.do_request("GET", "/case-law", &query, None, true)
+    }
+
+    // 29. GET /case-law/{slug}
+    pub fn get_case_law_precedent(&self, slug: &str) -> Result<JsonValue> {
+        let clean = slug.trim();
+        if !is_valid_case_law_slug(clean) {
+            return Err(DosLawError::Validation(format!(
+                "get_case_law_precedent requires a valid case-law slug, got {slug:?}"
+            )));
+        }
+        let path = format!("/case-law/{}", percent_encode(clean));
+        self.do_request("GET", &path, &[], None, true)
+    }
+
     /// Calls `GET /openapi.json` to fetch the live OpenAPI 3.1 specification.
     pub fn get_openapi_spec(&self) -> Result<JsonValue> {
         self.do_request("GET", "/openapi.json", &[], None, true)
@@ -1281,6 +1320,89 @@ pub(crate) fn build_assess_regulatory_impact_payload(params: &JsonValue) -> Resu
         if !clean_domains.is_empty() {
             out.insert("domains".to_string(), JsonValue::Array(clean_domains));
         }
+    }
+
+    Ok(JsonValue::Object(out))
+}
+
+pub(crate) fn build_search_case_law_payload(params: &JsonValue) -> Result<JsonValue> {
+    let map = require_object(params, "search_case_law_precedents")?;
+    let mut out = BTreeMap::new();
+
+    if let Some(q_val) = map.get("q").filter(|v| !v.is_null()) {
+        let q = q_val
+            .as_str()
+            .map(str::trim)
+            .ok_or_else(|| DosLawError::Validation("q must be a string".to_string()))?;
+        let len = q.chars().count();
+        if len == 0 || len > MAX_CASE_LAW_QUERY_CHARS {
+            return Err(DosLawError::Validation(format!(
+                "q must be between 1 and {MAX_CASE_LAW_QUERY_CHARS} characters"
+            )));
+        }
+        out.insert("q".to_string(), JsonValue::String(q.to_string()));
+    }
+
+    if let Some(domain_val) = map.get("domain").filter(|v| !v.is_null()) {
+        let d = domain_val
+            .as_str()
+            .map(str::trim)
+            .ok_or_else(|| DosLawError::Validation("domain must be a string".to_string()))?;
+        if !CASE_LAW_DOMAINS.contains(&d) {
+            return Err(DosLawError::Validation(format!(
+                "invalid case-law domain {d:?}"
+            )));
+        }
+        out.insert("domain".to_string(), JsonValue::String(d.to_string()));
+    }
+
+    if let Some(status_val) = map.get("status").filter(|v| !v.is_null()) {
+        let s = status_val
+            .as_str()
+            .map(str::trim)
+            .ok_or_else(|| DosLawError::Validation("status must be a string".to_string()))?;
+        if !CASE_LAW_STATUSES.contains(&s) {
+            return Err(DosLawError::Validation(format!(
+                "invalid case-law status {s:?}"
+            )));
+        }
+        out.insert("status".to_string(), JsonValue::String(s.to_string()));
+    }
+
+    if let Some(year) = optional_i64(map, "year")? {
+        if !(MIN_CASE_LAW_YEAR..=MAX_CASE_LAW_YEAR).contains(&year) {
+            return Err(DosLawError::Validation(format!(
+                "year must be between {MIN_CASE_LAW_YEAR} and {MAX_CASE_LAW_YEAR}"
+            )));
+        }
+        out.insert("year".to_string(), JsonValue::from(year));
+    }
+
+    if let Some(doc_uri_val) = map.get("doc_uri").filter(|v| !v.is_null()) {
+        let u = doc_uri_val
+            .as_str()
+            .map(str::trim)
+            .ok_or_else(|| DosLawError::Validation("doc_uri must be a string".to_string()))?;
+        validate_canonical_uri(u)?;
+        out.insert("doc_uri".to_string(), JsonValue::String(u.to_string()));
+    }
+
+    if let Some(page) = optional_i64(map, "page")? {
+        if !(MIN_CASE_LAW_PAGE..=MAX_CASE_LAW_PAGE).contains(&page) {
+            return Err(DosLawError::Validation(format!(
+                "page must be between {MIN_CASE_LAW_PAGE} and {MAX_CASE_LAW_PAGE}"
+            )));
+        }
+        out.insert("page".to_string(), JsonValue::from(page));
+    }
+
+    if let Some(limit) = optional_i64(map, "limit")? {
+        if !(MIN_CASE_LAW_LIMIT..=MAX_CASE_LAW_LIMIT).contains(&limit) {
+            return Err(DosLawError::Validation(format!(
+                "limit must be between {MIN_CASE_LAW_LIMIT} and {MAX_CASE_LAW_LIMIT}"
+            )));
+        }
+        out.insert("limit".to_string(), JsonValue::from(limit));
     }
 
     Ok(JsonValue::Object(out))

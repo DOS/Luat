@@ -102,6 +102,25 @@ pub const INVOICE_TYPES: [&str; 3] = ["vat_einvoice", "sales_einvoice", "pos_cas
 pub const REGULATORY_IMPACT_BASES: &[&str] =
     &["mapped_obligations", "unmapped_text_change", "no_change"];
 
+/// All 3 canonical Supreme Court Precedent (Án lệ TANDTC) lifecycle status values.
+pub const CASE_LAW_STATUSES: &[&str] = &["active", "superseded", "revoked"];
+
+/// All 9 canonical Supreme Court Precedent (Án lệ TANDTC) legal domain slugs.
+pub const CASE_LAW_DOMAINS: &[&str] = &[
+    "dan-su",
+    "hinh-su",
+    "hanh-chinh",
+    "kinh-doanh-thuong-mai",
+    "lao-dong",
+    "hon-nhan-gia-dinh",
+    "dat-dai",
+    "thue-tai-chinh",
+    "khac",
+];
+
+/// Official Supreme People's Court (TANDTC) Án lệ portal URL prefix.
+pub const ANLE_SOURCE_URL_PREFIX: &str = "https://anle.toaan.gov.vn/";
+
 /// All 13 canonical DOS Legal API error codes (`specs/evidence-pack.schema.json`).
 pub const LAW_ERROR_CODES: [&str; 13] = [
     "INVALID_URI",

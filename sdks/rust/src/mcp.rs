@@ -8,8 +8,9 @@ use std::time::Duration;
 
 use crate::client::{
     build_assess_regulatory_impact_payload, build_check_business_risk_payload,
-    build_check_invoice_vendor_risk_payload, build_search_laws_payload,
-    build_subscribe_changes_payload, compute_retry_delay, parse_retry_after_secs,
+    build_check_invoice_vendor_risk_payload, build_search_case_law_payload,
+    build_search_laws_payload, build_subscribe_changes_payload, compute_retry_delay,
+    parse_retry_after_secs,
 };
 use crate::constants::{
     DEFAULT_MCP_URL, DEFAULT_USER_AGENT, LEGAL_LOCALES, MCP_PROTOCOL_VERSION, SDK_VERSION,
@@ -17,6 +18,7 @@ use crate::constants::{
 use crate::error::{ApiError, DosLawError, McpError, Result};
 use crate::json::JsonValue;
 use crate::transport::{validate_endpoint_url, HttpRequest, HttpTransport, StdHttpTransport};
+use crate::uri::is_valid_case_law_slug;
 
 const DEFAULT_MAX_RETRIES: u32 = 2;
 const MAX_ALLOWED_RETRIES: u32 = 5;
@@ -523,6 +525,25 @@ impl DosLawMcpClient {
     pub fn check_invoice_vendor_risk(&self, params: &JsonValue) -> Result<JsonValue> {
         let payload = build_check_invoice_vendor_risk_payload(params)?;
         self.call_tool("check_invoice_vendor_risk", payload)
+    }
+
+    // 15. search_precedents
+    pub fn search_precedents(&self, params: &JsonValue) -> Result<JsonValue> {
+        let payload = build_search_case_law_payload(params)?;
+        self.call_tool("search_precedents", payload)
+    }
+
+    // 16. get_precedent
+    pub fn get_precedent(&self, slug: &str) -> Result<JsonValue> {
+        let clean = slug.trim();
+        if !is_valid_case_law_slug(clean) {
+            return Err(DosLawError::Validation(format!(
+                "MCP get_precedent requires a valid case-law slug, got {slug:?}"
+            )));
+        }
+        let mut obj = BTreeMap::new();
+        obj.insert("slug".to_string(), JsonValue::from(clean));
+        self.call_tool("get_precedent", JsonValue::Object(obj))
     }
 }
 
