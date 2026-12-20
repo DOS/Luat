@@ -591,6 +591,9 @@ export function validateGroundedLegalAnswer(
     if (typeof record.abstention_reason !== "string" || record.abstention_reason.trim().length === 0) {
       errors.push("abstention_reason must be non-empty when abstained=true.");
     }
+    if (citations.length > 0) {
+      errors.push("abstained answers must not emit operative citations.");
+    }
   } else if (record.abstained === false && citations.length === 0) {
     errors.push("non-abstained answers must include at least one verified operative citation.");
   }
@@ -1188,13 +1191,15 @@ export async function runVercelAiLawWorkflow(
   const hasValidEffectiveness =
     typeof effectivenessStatus === "string" &&
     ALLOWED_EFFECTIVENESS_STATUSES.has(effectivenessStatus);
+  const hasSupportedCitation = citationVerdict === "supported";
   const hasCompleteOperativeEvidence =
     confidence !== "insufficient_evidence" &&
     Boolean(topEvidence?.doc_number && topEvidence.doc_number.trim().length > 0) &&
     Boolean(topEvidence?.node_uri && topEvidence.node_uri.trim().length >= 8) &&
     Boolean(topEvidence?.version_id && UUID_RE.test(topEvidence.version_id)) &&
     Boolean(topEvidence?.official_url && isOfficialLegalSourceUrl(topEvidence.official_url)) &&
-    hasValidEffectiveness;
+    hasValidEffectiveness &&
+    hasSupportedCitation;
 
   const answerWarnings: string[] = [];
   if (!hasCompleteOperativeEvidence) {
@@ -1215,6 +1220,9 @@ export async function runVercelAiLawWorkflow(
       }
       if (!hasValidEffectiveness) {
         answerWarnings.push("missing_or_invalid_effectiveness_status");
+      }
+      if (!hasSupportedCitation) {
+        answerWarnings.push(`citation_not_supported:${citationVerdict ?? "missing"}`);
       }
     }
   } else if (effectivenessStatus !== "effective") {

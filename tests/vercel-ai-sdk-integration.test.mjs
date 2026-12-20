@@ -385,6 +385,15 @@ describe("Vercel AI SDK v6+ integration (DOS/Luat#361)", () => {
     assert.equal(emptyCitations.valid, false);
     assert.ok(emptyCitations.errors.some((e) => e.includes("at least one verified operative citation")));
 
+    // 3b2. Fail-closed: abstained=true with non-empty citations even if confidence != insufficient_evidence
+    const abstainedWithCitations = validateGroundedLegalAnswer({
+      ...validAnswer,
+      abstained: true,
+      abstention_reason: "Escalated due to ambiguity.",
+    });
+    assert.equal(abstainedWithCitations.valid, false);
+    assert.ok(abstainedWithCitations.errors.some((e) => e.includes("must not emit operative citations")));
+
     // 3c. Fail-closed: critical business risk without human_review_required
     const criticalRiskNoReview = validateGroundedLegalAnswer({
       ...validAnswer,
@@ -650,6 +659,14 @@ describe("Vercel AI SDK v6+ integration (DOS/Luat#361)", () => {
               official_url: "https://vbpl.vn/TW/Pages/vbpq-toanvan.aspx?ItemID=144510",
             },
           ],
+          contradicted_citation: [
+            {
+              node_uri: "vn/nd/2020/123-nd-cp/art-11",
+              doc_number: "123/2020/NĐ-CP",
+              version_id: "01950000-0000-7000-8000-000000000123",
+              official_url: "https://vbpl.vn/TW/Pages/vbpq-toanvan.aspx?ItemID=144510",
+            },
+          ],
         };
         res.writeHead(200, { "content-type": "application/json" });
         res.end(
@@ -687,9 +704,9 @@ describe("Vercel AI SDK v6+ integration (DOS/Luat#361)", () => {
         res.writeHead(200, { "content-type": "application/json" });
         res.end(
           JSON.stringify({
-            citation_exists: true,
+            citation_exists: scenario !== "contradicted_citation",
             effective_on_date: scenario !== "expired_status",
-            verdict: "supported",
+            verdict: scenario === "contradicted_citation" ? "contradicted" : "supported",
             evidence_pack: {
               query_as_of_date: "2025-12-31",
               answer_mode: "knowledge",
@@ -740,6 +757,13 @@ describe("Vercel AI SDK v6+ integration (DOS/Luat#361)", () => {
         assert.equal(expiredRes.abstained, false);
         assert.equal(expiredRes.humanReviewRequired, true);
         assert.ok(expiredRes.warnings.includes("non_effective_status:expired"));
+
+        scenario = "contradicted_citation";
+        const contradictedRes = await runVercelAiLawWorkflow(client, { mode: "live" });
+        assert.equal(contradictedRes.groundedAnswerValid, true);
+        assert.equal(contradictedRes.abstained, true);
+        assert.equal(contradictedRes.humanReviewRequired, true);
+        assert.ok(contradictedRes.warnings.includes("citation_not_supported:contradicted"));
       } finally {
         if (prevEnvKey !== undefined) {
           process.env.DOS_API_KEY = prevEnvKey;
