@@ -356,13 +356,30 @@ if (!class_exists(Constants::class, false)) {
     public const TEMPLATE_SOURCE_TYPES = [
         'procedure_attachment',
         'statutory_appendix',
+        'curated_contract',
     ];
 
     /** @var list<string> Canonical Official Legal Templates source_type query filters. */
     public const TEMPLATE_SOURCE_FILTERS = [
         'all',
+        'curated_contract',
         'procedure',
         'appendix',
+    ];
+
+    /** @var list<string> Canonical Curated Contract Templates language codes. */
+    public const TEMPLATE_LANGUAGES = [
+        'vi',
+        'vi-en',
+    ];
+
+    /** @var list<string> Canonical Curated Contract Templates category slugs. */
+    public const CURATED_CONTRACT_CATEGORIES = [
+        'lao-dong-nhan-su',
+        'thuong-mai-dich-vu',
+        'bat-dong-san-thue',
+        'doanh-nghiep-dau-tu',
+        'dan-su',
     ];
 
     /** @var list<string> Canonical Official Legal Templates effectiveness statuses. */
@@ -502,6 +519,8 @@ if (!defined('Dos\\Law\\LAW_ERROR_CODES')) {
     define('Dos\\Law\\ANLE_SOURCE_URL_PREFIX', Constants::ANLE_SOURCE_URL_PREFIX);
     define('Dos\\Law\\TEMPLATE_SOURCE_TYPES', Constants::TEMPLATE_SOURCE_TYPES);
     define('Dos\\Law\\TEMPLATE_SOURCE_FILTERS', Constants::TEMPLATE_SOURCE_FILTERS);
+    define('Dos\\Law\\TEMPLATE_LANGUAGES', Constants::TEMPLATE_LANGUAGES);
+    define('Dos\\Law\\CURATED_CONTRACT_CATEGORIES', Constants::CURATED_CONTRACT_CATEGORIES);
     define('Dos\\Law\\TEMPLATE_EFFECTIVENESS_STATUSES', Constants::TEMPLATE_EFFECTIVENESS_STATUSES);
     define('Dos\\Law\\TEMPLATE_STATUS_FILTERS', Constants::TEMPLATE_STATUS_FILTERS);
     define('Dos\\Law\\TEMPLATE_FILE_TYPES', Constants::TEMPLATE_FILE_TYPES);

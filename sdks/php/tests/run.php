@@ -1587,27 +1587,55 @@ runTest('Supreme Court Precedents (Case Law) constants, slug validation, REST & 
 });
 
 runTest('Official Legal Templates constants, ID/URL validators, REST & MCP methods', static function (): void {
-    assertSame(['procedure_attachment', 'statutory_appendix'], Constants::TEMPLATE_SOURCE_TYPES, 'TEMPLATE_SOURCE_TYPES');
-    assertSame(['all', 'procedure', 'appendix'], Constants::TEMPLATE_SOURCE_FILTERS, 'TEMPLATE_SOURCE_FILTERS');
+    assertSame(['procedure_attachment', 'statutory_appendix', 'curated_contract'], Constants::TEMPLATE_SOURCE_TYPES, 'TEMPLATE_SOURCE_TYPES');
+    assertSame(['all', 'curated_contract', 'procedure', 'appendix'], Constants::TEMPLATE_SOURCE_FILTERS, 'TEMPLATE_SOURCE_FILTERS');
+    assertSame(['vi', 'vi-en'], Constants::TEMPLATE_LANGUAGES, 'TEMPLATE_LANGUAGES');
+    assertSame(
+        ['lao-dong-nhan-su', 'thuong-mai-dich-vu', 'bat-dong-san-thue', 'doanh-nghiep-dau-tu', 'dan-su'],
+        Constants::CURATED_CONTRACT_CATEGORIES,
+        'CURATED_CONTRACT_CATEGORIES'
+    );
     assertSame(['valid', 'amended', 'expired', 'not_yet_effective', 'unknown'], Constants::TEMPLATE_EFFECTIVENESS_STATUSES, 'TEMPLATE_EFFECTIVENESS_STATUSES');
     assertSame(['all', 'valid', 'amended', 'expired'], Constants::TEMPLATE_STATUS_FILTERS, 'TEMPLATE_STATUS_FILTERS');
     assertSame(['docx', 'doc', 'pdf', 'html'], Constants::TEMPLATE_FILE_TYPES, 'TEMPLATE_FILE_TYPES');
 
     assertSame(Constants::TEMPLATE_SOURCE_TYPES, \Dos\Law\TEMPLATE_SOURCE_TYPES, 'namespaced TEMPLATE_SOURCE_TYPES');
     assertSame(Constants::TEMPLATE_SOURCE_FILTERS, \Dos\Law\TEMPLATE_SOURCE_FILTERS, 'namespaced TEMPLATE_SOURCE_FILTERS');
+    assertSame(Constants::TEMPLATE_LANGUAGES, \Dos\Law\TEMPLATE_LANGUAGES, 'namespaced TEMPLATE_LANGUAGES');
+    assertSame(Constants::CURATED_CONTRACT_CATEGORIES, \Dos\Law\CURATED_CONTRACT_CATEGORIES, 'namespaced CURATED_CONTRACT_CATEGORIES');
     assertSame(Constants::TEMPLATE_EFFECTIVENESS_STATUSES, \Dos\Law\TEMPLATE_EFFECTIVENESS_STATUSES, 'namespaced TEMPLATE_EFFECTIVENESS_STATUSES');
     assertSame(Constants::TEMPLATE_STATUS_FILTERS, \Dos\Law\TEMPLATE_STATUS_FILTERS, 'namespaced TEMPLATE_STATUS_FILTERS');
     assertSame(Constants::TEMPLATE_FILE_TYPES, \Dos\Law\TEMPLATE_FILE_TYPES, 'namespaced TEMPLATE_FILE_TYPES');
 
-    // Template ID validation
+    // Template ID validation (proc:, app:, curated:)
     assertTrue(Uri::isValidTemplateId('proc:1.000123-mau-01'), 'valid proc template ID');
     assertTrue(Uri::isValidTemplateId('app:vn_nd_2020_123.app-1'), 'valid app template ID');
     assertTrue(Uri::isValidTemplateId('  proc:A0_b.c-9  '), 'valid trimmed template ID');
     assertTrue(\Dos\Law\isValidTemplateId('app:1'), 'namespaced valid 5-char template ID');
     assertTrue(Uri::isValidTemplateId('proc:' . str_repeat('a', 191)), 'valid max-length template ID');
+    assertTrue(Uri::isValidTemplateId('curated:a'), 'valid min-length curated template ID');
+    assertTrue(Uri::isValidTemplateId('curated:hdld-khong-xac-dinh-thoi-han'), 'valid curated template ID');
+    assertTrue(Uri::isValidTemplateId('  curated:nda-bilingual-vi-en  '), 'valid trimmed curated template ID');
+    assertTrue(Uri::isValidTemplateId('curated:' . str_repeat('a', 120)), 'valid max-length curated template ID');
 
-    foreach (['', '   ', 'app:', 'proc:', 'other:12345', 'proc:-leading', 'app:.leading', 'proc:_leading', 'proc:has space', 'proc:../etc', 'proc:a/b', 'PROC:123', 'proc:' . str_repeat('a', 192)] as $badId) {
+    foreach (['', '   ', 'app:', 'proc:', 'curated:', 'curated:HDLD', 'curated:hdld--01', 'curated:-lead', 'curated:trail-', 'curated:has_under', 'curated:has.dot', 'curated:../etc', 'curated:' . str_repeat('a', 121), 'other:12345', 'proc:-leading', 'app:.leading', 'proc:_leading', 'proc:has space', 'proc:../etc', 'proc:a/b', 'PROC:123', 'proc:' . str_repeat('a', 192)] as $badId) {
         assertTrue(!Uri::isValidTemplateId($badId), 'reject bad template ID: ' . json_encode($badId));
+    }
+
+    // Curated template ID validator
+    assertTrue(Uri::isValidCuratedTemplateId('curated:a'), 'valid 9-char curated ID');
+    assertTrue(\Dos\Law\isValidCuratedTemplateId('  curated:hop-dong-dich-vu-2026  '), 'namespaced valid trimmed curated ID');
+    assertTrue(Uri::isValidCuratedTemplateId('curated:' . str_repeat('b', 120)), 'valid 128-char curated ID');
+    foreach (['', '   ', 'curated:', 'proc:1.000123-mau-01', 'app:123', 'curated:Upper', 'curated:a--b', 'curated:-a', 'curated:a-', 'curated:a_b', 'curated:a.b', "curated:a\nb", 'curated:' . str_repeat('b', 121)] as $badCurated) {
+        assertTrue(!Uri::isValidCuratedTemplateId($badCurated), 'reject bad curated ID: ' . json_encode($badCurated));
+    }
+
+    // .docx download path validator
+    assertTrue(Uri::isValidDocxDownloadPath('/v1/law/templates/curated:a/docx'), 'valid short docx path');
+    assertTrue(\Dos\Law\isValidDocxDownloadPath('/v1/law/templates/curated:hdld-khong-xac-dinh-thoi-han/docx'), 'namespaced valid docx path');
+    assertTrue(Uri::isValidDocxDownloadPath('/v1/law/templates/curated:' . str_repeat('x', 129) . '/docx'), 'valid 160-char docx path');
+    foreach (['', ' /v1/law/templates/curated:a/docx', "/v1/law/templates/curated:a/docx\n", '/v1/law/templates/proc:1.000123-mau-01/docx', '/v1/law/templates/curated:a', '/v1/law/templates/curated:A/docx', '/v1/law/templates/curated:a--b/docx', '/v1/templates/curated:a/docx', 'https://api.dos.ai/v1/law/templates/curated:a/docx', '/v1/law/templates/curated:' . str_repeat('x', 130) . '/docx'] as $badPath) {
+        assertTrue(!Uri::isValidDocxDownloadPath($badPath), 'reject bad docx path: ' . json_encode($badPath));
     }
 
     // Official gov download URL sanitizer
@@ -1829,6 +1857,181 @@ runTest('Official Legal Templates constants, ID/URL validators, REST & MCP metho
     assertThrows(\InvalidArgumentException::class, static fn () => $mcpClient->getTemplate([]), 'reject MCP missing id');
     assertThrows(\InvalidArgumentException::class, static fn () => $mcpClient->getTemplate(['id' => 'bad:123']), 'reject MCP invalid id');
     assertThrows(\InvalidArgumentException::class, static fn () => $mcpClient->getTemplate(['id' => 'proc:123', 'as_of_date' => 'bad']), 'reject MCP invalid as_of_date');
+});
+
+runTest('Curated Contract Templates & binary .docx download', static function (): void {
+    // Raw binary bytes including PKZIP magic header, NUL bytes, and invalid UTF-8 sequences
+    $rawDocxBytes = "PK\x03\x04\x14\x00\x00\x80\xFF\xFE\x00docx";
+    $capturedUrls = [];
+    $capturedHeaders = [];
+    $retryHits = 0;
+
+    $client = new DosLawClient(
+        apiKey: 'dos_sk_curated_docx_test',
+        baseUrl: 'https://api.dos.ai/v1/law',
+        maxRetries: 1,
+        retryBaseDelaySeconds: 0.0,
+        retryMaxDelaySeconds: 0.0,
+        transport: static function (string $method, string $url, array $headers, ?string $body, float $timeout) use (&$capturedUrls, &$capturedHeaders, &$retryHits, $rawDocxBytes): array {
+            $capturedUrls[] = $url;
+            $capturedHeaders[] = $headers;
+
+            if (str_contains($url, '/templates/curated%3Ahdld-khong-xac-dinh-thoi-han/docx')) {
+                return [
+                    'status' => 200,
+                    'headers' => [
+                        'Content-Type' => 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+                        'Content-Disposition' => 'attachment; filename="hdld-khong-xac-dinh-thoi-han.docx"',
+                        'X-Request-Id' => 'req-php-docx-001',
+                    ],
+                    'body' => $rawDocxBytes,
+                ];
+            }
+
+            if (str_contains($url, '/templates/curated%3Abilingual-nda/docx')) {
+                return [
+                    'status' => 200,
+                    'headers' => [
+                        'content-type' => 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+                        'content-disposition' => "attachment; filename*=UTF-8''nda-song-ngu%202026.docx",
+                        'x-request-id' => 'req-php-docx-002',
+                    ],
+                    'body' => $rawDocxBytes,
+                ];
+            }
+
+            if (str_contains($url, '/templates/curated%3Aretry-once/docx')) {
+                $retryHits++;
+                if ($retryHits === 1) {
+                    return [
+                        'status' => 429,
+                        'headers' => ['content-type' => 'application/json', 'retry-after' => '0'],
+                        'body' => json_encode(['error' => ['type' => 'rate_limit_error', 'code' => 'RATE_LIMITED', 'message' => 'slow down']]),
+                    ];
+                }
+                return [
+                    'status' => 200,
+                    'headers' => [
+                        'content-type' => 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+                        'x-request-id' => 'req-php-retry-ok',
+                    ],
+                    'body' => $rawDocxBytes,
+                ];
+            }
+
+            if (str_contains($url, '/templates/curated%3Amissing-template/docx')) {
+                return [
+                    'status' => 404,
+                    'headers' => ['content-type' => 'application/json', 'x-request-id' => 'req-hdr-404'],
+                    'body' => json_encode([
+                        'error' => [
+                            'type' => 'not_found_error',
+                            'code' => 'NOT_FOUND',
+                            'message' => 'Curated template not found',
+                            'request_id' => 'req-body-404',
+                        ],
+                    ]),
+                ];
+            }
+
+            return [
+                'status' => 200,
+                'headers' => ['content-type' => 'application/json'],
+                'body' => json_encode([
+                    'items' => [[
+                        'id' => 'curated:hdld-khong-xac-dinh-thoi-han',
+                        'title' => 'Hợp đồng lao động không xác định thời hạn',
+                        'source_type' => 'curated_contract',
+                        'effectiveness_status' => 'valid',
+                        'language' => 'vi',
+                        'category' => 'lao-dong-nhan-su',
+                        'docx_download_path' => '/v1/law/templates/curated:hdld-khong-xac-dinh-thoi-han/docx',
+                    ]],
+                    'pagination' => ['page' => 1, 'limit' => 20, 'total_items' => 1, 'total_pages' => 1],
+                    'counts_by_source' => ['all' => 5, 'curated_contract' => 3, 'procedure' => 1, 'appendix' => 1],
+                ]),
+            ];
+        },
+        sleep: static function (float $seconds): void {},
+    );
+
+    // listTemplates accepts source_type=curated_contract
+    $curatedList = $client->listTemplates(['source_type' => 'curated_contract', 'status' => 'valid']);
+    assertSame(3, $curatedList['counts_by_source']['curated_contract'], 'counts_by_source.curated_contract');
+    assertTrue(str_contains($capturedUrls[0], 'source_type=curated_contract'), 'listTemplates sends source_type=curated_contract');
+
+    // downloadTemplateDocx preserves raw binary bytes and percent-encodes ':' -> '%3A'
+    $dl = $client->downloadTemplateDocx('  curated:hdld-khong-xac-dinh-thoi-han  ');
+    assertSame('https://api.dos.ai/v1/law/templates/curated%3Ahdld-khong-xac-dinh-thoi-han/docx', $capturedUrls[1], 'docx URL percent-encodes colon');
+    assertTrue(str_contains($capturedHeaders[1]['Accept'] ?? '', 'application/vnd.openxmlformats-officedocument.wordprocessingml.document'), 'docx Accept header');
+    assertSame($rawDocxBytes, $dl['data'], 'raw binary bytes preserved byte-for-byte');
+    assertSame(strlen($rawDocxBytes), strlen($dl['data']), 'raw binary byte length preserved');
+    assertSame('application/vnd.openxmlformats-officedocument.wordprocessingml.document', $dl['content_type'], 'docx content_type');
+    assertSame('attachment; filename="hdld-khong-xac-dinh-thoi-han.docx"', $dl['content_disposition'], 'docx content_disposition');
+    assertSame('hdld-khong-xac-dinh-thoi-han.docx', $dl['filename'], 'docx parsed filename');
+    assertSame('req-php-docx-001', $dl['request_id'], 'docx request_id');
+
+    // RFC 5987 filename* decoding
+    $dlStar = $client->downloadTemplateDocx('curated:bilingual-nda');
+    assertSame('nda-song-ngu 2026.docx', $dlStar['filename'], 'RFC 5987 decoded filename');
+    assertSame('req-php-docx-002', $dlStar['request_id'], 'RFC 5987 request_id');
+
+    // 429 retry
+    $dlRetry = $client->downloadTemplateDocx('curated:retry-once');
+    assertSame(2, $retryHits, '429 retry hit count');
+    assertSame($rawDocxBytes, $dlRetry['data'], '429 retry binary bytes');
+    assertSame('req-php-retry-ok', $dlRetry['request_id'], '429 retry request_id');
+
+    // 404 JSON LawApiException parsing
+    try {
+        $client->downloadTemplateDocx('curated:missing-template');
+        assertTrue(false, 'expected LawApiException on 404');
+    } catch (LawApiException $e) {
+        assertSame(404, $e->httpStatus, '404 status');
+        assertSame('NOT_FOUND', $e->errorCode, '404 errorCode');
+        assertSame('Curated template not found', $e->getMessage(), '404 message');
+        assertSame('req-body-404', $e->requestId, '404 request_id from JSON error envelope');
+    }
+
+    // Client-side validation rejects non-curated IDs
+    foreach (['', 'proc:1.000123-mau-01', 'app:vn_tt_2021_80_app-1', 'curated:UPPER', 'curated:../etc'] as $badId) {
+        assertThrows(
+            \InvalidArgumentException::class,
+            static fn () => $client->downloadTemplateDocx($badId),
+            'reject non-curated ID in downloadTemplateDocx: ' . json_encode($badId)
+        );
+    }
+
+    // Content-Disposition filename sanitization (RFC 5987 language tag, param boundary, traversal/control-char rejection)
+    $cdCases = [
+        ['attachment; filename*=UTF-8\'vi\'hdld-vi.docx', 'hdld-vi.docx'],
+        ['attachment; xfilename="wrong.docx"; filename="right.docx"', 'right.docx'],
+        ['attachment; filename="../../evil.docx"', null],
+        ['attachment; filename="/etc/passwd"', null],
+        ['attachment; filename="..\\evil.docx"', null],
+        ['attachment; filename="."', null],
+        ['attachment; filename=".."', null],
+        ["attachment; filename*=UTF-8''..%2F..%2Fevil.docx", null],
+        ["attachment; filename*=UTF-8''evil%00.docx", null],
+        ["attachment; filename=\"a\r\nb.docx\"", null],
+    ];
+    foreach ($cdCases as $idx => [$cdHeader, $expectedFn]) {
+        $cdClient = new DosLawClient(
+            apiKey: 'dos_sk_cd_test',
+            baseUrl: 'https://api.dos.ai/v1/law',
+            maxRetries: 0,
+            transport: static fn (): array => [
+                'status' => 200,
+                'headers' => [
+                    'content-type' => 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+                    'content-disposition' => $cdHeader,
+                ],
+                'body' => $rawDocxBytes,
+            ],
+        );
+        $cdRes = $cdClient->downloadTemplateDocx('curated:hdld-test');
+        assertSame($expectedFn, $cdRes['filename'], sprintf('Content-Disposition case[%d] (%s)', $idx, $cdHeader));
+    }
 });
 
 echo sprintf("\nSummary: %d passed, %d failed\n", $passed, $failed);

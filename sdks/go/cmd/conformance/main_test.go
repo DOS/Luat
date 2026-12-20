@@ -76,6 +76,11 @@ func TestVerifyBusinessRiskConformanceGuard(t *testing.T) {
 			_, _ = io.WriteString(w, `{"items":[{"id":"proc:1.000123-mau-01","title":"Mẫu 01","form_code":"I-1","source_type":"procedure_attachment","domain":"doanh-nghiep","issuing_body":"Bộ KHĐT","legal_basis_doc_uri":"vn/tt/2021/01-2021-tt-bkhdt","legal_basis_doc_number":"01/2021/TT-BKHĐT","effectiveness_status":"valid","download_url":"https://dichvucong.gov.vn/files/mau-01.docx","file_type":"docx","reader_node_uri":null,"procedure_code":"1.000123","updated_at":"2026-12-20T00:00:00Z"}],"pagination":{"page":1,"limit":10,"total_items":1,"total_pages":1},"as_of_date":"2026-12-20","filters":{"q":null,"domain":null,"source_type":"procedure","status":"valid"},"counts_by_source":{"all":1,"procedure":1,"appendix":0},"available_domains":["doanh-nghiep"]}`)
 		case r.Method == http.MethodGet && r.URL.Path == "/v1/law/templates/proc:1.000123-mau-01":
 			_, _ = io.WriteString(w, `{"id":"proc:1.000123-mau-01","title":"Mẫu 01","form_code":"I-1","source_type":"procedure_attachment","domain":"doanh-nghiep","issuing_body":"Bộ KHĐT","legal_basis_doc_uri":"vn/tt/2021/01-2021-tt-bkhdt","legal_basis_doc_number":"01/2021/TT-BKHĐT","effectiveness_status":"valid","download_url":"https://dichvucong.gov.vn/files/mau-01.docx","file_type":"docx","reader_node_uri":null,"procedure_code":"1.000123","updated_at":"2026-12-20T00:00:00Z","as_of_date":"2026-12-20","file_name":"mau-01.docx","component_name":"Hồ sơ","preview_text":"Nội dung","legal_bases":[],"source_url":"https://dichvucong.gov.vn/p/home/dvc.html"}`)
+		case r.Method == http.MethodGet && r.URL.Path == "/v1/law/templates/curated:hdld-khong-xac-dinh-thoi-han/docx":
+			w.Header().Set("Content-Type", "application/vnd.openxmlformats-officedocument.wordprocessingml.document")
+			w.Header().Set("Content-Disposition", `attachment; filename="hdld-khong-xac-dinh-thoi-han.docx"`)
+			w.Header().Set("X-Request-Id", "req-docx-conformance")
+			_, _ = w.Write([]byte{'P', 'K', 0x03, 0x04, 0x14, 0x00, 0x00, 0x00})
 		default:
 			w.WriteHeader(http.StatusNotFound)
 		}
@@ -84,37 +89,44 @@ func TestVerifyBusinessRiskConformanceGuard(t *testing.T) {
 
 	// Stage A mode: 19 REST routes
 	repA := &reporter{}
-	routesA := verifyREST(repA, restSrv.URL+"/v1/law", "dos_sk_test", false, false, false, false)
+	routesA := verifyREST(repA, restSrv.URL+"/v1/law", "dos_sk_test", false, false, false, false, false)
 	if len(repA.errors) != 0 || len(routesA) != 19 {
 		t.Fatalf("Stage A verifyREST failed: len=%d errors=%v", len(routesA), repA.errors)
 	}
 
 	// Stage B1 mode: 26 REST routes + TaxCode checks
 	repB := &reporter{}
-	routesB := verifyREST(repB, restSrv.URL+"/v1/law", "dos_sk_test", true, false, false, false)
+	routesB := verifyREST(repB, restSrv.URL+"/v1/law", "dos_sk_test", true, false, false, false, false)
 	if len(repB.errors) != 0 || len(routesB) != 26 {
 		t.Fatalf("Stage B1 verifyREST failed: len=%d errors=%v", len(routesB), repB.errors)
 	}
 
 	// Stage B2 mode: 27 REST routes (+ Regulatory Impact Assessment)
 	repB2 := &reporter{}
-	routesB2 := verifyREST(repB2, restSrv.URL+"/v1/law", "dos_sk_test", true, true, false, false)
+	routesB2 := verifyREST(repB2, restSrv.URL+"/v1/law", "dos_sk_test", true, true, false, false, false)
 	if len(repB2.errors) != 0 || len(routesB2) != 27 {
 		t.Fatalf("Stage B2 verifyREST failed: len=%d errors=%v", len(routesB2), repB2.errors)
 	}
 
 	// Stage B3 mode: 29 REST routes (+ Supreme Court Precedents / Case Law)
 	repB3 := &reporter{}
-	routesB3 := verifyREST(repB3, restSrv.URL+"/v1/law", "dos_sk_test", true, true, true, false)
+	routesB3 := verifyREST(repB3, restSrv.URL+"/v1/law", "dos_sk_test", true, true, true, false, false)
 	if len(repB3.errors) != 0 || len(routesB3) != 29 {
 		t.Fatalf("Stage B3 verifyREST failed: len=%d errors=%v", len(routesB3), repB3.errors)
 	}
 
 	// Stage B4 mode: 31 REST routes (+ Official Legal Templates)
 	repB4 := &reporter{}
-	routesB4 := verifyREST(repB4, restSrv.URL+"/v1/law", "dos_sk_test", true, true, true, true)
+	routesB4 := verifyREST(repB4, restSrv.URL+"/v1/law", "dos_sk_test", true, true, true, true, false)
 	if len(repB4.errors) != 0 || len(routesB4) != 31 {
 		t.Fatalf("Stage B4 verifyREST failed: len=%d errors=%v", len(routesB4), repB4.errors)
+	}
+
+	// Stage B5 mode: 32 REST routes (+ Curated Contract Templates .docx export)
+	repB5 := &reporter{}
+	routesB5 := verifyREST(repB5, restSrv.URL+"/v1/law", "dos_sk_test", true, true, true, true, true)
+	if len(repB5.errors) != 0 || len(routesB5) != 32 {
+		t.Fatalf("Stage B5 verifyREST failed: len=%d errors=%v", len(routesB5), repB5.errors)
 	}
 
 	// MCP mock server parameterized by tool list (11 vs 13)

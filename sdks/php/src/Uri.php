@@ -327,18 +327,50 @@ if (!class_exists(Uri::class, false)) {
     }
 
     /**
-     * Validate an Official Legal Template ID: trimmed, length 5..200, matching
-     * `^(?:proc|app):[A-Za-z0-9][A-Za-z0-9._-]{0,190}$`.
+     * Validate a Curated Contract Template ID: trimmed, length 9..128, matching
+     * `^curated:[a-z0-9]+(?:-[a-z0-9]+)*$`.
+     */
+    public static function isValidCuratedTemplateId(string $id): bool
+    {
+        $trimmed = trim($id);
+        $len = strlen($trimmed);
+        if ($len < 9 || $len > 128) {
+            return false;
+        }
+
+        return preg_match('/^curated:[a-z0-9]+(?:-[a-z0-9]+)*$/D', $trimmed) === 1;
+    }
+
+    /**
+     * Validate an Official or Curated Legal Template ID:
+     * `proc:<id>`, `app:<version_id>` (trimmed, length 5..200) OR `curated:<slug>` (trimmed, length 9..128).
      */
     public static function isValidTemplateId(string $id): bool
     {
         $trimmed = trim($id);
+        if (self::isValidCuratedTemplateId($trimmed)) {
+            return true;
+        }
         $len = strlen($trimmed);
         if ($len < 5 || $len > 200) {
             return false;
         }
 
         return preg_match('/^(?:proc|app):[A-Za-z0-9][A-Za-z0-9._-]{0,190}$/D', $trimmed) === 1;
+    }
+
+    /**
+     * Validate a Curated Contract Template `.docx` download path: length <= 160,
+     * matching `/v1/law/templates/curated:<slug>/docx` where `<slug>` is lowercase kebab-case.
+     */
+    public static function isValidDocxDownloadPath(string $path): bool
+    {
+        $len = strlen($path);
+        if ($len === 0 || $len > 160) {
+            return false;
+        }
+
+        return preg_match('/^\/v1\/law\/templates\/curated:[a-z0-9]+(?:-[a-z0-9]+)*\/docx$/D', $path) === 1;
     }
 
     /**
@@ -501,9 +533,19 @@ if (!function_exists('Dos\\Law\\isValidCanonicalUri')) {
         return Uri::isValidCaseLawSlug($slug);
     }
 
+    function isValidCuratedTemplateId(string $id): bool
+    {
+        return Uri::isValidCuratedTemplateId($id);
+    }
+
     function isValidTemplateId(string $id): bool
     {
         return Uri::isValidTemplateId($id);
+    }
+
+    function isValidDocxDownloadPath(string $path): bool
+    {
+        return Uri::isValidDocxDownloadPath($path);
     }
 
     function sanitizeOfficialGovDownloadUrl(?string $raw): ?string

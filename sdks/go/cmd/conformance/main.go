@@ -3,6 +3,7 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -62,6 +63,8 @@ type constantsExpectation struct {
 	TemplateEffectivenessStatuses []string `json:"templateEffectivenessStatuses,omitempty"`
 	TemplateStatusFilters         []string `json:"templateStatusFilters,omitempty"`
 	TemplateFileTypes             []string `json:"templateFileTypes,omitempty"`
+	TemplateLanguages             []string `json:"templateLanguages,omitempty"`
+	CuratedContractCategories     []string `json:"curatedContractCategories,omitempty"`
 }
 
 type conformanceInput struct {
@@ -78,6 +81,7 @@ type conformanceInput struct {
 	EnableRegulatoryImpact bool                  `json:"enableRegulatoryImpact,omitempty"`
 	EnableCaseLaw          bool                  `json:"enableCaseLaw,omitempty"`
 	EnableTemplates        bool                  `json:"enableTemplates,omitempty"`
+	EnableCuratedDocx      bool                  `json:"enableCuratedDocx,omitempty"`
 }
 
 type hmacVectorOutput struct {
@@ -200,7 +204,7 @@ func main() {
 	if modes["all"] || modes["rest"] {
 		if cfg.RESTBaseURL != "" {
 			executed++
-			out.RESTRoutes = verifyREST(rep, cfg.RESTBaseURL, cfg.RESTAPIKey, cfg.EnableBusinessRisk, cfg.EnableRegulatoryImpact, cfg.EnableCaseLaw, cfg.EnableTemplates)
+			out.RESTRoutes = verifyREST(rep, cfg.RESTBaseURL, cfg.RESTAPIKey, cfg.EnableBusinessRisk, cfg.EnableRegulatoryImpact, cfg.EnableCaseLaw, cfg.EnableTemplates, cfg.EnableCuratedDocx)
 		} else if !modes["all"] {
 			rep.check(false, "rest mode requested without restBaseUrl input")
 		}
@@ -406,6 +410,22 @@ func verifyConstants(rep *reporter, want *constantsExpectation) {
 			got[i] = string(v)
 		}
 		rep.check(reflect.DeepEqual(got, want.TemplateFileTypes), "TemplateFileTypes diverged: got %v, want %v", got, want.TemplateFileTypes)
+	}
+
+	if len(want.TemplateLanguages) > 0 {
+		got := make([]string, len(doslaw.TemplateLanguages))
+		for i, v := range doslaw.TemplateLanguages {
+			got[i] = string(v)
+		}
+		rep.check(reflect.DeepEqual(got, want.TemplateLanguages), "TemplateLanguages diverged: got %v, want %v", got, want.TemplateLanguages)
+	}
+
+	if len(want.CuratedContractCategories) > 0 {
+		got := make([]string, len(doslaw.CuratedContractCategories))
+		for i, v := range doslaw.CuratedContractCategories {
+			got[i] = string(v)
+		}
+		rep.check(reflect.DeepEqual(got, want.CuratedContractCategories), "CuratedContractCategories diverged: got %v, want %v", got, want.CuratedContractCategories)
 	}
 }
 
@@ -626,7 +646,7 @@ func verifyTaxCodes(rep *reporter) {
 	}
 }
 
-func verifyREST(rep *reporter, baseURL, apiKey string, enableBusinessRisk, enableRegulatoryImpact, enableCaseLaw, enableTemplates bool) []string {
+func verifyREST(rep *reporter, baseURL, apiKey string, enableBusinessRisk, enableRegulatoryImpact, enableCaseLaw, enableTemplates, enableCuratedDocx bool) []string {
 	if err := requireLoopbackEndpoint(baseURL, "REST"); err != nil {
 		rep.check(false, "%v", err)
 		return nil
@@ -1015,6 +1035,26 @@ func verifyREST(rep *reporter, baseURL, apiKey string, enableBusinessRisk, enabl
 		)
 	}
 
+	if enableCuratedDocx {
+		verifyCuratedTemplateHelpers(rep)
+
+		docx, err := client.DownloadTemplateDocx(ctx, "curated:hdld-khong-xac-dinh-thoi-han")
+		rep.check(
+			err == nil &&
+				docx != nil &&
+				len(docx.Data) >= 4 &&
+				bytes.HasPrefix(docx.Data, []byte{'P', 'K', 0x03, 0x04}) &&
+				strings.Contains(strings.ToLower(docx.ContentType), "wordprocessingml.document"),
+			"DownloadTemplateDocx failed: docx=%+v err=%v", docx, err,
+		)
+
+		expectedRoutes = append(expectedRoutes, struct {
+			method  string
+			path    string
+			hasBody bool
+		}{http.MethodGet, "/v1/law/templates/curated:hdld-khong-xac-dinh-thoi-han/docx", false})
+	}
+
 	captured := transport.snapshot()
 	rep.check(len(captured) == len(expectedRoutes), "expected %d REST requests, captured %d", len(expectedRoutes), len(captured))
 	if enableBusinessRisk && len(captured) >= 21 {
@@ -1035,7 +1075,11 @@ func verifyREST(rep *reporter, baseURL, apiKey string, enableBusinessRisk, enabl
 			}
 		}
 		rep.check(req.Authorization == wantAuth, "REST route[%d] (%s) Authorization mismatch", i, route)
-		rep.check(req.Accept == "application/json", "REST route[%d] (%s) Accept = %q, want application/json", i, route, req.Accept)
+		if strings.HasSuffix(req.Path, "/docx") {
+			rep.check(strings.Contains(req.Accept, "application/vnd.openxmlformats-officedocument.wordprocessingml.document"), "REST route[%d] (%s) Accept = %q, want docx MIME type", i, route, req.Accept)
+		} else {
+			rep.check(req.Accept == "application/json", "REST route[%d] (%s) Accept = %q, want application/json", i, route, req.Accept)
+		}
 		rep.check(req.UserAgent == wantUA, "REST route[%d] (%s) User-Agent = %q, want %q", i, route, req.UserAgent, wantUA)
 	}
 
@@ -1076,6 +1120,14 @@ func verifyTemplateHelpers(rep *reporter) {
 	rep.check(doslaw.SanitizeOfficialGovDownloadURL("https://quochoi.vn/files/mau.pdf") != "", "SanitizeOfficialGovDownloadURL valid quochoi.vn failed")
 	rep.check(doslaw.SanitizeOfficialGovDownloadURL("http://dichvucong.gov.vn/files/mau.docx") == "", "SanitizeOfficialGovDownloadURL http should fail")
 	rep.check(doslaw.SanitizeOfficialGovDownloadURL("https://evil.com/files/mau.docx") == "", "SanitizeOfficialGovDownloadURL non-gov host should fail")
+}
+
+func verifyCuratedTemplateHelpers(rep *reporter) {
+	rep.check(doslaw.IsValidCuratedTemplateID("curated:hdld-khong-xac-dinh-thoi-han"), "IsValidCuratedTemplateID valid id failed")
+	rep.check(!doslaw.IsValidCuratedTemplateID("proc:1.000123-mau-01"), "IsValidCuratedTemplateID proc id should fail")
+	rep.check(doslaw.IsValidTemplateID("curated:hdld-khong-xac-dinh-thoi-han"), "IsValidTemplateID valid curated id failed")
+	rep.check(doslaw.IsValidDocxDownloadPath("/v1/law/templates/curated:hdld-khong-xac-dinh-thoi-han/docx"), "IsValidDocxDownloadPath valid path failed")
+	rep.check(!doslaw.IsValidDocxDownloadPath("/v1/law/templates/proc:1.000123-mau-01/docx"), "IsValidDocxDownloadPath proc path should fail")
 }
 
 func verifyMCP(rep *reporter, endpoint, apiKey string, expectedTools []string, enableBusinessRisk, enableRegulatoryImpact, enableCaseLaw, enableTemplates bool) []string {
