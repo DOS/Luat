@@ -19,7 +19,7 @@ Tài liệu này theo dõi lộ trình phát triển của **Hệ sinh thái M�
 
 ---
 
-## Các cột mốc đã phát hành (`v0.1.0` – `v0.16.0`)
+## Các cột mốc đã phát hành (`v0.1.0` – `v0.17.0`)
 
 ### `v0.1.0` (2026-12-11) — Nền tảng Đặc tả, MCP, SDK TypeScript/Python & Conformance
 - Thiết lập cấu trúc repository Closed Core + Open Ecosystem (`Apache-2.0`) và kiểm tra ranh giới tự động.
@@ -181,6 +181,19 @@ Toàn bộ các hạng mục của đợt phát hành `v0.8.0` đã hoàn tất 
 | **SDK .NET & Java/Kotlin — Án lệ TANDTC (`sdks/dotnet/`, `sdks/java/`)** | [`#240`](https://github.com/DOS/Luat/issues/240) (PR `#247`) | **Shipped:** Bổ sung mô hình dữ liệu, phương thức REST/MCP Án lệ, hàm kiểm tra slug và hook conformance `enableCaseLaw` trên C#/.NET 8+ và Java 17+. |
 | **SDK Rust — Án lệ TANDTC (`sdks/rust/`)** | [`#241`](https://github.com/DOS/Luat/issues/241) (PR `#245`) | **Shipped:** Bổ sung phương thức REST/MCP Án lệ không phụ thuộc ngoài (`#![forbid(unsafe_code)]`), `is_valid_case_law_slug`, hằng số và hook conformance trên Rust 1.75+. |
 | **Chuyển đổi đồng bộ (`29` REST / `16` MCP), Skill thứ 9 (`vn-precedent-research`), Conformance 7-SDK & chuẩn bị `0.16.0`** | [`#242`](https://github.com/DOS/Luat/issues/242) | **Shipped:** Đồng bộ `docs/openapi-v1.yaml` (29 thao tác / 26 đường dẫn), `mcp/tools.json` (16 công cụ), adapter công cụ AI & `mcp-test` trên TS/Python, `CANONICAL_MCP_TOOLS` trên Java/Rust, conformance 7-SDK (`scripts/run-conformance.mjs` với `enableCaseLaw: true`), `collections/**`, toàn bộ connector/thư mục, Agent Skill thứ 9 (`skills/vn-precedent-research/SKILL.md`), tài liệu song ngữ, `site/**` và toàn bộ 17+ điểm neo phiên bản lên `0.16.0`. |
+
+---
+
+### `v0.17.0` (2026-12-20) — Mẫu Tự động hóa Pháp lý (`n8n`, `Make.com`, `Zapier` & `GitHub Actions`)
+
+| Hạng mục | Issue | Phạm vi & Trạng thái |
+| --- | --- | --- |
+| **Mẫu n8n Tác động Pháp lý + Án lệ & Rủi ro Hóa đơn/Nhà cung cấp (`workflows/n8n/`)** | [`#249`](https://github.com/DOS/Luat/issues/249) (PR `#256`) | **Shipped:** Bổ sung `regulatory-impact-and-precedents-watch.workflow.json` (HMAC-SHA256 + chống trùng + tách VBHN + lọc `anle.toaan.gov.vn`) và `invoice-vendor-risk-webhook.workflow.json` (cổng MST/CCCD + fail-closed `HOLD`) kèm README song ngữ. |
+| **Blueprint Make.com Tác động Pháp lý + Án lệ & Rủi ro Hóa đơn (`workflows/make/`)** | [`#250`](https://github.com/DOS/Luat/issues/250) (PR `#257`) | **Shipped:** Bổ sung `regulatory-impact-and-precedents-watch.blueprint.json` và `invoice-vendor-risk-check.blueprint.json` (`metadata.version: 1`, `escapeJSON`, `handleErrors: false`, nhánh fail-closed) kèm README song ngữ. |
+| **Mẫu Zapier, CLI Schema & Code by Zapier (`workflows/zapier/`)** | [`#251`](https://github.com/DOS/Luat/issues/251) (PR `#255`) | **Shipped:** Bổ sung `legal-watch-precedents-zap.json`, `invoice-vendor-risk-zap.json`, `dos-law-zapier-cli-schema.json` và 2 script Node.js (`verify-webhook-and-enrich.js`, `check-invoice-vendor-risk.js`) kèm README song ngữ. |
+| **GitHub Action Legal Watch Digest tái sử dụng (`actions/legal-watch-digest/`)** | [`#252`](https://github.com/DOS/Luat/issues/252) (PR `#258`) | **Shipped:** Bổ sung composite GitHub Action không phụ thuộc ngoài theo dõi hiệu lực văn bản, tác động pháp lý (tách VBHN) và Án lệ TANDTC với dry-run ngoại tuyến, `require-live`, chống SSRF và unit test. |
+| **GitHub Action Vendor & Invoice Risk Gate & Mẫu Workflow (`actions/vendor-risk-gate/`, `workflows/github-actions/`)** | [`#253`](https://github.com/DOS/Luat/issues/253) (PR `#259`) | **Shipped:** Bổ sung composite GitHub Action kiểm soát danh sách MST & manifest CSV/JSON (chống path-traversal/symlink & SSRF, fail-closed) cùng 2 mẫu `weekly-legal-watch-digest.yml` và `pr-vendor-risk-and-citation-gate.yml`. |
+| **Bộ kiểm thử Tự động hóa Wave `v0.17.0`, CI, Validator, Docs Portal & chuẩn bị `0.17.0`** | [`#254`](https://github.com/DOS/Luat/issues/254) | **Shipped:** Thêm `tests/workflows-legal-automation.test.mjs` và `tests/legal-automation-actions.test.mjs` (Node `vm` + mock loopback + subprocess), gắn vào `.github/workflows/ci.yml` & `scripts/validate-specs.mjs`, cập nhật tài liệu song ngữ & Docs Portal (`site/**`), và nâng toàn bộ 17+ điểm neo phiên bản lên `0.17.0`. |
 
 ---
 

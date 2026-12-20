@@ -1,8 +1,8 @@
-# No-Code Automation Templates (`n8n`, `Dify`, `Make.com` & `Flowise`)
+# Legal & No-Code Automation Templates (`n8n`, `Make.com`, `Zapier`, `GitHub Actions`, `Dify` & `Flowise`)
 
 > **Language / Ngôn ngữ:** English | [Tiếng Việt](./README.vi.md)
 
-Ready-to-import **n8n** workflow JSON blueprints, **Dify** OpenAPI tool + Chatflow DSL templates, **Make.com** scenario blueprints, and **Flowise** Agentflow V2 + Custom Tool bundles connecting directly to the unified DOS Legal Core REST API at **[`https://api.dos.ai/v1/law`](https://luat.app/api-mcp)** and Streamable HTTP MCP (`https://api.dos.ai/mcp/law`) using a single `dos_sk_...` API key from [`app.dos.ai`](https://app.dos.ai).
+Ready-to-import **n8n** workflow JSON blueprints, **Make.com** scenario blueprints, **Zapier** templates & Code by Zapier scripts, **GitHub Actions** reusable workflows, **Dify** OpenAPI tool + Chatflow DSL templates, and **Flowise** Agentflow V2 + Custom Tool bundles connecting directly to the unified DOS Legal Core REST API at **[`https://api.dos.ai/v1/law`](https://luat.app/api-mcp)** and Streamable HTTP MCP (`https://api.dos.ai/mcp/law`) using a single `dos_sk_...` API key from [`app.dos.ai`](https://app.dos.ai).
 
 ---
 
@@ -12,11 +12,18 @@ Ready-to-import **n8n** workflow JSON blueprints, **Dify** OpenAPI tool + Chatfl
 |---|---|---|
 | **n8n** | [`n8n/law-search-and-verify.workflow.json`](./n8n/law-search-and-verify.workflow.json) | Accepts a Manual or Webhook Vietnamese legal query, calls `POST https://api.dos.ai/v1/law/search`, verifies the top retrieved citation via `POST https://api.dos.ai/v1/law/citations/verify`, and formats a grounded Vietnamese summary with Canonical URIs and official links. |
 | **n8n** | [`n8n/legal-watch-webhook-alert.workflow.json`](./n8n/legal-watch-webhook-alert.workflow.json) | Receives DOS Legal Watch webhook deliveries (`rawBody: true`), verifies `X-DOS-Legal-Timestamp` (±300s replay window), `X-DOS-Legal-Delivery-Id` (UUID + deduplication), and constant-time `X-DOS-Legal-Signature` (`v1=<hex(HMAC-SHA256(secret, "<timestamp>.<raw_body>"))>`), then formats Vietnamese alerts for Telegram, Slack, and Email. |
-| **Dify** | [`dify/dos-law-openapi-tool.yaml`](./dify/dos-law-openapi-tool.yaml) | Trimmed **OpenAPI 3.0.3** specification (10 read-only core operations) built specifically for Dify Custom API Tool import. |
-| **Dify** | [`dify/vn-legal-assistant.dsl.yml`](./dify/vn-legal-assistant.dsl.yml) | Importable Dify Chatflow (`advanced-chat`) DSL for a citation-grounded Vietnamese legal research assistant with fail-safe refusal when evidence is insufficient. |
-| **Dify** | [`dify/README.md`](./dify/README.md) | Step-by-step Dify Custom Tool + DSL import and configuration guide. |
+| **n8n** | [`n8n/regulatory-impact-and-precedents-watch.workflow.json`](./n8n/regulatory-impact-and-precedents-watch.workflow.json) | Verifies Legal Watch HMAC-SHA256 webhooks, enriches changes with `POST /v1/law/compliance/impact` (strict VBHN vs operative amending act separation + `unmapped_text_change` fail-closed warning) and `GET /v1/law/case-law` (validating official `https://anle.toaan.gov.vn/` URLs), and routes alerts to Slack, Telegram, Zalo OA, or Email ([Guide](./n8n/README.md)). |
+| **n8n** | [`n8n/invoice-vendor-risk-webhook.workflow.json`](./n8n/invoice-vendor-risk-webhook.workflow.json) | ERP/e-invoice webhook payment gate validating Vietnamese MST/CCCD syntax, routing to `POST /v1/law/risk/invoice-check` or `POST /v1/law/risk/lookup`, and failing closed (`HOLD`, `block_payment: true`) on invalid MST, HIGH/CRITICAL risk, or upstream non-2xx errors ([Guide](./n8n/README.md)). |
 | **Make.com** | [`make/law-search-and-verify.blueprint.json`](./make/law-search-and-verify.blueprint.json) | Importable Make.com scenario calling `POST /v1/law/search`, gating on `confidence != "insufficient_evidence"`, verifying the top citation via `POST /v1/law/citations/verify` (`supported` / `partially_supported`), and failing closed on missing queries or unverified citations. |
 | **Make.com** | [`make/legal-watch-webhook-alert.blueprint.json`](./make/legal-watch-webhook-alert.blueprint.json) | Make.com Legal Watch webhook scenario (`getHeaders` + `jsonPassThrough`) verifying `X-DOS-Legal-Timestamp` (±300s) and `X-DOS-Legal-Signature` HMAC-SHA256 before routing Vietnamese alerts to Telegram, Slack, or Email ([Guide](./make/README.md)). |
+| **Make.com** | [`make/regulatory-impact-and-precedents-watch.blueprint.json`](./make/regulatory-impact-and-precedents-watch.blueprint.json) | Make.com Legal Watch scenario verifying HMAC-SHA256 + replay window, enriching with `POST /v1/law/compliance/impact` and `GET /v1/law/case-law` (`handleErrors: false`), and formatting Vietnamese compliance & precedent alerts ([Guide](./make/README.md)). |
+| **Make.com** | [`make/invoice-vendor-risk-check.blueprint.json`](./make/invoice-vendor-risk-check.blueprint.json) | Make.com ERP invoice payment gate validating Vietnamese MST + ISO invoice date, calling `POST /v1/law/risk/invoice-check` (`handleErrors: false`), and routing PASS vs fail-closed HOLD responses + finance alerts ([Guide](./make/README.md)). |
+| **Zapier** | [`zapier/legal-watch-precedents-zap.json`](./zapier/legal-watch-precedents-zap.json) + [`code-steps/verify-webhook-and-enrich.js`](./zapier/code-steps/verify-webhook-and-enrich.js) | Zapier Catch Raw Hook + Code by Zapier workflow verifying HMAC-SHA256 + ±300s replay guard, enriching via `POST /v1/law/compliance/impact` (VBHN separation) and `GET /v1/law/case-law` (`anle.toaan.gov.vn` filter), and sending Slack/Email alerts ([Guide](./zapier/README.md)). |
+| **Zapier** | [`zapier/invoice-vendor-risk-zap.json`](./zapier/invoice-vendor-risk-zap.json) + [`code-steps/check-invoice-vendor-risk.js`](./zapier/code-steps/check-invoice-vendor-risk.js) | Zapier ERP/Sheets invoice & vendor risk gate strictly calling `POST /v1/law/risk/invoice-check` or `POST /v1/law/risk/lookup` (never GET), handling `issued_before_notice`, and failing closed (`HOLD`) on invalid MST, HIGH/CRITICAL risk, or API errors ([CLI Schema](./zapier/dos-law-zapier-cli-schema.json)). |
+| **GitHub Actions** | [`github-actions/weekly-legal-watch-digest.yml`](./github-actions/weekly-legal-watch-digest.yml) | Scheduled weekly CI workflow using [`DOS/Luat/actions/legal-watch-digest@v0.17.0`](../actions/legal-watch-digest/README.md) to monitor Canonical URIs for effectiveness changes, regulatory impact, and Án lệ TANDTC, opening/updating a GitHub Issue on changes ([Guide](./github-actions/README.md)). |
+| **GitHub Actions** | [`github-actions/pr-vendor-risk-and-citation-gate.yml`](./github-actions/pr-vendor-risk-and-citation-gate.yml) | PR compliance gate combining [`DOS/Luat/actions/audit-citations@v0.17.0`](../actions/audit-citations/README.md) and [`DOS/Luat/actions/vendor-risk-gate@v0.17.0`](../actions/vendor-risk-gate/README.md) with least-privilege `contents: read` permissions ([Guide](./github-actions/README.md)). |
+| **Dify** | [`dify/dos-law-openapi-tool.yaml`](./dify/dos-law-openapi-tool.yaml) | Trimmed **OpenAPI 3.0.3** specification (10 read-only core operations) built specifically for Dify Custom API Tool import. |
+| **Dify** | [`dify/vn-legal-assistant.dsl.yml`](./dify/vn-legal-assistant.dsl.yml) | Importable Dify Chatflow (`advanced-chat`) DSL for a citation-grounded Vietnamese legal research assistant with fail-safe refusal when evidence is insufficient ([Guide](./dify/README.md)). |
 | **Flowise** | [`flowise/vn-legal-agentflow.json`](./flowise/vn-legal-agentflow.json) | Importable **Flowise Agentflow V2** graph (`Start` → `/v1/law/search` precheck → binary `Condition` gate → `Agent` wired to Streamable HTTP MCP `https://api.dos.ai/mcp/law` or `DirectReply` fail-closed refusal). |
 | **Flowise** | [`flowise/dos-law-custom-tools.json`](./flowise/dos-law-custom-tools.json) | Importable Flowise Custom Tool bundle (`search_laws`, `verify_citation`, `check_effectiveness`, `get_law_as_of`) targeting `https://api.dos.ai/v1/law` via `DOS_API_KEY` ([Guide](./flowise/README.md)). |
 
@@ -60,7 +67,19 @@ Follow the step-by-step instructions in [`dify/README.md`](./dify/README.md) to 
 
 ## Quick Setup: Make.com
 
-Follow [`make/README.md`](./make/README.md) ([Tiếng Việt](./make/README.vi.md)) to import [`make/law-search-and-verify.blueprint.json`](./make/law-search-and-verify.blueprint.json) or [`make/legal-watch-webhook-alert.blueprint.json`](./make/legal-watch-webhook-alert.blueprint.json) via **Make.com → More (`...`) → Import Blueprint**, configure your `dos_sk_...` Bearer header / webhook secret, and verify fail-closed routing.
+Follow [`make/README.md`](./make/README.md) ([Tiếng Việt](./make/README.vi.md)) to import any of the 4 blueprints (`law-search-and-verify`, `legal-watch-webhook-alert`, `regulatory-impact-and-precedents-watch`, or `invoice-vendor-risk-check`) via **Make.com → More (`...`) → Import Blueprint**, configure your `dos_sk_...` Bearer header / webhook secret, and verify fail-closed routing.
+
+---
+
+## Quick Setup: Zapier
+
+Follow [`zapier/README.md`](./zapier/README.md) ([Tiếng Việt](./zapier/README.vi.md)) to set up Catch Raw Hook + [`code-steps/verify-webhook-and-enrich.js`](./zapier/code-steps/verify-webhook-and-enrich.js) or [`code-steps/check-invoice-vendor-risk.js`](./zapier/code-steps/check-invoice-vendor-risk.js), or scaffold a custom Zapier CLI integration from [`zapier/dos-law-zapier-cli-schema.json`](./zapier/dos-law-zapier-cli-schema.json).
+
+---
+
+## Quick Setup: GitHub Actions
+
+Follow [`github-actions/README.md`](./github-actions/README.md) ([Tiếng Việt](./github-actions/README.vi.md)) to drop [`weekly-legal-watch-digest.yml`](./github-actions/weekly-legal-watch-digest.yml) or [`pr-vendor-risk-and-citation-gate.yml`](./github-actions/pr-vendor-risk-and-citation-gate.yml) into `.github/workflows/` and configure `secrets.DOS_API_KEY`.
 
 ---
 

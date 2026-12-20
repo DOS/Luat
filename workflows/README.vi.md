@@ -1,8 +1,8 @@
-# Mẫu Tự động hóa Không cần Code (`n8n`, `Dify`, `Make.com` & `Flowise`)
+# Mẫu Tự động hóa Pháp lý & Không cần Code (`n8n`, `Make.com`, `Zapier`, `GitHub Actions`, `Dify` & `Flowise`)
 
 > **Ngôn ngữ / Language:** Tiếng Việt | [English](./README.md)
 
-Bộ mẫu quy trình **n8n** (JSON), trợ lý AI **Dify** (OpenAPI Custom Tool + Chatflow DSL), kịch bản **Make.com** (`blueprint.json`) và **Flowise** (Agentflow V2 + Custom Tools) sẵn sàng import để kết nối trực tiếp tới nền tảng API pháp lý Việt Nam **[`https://api.dos.ai/v1/law`](https://luat.app/api-mcp)** và Streamable HTTP MCP (`https://api.dos.ai/mcp/law`) chỉ với 1 API key `dos_sk_...` lấy từ [`app.dos.ai`](https://app.dos.ai).
+Bộ mẫu quy trình **n8n** (JSON), kịch bản **Make.com** (`blueprint.json`), mẫu **Zapier** + Code by Zapier, workflow **GitHub Actions** tái sử dụng, trợ lý AI **Dify** (OpenAPI Custom Tool + Chatflow DSL) và **Flowise** (Agentflow V2 + Custom Tools) sẵn sàng import để kết nối trực tiếp tới nền tảng API pháp lý Việt Nam **[`https://api.dos.ai/v1/law`](https://luat.app/api-mcp)** và Streamable HTTP MCP (`https://api.dos.ai/mcp/law`) chỉ với 1 API key `dos_sk_...` lấy từ [`app.dos.ai`](https://app.dos.ai).
 
 ---
 
@@ -12,11 +12,18 @@ Bộ mẫu quy trình **n8n** (JSON), trợ lý AI **Dify** (OpenAPI Custom Tool
 |---|---|---|
 | **n8n** | [`n8n/law-search-and-verify.workflow.json`](./n8n/law-search-and-verify.workflow.json) | Nhận câu hỏi pháp lý (chạy tay hoặc qua Webhook), gọi `POST https://api.dos.ai/v1/law/search`, xác minh trích dẫn hàng đầu qua `POST https://api.dos.ai/v1/law/citations/verify`, và xuất bản tóm tắt có căn cứ kèm Canonical URI + link nguồn nhà nước. |
 | **n8n** | [`n8n/legal-watch-webhook-alert.workflow.json`](./n8n/legal-watch-webhook-alert.workflow.json) | Nhận thông báo đẩy Legal Watch (`rawBody: true`), xác thực `X-DOS-Legal-Timestamp` (cửa sổ ±300 giây), `X-DOS-Legal-Delivery-Id` (UUID + chống trùng lặp) và chữ ký `X-DOS-Legal-Signature` (`HMAC-SHA256` so sánh constant-time), sau đó định dạng cảnh báo tiếng Việt gửi Telegram, Slack hoặc Email. |
-| **Dify** | [`dify/dos-law-openapi-tool.yaml`](./dify/dos-law-openapi-tool.yaml) | Tệp đặc tả **OpenAPI 3.0.3** rút gọn (10 thao tác chỉ đọc cốt lõi) tương thích chuẩn khi import làm Custom Tool trên Dify. |
-| **Dify** | [`dify/vn-legal-assistant.dsl.yml`](./dify/vn-legal-assistant.dsl.yml) | Mẫu Chatflow Dify (`advanced-chat`) cho Trợ lý Pháp lý Việt Nam chống bịa đặt trích dẫn, tự động từ chối an toàn khi thiếu căn cứ. |
-| **Dify** | [`dify/README.md`](./dify/README.md) | Hướng dẫn từng bước import Custom Tool và Chatflow DSL vào Dify. |
+| **n8n** | [`n8n/regulatory-impact-and-precedents-watch.workflow.json`](./n8n/regulatory-impact-and-precedents-watch.workflow.json) | Xác thực webhook Legal Watch HMAC-SHA256, bổ sung đánh giá tác động qua `POST /v1/law/compliance/impact` (tách riêng VBHN khỏi văn bản sửa đổi trực tiếp + cảnh báo fail-closed `unmapped_text_change`) và tra cứu Án lệ TANDTC qua `GET /v1/law/case-law` (lọc nguồn chính thức `https://anle.toaan.gov.vn/`), gửi cảnh báo Slack/Telegram/Zalo OA/Email ([Hướng dẫn](./n8n/README.vi.md)). |
+| **n8n** | [`n8n/invoice-vendor-risk-webhook.workflow.json`](./n8n/invoice-vendor-risk-webhook.workflow.json) | Cổng webhook kiểm soát thanh toán ERP/hóa đơn điện tử: kiểm tra cú pháp MST/CCCD, định tuyến `POST /v1/law/risk/invoice-check` hoặc `POST /v1/law/risk/lookup`, và dừng thanh toán an toàn (`HOLD`, `block_payment: true`) khi MST sai, rủi ro HIGH/CRITICAL hoặc lỗi upstream ([Hướng dẫn](./n8n/README.vi.md)). |
 | **Make.com** | [`make/law-search-and-verify.blueprint.json`](./make/law-search-and-verify.blueprint.json) | Blueprint Make.com gọi `POST /v1/law/search`, lọc `confidence != "insufficient_evidence"`, xác minh trích dẫn qua `POST /v1/law/citations/verify` (`supported` / `partially_supported`) và từ chối an toàn (fail-closed) khi thiếu truy vấn hoặc thiếu căn cứ. |
 | **Make.com** | [`make/legal-watch-webhook-alert.blueprint.json`](./make/legal-watch-webhook-alert.blueprint.json) | Blueprint Make.com nhận webhook Legal Watch (`getHeaders` + `jsonPassThrough`), xác thực `X-DOS-Legal-Timestamp` (±300 giây) và chữ ký `X-DOS-Legal-Signature` HMAC-SHA256 trước khi gửi cảnh báo tiếng Việt tới Telegram, Slack hoặc Email ([Hướng dẫn](./make/README.vi.md)). |
+| **Make.com** | [`make/regulatory-impact-and-precedents-watch.blueprint.json`](./make/regulatory-impact-and-precedents-watch.blueprint.json) | Blueprint Make.com xác thực HMAC-SHA256 + cửa sổ replay, gọi `POST /v1/law/compliance/impact` và `GET /v1/law/case-law` (`handleErrors: false`), và định dạng cảnh báo tác động pháp lý + Án lệ TANDTC ([Hướng dẫn](./make/README.vi.md)). |
+| **Make.com** | [`make/invoice-vendor-risk-check.blueprint.json`](./make/invoice-vendor-risk-check.blueprint.json) | Blueprint Make.com kiểm soát thanh toán hóa đơn ERP: kiểm tra MST + ngày hóa đơn, gọi `POST /v1/law/risk/invoice-check` (`handleErrors: false`), và phân luồng PASS hay HOLD fail-closed kèm cảnh báo kế toán ([Hướng dẫn](./make/README.vi.md)). |
+| **Zapier** | [`zapier/legal-watch-precedents-zap.json`](./zapier/legal-watch-precedents-zap.json) + [`code-steps/verify-webhook-and-enrich.js`](./zapier/code-steps/verify-webhook-and-enrich.js) | Mẫu Zapier Catch Raw Hook + Code by Zapier xác thực HMAC-SHA256 + replay ±300s, bổ sung `POST /v1/law/compliance/impact` (tách VBHN) & `GET /v1/law/case-law` (lọc `anle.toaan.gov.vn`), gửi cảnh báo Slack/Email ([Hướng dẫn](./zapier/README.vi.md)). |
+| **Zapier** | [`zapier/invoice-vendor-risk-zap.json`](./zapier/invoice-vendor-risk-zap.json) + [`code-steps/check-invoice-vendor-risk.js`](./zapier/code-steps/check-invoice-vendor-risk.js) | Cổng kiểm tra rủi ro hóa đơn & MST trên Zapier (chỉ dùng POST JSON, xử lý `issued_before_notice`, fail-closed `HOLD` khi MST sai / rủi ro HIGH-CRITICAL / lỗi API) ([CLI Schema](./zapier/dos-law-zapier-cli-schema.json)). |
+| **GitHub Actions** | [`github-actions/weekly-legal-watch-digest.yml`](./github-actions/weekly-legal-watch-digest.yml) | Workflow CI định kỳ hằng tuần dùng [`DOS/Luat/actions/legal-watch-digest@v0.17.0`](../actions/legal-watch-digest/README.vi.md) để theo dõi hiệu lực văn bản, tác động pháp lý và Án lệ TANDTC, tự động mở/cập nhật GitHub Issue khi có thay đổi ([Hướng dẫn](./github-actions/README.vi.md)). |
+| **GitHub Actions** | [`github-actions/pr-vendor-risk-and-citation-gate.yml`](./github-actions/pr-vendor-risk-and-citation-gate.yml) | Cổng kiểm tra PR kết hợp [`DOS/Luat/actions/audit-citations@v0.17.0`](../actions/audit-citations/README.vi.md) và [`DOS/Luat/actions/vendor-risk-gate@v0.17.0`](../actions/vendor-risk-gate/README.vi.md) với quyền tối thiểu `contents: read` ([Hướng dẫn](./github-actions/README.vi.md)). |
+| **Dify** | [`dify/dos-law-openapi-tool.yaml`](./dify/dos-law-openapi-tool.yaml) | Tệp đặc tả **OpenAPI 3.0.3** rút gọn (10 thao tác chỉ đọc cốt lõi) tương thích chuẩn khi import làm Custom Tool trên Dify. |
+| **Dify** | [`dify/vn-legal-assistant.dsl.yml`](./dify/vn-legal-assistant.dsl.yml) | Mẫu Chatflow Dify (`advanced-chat`) cho Trợ lý Pháp lý Việt Nam chống bịa đặt trích dẫn, tự động từ chối an toàn khi thiếu căn cứ ([Hướng dẫn](./dify/README.md)). |
 | **Flowise** | [`flowise/vn-legal-agentflow.json`](./flowise/vn-legal-agentflow.json) | Sơ đồ **Flowise Agentflow V2** (`Start` → precheck `/v1/law/search` → cổng `Condition` nhị phân → `Agent` kết nối Streamable HTTP MCP `https://api.dos.ai/mcp/law` hoặc `DirectReply` từ chối an toàn). |
 | **Flowise** | [`flowise/dos-law-custom-tools.json`](./flowise/dos-law-custom-tools.json) | Bộ Custom Tools Flowise (`search_laws`, `verify_citation`, `check_effectiveness`, `get_law_as_of`) gọi `https://api.dos.ai/v1/law` bằng `DOS_API_KEY` ([Hướng dẫn](./flowise/README.vi.md)). |
 
@@ -60,7 +67,19 @@ Làm theo từng bước trong [`dify/README.md`](./dify/README.md) để import
 
 ## Hướng dẫn nhanh cho Make.com
 
-Xem [`make/README.vi.md`](./make/README.vi.md) ([English](./make/README.md)) để import [`make/law-search-and-verify.blueprint.json`](./make/law-search-and-verify.blueprint.json) hoặc [`make/legal-watch-webhook-alert.blueprint.json`](./make/legal-watch-webhook-alert.blueprint.json) qua **Make.com → More (`...`) → Import Blueprint**, cấu hình header Bearer `dos_sk_...` / webhook secret và kiểm tra nhánh fail-closed.
+Xem [`make/README.vi.md`](./make/README.vi.md) ([English](./make/README.md)) để import bất kỳ mẫu nào trong 4 blueprint (`law-search-and-verify`, `legal-watch-webhook-alert`, `regulatory-impact-and-precedents-watch`, hoặc `invoice-vendor-risk-check`) qua **Make.com → More (`...`) → Import Blueprint**, cấu hình header Bearer `dos_sk_...` / webhook secret và kiểm tra nhánh fail-closed.
+
+---
+
+## Hướng dẫn nhanh cho Zapier
+
+Xem [`zapier/README.vi.md`](./zapier/README.vi.md) ([English](./zapier/README.md)) để thiết lập Catch Raw Hook + [`code-steps/verify-webhook-and-enrich.js`](./zapier/code-steps/verify-webhook-and-enrich.js) hoặc [`code-steps/check-invoice-vendor-risk.js`](./zapier/code-steps/check-invoice-vendor-risk.js), hoặc khởi tạo app Zapier CLI từ [`zapier/dos-law-zapier-cli-schema.json`](./zapier/dos-law-zapier-cli-schema.json).
+
+---
+
+## Hướng dẫn nhanh cho GitHub Actions
+
+Xem [`github-actions/README.vi.md`](./github-actions/README.vi.md) ([English](./github-actions/README.md)) để sao chép [`weekly-legal-watch-digest.yml`](./github-actions/weekly-legal-watch-digest.yml) hoặc [`pr-vendor-risk-and-citation-gate.yml`](./github-actions/pr-vendor-risk-and-citation-gate.yml) vào `.github/workflows/` và cấu hình `secrets.DOS_API_KEY`.
 
 ---
 

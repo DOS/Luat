@@ -25,6 +25,9 @@ jobs:
       - run: node --test tests/collections-scenarios.test.mjs
       - run: node --test tests/excel-office-scripts-and-skills.test.mjs
       - run: node --test tests/workflows-make-flowise.test.mjs
+      - run: node --test tests/workflows-legal-automation.test.mjs
+      - run: node --test tests/legal-automation-actions.test.mjs
+      - run: node --test actions/legal-watch-digest/run-action.test.mjs
       - run: node --test tests/ai-rules-and-claude-plugin.test.mjs
       - run: node --test tests/enterprise-starters.test.mjs
       - run: DOS_SKIP_CLI_PARITY=1 node --test tests/mcp-directories-and-cli.test.mjs
