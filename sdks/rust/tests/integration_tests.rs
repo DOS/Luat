@@ -14,9 +14,9 @@ use dos_law::{
     DosLawClient, DosLawClientConfig, DosLawError, DosLawMcpClient, DosLawMcpClientConfig,
     GetTemplateInput, JsonValue, TemplateDetail, TemplatesListQuery, TemplatesListResponse,
     ANLE_SOURCE_URL_PREFIX, CANONICAL_MCP_TOOLS, CASE_LAW_DOMAINS, CASE_LAW_STATUSES,
-    CURATED_CONTRACT_CATEGORIES, DEFAULT_BASE_URL, DEFAULT_MCP_URL, DEFAULT_USER_AGENT,
-    LAW_ERROR_CODES, MCP_PROTOCOL_VERSION, REGULATORY_IMPACT_BASES, SDK_VERSION,
-    TEMPLATE_EFFECTIVENESS_STATUSES, TEMPLATE_FILE_TYPES, TEMPLATE_LANGUAGES,
+    CATALOG_QUERY_MAX_LENGTH, CURATED_CONTRACT_CATEGORIES, DEFAULT_BASE_URL, DEFAULT_MCP_URL,
+    DEFAULT_USER_AGENT, LAW_ERROR_CODES, MCP_PROTOCOL_VERSION, REGULATORY_IMPACT_BASES,
+    SDK_VERSION, TEMPLATE_EFFECTIVENESS_STATUSES, TEMPLATE_FILE_TYPES, TEMPLATE_LANGUAGES,
     TEMPLATE_SOURCE_FILTERS, TEMPLATE_SOURCE_TYPES, TEMPLATE_STATUS_FILTERS,
     VIETNAM_PROVINCE_CODES,
 };
@@ -212,6 +212,7 @@ fn constants_match_canonical_spec() {
         &["all", "valid", "amended", "expired"]
     );
     assert_eq!(TEMPLATE_FILE_TYPES, &["docx", "doc", "pdf", "html"]);
+    assert_eq!(CATALOG_QUERY_MAX_LENGTH, 160);
     assert_eq!(DEFAULT_USER_AGENT, format!("dos-law-rust/{SDK_VERSION}"));
 }
 
@@ -1649,4 +1650,119 @@ fn curated_contract_templates_and_docx_download() {
         recorded[3].path,
         "/v1/law/templates/curated%3Ahop-dong-lao-dong-khong-xac-dinh-thoi-han/docx"
     );
+}
+
+#[test]
+fn browse_catalog_q_validation_trimming_and_degraded_flag() {
+    let call_count = Arc::new(AtomicUsize::new(0));
+    let call_count_srv = Arc::clone(&call_count);
+
+    let (base, handle) = spawn_mock_server(4, move |_req| {
+        let idx = call_count_srv.fetch_add(1, Ordering::SeqCst);
+        let body = if idx == 0 {
+            r#"{"items":[{"doc_uri":"vn/nd/2020/123-nd-cp","doc_number":"123/2020/NĐ-CP"}],"pagination":{"page":1,"limit":20,"total_items":1,"total_pages":1},"facets":{"total_documents":1,"counts_by_domain":[],"counts_by_doc_type":[]},"as_of_date":"2026-12-20","degraded":true}"#
+        } else {
+            r#"{"items":[],"pagination":{"page":1,"limit":20,"total_items":0,"total_pages":0},"facets":{"total_documents":0,"counts_by_domain":[],"counts_by_doc_type":[]},"as_of_date":"2026-12-20","degraded":false}"#
+        };
+        (
+            200,
+            vec![("Content-Type", "application/json".to_string())],
+            body.to_string(),
+            false,
+        )
+    });
+
+    let client = DosLawClient::with_config(
+        DosLawClientConfig::new("dos_sk_test_key_123456")
+            .with_base_url(format!("{base}/v1/law"))
+            .with_max_retries(0),
+    )
+    .expect("client");
+
+    // 1. Trimmed q forwarded and degraded: true preserved in response.
+    let res = client
+        .browse_catalog(&obj(vec![
+            ("domain", JsonValue::from("tax")),
+            ("q", JsonValue::from("  Nghị định 123  ")),
+        ]))
+        .expect("browse_catalog with trimmed q");
+    assert_eq!(res.get_bool("degraded"), Some(true));
+    assert_eq!(res.get_array("items").map(|a| a.len()), Some(1));
+
+    // 2. Whitespace-only q cleanly omitted (no error).
+    let res_ws = client
+        .browse_catalog(&obj(vec![
+            ("domain", JsonValue::from("tax")),
+            ("q", JsonValue::from("   \t\n  ")),
+        ]))
+        .expect("browse_catalog with whitespace q");
+    assert_eq!(res_ws.get_bool("degraded"), Some(false));
+
+    // 3. Null q cleanly omitted (no error).
+    client
+        .browse_catalog(&obj(vec![
+            ("domain", JsonValue::from("tax")),
+            ("q", JsonValue::Null),
+        ]))
+        .expect("browse_catalog with null q");
+
+    // 4. Exactly 160 Unicode scalar values (multi-byte Vietnamese char 'đ') with surrounding spaces passes.
+    let exact_160 = "đ".repeat(CATALOG_QUERY_MAX_LENGTH);
+    let padded_160 = format!("  {exact_160}  ");
+    assert_eq!(exact_160.chars().count(), 160);
+    assert_eq!(exact_160.len(), 320); // multi-byte UTF-8
+    client
+        .browse_catalog(&obj(vec![("q", JsonValue::from(padded_160))]))
+        .expect("browse_catalog with 160-char Unicode q");
+
+    // 5. 161 Unicode scalar values rejected client-side before sending HTTP request.
+    let over_ascii = "a".repeat(CATALOG_QUERY_MAX_LENGTH + 1);
+    let err_ascii = client
+        .browse_catalog(&obj(vec![("q", JsonValue::from(over_ascii))]))
+        .expect_err("expected 161 ASCII chars to fail");
+    assert!(
+        matches!(err_ascii, DosLawError::Validation(ref m) if m.contains("160")),
+        "unexpected error: {err_ascii:?}"
+    );
+
+    let over_unicode = "đ".repeat(CATALOG_QUERY_MAX_LENGTH + 1);
+    let err_unicode = client
+        .browse_catalog(&obj(vec![("q", JsonValue::from(over_unicode))]))
+        .expect_err("expected 161 Unicode chars to fail");
+    assert!(
+        matches!(err_unicode, DosLawError::Validation(ref m) if m.contains("160")),
+        "unexpected error: {err_unicode:?}"
+    );
+
+    // 6. Non-string q values rejected client-side before sending HTTP request.
+    for bad_q in [
+        JsonValue::from(123),
+        JsonValue::Bool(true),
+        JsonValue::Array(vec![JsonValue::from("tax")]),
+        obj(vec![("nested", JsonValue::from("x"))]),
+    ] {
+        let err = client
+            .browse_catalog(&obj(vec![("q", bad_q.clone())]))
+            .expect_err("expected non-string q to fail");
+        assert!(
+            matches!(err, DosLawError::Validation(ref m) if m.contains("q must be a string")),
+            "unexpected error for {bad_q:?}: {err:?}"
+        );
+    }
+
+    let recorded = handle.join().expect("server");
+    assert_eq!(recorded.len(), 4);
+    assert_eq!(call_count.load(Ordering::SeqCst), 4);
+
+    // Request 0: trimmed q present
+    assert_eq!(
+        recorded[0].query,
+        "domain=tax&q=Ngh%E1%BB%8B%20%C4%91%E1%BB%8Bnh%20123"
+    );
+    // Request 1: whitespace-only q omitted
+    assert_eq!(recorded[1].query, "domain=tax");
+    // Request 2: null q omitted
+    assert_eq!(recorded[2].query, "domain=tax");
+    // Request 3: 160-char trimmed Unicode q present
+    assert_eq!(recorded[3].query, format!("q={}", "%C4%91".repeat(160)));
 }

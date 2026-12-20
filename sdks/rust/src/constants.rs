@@ -80,6 +80,10 @@ pub const JURISDICTION_SCOPES: [&str; 3] = ["central", "provincial", "all"];
 /// All 3 catalog sort orders.
 pub const BROWSE_CATALOG_SORTS: [&str; 3] = ["issued_desc", "effective_desc", "doc_number_asc"];
 
+/// Maximum allowed length (in Unicode scalar values) for the optional `GET /v1/law/catalog` `q`
+/// keyword search query parameter (`DOS/DOS.AI#11405`).
+pub const CATALOG_QUERY_MAX_LENGTH: usize = 160;
+
 /// All 2 localization preferences for `get_law_as_of`.
 pub const LEGAL_LOCALES: [&str; 2] = ["vi", "en"];
 

@@ -7,9 +7,10 @@ use std::time::Duration;
 
 use crate::constants::{
     BROWSE_CATALOG_SORTS, CASE_LAW_DOMAINS, CASE_LAW_STATUSES, CATALOG_DOC_TYPE_INPUTS,
-    DEFAULT_BASE_URL, DEFAULT_USER_AGENT, EFFECTIVENESS_STATUSES, ENTITY_TYPES, INVOICE_TYPES,
-    JURISDICTION_SCOPES, LEGAL_LOCALES, SEARCH_IN_SCOPES, TAX_METHODS, TEMPLATE_SOURCE_FILTERS,
-    TEMPLATE_STATUS_FILTERS, WATCH_DELIVERY_MODES, WATCH_SUBSCRIPTION_SCOPES,
+    CATALOG_QUERY_MAX_LENGTH, DEFAULT_BASE_URL, DEFAULT_USER_AGENT, EFFECTIVENESS_STATUSES,
+    ENTITY_TYPES, INVOICE_TYPES, JURISDICTION_SCOPES, LEGAL_LOCALES, SEARCH_IN_SCOPES, TAX_METHODS,
+    TEMPLATE_SOURCE_FILTERS, TEMPLATE_STATUS_FILTERS, WATCH_DELIVERY_MODES,
+    WATCH_SUBSCRIPTION_SCOPES,
 };
 use crate::error::{ApiError, DosLawError, Result};
 use crate::json::JsonValue;
@@ -674,6 +675,25 @@ impl DosLawClient {
     // 1. GET /catalog
     pub fn browse_catalog(&self, params: &JsonValue) -> Result<JsonValue> {
         let map = require_object(params, "browse_catalog")?;
+        let q = match map.get("q") {
+            None | Some(JsonValue::Null) => None,
+            Some(v) => {
+                let raw = v
+                    .as_str()
+                    .ok_or_else(|| DosLawError::Validation("q must be a string".to_string()))?;
+                let trimmed = raw.trim();
+                if trimmed.is_empty() {
+                    None
+                } else if trimmed.chars().count() > CATALOG_QUERY_MAX_LENGTH {
+                    return Err(DosLawError::Validation(format!(
+                        "q must be at most {CATALOG_QUERY_MAX_LENGTH} characters"
+                    )));
+                } else {
+                    Some(trimmed.to_string())
+                }
+            }
+        };
+
         let scope = optional_trimmed_str(map, "scope");
         let province = optional_trimmed_str(map, "province");
         validate_jurisdiction_filter(scope.as_deref(), province.as_deref())?;
@@ -747,6 +767,9 @@ impl DosLawClient {
         }
         if let Some(v) = province {
             query.push(("province".to_string(), v));
+        }
+        if let Some(v) = q {
+            query.push(("q".to_string(), v));
         }
 
         self.do_request("GET", "/catalog", &query, None, true)

@@ -22,11 +22,12 @@ use dos_law::{
     verify_webhook_signature, DosLawClient, DosLawClientConfig, DosLawError, DosLawMcpClient,
     DosLawMcpClientConfig, HttpRequest, HttpResponse, HttpTransport, JsonValue, SignWebhookOptions,
     StdHttpTransport, VerifyWebhookOptions, ANLE_SOURCE_URL_PREFIX, CASE_LAW_DOMAINS,
-    CASE_LAW_STATUSES, CURATED_CONTRACT_CATEGORIES, DEFAULT_BASE_URL, DEFAULT_MCP_URL,
-    DEFAULT_USER_AGENT, HEADER_WEBHOOK_TIMESTAMP, LAW_ERROR_CODES, MCP_PROTOCOL_VERSION,
-    REGULATORY_IMPACT_BASES, SEARCH_IN_SCOPES, TEMPLATE_EFFECTIVENESS_STATUSES,
-    TEMPLATE_FILE_TYPES, TEMPLATE_LANGUAGES, TEMPLATE_SOURCE_FILTERS, TEMPLATE_SOURCE_TYPES,
-    TEMPLATE_STATUS_FILTERS, VIETNAM_PROVINCE_CODES,
+    CASE_LAW_STATUSES, CATALOG_QUERY_MAX_LENGTH, CURATED_CONTRACT_CATEGORIES, DEFAULT_BASE_URL,
+    DEFAULT_MCP_URL, DEFAULT_USER_AGENT, HEADER_WEBHOOK_TIMESTAMP, LAW_ERROR_CODES,
+    MCP_PROTOCOL_VERSION, REGULATORY_IMPACT_BASES, SEARCH_IN_SCOPES,
+    TEMPLATE_EFFECTIVENESS_STATUSES, TEMPLATE_FILE_TYPES, TEMPLATE_LANGUAGES,
+    TEMPLATE_SOURCE_FILTERS, TEMPLATE_SOURCE_TYPES, TEMPLATE_STATUS_FILTERS,
+    VIETNAM_PROVINCE_CODES,
 };
 
 #[derive(Clone, Copy, Default)]
@@ -36,6 +37,7 @@ struct FeatureFlags {
     case_law: bool,
     templates: bool,
     curated_docx: bool,
+    catalog_query: bool,
 }
 
 #[derive(Default)]
@@ -204,6 +206,7 @@ fn main() {
         case_law: cfg.get_bool("enableCaseLaw").unwrap_or(false),
         templates: cfg.get_bool("enableTemplates").unwrap_or(false),
         curated_docx: cfg.get_bool("enableCuratedDocx").unwrap_or(false),
+        catalog_query: cfg.get_bool("enableCatalogQuery").unwrap_or(false),
     };
 
     if run_all || modes.contains("mcp") {
@@ -562,6 +565,14 @@ fn verify_constants(rep: &mut Reporter, want: &JsonValue) {
         TEMPLATE_FILE_TYPES == ["docx", "doc", "pdf", "html"],
         || format!("TEMPLATE_FILE_TYPES unexpected: {TEMPLATE_FILE_TYPES:?}"),
     );
+    if let Some(max_len) = want.get_i64("catalogQueryMaxLength") {
+        rep.check(CATALOG_QUERY_MAX_LENGTH as i64 == max_len, || {
+            format!("CATALOG_QUERY_MAX_LENGTH = {CATALOG_QUERY_MAX_LENGTH}, want {max_len}")
+        });
+    }
+    rep.check(CATALOG_QUERY_MAX_LENGTH == 160, || {
+        format!("CATALOG_QUERY_MAX_LENGTH unexpected: {CATALOG_QUERY_MAX_LENGTH}")
+    });
 }
 
 fn verify_vbhn_vectors(rep: &mut Reporter) {
@@ -1568,6 +1579,75 @@ fn verify_rest(
         ));
     }
 
+    let mut catalog_q_idx: Option<usize> = None;
+    let mut catalog_q_blank_idx: Option<usize> = None;
+    if flags.catalog_query {
+        // Opt-in GET /catalog q validation & degraded flag checks (DOS/DOS.AI#11405).
+        let over_limit = "a".repeat(CATALOG_QUERY_MAX_LENGTH + 1);
+        let over_err = client.browse_catalog(&obj(vec![("q", JsonValue::from(over_limit))]));
+        rep.check(matches!(over_err, Err(DosLawError::Validation(_))), || {
+            format!("browse_catalog(q > 160) expected Validation error, got {over_err:?}")
+        });
+        let non_str_err = client.browse_catalog(&obj(vec![("q", JsonValue::from(123))]));
+        rep.check(
+            matches!(non_str_err, Err(DosLawError::Validation(_))),
+            || {
+                format!(
+                    "browse_catalog(non-string q) expected Validation error, got {non_str_err:?}"
+                )
+            },
+        );
+
+        catalog_q_idx = Some(expected_routes.len());
+        let cat_q = client.browse_catalog(&obj(vec![
+            ("domain", JsonValue::from("tax")),
+            ("doc_type", JsonValue::from("nghi_dinh")),
+            ("as_of_date", JsonValue::from("2026-12-12")),
+            ("status", JsonValue::from("effective")),
+            ("issuer", JsonValue::from("Chính phủ")),
+            ("year", JsonValue::from(2020)),
+            ("sort", JsonValue::from("effective_desc")),
+            ("page", JsonValue::from(1)),
+            ("limit", JsonValue::from(20)),
+            ("scope", JsonValue::from("all")),
+            ("province", JsonValue::from("ho-chi-minh")),
+            ("q", JsonValue::from("  hóa đơn điện tử  ")),
+        ]));
+        rep.check(
+            cat_q.as_ref().is_ok_and(|v| {
+                v.get_array("items").is_some_and(|a| !a.is_empty())
+                    && v.get("degraded")
+                        .filter(|d| !d.is_null())
+                        .map_or(true, |d| d.as_bool().is_some())
+            }),
+            || format!("browse_catalog(with q) failed: {cat_q:?}"),
+        );
+        expected_routes.push(("GET", "/v1/law/catalog", false));
+
+        catalog_q_blank_idx = Some(expected_routes.len());
+        let cat_blank = client.browse_catalog(&obj(vec![
+            ("domain", JsonValue::from("tax")),
+            ("doc_type", JsonValue::from("nghi_dinh")),
+            ("as_of_date", JsonValue::from("2026-12-12")),
+            ("status", JsonValue::from("effective")),
+            ("issuer", JsonValue::from("Chính phủ")),
+            ("year", JsonValue::from(2020)),
+            ("sort", JsonValue::from("effective_desc")),
+            ("page", JsonValue::from(1)),
+            ("limit", JsonValue::from(20)),
+            ("scope", JsonValue::from("all")),
+            ("province", JsonValue::from("ho-chi-minh")),
+            ("q", JsonValue::from("   ")),
+        ]));
+        rep.check(
+            cat_blank
+                .as_ref()
+                .is_ok_and(|v| v.get_array("items").is_some_and(|a| !a.is_empty())),
+            || format!("browse_catalog(whitespace q) failed: {cat_blank:?}"),
+        );
+        expected_routes.push(("GET", "/v1/law/catalog", false));
+    }
+
     let captured = transport.snapshot();
     rep.check(captured.len() == expected_routes.len(), || {
         format!(
@@ -1576,6 +1656,30 @@ fn verify_rest(
             captured.len()
         )
     });
+    if let Some(idx) = catalog_q_idx {
+        if let Some(req) = captured.get(idx) {
+            let want_q = "q=h%C3%B3a%20%C4%91%C6%A1n%20%C4%91i%E1%BB%87n%20t%E1%BB%AD";
+            rep.check(req.raw_query.split('&').any(|part| part == want_q), || {
+                format!(
+                    "browse_catalog(with q) missing trimmed q in query: {:?}",
+                    req.raw_query
+                )
+            });
+        }
+    }
+    if let Some(idx) = catalog_q_blank_idx {
+        if let Some(req) = captured.get(idx) {
+            rep.check(
+                !req.raw_query.split('&').any(|part| part.starts_with("q=")),
+                || {
+                    format!(
+                        "browse_catalog(whitespace q) must omit q from query: {:?}",
+                        req.raw_query
+                    )
+                },
+            );
+        }
+    }
     if flags.business_risk && captured.len() >= 21 {
         rep.check(captured[20].raw_query.is_empty(), || {
             format!(
