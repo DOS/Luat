@@ -6,6 +6,7 @@ SDK Go 1.22+ chính thức, không phụ thuộc bên ngoài (`Apache-2.0`) cho 
 - `MCPClient` — Client Streamable HTTP JSON-RPC 2.0 (`MCP 2025-03-26`) kết nối `https://api.dos.ai/mcp/law` với wrapper cho toàn bộ 14 công cụ MCP (bao gồm `assess_regulatory_impact`, `check_business_risk`, và `check_invoice_vendor_risk`), hỗ trợ cả JSON và `text/event-stream` (SSE) cùng phiên `Mcp-Session-Id`.
 - `SignWebhookPayload` / `VerifyWebhookSignature` — Ký và xác thực HMAC-SHA256 theo thời gian hằng (`hmac.Equal`) cho webhook Legal Watch và Business Risk (`business.risk.detected`, `business.status.changed`) với cửa sổ chống phát lại ±5 phút (`300s`).
 - Bộ phân tích & kiểm tra Canonical ELI/AKN URI (`ParseCanonicalURI`, `ValidateCanonicalURI`, `IsValidCanonicalURI`, `BuildDocumentURI`, `BuildNodeURI`) và bộ kiểm tra mã số thuế Việt Nam chuẩn ASCII (`IsValidTaxCode`, `ClassifyTaxCodeKind`).
+- `cmd/dos-law-check` — Công cụ CLI Go thuần thư viện chuẩn (`doctor`, `mcp-test --mock --all`, `templates`, `catalog`), bắt buộc HTTPS, tự động ẩn khóa bí mật `dos_sk_...`, hỗ trợ kiểm tra ngoại tuyến ID/URL biểu mẫu, tải `.docx` nhị phân, và cảnh báo chế độ suy giảm danh mục.
 
 ## Cài đặt
 
@@ -62,6 +63,26 @@ func main() {
 	}
 	fmt.Printf("Kết luận hóa đơn: %s\n", inv.TemporalVerdict)
 }
+```
+
+## Công cụ CLI (`dos-law-check`)
+
+Cài đặt hoặc chạy trực tiếp CLI không dependency từ `sdks/go`:
+
+```bash
+go install github.com/DOS/Luat/sdks/go/cmd/dos-law-check@latest
+
+# Kiểm tra cấu hình & kiểm thử MCP 2025-03-26 hoàn toàn ngoại tuyến bằng --mock
+dos-law-check doctor --mock --json
+dos-law-check mcp-test --mock --all --json
+
+# Kiểm tra ID biểu mẫu & URL cổng dịch vụ công (.gov.vn / vbpl.vn / quochoi.vn) không cần mạng
+dos-law-check templates --validate-id curated:hop-dong-lao-dong --json
+dos-law-check templates --check-url https://dichvucong.gov.vn/files/mau-01.docx --json
+
+# Tra cứu danh mục văn bản & tải hợp đồng mẫu .docx (cần DOS_API_KEY)
+dos-law-check catalog --q "hóa đơn điện tử" --doc-type nd --limit 5
+dos-law-check templates --docx curated:hop-dong-lao-dong --out ./hop-dong.docx
 ```
 
 ## Phát triển & Kiểm thử
