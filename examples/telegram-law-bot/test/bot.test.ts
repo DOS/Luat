@@ -3,6 +3,8 @@ import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import test from "node:test";
 import type {
+  BrowseCatalogInput,
+  BrowseCatalogOutput,
   CaseLawPrecedentDetail,
   CaseLawSearchOutput,
   CheckBusinessRiskResponse,
@@ -15,6 +17,7 @@ import type {
   VerifyCitationResponse,
 } from "@dos.ai/law";
 import {
+  CATALOG_QUERY_MAX_LENGTH,
   handleTelegramUpdate,
   isCaseLawSlugInput,
   isValidCuratedTemplateId,
@@ -22,6 +25,7 @@ import {
   isValidTemplateId,
   isValidVietnameseTaxCode,
   parseBotCommand,
+  parseCatalogCommandArgs,
   parseCitationInput,
   parseInvoiceCommandArgs,
   type LawApiClient,
@@ -29,9 +33,11 @@ import {
   type TelegramUpdate,
 } from "../src/bot.ts";
 import {
+  CATALOG_DEGRADED_BANNER_HTML,
   ensureTelegramMaxLength,
   escapeHtml,
   escapeMarkdownV2,
+  formatCatalogResult,
   redactSecrets,
   resolvePinnedDocxDownloadUrl,
   sanitizeAnLeOfficialUrl,
@@ -426,6 +432,43 @@ function makeTemplatesListResponse(
   };
 }
 
+function makeBrowseCatalogOutput(
+  overrides?: Partial<BrowseCatalogOutput>
+): BrowseCatalogOutput {
+  return {
+    items: [
+      {
+        doc_uri: "vn/nd/2020/123-nd-cp",
+        doc_number: "123/2020/NĐ-CP",
+        title: "Nghị định quy định về hóa đơn <điện tử> & chứng từ",
+        doc_type: "nd",
+        doc_type_label: "Nghị định",
+        issuer: "Chính phủ",
+        issued_date: "2020-10-19",
+        effective_date: "2022-07-01",
+        domains: ["tax"],
+        effectiveness_status: "effective",
+        official_url:
+          "https://vanban.chinhphu.vn/default.aspx?pageid=27160&docid=201371",
+        quality_tier: "gold",
+      },
+    ],
+    pagination: {
+      page: 1,
+      limit: 5,
+      total_items: 1,
+      total_pages: 1,
+    },
+    facets: {
+      total_documents: 1,
+      counts_by_domain: [{ key: "tax", label: "Thuế", count: 1 }],
+      counts_by_doc_type: [{ key: "nd", label: "Nghị định", count: 1 }],
+    },
+    as_of_date: "2026-06-01",
+    ...overrides,
+  };
+}
+
 function createMockLawClient(partial?: Partial<LawApiClient>): LawApiClient {
   return {
     searchLaws: partial?.searchLaws ?? (async () => makeEvidencePack()),
@@ -446,6 +489,8 @@ function createMockLawClient(partial?: Partial<LawApiClient>): LawApiClient {
       partial?.listTemplates ?? (async () => makeTemplatesListResponse()),
     getTemplate:
       partial?.getTemplate ?? (async () => makeOfficialTemplateDetail()),
+    browseCatalog:
+      partial?.browseCatalog ?? (async () => makeBrowseCatalogOutput()),
   };
 }
 
@@ -511,6 +556,7 @@ test("/start and /help respond with bilingual commands, examples, and luat.app d
     const body = spy.sent[0]!.text;
     assert.equal(spy.sent[0]!.parse_mode, "HTML");
     assert.ok(body.includes("/tra"));
+    assert.ok(body.includes("/danhmuc"));
     assert.ok(body.includes("/hieuluc"));
     assert.ok(body.includes("/xacminh"));
     assert.ok(body.includes("/anle"));
@@ -1835,4 +1881,249 @@ test("/hopdong searches curated contracts, fetches curated:<slug>, renders place
   assert.equal(capturedBieumauQ.length, 199); // did not split surrogate pair at index 199
   assert.ok(capturedHopdongQ.length > 0 && capturedHopdongQ.length <= 200);
   assert.equal(capturedHopdongQ.length, 199);
+});
+
+test("parseCatalogCommandArgs validates q (<= 160 chars) and inline filters (domain:, loai:, nam:)", () => {
+  assert.equal(CATALOG_QUERY_MAX_LENGTH, 160);
+
+  // Empty args returns usage hint
+  const emptyRes = parseCatalogCommandArgs("   ");
+  assert.equal(emptyRes.ok, false);
+  if (!emptyRes.ok) {
+    assert.ok(emptyRes.errorHtml.includes("/danhmuc"));
+  }
+
+  // Exact 160-char boundary after trimming passes
+  const exact160 = "a".repeat(160);
+  const ok160 = parseCatalogCommandArgs(`   ${exact160}   `);
+  assert.equal(ok160.ok, true);
+  if (ok160.ok) {
+    assert.equal(ok160.params.q, exact160);
+    assert.equal(ok160.params.limit, 5);
+  }
+
+  // 161-char q fails before HTTP call with Vietnamese error
+  const over160 = "a".repeat(161);
+  const err161 = parseCatalogCommandArgs(over160);
+  assert.equal(err161.ok, false);
+  if (!err161.ok) {
+    assert.ok(err161.errorHtml.includes("161/160"));
+    assert.ok(err161.errorHtml.includes("quá dài"));
+  }
+
+  // Free-text q combined with inline filters in any order
+  const combined = parseCatalogCommandArgs(
+    "  hóa đơn DOMAIN:Tax điện tử LOAI:Nghi_Dinh NAM:2024  "
+  );
+  assert.equal(combined.ok, true);
+  if (combined.ok) {
+    assert.deepEqual(combined.params, {
+      q: "hóa đơn điện tử",
+      domain: "tax",
+      doc_type: "nghi_dinh",
+      year: 2024,
+      limit: 5,
+    });
+  }
+
+  // Inline filters only (without free-text q)
+  const filterOnly = parseCatalogCommandArgs("domain:lao-dong loai:vbhn nam:2025");
+  assert.equal(filterOnly.ok, true);
+  if (filterOnly.ok) {
+    assert.deepEqual(filterOnly.params, {
+      domain: "lao-dong",
+      doc_type: "vbhn",
+      year: 2025,
+      limit: 5,
+    });
+  }
+
+  // Invalid domain, loai, and nam are rejected with escaped HTML errors
+  const badDomain = parseCatalogCommandArgs("thuế domain:<script>");
+  assert.equal(badDomain.ok, false);
+  if (!badDomain.ok) {
+    assert.ok(!badDomain.errorHtml.includes("<script>"));
+    assert.ok(badDomain.errorHtml.includes("&lt;script&gt;"));
+  }
+
+  const badDocType = parseCatalogCommandArgs("thuế loai:unknown_type");
+  assert.equal(badDocType.ok, false);
+  if (!badDocType.ok) {
+    assert.ok(badDocType.errorHtml.includes("loai:"));
+  }
+
+  for (const invalidNam of ["nam:24", "nam:abcd", "nam:1944", "nam:2101"]) {
+    const badYear = parseCatalogCommandArgs(`thuế ${invalidNam}`);
+    assert.equal(badYear.ok, false);
+  }
+});
+
+test("/danhmuc calls browseCatalog, validates q before HTTP, escapes HTML, separates VBHN, verifies URLs, and shows degraded banner", async () => {
+  // 1. Empty /danhmuc shows usage hint without calling browseCatalog
+  let calledOnEmpty = false;
+  const emptyHintSpy = createSpyTelegram();
+  const emptyHintRes = await handleTelegramUpdate(makeTelegramUpdate("/danhmuc"), {
+    lawClient: createMockLawClient({
+      browseCatalog: async () => {
+        calledOnEmpty = true;
+        return makeBrowseCatalogOutput();
+      },
+    }),
+    telegram: emptyHintSpy.sender,
+  });
+  assert.equal(emptyHintRes.handled, true);
+  assert.equal(emptyHintRes.command, "danhmuc");
+  assert.equal(calledOnEmpty, false);
+  assert.ok(emptyHintSpy.sent[0]!.text.includes("Cách dùng <code>/danhmuc</code>"));
+  assert.ok(emptyHintSpy.sent[0]!.text.includes("160"));
+
+  // 2. q > 160 chars is rejected BEFORE any HTTP call
+  let calledOnTooLong = false;
+  const tooLongSpy = createSpyTelegram();
+  const tooLongRes = await handleTelegramUpdate(
+    makeTelegramUpdate(`/danhmuc ${"x".repeat(161)}`),
+    {
+      lawClient: createMockLawClient({
+        browseCatalog: async () => {
+          calledOnTooLong = true;
+          return makeBrowseCatalogOutput();
+        },
+      }),
+      telegram: tooLongSpy.sender,
+    }
+  );
+  assert.equal(tooLongRes.handled, true);
+  assert.equal(calledOnTooLong, false);
+  assert.ok(tooLongSpy.sent[0]!.text.includes("161/160"));
+
+  // 3. Invalid inline filter is rejected BEFORE any HTTP call
+  let calledOnBadFilter = false;
+  const badFilterSpy = createSpyTelegram();
+  await handleTelegramUpdate(
+    makeTelegramUpdate("/danhmuc thuế loai:invalid_doc"),
+    {
+      lawClient: createMockLawClient({
+        browseCatalog: async () => {
+          calledOnBadFilter = true;
+          return makeBrowseCatalogOutput();
+        },
+      }),
+      telegram: badFilterSpy.sender,
+    }
+  );
+  assert.equal(calledOnBadFilter, false);
+  assert.ok(badFilterSpy.sent[0]!.text.includes("không hợp lệ"));
+
+  // 4. Valid /danhmuc with q + inline filters escapes HTML, keeps verified gov URL, separates VBHN, and omits degraded banner when not degraded
+  const capturedCalls: Array<BrowseCatalogInput | undefined> = [];
+  const validSpy = createSpyTelegram();
+  await handleTelegramUpdate(
+    makeTelegramUpdate(
+      "/danhmuc hóa đơn <xml> domain:tax loai:nd nam:2020"
+    ),
+    {
+      lawClient: createMockLawClient({
+        browseCatalog: async (params) => {
+          capturedCalls.push(params);
+          return makeBrowseCatalogOutput({
+            degraded: false,
+            items: [
+              {
+                doc_uri: "vn/nd/2020/123-nd-cp",
+                doc_number: "123/2020/NĐ-CP",
+                title: "Nghị định về hóa đơn <điện tử> & chứng từ",
+                doc_type: "nd",
+                doc_type_label: "Nghị định",
+                issuer: "Chính phủ",
+                issued_date: "2020-10-19",
+                effective_date: "2022-07-01",
+                domains: ["tax"],
+                effectiveness_status: "effective",
+                official_url:
+                  "https://vanban.chinhphu.vn/default.aspx?pageid=27160&docid=201371",
+                quality_tier: "gold",
+              },
+              {
+                doc_uri: "vn/vbhn/2025/05-vbhn-btc",
+                doc_number: "05/VBHN-BTC",
+                title: "Văn bản hợp nhất Nghị định về hóa đơn <bản hợp nhất>",
+                doc_type: "vbhn",
+                doc_type_label: "Văn bản hợp nhất",
+                issuer: "Bộ Tài chính",
+                issued_date: "2025-03-10",
+                effective_date: null,
+                domains: ["tax"],
+                effectiveness_status: "effective",
+                official_url: "https://evil.example.com/phish.pdf",
+                quality_tier: "silver",
+              },
+            ],
+            pagination: { page: 1, limit: 5, total_items: 2, total_pages: 1 },
+          });
+        },
+      }),
+      telegram: validSpy.sender,
+    }
+  );
+  assert.equal(capturedCalls.length, 1);
+  assert.deepEqual(capturedCalls[0], {
+    q: "hóa đơn <xml>",
+    domain: "tax",
+    doc_type: "nd",
+    year: 2020,
+    limit: 5,
+  });
+  const validText = validSpy.sent[0]!.text;
+  assert.ok(!validText.includes("DEGRADED"));
+  assert.ok(!validText.includes("Cache-Control: no-store"));
+  assert.ok(!validText.includes("<xml>"));
+  assert.ok(validText.includes("&lt;xml&gt;"));
+  assert.ok(!validText.includes("<điện tử>"));
+  assert.ok(validText.includes("&lt;điện tử&gt; &amp; chứng từ"));
+  assert.ok(validText.includes("123/2020/NĐ-CP"));
+  assert.ok(validText.includes("Còn hiệu lực"));
+  assert.ok(
+    validText.includes(
+      'href="https://vanban.chinhphu.vn/default.aspx?pageid=27160&amp;docid=201371"'
+    )
+  );
+  // VBHN non-operative separation notice is present
+  assert.ok(validText.includes("05/VBHN-BTC"));
+  assert.ok(validText.includes("Lưu ý VBHN"));
+  assert.ok(validText.includes("không thay thế văn bản quy phạm pháp luật gốc"));
+  // Spoofed official_url is blocked
+  assert.ok(!validText.includes("evil.example.com"));
+  assert.ok(validText.includes("đã ẩn"));
+  assert.ok(validText.length <= TELEGRAM_MAX_MESSAGE_LENGTH);
+
+  // 5. Degraded response visibly prepends prominent HTML-escaped degraded banner BEFORE header
+  const degradedSpy = createSpyTelegram();
+  await handleTelegramUpdate(makeTelegramUpdate("/danhmuc thuế thu nhập"), {
+    lawClient: createMockLawClient({
+      browseCatalog: async () => makeBrowseCatalogOutput({ degraded: true }),
+    }),
+    telegram: degradedSpy.sender,
+  });
+  const degradedText = degradedSpy.sent[0]!.text;
+  assert.ok(degradedText.startsWith(CATALOG_DEGRADED_BANNER_HTML));
+  assert.ok(degradedText.includes("DEGRADED"));
+  assert.ok(degradedText.includes("partial/fallback"));
+  assert.ok(degradedText.includes("Cache-Control: no-store"));
+  assert.ok(
+    degradedText.indexOf("DEGRADED") <
+      degradedText.indexOf("Danh mục văn bản pháp luật")
+  );
+
+  // 6. Empty degraded response STILL prepends degraded banner
+  const emptyDegradedText = formatCatalogResult(
+    { q: "không có kết quả" },
+    makeBrowseCatalogOutput({
+      degraded: true,
+      items: [],
+      pagination: { page: 1, limit: 5, total_items: 0, total_pages: 0 },
+    })
+  );
+  assert.ok(emptyDegradedText.startsWith(CATALOG_DEGRADED_BANNER_HTML));
+  assert.ok(emptyDegradedText.includes("Không tìm thấy văn bản pháp luật nào"));
+  assert.ok(emptyDegradedText.length <= TELEGRAM_MAX_MESSAGE_LENGTH);
 });

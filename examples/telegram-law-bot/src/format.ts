@@ -1,4 +1,7 @@
 import type {
+  BrowseCatalogInput,
+  BrowseCatalogItem,
+  BrowseCatalogOutput,
   BusinessEntityKind,
   BusinessRiskNoticeType,
   BusinessRiskOverallStatus,
@@ -45,6 +48,11 @@ export const CASE_LAW_DISCLAIMER_HTML =
   `⚖️ <i>Lưu ý thứ bậc hiệu lực: Án lệ TANDTC chỉ có giá trị tham khảo và áp dụng thống nhất pháp luật trong xét xử, ` +
   `không thay thế văn bản quy phạm pháp luật (Hiến pháp, Luật, Nghị định, Thông tư) và không phải tư vấn pháp lý. ` +
   `Tra cứu đầy đủ tại <a href="${LUAT_APP_URL}">luat.app</a>.</i>`;
+
+export const CATALOG_DEGRADED_BANNER_HTML =
+  `⚠️ <b>CẢNH BÁO DỮ LIỆU CHƯA ĐẦY ĐỦ (DEGRADED):</b> ` +
+  `Kết quả danh mục hiện là dữ liệu dự phòng / một phần (partial/fallback; <code>Cache-Control: no-store</code>). ` +
+  `Vui lòng thử lại sau ít phút hoặc đối chiếu trực tiếp tại <a href="${LUAT_APP_URL}">luat.app</a>.`;
 
 const EFFECTIVENESS_LABELS: Record<EffectivenessStatus, string> = {
   effective: "✅ Còn hiệu lực",
@@ -186,6 +194,8 @@ const TEMPLATE_LANGUAGE_LABELS: Record<TemplateLanguage, string> = {
 
 const OFFICIAL_GOV_HOSTNAME_RE =
   /^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+(?:gov\.vn|vbpl\.vn|quochoi\.vn)$|^(?:vbpl\.vn|quochoi\.vn)$/;
+const OFFICIAL_CATALOG_HOSTNAME_RE =
+  /^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+(?:gov\.vn|vbpl\.vn|quochoi\.vn|chinhphu\.vn)$|^(?:vbpl\.vn|quochoi\.vn|chinhphu\.vn)$/;
 const DOCX_DOWNLOAD_PATH_RE =
   /^\/v1\/law\/templates\/curated:[a-z0-9]+(?:-[a-z0-9]+)*\/docx$/;
 const DOCX_PATH_PREFIX_LEN = "/v1/law/templates/".length;
@@ -300,6 +310,59 @@ export function sanitizeOfficialGovUrl(
 
   const hostname = parsed.hostname.toLowerCase();
   if (!OFFICIAL_GOV_HOSTNAME_RE.test(hostname)) {
+    return null;
+  }
+
+  const normalized = parsed.toString();
+  if (
+    normalized.length > MAX_OFFICIAL_GOV_URL_LENGTH ||
+    ASCII_CONTROL_RE.test(normalized) ||
+    WHITESPACE_RE.test(normalized)
+  ) {
+    return null;
+  }
+
+  return normalized;
+}
+
+/**
+ * Verifies that a catalog `official_url` strictly uses HTTPS, has no embedded credentials/control
+ * chars/whitespace, uses default port 443, and targets `*.gov.vn`, `vbpl.vn`, `quochoi.vn`, or `chinhphu.vn`.
+ */
+export function sanitizeCatalogOfficialUrl(
+  rawUrl: string | null | undefined
+): string | null {
+  if (typeof rawUrl !== "string" || ASCII_CONTROL_RE.test(rawUrl)) {
+    return null;
+  }
+  const trimmed = rawUrl.trim();
+  if (
+    trimmed.length === 0 ||
+    trimmed.length > MAX_OFFICIAL_GOV_URL_LENGTH ||
+    WHITESPACE_RE.test(trimmed)
+  ) {
+    return null;
+  }
+
+  let parsed: URL;
+  try {
+    parsed = new URL(trimmed);
+  } catch {
+    return null;
+  }
+
+  if (parsed.protocol !== "https:") {
+    return null;
+  }
+  if (parsed.username !== "" || parsed.password !== "") {
+    return null;
+  }
+  if (parsed.port !== "" && parsed.port !== "443") {
+    return null;
+  }
+
+  const hostname = parsed.hostname.toLowerCase();
+  if (!OFFICIAL_CATALOG_HOSTNAME_RE.test(hostname)) {
     return null;
   }
 
@@ -598,6 +661,7 @@ export function formatHelpMessage(): string {
       [
         `<b>Các lệnh hỗ trợ / Supported commands:</b>`,
         `• <code>/tra &lt;nội dung&gt;</code> — Tìm kiếm văn bản &amp; trích dẫn có đối chiếu hiệu lực`,
+        `• <code>/danhmuc &lt;từ khóa&gt; [domain:&lt;slug&gt;] [loai:&lt;loại&gt;] [nam:&lt;YYYY&gt;]</code> — Duyệt &amp; tìm danh mục văn bản pháp luật (tối đa 160 ký tự cho từ khóa <code>q</code>)`,
         `• <code>/hieuluc &lt;uri_hoặc_số_hiệu&gt;</code> — Kiểm tra hiệu lực văn bản theo Canonical URI (<code>vn/...</code>) hoặc số hiệu (vd: <code>123/2020/NĐ-CP</code>)`,
         `• <code>/xacminh &lt;trích dẫn&gt;</code> — Xác minh trích dẫn điều khoản, chống suy diễn (vd: <code>Điều 10 123/2020/NĐ-CP</code> hoặc <code>Điều 10 123/2020/NĐ-CP | Nội dung cần kiểm chứng</code>)`,
         `• <code>/anle &lt;từ khóa | slug&gt;</code> — Tra cứu Án lệ TANDTC (tìm kiếm theo từ khóa hoặc xem chi tiết theo slug như <code>an-le-so-01-2016-al</code>)`,
@@ -610,6 +674,7 @@ export function formatHelpMessage(): string {
       [
         `<b>Ví dụ nhanh / Quick examples:</b>`,
         `• <code>/tra hóa đơn điện tử từ máy tính tiền</code>`,
+        `• <code>/danhmuc hóa đơn điện tử domain:tax loai:nd nam:2020</code>`,
         `• <code>/hieuluc vn/nd/2020/123-nd-cp/art-10/cl-2</code>`,
         `• <code>/xacminh Điều 10 123/2020/NĐ-CP</code>`,
         `• <code>/anle tranh chấp đất đai</code> hoặc <code>/anle an-le-so-01-2016-al</code>`,
@@ -1642,4 +1707,122 @@ export function formatContractTemplateDetailResult(
     linksLine,
     LEGAL_DISCLAIMER_HTML,
   ]);
+}
+
+function isVbhnCatalogItem(item: BrowseCatalogItem): boolean {
+  return item.doc_type === "vbhn" || /\bVBHN\b/i.test(item.doc_number);
+}
+
+function formatCatalogItemHtml(item: BrowseCatalogItem, index: number): string {
+  const statusLabel =
+    EFFECTIVENESS_LABELS[item.effectiveness_status] ?? item.effectiveness_status;
+  const isVbhn = isVbhnCatalogItem(item);
+  const typeLabel = item.doc_type_label?.trim() || item.doc_type;
+  const lines: string[] = [
+    `<b>${index + 1}. ${escapeHtml(item.doc_number)}</b> — ${escapeHtml(truncatePlainText(item.title, 180))}`,
+    `📌 ${escapeHtml(typeLabel)} · <b>${escapeHtml(statusLabel)}</b>`,
+  ];
+
+  const metaParts: string[] = [];
+  if (item.issuer) {
+    metaParts.push(`🏛️ ${escapeHtml(truncatePlainText(item.issuer, 90))}`);
+  }
+  if (item.issued_date) {
+    metaParts.push(`Ban hành: <code>${escapeHtml(item.issued_date)}</code>`);
+  }
+  if (item.effective_date) {
+    metaParts.push(`Hiệu lực: <code>${escapeHtml(item.effective_date)}</code>`);
+  }
+  if (metaParts.length > 0) {
+    lines.push(metaParts.join(" · "));
+  }
+
+  lines.push(`🆔 <code>${escapeHtml(item.doc_uri)}</code>`);
+
+  if (isVbhn) {
+    lines.push(
+      `📎 <i>Lưu ý VBHN (văn bản hợp nhất — không phải VBQPPL độc lập): Chỉ dùng để tham khảo hợp nhất nội dung, không thay thế văn bản quy phạm pháp luật gốc và không có giá trị hiệu lực độc lập.</i>`
+    );
+  }
+
+  const linkParts: string[] = [
+    `🔗 <a href="${escapeHtml(buildLuatAppUrl(item.doc_number || item.doc_uri))}">Luat.app</a>`,
+  ];
+  if (item.official_url) {
+    const safeOfficialUrl = sanitizeCatalogOfficialUrl(item.official_url);
+    if (safeOfficialUrl) {
+      linkParts.push(
+        `🌐 <a href="${escapeHtml(safeOfficialUrl)}">Nguồn chính thức</a>`
+      );
+    } else {
+      linkParts.push(
+        `<i>(URL nguồn không thuộc *.gov.vn / vbpl.vn / quochoi.vn / chinhphu.vn — đã ẩn)</i>`
+      );
+    }
+  }
+  lines.push(linkParts.join(" · "));
+
+  return lines.join("\n");
+}
+
+/**
+ * Formats `/danhmuc <q> [domain:<slug>] [loai:<doc_type>] [nam:<YYYY>]` output (`BrowseCatalogOutput`)
+ * for Telegram HTML, prepending a prominent degraded banner when `result.degraded === true`.
+ */
+export function formatCatalogResult(
+  params: BrowseCatalogInput,
+  result: BrowseCatalogOutput
+): string {
+  const filterParts: string[] = [];
+  if (params.domain) {
+    filterParts.push(`domain:<code>${escapeHtml(params.domain)}</code>`);
+  }
+  if (params.doc_type) {
+    filterParts.push(`loai:<code>${escapeHtml(params.doc_type)}</code>`);
+  }
+  if (params.year !== undefined) {
+    filterParts.push(`nam:<code>${escapeHtml(String(params.year))}</code>`);
+  }
+
+  const headerLines: string[] = [];
+  if (result.degraded === true) {
+    headerLines.push(CATALOG_DEGRADED_BANNER_HTML, "");
+  }
+
+  if (params.q) {
+    headerLines.push(
+      `📚 <b>Danh mục văn bản pháp luật:</b> “${escapeHtml(truncatePlainText(params.q, 160))}”`
+    );
+  } else {
+    headerLines.push(`📚 <b>Danh mục văn bản pháp luật</b>`);
+  }
+
+  if (filterParts.length > 0) {
+    headerLines.push(`🏷️ Bộ lọc: ${filterParts.join(" · ")}`);
+  }
+
+  const totalItems = result.pagination.total_items;
+  const page = result.pagination.page;
+  const totalPages = Math.max(1, result.pagination.total_pages);
+  headerLines.push(
+    `📅 Mốc hiệu lực: <code>${escapeHtml(result.as_of_date)}</code> · Tổng: <b>${totalItems}</b> văn bản (Trang ${page}/${totalPages})`
+  );
+
+  const header = headerLines.join("\n");
+
+  if (result.items.length === 0) {
+    const fallbackQuery = params.q || params.domain || "";
+    const emptyBody = [
+      `Không tìm thấy văn bản pháp luật nào phù hợp với điều kiện lọc trong danh mục.`,
+      `Bạn có thể bỏ bớt bộ lọc (<code>domain:</code>, <code>loai:</code>, <code>nam:</code>), thử từ khóa rộng hơn hoặc tra cứu trực tiếp tại <a href="${escapeHtml(buildLuatAppUrl(fallbackQuery))}">luat.app</a>.`,
+    ].join("\n");
+    return ensureTelegramMaxLength(
+      [header, emptyBody, LEGAL_DISCLAIMER_HTML].join("\n\n")
+    );
+  }
+
+  const itemBlocks = result.items.map((item, idx) =>
+    formatCatalogItemHtml(item, idx)
+  );
+  return assembleWithBudget(header, itemBlocks, [LEGAL_DISCLAIMER_HTML]);
 }

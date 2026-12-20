@@ -1,7 +1,10 @@
 import type {
+  BrowseCatalogInput,
+  BrowseCatalogOutput,
   CaseLawPrecedentDetail,
   CaseLawSearchInput,
   CaseLawSearchOutput,
+  CatalogDocTypeInput,
   CheckBusinessRiskRequest,
   CheckBusinessRiskResponse,
   CheckEffectivenessParams,
@@ -27,6 +30,7 @@ import {
   formatBusinessRiskResult,
   formatCaseLawDetailResult,
   formatCaseLawSearchResult,
+  formatCatalogResult,
   formatContractTemplateDetailResult,
   formatContractTemplatesSearchResult,
   formatEffectivenessResult,
@@ -96,6 +100,7 @@ export interface LawApiClient {
   ): Promise<CheckInvoiceVendorRiskResponse>;
   listTemplates(params?: ListTemplatesParams): Promise<TemplatesListResponse>;
   getTemplate(id: string, options?: GetTemplateOptions): Promise<TemplateDetail>;
+  browseCatalog(params?: BrowseCatalogInput): Promise<BrowseCatalogOutput>;
 }
 
 export interface HandleUpdateOptions {
@@ -132,6 +137,41 @@ const VALID_INVOICE_TYPES: ReadonlySet<InvoiceType> = new Set([
   "vat_einvoice",
   "sales_einvoice",
   "pos_cash_register",
+]);
+export const CATALOG_QUERY_MAX_LENGTH = 160;
+const CATALOG_MIN_YEAR = 1945;
+const CATALOG_MAX_YEAR = 2100;
+const CATALOG_DOMAIN_SLUG_RE = /^[a-z0-9][a-z0-9_-]{0,63}$/;
+const CATALOG_YEAR_RE = /^\d{4}$/;
+const VALID_CATALOG_DOC_TYPES: ReadonlySet<CatalogDocTypeInput> = new Set([
+  "hp",
+  "bl",
+  "luat",
+  "nq",
+  "pl",
+  "l",
+  "nd",
+  "qd",
+  "tt",
+  "ttlt",
+  "ct",
+  "vbhn",
+  "cv",
+  "tb",
+  "khac",
+  "hien_phap",
+  "bo_luat",
+  "nghi_quyet",
+  "phap_lenh",
+  "lenh",
+  "nghi_dinh",
+  "quyet_dinh",
+  "thong_tu",
+  "thong_tu_lien_tich",
+  "chi_thi",
+  "van_ban_hop_nhat",
+  "cong_van",
+  "thong_bao",
 ]);
 const DOC_NUMBER_RE =
   /(?:^|[\s,;:(])(\d{1,5}\/\d{4}\/[A-Za-z0-9Đđ-]+)(?=$|[\s,;:.)|])/u;
@@ -232,6 +272,129 @@ function parseNonNegativeVndAmount(raw: string): number | null {
 export type ParsedInvoiceArgsResult =
   | { ok: true; params: CheckInvoiceVendorRiskRequest }
   | { ok: false; errorHtml: string };
+
+export type ParsedCatalogArgsResult =
+  | { ok: true; params: BrowseCatalogInput }
+  | { ok: false; errorHtml: string };
+
+/**
+ * Parses `/danhmuc <từ khóa q> [domain:<slug>] [loai:<doc_type>] [nam:<YYYY>]` arguments.
+ * Trims free-text `q`, enforces `<= 160` characters before any HTTP call, and validates inline filters.
+ */
+export function parseCatalogCommandArgs(
+  rawArgs: string
+): ParsedCatalogArgsResult {
+  const trimmed = rawArgs.trim();
+  if (!trimmed) {
+    return {
+      ok: false,
+      errorHtml: buildUsageHint("danhmuc"),
+    };
+  }
+
+  const tokens = trimmed.split(/\s+/).filter(Boolean);
+  let domain: string | undefined;
+  let docType: CatalogDocTypeInput | undefined;
+  let year: number | undefined;
+  const queryTokens: string[] = [];
+
+  for (const token of tokens) {
+    const lower = token.toLowerCase();
+    if (lower.startsWith("domain:")) {
+      const value = lower.slice("domain:".length);
+      if (!CATALOG_DOMAIN_SLUG_RE.test(value)) {
+        return {
+          ok: false,
+          errorHtml: ensureTelegramMaxLength(
+            [
+              `⚠️ <b>Bộ lọc <code>domain:</code> không hợp lệ:</b> <code>${escapeHtml(truncatePlainText(token, 60))}</code>`,
+              `Vui lòng nhập slug lĩnh vực hợp lệ (chữ thường <code>a-z</code>, số <code>0-9</code>, <code>-</code> hoặc <code>_</code>, vd: <code>domain:tax</code>, <code>domain:lao-dong</code>).`,
+              LEGAL_DISCLAIMER_HTML,
+            ].join("\n\n")
+          ),
+        };
+      }
+      domain = value;
+      continue;
+    }
+
+    if (lower.startsWith("loai:")) {
+      const value = lower.slice("loai:".length) as CatalogDocTypeInput;
+      if (!VALID_CATALOG_DOC_TYPES.has(value)) {
+        return {
+          ok: false,
+          errorHtml: ensureTelegramMaxLength(
+            [
+              `⚠️ <b>Bộ lọc <code>loai:</code> không hợp lệ:</b> <code>${escapeHtml(truncatePlainText(token, 60))}</code>`,
+              `Các loại văn bản hỗ trợ: <code>luat</code>, <code>bl</code>, <code>nd</code> (<code>nghi_dinh</code>), <code>tt</code> (<code>thong_tu</code>), <code>ttlt</code>, <code>qd</code> (<code>quyet_dinh</code>), <code>nq</code>, <code>vbhn</code> (<code>van_ban_hop_nhat</code>), <code>cv</code>, <code>ct</code>, <code>tb</code>, <code>khac</code>.`,
+              LEGAL_DISCLAIMER_HTML,
+            ].join("\n\n")
+          ),
+        };
+      }
+      docType = value;
+      continue;
+    }
+
+    if (lower.startsWith("nam:")) {
+      const value = lower.slice("nam:".length);
+      if (!CATALOG_YEAR_RE.test(value)) {
+        return {
+          ok: false,
+          errorHtml: ensureTelegramMaxLength(
+            [
+              `⚠️ <b>Bộ lọc <code>nam:</code> không hợp lệ:</b> <code>${escapeHtml(truncatePlainText(token, 40))}</code>`,
+              `Vui lòng nhập năm ban hành gồm 4 chữ số trong khoảng <code>${CATALOG_MIN_YEAR}</code>–<code>${CATALOG_MAX_YEAR}</code> (vd: <code>nam:2024</code>).`,
+              LEGAL_DISCLAIMER_HTML,
+            ].join("\n\n")
+          ),
+        };
+      }
+      const parsedYear = Number.parseInt(value, 10);
+      if (parsedYear < CATALOG_MIN_YEAR || parsedYear > CATALOG_MAX_YEAR) {
+        return {
+          ok: false,
+          errorHtml: ensureTelegramMaxLength(
+            [
+              `⚠️ <b>Năm ban hành ngoài phạm vi cho phép:</b> <code>${escapeHtml(value)}</code>`,
+              `Vui lòng nhập năm trong khoảng <code>${CATALOG_MIN_YEAR}</code>–<code>${CATALOG_MAX_YEAR}</code> (vd: <code>nam:2024</code>).`,
+              LEGAL_DISCLAIMER_HTML,
+            ].join("\n\n")
+          ),
+        };
+      }
+      year = parsedYear;
+      continue;
+    }
+
+    queryTokens.push(token);
+  }
+
+  const q = queryTokens.join(" ").trim();
+  if (q.length > CATALOG_QUERY_MAX_LENGTH) {
+    return {
+      ok: false,
+      errorHtml: ensureTelegramMaxLength(
+        [
+          `⚠️ <b>Từ khóa tìm kiếm danh mục quá dài (${q.length}/${CATALOG_QUERY_MAX_LENGTH} ký tự).</b>`,
+          `Tham số <code>q</code> của lệnh <code>/danhmuc</code> chỉ chấp nhận tối đa <b>${CATALOG_QUERY_MAX_LENGTH} ký tự</b> sau khi cắt khoảng trắng đầu/cuối. Vui lòng rút gọn từ khóa rồi thử lại.`,
+          LEGAL_DISCLAIMER_HTML,
+        ].join("\n\n")
+      ),
+    };
+  }
+
+  return {
+    ok: true,
+    params: {
+      ...(q.length > 0 ? { q } : {}),
+      ...(domain !== undefined ? { domain } : {}),
+      ...(docType !== undefined ? { doc_type: docType } : {}),
+      ...(year !== undefined ? { year } : {}),
+      limit: 5,
+    },
+  };
+}
 
 /**
  * Parses `/hoadon <tax_code> <YYYY-MM-DD> [invoice_type] [amount_vnd]` arguments with strict validation.
@@ -505,7 +668,7 @@ export function formatLawApiErrorVi(
         `Ví dụ URI chuẩn: <code>vn/nd/2020/123-nd-cp/art-10/cl-2</code> hoặc ngày dạng <code>YYYY-MM-DD</code>.`,
       ].join("\n");
     } else if (error.status === 404 || code === "NOT_FOUND") {
-      message = `🔎 <b>Không tìm thấy văn bản, án lệ, biểu mẫu hoặc dữ liệu phù hợp (404).</b>\nHãy thử tìm kiếm rộng hơn bằng lệnh <code>/tra &lt;từ khóa&gt;</code>, <code>/anle &lt;từ khóa&gt;</code>, <code>/bieumau &lt;từ khóa&gt;</code> hoặc <code>/hopdong &lt;từ khóa&gt;</code>.`;
+      message = `🔎 <b>Không tìm thấy văn bản, án lệ, biểu mẫu hoặc dữ liệu phù hợp (404).</b>\nHãy thử tìm kiếm rộng hơn bằng lệnh <code>/tra &lt;từ khóa&gt;</code>, <code>/danhmuc &lt;từ khóa&gt;</code>, <code>/anle &lt;từ khóa&gt;</code>, <code>/bieumau &lt;từ khóa&gt;</code> hoặc <code>/hopdong &lt;từ khóa&gt;</code>.`;
     } else if (error.status >= 500) {
       message = `🛠️ <b>Máy chủ tra cứu pháp luật tạm thời gián đoạn (${error.status}).</b>\nVui lòng thử lại sau ít phút.`;
     } else {
@@ -539,6 +702,7 @@ export function formatLawApiErrorVi(
 function buildUsageHint(
   command:
     | "tra"
+    | "danhmuc"
     | "hieuluc"
     | "xacminh"
     | "anle"
@@ -554,6 +718,20 @@ function buildUsageHint(
           `ℹ️ <b>Cách dùng <code>/tra</code>:</b>`,
           `Nhập từ khóa, tên văn bản hoặc nội dung pháp lý cần tìm.`,
           `Ví dụ: <code>/tra hóa đơn điện tử khởi tạo từ máy tính tiền</code>`,
+          LEGAL_DISCLAIMER_HTML,
+        ].join("\n\n")
+      );
+    case "danhmuc":
+      return ensureTelegramMaxLength(
+        [
+          `ℹ️ <b>Cách dùng <code>/danhmuc</code>:</b>`,
+          `Nhập từ khóa tìm kiếm danh mục văn bản pháp luật (<code>q</code>, tối đa ${CATALOG_QUERY_MAX_LENGTH} ký tự) và/hoặc các bộ lọc tùy chọn: <code>domain:&lt;slug&gt;</code>, <code>loai:&lt;doc_type&gt;</code>, <code>nam:&lt;YYYY&gt;</code>.`,
+          [
+            `Ví dụ:`,
+            `• <code>/danhmuc hóa đơn điện tử</code>`,
+            `• <code>/danhmuc thuế gtgt domain:tax loai:nd nam:2024</code>`,
+            `• <code>/danhmuc loai:vbhn nam:2025</code>`,
+          ].join("\n"),
           LEGAL_DISCLAIMER_HTML,
         ].join("\n\n")
       );
@@ -675,6 +853,20 @@ async function resolveReplyForCommand(
         limit: 5,
       });
       return formatSearchResult(query, pack);
+    }
+
+    case "danhmuc": {
+      if (!parsed.args) {
+        return buildUsageHint("danhmuc");
+      }
+      const parsedCatalog = parseCatalogCommandArgs(parsed.args);
+      if (!parsedCatalog.ok) {
+        return parsedCatalog.errorHtml;
+      }
+      const catalog = await options.lawClient.browseCatalog(
+        parsedCatalog.params
+      );
+      return formatCatalogResult(parsedCatalog.params, catalog);
     }
 
     case "hieuluc": {
@@ -853,7 +1045,7 @@ async function resolveReplyForCommand(
       return ensureTelegramMaxLength(
         [
           `❓ <b>Lệnh không được hỗ trợ:</b> <code>/${escapeHtml(parsed.command)}</code>`,
-          `Vui lòng sử dụng <code>/tra</code>, <code>/hieuluc</code>, <code>/xacminh</code>, <code>/anle</code>, <code>/mst</code>, <code>/hoadon</code>, <code>/bieumau</code>, <code>/hopdong</code> hoặc xem <code>/help</code>.`,
+          `Vui lòng sử dụng <code>/tra</code>, <code>/danhmuc</code>, <code>/hieuluc</code>, <code>/xacminh</code>, <code>/anle</code>, <code>/mst</code>, <code>/hoadon</code>, <code>/bieumau</code>, <code>/hopdong</code> hoặc xem <code>/help</code>.`,
           LEGAL_DISCLAIMER_HTML,
         ].join("\n\n")
       );
@@ -881,7 +1073,7 @@ export async function handleTelegramUpdate(
     }
     const guideText = ensureTelegramMaxLength(
       [
-        `💡 Hãy dùng lệnh <code>/tra</code>, <code>/hieuluc</code>, <code>/xacminh</code>, <code>/anle</code>, <code>/mst</code>, <code>/hoadon</code>, <code>/bieumau</code> hoặc <code>/hopdong</code>. Nhấn <code>/help</code> để xem ví dụ.`,
+        `💡 Hãy dùng lệnh <code>/tra</code>, <code>/danhmuc</code>, <code>/hieuluc</code>, <code>/xacminh</code>, <code>/anle</code>, <code>/mst</code>, <code>/hoadon</code>, <code>/bieumau</code> hoặc <code>/hopdong</code>. Nhấn <code>/help</code> để xem ví dụ.`,
         LEGAL_DISCLAIMER_HTML,
       ].join("\n\n")
     );
