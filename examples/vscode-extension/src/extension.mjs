@@ -214,6 +214,7 @@ export async function auditDocumentCitations(
   const effectivenessCache = new Map();
   let liveLookups = 0;
   let liveCircuitBroken = false;
+  let skipNoticeEmitted = false;
 
   for (const occ of occurrences) {
     if (isStale()) {
@@ -244,7 +245,22 @@ export async function auditDocumentCitations(
       diagnostics.push(diag);
     }
 
-    if (!client || liveCircuitBroken) {
+    if (!client) {
+      continue;
+    }
+
+    if (liveCircuitBroken) {
+      if (!skipNoticeEmitted) {
+        skipNoticeEmitted = true;
+        const diag = new vscodeApi.Diagnostic(
+          range,
+          "Live citation verification paused after upstream error (fail-closed).",
+          vscodeApi.DiagnosticSeverity.Warning
+        );
+        diag.source = DIAGNOSTIC_SOURCE;
+        diag.code = "VERIFICATION_UNAVAILABLE";
+        diagnostics.push(diag);
+      }
       continue;
     }
 
@@ -252,6 +268,17 @@ export async function auditDocumentCitations(
       let result = effectivenessCache.get(occ.uri);
       if (!result) {
         if (liveLookups >= MAX_LIVE_URIS_PER_DOC) {
+          if (!skipNoticeEmitted) {
+            skipNoticeEmitted = true;
+            const diag = new vscodeApi.Diagnostic(
+              range,
+              `Live citation verification limit (${MAX_LIVE_URIS_PER_DOC} unique URIs/document) reached (fail-closed).`,
+              vscodeApi.DiagnosticSeverity.Warning
+            );
+            diag.source = DIAGNOSTIC_SOURCE;
+            diag.code = "VERIFICATION_UNAVAILABLE";
+            diagnostics.push(diag);
+          }
           continue;
         }
         liveLookups += 1;
@@ -518,11 +545,14 @@ export async function activate(context, vscodeApi = null, options = {}) {
       let apiKey = "";
       try {
         const editor = api.window.activeTextEditor;
+        const capturedDoc = editor?.document ?? null;
+        const capturedSelection = editor?.selection ?? null;
+        const capturedDocVersion = capturedDoc?.version;
         const explicitText = typeof arg?.text === "string" ? arg.text.trim() : "";
         const selectedText =
-          explicitText || (editor ? editor.document.getText(editor.selection).trim() : "");
+          explicitText || (capturedDoc && capturedSelection ? capturedDoc.getText(capturedSelection).trim() : "");
         const verifiedFromEditorSelection =
-          !explicitText && Boolean(editor?.document && editor.selection && !editor.selection.isEmpty);
+          !explicitText && Boolean(capturedDoc && capturedSelection && !capturedSelection.isEmpty);
 
         if (!selectedText) {
           api.window.showWarningMessage("DOS Law: Select a legal claim or citation to verify.");
@@ -577,9 +607,12 @@ export async function activate(context, vscodeApi = null, options = {}) {
           !isExplicitErrorVerdict &&
           (partition.isInsufficientEvidence || verification.verdict === "insufficient_evidence");
 
-        if (verifiedFromEditorSelection) {
-          const selectionRange = editor.selection;
-          const previous = Array.from(verificationDiagnostics.get(editor.document.uri) ?? []);
+        if (
+          verifiedFromEditorSelection &&
+          (capturedDocVersion === undefined || capturedDoc.version === capturedDocVersion)
+        ) {
+          const selectionRange = capturedSelection;
+          const previous = Array.from(verificationDiagnostics.get(capturedDoc.uri) ?? []);
           const preserved = previous.filter((d) => !rangesOverlap(d.range, selectionRange));
           let newDiag = null;
           if (isExplicitErrorVerdict) {
@@ -617,7 +650,7 @@ export async function activate(context, vscodeApi = null, options = {}) {
             newDiag.code = "INSUFFICIENT_EVIDENCE";
           }
           verificationDiagnostics.set(
-            editor.document.uri,
+            capturedDoc.uri,
             newDiag ? [...preserved, newDiag] : preserved
           );
         }
@@ -786,9 +819,10 @@ export async function activate(context, vscodeApi = null, options = {}) {
     if (!document || !SUPPORTED_LANGUAGES.includes(document.languageId)) {
       return [];
     }
-    const gen = (auditGenerations.get(document.uri) ?? 0) + 1;
-    auditGenerations.set(document.uri, gen);
-    const isStale = () => auditGenerations.get(document.uri) !== gen;
+    const uriKey = String(document.uri);
+    const gen = (auditGenerations.get(uriKey) ?? 0) + 1;
+    auditGenerations.set(uriKey, gen);
+    const isStale = () => auditGenerations.get(uriKey) !== gen;
 
     const apiKey = await resolveApiKey(context, api, { promptIfMissing: false });
     let client = null;
@@ -837,6 +871,9 @@ export async function activate(context, vscodeApi = null, options = {}) {
   if (typeof api.workspace.onDidChangeTextDocument === "function") {
     context.subscriptions.push(
       api.workspace.onDidChangeTextDocument((event) => {
+        if (event?.contentChanges?.length === 0) {
+          return;
+        }
         if (event?.document?.uri) {
           verificationDiagnostics.delete(event.document.uri);
         }
@@ -846,7 +883,7 @@ export async function activate(context, vscodeApi = null, options = {}) {
   if (typeof api.workspace.onDidCloseTextDocument === "function") {
     context.subscriptions.push(
       api.workspace.onDidCloseTextDocument((doc) => {
-        auditGenerations.set(doc.uri, (auditGenerations.get(doc.uri) ?? 0) + 1);
+        auditGenerations.delete(String(doc.uri));
         diagnosticCollection.delete(doc.uri);
         verificationDiagnostics.delete(doc.uri);
       })

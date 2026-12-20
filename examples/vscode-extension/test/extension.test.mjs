@@ -235,8 +235,8 @@ function createMockVscodeHost({
     outputLines,
     notifications,
     secretStore,
-    emitChange(doc) {
-      for (const fn of changeListeners) fn({ document: doc });
+    emitChange(doc, contentChanges = [{ text: "edit" }]) {
+      for (const fn of changeListeners) fn({ document: doc, contentChanges });
     },
     emitClose(doc) {
       for (const fn of closeListeners) fn(doc);
@@ -249,6 +249,7 @@ function createMockDocument(uri, text, languageId = "markdown") {
   return {
     uri,
     languageId,
+    version: 1,
     getText(range) {
       if (!range) return text;
       if (range.start.line === range.end.line) {
@@ -849,11 +850,24 @@ describe("End-to-end offline extension integration against loopback mock server"
     assert.equal(argRes.verification.verdict, "supported");
     assert.equal(ext.verificationDiagnostics.get("file:///contract.md").length, 2);
 
-    // 4. Editing the document clears verification diagnostics so ranges never drift
-    host.emitChange(doc);
+    // 4. Dirty-flag-only change (contentChanges: []) preserves verification diagnostics; real edit clears them
+    host.emitChange(doc, []);
+    assert.equal(ext.verificationDiagnostics.get("file:///contract.md").length, 2);
+    host.emitChange(doc, [{ text: "edited" }]);
     assert.equal(ext.verificationDiagnostics.get("file:///contract.md").length, 0);
 
-    // 5. Client enforces OpenAPI v1 claim_text 4000-char limit
+    // 5. In-flight document version change skips publishing stale diagnostic
+    doc.version = 2;
+    host.vscodeApi.window.activeTextEditor.selection = new host.vscodeApi.Range(
+      new host.vscodeApi.Position(0, 0),
+      new host.vscodeApi.Position(0, 48)
+    );
+    const pendingVerify = host.vscodeApi.commands.executeCommand("dosLaw.verifySelection");
+    doc.version = 3;
+    await pendingVerify;
+    assert.equal(ext.verificationDiagnostics.get("file:///contract.md").length, 0);
+
+    // 6. Client enforces OpenAPI v1 claim_text 4000-char limit
     const client = createDosLawClient({ baseUrl, apiKey: FAKE_TEST_KEY });
     await assert.rejects(
       () => client.verifyCitation({ claimText: "a".repeat(4001), citedDocNumber: "123/2020/NĐ-CP" }),
