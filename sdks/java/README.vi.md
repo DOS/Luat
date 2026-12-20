@@ -10,13 +10,13 @@ SDK Java 17+ và Kotlin **không phụ thuộc thư viện bên thứ ba** cho *
 <dependency>
   <groupId>ai.dos</groupId>
   <artifactId>dos-law</artifactId>
-  <version>0.19.0</version>
+  <version>0.20.0</version>
 </dependency>
 ```
 
 ```kotlin
 dependencies {
-    implementation("ai.dos:dos-law:0.19.0")
+    implementation("ai.dos:dos-law:0.20.0")
 }
 ```
 

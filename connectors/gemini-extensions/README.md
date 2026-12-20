@@ -2,12 +2,12 @@
 
 > **Language / Ngôn ngữ:** English | [Tiếng Việt](./README.vi.md)
 
-Official **Gemini CLI Extension pack** and **Vertex AI Agent Builder / Gemini tool template** (`Apache-2.0`, version `0.19.0`) for **Vietnamese bitemporal legal intelligence, Regulatory Impact Assessment, and Business Risk** powered by **[Luat.app API & MCP](https://luat.app/api-mcp)** (`https://api.dos.ai/mcp/law`, `MCP 2025-03-26`, 16 canonical tools) and OpenAPI v1 REST API (`https://api.dos.ai/v1/law`).
+Official **Gemini CLI Extension pack** and **Vertex AI Agent Builder / Gemini tool template** (`Apache-2.0`, version `0.20.0`) for **Vietnamese bitemporal legal intelligence, Regulatory Impact Assessment, and Business Risk** powered by **[Luat.app API & MCP](https://luat.app/api-mcp)** (`https://api.dos.ai/mcp/law`, `MCP 2025-03-26`, 18 canonical tools) and OpenAPI v1 REST API (`https://api.dos.ai/v1/law`).
 
 Includes:
-- [`gemini-extension.json`](./gemini-extension.json) — Gemini CLI Extension manifest (`name: "dos-law"`, `version: "0.19.0"`, `contextFileName: "GEMINI.md"`, Streamable HTTP MCP server `https://api.dos.ai/mcp/law`)
+- [`gemini-extension.json`](./gemini-extension.json) — Gemini CLI Extension manifest (`name: "dos-law"`, `version: "0.20.0"`, `contextFileName: "GEMINI.md"`, Streamable HTTP MCP server `https://api.dos.ai/mcp/law`)
 - [`GEMINI.md`](./GEMINI.md) — Drop-in Vietnamese legal fail-closed context guardrails (Canonical ELI/AKN URIs + immutable `version_id`, `as_of_date`, `impact_basis`, VBHN `consolidated_source_doc_*` vs `operative_amending_acts` separation, and `EXECUTION_GATE_BLOCKED` fail-closed compliance & vendor risk gates)
-- [`vertex-ai-tool.json`](./vertex-ai-tool.json) — Vertex AI Agent Builder / Gemini function-calling template referencing `https://api.dos.ai/v1/law`, `https://api.dos.ai/mcp/law`, and all 16 canonical tools from [`mcp/tools.json`](../../mcp/tools.json)
+- [`vertex-ai-tool.json`](./vertex-ai-tool.json) — Vertex AI Agent Builder / Gemini function-calling template referencing `https://api.dos.ai/v1/law`, `https://api.dos.ai/mcp/law`, and all 18 canonical tools from [`mcp/tools.json`](../../mcp/tools.json)
 
 ---
 
@@ -94,7 +94,7 @@ import { DosLawClient, createLawToolExecutor, toGeminiTools } from "@dos.ai/law"
 
 const ai = new GoogleGenAI({ apiKey: process.env.GEMINI_API_KEY! });
 const law = new DosLawClient({ apiKey: process.env.DOS_API_KEY! });
-const tools = toGeminiTools({ includePaid: true }); // All 16 canonical tools
+const tools = toGeminiTools({ includePaid: true }); // All 18 canonical tools
 const executeTool = createLawToolExecutor(law, { includePaid: true });
 
 const response = await ai.models.generateContent({
@@ -113,7 +113,7 @@ import os
 from dos_law import DosLawClient, execute_law_tool, to_gemini_tools
 
 client = DosLawClient(api_key=os.environ["DOS_API_KEY"])
-tools = to_gemini_tools(include_paid=True)  # All 16 canonical tools
+tools = to_gemini_tools(include_paid=True)  # All 18 canonical tools
 
 # When Gemini returns a function_call(name, args):
 result = execute_law_tool(client, call.name, dict(call.args), include_paid=True)

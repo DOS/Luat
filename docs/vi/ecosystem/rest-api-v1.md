@@ -1,6 +1,6 @@
 # REST API v1 & OpenAPI 3.1.0
 
-**DOS Legal Core REST API v1** cung cấp **29 thao tác trên 26 đường dẫn** qua Gateway thống nhất **`https://api.dos.ai/v1/law`** (môi trường thử nghiệm Beta: `https://beta-api.dos.ai/v1/law`), mô tả đầy đủ theo chuẩn **OpenAPI 3.1.0**.
+**DOS Legal Core REST API v1** cung cấp **31 thao tác trên 28 đường dẫn** qua Gateway thống nhất **`https://api.dos.ai/v1/law`** (môi trường thử nghiệm Beta: `https://beta-api.dos.ai/v1/law`), mô tả đầy đủ theo chuẩn **OpenAPI 3.1.0**.
 
 - **URL khám phá OpenAPI 3.1.0 trực tiếp:** [`https://api.dos.ai/v1/law/openapi.json`](https://api.dos.ai/v1/law/openapi.json)
 - **Tệp OpenAPI trong mã nguồn (`Apache-2.0`):** [`docs/openapi-v1.yaml`](https://github.com/DOS/Luat/blob/main/docs/openapi-v1.yaml)
@@ -8,7 +8,7 @@
 
 ---
 
-## 1. Danh mục đầy đủ 29 thao tác REST API v1 (26 đường dẫn)
+## 1. Danh mục đầy đủ 31 thao tác REST API v1 (28 đường dẫn)
 
 ### A. Tra cứu, Hợp nhất song thời & Đồ thị quan hệ (10 thao tác)
 
@@ -63,6 +63,13 @@
 |---|---|---|
 | `GET` | `/case-law` | Tìm kiếm & lọc Án lệ TANDTC theo từ khóa, lĩnh vực, trạng thái (`active`/`superseded`/`revoked`), năm và `doc_uri` |
 | `GET` | `/case-law/{slug}` | Lấy toàn văn Án lệ, nguồn chính thức `https://anle.toaan.gov.vn/` và danh sách `legal_bases` liên kết |
+
+### F. Biểu mẫu Pháp lý Chính thức (2 thao tác)
+
+| Phương thức | Đường dẫn | Mô tả |
+|---|---|---|
+| `GET` | `/templates` | Tìm kiếm & lọc Biểu mẫu pháp lý chính thức theo từ khóa (`q`), lĩnh vực (`domain`), nguồn (`source_type`), trạng thái (`status`) và `as_of_date` |
+| `GET` | `/templates/{id}` | Lấy chi tiết Biểu mẫu theo mã chuẩn (`proc:`/`app:`), `preview_text`, liên kết chính thức `*.gov.vn`/`vbpl.vn`/`quochoi.vn` và danh sách `legal_bases` |
 
 ---
 

@@ -2,8 +2,8 @@
   "schema_version": "1.0.0",
   "name": "dos-law",
   "display_name": "DOS Legal Core (Luat.app)",
-  "version": "0.19.0",
-  "description": "ChatGPT Remote MCP Connector for Vietnamese bitemporal legal intelligence, Supreme Court Precedents (Án lệ TANDTC), point-in-time citation verification, deterministic Regulatory Impact Assessment, and Business/Invoice Risk checks.",
+  "version": "0.20.0",
+  "description": "ChatGPT Remote MCP Connector for Vietnamese bitemporal legal intelligence, Supreme Court Precedents (Án lệ TANDTC), Official Legal Templates & Forms (Biểu mẫu pháp lý), point-in-time citation verification, deterministic Regulatory Impact Assessment, and Business/Invoice Risk checks.",
   "license": "Apache-2.0",
   "homepage_url": "https://luat.app/api-mcp",
   "privacy_policy_url": "https://luat.app/api-mcp",
@@ -41,7 +41,7 @@
     "tenant_isolation": "Tenant identity is bound strictly server-side from the authenticated credential; never pass client-supplied tenant organization IDs in tool arguments."
   },
   "tools": {
-    "count": 16,
+    "count": 18,
     "manifest_url": "https://raw.githubusercontent.com/DOS/Luat/main/mcp/tools.json",
     "all": [
       "search_laws",
@@ -58,6 +58,8 @@
       "assess_regulatory_impact",
       "search_precedents",
       "get_precedent",
+      "search_templates",
+      "get_template",
       "check_business_risk",
       "check_invoice_vendor_risk"
     ],
@@ -75,6 +77,8 @@
       "assess_regulatory_impact",
       "search_precedents",
       "get_precedent",
+      "search_templates",
+      "get_template",
       "check_business_risk",
       "check_invoice_vendor_risk"
     ],

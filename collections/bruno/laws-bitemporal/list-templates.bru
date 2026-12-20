@@ -1,0 +1,38 @@
+meta {
+  name: List Official Legal Templates
+  type: http
+  seq: 11
+}
+
+get {
+  url: {{base_url}}/templates
+  body: none
+  auth: bearer
+}
+
+params:query {
+  ~q: đăng ký doanh nghiệp
+  ~domain: Doanh nghiệp
+  source_type: all
+  status: valid
+  ~as_of_date: 2026-12-20
+  page: 1
+  limit: 20
+}
+
+headers {
+  Accept: application/json
+}
+
+auth:bearer {
+  token: {{api_key}}
+}
+
+docs {
+  Search and filter official Vietnamese Legal Templates & Forms (Biểu mẫu pháp lý)
+
+  Search and filter official Vietnamese Legal Templates & Forms (Biểu mẫu pháp lý) sourced from National Public Service Portal procedure attachments (procedure_attachment) and statutory document appendices (statutory_appendix), with point-in-time effectiveness (as_of_date), domain, source_type, and status filters. Free-read tier (AccessFreeRead).
+
+  Operation ID: listTemplates
+  Access: Free & Paid tiers
+}

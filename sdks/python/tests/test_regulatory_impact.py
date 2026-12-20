@@ -586,7 +586,7 @@ class RegulatoryImpactMcpAndAsyncTests(unittest.TestCase):
 class RegulatoryImpactAgentToolsTests(unittest.TestCase):
     def test_included_by_default_at_position_12_and_allows_opt_out(self) -> None:
         default_defs = get_law_tool_definitions()
-        self.assertEqual(len(default_defs), 16)
+        self.assertEqual(len(default_defs), 18)
         self.assertEqual(default_defs[11]["name"], "assess_regulatory_impact")
         impact_tool = next(
             t for t in default_defs if t["name"] == "assess_regulatory_impact"
@@ -599,7 +599,7 @@ class RegulatoryImpactAgentToolsTests(unittest.TestCase):
         )
 
         opted_out = get_law_tool_definitions(include_regulatory_impact=False)
-        self.assertEqual(len(opted_out), 15)
+        self.assertEqual(len(opted_out), 17)
         self.assertNotIn(
             "assess_regulatory_impact", [t["name"] for t in opted_out]
         )
@@ -610,15 +610,15 @@ class RegulatoryImpactAgentToolsTests(unittest.TestCase):
             "assess_regulatory_impact", [t["name"] for t in free_tools]
         )
 
-        # OpenAI / Anthropic / Gemini adapters include all 16 tools by default
+        # OpenAI / Anthropic / Gemini adapters include all 18 tools by default
         openai_tools = to_openai_tools()
-        self.assertEqual(len(openai_tools), 16)
+        self.assertEqual(len(openai_tools), 18)
         anthropic_tools = to_anthropic_tools(names=["assess_regulatory_impact"])
         self.assertEqual(len(anthropic_tools), 1)
         self.assertEqual(anthropic_tools[0]["name"], "assess_regulatory_impact")
 
         gemini_tools = to_gemini_tools()
-        self.assertEqual(len(gemini_tools[0]["function_declarations"]), 16)
+        self.assertEqual(len(gemini_tools[0]["function_declarations"]), 18)
         serialized = json.dumps(
             [d["parameters"] for d in gemini_tools[0]["function_declarations"]]
         )

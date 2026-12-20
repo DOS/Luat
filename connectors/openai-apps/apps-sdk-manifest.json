@@ -2,8 +2,8 @@
   "schema_version": "1.0.0",
   "name": "dos-law",
   "title": "DOS Legal Core (Vietnamese Law MCP)",
-  "version": "0.19.0",
-  "description": "OpenAI Apps SDK manifest and 16-tool MCP annotation map for DOS Legal Core (https://api.dos.ai/mcp/law): Vietnamese bitemporal legal search, Supreme Court Precedents (Án lệ TANDTC), Canonical ELI/AKN URI grounding, citation verification, Regulatory Impact Assessment, and Business/Invoice Risk checks.",
+  "version": "0.20.0",
+  "description": "OpenAI Apps SDK manifest and 18-tool MCP annotation map for DOS Legal Core (https://api.dos.ai/mcp/law): Vietnamese bitemporal legal search, Supreme Court Precedents (Án lệ TANDTC), Official Legal Templates & Forms (Biểu mẫu pháp lý), Canonical ELI/AKN URI grounding, citation verification, Regulatory Impact Assessment, and Business/Invoice Risk checks.",
   "license": "Apache-2.0",
   "publisher": {
     "name": "DOS",
@@ -210,6 +210,32 @@
       "name": "get_precedent",
       "title": "Get Supreme Court Precedent (Án lệ)",
       "description": "Retrieve the complete text, official anle.toaan.gov.vn source URL, lifecycle status, and linked statutory legal_bases for a Supreme People's Court Precedent (Án lệ TANDTC) by slug.",
+      "tier": "free",
+      "approval_policy": "never",
+      "annotations": {
+        "readOnlyHint": true,
+        "idempotentHint": true,
+        "destructiveHint": false,
+        "openWorldHint": false
+      }
+    },
+    {
+      "name": "search_templates",
+      "title": "Search Official Legal Templates & Forms (Biểu mẫu pháp lý)",
+      "description": "Search and filter official Vietnamese Legal Templates & Forms (Biểu mẫu pháp lý) from National Public Service Portal procedures and statutory document appendices by keyword, domain, source_type, status, and as_of_date.",
+      "tier": "free",
+      "approval_policy": "never",
+      "annotations": {
+        "readOnlyHint": true,
+        "idempotentHint": true,
+        "destructiveHint": false,
+        "openWorldHint": false
+      }
+    },
+    {
+      "name": "get_template",
+      "title": "Get Official Legal Template By ID",
+      "description": "Retrieve complete metadata, preview_text, official Vietnamese government download_url/source_url, and linked statutory legal_bases for an Official Legal Template or Form by canonical ID (proc:<slug> or app:<slug>).",
       "tier": "free",
       "approval_policy": "never",
       "annotations": {

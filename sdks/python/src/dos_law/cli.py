@@ -2235,7 +2235,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_mcp_test.add_argument(
         "--all",
         action="store_true",
-        help="Execute the 5 safe read-only smoke tools (search_laws, verify_citation, check_effectiveness, assess_regulatory_impact, search_precedents).",
+        help="Execute the 6 safe read-only smoke tools (search_laws, verify_citation, check_effectiveness, assess_regulatory_impact, search_precedents, search_templates).",
     )
     p_mcp_test.add_argument(
         "--mock",

@@ -2,9 +2,9 @@
 
 Copy-paste snippets for submitting **DOS Legal Core (Vietnamese Law MCP)** to community MCP directories (such as `punkpeye/awesome-mcp-servers`, `wong2/awesome-mcp-servers`, `appcypher/awesome-mcp-servers`, and curated legal-AI lists).
 
-- **Official MCP Registry ID:** `ai.dos/law` (`v0.19.0`)
+- **Official MCP Registry ID:** `ai.dos/law` (`v0.20.0`)
 - **Direct Streamable HTTP Endpoint:** `https://api.dos.ai/mcp/law` (`MCP 2025-03-26`)
-- **REST API Base URL:** `https://api.dos.ai/v1/law` (**29 OpenAPI 3.1.0 routes**)
+- **REST API Base URL:** `https://api.dos.ai/v1/law` (**31 OpenAPI 3.1.0 routes**)
 - **Landing & Docs:** [https://luat.app/api-mcp](https://luat.app/api-mcp)
 - **Open Ecosystem Thin Edge:** [https://github.com/DOS/Luat](https://github.com/DOS/Luat) (`Apache-2.0`, zero runtime dependencies)
 
@@ -13,13 +13,13 @@ Copy-paste snippets for submitting **DOS Legal Core (Vietnamese Law MCP)** to co
 ## 1. One-Line Awesome-List Entry (Standard Markdown)
 
 ```markdown
-- [DOS/Luat (`ai.dos/law`)](https://github.com/DOS/Luat) ☁️ 📇 🏠 - Vietnamese bitemporal legal intelligence MCP server ([`https://api.dos.ai/mcp/law`](https://luat.app/api-mcp)) with 16 structured MCP tools (backed by 29 OpenAPI v1 REST routes) for hybrid legal search, Supreme Court Precedents (Án lệ TANDTC), point-in-time consolidation, clause diffs, citation verification, compliance obligations, regulatory impact assessment, Legal Watch webhooks, and taxpayer/e-invoice vendor risk checks (`Apache-2.0` thin edge; `DOS.Me` OAuth 2.1 & `dos_sk_...` API key).
+- [DOS/Luat (`ai.dos/law`)](https://github.com/DOS/Luat) ☁️ 📇 🏠 - Vietnamese bitemporal legal intelligence MCP server ([`https://api.dos.ai/mcp/law`](https://luat.app/api-mcp)) with 18 structured MCP tools (backed by 31 OpenAPI v1 REST routes) for hybrid legal search, Supreme Court Precedents (Án lệ TANDTC), Official Legal Templates (Biểu mẫu pháp lý), point-in-time consolidation, clause diffs, citation verification, compliance obligations, regulatory impact assessment, Legal Watch webhooks, and taxpayer/e-invoice vendor risk checks (`Apache-2.0` thin edge; `DOS.Me` OAuth 2.1 & `dos_sk_...` API key).
 ```
 
 ## 2. Short Directory Card Description (≤ 240 chars)
 
 ```text
-Vietnamese bitemporal legal intelligence MCP (https://api.dos.ai/mcp/law): 16 MCP tools & 29 REST routes for hybrid search, Supreme Court Precedents (Án lệ), consolidation, citations, compliance & vendor risk. Apache-2.0.
+Vietnamese bitemporal legal intelligence MCP (https://api.dos.ai/mcp/law): 18 MCP tools & 31 REST routes for hybrid search, Án lệ precedents, official templates, consolidation, citations & compliance. Apache-2.0.
 ```
 
 ## 3. Detailed Directory Listing Block
@@ -32,9 +32,9 @@ Vietnamese bitemporal legal intelligence MCP (https://api.dos.ai/mcp/law): 16 MC
 - **Remote MCP (Streamable HTTP `2025-03-26`):** `https://api.dos.ai/mcp/law`
 - **Stdio Bridge (npm):** `npx -y --package @dos.ai/law dos-law-check mcp-proxy`
 - **Authentication:** 1-click `DOS.Me` OAuth 2.1 (PKCE `S256`) or unified `dos_sk_...` Bearer API key (`DOS_API_KEY`)
-- **Surface:** **16 structured MCP tools** + **29 OpenAPI 3.1.0 REST routes** (`https://api.dos.ai/v1/law`)
+- **Surface:** **18 structured MCP tools** + **31 OpenAPI 3.1.0 REST routes** (`https://api.dos.ai/v1/law`)
 
-#### 16 MCP Tools
+#### 18 MCP Tools
 
 | # | Tool | Purpose |
 |---|---|---|
@@ -52,8 +52,10 @@ Vietnamese bitemporal legal intelligence MCP (https://api.dos.ai/mcp/law): 16 MC
 | 12 | `assess_regulatory_impact` | Before-vs-after regulatory impact assessment correlating legal diffs with compliance obligation deltas |
 | 13 | `search_precedents` | Search official Supreme People's Court Precedents (*Án lệ TANDTC*) by keyword, domain, status, year, or `doc_uri` |
 | 14 | `get_precedent` | Fetch full Supreme People's Court Precedent detail with official `anle.toaan.gov.vn` URL and linked `legal_bases` |
-| 15 | `check_business_risk` | Official Vietnamese taxpayer registration (MST/HKD) and public risk bulletin lookup |
-| 16 | `check_invoice_vendor_risk` | Point-in-time Vietnamese e-invoice vendor legal risk check against tax notice windows and thresholds |
+| 15 | `search_templates` | Search official Vietnamese Legal Templates & Forms (*Biểu mẫu pháp lý*) by keyword, domain, source type, status, and `as_of_date` |
+| 16 | `get_template` | Fetch full Official Legal Template detail with official `*.gov.vn`/`vbpl.vn`/`quochoi.vn` URLs and linked `legal_bases` |
+| 17 | `check_business_risk` | Official Vietnamese taxpayer registration (MST/HKD) and public risk bulletin lookup |
+| 18 | `check_invoice_vendor_risk` | Point-in-time Vietnamese e-invoice vendor legal risk check against tax notice windows and thresholds |
 ```
 
 ## 4. Quick-Connect Snippets for Directory Pages

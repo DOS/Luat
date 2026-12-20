@@ -868,7 +868,7 @@ class AsyncDosLawMcpClient(_AsyncHttpBase):
         endpoint: str = DEFAULT_MCP_URL,
         protocol_version: str = MCP_PROTOCOL_VERSION,
         client_name: str = "dos-law",
-        client_version: str = "0.19.0",
+        client_version: str = "0.20.0",
         timeout: float = 30.0,
         max_retries: int = DEFAULT_MAX_RETRIES,
         retry_base_delay: float = DEFAULT_RETRY_BASE_DELAY,
@@ -1401,6 +1401,19 @@ _ASYNC_TOOL_DISPATCH: dict[
     "get_precedent": lambda c, a: c.get_case_law_precedent(
         slug=a["slug"],
     ),
+    "search_templates": lambda c, a: c.list_templates(
+        q=a.get("q"),
+        domain=a.get("domain"),
+        source_type=a.get("source_type"),
+        status=a.get("status"),
+        as_of_date=a.get("as_of_date"),
+        page=a.get("page"),
+        limit=a.get("limit"),
+    ),
+    "get_template": lambda c, a: c.get_template_by_id(
+        template_id=a["id"],
+        as_of_date=a.get("as_of_date"),
+    ),
     "check_business_risk": lambda c, a: c.check_business_risk(
         tax_code=a["tax_code"],
         include_industries=a.get("include_industries"),
@@ -1427,6 +1440,7 @@ async def async_execute_law_tool(
     include_business_risk: bool = True,
     include_regulatory_impact: bool = True,
     include_case_law: bool = True,
+    include_templates: bool = True,
     names: Sequence[LawToolName] | None = None,
 ) -> Any:
     """Async counterpart of `execute_law_tool` with policy filters and tenant_org_id guard."""
@@ -1438,6 +1452,7 @@ async def async_execute_law_tool(
             include_business_risk=include_business_risk,
             include_regulatory_impact=include_regulatory_impact,
             include_case_law=include_case_law,
+            include_templates=include_templates,
             names=names,
         )
     }

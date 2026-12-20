@@ -129,7 +129,7 @@ describe("Claude Agent SDK TypeScript template (examples/typescript/integration-
     const offlineProc = await runNode(["--experimental-strip-types", CLAUDE_AGENT_EXAMPLE, "--offline"]);
     assert.equal(offlineProc.status, 0, offlineProc.stderr);
     assert.ok(offlineProc.stdout.includes("Mode: offline"));
-    assert.ok(offlineProc.stdout.includes("Anthropic tools (11):"));
+    assert.ok(offlineProc.stdout.includes("Anthropic tools (13):"));
     assert.ok(offlineProc.stdout.includes("Streamable HTTP MCP endpoint: https://api.dos.ai/mcp/law"));
     assert.ok(offlineProc.stdout.includes("Citation verdict: supported"));
     assert.ok(offlineProc.stdout.includes("PostToolUse verified citations: 1"));
@@ -505,7 +505,7 @@ describe("Claude Agent SDK TypeScript template (examples/typescript/integration-
         if (target.endsWith("/v1/messages")) {
           anthropicRound += 1;
           const body = JSON.parse(String(init?.body ?? "{}"));
-          assert.equal(body.tools.length, 11);
+          assert.equal(body.tools.length, 13);
           if (anthropicRound === 1) {
             return new Response(
               JSON.stringify({
@@ -888,7 +888,7 @@ describe(".pre-commit-hooks.yaml schema and scripts/precommit-audit-citations.mj
     }
   });
 
-  it("never executes untrusted consumer workspace cli.js and falls back to pinned npx @dos.ai/law@0.19.0", () => {
+  it("never executes untrusted consumer workspace cli.js and falls back to pinned npx @dos.ai/law@0.20.0", () => {
     const consumerPlantedCli = resolve("/consumer-repo", "sdks/typescript/dist/cli.js");
     const trustedCli = resolve("/hook-repo", "sdks/typescript/dist/cli.js");
 
@@ -900,7 +900,7 @@ describe(".pre-commit-hooks.yaml schema and scripts/precommit-audit-citations.mj
     });
     assert.equal(untrustedIgnored.source, "npx");
     assert.equal(untrustedIgnored.cliPath, null);
-    assert.equal(untrustedIgnored.packageSpec, "@dos.ai/law@0.19.0");
+    assert.equal(untrustedIgnored.packageSpec, "@dos.ai/law@0.20.0");
 
     const trustedInv = resolvePrecommitCliInvocation({
       scriptDir: "/hook-repo/scripts",
@@ -923,7 +923,7 @@ describe(".pre-commit-hooks.yaml schema and scripts/precommit-audit-citations.mj
       winNpxCli,
       "--yes",
       "--package",
-      "@dos.ai/law@0.19.0",
+      "@dos.ai/law@0.20.0",
       "dos-law-check",
     ]);
     assert.throws(

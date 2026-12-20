@@ -7,6 +7,8 @@ from .client import DosLawClient
 from .types import (
     CASE_LAW_DOMAINS,
     CASE_LAW_STATUSES,
+    TEMPLATE_SOURCE_FILTERS,
+    TEMPLATE_STATUS_FILTERS,
     CatalogDocTypeInput,
     EffectivenessStatus,
     SearchInScope,
@@ -27,6 +29,8 @@ LawToolName = Literal[
     "assess_regulatory_impact",
     "search_precedents",
     "get_precedent",
+    "search_templates",
+    "get_template",
     "check_business_risk",
     "check_invoice_vendor_risk",
 ]
@@ -640,6 +644,89 @@ CASE_LAW_TOOL_DEFINITIONS: tuple[LawToolDefinition, ...] = (
     },
 )
 
+TEMPLATE_TOOL_DEFINITIONS: tuple[LawToolDefinition, ...] = (
+    {
+        "name": "search_templates",
+        "description": "Search and filter official Vietnamese Legal Templates & Forms (Biểu mẫu pháp lý) from National Public Service Portal procedures and statutory document appendices by keyword, domain, source_type, status, and point-in-time as_of_date.",
+        "tier": "free",
+        "read_only": True,
+        "input_schema": {
+            "type": "object",
+            "additionalProperties": False,
+            "properties": {
+                "q": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 200,
+                    "description": "Optional search keyword or form code.",
+                },
+                "domain": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 160,
+                    "description": "Optional legal domain filter.",
+                },
+                "source_type": {
+                    "type": "string",
+                    "enum": list(TEMPLATE_SOURCE_FILTERS),
+                    "default": "all",
+                    "description": "Optional template source origin filter (all, procedure, or appendix).",
+                },
+                "status": {
+                    "type": "string",
+                    "enum": list(TEMPLATE_STATUS_FILTERS),
+                    "default": "all",
+                    "description": "Optional point-in-time effectiveness status filter (all, valid, amended, or expired).",
+                },
+                "as_of_date": {
+                    "type": "string",
+                    "format": "date",
+                    "description": "Optional ISO date (YYYY-MM-DD) for point-in-time effectiveness evaluation.",
+                },
+                "page": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 1000,
+                    "default": 1,
+                    "description": "1-based page number (1..1000).",
+                },
+                "limit": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 100,
+                    "default": 20,
+                    "description": "Items per page (1..100).",
+                },
+            },
+        },
+    },
+    {
+        "name": "get_template",
+        "description": "Retrieve complete metadata, preview_text, official Vietnamese government download_url/source_url, and linked statutory legal_bases for an Official Legal Template or Form by canonical ID (proc:<slug> or app:<slug>).",
+        "tier": "free",
+        "read_only": True,
+        "input_schema": {
+            "type": "object",
+            "additionalProperties": False,
+            "required": ["id"],
+            "properties": {
+                "id": {
+                    "type": "string",
+                    "minLength": 5,
+                    "maxLength": 200,
+                    "pattern": "^(?:proc|app):[A-Za-z0-9][A-Za-z0-9._-]{0,190}$",
+                    "description": "Canonical template ID (prefix proc: or app:, e.g., proc:1.000123-mau-01).",
+                },
+                "as_of_date": {
+                    "type": "string",
+                    "format": "date",
+                    "description": "Optional ISO date (YYYY-MM-DD) for point-in-time effectiveness evaluation.",
+                },
+            },
+        },
+    },
+)
+
 
 def _sanitize_gemini_schema(value: Any) -> Any:
     if isinstance(value, list):
@@ -660,6 +747,7 @@ def get_law_tool_definitions(
     include_business_risk: bool = True,
     include_regulatory_impact: bool = True,
     include_case_law: bool = True,
+    include_templates: bool = True,
     names: Sequence[LawToolName] | None = None,
 ) -> list[LawToolDefinition]:
     allowed_names = set(names) if names is not None else None
@@ -668,6 +756,8 @@ def get_law_tool_definitions(
         source_defs.extend(REGULATORY_IMPACT_LAW_TOOL_DEFINITIONS)
     if include_case_law:
         source_defs.extend(CASE_LAW_TOOL_DEFINITIONS)
+    if include_templates:
+        source_defs.extend(TEMPLATE_TOOL_DEFINITIONS)
     if include_business_risk:
         source_defs.extend(BUSINESS_RISK_LAW_TOOL_DEFINITIONS)
     result: list[LawToolDefinition] = []
@@ -689,6 +779,7 @@ def to_openai_tools(
     include_business_risk: bool = True,
     include_regulatory_impact: bool = True,
     include_case_law: bool = True,
+    include_templates: bool = True,
     names: Sequence[LawToolName] | None = None,
 ) -> list[dict[str, Any]]:
     return [
@@ -706,6 +797,7 @@ def to_openai_tools(
             include_business_risk=include_business_risk,
             include_regulatory_impact=include_regulatory_impact,
             include_case_law=include_case_law,
+            include_templates=include_templates,
             names=names,
         )
     ]
@@ -718,6 +810,7 @@ def to_anthropic_tools(
     include_business_risk: bool = True,
     include_regulatory_impact: bool = True,
     include_case_law: bool = True,
+    include_templates: bool = True,
     names: Sequence[LawToolName] | None = None,
 ) -> list[dict[str, Any]]:
     return [
@@ -732,6 +825,7 @@ def to_anthropic_tools(
             include_business_risk=include_business_risk,
             include_regulatory_impact=include_regulatory_impact,
             include_case_law=include_case_law,
+            include_templates=include_templates,
             names=names,
         )
     ]
@@ -744,6 +838,7 @@ def to_gemini_tools(
     include_business_risk: bool = True,
     include_regulatory_impact: bool = True,
     include_case_law: bool = True,
+    include_templates: bool = True,
     names: Sequence[LawToolName] | None = None,
 ) -> list[dict[str, Any]]:
     return [
@@ -760,6 +855,7 @@ def to_gemini_tools(
                     include_business_risk=include_business_risk,
                     include_regulatory_impact=include_regulatory_impact,
                     include_case_law=include_case_law,
+                    include_templates=include_templates,
                     names=names,
                 )
             ]
@@ -777,6 +873,7 @@ def execute_law_tool(
     include_business_risk: bool = True,
     include_regulatory_impact: bool = True,
     include_case_law: bool = True,
+    include_templates: bool = True,
     names: Sequence[LawToolName] | None = None,
 ) -> Any:
     allowed = {
@@ -787,6 +884,7 @@ def execute_law_tool(
             include_business_risk=include_business_risk,
             include_regulatory_impact=include_regulatory_impact,
             include_case_law=include_case_law,
+            include_templates=include_templates,
             names=names,
         )
     }
@@ -898,6 +996,21 @@ def execute_law_tool(
     if name == "get_precedent":
         return client.get_case_law_precedent(
             slug=arguments["slug"],
+        )
+    if name == "search_templates":
+        return client.list_templates(
+            q=arguments.get("q"),
+            domain=arguments.get("domain"),
+            source_type=arguments.get("source_type"),
+            status=arguments.get("status"),
+            as_of_date=arguments.get("as_of_date"),
+            page=arguments.get("page"),
+            limit=arguments.get("limit"),
+        )
+    if name == "get_template":
+        return client.get_template_by_id(
+            template_id=arguments["id"],
+            as_of_date=arguments.get("as_of_date"),
         )
     if name == "check_business_risk":
         return client.check_business_risk(

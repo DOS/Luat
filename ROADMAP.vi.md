@@ -12,14 +12,14 @@ Tài liệu này theo dõi lộ trình phát triển của **Hệ sinh thái M�
 
 | Tầng | Repository | Giấy phép | Phạm vi |
 | --- | --- | --- | --- |
-| **Hệ sinh thái Mở (Open Ecosystem)** | `DOS/Luat` | `Apache-2.0` | 7 SDK không phụ thuộc ngoài — TypeScript (`@dos.ai/law`), Python (`dos-law`), Go (`sdks/go`), PHP (`sdks/php`), C#/.NET (`sdks/dotnet`), Java/Kotlin (`sdks/java`) & Rust (`sdks/rust`); CLI `dos-law-check`, `pre-commit` hook & GitHub Action (`actions/audit-citations/`); manifest 16 công cụ `MCP 2025-03-26`, 13 cấu hình client, Plugin Claude Code & bộ quy tắc AI (`mcp/`, `connectors/`, `server.json`); đặc tả OpenAPI v1 (29 tuyến trên 26 đường dẫn) & cổng tài liệu song ngữ (`docs/`, `site/`); 9 Agent Skills (`skills/`); mẫu workflow No-Code/bảng tính (`workflows/`, `collections/`, `examples/`); đặc tả Canonical URI, `EvidencePack`, Webhook & Benchmark (`specs/`, `benchmarks/`). |
+| **Hệ sinh thái Mở (Open Ecosystem)** | `DOS/Luat` | `Apache-2.0` | 7 SDK không phụ thuộc ngoài — TypeScript (`@dos.ai/law`), Python (`dos-law`), Go (`sdks/go`), PHP (`sdks/php`), C#/.NET (`sdks/dotnet`), Java/Kotlin (`sdks/java`) & Rust (`sdks/rust`); CLI `dos-law-check`, `pre-commit` hook & GitHub Action (`actions/audit-citations/`); manifest 18 công cụ `MCP 2025-03-26`, 13 cấu hình client, Plugin Claude Code & bộ quy tắc AI (`mcp/`, `connectors/`, `server.json`); đặc tả OpenAPI v1 (31 tuyến trên 28 đường dẫn) & cổng tài liệu song ngữ (`docs/`, `site/`); 10 Agent Skills (`skills/`); mẫu workflow No-Code/bảng tính (`workflows/`, `collections/`, `examples/`); đặc tả Canonical URI, `EvidencePack`, Webhook & Benchmark (`specs/`, `benchmarks/`). |
 | **Lõi Đóng (Closed Core)** | `DOS/DOS.AI` | Độc quyền (Proprietary) | Pipeline thu thập & chuẩn hóa kho văn bản pháp luật Việt Nam, Bitemporal Graph, engine truy xuất Hybrid GraphRAG, tổng hợp Legal Wiki, engine Quy tắc Tuân thủ được chuyên gia phê duyệt, quy trình kiểm chứng Gold, ứng dụng web `luat.app` và gateway thương mại `api.dos.ai` (DOS.Me OAuth 2.1, đo lường hạn mức, cô lập tenant). |
 
 > **Lưu ý về giấy phép dữ liệu:** Theo Khoản 2 Điều 15 Luật Sở hữu trí tuệ Việt Nam, văn bản quy phạm pháp luật chính thức không thuộc đối tượng bảo hộ quyền tác giả. Ghi nhận nguồn metadata tập dữ liệu mở khởi tạo (`CC BY 4.0`, `th1nhng0/vietnamese-legal-documents`) tách biệt hoàn toàn với giấy phép phần mềm `Apache-2.0` của `DOS/Luat`; không có bản sao kho văn bản (corpus dump) nào được lưu trong repository này.
 
 ---
 
-## Các cột mốc đã phát hành (`v0.1.0` – `v0.19.0`)
+## Các cột mốc đã phát hành (`v0.1.0` – `v0.20.0`)
 
 ### `v0.1.0` (2026-12-11) — Nền tảng Đặc tả, MCP, SDK TypeScript/Python & Conformance
 - Thiết lập cấu trúc repository Closed Core + Open Ecosystem (`Apache-2.0`) và kiểm tra ranh giới tự động.
@@ -220,6 +220,19 @@ Toàn bộ các hạng mục của đợt phát hành `v0.8.0` đã hoàn tất 
 | **Nâng cấp Bot Slack & Lark/Feishu — `/luat anle\|mst\|hoadon` (`examples/slack-lark-law-bot/`)** | [`#276`](https://github.com/DOS/Luat/issues/276) (PR `#282`) | **Shipped:** Nâng cấp bot hợp nhất Slack Block Kit & Lark Interactive Card với lệnh `/luat anle`, `/luat mst`, `/luat hoadon`, kiểm tra chặt `anle.toaan.gov.vn`, fail-closed `HOLD`, ẩn bí mật và mở rộng test ngoại tuyến. |
 | **Nâng cấp Bot Telegram — `/anle`, `/mst`, `/hoadon` (`examples/telegram-law-bot/`)** | [`#277`](https://github.com/DOS/Luat/issues/277) (PR `#280`) | **Shipped:** Nâng cấp bot Telegram với lệnh `/anle`, `/mst`, `/hoadon`, kiểm tra chặt liên kết HTML `anle.toaan.gov.vn`, cảnh báo fail-closed `HOLD`, ẩn bí mật và mở rộng test ngoại tuyến. |
 | **Bộ kiểm thử Wave `v0.19.0`, CI, Validator, Docs Portal & chuẩn bị `0.19.0`** | [`#278`](https://github.com/DOS/Luat/issues/278) | **Shipped:** Thêm `tests/erp-and-chat-bots.test.mjs`, gắn các bộ test ERP & cross-starter vào `.github/workflows/ci.yml` & `scripts/validate-specs.mjs`, cập nhật tài liệu song ngữ & Docs Portal (`site/**`), và nâng toàn bộ 17+ điểm neo phiên bản lên `0.19.0`. |
+
+---
+
+### `v0.20.0` (2026-12-20) — Biểu mẫu Pháp lý Chính thức (`DOS/DOS.AI#11333`), Kỹ năng thứ 10 & Đồng bộ CI GitBook
+
+| Hạng mục | Issue | Phạm vi & Trạng thái |
+| --- | --- | --- |
+| **TypeScript SDK (`@dos.ai/law`) Biểu mẫu Pháp lý REST & MCP (`sdks/typescript/`)** | [`#289`](https://github.com/DOS/Luat/issues/289) (PR `#295`) | **Shipped:** Bổ sung `listTemplates`, `getTemplateById`, `searchTemplates`, `getTemplate`, `isValidTemplateId` và bộ lọc URL chính thức `*.gov.vn`/`vbpl.vn`/`quochoi.vn`. |
+| **Python SDK (`dos-law`) Biểu mẫu Pháp lý Sync/Async REST & MCP (`sdks/python/`)** | [`#290`](https://github.com/DOS/Luat/issues/290) (PR `#297`) | **Shipped:** Bổ sung đồng bộ & bất đồng bộ `list_templates`, `get_template_by_id`, `search_templates`, `get_template`, kiểm tra ID chuẩn và lọc URL chính thức. |
+| **Go & PHP SDKs Biểu mẫu Pháp lý REST & MCP (`sdks/go/`, `sdks/php/`)** | [`#291`](https://github.com/DOS/Luat/issues/291) (PR `#298`) | **Shipped:** Bổ sung `ListTemplates`, `GetTemplateByID`, `SearchTemplates`, `GetTemplate` cùng runner conformance cho Go & PHP với kiểm tra UTF-8 & URL chính thức. |
+| **.NET & Java/Kotlin SDKs Biểu mẫu Pháp lý REST & MCP (`sdks/dotnet/`, `sdks/java/`)** | [`#292`](https://github.com/DOS/Luat/issues/292) (PR `#299`) | **Shipped:** Bổ sung phương thức REST/MCP có kiểu dữ liệu đầy đủ, runner conformance và bộ lọc URL chính thức cho C#/.NET và Java 17+. |
+| **Rust SDK (`dos-law`) Biểu mẫu Pháp lý REST & MCP (`sdks/rust/`)** | [`#293`](https://github.com/DOS/Luat/issues/293) (PR `#296`) | **Shipped:** Bổ sung `#![forbid(unsafe_code)]` `list_templates`, `get_template_by_id`, `search_templates`, `get_template` và runner conformance. |
+| **Đồng bộ hệ sinh thái (`31 REST / 18 MCP`), Kỹ năng thứ 10 (`vn-legal-templates`), CI GitBook & chuẩn bị `0.20.0`** | [`#294`](https://github.com/DOS/Luat/issues/294) | **Shipped:** Nâng OpenAPI (`31 thao tác / 28 đường dẫn`), `mcp/tools.json` (`18 công cụ`), conformance 7 SDK (`enableTemplates: true`), collections (`32 thao tác`), connectors, kỹ năng thứ 10, hướng dẫn GitBook VI/EN + CI sync (`tests/gitbook-docs-sync.test.mjs`), Docs Portal (`site/**`), và nâng toàn bộ 17+ điểm neo phiên bản lên `0.20.0`. |
 
 ---
 

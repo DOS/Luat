@@ -1287,13 +1287,13 @@ for (const peerRunner of [
   const mcpUrl = `http://127.0.0.1:${port}/mcp/law`;
 
   try {
-    // 6a. TypeScript DosLawMcpClient across all 14 tools
+    // 6a. TypeScript DosLawMcpClient across all 18 tools
     const tsMcp = new DosLawMcpClient({ apiKey: expectedApiKey, endpoint: mcpUrl });
     const tsInit = await tsMcp.initialize();
     assert(tsInit.protocolVersion === MCP_PROTOCOL_VERSION, "TS MCP initialize failed");
     await tsMcp.ping();
     const tsTools = await tsMcp.listTools();
-    assert(tsTools.tools.length === 16, `TS MCP tools/list expected 16, got ${tsTools.tools.length}`);
+    assert(tsTools.tools.length === 18, `TS MCP tools/list expected 18, got ${tsTools.tools.length}`);
 
     const tsToolCalls = [
       ["search_laws", () => tsMcp.searchLaws({ query: "hóa đơn điện tử" })],
@@ -1310,6 +1310,8 @@ for (const peerRunner of [
       ["assess_regulatory_impact", () => tsMcp.assessRegulatoryImpact({ node_uri: "vn/nd/2020/123-nd-cp/art-10/cl-2", date_a: "2025-01-01", date_b: "2026-07-01", entity_profile: { entity_type: "sme" } })],
       ["search_precedents", () => tsMcp.searchPrecedents({ domain: "dan-su", status: "active", page: 1, limit: 10 })],
       ["get_precedent", () => tsMcp.getPrecedent({ slug: "an-le-so-01-2016-al" })],
+      ["search_templates", () => tsMcp.searchTemplates({ source_type: "procedure", status: "valid", page: 1, limit: 10 })],
+      ["get_template", () => tsMcp.getTemplate({ id: "proc:1.000123-mau-01", as_of_date: "2026-12-20" })],
       ["check_business_risk", () => tsMcp.checkBusinessRisk({ tax_code: "0101234567" })],
       ["check_invoice_vendor_risk", () => tsMcp.checkInvoiceVendorRisk({ tax_code: "0101234567", invoice_date: "2026-03-15" })],
     ];
@@ -1318,9 +1320,9 @@ for (const peerRunner of [
       assert(res?.structuredContent?.tool === name && res?.structuredContent?.session === "seen", `TS MCP tool ${name} failed`);
       calledToolsByClient.ts.add(name);
     }
-    assert(calledToolsByClient.ts.size === 16, "TS MCP did not cover all 16 tools");
+    assert(calledToolsByClient.ts.size === 18, "TS MCP did not cover all 18 tools");
 
-    // 6b. Python DosLawMcpClient across all 16 tools against the same live loopback mock server
+    // 6b. Python DosLawMcpClient across all 18 tools against the same live loopback mock server
     const pyMcpScript = `
 import json, sys
 from dos_law import DosLawMcpClient, MCP_PROTOCOL_VERSION
@@ -1331,7 +1333,7 @@ init_res = mcp.initialize()
 assert init_res["protocolVersion"] == MCP_PROTOCOL_VERSION
 mcp.ping()
 tools_res = mcp.list_tools()
-assert len(tools_res["tools"]) == 16
+assert len(tools_res["tools"]) == 18
 
 calls = [
     ("search_laws", lambda: mcp.search_laws(query="hóa đơn điện tử")),
@@ -1348,6 +1350,8 @@ calls = [
     ("assess_regulatory_impact", lambda: mcp.assess_regulatory_impact(node_uri="vn/nd/2020/123-nd-cp/art-10/cl-2", date_a="2025-01-01", date_b="2026-07-01", entity_profile={"entity_type": "sme"})),
     ("search_precedents", lambda: mcp.search_precedents(domain="dan-su", status="active", page=1, limit=10)),
     ("get_precedent", lambda: mcp.get_precedent(slug="an-le-so-01-2016-al")),
+    ("search_templates", lambda: mcp.search_templates(source_type="procedure", status="valid", page=1, limit=10)),
+    ("get_template", lambda: mcp.get_template(id="proc:1.000123-mau-01", as_of_date="2026-12-20")),
     ("check_business_risk", lambda: mcp.check_business_risk(tax_code="0101234567")),
     ("check_invoice_vendor_risk", lambda: mcp.check_invoice_vendor_risk(tax_code="0101234567", invoice_date="2026-03-15")),
 ]
@@ -1377,14 +1381,14 @@ print(json.dumps({"called": seen}))
       child.stdin.end();
     });
     if (pyMcpProc.status !== 0) {
-      assert(false, `Python 16-tool MCP E2E failed: ${pyMcpProc.stderr || pyMcpProc.stdout}`);
+      assert(false, `Python 18-tool MCP E2E failed: ${pyMcpProc.stderr || pyMcpProc.stdout}`);
     } else {
       const pyMcpOut = JSON.parse(pyMcpProc.stdout.trim());
       for (const n of pyMcpOut.called) calledToolsByClient.py.add(n);
-      assert(calledToolsByClient.py.size === 16, "Python MCP did not cover all 16 tools");
+      assert(calledToolsByClient.py.size === 18, "Python MCP did not cover all 18 tools");
     }
 
-    // 6c. Go + PHP + .NET + Java + Rust MCP clients across all 16 tools against the same live loopback mock server
+    // 6c. Go + PHP + .NET + Java + Rust MCP clients across all 18 tools against the same live loopback mock server
     for (const runner of externalRunners) {
       const extMcpOut = await runConformanceProcess(runner, "mcp", {
         mcpEndpoint: mcpUrl,
@@ -1393,19 +1397,20 @@ print(json.dumps({"called": seen}))
         enableBusinessRisk: true,
         enableRegulatoryImpact: true,
         enableCaseLaw: true,
+        enableTemplates: true,
       });
       if (!extMcpOut.ok) {
         assert(
           false,
-          `${runner.label} 16-tool MCP E2E failed: ${(extMcpOut.errors ?? []).join("; ")}`
+          `${runner.label} 18-tool MCP E2E failed: ${(extMcpOut.errors ?? []).join("; ")}`
         );
       } else {
         for (const n of extMcpOut.mcpTools ?? []) {
           calledToolsByClient[runner.id].add(n);
         }
         assert(
-          calledToolsByClient[runner.id].size === 16,
-          `${runner.label} MCP did not cover all 16 tools (got ${calledToolsByClient[runner.id].size})`
+          calledToolsByClient[runner.id].size === 18,
+          `${runner.label} MCP did not cover all 18 tools (got ${calledToolsByClient[runner.id].size})`
         );
       }
     }
@@ -2480,6 +2485,8 @@ print(json.dumps({"oa": oa, "cl": cl, "gm": gm}, ensure_ascii=False))
     "POST /v1/law/risk/corrections",
     "GET /v1/law/case-law",
     "GET /v1/law/case-law/:slug",
+    "GET /v1/law/templates",
+    "GET /v1/law/templates/:id",
   ];
   const seenRestRoutes = {
     ts: new Set(),
@@ -2546,7 +2553,9 @@ print(json.dumps({"oa": oa, "cl": cl, "gm": gm}, ensure_ascii=False))
       ? "DELETE /v1/law/risk/watchlist/:id"
       : /^GET \/v1\/law\/case-law\/[a-z0-9]+(?:-[a-z0-9]+)*$/.test(routeKey)
         ? "GET /v1/law/case-law/:slug"
-        : routeKey;
+        : /^GET \/v1\/law\/templates\/[^/]+$/.test(routeKey)
+          ? "GET /v1/law/templates/:id"
+          : routeKey;
     const sendJson = (status, payload) => {
       seenRestRoutes[activeRestSdk].add(normalizedRouteKey);
       res.writeHead(status, { "content-type": "application/json" });
@@ -3117,7 +3126,88 @@ print(json.dumps({"oa": oa, "cl": cl, "gm": gm}, ensure_ascii=False))
         });
         return;
       }
+      case "GET /v1/law/templates": {
+        const q = sp.get("q");
+        const domain = sp.get("domain");
+        const sourceType = sp.get("source_type") || "all";
+        const status = sp.get("status") || "all";
+        const asOfDate = sp.get("as_of_date") || "2026-12-20";
+        const page = Number(sp.get("page") || "1");
+        const limit = Number(sp.get("limit") || "10");
+        sendJson(200, {
+          items: [
+            {
+              id: "proc:1.000123-mau-01",
+              title: "Đơn đề nghị cấp giấy chứng nhận đăng ký doanh nghiệp",
+              form_code: "Mẫu số 01",
+              source_type: "procedure_attachment",
+              domain: "Doanh nghiệp",
+              issuing_body: "Bộ Kế hoạch và Đầu tư",
+              legal_basis_doc_uri: "vn/nd/2021/01-2021-nd-cp",
+              legal_basis_doc_number: "01/2021/NĐ-CP",
+              effectiveness_status: "valid",
+              download_url: "https://dichvucong.gov.vn/p/home/dvc-tai-mau-01.docx",
+              file_type: "docx",
+              reader_node_uri: "vn/nd/2021/01-2021-nd-cp/app-1",
+              procedure_code: "1.000123",
+              procedure_slug: "dang-ky-doanh-nghiep",
+              procedure_name: "Đăng ký thành lập doanh nghiệp",
+              updated_at: "2026-12-20T00:00:00Z",
+            },
+          ],
+          pagination: { page, limit, total_items: 1, total_pages: 1 },
+          as_of_date: asOfDate,
+          filters: { q, domain, source_type: sourceType, status },
+          counts_by_source: { all: 1, procedure: 1, appendix: 0 },
+          available_domains: ["Doanh nghiệp"],
+        });
+        return;
+      }
       default: {
+        const templateMatch = /^GET \/v1\/law\/templates\/([^/]+)$/.exec(routeKey);
+        if (templateMatch) {
+          let decodedId = templateMatch[1];
+          try {
+            decodedId = decodeURIComponent(decodedId);
+          } catch {
+            // keep raw
+          }
+          if (/^(?:proc|app):[A-Za-z0-9][A-Za-z0-9._-]{0,190}$/.test(decodedId)) {
+            const asOfDate = sp.get("as_of_date") || "2026-12-20";
+            sendJson(200, {
+              id: decodedId,
+              title: "Đơn đề nghị cấp giấy chứng nhận đăng ký doanh nghiệp",
+              form_code: "Mẫu số 01",
+              source_type: "procedure_attachment",
+              domain: "Doanh nghiệp",
+              issuing_body: "Bộ Kế hoạch và Đầu tư",
+              legal_basis_doc_uri: "vn/nd/2021/01-2021-nd-cp",
+              legal_basis_doc_number: "01/2021/NĐ-CP",
+              effectiveness_status: "valid",
+              download_url: "https://dichvucong.gov.vn/p/home/dvc-tai-mau-01.docx",
+              file_type: "docx",
+              reader_node_uri: "vn/nd/2021/01-2021-nd-cp/app-1",
+              procedure_code: "1.000123",
+              procedure_slug: "dang-ky-doanh-nghiep",
+              procedure_name: "Đăng ký thành lập doanh nghiệp",
+              updated_at: "2026-12-20T00:00:00Z",
+              as_of_date: asOfDate,
+              file_name: "mau-01.docx",
+              component_name: "Hồ sơ đăng ký doanh nghiệp",
+              preview_text: "CỘNG HÒA XÃ HỘI CHỦ NGHĨA VIỆT NAM...",
+              legal_bases: [
+                {
+                  doc_uri: "vn/nd/2021/01-2021-nd-cp",
+                  doc_number: "01/2021/NĐ-CP",
+                  doc_title: "Nghị định về đăng ký doanh nghiệp",
+                  effectiveness_status: "valid",
+                },
+              ],
+              source_url: "https://dichvucong.gov.vn/p/home/dvc-chi-tiet-thu-tuc-hanh-chinh.html?ma_thu_tuc=1.000123",
+            });
+            return;
+          }
+        }
         const caseLawMatch = /^GET \/v1\/law\/case-law\/([a-z0-9]+(?:-[a-z0-9]+)*)$/.exec(routeKey);
         if (caseLawMatch) {
           sendJson(200, {
@@ -3307,6 +3397,28 @@ print(json.dumps({"oa": oa, "cl": cl, "gm": gm}, ensure_ascii=False))
         !tsSdk.isValidCaseLawSlug("../an-le-01"),
       "TS CaseLaw slug helper failed"
     );
+    const tsTemplates = await tsClient.listTemplates({ source_type: "procedure", status: "valid", page: 1, limit: 10 });
+    assert(
+      tsTemplates.pagination.total_items === 1 &&
+        tsTemplates.items.length === 1 &&
+        tsTemplates.items[0].id === "proc:1.000123-mau-01" &&
+        tsSdk.sanitizeOfficialGovDownloadUrl(tsTemplates.items[0].download_url) !== null,
+      "TS listTemplates failed"
+    );
+    const tsTemplateDetail = await tsClient.getTemplateById("proc:1.000123-mau-01", { as_of_date: "2026-12-20" });
+    assert(
+      tsTemplateDetail.id === "proc:1.000123-mau-01" &&
+        tsSdk.sanitizeOfficialGovDownloadUrl(tsTemplateDetail.download_url) !== null &&
+        tsTemplateDetail.legal_bases.length === 1,
+      "TS getTemplateById failed"
+    );
+    assert(
+      tsSdk.isValidTemplateId("proc:1.000123-mau-01") &&
+        tsSdk.isValidTemplateId("app:vn_tt_2021_80_app-1") &&
+        !tsSdk.isValidTemplateId("bad:12345") &&
+        !tsSdk.isValidTemplateId("proc:../etc"),
+      "TS Template ID helper failed"
+    );
 
     // Verify TS TaxCode & Business Risk webhook verification
     assert(
@@ -3446,8 +3558,13 @@ r_cl = c.search_case_law_precedents(domain="dan-su", status="active", year=2016,
 check(r_cl["total"] == 1 and len(r_cl["items"]) == 1 and r_cl["items"][0]["slug"] == "an-le-so-01-2016-al" and r_cl["items"][0]["source_url"].startswith("https://anle.toaan.gov.vn/"), "search_case_law_precedents")
 r_cld = c.get_case_law_precedent("an-le-so-01-2016-al")
 check(r_cld["slug"] == "an-le-so-01-2016-al" and r_cld["source_url"].startswith("https://anle.toaan.gov.vn/") and len(r_cld["legal_bases"]) == 1, "get_case_law_precedent")
-from dos_law import is_valid_case_law_slug
+from dos_law import is_valid_case_law_slug, is_valid_template_id, sanitize_official_gov_download_url
 check(is_valid_case_law_slug("an-le-so-01-2016-al") and not is_valid_case_law_slug("An-Le-01") and not is_valid_case_law_slug("../an-le-01"), "case_law_slug")
+r_tpl = c.list_templates(source_type="procedure", status="valid", page=1, limit=10)
+check(r_tpl["pagination"]["total_items"] == 1 and len(r_tpl["items"]) == 1 and r_tpl["items"][0]["id"] == "proc:1.000123-mau-01" and sanitize_official_gov_download_url(r_tpl["items"][0]["download_url"]) is not None, "list_templates")
+r_tpld = c.get_template_by_id("proc:1.000123-mau-01", as_of_date="2026-12-20")
+check(r_tpld["id"] == "proc:1.000123-mau-01" and sanitize_official_gov_download_url(r_tpld["download_url"]) is not None and len(r_tpld["legal_bases"]) == 1, "get_template_by_id")
+check(is_valid_template_id("proc:1.000123-mau-01") and is_valid_template_id("app:vn_tt_2021_80_app-1") and not is_valid_template_id("bad:12345"), "template_id")
 from dos_law import is_valid_tax_code, classify_tax_code_kind
 check(is_valid_tax_code("0101234567") and is_valid_tax_code("0101234567-001") and is_valid_tax_code("001090012345") and not is_valid_tax_code("12345"), "tax_code_valid")
 check(classify_tax_code_kind("001090012345") == "household", "tax_code_kind")
@@ -3473,10 +3590,10 @@ print(json.dumps({"ok": True}))
     });
     assert(
       pyRestProc.status === 0,
-      `Python 29-endpoint REST v1 E2E failed: ${pyRestProc.stderr || pyRestProc.stdout}`
+      `Python 31-endpoint REST v1 E2E failed: ${pyRestProc.stderr || pyRestProc.stdout}`
     );
 
-    // 10c. Go + PHP + .NET + Java + Rust clients across all 29 REST v1 endpoints
+    // 10c. Go + PHP + .NET + Java + Rust clients across all 31 REST v1 endpoints
     for (const runner of externalRunners) {
       activeRestSdk = runner.id;
       const extRestOut = await runConformanceProcess(runner, "rest", {
@@ -3485,16 +3602,17 @@ print(json.dumps({"ok": True}))
         enableBusinessRisk: true,
         enableRegulatoryImpact: true,
         enableCaseLaw: true,
+        enableTemplates: true,
       });
       if (!extRestOut.ok) {
         assert(
           false,
-          `${runner.label} 29-endpoint REST v1 E2E failed: ${(extRestOut.errors ?? []).join("; ")}`
+          `${runner.label} 31-endpoint REST v1 E2E failed: ${(extRestOut.errors ?? []).join("; ")}`
         );
       } else {
         assert(
-          (extRestOut.restRoutes ?? []).length === 29,
-          `${runner.label} REST v1 expected 29 captured routes, got ${(extRestOut.restRoutes ?? []).length}`
+          (extRestOut.restRoutes ?? []).length === 31,
+          `${runner.label} REST v1 expected 31 captured routes, got ${(extRestOut.restRoutes ?? []).length}`
         );
       }
     }
@@ -3507,8 +3625,8 @@ print(json.dumps({"ok": True}))
         );
       }
       assert(
-        seenRestRoutes[sdkName].size === 29,
-        `${sdkName.toUpperCase()} REST v1 expected 29 distinct routes, got ${seenRestRoutes[sdkName].size}`
+        seenRestRoutes[sdkName].size === 31,
+        `${sdkName.toUpperCase()} REST v1 expected 31 distinct routes, got ${seenRestRoutes[sdkName].size}`
       );
     }
     for (const srvErr of restServerErrors) {
@@ -3543,5 +3661,5 @@ if (errors.length > 0) {
 }
 
 console.log(
-  "All JSON Schema fixtures, 7-SDK (TS/Python/Go/PHP/.NET/Java/Rust) Canonical URI & TaxCode parity, byte-identical 7-SDK HMAC interop, webhook receivers, 29-endpoint REST v1 E2E, 16-tool MCP 2025-03-26 E2E, and offline OpenAI/Claude/Gemini agent-loop checks PASSED."
+  "All JSON Schema fixtures, 7-SDK (TS/Python/Go/PHP/.NET/Java/Rust) Canonical URI & TaxCode parity, byte-identical 7-SDK HMAC interop, webhook receivers, 31-endpoint REST v1 E2E, 18-tool MCP 2025-03-26 E2E, and offline OpenAI/Claude/Gemini agent-loop checks PASSED."
 );

@@ -132,11 +132,10 @@ class TemplateConstantsAndValidatorsTests(unittest.TestCase):
             r"^(?:proc|app):[A-Za-z0-9][A-Za-z0-9._-]{0,190}$",
         )
 
-        # Stage A compatibility: keep package version at 0.19.0 and default MCP tool count at 16.
-        self.assertEqual(dos_law.__version__, "0.19.0")
-        self.assertEqual(len(EXPECTED_MCP_TOOL_NAMES), 16)
-        self.assertNotIn("search_templates", EXPECTED_MCP_TOOL_NAMES)
-        self.assertNotIn("get_template", EXPECTED_MCP_TOOL_NAMES)
+        self.assertEqual(dos_law.__version__, "0.20.0")
+        self.assertEqual(len(EXPECTED_MCP_TOOL_NAMES), 18)
+        self.assertEqual(EXPECTED_MCP_TOOL_NAMES[14], "search_templates")
+        self.assertEqual(EXPECTED_MCP_TOOL_NAMES[15], "get_template")
 
         for symbol in (
             "GetTemplateInput",

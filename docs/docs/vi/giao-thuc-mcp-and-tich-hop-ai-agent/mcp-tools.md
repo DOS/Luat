@@ -1,4 +1,4 @@
-# Tài liệu 16 công cụ MCP (MCP 2025-03-26)
+# Tài liệu 18 công cụ MCP (MCP 2025-03-26)
 
 > **Ngôn ngữ / Language:** Tiếng Việt | [English](../../../mcp-tools.md)
 
@@ -123,13 +123,23 @@ Mọi công cụ truy xuất và kiểm chứng đều trả về payload [`Evid
 * **Tham số:** `slug` (bắt buộc — chuỗi `1..160` ký tự lowercase kebab-case ASCII khớp `/^[a-z0-9]+(?:-[a-z0-9]+)*$/`, ví dụ `an-le-so-01-2016-al`).
 * **Kết quả:** `CaseLawPrecedentDetail` (kế thừa `CaseLawPrecedentSummary`, bổ sung `full_text` và `legal_bases: [{ id, citation_text, doc_uri, node_uri, linked_doc_title?, ordinal }]`, gắn nguồn chính thức `https://anle.toaan.gov.vn/`). Gói Free (`GET /v1/law/case-law/{slug}`).
 
-### 15. `check_business_risk`
+### 15. `search_templates`
+
+* **Tham số:** `q?` (`1..200` ký tự), `domain?` (`1..160` ký tự), `source_type?` (`all | procedure | appendix`, mặc định `all`), `status?` (`all | valid | amended | expired`, mặc định `all`), `as_of_date?` (`YYYY-MM-DD`), `page?` (`1..1000`, mặc định `1`), `limit?` (`1..100`, mặc định `20`).
+* **Kết quả:** `{ items: TemplateItem[], pagination, as_of_date, filters, counts_by_source?, available_domains }`. Gói Free (`GET /v1/law/templates`).
+
+### 16. `get_template`
+
+* **Tham số:** `id` (bắt buộc — mã định danh chuẩn `5..200` ký tự khớp `/^(?:proc|app):[A-Za-z0-9][A-Za-z0-9._-]{0,190}$/`, ví dụ `proc:1.000123-mau-01`), `as_of_date?` (`YYYY-MM-DD`).
+* **Kết quả:** `TemplateDetail` (kế thừa `TemplateItem`, bổ sung `as_of_date`, `file_name`, `component_name`, `preview_text`, `legal_bases` và liên kết chính thức `source_url`/`download_url`). Gói Free (`GET /v1/law/templates/{id}`).
+
+### 17. `check_business_risk`
 
 * **Tham số:** `tax_code` (bắt buộc — MST doanh nghiệp 10 số, chi nhánh `10-3` hoặc CCCD hộ kinh doanh 12 số), `include_industries?` (boolean, mặc định `false`), `include_fuzzy_matches?` (boolean, mặc định `false`), `force_refresh?` (boolean, mặc định `false`).
 * **Kết quả:** `{ tax_code, evaluated_at, entity_profile, overall_status, confirmed_signals, upcoming_notices?, fuzzy_candidates, official_deep_links, coverage_disclaimers }`.
 * **Bảo mật & REST:** Gói trả phí (`law:risk:read`). Endpoint REST tương ứng bắt buộc `POST /v1/law/risk/lookup` (JSON body, không bao giờ dùng GET) để tránh lộ MST/CCCD vào URL log.
 
-### 16. `check_invoice_vendor_risk`
+### 18. `check_invoice_vendor_risk`
 
 * **Tham số:** `tax_code` (bắt buộc), `invoice_date` (`YYYY-MM-DD`, bắt buộc), `invoice_amount_vnd?` (số không âm), `same_day_total_vnd?` (số không âm), `invoice_type?` (`"vat_einvoice" | "sales_einvoice" | "pos_cash_register"`).
 * **Kết quả:** `{ tax_code, invoice_date, temporal_verdict, applicable_regime, earliest_subsequent_adverse_notice_date, triggering_notices, statutory_citations, explanatory_dossier_checklist, warnings, business_risk_summary }`.

@@ -414,6 +414,35 @@ const TOOL_I18N = {
     },
     cliSnippet: 'DOS_API_KEY="dos_sk_..." npx --package @dos.ai/law dos-law-check mcp-check',
   },
+  search_templates: {
+    viTitle: "Tìm kiếm Biểu mẫu pháp lý chính thức (Thủ tục & Phụ lục)",
+    enTitle: "Search Official Vietnamese Legal Templates & Forms",
+    viDescription:
+      "Tìm kiếm và lọc Biểu mẫu pháp lý chính thức từ Cổng Dịch vụ công Quốc gia và phụ lục văn bản quy phạm pháp luật theo từ khóa, lĩnh vực, nguồn, trạng thái hiệu lực và ngày as_of_date.",
+    tsMethod: "listTemplates",
+    pyMethod: "list_templates",
+    sampleArgs: {
+      q: "đăng ký doanh nghiệp",
+      source_type: "all",
+      status: "valid",
+      page: 1,
+      limit: 20,
+    },
+    cliSnippet: 'DOS_API_KEY="dos_sk_..." npx --package @dos.ai/law dos-law-check mcp-test --all',
+  },
+  get_template: {
+    viTitle: "Tra cứu chi tiết Biểu mẫu pháp lý và căn cứ pháp lý liên kết",
+    enTitle: "Fetch Official Legal Template Detail & Statutory Legal Bases",
+    viDescription:
+      "Lấy chi tiết Biểu mẫu pháp lý theo mã chuẩn (proc: hoặc app:), kèm preview_text, liên kết tải về chính thức (*.gov.vn, vbpl.vn, quochoi.vn) và danh sách legal_bases.",
+    tsMethod: "getTemplateById",
+    pyMethod: "get_template_by_id",
+    sampleArgs: {
+      id: "proc:1.000123-mau-01",
+      as_of_date: "2026-12-20",
+    },
+    cliSnippet: 'DOS_API_KEY="dos_sk_..." npx --package @dos.ai/law dos-law-check mcp-check',
+  },
   check_business_risk: {
     viTitle: "Tra cứu tình trạng thuế & rủi ro pháp lý doanh nghiệp (MST/HKD)",
     enTitle: "Check Vietnamese Taxpayer Status & Public Business Risk Bulletins",
@@ -525,6 +554,23 @@ const REST_OPERATION_META = {
     tsMethod: "getCaseLawPrecedent",
     pyMethod: "get_case_law_precedent",
     samplePathParams: { slug: "an-le-so-01-2016-al" },
+    cliSnippet: 'DOS_API_KEY="dos_sk_..." npx --package @dos.ai/law dos-law-check rest-check',
+  },
+  listTemplates: {
+    tier: "free",
+    viSummary: "Tìm kiếm và lọc Biểu mẫu pháp lý chính thức theo từ khóa, lĩnh vực, nguồn, trạng thái hiệu lực và as_of_date",
+    tsMethod: "listTemplates",
+    pyMethod: "list_templates",
+    sampleQuery: { source_type: "all", status: "valid", page: 1, limit: 20 },
+    cliSnippet: 'DOS_API_KEY="dos_sk_..." npx --package @dos.ai/law dos-law-check rest-check',
+  },
+  getTemplateById: {
+    tier: "free",
+    viSummary: "Lấy chi tiết Biểu mẫu pháp lý theo mã chuẩn (proc:/app:) kèm preview_text, URL chính thức và legal_bases",
+    tsMethod: "getTemplateById",
+    pyMethod: "get_template_by_id",
+    samplePathParams: { id: "proc:1.000123-mau-01" },
+    sampleQuery: { as_of_date: "2026-12-20" },
     cliSnippet: 'DOS_API_KEY="dos_sk_..." npx --package @dos.ai/law dos-law-check rest-check',
   },
   getWikiTopic: {
@@ -1546,7 +1592,7 @@ function extractPythonSdkMeta(repoRoot) {
   const requiresMatch = raw.match(/^\s*requires-python\s*=\s*"([^"]+)"/m);
   return {
     name: nameMatch?.[1] ?? "dos-law",
-    version: versionMatch?.[1] ?? "0.19.0",
+    version: versionMatch?.[1] ?? "0.20.0",
     requiresPython: requiresMatch?.[1] ?? ">=3.11",
   };
 }
@@ -1559,7 +1605,7 @@ function extractPhpSdkMeta(repoRoot) {
   const versionMatch = versionRaw.match(/SDK_VERSION\s*=\s*['"]([^'"]+)['"]/);
   return {
     name: composer.name ?? "dos-ai/law",
-    version: versionMatch?.[1] ?? "0.19.0",
+    version: versionMatch?.[1] ?? "0.20.0",
     requiresPhp: composer.require?.php ?? ">=8.2",
   };
 }
@@ -1574,7 +1620,7 @@ function extractDotnetSdkMeta(repoRoot) {
   const tfmMatch = csproj.match(/<TargetFramework>([^<]+)<\/TargetFramework>/);
   return {
     name: pkgMatch?.[1] ?? "Dos.Law",
-    version: versionMatch?.[1] ?? "0.19.0",
+    version: versionMatch?.[1] ?? "0.20.0",
     targetFramework: tfmMatch?.[1] ?? "net8.0",
   };
 }
@@ -1587,7 +1633,7 @@ function extractJavaSdkMeta(repoRoot) {
   const releaseMatch = pom.match(/<maven\.compiler\.release>([^<]+)<\/maven\.compiler\.release>/);
   return {
     name: `${groupMatch?.[1] ?? "ai.dos"}:${artifactMatch?.[1] ?? "dos-law"}`,
-    version: versionMatch?.[1] ?? "0.19.0",
+    version: versionMatch?.[1] ?? "0.20.0",
     javaRelease: releaseMatch?.[1] ?? "17",
   };
 }
@@ -1599,7 +1645,7 @@ function extractRustSdkMeta(repoRoot) {
   const msrvMatch = cargo.match(/^\s*rust-version\s*=\s*"([^"]+)"/m);
   return {
     name: nameMatch?.[1] ?? "dos-law",
-    version: versionMatch?.[1] ?? "0.19.0",
+    version: versionMatch?.[1] ?? "0.20.0",
     rustVersion: msrvMatch?.[1] ?? "1.75",
   };
 }
@@ -1902,7 +1948,7 @@ export function generateLlmsTxt(data, repoRoot = REPO_ROOT) {
     `- [REST API v1 Base URL](${data.meta.restBaseUrl}): Production OpenAPI ${data.meta.openApiVersion} base (${data.meta.counts.restOpsFree} free read ops, ${data.meta.counts.restOpsPaid} paid/tenant ops)`,
     `- [Streamable HTTP MCP Endpoint](${data.meta.mcpEndpoint}): Remote MCP ${data.meta.mcpProtocolVersion} server (${data.meta.counts.mcpToolsFree} free tools, ${data.meta.counts.mcpToolsPaid} paid/tenant tools)`,
     `- [Live OpenAPI Discovery](https://api.dos.ai/v1/law/openapi.json): Live OpenAPI 3.1.0 JSON schema served directly by api.dos.ai`,
-    `- [Full LLM Reference (llms-full.txt)](${pagesBase}/llms-full.txt): Complete single-file reference covering all 29 REST endpoints, 16 MCP tools, 13 error codes, and TypeScript/Python/Go/curl/JSON-RPC snippets`,
+    `- [Full LLM Reference (llms-full.txt)](${pagesBase}/llms-full.txt): Complete single-file reference covering all 31 REST endpoints, 18 MCP tools, 13 error codes, and TypeScript/Python/Go/curl/JSON-RPC snippets`,
     `- [Static OpenAPI v1 YAML](${pagesBase}/openapi-v1.yaml): Canonical OpenAPI 3.1.0 specification synced with docs/openapi-v1.yaml`,
     `- [Custom GPT Actions OpenAPI](${pagesBase}/openapi-custom-gpt.json): Trimmed 10-operation read-only OpenAPI JSON for ChatGPT Custom GPT Builder`,
     "",
@@ -1919,9 +1965,9 @@ export function generateLlmsTxt(data, repoRoot = REPO_ROOT) {
     "## MCP Registry, Client Configs, Plugins & Agent Skills",
     "",
     `- [Official MCP Registry Manifest (server.json)](${githubBlobBase}/server.json): Official MCP Registry descriptor for \`${serverJson.name}\` with matching \`sdks/typescript/package.json\` \`mcpName\` and publishing workflow ([Guide](${githubBlobBase}/docs/mcp-registry.md))`,
-    `- [MCP & AI Directories (glama.json, smithery.yaml, connectors/directories/)](${githubTreeBase}/connectors/directories): Root Glama & Smithery manifests, 16-tool PulseMCP listing, Awesome MCP entry, and bilingual submission playbook`,
-    `- [OpenAI Apps SDK, Responses API & Gemini CLI Extensions (connectors/)](${githubTreeBase}/connectors): Drop-in 16-tool templates for OpenAI Responses API / ChatGPT Connector / Apps SDK (\`connectors/openai-apps/\`) and Gemini CLI Extension + Vertex AI Agent Builder (\`connectors/gemini-extensions/\`, \`GEMINI.md\`)`,
-    `- [MCP 16-Tool Manifest (mcp/tools.json)](${githubBlobBase}/mcp/tools.json): Canonical JSON inputSchema & outputSchema definitions for all 16 tools (verified via \`dos-law-check mcp-test --mock --all\` in TypeScript & Python)`,
+    `- [MCP & AI Directories (glama.json, smithery.yaml, connectors/directories/)](${githubTreeBase}/connectors/directories): Root Glama & Smithery manifests, 18-tool PulseMCP listing, Awesome MCP entry, and bilingual submission playbook`,
+    `- [OpenAI Apps SDK, Responses API & Gemini CLI Extensions (connectors/)](${githubTreeBase}/connectors): Drop-in 18-tool templates for OpenAI Responses API / ChatGPT Connector / Apps SDK (\`connectors/openai-apps/\`) and Gemini CLI Extension + Vertex AI Agent Builder (\`connectors/gemini-extensions/\`, \`GEMINI.md\`)`,
+    `- [MCP 18-Tool Manifest (mcp/tools.json)](${githubBlobBase}/mcp/tools.json): Canonical JSON inputSchema & outputSchema definitions for all 18 tools (verified via \`dos-law-check mcp-test --mock --all\` in TypeScript & Python)`,
     `- [${data.meta.counts.localConfigsTotal} Local CLI/IDE MCP Configs (mcp/configs/)](${githubTreeBase}/mcp/configs): Ready-to-use templates for ${data.localConfigs.map((c) => c.label).join(", ")}`,
     `- [Claude Code Plugin & AI Coding Rule Packs (connectors/)](${githubTreeBase}/connectors): Self-contained Claude Code plugin bundle (\`connectors/claude-code-plugin/\` \`dos-law\`) and drop-in Cursor/Windsurf/Copilot/CLAUDE rule packs (\`connectors/ai-rules/\`)`,
     `- [Agent Skills (skills/ — npx skills add DOS/Luat)](${githubTreeBase}/skills): ${skills.map((s) => `\`${s.name}\``).join(", ")}`,
@@ -2320,13 +2366,13 @@ export function verifyBuiltDocsSite({
     }
   }
 
-  // 2. Validate all 16 MCP tools
+  // 2. Validate all 18 MCP tools
   const sourceTools = JSON.parse(
     readFileSync(join(repoRoot, "mcp/tools.json"), "utf8")
   ).tools;
   assert(
-    Array.isArray(data.tools) && data.tools.length === 16,
-    `Expected 16 MCP tools, got ${data.tools?.length}`
+    Array.isArray(data.tools) && data.tools.length === 18,
+    `Expected 18 MCP tools, got ${data.tools?.length}`
   );
   const builtToolNames = (data.tools ?? []).map((t) => t.name);
   const sourceToolNames = sourceTools.map((t) => t.name);
@@ -2385,16 +2431,16 @@ export function verifyBuiltDocsSite({
 
   // 4. Validate REST v1 routes parsed from docs/openapi-v1.yaml
   assert(
-    data.meta?.counts?.restPathsTotal === 26,
-    `Expected 26 REST v1 paths from docs/openapi-v1.yaml, got ${data.meta?.counts?.restPathsTotal}`
+    data.meta?.counts?.restPathsTotal === 28,
+    `Expected 28 REST v1 paths from docs/openapi-v1.yaml, got ${data.meta?.counts?.restPathsTotal}`
   );
   assert(
-    Array.isArray(data.restRoutes) && data.restRoutes.length === 29,
-    `Expected 29 REST v1 operations from docs/openapi-v1.yaml, got ${data.restRoutes?.length}`
+    Array.isArray(data.restRoutes) && data.restRoutes.length === 31,
+    `Expected 31 REST v1 operations from docs/openapi-v1.yaml, got ${data.restRoutes?.length}`
   );
   assert(
-    data.meta?.counts?.restOpsFree === 14 && data.meta?.counts?.restOpsPaid === 15,
-    `Expected 14 Free / 15 Paid REST routes, got ${data.meta?.counts?.restOpsFree}/${data.meta?.counts?.restOpsPaid}`
+    data.meta?.counts?.restOpsFree === 16 && data.meta?.counts?.restOpsPaid === 15,
+    `Expected 16 Free / 15 Paid REST routes, got ${data.meta?.counts?.restOpsFree}/${data.meta?.counts?.restOpsPaid}`
   );
   assert(
     Array.isArray(data.errorCodes) &&

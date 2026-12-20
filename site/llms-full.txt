@@ -1,6 +1,6 @@
 # DOS/Luat — Complete Developer & AI Agent Reference (llms-full.txt)
 
-> Version: 0.19.0 | License: Apache-2.0 | OpenAPI: 3.1.0 | MCP: 2025-03-26 | REST Base: https://api.dos.ai/v1/law | MCP Endpoint: https://api.dos.ai/mcp/law
+> Version: 0.20.0 | License: Apache-2.0 | OpenAPI: 3.1.0 | MCP: 2025-03-26 | REST Base: https://api.dos.ai/v1/law | MCP Endpoint: https://api.dos.ai/mcp/law
 
 ## 1. Platform Overview & Architecture Boundary
 
@@ -123,20 +123,21 @@ npx --package @dos.ai/law dos-law-check uri-check "vn/nd/2020/123-nd-cp/art-10/c
 
 ## 4. MCP Registry, Local Configs, Agent Skills & Workflows
 
-- **Official MCP Registry (`server.json`):** `ai.dos/law` v0.19.0 -> `https://api.dos.ai/mcp/law` & npm `@dos.ai/law` (`mcpName: "ai.dos/law"`) stdio proxy (`dos-law-check mcp-proxy`); validated via `scripts/validate-mcp-registry.mjs` & `.github/workflows/mcp-registry-publish.yml`
+- **Official MCP Registry (`server.json`):** `ai.dos/law` v0.20.0 -> `https://api.dos.ai/mcp/law` & npm `@dos.ai/law` (`mcpName: "ai.dos/law"`) stdio proxy (`dos-law-check mcp-proxy`); validated via `scripts/validate-mcp-registry.mjs` & `.github/workflows/mcp-registry-publish.yml`
 - **MCP & AI Directories (`glama.json`, `smithery.yaml`, `connectors/directories/`):** Glama & Smithery root manifests, 16-tool `pulsemcp-listing.json`, `awesome-mcp-entry.md`, and bilingual distribution playbook
 - **OpenAI Apps & Gemini Extensions (`connectors/openai-apps/`, `connectors/gemini-extensions/`):** 16-tool OpenAI Responses API Remote MCP (`responses-mcp.json`), ChatGPT Connector (`chatgpt-connector.json`), Apps SDK manifest (`apps-sdk-manifest.json`), Gemini CLI Extension (`gemini-extension.json` + `GEMINI.md`), and Vertex AI tool template (`vertex-ai-tool.json`)
 - **End-to-End MCP Tester CLI (`dos-law-check mcp-test`):** Available in both TypeScript (`@dos.ai/law`) and Python (`dos-law`) with offline loopback `--mock`, `--all`, and `--json` exercising `initialize`, `tools/list` (16 tools), and 5 read-only `tools/call` checks
 - **Multi-Registry SDK Publishing (`docs/PUBLISHING.md` / `docs/vi/PUBLISHING.md`):** Opt-in release automation in `.github/workflows/release.yml` for npm, PyPI, NuGet.org (`Dos.Law`), crates.io (`dos-law`), Maven Central Portal (`ai.dos:dos-law`), and Packagist (`dos-ai/law`) + Go Module Proxy tag `sdks/go/v<ver>`, guarded by `scripts/validate-package-manifests.mjs`
 - **13 Local CLI/IDE Configs (`mcp/configs/`):** `claude-desktop.json` (Claude Desktop), `claude-code.json` (Claude Code), `gemini-cli.json` (Gemini CLI), `codex-cli.toml` (OpenAI Codex CLI), `vscode.json` (VS Code Copilot), `cursor.json` (Cursor), `antigravity.json` (Antigravity), `dosclaw.json` (OpenClaw / DOSClaw), `windsurf.json` (Windsurf), `zed.json` (Zed), `cline.json` (Cline / Roo Code), `jetbrains.json` (JetBrains AI), `cherry-studio.json` (Cherry Studio)
 - **Claude Code Plugin & AI Coding Rule Packs (`connectors/`):** `connectors/claude-code-plugin/` (`dos-law` plugin with `/dos-law:luat-search`, `/dos-law:luat-verify`, `/dos-law:luat-audit`) and `connectors/ai-rules/` (Cursor `.mdc`, Windsurf, Copilot, `CLAUDE.md`)
-- **9 Agent Skills (`npx skills add DOS/Luat`):**
+- **10 Agent Skills (`npx skills add DOS/Luat`):**
   - `vn-citation-verify` (`skills/vn-citation-verify/SKILL.md`): Enforce strict anti-hallucination verification for Vietnamese legal citations using DOS Legal Core MCP tools (`verify_citation`, `check_effectiveness`) and Canonical URI checks before outputting any Vietnamese law citation. Use before finalizing any legal answer, contract review, memo, or compliance analysis that cites a Vietnamese statute, decree, circular, or article.
   - `vn-compliance-check` (`skills/vn-compliance-check/SKILL.md`): Run Vietnamese enterprise compliance obligation checks, Legal Wiki discovery, regulatory change monitoring, and HMAC-SHA256 Legal Watch webhook subscriptions via DOS Legal Core MCP tools (`check_obligations`, `get_wiki_topic`, `get_recent_changes`, `subscribe_changes`). Use for tax filing deadlines, statutory thresholds, regulatory updates, or Legal Watch webhook setup.
   - `vn-contract-review` (`skills/vn-contract-review/SKILL.md`): Review Vietnamese contracts and verify every governing statutory or regulatory citation via DOS Legal Core MCP tools (`search_laws`, `get_article`, `get_law_as_of`, `check_effectiveness`, `compare_versions`, `get_related_laws`, `verify_citation`) with strict fail-closed `insufficient_evidence` and Canonical URI guardrails. Use when reviewing B2B commercial contracts, service agreements, employment contracts, leases, NDAs, or data-privacy clauses governed by Vietnamese law.
   - `vn-invoice-vendor-risk-check` (`skills/vn-invoice-vendor-risk-check/SKILL.md`): Perform point-in-time Vietnamese e-invoice and vendor MST legal risk checks using DOS Legal Core MCP tools (`check_business_risk`, `check_invoice_vendor_risk`, `verify_citation`, `check_effectiveness`) with Decree 125/2020/NĐ-CP, Law 48/2024/QH15 cashless thresholds, Gate 4 fail-closed handling, and 1-click official deep links. Use for supplier due diligence, VAT input deduction audits, and risky invoice verification.
   - `vn-labor-hr-check` (`skills/vn-labor-hr-check/SKILL.md`): Perform Vietnamese Labor Code, social insurance (BHXH), employment HR, and regional minimum-wage compliance checks using DOS Legal Core MCP tools (`search_laws`, `get_article`, `get_law_as_of`, `check_effectiveness`, `compare_versions`, `get_related_laws`, `get_recent_changes`, `get_wiki_topic`, `verify_citation`, `check_obligations`, `subscribe_changes`) with explicit `scope`/`province` jurisdiction rules. Use for labor contracts, overtime, termination, BHXH/BHYT/BHTN, and provincial minimum-wage checks.
   - `vn-law-research` (`skills/vn-law-research/SKILL.md`): Perform bitemporal Vietnamese legal research using DOS Legal Core MCP tools (`search_laws`, `get_law_as_of`, `get_article`, `compare_versions`, `get_related_laws`) with strict point-in-time `as_of_date`, jurisdiction (`scope`/`province`), and Canonical URI rules. Use whenever researching Vietnamese laws, decrees, circulars, provincial regulations, consolidated legal text, or legislative amendment history.
+  - `vn-legal-templates` (`skills/vn-legal-templates/SKILL.md`): Search, verify, and cite official Vietnamese Legal Templates & Forms (Biểu mẫu pháp lý) using DOS Legal Core MCP tools (`search_templates`, `get_template`, `check_effectiveness`, `verify_citation`). Enforces point-in-time `effectiveness_status` + `as_of_date` checks, strict official Vietnamese government HTTPS URL validation (`https://*.gov.vn`, `https://vbpl.vn`, `https://quochoi.vn`) on `download_url`/`source_url`, statutory `legal_bases` verification via `verify_citation` + immutable `version_id`, and NEVER fabricating unofficial download links or recommending expired forms.
   - `vn-precedent-research` (`skills/vn-precedent-research/SKILL.md`): Research official Vietnamese Supreme People's Court Precedents (Án lệ TANDTC) using DOS Legal Core MCP tools (`search_precedents`, `get_precedent`, `get_article`, `check_effectiveness`, `verify_citation`). Enforces strict citation of precedent number, slug, lifecycle `status` (`active` vs `superseded`/`revoked`), official `https://anle.toaan.gov.vn/` `source_url`, verification of linked statutory `legal_bases` via `verify_citation` + immutable `version_id`, and NEVER treating a precedent as overriding a later amended statute.
   - `vn-regulatory-impact` (`skills/vn-regulatory-impact/SKILL.md`): Perform deterministic before-vs-after Vietnamese regulatory impact assessments using DOS Legal Core MCP tools (`assess_regulatory_impact`, `compare_versions`, `get_law_as_of`, `check_obligations`, `verify_citation`, `check_effectiveness`) with `#11148` fail-closed `impact_basis` handling, strict separation of `operative_amending_acts` from consolidated `VBHN` (`consolidated_source_doc_*`) reference texts, immutable `version_id` citations, and `human_review_required: true`. Use for amendment gap analyses, compliance transition memos, and obligation delta audits.
   - `vn-tax-deadline-check` (`skills/vn-tax-deadline-check/SKILL.md`): Perform point-in-time Vietnamese tax, VAT, e-invoice, and filing deadline checks using DOS Legal Core MCP tools (`search_laws`, `get_article`, `get_law_as_of`, `compare_versions`, `get_related_laws`, `check_effectiveness`, `verify_citation`, `get_wiki_topic`, `get_recent_changes`, `check_obligations`, `subscribe_changes`) with strict `as_of_date`, `human_approved` rule gating, and Legal Watch alerts. Use for VAT transitions, e-invoice rules, tax thresholds, or monthly/quarterly filing schedules.
@@ -178,7 +179,7 @@ npx --package @dos.ai/law dos-law-check uri-check "vn/nd/2020/123-nd-cp/art-10/c
 - `AI_DISABLED`: AI assistant or AI generation is disabled for this tenant or environment (HTTP 503).
 - `INTERNAL_ERROR`: Transient internal error; include X-Request-Id when reporting.
 
-## 6. MCP Tools Reference (16 Tools — `MCP 2025-03-26`)
+## 6. MCP Tools Reference (18 Tools — `MCP 2025-03-26`)
 
 ### 1. `search_laws` (FREE)
 
@@ -1135,7 +1136,133 @@ func main() {
 }
 ```
 
-### 15. `check_business_risk` (PAID)
+### 15. `search_templates` (PAID)
+
+Search and filter official Vietnamese Legal Templates & Forms (Biểu mẫu pháp lý) from National Public Service Portal procedures and statutory document appendices by keyword, domain, source_type, status, and point-in-time as_of_date.
+
+| Parameter | Location | Type | Required | Description & Constraints |
+|---|---|---|---|---|
+| `q` | `json` | `string` | optional | Optional search keyword or form code. · len: 1..200 |
+| `domain` | `json` | `string` | optional | Optional legal domain filter. · len: 1..160 |
+| `source_type` | `json` | `enum(all \| procedure \| appendix)` | optional | Optional template source origin filter. · default: "all" |
+| `status` | `json` | `enum(all \| valid \| amended \| expired)` | optional | Optional point-in-time effectiveness status filter. · default: "all" |
+| `as_of_date` | `json` | `string (date)` | optional | Optional ISO date (YYYY-MM-DD) for point-in-time effectiveness evaluation. |
+| `page` | `json` | `integer` | optional | 1-based page number. · range: 1..1000 · default: 1 |
+| `limit` | `json` | `integer` | optional | Items per page (1..100). · range: 1..100 · default: 20 |
+- Key output fields: `items`, `pagination`, `as_of_date`, `filters`, `available_domains`
+
+```jsonc
+// POST https://api.dos.ai/mcp/law
+// Authorization: Bearer ${DOS_API_KEY}
+// Content-Type: application/json
+// Accept: application/json, text/event-stream
+// MCP-Protocol-Version: 2025-03-26
+{
+  "jsonrpc": "2.0",
+  "id": 1,
+  "method": "tools/call",
+  "params": {
+    "name": "search_templates",
+    "arguments": {
+      "q": "đăng ký doanh nghiệp",
+      "source_type": "all",
+      "status": "valid",
+      "page": 1,
+      "limit": 20
+    }
+  }
+}
+```
+
+```go
+package main
+
+import (
+	"context"
+	"fmt"
+	"log"
+	"os"
+
+	doslaw "github.com/DOS/Luat/sdks/go"
+)
+
+func main() {
+	ctx := context.Background()
+	mcp, err := doslaw.NewMCPClient(os.Getenv("DOS_API_KEY"))
+	if err != nil {
+		log.Fatal(err)
+	}
+	if _, err := mcp.Initialize(ctx); err != nil {
+		log.Fatal(err)
+	}
+	res, err := mcp.CallTool(ctx, nil)
+	if err != nil {
+		log.Fatal(err)
+	}
+	fmt.Println(res.IsError, res.StructuredContent)
+}
+```
+
+### 16. `get_template` (PAID)
+
+Retrieve complete metadata, preview_text, official Vietnamese government download_url/source_url, and linked statutory legal_bases for an Official Legal Template or Form by canonical ID (proc:<slug> or app:<slug>).
+
+| Parameter | Location | Type | Required | Description & Constraints |
+|---|---|---|---|---|
+| `id` | `json` | `string` | required | Canonical template ID (prefix proc: or app:, e.g., proc:1.000123-mau-01). · len: 5..200 · pattern: ^(?:proc\|app):[A-Za-z0-9][A-Za-z0-9._-]{0,190}$ |
+| `as_of_date` | `json` | `string (date)` | optional | Optional ISO date (YYYY-MM-DD) for point-in-time effectiveness evaluation. |
+- Key output fields: `id`, `title`, `form_code`, `source_type`, `domain`, `issuing_body`, `legal_basis_doc_uri`, `legal_basis_doc_number`, `effectiveness_status`, `download_url`, `file_type`, `reader_node_uri`, `procedure_code`, `updated_at`, `as_of_date`, `file_name`, `component_name`, `preview_text`, `legal_bases`, `source_url`
+
+```jsonc
+// POST https://api.dos.ai/mcp/law
+// Authorization: Bearer ${DOS_API_KEY}
+// Content-Type: application/json
+// Accept: application/json, text/event-stream
+// MCP-Protocol-Version: 2025-03-26
+{
+  "jsonrpc": "2.0",
+  "id": 1,
+  "method": "tools/call",
+  "params": {
+    "name": "get_template",
+    "arguments": {
+      "id": "proc:1.000123-mau-01",
+      "as_of_date": "2026-12-20"
+    }
+  }
+}
+```
+
+```go
+package main
+
+import (
+	"context"
+	"fmt"
+	"log"
+	"os"
+
+	doslaw "github.com/DOS/Luat/sdks/go"
+)
+
+func main() {
+	ctx := context.Background()
+	mcp, err := doslaw.NewMCPClient(os.Getenv("DOS_API_KEY"))
+	if err != nil {
+		log.Fatal(err)
+	}
+	if _, err := mcp.Initialize(ctx); err != nil {
+		log.Fatal(err)
+	}
+	res, err := mcp.CallTool(ctx, nil)
+	if err != nil {
+		log.Fatal(err)
+	}
+	fmt.Println(res.IsError, res.StructuredContent)
+}
+```
+
+### 17. `check_business_risk` (PAID)
 
 Look up official Vietnamese taxpayer registration status (MST/HKD) and CAPTCHA-free public risk bulletins (Tax, BHXH, Procurement) with full evidence provenance and 1-click official deep links.
 
@@ -1200,7 +1327,7 @@ func main() {
 }
 ```
 
-### 16. `check_invoice_vendor_risk` (PAID)
+### 18. `check_invoice_vendor_risk` (PAID)
 
 Evaluate point-in-time Vietnamese e-invoice vendor legal risk against historical tax notice windows and Gate 4 human-approved statutory thresholds (Decree 125/2020, Law 48/2024, Law 108/2025).
 
@@ -1270,7 +1397,7 @@ func main() {
 }
 ```
 
-## 7. REST API v1 Reference (29 Operations across 26 Paths)
+## 7. REST API v1 Reference (31 Operations across 28 Paths)
 
 ### `POST /v1/law/search` (`searchLaws`, FREE)
 
@@ -2723,6 +2850,93 @@ func main() {
 		log.Fatal(err)
 	}
 	res, err := client.getCaseLawPrecedent(ctx)
+	if err != nil {
+		log.Fatal(err)
+	}
+	fmt.Println(res)
+}
+```
+
+### `GET /v1/law/templates` (`listTemplates`, FREE)
+
+Search and filter official Vietnamese Legal Templates & Forms (Biểu mẫu pháp lý) sourced from National Public Service Portal procedure attachments (procedure_attachment) and statutory document appendices (statutory_appendix), with point-in-time effectiveness (as_of_date), domain, source_type, and status filters. Free-read tier (AccessFreeRead).
+
+| Parameter | Location | Type | Required | Description & Constraints |
+|---|---|---|---|---|
+| `q` | `query` | `string` | optional | Optional keyword or form code query (1..200 chars). · len: 1..200 |
+| `domain` | `query` | `string` | optional | Optional legal domain label or slug filter (1..160 chars). · len: 1..160 |
+| `source_type` | `query` | `TemplateSourceFilter` | optional | Filter by template origin (all, procedure, or appendix). · default: "all" |
+| `status` | `query` | `TemplateStatusFilter` | optional | Filter by template effectiveness status (all, valid, amended, or expired). · default: "all" |
+| `as_of_date` | `query` | `string (date)` | optional | Point-in-time ISO date (YYYY-MM-DD) for evaluating template effectiveness. |
+| `page` | `query` | `integer` | optional | 1-based page number (1..1000, default 1). · range: 1..1000 · default: 1 |
+| `limit` | `query` | `integer` | optional | Items per page (1..100, default 20). · range: 1..100 · default: 20 |
+- Responses: `200` (Paginated Official Legal Templates list with filters, source counts, and available domains), `400` (), `401` (), `429` (), `503` ()
+
+```bash
+curl -sS -X GET "https://api.dos.ai/v1/law/templates?source_type=all&status=valid&page=1&limit=20" \
+  -H "Authorization: Bearer ${DOS_API_KEY}"
+```
+
+```go
+package main
+
+import (
+	"context"
+	"fmt"
+	"log"
+	"os"
+
+	doslaw "github.com/DOS/Luat/sdks/go"
+)
+
+func main() {
+	ctx := context.Background()
+	client, err := doslaw.NewClient(os.Getenv("DOS_API_KEY"))
+	if err != nil {
+		log.Fatal(err)
+	}
+	res, err := client.listTemplates(ctx)
+	if err != nil {
+		log.Fatal(err)
+	}
+	fmt.Println(res)
+}
+```
+
+### `GET /v1/law/templates/{id}` (`getTemplateById`, FREE)
+
+Retrieve complete metadata, sanitized preview text, official government download_url / source_url, and linked statutory legal_bases for a single Vietnamese Legal Template or Form by its canonical ID (proc:<slug> or app:<slug>). Free-read tier (AccessFreeRead).
+
+| Parameter | Location | Type | Required | Description & Constraints |
+|---|---|---|---|---|
+| `id` | `path` | `string` | required | Canonical template ID (5..200 chars, prefix proc: or app:, e.g., proc:1.000123-mau-01). · len: 5..200 · pattern: ^(?:proc\|app):[A-Za-z0-9][A-Za-z0-9._-]{0,190}$ |
+| `as_of_date` | `query` | `string (date)` | optional | Point-in-time ISO date (YYYY-MM-DD) for evaluating template and legal basis effectiveness. |
+- Responses: `200` (Full Official Legal Template detail including preview_text and legal_bases), `400` (), `401` (), `404` (), `429` (), `503` ()
+
+```bash
+curl -sS -X GET "https://api.dos.ai/v1/law/templates/proc%3A1.000123-mau-01?as_of_date=2026-12-20" \
+  -H "Authorization: Bearer ${DOS_API_KEY}"
+```
+
+```go
+package main
+
+import (
+	"context"
+	"fmt"
+	"log"
+	"os"
+
+	doslaw "github.com/DOS/Luat/sdks/go"
+)
+
+func main() {
+	ctx := context.Background()
+	client, err := doslaw.NewClient(os.Getenv("DOS_API_KEY"))
+	if err != nil {
+		log.Fatal(err)
+	}
+	res, err := client.getTemplateById(ctx)
 	if err != nil {
 		log.Fatal(err)
 	}

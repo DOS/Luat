@@ -23,9 +23,9 @@ Follow these rules whenever researching Vietnamese regulations, generating legal
   - Depth ordering must strictly increase: `part`/`app` (1) < `ch` (2) < `sec` (3) < `art` (4) < `cl` (5) < `pt` (6).
 - **Mandatory Citation Fields:** Report `doc_number`, structural article/clause/point, `node_uri`, immutable `version_id` (`uuidv7`), `effectiveness_at_date` + `valid_range`, and `official_url`.
 
-## 3. Exact 16 MCP Tools (`mcp/tools.json`)
+## 3. Exact 18 MCP Tools (`mcp/tools.json`)
 
-Only invoke or reference these exact 16 tools:
+Only invoke or reference these exact 18 tools:
 
 | Tool | Role | Key Rule |
 |---|---|---|
@@ -43,6 +43,8 @@ Only invoke or reference these exact 16 tools:
 | `assess_regulatory_impact` | Regulatory impact delta | Paid read tool (`POST /v1/law/compliance/impact`); requires `node_uri`/`doc_uri`, `date_a <= date_b`, and `entity_profile`/`entity_profile_id`/`project_id`; always `human_review_required: true` |
 | `search_precedents` | Search Supreme Court Precedents | Free read tool (`GET /v1/law/case-law`); filter by `q`, `domain`, `status`, `year`, `doc_uri`, `page`, `limit` |
 | `get_precedent` | Get Supreme Court Precedent detail | Free read tool (`GET /v1/law/case-law/{slug}`); requires kebab-case `slug`, returns `https://anle.toaan.gov.vn/` `source_url` and `legal_bases` |
+| `search_templates` | Search Official Legal Templates | Free read tool (`GET /v1/law/templates`); filter by `q`, `domain`, `source_type`, `status`, `as_of_date`, `page`, `limit` |
+| `get_template` | Get Official Legal Template detail | Free read tool (`GET /v1/law/templates/{id}`); requires `proc:`/`app:` ID, returns official `*.gov.vn`/`vbpl.vn`/`quochoi.vn` URLs and `legal_bases` |
 | `check_business_risk` | Business risk & MST lookup | Paid read tool; REST is strictly `POST /v1/law/risk/lookup` JSON body, never GET |
 | `check_invoice_vendor_risk` | Point-in-time invoice risk | Paid read tool; verify historical tax notice windows & Gate 4 cashless thresholds |
 

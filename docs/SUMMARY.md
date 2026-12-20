@@ -6,6 +6,7 @@
 
 * [Legal Search & Effectiveness](luat-app/search-and-effectiveness.md)
 * [Supreme Court Precedents (Án lệ)](luat-app/supreme-court-precedents.md)
+* [Official Legal Templates & Forms](luat-app/legal-templates-and-forms.md)
 * [Business & E-Invoice Risk](luat-app/business-and-invoice-risk.md)
 * [1-Click AI Connectors](luat-app/one-click-ai-connectors.md)
 
@@ -16,7 +17,7 @@
 
 ## Open Ecosystem Hubs
 
-* [REST API v1 (29 Operations)](ecosystem/rest-api-v1.md)
+* [REST API v1 (31 Operations)](ecosystem/rest-api-v1.md)
 * [Zero-Dependency SDKs (7 Languages)](ecosystem/sdks.md)
 * [AI Connectors & Agent Skills](ecosystem/ai-connectors-and-skills.md)
 * [Automation & Workflows](ecosystem/automation-workflows.md)
@@ -24,7 +25,7 @@
 
 ## MCP Protocol & Registry
 
-* [MCP Server Tool Reference (16 Tools)](mcp-tools.md)
+* [MCP Server Tool Reference (18 Tools)](mcp-tools.md)
 * [Official MCP Registry Guide](mcp-registry.md)
 
 ## AI Agent & Framework Integrations

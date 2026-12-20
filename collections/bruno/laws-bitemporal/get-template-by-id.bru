@@ -1,0 +1,36 @@
+meta {
+  name: Get Official Legal Template By ID
+  type: http
+  seq: 12
+}
+
+get {
+  url: {{base_url}}/templates/:id
+  body: none
+  auth: bearer
+}
+
+params:query {
+  ~as_of_date: 2026-12-20
+}
+
+params:path {
+  id: proc:1.000123-mau-01
+}
+
+headers {
+  Accept: application/json
+}
+
+auth:bearer {
+  token: {{api_key}}
+}
+
+docs {
+  Fetch full Official Legal Template detail, preview text, and statutory legal bases by ID
+
+  Retrieve complete metadata, sanitized preview text, official government download_url / source_url, and linked statutory legal_bases for a single Vietnamese Legal Template or Form by its canonical ID (proc:<slug> or app:<slug>). Free-read tier (AccessFreeRead).
+
+  Operation ID: getTemplateById
+  Access: Free & Paid tiers
+}
