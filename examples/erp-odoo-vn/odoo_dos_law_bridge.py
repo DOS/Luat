@@ -15,6 +15,9 @@ canonical DOS Legal Core REST v1 API (``https://api.dos.ai/v1/law``):
 - ``GET /v1/law/case-law`` — Supreme People's Court Precedents (Án lệ TANDTC)
   enrichment enforcing canonical ``https://anle.toaan.gov.vn/`` portal URLs and
   preserving precedent ``status`` (``active`` / ``superseded`` / ``revoked``).
+- ``GET /v1/law/catalog`` — Vietnamese legal catalog search with ``q`` filter
+  (trimmed, max 160 chars), VBHN editorial reference marking, and ``degraded``
+  warning propagation (``Cache-Control: no-store``) with XSS-safe Chatter HTML.
 """
 
 from __future__ import annotations
@@ -47,6 +50,12 @@ DEFAULT_MAX_WEBHOOK_BYTES = 1024 * 1024  # 1 MiB
 DEFAULT_REPLAY_TOLERANCE_SECONDS = 300  # +/- 5 minutes
 MIN_WEBHOOK_SECRET_LENGTH = 16
 ANLE_PORTAL_PREFIX = "https://anle.toaan.gov.vn/"
+CATALOG_QUERY_MAX_LENGTH = 160
+CATALOG_DEGRADED_WARNING = (
+    "Cảnh báo chế độ suy giảm (Degraded mode): Danh mục pháp luật đang trả về "
+    "kết quả tạm thời/một phần (partial/fallback results). Không lưu cache "
+    "(Cache-Control: no-store); vui lòng thử lại sau hoặc đối chiếu trực tiếp trên nguồn chính thức."
+)
 
 REDACTED = "[REDACTED]"
 
@@ -99,6 +108,8 @@ _CRITICAL_TAX_STATUS_CODES = frozenset({"03", "06"})
 _ABNORMAL_TAX_STATUS_CODES = frozenset({"01", "03", "04", "05", "06"})
 
 _VALID_CASE_LAW_STATUSES = frozenset({"active", "superseded", "revoked"})
+_VBHN_DOC_TYPES = frozenset({"vbhn", "consolidated"})
+_VBHN_NUMBER_RE = re.compile(r"\bVBHN\b", re.IGNORECASE)
 
 CANONICAL_WEBHOOK_EVENT_TYPES = frozenset(
     {
@@ -679,6 +690,91 @@ def _format_chatter_html_from_lines(title: str, lines: Sequence[str]) -> str:
     if lines:
         items = "".join(f"<li>{html.escape(line)}</li>" for line in lines)
         parts.append(f"<ul>{items}</ul>")
+    return "".join(parts)
+
+
+def _annotate_catalog_items(raw_items: Any) -> list[dict[str, Any]]:
+    """Annotate ``GET /v1/law/catalog`` items so VBHN texts are flagged as non-operative."""
+    if not isinstance(raw_items, list):
+        return []
+    annotated: list[dict[str, Any]] = []
+    for item in raw_items:
+        if not isinstance(item, dict):
+            continue
+        doc_type = str(item.get("doc_type") or "").strip().lower()
+        doc_uri = str(item.get("doc_uri") or "").strip().lower()
+        doc_number = str(item.get("doc_number") or "")
+        is_vbhn = (
+            doc_type in _VBHN_DOC_TYPES
+            or doc_uri.startswith("vn/vbhn/")
+            or bool(_VBHN_NUMBER_RE.search(doc_number))
+        )
+        enriched = dict(item)
+        enriched["is_vbhn"] = is_vbhn
+        enriched["is_reference_only"] = is_vbhn
+        enriched["vbhn_notice"] = (
+            "VBHN (Văn bản hợp nhất) — editorial consolidated reference only, "
+            "non-operative; cite the underlying operative statute and amending acts."
+            if is_vbhn
+            else None
+        )
+        annotated.append(enriched)
+    return annotated
+
+
+def format_catalog_chatter_html(
+    catalog_result: Mapping[str, Any],
+    *,
+    query: str | None = None,
+    max_items: int = 20,
+) -> str:
+    """Render an XSS-safe Odoo Chatter HTML summary for ``GET /v1/law/catalog`` results.
+
+    Visibly renders a degraded-mode warning banner (mentioning partial/fallback results
+    and ``Cache-Control: no-store``) whenever ``catalog_result.get("degraded")`` is ``True``,
+    and explicitly flags VBHN consolidated texts as non-operative editorial references.
+    """
+    trimmed_query = query.strip() if isinstance(query, str) and query.strip() else None
+    heading = (
+        f"[DOS Legal] Legal Catalog Results (q={trimmed_query})"
+        if trimmed_query
+        else "[DOS Legal] Legal Catalog Results"
+    )
+    parts = [f"<p><strong>{html.escape(heading)}</strong></p>"]
+
+    if catalog_result.get("degraded") is True:
+        warning_text = catalog_result.get("degraded_warning")
+        if not isinstance(warning_text, str) or not warning_text.strip():
+            warning_text = CATALOG_DEGRADED_WARNING
+        parts.append(
+            '<div class="alert alert-warning" role="alert">'
+            f"<strong>Degraded Mode Warning:</strong> {html.escape(warning_text)}"
+            "</div>"
+        )
+
+    raw_items = catalog_result.get("items")
+    items = raw_items if isinstance(raw_items, list) else []
+    if not items:
+        parts.append("<p>No matching legal documents found.</p>")
+        return "".join(parts)
+
+    rendered_rows: list[str] = []
+    for item in items[: max(1, int(max_items))]:
+        if not isinstance(item, dict):
+            continue
+        doc_number = str(item.get("doc_number") or item.get("doc_uri") or "Unknown")
+        title = str(item.get("title") or "")
+        status = str(item.get("effectiveness_status") or "unknown")
+        vbhn_tag = (
+            " [VBHN — editorial reference only, non-operative]"
+            if item.get("is_vbhn") is True
+            else ""
+        )
+        line = f"{doc_number} [{status}]{vbhn_tag}: {title}" if title else f"{doc_number} [{status}]{vbhn_tag}"
+        rendered_rows.append(f"<li>{html.escape(line)}</li>")
+
+    if rendered_rows:
+        parts.append(f"<ul>{''.join(rendered_rows)}</ul>")
     return "".join(parts)
 
 
@@ -1522,6 +1618,78 @@ class OdooDosLawBridge:
                 }
             )
         return verified
+
+    def browse_catalog(
+        self,
+        *,
+        q: str | None = None,
+        domain: str | None = None,
+        doc_type: str | None = None,
+        status: str | None = None,
+        year: int | None = None,
+        page: int = 1,
+        limit: int = 20,
+    ) -> dict[str, Any]:
+        """Browse the DOS Legal Core catalog via ``GET /v1/law/catalog``.
+
+        - Trims ``q``, omits whitespace-only ``q``, and raises ``ValueError`` BEFORE
+          issuing any HTTP request if trimmed ``q`` exceeds ``CATALOG_QUERY_MAX_LENGTH`` (160).
+        - Propagates ``degraded``, ``degraded_warning``, ``cache_control`` (``"no-store"``
+          when degraded), VBHN editorial reference flags, and XSS-safe ``chatter_html``.
+        """
+        params: dict[str, Any] = {}
+        normalized_q: str | None = None
+
+        if q is not None:
+            if not isinstance(q, str):
+                raise ValueError(
+                    f"Catalog query q must be a string of at most {CATALOG_QUERY_MAX_LENGTH} characters."
+                )
+            trimmed_q = q.strip()
+            if len(trimmed_q) > CATALOG_QUERY_MAX_LENGTH:
+                raise ValueError(
+                    f"Catalog query q must be at most {CATALOG_QUERY_MAX_LENGTH} characters after trimming."
+                )
+            if trimmed_q:
+                normalized_q = trimmed_q
+                params["q"] = trimmed_q
+
+        for key, raw_val in (("domain", domain), ("doc_type", doc_type), ("status", status)):
+            if raw_val is not None:
+                if not isinstance(raw_val, str):
+                    raise ValueError(f"{key} must be a string.")
+                trimmed_val = raw_val.strip()
+                if trimmed_val:
+                    params[key] = trimmed_val
+
+        if year is not None:
+            if isinstance(year, bool) or not isinstance(year, int) or year < 1945 or year > 2100:
+                raise ValueError("year must be an integer between 1945 and 2100.")
+            params["year"] = year
+
+        if isinstance(page, bool) or not isinstance(page, int) or page < 1:
+            raise ValueError("page must be a positive integer.")
+        if isinstance(limit, bool) or not isinstance(limit, int) or limit < 1 or limit > 100:
+            raise ValueError("limit must be an integer between 1 and 100.")
+        params["page"] = page
+        params["limit"] = limit
+
+        data = self._request_json("GET", "/catalog", query_params=params)
+        items = _annotate_catalog_items(data.get("items"))
+        degraded = data.get("degraded") is True
+        degraded_warning = CATALOG_DEGRADED_WARNING if degraded else None
+        cache_control = "no-store" if degraded else None
+
+        result: dict[str, Any] = {
+            **data,
+            "items": items,
+            "has_vbhn_references": any(item["is_vbhn"] for item in items),
+            "degraded": degraded,
+            "degraded_warning": degraded_warning,
+            "cache_control": cache_control,
+        }
+        result["chatter_html"] = format_catalog_chatter_html(result, query=normalized_q)
+        return result
 
     def enrich_webhook_for_chatter(
         self,

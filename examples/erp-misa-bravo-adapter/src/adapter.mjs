@@ -7,9 +7,11 @@
  *   - POST /v1/law/risk/lookup
  *   - POST /v1/law/compliance/impact
  *   - GET  /v1/law/case-law
+ *   - GET  /v1/law/catalog
  */
 
 import crypto from "node:crypto";
+import http from "node:http";
 import net from "node:net";
 
 export const DEFAULT_API_BASE_URL = "https://api.dos.ai/v1/law";
@@ -17,6 +19,9 @@ export const DEFAULT_REPLAY_TOLERANCE_SECONDS = 300;
 export const DEFAULT_TIMEOUT_MS = 10_000;
 export const MIN_SECRET_LENGTH = 16;
 export const CANONICAL_CASE_LAW_ORIGIN = "https://anle.toaan.gov.vn/";
+export const CATALOG_QUERY_MAX_LENGTH = 160;
+export const CATALOG_DEGRADED_WARNING =
+  "Cảnh báo chế độ suy giảm (Degraded mode): Danh mục pháp luật đang trả về kết quả tạm thời/một phần (partial/fallback results). Phản hồi này không được lưu cache (Cache-Control: no-store); vui lòng thử lại sau hoặc đối chiếu trực tiếp trên nguồn chính thức.";
 
 const TAX_CODE_PATTERN = /^(?:\d{10}|\d{10}-\d{3}|\d{12})$/;
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -61,6 +66,8 @@ const TAX_ACCOUNTING_DOMAINS = new Set([
 ]);
 
 const VALID_CASE_LAW_STATUSES = new Set(["active", "superseded", "revoked"]);
+const VBHN_DOC_TYPES = new Set(["vbhn", "consolidated"]);
+const VBHN_NUMBER_PATTERN = /\bVBHN\b/i;
 
 const ADVERSE_OVERALL_STATUSES = new Set([
   "tax_status_abnormal",
@@ -1181,6 +1188,143 @@ export function sanitizeCaseLawItems(caseLawResponse) {
 }
 
 // ---------------------------------------------------------------------------
+// GET /v1/law/catalog query validation, VBHN marking & degraded warning
+// ---------------------------------------------------------------------------
+
+function parseBoundedIntParam(raw, { name, min, max }) {
+  if (raw === undefined || raw === null || String(raw).trim() === "") {
+    return { valid: true, value: undefined };
+  }
+  if (typeof raw === "boolean") {
+    return { valid: false, message: `${name} must be an integer between ${min} and ${max}.` };
+  }
+  const str = String(raw).trim();
+  if (!/^\d+$/.test(str)) {
+    return { valid: false, message: `${name} must be an integer between ${min} and ${max}.` };
+  }
+  const parsed = Number(str);
+  if (!Number.isSafeInteger(parsed) || parsed < min || parsed > max) {
+    return { valid: false, message: `${name} must be an integer between ${min} and ${max}.` };
+  }
+  return { valid: true, value: parsed };
+}
+
+/**
+ * Validate and normalize GET /v1/law/catalog query parameters client-side
+ * before issuing any upstream HTTP request.
+ *
+ * - `q`: trimmed string, max 160 chars (`CATALOG_QUERY_MAX_LENGTH`).
+ *   Whitespace-only values are omitted; trimmed length > 160 is rejected.
+ * - Supports `domain`, `doc_type`, `status`, `year`, `page`, `limit`.
+ */
+export function normalizeCatalogQuery(params = {}) {
+  if (params === null || typeof params !== "object" || Array.isArray(params)) {
+    return {
+      valid: false,
+      code: "INVALID_CATALOG_QUERY",
+      message: "Catalog query parameters must be an object.",
+      query: null,
+    };
+  }
+
+  const query = {};
+
+  if (params.q !== undefined && params.q !== null) {
+    if (typeof params.q !== "string") {
+      return {
+        valid: false,
+        code: "INVALID_CATALOG_QUERY",
+        message: `Catalog query q must be a string of at most ${CATALOG_QUERY_MAX_LENGTH} characters.`,
+        query: null,
+      };
+    }
+    const trimmedQ = params.q.trim();
+    if (trimmedQ.length > CATALOG_QUERY_MAX_LENGTH) {
+      return {
+        valid: false,
+        code: "CATALOG_QUERY_TOO_LONG",
+        message: `Catalog query q must be at most ${CATALOG_QUERY_MAX_LENGTH} characters after trimming.`,
+        query: null,
+      };
+    }
+    if (trimmedQ.length > 0) {
+      query.q = trimmedQ;
+    }
+  }
+
+  for (const key of ["domain", "doc_type", "status"]) {
+    const rawVal = params[key];
+    if (rawVal === undefined || rawVal === null) continue;
+    if (typeof rawVal !== "string") {
+      return {
+        valid: false,
+        code: "INVALID_CATALOG_PARAM",
+        message: `${key} must be a string.`,
+        query: null,
+      };
+    }
+    const trimmed = rawVal.trim();
+    if (trimmed.length > 0) {
+      query[key] = trimmed;
+    }
+  }
+
+  const yearRes = parseBoundedIntParam(params.year, { name: "year", min: 1945, max: 2100 });
+  if (!yearRes.valid) {
+    return { valid: false, code: "INVALID_CATALOG_PARAM", message: yearRes.message, query: null };
+  }
+  if (yearRes.value !== undefined) {
+    query.year = yearRes.value;
+  }
+
+  const pageRes = parseBoundedIntParam(params.page, { name: "page", min: 1, max: 10_000 });
+  if (!pageRes.valid) {
+    return { valid: false, code: "INVALID_CATALOG_PARAM", message: pageRes.message, query: null };
+  }
+  if (pageRes.value !== undefined) {
+    query.page = pageRes.value;
+  }
+
+  const limitRes = parseBoundedIntParam(params.limit, { name: "limit", min: 1, max: 100 });
+  if (!limitRes.valid) {
+    return { valid: false, code: "INVALID_CATALOG_PARAM", message: limitRes.message, query: null };
+  }
+  if (limitRes.value !== undefined) {
+    query.limit = limitRes.value;
+  }
+
+  return { valid: true, code: "OK", message: null, query };
+}
+
+/**
+ * Annotate GET /v1/law/catalog items so VBHN (Văn bản hợp nhất) consolidated texts
+ * are explicitly flagged as editorial, non-operative references.
+ */
+export function annotateCatalogItems(items) {
+  if (!Array.isArray(items)) return [];
+  return items
+    .filter((item) => item && typeof item === "object")
+    .map((item) => {
+      const docType = typeof item.doc_type === "string" ? item.doc_type.trim().toLowerCase() : "";
+      const docUri = typeof item.doc_uri === "string" ? item.doc_uri.trim().toLowerCase() : "";
+      const docNumber = typeof item.doc_number === "string" ? item.doc_number : "";
+      const isVbhn =
+        VBHN_DOC_TYPES.has(docType) ||
+        docUri.startsWith("vn/vbhn/") ||
+        VBHN_NUMBER_PATTERN.test(docNumber);
+
+      return {
+        ...item,
+        is_vbhn: isVbhn,
+        is_reference_only: isVbhn,
+        vbhn_notice: isVbhn
+          ? "VBHN (Văn bản hợp nhất) — editorial consolidated reference only, non-operative; cite the underlying operative statute and amending acts."
+          : null,
+      };
+    });
+}
+
+// ---------------------------------------------------------------------------
 // ErpLegalAdapter client & webhook handler
 // ---------------------------------------------------------------------------
 
@@ -1296,6 +1440,111 @@ export class ErpLegalAdapter {
 
   searchCaseLaw(query = {}) {
     return this.#requestJson("/case-law", { method: "GET", query });
+  }
+
+  /**
+   * Browse the canonical DOS Legal Core catalog (`GET /v1/law/catalog`).
+   *
+   * - Validates `q` client-side (trim, omit whitespace-only, reject > 160 chars
+   *   with HTTP 400 BEFORE issuing any upstream HTTP call).
+   * - Propagates `degraded: true` with `degraded_warning` and `Cache-Control: no-store`.
+   * - Marks VBHN consolidated texts as non-operative editorial references.
+   */
+  async browseCatalog(params = {}) {
+    const normalized = normalizeCatalogQuery(params);
+    if (!normalized.valid) {
+      return {
+        ok: false,
+        status: 400,
+        headers: { "Cache-Control": "no-store" },
+        error: {
+          code: normalized.code,
+          status: 400,
+          message: normalized.message,
+        },
+        data: null,
+      };
+    }
+
+    const res = await this.#requestJson("/catalog", { method: "GET", query: normalized.query });
+    if (!res.ok) {
+      return {
+        ok: false,
+        status: res.status ?? 502,
+        headers: { "Cache-Control": "no-store" },
+        error: res.error,
+        data: null,
+      };
+    }
+
+    const degraded = res.data?.degraded === true;
+    const degradedWarning = degraded ? CATALOG_DEGRADED_WARNING : null;
+    const headers = degraded ? { "Cache-Control": "no-store" } : {};
+    const items = annotateCatalogItems(res.data?.items);
+
+    return {
+      ok: true,
+      status: res.status,
+      headers,
+      error: null,
+      data: {
+        ...res.data,
+        items,
+        has_vbhn_references: items.some((item) => item.is_vbhn),
+        degraded,
+        degraded_warning: degradedWarning,
+      },
+    };
+  }
+
+  /**
+   * Handle `GET /v1/erp/catalog` HTTP requests for MISA / Bravo ERP integrations.
+   * Rejects `q > 160` chars with HTTP 400 before calling upstream and sets
+   * `Cache-Control: no-store` whenever `degraded === true`.
+   */
+  async handleCatalogHttpRequest(req, res) {
+    const parsedUrl = new URL(req.url ?? "/", "http://127.0.0.1");
+    if (parsedUrl.pathname !== "/v1/erp/catalog") {
+      res.writeHead(404, { "Content-Type": "application/json; charset=utf-8" });
+      res.end(JSON.stringify({ ok: false, error: { code: "NOT_FOUND", message: "Route not found." } }));
+      return;
+    }
+    if ((req.method ?? "GET").toUpperCase() !== "GET") {
+      res.writeHead(405, {
+        "Content-Type": "application/json; charset=utf-8",
+        Allow: "GET",
+      });
+      res.end(
+        JSON.stringify({
+          ok: false,
+          error: { code: "METHOD_NOT_ALLOWED", message: "Only GET is supported on /v1/erp/catalog." },
+        }),
+      );
+      return;
+    }
+
+    const params = {};
+    for (const key of ["q", "domain", "doc_type", "status", "year", "page", "limit"]) {
+      const value = parsedUrl.searchParams.get(key);
+      if (value !== null) {
+        params[key] = value;
+      }
+    }
+
+    const result = await this.browseCatalog(params);
+    const responseHeaders = {
+      "Content-Type": "application/json; charset=utf-8",
+      ...result.headers,
+    };
+
+    if (!result.ok) {
+      res.writeHead(result.status ?? 502, responseHeaders);
+      res.end(JSON.stringify({ ok: false, error: result.error }));
+      return;
+    }
+
+    res.writeHead(200, responseHeaders);
+    res.end(JSON.stringify({ ok: true, ...result.data }));
   }
 
   async #evaluateNormalizedRecord(normalization) {
@@ -1508,4 +1757,45 @@ export class ErpLegalAdapter {
 
 export function createErpLegalAdapter(config) {
   return new ErpLegalAdapter(config);
+}
+
+/**
+ * Standalone helper to browse `GET /v1/law/catalog` using an existing adapter or config.
+ */
+export async function browseCatalog(adapterOrConfig, params = {}) {
+  const adapter =
+    adapterOrConfig instanceof ErpLegalAdapter
+      ? adapterOrConfig
+      : new ErpLegalAdapter(adapterOrConfig);
+  return adapter.browseCatalog(params);
+}
+
+/**
+ * Create a zero-dependency Node `http.Server` exposing `GET /v1/erp/catalog`
+ * backed by the provided `ErpLegalAdapter`.
+ */
+export function createErpHttpServer(adapterOrConfig) {
+  const adapter =
+    adapterOrConfig instanceof ErpLegalAdapter
+      ? adapterOrConfig
+      : new ErpLegalAdapter(adapterOrConfig);
+  return http.createServer((req, res) => {
+    void adapter.handleCatalogHttpRequest(req, res).catch((err) => {
+      if (!res.headersSent) {
+        res.writeHead(500, {
+          "Content-Type": "application/json; charset=utf-8",
+          "Cache-Control": "no-store",
+        });
+      }
+      res.end(
+        JSON.stringify({
+          ok: false,
+          error: {
+            code: "INTERNAL_ERROR",
+            message: redactSecrets(err instanceof Error ? err.message : String(err)),
+          },
+        }),
+      );
+    });
+  });
 }

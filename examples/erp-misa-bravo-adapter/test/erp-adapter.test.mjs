@@ -4,11 +4,17 @@ import { describe, it, before, after } from "node:test";
 
 import {
   CANONICAL_CASE_LAW_ORIGIN,
+  CATALOG_DEGRADED_WARNING,
+  CATALOG_QUERY_MAX_LENGTH,
   DeliveryReplayCache,
+  annotateCatalogItems,
   assertStrongSecret,
+  browseCatalog,
+  createErpHttpServer,
   createErpLegalAdapter,
   evaluateAccountingGate,
   normalizeBravoPayload,
+  normalizeCatalogQuery,
   normalizeMisaPayload,
   redactSecrets,
   signDosLegalWatchPayload,
@@ -330,6 +336,66 @@ describe("MISA AMIS / meInvoice & Bravo 8R3 ERP Adapter", () => {
             page: 1,
             limit: 10,
             facets: { domains: [], statuses: [], years: [] },
+          }),
+        );
+        return;
+      }
+
+      if (req.method === "GET" && url.pathname === "/v1/law/catalog") {
+        const qParam = url.searchParams.get("q") ?? "";
+        const isDegraded = qParam === "degraded-trigger" || url.searchParams.get("domain") === "degraded";
+        res.writeHead(200, {
+          "Content-Type": "application/json",
+          ...(isDegraded ? { "Cache-Control": "no-store" } : {}),
+        });
+        res.end(
+          JSON.stringify({
+            items: [
+              {
+                doc_uri: "vn/nd/2025/70-2025-nd-cp",
+                doc_number: "70/2025/NĐ-CP",
+                title: "Nghị định sửa đổi, bổ sung Nghị định 123/2020/NĐ-CP về hóa đơn, chứng từ",
+                doc_type: "decree",
+                doc_type_label: "Nghị định",
+                issuer: "Chính phủ",
+                issued_date: "2025-03-20",
+                effective_date: "2025-06-01",
+                domains: ["tax", "einvoice"],
+                effectiveness_status: "effective",
+                official_url: "https://vanban.chinhphu.vn/",
+                quality_tier: "gold",
+              },
+              {
+                doc_uri: "vn/vbhn/2025/05-vbhn-btc",
+                doc_number: "05/VBHN-BTC",
+                title: "Văn bản hợp nhất Nghị định quy định về hóa đơn, chứng từ",
+                doc_type: "vbhn",
+                doc_type_label: "Văn bản hợp nhất",
+                issuer: "Bộ Tài chính",
+                issued_date: "2025-07-10",
+                effective_date: null,
+                domains: ["tax", "einvoice"],
+                effectiveness_status: "effective",
+                official_url: "https://mof.gov.vn/",
+                quality_tier: "silver",
+              },
+            ],
+            pagination: {
+              page: Number(url.searchParams.get("page") ?? 1),
+              limit: Number(url.searchParams.get("limit") ?? 20),
+              total_items: 2,
+              total_pages: 1,
+            },
+            facets: {
+              total_documents: 2,
+              counts_by_domain: [{ key: "tax", label: "Thuế", count: 2 }],
+              counts_by_doc_type: [
+                { key: "decree", label: "Nghị định", count: 1 },
+                { key: "vbhn", label: "Văn bản hợp nhất", count: 1 },
+              ],
+            },
+            as_of_date: "2026-12-20",
+            degraded: isDegraded,
           }),
         );
         return;
@@ -775,5 +841,130 @@ describe("MISA AMIS / meInvoice & Bravo 8R3 ERP Adapter", () => {
     assert.equal(redactedObj.nested["X-DOS-Legal-Signature"], "[REDACTED]");
     assert.equal(redactedObj.nested.safeField, "0101234567");
     assert.equal(redactedObj.err.message.includes(fakeKey), false);
+  });
+
+  it("browseCatalog() validates q (1..160 chars), trims/omits whitespace-only, marks VBHN, and propagates degraded + Cache-Control: no-store", async () => {
+    assert.equal(CATALOG_QUERY_MAX_LENGTH, 160);
+    assert.ok(CATALOG_DEGRADED_WARNING.includes("Cache-Control: no-store"));
+
+    const adapter = createErpLegalAdapter({
+      apiKey: SYNTHETIC_API_KEY,
+      baseUrl,
+      allowLoopbackHttp: true,
+    });
+
+    // 1. Over-length q (> 160 chars after trim) rejected client-side BEFORE any upstream HTTP call
+    const beforeTooLong = recordedRequests.length;
+    const tooLongRes = await adapter.browseCatalog({
+      q: `   ${"đ".repeat(CATALOG_QUERY_MAX_LENGTH + 1)}   `,
+    });
+    assert.equal(tooLongRes.ok, false);
+    assert.equal(tooLongRes.status, 400);
+    assert.equal(tooLongRes.error.code, "CATALOG_QUERY_TOO_LONG");
+    assert.equal(recordedRequests.length, beforeTooLong);
+
+    // 2. Whitespace-only q omitted from upstream query string
+    const wsRes = await browseCatalog(adapter, { q: "   \t\n  ", domain: "tax" });
+    assert.equal(wsRes.ok, true);
+    assert.equal(wsRes.status, 200);
+    assert.equal(recordedRequests.at(-1).pathname, "/v1/law/catalog");
+    assert.equal("q" in recordedRequests.at(-1).searchParams, false);
+    assert.equal(recordedRequests.at(-1).searchParams.domain, "tax");
+    assert.equal(wsRes.data.degraded, false);
+    assert.equal(wsRes.data.degraded_warning, null);
+    assert.equal(wsRes.headers["Cache-Control"], undefined);
+
+    // 3. Exact 160-char q with surrounding whitespace trimmed and forwarded; VBHN marked non-operative
+    const exact160 = "đ".repeat(CATALOG_QUERY_MAX_LENGTH);
+    const exactRes = await adapter.browseCatalog({
+      q: `  ${exact160}  `,
+      domain: "tax",
+      doc_type: "decree",
+      status: "effective",
+      year: 2025,
+      page: 2,
+      limit: 10,
+    });
+    assert.equal(exactRes.ok, true);
+    const lastReq = recordedRequests.at(-1);
+    assert.equal(lastReq.searchParams.q, exact160);
+    assert.equal(lastReq.searchParams.doc_type, "decree");
+    assert.equal(lastReq.searchParams.status, "effective");
+    assert.equal(lastReq.searchParams.year, "2025");
+    assert.equal(lastReq.searchParams.page, "2");
+    assert.equal(lastReq.searchParams.limit, "10");
+
+    assert.equal(exactRes.data.has_vbhn_references, true);
+    assert.equal(exactRes.data.items[0].is_vbhn, false);
+    assert.equal(exactRes.data.items[0].is_reference_only, false);
+    assert.equal(exactRes.data.items[0].vbhn_notice, null);
+    assert.equal(exactRes.data.items[1].is_vbhn, true);
+    assert.equal(exactRes.data.items[1].is_reference_only, true);
+    assert.match(exactRes.data.items[1].vbhn_notice, /non-operative/i);
+
+    // 4. Degraded response propagates degraded: true, warning banner, and Cache-Control: no-store
+    const degradedRes = await adapter.browseCatalog({ q: "degraded-trigger" });
+    assert.equal(degradedRes.ok, true);
+    assert.equal(degradedRes.data.degraded, true);
+    assert.equal(degradedRes.data.degraded_warning, CATALOG_DEGRADED_WARNING);
+    assert.equal(degradedRes.headers["Cache-Control"], "no-store");
+
+    // 5. Direct helper sanity checks
+    assert.equal(normalizeCatalogQuery({ year: 1800 }).valid, false);
+    assert.equal(annotateCatalogItems([{ doc_number: "09/VBHN-BTC", doc_type: "other" }])[0].is_vbhn, true);
+  });
+
+  it("GET /v1/erp/catalog endpoint enforces q <= 160 HTTP 400 before upstream and sets Cache-Control: no-store when degraded", async () => {
+    const adapter = createErpLegalAdapter({
+      apiKey: SYNTHETIC_API_KEY,
+      baseUrl,
+      allowLoopbackHttp: true,
+    });
+    const erpServer = createErpHttpServer(adapter);
+    await new Promise((resolve) => erpServer.listen(0, "127.0.0.1", resolve));
+    const erpPort = erpServer.address().port;
+    const erpBase = `http://127.0.0.1:${erpPort}`;
+
+    try {
+      // 1. Normal catalog query
+      const okResp = await fetch(
+        `${erpBase}/v1/erp/catalog?q=${encodeURIComponent("  hóa đơn điện tử  ")}&domain=tax&year=2025&page=1&limit=10`,
+      );
+      assert.equal(okResp.status, 200);
+      assert.equal(okResp.headers.get("cache-control"), null);
+      const okJson = await okResp.json();
+      assert.equal(okJson.ok, true);
+      assert.equal(okJson.degraded, false);
+      assert.equal(okJson.degraded_warning, null);
+      assert.equal(okJson.has_vbhn_references, true);
+      assert.equal(recordedRequests.at(-1).searchParams.q, "hóa đơn điện tử");
+
+      // 2. q > 160 chars rejected with HTTP 400 BEFORE any upstream HTTP call
+      const beforeCount = recordedRequests.length;
+      const badResp = await fetch(
+        `${erpBase}/v1/erp/catalog?q=${encodeURIComponent("a".repeat(CATALOG_QUERY_MAX_LENGTH + 1))}`,
+      );
+      assert.equal(badResp.status, 400);
+      assert.equal(badResp.headers.get("cache-control"), "no-store");
+      const badJson = await badResp.json();
+      assert.equal(badJson.ok, false);
+      assert.equal(badJson.error.code, "CATALOG_QUERY_TOO_LONG");
+      assert.equal(recordedRequests.length, beforeCount);
+
+      // 3. degraded: true sets Cache-Control: no-store and returns degraded_warning
+      const degResp = await fetch(`${erpBase}/v1/erp/catalog?q=degraded-trigger`);
+      assert.equal(degResp.status, 200);
+      assert.equal(degResp.headers.get("cache-control"), "no-store");
+      const degJson = await degResp.json();
+      assert.equal(degJson.ok, true);
+      assert.equal(degJson.degraded, true);
+      assert.equal(degJson.degraded_warning, CATALOG_DEGRADED_WARNING);
+
+      // 4. Non-GET method rejected with HTTP 405
+      const postResp = await fetch(`${erpBase}/v1/erp/catalog`, { method: "POST" });
+      assert.equal(postResp.status, 405);
+    } finally {
+      await new Promise((resolve) => erpServer.close(resolve));
+    }
   });
 });

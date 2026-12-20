@@ -8,7 +8,7 @@ Bộ khởi đầu **không phụ thuộc thư viện bên thứ ba** (Python 3.
 
 | Tệp | Mục đích |
 | --- | --- |
-| [`odoo_dos_law_bridge.py`](./odoo_dos_law_bridge.py) | Cầu nối HTTP thuần stdlib, chuẩn hóa & kiểm tra MST/CCCD Việt Nam (`10`, `10-3`, `12` chữ số CCCD), rà soát nhà cung cấp `res.partner` (`POST /v1/law/risk/lookup`), cổng chặn hóa đơn đầu vào `account.move` theo cơ chế fail-closed (`POST /v1/law/risk/invoice-check`), xác thực webhook Legal Watch HMAC-SHA256, làm giàu ghi chú Chatter (`POST /v1/law/compliance/impact` tách bạch VBHN + `GET /v1/law/case-law`), lớp bảo vệ SSRF HTTPS/loopback (chặn chuyển hướng HTTP), và `redact_secrets`. |
+| [`odoo_dos_law_bridge.py`](./odoo_dos_law_bridge.py) | Cầu nối HTTP thuần stdlib, chuẩn hóa & kiểm tra MST/CCCD Việt Nam (`10`, `10-3`, `12` chữ số CCCD), rà soát nhà cung cấp `res.partner` (`POST /v1/law/risk/lookup`), cổng chặn hóa đơn đầu vào `account.move` theo cơ chế fail-closed (`POST /v1/law/risk/invoice-check`), xác thực webhook Legal Watch HMAC-SHA256, làm giàu ghi chú Chatter (`POST /v1/law/compliance/impact` tách bạch VBHN + `GET /v1/law/case-law`), tra cứu danh mục pháp luật (`GET /v1/law/catalog` hỗ trợ `q` <= 160 ký tự & cảnh báo `degraded` trên Chatter), lớp bảo vệ SSRF HTTPS/loopback (chặn chuyển hướng HTTP), và `redact_secrets`. |
 | [`odoo_addon_example/__manifest__.py.example`](./odoo_addon_example/__manifest__.py.example) | Mẫu manifest addon Odoo 17/18 phụ thuộc `account`, `l10n_vn`, và `mail`. |
 | [`odoo_addon_example/models/account_move.py.example`](./odoo_addon_example/models/account_move.py.example) | Mẫu kế thừa model Odoo 17/18 (`res.partner`, `account.move.action_post`) và controller nhận webhook `/dos_law/webhook/legal_watch`. |
 | [`test_odoo_bridge.py`](./test_odoo_bridge.py) | Bộ kiểm thử `unittest` chạy ngoại tuyến 100% với máy chủ giả lập DOS Legal Core trên loopback. |
@@ -21,6 +21,7 @@ Bộ khởi đầu **không phụ thuộc thư viện bên thứ ba** (Python 3.
 | Cổng kiểm duyệt trước khi ghi sổ `account.move` | `POST /v1/law/risk/invoice-check` | Đối chiếu theo đúng thời điểm `invoice_date` với lịch sử thông báo rủi ro thuế và ngưỡng thanh toán không dùng tiền mặt đã duyệt Gate 4 (20 triệu VND trước `2025-07-01`; 5 triệu VND từ `2025-07-01`). Bảo toàn phán quyết `issued_before_notice` (`decision="ALLOW_WITH_DOSSIER"`) và tự động chặn an toàn (`decision="HOLD"`, `block_posting=True`) khi gặp `HIGH`, `CRITICAL`, `UNVERIFIED`, quy tắc chưa duyệt Gate 4, hoặc lỗi HTTP không phải 2xx / lỗi mạng / chuyển hướng. |
 | Làm giàu tác động pháp lý trên Chatter | `POST /v1/law/compliance/impact` | Tách bạch rõ **văn bản sửa đổi, bổ sung có hiệu lực pháp lý** (`operative_amending_acts` / `amending_doc_number`) khỏi **Văn bản hợp nhất (VBHN)** (`consolidated_source_doc_number`, chỉ mang tính tham khảo biên tập, không làm phát sinh hiệu lực). Luôn giữ `human_review_required=True`. |
 | Bổ sung Án lệ TANDTC trên Chatter | `GET /v1/law/case-law` | Chỉ chấp nhận đường dẫn cổng chính thức `https://anle.toaan.gov.vn/` và bảo toàn trạng thái hiệu lực `status` (`active`, `superseded`, `revoked`), cảnh báo rõ nếu án lệ đã bị thay thế hoặc bãi bỏ. |
+| Tra cứu danh mục pháp luật (`q` + `degraded`) | `GET /v1/law/catalog` | Tự động cắt khoảng trắng `q`, bỏ qua chuỗi chỉ có khoảng trắng, ném `ValueError` trước khi gọi HTTP nếu `len(q) > 160` (`CATALOG_QUERY_MAX_LENGTH`), đánh dấu rõ VBHN chỉ mang tính tham khảo (`is_vbhn`, `is_reference_only`), và truyền `degraded: True` kèm `degraded_warning`, `Cache-Control: no-store`, cùng banner Chatter chống XSS (`format_catalog_chatter_html`). |
 
 ## Khởi chạy nhanh (Python độc lập)
 
@@ -49,6 +50,11 @@ decision = bridge.evaluate_vendor_bill(
 )
 if decision.block_posting:
     raise RuntimeError(f"HOLD: {decision.reason}")
+
+# 3. Tra cứu danh mục pháp luật với q (tối đa 160 ký tự) & cảnh báo chế độ suy giảm
+catalog = bridge.browse_catalog(q="hóa đơn điện tử", domain="tax", year=2025, page=1, limit=20)
+if catalog["degraded"]:
+    print(catalog["degraded_warning"])  # Cache-Control: no-store
 ```
 
 ## Cơ chế bảo mật

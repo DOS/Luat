@@ -12,6 +12,7 @@ Bộ mã nguồn khởi đầu bằng Node.js 22+ (không cần bất kỳ thư 
 | Xác thực HMAC ERP | [`src/adapter.mjs`](./src/adapter.mjs) | Xác thực chữ ký HMAC-SHA256 theo thời gian hằng số (`crypto.timingSafeEqual`) cho `X-MISA-Signature`, `X-Bravo-Signature`, `X-ERP-Signature`; từ chối khóa bí mật bị thiếu, ngắn hơn `16` ký tự hoặc mang giá trị giữ chỗ (placeholder). |
 | Cổng hạch toán Fail-Closed | [`src/adapter.mjs`](./src/adapter.mjs) | Trả về `decision: "HOLD"` và `block_posting: true` khi gặp rủi ro `HIGH`/`CRITICAL`, mã số thuế (MST/CCCD) sai định dạng, `gate4_approved !== true`, trạng thái rủi ro khác `no_adverse_record`, hoặc khi API upstream trả về mã lỗi ngoài 2xx. Bảo toàn ngoại lệ thời điểm lịch sử `issued_before_notice` (`ALLOW_WITH_DOSSIER`) kèm danh mục hồ sơ giải trình và ngày thông báo rủi ro phát sinh sau đó (`earliest_subsequent_adverse_notice_date`). |
 | Làm giàu Webhook Legal Watch | [`src/adapter.mjs`](./src/adapter.mjs) | Xác thực đầy đủ `X-DOS-Legal-Timestamp` (chống phát lại ±300 giây), khử trùng lặp UUID `X-DOS-Legal-Delivery-Id` (chỉ ghi nhận sau khi xác thực chữ ký hợp lệ), và `X-DOS-Legal-Signature: v1=...`. Tự động làm giàu bản tin pháp luật thuế/kế toán qua `POST /v1/law/compliance/impact` (tách bạch văn bản sửa đổi có hiệu lực pháp lý với Văn bản hợp nhất VBHN chỉ mang tính tham khảo) và `GET /v1/law/case-law` (kiểm tra nguồn chuẩn `https://anle.toaan.gov.vn/` và trạng thái hiệu lực `status` của Án lệ TANDTC). |
+| Tra cứu Danh mục Pháp luật (`q` + `degraded`) | [`src/adapter.mjs`](./src/adapter.mjs) | Cung cấp hàm `browseCatalog()` và endpoint HTTP `GET /v1/erp/catalog` (`createErpHttpServer`) hỗ trợ tham số tìm kiếm `q` (cắt khoảng trắng, tối đa `160` ký tự; bỏ qua nếu chỉ có khoảng trắng; từ chối bằng HTTP `400` trước khi gọi upstream nếu vượt `160` ký tự) cùng `domain`, `doc_type`, `status`, `year`, `page`, `limit` tới `GET /v1/law/catalog`. Đánh dấu rõ Văn bản hợp nhất (VBHN) chỉ mang tính tham khảo (`is_vbhn`, `is_reference_only`) và truyền đầy đủ `degraded: true`, cảnh báo `degraded_warning` kèm header `Cache-Control: no-store`. |
 | Chống SSRF & Ẩn bí mật | [`src/adapter.mjs`](./src/adapter.mjs) | Chỉ cho phép HTTPS công khai với `redirect: "error"` (chỉ mở HTTP loopback khi bật tường minh `allowLoopbackHttp: true` cho kiểm thử cục bộ) và tự động che khóa API, Bearer token, chữ ký webhook bằng `redactSecrets()`. |
 
 ## Chạy kiểm thử nhanh (100% Offline)
@@ -48,6 +49,18 @@ const watchResult = await adapter.handleLegalWatchWebhook({
   secret: process.env.DOS_LEGAL_WEBHOOK_SECRET,
   entityProfile: { entity_type: "sme", tax_method: "deduction" },
 });
+
+// 3. Tra cứu danh mục văn bản pháp luật với bộ lọc q (tối đa 160 ký tự) & chế độ suy giảm
+const catalog = await adapter.browseCatalog({
+  q: "hóa đơn điện tử",
+  domain: "tax",
+  year: 2025,
+  page: 1,
+  limit: 20,
+});
+if (catalog.ok && catalog.data.degraded) {
+  // Hiển thị cảnh báo catalog.data.degraded_warning và giữ header Cache-Control: no-store
+}
 ```
 
 ## Các Endpoint REST chuẩn được sử dụng
@@ -56,5 +69,6 @@ const watchResult = await adapter.handleLegalWatchWebhook({
 - `POST https://api.dos.ai/v1/law/risk/lookup` (`CheckBusinessRiskRequest`)
 - `POST https://api.dos.ai/v1/law/compliance/impact` (`AssessRegulatoryImpactRequest`)
 - `GET https://api.dos.ai/v1/law/case-law` (`CaseLawSearchOutput`)
+- `GET https://api.dos.ai/v1/law/catalog` (`BrowseCatalogOutput` — hỗ trợ `q` tối đa `160` ký tự và cờ `degraded` kèm `Cache-Control: no-store`)
 
 Xem bản tiếng Anh tại [`README.md`](./README.md).

@@ -18,6 +18,8 @@ import uuid
 
 from odoo_dos_law_bridge import (
     ANLE_PORTAL_PREFIX,
+    CATALOG_DEGRADED_WARNING,
+    CATALOG_QUERY_MAX_LENGTH,
     InvalidTaxCodeError,
     OdooDosLawBridge,
     REDACTED,
@@ -25,6 +27,7 @@ from odoo_dos_law_bridge import (
     WebhookReplayCache,
     WebhookVerificationError,
     classify_vn_tax_code,
+    format_catalog_chatter_html,
     normalize_vn_tax_code,
     redact_secrets,
     redact_text,
@@ -141,6 +144,62 @@ class _MockDosLawHandler(BaseHTTPRequestHandler):
                     "page": 1,
                     "limit": 5,
                     "facets": {"domains": [], "statuses": [], "years": []},
+                },
+            )
+            return
+
+        if parsed.path == "/v1/law/catalog":
+            q_val = (query.get("q") or [""])[0]
+            is_degraded = q_val == "degraded-trigger" or (query.get("domain") or [""])[0] == "degraded"
+            self._send_json(
+                200,
+                {
+                    "items": [
+                        {
+                            "doc_uri": "vn/nd/2025/70-2025-nd-cp",
+                            "doc_number": "70/2025/NĐ-CP",
+                            "title": "Nghị định về hóa đơn <script>alert(1)</script>",
+                            "doc_type": "decree",
+                            "doc_type_label": "Nghị định",
+                            "issuer": "Chính phủ",
+                            "issued_date": "2025-03-20",
+                            "effective_date": "2025-06-01",
+                            "domains": ["tax", "einvoice"],
+                            "effectiveness_status": "effective",
+                            "official_url": "https://vanban.chinhphu.vn/",
+                            "quality_tier": "gold",
+                        },
+                        {
+                            "doc_uri": "vn/vbhn/2025/05-vbhn-btc",
+                            "doc_number": "05/VBHN-BTC",
+                            "title": "Văn bản hợp nhất Nghị định về hóa đơn, chứng từ",
+                            "doc_type": "vbhn",
+                            "doc_type_label": "Văn bản hợp nhất",
+                            "issuer": "Bộ Tài chính",
+                            "issued_date": "2025-07-10",
+                            "effective_date": None,
+                            "domains": ["tax", "einvoice"],
+                            "effectiveness_status": "effective",
+                            "official_url": "https://mof.gov.vn/",
+                            "quality_tier": "silver",
+                        },
+                    ],
+                    "pagination": {
+                        "page": int((query.get("page") or ["1"])[0]),
+                        "limit": int((query.get("limit") or ["20"])[0]),
+                        "total_items": 2,
+                        "total_pages": 1,
+                    },
+                    "facets": {
+                        "total_documents": 2,
+                        "counts_by_domain": [{"key": "tax", "label": "Thuế", "count": 2}],
+                        "counts_by_doc_type": [
+                            {"key": "decree", "label": "Nghị định", "count": 1},
+                            {"key": "vbhn", "label": "Văn bản hợp nhất", "count": 1},
+                        ],
+                    },
+                    "as_of_date": "2026-12-20",
+                    "degraded": is_degraded,
                 },
             )
             return
@@ -478,6 +537,62 @@ class _MockDosLawHandler(BaseHTTPRequestHandler):
                     "source_version_ids": ["01950000-0000-7000-8000-000000000302"],
                     "human_review_required": True,
                     "warnings": [],
+                },
+            )
+            return
+
+        if parsed.path == "/v1/law/catalog":
+            q_val = (query.get("q") or [""])[0]
+            is_degraded = q_val == "degraded-trigger" or (query.get("domain") or [""])[0] == "degraded"
+            self._send_json(
+                200,
+                {
+                    "items": [
+                        {
+                            "doc_uri": "vn/nd/2025/70-2025-nd-cp",
+                            "doc_number": "70/2025/NĐ-CP",
+                            "title": "Nghị định về hóa đơn <script>alert(1)</script>",
+                            "doc_type": "decree",
+                            "doc_type_label": "Nghị định",
+                            "issuer": "Chính phủ",
+                            "issued_date": "2025-03-20",
+                            "effective_date": "2025-06-01",
+                            "domains": ["tax", "einvoice"],
+                            "effectiveness_status": "effective",
+                            "official_url": "https://vanban.chinhphu.vn/",
+                            "quality_tier": "gold",
+                        },
+                        {
+                            "doc_uri": "vn/vbhn/2025/05-vbhn-btc",
+                            "doc_number": "05/VBHN-BTC",
+                            "title": "Văn bản hợp nhất Nghị định về hóa đơn, chứng từ",
+                            "doc_type": "vbhn",
+                            "doc_type_label": "Văn bản hợp nhất",
+                            "issuer": "Bộ Tài chính",
+                            "issued_date": "2025-07-10",
+                            "effective_date": None,
+                            "domains": ["tax", "einvoice"],
+                            "effectiveness_status": "effective",
+                            "official_url": "https://mof.gov.vn/",
+                            "quality_tier": "silver",
+                        },
+                    ],
+                    "pagination": {
+                        "page": int((query.get("page") or ["1"])[0]),
+                        "limit": int((query.get("limit") or ["20"])[0]),
+                        "total_items": 2,
+                        "total_pages": 1,
+                    },
+                    "facets": {
+                        "total_documents": 2,
+                        "counts_by_domain": [{"key": "tax", "label": "Thuế", "count": 2}],
+                        "counts_by_doc_type": [
+                            {"key": "decree", "label": "Nghị định", "count": 1},
+                            {"key": "vbhn", "label": "Văn bản hợp nhất", "count": 1},
+                        ],
+                    },
+                    "as_of_date": "2026-12-20",
+                    "degraded": is_degraded,
                 },
             )
             return
@@ -919,6 +1034,91 @@ class TestOdooDosLawBridge(unittest.TestCase):
         self.assertEqual(nested["api_key"], REDACTED)
         self.assertEqual(nested["nested"]["signing_secret"], REDACTED)
         self.assertEqual(nested["nested"]["safe"], "ok")
+
+    # ------------------------------------------------------------------
+    # GET /v1/law/catalog Search Filter (q) & Degraded Warning Tests
+    # ------------------------------------------------------------------
+
+    def test_browse_catalog_q_validation_vbhn_and_degraded_chatter(self) -> None:
+        self.assertEqual(CATALOG_QUERY_MAX_LENGTH, 160)
+        self.assertIn("Cache-Control: no-store", CATALOG_DEGRADED_WARNING)
+
+        # 1. Over-length q (> 160 chars after trim) raises ValueError BEFORE any HTTP request
+        before_count = len(_MockDosLawHandler.recorded_requests)
+        with self.assertRaises(ValueError):
+            self.bridge.browse_catalog(q="  " + ("đ" * (CATALOG_QUERY_MAX_LENGTH + 1)) + "  ")
+        self.assertEqual(len(_MockDosLawHandler.recorded_requests), before_count)
+
+        # Non-string q or invalid year/page/limit also raises ValueError before HTTP
+        with self.assertRaises(ValueError):
+            self.bridge.browse_catalog(q=123)  # type: ignore[arg-type]
+        with self.assertRaises(ValueError):
+            self.bridge.browse_catalog(year=True)  # type: ignore[arg-type]
+        with self.assertRaises(ValueError):
+            self.bridge.browse_catalog(limit=0)
+        self.assertEqual(len(_MockDosLawHandler.recorded_requests), before_count)
+
+        # 2. Whitespace-only q is omitted from upstream query params
+        ws_res = self.bridge.browse_catalog(q="   \t\n  ", domain="tax")
+        last_req = _MockDosLawHandler.recorded_requests[-1]
+        self.assertEqual(last_req["method"], "GET")
+        self.assertEqual(last_req["path"], "/v1/law/catalog")
+        self.assertNotIn("q", last_req["query"])
+        self.assertEqual(last_req["query"]["domain"], ["tax"])
+        self.assertFalse(ws_res["degraded"])
+        self.assertIsNone(ws_res["degraded_warning"])
+        self.assertIsNone(ws_res["cache_control"])
+
+        # 3. Exact 160-char q with surrounding whitespace trimmed and forwarded; VBHN flagged
+        exact_160 = "đ" * CATALOG_QUERY_MAX_LENGTH
+        ok_res = self.bridge.browse_catalog(
+            q=f"  {exact_160}  ",
+            domain="tax",
+            doc_type="decree",
+            status="effective",
+            year=2025,
+            page=2,
+            limit=10,
+        )
+        req_exact = _MockDosLawHandler.recorded_requests[-1]
+        self.assertEqual(req_exact["query"]["q"], [exact_160])
+        self.assertEqual(req_exact["query"]["doc_type"], ["decree"])
+        self.assertEqual(req_exact["query"]["status"], ["effective"])
+        self.assertEqual(req_exact["query"]["year"], ["2025"])
+        self.assertEqual(req_exact["query"]["page"], ["2"])
+        self.assertEqual(req_exact["query"]["limit"], ["10"])
+
+        self.assertTrue(ok_res["has_vbhn_references"])
+        self.assertFalse(ok_res["items"][0]["is_vbhn"])
+        self.assertFalse(ok_res["items"][0]["is_reference_only"])
+        self.assertIsNone(ok_res["items"][0]["vbhn_notice"])
+        self.assertTrue(ok_res["items"][1]["is_vbhn"])
+        self.assertTrue(ok_res["items"][1]["is_reference_only"])
+        self.assertIn("non-operative", ok_res["items"][1]["vbhn_notice"])
+
+        # Chatter HTML escapes XSS and flags VBHN without showing degraded banner on normal response
+        self.assertNotIn("<script>", ok_res["chatter_html"])
+        self.assertIn("&lt;script&gt;", ok_res["chatter_html"])
+        self.assertIn("VBHN — editorial reference only, non-operative", ok_res["chatter_html"])
+        self.assertNotIn("alert-warning", ok_res["chatter_html"])
+
+        # 4. Degraded response propagates degraded=True, warning, cache_control=no-store, and Chatter banner
+        deg_res = self.bridge.browse_catalog(q="degraded-trigger")
+        self.assertTrue(deg_res["degraded"])
+        self.assertEqual(deg_res["degraded_warning"], CATALOG_DEGRADED_WARNING)
+        self.assertEqual(deg_res["cache_control"], "no-store")
+        self.assertIn('class="alert alert-warning"', deg_res["chatter_html"])
+        self.assertIn("Cache-Control: no-store", deg_res["chatter_html"])
+
+        # Direct format_catalog_chatter_html XSS escaping check on query & custom warning
+        custom_html = format_catalog_chatter_html(
+            {"degraded": True, "degraded_warning": "<b>partial</b>", "items": []},
+            query="<img src=x>",
+        )
+        self.assertNotIn("<img", custom_html)
+        self.assertIn("&lt;img src=x&gt;", custom_html)
+        self.assertIn("&lt;b&gt;partial&lt;/b&gt;", custom_html)
+        self.assertIn("No matching legal documents found.", custom_html)
 
 
 if __name__ == "__main__":
