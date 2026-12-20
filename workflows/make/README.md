@@ -12,6 +12,8 @@ Ready-to-import **Make.com** scenario blueprints connecting directly to **DOS Le
 |---|---|
 | [`law-search-and-verify.blueprint.json`](./law-search-and-verify.blueprint.json) | Receives a Vietnamese legal query via Webhook, sanitizes `query`/`limit`/`as_of_date`/`domains`, calls `POST https://api.dos.ai/v1/law/search`, gates on `confidence != "insufficient_evidence"`, verifies the top citation via `POST https://api.dos.ai/v1/law/citations/verify` (`supported` / `partially_supported`), and returns a grounded Vietnamese response with Canonical URI (`node_uri`), `version_id`, and `official_url` (failing closed otherwise). |
 | [`legal-watch-webhook-alert.blueprint.json`](./legal-watch-webhook-alert.blueprint.json) | Receives Legal Watch webhook events with raw request bytes (`JSON pass-through`) and headers, rejects unconfigured placeholder secrets, verifies `X-DOS-Legal-Timestamp` (±300s replay window, `WEBHOOK_REPLAY_EXPIRED`), `X-DOS-Legal-Delivery-Id` (UUID), and `X-DOS-Legal-Signature` (`v1=<hex(HMAC-SHA256(secret, "<timestamp>.<rawBody>"))>`), then routes Vietnamese alerts to enabled **Telegram**, **Slack**, or **Email** channels. |
+| [`regulatory-impact-and-precedents-watch.blueprint.json`](./regulatory-impact-and-precedents-watch.blueprint.json) | Extends Legal Watch HMAC-SHA256 webhook verification with automatic enrichment: calls `POST https://api.dos.ai/v1/law/compliance/impact` (deterministic before-vs-after regulatory impact delta + `impact_basis` + `human_review_required: true`) and `GET https://api.dos.ai/v1/law/case-law` (linked active Supreme People's Court Precedents / Án lệ TANDTC by `doc_uri`), then routes enriched Vietnamese compliance alerts to enabled **Telegram**, **Slack**, or **Email** channels. |
+| [`invoice-vendor-risk-check.blueprint.json`](./invoice-vendor-risk-check.blueprint.json) | ERP/e-invoice payment gate webhook: validates Vietnamese `seller_tax_id` / `tax_code` (10-digit MST, 10-3 branch MST, or 12-digit CCCD HKD; fails closed HTTP `400` on invalid input), calls `POST https://api.dos.ai/v1/law/risk/invoice-check` (`handleErrors: false`), and branches cleanly across `LOW`/`MEDIUM` approved payment (`decision: "PASS"`, `block_payment: false`), `HIGH`/`CRITICAL` or unapproved-rule hold (`decision: "HOLD"`, `block_payment: true` + optional alerts), and upstream non-2xx fail-closed `HOLD`. |
 
 ---
 
@@ -55,8 +57,48 @@ Ready-to-import **Make.com** scenario blueprints connecting directly to **DOS Le
 
 ---
 
+## Scenario 3: Import Regulatory Impact & Precedents Watch (`regulatory-impact-and-precedents-watch.blueprint.json`)
+
+1. In Make.com, create a new scenario and choose **More (`...`) → Import Blueprint**, then upload [`regulatory-impact-and-precedents-watch.blueprint.json`](./regulatory-impact-and-precedents-watch.blueprint.json).
+2. Configure **Legal Watch Webhook** with **Get request headers: `Yes`** and **JSON pass-through: `Yes`** (same HMAC-SHA256 + ±300s replay + UUID delivery-ID verification as Scenario 2).
+3. Open **Configure Secret, Entity Profile, Channels & Extract Headers**:
+   - Replace `<DOS_WEBHOOK_SECRET>` with your `signing_secret_once` (minimum 16 characters). Unconfigured placeholder secrets fail closed with HTTP `401`.
+   - Set `entity_type` to match your organization (`sme`, `hkd`, `llc`, `jsc`, `fdi`, `individual`, or `other`; defaults to `"sme"`).
+   - Enable only the notification channel(s) you connect (`enable_telegram`, `enable_slack`, `enable_email` all default to `"false"`).
+4. Open both enrichment HTTP modules (**Assess Regulatory Impact** calling `POST https://api.dos.ai/v1/law/compliance/impact` and **Lookup Linked Supreme Court Precedents** calling `GET https://api.dos.ai/v1/law/case-law?doc_uri=...&status=active&limit=5`):
+   - Replace `dos_sk_<your_key>` in the `Authorization` header with your unified `dos_sk_...` key.
+   - Keep **`Evaluate all states as errors`** disabled (`handleErrors: false`) so non-2xx API responses still deliver a fail-closed `MANUAL_REVIEW_REQUIRED` alert rather than crashing the webhook execution.
+5. Turn the scenario **ON**. Every verified Legal Watch event immediately responds HTTP `200` to `api.dos.ai`, runs deterministic before-vs-after regulatory impact analysis (`date_a` = 90 days before `effective_from` / today; `date_b` = `effective_from` / today), checks active Supreme People's Court Precedents (Án lệ TANDTC), flags `unmapped_text_change` and `human_review_required: true`, and dispatches the enriched Vietnamese compliance alert.
+
+---
+
+## Scenario 4: Import Invoice & Vendor Risk Check (`invoice-vendor-risk-check.blueprint.json`)
+
+1. In Make.com, create a new scenario and choose **More (`...`) → Import Blueprint**, then upload [`invoice-vendor-risk-check.blueprint.json`](./invoice-vendor-risk-check.blueprint.json).
+2. Click **ERP Invoice Webhook Trigger** → **Create a webhook** to obtain your ERP payment-gate Webhook URL.
+3. Open **Check Invoice Vendor Risk** (`POST https://api.dos.ai/v1/law/risk/invoice-check`):
+   - Replace `dos_sk_<your_key>` in the `Authorization` header with your unified `dos_sk_...` key *(paid tier required for Business Risk endpoints)*.
+   - Keep **`Parse response`** enabled (`Yes`) and **`Evaluate all states as errors`** disabled (`handleErrors: false`) so upstream errors (`400`/`401`/`402`/`429`/`503`) route to the fail-closed `HOLD` response.
+4. *(Optional)* In **Normalize & Validate MST & Invoice Payload**, enable Telegram, Slack, or Email hold alerts (`enable_telegram`, `enable_slack`, `enable_email` default to `"false"`) to notify Finance/Compliance whenever a payment is placed on `HOLD`.
+5. Click **Run once** and send a test `POST` JSON payload from your ERP or accounting system (`seller_tax_id`/`tax_code` and calendar-valid `invoice_date` `YYYY-MM-DD` are required; invalid optional `invoice_amount_vnd` or `invoice_type` values also fail closed with HTTP `400` and `decision: "HOLD"`):
+   ```json
+   {
+     "seller_tax_id": "0101234567",
+     "invoice_date": "2026-01-15",
+     "invoice_amount_vnd": 12500000,
+     "invoice_type": "vat_einvoice",
+     "invoice_number": "1C26TAA-00001234"
+   }
+   ```
+6. Inspect the payment gate response:
+   - **`LOW` / `MEDIUM` Approved (`decision: "PASS"`, `block_payment: false`):** Only returned when HTTP `200`, `temporal_verdict` is `no_notice_recorded_verify_directly` or `issued_before_notice`, `applicable_regime.gate4_approved === true`, `business_risk_summary.overall_status === "no_adverse_record"`, and `triggering_notices` is empty. Includes cashless-payment threshold guidance (`cashless_threshold_vnd`, `cashless_proof_required`).
+   - **`HIGH` / `CRITICAL` Hold (`decision: "HOLD"`, `block_payment: true`):** Returned for `issued_during_adverse_notice_window` (`CRITICAL`), abnormal/unverified/not-found sellers, unapproved Gate 4 rules, or non-empty `triggering_notices` (`HIGH`), with optional Finance/Compliance alerts.
+   - **Upstream Error Fail-Closed (`decision: "HOLD"`, `block_payment: true`):** Any non-200 upstream status (`400`/`401`/`402`/`429`/`503`) blocks automatic disbursement and requires manual review. *(Note: `handleErrors: false` covers non-2xx HTTP responses; network/timeout errors still raise a Make execution error, so configure your ERP caller to treat any non-200 or timed-out webhook response as fail-closed `HOLD`.)*
+
+---
+
 ## Security & Secret Hygiene
 
 - **Never commit real keys or webhook secrets:** Always keep `dos_sk_...` and `DOS_WEBHOOK_SECRET` inside your private Make scenario or Make Team variables — never commit filled blueprints back into source control.
 - **Server-bound tenant isolation:** `tenant_org_id` is always resolved server-side on `api.dos.ai` from your verified key and must never be added to request payloads.
-- **Anti-hallucination fail-closed gate:** The Search & Verify blueprint checks `confidence != "insufficient_evidence"` and non-empty `evidence`, then gates output on `verify` returning `supported` or `partially_supported`, preserving Canonical URIs (`node_uri`) and `official_url`.
+- **Anti-hallucination & fail-closed gates:** Every HTTP module sets `handleErrors: false` so non-2xx responses flow to explicit fail-closed refusal/`HOLD` branches, preserving Canonical URIs (`node_uri`), `official_url`, and `human_review_required: true`.
