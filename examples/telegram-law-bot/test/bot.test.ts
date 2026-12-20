@@ -892,6 +892,8 @@ test("validators: MST (10, 10-3, 12 CCCD), ISO calendar date, case-law slug, and
   assert.equal(isCaseLawSlugInput("an-le-so-01-2016-al"), true);
   assert.equal(isCaseLawSlugInput("AN-LE-SO-70-2023-AL"), true);
   assert.equal(isCaseLawSlugInput("thue"), false);
+  assert.equal(isCaseLawSlugInput("thue-gtgt"), false);
+  assert.equal(isCaseLawSlugInput("hop-dong"), false);
   assert.equal(isCaseLawSlugInput("tranh chấp đất đai"), false);
   assert.equal(isCaseLawSlugInput("-an-le-01"), false);
 
@@ -975,6 +977,24 @@ test("/anle <slug> calls getCaseLawPrecedent and renders revoked status + verifi
   assert.ok(text.includes("vn/bl/1999/15-1999-qh10/art-93"));
   assert.ok(text.includes("https://anle.toaan.gov.vn/"));
   assert.ok(text.includes("không thay thế văn bản quy phạm pháp luật"));
+
+  // Slug 404 falls back cleanly to keyword search
+  const fallbackSearches: string[] = [];
+  const fallbackSpy = createSpyTelegram();
+  await handleTelegramUpdate(makeTelegramUpdate("/anle an-le-999-2099-al"), {
+    lawClient: createMockLawClient({
+      async getCaseLawPrecedent() {
+        throw new DosLawApiError("Not found", 404, { error: { code: "NOT_FOUND" } }, "NOT_FOUND");
+      },
+      async searchCaseLawPrecedents(input) {
+        fallbackSearches.push(input?.q ?? "");
+        return makeCaseLawSearchOutput();
+      },
+    }),
+    telegram: fallbackSpy.sender,
+  });
+  assert.deepEqual(fallbackSearches, ["an-le-999-2099-al"]);
+  assert.ok(fallbackSpy.sent[0]!.text.includes("Tra cứu Án lệ TANDTC"));
 });
 
 test("/mst validates 10, 10-3, 12-digit CCCD MSTs, renders PASS vs HOLD, and fails closed on errors", async () => {
@@ -1089,6 +1109,22 @@ test("/hoadon parses arguments, preserves point-in-time issued_before_notice, re
     });
   }
 
+  // Vietnamese dot thousands separators must never be misparsed as decimals
+  const parsedDotThousands20k = parseInvoiceCommandArgs("0101234567 2025-06-15 20.000");
+  assert.equal(parsedDotThousands20k.ok, true);
+  if (parsedDotThousands20k.ok) {
+    assert.equal(parsedDotThousands20k.params.invoice_amount_vnd, 20_000);
+  }
+  const parsedDotThousands25m = parseInvoiceCommandArgs(
+    "0101234567 2025-06-15 vat_einvoice 25.000.000"
+  );
+  assert.equal(parsedDotThousands25m.ok, true);
+  if (parsedDotThousands25m.ok) {
+    assert.equal(parsedDotThousands25m.params.invoice_amount_vnd, 25_000_000);
+  }
+  assert.equal(parseInvoiceCommandArgs("0101234567 2025-06-15 20.5").ok, false);
+  assert.equal(parseInvoiceCommandArgs("0101234567 2025-06-15 20.000.00").ok, false);
+
   const parsedBadDate = parseInvoiceCommandArgs("0101234567 2025-02-30");
   assert.equal(parsedBadDate.ok, false);
 
@@ -1179,6 +1215,28 @@ test("/hoadon parses arguments, preserves point-in-time issued_before_notice, re
   );
   assert.ok(holdSpy.sent[0]!.text.includes("CHẶN THANH TOÁN (HOLD)"));
   assert.ok(holdSpy.sent[0]!.text.includes("TB-999/CT"));
+
+  // 4b. Degraded business_risk_summary under no_notice_recorded_verify_directly -> fail-closed HOLD
+  const degradedSpy = createSpyTelegram();
+  await handleTelegramUpdate(
+    makeTelegramUpdate("/hoadon 0101234567 2025-06-15 vat_einvoice 25000000"),
+    {
+      lawClient: createMockLawClient({
+        checkInvoiceVendorRisk: async () =>
+          makeInvoiceVendorRiskResponse({
+            temporal_verdict: "no_notice_recorded_verify_directly",
+            business_risk_summary: makeBusinessRiskResponse({
+              entity_profile: {
+                ...makeBusinessRiskResponse().entity_profile,
+                degraded: true,
+              },
+            }),
+          }),
+      }),
+      telegram: degradedSpy.sender,
+    }
+  );
+  assert.ok(degradedSpy.sent[0]!.text.includes("CHẶN THANH TOÁN (HOLD)"));
 
   // 5. Fail-closed HOLD on API 503 error
   const failSpy = createSpyTelegram();

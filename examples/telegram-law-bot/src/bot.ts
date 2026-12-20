@@ -147,24 +147,35 @@ export function isValidIsoCalendarDate(raw: string): boolean {
 }
 
 /**
- * Returns `true` when `/anle` input is a kebab-case precedent slug (e.g. `an-le-so-01-2016-al`).
+ * Returns `true` when `/anle` input looks like a kebab-case precedent slug containing a digit
+ * (e.g. `an-le-so-01-2016-al`), avoiding false positives on hyphenated search terms like `thue-gtgt`.
  */
 export function isCaseLawSlugInput(raw: string): boolean {
   const normalized = raw.trim().toLowerCase();
   return (
     normalized.length >= 3 &&
     normalized.length <= 160 &&
-    CASE_LAW_SLUG_INPUT_RE.test(normalized)
+    CASE_LAW_SLUG_INPUT_RE.test(normalized) &&
+    /\d/.test(normalized)
   );
 }
 
 function parseNonNegativeVndAmount(raw: string): number | null {
-  const cleaned = raw.trim().replace(/[_,]/g, "");
-  if (!/^\d+(?:\.\d+)?$/.test(cleaned)) {
+  const trimmed = raw.trim();
+  let digitsOnly: string | null = null;
+
+  if (/^\d{1,3}(?:\.\d{3})+$/.test(trimmed)) {
+    digitsOnly = trimmed.replaceAll(".", "");
+  } else if (/^\d{1,3}(?:,\d{3})+$/.test(trimmed)) {
+    digitsOnly = trimmed.replaceAll(",", "");
+  } else if (/^\d+(?:_\d+)*$/.test(trimmed)) {
+    digitsOnly = trimmed.replaceAll("_", "");
+  } else {
     return null;
   }
-  const num = Number(cleaned);
-  if (!Number.isFinite(num) || num < 0) {
+
+  const num = Number(digitsOnly);
+  if (!Number.isSafeInteger(num) || num < 0) {
     return null;
   }
   return num;
@@ -627,8 +638,18 @@ async function resolveReplyForCommand(
       }
       if (isCaseLawSlugInput(parsed.args)) {
         const slug = parsed.args.trim().toLowerCase();
-        const detail = await options.lawClient.getCaseLawPrecedent(slug);
-        return formatCaseLawDetailResult(detail);
+        try {
+          const detail = await options.lawClient.getCaseLawPrecedent(slug);
+          return formatCaseLawDetailResult(detail);
+        } catch (err) {
+          if (
+            !isDosLawApiError(err) ||
+            (err.status !== 404 && err.code !== "NOT_FOUND")
+          ) {
+            throw err;
+          }
+          // Fall back to keyword search when a slug-like input is not found directly.
+        }
       }
       const query = parsed.args.trim().slice(0, 300);
       const results = await options.lawClient.searchCaseLawPrecedents({

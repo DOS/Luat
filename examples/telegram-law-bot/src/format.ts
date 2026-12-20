@@ -593,8 +593,7 @@ function formatCaseLawSummaryItemHtml(
   index: number
 ): string {
   const statusLabel = CASE_LAW_STATUS_LABELS[item.status] ?? escapeHtml(item.status);
-  const domainLabel =
-    CASE_LAW_DOMAIN_LABELS[item.domain_slug] ?? escapeHtml(item.domain_slug);
+  const domainLabel = CASE_LAW_DOMAIN_LABELS[item.domain_slug] ?? item.domain_slug;
   const effectiveInfo = item.effective_date
     ? ` · Hiệu lực: ${escapeHtml(item.effective_date)}`
     : item.promulgated_date
@@ -652,7 +651,7 @@ export function formatCaseLawDetailResult(
   const statusLabel =
     CASE_LAW_STATUS_LABELS[detail.status] ?? escapeHtml(detail.status);
   const domainLabel =
-    CASE_LAW_DOMAIN_LABELS[detail.domain_slug] ?? escapeHtml(detail.domain_slug);
+    CASE_LAW_DOMAIN_LABELS[detail.domain_slug] ?? detail.domain_slug;
 
   const metaParts: string[] = [
     `🏷️ Lĩnh vực: <b>${escapeHtml(domainLabel)}</b>`,
@@ -722,7 +721,7 @@ export function formatCaseLawDetailResult(
 
 function formatRiskSignalLineHtml(signal: RiskEvidenceSignal): string {
   const typeLabel =
-    RISK_NOTICE_TYPE_LABELS[signal.notice_type] ?? escapeHtml(signal.notice_type);
+    RISK_NOTICE_TYPE_LABELS[signal.notice_type] ?? signal.notice_type;
   const amountPart =
     typeof signal.amount_vnd === "number" && Number.isFinite(signal.amount_vnd)
       ? ` · Số tiền: <b>${escapeHtml(formatVndAmount(signal.amount_vnd))}</b>`
@@ -772,11 +771,9 @@ export function formatBusinessRiskResult(
 
   const profile = result.entity_profile;
   const entityKindLabel =
-    BUSINESS_ENTITY_KIND_LABELS[profile.entity_kind] ??
-    escapeHtml(profile.entity_kind);
+    BUSINESS_ENTITY_KIND_LABELS[profile.entity_kind] ?? profile.entity_kind;
   const overallLabel =
-    BUSINESS_RISK_OVERALL_LABELS[result.overall_status] ??
-    escapeHtml(result.overall_status);
+    BUSINESS_RISK_OVERALL_LABELS[result.overall_status] ?? result.overall_status;
   const taxStatusText = profile.tax_status_verbatim
     ? `${escapeHtml(profile.tax_status_code)} — ${escapeHtml(truncatePlainText(profile.tax_status_verbatim, 140))}`
     : escapeHtml(profile.tax_status_code);
@@ -889,6 +886,13 @@ function classifyInvoiceDecisionHtml(
   }
 
   if (result.temporal_verdict === "no_notice_recorded_verify_directly") {
+    const summary = result.business_risk_summary;
+    if (!summary || isBusinessRiskHold(summary)) {
+      return {
+        decisionBadge: `🛑 <b>CHẶN THANH TOÁN (HOLD)</b>`,
+        note: `Hồ sơ người bán đang ở trạng thái bất thường, chưa xác minh hoặc dữ liệu nguồn bị suy giảm (degraded) — áp dụng nguyên tắc an toàn fail-closed.`,
+      };
+    }
     return {
       decisionBadge: `✅ <b>ĐẠT (PASS)</b>`,
     };
@@ -919,13 +923,13 @@ export function formatInvoiceVendorRiskResult(
   const { decisionBadge, note } = classifyInvoiceDecisionHtml(result);
   const verdictLabel =
     INVOICE_TEMPORAL_VERDICT_LABELS[result.temporal_verdict] ??
-    escapeHtml(result.temporal_verdict);
+    result.temporal_verdict;
 
   const summary = result.business_risk_summary;
   const sellerProfile = summary?.entity_profile;
   const sellerOverallLabel = summary
     ? BUSINESS_RISK_OVERALL_LABELS[summary.overall_status] ??
-      escapeHtml(summary.overall_status)
+      summary.overall_status
     : undefined;
 
   const headerLines = [
@@ -958,7 +962,7 @@ export function formatInvoiceVendorRiskResult(
     if (result.applicable_regime.gate4_approved) {
       const cashlessLabel =
         CASHLESS_PROOF_LABELS[result.applicable_regime.cashless_proof_required] ??
-        escapeHtml(result.applicable_regime.cashless_proof_required);
+        result.applicable_regime.cashless_proof_required;
       blocks.push(
         [
           `💳 <b>Chế độ thanh toán áp dụng:</b> ${escapeHtml(truncatePlainText(result.applicable_regime.regime_label, 160))}`,
