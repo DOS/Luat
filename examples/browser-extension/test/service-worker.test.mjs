@@ -16,6 +16,7 @@ import {
   maskApiKey,
   redactSecrets,
   registerServiceWorker,
+  sanitizeForSession,
 } from "../src/service-worker.mjs";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -136,7 +137,9 @@ function createMockChrome() {
   return { chromeApi, listeners, calls, local, session };
 }
 
-function sendMockMessage(listener, message, sender = { id: "luat-ext-test-id" }) {
+const DEFAULT_SENDER = Object.freeze({ id: "luat-ext-test-id" });
+
+function sendMockMessage(listener, message, sender = DEFAULT_SENDER) {
   return new Promise((resolve) => {
     const keepAlive = listener(message, sender, (response) => {
       resolve({ keepAlive, response });
@@ -395,16 +398,18 @@ describe("service-worker.mjs — mocked chromeApi lifecycle", () => {
     });
     assert.equal(afterClear.response.pendingLookup, null);
 
-    // Successful lookup persists sanitized result in session storage
+    // Successful lookup persists sanitized result in session storage and ignores baseUrl overrides
     const okLookup = await sendMockMessage(onMessage, {
       type: MESSAGE_TYPES.LOOKUP,
       query: "Luật Doanh nghiệp 2020",
       mode: "dos-law-citation",
+      baseUrl: "http://127.0.0.1:9999",
     });
     assert.equal(okLookup.response.ok, true);
     assert.equal(okLookup.response.data.status, "effective");
     assert.equal("apiKey" in okLookup.response.data, false);
     assert.equal(receivedLookups[0].apiKey, "dos_sk_live_topsecret999");
+    assert.equal(receivedLookups[0].baseUrl, "https://api.dos.ai");
 
     const lastResult = session.store.get(STORAGE_KEYS.LAST_RESULT);
     assert.equal(lastResult.requestId, "req-lookup-1");
@@ -423,21 +428,61 @@ describe("service-worker.mjs — mocked chromeApi lifecycle", () => {
     assert.match(errLookup.response.error, /\[REDACTED_TOKEN\]/);
   });
 
-  it("rejects messages from unauthorized extension senders", async () => {
+  it("skips success badge and reports error when storage.session.set rejects on context menu click", async () => {
+    const { chromeApi, listeners, calls } = createMockChrome();
+    const errors = [];
+    chromeApi.storage.session.set = async () => {
+      throw new Error("Quota exceeded for dos_sk_secret12345");
+    };
+
+    registerServiceWorker(chromeApi, {
+      onError: (msg) => errors.push(msg),
+    });
+
+    await listeners.onContextMenuClicked[0](
+      { menuItemId: "dos-law-auto", selectionText: "Điều 1" },
+      { windowId: 7 },
+    );
+
+    assert.equal(calls.badgeText.length, 0, "Must not set OK badge when session write fails");
+    assert.equal(calls.alarmsCreate.length, 0, "Must not schedule badge clear alarm on failure");
+    assert.equal(errors.length, 1);
+    assert.equal(errors[0].includes("dos_sk_"), false);
+  });
+
+  it("rejects messages from unauthorized, missing-id, or content-script tab senders", async () => {
     const { chromeApi, listeners } = createMockChrome();
     registerServiceWorker(chromeApi);
     const onMessage = listeners.onMessage[0];
 
-    const res = await sendMockMessage(
-      onMessage,
-      { type: MESSAGE_TYPES.GET_CONFIG },
+    for (const badSender of [
       { id: "malicious-other-ext" },
-    );
-    assert.equal(res.response.ok, false);
-    assert.match(res.response.error, /Unauthorized/i);
+      {},
+      null,
+      { id: "luat-ext-test-id", tab: { id: 99 } },
+    ]) {
+      const res = await sendMockMessage(
+        onMessage,
+        { type: MESSAGE_TYPES.GET_CONFIG },
+        badSender,
+      );
+      assert.equal(res.response.ok, false);
+      assert.match(res.response.error, /Unauthorized/i);
+    }
+
+    const undefinedSenderRes = await new Promise((resolve) => {
+      const keepAlive = onMessage(
+        { type: MESSAGE_TYPES.GET_CONFIG },
+        undefined,
+        (response) => resolve({ keepAlive, response }),
+      );
+      assert.equal(keepAlive, true);
+    });
+    assert.equal(undefinedSenderRes.response.ok, false);
+    assert.match(undefinedSenderRes.response.error, /Unauthorized/i);
   });
 
-  it("exports pure URL validation and redaction helpers", () => {
+  it("exports pure URL validation, redaction, and session sanitization helpers", () => {
     assert.equal(isAllowedApiBaseUrl("https://api.dos.ai"), true);
     assert.equal(isAllowedApiBaseUrl("https://beta-api.dos.ai"), true);
     assert.equal(isAllowedApiBaseUrl("http://localhost:3000"), true);
@@ -448,5 +493,16 @@ describe("service-worker.mjs — mocked chromeApi lifecycle", () => {
     assert.equal(maskApiKey("dos_sk_1234567890"), "dos_sk_****7890");
     assert.equal(maskApiKey("short"), "****");
     assert.equal(redactSecrets("key=dos_sk_abc123"), "key=[REDACTED_API_KEY]");
+    assert.equal(redactSecrets("x-api-key: secret_val"), "x-api-key: [REDACTED_API_KEY]");
+    assert.equal(redactSecrets("Bearer abc+def/ghi=="), "Bearer [REDACTED_TOKEN]");
+
+    const sanitized = sanitizeForSession({
+      ok: true,
+      "x-api-key": "strip-me",
+      access_token: "strip-me-too",
+      note: "token dos_sk_xyz987",
+    });
+    assert.deepEqual(sanitized, { ok: true, note: "token [REDACTED_API_KEY]" });
+    assert.equal(sanitizeForSession({ nested: "dos_sk_deep" }, 9), null);
   });
 });

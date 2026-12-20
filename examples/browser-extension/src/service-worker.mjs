@@ -59,8 +59,9 @@ export const MESSAGE_TYPES = Object.freeze({
 });
 
 const ALLOWED_HTTPS_HOSTS = Object.freeze(["api.dos.ai", "beta-api.dos.ai"]);
-const ALLOWED_LOOPBACK_HOSTS = Object.freeze(["localhost", "127.0.0.1", "[::1]", "::1"]);
+const ALLOWED_LOOPBACK_HOSTS = Object.freeze(["localhost", "127.0.0.1", "[::1]"]);
 const VALID_MENU_IDS = Object.freeze(CONTEXT_MENU_ITEMS.map((item) => item.id));
+const SENSITIVE_KEY_PATTERN = /^(x[-_])?api[-_]?key$|^authorization$|^access[-_]?token$|^secret$/i;
 
 /**
  * Validates that an API base URL is pinned strictly to api.dos.ai, beta-api.dos.ai,
@@ -121,7 +122,7 @@ export function redactSecrets(input) {
   }
   return input
     .replace(/dos_sk_[A-Za-z0-9_-]+/gi, "[REDACTED_API_KEY]")
-    .replace(/(Bearer\s+)[A-Za-z0-9._-]+/gi, "$1[REDACTED_TOKEN]")
+    .replace(/(Bearer\s+)\S+/gi, "$1[REDACTED_TOKEN]")
     .replace(/(x-api-key\s*[:=]\s*)\S+/gi, "$1[REDACTED_API_KEY]");
 }
 
@@ -154,8 +155,11 @@ export function sanitizeError(err) {
  * Recursively redacts secret patterns from data before persisting into chrome.storage.session.
  */
 export function sanitizeForSession(value, depth = 0) {
-  if (depth > 8 || value === null || value === undefined) {
-    return value ?? null;
+  if (depth > 8) {
+    return null;
+  }
+  if (value === null || value === undefined) {
+    return null;
   }
   if (typeof value === "string") {
     return redactSecrets(value);
@@ -169,8 +173,7 @@ export function sanitizeForSession(value, depth = 0) {
   if (typeof value === "object") {
     const clean = {};
     for (const [key, entry] of Object.entries(value)) {
-      const lowerKey = key.toLowerCase();
-      if (lowerKey === "apikey" || lowerKey === "api_key" || lowerKey === "authorization") {
+      if (SENSITIVE_KEY_PATTERN.test(key)) {
         continue;
       }
       clean[key] = sanitizeForSession(entry, depth + 1);
@@ -227,7 +230,7 @@ export function registerServiceWorker(chromeApi, deps = {}) {
       : () =>
           typeof globalThis.crypto?.randomUUID === "function"
             ? globalThis.crypto.randomUUID()
-            : `req-${Date.now()}`;
+            : `req-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
   const performLookup =
     typeof deps.performLookup === "function" ? deps.performLookup : performDynamicLookup;
 
@@ -293,16 +296,31 @@ export function registerServiceWorker(chromeApi, deps = {}) {
 
     try {
       // Initiate sidePanel.open synchronously before any await to preserve the MV3 user gesture.
-      const tasks = [];
-      if (tab?.windowId != null && typeof chromeApi.sidePanel?.open === "function") {
-        tasks.push(chromeApi.sidePanel.open({ windowId: tab.windowId }));
-      }
-      tasks.push(
-        chromeApi.storage.session.set({
-          [STORAGE_KEYS.PENDING_LOOKUP]: pendingLookup,
-        }),
+      const hasOpen =
+        tab?.windowId != null && typeof chromeApi.sidePanel?.open === "function";
+      const openPromise = hasOpen
+        ? chromeApi.sidePanel.open({ windowId: tab.windowId })
+        : null;
+      const storagePromise = chromeApi.storage.session.set({
+        [STORAGE_KEYS.PENDING_LOOKUP]: pendingLookup,
+      });
+
+      const results = await Promise.allSettled(
+        openPromise ? [openPromise, storagePromise] : [storagePromise],
       );
-      await Promise.allSettled(tasks);
+      const openResult = openPromise ? results[0] : null;
+      const storageResult = openPromise ? results[1] : results[0];
+
+      if (openResult?.status === "rejected" && typeof deps.onError === "function") {
+        deps.onError(sanitizeError(openResult.reason));
+      }
+
+      if (storageResult.status === "rejected") {
+        if (typeof deps.onError === "function") {
+          deps.onError(sanitizeError(storageResult.reason));
+        }
+        return;
+      }
 
       if (typeof chromeApi.action?.setBadgeBackgroundColor === "function") {
         await chromeApi.action.setBadgeBackgroundColor({ color: BADGE_COLOR });
@@ -340,8 +358,7 @@ export function registerServiceWorker(chromeApi, deps = {}) {
   async function processMessage(message, sender) {
     if (
       chromeApi.runtime?.id &&
-      sender?.id &&
-      sender.id !== chromeApi.runtime.id
+      (sender?.id !== chromeApi.runtime.id || sender?.tab != null)
     ) {
       return { ok: false, error: "Unauthorized message sender." };
     }
@@ -403,10 +420,7 @@ export function registerServiceWorker(chromeApi, deps = {}) {
         }
 
         const storedConfig = await readStoredConfig();
-        const baseUrl =
-          message.baseUrl !== undefined
-            ? normalizeApiBaseUrl(message.baseUrl)
-            : storedConfig.baseUrl;
+        const baseUrl = storedConfig.baseUrl;
         const mode =
           typeof message.mode === "string"
             ? message.mode
