@@ -88,9 +88,6 @@ public final class CanonicalUri {
     private static final Pattern OFFICIAL_GOV_VN_HOST_PATTERN =
         Pattern.compile("\\A(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\\.)+gov\\.vn\\z");
 
-    private static final Pattern OFFICIAL_STATUTORY_HOST_PATTERN =
-        Pattern.compile("\\A(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\\.)*(?:vbpl|quochoi)\\.vn\\z");
-
     private CanonicalUri() {
     }
 
@@ -269,7 +266,7 @@ public final class CanonicalUri {
     /**
      * Sanitizes an official Vietnamese government template download URL.
      * Enforces HTTPS-only, max 2048 characters, no ASCII control characters or whitespace,
-     * no embedded credentials, default HTTPS port (empty or {@code 443}), and an official
+     * no embedded credentials, default HTTPS port (no explicit port or explicit {@code 443}), and an official
      * hostname matching {@code *.gov.vn}, {@code vbpl.vn}, or {@code quochoi.vn}.
      *
      * @param rawUrl candidate download URL (may be {@code null})
@@ -322,7 +319,8 @@ public final class CanonicalUri {
         }
         String lowerHost = host.toLowerCase(Locale.ROOT);
         if (!OFFICIAL_GOV_VN_HOST_PATTERN.matcher(lowerHost).matches()
-            && !OFFICIAL_STATUTORY_HOST_PATTERN.matcher(lowerHost).matches()) {
+            && !"vbpl.vn".equals(lowerHost)
+            && !"quochoi.vn".equals(lowerHost)) {
             return null;
         }
         return trimmed;

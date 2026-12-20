@@ -783,6 +783,8 @@ public final class TestRunner {
         assertEquals(null, CanonicalUri.sanitizeOfficialGovDownloadUrl("https://evil-gov.vn/mau.docx"), "evil-gov.vn rejected");
         assertEquals(null, CanonicalUri.sanitizeOfficialGovDownloadUrl("https://dichvucong.gov.vn.evil.com/mau.docx"), "gov.vn suffix hijack rejected");
         assertEquals(null, CanonicalUri.sanitizeOfficialGovDownloadUrl("https://vbpl.vn.evil.com/mau.docx"), "vbpl.vn suffix hijack rejected");
+        assertEquals(null, CanonicalUri.sanitizeOfficialGovDownloadUrl("https://www.vbpl.vn/FileData/mau.doc"), "vbpl.vn subdomain rejected");
+        assertEquals(null, CanonicalUri.sanitizeOfficialGovDownloadUrl("https://sub.quochoi.vn/forms/mau.html"), "quochoi.vn subdomain rejected");
         assertEquals(null, CanonicalUri.sanitizeOfficialGovDownloadUrl("https://user:pass@dichvucong.gov.vn/mau.docx"), "credentials rejected");
         assertEquals(null, CanonicalUri.sanitizeOfficialGovDownloadUrl("https://dichvucong.gov.vn:8443/mau.docx"), "non-443 port rejected");
         assertEquals(null, CanonicalUri.sanitizeOfficialGovDownloadUrl("https://dichvucong.gov.vn/mau 01.docx"), "whitespace rejected");

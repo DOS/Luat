@@ -118,9 +118,6 @@ public static partial class CanonicalUri
     [GeneratedRegex(@"\A(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+gov\.vn\z", RegexOptions.CultureInvariant)]
     private static partial Regex OfficialGovVnHostPattern();
 
-    [GeneratedRegex(@"\A(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)*(?:vbpl|quochoi)\.vn\z", RegexOptions.CultureInvariant)]
-    private static partial Regex OfficialStatutoryHostPattern();
-
     /// <summary>
     /// Normalizes a raw Vietnamese legal document number (e.g., <c>"123/2020/NĐ-CP"</c>)
     /// into a canonical lowercase ASCII hyphenated slug (<c>"123-2020-nd-cp"</c>).
@@ -289,7 +286,7 @@ public static partial class CanonicalUri
     /// <summary>
     /// Sanitizes an official Vietnamese government template download URL.
     /// Enforces HTTPS-only, max 2048 characters, no ASCII control characters or whitespace,
-    /// no embedded credentials, default HTTPS port (empty or <c>443</c>), and an official
+    /// no embedded credentials, default HTTPS port (no explicit port or explicit <c>443</c>), and an official
     /// hostname matching <c>*.gov.vn</c>, <c>vbpl.vn</c>, or <c>quochoi.vn</c>.
     /// </summary>
     /// <param name="rawUrl">Candidate download URL (may be <see langword="null"/>).</param>
@@ -368,7 +365,7 @@ public static partial class CanonicalUri
             return null;
         }
 
-        if (!OfficialGovVnHostPattern().IsMatch(host) && !OfficialStatutoryHostPattern().IsMatch(host))
+        if (!OfficialGovVnHostPattern().IsMatch(host) && host is not ("vbpl.vn" or "quochoi.vn"))
         {
             return null;
         }

@@ -2433,6 +2433,8 @@ static async Task TestTemplatesRestMcpAndValidationAsync()
     Assert.True(CanonicalUri.SanitizeOfficialGovDownloadUrl("https://evil-gov.vn/mau.docx") is null, "evil-gov.vn rejected");
     Assert.True(CanonicalUri.SanitizeOfficialGovDownloadUrl("https://dichvucong.gov.vn.evil.com/mau.docx") is null, "gov.vn suffix hijack rejected");
     Assert.True(CanonicalUri.SanitizeOfficialGovDownloadUrl("https://vbpl.vn.evil.com/mau.docx") is null, "vbpl.vn suffix hijack rejected");
+    Assert.True(CanonicalUri.SanitizeOfficialGovDownloadUrl("https://www.vbpl.vn/FileData/mau.doc") is null, "vbpl.vn subdomain rejected");
+    Assert.True(CanonicalUri.SanitizeOfficialGovDownloadUrl("https://sub.quochoi.vn/forms/mau.html") is null, "quochoi.vn subdomain rejected");
     Assert.True(CanonicalUri.SanitizeOfficialGovDownloadUrl("https://user:pass@dichvucong.gov.vn/mau.docx") is null, "credentials rejected");
     Assert.True(CanonicalUri.SanitizeOfficialGovDownloadUrl("https://dichvucong.gov.vn:8443/mau.docx") is null, "non-443 port rejected");
     Assert.True(CanonicalUri.SanitizeOfficialGovDownloadUrl("https://dichvucong.gov.vn/mau 01.docx") is null, "whitespace rejected");
