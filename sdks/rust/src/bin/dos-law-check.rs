@@ -140,7 +140,9 @@ fn run_cli(args: &[String]) -> i32 {
         "templates" => run_templates(&args[1..]),
         "catalog" => run_catalog(&args[1..]),
         other => {
-            eprintln!("Error: unknown command {other:?}. Run `dos-law-check --help` for usage.");
+            build_redactor_from_raw_args(args).stderr(&format!(
+                "Error: unknown command {other:?}. Run `dos-law-check --help` for usage."
+            ));
             EXIT_USAGE
         }
     }
@@ -244,6 +246,34 @@ fn redact_bearer_tokens(input: &str) -> String {
         }
     }
     out
+}
+
+fn build_redactor_from_raw_args(args: &[String]) -> Redactor {
+    let mut secrets: Vec<Option<String>> = Vec::new();
+    let mut i = 0;
+    while i < args.len() {
+        let arg = &args[i];
+        if let Some(val) = arg.strip_prefix("--api-key=") {
+            secrets.push(Some(val.to_string()));
+        } else if arg == "--api-key" && i + 1 < args.len() {
+            secrets.push(Some(args[i + 1].clone()));
+            i += 1;
+        } else if let Some(env_name) = arg.strip_prefix("--api-key-env=") {
+            let trimmed = env_name.trim();
+            if !trimmed.is_empty() {
+                secrets.push(env::var(trimmed).ok());
+            }
+        } else if arg == "--api-key-env" && i + 1 < args.len() {
+            let trimmed = args[i + 1].trim();
+            if !trimmed.is_empty() {
+                secrets.push(env::var(trimmed).ok());
+            }
+            i += 1;
+        }
+        i += 1;
+    }
+    secrets.push(env::var(DEFAULT_API_KEY_ENV).ok());
+    Redactor::new(secrets)
 }
 
 fn build_redactor_from_parsed(parsed: &ParsedArgs) -> Redactor {
@@ -997,7 +1027,7 @@ fn run_doctor(args: &[String]) -> i32 {
     ) {
         Ok(p) => p,
         Err(msg) => {
-            eprintln!("{msg}");
+            build_redactor_from_raw_args(args).stderr(&msg);
             return EXIT_USAGE;
         }
     };
@@ -1475,7 +1505,7 @@ fn run_mcp_test(args: &[String]) -> i32 {
     ) {
         Ok(p) => p,
         Err(msg) => {
-            eprintln!("{msg}");
+            build_redactor_from_raw_args(args).stderr(&msg);
             return EXIT_USAGE;
         }
     };
@@ -1836,7 +1866,7 @@ fn run_templates(args: &[String]) -> i32 {
     ) {
         Ok(p) => p,
         Err(msg) => {
-            eprintln!("{msg}");
+            build_redactor_from_raw_args(args).stderr(&msg);
             return EXIT_USAGE;
         }
     };
@@ -2512,7 +2542,7 @@ fn run_catalog(args: &[String]) -> i32 {
     ) {
         Ok(p) => p,
         Err(msg) => {
-            eprintln!("{msg}");
+            build_redactor_from_raw_args(args).stderr(&msg);
             return EXIT_USAGE;
         }
     };

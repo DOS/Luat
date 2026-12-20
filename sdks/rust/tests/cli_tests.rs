@@ -191,6 +191,18 @@ fn version_and_help_flags_work() {
 
     let unknown = run_cmd(&["does-not-exist"], &[]);
     assert_eq!(unknown.status.code(), Some(2));
+
+    // Secret redaction on unknown command & parse errors
+    let secret = "dos_sk_parse_error_secret_999";
+    let leak_cmd = run_cmd(&[secret], &[]);
+    assert_eq!(leak_cmd.status.code(), Some(2));
+    assert!(!stderr_str(&leak_cmd).contains(secret));
+    assert!(stderr_str(&leak_cmd).contains("dos_sk_[REDACTED]"));
+
+    let leak_flag = run_cmd(&["doctor", &format!("--json={secret}")], &[]);
+    assert_eq!(leak_flag.status.code(), Some(2));
+    assert!(!stderr_str(&leak_flag).contains(secret));
+    assert!(stderr_str(&leak_flag).contains("dos_sk_[REDACTED]"));
 }
 
 #[test]
