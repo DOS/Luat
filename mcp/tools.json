@@ -1,4 +1,13 @@
-{
+{{
+  "mcpServers": {
+    "luat-app": {
+      "url": "https://api.dos.ai/mcp/law",
+      "headers": {
+        "Authorization": "Bearer <dos_sk_cfrkAc9MFjg4yfmR5Q77DsAoy29Kb6Z9>"
+      }
+    }
+  }
+}
   "protocolVersion": "2025-03-26",
   "transport": "streamable-http",
   "endpoint": "https://api.dos.ai/mcp/law",
