@@ -32,7 +32,21 @@ from .client import (
     HttpTransport,
     _validate_jurisdiction_filters,
 )
-from .types import CatalogDocTypeInput, JurisdictionScope, SearchInScope
+from .types import (
+    CASE_LAW_DOMAINS,
+    CASE_LAW_STATUSES,
+    TEMPLATE_SOURCE_FILTERS,
+    TEMPLATE_STATUS_FILTERS,
+    CatalogDocTypeInput,
+    JurisdictionScope,
+    SearchInScope,
+)
+from .uri import (
+    is_valid_case_law_slug,
+    is_valid_document_uri,
+    is_valid_template_id,
+    sanitize_official_gov_download_url,
+)
 from .connector_templates import (
     SUPPORTED_INIT_CLIENTS,
     get_connector_template,
@@ -1760,12 +1774,771 @@ def _handle_mcp_test(args: argparse.Namespace, runtime: CliRuntime) -> int:
     return 0 if report["ok"] else 1
 
 
+def _resolve_optional_query_arg(
+    positional: str | None,
+    flag_value: str | None,
+    *,
+    max_length: int,
+    stderr: TextIO,
+    redact: Callable[[str], str],
+) -> tuple[bool, str | None]:
+    if positional is not None and flag_value is not None:
+        _emit_line(
+            stderr,
+            "Error: pass either positional <query> or --query, not both.",
+            redact,
+        )
+        return False, None
+    raw = positional if positional is not None else flag_value
+    if raw is None:
+        return True, None
+    cleaned = raw.strip()
+    if not cleaned or len(cleaned) > max_length:
+        _emit_line(
+            stderr,
+            f"Error: query must be between 1 and {max_length} characters after trimming.",
+            redact,
+        )
+        return False, None
+    return True, cleaned
+
+
+def _format_template_detail(
+    detail: Mapping[str, Any],
+    stdout: TextIO,
+    redact: Callable[[str], str],
+) -> None:
+    title = detail.get("title") or "(untitled)"
+    template_id = detail.get("id") or ""
+    status = detail.get("effectiveness_status") or "unknown"
+    source_type = detail.get("source_type") or ""
+    form_code = detail.get("form_code")
+    header = f"{title} [{status}, {source_type}]"
+    if form_code:
+        header = f"{title} ({form_code}) [{status}, {source_type}]"
+    _emit_line(stdout, header, redact)
+    meta_parts = [f"ID: {template_id}"]
+    if detail.get("as_of_date"):
+        meta_parts.append(f"As of: {detail['as_of_date']}")
+    if detail.get("domain"):
+        meta_parts.append(f"Domain: {detail['domain']}")
+    if detail.get("issuing_body"):
+        meta_parts.append(f"Issuer: {detail['issuing_body']}")
+    _emit_line(stdout, " | ".join(meta_parts), redact)
+
+    basis_parts: list[str] = []
+    if detail.get("legal_basis_doc_number"):
+        basis_parts.append(str(detail["legal_basis_doc_number"]))
+    if detail.get("legal_basis_doc_uri"):
+        basis_parts.append(f"({detail['legal_basis_doc_uri']})")
+    if basis_parts:
+        _emit_line(stdout, f"Legal basis: {' '.join(basis_parts)}", redact)
+
+    file_parts: list[str] = []
+    if detail.get("file_name"):
+        file_parts.append(str(detail["file_name"]))
+    if detail.get("file_type"):
+        file_parts.append(f"[{detail['file_type']}]")
+    if file_parts:
+        _emit_line(stdout, f"File: {' '.join(file_parts)}", redact)
+
+    if detail.get("download_url"):
+        _emit_line(stdout, f"Download: {detail['download_url']}", redact)
+    if detail.get("source_url"):
+        _emit_line(stdout, f"Source: {detail['source_url']}", redact)
+
+    legal_bases = detail.get("legal_bases")
+    if isinstance(legal_bases, list) and legal_bases:
+        _emit_line(stdout, f"Legal bases ({len(legal_bases)}):", redact)
+        for basis in legal_bases:
+            if not isinstance(basis, Mapping):
+                continue
+            b_num = basis.get("doc_number") or basis.get("doc_uri") or "-"
+            b_uri = basis.get("doc_uri") or ""
+            b_status = basis.get("effectiveness_status") or "unknown"
+            b_title = basis.get("doc_title")
+            suffix = f" — {b_title}" if b_title else ""
+            _emit_line(
+                stdout,
+                f"  - {b_num} ({b_uri}) [{b_status}]{suffix}",
+                redact,
+            )
+
+    preview = detail.get("preview_text")
+    if isinstance(preview, str) and preview.strip():
+        compact = " ".join(preview.split())
+        snippet = compact if len(compact) <= 280 else compact[:277] + "..."
+        _emit_line(stdout, f"Preview: {snippet}", redact)
+
+
+def _handle_templates(args: argparse.Namespace, runtime: CliRuntime) -> int:
+    raw_api_key, _, _ = _resolve_api_key(
+        explicit_api_key=args.api_key,
+        api_key_env=args.api_key_env,
+        env=runtime.env,
+    )
+    redact = create_redactor(raw_api_key, runtime.env.get(DEFAULT_API_KEY_ENV))
+
+    mode_count = sum(
+        1
+        for flag in (args.validate_id, args.check_url, args.template_id)
+        if flag is not None
+    )
+    if mode_count > 1:
+        _emit_line(
+            runtime.stderr,
+            "Error: --validate-id, --check-url, and --id are mutually exclusive.",
+            redact,
+        )
+        return 1
+
+    # Zero-network offline validator: --validate-id
+    if args.validate_id is not None:
+        raw_id = str(args.validate_id)
+        valid = is_valid_template_id(raw_id)
+        normalized = raw_id.strip()
+        source_type: str | None = None
+        if valid:
+            source_type = (
+                "procedure_attachment"
+                if normalized.startswith("proc:")
+                else "statutory_appendix"
+            )
+        payload: dict[str, Any] = {
+            "valid": valid,
+            "id": normalized if valid else raw_id,
+        }
+        if valid:
+            payload["source_type"] = source_type
+        else:
+            payload["reason"] = (
+                "Template ID must match ^(?:proc|app):[A-Za-z0-9][A-Za-z0-9._-]{0,190}$ (5..200 chars)."
+            )
+        if args.json:
+            _emit_json(runtime.stdout, payload, redact)
+        elif valid:
+            _emit_line(
+                runtime.stdout,
+                f"Template ID VALID: {normalized} ({source_type})",
+                redact,
+            )
+        else:
+            _emit_line(
+                runtime.stderr,
+                f"Template ID INVALID: {raw_id} ({payload['reason']})",
+                redact,
+            )
+        return 0 if valid else 1
+
+    # Zero-network offline validator: --check-url
+    if args.check_url is not None:
+        raw_url = str(args.check_url)
+        sanitized = sanitize_official_gov_download_url(raw_url)
+        valid = sanitized is not None
+        url_payload: dict[str, Any] = {
+            "valid": valid,
+            "url": raw_url,
+            "sanitized_url": sanitized,
+        }
+        if not valid:
+            url_payload["reason"] = (
+                "URL must use https:// (port 443) on an official Vietnamese government host "
+                "(*.gov.vn, vbpl.vn, *.vbpl.vn, quochoi.vn, *.quochoi.vn) without credentials or control characters."
+            )
+        if args.json:
+            _emit_json(runtime.stdout, url_payload, redact)
+        elif valid:
+            _emit_line(
+                runtime.stdout,
+                f"Official download URL VALID: {sanitized}",
+                redact,
+            )
+        else:
+            _emit_line(
+                runtime.stderr,
+                f"Official download URL REJECTED: {raw_url} ({url_payload['reason']})",
+                redact,
+            )
+        return 0 if valid else 1
+
+    # Network modes: validate URL, timeout, as-of date, and mode-specific params
+    if not _validate_url_flag(args.base_url, "--base-url", runtime.stderr, redact):
+        return 1
+    if not _validate_positive_timeout(args.timeout, runtime.stderr, redact):
+        return 1
+
+    as_of_date: str | None = None
+    if args.as_of_date is not None:
+        parsed_date = parse_iso_date(args.as_of_date)
+        if parsed_date is None:
+            _emit_line(
+                runtime.stderr,
+                f'Error: --as-of must be a valid YYYY-MM-DD date (got "{args.as_of_date}").',
+                redact,
+            )
+            return 1
+        as_of_date = parsed_date
+
+    # Detail mode: --id
+    if args.template_id is not None:
+        list_only_used = [
+            name
+            for name, val in (
+                ("<query>", args.query),
+                ("--query", args.query_flag),
+                ("--source-type", args.source_type),
+                ("--status", args.status),
+                ("--domain", args.domain),
+                ("--page", args.page),
+                ("--limit", args.limit),
+            )
+            if val is not None
+        ]
+        if list_only_used:
+            _emit_line(
+                runtime.stderr,
+                f"Error: --id cannot be combined with list filters ({', '.join(list_only_used)}).",
+                redact,
+            )
+            return 1
+        if not is_valid_template_id(args.template_id):
+            _emit_line(
+                runtime.stderr,
+                f'Error: invalid --id "{args.template_id}". Expected ^(?:proc|app):[A-Za-z0-9][A-Za-z0-9._-]{{0,190}}$ (5..200 chars).',
+                redact,
+            )
+            return 1
+        api_key = _require_api_key_for_query(
+            explicit_api_key=args.api_key,
+            api_key_env=args.api_key_env,
+            runtime=runtime,
+            redact=redact,
+        )
+        if api_key is None:
+            return 1
+        base_url = args.base_url.rstrip("/")
+        effective_transport = runtime.transport or _safe_cli_transport
+        try:
+            client = DosLawClient(
+                api_key=api_key,
+                base_url=base_url,
+                timeout=args.timeout,
+                transport=effective_transport,
+            )
+            detail = client.get_template_by_id(
+                args.template_id.strip(), as_of_date=as_of_date
+            )
+        except DosLawApiError as exc:
+            if args.json:
+                _emit_json(
+                    runtime.stderr,
+                    {"ok": False, "error": _format_api_error(exc, redact)},
+                    redact,
+                )
+            else:
+                _emit_line(
+                    runtime.stderr,
+                    f"Templates detail request failed (HTTP {exc.status}): {exc}",
+                    redact,
+                )
+            return 1
+        except Exception as exc:
+            if args.json:
+                _emit_json(
+                    runtime.stderr,
+                    {"ok": False, "error": {"message": redact(str(exc))}},
+                    redact,
+                )
+            else:
+                _emit_line(
+                    runtime.stderr, f"Templates detail request failed: {exc}", redact
+                )
+            return 1
+
+        if args.json:
+            _emit_json(runtime.stdout, detail, redact)
+            return 0
+        _format_template_detail(
+            detail if isinstance(detail, Mapping) else {}, runtime.stdout, redact
+        )
+        return 0
+
+    # List/query mode
+    ok_q, cleaned_q = _resolve_optional_query_arg(
+        args.query,
+        args.query_flag,
+        max_length=200,
+        stderr=runtime.stderr,
+        redact=redact,
+    )
+    if not ok_q:
+        return 1
+
+    cleaned_domain: str | None = None
+    if args.domain is not None:
+        cleaned_domain = args.domain.strip()
+        if not cleaned_domain or len(cleaned_domain) > 160:
+            _emit_line(
+                runtime.stderr,
+                "Error: --domain must be between 1 and 160 characters after trimming.",
+                redact,
+            )
+            return 1
+
+    if args.page is not None and (args.page < 1 or args.page > 1000):
+        _emit_line(
+            runtime.stderr,
+            "Error: --page must be an integer between 1 and 1000.",
+            redact,
+        )
+        return 1
+    if args.limit is not None and (args.limit < 1 or args.limit > 100):
+        _emit_line(
+            runtime.stderr,
+            "Error: --limit must be an integer between 1 and 100.",
+            redact,
+        )
+        return 1
+
+    api_key = _require_api_key_for_query(
+        explicit_api_key=args.api_key,
+        api_key_env=args.api_key_env,
+        runtime=runtime,
+        redact=redact,
+    )
+    if api_key is None:
+        return 1
+
+    base_url = args.base_url.rstrip("/")
+    effective_transport = runtime.transport or _safe_cli_transport
+    try:
+        client = DosLawClient(
+            api_key=api_key,
+            base_url=base_url,
+            timeout=args.timeout,
+            transport=effective_transport,
+        )
+        output = client.list_templates(
+            q=cleaned_q,
+            domain=cleaned_domain,
+            source_type=args.source_type,
+            status=args.status,
+            as_of_date=as_of_date,
+            page=args.page,
+            limit=args.limit,
+        )
+    except DosLawApiError as exc:
+        if args.json:
+            _emit_json(
+                runtime.stderr,
+                {"ok": False, "error": _format_api_error(exc, redact)},
+                redact,
+            )
+        else:
+            _emit_line(
+                runtime.stderr,
+                f"Templates request failed (HTTP {exc.status}): {exc}",
+                redact,
+            )
+        return 1
+    except Exception as exc:
+        if args.json:
+            _emit_json(
+                runtime.stderr,
+                {"ok": False, "error": {"message": redact(str(exc))}},
+                redact,
+            )
+        else:
+            _emit_line(runtime.stderr, f"Templates request failed: {exc}", redact)
+        return 1
+
+    if args.json:
+        _emit_json(runtime.stdout, output, redact)
+        return 0
+
+    items = output.get("items", []) if isinstance(output, Mapping) else []
+    pagination = output.get("pagination", {}) if isinstance(output, Mapping) else {}
+    as_of = output.get("as_of_date", "") if isinstance(output, Mapping) else ""
+    page = pagination.get("page", 1) if isinstance(pagination, Mapping) else 1
+    total_pages = (
+        pagination.get("total_pages", 1) if isinstance(pagination, Mapping) else 1
+    )
+    total = (
+        pagination.get("total", len(items))
+        if isinstance(pagination, Mapping)
+        else len(items)
+    )
+    _emit_line(
+        runtime.stdout,
+        f"Templates (as of {as_of or 'latest'}) — page {page}/{total_pages} ({total} total)",
+        redact,
+    )
+    counts = output.get("counts_by_source") if isinstance(output, Mapping) else None
+    if isinstance(counts, Mapping):
+        _emit_line(
+            runtime.stdout,
+            f"Sources: all={counts.get('all', 0)}, procedure={counts.get('procedure', 0)}, appendix={counts.get('appendix', 0)}",
+            redact,
+        )
+    if not items:
+        _emit_line(runtime.stdout, "No templates matched the filters.", redact)
+        return 0
+    for idx, item in enumerate(items, start=1):
+        if not isinstance(item, Mapping):
+            continue
+        title = item.get("title") or "(untitled)"
+        form_code = item.get("form_code")
+        status = item.get("effectiveness_status") or "unknown"
+        source_type = item.get("source_type") or ""
+        label = f"{title} ({form_code})" if form_code else str(title)
+        _emit_line(
+            runtime.stdout,
+            f"{idx}. {label} [{status}, {source_type}]",
+            redact,
+        )
+        tid = item.get("id") or ""
+        domain = item.get("domain") or "-"
+        basis = (
+            item.get("legal_basis_doc_number")
+            or item.get("legal_basis_doc_uri")
+            or "-"
+        )
+        file_type = item.get("file_type") or "-"
+        _emit_line(
+            runtime.stdout,
+            f"   ID: {tid} | Domain: {domain} | Basis: {basis} | Type: {file_type}",
+            redact,
+        )
+        if item.get("download_url"):
+            _emit_line(runtime.stdout, f"   Download: {item['download_url']}", redact)
+    return 0
+
+
+def _format_precedent_detail(
+    detail: Mapping[str, Any],
+    stdout: TextIO,
+    redact: Callable[[str], str],
+) -> None:
+    number = detail.get("precedent_number") or ""
+    title = detail.get("title") or "(untitled)"
+    status = detail.get("status") or "unknown"
+    domain = detail.get("domain_slug") or "-"
+    header = f"{number} — {title} [{status}, {domain}]" if number else f"{title} [{status}, {domain}]"
+    _emit_line(stdout, header, redact)
+    meta_parts = [f"Slug: {detail.get('slug', '')}"]
+    if detail.get("decision_number"):
+        meta_parts.append(f"Decision: {detail['decision_number']}")
+    if detail.get("promulgated_date"):
+        meta_parts.append(f"Promulgated: {detail['promulgated_date']}")
+    if detail.get("effective_date"):
+        meta_parts.append(f"Effective: {detail['effective_date']}")
+    _emit_line(stdout, " | ".join(meta_parts), redact)
+    if detail.get("legal_issue"):
+        _emit_line(stdout, f"Issue: {detail['legal_issue']}", redact)
+    if detail.get("situation_summary"):
+        _emit_line(stdout, f"Situation: {detail['situation_summary']}", redact)
+    if detail.get("legal_solution"):
+        _emit_line(stdout, f"Solution: {detail['legal_solution']}", redact)
+    if detail.get("source_url"):
+        _emit_line(stdout, f"Source: {detail['source_url']}", redact)
+    legal_bases = detail.get("legal_bases")
+    if isinstance(legal_bases, list) and legal_bases:
+        _emit_line(stdout, f"Legal bases ({len(legal_bases)}):", redact)
+        for basis in legal_bases:
+            if not isinstance(basis, Mapping):
+                continue
+            cite = basis.get("citation_text") or "-"
+            uri = basis.get("node_uri") or basis.get("doc_uri")
+            suffix = f" -> {uri}" if uri else ""
+            _emit_line(stdout, f"  - {cite}{suffix}", redact)
+
+
+def _handle_precedents(args: argparse.Namespace, runtime: CliRuntime) -> int:
+    raw_api_key, _, _ = _resolve_api_key(
+        explicit_api_key=args.api_key,
+        api_key_env=args.api_key_env,
+        env=runtime.env,
+    )
+    redact = create_redactor(raw_api_key, runtime.env.get(DEFAULT_API_KEY_ENV))
+
+    if args.validate_slug is not None and args.slug is not None:
+        _emit_line(
+            runtime.stderr,
+            "Error: --validate-slug and --slug are mutually exclusive.",
+            redact,
+        )
+        return 1
+
+    # Zero-network offline validator: --validate-slug
+    if args.validate_slug is not None:
+        raw_slug = str(args.validate_slug)
+        valid = is_valid_case_law_slug(raw_slug)
+        normalized = raw_slug.strip()
+        payload: dict[str, Any] = {
+            "valid": valid,
+            "slug": normalized if valid else raw_slug,
+        }
+        if not valid:
+            payload["reason"] = (
+                "Slug must be a lowercase kebab-case ASCII string between 1 and 160 characters."
+            )
+        if args.json:
+            _emit_json(runtime.stdout, payload, redact)
+        elif valid:
+            _emit_line(runtime.stdout, f"Case law slug VALID: {normalized}", redact)
+        else:
+            _emit_line(
+                runtime.stderr,
+                f"Case law slug INVALID: {raw_slug} ({payload['reason']})",
+                redact,
+            )
+        return 0 if valid else 1
+
+    # Network modes: validate URL, timeout, and reject unsupported --as-of
+    if not _validate_url_flag(args.base_url, "--base-url", runtime.stderr, redact):
+        return 1
+    if not _validate_positive_timeout(args.timeout, runtime.stderr, redact):
+        return 1
+
+    if args.as_of_date is not None:
+        _emit_line(
+            runtime.stderr,
+            "Error: --as-of is not supported by GET /case-law; use --year <YYYY> to filter by promulgation year.",
+            redact,
+        )
+        return 1
+
+    # Detail mode: --slug
+    if args.slug is not None:
+        list_only_used = [
+            name
+            for name, val in (
+                ("<query>", args.query),
+                ("--query", args.query_flag),
+                ("--domain", args.domain),
+                ("--status", args.status),
+                ("--year", args.year),
+                ("--doc-uri", args.doc_uri),
+                ("--page", args.page),
+                ("--limit", args.limit),
+            )
+            if val is not None
+        ]
+        if list_only_used:
+            _emit_line(
+                runtime.stderr,
+                f"Error: --slug cannot be combined with list filters ({', '.join(list_only_used)}).",
+                redact,
+            )
+            return 1
+        if not is_valid_case_law_slug(args.slug):
+            _emit_line(
+                runtime.stderr,
+                f'Error: invalid --slug "{args.slug}". Expected lowercase kebab-case ASCII string (1..160 chars).',
+                redact,
+            )
+            return 1
+        api_key = _require_api_key_for_query(
+            explicit_api_key=args.api_key,
+            api_key_env=args.api_key_env,
+            runtime=runtime,
+            redact=redact,
+        )
+        if api_key is None:
+            return 1
+        base_url = args.base_url.rstrip("/")
+        effective_transport = runtime.transport or _safe_cli_transport
+        try:
+            client = DosLawClient(
+                api_key=api_key,
+                base_url=base_url,
+                timeout=args.timeout,
+                transport=effective_transport,
+            )
+            detail = client.get_case_law_precedent(args.slug.strip())
+        except DosLawApiError as exc:
+            if args.json:
+                _emit_json(
+                    runtime.stderr,
+                    {"ok": False, "error": _format_api_error(exc, redact)},
+                    redact,
+                )
+            else:
+                _emit_line(
+                    runtime.stderr,
+                    f"Precedents detail request failed (HTTP {exc.status}): {exc}",
+                    redact,
+                )
+            return 1
+        except Exception as exc:
+            if args.json:
+                _emit_json(
+                    runtime.stderr,
+                    {"ok": False, "error": {"message": redact(str(exc))}},
+                    redact,
+                )
+            else:
+                _emit_line(
+                    runtime.stderr, f"Precedents detail request failed: {exc}", redact
+                )
+            return 1
+
+        if args.json:
+            _emit_json(runtime.stdout, detail, redact)
+            return 0
+        _format_precedent_detail(
+            detail if isinstance(detail, Mapping) else {}, runtime.stdout, redact
+        )
+        return 0
+
+    # List/query mode
+    ok_q, cleaned_q = _resolve_optional_query_arg(
+        args.query,
+        args.query_flag,
+        max_length=300,
+        stderr=runtime.stderr,
+        redact=redact,
+    )
+    if not ok_q:
+        return 1
+
+    if args.year is not None and (args.year < 2000 or args.year > 2100):
+        _emit_line(
+            runtime.stderr,
+            "Error: --year must be an integer between 2000 and 2100.",
+            redact,
+        )
+        return 1
+
+    cleaned_doc_uri: str | None = None
+    if args.doc_uri is not None:
+        candidate = args.doc_uri.strip()
+        if not is_valid_document_uri(candidate):
+            _emit_line(
+                runtime.stderr,
+                f'Error: --doc-uri must be a valid canonical ELI/AKN legal document URI (got "{args.doc_uri}").',
+                redact,
+            )
+            return 1
+        cleaned_doc_uri = candidate
+
+    if args.page is not None and (args.page < 1 or args.page > 200):
+        _emit_line(
+            runtime.stderr,
+            "Error: --page must be an integer between 1 and 200.",
+            redact,
+        )
+        return 1
+    if args.limit is not None and (args.limit < 1 or args.limit > 50):
+        _emit_line(
+            runtime.stderr,
+            "Error: --limit must be an integer between 1 and 50.",
+            redact,
+        )
+        return 1
+
+    api_key = _require_api_key_for_query(
+        explicit_api_key=args.api_key,
+        api_key_env=args.api_key_env,
+        runtime=runtime,
+        redact=redact,
+    )
+    if api_key is None:
+        return 1
+
+    base_url = args.base_url.rstrip("/")
+    effective_transport = runtime.transport or _safe_cli_transport
+    try:
+        client = DosLawClient(
+            api_key=api_key,
+            base_url=base_url,
+            timeout=args.timeout,
+            transport=effective_transport,
+        )
+        output = client.search_case_law_precedents(
+            q=cleaned_q,
+            domain=args.domain,
+            status=args.status,
+            year=args.year,
+            doc_uri=cleaned_doc_uri,
+            page=args.page,
+            limit=args.limit,
+        )
+    except DosLawApiError as exc:
+        if args.json:
+            _emit_json(
+                runtime.stderr,
+                {"ok": False, "error": _format_api_error(exc, redact)},
+                redact,
+            )
+        else:
+            _emit_line(
+                runtime.stderr,
+                f"Precedents request failed (HTTP {exc.status}): {exc}",
+                redact,
+            )
+        return 1
+    except Exception as exc:
+        if args.json:
+            _emit_json(
+                runtime.stderr,
+                {"ok": False, "error": {"message": redact(str(exc))}},
+                redact,
+            )
+        else:
+            _emit_line(runtime.stderr, f"Precedents request failed: {exc}", redact)
+        return 1
+
+    if args.json:
+        _emit_json(runtime.stdout, output, redact)
+        return 0
+
+    items = output.get("items", []) if isinstance(output, Mapping) else []
+    page = output.get("page", 1) if isinstance(output, Mapping) else 1
+    limit = output.get("limit", 20) if isinstance(output, Mapping) else 20
+    total = output.get("total", len(items)) if isinstance(output, Mapping) else len(items)
+    _emit_line(
+        runtime.stdout,
+        f"Precedents — page {page} (limit {limit}, {total} total)",
+        redact,
+    )
+    if not items:
+        _emit_line(runtime.stdout, "No case law precedents matched the filters.", redact)
+        return 0
+    for idx, item in enumerate(items, start=1):
+        if not isinstance(item, Mapping):
+            continue
+        number = item.get("precedent_number") or ""
+        title = item.get("title") or "(untitled)"
+        status = item.get("status") or "unknown"
+        domain = item.get("domain_slug") or "-"
+        label = f"{number} — {title}" if number else str(title)
+        _emit_line(
+            runtime.stdout,
+            f"{idx}. {label} [{status}, {domain}]",
+            redact,
+        )
+        slug = item.get("slug") or ""
+        promulgated = item.get("promulgated_date") or "-"
+        effective = item.get("effective_date") or "-"
+        _emit_line(
+            runtime.stdout,
+            f"   Slug: {slug} | Promulgated: {promulgated} | Effective: {effective}",
+            redact,
+        )
+        issue = str(item.get("legal_issue") or "").strip()
+        if issue:
+            snippet = issue if len(issue) <= 220 else issue[:217] + "..."
+            _emit_line(runtime.stdout, f"   Issue: {snippet}", redact)
+    return 0
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="dos-law-check",
         description=(
             "Zero-dependency Python CLI for api.dos.ai/v1/law "
-            "(diagnostics, MCP config init, stdio mcp-proxy, catalog/search queries, and Legal Watch webhook verification)."
+            "(diagnostics, MCP config init, stdio mcp-proxy, catalog/search/templates/precedents queries, offline validators, and Legal Watch webhook verification)."
         ),
         epilog=(
             "Security: Prefer DOS_API_KEY and DOS_LEGAL_WEBHOOK_SECRET environment variables. "
@@ -2255,6 +3028,205 @@ def build_parser() -> argparse.ArgumentParser:
         help=f"HTTP request timeout in milliseconds (default: {int(DEFAULT_MCP_TEST_TIMEOUT_MS)}).",
     )
 
+    # 10. templates
+    p_templates = subparsers.add_parser(
+        "templates",
+        help="Search/fetch Official Legal Templates (GET /templates) or run zero-network ID/URL validators.",
+    )
+    p_templates.add_argument(
+        "query",
+        nargs="?",
+        default=None,
+        help="Optional search query for templates (alternative to --query).",
+    )
+    p_templates.add_argument(
+        "--query",
+        dest="query_flag",
+        default=None,
+        help="Optional search query for templates (1..200 chars).",
+    )
+    p_templates.add_argument(
+        "--id",
+        dest="template_id",
+        default=None,
+        help="Fetch single template detail by canonical ID (proc:... or app:...).",
+    )
+    p_templates.add_argument(
+        "--source-type",
+        dest="source_type",
+        choices=TEMPLATE_SOURCE_FILTERS,
+        default=None,
+        help="Template source filter (all, procedure, appendix).",
+    )
+    p_templates.add_argument(
+        "--status",
+        choices=TEMPLATE_STATUS_FILTERS,
+        default=None,
+        help="Template effectiveness status filter (all, valid, amended, expired).",
+    )
+    p_templates.add_argument(
+        "--domain",
+        default=None,
+        help="Legal domain filter slug (1..160 chars).",
+    )
+    p_templates.add_argument(
+        "--as-of",
+        "--as-of-date",
+        dest="as_of_date",
+        default=None,
+        help="Point-in-time date (YYYY-MM-DD).",
+    )
+    p_templates.add_argument(
+        "--page",
+        type=int,
+        default=None,
+        help="Page number (1..1000).",
+    )
+    p_templates.add_argument(
+        "--limit",
+        type=int,
+        default=None,
+        help="Page size (1..100).",
+    )
+    p_templates.add_argument(
+        "--validate-id",
+        dest="validate_id",
+        default=None,
+        help="Offline zero-network validator for a template ID (exit 0 valid, 1 invalid).",
+    )
+    p_templates.add_argument(
+        "--check-url",
+        dest="check_url",
+        default=None,
+        help="Offline zero-network validator for an official Vietnamese government download URL (exit 0 safe, 1 rejected).",
+    )
+    p_templates.add_argument(
+        "--base-url",
+        default=DEFAULT_BASE_URL,
+        help=f"REST API base URL (default: {DEFAULT_BASE_URL}).",
+    )
+    p_templates.add_argument(
+        "--api-key",
+        default=None,
+        help="API key override (prefer DOS_API_KEY env var).",
+    )
+    p_templates.add_argument(
+        "--api-key-env",
+        dest="api_key_env",
+        default=DEFAULT_API_KEY_ENV,
+        help=f"Env var name for API key (default: {DEFAULT_API_KEY_ENV}).",
+    )
+    p_templates.add_argument(
+        "--timeout",
+        type=float,
+        default=DEFAULT_CLIENT_TIMEOUT,
+        help=f"HTTP timeout in seconds (default: {DEFAULT_CLIENT_TIMEOUT}).",
+    )
+    p_templates.add_argument(
+        "--json",
+        action="store_true",
+        help="Emit structured JSON output.",
+    )
+
+    # 11. precedents
+    p_precedents = subparsers.add_parser(
+        "precedents",
+        help="Search/fetch Supreme Court Precedents / Án lệ (GET /case-law) or run zero-network slug validation.",
+    )
+    p_precedents.add_argument(
+        "query",
+        nargs="?",
+        default=None,
+        help="Optional search query for case law precedents (alternative to --query).",
+    )
+    p_precedents.add_argument(
+        "--query",
+        dest="query_flag",
+        default=None,
+        help="Optional search query for case law precedents (1..300 chars).",
+    )
+    p_precedents.add_argument(
+        "--slug",
+        default=None,
+        help="Fetch single precedent detail by kebab-case slug (e.g., an-le-so-01-2016-al).",
+    )
+    p_precedents.add_argument(
+        "--domain",
+        choices=CASE_LAW_DOMAINS,
+        default=None,
+        help="Case law domain filter slug.",
+    )
+    p_precedents.add_argument(
+        "--status",
+        choices=CASE_LAW_STATUSES,
+        default=None,
+        help="Case law status filter (active, superseded, revoked).",
+    )
+    p_precedents.add_argument(
+        "--year",
+        type=int,
+        default=None,
+        help="Promulgation year filter (2000..2100).",
+    )
+    p_precedents.add_argument(
+        "--doc-uri",
+        dest="doc_uri",
+        default=None,
+        help="Filter precedents linked to a canonical ELI/AKN document URI.",
+    )
+    p_precedents.add_argument(
+        "--as-of",
+        "--as-of-date",
+        dest="as_of_date",
+        default=None,
+        help="Unsupported by GET /case-law (returns an error; use --year instead).",
+    )
+    p_precedents.add_argument(
+        "--page",
+        type=int,
+        default=None,
+        help="Page number (1..200).",
+    )
+    p_precedents.add_argument(
+        "--limit",
+        type=int,
+        default=None,
+        help="Page size (1..50).",
+    )
+    p_precedents.add_argument(
+        "--validate-slug",
+        dest="validate_slug",
+        default=None,
+        help="Offline zero-network validator for a case law slug (exit 0 valid, 1 invalid).",
+    )
+    p_precedents.add_argument(
+        "--base-url",
+        default=DEFAULT_BASE_URL,
+        help=f"REST API base URL (default: {DEFAULT_BASE_URL}).",
+    )
+    p_precedents.add_argument(
+        "--api-key",
+        default=None,
+        help="API key override (prefer DOS_API_KEY env var).",
+    )
+    p_precedents.add_argument(
+        "--api-key-env",
+        dest="api_key_env",
+        default=DEFAULT_API_KEY_ENV,
+        help=f"Env var name for API key (default: {DEFAULT_API_KEY_ENV}).",
+    )
+    p_precedents.add_argument(
+        "--timeout",
+        type=float,
+        default=DEFAULT_CLIENT_TIMEOUT,
+        help=f"HTTP timeout in seconds (default: {DEFAULT_CLIENT_TIMEOUT}).",
+    )
+    p_precedents.add_argument(
+        "--json",
+        action="store_true",
+        help="Emit structured JSON output.",
+    )
+
     return parser
 
 
@@ -2333,6 +3305,8 @@ def run_cli(
         "rest-check": _handle_rest_check,
         "catalog": _handle_catalog,
         "search": _handle_search,
+        "templates": _handle_templates,
+        "precedents": _handle_precedents,
         "audit-citations": _handle_audit_citations,
         "verify-webhook": _handle_verify_webhook,
         "init": _handle_init,
