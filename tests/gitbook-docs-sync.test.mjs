@@ -1,8 +1,23 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
+import { execFileSync } from "node:child_process";
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
 import { dirname, isAbsolute, join, posix, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import {
+  diffGitbookEnglishMirror,
+  syncGitbookEnglishMirror,
+} from "../scripts/sync-gitbook-docs.mjs";
 
 const REPO_ROOT = resolve(fileURLToPath(new URL("..", import.meta.url)));
 
@@ -91,45 +106,132 @@ function collectMarkdownFiles(dir) {
   return files;
 }
 
-function validateGitbookSpace({
-  configPath,
+/**
+ * Minimal deterministic parser for GitBook Site Git Sync `docs/gitbook-docs.yaml`.
+ */
+function parseGitbookDocsYaml(raw) {
+  const result = { schema: null, site: { title: null, structure: [] } };
+  let inSite = false;
+  let inStructure = false;
+  let currentSpace = null;
+  let inContent = false;
+
+  const parseScalar = (v) => {
+    const cleaned = v.trim().replace(/^["']|["']$/g, "");
+    if (cleaned === "true") return true;
+    if (cleaned === "false") return false;
+    return cleaned;
+  };
+
+  for (const rawLine of raw.split(/\r?\n/)) {
+    const line = rawLine.replace(/(?:^|\s+)#.*$/, "");
+    if (!line.trim()) continue;
+
+    if (/^\$schema\s*:/.test(line)) {
+      result.schema = parseScalar(line.replace(/^\$schema\s*:\s*/, ""));
+      inSite = false;
+      inStructure = false;
+      currentSpace = null;
+      inContent = false;
+      continue;
+    }
+
+    if (/^site\s*:\s*$/.test(line)) {
+      inSite = true;
+      inStructure = false;
+      currentSpace = null;
+      inContent = false;
+      continue;
+    }
+
+    if (!/^\s+/.test(line)) {
+      inSite = false;
+      inStructure = false;
+      currentSpace = null;
+      inContent = false;
+      continue;
+    }
+
+    if (!inSite) continue;
+
+    const titleMatch = line.match(/^  title\s*:\s*(.+?)\s*$/);
+    if (titleMatch) {
+      result.site.title = parseScalar(titleMatch[1]);
+      continue;
+    }
+
+    if (/^  structure\s*:\s*$/.test(line)) {
+      inStructure = true;
+      currentSpace = null;
+      inContent = false;
+      continue;
+    }
+
+    if (!inStructure) continue;
+
+    const itemStart = line.match(/^    -\s+(\w+)\s*:\s*(.+?)\s*$/);
+    if (itemStart) {
+      currentSpace = { [itemStart[1]]: parseScalar(itemStart[2]), content: {} };
+      result.site.structure.push(currentSpace);
+      inContent = false;
+      continue;
+    }
+
+    if (!currentSpace) continue;
+
+    if (/^      content\s*:\s*$/.test(line)) {
+      inContent = true;
+      continue;
+    }
+
+    if (inContent) {
+      const contentProp = line.match(/^        (\w+)\s*:\s*(.+?)\s*$/);
+      if (contentProp) {
+        currentSpace.content[contentProp[1]] = parseScalar(contentProp[2]);
+        continue;
+      }
+    }
+
+    const spaceProp = line.match(/^      (\w+)\s*:\s*(.+?)\s*$/);
+    if (spaceProp) {
+      inContent = false;
+      currentSpace[spaceProp[1]] = parseScalar(spaceProp[2]);
+    }
+  }
+
+  return result;
+}
+
+function validateGitbookDirectory({
+  spaceRoot,
+  readme = "README.md",
+  summary = "SUMMARY.md",
   label,
   forbidPrefixes = [],
+  forbidProductOwnerConfigFile = false,
   strictHygieneFiles = [],
   strictHygieneDirs = [],
 }) {
-  assert.ok(existsSync(configPath), `${label}: missing ${relative(REPO_ROOT, configPath)}`);
-  const configDir = dirname(configPath);
-  const configRaw = readFileSync(configPath, "utf8");
-
-  assert.doesNotMatch(configRaw, REAL_API_KEY_RE, `${label}: real dos_sk_ key in .gitbook.yaml`);
-  assert.doesNotMatch(configRaw, RETIRED_HOST_RE, `${label}: retired law.dos.ai in .gitbook.yaml`);
-  assert.doesNotMatch(configRaw, TENANT_ORG_ID_RE, `${label}: tenant_org_id in .gitbook.yaml`);
-
-  const parsed = parseGitbookYaml(configRaw);
-  assert.ok(parsed.root && parsed.root.length > 0, `${label}: .gitbook.yaml must declare root`);
-  assert.ok(
-    parsed.structure.readme && parsed.structure.readme.endsWith(".md"),
-    `${label}: .gitbook.yaml must declare structure.readme (.md)`
-  );
-  assert.ok(
-    parsed.structure.summary && parsed.structure.summary.endsWith(".md"),
-    `${label}: .gitbook.yaml must declare structure.summary (.md)`
-  );
-
-  const spaceRoot = resolve(configDir, parsed.root);
   assert.ok(
     spaceRoot === REPO_ROOT || isWithinDir(REPO_ROOT, spaceRoot),
     `${label}: resolved root escapes repository`
   );
-  assert.ok(existsSync(spaceRoot), `${label}: root directory does not exist: ${parsed.root}`);
+  assert.ok(existsSync(spaceRoot), `${label}: root directory does not exist: ${spaceRoot}`);
 
-  const readmePath = resolve(spaceRoot, parsed.structure.readme);
-  const summaryPath = resolve(spaceRoot, parsed.structure.summary);
+  const readmePath = resolve(spaceRoot, readme);
+  const summaryPath = resolve(spaceRoot, summary);
   assert.ok(isWithinDir(spaceRoot, readmePath), `${label}: readme escapes space root`);
   assert.ok(isWithinDir(spaceRoot, summaryPath), `${label}: summary escapes space root`);
-  assert.ok(existsSync(readmePath), `${label}: readme missing at ${parsed.structure.readme}`);
-  assert.ok(existsSync(summaryPath), `${label}: summary missing at ${parsed.structure.summary}`);
+  assert.ok(existsSync(readmePath), `${label}: readme missing at ${readme}`);
+  assert.ok(existsSync(summaryPath), `${label}: summary missing at ${summary}`);
+
+  if (forbidProductOwnerConfigFile) {
+    assert.equal(
+      existsSync(join(spaceRoot, "product-owner-config.md")),
+      false,
+      `${label}: product-owner-config.md must never exist in published space root`
+    );
+  }
 
   const summaryRaw = readFileSync(summaryPath, "utf8");
   assert.doesNotMatch(summaryRaw, REAL_API_KEY_RE, `${label}: real dos_sk_ key in SUMMARY.md`);
@@ -244,7 +346,49 @@ function validateGitbookSpace({
     }
   }
 
-  return { parsed, links: [...seen] };
+  return { links: [...seen] };
+}
+
+function validateGitbookSpace({
+  configPath,
+  label,
+  forbidPrefixes = [],
+  forbidProductOwnerConfigFile = false,
+  strictHygieneFiles = [],
+  strictHygieneDirs = [],
+}) {
+  assert.ok(existsSync(configPath), `${label}: missing ${relative(REPO_ROOT, configPath)}`);
+  const configDir = dirname(configPath);
+  const configRaw = readFileSync(configPath, "utf8");
+
+  assert.doesNotMatch(configRaw, REAL_API_KEY_RE, `${label}: real dos_sk_ key in .gitbook.yaml`);
+  assert.doesNotMatch(configRaw, RETIRED_HOST_RE, `${label}: retired law.dos.ai in .gitbook.yaml`);
+  assert.doesNotMatch(configRaw, TENANT_ORG_ID_RE, `${label}: tenant_org_id in .gitbook.yaml`);
+
+  const parsed = parseGitbookYaml(configRaw);
+  assert.ok(parsed.root && parsed.root.length > 0, `${label}: .gitbook.yaml must declare root`);
+  assert.ok(
+    parsed.structure.readme && parsed.structure.readme.endsWith(".md"),
+    `${label}: .gitbook.yaml must declare structure.readme (.md)`
+  );
+  assert.ok(
+    parsed.structure.summary && parsed.structure.summary.endsWith(".md"),
+    `${label}: .gitbook.yaml must declare structure.summary (.md)`
+  );
+
+  const spaceRoot = resolve(configDir, parsed.root);
+  const { links } = validateGitbookDirectory({
+    spaceRoot,
+    readme: parsed.structure.readme,
+    summary: parsed.structure.summary,
+    label,
+    forbidPrefixes,
+    forbidProductOwnerConfigFile,
+    strictHygieneFiles,
+    strictHygieneDirs,
+  });
+
+  return { parsed, links };
 }
 
 test("English GitBook space (docs/.gitbook.yaml & docs/SUMMARY.md) is valid and complete", () => {
@@ -334,20 +478,145 @@ test("Root .gitbook.yaml (when present) is valid and resolves cleanly", () => {
   });
 });
 
-test("Vietnamese GitBook space (docs/vi/.gitbook.yaml & docs/vi/SUMMARY.md, when present) is valid", () => {
+test("Vietnamese GitBook space (docs/vi/.gitbook.yaml & docs/vi/SUMMARY.md) is valid", () => {
   const viConfig = join(REPO_ROOT, "docs", "vi", ".gitbook.yaml");
-  const viSummary = join(REPO_ROOT, "docs", "vi", "SUMMARY.md");
-  if (!existsSync(viConfig) && !existsSync(viSummary)) {
-    return;
-  }
-  assert.ok(existsSync(viConfig), "docs/vi/SUMMARY.md exists without docs/vi/.gitbook.yaml");
+  assert.ok(existsSync(viConfig), "docs/vi/.gitbook.yaml must exist");
   validateGitbookSpace({
     configPath: viConfig,
     label: "VI GitBook (docs/vi/)",
-    forbidPrefixes: [],
-    strictHygieneFiles: [],
+    forbidPrefixes: ["en/", "docs/"],
+    forbidProductOwnerConfigFile: true,
+    strictHygieneFiles: ["README.md"],
     strictHygieneDirs: ["luat-app", "ecosystem", "specs"],
   });
+});
+
+test("GitBook Site Git Sync config (docs/gitbook-docs.yaml) is consolidated and publishes Luật VI live", () => {
+  const configPath = join(REPO_ROOT, "docs", "gitbook-docs.yaml");
+  assert.ok(existsSync(configPath), "docs/gitbook-docs.yaml must exist");
+  const raw = readFileSync(configPath, "utf8");
+
+  assert.doesNotMatch(raw, /^\s*draft\s*:\s*true\b/mi, "docs/gitbook-docs.yaml must not contain draft: true");
+  assert.doesNotMatch(raw, REAL_API_KEY_RE, "docs/gitbook-docs.yaml must not contain real API keys");
+  assert.doesNotMatch(raw, RETIRED_HOST_RE, "docs/gitbook-docs.yaml must not mention retired law.dos.ai");
+  assert.doesNotMatch(raw, TENANT_ORG_ID_RE, "docs/gitbook-docs.yaml must not mention tenant_org_id");
+
+  const parsed = parseGitbookDocsYaml(raw);
+  assert.equal(parsed.schema, "https://api.gitbook.com/gitbook-docs.yaml");
+  assert.equal(parsed.site.title, "Luat");
+  assert.equal(parsed.site.structure.length, 2);
+
+  const space1 = parsed.site.structure.find((s) => s.key === "space-1");
+  const space2 = parsed.site.structure.find((s) => s.key === "space-2");
+  assert.ok(space1, "docs/gitbook-docs.yaml missing space-1");
+  assert.ok(space2, "docs/gitbook-docs.yaml missing space-2");
+
+  assert.equal(space1.type, "space");
+  assert.equal(space1.title, "Luat EN");
+  assert.equal(space1.path, "luat-en");
+  assert.equal(space1.content.directory, "./en");
+  assert.equal(space1.content.language, "en");
+  assert.notEqual(space1.draft, true);
+
+  assert.equal(space2.type, "space");
+  assert.equal(space2.title, "Luật VI");
+  assert.equal(space2.path, "luat-vi");
+  assert.equal(space2.default, true);
+  assert.equal(space2.content.directory, "./vi");
+  assert.equal(space2.content.language, "vi");
+  assert.notEqual(space2.draft, true);
+
+  const docsDir = join(REPO_ROOT, "docs");
+  for (const space of [space1, space2]) {
+    const resolvedDir = resolve(docsDir, space.content.directory);
+    assert.ok(isWithinDir(docsDir, resolvedDir), `${space.key} directory escapes docs/`);
+    assert.ok(existsSync(resolvedDir), `${space.key} directory missing: ${space.content.directory}`);
+  }
+});
+
+test("Legacy duplicate docs/docs/ directory does not exist", () => {
+  assert.equal(
+    existsSync(join(REPO_ROOT, "docs", "docs")),
+    false,
+    "Duplicate docs/docs/ tree must be deleted"
+  );
+});
+
+test("Generated English GitBook mirror (docs/en/) is valid, clean, and strictly excludes non-EN files", () => {
+  const enDir = join(REPO_ROOT, "docs", "en");
+  const { links } = validateGitbookDirectory({
+    spaceRoot: enDir,
+    label: "EN GitBook mirror (docs/en/)",
+    forbidPrefixes: ["vi/", "en/", "docs/"],
+    forbidProductOwnerConfigFile: true,
+    strictHygieneFiles: ["README.md"],
+    strictHygieneDirs: ["luat-app", "ecosystem", "specs"],
+  });
+  assert.ok(links.includes("README.md"));
+  assert.ok(links.includes("luat-app/legal-templates-and-forms.md"));
+
+  for (const excluded of [
+    "product-owner-config.md",
+    "openapi-v1.yaml",
+    "gitbook-docs.yaml",
+    ".gitbook.yaml",
+    "vi",
+    "en",
+    "docs",
+  ]) {
+    assert.equal(
+      existsSync(join(enDir, excluded)),
+      false,
+      `docs/en/ must strictly exclude '${excluded}'`
+    );
+  }
+});
+
+test("scripts/sync-gitbook-docs.mjs --check passes and helper detects drift & prunes orphans", () => {
+  const scriptPath = join(REPO_ROOT, "scripts", "sync-gitbook-docs.mjs");
+  const out = execFileSync(process.execPath, [scriptPath, "--check"], {
+    cwd: REPO_ROOT,
+    encoding: "utf8",
+  });
+  assert.match(out, /OK: docs\/en\/ matches canonical docs\//);
+
+  // Verify sync & drift detection in an isolated temp directory
+  const sandbox = mkdtempSync(join(tmpdir(), "luat-gitbook-sync-"));
+  try {
+    const fakeDocs = join(sandbox, "docs");
+    const fakeEn = join(fakeDocs, "en");
+    mkdirSync(join(fakeDocs, "luat-app"), { recursive: true });
+    mkdirSync(join(fakeDocs, "vi"), { recursive: true });
+    writeFileSync(join(fakeDocs, "README.md"), "# Home\n");
+    writeFileSync(join(fakeDocs, "luat-app", "guide.md"), "# Guide\n");
+    writeFileSync(join(fakeDocs, "product-owner-config.md"), "# Private\n");
+    writeFileSync(join(fakeDocs, "openapi-v1.yaml"), "openapi: 3.1.0\n");
+    writeFileSync(join(fakeDocs, "gitbook-docs.yaml"), "site:\n");
+    writeFileSync(join(fakeDocs, ".gitbook.yaml"), "root: ./\n");
+    writeFileSync(join(fakeDocs, "vi", "README.md"), "# VI\n");
+
+    const stats = syncGitbookEnglishMirror(fakeDocs, fakeEn);
+    assert.deepEqual(stats, { total: 2, created: 2, updated: 0, pruned: 0 });
+    assert.equal(existsSync(join(fakeEn, "product-owner-config.md")), false);
+    assert.equal(existsSync(join(fakeEn, "openapi-v1.yaml")), false);
+    assert.equal(existsSync(join(fakeEn, "vi")), false);
+
+    // Introduce drift + orphan
+    writeFileSync(join(fakeEn, "README.md"), "# Drifted\n");
+    mkdirSync(join(fakeEn, "stale-dir"), { recursive: true });
+    writeFileSync(join(fakeEn, "stale-dir", "orphan.md"), "# Orphan\n");
+
+    const diff = diffGitbookEnglishMirror(fakeDocs, fakeEn);
+    assert.deepEqual(diff.missing, []);
+    assert.deepEqual(diff.drifted, ["README.md"]);
+    assert.deepEqual(diff.extra, ["stale-dir/orphan.md"]);
+
+    const resync = syncGitbookEnglishMirror(fakeDocs, fakeEn);
+    assert.deepEqual(resync, { total: 2, created: 0, updated: 1, pruned: 1 });
+    assert.equal(existsSync(join(fakeEn, "stale-dir")), false);
+  } finally {
+    rmSync(sandbox, { recursive: true, force: true });
+  }
 });
 
 test("Validator helpers catch malformed YAML, ../ escapes, and forbidden hygiene tokens", () => {

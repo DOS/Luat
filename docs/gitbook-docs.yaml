@@ -7,14 +7,13 @@ site:
       title: Luat EN
       path: luat-en
       content:
-        directory: ./docs/en
+        directory: ./en
         language: en
     - type: space
       key: space-2
       title: Luật VI
       path: luat-vi
       default: true
-      draft: true
       content:
-        directory: ./docs/vi
+        directory: ./vi
         language: vi
