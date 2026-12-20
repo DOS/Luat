@@ -95,6 +95,37 @@ if (!res.valid()) {
 }
 ```
 
+## Công cụ dòng lệnh không phụ thuộc (`DosLawCheckCli`)
+
+SDK tích hợp sẵn `ai.dos.law.DosLawCheckCli` (`dos-law-check`) chạy thuần trên JDK 17+ với đầy đủ 4 lệnh con `doctor`, `mcp-test`, `templates` và `catalog`:
+
+```bash
+# Kiểm tra phiên bản và hướng dẫn
+java -cp /tmp/dos-law-java-build ai.dos.law.DosLawCheckCli --version
+java -cp /tmp/dos-law-java-build ai.dos.law.DosLawCheckCli --help
+
+# Chẩn đoán ngoại tuyến và giả lập loopback (không cần mạng hay API key)
+java -cp /tmp/dos-law-java-build ai.dos.law.DosLawCheckCli doctor --mock --json
+java -cp /tmp/dos-law-java-build ai.dos.law.DosLawCheckCli doctor --offline --json
+java -cp /tmp/dos-law-java-build ai.dos.law.DosLawCheckCli mcp-test --mock --all --json
+
+# Kiểm tra ID biểu mẫu và URL chính thức *.gov.vn ngoại tuyến
+java -cp /tmp/dos-law-java-build ai.dos.law.DosLawCheckCli templates --validate-id curated:hop-dong-lao-dong --json
+java -cp /tmp/dos-law-java-build ai.dos.law.DosLawCheckCli templates --check-url https://dichvucong.gov.vn/files/mau-01.docx --json
+
+# Tra cứu danh mục văn bản pháp luật (đọc từ biến môi trường DOS_API_KEY, tự động ẩn khóa bí mật)
+DOS_API_KEY=dos_sk_... java -cp /tmp/dos-law-java-build ai.dos.law.DosLawCheckCli catalog --q "hóa đơn điện tử" --limit 5
+```
+
+Gọi trực tiếp từ mã Kotlin (hoặc Java):
+
+```kotlin
+import ai.dos.law.DosLawCheckCli
+
+val exitCode = DosLawCheckCli.run(arrayOf("doctor", "--mock", "--json"), System.out, System.err)
+require(exitCode == 0)
+```
+
 ## Biên dịch và chạy kiểm thử không cần Maven
 
 ```bash
@@ -105,6 +136,7 @@ javac --release 17 -Xlint:all -Werror -d /tmp/dos-law-java-build \
   src/conformance/java/ai/dos/law/conformance/*.java
 
 java -cp /tmp/dos-law-java-build ai.dos.law.tests.TestRunner
+java -cp /tmp/dos-law-java-build ai.dos.law.tests.CliTestRunner
 ```
 
 ## Đóng gói gói phát hành Maven Central Portal (không cần Maven)
