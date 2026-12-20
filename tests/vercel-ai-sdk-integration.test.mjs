@@ -138,6 +138,7 @@ describe("Vercel AI SDK v6+ integration (DOS/Luat#361)", () => {
     const paidReadOnlyCfg = createVercelAiMcpConfig({
       apiKey: OFFLINE_DEMO_API_KEY,
       includePaid: true,
+      readOnlyOnly: false,
       allowSubscribeChanges: false,
     });
     assert.equal(paidReadOnlyCfg.allowedTools.length, 17);
@@ -376,16 +377,35 @@ describe("Vercel AI SDK v6+ integration (DOS/Luat#361)", () => {
     assert.ok(badHostsAndRisk.errors.some((e) => e.includes("download_url")));
     assert.ok(badHostsAndRisk.errors.some((e) => e.includes("human_review_required=true")));
 
+    // 3b. Fail-closed: non-abstained with empty citations
+    const emptyCitations = validateGroundedLegalAnswer({
+      ...validAnswer,
+      citations: [],
+    });
+    assert.equal(emptyCitations.valid, false);
+    assert.ok(emptyCitations.errors.some((e) => e.includes("at least one verified operative citation")));
+
+    // 3c. Fail-closed: critical business risk without human_review_required
+    const criticalRiskNoReview = validateGroundedLegalAnswer({
+      ...validAnswer,
+      business_risk_level: "critical",
+      human_review_required: false,
+    });
+    assert.equal(criticalRiskNoReview.valid, false);
+    assert.ok(criticalRiskNoReview.errors.some((e) => e.includes("human_review_required=true")));
+
     // Direct helper checks
     assert.equal(isOfficialLegalSourceUrl("https://vbpl.vn/a"), true);
     assert.equal(isOfficialLegalSourceUrl("https://quochoi.vn/a"), true);
     assert.equal(isOfficialLegalSourceUrl("https://dichvucong.gov.vn/a"), true);
     assert.equal(isOfficialLegalSourceUrl("http://vbpl.vn/a"), false);
     assert.equal(isOfficialLegalSourceUrl("https://vbpl.vn.evil.com/a"), false);
+    assert.equal(isOfficialLegalSourceUrl("https://.gov.vn/a"), false);
     assert.equal(isOfficialPrecedentUrl("https://anle.toaan.gov.vn/a"), true);
     assert.equal(isOfficialPrecedentUrl("http://anle.toaan.gov.vn/a"), false);
     assert.equal(isOfficialPrecedentUrl("https://user:pass@anle.toaan.gov.vn/a"), false);
     assert.equal(isValidTemplateId("curated:hdld-khong-thoi-han"), true);
+    assert.equal(isValidTemplateId(" curated:hdld-khong-thoi-han"), false);
     assert.equal(isValidTemplateId("proc:1.000123-mau-01"), true);
     assert.equal(isValidTemplateId("app:nd-123-mau-01"), true);
     assert.equal(isValidTemplateId("unknown:foo"), false);
@@ -465,6 +485,43 @@ describe("Vercel AI SDK v6+ integration (DOS/Luat#361)", () => {
         (err) =>
           err instanceof SubscribeChangesApprovalError &&
           err.code === "WEBHOOK_HTTPS_REQUIRED"
+      );
+      await assert.rejects(
+        () =>
+          approvedBox.tools.subscribe_changes.execute({
+            domains: ["tax"],
+            delivery_mode: "webhook",
+            webhook_url: "https://user:pass@example.com/hook",
+          }),
+        (err) =>
+          err instanceof SubscribeChangesApprovalError &&
+          err.code === "WEBHOOK_HTTPS_REQUIRED"
+      );
+      await assert.rejects(
+        () =>
+          approvedBox.tools.subscribe_changes.execute({
+            domains: ["tax"],
+            delivery_mode: "webhook",
+            webhook_url: "https://not a valid url",
+          }),
+        (err) =>
+          err instanceof SubscribeChangesApprovalError &&
+          err.code === "WEBHOOK_HTTPS_REQUIRED"
+      );
+
+      const deniedCallbackBox = buildVercelAiLawTools(client, {
+        includePaid: true,
+        onApproveSubscribeChanges: async () => false,
+      });
+      await assert.rejects(
+        () =>
+          deniedCallbackBox.tools.subscribe_changes.execute({
+            domains: ["tax"],
+            delivery_mode: "in_app_only",
+          }),
+        (err) =>
+          err instanceof SubscribeChangesApprovalError &&
+          err.code === "SUBSCRIBE_CHANGES_APPROVAL_REQUIRED"
       );
 
       const created = await approvedBox.tools.subscribe_changes.execute({
@@ -555,5 +612,141 @@ describe("Vercel AI SDK v6+ integration (DOS/Luat#361)", () => {
     assert.match(stdout, /MCP Streamable HTTP: https:\/\/api\.dos\.ai\/mcp\/law \(protocol 2025-03-26\)/);
     assert.match(stdout, /Grounded answer valid: true/);
     assert.match(stdout, /subscribe_changes approval gate active: true/);
+  });
+
+  it("degrades fail-closed on VBHN-only hits, missing citation provenance, out-of-enum effectiveness, and non-effective statuses", async () => {
+    let scenario = "vbhn_only";
+    const server = createServer(async (req, res) => {
+      const parsed = new URL(req.url ?? "/", "http://127.0.0.1");
+      if (req.method === "POST" && parsed.pathname === "/search") {
+        const evidenceByScenario = {
+          vbhn_only: [
+            {
+              node_uri: "vn/vbhn/2025/01-vbhn-btc/art-11",
+              doc_number: "01/VBHN-BTC",
+              version_id: "01950000-0000-7000-8000-000000000124",
+              official_url: "https://vbpl.vn/TW/Pages/vbpq-toanvan.aspx?ItemID=999",
+            },
+          ],
+          missing_provenance: [
+            {
+              node_uri: "vn/nd/2020/123-nd-cp/art-11",
+              doc_number: "123/2020/NĐ-CP",
+            },
+          ],
+          unknown_effectiveness: [
+            {
+              node_uri: "vn/nd/2020/123-nd-cp/art-11",
+              doc_number: "123/2020/NĐ-CP",
+              version_id: "01950000-0000-7000-8000-000000000123",
+              official_url: "https://vbpl.vn/TW/Pages/vbpq-toanvan.aspx?ItemID=144510",
+            },
+          ],
+          expired_status: [
+            {
+              node_uri: "vn/nd/2020/123-nd-cp/art-11",
+              doc_number: "123/2020/NĐ-CP",
+              version_id: "01950000-0000-7000-8000-000000000123",
+              official_url: "https://vbpl.vn/TW/Pages/vbpq-toanvan.aspx?ItemID=144510",
+            },
+          ],
+        };
+        res.writeHead(200, { "content-type": "application/json" });
+        res.end(
+          JSON.stringify({
+            query_as_of_date: "2025-12-31",
+            answer_mode: "knowledge",
+            confidence: "high",
+            evidence: evidenceByScenario[scenario],
+            wiki_context: [],
+            warnings: [],
+          })
+        );
+        return;
+      }
+      if (req.method === "POST" && parsed.pathname === "/effectiveness") {
+        const statusByScenario = {
+          missing_provenance: "effective",
+          unknown_effectiveness: "unknown",
+          expired_status: "expired",
+        };
+        res.writeHead(200, { "content-type": "application/json" });
+        res.end(
+          JSON.stringify({
+            uri: "vn/nd/2020/123-nd-cp/art-11",
+            as_of_date: "2025-12-31",
+            effectiveness_status: statusByScenario[scenario] ?? "effective",
+            valid_range: ["2022-07-01", "2025-01-01"],
+            modifying_edges: [],
+            warnings: [],
+          })
+        );
+        return;
+      }
+      if (req.method === "POST" && parsed.pathname === "/citations/verify") {
+        res.writeHead(200, { "content-type": "application/json" });
+        res.end(
+          JSON.stringify({
+            citation_exists: true,
+            effective_on_date: scenario !== "expired_status",
+            verdict: "supported",
+            evidence_pack: {
+              query_as_of_date: "2025-12-31",
+              answer_mode: "knowledge",
+              confidence: "high",
+              evidence: [],
+              wiki_context: [],
+              warnings: [],
+            },
+          })
+        );
+        return;
+      }
+      res.writeHead(404).end();
+    });
+
+    await new Promise((r) => server.listen(0, "127.0.0.1", r));
+    try {
+      const addr = server.address();
+      const client = makeDummyClient(`http://127.0.0.1:${addr.port}`);
+
+      // Live mode without DOS_API_KEY env must not throw
+      const prevEnvKey = process.env.DOS_API_KEY;
+      delete process.env.DOS_API_KEY;
+      try {
+        scenario = "vbhn_only";
+        const vbhnRes = await runVercelAiLawWorkflow(client, { mode: "live" });
+        assert.equal(vbhnRes.groundedAnswerValid, true);
+        assert.equal(vbhnRes.abstained, true);
+        assert.equal(vbhnRes.humanReviewRequired, true);
+        assert.ok(vbhnRes.warnings.includes("only_consolidated_vbhn_references_found"));
+
+        scenario = "missing_provenance";
+        const missingRes = await runVercelAiLawWorkflow(client, { mode: "live" });
+        assert.equal(missingRes.groundedAnswerValid, true);
+        assert.equal(missingRes.abstained, true);
+        assert.ok(missingRes.warnings.includes("missing_or_invalid_version_id"));
+        assert.ok(missingRes.warnings.includes("missing_or_unofficial_url"));
+
+        scenario = "unknown_effectiveness";
+        const unknownEffRes = await runVercelAiLawWorkflow(client, { mode: "live" });
+        assert.equal(unknownEffRes.groundedAnswerValid, true);
+        assert.equal(unknownEffRes.abstained, true);
+        assert.ok(unknownEffRes.warnings.includes("missing_or_invalid_effectiveness_status"));
+
+        scenario = "expired_status";
+        const expiredRes = await runVercelAiLawWorkflow(client, { mode: "live" });
+        assert.equal(expiredRes.groundedAnswerValid, true);
+        assert.equal(expiredRes.abstained, false);
+        assert.equal(expiredRes.humanReviewRequired, true);
+        assert.ok(expiredRes.warnings.includes("non_effective_status:expired"));
+      } finally {
+        if (prevEnvKey !== undefined) {
+          process.env.DOS_API_KEY = prevEnvKey;
+        }
+      }
+    } finally {
+      await new Promise((r) => server.close(r));
+    }
   });
 });

@@ -87,9 +87,16 @@ export const VERCEL_AI_SYSTEM_PROMPT = [
  * // return streamResult.toUIMessageStreamResponse();
  *
  * // Option B: Direct remote Streamable HTTP MCP via @ai-sdk/mcp
+ * // Note: Remote MCP tool calls execute directly on the server without local
+ * // `approveSubscribeChanges` wrappers; always filter by `mcpConfig.allowedTools`.
  * const mcpConfig = createVercelAiMcpConfig({ apiKey: process.env.DOS_API_KEY });
  * const mcpClient = await createMCPClient({ transport: mcpConfig.transport });
- * const mcpTools = await mcpClient.tools();
+ * const rawMcpTools = await mcpClient.tools();
+ * const mcpTools = Object.fromEntries(
+ *   Object.entries(rawMcpTools).filter(([name]) =>
+ *     mcpConfig.allowedTools.includes(name as LawToolName)
+ *   )
+ * );
  * ```
  */
 export interface VercelAiSdkAdapter<TTool = unknown, TSchema = unknown> {
@@ -254,6 +261,9 @@ export interface VercelAiWorkflowResult {
   mcpProtocolVersion: string;
   agentModel: string;
   groundedAnswerValid: boolean;
+  abstained: boolean;
+  humanReviewRequired: boolean;
+  warnings: string[];
   precedentUrlVerified: boolean;
   templateIdVerified: boolean;
   subscribeChangesApprovalBlocked: boolean;
@@ -460,6 +470,9 @@ export function isOfficialLegalSourceUrl(rawUrl: string): boolean {
     return false;
   }
   const host = parsed.hostname.toLowerCase();
+  if (!host || host.startsWith(".") || host.endsWith(".") || host.includes("..")) {
+    return false;
+  }
   return (
     host === "vbpl.vn" ||
     host.endsWith(".vbpl.vn") ||
@@ -495,17 +508,16 @@ export function isOfficialPrecedentUrl(rawUrl: string): boolean {
  * Validates canonical Legal Template & Curated Contract IDs (`proc:...`, `app:...`, or `curated:<slug>`).
  */
 export function isValidTemplateId(id: string): boolean {
-  if (typeof id !== "string") {
+  if (typeof id !== "string" || id !== id.trim()) {
     return false;
   }
-  const trimmed = id.trim();
-  if (trimmed.length < 5 || trimmed.length > 200) {
+  if (id.length < 5 || id.length > 200) {
     return false;
   }
-  if (trimmed.startsWith("curated:") && (trimmed.length < 9 || trimmed.length > 128)) {
+  if (id.startsWith("curated:") && (id.length < 9 || id.length > 128)) {
     return false;
   }
-  return TEMPLATE_ID_RE.test(trimmed);
+  return TEMPLATE_ID_RE.test(id);
 }
 
 /**
@@ -619,6 +631,24 @@ export function validateGroundedLegalAnswer(
     }
   }
 
+  // Validate consolidated_references (non-operative VBHN references)
+  if (record.consolidated_references !== undefined) {
+    if (!Array.isArray(record.consolidated_references)) {
+      errors.push("consolidated_references must be an array when provided.");
+    } else {
+      for (let i = 0; i < record.consolidated_references.length; i += 1) {
+        const ref = record.consolidated_references[i];
+        if (!ref || typeof ref !== "object") {
+          errors.push(`consolidated_references[${i}] must be an object.`);
+          continue;
+        }
+        if (typeof ref.note !== "string" || ref.note.trim().length === 0) {
+          errors.push(`consolidated_references[${i}].note must be a non-empty string.`);
+        }
+      }
+    }
+  }
+
   // Validate precedents (anle.toaan.gov.vn)
   if (record.precedents !== undefined) {
     if (!Array.isArray(record.precedents)) {
@@ -666,12 +696,12 @@ export function validateGroundedLegalAnswer(
             );
           }
         }
-        if (!isCurated && t.source_url != null && !isOfficialLegalSourceUrl(t.source_url)) {
+        if (t.source_url != null && !isOfficialLegalSourceUrl(t.source_url)) {
           errors.push(
             `templates[${i}].source_url must be an HTTPS official host (*.gov.vn, vbpl.vn, quochoi.vn).`
           );
         }
-        if (!isCurated && t.download_url != null && !isOfficialLegalSourceUrl(t.download_url)) {
+        if (t.download_url != null && !isOfficialLegalSourceUrl(t.download_url)) {
           errors.push(
             `templates[${i}].download_url must be an HTTPS official host (*.gov.vn, vbpl.vn, quochoi.vn).`
           );
@@ -723,7 +753,7 @@ export function createVercelAiMcpConfig(
 
   const includePaid = options.includePaid ?? false;
   const allowSubscribeChanges = options.allowSubscribeChanges ?? false;
-  const readOnlyOnly = options.readOnlyOnly ?? !allowSubscribeChanges;
+  const readOnlyOnly = !allowSubscribeChanges || options.readOnlyOnly === true;
 
   const filter: LawToolFilterOptions = {
     includePaid,
@@ -792,11 +822,26 @@ export function buildVercelAiLawTools(
           "TENANT_ORG_ID_FORBIDDEN"
         );
       }
-      if (typeof args?.webhook_url === "string" && !args.webhook_url.startsWith("https://")) {
-        throw new SubscribeChangesApprovalError(
-          "Refusing subscribe_changes call with non-HTTPS webhook_url.",
-          "WEBHOOK_HTTPS_REQUIRED"
-        );
+      if (typeof args?.webhook_url === "string") {
+        let parsedWebhook: URL;
+        try {
+          parsedWebhook = new URL(args.webhook_url);
+        } catch {
+          throw new SubscribeChangesApprovalError(
+            "Refusing subscribe_changes call with invalid webhook_url.",
+            "WEBHOOK_HTTPS_REQUIRED"
+          );
+        }
+        if (
+          parsedWebhook.protocol !== "https:" ||
+          parsedWebhook.username ||
+          parsedWebhook.password
+        ) {
+          throw new SubscribeChangesApprovalError(
+            "Refusing subscribe_changes call with non-HTTPS or credential-bearing webhook_url.",
+            "WEBHOOK_HTTPS_REQUIRED"
+          );
+        }
       }
       let approved = approveSubscribeChanges === true;
       if (!approved && typeof onApproveSubscribeChanges === "function") {
@@ -941,6 +986,7 @@ export async function runVercelAiLawWorkflow(
     includePaid?: boolean;
     query?: string;
     asOfDate?: string;
+    apiKey?: string;
   }
 ): Promise<VercelAiWorkflowResult> {
   const includePaid = options.includePaid ?? false;
@@ -1018,8 +1064,13 @@ export async function runVercelAiLawWorkflow(
   );
 
   // Verify @ai-sdk/mcp Streamable HTTP configuration
+  const mcpApiKey =
+    options.apiKey?.trim() ||
+    (options.mode === "offline"
+      ? OFFLINE_DEMO_API_KEY
+      : process.env.DOS_API_KEY?.trim() || "client-configured-api-key");
   const mcpConfig = createVercelAiMcpConfig({
-    apiKey: options.mode === "offline" ? OFFLINE_DEMO_API_KEY : process.env.DOS_API_KEY,
+    apiKey: mcpApiKey,
     endpoint: DEFAULT_DOS_LAW_MCP_URL,
     includePaid,
     allowSubscribeChanges: false,
@@ -1044,7 +1095,22 @@ export async function runVercelAiLawWorkflow(
   };
 
   const confidence = searchResult.confidence ?? "insufficient_evidence";
-  const topEvidence = searchResult.evidence?.[0];
+  const allEvidence = Array.isArray(searchResult.evidence) ? searchResult.evidence : [];
+  const consolidatedReferences: GroundedConsolidatedReference[] = [];
+  const operativeEvidence: typeof allEvidence = [];
+  for (const item of allEvidence) {
+    if (isConsolidatedLegalDocRef(item.node_uri, item.doc_number)) {
+      consolidatedReferences.push({
+        doc_uri: item.node_uri ?? null,
+        doc_number: item.doc_number ?? null,
+        note: "Tài liệu hợp nhất tham khảo hành chính (VBHN); không trích dẫn như văn bản hiệu lực độc lập.",
+      });
+    } else {
+      operativeEvidence.push(item);
+    }
+  }
+
+  const topEvidence = operativeEvidence[0];
   let effectivenessStatus: string | null = null;
   let citationVerdict: string | null = null;
 
@@ -1111,55 +1177,87 @@ export async function runVercelAiLawWorkflow(
   }
 
   // Step 5: Assemble and fail-closed validate GroundedLegalAnswer (Output.object() payload)
-  const candidateAnswer: GroundedLegalAnswer =
-    confidence === "insufficient_evidence" || !topEvidence?.node_uri || !topEvidence.doc_number
-      ? {
-          as_of_date: asOfDate,
-          confidence: "insufficient_evidence",
-          abstained: true,
-          abstention_reason: "Không đủ bằng chứng pháp lý đã xác minh tại ngày tra cứu.",
-          summary: "Chưa đủ căn cứ pháp lý để kết luận.",
-          citations: [],
-          human_review_required: true,
-          warnings: ["insufficient_evidence"],
-        }
-      : {
-          as_of_date: asOfDate,
-          confidence:
-            confidence === "high" || confidence === "medium" || confidence === "low"
-              ? confidence
-              : "medium",
-          abstained: false,
-          abstention_reason: null,
-          summary: `Quy định áp dụng theo ${topEvidence.doc_number} (${topEvidence.node_uri}) tại ngày ${asOfDate}.`,
-          citations: isConsolidatedLegalDocRef(topEvidence.node_uri, topEvidence.doc_number)
-            ? []
-            : [
-                {
-                  doc_number: topEvidence.doc_number,
-                  node_uri: topEvidence.node_uri,
-                  version_id:
-                    topEvidence.version_id ?? "01950000-0000-7000-8000-000000000123",
-                  effectiveness_at_date:
-                    (effectivenessStatus as GroundedLegalCitation["effectiveness_at_date"]) ??
-                    "effective",
-                  official_url:
-                    topEvidence.official_url ??
-                    "https://vbpl.vn/TW/Pages/vbpq-toanvan.aspx?ItemID=144510",
-                },
-              ],
-          consolidated_references: [
-            {
-              doc_uri: "vn/vbhn/2025/01-vbhn-btc",
-              doc_number: "01/VBHN-BTC",
-              note: "Tài liệu hợp nhất tham khảo hành chính (VBHN); không trích dẫn như văn bản hiệu lực độc lập.",
-            },
-          ],
-          precedents: precedentsForAnswer.length > 0 ? precedentsForAnswer : undefined,
-          templates: templatesForAnswer.length > 0 ? templatesForAnswer : undefined,
-          human_review_required: false,
-          warnings: [],
-        };
+  // Never fabricate fallback version_id, official_url, effectiveness_status, or VBHN references.
+  const hasValidEffectiveness =
+    typeof effectivenessStatus === "string" &&
+    ALLOWED_EFFECTIVENESS_STATUSES.has(effectivenessStatus);
+  const hasCompleteOperativeEvidence =
+    confidence !== "insufficient_evidence" &&
+    Boolean(topEvidence?.doc_number && topEvidence.doc_number.trim().length > 0) &&
+    Boolean(topEvidence?.node_uri && topEvidence.node_uri.trim().length >= 8) &&
+    Boolean(topEvidence?.version_id && UUID_RE.test(topEvidence.version_id)) &&
+    Boolean(topEvidence?.official_url && isOfficialLegalSourceUrl(topEvidence.official_url)) &&
+    hasValidEffectiveness;
+
+  const answerWarnings: string[] = [];
+  if (!hasCompleteOperativeEvidence) {
+    if (confidence === "insufficient_evidence") {
+      answerWarnings.push("insufficient_evidence");
+    } else if (!topEvidence) {
+      answerWarnings.push(
+        consolidatedReferences.length > 0
+          ? "only_consolidated_vbhn_references_found"
+          : "no_operative_evidence_found"
+      );
+    } else {
+      if (!topEvidence.version_id || !UUID_RE.test(topEvidence.version_id)) {
+        answerWarnings.push("missing_or_invalid_version_id");
+      }
+      if (!topEvidence.official_url || !isOfficialLegalSourceUrl(topEvidence.official_url)) {
+        answerWarnings.push("missing_or_unofficial_url");
+      }
+      if (!hasValidEffectiveness) {
+        answerWarnings.push("missing_or_invalid_effectiveness_status");
+      }
+    }
+  } else if (effectivenessStatus !== "effective") {
+    answerWarnings.push(`non_effective_status:${effectivenessStatus}`);
+  }
+
+  const candidateAnswer: GroundedLegalAnswer = !hasCompleteOperativeEvidence
+    ? {
+        as_of_date: asOfDate,
+        confidence: "insufficient_evidence",
+        abstained: true,
+        abstention_reason:
+          consolidatedReferences.length > 0 && !topEvidence
+            ? "Chỉ tìm thấy văn bản hợp nhất (VBHN) mang tính tham khảo hành chính; thiếu văn bản quy phạm pháp luật gốc có hiệu lực."
+            : "Không đủ bằng chứng pháp lý đã xác minh (thiếu version_id, official_url chính thức hoặc trạng thái hiệu lực hợp lệ) tại ngày tra cứu.",
+        summary: "Chưa đủ căn cứ pháp lý đã xác minh để kết luận (fail-closed abstention).",
+        citations: [],
+        consolidated_references:
+          consolidatedReferences.length > 0 ? consolidatedReferences : undefined,
+        precedents: precedentsForAnswer.length > 0 ? precedentsForAnswer : undefined,
+        templates: templatesForAnswer.length > 0 ? templatesForAnswer : undefined,
+        human_review_required: true,
+        warnings: answerWarnings,
+      }
+    : {
+        as_of_date: asOfDate,
+        confidence:
+          confidence === "high" || confidence === "medium" || confidence === "low"
+            ? confidence
+            : "medium",
+        abstained: false,
+        abstention_reason: null,
+        summary: `Quy định áp dụng theo ${topEvidence!.doc_number} (${topEvidence!.node_uri}) tại ngày ${asOfDate}.`,
+        citations: [
+          {
+            doc_number: topEvidence!.doc_number!,
+            node_uri: topEvidence!.node_uri!,
+            version_id: topEvidence!.version_id!,
+            effectiveness_at_date:
+              effectivenessStatus as GroundedLegalCitation["effectiveness_at_date"],
+            official_url: topEvidence!.official_url!,
+          },
+        ],
+        consolidated_references:
+          consolidatedReferences.length > 0 ? consolidatedReferences : undefined,
+        precedents: precedentsForAnswer.length > 0 ? precedentsForAnswer : undefined,
+        templates: templatesForAnswer.length > 0 ? templatesForAnswer : undefined,
+        human_review_required: effectivenessStatus !== "effective",
+        warnings: answerWarnings,
+      };
 
   const validation = validateGroundedLegalAnswer(candidateAnswer);
   if (!validation.valid) {
@@ -1216,6 +1314,9 @@ export async function runVercelAiLawWorkflow(
     mcpProtocolVersion: mcpConfig.protocolVersion,
     agentModel: agentBundle.model,
     groundedAnswerValid: validation.valid,
+    abstained: candidateAnswer.abstained,
+    humanReviewRequired: candidateAnswer.human_review_required,
+    warnings: candidateAnswer.warnings,
     precedentUrlVerified,
     templateIdVerified,
     subscribeChangesApprovalBlocked,
