@@ -211,8 +211,16 @@ test("package-extension.mjs includes runtime extension files and strictly exclud
   // Symlink inside fixture must be excluded with a warning
   symlinkSync(join(fixtureRoot, "manifest.json"), join(fixtureRoot, "src", "link.js"));
 
-  // Pre-populate stale file in outDir to ensure stageExtensionPackage cleans it
+  // Pre-populate stale file in outDir: must refuse without force, and clean when force: true
   writeFileSync(join(outDir, "stale-old-file.env"), "STALE=1\n", "utf8");
+  assert.throws(
+    () => stageExtensionPackage(fixtureRoot, outDir, { strict: true }),
+    /not empty/
+  );
+  assert.ok(
+    existsSync(join(outDir, "stale-old-file.env")),
+    "Refused non-empty outDir must not delete pre-existing files"
+  );
 
   const collected = collectExtensionPackageFiles(fixtureRoot);
   assert.deepEqual(collected.included, expectedIncluded);
@@ -246,9 +254,9 @@ test("package-extension.mjs includes runtime extension files and strictly exclud
   const strictCheck = validateStrictPackageContents(collected.included);
   assert.equal(strictCheck.ok, true, "Full fixture must pass strict check");
 
-  const staged = stageExtensionPackage(fixtureRoot, outDir, { strict: true });
+  const staged = stageExtensionPackage(fixtureRoot, outDir, { strict: true, force: true });
   assert.equal(staged.copiedCount, expectedIncluded.length);
-  assert.ok(!existsSync(join(outDir, "stale-old-file.env")), "Stale files in outDir must be cleared before staging");
+  assert.ok(!existsSync(join(outDir, "stale-old-file.env")), "Stale files in outDir must be cleared when force: true");
   for (const rel of expectedIncluded) {
     assert.ok(existsSync(join(outDir, rel)), `Staged bundle must contain ${rel}`);
   }
@@ -290,29 +298,48 @@ test("package-extension.mjs safety guards reject unsafe --out paths", (t) => {
   const parentRoot = mkdtempSync(join(tmpdir(), "dos-luat-ext-guards-"));
   const extRoot = join(parentRoot, "ext");
   mkdirSync(join(extRoot, "src"), { recursive: true });
+  mkdirSync(join(extRoot, "scripts"), { recursive: true });
+  mkdirSync(join(extRoot, ".git"), { recursive: true });
   writeFileSync(join(extRoot, "manifest.json"), "{}\n", "utf8");
+  writeFileSync(join(extRoot, "scripts", "keep.mjs"), "// keep\n", "utf8");
+  writeFileSync(join(extRoot, ".git", "HEAD"), "ref: refs/heads/main\n", "utf8");
   t.after(() => {
     rmSync(parentRoot, { recursive: true, force: true });
   });
 
   assert.throws(
-    () => stageExtensionPackage(extRoot, extRoot),
+    () => stageExtensionPackage(extRoot, extRoot, { force: true }),
     /must not be the same/
   );
   assert.throws(
-    () => stageExtensionPackage(extRoot, parentRoot),
+    () => stageExtensionPackage(extRoot, parentRoot, { force: true }),
     /must not be a parent/
   );
   assert.throws(
-    () => stageExtensionPackage(extRoot, join(extRoot, "src", "out")),
-    /non-excluded path/
+    () => stageExtensionPackage(extRoot, join(extRoot, "src", "out"), { force: true }),
+    /disallowed path/
   );
+  assert.throws(
+    () => stageExtensionPackage(extRoot, join(extRoot, "scripts"), { force: true }),
+    /disallowed path/
+  );
+  assert.throws(
+    () => stageExtensionPackage(extRoot, join(extRoot, ".git"), { force: true }),
+    /disallowed path/
+  );
+  assert.ok(existsSync(join(extRoot, "scripts", "keep.mjs")), "scripts/ must remain untouched");
+  assert.ok(existsSync(join(extRoot, ".git", "HEAD")), ".git/ must remain untouched");
+
+  // Staging inside dist/ is allowed
+  const distStage = stageExtensionPackage(extRoot, join(extRoot, "dist", "bundle"));
+  assert.equal(distStage.copiedCount, 1);
+  assert.ok(existsSync(join(extRoot, "dist", "bundle", "manifest.json")));
 });
 
-test("manifest.json parity check (when sibling runtime manifest.json is present in examples/browser-extension)", () => {
+test("manifest.json parity check (when sibling runtime manifest.json is present in examples/browser-extension)", (t) => {
   const manifestPath = join(EXT_DIR, "manifest.json");
   if (!existsSync(manifestPath)) {
-    // Stage A sibling PRs add manifest.json/icons/src/sidepanel/options in parallel.
+    t.skip("manifest.json is delivered by sibling Wave v0.22.0 Stage A PR");
     return;
   }
   const manifest = JSON.parse(readFileSync(manifestPath, "utf8"));

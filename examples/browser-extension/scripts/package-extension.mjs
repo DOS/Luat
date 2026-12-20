@@ -8,6 +8,7 @@
  *   --out <dir>     Stage a clean extension bundle into <dir> ready for ZIP packaging.
  *   --dir <extDir>  Override source extension directory (default: examples/browser-extension).
  *   --strict        Require manifest.json, icons/, src/, sidepanel/, and options/ to exist.
+ *   --force         Allow replacing an existing non-empty --out directory.
  *   --help, -h      Show CLI usage.
  */
 
@@ -188,7 +189,7 @@ export function validateStrictPackageContents(included) {
 }
 
 export function stageExtensionPackage(extDir, outDir, options = {}) {
-  const { strict = false } = options;
+  const { strict = false, force = false } = options;
   const resolvedExtDir = resolve(extDir);
   const resolvedOutDir = resolve(outDir);
 
@@ -203,9 +204,9 @@ export function stageExtensionPackage(extDir, outDir, options = {}) {
   if (isSubpath(resolvedExtDir, resolvedOutDir)) {
     const relOutFromExt = relative(resolvedExtDir, resolvedOutDir).replace(/\\/g, "/");
     const firstSegment = relOutFromExt.split("/")[0];
-    if (!isExcludedDirectoryName(firstSegment, 0)) {
+    if (firstSegment !== "dist") {
       throw new Error(
-        `Output directory (${resolvedOutDir}) is inside source directory under non-excluded path '${firstSegment}/'. Use an external path or dist/.`
+        `Output directory (${resolvedOutDir}) is inside source directory under disallowed path '${firstSegment}/'. Use an external path or dist/.`
       );
     }
   }
@@ -225,7 +226,21 @@ export function stageExtensionPackage(extDir, outDir, options = {}) {
     }
   }
 
-  rmSync(resolvedOutDir, { recursive: true, force: true });
+  if (existsSync(resolvedOutDir)) {
+    if (!statSync(resolvedOutDir).isDirectory()) {
+      throw new Error(`Output path exists and is not a directory: ${resolvedOutDir}`);
+    }
+    const existingEntries = readdirSync(resolvedOutDir);
+    if (existingEntries.length > 0 && !force) {
+      throw new Error(
+        `Output directory is not empty: ${resolvedOutDir}. Choose an empty directory or pass --force to replace it.`
+      );
+    }
+    if (existingEntries.length > 0 && force) {
+      rmSync(resolvedOutDir, { recursive: true, force: true });
+    }
+  }
+
   mkdirSync(resolvedOutDir, { recursive: true });
   for (const relPosix of manifest.included) {
     const srcPath = join(resolvedExtDir, relPosix);
@@ -250,6 +265,7 @@ function parseCliArgs(argv) {
     outDir: null,
     extDir: DEFAULT_EXT_DIR,
     strict: false,
+    force: false,
     help: false,
   };
 
@@ -259,6 +275,8 @@ function parseCliArgs(argv) {
       args.dryRun = true;
     } else if (token === "--strict") {
       args.strict = true;
+    } else if (token === "--force") {
+      args.force = true;
     } else if (token === "--help" || token === "-h") {
       args.help = true;
     } else if (token === "--out") {
@@ -290,13 +308,14 @@ function parseCliArgs(argv) {
 function printUsage() {
   process.stdout.write(
     [
-      "Usage: node scripts/package-extension.mjs [--dry-run] [--out <dir>] [--dir <extDir>] [--strict]",
+      "Usage: node scripts/package-extension.mjs [--dry-run] [--out <dir>] [--dir <extDir>] [--strict] [--force]",
       "",
       "Options:",
       "  --dry-run       Print JSON manifest of included/excluded files (default if --out omitted)",
       "  --out <dir>     Stage clean extension bundle into <dir> for ZIP packaging",
       "  --dir <extDir>  Source extension directory (default: examples/browser-extension)",
       "  --strict        Fail unless manifest.json, icons/, src/, sidepanel/, and options/ are present",
+      "  --force         Allow replacing an existing non-empty --out directory",
       "  --help, -h      Show this help message",
       "",
     ].join("\n")
@@ -349,6 +368,7 @@ function main() {
 
     const staged = stageExtensionPackage(cli.extDir, cli.outDir, {
       strict: cli.strict,
+      force: cli.force,
     });
     const payload = {
       mode: "stage",
