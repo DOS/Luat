@@ -14,6 +14,12 @@ import {
   runSearchCommand,
   type ParsedCliArgs,
 } from "./cli-query.js";
+import {
+  PRECEDENTS_HELP_TEXT,
+  TEMPLATES_HELP_TEXT,
+  runPrecedentsCommand,
+  runTemplatesCommand,
+} from "./cli-templates.js";
 import { DEFAULT_BASE_URL, DosLawApiError, DosLawClient } from "./client.js";
 import {
   getConnectorTemplate,
@@ -61,6 +67,8 @@ Usage:
   dos-law-check audit-citations <file|-> [--offline | --extract-only] [--as-of <YYYY-MM-DD>] [--base-url https://api.dos.ai/v1/law] [--api-key <key>] [--api-key-env DOS_API_KEY] [--json] [--fail-on-invalid]
   dos-law-check catalog [--domain <key>] [--doc-type <type>] [--scope <central|provincial|all>] [--province <slug|name>] [--as-of <YYYY-MM-DD>] [--status <status>] [--issuer <text>] [--year <YYYY>] [--sort <sort>] [--page <n>] [--limit <n>] [--base-url https://api.dos.ai/v1/law] [--api-key <key>] [--api-key-env DOS_API_KEY] [--json]
   dos-law-check search <query> [--query <text>] [--as-of <YYYY-MM-DD>] [--domain <key>] [--doc-type <type>] [--status <status>] [--issuer <text>] [--year <YYYY>] [--search-in <all|number|title|content>] [--scope <central|provincial|all>] [--province <slug|name>] [--min-tier <bronze|silver|gold>] [--limit <n>] [--base-url https://api.dos.ai/v1/law] [--api-key <key>] [--api-key-env DOS_API_KEY] [--json]
+  dos-law-check templates [query] [--query <text>] [--id <proc:...|app:...>] [--source-type <all|procedure|appendix>] [--status <all|valid|amended|expired>] [--domain <text>] [--as-of <YYYY-MM-DD>] [--page <n>] [--limit <n>] [--validate-id <id>] [--check-url <url>] [--base-url https://api.dos.ai/v1/law] [--api-key <key>] [--api-key-env DOS_API_KEY] [--json]
+  dos-law-check precedents [query] [--query <text>] [--slug <slug>] [--domain <domain>] [--status <active|superseded|revoked>] [--year <YYYY>] [--doc-uri <uri>] [--as-of <YYYY-MM-DD>] [--page <n>] [--limit <n>] [--validate-slug <slug>] [--base-url https://api.dos.ai/v1/law] [--api-key <key>] [--api-key-env DOS_API_KEY] [--json]
   dos-law-check rest-check [--base-url https://api.dos.ai/v1/law] [--api-key-env DOS_API_KEY] [--query "hóa đơn điện tử"]
   dos-law-check mcp-check [--endpoint https://api.dos.ai/mcp/law] [--api-key-env DOS_API_KEY]
   dos-law-check mcp-test [--endpoint https://api.dos.ai/mcp/law] [--api-key-env DOS_API_KEY] [--tool <name>] [--args <json>] [--all] [--mock] [--json] [--timeout-ms 15000]
@@ -142,6 +150,20 @@ export async function runCli(argv: string[], io: CliIo): Promise<number> {
     io.stdout(MCP_TEST_HELP_TEXT);
     return 0;
   }
+  if (
+    argv[0] === "templates" &&
+    (argv.includes("--help") || argv.includes("-h"))
+  ) {
+    io.stdout(TEMPLATES_HELP_TEXT);
+    return 0;
+  }
+  if (
+    argv[0] === "precedents" &&
+    (argv.includes("--help") || argv.includes("-h"))
+  ) {
+    io.stdout(PRECEDENTS_HELP_TEXT);
+    return 0;
+  }
   if (argv.length === 0 || argv.includes("--help") || argv.includes("-h")) {
     io.stdout(HELP_TEXT);
     return 0;
@@ -153,7 +175,10 @@ export async function runCli(argv: string[], io: CliIo): Promise<number> {
       ? new Set(["force"])
       : command === "doctor"
         ? new Set(["check-portal"])
-        : command === "catalog" || command === "search"
+        : command === "catalog" ||
+            command === "search" ||
+            command === "templates" ||
+            command === "precedents"
           ? new Set(["json"])
           : command === "audit-citations"
             ? getAuditBooleanFlags()
@@ -177,6 +202,14 @@ export async function runCli(argv: string[], io: CliIo): Promise<number> {
 
   if (command === "search") {
     return runSearchCommand(parsedArgs, io);
+  }
+
+  if (command === "templates") {
+    return runTemplatesCommand(parsedArgs, io);
+  }
+
+  if (command === "precedents") {
+    return runPrecedentsCommand(parsedArgs, io);
   }
 
   if (command === "doctor") {
