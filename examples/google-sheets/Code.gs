@@ -37,12 +37,6 @@ const EFFECTIVENESS_STATUS_VI = {
 
 const TEMPLATE_SOURCE_FILTERS = ['all', 'curated_contract', 'procedure', 'appendix'];
 
-const TEMPLATE_SOURCE_TYPE_VI = {
-  procedure_attachment: 'Biểu mẫu thủ tục hành chính',
-  statutory_appendix: 'Phụ lục văn bản QPPL',
-  curated_contract: 'Hợp đồng mẫu biên soạn (.docx)',
-};
-
 const CURATED_TEMPLATE_ID_RE = /^curated:[a-z0-9]+(?:-[a-z0-9]+)*$/;
 const TEMPLATE_ID_RE = /^(?:proc|app):[A-Za-z0-9][A-Za-z0-9._-]{0,190}$/;
 const DOCX_DOWNLOAD_PATH_RE =
@@ -448,9 +442,10 @@ function DOS_LAW_TEMPLATES(query, sourceType, domain, asOfDate) {
     const statusVi = EFFECTIVENESS_STATUS_VI[statusRaw] || statusRaw || 'Chưa rõ';
 
     let verifiedUrl = '';
-    if (sourceTypeRaw === 'curated_contract' || item.docx_download_path) {
+    if (sourceTypeRaw === 'curated_contract') {
       verifiedUrl = resolvePinnedDocxUrl_(item.docx_download_path);
-    } else {
+    }
+    if (!verifiedUrl) {
       verifiedUrl =
         sanitizeOfficialGovDownloadUrl_(item.download_url) ||
         sanitizeOfficialGovDownloadUrl_(item.source_url) ||

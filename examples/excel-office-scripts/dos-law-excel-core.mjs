@@ -298,6 +298,7 @@ export function sanitizeOfficialGovDownloadUrl(url) {
     typeof url !== "string" ||
     url.length === 0 ||
     url.length > MAX_URL_LENGTH ||
+    url.includes("\\") ||
     CONTROL_OR_SPACE_RE.test(url)
   ) {
     return null;
@@ -1762,12 +1763,16 @@ export async function lookupTemplatesBatch(
     const safeItems = rawItems.map((item) => {
       const rec = item && typeof item === "object" ? item : {};
       const itemSource = String(rec.source_type ?? "");
-      const verifiedUrl =
-        itemSource === "curated_contract" || rec.docx_download_path
-          ? resolveDocxDownloadUrl(rec.docx_download_path, baseUrl)
-          : sanitizeOfficialGovDownloadUrl(rec.download_url) ||
-            sanitizeOfficialGovDownloadUrl(rec.source_url) ||
-            "";
+      let verifiedUrl = "";
+      if (itemSource === "curated_contract") {
+        verifiedUrl = resolveDocxDownloadUrl(rec.docx_download_path, baseUrl);
+      }
+      if (!verifiedUrl) {
+        verifiedUrl =
+          sanitizeOfficialGovDownloadUrl(rec.download_url) ||
+          sanitizeOfficialGovDownloadUrl(rec.source_url) ||
+          "";
+      }
       return {
         id: escapeSpreadsheetFormula(String(rec.id ?? "")),
         title: escapeSpreadsheetFormula(String(rec.title ?? "")),

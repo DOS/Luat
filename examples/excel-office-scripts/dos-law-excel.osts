@@ -124,7 +124,7 @@ interface ScriptRunResult {
  *
  * @param workbook Active Excel workbook injected by Office Scripts.
  * @param apiKey Runtime DOS API key (dos_sk_...) for interactive Excel runs. Leave empty for write_pre_fetched.
- * @param action Workflow action: "batch_table" | "tra_cuu" | "kiem_tra_hieu_luc" | "xac_minh_trich_dan" | "write_pre_fetched".
+ * @param action Workflow action: "batch_table" | "tra_cuu" | "kiem_tra_hieu_luc" | "xac_minh_trich_dan" | "write_pre_fetched" | "templates_batch" | "curated_contract_batch" | "tra_cuu_bieu_mau" | "hop_dong_mau".
  * @param inputText Query, Canonical URI, or citation for single-item actions (optional: defaults to active cell).
  * @param asOfDate Point-in-time date in YYYY-MM-DD format (e.g., "2026-07-01").
  * @param domains Optional comma-separated legal domain slugs (e.g., "tax,e-invoices").
@@ -964,12 +964,16 @@ async function traCuuBieuMau(
   const topFormCode = String(top.form_code ?? "");
   const topSource = String(top.source_type ?? "");
   const topStatus = mapTemplateEffectivenessStatusVi_(String(top.effectiveness_status ?? ""));
-  const topUrl =
-    topSource === "curated_contract" || top.docx_download_path
-      ? resolveDocxDownloadUrl_(String(top.docx_download_path ?? ""))
-      : sanitizeOfficialGovDownloadUrl_(String(top.download_url ?? "")) ||
-        sanitizeOfficialGovDownloadUrl_(String(top.source_url ?? "")) ||
-        "";
+  let topUrl = "";
+  if (topSource === "curated_contract") {
+    topUrl = resolveDocxDownloadUrl_(String(top.docx_download_path ?? ""));
+  }
+  if (!topUrl) {
+    topUrl =
+      sanitizeOfficialGovDownloadUrl_(String(top.download_url ?? "")) ||
+      sanitizeOfficialGovDownloadUrl_(String(top.source_url ?? "")) ||
+      "";
+  }
 
   const notesParts: string[] = [topTitle];
   if (topFormCode) notesParts.push(`Mã: ${topFormCode}`);
@@ -978,12 +982,16 @@ async function traCuuBieuMau(
   const summaryLines = rawItems.slice(0, 5).map((item, idx) => {
     const rec = item || {};
     const src = String(rec.source_type ?? "");
-    const itemUrl =
-      src === "curated_contract" || rec.docx_download_path
-        ? resolveDocxDownloadUrl_(String(rec.docx_download_path ?? ""))
-        : sanitizeOfficialGovDownloadUrl_(String(rec.download_url ?? "")) ||
-          sanitizeOfficialGovDownloadUrl_(String(rec.source_url ?? "")) ||
-          "";
+    let itemUrl = "";
+    if (src === "curated_contract") {
+      itemUrl = resolveDocxDownloadUrl_(String(rec.docx_download_path ?? ""));
+    }
+    if (!itemUrl) {
+      itemUrl =
+        sanitizeOfficialGovDownloadUrl_(String(rec.download_url ?? "")) ||
+        sanitizeOfficialGovDownloadUrl_(String(rec.source_url ?? "")) ||
+        "";
+    }
     const st = mapTemplateEffectivenessStatusVi_(String(rec.effectiveness_status ?? ""));
     return (
       `[${idx + 1}] ${String(rec.id ?? "")} — ${String(rec.title ?? "")} (${src} | ${st})` +
@@ -997,8 +1005,8 @@ async function traCuuBieuMau(
     statusVi: topStatus,
     validRangeText: topSource,
     officialUrl: topUrl,
-    notes: notesParts.filter(Boolean).join(" | "),
-    summary: summaryLines.join("\n"),
+    notes: sanitizeSecrets_(notesParts.filter(Boolean).join(" | "), apiKey),
+    summary: sanitizeSecrets_(summaryLines.join("\n"), apiKey),
   };
 }
 
@@ -1097,8 +1105,8 @@ async function traCuuHopDongMau(
     statusVi,
     validRangeText: language,
     officialUrl: docxUrl,
-    notes: notesParts.filter(Boolean).join(" | "),
-    summary: summaryParts.join(" | "),
+    notes: sanitizeSecrets_(notesParts.filter(Boolean).join(" | "), apiKey),
+    summary: sanitizeSecrets_(summaryParts.join(" | "), apiKey),
   };
 }
 
@@ -1129,7 +1137,7 @@ async function lookupTemplatesBatch(
     };
   }
 
-  const cols = resolveBatchColumns_(ctx);
+  const cols = resolveTemplateBatchColumns_(ctx);
   let processedRows = 0;
   let succeededRows = 0;
   let errorRows = 0;
@@ -1141,11 +1149,11 @@ async function lookupTemplatesBatch(
     const row = ctx.rows[r] || [];
     const cellInput = String(row[cols.effectiveInputCol] ?? "").trim();
     const rowDomain = cols.domainCol >= 0 ? String(row[cols.domainCol] ?? "").trim() : "";
-    const rowSource = cols.modeCol >= 0 ? String(row[cols.modeCol] ?? "").trim() : "all";
+    const rowSource = cols.sourceTypeCol >= 0 ? String(row[cols.sourceTypeCol] ?? "").trim() : "";
     const rowDate =
       (cols.dateCol >= 0 ? String(row[cols.dateCol] ?? "").trim() : "") || defaultAsOfDate;
 
-    if (!cellInput && !rowDomain) {
+    if (!cellInput && !rowDomain && !rowSource) {
       for (let c = 0; c < cols.outputColIndices.length; c += 1) {
         colBuffers[c].push("");
       }
@@ -1222,7 +1230,7 @@ async function lookupCuratedContractBatch(
     };
   }
 
-  const cols = resolveBatchColumns_(ctx);
+  const cols = resolveTemplateBatchColumns_(ctx);
   let processedRows = 0;
   let succeededRows = 0;
   let errorRows = 0;
@@ -1302,6 +1310,7 @@ interface TableContext {
 interface BatchColumns {
   effectiveInputCol: number;
   modeCol: number;
+  sourceTypeCol?: number;
   dateCol: number;
   domainCol: number;
   outputColIndices: number[];
@@ -1525,6 +1534,137 @@ function resolveBatchColumns_(ctx: TableContext): BatchColumns {
   return {
     effectiveInputCol: inputCol,
     modeCol,
+    dateCol,
+    domainCol,
+    outputColIndices,
+  };
+}
+
+function resolveTemplateBatchColumns_(ctx: TableContext): BatchColumns {
+  const reservedOutputAliases = [
+    "id bieu mau",
+    "id bieu mau (ket qua)",
+    "trang thai hieu luc",
+    "trang thai hieu luc (ket qua)",
+    "loai nguon / ngon ngu",
+    "loai nguon / ngon ngu (ket qua)",
+    "lien ket tai xac thuc (.gov.vn / .docx)",
+    "lien ket tai xac thuc (ket qua)",
+    "ghi chu / bien can dien",
+    "ghi chu / bien can dien (ket qua)",
+  ];
+
+  const isReservedOutputHeader = (headerText: string): boolean => {
+    const norm = normalizeHeader_(headerText);
+    return reservedOutputAliases.some((a) => norm === a);
+  };
+
+  const nonOutputIndices: number[] = [];
+  for (let i = 0; i < ctx.headers.length; i += 1) {
+    if (!isReservedOutputHeader(ctx.headers[i])) {
+      nonOutputIndices.push(i);
+    }
+  }
+
+  let inputCol = findColumnIndexFromPool_(ctx.headers, nonOutputIndices, [
+    "curated_id",
+    "curatedid",
+    "id hop dong",
+    "tu khoa",
+    "bieu mau",
+    "truy van",
+    "query",
+    "id",
+  ]);
+  if (inputCol < 0) {
+    inputCol = 0;
+  }
+
+  const optionalPool = nonOutputIndices.filter((i) => i !== inputCol);
+  const sourceTypeCol = findColumnIndexFromPool_(ctx.headers, optionalPool, [
+    "source_type",
+    "loai nguon",
+    "nguon bieu mau",
+    "nguon",
+  ]);
+  const dateCol = findColumnIndexFromPool_(ctx.headers, optionalPool, [
+    "ngay tra cuu",
+    "moc ngay",
+    "as_of_date",
+    "as of date",
+  ]);
+  const domainCol = findColumnIndexFromPool_(ctx.headers, optionalPool, [
+    "linh vuc",
+    "domains",
+    "domain",
+  ]);
+
+  const inputColsSet = new Set<number>([inputCol]);
+  if (sourceTypeCol >= 0) inputColsSet.add(sourceTypeCol);
+  if (dateCol >= 0) inputColsSet.add(dateCol);
+  if (domainCol >= 0) inputColsSet.add(domainCol);
+
+  const outputSpec = [
+    {
+      name: "ID biểu mẫu",
+      fallbackName: "ID biểu mẫu (Kết quả)",
+      aliases: ["id bieu mau (ket qua)", "id bieu mau"],
+    },
+    {
+      name: "Trạng thái hiệu lực",
+      fallbackName: "Trạng thái hiệu lực (Kết quả)",
+      aliases: ["trang thai hieu luc (ket qua)", "trang thai hieu luc"],
+    },
+    {
+      name: "Loại nguồn / Ngôn ngữ",
+      fallbackName: "Loại nguồn / Ngôn ngữ (Kết quả)",
+      aliases: ["loai nguon / ngon ngu (ket qua)", "loai nguon / ngon ngu"],
+    },
+    {
+      name: "Liên kết tải xác thực (.gov.vn / .docx)",
+      fallbackName: "Liên kết tải xác thực (Kết quả)",
+      aliases: [
+        "lien ket tai xac thuc (.gov.vn / .docx)",
+        "lien ket tai xac thuc (ket qua)",
+      ],
+    },
+    {
+      name: "Ghi chú / Biến cần điền",
+      fallbackName: "Ghi chú / Biến cần điền (Kết quả)",
+      aliases: ["ghi chu / bien can dien (ket qua)", "ghi chu / bien can dien"],
+    },
+  ];
+
+  const outputPool: number[] = [];
+  for (let i = 0; i < ctx.headers.length; i += 1) {
+    if (!inputColsSet.has(i)) {
+      outputPool.push(i);
+    }
+  }
+
+  const outputColIndices: number[] = [];
+  for (const colDef of outputSpec) {
+    let idx = findColumnIndexFromPool_(ctx.headers, outputPool, colDef.aliases, true);
+    if (idx < 0) {
+      idx = ctx.headers.length;
+      const collidesWithInput = Array.from(inputColsSet).some(
+        (k) => normalizeHeader_(ctx.headers[k]) === normalizeHeader_(colDef.name)
+      );
+      const headerLabel = collidesWithInput ? colDef.fallbackName : colDef.name;
+      if (ctx.table) {
+        ctx.table.addColumn(idx, undefined, headerLabel);
+      } else {
+        ctx.sheet.getCell(ctx.startRowIndex - 1, ctx.startColIndex + idx).setValue(headerLabel);
+      }
+      ctx.headers.push(headerLabel);
+    }
+    outputColIndices.push(idx);
+  }
+
+  return {
+    effectiveInputCol: inputCol,
+    modeCol: -1,
+    sourceTypeCol,
     dateCol,
     domainCol,
     outputColIndices,
@@ -2042,40 +2182,48 @@ function sanitizeOfficialGovDownloadUrl_(url: string): string | null {
     return null;
   }
 
-  let parsed: URL;
-  try {
-    parsed = new URL(url);
-  } catch {
+  const match = url.match(/^https:\/\/([^/?#\\]+)((?:\/[^?#\\]*)?(?:\?[^#\\]*)?(?:#[^\\]*)?)$/i);
+  if (!match) {
     return null;
   }
 
-  if (parsed.protocol !== "https:") {
-    return null;
-  }
-  if (parsed.username || parsed.password) {
-    return null;
-  }
-  if (parsed.port !== "" && parsed.port !== "443") {
+  const authority = match[1];
+  const rest = match[2] || "";
+  if (authority.indexOf("@") !== -1) {
     return null;
   }
 
-  const host = parsed.hostname.toLowerCase();
-  if (!host || host.startsWith(".") || host.endsWith(".") || host.includes("..")) {
+  let hostPart = authority;
+  const colonIdx = authority.indexOf(":");
+  if (colonIdx !== -1) {
+    const portPart = authority.slice(colonIdx + 1);
+    if (portPart !== "443") {
+      return null;
+    }
+    hostPart = authority.slice(0, colonIdx);
+  }
+
+  const host = hostPart.toLowerCase();
+  if (
+    !host ||
+    host.length > 253 ||
+    !/^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)+$/.test(host)
+  ) {
     return null;
   }
 
-  const isGovVn = host.endsWith(".gov.vn") && host.length > ".gov.vn".length;
+  const isGovVn = host.length > 7 && host.slice(-7) === ".gov.vn";
   const isAllowedApex =
     host === "vbpl.vn" ||
     host === "quochoi.vn" ||
-    host.endsWith(".vbpl.vn") ||
-    host.endsWith(".quochoi.vn");
+    (host.length > 8 && host.slice(-8) === ".vbpl.vn") ||
+    (host.length > 11 && host.slice(-11) === ".quochoi.vn");
 
   if (!isGovVn && !isAllowedApex) {
     return null;
   }
 
-  return parsed.href;
+  return `https://${host}${rest}`;
 }
 
 function mapVerdictVi_(verdict: string): string {
