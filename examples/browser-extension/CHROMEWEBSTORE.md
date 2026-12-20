@@ -1,0 +1,145 @@
+# Chrome Web Store Listing — DOS.AI Vietnamese Law & Precedents
+
+> Last Updated: 2026-12-20
+
+## Store Listing
+
+**Extension Name** [REQUIRED]
+DOS.AI Vietnamese Law & Precedents
+
+**Short Description** [REQUIRED]
+Verify Vietnamese legal citations, TANDTC precedents, .gov.vn templates, and MST invoice vendor risk in your side panel.
+
+**Detailed Description** [REQUIRED]
+DOS.AI Vietnamese Law & Precedents lets you verify Vietnamese legal citations, check point-in-time statute effectiveness, search Supreme People's Court precedents, browse official .gov.vn templates, and screen vendor tax IDs directly in your browser side panel.
+
+Key features:
+Right-click any highlighted legal citation, statute number, or clause on a webpage to verify its current or historical effectiveness and distinguish operative legal texts from consolidated VBHN documents.
+Search and read official Supreme People's Court precedents (Án lệ TANDTC) with direct links to official court publications on anle.toaan.gov.vn.
+Find verified Vietnamese government legal forms and administrative templates from official .gov.vn sources.
+Screen Vietnamese enterprise tax IDs (Mã số thuế / MST) and e-invoice counterparties with clear HOLD and REFUSE compliance warnings when risk signals or missing evidence are detected.
+Keep your research visible in a side panel alongside contracts, government portals, or email drafts without switching tabs.
+
+How to use:
+1. Create a DOS.AI API key at https://luat.app/api-mcp.
+2. Open the extension Options page, paste your API key, and save your settings.
+3. Highlight any legal citation, statute name, or tax ID on a webpage and right-click to run a DOS.AI lookup, or click the toolbar icon to open the side panel and search directly.
+
+Privacy and minimal permissions:
+This extension only sends the text you explicitly highlight for lookup or type into the side panel. It never tracks your browsing history, never reads webpages in the background, and contains no ads or third-party trackers. Your API key stays stored locally on your device.
+
+Support and documentation:
+Visit https://luat.app/api-mcp for API keys and documentation, or report issues at https://github.com/DOS/Luat/issues.
+
+**Category** [REQUIRED]
+Productivity
+
+**Single Purpose** [REQUIRED]
+Look up and verify Vietnamese legal citations, court precedents, official .gov.vn templates, and vendor tax ID risk on demand in a browser side panel.
+
+**Primary Language** [REQUIRED]
+English
+
+## Graphics & Assets
+
+| Asset | Dimensions | Status | Filename |
+| --- | --- | --- | --- |
+| Toolbar Icon (Small) | 16×16 PNG | ⬜ Not created | `icons/icon-16.png` |
+| Extension Management Icon | 48×48 PNG | ⬜ Not created | `icons/icon-48.png` |
+| Store Icon [REQUIRED] | 128×128 PNG | ⬜ Not created | `icons/icon-128.png` |
+| Screenshot 1 [REQUIRED] | 1280×800 PNG | ⬜ Not created | `store-assets/screenshot-1-citation-lookup.png` |
+| Screenshot 2 [RECOMMENDED] | 1280×800 PNG | ⬜ Not created | `store-assets/screenshot-2-precedents-templates.png` |
+| Screenshot 3 [RECOMMENDED] | 1280×800 PNG | ⬜ Not created | `store-assets/screenshot-3-mst-vendor-risk.png` |
+| Small Promo Tile [RECOMMENDED] | 440×280 PNG | ⬜ Not created | `store-assets/promo-small-440x280.png` |
+
+### Screenshot Notes
+
+- **Screenshot 1 (`1280×800`)**: Show a user right-clicking a highlighted Vietnamese statute citation on a webpage with the DOS.AI side panel open displaying point-in-time effectiveness status (`effective` / `amended` / `expired`) and operative vs. VBHN distinction.
+- **Screenshot 2 (`1280×800`)**: Show the side panel displaying Supreme People's Court precedents (**Án lệ TANDTC**) with verified `anle.toaan.gov.vn` links and official `.gov.vn` legal templates.
+- **Screenshot 3 (`1280×800`)**: Show an MST / e-invoice vendor risk check with clear `HOLD` / `REFUSE` compliance gate badges and the Options page where the user configures their local API key.
+
+## Permissions Justification
+
+| Permission | Type | Justification |
+| --- | --- | --- |
+| `contextMenus` | `permissions` | Adds right-click menu options when the user highlights text on a webpage so they can explicitly verify a Vietnamese legal citation, check effectiveness, search Án lệ TANDTC precedents, or check an MST vendor tax ID in one click. |
+| `sidePanel` | `permissions` | Opens the browser side panel alongside the active tab to display legal lookup results, statute effectiveness badges, precedent summaries, official `.gov.vn` templates, and `HOLD`/`REFUSE` vendor risk gates without navigating away from the user's document. |
+| `storage` | `permissions` | Saves the user's DOS.AI API key, preferred API environment (`api.dos.ai` or `beta-api.dos.ai`), and recent UI preferences locally on the user's device via `chrome.storage.local`. Credentials are never synced to cloud storage. |
+| `alarms` | `permissions` | Runs lightweight periodic maintenance to purge expired local cache entries and manage request cooldown timers without keeping background processes continuously running. |
+| `https://api.dos.ai/*` | `host_permissions` | Allows the extension to send explicit user-initiated legal search, citation verification, effectiveness, precedent, template, and MST vendor risk requests to the official DOS Legal Public API production server. |
+| `https://beta-api.dos.ai/*` | `host_permissions` | Allows users who explicitly opt into the Beta environment on the Options page to send their on-demand lookups to the official DOS Legal Public API staging/beta server. |
+
+### Why `<all_urls>` Is NOT Requested
+
+This extension intentionally does **not** request `<all_urls>` or broad website host permissions. It does not inject passive scripts into webpages, does not inspect or scrape page content in the background, and does not track visited URLs. When a user highlights text and clicks a DOS.AI right-click menu action, the browser supplies only that selected text string directly to the extension.
+
+## Privacy & Data Use
+
+### Data Collection
+
+**Does the extension collect user data?** Yes — strictly limited to user-provided API credentials stored locally and text explicitly submitted by the user for a legal or vendor-risk lookup.
+
+| Data Type | Collected? | Transmitted Off-Device? | Purpose | Shared with Third Parties? |
+| --- | --- | --- | --- | --- |
+| Personally identifiable info | No | No | Not collected | No |
+| Health info | No | No | Not collected | No |
+| Financial info | No | No | Not collected | No |
+| Authentication info | Yes (user's DOS.AI API key) | Only as Bearer auth header to `api.dos.ai` / `beta-api.dos.ai` on explicit user lookup | Authenticate user-initiated DOS Legal API requests; stored locally in `chrome.storage.local` | No |
+| Personal communications | No | No | Not collected | No |
+| Location | No | No | Not collected | No |
+| Web history | No | No | Zero background browsing history tracking | No |
+| User activity | No | No | Zero analytics, telemetry, or clickstream tracking | No |
+| Website content | Yes (only explicit user-selected text or manual side-panel query) | Only to `api.dos.ai` / `beta-api.dos.ai` when user triggers a lookup | Perform requested Vietnamese legal citation, precedent, template, or MST vendor risk lookup | No |
+
+### Data Use Summary
+
+- **Explicit user action only**: Data is transmitted to `https://api.dos.ai` (or `https://beta-api.dos.ai` if selected in Options) **only** when the user explicitly clicks a context-menu action or submits a query in the side panel.
+- **Zero background tracking**: No browsing history collection, no passive webpage reading, and no background telemetry.
+- **Zero third-party analytics or ads**: No advertising SDKs, no third-party analytics trackers, and no data brokers.
+- **Local-only API key storage**: The `dos_sk_...` API key is stored locally on the user's device in `chrome.storage.local` and is never synced off-device.
+
+### Data Use Certification
+
+- [x] Data is NOT sold to third parties
+- [x] Data is NOT used for purposes unrelated to the extension's core functionality
+- [x] Data is NOT used for creditworthiness or lending purposes
+
+## Privacy Policy
+
+**Privacy Policy URL** [REQUIRED]
+https://luat.app/privacy
+
+## Distribution & Microsoft Edge Add-ons Notes
+
+- **Visibility**: Public
+- **Regions**: All regions
+- **Microsoft Edge Add-ons Compatibility**: The same Manifest V3 bundle packaged by `scripts/package-extension.mjs` is compatible with Microsoft Edge (`edge://extensions` and Microsoft Edge Partner Center). Edge supports `sidePanel`, `contextMenus`, `storage`, `alarms`, and pinned `host_permissions` identically to Chrome; use the same store listing copy, permissions justifications, privacy policy URL (`https://luat.app/privacy`), and `1280×800` screenshots when submitting to Edge Add-ons.
+
+## Developer Info
+
+- **Publisher Name** [REQUIRED]: DOS.AI
+- **Contact Email** [REQUIRED]: support@dos.ai
+- **Support URL** [RECOMMENDED]: https://github.com/DOS/Luat/issues
+- **Homepage URL** [RECOMMENDED]: https://luat.app/api-mcp
+
+## Pre-Publish Review Checklist
+
+- [ ] **Manifest V3 & Version**: Confirm `manifest_version: 3`, matching extension name (`DOS.AI Vietnamese Law & Precedents`), and bumped SemVer version (`0.21.0`).
+- [ ] **Icons Ready**: Verify real PNG files exist at exact pixel dimensions `16×16`, `48×48`, and `128×128` (`icons/icon-16.png`, `icons/icon-48.png`, `icons/icon-128.png`) and match `manifest.json`.
+- [ ] **Screenshots Ready**: Capture at least 1–3 current screenshots at `1280×800` (no misleading mockups) demonstrating citation verification, Án lệ / templates, and MST vendor risk `HOLD`/`REFUSE` gates.
+- [ ] **Permissions Minimal & Justified**: Verify zero `<all_urls>` permission; confirm all 4 permissions (`contextMenus`, `sidePanel`, `storage`, `alarms`) and both `host_permissions` (`https://api.dos.ai/*`, `https://beta-api.dos.ai/*`) match `manifest.json` and the table above.
+- [ ] **Privacy Policy Live**: Verify `https://luat.app/privacy` returns HTTP 200 and matches the Data Collection table and CWS / Edge Add-ons privacy disclosure form.
+- [ ] **ZIP Exclusion Verification**: Run `node scripts/package-extension.mjs --dry-run --strict` (and `--out <dir> --strict`) and confirm the staged ZIP excludes `.git/`, `node_modules/`, `.env`, `CHROMEWEBSTORE.md`, `test/`, `README.md`, `README.vi.md`, `package.json`, `scripts/`, `*.test.mjs`, and `.DS_Store`.
+- [ ] **Unpacked Smoke Test**: Load unpacked in both Google Chrome (`chrome://extensions`) and Microsoft Edge (`edge://extensions`), verify zero console errors, and test side panel, context menu, and Options page.
+
+## Version History
+
+| Version | Date | Changes | Status |
+| --- | --- | --- | --- |
+| 0.21.0 | 2026-12-20 | Initial Chrome Web Store & Microsoft Edge Add-ons listing metadata, plain-English permissions justifications, privacy disclosures, and packaging workflow. | Draft |
+
+## Review Notes
+
+### Known Issues / Limitations
+
+- Users must provide their own DOS.AI API key (`dos_sk_...`) from `https://luat.app/api-mcp` to perform live lookups. Reviewers can use a test API key provided in the Chrome Web Store / Edge Add-ons reviewer notes field during submission.
