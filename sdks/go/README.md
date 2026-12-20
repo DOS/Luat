@@ -6,6 +6,7 @@ Official, zero-dependency Go 1.22+ SDK (`Apache-2.0`) for **DOS Legal Core API (
 - `MCPClient` — Streamable HTTP JSON-RPC 2.0 (`MCP 2025-03-26`) client targeting `https://api.dos.ai/mcp/law` with typed wrappers for all 14 MCP tools (including `assess_regulatory_impact`, `check_business_risk`, and `check_invoice_vendor_risk`), supporting both JSON and `text/event-stream` (SSE) responses plus `Mcp-Session-Id` sticky sessions.
 - `SignWebhookPayload` / `VerifyWebhookSignature` — Constant-time (`hmac.Equal`) HMAC-SHA256 webhook signing and verification (`X-DOS-Legal-Timestamp`, `X-DOS-Legal-Delivery-Id`, `X-DOS-Legal-Signature: v1=...`) with ±5-minute (`300s`) replay protection, supporting Legal Watch and Business Risk (`business.risk.detected`, `business.status.changed`) events.
 - Canonical ELI/AKN URI parser & validator (`ParseCanonicalURI`, `ValidateCanonicalURI`, `IsValidCanonicalURI`, `BuildDocumentURI`, `BuildNodeURI`) and strict ASCII Vietnamese Tax Code helpers (`IsValidTaxCode`, `ClassifyTaxCodeKind`).
+- `cmd/dos-law-check` — Zero-dependency Go stdlib CLI (`doctor`, `mcp-test --mock --all`, `templates`, `catalog`) with strict HTTPS enforcement, secret redaction, offline template/URL validators, `.docx` binary export, and catalog degraded-mode warnings.
 
 ## Installation
 
@@ -124,6 +125,26 @@ func webhookHandler(secret string) http.HandlerFunc {
 		w.WriteHeader(http.StatusOK)
 	}
 }
+```
+
+## CLI (`dos-law-check`)
+
+Install or run the zero-dependency Go CLI directly from `sdks/go`:
+
+```bash
+go install github.com/DOS/Luat/sdks/go/cmd/dos-law-check@latest
+
+# Self-contained offline/loopback diagnostics & MCP 2025-03-26 verification (no API key required)
+dos-law-check doctor --mock --json
+dos-law-check mcp-test --mock --all --json
+
+# Zero-network offline template ID & official Vietnamese gov URL validators
+dos-law-check templates --validate-id curated:hop-dong-lao-dong --json
+dos-law-check templates --check-url https://dichvucong.gov.vn/files/mau-01.docx --json
+
+# Browse catalog & export curated contract .docx (requires DOS_API_KEY)
+dos-law-check catalog --q "hóa đơn điện tử" --doc-type nd --limit 5
+dos-law-check templates --docx curated:hop-dong-lao-dong --out ./hop-dong.docx
 ```
 
 ## Development & Tests
