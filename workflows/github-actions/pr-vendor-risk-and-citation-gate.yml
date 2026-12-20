@@ -1,0 +1,78 @@
+name: PR Vendor Risk & Legal Citation Gate
+
+on:
+  pull_request:
+    paths:
+      - "contracts/**"
+      - "policies/**"
+      - "docs/**/*.md"
+      - "vendors/**/*.json"
+      - "vendors/**/*.csv"
+      - "invoices/**/*.json"
+      - "invoices/**/*.csv"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  citation-audit:
+    name: Legal Citation Audit
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Audit Vietnamese Legal Citations
+        id: legal_audit
+        uses: DOS/Luat/actions/audit-citations@v0.17.0
+        with:
+          paths: |
+            contracts/**/*.md
+            policies/**/*.md
+            docs/**/*.md
+          api-key: ${{ secrets.DOS_API_KEY }}
+          base-url: "https://api.dos.ai/v1/law"
+          fail-on-error: "true"
+          summary: "true"
+          # Set to "true" on private/internal repositories to fail closed if DOS_API_KEY is missing.
+          require-live: "false"
+
+      - name: Report Citation Audit Counts
+        if: always()
+        env:
+          TOTAL: ${{ steps.legal_audit.outputs.total }}
+          VERIFIED: ${{ steps.legal_audit.outputs.verified }}
+          ISSUES: ${{ steps.legal_audit.outputs.issues }}
+        run: |
+          echo "Citations checked: ${TOTAL} (verified: ${VERIFIED}, issues: ${ISSUES})"
+
+  vendor-risk-gate:
+    name: Vendor & Invoice Risk Gate
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Gate Vendor & Invoice Tax IDs (MST)
+        id: vendor_gate
+        uses: DOS/Luat/actions/vendor-risk-gate@v0.17.0
+        with:
+          # Update manifest-path to match your repository's JSON or CSV vendor/invoice manifest.
+          manifest-path: "vendors/approved-vendors.csv"
+          fail-on-level: "high"
+          api-key: ${{ secrets.DOS_API_KEY }}
+          base-url: "https://api.dos.ai/v1/law"
+          summary: "true"
+          # Set to "true" on private/internal repositories to fail closed if DOS_API_KEY is missing.
+          require-live: "false"
+
+      - name: Report Vendor Risk Gate Counts
+        if: always()
+        env:
+          CHECKED: ${{ steps.vendor_gate.outputs.checked }}
+          FLAGGED: ${{ steps.vendor_gate.outputs.flagged }}
+          HIGH_RISK: ${{ steps.vendor_gate.outputs.high-risk }}
+          PASSED: ${{ steps.vendor_gate.outputs.passed }}
+        run: |
+          echo "Records checked: ${CHECKED} (flagged: ${FLAGGED}, high-risk: ${HIGH_RISK}, passed: ${PASSED})"

@@ -1,0 +1,78 @@
+name: "DOS Vendor & Invoice Risk Gate"
+description: "Gate CI/CD pull requests and vendor/invoice manifests against Vietnamese MST tax-ID risk bulletins and e-invoice compliance windows using DOS Legal Core REST API v1."
+author: "DOS.AI"
+branding:
+  icon: "shield"
+  color: "blue"
+
+inputs:
+  manifest-path:
+    description: "Optional workspace-relative path to a JSON or CSV manifest of vendors and/or invoices."
+    required: false
+    default: ""
+  tax-ids:
+    description: "Optional newline- or comma-separated Vietnamese MST tax codes (10-digit or 10-3 branch format)."
+    required: false
+    default: ""
+  fail-on-level:
+    description: "Minimum risk severity level that fails the gate: medium, high, or critical."
+    required: false
+    default: "high"
+  api-key:
+    description: "Optional DOS.AI API key (dos_sk_...). Runs offline MST syntax validation when omitted unless require-live is true."
+    required: false
+    default: ""
+  base-url:
+    description: "DOS Legal Core REST API v1 base URL (https:// or local loopback only)."
+    required: false
+    default: "https://api.dos.ai/v1/law"
+  summary:
+    description: "Write a Markdown vendor/invoice compliance summary table to $GITHUB_STEP_SUMMARY."
+    required: false
+    default: "true"
+  require-live:
+    description: "Fail closed if api-key is not provided instead of running offline MST syntax validation."
+    required: false
+    default: "false"
+
+outputs:
+  checked:
+    description: "Total number of vendor and invoice records checked."
+    value: ${{ steps.gate.outputs.checked }}
+  flagged:
+    description: "Number of records flagged with medium, high, or critical risk (or malformed MST)."
+    value: ${{ steps.gate.outputs.flagged }}
+  high-risk:
+    description: "Number of records classified as high or critical risk (or malformed MST)."
+    value: ${{ steps.gate.outputs.high-risk }}
+  passed:
+    description: "Whether the risk gate passed (true or false)."
+    value: ${{ steps.gate.outputs.passed }}
+
+runs:
+  using: "composite"
+  steps:
+    - id: check-node
+      shell: bash
+      run: |
+        if command -v node >/dev/null 2>&1 && node -e 'process.exit(Number(process.versions.node.split(".")[0]) >= 22 ? 0 : 1)'; then
+          echo "ok=true" >> "$GITHUB_OUTPUT"
+        else
+          echo "ok=false" >> "$GITHUB_OUTPUT"
+        fi
+    - if: steps.check-node.outputs.ok != 'true'
+      uses: actions/setup-node@v4
+      with:
+        node-version: "22"
+    - id: gate
+      shell: bash
+      env:
+        ACTION_PATH: ${{ github.action_path }}
+        INPUT_MANIFEST_PATH: ${{ inputs.manifest-path }}
+        INPUT_TAX_IDS: ${{ inputs.tax-ids }}
+        INPUT_FAIL_ON_LEVEL: ${{ inputs.fail-on-level }}
+        INPUT_API_KEY: ${{ inputs.api-key }}
+        INPUT_BASE_URL: ${{ inputs.base-url }}
+        INPUT_SUMMARY: ${{ inputs.summary }}
+        INPUT_REQUIRE_LIVE: ${{ inputs.require-live }}
+      run: node "$ACTION_PATH/run-action.mjs"

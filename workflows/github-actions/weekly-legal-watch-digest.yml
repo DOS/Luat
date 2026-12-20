@@ -1,0 +1,104 @@
+name: Weekly Vietnamese Legal Watch Digest
+
+on:
+  schedule:
+    # Every Monday at 01:00 UTC (08:00 ICT)
+    - cron: "0 1 * * 1"
+  workflow_dispatch:
+    inputs:
+      as_of_date:
+        description: "Optional ISO-8601 date (YYYY-MM-DD) for point-in-time effectiveness checks"
+        required: false
+        default: ""
+
+permissions:
+  contents: read
+  issues: write
+
+jobs:
+  legal-watch-digest:
+    name: Legal Watch Digest
+    runs-on: ubuntu-latest
+    steps:
+      - name: Run DOS Legal Watch Digest
+        id: legal_watch
+        uses: DOS/Luat/actions/legal-watch-digest@v0.17.0
+        with:
+          doc-uris: |
+            vn/luat/2019/38-2019-qh14
+            vn/nd/2020/123-nd-cp
+            vn/tt/2021/78-2021-tt-btc
+            vn/bl/2019/45-2019-qh14
+          as-of-date: ${{ inputs.as_of_date || '' }}
+          include-precedents: "true"
+          include-impact: "true"
+          api-key: ${{ secrets.DOS_API_KEY }}
+          base-url: "https://api.dos.ai/v1/law"
+          fail-on-changes: "false"
+          summary: "true"
+          require-live: "true"
+
+      - name: Open or Update Legal Watch Issue on Changes
+        if: steps.legal_watch.outputs.changed != '0' && steps.legal_watch.outputs.changed != ''
+        uses: actions/github-script@v7
+        env:
+          WATCHED_COUNT: ${{ steps.legal_watch.outputs.watched }}
+          CHANGED_COUNT: ${{ steps.legal_watch.outputs.changed }}
+          PRECEDENTS_COUNT: ${{ steps.legal_watch.outputs.precedents }}
+          REPORT_JSON: ${{ steps.legal_watch.outputs.report-json }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        with:
+          script: |
+            const title = "Legal Watch Digest: Vietnamese Regulatory Changes Detected";
+            const watched = process.env.WATCHED_COUNT || "0";
+            const changed = process.env.CHANGED_COUNT || "0";
+            const precedents = process.env.PRECEDENTS_COUNT || "0";
+            const runUrl = process.env.RUN_URL || "";
+
+            let reportPreview = "";
+            try {
+              const parsed = JSON.parse(process.env.REPORT_JSON || "{}");
+              reportPreview = "```json\n" + JSON.stringify(parsed, null, 2).slice(0, 12000) + "\n```";
+            } catch {
+              reportPreview = "_See workflow step summary for the full digest table._";
+            }
+
+            const body = [
+              "## Weekly Vietnamese Legal Watch Digest",
+              "",
+              `- **Watched Canonical URIs:** ${watched}`,
+              `- **Effectiveness / Regulatory Changes:** ${changed}`,
+              `- **Related Supreme Court Precedents (Án lệ):** ${precedents}`,
+              `- **Workflow Run:** ${runUrl}`,
+              "",
+              "### Digest Report",
+              "",
+              reportPreview,
+            ].join("\n");
+
+            const { data: issues } = await github.rest.issues.listForRepo({
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              state: "open",
+              creator: "github-actions[bot]",
+              per_page: 50,
+            });
+
+            const existing = issues.find((issue) => !issue.pull_request && issue.title === title);
+            if (existing) {
+              await github.rest.issues.update({
+                owner: context.repo.owner,
+                repo: context.repo.repo,
+                issue_number: existing.number,
+                body,
+              });
+              core.info(`Updated existing Legal Watch issue #${existing.number}.`);
+            } else {
+              const created = await github.rest.issues.create({
+                owner: context.repo.owner,
+                repo: context.repo.repo,
+                title,
+                body,
+              });
+              core.info(`Opened Legal Watch issue #${created.data.number}.`);
+            }
