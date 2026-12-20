@@ -23,15 +23,22 @@ Drop deterministic Vietnamese legal compliance checks directly into your CI/CD p
 
 | Action | Path | Purpose |
 |---|---|---|
-| **Audit Citations** | `DOS/Luat/actions/audit-citations@v0.18.0` | Scans Markdown, legal policies, and code for Canonical ELI/AKN URIs and verifies syntax (offline) or live effectiveness & citations via `api.dos.ai/v1/law` |
-| **Legal Watch Digest** | `DOS/Luat/actions/legal-watch-digest@v0.18.0` | Scheduled workflow monitoring watched Canonical URIs for effectiveness changes, regulatory impact (`VBHN`-separated), and *Án lệ TANDTC*, opening or updating a GitHub Issue on changes |
-| **Vendor Risk Gate** | `DOS/Luat/actions/vendor-risk-gate@v0.18.0` | Pull-request compliance gate validating supplier MST manifests and e-invoice risk via `POST /v1/law/risk/invoice-check` / `lookup` with least-privilege `contents: read` permissions |
+| **Audit Citations** | `DOS/Luat/actions/audit-citations@v0.24.0` | Scans Markdown, legal policies, and code for Canonical ELI/AKN URIs and verifies syntax (offline) or live effectiveness & citations via `api.dos.ai/v1/law` |
+| **Legal Watch Digest** | `DOS/Luat/actions/legal-watch-digest@v0.24.0` | Scheduled workflow monitoring watched Canonical URIs for effectiveness changes, regulatory impact (`VBHN`-separated), and *Án lệ TANDTC*, opening or updating a GitHub Issue on changes |
+| **Vendor Risk Gate** | `DOS/Luat/actions/vendor-risk-gate@v0.24.0` | Pull-request compliance gate validating supplier MST manifests and e-invoice risk via `POST /v1/law/risk/invoice-check` / `lookup` with least-privilege `contents: read` permissions |
 
 Ready-to-copy workflow files (`weekly-legal-watch-digest.yml` and `pr-vendor-risk-and-citation-gate.yml`) are in [`workflows/github-actions/`](https://github.com/DOS/Luat/tree/main/workflows/github-actions).
 
 ---
 
-## 3. Local Pre-Commit Hook
+## 3. Spreadsheets (Google Sheets & Microsoft Excel Office Scripts)
+
+- **Google Sheets (`examples/google-sheets/`):** Custom Apps Script formulas `=LUAT_TRA_CUU`, `=LUAT_HIEU_LUC`, `=LUAT_XAC_MINH`, `=DOS_LAW_TEMPLATES` (official `.gov.vn` forms), and `=DOS_LAW_CONTRACT_DOCX` (curated contract `.docx` metadata & pinned download links).
+- **Microsoft Excel Office Scripts (`examples/excel-office-scripts/`):** `dos-law-excel.osts` + Power Automate flow for batch effectiveness, citation verification, official forms (`tra_cuu_bieu_mau`), and curated `.docx` contract lookups (`hop_dong_mau`).
+
+---
+
+## 4. Local Pre-Commit Hook
 
 Catch malformed Canonical URIs and expired legal references before code or compliance documents ever leave your workstation using `.pre-commit-hooks.yaml` (`dos-law-audit-citations` and `dos-law-audit-citations-strict`).
 

@@ -367,9 +367,13 @@ export function resolveSafeDocxDownloadUrl(
   const trimmedPath = rawPath.trim();
   if (
     trimmedPath.length === 0 ||
-    trimmedPath.length > 160 ||
+    trimmedPath.length > 151 ||
     !DOCX_DOWNLOAD_PATH_RE.test(trimmedPath)
   ) {
+    return null;
+  }
+  const curatedId = trimmedPath.slice("/v1/law/templates/".length, -"/docx".length);
+  if (curatedId.length < 9 || curatedId.length > 128) {
     return null;
   }
 

@@ -1600,7 +1600,7 @@ function extractPythonSdkMeta(repoRoot) {
   const requiresMatch = raw.match(/^\s*requires-python\s*=\s*"([^"]+)"/m);
   return {
     name: nameMatch?.[1] ?? "dos-law",
-    version: versionMatch?.[1] ?? "0.23.0",
+    version: versionMatch?.[1] ?? "0.24.0",
     requiresPython: requiresMatch?.[1] ?? ">=3.11",
   };
 }
@@ -1613,7 +1613,7 @@ function extractPhpSdkMeta(repoRoot) {
   const versionMatch = versionRaw.match(/SDK_VERSION\s*=\s*['"]([^'"]+)['"]/);
   return {
     name: composer.name ?? "dos-ai/law",
-    version: versionMatch?.[1] ?? "0.23.0",
+    version: versionMatch?.[1] ?? "0.24.0",
     requiresPhp: composer.require?.php ?? ">=8.2",
   };
 }
@@ -1628,7 +1628,7 @@ function extractDotnetSdkMeta(repoRoot) {
   const tfmMatch = csproj.match(/<TargetFramework>([^<]+)<\/TargetFramework>/);
   return {
     name: pkgMatch?.[1] ?? "Dos.Law",
-    version: versionMatch?.[1] ?? "0.23.0",
+    version: versionMatch?.[1] ?? "0.24.0",
     targetFramework: tfmMatch?.[1] ?? "net8.0",
   };
 }
@@ -1641,7 +1641,7 @@ function extractJavaSdkMeta(repoRoot) {
   const releaseMatch = pom.match(/<maven\.compiler\.release>([^<]+)<\/maven\.compiler\.release>/);
   return {
     name: `${groupMatch?.[1] ?? "ai.dos"}:${artifactMatch?.[1] ?? "dos-law"}`,
-    version: versionMatch?.[1] ?? "0.23.0",
+    version: versionMatch?.[1] ?? "0.24.0",
     javaRelease: releaseMatch?.[1] ?? "17",
   };
 }
@@ -1653,7 +1653,7 @@ function extractRustSdkMeta(repoRoot) {
   const msrvMatch = cargo.match(/^\s*rust-version\s*=\s*"([^"]+)"/m);
   return {
     name: nameMatch?.[1] ?? "dos-law",
-    version: versionMatch?.[1] ?? "0.23.0",
+    version: versionMatch?.[1] ?? "0.24.0",
     rustVersion: msrvMatch?.[1] ?? "1.75",
   };
 }
