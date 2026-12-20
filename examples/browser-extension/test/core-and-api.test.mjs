@@ -1,0 +1,657 @@
+import assert from "node:assert/strict";
+import http from "node:http";
+import { after, before, describe, test } from "node:test";
+
+import {
+  BETA_API_BASE_URL,
+  DEFAULT_API_BASE_URL,
+  assertAllowedApiBaseUrl,
+  classifyRiskGate,
+  detectSelectionIntent,
+  isAllowedApiBaseUrl,
+  isConsolidatedVbhn,
+  isOfficialPrecedentUrl,
+  isValidCaseLawSlug,
+  isValidIsoDate,
+  isValidTaxCode,
+  isValidTemplateId,
+  partitionOperativeAndVbhn,
+  redactSecrets,
+  sanitizeOfficialGovDownloadUrl,
+} from "../src/core.mjs";
+import {
+  DosLawExtensionApiError,
+  createDosLawExtensionClient,
+} from "../src/api-client.mjs";
+
+const RETIRED_HOST_URL = ["https://", "law", ".dos.ai/v1/law"].join("");
+
+describe("core.mjs — constants & validators", () => {
+  test("exports canonical production & beta API base URLs", () => {
+    assert.equal(DEFAULT_API_BASE_URL, "https://api.dos.ai/v1/law");
+    assert.equal(BETA_API_BASE_URL, "https://beta-api.dos.ai/v1/law");
+  });
+
+  test("isValidTaxCode accepts 10-digit MST, 10-3 branch MST, and 12-digit CCCD", () => {
+    assert.equal(isValidTaxCode("0101234567"), true);
+    assert.equal(isValidTaxCode("0101234567-001"), true);
+    assert.equal(isValidTaxCode("001090012345"), true);
+    assert.equal(isValidTaxCode(" 0101234567 "), true);
+
+    assert.equal(isValidTaxCode(""), false);
+    assert.equal(isValidTaxCode("123456789"), false);
+    assert.equal(isValidTaxCode("12345678901"), false);
+    assert.equal(isValidTaxCode("1234567890123"), false);
+    assert.equal(isValidTaxCode("0101234567-01"), false);
+    assert.equal(isValidTaxCode("010123456A"), false);
+    assert.equal(isValidTaxCode(null), false);
+  });
+
+  test("isValidTemplateId enforces proc:/app: prefix, charset, and 5..200 length", () => {
+    assert.equal(isValidTemplateId("proc:1.000123-mau-01"), true);
+    assert.equal(isValidTemplateId("app:a"), true);
+    assert.equal(isValidTemplateId("app:nd-123-2020_phu_luc_01"), true);
+
+    assert.equal(isValidTemplateId("app:"), false);
+    assert.equal(isValidTemplateId("other:1.000123"), false);
+    assert.equal(isValidTemplateId("proc:-leading-dash"), false);
+    assert.equal(isValidTemplateId("proc:bad/path"), false);
+    assert.equal(isValidTemplateId("proc:" + "a".repeat(200)), false);
+    assert.equal(isValidTemplateId(12345), false);
+  });
+
+  test("isValidCaseLawSlug enforces lowercase kebab-case ASCII (3..160 chars)", () => {
+    assert.equal(isValidCaseLawSlug("an-le-so-01-2016-al"), true);
+    assert.equal(isValidCaseLawSlug("abc"), true);
+
+    assert.equal(isValidCaseLawSlug("ab"), false);
+    assert.equal(isValidCaseLawSlug("An-Le-01"), false);
+    assert.equal(isValidCaseLawSlug("an-le-"), false);
+    assert.equal(isValidCaseLawSlug("an--le"), false);
+    assert.equal(isValidCaseLawSlug("../etc/passwd"), false);
+    assert.equal(isValidCaseLawSlug("a".repeat(161)), false);
+    assert.equal(isValidCaseLawSlug(undefined), false);
+  });
+
+  test("isValidIsoDate rejects non-existent calendar dates", () => {
+    assert.equal(isValidIsoDate("2025-07-01"), true);
+    assert.equal(isValidIsoDate("2024-02-29"), true);
+    assert.equal(isValidIsoDate("2025-02-29"), false);
+    assert.equal(isValidIsoDate("2025-13-01"), false);
+    assert.equal(isValidIsoDate("2025/07/01"), false);
+  });
+});
+
+describe("core.mjs — URL sanitizers & SSRF guards", () => {
+  test("sanitizeOfficialGovDownloadUrl permits only HTTPS *.gov.vn, vbpl.vn, quochoi.vn", () => {
+    assert.equal(
+      sanitizeOfficialGovDownloadUrl(
+        "https://dichvucong.gov.vn/p/home/dvc-download.pdf?id=1"
+      ),
+      "https://dichvucong.gov.vn/p/home/dvc-download.pdf?id=1"
+    );
+    assert.equal(
+      sanitizeOfficialGovDownloadUrl("https://vbpl.vn/TW/Pages/vbpq-toanvan.aspx"),
+      "https://vbpl.vn/TW/Pages/vbpq-toanvan.aspx"
+    );
+    assert.equal(
+      sanitizeOfficialGovDownloadUrl("https://quochoi.vn/files/luat-48-2024.pdf"),
+      "https://quochoi.vn/files/luat-48-2024.pdf"
+    );
+    assert.equal(
+      sanitizeOfficialGovDownloadUrl("https://mof.gov.vn:443/mau-01.docx"),
+      "https://mof.gov.vn/mau-01.docx"
+    );
+
+    // Rejections
+    assert.equal(sanitizeOfficialGovDownloadUrl("http://vbpl.vn/file.pdf"), null);
+    assert.equal(sanitizeOfficialGovDownloadUrl("https://evilgov.vn/file.pdf"), null);
+    assert.equal(sanitizeOfficialGovDownloadUrl("https://vbpl.vn.evil.com/file.pdf"), null);
+    assert.equal(sanitizeOfficialGovDownloadUrl("https://gov.vn/file.pdf"), null);
+    assert.equal(sanitizeOfficialGovDownloadUrl("https://user:pass@vbpl.vn/file.pdf"), null);
+    assert.equal(sanitizeOfficialGovDownloadUrl("https://vbpl.vn:8443/file.pdf"), null);
+    assert.equal(sanitizeOfficialGovDownloadUrl("https://vbpl.vn/file.pdf\r\nX-Inject: 1"), null);
+    assert.equal(sanitizeOfficialGovDownloadUrl("https://vbpl.vn/file with space.pdf"), null);
+    assert.equal(
+      sanitizeOfficialGovDownloadUrl("https://vbpl.vn/" + "a".repeat(2040)),
+      null
+    );
+  });
+
+  test("isOfficialPrecedentUrl pins strictly to https://anle.toaan.gov.vn", () => {
+    assert.equal(
+      isOfficialPrecedentUrl("https://anle.toaan.gov.vn/webcenter/portal/anle/home"),
+      true
+    );
+    assert.equal(isOfficialPrecedentUrl("http://anle.toaan.gov.vn/anle"), false);
+    assert.equal(isOfficialPrecedentUrl("https://toaan.gov.vn/anle"), false);
+    assert.equal(isOfficialPrecedentUrl("https://anle.toaan.gov.vn.evil.com/x"), false);
+    assert.equal(isOfficialPrecedentUrl("https://user@anle.toaan.gov.vn/x"), false);
+    assert.equal(isOfficialPrecedentUrl("https://anle.toaan.gov.vn:8443/x"), false);
+    assert.equal(isOfficialPrecedentUrl("https://anle.toaan.gov.vn/x\n"), false);
+  });
+
+  test("isAllowedApiBaseUrl pins to api.dos.ai, beta-api.dos.ai, and loopback HTTP only", () => {
+    assert.equal(isAllowedApiBaseUrl("https://api.dos.ai/v1/law"), true);
+    assert.equal(isAllowedApiBaseUrl("https://beta-api.dos.ai/v1/law"), true);
+    assert.equal(isAllowedApiBaseUrl("http://127.0.0.1:8787/v1/law"), true);
+    assert.equal(isAllowedApiBaseUrl("http://localhost:3000/v1/law"), true);
+    assert.equal(isAllowedApiBaseUrl("http://[::1]:8080/v1/law"), true);
+
+    assert.equal(isAllowedApiBaseUrl(RETIRED_HOST_URL), false);
+    assert.equal(isAllowedApiBaseUrl("https://evil.example.com/v1/law"), false);
+    assert.equal(isAllowedApiBaseUrl("http://api.dos.ai/v1/law"), false);
+    assert.equal(isAllowedApiBaseUrl("http://169.254.169.254/latest/meta-data"), false);
+    assert.equal(isAllowedApiBaseUrl("https://user:pass@api.dos.ai/v1/law"), false);
+    assert.equal(isAllowedApiBaseUrl("https://api.dos.ai/v1/law?x=1"), false);
+    assert.equal(isAllowedApiBaseUrl("https://api.dos.ai/v1/law#frag"), false);
+    assert.equal(isAllowedApiBaseUrl("https://api.dos.ai:8443/v1/law"), false);
+    assert.equal(isAllowedApiBaseUrl("file:///etc/passwd"), false);
+
+    assert.equal(
+      assertAllowedApiBaseUrl("https://api.dos.ai/v1/law///"),
+      "https://api.dos.ai/v1/law"
+    );
+    assert.throws(() => assertAllowedApiBaseUrl(RETIRED_HOST_URL), /Disallowed/);
+  });
+
+  test("redactSecrets strips dos_sk_ keys, Bearer tokens, and caller secrets", () => {
+    const fakeKey = ["dos_sk", "live_secret_987654321"].join("_");
+    const input = `Auth failed: Bearer eyJhbGciOiJIUzI1NiJ9.payload.sig and key=${fakeKey} custom=my-super-secret`;
+    const redacted = redactSecrets(input, ["my-super-secret"]);
+
+    assert.equal(redacted.includes("eyJhbGciOiJIUzI1NiJ9"), false);
+    assert.equal(redacted.includes("live_secret_987654321"), false);
+    assert.equal(redacted.includes("my-super-secret"), false);
+    assert.match(redacted, /Bearer \[REDACTED\]/);
+    assert.match(redacted, /dos_sk_\[REDACTED\]/);
+  });
+});
+
+describe("core.mjs — detectSelectionIntent, classifyRiskGate & VBHN separation", () => {
+  test("detectSelectionIntent classifies all 6 intents accurately", () => {
+    assert.deepEqual(detectSelectionIntent("  proc:1.000123-mau-01  "), {
+      intent: "template_id",
+      normalized: "proc:1.000123-mau-01",
+      raw: "  proc:1.000123-mau-01  ",
+    });
+
+    assert.equal(
+      detectSelectionIntent("vn/nd/2020/123-nd-cp/art-10/cl-2").intent,
+      "canonical_uri"
+    );
+
+    assert.equal(detectSelectionIntent("0101234567").intent, "mst");
+    assert.equal(detectSelectionIntent("0101234567-001").intent, "mst");
+    assert.equal(detectSelectionIntent("001090012345").intent, "mst");
+    const prefixed = detectSelectionIntent("MST: 0101234567");
+    assert.equal(prefixed.intent, "mst");
+    assert.equal(prefixed.normalized, "0101234567");
+
+    assert.equal(detectSelectionIntent("Án lệ số 01/2016/AL").intent, "precedent");
+    assert.equal(detectSelectionIntent("an-le-so-01-2016-al").intent, "precedent");
+
+    assert.equal(detectSelectionIntent("Nghị định 123/2020/NĐ-CP").intent, "citation");
+    assert.equal(detectSelectionIntent("Luật 48/2024/QH15").intent, "citation");
+    assert.equal(detectSelectionIntent("Thông tư 78/2021/TT-BTC").intent, "citation");
+    assert.equal(
+      detectSelectionIntent("Điều 10 Bộ luật Lao động 2019").intent,
+      "citation"
+    );
+
+    assert.equal(
+      detectSelectionIntent("hóa đơn điện tử khởi tạo từ máy tính tiền").intent,
+      "keyword"
+    );
+    assert.equal(detectSelectionIntent("   ").intent, "keyword");
+  });
+
+  test("classifyRiskGate is strictly fail-closed", () => {
+    assert.equal(classifyRiskGate(null).decision, "REFUSE");
+    assert.equal(classifyRiskGate(undefined).decision, "REFUSE");
+    assert.equal(classifyRiskGate({ overall_status: "revoked" }).decision, "REFUSE");
+    assert.equal(
+      classifyRiskGate({ temporal_verdict: "seller_not_found" }).decision,
+      "REFUSE"
+    );
+
+    assert.equal(classifyRiskGate({}).decision, "HOLD");
+    assert.equal(classifyRiskGate({ overall_status: "mystery" }).decision, "HOLD");
+    assert.equal(classifyRiskGate({ overall_status: "high" }).decision, "HOLD");
+    assert.equal(classifyRiskGate({ overall_status: "critical" }).decision, "HOLD");
+    assert.equal(
+      classifyRiskGate({
+        overall_status: "low",
+        entity_profile: { taxpayer_status: "suspended" },
+      }).decision,
+      "HOLD"
+    );
+    assert.equal(
+      classifyRiskGate({
+        overall_status: "low",
+        entity_profile: { tax_status_code: "03" },
+      }).decision,
+      "HOLD"
+    );
+    assert.equal(
+      classifyRiskGate({
+        temporal_verdict: "issued_during_adverse_notice_window",
+      }).decision,
+      "HOLD"
+    );
+
+    assert.equal(classifyRiskGate({ overall_status: "medium" }).decision, "WARN");
+    assert.equal(
+      classifyRiskGate({
+        overall_status: "low",
+        warnings: ["Partial registry coverage"],
+      }).decision,
+      "WARN"
+    );
+
+    assert.equal(
+      classifyRiskGate({
+        overall_status: "low",
+        entity_profile: { taxpayer_status: "active", tax_status_code: "00" },
+        confirmed_signals: [],
+      }).decision,
+      "ALLOW"
+    );
+    assert.equal(
+      classifyRiskGate({
+        temporal_verdict: "no_adverse_notice_on_date",
+      }).decision,
+      "ALLOW"
+    );
+  });
+
+  test("isConsolidatedVbhn & partitionOperativeAndVbhn separate VBHN from operative laws", () => {
+    const docs = [
+      { doc_uri: "vn/nd/2020/123-nd-cp", doc_type: "nd", doc_number: "123/2020/NĐ-CP" },
+      { doc_uri: "vn/vbhn/2024/01-vbhn-btc", doc_type: "vbhn", doc_number: "01/VBHN-BTC" },
+      { doc_uri: "vn/luat/2024/48-2024-qh15", doc_number: "48/2024/QH15" },
+      { title: "Văn bản hợp nhất Luật Thuế GTGT" },
+    ];
+
+    assert.equal(isConsolidatedVbhn(docs[0]), false);
+    assert.equal(isConsolidatedVbhn(docs[1]), true);
+    assert.equal(isConsolidatedVbhn("vn/vbhn/2024/01-vbhn-btc"), true);
+    assert.equal(isConsolidatedVbhn(docs[3]), true);
+
+    const { operative, consolidatedVbhn } = partitionOperativeAndVbhn(docs);
+    assert.equal(operative.length, 2);
+    assert.equal(consolidatedVbhn.length, 2);
+  });
+});
+
+describe("api-client.mjs — all 9 REST v1 routes & security guards", () => {
+  let server;
+  let baseUrl;
+  const recordedRequests = [];
+
+  before(async () => {
+    server = http.createServer(async (req, res) => {
+      const chunks = [];
+      for await (const chunk of req) {
+        chunks.push(chunk);
+      }
+      const rawBody = Buffer.concat(chunks).toString("utf8");
+      let jsonBody = null;
+      if (rawBody) {
+        try {
+          jsonBody = JSON.parse(rawBody);
+        } catch {
+          jsonBody = rawBody;
+        }
+      }
+
+      recordedRequests.push({
+        method: req.method,
+        url: req.url,
+        headers: req.headers,
+        body: jsonBody,
+      });
+
+      const reqUrl = new URL(req.url, "http://127.0.0.1");
+      const reqId = req.headers["x-request-id"] || "srv-req-1";
+      res.setHeader("X-Request-Id", String(reqId));
+
+      if (reqUrl.pathname === "/v1/law/redirect-test") {
+        res.statusCode = 302;
+        res.setHeader("Location", "https://evil.example.com/steal");
+        res.end();
+        return;
+      }
+
+      if (reqUrl.pathname === "/v1/law/slow-test") {
+        setTimeout(() => {
+          if (!res.writableEnded) {
+            res.statusCode = 200;
+            res.setHeader("Content-Type", "application/json");
+            res.end(JSON.stringify({ ok: true }));
+          }
+        }, 300);
+        return;
+      }
+
+      if (reqUrl.pathname === "/v1/law/search" && req.method === "POST") {
+        if (jsonBody?.query === "TRIGGER_401_LEAK") {
+          res.statusCode = 401;
+          res.setHeader("Content-Type", "application/json");
+          res.end(
+            JSON.stringify({
+              error: {
+                code: "UNAUTHORIZED",
+                message: `Rejected header ${req.headers.authorization}`,
+                request_id: "srv-err-401",
+              },
+            })
+          );
+          return;
+        }
+        res.setHeader("Content-Type", "application/json");
+        res.end(
+          JSON.stringify({
+            confidence: "high",
+            evidence: [{ node_uri: "vn/nd/2020/123-nd-cp/art-10" }],
+          })
+        );
+        return;
+      }
+
+      if (reqUrl.pathname === "/v1/law/citations/verify" && req.method === "POST") {
+        res.setHeader("Content-Type", "application/json");
+        res.end(JSON.stringify({ verdict: "supported", citation_exists: true }));
+        return;
+      }
+
+      if (reqUrl.pathname === "/v1/law/effectiveness" && req.method === "POST") {
+        res.setHeader("Content-Type", "application/json");
+        res.end(
+          JSON.stringify({
+            uri: jsonBody.doc_uri_or_node_uri,
+            as_of_date: jsonBody.as_of_date,
+            effectiveness_status: "effective",
+          })
+        );
+        return;
+      }
+
+      if (reqUrl.pathname === "/v1/law/case-law" && req.method === "GET") {
+        res.setHeader("Content-Type", "application/json");
+        res.end(
+          JSON.stringify({
+            items: [
+              {
+                slug: "an-le-so-01-2016-al",
+                source_url: "https://anle.toaan.gov.vn/webcenter/portal/anle/01",
+              },
+              {
+                slug: "an-le-spoofed",
+                source_url: "https://evil.example.com/fake",
+              },
+            ],
+          })
+        );
+        return;
+      }
+
+      if (
+        reqUrl.pathname === "/v1/law/case-law/an-le-so-01-2016-al" &&
+        req.method === "GET"
+      ) {
+        res.setHeader("Content-Type", "application/json");
+        res.end(
+          JSON.stringify({
+            slug: "an-le-so-01-2016-al",
+            source_url: "https://anle.toaan.gov.vn/webcenter/portal/anle/01",
+          })
+        );
+        return;
+      }
+
+      if (reqUrl.pathname === "/v1/law/templates" && req.method === "GET") {
+        res.setHeader("Content-Type", "application/json");
+        res.end(JSON.stringify({ items: [{ id: "proc:1.000123-mau-01" }], total: 1 }));
+        return;
+      }
+
+      if (
+        reqUrl.pathname === "/v1/law/templates/proc%3A1.000123-mau-01" &&
+        req.method === "GET"
+      ) {
+        res.setHeader("Content-Type", "application/json");
+        res.end(
+          JSON.stringify({
+            id: "proc:1.000123-mau-01",
+            download_url: "https://dichvucong.gov.vn/files/mau-01.docx",
+            source_url: "https://evil.example.com/not-gov.docx",
+          })
+        );
+        return;
+      }
+
+      if (reqUrl.pathname === "/v1/law/risk/lookup" && req.method === "POST") {
+        res.setHeader("Content-Type", "application/json");
+        res.end(
+          JSON.stringify({
+            tax_code: jsonBody.tax_code,
+            overall_status: "low",
+            entity_profile: { taxpayer_status: "active", tax_status_code: "00" },
+            confirmed_signals: [],
+          })
+        );
+        return;
+      }
+
+      if (reqUrl.pathname === "/v1/law/risk/invoice-check" && req.method === "POST") {
+        res.setHeader("Content-Type", "application/json");
+        res.end(
+          JSON.stringify({
+            tax_code: jsonBody.tax_code,
+            invoice_date: jsonBody.invoice_date,
+            temporal_verdict: "no_adverse_notice_on_date",
+          })
+        );
+        return;
+      }
+
+      res.statusCode = 404;
+      res.setHeader("Content-Type", "application/json");
+      res.end(JSON.stringify({ error: { code: "NOT_FOUND", message: "Not found" } }));
+    });
+
+    await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+    const addr = server.address();
+    baseUrl = `http://127.0.0.1:${addr.port}/v1/law`;
+  });
+
+  after(async () => {
+    if (server) {
+      await new Promise((resolve) => server.close(resolve));
+    }
+  });
+
+  test("executes all 9 canonical REST v1 routes with Bearer auth & X-Request-Id", async () => {
+    const fakeKey = ["dos_sk", "test_key_00112233"].join("_");
+    const client = createDosLawExtensionClient({ baseUrl, apiKey: fakeKey });
+
+    // 1. searchLaws
+    const searchRes = await client.searchLaws({
+      query: "hóa đơn điện tử",
+      asOfDate: "2025-07-01",
+      limit: 5,
+    });
+    assert.equal(searchRes.confidence, "high");
+
+    // 2. verifyCitation
+    const verifyRes = await client.verifyCitation({
+      claimText: "Hóa đơn điện tử bắt buộc áp dụng",
+      citedDocNumber: "123/2020/NĐ-CP",
+      citedArticle: "Điều 10",
+      asOfDate: "2025-07-01",
+    });
+    assert.equal(verifyRes.verdict, "supported");
+
+    // 3. checkEffectiveness
+    const effRes = await client.checkEffectiveness({
+      docUriOrNodeUri: "vn/nd/2020/123-nd-cp",
+      asOfDate: "2025-07-01",
+    });
+    assert.equal(effRes.effectiveness_status, "effective");
+
+    // 4. listCaseLaw
+    const caseListRes = await client.listCaseLaw({
+      q: "hợp đồng",
+      domain: "dan-su",
+      limit: 10,
+    });
+    assert.equal(caseListRes.items[0].source_url_valid, true);
+    assert.equal(caseListRes.items[1].source_url_valid, false);
+
+    // 5. getCaseLaw
+    const caseDetailRes = await client.getCaseLaw("an-le-so-01-2016-al");
+    assert.equal(caseDetailRes.source_url_valid, true);
+
+    // 6. listTemplates
+    const tplListRes = await client.listTemplates({
+      q: "mẫu 01",
+      sourceType: "procedure",
+      asOfDate: "2025-07-01",
+    });
+    assert.equal(tplListRes.total, 1);
+
+    // 7. getTemplateById (verifies `:` -> `%3A` encoding & gov download URL sanitization)
+    const tplDetailRes = await client.getTemplateById(
+      "proc:1.000123-mau-01",
+      "2025-07-01"
+    );
+    assert.equal(
+      tplDetailRes.sanitized_download_url,
+      "https://dichvucong.gov.vn/files/mau-01.docx"
+    );
+    assert.equal(tplDetailRes.sanitized_source_url, null);
+
+    // 8. lookupBusinessRisk
+    const riskRes = await client.lookupBusinessRisk({
+      taxCode: "0101234567",
+      includeIndustries: true,
+    });
+    assert.equal(classifyRiskGate(riskRes).decision, "ALLOW");
+
+    // 9. checkInvoiceVendorRisk
+    const invRes = await client.checkInvoiceVendorRisk({
+      taxCode: "0101234567-001",
+      invoiceDate: "2025-07-15",
+      invoiceAmountVnd: 10_000_000,
+    });
+    assert.equal(invRes.temporal_verdict, "no_adverse_notice_on_date");
+
+    // Verify headers & exact encoded template URL on server
+    const tplReq = recordedRequests.find((r) =>
+      r.url.startsWith("/v1/law/templates/proc%3A1.000123-mau-01")
+    );
+    assert.ok(tplReq, "Expected percent-encoded template path proc%3A1.000123-mau-01");
+    assert.match(tplReq.url, /as_of_date=2025-07-01/);
+    assert.equal(tplReq.headers.authorization, `Bearer ${fakeKey}`);
+    assert.match(String(tplReq.headers["x-request-id"]), /^ext-/);
+  });
+
+  test("redacts secrets in HTTP error messages and propagates X-Request-Id", async () => {
+    const fakeKey = ["dos_sk", "secret_leak_check_999"].join("_");
+    const client = createDosLawExtensionClient({ baseUrl, apiKey: fakeKey });
+
+    await assert.rejects(
+      () => client.searchLaws({ query: "TRIGGER_401_LEAK" }),
+      (err) => {
+        assert.ok(err instanceof DosLawExtensionApiError);
+        assert.equal(err.status, 401);
+        assert.equal(err.code, "UNAUTHORIZED");
+        assert.equal(err.requestId, "srv-err-401");
+        assert.equal(err.message.includes("secret_leak_check_999"), false);
+        assert.match(err.message, /Bearer \[REDACTED\]/);
+        return true;
+      }
+    );
+  });
+
+  test("rejects SSRF baseUrls, HTTP redirects, and timeouts", async () => {
+    assert.throws(
+      () => createDosLawExtensionClient({ baseUrl: RETIRED_HOST_URL }),
+      /Disallowed/
+    );
+    assert.throws(
+      () =>
+        createDosLawExtensionClient({
+          baseUrl: "http://169.254.169.254/latest/meta-data",
+        }),
+      /Disallowed/
+    );
+
+    // Redirect rejection via redirect: "error"
+    const redirectClient = createDosLawExtensionClient({
+      baseUrl: baseUrl.replace("/v1/law", "/v1/law/redirect-test"),
+    });
+    // Call with a custom fetchImpl pointing to /v1/law/redirect-test
+    const directRedirectClient = createDosLawExtensionClient({
+      baseUrl,
+      fetchImpl: (url, init) => {
+        assert.equal(init.redirect, "error");
+        return globalThis.fetch(
+          url.replace("/v1/law/search", "/v1/law/redirect-test"),
+          init
+        );
+      },
+    });
+    await assert.rejects(
+      () => directRedirectClient.searchLaws({ query: "redirect" }),
+      (err) => err instanceof DosLawExtensionApiError && err.code === "NETWORK_ERROR"
+    );
+    assert.ok(redirectClient.baseUrl.includes("127.0.0.1"));
+
+    // Timeout rejection via AbortController
+    const timeoutClient = createDosLawExtensionClient({
+      baseUrl,
+      timeoutMs: 40,
+      fetchImpl: (url, init) =>
+        globalThis.fetch(url.replace("/v1/law/search", "/v1/law/slow-test"), init),
+    });
+    await assert.rejects(
+      () => timeoutClient.searchLaws({ query: "slow" }),
+      (err) => err instanceof DosLawExtensionApiError && err.code === "TIMEOUT"
+    );
+  });
+
+  test("validates inputs locally before issuing network requests", async () => {
+    const client = createDosLawExtensionClient({
+      baseUrl,
+      fetchImpl: () => {
+        throw new Error("fetch should not be called on invalid input");
+      },
+    });
+
+    await assert.rejects(() => client.searchLaws({ query: "   " }), /non-empty/);
+    await assert.rejects(
+      () => client.verifyCitation({ claimText: "x", citedDocNumber: "" }),
+      /requires/
+    );
+    await assert.rejects(
+      () => client.checkEffectiveness({ docUriOrNodeUri: "vn/nd/2020/123-nd-cp", asOfDate: "2025-02-30" }),
+      /Invalid as_of_date/
+    );
+    await assert.rejects(() => client.getCaseLaw("Bad_Slug"), /Invalid case-law slug/);
+    await assert.rejects(() => client.getTemplateById("bad:id"), /Invalid template id/);
+    await assert.rejects(
+      () => client.lookupBusinessRisk({ taxCode: "12345" }),
+      /Invalid tax_code/
+    );
+    await assert.rejects(
+      () =>
+        client.checkInvoiceVendorRisk({
+          taxCode: "0101234567",
+          invoiceDate: "not-a-date",
+        }),
+      /Invalid invoice_date/
+    );
+  });
+});
