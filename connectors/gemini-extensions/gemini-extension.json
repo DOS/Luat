@@ -1,0 +1,15 @@
+{
+  "name": "dos-law",
+  "version": "0.14.0",
+  "description": "Vietnamese bitemporal legal intelligence, Regulatory Impact Assessment, and Business Risk extension for Gemini CLI (https://api.dos.ai/mcp/law): Streamable HTTP MCP server with 14 structured tools, Canonical ELI/AKN URI grounding, point-in-time as_of_date checks, and fail-closed GEMINI.md guardrails.",
+  "contextFileName": "GEMINI.md",
+  "mcpServers": {
+    "dos-law": {
+      "httpUrl": "https://api.dos.ai/mcp/law",
+      "headers": {
+        "Authorization": "Bearer ${DOS_API_KEY}",
+        "MCP-Protocol-Version": "2025-03-26"
+      }
+    }
+  }
+}
