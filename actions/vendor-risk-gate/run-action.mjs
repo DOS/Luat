@@ -5,6 +5,7 @@ import { fileURLToPath } from "node:url";
 
 export const DEFAULT_BASE_URL = "https://api.dos.ai/v1/law";
 const MAX_MANIFEST_BYTES = 2 * 1024 * 1024;
+const MAX_RESPONSE_BYTES = 4 * 1024 * 1024;
 const MAX_SUMMARY_ROWS = 100;
 const REQUEST_TIMEOUT_MS = 30_000;
 
@@ -36,6 +37,26 @@ const CRITICAL_INVOICE_NOTICE_TYPES = new Set([
 ]);
 
 const CRITICAL_TAX_STATUS_CODES = new Set(["01", "03", "06"]);
+
+const NON_ADVERSE_NOTICE_TYPES = new Set(["tax_invoice_suspension_lifted"]);
+
+const KNOWN_BUSINESS_OVERALL_STATUSES = new Set([
+  "no_adverse_record",
+  "tax_status_abnormal",
+  "status_unverified",
+  "adverse_bulletin_recorded",
+  "not_found",
+]);
+
+const KNOWN_INVOICE_VERDICTS = new Set([
+  "no_notice_recorded_verify_directly",
+  "issued_before_notice",
+  "issued_during_adverse_notice_window",
+  "seller_status_abnormal_date_unknown",
+  "seller_status_unverified",
+  "seller_not_found",
+  "verification_required_unapproved_rule",
+]);
 
 /**
  * Redacts API keys, Bearer tokens, and webhook secrets from log/summary strings.
@@ -146,7 +167,7 @@ export function isAllowedEndpointUrl(raw) {
   } catch {
     return false;
   }
-  if (parsed.username || parsed.password) {
+  if (parsed.username || parsed.password || parsed.search || parsed.hash) {
     return false;
   }
   if (parsed.protocol === "https:") {
@@ -226,7 +247,10 @@ export function parseActionInputs(env = process.env) {
 
 function isWithinWorkspace(workspaceRoot, targetPath) {
   const rel = relative(workspaceRoot, targetPath);
-  return rel === "" || (!rel.startsWith("..") && !isAbsolute(rel));
+  return (
+    rel === "" ||
+    (rel !== ".." && !rel.startsWith("../") && !rel.startsWith("..\\") && !isAbsolute(rel))
+  );
 }
 
 function resolveWithExistingAncestor(targetPath) {
@@ -379,8 +403,14 @@ function parseOptionalNumber(raw, fieldName, recordDesc) {
   return num;
 }
 
-function normalizeRecordObject(obj, source, rowNumber) {
+function normalizeRecordObject(obj, source, rowNumber, options = {}) {
+  const forceInvoice = Boolean(options.forceInvoice);
   if (typeof obj === "string") {
+    if (forceInvoice) {
+      throw new Error(
+        `Missing 'invoice_date' for invoice record at ${source} row ${rowNumber} (MST "${obj.trim() || "<empty>"}"): YYYY-MM-DD is required for /risk/invoice-check.`
+      );
+    }
     return {
       source,
       row: rowNumber,
@@ -400,26 +430,40 @@ function normalizeRecordObject(obj, source, rowNumber) {
   }
 
   const taxCode = String(
-    obj.tax_code ?? obj.taxCode ?? obj.mst ?? obj.tax_id ?? obj.taxId ?? ""
+    obj.tax_code ?? obj.taxCode ?? obj.taxcode ?? obj.mst ?? obj.tax_id ?? obj.taxId ?? obj.taxid ?? ""
   ).trim();
-  const labelRaw = obj.name ?? obj.vendor_name ?? obj.vendorName ?? obj.label ?? "";
+  const labelRaw =
+    obj.name ?? obj.vendor_name ?? obj.vendorName ?? obj.vendorname ?? obj.label ?? "";
   const label = String(labelRaw).trim() || undefined;
 
-  const invoiceDateRaw = String(obj.invoice_date ?? obj.invoiceDate ?? "").trim();
-  const invoiceNumberRaw = String(obj.invoice_number ?? obj.invoiceNumber ?? "").trim();
-  const invoiceSymbolRaw = String(obj.invoice_symbol ?? obj.invoiceSymbol ?? "").trim();
-  const invoiceTypeRaw = String(obj.invoice_type ?? obj.invoiceType ?? "").trim();
+  const invoiceDateRaw = String(
+    obj.invoice_date ?? obj.invoiceDate ?? obj.invoicedate ?? ""
+  ).trim();
+  const invoiceNumberRaw = String(
+    obj.invoice_number ?? obj.invoiceNumber ?? obj.invoicenumber ?? ""
+  ).trim();
+  const invoiceSymbolRaw = String(
+    obj.invoice_symbol ?? obj.invoiceSymbol ?? obj.invoicesymbol ?? ""
+  ).trim();
+  const invoiceTypeRaw = String(
+    obj.invoice_type ?? obj.invoiceType ?? obj.invoicetype ?? ""
+  ).trim();
 
-  const isInvoice = Boolean(invoiceDateRaw || invoiceNumberRaw || invoiceSymbolRaw);
+  const isInvoice = forceInvoice || Boolean(invoiceDateRaw || invoiceNumberRaw || invoiceSymbolRaw);
   const recordDesc = `${source} row ${rowNumber} (MST "${taxCode || "<empty>"}")`;
 
   const invoiceAmountVnd = parseOptionalNumber(
-    obj.invoice_amount_vnd ?? obj.invoiceAmountVnd ?? obj.amount_vnd ?? obj.amountVnd,
+    obj.invoice_amount_vnd ??
+      obj.invoiceAmountVnd ??
+      obj.invoiceamountvnd ??
+      obj.amount_vnd ??
+      obj.amountVnd ??
+      obj.amountvnd,
     "invoice_amount_vnd",
     recordDesc
   );
   const sameDayTotalVnd = parseOptionalNumber(
-    obj.same_day_total_vnd ?? obj.sameDayTotalVnd,
+    obj.same_day_total_vnd ?? obj.sameDayTotalVnd ?? obj.samedaytotalvnd,
     "same_day_total_vnd",
     recordDesc
   );
@@ -506,13 +550,21 @@ export function parseManifestContent(content, relPath) {
 
     let rawEntries = [];
     if (Array.isArray(parsed)) {
-      rawEntries = parsed;
+      rawEntries = parsed.map((entry) => ({ entry, forceInvoice: false }));
     } else if (parsed && typeof parsed === "object") {
       const arrays = [
-        ...(Array.isArray(parsed.vendors) ? parsed.vendors : []),
-        ...(Array.isArray(parsed.invoices) ? parsed.invoices : []),
-        ...(Array.isArray(parsed.items) ? parsed.items : []),
-        ...(Array.isArray(parsed.records) ? parsed.records : []),
+        ...(Array.isArray(parsed.vendors)
+          ? parsed.vendors.map((entry) => ({ entry, forceInvoice: false }))
+          : []),
+        ...(Array.isArray(parsed.invoices)
+          ? parsed.invoices.map((entry) => ({ entry, forceInvoice: true }))
+          : []),
+        ...(Array.isArray(parsed.items)
+          ? parsed.items.map((entry) => ({ entry, forceInvoice: false }))
+          : []),
+        ...(Array.isArray(parsed.records)
+          ? parsed.records.map((entry) => ({ entry, forceInvoice: false }))
+          : []),
       ];
       if (arrays.length === 0) {
         throw new Error(
@@ -528,7 +580,9 @@ export function parseManifestContent(content, relPath) {
       throw new Error(`JSON manifest "${relPath}" contains no vendor or invoice records.`);
     }
 
-    return rawEntries.map((entry, idx) => normalizeRecordObject(entry, relPath, idx + 1));
+    return rawEntries.map(({ entry, forceInvoice }, idx) =>
+      normalizeRecordObject(entry, relPath, idx + 1, { forceInvoice })
+    );
   }
 
   const rows = parseCsvRows(trimmed);
@@ -538,7 +592,13 @@ export function parseManifestContent(content, relPath) {
     );
   }
 
-  const headers = rows[0].map((h) => h.trim().toLowerCase().replace(/[\s-]+/g, "_"));
+  const headers = rows[0].map((h) =>
+    h
+      .trim()
+      .replace(/([a-z0-9])([A-Z])/g, "$1_$2")
+      .toLowerCase()
+      .replace(/[\s-]+/g, "_")
+  );
   const hasTaxCol = headers.some((h) =>
     ["tax_code", "taxcode", "mst", "tax_id", "taxid"].includes(h)
   );
@@ -581,21 +641,33 @@ function parseExplicitRiskLevel(value) {
  * `low` | `medium` | `high` | `critical`.
  */
 export function classifyBusinessRisk(payload) {
+  if (!payload || typeof payload !== "object" || Array.isArray(payload)) {
+    throw new Error("Upstream /risk/lookup returned a non-object JSON payload.");
+  }
+
   let level = "low";
   const details = [];
 
-  const explicit = parseExplicitRiskLevel(payload?.risk_level);
+  const explicit = parseExplicitRiskLevel(payload.risk_level);
   if (explicit) {
     level = higherRiskLevel(level, explicit);
   }
 
-  const overallStatus = String(payload?.overall_status ?? "unknown");
-  const profile = payload?.entity_profile ?? {};
-  const taxStatusCode = String(profile?.tax_status_code ?? "");
-  const confirmedSignals = Array.isArray(payload?.confirmed_signals)
+  const overallStatusRaw = typeof payload.overall_status === "string" ? payload.overall_status.trim() : "";
+  if (!overallStatusRaw && !explicit) {
+    throw new Error("Upstream /risk/lookup payload is missing required 'overall_status'.");
+  }
+  const overallStatus = overallStatusRaw || "unknown";
+  if (overallStatusRaw && !KNOWN_BUSINESS_OVERALL_STATUSES.has(overallStatusRaw) && !explicit) {
+    throw new Error(`Upstream /risk/lookup returned unrecognized 'overall_status': "${overallStatusRaw}".`);
+  }
+
+  const profile = payload.entity_profile && typeof payload.entity_profile === "object" ? payload.entity_profile : {};
+  const taxStatusCode = String(profile.tax_status_code ?? "");
+  const confirmedSignals = Array.isArray(payload.confirmed_signals)
     ? payload.confirmed_signals
     : [];
-  const upcomingNotices = Array.isArray(payload?.upcoming_notices)
+  const upcomingNotices = Array.isArray(payload.upcoming_notices)
     ? payload.upcoming_notices
     : [];
 
@@ -608,9 +680,13 @@ export function classifyBusinessRisk(payload) {
 
   for (const sig of activeSignals) {
     const noticeType = String(sig.notice_type ?? "");
+    if (NON_ADVERSE_NOTICE_TYPES.has(noticeType)) {
+      details.push(noticeType);
+      continue;
+    }
     if (CRITICAL_INVOICE_NOTICE_TYPES.has(noticeType)) {
       level = higherRiskLevel(level, "critical");
-    } else {
+    } else if (noticeType) {
       level = higherRiskLevel(level, "high");
     }
     if (noticeType) {
@@ -629,7 +705,7 @@ export function classifyBusinessRisk(payload) {
     details.push(`${upcomingNotices.length} upcoming notice(s)`);
   }
 
-  if (profile?.degraded === true) {
+  if (profile.degraded === true) {
     level = higherRiskLevel(level, "medium");
     details.push("degraded lookup");
   }
@@ -637,12 +713,12 @@ export function classifyBusinessRisk(payload) {
   const detailStr =
     details.length > 0
       ? details.join("; ")
-      : profile?.tax_status_verbatim || profile?.official_name || overallStatus;
+      : profile.tax_status_verbatim || profile.official_name || overallStatus;
 
   return {
     riskLevel: level,
     status: overallStatus,
-    officialName: typeof profile?.official_name === "string" ? profile.official_name : undefined,
+    officialName: typeof profile.official_name === "string" ? profile.official_name : undefined,
     detail: String(detailStr),
   };
 }
@@ -652,19 +728,31 @@ export function classifyBusinessRisk(payload) {
  * `low` | `medium` | `high` | `critical`.
  */
 export function classifyInvoiceRisk(payload) {
+  if (!payload || typeof payload !== "object" || Array.isArray(payload)) {
+    throw new Error("Upstream /risk/invoice-check returned a non-object JSON payload.");
+  }
+
   let level = "low";
   const details = [];
 
-  const explicit = parseExplicitRiskLevel(payload?.risk_level);
+  const explicit = parseExplicitRiskLevel(payload.risk_level);
   if (explicit) {
     level = higherRiskLevel(level, explicit);
   }
 
-  const verdict = String(payload?.temporal_verdict ?? "unknown");
-  const triggeringNotices = Array.isArray(payload?.triggering_notices)
+  const verdictRaw = typeof payload.temporal_verdict === "string" ? payload.temporal_verdict.trim() : "";
+  if (!verdictRaw && !explicit) {
+    throw new Error("Upstream /risk/invoice-check payload is missing required 'temporal_verdict'.");
+  }
+  const verdict = verdictRaw || "unknown";
+  if (verdictRaw && !KNOWN_INVOICE_VERDICTS.has(verdictRaw) && !explicit) {
+    throw new Error(`Upstream /risk/invoice-check returned unrecognized 'temporal_verdict': "${verdictRaw}".`);
+  }
+
+  const triggeringNotices = Array.isArray(payload.triggering_notices)
     ? payload.triggering_notices
     : [];
-  const warnings = Array.isArray(payload?.warnings) ? payload.warnings : [];
+  const warnings = Array.isArray(payload.warnings) ? payload.warnings : [];
 
   if (verdict === "issued_during_adverse_notice_window") {
     level = higherRiskLevel(level, "critical");
@@ -683,6 +771,10 @@ export function classifyInvoiceRisk(payload) {
 
   for (const sig of triggeringNotices) {
     const noticeType = String(sig?.notice_type ?? "");
+    if (NON_ADVERSE_NOTICE_TYPES.has(noticeType)) {
+      details.push(noticeType);
+      continue;
+    }
     if (CRITICAL_INVOICE_NOTICE_TYPES.has(noticeType)) {
       level = higherRiskLevel(level, "critical");
     } else if (noticeType) {
@@ -694,10 +786,20 @@ export function classifyInvoiceRisk(payload) {
   }
 
   let officialName;
-  if (payload?.business_risk_summary && typeof payload.business_risk_summary === "object") {
-    const biz = classifyBusinessRisk(payload.business_risk_summary);
-    level = higherRiskLevel(level, biz.riskLevel);
-    officialName = biz.officialName;
+  if (payload.business_risk_summary && typeof payload.business_risk_summary === "object") {
+    const profile = payload.business_risk_summary.entity_profile;
+    if (profile && typeof profile.official_name === "string") {
+      officialName = profile.official_name;
+    }
+    // Preserve point-in-time temporal verdicts: do not let current seller status override
+    // invoices issued before an adverse notice or when no adverse notice was recorded.
+    const preservePointInTime =
+      verdict === "issued_before_notice" ||
+      verdict === "no_notice_recorded_verify_directly";
+    if (!preservePointInTime) {
+      const biz = classifyBusinessRisk(payload.business_risk_summary);
+      level = higherRiskLevel(level, biz.riskLevel);
+    }
   }
 
   if (warnings.length > 0) {
@@ -705,7 +807,7 @@ export function classifyInvoiceRisk(payload) {
     details.push(warnings.join("; "));
   }
 
-  if (payload?.applicable_regime?.cashless_proof_required === "mandatory") {
+  if (payload.applicable_regime?.cashless_proof_required === "mandatory") {
     details.push("cashless proof mandatory");
   }
 
@@ -715,6 +817,45 @@ export function classifyInvoiceRisk(payload) {
     officialName,
     detail: details.length > 0 ? details.join("; ") : verdict,
   };
+}
+
+async function readBoundedResponseText(response, maxBytes, endpoint, taxCode) {
+  const contentLength = Number(response.headers?.get?.("content-length"));
+  if (Number.isFinite(contentLength) && contentLength > maxBytes) {
+    throw new Error(
+      `Upstream ${endpoint} response for MST "${taxCode}" exceeded maximum size of ${maxBytes} bytes.`
+    );
+  }
+  if (!response.body || typeof response.body.getReader !== "function") {
+    const text = await response.text();
+    if (Buffer.byteLength(text, "utf8") > maxBytes) {
+      throw new Error(
+        `Upstream ${endpoint} response for MST "${taxCode}" exceeded maximum size of ${maxBytes} bytes.`
+      );
+    }
+    return text;
+  }
+
+  const reader = response.body.getReader();
+  const chunks = [];
+  let total = 0;
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      total += value.byteLength;
+      if (total > maxBytes) {
+        await reader.cancel();
+        throw new Error(
+          `Upstream ${endpoint} response for MST "${taxCode}" exceeded maximum size of ${maxBytes} bytes.`
+        );
+      }
+      chunks.push(Buffer.from(value));
+    }
+  } finally {
+    reader.releaseLock();
+  }
+  return Buffer.concat(chunks, total).toString("utf8");
 }
 
 async function callRiskApi({ baseUrl, apiKey, record, fetchImpl }) {
@@ -759,7 +900,12 @@ async function callRiskApi({ baseUrl, apiKey, record, fetchImpl }) {
     );
   }
 
-  const rawText = await response.text();
+  const rawText = await readBoundedResponseText(
+    response,
+    MAX_RESPONSE_BYTES,
+    endpoint,
+    record.taxCode
+  );
   if (!response.ok) {
     const snippet = rawText.replace(/[\r\n]+/g, " ").slice(0, 300).trim();
     throw new Error(
