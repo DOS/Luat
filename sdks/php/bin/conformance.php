@@ -202,6 +202,27 @@ function verifyConstants(array &$errors, array $want): void
             'REGULATORY_IMPACT_BASES diverged from expected list'
         );
     }
+    if (isset($want['caseLawStatuses']) && is_array($want['caseLawStatuses'])) {
+        checkCondition(
+            $errors,
+            Constants::CASE_LAW_STATUSES === array_values($want['caseLawStatuses']),
+            'CASE_LAW_STATUSES diverged from expected list'
+        );
+    }
+    if (isset($want['caseLawDomains']) && is_array($want['caseLawDomains'])) {
+        checkCondition(
+            $errors,
+            Constants::CASE_LAW_DOMAINS === array_values($want['caseLawDomains']),
+            'CASE_LAW_DOMAINS diverged from expected list'
+        );
+    }
+    if (isset($want['anleSourceUrlPrefix']) && is_string($want['anleSourceUrlPrefix']) && $want['anleSourceUrlPrefix'] !== '') {
+        checkCondition(
+            $errors,
+            Constants::ANLE_SOURCE_URL_PREFIX === $want['anleSourceUrlPrefix'],
+            sprintf('ANLE_SOURCE_URL_PREFIX = "%s", want "%s"', Constants::ANLE_SOURCE_URL_PREFIX, $want['anleSourceUrlPrefix'])
+        );
+    }
 }
 
 /**
@@ -458,6 +479,7 @@ function verifyRest(
     string $apiKey,
     bool $enableBusinessRisk = false,
     bool $enableRegulatoryImpact = false,
+    bool $enableCaseLaw = false,
 ): array
 {
     try {
@@ -832,6 +854,49 @@ function verifyRest(
                 );
             }
         }
+        if ($enableCaseLaw) {
+            checkCondition($errors, Uri::isValidCaseLawSlug('an-le-so-01-2016-al') === true, 'Uri::isValidCaseLawSlug valid slug failed');
+            checkCondition($errors, Uri::isValidCaseLawSlug('Invalid_Slug') === false, 'Uri::isValidCaseLawSlug invalid slug should fail');
+
+            $caseLawSearch = $client->searchCaseLawPrecedents([
+                'domain' => 'dan-su',
+                'status' => 'active',
+                'year' => 2016,
+                'page' => 1,
+                'limit' => 10,
+            ]);
+            checkCondition(
+                $errors,
+                isset($caseLawSearch['items'], $caseLawSearch['total'], $caseLawSearch['page'], $caseLawSearch['limit']) &&
+                    is_array($caseLawSearch['items']) &&
+                    is_int($caseLawSearch['total']) && $caseLawSearch['total'] >= 0,
+                'searchCaseLawPrecedents response shape mismatch'
+            );
+            foreach (($caseLawSearch['items'] ?? []) as $idx => $item) {
+                if (is_array($item)) {
+                    checkCondition(
+                        $errors,
+                        is_string($item['slug'] ?? null) && Uri::isValidCaseLawSlug($item['slug']),
+                        sprintf('searchCaseLawPrecedents items[%d] invalid slug', $idx)
+                    );
+                    checkCondition(
+                        $errors,
+                        is_string($item['source_url'] ?? null) && str_starts_with($item['source_url'], Constants::ANLE_SOURCE_URL_PREFIX),
+                        sprintf('searchCaseLawPrecedents items[%d] invalid source_url prefix', $idx)
+                    );
+                }
+            }
+
+            $caseLawDetail = $client->getCaseLawPrecedent('an-le-so-01-2016-al');
+            checkCondition(
+                $errors,
+                is_string($caseLawDetail['slug'] ?? null) &&
+                    Uri::isValidCaseLawSlug($caseLawDetail['slug']) &&
+                    is_string($caseLawDetail['source_url'] ?? null) &&
+                    str_starts_with($caseLawDetail['source_url'], Constants::ANLE_SOURCE_URL_PREFIX),
+                'getCaseLawPrecedent response shape mismatch'
+            );
+        }
     } catch (\Throwable $e) {
         $errors[] = 'REST conformance exception: ' . $e->getMessage();
         return [];
@@ -871,6 +936,10 @@ function verifyRest(
     }
     if ($enableRegulatoryImpact) {
         $expectedRoutes[] = ['POST', '/v1/law/compliance/impact', true];
+    }
+    if ($enableCaseLaw) {
+        $expectedRoutes[] = ['GET', '/v1/law/case-law', false];
+        $expectedRoutes[] = ['GET', '/v1/law/case-law/an-le-so-01-2016-al', false];
     }
 
     checkCondition(
@@ -970,6 +1039,7 @@ function verifyMcp(
     array $expectedTools,
     bool $enableBusinessRisk = false,
     bool $enableRegulatoryImpact = false,
+    bool $enableCaseLaw = false,
 ): array
 {
     try {
@@ -1017,8 +1087,8 @@ function verifyMcp(
         $tools = $toolsRes['tools'] ?? [];
         checkCondition(
             $errors,
-            is_array($tools) && (count($tools) === 11 || count($tools) === 13 || count($tools) === 14),
-            sprintf('MCP tools/list expected 11, 13, or 14 tools, got %d', is_array($tools) ? count($tools) : 0)
+            is_array($tools) && (count($tools) === 11 || count($tools) === 13 || count($tools) === 14 || count($tools) === 16),
+            sprintf('MCP tools/list expected 11, 13, 14, or 16 tools, got %d', is_array($tools) ? count($tools) : 0)
         );
         $gotNames = is_array($tools)
             ? array_map(static fn (array $t): string => (string) ($t['name'] ?? ''), $tools)
@@ -1028,6 +1098,14 @@ function verifyMcp(
         }
         $hasBusinessRisk = $enableBusinessRisk || in_array('check_business_risk', $gotNames, true);
         $hasRegulatoryImpact = $enableRegulatoryImpact || in_array('assess_regulatory_impact', $gotNames, true);
+        $hasCaseLaw = $enableCaseLaw || in_array('search_precedents', $gotNames, true);
+        if ($enableCaseLaw) {
+            checkCondition(
+                $errors,
+                in_array('search_precedents', $gotNames, true) && in_array('get_precedent', $gotNames, true),
+                'MCP tools/list missing Case Law tools when enableCaseLaw=true'
+            );
+        }
 
         $assertToolResult = static function (string $label, string $expectedTool, array $res) use (&$errors): bool {
             $sc = $res['structuredContent'] ?? null;
@@ -1073,6 +1151,24 @@ function verifyMcp(
                     'date_b' => '2026-07-01',
                     'entity_profile' => ['entity_type' => 'sme', 'tax_method' => 'deduction'],
                     'domains' => ['tax'],
+                ]),
+            ];
+        }
+        if ($hasCaseLaw) {
+            $toolCalls[] = [
+                'search_precedents',
+                fn (): array => $mcp->searchPrecedents([
+                    'domain' => 'dan-su',
+                    'status' => 'active',
+                    'year' => 2016,
+                    'page' => 1,
+                    'limit' => 10,
+                ]),
+            ];
+            $toolCalls[] = [
+                'get_precedent',
+                fn (): array => $mcp->getPrecedent([
+                    'slug' => 'an-le-so-01-2016-al',
                 ]),
             ];
         }
@@ -1138,6 +1234,7 @@ $out = [
 $executed = 0;
 $enableBusinessRisk = !empty($cfg['enableBusinessRisk']);
 $enableRegulatoryImpact = !empty($cfg['enableRegulatoryImpact']);
+$enableCaseLaw = !empty($cfg['enableCaseLaw']);
 
 if (!empty($modes['all']) || !empty($modes['constants'])) {
     if (isset($cfg['constants']) && is_array($cfg['constants'])) {
@@ -1173,7 +1270,7 @@ if (!empty($modes['all']) || !empty($modes['hmac'])) {
 if (!empty($modes['all']) || !empty($modes['rest'])) {
     if (!empty($cfg['restBaseUrl'])) {
         $executed++;
-        $out['restRoutes'] = verifyRest($errors, (string) $cfg['restBaseUrl'], (string) ($cfg['restApiKey'] ?? ''), $enableBusinessRisk, $enableRegulatoryImpact);
+        $out['restRoutes'] = verifyRest($errors, (string) $cfg['restBaseUrl'], (string) ($cfg['restApiKey'] ?? ''), $enableBusinessRisk, $enableRegulatoryImpact, $enableCaseLaw);
     } elseif (empty($modes['all'])) {
         $errors[] = 'rest mode requested without restBaseUrl input';
     }
@@ -1185,7 +1282,7 @@ if (!empty($modes['all']) || !empty($modes['mcp'])) {
         $expectedMcpTools = isset($cfg['expectedMcpTools']) && is_array($cfg['expectedMcpTools'])
             ? array_values($cfg['expectedMcpTools'])
             : [];
-        $out['mcpTools'] = verifyMcp($errors, (string) $cfg['mcpEndpoint'], (string) ($cfg['mcpApiKey'] ?? ''), $expectedMcpTools, $enableBusinessRisk, $enableRegulatoryImpact);
+        $out['mcpTools'] = verifyMcp($errors, (string) $cfg['mcpEndpoint'], (string) ($cfg['mcpApiKey'] ?? ''), $expectedMcpTools, $enableBusinessRisk, $enableRegulatoryImpact, $enableCaseLaw);
     } elseif (empty($modes['all'])) {
         $errors[] = 'mcp mode requested without mcpEndpoint input';
     }

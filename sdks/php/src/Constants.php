@@ -329,6 +329,29 @@ if (!class_exists(Constants::class, false)) {
         'presumptive',
     ];
 
+    /** @var list<string> Canonical Supreme Court Precedents (Án lệ) status values. */
+    public const CASE_LAW_STATUSES = [
+        'active',
+        'superseded',
+        'revoked',
+    ];
+
+    /** @var list<string> Canonical Supreme Court Precedents (Án lệ) domain slugs. */
+    public const CASE_LAW_DOMAINS = [
+        'dan-su',
+        'hinh-su',
+        'hanh-chinh',
+        'kinh-doanh-thuong-mai',
+        'lao-dong',
+        'hon-nhan-gia-dinh',
+        'dat-dai',
+        'thue-tai-chinh',
+        'khac',
+    ];
+
+    /** Canonical origin prefix for official TANDTC Án lệ portal source URLs. */
+    public const ANLE_SOURCE_URL_PREFIX = 'https://anle.toaan.gov.vn/';
+
     /**
      * Exact 64 canonical lowercase Vietnamese province/municipality slugs
      * (63 current provinces/municipalities plus historical 'ha-tay') in schema order.
@@ -436,5 +459,8 @@ if (!defined('Dos\\Law\\LAW_ERROR_CODES')) {
     define('Dos\\Law\\REGULATORY_IMPACT_BASES', Constants::REGULATORY_IMPACT_BASES);
     define('Dos\\Law\\ENTITY_TYPES', Constants::ENTITY_TYPES);
     define('Dos\\Law\\TAX_METHODS', Constants::TAX_METHODS);
+    define('Dos\\Law\\CASE_LAW_STATUSES', Constants::CASE_LAW_STATUSES);
+    define('Dos\\Law\\CASE_LAW_DOMAINS', Constants::CASE_LAW_DOMAINS);
+    define('Dos\\Law\\ANLE_SOURCE_URL_PREFIX', Constants::ANLE_SOURCE_URL_PREFIX);
     define('Dos\\Law\\VIETNAM_PROVINCE_CODES', Constants::VIETNAM_PROVINCE_CODES);
 }

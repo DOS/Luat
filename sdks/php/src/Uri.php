@@ -310,6 +310,21 @@ if (!class_exists(Uri::class, false)) {
 
         return false;
     }
+
+    /**
+     * Validate a Supreme Court Precedent (Án lệ) slug: trimmed, 1..160 ASCII chars
+     * matching lowercase kebab-case `^[a-z0-9]+(?:-[a-z0-9]+)*$`.
+     */
+    public static function isValidCaseLawSlug(string $slug): bool
+    {
+        $trimmed = trim($slug);
+        $len = strlen($trimmed);
+        if ($len < 1 || $len > 160) {
+            return false;
+        }
+
+        return preg_match('/^[a-z0-9]+(?:-[a-z0-9]+)*$/D', $trimmed) === 1;
+    }
     }
 }
 
@@ -365,5 +380,10 @@ if (!function_exists('Dos\\Law\\isValidCanonicalUri')) {
     function isConsolidatedLegalDocRef(?string $docUri = null, ?string $docNumber = null): bool
     {
         return Uri::isConsolidatedLegalDocRef($docUri, $docNumber);
+    }
+
+    function isValidCaseLawSlug(string $slug): bool
+    {
+        return Uri::isValidCaseLawSlug($slug);
     }
 }

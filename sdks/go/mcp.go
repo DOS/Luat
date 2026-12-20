@@ -621,3 +621,26 @@ func (m *MCPClient) AssessRegulatoryImpact(ctx context.Context, req *AssessRegul
 	}
 	return m.CallTool(ctx, "assess_regulatory_impact", payload)
 }
+
+// SearchPrecedents calls the `search_precedents` MCP tool to search official Vietnam
+// Supreme People's Court precedents (Án lệ TANDTC) with filters and facet counts.
+func (m *MCPClient) SearchPrecedents(ctx context.Context, input *CaseLawSearchInput) (*MCPToolCallResult, error) {
+	payload, err := buildCaseLawSearchPayload(input)
+	if err != nil {
+		return nil, err
+	}
+	return m.CallTool(ctx, "search_precedents", payload)
+}
+
+// GetPrecedent calls the `get_precedent` MCP tool to fetch full details of an official
+// Supreme People's Court precedent (Án lệ) by slug.
+func (m *MCPClient) GetPrecedent(ctx context.Context, input *GetCaseLawPrecedentInput) (*MCPToolCallResult, error) {
+	if input == nil {
+		return nil, errors.New("doslaw: MCP GetPrecedent requires a non-nil input")
+	}
+	cleanSlug, err := validateCaseLawSlug(input.Slug, "MCP GetPrecedent")
+	if err != nil {
+		return nil, err
+	}
+	return m.CallTool(ctx, "get_precedent", &GetCaseLawPrecedentInput{Slug: cleanSlug})
+}
