@@ -88,7 +88,7 @@ CLI `dos-law-check` được đóng gói sẵn trong cả `@dos.ai/law` (Node.js
 |---|---|
 | `npx --package @dos.ai/law dos-law-check doctor` | Kiểm tra kết nối OpenAPI `/v1/law`, bắt tay `MCP 2025-03-26`, xác thực biến môi trường (không bao giờ in API key) |
 | `npx --package @dos.ai/law dos-law-check init <client>` | Sinh hoặc gộp cấu hình MCP cho `claude-code`, `claude-desktop`, `cursor`, `vscode`, `antigravity`, `gemini-cli`, `windsurf`, `zed`... |
-| `npx --package @dos.ai/law dos-law-check audit <path>` | Quét mã nguồn/tài liệu Markdown để phát hiện trích dẫn luật sai cú pháp Canonical URI hoặc hết hiệu lực |
+| `npx --package @dos.ai/law dos-law-check audit-citations <file\|->` | Kiểm toán trích dẫn pháp luật & Canonical URI trên một tệp Markdown/văn bản cụ thể (hoặc đọc từ stdin `-`) |
 | `npx --package @dos.ai/law dos-law-check mcp-proxy` | Cầu nối stdio ↔ Streamable HTTP (`https://api.dos.ai/mcp/law`) cho các MCP client cũ chỉ hỗ trợ stdio |
 
 ---

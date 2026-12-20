@@ -24,8 +24,8 @@ Toàn bộ 5 bot đều không phụ thuộc thư viện nặng, hỗ trợ nh�
 | **Telegram** | [`examples/telegram-law-bot/`](https://github.com/DOS/Luat/tree/main/examples/telegram-law-bot) | `/tra`, `/hieuluc`, `/xacminh`, `/anle`, `/mst`, `/hoadon` (hỗ trợ cả polling & webhook) |
 | **Zalo OA** | [`examples/zalo-oa-law-bot/`](https://github.com/DOS/Luat/tree/main/examples/zalo-oa-law-bot) | Tra cứu văn bản, hiệu lực, Án lệ (`/anle`), MST (`/mst`) và hóa đơn (`/hoadon`) trực tiếp trên Zalo Official Account |
 | **Slack / Lark** | [`examples/slack-lark-law-bot/`](https://github.com/DOS/Luat/tree/main/examples/slack-lark-law-bot) | Slash commands `/tra`, `/hieuluc`, `/xacminh`, `/anle`, `/mst`, `/hoadon` + đẩy cảnh báo Legal Watch vào kênh `#phap-che` |
-| **Discord** | [`examples/discord-law-bot/`](https://github.com/DOS/Luat/tree/main/examples/discord-law-bot) | Bot tra cứu pháp luật, Án lệ TANDTC (`/anle`), kiểm tra MST (`/mst`) & hóa đơn (`/hoadon`) cho cộng đồng và nhóm làm việc |
-| **Microsoft Teams** | [`examples/teams-law-bot/`](https://github.com/DOS/Luat/tree/main/examples/teams-law-bot) | Adaptive Cards hiển thị trích dẫn `EvidencePack`, trạng thái `HOLD`/`PASS` của `/mst`, `/hoadon` và `/anle` |
+| **Discord** | [`examples/discord-law-bot/`](https://github.com/DOS/Luat/tree/main/examples/discord-law-bot) | Slash commands `/luat tra`, `/luat hieuluc`, `/luat xacminh`, `/luat help` + đẩy cảnh báo Legal Watch vào kênh chỉ định |
+| **Microsoft Teams** | [`examples/teams-law-bot/`](https://github.com/DOS/Luat/tree/main/examples/teams-law-bot) | Adaptive Cards hiển thị trích dẫn `EvidencePack` qua các lệnh `/tra`, `/hieuluc`, `/xacminh`, `/help` và đẩy cảnh báo Legal Watch |
 
 ---
 

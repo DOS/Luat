@@ -36,7 +36,7 @@ Xem thêm mẫu prompt tiếng Việt/tiếng Anh sẵn dùng tại [`../integra
 
 ## 3. Vercel AI SDK (TypeScript — `@dos.ai/law`)
 
-`@dos.ai/law` cung cấp sẵn `createLawToolMap(client, options)` và `createLawToolExecutor(client, options)` đồng bộ 1:1 với 11 công cụ chuẩn của `api.dos.ai`. Mỗi phần tử trong `createLawToolMap` đã khớp sẵn cấu trúc `{ description, inputSchema, execute }` để gắn thẳng vào hàm `tool()` và `jsonSchema()` của Vercel AI SDK (`ai`):
+`@dos.ai/law` cung cấp sẵn `createLawToolMap(client, options)` và `createLawToolExecutor(client, options)` đồng bộ 1:1 với 16 công cụ chuẩn của `api.dos.ai`. Mỗi phần tử trong `createLawToolMap` đã khớp sẵn cấu trúc `{ description, inputSchema, execute }` để gắn thẳng vào hàm `tool()` và `jsonSchema()` của Vercel AI SDK (`ai`):
 
 ```ts
 import { generateText, jsonSchema, stepCountIs, tool } from "ai";
@@ -283,7 +283,7 @@ Nếu bạn muốn gọi trực tiếp OpenAI, Anthropic Claude hoặc Google Ge
 - [AI Agent & Framework Integration Guides (English)](../integrations/README.md)
 - [Hướng dẫn bắt đầu nhanh (Tiếng Việt)](./quickstart.md)
 - [Xác thực & Bảo mật Webhook (Tiếng Việt)](./authentication.md)
-- [Tài liệu tham chiếu 11 công cụ MCP (`MCP 2025-03-26`, Tiếng Việt)](./mcp-tools.md)
+- [Tài liệu tham chiếu 16 công cụ MCP (`MCP 2025-03-26`, Tiếng Việt)](./mcp-tools.md)
 - [Đặc tả Canonical URI (Tiếng Việt)](./canonical-uri.md)
 - [Đặc tả EvidencePack, Lỗi chuẩn & Webhook (Tiếng Việt)](./evidence-pack.md)
 - [Hướng dẫn tích hợp CrewAI (Tiếng Việt)](./integrations-crewai.md) · [English](../integrations/crewai.md)

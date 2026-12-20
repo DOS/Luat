@@ -50,7 +50,7 @@ Chào mừng bạn đến với **Trung tâm Tài liệu chính thức của Lua
 - [7 SDK không phụ thuộc ngoài & CLI `dos-law-check`](./ecosystem/sdks.md) — TypeScript, Python, Go, PHP, .NET, Java/Kotlin, Rust và bộ kiểm thử chuẩn hóa 7 SDK.
 - [AI Connectors & 9 Agent Skills](./ecosystem/ai-connectors-and-skills.md) — Claude.ai, ChatGPT, Gemini, 13 client cục bộ, Claude Code Plugin, AI Rules và 9 Agent Skills (gồm `vn-regulatory-impact` & `vn-precedent-research`).
 - [Tự động hóa No-Code, Bảng tính & 3 GitHub Actions](./ecosystem/automation-workflows.md) — n8n, Make.com, Zapier, Dify, Flowise, Google Sheets, Excel Office Scripts, `audit-citations`, `legal-watch-digest` và `vendor-risk-gate`.
-- [ERP Việt Nam, 5 Chat Bot, Enterprise Starters & IDE](./ecosystem/erp-bots-ide.md) — MISA/Bravo/Odoo, Telegram/Zalo OA/Slack-Lark/Discord/Teams (`/anle`, `/mst`, `/hoadon`), 5 khung backend và VS Code / Raycast.
+- [ERP Việt Nam, 5 Chat Bot, Enterprise Starters & IDE](./ecosystem/erp-bots-ide.md) — MISA/Bravo/Odoo, 5 Chat Bot (Telegram/Zalo OA/Slack-Lark hỗ trợ `/anle`, `/mst`, `/hoadon`; Discord & Microsoft Teams), 5 khung backend và VS Code / Raycast.
 
 ### MCP, Tích hợp AI Framework & Chuẩn Kỹ thuật
 - [Tài liệu 16 công cụ MCP (`mcp-tools.md`)](./mcp-tools.md) & [Official MCP Registry (`mcp-registry.md`)](./mcp-registry.md)

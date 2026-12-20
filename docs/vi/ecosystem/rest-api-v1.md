@@ -83,14 +83,14 @@ Sau khi import, chỉ cần khai báo 2 biến môi trường:
 
 ## 3. Tích hợp OpenAPI Reference trực tiếp trên GitBook
 
-Khi vận hành cổng tài liệu `docs.luat.app` trên GitBook, bạn có thể bật trang **API Reference tương tác** tự động đồng bộ từ OpenAPI 3.1.0 mà không cần viết tay từng trang endpoint:
+Khi vận hành cổng tài liệu `docs.luat.app` trên GitBook, bạn có thể nhúng trực tiếp đặc tả OpenAPI 3.1.0 của DOS Legal Core để GitBook tự sinh trang **API Reference tương tác** mà không cần viết tay từng trang endpoint:
 
-1. Trong GitBook Space của `docs.luat.app`, mở **Settings → OpenAPI** (hoặc dùng khối `openapi` trong trình soạn thảo GitBook).
-2. Chọn **Add OpenAPI specification by URL** và nhập:
-   ```text
-   https://api.dos.ai/v1/law/openapi.json
-   ```
-3. Bật chế độ **Auto-sync** để GitBook tự cập nhật schema khi Gateway bổ sung trường mới, đồng thời cho phép lập trình viên thử gọi trực tiếp (*Try it*) với API key của họ.
+- **URL đặc tả OpenAPI 3.1.0 trực tiếp:**
+  ```text
+  https://api.dos.ai/v1/law/openapi.json
+  ```
+- **Tệp OpenAPI trong Git (dùng cho Git Sync / tham chiếu phiên bản):** [`docs/openapi-v1.yaml`](https://github.com/DOS/Luat/blob/main/docs/openapi-v1.yaml)
+- **Hướng dẫn cấu hình khối OpenAPI chính thức của GitBook:** [GitBook OpenAPI Documentation](https://docs.gitbook.com/content-editor/blocks/openapi)
 
 ---
 

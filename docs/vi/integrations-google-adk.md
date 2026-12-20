@@ -116,7 +116,7 @@ mcp_agent = LlmAgent(
     tools=[adk_mcp_toolset],
 )
 
-# Hoặc gọi trực tiếp 11 công cụ chuẩn MCP qua dos-law:
+# Hoặc gọi trực tiếp 16 công cụ chuẩn MCP qua dos-law:
 mcp = DosLawMcpClient(
     api_key=os.environ["DOS_API_KEY"],
     endpoint="https://api.dos.ai/mcp/law",

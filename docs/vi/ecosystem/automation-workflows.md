@@ -21,9 +21,9 @@ Toàn bộ mẫu workflow sẵn sàng import (JSON/YAML) nằm trong [`workflows
 
 ### Google Sheets (`examples/google-sheets/`)
 Cài đặt tập lệnh Apps Script từ [`examples/google-sheets/`](https://github.com/DOS/Luat/tree/main/examples/google-sheets) để dùng ngay các hàm công thức pháp lý ngay trong ô bảng tính:
-- `=LUAT_TRA_CUU(tu_khoa, ngay_hieu_luc)` — tra cứu nhanh điều luật phù hợp.
-- `=LUAT_HIEU_LUC(canonical_uri, ngay_hieu_luc)` — trả về trạng thái `effective` / `amended` / `expired`.
-- `=LUAT_XAC_MINH(trich_dan)` — xác minh trích dẫn hợp đồng hàng loạt trên hàng trăm dòng.
+- `=LUAT_TRA_CUU(query, domains, limit)` — tra cứu văn bản qua `POST /v1/law/search` (`domains` tùy chọn cách nhau bởi dấu phẩy, vd `"tax,einvoice"`; `limit` tùy chọn `1..50`, mặc định `3`).
+- `=LUAT_HIEU_LUC(uriOrCitation, asOfDate)` — kiểm tra hiệu lực theo ngày qua `POST /v1/law/effectiveness` (`asOfDate` tùy chọn `YYYY-MM-DD`, mặc định hôm nay), trả về `Còn hiệu lực` / `Hết hiệu lực` / `Sửa đổi một phần` / `Chưa có hiệu lực`.
+- `=LUAT_XAC_MINH(citation, asOfDate)` — xác minh trích dẫn hợp đồng hàng loạt qua `POST /v1/law/citations/verify` (`asOfDate` tùy chọn `YYYY-MM-DD`).
 
 ### Microsoft Excel Office Scripts (`examples/excel-office-scripts/`)
 Sử dụng `dos-law-excel.osts` kết hợp **Power Automate** tại [`examples/excel-office-scripts/`](https://github.com/DOS/Luat/tree/main/examples/excel-office-scripts) để kiểm tra bảng kê hóa đơn đầu vào và danh sách MST nhà cung cấp trực tiếp trong Microsoft 365 Excel.
@@ -57,9 +57,8 @@ jobs:
       - uses: DOS/Luat/actions/audit-citations@v0.18.0
         with:
           paths: "docs/"
-          mode: "live"
-        env:
-          DOS_API_KEY: ${{ secrets.DOS_API_KEY }}
+          api-key: ${{ secrets.DOS_API_KEY }}
+          require-live: "true"
 ```
 
 > **Kiểm tra sớm ngay trên máy trước khi push:** Kết hợp thêm [Pre-commit Hook `dos-law-audit-citations`](../pre-commit.md) để phát hiện trích dẫn lỗi ngay tại thời điểm `git commit`.

@@ -108,7 +108,7 @@ mcp = DosLawMcpClient(
     endpoint="https://api.dos.ai/mcp/law",
 )
 mcp.initialize()
-tools = mcp.list_tools()["tools"]  # 11 công cụ chuẩn MCP 2025-03-26
+tools = mcp.list_tools()["tools"]  # 16 công cụ chuẩn MCP 2025-03-26
 ```
 
 Sử dụng header `Authorization: Bearer ${DOS_API_KEY}` và `MCP-Protocol-Version: 2025-03-26`.
