@@ -8,8 +8,8 @@ use std::time::Duration;
 use crate::constants::{
     BROWSE_CATALOG_SORTS, CASE_LAW_DOMAINS, CASE_LAW_STATUSES, CATALOG_DOC_TYPE_INPUTS,
     DEFAULT_BASE_URL, DEFAULT_USER_AGENT, EFFECTIVENESS_STATUSES, ENTITY_TYPES, INVOICE_TYPES,
-    JURISDICTION_SCOPES, LEGAL_LOCALES, SEARCH_IN_SCOPES, TAX_METHODS, WATCH_DELIVERY_MODES,
-    WATCH_SUBSCRIPTION_SCOPES,
+    JURISDICTION_SCOPES, LEGAL_LOCALES, SEARCH_IN_SCOPES, TAX_METHODS, TEMPLATE_SOURCE_FILTERS,
+    TEMPLATE_STATUS_FILTERS, WATCH_DELIVERY_MODES, WATCH_SUBSCRIPTION_SCOPES,
 };
 use crate::error::{ApiError, DosLawError, Result};
 use crate::json::JsonValue;
@@ -18,7 +18,7 @@ use crate::transport::{
     encode_query, parse_url, percent_encode, validate_endpoint_url, HttpRequest, HttpTransport,
     StdHttpTransport,
 };
-use crate::uri::{is_valid_case_law_slug, validate_canonical_uri};
+use crate::uri::{is_valid_case_law_slug, is_valid_template_id, validate_canonical_uri};
 use crate::webhooks::is_valid_uuid;
 
 const DEFAULT_MAX_RETRIES: u32 = 2;
@@ -45,6 +45,332 @@ const MIN_CASE_LAW_PAGE: i64 = 1;
 const MAX_CASE_LAW_PAGE: i64 = 200;
 const MIN_CASE_LAW_LIMIT: i64 = 1;
 const MAX_CASE_LAW_LIMIT: i64 = 50;
+const MAX_TEMPLATE_QUERY_CHARS: usize = 200;
+const MAX_TEMPLATE_DOMAIN_CHARS: usize = 160;
+const MIN_TEMPLATE_PAGE: i64 = 1;
+const MAX_TEMPLATE_PAGE: i64 = 1000;
+const MIN_TEMPLATE_LIMIT: i64 = 1;
+const MAX_TEMPLATE_LIMIT: i64 = 100;
+
+/// Query parameters for `GET /v1/law/templates` and MCP `search_templates`.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct TemplatesListQuery {
+    pub q: Option<String>,
+    pub domain: Option<String>,
+    pub source_type: Option<String>,
+    pub status: Option<String>,
+    pub as_of_date: Option<String>,
+    pub page: Option<u32>,
+    pub limit: Option<u32>,
+}
+
+impl TemplatesListQuery {
+    /// Serializes populated query fields into a [`JsonValue`] object suitable for
+    /// [`DosLawClient::list_templates`] or [`crate::DosLawMcpClient::search_templates`].
+    pub fn to_json_value(&self) -> JsonValue {
+        let mut out = BTreeMap::new();
+        if let Some(ref v) = self.q {
+            out.insert("q".to_string(), JsonValue::String(v.clone()));
+        }
+        if let Some(ref v) = self.domain {
+            out.insert("domain".to_string(), JsonValue::String(v.clone()));
+        }
+        if let Some(ref v) = self.source_type {
+            out.insert("source_type".to_string(), JsonValue::String(v.clone()));
+        }
+        if let Some(ref v) = self.status {
+            out.insert("status".to_string(), JsonValue::String(v.clone()));
+        }
+        if let Some(ref v) = self.as_of_date {
+            out.insert("as_of_date".to_string(), JsonValue::String(v.clone()));
+        }
+        if let Some(v) = self.page {
+            out.insert("page".to_string(), JsonValue::from(i64::from(v)));
+        }
+        if let Some(v) = self.limit {
+            out.insert("limit".to_string(), JsonValue::from(i64::from(v)));
+        }
+        JsonValue::Object(out)
+    }
+}
+
+/// Input parameters for `GET /v1/law/templates/{id}` and MCP `get_template`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct GetTemplateInput {
+    pub id: String,
+    pub as_of_date: Option<String>,
+}
+
+impl GetTemplateInput {
+    /// Serializes this input into a [`JsonValue`] object.
+    pub fn to_json_value(&self) -> JsonValue {
+        let mut out = BTreeMap::new();
+        out.insert("id".to_string(), JsonValue::String(self.id.clone()));
+        if let Some(ref v) = self.as_of_date {
+            out.insert("as_of_date".to_string(), JsonValue::String(v.clone()));
+        }
+        JsonValue::Object(out)
+    }
+}
+
+/// Pagination metadata returned by `GET /v1/law/templates`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TemplatePagination {
+    pub page: u32,
+    pub limit: u32,
+    pub total_items: u64,
+    pub total_pages: u32,
+}
+
+impl TemplatePagination {
+    /// Parses a [`TemplatePagination`] from a [`JsonValue`] object.
+    pub fn from_json_value(value: &JsonValue) -> Result<Self> {
+        let map = require_object(value, "TemplatePagination")?;
+        Ok(Self {
+            page: json_u32(map, "page")?,
+            limit: json_u32(map, "limit")?,
+            total_items: json_u64(map, "total_items")?,
+            total_pages: json_u32(map, "total_pages")?,
+        })
+    }
+}
+
+/// Echoed filter state returned by `GET /v1/law/templates`.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct TemplateFilters {
+    pub q: Option<String>,
+    pub domain: Option<String>,
+    pub source_type: String,
+    pub status: String,
+}
+
+impl TemplateFilters {
+    /// Parses a [`TemplateFilters`] from a [`JsonValue`] object.
+    pub fn from_json_value(value: &JsonValue) -> Result<Self> {
+        let map = require_object(value, "TemplateFilters")?;
+        Ok(Self {
+            q: json_opt_string(map, "q"),
+            domain: json_opt_string(map, "domain"),
+            source_type: json_opt_string(map, "source_type").unwrap_or_default(),
+            status: json_opt_string(map, "status").unwrap_or_default(),
+        })
+    }
+}
+
+/// Faceted template counts grouped by source filter.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TemplateCountsBySource {
+    pub all: u64,
+    pub procedure: u64,
+    pub appendix: u64,
+}
+
+impl TemplateCountsBySource {
+    /// Parses a [`TemplateCountsBySource`] from a [`JsonValue`] object.
+    pub fn from_json_value(value: &JsonValue) -> Result<Self> {
+        let map = require_object(value, "TemplateCountsBySource")?;
+        Ok(Self {
+            all: json_u64(map, "all")?,
+            procedure: json_u64(map, "procedure")?,
+            appendix: json_u64(map, "appendix")?,
+        })
+    }
+}
+
+/// Summary item representing an Official Vietnamese Legal Template (`DOS/DOS.AI#11333`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TemplateItem {
+    pub id: String,
+    pub title: String,
+    pub form_code: Option<String>,
+    pub source_type: String,
+    pub domain: Option<String>,
+    pub issuing_body: Option<String>,
+    pub legal_basis_doc_uri: Option<String>,
+    pub legal_basis_doc_number: Option<String>,
+    pub effectiveness_status: String,
+    pub download_url: Option<String>,
+    pub file_type: Option<String>,
+    pub reader_node_uri: Option<String>,
+    pub procedure_code: Option<String>,
+    pub procedure_slug: Option<String>,
+    pub procedure_name: Option<String>,
+    pub updated_at: Option<String>,
+}
+
+impl TemplateItem {
+    /// Parses a [`TemplateItem`] from a [`JsonValue`] object.
+    pub fn from_json_value(value: &JsonValue) -> Result<Self> {
+        let map = require_object(value, "TemplateItem")?;
+        Ok(Self {
+            id: json_req_string(map, "id", "TemplateItem")?,
+            title: json_req_string(map, "title", "TemplateItem")?,
+            form_code: json_opt_string(map, "form_code"),
+            source_type: json_req_string(map, "source_type", "TemplateItem")?,
+            domain: json_opt_string(map, "domain"),
+            issuing_body: json_opt_string(map, "issuing_body"),
+            legal_basis_doc_uri: json_opt_string(map, "legal_basis_doc_uri"),
+            legal_basis_doc_number: json_opt_string(map, "legal_basis_doc_number"),
+            effectiveness_status: json_req_string(map, "effectiveness_status", "TemplateItem")?,
+            download_url: json_opt_string(map, "download_url"),
+            file_type: json_opt_string(map, "file_type"),
+            reader_node_uri: json_opt_string(map, "reader_node_uri"),
+            procedure_code: json_opt_string(map, "procedure_code"),
+            procedure_slug: json_opt_string(map, "procedure_slug"),
+            procedure_name: json_opt_string(map, "procedure_name"),
+            updated_at: json_opt_string(map, "updated_at"),
+        })
+    }
+}
+
+/// Paginated response payload for `GET /v1/law/templates`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TemplatesListResponse {
+    pub items: Vec<TemplateItem>,
+    pub pagination: TemplatePagination,
+    pub as_of_date: Option<String>,
+    pub filters: TemplateFilters,
+    pub counts_by_source: Option<TemplateCountsBySource>,
+    pub available_domains: Vec<String>,
+}
+
+impl TemplatesListResponse {
+    /// Parses a [`TemplatesListResponse`] from a [`JsonValue`] object.
+    pub fn from_json_value(value: &JsonValue) -> Result<Self> {
+        let map = require_object(value, "TemplatesListResponse")?;
+        let raw_items = map
+            .get("items")
+            .and_then(JsonValue::as_array)
+            .ok_or_else(|| {
+                DosLawError::Validation("TemplatesListResponse missing items array".to_string())
+            })?;
+        let mut items = Vec::with_capacity(raw_items.len());
+        for item in raw_items {
+            items.push(TemplateItem::from_json_value(item)?);
+        }
+        let pagination = map
+            .get("pagination")
+            .ok_or_else(|| {
+                DosLawError::Validation("TemplatesListResponse missing pagination".to_string())
+            })
+            .and_then(TemplatePagination::from_json_value)?;
+        let filters = map
+            .get("filters")
+            .ok_or_else(|| {
+                DosLawError::Validation("TemplatesListResponse missing filters".to_string())
+            })
+            .and_then(TemplateFilters::from_json_value)?;
+        let counts_by_source = match map.get("counts_by_source").filter(|v| !v.is_null()) {
+            Some(v) => Some(TemplateCountsBySource::from_json_value(v)?),
+            None => None,
+        };
+        let available_domains = map
+            .get("available_domains")
+            .and_then(JsonValue::as_array)
+            .map(|arr| {
+                arr.iter()
+                    .filter_map(JsonValue::as_str)
+                    .map(ToString::to_string)
+                    .collect()
+            })
+            .unwrap_or_default();
+        Ok(Self {
+            items,
+            pagination,
+            as_of_date: json_opt_string(map, "as_of_date"),
+            filters,
+            counts_by_source,
+            available_domains,
+        })
+    }
+}
+
+/// Legal basis document entry attached to a [`TemplateDetail`].
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TemplateLegalBasis {
+    pub doc_uri: Option<String>,
+    pub doc_number: Option<String>,
+    pub doc_title: Option<String>,
+    pub effectiveness_status: String,
+}
+
+impl TemplateLegalBasis {
+    /// Parses a [`TemplateLegalBasis`] from a [`JsonValue`] object.
+    pub fn from_json_value(value: &JsonValue) -> Result<Self> {
+        let map = require_object(value, "TemplateLegalBasis")?;
+        Ok(Self {
+            doc_uri: json_opt_string(map, "doc_uri"),
+            doc_number: json_opt_string(map, "doc_number"),
+            doc_title: json_opt_string(map, "doc_title"),
+            effectiveness_status: json_opt_string(map, "effectiveness_status").unwrap_or_default(),
+        })
+    }
+}
+
+/// Full detail payload for `GET /v1/law/templates/{id}` (extends [`TemplateItem`]).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TemplateDetail {
+    pub id: String,
+    pub title: String,
+    pub form_code: Option<String>,
+    pub source_type: String,
+    pub domain: Option<String>,
+    pub issuing_body: Option<String>,
+    pub legal_basis_doc_uri: Option<String>,
+    pub legal_basis_doc_number: Option<String>,
+    pub effectiveness_status: String,
+    pub download_url: Option<String>,
+    pub file_type: Option<String>,
+    pub reader_node_uri: Option<String>,
+    pub procedure_code: Option<String>,
+    pub procedure_slug: Option<String>,
+    pub procedure_name: Option<String>,
+    pub updated_at: Option<String>,
+    pub as_of_date: Option<String>,
+    pub file_name: Option<String>,
+    pub component_name: Option<String>,
+    pub preview_text: Option<String>,
+    pub legal_bases: Vec<TemplateLegalBasis>,
+    pub source_url: Option<String>,
+}
+
+impl TemplateDetail {
+    /// Parses a [`TemplateDetail`] from a [`JsonValue`] object.
+    pub fn from_json_value(value: &JsonValue) -> Result<Self> {
+        let item = TemplateItem::from_json_value(value)?;
+        let map = require_object(value, "TemplateDetail")?;
+        let mut legal_bases = Vec::new();
+        if let Some(arr) = map.get("legal_bases").and_then(JsonValue::as_array) {
+            for basis in arr {
+                legal_bases.push(TemplateLegalBasis::from_json_value(basis)?);
+            }
+        }
+        Ok(Self {
+            id: item.id,
+            title: item.title,
+            form_code: item.form_code,
+            source_type: item.source_type,
+            domain: item.domain,
+            issuing_body: item.issuing_body,
+            legal_basis_doc_uri: item.legal_basis_doc_uri,
+            legal_basis_doc_number: item.legal_basis_doc_number,
+            effectiveness_status: item.effectiveness_status,
+            download_url: item.download_url,
+            file_type: item.file_type,
+            reader_node_uri: item.reader_node_uri,
+            procedure_code: item.procedure_code,
+            procedure_slug: item.procedure_slug,
+            procedure_name: item.procedure_name,
+            updated_at: item.updated_at,
+            as_of_date: json_opt_string(map, "as_of_date"),
+            file_name: json_opt_string(map, "file_name"),
+            component_name: json_opt_string(map, "component_name"),
+            preview_text: json_opt_string(map, "preview_text"),
+            legal_bases,
+            source_url: json_opt_string(map, "source_url"),
+        })
+    }
+}
 
 /// Configuration for [`DosLawClient`].
 pub struct DosLawClientConfig {
@@ -753,6 +1079,54 @@ impl DosLawClient {
         self.do_request("GET", &path, &[], None, true)
     }
 
+    // 30. GET /templates
+    pub fn list_templates(&self, params: &JsonValue) -> Result<JsonValue> {
+        let payload = build_list_templates_payload(params)?;
+        let mut query = Vec::new();
+        if let Some(map) = payload.as_object() {
+            for key in [
+                "q",
+                "domain",
+                "source_type",
+                "status",
+                "as_of_date",
+                "page",
+                "limit",
+            ] {
+                if let Some(val) = map.get(key) {
+                    if let Some(s) = val.as_str() {
+                        query.push((key.to_string(), s.to_string()));
+                    } else if let Some(n) = val.as_i64() {
+                        query.push((key.to_string(), n.to_string()));
+                    }
+                }
+            }
+        }
+        self.do_request("GET", "/templates", &query, None, true)
+    }
+
+    // 31. GET /templates/{id}
+    pub fn get_template_by_id(&self, id: &str, as_of_date: Option<&str>) -> Result<JsonValue> {
+        let clean = id.trim();
+        if !is_valid_template_id(clean) {
+            return Err(DosLawError::Validation(format!(
+                "get_template_by_id requires a valid template id, got {id:?}"
+            )));
+        }
+        let mut query = Vec::new();
+        if let Some(raw_date) = as_of_date {
+            let date = validate_iso_date(raw_date, "as_of_date")?;
+            query.push(("as_of_date".to_string(), date));
+        }
+        let path = format!("/templates/{}", percent_encode(clean));
+        self.do_request("GET", &path, &query, None, true)
+    }
+
+    /// Convenience alias for [`Self::get_template_by_id`].
+    pub fn get_template(&self, id: &str, as_of_date: Option<&str>) -> Result<JsonValue> {
+        self.get_template_by_id(id, as_of_date)
+    }
+
     /// Calls `GET /openapi.json` to fetch the live OpenAPI 3.1 specification.
     pub fn get_openapi_spec(&self) -> Result<JsonValue> {
         self.do_request("GET", "/openapi.json", &[], None, true)
@@ -1406,4 +1780,128 @@ pub(crate) fn build_search_case_law_payload(params: &JsonValue) -> Result<JsonVa
     }
 
     Ok(JsonValue::Object(out))
+}
+
+pub(crate) fn build_list_templates_payload(params: &JsonValue) -> Result<JsonValue> {
+    let map = require_object(params, "list_templates")?;
+    reject_tenant_org_id(map, "list_templates")?;
+    let mut out = BTreeMap::new();
+
+    if let Some(q_val) = map.get("q").filter(|v| !v.is_null()) {
+        let q = q_val
+            .as_str()
+            .map(str::trim)
+            .ok_or_else(|| DosLawError::Validation("q must be a string".to_string()))?;
+        let len = q.chars().count();
+        if len == 0 || len > MAX_TEMPLATE_QUERY_CHARS {
+            return Err(DosLawError::Validation(format!(
+                "q must be between 1 and {MAX_TEMPLATE_QUERY_CHARS} characters"
+            )));
+        }
+        out.insert("q".to_string(), JsonValue::String(q.to_string()));
+    }
+
+    if let Some(domain_val) = map.get("domain").filter(|v| !v.is_null()) {
+        let d = domain_val
+            .as_str()
+            .map(str::trim)
+            .ok_or_else(|| DosLawError::Validation("domain must be a string".to_string()))?;
+        let len = d.chars().count();
+        if len == 0 || len > MAX_TEMPLATE_DOMAIN_CHARS {
+            return Err(DosLawError::Validation(format!(
+                "domain must be between 1 and {MAX_TEMPLATE_DOMAIN_CHARS} characters"
+            )));
+        }
+        out.insert("domain".to_string(), JsonValue::String(d.to_string()));
+    }
+
+    if let Some(st_val) = map.get("source_type").filter(|v| !v.is_null()) {
+        let st = st_val
+            .as_str()
+            .map(str::trim)
+            .ok_or_else(|| DosLawError::Validation("source_type must be a string".to_string()))?;
+        if !TEMPLATE_SOURCE_FILTERS.contains(&st) {
+            return Err(DosLawError::Validation(format!(
+                "invalid template source_type {st:?}"
+            )));
+        }
+        out.insert("source_type".to_string(), JsonValue::String(st.to_string()));
+    }
+
+    if let Some(status_val) = map.get("status").filter(|v| !v.is_null()) {
+        let s = status_val
+            .as_str()
+            .map(str::trim)
+            .ok_or_else(|| DosLawError::Validation("status must be a string".to_string()))?;
+        if !TEMPLATE_STATUS_FILTERS.contains(&s) {
+            return Err(DosLawError::Validation(format!(
+                "invalid template status {s:?}"
+            )));
+        }
+        out.insert("status".to_string(), JsonValue::String(s.to_string()));
+    }
+
+    if let Some(date_val) = map.get("as_of_date").filter(|v| !v.is_null()) {
+        let raw_date = date_val
+            .as_str()
+            .ok_or_else(|| DosLawError::Validation("as_of_date must be a string".to_string()))?;
+        let clean_date = validate_iso_date(raw_date, "as_of_date")?;
+        out.insert("as_of_date".to_string(), JsonValue::String(clean_date));
+    }
+
+    if let Some(page) = optional_i64(map, "page")? {
+        if !(MIN_TEMPLATE_PAGE..=MAX_TEMPLATE_PAGE).contains(&page) {
+            return Err(DosLawError::Validation(format!(
+                "page must be between {MIN_TEMPLATE_PAGE} and {MAX_TEMPLATE_PAGE}"
+            )));
+        }
+        out.insert("page".to_string(), JsonValue::from(page));
+    }
+
+    if let Some(limit) = optional_i64(map, "limit")? {
+        if !(MIN_TEMPLATE_LIMIT..=MAX_TEMPLATE_LIMIT).contains(&limit) {
+            return Err(DosLawError::Validation(format!(
+                "limit must be between {MIN_TEMPLATE_LIMIT} and {MAX_TEMPLATE_LIMIT}"
+            )));
+        }
+        out.insert("limit".to_string(), JsonValue::from(limit));
+    }
+
+    Ok(JsonValue::Object(out))
+}
+
+fn json_req_string(
+    map: &BTreeMap<String, JsonValue>,
+    field: &str,
+    type_name: &str,
+) -> Result<String> {
+    map.get(field)
+        .and_then(JsonValue::as_str)
+        .map(ToString::to_string)
+        .ok_or_else(|| DosLawError::Validation(format!("{type_name} missing string field {field}")))
+}
+
+fn json_opt_string(map: &BTreeMap<String, JsonValue>, field: &str) -> Option<String> {
+    map.get(field)
+        .filter(|v| !v.is_null())
+        .and_then(JsonValue::as_str)
+        .map(ToString::to_string)
+}
+
+fn json_u32(map: &BTreeMap<String, JsonValue>, field: &str) -> Result<u32> {
+    let raw = map
+        .get(field)
+        .and_then(JsonValue::as_i64)
+        .ok_or_else(|| DosLawError::Validation(format!("missing integer field {field}")))?;
+    u32::try_from(raw)
+        .map_err(|_| DosLawError::Validation(format!("field {field} out of u32 range: {raw}")))
+}
+
+fn json_u64(map: &BTreeMap<String, JsonValue>, field: &str) -> Result<u64> {
+    let raw = map
+        .get(field)
+        .and_then(JsonValue::as_i64)
+        .ok_or_else(|| DosLawError::Validation(format!("missing integer field {field}")))?;
+    u64::try_from(raw)
+        .map_err(|_| DosLawError::Validation(format!("field {field} out of u64 range: {raw}")))
 }

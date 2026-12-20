@@ -8,9 +8,9 @@ use std::time::Duration;
 
 use crate::client::{
     build_assess_regulatory_impact_payload, build_check_business_risk_payload,
-    build_check_invoice_vendor_risk_payload, build_search_case_law_payload,
-    build_search_laws_payload, build_subscribe_changes_payload, compute_retry_delay,
-    parse_retry_after_secs,
+    build_check_invoice_vendor_risk_payload, build_list_templates_payload,
+    build_search_case_law_payload, build_search_laws_payload, build_subscribe_changes_payload,
+    compute_retry_delay, parse_retry_after_secs, validate_iso_date,
 };
 use crate::constants::{
     DEFAULT_MCP_URL, DEFAULT_USER_AGENT, LEGAL_LOCALES, MCP_PROTOCOL_VERSION, SDK_VERSION,
@@ -18,7 +18,7 @@ use crate::constants::{
 use crate::error::{ApiError, DosLawError, McpError, Result};
 use crate::json::JsonValue;
 use crate::transport::{validate_endpoint_url, HttpRequest, HttpTransport, StdHttpTransport};
-use crate::uri::is_valid_case_law_slug;
+use crate::uri::{is_valid_case_law_slug, is_valid_template_id};
 
 const DEFAULT_MAX_RETRIES: u32 = 2;
 const MAX_ALLOWED_RETRIES: u32 = 5;
@@ -544,6 +544,29 @@ impl DosLawMcpClient {
         let mut obj = BTreeMap::new();
         obj.insert("slug".to_string(), JsonValue::from(clean));
         self.call_tool("get_precedent", JsonValue::Object(obj))
+    }
+
+    // 17. search_templates
+    pub fn search_templates(&self, params: &JsonValue) -> Result<JsonValue> {
+        let payload = build_list_templates_payload(params)?;
+        self.call_tool("search_templates", payload)
+    }
+
+    // 18. get_template
+    pub fn get_template(&self, id: &str, as_of_date: Option<&str>) -> Result<JsonValue> {
+        let clean = id.trim();
+        if !is_valid_template_id(clean) {
+            return Err(DosLawError::Validation(format!(
+                "MCP get_template requires a valid template id, got {id:?}"
+            )));
+        }
+        let mut obj = BTreeMap::new();
+        obj.insert("id".to_string(), JsonValue::from(clean));
+        if let Some(raw_date) = as_of_date {
+            let date = validate_iso_date(raw_date, "as_of_date")?;
+            obj.insert("as_of_date".to_string(), JsonValue::from(date));
+        }
+        self.call_tool("get_template", JsonValue::Object(obj))
     }
 }
 
