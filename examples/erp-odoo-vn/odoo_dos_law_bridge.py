@@ -25,8 +25,10 @@ from datetime import date, datetime, timedelta, timezone
 import hashlib
 import hmac
 import html
+import http.client
 import ipaddress
 import json
+import math
 import re
 import socket
 import threading
@@ -49,9 +51,9 @@ ANLE_PORTAL_PREFIX = "https://anle.toaan.gov.vn/"
 REDACTED = "[REDACTED]"
 
 # Canonical Vietnamese TaxCode: 10-digit enterprise MST, 10-3 branch MST, or 12-digit CCCD (HKD)
-_TAX_CODE_RE = re.compile(r"^(?:\d{10}|\d{10}-\d{3}|\d{12})$")
-_ISO_DATE_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
-_EPOCH_INT_RE = re.compile(r"^[1-9]\d*$")
+_TAX_CODE_RE = re.compile(r"^(?:[0-9]{10}|[0-9]{10}-[0-9]{3}|[0-9]{12})$")
+_ISO_DATE_RE = re.compile(r"^[0-9]{4}-[0-9]{2}-[0-9]{2}$")
+_EPOCH_INT_RE = re.compile(r"^[1-9][0-9]*$")
 _SIGNATURE_V1_RE = re.compile(r"^v1=[0-9a-f]{64}$")
 
 # Secret redaction patterns
@@ -733,7 +735,7 @@ class OdooDosLawBridge:
         }
         data: bytes | None = None
         if json_body is not None:
-            data = json.dumps(json_body, ensure_ascii=False).encode("utf-8")
+            data = json.dumps(json_body, ensure_ascii=False, allow_nan=False).encode("utf-8")
             headers["Content-Type"] = "application/json; charset=utf-8"
 
         req = urllib.request.Request(url, data=data, headers=headers, method=method.upper())
@@ -792,6 +794,12 @@ class OdooDosLawBridge:
         except TimeoutError as exc:
             raise DosLawApiError(
                 f"Request timed out calling {path}.",
+                status_code=None,
+                endpoint=path,
+            ) from exc
+        except (OSError, http.client.HTTPException) as exc:
+            raise DosLawApiError(
+                f"Transport error calling {path}: {exc}",
                 status_code=None,
                 endpoint=path,
             ) from exc
@@ -1080,6 +1088,15 @@ class OdooDosLawBridge:
         if amount is None:
             amount = move.get("amount_total_vnd")
         if amount is not None:
+            if isinstance(amount, bool):
+                return self._build_hold_decision(
+                    tax_code=tax_code,
+                    invoice_date=invoice_date_str,
+                    temporal_verdict="seller_status_unverified",
+                    risk_level="UNVERIFIED",
+                    reason="invoice_amount_vnd must be a finite non-negative number.",
+                    error="invalid_invoice_amount_vnd",
+                )
             try:
                 amount_val = float(amount)
             except (TypeError, ValueError):
@@ -1088,22 +1105,31 @@ class OdooDosLawBridge:
                     invoice_date=invoice_date_str,
                     temporal_verdict="seller_status_unverified",
                     risk_level="UNVERIFIED",
-                    reason="invoice_amount_vnd must be a non-negative number.",
+                    reason="invoice_amount_vnd must be a finite non-negative number.",
                     error="invalid_invoice_amount_vnd",
                 )
-            if amount_val < 0:
+            if not math.isfinite(amount_val) or amount_val < 0:
                 return self._build_hold_decision(
                     tax_code=tax_code,
                     invoice_date=invoice_date_str,
                     temporal_verdict="seller_status_unverified",
                     risk_level="UNVERIFIED",
-                    reason="invoice_amount_vnd must be non-negative.",
-                    error="negative_invoice_amount_vnd",
+                    reason="invoice_amount_vnd must be a finite non-negative number.",
+                    error="invalid_invoice_amount_vnd",
                 )
             req_body["invoice_amount_vnd"] = amount_val
 
         same_day_total = move.get("same_day_total_vnd")
         if same_day_total is not None:
+            if isinstance(same_day_total, bool):
+                return self._build_hold_decision(
+                    tax_code=tax_code,
+                    invoice_date=invoice_date_str,
+                    temporal_verdict="seller_status_unverified",
+                    risk_level="UNVERIFIED",
+                    reason="same_day_total_vnd must be a finite non-negative number.",
+                    error="invalid_same_day_total_vnd",
+                )
             try:
                 same_day_val = float(same_day_total)
             except (TypeError, ValueError):
@@ -1112,17 +1138,17 @@ class OdooDosLawBridge:
                     invoice_date=invoice_date_str,
                     temporal_verdict="seller_status_unverified",
                     risk_level="UNVERIFIED",
-                    reason="same_day_total_vnd must be a non-negative number.",
+                    reason="same_day_total_vnd must be a finite non-negative number.",
                     error="invalid_same_day_total_vnd",
                 )
-            if same_day_val < 0:
+            if not math.isfinite(same_day_val) or same_day_val < 0:
                 return self._build_hold_decision(
                     tax_code=tax_code,
                     invoice_date=invoice_date_str,
                     temporal_verdict="seller_status_unverified",
                     risk_level="UNVERIFIED",
-                    reason="same_day_total_vnd must be non-negative.",
-                    error="negative_same_day_total_vnd",
+                    reason="same_day_total_vnd must be a finite non-negative number.",
+                    error="invalid_same_day_total_vnd",
                 )
             req_body["same_day_total_vnd"] = same_day_val
 
@@ -1171,9 +1197,12 @@ class OdooDosLawBridge:
             if regime and isinstance(regime.get("gate4_approved"), bool)
             else None
         )
+        raw_threshold = regime.get("cashless_threshold_vnd") if regime else None
         cashless_threshold_vnd = (
-            float(regime["cashless_threshold_vnd"])
-            if regime and isinstance(regime.get("cashless_threshold_vnd"), (int, float))
+            float(raw_threshold)
+            if isinstance(raw_threshold, (int, float))
+            and not isinstance(raw_threshold, bool)
+            and math.isfinite(float(raw_threshold))
             else None
         )
         cashless_proof_required = (
@@ -1573,23 +1602,39 @@ class OdooDosLawBridge:
             else []
         )
 
-        # Derive point-in-time comparison dates when caller omits them
-        resolved_date_b = date_b
-        if not resolved_date_b:
+        # Derive and strictly validate point-in-time comparison dates
+        today_date = datetime.now(timezone.utc).date()
+        candidate_b: Any = date_b
+        if not candidate_b:
             eff = payload.get("effective_from")
             occ = payload.get("occurred_at")
-            if isinstance(eff, str) and _ISO_DATE_RE.match(eff):
-                resolved_date_b = eff
-            elif isinstance(occ, str) and len(occ) >= 10 and _ISO_DATE_RE.match(occ[:10]):
-                resolved_date_b = occ[:10]
+            if isinstance(eff, str) and eff.strip():
+                candidate_b = eff.strip()
+            elif isinstance(occ, str) and len(occ) >= 10:
+                candidate_b = occ[:10]
             else:
-                resolved_date_b = datetime.now(timezone.utc).date().isoformat()
+                candidate_b = today_date
 
-        resolved_date_a = date_a
-        if not resolved_date_a:
-            resolved_date_a = (
-                date.fromisoformat(resolved_date_b) - timedelta(days=1)
-            ).isoformat()
+        try:
+            parsed_b = _parse_iso_date(candidate_b, field_name="date_b")
+        except ValueError as exc:
+            enrichment_warnings.append(
+                f"Invalid comparison date_b ({redact_text(str(exc))}); defaulted to UTC today."
+            )
+            parsed_b = today_date
+        resolved_date_b = parsed_b.isoformat()
+
+        if date_a:
+            try:
+                parsed_a = _parse_iso_date(date_a, field_name="date_a")
+            except ValueError as exc:
+                enrichment_warnings.append(
+                    f"Invalid comparison date_a ({redact_text(str(exc))}); defaulted to date_b - 1 day."
+                )
+                parsed_a = parsed_b - timedelta(days=1)
+        else:
+            parsed_a = parsed_b - timedelta(days=1)
+        resolved_date_a = parsed_a.isoformat()
 
         impact_level: str | None = None
         operative_amending_acts: list[dict[str, Any]] = []
@@ -1615,7 +1660,8 @@ class OdooDosLawBridge:
                     if isinstance(impact.get("impact_level"), str)
                     else None
                 )
-                human_review_required = bool(impact.get("human_review_required", True))
+                # Always preserve human_review_required=True per compliance/impact contract
+                human_review_required = True
                 action_items = [
                     str(a) for a in (impact.get("action_items") or []) if isinstance(a, str)
                 ]

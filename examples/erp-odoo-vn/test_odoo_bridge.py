@@ -271,6 +271,11 @@ class _MockDosLawHandler(BaseHTTPRequestHandler):
                 self.end_headers()
                 return
 
+            if tax_code == "8888888888":
+                # Simulate abrupt connection drop (RemoteDisconnected / IncompleteRead)
+                self.close_connection = True
+                return
+
             if tax_code == "5005005005":
                 self._send_json(503, {"error": "service_unavailable"})
                 return
@@ -425,6 +430,14 @@ class _MockDosLawHandler(BaseHTTPRequestHandler):
                 return
 
         if parsed.path == "/v1/law/compliance/impact":
+            ep = body.get("entity_profile")
+            valid_types = {"sme", "hkd", "llc", "jsc", "fdi", "individual", "other"}
+            if isinstance(ep, dict) and ep.get("entity_type") not in valid_types:
+                self._send_json(
+                    400,
+                    {"error": "invalid_entity_profile", "message": "entity_type is required"},
+                )
+                return
             self._send_json(
                 200,
                 {
@@ -510,7 +523,15 @@ class TestOdooDosLawBridge(unittest.TestCase):
         self.assertEqual(classify_vn_tax_code("0312345678-001"), "branch_mst")
         self.assertEqual(classify_vn_tax_code("001089012345"), "hkd_cccd")
 
-        for bad in ("", None, "12345", "0100109106-01", "0100109106001", "ABC0100109106"):
+        for bad in (
+            "",
+            None,
+            "12345",
+            "0100109106-01",
+            "0100109106001",
+            "ABC0100109106",
+            "０１００１０９１０６",  # non-ASCII fullwidth digits must be rejected
+        ):
             with self.assertRaises(InvalidTaxCodeError):
                 normalize_vn_tax_code(bad)  # type: ignore[arg-type]
 
@@ -621,6 +642,26 @@ class TestOdooDosLawBridge(unittest.TestCase):
         self.assertEqual(redirected.decision, "HOLD")
         self.assertTrue(redirected.block_posting)
         self.assertIn("redirect", (redirected.error or "").lower())
+
+        # Abrupt connection drop (http.client.RemoteDisconnected / HTTPException) fails closed
+        dropped = self.bridge.evaluate_vendor_bill(
+            {"partner_vat": "8888888888", "invoice_date": "2026-07-01"}
+        )
+        self.assertEqual(dropped.decision, "HOLD")
+        self.assertTrue(dropped.block_posting)
+        self.assertEqual(dropped.risk_level, "UNVERIFIED")
+
+        # NaN, Infinity, and bool amounts fail closed
+        for bad_amount in (float("nan"), float("inf"), float("-inf"), True, -1):
+            bad_amt = self.bridge.evaluate_vendor_bill(
+                {
+                    "partner_vat": "0100109106",
+                    "invoice_date": "2026-07-01",
+                    "invoice_amount_vnd": bad_amount,
+                }
+            )
+            self.assertEqual(bad_amt.decision, "HOLD")
+            self.assertTrue(bad_amt.block_posting)
 
         # Invalid VAT / invalid invoice_date
         bad_vat = self.bridge.evaluate_vendor_bill(
@@ -737,7 +778,7 @@ class TestOdooDosLawBridge(unittest.TestCase):
         # 6. Enrich for Odoo Chatter -> VBHN separation + anle.toaan.gov.vn & status
         note = self.bridge.enrich_webhook_for_chatter(
             verified,
-            entity_profile={"entity_kind": "sme", "country": "VN"},
+            entity_profile={"entity_type": "sme"},
             date_a="2025-05-01",
             date_b="2026-07-01",
         )
@@ -766,6 +807,30 @@ class TestOdooDosLawBridge(unittest.TestCase):
         # HTML escaping prevents XSS in Odoo Chatter
         self.assertNotIn("<script>", note.body_html)
         self.assertIn("&lt;script&gt;", note.body_html)
+
+        # 7. Invalid calendar date in payload effective_from does NOT crash enrichment
+        bad_date_payload = {**payload, "effective_from": "2026-13-45"}
+        bad_date_event = verify_legal_watch_webhook(
+            json.dumps(bad_date_payload).encode("utf-8"),
+            {
+                "X-DOS-Legal-Timestamp": str(now_ts),
+                "X-DOS-Legal-Delivery-Id": delivery_id,
+                "X-DOS-Legal-Signature": _sign_webhook(
+                    secret, now_ts, json.dumps(bad_date_payload).encode("utf-8")
+                ),
+            },
+            secret,
+            now_epoch=now_ts,
+        )
+        fallback_note = self.bridge.enrich_webhook_for_chatter(
+            bad_date_event,
+            entity_profile={"entity_type": "sme"},
+        )
+        self.assertTrue(fallback_note.human_review_required)
+        self.assertTrue(
+            any("date_b" in w for w in fallback_note.enrichment_warnings),
+            f"Expected date_b warning, got {fallback_note.enrichment_warnings}",
+        )
 
     def test_business_risk_webhook_chatter_alert(self) -> None:
         secret = "unit_test_webhook_secret_32chars_ok"

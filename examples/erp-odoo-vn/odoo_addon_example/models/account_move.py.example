@@ -11,6 +11,7 @@ alongside it (or install it on `PYTHONPATH`). Configure the following Odoo Syste
 
 from __future__ import annotations
 
+import logging
 import os
 from markupsafe import Markup  # Provided by Odoo 17/18 runtime
 
@@ -20,12 +21,17 @@ from odoo.http import request
 
 from ..odoo_dos_law_bridge import (
     DEFAULT_BASE_URL,
+    InvalidTaxCodeError,
     OdooDosLawBridge,
     WebhookReplayCache,
     WebhookVerificationError,
     verify_legal_watch_webhook,
 )
 
+_logger = logging.getLogger(__name__)
+
+# Note: In multi-worker Odoo deployments, replace this in-process replay cache with
+# a PostgreSQL-backed unique table on `delivery_id` so replays across workers are deduplicated.
 _REPLAY_CACHE = WebhookReplayCache(ttl_seconds=600, max_entries=10_000)
 
 
@@ -52,7 +58,15 @@ class ResPartner(models.Model):
         """Screen selected Vietnamese vendors via POST /v1/law/risk/lookup and log to Chatter."""
         bridge = _get_bridge(self.env)
         for partner in self:
-            result = bridge.screen_partner_vendor({"vat": partner.vat, "name": partner.name})
+            try:
+                result = bridge.screen_partner_vendor(
+                    {"vat": partner.vat, "name": partner.name}
+                )
+            except InvalidTaxCodeError as exc:
+                raise UserError(
+                    _("Cannot screen partner '%(name)s': %(reason)s")
+                    % {"name": partner.display_name, "reason": str(exc)}
+                ) from exc
             partner.message_post(
                 body=Markup(result.chatter_html),
                 subtype_xmlid="mail.mt_note",
@@ -63,18 +77,30 @@ class ResPartner(models.Model):
 class AccountMove(models.Model):
     _inherit = "account.move"
 
-    def action_post(self):
-        """Enforce fail-closed DOS Legal point-in-time vendor bill gate before posting."""
+    def _post(self, soft=True):
+        """Enforce fail-closed DOS Legal point-in-time vendor bill gate on all posting paths.
+
+        Hooking `_post()` covers interactive `action_post()`, batch list-view posting,
+        and auto-post cron jobs.
+        """
         vendor_bills = self.filtered(
             lambda m: m.move_type in ("in_invoice", "in_refund")
-            and (m.company_id.country_id.code == "VN" or (m.partner_id.country_id.code == "VN"))
+            and (
+                m.company_id.country_id.code == "VN"
+                or m.partner_id.country_id.code == "VN"
+            )
         )
         if vendor_bills:
             bridge = _get_bridge(self.env)
             for move in vendor_bills:
                 invoice_date = move.invoice_date or move.date
-                same_day_bills = self.search(
+                # Aggregate both already-posted same-day vendor bills (scoped to company_id)
+                # AND other draft in_invoice bills in the same batch `self` so split-bill
+                # batches cannot bypass the 5M / 20M VND statutory cashless threshold.
+                # Vendor credit notes (`in_refund`) are excluded from purchase aggregation.
+                posted_same_day = self.search(
                     [
+                        ("company_id", "=", move.company_id.id),
                         ("partner_id", "=", move.partner_id.id),
                         ("move_type", "=", "in_invoice"),
                         ("invoice_date", "=", invoice_date),
@@ -82,9 +108,21 @@ class AccountMove(models.Model):
                         ("id", "!=", move.id),
                     ]
                 )
-                same_day_total_vnd = float(
+                batch_same_day = vendor_bills.filtered(
+                    lambda b: b.id != move.id
+                    and b.company_id == move.company_id
+                    and b.partner_id == move.partner_id
+                    and b.move_type == "in_invoice"
+                    and (b.invoice_date or b.date) == invoice_date
+                )
+                same_day_bills = posted_same_day | batch_same_day
+                base_amount = (
                     abs(move.amount_total_signed)
-                    + sum(abs(b.amount_total_signed) for b in same_day_bills)
+                    if move.move_type == "in_invoice"
+                    else 0.0
+                )
+                same_day_total_vnd = float(
+                    base_amount + sum(abs(b.amount_total_signed) for b in same_day_bills)
                 )
 
                 decision = bridge.evaluate_vendor_bill(
@@ -96,11 +134,17 @@ class AccountMove(models.Model):
                         "invoice_type": "vat_einvoice",
                     }
                 )
-                move.message_post(
-                    body=Markup(decision.chatter_html),
-                    subtype_xmlid="mail.mt_note",
-                )
                 if decision.block_posting:
+                    # Raising UserError rolls back the current DB transaction, so log the
+                    # HOLD decision via server logger (or persist via a separate audit cursor).
+                    _logger.warning(
+                        "DOS Legal Vendor Bill Gate HOLD on move_id=%s decision=%s risk=%s verdict=%s reason=%s",
+                        move.id,
+                        decision.decision,
+                        decision.risk_level,
+                        decision.temporal_verdict,
+                        decision.reason,
+                    )
                     raise UserError(
                         _(
                             "Posting blocked by DOS Legal Vendor Bill Gate "
@@ -114,7 +158,12 @@ class AccountMove(models.Model):
                         }
                     )
 
-        return super().action_post()
+                move.message_post(
+                    body=Markup(decision.chatter_html),
+                    subtype_xmlid="mail.mt_note",
+                )
+
+        return super()._post(soft=soft)
 
 
 class DosLegalWatchWebhookController(http.Controller):
@@ -135,6 +184,16 @@ class DosLegalWatchWebhookController(http.Controller):
         raw_body = request.httprequest.get_data(cache=False)
         headers = list(request.httprequest.headers.items())
 
+        # Verify bridge configuration before recording delivery_id in replay cache
+        # so a configuration outage returns 500 and allows retry without 409 loss.
+        try:
+            bridge = _get_bridge(request.env)
+        except UserError as exc:
+            return request.make_json_response(
+                {"error": "BRIDGE_NOT_CONFIGURED", "message": str(exc)},
+                status=500,
+            )
+
         try:
             event = verify_legal_watch_webhook(
                 raw_body,
@@ -148,10 +207,9 @@ class DosLegalWatchWebhookController(http.Controller):
                 status=exc.status_code,
             )
 
-        bridge = _get_bridge(request.env)
         note = bridge.enrich_webhook_for_chatter(
             event,
-            entity_profile={"entity_kind": "sme", "country": "VN"},
+            entity_profile={"entity_type": "sme"},
         )
 
         # Post to matching Vietnamese partner Chatter on business risk events,
