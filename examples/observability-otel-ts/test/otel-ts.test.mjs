@@ -203,7 +203,33 @@ describe("observability-otel-ts: zero-dep OTLP/HTTP + W3C Traceparent starter", 
         });
       }
 
+      if (req.method === "POST" && url.pathname === "/v1/law/simulate-redirect") {
+        res.writeHead(302, { location: "http://169.254.169.254/latest/meta-data/" });
+        res.end();
+        return;
+      }
+
       if (req.method === "POST" && url.pathname === "/mcp/law") {
+        const toolName = body?.params?.name;
+        if (toolName === "mcp_rpc_error") {
+          return sendJson(200, {
+            jsonrpc: "2.0",
+            id: body?.id ?? "1",
+            error: { code: -32602, message: "Invalid params" },
+          });
+        }
+        if (toolName === "mcp_tool_is_error") {
+          return sendJson(200, {
+            jsonrpc: "2.0",
+            id: body?.id ?? "1",
+            result: { isError: true, content: [{ type: "text", text: "Tool failed" }] },
+          });
+        }
+        if (toolName === "mcp_html_502") {
+          res.writeHead(502, { "content-type": "text/html" });
+          res.end("<html><body>502 Bad Gateway</body></html>");
+          return;
+        }
         return sendJson(200, {
           jsonrpc: "2.0",
           id: body?.id ?? "1",
@@ -455,7 +481,7 @@ describe("observability-otel-ts: zero-dep OTLP/HTTP + W3C Traceparent starter", 
       "localhost"
     );
 
-    // Blocked SSRF / insecure targets
+    // Blocked SSRF / insecure targets (IPv4, trailing-dot FQDN, IPv6, credentials, schemes)
     const blockedUrls = [
       "http://169.254.169.254/latest/meta-data/",
       "https://169.254.169.254/latest/meta-data/",
@@ -465,13 +491,25 @@ describe("observability-otel-ts: zero-dep OTLP/HTTP + W3C Traceparent starter", 
       "https://172.16.0.1/v1/traces",
       "http://collector.example.com:4318/v1/traces",
       "https://metadata.google.internal/computeMetadata/v1/",
+      "https://metadata.google.internal./computeMetadata/v1/",
+      "https://collector.internal./v1/traces",
+      "https://service.local./v1/traces",
       "https://user:pass@api.dos.ai/v1/law",
       "file:///etc/passwd",
       "http://[::ffff:169.254.169.254]/v1/traces",
+      "https://[::ffff:127.0.0.1]/v1/traces",
+      "https://[fe90::1]/v1/traces",
+      "https://[ff02::1]/v1/traces",
+      "https://[::a9fe:a9fe]/v1/traces",
+      "https://[64:ff9b::169.254.169.254]/v1/traces",
+      "https://[2002:a9fe:a9fe::1]/v1/traces",
     ];
     for (const url of blockedUrls) {
       assert.throws(() => validateSafeEndpoint(url), /SSRF guard/, `Must block ${url}`);
     }
+
+    // Trailing-dot localhost is normalized to loopback
+    assert.equal(validateSafeEndpoint("http://localhost.:4318").hostname, "localhost.");
 
     // Loopback HTTP can be explicitly disabled in strict production mode
     assert.throws(
@@ -480,7 +518,94 @@ describe("observability-otel-ts: zero-dep OTLP/HTTP + W3C Traceparent starter", 
     );
   });
 
-  it("redacts headers, secrets, and taxpayer PII in helper utilities", () => {
+  it("isolates autoExport collector failures, caps pendingSpans, and deduplicates full-path OTLP endpoints", async () => {
+    const exportErrors = [];
+    // Port 1 on loopback is guaranteed closed / refuses connections quickly
+    const deadClient = createInstrumentedLawClient({
+      apiKey: FAKE_API_KEY,
+      baseUrl: `${lawOrigin}/v1/law`,
+      mcpUrl: `${lawOrigin}/mcp/law`,
+      otlpEndpoint: "http://127.0.0.1:1",
+      autoExport: true,
+      maxPendingSpans: 2,
+      timeoutMs: 1500,
+      onExportError: (err) => exportErrors.push(err),
+    });
+
+    // Business API call MUST still succeed even when OTLP collector is unreachable
+    const r1 = await deadClient.searchLaws({ query: "VAT 1" });
+    const r2 = await deadClient.searchLaws({ query: "VAT 2" });
+    const r3 = await deadClient.searchLaws({ query: "VAT 3" });
+    assert.equal(r1.status, 200);
+    assert.equal(r2.status, 200);
+    assert.equal(r3.status, 200);
+    assert.equal(exportErrors.length, 3);
+    assert.equal(deadClient.getPendingSpanCount(), 2, "pendingSpans must be capped at maxPendingSpans");
+
+    // Full-path endpoint ending in /v1/traces must still export metrics to /v1/metrics
+    const beforeTraces = otlpTraceBatches.length;
+    const beforeMetrics = otlpMetricBatches.length;
+    const fullPathClient = createInstrumentedLawClient({
+      apiKey: FAKE_API_KEY,
+      baseUrl: `${lawOrigin}/v1/law`,
+      mcpUrl: `${lawOrigin}/mcp/law`,
+      otlpEndpoint: `${otlpOrigin}/v1/traces`,
+    });
+    await fullPathClient.searchLaws({ query: "VAT full-path" });
+    await fullPathClient.flush();
+    assert.equal(otlpTraceBatches.length, beforeTraces + 1);
+    assert.equal(otlpMetricBatches.length, beforeMetrics + 1);
+  });
+
+  it("handles MCP JSON-RPC errors, isError=true, non-JSON 502, redirects, and invalid traceparents", async () => {
+    // Invalid traceparents must be rejected
+    assert.equal(parseTraceparent(`00-${"0".repeat(32)}-00f067aa0ba902b7-01`), null);
+    assert.equal(parseTraceparent(`00-4bf92f3577b34da6a3ce929d0e0e4736-${"0".repeat(16)}-01`), null);
+    assert.equal(parseTraceparent("00-4BF92F3577B34DA6A3CE929D0E0E4736-00f067aa0ba902b7-01"), null);
+    assert.equal(parseTraceparent("ff-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01"), null);
+
+    const client = createInstrumentedLawClient({
+      apiKey: FAKE_API_KEY,
+      baseUrl: `${lawOrigin}/v1/law`,
+      mcpUrl: `${lawOrigin}/mcp/law`,
+      otlpEndpoint: otlpOrigin,
+    });
+
+    // HTTP 302 redirect must fail closed (redirect: "error")
+    await assert.rejects(
+      () =>
+        client.requestRest({
+          operation: "simulateRedirect",
+          method: "POST",
+          path: "/simulate-redirect",
+          body: {},
+        })
+    );
+
+    // MCP JSON-RPC error
+    await assert.rejects(
+      () => client.callMcpTool({ toolName: "mcp_rpc_error", args: {} }),
+      /JSON-RPC error -32602/
+    );
+
+    // MCP tool result.isError === true
+    await assert.rejects(
+      () => client.callMcpTool({ toolName: "mcp_tool_is_error", args: {} }),
+      /isError=true/
+    );
+
+    // MCP non-JSON HTML 502 response (must NOT throw SyntaxError)
+    await assert.rejects(
+      () => client.callMcpTool({ toolName: "mcp_html_502", args: {} }),
+      /DOS MCP HTTP 502/
+    );
+
+    const snap = client.getMetricsSnapshot();
+    assert.equal(snap.totalCalls, 4);
+    assert.equal(snap.errorCount, 4);
+  });
+
+  it("redacts headers, secrets, Basic auth, and taxpayer PII in helper utilities", () => {
     const safeHeaders = redactHeaders({
       Authorization: `Bearer ${FAKE_API_KEY}`,
       "X-Webhook-Secret": FAKE_WEBHOOK_SECRET,
@@ -491,12 +616,13 @@ describe("observability-otel-ts: zero-dep OTLP/HTTP + W3C Traceparent starter", 
     assert.match(safeHeaders.traceparent, TRACEPARENT_RE);
 
     const redacted = redactSensitiveString(
-      `Bearer ${FAKE_API_KEY} mst=${FAKE_TAX_CODE} email=${FAKE_EMAIL} tel=${FAKE_PHONE} wh=${FAKE_WEBHOOK_SECRET}`
+      `Bearer ${FAKE_API_KEY} Basic dXNlcjpwYXNz mst=${FAKE_TAX_CODE} email=${FAKE_EMAIL} tel=0912-345-678 wh=${FAKE_WEBHOOK_SECRET}`
     );
     assert.equal(redacted.includes(FAKE_API_KEY), false);
+    assert.equal(redacted.includes("dXNlcjpwYXNz"), false);
     assert.equal(redacted.includes(FAKE_TAX_CODE), false);
     assert.equal(redacted.includes(FAKE_EMAIL), false);
-    assert.equal(redacted.includes(FAKE_PHONE), false);
+    assert.equal(redacted.includes("0912-345-678"), false);
     assert.equal(redacted.includes(FAKE_WEBHOOK_SECRET), false);
   });
 });

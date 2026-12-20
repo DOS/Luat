@@ -22,6 +22,7 @@ import {
   INSTRUMENTATION_SCOPE_NAME,
   INSTRUMENTATION_SCOPE_VERSION,
   redactSensitiveString,
+  sanitizeSpanAttributes,
   validateSafeEndpoint,
 } from "./otel-law-wrapper.mjs";
 
@@ -72,8 +73,10 @@ export function createOtelApiLawFetcher(options: OtelLawFetchOptions = {}) {
       }
     }
 
+    const safeOperation = redactSensitiveString(params.operation).slice(0, 64);
+
     return tracer.startActiveSpan(
-      `dos.law.${params.operation}`,
+      `dos.law.${safeOperation}`,
       { kind: SpanKind.CLIENT },
       async (span) => {
         const startHr = process.hrtime.bigint();
@@ -103,11 +106,17 @@ export function createOtelApiLawFetcher(options: OtelLawFetchOptions = {}) {
           });
           statusCode = res.status;
           const raw = await res.text();
-          responseBody = raw ? JSON.parse(raw) : undefined;
+          if (raw) {
+            try {
+              responseBody = JSON.parse(raw);
+            } catch {
+              responseBody = undefined;
+            }
+          }
 
           const latencyMs = Number(process.hrtime.bigint() - startHr) / 1_000_000;
           const semantics = extractLawSemantics({
-            operation: params.operation,
+            operation: safeOperation,
             transport: "rest",
             payload: params.body ?? params.query,
             responseBody,
@@ -115,11 +124,13 @@ export function createOtelApiLawFetcher(options: OtelLawFetchOptions = {}) {
             latencyMs,
           });
 
-          span.setAttributes({
-            ...(semantics.attributes as Attributes),
-            "http.request.method": method,
-            "url.path": targetUrl.pathname,
-          });
+          span.setAttributes(
+            sanitizeSpanAttributes({
+              ...semantics.attributes,
+              "http.request.method": method,
+              "url.path": targetUrl.pathname,
+            }) as Attributes
+          );
 
           if (!res.ok) {
             const safeMsg = redactSensitiveString(

@@ -169,15 +169,19 @@ function isLoopbackHost(hostname) {
 function isBlockedIpv6(hostname) {
   const raw = hostname.replace(/^\[|\]$/g, "").toLowerCase();
   if (!raw.includes(":")) return false;
-  if (raw === "::1") return false; // loopback handled separately
-  if (raw === "::" || raw === "0:0:0:0:0:0:0:0") return true;
-  if (raw.startsWith("fe80:") || raw.startsWith("fc") || raw.startsWith("fd")) return true;
-  // IPv4-mapped IPv6 (e.g. ::ffff:169.254.169.254 or ::ffff:a9fe:a9fe)
-  if (raw.startsWith("::ffff:")) {
-    const mapped = raw.slice("::ffff:".length);
-    if (mapped === "127.0.0.1" || mapped === "7f00:1") return false;
+  if (raw === "::1") return false; // loopback handled separately by isLoopbackHost
+  // Block unspecified, IPv4-mapped, IPv4-compatible, link-local, ULA, multicast,
+  // NAT64 (64:ff9b::/96), Teredo (2001::/32), Documentation (2001:db8::/32), 6to4 (2002::/16).
+  // Allow only public global unicast 2000::/3 (first hextet 0x2000..0x3fff) excluding special ranges.
+  const firstSegment = raw.split(":")[0];
+  if (!firstSegment) return true; // starts with "::" (::, ::ffff:..., ::a9fe:...)
+  const firstHextet = Number.parseInt(firstSegment, 16);
+  if (!Number.isFinite(firstHextet) || firstHextet < 0x2000 || firstHextet > 0x3fff) {
     return true;
   }
+  if (raw.startsWith("2002:")) return true; // 6to4 (embeds IPv4)
+  if (raw.startsWith("2001:db8:") || raw === "2001:db8") return true; // documentation
+  if (raw.startsWith("2001:0:") || raw.startsWith("2001::")) return true; // Teredo
   return false;
 }
 
@@ -228,7 +232,7 @@ export function validateSafeEndpoint(rawUrl, options = {}) {
     throw new Error(`SSRF guard: unsupported protocol "${protocol}"`);
   }
 
-  const hostname = parsed.hostname.toLowerCase();
+  const hostname = parsed.hostname.toLowerCase().replace(/\.+$/, "");
   const loopback = isLoopbackHost(hostname);
 
   if (loopback) {
@@ -271,8 +275,9 @@ export function redactSensitiveString(input) {
   out = out.replace(/\bdos_sk_[A-Za-z0-9_-]{3,}/gi, "[REDACTED_API_KEY]");
   out = out.replace(/\b(?:dos_)?whsec_[A-Za-z0-9_-]{3,}/gi, "[REDACTED_WEBHOOK_SECRET]");
 
-  // Redact Authorization Bearer tokens
+  // Redact Authorization Bearer and Basic tokens
   out = out.replace(/\bBearer\s+[A-Za-z0-9._~+/=-]{4,}/gi, "Bearer [REDACTED]");
+  out = out.replace(/\bBasic\s+[A-Za-z0-9+/=]{4,}/gi, "Basic [REDACTED]");
 
   // Redact key=value secret patterns
   out = out.replace(
@@ -286,8 +291,11 @@ export function redactSensitiveString(input) {
     "[REDACTED_EMAIL]"
   );
 
-  // Redact Vietnamese phone numbers (+84 or 0 followed by 9 digits)
-  out = out.replace(/(?<!\d)(?:\+84|0)(?:3|5|7|8|9)\d{8}(?!\d)/g, "[REDACTED_PHONE]");
+  // Redact Vietnamese phone numbers (+84 or 0 followed by 9 digits, optional spaces/dashes)
+  out = out.replace(
+    /(?<!\d)(?:\+84|0)(?:3|5|7|8|9)(?:[\s.-]?\d){8}(?!\d)/g,
+    "[REDACTED_PHONE]"
+  );
 
   // Redact Vietnamese taxpayer MST (10 digits, optional -3 digits branch)
   out = out.replace(/(?<![0-9a-fA-F-])\d{10}(?:-\d{3})?(?![0-9a-fA-F])/g, "[REDACTED_TAX_CODE]");
@@ -624,8 +632,10 @@ export class OtlpHttpJsonExporter {
   }
 
   _resolveSignalUrl(signalPath) {
-    const base = this.endpointUrl.toString().replace(/\/+$/, "");
-    if (base.endsWith(signalPath)) return base;
+    const base = this.endpointUrl
+      .toString()
+      .replace(/\/+$/, "")
+      .replace(/\/v1\/(?:traces|metrics|logs)$/i, "");
     return `${base}${signalPath}`;
   }
 
@@ -824,6 +834,8 @@ export class OtlpHttpJsonExporter {
  *   timeoutMs?: number,
  *   allowLoopbackHttp?: boolean,
  *   autoExport?: boolean,
+ *   maxPendingSpans?: number,
+ *   onExportError?: (err: unknown) => void,
  * }} [options]
  */
 export function createInstrumentedLawClient(options = {}) {
@@ -841,6 +853,8 @@ export function createInstrumentedLawClient(options = {}) {
   const apiKey = options.apiKey ?? process.env.DOS_LAW_API_KEY ?? "";
   const timeoutMs = options.timeoutMs ?? 15_000;
   const autoExport = options.autoExport ?? false;
+  const maxPendingSpans = options.maxPendingSpans ?? 10_000;
+  const onExportError = options.onExportError;
 
   const exporter = new OtlpHttpJsonExporter({
     endpoint: options.otlpEndpoint,
@@ -855,10 +869,27 @@ export function createInstrumentedLawClient(options = {}) {
   /** @type {Array<object>} */
   const pendingSpans = [];
 
-  async function recordAndMaybeExport(span) {
+  function enqueueSpan(span) {
+    if (pendingSpans.length >= maxPendingSpans) {
+      pendingSpans.splice(0, pendingSpans.length - maxPendingSpans + 1);
+    }
     pendingSpans.push(span);
+  }
+
+  async function recordAndMaybeExport(span) {
+    enqueueSpan(span);
     if (autoExport) {
-      await flushTraces();
+      try {
+        await flushTraces();
+      } catch (err) {
+        if (typeof onExportError === "function") {
+          try {
+            onExportError(err);
+          } catch {
+            // Never let a telemetry error hook break the business call
+          }
+        }
+      }
     }
   }
 
@@ -993,7 +1024,7 @@ export function createInstrumentedLawClient(options = {}) {
   async function callMcpTool({ toolName, args = {}, parentTraceparent, tracestate }) {
     const traceCtx = createTraceContext({ parentTraceparent, tracestate });
     const headers = {
-      accept: "application/json",
+      accept: "application/json, text/event-stream",
       "content-type": "application/json",
       traceparent: traceCtx.traceparent,
     };
@@ -1032,13 +1063,41 @@ export function createInstrumentedLawClient(options = {}) {
         signal: AbortSignal.timeout(timeoutMs),
       });
       statusCode = res.status;
-      rpcResponse = await res.json();
+      const contentType = res.headers.get("content-type") ?? "";
+      const rawText = await res.text();
+      if (rawText) {
+        if (contentType.includes("text/event-stream")) {
+          const dataLines = rawText
+            .split(/\r?\n/)
+            .filter((line) => line.startsWith("data:"))
+            .map((line) => line.slice(5).trim())
+            .filter(Boolean);
+          const lastData = dataLines[dataLines.length - 1];
+          if (lastData) {
+            try {
+              rpcResponse = JSON.parse(lastData);
+            } catch {
+              rpcResponse = undefined;
+            }
+          }
+        } else {
+          try {
+            rpcResponse = JSON.parse(rawText);
+          } catch {
+            rpcResponse = undefined;
+          }
+        }
+      }
       if (!res.ok) {
         caughtError = new Error(`DOS MCP HTTP ${statusCode} on ${toolName}`);
+      } else if (!rpcResponse) {
+        caughtError = new Error(`DOS MCP returned non-JSON body on ${toolName}`);
       } else if (rpcResponse?.error) {
         caughtError = new Error(
           `DOS MCP JSON-RPC error ${rpcResponse.error.code ?? "unknown"} on ${toolName}`
         );
+      } else if (rpcResponse?.result?.isError === true) {
+        caughtError = new Error(`DOS MCP tool returned isError=true on ${toolName}`);
       } else if (rpcResponse?.result?.structuredContent) {
         parsedToolPayload = rpcResponse.result.structuredContent;
       } else if (typeof rpcResponse?.result?.content?.[0]?.text === "string") {
@@ -1115,8 +1174,10 @@ export function createInstrumentedLawClient(options = {}) {
     try {
       return await exporter.exportTraces(batch);
     } catch (err) {
-      // Re-queue on export failure so callers can retry or inspect
-      pendingSpans.unshift(...batch);
+      // Re-queue on export failure while respecting maxPendingSpans cap
+      const combined = [...batch, ...pendingSpans];
+      pendingSpans.length = 0;
+      pendingSpans.push(...combined.slice(-maxPendingSpans));
       throw err;
     }
   }
