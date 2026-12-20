@@ -1,0 +1,68 @@
+{
+  "name": "dos-law-vscode",
+  "displayName": "DOS.AI Vietnamese Law & Precedents",
+  "description": "Zero-dependency VS Code / Cursor / Windsurf starter for Vietnamese Law search, Supreme Court Precedents (Án lệ TANDTC), Canonical ELI/AKN URI hover previews, and citation verification diagnostics.",
+  "version": "0.17.0",
+  "publisher": "dos-ai",
+  "license": "Apache-2.0",
+  "type": "module",
+  "engines": {
+    "vscode": "^1.95.0",
+    "node": ">=20.0.0"
+  },
+  "categories": [
+    "Other",
+    "Linters",
+    "Programming Languages"
+  ],
+  "keywords": [
+    "vietnam",
+    "vietnamese-law",
+    "legal",
+    "an-le",
+    "precedents",
+    "citation",
+    "eli",
+    "akn",
+    "dos-ai"
+  ],
+  "main": "./src/extension.mjs",
+  "activationEvents": [
+    "onLanguage:markdown",
+    "onLanguage:plaintext"
+  ],
+  "contributes": {
+    "commands": [
+      {
+        "command": "dosLaw.searchLaws",
+        "title": "DOS Law: Search Vietnamese Laws"
+      },
+      {
+        "command": "dosLaw.searchPrecedents",
+        "title": "DOS Law: Search Supreme Court Precedents (Án lệ)"
+      },
+      {
+        "command": "dosLaw.verifySelection",
+        "title": "DOS Law: Verify Selected Legal Citation"
+      },
+      {
+        "command": "dosLaw.checkEffectiveness",
+        "title": "DOS Law: Check Point-in-Time Legal Effectiveness"
+      }
+    ],
+    "configuration": {
+      "title": "DOS.AI Vietnamese Law",
+      "properties": {
+        "dosLaw.baseUrl": {
+          "type": "string",
+          "scope": "application",
+          "default": "https://api.dos.ai/v1/law",
+          "description": "Application-scoped Base URL for DOS Legal API v1 (pinned to https://api.dos.ai, https://beta-api.dos.ai, or local loopback; workspace overrides are ignored). API keys are stored exclusively in VS Code SecretStorage and never in settings.json."
+        }
+      }
+    }
+  },
+  "scripts": {
+    "test": "node --test test/extension.test.mjs"
+  }
+}

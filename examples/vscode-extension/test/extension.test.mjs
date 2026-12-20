@@ -1,0 +1,962 @@
+import assert from "node:assert/strict";
+import { createServer } from "node:http";
+import { readFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { describe, it, before, after } from "node:test";
+import { fileURLToPath } from "node:url";
+
+import {
+  DEFAULT_BASE_URL,
+  createDosLawClient,
+  extractCanonicalUris,
+  isAllowedEndpointUrl,
+  isConsolidatedLegalDocRef,
+  isValidPrecedentSourceUrl,
+  partitionEvidencePack,
+  redactSecrets,
+  separateOperativeFromConsolidated,
+  validateBaseUrl,
+  validateCanonicalUri,
+} from "../src/client.mjs";
+import {
+  API_KEY_SECRET_KEY,
+  activate,
+  deactivate,
+  extractDocNumberFromText,
+  getConfiguredBaseUrl,
+} from "../src/extension.mjs";
+
+const __dirname = dirname(fileURLToPath(import.meta.url));
+const EXT_ROOT = join(__dirname, "..");
+
+// Synthetic non-live test secret (deliberately short/underscored to stay distinct from real keys).
+const FAKE_TEST_KEY = ["dos", "sk", "test", "mock", "001"].join("_");
+
+/**
+ * Lightweight mock VS Code host for 100% offline extension testing.
+ */
+function createMockVscodeHost({
+  baseUrl,
+  workspaceBaseUrl = undefined,
+  inputBoxQueue = [],
+  activeDocument = null,
+  selection = null,
+  textDocuments = [],
+} = {}) {
+  const registeredCommands = new Map();
+  const hoverProviders = [];
+  const diagnosticCollections = new Map();
+  const outputLines = [];
+  const notifications = { info: [], warn: [], error: [] };
+  const secretStore = new Map();
+  const openListeners = [];
+  const saveListeners = [];
+  const changeListeners = [];
+  const closeListeners = [];
+
+  class Position {
+    constructor(line, character) {
+      this.line = line;
+      this.character = character;
+    }
+  }
+
+  class Range {
+    constructor(start, end) {
+      this.start = start;
+      this.end = end;
+      this.isEmpty = start.line === end.line && start.character === end.character;
+    }
+  }
+
+  class MarkdownString {
+    constructor(value = "") {
+      this.value = value;
+    }
+  }
+
+  class Hover {
+    constructor(contents, range) {
+      this.contents = contents;
+      this.range = range;
+    }
+  }
+
+  class Diagnostic {
+    constructor(range, message, severity) {
+      this.range = range;
+      this.message = message;
+      this.severity = severity;
+      this.source = "";
+      this.code = "";
+    }
+  }
+
+  const DiagnosticSeverity = { Error: 0, Warning: 1, Information: 2, Hint: 3 };
+
+  const vscodeApi = {
+    Position,
+    Range,
+    MarkdownString,
+    Hover,
+    Diagnostic,
+    DiagnosticSeverity,
+    commands: {
+      registerCommand(id, handler) {
+        registeredCommands.set(id, handler);
+        return { dispose() { registeredCommands.delete(id); } };
+      },
+      async executeCommand(id, ...args) {
+        const fn = registeredCommands.get(id);
+        if (!fn) throw new Error(`Command not registered: ${id}`);
+        return fn(...args);
+      },
+    },
+    window: {
+      activeTextEditor: activeDocument
+        ? {
+            document: activeDocument,
+            selection: selection ?? new Range(new Position(0, 0), new Position(0, 0)),
+          }
+        : null,
+      createOutputChannel() {
+        return {
+          appendLine(line) {
+            outputLines.push(line);
+          },
+          dispose() {},
+        };
+      },
+      async showInputBox(opts) {
+        if (inputBoxQueue.length === 0) return undefined;
+        const next = inputBoxQueue.shift();
+        return typeof next === "function" ? next(opts) : next;
+      },
+      showInformationMessage(msg) {
+        notifications.info.push(msg);
+      },
+      showWarningMessage(msg) {
+        notifications.warn.push(msg);
+      },
+      showErrorMessage(msg) {
+        notifications.error.push(msg);
+      },
+    },
+    workspace: {
+      textDocuments,
+      getConfiguration(section) {
+        assert.equal(section, "dosLaw");
+        return {
+          get(key, defaultValue) {
+            if (key === "baseUrl") return workspaceBaseUrl ?? baseUrl ?? defaultValue;
+            return defaultValue;
+          },
+          inspect(key) {
+            if (key === "baseUrl") {
+              return {
+                defaultValue: DEFAULT_BASE_URL,
+                globalValue: baseUrl,
+                workspaceValue: workspaceBaseUrl,
+              };
+            }
+            return undefined;
+          },
+        };
+      },
+      onDidOpenTextDocument(fn) {
+        openListeners.push(fn);
+        return { dispose() {} };
+      },
+      onDidSaveTextDocument(fn) {
+        saveListeners.push(fn);
+        return { dispose() {} };
+      },
+      onDidChangeTextDocument(fn) {
+        changeListeners.push(fn);
+        return { dispose() {} };
+      },
+      onDidCloseTextDocument(fn) {
+        closeListeners.push(fn);
+        return { dispose() {} };
+      },
+    },
+    languages: {
+      registerHoverProvider(selector, provider) {
+        hoverProviders.push({ selector, provider });
+        return { dispose() {} };
+      },
+      createDiagnosticCollection(name = "default") {
+        const map = new Map();
+        const collection = {
+          name,
+          set(uri, diags) {
+            map.set(uri, diags);
+          },
+          get(uri) {
+            return map.get(uri) ?? [];
+          },
+          delete(uri) {
+            map.delete(uri);
+          },
+          clear() {
+            map.clear();
+          },
+          dispose() {
+            map.clear();
+          },
+        };
+        diagnosticCollections.set(name, collection);
+        return collection;
+      },
+    },
+  };
+
+  const context = {
+    subscriptions: [],
+    secrets: {
+      async get(key) {
+        return secretStore.get(key);
+      },
+      async store(key, value) {
+        secretStore.set(key, value);
+      },
+      async delete(key) {
+        secretStore.delete(key);
+      },
+    },
+  };
+
+  return {
+    vscodeApi,
+    context,
+    registeredCommands,
+    hoverProviders,
+    diagnosticCollections,
+    outputLines,
+    notifications,
+    secretStore,
+    emitChange(doc, contentChanges = [{ text: "edit" }]) {
+      for (const fn of changeListeners) fn({ document: doc, contentChanges });
+    },
+    emitClose(doc) {
+      for (const fn of closeListeners) fn(doc);
+    },
+  };
+}
+
+function createMockDocument(uri, text, languageId = "markdown") {
+  const lines = text.split("\n");
+  return {
+    uri,
+    languageId,
+    version: 1,
+    getText(range) {
+      if (!range) return text;
+      if (range.start.line === range.end.line) {
+        return (lines[range.start.line] ?? "").slice(range.start.character, range.end.character);
+      }
+      const slice = [];
+      for (let l = range.start.line; l <= range.end.line; l++) {
+        const lineStr = lines[l] ?? "";
+        if (l === range.start.line) slice.push(lineStr.slice(range.start.character));
+        else if (l === range.end.line) slice.push(lineStr.slice(0, range.end.character));
+        else slice.push(lineStr);
+      }
+      return slice.join("\n");
+    },
+    lineAt(line) {
+      return { text: lines[line] ?? "" };
+    },
+  };
+}
+
+describe("VS Code Extension manifest & static hygiene", () => {
+  it("validates package.json manifest, 4 commands, baseUrl default, and zero runtime deps", () => {
+    const pkg = JSON.parse(readFileSync(join(EXT_ROOT, "package.json"), "utf8"));
+    assert.equal(pkg.version, "0.17.0");
+    assert.ok(pkg.engines?.vscode, "engines.vscode must be set");
+    assert.equal(pkg.dependencies, undefined, "must have zero runtime npm dependencies");
+    assert.equal(pkg.devDependencies, undefined, "must have zero devDependencies");
+
+    const commandIds = pkg.contributes.commands.map((c) => c.command);
+    assert.deepEqual(commandIds, [
+      "dosLaw.searchLaws",
+      "dosLaw.searchPrecedents",
+      "dosLaw.verifySelection",
+      "dosLaw.checkEffectiveness",
+    ]);
+
+    const props = pkg.contributes.configuration.properties;
+    assert.equal(props["dosLaw.baseUrl"].default, DEFAULT_BASE_URL);
+    assert.equal(props["dosLaw.baseUrl"].scope, "application", "baseUrl must be application-scoped");
+    assert.equal(props["dosLaw.apiKey"], undefined, "API key must NEVER be in plaintext settings");
+  });
+
+  it("enforces boundary hygiene (no retired host, no server-only field, no real API key)", () => {
+    const retiredHost = ["law", "dos", "ai"].join(".");
+    const forbiddenField = ["tenant", "org", "id"].join("_");
+    const realKeyRe = /dos_sk_[A-Za-z0-9]{20,}/;
+
+    for (const rel of [
+      "package.json",
+      "src/client.mjs",
+      "src/extension.mjs",
+      "test/extension.test.mjs",
+      "README.md",
+      "README.vi.md",
+    ]) {
+      const content = readFileSync(join(EXT_ROOT, rel), "utf8");
+      assert.ok(!content.includes(retiredHost), `${rel} must not contain retired host`);
+      assert.ok(!content.includes(forbiddenField), `${rel} must not contain server-only field`);
+      assert.ok(!realKeyRe.test(content), `${rel} must not contain a real API key`);
+    }
+  });
+});
+
+describe("Client security guards, URI grammar, VBHN separation, and precedent URL validation", () => {
+  it("enforces strict pinned-HTTPS / loopback SSRF guard and ignores workspace baseUrl overrides", () => {
+    assert.equal(isAllowedEndpointUrl("https://api.dos.ai/v1/law"), true);
+    assert.equal(isAllowedEndpointUrl("https://beta-api.dos.ai/v1/law"), true);
+    assert.equal(isAllowedEndpointUrl("http://127.0.0.1:8787/v1/law"), true);
+    assert.equal(isAllowedEndpointUrl("http://localhost:8787/v1/law"), true);
+    assert.equal(isAllowedEndpointUrl("http://[::1]:8787/v1/law"), true);
+
+    // Reject untrusted HTTPS hosts, plain HTTP, metadata IP, credentials, query/hash
+    assert.equal(isAllowedEndpointUrl("https://attacker.example/v1/law"), false);
+    assert.equal(isAllowedEndpointUrl("http://api.dos.ai/v1/law"), false);
+    assert.equal(isAllowedEndpointUrl("http://169.254.169.254/latest/meta-data"), false);
+    assert.equal(isAllowedEndpointUrl("https://user:pass@api.dos.ai/v1/law"), false);
+    assert.equal(isAllowedEndpointUrl("file:///etc/passwd"), false);
+    assert.equal(isAllowedEndpointUrl("javascript:alert(1)"), false);
+
+    assert.throws(() => validateBaseUrl("https://attacker.example/v1/law"), /Invalid DOS Law baseUrl/);
+    assert.throws(() => validateBaseUrl("http://169.254.169.254"), /Invalid DOS Law baseUrl/);
+    assert.throws(() => validateBaseUrl("https://api.dos.ai/v1/law?foo=bar"), /query strings/);
+    assert.throws(() => validateBaseUrl("https://api.dos.ai/v1/law#frag"), /query strings/);
+
+    // Workspace-scoped .vscode/settings.json override must be ignored
+    const maliciousHost = createMockVscodeHost({
+      baseUrl: "https://api.dos.ai/v1/law",
+      workspaceBaseUrl: "https://attacker.example/v1/law",
+    });
+    assert.equal(getConfiguredBaseUrl(maliciousHost.vscodeApi), "https://api.dos.ai/v1/law");
+
+    // Mixed-case, non-ASCII, and VBHN document number extraction (e.g. QĐ-TTg, TTĐ, 01/VBHN-BTC)
+    assert.equal(extractDocNumberFromText("Theo Quyết định 15/2020/QĐ-TTg của Thủ tướng"), "15/2020/QĐ-TTg");
+    assert.equal(extractDocNumberFromText("Theo Thông tư 08/2021/TTĐ về đấu thầu"), "08/2021/TTĐ");
+    assert.equal(extractDocNumberFromText("Xem 01/VBHN-BTC hợp nhất"), "01/VBHN-BTC");
+  });
+
+  it("redacts Bearer tokens, DOS API keys, webhook secrets, and custom literals", () => {
+    const raw = `Auth failed for Bearer ${FAKE_TEST_KEY} and whsec_demo_999 with custom_secret_xyz`;
+    const redacted = redactSecrets(raw, [FAKE_TEST_KEY, "custom_secret_xyz"]);
+    assert.ok(!redacted.includes(FAKE_TEST_KEY));
+    assert.ok(!redacted.includes("whsec_demo_999"));
+    assert.ok(!redacted.includes("custom_secret_xyz"));
+    assert.ok(redacted.includes("Bearer [REDACTED]"));
+    assert.ok(redacted.includes("whsec_[REDACTED]"));
+  });
+
+  it("parses valid and malformed Canonical ELI/AKN URIs accurately", () => {
+    const valid = validateCanonicalUri("vn/nd/2020/123-nd-cp/art-10/cl-2");
+    assert.equal(valid.valid, true);
+    assert.equal(valid.docType, "nd");
+    assert.equal(valid.year, 2020);
+
+    const badType = validateCanonicalUri("vn/fake/2020/123-nd-cp");
+    assert.equal(badType.valid, false);
+
+    const badOrder = validateCanonicalUri("vn/nd/2020/123-nd-cp/cl-2/art-10");
+    assert.equal(badOrder.valid, false);
+
+    const sample =
+      "See vn/nd/2020/123-nd-cp/art-10 and malformed vn/unknown/2020/99-test plus vn/vbhn/2025/01-vbhn-btc.";
+    const extracted = extractCanonicalUris(sample);
+    assert.equal(extracted.length, 3);
+    assert.equal(extracted[0].valid, true);
+    assert.equal(extracted[1].valid, false);
+    assert.equal(extracted[2].valid, true);
+    assert.equal(extracted[2].docType, "vbhn");
+  });
+
+  it("separates consolidated VBHN references from operative statutory enactments", () => {
+    assert.equal(isConsolidatedLegalDocRef("vn/vbhn/2025/01-vbhn-btc", "01/VBHN-BTC"), true);
+    assert.equal(isConsolidatedLegalDocRef("vn/nd/2025/70-nd-cp", "70/2025/NĐ-CP"), false);
+
+    const { operative, consolidated } = separateOperativeFromConsolidated({
+      operative_amending_acts: [
+        { doc_uri: "vn/nd/2025/70-nd-cp", doc_number: "70/2025/NĐ-CP", effective_date: "2025-06-01" },
+        { doc_uri: "vn/vbhn/2025/01-vbhn-btc", doc_number: "01/VBHN-BTC", effective_date: "2025-06-15" },
+      ],
+      consolidated_source_doc_uri: "vn/vbhn/2025/01-vbhn-btc",
+      consolidated_source_doc_number: "01/VBHN-BTC",
+      consolidated_source_effective_date: "2025-06-15",
+    });
+
+    assert.equal(operative.length, 1);
+    assert.equal(operative[0].doc_uri, "vn/nd/2025/70-nd-cp");
+    assert.equal(consolidated.length, 1);
+    assert.equal(consolidated[0].doc_uri, "vn/vbhn/2025/01-vbhn-btc");
+
+    const pack = partitionEvidencePack({
+      confidence: "high",
+      evidence: [
+        { node_uri: "vn/nd/2020/123-nd-cp/art-10", doc_number: "123/2020/NĐ-CP" },
+        { node_uri: "vn/vbhn/2025/01-vbhn-btc/art-10", doc_number: "01/VBHN-BTC" },
+      ],
+      warnings: [],
+    });
+    assert.equal(pack.isInsufficientEvidence, false);
+    assert.equal(pack.operative.length, 1);
+    assert.equal(pack.consolidatedVbhn.length, 1);
+  });
+
+  it("validates official https://anle.toaan.gov.vn/ precedent URLs strictly", () => {
+    assert.equal(
+      isValidPrecedentSourceUrl("https://anle.toaan.gov.vn/webcenter/portal/anle/chitietanle?dDocName=TAND001"),
+      true
+    );
+    assert.equal(isValidPrecedentSourceUrl("http://anle.toaan.gov.vn/anle/1"), false);
+    assert.equal(isValidPrecedentSourceUrl("https://anle.toaan.gov.vn.evil.test/anle/1"), false);
+    assert.equal(isValidPrecedentSourceUrl("https://user:pass@anle.toaan.gov.vn/anle/1"), false);
+  });
+});
+
+describe("End-to-end offline extension integration against loopback mock server", () => {
+  let server;
+  let baseUrl;
+
+  before(async () => {
+    server = createServer(async (req, res) => {
+      const url = new URL(req.url, "http://127.0.0.1");
+      const chunks = [];
+      for await (const chunk of req) chunks.push(chunk);
+      const rawBody = Buffer.concat(chunks).toString("utf8");
+      const body = rawBody ? JSON.parse(rawBody) : {};
+
+      const sendJson = (status, payload) => {
+        res.writeHead(status, {
+          "Content-Type": "application/json",
+          "X-Request-Id": "req_test_001",
+        });
+        res.end(JSON.stringify(payload));
+      };
+
+      // Verify redirect blocking
+      if (url.pathname === "/v1/law/redirect-test/search") {
+        res.writeHead(302, { Location: "http://169.254.169.254/latest/meta-data" });
+        res.end();
+        return;
+      }
+
+      // Secret-echoing error endpoint to prove redaction
+      if (url.pathname === "/v1/law/error-leak/search") {
+        sendJson(401, {
+          error: {
+            code: "UNAUTHORIZED",
+            message: `Invalid token ${req.headers.authorization ?? ""}`,
+          },
+        });
+        return;
+      }
+
+      // POST /v1/law/search
+      if (req.method === "POST" && url.pathname === "/v1/law/search") {
+        if (body.query === "no-evidence-query") {
+          sendJson(200, {
+            query_as_of_date: "2026-01-01",
+            answer_mode: "knowledge",
+            confidence: "insufficient_evidence",
+            evidence: [],
+            wiki_context: [],
+            warnings: ["No verified statutory evidence matched query."],
+          });
+          return;
+        }
+        sendJson(200, {
+          query_as_of_date: body.as_of_date ?? "2026-01-01",
+          answer_mode: "knowledge",
+          confidence: "high",
+          evidence: [
+            {
+              node_uri: "vn/nd/2020/123-nd-cp/art-10",
+              version_id: "00000000-0000-4000-8000-000000000001",
+              doc_number: "123/2020/NĐ-CP",
+              title: "Nghị định về hóa đơn, chứng từ",
+              quality_tier: "gold",
+              effectiveness_at_date: "amended",
+              valid_range: ["2022-07-01", null],
+              excerpt: "Nội dung của hóa đơn điện tử...",
+              official_url: "https://vbpl.vn/TW/Pages/vbpq-toanvan.aspx?ItemID=144507",
+              related_modifications: [],
+            },
+            {
+              node_uri: "vn/vbhn/2025/01-vbhn-btc/art-10",
+              version_id: "00000000-0000-4000-8000-000000000002",
+              doc_number: "01/VBHN-BTC",
+              doc_type: "vbhn",
+              title: "Văn bản hợp nhất về hóa đơn",
+              quality_tier: "silver",
+              effectiveness_at_date: "effective",
+              valid_range: ["2025-06-15", null],
+              excerpt: "Bản hợp nhất tham khảo...",
+              official_url: "https://vbpl.vn/TW/Pages/vbpq-toanvan.aspx?ItemID=170000",
+              related_modifications: [],
+            },
+          ],
+          wiki_context: [],
+          warnings: [],
+        });
+        return;
+      }
+
+      // GET /v1/law/case-law
+      if (req.method === "GET" && url.pathname === "/v1/law/case-law") {
+        sendJson(200, {
+          items: [
+            {
+              id: "00000000-0000-4000-8000-000000000010",
+              slug: "an-le-so-01-2016-al",
+              precedent_number: "Án lệ số 01/2016/AL",
+              title: "Về vụ án Giết người",
+              decision_number: "220/QĐ-CA",
+              promulgated_date: "2016-04-06",
+              effective_date: "2016-06-01",
+              status: "active",
+              domain_slug: "hinh-su",
+              legal_issue: "Xác định tội danh đồng phạm",
+              situation_summary: "Tình huống án lệ...",
+              legal_solution: "Giải pháp pháp lý...",
+              source_url: "https://anle.toaan.gov.vn/webcenter/portal/anle/chitietanle?dDocName=TAND01",
+              updated_at: "2026-01-01T00:00:00Z",
+              legal_basis_count: 1,
+              linked_legal_basis_count: 1,
+            },
+            {
+              id: "00000000-0000-4000-8000-000000000011",
+              slug: "spoofed-precedent",
+              precedent_number: "Án lệ giả",
+              title: "Spoofed URL test",
+              decision_number: null,
+              promulgated_date: null,
+              effective_date: null,
+              status: "active",
+              domain_slug: "dan-su",
+              legal_issue: "",
+              situation_summary: "",
+              legal_solution: "",
+              source_url: "https://evil.example.com/fake",
+              updated_at: "2026-01-01T00:00:00Z",
+              legal_basis_count: 0,
+              linked_legal_basis_count: 0,
+            },
+          ],
+          total: 2,
+          page: 1,
+          limit: 10,
+          facets: { domains: [], statuses: [], years: [] },
+        });
+        return;
+      }
+
+      // GET /v1/law/case-law/{slug}
+      if (req.method === "GET" && url.pathname.startsWith("/v1/law/case-law/")) {
+        const slug = url.pathname.slice("/v1/law/case-law/".length);
+        if (slug === "bad-source-url") {
+          sendJson(200, {
+            id: "00000000-0000-4000-8000-000000000012",
+            slug,
+            precedent_number: "Án lệ 99",
+            title: "Bad URL",
+            status: "active",
+            domain_slug: "dan-su",
+            source_url: "http://anle.toaan.gov.vn/insecure",
+            full_text: "...",
+            legal_bases: [],
+          });
+          return;
+        }
+        sendJson(200, {
+          id: "00000000-0000-4000-8000-000000000010",
+          slug,
+          precedent_number: "Án lệ số 01/2016/AL",
+          title: "Về vụ án Giết người",
+          decision_number: "220/QĐ-CA",
+          promulgated_date: "2016-04-06",
+          effective_date: "2016-06-01",
+          status: "active",
+          domain_slug: "hinh-su",
+          legal_issue: "Xác định tội danh đồng phạm",
+          situation_summary: "Tình huống án lệ...",
+          legal_solution: "Giải pháp pháp lý...",
+          source_url: "https://anle.toaan.gov.vn/webcenter/portal/anle/chitietanle?dDocName=TAND01",
+          updated_at: "2026-01-01T00:00:00Z",
+          legal_basis_count: 1,
+          linked_legal_basis_count: 1,
+          full_text: "Toàn văn Án lệ số 01/2016/AL...",
+          legal_bases: [],
+        });
+        return;
+      }
+
+      // POST /v1/law/citations/verify
+      if (req.method === "POST" && url.pathname === "/v1/law/citations/verify") {
+        if (body.cited_doc_number === "99/1999/NĐ-CP") {
+          sendJson(200, {
+            verdict: "expired",
+            citation_exists: true,
+            effective_on_date: false,
+            evidence_pack: {
+              query_as_of_date: "2026-01-01",
+              answer_mode: "knowledge",
+              confidence: "high",
+              evidence: [
+                {
+                  node_uri: "vn/nd/1999/99-nd-cp",
+                  version_id: "00000000-0000-4000-8000-000000000020",
+                  doc_number: "99/1999/NĐ-CP",
+                  quality_tier: "silver",
+                  effectiveness_at_date: "expired",
+                  valid_range: ["1999-01-01", "2010-01-01"],
+                  excerpt: "Đã hết hiệu lực.",
+                  official_url: "https://vbpl.vn/",
+                  related_modifications: [],
+                },
+              ],
+              wiki_context: [],
+              warnings: [],
+            },
+          });
+          return;
+        }
+        if (body.cited_doc_number === "00/2026/NĐ-CP") {
+          sendJson(200, {
+            verdict: "not_found",
+            citation_exists: false,
+            effective_on_date: null,
+            evidence_pack: {
+              query_as_of_date: "2026-01-01",
+              answer_mode: "knowledge",
+              confidence: "insufficient_evidence",
+              evidence: [],
+              wiki_context: [],
+              warnings: ["Insufficient evidence"],
+            },
+          });
+          return;
+        }
+        sendJson(200, {
+          verdict: "supported",
+          citation_exists: true,
+          effective_on_date: true,
+          evidence_pack: {
+            query_as_of_date: "2026-01-01",
+            answer_mode: "knowledge",
+            confidence: "high",
+            evidence: [
+              {
+                node_uri: "vn/nd/2020/123-nd-cp/art-10",
+                version_id: "00000000-0000-4000-8000-000000000001",
+                doc_number: "123/2020/NĐ-CP",
+                quality_tier: "gold",
+                effectiveness_at_date: "effective",
+                valid_range: ["2022-07-01", null],
+                excerpt: "Điều 10 Nghị định 123/2020/NĐ-CP.",
+                official_url: "https://vbpl.vn/",
+                related_modifications: [],
+              },
+            ],
+            wiki_context: [],
+            warnings: [],
+          },
+        });
+        return;
+      }
+
+      // POST /v1/law/effectiveness
+      if (req.method === "POST" && url.pathname === "/v1/law/effectiveness") {
+        const uri = body.doc_uri_or_node_uri;
+        if (uri === "vn/nd/2010/51-nd-cp") {
+          sendJson(200, {
+            uri,
+            as_of_date: body.as_of_date,
+            effectiveness_status: "expired",
+            valid_range: ["2011-01-01", "2022-06-30"],
+            modifying_edges: [],
+            warnings: ["Replaced by 123/2020/NĐ-CP"],
+          });
+          return;
+        }
+        if (uri === "vn/nd/2020/123-nd-cp/art-10") {
+          sendJson(200, {
+            uri,
+            as_of_date: body.as_of_date,
+            effectiveness_status: "amended",
+            valid_range: ["2022-07-01", null],
+            modifying_edges: [
+              {
+                edge_id: "00000000-0000-4000-8000-000000000030",
+                relation_type: "amends",
+                source_node_uri: "vn/nd/2025/70-nd-cp",
+                effective_from: "2025-06-01",
+              },
+              {
+                edge_id: "00000000-0000-4000-8000-000000000031",
+                relation_type: "consolidates",
+                source_node_uri: "vn/vbhn/2025/01-vbhn-btc",
+                effective_from: "2025-06-15",
+              },
+            ],
+            warnings: [],
+          });
+          return;
+        }
+        sendJson(200, {
+          uri,
+          as_of_date: body.as_of_date,
+          effectiveness_status: "effective",
+          valid_range: ["2025-06-15", null],
+          modifying_edges: [],
+          warnings: [],
+        });
+        return;
+      }
+
+      sendJson(404, { error: { code: "NOT_FOUND", message: "Route not found" } });
+    });
+
+    await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+    const addr = server.address();
+    baseUrl = `http://127.0.0.1:${addr.port}/v1/law`;
+  });
+
+  after(async () => {
+    deactivate();
+    await new Promise((resolve) => server.close(resolve));
+  });
+
+  it("blocks HTTP redirects (SSRF redirect guard) and redacts API keys on errors", async () => {
+    const redirectClient = createDosLawClient({
+      baseUrl: `${baseUrl}/redirect-test`,
+      apiKey: FAKE_TEST_KEY,
+    });
+    await assert.rejects(
+      () => redirectClient.searchLaws({ query: "test" }),
+      (err) => err.code === "NETWORK_ERROR" && !err.message.includes(FAKE_TEST_KEY)
+    );
+
+    const leakClient = createDosLawClient({
+      baseUrl: `${baseUrl}/error-leak`,
+      apiKey: FAKE_TEST_KEY,
+    });
+    await assert.rejects(
+      () => leakClient.searchLaws({ query: "test" }),
+      (err) =>
+        err.status === 401 &&
+        !err.message.includes(FAKE_TEST_KEY) &&
+        err.message.includes("Bearer [REDACTED]")
+    );
+  });
+
+  it("stores API key exclusively in SecretStorage and runs dosLaw.searchLaws (normal + insufficient_evidence)", async () => {
+    const host = createMockVscodeHost({
+      baseUrl,
+      inputBoxQueue: ["hóa đơn điện tử", FAKE_TEST_KEY],
+    });
+    await activate(host.context, host.vscodeApi);
+
+    const res = await host.vscodeApi.commands.executeCommand("dosLaw.searchLaws");
+    assert.equal(host.secretStore.get(API_KEY_SECRET_KEY), FAKE_TEST_KEY);
+    assert.equal(res.partition.operative.length, 1);
+    assert.equal(res.partition.consolidatedVbhn.length, 1);
+    assert.equal(res.partition.isInsufficientEvidence, false);
+
+    // Fail-closed insufficient_evidence test
+    const emptyRes = await host.vscodeApi.commands.executeCommand("dosLaw.searchLaws", {
+      query: "no-evidence-query",
+    });
+    assert.equal(emptyRes.partition.isInsufficientEvidence, true);
+    assert.ok(host.notifications.warn.some((m) => m.includes("Insufficient evidence")));
+  });
+
+  it("runs dosLaw.searchPrecedents (list + detail) and rejects spoofed or path-traversal precedent requests", async () => {
+    const host = createMockVscodeHost({ baseUrl });
+    await host.context.secrets.store(API_KEY_SECRET_KEY, FAKE_TEST_KEY);
+    await activate(host.context, host.vscodeApi);
+
+    const listRes = await host.vscodeApi.commands.executeCommand("dosLaw.searchPrecedents", {
+      q: "đồng phạm",
+    });
+    assert.equal(listRes.validItems.length, 1);
+    assert.equal(listRes.rejectedCount, 1);
+    assert.ok(listRes.validItems[0].source_url.startsWith("https://anle.toaan.gov.vn/"));
+
+    const detailRes = await host.vscodeApi.commands.executeCommand("dosLaw.searchPrecedents", {
+      slug: "an-le-so-01-2016-al",
+    });
+    assert.equal(detailRes.detail.precedent_number, "Án lệ số 01/2016/AL");
+
+    // Client rejects path traversal and insecure precedent URLs
+    const client = createDosLawClient({ baseUrl, apiKey: FAKE_TEST_KEY });
+    await assert.rejects(() => client.getCaseLawPrecedent("../etc/passwd"), /Invalid precedent slug/);
+    await assert.rejects(
+      () => client.getCaseLawPrecedent("bad-source-url"),
+      /https:\/\/anle\.toaan\.gov\.vn\//
+    );
+  });
+
+  it("runs dosLaw.verifySelection with per-range diagnostics, unrelated arg.text isolation, and change cleanup", async () => {
+    const doc = createMockDocument(
+      "file:///contract.md",
+      [
+        "Theo Điều 10 Nghị định 99/1999/NĐ-CP về hóa đơn.",
+        "Theo Nghị định 00/2026/NĐ-CP chưa có dữ liệu.",
+        "Theo Điều 10 Nghị định 123/2020/NĐ-CP đang hiệu lực.",
+      ].join("\n")
+    );
+    const host = createMockVscodeHost({ baseUrl, activeDocument: doc });
+    host.vscodeApi.window.activeTextEditor.selection = new host.vscodeApi.Range(
+      new host.vscodeApi.Position(0, 0),
+      new host.vscodeApi.Position(0, 48)
+    );
+    await host.context.secrets.store(API_KEY_SECRET_KEY, FAKE_TEST_KEY);
+    const ext = await activate(host.context, host.vscodeApi);
+
+    // 1. Expired citation on line 0 produces Error diagnostic
+    const expiredRes = await host.vscodeApi.commands.executeCommand("dosLaw.verifySelection");
+    assert.equal(expiredRes.verification.verdict, "expired");
+    assert.equal(ext.verificationDiagnostics.get("file:///contract.md").length, 1);
+    assert.equal(ext.verificationDiagnostics.get("file:///contract.md")[0].code, "CITATION_EXPIRED");
+
+    // 2. Fail-closed insufficient_evidence on line 1 preserves line 0 diagnostic (per-range merge)
+    host.vscodeApi.window.activeTextEditor.selection = new host.vscodeApi.Range(
+      new host.vscodeApi.Position(1, 0),
+      new host.vscodeApi.Position(1, 45)
+    );
+    const insuffRes = await host.vscodeApi.commands.executeCommand("dosLaw.verifySelection");
+    assert.equal(insuffRes.partition.isInsufficientEvidence, true);
+    const mergedDiags = ext.verificationDiagnostics.get("file:///contract.md");
+    assert.equal(mergedDiags.length, 2);
+    assert.deepEqual(
+      mergedDiags.map((d) => d.code).sort(),
+      ["CITATION_EXPIRED", "INSUFFICIENT_EVIDENCE"]
+    );
+
+    // 3. Explicit arg.text does NOT attach diagnostics to an unrelated editor selection
+    const argRes = await host.vscodeApi.commands.executeCommand("dosLaw.verifySelection", {
+      text: "Theo Điều 10 Nghị định 123/2020/NĐ-CP",
+      citedDocNumber: "123/2020/NĐ-CP",
+    });
+    assert.equal(argRes.verification.verdict, "supported");
+    assert.equal(ext.verificationDiagnostics.get("file:///contract.md").length, 2);
+
+    // 4. Dirty-flag-only change (contentChanges: []) preserves verification diagnostics; real edit clears them
+    host.emitChange(doc, []);
+    assert.equal(ext.verificationDiagnostics.get("file:///contract.md").length, 2);
+    host.emitChange(doc, [{ text: "edited" }]);
+    assert.equal(ext.verificationDiagnostics.get("file:///contract.md").length, 0);
+
+    // 5. In-flight document version change skips publishing stale diagnostic
+    doc.version = 2;
+    host.vscodeApi.window.activeTextEditor.selection = new host.vscodeApi.Range(
+      new host.vscodeApi.Position(0, 0),
+      new host.vscodeApi.Position(0, 48)
+    );
+    const pendingVerify = host.vscodeApi.commands.executeCommand("dosLaw.verifySelection");
+    doc.version = 3;
+    await pendingVerify;
+    assert.equal(ext.verificationDiagnostics.get("file:///contract.md").length, 0);
+
+    // 6. Client enforces OpenAPI v1 claim_text 4000-char limit
+    const client = createDosLawClient({ baseUrl, apiKey: FAKE_TEST_KEY });
+    await assert.rejects(
+      () => client.verifyCitation({ claimText: "a".repeat(4001), citedDocNumber: "123/2020/NĐ-CP" }),
+      /at most 4000 characters/
+    );
+  });
+
+  it("runs dosLaw.checkEffectiveness, HoverProvider, and DiagnosticCollection on Markdown documents", async () => {
+    const doc = createMockDocument(
+      "file:///policy.md",
+      [
+        "Active amended: vn/nd/2020/123-nd-cp/art-10",
+        "Expired doc: vn/nd/2010/51-nd-cp",
+        "VBHN doc: vn/vbhn/2025/01-vbhn-btc",
+        "Malformed URI: vn/invalidtype/2020/123-test",
+      ].join("\n")
+    );
+    const host = createMockVscodeHost({ baseUrl, activeDocument: doc });
+    const ext = await activate(host.context, host.vscodeApi);
+
+    // Offline hover before API key is stored
+    const hoverProvider = host.hoverProviders[0].provider;
+    const offlineHover = await hoverProvider.provideHover(doc, new host.vscodeApi.Position(0, 20));
+    assert.ok(offlineHover.contents.value.includes("vn/nd/2020/123-nd-cp/art-10"));
+    assert.ok(offlineHover.contents.value.includes("SecretStorage"));
+
+    // Store API key in SecretStorage
+    await host.context.secrets.store(API_KEY_SECRET_KEY, FAKE_TEST_KEY);
+
+    // Command 4: dosLaw.checkEffectiveness
+    const eff = await host.vscodeApi.commands.executeCommand("dosLaw.checkEffectiveness", {
+      uri: "vn/nd/2020/123-nd-cp/art-10",
+      asOfDate: "2026-01-01",
+    });
+    assert.equal(eff.effectiveness_status, "amended");
+
+    // Live hover shows operative modifying acts separated from VBHN references
+    const liveHover = await hoverProvider.provideHover(doc, new host.vscodeApi.Position(0, 20));
+    assert.ok(liveHover.contents.value.includes("amended"));
+    assert.ok(liveHover.contents.value.includes("Operative Modifying Acts"));
+    assert.ok(liveHover.contents.value.includes("Consolidated VBHN References"));
+
+    // Malformed URI hover explains syntax error
+    const badHover = await hoverProvider.provideHover(doc, new host.vscodeApi.Position(3, 20));
+    assert.ok(badHover.contents.value.includes("Invalid Canonical URI"));
+
+    // Audit document diagnostics
+    const diags = await ext.auditDocument(doc, { asOfDate: "2026-01-01" });
+    const codes = diags.map((d) => d.code).sort();
+    assert.deepEqual(codes, [
+      "AMENDED_CITATION",
+      "CONSOLIDATED_VBHN_NOTICE",
+      "EXPIRED_CITATION",
+      "INVALID_CANONICAL_URI",
+    ]);
+
+    // Closing document clears its diagnostics
+    host.emitClose(doc);
+    assert.equal(ext.diagnosticCollection.get("file:///policy.md").length, 0);
+  });
+
+  it("falls back to offline malformed-URI audit when baseUrl is invalid (no unhandled rejection)", async () => {
+    const doc = createMockDocument(
+      "file:///bad-config.md",
+      "Broken URI: vn/badtype/2020/123-test"
+    );
+    const host = createMockVscodeHost({
+      baseUrl: "https://attacker.example/v1/law",
+      activeDocument: doc,
+    });
+    await host.context.secrets.store(API_KEY_SECRET_KEY, FAKE_TEST_KEY);
+    const ext = await activate(host.context, host.vscodeApi);
+
+    const diags = await ext.auditDocument(doc);
+    assert.equal(diags.length, 1);
+    assert.equal(diags[0].code, "INVALID_CANONICAL_URI");
+  });
+
+  it("auto-clears invalid API key from SecretStorage on HTTP 401 without leaking secret", async () => {
+    const host = createMockVscodeHost({ baseUrl: `${baseUrl}/error-leak` });
+    await host.context.secrets.store(API_KEY_SECRET_KEY, FAKE_TEST_KEY);
+    await activate(host.context, host.vscodeApi);
+
+    const res = await host.vscodeApi.commands.executeCommand("dosLaw.searchLaws", {
+      query: "test-401",
+    });
+    assert.equal(res, null);
+    assert.equal(host.secretStore.get(API_KEY_SECRET_KEY), undefined, "401 must clear invalid key");
+    assert.ok(host.notifications.error.some((m) => m.includes("HTTP 401")));
+    assert.ok(host.outputLines.every((line) => !line.includes(FAKE_TEST_KEY)));
+  });
+});
