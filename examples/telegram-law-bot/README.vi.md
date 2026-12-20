@@ -19,6 +19,8 @@ Mẫu bot Telegram tối giản, không phụ thuộc thư viện ngoài (chỉ 
 | `/anle <từ khóa \| slug>` | `searchCaseLawPrecedents` / `getCaseLawPrecedent` | Tra cứu Án lệ TANDTC theo từ khóa hoặc xem chi tiết theo slug (vd: `an-le-so-01-2016-al`), hiển thị trạng thái (`active`/`superseded`/`revoked`), liên kết chính thức đã xác thực `https://anle.toaan.gov.vn/` và lưu ý thứ bậc hiệu lực |
 | `/mst <mã_số_thuế>` | `client.checkBusinessRisk(...)` | Kiểm tra hợp lệ MST Việt Nam (`10` số, `10-3` chi nhánh hoặc `12` số CCCD hộ kinh doanh) và cảnh báo `CHẶN THANH TOÁN (HOLD)` / `ĐẠT (PASS)` theo nguyên tắc an toàn fail-closed |
 | `/hoadon <mst> <YYYY-MM-DD> [loại_hđ] [số_tiền_vnd]` | `client.checkInvoiceVendorRisk(...)` | Kiểm tra rủi ro hóa đơn & nhà cung cấp theo mốc thời gian xuất hóa đơn, bảo toàn trạng thái `issued_before_notice`, hiển thị ngưỡng thanh toán không dùng tiền mặt, danh mục hồ sơ giải trình và kết luận `CHẶN THANH TOÁN (HOLD)` / `ĐẠT (PASS)` fail-closed |
+| `/bieumau <từ khóa \| id>` | `client.listTemplates(...)` / `client.getTemplate(id)` | Tra cứu biểu mẫu pháp lý chính thức (`GET /v1/law/templates`) hoặc xem chi tiết theo ID (`GET /v1/law/templates/{id}`), escape HTML chặt chẽ và chỉ hiển thị liên kết `<a href>` HTTPS đã xác thực thuộc `*.gov.vn`, `vbpl.vn`, `quochoi.vn` |
+| `/hopdong <từ khóa \| curated:<slug>>` | `client.listTemplates({ q, source_type: "curated_contract" })` / `client.getTemplate(id)` | Tra cứu hợp đồng mẫu biên soạn sẵn (`.docx`) hoặc xem chi tiết theo `curated:<slug>` (9–128 ký tự), hiển thị danh sách trường cần điền (placeholders), lưu ý tuân thủ, căn cứ pháp lý và liên kết tải `.docx` gắn chặt với origin HTTPS của API |
 
 ---
 

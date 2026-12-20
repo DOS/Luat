@@ -19,6 +19,8 @@ Zero-dependency (beyond `@dos.ai/law` and Node 22+ built-ins `fetch` & `node:htt
 | `/anle <query \| slug>` | `searchCaseLawPrecedents` / `getCaseLawPrecedent` | Searches Supreme People's Court Precedents (Án lệ TANDTC) by keyword or fetches detail by kebab-case slug (e.g. `an-le-so-01-2016-al`), with `active`/`superseded`/`revoked` status, verified `https://anle.toaan.gov.vn/` URL, and statutory hierarchy disclaimer |
 | `/mst <tax_code>` | `client.checkBusinessRisk(...)` | Validates Vietnamese MST (`10`, `10-3`, or `12`-digit CCCD) and renders HTML-escaped `CHẶN THANH TOÁN (HOLD)` vs `ĐẠT (PASS)` vendor risk alerts with fail-closed error handling |
 | `/hoadon <tax_code> <YYYY-MM-DD> [invoice_type] [amount_vnd]` | `client.checkInvoiceVendorRisk(...)` | Point-in-time invoice vendor risk check preserving `issued_before_notice`, applicable cashless payment threshold, explanatory dossier checklist, and fail-closed `CHẶN THANH TOÁN (HOLD)` vs `ĐẠT (PASS)` verdicts |
+| `/bieumau <query \| id>` | `client.listTemplates(...)` / `client.getTemplate(id)` | Searches official Vietnamese legal forms (`GET /v1/law/templates`) or fetches template detail (`GET /v1/law/templates/{id}`) with strict HTML escaping and verified HTTPS `<a href>` links restricted to `*.gov.vn`, `vbpl.vn`, and `quochoi.vn` |
+| `/hopdong <query \| curated:<slug>>` | `client.listTemplates({ q, source_type: "curated_contract" })` / `client.getTemplate(id)` | Searches curated `.docx` contract templates or fetches detail by `curated:<slug>` (9–128 chars), displaying placeholders, compliance notes, legal bases, and verified `.docx` download links pinned to the HTTPS API origin |
 
 ---
 

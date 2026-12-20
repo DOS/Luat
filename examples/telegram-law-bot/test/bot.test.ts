@@ -10,12 +10,16 @@ import type {
   CheckInvoiceVendorRiskResponse,
   DosLawApiError as DosLawApiErrorType,
   EvidencePack,
+  TemplateDetail,
+  TemplatesListResponse,
   VerifyCitationResponse,
 } from "@dos.ai/law";
 import {
   handleTelegramUpdate,
   isCaseLawSlugInput,
+  isValidCuratedTemplateId,
   isValidIsoCalendarDate,
+  isValidTemplateId,
   isValidVietnameseTaxCode,
   parseBotCommand,
   parseCitationInput,
@@ -29,8 +33,10 @@ import {
   escapeHtml,
   escapeMarkdownV2,
   redactSecrets,
+  resolvePinnedDocxDownloadUrl,
   sanitizeAnLeOfficialUrl,
   sanitizeHttpUrl,
+  sanitizeOfficialGovUrl,
   TELEGRAM_MAX_MESSAGE_LENGTH,
 } from "../src/format.ts";
 import {
@@ -298,6 +304,128 @@ function createSpyTelegram() {
   };
 }
 
+function makeOfficialTemplateDetail(
+  overrides?: Partial<TemplateDetail>
+): TemplateDetail {
+  return {
+    id: "proc:1.001234",
+    title: 'Giấy đề nghị đăng ký doanh nghiệp <TNHH> & "phụ lục"',
+    form_code: "Phụ lục I-2",
+    source_type: "procedure_attachment",
+    domain: "doanh-nghiep",
+    issuing_body: "Bộ Kế hoạch & Đầu tư",
+    legal_basis_doc_uri: "vn/tt/2021/01-tt-bkhdt",
+    legal_basis_doc_number: "01/2021/TT-BKHĐT",
+    effectiveness_status: "valid",
+    download_url: "https://dichvucong.gov.vn/p/home/dvc-download.html?id=1001234",
+    file_type: "docx",
+    reader_node_uri: null,
+    procedure_code: "1.001234",
+    procedure_name: "Đăng ký thành lập công ty TNHH một thành viên",
+    summary: "Biểu mẫu đăng ký thành lập doanh nghiệp theo Thông tư 01/2021/TT-BKHĐT.",
+    updated_at: "2026-06-01T00:00:00Z",
+    as_of_date: "2026-06-15",
+    file_name: "phu-luc-i-2.docx",
+    component_name: "Giấy đề nghị đăng ký doanh nghiệp",
+    preview_text: "CỘNG HÒA XÃ HỘI CHỦ NGHĨA VIỆT NAM <Mẫu I-2>",
+    legal_bases: [
+      {
+        doc_uri: "vn/tt/2021/01-tt-bkhdt",
+        doc_number: "01/2021/TT-BKHĐT",
+        doc_title: "Thông tư hướng dẫn về đăng ký doanh nghiệp",
+        effectiveness_status: "valid",
+      },
+    ],
+    source_url: "https://vbpl.vn/TW/Pages/vbpq-toanvan.aspx?ItemID=147000",
+    ...overrides,
+  };
+}
+
+function makeCuratedContractDetail(
+  overrides?: Partial<TemplateDetail>
+): TemplateDetail {
+  return {
+    id: "curated:hdld-khong-xac-dinh-thoi-han",
+    title: 'Hợp đồng lao động không xác định thời hạn <Mẫu chuẩn> & "2026"',
+    form_code: null,
+    source_type: "curated_contract",
+    domain: "lao-dong",
+    issuing_body: null,
+    legal_basis_doc_uri: "vn/bl/2019/45-qh14",
+    legal_basis_doc_number: "45/2019/QH14",
+    effectiveness_status: "valid",
+    download_url: null,
+    file_type: "docx",
+    reader_node_uri: null,
+    procedure_code: null,
+    language: "vi",
+    category: "lao-dong-nhan-su",
+    summary: "Mẫu hợp đồng lao động không xác định thời hạn tuân thủ Bộ luật Lao động 2019.",
+    placeholders: [
+      "{{TEN_CONG_TY}}",
+      "{{NGUOI_LAO_DONG}}",
+      "{{MUC_LUONG_CO_BAN}}",
+      "{{DIA_DIEM_LAM_VIEC_<A&B>}}",
+    ],
+    sections: [
+      {
+        heading: "Điều 1. Công việc & địa điểm làm việc",
+        clauses: ["Người lao động thực hiện công việc theo mô tả."],
+      },
+      {
+        heading: "Điều 2. Tiền lương, phụ cấp & BHXH",
+        clauses: ["Mức lương không thấp hơn lương tối thiểu vùng."],
+      },
+    ],
+    curated_legal_bases: [
+      {
+        doc_uri: "vn/bl/2019/45-qh14",
+        doc_number: "45/2019/QH14",
+        title: "Bộ luật Lao động 2019",
+        articles: "Điều 13, Điều 20, Điều 21",
+        verified_in_corpus: true,
+      },
+    ],
+    compliance_notes: [
+      "Mức lương cơ bản không được thấp hơn mức lương tối thiểu vùng theo Nghị định hiện hành.",
+      'Bắt buộc ghi rõ chế độ BHXH, BHYT, BHTN & <thời gian thử việc> nếu có.',
+    ],
+    docx_download_path:
+      "/v1/law/templates/curated:hdld-khong-xac-dinh-thoi-han/docx",
+    updated_at: "2026-06-01T00:00:00Z",
+    as_of_date: "2026-06-15",
+    file_name: "hdld-khong-xac-dinh-thoi-han.docx",
+    component_name: null,
+    preview_text: null,
+    legal_bases: [],
+    source_url: "https://quochoi.vn/bo-luat-lao-dong-2019",
+    ...overrides,
+  };
+}
+
+function makeTemplatesListResponse(
+  overrides?: Partial<TemplatesListResponse>
+): TemplatesListResponse {
+  return {
+    items: [makeOfficialTemplateDetail()],
+    pagination: {
+      page: 1,
+      limit: 5,
+      total_items: 1,
+      total_pages: 1,
+    },
+    as_of_date: "2026-06-15",
+    filters: {
+      q: "đăng ký doanh nghiệp",
+      domain: null,
+      source_type: "all",
+      status: "all",
+    },
+    available_domains: ["doanh-nghiep", "lao-dong"],
+    ...overrides,
+  };
+}
+
 function createMockLawClient(partial?: Partial<LawApiClient>): LawApiClient {
   return {
     searchLaws: partial?.searchLaws ?? (async () => makeEvidencePack()),
@@ -314,6 +442,10 @@ function createMockLawClient(partial?: Partial<LawApiClient>): LawApiClient {
     checkInvoiceVendorRisk:
       partial?.checkInvoiceVendorRisk ??
       (async () => makeInvoiceVendorRiskResponse()),
+    listTemplates:
+      partial?.listTemplates ?? (async () => makeTemplatesListResponse()),
+    getTemplate:
+      partial?.getTemplate ?? (async () => makeOfficialTemplateDetail()),
   };
 }
 
@@ -1255,4 +1387,452 @@ test("/hoadon parses arguments, preserves point-in-time issued_before_notice, re
   );
   assert.equal(failRes.error, true);
   assert.ok(failSpy.sent[0]!.text.includes("CHẶN THANH TOÁN (HOLD)"));
+});
+
+test("template ID, official gov URL, and pinned .docx download path validators enforce strict security rules", () => {
+  // Template ID validation
+  assert.equal(isValidTemplateId("proc:1.001234"), true);
+  assert.equal(isValidTemplateId("app:vn_nd_2020_123-form-1"), true);
+  assert.equal(isValidTemplateId("curated:hdld-khong-xac-dinh-thoi-han"), true);
+  assert.equal(isValidTemplateId("curated:a"), true); // length 9
+  assert.equal(isValidTemplateId("curated:" + "a".repeat(120)), true); // length 128
+  assert.equal(isValidTemplateId("curated:" + "a".repeat(121)), false); // length 129
+  assert.equal(isValidTemplateId("curated:"), false); // length 8
+  assert.equal(isValidTemplateId("curated:Upper-Case"), false);
+  assert.equal(isValidTemplateId("proc:../etc/passwd"), false);
+  assert.equal(isValidTemplateId("proc:1.001\n234"), false);
+  assert.equal(isValidTemplateId("đăng ký doanh nghiệp"), false);
+
+  assert.equal(isValidCuratedTemplateId("curated:hdld-thu-viec"), true);
+  assert.equal(isValidCuratedTemplateId("proc:1.001234"), false);
+  assert.equal(isValidCuratedTemplateId("curated:bad_slug"), false);
+  assert.equal(isValidCuratedTemplateId("curated:-leading"), false);
+  assert.equal(isValidCuratedTemplateId("curated:trailing-"), false);
+
+  // Official gov.vn / vbpl.vn / quochoi.vn HTTPS URL sanitization
+  assert.equal(
+    sanitizeOfficialGovUrl("https://dichvucong.gov.vn/p/home/dvc.html"),
+    "https://dichvucong.gov.vn/p/home/dvc.html"
+  );
+  assert.equal(
+    sanitizeOfficialGovUrl("https://thutuc.dichvucong.gov.vn:443/form.pdf"),
+    "https://thutuc.dichvucong.gov.vn/form.pdf"
+  );
+  assert.equal(
+    sanitizeOfficialGovUrl("https://vbpl.vn/TW/Pages/vbpq-toanvan.aspx"),
+    "https://vbpl.vn/TW/Pages/vbpq-toanvan.aspx"
+  );
+  assert.equal(
+    sanitizeOfficialGovUrl("https://www.vbpl.vn/file.docx"),
+    "https://www.vbpl.vn/file.docx"
+  );
+  assert.equal(
+    sanitizeOfficialGovUrl("https://quochoi.vn/doc/123"),
+    "https://quochoi.vn/doc/123"
+  );
+  assert.equal(
+    sanitizeOfficialGovUrl("https://duthaoonline.quochoi.vn/doc.pdf"),
+    "https://duthaoonline.quochoi.vn/doc.pdf"
+  );
+
+  // Rejected URLs
+  assert.equal(sanitizeOfficialGovUrl("http://dichvucong.gov.vn/form.pdf"), null);
+  assert.equal(sanitizeOfficialGovUrl("https://gov.vn/form.pdf"), null);
+  assert.equal(sanitizeOfficialGovUrl("https://gov.vn.evil.com/form.pdf"), null);
+  assert.equal(sanitizeOfficialGovUrl("https://evil-gov.vn/form.pdf"), null);
+  assert.equal(sanitizeOfficialGovUrl("https://vbpl.vn.evil.com/form.pdf"), null);
+  assert.equal(sanitizeOfficialGovUrl("https://quochoi.vn.evil.com/form.pdf"), null);
+  assert.equal(sanitizeOfficialGovUrl("https://example.com/form.pdf"), null);
+  assert.equal(
+    sanitizeOfficialGovUrl("https://user:pass@dichvucong.gov.vn/form.pdf"),
+    null
+  );
+  assert.equal(
+    sanitizeOfficialGovUrl("https://dichvucong.gov.vn:8443/form.pdf"),
+    null
+  );
+  assert.equal(sanitizeOfficialGovUrl("javascript:alert(1)"), null);
+  assert.equal(
+    sanitizeOfficialGovUrl("https://dichvucong.gov.vn/form.pdf\nInjected"),
+    null
+  );
+  assert.equal(
+    sanitizeOfficialGovUrl("https://dichvucong.gov.vn/form with spaces.pdf"),
+    null
+  );
+  assert.equal(
+    sanitizeOfficialGovUrl("https://dichvucong.gov.vn/" + "a".repeat(2040)),
+    null
+  );
+
+  // Pinned-origin .docx download path resolution
+  assert.equal(
+    resolvePinnedDocxDownloadUrl(
+      "/v1/law/templates/curated:hdld-khong-xac-dinh-thoi-han/docx"
+    ),
+    "https://api.dos.ai/v1/law/templates/curated:hdld-khong-xac-dinh-thoi-han/docx"
+  );
+  assert.equal(
+    resolvePinnedDocxDownloadUrl(
+      "/v1/law/templates/curated:hdld-thu-viec/docx",
+      "https://staging.api.dos.ai/v1/law"
+    ),
+    "https://staging.api.dos.ai/v1/law/templates/curated:hdld-thu-viec/docx"
+  );
+  // Reject non-matching paths, query/hash, traversal, external origins, or non-HTTPS API base
+  assert.equal(
+    resolvePinnedDocxDownloadUrl("https://evil.example/v1/law/templates/curated:hdld/docx"),
+    null
+  );
+  assert.equal(
+    resolvePinnedDocxDownloadUrl("//evil.example/v1/law/templates/curated:hdld/docx"),
+    null
+  );
+  assert.equal(
+    resolvePinnedDocxDownloadUrl("/v1/law/templates/curated:hdld/docx?redirect=evil"),
+    null
+  );
+  assert.equal(
+    resolvePinnedDocxDownloadUrl("/v1/law/templates/curated:hdld/docx#frag"),
+    null
+  );
+  assert.equal(
+    resolvePinnedDocxDownloadUrl("/v1/law/templates/proc:1.001234/docx"),
+    null
+  );
+  assert.equal(
+    resolvePinnedDocxDownloadUrl("/v1/law/templates/curated:Upper/docx"),
+    null
+  );
+  assert.equal(
+    resolvePinnedDocxDownloadUrl("/v1/law/templates/curated:" + "a".repeat(121) + "/docx"),
+    null
+  );
+  assert.equal(
+    resolvePinnedDocxDownloadUrl(
+      "/v1/law/templates/curated:hdld-thu-viec/docx",
+      "http://127.0.0.1:8787/v1/law"
+    ),
+    null
+  );
+  assert.equal(
+    resolvePinnedDocxDownloadUrl(
+      "/v1/law/templates/curated:hdld-thu-viec/docx",
+      "https://user:pass@api.dos.ai/v1/law"
+    ),
+    null
+  );
+});
+
+test("/bieumau searches official templates, fetches by ID, escapes HTML, and blocks untrusted URLs", async () => {
+  // 1. /help includes /bieumau and /hopdong
+  const helpSpy = createSpyTelegram();
+  await handleTelegramUpdate(makeTelegramUpdate("/help"), {
+    lawClient: createMockLawClient(),
+    telegram: helpSpy.sender,
+  });
+  assert.ok(helpSpy.sent[0]!.text.includes("/bieumau"));
+  assert.ok(helpSpy.sent[0]!.text.includes("/hopdong"));
+
+  // 2. Empty /bieumau returns usage hint without API call
+  let apiCalls = 0;
+  const usageSpy = createSpyTelegram();
+  await handleTelegramUpdate(makeTelegramUpdate("/bieumau"), {
+    lawClient: createMockLawClient({
+      listTemplates: async () => {
+        apiCalls++;
+        return makeTemplatesListResponse();
+      },
+      getTemplate: async () => {
+        apiCalls++;
+        return makeOfficialTemplateDetail();
+      },
+    }),
+    telegram: usageSpy.sender,
+  });
+  assert.equal(apiCalls, 0);
+  assert.ok(usageSpy.sent[0]!.text.includes("Cách dùng"));
+  assert.ok(usageSpy.sent[0]!.text.includes("/bieumau"));
+
+  // 3. Malformed prefixed ID is rejected locally without API call
+  const badIdSpy = createSpyTelegram();
+  await handleTelegramUpdate(makeTelegramUpdate("/bieumau proc:../etc/passwd"), {
+    lawClient: createMockLawClient({
+      listTemplates: async () => {
+        apiCalls++;
+        return makeTemplatesListResponse();
+      },
+      getTemplate: async () => {
+        apiCalls++;
+        return makeOfficialTemplateDetail();
+      },
+    }),
+    telegram: badIdSpy.sender,
+  });
+  assert.equal(apiCalls, 0);
+  assert.ok(badIdSpy.sent[0]!.text.includes("Mã biểu mẫu không hợp lệ"));
+
+  // 4. Keyword search calls listTemplates({ q, limit: 5 }) and escapes HTML + verifies gov.vn URLs
+  let capturedListParams: unknown;
+  const searchSpy = createSpyTelegram();
+  await handleTelegramUpdate(
+    makeTelegramUpdate('/bieumau đăng ký <doanh nghiệp> & "TNHH"'),
+    {
+      lawClient: createMockLawClient({
+        listTemplates: async (params) => {
+          capturedListParams = params;
+          return makeTemplatesListResponse({
+            items: [
+              makeOfficialTemplateDetail(),
+              makeOfficialTemplateDetail({
+                id: "app:spoof-1",
+                title: "Mẫu giả mạo <script>alert(1)</script>",
+                download_url: "https://gov.vn.evil.example/malware.exe",
+              }),
+            ],
+            pagination: { page: 1, limit: 5, total_items: 2, total_pages: 1 },
+          });
+        },
+      }),
+      telegram: searchSpy.sender,
+    }
+  );
+  assert.deepEqual(capturedListParams, {
+    q: 'đăng ký <doanh nghiệp> & "TNHH"',
+    limit: 5,
+  });
+  const searchText = searchSpy.sent[0]!.text;
+  assert.ok(searchText.includes("&lt;TNHH&gt; &amp; &quot;phụ lục&quot;"));
+  assert.ok(searchText.includes("&lt;script&gt;alert(1)&lt;/script&gt;"));
+  assert.ok(!searchText.includes("<script>"));
+  assert.ok(
+    searchText.includes(
+      'href="https://dichvucong.gov.vn/p/home/dvc-download.html?id=1001234"'
+    )
+  );
+  assert.ok(!searchText.includes("gov.vn.evil.example"));
+  assert.ok(searchText.includes("đã ẩn"));
+
+  // 5. Detail fetch by valid template ID calls getTemplate(id) and blocks spoofed source_url
+  let capturedId: string | undefined;
+  const detailSpy = createSpyTelegram();
+  await handleTelegramUpdate(makeTelegramUpdate("/bieumau proc:1.001234"), {
+    lawClient: createMockLawClient({
+      getTemplate: async (id) => {
+        capturedId = id;
+        return makeOfficialTemplateDetail({
+          source_url: "http://vbpl.vn/insecure-http",
+        });
+      },
+    }),
+    telegram: detailSpy.sender,
+  });
+  assert.equal(capturedId, "proc:1.001234");
+  const detailText = detailSpy.sent[0]!.text;
+  assert.ok(detailText.includes("proc:1.001234"));
+  assert.ok(detailText.includes("01/2021/TT-BKHĐT"));
+  assert.ok(
+    detailText.includes(
+      'href="https://dichvucong.gov.vn/p/home/dvc-download.html?id=1001234"'
+    )
+  );
+  assert.ok(!detailText.includes("http://vbpl.vn/insecure-http"));
+  assert.ok(detailText.length <= TELEGRAM_MAX_MESSAGE_LENGTH);
+
+  // 6. Secret redaction when /bieumau API call throws
+  const errSpy = createSpyTelegram();
+  const loggedErrors: string[] = [];
+  const errRes = await handleTelegramUpdate(
+    makeTelegramUpdate("/bieumau proc:1.001234"),
+    {
+      lawClient: createMockLawClient({
+        getTemplate: async () => {
+          throw new DosLawApiError(
+            `Upstream failure with ${FAKE_DOS_API_KEY}`,
+            418,
+            { error: { code: "UPSTREAM_ERROR" } }
+          );
+        },
+      }),
+      telegram: errSpy.sender,
+      secrets: [FAKE_DOS_API_KEY],
+      onError: (msg) => loggedErrors.push(msg),
+    }
+  );
+  assert.equal(errRes.error, true);
+  assert.ok(!errSpy.sent[0]!.text.includes(FAKE_DOS_API_KEY));
+  assert.ok(!loggedErrors.join("\n").includes(FAKE_DOS_API_KEY));
+});
+
+test("/hopdong searches curated contracts, fetches curated:<slug>, renders placeholders/compliance notes & pinned .docx URL", async () => {
+  // 1. Empty /hopdong returns usage hint without API call
+  let apiCalls = 0;
+  const usageSpy = createSpyTelegram();
+  await handleTelegramUpdate(makeTelegramUpdate("/hopdong"), {
+    lawClient: createMockLawClient({
+      listTemplates: async () => {
+        apiCalls++;
+        return makeTemplatesListResponse();
+      },
+      getTemplate: async () => {
+        apiCalls++;
+        return makeCuratedContractDetail();
+      },
+    }),
+    telegram: usageSpy.sender,
+  });
+  assert.equal(apiCalls, 0);
+  assert.ok(usageSpy.sent[0]!.text.includes("Cách dùng"));
+  assert.ok(usageSpy.sent[0]!.text.includes("curated:"));
+
+  // 2. Malformed curated: ID is rejected locally without API call
+  const badCuratedSpy = createSpyTelegram();
+  await handleTelegramUpdate(
+    makeTelegramUpdate("/hopdong curated:INVALID_SLUG!"),
+    {
+      lawClient: createMockLawClient({
+        getTemplate: async () => {
+          apiCalls++;
+          return makeCuratedContractDetail();
+        },
+      }),
+      telegram: badCuratedSpy.sender,
+    }
+  );
+  assert.equal(apiCalls, 0);
+  assert.ok(badCuratedSpy.sent[0]!.text.includes("Mã hợp đồng mẫu không hợp lệ"));
+
+  // 3. Keyword search passes source_type: "curated_contract" and resolves pinned .docx link
+  let capturedListParams: unknown;
+  const searchSpy = createSpyTelegram();
+  await handleTelegramUpdate(
+    makeTelegramUpdate("/hopdong hợp đồng lao động"),
+    {
+      lawClient: createMockLawClient({
+        listTemplates: async (params) => {
+          capturedListParams = params;
+          return makeTemplatesListResponse({
+            items: [
+              makeCuratedContractDetail(),
+              makeCuratedContractDetail({
+                id: "curated:spoof-docx-contract",
+                title: "Hợp đồng có đường dẫn giả",
+                docx_download_path: "https://evil.example/steal.docx",
+              }),
+            ],
+            pagination: { page: 1, limit: 5, total_items: 2, total_pages: 1 },
+          });
+        },
+      }),
+      telegram: searchSpy.sender,
+      apiBaseUrl: "https://api.dos.ai/v1/law",
+    }
+  );
+  assert.deepEqual(capturedListParams, {
+    q: "hợp đồng lao động",
+    source_type: "curated_contract",
+    limit: 5,
+  });
+  const searchText = searchSpy.sent[0]!.text;
+  assert.ok(
+    searchText.includes(
+      'href="https://api.dos.ai/v1/law/templates/curated:hdld-khong-xac-dinh-thoi-han/docx"'
+    )
+  );
+  assert.ok(!searchText.includes("evil.example"));
+  assert.ok(searchText.includes("Đường dẫn tải .docx không hợp lệ"));
+
+  // 4. Detail fetch by curated:<slug> displays placeholders, compliance notes, legal bases & pinned .docx URL
+  let capturedId: string | undefined;
+  const detailSpy = createSpyTelegram();
+  await handleTelegramUpdate(
+    makeTelegramUpdate("/hopdong curated:hdld-khong-xac-dinh-thoi-han"),
+    {
+      lawClient: createMockLawClient({
+        getTemplate: async (id) => {
+          capturedId = id;
+          return makeCuratedContractDetail();
+        },
+      }),
+      telegram: detailSpy.sender,
+      apiBaseUrl: "https://custom.api.dos.ai/v1/law",
+    }
+  );
+  assert.equal(capturedId, "curated:hdld-khong-xac-dinh-thoi-han");
+  const detailText = detailSpy.sent[0]!.text;
+  assert.ok(detailText.includes("Trường cần điền (4)"));
+  assert.ok(detailText.includes("{{TEN_CONG_TY}}"));
+  assert.ok(detailText.includes("{{DIA_DIEM_LAM_VIEC_&lt;A&amp;B&gt;}}"));
+  assert.ok(detailText.includes("Lưu ý tuân thủ (2)"));
+  assert.ok(detailText.includes("&lt;thời gian thử việc&gt;"));
+  assert.ok(detailText.includes("45/2019/QH14"));
+  assert.ok(
+    detailText.includes(
+      'href="https://custom.api.dos.ai/v1/law/templates/curated:hdld-khong-xac-dinh-thoi-han/docx"'
+    )
+  );
+  assert.ok(
+    detailText.includes('href="https://quochoi.vn/bo-luat-lao-dong-2019"')
+  );
+  assert.ok(detailText.length <= TELEGRAM_MAX_MESSAGE_LENGTH);
+
+  // 5. Non-HTTPS apiBaseUrl suppresses .docx <a href> (fail-closed)
+  const httpBaseSpy = createSpyTelegram();
+  await handleTelegramUpdate(
+    makeTelegramUpdate("/hopdong curated:hdld-khong-xac-dinh-thoi-han"),
+    {
+      lawClient: createMockLawClient({
+        getTemplate: async () => makeCuratedContractDetail(),
+      }),
+      telegram: httpBaseSpy.sender,
+      apiBaseUrl: "http://127.0.0.1:8787/v1/law",
+    }
+  );
+  assert.ok(!httpBaseSpy.sent[0]!.text.includes("127.0.0.1"));
+  assert.ok(httpBaseSpy.sent[0]!.text.includes("đã ẩn"));
+
+  // 6. Empty /hopdong search renders helpful fallback
+  const emptySpy = createSpyTelegram();
+  await handleTelegramUpdate(
+    makeTelegramUpdate("/hopdong từ khóa không tồn tại"),
+    {
+      lawClient: createMockLawClient({
+        listTemplates: async () =>
+          makeTemplatesListResponse({
+            items: [],
+            pagination: { page: 1, limit: 5, total_items: 0, total_pages: 0 },
+          }),
+      }),
+      telegram: emptySpy.sender,
+    }
+  );
+  assert.ok(emptySpy.sent[0]!.text.includes("Không tìm thấy hợp đồng mẫu"));
+
+  // 7. Oversized queries (>200 chars, including surrogate pair boundary) are clamped to <= 200 chars for SDK compliance
+  let capturedBieumauQ = "";
+  let capturedHopdongQ = "";
+  const longQuery = "a".repeat(199) + "📄" + "b".repeat(50);
+  const longSpy = createSpyTelegram();
+  await handleTelegramUpdate(makeTelegramUpdate(`/bieumau ${longQuery}`), {
+    lawClient: createMockLawClient({
+      listTemplates: async (params) => {
+        capturedBieumauQ = params?.q ?? "";
+        return makeTemplatesListResponse();
+      },
+    }),
+    telegram: longSpy.sender,
+  });
+  await handleTelegramUpdate(makeTelegramUpdate(`/hopdong ${longQuery}`), {
+    lawClient: createMockLawClient({
+      listTemplates: async (params) => {
+        capturedHopdongQ = params?.q ?? "";
+        return makeTemplatesListResponse();
+      },
+    }),
+    telegram: longSpy.sender,
+  });
+  assert.ok(capturedBieumauQ.length > 0 && capturedBieumauQ.length <= 200);
+  assert.equal(capturedBieumauQ.length, 199); // did not split surrogate pair at index 199
+  assert.ok(capturedHopdongQ.length > 0 && capturedHopdongQ.length <= 200);
+  assert.equal(capturedHopdongQ.length, 199);
 });
