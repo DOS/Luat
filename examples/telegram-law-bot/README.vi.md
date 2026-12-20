@@ -16,6 +16,9 @@ Mẫu bot Telegram tối giản, không phụ thuộc thư viện ngoài (chỉ 
 | `/tra <nội dung>` | `client.searchLaws({ query, limit: 5 })` | Tra cứu pháp luật Việt Nam có đối chiếu hiệu lực, hiển thị Canonical URI, liên kết `https://luat.app` và nguồn chính thức |
 | `/hieuluc <uri_hoặc_số_hiệu>` | `checkEffectiveness` (hoặc `verifyCitation` → `checkEffectiveness`) | Kiểm tra hiệu lực văn bản theo thời điểm: gọi thẳng nếu nhập URI chuẩn `vn/...`, hoặc tự phân giải số hiệu (vd: `123/2020/NĐ-CP`) rồi kiểm tra hiệu lực; hỗ trợ kèm ngày `YYYY-MM-DD` ở cuối |
 | `/xacminh <trích dẫn>` | `client.verifyCitation(...)` | Xác minh trích dẫn điều khoản để chống suy diễn với nhãn kết quả rõ ràng (`supported`, `partially_supported`, `contradicted`, `expired`, `not_found`); hỗ trợ cú pháp `trích dẫn \| nhận định` |
+| `/anle <từ khóa \| slug>` | `searchCaseLawPrecedents` / `getCaseLawPrecedent` | Tra cứu Án lệ TANDTC theo từ khóa hoặc xem chi tiết theo slug (vd: `an-le-so-01-2016-al`), hiển thị trạng thái (`active`/`superseded`/`revoked`), liên kết chính thức đã xác thực `https://anle.toaan.gov.vn/` và lưu ý thứ bậc hiệu lực |
+| `/mst <mã_số_thuế>` | `client.checkBusinessRisk(...)` | Kiểm tra hợp lệ MST Việt Nam (`10` số, `10-3` chi nhánh hoặc `12` số CCCD hộ kinh doanh) và cảnh báo `CHẶN THANH TOÁN (HOLD)` / `ĐẠT (PASS)` theo nguyên tắc an toàn fail-closed |
+| `/hoadon <mst> <YYYY-MM-DD> [loại_hđ] [số_tiền_vnd]` | `client.checkInvoiceVendorRisk(...)` | Kiểm tra rủi ro hóa đơn & nhà cung cấp theo mốc thời gian xuất hóa đơn, bảo toàn trạng thái `issued_before_notice`, hiển thị ngưỡng thanh toán không dùng tiền mặt, danh mục hồ sơ giải trình và kết luận `CHẶN THANH TOÁN (HOLD)` / `ĐẠT (PASS)` fail-closed |
 
 ---
 

@@ -3,15 +3,23 @@ import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import test from "node:test";
 import type {
+  CaseLawPrecedentDetail,
+  CaseLawSearchOutput,
+  CheckBusinessRiskResponse,
   CheckEffectivenessResponse,
+  CheckInvoiceVendorRiskResponse,
   DosLawApiError as DosLawApiErrorType,
   EvidencePack,
   VerifyCitationResponse,
 } from "@dos.ai/law";
 import {
   handleTelegramUpdate,
+  isCaseLawSlugInput,
+  isValidIsoCalendarDate,
+  isValidVietnameseTaxCode,
   parseBotCommand,
   parseCitationInput,
+  parseInvoiceCommandArgs,
   type LawApiClient,
   type TelegramSendMessageParams,
   type TelegramUpdate,
@@ -21,6 +29,7 @@ import {
   escapeHtml,
   escapeMarkdownV2,
   redactSecrets,
+  sanitizeAnLeOfficialUrl,
   sanitizeHttpUrl,
   TELEGRAM_MAX_MESSAGE_LENGTH,
 } from "../src/format.ts";
@@ -122,6 +131,148 @@ function makeVerifyCitationResponse(
   };
 }
 
+function makeCaseLawDetail(
+  overrides?: Partial<CaseLawPrecedentDetail>
+): CaseLawPrecedentDetail {
+  return {
+    id: "01950000-0000-7000-8000-000000000010",
+    slug: "an-le-so-01-2016-al",
+    precedent_number: "Án lệ số 01/2016/AL",
+    title: "Về vụ án giết người <tình tiết tăng nặng> & đồng phạm",
+    decision_number: "220/QĐ-CA",
+    promulgated_date: "2016-04-06",
+    effective_date: "2016-06-01",
+    status: "active",
+    domain_slug: "hinh-su",
+    legal_issue:
+      "Phân biệt đồng phạm tội giết người với tội cố ý gây thương tích khi người chủ mưu chỉ thuê đánh gây thương tích.",
+    situation_summary:
+      "Bị cáo A thuê B đánh nạn nhân nhưng không chỉ đạo tước đoạt tính mạng.",
+    legal_solution:
+      "Tòa án xác định trách nhiệm hình sự theo ý thức chủ quan của từng bị cáo.",
+    source_url: "https://anle.toaan.gov.vn/webcenter/portal/anle/chitietanle?dDocName=TAND001",
+    updated_at: "2026-01-01T00:00:00Z",
+    legal_basis_count: 1,
+    linked_legal_basis_count: 1,
+    full_text: "Nội dung đầy đủ của án lệ số 01/2016/AL...",
+    legal_bases: [
+      {
+        id: "basis-1",
+        citation_text: "Điều 93 Bộ luật Hình sự 1999",
+        doc_uri: "vn/bl/1999/15-1999-qh10",
+        node_uri: "vn/bl/1999/15-1999-qh10/art-93",
+        linked_doc_title: "Bộ luật Hình sự",
+        ordinal: 1,
+      },
+    ],
+    ...overrides,
+  };
+}
+
+function makeCaseLawSearchOutput(
+  overrides?: Partial<CaseLawSearchOutput>
+): CaseLawSearchOutput {
+  const detail = makeCaseLawDetail();
+  return {
+    items: [
+      {
+        id: detail.id,
+        slug: detail.slug,
+        precedent_number: detail.precedent_number,
+        title: detail.title,
+        decision_number: detail.decision_number,
+        promulgated_date: detail.promulgated_date,
+        effective_date: detail.effective_date,
+        status: detail.status,
+        domain_slug: detail.domain_slug,
+        legal_issue: detail.legal_issue,
+        situation_summary: detail.situation_summary,
+        legal_solution: detail.legal_solution,
+        source_url: detail.source_url,
+        updated_at: detail.updated_at,
+        legal_basis_count: detail.legal_basis_count,
+        linked_legal_basis_count: detail.linked_legal_basis_count,
+      },
+    ],
+    total: 1,
+    page: 1,
+    limit: 5,
+    facets: {
+      domains: [{ domain_slug: "hinh-su", count: 1 }],
+      statuses: [{ status: "active", count: 1 }],
+      years: [{ year: 2016, count: 1 }],
+    },
+    ...overrides,
+  };
+}
+
+function makeBusinessRiskResponse(
+  overrides?: Partial<CheckBusinessRiskResponse>
+): CheckBusinessRiskResponse {
+  return {
+    tax_code: "0101234567",
+    evaluated_at: "2026-06-15T10:00:00Z",
+    entity_profile: {
+      entity_kind: "enterprise",
+      official_name: "Công ty TNHH Thương mại <Minh & Anh>",
+      official_address: "Số 10 Phố Huế, Hà Nội",
+      tax_department: "Chi cục Thuế khu vực I",
+      tax_status_code: "00",
+      tax_status_verbatim: "NNT đang hoạt động (đã được cấp GCN ĐKT)",
+      primary_industry: { code: "4690", name: "Bán buôn tổng hợp" },
+      industries: [{ code: "4690", name: "Bán buôn tổng hợp" }],
+      provider: "casso_idkit",
+      degraded: false,
+      fetched_at: "2026-06-15T09:59:00Z",
+    },
+    overall_status: "no_adverse_record",
+    confirmed_signals: [],
+    upcoming_notices: [],
+    fuzzy_candidates: [],
+    official_deep_links: {
+      gdt_taxpayer_lookup: "https://tracuunnt.gdt.gov.vn/tcnnt/mstdn.jsp",
+      gdt_invoice_risk_lookup: "https://hoadondientu.gdt.gov.vn/",
+      gdt_public_disclosure: "https://www.gdt.gov.vn/",
+      moj_secured_transactions: "https://dktructuyen.moj.gov.vn/",
+      procurement_violators: "https://muasamcong.mpi.gov.vn/",
+      court_judgments_search: "https://congbobanan.toaan.gov.vn/",
+    },
+    coverage_disclaimers: [
+      "Dữ liệu tổng hợp từ nguồn công khai của cơ quan nhà nước.",
+    ],
+    ...overrides,
+  };
+}
+
+function makeInvoiceVendorRiskResponse(
+  overrides?: Partial<CheckInvoiceVendorRiskResponse>
+): CheckInvoiceVendorRiskResponse {
+  return {
+    tax_code: "0101234567",
+    invoice_date: "2025-06-15",
+    temporal_verdict: "no_notice_recorded_verify_directly",
+    applicable_regime: {
+      regime_label: "Nghị định 123/2020/NĐ-CP & Luật Thuế GTGT 48/2024/QH15",
+      gate4_approved: true,
+      cashless_threshold_vnd: 5_000_000,
+      cashless_proof_required: "mandatory",
+    },
+    earliest_subsequent_adverse_notice_date: null,
+    triggering_notices: [],
+    statutory_citations: [
+      {
+        node_uri: "vn/nd/2020/123-nd-cp/art-10",
+        doc_number: "123/2020/NĐ-CP",
+        heading: "Điều 10. Nội dung của hóa đơn",
+      },
+    ],
+    explanatory_dossier_checklist: [],
+    warnings: [],
+    business_risk_summary: makeBusinessRiskResponse(),
+    ...overrides,
+  };
+}
+
 function makeTelegramUpdate(text: string, chatType = "private"): TelegramUpdate {
   return {
     update_id: 1001,
@@ -154,6 +305,15 @@ function createMockLawClient(partial?: Partial<LawApiClient>): LawApiClient {
       partial?.checkEffectiveness ?? (async () => makeEffectivenessResponse()),
     verifyCitation:
       partial?.verifyCitation ?? (async () => makeVerifyCitationResponse()),
+    searchCaseLawPrecedents:
+      partial?.searchCaseLawPrecedents ?? (async () => makeCaseLawSearchOutput()),
+    getCaseLawPrecedent:
+      partial?.getCaseLawPrecedent ?? (async () => makeCaseLawDetail()),
+    checkBusinessRisk:
+      partial?.checkBusinessRisk ?? (async () => makeBusinessRiskResponse()),
+    checkInvoiceVendorRisk:
+      partial?.checkInvoiceVendorRisk ??
+      (async () => makeInvoiceVendorRiskResponse()),
   };
 }
 
@@ -221,6 +381,9 @@ test("/start and /help respond with bilingual commands, examples, and luat.app d
     assert.ok(body.includes("/tra"));
     assert.ok(body.includes("/hieuluc"));
     assert.ok(body.includes("/xacminh"));
+    assert.ok(body.includes("/anle"));
+    assert.ok(body.includes("/mst"));
+    assert.ok(body.includes("/hoadon"));
     assert.ok(body.includes("https://luat.app"));
     assert.ok(body.includes("không phải tư vấn pháp lý"));
   }
@@ -376,7 +539,7 @@ test("/xacminh verifies citation and displays clear verdict badge", async () => 
 });
 
 test("empty argument hints, unknown command, and non-command messages behave cleanly", async () => {
-  for (const emptyCmd of ["/tra", "/hieuluc", "/xacminh"]) {
+  for (const emptyCmd of ["/tra", "/hieuluc", "/xacminh", "/anle", "/mst", "/hoadon"]) {
     let apiCalled = false;
     const spy = createSpyTelegram();
     await handleTelegramUpdate(makeTelegramUpdate(emptyCmd), {
@@ -392,6 +555,22 @@ test("empty argument hints, unknown command, and non-command messages behave cle
         verifyCitation: async () => {
           apiCalled = true;
           return makeVerifyCitationResponse();
+        },
+        searchCaseLawPrecedents: async () => {
+          apiCalled = true;
+          return makeCaseLawSearchOutput();
+        },
+        getCaseLawPrecedent: async () => {
+          apiCalled = true;
+          return makeCaseLawDetail();
+        },
+        checkBusinessRisk: async () => {
+          apiCalled = true;
+          return makeBusinessRiskResponse();
+        },
+        checkInvoiceVendorRisk: async () => {
+          apiCalled = true;
+          return makeInvoiceVendorRiskResponse();
         },
       }),
       telegram: spy.sender,
@@ -646,6 +825,10 @@ test("createTelegramClient, startPolling AbortSignal shutdown, and loadBotConfig
   assert.equal(typeof realClient.searchLaws, "function");
   assert.equal(typeof realClient.checkEffectiveness, "function");
   assert.equal(typeof realClient.verifyCitation, "function");
+  assert.equal(typeof realClient.searchCaseLawPrecedents, "function");
+  assert.equal(typeof realClient.getCaseLawPrecedent, "function");
+  assert.equal(typeof realClient.checkBusinessRisk, "function");
+  assert.equal(typeof realClient.checkInvoiceVendorRisk, "function");
 });
 
 test("/hieuluc unresolvable citation and empty /tra results render helpful Vietnamese guidance", async () => {
@@ -689,4 +872,387 @@ test("/hieuluc unresolvable citation and empty /tra results render helpful Vietn
   });
   assert.ok(spy.sent[1]!.text.includes("Không tìm thấy điều khoản khớp"));
   assert.ok(spy.sent[1]!.text.includes("https://luat.app"));
+});
+
+test("validators: MST (10, 10-3, 12 CCCD), ISO calendar date, case-law slug, and anle.toaan.gov.vn URL", () => {
+  assert.equal(isValidVietnameseTaxCode("0101234567"), true);
+  assert.equal(isValidVietnameseTaxCode("0101234567-001"), true);
+  assert.equal(isValidVietnameseTaxCode("001090123456"), true);
+  assert.equal(isValidVietnameseTaxCode("010123456"), false);
+  assert.equal(isValidVietnameseTaxCode("01012345678"), false);
+  assert.equal(isValidVietnameseTaxCode("0101234567-01"), false);
+  assert.equal(isValidVietnameseTaxCode("010123456A"), false);
+
+  assert.equal(isValidIsoCalendarDate("2025-06-15"), true);
+  assert.equal(isValidIsoCalendarDate("2024-02-29"), true);
+  assert.equal(isValidIsoCalendarDate("2025-02-29"), false);
+  assert.equal(isValidIsoCalendarDate("2025-02-30"), false);
+  assert.equal(isValidIsoCalendarDate("15-06-2025"), false);
+
+  assert.equal(isCaseLawSlugInput("an-le-so-01-2016-al"), true);
+  assert.equal(isCaseLawSlugInput("AN-LE-SO-70-2023-AL"), true);
+  assert.equal(isCaseLawSlugInput("thue"), false);
+  assert.equal(isCaseLawSlugInput("thue-gtgt"), false);
+  assert.equal(isCaseLawSlugInput("hop-dong"), false);
+  assert.equal(isCaseLawSlugInput("tranh chấp đất đai"), false);
+  assert.equal(isCaseLawSlugInput("-an-le-01"), false);
+
+  assert.equal(
+    sanitizeAnLeOfficialUrl("https://anle.toaan.gov.vn/webcenter/portal/anle/home"),
+    "https://anle.toaan.gov.vn/webcenter/portal/anle/home"
+  );
+  assert.equal(sanitizeAnLeOfficialUrl("http://anle.toaan.gov.vn/anle"), null);
+  assert.equal(sanitizeAnLeOfficialUrl("https://anle.toaan.gov.vn.evil.example/a"), null);
+  assert.equal(sanitizeAnLeOfficialUrl("https://user:pass@anle.toaan.gov.vn/a"), null);
+  assert.equal(sanitizeAnLeOfficialUrl("javascript:alert(1)"), null);
+});
+
+test("/anle <query> searches precedents, escapes HTML, verifies official URL, and includes statutory hierarchy disclaimer", async () => {
+  const searchCalls: Array<{ q?: string; limit?: number }> = [];
+  const spy = createSpyTelegram();
+  const baseItem = makeCaseLawSearchOutput().items[0]!;
+  const client = createMockLawClient({
+    async searchCaseLawPrecedents(input) {
+      searchCalls.push({ q: input?.q, limit: input?.limit });
+      return makeCaseLawSearchOutput({
+        total: 2,
+        items: [
+          baseItem,
+          {
+            ...baseItem,
+            id: "id-2",
+            slug: "an-le-so-02-2016-al",
+            precedent_number: "Án lệ số 02/2016/AL",
+            status: "superseded",
+            source_url: "https://spoofed.example.com/fake-anle",
+          },
+        ],
+      });
+    },
+  });
+
+  const res = await handleTelegramUpdate(
+    makeTelegramUpdate("/anle tranh chấp đất đai"),
+    { lawClient: client, telegram: spy.sender }
+  );
+
+  assert.equal(res.handled, true);
+  assert.equal(res.command, "anle");
+  assert.deepEqual(searchCalls, [{ q: "tranh chấp đất đai", limit: 5 }]);
+  const text = spy.sent[0]!.text;
+  assert.ok(text.includes("Án lệ số 01/2016/AL"));
+  assert.ok(text.includes("&lt;tình tiết tăng nặng&gt; &amp; đồng phạm"));
+  assert.ok(text.includes("Đang áp dụng (active)"));
+  assert.ok(text.includes("Đã bị thay thế (superseded)"));
+  assert.ok(text.includes("https://anle.toaan.gov.vn/"));
+  assert.ok(!text.includes("spoofed.example.com"));
+  assert.ok(text.includes("không thay thế văn bản quy phạm pháp luật"));
+});
+
+test("/anle <slug> calls getCaseLawPrecedent and renders revoked status + verified URL + disclaimer", async () => {
+  const slugs: string[] = [];
+  const spy = createSpyTelegram();
+  const client = createMockLawClient({
+    async getCaseLawPrecedent(slug) {
+      slugs.push(slug);
+      return makeCaseLawDetail({
+        slug,
+        precedent_number: "Án lệ số 08/2016/AL",
+        status: "revoked",
+      });
+    },
+  });
+
+  const res = await handleTelegramUpdate(
+    makeTelegramUpdate("/anle AN-LE-SO-08-2016-AL"),
+    { lawClient: client, telegram: spy.sender }
+  );
+
+  assert.equal(res.handled, true);
+  assert.equal(res.command, "anle");
+  assert.deepEqual(slugs, ["an-le-so-08-2016-al"]);
+  const text = spy.sent[0]!.text;
+  assert.ok(text.includes("Án lệ số 08/2016/AL"));
+  assert.ok(text.includes("Đã bãi bỏ (revoked)"));
+  assert.ok(text.includes("vn/bl/1999/15-1999-qh10/art-93"));
+  assert.ok(text.includes("https://anle.toaan.gov.vn/"));
+  assert.ok(text.includes("không thay thế văn bản quy phạm pháp luật"));
+
+  // Slug 404 falls back cleanly to keyword search
+  const fallbackSearches: string[] = [];
+  const fallbackSpy = createSpyTelegram();
+  await handleTelegramUpdate(makeTelegramUpdate("/anle an-le-999-2099-al"), {
+    lawClient: createMockLawClient({
+      async getCaseLawPrecedent() {
+        throw new DosLawApiError("Not found", 404, { error: { code: "NOT_FOUND" } }, "NOT_FOUND");
+      },
+      async searchCaseLawPrecedents(input) {
+        fallbackSearches.push(input?.q ?? "");
+        return makeCaseLawSearchOutput();
+      },
+    }),
+    telegram: fallbackSpy.sender,
+  });
+  assert.deepEqual(fallbackSearches, ["an-le-999-2099-al"]);
+  assert.ok(fallbackSpy.sent[0]!.text.includes("Tra cứu Án lệ TANDTC"));
+});
+
+test("/mst validates 10, 10-3, 12-digit CCCD MSTs, renders PASS vs HOLD, and fails closed on errors", async () => {
+  // 1. Invalid MST rejected locally without calling API
+  let called = false;
+  const invalidSpy = createSpyTelegram();
+  await handleTelegramUpdate(makeTelegramUpdate("/mst 12345"), {
+    lawClient: createMockLawClient({
+      checkBusinessRisk: async () => {
+        called = true;
+        return makeBusinessRiskResponse();
+      },
+    }),
+    telegram: invalidSpy.sender,
+  });
+  assert.equal(called, false);
+  assert.ok(invalidSpy.sent[0]!.text.includes("Mã số thuế không hợp lệ"));
+
+  // 2. Valid 10-3 branch MST -> PASS
+  const passSpy = createSpyTelegram();
+  const seenCodes: string[] = [];
+  await handleTelegramUpdate(makeTelegramUpdate("/mst 0101234567-001"), {
+    lawClient: createMockLawClient({
+      checkBusinessRisk: async (req) => {
+        seenCodes.push(req.tax_code);
+        return makeBusinessRiskResponse({ tax_code: req.tax_code });
+      },
+    }),
+    telegram: passSpy.sender,
+  });
+  assert.deepEqual(seenCodes, ["0101234567-001"]);
+  assert.ok(passSpy.sent[0]!.text.includes("ĐẠT (PASS)"));
+  assert.ok(passSpy.sent[0]!.text.includes("&lt;Minh &amp; Anh&gt;"));
+
+  // 3. Valid 12-digit CCCD MST with adverse bulletin -> HOLD
+  const holdSpy = createSpyTelegram();
+  await handleTelegramUpdate(makeTelegramUpdate("/mst 001090123456"), {
+    lawClient: createMockLawClient({
+      checkBusinessRisk: async (req) =>
+        makeBusinessRiskResponse({
+          tax_code: req.tax_code,
+          overall_status: "adverse_bulletin_recorded",
+          entity_profile: {
+            ...makeBusinessRiskResponse().entity_profile,
+            entity_kind: "household",
+            tax_status_code: "06",
+            tax_status_verbatim: "NNT không hoạt động tại địa chỉ đã đăng ký",
+          },
+          confirmed_signals: [
+            {
+              record_id: "rec-1",
+              notice_type: "tax_abandoned_address",
+              source_name: "Tổng cục Thuế",
+              notice_number: "TB-123/CCT",
+              issuing_authority: "Chi cục Thuế Ba Đình",
+              notice_date: "2026-01-10",
+              effective_from: "2026-01-10",
+              effective_to: null,
+              status_summary_verbatim: "Bỏ địa chỉ kinh doanh <rủi ro cao>",
+              amount_vnd: null,
+              source_url: "https://tracuunnt.gdt.gov.vn/notice/123",
+              synced_at: "2026-06-15T00:00:00Z",
+              match_confidence: "exact_mst",
+              is_active: true,
+            },
+          ],
+        }),
+    }),
+    telegram: holdSpy.sender,
+  });
+  assert.ok(holdSpy.sent[0]!.text.includes("CHẶN THANH TOÁN (HOLD)"));
+  assert.ok(holdSpy.sent[0]!.text.includes("&lt;rủi ro cao&gt;"));
+
+  // 4. Fail-closed HOLD on API/network error + secret redaction
+  const errSpy = createSpyTelegram();
+  const res = await handleTelegramUpdate(makeTelegramUpdate("/mst 0101234567"), {
+    lawClient: createMockLawClient({
+      checkBusinessRisk: async () => {
+        throw new TypeError(`fetch failed using ${FAKE_DOS_API_KEY}`);
+      },
+    }),
+    telegram: errSpy.sender,
+    secrets: [FAKE_BOT_TOKEN, FAKE_DOS_API_KEY],
+  });
+  assert.equal(res.error, true);
+  assert.ok(errSpy.sent[0]!.text.includes("CHẶN THANH TOÁN (HOLD)"));
+  assert.ok(!errSpy.sent[0]!.text.includes(FAKE_DOS_API_KEY));
+});
+
+test("/hoadon parses arguments, preserves point-in-time issued_before_notice, renders HOLD vs PASS, and fails closed", async () => {
+  // 1. Argument parsing checks
+  const parsedFull = parseInvoiceCommandArgs(
+    "0101234567 2025-06-15 vat_einvoice 25000000"
+  );
+  assert.equal(parsedFull.ok, true);
+  if (parsedFull.ok) {
+    assert.deepEqual(parsedFull.params, {
+      tax_code: "0101234567",
+      invoice_date: "2025-06-15",
+      invoice_type: "vat_einvoice",
+      invoice_amount_vnd: 25_000_000,
+    });
+  }
+
+  const parsedAmountOnly = parseInvoiceCommandArgs("0101234567 2025-06-15 15,000,000");
+  assert.equal(parsedAmountOnly.ok, true);
+  if (parsedAmountOnly.ok) {
+    assert.deepEqual(parsedAmountOnly.params, {
+      tax_code: "0101234567",
+      invoice_date: "2025-06-15",
+      invoice_amount_vnd: 15_000_000,
+    });
+  }
+
+  // Vietnamese dot thousands separators must never be misparsed as decimals
+  const parsedDotThousands20k = parseInvoiceCommandArgs("0101234567 2025-06-15 20.000");
+  assert.equal(parsedDotThousands20k.ok, true);
+  if (parsedDotThousands20k.ok) {
+    assert.equal(parsedDotThousands20k.params.invoice_amount_vnd, 20_000);
+  }
+  const parsedDotThousands25m = parseInvoiceCommandArgs(
+    "0101234567 2025-06-15 vat_einvoice 25.000.000"
+  );
+  assert.equal(parsedDotThousands25m.ok, true);
+  if (parsedDotThousands25m.ok) {
+    assert.equal(parsedDotThousands25m.params.invoice_amount_vnd, 25_000_000);
+  }
+  assert.equal(parseInvoiceCommandArgs("0101234567 2025-06-15 20.5").ok, false);
+  assert.equal(parseInvoiceCommandArgs("0101234567 2025-06-15 20.000.00").ok, false);
+
+  const parsedBadDate = parseInvoiceCommandArgs("0101234567 2025-02-30");
+  assert.equal(parsedBadDate.ok, false);
+
+  // 2. Clean invoice -> PASS
+  const passSpy = createSpyTelegram();
+  await handleTelegramUpdate(
+    makeTelegramUpdate("/hoadon 0101234567 2025-06-15 vat_einvoice 25000000"),
+    {
+      lawClient: createMockLawClient(),
+      telegram: passSpy.sender,
+    }
+  );
+  assert.ok(passSpy.sent[0]!.text.includes("ĐẠT (PASS)"));
+  assert.ok(passSpy.sent[0]!.text.includes("5.000.000 đ"));
+
+  // 3. Point-in-time issued_before_notice preserved (even when seller currently has adverse status)
+  const beforeNoticeSpy = createSpyTelegram();
+  await handleTelegramUpdate(
+    makeTelegramUpdate("/hoadon 0101234567 2025-03-01 vat_einvoice 10000000"),
+    {
+      lawClient: createMockLawClient({
+        checkInvoiceVendorRisk: async (req) =>
+          makeInvoiceVendorRiskResponse({
+            tax_code: req.tax_code,
+            invoice_date: req.invoice_date,
+            temporal_verdict: "issued_before_notice",
+            earliest_subsequent_adverse_notice_date: "2025-08-01",
+            explanatory_dossier_checklist: [
+              {
+                item_code: "bank_slip",
+                title_vi: "Chứng từ thanh toán không dùng tiền mặt",
+                required_level: "mandatory",
+                notes_vi: "Lưu ủy nhiệm chi / sao kê ngân hàng <bản gốc>",
+              },
+            ],
+            business_risk_summary: makeBusinessRiskResponse({
+              overall_status: "adverse_bulletin_recorded",
+              entity_profile: {
+                ...makeBusinessRiskResponse().entity_profile,
+                tax_status_code: "06",
+              },
+            }),
+          }),
+      }),
+      telegram: beforeNoticeSpy.sender,
+    }
+  );
+  const beforeText = beforeNoticeSpy.sent[0]!.text;
+  assert.ok(beforeText.includes("issued_before_notice"));
+  assert.ok(beforeText.includes("ĐẠT (PASS — issued_before_notice)"));
+  assert.ok(!beforeText.includes("CHẶN THANH TOÁN (HOLD)"));
+  assert.ok(beforeText.includes("2025-08-01"));
+  assert.ok(beforeText.includes("&lt;bản gốc&gt;"));
+
+  // 4. Issued during adverse notice window -> HOLD
+  const holdSpy = createSpyTelegram();
+  await handleTelegramUpdate(
+    makeTelegramUpdate("/hoadon 0101234567 2025-09-01 pos_cash_register 8000000"),
+    {
+      lawClient: createMockLawClient({
+        checkInvoiceVendorRisk: async (req) =>
+          makeInvoiceVendorRiskResponse({
+            tax_code: req.tax_code,
+            invoice_date: req.invoice_date,
+            temporal_verdict: "issued_during_adverse_notice_window",
+            triggering_notices: [
+              {
+                record_id: "trig-1",
+                notice_type: "tax_high_risk_invoice",
+                source_name: "Tổng cục Thuế",
+                notice_number: "TB-999/CT",
+                issuing_authority: "Cục Thuế TP.HCM",
+                notice_date: "2025-08-01",
+                effective_from: "2025-08-01",
+                effective_to: null,
+                status_summary_verbatim: "Người bán thuộc danh sách rủi ro cao về hóa đơn",
+                amount_vnd: null,
+                source_url: "https://hoadondientu.gdt.gov.vn/notice/999",
+                synced_at: "2026-06-15T00:00:00Z",
+                match_confidence: "exact_mst",
+                is_active: true,
+              },
+            ],
+          }),
+      }),
+      telegram: holdSpy.sender,
+    }
+  );
+  assert.ok(holdSpy.sent[0]!.text.includes("CHẶN THANH TOÁN (HOLD)"));
+  assert.ok(holdSpy.sent[0]!.text.includes("TB-999/CT"));
+
+  // 4b. Degraded business_risk_summary under no_notice_recorded_verify_directly -> fail-closed HOLD
+  const degradedSpy = createSpyTelegram();
+  await handleTelegramUpdate(
+    makeTelegramUpdate("/hoadon 0101234567 2025-06-15 vat_einvoice 25000000"),
+    {
+      lawClient: createMockLawClient({
+        checkInvoiceVendorRisk: async () =>
+          makeInvoiceVendorRiskResponse({
+            temporal_verdict: "no_notice_recorded_verify_directly",
+            business_risk_summary: makeBusinessRiskResponse({
+              entity_profile: {
+                ...makeBusinessRiskResponse().entity_profile,
+                degraded: true,
+              },
+            }),
+          }),
+      }),
+      telegram: degradedSpy.sender,
+    }
+  );
+  assert.ok(degradedSpy.sent[0]!.text.includes("CHẶN THANH TOÁN (HOLD)"));
+
+  // 5. Fail-closed HOLD on API 503 error
+  const failSpy = createSpyTelegram();
+  const failRes = await handleTelegramUpdate(
+    makeTelegramUpdate("/hoadon 0101234567 2025-09-01"),
+    {
+      lawClient: createMockLawClient({
+        checkInvoiceVendorRisk: async () => {
+          throw new DosLawApiError("Service unavailable", 503, {
+            error: { code: "INTERNAL_ERROR" },
+          });
+        },
+      }),
+      telegram: failSpy.sender,
+    }
+  );
+  assert.equal(failRes.error, true);
+  assert.ok(failSpy.sent[0]!.text.includes("CHẶN THANH TOÁN (HOLD)"));
 });
