@@ -1,0 +1,87 @@
+name: "DOS Legal Watch Digest"
+description: "Audit watched Vietnamese Canonical ELI/AKN URIs for effectiveness changes, regulatory impact, and Supreme Court Precedents (Án lệ TANDTC)."
+author: "DOS.AI"
+branding:
+  icon: "bell"
+  color: "blue"
+
+inputs:
+  doc-uris:
+    description: "Newline or comma-separated Vietnamese Canonical ELI/AKN URIs to watch (e.g. vn/nd/2020/123-nd-cp, vn/bl/2015/91-2015-qh13/art-10)."
+    required: true
+  as-of-date:
+    description: "Optional ISO-8601 date (YYYY-MM-DD) for point-in-time effectiveness and regulatory impact checks (defaults to today UTC+7 in live mode)."
+    required: false
+    default: ""
+  include-precedents:
+    description: "Query linked Supreme People's Court Precedents (Án lệ TANDTC) via GET /case-law?doc_uri=... in live mode."
+    required: false
+    default: "true"
+  include-impact:
+    description: "Query regulatory impact assessment via POST /compliance/impact in live mode, preserving strict VBHN separation."
+    required: false
+    default: "true"
+  api-key:
+    description: "Optional DOS.AI API key (dos_sk_...). Runs offline Canonical URI validation when omitted unless require-live is true."
+    required: false
+    default: ""
+  base-url:
+    description: "DOS Legal Core REST API v1 base URL (https:// or local loopback only)."
+    required: false
+    default: "https://api.dos.ai/v1/law"
+  fail-on-changes:
+    description: "Fail the step (exit 1) when effectiveness or regulatory impact changes are detected across watched URIs."
+    required: false
+    default: "false"
+  summary:
+    description: "Write a bilingual (EN/VI) Markdown Legal Watch Digest table to $GITHUB_STEP_SUMMARY."
+    required: false
+    default: "true"
+  require-live:
+    description: "Fail closed if api-key is not provided instead of falling back to offline mode."
+    required: false
+    default: "false"
+
+outputs:
+  watched:
+    description: "Total unique Canonical ELI/AKN URIs watched."
+    value: ${{ steps.watch.outputs.watched }}
+  changed:
+    description: "Number of watched URIs with effectiveness or regulatory impact changes detected (0 in offline mode)."
+    value: ${{ steps.watch.outputs.changed }}
+  precedents:
+    description: "Number of unique validated Supreme People's Court Precedents (Án lệ TANDTC) linked to watched URIs (0 in offline mode)."
+    value: ${{ steps.watch.outputs.precedents }}
+  report-json:
+    description: "Structured JSON digest report covering effectiveness, regulatory impact (with VBHN separation), and linked precedents."
+    value: ${{ steps.watch.outputs.report-json }}
+
+runs:
+  using: "composite"
+  steps:
+    - id: check-node
+      shell: bash
+      run: |
+        if command -v node >/dev/null 2>&1 && node -e 'process.exit(Number(process.versions.node.split(".")[0]) >= 22 ? 0 : 1)'; then
+          echo "ok=true" >> "$GITHUB_OUTPUT"
+        else
+          echo "ok=false" >> "$GITHUB_OUTPUT"
+        fi
+    - if: steps.check-node.outputs.ok != 'true'
+      uses: actions/setup-node@v4
+      with:
+        node-version: "22"
+    - id: watch
+      shell: bash
+      env:
+        ACTION_PATH: ${{ github.action_path }}
+        INPUT_DOC_URIS: ${{ inputs.doc-uris }}
+        INPUT_AS_OF_DATE: ${{ inputs.as-of-date }}
+        INPUT_INCLUDE_PRECEDENTS: ${{ inputs.include-precedents }}
+        INPUT_INCLUDE_IMPACT: ${{ inputs.include-impact }}
+        INPUT_API_KEY: ${{ inputs.api-key }}
+        INPUT_BASE_URL: ${{ inputs.base-url }}
+        INPUT_FAIL_ON_CHANGES: ${{ inputs.fail-on-changes }}
+        INPUT_SUMMARY: ${{ inputs.summary }}
+        INPUT_REQUIRE_LIVE: ${{ inputs.require-live }}
+      run: node "$ACTION_PATH/run-action.mjs"
