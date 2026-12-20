@@ -1,0 +1,35 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net8.0</TargetFramework>
+    <RollForward>Major</RollForward>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <PackAsTool>true</PackAsTool>
+    <ToolCommandName>dos-law-check</ToolCommandName>
+    <PackageId>Dos.Law.Cli</PackageId>
+    <Version>0.27.0</Version>
+    <Authors>DOS</Authors>
+    <Company>DOS</Company>
+    <Description>Zero-dependency .NET 8+ CLI global tool (dos-law-check) for the DOS Legal Core REST v1 API and Streamable HTTP MCP 2025-03-26 endpoint.</Description>
+    <PackageLicenseExpression>Apache-2.0</PackageLicenseExpression>
+    <PackageProjectUrl>https://luat.app/api-mcp</PackageProjectUrl>
+    <RepositoryUrl>https://github.com/DOS/Luat</RepositoryUrl>
+    <RepositoryType>git</RepositoryType>
+    <PackageTags>dos;luat;vietnam;law;legal;mcp;cli;tool</PackageTags>
+    <PackageReadmeFile>README.md</PackageReadmeFile>
+    <Deterministic>true</Deterministic>
+    <ContinuousIntegrationBuild Condition="'$(GITHUB_ACTIONS)' == 'true'">true</ContinuousIntegrationBuild>
+    <PublishRepositoryUrl>true</PublishRepositoryUrl>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <None Include="..\..\README.md" Pack="true" PackagePath="\" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\Dos.Law\Dos.Law.csproj" />
+  </ItemGroup>
+
+</Project>
