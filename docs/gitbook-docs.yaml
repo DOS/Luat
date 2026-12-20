@@ -1,0 +1,20 @@
+$schema: https://api.gitbook.com/gitbook-docs.yaml
+site:
+  title: Luat
+  structure:
+    - type: space
+      key: space-1
+      title: Luat EN
+      path: luat-en
+      content:
+        directory: ./docs/en
+        language: en
+    - type: space
+      key: space-2
+      title: Luật VI
+      path: luat-vi
+      default: true
+      draft: true
+      content:
+        directory: ./docs/vi
+        language: vi
