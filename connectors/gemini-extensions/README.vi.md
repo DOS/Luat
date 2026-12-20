@@ -2,10 +2,10 @@
 
 > **Ngôn ngữ / Language:** Tiếng Việt | [English](./README.md)
 
-**Gói mở rộng chính thức cho Gemini CLI** và **mẫu cấu hình công cụ cho Vertex AI Agent Builder / Gemini** (`Apache-2.0`, phiên bản `0.17.0`) cung cấp **trí tuệ pháp lý Việt Nam song thời (bitemporal), đánh giá tác động pháp lý và kiểm tra rủi ro doanh nghiệp** qua **[Luat.app API & MCP](https://luat.app/api-mcp)** (`https://api.dos.ai/mcp/law`, chuẩn `MCP 2025-03-26`, 16 công cụ chuẩn) và OpenAPI v1 REST API (`https://api.dos.ai/v1/law`).
+**Gói mở rộng chính thức cho Gemini CLI** và **mẫu cấu hình công cụ cho Vertex AI Agent Builder / Gemini** (`Apache-2.0`, phiên bản `0.18.0`) cung cấp **trí tuệ pháp lý Việt Nam song thời (bitemporal), đánh giá tác động pháp lý và kiểm tra rủi ro doanh nghiệp** qua **[Luat.app API & MCP](https://luat.app/api-mcp)** (`https://api.dos.ai/mcp/law`, chuẩn `MCP 2025-03-26`, 16 công cụ chuẩn) và OpenAPI v1 REST API (`https://api.dos.ai/v1/law`).
 
 Thành phần đi kèm:
-- [`gemini-extension.json`](./gemini-extension.json) — Manifest của Gemini CLI Extension (`name: "dos-law"`, `version: "0.17.0"`, `contextFileName: "GEMINI.md"`, kết nối Streamable HTTP MCP tới `https://api.dos.ai/mcp/law`)
+- [`gemini-extension.json`](./gemini-extension.json) — Manifest của Gemini CLI Extension (`name: "dos-law"`, `version: "0.18.0"`, `contextFileName: "GEMINI.md"`, kết nối Streamable HTTP MCP tới `https://api.dos.ai/mcp/law`)
 - [`GEMINI.md`](./GEMINI.md) — Bộ quy tắc ngữ cảnh kiểm soát chặt (fail-closed) cho pháp luật Việt Nam: bắt buộc Canonical ELI/AKN URI + `version_id` bất biến, `as_of_date`, `impact_basis`, tách biệt VBHN (`consolidated_source_doc_*`) với văn bản sửa đổi trực tiếp (`operative_amending_acts`), và cổng chặn tự động `EXECUTION_GATE_BLOCKED` cho tuân thủ & rủi ro nhà cung cấp
 - [`vertex-ai-tool.json`](./vertex-ai-tool.json) — Cấu hình công cụ cho Vertex AI Agent Builder / Gemini Function Calling trỏ tới `https://api.dos.ai/v1/law`, `https://api.dos.ai/mcp/law` và đầy đủ 16 công cụ chuẩn từ [`mcp/tools.json`](../../mcp/tools.json)
 

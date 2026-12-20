@@ -19,7 +19,7 @@ This roadmap tracks the **DOS Legal Open Ecosystem (`DOS/Luat`)** — public SDK
 
 ---
 
-## Shipped Milestones (`v0.1.0` – `v0.17.0`)
+## Shipped Milestones (`v0.1.0` – `v0.18.0`)
 
 ### `v0.1.0` (2026-12-11) — Specs, MCP, TS/Python SDKs & Conformance Foundation
 - Established Closed Core + Open Ecosystem (`Apache-2.0`) repository layout and boundary guards.
@@ -194,6 +194,19 @@ All Wave `v0.8.0` deliverables are **Shipped / Ready** on `main` (release-ready 
 | **Reusable Legal Watch Digest GitHub Action (`actions/legal-watch-digest/`)** | [`#252`](https://github.com/DOS/Luat/issues/252) (PR `#258`) | **Shipped:** Added zero-dependency composite GitHub Action monitoring watched Canonical URIs for effectiveness, regulatory impact (VBHN separation), and Án lệ TANDTC with offline dry-run, `require-live`, SSRF protection, and unit tests. |
 | **Reusable Vendor & Invoice Risk Gate GitHub Action & Workflow Templates (`actions/vendor-risk-gate/`, `workflows/github-actions/`)** | [`#253`](https://github.com/DOS/Luat/issues/253) (PR `#259`) | **Shipped:** Added composite GitHub Action gating MST lists & CSV/JSON vendor/invoice manifests (path-traversal/symlink & SSRF guards, fail-closed exit codes) plus `weekly-legal-watch-digest.yml` and `pr-vendor-risk-and-citation-gate.yml`. |
 | **Wave `v0.17.0` Offline Automation Tests, CI & Validator Wiring, Docs Portal & `0.17.0` Prep** | [`#254`](https://github.com/DOS/Luat/issues/254) | **Shipped:** Added `tests/workflows-legal-automation.test.mjs` and `tests/legal-automation-actions.test.mjs` (Node `vm` + loopback mock + subprocess), wired into `.github/workflows/ci.yml` & `scripts/validate-specs.mjs`, updated bilingual docs & Docs Portal (`site/**`), and bumped all 17+ version anchors to `0.17.0`. |
+
+---
+
+### `v0.18.0` (2026-12-20) — IDE & Desktop Starters + Production Observability (`VS Code`, `Raycast` & `OpenTelemetry`)
+
+| Deliverable | Tracking | Scope & Status |
+| --- | --- | --- |
+| **VS Code / Cursor / Windsurf Extension Starter (`examples/vscode-extension/`)** | [`#261`](https://github.com/DOS/Luat/issues/261) (PR `#271`) | **Shipped:** Added zero-dependency ESM starter with 4 commands (`searchLaws`, `searchPrecedents`, `verifySelection`, `checkEffectiveness`), Canonical URI hover & diagnostics, `SecretStorage` key management, SSRF/redirect guards, VBHN separation, `anle.toaan.gov.vn` check, and 14 offline tests. |
+| **Raycast Desktop Quick-Lookup Extension Starter (`examples/raycast-extension/`)** | [`#262`](https://github.com/DOS/Luat/issues/262) (PR `#268`) | **Shipped:** Added zero-dependency Node 22 ESM core + TSX adapter with 4 commands (`search-laws`, `search-precedents`, `check-vendor-risk`, `verify-citation`), MST/CCCD validation, SSRF/redirect blocking, fail-closed `HOLD`/`REFUSE` gates, and 22 offline tests. |
+| **OpenTelemetry TypeScript / Node.js Starter (`examples/observability-otel-ts/`)** | [`#263`](https://github.com/DOS/Luat/issues/263) (PR `#267`) | **Shipped:** Added zero-dependency OTLP/HTTP JSON (`/v1/traces`, `/v1/metrics`) + W3C `traceparent` wrapper for `@dos.ai/law`, `dos.law.*` attributes, p50/p95 & risk/evidence metrics aggregator, SSRF/PII redaction guards, and `@opentelemetry/api` adapter template. |
+| **OpenTelemetry Python Starter (`examples/observability-otel-python/`)** | [`#264`](https://github.com/DOS/Luat/issues/264) (PR `#269`) | **Shipped:** Added zero-dependency Python 3.11+ stdlib OTLP/HTTP JSON + W3C `traceparent` wrapper & `dos-law` transport adapter, thread-safe metrics aggregator, strict secret/PII redaction, SSRF/redirect guard, and 10 offline `unittest` checks. |
+| **Bilingual OpenTelemetry & SLO Guide + Go OTel Starter (`docs/{,vi/}observability.md`, `examples/observability-otel-go/`)** | [`#265`](https://github.com/DOS/Luat/issues/265) (PR `#270`) | **Shipped:** Added canonical `dos.law.*` semantic conventions (29 REST ops, 16 MCP tools, 7 webhook events), SLOs & PromQL alerts, OTel Collector config, and zero-dependency Go `http.RoundTripper` + OTLP exporter verified with `go test -race`. |
+| **Wave `v0.18.0` Hygiene Suite, CI & Validator Wiring, Docs Portal & `0.18.0` Prep** | [`#266`](https://github.com/DOS/Luat/issues/266) | **Shipped:** Added `tests/ide-desktop-and-observability.test.mjs`, wired all 5 new starter suites into `.github/workflows/ci.yml` & `scripts/validate-specs.mjs`, updated bilingual docs & Docs Portal (`site/**`), and bumped all 17+ version anchors to `0.18.0`. |
 
 ---
 

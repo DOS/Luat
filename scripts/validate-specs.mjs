@@ -1162,6 +1162,8 @@ const RETIRED_HOST_PREFIXES = [
 const RETIRED_HOST_FILES = new Set([
   "mcp/tools.json",
   "docs/openapi-v1.yaml",
+  "docs/observability.md",
+  "docs/vi/observability.md",
   "connectors/chatgpt/openapi-custom-gpt.json",
   "server.json",
 ]);
@@ -1586,6 +1588,70 @@ if (existsSync(skillsDir)) {
         );
       }
     }
+  }
+}
+
+// 6e. Validate Wave v0.18.0 Observability docs & IDE/Desktop/OTel starters
+for (const [docPath, expectedSwitch] of [
+  ["docs/observability.md", "./vi/observability.md"],
+  ["docs/vi/observability.md", "../observability.md"],
+]) {
+  const fullDocPath = join(ROOT, docPath);
+  assert(existsSync(fullDocPath), `Missing observability guide: ${docPath}`);
+  if (existsSync(fullDocPath)) {
+    const docText = readFileSync(fullDocPath, "utf8");
+    assert(
+      docText.includes(expectedSwitch),
+      `${docPath} missing EN/VI language switcher link (${expectedSwitch})`
+    );
+    assert(
+      docText.includes("https://api.dos.ai/v1/law") &&
+        docText.includes("https://api.dos.ai/mcp/law"),
+      `${docPath} must reference canonical https://api.dos.ai/v1/law and https://api.dos.ai/mcp/law`
+    );
+    assert(
+      !docText.includes("tenant_org_id"),
+      `${docPath} must never expose server-bound tenant_org_id`
+    );
+  }
+}
+
+for (const starterDir of [
+  "examples/vscode-extension",
+  "examples/raycast-extension",
+  "examples/observability-otel-ts",
+  "examples/observability-otel-python",
+  "examples/observability-otel-go",
+]) {
+  const fullStarterDir = join(ROOT, starterDir);
+  assert(existsSync(fullStarterDir), `Missing Wave v0.18.0 starter directory: ${starterDir}`);
+  if (!existsSync(fullStarterDir)) continue;
+  assert(
+    existsSync(join(fullStarterDir, "README.md")) &&
+      existsSync(join(fullStarterDir, "README.vi.md")),
+    `${starterDir} must include bilingual README.md and README.vi.md`
+  );
+  const pkgPath = join(fullStarterDir, "package.json");
+  if (existsSync(pkgPath)) {
+    try {
+      const pkg = JSON.parse(readFileSync(pkgPath, "utf8"));
+      assert(
+        pkg.license === "Apache-2.0" &&
+          !pkg.dependencies &&
+          !pkg.devDependencies,
+        `${starterDir}/package.json must declare Apache-2.0 and zero dependencies/devDependencies`
+      );
+    } catch (err) {
+      assert(false, `${starterDir}/package.json failed JSON.parse: ${err.message}`);
+    }
+  }
+  const goModPath = join(fullStarterDir, "go.mod");
+  if (existsSync(goModPath)) {
+    const goMod = readFileSync(goModPath, "utf8");
+    assert(
+      goMod.includes("replace github.com/DOS/Luat/sdks/go => ../../sdks/go"),
+      `${starterDir}/go.mod must replace local sdks/go`
+    );
   }
 }
 

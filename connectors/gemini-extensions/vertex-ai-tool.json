@@ -2,7 +2,7 @@
   "schemaVersion": "1.0.0",
   "name": "dos-law",
   "displayName": "DOS Law — Vietnamese Bitemporal Legal Intelligence & Business Risk",
-  "version": "0.17.0",
+  "version": "0.18.0",
   "license": "Apache-2.0",
   "description": "Vertex AI Agent Builder and Gemini function-calling tool configuration for DOS Law (https://api.dos.ai/v1/law and https://api.dos.ai/mcp/law) covering all 16 canonical Vietnamese legal, Supreme Court Precedents (Án lệ TANDTC), regulatory impact, and business risk tools.",
   "endpoints": {

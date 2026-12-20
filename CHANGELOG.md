@@ -6,6 +6,19 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.18.0] - 2026-12-20
+
+### Added
+- **VS Code / Cursor / Windsurf Extension Starter (`examples/vscode-extension/`):** Added zero-dependency ESM extension starter implementing 4 commands (`dosLaw.searchLaws`, `dosLaw.searchPrecedents`, `dosLaw.verifySelection`, `dosLaw.checkEffectiveness`), Canonical ELI/AKN URI `HoverProvider` & `DiagnosticCollection`, VS Code `SecretStorage` API key storage, application-scoped `baseUrl` pinning with SSRF/redirect guards, VBHN separation, strict `https://anle.toaan.gov.vn/` precedent URL verification, and offline loopback unit tests (`#261`, PR `#271`).
+- **Raycast Desktop Quick-Lookup Extension Starter (`examples/raycast-extension/`):** Added zero-dependency Node 22 ESM core + React/Raycast TSX adapter implementing 4 commands (`search-laws`, `search-precedents`, `check-vendor-risk`, `verify-citation`), strict HTTPS/loopback SSRF & redirect blocking, secret redaction, Vietnamese MST/CCCD validation, fail-closed `HOLD`/`REFUSE` gates, and 22 offline unit tests (`#262`, PR `#268`).
+- **OpenTelemetry TypeScript / Node.js Starter (`examples/observability-otel-ts/`):** Added zero-dependency OTLP/HTTP JSON (`/v1/traces`, `/v1/metrics`) + W3C `traceparent`/`tracestate` wrapper for `@dos.ai/law` (REST & MCP), canonical `dos.law.*` semantic attributes, in-memory p50/p95 & `insufficient_evidence`/`risk_hold` metrics aggregator, SSRF/redirect guard, secret & taxpayer PII redaction, and optional `@opentelemetry/api` adapter template (`#263`, PR `#267`).
+- **OpenTelemetry Python Starter (`examples/observability-otel-python/`):** Added zero-dependency Python 3.11+ stdlib OTLP/HTTP JSON + W3C `traceparent` wrapper and `dos-law` transport adapter, thread-safe metrics aggregation, strict secret & taxpayer PII redaction, SSRF/redirect guard, optional `opentelemetry-sdk` adapter template, and offline `unittest` suite (`#264`, PR `#269`).
+- **Bilingual OpenTelemetry & SLO Guide + Go OTel Starter (`docs/{,vi/}observability.md`, `examples/observability-otel-go/`):** Added canonical `dos.law.*` semantic conventions for all 29 REST operations, 16 MCP tools, and 7 Legal Watch webhook events, privacy/PII redaction checklist, production SLOs & PromQL alerts, OpenTelemetry Collector pipeline config, and zero-dependency Go `http.RoundTripper` + OTLP/HTTP JSON exporter tested under `go test -race` (`#265`, PR `#270`).
+- **Wave `v0.18.0` Cross-Starter Hygiene Suite, CI & Validator Wiring (`tests/ide-desktop-and-observability.test.mjs`):** Added cross-starter hygiene/security test suite covering bilingual docs, manifest schemas, zero third-party deps, zero build/vendor artifacts, SSRF/redirect/redaction invariants, wired all 5 new starter test suites into `.github/workflows/ci.yml` and `scripts/validate-specs.mjs` (`#266`).
+
+### Changed
+- **Docs, Roadmap, Docs Portal & Version Bump (`0.17.0 -> 0.18.0`):** Updated `examples/README.md`, `docs/vi/README.md`, `README*.md`, `ROADMAP*.md`, `docs/{,vi/}PUBLISHING.md`, `server.json`, `connectors/**`, `skills/**`, `scripts/build-docs-site.mjs` + regenerated `site/**` (`llms.txt`, `llms-full.txt`, portal UI), and bumped all 17+ version anchors (`validate-package-manifests.mjs`) to `0.18.0` (`#266`).
+
 ## [0.17.0] - 2026-12-20
 
 ### Added

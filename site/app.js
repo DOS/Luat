@@ -2895,7 +2895,7 @@
       sampleArgs: {
         protocolVersion: DATA.meta?.mcpProtocolVersion || "2025-03-26",
         clientName: "luat-sandbox-explorer",
-        clientVersion: DATA.meta?.tsSdk?.version || "0.17.0",
+        clientVersion: DATA.meta?.tsSdk?.version || "0.18.0",
       },
       parameters: [
         {
@@ -3726,7 +3726,7 @@
         capabilities: {},
         clientInfo: {
           name: normalized.clientName || "luat-sandbox-explorer",
-          version: normalized.clientVersion || DATA.meta?.tsSdk?.version || "0.17.0",
+          version: normalized.clientVersion || DATA.meta?.tsSdk?.version || "0.18.0",
         },
       };
     }

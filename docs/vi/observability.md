@@ -23,7 +23,7 @@ Mọi dịch vụ hoặc AI agent gọi DOS Legal API cần xuất các thuộc 
 | `service.version` | `1.4.0` | Phiên bản ứng dụng đang triển khai |
 | `deployment.environment.name` | `production` | `production`, `staging`, hoặc `development` |
 | `dos.law.sdk.name` | `doslaw-go` | Định danh SDK (`doslaw-go`, `@dos.ai/law`, `dos-law-py`, ...) |
-| `dos.law.sdk.version` | `0.17.0` | Phiên bản SDK đang dùng |
+| `dos.law.sdk.version` | `0.18.0` | Phiên bản SDK đang dùng |
 
 ### 1.2 Thuộc Tính Span & Metric
 

@@ -23,7 +23,7 @@ Every instrumented service or agent calling DOS Legal APIs MUST emit standard Op
 | `service.version` | `1.4.0` | Deployed application version |
 | `deployment.environment.name` | `production` | `production`, `staging`, or `development` |
 | `dos.law.sdk.name` | `doslaw-go` | SDK identifier (`doslaw-go`, `@dos.ai/law`, `dos-law-py`, etc.) |
-| `dos.law.sdk.version` | `0.17.0` | Installed SDK version |
+| `dos.law.sdk.version` | `0.18.0` | Installed SDK version |
 
 ### 1.2 Span & Metric Attributes
 

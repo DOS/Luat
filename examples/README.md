@@ -59,6 +59,18 @@ Production-oriented, fail-closed enterprise backend starters built directly on t
 | [`go-gin/`](./go-gin/README.md) ([Tiếng Việt](./go-gin/README.vi.md)) | Go 1.22+ / `net/http` + Gin & Fiber adapter templates (`github.com/DOS/Luat/sdks/go`), `ReplayCache`, webhook middleware & compliance guard | `(cd examples/go-gin && go vet ./... && go test -race -v ./...)` |
 | [`rust-axum/`](./rust-axum/README.md) ([Tiếng Việt](./rust-axum/README.vi.md)) | Rust 1.75+ / Axum router adapter template (`dos-law`, `#![forbid(unsafe_code)]`), `ReplayCache`, `WebhookGuard`, `LegalComplianceService` | `(cd examples/rust-axum && cargo fmt --check && cargo clippy --all-targets -- -D warnings && cargo test --offline)` |
 
+## IDE, Desktop & Production Observability Starters (Zero Third-Party Dependencies)
+
+Drop-in IDE/Desktop extensions and OpenTelemetry (OTLP/HTTP JSON + W3C `traceparent`) observability starters built with zero third-party runtime dependencies, strict HTTPS/loopback SSRF & redirect guards, and secret/PII redaction — see [`docs/observability.md`](../docs/observability.md) ([Tiếng Việt](../docs/vi/observability.md)) for canonical `dos.law.*` semantic conventions, SLOs, and PromQL alerts:
+
+| Starter | Capabilities & Security Guards | Offline Verification Command |
+|---|---|---|
+| [`vscode-extension/`](./vscode-extension/README.md) ([Tiếng Việt](./vscode-extension/README.vi.md)) | VS Code / Cursor / Windsurf ESM starter: 4 commands (`searchLaws`, `searchPrecedents`, `verifySelection`, `checkEffectiveness`), Canonical URI hover & diagnostics, `SecretStorage` key handling, VBHN separation & `anle.toaan.gov.vn` check | `node --test examples/vscode-extension/test/extension.test.mjs` |
+| [`raycast-extension/`](./raycast-extension/README.md) ([Tiếng Việt](./raycast-extension/README.vi.md)) | Raycast macOS/Windows desktop starter: 4 commands (`search-laws`, `search-precedents`, `check-vendor-risk`, `verify-citation`), MST/CCCD validation, fail-closed `HOLD`/`REFUSE` gates & `anle.toaan.gov.vn` verification | `node --test examples/raycast-extension/test/raycast.test.mjs` |
+| [`observability-otel-ts/`](./observability-otel-ts/README.md) ([Tiếng Việt](./observability-otel-ts/README.vi.md)) | TypeScript / Node.js zero-dep OTLP/HTTP JSON (`/v1/traces`, `/v1/metrics`) + W3C `traceparent` wrapper for `@dos.ai/law`, p50/p95 & `insufficient_evidence`/`risk_hold` aggregator, `@opentelemetry/api` adapter template | `node --test examples/observability-otel-ts/test/otel-ts.test.mjs` |
+| [`observability-otel-python/`](./observability-otel-python/README.md) ([Tiếng Việt](./observability-otel-python/README.vi.md)) | Python 3.11+ stdlib OTLP/HTTP JSON + W3C `traceparent` wrapper & `dos-law` transport adapter, thread-safe metrics, strict secret/PII redaction & `opentelemetry-sdk` adapter template | `python3 -B -W error -m unittest discover -s examples/observability-otel-python -v` |
+| [`observability-otel-go/`](./observability-otel-go/README.md) ([Tiếng Việt](./observability-otel-go/README.vi.md)) | Go 1.22+ `http.RoundTripper` + OTLP/HTTP JSON exporter for `github.com/DOS/Luat/sdks/go`, 29-op REST & 16-tool MCP classification, webhook correlation & OTel Collector config | `(cd examples/observability-otel-go && test -z "$(gofmt -l .)" && go vet ./... && go test -race -v ./...)` |
+
 ## No-Code, Spreadsheets, Bot & Native SDK Starters
 
 | Starter | Description | Quickstart |
@@ -91,4 +103,7 @@ php examples/php-laravel/tests/run.php
 dotnet build examples/dotnet-aspnet-core/Dos.Law.AspNetCore.sln --warnaserror && dotnet run --project examples/dotnet-aspnet-core/tests/Dos.Law.AspNetCore.Tests
 (cd examples/rust-axum && cargo fmt --check && cargo clippy --all-targets -- -D warnings && cargo test --offline)
 npm --prefix examples/zalo-oa-law-bot test && npm --prefix examples/slack-lark-law-bot test && npm --prefix examples/discord-law-bot test && npm --prefix examples/teams-law-bot test
+node --test examples/vscode-extension/test/extension.test.mjs && node --test examples/raycast-extension/test/raycast.test.mjs && node --test examples/observability-otel-ts/test/otel-ts.test.mjs
+python3 -B -W error -m unittest discover -s examples/observability-otel-python -v
+(cd examples/observability-otel-go && test -z "$(gofmt -l .)" && go vet ./... && go test -race -v ./...)
 ```
