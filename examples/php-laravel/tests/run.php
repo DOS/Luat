@@ -91,7 +91,7 @@ function runTest(string $name, callable $fn): void
 // 1. SDK Version Parity & DeliveryIdStore Tests
 // =========================================================================
 runTest('DeliveryIdStore enforces TTL eviction, case-insensitive dedup, and bounded capacity', static function (): void {
-    assertSame('0.20.0', Version::SDK_VERSION, 'SDK version matches 0.20.0');
+    assertSame('0.21.0', Version::SDK_VERSION, 'SDK version matches 0.21.0');
 
     assertThrows(\InvalidArgumentException::class, static fn () => new DeliveryIdStore(0, 10), 'ttlSeconds < 1 rejected');
     assertThrows(\InvalidArgumentException::class, static fn () => new DeliveryIdStore(60, 0), 'maxEntries < 1 rejected');

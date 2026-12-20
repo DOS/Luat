@@ -6,6 +6,16 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.21.0] - 2026-12-20
+
+### Added
+- **GitBook Single-Source Consolidation & `Luật VI` Live (`docs/en/`, `scripts/sync-gitbook-docs.mjs`):** Consolidated `docs.luat.app` to a single-source canonical structure (`docs/` -> deterministic `docs/en/` mirror via `scripts/sync-gitbook-docs.mjs`, removed legacy `docs/docs/` duplicates, published `Luật VI` live in `docs/gitbook-docs.yaml`, and expanded `tests/gitbook-docs-sync.test.mjs`) (`#301`, PR `#306`).
+- **TypeScript & Python CLI `templates` & `precedents` Commands + Offline Validators (`dos-law-check`):** Added full-parity `dos-law-check templates` (list/detail + zero-network `--validate-id <id>` and `--check-url <url>` enforcing official `https://*.gov.vn` / `vbpl.vn` / `quochoi.vn`) and `dos-law-check precedents` (list/detail + zero-network `--validate-slug <slug>`) across TypeScript (`#302`, PR `#307`) and Python (`#303`, PR `#308`) with secret redaction and SSRF/loopback `--base-url` guards.
+- **Docs Portal Dynamic Counts, `docs.luat.app` Link & Template/Gov URL Inspector (`site/`, `scripts/build-docs-site.mjs`):** Derived live OpenAPI/MCP operation & tool counts dynamically from specs, added prominent `docs.luat.app` navigation link, and shipped an offline interactive Template ID (`proc:` / `app:`) & official `.gov.vn` / `vbpl.vn` / `quochoi.vn` download URL inspector (`#304`, PR `#309`).
+
+### Changed
+- **CI Wiring, CLI/Docs Guides Sync, Docs Portal Rebuild & Atomic Version Bump (`0.20.0 -> 0.21.0`):** Wired `node scripts/sync-gitbook-docs.mjs --check` into `.github/workflows/ci.yml`, documented `dos-law-check templates` & `precedents` across `docs/{,vi/}quickstart.md`, `docs/{,vi/}ecosystem/sdks.md`, and `README*.md`, synced `docs/en/**`, rebuilt `site/**`, updated `ROADMAP*.md` and `docs/{,vi/}PUBLISHING.md`, and bumped all 17+ version anchors (`validate-package-manifests.mjs`) to `0.21.0` (`#305`).
+
 ## [0.20.0] - 2026-12-20
 
 ### Added

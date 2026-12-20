@@ -12,7 +12,7 @@ Truy cập **[https://luat.app](https://luat.app)** để tra cứu miễn phí 
 
 ## 2. Nền tảng Developer API & MCP thống nhất (`api.dos.ai`)
 
-> **1 tên miền gốc thống nhất + Xác thực song song (`dos_sk_...` & `DOS.Me` OAuth 2.1):** Toàn bộ 29 thao tác REST v1 trên 26 đường dẫn (`https://api.dos.ai/v1/law`, Beta: `https://beta-api.dos.ai/v1/law`), máy chủ Remote MCP 16 công cụ (`https://api.dos.ai/mcp/law`, Beta: `https://beta-api.dos.ai/mcp/law`) và OpenAPI (`GET https://api.dos.ai/v1/law/openapi.json`) dùng chung gateway `api.dos.ai` với **1 API key `dos_sk_...`** hoặc **đăng nhập 1-click `DOS.Me` OAuth 2.1** (PKCE S256, scopes `law:read`, `law:risk:read`, `law:watch:write`, bật trên Gateway qua `LAW_MCP_OAUTH_ENABLED`). Xem thêm tại **[https://luat.app/api-mcp](https://luat.app/api-mcp)**.
+> **1 tên miền gốc thống nhất + Xác thực song song (`dos_sk_...` & `DOS.Me` OAuth 2.1):** Toàn bộ 31 thao tác REST v1 trên 28 đường dẫn (`https://api.dos.ai/v1/law`, Beta: `https://beta-api.dos.ai/v1/law`), máy chủ Remote MCP 18 công cụ (`https://api.dos.ai/mcp/law`, Beta: `https://beta-api.dos.ai/mcp/law`) và OpenAPI (`GET https://api.dos.ai/v1/law/openapi.json`) dùng chung gateway `api.dos.ai` với **1 API key `dos_sk_...`** hoặc **đăng nhập 1-click `DOS.Me` OAuth 2.1** (PKCE S256, scopes `law:read`, `law:risk:read`, `law:watch:write`, bật trên Gateway qua `LAW_MCP_OAUTH_ENABLED`). Xem thêm tại **[https://luat.app/api-mcp](https://luat.app/api-mcp)**.
 >
 > **Người dùng Claude.ai Web/Mobile & ChatGPT Connector:** Bạn có thể kết nối trực tiếp tới `https://api.dos.ai/mcp/law` mà **không cần** cài đặt mã nguồn từ GitHub; đăng nhập 1-click **DOS.Me OAuth** được vận hành phía server bởi `api.dos.ai`. Repository này chỉ lưu trữ cấu hình CLI/IDE cục bộ, tệp OpenAPI cho Custom GPT Action và các SDK (xem [`../../connectors/README.vi.md`](../../connectors/README.vi.md)).
 >
@@ -92,7 +92,7 @@ tools = mcp.list_tools()
 
 ### Kiểm tra tổng hợp, REST, MCP & Webhook cục bộ bằng một lệnh (`dos-law-check`)
 
-Công cụ dòng lệnh `dos-law-check` (thuộc `@dos.ai/law`) hỗ trợ lệnh chẩn đoán tổng thể `doctor` (kiểm tra Node.js `>= 20`, định dạng `DOS_API_KEY` / độ dài `DOS_LEGAL_WEBHOOK_SECRET` mà không bao giờ in bí mật, `GET /v1/law/openapi.json`, `POST /v1/law/search`, bắt tay `MCP 2025-03-26`, và tùy chọn `--portal-url` / `--check-portal`), cùng `init`, `rest-check`, `mcp-check`, `uri-check`, `webhook-sign`, `webhook-verify` và `webhook-send`:
+Công cụ dòng lệnh `dos-law-check` (thuộc `@dos.ai/law` và `dos-law` Python) hỗ trợ lệnh chẩn đoán tổng thể `doctor` (kiểm tra Node.js `>= 20`, định dạng `DOS_API_KEY` / độ dài `DOS_LEGAL_WEBHOOK_SECRET` mà không bao giờ in bí mật, `GET /v1/law/openapi.json`, `POST /v1/law/search`, bắt tay `MCP 2025-03-26`, và tùy chọn `--portal-url` / `--check-portal`), cùng `init`, `catalog`, `search`, `templates`, `precedents`, `rest-check`, `mcp-check`, `mcp-test`, `uri-check`, `webhook-sign`, `webhook-verify` và `webhook-send`:
 
 ```bash
 # Chạy chẩn đoán tổng hợp (tự bỏ qua bước cần key nếu chưa đặt biến môi trường)
@@ -105,6 +105,17 @@ npx --package @dos.ai/law dos-law-check init cursor --write .cursor/mcp.json --f
 DOS_API_KEY="dos_sk_..." npx --package @dos.ai/law dos-law-check rest-check
 DOS_API_KEY="dos_sk_..." npx --package @dos.ai/law dos-law-check mcp-check
 DOS_LEGAL_WEBHOOK_SECRET="whsec_..." npx --package @dos.ai/law dos-law-check webhook-send --url http://127.0.0.1:8787
+
+# Tra cứu & xem chi tiết Biểu mẫu pháp lý chính thức và Án lệ TANDTC (hỗ trợ song song trên CLI TypeScript & Python)
+DOS_API_KEY="dos_sk_..." npx --package @dos.ai/law dos-law-check templates "tờ khai thuế" --status valid --limit 5
+DOS_API_KEY="dos_sk_..." npx --package @dos.ai/law dos-law-check templates --id proc:1.004914:1 --as-of 2026-01-01 --json
+DOS_API_KEY="dos_sk_..." npx --package @dos.ai/law dos-law-check precedents "hợp đồng mua bán" --domain civil --status active --limit 5
+DOS_API_KEY="dos_sk_..." npx --package @dos.ai/law dos-law-check precedents --slug an-le-so-01-2016-al --json
+
+# Bộ kiểm tra ngoại tuyến (0 gọi mạng, không cần API key — exit 0 hợp lệ / 1 không hợp lệ)
+npx --package @dos.ai/law dos-law-check templates --validate-id proc:1.004914:1
+npx --package @dos.ai/law dos-law-check templates --check-url https://dichvucong.gov.vn/files/mau-01.docx
+npx --package @dos.ai/law dos-law-check precedents --validate-slug an-le-so-01-2016-al
 ```
 
 ### Bước tiếp theo
@@ -115,7 +126,7 @@ DOS_LEGAL_WEBHOOK_SECRET="whsec_..." npx --package @dos.ai/law dos-law-check web
 - [Mẫu prompt chống bịa đặt trích dẫn (Anti-Hallucination Citation Prompt Patterns)](../integrations/citation-prompt-patterns.md)
 - [Ví dụ TypeScript & Python chạy trực tiếp](../../examples/README.md)
 - [Xác thực & Bảo mật Webhook](./authentication.md)
-- [Tài liệu tham chiếu 16 công cụ MCP (`MCP 2025-03-26`)](./mcp-tools.md)
-- [Đặc tả OpenAPI v1 (27 thao tác REST)](../openapi-v1.yaml)
+- [Tài liệu tham chiếu 18 công cụ MCP (`MCP 2025-03-26`)](./mcp-tools.md)
+- [Đặc tả OpenAPI v1 (31 thao tác REST / 28 đường dẫn)](../openapi-v1.yaml)
 - [Đặc tả Canonical URI](./canonical-uri.md)
 - [Đặc tả EvidencePack, Lỗi chuẩn & Webhook](./evidence-pack.md)

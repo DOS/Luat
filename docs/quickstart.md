@@ -12,7 +12,7 @@ Sign in with **DOS.Me SSO** to unlock tenant-isolated bookmarks, private per-art
 
 ## 2. Unified Developer API & MCP Platform (`api.dos.ai`)
 
-> **1 Unified Base Domain + Dual Auth (`dos_sk_...` & `DOS.Me` OAuth 2.1):** All 27 DOS Legal Core REST v1 endpoints (`https://api.dos.ai/v1/law`, Beta: `https://beta-api.dos.ai/v1/law`), the 14-tool Remote MCP server (`https://api.dos.ai/mcp/law`, Beta: `https://beta-api.dos.ai/mcp/law`), and OpenAPI discovery (`GET https://api.dos.ai/v1/law/openapi.json`) run on the unified `api.dos.ai` gateway with **1 unified `dos_sk_...` API key** or **1-click `DOS.Me` OAuth 2.1** (PKCE S256, scopes `law:read`, `law:risk:read`, `law:watch:write`, rolled out via Gateway `LAW_MCP_OAUTH_ENABLED`). See **[https://luat.app/api-mcp](https://luat.app/api-mcp)**.
+> **1 Unified Base Domain + Dual Auth (`dos_sk_...` & `DOS.Me` OAuth 2.1):** All 31 DOS Legal Core REST v1 operations across 28 paths (`https://api.dos.ai/v1/law`, Beta: `https://beta-api.dos.ai/v1/law`), the 18-tool Remote MCP server (`https://api.dos.ai/mcp/law`, Beta: `https://beta-api.dos.ai/mcp/law`), and OpenAPI discovery (`GET https://api.dos.ai/v1/law/openapi.json`) run on the unified `api.dos.ai` gateway with **1 unified `dos_sk_...` API key** or **1-click `DOS.Me` OAuth 2.1** (PKCE S256, scopes `law:read`, `law:risk:read`, `law:watch:write`, rolled out via Gateway `LAW_MCP_OAUTH_ENABLED`). See **[https://luat.app/api-mcp](https://luat.app/api-mcp)**.
 >
 > **Availability Note (Production & Beta):** Production `https://api.dos.ai/v1/law` (`200 OK` on `/openapi.json`) and `https://api.dos.ai/mcp/law` (live `dos_sk_*` auth gate) are **LIVE** alongside Beta (`https://beta-api.dos.ai/v1/law` and `https://beta-api.dos.ai/mcp/law`). `DOS.Me` Remote MCP OAuth 2.1 rolls out separately via Gateway `LAW_MCP_OAUTH_ENABLED`, and scheduled live contract smoke checks in [`.github/workflows/contract-smoke.yml`](../.github/workflows/contract-smoke.yml) activate via `ENABLE_LIVE_CONTRACT_SMOKE=true` once Production `/v1/law/openapi.json` exports all 27 paths and `DOS_SMOKE_API_KEY` is configured.
 
@@ -98,6 +98,17 @@ DOS_API_KEY="dos_sk_..." DOS_LEGAL_WEBHOOK_SECRET="whsec_..." npx --package @dos
 DOS_API_KEY="dos_sk_..." npx --package @dos.ai/law dos-law-check rest-check
 DOS_API_KEY="dos_sk_..." npx --package @dos.ai/law dos-law-check mcp-check
 DOS_LEGAL_WEBHOOK_SECRET="whsec_..." npx --package @dos.ai/law dos-law-check webhook-send --url http://127.0.0.1:8787
+
+# Search/inspect Official Legal Templates & Supreme Court Precedents (also available via Python `dos-law-check`)
+DOS_API_KEY="dos_sk_..." npx --package @dos.ai/law dos-law-check templates "tờ khai thuế" --status valid --limit 5
+DOS_API_KEY="dos_sk_..." npx --package @dos.ai/law dos-law-check templates --id proc:1.004914:1 --as-of 2026-01-01 --json
+DOS_API_KEY="dos_sk_..." npx --package @dos.ai/law dos-law-check precedents "hợp đồng mua bán" --domain civil --status active --limit 5
+DOS_API_KEY="dos_sk_..." npx --package @dos.ai/law dos-law-check precedents --slug an-le-so-01-2016-al --json
+
+# Offline validators (zero network, no API key required — exit 0 valid / 1 invalid)
+npx --package @dos.ai/law dos-law-check templates --validate-id proc:1.004914:1
+npx --package @dos.ai/law dos-law-check templates --check-url https://dichvucong.gov.vn/files/mau-01.docx
+npx --package @dos.ai/law dos-law-check precedents --validate-slug an-le-so-01-2016-al
 ```
 
 Or print/merge any of the 13 local MCP client configs (`claude-desktop`, `claude-code`, `gemini-cli`, `codex-cli`, `vscode`, `cursor`, `antigravity`, `dosclaw`, `windsurf`, `zed`, `cline`, `jetbrains`, `cherry-studio`) via `npx --package @dos.ai/law dos-law-check init <client> [--write <path>] [--force]`.
@@ -107,6 +118,6 @@ Or print/merge any of the 13 local MCP client configs (`claude-desktop`, `claude
 - [Anti-Hallucination Citation Prompt Patterns](./integrations/citation-prompt-patterns.md)
 - [Runnable TypeScript & Python Examples](../examples/README.md)
 - [Authentication & Webhook Verification](./authentication.md)
-- [14-Tool MCP Reference (`MCP 2025-03-26`)](./mcp-tools.md)
-- [OpenAPI v1 Specification (27 REST Operations)](./openapi-v1.yaml)
+- [18-Tool MCP Reference (`MCP 2025-03-26`)](./mcp-tools.md)
+- [OpenAPI v1 Specification (31 REST Operations / 28 Paths)](./openapi-v1.yaml)
 - [Canonical URI & EvidencePack Specs](../specs/canonical-uri.md)

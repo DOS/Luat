@@ -19,7 +19,7 @@ Tài liệu này theo dõi lộ trình phát triển của **Hệ sinh thái M�
 
 ---
 
-## Các cột mốc đã phát hành (`v0.1.0` – `v0.20.0`)
+## Các cột mốc đã phát hành (`v0.1.0` – `v0.21.0`)
 
 ### `v0.1.0` (2026-12-11) — Nền tảng Đặc tả, MCP, SDK TypeScript/Python & Conformance
 - Thiết lập cấu trúc repository Closed Core + Open Ecosystem (`Apache-2.0`) và kiểm tra ranh giới tự động.
@@ -233,6 +233,18 @@ Toàn bộ các hạng mục của đợt phát hành `v0.8.0` đã hoàn tất 
 | **.NET & Java/Kotlin SDKs Biểu mẫu Pháp lý REST & MCP (`sdks/dotnet/`, `sdks/java/`)** | [`#292`](https://github.com/DOS/Luat/issues/292) (PR `#299`) | **Shipped:** Bổ sung phương thức REST/MCP có kiểu dữ liệu đầy đủ, runner conformance và bộ lọc URL chính thức cho C#/.NET và Java 17+. |
 | **Rust SDK (`dos-law`) Biểu mẫu Pháp lý REST & MCP (`sdks/rust/`)** | [`#293`](https://github.com/DOS/Luat/issues/293) (PR `#296`) | **Shipped:** Bổ sung `#![forbid(unsafe_code)]` `list_templates`, `get_template_by_id`, `search_templates`, `get_template` và runner conformance. |
 | **Đồng bộ hệ sinh thái (`31 REST / 18 MCP`), Kỹ năng thứ 10 (`vn-legal-templates`), CI GitBook & chuẩn bị `0.20.0`** | [`#294`](https://github.com/DOS/Luat/issues/294) | **Shipped:** Nâng OpenAPI (`31 thao tác / 28 đường dẫn`), `mcp/tools.json` (`18 công cụ`), conformance 7 SDK (`enableTemplates: true`), collections (`32 thao tác`), connectors, kỹ năng thứ 10, hướng dẫn GitBook VI/EN + CI sync (`tests/gitbook-docs-sync.test.mjs`), Docs Portal (`site/**`), và nâng toàn bộ 17+ điểm neo phiên bản lên `0.20.0`. |
+
+---
+
+### `v0.21.0` (2026-12-20) — Hợp nhất Nguồn duy nhất GitBook (`Luật VI` Live), CLI Biểu mẫu/Án lệ & Trình kiểm tra Docs Portal
+
+| Hạng mục | Issue | Phạm vi & Trạng thái |
+| --- | --- | --- |
+| **Hợp nhất nguồn duy nhất GitBook (`docs/en/`) & Xuất bản `Luật VI` Live** | [`#301`](https://github.com/DOS/Luat/issues/301) (PR `#306`) | **Shipped:** Thay cây trùng lặp `docs/docs/` bằng script tất định `scripts/sync-gitbook-docs.mjs` (`docs/` -> `docs/en/`), xuất bản `Luật VI` live trên `docs/gitbook-docs.yaml` và mở rộng `tests/gitbook-docs-sync.test.mjs`. |
+| **TypeScript CLI `templates` & `precedents` + Bộ kiểm tra ngoại tuyến (`sdks/typescript/`)** | [`#302`](https://github.com/DOS/Luat/issues/302) (PR `#307`) | **Shipped:** Bổ sung `dos-law-check templates` (tra cứu/chi tiết, `--validate-id`, `--check-url`) và `dos-law-check precedents` (tra cứu/chi tiết, `--validate-slug`) kèm chống SSRF và ẩn bí mật. |
+| **Python CLI `templates` & `precedents` + Bộ kiểm tra ngoại tuyến (`sdks/python/`)** | [`#303`](https://github.com/DOS/Luat/issues/303) (PR `#308`) | **Shipped:** Bổ sung đồng nhất 100% lệnh Python `dos-law-check templates` & `precedents`, bộ kiểm tra ngoại tuyến, kiểm soát xung đột cờ và ẩn bí mật. |
+| **Docs Portal Đếm động, Liên kết `docs.luat.app` & Trình kiểm tra Mã biểu mẫu/URL chính thức (`site/`)** | [`#304`](https://github.com/DOS/Luat/issues/304) (PR `#309`) | **Shipped:** Tự động đọc số tuyến OpenAPI/công cụ MCP từ đặc tả, gắn liên kết `docs.luat.app` và bổ sung trình kiểm tra mã biểu mẫu & URL `*.gov.vn`/`vbpl.vn`/`quochoi.vn` phía trình duyệt. |
+| **Wave `v0.21.0` CI GitBook, Đồng bộ Tài liệu CLI, Dựng lại Docs Portal & chuẩn bị `0.21.0`** | [`#305`](https://github.com/DOS/Luat/issues/305) | **Shipped:** Gắn `scripts/sync-gitbook-docs.mjs --check` vào CI, cập nhật hướng dẫn CLI `templates`/`precedents` song ngữ VI/EN, dựng lại `site/**` & `docs/en/**`, và nâng toàn bộ 17+ điểm neo phiên bản lên `0.21.0`. |
 
 ---
 
