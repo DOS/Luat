@@ -566,12 +566,20 @@ const REST_OPERATION_META = {
   },
   getTemplateById: {
     tier: "free",
-    viSummary: "Lấy chi tiết Biểu mẫu pháp lý theo mã chuẩn (proc:/app:) kèm preview_text, URL chính thức và legal_bases",
+    viSummary: "Lấy chi tiết Biểu mẫu pháp lý hoặc Hợp đồng mẫu theo mã chuẩn (proc:/app:/curated:) kèm preview_text, điều khoản, URL chính thức hoặc đường dẫn .docx và legal_bases",
     tsMethod: "getTemplateById",
     pyMethod: "get_template_by_id",
     samplePathParams: { id: "proc:1.000123-mau-01" },
     sampleQuery: { as_of_date: "2026-12-20" },
-    cliSnippet: 'DOS_API_KEY="dos_sk_..." npx --package @dos.ai/law dos-law-check rest-check',
+    cliSnippet: 'DOS_API_KEY="dos_sk_..." npx --package @dos.ai/law dos-law-check templates --id "proc:1.000123-mau-01"',
+  },
+  downloadTemplateDocx: {
+    tier: "free",
+    viSummary: "Tải tệp Word (.docx) nhị phân cho Hợp đồng mẫu tuyển chọn theo mã chuẩn curated:<slug>",
+    tsMethod: "downloadTemplateDocx",
+    pyMethod: "download_template_docx",
+    samplePathParams: { id: "curated:hdld-xac-dinh-thoi-han" },
+    cliSnippet: 'DOS_API_KEY="dos_sk_..." npx --package @dos.ai/law dos-law-check templates --id "curated:hdld-xac-dinh-thoi-han" --download-docx "./hdld.docx"',
   },
   getWikiTopic: {
     tier: "free",
@@ -1592,7 +1600,7 @@ function extractPythonSdkMeta(repoRoot) {
   const requiresMatch = raw.match(/^\s*requires-python\s*=\s*"([^"]+)"/m);
   return {
     name: nameMatch?.[1] ?? "dos-law",
-    version: versionMatch?.[1] ?? "0.22.0",
+    version: versionMatch?.[1] ?? "0.23.0",
     requiresPython: requiresMatch?.[1] ?? ">=3.11",
   };
 }
@@ -1605,7 +1613,7 @@ function extractPhpSdkMeta(repoRoot) {
   const versionMatch = versionRaw.match(/SDK_VERSION\s*=\s*['"]([^'"]+)['"]/);
   return {
     name: composer.name ?? "dos-ai/law",
-    version: versionMatch?.[1] ?? "0.22.0",
+    version: versionMatch?.[1] ?? "0.23.0",
     requiresPhp: composer.require?.php ?? ">=8.2",
   };
 }
@@ -1620,7 +1628,7 @@ function extractDotnetSdkMeta(repoRoot) {
   const tfmMatch = csproj.match(/<TargetFramework>([^<]+)<\/TargetFramework>/);
   return {
     name: pkgMatch?.[1] ?? "Dos.Law",
-    version: versionMatch?.[1] ?? "0.22.0",
+    version: versionMatch?.[1] ?? "0.23.0",
     targetFramework: tfmMatch?.[1] ?? "net8.0",
   };
 }
@@ -1633,7 +1641,7 @@ function extractJavaSdkMeta(repoRoot) {
   const releaseMatch = pom.match(/<maven\.compiler\.release>([^<]+)<\/maven\.compiler\.release>/);
   return {
     name: `${groupMatch?.[1] ?? "ai.dos"}:${artifactMatch?.[1] ?? "dos-law"}`,
-    version: versionMatch?.[1] ?? "0.22.0",
+    version: versionMatch?.[1] ?? "0.23.0",
     javaRelease: releaseMatch?.[1] ?? "17",
   };
 }
@@ -1645,7 +1653,7 @@ function extractRustSdkMeta(repoRoot) {
   const msrvMatch = cargo.match(/^\s*rust-version\s*=\s*"([^"]+)"/m);
   return {
     name: nameMatch?.[1] ?? "dos-law",
-    version: versionMatch?.[1] ?? "0.22.0",
+    version: versionMatch?.[1] ?? "0.23.0",
     rustVersion: msrvMatch?.[1] ?? "1.75",
   };
 }
@@ -2180,7 +2188,7 @@ export function generateLlmsFullTxt(data, repoRoot = REPO_ROOT) {
     "  - `collections/{postman,insomnia,bruno}/`: 20 OpenAPI v1 requests + 4 end-to-end Vietnamese legal workflow scenario packs (VAT transitions, e-invoice compliance, labor/SI, Legal Watch)",
     "- **Starter Examples (`examples/`):** `examples/typescript/` (including `integration-claude-agent.ts` & `regulatory-impact-report.ts`), `examples/python/` (including `integration_crewai.py`, `integration_llamaindex.py`, `integration_google_adk.py`, `integration_pydantic_ai.py` & `regulatory_impact_report.py`), 5 Enterprise Framework Starters (`examples/java-spring-boot/`, `examples/dotnet-aspnet-core/`, `examples/php-laravel/`, `examples/go-gin/`, `examples/rust-axum/`), Vietnam ERP Adapters (`examples/erp-misa-bravo-adapter/`, `examples/erp-odoo-vn/`), IDE, Browser & Desktop Starters (`examples/browser-extension/`, `examples/vscode-extension/`, `examples/raycast-extension/`), OpenTelemetry Observability Starters (`examples/observability-otel-ts/`, `examples/observability-otel-python/`, `examples/observability-otel-go/` + `docs/{,vi/}observability.md`), `examples/google-sheets/Code.gs`, `examples/excel-office-scripts/dos-law-excel.osts` (Microsoft Excel Office Scripts + Power Automate), `examples/telegram-law-bot/` (`/anle`, `/mst`, `/hoadon`), `examples/zalo-oa-law-bot/` (`/anle`, `/mst`, `/hoadon`), `examples/slack-lark-law-bot/` (`/luat anle|mst|hoadon`), `examples/discord-law-bot/`, `examples/teams-law-bot/`",
     "- **Reusable Composite GitHub Actions & Pre-commit Hook (`actions/`, `.pre-commit-hooks.yaml`):** `actions/audit-citations/` (citation audit + local `pre-commit` hook `scripts/precommit-audit-citations.mjs`), `actions/legal-watch-digest/` (watched Canonical URIs effectiveness, regulatory impact with VBHN separation, and Supreme Court Precedents digest), and `actions/vendor-risk-gate/` (MST list & CSV/JSON vendor/invoice manifest risk gate — `offline` & `live` modes).",
-    "- **Offline Sandbox Explorer (`site/` / GitHub Pages):** 100% client-side bilingual (EN/VI) Interactive API & MCP Sandbox Explorer (`#sandbox-explorer`) covering all 31 REST v1 routes and 18 MCP `2025-03-26` tools + `initialize` + `tools/list`, Prod/Beta toggle, live Canonical URI & ISO date validation, visual `EvidencePack` cards, Raw Request/Response JSON tabs, and 1-click `$DOS_API_KEY` terminal commands.",
+    "- **Offline Sandbox Explorer (`site/` / GitHub Pages):** 100% client-side bilingual (EN/VI) Interactive API & MCP Sandbox Explorer (`#sandbox-explorer`) covering all 32 REST v1 routes and 18 MCP `2025-03-26` tools + `initialize` + `tools/list`, Prod/Beta toggle, live Canonical URI & ISO date validation, visual `EvidencePack` cards, Raw Request/Response JSON tabs, and 1-click `$DOS_API_KEY` terminal commands.",
     "",
     `## 5. Standard Error Codes (${data.errorCodes.length} \`LawErrorCode\` Values)`,
     "",
@@ -2445,16 +2453,16 @@ export function verifyBuiltDocsSite({
 
   // 4. Validate REST v1 routes parsed from docs/openapi-v1.yaml
   assert(
-    data.meta?.counts?.restPathsTotal === 28,
-    `Expected 28 REST v1 paths from docs/openapi-v1.yaml, got ${data.meta?.counts?.restPathsTotal}`
+    data.meta?.counts?.restPathsTotal === 29,
+    `Expected 29 REST v1 paths from docs/openapi-v1.yaml, got ${data.meta?.counts?.restPathsTotal}`
   );
   assert(
-    Array.isArray(data.restRoutes) && data.restRoutes.length === 31,
-    `Expected 31 REST v1 operations from docs/openapi-v1.yaml, got ${data.restRoutes?.length}`
+    Array.isArray(data.restRoutes) && data.restRoutes.length === 32,
+    `Expected 32 REST v1 operations from docs/openapi-v1.yaml, got ${data.restRoutes?.length}`
   );
   assert(
-    data.meta?.counts?.restOpsFree === 16 && data.meta?.counts?.restOpsPaid === 15,
-    `Expected 16 Free / 15 Paid REST routes, got ${data.meta?.counts?.restOpsFree}/${data.meta?.counts?.restOpsPaid}`
+    data.meta?.counts?.restOpsFree === 17 && data.meta?.counts?.restOpsPaid === 15,
+    `Expected 17 Free / 15 Paid REST routes, got ${data.meta?.counts?.restOpsFree}/${data.meta?.counts?.restOpsPaid}`
   );
   assert(
     Array.isArray(data.errorCodes) &&

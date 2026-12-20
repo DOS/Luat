@@ -6,6 +6,22 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.23.0] - 2026-12-20
+
+### Added
+- **Curated Contract Templates & Binary `.docx` Export (`DOS/DOS.AI#11357`, `d7e237b`) across All 7 Zero-Dependency SDKs & Browser Extension:**
+  - **TypeScript SDK (`@dos.ai/law`) & CLI (`sdks/typescript/`):** Added `downloadTemplateDocx`, `isValidCuratedTemplateId`, `isValidDocxDownloadPath`, curated template types (`TemplateLanguage`, `CuratedContractCategory`, `CuratedLegalBasis`, `CuratedContractSection`, `DownloadTemplateDocxResult`), and `dos-law-check templates --download-docx` (`#322`, PR `#328`).
+  - **Python SDK (`dos-law`) Sync/Async & CLI (`sdks/python/`):** Added sync & async `download_template_docx`, `TemplateDocxDownload`, `is_valid_curated_template_id`, `is_valid_docx_download_path`, atomic `.docx` writes, and CLI `--download-docx` (`#323`, PR `#330`).
+  - **Go & PHP SDKs (`sdks/go/`, `sdks/php/`):** Added `DownloadTemplateDocx` / `downloadTemplateDocx`, RFC 6266 / RFC 5987 safe filename parsing, curated template helpers, and conformance runners (`#324`, PR `#332`).
+  - **.NET & Java/Kotlin SDKs (`sdks/dotnet/`, `sdks/java/`):** Added `DownloadTemplateDocxAsync` / `downloadTemplateDocx`, `TemplateDocxDownload`, curated contract helpers, and conformance runners (`#325`, PR `#329`).
+  - **Rust SDK (`dos-law`) & Chrome/Edge Browser Extension (`sdks/rust/`, `examples/browser-extension/`):** Added `#![forbid(unsafe_code)]` `download_template_docx` + conformance runner, and added `curated:<slug>` detection, curated contract metadata rendering, and safe `.docx` download support in the MV3 browser extension (`#326`, PR `#331`).
+
+### Changed
+- **Atomic Ecosystem Flip to 32 REST Ops / 29 Paths, 7-SDK Binary `.docx` Conformance, Docs Sync & `0.23.0` Prep (`0.22.0 -> 0.23.0`):**
+  - Updated `docs/openapi-v1.yaml` to **32 REST operations across 29 paths** (added Free-Read `GET /v1/law/templates/{id}/docx` `downloadTemplateDocx` returning binary OOXML `.docx` + curated contract schemas) and updated `mcp/tools.json` `get_template` / `search_templates` schemas (still 18 MCP tools) (`#327`).
+  - Flipped `scripts/run-conformance.mjs` to `enableCuratedDocx: true` verifying exact binary `PK\x03\x04` `.docx` byte-integrity across all 7 SDKs (TS, Python sync+async, Go, PHP, .NET, Java, Rust) (`#327`).
+  - Regenerated `collections/**` (32 REST ops / 33 total), updated `connectors/**`, `skills/vn-legal-templates/SKILL.md`, Docs Portal `site/**` (Template ID Inspector accepts `curated:<slug>` with `/v1/law/templates/{id}/docx` preview), synced bilingual GitBook VI/EN docs (`docs/en/**`), and bumped all 17+ version anchors + browser extension manifests (`validate-package-manifests.mjs`) to `0.23.0` (`#327`).
+
 ## [0.22.0] - 2026-12-20
 
 ### Added

@@ -234,6 +234,16 @@ const OPERATION_METADATA = {
       as_of_date: { value: "2026-12-20", enabled: false },
     },
   },
+  downloadTemplateDocx: {
+    group: "laws-bitemporal",
+    displayName: "Download Curated Contract Template (.docx)",
+    slug: "download-template-docx",
+    tier: "free",
+    writeRoleRequired: false,
+    samplePath: {
+      id: "curated:hdld-xac-dinh-thoi-han",
+    },
+  },
   getWikiTopic: {
     group: "citations-wiki",
     displayName: "Get Wiki Topic",
@@ -1013,6 +1023,12 @@ function loadNormalizedOperations(repoRoot) {
         body = sample;
       }
 
+      const successMediaTypes = Object.keys(op?.responses?.["200"]?.content ?? {});
+      const acceptHeader =
+        successMediaTypes.length > 0 && !successMediaTypes.includes("application/json")
+          ? `${successMediaTypes[0]}, application/json`
+          : "application/json";
+
       operations.push({
         operationId,
         method,
@@ -1024,6 +1040,7 @@ function loadNormalizedOperations(repoRoot) {
         tier: meta.tier,
         writeRoleRequired: Boolean(meta.writeRoleRequired),
         auth: "bearer",
+        acceptHeader,
         summary: op.summary ?? meta.displayName,
         description: op.description ?? op.summary ?? "",
         pathParams,
@@ -1187,7 +1204,7 @@ function buildPostmanRequestItem(op) {
   }
   headers.push({
     key: "Accept",
-    value: "application/json",
+    value: op.acceptHeader || "application/json",
     type: "text",
   });
 
@@ -1318,7 +1335,7 @@ function buildInsomniaRequestResource(op, { parentId, sortKey, idSeed }) {
   }
   headers.push({
     name: "Accept",
-    value: "application/json",
+    value: op.acceptHeader || "application/json",
   });
 
   const parameters = op.queryParams.map((q) => ({
@@ -1552,7 +1569,7 @@ function buildBrunoRequestFile(op, seq) {
   if (op.body !== null) {
     headerLines.push("  Content-Type: application/json");
   }
-  headerLines.push("  Accept: application/json");
+  headerLines.push(`  Accept: ${op.acceptHeader || "application/json"}`);
   blocks.push(["headers {", ...headerLines, "}"].join("\n"));
 
   if (authMode === "bearer") {
@@ -1714,11 +1731,11 @@ export function verifyCollections({ repoRoot = REPO_ROOT } = {}) {
   const expectedScenarioRequestCount = scenarios.reduce((sum, s) => sum + s.steps.length, 0);
 
   const restOpsCount = operations.filter((op) => op.operationId !== "getOpenApiSpec").length;
-  if (restOpsCount !== 31) {
-    errors.push(`Expected 31 REST v1 operations from docs/openapi-v1.yaml, got ${restOpsCount}`);
+  if (restOpsCount !== 32) {
+    errors.push(`Expected 32 REST v1 operations from docs/openapi-v1.yaml, got ${restOpsCount}`);
   }
-  if (operations.length !== 32) {
-    errors.push(`Expected 32 total operations (31 REST v1 + GET /openapi.json), got ${operations.length}`);
+  if (operations.length !== 33) {
+    errors.push(`Expected 33 total operations (32 REST v1 + GET /openapi.json), got ${operations.length}`);
   }
   if (scenarios.length !== 5 || expectedScenarioRequestCount !== 20) {
     errors.push(
@@ -1791,9 +1808,9 @@ export function verifyCollections({ repoRoot = REPO_ROOT } = {}) {
     errors.push(`${POSTMAN_REL_PATH} missing one or more OpenAPI domain folders`);
   }
   const postmanDomainRequests = postmanDomainFolders.flatMap((folder) => folder.item ?? []);
-  if (postmanDomainRequests.length !== 32) {
+  if (postmanDomainRequests.length !== 33) {
     errors.push(
-      `${POSTMAN_REL_PATH} expected 32 OpenAPI endpoint requests across domain folders, found ${postmanDomainRequests.length}`
+      `${POSTMAN_REL_PATH} expected 33 OpenAPI endpoint requests across domain folders, found ${postmanDomainRequests.length}`
     );
   }
   const postmanDiscovery = postmanDomainRequests.find(
@@ -1859,9 +1876,9 @@ export function verifyCollections({ repoRoot = REPO_ROOT } = {}) {
   const insomniaReqs = (insomnia.resources ?? []).filter((r) => r._type === "request");
   const insomniaDomainReqs = insomniaReqs.filter((r) => insomniaDomainGroupIds.has(r.parentId));
   const insomniaScenarioReqs = insomniaReqs.filter((r) => insomniaScenarioGroupIds.has(r.parentId));
-  if (insomniaDomainReqs.length !== 32) {
+  if (insomniaDomainReqs.length !== 33) {
     errors.push(
-      `${INSOMNIA_REL_PATH} expected 32 OpenAPI request resources, found ${insomniaDomainReqs.length}`
+      `${INSOMNIA_REL_PATH} expected 33 OpenAPI request resources, found ${insomniaDomainReqs.length}`
     );
   }
   if (insomniaScenarioReqs.length !== expectedScenarioRequestCount) {

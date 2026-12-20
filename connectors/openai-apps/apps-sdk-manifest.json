@@ -2,7 +2,7 @@
   "schema_version": "1.0.0",
   "name": "dos-law",
   "title": "DOS Legal Core (Vietnamese Law MCP)",
-  "version": "0.22.0",
+  "version": "0.23.0",
   "description": "OpenAI Apps SDK manifest and 18-tool MCP annotation map for DOS Legal Core (https://api.dos.ai/mcp/law): Vietnamese bitemporal legal search, Supreme Court Precedents (Án lệ TANDTC), Official Legal Templates & Forms (Biểu mẫu pháp lý), Canonical ELI/AKN URI grounding, citation verification, Regulatory Impact Assessment, and Business/Invoice Risk checks.",
   "license": "Apache-2.0",
   "publisher": {
@@ -221,8 +221,8 @@
     },
     {
       "name": "search_templates",
-      "title": "Search Official Legal Templates & Forms (Biểu mẫu pháp lý)",
-      "description": "Search and filter official Vietnamese Legal Templates & Forms (Biểu mẫu pháp lý) from National Public Service Portal procedures and statutory document appendices by keyword, domain, source_type, status, and as_of_date.",
+      "title": "Search Official Legal Templates, Forms & Curated Contracts (Biểu mẫu pháp lý)",
+      "description": "Search and filter Vietnamese Legal Templates, Forms & Curated Contracts (Biểu mẫu pháp lý & Hợp đồng mẫu) from National Public Service Portal procedures, statutory document appendices, and curated contracts by keyword, domain, source_type, status, and as_of_date.",
       "tier": "free",
       "approval_policy": "never",
       "annotations": {
@@ -234,8 +234,8 @@
     },
     {
       "name": "get_template",
-      "title": "Get Official Legal Template By ID",
-      "description": "Retrieve complete metadata, preview_text, official Vietnamese government download_url/source_url, and linked statutory legal_bases for an Official Legal Template or Form by canonical ID (proc:<slug> or app:<slug>).",
+      "title": "Get Legal Template or Curated Contract By ID",
+      "description": "Fetch full metadata, placeholders, clauses, download URL or .docx path, statutory legal bases (doc_uri), and clean preview text for an official form, statutory appendix, or curated contract template by ID (proc:<id>, app:<version_id>, or curated:<slug>).",
       "tier": "free",
       "approval_policy": "never",
       "annotations": {

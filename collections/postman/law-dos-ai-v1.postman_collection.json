@@ -2,7 +2,7 @@
   "info": {
     "_postman_id": "b2a09c87-4d39-410b-a31d-34b11800b953",
     "name": "DOS Legal Core API (api.dos.ai/v1/law / Luat.app)",
-    "description": "Canonical REST v1 (31 operations across 28 paths) & EvidencePack contract for Vietnamese bitemporal legal intelligence, Supreme Court Precedents (Án lệ TANDTC), Official Legal Templates & Forms (Biểu mẫu pháp lý), Regulatory Impact Assessment, and Business Risk verification (paired with Streamable HTTP MCP 2025-03-26 18-tool server at https://api.dos.ai/mcp/law with API Key and DOS.Me OAuth 2.1 support).\n\nOpenAPI 3.1.0 (API v1.0.0). Set the collection variable `api_key` (Current value) to your dos_sk_... key before calling /v1/law/* endpoints.",
+    "description": "Canonical REST v1 (32 operations across 29 paths) & EvidencePack contract for Vietnamese bitemporal legal intelligence, Supreme Court Precedents (Án lệ TANDTC), Official Legal Templates, Forms & Curated Contracts with .docx export (Biểu mẫu pháp lý & Hợp đồng mẫu), Regulatory Impact Assessment, and Business Risk verification (paired with Streamable HTTP MCP 2025-03-26 18-tool server at https://api.dos.ai/mcp/law with API Key and DOS.Me OAuth 2.1 support).\n\nOpenAPI 3.1.0 (API v1.0.0). Set the collection variable `api_key` (Current value) to your dos_sk_... key before calling /v1/law/* endpoints.",
     "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
   },
   "auth": {
@@ -570,7 +570,7 @@
                   "key": "source_type",
                   "value": "all",
                   "disabled": false,
-                  "description": "Filter by template origin (all, procedure, or appendix)."
+                  "description": "Filter by template origin (all, curated_contract, procedure, or appendix)."
                 },
                 {
                   "key": "status",
@@ -598,7 +598,7 @@
                 }
               ]
             },
-            "description": "Search and filter official Vietnamese Legal Templates & Forms (Biểu mẫu pháp lý)\n\nSearch and filter official Vietnamese Legal Templates & Forms (Biểu mẫu pháp lý) sourced from National Public Service Portal procedure attachments (procedure_attachment) and statutory document appendices (statutory_appendix), with point-in-time effectiveness (as_of_date), domain, source_type, and status filters. Free-read tier (AccessFreeRead).\n\nOperation ID: listTemplates\nAccess: Free & Paid tiers"
+            "description": "Search and filter Vietnamese Legal Templates, Forms & Curated Contracts (Biểu mẫu pháp lý)\n\nSearch and filter Vietnamese Legal Templates, Forms & Curated Contracts (Biểu mẫu pháp lý) sourced from National Public Service Portal procedure attachments (procedure_attachment), statutory document appendices (statutory_appendix), and curated contract templates (curated_contract), with point-in-time effectiveness (as_of_date), domain, source_type, and status filters. Free-read tier (AccessFreeRead).\n\nOperation ID: listTemplates\nAccess: Free & Paid tiers"
           },
           "response": []
         },
@@ -626,7 +626,7 @@
                 {
                   "key": "id",
                   "value": "proc:1.000123-mau-01",
-                  "description": "Canonical template ID (5..200 chars, prefix proc: or app:, e.g., proc:1.000123-mau-01)."
+                  "description": "Canonical template ID (5..200 chars, prefix proc:, app:, or curated:, e.g., proc:1.000123-mau-01 or curated:hdld-xac-dinh-thoi-han)."
                 }
               ],
               "query": [
@@ -638,7 +638,40 @@
                 }
               ]
             },
-            "description": "Fetch full Official Legal Template detail, preview text, and statutory legal bases by ID\n\nRetrieve complete metadata, sanitized preview text, official government download_url / source_url, and linked statutory legal_bases for a single Vietnamese Legal Template or Form by its canonical ID (proc:<slug> or app:<slug>). Free-read tier (AccessFreeRead).\n\nOperation ID: getTemplateById\nAccess: Free & Paid tiers"
+            "description": "Fetch full Legal Template or Curated Contract detail, clauses, preview text, and legal bases by ID\n\nRetrieve complete metadata, placeholders, clauses, sanitized preview text, official government download_url / source_url or curated .docx download path, and linked statutory legal_bases for a single Vietnamese Legal Template, Form, or Curated Contract by its canonical ID (proc:<id>, app:<version_id>, or curated:<slug>). Free-read tier (AccessFreeRead).\n\nOperation ID: getTemplateById\nAccess: Free & Paid tiers"
+          },
+          "response": []
+        },
+        {
+          "name": "Download Curated Contract Template (.docx)",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/vnd.openxmlformats-officedocument.wordprocessingml.document, application/json",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/templates/:id/docx",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "templates",
+                ":id",
+                "docx"
+              ],
+              "variable": [
+                {
+                  "key": "id",
+                  "value": "curated:hdld-xac-dinh-thoi-han",
+                  "description": "Curated contract template ID (9..128 chars, prefix curated:, e.g., curated:hdld-xac-dinh-thoi-han)."
+                }
+              ]
+            },
+            "description": "Download binary .docx file for a Curated Contract Template\n\nDownload the formatted Microsoft Word (.docx) binary file for a curated contract template identified by a curated:<slug> template ID. Returns binary OOXML bytes with application/vnd.openxmlformats-officedocument.wordprocessingml.document Content-Type and an RFC 6266 / RFC 5987 safe Content-Disposition attachment filename header. Free-read tier (AccessFreeRead).\n\nOperation ID: downloadTemplateDocx\nAccess: Free & Paid tiers"
           },
           "response": []
         }

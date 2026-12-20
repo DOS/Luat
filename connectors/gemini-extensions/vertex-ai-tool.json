@@ -2,7 +2,7 @@
   "schemaVersion": "1.0.0",
   "name": "dos-law",
   "displayName": "DOS Law — Vietnamese Bitemporal Legal Intelligence & Business Risk",
-  "version": "0.22.0",
+  "version": "0.23.0",
   "license": "Apache-2.0",
   "description": "Vertex AI Agent Builder and Gemini function-calling tool configuration for DOS Law (https://api.dos.ai/v1/law and https://api.dos.ai/mcp/law) covering all 18 canonical Vietnamese legal, Supreme Court Precedents (Án lệ TANDTC), Official Legal Templates & Forms (Biểu mẫu pháp lý), regulatory impact, and business risk tools.",
   "endpoints": {
@@ -520,7 +520,7 @@
         },
         {
           "name": "search_templates",
-          "description": "Search and filter official Vietnamese Legal Templates & Forms (Biểu mẫu pháp lý) from National Public Service Portal procedures and statutory document appendices by keyword, domain, source_type, status, and as_of_date.",
+          "description": "Search and filter Vietnamese Legal Templates, Forms & Curated Contracts (Biểu mẫu pháp lý & Hợp đồng mẫu) from National Public Service Portal procedures, statutory document appendices, and curated contracts by keyword, domain, source_type, status, and as_of_date.",
           "parameters": {
             "type": "object",
             "properties": {
@@ -534,7 +534,7 @@
               },
               "source_type": {
                 "type": "string",
-                "enum": ["all", "procedure", "appendix"],
+                "enum": ["all", "curated_contract", "procedure", "appendix"],
                 "description": "Optional template source origin filter."
               },
               "status": {
@@ -559,14 +559,14 @@
         },
         {
           "name": "get_template",
-          "description": "Retrieve complete metadata, preview_text, official Vietnamese government download_url/source_url, and linked statutory legal_bases for an Official Legal Template or Form by canonical ID (proc:<slug> or app:<slug>).",
+          "description": "Fetch full metadata, placeholders, clauses, download URL or .docx path, statutory legal bases (doc_uri), and clean preview text for an official form, statutory appendix, or curated contract template by ID (proc:<id>, app:<version_id>, or curated:<slug>).",
           "parameters": {
             "type": "object",
             "required": ["id"],
             "properties": {
               "id": {
                 "type": "string",
-                "description": "Canonical template ID (prefix proc: or app:, e.g., proc:1.000123-mau-01)."
+                "description": "Canonical template ID (prefix proc:, app:, or curated:, e.g., proc:1.000123-mau-01 or curated:hdld-xac-dinh-thoi-han)."
               },
               "as_of_date": {
                 "type": "string",

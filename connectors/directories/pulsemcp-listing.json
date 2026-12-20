@@ -2,11 +2,11 @@
   "registryName": "ai.dos/law",
   "name": "DOS Legal Core (Vietnamese Law MCP)",
   "slug": "dos-law",
-  "version": "0.22.0",
+  "version": "0.23.0",
   "license": "Apache-2.0",
   "protocolVersion": "2025-03-26",
   "shortDescription": "Vietnamese legal intelligence MCP: hybrid search, bitemporal consolidation, citations & compliance.",
-  "description": "Official thin-edge MCP server and connector kit for Luat.app / DOS Legal Core. Connects AI assistants directly to https://api.dos.ai/mcp/law for Vietnamese legal research with 18 structured MCP tools (backed by 31 OpenAPI v1 REST routes): hybrid legal search, Supreme Court Precedents (Án lệ TANDTC), Official Legal Templates & Forms (Biểu mẫu pháp lý), point-in-time consolidation, effectiveness checks, clause-level diffs, temporal knowledge graph traversal, anti-hallucination citation verification, deterministic compliance obligations, regulatory impact assessments, Legal Watch webhooks, and taxpayer/e-invoice vendor risk checks.",
+  "description": "Official thin-edge MCP server and connector kit for Luat.app / DOS Legal Core. Connects AI assistants directly to https://api.dos.ai/mcp/law for Vietnamese legal research with 18 structured MCP tools (backed by 32 OpenAPI v1 REST routes): hybrid legal search, Supreme Court Precedents (Án lệ TANDTC), Official Legal Templates, Forms & Curated .docx Contracts (Biểu mẫu pháp lý & Hợp đồng mẫu), point-in-time consolidation, effectiveness checks, clause-level diffs, temporal knowledge graph traversal, anti-hallucination citation verification, deterministic compliance obligations, regulatory impact assessments, Legal Watch webhooks, and taxpayer/e-invoice vendor risk checks.",
   "homepageUrl": "https://luat.app/api-mcp",
   "repositoryUrl": "https://github.com/DOS/Luat",
   "documentationUrl": "https://github.com/DOS/Luat/blob/main/connectors/README.md",
@@ -82,7 +82,7 @@
   "package": {
     "registry": "npm",
     "name": "@dos.ai/law",
-    "version": "0.22.0",
+    "version": "0.23.0",
     "registryUrl": "https://www.npmjs.com/package/@dos.ai/law"
   },
   "restApi": {
@@ -165,12 +165,12 @@
     {
       "name": "search_templates",
       "scope": "law:read",
-      "description": "Search and filter official Vietnamese Legal Templates & Forms (Biểu mẫu pháp lý) from National Public Service Portal procedures and statutory document appendices by keyword, domain, source_type, status, and as_of_date."
+      "description": "Search and filter Vietnamese Legal Templates, Forms & Curated Contracts (Biểu mẫu pháp lý & Hợp đồng mẫu) from National Public Service Portal procedures, statutory document appendices, and curated contracts by keyword, domain, source_type, status, and as_of_date."
     },
     {
       "name": "get_template",
       "scope": "law:read",
-      "description": "Retrieve complete metadata, preview_text, official Vietnamese government download_url/source_url, and linked statutory legal_bases for an Official Legal Template or Form by canonical ID (proc:<slug> or app:<slug>)."
+      "description": "Fetch full metadata, placeholders, clauses, download URL or .docx path, statutory legal bases (doc_uri), and clean preview text for an official form, statutory appendix, or curated contract template by ID (proc:<id>, app:<version_id>, or curated:<slug>)."
     },
     {
       "name": "check_business_risk",

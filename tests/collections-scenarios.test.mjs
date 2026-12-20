@@ -181,19 +181,19 @@ describe("collections scenario packs & OpenAPI parity", () => {
 
     const result = verifyCollections({ repoRoot: REPO_ROOT });
     assert.equal(result.ok, true, `verifyCollections failed: ${result.errors.join("; ")}`);
-    assert.equal(result.operationCount, 32);
+    assert.equal(result.operationCount, 33);
     assert.equal(result.scenarioCount, 5);
     assert.equal(result.scenarioRequestCount, 20);
   });
 
-  it("preserves all 6 domain folders and 32 OpenAPI endpoint requests across Postman, Insomnia, and Bruno", () => {
+  it("preserves all 6 domain folders and 33 OpenAPI endpoint requests across Postman, Insomnia, and Bruno", () => {
     const postman = JSON.parse(readFileSync(POSTMAN_PATH, "utf8"));
     const postmanDomainFolders = postman.item.filter((f) =>
       DOMAIN_GROUPS.some((g) => g.name === f.name)
     );
     assert.equal(postmanDomainFolders.length, 6);
     const postmanDomainReqs = postmanDomainFolders.flatMap((f) => f.item);
-    assert.equal(postmanDomainReqs.length, 32);
+    assert.equal(postmanDomainReqs.length, 33);
 
     const insomnia = JSON.parse(readFileSync(INSOMNIA_PATH, "utf8"));
     const workspace = insomnia.resources.find((r) => r._type === "workspace");
@@ -208,7 +208,7 @@ describe("collections scenario packs & OpenAPI parity", () => {
     const insomniaDomainReqs = insomnia.resources.filter(
       (r) => r._type === "request" && domainGroupIds.has(r.parentId)
     );
-    assert.equal(insomniaDomainReqs.length, 32);
+    assert.equal(insomniaDomainReqs.length, 33);
 
     let brunoDomainReqCount = 0;
     for (const group of DOMAIN_GROUPS) {
@@ -219,7 +219,32 @@ describe("collections scenario packs & OpenAPI parity", () => {
       );
       brunoDomainReqCount += bruFiles.length;
     }
-    assert.equal(brunoDomainReqCount, 32);
+    assert.equal(brunoDomainReqCount, 33);
+
+    // Binary .docx route must send OOXML Accept header across Postman, Insomnia, and Bruno
+    const expectedDocxAccept =
+      "application/vnd.openxmlformats-officedocument.wordprocessingml.document, application/json";
+    const postmanDocx = postmanDomainReqs.find((r) =>
+      r.name.includes("Download Curated Contract Template")
+    );
+    assert.ok(postmanDocx, "Postman missing downloadTemplateDocx request");
+    assert.equal(
+      postmanDocx.request.header.find((h) => h.key === "Accept")?.value,
+      expectedDocxAccept
+    );
+    const insomniaDocx = insomniaDomainReqs.find((r) =>
+      r.name.includes("Download Curated Contract Template")
+    );
+    assert.ok(insomniaDocx, "Insomnia missing downloadTemplateDocx request");
+    assert.equal(
+      insomniaDocx.headers.find((h) => h.name === "Accept")?.value,
+      expectedDocxAccept
+    );
+    const brunoDocx = readFileSync(
+      join(BRUNO_ROOT, "laws-bitemporal/download-template-docx.bru"),
+      "utf8"
+    );
+    assert.ok(brunoDocx.includes(`Accept: ${expectedDocxAccept}`));
   });
 
   it("includes all 5 ordered scenario folders and 20 equivalent requests across Postman, Insomnia, and Bruno", () => {

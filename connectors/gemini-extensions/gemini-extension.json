@@ -1,6 +1,6 @@
 {
   "name": "dos-law",
-  "version": "0.22.0",
+  "version": "0.23.0",
   "description": "Vietnamese bitemporal legal intelligence, Supreme Court Precedents (Án lệ TANDTC), Official Legal Templates & Forms (Biểu mẫu pháp lý), Regulatory Impact Assessment, and Business Risk extension for Gemini CLI (https://api.dos.ai/mcp/law): Streamable HTTP MCP server with 18 structured tools, Canonical ELI/AKN URI grounding, point-in-time as_of_date checks, and fail-closed GEMINI.md guardrails.",
   "contextFileName": "GEMINI.md",
   "mcpServers": {

@@ -5,19 +5,21 @@
 # Also synced with packages/luat-contracts (DOS/DOS.AI#10172, #10183, #10217, #10375, #10465),
 # Business Risk & MST Watchlist contracts (v0.9.0), Remote MCP OAuth 2.1 (DOS/DOS.AI#10890),
 # Regulatory Impact Assessment (DOS/DOS.AI#11121, v0.10.0), Supreme Court Precedents /
-# Án lệ TANDTC (DOS/DOS.AI#11206, cb3cab7, v0.16.0), and Official Legal Templates & Forms /
-# Biểu mẫu pháp lý (DOS/DOS.AI#11333, v0.20.0).
+# Án lệ TANDTC (DOS/DOS.AI#11206, cb3cab7, v0.16.0), Official Legal Templates & Forms /
+# Biểu mẫu pháp lý (DOS/DOS.AI#11333, v0.20.0), and Curated Contract Templates & .docx Export
+# (DOS/DOS.AI#11357, d7e237b, v0.23.0).
 # Live gateways also expose GET /v1/law/openapi.json with rewritten servers: [{ url: "/v1/law" }].
 openapi: 3.1.0
 info:
   title: DOS Legal Core API (api.dos.ai/v1/law / Luat.app)
   version: 1.0.0
   description: >-
-    Canonical REST v1 (31 operations across 28 paths) & EvidencePack contract for Vietnamese
+    Canonical REST v1 (32 operations across 29 paths) & EvidencePack contract for Vietnamese
     bitemporal legal intelligence, Supreme Court Precedents (Án lệ TANDTC), Official Legal
-    Templates & Forms (Biểu mẫu pháp lý), Regulatory Impact Assessment, and Business Risk
-    verification (paired with Streamable HTTP MCP 2025-03-26 18-tool server at
-    https://api.dos.ai/mcp/law with API Key and DOS.Me OAuth 2.1 support).
+    Templates, Forms & Curated Contracts with .docx export (Biểu mẫu pháp lý & Hợp đồng mẫu),
+    Regulatory Impact Assessment, and Business Risk verification (paired with Streamable HTTP
+    MCP 2025-03-26 18-tool server at https://api.dos.ai/mcp/law with API Key and DOS.Me OAuth 2.1
+    support).
   license:
     name: Apache-2.0
     url: https://www.apache.org/licenses/LICENSE-2.0.html
@@ -914,12 +916,13 @@ paths:
   /templates:
     get:
       operationId: listTemplates
-      summary: Search and filter official Vietnamese Legal Templates & Forms (Biểu mẫu pháp lý)
+      summary: Search and filter Vietnamese Legal Templates, Forms & Curated Contracts (Biểu mẫu pháp lý)
       description: >-
-        Search and filter official Vietnamese Legal Templates & Forms (Biểu mẫu pháp lý) sourced
-        from National Public Service Portal procedure attachments (procedure_attachment) and
-        statutory document appendices (statutory_appendix), with point-in-time effectiveness
-        (as_of_date), domain, source_type, and status filters. Free-read tier (AccessFreeRead).
+        Search and filter Vietnamese Legal Templates, Forms & Curated Contracts (Biểu mẫu pháp lý)
+        sourced from National Public Service Portal procedure attachments (procedure_attachment),
+        statutory document appendices (statutory_appendix), and curated contract templates
+        (curated_contract), with point-in-time effectiveness (as_of_date), domain, source_type,
+        and status filters. Free-read tier (AccessFreeRead).
       parameters:
         - name: q
           in: query
@@ -940,7 +943,7 @@ paths:
         - name: source_type
           in: query
           required: false
-          description: Filter by template origin (all, procedure, or appendix).
+          description: Filter by template origin (all, curated_contract, procedure, or appendix).
           schema:
             $ref: "#/components/schemas/TemplateSourceFilter"
         - name: status
@@ -993,21 +996,23 @@ paths:
   /templates/{id}:
     get:
       operationId: getTemplateById
-      summary: Fetch full Official Legal Template detail, preview text, and statutory legal bases by ID
+      summary: Fetch full Legal Template or Curated Contract detail, clauses, preview text, and legal bases by ID
       description: >-
-        Retrieve complete metadata, sanitized preview text, official government download_url /
-        source_url, and linked statutory legal_bases for a single Vietnamese Legal Template or Form
-        by its canonical ID (proc:<slug> or app:<slug>). Free-read tier (AccessFreeRead).
+        Retrieve complete metadata, placeholders, clauses, sanitized preview text, official
+        government download_url / source_url or curated .docx download path, and linked statutory
+        legal_bases for a single Vietnamese Legal Template, Form, or Curated Contract by its
+        canonical ID (proc:<id>, app:<version_id>, or curated:<slug>). Free-read tier
+        (AccessFreeRead).
       parameters:
         - name: id
           in: path
           required: true
-          description: "Canonical template ID (5..200 chars, prefix proc: or app:, e.g., proc:1.000123-mau-01)."
+          description: "Canonical template ID (5..200 chars, prefix proc:, app:, or curated:, e.g., proc:1.000123-mau-01 or curated:hdld-xac-dinh-thoi-han)."
           schema:
             type: string
             minLength: 5
             maxLength: 200
-            pattern: "^(?:proc|app):[A-Za-z0-9][A-Za-z0-9._-]{0,190}$"
+            pattern: "^(?:(?:proc|app):[A-Za-z0-9][A-Za-z0-9._-]{0,190}|curated:[a-z0-9]+(?:-[a-z0-9]+)*)$"
         - name: as_of_date
           in: query
           required: false
@@ -1017,11 +1022,55 @@ paths:
             format: date
       responses:
         "200":
-          description: Full Official Legal Template detail including preview_text and legal_bases
+          description: Full Legal Template or Curated Contract detail including preview_text, clauses, and legal_bases
           content:
             application/json:
               schema:
                 $ref: "#/components/schemas/TemplateDetail"
+        "400":
+          $ref: "#/components/responses/ApiError"
+        "401":
+          $ref: "#/components/responses/ApiError"
+        "404":
+          $ref: "#/components/responses/ApiError"
+        "429":
+          $ref: "#/components/responses/RateLimitError"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailableError"
+
+  /templates/{id}/docx:
+    get:
+      operationId: downloadTemplateDocx
+      summary: Download binary .docx file for a Curated Contract Template
+      description: >-
+        Download the formatted Microsoft Word (.docx) binary file for a curated contract template
+        identified by a curated:<slug> template ID. Returns binary OOXML bytes with
+        application/vnd.openxmlformats-officedocument.wordprocessingml.document Content-Type and
+        an RFC 6266 / RFC 5987 safe Content-Disposition attachment filename header. Free-read tier
+        (AccessFreeRead).
+      parameters:
+        - name: id
+          in: path
+          required: true
+          description: "Curated contract template ID (9..128 chars, prefix curated:, e.g., curated:hdld-xac-dinh-thoi-han)."
+          schema:
+            type: string
+            minLength: 9
+            maxLength: 128
+            pattern: "^curated:[a-z0-9]+(?:-[a-z0-9]+)*$"
+      responses:
+        "200":
+          description: Binary Microsoft Word (.docx) file for the curated contract template
+          headers:
+            Content-Disposition:
+              description: "RFC 6266 / RFC 5987 safe attachment filename header."
+              schema:
+                type: string
+          content:
+            application/vnd.openxmlformats-officedocument.wordprocessingml.document:
+              schema:
+                type: string
+                format: binary
         "400":
           $ref: "#/components/responses/ApiError"
         "401":
@@ -3566,14 +3615,59 @@ components:
 
     TemplateSourceType:
       type: string
-      description: Official origin category of a Vietnamese Legal Template or Form.
-      enum: [procedure_attachment, statutory_appendix]
+      description: Origin category of a Vietnamese Legal Template, Form, or Curated Contract.
+      enum: [procedure_attachment, statutory_appendix, curated_contract]
 
     TemplateSourceFilter:
       type: string
-      description: Query filter for template source category (all, procedure, or appendix).
-      enum: [all, procedure, appendix]
+      description: Query filter for template source category (all, curated_contract, procedure, or appendix).
+      enum: [all, curated_contract, procedure, appendix]
       default: all
+
+    TemplateLanguage:
+      type: string
+      description: Language variant of a curated contract template (Vietnamese or Vietnamese-English bilingual).
+      enum: [vi, vi-en]
+
+    CuratedContractCategory:
+      type: string
+      description: Curated contract template practice category slug.
+      enum: [lao-dong-nhan-su, thuong-mai-dich-vu, bat-dong-san-thue, doanh-nghiep-dau-tu, dan-su]
+
+    CuratedLegalBasis:
+      type: object
+      additionalProperties: false
+      required: [doc_uri, doc_number, title]
+      properties:
+        doc_uri:
+          type: string
+          minLength: 8
+          maxLength: 256
+        doc_number:
+          type: string
+          minLength: 1
+        title:
+          type: string
+          minLength: 1
+        articles:
+          type: string
+        effective_from:
+          type: string
+        verified_in_corpus:
+          type: boolean
+
+    CuratedContractSection:
+      type: object
+      additionalProperties: false
+      required: [heading, clauses]
+      properties:
+        heading:
+          type: string
+          minLength: 1
+        clauses:
+          type: array
+          items:
+            type: string
 
     TemplateEffectivenessStatus:
       type: string
@@ -3614,7 +3708,7 @@ components:
           type: string
           minLength: 5
           maxLength: 200
-          pattern: "^(?:proc|app):[A-Za-z0-9][A-Za-z0-9._-]{0,190}$"
+          pattern: "^(?:(?:proc|app):[A-Za-z0-9][A-Za-z0-9._-]{0,190}|curated:[a-z0-9]+(?:-[a-z0-9]+)*)$"
         title:
           type: string
           minLength: 1
@@ -3649,6 +3743,31 @@ components:
           type: ["string", "null"]
         procedure_name:
           type: ["string", "null"]
+        language:
+          $ref: "#/components/schemas/TemplateLanguage"
+        category:
+          type: ["string", "null"]
+        summary:
+          type: ["string", "null"]
+        placeholders:
+          type: array
+          items:
+            type: string
+        sections:
+          type: array
+          items:
+            $ref: "#/components/schemas/CuratedContractSection"
+        curated_legal_bases:
+          type: array
+          items:
+            $ref: "#/components/schemas/CuratedLegalBasis"
+        compliance_notes:
+          type: array
+          items:
+            type: string
+        docx_download_path:
+          type: ["string", "null"]
+          pattern: "^/v1/law/templates/curated:[a-z0-9]+(?:-[a-z0-9]+)*/docx$"
         updated_at:
           type: string
           format: date-time
@@ -3698,6 +3817,9 @@ components:
           type: integer
           minimum: 0
         appendix:
+          type: integer
+          minimum: 0
+        curated_contract:
           type: integer
           minimum: 0
 
@@ -3772,7 +3894,7 @@ components:
           type: string
           minLength: 5
           maxLength: 200
-          pattern: "^(?:proc|app):[A-Za-z0-9][A-Za-z0-9._-]{0,190}$"
+          pattern: "^(?:(?:proc|app):[A-Za-z0-9][A-Za-z0-9._-]{0,190}|curated:[a-z0-9]+(?:-[a-z0-9]+)*)$"
         title:
           type: string
           minLength: 1
@@ -3807,6 +3929,31 @@ components:
           type: ["string", "null"]
         procedure_name:
           type: ["string", "null"]
+        language:
+          $ref: "#/components/schemas/TemplateLanguage"
+        category:
+          type: ["string", "null"]
+        summary:
+          type: ["string", "null"]
+        placeholders:
+          type: array
+          items:
+            type: string
+        sections:
+          type: array
+          items:
+            $ref: "#/components/schemas/CuratedContractSection"
+        curated_legal_bases:
+          type: array
+          items:
+            $ref: "#/components/schemas/CuratedLegalBasis"
+        compliance_notes:
+          type: array
+          items:
+            type: string
+        docx_download_path:
+          type: ["string", "null"]
+          pattern: "^/v1/law/templates/curated:[a-z0-9]+(?:-[a-z0-9]+)*/docx$"
         updated_at:
           type: string
           format: date-time
