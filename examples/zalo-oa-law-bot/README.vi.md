@@ -23,6 +23,8 @@ Xác thực qua header `X-ZEvent-Signature` (`mac=sha256(appId + rawBody + times
 | `/anle <từ khóa \| slug>` | `searchCaseLawPrecedents` / `getCaseLawPrecedent` | Tra cứu Án lệ TANDTC theo từ khóa hoặc xem chi tiết theo slug (`isValidCaseLawSlug`), hiển thị số án lệ, trạng thái (`active` vs `superseded`/`revoked`), nguồn xác thực `https://anle.toaan.gov.vn/` và lưu ý thứ bậc nguồn luật |
 | `/mst <mã số thuế>` | `client.checkBusinessRisk(...)` | Kiểm tra định dạng MST Việt Nam (`10`, `10-3`, hoặc `12` chữ số CCCD) và sàng lọc rủi ro doanh nghiệp; **fail-closed (`HOLD`)** khi MST sai, rủi ro `HIGH`/`CRITICAL`, chưa xác minh hoặc lỗi API |
 | `/hoadon <mst> <YYYY-MM-DD> [loại_hđ] [số_tiền]` | `client.checkInvoiceVendorRisk(...)` | Sàng lọc rủi ro hóa đơn theo mốc thời điểm (`vat_einvoice`, `sales_einvoice`, `pos_cash_register`); bảo toàn trạng thái `issued_before_notice` là `ĐẠT (PASS)` và hiển thị rõ `CHẶN THANH TOÁN (HOLD)` so với `ĐẠT (PASS)` |
+| `/bieumau <từ khóa \| proc:... \| app:...>` | `listTemplates` / `getTemplate` | Tra cứu biểu mẫu pháp lý chính thức (`GET /v1/law/templates?q=...`) hoặc xem chi tiết (`GET /v1/law/templates/{id}`) kèm ký hiệu mẫu, hiệu lực, cơ quan ban hành/căn cứ pháp lý và liên kết tải chỉ cho phép HTTPS `*.gov.vn` / `vbpl.vn` / `quochoi.vn` |
+| `/hopdong <từ khóa \| curated:slug>` | `listTemplates(source_type=curated_contract)` / `getTemplate` | Tra cứu hợp đồng mẫu chuẩn hóa hoặc xem chi tiết `curated:<slug>` kèm nhóm hợp đồng/ngôn ngữ, trường cần điền, lưu ý tuân thủ và liên kết tải `.docx` đã kiểm định (`^/v1/law/templates/curated:<slug>/docx$` gắn với origin API gốc) |
 
 ### 2. Bộ nhận Webhook Legal Watch (`POST /webhooks/dos-law`)
 

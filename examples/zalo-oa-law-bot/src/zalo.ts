@@ -7,14 +7,20 @@ import {
   formatBusinessRiskResult,
   formatCaseLawDetailResult,
   formatCaseLawSearchResult,
+  formatContractDetailResult,
+  formatContractSearchResult,
   formatEffectivenessResult,
   formatFailClosedRiskErrorVi,
   formatHelpMessage,
   formatInvoiceVendorRiskResult,
   formatLawApiErrorVi,
   formatSearchResult,
+  formatTemplateDetailResult,
+  formatTemplateSearchResult,
   formatVerificationResult,
   isDosLawApiError,
+  isValidCuratedTemplateId,
+  isValidTemplateId,
   LEGAL_DISCLAIMER_TEXT,
   redactSecrets,
   truncatePlainText,
@@ -118,6 +124,7 @@ export interface ParsedBotCommand {
 export interface HandleZaloEventOptions {
   lawClient: LawApiClient;
   zalo: ZaloOaSender;
+  lawBaseUrl?: string;
   secrets?: ReadonlyArray<string | undefined>;
   getTodayIsoDate?: () => string;
   onError?: (redactedMessage: string) => void;
@@ -307,6 +314,7 @@ export function createZaloOaClient(options: ZaloClientOptions): ZaloOaSender {
             recipient: { user_id: cleanedUserId },
             message: { text: ensureZaloMaxLength(text) },
           }),
+          redirect: "error",
           signal: controller.signal,
         });
 
@@ -594,7 +602,15 @@ export function parseInvoiceCommandArgs(
 }
 
 function buildUsageHint(
-  command: "tra" | "hieuluc" | "xacminh" | "anle" | "mst" | "hoadon"
+  command:
+    | "tra"
+    | "hieuluc"
+    | "xacminh"
+    | "anle"
+    | "mst"
+    | "hoadon"
+    | "bieumau"
+    | "hopdong"
 ): string {
   switch (command) {
     case "tra":
@@ -670,6 +686,33 @@ function buildUsageHint(
             `Ví dụ:`,
             `• /hoadon 0101234567 2026-03-15`,
             `• /hoadon 0101234567 2026-03-15 vat_einvoice 25000000`,
+          ].join("\n"),
+          LEGAL_DISCLAIMER_TEXT,
+        ].join("\n\n")
+      );
+    case "bieumau":
+      return ensureZaloMaxLength(
+        [
+          `ℹ️ Cách dùng /bieumau:`,
+          `Nhập từ khóa để tìm kiếm biểu mẫu pháp lý chính thức hoặc nhập mã biểu mẫu (proc:..., app:..., curated:...) để xem chi tiết.`,
+          [
+            `Ví dụ:`,
+            `• /bieumau đăng ký doanh nghiệp`,
+            `• /bieumau proc:1.001526`,
+            `• /bieumau app:nd-168-2025-pl1`,
+          ].join("\n"),
+          LEGAL_DISCLAIMER_TEXT,
+        ].join("\n\n")
+      );
+    case "hopdong":
+      return ensureZaloMaxLength(
+        [
+          `ℹ️ Cách dùng /hopdong:`,
+          `Nhập từ khóa để tìm kiếm hợp đồng mẫu chuẩn hóa hoặc nhập mã curated:<slug> để xem chi tiết, trường cần điền và liên kết tải .docx.`,
+          [
+            `Ví dụ:`,
+            `• /hopdong lao động`,
+            `• /hopdong curated:hop-dong-lao-dong`,
           ].join("\n"),
           LEGAL_DISCLAIMER_TEXT,
         ].join("\n\n")
@@ -851,11 +894,52 @@ async function resolveReplyForCommand(
       return formatInvoiceVendorRiskResult(invoiceResult);
     }
 
+    case "bieumau": {
+      if (!parsed.args) {
+        return buildUsageHint("bieumau");
+      }
+      const cleaned = parsed.args.trim();
+      const formatOpts = options.lawBaseUrl
+        ? { pinnedBaseUrl: options.lawBaseUrl }
+        : undefined;
+      if (isValidTemplateId(cleaned)) {
+        const detail = await options.lawClient.getTemplate(cleaned);
+        return formatTemplateDetailResult(detail, formatOpts);
+      }
+      const query = cleaned.slice(0, 200);
+      const listResult = await options.lawClient.listTemplates({
+        q: query,
+        limit: 5,
+      });
+      return formatTemplateSearchResult(query, listResult, formatOpts);
+    }
+
+    case "hopdong": {
+      if (!parsed.args) {
+        return buildUsageHint("hopdong");
+      }
+      const cleaned = parsed.args.trim();
+      const formatOpts = options.lawBaseUrl
+        ? { pinnedBaseUrl: options.lawBaseUrl }
+        : undefined;
+      if (isValidCuratedTemplateId(cleaned)) {
+        const detail = await options.lawClient.getTemplate(cleaned);
+        return formatContractDetailResult(detail, formatOpts);
+      }
+      const query = cleaned.slice(0, 200);
+      const listResult = await options.lawClient.listTemplates({
+        q: query,
+        source_type: "curated_contract",
+        limit: 5,
+      });
+      return formatContractSearchResult(query, listResult, formatOpts);
+    }
+
     default:
       return ensureZaloMaxLength(
         [
           `❓ Lệnh không được hỗ trợ: /${parsed.command}`,
-          `Vui lòng sử dụng /tra, /hieuluc, /xacminh, /anle, /mst, /hoadon hoặc xem /help.`,
+          `Vui lòng sử dụng /tra, /hieuluc, /xacminh, /anle, /mst, /hoadon, /bieumau, /hopdong hoặc xem /help.`,
           LEGAL_DISCLAIMER_TEXT,
         ].join("\n\n")
       );
@@ -902,7 +986,7 @@ export async function handleZaloWebhookEvent(
   if (!parsed.isSlashCommand) {
     const guideText = ensureZaloMaxLength(
       [
-        `💡 Hãy dùng lệnh /tra <nội dung>, /hieuluc <uri_hoặc_số_hiệu> [YYYY-MM-DD], /xacminh <trích dẫn>, /anle <từ khóa | slug>, /mst <mã số thuế>, hoặc /hoadon <mst> <YYYY-MM-DD>. Nhắn /help để xem ví dụ.`,
+        `💡 Hãy dùng lệnh /tra <nội dung>, /hieuluc <uri_hoặc_số_hiệu> [YYYY-MM-DD], /xacminh <trích dẫn>, /anle <từ khóa | slug>, /mst <mã số thuế>, /hoadon <mst> <YYYY-MM-DD>, /bieumau <từ khóa | id>, hoặc /hopdong <từ khóa | curated:slug>. Nhắn /help để xem ví dụ.`,
         LEGAL_DISCLAIMER_TEXT,
       ].join("\n\n")
     );

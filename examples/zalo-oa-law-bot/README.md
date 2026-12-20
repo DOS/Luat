@@ -23,6 +23,8 @@ Verified via Zalo OA `X-ZEvent-Signature` (`mac=sha256(appId + rawBody + timesta
 | `/anle <keyword \| slug>` | `searchCaseLawPrecedents` / `getCaseLawPrecedent` | Supreme Court Precedents (Án lệ TANDTC) search or slug detail (auto-detected via `isValidCaseLawSlug`), showing precedent number, `active` vs `superseded`/`revoked` status, verified `https://anle.toaan.gov.vn/` URL, and statutory hierarchy disclaimer |
 | `/mst <tax_code>` | `client.checkBusinessRisk(...)` | Validates Vietnamese MST (`10`, `10-3`, or `12`-digit CCCD) and screens business/tax risk; **fails closed (`HOLD`)** on invalid MST, `HIGH`/`CRITICAL` risk, degraded/unverified status, or API error |
 | `/hoadon <mst> <YYYY-MM-DD> [type] [amount]` | `client.checkInvoiceVendorRisk(...)` | Point-in-time invoice vendor risk screening (`vat_einvoice`, `sales_einvoice`, `pos_cash_register`); preserves `issued_before_notice` as `ĐẠT (PASS)` and outputs clear `CHẶN THANH TOÁN (HOLD)` vs `ĐẠT (PASS)` decisions |
+| `/bieumau <query \| proc:... \| app:...>` | `listTemplates` / `getTemplate` | Searches official legal templates (`GET /v1/law/templates?q=...`) or fetches detail (`GET /v1/law/templates/{id}`) with form code, effectiveness status, issuing body/legal basis, and strictly validated HTTPS `*.gov.vn` / `vbpl.vn` / `quochoi.vn` download URLs |
+| `/hopdong <query \| curated:slug>` | `listTemplates(source_type=curated_contract)` / `getTemplate` | Searches curated contract templates or fetches `curated:<slug>` detail with category/language, placeholders, compliance notes, and strictly validated `.docx` download URLs (`^/v1/law/templates/curated:<slug>/docx$` pinned to the API base origin) |
 
 ### 2. DOS Legal Watch Webhook Receiver (`POST /webhooks/dos-law`)
 

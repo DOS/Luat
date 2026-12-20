@@ -11,16 +11,24 @@ import type {
   CheckInvoiceVendorRiskResponse,
   DosLawApiError as DosLawApiErrorType,
   EvidencePack,
+  ListTemplatesParams,
+  TemplateDetail,
+  TemplatesListResponse,
   VerifyCitationResponse,
   WebhookEvent,
 } from "@dos.ai/law";
 import {
   ANLE_OFFICIAL_URL_PREFIX,
+  buildSafeDocxDownloadUrl,
   ensureZaloMaxLength,
   formatLegalWatchAlert,
+  isValidCuratedTemplateId,
+  isValidDocxDownloadPath,
+  isValidTemplateId,
   redactSecrets,
   sanitizeAnLeSourceUrl,
   sanitizeHttpUrl,
+  sanitizeOfficialGovDownloadUrl,
   ZALO_MAX_MESSAGE_LENGTH,
 } from "../src/format.ts";
 import {
@@ -278,6 +286,122 @@ function makeInvoiceVendorRiskResponse(
   };
 }
 
+function makeTemplateDetail(
+  overrides?: Partial<TemplateDetail>
+): TemplateDetail {
+  return {
+    id: "proc:1.001526",
+    title: "Giấy đề nghị đăng ký doanh nghiệp công ty TNHH một thành viên",
+    form_code: "Phụ lục I-2",
+    source_type: "procedure_attachment",
+    domain: "doanh-nghiep",
+    issuing_body: "Bộ Kế hoạch và Đầu tư",
+    legal_basis_doc_uri: "vn/tt/2021/01-2021-tt-bkhdt",
+    legal_basis_doc_number: "01/2021/TT-BKHĐT",
+    effectiveness_status: "valid",
+    download_url:
+      "https://dichvucong.gov.vn/p/home/dvc-chi-tiet-thu-tuc-hanh-chinh.html?ma_thu_tuc=1.001526",
+    file_type: "docx",
+    reader_node_uri: null,
+    procedure_code: "1.001526",
+    procedure_name: "Đăng ký thành lập công ty trách nhiệm hữu hạn một thành viên",
+    updated_at: "2026-03-01T00:00:00Z",
+    as_of_date: "2026-03-20",
+    file_name: "phu-luc-i-2.docx",
+    component_name: "Giấy đề nghị đăng ký doanh nghiệp",
+    preview_text:
+      "CỘNG HÒA XÃ HỘI CHỦ NGHĨA VIỆT NAM — Giấy đề nghị đăng ký doanh nghiệp theo Thông tư 01/2021/TT-BKHĐT.",
+    legal_bases: [
+      {
+        doc_uri: "vn/tt/2021/01-2021-tt-bkhdt",
+        doc_number: "01/2021/TT-BKHĐT",
+        doc_title: "Thông tư hướng dẫn về đăng ký doanh nghiệp",
+        effectiveness_status: "valid",
+      },
+    ],
+    source_url: "https://vbpl.vn/TW/Pages/vbpq-toanvan.aspx?ItemID=147000",
+    ...overrides,
+  };
+}
+
+function makeCuratedContractDetail(
+  overrides?: Partial<TemplateDetail>
+): TemplateDetail {
+  return {
+    id: "curated:hop-dong-lao-dong",
+    title: "Hợp đồng lao động xác định thời hạn (Chuẩn BLLĐ 2019)",
+    form_code: null,
+    source_type: "curated_contract",
+    domain: "lao-dong",
+    issuing_body: null,
+    legal_basis_doc_uri: "vn/bl/2019/45-2019-qh14",
+    legal_basis_doc_number: "45/2019/QH14",
+    effectiveness_status: "valid",
+    download_url: null,
+    file_type: "docx",
+    reader_node_uri: null,
+    procedure_code: null,
+    language: "vi",
+    category: "lao-dong-nhan-su",
+    summary:
+      "Mẫu hợp đồng lao động xác định thời hạn từ 12 đến 36 tháng theo Bộ luật Lao động 2019.",
+    placeholders: [
+      "TEN_CONG_TY",
+      "MA_SO_THUE",
+      "HO_TEN_NGUOI_LAO_DONG",
+      "SO_CCCD",
+      "MUC_LUONG_CO_BAN",
+      "NGAY_BAT_DAU",
+    ],
+    compliance_notes: [
+      "Hợp đồng xác định thời hạn chỉ được ký thêm tối đa 01 lần (Điều 20 BLLĐ 2019).",
+      "Mức lương không được thấp hơn lương tối thiểu vùng tại thời điểm giao kết.",
+    ],
+    curated_legal_bases: [
+      {
+        doc_uri: "vn/bl/2019/45-2019-qh14",
+        doc_number: "45/2019/QH14",
+        title: "Bộ luật Lao động 2019",
+        articles: "Điều 13, 20, 21",
+        verified_in_corpus: true,
+      },
+    ],
+    docx_download_path: "/v1/law/templates/curated:hop-dong-lao-dong/docx",
+    updated_at: "2026-03-10T00:00:00Z",
+    as_of_date: "2026-03-20",
+    file_name: "hop-dong-lao-dong.docx",
+    component_name: null,
+    preview_text: null,
+    legal_bases: [],
+    source_url: null,
+    ...overrides,
+  };
+}
+
+function makeTemplatesListResponse(
+  overrides?: Partial<TemplatesListResponse>
+): TemplatesListResponse {
+  const detail = makeTemplateDetail();
+  return {
+    items: [detail],
+    pagination: {
+      page: 1,
+      limit: 5,
+      total_items: 1,
+      total_pages: 1,
+    },
+    as_of_date: "2026-03-20",
+    filters: {
+      q: null,
+      domain: null,
+      source_type: "all",
+      status: "all",
+    },
+    available_domains: ["doanh-nghiep", "lao-dong"],
+    ...overrides,
+  };
+}
+
 function createMockLawClient(partial?: Partial<LawApiClient>): LawApiClient {
   return {
     searchLaws: partial?.searchLaws ?? (async () => makeEvidencePack()),
@@ -295,6 +419,9 @@ function createMockLawClient(partial?: Partial<LawApiClient>): LawApiClient {
     checkInvoiceVendorRisk:
       partial?.checkInvoiceVendorRisk ??
       (async () => makeInvoiceVendorRiskResponse()),
+    listTemplates:
+      partial?.listTemplates ?? (async () => makeTemplatesListResponse()),
+    getTemplate: partial?.getTemplate ?? (async () => makeTemplateDetail()),
   };
 }
 
@@ -1414,7 +1541,7 @@ test("/hoadon command parses args, preserves issued_before_notice as PASS, and f
   assert.equal(errRes.error, true);
   assert.ok(errSpy.sent[0]!.text.includes("CHẶN THANH TOÁN (HOLD — FAIL-CLOSED)"));
 
-  // /help lists all 6 domain commands within 2000 chars
+  // /help lists all 8 domain commands within 2000 chars
   const helpSpy = createSpyZaloSender();
   await handleZaloWebhookEvent(makeZaloTextEvent("/help"), {
     lawClient: createMockLawClient(),
@@ -1422,7 +1549,413 @@ test("/hoadon command parses args, preserves issued_before_notice as PASS, and f
   });
   const helpText = helpSpy.sent[0]!.text;
   assert.ok(helpText.length <= ZALO_MAX_MESSAGE_LENGTH);
-  for (const cmd of ["/tra", "/hieuluc", "/xacminh", "/anle", "/mst", "/hoadon"]) {
+  for (const cmd of [
+    "/tra",
+    "/hieuluc",
+    "/xacminh",
+    "/anle",
+    "/mst",
+    "/hoadon",
+    "/bieumau",
+    "/hopdong",
+  ]) {
     assert.ok(helpText.includes(cmd), `Expected /help to include ${cmd}`);
   }
+});
+
+test("template ID validators, .gov.vn URL sanitizer, and curated .docx path builder enforce strict allowlists", () => {
+  // isValidTemplateId & isValidCuratedTemplateId
+  assert.equal(isValidTemplateId("proc:1.001526"), true);
+  assert.equal(isValidTemplateId("app:nd-168-2025-pl1"), true);
+  assert.equal(isValidTemplateId("curated:hop-dong-lao-dong"), true);
+  assert.equal(isValidTemplateId("curated:a"), true); // length 9
+  assert.equal(isValidTemplateId("curated:"), false);
+  assert.equal(isValidTemplateId("curated:UpperCase"), false);
+  assert.equal(isValidTemplateId("proc:../etc/passwd"), false);
+  assert.equal(isValidTemplateId("proc:abc\ndef"), false);
+  assert.equal(isValidTemplateId("đăng ký doanh nghiệp"), false);
+
+  assert.equal(isValidCuratedTemplateId("curated:hop-dong-lao-dong"), true);
+  assert.equal(isValidCuratedTemplateId("curated:a"), true);
+  assert.equal(
+    isValidCuratedTemplateId(`curated:${"a".repeat(120)}`),
+    true // length 128
+  );
+  assert.equal(
+    isValidCuratedTemplateId(`curated:${"a".repeat(121)}`),
+    false // length 129
+  );
+  assert.equal(isValidCuratedTemplateId("proc:1.001526"), false);
+  assert.equal(isValidCuratedTemplateId("curated:bad_slug"), false);
+  assert.equal(isValidCuratedTemplateId("curated:bad--slug"), false);
+  assert.equal(isValidCuratedTemplateId("curated:bad\u0000slug"), false);
+
+  // sanitizeOfficialGovDownloadUrl — ALLOWLIST
+  assert.equal(
+    sanitizeOfficialGovDownloadUrl("https://dichvucong.gov.vn/files/mau-01.docx"),
+    "https://dichvucong.gov.vn/files/mau-01.docx"
+  );
+  assert.equal(
+    sanitizeOfficialGovDownloadUrl(
+      "https://thutuc.dichvucong.gov.vn:443/doc.pdf"
+    ),
+    "https://thutuc.dichvucong.gov.vn/doc.pdf"
+  );
+  assert.equal(
+    sanitizeOfficialGovDownloadUrl("https://vbpl.vn/TW/Pages/vbpq.aspx"),
+    "https://vbpl.vn/TW/Pages/vbpq.aspx"
+  );
+  assert.equal(
+    sanitizeOfficialGovDownloadUrl("https://www.vbpl.vn/files/a.pdf"),
+    "https://www.vbpl.vn/files/a.pdf"
+  );
+  assert.equal(
+    sanitizeOfficialGovDownloadUrl("https://quochoi.vn/vanban/1.pdf"),
+    "https://quochoi.vn/vanban/1.pdf"
+  );
+  assert.equal(
+    sanitizeOfficialGovDownloadUrl("https://www.quochoi.vn/vanban/1.pdf"),
+    "https://www.quochoi.vn/vanban/1.pdf"
+  );
+
+  // sanitizeOfficialGovDownloadUrl — REJECTLIST
+  const rejectedGovUrls = [
+    "http://dichvucong.gov.vn/files/mau-01.docx", // HTTP not HTTPS
+    "https://gov.vn/files/mau-01.docx", // bare gov.vn
+    "https://evil-gov.vn/files/mau-01.docx",
+    "https://dichvucong.gov.vn.evil.com/files/mau-01.docx",
+    "https://fakevbpl.vn/a.pdf",
+    "https://myquochoi.vn/a.pdf",
+    "https://example.com/file.docx",
+    "https://user:pass@dichvucong.gov.vn/file.docx", // userinfo
+    "https://user@dichvucong.gov.vn/file.docx", // userinfo
+    "https://dichvucong.gov.vn:8443/file.docx", // non-default port
+    "https://dichvucong.gov.vn/file name.docx", // whitespace
+    "https://dichvucong.gov.vn/file\nname.docx", // control char
+    "javascript:alert(1)",
+    `https://dichvucong.gov.vn/${"a".repeat(2040)}`, // > 2048 chars
+    "",
+    null,
+    undefined,
+  ];
+  for (const bad of rejectedGovUrls) {
+    assert.equal(
+      sanitizeOfficialGovDownloadUrl(bad),
+      null,
+      `Expected sanitizeOfficialGovDownloadUrl to reject: ${String(bad)}`
+    );
+  }
+
+  // isValidDocxDownloadPath & buildSafeDocxDownloadUrl
+  assert.equal(
+    isValidDocxDownloadPath("/v1/law/templates/curated:hop-dong-lao-dong/docx"),
+    true
+  );
+  assert.equal(
+    buildSafeDocxDownloadUrl(
+      "/v1/law/templates/curated:hop-dong-lao-dong/docx"
+    ),
+    "https://api.dos.ai/v1/law/templates/curated:hop-dong-lao-dong/docx"
+  );
+  assert.equal(
+    buildSafeDocxDownloadUrl(
+      "/v1/law/templates/curated:hop-dong-lao-dong/docx",
+      "https://sandbox.dos.ai/v1/law"
+    ),
+    "https://sandbox.dos.ai/v1/law/templates/curated:hop-dong-lao-dong/docx"
+  );
+
+  const rejectedDocxPaths = [
+    "/v1/law/templates/proc:1.001526/docx",
+    "/v1/law/templates/app:nd-168-2025/docx",
+    "https://evil.com/v1/law/templates/curated:hop-dong-lao-dong/docx",
+    "//evil.com/v1/law/templates/curated:hop-dong-lao-dong/docx",
+    "/v1/law/templates/curated:hop-dong-lao-dong/docx?download=1",
+    "/v1/law/templates/curated:hop-dong-lao-dong/docx#top",
+    "/v1/law/templates/curated:../other/docx",
+    "/v1/law/templates/curated:UPPER/docx",
+    "/v1/law/templates/curated:a\nb/docx",
+    `/v1/law/templates/curated:${"a".repeat(121)}/docx`,
+    "",
+    null,
+    undefined,
+  ];
+  for (const badPath of rejectedDocxPaths) {
+    assert.equal(
+      buildSafeDocxDownloadUrl(badPath),
+      null,
+      `Expected buildSafeDocxDownloadUrl to reject: ${String(badPath)}`
+    );
+  }
+  assert.equal(
+    buildSafeDocxDownloadUrl(
+      "/v1/law/templates/curated:hop-dong-lao-dong/docx",
+      "https://user:pass@api.dos.ai/v1/law"
+    ),
+    null
+  );
+});
+
+test("/bieumau command handles search, proc:/app: detail, .gov.vn URL sanitization, and secret redaction", async () => {
+  // Empty args -> usage hint
+  const usageSpy = createSpyZaloSender();
+  await handleZaloWebhookEvent(makeZaloTextEvent("/bieumau"), {
+    lawClient: createMockLawClient(),
+    zalo: usageSpy.sender,
+  });
+  assert.ok(usageSpy.sent[0]!.text.includes("Cách dùng /bieumau"));
+
+  // Keyword search -> calls listTemplates({ q, limit: 5 }) and strips untrusted download_url
+  const searchSpy = createSpyZaloSender();
+  const capturedListParams: Array<ListTemplatesParams | undefined> = [];
+  await handleZaloWebhookEvent(
+    makeZaloTextEvent("/bieumau đăng ký doanh nghiệp"),
+    {
+      lawClient: createMockLawClient({
+        listTemplates: async (params) => {
+          capturedListParams.push(params);
+          return makeTemplatesListResponse({
+            items: [
+              makeTemplateDetail({
+                id: "proc:1.001526",
+                form_code: "Phụ lục I-2",
+                download_url: "https://dichvucong.gov.vn/mau-i-2.docx",
+              }),
+              makeTemplateDetail({
+                id: "app:untrusted-1",
+                title: "Mẫu có liên kết không hợp lệ",
+                form_code: "Mẫu X",
+                effectiveness_status: "amended",
+                download_url: "https://evil.example.com/phishing.docx",
+              }),
+            ],
+            pagination: { page: 1, limit: 5, total_items: 2, total_pages: 1 },
+          });
+        },
+      }),
+      zalo: searchSpy.sender,
+    }
+  );
+  assert.deepEqual(capturedListParams, [
+    { q: "đăng ký doanh nghiệp", limit: 5 },
+  ]);
+  const searchText = searchSpy.sent[0]!.text;
+  assert.ok(searchText.length <= ZALO_MAX_MESSAGE_LENGTH);
+  assert.ok(searchText.includes("Phụ lục I-2"));
+  assert.ok(searchText.includes("Bộ Kế hoạch và Đầu tư"));
+  assert.ok(searchText.includes("01/2021/TT-BKHĐT"));
+  assert.ok(searchText.includes("https://dichvucong.gov.vn/mau-i-2.docx"));
+  assert.ok(!searchText.includes("evil.example.com"));
+
+  // proc:... detail -> calls getTemplate("proc:1.001526") and strips untrusted source_url
+  const detailSpy = createSpyZaloSender();
+  const capturedIds: string[] = [];
+  await handleZaloWebhookEvent(makeZaloTextEvent("/bieumau proc:1.001526"), {
+    lawClient: createMockLawClient({
+      getTemplate: async (id) => {
+        capturedIds.push(id);
+        return makeTemplateDetail({
+          id,
+          download_url: "https://dichvucong.gov.vn/files/phu-luc-i-2.docx",
+          source_url: "http://vbpl.vn/insecure-http", // non-HTTPS must be stripped
+        });
+      },
+    }),
+    zalo: detailSpy.sender,
+  });
+  assert.deepEqual(capturedIds, ["proc:1.001526"]);
+  const detailText = detailSpy.sent[0]!.text;
+  assert.ok(detailText.length <= ZALO_MAX_MESSAGE_LENGTH);
+  assert.ok(detailText.includes("Phụ lục I-2"));
+  assert.ok(detailText.includes("Còn hiệu lực"));
+  assert.ok(detailText.includes("https://dichvucong.gov.vn/files/phu-luc-i-2.docx"));
+  assert.ok(!detailText.includes("insecure-http"));
+
+  // app:... detail -> calls getTemplate("app:nd-168-2025-pl1")
+  const appSpy = createSpyZaloSender();
+  const capturedAppIds: string[] = [];
+  await handleZaloWebhookEvent(
+    makeZaloTextEvent("/bieumau app:nd-168-2025-pl1"),
+    {
+      lawClient: createMockLawClient({
+        getTemplate: async (id) => {
+          capturedAppIds.push(id);
+          return makeTemplateDetail({
+            id,
+            source_type: "statutory_appendix",
+            download_url: null,
+            source_url: "https://quochoi.vn/vanban/nd-168-2025.pdf",
+          });
+        },
+      }),
+      zalo: appSpy.sender,
+    }
+  );
+  assert.deepEqual(capturedAppIds, ["app:nd-168-2025-pl1"]);
+  assert.ok(
+    appSpy.sent[0]!.text.includes("https://quochoi.vn/vanban/nd-168-2025.pdf")
+  );
+
+  // API error redacts dos_sk_ secret in both reply and onError
+  const errSpy = createSpyZaloSender();
+  const loggedErrors: string[] = [];
+  const errRes = await handleZaloWebhookEvent(
+    makeZaloTextEvent("/bieumau proc:1.001526"),
+    {
+      lawClient: createMockLawClient({
+        getTemplate: async () => {
+          throw new DosLawApiError(
+            `Upstream rejected Bearer ${FAKE_DOS_API_KEY}`,
+            418,
+            { code: "CUSTOM_ERROR" }
+          );
+        },
+      }),
+      zalo: errSpy.sender,
+      secrets: [FAKE_DOS_API_KEY],
+      onError: (msg) => loggedErrors.push(msg),
+    }
+  );
+  assert.equal(errRes.error, true);
+  assert.ok(!errSpy.sent[0]!.text.includes(FAKE_DOS_API_KEY));
+  assert.ok(!loggedErrors.join("\n").includes(FAKE_DOS_API_KEY));
+});
+
+test("/hopdong command handles curated contract search, curated:<slug> detail, .docx allow/reject, and secret redaction", async () => {
+  // Empty args -> usage hint
+  const usageSpy = createSpyZaloSender();
+  await handleZaloWebhookEvent(makeZaloTextEvent("/hopdong"), {
+    lawClient: createMockLawClient(),
+    zalo: usageSpy.sender,
+  });
+  assert.ok(usageSpy.sent[0]!.text.includes("Cách dùng /hopdong"));
+
+  // Keyword search -> calls listTemplates({ q, source_type: "curated_contract", limit: 5 })
+  const searchSpy = createSpyZaloSender();
+  const capturedListParams: Array<ListTemplatesParams | undefined> = [];
+  await handleZaloWebhookEvent(makeZaloTextEvent("/hopdong lao động"), {
+    lawClient: createMockLawClient({
+      listTemplates: async (params) => {
+        capturedListParams.push(params);
+        return makeTemplatesListResponse({
+          items: [
+            makeCuratedContractDetail(),
+            makeCuratedContractDetail({
+              id: "curated:bad-docx-link",
+              title: "Hợp đồng có đường dẫn .docx không hợp lệ",
+              docx_download_path: "https://evil.com/steal.docx",
+            }),
+          ],
+          pagination: { page: 1, limit: 5, total_items: 2, total_pages: 1 },
+        });
+      },
+    }),
+    lawBaseUrl: "https://api.dos.ai/v1/law",
+    zalo: searchSpy.sender,
+  });
+  assert.deepEqual(capturedListParams, [
+    { q: "lao động", source_type: "curated_contract", limit: 5 },
+  ]);
+  const searchText = searchSpy.sent[0]!.text;
+  assert.ok(searchText.length <= ZALO_MAX_MESSAGE_LENGTH);
+  assert.ok(searchText.includes("lao-dong-nhan-su"));
+  assert.ok(
+    searchText.includes(
+      "https://api.dos.ai/v1/law/templates/curated:hop-dong-lao-dong/docx"
+    )
+  );
+  assert.ok(!searchText.includes("evil.com"));
+
+  // Non-curated ID (proc:...) passed to /hopdong -> treated as curated_contract search, NOT getTemplate
+  const nonCuratedSpy = createSpyZaloSender();
+  let getTemplateCalled = false;
+  const nonCuratedListCalls: Array<ListTemplatesParams | undefined> = [];
+  await handleZaloWebhookEvent(makeZaloTextEvent("/hopdong proc:1.001526"), {
+    lawClient: createMockLawClient({
+      getTemplate: async () => {
+        getTemplateCalled = true;
+        return makeCuratedContractDetail();
+      },
+      listTemplates: async (params) => {
+        nonCuratedListCalls.push(params);
+        return makeTemplatesListResponse({
+          items: [],
+          pagination: { page: 1, limit: 5, total_items: 0, total_pages: 0 },
+        });
+      },
+    }),
+    zalo: nonCuratedSpy.sender,
+  });
+  assert.equal(getTemplateCalled, false);
+  assert.deepEqual(nonCuratedListCalls, [
+    { q: "proc:1.001526", source_type: "curated_contract", limit: 5 },
+  ]);
+
+  // curated:<slug> detail -> calls getTemplate, renders category/language, placeholders, compliance notes, and safe .docx URL
+  const detailSpy = createSpyZaloSender();
+  const capturedIds: string[] = [];
+  await handleZaloWebhookEvent(
+    makeZaloTextEvent("/hopdong curated:hop-dong-lao-dong"),
+    {
+      lawClient: createMockLawClient({
+        getTemplate: async (id) => {
+          capturedIds.push(id);
+          return makeCuratedContractDetail({ id });
+        },
+      }),
+      lawBaseUrl: "https://api.dos.ai/v1/law",
+      zalo: detailSpy.sender,
+    }
+  );
+  assert.deepEqual(capturedIds, ["curated:hop-dong-lao-dong"]);
+  const detailText = detailSpy.sent[0]!.text;
+  assert.ok(detailText.length <= ZALO_MAX_MESSAGE_LENGTH);
+  assert.ok(detailText.includes("lao-dong-nhan-su"));
+  assert.ok(detailText.includes("Tiếng Việt (vi)"));
+  assert.ok(detailText.includes("TEN_CONG_TY"));
+  assert.ok(detailText.includes("Điều 20 BLLĐ 2019"));
+  assert.ok(
+    detailText.includes(
+      "https://api.dos.ai/v1/law/templates/curated:hop-dong-lao-dong/docx"
+    )
+  );
+
+  // curated:<slug> detail with forged docx_download_path omits download URL
+  const forgedSpy = createSpyZaloSender();
+  await handleZaloWebhookEvent(
+    makeZaloTextEvent("/hopdong curated:hop-dong-lao-dong"),
+    {
+      lawClient: createMockLawClient({
+        getTemplate: async (id) =>
+          makeCuratedContractDetail({
+            id,
+            docx_download_path: "/v1/law/templates/proc:1.001526/docx",
+          }),
+      }),
+      zalo: forgedSpy.sender,
+    }
+  );
+  assert.ok(!forgedSpy.sent[0]!.text.includes("/docx"));
+
+  // API error redacts dos_sk_ secret
+  const errSpy = createSpyZaloSender();
+  const loggedErrors: string[] = [];
+  const errRes = await handleZaloWebhookEvent(
+    makeZaloTextEvent("/hopdong curated:hop-dong-lao-dong"),
+    {
+      lawClient: createMockLawClient({
+        getTemplate: async () => {
+          throw new DosLawApiError(`Denied key ${FAKE_DOS_API_KEY}`, 418, {
+            code: "CUSTOM_ERROR",
+          });
+        },
+      }),
+      zalo: errSpy.sender,
+      secrets: [FAKE_DOS_API_KEY],
+      onError: (msg) => loggedErrors.push(msg),
+    }
+  );
+  assert.equal(errRes.error, true);
+  assert.ok(!errSpy.sent[0]!.text.includes(FAKE_DOS_API_KEY));
+  assert.ok(!loggedErrors.join("\n").includes(FAKE_DOS_API_KEY));
 });
