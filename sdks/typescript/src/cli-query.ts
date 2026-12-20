@@ -3,6 +3,7 @@ import { DEFAULT_BASE_URL, DosLawApiError, DosLawClient } from "./client.js";
 import { DEFAULT_API_KEY_ENV, isAllowedEndpointUrl } from "./mcp-proxy.js";
 import {
   CATALOG_DOC_TYPE_INPUT_VALUES,
+  CATALOG_QUERY_MAX_LENGTH,
   EFFECTIVENESS_STATUSES,
   SEARCH_IN_SCOPES,
   type BrowseCatalogInput,
@@ -48,6 +49,8 @@ const VALID_CATALOG_DOC_TYPES = new Set<CatalogDocTypeInput>(
 );
 
 const CATALOG_ALLOWED_FLAGS = new Set([
+  "q",
+  "query",
   "domain",
   "doc-type",
   "scope",
@@ -500,6 +503,12 @@ export function formatCatalogSummary(output: BrowseCatalogOutput): string {
     `Legal Catalog (as of ${output.as_of_date}) — ${totalDocs} total document(s) (page ${page}/${totalPages}, limit ${limit}, matching ${totalItems})`,
   ];
 
+  if (output.degraded === true) {
+    lines.push(
+      "Warning: catalog response is degraded (partial/fallback results; Cache-Control: no-store)."
+    );
+  }
+
   if (items.length === 0) {
     lines.push("", "No matching documents found.");
   } else {
@@ -654,14 +663,44 @@ export async function runCatalogCommand(
     return 1;
   }
 
-  if (parsed.positional.length > 0) {
+  if (parsed.positional.length > 1) {
     ctx.stderr(
-      `Error: unexpected argument "${parsed.positional[0]}" for catalog.`
+      `Error: unexpected argument "${parsed.positional[1]}" for catalog (quote multi-word queries, e.g. dos-law-check catalog "hóa đơn điện tử").`
     );
     return 1;
   }
 
+  const suppliedQueries: string[] = [];
+  if (parsed.positional[0] !== undefined) {
+    suppliedQueries.push(parsed.positional[0]);
+  }
+  if (parsed.flagValues["q"]) {
+    suppliedQueries.push(...parsed.flagValues["q"]);
+  }
+  if (parsed.flagValues["query"]) {
+    suppliedQueries.push(...parsed.flagValues["query"]);
+  }
+
   const params: BrowseCatalogInput = {};
+  if (suppliedQueries.length > 0) {
+    const trimmedQueries = suppliedQueries.map((value) => value.trim());
+    if (new Set(trimmedQueries).size > 1) {
+      ctx.stderr(
+        "Error: conflicting catalog query values supplied; pass only one of [query], --q, or --query."
+      );
+      return 1;
+    }
+    const queryText = trimmedQueries[0]!;
+    if (queryText.length > CATALOG_QUERY_MAX_LENGTH) {
+      ctx.stderr(
+        `Error: catalog query must be at most ${CATALOG_QUERY_MAX_LENGTH} characters.`
+      );
+      return 1;
+    }
+    if (queryText.length > 0) {
+      params.q = queryText;
+    }
+  }
   if (ctx.asOfDate !== undefined) {
     params.as_of_date = ctx.asOfDate;
   }

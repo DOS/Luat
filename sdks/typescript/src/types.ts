@@ -427,7 +427,10 @@ export const CATALOG_DOC_TYPE_INPUT_VALUES = [
 export type CatalogDocTypeInput =
   (typeof CATALOG_DOC_TYPE_INPUT_VALUES)[number];
 
+export const CATALOG_QUERY_MAX_LENGTH = 160;
+
 export interface BrowseCatalogInput {
+  q?: string;
   domain?: string;
   doc_type?: CatalogDocTypeInput;
   as_of_date?: string;
@@ -483,6 +486,7 @@ export interface BrowseCatalogOutput {
     counts_by_province?: CatalogFacetBucket[];
   };
   as_of_date: string;
+  degraded?: boolean;
 }
 
 export interface GetWikiTopicParams {
