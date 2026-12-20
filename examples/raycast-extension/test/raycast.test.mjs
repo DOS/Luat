@@ -492,6 +492,12 @@ describe("SSRF Guard, Official Portal URL & Secret Redaction", () => {
     assert.equal(isAllowedBaseUrl("https://192.168.1.10/v1/law"), false);
     assert.equal(isAllowedBaseUrl("https://172.16.0.5/v1/law"), false);
     assert.equal(isAllowedBaseUrl("https://metadata.google.internal/computeMetadata"), false);
+    assert.equal(isAllowedBaseUrl("https://metadata.google.internal./computeMetadata"), false);
+    assert.equal(isAllowedBaseUrl("https://foo.local./v1/law"), false);
+    assert.equal(isAllowedBaseUrl("https://[fe81::1]/v1/law"), false);
+    assert.equal(isAllowedBaseUrl("https://[ff02::1]/v1/law"), false);
+    assert.equal(isAllowedBaseUrl("https://[::169.254.169.254]/latest/meta-data"), false);
+    assert.equal(isAllowedBaseUrl("https://[64:ff9b::169.254.169.254]/v1/law"), false);
     assert.equal(isAllowedBaseUrl("https://user:pass@api.dos.ai/v1/law"), false);
     assert.equal(isAllowedBaseUrl("https://api.dos.ai/v1/law?foo=bar"), false);
     assert.equal(isAllowedBaseUrl("file:///etc/passwd"), false);
@@ -518,12 +524,16 @@ describe("SSRF Guard, Official Portal URL & Secret Redaction", () => {
     assert.equal(isOfficialAnLeUrl("https://user@anle.toaan.gov.vn/test"), false);
   });
 
-  it("redacts Bearer tokens, dos_sk_ keys, auth headers, and custom secrets", () => {
-    const raw = `Auth failed: Bearer ${TEST_API_KEY} | Authorization: secret-header-123 | key=${TEST_API_KEY}`;
+  it("redacts Bearer tokens, dos_sk_ keys, auth headers, and custom secrets without corrupting format", () => {
+    const raw = `Auth failed: Authorization: Bearer ${TEST_API_KEY} | Authorization: secret-header-123 | x-api-key=other-secret-456 | key=${TEST_API_KEY}`;
     const cleaned = redactSecrets(raw, [TEST_API_KEY, "secret-header-123"]);
     assert.equal(cleaned.includes(TEST_API_KEY), false);
     assert.equal(cleaned.includes("secret-header-123"), false);
-    assert.match(cleaned, /Bearer \[REDACTED\]/);
+    assert.equal(cleaned.includes("other-secret-456"), false);
+    assert.equal(cleaned.includes("$1"), false);
+    assert.match(cleaned, /Authorization: Bearer \[REDACTED\]/);
+    assert.match(cleaned, /Authorization: \[REDACTED\]/);
+    assert.match(cleaned, /x-api-key=\[REDACTED\]/);
   });
 });
 
@@ -710,6 +720,38 @@ describe("Command 3: check-vendor-risk (POST /v1/law/risk/lookup & /risk/invoice
     );
     assert.equal(c.riskLevel, "HIGH");
     assert.equal(c.decision, "HOLD");
+  });
+
+  it("fails closed to HIGH / HOLD on unknown tax_status_code, overall_status, or temporal_verdict", () => {
+    const unknownTaxCode = classifyVendorRisk({
+      overall_status: "no_adverse_record",
+      entity_profile: { tax_status_code: "07", degraded: false },
+      confirmed_signals: [],
+    });
+    assert.equal(unknownTaxCode.riskLevel, "HIGH");
+    assert.equal(unknownTaxCode.decision, "HOLD");
+
+    const unknownStatus = classifyVendorRisk({
+      overall_status: "future_unrecognized_status",
+      entity_profile: { tax_status_code: "00", degraded: false },
+      confirmed_signals: [],
+    });
+    assert.equal(unknownStatus.riskLevel, "HIGH");
+    assert.equal(unknownStatus.decision, "HOLD");
+
+    const unknownVerdict = classifyVendorRisk(
+      {
+        overall_status: "no_adverse_record",
+        entity_profile: { tax_status_code: "00", degraded: false },
+        confirmed_signals: [],
+      },
+      {
+        temporal_verdict: "future_unrecognized_verdict",
+        applicable_regime: null,
+      }
+    );
+    assert.equal(unknownVerdict.riskLevel, "HIGH");
+    assert.equal(unknownVerdict.decision, "HOLD");
   });
 });
 

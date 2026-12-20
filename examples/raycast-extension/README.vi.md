@@ -40,7 +40,8 @@ Bộ test tự khởi tạo mock server loopback (`127.0.0.1`) để kiểm th�
    ```bash
    npm install @raycast/api
    ```
-3. Đổi tên `src/commands.tsx.example` thành `src/commands.tsx` và tạo 4 tệp entrypoint 1 dòng tương ứng với `package.json`:
+3. Thêm tệp biểu tượng PNG 512×512 tại `assets/command-icon.png` (bắt buộc bởi trường `"icon": "command-icon.png"` trong manifest Raycast).
+4. Đổi tên `src/commands.tsx.example` thành `src/commands.tsx` và tạo 4 tệp entrypoint 1 dòng tương ứng với `package.json`:
    - `src/search-laws.tsx` → `export { SearchLawsCommand as default } from "./commands";`
    - `src/search-precedents.tsx` → `export { SearchPrecedentsCommand as default } from "./commands";`
    - `src/check-vendor-risk.tsx` → `export { CheckVendorRiskCommand as default } from "./commands";`

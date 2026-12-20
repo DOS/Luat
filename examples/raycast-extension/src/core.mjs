@@ -89,12 +89,6 @@ const CRITICAL_INVOICE_VERDICTS = new Set([
   "seller_not_found",
 ]);
 
-const HIGH_INVOICE_VERDICTS = new Set([
-  "seller_status_abnormal_date_unknown",
-  "seller_status_unverified",
-  "verification_required_unapproved_rule",
-]);
-
 const PLACEHOLDER_API_KEYS = new Set([
   "dos_sk_...",
   "your_api_key",
@@ -123,7 +117,7 @@ const BLOCKED_METADATA_HOSTS = new Set([
 export function redactSecrets(text, extraSecrets = []) {
   let out = String(text ?? "")
     .replace(/Bearer\s+[^\s"',;]+/gi, "Bearer [REDACTED]")
-    .replace(/(?:authorization|x-api-key)\s*[:=]\s*[^\s"',;]+/gi, "$1: [REDACTED]")
+    .replace(/((?:authorization|x-api-key)\s*[:=]\s*)(?!Bearer\b)[^\s"',;]+/gi, "$1[REDACTED]")
     .replace(/dos_sk_[A-Za-z0-9_.-]+/g, "dos_sk_[REDACTED]");
 
   const literals = Array.from(
@@ -164,7 +158,10 @@ function isLoopbackHost(hostname) {
  * @returns {boolean}
  */
 function isBlockedPrivateOrMetadataHost(hostname) {
-  const raw = hostname.toLowerCase().replace(/^\[|\]$/g, "");
+  const raw = hostname
+    .toLowerCase()
+    .replace(/^\[|\]$/g, "")
+    .replace(/\.+$/, "");
   if (BLOCKED_METADATA_HOSTS.has(raw) || raw.endsWith(".internal") || raw.endsWith(".local")) {
     return true;
   }
@@ -187,11 +184,16 @@ function isBlockedPrivateOrMetadataHost(hostname) {
     if (a >= 224) return true; // multicast/reserved
   }
 
-  // IPv6 private / link-local / mapped-IPv4 check
+  // IPv6 private / link-local / site-local / multicast / NAT64 / mapped & compatible IPv4 check
   if (raw.includes(":")) {
     if (raw === "::" || raw === "0:0:0:0:0:0:0:0") return true;
-    if (raw.startsWith("fe80:") || raw.startsWith("fc") || raw.startsWith("fd")) return true;
-    if (raw.startsWith("::ffff:")) return true; // IPv4-mapped IPv6
+    if (/^fe[89ab][0-9a-f]:/.test(raw)) return true; // fe80::/10 link-local
+    if (/^fe[cdef][0-9a-f]:/.test(raw)) return true; // fec0::/10 site-local
+    if (/^ff[0-9a-f]{2}:/.test(raw)) return true; // ff00::/8 multicast
+    if (/^f[cd][0-9a-f]{2}:/.test(raw)) return true; // fc00::/7 ULA
+    if (raw.includes("::ffff:")) return true; // IPv4-mapped IPv6
+    if (/^64:ff9b(?::1)?:/.test(raw)) return true; // NAT64 well-known & local prefix
+    if (/^::[0-9a-f]{1,4}:[0-9a-f]{1,4}$/.test(raw)) return true; // IPv4-compatible IPv6
   }
 
   return false;
@@ -508,6 +510,29 @@ async function requestCanonicalJson({
  * ============================================================================ */
 
 /**
+ * Parses and sanitizes an external HTTPS URL for safe Markdown link interpolation.
+ * Rejects non-HTTPS schemes, embedded credentials, and private/metadata hosts;
+ * encodes parentheses so Markdown links cannot be broken.
+ *
+ * @param {unknown} rawUrl
+ * @returns {string | null}
+ */
+function sanitizeExternalHttpsUrl(rawUrl) {
+  if (typeof rawUrl !== "string" || !rawUrl.trim()) {
+    return null;
+  }
+  try {
+    const parsed = new URL(rawUrl.trim());
+    if (parsed.protocol !== "https:") return null;
+    if (parsed.username || parsed.password) return null;
+    if (isBlockedPrivateOrMetadataHost(parsed.hostname)) return null;
+    return parsed.href.replace(/\(/g, "%28").replace(/\)/g, "%29");
+  } catch {
+    return null;
+  }
+}
+
+/**
  * Formats a single EvidenceItem into Raycast List item + Detail Markdown.
  *
  * @param {any} item
@@ -521,10 +546,7 @@ export function formatLawEvidenceItem(item, queryAsOfDate) {
   const tier = String(item?.quality_tier ?? "unknown").toUpperCase();
   const nodeUri = String(item?.node_uri ?? "");
   const excerpt = String(item?.excerpt ?? "").trim();
-  const officialUrl =
-    typeof item?.official_url === "string" && /^https:\/\/.+/.test(item.official_url)
-      ? item.official_url
-      : null;
+  const officialUrl = sanitizeExternalHttpsUrl(item?.official_url);
 
   const lines = [
     `# ${escapeMarkdownText(title)}`,
@@ -951,8 +973,8 @@ export function classifyVendorRisk(riskLookup, invoiceCheck = null) {
     overallStatus === "not_found"
   ) {
     escalate(3, `Overall business risk status is "${overallStatus}".`);
-  } else if (overallStatus === "status_unverified" || !overallStatus) {
-    escalate(2, `Taxpayer status is unverified ("${overallStatus ?? "missing"}").`);
+  } else if (overallStatus !== "no_adverse_record") {
+    escalate(2, `Taxpayer status is unverified or unrecognized ("${overallStatus ?? "missing"}").`);
   }
 
   if (ADVERSE_TAX_STATUS_CODES.has(taxStatusCode)) {
@@ -960,8 +982,8 @@ export function classifyVendorRisk(riskLookup, invoiceCheck = null) {
       3,
       `Abnormal taxpayer status code "${taxStatusCode}" (${profile?.tax_status_verbatim ?? "adverse"}).`
     );
-  } else if (taxStatusCode === "unknown" || !taxStatusCode) {
-    escalate(2, "Taxpayer status code is unknown.");
+  } else if (taxStatusCode !== "00") {
+    escalate(2, `Unrecognized or unverified taxpayer status code "${taxStatusCode ?? "missing"}".`);
   }
 
   if (profile?.degraded === true) {
@@ -988,10 +1010,13 @@ export function classifyVendorRisk(riskLookup, invoiceCheck = null) {
     const verdict = invoiceCheck.temporal_verdict;
     if (CRITICAL_INVOICE_VERDICTS.has(verdict)) {
       escalate(3, `Invoice temporal verdict is "${verdict}".`);
-    } else if (HIGH_INVOICE_VERDICTS.has(verdict) || !verdict) {
-      escalate(2, `Invoice temporal verdict requires hold: "${verdict ?? "missing"}".`);
     } else if (verdict === "issued_before_notice") {
       escalate(1, "Invoice issued before subsequent adverse notice; explanatory dossier recommended.");
+    } else if (verdict !== "no_notice_recorded_verify_directly") {
+      escalate(
+        2,
+        `Invoice temporal verdict requires hold (unverified or unrecognized): "${verdict ?? "missing"}".`
+      );
     }
 
     const regime = invoiceCheck.applicable_regime;
@@ -1092,8 +1117,9 @@ export function formatVendorRiskMarkdown(riskLookup, invoiceCheck, classificatio
   if (links && typeof links === "object") {
     lines.push("", "## Official Portal Deep Links", "");
     for (const [label, href] of Object.entries(links)) {
-      if (typeof href === "string" && /^https:\/\/.+/.test(href)) {
-        lines.push(`- [${label}](${href})`);
+      const safeHref = sanitizeExternalHttpsUrl(href);
+      if (safeHref) {
+        lines.push(`- [${escapeMarkdownText(label)}](${safeHref})`);
       }
     }
   }
@@ -1339,7 +1365,7 @@ export async function verifyCitationCommand(prefs, input) {
     ? pack.warnings.map((w) => redactSecrets(w, [prefs?.dosApiKey]))
     : [];
 
-  if (confidence === "insufficient_evidence") {
+  if (confidence === "insufficient_evidence" || (verdict === "supported" && evidence.length === 0)) {
     return {
       ok: false,
       decision: "REFUSE",
@@ -1347,7 +1373,7 @@ export async function verifyCitationCommand(prefs, input) {
       verdict,
       citationExists,
       effectiveOnDate,
-      confidence,
+      confidence: evidence.length === 0 ? "insufficient_evidence" : confidence,
       warnings,
       items: [],
       markdown: [

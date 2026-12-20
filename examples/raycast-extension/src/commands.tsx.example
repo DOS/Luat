@@ -74,7 +74,15 @@ export function SearchLawsCommand() {
       try {
         const result = await searchLawsCommand(prefs, { query, limit: 15 });
         if (cancelled) return;
-        if (result.refused) {
+        if (!result.ok && result.errorCode) {
+          setItems([]);
+          setRefusalMarkdown(null);
+          await showToast({
+            style: Toast.Style.Failure,
+            title: `Law search failed (${result.errorCode})`,
+            message: redactSecrets(result.errorMessage, [prefs.dosApiKey]),
+          });
+        } else if (result.decision === "REFUSE") {
           setItems([]);
           setRefusalMarkdown(result.markdown);
         } else {
@@ -219,7 +227,16 @@ export function SearchPrecedentsCommand() {
           limit: 20,
         });
         if (!cancelled) {
-          setItems(res.ok ? res.items : []);
+          if (!res.ok) {
+            setItems([]);
+            await showToast({
+              style: Toast.Style.Failure,
+              title: `Precedent search failed (${res.errorCode})`,
+              message: redactSecrets(res.errorMessage, [prefs.dosApiKey]),
+            });
+          } else {
+            setItems(res.items);
+          }
         }
       } catch (err) {
         if (!cancelled) {
@@ -321,9 +338,7 @@ export function CheckVendorRiskCommand() {
         style:
           result.decision === "ALLOW"
             ? Toast.Style.Success
-            : result.decision === "REVIEW"
-              ? Toast.Style.Animated
-              : Toast.Style.Failure,
+            : Toast.Style.Failure,
         title: `Vendor Risk: ${result.decision} (${result.riskLevel})`,
       });
     } catch (err) {

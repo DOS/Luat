@@ -40,7 +40,8 @@ The test suite spins up an ephemeral loopback HTTP mock server (`127.0.0.1`) and
    ```bash
    npm install @raycast/api
    ```
-3. Rename `src/commands.tsx.example` to `src/commands.tsx` and add four 1-line command entrypoints matching `package.json`:
+3. Add a 512×512 PNG extension icon at `assets/command-icon.png` (required by Raycast's manifest `"icon": "command-icon.png"`).
+4. Rename `src/commands.tsx.example` to `src/commands.tsx` and add four 1-line command entrypoints matching `package.json`:
    - `src/search-laws.tsx` → `export { SearchLawsCommand as default } from "./commands";`
    - `src/search-precedents.tsx` → `export { SearchPrecedentsCommand as default } from "./commands";`
    - `src/check-vendor-risk.tsx` → `export { CheckVendorRiskCommand as default } from "./commands";`
