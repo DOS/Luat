@@ -367,6 +367,130 @@ describe("dos-law-excel.osts (zero-URL sandbox) & Google Sheets Code.gs smoke ve
     assert.equal(grid[0][2], "ID biểu mẫu");
     assert.equal(grid[0][3], "Trạng thái biểu mẫu");
     assert.equal(grid[1][5], "https://dichvucong.gov.vn/files/01-gtgt.docx");
+
+    // Regression: existing batch_table keeps & reuses "Trạng thái hiệu lực" without appending a duplicate
+    const effSandbox = vm.createContext({
+      fetch: async (url) => {
+        if (url.endsWith("/effectiveness")) {
+          return {
+            status: 200,
+            headers: new Map(),
+            text: async () =>
+              JSON.stringify({
+                uri: "vn/nd/2020/123-nd-cp/art-10",
+                as_of_date: "2026-07-01",
+                effectiveness_status: "effective",
+                valid_range: ["2020-10-19", null],
+                modifying_edges: [],
+                warnings: [],
+              }),
+          };
+        }
+        return {
+          status: 200,
+          headers: new Map(),
+          text: async () => JSON.stringify({ breadcrumbs: [], evidence_pack: { evidence: [] } }),
+        };
+      },
+      Intl,
+      RegExp,
+      Set,
+      Map,
+      Array,
+      Object,
+      String,
+      Number,
+      Boolean,
+      Error,
+      JSON,
+      Promise,
+      Math,
+      Date,
+      encodeURIComponent,
+    });
+    vm.runInContext(ostsJs, effSandbox);
+
+    const effGrid = [
+      [
+        "Trích dẫn / URI",
+        "Canonical URI",
+        "Trạng thái hiệu lực",
+        "Khoảng hiệu lực (valid_range)",
+        "Nguồn chính thức (official_url)",
+        "Ghi chú / Cảnh báo",
+      ],
+      ["vn/nd/2020/123-nd-cp/art-10", "", "old-status", "", "", ""],
+    ];
+    const effEnsure = (r, c) => {
+      while (effGrid.length <= r) effGrid.push([]);
+      while (effGrid[r].length <= c) effGrid[r].push("");
+    };
+    const effMakeRange = (r0, c0, rc, cc) => ({
+      getRowIndex: () => r0,
+      getColumnIndex: () => c0,
+      getRowCount: () => rc,
+      getColumnCount: () => cc,
+      getTexts: () =>
+        Array.from({ length: rc }, (_, r) =>
+          Array.from({ length: cc }, (_, c) => String(effGrid[r0 + r]?.[c0 + c] ?? ""))
+        ),
+      setValues: (vals) => {
+        vals.forEach((row, r) =>
+          row.forEach((v, c) => {
+            effEnsure(r0 + r, c0 + c);
+            effGrid[r0 + r][c0 + c] = v;
+          })
+        );
+      },
+      getFormat: () => ({ autofitColumns: () => {} }),
+    });
+    const effTable = {
+      getName: () => "Table1",
+      getRowCount: () => effGrid.length - 1,
+      getRange: () => effMakeRange(0, 0, effGrid.length, effGrid[0].length),
+      getHeaderRowRange: () => effMakeRange(0, 0, 1, effGrid[0].length),
+      getRangeBetweenHeaderAndTotal: () => effMakeRange(1, 0, effGrid.length - 1, effGrid[0].length),
+      addColumn: (idx, _vals, name) => {
+        effGrid[0].splice(idx, 0, name);
+        for (let r = 1; r < effGrid.length; r += 1) effGrid[r].splice(idx, 0, "");
+      },
+    };
+    const effSheet = {
+      getName: () => "Sheet1",
+      getTables: () => [effTable],
+      getTable: () => effTable,
+      getRangeByIndexes: (r0, c0, rc, cc) => effMakeRange(r0, c0, rc, cc),
+      getCell: (r, c) => ({
+        getText: () => String(effGrid[r]?.[c] ?? ""),
+        setValue: (v) => {
+          effEnsure(r, c);
+          effGrid[r][c] = v;
+        },
+      }),
+    };
+    const effWorkbook = {
+      getActiveWorksheet: () => effSheet,
+      getWorksheet: () => effSheet,
+      getTable: () => effTable,
+      getActiveCell: () => ({
+        getRowIndex: () => 1,
+        getColumnIndex: () => 0,
+        getText: () => effGrid[1][0],
+        getWorksheet: () => effSheet,
+      }),
+    };
+
+    const effRes = await effSandbox.main(
+      effWorkbook,
+      "runtime-key-123",
+      "batch_table",
+      "",
+      "2026-07-01"
+    );
+    assert.equal(effRes.ok, true);
+    assert.equal(effGrid[0].length, 6, "Must reuse existing Trạng thái hiệu lực column");
+    assert.equal(effGrid[0][2], "Trạng thái hiệu lực");
+    assert.equal(effGrid[1][2], "Còn hiệu lực");
   });
 
   it("runs Google Sheets Code.gs DOS_LAW_TEMPLATES and DOS_LAW_CONTRACT_DOCX safely", () => {

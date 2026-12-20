@@ -1482,9 +1482,9 @@ function resolveBatchColumns_(ctx: TableContext): BatchColumns {
       aliases: ["canonical uri (chuan hoa)", "canonical uri", "node_uri"],
     },
     {
-      name: "Trạng thái biểu mẫu",
-      fallbackName: "Trạng thái biểu mẫu (Kết quả)",
-      aliases: ["trang thai bieu mau (ket qua)", "trang thai bieu mau"],
+      name: "Trạng thái hiệu lực",
+      fallbackName: "Trạng thái hiệu lực (Kết quả)",
+      aliases: ["trang thai hieu luc (ket qua)", "trang thai hieu luc"],
     },
     {
       name: "Khoảng hiệu lực (valid_range)",
