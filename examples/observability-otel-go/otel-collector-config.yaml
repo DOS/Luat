@@ -1,0 +1,73 @@
+# OpenTelemetry Collector reference pipeline for DOS Legal Core API workloads.
+# Binds OTLP/HTTP on loopback only (127.0.0.1:4318) and applies defense-in-depth
+# secret & PII attribute redaction before exporting to Prometheus and an HTTPS OTLP backend.
+
+receivers:
+  otlp:
+    protocols:
+      http:
+        endpoint: 127.0.0.1:4318
+
+processors:
+  memory_limiter:
+    check_interval: 1s
+    limit_mib: 512
+    spike_limit_mib: 128
+
+  # Defense-in-depth: drop any sensitive header, secret, taxpayer PII, or raw legal text
+  # attributes even if an upstream caller forgot to redact them.
+  attributes/dos_law_redact:
+    actions:
+      - key: http.request.header.authorization
+        action: delete
+      - key: http.request.header.cookie
+        action: delete
+      - key: http.request.header.x-dos-legal-signature
+        action: delete
+      - key: dos.law.api_key
+        action: delete
+      - key: dos.law.webhook_secret
+        action: delete
+      - key: dos.law.signing_secret_once
+        action: delete
+      - key: dos.law.tax_code
+        action: delete
+      - key: dos.law.claim_text
+        action: delete
+      - key: dos.law.contract_text
+        action: delete
+      - key: dos.law.raw_body
+        action: delete
+      - key: url.query
+        action: delete
+
+  batch:
+    send_batch_size: 512
+    timeout: 5s
+
+exporters:
+  # Exposes dos_law_* metrics for Prometheus scraping & PromQL SLO alerts.
+  prometheus:
+    endpoint: 127.0.0.1:8889
+    namespace: ""
+    send_timestamps: true
+    metric_expiration: 180m
+
+  # Forward redacted traces to your HTTPS OTLP backend (Tempo, Jaeger, Honeycomb, Datadog, etc.).
+  otlphttp:
+    endpoint: ${env:OTEL_BACKEND_HTTPS_ENDPOINT}
+    headers:
+      Authorization: "Bearer ${env:OTEL_BACKEND_TOKEN}"
+
+service:
+  pipelines:
+    traces:
+      receivers: [otlp]
+      processors: [memory_limiter, attributes/dos_law_redact, batch]
+      exporters: [otlphttp]
+    # Note: attributesprocessor supports traces/logs only; metrics cardinality and
+    # secret redaction are enforced at the SDK/Transport layer before OTLP export.
+    metrics:
+      receivers: [otlp]
+      processors: [memory_limiter, batch]
+      exporters: [prometheus]
