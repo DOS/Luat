@@ -10,7 +10,7 @@ Tra cứu văn bản, kiểm tra hiệu lực theo thời điểm và xác minh 
 
 | Tệp / Quy trình | Endpoint | Chức năng |
 |---|---|---|
-| [`dos-law-excel.osts`](./dos-law-excel.osts) | `https://api.dos.ai/v1/law` | Mã Office Script chuẩn cho Excel Web / M365 Desktop gồm `main(workbook, apiKey, action, ...)`, `traCuuLuat`, `kiemTraHieuLuc`, `xacMinhTrichDan`, `runActiveTableBatch` và `writePreFetchedTableResults`. |
+| [`dos-law-excel.osts`](./dos-law-excel.osts) | `https://api.dos.ai/v1/law` | Mã Office Script chuẩn cho Excel Web / M365 Desktop gồm `main(workbook, apiKey, action, ...)`, `traCuuLuat`, `kiemTraHieuLuc`, `xacMinhTrichDan`, `runActiveTableBatch`, `writePreFetchedTableResults`, `lookupTemplatesBatch`, `lookupCuratedContractBatch`, `traCuuBieuMau` và `traCuuHopDongMau`. |
 | [`dos-law-excel-core.mjs`](./dos-law-excel-core.mjs) | `https://api.dos.ai/v1/law` | Module Node.js không phụ thuộc ngoài, đồng bộ logic chuẩn hóa URI, kiểm tra ngày `YYYY-MM-DD`, ánh xạ trạng thái tiếng Việt, định dạng kết quả Power Automate và kiểm thử HTTP loopback (`node --test tests/excel-office-scripts-and-skills.test.mjs`). |
 
 ### Các chế độ (`action`) trong `dos-law-excel.osts`
@@ -22,6 +22,10 @@ Tra cứu văn bản, kiểm tra hiệu lực theo thời điểm và xác minh 
 | `kiem_tra_hieu_luc` *(chạy trong Excel)* | `kiemTraHieuLuc` | `POST /v1/law/effectiveness` (tự gọi `POST /v1/law/citations/verify` trước nếu chưa nhập Canonical URI) | Trả về trạng thái hiệu lực theo ngày (`Còn hiệu lực`, `Sửa đổi một phần`, `Hết hiệu lực`, `Chưa có hiệu lực`), `valid_range` và các văn bản tác động. |
 | `xac_minh_trich_dan` *(chạy trong Excel)* | `xacMinhTrichDan` | `POST /v1/law/citations/verify` | Kiểm chứng chống bịa đặt: kết luận hỗ trợ, tồn tại, hiệu lực tại ngày tra cứu, Canonical URI và `official_url`. *(Nếu nhập trực tiếp Canonical URI `vn/...`, hàm kiểm tra sự tồn tại & hiệu lực của URI và gắn nhãn `URI tồn tại`.)* |
 | `write_pre_fetched` *(dùng trong Power Automate)* | `writePreFetchedTableResults` | Không gọi mạng *(nhận JSON từ bước HTTP của Power Automate)* | Ghi kết quả JSON từ bước **HTTP** của Power Automate vào 5 cột tiếng Việt trong Excel mà không cần gọi `fetch()` trong script. Mảng JSON phải khớp 1:1 số dòng và thứ tự bảng (dùng `{}` hoặc `null` cho dòng trống). |
+| `templates_batch` *(chạy trong Excel)* | `lookupTemplatesBatch` | `GET /v1/law/templates` | Tra cứu hàng loạt biểu mẫu nhà nước (`.gov.vn`/`vbpl.vn`/`quochoi.vn`) và hợp đồng mẫu `.docx` theo từng dòng bảng (`source_type`: `all`, `curated_contract`, `procedure`, `appendix`), lọc chặt liên kết tải và chống tiêm công thức. |
+| `curated_contract_batch` *(chạy trong Excel)* | `lookupCuratedContractBatch` | `GET /v1/law/templates/{id}` | Tra cứu hàng loạt chi tiết hợp đồng mẫu biên soạn (`curated:<slug>`, 9..128 ký tự), trả về tiêu đề, ngôn ngữ, biến cần điền, lưu ý tuân thủ và URL tải `.docx` gắn cứng `https://api.dos.ai`. |
+| `tra_cuu_bieu_mau` *(chạy trong Excel)* | `traCuuBieuMau` | `GET /v1/law/templates` | Tra cứu nhanh biểu mẫu pháp lý cho 1 ô đang chọn hoặc tham số `inputText`. |
+| `hop_dong_mau` *(chạy trong Excel)* | `traCuuHopDongMau` | `GET /v1/law/templates/{id}` | Tra cứu nhanh chi tiết và link tải `.docx` cho 1 mã `curated:<slug>`. |
 
 ---
 

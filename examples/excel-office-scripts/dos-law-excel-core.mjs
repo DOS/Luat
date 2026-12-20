@@ -14,10 +14,24 @@ export const MAX_QUERY_CHARS = 1000;
 export const MAX_CLAIM_CHARS = 4000;
 export const MAX_DOC_NUMBER_CHARS = 128;
 export const MAX_DOMAINS = 20;
+export const MAX_URL_LENGTH = 2048;
+
+export const TEMPLATE_SOURCE_FILTERS = Object.freeze([
+  "all",
+  "curated_contract",
+  "procedure",
+  "appendix",
+]);
 
 const ISO_DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 const CANONICAL_URI_RE =
   /^vn\/(?:hp|bl|luat|nq|pl|l|nd|qd|tt|ttlt|ct|vbhn|cv|tb|khac)\/(?:19|20|21)\d{2}\/[a-z0-9](?:[a-z0-9-]{0,62}[a-z0-9])?(?:\/(?:part|ch|sec|art|cl|pt|app)-[a-z0-9]+(?:-[a-z0-9]+)*)*$/;
+const CURATED_TEMPLATE_ID_RE = /^curated:[a-z0-9]+(?:-[a-z0-9]+)*$/;
+const TEMPLATE_ID_RE = /^(?:proc|app):[A-Za-z0-9][A-Za-z0-9._-]{0,190}$/;
+const DOCX_DOWNLOAD_PATH_RE =
+  /^\/v1\/law\/templates\/curated:[a-z0-9]+(?:-[a-z0-9]+)*\/docx$/;
+const CONTROL_OR_SPACE_RE = /[\u0000-\u001F\u007F\s]/;
+const ALLOWED_GOV_APEX_HOSTS = new Set(["vbpl.vn", "quochoi.vn"]);
 const SEGMENT_DEPTH = {
   part: 1,
   app: 1,
@@ -225,6 +239,119 @@ export function isCanonicalUri(value) {
     lastDepth = depth;
   }
   return true;
+}
+
+/**
+ * Validates a Curated Contract Template ID (`curated:<slug>`, trimmed length 9..128).
+ */
+export function isValidCuratedTemplateId(value) {
+  if (typeof value !== "string") {
+    return false;
+  }
+  const trimmed = value.trim();
+  if (trimmed.length < 9 || trimmed.length > 128) {
+    return false;
+  }
+  return CURATED_TEMPLATE_ID_RE.test(trimmed);
+}
+
+/**
+ * Validates a canonical DOS Legal template ID (`proc:...`, `app:...`, 5..200 chars,
+ * or `curated:<slug>`, 9..128 chars).
+ */
+export function isValidTemplateId(value) {
+  if (typeof value !== "string") {
+    return false;
+  }
+  const trimmed = value.trim();
+  if (trimmed.startsWith("curated:")) {
+    return isValidCuratedTemplateId(trimmed);
+  }
+  if (trimmed.length < 5 || trimmed.length > 200) {
+    return false;
+  }
+  return TEMPLATE_ID_RE.test(trimmed);
+}
+
+/**
+ * Validates a relative `.docx` download path for a curated contract template
+ * (`/v1/law/templates/curated:<slug>/docx`, max 160 chars).
+ */
+export function isValidDocxDownloadPath(value) {
+  if (typeof value !== "string" || value.length === 0 || value.length > 160) {
+    return false;
+  }
+  if (!DOCX_DOWNLOAD_PATH_RE.test(value)) {
+    return false;
+  }
+  const innerId = value.slice("/v1/law/templates/".length, -"/docx".length);
+  return isValidCuratedTemplateId(innerId);
+}
+
+/**
+ * Validates and sanitizes an official Vietnamese government HTTPS download URL.
+ * Enforces HTTPS-only, max 2048 chars, no control chars or whitespace, no userinfo,
+ * default HTTPS port only, and hostname matching `*.gov.vn`, `vbpl.vn`, or `quochoi.vn`.
+ */
+export function sanitizeOfficialGovDownloadUrl(url) {
+  if (
+    typeof url !== "string" ||
+    url.length === 0 ||
+    url.length > MAX_URL_LENGTH ||
+    url.includes("\\") ||
+    CONTROL_OR_SPACE_RE.test(url)
+  ) {
+    return null;
+  }
+
+  let parsed;
+  try {
+    parsed = new URL(url);
+  } catch {
+    return null;
+  }
+
+  if (parsed.protocol !== "https:") {
+    return null;
+  }
+  if (parsed.username || parsed.password) {
+    return null;
+  }
+  if (parsed.port !== "" && parsed.port !== "443") {
+    return null;
+  }
+
+  const host = parsed.hostname.toLowerCase();
+  if (!host || host.startsWith(".") || host.endsWith(".") || host.includes("..")) {
+    return null;
+  }
+
+  const isGovVn = host.endsWith(".gov.vn") && host.length > ".gov.vn".length;
+  const isAllowedApex =
+    ALLOWED_GOV_APEX_HOSTS.has(host) ||
+    host.endsWith(".vbpl.vn") ||
+    host.endsWith(".quochoi.vn");
+
+  if (!isGovVn && !isAllowedApex) {
+    return null;
+  }
+
+  return parsed.href;
+}
+
+/**
+ * Resolves a validated curated `.docx` download path against the pinned API origin.
+ */
+export function resolveDocxDownloadUrl(docxPath, baseUrl = DEFAULT_BASE_URL) {
+  if (!isValidDocxDownloadPath(docxPath) || !isAllowedBaseUrl(baseUrl)) {
+    return "";
+  }
+  try {
+    const origin = new URL(baseUrl.trim()).origin;
+    return `${origin}${docxPath}`;
+  } catch {
+    return "";
+  }
 }
 
 /**
@@ -469,6 +596,7 @@ export async function callDosLawApi({
   const init = {
     method: method.toUpperCase(),
     headers,
+    redirect: "error",
   };
   if (body !== undefined && body !== null) {
     headers["Content-Type"] = "application/json";
@@ -1507,5 +1635,362 @@ export async function runBatchRows(
       break;
     }
   }
+  return results;
+}
+
+function mapTemplateEffectivenessStatusVi(status) {
+  if (status === "valid") {
+    return "Còn hiệu lực";
+  }
+  return mapEffectivenessStatusVi(status);
+}
+
+/**
+ * Batch-searches Vietnamese official `.gov.vn` templates and curated `.docx` contracts
+ * via `GET /v1/law/templates` with strict URL sanitization and formula-injection escaping.
+ */
+export async function lookupTemplatesBatch(
+  rows,
+  { apiKey, defaultAsOfDate = "", baseUrl = DEFAULT_BASE_URL, fetchImpl = globalThis.fetch } = {}
+) {
+  const results = [];
+  const rowList = Array.isArray(rows) ? rows : [];
+
+  for (const row of rowList) {
+    const query = String(row?.query ?? row?.input ?? "").trim().slice(0, 200);
+    const domain = String(row?.domain ?? "").trim().slice(0, 160);
+    const rawSourceType = String(row?.sourceType ?? row?.source_type ?? "").trim().toLowerCase();
+    const sourceType = rawSourceType || "all";
+
+    if (!query && !domain && !rawSourceType) {
+      results.push({
+        ok: true,
+        skipped: true,
+        templateId: "",
+        title: "",
+        formCode: "",
+        sourceType: "",
+        statusVi: "",
+        downloadUrl: "",
+        notes: "",
+        summary: "",
+        items: [],
+      });
+      continue;
+    }
+
+    if (!TEMPLATE_SOURCE_FILTERS.includes(sourceType)) {
+      const errMsg =
+        `Tham số source_type không hợp lệ ("${rawSourceType}"). ` +
+        `Chỉ chấp nhận: ${TEMPLATE_SOURCE_FILTERS.join(", ")}.`;
+      results.push({
+        ok: false,
+        skipped: false,
+        templateId: "",
+        title: "",
+        formCode: "",
+        sourceType: "",
+        statusVi: "Lỗi đầu vào",
+        downloadUrl: "",
+        notes: escapeSpreadsheetFormula(errMsg),
+        summary: escapeSpreadsheetFormula(errMsg),
+        items: [],
+      });
+      continue;
+    }
+
+    const rawDate = String(row?.asOfDate ?? row?.as_of_date ?? "").trim() || defaultAsOfDate;
+    const dateCheck = validateAsOfDate(rawDate, { allowEmpty: true });
+    if (!dateCheck.ok) {
+      results.push({
+        ok: false,
+        skipped: false,
+        templateId: "",
+        title: "",
+        formCode: "",
+        sourceType: "",
+        statusVi: "Lỗi ngày tra cứu",
+        downloadUrl: "",
+        notes: escapeSpreadsheetFormula(dateCheck.message),
+        summary: escapeSpreadsheetFormula(dateCheck.message),
+        items: [],
+      });
+      continue;
+    }
+
+    const parsedLimit = Number.parseInt(String(row?.limit ?? ""), 10);
+    const limit = Number.isFinite(parsedLimit) ? Math.min(Math.max(parsedLimit, 1), 100) : 10;
+
+    const queryParams = {
+      source_type: sourceType,
+      limit,
+    };
+    if (query) queryParams.q = query;
+    if (domain) queryParams.domain = domain;
+    if (dateCheck.value) queryParams.as_of_date = dateCheck.value;
+
+    const apiRes = await callDosLawApi({
+      baseUrl,
+      apiKey,
+      method: "GET",
+      path: "/templates",
+      query: queryParams,
+      fetchImpl,
+    });
+    if (!apiRes.ok) {
+      const safeErr = escapeSpreadsheetFormula(sanitizeSecrets(apiRes.message, [apiKey]));
+      results.push({
+        ok: false,
+        status: apiRes.status,
+        skipped: false,
+        templateId: "",
+        title: "",
+        formCode: "",
+        sourceType: "",
+        statusVi: escapeSpreadsheetFormula(`Lỗi HTTP ${apiRes.status || "kết nối"}`),
+        downloadUrl: "",
+        notes: safeErr,
+        summary: safeErr,
+        items: [],
+      });
+      if (apiRes.status === 401 || apiRes.status === 402 || apiRes.status === 429) {
+        break;
+      }
+      continue;
+    }
+
+    const rawItems = Array.isArray(apiRes.data?.items) ? apiRes.data.items : [];
+    const safeItems = rawItems.map((item) => {
+      const rec = item && typeof item === "object" ? item : {};
+      const itemSource = String(rec.source_type ?? "");
+      let verifiedUrl = "";
+      if (itemSource === "curated_contract") {
+        verifiedUrl = resolveDocxDownloadUrl(rec.docx_download_path, baseUrl);
+      }
+      if (!verifiedUrl) {
+        verifiedUrl =
+          sanitizeOfficialGovDownloadUrl(rec.download_url) ||
+          sanitizeOfficialGovDownloadUrl(rec.source_url) ||
+          "";
+      }
+      return {
+        id: escapeSpreadsheetFormula(String(rec.id ?? "")),
+        title: escapeSpreadsheetFormula(String(rec.title ?? "")),
+        formCode: escapeSpreadsheetFormula(String(rec.form_code ?? "")),
+        sourceType: escapeSpreadsheetFormula(itemSource),
+        effectivenessStatus: escapeSpreadsheetFormula(String(rec.effectiveness_status ?? "")),
+        statusVi: escapeSpreadsheetFormula(
+          mapTemplateEffectivenessStatusVi(String(rec.effectiveness_status ?? ""))
+        ),
+        downloadUrl: escapeSpreadsheetFormula(verifiedUrl),
+      };
+    });
+
+    if (safeItems.length === 0) {
+      const emptyMsg = "Không tìm thấy biểu mẫu pháp lý phù hợp.";
+      results.push({
+        ok: true,
+        status: apiRes.status,
+        skipped: false,
+        templateId: "",
+        title: "",
+        formCode: "",
+        sourceType: "",
+        statusVi: "Không tìm thấy",
+        downloadUrl: "",
+        notes: emptyMsg,
+        summary: emptyMsg,
+        items: [],
+      });
+      continue;
+    }
+
+    const top = safeItems[0];
+    const notesParts = [top.title];
+    if (top.formCode) notesParts.push(`Mã: ${top.formCode}`);
+    if (safeItems.length > 1) notesParts.push(`Tổng ${safeItems.length} biểu mẫu`);
+    const summaryText = safeItems
+      .slice(0, 5)
+      .map(
+        (it, idx) =>
+          `[${idx + 1}] ${it.id} — ${it.title} (${it.sourceType} | ${it.statusVi})` +
+          (it.downloadUrl ? ` | ${it.downloadUrl}` : "")
+      )
+      .join("\n");
+
+    results.push({
+      ok: true,
+      status: apiRes.status,
+      skipped: false,
+      templateId: top.id,
+      title: top.title,
+      formCode: top.formCode,
+      sourceType: top.sourceType,
+      statusVi: top.statusVi,
+      downloadUrl: top.downloadUrl,
+      notes: escapeSpreadsheetFormula(sanitizeSecrets(notesParts.filter(Boolean).join(" | "), [apiKey])),
+      summary: escapeSpreadsheetFormula(sanitizeSecrets(summaryText, [apiKey])),
+      items: safeItems,
+    });
+  }
+
+  return results;
+}
+
+/**
+ * Batch-fetches curated contract `.docx` metadata via `GET /v1/law/templates/{id}`
+ * enforcing strict `curated:<slug>` validation, pinned `.docx` download path validation,
+ * redirect blocking, secret redaction, and spreadsheet formula-injection neutralization.
+ */
+export async function lookupCuratedContractBatch(
+  rows,
+  { apiKey, defaultAsOfDate = "", baseUrl = DEFAULT_BASE_URL, fetchImpl = globalThis.fetch } = {}
+) {
+  const results = [];
+  const rowList = Array.isArray(rows) ? rows : [];
+
+  for (const row of rowList) {
+    const rawId =
+      typeof row === "string"
+        ? row
+        : String(row?.curatedId ?? row?.id ?? row?.input ?? "");
+    const cleanId = rawId.trim();
+    if (!cleanId) {
+      results.push({
+        ok: true,
+        skipped: true,
+        curatedId: "",
+        title: "",
+        language: "",
+        statusVi: "",
+        placeholdersSummary: "",
+        complianceNotes: "",
+        docxDownloadUrl: "",
+        notes: "",
+        summary: "",
+      });
+      continue;
+    }
+
+    if (!isValidCuratedTemplateId(cleanId)) {
+      const errMsg =
+        `ID hợp đồng mẫu không hợp lệ ("${cleanId}"). ` +
+        `Phải có dạng curated:<slug> chữ thường gạch nối (độ dài 9..128).`;
+      results.push({
+        ok: false,
+        skipped: false,
+        curatedId: escapeSpreadsheetFormula(cleanId),
+        title: "",
+        language: "",
+        statusVi: "Lỗi đầu vào",
+        placeholdersSummary: "",
+        complianceNotes: "",
+        docxDownloadUrl: "",
+        notes: escapeSpreadsheetFormula(errMsg),
+        summary: escapeSpreadsheetFormula(errMsg),
+      });
+      continue;
+    }
+
+    const rawDate =
+      typeof row === "object" && row !== null
+        ? String(row.asOfDate ?? row.as_of_date ?? "").trim() || defaultAsOfDate
+        : defaultAsOfDate;
+    const dateCheck = validateAsOfDate(rawDate, { allowEmpty: true });
+    if (!dateCheck.ok) {
+      results.push({
+        ok: false,
+        skipped: false,
+        curatedId: escapeSpreadsheetFormula(cleanId),
+        title: "",
+        language: "",
+        statusVi: "Lỗi ngày tra cứu",
+        placeholdersSummary: "",
+        complianceNotes: "",
+        docxDownloadUrl: "",
+        notes: escapeSpreadsheetFormula(dateCheck.message),
+        summary: escapeSpreadsheetFormula(dateCheck.message),
+      });
+      continue;
+    }
+
+    const apiRes = await callDosLawApi({
+      baseUrl,
+      apiKey,
+      method: "GET",
+      path: `/templates/${encodeURIComponent(cleanId)}`,
+      query: dateCheck.value ? { as_of_date: dateCheck.value } : undefined,
+      fetchImpl,
+    });
+    if (!apiRes.ok) {
+      const safeErr = escapeSpreadsheetFormula(sanitizeSecrets(apiRes.message, [apiKey]));
+      results.push({
+        ok: false,
+        status: apiRes.status,
+        skipped: false,
+        curatedId: escapeSpreadsheetFormula(cleanId),
+        title: "",
+        language: "",
+        statusVi: escapeSpreadsheetFormula(`Lỗi HTTP ${apiRes.status || "kết nối"}`),
+        placeholdersSummary: "",
+        complianceNotes: "",
+        docxDownloadUrl: "",
+        notes: safeErr,
+        summary: safeErr,
+      });
+      if (apiRes.status === 401 || apiRes.status === 402 || apiRes.status === 429) {
+        break;
+      }
+      continue;
+    }
+
+    const detail = apiRes.data || {};
+    const resolvedId = String(detail.id ?? cleanId);
+    const title = String(detail.title ?? "");
+    const language = String(detail.language ?? "vi");
+    const statusVi = mapTemplateEffectivenessStatusVi(String(detail.effectiveness_status ?? ""));
+    const placeholders = Array.isArray(detail.placeholders)
+      ? detail.placeholders.map((p) => String(p ?? "").trim()).filter(Boolean)
+      : [];
+    const placeholdersSummary =
+      placeholders.length > 0
+        ? `${placeholders.length} biến: ${placeholders.slice(0, 15).join(", ")}${
+            placeholders.length > 15 ? ", ..." : ""
+          }`
+        : "Không có biến cần điền";
+    const complianceList = Array.isArray(detail.compliance_notes)
+      ? detail.compliance_notes.map((n) => String(n ?? "").trim()).filter(Boolean)
+      : [];
+    const complianceNotes =
+      complianceList.length > 0 ? complianceList.join(" | ") : "Không có lưu ý bổ sung";
+    const docxDownloadUrl = resolveDocxDownloadUrl(detail.docx_download_path, baseUrl);
+
+    const summaryParts = [
+      `${title || resolvedId} (${language})`,
+      `Hiệu lực: ${statusVi}`,
+      `Biến: ${placeholdersSummary}`,
+    ];
+    if (docxDownloadUrl) summaryParts.push(`DOCX: ${docxDownloadUrl}`);
+    if (complianceList.length > 0) summaryParts.push(`Lưu ý: ${complianceNotes}`);
+
+    const notesParts = [`Ngôn ngữ: ${language}`, placeholdersSummary];
+    if (complianceList.length > 0) notesParts.push(`Lưu ý: ${complianceNotes}`);
+
+    results.push({
+      ok: true,
+      status: apiRes.status,
+      skipped: false,
+      curatedId: escapeSpreadsheetFormula(resolvedId),
+      title: escapeSpreadsheetFormula(title),
+      language: escapeSpreadsheetFormula(language),
+      statusVi: escapeSpreadsheetFormula(statusVi),
+      placeholdersSummary: escapeSpreadsheetFormula(sanitizeSecrets(placeholdersSummary, [apiKey])),
+      complianceNotes: escapeSpreadsheetFormula(sanitizeSecrets(complianceNotes, [apiKey])),
+      docxDownloadUrl: escapeSpreadsheetFormula(docxDownloadUrl),
+      notes: escapeSpreadsheetFormula(sanitizeSecrets(notesParts.join(" | "), [apiKey])),
+      summary: escapeSpreadsheetFormula(sanitizeSecrets(summaryParts.join(" | "), [apiKey])),
+    });
+  }
+
   return results;
 }

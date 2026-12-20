@@ -8,24 +8,39 @@
  *      =LUAT_TRA_CUU("hóa đơn điện tử từ máy tính tiền", "tax,einvoice", 3)
  *      =LUAT_HIEU_LUC("vn/nd/2020/123-nd-cp/art-10", "2026-07-01")
  *      =LUAT_XAC_MINH("Điều 10 Nghị định 123/2020/NĐ-CP")
+ *      =DOS_LAW_TEMPLATES("hợp đồng lao động", "curated_contract", "labor", "2026-07-01")
+ *      =DOS_LAW_CONTRACT_DOCX("curated:hdld-xac-dinh-thoi-han", "2026-07-01")
  *
  * Security: API key is read exclusively from Script Properties (DOS_API_KEY),
  * never hardcoded, cached only per derived response (10-minute TTL), and masked
- * in any error output.
+ * in any error output. External download URLs are strictly restricted to verified
+ * Vietnamese government portals (*.gov.vn, vbpl.vn, quochoi.vn) or pinned
+ * api.dos.ai curated .docx paths, and all cell outputs are neutralized against
+ * spreadsheet formula injection.
  *
  * @license Apache-2.0
  */
 
-const DOS_LAW_BASE_URL = 'https://api.dos.ai/v1/law';
+const DOS_LAW_ORIGIN = 'https://api.dos.ai';
+const DOS_LAW_BASE_URL = DOS_LAW_ORIGIN + '/v1/law';
 const CACHE_TTL_SECONDS = 600; // 10 minutes
 const MAX_CACHE_VALUE_CHARS = 90000;
+const MAX_URL_LENGTH = 2048;
 
 const EFFECTIVENESS_STATUS_VI = {
   effective: 'Còn hiệu lực',
+  valid: 'Còn hiệu lực',
   amended: 'Sửa đổi một phần',
   expired: 'Hết hiệu lực',
   not_yet_effective: 'Chưa có hiệu lực',
 };
+
+const TEMPLATE_SOURCE_FILTERS = ['all', 'curated_contract', 'procedure', 'appendix'];
+
+const CURATED_TEMPLATE_ID_RE = /^curated:[a-z0-9]+(?:-[a-z0-9]+)*$/;
+const TEMPLATE_ID_RE = /^(?:proc|app):[A-Za-z0-9][A-Za-z0-9._-]{0,190}$/;
+const DOCX_DOWNLOAD_PATH_RE =
+  /^\/v1\/law\/templates\/curated:[a-z0-9]+(?:-[a-z0-9]+)*\/docx$/;
 
 const VERDICT_LABELS_VI = {
   supported: 'Hợp lệ (Có căn cứ)',
@@ -337,6 +352,207 @@ function LUAT_XAC_MINH(citation, asOfDate) {
   return formatted;
 }
 
+/**
+ * Tra cứu danh mục biểu mẫu pháp lý nhà nước (.gov.vn) và hợp đồng mẫu biên soạn (.docx)
+ * qua GET https://api.dos.ai/v1/law/templates.
+ *
+ * @param {string=} query Từ khóa hoặc mã biểu mẫu cần tìm (vd: "hợp đồng lao động", "01/GTGT").
+ * @param {string=} sourceType Lọc nguồn biểu mẫu: "all", "curated_contract", "procedure", hoặc "appendix".
+ * @param {string=} domain Lọc lĩnh vực pháp lý (vd: "labor", "tax", "enterprise").
+ * @param {(string|Date)=} asOfDate Mốc ngày kiểm tra hiệu lực tùy chọn (YYYY-MM-DD).
+ * @return {Array<Array<string>>|string} Bảng kết quả gồm: ID, Tiêu đề, Mã mẫu, Nguồn, Hiệu lực, Liên kết tải xác thực.
+ * @customfunction
+ */
+function DOS_LAW_TEMPLATES(query, sourceType, domain, asOfDate) {
+  const cleanQuery = normalizeCellString_(query).slice(0, 200);
+  const cleanSourceType = normalizeCellString_(sourceType).toLowerCase() || 'all';
+  if (TEMPLATE_SOURCE_FILTERS.indexOf(cleanSourceType) === -1) {
+    return escapeSpreadsheetFormula_(
+      'Lỗi tham số sourceType: Chỉ chấp nhận "all", "curated_contract", "procedure", hoặc "appendix".'
+    );
+  }
+
+  const cleanDomain = normalizeCellString_(domain).slice(0, 160);
+  let dateStr = '';
+  if (asOfDate !== undefined && asOfDate !== null && String(asOfDate).trim() !== '') {
+    const dateInfo = normalizeDateArg_(asOfDate);
+    if (!dateInfo.ok) {
+      return escapeSpreadsheetFormula_(dateInfo.message);
+    }
+    dateStr = dateInfo.value;
+  }
+
+  const queryParams = {
+    source_type: cleanSourceType,
+    limit: 20,
+  };
+  if (cleanQuery) {
+    queryParams.q = cleanQuery;
+  }
+  if (cleanDomain) {
+    queryParams.domain = cleanDomain;
+  }
+  if (dateStr) {
+    queryParams.as_of_date = dateStr;
+  }
+
+  const cacheKey = buildCacheKey_('templates', queryParams);
+  const cached = getCachedString_(cacheKey);
+  if (cached !== null) {
+    try {
+      const parsedCache = JSON.parse(cached);
+      if (Array.isArray(parsedCache)) {
+        return parsedCache;
+      }
+    } catch (_cacheErr) {
+      // Fall through to live fetch on corrupted cache entry
+    }
+  }
+
+  const apiResult = callDosLawApi_('GET', '/templates', null, queryParams);
+  if (!apiResult.ok) {
+    return escapeSpreadsheetFormula_(apiResult.message);
+  }
+
+  const data = apiResult.data || {};
+  const items = Array.isArray(data.items) ? data.items : [];
+  const header = [
+    'ID',
+    'Tiêu đề biểu mẫu',
+    'Mã mẫu',
+    'Loại nguồn',
+    'Trạng thái hiệu lực',
+    'Liên kết tải xác thực (.gov.vn / .docx)',
+  ];
+
+  if (items.length === 0) {
+    const emptyRows = [header, ['', 'Không tìm thấy biểu mẫu pháp lý phù hợp.', '', '', '', '']];
+    putCachedString_(cacheKey, JSON.stringify(emptyRows));
+    return emptyRows;
+  }
+
+  const rows = [header];
+  for (let i = 0; i < items.length; i += 1) {
+    const item = items[i] || {};
+    const id = item.id ? String(item.id) : '';
+    const title = item.title ? String(item.title) : '';
+    const formCode = item.form_code ? String(item.form_code) : '';
+    const sourceTypeRaw = item.source_type ? String(item.source_type) : '';
+    const statusRaw = item.effectiveness_status ? String(item.effectiveness_status) : '';
+    const statusVi = EFFECTIVENESS_STATUS_VI[statusRaw] || statusRaw || 'Chưa rõ';
+
+    let verifiedUrl = '';
+    if (sourceTypeRaw === 'curated_contract') {
+      verifiedUrl = resolvePinnedDocxUrl_(item.docx_download_path);
+    }
+    if (!verifiedUrl) {
+      verifiedUrl =
+        sanitizeOfficialGovDownloadUrl_(item.download_url) ||
+        sanitizeOfficialGovDownloadUrl_(item.source_url) ||
+        '';
+    }
+
+    rows.push([
+      escapeSpreadsheetFormula_(id),
+      escapeSpreadsheetFormula_(title),
+      escapeSpreadsheetFormula_(formCode),
+      escapeSpreadsheetFormula_(sourceTypeRaw),
+      escapeSpreadsheetFormula_(statusVi),
+      escapeSpreadsheetFormula_(verifiedUrl),
+    ]);
+  }
+
+  putCachedString_(cacheKey, JSON.stringify(rows));
+  return rows;
+}
+
+/**
+ * Tra cứu chi tiết hợp đồng mẫu biên soạn (.docx) theo ID `curated:<slug>`
+ * qua GET https://api.dos.ai/v1/law/templates/{id}.
+ *
+ * @param {string} curatedId Mã hợp đồng mẫu dạng `curated:<slug>` (vd: "curated:hdld-xac-dinh-thoi-han").
+ * @param {(string|Date)=} asOfDate Mốc ngày kiểm tra hiệu lực tùy chọn (YYYY-MM-DD).
+ * @return {Array<Array<string>>|string} Bảng thông tin gồm tiêu đề, ngôn ngữ, biến cần điền, lưu ý tuân thủ và URL tải .docx xác thực.
+ * @customfunction
+ */
+function DOS_LAW_CONTRACT_DOCX(curatedId, asOfDate) {
+  const cleanId = normalizeCellString_(curatedId);
+  if (!isValidCuratedTemplateId_(cleanId)) {
+    return escapeSpreadsheetFormula_(
+      'Lỗi tham số curatedId: Phải có dạng "curated:<slug>" chữ thường gạch nối (độ dài 9..128, vd: curated:hdld-xac-dinh-thoi-han).'
+    );
+  }
+
+  let dateStr = '';
+  if (asOfDate !== undefined && asOfDate !== null && String(asOfDate).trim() !== '') {
+    const dateInfo = normalizeDateArg_(asOfDate);
+    if (!dateInfo.ok) {
+      return escapeSpreadsheetFormula_(dateInfo.message);
+    }
+    dateStr = dateInfo.value;
+  }
+
+  const queryParams = dateStr ? { as_of_date: dateStr } : null;
+  const cacheKey = buildCacheKey_('contract_docx', { id: cleanId, as_of_date: dateStr });
+  const cached = getCachedString_(cacheKey);
+  if (cached !== null) {
+    try {
+      const parsedCache = JSON.parse(cached);
+      if (Array.isArray(parsedCache)) {
+        return parsedCache;
+      }
+    } catch (_cacheErr) {
+      // Fall through to live fetch
+    }
+  }
+
+  const apiResult = callDosLawApi_(
+    'GET',
+    '/templates/' + encodeURIComponent(cleanId),
+    null,
+    queryParams
+  );
+  if (!apiResult.ok) {
+    return escapeSpreadsheetFormula_(apiResult.message);
+  }
+
+  const detail = apiResult.data || {};
+  const title = detail.title ? String(detail.title) : '';
+  const language = detail.language ? String(detail.language) : 'vi';
+  const statusRaw = detail.effectiveness_status ? String(detail.effectiveness_status) : '';
+  const statusVi = EFFECTIVENESS_STATUS_VI[statusRaw] || statusRaw || 'Chưa rõ';
+
+  const placeholders = Array.isArray(detail.placeholders)
+    ? detail.placeholders.map(function (p) { return String(p || '').trim(); }).filter(Boolean)
+    : [];
+  const placeholdersSummary =
+    placeholders.length > 0
+      ? placeholders.length + ' biến: ' + placeholders.slice(0, 15).join(', ') +
+        (placeholders.length > 15 ? ', ...' : '')
+      : 'Không có biến cần điền';
+
+  const complianceNotes = Array.isArray(detail.compliance_notes)
+    ? detail.compliance_notes.map(function (n) { return String(n || '').trim(); }).filter(Boolean)
+    : [];
+  const complianceText =
+    complianceNotes.length > 0 ? complianceNotes.join(' | ') : 'Không có lưu ý bổ sung';
+
+  const docxUrl = resolvePinnedDocxUrl_(detail.docx_download_path);
+  const rows = [
+    ['Trường thông tin', 'Giá trị'],
+    ['ID hợp đồng mẫu', escapeSpreadsheetFormula_(detail.id ? String(detail.id) : cleanId)],
+    ['Tiêu đề', escapeSpreadsheetFormula_(title)],
+    ['Ngôn ngữ', escapeSpreadsheetFormula_(language)],
+    ['Trạng thái hiệu lực', escapeSpreadsheetFormula_(statusVi)],
+    ['Biến cần điền (placeholders)', escapeSpreadsheetFormula_(placeholdersSummary)],
+    ['Lưu ý tuân thủ (compliance_notes)', escapeSpreadsheetFormula_(complianceText)],
+    ['Liên kết tải .docx xác thực', escapeSpreadsheetFormula_(docxUrl)],
+  ];
+
+  putCachedString_(cacheKey, JSON.stringify(rows));
+  return rows;
+}
+
 // ============================================================================
 // Internal helpers (prefixed with _ so Apps Script hides them from autocomplete)
 // ============================================================================
@@ -376,6 +592,7 @@ function callDosLawApi_(method, path, bodyPayload, queryParams) {
       Authorization: 'Bearer ' + String(apiKey).trim(),
       Accept: 'application/json',
     },
+    followRedirects: false,
     muteHttpExceptions: true,
   };
   if (bodyPayload !== undefined && bodyPayload !== null) {
@@ -575,7 +792,125 @@ function kiemTraKetNoiDosLaw() {
 }
 
 function sanitizeSecrets_(text) {
-  return String(text || '').replace(/dos_sk_[A-Za-z0-9_-]{6,}/g, 'dos_sk_[REDACTED]');
+  return String(text || '')
+    .replace(/Bearer\s+[^\s"',;]+/gi, 'Bearer [REDACTED]')
+    .replace(/dos_sk_[A-Za-z0-9_.-]{6,}/g, 'dos_sk_[REDACTED]');
+}
+
+/**
+ * Neutralizes spreadsheet formula injection for external API strings.
+ */
+function escapeSpreadsheetFormula_(value) {
+  const str = String(value === null || value === undefined ? '' : value);
+  return /^[=+\-@\t\r]/.test(str) ? "'" + str : str;
+}
+
+/**
+ * Validates a Curated Contract Template ID (`curated:<slug>`, trimmed length 9..128).
+ */
+function isValidCuratedTemplateId_(value) {
+  if (typeof value !== 'string') {
+    return false;
+  }
+  const trimmed = value.trim();
+  if (trimmed.length < 9 || trimmed.length > 128) {
+    return false;
+  }
+  return CURATED_TEMPLATE_ID_RE.test(trimmed);
+}
+
+/**
+ * Validates a canonical DOS Legal template ID (`proc:...`, `app:...`, or `curated:<slug>`).
+ */
+function isValidTemplateId_(value) {
+  if (typeof value !== 'string') {
+    return false;
+  }
+  const trimmed = value.trim();
+  if (trimmed.indexOf('curated:') === 0) {
+    return isValidCuratedTemplateId_(trimmed);
+  }
+  if (trimmed.length < 5 || trimmed.length > 200) {
+    return false;
+  }
+  return TEMPLATE_ID_RE.test(trimmed);
+}
+
+/**
+ * Validates a relative `.docx` download path for a curated contract template
+ * (`/v1/law/templates/curated:<slug>/docx`, max 160 chars).
+ */
+function isValidDocxDownloadPath_(value) {
+  if (typeof value !== 'string' || value.length === 0 || value.length > 160) {
+    return false;
+  }
+  if (!DOCX_DOWNLOAD_PATH_RE.test(value)) {
+    return false;
+  }
+  const innerId = value.slice('/v1/law/templates/'.length, -'/docx'.length);
+  return isValidCuratedTemplateId_(innerId);
+}
+
+/**
+ * Resolves a validated curated `.docx` download path against the pinned API origin.
+ */
+function resolvePinnedDocxUrl_(docxPath) {
+  if (!isValidDocxDownloadPath_(docxPath)) {
+    return '';
+  }
+  return DOS_LAW_ORIGIN + docxPath;
+}
+
+/**
+ * Validates and sanitizes an official Vietnamese government HTTPS download URL.
+ * Enforces HTTPS-only, max 2048 chars, no control/whitespace chars, no userinfo,
+ * default HTTPS port only, and hostname matching `*.gov.vn`, `vbpl.vn`, or `quochoi.vn`.
+ */
+function sanitizeOfficialGovDownloadUrl_(url) {
+  if (
+    typeof url !== 'string' ||
+    url.length === 0 ||
+    url.length > MAX_URL_LENGTH ||
+    /[\u0000-\u001F\u007F\s]/.test(url)
+  ) {
+    return null;
+  }
+  const match = url.match(/^https:\/\/([^/?#\\]+)((?:\/[^?#\\]*)?(?:\?[^#\\]*)?(?:#[^\\]*)?)$/i);
+  if (!match) {
+    return null;
+  }
+  const authority = match[1];
+  const rest = match[2] || '';
+  if (authority.indexOf('@') !== -1) {
+    return null;
+  }
+  let hostPart = authority;
+  const colonIdx = authority.indexOf(':');
+  if (colonIdx !== -1) {
+    const portPart = authority.slice(colonIdx + 1);
+    if (portPart !== '443') {
+      return null;
+    }
+    hostPart = authority.slice(0, colonIdx);
+  }
+  const host = hostPart.toLowerCase();
+  if (
+    !host ||
+    host.length > 253 ||
+    !/^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)+$/.test(host)
+  ) {
+    return null;
+  }
+  const isGovVn = host.length > 7 && host.slice(-7) === '.gov.vn';
+  const isAllowedApex =
+    host === 'vbpl.vn' ||
+    host === 'quochoi.vn' ||
+    (host.length > 8 && host.slice(-8) === '.vbpl.vn') ||
+    (host.length > 11 && host.slice(-11) === '.quochoi.vn');
+  if (!isGovVn && !isAllowedApex) {
+    return null;
+  }
+  return 'https://' + host + rest;
 }
 
 function buildCacheKey_(prefix, payloadObj) {

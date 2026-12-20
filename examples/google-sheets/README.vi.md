@@ -13,6 +13,8 @@ Tra cứu, kiểm tra hiệu lực theo thời điểm và xác minh trích dẫ
 | `=LUAT_TRA_CUU(query, domains, limit)` | `query` (bắt buộc), `domains` (tùy chọn, cách nhau bởi dấu phẩy vd `"tax,einvoice"`), `limit` (tùy chọn `1..50`, mặc định `3`) | Gọi `POST /v1/law/search`, trả về các điều khoản trích dẫn hàng đầu kèm trạng thái hiệu lực tiếng Việt, khoảng hiệu lực, Canonical URI, link nguồn nhà nước và trích đoạn. |
 | `=LUAT_HIEU_LUC(uriOrCitation, asOfDate)` | `uriOrCitation` (Canonical URI vd `"vn/nd/2020/123-nd-cp/art-10"` hoặc trích dẫn vd `"123/2020/NĐ-CP"`), `asOfDate` (tùy chọn `YYYY-MM-DD` hoặc ô chứa ngày, mặc định hôm nay) | Kiểm tra hiệu lực theo ngày qua `POST /v1/law/effectiveness` (tự động đối chiếu `/citations/verify` trước nếu bạn nhập số hiệu văn bản), trả về `Còn hiệu lực` / `Hết hiệu lực` / `Sửa đổi một phần` / `Chưa có hiệu lực` kèm chi tiết. |
 | `=LUAT_XAC_MINH(citation, asOfDate)` | `citation` (bắt buộc, vd `"Điều 10 Nghị định 123/2020/NĐ-CP"` hoặc Canonical URI), `asOfDate` (tùy chọn `YYYY-MM-DD`) | Gọi `POST /v1/law/citations/verify` để kiểm tra văn bản/điều khoản có tồn tại, còn hiệu lực và hỗ trợ nhận định hay không, kèm Canonical URI và link nguồn chính thức. |
+| `=DOS_LAW_TEMPLATES(query, sourceType, domain, asOfDate)` | `query` (tùy chọn từ khóa/mã mẫu), `sourceType` (tùy chọn: `"all"`, `"curated_contract"`, `"procedure"`, `"appendix"`), `domain` (tùy chọn lĩnh vực), `asOfDate` (tùy chọn `YYYY-MM-DD`) | Gọi `GET /v1/law/templates` để tra cứu biểu mẫu nhà nước `.gov.vn` và hợp đồng mẫu `.docx`, trả về bảng chống tiêm công thức gồm `id`, `title`, `form_code`, `source_type`, `effectiveness_status` và liên kết tải `.gov.vn`/`vbpl.vn`/`quochoi.vn` hoặc `.docx` đã xác thực. |
+| `=DOS_LAW_CONTRACT_DOCX(curatedId, asOfDate)` | `curatedId` (bắt buộc dạng `curated:<slug>`, dài 9..128 ký tự, vd `"curated:hdld-xac-dinh-thoi-han"`), `asOfDate` (tùy chọn `YYYY-MM-DD`) | Gọi `GET /v1/law/templates/{id}` cho hợp đồng mẫu biên soạn, trả về tiêu đề, ngôn ngữ (`vi`/`vi-en`), tóm tắt biến cần điền (`placeholders`), lưu ý tuân thủ (`compliance_notes`) và URL tải `.docx` gắn cứng nguồn `https://api.dos.ai`. |
 
 ---
 
@@ -38,6 +40,8 @@ Tra cứu, kiểm tra hiệu lực theo thời điểm và xác minh trích dẫ
    - Ô `B2`: `=LUAT_TRA_CUU(A2, "tax,einvoice", 3)`
    - Ô `C2`: `=LUAT_HIEU_LUC("vn/nd/2020/123-nd-cp/art-10", "2026-07-01")`
    - Ô `D2`: `=LUAT_XAC_MINH("Điều 10 Nghị định 123/2020/NĐ-CP")`
+   - Ô `A5`: `=DOS_LAW_TEMPLATES("hợp đồng lao động", "curated_contract", "labor", "2026-07-01")`
+   - Ô `A15`: `=DOS_LAW_CONTRACT_DOCX("curated:hdld-xac-dinh-thoi-han", "2026-07-01")`
 
 ---
 
