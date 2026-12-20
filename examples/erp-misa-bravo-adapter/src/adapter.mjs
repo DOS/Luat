@@ -1544,7 +1544,7 @@ export class ErpLegalAdapter {
     }
 
     res.writeHead(200, responseHeaders);
-    res.end(JSON.stringify({ ok: true, ...result.data }));
+    res.end(JSON.stringify({ ...result.data, ok: true }));
   }
 
   async #evaluateNormalizedRecord(normalization) {
@@ -1786,16 +1786,18 @@ export function createErpHttpServer(adapterOrConfig) {
           "Content-Type": "application/json; charset=utf-8",
           "Cache-Control": "no-store",
         });
+        res.end(
+          JSON.stringify({
+            ok: false,
+            error: {
+              code: "INTERNAL_ERROR",
+              message: redactSecrets(err instanceof Error ? err.message : String(err)),
+            },
+          }),
+        );
+      } else if (!res.writableEnded) {
+        res.end();
       }
-      res.end(
-        JSON.stringify({
-          ok: false,
-          error: {
-            code: "INTERNAL_ERROR",
-            message: redactSecrets(err instanceof Error ? err.message : String(err)),
-          },
-        }),
-      );
     });
   });
 }

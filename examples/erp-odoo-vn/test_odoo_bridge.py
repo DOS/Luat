@@ -541,62 +541,6 @@ class _MockDosLawHandler(BaseHTTPRequestHandler):
             )
             return
 
-        if parsed.path == "/v1/law/catalog":
-            q_val = (query.get("q") or [""])[0]
-            is_degraded = q_val == "degraded-trigger" or (query.get("domain") or [""])[0] == "degraded"
-            self._send_json(
-                200,
-                {
-                    "items": [
-                        {
-                            "doc_uri": "vn/nd/2025/70-2025-nd-cp",
-                            "doc_number": "70/2025/NĐ-CP",
-                            "title": "Nghị định về hóa đơn <script>alert(1)</script>",
-                            "doc_type": "decree",
-                            "doc_type_label": "Nghị định",
-                            "issuer": "Chính phủ",
-                            "issued_date": "2025-03-20",
-                            "effective_date": "2025-06-01",
-                            "domains": ["tax", "einvoice"],
-                            "effectiveness_status": "effective",
-                            "official_url": "https://vanban.chinhphu.vn/",
-                            "quality_tier": "gold",
-                        },
-                        {
-                            "doc_uri": "vn/vbhn/2025/05-vbhn-btc",
-                            "doc_number": "05/VBHN-BTC",
-                            "title": "Văn bản hợp nhất Nghị định về hóa đơn, chứng từ",
-                            "doc_type": "vbhn",
-                            "doc_type_label": "Văn bản hợp nhất",
-                            "issuer": "Bộ Tài chính",
-                            "issued_date": "2025-07-10",
-                            "effective_date": None,
-                            "domains": ["tax", "einvoice"],
-                            "effectiveness_status": "effective",
-                            "official_url": "https://mof.gov.vn/",
-                            "quality_tier": "silver",
-                        },
-                    ],
-                    "pagination": {
-                        "page": int((query.get("page") or ["1"])[0]),
-                        "limit": int((query.get("limit") or ["20"])[0]),
-                        "total_items": 2,
-                        "total_pages": 1,
-                    },
-                    "facets": {
-                        "total_documents": 2,
-                        "counts_by_domain": [{"key": "tax", "label": "Thuế", "count": 2}],
-                        "counts_by_doc_type": [
-                            {"key": "decree", "label": "Nghị định", "count": 1},
-                            {"key": "vbhn", "label": "Văn bản hợp nhất", "count": 1},
-                        ],
-                    },
-                    "as_of_date": "2026-12-20",
-                    "degraded": is_degraded,
-                },
-            )
-            return
-
         self._send_json(404, {"error": "not_found"})
 
 

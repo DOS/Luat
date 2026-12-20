@@ -1667,8 +1667,8 @@ class OdooDosLawBridge:
                 raise ValueError("year must be an integer between 1945 and 2100.")
             params["year"] = year
 
-        if isinstance(page, bool) or not isinstance(page, int) or page < 1:
-            raise ValueError("page must be a positive integer.")
+        if isinstance(page, bool) or not isinstance(page, int) or page < 1 or page > 10_000:
+            raise ValueError("page must be an integer between 1 and 10000.")
         if isinstance(limit, bool) or not isinstance(limit, int) or limit < 1 or limit > 100:
             raise ValueError("limit must be an integer between 1 and 100.")
         params["page"] = page
