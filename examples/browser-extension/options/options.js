@@ -121,7 +121,7 @@ export function isAllowedApiBaseUrl(raw) {
   }
   const host = parsed.hostname.toLowerCase();
   if (parsed.protocol === "https:") {
-    return ALLOWED_HTTPS_HOSTS.has(host);
+    return ALLOWED_HTTPS_HOSTS.has(host) && (parsed.port === "" || parsed.port === "443");
   }
   if (parsed.protocol === "http:") {
     return ALLOWED_LOOPBACK_HOSTS.has(host);
@@ -136,7 +136,7 @@ export function normalizeBaseUrl(raw) {
   if (!isAllowedApiBaseUrl(raw)) {
     return null;
   }
-  return raw.trim().replace(/\/+$/, "");
+  return new URL(raw.trim()).href.replace(/\/+$/, "");
 }
 
 /**
@@ -339,13 +339,14 @@ async function initOptionsPage() {
             ...(check.apiKey ? { apiKey: check.apiKey } : {}),
           },
         });
-        if (resp && resp.ok === false) {
-          setStatus(`${dict.saveFailed}: ${resp.error ?? ""}`, "error", [rawKey]);
-        } else {
+        if (resp && resp.ok) {
           hasExistingKey = true;
           if (apiKeyInput) apiKeyInput.value = "";
           if (savedKeyBadge) savedKeyBadge.hidden = false;
           setStatus(dict.savedStatus, "ok");
+        } else {
+          const detail = resp?.error ? `: ${resp.error}` : "";
+          setStatus(`${dict.saveFailed}${detail}`, "error", [rawKey]);
         }
       } catch (err) {
         const msg = err instanceof Error ? err.message : String(err);

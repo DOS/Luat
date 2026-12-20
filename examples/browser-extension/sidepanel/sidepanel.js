@@ -250,7 +250,11 @@ export function detectVbhnConsolidation(item) {
   if (!item || typeof item !== "object") {
     return false;
   }
-  if (item.is_consolidated === true || item.vbhn_notice === true) {
+  if (
+    item.is_consolidated === true ||
+    item.vbhn_notice === true ||
+    (typeof item.vbhn_notice === "string" && item.vbhn_notice.trim().length > 0)
+  ) {
     return true;
   }
   const docType = String(item.doc_type ?? "").toLowerCase();
@@ -347,7 +351,7 @@ export function classifyRiskBanner(payload, error = null) {
     };
   }
 
-  if (rawDecision === "ALLOW" || riskLevel === "LOW") {
+  if (rawDecision === "ALLOW" || (!rawDecision && riskLevel === "LOW")) {
     return {
       decision: "ALLOW",
       cssClass: "risk-allow",
@@ -494,6 +498,7 @@ function renderCitationResults(doc, container, data, dict) {
   }
 
   for (const item of items) {
+    if (!item || typeof item !== "object") continue;
     const card = createEl(doc, "article", "result-card");
     const title = String(item.doc_title ?? item.title ?? item.doc_number ?? item.canonical_uri ?? item.doc_uri ?? "Document");
     card.appendChild(createEl(doc, "h2", "card-title", redactDisplayText(title)));
@@ -540,6 +545,7 @@ function renderPrecedentResults(doc, container, data, dict) {
   }
 
   for (const item of items) {
+    if (!item || typeof item !== "object") continue;
     const card = createEl(doc, "article", "result-card");
     const number = item.precedent_number ?? item.number ?? item.slug ?? "";
     const title = item.title ?? item.name ?? number;
@@ -587,6 +593,7 @@ function renderTemplateResults(doc, container, data, dict) {
   }
 
   for (const item of items) {
+    if (!item || typeof item !== "object") continue;
     const card = createEl(doc, "article", "result-card");
     const title = String(item.title ?? item.name ?? item.form_code ?? item.id ?? "Template");
     card.appendChild(createEl(doc, "h2", "card-title", redactDisplayText(title)));
@@ -741,6 +748,8 @@ export function renderResultsToContainer(doc, container, tab, response, locale =
  */
 async function initSidePanel() {
   let currentLocale = "vi";
+  let latestLookupSeq = 0;
+  let lastPendingFingerprint = "";
 
   const langBtn = document.getElementById("btn-lang-toggle");
   const optionsBtn = document.getElementById("btn-open-options");
@@ -804,6 +813,7 @@ async function initSidePanel() {
   }
 
   async function runLookup(tab, payload) {
+    const reqId = ++latestLookupSeq;
     const dict = getDict(currentLocale);
     setStatus(dict.loadingText, "loading");
 
@@ -819,9 +829,11 @@ async function initSidePanel() {
         tab,
         ...payload,
       });
+      if (reqId !== latestLookupSeq) return;
       setStatus("");
       renderResultsToContainer(document, resultsContainer, tab, response ?? { ok: false, error: dict.lookupFailed }, currentLocale);
     } catch (err) {
+      if (reqId !== latestLookupSeq) return;
       const msg = redactDisplayText(err instanceof Error ? err.message : String(err));
       setStatus(`${dict.lookupFailed}: ${msg}`, "error");
       renderResultsToContainer(document, resultsContainer, tab, { ok: false, error: msg }, currentLocale);
@@ -831,6 +843,10 @@ async function initSidePanel() {
   async function handlePendingLookup(pending) {
     const mapped = mapPendingLookupToTab(pending);
     if (!mapped.query) return;
+
+    const fingerprint = `${mapped.tab}|${mapped.mode}|${mapped.query}|${pending?.timestamp ?? pending?.ts ?? ""}`;
+    if (fingerprint === lastPendingFingerprint) return;
+    lastPendingFingerprint = fingerprint;
 
     switchTab(mapped.tab);
     if (mapped.tab === "citation") {
@@ -976,7 +992,10 @@ async function initSidePanel() {
   if (typeof chrome !== "undefined" && chrome.runtime?.sendMessage) {
     try {
       const pendingResp = await chrome.runtime.sendMessage({ type: "DOS_LAW_GET_PENDING_LOOKUP" });
-      const pending = pendingResp?.pending ?? pendingResp?.lookup ?? (pendingResp?.query ? pendingResp : null);
+      const pending =
+        pendingResp?.pending ??
+        pendingResp?.lookup ??
+        (pendingResp?.query || pendingResp?.text || pendingResp?.selectionText ? pendingResp : null);
       if (pending) {
         await handlePendingLookup(pending);
       }

@@ -250,6 +250,7 @@ describe("URL Sanitizers & Validators", () => {
     assert.equal(isAllowedApiBaseUrl("http://api.dos.ai/v1/law"), false);
     assert.equal(isAllowedApiBaseUrl("https://evil.example.com/v1/law"), false);
     assert.equal(isAllowedApiBaseUrl("https://api.dos.ai/v1/law?token=1"), false);
+    assert.equal(isAllowedApiBaseUrl("https://api.dos.ai:8443/v1/law"), false);
     assert.equal(isAllowedApiBaseUrl("https://user:pass@api.dos.ai/v1/law"), false);
     assert.equal(normalizeBaseUrl("https://api.dos.ai/v1/law///"), "https://api.dos.ai/v1/law");
   });
@@ -274,6 +275,7 @@ describe("Domain Helpers: VBHN, Fail-Closed Risk Banner, Pending Lookup & Option
     assert.equal(classifyRiskBanner({ decision: "REFUSE" }).decision, "REFUSE");
     assert.equal(classifyRiskBanner({ insufficient_evidence: true }).decision, "REFUSE");
     assert.equal(classifyRiskBanner({ risk_level: "MEDIUM" }).decision, "WARN");
+    assert.equal(classifyRiskBanner({ decision: "BLOCK", risk_level: "LOW" }).decision, "HOLD");
     assert.equal(classifyRiskBanner({ decision: "ALLOW", risk_level: "LOW", notices: [] }).decision, "ALLOW");
   });
 
