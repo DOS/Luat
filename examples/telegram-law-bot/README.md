@@ -16,6 +16,9 @@ Zero-dependency (beyond `@dos.ai/law` and Node 22+ built-ins `fetch` & `node:htt
 | `/tra <query>` | `client.searchLaws({ query, limit: 5 })` | Hybrid Vietnamese legal search with Canonical URI, `https://luat.app` deep link, official URL, and effectiveness status |
 | `/hieuluc <uri_or_citation>` | `checkEffectiveness` (or `verifyCitation` → `checkEffectiveness`) | Checks point-in-time legal effectiveness directly for `vn/...` Canonical URIs, or resolves raw citations (e.g. `123/2020/NĐ-CP`) first; supports optional trailing `YYYY-MM-DD` date |
 | `/xacminh <citation>` | `client.verifyCitation(...)` | Anti-hallucination citation verification with clear verdict badge (`supported`, `partially_supported`, `contradicted`, `expired`, `not_found`); supports `citation \| claim` syntax |
+| `/anle <query \| slug>` | `searchCaseLawPrecedents` / `getCaseLawPrecedent` | Searches Supreme People's Court Precedents (Án lệ TANDTC) by keyword or fetches detail by kebab-case slug (e.g. `an-le-so-01-2016-al`), with `active`/`superseded`/`revoked` status, verified `https://anle.toaan.gov.vn/` URL, and statutory hierarchy disclaimer |
+| `/mst <tax_code>` | `client.checkBusinessRisk(...)` | Validates Vietnamese MST (`10`, `10-3`, or `12`-digit CCCD) and renders HTML-escaped `CHẶN THANH TOÁN (HOLD)` vs `ĐẠT (PASS)` vendor risk alerts with fail-closed error handling |
+| `/hoadon <tax_code> <YYYY-MM-DD> [invoice_type] [amount_vnd]` | `client.checkInvoiceVendorRisk(...)` | Point-in-time invoice vendor risk check preserving `issued_before_notice`, applicable cashless payment threshold, explanatory dossier checklist, and fail-closed `CHẶN THANH TOÁN (HOLD)` vs `ĐẠT (PASS)` verdicts |
 
 ---
 
