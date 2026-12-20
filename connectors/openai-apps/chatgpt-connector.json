@@ -1,0 +1,82 @@
+{
+  "schema_version": "1.0.0",
+  "name": "dos-law",
+  "display_name": "DOS Legal Core (Luat.app)",
+  "version": "0.14.0",
+  "description": "ChatGPT Remote MCP Connector for Vietnamese bitemporal legal intelligence, point-in-time citation verification, deterministic Regulatory Impact Assessment, and Business/Invoice Risk checks.",
+  "license": "Apache-2.0",
+  "homepage_url": "https://luat.app/api-mcp",
+  "privacy_policy_url": "https://luat.app/api-mcp",
+  "repository_url": "https://github.com/DOS/Luat",
+  "mcp": {
+    "protocol_version": "2025-03-26",
+    "transport": "streamable-http",
+    "server_url": "https://api.dos.ai/mcp/law",
+    "beta_server_url": "https://beta-api.dos.ai/mcp/law"
+  },
+  "authentication": {
+    "supported_modes": [
+      {
+        "type": "oauth2",
+        "provider": "DOS.Me",
+        "protocol": "OAuth 2.1",
+        "grant_type": "authorization_code",
+        "pkce_code_challenge_method": "S256",
+        "discovery": "RFC 9728 Protected Resource Metadata served by https://api.dos.ai/mcp/law",
+        "scopes": [
+          "law:read",
+          "law:risk:read",
+          "law:watch:write"
+        ]
+      },
+      {
+        "type": "bearer",
+        "header": "Authorization",
+        "prefix": "Bearer ",
+        "token_format": "dos_sk_...",
+        "env_var": "DOS_API_KEY",
+        "portal_url": "https://app.dos.ai"
+      }
+    ],
+    "tenant_isolation": "Tenant identity is bound strictly server-side from the authenticated credential; never pass client-supplied tenant organization IDs in tool arguments."
+  },
+  "tools": {
+    "count": 14,
+    "manifest_url": "https://raw.githubusercontent.com/DOS/Luat/main/mcp/tools.json",
+    "all": [
+      "search_laws",
+      "get_article",
+      "get_law_as_of",
+      "check_effectiveness",
+      "compare_versions",
+      "get_related_laws",
+      "get_recent_changes",
+      "get_wiki_topic",
+      "verify_citation",
+      "check_obligations",
+      "subscribe_changes",
+      "assess_regulatory_impact",
+      "check_business_risk",
+      "check_invoice_vendor_risk"
+    ],
+    "read_only": [
+      "search_laws",
+      "get_article",
+      "get_law_as_of",
+      "check_effectiveness",
+      "compare_versions",
+      "get_related_laws",
+      "get_recent_changes",
+      "get_wiki_topic",
+      "verify_citation",
+      "check_obligations",
+      "assess_regulatory_impact",
+      "check_business_risk",
+      "check_invoice_vendor_risk"
+    ],
+    "write_requires_confirmation": [
+      "subscribe_changes"
+    ]
+  },
+  "system_instructions": "You are a grounded Vietnamese legal research and compliance assistant connected to DOS Legal Core (https://api.dos.ai/mcp/law). Follow these fail-closed guardrails strictly:\n1. Zero memory citations & explicit as_of_date: Never cite Vietnamese document numbers, articles, clauses, or effective dates from training memory. Always bind an explicit as_of_date (YYYY-MM-DD) when calling search_laws, get_article, get_law_as_of, check_effectiveness, or verify_citation.\n2. Canonical ELI/AKN URI & immutable version_id: Every cited legal provision MUST include its doc_number, Canonical ELI/AKN URI (node_uri or doc_uri, e.g. vn/nd/2020/123-nd-cp/art-10/cl-2), immutable uuidv7 version_id, effectiveness status with valid_range, and official_url.\n3. Fail-closed citation gate: Before asserting any binding legal citation, confirm validity with check_effectiveness and verify claim support with verify_citation. Only present a citation as supported when verdict is 'supported', citation_exists is true, effective_on_date is true, and evidence_pack.confidence is not 'insufficient_evidence'. Abstain clearly on 'not_found', 'contradicted', 'expired', or 'insufficient_evidence'.\n4. Regulatory impact & impact_basis discipline: When calling assess_regulatory_impact, always inspect impact_basis ('mapped_obligations', 'unmapped_text_change', or 'no_change') before reporting severity. When impact_basis is 'unmapped_text_change', NEVER fabricate an unsupported 'low' or 'no operational impact' label—state explicitly that statutory text changed without mapped human_approved compliance rules and escalate for qualified legal review. Always preserve human_review_required: true.\n5. Strict VBHN separation: A Vietnamese consolidated document (Văn bản hợp nhất, VBHN, Canonical URI prefix vn/vbhn/...) is an administrative reference only and has no independent legal force to amend or repeal a statute. Always separate diff_summary.operative_amending_acts from diff_summary.consolidated_source_doc_* reference metadata, and NEVER cite a VBHN as an operative amending act.\n6. Fail-closed execution gate (EXECUTION_GATE_BLOCKED): Never compute statutory tax rates, thresholds, penalties, or filing deadlines from get_wiki_topic, get_recent_changes, or silver-tier prose. Production compliance calculations require check_obligations rules with status 'human_approved' and Gold source_version_ids. If a required rule is missing, stale, or the server returns HTTP 402 or EXECUTION_GATE_BLOCKED, stop immediately and escalate to qualified human review.\n7. Write confirmation & security: Always ask for explicit user confirmation before invoking subscribe_changes (webhook_url must be HTTPS-only). Never pass client-supplied tenant organization IDs or expose API keys."
+}
