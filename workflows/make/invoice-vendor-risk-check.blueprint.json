@@ -1,0 +1,620 @@
+{
+  "name": "DOS Law — Vietnamese E-Invoice & Vendor Risk Check (ERP Gate)",
+  "flow": [
+    {
+      "id": 1,
+      "module": "gateway:CustomWebHook",
+      "version": 1,
+      "parameters": {
+        "hook": null,
+        "maxResults": 1
+      },
+      "mapper": {},
+      "metadata": {
+        "designer": {
+          "x": 0,
+          "y": 0,
+          "name": "ERP Invoice Webhook Trigger"
+        },
+        "restore": {
+          "parameters": {
+            "hook": {
+              "label": "DOS ERP Invoice Risk Webhook (POST JSON)"
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "hook",
+            "type": "hook:gateway-webhook",
+            "label": "Webhook",
+            "required": true
+          },
+          {
+            "name": "maxResults",
+            "type": "number",
+            "label": "Maximum number of results"
+          }
+        ]
+      }
+    },
+    {
+      "id": 2,
+      "module": "util:SetVariables",
+      "version": 1,
+      "parameters": {},
+      "mapper": {
+        "variables": [
+          {
+            "name": "seller_tax_id",
+            "value": "{{trim(toString(ifempty(1.seller_tax_id; 1.tax_code)))}}"
+          },
+          {
+            "name": "tax_id_valid",
+            "value": "{{if(and(length(trim(toString(ifempty(1.seller_tax_id; 1.tax_code)))) >= 10; length(replace(trim(toString(ifempty(1.seller_tax_id; 1.tax_code))); \"/^([0-9]{10}|[0-9]{10}-[0-9]{3}|[0-9]{12})$/\"; emptystring)) = 0); \"true\"; \"false\")}}"
+          },
+          {
+            "name": "invoice_date",
+            "value": "{{trim(toString(1.invoice_date))}}"
+          },
+          {
+            "name": "invoice_date_valid",
+            "value": "{{if(and(length(trim(toString(1.invoice_date))) = 10; length(replace(trim(toString(1.invoice_date)); \"/^[0-9]{4}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])$/\"; emptystring)) = 0; formatDate(parseDate(trim(toString(1.invoice_date)); \"YYYY-MM-DD\"); \"YYYY-MM-DD\") = trim(toString(1.invoice_date))); \"true\"; \"false\")}}"
+          },
+          {
+            "name": "invoice_amount_present",
+            "value": "{{if(length(trim(toString(1.invoice_amount_vnd))) > 0; \"true\"; \"false\")}}"
+          },
+          {
+            "name": "invoice_amount_ok",
+            "value": "{{if(or(length(trim(toString(1.invoice_amount_vnd))) = 0; length(replace(trim(toString(1.invoice_amount_vnd)); \"/^[0-9]+(\\.[0-9]+)?$/\"; emptystring)) = 0); \"true\"; \"false\")}}"
+          },
+          {
+            "name": "invoice_amount_clause",
+            "value": ", \"invoice_amount_vnd\": {{parseNumber(trim(toString(1.invoice_amount_vnd)))}}"
+          },
+          {
+            "name": "invoice_type_present",
+            "value": "{{if(length(trim(toString(1.invoice_type))) > 0; \"true\"; \"false\")}}"
+          },
+          {
+            "name": "invoice_type_ok",
+            "value": "{{if(or(length(trim(toString(1.invoice_type))) = 0; trim(toString(1.invoice_type)) = \"vat_einvoice\"; trim(toString(1.invoice_type)) = \"sales_einvoice\"; trim(toString(1.invoice_type)) = \"pos_cash_register\"); \"true\"; \"false\")}}"
+          },
+          {
+            "name": "invoice_type_clause",
+            "value": ", \"invoice_type\": \"{{escapeJSON(trim(toString(1.invoice_type)))}}\""
+          },
+          {
+            "name": "invoice_number",
+            "value": "{{substring(trim(toString(ifempty(1.invoice_number; \"N/A\"))); 0; 64)}}"
+          },
+          {
+            "name": "enable_telegram",
+            "value": "false"
+          },
+          {
+            "name": "enable_slack",
+            "value": "false"
+          },
+          {
+            "name": "enable_email",
+            "value": "false"
+          }
+        ],
+        "scope": "roundtrip"
+      },
+      "metadata": {
+        "designer": {
+          "x": 300,
+          "y": 0,
+          "name": "Normalize & Validate MST & Invoice Payload"
+        }
+      }
+    },
+    {
+      "id": 3,
+      "module": "builtin:BasicRouter",
+      "version": 1,
+      "parameters": {},
+      "mapper": null,
+      "metadata": {
+        "designer": {
+          "x": 600,
+          "y": 0,
+          "name": "Require Valid Vietnamese MST (Fail-Closed HTTP 400)"
+        }
+      },
+      "routes": [
+        {
+          "flow": [
+            {
+              "id": 4,
+              "module": "http:ActionSendData",
+              "version": 3,
+              "filter": {
+                "name": "Valid Vietnamese MST, Invoice Date (YYYY-MM-DD), and Optional Fields",
+                "conditions": [
+                  [
+                    {
+                      "a": "{{2.tax_id_valid}}",
+                      "o": "text:equal",
+                      "b": "true"
+                    },
+                    {
+                      "a": "{{2.invoice_date_valid}}",
+                      "o": "text:equal",
+                      "b": "true"
+                    },
+                    {
+                      "a": "{{2.invoice_amount_ok}}",
+                      "o": "text:equal",
+                      "b": "true"
+                    },
+                    {
+                      "a": "{{2.invoice_type_ok}}",
+                      "o": "text:equal",
+                      "b": "true"
+                    }
+                  ]
+                ]
+              },
+              "parameters": {
+                "handleErrors": false,
+                "useNewZLibDeCompress": true
+              },
+              "mapper": {
+                "url": "https://api.dos.ai/v1/law/risk/invoice-check",
+                "serializeUrl": false,
+                "method": "post",
+                "headers": [
+                  {
+                    "name": "Authorization",
+                    "value": "Bearer dos_sk_<your_key>"
+                  },
+                  {
+                    "name": "Content-Type",
+                    "value": "application/json"
+                  },
+                  {
+                    "name": "Accept",
+                    "value": "application/json"
+                  }
+                ],
+                "qs": [],
+                "bodyType": "raw",
+                "contentType": "application/json",
+                "data": "{\"tax_code\": \"{{escapeJSON(2.seller_tax_id)}}\", \"invoice_date\": \"{{escapeJSON(2.invoice_date)}}\"{{if(2.invoice_amount_present = \"true\"; 2.invoice_amount_clause; emptystring)}}{{if(2.invoice_type_present = \"true\"; 2.invoice_type_clause; emptystring)}}}",
+                "parseResponse": true,
+                "shareCookies": false,
+                "timeout": 30
+              },
+              "metadata": {
+                "designer": {
+                  "x": 920,
+                  "y": -160,
+                  "name": "Check Invoice Vendor Risk (POST /v1/law/risk/invoice-check)"
+                },
+                "restore": {
+                  "expect": {
+                    "method": {
+                      "label": "POST"
+                    },
+                    "bodyType": {
+                      "label": "Raw"
+                    },
+                    "contentType": {
+                      "label": "JSON (application/json)"
+                    }
+                  }
+                }
+              }
+            },
+            {
+              "id": 5,
+              "module": "builtin:BasicRouter",
+              "version": 1,
+              "parameters": {},
+              "mapper": null,
+              "metadata": {
+                "designer": {
+                  "x": 1240,
+                  "y": -160,
+                  "name": "Payment Gate (PASS vs Upstream Error vs HIGH/CRITICAL HOLD)"
+                }
+              },
+              "routes": [
+                {
+                  "flow": [
+                    {
+                      "id": 6,
+                      "module": "gateway:WebhookRespond",
+                      "version": 1,
+                      "filter": {
+                        "name": "LOW/MEDIUM Approved (HTTP 200, Gate 4 Approved, 0 Adverse Notices)",
+                        "conditions": [
+                          [
+                            {
+                              "a": "{{4.statusCode}}",
+                              "o": "number:equal",
+                              "b": "200"
+                            },
+                            {
+                              "a": "{{4.data.temporal_verdict}}",
+                              "o": "text:equal",
+                              "b": "no_notice_recorded_verify_directly"
+                            },
+                            {
+                              "a": "{{if(4.data.applicable_regime.gate4_approved = true; \"true\"; \"false\")}}",
+                              "o": "text:equal",
+                              "b": "true"
+                            },
+                            {
+                              "a": "{{length(4.data.triggering_notices)}}",
+                              "o": "number:equal",
+                              "b": "0"
+                            },
+                            {
+                              "a": "{{4.data.business_risk_summary.overall_status}}",
+                              "o": "text:equal",
+                              "b": "no_adverse_record"
+                            }
+                          ],
+                          [
+                            {
+                              "a": "{{4.statusCode}}",
+                              "o": "number:equal",
+                              "b": "200"
+                            },
+                            {
+                              "a": "{{4.data.temporal_verdict}}",
+                              "o": "text:equal",
+                              "b": "issued_before_notice"
+                            },
+                            {
+                              "a": "{{if(4.data.applicable_regime.gate4_approved = true; \"true\"; \"false\")}}",
+                              "o": "text:equal",
+                              "b": "true"
+                            },
+                            {
+                              "a": "{{length(4.data.triggering_notices)}}",
+                              "o": "number:equal",
+                              "b": "0"
+                            },
+                            {
+                              "a": "{{4.data.business_risk_summary.overall_status}}",
+                              "o": "text:equal",
+                              "b": "no_adverse_record"
+                            }
+                          ]
+                        ]
+                      },
+                      "parameters": {},
+                      "mapper": {
+                        "status": 200,
+                        "headers": [
+                          {
+                            "name": "Content-Type",
+                            "value": "application/json; charset=utf-8"
+                          }
+                        ],
+                        "body": "{\"decision\": \"PASS\", \"block_payment\": false, \"risk_level\": \"{{if(4.data.temporal_verdict = \"no_notice_recorded_verify_directly\"; \"LOW\"; \"MEDIUM\")}}\", \"tax_code\": \"{{escapeJSON(4.data.tax_code)}}\", \"invoice_date\": \"{{escapeJSON(4.data.invoice_date)}}\", \"invoice_number\": \"{{escapeJSON(2.invoice_number)}}\", \"temporal_verdict\": \"{{escapeJSON(4.data.temporal_verdict)}}\", \"overall_status\": \"{{escapeJSON(ifempty(4.data.business_risk_summary.overall_status; \"no_adverse_record\"))}}\", \"cashless_proof_required\": \"{{escapeJSON(ifempty(4.data.applicable_regime.cashless_proof_required; \"unknown_amount\"))}}\", \"cashless_threshold_vnd\": {{ifempty(4.data.applicable_regime.cashless_threshold_vnd; 0)}}, \"official_url\": \"{{escapeJSON(ifempty(4.data.business_risk_summary.official_deep_links.gdt_invoice_risk_lookup; \"https://luat.app\"))}}\", \"summary_vi\": \"✅ Hóa đơn {{escapeJSON(2.invoice_number)}} (MST {{escapeJSON(4.data.tax_code)}}, ngày {{escapeJSON(4.data.invoice_date)}}) đạt kiểm tra rủi ro ({{escapeJSON(4.data.temporal_verdict)}}). Mức rủi ro: {{if(4.data.temporal_verdict = \"no_notice_recorded_verify_directly\"; \"LOW\"; \"MEDIUM\")}}. Chứng từ không dùng tiền mặt: {{escapeJSON(ifempty(4.data.applicable_regime.cashless_proof_required; \"unknown_amount\"))}} (ngưỡng {{ifempty(4.data.applicable_regime.cashless_threshold_vnd; 0)}} VND). Khuyến nghị đối chiếu thêm trên Cổng Tổng cục Thuế.\"}"
+                      },
+                      "metadata": {
+                        "designer": {
+                          "x": 1580,
+                          "y": -380,
+                          "name": "Respond 200 PASS (Approved for Payment)"
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "flow": [
+                    {
+                      "id": 7,
+                      "module": "gateway:WebhookRespond",
+                      "version": 1,
+                      "filter": {
+                        "name": "Upstream Non-2xx Error (Fail-Closed HOLD)",
+                        "conditions": [
+                          [
+                            {
+                              "a": "{{4.statusCode}}",
+                              "o": "number:notequal",
+                              "b": "200"
+                            }
+                          ]
+                        ]
+                      },
+                      "parameters": {},
+                      "mapper": {
+                        "status": "{{if(4.statusCode >= 400; 4.statusCode; 502)}}",
+                        "headers": [
+                          {
+                            "name": "Content-Type",
+                            "value": "application/json; charset=utf-8"
+                          }
+                        ],
+                        "body": "{\"decision\": \"HOLD\", \"block_payment\": true, \"human_review_required\": true, \"risk_level\": \"UNKNOWN\", \"tax_code\": \"{{escapeJSON(2.seller_tax_id)}}\", \"invoice_date\": \"{{escapeJSON(2.invoice_date)}}\", \"invoice_number\": \"{{escapeJSON(2.invoice_number)}}\", \"upstream_status\": {{ifempty(4.statusCode; 502)}}, \"error_code\": \"{{escapeJSON(ifempty(4.data.error.code; \"UPSTREAM_RISK_CHECK_FAILED\"))}}\", \"official_url\": \"https://luat.app\", \"summary_vi\": \"⚠️ TẠM GIỮ THANH TOÁN (HOLD — FAIL-CLOSED): Không thể xác minh rủi ro MST {{escapeJSON(2.seller_tax_id)}} qua /v1/law/risk/invoice-check (HTTP {{ifempty(4.statusCode; 502)}}). Hệ thống chặn giải ngân tự động; vui lòng kiểm tra lại API key/hạn mức hoặc tra cứu thủ công tại https://luat.app.\"}"
+                      },
+                      "metadata": {
+                        "designer": {
+                          "x": 1580,
+                          "y": -160,
+                          "name": "Respond Fail-Closed HOLD (Upstream Error)"
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "flow": [
+                    {
+                      "id": 8,
+                      "module": "util:SetVariables",
+                      "version": 1,
+                      "filter": {
+                        "name": "HIGH/CRITICAL Adverse Risk or Unapproved Rule (Fail-Closed HOLD)",
+                        "fallback": true,
+                        "conditions": []
+                      },
+                      "parameters": {},
+                      "mapper": {
+                        "variables": [
+                          {
+                            "name": "risk_level",
+                            "value": "{{if(4.data.temporal_verdict = \"issued_during_adverse_notice_window\"; \"CRITICAL\"; \"HIGH\")}}"
+                          },
+                          {
+                            "name": "email_subject",
+                            "value": "[DOS Invoice Risk HOLD] {{if(4.data.temporal_verdict = \"issued_during_adverse_notice_window\"; \"CRITICAL\"; \"HIGH\")}} — MST {{4.data.tax_code}} / HĐ {{2.invoice_number}}"
+                          },
+                          {
+                            "name": "hold_alert_text",
+                            "value": "🚨 TẠM GIỮ THANH TOÁN (HOLD) — Rủi ro hóa đơn mức {{if(4.data.temporal_verdict = \"issued_during_adverse_notice_window\"; \"CRITICAL\"; \"HIGH\")}}\n• Hóa đơn: {{2.invoice_number}} (ngày {{4.data.invoice_date}})\n• MST người bán: {{4.data.tax_code}}\n• Kết luận thời điểm: {{4.data.temporal_verdict}}\n• Trạng thái doanh nghiệp: {{ifempty(4.data.business_risk_summary.overall_status; \"unverified\")}}\n• Số thông báo rủi ro kích hoạt: {{length(4.data.triggering_notices)}}\n• Yêu cầu: Tạm dừng giải ngân, lập hồ sơ giải trình và chuyển Kế toán trưởng / Pháp chế rà soát thủ công.\n• Tham chiếu: {{ifempty(4.data.business_risk_summary.official_deep_links.gdt_invoice_risk_lookup; \"https://luat.app\")}}"
+                          }
+                        ],
+                        "scope": "roundtrip"
+                      },
+                      "metadata": {
+                        "designer": {
+                          "x": 1580,
+                          "y": 80,
+                          "name": "Classify HIGH/CRITICAL Risk & Format Hold Alert"
+                        }
+                      }
+                    },
+                    {
+                      "id": 9,
+                      "module": "gateway:WebhookRespond",
+                      "version": 1,
+                      "parameters": {},
+                      "mapper": {
+                        "status": 200,
+                        "headers": [
+                          {
+                            "name": "Content-Type",
+                            "value": "application/json; charset=utf-8"
+                          }
+                        ],
+                        "body": "{\"decision\": \"HOLD\", \"block_payment\": true, \"human_review_required\": true, \"risk_level\": \"{{escapeJSON(8.risk_level)}}\", \"tax_code\": \"{{escapeJSON(4.data.tax_code)}}\", \"invoice_date\": \"{{escapeJSON(4.data.invoice_date)}}\", \"invoice_number\": \"{{escapeJSON(2.invoice_number)}}\", \"temporal_verdict\": \"{{escapeJSON(4.data.temporal_verdict)}}\", \"overall_status\": \"{{escapeJSON(ifempty(4.data.business_risk_summary.overall_status; \"unverified\"))}}\", \"triggering_notices_count\": {{length(4.data.triggering_notices)}}, \"official_url\": \"{{escapeJSON(ifempty(4.data.business_risk_summary.official_deep_links.gdt_invoice_risk_lookup; \"https://luat.app\"))}}\", \"summary_vi\": \"🚨 TẠM GIỮ THANH TOÁN (HOLD — {{escapeJSON(8.risk_level)}}): Hóa đơn {{escapeJSON(2.invoice_number)}} của MST {{escapeJSON(4.data.tax_code)}} ngày {{escapeJSON(4.data.invoice_date)}} có kết luận {{escapeJSON(4.data.temporal_verdict)}} ({{length(4.data.triggering_notices)}} thông báo rủi ro). Hệ thống chặn thanh toán tự động; vui lòng lập hồ sơ giải trình và rà soát thủ công.\"}"
+                      },
+                      "metadata": {
+                        "designer": {
+                          "x": 1880,
+                          "y": 80,
+                          "name": "Respond 200 HOLD (Block Payment)"
+                        }
+                      }
+                    },
+                    {
+                      "id": 10,
+                      "module": "builtin:BasicRouter",
+                      "version": 1,
+                      "parameters": {},
+                      "mapper": null,
+                      "metadata": {
+                        "designer": {
+                          "x": 2180,
+                          "y": 80,
+                          "name": "Optional Hold Alerts (Telegram / Slack / Email)"
+                        }
+                      },
+                      "routes": [
+                        {
+                          "flow": [
+                            {
+                              "id": 11,
+                              "module": "telegram:sendAMessage",
+                              "version": 1,
+                              "filter": {
+                                "name": "Telegram Channel Enabled",
+                                "conditions": [
+                                  [
+                                    {
+                                      "a": "{{2.enable_telegram}}",
+                                      "o": "text:equal",
+                                      "b": "true"
+                                    }
+                                  ]
+                                ]
+                              },
+                              "parameters": {
+                                "connection": null
+                              },
+                              "mapper": {
+                                "chat_id": "<TELEGRAM_CHAT_ID>",
+                                "text": "{{8.hold_alert_text}}",
+                                "disable_web_page_preview": true
+                              },
+                              "metadata": {
+                                "designer": {
+                                  "x": 2500,
+                                  "y": -80,
+                                  "name": "Telegram Hold Alert (Set enable_telegram=true)"
+                                },
+                                "restore": {
+                                  "parameters": {
+                                    "connection": {
+                                      "label": "Telegram Bot Connection"
+                                    }
+                                  }
+                                }
+                              }
+                            }
+                          ]
+                        },
+                        {
+                          "flow": [
+                            {
+                              "id": 12,
+                              "module": "slack:createMessage",
+                              "version": 1,
+                              "filter": {
+                                "name": "Slack Channel Enabled",
+                                "conditions": [
+                                  [
+                                    {
+                                      "a": "{{2.enable_slack}}",
+                                      "o": "text:equal",
+                                      "b": "true"
+                                    }
+                                  ]
+                                ]
+                              },
+                              "parameters": {
+                                "connection": null
+                              },
+                              "mapper": {
+                                "channel": "<SLACK_CHANNEL_ID>",
+                                "text": "{{8.hold_alert_text}}"
+                              },
+                              "metadata": {
+                                "designer": {
+                                  "x": 2500,
+                                  "y": 80,
+                                  "name": "Slack Hold Alert (Set enable_slack=true)"
+                                },
+                                "restore": {
+                                  "parameters": {
+                                    "connection": {
+                                      "label": "Slack Workspace Connection"
+                                    }
+                                  }
+                                }
+                              }
+                            }
+                          ]
+                        },
+                        {
+                          "flow": [
+                            {
+                              "id": 13,
+                              "module": "email:sendAnEmail",
+                              "version": 1,
+                              "filter": {
+                                "name": "Email Channel Enabled",
+                                "conditions": [
+                                  [
+                                    {
+                                      "a": "{{2.enable_email}}",
+                                      "o": "text:equal",
+                                      "b": "true"
+                                    }
+                                  ]
+                                ]
+                              },
+                              "parameters": {
+                                "connection": null
+                              },
+                              "mapper": {
+                                "to": [
+                                  "finance-compliance@example.com"
+                                ],
+                                "subject": "{{8.email_subject}}",
+                                "contentType": "text",
+                                "content": "{{8.hold_alert_text}}"
+                              },
+                              "metadata": {
+                                "designer": {
+                                  "x": 2500,
+                                  "y": 240,
+                                  "name": "Email Hold Alert (Set enable_email=true)"
+                                },
+                                "restore": {
+                                  "parameters": {
+                                    "connection": {
+                                      "label": "Email / SMTP Connection"
+                                    }
+                                  }
+                                }
+                              }
+                            }
+                          ]
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "flow": [
+            {
+              "id": 14,
+              "module": "gateway:WebhookRespond",
+              "version": 1,
+              "filter": {
+                "name": "Invalid MST, Invoice Date, or Payload Fields (400)",
+                "fallback": true,
+                "conditions": []
+              },
+              "parameters": {},
+              "mapper": {
+                "status": 400,
+                "headers": [
+                  {
+                    "name": "Content-Type",
+                    "value": "application/json; charset=utf-8"
+                  }
+                ],
+                "body": "{\"decision\": \"HOLD\", \"block_payment\": true, \"error\": {\"code\": \"{{if(2.tax_id_valid = \"false\"; \"INVALID_TAX_CODE\"; if(2.invoice_date_valid = \"false\"; \"INVALID_INVOICE_DATE\"; \"INVALID_INVOICE_PAYLOAD\"))}}\", \"message\": \"{{if(2.tax_id_valid = \"false\"; \"Missing or invalid Vietnamese seller_tax_id / tax_code (expected 10 digits, 10-3 branch MST, or 12-digit CCCD HKD).\"; if(2.invoice_date_valid = \"false\"; \"Missing or invalid invoice_date (expected valid calendar date YYYY-MM-DD).\"; \"Invalid optional invoice_amount_vnd (non-negative number) or invoice_type (vat_einvoice|sales_einvoice|pos_cash_register).\"))}}\"}, \"official_url\": \"https://luat.app\", \"summary_vi\": \"⚠️ Yêu cầu không hợp lệ (HTTP 400 — HOLD). Vui lòng kiểm tra mã số thuế (10 số, 10-3, hoặc CCCD 12 số), ngày hóa đơn hợp lệ (YYYY-MM-DD), số tiền không âm và loại hóa đơn hợp lệ.\"}"
+              },
+              "metadata": {
+                "designer": {
+                  "x": 920,
+                  "y": 180,
+                  "name": "Respond 400 Invalid Tax Code"
+                }
+              }
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "metadata": {
+    "instant": true,
+    "version": 1,
+    "scenario": {
+      "roundtrips": 1,
+      "maxErrors": 3,
+      "autoCommit": true,
+      "autoCommitTriggerLast": true,
+      "sequential": false,
+      "slots": null,
+      "confidential": false,
+      "dataloss": false,
+      "dlq": false,
+      "freshVariables": false
+    },
+    "designer": {
+      "orphans": []
+    },
+    "zone": "us1.make.com"
+  }
+}
