@@ -14,13 +14,13 @@ Chào mừng bạn đến với **Trung tâm Tài liệu chính thức của Lua
 
 ---
 
-## Toàn cảnh Hệ sinh thái (`v0.28.0`)
+## Toàn cảnh Hệ sinh thái (`v0.29.0`)
 
 | Nhóm năng lực | Quy mô hiện có | Tài liệu chi tiết |
 |---|---|---|
 | **REST API v1 (OpenAPI 3.1.0)** | **32 thao tác / 29 đường dẫn** (tra cứu, hiệu lực, diff, trích dẫn, tuân thủ, tác động quy định, Legal Watch, rủi ro MST/hóa đơn, Án lệ TANDTC, Biểu mẫu pháp lý & Hợp đồng mẫu `.docx`) | [REST API v1 & OpenAPI](./ecosystem/rest-api-v1.md) |
 | **Remote MCP Server** | **18 công cụ** (`MCP 2025-03-26`), hỗ trợ `DOS.Me` OAuth 2.1 & `Bearer dos_sk_...` | [Tài liệu 18 công cụ MCP](./mcp-tools.md) |
-| **SDK chính thức (Zero-Dep)** | **7 ngôn ngữ:** TypeScript (`@dos.ai/law`), Python (`dos-law`), Go (`sdks/go`), PHP (`dos-ai/law`), C#/.NET (`Dos.Law`), Java 17+/Kotlin (`ai.dos:dos-law`), Rust (`dos-law`) + CLI `dos-law-check` (TS, Python, Go, Rust, .NET) | [7 SDK & CLI `dos-law-check`](./ecosystem/sdks.md) |
+| **SDK chính thức (Zero-Dep)** | **7 ngôn ngữ:** TypeScript (`@dos.ai/law`), Python (`dos-law`), Go (`sdks/go`), PHP (`dos-ai/law`), C#/.NET (`Dos.Law`), Java 17+/Kotlin (`ai.dos:dos-law`), Rust (`dos-law`) + CLI `dos-law-check` trên **cả 7/7 SDK** | [7 SDK & CLI `dos-law-check`](./ecosystem/sdks.md) |
 | **AI Connectors & Agent Skills** | **13+ AI Connectors** (Claude.ai, ChatGPT, Gemini, Claude Code Plugin, Cursor, Antigravity, VS Code...) + **10 Agent Skills** pháp lý Việt Nam | [AI Connectors & 10 Agent Skills](./ecosystem/ai-connectors-and-skills.md) |
 | **Tự động hóa & CI/CD** | **4 nền tảng No-Code** (n8n, Make.com, Zapier, Dify/Flowise), Google Sheets, Excel Office Scripts + **3 GitHub Actions tái sử dụng** | [Tự động hóa & GitHub Actions](./ecosystem/automation-workflows.md) |
 | **ERP, Chat Bot, Trình duyệt & IDE** | **3 ERP Việt Nam** (MISA meInvoice, Bravo, Odoo `l10n_vn`), **5 Chat Bot** (Telegram, Zalo OA, Slack/Lark, Discord, MS Teams — đủ `/bieumau` & `/hopdong`), 5 Enterprise Starters, **Chrome/Edge MV3 Extension**, **VS Code & Raycast** | [ERP Việt Nam, 5 Chat Bot & IDE](./ecosystem/erp-bots-ide.md) |

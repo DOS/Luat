@@ -6,6 +6,19 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.29.0] - 2026-12-20
+
+### Added
+- **7/7 Official SDKs Zero-Dependency `dos-law-check` CLI Parity (PHP & Java/Kotlin CLIs Complete All 7 Languages):**
+  - **PHP SDK CLI (`sdks/php/bin/dos-law-check`, `sdks/php/src/Cli.php`):** Added zero-dependency PHP 8.2+ `dos-law-check` binary (Composer `bin` entrypoint + standalone `src/Autoload.php` fallback) and `tests/cli_test.php` supporting `doctor` (`--offline`/`--mock`/`--json` with secret redaction & strict HTTPS/loopback validation), `mcp-test` (`--mock`/`--all` verifying 18 canonical MCP tools & 6 safe read-only calls), `templates` (`--validate-id`/`--check-url`/`.docx` `PK\x03\x04` magic-byte & safe filename checks), and `catalog` (`q` `1..160` pre-HTTP exit `2`, degraded `Cache-Control: no-store` stderr warning while keeping `--json` pure) (`#390`, PR `#394`).
+  - **Java / Kotlin SDK CLI (`sdks/java/src/main/java/ai/dos/law/DosLawCheckCli.java`):** Added zero-dependency Java 17+ / Kotlin `ai.dos.law.DosLawCheckCli` entrypoint and `CliTestRunner` with full `doctor`, `mcp-test`, `templates`, and `catalog` parity, secret redaction on all stdout/stderr paths, embedded `com.sun.net.httpserver.HttpServer` loopback mock server, and degraded `Cache-Control: no-store` stderr warning while keeping `--json` pure (`#391`, PR `#393`).
+  - **Cross-CLI Parity & Hygiene Test Suite (`tests/cli-php-java-parity.test.mjs`):** Added zero-dep `node:test` suite exercising `sdks/php/bin/dos-law-check` and `ai.dos.law.DosLawCheckCli` (compiled with `javac --release 17` into an ephemeral temp dir) end-to-end (`--version`, `doctor --mock/--offline --json`, `mcp-test --mock --all --json`, offline `templates --validate-id`/`--check-url`, `catalog` `q > 160` & cleartext non-loopback pre-HTTP exit `2`, loopback degraded stderr warning with pure `--json` stdout, and secret redaction) (`#392`).
+
+### Changed
+- **CI Wiring, 7/7 CLI Bilingual Docs & GitBook Sync, Docs Portal Rebuild & Atomic `0.29.0` Prep (`0.28.0 -> 0.29.0`):**
+  - Wired `php tests/cli_test.php` into `PHP SDK (sdks/php)`, `ai.dos.law.tests.CliTestRunner` + `javadoc --release 17` into `Java / Kotlin SDK (sdks/java)`, and `node --test tests/cli-php-java-parity.test.mjs` into `Cross-SDK Conformance & Examples` in `.github/workflows/ci.yml` (`#392`).
+  - Updated `docs/{,vi/}ecosystem/sdks.md`, `docs/{,vi/}quickstart.md`, `docs/{,vi/}README.md`, `docs/{,vi/}PUBLISHING.md`, `README*.md`, and `ROADMAP*.md` to celebrate **7/7 Official SDKs** with zero-dependency `dos-law-check` CLI parity (TypeScript, Python, Go, Rust, .NET, PHP, Java/Kotlin), synced `docs/en/**` via `scripts/sync-gitbook-docs.mjs --write`, rebuilt Docs Portal `site/**` via `scripts/build-docs-site.mjs`, and atomically bumped all 18 SDK/`server.json` version anchors + starter/connector/extension manifests to `0.29.0` (`#392`).
+
 ## [0.28.0] - 2026-12-20
 
 ### Added

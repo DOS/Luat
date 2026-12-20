@@ -1616,6 +1616,9 @@ public final class DosLawCheckCli {
 
         try {
             Map<String, Object> result = client.browseCatalog(req);
+            if (Boolean.TRUE.equals(result.get("degraded"))) {
+                writeRedacted(err, DEGRADED_WARNING_LINE, secrets);
+            }
             if (isJson) {
                 writeRedacted(out, prettyJson(result), secrets);
             } else {

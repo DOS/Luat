@@ -19,7 +19,7 @@ This roadmap tracks the **DOS Legal Open Ecosystem (`DOS/Luat`)** — public SDK
 
 ---
 
-## Shipped Milestones (`v0.1.0` – `v0.28.0`)
+## Shipped Milestones (`v0.1.0` – `v0.29.0`)
 
 ### `v0.1.0` (2026-12-11) — Specs, MCP, TS/Python SDKs & Conformance Foundation
 - Established Closed Core + Open Ecosystem (`Apache-2.0`) repository layout and boundary guards.
@@ -334,6 +334,16 @@ All Wave `v0.8.0` deliverables are **Shipped / Ready** on `main` (release-ready 
 | **Rust SDK `dos-law-check` CLI Binary (`sdks/rust/src/bin/dos-law-check.rs`)** | [`#383`](https://github.com/DOS/Luat/issues/383) (PR `#387`) | **Shipped:** Zero-external-crate Rust binary (`#![forbid(unsafe_code)]`) with `doctor`, `mcp-test`, `templates`, `catalog` parity, secret redaction on all paths, and `tests/cli_tests.rs`. |
 | **.NET SDK `Dos.Law.Cli` Global Tool (`sdks/dotnet/src/Dos.Law.Cli/`)** | [`#384`](https://github.com/DOS/Luat/issues/384) (PR `#388`) | **Shipped:** Zero-dep .NET 8+ `dos-law-check` global tool with `doctor`, `mcp-test`, `templates`, `catalog` parity, secret redaction, and `tests/Dos.Law.Cli.Tests/`. |
 | **Wave `v0.28.0` Cross-CLI Parity Test, CI & Manifest Validator Wiring, Docs Sync & `0.28.0` Prep** | [`#385`](https://github.com/DOS/Luat/issues/385) | **Shipped:** Added `tests/cli-go-rust-dotnet-parity.test.mjs`, wired `.NET` CLI tests & cross-CLI parity into CI, added `Dos.Law.Cli.csproj` to `validate-package-manifests.mjs` (18 anchors), synced bilingual GitBook `docs/en/**` & Docs Portal `site/**`, and bumped all anchors & manifests to `0.28.0`. |
+
+---
+
+### `v0.29.0` (2026-12-20) — 7/7 Official SDKs `dos-law-check` CLI Parity (PHP & Java/Kotlin CLIs)
+
+| Deliverable | Tracking | Scope & Status |
+| --- | --- | --- |
+| **PHP SDK `dos-law-check` CLI (`sdks/php/bin/dos-law-check`, `src/Cli.php`)** | [`#390`](https://github.com/DOS/Luat/issues/390) (PR `#394`) | **Shipped:** Zero-dep PHP 8.2+ `dos-law-check` CLI (`doctor`, `mcp-test`, `templates`, `catalog`) with secret redaction, Composer `bin` + `src/Autoload.php` fallback, `.docx` `PK\x03\x04` checks, and `tests/cli_test.php`. |
+| **Java / Kotlin SDK `DosLawCheckCli` (`sdks/java/src/main/java/ai/dos/law/DosLawCheckCli.java`)** | [`#391`](https://github.com/DOS/Luat/issues/391) (PR `#393`) | **Shipped:** Zero-dep Java 17+ / Kotlin `ai.dos.law.DosLawCheckCli` (`doctor`, `mcp-test`, `templates`, `catalog`) with secret redaction, embedded `HttpServer` loopback mock, and `CliTestRunner`. |
+| **Wave `v0.29.0` Cross-CLI Parity Test, CI Wiring, 7/7 CLI Bilingual Docs Sync & `0.29.0` Prep** | [`#392`](https://github.com/DOS/Luat/issues/392) | **Shipped:** Added `tests/cli-php-java-parity.test.mjs`, wired PHP/Java CLI tests, `javadoc`, and cross-CLI parity into CI, updated bilingual docs celebrating **7/7 Official SDKs** with zero-dep `dos-law-check` CLI parity, synced GitBook `docs/en/**` & Docs Portal `site/**`, and bumped all 18 anchors & manifests to `0.29.0`. |
 
 ---
 
