@@ -119,10 +119,12 @@ DOS_API_KEY="dos_sk_..." npx --package @dos.ai/law dos-law-check precedents --sl
 npx --package @dos.ai/law dos-law-check templates --validate-id proc:1.004914:1
 npx --package @dos.ai/law dos-law-check templates --check-url https://dichvucong.gov.vn/files/mau-01.docx
 
-# CLI `dos-law-check` không phụ thuộc ngoài cũng có mặt trên Go, Rust & .NET (`doctor`, `mcp-test`, `templates`, `catalog`)
+# CLI `dos-law-check` không phụ thuộc ngoài nay đã có mặt trên cả 7/7 SDK chính thức (TS, Python, Go, Rust, .NET, PHP, Java/Kotlin)
 (cd sdks/go && go run ./cmd/dos-law-check doctor --mock --json)
 (cd sdks/rust && cargo run --bin dos-law-check -- mcp-test --mock --all --json)
 (cd sdks/dotnet && dotnet run --project src/Dos.Law.Cli -- templates --validate-id curated:hop-dong-lao-dong)
+php sdks/php/bin/dos-law-check doctor --mock --json
+java -cp /path/to/dos-law.jar ai.dos.law.DosLawCheckCli mcp-test --mock --all --json
 npx --package @dos.ai/law dos-law-check precedents --validate-slug an-le-so-01-2016-al
 ```
 

@@ -10,10 +10,10 @@ pub const DEFAULT_MCP_URL: &str = "https://api.dos.ai/mcp/law";
 pub const MCP_PROTOCOL_VERSION: &str = "2025-03-26";
 
 /// Semantic version of the `dos-law` Rust SDK.
-pub const SDK_VERSION: &str = "0.28.0";
+pub const SDK_VERSION: &str = "0.29.0";
 
 /// Default `User-Agent` header value sent by REST and MCP clients.
-pub const DEFAULT_USER_AGENT: &str = "dos-law-rust/0.28.0";
+pub const DEFAULT_USER_AGENT: &str = "dos-law-rust/0.29.0";
 
 /// HTTP header carrying the Unix timestamp (seconds) for Legal Watch webhook deliveries.
 pub const HEADER_WEBHOOK_TIMESTAMP: &str = "X-DOS-Legal-Timestamp";

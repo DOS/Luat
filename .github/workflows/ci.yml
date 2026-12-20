@@ -138,6 +138,7 @@ jobs:
       - run: node --test tests/claude-agent-and-precommit.test.mjs
       - run: node --test tests/mcp-directories-and-cli.test.mjs
       - run: node --test tests/cli-go-rust-dotnet-parity.test.mjs
+      - run: node --test tests/cli-php-java-parity.test.mjs
       - run: PYTHONPATH=sdks/python/src python -W error -m unittest discover -s tests -p "test_integrations_crewai_llamaindex.py" -v
       - run: PYTHONPATH=sdks/python/src python -W error -m unittest discover -s tests -p "test_integrations_adk_pydantic.py" -v
       - run: PYTHONPATH=sdks/python/src python -W error -m unittest discover -s tests -p "test_integrations_langgraph.py" -v
@@ -192,6 +193,7 @@ jobs:
           coverage: none
       - run: find src bin tests -name '*.php' -print0 | xargs -0 -n1 php -l
       - run: php tests/run.php
+      - run: php tests/cli_test.php
       - run: >-
           php -r '$c = json_decode(file_get_contents("composer.json"), true, 512, JSON_THROW_ON_ERROR);
           if (($c["name"] ?? null) !== "dos-ai/law" || ($c["license"] ?? null) !== "Apache-2.0") {
@@ -237,9 +239,12 @@ jobs:
       - name: Compile Java 17+ SDK, tests & conformance with -Xlint:all -Werror and run tests
         run: |
           TMP_OUT="$(mktemp -d)"
-          trap 'rm -rf "$TMP_OUT"' EXIT
+          TMP_DOC="$(mktemp -d)"
+          trap 'rm -rf "$TMP_OUT" "$TMP_DOC"' EXIT
           find src/main/java src/test/java src/conformance/java -name '*.java' -print0 | xargs -0 javac --release 17 -Xlint:all -Werror -d "$TMP_OUT"
           java -cp "$TMP_OUT" ai.dos.law.tests.TestRunner
+          java -cp "$TMP_OUT" ai.dos.law.tests.CliTestRunner
+          find src/main/java -name '*.java' -print0 | xargs -0 javadoc --release 17 -Xdoclint:none -quiet -d "$TMP_DOC"
       - name: Verify pom.xml metadata & zero dependencies
         run: |
           python3 -c '

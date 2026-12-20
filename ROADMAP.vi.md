@@ -19,7 +19,7 @@ Tài liệu này theo dõi lộ trình phát triển của **Hệ sinh thái M�
 
 ---
 
-## Các cột mốc đã phát hành (`v0.1.0` – `v0.28.0`)
+## Các cột mốc đã phát hành (`v0.1.0` – `v0.29.0`)
 
 ### `v0.1.0` (2026-12-11) — Nền tảng Đặc tả, MCP, SDK TypeScript/Python & Conformance
 - Thiết lập cấu trúc repository Closed Core + Open Ecosystem (`Apache-2.0`) và kiểm tra ranh giới tự động.
@@ -334,6 +334,16 @@ Toàn bộ các hạng mục của đợt phát hành `v0.8.0` đã hoàn tất 
 | **Rust SDK Binary `dos-law-check` (`sdks/rust/src/bin/dos-law-check.rs`)** | [`#383`](https://github.com/DOS/Luat/issues/383) (PR `#387`) | **Shipped:** Binary Rust không phụ thuộc crate ngoài (`#![forbid(unsafe_code)]`) với đủ `doctor`, `mcp-test`, `templates`, `catalog`, ẩn bí mật trên mọi đường lỗi và `tests/cli_tests.rs`. |
 | **.NET SDK Global Tool `Dos.Law.Cli` (`sdks/dotnet/src/Dos.Law.Cli/`)** | [`#384`](https://github.com/DOS/Luat/issues/384) (PR `#388`) | **Shipped:** Công cụ toàn cục .NET 8+ `dos-law-check` không phụ thuộc ngoài với đủ `doctor`, `mcp-test`, `templates`, `catalog`, ẩn bí mật và `tests/Dos.Law.Cli.Tests/`. |
 | **Wave `v0.28.0` Kiểm thử chéo CLI Go/Rust/.NET, CI & Validator Wiring, Đồng bộ Docs & chuẩn bị `0.28.0`** | [`#385`](https://github.com/DOS/Luat/issues/385) | **Shipped:** Bổ sung `tests/cli-go-rust-dotnet-parity.test.mjs`, gắn kiểm thử CLI .NET & chéo 3 CLI vào CI, bổ sung `Dos.Law.Cli.csproj` vào `validate-package-manifests.mjs` (18 điểm neo), đồng bộ GitBook `docs/en/**` & Docs Portal `site/**`, và nâng toàn bộ phiên bản lên `0.28.0`. |
+
+---
+
+### `v0.29.0` (2026-12-20) — Hoàn thiện 7/7 SDK chính thức có CLI `dos-law-check` không phụ thuộc ngoài (PHP & Java/Kotlin)
+
+| Hạng mục | Issue | Phạm vi & Trạng thái |
+| --- | --- | --- |
+| **PHP SDK CLI `dos-law-check` (`sdks/php/bin/dos-law-check`, `src/Cli.php`)** | [`#390`](https://github.com/DOS/Luat/issues/390) (PR `#394`) | **Shipped:** CLI PHP 8.2+ không phụ thuộc ngoài (`doctor`, `mcp-test`, `templates`, `catalog`) với ẩn bí mật, Composer `bin` + `src/Autoload.php`, kiểm tra `.docx` `PK\x03\x04` và `tests/cli_test.php`. |
+| **Java / Kotlin SDK `DosLawCheckCli` (`sdks/java/src/main/java/ai/dos/law/DosLawCheckCli.java`)** | [`#391`](https://github.com/DOS/Luat/issues/391) (PR `#393`) | **Shipped:** CLI Java 17+ / Kotlin không phụ thuộc ngoài (`doctor`, `mcp-test`, `templates`, `catalog`) với ẩn bí mật, loopback mock `HttpServer` tích hợp và `CliTestRunner`. |
+| **Wave `v0.29.0` Kiểm thử chéo CLI PHP & Java, CI Wiring, Tài liệu song ngữ 7/7 CLI & chuẩn bị `0.29.0`** | [`#392`](https://github.com/DOS/Luat/issues/392) | **Shipped:** Bổ sung `tests/cli-php-java-parity.test.mjs`, gắn kiểm thử CLI PHP/Java, `javadoc` & kiểm thử chéo vào CI, cập nhật tài liệu song ngữ mừng **7/7 SDK chính thức** đều có CLI `dos-law-check`, đồng bộ GitBook `docs/en/**` & Docs Portal `site/**`, và nâng toàn bộ 18 điểm neo & manifest lên `0.29.0`. |
 
 ---
 

@@ -1,6 +1,6 @@
 # 7 SDK chính thức & CLI `dos-law-check`
 
-Toàn bộ **7 SDK chính thức** trong `DOS/Luat` (`v0.28.0`, giấy phép `Apache-2.0`) đều được thiết kế theo triết lý **Zero-Dependency (0 thư viện phụ thuộc runtime bên thứ ba)**, sử dụng hoàn toàn thư viện chuẩn của từng ngôn ngữ và vượt qua bộ kiểm thử đồng nhất đa ngôn ngữ (**7-SDK Cross-Conformance**).
+Toàn bộ **7 SDK chính thức** trong `DOS/Luat` (`v0.29.0`, giấy phép `Apache-2.0`) đều được thiết kế theo triết lý **Zero-Dependency (0 thư viện phụ thuộc runtime bên thứ ba)**, sử dụng hoàn toàn thư viện chuẩn của từng ngôn ngữ và vượt qua bộ kiểm thử đồng nhất đa ngôn ngữ (**7-SDK Cross-Conformance**).
 
 ---
 
@@ -11,9 +11,9 @@ Toàn bộ **7 SDK chính thức** trong `DOS/Luat` (`v0.28.0`, giấy phép `Ap
 | **TypeScript / JS** | **`@dos.ai/law`** | Node.js `20+` | `DosLawClient`, `DosLawMcpClient`, `verifyWebhookSignature`, Canonical URI, `TaxCode`, bộ chuyển đổi AI tools (OpenAI / Anthropic / Gemini), CLI `dos-law-check` | [`sdks/typescript/`](https://github.com/DOS/Luat/tree/main/sdks/typescript) |
 | **Python** | **`dos-law`** *(import `dos_law`)* | Python `3.11+` | `DosLawClient`, `AsyncDosLawClient`, `DosLawMcpClient`, `AsyncDosLawMcpClient`, `verify_webhook_signature`, URI/TaxCode helpers, AI tool adapters, CLI `dos-law-check` | [`sdks/python/`](https://github.com/DOS/Luat/tree/main/sdks/python) |
 | **Go** | **`github.com/DOS/Luat/sdks/go`** *(gói `doslaw`)* | Go `1.22+` | REST v1 `Client`, `MCPClient` (`MCP 2025-03-26`), `CanonicalURI`, `TaxCode`, `VerifyWebhookSignature`, tự động retry `429`/`503`, CLI `dos-law-check` (`cmd/dos-law-check`: `doctor`, `mcp-test`, `templates`, `catalog`) | [`sdks/go/`](https://github.com/DOS/Luat/tree/main/sdks/go) |
-| **PHP** | **`dos-ai/law`** *(namespace `Dos\Law`)* | PHP `8.2+` | `DosLawClient`, `DosLawMcpClient`, `Uri`, `TaxCode`, `Webhooks`, `LawApiException` (`ext-curl` + stream fallback) | [`sdks/php/`](https://github.com/DOS/Luat/tree/main/sdks/php) |
+| **PHP** | **`dos-ai/law`** *(namespace `Dos\Law`)* | PHP `8.2+` | `DosLawClient`, `DosLawMcpClient`, `Uri`, `TaxCode`, `Webhooks`, `LawApiException` (`ext-curl` + stream fallback), CLI `dos-law-check` (`bin/dos-law-check`: `doctor`, `mcp-test`, `templates`, `catalog`) | [`sdks/php/`](https://github.com/DOS/Luat/tree/main/sdks/php) |
 | **C# / .NET** | **`Dos.Law` & `Dos.Law.Cli`** | .NET `8+` | `DosLawClient`, `DosLawMcpClient`, `CanonicalUri`, `TaxCode`, `WebhookVerifier`, `LawConstants`, CLI `Dos.Law.Cli` (`dos-law-check` global tool: `doctor`, `mcp-test`, `templates`, `catalog`, 100% .NET BCL) | [`sdks/dotnet/`](https://github.com/DOS/Luat/tree/main/sdks/dotnet) |
-| **Java / Kotlin** | **`ai.dos:dos-law`** | Java `17+` / Kotlin | `DosLawClient`, `DosLawMcpClient`, `CanonicalUri`, `TaxCode`, `WebhookVerifier` (100% `java.net.http` & JDK stdlib) | [`sdks/java/`](https://github.com/DOS/Luat/tree/main/sdks/java) |
+| **Java / Kotlin** | **`ai.dos:dos-law`** | Java `17+` / Kotlin | `DosLawClient`, `DosLawMcpClient`, `CanonicalUri`, `TaxCode`, `WebhookVerifier` (100% `java.net.http` & JDK stdlib), CLI `dos-law-check` (`ai.dos.law.DosLawCheckCli`: `doctor`, `mcp-test`, `templates`, `catalog`) | [`sdks/java/`](https://github.com/DOS/Luat/tree/main/sdks/java) |
 | **Rust** | **`dos-law`** | Rust `1.75+` | `DosLawClient`, `DosLawMcpClient`, Canonical URI, `TaxCode`, `verify_webhook_signature`, binary CLI `dos-law-check` (`doctor`, `mcp-test`, `templates`, `catalog`, 0 phụ thuộc ngoài) | [`sdks/rust/`](https://github.com/DOS/Luat/tree/main/sdks/rust) |
 
 ### Đảm bảo kỹ thuật chung trên cả 7 SDK
@@ -82,7 +82,7 @@ pack, err := client.SearchLaws(ctx, &doslaw.SearchLawsRequest{
 
 ## 3. Công cụ dòng lệnh `dos-law-check`
 
-CLI `dos-law-check` không phụ thuộc ngoài được đóng gói sẵn trong `@dos.ai/law` (Node.js), `dos-law` (Python), Go (`sdks/go/cmd/dos-law-check`), Rust (`dos-law-check` binary), và .NET (`Dos.Law.Cli` global tool) giúp lập trình viên thiết lập, chẩn đoán (`doctor`, `mcp-test`, `templates`, `catalog`) và kiểm toán trích dẫn ngay trong terminal:
+CLI `dos-law-check` không phụ thuộc ngoài nay đã có mặt đồng bộ trên **7/7 SDK chính thức** — `@dos.ai/law` (Node.js), `dos-law` (Python), Go (`sdks/go/cmd/dos-law-check`), Rust (`dos-law-check` binary), .NET (`Dos.Law.Cli` global tool), PHP (`sdks/php/bin/dos-law-check`), và Java/Kotlin (`ai.dos.law.DosLawCheckCli`) — giúp lập trình viên thiết lập, chẩn đoán (`doctor`, `mcp-test`, `templates`, `catalog`) và kiểm toán trích dẫn ngay trong terminal:
 
 | Lệnh | Tác dụng |
 |---|---|
