@@ -18,6 +18,12 @@ import type {
   InvoiceTemporalVerdict,
   QualityTier,
   RiskEvidenceSignal,
+  TemplateDetail,
+  TemplateEffectivenessStatus,
+  TemplateItem,
+  TemplateLanguage,
+  TemplateSourceType,
+  TemplatesListResponse,
   VerifyCitationResponse,
   WebhookEvent,
 } from "@dos.ai/law";
@@ -26,6 +32,19 @@ export const ZALO_MAX_MESSAGE_LENGTH = 2000;
 export const LUAT_APP_URL = "https://luat.app";
 export const LUAT_API_MCP_URL = "https://luat.app/api-mcp";
 export const ANLE_OFFICIAL_URL_PREFIX = "https://anle.toaan.gov.vn/";
+export const DEFAULT_TEMPLATE_BASE_URL = "https://api.dos.ai/v1/law";
+
+export const CURATED_TEMPLATE_ID_RE = /^curated:[a-z0-9]+(?:-[a-z0-9]+)*$/;
+export const TEMPLATE_ID_RE =
+  /^(?:(?:proc|app):[A-Za-z0-9][A-Za-z0-9._-]{0,190}|curated:[a-z0-9]+(?:-[a-z0-9]+)*)$/;
+export const DOCX_DOWNLOAD_PATH_RE =
+  /^\/v1\/law\/templates\/curated:[a-z0-9]+(?:-[a-z0-9]+)*\/docx$/;
+
+const OFFICIAL_GOV_HOSTNAME_RE =
+  /^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+(?:gov\.vn|vbpl\.vn|quochoi\.vn)$|^(?:vbpl\.vn|quochoi\.vn)$/;
+const ASCII_CONTROL_RE = /[\u0000-\u001f\u007f]/;
+const WHITESPACE_RE = /\s/;
+const MAX_OFFICIAL_GOV_URL_LENGTH = 2048;
 
 const TRUNCATION_NOTICE =
   "\n\n… (nội dung đã rút gọn do giới hạn 2000 ký tự của Zalo OA)";
@@ -148,6 +167,174 @@ const CASHLESS_PROOF_LABELS: Record<CashlessProofRequirement, string> = {
   recommended: "Khuyến nghị thanh toán không dùng tiền mặt",
   unknown_amount: "Chưa nhập số tiền hóa đơn để xét ngưỡng thanh toán",
 };
+
+const TEMPLATE_EFFECTIVENESS_LABELS: Record<TemplateEffectivenessStatus, string> =
+  {
+    valid: "✅ Còn hiệu lực",
+    amended: "🟡 Đã sửa đổi / bổ sung",
+    expired: "⛔ Hết hiệu lực",
+    not_yet_effective: "⏳ Chưa có hiệu lực",
+    unknown: "❔ Chưa rõ hiệu lực",
+  };
+
+const TEMPLATE_SOURCE_TYPE_LABELS: Record<TemplateSourceType, string> = {
+  procedure_attachment: "Biểu mẫu TTHC",
+  statutory_appendix: "Phụ lục VBQPPL",
+  curated_contract: "Hợp đồng mẫu chuẩn hóa",
+};
+
+const TEMPLATE_LANGUAGE_LABELS: Record<TemplateLanguage, string> = {
+  vi: "Tiếng Việt (vi)",
+  "vi-en": "Song ngữ Việt – Anh (vi-en)",
+};
+
+/**
+ * Validates whether `id` is a curated contract template identifier (`curated:<slug>`, 9..128 chars).
+ */
+export function isValidCuratedTemplateId(id: string): boolean {
+  if (typeof id !== "string" || ASCII_CONTROL_RE.test(id)) {
+    return false;
+  }
+  const trimmed = id.trim();
+  return (
+    trimmed.length >= 9 &&
+    trimmed.length <= 128 &&
+    CURATED_TEMPLATE_ID_RE.test(trimmed)
+  );
+}
+
+/**
+ * Validates whether `id` is an official template identifier (`proc:...`, `app:...`, or `curated:...`).
+ */
+export function isValidTemplateId(id: string): boolean {
+  if (typeof id !== "string" || ASCII_CONTROL_RE.test(id)) {
+    return false;
+  }
+  const trimmed = id.trim();
+  if (trimmed.startsWith("curated:")) {
+    return isValidCuratedTemplateId(trimmed);
+  }
+  return (
+    trimmed.length >= 5 &&
+    trimmed.length <= 200 &&
+    TEMPLATE_ID_RE.test(trimmed)
+  );
+}
+
+/**
+ * Validates whether `path` strictly matches `/v1/law/templates/curated:<slug>/docx`.
+ */
+export function isValidDocxDownloadPath(path: string): boolean {
+  if (
+    typeof path !== "string" ||
+    ASCII_CONTROL_RE.test(path) ||
+    WHITESPACE_RE.test(path.trim())
+  ) {
+    return false;
+  }
+  const trimmed = path.trim();
+  if (trimmed.length > 160 || !DOCX_DOWNLOAD_PATH_RE.test(trimmed)) {
+    return false;
+  }
+  const templateId = trimmed.slice("/v1/law/templates/".length, -"/docx".length);
+  return isValidCuratedTemplateId(templateId);
+}
+
+/**
+ * Sanitizes and validates an official Vietnamese government download/source URL.
+ * Allows HTTPS-only URLs up to 2048 chars with no ASCII control chars, whitespace,
+ * or embedded credentials, default port (empty or 443), and hostname strictly matching
+ * `*.gov.vn`, `vbpl.vn`, or `quochoi.vn`.
+ */
+export function sanitizeOfficialGovDownloadUrl(
+  rawUrl: string | null | undefined
+): string | null {
+  if (typeof rawUrl !== "string" || ASCII_CONTROL_RE.test(rawUrl)) {
+    return null;
+  }
+  const trimmed = rawUrl.trim();
+  if (
+    trimmed.length === 0 ||
+    trimmed.length > MAX_OFFICIAL_GOV_URL_LENGTH ||
+    WHITESPACE_RE.test(trimmed)
+  ) {
+    return null;
+  }
+
+  let parsed: URL;
+  try {
+    parsed = new URL(trimmed);
+  } catch {
+    return null;
+  }
+
+  if (parsed.protocol !== "https:") {
+    return null;
+  }
+  if (parsed.username !== "" || parsed.password !== "") {
+    return null;
+  }
+  if (parsed.port !== "" && parsed.port !== "443") {
+    return null;
+  }
+
+  const hostname = parsed.hostname.toLowerCase();
+  if (!OFFICIAL_GOV_HOSTNAME_RE.test(hostname)) {
+    return null;
+  }
+
+  const normalized = parsed.toString();
+  if (
+    normalized.length > MAX_OFFICIAL_GOV_URL_LENGTH ||
+    ASCII_CONTROL_RE.test(normalized) ||
+    WHITESPACE_RE.test(normalized)
+  ) {
+    return null;
+  }
+
+  return normalized;
+}
+
+/**
+ * Resolves a validated curated `.docx` download path against the pinned API base origin.
+ */
+export function buildSafeDocxDownloadUrl(
+  docxDownloadPath: string | null | undefined,
+  pinnedBaseUrl: string = DEFAULT_TEMPLATE_BASE_URL
+): string | null {
+  if (!docxDownloadPath || !isValidDocxDownloadPath(docxDownloadPath)) {
+    return null;
+  }
+  const trimmedPath = docxDownloadPath.trim();
+  let baseParsed: URL;
+  try {
+    baseParsed = new URL(pinnedBaseUrl.trim());
+  } catch {
+    return null;
+  }
+  if (
+    (baseParsed.protocol !== "https:" && baseParsed.protocol !== "http:") ||
+    baseParsed.username !== "" ||
+    baseParsed.password !== ""
+  ) {
+    return null;
+  }
+
+  try {
+    const resolved = new URL(trimmedPath, baseParsed.origin);
+    if (
+      resolved.origin !== baseParsed.origin ||
+      resolved.pathname !== trimmedPath ||
+      resolved.search !== "" ||
+      resolved.hash !== ""
+    ) {
+      return null;
+    }
+    return resolved.toString();
+  } catch {
+    return null;
+  }
+}
 
 /**
  * Verifies that a case-law source URL points strictly to `https://anle.toaan.gov.vn/`.
@@ -412,6 +599,8 @@ export function formatHelpMessage(): string {
         `• /anle <từ khóa | slug> — Tra cứu Án lệ TANDTC hoặc xem chi tiết theo slug`,
         `• /mst <mã số thuế> — Kiểm tra rủi ro pháp lý doanh nghiệp / MST (10, 10-3, 12 số)`,
         `• /hoadon <mst> <YYYY-MM-DD> [loại_hđ] [số_tiền] — Kiểm tra rủi ro hóa đơn theo mốc thời điểm`,
+        `• /bieumau <từ khóa | proc:... | app:...> — Tra cứu & xem biểu mẫu pháp lý chính thức (.gov.vn)`,
+        `• /hopdong <từ khóa | curated:slug> — Tra cứu hợp đồng mẫu chuẩn hóa & tải .docx`,
         `• /help — Xem hướng dẫn sử dụng`,
       ].join("\n"),
       [
@@ -422,6 +611,8 @@ export function formatHelpMessage(): string {
         `• /anle hợp đồng tín dụng | /anle an-le-so-01-2016-al`,
         `• /mst 0101234567`,
         `• /hoadon 0101234567 2026-03-15 vat_einvoice 25000000`,
+        `• /bieumau đăng ký doanh nghiệp | /bieumau proc:1.001526`,
+        `• /hopdong lao động | /hopdong curated:hop-dong-lao-dong`,
       ].join("\n"),
       LEGAL_DISCLAIMER_TEXT,
     ].join("\n\n")
@@ -885,6 +1076,322 @@ export function formatFailClosedRiskErrorVi(
       : `🛑 CHẶN GIAO DỊCH (HOLD — FAIL-CLOSED): Không thể xác minh rủi ro MST do lỗi kết nối/API. Không tiếp tục giao dịch cho đến khi kiểm tra lại thành công.`;
   const baseError = formatLawApiErrorVi(error, secrets);
   return ensureZaloMaxLength(`${banner}\n\n${baseError}`);
+}
+
+function formatTemplateListItem(
+  item: TemplateItem,
+  index: number,
+  pinnedBaseUrl?: string
+): string {
+  const statusLabel =
+    TEMPLATE_EFFECTIVENESS_LABELS[item.effectiveness_status] ??
+    String(item.effectiveness_status);
+  const sourceLabel =
+    TEMPLATE_SOURCE_TYPE_LABELS[item.source_type] ?? String(item.source_type);
+  const codePrefix = item.form_code
+    ? `[${truncatePlainText(item.form_code, 40)}] `
+    : "";
+  const lines = [
+    `${index + 1}. ${codePrefix}${truncatePlainText(item.title, 100)}`,
+    `   ${statusLabel} · ${sourceLabel} · ID: ${item.id}`,
+  ];
+
+  const metaParts: string[] = [];
+  if (item.issuing_body) {
+    metaParts.push(`Cơ quan: ${truncatePlainText(item.issuing_body, 70)}`);
+  }
+  if (item.legal_basis_doc_number || item.legal_basis_doc_uri) {
+    metaParts.push(
+      `Căn cứ: ${truncatePlainText(
+        item.legal_basis_doc_number ?? item.legal_basis_doc_uri ?? "",
+        70
+      )}`
+    );
+  }
+  if (metaParts.length > 0) {
+    lines.push(`   🏛️ ${metaParts.join(" · ")}`);
+  }
+
+  const safeGovUrl = sanitizeOfficialGovDownloadUrl(item.download_url);
+  if (safeGovUrl) {
+    lines.push(`   📥 Tải mẫu (.gov.vn): ${safeGovUrl}`);
+  } else {
+    const safeDocxUrl = buildSafeDocxDownloadUrl(
+      item.docx_download_path,
+      pinnedBaseUrl
+    );
+    if (safeDocxUrl) {
+      lines.push(`   📥 Tải .docx: ${safeDocxUrl}`);
+    }
+  }
+
+  return lines.join("\n");
+}
+
+/**
+ * Formats `/bieumau <query>` search output (`TemplatesListResponse`) for Zalo OA plain text.
+ */
+export function formatTemplateSearchResult(
+  query: string,
+  result: TemplatesListResponse,
+  options?: { pinnedBaseUrl?: string }
+): string {
+  const header = [
+    `📋 Tra cứu Biểu mẫu pháp lý: “${truncatePlainText(query, 140)}”`,
+    `📊 Tìm thấy ${result.pagination.total_items} biểu mẫu (hiển thị tối đa ${Math.min(result.items.length, 5)} · mốc ${result.as_of_date})`,
+  ].join("\n");
+
+  if (result.items.length === 0) {
+    return ensureZaloMaxLength(
+      [
+        header,
+        `Không tìm thấy biểu mẫu pháp lý phù hợp với từ khóa này.\nBạn có thể thử từ khóa khác hoặc tra cứu tại ${buildLuatAppUrl(query)}`,
+        LEGAL_DISCLAIMER_TEXT,
+      ].join("\n\n")
+    );
+  }
+
+  const blocks = result.items
+    .slice(0, 5)
+    .map((item, idx) =>
+      formatTemplateListItem(item, idx, options?.pinnedBaseUrl)
+    );
+  const detailHint = `💡 Xem chi tiết biểu mẫu bằng lệnh: /bieumau <id> (vd: proc:..., app:...)`;
+
+  return assembleWithBudget(header, blocks, [detailHint, LEGAL_DISCLAIMER_TEXT]);
+}
+
+/**
+ * Formats `/bieumau <proc:...|app:...|curated:...>` detail output (`TemplateDetail`).
+ */
+export function formatTemplateDetailResult(
+  detail: TemplateDetail,
+  options?: { pinnedBaseUrl?: string }
+): string {
+  const statusLabel =
+    TEMPLATE_EFFECTIVENESS_LABELS[detail.effectiveness_status] ??
+    String(detail.effectiveness_status);
+  const sourceLabel =
+    TEMPLATE_SOURCE_TYPE_LABELS[detail.source_type] ??
+    String(detail.source_type);
+  const codePrefix = detail.form_code
+    ? `[${truncatePlainText(detail.form_code, 40)}] `
+    : "";
+
+  const headerLines = [
+    `📋 Chi tiết Biểu mẫu pháp lý`,
+    `📌 ${codePrefix}${truncatePlainText(detail.title, 160)}`,
+    `• Mã biểu mẫu (ID): ${detail.id}`,
+    `• Trạng thái hiệu lực: ${statusLabel} (mốc ${detail.as_of_date})`,
+    `• Phân loại: ${sourceLabel}${detail.domain ? ` · Lĩnh vực: ${truncatePlainText(detail.domain, 60)}` : ""}`,
+    ...(detail.form_code
+      ? [`• Ký hiệu mẫu: ${truncatePlainText(detail.form_code, 60)}`]
+      : []),
+    ...(detail.issuing_body
+      ? [`• Cơ quan ban hành: ${truncatePlainText(detail.issuing_body, 100)}`]
+      : []),
+    ...(detail.legal_basis_doc_number || detail.legal_basis_doc_uri
+      ? [
+          `• Văn bản căn cứ: ${truncatePlainText(
+            detail.legal_basis_doc_number ?? detail.legal_basis_doc_uri ?? "",
+            100
+          )}`,
+        ]
+      : []),
+    ...(detail.procedure_code || detail.procedure_name
+      ? [
+          `• Thủ tục hành chính: ${truncatePlainText(
+            [detail.procedure_code, detail.procedure_name]
+              .filter(Boolean)
+              .join(" — "),
+            120
+          )}`,
+        ]
+      : []),
+    ...(detail.file_type
+      ? [`• Định dạng tệp: ${detail.file_type.toUpperCase()}`]
+      : []),
+  ];
+
+  const blocks: string[] = [];
+  if (detail.legal_bases.length > 0) {
+    const basisLines = detail.legal_bases.slice(0, 3).map((b) => {
+      const bStatus =
+        TEMPLATE_EFFECTIVENESS_LABELS[b.effectiveness_status] ??
+        String(b.effectiveness_status);
+      return `• ${truncatePlainText(b.doc_number, 50)} — ${truncatePlainText(b.doc_title, 90)} (${bStatus})`;
+    });
+    blocks.push(`📚 Căn cứ pháp lý:\n${basisLines.join("\n")}`);
+  }
+  if (detail.preview_text) {
+    blocks.push(
+      `📄 Trích yếu nội dung:\n${truncatePlainText(detail.preview_text, 280)}`
+    );
+  }
+
+  const linkLines: string[] = [];
+  const safeDownloadUrl = sanitizeOfficialGovDownloadUrl(detail.download_url);
+  if (safeDownloadUrl) {
+    linkLines.push(`📥 Tải biểu mẫu chính thức: ${safeDownloadUrl}`);
+  }
+  const safeSourceUrl = sanitizeOfficialGovDownloadUrl(detail.source_url);
+  if (safeSourceUrl && safeSourceUrl !== safeDownloadUrl) {
+    linkLines.push(`🔗 Nguồn chính thức: ${safeSourceUrl}`);
+  }
+  const safeDocxUrl = buildSafeDocxDownloadUrl(
+    detail.docx_download_path,
+    options?.pinnedBaseUrl
+  );
+  if (safeDocxUrl) {
+    linkLines.push(`📥 Tải tệp .docx: ${safeDocxUrl}`);
+  }
+
+  return assembleWithBudget(headerLines.join("\n"), blocks, [
+    linkLines.join("\n"),
+    LEGAL_DISCLAIMER_TEXT,
+  ]);
+}
+
+function formatContractListItem(
+  item: TemplateItem,
+  index: number,
+  pinnedBaseUrl?: string
+): string {
+  const statusLabel =
+    TEMPLATE_EFFECTIVENESS_LABELS[item.effectiveness_status] ??
+    String(item.effectiveness_status);
+  const langLabel = item.language
+    ? (TEMPLATE_LANGUAGE_LABELS[item.language] ?? item.language)
+    : "Tiếng Việt (vi)";
+  const categoryLabel = item.category ?? item.domain;
+
+  const lines = [
+    `${index + 1}. ${truncatePlainText(item.title, 100)}`,
+    `   ${statusLabel} · ID: ${item.id}`,
+    `   📂 Nhóm: ${truncatePlainText(categoryLabel, 60)} · Ngôn ngữ: ${langLabel}`,
+  ];
+  if (item.summary) {
+    lines.push(`   ${truncatePlainText(item.summary, 140)}`);
+  }
+  const safeDocxUrl = buildSafeDocxDownloadUrl(
+    item.docx_download_path,
+    pinnedBaseUrl
+  );
+  if (safeDocxUrl) {
+    lines.push(`   📥 Tải .docx: ${safeDocxUrl}`);
+  }
+  return lines.join("\n");
+}
+
+/**
+ * Formats `/hopdong <query>` curated contract search output (`TemplatesListResponse`).
+ */
+export function formatContractSearchResult(
+  query: string,
+  result: TemplatesListResponse,
+  options?: { pinnedBaseUrl?: string }
+): string {
+  const header = [
+    `📝 Tra cứu Hợp đồng mẫu chuẩn hóa: “${truncatePlainText(query, 140)}”`,
+    `📊 Tìm thấy ${result.pagination.total_items} mẫu hợp đồng (hiển thị tối đa ${Math.min(result.items.length, 5)} · mốc ${result.as_of_date})`,
+  ].join("\n");
+
+  if (result.items.length === 0) {
+    return ensureZaloMaxLength(
+      [
+        header,
+        `Không tìm thấy mẫu hợp đồng chuẩn hóa phù hợp với từ khóa này.\nBạn có thể thử từ khóa khác hoặc tra cứu tại ${buildLuatAppUrl(query)}`,
+        LEGAL_DISCLAIMER_TEXT,
+      ].join("\n\n")
+    );
+  }
+
+  const blocks = result.items
+    .slice(0, 5)
+    .map((item, idx) =>
+      formatContractListItem(item, idx, options?.pinnedBaseUrl)
+    );
+  const detailHint = `💡 Xem chi tiết, trường cần điền & lưu ý tuân thủ: /hopdong <curated:slug>`;
+
+  return assembleWithBudget(header, blocks, [detailHint, LEGAL_DISCLAIMER_TEXT]);
+}
+
+/**
+ * Formats `/hopdong <curated:slug>` detail output (`TemplateDetail`).
+ */
+export function formatContractDetailResult(
+  detail: TemplateDetail,
+  options?: { pinnedBaseUrl?: string }
+): string {
+  const statusLabel =
+    TEMPLATE_EFFECTIVENESS_LABELS[detail.effectiveness_status] ??
+    String(detail.effectiveness_status);
+  const langLabel = detail.language
+    ? (TEMPLATE_LANGUAGE_LABELS[detail.language] ?? detail.language)
+    : "Tiếng Việt (vi)";
+  const categoryLabel = detail.category ?? detail.domain;
+
+  const headerLines = [
+    `📝 Chi tiết Hợp đồng mẫu chuẩn hóa`,
+    `📌 ${truncatePlainText(detail.title, 160)}`,
+    `• Mã mẫu (ID): ${detail.id}`,
+    `• Trạng thái hiệu lực: ${statusLabel} (mốc ${detail.as_of_date})`,
+    `• Nhóm hợp đồng: ${truncatePlainText(categoryLabel, 80)} · Ngôn ngữ: ${langLabel}`,
+  ];
+
+  const blocks: string[] = [];
+  if (detail.summary) {
+    blocks.push(`📄 Tóm tắt:\n${truncatePlainText(detail.summary, 240)}`);
+  }
+  if (detail.placeholders && detail.placeholders.length > 0) {
+    const shown = detail.placeholders
+      .slice(0, 8)
+      .map((p) => truncatePlainText(p, 40));
+    const remaining = detail.placeholders.length - shown.length;
+    const suffix = remaining > 0 ? ` (+${remaining} trường khác)` : "";
+    blocks.push(
+      `✏️ Trường cần điền (${detail.placeholders.length}): ${shown.join(", ")}${suffix}`
+    );
+  }
+  if (detail.compliance_notes && detail.compliance_notes.length > 0) {
+    const noteLines = detail.compliance_notes
+      .slice(0, 3)
+      .map((n) => `• ${truncatePlainText(n, 160)}`);
+    blocks.push(`⚠️ Lưu ý tuân thủ:\n${noteLines.join("\n")}`);
+  }
+  if (detail.curated_legal_bases && detail.curated_legal_bases.length > 0) {
+    const basisLines = detail.curated_legal_bases.slice(0, 3).map((b) => {
+      const articles = b.articles ? ` (${truncatePlainText(b.articles, 50)})` : "";
+      return `• ${truncatePlainText(b.doc_number, 50)} — ${truncatePlainText(b.title, 90)}${articles}`;
+    });
+    blocks.push(`📚 Căn cứ pháp lý:\n${basisLines.join("\n")}`);
+  } else if (detail.legal_bases.length > 0) {
+    const basisLines = detail.legal_bases
+      .slice(0, 3)
+      .map(
+        (b) =>
+          `• ${truncatePlainText(b.doc_number, 50)} — ${truncatePlainText(b.doc_title, 90)}`
+      );
+    blocks.push(`📚 Căn cứ pháp lý:\n${basisLines.join("\n")}`);
+  }
+
+  const linkLines: string[] = [];
+  const safeDocxUrl = buildSafeDocxDownloadUrl(
+    detail.docx_download_path,
+    options?.pinnedBaseUrl
+  );
+  if (safeDocxUrl) {
+    linkLines.push(`📥 Tải tệp .docx: ${safeDocxUrl}`);
+  }
+  const safeSourceUrl = sanitizeOfficialGovDownloadUrl(detail.source_url);
+  if (safeSourceUrl) {
+    linkLines.push(`🔗 Nguồn tham chiếu: ${safeSourceUrl}`);
+  }
+
+  return assembleWithBudget(headerLines.join("\n"), blocks, [
+    linkLines.join("\n"),
+    LEGAL_DISCLAIMER_TEXT,
+  ]);
 }
 
 /**

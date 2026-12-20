@@ -56,6 +56,7 @@ export interface ZaloBotServerHandlerOptions {
   dosLegalWebhookSecret: string;
   verifyWebhookSignature: VerifyWebhookSignatureFn;
   lawClient: LawApiClient;
+  lawBaseUrl?: string;
   zalo: ZaloOaSender;
   subscribedUserIds: ReadonlyArray<string>;
   zaloWebhookPath?: string;
@@ -272,6 +273,7 @@ export function createZaloBotServerHandler(
     try {
       const outcome = await handleZaloWebhookEvent(parsed, {
         lawClient: options.lawClient,
+        lawBaseUrl: options.lawBaseUrl,
         zalo: options.zalo,
         secrets,
         getTodayIsoDate: options.getTodayIsoDate,
@@ -433,6 +435,7 @@ async function main(): Promise<void> {
       dosLegalWebhookSecret: config.dosLegalWebhookSecret,
       verifyWebhookSignature: sdk.verifyWebhookSignature,
       lawClient,
+      lawBaseUrl: config.dosLawBaseUrl,
       zalo,
       subscribedUserIds: config.zaloAlertUserIds,
       zaloWebhookPath: config.zaloWebhookPath,
