@@ -9,6 +9,15 @@
  * - Auto-registers only when running inside an actual extension runtime (globalThis.chrome?.runtime?.id)
  */
 
+import {
+  classifyRiskGate,
+  detectSelectionIntent,
+  isValidCaseLawSlug,
+  isValidTaxCode,
+  isValidTemplateId,
+} from "./core.mjs";
+import { createDosLawExtensionClient } from "./api-client.mjs";
+
 export const DEFAULT_API_BASE_URL = "https://api.dos.ai";
 
 export const STORAGE_KEYS = Object.freeze({
@@ -53,6 +62,7 @@ export const CONTEXT_MENU_ITEMS = Object.freeze([
 export const MESSAGE_TYPES = Object.freeze({
   GET_CONFIG: "DOS_LAW_GET_CONFIG",
   SAVE_CONFIG: "DOS_LAW_SAVE_CONFIG",
+  TEST_CONNECTION: "DOS_LAW_TEST_CONNECTION",
   GET_PENDING_LOOKUP: "DOS_LAW_GET_PENDING_LOOKUP",
   CLEAR_PENDING_LOOKUP: "DOS_LAW_CLEAR_PENDING_LOOKUP",
   LOOKUP: "DOS_LAW_LOOKUP",
@@ -184,12 +194,29 @@ export function sanitizeForSession(value, depth = 0) {
 }
 
 /**
- * MV3-safe default lookup handler (avoids dynamic import(), which is disallowed
- * in ServiceWorkerGlobalScope per the HTML spec). Stage B wires static imports
- * from ./core.mjs and ./api-client.mjs once #311 lands on main.
+ * Normalizes an allowlisted API base URL so it always targets `/v1/law`
+ * exactly once (supporting both `https://api.dos.ai` and `https://api.dos.ai/v1/law`).
+ */
+export function toApiV1BaseUrl(rawUrl) {
+  const normalized = normalizeApiBaseUrl(rawUrl);
+  return normalized.endsWith("/v1/law") ? normalized : `${normalized}/v1/law`;
+}
+
+/**
+ * MV3-safe default lookup handler wired statically to `./core.mjs` and `./api-client.mjs`
+ * (zero dynamic `import()`, which is disallowed in ServiceWorkerGlobalScope).
  */
 async function performDefaultLookup({
   query,
+  mode = "dos-law-auto",
+  action,
+  tab,
+  taxCode,
+  asOfDate,
+  invoiceDate,
+  citedDocNumber,
+  citedArticle,
+  docUriOrNodeUri,
   baseUrl,
   apiKey,
   fetchImpl = globalThis.fetch,
@@ -198,30 +225,99 @@ async function performDefaultLookup({
     throw new Error("Fetch API is unavailable for lookup.");
   }
 
-  const endpoint = new URL("v1/law/search", `${baseUrl}/`);
-  const headers = {
-    Accept: "application/json",
-    "Content-Type": "application/json",
-  };
-  if (apiKey) {
-    headers.Authorization = `Bearer ${apiKey}`;
-  }
-
-  const response = await fetchImpl(endpoint.toString(), {
-    method: "POST",
-    headers,
-    body: JSON.stringify({ query }),
-    redirect: "error",
-    signal:
-      typeof AbortSignal?.timeout === "function"
-        ? AbortSignal.timeout(15000)
-        : undefined,
+  const client = createDosLawExtensionClient({
+    baseUrl: toApiV1BaseUrl(baseUrl),
+    apiKey,
+    fetchImpl,
   });
 
-  if (!response.ok) {
-    throw new Error(`DOS Law API request failed with HTTP ${response.status}`);
+  const detected = detectSelectionIntent(query);
+  const effectiveAction = typeof action === "string" ? action.trim().toLowerCase() : "";
+  const effectiveTab = typeof tab === "string" ? tab.trim().toLowerCase() : "";
+
+  const isRisk =
+    mode === "dos-law-risk" ||
+    effectiveTab === "risk" ||
+    effectiveAction === "risk_lookup" ||
+    effectiveAction === "invoice_check" ||
+    (mode === "dos-law-auto" && !effectiveTab && !effectiveAction && detected.intent === "mst");
+
+  if (isRisk) {
+    const candidateTax =
+      typeof taxCode === "string" && taxCode.trim()
+        ? detectSelectionIntent(taxCode).normalized
+        : detected.normalized;
+    if (!isValidTaxCode(candidateTax)) {
+      throw new Error(
+        `Invalid tax_code "${candidateTax}": expected 10-digit MST, 10-3 branch MST, or 12-digit CCCD.`,
+      );
+    }
+    const rawRisk =
+      effectiveAction === "invoice_check" || (typeof invoiceDate === "string" && invoiceDate.trim())
+        ? await client.checkInvoiceVendorRisk({
+            taxCode: candidateTax,
+            invoiceDate: String(invoiceDate ?? "").trim(),
+          })
+        : await client.lookupBusinessRisk({ taxCode: candidateTax });
+    const gate = classifyRiskGate(rawRisk);
+    return {
+      ...rawRisk,
+      decision: gate.decision,
+      risk_gate: gate,
+    };
   }
-  return await response.json();
+
+  const isTemplate =
+    mode === "dos-law-template" ||
+    effectiveTab === "template" ||
+    effectiveAction === "template" ||
+    (mode === "dos-law-auto" && !effectiveTab && !effectiveAction && detected.intent === "template_id");
+
+  if (isTemplate) {
+    if (isValidTemplateId(detected.normalized)) {
+      return await client.getTemplateById(detected.normalized, asOfDate);
+    }
+    return await client.listTemplates({ q: query, asOfDate });
+  }
+
+  const isPrecedent =
+    mode === "dos-law-precedent" ||
+    effectiveTab === "precedent" ||
+    effectiveAction === "precedent" ||
+    (mode === "dos-law-auto" && !effectiveTab && !effectiveAction && detected.intent === "precedent");
+
+  if (isPrecedent) {
+    const lowerSlug = detected.normalized.toLowerCase();
+    if (isValidCaseLawSlug(lowerSlug)) {
+      return await client.getCaseLaw(lowerSlug);
+    }
+    return await client.listCaseLaw({ q: query });
+  }
+
+  if (effectiveAction === "citation" && typeof citedDocNumber === "string" && citedDocNumber.trim()) {
+    return await client.verifyCitation({
+      claimText: query,
+      citedDocNumber: citedDocNumber.trim(),
+      citedArticle,
+      asOfDate,
+    });
+  }
+
+  const candidateUri =
+    typeof docUriOrNodeUri === "string" && docUriOrNodeUri.trim()
+      ? docUriOrNodeUri.trim()
+      : detected.intent === "canonical_uri"
+        ? detected.normalized
+        : "";
+
+  if (candidateUri && effectiveAction !== "search") {
+    return await client.checkEffectiveness({
+      docUriOrNodeUri: candidateUri,
+      asOfDate,
+    });
+  }
+
+  return await client.searchLaws({ query, asOfDate });
 }
 
 /**
@@ -403,21 +499,54 @@ export function registerServiceWorker(chromeApi, deps = {}) {
 
       case MESSAGE_TYPES.SAVE_CONFIG: {
         const current = await readStoredConfig();
+        const rawPayload =
+          message.config && typeof message.config === "object"
+            ? message.config
+            : message;
         const nextBaseUrl =
-          message.baseUrl !== undefined
-            ? normalizeApiBaseUrl(message.baseUrl)
+          rawPayload.baseUrl !== undefined
+            ? normalizeApiBaseUrl(rawPayload.baseUrl)
             : current.baseUrl;
-        if (message.apiKey !== undefined && typeof message.apiKey !== "string") {
+        if (rawPayload.apiKey !== undefined && typeof rawPayload.apiKey !== "string") {
           return { ok: false, error: "apiKey must be a string." };
         }
         const nextApiKey =
-          message.apiKey !== undefined ? message.apiKey.trim() : current.apiKey;
+          rawPayload.apiKey !== undefined ? rawPayload.apiKey.trim() : current.apiKey;
 
         const nextConfig = { baseUrl: nextBaseUrl, apiKey: nextApiKey };
         await chromeApi.storage.local.set({
           [STORAGE_KEYS.CONFIG]: nextConfig,
         });
         return { ok: true, config: toPublicConfig(nextConfig) };
+      }
+
+      case MESSAGE_TYPES.TEST_CONNECTION: {
+        const current = await readStoredConfig();
+        const rawPayload =
+          message.config && typeof message.config === "object"
+            ? message.config
+            : message;
+        const testBaseUrl =
+          rawPayload.baseUrl !== undefined
+            ? normalizeApiBaseUrl(rawPayload.baseUrl)
+            : current.baseUrl;
+        if (rawPayload.apiKey !== undefined && typeof rawPayload.apiKey !== "string") {
+          return { ok: false, error: "apiKey must be a string." };
+        }
+        const testApiKey =
+          rawPayload.apiKey !== undefined && rawPayload.apiKey.trim()
+            ? rawPayload.apiKey.trim()
+            : current.apiKey;
+
+        await performLookup({
+          query: "Luật Doanh nghiệp",
+          mode: "dos-law-citation",
+          action: "search",
+          baseUrl: testBaseUrl,
+          apiKey: testApiKey,
+          requestId: generateRequestId(),
+        });
+        return { ok: true, baseUrl: testBaseUrl };
       }
 
       case MESSAGE_TYPES.GET_PENDING_LOOKUP: {
@@ -463,6 +592,29 @@ export function registerServiceWorker(chromeApi, deps = {}) {
         const rawResult = await performLookup({
           query,
           mode,
+          action: typeof message.action === "string" ? message.action : undefined,
+          tab: typeof message.tab === "string" ? message.tab : undefined,
+          taxCode: typeof message.taxCode === "string" ? message.taxCode : undefined,
+          asOfDate: typeof message.asOfDate === "string" ? message.asOfDate : undefined,
+          invoiceDate: typeof message.invoiceDate === "string" ? message.invoiceDate : undefined,
+          citedDocNumber:
+            typeof message.citedDocNumber === "string"
+              ? message.citedDocNumber
+              : typeof message.cited_doc_number === "string"
+                ? message.cited_doc_number
+                : undefined,
+          citedArticle:
+            typeof message.citedArticle === "string"
+              ? message.citedArticle
+              : typeof message.cited_article === "string"
+                ? message.cited_article
+                : undefined,
+          docUriOrNodeUri:
+            typeof message.docUriOrNodeUri === "string"
+              ? message.docUriOrNodeUri
+              : typeof message.doc_uri_or_node_uri === "string"
+                ? message.doc_uri_or_node_uri
+                : undefined,
           baseUrl,
           apiKey: storedConfig.apiKey,
           requestId,

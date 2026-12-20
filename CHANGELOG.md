@@ -6,6 +6,19 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.22.0] - 2026-12-20
+
+### Added
+- **Chrome & Edge Manifest V3 Browser Extension Starter (`examples/browser-extension/`):** Shipped zero-dependency MV3 browser extension starter for `Luat.app` across 4 Stage A deliverables + Stage B integration:
+  - **Core Selection Detector & REST v1 API Client (`src/core.mjs`, `src/api-client.mjs`):** 6-intent selection detector (`template_id`, `canonical_uri`, `mst`, `precedent`, `citation`, `keyword`), all 9 canonical REST v1 routes, strict SSRF/redirect guards, VBHN separation, `.gov.vn` / `anle.toaan.gov.vn` URL sanitizers, and fail-closed `classifyRiskGate` (`HOLD`/`REFUSE`/`WARN`/`ALLOW`) (`#311`, PR `#318`).
+  - **Manifest V3, Brand PNG Icons & Stateless Service Worker (`manifest.json`, `icons/icon-{16,48,128}.png`, `src/service-worker.mjs`):** Least-privilege MV3 permissions (zero `<all_urls>`, zero V2 keys), 5 selection context menus, `chrome.alarms` badge clearing, and stateless message routing wired to `core.mjs` & `api-client.mjs` (`#312`, PR `#319`).
+  - **Bilingual VI/EN Side Panel & Options UI (`sidepanel/`, `options/`):** CSP/XSS-safe DOM builder (zero inline scripts, zero `eval`/`innerHTML`), VBHN separation notices, verified `.gov.vn`/`anle.toaan.gov.vn` external links, and fail-closed `HOLD`/`REFUSE` risk banners (`#313`, PR `#317`).
+  - **Bilingual READMEs, Chrome Web Store / Edge Add-ons Kit & Packager (`README*.md`, `CHROMEWEBSTORE.md`, `scripts/package-extension.mjs`):** Complete store listing copy, permissions justification, privacy disclosures, and strict bundle packager (`--dry-run --strict`) excluding dev/test/store-meta files (`#314`, PR `#316`).
+- **Repo-Level E2E Browser Extension Suite (`tests/browser-extension.test.mjs`):** Full loopback HTTP mock E2E verification across config save/test, context-menu pending lookup routing, effectiveness/citation/precedent/template/risk workflows, CSP/XSS hygiene, and strict dry-run packaging (`#315`).
+
+### Changed
+- **CI & Validator Wiring, GitBook Docs Sync, Docs Portal Rebuild & Atomic Version Bump (`0.21.0 -> 0.22.0`):** Wired `examples/browser-extension/test/*.test.mjs` and `tests/browser-extension.test.mjs` into `.github/workflows/ci.yml` and `scripts/validate-specs.mjs`, documented `examples/browser-extension/` across VI/EN GitBook & root docs, synced `docs/en/**`, rebuilt `site/**`, and bumped all 17+ version anchors + browser extension manifests (`validate-package-manifests.mjs`) to `0.22.0` (`#315`).
+
 ## [0.21.0] - 2026-12-20
 
 ### Added

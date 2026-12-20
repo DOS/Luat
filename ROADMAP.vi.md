@@ -19,7 +19,7 @@ Tài liệu này theo dõi lộ trình phát triển của **Hệ sinh thái M�
 
 ---
 
-## Các cột mốc đã phát hành (`v0.1.0` – `v0.21.0`)
+## Các cột mốc đã phát hành (`v0.1.0` – `v0.22.0`)
 
 ### `v0.1.0` (2026-12-11) — Nền tảng Đặc tả, MCP, SDK TypeScript/Python & Conformance
 - Thiết lập cấu trúc repository Closed Core + Open Ecosystem (`Apache-2.0`) và kiểm tra ranh giới tự động.
@@ -245,6 +245,18 @@ Toàn bộ các hạng mục của đợt phát hành `v0.8.0` đã hoàn tất 
 | **Python CLI `templates` & `precedents` + Bộ kiểm tra ngoại tuyến (`sdks/python/`)** | [`#303`](https://github.com/DOS/Luat/issues/303) (PR `#308`) | **Shipped:** Bổ sung đồng nhất 100% lệnh Python `dos-law-check templates` & `precedents`, bộ kiểm tra ngoại tuyến, kiểm soát xung đột cờ và ẩn bí mật. |
 | **Docs Portal Đếm động, Liên kết `docs.luat.app` & Trình kiểm tra Mã biểu mẫu/URL chính thức (`site/`)** | [`#304`](https://github.com/DOS/Luat/issues/304) (PR `#309`) | **Shipped:** Tự động đọc số tuyến OpenAPI/công cụ MCP từ đặc tả, gắn liên kết `docs.luat.app` và bổ sung trình kiểm tra mã biểu mẫu & URL `*.gov.vn`/`vbpl.vn`/`quochoi.vn` phía trình duyệt. |
 | **Wave `v0.21.0` CI GitBook, Đồng bộ Tài liệu CLI, Dựng lại Docs Portal & chuẩn bị `0.21.0`** | [`#305`](https://github.com/DOS/Luat/issues/305) | **Shipped:** Gắn `scripts/sync-gitbook-docs.mjs --check` vào CI, cập nhật hướng dẫn CLI `templates`/`precedents` song ngữ VI/EN, dựng lại `site/**` & `docs/en/**`, và nâng toàn bộ 17+ điểm neo phiên bản lên `0.21.0`. |
+
+---
+
+### `v0.22.0` (2026-12-20) — Tiện ích Trình duyệt Chrome & Edge Manifest V3 (`Luat.app`)
+
+| Hạng mục | Issue | Phạm vi & Trạng thái |
+| --- | --- | --- |
+| **Lõi nhận diện vùng chọn & Client REST v1 (`examples/browser-extension/src/`)** | [`#311`](https://github.com/DOS/Luat/issues/311) (PR `#318`) | **Shipped:** Module ESM không phụ thuộc ngoài: nhận diện 6 ý định, 9 tuyến REST v1, chống SSRF/redirect, tách biệt VBHN, lọc URL `*.gov.vn`/`anle.toaan.gov.vn` và cổng rủi ro fail-closed `classifyRiskGate`. |
+| **Manifest V3, Biểu tượng PNG & Service Worker phi trạng thái (`examples/browser-extension/`)** | [`#312`](https://github.com/DOS/Luat/issues/312) (PR `#319`) | **Shipped:** `manifest.json` chuẩn MV3 (không `<all_urls>`, không khóa V2), bộ icon PNG 16/48/128, 5 menu ngữ cảnh bôi đen, xóa badge qua `chrome.alarms` và xử lý thông điệp phi trạng thái. |
+| **Giao diện Side Panel & Options song ngữ VI/EN an toàn CSP/XSS (`examples/browser-extension/`)** | [`#313`](https://github.com/DOS/Luat/issues/313) (PR `#317`) | **Shipped:** Side Panel 4 tab & trang Cài đặt không inline script / không `innerHTML`, song ngữ VI/EN, cảnh báo tách biệt VBHN và banner rủi ro fail-closed `HOLD`/`REFUSE`. |
+| **README song ngữ, Hồ sơ xuất bản `CHROMEWEBSTORE.md` & Script đóng gói (`examples/browser-extension/`)** | [`#314`](https://github.com/DOS/Luat/issues/314) (PR `#316`) | **Shipped:** Bộ hồ sơ Chrome Web Store / Edge Add-ons, giải trình quyền, chính sách quyền riêng tư và công cụ đóng gói `package-extension.mjs --dry-run --strict`. |
+| **Wave `v0.22.0` Kiểm thử E2E, CI Wiring, Đồng bộ GitBook/Docs Portal & chuẩn bị `0.22.0`** | [`#315`](https://github.com/DOS/Luat/issues/315) | **Shipped:** Kết nối `core.mjs`/`api-client.mjs` vào `service-worker.mjs`, thêm `tests/browser-extension.test.mjs`, gắn CI & `validate-specs.mjs`, đồng bộ `docs/en/**` & `site/**` và nâng toàn bộ 17+ điểm neo phiên bản lên `0.22.0`. |
 
 ---
 

@@ -2,7 +2,7 @@
 
 Copy-paste snippets for submitting **DOS Legal Core (Vietnamese Law MCP)** to community MCP directories (such as `punkpeye/awesome-mcp-servers`, `wong2/awesome-mcp-servers`, `appcypher/awesome-mcp-servers`, and curated legal-AI lists).
 
-- **Official MCP Registry ID:** `ai.dos/law` (`v0.21.0`)
+- **Official MCP Registry ID:** `ai.dos/law` (`v0.22.0`)
 - **Direct Streamable HTTP Endpoint:** `https://api.dos.ai/mcp/law` (`MCP 2025-03-26`)
 - **REST API Base URL:** `https://api.dos.ai/v1/law` (**31 OpenAPI 3.1.0 routes**)
 - **Landing & Docs:** [https://luat.app/api-mcp](https://luat.app/api-mcp)

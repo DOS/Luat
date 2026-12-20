@@ -14,7 +14,7 @@ Chào mừng bạn đến với **Trung tâm Tài liệu chính thức của Lua
 
 ---
 
-## Toàn cảnh Hệ sinh thái (`v0.21.0`)
+## Toàn cảnh Hệ sinh thái (`v0.22.0`)
 
 | Nhóm năng lực | Quy mô hiện có | Tài liệu chi tiết |
 |---|---|---|
@@ -23,7 +23,7 @@ Chào mừng bạn đến với **Trung tâm Tài liệu chính thức của Lua
 | **SDK chính thức (Zero-Dep)** | **7 ngôn ngữ:** TypeScript (`@dos.ai/law`), Python (`dos-law`), Go (`sdks/go`), PHP (`dos-ai/law`), C#/.NET (`Dos.Law`), Java 17+/Kotlin (`ai.dos:dos-law`), Rust (`dos-law`) + CLI `dos-law-check` | [7 SDK & CLI `dos-law-check`](./ecosystem/sdks.md) |
 | **AI Connectors & Agent Skills** | **13+ AI Connectors** (Claude.ai, ChatGPT, Gemini, Claude Code Plugin, Cursor, Antigravity, VS Code...) + **10 Agent Skills** pháp lý Việt Nam | [AI Connectors & 10 Agent Skills](./ecosystem/ai-connectors-and-skills.md) |
 | **Tự động hóa & CI/CD** | **4 nền tảng No-Code** (n8n, Make.com, Zapier, Dify/Flowise), Google Sheets, Excel Office Scripts + **3 GitHub Actions tái sử dụng** | [Tự động hóa & GitHub Actions](./ecosystem/automation-workflows.md) |
-| **ERP, Chat Bot & IDE** | **3 ERP Việt Nam** (MISA meInvoice, Bravo, Odoo `l10n_vn`), **5 Chat Bot** (Telegram, Zalo OA, Slack/Lark, Discord, MS Teams), 5 Enterprise Starters, **VS Code & Raycast** | [ERP Việt Nam, 5 Chat Bot & IDE](./ecosystem/erp-bots-ide.md) |
+| **ERP, Chat Bot, Trình duyệt & IDE** | **3 ERP Việt Nam** (MISA meInvoice, Bravo, Odoo `l10n_vn`), **5 Chat Bot** (Telegram, Zalo OA, Slack/Lark, Discord, MS Teams), 5 Enterprise Starters, **Chrome/Edge MV3 Extension**, **VS Code & Raycast** | [ERP Việt Nam, 5 Chat Bot & IDE](./ecosystem/erp-bots-ide.md) |
 | **Giám sát Production** | **OpenTelemetry** (`dos.law.*`), ẩn PII/bí mật, SLO, PromQL & mẫu OTLP cho TS, Python, Go | [OpenTelemetry & SLO](./observability.md) |
 
 ---
@@ -51,7 +51,7 @@ Chào mừng bạn đến với **Trung tâm Tài liệu chính thức của Lua
 - [7 SDK không phụ thuộc ngoài & CLI `dos-law-check`](./ecosystem/sdks.md) — TypeScript, Python, Go, PHP, .NET, Java/Kotlin, Rust và bộ kiểm thử chuẩn hóa 7 SDK.
 - [AI Connectors & 10 Agent Skills](./ecosystem/ai-connectors-and-skills.md) — Claude.ai, ChatGPT, Gemini, 13 client cục bộ, Claude Code Plugin, AI Rules và 10 Agent Skills (gồm `vn-regulatory-impact`, `vn-precedent-research` & `vn-legal-templates`).
 - [Tự động hóa No-Code, Bảng tính & 3 GitHub Actions](./ecosystem/automation-workflows.md) — n8n, Make.com, Zapier, Dify, Flowise, Google Sheets, Excel Office Scripts, `audit-citations`, `legal-watch-digest` và `vendor-risk-gate`.
-- [ERP Việt Nam, 5 Chat Bot, Enterprise Starters & IDE](./ecosystem/erp-bots-ide.md) — MISA/Bravo/Odoo, 5 Chat Bot (Telegram/Zalo OA/Slack-Lark hỗ trợ `/anle`, `/mst`, `/hoadon`; Discord & Microsoft Teams), 5 khung backend và VS Code / Raycast.
+- [ERP Việt Nam, 5 Chat Bot, Enterprise Starters & IDE](./ecosystem/erp-bots-ide.md) — MISA/Bravo/Odoo, 5 Chat Bot (Telegram/Zalo OA/Slack-Lark hỗ trợ `/anle`, `/mst`, `/hoadon`; Discord & Microsoft Teams), 5 khung backend, **Chrome/Edge MV3 Extension** và VS Code / Raycast.
 
 ### MCP, Tích hợp AI Framework & Chuẩn Kỹ thuật
 - [Tài liệu 18 công cụ MCP (`mcp-tools.md`)](./mcp-tools.md) & [Official MCP Registry (`mcp-registry.md`)](./mcp-registry.md)
