@@ -1,0 +1,549 @@
+{
+  "name": "DOS Legal Watch — Regulatory Impact & Precedents Watch",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "dos-regulatory-impact-watch",
+        "responseMode": "responseNode",
+        "options": {
+          "rawBody": true
+        }
+      },
+      "id": "50000000-0000-4000-8000-000000000001",
+      "name": "Legal Watch Webhook",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        200,
+        360
+      ],
+      "webhookId": "dos-regulatory-impact-precedents-watch"
+    },
+    {
+      "parameters": {
+        "jsCode": "const crypto = require('crypto');\n\nconst DEFAULT_TOLERANCE_SECONDS = 300;\nconst MIN_SECRET_LENGTH = 16;\nconst SIGNATURE_PREFIX = 'v1=';\nconst UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;\nconst INTEGER_RE = /^[0-9]+$/;\nconst HEX_64_RE = /^[0-9a-f]{64}$/;\nconst PLACEHOLDER_SECRET_RE = /^(?:<.*>|replace[_-]?me|changeme|your[_-]?webhook[_-]?secret|dos[_-]?webhook[_-]?secret|example|placeholder|test[_-]?secret|dummy|secret[_-]?here)/i;\n\nfunction fail(code, reason, extra = {}) {\n  return [{ json: { valid: false, code, reason, ...extra } }];\n}\n\nfunction getSingleHeader(headers, targetName) {\n  const lower = targetName.toLowerCase();\n  const matchedValues = [];\n  for (const [k, v] of Object.entries(headers || {})) {\n    if (k.toLowerCase() !== lower || v === undefined || v === null) continue;\n    if (Array.isArray(v)) {\n      for (const part of v) matchedValues.push(String(part));\n    } else {\n      matchedValues.push(String(v));\n    }\n  }\n  if (matchedValues.length > 1) {\n    return { ok: false, reason: `duplicate_${lower}_header` };\n  }\n  const rawVal = matchedValues[0];\n  if (typeof rawVal === 'string' && rawVal.includes(',')) {\n    return { ok: false, reason: `duplicate_${lower}_header` };\n  }\n  return { ok: true, value: rawVal ? rawVal.trim() : undefined };\n}\n\nconst secret = ($env.DOS_WEBHOOK_SECRET || $env.DOS_LEGAL_WEBHOOK_SECRET || '').trim();\nif (!secret || secret.length < MIN_SECRET_LENGTH || PLACEHOLDER_SECRET_RE.test(secret) || secret.includes('<') || secret.includes('>')) {\n  return fail('WEBHOOK_SIGNATURE_INVALID', 'missing_short_or_placeholder_DOS_WEBHOOK_SECRET');\n}\n\nconst item = $input.first() || {};\nconst reqJson = item.json || {};\nconst headers = reqJson.headers || {};\n\nconst tsHeader = getSingleHeader(headers, 'x-dos-legal-timestamp');\nif (!tsHeader.ok) return fail('WEBHOOK_SIGNATURE_INVALID', tsHeader.reason);\n\nconst deliveryHeader = getSingleHeader(headers, 'x-dos-legal-delivery-id');\nif (!deliveryHeader.ok) return fail('WEBHOOK_SIGNATURE_INVALID', deliveryHeader.reason);\n\nconst sigHeader = getSingleHeader(headers, 'x-dos-legal-signature');\nif (!sigHeader.ok) return fail('WEBHOOK_SIGNATURE_INVALID', sigHeader.reason);\n\nconst rawTimestamp = tsHeader.value;\nconst deliveryId = deliveryHeader.value;\nconst signature = sigHeader.value;\n\nif (!rawTimestamp) return fail('WEBHOOK_SIGNATURE_INVALID', 'missing_timestamp_header');\nif (!deliveryId) return fail('WEBHOOK_SIGNATURE_INVALID', 'missing_delivery_id_header');\nif (!UUID_RE.test(deliveryId)) return fail('WEBHOOK_SIGNATURE_INVALID', 'invalid_delivery_id_uuid');\nif (!signature) return fail('WEBHOOK_SIGNATURE_INVALID', 'missing_signature_header');\nif (!INTEGER_RE.test(rawTimestamp)) return fail('WEBHOOK_SIGNATURE_INVALID', 'invalid_timestamp_format');\n\nconst timestamp = Number.parseInt(rawTimestamp, 10);\nif (!Number.isSafeInteger(timestamp) || timestamp <= 0) {\n  return fail('WEBHOOK_SIGNATURE_INVALID', 'invalid_timestamp_value');\n}\n\nconst nowSeconds = Math.floor(Date.now() / 1000);\nif (Math.abs(nowSeconds - timestamp) > DEFAULT_TOLERANCE_SECONDS) {\n  return fail('WEBHOOK_REPLAY_EXPIRED', 'timestamp_outside_300s_window', { delivery_id: deliveryId, timestamp });\n}\n\nif (!signature.startsWith(SIGNATURE_PREFIX)) {\n  return fail('WEBHOOK_SIGNATURE_INVALID', 'invalid_signature_version', { delivery_id: deliveryId, timestamp });\n}\nconst providedHex = signature.slice(SIGNATURE_PREFIX.length);\nif (!HEX_64_RE.test(providedHex)) {\n  return fail('WEBHOOK_SIGNATURE_INVALID', 'invalid_signature_format', { delivery_id: deliveryId, timestamp });\n}\n\nlet rawBodyBuffer;\nif (item.binary && item.binary.data) {\n  rawBodyBuffer = await this.helpers.getBinaryDataBuffer(0, 'data');\n} else if (typeof reqJson.rawBody === 'string') {\n  rawBodyBuffer = Buffer.from(reqJson.rawBody, 'utf8');\n} else if (Buffer.isBuffer(reqJson.rawBody)) {\n  rawBodyBuffer = reqJson.rawBody;\n} else {\n  return fail('WEBHOOK_SIGNATURE_INVALID', 'missing_raw_body_enable_webhook_rawBody', { delivery_id: deliveryId, timestamp });\n}\n\nconst signedPayload = Buffer.concat([\n  Buffer.from(`${timestamp}.`, 'utf8'),\n  rawBodyBuffer,\n]);\nconst expectedHex = crypto\n  .createHmac('sha256', secret)\n  .update(signedPayload)\n  .digest('hex');\n\nconst expectedBuf = Buffer.from(expectedHex, 'hex');\nconst providedBuf = Buffer.from(providedHex, 'hex');\nif (expectedBuf.length !== providedBuf.length || !crypto.timingSafeEqual(expectedBuf, providedBuf)) {\n  return fail('WEBHOOK_SIGNATURE_INVALID', 'signature_mismatch', { delivery_id: deliveryId, timestamp });\n}\n\nlet event;\ntry {\n  event = JSON.parse(rawBodyBuffer.toString('utf8'));\n} catch {\n  return fail('WEBHOOK_SIGNATURE_INVALID', 'invalid_json_body', { delivery_id: deliveryId, timestamp });\n}\n\nconst staticData = $getWorkflowStaticData('global');\nif (!Array.isArray(staticData.seenDeliveryIds)) {\n  staticData.seenDeliveryIds = [];\n}\nconst isDuplicate = staticData.seenDeliveryIds.includes(deliveryId);\nif (!isDuplicate) {\n  staticData.seenDeliveryIds.push(deliveryId);\n  if (staticData.seenDeliveryIds.length > 1000) {\n    staticData.seenDeliveryIds = staticData.seenDeliveryIds.slice(-1000);\n  }\n}\n\nreturn [{\n  json: {\n    valid: true,\n    is_duplicate: isDuplicate,\n    delivery_id: deliveryId,\n    timestamp,\n    event,\n  },\n}];"
+      },
+      "id": "50000000-0000-4000-8000-000000000002",
+      "name": "Verify HMAC-SHA256 Signature",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        440,
+        360
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "cond-sig-valid",
+              "leftValue": "={{ $json.valid }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "50000000-0000-4000-8000-000000000003",
+      "name": "IF Signature Valid",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [
+        680,
+        360
+      ]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify({ error: $json.code || 'WEBHOOK_SIGNATURE_INVALID', reason: $json.reason || 'invalid_signature' }) }}",
+        "options": {
+          "responseCode": 401
+        }
+      },
+      "id": "50000000-0000-4000-8000-000000000004",
+      "name": "Respond 401 Unauthorized",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        920,
+        500
+      ]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify({ status: $json.is_duplicate ? 'duplicate' : 'accepted', delivery_id: $json.delivery_id, event_type: $json.event?.event_type || null }) }}",
+        "options": {
+          "responseCode": 200
+        }
+      },
+      "id": "50000000-0000-4000-8000-000000000005",
+      "name": "Respond 200 OK",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        920,
+        240
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "cond-not-dup",
+              "leftValue": "={{ !$('Verify HMAC-SHA256 Signature').first().json.is_duplicate }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "50000000-0000-4000-8000-000000000006",
+      "name": "IF Not Duplicate Delivery",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [
+        1140,
+        240
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const ISO_DATE_RE = /^\\d{4}-\\d{2}-\\d{2}$/;\nconst UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;\nconst ALLOWED_ENTITY_TYPES = new Set(['sme', 'hkd', 'llc', 'jsc', 'fdi', 'individual', 'other']);\n\nconst verified = $('Verify HMAC-SHA256 Signature').first()?.json ?? {};\nconst ev = verified.event || {};\n\nconst rawNodeUri = typeof ev.node_uri === 'string' && ev.node_uri.trim().length >= 8 ? ev.node_uri.trim() : null;\nconst rawDocUri = typeof ev.doc_uri === 'string' && ev.doc_uri.trim().length >= 8 ? ev.doc_uri.trim() : null;\n\nfunction toDocUri(uri) {\n  if (!uri) return null;\n  const idx = uri.indexOf('/art-');\n  return idx > 0 ? uri.slice(0, idx) : uri;\n}\n\nconst caseLawDocUri = rawDocUri ? toDocUri(rawDocUri) : toDocUri(rawNodeUri);\nconst hasTargetUri = Boolean(rawNodeUri || caseLawDocUri);\n\nconst todayIso = new Date().toISOString().slice(0, 10);\nconst dateB = typeof ev.effective_from === 'string' && ISO_DATE_RE.test(ev.effective_from.trim())\n  ? ev.effective_from.trim()\n  : todayIso;\n\nfunction subtractDays(isoDate, days) {\n  const dt = new Date(`${isoDate}T00:00:00Z`);\n  if (Number.isNaN(dt.getTime())) return isoDate;\n  dt.setUTCDate(dt.getUTCDate() - days);\n  return dt.toISOString().slice(0, 10);\n}\n\nconst dateA = typeof ev.previous_effective_date === 'string' && ISO_DATE_RE.test(ev.previous_effective_date.trim()) && ev.previous_effective_date.trim() <= dateB\n  ? ev.previous_effective_date.trim()\n  : subtractDays(dateB, 30);\n\nconst envProfileId = ($env.DOS_ENTITY_PROFILE_ID || '').trim();\nconst envProjectId = ($env.DOS_PROJECT_ID || '').trim();\nconst envEntityType = ($env.DOS_ENTITY_TYPE || 'sme').trim().toLowerCase();\nconst entityType = ALLOWED_ENTITY_TYPES.has(envEntityType) ? envEntityType : 'sme';\n\nconst domains = Array.isArray(ev.domains)\n  ? ev.domains.map((d) => String(d).trim()).filter(Boolean).slice(0, 20)\n  : [];\n\nlet impactRequest = null;\nif (hasTargetUri) {\n  impactRequest = {\n    ...(rawNodeUri ? { node_uri: rawNodeUri } : { doc_uri: caseLawDocUri }),\n    date_a: dateA,\n    date_b: dateB,\n    ...(UUID_RE.test(envProfileId)\n      ? { entity_profile_id: envProfileId }\n      : UUID_RE.test(envProjectId)\n        ? { project_id: envProjectId }\n        : { entity_profile: { entity_type: entityType } }),\n    ...(domains.length > 0 ? { domains } : {}),\n  };\n}\n\nreturn [{\n  json: {\n    delivery_id: verified.delivery_id,\n    has_target_uri: hasTargetUri,\n    node_uri: rawNodeUri,\n    doc_uri: caseLawDocUri,\n    date_a: dateA,\n    date_b: dateB,\n    impact_request: impactRequest,\n    case_law_doc_uri: caseLawDocUri,\n  },\n}];"
+      },
+      "id": "50000000-0000-4000-8000-000000000007",
+      "name": "Prepare Impact & Precedents Queries",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1360,
+        180
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "cond-has-uri",
+              "leftValue": "={{ $json.has_target_uri }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "50000000-0000-4000-8000-000000000008",
+      "name": "IF Has Target URI",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [
+        1580,
+        180
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.dos.ai/v1/law/compliance/impact",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Accept",
+              "value": "application/json"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($json.impact_request) }}",
+        "options": {
+          "timeout": 30000,
+          "response": {
+            "response": {
+              "fullResponse": true,
+              "neverError": true
+            }
+          }
+        }
+      },
+      "id": "50000000-0000-4000-8000-000000000009",
+      "name": "Assess Regulatory Impact (POST /compliance/impact)",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1820,
+        120
+      ],
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "DOS_LAW_BEARER_AUTH",
+          "name": "DOS Law API Key (Bearer)"
+        }
+      },
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "method": "GET",
+        "url": "https://api.dos.ai/v1/law/case-law",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendQuery": true,
+        "queryParameters": {
+          "parameters": [
+            {
+              "name": "doc_uri",
+              "value": "={{ $('Prepare Impact & Precedents Queries').first().json.case_law_doc_uri }}"
+            },
+            {
+              "name": "limit",
+              "value": "5"
+            }
+          ]
+        },
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Accept",
+              "value": "application/json"
+            }
+          ]
+        },
+        "options": {
+          "timeout": 30000,
+          "response": {
+            "response": {
+              "fullResponse": true,
+              "neverError": true
+            }
+          }
+        }
+      },
+      "id": "50000000-0000-4000-8000-000000000010",
+      "name": "Search Linked Precedents (GET /case-law)",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        2080,
+        120
+      ],
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "DOS_LAW_BEARER_AUTH",
+          "name": "DOS Law API Key (Bearer)"
+        }
+      },
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "jsCode": "const CANONICAL_ANLE_PREFIX = 'https://anle.toaan.gov.vn/';\nconst VALID_IMPACT_BASES = new Set(['mapped_obligations', 'unmapped_text_change', 'no_change']);\nconst CASE_LAW_STATUS_VI = {\n  active: 'Đang áp dụng (active)',\n  superseded: 'Đã bị thay thế (superseded)',\n  revoked: 'Đã bị bãi bỏ (revoked)',\n};\nconst IMPACT_LEVEL_VI = {\n  none: 'Không ảnh hưởng (none)',\n  low: 'Thấp (low)',\n  medium: 'Trung bình (medium)',\n  high: 'Cao (high)',\n  critical: 'Nghiêm trọng (critical)',\n};\n\nfunction isConsolidatedLegalDocRef(docUri, docNumber) {\n  const uri = typeof docUri === 'string' ? docUri.trim().toLowerCase() : '';\n  const num = typeof docNumber === 'string' ? docNumber.trim().toUpperCase() : '';\n  return uri.startsWith('vn/vbhn/') || uri.includes('/vbhn/') || /\\bVBHN\\b/.test(num);\n}\n\nfunction unwrapHttp(nodeOutput) {\n  if (!nodeOutput || typeof nodeOutput !== 'object') {\n    return { ok: false, statusCode: null, body: null, error: 'missing_response' };\n  }\n  if (typeof nodeOutput.statusCode === 'number') {\n    const body = nodeOutput.body && typeof nodeOutput.body === 'object' ? nodeOutput.body : null;\n    const ok = nodeOutput.statusCode >= 200 && nodeOutput.statusCode < 300 && body !== null && !body.error;\n    return { ok, statusCode: nodeOutput.statusCode, body, error: ok ? null : (body?.error?.code || `HTTP_${nodeOutput.statusCode}`) };\n  }\n  if (nodeOutput.error) {\n    return { ok: false, statusCode: null, body: nodeOutput, error: nodeOutput.error?.code || 'UPSTREAM_ERROR' };\n  }\n  return { ok: true, statusCode: 200, body: nodeOutput, error: null };\n}\n\nfunction escapeHtml(text) {\n  return String(text)\n    .replace(/&/g, '&amp;')\n    .replace(/</g, '&lt;')\n    .replace(/>/g, '&gt;')\n    .replace(/\"/g, '&quot;');\n}\n\nfunction safeNodeFirst(name) {\n  try {\n    return $(name).first()?.json ?? null;\n  } catch {\n    return null;\n  }\n}\n\nconst verified = safeNodeFirst('Verify HMAC-SHA256 Signature') || {};\nconst queryCtx = safeNodeFirst('Prepare Impact & Precedents Queries') || {};\nconst ev = verified.event || {};\n\nconst impactRaw = queryCtx.has_target_uri ? safeNodeFirst('Assess Regulatory Impact (POST /compliance/impact)') : null;\nconst caseLawRaw = queryCtx.has_target_uri ? safeNodeFirst('Search Linked Precedents (GET /case-law)') : null;\n\nconst impactHttp = queryCtx.has_target_uri ? unwrapHttp(impactRaw) : { ok: false, statusCode: null, body: null, error: 'no_target_uri' };\nconst caseLawHttp = queryCtx.has_target_uri ? unwrapHttp(caseLawRaw) : { ok: false, statusCode: null, body: null, error: 'no_target_uri' };\n\nconst operativeAmendingActs = [];\nconst consolidatedReferences = [];\nconst seenConsolidated = new Set();\nconst warnings = [];\n\nfunction pushConsolidated(docUri, docNumber, effectiveDate) {\n  const uri = docUri || null;\n  const num = docNumber || null;\n  if (!uri && !num) return;\n  const key = `${uri || ''}|${num || ''}`;\n  if (seenConsolidated.has(key)) return;\n  seenConsolidated.add(key);\n  consolidatedReferences.push({ doc_uri: uri, doc_number: num, effective_date: effectiveDate || null });\n}\n\nlet impactSummary = null;\nif (impactHttp.ok && impactHttp.body) {\n  const imp = impactHttp.body;\n  const diff = imp.diff_summary || {};\n  const basis = typeof imp.impact_basis === 'string' ? imp.impact_basis : null;\n\n  for (const act of Array.isArray(diff.operative_amending_acts) ? diff.operative_amending_acts : []) {\n    if (isConsolidatedLegalDocRef(act?.doc_uri, act?.doc_number)) {\n      pushConsolidated(act.doc_uri, act.doc_number, act.effective_date);\n      warnings.push(`Tách riêng VBHN (${act.doc_number || act.doc_uri}) khỏi danh sách văn bản sửa đổi trực tiếp.`);\n    } else if (act && act.doc_uri) {\n      operativeAmendingActs.push({\n        doc_uri: act.doc_uri,\n        doc_number: act.doc_number || null,\n        effective_date: act.effective_date || null,\n        relation_type: act.relation_type || 'amends',\n      });\n    }\n  }\n\n  if (diff.consolidated_source_doc_uri || diff.consolidated_source_doc_number) {\n    pushConsolidated(\n      diff.consolidated_source_doc_uri,\n      diff.consolidated_source_doc_number,\n      diff.consolidated_source_effective_date,\n    );\n  }\n\n  if (basis === 'unmapped_text_change') {\n    warnings.push('[FAIL-CLOSED] Văn bản thay đổi nội dung nhưng chưa ánh xạ đủ nghĩa vụ tuân thủ (unmapped_text_change) — bắt buộc luật sư/pháp chế rà soát thủ công, KHÔNG coi là rủi ro thấp.');\n  } else if (!basis || !VALID_IMPACT_BASES.has(basis)) {\n    warnings.push('[FAIL-CLOSED] Thiếu hoặc không nhận diện được impact_basis — bắt buộc pháp chế rà soát thủ công.');\n  }\n\n  if (Array.isArray(imp.warnings)) {\n    for (const w of imp.warnings) {\n      if (typeof w === 'string' && w.trim()) warnings.push(w.trim());\n    }\n  }\n\n  impactSummary = {\n    target_uri: imp.target_uri || queryCtx.node_uri || queryCtx.doc_uri || null,\n    date_a: imp.date_a || queryCtx.date_a || null,\n    date_b: imp.date_b || queryCtx.date_b || null,\n    impact_level: imp.impact_level || 'unknown',\n    impact_basis: basis || 'unknown',\n    human_review_required: true,\n    added_obligations_count: Array.isArray(imp.added_obligations) ? imp.added_obligations.length : 0,\n    modified_obligations_count: Array.isArray(imp.modified_obligations) ? imp.modified_obligations.length : 0,\n    removed_obligations_count: Array.isArray(imp.removed_obligations) ? imp.removed_obligations.length : 0,\n    action_items: Array.isArray(imp.action_items) ? imp.action_items.slice(0, 5) : [],\n  };\n} else if (queryCtx.has_target_uri) {\n  warnings.push(`[FAIL-CLOSED] Không thể truy vấn /compliance/impact (${impactHttp.error || 'unknown'}) — yêu cầu pháp chế kiểm tra trực tiếp trên https://luat.app.`);\n}\n\nconst validatedPrecedents = [];\nlet rejectedNonCanonicalPrecedents = 0;\nif (caseLawHttp.ok && caseLawHttp.body && Array.isArray(caseLawHttp.body.items)) {\n  for (const p of caseLawHttp.body.items) {\n    const url = typeof p?.source_url === 'string' ? p.source_url.trim() : '';\n    if (!url.startsWith(CANONICAL_ANLE_PREFIX)) {\n      rejectedNonCanonicalPrecedents += 1;\n      continue;\n    }\n    validatedPrecedents.push({\n      precedent_number: p.precedent_number || p.slug || 'N/A',\n      title: p.title || '',\n      status: p.status || 'unknown',\n      status_vi: CASE_LAW_STATUS_VI[p.status] || String(p.status || 'unknown'),\n      source_url: url,\n    });\n  }\n  if (rejectedNonCanonicalPrecedents > 0) {\n    warnings.push(`Đã loại ${rejectedNonCanonicalPrecedents} bản ghi án lệ không có nguồn chính thức ${CANONICAL_ANLE_PREFIX}.`);\n  }\n} else if (queryCtx.has_target_uri && caseLawHttp.error) {\n  warnings.push(`Không thể truy vấn Án lệ TANDTC (/case-law: ${caseLawHttp.error}).`);\n}\n\nconst docLabel = ev.doc_number || queryCtx.doc_uri || queryCtx.node_uri || 'Chưa gắn số hiệu';\nconst eventType = ev.event_type || 'legal.watch.event';\nconst title = `🚨 [DOS Legal Watch] Tác động pháp lý & Án lệ — ${docLabel}`;\n\nconst lines = [\n  title,\n  `• Sự kiện / Event: ${eventType}`,\n  `• Văn bản / Document: ${docLabel}${queryCtx.doc_uri ? ` (${queryCtx.doc_uri})` : ''}`,\n];\n\nif (impactSummary) {\n  const levelVi = IMPACT_LEVEL_VI[impactSummary.impact_level] || impactSummary.impact_level;\n  lines.push(`• Mức tác động / Impact: ${levelVi} | Basis: ${impactSummary.impact_basis}`);\n  lines.push(`• Giai đoạn so sánh: ${impactSummary.date_a} → ${impactSummary.date_b}`);\n  lines.push(`• Nghĩa vụ tuân thủ: +${impactSummary.added_obligations_count} mới / ~${impactSummary.modified_obligations_count} sửa đổi / -${impactSummary.removed_obligations_count} bãi bỏ`);\n  lines.push('• Rà soát pháp chế / Human Review Required: BẮT BUỘC (true)');\n}\n\nif (operativeAmendingActs.length > 0) {\n  lines.push('• Văn bản sửa đổi có hiệu lực (Operative Amending Acts):');\n  for (const act of operativeAmendingActs) {\n    lines.push(`  - ${act.doc_number || act.doc_uri} (${act.doc_uri})${act.effective_date ? ` · hiệu lực ${act.effective_date}` : ''}`);\n  }\n}\n\nif (consolidatedReferences.length > 0) {\n  lines.push('• Văn bản hợp nhất tham khảo (VBHN — CHỈ ĐỂ ĐỐI CHIẾU, KHÔNG TRÍCH DẪN NHƯ VĂN BẢN SỬA ĐỔI):');\n  for (const ref of consolidatedReferences) {\n    lines.push(`  - ${ref.doc_number || ref.doc_uri} (${ref.doc_uri || 'N/A'})${ref.effective_date ? ` · ngày ${ref.effective_date}` : ''}`);\n  }\n}\n\nif (validatedPrecedents.length > 0) {\n  lines.push(`• Án lệ TANDTC liên quan (${validatedPrecedents.length} án lệ xác thực từ anle.toaan.gov.vn):`);\n  for (const p of validatedPrecedents) {\n    lines.push(`  - ${p.precedent_number}: ${p.title} [${p.status_vi}] — ${p.source_url}`);\n  }\n} else if (queryCtx.has_target_uri) {\n  lines.push('• Án lệ TANDTC liên quan: Không ghi nhận án lệ hợp lệ gắn với doc_uri này.');\n}\n\nif (impactSummary && impactSummary.action_items.length > 0) {\n  lines.push('• Hành động khuyến nghị:');\n  for (const act of impactSummary.action_items) {\n    lines.push(`  - ${act}`);\n  }\n}\n\nif (warnings.length > 0) {\n  lines.push(`• Cảnh báo / Warnings: ${warnings.join(' | ')}`);\n}\n\nlines.push(`• Mã giao nhận / Delivery ID: ${verified.delivery_id || 'N/A'}`);\n\nconst alertText = lines.join('\\n');\nconst zaloText = alertText.length > 1900 ? `${alertText.slice(0, 1897)}...` : alertText;\nconst emailSubject = `[DOS Legal Watch] Tác động pháp lý & Án lệ — ${docLabel}`;\nconst emailHtml = `<div style=\"font-family:sans-serif;line-height:1.5\"><h3>${escapeHtml(title)}</h3><p>${lines.slice(1).map((l) => escapeHtml(l)).join('<br>')}</p></div>`;\n\nreturn [{\n  json: {\n    delivery_id: verified.delivery_id || null,\n    event_type: eventType,\n    doc_uri: queryCtx.doc_uri || null,\n    human_review_required: true,\n    impact_summary: impactSummary,\n    operative_amending_acts: operativeAmendingActs,\n    consolidated_references: consolidatedReferences,\n    precedents: validatedPrecedents,\n    rejected_non_canonical_precedents: rejectedNonCanonicalPrecedents,\n    warnings,\n    alert_text: alertText,\n    slack_text: alertText,\n    telegram_text: alertText,\n    zalo_text: zaloText,\n    email_subject: emailSubject,\n    email_html: emailHtml,\n  },\n}];"
+      },
+      "id": "50000000-0000-4000-8000-000000000011",
+      "name": "Format Compliance & Precedents Alert",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2340,
+        200
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.SLACK_WEBHOOK_URL }}",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ text: $json.slack_text }) }}",
+        "options": {}
+      },
+      "id": "50000000-0000-4000-8000-000000000012",
+      "name": "Slack Alert (Placeholder)",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        2620,
+        20
+      ],
+      "disabled": true
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "=https://api.telegram.org/bot{{ $env.TELEGRAM_BOT_TOKEN }}/sendMessage",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ chat_id: $env.TELEGRAM_CHAT_ID, text: $json.telegram_text, disable_web_page_preview: true }) }}",
+        "options": {}
+      },
+      "id": "50000000-0000-4000-8000-000000000013",
+      "name": "Telegram Alert (Placeholder)",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        2620,
+        160
+      ],
+      "disabled": true
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://openapi.zalo.me/v3.0/oa/message/cs",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "access_token",
+              "value": "={{ $env.ZALO_OA_ACCESS_TOKEN }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ recipient: { user_id: $env.ZALO_OA_RECIPIENT_ID }, message: { text: $json.zalo_text } }) }}",
+        "options": {}
+      },
+      "id": "50000000-0000-4000-8000-000000000014",
+      "name": "Zalo OA Alert (Placeholder)",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        2620,
+        300
+      ],
+      "disabled": true
+    },
+    {
+      "parameters": {
+        "fromEmail": "legal-watch@example.com",
+        "toEmail": "compliance-team@example.com",
+        "subject": "={{ $json.email_subject }}",
+        "html": "={{ $json.email_html }}",
+        "options": {}
+      },
+      "id": "50000000-0000-4000-8000-000000000015",
+      "name": "Email Alert (Placeholder)",
+      "type": "n8n-nodes-base.emailSend",
+      "typeVersion": 2.1,
+      "position": [
+        2620,
+        440
+      ],
+      "disabled": true
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "Legal Watch Webhook": {
+      "main": [
+        [
+          {
+            "node": "Verify HMAC-SHA256 Signature",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Verify HMAC-SHA256 Signature": {
+      "main": [
+        [
+          {
+            "node": "IF Signature Valid",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "IF Signature Valid": {
+      "main": [
+        [
+          {
+            "node": "Respond 200 OK",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Respond 401 Unauthorized",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Respond 200 OK": {
+      "main": [
+        [
+          {
+            "node": "IF Not Duplicate Delivery",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "IF Not Duplicate Delivery": {
+      "main": [
+        [
+          {
+            "node": "Prepare Impact & Precedents Queries",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        []
+      ]
+    },
+    "Prepare Impact & Precedents Queries": {
+      "main": [
+        [
+          {
+            "node": "IF Has Target URI",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "IF Has Target URI": {
+      "main": [
+        [
+          {
+            "node": "Assess Regulatory Impact (POST /compliance/impact)",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Format Compliance & Precedents Alert",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Assess Regulatory Impact (POST /compliance/impact)": {
+      "main": [
+        [
+          {
+            "node": "Search Linked Precedents (GET /case-law)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Search Linked Precedents (GET /case-law)": {
+      "main": [
+        [
+          {
+            "node": "Format Compliance & Precedents Alert",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Format Compliance & Precedents Alert": {
+      "main": [
+        [
+          {
+            "node": "Slack Alert (Placeholder)",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Telegram Alert (Placeholder)",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Zalo OA Alert (Placeholder)",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Email Alert (Placeholder)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "versionId": "50000000-0000-4000-8000-000000000099",
+  "meta": {
+    "templateCredsSetupCompleted": false
+  },
+  "tags": [
+    {
+      "name": "dos-law"
+    },
+    {
+      "name": "legal-watch"
+    },
+    {
+      "name": "regulatory-impact"
+    },
+    {
+      "name": "case-law"
+    },
+    {
+      "name": "webhook"
+    }
+  ]
+}

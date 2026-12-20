@@ -141,8 +141,10 @@ npx --package @dos.ai/law dos-law-check uri-check "vn/nd/2020/123-nd-cp/art-10/c
   - `vn-regulatory-impact` (`skills/vn-regulatory-impact/SKILL.md`): Perform deterministic before-vs-after Vietnamese regulatory impact assessments using DOS Legal Core MCP tools (`assess_regulatory_impact`, `compare_versions`, `get_law_as_of`, `check_obligations`, `verify_citation`, `check_effectiveness`) with `#11148` fail-closed `impact_basis` handling, strict separation of `operative_amending_acts` from consolidated `VBHN` (`consolidated_source_doc_*`) reference texts, immutable `version_id` citations, and `human_review_required: true`. Use for amendment gap analyses, compliance transition memos, and obligation delta audits.
   - `vn-tax-deadline-check` (`skills/vn-tax-deadline-check/SKILL.md`): Perform point-in-time Vietnamese tax, VAT, e-invoice, and filing deadline checks using DOS Legal Core MCP tools (`search_laws`, `get_article`, `get_law_as_of`, `compare_versions`, `get_related_laws`, `check_effectiveness`, `verify_citation`, `get_wiki_topic`, `get_recent_changes`, `check_obligations`, `subscribe_changes`) with strict `as_of_date`, `human_approved` rule gating, and Legal Watch alerts. Use for VAT transitions, e-invoice rules, tax thresholds, or monthly/quarterly filing schedules.
 - **No-Code Workflows & Collections (`workflows/`, `collections/`):**
+  - `workflows/n8n/invoice-vendor-risk-webhook.workflow.json`
   - `workflows/n8n/law-search-and-verify.workflow.json`
   - `workflows/n8n/legal-watch-webhook-alert.workflow.json`
+  - `workflows/n8n/regulatory-impact-and-precedents-watch.workflow.json`
   - `workflows/dify/dos-law-openapi-tool.yaml` & `workflows/dify/vn-legal-assistant.dsl.yml`
   - `workflows/make/law-search-and-verify.blueprint.json` & `workflows/make/legal-watch-webhook-alert.blueprint.json`
   - `workflows/flowise/vn-legal-agentflow.json` & `workflows/flowise/dos-law-custom-tools.json`
