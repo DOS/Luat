@@ -38,7 +38,7 @@ jobs:
     steps:
       - name: Chạy Bản tin Giám sát Pháp lý DOS
         id: watch
-        uses: DOS/Luat/actions/legal-watch-digest@main
+        uses: DOS/Luat/actions/legal-watch-digest@v0.16.0 # Nên ghim theo release tag hoặc commit SHA khi chạy production
         with:
           doc-uris: |
             vn/nd/2020/123-nd-cp
@@ -63,7 +63,7 @@ jobs:
 ### 2. Kiểm tra Canonical URI Ngoại tuyến không cần Secret (An toàn cho Fork PR)
 
 ```yaml
-      - uses: DOS/Luat/actions/legal-watch-digest@main
+      - uses: DOS/Luat/actions/legal-watch-digest@v0.16.0 # Nên ghim theo release tag hoặc commit SHA khi chạy production
         with:
           doc-uris: "vn/nd/2020/123-nd-cp, vn/bl/2015/91-2015-qh13"
           as-of-date: "2026-12-20"
@@ -94,7 +94,7 @@ Các giá trị đầu ra luôn được ghi vào `$GITHUB_OUTPUT` (kể cả kh
 | Đầu ra | Mô tả |
 | --- | --- |
 | `watched` | Tổng số Canonical ELI/AKN URI duy nhất được theo dõi. |
-| `changed` | Số URI phát hiện biến động hiệu lực hoặc tác động quy định (`0` ở chế độ ngoại tuyến). |
+| `changed` | Số URI phát hiện biến động trong khung trượt 30 ngày (`modifying_edges` có hiệu lực trong `[as-of-date - 30 ngày, as-of-date]`, trạng thái `expired`/`not_yet_effective`, hoặc có thay đổi từ `/compliance/impact`; `0` ở chế độ ngoại tuyến). |
 | `precedents` | Số Án lệ TANDTC hợp lệ duy nhất liên kết với các URI đang theo dõi (`0` ở chế độ ngoại tuyến). |
 | `report-json` | Báo cáo JSON có cấu trúc được ghi an toàn qua delimiter đa dòng ngẫu nhiên (gồm `effectiveness`, `impact` tách riêng `operative_amending_acts` / `consolidated_reference_docs`, `precedents`, và `human_review_required: true`). |
 
@@ -103,7 +103,7 @@ Các giá trị đầu ra luôn được ghi vào `$GITHUB_OUTPUT` (kể cả kh
 ## Bảo mật & Đảm bảo Chuẩn mực Pháp lý
 
 - **Không phụ thuộc thư viện ngoài:** `actions/legal-watch-digest/run-action.mjs` chỉ dùng các API chuẩn của Node 22+ (`node:crypto`, `node:fs`, `node:path`, `node:url`, `fetch` toàn cục).
-- **Chống SSRF và chặn redirect:** Chỉ cho phép `https://` hoặc loopback cục bộ (`http://127.0.0.1`, `http://localhost`, `http://[::1]`) không chứa thông tin đăng nhập; chặn host metadata đám mây và chặn HTTP redirect (`redirect: "error"`).
+- **Chống SSRF và chặn redirect:** Chỉ cho phép `https://` công khai hoặc loopback cục bộ (`http://127.0.0.1`, `http://localhost`, `http://[::1]`) không chứa thông tin đăng nhập, query string hay fragment; chặn địa chỉ IP nội bộ/link-local (`10.0.0.0/8`, `172.16.0.0/12`, `192.168.0.0/16`, `169.254.0.0/16`, `fc00::/7`, `fe80::/10`, `::ffff:*`), host metadata đám mây (`metadata.google.internal`) và chặn HTTP redirect (`redirect: "error"`).
 - **Che bí mật tự động:** Tự động che (`[REDACTED]`) mọi `api-key`, `Bearer` token, `dos_sk_...` và `whsec_...` khỏi log, annotation, `$GITHUB_OUTPUT` và `$GITHUB_STEP_SUMMARY`.
 - **Tách biệt tuyệt đối VBHN:** Văn bản hợp nhất (*VBHN*, `vn/vbhn/...`, `consolidated_source_doc_*`) tuyệt đối không bao giờ được gộp vào `operative_amending_acts` mà luôn hiển thị tách riêng là tài liệu tham chiếu không có hiệu lực sửa đổi độc lập.
 - **Xác thực nguồn Án lệ TANDTC:** Mọi bản ghi từ `/case-law` đều được kiểm tra bắt buộc có `source_url` bắt đầu bằng `https://anle.toaan.gov.vn/` và `status` hợp lệ (`active`, `superseded` hoặc `revoked`).

@@ -38,7 +38,7 @@ jobs:
     steps:
       - name: Run DOS Legal Watch Digest
         id: watch
-        uses: DOS/Luat/actions/legal-watch-digest@main
+        uses: DOS/Luat/actions/legal-watch-digest@v0.16.0 # Pin to a release tag or commit SHA in production
         with:
           doc-uris: |
             vn/nd/2020/123-nd-cp
@@ -63,7 +63,7 @@ jobs:
 ### 2. Zero-Secret Offline Canonical URI Check (Fork-Safe PR Gate)
 
 ```yaml
-      - uses: DOS/Luat/actions/legal-watch-digest@main
+      - uses: DOS/Luat/actions/legal-watch-digest@v0.16.0 # Pin to a release tag or commit SHA in production
         with:
           doc-uris: "vn/nd/2020/123-nd-cp, vn/bl/2015/91-2015-qh13"
           as-of-date: "2026-12-20"
@@ -94,7 +94,7 @@ Outputs are always written to `$GITHUB_OUTPUT` (including on error, so `if: alwa
 | Output | Description |
 | --- | --- |
 | `watched` | Total unique Canonical ELI/AKN URIs watched. |
-| `changed` | Number of watched URIs with effectiveness or regulatory impact changes detected (`0` in offline mode). |
+| `changed` | Number of watched URIs with changes in the 30-day rolling watch window (`modifying_edges` effective within `[as-of-date - 30d, as-of-date]`, `expired`/`not_yet_effective` status, or `/compliance/impact` diff/obligation delta; `0` in offline mode). |
 | `precedents` | Number of unique validated Supreme People's Court Precedents (*Án lệ TANDTC*) linked across watched URIs (`0` in offline mode). |
 | `report-json` | Structured JSON digest report written safely with a random multiline delimiter (includes `effectiveness`, `impact` with `operative_amending_acts` / `consolidated_reference_docs`, `precedents`, and `human_review_required: true`). |
 
@@ -103,7 +103,7 @@ Outputs are always written to `$GITHUB_OUTPUT` (including on error, so `if: alwa
 ## Security & Legal Integrity Guarantees
 
 - **Zero third-party runtime dependencies:** `actions/legal-watch-digest/run-action.mjs` uses built-in Node 22+ APIs only (`node:crypto`, `node:fs`, `node:path`, `node:url`, global `fetch`).
-- **Strict SSRF & redirect protection:** Only `https://` or local loopback (`http://127.0.0.1`, `http://localhost`, `http://[::1]`) URLs without embedded credentials are permitted; cloud metadata hosts and HTTP redirects (`redirect: "error"`) are blocked.
+- **Strict SSRF & redirect protection:** Only public `https://` or local loopback (`http://127.0.0.1`, `http://localhost`, `http://[::1]`) URLs without embedded credentials, query strings, or fragments are permitted; private/link-local IP literals (`10.0.0.0/8`, `172.16.0.0/12`, `192.168.0.0/16`, `169.254.0.0/16`, `fc00::/7`, `fe80::/10`, `::ffff:*`), cloud metadata hostnames (`metadata.google.internal`), and HTTP redirects (`redirect: "error"`) are blocked.
 - **Secret redaction:** `api-key`, `Bearer` tokens, `dos_sk_...`, and `whsec_...` values are automatically redacted (`[REDACTED]`) from logs, annotations, `$GITHUB_OUTPUT`, and `$GITHUB_STEP_SUMMARY`.
 - **VBHN non-operative separation:** Consolidated texts (*Văn bản hợp nhất*, `vn/vbhn/...`, `consolidated_source_doc_*`) are never promoted into `operative_amending_acts` and are always displayed separately as non-operative administrative references.
 - **Official precedent verification:** Every precedent item returned by `/case-law` is validated to carry a canonical `https://anle.toaan.gov.vn/` source URL and a recognized lifecycle status (`active`, `superseded`, or `revoked`).

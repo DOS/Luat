@@ -162,9 +162,51 @@ export function subtractIsoDays(isoDate, days) {
   return dt.toISOString().slice(0, 10);
 }
 
+function isBlockedPrivateOrMetadataHost(normalizedHost) {
+  if (
+    normalizedHost === "metadata.google.internal" ||
+    normalizedHost === "metadata.goog"
+  ) {
+    return true;
+  }
+  // IPv4 private, link-local (including 169.254.169.254), and unspecified ranges.
+  const ipv4Match = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/.exec(normalizedHost);
+  if (ipv4Match) {
+    const a = Number(ipv4Match[1]);
+    const b = Number(ipv4Match[2]);
+    if (a === 0 || a === 10 || a === 127) return true;
+    if (a === 169 && b === 254) return true;
+    if (a === 172 && b >= 16 && b <= 31) return true;
+    if (a === 192 && b === 168) return true;
+    if (a === 100 && b >= 64 && b <= 127) return true;
+  }
+  // IPv6 bracketed literals: unique-local (fc00::/7), link-local (fe80::/10),
+  // IPv4-mapped (::ffff:*), unspecified (::), and AWS IMDSv2 (fd00:ec2::254).
+  const unbracketed =
+    normalizedHost.startsWith("[") && normalizedHost.endsWith("]")
+      ? normalizedHost.slice(1, -1)
+      : normalizedHost;
+  if (unbracketed.includes(":")) {
+    if (
+      unbracketed === "::" ||
+      unbracketed === "::1" ||
+      unbracketed.startsWith("fc") ||
+      unbracketed.startsWith("fd") ||
+      unbracketed.startsWith("fe8") ||
+      unbracketed.startsWith("fe9") ||
+      unbracketed.startsWith("fea") ||
+      unbracketed.startsWith("feb") ||
+      unbracketed.startsWith("::ffff:")
+    ) {
+      return true;
+    }
+  }
+  return false;
+}
+
 /**
- * Allows HTTPS or local loopback HTTP URLs without embedded credentials.
- * Blocks cloud metadata hosts and non-loopback plain HTTP endpoints.
+ * Allows public HTTPS URLs or local loopback HTTP URLs without embedded credentials,
+ * query strings, fragments, or private/link-local/metadata IP literals.
  */
 export function isAllowedEndpointUrl(raw) {
   if (typeof raw !== "string" || raw.trim().length === 0) {
@@ -176,18 +218,18 @@ export function isAllowedEndpointUrl(raw) {
   } catch {
     return false;
   }
-  if (parsed.username || parsed.password) {
+  if (parsed.username || parsed.password || parsed.search || parsed.hash) {
     return false;
   }
-  const host = parsed.hostname.toLowerCase();
-  if (host === "169.254.169.254" || host === "metadata.google.internal") {
-    return false;
-  }
-  if (parsed.protocol === "https:") {
-    return true;
-  }
+  const host = parsed.hostname.toLowerCase().replace(/\.+$/, "");
   if (parsed.protocol === "http:") {
     return host === "127.0.0.1" || host === "localhost" || host === "::1" || host === "[::1]";
+  }
+  if (parsed.protocol === "https:") {
+    if (host === "localhost" || isBlockedPrivateOrMetadataHost(host)) {
+      return false;
+    }
+    return true;
   }
   return false;
 }
@@ -386,7 +428,7 @@ export function parseActionInputs(env = process.env) {
 
   if (!isAllowedEndpointUrl(rawBaseUrl)) {
     throw new Error(
-      "Invalid 'base-url': must use https:// or local loopback http://127.0.0.1 / http://localhost / http://[::1] without embedded credentials."
+      "Invalid 'base-url': must use public https:// or local loopback http://127.0.0.1 / http://localhost / http://[::1] without embedded credentials, query strings, or private/metadata IP literals."
     );
   }
 
@@ -449,6 +491,35 @@ export function separateOperativeFromConsolidated(diffSummary) {
           effective_date: typeof act.effective_date === "string" ? act.effective_date : null,
           relation_type: typeof act.relation_type === "string" ? act.relation_type : null,
           affected_node_uris: Array.isArray(act.affected_node_uris) ? act.affected_node_uris : [],
+        });
+      }
+    }
+
+    // Fall back to optional legacy scalar amending_doc_* if operative_amending_acts was empty.
+    if (
+      operativeActs.length === 0 &&
+      (diffSummary.amending_doc_uri || diffSummary.amending_doc_number)
+    ) {
+      if (isConsolidatedLegalDocRef(diffSummary.amending_doc_uri, diffSummary.amending_doc_number)) {
+        pushConsolidated(
+          diffSummary.amending_doc_uri,
+          diffSummary.amending_doc_number,
+          diffSummary.amendment_effective_date
+        );
+      } else {
+        operativeActs.push({
+          doc_uri:
+            typeof diffSummary.amending_doc_uri === "string" ? diffSummary.amending_doc_uri : null,
+          doc_number:
+            typeof diffSummary.amending_doc_number === "string"
+              ? diffSummary.amending_doc_number
+              : null,
+          effective_date:
+            typeof diffSummary.amendment_effective_date === "string"
+              ? diffSummary.amendment_effective_date
+              : null,
+          relation_type: null,
+          affected_node_uris: [],
         });
       }
     }
@@ -571,7 +642,7 @@ export function renderStepSummary(report) {
   ];
   if (!isOffline && report.impact_window) {
     lines.push(
-      `- **Impact Window / Khung so sánh tác động:** \`${report.impact_window.date_a}\` → \`${report.impact_window.date_b}\``
+      `- **Watch Window / Khung theo dõi:** \`${report.impact_window.date_a}\` → \`${report.impact_window.date_b}\``
     );
   }
   lines.push(
@@ -597,14 +668,21 @@ export function renderStepSummary(report) {
   const displayed = items.slice(0, MAX_SUMMARY_ROWS);
   for (const item of displayed) {
     let effCell;
-    if (isOffline) {
+    if (item.error) {
+      effCell = `**ERROR:** ${escapeMarkdownCell(item.error)}`;
+    } else if (isOffline) {
       effCell = item.is_consolidated_ref ? "OFFLINE (VBHN ref)" : "OFFLINE_VALIDATED";
     } else if (item.effectiveness) {
-      const edgeCount = item.effectiveness.modifying_edges_count ?? 0;
-      effCell =
-        edgeCount > 0
-          ? `**${item.effectiveness.effectiveness_status}** (${edgeCount} modifying edge(s))`
-          : `**${item.effectiveness.effectiveness_status}**`;
+      const recentEdges = item.effectiveness.recent_modifying_edges_count ?? 0;
+      const totalEdges = item.effectiveness.modifying_edges_count ?? 0;
+      const statusEscaped = escapeMarkdownCell(item.effectiveness.effectiveness_status);
+      if (recentEdges > 0) {
+        effCell = `**${statusEscaped}** (${recentEdges} recent / ${totalEdges} total edge(s))`;
+      } else if (totalEdges > 0) {
+        effCell = `**${statusEscaped}** (${totalEdges} historical edge(s))`;
+      } else {
+        effCell = `**${statusEscaped}**`;
+      }
     } else {
       effCell = "—";
     }
@@ -612,22 +690,22 @@ export function renderStepSummary(report) {
     let impactCell = "—";
     let vbhnCell = "—";
     if (item.impact) {
-      const basis = item.impact.impact_basis ?? "unknown";
-      const level = item.impact.impact_level ?? "unknown";
+      const basis = escapeMarkdownCell(item.impact.impact_basis ?? "unknown");
+      const level = escapeMarkdownCell(item.impact.impact_level ?? "unknown");
       const opActs = (item.impact.operative_amending_acts ?? [])
-        .map((a) => a.doc_number || a.doc_uri)
+        .map((a) => escapeMarkdownCell(a.doc_number || a.doc_uri))
         .filter(Boolean);
       const parts = [`${level} (\`${basis}\`)`];
       if (opActs.length > 0) {
         parts.push(`Operative: ${opActs.join(", ")}`);
       }
-      if (basis === "unmapped_text_change") {
+      if (item.impact.impact_basis === "unmapped_text_change") {
         parts.push("Review required / Cần rà soát");
       }
       impactCell = parts.join(" · ");
 
       const refs = (item.impact.consolidated_reference_docs ?? [])
-        .map((r) => r.doc_number || r.doc_uri)
+        .map((r) => escapeMarkdownCell(r.doc_number || r.doc_uri))
         .filter(Boolean);
       if (refs.length > 0) {
         vbhnCell = `${refs.join(", ")} (VBHN ref only)`;
@@ -640,14 +718,16 @@ export function renderStepSummary(report) {
     const precCell = isOffline
       ? "0 (offline)"
       : precList.length > 0
-        ? precList
-            .slice(0, 3)
-            .map((p) => `${p.precedent_number || p.slug} (${p.status})`)
-            .join(", ") + (precList.length > 3 ? ` +${precList.length - 3}` : "")
+        ? escapeMarkdownCell(
+            precList
+              .slice(0, 3)
+              .map((p) => `${p.precedent_number || p.slug} (${p.status})`)
+              .join(", ") + (precList.length > 3 ? ` +${precList.length - 3}` : "")
+          )
         : "0";
 
     lines.push(
-      `| \`${escapeMarkdownCell(item.uri)}\` | ${escapeMarkdownCell(effCell)} | ${escapeMarkdownCell(impactCell)} | ${escapeMarkdownCell(vbhnCell)} | ${escapeMarkdownCell(precCell)} |`
+      `| \`${escapeMarkdownCell(item.uri)}\` | ${effCell} | ${impactCell} | ${vbhnCell} | ${precCell} |`
     );
   }
 
@@ -726,6 +806,14 @@ function writeGithubSummary(summaryFile, markdown) {
   appendFileSync(summaryFile, markdown, "utf8");
 }
 
+function collectSecretList(env) {
+  return [
+    getInputEnv(env, "api-key"),
+    env.DOS_API_KEY,
+    env.DOS_LEGAL_WEBHOOK_SECRET,
+  ].filter((v) => typeof v === "string" && v.trim().length > 0);
+}
+
 /**
  * Executes the legal-watch-digest GitHub Action workflow.
  */
@@ -736,12 +824,7 @@ export async function runAction(options = {}) {
   const fetchImpl = options.fetchImpl ?? globalThis.fetch;
   const now = options.now ?? new Date();
 
-  const secretList = [
-    getInputEnv(env, "api-key"),
-    env.DOS_API_KEY,
-    env.DOS_LEGAL_WEBHOOK_SECRET,
-  ].filter((v) => typeof v === "string" && v.trim().length > 0);
-
+  const secretList = collectSecretList(env);
   const logOut = (line) => stdout(redactSecrets(line, secretList));
   const logErr = (line) => stderr(sanitizeSingleLineError(line, secretList));
 
@@ -752,13 +835,14 @@ export async function runAction(options = {}) {
     summaryEnabled = true;
   }
 
-  let report = {
+  const report = {
     mode: "offline",
     as_of_date: null,
     impact_window: null,
     watched: 0,
     changed: 0,
     precedents: 0,
+    errors: 0,
     human_review_required: true,
     items: [],
     fatal_error: null,
@@ -782,6 +866,7 @@ export async function runAction(options = {}) {
 
     const offline = !inputs.apiKey;
     report.mode = offline ? "offline" : "live";
+    report.watched = inputs.parsedUris.length;
 
     if (offline) {
       report.as_of_date = inputs.asOfDate ?? null;
@@ -800,11 +885,9 @@ export async function runAction(options = {}) {
                 "Watched URI is a consolidated text (VBHN) reference; VBHN is non-operative and does not independently amend or repeal statutes.",
               ]
             : [],
+          error: null,
         };
       });
-      report.watched = report.items.length;
-      report.changed = 0;
-      report.precedents = 0;
 
       logOut(
         formatAnnotation(
@@ -818,15 +901,12 @@ export async function runAction(options = {}) {
 
     // Live mode
     const effectiveDate = inputs.asOfDate ?? getTodayUtcPlus7(now);
-    const impactDateA = subtractIsoDays(effectiveDate, IMPACT_WINDOW_DAYS);
-    const impactDateB = effectiveDate;
+    const windowDateA = subtractIsoDays(effectiveDate, IMPACT_WINDOW_DAYS);
+    const windowDateB = effectiveDate;
     report.as_of_date = effectiveDate;
-    report.impact_window = inputs.includeImpact
-      ? { date_a: impactDateA, date_b: impactDateB }
-      : null;
+    report.impact_window = { date_a: windowDateA, date_b: windowDateB };
 
     const uniquePrecedentKeys = new Set();
-    let changedCount = 0;
 
     for (const parsed of inputs.parsedUris) {
       const uri = parsed.raw;
@@ -838,180 +918,223 @@ export async function runAction(options = {}) {
         );
       }
 
-      // 1. POST /effectiveness
-      const effResp = await fetchJson({
-        url: `${inputs.baseUrl}/effectiveness`,
-        method: "POST",
-        apiKey: inputs.apiKey,
-        body: {
-          doc_uri_or_node_uri: uri,
-          as_of_date: effectiveDate,
-        },
-        fetchImpl,
-        secretList,
-      });
-
-      const effStatus =
-        effResp && typeof effResp.effectiveness_status === "string"
-          ? effResp.effectiveness_status
-          : "";
-      if (!VALID_EFFECTIVENESS_STATUSES.has(effStatus)) {
-        throw new Error(
-          `Invalid effectiveness_status "${effStatus}" returned for "${uri}".`
-        );
-      }
-      const modifyingEdges = Array.isArray(effResp.modifying_edges)
-        ? effResp.modifying_edges
-        : [];
-      const effWarnings = Array.isArray(effResp.warnings)
-        ? effResp.warnings.map((w) => redactSecrets(String(w), secretList))
-        : [];
-      itemWarnings.push(...effWarnings);
-
-      const effChanged = effStatus !== "effective" || modifyingEdges.length > 0;
-      const effectivenessSummary = {
-        uri: typeof effResp.uri === "string" ? effResp.uri : uri,
-        as_of_date: typeof effResp.as_of_date === "string" ? effResp.as_of_date : effectiveDate,
-        effectiveness_status: effStatus,
-        valid_range: Array.isArray(effResp.valid_range) ? effResp.valid_range : null,
-        modifying_edges_count: modifyingEdges.length,
-        modifying_edges: modifyingEdges,
-      };
-
-      // 2. POST /compliance/impact (when include-impact == true)
-      let impactSummary = null;
-      let impactChanged = false;
-      if (inputs.includeImpact) {
-        const impactPayload = {
-          ...(parsed.isDocumentUri ? { doc_uri: uri } : { node_uri: uri }),
-          date_a: impactDateA,
-          date_b: impactDateB,
-          entity_profile: { entity_type: "sme" },
-        };
-        const impactResp = await fetchJson({
-          url: `${inputs.baseUrl}/compliance/impact`,
+      try {
+        // 1. POST /effectiveness
+        const effResp = await fetchJson({
+          url: `${inputs.baseUrl}/effectiveness`,
           method: "POST",
           apiKey: inputs.apiKey,
-          body: impactPayload,
+          body: {
+            doc_uri_or_node_uri: uri,
+            as_of_date: effectiveDate,
+          },
           fetchImpl,
           secretList,
         });
 
-        const diffSummary =
-          impactResp && typeof impactResp.diff_summary === "object"
-            ? impactResp.diff_summary
-            : null;
-        const { operativeActs, consolidatedRefs } =
-          separateOperativeFromConsolidated(diffSummary);
-
-        const impactBasis =
-          typeof impactResp?.impact_basis === "string" ? impactResp.impact_basis : "unknown";
-        const impactLevel =
-          typeof impactResp?.impact_level === "string" ? impactResp.impact_level : "unknown";
-        const addedCount = Array.isArray(impactResp?.added_obligations)
-          ? impactResp.added_obligations.length
-          : 0;
-        const modifiedCount = Array.isArray(impactResp?.modified_obligations)
-          ? impactResp.modified_obligations.length
-          : 0;
-        const removedCount = Array.isArray(impactResp?.removed_obligations)
-          ? impactResp.removed_obligations.length
-          : 0;
-
-        if (impactBasis === "unmapped_text_change") {
-          itemWarnings.push(
-            "Statutory text changed without mapped human_approved compliance rules (impact_basis: unmapped_text_change); escalate for qualified legal review."
+        const effStatus =
+          effResp && typeof effResp.effectiveness_status === "string"
+            ? effResp.effectiveness_status
+            : "";
+        if (!VALID_EFFECTIVENESS_STATUSES.has(effStatus)) {
+          throw new Error(
+            `Invalid effectiveness_status "${effStatus}" returned for "${uri}".`
           );
-        } else if (!VALID_IMPACT_BASES.has(impactBasis)) {
-          itemWarnings.push(`Unrecognized impact_basis "${impactBasis}" returned by upstream API.`);
         }
-        if (Array.isArray(impactResp?.warnings)) {
-          for (const w of impactResp.warnings) {
-            itemWarnings.push(redactSecrets(String(w), secretList));
-          }
-        }
-
-        impactChanged =
-          Boolean(diffSummary?.changed) ||
-          impactBasis === "unmapped_text_change" ||
-          addedCount > 0 ||
-          modifiedCount > 0 ||
-          removedCount > 0;
-
-        impactSummary = {
-          target_uri: typeof impactResp?.target_uri === "string" ? impactResp.target_uri : uri,
-          date_a: typeof impactResp?.date_a === "string" ? impactResp.date_a : impactDateA,
-          date_b: typeof impactResp?.date_b === "string" ? impactResp.date_b : impactDateB,
-          impact_level: impactLevel,
-          impact_basis: impactBasis,
-          changed: Boolean(diffSummary?.changed),
-          added_obligations_count: addedCount,
-          modified_obligations_count: modifiedCount,
-          removed_obligations_count: removedCount,
-          affected_rule_codes: Array.isArray(impactResp?.affected_rule_codes)
-            ? impactResp.affected_rule_codes
-            : [],
-          source_version_ids: Array.isArray(impactResp?.source_version_ids)
-            ? impactResp.source_version_ids
-            : [],
-          operative_amending_acts: operativeActs,
-          consolidated_reference_docs: consolidatedRefs,
-          human_review_required: true,
-        };
-      }
-
-      // 3. GET /case-law?doc_uri=... (when include-precedents == true)
-      let precedents = [];
-      if (inputs.includePrecedents) {
-        const caseLawUrl = `${inputs.baseUrl}/case-law?doc_uri=${encodeURIComponent(parsed.docUri)}&limit=50`;
-        const caseLawResp = await fetchJson({
-          url: caseLawUrl,
-          method: "GET",
-          apiKey: inputs.apiKey,
-          fetchImpl,
-          secretList,
+        const modifyingEdges = Array.isArray(effResp.modifying_edges)
+          ? effResp.modifying_edges
+          : [];
+        const recentModifyingEdges = modifyingEdges.filter((edge) => {
+          const effFrom =
+            edge && typeof edge.effective_from === "string" ? edge.effective_from.trim() : "";
+          return (
+            isValidIsoDate(effFrom) && effFrom >= windowDateA && effFrom <= windowDateB
+          );
         });
+        const effWarnings = Array.isArray(effResp.warnings)
+          ? effResp.warnings.map((w) => redactSecrets(String(w), secretList))
+          : [];
+        itemWarnings.push(...effWarnings);
 
-        if (!caseLawResp || !Array.isArray(caseLawResp.items)) {
-          throw new Error(`Invalid /case-law response for "${parsed.docUri}": missing items array.`);
-        }
-        precedents = caseLawResp.items.map((item) => validateCaseLawPrecedent(item));
-        for (const p of precedents) {
-          uniquePrecedentKeys.add(p.slug || p.precedent_number || p.source_url);
-        }
-      }
+        // Count effectiveness as changed when status is non-active (expired / not_yet_effective)
+        // or when a modifying edge takes effect within the 30-day rolling watch window.
+        const effChanged =
+          effStatus === "expired" ||
+          effStatus === "not_yet_effective" ||
+          recentModifyingEdges.length > 0;
 
-      const itemChanged = effChanged || impactChanged;
-      if (itemChanged) {
-        changedCount += 1;
-        logOut(
-          formatAnnotation(
-            inputs.failOnChanges ? "error" : "warning",
-            `Legal change detected for ${uri}: effectiveness=${effStatus}${
-              impactSummary ? `, impact=${impactSummary.impact_level} (${impactSummary.impact_basis})` : ""
-            }`,
-            { title: "Legal Watch Digest Change" }
-          )
+        const effectivenessSummary = {
+          uri: typeof effResp.uri === "string" ? effResp.uri : uri,
+          as_of_date: typeof effResp.as_of_date === "string" ? effResp.as_of_date : effectiveDate,
+          effectiveness_status: effStatus,
+          valid_range: Array.isArray(effResp.valid_range) ? effResp.valid_range : null,
+          modifying_edges_count: modifyingEdges.length,
+          recent_modifying_edges_count: recentModifyingEdges.length,
+          modifying_edges: modifyingEdges,
+        };
+
+        // 2. POST /compliance/impact (when include-impact == true)
+        let impactSummary = null;
+        let impactChanged = false;
+        if (inputs.includeImpact) {
+          const impactPayload = {
+            ...(parsed.isDocumentUri ? { doc_uri: uri } : { node_uri: uri }),
+            date_a: windowDateA,
+            date_b: windowDateB,
+            entity_profile: { entity_type: "sme" },
+          };
+          const impactResp = await fetchJson({
+            url: `${inputs.baseUrl}/compliance/impact`,
+            method: "POST",
+            apiKey: inputs.apiKey,
+            body: impactPayload,
+            fetchImpl,
+            secretList,
+          });
+
+          const diffSummary =
+            impactResp && typeof impactResp.diff_summary === "object"
+              ? impactResp.diff_summary
+              : null;
+          const { operativeActs, consolidatedRefs } =
+            separateOperativeFromConsolidated(diffSummary);
+
+          const impactBasis =
+            typeof impactResp?.impact_basis === "string" ? impactResp.impact_basis : "unknown";
+          const impactLevel =
+            typeof impactResp?.impact_level === "string" ? impactResp.impact_level : "unknown";
+          const addedCount = Array.isArray(impactResp?.added_obligations)
+            ? impactResp.added_obligations.length
+            : 0;
+          const modifiedCount = Array.isArray(impactResp?.modified_obligations)
+            ? impactResp.modified_obligations.length
+            : 0;
+          const removedCount = Array.isArray(impactResp?.removed_obligations)
+            ? impactResp.removed_obligations.length
+            : 0;
+
+          if (impactBasis === "unmapped_text_change") {
+            itemWarnings.push(
+              "Statutory text changed without mapped human_approved compliance rules (impact_basis: unmapped_text_change); escalate for qualified legal review."
+            );
+          } else if (!VALID_IMPACT_BASES.has(impactBasis)) {
+            itemWarnings.push(
+              `Unrecognized impact_basis "${impactBasis}" returned by upstream API.`
+            );
+          }
+          if (Array.isArray(impactResp?.warnings)) {
+            for (const w of impactResp.warnings) {
+              itemWarnings.push(redactSecrets(String(w), secretList));
+            }
+          }
+
+          impactChanged =
+            Boolean(diffSummary?.changed) ||
+            impactBasis === "unmapped_text_change" ||
+            addedCount > 0 ||
+            modifiedCount > 0 ||
+            removedCount > 0;
+
+          impactSummary = {
+            target_uri: typeof impactResp?.target_uri === "string" ? impactResp.target_uri : uri,
+            date_a: typeof impactResp?.date_a === "string" ? impactResp.date_a : windowDateA,
+            date_b: typeof impactResp?.date_b === "string" ? impactResp.date_b : windowDateB,
+            impact_level: impactLevel,
+            impact_basis: impactBasis,
+            changed: Boolean(diffSummary?.changed),
+            added_obligations_count: addedCount,
+            modified_obligations_count: modifiedCount,
+            removed_obligations_count: removedCount,
+            affected_rule_codes: Array.isArray(impactResp?.affected_rule_codes)
+              ? impactResp.affected_rule_codes
+              : [],
+            source_version_ids: Array.isArray(impactResp?.source_version_ids)
+              ? impactResp.source_version_ids
+              : [],
+            operative_amending_acts: operativeActs,
+            consolidated_reference_docs: consolidatedRefs,
+            human_review_required: true,
+          };
+        }
+
+        // 3. GET /case-law?doc_uri=... (when include-precedents == true)
+        let precedents = [];
+        if (inputs.includePrecedents) {
+          const caseLawUrl = `${inputs.baseUrl}/case-law?doc_uri=${encodeURIComponent(parsed.docUri)}&limit=50`;
+          const caseLawResp = await fetchJson({
+            url: caseLawUrl,
+            method: "GET",
+            apiKey: inputs.apiKey,
+            fetchImpl,
+            secretList,
+          });
+
+          if (!caseLawResp || !Array.isArray(caseLawResp.items)) {
+            throw new Error(
+              `Invalid /case-law response for "${parsed.docUri}": missing items array.`
+            );
+          }
+          precedents = caseLawResp.items.map((item) => validateCaseLawPrecedent(item));
+          for (const p of precedents) {
+            uniquePrecedentKeys.add(p.slug || p.precedent_number || p.source_url);
+          }
+          report.precedents = uniquePrecedentKeys.size;
+        }
+
+        const itemChanged = effChanged || impactChanged;
+        if (itemChanged) {
+          report.changed += 1;
+          logOut(
+            formatAnnotation(
+              inputs.failOnChanges ? "error" : "warning",
+              `Legal change detected for ${uri}: effectiveness=${effStatus}${
+                impactSummary
+                  ? `, impact=${impactSummary.impact_level} (${impactSummary.impact_basis})`
+                  : ""
+              }`,
+              { title: "Legal Watch Digest Change" }
+            )
+          );
+        }
+
+        report.items.push({
+          uri,
+          doc_uri: parsed.docUri,
+          is_consolidated_ref: isVbhn,
+          changed: itemChanged,
+          effectiveness: effectivenessSummary,
+          impact: impactSummary,
+          precedents,
+          warnings: itemWarnings,
+          error: null,
+        });
+      } catch (itemErr) {
+        const safeErr = sanitizeSingleLineError(
+          itemErr instanceof Error ? itemErr.message : String(itemErr),
+          secretList
         );
+        report.errors += 1;
+        logOut(
+          formatAnnotation("error", `Failed to audit ${uri}: ${safeErr}`, {
+            title: "Legal Watch Item Error",
+          })
+        );
+        logErr(`Error auditing ${uri}: ${safeErr}`);
+        report.items.push({
+          uri,
+          doc_uri: parsed.docUri,
+          is_consolidated_ref: isVbhn,
+          changed: false,
+          effectiveness: null,
+          impact: null,
+          precedents: [],
+          warnings: itemWarnings,
+          error: safeErr,
+        });
       }
-
-      report.items.push({
-        uri,
-        doc_uri: parsed.docUri,
-        is_consolidated_ref: isVbhn,
-        changed: itemChanged,
-        effectiveness: effectivenessSummary,
-        impact: impactSummary,
-        precedents,
-        warnings: itemWarnings,
-      });
     }
 
-    report.watched = report.items.length;
-    report.changed = changedCount;
-    report.precedents = uniquePrecedentKeys.size;
-
-    const exitCode = inputs.failOnChanges && report.changed > 0 ? 1 : 0;
+    const exitCode = report.errors > 0 || (inputs.failOnChanges && report.changed > 0) ? 1 : 0;
     return {
       exitCode,
       watched: report.watched,
@@ -1080,7 +1203,10 @@ if (isExecutedDirectly()) {
       process.exit(res.exitCode);
     })
     .catch((err) => {
-      const msg = sanitizeSingleLineError(err instanceof Error ? err.message : String(err));
+      const msg = sanitizeSingleLineError(
+        err instanceof Error ? err.message : String(err),
+        collectSecretList(process.env)
+      );
       console.log(formatAnnotation("error", msg, { title: "Legal Watch Fatal Error" }));
       console.error(msg);
       process.exit(1);
