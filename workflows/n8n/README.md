@@ -1,0 +1,94 @@
+# n8n Workflow Templates (`api.dos.ai/v1/law`)
+
+> **Language / Ngôn ngữ:** English | [Tiếng Việt](./README.vi.md) · **Workflows:** [English](../README.md) | [Tiếng Việt](../README.vi.md)
+
+Ready-to-import **n8n** workflow templates connecting directly to **DOS Legal Core ([`https://api.dos.ai/v1/law`](https://luat.app/api-mcp))** using your unified `dos_sk_<your_key>` API key from [`app.dos.ai`](https://app.dos.ai) with zero third-party runtime dependencies.
+
+---
+
+## Included Templates (4 Workflows)
+
+| Workflow JSON | Trigger | DOS Legal Core Endpoints | Purpose |
+|---|---|---|---|
+| [`law-search-and-verify.workflow.json`](./law-search-and-verify.workflow.json) | Manual / Webhook (`POST /dos-law-search`) | `POST /v1/law/search`, `POST /v1/law/citations/verify` | Searches Vietnamese legislation with point-in-time `as_of_date`, verifies the top citation against canonical law text, and builds a grounded Vietnamese summary with `node_uri`, `version_id`, and `official_url`. |
+| [`legal-watch-webhook-alert.workflow.json`](./legal-watch-webhook-alert.workflow.json) | Webhook (`POST /dos-legal-watch`, `rawBody: true`) | Incoming Legal Watch webhook | Verifies `X-DOS-Legal-Timestamp` (±300s replay window), UUID `X-DOS-Legal-Delivery-Id` (with workflow staticData dedup), and constant-time HMAC-SHA256 `X-DOS-Legal-Signature`, then routes Vietnamese alerts to Telegram, Slack, and Email. |
+| [`regulatory-impact-and-precedents-watch.workflow.json`](./regulatory-impact-and-precedents-watch.workflow.json) | Webhook (`POST /dos-regulatory-impact-watch`, `rawBody: true`) | `POST /v1/law/compliance/impact`, `GET /v1/law/case-law` | Verifies HMAC-SHA256 Legal Watch webhooks (rejecting missing, short `< 16` chars, or placeholder secrets with HTTP `401`), assesses deterministic before-vs-after regulatory impact while strictly separating operative amending acts from consolidated VBHN references (`consolidated_source_doc_*`), fetches linked Supreme People's Court Precedents (`Án lệ TANDTC`, validating canonical `https://anle.toaan.gov.vn/` URLs & `status`), and routes bilingual/Vietnamese alerts to disabled-by-default Slack, Telegram, Zalo OA, and Email nodes. |
+| [`invoice-vendor-risk-webhook.workflow.json`](./invoice-vendor-risk-webhook.workflow.json) | Manual / Authenticated Webhook (`POST /dos-invoice-vendor-risk`) | `POST /v1/law/risk/invoice-check`, `POST /v1/law/risk/lookup` | Receives ERP/e-invoice/procurement webhooks protected by inbound Header Auth, strictly validates Vietnamese tax IDs (`MST` 10-digit, 10-3 branch, or 12-digit CCCD/HKD `^(?:\d{10}(?:-\d{3})?|\d{12})$`, failing closed HTTP `400` on invalid MST/date/invoice_type), routes to `/risk/invoice-check` when invoice fields are present or `/risk/lookup` when only `tax_code` is supplied, fails closed (`block_payment: true`, `decision: "HOLD"`) on `HIGH`/`CRITICAL` risk or non-2xx upstream responses, and routes Vietnamese alerts to disabled-by-default Accounting/Procurement Slack, Telegram, and Email nodes. |
+
+---
+
+## Setup: Credentials & Environment Variables
+
+### 1. HTTP Header Auth Credential (`DOS Law API Key (Bearer)`)
+
+All outbound HTTP Request nodes calling `https://api.dos.ai/v1/law/*` use n8n's built-in **Header Auth** (`httpHeaderAuth`):
+
+1. In n8n, go to **Credentials → Add Credential → Header Auth**.
+2. Name it **`DOS Law API Key (Bearer)`**.
+3. Set:
+   - **Name:** `Authorization`
+   - **Value:** `Bearer dos_sk_<your_key>`
+4. Attach this credential to the DOS Legal HTTP Request nodes in your imported workflow.
+
+### 2. Inbound ERP Webhook Auth (`ERP Webhook Inbound Secret (Header Auth)`)
+
+For [`invoice-vendor-risk-webhook.workflow.json`](./invoice-vendor-risk-webhook.workflow.json), the **ERP / E-Invoice Webhook** node requires n8n **Header Auth** (`authentication: "headerAuth"`) so unauthenticated callers cannot trigger paid `/risk/*` quota or enumerate MSTs:
+
+1. In n8n, go to **Credentials → Add Credential → Header Auth**.
+2. Name it **`ERP Webhook Inbound Secret (Header Auth)`**.
+3. Set a shared secret header (e.g. **Name:** `X-ERP-Webhook-Secret`, **Value:** a strong random secret ≥ 32 chars) and configure your ERP/e-invoice caller to send the same header.
+
+### 3. Webhook Signing Secret (`DOS_WEBHOOK_SECRET`)
+
+For [`legal-watch-webhook-alert.workflow.json`](./legal-watch-webhook-alert.workflow.json) and [`regulatory-impact-and-precedents-watch.workflow.json`](./regulatory-impact-and-precedents-watch.workflow.json):
+
+- Set the n8n environment variable `DOS_WEBHOOK_SECRET` (or `DOS_LEGAL_WEBHOOK_SECRET`) to the `signing_secret_once` returned when registering your subscription via `POST https://api.dos.ai/v1/law/watch/subscriptions` (or MCP `subscribe_changes`).
+- **Fail-closed secret guard:** Missing, short (`< 16` characters), or placeholder values (such as `<DOS_WEBHOOK_SECRET>`, `changeme`, `replace_me`, `test_secret`) are rejected with HTTP `401` (`WEBHOOK_SIGNATURE_INVALID`).
+- Keep **Options → Raw Body (`rawBody: true`)** enabled on the Webhook node so HMAC-SHA256 is computed over the exact raw request bytes (`<timestamp>.<raw_body>`).
+
+### 4. Optional Environment Variables
+
+| Variable | Used By | Purpose |
+|---|---|---|
+| `DOS_ENTITY_PROFILE_ID` or `DOS_PROJECT_ID` | `regulatory-impact-and-precedents-watch` | Optional UUID for saved compliance entity profile or project; falls back to inline `{ entity_type: DOS_ENTITY_TYPE || "sme" }`. |
+| `SLACK_WEBHOOK_URL` | Alert workflows | Incoming Slack webhook URL (enable the disabled Slack node when ready). |
+| `TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHAT_ID` | Alert workflows | Telegram Bot API token and target chat ID (enable the disabled Telegram node when ready). |
+| `ZALO_OA_ACCESS_TOKEN`, `ZALO_OA_RECIPIENT_ID` | `regulatory-impact-and-precedents-watch` | Zalo OA v3 Customer Service message token and recipient ID (enable the disabled Zalo OA node when ready). |
+
+---
+
+## Quick Test Payloads
+
+### Invoice & Vendor Risk Gate (`POST /webhook/dos-invoice-vendor-risk`)
+
+**Invoice check mode** (routes to `POST https://api.dos.ai/v1/law/risk/invoice-check`):
+
+```json
+{
+  "tax_code": "0101234567",
+  "invoice_date": "2026-07-15",
+  "invoice_amount_vnd": 12500000,
+  "invoice_type": "vat_einvoice",
+  "invoice_number": "00012345"
+}
+```
+
+**Business-only check mode** (routes to `POST https://api.dos.ai/v1/law/risk/lookup`):
+
+```json
+{
+  "tax_code": "0101234567-001",
+  "include_industries": false
+}
+```
+
+---
+
+## Security & Compliance Guardrails
+
+- **Constant-time HMAC-SHA256 & Replay Protection:** Webhook receivers verify `v1=<hex(HMAC-SHA256(secret, "<timestamp>.<raw_body>"))>` with `crypto.timingSafeEqual`, enforce single-valued headers, validate UUID `X-DOS-Legal-Delivery-Id` with workflow `staticData` deduplication (ring buffer of 1,000 IDs), and reject timestamps outside **±300 seconds** (`WEBHOOK_REPLAY_EXPIRED`). Note: `Respond 200 OK` acknowledges verified deliveries immediately to prevent sender timeouts, so `staticData` dedup is best-effort per n8n instance; for guaranteed at-least-once delivery across downstream outages, pair with an n8n error workflow or external queue.
+- **Fail-Closed Payment & Compliance Gates:**
+  - `invoice-vendor-risk-webhook` rejects invalid Vietnamese MSTs with HTTP `400` (`block_payment: true`, `decision: "HOLD"`) and forces `HOLD` on `HIGH`/`CRITICAL` verdicts, unverified seller statuses, unapproved Gate 4 rules, or any non-2xx upstream response.
+  - `regulatory-impact-and-precedents-watch` always emits `human_review_required: true`, raises a fail-closed manual-review warning on `unmapped_text_change` or unrecognized `impact_basis`, strictly separates consolidated texts (`VBHN` / `consolidated_source_doc_*`) from operative amending acts, and filters out any Case Law record whose `source_url` does not start with `https://anle.toaan.gov.vn/`.
+- **Disabled-by-Default Notification Nodes:** All Slack, Telegram, Zalo OA, and Email nodes ship `disabled: true` so imported workflows activate cleanly without unconfigured channel errors.
+- **Server-Bound Tenant Isolation & Secret Hygiene:** Tenant identity is resolved server-side on `api.dos.ai` from your verified API key — never add tenant identifiers to request payloads, and never commit real `dos_sk_...` keys or webhook secrets into version control.
