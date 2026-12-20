@@ -1,6 +1,12 @@
 import { normalizeTaxCode } from "./tax-code.js";
-import { isValidCanonicalUri, isValidDocumentUri } from "./uri.js";
 import {
+  isValidCanonicalUri,
+  isValidCaseLawSlug,
+  isValidDocumentUri,
+} from "./uri.js";
+import {
+  CASE_LAW_DOMAINS,
+  CASE_LAW_STATUSES,
   INVOICE_TYPES,
   WATCH_DELIVERY_MODES,
   WATCH_SUBSCRIPTION_SCOPES,
@@ -11,6 +17,11 @@ import {
   type AssessRegulatoryImpactResponse,
   type BrowseCatalogInput,
   type BrowseCatalogOutput,
+  type CaseLawDomain,
+  type CaseLawPrecedentDetail,
+  type CaseLawSearchInput,
+  type CaseLawSearchOutput,
+  type CaseLawStatus,
   type CatalogDocTypeInput,
   type CheckBusinessRiskRequest,
   type CheckBusinessRiskResponse,
@@ -35,6 +46,7 @@ import {
   type FeedbackSubmissionReceipt,
   type GetArticleParams,
   type GetArticleResponse,
+  type GetCaseLawPrecedentInput,
   type GetLawAsOfParams,
   type GetRecentChangesParams,
   type GetRecentChangesResponse,
@@ -88,6 +100,8 @@ const WATCH_DELIVERY_MODE_SET: ReadonlySet<string> = new Set(
   WATCH_DELIVERY_MODES
 );
 const INVOICE_TYPE_SET: ReadonlySet<string> = new Set(INVOICE_TYPES);
+const CASE_LAW_DOMAIN_SET: ReadonlySet<string> = new Set(CASE_LAW_DOMAINS);
+const CASE_LAW_STATUS_SET: ReadonlySet<string> = new Set(CASE_LAW_STATUSES);
 const ENTITY_TYPE_SET: ReadonlySet<string> = new Set([
   "sme",
   "hkd",
@@ -627,6 +641,143 @@ export function buildSearchLawsPayload(
     ...(issuer !== undefined ? { issuer } : {}),
     ...(year !== undefined ? { year } : {}),
     ...(searchIn !== undefined ? { search_in: searchIn } : {}),
+  };
+}
+
+/**
+ * Validates and normalizes a case-law precedent slug (lowercase kebab-case ASCII, 1..160 chars).
+ */
+export function validateCaseLawSlug(slug: string): string {
+  if (typeof slug !== "string" || !isValidCaseLawSlug(slug)) {
+    throw new RangeError(
+      "slug must be a lowercase kebab-case ASCII string of length 1..160."
+    );
+  }
+  return slug.trim();
+}
+
+/**
+ * Validates and constructs a normalized `CaseLawSearchInput` payload for REST/MCP.
+ */
+export function buildCaseLawSearchPayload(
+  input?: CaseLawSearchInput
+): CaseLawSearchInput {
+  if (input === undefined) {
+    return {};
+  }
+  if (input === null || typeof input !== "object" || Array.isArray(input)) {
+    throw new RangeError("searchCaseLawPrecedents requires an input object.");
+  }
+
+  let q: string | undefined;
+  if (input.q !== undefined) {
+    if (typeof input.q !== "string") {
+      throw new RangeError("q must be a non-empty string of length 1..300.");
+    }
+    const trimmedQ = input.q.trim();
+    if (trimmedQ.length < 1 || trimmedQ.length > 300) {
+      throw new RangeError("q must be between 1 and 300 non-whitespace characters.");
+    }
+    q = trimmedQ;
+  }
+
+  let domain: CaseLawDomain | undefined;
+  if (input.domain !== undefined) {
+    if (typeof input.domain !== "string" || !CASE_LAW_DOMAIN_SET.has(input.domain)) {
+      throw new RangeError(
+        `Invalid domain: ${String(input.domain)}. Expected one of ${CASE_LAW_DOMAINS.join(", ")}.`
+      );
+    }
+    domain = input.domain;
+  }
+
+  let status: CaseLawStatus | undefined;
+  if (input.status !== undefined) {
+    if (typeof input.status !== "string" || !CASE_LAW_STATUS_SET.has(input.status)) {
+      throw new RangeError(
+        `Invalid status: ${String(input.status)}. Expected one of ${CASE_LAW_STATUSES.join(", ")}.`
+      );
+    }
+    status = input.status;
+  }
+
+  let year: number | undefined;
+  if (input.year !== undefined) {
+    if (
+      typeof input.year !== "number" ||
+      !Number.isInteger(input.year) ||
+      input.year < 2000 ||
+      input.year > 2100
+    ) {
+      throw new RangeError("year must be an integer between 2000 and 2100.");
+    }
+    year = input.year;
+  }
+
+  let docUri: string | undefined;
+  if (input.doc_uri !== undefined) {
+    if (typeof input.doc_uri !== "string") {
+      throw new RangeError(
+        "doc_uri must be a valid canonical Vietnamese legal document URI."
+      );
+    }
+    const trimmedDocUri = input.doc_uri.trim();
+    if (!isValidDocumentUri(trimmedDocUri)) {
+      throw new RangeError(
+        "doc_uri must be a valid canonical Vietnamese legal document URI."
+      );
+    }
+    docUri = trimmedDocUri;
+  }
+
+  let page: number | undefined;
+  if (input.page !== undefined) {
+    if (
+      typeof input.page !== "number" ||
+      !Number.isInteger(input.page) ||
+      input.page < 1 ||
+      input.page > 200
+    ) {
+      throw new RangeError("page must be an integer between 1 and 200.");
+    }
+    page = input.page;
+  }
+
+  let limit: number | undefined;
+  if (input.limit !== undefined) {
+    if (
+      typeof input.limit !== "number" ||
+      !Number.isInteger(input.limit) ||
+      input.limit < 1 ||
+      input.limit > 50
+    ) {
+      throw new RangeError("limit must be an integer between 1 and 50.");
+    }
+    limit = input.limit;
+  }
+
+  return {
+    ...(q !== undefined ? { q } : {}),
+    ...(domain !== undefined ? { domain } : {}),
+    ...(status !== undefined ? { status } : {}),
+    ...(year !== undefined ? { year } : {}),
+    ...(docUri !== undefined ? { doc_uri: docUri } : {}),
+    ...(page !== undefined ? { page } : {}),
+    ...(limit !== undefined ? { limit } : {}),
+  };
+}
+
+/**
+ * Validates and constructs a normalized `GetCaseLawPrecedentInput` payload for MCP.
+ */
+export function buildGetCaseLawPrecedentPayload(
+  input: GetCaseLawPrecedentInput
+): GetCaseLawPrecedentInput {
+  if (input === null || typeof input !== "object" || Array.isArray(input)) {
+    throw new RangeError("getPrecedent requires an input object with slug.");
+  }
+  return {
+    slug: validateCaseLawSlug(input.slug),
   };
 }
 
@@ -1194,5 +1345,24 @@ export class DosLawClient {
     return this.request<Record<string, unknown>>("GET", "/openapi.json", {
       retryable: true,
     });
+  }
+
+  async searchCaseLawPrecedents(
+    input?: CaseLawSearchInput
+  ): Promise<CaseLawSearchOutput> {
+    const payload = buildCaseLawSearchPayload(input);
+    return this.request<CaseLawSearchOutput>("GET", "/case-law", {
+      query: { ...payload },
+      retryable: true,
+    });
+  }
+
+  async getCaseLawPrecedent(slug: string): Promise<CaseLawPrecedentDetail> {
+    const normalizedSlug = validateCaseLawSlug(slug);
+    return this.request<CaseLawPrecedentDetail>(
+      "GET",
+      `/case-law/${encodeURIComponent(normalizedSlug)}`,
+      { retryable: true }
+    );
   }
 }
