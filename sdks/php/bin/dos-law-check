@@ -1,0 +1,30 @@
+#!/usr/bin/env php
+<?php
+
+declare(strict_types=1);
+
+// Support Composer installation (vendor/bin/dos-law-check -> vendor/autoload.php)
+// as well as direct monorepo / tarball zero-dependency execution (src/Autoload.php).
+$autoloadCandidates = [
+    __DIR__ . '/../../../autoload.php',
+    __DIR__ . '/../../autoload.php',
+    __DIR__ . '/../vendor/autoload.php',
+    __DIR__ . '/../src/Autoload.php',
+];
+
+$autoloaded = false;
+foreach ($autoloadCandidates as $candidate) {
+    if (is_file($candidate)) {
+        require_once $candidate;
+        $autoloaded = true;
+        break;
+    }
+}
+
+if (!$autoloaded) {
+    fwrite(STDERR, "Error: unable to locate Dos\\Law autoloader.\n");
+    exit(1);
+}
+
+/** @var list<string> $argv */
+exit(\Dos\Law\Cli::main($argv ?? ['dos-law-check']));

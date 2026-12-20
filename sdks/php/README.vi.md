@@ -193,9 +193,29 @@ class LawWebhookController extends Controller
 - **14 công cụ MCP `2025-03-26`:** `searchLaws`, `getArticle`, `getLawAsOf`, `checkEffectiveness`, `compareVersions`, `getRelatedLaws`, `getRecentChanges`, `getWikiTopic`, `verifyCitation`, `checkObligations`, `assessRegulatoryImpact`, `subscribeChanges`, `checkBusinessRisk`, `checkInvoiceVendorRisk`.
 - **An toàn ghi dữ liệu:** Các thao tác ghi (`subscribeChanges`, `submitFeedback`, `createAnnotation`, `addMstWatchlist`, `createBusinessRiskCorrection`) không bao giờ tự động thử lại; SDK từ chối nghiêm ngặt `tenant_org_id` và `webhook_url` không dùng `https://`; `checkBusinessRisk` luôn gửi `tax_code` qua thân JSON POST (không bao giờ qua query string).
 
+## Công cụ dòng lệnh (`dos-law-check`)
+
+Gói SDK đi kèm CLI `dos-law-check` không phụ thuộc thư viện ngoài (`bin/dos-law-check`, đã khai báo trong `"bin"` của `composer.json`) để kiểm tra nhanh môi trường, xác thực Streamable HTTP MCP `2025-03-26`, kiểm tra mã/URL biểu mẫu, tải `.docx` và tra cứu danh mục văn bản:
+
+```bash
+# Khi cài qua Composer:
+vendor/bin/dos-law-check --version
+vendor/bin/dos-law-check doctor --mock --json
+vendor/bin/dos-law-check mcp-test --mock --all --json
+
+# Hoặc chạy trực tiếp không cần Composer (tự nạp PSR-4 autoload):
+php sdks/php/bin/dos-law-check doctor --offline --json
+php sdks/php/bin/dos-law-check templates --validate-id curated:hop-dong-lao-dong --json
+php sdks/php/bin/dos-law-check templates --check-url https://dichvucong.gov.vn/files/mau-01.docx --json
+DOS_API_KEY="dos_sk_..." php sdks/php/bin/dos-law-check catalog --q "hóa đơn điện tử" --limit 5
+```
+
+- **Bảo mật:** Tự động che giấu `dos_sk_...`, `Authorization: Bearer ...`, `X-API-Key: ...` và giá trị `DOS_API_KEY` trên cả stdout lẫn stderr; bắt buộc `https://` cho mọi máy chủ ngoài *loopback*; từ chối `catalog --q` dài hơn 160 ký tự trước khi gọi HTTP (mã thoát `2`) và cảnh báo ra stderr khi phản hồi có `degraded === true`.
+
 ## Phát triển & Kiểm thử
 
 ```bash
 php sdks/php/tests/run.php
+php sdks/php/tests/cli_test.php
 php sdks/php/bin/conformance.php --mode=constants,uri < input.json
 ```

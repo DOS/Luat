@@ -45,6 +45,9 @@
             "src/Webhooks.php"
         ]
     },
+    "bin": [
+        "bin/dos-law-check"
+    ],
     "scripts": {
         "test": "php tests/run.php"
     },

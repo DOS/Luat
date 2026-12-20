@@ -193,9 +193,29 @@ class LawWebhookController extends Controller
 - **14 MCP `2025-03-26` tools:** `searchLaws`, `getArticle`, `getLawAsOf`, `checkEffectiveness`, `compareVersions`, `getRelatedLaws`, `getRecentChanges`, `getWikiTopic`, `verifyCitation`, `checkObligations`, `assessRegulatoryImpact`, `subscribeChanges`, `checkBusinessRisk`, `checkInvoiceVendorRisk`.
 - **Write safety:** Mutating calls (`subscribeChanges`, `submitFeedback`, `createAnnotation`, `addMstWatchlist`, `createBusinessRiskCorrection`) are never auto-retried, `tenant_org_id` and non-HTTPS `webhook_url` are strictly rejected, and `checkBusinessRisk` always sends `tax_code` in the JSON POST body (never in a query string).
 
+## CLI (`dos-law-check`)
+
+This package ships a zero-dependency `dos-law-check` CLI (`bin/dos-law-check`, registered in `composer.json` `"bin"`) for offline diagnostics, Streamable HTTP MCP `2025-03-26` verification, template ID/URL validation & `.docx` export, and catalog search:
+
+```bash
+# Via Composer:
+vendor/bin/dos-law-check --version
+vendor/bin/dos-law-check doctor --mock --json
+vendor/bin/dos-law-check mcp-test --mock --all --json
+
+# Or directly without Composer (built-in PSR-4 autoload fallback):
+php sdks/php/bin/dos-law-check doctor --offline --json
+php sdks/php/bin/dos-law-check templates --validate-id curated:hop-dong-lao-dong --json
+php sdks/php/bin/dos-law-check templates --check-url https://dichvucong.gov.vn/files/mau-01.docx --json
+DOS_API_KEY="dos_sk_..." php sdks/php/bin/dos-law-check catalog --q "hóa đơn điện tử" --limit 5
+```
+
+- **Security:** Automatically redacts `dos_sk_...`, `Authorization: Bearer ...`, `X-API-Key: ...`, and `DOS_API_KEY` values across both stdout and stderr; enforces `https://` for all non-loopback URLs; rejects `catalog --q` > 160 characters pre-HTTP (exit code `2`) and emits a degraded-mode warning to stderr when `degraded === true`.
+
 ## Development & Tests
 
 ```bash
 php sdks/php/tests/run.php
+php sdks/php/tests/cli_test.php
 php sdks/php/bin/conformance.php --mode=constants,uri < input.json
 ```
