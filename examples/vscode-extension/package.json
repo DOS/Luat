@@ -1,0 +1,71 @@
+{
+  "name": "dos-law-vscode",
+  "displayName": "DOS.AI Vietnamese Law & Precedents",
+  "description": "Zero-dependency VS Code / Cursor / Windsurf starter for Vietnamese Law search, Supreme Court Precedents (Án lệ TANDTC), Canonical ELI/AKN URI hover previews, and citation verification diagnostics.",
+  "version": "0.17.0",
+  "publisher": "dos-ai",
+  "license": "Apache-2.0",
+  "type": "module",
+  "engines": {
+    "vscode": "^1.85.0",
+    "node": ">=20.0.0"
+  },
+  "categories": [
+    "Other",
+    "Linters",
+    "Programming Languages"
+  ],
+  "keywords": [
+    "vietnam",
+    "vietnamese-law",
+    "legal",
+    "an-le",
+    "precedents",
+    "citation",
+    "eli",
+    "akn",
+    "dos-ai"
+  ],
+  "main": "./src/extension.mjs",
+  "activationEvents": [
+    "onLanguage:markdown",
+    "onLanguage:plaintext",
+    "onCommand:dosLaw.searchLaws",
+    "onCommand:dosLaw.searchPrecedents",
+    "onCommand:dosLaw.verifySelection",
+    "onCommand:dosLaw.checkEffectiveness"
+  ],
+  "contributes": {
+    "commands": [
+      {
+        "command": "dosLaw.searchLaws",
+        "title": "DOS Law: Search Vietnamese Laws"
+      },
+      {
+        "command": "dosLaw.searchPrecedents",
+        "title": "DOS Law: Search Supreme Court Precedents (Án lệ)"
+      },
+      {
+        "command": "dosLaw.verifySelection",
+        "title": "DOS Law: Verify Selected Legal Citation"
+      },
+      {
+        "command": "dosLaw.checkEffectiveness",
+        "title": "DOS Law: Check Point-in-Time Legal Effectiveness"
+      }
+    ],
+    "configuration": {
+      "title": "DOS.AI Vietnamese Law",
+      "properties": {
+        "dosLaw.baseUrl": {
+          "type": "string",
+          "default": "https://api.dos.ai/v1/law",
+          "description": "Base URL for DOS Legal API v1 (HTTPS or local loopback only). API keys are stored exclusively in VS Code SecretStorage and never in settings.json."
+        }
+      }
+    }
+  },
+  "scripts": {
+    "test": "node --test test/extension.test.mjs"
+  }
+}
