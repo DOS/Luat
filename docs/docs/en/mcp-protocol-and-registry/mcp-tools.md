@@ -1,4 +1,4 @@
-# MCP Server Tool Reference (16 Tools)
+# MCP Server Tool Reference (18 Tools)
 
 > **Language / Ngôn ngữ:** English | [Tiếng Việt](/broken/pages/Vy1VEsqrB6G2D8WIxiv8)
 
@@ -113,13 +113,23 @@ All retrieval and verification tools return structured [`EvidencePack`](../../..
 * **Parameters:** `slug` (required — trimmed `1..160` lowercase kebab-case ASCII matching `/^[a-z0-9]+(?:-[a-z0-9]+)*$/`, e.g., `an-le-so-01-2016-al`).
 * **Returns:** `CaseLawPrecedentDetail` (extends `CaseLawPrecedentSummary` with `full_text` and `legal_bases: [{ id, citation_text, doc_uri, node_uri, linked_doc_title?, ordinal }]`, anchored to official `https://anle.toaan.gov.vn/` `source_url`). Free-read tier (`GET /v1/law/case-law/{slug}`).
 
-### 15. `check_business_risk`
+### 15. `search_templates`
+
+* **Parameters:** `q?` (`1..200` chars), `domain?` (`1..160` chars), `source_type?` (`all | procedure | appendix`, default `all`), `status?` (`all | valid | amended | expired`, default `all`), `as_of_date?` (`YYYY-MM-DD`), `page?` (`1..1000`, default `1`), `limit?` (`1..100`, default `20`).
+* **Returns:** `{ items: TemplateItem[], pagination, as_of_date, filters, counts_by_source?, available_domains }`. Free-read tier (`GET /v1/law/templates`).
+
+### 16. `get_template`
+
+* **Parameters:** `id` (required — canonical template ID `5..200` chars matching `/^(?:proc|app):[A-Za-z0-9][A-Za-z0-9._-]{0,190}$/`, e.g., `proc:1.000123-mau-01`), `as_of_date?` (`YYYY-MM-DD`).
+* **Returns:** `TemplateDetail` (extends `TemplateItem` with `as_of_date`, `file_name`, `component_name`, `preview_text`, `legal_bases`, and official Vietnamese government `source_url`/`download_url`). Free-read tier (`GET /v1/law/templates/{id}`).
+
+### 17. `check_business_risk`
 
 * **Parameters:** `tax_code` (required — 10-digit enterprise MST, `10-3` branch MST, or 12-digit CCCD household HKD), `include_industries?` (boolean, default `false`), `include_fuzzy_matches?` (boolean, default `false`), `force_refresh?` (boolean, default `false`).
 * **Returns:** `{ tax_code, evaluated_at, entity_profile, overall_status, confirmed_signals, upcoming_notices?, fuzzy_candidates, official_deep_links, coverage_disclaimers }`.
 * **Privacy & REST Parity:** Paid tier (`law:risk:read`). The REST equivalent is strictly `POST /v1/law/risk/lookup` (JSON body, never GET) so tax codes never leak into URLs or access logs.
 
-### 16. `check_invoice_vendor_risk`
+### 18. `check_invoice_vendor_risk`
 
 * **Parameters:** `tax_code` (required), `invoice_date` (`YYYY-MM-DD`, required), `invoice_amount_vnd?` (non-negative number), `same_day_total_vnd?` (non-negative number), `invoice_type?` (`"vat_einvoice" | "sales_einvoice" | "pos_cash_register"`).
 * **Returns:** `{ tax_code, invoice_date, temporal_verdict, applicable_regime, earliest_subsequent_adverse_notice_date, triggering_notices, statutory_citations, explanatory_dossier_checklist, warnings, business_risk_summary }`.

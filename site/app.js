@@ -2895,7 +2895,7 @@
       sampleArgs: {
         protocolVersion: DATA.meta?.mcpProtocolVersion || "2025-03-26",
         clientName: "luat-sandbox-explorer",
-        clientVersion: DATA.meta?.tsSdk?.version || "0.19.0",
+        clientVersion: DATA.meta?.tsSdk?.version || "0.20.0",
       },
       parameters: [
         {
@@ -2980,7 +2980,11 @@
       if (name === "period_ym") return "periodYm";
       if (name === "webhook_url") return "httpsUrl";
       if (name === "official_reference_url") return "urlOptional";
-      if (schemaMeta.format === "uuid" || name === "id" || name === "entity_profile_id") {
+      if (
+        schemaMeta.format === "uuid" ||
+        name === "entity_profile_id" ||
+        (name === "id" && target.id !== "getTemplateById" && target.name !== "get_template")
+      ) {
         return "uuid";
       }
       return null;
@@ -3726,7 +3730,7 @@
         capabilities: {},
         clientInfo: {
           name: normalized.clientName || "luat-sandbox-explorer",
-          version: normalized.clientVersion || DATA.meta?.tsSdk?.version || "0.19.0",
+          version: normalized.clientVersion || DATA.meta?.tsSdk?.version || "0.20.0",
         },
       };
     }
@@ -3793,6 +3797,8 @@
     browseCatalog: "browse_catalog",
     searchCaseLawPrecedents: "search_case_law_precedents",
     getCaseLawPrecedent: "get_case_law_precedent",
+    listTemplates: "list_templates",
+    getTemplateById: "get_template_by_id",
     getWikiTopic: "get_wiki_topic",
     getWikiTopicBySlug: "get_wiki_topic_by_slug",
     verifyCitation: "verify_citation",
@@ -4730,6 +4736,86 @@
             statuses: [{ status, count: 1 }],
             years: [{ year: 2016, count: 1 }],
           },
+        };
+        return {
+          body: out,
+          structuredView: { kind: "json", data: out },
+          status: 200,
+        };
+      }
+      case "listTemplates":
+      case "search_templates": {
+        const out = {
+          items: [
+            {
+              id: "proc:1.000123-mau-01",
+              title: "Đơn đề nghị cấp giấy chứng nhận đăng ký doanh nghiệp",
+              form_code: "Mẫu số 01",
+              source_type: "procedure_attachment",
+              domain: "Doanh nghiệp",
+              issuing_body: "Bộ Kế hoạch và Đầu tư",
+              legal_basis_doc_uri: "vn/nd/2021/01-2021-nd-cp",
+              legal_basis_doc_number: "01/2021/NĐ-CP",
+              effectiveness_status: "valid",
+              download_url: "https://dichvucong.gov.vn/p/home/dvc-tai-mau-01.docx",
+              file_type: "docx",
+              reader_node_uri: "vn/nd/2021/01-2021-nd-cp/app-1",
+              procedure_code: "1.000123",
+              procedure_slug: "dang-ky-doanh-nghiep",
+              procedure_name: "Đăng ký thành lập doanh nghiệp",
+              updated_at: "2026-12-20T00:00:00Z",
+            },
+          ],
+          pagination: { page: 1, limit: 20, total_items: 1, total_pages: 1 },
+          as_of_date: payloadObj.as_of_date || "2026-12-20",
+          filters: {
+            q: payloadObj.q || null,
+            domain: payloadObj.domain || null,
+            source_type: payloadObj.source_type || "all",
+            status: payloadObj.status || "valid",
+          },
+          counts_by_source: { all: 1, procedure: 1, appendix: 0 },
+          available_domains: ["Doanh nghiệp"],
+        };
+        return {
+          body: out,
+          structuredView: { kind: "json", data: out },
+          status: 200,
+        };
+      }
+      case "getTemplateById":
+      case "get_template": {
+        const templateId = payloadObj.id || "proc:1.000123-mau-01";
+        const out = {
+          id: templateId,
+          title: "Đơn đề nghị cấp giấy chứng nhận đăng ký doanh nghiệp",
+          form_code: "Mẫu số 01",
+          source_type: "procedure_attachment",
+          domain: "Doanh nghiệp",
+          issuing_body: "Bộ Kế hoạch và Đầu tư",
+          legal_basis_doc_uri: "vn/nd/2021/01-2021-nd-cp",
+          legal_basis_doc_number: "01/2021/NĐ-CP",
+          effectiveness_status: "valid",
+          download_url: "https://dichvucong.gov.vn/p/home/dvc-tai-mau-01.docx",
+          file_type: "docx",
+          reader_node_uri: "vn/nd/2021/01-2021-nd-cp/app-1",
+          procedure_code: "1.000123",
+          procedure_slug: "dang-ky-doanh-nghiep",
+          procedure_name: "Đăng ký thành lập doanh nghiệp",
+          updated_at: "2026-12-20T00:00:00Z",
+          as_of_date: payloadObj.as_of_date || "2026-12-20",
+          file_name: "mau-01.docx",
+          component_name: "Hồ sơ đăng ký doanh nghiệp",
+          preview_text: "CỘNG HÒA XÃ HỘI CHỦ NGHĨA VIỆT NAM...",
+          legal_bases: [
+            {
+              doc_uri: "vn/nd/2021/01-2021-nd-cp",
+              doc_number: "01/2021/NĐ-CP",
+              doc_title: "Nghị định về đăng ký doanh nghiệp",
+              effectiveness_status: "valid",
+            },
+          ],
+          source_url: "https://dichvucong.gov.vn/p/home/dvc-chi-tiet-thu-tuc-hanh-chinh.html?ma_thu_tuc=1.000123",
         };
         return {
           body: out,

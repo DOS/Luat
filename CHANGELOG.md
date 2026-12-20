@@ -6,6 +6,16 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.20.0] - 2026-12-20
+
+### Added
+- **Official Legal Templates & Forms (`DOS/DOS.AI#11333`) across All 7 Zero-Dependency SDKs:** Added typed REST (`GET /v1/law/templates`, `GET /v1/law/templates/{id}`) & MCP (`search_templates`, `get_template`) methods, strict canonical template ID validation (`^(?:proc|app):[A-Za-z0-9][A-Za-z0-9._-]{0,190}$`), and strict Vietnamese government HTTPS URL sanitization (`https://*.gov.vn`, `https://vbpl.vn`, `https://quochoi.vn`) across TypeScript (`#289`, PR `#295`), Python sync/async (`#290`, PR `#297`), Go & PHP (`#291`, PR `#298`), .NET & Java/Kotlin (`#292`, PR `#299`), and Rust (`#293`, PR `#296`).
+- **10th Vietnamese Legal Agent Skill (`skills/vn-legal-templates/SKILL.md`):** Added official templates & forms verification skill enforcing point-in-time `effectiveness_status` + `as_of_date`, strict official `.gov.vn` / `vbpl.vn` / `quochoi.vn` URL checks, and statutory `legal_bases` verification via `verify_citation` + immutable `version_id` (`#294`).
+- **GitBook Bilingual Guides (`docs/luat-app/legal-templates-and-forms.md`, `docs/vi/luat-app/bieu-mau-phap-ly.md`) & CI Sync Wiring:** Added Official Legal Templates & Forms guides across both canonical `docs/` + `docs/vi/` and the GitBook Site Sync mirror (`docs/docs/{en,vi}/`), and wired `tests/gitbook-docs-sync.test.mjs` into `.github/workflows/ci.yml` (`#294`).
+
+### Changed
+- **Atomic Ecosystem Flip to 31 REST Ops / 28 Paths & 18 MCP Tools (`0.19.0 -> 0.20.0`):** Updated `docs/openapi-v1.yaml` (31 ops / 28 paths), `mcp/tools.json` (18 tools: `#15 search_templates`, `#16 get_template`), TS/Python/Java/Rust canonical tool lists & `mcp-test --all` smoke (6 read-only tools), 7-SDK conformance (`scripts/run-conformance.mjs` with `enableTemplates: true`), Postman/Insomnia/Bruno collections (`collections/**`, 32 ops), all AI connectors/directories/rule packs, Docs Portal (`scripts/build-docs-site.mjs` + regenerated `site/**`), READMEs, ROADMAPs, and bumped all 17+ version anchors (`validate-package-manifests.mjs`) to `0.20.0` (`#294`).
+
 ## [0.19.0] - 2026-12-20
 
 ### Added

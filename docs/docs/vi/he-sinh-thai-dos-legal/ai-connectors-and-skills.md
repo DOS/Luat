@@ -1,6 +1,6 @@
-# AI Connectors & 9 Agent Skills
+# AI Connectors & 10 Agent Skills
 
-Hệ sinh thái `DOS/Luat` cung cấp **13+ AI Connectors** dựng sẵn để kết nối máy chủ MCP `https://api.dos.ai/mcp/law` (`MCP 2025-03-26`, 16 công cụ) vào hầu hết nền tảng AI Web/Mobile, IDE, CLI hiện đại, kết hợp cùng **9 Agent Skills pháp lý Việt Nam** chuẩn hóa quy trình tư duy chống bịa đặt cho AI Agent.
+Hệ sinh thái `DOS/Luat` cung cấp **13+ AI Connectors** dựng sẵn để kết nối máy chủ MCP `https://api.dos.ai/mcp/law` (`MCP 2025-03-26`, 18 công cụ) vào hầu hết nền tảng AI Web/Mobile, IDE, CLI hiện đại, kết hợp cùng **10 Agent Skills pháp lý Việt Nam** chuẩn hóa quy trình tư duy chống bịa đặt cho AI Agent.
 
 ***
 
@@ -38,9 +38,9 @@ Các mẫu cấu hình chuẩn có sẵn trong [`mcp/configs/`](../../../../mcp/
 
 ***
 
-## 2. 9 Agent Skills Pháp lý Việt Nam
+## 2. 10 Agent Skills Pháp lý Việt Nam
 
-Cài đặt trọn bộ **9 kỹ năng mở (`Apache-2.0`)** vào trợ lý AI chỉ bằng một lệnh:
+Cài đặt trọn bộ **10 kỹ năng mở (`Apache-2.0`)** vào trợ lý AI chỉ bằng một lệnh:
 
 ```bash
 npx skills add DOS/Luat
@@ -59,12 +59,13 @@ Mã nguồn đầy đủ nằm tại [`skills/`](../../../../skills):
 | 7 | **`vn-invoice-vendor-risk-check`** | `check_business_risk`, `check_invoice_vendor_risk`, `verify_citation`, `check_effectiveness`            | Kiểm tra rủi ro hóa đơn đầu vào & MST nhà cung cấp theo `invoice_date` (ngưỡng 5 triệu từ `2025-07-01`, `issued_before_notice`, hồ sơ giải trình)             |
 | 8 | **`vn-regulatory-impact`**         | `assess_regulatory_impact`, `compare_versions`, `get_law_as_of`, `check_obligations`, `verify_citation` | Đánh giá tác động quy định trước-sau giữa `date_a` và `date_b`, tách biệt tuyệt đối văn bản sửa đổi thi hành với VBHN, bắt buộc `human_review_required: true` |
 | 9 | **`vn-precedent-research`**        | `search_precedents`, `get_precedent`, `get_article`, `check_effectiveness`, `verify_citation`           | Tra cứu Án lệ TANDTC chính thức (`https://anle.toaan.gov.vn/`), bắt buộc nêu rõ `status` (`active`/`superseded`/`revoked`) và kiểm chứng lại `legal_bases`    |
+| 10 | **`vn-legal-templates`**          | `search_templates`, `get_template`, `check_effectiveness`, `verify_citation`                            | Tra cứu và xác minh Biểu mẫu pháp lý chính thức (`https://*.gov.vn`/`vbpl.vn`/`quochoi.vn`), bắt buộc kiểm tra `effectiveness_status` theo `as_of_date` và kiểm chứng `legal_bases` |
 
 ***
 
 ## Tài liệu liên quan
 
 * [Kết nối AI 1-chạm (`DOS.Me` OAuth 2.1)](../huong-dan-luat.app-nguoi-dung-and-doanh-nghiep/ket-noi-ai-mot-cham.md)
-* [Tài liệu 16 công cụ MCP (`MCP 2025-03-26`)](../giao-thuc-mcp-and-tich-hop-ai-agent/mcp-tools.md)
+* [Tài liệu 18 công cụ MCP (`MCP 2025-03-26`)](../giao-thuc-mcp-and-tich-hop-ai-agent/mcp-tools.md)
 * [Tích hợp AI Framework (Vercel AI SDK, LangChain, CrewAI, LlamaIndex, Google ADK, PydanticAI, Claude Agent SDK)](../giao-thuc-mcp-and-tich-hop-ai-agent/integrations/)
 * [Official MCP Registry & Xác minh Namespace](../giao-thuc-mcp-and-tich-hop-ai-agent/mcp-registry.md)

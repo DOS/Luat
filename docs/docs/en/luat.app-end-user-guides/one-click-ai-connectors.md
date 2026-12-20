@@ -30,13 +30,14 @@ _(Note: `DOS.Me` Remote MCP OAuth 2.1 rolls out via Gateway `LAW_MCP_OAUTH_ENABL
 
 ***
 
-## 2. What Your AI Assistant Can Do Immediately (16 MCP Tools)
+## 2. What Your AI Assistant Can Do Immediately (18 MCP Tools)
 
-Once connected, your AI assistant gains access to all **16 structured tools**:
+Once connected, your AI assistant gains access to all **18 structured tools**:
 
 * **Legal Research & Temporal Diffs:** `search_laws`, `get_article`, `get_law_as_of`, `check_effectiveness`, `compare_versions`, `get_related_laws`, `get_recent_changes`, `get_wiki_topic`
 * **Anti-Hallucination & Compliance:** `verify_citation`, `check_obligations`, `assess_regulatory_impact`, `subscribe_changes`
 * **Supreme Court Precedents:** `search_precedents`, `get_precedent`
+* **Official Legal Templates & Forms:** `search_templates`, `get_template`
 * **Business & E-Invoice Risk:** `check_business_risk`, `check_invoice_vendor_risk`
 
 ***

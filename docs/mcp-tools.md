@@ -29,8 +29,10 @@ All retrieval and verification tools return structured [`EvidencePack`](../specs
 | 12 | `assess_regulatory_impact` | `assess_regulatory_impact(node_uri? \| doc_uri?, date_a, date_b, entity_profile? \| entity_profile_id? \| project_id?, domains?)` | Deterministic before-vs-after regulatory impact assessment correlating legal diffs with `human_approved` compliance obligations (always `human_review_required: true`) |
 | 13 | `search_precedents` | `search_precedents(q?, domain?, status?, year?, doc_uri?, page?, limit?)` | Search official Supreme People's Court Precedents (*Án lệ TANDTC*) by keyword, domain, status (`active`/`superseded`/`revoked`), year, or linked `doc_uri` |
 | 14 | `get_precedent` | `get_precedent(slug)` | Fetch full Supreme People's Court Precedent detail with official `https://anle.toaan.gov.vn/` `source_url` and linked statutory `legal_bases` |
-| 15 | `check_business_risk` | `check_business_risk(tax_code, include_industries?, include_fuzzy_matches?, force_refresh?)` | Look up Vietnamese taxpayer status (MST/HKD) & public risk bulletins (Tax, BHXH, Procurement) with 1-click official deep links |
-| 16 | `check_invoice_vendor_risk` | `check_invoice_vendor_risk(tax_code, invoice_date, invoice_amount_vnd?, same_day_total_vnd?, invoice_type?)` | Evaluate point-in-time e-invoice vendor legal risk against historical tax notice windows & Gate 4 cashless thresholds |
+| 15 | `search_templates` | `search_templates(q?, domain?, source_type?, status?, as_of_date?, page?, limit?)` | Search official Vietnamese Legal Templates & Forms (*Biểu mẫu pháp lý*) by keyword, domain, source type, effectiveness status, and `as_of_date` |
+| 16 | `get_template` | `get_template(id, as_of_date?)` | Fetch full Official Legal Template detail by canonical ID (`proc:`/`app:`) with official `*.gov.vn`/`vbpl.vn`/`quochoi.vn` URLs and linked `legal_bases` |
+| 17 | `check_business_risk` | `check_business_risk(tax_code, include_industries?, include_fuzzy_matches?, force_refresh?)` | Look up Vietnamese taxpayer status (MST/HKD) & public risk bulletins (Tax, BHXH, Procurement) with 1-click official deep links |
+| 18 | `check_invoice_vendor_risk` | `check_invoice_vendor_risk(tax_code, invoice_date, invoice_amount_vnd?, same_day_total_vnd?, invoice_type?)` | Evaluate point-in-time e-invoice vendor legal risk against historical tax notice windows & Gate 4 cashless thresholds |
 
 ---
 
@@ -99,12 +101,20 @@ All retrieval and verification tools return structured [`EvidencePack`](../specs
 - **Parameters:** `slug` (required — trimmed `1..160` lowercase kebab-case ASCII matching `/^[a-z0-9]+(?:-[a-z0-9]+)*$/`, e.g., `an-le-so-01-2016-al`).
 - **Returns:** `CaseLawPrecedentDetail` (extends `CaseLawPrecedentSummary` with `full_text` and `legal_bases: [{ id, citation_text, doc_uri, node_uri, linked_doc_title?, ordinal }]`, anchored to official `https://anle.toaan.gov.vn/` `source_url`). Free-read tier (`GET /v1/law/case-law/{slug}`).
 
-### 15. `check_business_risk`
+### 15. `search_templates`
+- **Parameters:** `q?` (`1..200` chars), `domain?` (`1..160` chars), `source_type?` (`all | procedure | appendix`, default `all`), `status?` (`all | valid | amended | expired`, default `all`), `as_of_date?` (`YYYY-MM-DD`), `page?` (`1..1000`, default `1`), `limit?` (`1..100`, default `20`).
+- **Returns:** `{ items: TemplateItem[], pagination, as_of_date, filters, counts_by_source?, available_domains }`. Free-read tier (`GET /v1/law/templates`).
+
+### 16. `get_template`
+- **Parameters:** `id` (required — canonical template ID `5..200` chars matching `/^(?:proc|app):[A-Za-z0-9][A-Za-z0-9._-]{0,190}$/`, e.g., `proc:1.000123-mau-01`), `as_of_date?` (`YYYY-MM-DD`).
+- **Returns:** `TemplateDetail` (extends `TemplateItem` with `as_of_date`, `file_name`, `component_name`, `preview_text`, `legal_bases`, and official Vietnamese government `source_url`/`download_url`). Free-read tier (`GET /v1/law/templates/{id}`).
+
+### 17. `check_business_risk`
 - **Parameters:** `tax_code` (required — 10-digit enterprise MST, `10-3` branch MST, or 12-digit CCCD household HKD), `include_industries?` (boolean, default `false`), `include_fuzzy_matches?` (boolean, default `false`), `force_refresh?` (boolean, default `false`).
 - **Returns:** `{ tax_code, evaluated_at, entity_profile, overall_status, confirmed_signals, upcoming_notices?, fuzzy_candidates, official_deep_links, coverage_disclaimers }`.
 - **Privacy & REST Parity:** Paid tier (`law:risk:read`). The REST equivalent is strictly `POST /v1/law/risk/lookup` (JSON body, never GET) so tax codes never leak into URLs or access logs.
 
-### 16. `check_invoice_vendor_risk`
+### 18. `check_invoice_vendor_risk`
 - **Parameters:** `tax_code` (required), `invoice_date` (`YYYY-MM-DD`, required), `invoice_amount_vnd?` (non-negative number), `same_day_total_vnd?` (non-negative number), `invoice_type?` (`"vat_einvoice" | "sales_einvoice" | "pos_cash_register"`).
 - **Returns:** `{ tax_code, invoice_date, temporal_verdict, applicable_regime, earliest_subsequent_adverse_notice_date, triggering_notices, statutory_citations, explanatory_dossier_checklist, warnings, business_risk_summary }`.
 - **Execution Safety:** Paid tier (`law:risk:read`). Evaluates Gate 4 `human_approved` statutory cashless thresholds (`20,000,000 VND` before `2025-07-01`; `5,000,000 VND` on/after `2025-07-01`) and fails closed (`verification_required_unapproved_rule` + `EXECUTION_GATE_BLOCKED`) whenever Gate 4 approval is absent.

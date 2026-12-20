@@ -18,15 +18,17 @@ from dos_law import (
 
 
 class AgentToolAdaptersTests(unittest.TestCase):
-    def test_filters_canonical_16_tools(self) -> None:
+    def test_filters_canonical_18_tools(self) -> None:
         all_tools = get_law_tool_definitions()
-        self.assertEqual(len(all_tools), 16)
+        self.assertEqual(len(all_tools), 18)
         self.assertEqual(all_tools[11]["name"], "assess_regulatory_impact")
         self.assertEqual(all_tools[12]["name"], "search_precedents")
         self.assertEqual(all_tools[13]["name"], "get_precedent")
+        self.assertEqual(all_tools[14]["name"], "search_templates")
+        self.assertEqual(all_tools[15]["name"], "get_template")
 
         free_tools = get_law_tool_definitions(include_paid=False)
-        self.assertEqual(len(free_tools), 11)
+        self.assertEqual(len(free_tools), 13)
         self.assertNotIn("subscribe_changes", [t["name"] for t in free_tools])
         self.assertNotIn("check_obligations", [t["name"] for t in free_tools])
         self.assertNotIn("assess_regulatory_impact", [t["name"] for t in free_tools])
@@ -34,7 +36,7 @@ class AgentToolAdaptersTests(unittest.TestCase):
         self.assertNotIn("check_invoice_vendor_risk", [t["name"] for t in free_tools])
 
         read_only = get_law_tool_definitions(read_only_only=True)
-        self.assertEqual(len(read_only), 15)
+        self.assertEqual(len(read_only), 17)
         self.assertNotIn("subscribe_changes", [t["name"] for t in read_only])
 
         sub = next(t for t in all_tools if t["name"] == "subscribe_changes")
@@ -44,7 +46,7 @@ class AgentToolAdaptersTests(unittest.TestCase):
 
     def test_formats_openai_anthropic_and_gemini_tools(self) -> None:
         openai_tools = to_openai_tools(include_paid=False)
-        self.assertEqual(len(openai_tools), 11)
+        self.assertEqual(len(openai_tools), 13)
         self.assertEqual(openai_tools[0]["type"], "function")
         self.assertEqual(openai_tools[0]["function"]["name"], "search_laws")
 
@@ -54,7 +56,7 @@ class AgentToolAdaptersTests(unittest.TestCase):
 
         gemini_tools = to_gemini_tools()
         self.assertEqual(len(gemini_tools), 1)
-        self.assertEqual(len(gemini_tools[0]["function_declarations"]), 16)
+        self.assertEqual(len(gemini_tools[0]["function_declarations"]), 18)
         serialized_params = json.dumps(
             [d["parameters"] for d in gemini_tools[0]["function_declarations"]]
         )
@@ -124,9 +126,23 @@ class AgentToolAdaptersTests(unittest.TestCase):
                 "tenant_org_id": "must-be-stripped",
             },
         )
+        execute_law_tool(
+            client,
+            "search_templates",
+            {"q": "đăng ký doanh nghiệp", "source_type": "procedure", "limit": 5},
+        )
+        execute_law_tool(
+            client,
+            "get_template",
+            {"id": "proc:1.000123-mau-01", "as_of_date": "2026-07-01"},
+        )
 
-        self.assertEqual(len(calls), 11)
+        self.assertEqual(len(calls), 13)
         self.assertNotIn("tenant_org_id", calls[10][2] or {})
+        self.assertEqual(calls[11][0], "GET")
+        self.assertEqual(calls[11][1], "/v1/law/templates")
+        self.assertEqual(calls[12][0], "GET")
+        self.assertEqual(calls[12][1], "/v1/law/templates/proc%3A1.000123-mau-01")
 
         with self.assertRaises(ValueError):
             execute_law_tool(client, "subscribe_changes", {}, include_paid=False)

@@ -12,14 +12,14 @@ This roadmap tracks the **DOS Legal Open Ecosystem (`DOS/Luat`)** — public SDK
 
 | Layer | Repository | License | Scope |
 | --- | --- | --- | --- |
-| **Open Ecosystem** | `DOS/Luat` | `Apache-2.0` | 7 zero-dependency SDKs — TypeScript (`@dos.ai/law`), Python (`dos-law`), Go (`sdks/go`), PHP (`sdks/php`), C#/.NET (`sdks/dotnet`), Java/Kotlin (`sdks/java`), and Rust (`sdks/rust`); `dos-law-check` CLI, `pre-commit` hook & GitHub Action (`actions/audit-citations/`); `MCP 2025-03-26` 16-tool manifest, 13 client configs, Claude Code plugin & AI rule packs (`mcp/`, `connectors/`, `server.json`); OpenAPI v1 (29 ops across 26 paths) & bilingual developer docs (`docs/`, `site/`); 9 Agent Skills (`skills/`); No-Code/spreadsheet templates (`workflows/`, `collections/`, `examples/`); Canonical URI, `EvidencePack`, Webhook & Benchmark specs (`specs/`, `benchmarks/`). |
+| **Open Ecosystem** | `DOS/Luat` | `Apache-2.0` | 7 zero-dependency SDKs — TypeScript (`@dos.ai/law`), Python (`dos-law`), Go (`sdks/go`), PHP (`sdks/php`), C#/.NET (`sdks/dotnet`), Java/Kotlin (`sdks/java`), and Rust (`sdks/rust`); `dos-law-check` CLI, `pre-commit` hook & GitHub Action (`actions/audit-citations/`); `MCP 2025-03-26` 18-tool manifest, 13 client configs, Claude Code plugin & AI rule packs (`mcp/`, `connectors/`, `server.json`); OpenAPI v1 (31 ops across 28 paths) & bilingual developer docs (`docs/`, `site/`); 10 Agent Skills (`skills/`); No-Code/spreadsheet templates (`workflows/`, `collections/`, `examples/`); Canonical URI, `EvidencePack`, Webhook & Benchmark specs (`specs/`, `benchmarks/`). |
 | **Closed Core** | `DOS/DOS.AI` | Proprietary | Vietnamese legal corpus ingestion & normalization pipeline, Bitemporal Graph, Hybrid GraphRAG retrieval engine, Legal Wiki synthesis, human-approved Compliance Rules engine, Gold editorial workflow, `luat.app` web app, and `api.dos.ai` commercial gateway (DOS.Me OAuth 2.1, metering, tenant isolation). |
 
 > **Dataset Licensing Note:** Official Vietnamese normative legal texts (*văn bản quy phạm pháp luật*) are excluded from copyright protection under Clause 2, Article 15 of the Vietnam Intellectual Property Law. Bootstrap open dataset metadata attribution (`CC BY 4.0`, `th1nhng0/vietnamese-legal-documents`) is strictly separate from the `Apache-2.0` software license of `DOS/Luat`; zero corpus dumps are stored in this repository.
 
 ---
 
-## Shipped Milestones (`v0.1.0` – `v0.19.0`)
+## Shipped Milestones (`v0.1.0` – `v0.20.0`)
 
 ### `v0.1.0` (2026-12-11) — Specs, MCP, TS/Python SDKs & Conformance Foundation
 - Established Closed Core + Open Ecosystem (`Apache-2.0`) repository layout and boundary guards.
@@ -220,6 +220,19 @@ All Wave `v0.8.0` deliverables are **Shipped / Ready** on `main` (release-ready 
 | **Slack & Lark/Feishu Law Bot Upgrade — `/luat anle\|mst\|hoadon` (`examples/slack-lark-law-bot/`)** | [`#276`](https://github.com/DOS/Luat/issues/276) (PR `#282`) | **Shipped:** Upgraded unified Slack Block Kit & Lark Interactive Card bot with `/luat anle`, `/luat mst`, and `/luat hoadon` commands, strict `anle.toaan.gov.vn` validation, fail-closed `HOLD`, secret redaction, and expanded offline tests. |
 | **Telegram Law Bot Upgrade — `/anle`, `/mst`, `/hoadon` (`examples/telegram-law-bot/`)** | [`#277`](https://github.com/DOS/Luat/issues/277) (PR `#280`) | **Shipped:** Upgraded Telegram bot with `/anle`, `/mst`, and `/hoadon` commands, strict `anle.toaan.gov.vn` HTML link verification, fail-closed `HOLD` alerts, secret redaction, and expanded offline tests. |
 | **Wave `v0.19.0` Hygiene & Parity Suite, CI & Validator Wiring, Docs Portal & `0.19.0` Prep** | [`#278`](https://github.com/DOS/Luat/issues/278) | **Shipped:** Added `tests/erp-and-chat-bots.test.mjs`, wired ERP & cross-starter suites into `.github/workflows/ci.yml` & `scripts/validate-specs.mjs`, updated bilingual docs & Docs Portal (`site/**`), and bumped all 17+ version anchors to `0.19.0`. |
+
+---
+
+### `v0.20.0` (2026-12-20) — Official Legal Templates & Forms (`DOS/DOS.AI#11333`), 10th Skill & GitBook CI Sync
+
+| Deliverable | Tracking | Scope & Status |
+| --- | --- | --- |
+| **TypeScript SDK (`@dos.ai/law`) Official Legal Templates REST & MCP (`sdks/typescript/`)** | [`#289`](https://github.com/DOS/Luat/issues/289) (PR `#295`) | **Shipped:** Added `listTemplates`, `getTemplateById`, `searchTemplates`, `getTemplate`, `isValidTemplateId`, and strict official `.gov.vn`/`vbpl.vn`/`quochoi.vn` URL sanitizer. |
+| **Python SDK (`dos-law`) Official Legal Templates Sync/Async REST & MCP (`sdks/python/`)** | [`#290`](https://github.com/DOS/Luat/issues/290) (PR `#297`) | **Shipped:** Added sync & async `list_templates`, `get_template_by_id`, `search_templates`, `get_template`, strict ID validator, and official gov URL sanitizer. |
+| **Go & PHP SDKs Official Legal Templates REST & MCP (`sdks/go/`, `sdks/php/`)** | [`#291`](https://github.com/DOS/Luat/issues/291) (PR `#298`) | **Shipped:** Added `ListTemplates`, `GetTemplateByID`, `SearchTemplates`, `GetTemplate` and conformance runners across Go & PHP with strict UTF-8 & canonical URL sanitization. |
+| **.NET & Java/Kotlin SDKs Official Legal Templates REST & MCP (`sdks/dotnet/`, `sdks/java/`)** | [`#292`](https://github.com/DOS/Luat/issues/292) (PR `#299`) | **Shipped:** Added typed REST/MCP methods, conformance runners, and exact host-matching official gov URL sanitizers across C#/.NET and Java 17+. |
+| **Rust SDK (`dos-law`) Official Legal Templates REST & MCP (`sdks/rust/`)** | [`#293`](https://github.com/DOS/Luat/issues/293) (PR `#296`) | **Shipped:** Added zero-dep `#![forbid(unsafe_code)]` `list_templates`, `get_template_by_id`, `search_templates`, `get_template`, and conformance runner. |
+| **Atomic Ecosystem Flip (`31 REST / 18 MCP`), 10th Skill (`vn-legal-templates`), GitBook CI Wiring & `0.20.0` Prep** | [`#294`](https://github.com/DOS/Luat/issues/294) | **Shipped:** Flipped OpenAPI (`31 ops / 28 paths`), `mcp/tools.json` (`18 tools`), 7-SDK conformance (`enableTemplates: true`), collections (`32 ops`), connectors, 10th skill, GitBook VI/EN guides + CI sync check (`tests/gitbook-docs-sync.test.mjs`), Docs Portal (`site/**`), and bumped all 17+ version anchors to `0.20.0`. |
 
 ---
 

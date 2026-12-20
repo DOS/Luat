@@ -23,7 +23,7 @@ from .mcp_proxy import (
 
 DEFAULT_MCP_TEST_TIMEOUT_MS = 15_000.0
 DEFAULT_MCP_TEST_ENDPOINT = DEFAULT_MCP_URL
-_MOCK_SERVER_VERSION = "0.19.0"
+_MOCK_SERVER_VERSION = "0.20.0"
 _MOCK_INTERNAL_TOKEN = "mock-offline-token"
 
 _ALL_LAW_TOOL_DEFINITIONS = get_law_tool_definitions()
@@ -68,6 +68,14 @@ SAFE_SMOKE_TOOL_CALLS: tuple[tuple[str, dict[str, Any]], ...] = (
         {
             "domain": "dan-su",
             "status": "active",
+            "limit": 5,
+        },
+    ),
+    (
+        "search_templates",
+        {
+            "q": "hợp đồng",
+            "status": "valid",
             "limit": 5,
         },
     ),
@@ -247,6 +255,76 @@ def _build_mock_tool_fixture(name: str, arguments: Mapping[str, Any]) -> dict[st
                     "ordinal": 0,
                 }
             ],
+        }
+    if name == "search_templates":
+        return {
+            "items": [
+                {
+                    "id": "proc:1.000123-mau-01",
+                    "title": "Đơn đề nghị cấp giấy chứng nhận đăng ký doanh nghiệp",
+                    "form_code": "Mẫu số 01",
+                    "source_type": "procedure_attachment",
+                    "domain": "Doanh nghiệp",
+                    "issuing_body": "Bộ Kế hoạch và Đầu tư",
+                    "legal_basis_doc_uri": "vn/nd/2021/01-2021-nd-cp",
+                    "legal_basis_doc_number": "01/2021/NĐ-CP",
+                    "effectiveness_status": "valid",
+                    "download_url": "https://dichvucong.gov.vn/p/home/dvc-tai-mau-01.docx",
+                    "file_type": "docx",
+                    "reader_node_uri": "vn/nd/2021/01-2021-nd-cp/app-1",
+                    "procedure_code": "1.000123",
+                    "procedure_slug": "dang-ky-doanh-nghiep",
+                    "procedure_name": "Đăng ký thành lập doanh nghiệp",
+                    "updated_at": "2026-01-01T00:00:00Z",
+                }
+            ],
+            "pagination": {
+                "page": int(arguments.get("page") or 1),
+                "limit": int(arguments.get("limit") or 20),
+                "total_items": 1,
+                "total_pages": 1,
+            },
+            "as_of_date": str(arguments.get("as_of_date") or "2026-01-01"),
+            "filters": {
+                "q": arguments.get("q"),
+                "domain": arguments.get("domain"),
+                "source_type": str(arguments.get("source_type") or "all"),
+                "status": str(arguments.get("status") or "all"),
+            },
+            "counts_by_source": {"all": 1, "procedure": 1, "appendix": 0},
+            "available_domains": ["Doanh nghiệp"],
+        }
+    if name == "get_template":
+        return {
+            "id": str(arguments.get("id") or "proc:1.000123-mau-01"),
+            "title": "Đơn đề nghị cấp giấy chứng nhận đăng ký doanh nghiệp",
+            "form_code": "Mẫu số 01",
+            "source_type": "procedure_attachment",
+            "domain": "Doanh nghiệp",
+            "issuing_body": "Bộ Kế hoạch và Đầu tư",
+            "legal_basis_doc_uri": "vn/nd/2021/01-2021-nd-cp",
+            "legal_basis_doc_number": "01/2021/NĐ-CP",
+            "effectiveness_status": "valid",
+            "download_url": "https://dichvucong.gov.vn/p/home/dvc-tai-mau-01.docx",
+            "file_type": "docx",
+            "reader_node_uri": "vn/nd/2021/01-2021-nd-cp/app-1",
+            "procedure_code": "1.000123",
+            "procedure_slug": "dang-ky-doanh-nghiep",
+            "procedure_name": "Đăng ký thành lập doanh nghiệp",
+            "updated_at": "2026-01-01T00:00:00Z",
+            "as_of_date": str(arguments.get("as_of_date") or "2026-01-01"),
+            "file_name": "mau-01.docx",
+            "component_name": "Hồ sơ đăng ký doanh nghiệp",
+            "preview_text": "Mock fixture: preview text of official legal template.",
+            "legal_bases": [
+                {
+                    "doc_uri": "vn/nd/2021/01-2021-nd-cp",
+                    "doc_number": "01/2021/NĐ-CP",
+                    "doc_title": "Nghị định về đăng ký doanh nghiệp",
+                    "effectiveness_status": "valid",
+                }
+            ],
+            "source_url": "https://dichvucong.gov.vn/p/home/dvc-chi-tiet-thu-tuc-hanh-chinh.html?ma_thu_tuc=1.000123",
         }
     if name == "get_article":
         return {

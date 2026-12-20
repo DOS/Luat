@@ -65,7 +65,7 @@ claude mcp add --transport http dos-law https://api.dos.ai/mcp/law \
 
 ---
 
-## Exposed MCP Tools (16 Tools Aligned with `mcp/tools.json`)
+## Exposed MCP Tools (18 Tools Aligned with `mcp/tools.json`)
 
 | # | Tool | Tier / Mode | Purpose |
 |---:|---|---|---|
@@ -83,8 +83,10 @@ claude mcp add --transport http dos-law https://api.dos.ai/mcp/law \
 | 12 | `assess_regulatory_impact` | Paid (Impact) | Deterministic before-vs-after regulatory impact assessment correlating legal diffs with `human_approved` compliance obligations (always `human_review_required: true`) |
 | 13 | `search_precedents` | Free (Knowledge) | Search official Supreme People's Court Precedents (*Án lệ TANDTC*) by keyword, domain, status (`active`/`superseded`/`revoked`), year, or `doc_uri` |
 | 14 | `get_precedent` | Free (Knowledge) | Fetch full Supreme People's Court Precedent detail with official `https://anle.toaan.gov.vn/` `source_url` and linked statutory `legal_bases` |
-| 15 | `check_business_risk` | Paid (Risk) | Look up Vietnamese taxpayer registration status (MST/HKD) & public risk bulletins (Tax, BHXH, Procurement) with official deep links |
-| 16 | `check_invoice_vendor_risk` | Paid (Risk) | Evaluate point-in-time e-invoice vendor legal risk against historical tax notice windows & Gate 4 cashless thresholds |
+| 15 | `search_templates` | Free (Knowledge) | Search official Vietnamese Legal Templates & Forms (*Biểu mẫu pháp lý*) by keyword, domain, `source_type`, `status`, and `as_of_date` |
+| 16 | `get_template` | Free (Knowledge) | Fetch full Official Legal Template detail by canonical ID (`proc:`/`app:`) with official `*.gov.vn`/`vbpl.vn`/`quochoi.vn` URLs and linked `legal_bases` |
+| 17 | `check_business_risk` | Paid (Risk) | Look up Vietnamese taxpayer registration status (MST/HKD) & public risk bulletins (Tax, BHXH, Procurement) with official deep links |
+| 18 | `check_invoice_vendor_risk` | Paid (Risk) | Evaluate point-in-time e-invoice vendor legal risk against historical tax notice windows & Gate 4 cashless thresholds |
 
 ---
 

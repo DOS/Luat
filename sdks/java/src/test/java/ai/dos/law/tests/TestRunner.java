@@ -103,7 +103,7 @@ public final class TestRunner {
     // -------------------------------------------------------------------------
 
     private static void testConstants() {
-        assertEquals("0.19.0", LawConstants.SDK_VERSION, "SDK_VERSION");
+        assertEquals("0.20.0", LawConstants.SDK_VERSION, "SDK_VERSION");
         assertEquals("https://api.dos.ai/v1/law", LawConstants.DEFAULT_BASE_URL, "DEFAULT_BASE_URL");
         assertEquals("https://api.dos.ai/mcp/law", LawConstants.DEFAULT_MCP_URL, "DEFAULT_MCP_URL");
         assertEquals("2025-03-26", LawConstants.MCP_PROTOCOL_VERSION, "MCP_PROTOCOL_VERSION");
@@ -114,11 +114,13 @@ public final class TestRunner {
         assertTrue(LawConstants.LAW_ERROR_CODES.contains("AI_DISABLED"), "AI_DISABLED included");
         assertEquals(15, LawConstants.DOC_TYPES.size(), "15 doc types");
         assertEquals(28, LawConstants.CATALOG_DOC_TYPE_INPUTS.size(), "28 catalog doc type inputs");
-        assertEquals(16, LawConstants.CANONICAL_MCP_TOOLS.size(), "16 MCP tools");
+        assertEquals(18, LawConstants.CANONICAL_MCP_TOOLS.size(), "18 MCP tools");
         assertEquals("search_laws", LawConstants.CANONICAL_MCP_TOOLS.get(0), "first MCP tool");
         assertEquals("search_precedents", LawConstants.CANONICAL_MCP_TOOLS.get(12), "13th MCP tool");
         assertEquals("get_precedent", LawConstants.CANONICAL_MCP_TOOLS.get(13), "14th MCP tool");
-        assertEquals("check_invoice_vendor_risk", LawConstants.CANONICAL_MCP_TOOLS.get(15), "last MCP tool");
+        assertEquals("search_templates", LawConstants.CANONICAL_MCP_TOOLS.get(14), "15th MCP tool");
+        assertEquals("get_template", LawConstants.CANONICAL_MCP_TOOLS.get(15), "16th MCP tool");
+        assertEquals("check_invoice_vendor_risk", LawConstants.CANONICAL_MCP_TOOLS.get(17), "last MCP tool");
         assertEquals(
             List.of("mapped_obligations", "unmapped_text_change", "no_change"),
             LawConstants.REGULATORY_IMPACT_BASES,
@@ -696,7 +698,7 @@ public final class TestRunner {
             mcp.ping();
 
             List<Object> tools = Json.asArray(mcp.listTools().get("tools"));
-            assertEquals(16, tools.size(), "16 MCP tools listed");
+            assertEquals(18, tools.size(), "18 MCP tools listed");
 
             List<DosLawMcpClient.ToolCallResult> results = List.of(
                 mcp.searchLaws(Map.of("query", "hoa don")),
@@ -713,11 +715,13 @@ public final class TestRunner {
                 mcp.assessRegulatoryImpact(Map.of("node_uri", "vn/nd/2020/123-nd-cp/art-10", "date_a", "2025-01-01", "date_b", "2026-07-01", "entity_profile", Map.of("entity_type", "sme"))),
                 mcp.searchPrecedents(Map.of("domain", "dan-su", "status", "active", "page", 1, "limit", 20)),
                 mcp.getPrecedent("an-le-so-01-2016-al"),
+                mcp.searchTemplates(Map.of("q", "hop dong", "source_type", "all", "status", "valid", "page", 1, "limit", 20)),
+                mcp.getTemplate("proc:1.000123-mau-01"),
                 mcp.checkBusinessRisk(Map.of("tax_code", "0101234567")),
                 mcp.checkInvoiceVendorRisk(Map.of("tax_code", "0101234567", "invoice_date", "2025-08-15"))
             );
-            assertEquals(16, results.size(), "all 16 canonical MCP tools called");
-            for (int i = 0; i < 16; i++) {
+            assertEquals(18, results.size(), "all 18 canonical MCP tools called");
+            for (int i = 0; i < 18; i++) {
                 Map<String, Object> sc = results.get(i).structuredContent();
                 assertEquals(LawConstants.CANONICAL_MCP_TOOLS.get(i), sc.get("tool"), "tool[" + i + "]");
                 assertEquals("seen", sc.get("session"), "session propagated on tool[" + i + "]");

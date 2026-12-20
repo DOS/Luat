@@ -265,6 +265,7 @@ test("English GitBook space (docs/.gitbook.yaml & docs/SUMMARY.md) is valid and 
     "README.md",
     "luat-app/search-and-effectiveness.md",
     "luat-app/supreme-court-precedents.md",
+    "luat-app/legal-templates-and-forms.md",
     "luat-app/business-and-invoice-risk.md",
     "luat-app/one-click-ai-connectors.md",
     "quickstart.md",
@@ -296,14 +297,14 @@ test("English GitBook space (docs/.gitbook.yaml & docs/SUMMARY.md) is valid and 
   }
 });
 
-test("English homepage (docs/README.md) publishes accurate v0.18.0 ecosystem counts and zero ../ links", () => {
+test("English homepage (docs/README.md) publishes accurate v0.20.0 ecosystem counts and zero ../ links", () => {
   const readme = readFileSync(join(REPO_ROOT, "docs", "README.md"), "utf8");
   for (const token of [
-    "29 REST",
-    "26 paths",
-    "16 structured MCP tools",
+    "31 REST",
+    "28 paths",
+    "18 structured MCP tools",
     "7 zero-dep SDKs",
-    "9 Agent Skills",
+    "10 Agent Skills",
     "4 No-Code platforms",
     "3 reusable GitHub Actions",
     "3 Vietnam ERPs",

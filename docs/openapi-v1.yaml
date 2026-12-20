@@ -4,18 +4,20 @@
 # api.dos.ai API Gateway proxy (services/api-gateway, DOS/DOS.AI#10567 / PR #10581).
 # Also synced with packages/luat-contracts (DOS/DOS.AI#10172, #10183, #10217, #10375, #10465),
 # Business Risk & MST Watchlist contracts (v0.9.0), Remote MCP OAuth 2.1 (DOS/DOS.AI#10890),
-# Regulatory Impact Assessment (DOS/DOS.AI#11121, v0.10.0), and Supreme Court Precedents /
-# Án lệ TANDTC (DOS/DOS.AI#11206, cb3cab7, v0.16.0).
+# Regulatory Impact Assessment (DOS/DOS.AI#11121, v0.10.0), Supreme Court Precedents /
+# Án lệ TANDTC (DOS/DOS.AI#11206, cb3cab7, v0.16.0), and Official Legal Templates & Forms /
+# Biểu mẫu pháp lý (DOS/DOS.AI#11333, v0.20.0).
 # Live gateways also expose GET /v1/law/openapi.json with rewritten servers: [{ url: "/v1/law" }].
 openapi: 3.1.0
 info:
   title: DOS Legal Core API (api.dos.ai/v1/law / Luat.app)
   version: 1.0.0
   description: >-
-    Canonical REST v1 (29 operations across 26 paths) & EvidencePack contract for Vietnamese
-    bitemporal legal intelligence, Supreme Court Precedents (Án lệ TANDTC), Regulatory Impact
-    Assessment, and Business Risk verification (paired with Streamable HTTP MCP 2025-03-26
-    16-tool server at https://api.dos.ai/mcp/law with API Key and DOS.Me OAuth 2.1 support).
+    Canonical REST v1 (31 operations across 28 paths) & EvidencePack contract for Vietnamese
+    bitemporal legal intelligence, Supreme Court Precedents (Án lệ TANDTC), Official Legal
+    Templates & Forms (Biểu mẫu pháp lý), Regulatory Impact Assessment, and Business Risk
+    verification (paired with Streamable HTTP MCP 2025-03-26 18-tool server at
+    https://api.dos.ai/mcp/law with API Key and DOS.Me OAuth 2.1 support).
   license:
     name: Apache-2.0
     url: https://www.apache.org/licenses/LICENSE-2.0.html
@@ -898,6 +900,128 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/CaseLawPrecedentDetail"
+        "400":
+          $ref: "#/components/responses/ApiError"
+        "401":
+          $ref: "#/components/responses/ApiError"
+        "404":
+          $ref: "#/components/responses/ApiError"
+        "429":
+          $ref: "#/components/responses/RateLimitError"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailableError"
+
+  /templates:
+    get:
+      operationId: listTemplates
+      summary: Search and filter official Vietnamese Legal Templates & Forms (Biểu mẫu pháp lý)
+      description: >-
+        Search and filter official Vietnamese Legal Templates & Forms (Biểu mẫu pháp lý) sourced
+        from National Public Service Portal procedure attachments (procedure_attachment) and
+        statutory document appendices (statutory_appendix), with point-in-time effectiveness
+        (as_of_date), domain, source_type, and status filters. Free-read tier (AccessFreeRead).
+      parameters:
+        - name: q
+          in: query
+          required: false
+          description: Optional keyword or form code query (1..200 chars).
+          schema:
+            type: string
+            minLength: 1
+            maxLength: 200
+        - name: domain
+          in: query
+          required: false
+          description: Optional legal domain label or slug filter (1..160 chars).
+          schema:
+            type: string
+            minLength: 1
+            maxLength: 160
+        - name: source_type
+          in: query
+          required: false
+          description: Filter by template origin (all, procedure, or appendix).
+          schema:
+            $ref: "#/components/schemas/TemplateSourceFilter"
+        - name: status
+          in: query
+          required: false
+          description: Filter by template effectiveness status (all, valid, amended, or expired).
+          schema:
+            $ref: "#/components/schemas/TemplateStatusFilter"
+        - name: as_of_date
+          in: query
+          required: false
+          description: Point-in-time ISO date (YYYY-MM-DD) for evaluating template effectiveness.
+          schema:
+            type: string
+            format: date
+        - name: page
+          in: query
+          required: false
+          description: 1-based page number (1..1000, default 1).
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 1000
+            default: 1
+        - name: limit
+          in: query
+          required: false
+          description: Items per page (1..100, default 20).
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 20
+      responses:
+        "200":
+          description: Paginated Official Legal Templates list with filters, source counts, and available domains
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TemplatesListResponse"
+        "400":
+          $ref: "#/components/responses/ApiError"
+        "401":
+          $ref: "#/components/responses/ApiError"
+        "429":
+          $ref: "#/components/responses/RateLimitError"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailableError"
+
+  /templates/{id}:
+    get:
+      operationId: getTemplateById
+      summary: Fetch full Official Legal Template detail, preview text, and statutory legal bases by ID
+      description: >-
+        Retrieve complete metadata, sanitized preview text, official government download_url /
+        source_url, and linked statutory legal_bases for a single Vietnamese Legal Template or Form
+        by its canonical ID (proc:<slug> or app:<slug>). Free-read tier (AccessFreeRead).
+      parameters:
+        - name: id
+          in: path
+          required: true
+          description: "Canonical template ID (5..200 chars, prefix proc: or app:, e.g., proc:1.000123-mau-01)."
+          schema:
+            type: string
+            minLength: 5
+            maxLength: 200
+            pattern: "^(?:proc|app):[A-Za-z0-9][A-Za-z0-9._-]{0,190}$"
+        - name: as_of_date
+          in: query
+          required: false
+          description: Point-in-time ISO date (YYYY-MM-DD) for evaluating template and legal basis effectiveness.
+          schema:
+            type: string
+            format: date
+      responses:
+        "200":
+          description: Full Official Legal Template detail including preview_text and legal_bases
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TemplateDetail"
         "400":
           $ref: "#/components/responses/ApiError"
         "401":
@@ -3439,3 +3563,267 @@ components:
           maximum: 50
         facets:
           $ref: "#/components/schemas/CaseLawFacets"
+
+    TemplateSourceType:
+      type: string
+      description: Official origin category of a Vietnamese Legal Template or Form.
+      enum: [procedure_attachment, statutory_appendix]
+
+    TemplateSourceFilter:
+      type: string
+      description: Query filter for template source category (all, procedure, or appendix).
+      enum: [all, procedure, appendix]
+      default: all
+
+    TemplateEffectivenessStatus:
+      type: string
+      description: Point-in-time effectiveness status of an Official Legal Template or its statutory legal basis.
+      enum: [valid, amended, expired, not_yet_effective, unknown]
+
+    TemplateStatusFilter:
+      type: string
+      description: Query filter for template effectiveness status (all, valid, amended, or expired).
+      enum: [all, valid, amended, expired]
+      default: all
+
+    TemplateFileType:
+      type: string
+      description: Official downloadable file format for a legal template.
+      enum: [docx, doc, pdf, html]
+
+    TemplateItem:
+      type: object
+      additionalProperties: false
+      required:
+        - id
+        - title
+        - form_code
+        - source_type
+        - domain
+        - issuing_body
+        - legal_basis_doc_uri
+        - legal_basis_doc_number
+        - effectiveness_status
+        - download_url
+        - file_type
+        - reader_node_uri
+        - procedure_code
+        - updated_at
+      properties:
+        id:
+          type: string
+          minLength: 5
+          maxLength: 200
+          pattern: "^(?:proc|app):[A-Za-z0-9][A-Za-z0-9._-]{0,190}$"
+        title:
+          type: string
+          minLength: 1
+        form_code:
+          type: ["string", "null"]
+        source_type:
+          $ref: "#/components/schemas/TemplateSourceType"
+        domain:
+          type: string
+          minLength: 1
+        issuing_body:
+          type: ["string", "null"]
+        legal_basis_doc_uri:
+          type: ["string", "null"]
+        legal_basis_doc_number:
+          type: ["string", "null"]
+        effectiveness_status:
+          $ref: "#/components/schemas/TemplateEffectivenessStatus"
+        download_url:
+          type: ["string", "null"]
+          format: uri
+          description: "Official Vietnamese government HTTPS download URL (*.gov.vn, vbpl.vn, or quochoi.vn) when available."
+        file_type:
+          oneOf:
+            - $ref: "#/components/schemas/TemplateFileType"
+            - type: "null"
+        reader_node_uri:
+          type: ["string", "null"]
+        procedure_code:
+          type: ["string", "null"]
+        procedure_slug:
+          type: ["string", "null"]
+        procedure_name:
+          type: ["string", "null"]
+        updated_at:
+          type: string
+          format: date-time
+
+    TemplatePagination:
+      type: object
+      additionalProperties: false
+      required: [page, limit, total_items, total_pages]
+      properties:
+        page:
+          type: integer
+          minimum: 1
+        limit:
+          type: integer
+          minimum: 1
+          maximum: 100
+        total_items:
+          type: integer
+          minimum: 0
+        total_pages:
+          type: integer
+          minimum: 0
+
+    TemplateListFilters:
+      type: object
+      additionalProperties: false
+      required: [q, domain, source_type, status]
+      properties:
+        q:
+          type: ["string", "null"]
+        domain:
+          type: ["string", "null"]
+        source_type:
+          $ref: "#/components/schemas/TemplateSourceFilter"
+        status:
+          $ref: "#/components/schemas/TemplateStatusFilter"
+
+    TemplateCountsBySource:
+      type: object
+      additionalProperties: false
+      required: [all, procedure, appendix]
+      properties:
+        all:
+          type: integer
+          minimum: 0
+        procedure:
+          type: integer
+          minimum: 0
+        appendix:
+          type: integer
+          minimum: 0
+
+    TemplatesListResponse:
+      type: object
+      additionalProperties: false
+      required: [items, pagination, as_of_date, filters, available_domains]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/TemplateItem"
+        pagination:
+          $ref: "#/components/schemas/TemplatePagination"
+        as_of_date:
+          type: string
+          format: date
+        filters:
+          $ref: "#/components/schemas/TemplateListFilters"
+        counts_by_source:
+          $ref: "#/components/schemas/TemplateCountsBySource"
+        available_domains:
+          type: array
+          items:
+            type: string
+            minLength: 1
+
+    TemplateLegalBasis:
+      type: object
+      additionalProperties: false
+      required: [doc_uri, doc_number, doc_title, effectiveness_status]
+      properties:
+        doc_uri:
+          type: string
+          minLength: 8
+          maxLength: 256
+        doc_number:
+          type: string
+          minLength: 1
+        doc_title:
+          type: string
+          minLength: 1
+        effectiveness_status:
+          $ref: "#/components/schemas/TemplateEffectivenessStatus"
+
+    TemplateDetail:
+      type: object
+      additionalProperties: false
+      required:
+        - id
+        - title
+        - form_code
+        - source_type
+        - domain
+        - issuing_body
+        - legal_basis_doc_uri
+        - legal_basis_doc_number
+        - effectiveness_status
+        - download_url
+        - file_type
+        - reader_node_uri
+        - procedure_code
+        - updated_at
+        - as_of_date
+        - file_name
+        - component_name
+        - preview_text
+        - legal_bases
+        - source_url
+      properties:
+        id:
+          type: string
+          minLength: 5
+          maxLength: 200
+          pattern: "^(?:proc|app):[A-Za-z0-9][A-Za-z0-9._-]{0,190}$"
+        title:
+          type: string
+          minLength: 1
+        form_code:
+          type: ["string", "null"]
+        source_type:
+          $ref: "#/components/schemas/TemplateSourceType"
+        domain:
+          type: string
+          minLength: 1
+        issuing_body:
+          type: ["string", "null"]
+        legal_basis_doc_uri:
+          type: ["string", "null"]
+        legal_basis_doc_number:
+          type: ["string", "null"]
+        effectiveness_status:
+          $ref: "#/components/schemas/TemplateEffectivenessStatus"
+        download_url:
+          type: ["string", "null"]
+          format: uri
+          description: "Official Vietnamese government HTTPS download URL (*.gov.vn, vbpl.vn, or quochoi.vn) when available."
+        file_type:
+          oneOf:
+            - $ref: "#/components/schemas/TemplateFileType"
+            - type: "null"
+        reader_node_uri:
+          type: ["string", "null"]
+        procedure_code:
+          type: ["string", "null"]
+        procedure_slug:
+          type: ["string", "null"]
+        procedure_name:
+          type: ["string", "null"]
+        updated_at:
+          type: string
+          format: date-time
+        as_of_date:
+          type: string
+          format: date
+        file_name:
+          type: ["string", "null"]
+        component_name:
+          type: ["string", "null"]
+        preview_text:
+          type: ["string", "null"]
+        legal_bases:
+          type: array
+          items:
+            $ref: "#/components/schemas/TemplateLegalBasis"
+        source_url:
+          type: ["string", "null"]
+          format: uri
+          description: "Official Vietnamese government HTTPS source portal URL (*.gov.vn, vbpl.vn, or quochoi.vn) when available."

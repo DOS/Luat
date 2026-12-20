@@ -45,7 +45,7 @@ class TestMcpTestCli(unittest.TestCase):
         self.assertIs(dos_law.run_mcp_test, run_mcp_test)
         self.assertIs(dos_law.MockMcpServer, MockMcpServer)
         self.assertEqual(dos_law.EXPECTED_MCP_TOOL_NAMES, EXPECTED_MCP_TOOL_NAMES)
-        self.assertEqual(len(EXPECTED_MCP_TOOL_NAMES), 16)
+        self.assertEqual(len(EXPECTED_MCP_TOOL_NAMES), 18)
         self.assertEqual(dos_law.SAFE_SMOKE_TOOL_CALLS, SAFE_SMOKE_TOOL_CALLS)
         self.assertTrue(callable(dos_law.format_mcp_test_report))
 
@@ -80,8 +80,8 @@ class TestMcpTestCli(unittest.TestCase):
         self.assertEqual(report["mode"], "mock")
         self.assertTrue(report["endpoint"].startswith("http://127.0.0.1:"))
         self.assertEqual(report["protocol_version"], MCP_PROTOCOL_VERSION)
-        self.assertEqual(report["tool_count"], 16)
-        self.assertEqual(report["expected_tool_count"], 16)
+        self.assertEqual(report["tool_count"], 18)
+        self.assertEqual(report["expected_tool_count"], 18)
         self.assertEqual(report["missing_tools"], [])
         self.assertIsInstance(report["total_duration_ms"], (int, float))
         self.assertGreaterEqual(report["total_duration_ms"], 0.0)
@@ -97,6 +97,7 @@ class TestMcpTestCli(unittest.TestCase):
                 "tools/call:check_effectiveness",
                 "tools/call:assess_regulatory_impact",
                 "tools/call:search_precedents",
+                "tools/call:search_templates",
             ],
         )
         self.assertNotIn("tools/call:subscribe_changes", step_names)
@@ -199,6 +200,7 @@ class TestMcpTestCli(unittest.TestCase):
                     "check_effectiveness",
                     "assess_regulatory_impact",
                     "search_precedents",
+                    "search_templates",
                 ],
             )
             self.assertNotIn("subscribe_changes", called_names)
@@ -328,8 +330,8 @@ class TestMcpTestCli(unittest.TestCase):
         report = json.loads(stdout.getvalue())
         self.assertFalse(report["ok"])
         self.assertEqual(report["mode"], "live")
-        self.assertEqual(report["tool_count"], 15)
-        self.assertEqual(report["expected_tool_count"], 16)
+        self.assertEqual(report["tool_count"], 17)
+        self.assertEqual(report["expected_tool_count"], 18)
         self.assertEqual(report["missing_tools"], ["check_invoice_vendor_risk"])
         self.assertFalse(report["steps"][1]["ok"])
         self.assertEqual(report["steps"][1]["name"], "tools/list")
@@ -461,8 +463,8 @@ class TestMcpTestCli(unittest.TestCase):
         self.assertEqual(proc.returncode, 0, msg=proc.stderr)
         report = json.loads(proc.stdout)
         self.assertTrue(report["ok"])
-        self.assertEqual(report["tool_count"], 16)
-        self.assertEqual(len(report["steps"]), 7)
+        self.assertEqual(report["tool_count"], 18)
+        self.assertEqual(len(report["steps"]), 8)
 
 
 if __name__ == "__main__":

@@ -1096,7 +1096,7 @@ class AsyncDosLawMcpClientTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(init["protocolVersion"], MCP_PROTOCOL_VERSION)
             self.assertEqual(
                 requests[0]["body"]["params"]["clientInfo"],
-                {"name": "dos-law", "version": "0.19.0"},
+                {"name": "dos-law", "version": "0.20.0"},
             )
             pong, listed = await asyncio.gather(mcp.ping(), mcp.list_tools())
             self.assertEqual(pong, {})
@@ -1801,6 +1801,44 @@ class AsyncExecuteLawToolTests(unittest.IsolatedAsyncioTestCase):
             await asyncio.to_thread(server.shutdown)
             server.server_close()
             thread.join(timeout=2.0)
+
+    async def test_async_execute_law_tool_templates_dispatch(self) -> None:
+        seen_paths: list[tuple[str, str]] = []
+
+        def transport(
+            method: str,
+            url: str,
+            headers: Mapping[str, str],
+            body: bytes | None,
+            timeout: float,
+        ) -> HttpResponse:
+            parsed = urllib.parse.urlparse(url)
+            seen_paths.append((method, parsed.path))
+            return HttpResponse(
+                status=200,
+                headers={"content-type": "application/json"},
+                body=json.dumps({"ok": True}).encode("utf-8"),
+            )
+
+        async with AsyncDosLawClient("dos_sk_async_tpl", transport=transport) as client:
+            await async_execute_law_tool(
+                client,
+                "search_templates",
+                {"q": "đăng ký doanh nghiệp", "source_type": "procedure", "limit": 5},
+            )
+            await async_execute_law_tool(
+                client,
+                "get_template",
+                {"id": "proc:1.000123-mau-01", "as_of_date": "2026-07-01"},
+            )
+
+        self.assertEqual(
+            seen_paths,
+            [
+                ("GET", "/v1/law/templates"),
+                ("GET", "/v1/law/templates/proc%3A1.000123-mau-01"),
+            ],
+        )
 
 
 if __name__ == "__main__":

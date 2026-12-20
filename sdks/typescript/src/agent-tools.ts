@@ -6,6 +6,8 @@ import {
   EFFECTIVENESS_STATUSES,
   INVOICE_TYPES,
   SEARCH_IN_SCOPES,
+  TEMPLATE_SOURCE_FILTERS,
+  TEMPLATE_STATUS_FILTERS,
   type CaseLawDomain,
   type CaseLawStatus,
   type CatalogDocTypeInput,
@@ -25,6 +27,8 @@ import {
   type SearchInScope,
   type SearchLawsParams,
   type SubscribeChangesParams,
+  type TemplateSourceFilter,
+  type TemplateStatusFilter,
   type VerifyCitationParams,
   type WatchDeliveryMode,
   type WatchSubscriptionScope,
@@ -45,6 +49,8 @@ export type LawToolName =
   | "assess_regulatory_impact"
   | "search_precedents"
   | "get_precedent"
+  | "search_templates"
+  | "get_template"
   | "check_business_risk"
   | "check_invoice_vendor_risk";
 
@@ -67,6 +73,8 @@ export interface LawToolFilterOptions {
   includeRegulatoryImpact?: boolean;
   /** Include Supreme Court Precedents (Án lệ) MCP tools (`search_precedents`, `get_precedent`). Default: `true`. */
   includeCaseLaw?: boolean;
+  /** Include Official Legal Templates & Forms (Biểu mẫu pháp lý) MCP tools (`search_templates`, `get_template`). Default: `true`. */
+  includeTemplates?: boolean;
   /** Optional explicit subset of canonical tool names. */
   names?: readonly LawToolName[];
 }
@@ -737,6 +745,91 @@ export const CASE_LAW_TOOL_DEFINITIONS: readonly LawToolDefinition[] = [
   },
 ];
 
+export const TEMPLATE_TOOL_DEFINITIONS: readonly LawToolDefinition[] = [
+  {
+    name: "search_templates",
+    description:
+      "Search and filter official Vietnamese Legal Templates & Forms (Biểu mẫu pháp lý) from National Public Service Portal procedures and statutory document appendices by keyword, domain, source_type, status, and point-in-time as_of_date.",
+    tier: "free",
+    readOnly: true,
+    inputSchema: {
+      type: "object",
+      additionalProperties: false,
+      properties: {
+        q: {
+          type: "string",
+          minLength: 1,
+          maxLength: 200,
+          description: "Optional search keyword or form code.",
+        },
+        domain: {
+          type: "string",
+          minLength: 1,
+          maxLength: 160,
+          description: "Optional legal domain filter.",
+        },
+        source_type: {
+          type: "string",
+          enum: [...TEMPLATE_SOURCE_FILTERS],
+          default: "all",
+          description: "Optional template source origin filter (all, procedure, or appendix).",
+        },
+        status: {
+          type: "string",
+          enum: [...TEMPLATE_STATUS_FILTERS],
+          default: "all",
+          description: "Optional point-in-time effectiveness status filter (all, valid, amended, or expired).",
+        },
+        as_of_date: {
+          type: "string",
+          format: "date",
+          description: "Optional ISO date (YYYY-MM-DD) for point-in-time effectiveness evaluation.",
+        },
+        page: {
+          type: "integer",
+          minimum: 1,
+          maximum: 1000,
+          default: 1,
+          description: "1-based page number (1..1000).",
+        },
+        limit: {
+          type: "integer",
+          minimum: 1,
+          maximum: 100,
+          default: 20,
+          description: "Items per page (1..100).",
+        },
+      },
+    },
+  },
+  {
+    name: "get_template",
+    description:
+      "Retrieve complete metadata, preview_text, official Vietnamese government download_url/source_url, and linked statutory legal_bases for an Official Legal Template or Form by canonical ID (proc:<slug> or app:<slug>).",
+    tier: "free",
+    readOnly: true,
+    inputSchema: {
+      type: "object",
+      additionalProperties: false,
+      required: ["id"],
+      properties: {
+        id: {
+          type: "string",
+          minLength: 5,
+          maxLength: 200,
+          pattern: "^(?:proc|app):[A-Za-z0-9][A-Za-z0-9._-]{0,190}$",
+          description: "Canonical template ID (prefix proc: or app:, e.g., proc:1.000123-mau-01).",
+        },
+        as_of_date: {
+          type: "string",
+          format: "date",
+          description: "Optional ISO date (YYYY-MM-DD) for point-in-time effectiveness evaluation.",
+        },
+      },
+    },
+  },
+];
+
 function cloneSchema(value: unknown): unknown {
   if (Array.isArray(value)) {
     return value.map((item) => cloneSchema(item));
@@ -776,6 +869,7 @@ export function getLawToolDefinitions(
   const includeBusinessRisk = options?.includeBusinessRisk ?? true;
   const includeRegulatoryImpact = options?.includeRegulatoryImpact ?? true;
   const includeCaseLaw = options?.includeCaseLaw ?? true;
+  const includeTemplates = options?.includeTemplates ?? true;
   const allowedNames = options?.names ? new Set(options.names) : null;
 
   const pool: LawToolDefinition[] = [...LAW_TOOL_DEFINITIONS];
@@ -784,6 +878,9 @@ export function getLawToolDefinitions(
   }
   if (includeCaseLaw) {
     pool.push(...CASE_LAW_TOOL_DEFINITIONS);
+  }
+  if (includeTemplates) {
+    pool.push(...TEMPLATE_TOOL_DEFINITIONS);
   }
   if (includeBusinessRisk) {
     pool.push(...BUSINESS_RISK_LAW_TOOL_DEFINITIONS);
@@ -972,6 +1069,37 @@ export function createLawToolExecutor(
         });
       case "get_precedent":
         return client.getCaseLawPrecedent(args["slug"] as string);
+      case "search_templates":
+        return client.listTemplates({
+          ...(args["q"] !== undefined && args["q"] !== null
+            ? { q: args["q"] as string }
+            : {}),
+          ...(args["domain"] !== undefined && args["domain"] !== null
+            ? { domain: args["domain"] as string }
+            : {}),
+          ...(args["source_type"] !== undefined && args["source_type"] !== null
+            ? { source_type: args["source_type"] as TemplateSourceFilter }
+            : {}),
+          ...(args["status"] !== undefined && args["status"] !== null
+            ? { status: args["status"] as TemplateStatusFilter }
+            : {}),
+          ...(args["as_of_date"] !== undefined && args["as_of_date"] !== null
+            ? { as_of_date: args["as_of_date"] as string }
+            : {}),
+          ...(args["page"] !== undefined && args["page"] !== null
+            ? { page: args["page"] as number }
+            : {}),
+          ...(args["limit"] !== undefined && args["limit"] !== null
+            ? { limit: args["limit"] as number }
+            : {}),
+        });
+      case "get_template":
+        return client.getTemplateById(
+          args["id"] as string,
+          args["as_of_date"] !== undefined && args["as_of_date"] !== null
+            ? { as_of_date: args["as_of_date"] as string }
+            : undefined
+        );
       case "check_business_risk":
         return client.checkBusinessRisk({
           tax_code: args["tax_code"] as string,

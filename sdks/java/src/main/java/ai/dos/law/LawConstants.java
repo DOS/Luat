@@ -13,7 +13,7 @@ public final class LawConstants {
     }
 
     /** Semantic version of the {@code ai.dos:dos-law} Java / Kotlin SDK. */
-    public static final String SDK_VERSION = "0.19.0";
+    public static final String SDK_VERSION = "0.20.0";
 
     /** Production unified DOS Legal REST v1 gateway base URL. */
     public static final String DEFAULT_BASE_URL = "https://api.dos.ai/v1/law";
@@ -317,7 +317,7 @@ public final class LawConstants {
         "html"
     );
 
-    /** All 16 canonical MCP tool names in exact {@code mcp/tools.json} order. */
+    /** All 18 canonical MCP tool names in exact {@code mcp/tools.json} order. */
     public static final List<String> CANONICAL_MCP_TOOLS = List.of(
         "search_laws",
         "get_article",
@@ -333,6 +333,8 @@ public final class LawConstants {
         "assess_regulatory_impact",
         "search_precedents",
         "get_precedent",
+        "search_templates",
+        "get_template",
         "check_business_risk",
         "check_invoice_vendor_risk"
     );

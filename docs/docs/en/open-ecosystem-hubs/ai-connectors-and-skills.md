@@ -1,12 +1,12 @@
 # AI Connectors & Agent Skills
 
-DOS Legal Core is designed to plug directly into every major AI assistant, coding IDE, agent framework, and MCP directory using the unified `https://api.dos.ai/mcp/law` endpoint (`MCP 2025-03-26`, **16 structured tools**).
+DOS Legal Core is designed to plug directly into every major AI assistant, coding IDE, agent framework, and MCP directory using the unified `https://api.dos.ai/mcp/law` endpoint (`MCP 2025-03-26`, **18 structured tools**).
 
 ***
 
-## 1. 9 Vietnamese Legal Agent Skills (`npx skills add DOS/Luat`)
+## 1. 10 Vietnamese Legal Agent Skills (`npx skills add DOS/Luat`)
 
-Install all **9 open-source (`Apache-2.0`) Agent Skills** in a single command for Claude Code, Cursor, Antigravity, OpenAI Codex CLI, and OpenClaw / DOSClaw:
+Install all **10 open-source (`Apache-2.0`) Agent Skills** in a single command for Claude Code, Cursor, Antigravity, OpenAI Codex CLI, and OpenClaw / DOSClaw:
 
 ```bash
 npx skills add DOS/Luat
@@ -23,6 +23,7 @@ npx skills add DOS/Luat
 | 7 | **`vn-invoice-vendor-risk-check`** | Point-in-time e-invoice & vendor MST legal risk audits (5M VND cashless threshold from `2025-07-01`, `EXECUTION_GATE_BLOCKED` fail-closed guards)                        |
 | 8 | **`vn-regulatory-impact`**         | Deterministic before-vs-after regulatory impact assessment with `impact_basis` checks, strict `VBHN` vs operative act separation, and `human_review_required: true`      |
 | 9 | **`vn-precedent-research`**        | Official Supreme People's Court Precedents (_Án lệ TANDTC_) research enforcing `status`, `https://anle.toaan.gov.vn/` provenance, and statutory `verify_citation` checks |
+| 10 | **`vn-legal-templates`**          | Official Vietnamese Legal Templates & Forms (_Biểu mẫu pháp lý_) discovery enforcing `effectiveness_status` + `as_of_date`, strict `https://*.gov.vn`/`vbpl.vn`/`quochoi.vn` URL checks, and statutory `verify_citation` checks |
 
 ***
 
@@ -30,8 +31,8 @@ npx skills add DOS/Luat
 
 * **Official MCP Registry (`ai.dos/law`):** Manifest in [`server.json`](https://github.com/DOS/Luat/blob/main/server.json) supporting both Remote Streamable HTTP (`https://api.dos.ai/mcp/law`) and stdio bridge (`dos-law-check mcp-proxy`) — see [Official MCP Registry Guide](../mcp-protocol-and-registry/mcp-registry.md).
 * **MCP Directories:** Ready-to-verify manifests for **Glama** (`glama.json`), **Smithery** (`smithery.yaml`), and **PulseMCP** in [`connectors/directories/`](../../../../connectors/directories).
-* **OpenAI Apps SDK, Responses API & ChatGPT:** 16-tool Responses API MCP config, Apps SDK annotation map, and trimmed 10-op Custom GPT Actions schema in [`connectors/openai-apps/`](../../../../connectors/openai-apps) and [`connectors/chatgpt/`](../../../../connectors/chatgpt).
-* **Gemini CLI Extension & Vertex AI Agent Builder:** Official `gemini-extension.json` + `GEMINI.md` guardrails and 16-tool Vertex AI tool template in [`connectors/gemini-extensions/`](../../../../connectors/gemini-extensions).
+* **OpenAI Apps SDK, Responses API & ChatGPT:** 18-tool Responses API MCP config, Apps SDK annotation map, and trimmed 10-op Custom GPT Actions schema in [`connectors/openai-apps/`](../../../../connectors/openai-apps) and [`connectors/chatgpt/`](../../../../connectors/chatgpt).
+* **Gemini CLI Extension & Vertex AI Agent Builder:** Official `gemini-extension.json` + `GEMINI.md` guardrails and 18-tool Vertex AI tool template in [`connectors/gemini-extensions/`](../../../../connectors/gemini-extensions).
 * **Claude Code Plugin (`dos-law`) & AI Rule Packs:** Self-contained Claude Code plugin (`/dos-law:luat-search`, `/dos-law:luat-verify`, `/dos-law:luat-audit`) and drop-in citation rules for Cursor (`.mdc`), Windsurf, GitHub Copilot, and `CLAUDE.md`/`AGENTS.md` in [`connectors/claude-code-plugin/`](../../../../connectors/claude-code-plugin) and [`connectors/ai-rules/`](../../../../connectors/ai-rules).
 
 ***

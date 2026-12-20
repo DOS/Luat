@@ -1,4 +1,4 @@
-# REST API v1 (29 Operations)
+# REST API v1 (31 Operations)
 
 The **DOS Legal Core REST API v1** is an OpenAPI 3.1.0 HTTP JSON API served on the unified DOS Gateway:
 
@@ -12,7 +12,7 @@ Every retrieval and verification endpoint returns a grounded [`EvidencePack`](..
 
 ***
 
-## Complete Route Map (29 Operations across 26 Paths)
+## Complete Route Map (31 Operations across 28 Paths)
 
 ### 1. Legal Retrieval, Point-in-Time Consolidation & Graph (8 Operations)
 
@@ -77,6 +77,13 @@ Every retrieval and verification endpoint returns a grounded [`EvidencePack`](..
 | ---------------------- | ----------------------------------------------------------------------------------------------------------------------------------- |
 | `GET /case-law`        | Search official Supreme People's Court Precedents with domain, status (`active`/`superseded`/`revoked`), year, and `doc_uri` facets |
 | `GET /case-law/{slug}` | Retrieve full precedent text, official `https://anle.toaan.gov.vn/` `source_url`, and linked statutory `legal_bases`                |
+
+### 8. Official Legal Templates & Forms (_Biểu mẫu pháp lý_) (2 Operations)
+
+| Method & Path         | Purpose                                                                                                                                      |
+| --------------------- | -------------------------------------------------------------------------------------------------------------------------------------------- |
+| `GET /templates`      | Search official Vietnamese Legal Templates & Forms by keyword (`q`), `domain`, `source_type`, `status`, and `as_of_date`                     |
+| `GET /templates/{id}` | Retrieve full template detail (`proc:`/`app:` ID), `preview_text`, official `*.gov.vn`/`vbpl.vn`/`quochoi.vn` URLs, and linked `legal_bases` |
 
 ***
 

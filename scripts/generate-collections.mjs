@@ -205,6 +205,35 @@ const OPERATION_METADATA = {
       slug: "an-le-so-01-2016-al",
     },
   },
+  listTemplates: {
+    group: "laws-bitemporal",
+    displayName: "List Official Legal Templates",
+    slug: "list-templates",
+    tier: "free",
+    writeRoleRequired: false,
+    sampleQuery: {
+      q: { value: "đăng ký doanh nghiệp", enabled: false },
+      domain: { value: "Doanh nghiệp", enabled: false },
+      source_type: { value: "all", enabled: true },
+      status: { value: "valid", enabled: true },
+      as_of_date: { value: "2026-12-20", enabled: false },
+      page: { value: "1", enabled: true },
+      limit: { value: "20", enabled: true },
+    },
+  },
+  getTemplateById: {
+    group: "laws-bitemporal",
+    displayName: "Get Official Legal Template By ID",
+    slug: "get-template-by-id",
+    tier: "free",
+    writeRoleRequired: false,
+    samplePath: {
+      id: "proc:1.000123-mau-01",
+    },
+    sampleQuery: {
+      as_of_date: { value: "2026-12-20", enabled: false },
+    },
+  },
   getWikiTopic: {
     group: "citations-wiki",
     displayName: "Get Wiki Topic",
@@ -778,7 +807,9 @@ function inferDomainGroup(routePath) {
     CORE_LAW_PATHS.has(routePath) ||
     routePath.startsWith("/laws/") ||
     routePath === "/case-law" ||
-    routePath.startsWith("/case-law/")
+    routePath.startsWith("/case-law/") ||
+    routePath === "/templates" ||
+    routePath.startsWith("/templates/")
   ) {
     return "laws-bitemporal";
   }
@@ -1683,11 +1714,11 @@ export function verifyCollections({ repoRoot = REPO_ROOT } = {}) {
   const expectedScenarioRequestCount = scenarios.reduce((sum, s) => sum + s.steps.length, 0);
 
   const restOpsCount = operations.filter((op) => op.operationId !== "getOpenApiSpec").length;
-  if (restOpsCount !== 29) {
-    errors.push(`Expected 29 REST v1 operations from docs/openapi-v1.yaml, got ${restOpsCount}`);
+  if (restOpsCount !== 31) {
+    errors.push(`Expected 31 REST v1 operations from docs/openapi-v1.yaml, got ${restOpsCount}`);
   }
-  if (operations.length !== 30) {
-    errors.push(`Expected 30 total operations (29 REST v1 + GET /openapi.json), got ${operations.length}`);
+  if (operations.length !== 32) {
+    errors.push(`Expected 32 total operations (31 REST v1 + GET /openapi.json), got ${operations.length}`);
   }
   if (scenarios.length !== 5 || expectedScenarioRequestCount !== 20) {
     errors.push(
@@ -1760,9 +1791,9 @@ export function verifyCollections({ repoRoot = REPO_ROOT } = {}) {
     errors.push(`${POSTMAN_REL_PATH} missing one or more OpenAPI domain folders`);
   }
   const postmanDomainRequests = postmanDomainFolders.flatMap((folder) => folder.item ?? []);
-  if (postmanDomainRequests.length !== 30) {
+  if (postmanDomainRequests.length !== 32) {
     errors.push(
-      `${POSTMAN_REL_PATH} expected 30 OpenAPI endpoint requests across domain folders, found ${postmanDomainRequests.length}`
+      `${POSTMAN_REL_PATH} expected 32 OpenAPI endpoint requests across domain folders, found ${postmanDomainRequests.length}`
     );
   }
   const postmanDiscovery = postmanDomainRequests.find(
@@ -1828,9 +1859,9 @@ export function verifyCollections({ repoRoot = REPO_ROOT } = {}) {
   const insomniaReqs = (insomnia.resources ?? []).filter((r) => r._type === "request");
   const insomniaDomainReqs = insomniaReqs.filter((r) => insomniaDomainGroupIds.has(r.parentId));
   const insomniaScenarioReqs = insomniaReqs.filter((r) => insomniaScenarioGroupIds.has(r.parentId));
-  if (insomniaDomainReqs.length !== 30) {
+  if (insomniaDomainReqs.length !== 32) {
     errors.push(
-      `${INSOMNIA_REL_PATH} expected 30 OpenAPI request resources, found ${insomniaDomainReqs.length}`
+      `${INSOMNIA_REL_PATH} expected 32 OpenAPI request resources, found ${insomniaDomainReqs.length}`
     );
   }
   if (insomniaScenarioReqs.length !== expectedScenarioRequestCount) {

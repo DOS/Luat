@@ -65,7 +65,7 @@ claude mcp add --transport http dos-law https://api.dos.ai/mcp/law \
 
 ---
 
-## Danh sách 16 công cụ MCP (đồng bộ với `mcp/tools.json`)
+## Danh sách 18 công cụ MCP (đồng bộ với `mcp/tools.json`)
 
 | # | Công cụ | Gói / Chế độ | Chức năng chính |
 |---:|---|---|---|
@@ -83,8 +83,10 @@ claude mcp add --transport http dos-law https://api.dos.ai/mcp/law \
 | 12 | `assess_regulatory_impact` | Trả phí (Impact) | Đánh giá tác động pháp lý định lượng trước–sau đối chiếu diff điều khoản giữa `date_a` và `date_b` với nghĩa vụ tuân thủ `human_approved` (luôn trả `human_review_required: true`) |
 | 13 | `search_precedents` | Miễn phí (Knowledge) | Tìm kiếm Án lệ TANDTC chính thức theo từ khóa, lĩnh vực, trạng thái (`active`/`superseded`/`revoked`), năm hoặc `doc_uri` liên kết |
 | 14 | `get_precedent` | Miễn phí (Knowledge) | Lấy toàn văn Án lệ TANDTC theo slug kèm nguồn `https://anle.toaan.gov.vn/` và danh sách `legal_bases` liên kết |
-| 15 | `check_business_risk` | Trả phí (Risk) | Tra cứu tình trạng thuế doanh nghiệp/HKD (MST) và danh sách rủi ro công khai (Thuế, BHXH, Đấu thầu) kèm liên kết xác minh chính thức |
-| 16 | `check_invoice_vendor_risk` | Trả phí (Risk) | Đánh giá rủi ro pháp lý hóa đơn điện tử theo ngày lập đối chiếu khung thông báo thuế lịch sử và ngưỡng thanh toán không dùng tiền mặt Gate 4 |
+| 15 | `search_templates` | Miễn phí (Knowledge) | Tìm kiếm Biểu mẫu pháp lý chính thức theo từ khóa, lĩnh vực, `source_type`, `status` và ngày `as_of_date` |
+| 16 | `get_template` | Miễn phí (Knowledge) | Lấy chi tiết Biểu mẫu pháp lý theo mã chuẩn (`proc:`/`app:`) kèm liên kết chính thức `*.gov.vn`/`vbpl.vn`/`quochoi.vn` và `legal_bases` |
+| 17 | `check_business_risk` | Trả phí (Risk) | Tra cứu tình trạng thuế doanh nghiệp/HKD (MST) và danh sách rủi ro công khai (Thuế, BHXH, Đấu thầu) kèm liên kết xác minh chính thức |
+| 18 | `check_invoice_vendor_risk` | Trả phí (Risk) | Đánh giá rủi ro pháp lý hóa đơn điện tử theo ngày lập đối chiếu khung thông báo thuế lịch sử và ngưỡng thanh toán không dùng tiền mặt Gate 4 |
 
 ---
 

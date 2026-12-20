@@ -2,9 +2,9 @@
   "schemaVersion": "1.0.0",
   "name": "dos-law",
   "displayName": "DOS Law — Vietnamese Bitemporal Legal Intelligence & Business Risk",
-  "version": "0.19.0",
+  "version": "0.20.0",
   "license": "Apache-2.0",
-  "description": "Vertex AI Agent Builder and Gemini function-calling tool configuration for DOS Law (https://api.dos.ai/v1/law and https://api.dos.ai/mcp/law) covering all 16 canonical Vietnamese legal, Supreme Court Precedents (Án lệ TANDTC), regulatory impact, and business risk tools.",
+  "description": "Vertex AI Agent Builder and Gemini function-calling tool configuration for DOS Law (https://api.dos.ai/v1/law and https://api.dos.ai/mcp/law) covering all 18 canonical Vietnamese legal, Supreme Court Precedents (Án lệ TANDTC), Official Legal Templates & Forms (Biểu mẫu pháp lý), regulatory impact, and business risk tools.",
   "endpoints": {
     "restBaseUrl": "https://api.dos.ai/v1/law",
     "mcpStreamableHttpUrl": "https://api.dos.ai/mcp/law",
@@ -43,6 +43,8 @@
     "assess_regulatory_impact": { "method": "POST", "path": "/compliance/impact" },
     "search_precedents": { "method": "GET", "path": "/case-law" },
     "get_precedent": { "method": "GET", "path": "/case-law/{slug}" },
+    "search_templates": { "method": "GET", "path": "/templates" },
+    "get_template": { "method": "GET", "path": "/templates/{id}" },
     "check_business_risk": { "method": "POST", "path": "/risk/lookup" },
     "check_invoice_vendor_risk": { "method": "POST", "path": "/risk/invoice-check" }
   },
@@ -512,6 +514,63 @@
               "slug": {
                 "type": "string",
                 "description": "Lowercase kebab-case ASCII precedent slug (e.g., an-le-so-01-2016-al)."
+              }
+            }
+          }
+        },
+        {
+          "name": "search_templates",
+          "description": "Search and filter official Vietnamese Legal Templates & Forms (Biểu mẫu pháp lý) from National Public Service Portal procedures and statutory document appendices by keyword, domain, source_type, status, and as_of_date.",
+          "parameters": {
+            "type": "object",
+            "properties": {
+              "q": {
+                "type": "string",
+                "description": "Optional search keyword or form code (1..200 chars)."
+              },
+              "domain": {
+                "type": "string",
+                "description": "Optional legal domain filter (1..160 chars)."
+              },
+              "source_type": {
+                "type": "string",
+                "enum": ["all", "procedure", "appendix"],
+                "description": "Optional template source origin filter."
+              },
+              "status": {
+                "type": "string",
+                "enum": ["all", "valid", "amended", "expired"],
+                "description": "Optional point-in-time effectiveness status filter."
+              },
+              "as_of_date": {
+                "type": "string",
+                "description": "Optional ISO date (YYYY-MM-DD) for point-in-time effectiveness evaluation."
+              },
+              "page": {
+                "type": "integer",
+                "description": "1-based page number (1..1000, default 1)."
+              },
+              "limit": {
+                "type": "integer",
+                "description": "Items per page (1..100, default 20)."
+              }
+            }
+          }
+        },
+        {
+          "name": "get_template",
+          "description": "Retrieve complete metadata, preview_text, official Vietnamese government download_url/source_url, and linked statutory legal_bases for an Official Legal Template or Form by canonical ID (proc:<slug> or app:<slug>).",
+          "parameters": {
+            "type": "object",
+            "required": ["id"],
+            "properties": {
+              "id": {
+                "type": "string",
+                "description": "Canonical template ID (prefix proc: or app:, e.g., proc:1.000123-mau-01)."
+              },
+              "as_of_date": {
+                "type": "string",
+                "description": "Optional ISO date (YYYY-MM-DD) for point-in-time effectiveness evaluation."
               }
             }
           }

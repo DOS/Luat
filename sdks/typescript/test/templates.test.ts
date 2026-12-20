@@ -79,7 +79,7 @@ const SAMPLE_DETAIL_RESPONSE: TemplateDetail = {
 };
 
 describe("Official Legal Templates constants, ID validation, and URL sanitization", () => {
-  it("exports canonical constants and keeps Stage A default MCP tool count at 16", () => {
+  it("exports canonical constants and exposes all 18 canonical MCP tools", () => {
     assert.deepEqual(TEMPLATE_SOURCE_TYPES, [
       "procedure_attachment",
       "statutory_appendix",
@@ -106,9 +106,10 @@ describe("Official Legal Templates constants, ID validation, and URL sanitizatio
     assert.equal(TEMPLATE_ID_RE.test("proc:1.000123-mau-01"), true);
     assert.equal(TEMPLATE_ID_RE.test("app:01_2021_nd_cp.att1"), true);
 
-    // Stage A guard: default canonical MCP tool list stays at 16 until Stage B atomic flip.
-    assert.equal(CANONICAL_MCP_TOOL_NAMES.length, 16);
-    assert.equal(EXPECTED_MCP_TOOL_COUNT, 16);
+    assert.equal(CANONICAL_MCP_TOOL_NAMES.length, 18);
+    assert.equal(EXPECTED_MCP_TOOL_COUNT, 18);
+    assert.equal(CANONICAL_MCP_TOOL_NAMES[14], "search_templates");
+    assert.equal(CANONICAL_MCP_TOOL_NAMES[15], "get_template");
   });
 
   it("validates template IDs strictly against TEMPLATE_ID_RE (trimmed, length 5..200)", () => {
