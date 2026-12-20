@@ -308,13 +308,28 @@ export function classifyRiskBanner(payload, error = null) {
     };
   }
 
-  const rawDecision = String(payload.decision ?? "").toUpperCase();
-  const riskLevel = String(payload.risk_level ?? payload.riskLevel ?? "").toUpperCase();
-  const taxStatusCode = String(payload.tax_status_code ?? payload.taxStatusCode ?? "").trim();
+  const rawDecision = String(payload.decision ?? payload.risk_gate?.decision ?? "").toUpperCase();
+  const riskLevel = String(
+    payload.risk_level ?? payload.riskLevel ?? payload.overall_status ?? ""
+  ).toUpperCase();
+  const taxStatusCode = String(
+    payload.tax_status_code ??
+      payload.taxStatusCode ??
+      payload.entity_profile?.tax_status_code ??
+      ""
+  ).trim();
   const invoiceVerdict = String(
-    payload.invoice_verdict ?? payload.invoiceVerdict ?? payload.invoice_check?.verdict ?? ""
+    payload.invoice_verdict ??
+      payload.invoiceVerdict ??
+      payload.temporal_verdict ??
+      payload.invoice_check?.verdict ??
+      ""
   ).toLowerCase();
-  const notices = Array.isArray(payload.notices) ? payload.notices : [];
+  const notices = [
+    ...(Array.isArray(payload.notices) ? payload.notices : []),
+    ...(Array.isArray(payload.confirmed_signals) ? payload.confirmed_signals : []),
+    ...(Array.isArray(payload.triggering_notices) ? payload.triggering_notices : []),
+  ];
 
   if (
     rawDecision === "REFUSE" ||
@@ -373,23 +388,54 @@ export function mapPendingLookupToTab(pending) {
   if (!pending || typeof pending !== "object") {
     return { tab: "citation", mode: "effectiveness", query: "", invoiceDate: "" };
   }
-  const rawTab = String(pending.tab ?? pending.intent ?? pending.action ?? "").toLowerCase();
+  const rawTab = String(
+    pending.tab ?? pending.intent ?? pending.action ?? pending.menuItemId ?? ""
+  ).toLowerCase();
   const query = String(pending.query ?? pending.text ?? pending.selectionText ?? "").trim();
   const invoiceDate = String(pending.invoiceDate ?? pending.invoice_date ?? "").trim();
 
-  if (rawTab === "risk" || rawTab === "mst" || rawTab === "tax" || rawTab === "invoice") {
+  if (
+    rawTab === "dos-law-risk" ||
+    rawTab === "risk" ||
+    rawTab === "mst" ||
+    rawTab === "tax" ||
+    rawTab === "invoice"
+  ) {
     return { tab: "risk", mode: "risk", query, invoiceDate };
   }
-  if (rawTab === "template" || rawTab === "template_id" || rawTab === "templates" || rawTab === "form") {
+  if (
+    rawTab === "dos-law-template" ||
+    rawTab === "template" ||
+    rawTab === "template_id" ||
+    rawTab === "templates" ||
+    rawTab === "form"
+  ) {
     return { tab: "template", mode: "template", query, invoiceDate: "" };
   }
-  if (rawTab === "precedent" || rawTab === "case_law" || rawTab === "case-law" || rawTab === "anle") {
+  if (
+    rawTab === "dos-law-precedent" ||
+    rawTab === "precedent" ||
+    rawTab === "case_law" ||
+    rawTab === "case-law" ||
+    rawTab === "anle"
+  ) {
     return { tab: "precedent", mode: "precedent", query, invoiceDate: "" };
+  }
+  if (rawTab === "dos-law-auto" && query) {
+    if (/^(?:proc|app):[A-Za-z0-9._-]+$/.test(query)) {
+      return { tab: "template", mode: "template", query, invoiceDate: "" };
+    }
+    if (/^(?:(?:m[aã]\s*s[oố]\s*thu[eế]|mst|cccd)\s*[:#-]?\s*)?(?:\d{10}(?:-\d{3})?|\d{12})$/i.test(query)) {
+      return { tab: "risk", mode: "risk", query, invoiceDate };
+    }
+    if (/\d{1,3}\/\d{4}\/AL$/i.test(query) || /^an-le-[a-z0-9-]+$/i.test(query)) {
+      return { tab: "precedent", mode: "precedent", query, invoiceDate: "" };
+    }
   }
   if (rawTab === "search" || rawTab === "keyword") {
     return { tab: "citation", mode: "search", query, invoiceDate: "" };
   }
-  if (rawTab === "citation" || rawTab === "verify_citation") {
+  if (rawTab === "dos-law-citation" || rawTab === "citation" || rawTab === "verify_citation") {
     return { tab: "citation", mode: "citation", query, invoiceDate: "" };
   }
   return { tab: "citation", mode: "effectiveness", query, invoiceDate: "" };
@@ -844,7 +890,7 @@ async function initSidePanel() {
     const mapped = mapPendingLookupToTab(pending);
     if (!mapped.query) return;
 
-    const fingerprint = `${mapped.tab}|${mapped.mode}|${mapped.query}|${pending?.timestamp ?? pending?.ts ?? ""}`;
+    const fingerprint = `${mapped.tab}|${mapped.mode}|${mapped.query}|${pending?.requestId ?? pending?.createdAt ?? pending?.timestamp ?? pending?.ts ?? ""}`;
     if (fingerprint === lastPendingFingerprint) return;
     lastPendingFingerprint = fingerprint;
 
@@ -993,6 +1039,7 @@ async function initSidePanel() {
     try {
       const pendingResp = await chrome.runtime.sendMessage({ type: "DOS_LAW_GET_PENDING_LOOKUP" });
       const pending =
+        pendingResp?.pendingLookup ??
         pendingResp?.pending ??
         pendingResp?.lookup ??
         (pendingResp?.query || pendingResp?.text || pendingResp?.selectionText ? pendingResp : null);

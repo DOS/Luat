@@ -1636,6 +1636,7 @@ for (const [docPath, expectedSwitch] of [
 for (const starterDir of [
   "examples/vscode-extension",
   "examples/raycast-extension",
+  "examples/browser-extension",
   "examples/observability-otel-ts",
   "examples/observability-otel-python",
   "examples/observability-otel-go",

@@ -164,7 +164,13 @@ export function createDosLawExtensionClient({
         response.headers?.get?.("x-request-id") ?? outboundRequestId;
 
       try {
-        rawText = await response.text();
+        if (typeof response.text === "function") {
+          rawText = await response.text();
+        } else if (typeof response.json === "function") {
+          rawText = JSON.stringify(await response.json());
+        } else {
+          rawText = "";
+        }
       } catch (err) {
         const isAbort =
           controller.signal.aborted ||

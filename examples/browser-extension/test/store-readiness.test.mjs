@@ -150,9 +150,9 @@ test("CHROMEWEBSTORE.md covers Permissions Justification, Privacy & Data Use, Ed
   assert.match(cws, /1280×800/);
   assert.match(cws, /package-extension\.mjs/);
 
-  // Edge Add-ons & Version History 0.21.0
+  // Edge Add-ons & Version History 0.22.0
   assert.match(cws, /Microsoft Edge Add-ons/i);
-  assert.match(cws, /\|\s*0\.21\.0\s*\|/);
+  assert.match(cws, /\|\s*0\.22\.0\s*\|/);
 });
 
 test("hygiene: zero retired host, server-bound tenant field, or real dos_sk_ secrets across docs and scripts", () => {

@@ -19,7 +19,7 @@ This roadmap tracks the **DOS Legal Open Ecosystem (`DOS/Luat`)** — public SDK
 
 ---
 
-## Shipped Milestones (`v0.1.0` – `v0.21.0`)
+## Shipped Milestones (`v0.1.0` – `v0.22.0`)
 
 ### `v0.1.0` (2026-12-11) — Specs, MCP, TS/Python SDKs & Conformance Foundation
 - Established Closed Core + Open Ecosystem (`Apache-2.0`) repository layout and boundary guards.
@@ -245,6 +245,18 @@ All Wave `v0.8.0` deliverables are **Shipped / Ready** on `main` (release-ready 
 | **Python CLI `templates` & `precedents` + Offline Validators (`sdks/python/`)** | [`#303`](https://github.com/DOS/Luat/issues/303) (PR `#308`) | **Shipped:** Added full-parity Python `dos-law-check templates` and `precedents` subcommands with offline validators, flag conflict validation, and secret redaction. |
 | **Docs Portal Dynamic Counts, `docs.luat.app` Link & Template/Gov URL Inspector (`site/`)** | [`#304`](https://github.com/DOS/Luat/issues/304) (PR `#309`) | **Shipped:** Derived live OpenAPI/MCP counts from specs, added `docs.luat.app` link, and added client-side Template ID & official `.gov.vn`/`vbpl.vn`/`quochoi.vn` URL inspector. |
 | **Wave `v0.21.0` CI Wiring, CLI/Docs Sync, Docs Portal Rebuild & `0.21.0` Prep** | [`#305`](https://github.com/DOS/Luat/issues/305) | **Shipped:** Wired `scripts/sync-gitbook-docs.mjs --check` into CI, documented `templates`/`precedents` CLI commands across VI/EN guides, rebuilt `site/**` & `docs/en/**`, and bumped all 17+ version anchors to `0.21.0`. |
+
+---
+
+### `v0.22.0` (2026-12-20) — Chrome & Edge Manifest V3 Browser Extension Starter (`Luat.app`)
+
+| Deliverable | Tracking | Scope & Status |
+| --- | --- | --- |
+| **Browser Extension Core Selection Detector & REST v1 API Client (`examples/browser-extension/src/`)** | [`#311`](https://github.com/DOS/Luat/issues/311) (PR `#318`) | **Shipped:** Zero-dependency ESM 6-intent detector, 9 canonical REST v1 routes, strict SSRF/redirect guards, VBHN separation, `.gov.vn`/`anle.toaan.gov.vn` sanitizers, and fail-closed `classifyRiskGate`. |
+| **Manifest V3, Brand PNG Icons & Stateless Service Worker (`examples/browser-extension/`)** | [`#312`](https://github.com/DOS/Luat/issues/312) (PR `#319`) | **Shipped:** Strict MV3 `manifest.json` (zero `<all_urls>`, zero V2 keys), real 16/48/128 PNG icons, 5 selection context menus, `chrome.alarms` badge clearing, and stateless message routing. |
+| **Bilingual VI/EN Side Panel UI, Options Page & CSP/XSS Safety Suite (`examples/browser-extension/`)** | [`#313`](https://github.com/DOS/Luat/issues/313) (PR `#317`) | **Shipped:** Zero-inline-script, zero-`innerHTML` Side Panel (4 tabs) & Options page with bilingual VI/EN parity, VBHN separation notices, and fail-closed `HOLD`/`REFUSE` risk banners. |
+| **Bilingual READMEs, `CHROMEWEBSTORE.md` Publishing Kit & Strict Packager (`examples/browser-extension/`)** | [`#314`](https://github.com/DOS/Luat/issues/314) (PR `#316`) | **Shipped:** Chrome Web Store & Edge Add-ons publishing kit, permissions justification, privacy disclosures, and `package-extension.mjs --dry-run --strict` bundler. |
+| **Wave `v0.22.0` E2E Integration Suite, CI Wiring, GitBook/Docs Portal Sync & `0.22.0` Prep** | [`#315`](https://github.com/DOS/Luat/issues/315) | **Shipped:** Wired `core.mjs`/`api-client.mjs` into `service-worker.mjs`, added `tests/browser-extension.test.mjs`, wired CI & `validate-specs.mjs`, synced `docs/en/**` & `site/**`, and bumped all 17+ version anchors to `0.22.0`. |
 
 ---
 

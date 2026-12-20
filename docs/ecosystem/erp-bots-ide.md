@@ -28,6 +28,7 @@ Every bot starter supports slash commands (`/tra`, `/hieuluc`, `/xacminh`) groun
 
 ## 3. IDE, Desktop & Spreadsheet Starters
 
+- **Chrome & Edge Browser Extension (Manifest V3 — `Luat.app`):** [`examples/browser-extension`](https://github.com/DOS/Luat/tree/main/examples/browser-extension) — Zero-dependency MV3 extension with bilingual VI/EN Side Panel, 5 selection context menus, 9 REST v1 routes, VBHN separation, `.gov.vn` / `anle.toaan.gov.vn` link guards, fail-closed `HOLD`/`REFUSE` MST/invoice risk banners, zero `<all_urls>`, and a Chrome Web Store / Edge Add-ons publishing kit (`CHROMEWEBSTORE.md`).
 - **VS Code / Cursor / Windsurf Extension:** [`examples/vscode-extension`](https://github.com/DOS/Luat/tree/main/examples/vscode-extension) — Hover inspection of Canonical ELI/AKN URIs (`vn/...`), quick legal search, and effectiveness checks inside the editor.
 - **Raycast Extension (macOS):** [`examples/raycast-extension`](https://github.com/DOS/Luat/tree/main/examples/raycast-extension) — Instant desktop Vietnamese legal lookup, point-in-time effectiveness check, and MST risk screening.
 - **Google Sheets Custom Formulas:** [`examples/google-sheets`](https://github.com/DOS/Luat/tree/main/examples/google-sheets) — Ready-to-paste Apps Script providing `=LUAT_TRA_CUU`, `=LUAT_HIEU_LUC`, and `=LUAT_XAC_MINH`.

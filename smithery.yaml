@@ -1,5 +1,5 @@
 # Smithery configuration for DOS Legal Core (Vietnamese Law MCP)
-# Official MCP Registry: ai.dos/law | npm package: @dos.ai/law (v0.21.0)
+# Official MCP Registry: ai.dos/law | npm package: @dos.ai/law (v0.22.0)
 #
 # Direct Streamable HTTP Remote MCP (recommended for web & modern MCP clients):
 #   Endpoint: https://api.dos.ai/mcp/law (MCP 2025-03-26)

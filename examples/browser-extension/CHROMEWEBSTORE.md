@@ -124,7 +124,7 @@ https://luat.app/privacy
 
 ## Pre-Publish Review Checklist
 
-- [ ] **Manifest V3 & Version**: Confirm `manifest_version: 3`, matching extension name (`DOS.AI Vietnamese Law & Precedents`), and bumped SemVer version (`0.21.0`).
+- [ ] **Manifest V3 & Version**: Confirm `manifest_version: 3`, matching extension name (`DOS.AI Vietnamese Law & Precedents`), and bumped SemVer version (`0.22.0`).
 - [ ] **Icons Ready**: Verify real PNG files exist at exact pixel dimensions `16×16`, `48×48`, and `128×128` (`icons/icon-16.png`, `icons/icon-48.png`, `icons/icon-128.png`) and match `manifest.json`.
 - [ ] **Screenshots Ready**: Capture at least 1–3 current screenshots at `1280×800` (no misleading mockups) demonstrating citation verification, Án lệ / templates, and MST vendor risk `HOLD`/`REFUSE` gates.
 - [ ] **Permissions Minimal & Justified**: Verify zero `<all_urls>` permission; confirm all 4 permissions (`contextMenus`, `sidePanel`, `storage`, `alarms`) and both `host_permissions` (`https://api.dos.ai/*`, `https://beta-api.dos.ai/*`) match `manifest.json` and the table above.
@@ -136,7 +136,7 @@ https://luat.app/privacy
 
 | Version | Date | Changes | Status |
 | --- | --- | --- | --- |
-| 0.21.0 | 2026-12-20 | Initial Chrome Web Store & Microsoft Edge Add-ons listing metadata, plain-English permissions justifications, privacy disclosures, and packaging workflow. | Draft |
+| 0.22.0 | 2026-12-20 | Initial Chrome Web Store & Microsoft Edge Add-ons listing metadata, plain-English permissions justifications, privacy disclosures, and packaging workflow. | Draft |
 
 ## Review Notes
 
