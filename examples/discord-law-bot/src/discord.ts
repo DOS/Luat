@@ -75,7 +75,7 @@ export const DISCORD_LUAT_COMMAND_DEFINITION = {
           name: "q",
           description: "Từ khóa danh mục (tối đa 160 ký tự; hỗ trợ domain:, loai:, nam:)",
           type: 3,
-          required: true,
+          required: false,
         },
         {
           name: "domain",

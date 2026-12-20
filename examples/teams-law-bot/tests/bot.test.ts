@@ -1499,6 +1499,30 @@ test("Teams /danhmuc: parses q (1..160) & inline filters, rejects >160 before HT
     const serialized = JSON.stringify(payload);
     assert.ok(serialized.includes("Cache-Control: no-store"));
     assert.ok(serialized.includes("123/2020/NĐ-CP"));
+
+    // Oversized q (>160) over HTTP returns Adaptive Card warning without calling browseCatalog
+    const callsBeforeOversized = catalogCalls;
+    const oversizedBody = JSON.stringify({
+      type: "message",
+      id: "msg-danhmuc-oversized",
+      timestamp: new Date(nowSec * 1000).toISOString(),
+      text: `<at>LuatBot</at> /danhmuc ${"x".repeat(161)}`,
+      entities: [{ type: "mention", text: "<at>LuatBot</at>" }],
+    });
+    const oversizedAuth = computeTeamsHmacSignature({
+      hmacSecretBase64: FAKE_TEAMS_HMAC_SECRET,
+      rawBody: oversizedBody,
+    });
+    const oversizedRes = await fetch(`http://127.0.0.1:${port}/teams/messages`, {
+      method: "POST",
+      headers: { "content-type": "application/json", authorization: oversizedAuth },
+      body: oversizedBody,
+    });
+    assert.equal(oversizedRes.status, 200);
+    const oversizedPayload = (await oversizedRes.json()) as TeamsMessagePayload;
+    assert.equal(oversizedPayload.attachments[0].content.version, "1.4");
+    assert.ok(JSON.stringify(oversizedPayload).includes("160"));
+    assert.equal(catalogCalls, callsBeforeOversized, "Oversized q over HTTP must not invoke browseCatalog");
   } finally {
     await new Promise<void>((r) => server.close(() => r()));
   }

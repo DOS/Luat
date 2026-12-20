@@ -1807,4 +1807,54 @@ test("Discord /luat danhmuc: parses q (1..160) & inline/slash filters, rejects >
   } finally {
     await new Promise<void>((r) => server.close(() => r()));
   }
+
+  // 8. Deferred mode fast-rejects oversized q (>160) with immediate ephemeral type: 4 without HTTP API call
+  const callsBeforeDefer = catalogCalls;
+  const deferServer = createServer(
+    createDiscordBotServerHandler({
+      dosLegalWebhookSecret: FAKE_LEGAL_WATCH_SECRET,
+      verifyWebhookSignature,
+      discordPublicKey: publicKeyHex,
+      lawClient: mockClient,
+      deferResponse: true,
+      nowSeconds: () => nowSec,
+      getTodayIsoDate: () => "2026-12-20",
+    })
+  );
+  await new Promise<void>((r) => deferServer.listen(0, "127.0.0.1", r));
+  try {
+    const port = (deferServer.address() as AddressInfo).port;
+    const oversizedPayload = JSON.stringify({
+      type: 2,
+      application_id: "123456789012345678",
+      token: "interaction_token_valid_1234567890",
+      data: {
+        name: "luat",
+        options: [
+          {
+            name: "danhmuc",
+            type: 1,
+            options: [{ name: "q", type: 3, value: "x".repeat(161) }],
+          },
+        ],
+      },
+    });
+    const sig = signDiscordBody(privateKey, nowSec, oversizedPayload);
+    const res = await fetch(`http://127.0.0.1:${port}/discord/interactions`, {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        "x-signature-ed25519": sig,
+        "x-signature-timestamp": String(nowSec),
+      },
+      body: oversizedPayload,
+    });
+    assert.equal(res.status, 200);
+    const body = (await res.json()) as DiscordInteractionResponse;
+    assert.equal(body.type, 4, "Oversized q must return immediate type: 4, not deferred type: 5");
+    assert.equal(body.data?.flags, DISCORD_EPHEMERAL_FLAG);
+    assert.equal(catalogCalls, callsBeforeDefer, "Oversized q over HTTP must not invoke browseCatalog");
+  } finally {
+    await new Promise<void>((r) => deferServer.close(() => r()));
+  }
 });

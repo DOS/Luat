@@ -127,36 +127,39 @@ const CATALOG_DOMAIN_SLUG_RE = /^[a-z0-9][a-z0-9_-]{0,63}$/;
 const CATALOG_YEAR_RE = /^\d{4}$/;
 const CATALOG_YEAR_MIN = 1945;
 const CATALOG_YEAR_MAX = 2100;
-const VALID_CATALOG_DOC_TYPES: ReadonlySet<string> = new Set<CatalogDocTypeInput>([
-  "hp",
-  "bl",
-  "luat",
-  "nq",
-  "pl",
-  "l",
-  "nd",
-  "qd",
-  "tt",
-  "ttlt",
-  "ct",
-  "vbhn",
-  "cv",
-  "tb",
-  "khac",
-  "hien_phap",
-  "bo_luat",
-  "nghi_quyet",
-  "phap_lenh",
-  "lenh",
-  "nghi_dinh",
-  "quyet_dinh",
-  "thong_tu",
-  "thong_tu_lien_tich",
-  "chi_thi",
-  "van_ban_hop_nhat",
-  "cong_van",
-  "thong_bao",
-]);
+const CATALOG_DOC_TYPE_MAP: Record<CatalogDocTypeInput, true> = {
+  hp: true,
+  bl: true,
+  luat: true,
+  nq: true,
+  pl: true,
+  l: true,
+  nd: true,
+  qd: true,
+  tt: true,
+  ttlt: true,
+  ct: true,
+  vbhn: true,
+  cv: true,
+  tb: true,
+  khac: true,
+  hien_phap: true,
+  bo_luat: true,
+  nghi_quyet: true,
+  phap_lenh: true,
+  lenh: true,
+  nghi_dinh: true,
+  quyet_dinh: true,
+  thong_tu: true,
+  thong_tu_lien_tich: true,
+  chi_thi: true,
+  van_ban_hop_nhat: true,
+  cong_van: true,
+  thong_bao: true,
+};
+const VALID_CATALOG_DOC_TYPES: ReadonlySet<string> = new Set(
+  Object.keys(CATALOG_DOC_TYPE_MAP)
+);
 
 /**
  * Parses `/danhmuc` free-text `q` (`1..160` chars after trim) and optional inline filters
