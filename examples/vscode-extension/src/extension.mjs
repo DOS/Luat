@@ -24,7 +24,8 @@ export const SUPPORTED_LANGUAGES = ["markdown", "plaintext"];
 
 const MAX_HOVER_CACHE_ENTRIES = 128;
 const MAX_LIVE_URIS_PER_DOC = 50;
-const DOC_NUMBER_RE = /(?<![\p{L}\d])\d{1,4}\/\d{4}\/[\p{L}\d-]+(?![\p{L}\d-])/u;
+const DOC_NUMBER_RE =
+  /(?<![\p{L}\d])(?:\d{1,4}\/\d{4}\/[\p{L}\d-]+|\d{1,4}\/VBHN-[\p{L}\d-]+)(?![\p{L}\d-])/u;
 const ARTICLE_RE = /(?:Điều|Article)\s+(\d+[a-z]?)/iu;
 
 /**
@@ -94,6 +95,17 @@ export async function resolveApiKey(context, vscodeApi, { promptIfMissing = true
   }
   await context.secrets.store(API_KEY_SECRET_KEY, trimmed);
   return trimmed;
+}
+
+function rangesOverlap(a, b) {
+  if (!a || !b) return false;
+  const aEndsBeforeB =
+    a.end.line < b.start.line ||
+    (a.end.line === b.start.line && a.end.character <= b.start.character);
+  const bEndsBeforeA =
+    b.end.line < a.start.line ||
+    (b.end.line === a.start.line && b.end.character <= a.start.character);
+  return !aEndsBeforeB && !bEndsBeforeA;
 }
 
 function makeRange(vscodeApi, startLine, startChar, endLine, endChar) {
@@ -296,7 +308,7 @@ export async function auditDocumentCitations(
       if (err?.status === 401 && typeof onUnauthorized === "function") {
         await onUnauthorized();
         liveCircuitBroken = true;
-      } else if (err?.code === "NETWORK_ERROR") {
+      } else if (err?.code === "NETWORK_ERROR" || err?.status === 429 || err?.status >= 500) {
         liveCircuitBroken = true;
       }
       const safeMsg = redactSecrets(err?.message || String(err), [apiKeyForRedaction]);
@@ -351,6 +363,7 @@ export async function activate(context, vscodeApi = null, options = {}) {
 
   async function handleCommandError(commandName, err, apiKey) {
     if (err?.status === 401) {
+      hoverCache.clear();
       await clearStoredApiKey(context);
       const safe = redactSecrets(err?.message || String(err), [apiKey]);
       logSafe(`[${commandName}] 401 Unauthorized — cleared stored API key from SecretStorage: ${safe}`, apiKey);
@@ -505,9 +518,11 @@ export async function activate(context, vscodeApi = null, options = {}) {
       let apiKey = "";
       try {
         const editor = api.window.activeTextEditor;
+        const explicitText = typeof arg?.text === "string" ? arg.text.trim() : "";
         const selectedText =
-          (typeof arg?.text === "string" ? arg.text.trim() : "") ||
-          (editor ? editor.document.getText(editor.selection).trim() : "");
+          explicitText || (editor ? editor.document.getText(editor.selection).trim() : "");
+        const verifiedFromEditorSelection =
+          !explicitText && Boolean(editor?.document && editor.selection && !editor.selection.isEmpty);
 
         if (!selectedText) {
           api.window.showWarningMessage("DOS Law: Select a legal claim or citation to verify.");
@@ -551,7 +566,8 @@ export async function activate(context, vscodeApi = null, options = {}) {
           apiKey
         );
 
-        // Publish verification diagnostic in dedicated collection only when anchored to a real selection.
+        // Publish verification diagnostic ONLY when verified text came from the active editor selection.
+        // Merge per-range so verifying citation B never wipes diagnostics on citation A.
         const isExplicitErrorVerdict =
           verification.verdict === "expired" ||
           verification.verdict === "contradicted" ||
@@ -561,51 +577,49 @@ export async function activate(context, vscodeApi = null, options = {}) {
           !isExplicitErrorVerdict &&
           (partition.isInsufficientEvidence || verification.verdict === "insufficient_evidence");
 
-        const hasAnchoredSelection = Boolean(
-          editor?.document && editor.selection && !editor.selection.isEmpty
-        );
-        if (hasAnchoredSelection) {
+        if (verifiedFromEditorSelection) {
           const selectionRange = editor.selection;
-          const verifyDiags = [];
+          const previous = Array.from(verificationDiagnostics.get(editor.document.uri) ?? []);
+          const preserved = previous.filter((d) => !rangesOverlap(d.range, selectionRange));
+          let newDiag = null;
           if (isExplicitErrorVerdict) {
-            const diag = new api.Diagnostic(
+            newDiag = new api.Diagnostic(
               selectionRange,
               `Citation "${citedDocNumber}" verdict: ${verification.verdict}.`,
               api.DiagnosticSeverity.Error
             );
-            diag.source = DIAGNOSTIC_SOURCE;
-            diag.code = `CITATION_${verification.verdict.toUpperCase()}`;
-            verifyDiags.push(diag);
+            newDiag.source = DIAGNOSTIC_SOURCE;
+            newDiag.code = `CITATION_${verification.verdict.toUpperCase()}`;
           } else if (isFailClosedInsufficient) {
-            const diag = new api.Diagnostic(
+            newDiag = new api.Diagnostic(
               selectionRange,
               `Citation verification fail-closed (insufficient_evidence) for ${citedDocNumber}.`,
               api.DiagnosticSeverity.Warning
             );
-            diag.source = DIAGNOSTIC_SOURCE;
-            diag.code = "INSUFFICIENT_EVIDENCE";
-            verifyDiags.push(diag);
+            newDiag.source = DIAGNOSTIC_SOURCE;
+            newDiag.code = "INSUFFICIENT_EVIDENCE";
           } else if (verification.verdict === "partially_supported") {
-            const diag = new api.Diagnostic(
+            newDiag = new api.Diagnostic(
               selectionRange,
               `Citation "${citedDocNumber}" is only partially supported; review operative text.`,
               api.DiagnosticSeverity.Warning
             );
-            diag.source = DIAGNOSTIC_SOURCE;
-            diag.code = "CITATION_PARTIALLY_SUPPORTED";
-            verifyDiags.push(diag);
+            newDiag.source = DIAGNOSTIC_SOURCE;
+            newDiag.code = "CITATION_PARTIALLY_SUPPORTED";
           } else if (verification.verdict !== "supported") {
             // Fail closed on any unknown/unrecognized verdict.
-            const diag = new api.Diagnostic(
+            newDiag = new api.Diagnostic(
               selectionRange,
               `Citation "${citedDocNumber}" returned unrecognized verdict "${String(verification.verdict)}" (fail-closed).`,
               api.DiagnosticSeverity.Warning
             );
-            diag.source = DIAGNOSTIC_SOURCE;
-            diag.code = "INSUFFICIENT_EVIDENCE";
-            verifyDiags.push(diag);
+            newDiag.source = DIAGNOSTIC_SOURCE;
+            newDiag.code = "INSUFFICIENT_EVIDENCE";
           }
-          verificationDiagnostics.set(editor.document.uri, verifyDiags);
+          verificationDiagnostics.set(
+            editor.document.uri,
+            newDiag ? [...preserved, newDiag] : preserved
+          );
         }
 
         if (isFailClosedInsufficient) {
@@ -746,6 +760,7 @@ export async function activate(context, vscodeApi = null, options = {}) {
           hoverCache.set(cacheKey, effectiveness);
         } catch (err) {
           if (err?.status === 401) {
+            hoverCache.clear();
             await clearStoredApiKey(context);
           }
           const safe = redactSecrets(err?.message || String(err), [apiKey]);
@@ -791,7 +806,10 @@ export async function activate(context, vscodeApi = null, options = {}) {
       asOfDate,
       apiKeyForRedaction: apiKey,
       isStale,
-      onUnauthorized: () => clearStoredApiKey(context),
+      onUnauthorized: async () => {
+        hoverCache.clear();
+        await clearStoredApiKey(context);
+      },
     });
   }
 
@@ -813,6 +831,15 @@ export async function activate(context, vscodeApi = null, options = {}) {
     context.subscriptions.push(
       api.workspace.onDidSaveTextDocument((doc) => {
         triggerBackgroundAudit(doc);
+      })
+    );
+  }
+  if (typeof api.workspace.onDidChangeTextDocument === "function") {
+    context.subscriptions.push(
+      api.workspace.onDidChangeTextDocument((event) => {
+        if (event?.document?.uri) {
+          verificationDiagnostics.delete(event.document.uri);
+        }
       })
     );
   }

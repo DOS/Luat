@@ -600,12 +600,22 @@ export function createDosLawClient({
       if (!claimText || !citedDocNumber) {
         throw new Error("verifyCitation requires non-empty claimText and citedDocNumber.");
       }
+      if (claimText.length > 4000) {
+        throw new Error("verifyCitation claimText must be at most 4000 characters.");
+      }
+      if (citedDocNumber.length > 128) {
+        throw new Error("verifyCitation citedDocNumber must be at most 128 characters.");
+      }
       const payload = {
         claim_text: claimText,
         cited_doc_number: citedDocNumber,
       };
       if (params.citedArticle?.trim()) {
-        payload.cited_article = params.citedArticle.trim();
+        const citedArticle = params.citedArticle.trim();
+        if (citedArticle.length > 128) {
+          throw new Error("verifyCitation citedArticle must be at most 128 characters.");
+        }
+        payload.cited_article = citedArticle;
       }
       if (params.asOfDate) {
         if (!isValidIsoDate(params.asOfDate)) {

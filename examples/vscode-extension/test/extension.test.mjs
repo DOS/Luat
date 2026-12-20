@@ -51,6 +51,7 @@ function createMockVscodeHost({
   const secretStore = new Map();
   const openListeners = [];
   const saveListeners = [];
+  const changeListeners = [];
   const closeListeners = [];
 
   class Position {
@@ -170,6 +171,10 @@ function createMockVscodeHost({
         saveListeners.push(fn);
         return { dispose() {} };
       },
+      onDidChangeTextDocument(fn) {
+        changeListeners.push(fn);
+        return { dispose() {} };
+      },
       onDidCloseTextDocument(fn) {
         closeListeners.push(fn);
         return { dispose() {} };
@@ -230,6 +235,9 @@ function createMockVscodeHost({
     outputLines,
     notifications,
     secretStore,
+    emitChange(doc) {
+      for (const fn of changeListeners) fn({ document: doc });
+    },
     emitClose(doc) {
       for (const fn of closeListeners) fn(doc);
     },
@@ -332,9 +340,10 @@ describe("Client security guards, URI grammar, VBHN separation, and precedent UR
     });
     assert.equal(getConfiguredBaseUrl(maliciousHost.vscodeApi), "https://api.dos.ai/v1/law");
 
-    // Mixed-case & non-ASCII Vietnamese agency document number extraction (e.g. QĐ-TTg, TTĐ)
+    // Mixed-case, non-ASCII, and VBHN document number extraction (e.g. QĐ-TTg, TTĐ, 01/VBHN-BTC)
     assert.equal(extractDocNumberFromText("Theo Quyết định 15/2020/QĐ-TTg của Thủ tướng"), "15/2020/QĐ-TTg");
     assert.equal(extractDocNumberFromText("Theo Thông tư 08/2021/TTĐ về đấu thầu"), "08/2021/TTĐ");
+    assert.equal(extractDocNumberFromText("Xem 01/VBHN-BTC hợp nhất"), "01/VBHN-BTC");
   });
 
   it("redacts Bearer tokens, DOS API keys, webhook secrets, and custom literals", () => {
@@ -795,44 +804,61 @@ describe("End-to-end offline extension integration against loopback mock server"
     );
   });
 
-  it("runs dosLaw.verifySelection for supported, expired, and fail-closed insufficient_evidence verdicts", async () => {
+  it("runs dosLaw.verifySelection with per-range diagnostics, unrelated arg.text isolation, and change cleanup", async () => {
     const doc = createMockDocument(
       "file:///contract.md",
-      "Theo Điều 10 Nghị định 99/1999/NĐ-CP về hóa đơn."
+      [
+        "Theo Điều 10 Nghị định 99/1999/NĐ-CP về hóa đơn.",
+        "Theo Nghị định 00/2026/NĐ-CP chưa có dữ liệu.",
+        "Theo Điều 10 Nghị định 123/2020/NĐ-CP đang hiệu lực.",
+      ].join("\n")
     );
     const host = createMockVscodeHost({ baseUrl, activeDocument: doc });
     host.vscodeApi.window.activeTextEditor.selection = new host.vscodeApi.Range(
       new host.vscodeApi.Position(0, 0),
-      new host.vscodeApi.Position(0, 47)
+      new host.vscodeApi.Position(0, 48)
     );
     await host.context.secrets.store(API_KEY_SECRET_KEY, FAKE_TEST_KEY);
     const ext = await activate(host.context, host.vscodeApi);
 
-    // Expired citation produces Error diagnostic in dedicated verification collection
+    // 1. Expired citation on line 0 produces Error diagnostic
     const expiredRes = await host.vscodeApi.commands.executeCommand("dosLaw.verifySelection");
     assert.equal(expiredRes.verification.verdict, "expired");
-    const expiredDiags = ext.verificationDiagnostics.get("file:///contract.md");
-    assert.equal(expiredDiags.length, 1);
-    assert.equal(expiredDiags[0].severity, host.vscodeApi.DiagnosticSeverity.Error);
-    assert.equal(expiredDiags[0].code, "CITATION_EXPIRED");
+    assert.equal(ext.verificationDiagnostics.get("file:///contract.md").length, 1);
+    assert.equal(ext.verificationDiagnostics.get("file:///contract.md")[0].code, "CITATION_EXPIRED");
 
-    // Fail-closed insufficient_evidence produces Warning diagnostic
-    const insuffRes = await host.vscodeApi.commands.executeCommand("dosLaw.verifySelection", {
-      text: "Theo Nghị định 00/2026/NĐ-CP",
-      citedDocNumber: "00/2026/NĐ-CP",
-    });
+    // 2. Fail-closed insufficient_evidence on line 1 preserves line 0 diagnostic (per-range merge)
+    host.vscodeApi.window.activeTextEditor.selection = new host.vscodeApi.Range(
+      new host.vscodeApi.Position(1, 0),
+      new host.vscodeApi.Position(1, 45)
+    );
+    const insuffRes = await host.vscodeApi.commands.executeCommand("dosLaw.verifySelection");
     assert.equal(insuffRes.partition.isInsufficientEvidence, true);
-    const insuffDiags = ext.verificationDiagnostics.get("file:///contract.md");
-    assert.equal(insuffDiags.length, 1);
-    assert.equal(insuffDiags[0].code, "INSUFFICIENT_EVIDENCE");
+    const mergedDiags = ext.verificationDiagnostics.get("file:///contract.md");
+    assert.equal(mergedDiags.length, 2);
+    assert.deepEqual(
+      mergedDiags.map((d) => d.code).sort(),
+      ["CITATION_EXPIRED", "INSUFFICIENT_EVIDENCE"]
+    );
 
-    // Supported citation clears verification diagnostics
-    const okRes = await host.vscodeApi.commands.executeCommand("dosLaw.verifySelection", {
+    // 3. Explicit arg.text does NOT attach diagnostics to an unrelated editor selection
+    const argRes = await host.vscodeApi.commands.executeCommand("dosLaw.verifySelection", {
       text: "Theo Điều 10 Nghị định 123/2020/NĐ-CP",
       citedDocNumber: "123/2020/NĐ-CP",
     });
-    assert.equal(okRes.verification.verdict, "supported");
+    assert.equal(argRes.verification.verdict, "supported");
+    assert.equal(ext.verificationDiagnostics.get("file:///contract.md").length, 2);
+
+    // 4. Editing the document clears verification diagnostics so ranges never drift
+    host.emitChange(doc);
     assert.equal(ext.verificationDiagnostics.get("file:///contract.md").length, 0);
+
+    // 5. Client enforces OpenAPI v1 claim_text 4000-char limit
+    const client = createDosLawClient({ baseUrl, apiKey: FAKE_TEST_KEY });
+    await assert.rejects(
+      () => client.verifyCitation({ claimText: "a".repeat(4001), citedDocNumber: "123/2020/NĐ-CP" }),
+      /at most 4000 characters/
+    );
   });
 
   it("runs dosLaw.checkEffectiveness, HoverProvider, and DiagnosticCollection on Markdown documents", async () => {
