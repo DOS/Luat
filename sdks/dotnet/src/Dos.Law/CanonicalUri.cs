@@ -115,6 +115,12 @@ public static partial class CanonicalUri
     [GeneratedRegex(@"\A(?:proc|app):[A-Za-z0-9][A-Za-z0-9._-]{0,190}\z", RegexOptions.CultureInvariant)]
     private static partial Regex TemplateIdPattern();
 
+    [GeneratedRegex(@"\Acurated:[a-z0-9]+(?:-[a-z0-9]+)*\z", RegexOptions.CultureInvariant)]
+    private static partial Regex CuratedTemplateIdPattern();
+
+    [GeneratedRegex(@"\A/v1/law/templates/curated:[a-z0-9]+(?:-[a-z0-9]+)*/docx\z", RegexOptions.CultureInvariant)]
+    private static partial Regex DocxDownloadPathPattern();
+
     [GeneratedRegex(@"\A(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+gov\.vn\z", RegexOptions.CultureInvariant)]
     private static partial Regex OfficialGovVnHostPattern();
 
@@ -267,8 +273,25 @@ public static partial class CanonicalUri
     }
 
     /// <summary>
-    /// Reports whether <paramref name="id"/> is a valid Official Legal Template identifier
-    /// (trimmed, 5..200 chars, matching <c>^(?:proc|app):[A-Za-z0-9][A-Za-z0-9._-]{0,190}$</c>).
+    /// Reports whether <paramref name="id"/> is a valid Curated Contract Template identifier
+    /// (trimmed, 9..128 chars, matching <c>^curated:[a-z0-9]+(?:-[a-z0-9]+)*$</c>).
+    /// </summary>
+    /// <param name="id">Candidate curated template identifier (may be <see langword="null"/>).</param>
+    /// <returns><see langword="true"/> if valid; otherwise <see langword="false"/>.</returns>
+    public static bool IsValidCuratedTemplateId(string? id)
+    {
+        if (id is null || id.IndexOfAny(['\r', '\n']) >= 0)
+        {
+            return false;
+        }
+
+        var trimmed = id.Trim();
+        return trimmed.Length is >= 9 and <= 128 && CuratedTemplateIdPattern().IsMatch(trimmed);
+    }
+
+    /// <summary>
+    /// Reports whether <paramref name="id"/> is a valid Official or Curated Legal Template identifier
+    /// (<c>proc:...</c> or <c>app:...</c> of length 5..200, or <c>curated:&lt;slug&gt;</c> of length 9..128).
     /// </summary>
     /// <param name="id">Candidate template identifier (may be <see langword="null"/>).</param>
     /// <returns><see langword="true"/> if valid; otherwise <see langword="false"/>.</returns>
@@ -280,7 +303,29 @@ public static partial class CanonicalUri
         }
 
         var trimmed = id.Trim();
-        return trimmed.Length is >= 5 and <= 200 && TemplateIdPattern().IsMatch(trimmed);
+        if (trimmed.Length is >= 5 and <= 200 && TemplateIdPattern().IsMatch(trimmed))
+        {
+            return true;
+        }
+
+        return trimmed.Length is >= 9 and <= 128 && CuratedTemplateIdPattern().IsMatch(trimmed);
+    }
+
+    /// <summary>
+    /// Reports whether <paramref name="path"/> is a valid Curated Contract Template <c>.docx</c> download path
+    /// (trimmed, max 160 chars, matching <c>^/v1/law/templates/curated:[a-z0-9]+(?:-[a-z0-9]+)*/docx$</c>).
+    /// </summary>
+    /// <param name="path">Candidate download path (may be <see langword="null"/>).</param>
+    /// <returns><see langword="true"/> if valid; otherwise <see langword="false"/>.</returns>
+    public static bool IsValidDocxDownloadPath(string? path)
+    {
+        if (path is null || path.IndexOfAny(['\r', '\n']) >= 0)
+        {
+            return false;
+        }
+
+        var trimmed = path.Trim();
+        return trimmed.Length <= 160 && DocxDownloadPathPattern().IsMatch(trimmed);
     }
 
     /// <summary>

@@ -3,6 +3,7 @@ package ai.dos.law;
 import java.io.IOException;
 import java.net.InetAddress;
 import java.net.URI;
+import java.net.URLDecoder;
 import java.net.URLEncoder;
 import java.net.http.HttpClient;
 import java.net.http.HttpHeaders;
@@ -481,6 +482,99 @@ public final class DosLawClient {
         return getObject("/templates/" + encodePathSegment(cleanId), query);
     }
 
+    /**
+     * 32. {@code GET /templates/{id}/docx} — Download a Curated Contract Template as raw binary
+     * OOXML ({@code .docx}) bytes.
+     *
+     * <p>Strictly validates {@code id} with {@link CanonicalUri#isValidCuratedTemplateId(String)},
+     * percent-encodes {@code :} as {@code %3A}, preserves raw binary bytes using
+     * {@link HttpResponse.BodyHandlers#ofByteArray()}, and parses JSON error envelopes into
+     * {@link DosLawException} on 4xx/5xx responses.
+     *
+     * @param id canonical curated template identifier ({@code curated:<slug>})
+     * @return binary {@link TemplateDocxDownload} payload with metadata headers
+     */
+    public TemplateDocxDownload downloadTemplateDocx(String id) {
+        String cleanId = validateCuratedTemplateId(id);
+        String path = "/templates/" + encodePathSegment(cleanId) + "/docx";
+        URI uri = URI.create(baseUrl + path);
+        String authHeader = "Bearer " + apiKey;
+        String acceptHeader = "application/vnd.openxmlformats-officedocument.wordprocessingml.document, application/json";
+
+        int maxAttempts = 1 + maxRetries;
+        for (int attempt = 0; attempt < maxAttempts; attempt++) {
+            HttpRequest request = HttpRequest.newBuilder(uri)
+                .timeout(timeout)
+                .header("Authorization", authHeader)
+                .header("Accept", acceptHeader)
+                .header("User-Agent", userAgent)
+                .GET()
+                .build();
+
+            if (requestObserver != null) {
+                requestObserver.accept(new RecordedRequest(
+                    "GET",
+                    uri.getRawPath(),
+                    "",
+                    authHeader,
+                    acceptHeader,
+                    "",
+                    userAgent,
+                    "",
+                    ""
+                ));
+            }
+
+            HttpResponse<byte[]> response;
+            try {
+                response = httpClient.send(request, HttpResponse.BodyHandlers.ofByteArray());
+            } catch (InterruptedException ex) {
+                Thread.currentThread().interrupt();
+                throw new DosLawException(LawConstants.ERR_INTERNAL_ERROR, "HTTP request interrupted", ex);
+            } catch (IOException ex) {
+                throw new DosLawException(LawConstants.ERR_INTERNAL_ERROR, "HTTP transport failure: " + ex.getMessage(), ex);
+            }
+
+            int status = response.statusCode();
+            if ((status == 429 || status == 503) && attempt + 1 < maxAttempts) {
+                Duration delay = computeRetryDelay(attempt, parseRetryAfter(response.headers()), retryBaseDelay, retryMaxDelay);
+                if (delay != null) {
+                    sleepQuietly(delay);
+                    continue;
+                }
+            }
+
+            byte[] rawBytes = response.body();
+            if (status >= 200 && status < 300) {
+                String reqId = response.headers().firstValue("X-Request-Id").orElse(null);
+                if (rawBytes == null || rawBytes.length == 0) {
+                    throw new DosLawException(
+                        status,
+                        LawConstants.ERR_INTERNAL_ERROR,
+                        "Unexpected empty 2xx binary response body from " + path,
+                        reqId,
+                        null
+                    );
+                }
+                String contentType = response.headers()
+                    .firstValue("Content-Type")
+                    .filter(s -> !s.isBlank())
+                    .orElse("application/octet-stream");
+                String contentDisposition = response.headers()
+                    .firstValue("Content-Disposition")
+                    .filter(s -> !s.isBlank())
+                    .orElse(null);
+                String filename = extractFilenameFromContentDisposition(contentDisposition);
+                return new TemplateDocxDownload(rawBytes, contentType, contentDisposition, filename, reqId);
+            }
+
+            String rawBody = rawBytes != null ? new String(rawBytes, StandardCharsets.UTF_8) : "";
+            throw buildApiException(status, response.headers(), rawBody);
+        }
+
+        throw new DosLawException(0, LawConstants.ERR_INTERNAL_ERROR, "Exhausted HTTP attempts", null, null);
+    }
+
     // -------------------------------------------------------------------------
     // HTTP execution & validation helpers (package-private for DosLawMcpClient)
     // -------------------------------------------------------------------------
@@ -922,10 +1016,59 @@ public final class DosLawClient {
     static String validateTemplateId(String id) {
         if (!CanonicalUri.isValidTemplateId(id)) {
             throw new IllegalArgumentException(
-                "doslaw: invalid template id (must match ^(?:proc|app):[A-Za-z0-9][A-Za-z0-9._-]{0,190}$, length 5..200)."
+                "doslaw: invalid template id (must be proc:<id>, app:<version_id> [5..200], or curated:<slug> [9..128])."
             );
         }
         return id.strip();
+    }
+
+    static String validateCuratedTemplateId(String id) {
+        if (!CanonicalUri.isValidCuratedTemplateId(id)) {
+            throw new IllegalArgumentException(
+                "doslaw: invalid curated template id (must match ^curated:[a-z0-9]+(?:-[a-z0-9]+)*$, length 9..128)."
+            );
+        }
+        return id.strip();
+    }
+
+    static String extractFilenameFromContentDisposition(String contentDisposition) {
+        if (contentDisposition == null || contentDisposition.isBlank()) {
+            return null;
+        }
+        String[] parts = contentDisposition.split(";");
+        for (String rawPart : parts) {
+            String part = rawPart.strip();
+            if (part.regionMatches(true, 0, "filename*=", 0, "filename*=".length())) {
+                String value = stripSurroundingQuotes(part.substring("filename*=".length()).strip());
+                int extIdx = value.indexOf("''");
+                String encoded = extIdx >= 0 ? value.substring(extIdx + 2) : value;
+                try {
+                    String decoded = URLDecoder.decode(encoded.replace("+", "%2B"), StandardCharsets.UTF_8).strip();
+                    if (!decoded.isEmpty()) {
+                        return decoded;
+                    }
+                } catch (IllegalArgumentException ignored) {
+                    // Fall through to filename= if percent-encoding is malformed.
+                }
+            }
+        }
+        for (String rawPart : parts) {
+            String part = rawPart.strip();
+            if (part.regionMatches(true, 0, "filename=", 0, "filename=".length())) {
+                String value = stripSurroundingQuotes(part.substring("filename=".length()).strip()).strip();
+                if (!value.isEmpty()) {
+                    return value;
+                }
+            }
+        }
+        return null;
+    }
+
+    private static String stripSurroundingQuotes(String value) {
+        if (value.length() >= 2 && value.startsWith("\"") && value.endsWith("\"")) {
+            return value.substring(1, value.length() - 1);
+        }
+        return value;
     }
 
     static String validateIsoDate(String value, String field) {
@@ -984,7 +1127,7 @@ public final class DosLawClient {
             if (!cleanSourceType.isEmpty()) {
                 if (!LawConstants.TEMPLATE_SOURCE_FILTER_SET.contains(cleanSourceType)) {
                     throw new IllegalArgumentException(
-                        "doslaw: invalid source_type '" + cleanSourceType + "' (must be all, procedure, or appendix)."
+                        "doslaw: invalid source_type '" + cleanSourceType + "' (must be all, curated_contract, procedure, or appendix)."
                     );
                 }
                 out.put("source_type", cleanSourceType);

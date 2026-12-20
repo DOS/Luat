@@ -2490,7 +2490,7 @@ public sealed class ListTemplatesRequest
 /// </summary>
 public sealed class GetTemplateRequest
 {
-    /// <summary>Canonical Official Legal Template identifier (<c>proc:...</c> or <c>app:...</c>).</summary>
+    /// <summary>Canonical Official or Curated Legal Template identifier (<c>proc:...</c>, <c>app:...</c>, or <c>curated:...</c>).</summary>
     [JsonPropertyName("id")]
     public string Id { get; set; } = string.Empty;
 
@@ -2559,7 +2559,94 @@ public sealed class TemplateCountsBySource
     /// <summary>Matching statutory appendices.</summary>
     [JsonPropertyName("appendix")]
     public int Appendix { get; set; }
+
+    /// <summary>Optional matching curated contract templates.</summary>
+    [JsonPropertyName("curated_contract")]
+    public int? CuratedContract { get; set; }
 }
+
+/// <summary>
+/// Curated statutory legal basis entry attached to a Curated Contract Template.
+/// </summary>
+public sealed class CuratedLegalBasis
+{
+    /// <summary>Optional Canonical document URI.</summary>
+    [JsonPropertyName("doc_uri")]
+    public string? DocUri { get; set; }
+
+    /// <summary>Optional official document number.</summary>
+    [JsonPropertyName("doc_number")]
+    public string? DocNumber { get; set; }
+
+    /// <summary>Optional official document title.</summary>
+    [JsonPropertyName("doc_title")]
+    public string? DocTitle { get; set; }
+
+    /// <summary>Optional cited article or clause reference.</summary>
+    [JsonPropertyName("article")]
+    public string? Article { get; set; }
+
+    /// <summary>Optional explanatory legal note.</summary>
+    [JsonPropertyName("note")]
+    public string? Note { get; set; }
+
+    /// <summary>Optional point-in-time effectiveness status (see <see cref="TemplateEffectivenessStatus"/>).</summary>
+    [JsonPropertyName("effectiveness_status")]
+    public string? EffectivenessStatus { get; set; }
+}
+
+/// <summary>
+/// Structured contract section inside a Curated Contract Template.
+/// </summary>
+public sealed class CuratedContractSection
+{
+    /// <summary>Section heading in Vietnamese.</summary>
+    [JsonPropertyName("heading")]
+    public string Heading { get; set; } = string.Empty;
+
+    /// <summary>Optional English section heading for bilingual templates.</summary>
+    [JsonPropertyName("heading_en")]
+    public string? HeadingEn { get; set; }
+
+    /// <summary>Ordered Vietnamese clause paragraphs in this section.</summary>
+    [JsonPropertyName("clauses")]
+    public IReadOnlyList<string> Clauses { get; set; } = Array.Empty<string>();
+
+    /// <summary>Optional English clause paragraphs for bilingual templates.</summary>
+    [JsonPropertyName("clauses_en")]
+    public IReadOnlyList<string>? ClausesEn { get; set; }
+
+    /// <summary>Optional section-level body text in Vietnamese.</summary>
+    [JsonPropertyName("body")]
+    public string? Body { get; set; }
+
+    /// <summary>Optional section-level body text in English.</summary>
+    [JsonPropertyName("body_en")]
+    public string? BodyEn { get; set; }
+
+    /// <summary>Optional statutory legal basis reference for this section.</summary>
+    [JsonPropertyName("legal_basis")]
+    public string? LegalBasis { get; set; }
+
+    /// <summary>Optional 1-based display order.</summary>
+    [JsonPropertyName("order")]
+    public int? Order { get; set; }
+}
+
+/// <summary>
+/// Binary OOXML (<c>.docx</c>) download payload returned by <c>GET /templates/{id}/docx</c>.
+/// </summary>
+/// <param name="Data">Raw binary <c>.docx</c> (PKZIP/OOXML) bytes.</param>
+/// <param name="ContentType">Response <c>Content-Type</c> header value.</param>
+/// <param name="ContentDisposition">Optional <c>Content-Disposition</c> header value.</param>
+/// <param name="Filename">Optional filename parsed from <c>Content-Disposition</c>.</param>
+/// <param name="RequestId">Optional <c>X-Request-Id</c> correlation header.</param>
+public sealed record TemplateDocxDownload(
+    byte[] Data,
+    string ContentType,
+    string? ContentDisposition,
+    string? Filename,
+    string? RequestId);
 
 /// <summary>
 /// Summary view of an Official Vietnamese Legal Template or Administrative Form.
@@ -2629,6 +2716,38 @@ public class TemplateItem
     /// <summary>Optional ISO-8601 last updated timestamp.</summary>
     [JsonPropertyName("updated_at")]
     public string? UpdatedAt { get; set; }
+
+    /// <summary>Optional template language code (see <see cref="TemplateLanguage"/>).</summary>
+    [JsonPropertyName("language")]
+    public string? Language { get; set; }
+
+    /// <summary>Optional curated contract category slug (see <see cref="CuratedContractCategory"/>).</summary>
+    [JsonPropertyName("category")]
+    public string? Category { get; set; }
+
+    /// <summary>Optional plain-language summary of the contract or form.</summary>
+    [JsonPropertyName("summary")]
+    public string? Summary { get; set; }
+
+    /// <summary>Optional list of template fill-in placeholder tokens.</summary>
+    [JsonPropertyName("placeholders")]
+    public IReadOnlyList<string>? Placeholders { get; set; }
+
+    /// <summary>Optional structured contract sections for curated templates.</summary>
+    [JsonPropertyName("sections")]
+    public IReadOnlyList<CuratedContractSection>? Sections { get; set; }
+
+    /// <summary>Optional curated statutory legal bases with article/note metadata.</summary>
+    [JsonPropertyName("curated_legal_bases")]
+    public IReadOnlyList<CuratedLegalBasis>? CuratedLegalBases { get; set; }
+
+    /// <summary>Optional practitioner compliance notes and warnings.</summary>
+    [JsonPropertyName("compliance_notes")]
+    public IReadOnlyList<string>? ComplianceNotes { get; set; }
+
+    /// <summary>Optional Free-Read REST <c>.docx</c> export path (<c>/v1/law/templates/curated:&lt;slug&gt;/docx</c>).</summary>
+    [JsonPropertyName("docx_download_path")]
+    public string? DocxDownloadPath { get; set; }
 }
 
 /// <summary>

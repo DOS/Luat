@@ -316,6 +316,111 @@ internal static partial class LawClientShared
         return delay > maxDelay ? maxDelay : delay;
     }
 
+    internal static async Task<(HttpStatusCode StatusCode, HttpResponseHeaders Headers, string? ContentType, string? ContentDisposition, byte[] RawBody)> SendBinaryAttemptAsync(
+        HttpClient httpClient,
+        TimeSpan timeout,
+        Func<HttpRequestMessage> buildRequest,
+        CancellationToken cancellationToken)
+    {
+        using var attemptCts = timeout > TimeSpan.Zero
+            ? CancellationTokenSource.CreateLinkedTokenSource(cancellationToken)
+            : null;
+        attemptCts?.CancelAfter(timeout);
+        var effectiveToken = attemptCts?.Token ?? cancellationToken;
+
+        using var request = buildRequest();
+        try
+        {
+            using var response = await httpClient
+                .SendAsync(request, HttpCompletionOption.ResponseContentRead, effectiveToken)
+                .ConfigureAwait(false);
+            var rawBody = await response.Content.ReadAsByteArrayAsync(effectiveToken).ConfigureAwait(false);
+            var contentType = response.Content.Headers.ContentType?.ToString();
+            string? contentDisposition = null;
+            if (response.Content.Headers.TryGetValues("Content-Disposition", out var cdValues))
+            {
+                foreach (var v in cdValues)
+                {
+                    var trimmed = TrimToNull(v);
+                    if (trimmed is not null)
+                    {
+                        contentDisposition = trimmed;
+                        break;
+                    }
+                }
+            }
+
+            return (response.StatusCode, response.Headers, contentType, contentDisposition, rawBody);
+        }
+        catch (OperationCanceledException ex) when (!cancellationToken.IsCancellationRequested && attemptCts?.IsCancellationRequested == true)
+        {
+            throw new TimeoutException($"doslaw: HTTP request timed out after {timeout}.", ex);
+        }
+    }
+
+    internal static string? ExtractFilenameFromContentDisposition(string? contentDisposition)
+    {
+        var clean = TrimToNull(contentDisposition);
+        if (clean is null)
+        {
+            return null;
+        }
+
+        if (ContentDispositionHeaderValue.TryParse(clean, out var parsed))
+        {
+            var star = TrimToNull(parsed.FileNameStar);
+            if (star is not null)
+            {
+                return star;
+            }
+
+            var plain = TrimToNull(parsed.FileName?.Trim('"'));
+            if (plain is not null)
+            {
+                return plain;
+            }
+        }
+
+        // Fallback parser for non-standard headers
+        foreach (var rawPart in clean.Split(';'))
+        {
+            var part = rawPart.Trim();
+            if (part.StartsWith("filename*=", StringComparison.OrdinalIgnoreCase))
+            {
+                var value = part["filename*=".Length..].Trim().Trim('"');
+                var extIdx = value.IndexOf("''", StringComparison.Ordinal);
+                var encoded = extIdx >= 0 ? value[(extIdx + 2)..] : value;
+                try
+                {
+                    var decoded = TrimToNull(Uri.UnescapeDataString(encoded));
+                    if (decoded is not null)
+                    {
+                        return decoded;
+                    }
+                }
+                catch (UriFormatException)
+                {
+                    // Fall through to filename= if percent-encoding is malformed.
+                }
+            }
+        }
+
+        foreach (var rawPart in clean.Split(';'))
+        {
+            var part = rawPart.Trim();
+            if (part.StartsWith("filename=", StringComparison.OrdinalIgnoreCase))
+            {
+                var value = TrimToNull(part["filename=".Length..].Trim().Trim('"'));
+                if (value is not null)
+                {
+                    return value;
+                }
+            }
+        }
+
+        return null;
+    }
+
     internal static async Task<(HttpStatusCode StatusCode, HttpResponseHeaders Headers, string? ContentType, byte[] RawBody)> SendAttemptAsync(
         HttpClient httpClient,
         TimeSpan timeout,
@@ -948,7 +1053,19 @@ internal static partial class LawClientShared
         if (!CanonicalUri.IsValidTemplateId(id))
         {
             throw new ArgumentException(
-                "doslaw: invalid template id (must match ^(?:proc|app):[A-Za-z0-9][A-Za-z0-9._-]{0,190}$, length 5..200).",
+                "doslaw: invalid template id (must be proc:<id>, app:<version_id> [5..200], or curated:<slug> [9..128]).",
+                paramName);
+        }
+
+        return id!.Trim();
+    }
+
+    internal static string ValidateCuratedTemplateId(string? id, string paramName)
+    {
+        if (!CanonicalUri.IsValidCuratedTemplateId(id))
+        {
+            throw new ArgumentException(
+                "doslaw: invalid curated template id (must match ^curated:[a-z0-9]+(?:-[a-z0-9]+)*$, length 9..128).",
                 paramName);
         }
 
@@ -982,7 +1099,7 @@ internal static partial class LawClientShared
         if (cleanSourceType is not null && !TemplateSourceFilterSet.Contains(cleanSourceType))
         {
             throw new ArgumentException(
-                $"doslaw: invalid source_type '{cleanSourceType}' (must be all, procedure, or appendix).",
+                $"doslaw: invalid source_type '{cleanSourceType}' (must be all, curated_contract, procedure, or appendix).",
                 nameof(req));
         }
 
@@ -1740,6 +1857,88 @@ public sealed class DosLawClient : IDisposable
             null,
             retryable: true,
             cancellationToken);
+    }
+
+    /// <summary>
+    /// Calls <c>GET /templates/{id}/docx</c> to download a Curated Contract Template as raw binary OOXML (<c>.docx</c>) bytes.
+    /// Strictly validates <paramref name="id"/> as a curated template ID (<c>curated:&lt;slug&gt;</c>),
+    /// percent-encodes <c>:</c> as <c>%3A</c> on the wire, preserves raw binary bytes, and parses JSON
+    /// <see cref="LawApiException"/> payloads on 4xx/5xx responses.
+    /// </summary>
+    public async Task<TemplateDocxDownload> DownloadTemplateDocxAsync(
+        string id,
+        CancellationToken cancellationToken = default)
+    {
+        ObjectDisposedException.ThrowIf(_disposed, this);
+
+        var cleanId = LawClientShared.ValidateCuratedTemplateId(id, nameof(id));
+        var path = "/templates/" + Uri.EscapeDataString(cleanId) + "/docx";
+        var targetUrl = _baseUrl + path;
+
+        for (var attempt = 0; ; attempt++)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+
+            HttpRequestMessage BuildRequest()
+            {
+                var req = new HttpRequestMessage(HttpMethod.Get, targetUrl);
+                req.Headers.Authorization = new AuthenticationHeaderValue("Bearer", _apiKey);
+                req.Headers.Accept.Add(new MediaTypeWithQualityHeaderValue("application/vnd.openxmlformats-officedocument.wordprocessingml.document"));
+                req.Headers.Accept.Add(new MediaTypeWithQualityHeaderValue("application/json"));
+                req.Headers.TryAddWithoutValidation("User-Agent", _userAgent);
+                return req;
+            }
+
+            var (statusCode, headers, contentType, contentDisposition, rawBody) = await LawClientShared
+                .SendBinaryAttemptAsync(_httpClient, _timeout, BuildRequest, cancellationToken)
+                .ConfigureAwait(false);
+
+            var codeInt = (int)statusCode;
+            if (codeInt is >= 200 and < 300)
+            {
+                if (rawBody.Length == 0)
+                {
+                    throw new LawApiException(
+                        message: $"doslaw: unexpected empty 2xx binary response body from {path}.",
+                        statusCode: codeInt,
+                        code: LawErrorCode.InternalError,
+                        requestId: LawClientShared.ExtractRequestId(headers));
+                }
+
+                return new TemplateDocxDownload(
+                    Data: rawBody,
+                    ContentType: contentType ?? "application/octet-stream",
+                    ContentDisposition: contentDisposition,
+                    Filename: LawClientShared.ExtractFilenameFromContentDisposition(contentDisposition),
+                    RequestId: LawClientShared.ExtractRequestId(headers));
+            }
+
+            if ((statusCode == HttpStatusCode.TooManyRequests || statusCode == HttpStatusCode.ServiceUnavailable) &&
+                attempt < _maxRetries)
+            {
+                var retryAfter = LawClientShared.ParseRetryAfter(headers);
+                var delay = LawClientShared.ComputeRetryDelay(attempt, retryAfter, _retryBaseDelay, _retryMaxDelay);
+                if (delay.HasValue)
+                {
+                    if (delay.Value > TimeSpan.Zero)
+                    {
+                        await Task.Delay(delay.Value, cancellationToken).ConfigureAwait(false);
+                    }
+                    else
+                    {
+                        cancellationToken.ThrowIfCancellationRequested();
+                    }
+
+                    continue;
+                }
+            }
+
+            throw LawClientShared.BuildApiException(
+                statusCode,
+                headers,
+                rawBody,
+                $"HTTP {codeInt} from {path}");
+        }
     }
 
     /// <summary>Calls <c>GET /openapi.json</c> to fetch the live OpenAPI 3.1 document.</summary>

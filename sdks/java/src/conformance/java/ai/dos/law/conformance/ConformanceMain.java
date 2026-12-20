@@ -6,6 +6,7 @@ import ai.dos.law.DosLawMcpClient;
 import ai.dos.law.Json;
 import ai.dos.law.LawConstants;
 import ai.dos.law.TaxCode;
+import ai.dos.law.TemplateDocxDownload;
 import ai.dos.law.WebhookVerifier;
 
 import java.io.IOException;
@@ -131,6 +132,7 @@ public final class ConformanceMain {
         boolean regulatoryImpactAdvertised = Boolean.TRUE.equals(cfg.get("enableRegulatoryImpact"));
         boolean caseLawAdvertised = Boolean.TRUE.equals(cfg.get("enableCaseLaw"));
         boolean templatesAdvertised = Boolean.TRUE.equals(cfg.get("enableTemplates"));
+        boolean curatedDocxAdvertised = Boolean.TRUE.equals(cfg.get("enableCuratedDocx"));
 
         if (modes.contains("all") || modes.contains("mcp")) {
             String mcpEndpoint = Json.asString(cfg.get("mcpEndpoint"));
@@ -180,7 +182,8 @@ public final class ConformanceMain {
                     businessRiskAdvertised,
                     regulatoryImpactAdvertised,
                     caseLawAdvertised,
-                    templatesAdvertised
+                    templatesAdvertised,
+                    curatedDocxAdvertised
                 );
                 if (routes != null) {
                     output.put("restRoutes", routes);
@@ -357,7 +360,7 @@ public final class ConformanceMain {
         rep.check("https://anle.toaan.gov.vn/".equals(LawConstants.ANLE_SOURCE_URL_PREFIX),
             "ANLE_SOURCE_URL_PREFIX = '" + LawConstants.ANLE_SOURCE_URL_PREFIX + "'");
 
-        List<String> canonicalTemplateSourceTypes = List.of("procedure_attachment", "statutory_appendix");
+        List<String> canonicalTemplateSourceTypes = List.of("procedure_attachment", "statutory_appendix", "curated_contract");
         rep.check(LawConstants.TEMPLATE_SOURCE_TYPES.equals(canonicalTemplateSourceTypes),
             "TEMPLATE_SOURCE_TYPES diverged: got " + LawConstants.TEMPLATE_SOURCE_TYPES);
         List<String> wantTemplateSourceTypes = toStringList(Json.asArray(want.get("templateSourceTypes")));
@@ -366,13 +369,37 @@ public final class ConformanceMain {
                 "TEMPLATE_SOURCE_TYPES diverged from expectation");
         }
 
-        List<String> canonicalTemplateSourceFilters = List.of("all", "procedure", "appendix");
+        List<String> canonicalTemplateSourceFilters = List.of("all", "curated_contract", "procedure", "appendix");
         rep.check(LawConstants.TEMPLATE_SOURCE_FILTERS.equals(canonicalTemplateSourceFilters),
             "TEMPLATE_SOURCE_FILTERS diverged: got " + LawConstants.TEMPLATE_SOURCE_FILTERS);
         List<String> wantTemplateSourceFilters = toStringList(Json.asArray(want.get("templateSourceFilters")));
         if (!wantTemplateSourceFilters.isEmpty()) {
             rep.check(LawConstants.TEMPLATE_SOURCE_FILTERS.equals(wantTemplateSourceFilters),
                 "TEMPLATE_SOURCE_FILTERS diverged from expectation");
+        }
+
+        List<String> canonicalTemplateLanguages = List.of("vi", "vi-en");
+        rep.check(LawConstants.TEMPLATE_LANGUAGES.equals(canonicalTemplateLanguages),
+            "TEMPLATE_LANGUAGES diverged: got " + LawConstants.TEMPLATE_LANGUAGES);
+        List<String> wantTemplateLanguages = toStringList(Json.asArray(want.get("templateLanguages")));
+        if (!wantTemplateLanguages.isEmpty()) {
+            rep.check(LawConstants.TEMPLATE_LANGUAGES.equals(wantTemplateLanguages),
+                "TEMPLATE_LANGUAGES diverged from expectation");
+        }
+
+        List<String> canonicalCuratedCategories = List.of(
+            "lao-dong-nhan-su",
+            "thuong-mai-dich-vu",
+            "bat-dong-san-thue",
+            "doanh-nghiep-dau-tu",
+            "dan-su"
+        );
+        rep.check(LawConstants.CURATED_CONTRACT_CATEGORIES.equals(canonicalCuratedCategories),
+            "CURATED_CONTRACT_CATEGORIES diverged: got " + LawConstants.CURATED_CONTRACT_CATEGORIES);
+        List<String> wantCuratedCategories = toStringList(Json.asArray(want.get("curatedContractCategories")));
+        if (!wantCuratedCategories.isEmpty()) {
+            rep.check(LawConstants.CURATED_CONTRACT_CATEGORIES.equals(wantCuratedCategories),
+                "CURATED_CONTRACT_CATEGORIES diverged from expectation");
         }
 
         List<String> canonicalTemplateEffectivenessStatuses = List.of("valid", "amended", "expired", "not_yet_effective", "unknown");
@@ -499,9 +526,16 @@ public final class ConformanceMain {
                 "isConsolidatedLegalDocRef('" + v.docUri() + "', '" + v.docNumber() + "') = " + got + ", want " + v.expected());
         }
 
-        // Golden Official Legal Template ID & gov download URL sanitizer checks (#11333)
+        // Golden Official Legal Template ID & gov download URL sanitizer checks (#11333, #11357)
         rep.check(CanonicalUri.isValidTemplateId("proc:1.000001_0"), "isValidTemplateId proc");
         rep.check(CanonicalUri.isValidTemplateId("  app:vn-tt-2021-80-app-1  "), "isValidTemplateId app trimmed");
+        rep.check(CanonicalUri.isValidTemplateId("curated:hop-dong-lao-dong"), "isValidTemplateId curated");
+        rep.check(CanonicalUri.isValidCuratedTemplateId("curated:hop-dong-lao-dong"), "isValidCuratedTemplateId accepts valid slug");
+        rep.check(!CanonicalUri.isValidCuratedTemplateId("proc:1.000001_0"), "isValidCuratedTemplateId rejects proc:");
+        rep.check(CanonicalUri.isValidDocxDownloadPath("/v1/law/templates/curated:hop-dong-lao-dong/docx"),
+            "isValidDocxDownloadPath accepts valid path");
+        rep.check(!CanonicalUri.isValidDocxDownloadPath("/v1/law/templates/proc:1.000001_0/docx"),
+            "isValidDocxDownloadPath rejects proc: path");
         rep.check(!CanonicalUri.isValidTemplateId("other:123"), "isValidTemplateId rejects invalid prefix");
         rep.check(!CanonicalUri.isValidTemplateId("proc:a/b"), "isValidTemplateId rejects slash");
         rep.check("https://dichvucong.gov.vn/files/mau-01.docx".equals(
@@ -665,7 +699,8 @@ public final class ConformanceMain {
         boolean enableBusinessRisk,
         boolean enableRegulatoryImpact,
         boolean enableCaseLaw,
-        boolean enableTemplates
+        boolean enableTemplates,
+        boolean enableCuratedDocx
     ) {
         if (!requireLoopbackEndpoint(rep, baseUrl, "REST")) {
             return null;
@@ -938,6 +973,13 @@ public final class ConformanceMain {
                         && Json.asArray(tpl.get("legal_bases")) != null,
                     "getTemplateById response mismatch");
             }
+
+            if (enableCuratedDocx) {
+                // 32. downloadTemplateDocx -> GET /templates/{id}/docx
+                TemplateDocxDownload docx = client.downloadTemplateDocx("curated:hop-dong-lao-dong");
+                rep.check(docx.data().length > 0 && !docx.contentType().isEmpty(),
+                    "downloadTemplateDocx response mismatch");
+            }
         } catch (Exception ex) {
             rep.check(false, "REST verification threw exception: " + ex.getMessage());
         }
@@ -983,6 +1025,9 @@ public final class ConformanceMain {
             expected.add(new ExpectedRoute("GET", "/v1/law/templates", false));
             expected.add(new ExpectedRoute("GET", "/v1/law/templates/proc%3A1.000001_0", false));
         }
+        if (enableCuratedDocx) {
+            expected.add(new ExpectedRoute("GET", "/v1/law/templates/curated%3Ahop-dong-lao-dong/docx", false));
+        }
 
         rep.check(captured.size() == expected.size(),
             "expected " + expected.size() + " REST requests, captured " + captured.size());
@@ -1004,7 +1049,10 @@ public final class ConformanceMain {
                 }
             }
             rep.check(wantAuth.equals(req.authorization()), "REST route[" + i + "] Authorization mismatch");
-            rep.check("application/json".equals(req.accept()), "REST route[" + i + "] Accept mismatch");
+            String wantAccept = req.path().endsWith("/docx")
+                ? "application/vnd.openxmlformats-officedocument.wordprocessingml.document, application/json"
+                : "application/json";
+            rep.check(wantAccept.equals(req.accept()), "REST route[" + i + "] Accept mismatch");
             rep.check(wantUa.equals(req.userAgent()), "REST route[" + i + "] User-Agent mismatch");
         }
 

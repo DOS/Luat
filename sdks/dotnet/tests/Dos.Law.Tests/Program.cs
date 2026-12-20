@@ -2374,11 +2374,23 @@ static async Task TestTemplatesRestMcpAndValidationAsync()
 {
     // 1. Constants parity
     Assert.True(
-        LawConstants.TemplateSourceTypes.SequenceEqual(["procedure_attachment", "statutory_appendix"]),
+        LawConstants.TemplateSourceTypes.SequenceEqual(["procedure_attachment", "statutory_appendix", "curated_contract"]),
         "TemplateSourceTypes exact order");
     Assert.True(
-        LawConstants.TemplateSourceFilters.SequenceEqual(["all", "procedure", "appendix"]),
+        LawConstants.TemplateSourceFilters.SequenceEqual(["all", "curated_contract", "procedure", "appendix"]),
         "TemplateSourceFilters exact order");
+    Assert.True(
+        LawConstants.TemplateLanguages.SequenceEqual(["vi", "vi-en"]),
+        "TemplateLanguages exact order");
+    Assert.True(
+        LawConstants.CuratedContractCategories.SequenceEqual([
+            "lao-dong-nhan-su",
+            "thuong-mai-dich-vu",
+            "bat-dong-san-thue",
+            "doanh-nghiep-dau-tu",
+            "dan-su",
+        ]),
+        "CuratedContractCategories exact order");
     Assert.True(
         LawConstants.TemplateEffectivenessStatuses.SequenceEqual(["valid", "amended", "expired", "not_yet_effective", "unknown"]),
         "TemplateEffectivenessStatuses exact order");
@@ -2389,11 +2401,35 @@ static async Task TestTemplatesRestMcpAndValidationAsync()
         LawConstants.TemplateFileTypes.SequenceEqual(["docx", "doc", "pdf", "html"]),
         "TemplateFileTypes exact order");
 
-    // 2. Template ID validator (^(?:proc|app):[A-Za-z0-9][A-Za-z0-9._-]{0,190}$, trimmed, 5..200)
+    // 2. Template ID & Curated Template ID & Docx download path validators
     Assert.True(CanonicalUri.IsValidTemplateId("proc:1.000001_0"), "valid proc id");
     Assert.True(CanonicalUri.IsValidTemplateId("  app:vn-tt-2021-80-app-1  "), "trimmed valid app id");
     Assert.True(CanonicalUri.IsValidTemplateId("app:a"), "5-char min valid id");
     Assert.True(CanonicalUri.IsValidTemplateId("proc:" + new string('a', 191)), "196-char max valid id");
+    Assert.True(CanonicalUri.IsValidTemplateId("curated:hop-dong-lao-dong"), "valid curated id via IsValidTemplateId");
+    Assert.True(CanonicalUri.IsValidCuratedTemplateId("curated:a"), "9-char min valid curated id");
+    Assert.True(CanonicalUri.IsValidCuratedTemplateId("  curated:hop-dong-lao-dong-2026  "), "trimmed valid curated id");
+    Assert.True(CanonicalUri.IsValidCuratedTemplateId("curated:" + new string('a', 120)), "128-char max valid curated id");
+    Assert.False(CanonicalUri.IsValidCuratedTemplateId("curated:" + new string('a', 121)), "129-char curated id rejected");
+    Assert.False(CanonicalUri.IsValidCuratedTemplateId("curated:"), "8-char curated id too short");
+    Assert.False(CanonicalUri.IsValidCuratedTemplateId("proc:1.000001_0"), "proc id rejected by IsValidCuratedTemplateId");
+    Assert.False(CanonicalUri.IsValidCuratedTemplateId("app:vn-tt-2021-80-app-1"), "app id rejected by IsValidCuratedTemplateId");
+    Assert.False(CanonicalUri.IsValidCuratedTemplateId("curated:Hop-Dong"), "uppercase curated id rejected");
+    Assert.False(CanonicalUri.IsValidCuratedTemplateId("curated:hop_dong"), "underscore curated id rejected");
+    Assert.False(CanonicalUri.IsValidCuratedTemplateId("curated:-hop-dong"), "leading hyphen curated id rejected");
+    Assert.False(CanonicalUri.IsValidCuratedTemplateId("curated:hop-dong-"), "trailing hyphen curated id rejected");
+    Assert.False(CanonicalUri.IsValidCuratedTemplateId("curated:hop--dong"), "double hyphen curated id rejected");
+    Assert.False(CanonicalUri.IsValidCuratedTemplateId("curated:hop-dong\n"), "newline curated id rejected");
+    Assert.False(CanonicalUri.IsValidCuratedTemplateId(null), "null curated id rejected");
+    Assert.True(CanonicalUri.IsValidDocxDownloadPath("/v1/law/templates/curated:hop-dong-lao-dong/docx"), "valid docx download path");
+    Assert.True(CanonicalUri.IsValidDocxDownloadPath("  /v1/law/templates/curated:a/docx  "), "trimmed valid docx download path");
+    Assert.True(CanonicalUri.IsValidDocxDownloadPath("/v1/law/templates/curated:" + new string('a', 129) + "/docx"), "160-char docx path accepted");
+    Assert.False(CanonicalUri.IsValidDocxDownloadPath("/v1/law/templates/curated:" + new string('a', 130) + "/docx"), "161-char docx path rejected");
+    Assert.False(CanonicalUri.IsValidDocxDownloadPath("/v1/law/templates/proc:1.000001_0/docx"), "proc docx path rejected");
+    Assert.False(CanonicalUri.IsValidDocxDownloadPath("/v1/law/templates/curated:hop-dong/pdf"), "non-docx path rejected");
+    Assert.False(CanonicalUri.IsValidDocxDownloadPath("https://api.dos.ai/v1/law/templates/curated:hop-dong/docx"), "absolute URL rejected");
+    Assert.False(CanonicalUri.IsValidDocxDownloadPath("/v1/law/templates/curated:hop-dong/docx\n"), "newline docx path rejected");
+    Assert.False(CanonicalUri.IsValidDocxDownloadPath(null), "null docx path rejected");
     Assert.False(CanonicalUri.IsValidTemplateId(null), "null id");
     Assert.False(CanonicalUri.IsValidTemplateId(""), "empty id");
     Assert.False(CanonicalUri.IsValidTemplateId("   "), "blank id");
@@ -2660,6 +2696,171 @@ static async Task TestTemplatesRestMcpAndValidationAsync()
     await Assert.ThrowsAsync<ArgumentException>(() => mcp.SearchTemplatesAsync(new ListTemplatesRequest { SourceType = "bad" }));
     await Assert.ThrowsAsync<ArgumentException>(() => mcp.GetTemplateAsync("../etc/passwd"));
     await Assert.ThrowsAsync<ArgumentNullException>(() => mcp.GetTemplateAsync((GetTemplateRequest)null!));
+
+    // 8. Curated Contract Templates structured models + binary .docx export (#11357)
+    var curatedListJson = """
+        {
+          "items": [
+            {
+              "id": "curated:hop-dong-lao-dong",
+              "title": "Hợp đồng lao động không xác định thời hạn",
+              "source_type": "curated_contract",
+              "domain": "labor",
+              "effectiveness_status": "valid",
+              "file_type": "docx",
+              "language": "vi-en",
+              "category": "lao-dong-nhan-su",
+              "summary": "Mẫu hợp đồng lao động chuẩn Bộ luật Lao động 2019",
+              "placeholders": ["{{employer_name}}", "{{employee_name}}"],
+              "docx_download_path": "/v1/law/templates/curated:hop-dong-lao-dong/docx",
+              "updated_at": "2026-12-20T00:00:00Z"
+            }
+          ],
+          "pagination": { "page": 1, "limit": 20, "total_items": 1, "total_pages": 1 },
+          "as_of_date": "2026-12-20",
+          "filters": { "q": null, "domain": null, "source_type": "curated_contract", "status": "all" },
+          "counts_by_source": { "all": 10, "procedure": 5, "appendix": 3, "curated_contract": 2 },
+          "available_domains": ["labor"]
+        }
+        """;
+
+    var curatedDetailJson = """
+        {
+          "id": "curated:hop-dong-lao-dong",
+          "title": "Hợp đồng lao động không xác định thời hạn",
+          "source_type": "curated_contract",
+          "domain": "labor",
+          "effectiveness_status": "valid",
+          "file_type": "docx",
+          "as_of_date": "2026-12-20",
+          "language": "vi-en",
+          "category": "lao-dong-nhan-su",
+          "summary": "Mẫu hợp đồng lao động chuẩn Bộ luật Lao động 2019",
+          "placeholders": ["{{employer_name}}", "{{employee_name}}"],
+          "sections": [
+            {
+              "heading": "Điều 1. Công việc và địa điểm làm việc",
+              "heading_en": "Article 1. Job and Workplace",
+              "clauses": ["Bên B làm việc tại trụ sở Bên A."],
+              "clauses_en": ["Party B works at Party A's headquarters."],
+              "legal_basis": "Điều 21 Bộ luật Lao động 2019",
+              "order": 1
+            }
+          ],
+          "curated_legal_bases": [
+            {
+              "doc_uri": "vn/bl/2019/45-2019-qh14",
+              "doc_number": "45/2019/QH14",
+              "doc_title": "Bộ luật Lao động 2019",
+              "article": "Điều 21",
+              "note": "Nội dung chủ yếu của hợp đồng lao động",
+              "effectiveness_status": "valid"
+            }
+          ],
+          "compliance_notes": ["Kiểm tra mức lương tối thiểu vùng hiện hành."],
+          "docx_download_path": "/v1/law/templates/curated:hop-dong-lao-dong/docx",
+          "legal_bases": []
+        }
+        """;
+
+    // Includes PKZIP magic header + non-UTF-8 binary bytes to prove verbatim byte preservation.
+    byte[] fakeDocxBytes = [0x50, 0x4B, 0x03, 0x04, 0x14, 0x00, 0xFF, 0xFE, 0x00, 0x80, 0x99, 0xAB];
+    var docxHits = 0;
+    var capturedDocx = new ConcurrentQueue<CapturedServerRequest>();
+
+    await using var curatedServer = new LoopbackHttpServer((req, _) =>
+    {
+        capturedDocx.Enqueue(req);
+        if (req.Method == "GET" && req.Path == "/v1/law/templates")
+        {
+            return (200, Encoding.UTF8.GetBytes(curatedListJson), [("Content-Type", "application/json; charset=utf-8")]);
+        }
+
+        if (req.Method == "GET" && req.Path == "/v1/law/templates/curated%3Ahop-dong-lao-dong")
+        {
+            return (200, Encoding.UTF8.GetBytes(curatedDetailJson), [("Content-Type", "application/json; charset=utf-8")]);
+        }
+
+        if (req.Method == "GET" && req.Path == "/v1/law/templates/curated%3Ahop-dong-lao-dong/docx")
+        {
+            if (Interlocked.Increment(ref docxHits) == 1)
+            {
+                return (503, Encoding.UTF8.GetBytes("""{"error":{"code":"INTERNAL_ERROR","message":"transient"}}"""),
+                    [("Content-Type", "application/json; charset=utf-8")]);
+            }
+
+            return (200, fakeDocxBytes, [
+                ("Content-Type", "application/vnd.openxmlformats-officedocument.wordprocessingml.document"),
+                ("Content-Disposition", "attachment; filename=\"hop-dong-lao-dong.docx\""),
+                ("X-Request-Id", "req-docx-001"),
+            ]);
+        }
+
+        if (req.Method == "GET" && req.Path == "/v1/law/templates/curated%3Aunicode-name/docx")
+        {
+            return (200, fakeDocxBytes, [
+                ("Content-Type", "application/vnd.openxmlformats-officedocument.wordprocessingml.document"),
+                ("Content-Disposition", "attachment; filename*=UTF-8''hop-dong-2026.docx"),
+                ("X-Request-Id", "req-docx-002"),
+            ]);
+        }
+
+        if (req.Method == "GET" && req.Path == "/v1/law/templates/curated%3Amissing-tpl/docx")
+        {
+            return (404, Encoding.UTF8.GetBytes("""{"error":{"type":"not_found","code":"NOT_FOUND","message":"Curated template not found","request_id":"req-docx-404"}}"""),
+                [("Content-Type", "application/json; charset=utf-8"), ("X-Request-Id", "req-docx-404")]);
+        }
+
+        return (404, Encoding.UTF8.GetBytes("""{"error":{"code":"NOT_FOUND","message":"not found"}}"""),
+            [("Content-Type", "application/json; charset=utf-8")]);
+    });
+
+    using var curatedClient = new DosLawClient("dos_sk_test_key", new DosLawClientOptions
+    {
+        BaseUrl = curatedServer.BaseUrl + "/v1/law",
+        MaxRetries = 2,
+        RetryBaseDelay = TimeSpan.FromMilliseconds(1),
+    });
+
+    var curatedList = await curatedClient.ListTemplatesAsync(new ListTemplatesRequest
+    {
+        SourceType = TemplateSourceFilter.CuratedContract,
+    });
+    Assert.Equal(1, curatedList.Items.Count, "curatedList.Items.Count");
+    Assert.Equal(TemplateSourceType.CuratedContract, curatedList.Items[0].SourceType, "curated SourceType");
+    Assert.Equal(TemplateLanguage.ViEn, curatedList.Items[0].Language, "curated Language");
+    Assert.Equal(CuratedContractCategory.LaoDongNhanSu, curatedList.Items[0].Category, "curated Category");
+    Assert.Equal(2, curatedList.CountsBySource?.CuratedContract, "CountsBySource.CuratedContract");
+    Assert.True(CanonicalUri.IsValidDocxDownloadPath(curatedList.Items[0].DocxDownloadPath), "DocxDownloadPath valid");
+
+    var curatedDetail = await curatedClient.GetTemplateByIdAsync("curated:hop-dong-lao-dong");
+    Assert.Equal("curated:hop-dong-lao-dong", curatedDetail.Id, "curatedDetail.Id");
+    Assert.Equal(1, curatedDetail.Sections?.Count, "curatedDetail.Sections.Count");
+    Assert.Equal("Article 1. Job and Workplace", curatedDetail.Sections?[0].HeadingEn, "curatedDetail.Sections[0].HeadingEn");
+    Assert.Equal(1, curatedDetail.CuratedLegalBases?.Count, "curatedDetail.CuratedLegalBases.Count");
+    Assert.Equal("Điều 21", curatedDetail.CuratedLegalBases?[0].Article, "curatedDetail.CuratedLegalBases[0].Article");
+    Assert.Equal(1, curatedDetail.ComplianceNotes?.Count, "curatedDetail.ComplianceNotes.Count");
+
+    var docx = await curatedClient.DownloadTemplateDocxAsync("  curated:hop-dong-lao-dong  ");
+    Assert.Equal(2, docxHits, "DownloadTemplateDocxAsync should auto-retry on 503");
+    Assert.True(docx.Data.SequenceEqual(fakeDocxBytes), "DownloadTemplateDocxAsync must preserve raw binary bytes");
+    Assert.Equal("application/vnd.openxmlformats-officedocument.wordprocessingml.document", docx.ContentType, "docx.ContentType");
+    Assert.Equal("attachment; filename=\"hop-dong-lao-dong.docx\"", docx.ContentDisposition, "docx.ContentDisposition");
+    Assert.Equal("hop-dong-lao-dong.docx", docx.Filename, "docx.Filename");
+    Assert.Equal("req-docx-001", docx.RequestId, "docx.RequestId");
+
+    var docxStar = await curatedClient.DownloadTemplateDocxAsync("curated:unicode-name");
+    Assert.Equal("hop-dong-2026.docx", docxStar.Filename, "RFC 5987 filename* parsed");
+
+    var apiErr = await Assert.ThrowsAsync<LawApiException>(() => curatedClient.DownloadTemplateDocxAsync("curated:missing-tpl"));
+    Assert.Equal(404, apiErr.StatusCode, "docx 404 status");
+    Assert.Equal(LawErrorCode.NotFound, apiErr.Code, "docx 404 error code");
+    Assert.Equal("req-docx-404", apiErr.RequestId, "docx 404 requestId");
+
+    await Assert.ThrowsAsync<ArgumentException>(() => curatedClient.DownloadTemplateDocxAsync("proc:1.000001_0"));
+    await Assert.ThrowsAsync<ArgumentException>(() => curatedClient.DownloadTemplateDocxAsync("app:vn-tt-2021-80-app-1"));
+    await Assert.ThrowsAsync<ArgumentException>(() => curatedClient.DownloadTemplateDocxAsync("curated:Bad_Slug"));
+    await Assert.ThrowsAsync<ArgumentException>(() => curatedClient.DownloadTemplateDocxAsync(""));
 }
 
 internal sealed class TestRunner
@@ -2806,12 +3007,22 @@ internal sealed class LoopbackHttpServer : IAsyncDisposable
     private readonly TcpListener _listener;
     private readonly CancellationTokenSource _cts = new();
     private readonly Task _acceptLoop;
-    private readonly Func<CapturedServerRequest, CancellationToken, (int Status, string Body, (string Key, string Value)[] Headers)> _handler;
+    private readonly Func<CapturedServerRequest, CancellationToken, (int Status, byte[] Body, (string Key, string Value)[] Headers)> _handler;
 
     public string BaseUrl { get; }
 
     public LoopbackHttpServer(
         Func<CapturedServerRequest, CancellationToken, (int Status, string Body, (string Key, string Value)[] Headers)> handler)
+        : this((req, ct) =>
+        {
+            var (status, body, headers) = handler(req, ct);
+            return (status, Encoding.UTF8.GetBytes(body), headers);
+        })
+    {
+    }
+
+    public LoopbackHttpServer(
+        Func<CapturedServerRequest, CancellationToken, (int Status, byte[] Body, (string Key, string Value)[] Headers)> handler)
     {
         _handler = handler;
         _listener = new TcpListener(IPAddress.Loopback, 0);
@@ -2854,8 +3065,7 @@ internal sealed class LoopbackHttpServer : IAsyncDisposable
                 return;
             }
 
-            var (status, body, extraHeaders) = _handler(req, ct);
-            var bodyBytes = Encoding.UTF8.GetBytes(body);
+            var (status, bodyBytes, extraHeaders) = _handler(req, ct);
             var sb = new StringBuilder();
             sb.Append($"HTTP/1.1 {status} {ReasonPhrase(status)}\r\n");
 
