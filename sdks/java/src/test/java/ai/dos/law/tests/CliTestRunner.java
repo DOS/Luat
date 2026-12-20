@@ -146,14 +146,23 @@ public final class CliTestRunner {
     // -------------------------------------------------------------------------
 
     private static void testSecretRedaction() {
-        String raw = "Authorization: Bearer super_secret_tok X-API-Key: my_custom_secret key=" + FAKE_SECRET;
+        String raw = "Authorization: Bearer super_secret_tok X-API-Key: my_custom_secret \"X-API-Key\": \"json_key_val\" key=" + FAKE_SECRET;
         String redacted = DosLawCheckCli.redactSecrets(raw, List.of("my_custom_secret", FAKE_SECRET));
         assertTrue(!redacted.contains("super_secret_tok"), "Bearer token redacted");
         assertTrue(!redacted.contains("my_custom_secret"), "X-API-Key redacted");
+        assertTrue(!redacted.contains("json_key_val"), "JSON X-API-Key redacted");
         assertTrue(!redacted.contains(FAKE_SECRET), "dos_sk_ secret redacted");
         assertTrue(redacted.contains("Bearer [REDACTED]"), "Bearer placeholder present");
         assertTrue(redacted.contains("X-API-Key: [REDACTED]"), "X-API-Key placeholder present");
         assertTrue(redacted.contains("dos_sk_[REDACTED]"), "dos_sk_ placeholder present");
+
+        // Verify --api-key flag value is redacted in CLI output
+        CliResult flagRes = invoke(
+            List.of("doctor", "--offline", "--api-key", FAKE_SECRET, "--json"),
+            Map.of()
+        );
+        assertEquals(0, flagRes.exitCode(), "doctor --offline --api-key exit 0");
+        assertNoSecretLeak(flagRes, "doctor --offline --api-key");
     }
 
     // -------------------------------------------------------------------------
@@ -236,6 +245,15 @@ public final class CliTestRunner {
         // Guard against calling mutating subscribe_changes explicitly
         CliResult subRes = invoke(List.of("mcp-test", "--mock", "--tool", "subscribe_changes"), Map.of());
         assertEquals(2, subRes.exitCode(), "mcp-test refuses subscribe_changes with exit 2");
+
+        // Single --tool with custom --args JSON
+        CliResult singleRes = invoke(
+            List.of("mcp-test", "--mock", "--tool", "search_laws", "--args", "{\"query\":\"thuế GTGT\"}", "--json"),
+            Map.of()
+        );
+        assertEquals(0, singleRes.exitCode(), "mcp-test --mock --tool search_laws --args exit 0");
+        Map<String, Object> singleReport = Json.parseObject(singleRes.stdout());
+        assertEquals(Boolean.TRUE, singleReport.get("ok"), "single tool report ok");
     }
 
     // -------------------------------------------------------------------------
@@ -288,17 +306,19 @@ public final class CliTestRunner {
 
     private static void testTemplatesDocxLoopback() throws Exception {
         byte[] fakeDocx = new byte[] { 0x50, 0x4B, 0x03, 0x04, 0x14, 0x00, 0x00, 0x00 };
+        AtomicReference<byte[]> payloadRef = new AtomicReference<>(fakeDocx);
         HttpServer srv = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
         srv.createContext("/v1/law/templates/", ex -> {
             try {
+                byte[] body = payloadRef.get();
                 ex.getResponseHeaders().set(
                     "Content-Type",
                     "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
                 );
                 ex.getResponseHeaders().set("Content-Disposition", "attachment; filename=\"../../mau-hdld.docx\"");
-                ex.sendResponseHeaders(200, fakeDocx.length);
+                ex.sendResponseHeaders(200, body.length);
                 try (OutputStream os = ex.getResponseBody()) {
-                    os.write(fakeDocx);
+                    os.write(body);
                 }
             } finally {
                 ex.close();
@@ -334,17 +354,42 @@ public final class CliTestRunner {
                 Map.of("DOS_API_KEY", FAKE_SECRET)
             );
             assertEquals(0, withForce.exitCode(), "templates --docx overwrites with --force");
+
+            // Refuses directory output path
+            CliResult dirOut = invoke(
+                List.of("templates", "--docx", "curated:hop-dong-lao-dong", "--out", tmpDir.toString(), "--force", "--base-url", baseUrl),
+                Map.of("DOS_API_KEY", FAKE_SECRET)
+            );
+            assertEquals(1, dirOut.exitCode(), "templates --docx refuses directory --out");
+
+            // Refuses symlink output path
+            Path symlinkPath = tmpDir.resolve("link.docx");
+            Files.createSymbolicLink(symlinkPath, outFile);
+            CliResult symOut = invoke(
+                List.of("templates", "--docx", "curated:hop-dong-lao-dong", "--out", symlinkPath.toString(), "--force", "--base-url", baseUrl),
+                Map.of("DOS_API_KEY", FAKE_SECRET)
+            );
+            assertEquals(1, symOut.exitCode(), "templates --docx refuses symlink --out");
+
+            // Rejects non-PKZIP binary payload
+            payloadRef.set("not-a-zip-file".getBytes(StandardCharsets.UTF_8));
+            CliResult badPk = invoke(
+                List.of("templates", "--docx", "curated:hop-dong-lao-dong", "--base-url", baseUrl),
+                Map.of("DOS_API_KEY", FAKE_SECRET)
+            );
+            assertEquals(1, badPk.exitCode(), "templates --docx rejects non-PKZIP payload");
         } finally {
             srv.stop(0);
-            Files.walk(tmpDir)
-                .sorted((a, b) -> b.compareTo(a))
-                .forEach(p -> {
-                    try {
-                        Files.deleteIfExists(p);
-                    } catch (Exception ignored) {
-                        // cleanup best effort
-                    }
-                });
+            try (var walk = Files.walk(tmpDir)) {
+                walk.sorted((a, b) -> b.compareTo(a))
+                    .forEach(p -> {
+                        try {
+                            Files.deleteIfExists(p);
+                        } catch (Exception ignored) {
+                            // cleanup best effort
+                        }
+                    });
+            }
         }
     }
 
@@ -413,13 +458,20 @@ public final class CliTestRunner {
             assertEquals(2, conflictRes.exitCode(), "catalog conflicting query exit 2");
             assertEquals(0, hits.get(), "catalog conflicting query must NOT call HTTP");
 
-            // 3. Cleartext non-loopback http:// rejected BEFORE HTTP call with exit code 2
+            // 3. Cleartext non-loopback http:// (including DNS-rebinding 127.0.0.1.nip.io) rejected BEFORE HTTP call with exit code 2
             CliResult badUrlRes = invoke(
                 List.of("catalog", "--q", "hóa đơn", "--base-url", "http://api.example.com/v1/law"),
                 Map.of("DOS_API_KEY", FAKE_SECRET)
             );
             assertEquals(2, badUrlRes.exitCode(), "catalog non-loopback http:// exit 2");
             assertEquals(0, hits.get(), "catalog non-loopback http:// must NOT call HTTP");
+
+            CliResult dnsRebindRes = invoke(
+                List.of("catalog", "--q", "hóa đơn", "--base-url", "http://127.0.0.1.nip.io/v1/law"),
+                Map.of("DOS_API_KEY", FAKE_SECRET)
+            );
+            assertEquals(2, dnsRebindRes.exitCode(), "catalog 127.0.0.1.nip.io http:// exit 2 (zero DNS lookup)");
+            assertEquals(0, hits.get(), "catalog 127.0.0.1.nip.io must NOT call HTTP");
 
             // 4. Human mode forwards trimmed q and prints exact degraded warning line
             CliResult humanRes = invoke(

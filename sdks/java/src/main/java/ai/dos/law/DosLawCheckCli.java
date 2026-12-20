@@ -7,7 +7,6 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
 import java.io.PrintStream;
-import java.net.InetAddress;
 import java.net.InetSocketAddress;
 import java.net.URI;
 import java.net.http.HttpClient;
@@ -66,8 +65,9 @@ public final class DosLawCheckCli {
 
     private static final Pattern DOS_SK_PATTERN = Pattern.compile("dos_sk_[A-Za-z0-9_.-]+");
     private static final Pattern BEARER_PATTERN = Pattern.compile("(?i)Bearer\\s+[^\\s\"',;}\\]]+");
-    private static final Pattern X_API_KEY_PATTERN = Pattern.compile("(?i)(X-API-Key\\s*[:=]\\s*)[^\\s\"',;}\\]]+");
+    private static final Pattern X_API_KEY_PATTERN = Pattern.compile("(?i)(X-API-Key\"?\\s*[:=]\\s*\"?)[^\\s\"',;}\\]]+");
     private static final Pattern ISO_DATE_PATTERN = Pattern.compile("\\A\\d{4}-\\d{2}-\\d{2}\\z");
+    private static final Pattern IPV4_LOOPBACK_PATTERN = Pattern.compile("\\A127\\.(\\d{1,3})\\.(\\d{1,3})\\.(\\d{1,3})\\z");
 
     private record SmokeToolSpec(String name, Map<String, Object> args) {
     }
@@ -2434,16 +2434,15 @@ public final class DosLawCheckCli {
         if ("localhost".equals(lower) || "127.0.0.1".equals(lower) || "::1".equals(lower) || "[::1]".equals(lower)) {
             return true;
         }
-        if (lower.startsWith("[") && lower.endsWith("]")) {
-            lower = lower.substring(1, lower.length() - 1);
-        }
-        if (lower.startsWith("127.")) {
-            try {
-                InetAddress addr = InetAddress.getByName(lower);
-                return addr.isLoopbackAddress();
-            } catch (Exception ignored) {
-                return false;
+        var m = IPV4_LOOPBACK_PATTERN.matcher(lower);
+        if (m.matches()) {
+            for (int i = 1; i <= 3; i++) {
+                int octet = Integer.parseInt(m.group(i));
+                if (octet < 0 || octet > 255) {
+                    return false;
+                }
             }
+            return true;
         }
         return false;
     }
