@@ -131,6 +131,8 @@ runTest('Version and Constants match evidence-pack schema and OpenAPI v1', stati
     assertSame(Constants::TAX_METHODS, \Dos\Law\TAX_METHODS, 'ns TAX_METHODS');
     assertSame(12, count(Constants::BUSINESS_RISK_NOTICE_TYPES), 'BUSINESS_RISK_NOTICE_TYPES count');
     assertSame(7, count(Constants::INVOICE_TEMPORAL_VERDICTS), 'INVOICE_TEMPORAL_VERDICTS count');
+    assertSame(160, Constants::CATALOG_QUERY_MAX_LENGTH, 'CATALOG_QUERY_MAX_LENGTH');
+    assertSame(Constants::CATALOG_QUERY_MAX_LENGTH, \Dos\Law\CATALOG_QUERY_MAX_LENGTH, 'ns CATALOG_QUERY_MAX_LENGTH');
 });
 
 // =========================================================================
@@ -2032,6 +2034,77 @@ runTest('Curated Contract Templates & binary .docx download', static function ()
         $cdRes = $cdClient->downloadTemplateDocx('curated:hdld-test');
         assertSame($expectedFn, $cdRes['filename'], sprintf('Content-Disposition case[%d] (%s)', $idx, $cdHeader));
     }
+});
+
+// =========================================================================
+// 10. BrowseCatalog q Search Param & degraded Flag Parity (DOS.AI#11405)
+// =========================================================================
+runTest('DosLawClient::browseCatalog supports q search param trimming/validation and degraded flag', static function (): void {
+    $capturedUrls = [];
+    $respIdx = 0;
+    $responses = [
+        json_encode(['items' => [], 'pagination' => ['page' => 1, 'limit' => 20, 'total_items' => 0, 'total_pages' => 0], 'facets' => ['total_documents' => 0, 'counts_by_domain' => [], 'counts_by_doc_type' => []], 'as_of_date' => '2026-12-20']),
+        json_encode(['items' => [], 'pagination' => ['page' => 1, 'limit' => 20, 'total_items' => 0, 'total_pages' => 0], 'facets' => ['total_documents' => 0, 'counts_by_domain' => [], 'counts_by_doc_type' => []], 'as_of_date' => '2026-12-20', 'degraded' => false]),
+        json_encode(['items' => [], 'pagination' => ['page' => 1, 'limit' => 20, 'total_items' => 0, 'total_pages' => 0], 'facets' => ['total_documents' => 0, 'counts_by_domain' => [], 'counts_by_doc_type' => []], 'as_of_date' => '2026-12-20', 'degraded' => true]),
+        json_encode(['items' => [], 'pagination' => ['page' => 1, 'limit' => 20, 'total_items' => 0, 'total_pages' => 0], 'facets' => ['total_documents' => 0, 'counts_by_domain' => [], 'counts_by_doc_type' => []], 'as_of_date' => '2026-12-20']),
+    ];
+
+    $client = new DosLawClient(
+        apiKey: 'dos_sk_catalog_q',
+        baseUrl: 'https://api.dos.ai/v1/law',
+        maxRetries: 0,
+        transport: static function (string $method, string $url) use (&$capturedUrls, &$respIdx, $responses): array {
+            $capturedUrls[] = $url;
+            $body = $responses[$respIdx++];
+            return [
+                'status' => 200,
+                'headers' => ['content-type' => 'application/json'],
+                'body' => is_string($body) ? $body : '{}',
+            ];
+        },
+    );
+
+    // 1. Trimmed q sent; omitted degraded remains absent
+    $r1 = $client->browseCatalog(['q' => '  hóa đơn điện tử  ', 'domain' => 'tax']);
+    assertSame(false, array_key_exists('degraded', $r1), 'degraded omitted when absent');
+    parse_str((string) parse_url($capturedUrls[0], PHP_URL_QUERY), $q1);
+    assertSame('hóa đơn điện tử', $q1['q'] ?? '', 'trimmed q transmitted');
+    assertSame('tax', $q1['domain'] ?? '', 'domain preserved alongside q');
+
+    // 2. Whitespace-only q cleanly omitted; degraded=false preserved
+    $r2 = $client->browseCatalog(['q' => "   \t\n  ", 'domain' => 'tax']);
+    assertSame(false, $r2['degraded'] ?? null, 'degraded=false preserved');
+    parse_str((string) parse_url($capturedUrls[1], PHP_URL_QUERY), $q2);
+    assertSame(false, array_key_exists('q', $q2), 'whitespace-only q omitted');
+
+    // 3. Exact 160-char Unicode string passes (with surrounding whitespace); degraded=true preserved
+    $exact160 = str_repeat('đ', Constants::CATALOG_QUERY_MAX_LENGTH);
+    $r3 = $client->browseCatalog(['q' => '  ' . $exact160 . '  ']);
+    assertSame(true, $r3['degraded'] ?? null, 'degraded=true preserved');
+    parse_str((string) parse_url($capturedUrls[2], PHP_URL_QUERY), $q3);
+    assertSame($exact160, $q3['q'] ?? '', '160-char Unicode trimmed q transmitted');
+
+    // 4. Null and empty string q cleanly omitted
+    $client->browseCatalog(['q' => null]);
+    parse_str((string) parse_url($capturedUrls[3], PHP_URL_QUERY), $q4);
+    assertSame(false, array_key_exists('q', $q4), 'null q omitted');
+
+    // 5. Over-length (> 160 chars) and non-string q rejected before HTTP
+    $invalidQs = [
+        str_repeat('đ', Constants::CATALOG_QUERY_MAX_LENGTH + 1),
+        str_repeat('a', Constants::CATALOG_QUERY_MAX_LENGTH + 1),
+        123,
+        true,
+        ['tax'],
+    ];
+    foreach ($invalidQs as $badQ) {
+        assertThrows(
+            \InvalidArgumentException::class,
+            static fn () => $client->browseCatalog(['q' => $badQ]),
+            'reject invalid catalog q: ' . json_encode($badQ)
+        );
+    }
+    assertSame(4, count($capturedUrls), 'zero HTTP calls on invalid catalog q');
 });
 
 echo sprintf("\nSummary: %d passed, %d failed\n", $passed, $failed);

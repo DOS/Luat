@@ -1044,7 +1044,26 @@ final class DosLawClient
             throw new \InvalidArgumentException('doslaw: limit must be a positive integer');
         }
 
+        $searchQuery = null;
+        if (array_key_exists('q', $params) && $params['q'] !== null) {
+            if (!is_string($params['q'])) {
+                throw new \InvalidArgumentException('doslaw: catalog query q must be a string or null');
+            }
+            $trimmedQ = trim($params['q']);
+            if ($trimmedQ !== '') {
+                if (self::utf8Length($trimmedQ) > Constants::CATALOG_QUERY_MAX_LENGTH) {
+                    throw new \InvalidArgumentException(
+                        sprintf('doslaw: catalog query q must be at most %d characters', Constants::CATALOG_QUERY_MAX_LENGTH)
+                    );
+                }
+                $searchQuery = $trimmedQ;
+            }
+        }
+
         $q = [];
+        if ($searchQuery !== null) {
+            $q['q'] = $searchQuery;
+        }
         $domain = self::optionalTrimmedString($params['domain'] ?? null);
         if ($domain !== null) {
             $q['domain'] = $domain;

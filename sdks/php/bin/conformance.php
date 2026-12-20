@@ -272,6 +272,13 @@ function verifyConstants(array &$errors, array $want): void
             'CURATED_CONTRACT_CATEGORIES diverged from expected list'
         );
     }
+    if (isset($want['catalogQueryMaxLength'])) {
+        checkCondition(
+            $errors,
+            Constants::CATALOG_QUERY_MAX_LENGTH === (int) $want['catalogQueryMaxLength'],
+            sprintf('CATALOG_QUERY_MAX_LENGTH = %d, want %d', Constants::CATALOG_QUERY_MAX_LENGTH, (int) $want['catalogQueryMaxLength'])
+        );
+    }
 }
 
 /**
@@ -531,6 +538,7 @@ function verifyRest(
     bool $enableCaseLaw = false,
     bool $enableTemplates = false,
     bool $enableCuratedDocx = false,
+    bool $enableCatalogQuery = false,
 ): array
 {
     try {
@@ -1008,6 +1016,38 @@ function verifyRest(
                 'downloadTemplateDocx response shape or PKZIP signature mismatch'
             );
         }
+        if ($enableCatalogQuery) {
+            checkCondition($errors, Constants::CATALOG_QUERY_MAX_LENGTH === 160, 'CATALOG_QUERY_MAX_LENGTH must be 160');
+
+            $rejectedOverLength = false;
+            try {
+                $client->browseCatalog(['q' => str_repeat('đ', Constants::CATALOG_QUERY_MAX_LENGTH + 1)]);
+            } catch (\InvalidArgumentException) {
+                $rejectedOverLength = true;
+            }
+            checkCondition($errors, $rejectedOverLength, 'browseCatalog expected InvalidArgumentException for q > 160 chars');
+
+            $rejectedNonString = false;
+            try {
+                $client->browseCatalog(['q' => 123]);
+            } catch (\InvalidArgumentException) {
+                $rejectedNonString = true;
+            }
+            checkCondition($errors, $rejectedNonString, 'browseCatalog expected InvalidArgumentException for non-string q');
+
+            $catQ = $client->browseCatalog([
+                'q' => '  hóa đơn điện tử  ',
+                'domain' => 'tax',
+                'page' => 1,
+                'limit' => 20,
+            ]);
+            checkCondition(
+                $errors,
+                isset($catQ['items']) && is_array($catQ['items']) &&
+                    (!array_key_exists('degraded', $catQ) || is_bool($catQ['degraded'])),
+                'browseCatalog(q) response shape mismatch'
+            );
+        }
     } catch (\Throwable $e) {
         $errors[] = 'REST conformance exception: ' . $e->getMessage();
         return [];
@@ -1058,6 +1098,11 @@ function verifyRest(
     }
     if ($enableCuratedDocx) {
         $expectedRoutes[] = ['GET', '/v1/law/templates/curated%3Ahdld-khong-xac-dinh-thoi-han/docx', false];
+    }
+    $catalogQueryIdx = -1;
+    if ($enableCatalogQuery) {
+        $catalogQueryIdx = count($expectedRoutes);
+        $expectedRoutes[] = ['GET', '/v1/law/catalog', false];
     }
 
     checkCondition(
@@ -1147,6 +1192,15 @@ function verifyRest(
             $errors,
             ($qWatchlist['limit'] ?? '') === '20' && ($qWatchlist['offset'] ?? '') === '0',
             'listMstWatchlist query mismatch'
+        );
+    }
+
+    if ($enableCatalogQuery && $catalogQueryIdx >= 0 && isset($captured[$catalogQueryIdx])) {
+        parse_str($captured[$catalogQueryIdx]['query'], $qSearch);
+        checkCondition(
+            $errors,
+            ($qSearch['q'] ?? '') === 'hóa đơn điện tử',
+            'browseCatalog(q) query mismatch'
         );
     }
 
@@ -1390,6 +1444,7 @@ $enableRegulatoryImpact = !empty($cfg['enableRegulatoryImpact']);
 $enableCaseLaw = !empty($cfg['enableCaseLaw']);
 $enableTemplates = !empty($cfg['enableTemplates']);
 $enableCuratedDocx = !empty($cfg['enableCuratedDocx']);
+$enableCatalogQuery = !empty($cfg['enableCatalogQuery']);
 
 if (!empty($modes['all']) || !empty($modes['constants'])) {
     if (isset($cfg['constants']) && is_array($cfg['constants'])) {
@@ -1425,7 +1480,7 @@ if (!empty($modes['all']) || !empty($modes['hmac'])) {
 if (!empty($modes['all']) || !empty($modes['rest'])) {
     if (!empty($cfg['restBaseUrl'])) {
         $executed++;
-        $out['restRoutes'] = verifyRest($errors, (string) $cfg['restBaseUrl'], (string) ($cfg['restApiKey'] ?? ''), $enableBusinessRisk, $enableRegulatoryImpact, $enableCaseLaw, $enableTemplates, $enableCuratedDocx);
+        $out['restRoutes'] = verifyRest($errors, (string) $cfg['restBaseUrl'], (string) ($cfg['restApiKey'] ?? ''), $enableBusinessRisk, $enableRegulatoryImpact, $enableCaseLaw, $enableTemplates, $enableCuratedDocx, $enableCatalogQuery);
     } elseif (empty($modes['all'])) {
         $errors[] = 'rest mode requested without restBaseUrl input';
     }
