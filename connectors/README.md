@@ -2,9 +2,9 @@
 
 > **Language / Ngôn ngữ:** English | [Tiếng Việt](./README.vi.md)
 
-Connect **[Luat.app API & MCP](https://luat.app/api-mcp)** via the unified **`api.dos.ai`** gateway (Vietnamese bitemporal legal intelligence, `MCP 2025-03-26` at `https://api.dos.ai/mcp/law` + OpenAPI v1 at `https://api.dos.ai/v1/law`) to mainstream AI chat apps, local coding CLIs/IDEs, Custom GPTs, and agent frameworks — **1 unified base domain (`api.dos.ai`) + 1 `dos_sk_...` API key across the entire DOS ecosystem** (replaces the retired `law.dos.ai` subdomain).
+Connect **[Luat.app API & MCP](https://luat.app/api-mcp)** via the unified **`api.dos.ai`** gateway (Vietnamese bitemporal legal intelligence, `MCP 2025-03-26` at `https://api.dos.ai/mcp/law` + OpenAPI v1 at `https://api.dos.ai/v1/law`) to mainstream AI chat apps, local coding CLIs/IDEs, Custom GPTs, and agent frameworks — **1 unified base domain (`api.dos.ai`) + 1 `dos_sk_...` API key across the entire DOS ecosystem**.
 
-> **Mainstream Web Users (Claude.ai Web/Mobile & ChatGPT Connectors):** You do **not** need to clone GitHub or install any local code. Simply connect directly to the hosted Remote MCP URL `https://api.dos.ai/mcp/law` (Beta: `https://beta-api.dos.ai/mcp/law`) — supports **14 structured MCP tools** (11 core legal tools + `assess_regulatory_impact` + `check_business_risk` & `check_invoice_vendor_risk`) with either a unified `dos_sk_...` Bearer API key from [`app.dos.ai`](https://app.dos.ai) or **1-click `DOS.Me` OAuth 2.1** sign-in.
+> **Mainstream Web Users (Claude.ai Web/Mobile & ChatGPT Connectors):** You do **not** need to clone GitHub or install any local code. Simply connect directly to the hosted Remote MCP URL `https://api.dos.ai/mcp/law` (Beta: `https://beta-api.dos.ai/mcp/law`) — supports **18 structured MCP tools** (**13 Free read-only + 5 Paid**: `check_obligations`, `subscribe_changes`, `assess_regulatory_impact`, `check_business_risk`, `check_invoice_vendor_risk`) with either a unified `dos_sk_...` Bearer API key from [`app.dos.ai`](https://app.dos.ai) or **1-click `DOS.Me` OAuth 2.1** sign-in.
 >
 > This directory focuses on **local developer tools (CLIs & IDEs)**, **ChatGPT Custom GPT Actions**, and **SDK adapters** that need declarative config files or trimmed OpenAPI schemas.
 
@@ -16,7 +16,7 @@ Connect **[Luat.app API & MCP](https://luat.app/api-mcp)** via the unified **`ap
 
 - **Standards:** RFC 9728 Protected Resource Metadata (`GET /.well-known/oauth-protected-resource/mcp/law`), RFC 8414 Authorization Server Metadata, RFC 7591 Dynamic Client Registration (`POST /oauth/law/register`), RFC 8707 Resource Indicators, PKCE `S256` (`GET /oauth/law/authorize`, `POST /oauth/law/token`), and RFC 7009 Token Revocation (`POST /oauth/law/revoke`).
 - **Scopes:**
-  - `law:read` — Search Vietnamese laws, inspect clauses, check point-in-time effectiveness, and verify citations (9 Free-tier read tools).
+  - `law:read` — Search Vietnamese laws, Supreme Court Precedents, official Legal Templates, check point-in-time effectiveness, and verify citations (13 Free-tier read-only tools).
   - `law:risk:read` — Check Vietnamese taxpayer registration status, public risk bulletins, and e-invoice vendor risk (`check_business_risk`, `check_invoice_vendor_risk`).
   - `law:watch:write` — Register Legal Watch subscriptions, manage MST watchlists, and configure HTTPS webhooks (`subscribe_changes`).
 - **1-Click Client Flows:**
@@ -50,6 +50,7 @@ Connect **[Luat.app API & MCP](https://luat.app/api-mcp)** via the unified **`ap
 | **JetBrains AI** | `~/.jetbrains/mcp/mcp.json` (`mcpServers` HTTP) | [`../mcp/configs/jetbrains.json`](../mcp/configs/jetbrains.json), [`../docs/integrations/mcp-clients.md`](../docs/integrations/mcp-clients.md) |
 | **Cherry Studio** | Settings → MCP Servers → Import JSON (`streamableHttp`) | [`../mcp/configs/cherry-studio.json`](../mcp/configs/cherry-studio.json), [`../docs/integrations/mcp-clients.md`](../docs/integrations/mcp-clients.md) |
 | **Antigravity / DOSClaw** | Local Streamable HTTP MCP configs | [`../mcp/configs/antigravity.json`](../mcp/configs/antigravity.json), [`../mcp/configs/dosclaw.json`](../mcp/configs/dosclaw.json), [`../docs/integrations/mcp-clients.md`](../docs/integrations/mcp-clients.md) |
+| **Agent Frameworks MCP Configs (LangGraph, AutoGen v0.4+, Haystack 2.x, Vercel AI SDK v6+)** | Drop-in 18-tool Streamable HTTP MCP manifests with fail-closed `subscribe_changes` approval policy | [`agent-frameworks/README.md`](./agent-frameworks/README.md), [`agent-frameworks/langgraph-mcp.json`](./agent-frameworks/langgraph-mcp.json), [`agent-frameworks/autogen-mcp-workbench.json`](./agent-frameworks/autogen-mcp-workbench.json), [`agent-frameworks/haystack-mcp-toolset.json`](./agent-frameworks/haystack-mcp-toolset.json), [`agent-frameworks/vercel-ai-sdk-mcp.json`](./agent-frameworks/vercel-ai-sdk-mcp.json) |
 | **OpenAI, Claude, Gemini & Vercel AI SDKs** | Zero-dependency tool adapters in `@dos.ai/law` & `dos-law` | [`../docs/integrations/README.md`](../docs/integrations/README.md) |
 
 Generate or merge any of the 13 local CLI/IDE configs in one command via `npx --package @dos.ai/law dos-law-check init <client> [--write <path>] [--force]`, and verify your end-to-end MCP connection (or run offline CI smoke checks) via `npx --package @dos.ai/law dos-law-check mcp-test --mock --all` (or `dos-law-check mcp-test --mock --all` in Python `dos-law`).
@@ -59,4 +60,4 @@ Generate or merge any of the 13 local CLI/IDE configs in one command via `npx --
 ## Security Rules
 
 - Never hardcode real `dos_sk_...` keys in committed files — always reference environment variables (`DOS_API_KEY`) or secret prompts.
-- All tenant context (`tenant_org_id`) is strictly bound server-side on `api.dos.ai` and is never exposed as a tool parameter.
+- All tenant context is strictly bound server-side on `api.dos.ai` from the authenticated credential and is never exposed as a tool parameter.

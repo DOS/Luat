@@ -2,14 +2,14 @@
 
 **Vietnamese Legal Intelligence Infrastructure for Humans, Enterprises & AI Agents.**
 
-Welcome to the official English documentation hub for **[Luat.app](https://luat.app)** and the **DOS Legal Open Ecosystem (`DOS/Luat`, `v0.25.0`, `Apache-2.0`)**.
+Welcome to the official English documentation hub for **[Luat.app](https://luat.app)** and the **DOS Legal Open Ecosystem (`DOS/Luat`, `v0.26.0`, `Apache-2.0`)**.
 
 - **For Humans — [Luat.app](https://luat.app):** Free Vietnamese legal search portal with structured articles, point-in-time effectiveness timelines, version diffs, official Supreme People's Court Precedents (*Án lệ TANDTC*), Official Legal Templates & Forms (*Biểu mẫu pháp lý*), and Business & E-Invoice Vendor Risk verification.
 - **For Developers & AI Agents — [api.dos.ai/v1/law](https://luat.app/api-mcp):** Unified DOS Gateway providing **REST API v1** (`https://api.dos.ai/v1/law`), **Streamable HTTP MCP** (`https://api.dos.ai/mcp/law`, `MCP 2025-03-26`), and `HMAC-SHA256` signed Legal Watch webhooks — **1 unified base domain (`api.dos.ai`) + 1 `dos_sk_...` API key or 1-click `DOS.Me` OAuth 2.1**.
 
 ---
 
-## Ecosystem at a Glance (`v0.25.0`)
+## Ecosystem at a Glance (`v0.26.0`)
 
 | Surface | Coverage | Start Here |
 |---|---|---|
@@ -36,7 +36,7 @@ Welcome to the official English documentation hub for **[Luat.app](https://luat.
 ### 2. Building with the API, MCP & SDKs (Developers & AI Engineers)
 - [Quickstart Guide](quickstart.md) — Get a `dos_sk_...` key at [`app.dos.ai`](https://app.dos.ai), run your first `curl`/TypeScript/Python calls, and diagnose setup with `dos-law-check doctor`.
 - [Authentication, Tiers & Webhooks](authentication.md) — Dual auth (`dos_sk_...` + `DOS.Me` OAuth 2.1), commercial tiers, `402`/`429`/`503` handling, and `HMAC-SHA256` webhook verification.
-- [AI Agent & Framework Integrations](integrations/README.md) — Guides for 13 local MCP clients, Vercel AI SDK, OpenAI Agents SDK, LangChain, CrewAI, LlamaIndex, Google ADK, PydanticAI, and Claude Agent SDK.
+- [AI Agent & Framework Integrations](integrations/README.md) — Guides for 13 local MCP clients, Vercel AI SDK v6+, LangGraph, Microsoft AutoGen v0.4+, deepset Haystack 2.x, OpenAI Agents SDK, LangChain, CrewAI, LlamaIndex, Google ADK, PydanticAI, and Claude Agent SDK.
 - [Pre-Commit Citation Audit Hook](pre-commit.md) — Catch broken Canonical URIs and expired legal citations locally before `git commit`.
 
 ---

@@ -19,7 +19,7 @@ This roadmap tracks the **DOS Legal Open Ecosystem (`DOS/Luat`)** — public SDK
 
 ---
 
-## Shipped Milestones (`v0.1.0` – `v0.25.0`)
+## Shipped Milestones (`v0.1.0` – `v0.26.0`)
 
 ### `v0.1.0` (2026-12-11) — Specs, MCP, TS/Python SDKs & Conformance Foundation
 - Established Closed Core + Open Ecosystem (`Apache-2.0`) repository layout and boundary guards.
@@ -297,6 +297,19 @@ All Wave `v0.8.0` deliverables are **Shipped / Ready** on `main` (release-ready 
 | **Rust SDK (`dos-law`) `GET /catalog` `q` + `degraded` (`sdks/rust/`)** | [`#350`](https://github.com/DOS/Luat/issues/350) (PR `#353`) | **Shipped:** Added `#![forbid(unsafe_code)]` `q` trimming/validation (`CATALOG_QUERY_MAX_LENGTH = 160`), `degraded` handling, and conformance runner. |
 | **Cross-Repo `DOS/DOS.Me` `#3084`/`#3083` PO Config Boundary (`docs/product-owner-config.md`)** | [`#321`](https://github.com/DOS/Luat/issues/321) | **Shipped:** Adopted `DOS/DOS.Me#3084` Self-Serve PR Gatekeeper + `#3083` `-- replay-migration:` pgTAP auto-discovery while preserving `DOS/Luat`'s zero-DB Closed-Core boundary and refreshing live OIDC tag publishing notes. |
 | **Wave `v0.25.0` Atomic Flip, 7-SDK Conformance (`enableCatalogQuery: true`), GitBook/Docs Portal Sync & `0.25.0` Prep** | [`#351`](https://github.com/DOS/Luat/issues/351) | **Shipped:** Updated `docs/openapi-v1.yaml` & `connectors/chatgpt/openapi-custom-gpt.json`, regenerated `collections/**`, flipped `scripts/run-conformance.mjs` (`enableCatalogQuery: true`), synced `docs/en/**` & `site/**`, and bumped all 17+ version anchors + starter/extension manifests to `0.25.0`. |
+
+---
+
+### `v0.26.0` (2026-12-20) — 18-Tool AI Agent Frameworks Pack (LangGraph, AutoGen v0.4+, Haystack 2.x & Vercel AI SDK v6+)
+
+| Deliverable | Tracking | Scope & Status |
+| --- | --- | --- |
+| **LangGraph 18-Tool Stateful Vietnamese Legal Agent Starter (`examples/python/integration_langgraph.py`)** | [`#358`](https://github.com/DOS/Luat/issues/358) (PR `#366`) | **Shipped:** Zero-dependency 4-node `StateGraph` (`research_laws_node`, `vbhn_and_risk_guard_node`, `precedents_and_templates_node`, `verify_citations_node`), all 18 MCP tools (13 Free + 5 Paid), `build_langgraph_mcp_config`, fail-closed `HOLD`/`REFUSE` & human approval on `subscribe_changes`, and `tests/test_integrations_langgraph.py`. |
+| **Microsoft AutoGen v0.4+ 18-Tool Multi-Agent Legal Team (`examples/python/integration_autogen.py`)** | [`#359`](https://github.com/DOS/Luat/issues/359) (PR `#365`) | **Shipped:** Async `FunctionTool`-compatible `AutoGenLawToolkit`, 3-role `AutoGenLegalTeam` (`ResearcherAgent`, `CitationVerifierAgent`, `RiskAndTemplateAuditorAgent`), `McpWorkbench` (`StreamableHttpServerParams`) config builder, `APPROVE`/`HOLD`/`REFUSE` termination guards, and `tests/test_integrations_autogen.py`. |
+| **deepset Haystack 2.x 18-Tool Legal GraphRAG & `MCPToolset` (`examples/python/integration_haystack.py`)** | [`#360`](https://github.com/DOS/Luat/issues/360) (PR `#368`) | **Shipped:** Zero-dependency `HaystackLawToolset`, 3 `@component` GraphRAG nodes (`DosLawRetrieverComponent`, `CitationVerificationGateComponent`, `RegulatoryAndTemplateComponent`), `MCPToolset` (`StreamableHttpServerInfo`) builder, out-of-band approval gate, and `tests/test_integrations_haystack.py`. |
+| **Vercel AI SDK v6+ `ToolLoopAgent` & `@ai-sdk/mcp` Upgrade (`examples/typescript/integration-vercel-ai.ts`)** | [`#361`](https://github.com/DOS/Luat/issues/361) (PR `#367`) | **Shipped:** Upgraded starter to AI SDK v6 (`ToolLoopAgent`, `Output.object()`, `stepCountIs(6)`, `tool({ description, inputSchema, execute })`, `toUIMessageStreamResponse()`, `@ai-sdk/mcp`), 18 MCP tools, fail-closed `validateGroundedLegalAnswer`, and `tests/vercel-ai-sdk-integration.test.mjs`. |
+| **18-Tool Agent Frameworks Streamable HTTP MCP Config Pack (`connectors/agent-frameworks/`)** | [`#362`](https://github.com/DOS/Luat/issues/362) (PR `#364`) | **Shipped:** Drop-in 18-tool Streamable HTTP MCP configs (`langgraph-mcp.json`, `autogen-mcp-workbench.json`, `haystack-mcp-toolset.json`, `vercel-ai-sdk-mcp.json`), bilingual READMEs, fail-closed `subscribe_changes` approval policy, and `tests/agent-frameworks-connectors.test.mjs`. |
+| **Wave `v0.26.0` Bilingual GitBook Guides, CI Wiring, GitBook/Docs Portal Sync & `0.26.0` Prep** | [`#363`](https://github.com/DOS/Luat/issues/363) | **Shipped:** Published bilingual EN/VI GitBook guides for LangGraph, AutoGen v0.4+, Haystack 2.x, and Vercel AI SDK v6+, wired all 4 remaining Stage A suites into CI, synced `docs/en/**` & `site/**`, and bumped all 17+ version anchors + starter/connector/extension manifests to `0.26.0`. |
 
 ---
 
