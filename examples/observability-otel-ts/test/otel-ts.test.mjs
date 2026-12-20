@@ -1,0 +1,502 @@
+import assert from "node:assert/strict";
+import { createServer } from "node:http";
+import { after, before, describe, it } from "node:test";
+import {
+  createInstrumentedLawClient,
+  createTraceContext,
+  parseTraceparent,
+  redactHeaders,
+  redactSensitiveString,
+  validateSafeEndpoint,
+} from "../src/otel-law-wrapper.mjs";
+
+const TRACEPARENT_RE = /^00-[0-9a-f]{32}-[0-9a-f]{16}-0[01]$/;
+
+// Build synthetic secret tokens dynamically so static scanners never flag a literal key.
+const FAKE_API_KEY = ["dos", "sk", "test", "redacted9876543210"].join("_");
+const FAKE_WEBHOOK_SECRET = ["dos", "whsec", "secret", "abcdef123456"].join("_");
+const FAKE_TAX_CODE = "0101234567";
+const FAKE_EMAIL = "ketoan@congty-mau.vn";
+const FAKE_PHONE = "0912345678";
+const FAKE_CONTRACT_CLAUSE =
+  "Dieu 8 Hop dong bi mat: ben A thanh toan 500 trieu cho MST 0101234567";
+
+function readJsonBody(req) {
+  return new Promise((resolve, reject) => {
+    const chunks = [];
+    req.on("data", (c) => chunks.push(c));
+    req.on("end", () => {
+      const raw = Buffer.concat(chunks).toString("utf8");
+      if (!raw) return resolve(undefined);
+      try {
+        resolve(JSON.parse(raw));
+      } catch (err) {
+        reject(err);
+      }
+    });
+    req.on("error", reject);
+  });
+}
+
+function listenLoopback(server) {
+  return new Promise((resolve) => {
+    server.listen(0, "127.0.0.1", () => {
+      const addr = server.address();
+      resolve(`http://127.0.0.1:${addr.port}`);
+    });
+  });
+}
+
+function closeServer(server) {
+  return new Promise((resolve) => server.close(() => resolve()));
+}
+
+function attrMap(otlpSpan) {
+  const map = {};
+  for (const attr of otlpSpan.attributes ?? []) {
+    const v = attr.value;
+    if ("stringValue" in v) map[attr.key] = v.stringValue;
+    else if ("intValue" in v) map[attr.key] = Number(v.intValue);
+    else if ("doubleValue" in v) map[attr.key] = v.doubleValue;
+    else if ("boolValue" in v) map[attr.key] = v.boolValue;
+  }
+  return map;
+}
+
+describe("observability-otel-ts: zero-dep OTLP/HTTP + W3C Traceparent starter", () => {
+  let mockLawServer;
+  let mockOtlpServer;
+  let lawOrigin;
+  let otlpOrigin;
+
+  const lawRequests = [];
+  const otlpTraceBatches = [];
+  const otlpMetricBatches = [];
+
+  before(async () => {
+    // 1. Loopback mock DOS Legal Core API + MCP server
+    mockLawServer = createServer(async (req, res) => {
+      const url = new URL(req.url, "http://127.0.0.1");
+      const body = await readJsonBody(req);
+      lawRequests.push({
+        method: req.method,
+        path: url.pathname,
+        query: Object.fromEntries(url.searchParams.entries()),
+        headers: { ...req.headers },
+        body,
+      });
+
+      const sendJson = (status, payload) => {
+        res.writeHead(status, { "content-type": "application/json" });
+        res.end(JSON.stringify(payload));
+      };
+
+      if (req.method === "POST" && url.pathname === "/v1/law/search") {
+        if (body?.query?.includes("khong-co-du-lieu")) {
+          return sendJson(200, {
+            query_as_of_date: "2026-12-20",
+            answer_mode: "knowledge",
+            confidence: "insufficient_evidence",
+            evidence: [],
+            wiki_context: [],
+            warnings: ["No matching statutory clause found"],
+          });
+        }
+        return sendJson(200, {
+          query_as_of_date: "2026-12-20",
+          answer_mode: "execution",
+          confidence: "high",
+          evidence: [
+            {
+              node_uri: "vn/nd/2020/123-nd-cp/art-10/cl-2",
+              version_id: "00000000-0000-4000-8000-000000000001",
+            },
+          ],
+          wiki_context: [],
+          warnings: [],
+        });
+      }
+
+      if (req.method === "POST" && url.pathname === "/v1/law/citations/verify") {
+        return sendJson(200, {
+          verdict: "supported",
+          citation_exists: true,
+          effective_on_date: true,
+          evidence_pack: {
+            query_as_of_date: "2026-12-20",
+            answer_mode: "execution",
+            confidence: "high",
+            evidence: [
+              {
+                node_uri: "vn/nd/2020/123-nd-cp/art-10",
+                version_id: "00000000-0000-4000-8000-000000000002",
+              },
+            ],
+            wiki_context: [],
+            warnings: [],
+          },
+        });
+      }
+
+      if (req.method === "POST" && url.pathname === "/v1/law/risk/lookup") {
+        return sendJson(200, {
+          tax_code: FAKE_TAX_CODE,
+          evaluated_at: "2026-12-20T04:00:00Z",
+          entity_profile: {
+            entity_kind: "enterprise",
+            official_name: "CONG TY TNHH MAU",
+            official_address: "123 Nguyen Hue, Q1, TP.HCM",
+            tax_department: "Chi cuc Thue Q1",
+            tax_status_code: "06",
+            tax_status_verbatim: "NNT khong hoat dong tai dia chi da dang ky",
+            primary_industry: null,
+            industries: [],
+            provider: "gdt",
+            degraded: false,
+            fetched_at: "2026-12-20T04:00:00Z",
+          },
+          overall_status: "adverse_bulletin_recorded",
+          confirmed_signals: [],
+          fuzzy_candidates: [],
+          official_deep_links: {},
+          coverage_disclaimers: ["Verify directly on GDT portal"],
+        });
+      }
+
+      if (req.method === "POST" && url.pathname === "/v1/law/risk/invoice-check") {
+        return sendJson(200, {
+          tax_code: FAKE_TAX_CODE,
+          invoice_date: "2026-11-15",
+          temporal_verdict: "issued_during_adverse_notice_window",
+          applicable_regime: null,
+          earliest_subsequent_adverse_notice_date: "2026-11-01",
+          triggering_notices: [],
+          statutory_citations: [
+            {
+              node_uri: "vn/nd/2020/123-nd-cp/art-10",
+              doc_number: "123/2020/ND-CP",
+              heading: "Noi dung cua hoa don",
+            },
+          ],
+          explanatory_dossier_checklist: [],
+          warnings: [],
+          business_risk_summary: {
+            tax_code: FAKE_TAX_CODE,
+            overall_status: "adverse_bulletin_recorded",
+          },
+        });
+      }
+
+      if (req.method === "GET" && url.pathname === "/v1/law/case-law") {
+        return sendJson(200, {
+          items: [{ slug: "an-le-08-2016-al", title: "An le so 08/2016/AL" }],
+          total: 1,
+        });
+      }
+
+      if (req.method === "POST" && url.pathname === "/v1/law/simulate-error") {
+        return sendJson(503, {
+          error: {
+            code: "SERVICE_UNAVAILABLE",
+            message: `Upstream timeout with token ${FAKE_API_KEY} for ${FAKE_EMAIL}`,
+          },
+        });
+      }
+
+      if (req.method === "POST" && url.pathname === "/mcp/law") {
+        return sendJson(200, {
+          jsonrpc: "2.0",
+          id: body?.id ?? "1",
+          result: {
+            structuredContent: {
+              confidence: "high",
+              evidence: [{ node_uri: "vn/qh/2024/48-2024-qh15/art-14" }],
+            },
+          },
+        });
+      }
+
+      return sendJson(404, { error: { code: "NOT_FOUND", message: "Unknown mock path" } });
+    });
+
+    // 2. Loopback mock OTLP/HTTP JSON Collector (/v1/traces & /v1/metrics)
+    mockOtlpServer = createServer(async (req, res) => {
+      const url = new URL(req.url, "http://127.0.0.1");
+      assert.match(
+        String(req.headers["content-type"] ?? ""),
+        /^application\/json/i,
+        "OTLP collector must receive application/json"
+      );
+      const body = await readJsonBody(req);
+      if (req.method === "POST" && url.pathname === "/v1/traces") {
+        otlpTraceBatches.push(body);
+        res.writeHead(200, { "content-type": "application/json" });
+        res.end(JSON.stringify({ partialSuccess: {} }));
+        return;
+      }
+      if (req.method === "POST" && url.pathname === "/v1/metrics") {
+        otlpMetricBatches.push(body);
+        res.writeHead(200, { "content-type": "application/json" });
+        res.end(JSON.stringify({ partialSuccess: {} }));
+        return;
+      }
+      res.writeHead(404);
+      res.end();
+    });
+
+    lawOrigin = await listenLoopback(mockLawServer);
+    otlpOrigin = await listenLoopback(mockOtlpServer);
+  });
+
+  after(async () => {
+    await closeServer(mockLawServer);
+    await closeServer(mockOtlpServer);
+  });
+
+  it("propagates W3C traceparent & tracestate on REST and MCP calls and inherits parent traceId", async () => {
+    const parentTraceId = "4bf92f3577b34da6a3ce929d0e0e4736";
+    const parentSpanId = "00f067aa0ba902b7";
+    const parentTraceparent = `00-${parentTraceId}-${parentSpanId}-01`;
+
+    const client = createInstrumentedLawClient({
+      apiKey: FAKE_API_KEY,
+      baseUrl: `${lawOrigin}/v1/law`,
+      mcpUrl: `${lawOrigin}/mcp/law`,
+      otlpEndpoint: otlpOrigin,
+      serviceName: "luat-test-service",
+    });
+
+    const restRes = await client.searchLaws(
+      { query: "dieu kien khau tru VAT", as_of_date: "2026-12-20" },
+      { parentTraceparent, tracestate: "dos=prod,vendor=erp" }
+    );
+    assert.equal(restRes.status, 200);
+    assert.match(restRes.traceparent, TRACEPARENT_RE);
+
+    const parsedChild = parseTraceparent(restRes.traceparent);
+    assert.ok(parsedChild);
+    assert.equal(parsedChild.traceId, parentTraceId);
+    assert.notEqual(parsedChild.spanId, parentSpanId);
+
+    const lastRestReq = lawRequests[lawRequests.length - 1];
+    assert.equal(lastRestReq.headers.traceparent, restRes.traceparent);
+    assert.equal(lastRestReq.headers.tracestate, "dos=prod,vendor=erp");
+
+    const mcpRes = await client.callMcpTool({
+      toolName: "search_laws",
+      args: { query: "thue GTGT 2025", doc_uri: "vn/qh/2024/48-2024-qh15" },
+      parentTraceparent: restRes.traceparent,
+    });
+    assert.equal(mcpRes.status, 200);
+    assert.match(mcpRes.traceparent, TRACEPARENT_RE);
+
+    const lastMcpReq = lawRequests[lawRequests.length - 1];
+    assert.equal(lastMcpReq.path, "/mcp/law");
+    assert.equal(lastMcpReq.headers.traceparent, mcpRes.traceparent);
+    assert.equal(parseTraceparent(mcpRes.traceparent).traceId, parentTraceId);
+
+    const exportRes = await client.flushTraces();
+    assert.equal(exportRes.exported, 2);
+
+    const batch = otlpTraceBatches[otlpTraceBatches.length - 1];
+    const spans = batch.resourceSpans[0].scopeSpans[0].spans;
+    assert.equal(spans.length, 2);
+
+    const restAttrs = attrMap(spans[0]);
+    assert.equal(spans[0].traceId, parentTraceId);
+    assert.equal(spans[0].parentSpanId, parentSpanId);
+    assert.equal(restAttrs["dos.law.operation"], "searchLaws");
+    assert.equal(restAttrs["dos.law.transport"], "rest");
+    assert.equal(restAttrs["dos.law.doc_uri"], "vn/nd/2020/123-nd-cp/art-10/cl-2");
+    assert.equal(restAttrs["dos.law.confidence"], "high");
+    assert.equal(restAttrs["http.response.status_code"], 200);
+    assert.equal(typeof restAttrs["dos.law.latency_ms"], "number");
+
+    const mcpAttrs = attrMap(spans[1]);
+    assert.equal(mcpAttrs["dos.law.operation"], "search_laws");
+    assert.equal(mcpAttrs["dos.law.transport"], "mcp");
+    assert.equal(mcpAttrs["dos.law.doc_uri"], "vn/qh/2024/48-2024-qh15");
+    assert.equal(mcpAttrs["mcp.tool.name"], "search_laws");
+  });
+
+  it("exports valid OTLP JSON for citations, risk lookup, invoice check, case-law & metrics with zero secret/PII leakage", async () => {
+    const startTraceCount = otlpTraceBatches.length;
+    const startMetricCount = otlpMetricBatches.length;
+
+    const client = createInstrumentedLawClient({
+      apiKey: FAKE_API_KEY,
+      baseUrl: `${lawOrigin}/v1/law`,
+      mcpUrl: `${lawOrigin}/mcp/law`,
+      otlpEndpoint: otlpOrigin,
+      otlpHeaders: { "x-webhook-secret": FAKE_WEBHOOK_SECRET },
+      serviceName: "erp-tax-compliance",
+    });
+
+    // 1. Citation verify (verdict=supported, confidence=high)
+    await client.verifyCitation({
+      cited_doc_number: "123/2020/ND-CP",
+      cited_article: "Dieu 10",
+      as_of_date: "2026-12-20",
+      claim_text: FAKE_CONTRACT_CLAUSE,
+    });
+
+    // 2. Search returning insufficient_evidence
+    await client.searchLaws({
+      query: `khong-co-du-lieu ${FAKE_EMAIL} ${FAKE_PHONE}`,
+    });
+
+    // 3. Risk lookup (overall_status=adverse_bulletin_recorded -> CRITICAL risk_hold)
+    await client.checkBusinessRisk({
+      tax_code: FAKE_TAX_CODE,
+    });
+
+    // 4. Invoice check (temporal_verdict=issued_during_adverse_notice_window -> CRITICAL risk_hold)
+    await client.checkInvoiceVendorRisk({
+      tax_code: FAKE_TAX_CODE,
+      invoice_date: "2026-11-15",
+    });
+
+    // 5. Case law GET /v1/law/case-law
+    await client.searchCaseLawPrecedents({ q: "hop dong tin dung" });
+
+    // 6. Simulated HTTP 503 error (should increment errorCount & NOT leak API key/email)
+    await assert.rejects(
+      () =>
+        client.requestRest({
+          operation: "simulateError",
+          method: "POST",
+          path: "/simulate-error",
+          body: { secret_hint: FAKE_WEBHOOK_SECRET },
+        }),
+      /HTTP 503/
+    );
+
+    const flushResult = await client.flush();
+    assert.equal(flushResult.traces.exported, 6);
+    assert.equal(flushResult.metrics.exported, true);
+    assert.equal(otlpTraceBatches.length, startTraceCount + 1);
+    assert.equal(otlpMetricBatches.length, startMetricCount + 1);
+
+    // Verify in-memory metrics snapshot
+    const snap = client.getMetricsSnapshot();
+    assert.equal(snap.totalCalls, 6);
+    assert.equal(snap.errorCount, 1);
+    assert.equal(snap.errorRate, Number((1 / 6).toFixed(4)));
+    assert.equal(snap.insufficientEvidenceCount, 1);
+    assert.equal(snap.insufficientEvidenceRate, Number((1 / 6).toFixed(4)));
+    assert.equal(snap.riskHoldCount, 2);
+    assert.equal(snap.riskHoldRate, Number((2 / 6).toFixed(4)));
+    assert.ok(snap.p50LatencyMs >= 0);
+    assert.ok(snap.p95LatencyMs >= snap.p50LatencyMs);
+
+    // Verify exported OTLP /v1/metrics payload
+    const metricPayload = otlpMetricBatches[otlpMetricBatches.length - 1];
+    const metricsList = metricPayload.resourceMetrics[0].scopeMetrics[0].metrics;
+    const metricByName = Object.fromEntries(metricsList.map((m) => [m.name, m]));
+    assert.equal(metricByName["dos.law.client.calls"].sum.dataPoints[0].asInt, "6");
+    assert.equal(metricByName["dos.law.client.errors"].sum.dataPoints[0].asInt, "1");
+    assert.equal(
+      metricByName["dos.law.client.insufficient_evidence_rate"].gauge.dataPoints[0].asDouble,
+      Number((1 / 6).toFixed(4))
+    );
+    assert.equal(
+      metricByName["dos.law.client.risk_hold_rate"].gauge.dataPoints[0].asDouble,
+      Number((2 / 6).toFixed(4))
+    );
+
+    // Verify span semantic attributes for citation & risk calls
+    const tracePayload = otlpTraceBatches[otlpTraceBatches.length - 1];
+    const exportedSpans = tracePayload.resourceSpans[0].scopeSpans[0].spans;
+    const verifyAttrs = attrMap(exportedSpans[0]);
+    assert.equal(verifyAttrs["dos.law.verdict"], "supported");
+    assert.equal(verifyAttrs["dos.law.confidence"], "high");
+
+    const riskAttrs = attrMap(exportedSpans[2]);
+    assert.equal(riskAttrs["dos.law.verdict"], "adverse_bulletin_recorded");
+    assert.equal(riskAttrs["dos.law.risk_level"], "CRITICAL");
+    assert.equal(riskAttrs["dos.law.risk_hold"], true);
+
+    const errSpan = exportedSpans[5];
+    assert.equal(errSpan.status.code, 2);
+
+    // STRICT ZERO-LEAKAGE CHECK across entire serialized OTLP traces & metrics payloads
+    const serializedAll = JSON.stringify({ tracePayload, metricPayload });
+    for (const forbidden of [
+      FAKE_API_KEY,
+      FAKE_WEBHOOK_SECRET,
+      FAKE_TAX_CODE,
+      FAKE_EMAIL,
+      FAKE_PHONE,
+      FAKE_CONTRACT_CLAUSE,
+      "CONG TY TNHH MAU",
+      "Authorization",
+      "Bearer ",
+    ]) {
+      assert.equal(
+        serializedAll.includes(forbidden),
+        false,
+        `Exported OTLP payload must never contain sensitive string: ${forbidden}`
+      );
+    }
+  });
+
+  it("enforces strict HTTPS / loopback SSRF guard on endpoints", () => {
+    // Allowed
+    assert.equal(
+      validateSafeEndpoint("https://api.dos.ai/v1/law").hostname,
+      "api.dos.ai"
+    );
+    assert.equal(
+      validateSafeEndpoint("http://127.0.0.1:4318/v1/traces").hostname,
+      "127.0.0.1"
+    );
+    assert.equal(
+      validateSafeEndpoint("http://localhost:4318").hostname,
+      "localhost"
+    );
+
+    // Blocked SSRF / insecure targets
+    const blockedUrls = [
+      "http://169.254.169.254/latest/meta-data/",
+      "https://169.254.169.254/latest/meta-data/",
+      "http://10.0.0.5:4318/v1/traces",
+      "https://10.0.0.5:4318/v1/traces",
+      "https://192.168.1.10/v1/traces",
+      "https://172.16.0.1/v1/traces",
+      "http://collector.example.com:4318/v1/traces",
+      "https://metadata.google.internal/computeMetadata/v1/",
+      "https://user:pass@api.dos.ai/v1/law",
+      "file:///etc/passwd",
+      "http://[::ffff:169.254.169.254]/v1/traces",
+    ];
+    for (const url of blockedUrls) {
+      assert.throws(() => validateSafeEndpoint(url), /SSRF guard/, `Must block ${url}`);
+    }
+
+    // Loopback HTTP can be explicitly disabled in strict production mode
+    assert.throws(
+      () => validateSafeEndpoint("http://127.0.0.1:4318", { allowLoopbackHttp: false }),
+      /SSRF guard/
+    );
+  });
+
+  it("redacts headers, secrets, and taxpayer PII in helper utilities", () => {
+    const safeHeaders = redactHeaders({
+      Authorization: `Bearer ${FAKE_API_KEY}`,
+      "X-Webhook-Secret": FAKE_WEBHOOK_SECRET,
+      traceparent: createTraceContext().traceparent,
+    });
+    assert.equal(safeHeaders.Authorization, "[REDACTED]");
+    assert.equal(safeHeaders["X-Webhook-Secret"], "[REDACTED]");
+    assert.match(safeHeaders.traceparent, TRACEPARENT_RE);
+
+    const redacted = redactSensitiveString(
+      `Bearer ${FAKE_API_KEY} mst=${FAKE_TAX_CODE} email=${FAKE_EMAIL} tel=${FAKE_PHONE} wh=${FAKE_WEBHOOK_SECRET}`
+    );
+    assert.equal(redacted.includes(FAKE_API_KEY), false);
+    assert.equal(redacted.includes(FAKE_TAX_CODE), false);
+    assert.equal(redacted.includes(FAKE_EMAIL), false);
+    assert.equal(redacted.includes(FAKE_PHONE), false);
+    assert.equal(redacted.includes(FAKE_WEBHOOK_SECRET), false);
+  });
+});

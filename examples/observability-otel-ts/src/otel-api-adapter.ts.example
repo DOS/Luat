@@ -1,0 +1,146 @@
+/**
+ * Drop-in adapter for teams already using `@opentelemetry/api` (and `@opentelemetry/sdk-node`)
+ * alongside `@dos.ai/law` or direct REST/MCP calls to `https://api.dos.ai/v1/law`.
+ *
+ * Rename to `.ts` in your application after installing `@opentelemetry/api`.
+ * Reuses the zero-dependency `extractLawSemantics`, `redactSensitiveString`,
+ * and `validateSafeEndpoint` guards from `./otel-law-wrapper.mjs`.
+ */
+
+import {
+  context,
+  propagation,
+  SpanKind,
+  SpanStatusCode,
+  trace,
+  type Attributes,
+  type Tracer,
+} from "@opentelemetry/api";
+import {
+  DEFAULT_REST_BASE_URL,
+  extractLawSemantics,
+  INSTRUMENTATION_SCOPE_NAME,
+  INSTRUMENTATION_SCOPE_VERSION,
+  redactSensitiveString,
+  validateSafeEndpoint,
+} from "./otel-law-wrapper.mjs";
+
+export interface OtelLawFetchOptions {
+  apiKey?: string;
+  baseUrl?: string;
+  tracer?: Tracer;
+  timeoutMs?: number;
+  allowLoopbackHttp?: boolean;
+}
+
+export interface OtelLawCallParams {
+  operation: string;
+  method?: "GET" | "POST" | "DELETE";
+  path: string;
+  query?: Record<string, string | number | boolean | undefined>;
+  body?: unknown;
+}
+
+/**
+ * Executes a REST call to `https://api.dos.ai/v1/law` inside an active
+ * `@opentelemetry/api` CLIENT span:
+ * - Injects W3C `traceparent` / `tracestate` via `propagation.inject(...)`
+ * - Attaches allowlisted `dos.law.*` semantic attributes (no raw PII/secrets)
+ * - Enforces HTTPS/loopback SSRF guard with `redirect: "error"`
+ */
+export function createOtelApiLawFetcher(options: OtelLawFetchOptions = {}) {
+  const baseUrl = validateSafeEndpoint(options.baseUrl ?? DEFAULT_REST_BASE_URL, {
+    allowLoopbackHttp: options.allowLoopbackHttp ?? false,
+  })
+    .toString()
+    .replace(/\/+$/, "");
+
+  const apiKey = options.apiKey ?? process.env.DOS_LAW_API_KEY ?? "";
+  const timeoutMs = options.timeoutMs ?? 15_000;
+  const tracer =
+    options.tracer ??
+    trace.getTracer(INSTRUMENTATION_SCOPE_NAME, INSTRUMENTATION_SCOPE_VERSION);
+
+  return async function callLawApi<T = unknown>(params: OtelLawCallParams): Promise<T> {
+    const method = params.method ?? "POST";
+    const cleanPath = params.path.startsWith("/") ? params.path : `/${params.path}`;
+    const targetUrl = new URL(`${baseUrl}${cleanPath}`);
+
+    if (params.query) {
+      for (const [k, v] of Object.entries(params.query)) {
+        if (v !== undefined) targetUrl.searchParams.set(k, String(v));
+      }
+    }
+
+    return tracer.startActiveSpan(
+      `dos.law.${params.operation}`,
+      { kind: SpanKind.CLIENT },
+      async (span) => {
+        const startHr = process.hrtime.bigint();
+        const headers: Record<string, string> = {
+          accept: "application/json",
+        };
+        if (apiKey) {
+          headers.authorization = `Bearer ${apiKey}`;
+        }
+        if (params.body !== undefined) {
+          headers["content-type"] = "application/json";
+        }
+
+        // Propagate active W3C traceparent / tracestate into outgoing headers
+        propagation.inject(context.active(), headers);
+
+        let statusCode: number | undefined;
+        let responseBody: unknown;
+
+        try {
+          const res = await fetch(targetUrl, {
+            method,
+            headers,
+            body: params.body !== undefined ? JSON.stringify(params.body) : undefined,
+            redirect: "error",
+            signal: AbortSignal.timeout(timeoutMs),
+          });
+          statusCode = res.status;
+          const raw = await res.text();
+          responseBody = raw ? JSON.parse(raw) : undefined;
+
+          const latencyMs = Number(process.hrtime.bigint() - startHr) / 1_000_000;
+          const semantics = extractLawSemantics({
+            operation: params.operation,
+            transport: "rest",
+            payload: params.body ?? params.query,
+            responseBody,
+            statusCode,
+            latencyMs,
+          });
+
+          span.setAttributes({
+            ...(semantics.attributes as Attributes),
+            "http.request.method": method,
+            "url.path": targetUrl.pathname,
+          });
+
+          if (!res.ok) {
+            const safeMsg = redactSensitiveString(
+              `DOS Legal Core API HTTP ${statusCode} on ${params.operation}`
+            );
+            span.setStatus({ code: SpanStatusCode.ERROR, message: safeMsg });
+            throw new Error(safeMsg);
+          }
+
+          span.setStatus({ code: SpanStatusCode.OK });
+          return responseBody as T;
+        } catch (err) {
+          const rawMessage = err instanceof Error ? err.message : String(err);
+          const safeMsg = redactSensitiveString(rawMessage);
+          span.setAttribute("error.type", err instanceof Error ? err.name : "Error");
+          span.setStatus({ code: SpanStatusCode.ERROR, message: safeMsg });
+          throw err;
+        } finally {
+          span.end();
+        }
+      }
+    );
+  };
+}
