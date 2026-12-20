@@ -183,6 +183,21 @@ function isPlainObject(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
+function sanitizeEndpointForDisplay(
+  rawUrl: string,
+  redact: (text: string) => string
+): string {
+  try {
+    const parsed = new URL(rawUrl);
+    parsed.username = "";
+    parsed.password = "";
+    parsed.search = "";
+    return redact(parsed.toString());
+  } catch {
+    return redact(rawUrl);
+  }
+}
+
 function elapsedMs(startMs: number): number {
   return Math.max(0, Math.round(performance.now() - startMs));
 }
@@ -614,9 +629,9 @@ function summarizeToolResult(
   const firstText = textParts[0] ?? "";
 
   if (result?.isError === true) {
-    const errText = redact(
-      firstText ? firstText.slice(0, 200) : "MCP tool returned isError=true."
-    );
+    const errText = firstText
+      ? redact(firstText).slice(0, 200)
+      : "MCP tool returned isError=true.";
     return {
       ok: false,
       detail: `Returned isError=true (${content.length} content item(s))`,
@@ -709,7 +724,8 @@ export async function runMcpTest(
     try {
       const initResult = await client.initialize();
       const rawProtocol = initResult["protocolVersion"];
-      protocolVersion = typeof rawProtocol === "string" ? rawProtocol : null;
+      protocolVersion =
+        typeof rawProtocol === "string" ? redact(rawProtocol) : null;
       const serverInfo = isPlainObject(initResult["serverInfo"])
         ? initResult["serverInfo"]
         : undefined;
@@ -742,7 +758,7 @@ export async function runMcpTest(
       return {
         ok: false,
         mode,
-        endpoint: redact(endpoint),
+        endpoint: sanitizeEndpointForDisplay(endpoint, redact),
         protocol_version: protocolVersion,
         tool_count: toolCount,
         expected_tool_count: EXPECTED_MCP_TOOL_COUNT,
@@ -802,7 +818,7 @@ export async function runMcpTest(
       return {
         ok: false,
         mode,
-        endpoint: redact(endpoint),
+        endpoint: sanitizeEndpointForDisplay(endpoint, redact),
         protocol_version: protocolVersion,
         tool_count: toolCount,
         expected_tool_count: EXPECTED_MCP_TOOL_COUNT,
@@ -864,7 +880,7 @@ export async function runMcpTest(
     return {
       ok,
       mode,
-      endpoint: redact(endpoint),
+      endpoint: sanitizeEndpointForDisplay(endpoint, redact),
       protocol_version: protocolVersion,
       tool_count: toolCount,
       expected_tool_count: EXPECTED_MCP_TOOL_COUNT,
@@ -910,28 +926,37 @@ export async function runMcpTestCommand(
   io: CliIo
 ): Promise<number> {
   const { positional, flags, missingValueFlags } = parsedArgs;
+  const candidateApiKeyEnv =
+    flags["api-key-env"] ?? DEFAULT_MCP_TEST_API_KEY_ENV;
+  const redact = createRedactor([
+    io.env[candidateApiKeyEnv],
+    io.env[DEFAULT_MCP_TEST_API_KEY_ENV],
+  ]);
+  const emitStderr = (message: string): void => {
+    io.stderr(redact(message));
+  };
 
   for (const key of Object.keys(flags)) {
     if (!MCP_TEST_ALLOWED_FLAGS.has(key)) {
-      io.stderr(`Error: unknown option --${key} for mcp-test.`);
+      emitStderr(`Error: unknown option --${key} for mcp-test.`);
       return 1;
     }
   }
 
   if (positional.length > 0) {
-    io.stderr(`Error: unexpected argument "${positional[0]}" for mcp-test.`);
+    emitStderr(`Error: unexpected argument "${positional[0]}" for mcp-test.`);
     return 1;
   }
 
   for (const missing of missingValueFlags) {
-    io.stderr(`Error: --${missing} requires a value.`);
+    emitStderr(`Error: --${missing} requires a value.`);
     return 1;
   }
 
   for (const boolKey of MCP_TEST_BOOLEAN_FLAGS) {
     const raw = flags[boolKey];
     if (raw !== undefined && raw !== "true" && raw !== "false") {
-      io.stderr(`Error: --${boolKey} does not accept a value ("${raw}").`);
+      emitStderr(`Error: --${boolKey} does not accept a value ("${raw}").`);
       return 1;
     }
   }
@@ -942,7 +967,7 @@ export async function runMcpTestCommand(
 
   const apiKeyEnv = flags["api-key-env"] ?? DEFAULT_MCP_TEST_API_KEY_ENV;
   if (apiKeyEnv.trim().length === 0) {
-    io.stderr(
+    emitStderr(
       "Error: --api-key-env requires a non-empty environment variable name."
     );
     return 1;
@@ -950,7 +975,7 @@ export async function runMcpTestCommand(
 
   const endpoint = flags["endpoint"] ?? DEFAULT_MCP_TEST_ENDPOINT;
   if (!mock && !isAllowedEndpointUrl(endpoint)) {
-    io.stderr(
+    emitStderr(
       "Error: --endpoint must use https:// or local loopback http://127.0.0.1 / http://localhost."
     );
     return 1;
@@ -960,7 +985,7 @@ export async function runMcpTestCommand(
   if (flags["timeout-ms"] !== undefined) {
     const parsedTimeout = parsePositiveInt(flags["timeout-ms"]);
     if (parsedTimeout === null) {
-      io.stderr("Error: --timeout-ms must be a positive integer.");
+      emitStderr("Error: --timeout-ms must be a positive integer.");
       return 1;
     }
     timeoutMs = parsedTimeout;
@@ -968,7 +993,7 @@ export async function runMcpTestCommand(
 
   const tool = flags["tool"];
   if (tool !== undefined && tool.trim().length === 0) {
-    io.stderr("Error: --tool requires a non-empty tool name.");
+    emitStderr("Error: --tool requires a non-empty tool name.");
     return 1;
   }
 
@@ -979,23 +1004,23 @@ export async function runMcpTestCommand(
     try {
       decoded = JSON.parse(rawArgs);
     } catch (err) {
-      const redact = createRedactor([io.env[apiKeyEnv]]);
       const msg = err instanceof Error ? err.message : String(err);
-      io.stderr(`Error: --args must be valid JSON object: ${redact(msg)}`);
+      emitStderr(`Error: --args must be valid JSON object: ${msg}`);
       return 1;
     }
     if (!isPlainObject(decoded)) {
-      io.stderr("Error: --args must be a JSON object (e.g. '{\"query\":\"...\"}').");
+      emitStderr(
+        "Error: --args must be a JSON object (e.g. '{\"query\":\"...\"}')."
+      );
       return 1;
     }
     parsedToolArgs = decoded;
   }
 
   const apiKey = io.env[apiKeyEnv];
-  const redact = createRedactor([apiKey]);
 
   if (!mock && (!apiKey || apiKey.trim().length === 0)) {
-    io.stderr(`Error: environment variable ${apiKeyEnv} is not set.`);
+    emitStderr(`Error: environment variable ${apiKeyEnv} is not set.`);
     return 1;
   }
 
@@ -1019,7 +1044,7 @@ export async function runMcpTestCommand(
     return report.ok ? 0 : 1;
   } catch (err) {
     const msg = err instanceof Error ? err.message : String(err);
-    io.stderr(`MCP test failed: ${redact(msg)}`);
+    emitStderr(`MCP test failed: ${msg}`);
     return 1;
   }
 }

@@ -472,5 +472,64 @@ describe("dos-law-check mcp-test", () => {
       1
     );
     assert.ok(unknownFlagCap.err.join("\n").includes("unknown option"));
+
+    // Accidental secret passed to --api-key-env must be redacted on stderr
+    const leakedEnvCap = createCaptureIo();
+    assert.equal(
+      await runCli(
+        ["mcp-test", "--api-key-env", "dos_sk_accidental_secret_999"],
+        leakedEnvCap.io
+      ),
+      1
+    );
+    const leakedErr = leakedEnvCap.err.join("\n");
+    assert.equal(leakedErr.includes("dos_sk_accidental_secret_999"), false);
+    assert.ok(leakedErr.includes("dos_sk_[REDACTED]"));
+  });
+
+  it("enforces --timeout-ms against a slow server and exits 1 cleanly", async () => {
+    const slowServer: Server = createServer((_req, res) => {
+      const timer = setTimeout(() => {
+        if (!res.writableEnded) {
+          res.writeHead(200, { "Content-Type": "application/json" });
+          res.end(JSON.stringify({ jsonrpc: "2.0", id: 1, result: {} }));
+        }
+      }, 500);
+      timer.unref();
+    });
+
+    await new Promise<void>((resolve, reject) => {
+      slowServer.once("error", reject);
+      slowServer.listen(0, "127.0.0.1", () => {
+        slowServer.removeListener("error", reject);
+        resolve();
+      });
+    });
+
+    const addr = slowServer.address() as AddressInfo;
+    try {
+      const cap = createCaptureIo({ DOS_API_KEY: "dos_sk_timeout_test" });
+      const code = await runCli(
+        [
+          "mcp-test",
+          "--endpoint",
+          `http://127.0.0.1:${addr.port}/mcp/law`,
+          "--timeout-ms",
+          "50",
+          "--json",
+        ],
+        cap.io
+      );
+      assert.equal(code, 1);
+      const report = JSON.parse(cap.out.join("\n")) as McpTestReport;
+      assert.equal(report.ok, false);
+      assert.equal(report.steps[0]?.name, "initialize");
+      assert.equal(report.steps[0]?.ok, false);
+    } finally {
+      if (typeof slowServer.closeAllConnections === "function") {
+        slowServer.closeAllConnections();
+      }
+      await new Promise<void>((resolve) => slowServer.close(() => resolve()));
+    }
   });
 });
