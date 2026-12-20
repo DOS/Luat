@@ -6,6 +6,19 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.17.0] - 2026-12-20
+
+### Added
+- **n8n Regulatory Impact + Precedents Watch & Invoice/Vendor Risk Templates (`workflows/n8n/`):** Added `regulatory-impact-and-precedents-watch.workflow.json` (HMAC-SHA256 + ±300s replay + dedup + `POST /v1/law/compliance/impact` with VBHN separation + `GET /v1/law/case-law` with `anle.toaan.gov.vn` filter) and `invoice-vendor-risk-webhook.workflow.json` (MST/CCCD validation + `POST /v1/law/risk/invoice-check` / `POST /v1/law/risk/lookup` + fail-closed `HOLD` payment gate) with bilingual READMEs (`#249`, PR `#256`).
+- **Make.com Regulatory Impact + Precedents Watch & Invoice/Vendor Risk Blueprints (`workflows/make/`):** Added `regulatory-impact-and-precedents-watch.blueprint.json` and `invoice-vendor-risk-check.blueprint.json` (`metadata.version: 1`, `escapeJSON`, `handleErrors: false`, zero `+` IML string concat, fail-closed routes) with bilingual READMEs (`#250`, PR `#257`).
+- **Zapier Legal Automation Templates, CLI Schema & Code by Zapier Scripts (`workflows/zapier/`):** Added `legal-watch-precedents-zap.json`, `invoice-vendor-risk-zap.json`, `dos-law-zapier-cli-schema.json`, and zero-dependency Node.js Code steps (`code-steps/verify-webhook-and-enrich.js`, `code-steps/check-invoice-vendor-risk.js`) with bilingual READMEs (`#251`, PR `#255`).
+- **Reusable Legal Watch Digest GitHub Action (`actions/legal-watch-digest/`):** Added zero-dependency composite GitHub Action auditing watched Canonical ELI/AKN URIs for effectiveness, regulatory impact (strict VBHN separation), and Supreme Court Precedents (`anle.toaan.gov.vn`), with offline dry-run, `require-live` fail-closed, SSRF protection, secret redaction, `$GITHUB_OUTPUT`, `$GITHUB_STEP_SUMMARY`, and unit tests (`#252`, PR `#258`).
+- **Reusable Vendor & Invoice Risk Gate GitHub Action & Workflow Templates (`actions/vendor-risk-gate/`, `workflows/github-actions/`):** Added zero-dependency composite GitHub Action gating MST lists and CSV/JSON vendor/invoice manifests against `POST /v1/law/risk/lookup` & `POST /v1/law/risk/invoice-check` (with offline MST syntax validation, path-traversal/symlink guards, SSRF allowlist, and fail-closed exit codes), plus drop-in `weekly-legal-watch-digest.yml` and `pr-vendor-risk-and-citation-gate.yml` workflow templates (`#253`, PR `#259`).
+- **Wave `v0.17.0` Offline Automation & Subprocess Test Suites (`tests/workflows-legal-automation.test.mjs`, `tests/legal-automation-actions.test.mjs`):** Added Node `vm` + loopback mock HTTP + real child-process integration test suites covering all new n8n, Make.com, Zapier, GitHub Actions workflows, and both new composite actions, wired into `.github/workflows/ci.yml` and `scripts/validate-specs.mjs` (`#254`).
+
+### Changed
+- **Docs, Roadmap, Docs Portal & Version Bump (`0.16.0 -> 0.17.0`):** Updated `workflows/README*.md`, `README*.md`, `ROADMAP*.md`, `docs/{,vi/}PUBLISHING.md`, `server.json`, `connectors/**`, `skills/**`, `scripts/build-docs-site.mjs` + regenerated `site/**` (`llms.txt`, `llms-full.txt`, portal UI indexing Zapier & new GitHub Actions/workflows), and bumped all 17+ version anchors (`validate-package-manifests.mjs`) to `0.17.0` (`#254`).
+
 ## [0.16.0] - 2026-12-20
 
 ### Added

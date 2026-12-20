@@ -1146,6 +1146,7 @@ const SECRET_SCAN_DIRS = [
   "site/",
   "workflows/",
   "skills/",
+  "actions/",
 ];
 const RETIRED_HOST_RE = /\blaw\.dos\.ai\b/i;
 const RETIRED_HOST_PREFIXES = [
@@ -1156,6 +1157,7 @@ const RETIRED_HOST_PREFIXES = [
   "site/",
   "workflows/",
   "skills/",
+  "actions/",
 ];
 const RETIRED_HOST_FILES = new Set([
   "mcp/tools.json",
@@ -1291,8 +1293,12 @@ if (existsSync(n8nDir)) {
     .filter((f) => f.endsWith(".workflow.json"))
     .sort();
   assert(
-    n8nFiles.length >= 2,
-    `Expected at least 2 *.workflow.json templates in workflows/n8n, found ${n8nFiles.length}`
+    n8nFiles.length >= 4,
+    `Expected at least 4 *.workflow.json templates in workflows/n8n, found ${n8nFiles.length}`
+  );
+  assert(
+    existsSync(join(n8nDir, "README.md")) && existsSync(join(n8nDir, "README.vi.md")),
+    "workflows/n8n must include bilingual README.md and README.vi.md"
   );
   for (const file of n8nFiles) {
     const rel = `workflows/n8n/${file}`;
@@ -1318,8 +1324,12 @@ if (existsSync(makeDir)) {
     .filter((f) => f.endsWith(".blueprint.json"))
     .sort();
   assert(
-    makeFiles.length >= 2,
-    `Expected at least 2 *.blueprint.json templates in workflows/make, found ${makeFiles.length}`
+    makeFiles.length >= 4,
+    `Expected at least 4 *.blueprint.json templates in workflows/make, found ${makeFiles.length}`
+  );
+  assert(
+    existsSync(join(makeDir, "README.md")) && existsSync(join(makeDir, "README.vi.md")),
+    "workflows/make must include bilingual README.md and README.vi.md"
   );
   for (const file of makeFiles) {
     const rel = `workflows/make/${file}`;
@@ -1338,6 +1348,108 @@ if (existsSync(makeDir)) {
     } catch (err) {
       assert(false, `${rel} failed JSON.parse: ${err.message}`);
     }
+  }
+}
+
+const zapierDir = join(ROOT, "workflows/zapier");
+assert(existsSync(zapierDir), "Missing workflows/zapier directory");
+if (existsSync(zapierDir)) {
+  const zapFiles = readdirSync(zapierDir)
+    .filter((f) => f.endsWith("-zap.json"))
+    .sort();
+  assert(
+    zapFiles.length >= 2,
+    `Expected at least 2 *-zap.json templates in workflows/zapier, found ${zapFiles.length}`
+  );
+  assert(
+    existsSync(join(zapierDir, "dos-law-zapier-cli-schema.json")),
+    "Missing workflows/zapier/dos-law-zapier-cli-schema.json"
+  );
+  assert(
+    existsSync(join(zapierDir, "README.md")) && existsSync(join(zapierDir, "README.vi.md")),
+    "workflows/zapier must include bilingual README.md and README.vi.md"
+  );
+  for (const file of [...zapFiles, "dos-law-zapier-cli-schema.json"]) {
+    const rel = `workflows/zapier/${file}`;
+    if (!existsSync(join(ROOT, rel))) continue;
+    try {
+      const raw = readFileSync(join(ROOT, rel), "utf8");
+      const parsed = JSON.parse(raw);
+      assert(
+        parsed && typeof parsed === "object" && !raw.includes("tenant_org_id"),
+        `${rel} must be valid JSON and must not expose tenant_org_id`
+      );
+    } catch (err) {
+      assert(false, `${rel} failed JSON.parse: ${err.message}`);
+    }
+  }
+  const zapCodeDir = join(zapierDir, "code-steps");
+  assert(existsSync(zapCodeDir), "Missing workflows/zapier/code-steps directory");
+  if (existsSync(zapCodeDir)) {
+    const codeSteps = readdirSync(zapCodeDir)
+      .filter((f) => f.endsWith(".js"))
+      .sort();
+    assert(
+      codeSteps.length >= 2,
+      `Expected at least 2 *.js files in workflows/zapier/code-steps, found ${codeSteps.length}`
+    );
+    for (const file of codeSteps) {
+      const raw = readFileSync(join(zapCodeDir, file), "utf8");
+      assert(
+        !raw.includes("tenant_org_id"),
+        `workflows/zapier/code-steps/${file} must not expose tenant_org_id`
+      );
+    }
+  }
+}
+
+const ghaWfDir = join(ROOT, "workflows/github-actions");
+assert(existsSync(ghaWfDir), "Missing workflows/github-actions directory");
+if (existsSync(ghaWfDir)) {
+  const ymlFiles = readdirSync(ghaWfDir)
+    .filter((f) => f.endsWith(".yml") || f.endsWith(".yaml"))
+    .sort();
+  assert(
+    ymlFiles.length >= 2,
+    `Expected at least 2 *.yml templates in workflows/github-actions, found ${ymlFiles.length}`
+  );
+  assert(
+    existsSync(join(ghaWfDir, "README.md")) && existsSync(join(ghaWfDir, "README.vi.md")),
+    "workflows/github-actions must include bilingual README.md and README.vi.md"
+  );
+  for (const file of ymlFiles) {
+    const rel = `workflows/github-actions/${file}`;
+    const raw = readFileSync(join(ROOT, rel), "utf8");
+    const parsed = parseSimpleYaml(raw);
+    assert(
+      parsed &&
+        typeof parsed === "object" &&
+        parsed.permissions &&
+        typeof parsed.permissions === "object" &&
+        !raw.includes("tenant_org_id"),
+      `${rel} must be valid YAML with least-privilege permissions and no tenant_org_id`
+    );
+  }
+}
+
+for (const actionName of ["legal-watch-digest", "vendor-risk-gate"]) {
+  const actionDir = join(ROOT, "actions", actionName);
+  const actionYmlRel = `actions/${actionName}/action.yml`;
+  const actionYmlPath = join(ROOT, actionYmlRel);
+  assert(existsSync(actionYmlPath), `Missing ${actionYmlRel}`);
+  assert(
+    existsSync(join(actionDir, "README.md")) && existsSync(join(actionDir, "README.vi.md")),
+    `actions/${actionName} must include bilingual README.md and README.vi.md`
+  );
+  if (existsSync(actionYmlPath)) {
+    const raw = readFileSync(actionYmlPath, "utf8");
+    const parsed = parseSimpleYaml(raw);
+    assert(
+      parsed?.runs?.using === "composite" &&
+        !raw.includes("tenant_org_id") &&
+        !/dos_sk_[A-Za-z0-9]{20,}/.test(raw),
+      `${actionYmlRel} must be a valid composite GitHub Action without tenant_org_id or real API keys`
+    );
   }
 }
 

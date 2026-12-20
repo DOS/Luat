@@ -19,7 +19,7 @@ This roadmap tracks the **DOS Legal Open Ecosystem (`DOS/Luat`)** — public SDK
 
 ---
 
-## Shipped Milestones (`v0.1.0` – `v0.16.0`)
+## Shipped Milestones (`v0.1.0` – `v0.17.0`)
 
 ### `v0.1.0` (2026-12-11) — Specs, MCP, TS/Python SDKs & Conformance Foundation
 - Established Closed Core + Open Ecosystem (`Apache-2.0`) repository layout and boundary guards.
@@ -181,6 +181,19 @@ All Wave `v0.8.0` deliverables are **Shipped / Ready** on `main` (release-ready 
 | **.NET & Java/Kotlin SDKs Supreme Court Precedents (`sdks/dotnet/`, `sdks/java/`)** | [`#240`](https://github.com/DOS/Luat/issues/240) (PR `#247`) | **Shipped:** Added Case Law models, REST/MCP methods, slug helpers, and `enableCaseLaw` conformance hooks across C#/.NET 8+ and Java 17+. |
 | **Rust SDK Supreme Court Precedents (`sdks/rust/`)** | [`#241`](https://github.com/DOS/Luat/issues/241) (PR `#245`) | **Shipped:** Added zero-dependency `#![forbid(unsafe_code)]` Case Law REST/MCP methods, `is_valid_case_law_slug`, constants, and conformance hooks in Rust 1.75+. |
 | **Atomic Ecosystem Flip (`29` REST / `16` MCP), 9th Skill (`vn-precedent-research`), 7-SDK Conformance & `0.16.0` Prep** | [`#242`](https://github.com/DOS/Luat/issues/242) | **Shipped:** Flipped `docs/openapi-v1.yaml` (29 ops / 26 paths), `mcp/tools.json` (16 tools), TS/Python agent tools & `mcp-test`, Java/Rust `CANONICAL_MCP_TOOLS`, 7-SDK `scripts/run-conformance.mjs` (`enableCaseLaw: true`), `collections/**`, all connectors/directories, 9th Agent Skill (`skills/vn-precedent-research/SKILL.md`), bilingual docs, `site/**`, and all 17+ version anchors to `0.16.0`. |
+
+---
+
+### `v0.17.0` (2026-12-20) — Legal Automation Workflow Templates (`n8n`, `Make.com`, `Zapier` & `GitHub Actions`)
+
+| Deliverable | Tracking | Scope & Status |
+| --- | --- | --- |
+| **n8n Regulatory Impact + Precedents Watch & Invoice/Vendor Risk Templates (`workflows/n8n/`)** | [`#249`](https://github.com/DOS/Luat/issues/249) (PR `#256`) | **Shipped:** Added `regulatory-impact-and-precedents-watch.workflow.json` (HMAC-SHA256 + dedup + VBHN separation + `anle.toaan.gov.vn` filter) and `invoice-vendor-risk-webhook.workflow.json` (MST/CCCD gate + fail-closed `HOLD`) with bilingual READMEs. |
+| **Make.com Regulatory Impact + Precedents Watch & Invoice/Vendor Risk Blueprints (`workflows/make/`)** | [`#250`](https://github.com/DOS/Luat/issues/250) (PR `#257`) | **Shipped:** Added `regulatory-impact-and-precedents-watch.blueprint.json` and `invoice-vendor-risk-check.blueprint.json` (`metadata.version: 1`, `escapeJSON`, `handleErrors: false`, fail-closed routes) with bilingual READMEs. |
+| **Zapier Legal Automation Templates, CLI Schema & Code by Zapier Scripts (`workflows/zapier/`)** | [`#251`](https://github.com/DOS/Luat/issues/251) (PR `#255`) | **Shipped:** Added `legal-watch-precedents-zap.json`, `invoice-vendor-risk-zap.json`, `dos-law-zapier-cli-schema.json`, and Node.js Code steps (`verify-webhook-and-enrich.js`, `check-invoice-vendor-risk.js`) with bilingual READMEs. |
+| **Reusable Legal Watch Digest GitHub Action (`actions/legal-watch-digest/`)** | [`#252`](https://github.com/DOS/Luat/issues/252) (PR `#258`) | **Shipped:** Added zero-dependency composite GitHub Action monitoring watched Canonical URIs for effectiveness, regulatory impact (VBHN separation), and Án lệ TANDTC with offline dry-run, `require-live`, SSRF protection, and unit tests. |
+| **Reusable Vendor & Invoice Risk Gate GitHub Action & Workflow Templates (`actions/vendor-risk-gate/`, `workflows/github-actions/`)** | [`#253`](https://github.com/DOS/Luat/issues/253) (PR `#259`) | **Shipped:** Added composite GitHub Action gating MST lists & CSV/JSON vendor/invoice manifests (path-traversal/symlink & SSRF guards, fail-closed exit codes) plus `weekly-legal-watch-digest.yml` and `pr-vendor-risk-and-citation-gate.yml`. |
+| **Wave `v0.17.0` Offline Automation Tests, CI & Validator Wiring, Docs Portal & `0.17.0` Prep** | [`#254`](https://github.com/DOS/Luat/issues/254) | **Shipped:** Added `tests/workflows-legal-automation.test.mjs` and `tests/legal-automation-actions.test.mjs` (Node `vm` + loopback mock + subprocess), wired into `.github/workflows/ci.yml` & `scripts/validate-specs.mjs`, updated bilingual docs & Docs Portal (`site/**`), and bumped all 17+ version anchors to `0.17.0`. |
 
 ---
 

@@ -5,7 +5,7 @@ import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 export const DEFAULT_BASE_URL = "https://api.dos.ai/v1/law";
-const ACTION_USER_AGENT = "dos-legal-watch-digest/0.16.0";
+const ACTION_USER_AGENT = "dos-legal-watch-digest/0.17.0";
 const MAX_WATCHED_URIS = 100;
 const MAX_SUMMARY_ROWS = 100;
 const MAX_PRECEDENT_ROWS = 50;
