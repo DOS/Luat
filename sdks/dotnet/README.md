@@ -9,6 +9,7 @@ Official, zero-dependency .NET 8+ SDK (`Apache-2.0`, 100% .NET BCL: `System.Net.
 - `WebhookVerifier` — Constant-time (`CryptographicOperations.FixedTimeEquals`) HMAC-SHA256 webhook signing and verification (`X-DOS-Legal-Timestamp`, `X-DOS-Legal-Delivery-Id`, `X-DOS-Legal-Signature: v1=...`) with ±5-minute (`300s`) replay protection across all 7 Legal Watch and Business Risk event types.
 - `CanonicalUri` — Canonical ELI/AKN Legal URI parser, validator, normalizer, and builder (`ParseCanonicalUri`, `IsValidCanonicalUri`, `IsValidDocumentUri`, `NormalizeDocNumber`, `BuildDocumentUri`, `BuildNodeUri`).
 - `TaxCodeValidator` — Strict ASCII Vietnamese tax code validator and classifier (`IsValidTaxCode`, `ClassifyTaxCodeKind`) supporting 10-digit enterprise MST, 10-3 branch MST, and 12-digit CCCD household tax codes.
+- `Dos.Law.Cli` (`dos-law-check`) — Zero-dependency .NET 8+ global-tool CLI (`src/Dos.Law.Cli/`) providing `doctor` (`--mock`/`--offline`), `mcp-test` (`--mock`/`--all` verifying all 18 canonical MCP tools & 6 safe read-only smoke calls), `templates` (offline `--validate-id`/`--check-url`, REST list/detail, and binary `.docx` export with `--force` guard), and `catalog` (`--q` pre-HTTP validation & degraded-response warnings).
 
 ---
 
@@ -218,9 +219,25 @@ Console.WriteLine(
 
 ---
 
+## CLI (`dos-law-check` / `Dos.Law.Cli`)
+
+`Dos.Law.Cli` is packaged as a zero-dependency .NET global tool (`ToolCommandName`: `dos-law-check`) with strict HTTPS/loopback URL validation and automatic `dos_sk_...` secret redaction:
+
+```bash
+# Install as a .NET global tool (once published) or run directly from source:
+dotnet run --project sdks/dotnet/src/Dos.Law.Cli -- --version
+dotnet run --project sdks/dotnet/src/Dos.Law.Cli -- doctor --mock --json
+dotnet run --project sdks/dotnet/src/Dos.Law.Cli -- mcp-test --mock --all --json
+dotnet run --project sdks/dotnet/src/Dos.Law.Cli -- templates --validate-id curated:hop-dong-dich-vu --json
+dotnet run --project sdks/dotnet/src/Dos.Law.Cli -- templates --check-url https://dichvucong.gov.vn/p/home/mau-01.docx --json
+dotnet run --project sdks/dotnet/src/Dos.Law.Cli -- catalog --q "hóa đơn điện tử" --limit 5
+```
+
+---
+
 ## Development, Tests & Conformance
 
-Target framework is `net8.0`. Executable test/conformance projects include `<RollForward>Major</RollForward>` so they run cleanly on both `.NET 8` and newer `.NET` SDKs with zero NuGet restore dependencies:
+Target framework is `net8.0`. Executable test/CLI/conformance projects include `<RollForward>Major</RollForward>` so they run cleanly on both `.NET 8` and newer `.NET` SDKs with zero NuGet restore dependencies:
 
 ```bash
 cd sdks/dotnet
@@ -228,8 +245,11 @@ cd sdks/dotnet
 # Build solution
 dotnet build Dos.Law.sln
 
-# Run unit & loopback HTTP test suite
+# Run SDK unit & loopback HTTP test suite
 dotnet run --project tests/Dos.Law.Tests
+
+# Run CLI unit & loopback HTTP test suite
+dotnet run --project tests/Dos.Law.Cli.Tests
 
 # Run stdin/stdout JSON conformance runner (--mode constants|uri|hmac|rest|mcp|all)
 dotnet run --project tests/Dos.Law.Conformance -- --mode constants < input.json

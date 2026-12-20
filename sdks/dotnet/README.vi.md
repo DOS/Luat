@@ -9,6 +9,7 @@ SDK C# / .NET 8+ chính thức, không phụ thuộc thư viện bên thứ ba (
 - `WebhookVerifier` — Ký và xác thực chữ ký HMAC-SHA256 constant-time (`CryptographicOperations.FixedTimeEquals`) cho Legal Watch & Business Risk (`X-DOS-Legal-Timestamp`, `X-DOS-Legal-Delivery-Id`, `X-DOS-Legal-Signature: v1=...`) với cửa sổ chống phát lại ±5 phút (`300s`) cho cả 7 loại sự kiện webhook.
 - `CanonicalUri` — Phân tích, kiểm tra hợp lệ, chuẩn hóa số hiệu và dựng Canonical ELI/AKN Legal URI (`ParseCanonicalUri`, `IsValidCanonicalUri`, `IsValidDocumentUri`, `NormalizeDocNumber`, `BuildDocumentUri`, `BuildNodeUri`).
 - `TaxCodeValidator` — Kiểm tra định dạng ASCII nghiêm ngặt và phân loại mã số thuế Việt Nam (`IsValidTaxCode`, `ClassifyTaxCodeKind`) cho MST doanh nghiệp 10 số, MST chi nhánh 10-3 và MST hộ kinh doanh/CCCD 12 số.
+- `Dos.Law.Cli` (`dos-law-check`) — Công cụ CLI global-tool .NET 8+ không phụ thuộc ngoài (`src/Dos.Law.Cli/`) hỗ trợ `doctor` (`--mock`/`--offline`), `mcp-test` (`--mock`/`--all` kiểm tra đủ 18 công cụ MCP chuẩn và 6 lệnh đọc an toàn), `templates` (`--validate-id`/`--check-url` ngoại tuyến, tra cứu REST và tải `.docx` kèm kiểm tra `--force`), cùng `catalog` (kiểm tra `--q` trước khi gọi HTTP và cảnh báo phản hồi `degraded`).
 
 ---
 
@@ -218,9 +219,25 @@ Console.WriteLine(
 
 ---
 
+## Công cụ CLI (`dos-law-check` / `Dos.Law.Cli`)
+
+`Dos.Law.Cli` được đóng gói dưới dạng .NET global tool không phụ thuộc ngoài (`ToolCommandName`: `dos-law-check`), bắt buộc kiểm tra URL HTTPS/loopback nghiêm ngặt và tự động che giấu API key `dos_sk_...`:
+
+```bash
+# Chạy trực tiếp từ mã nguồn (hoặc cài đặt global tool sau khi phát hành):
+dotnet run --project sdks/dotnet/src/Dos.Law.Cli -- --version
+dotnet run --project sdks/dotnet/src/Dos.Law.Cli -- doctor --mock --json
+dotnet run --project sdks/dotnet/src/Dos.Law.Cli -- mcp-test --mock --all --json
+dotnet run --project sdks/dotnet/src/Dos.Law.Cli -- templates --validate-id curated:hop-dong-dich-vu --json
+dotnet run --project sdks/dotnet/src/Dos.Law.Cli -- templates --check-url https://dichvucong.gov.vn/p/home/mau-01.docx --json
+dotnet run --project sdks/dotnet/src/Dos.Law.Cli -- catalog --q "hóa đơn điện tử" --limit 5
+```
+
+---
+
 ## Phát triển, Kiểm thử & Conformance Runner
 
-Thư viện nhắm mục tiêu `net8.0`. Hai project kiểm thử và conformance có `<RollForward>Major</RollForward>` để chạy mượt cả trên `.NET 8` lẫn các bản `.NET` mới hơn mà không cần khôi phục gói NuGet ngoài:
+Thư viện nhắm mục tiêu `net8.0`. Các project kiểm thử, CLI và conformance có `<RollForward>Major</RollForward>` để chạy mượt cả trên `.NET 8` lẫn các bản `.NET` mới hơn mà không cần khôi phục gói NuGet ngoài:
 
 ```bash
 cd sdks/dotnet
@@ -228,8 +245,11 @@ cd sdks/dotnet
 # Build toàn bộ solution
 dotnet build Dos.Law.sln
 
-# Chạy bộ unit test và loopback HTTP
+# Chạy bộ unit test và loopback HTTP của SDK
 dotnet run --project tests/Dos.Law.Tests
+
+# Chạy bộ unit test và loopback HTTP của CLI
+dotnet run --project tests/Dos.Law.Cli.Tests
 
 # Chạy conformance runner đọc stdin / xuất JSON (--mode constants|uri|hmac|rest|mcp|all)
 dotnet run --project tests/Dos.Law.Conformance -- --mode constants < input.json
