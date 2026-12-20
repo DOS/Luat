@@ -370,6 +370,49 @@ public static class LawConstants
         CaseLawDomain.ThueTaiChinh,
         CaseLawDomain.Khac,
     ]);
+
+    /// <summary>All 2 canonical Official Legal Template source type values.</summary>
+    public static IReadOnlyList<string> TemplateSourceTypes { get; } = Array.AsReadOnly(
+    [
+        TemplateSourceType.ProcedureAttachment,
+        TemplateSourceType.StatutoryAppendix,
+    ]);
+
+    /// <summary>All 3 canonical Official Legal Template <c>source_type</c> filter values.</summary>
+    public static IReadOnlyList<string> TemplateSourceFilters { get; } = Array.AsReadOnly(
+    [
+        TemplateSourceFilter.All,
+        TemplateSourceFilter.Procedure,
+        TemplateSourceFilter.Appendix,
+    ]);
+
+    /// <summary>All 5 canonical Official Legal Template effectiveness status values.</summary>
+    public static IReadOnlyList<string> TemplateEffectivenessStatuses { get; } = Array.AsReadOnly(
+    [
+        TemplateEffectivenessStatus.Valid,
+        TemplateEffectivenessStatus.Amended,
+        TemplateEffectivenessStatus.Expired,
+        TemplateEffectivenessStatus.NotYetEffective,
+        TemplateEffectivenessStatus.Unknown,
+    ]);
+
+    /// <summary>All 4 canonical Official Legal Template <c>status</c> filter values.</summary>
+    public static IReadOnlyList<string> TemplateStatusFilters { get; } = Array.AsReadOnly(
+    [
+        TemplateStatusFilter.All,
+        TemplateStatusFilter.Valid,
+        TemplateStatusFilter.Amended,
+        TemplateStatusFilter.Expired,
+    ]);
+
+    /// <summary>All 4 canonical Official Legal Template file type values.</summary>
+    public static IReadOnlyList<string> TemplateFileTypes { get; } = Array.AsReadOnly(
+    [
+        TemplateFileType.Docx,
+        TemplateFileType.Doc,
+        TemplateFileType.Pdf,
+        TemplateFileType.Html,
+    ]);
 }
 
 /// <summary>Canonical DOS Legal API error code constants.</summary>
@@ -1358,4 +1401,78 @@ public static class CaseLawDomain
 
     /// <summary>Other legal domains (Khác).</summary>
     public const string Khac = "khac";
+}
+
+/// <summary>Canonical Official Legal Template source type constants (2 values).</summary>
+public static class TemplateSourceType
+{
+    /// <summary>Administrative procedure form attachment (<c>procedure_attachment</c>).</summary>
+    public const string ProcedureAttachment = "procedure_attachment";
+
+    /// <summary>Statutory appendix form (<c>statutory_appendix</c>).</summary>
+    public const string StatutoryAppendix = "statutory_appendix";
+}
+
+/// <summary>Canonical Official Legal Template <c>source_type</c> filter constants (3 values).</summary>
+public static class TemplateSourceFilter
+{
+    /// <summary>All template sources.</summary>
+    public const string All = "all";
+
+    /// <summary>Administrative procedure attachments only.</summary>
+    public const string Procedure = "procedure";
+
+    /// <summary>Statutory appendices only.</summary>
+    public const string Appendix = "appendix";
+}
+
+/// <summary>Canonical Official Legal Template effectiveness status constants (5 values).</summary>
+public static class TemplateEffectivenessStatus
+{
+    /// <summary>Currently valid and in force.</summary>
+    public const string Valid = "valid";
+
+    /// <summary>In force with active amendments.</summary>
+    public const string Amended = "amended";
+
+    /// <summary>Expired or superseded.</summary>
+    public const string Expired = "expired";
+
+    /// <summary>Promulgated but not yet effective.</summary>
+    public const string NotYetEffective = "not_yet_effective";
+
+    /// <summary>Effectiveness status could not be determined.</summary>
+    public const string Unknown = "unknown";
+}
+
+/// <summary>Canonical Official Legal Template <c>status</c> filter constants (4 values).</summary>
+public static class TemplateStatusFilter
+{
+    /// <summary>All effectiveness statuses.</summary>
+    public const string All = "all";
+
+    /// <summary>Valid templates only.</summary>
+    public const string Valid = "valid";
+
+    /// <summary>Amended templates only.</summary>
+    public const string Amended = "amended";
+
+    /// <summary>Expired templates only.</summary>
+    public const string Expired = "expired";
+}
+
+/// <summary>Canonical Official Legal Template file type constants (4 values).</summary>
+public static class TemplateFileType
+{
+    /// <summary>Microsoft Word OOXML (<c>docx</c>).</summary>
+    public const string Docx = "docx";
+
+    /// <summary>Legacy Microsoft Word (<c>doc</c>).</summary>
+    public const string Doc = "doc";
+
+    /// <summary>Portable Document Format (<c>pdf</c>).</summary>
+    public const string Pdf = "pdf";
+
+    /// <summary>HTML web form (<c>html</c>).</summary>
+    public const string Html = "html";
 }

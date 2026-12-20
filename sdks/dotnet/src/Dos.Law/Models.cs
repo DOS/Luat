@@ -2450,3 +2450,265 @@ public sealed class GetCaseLawPrecedentInput
     [JsonPropertyName("slug")]
     public string Slug { get; set; } = string.Empty;
 }
+
+/// <summary>
+/// Filter and pagination input for <c>GET /templates</c> and MCP <c>search_templates</c>.
+/// </summary>
+public sealed class ListTemplatesRequest
+{
+    /// <summary>Optional keyword query (trimmed, 1..200 characters).</summary>
+    [JsonPropertyName("q")]
+    public string? Q { get; set; }
+
+    /// <summary>Optional legal domain filter (trimmed, 1..160 characters).</summary>
+    [JsonPropertyName("domain")]
+    public string? Domain { get; set; }
+
+    /// <summary>Optional template source filter (see <see cref="TemplateSourceFilter"/>).</summary>
+    [JsonPropertyName("source_type")]
+    public string? SourceType { get; set; }
+
+    /// <summary>Optional effectiveness status filter (see <see cref="TemplateStatusFilter"/>).</summary>
+    [JsonPropertyName("status")]
+    public string? Status { get; set; }
+
+    /// <summary>Optional point-in-time evaluation date (<c>YYYY-MM-DD</c>).</summary>
+    [JsonPropertyName("as_of_date")]
+    public string? AsOfDate { get; set; }
+
+    /// <summary>Optional 1-based page number (1..1000).</summary>
+    [JsonPropertyName("page")]
+    public int? Page { get; set; }
+
+    /// <summary>Optional page size (1..100).</summary>
+    [JsonPropertyName("limit")]
+    public int? Limit { get; set; }
+}
+
+/// <summary>
+/// Input payload for <c>GET /templates/{id}</c> and MCP <c>get_template</c>.
+/// </summary>
+public sealed class GetTemplateRequest
+{
+    /// <summary>Canonical Official Legal Template identifier (<c>proc:...</c> or <c>app:...</c>).</summary>
+    [JsonPropertyName("id")]
+    public string Id { get; set; } = string.Empty;
+
+    /// <summary>Optional point-in-time evaluation date (<c>YYYY-MM-DD</c>).</summary>
+    [JsonPropertyName("as_of_date")]
+    public string? AsOfDate { get; set; }
+}
+
+/// <summary>
+/// Pagination metadata returned by <c>GET /templates</c> and MCP <c>search_templates</c>.
+/// </summary>
+public sealed class TemplatePagination
+{
+    /// <summary>Current 1-based page number.</summary>
+    [JsonPropertyName("page")]
+    public int Page { get; set; }
+
+    /// <summary>Applied page size.</summary>
+    [JsonPropertyName("limit")]
+    public int Limit { get; set; }
+
+    /// <summary>Total matching templates across all pages.</summary>
+    [JsonPropertyName("total_items")]
+    public int TotalItems { get; set; }
+
+    /// <summary>Total number of pages available.</summary>
+    [JsonPropertyName("total_pages")]
+    public int TotalPages { get; set; }
+}
+
+/// <summary>
+/// Applied filter state echoed by <c>GET /templates</c> and MCP <c>search_templates</c>.
+/// </summary>
+public sealed class TemplateFilters
+{
+    /// <summary>Applied keyword query, or <see langword="null"/>.</summary>
+    [JsonPropertyName("q")]
+    public string? Q { get; set; }
+
+    /// <summary>Applied domain filter, or <see langword="null"/>.</summary>
+    [JsonPropertyName("domain")]
+    public string? Domain { get; set; }
+
+    /// <summary>Applied source filter (see <see cref="TemplateSourceFilter"/>).</summary>
+    [JsonPropertyName("source_type")]
+    public string SourceType { get; set; } = string.Empty;
+
+    /// <summary>Applied status filter (see <see cref="TemplateStatusFilter"/>).</summary>
+    [JsonPropertyName("status")]
+    public string Status { get; set; } = string.Empty;
+}
+
+/// <summary>
+/// Aggregate template counts grouped by source type.
+/// </summary>
+public sealed class TemplateCountsBySource
+{
+    /// <summary>Total matching templates across all sources.</summary>
+    [JsonPropertyName("all")]
+    public int All { get; set; }
+
+    /// <summary>Matching administrative procedure attachments.</summary>
+    [JsonPropertyName("procedure")]
+    public int Procedure { get; set; }
+
+    /// <summary>Matching statutory appendices.</summary>
+    [JsonPropertyName("appendix")]
+    public int Appendix { get; set; }
+}
+
+/// <summary>
+/// Summary view of an Official Vietnamese Legal Template or Administrative Form.
+/// </summary>
+public class TemplateItem
+{
+    /// <summary>Canonical template identifier (<c>proc:...</c> or <c>app:...</c>).</summary>
+    [JsonPropertyName("id")]
+    public string Id { get; set; } = string.Empty;
+
+    /// <summary>Official title of the form or template.</summary>
+    [JsonPropertyName("title")]
+    public string Title { get; set; } = string.Empty;
+
+    /// <summary>Optional official form code (e.g., <c>Mẫu số 01/GTGT</c>).</summary>
+    [JsonPropertyName("form_code")]
+    public string? FormCode { get; set; }
+
+    /// <summary>Template source type (see <see cref="TemplateSourceType"/>).</summary>
+    [JsonPropertyName("source_type")]
+    public string SourceType { get; set; } = string.Empty;
+
+    /// <summary>Optional legal domain slug.</summary>
+    [JsonPropertyName("domain")]
+    public string? Domain { get; set; }
+
+    /// <summary>Optional issuing authority.</summary>
+    [JsonPropertyName("issuing_body")]
+    public string? IssuingBody { get; set; }
+
+    /// <summary>Optional Canonical document URI of the primary statutory legal basis.</summary>
+    [JsonPropertyName("legal_basis_doc_uri")]
+    public string? LegalBasisDocUri { get; set; }
+
+    /// <summary>Optional official document number of the primary statutory legal basis.</summary>
+    [JsonPropertyName("legal_basis_doc_number")]
+    public string? LegalBasisDocNumber { get; set; }
+
+    /// <summary>Point-in-time effectiveness status (see <see cref="TemplateEffectivenessStatus"/>).</summary>
+    [JsonPropertyName("effectiveness_status")]
+    public string EffectivenessStatus { get; set; } = string.Empty;
+
+    /// <summary>Optional official government HTTPS download URL (<c>*.gov.vn</c>, <c>vbpl.vn</c>, or <c>quochoi.vn</c>).</summary>
+    [JsonPropertyName("download_url")]
+    public string? DownloadUrl { get; set; }
+
+    /// <summary>Optional template file format (see <see cref="TemplateFileType"/>).</summary>
+    [JsonPropertyName("file_type")]
+    public string? FileType { get; set; }
+
+    /// <summary>Optional Canonical node URI for reading the statutory appendix in-place.</summary>
+    [JsonPropertyName("reader_node_uri")]
+    public string? ReaderNodeUri { get; set; }
+
+    /// <summary>Optional National Public Service Portal procedure code.</summary>
+    [JsonPropertyName("procedure_code")]
+    public string? ProcedureCode { get; set; }
+
+    /// <summary>Optional procedure slug.</summary>
+    [JsonPropertyName("procedure_slug")]
+    public string? ProcedureSlug { get; set; }
+
+    /// <summary>Optional administrative procedure display name.</summary>
+    [JsonPropertyName("procedure_name")]
+    public string? ProcedureName { get; set; }
+
+    /// <summary>Optional ISO-8601 last updated timestamp.</summary>
+    [JsonPropertyName("updated_at")]
+    public string? UpdatedAt { get; set; }
+}
+
+/// <summary>
+/// Paginated response from <c>GET /templates</c> and MCP <c>search_templates</c>.
+/// </summary>
+public sealed class TemplatesListResponse
+{
+    /// <summary>Matching Official Legal Templates on the current page.</summary>
+    [JsonPropertyName("items")]
+    public IReadOnlyList<TemplateItem> Items { get; set; } = Array.Empty<TemplateItem>();
+
+    /// <summary>Pagination metadata.</summary>
+    [JsonPropertyName("pagination")]
+    public TemplatePagination Pagination { get; set; } = new();
+
+    /// <summary>Point-in-time evaluation date (<c>YYYY-MM-DD</c>).</summary>
+    [JsonPropertyName("as_of_date")]
+    public string AsOfDate { get; set; } = string.Empty;
+
+    /// <summary>Applied filter state.</summary>
+    [JsonPropertyName("filters")]
+    public TemplateFilters Filters { get; set; } = new();
+
+    /// <summary>Optional aggregate template counts grouped by source type.</summary>
+    [JsonPropertyName("counts_by_source")]
+    public TemplateCountsBySource? CountsBySource { get; set; }
+
+    /// <summary>Available legal domain slugs for filtering.</summary>
+    [JsonPropertyName("available_domains")]
+    public IReadOnlyList<string> AvailableDomains { get; set; } = Array.Empty<string>();
+}
+
+/// <summary>
+/// Statutory legal basis citation linked to an Official Legal Template.
+/// </summary>
+public sealed class TemplateLegalBasis
+{
+    /// <summary>Optional Canonical document URI.</summary>
+    [JsonPropertyName("doc_uri")]
+    public string? DocUri { get; set; }
+
+    /// <summary>Optional official document number.</summary>
+    [JsonPropertyName("doc_number")]
+    public string? DocNumber { get; set; }
+
+    /// <summary>Optional official document title.</summary>
+    [JsonPropertyName("doc_title")]
+    public string? DocTitle { get; set; }
+
+    /// <summary>Point-in-time effectiveness status (see <see cref="TemplateEffectivenessStatus"/>).</summary>
+    [JsonPropertyName("effectiveness_status")]
+    public string EffectivenessStatus { get; set; } = string.Empty;
+}
+
+/// <summary>
+/// Full detail view of an Official Legal Template returned by <c>GET /templates/{id}</c> and MCP <c>get_template</c>.
+/// </summary>
+public sealed class TemplateDetail : TemplateItem
+{
+    /// <summary>Point-in-time evaluation date (<c>YYYY-MM-DD</c>).</summary>
+    [JsonPropertyName("as_of_date")]
+    public string AsOfDate { get; set; } = string.Empty;
+
+    /// <summary>Optional original attachment file name.</summary>
+    [JsonPropertyName("file_name")]
+    public string? FileName { get; set; }
+
+    /// <summary>Optional dossier component name within the procedure.</summary>
+    [JsonPropertyName("component_name")]
+    public string? ComponentName { get; set; }
+
+    /// <summary>Optional plain-text preview excerpt of the template.</summary>
+    [JsonPropertyName("preview_text")]
+    public string? PreviewText { get; set; }
+
+    /// <summary>Linked statutory legal bases with effectiveness statuses.</summary>
+    [JsonPropertyName("legal_bases")]
+    public IReadOnlyList<TemplateLegalBasis> LegalBases { get; set; } = Array.Empty<TemplateLegalBasis>();
+
+    /// <summary>Optional official government source page URL.</summary>
+    [JsonPropertyName("source_url")]
+    public string? SourceUrl { get; set; }
+}

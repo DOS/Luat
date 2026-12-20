@@ -1,5 +1,6 @@
 package ai.dos.law;
 
+import java.net.URI;
 import java.text.Normalizer;
 import java.util.ArrayList;
 import java.util.List;
@@ -80,6 +81,12 @@ public final class CanonicalUri {
 
     private static final Pattern CASE_LAW_SLUG_PATTERN =
         Pattern.compile("\\A[a-z0-9]+(?:-[a-z0-9]+)*\\z");
+
+    private static final Pattern TEMPLATE_ID_PATTERN =
+        Pattern.compile("\\A(?:proc|app):[A-Za-z0-9][A-Za-z0-9._-]{0,190}\\z");
+
+    private static final Pattern OFFICIAL_GOV_VN_HOST_PATTERN =
+        Pattern.compile("\\A(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\\.)+gov\\.vn\\z");
 
     private CanonicalUri() {
     }
@@ -237,6 +244,86 @@ public final class CanonicalUri {
         return !trimmed.isEmpty()
             && trimmed.length() <= 160
             && CASE_LAW_SLUG_PATTERN.matcher(trimmed).matches();
+    }
+
+    /**
+     * Reports whether {@code id} is a valid Official Legal Template identifier
+     * (trimmed, 5..200 chars, matching {@code ^(?:proc|app):[A-Za-z0-9][A-Za-z0-9._-]{0,190}$}).
+     *
+     * @param id candidate template identifier (may be {@code null})
+     * @return {@code true} if valid; otherwise {@code false}
+     */
+    public static boolean isValidTemplateId(String id) {
+        if (id == null || id.indexOf('\r') >= 0 || id.indexOf('\n') >= 0) {
+            return false;
+        }
+        String trimmed = id.strip();
+        return trimmed.length() >= 5
+            && trimmed.length() <= 200
+            && TEMPLATE_ID_PATTERN.matcher(trimmed).matches();
+    }
+
+    /**
+     * Sanitizes an official Vietnamese government template download URL.
+     * Enforces HTTPS-only, max 2048 characters, no ASCII control characters or whitespace,
+     * no embedded credentials, default HTTPS port (no explicit port or explicit {@code 443}), and an official
+     * hostname matching {@code *.gov.vn}, {@code vbpl.vn}, or {@code quochoi.vn}.
+     *
+     * @param rawUrl candidate download URL (may be {@code null})
+     * @return sanitized URL string, or {@code null} if invalid or disallowed
+     */
+    public static String sanitizeOfficialGovDownloadUrl(String rawUrl) {
+        if (rawUrl == null) {
+            return null;
+        }
+        String trimmed = rawUrl.strip();
+        if (trimmed.isEmpty() || trimmed.length() > 2048) {
+            return null;
+        }
+        for (int i = 0; i < trimmed.length(); i++) {
+            char ch = trimmed.charAt(i);
+            if (ch <= 0x20 || ch == 0x7F || ch == '\\' || Character.isWhitespace(ch)) {
+                return null;
+            }
+        }
+        URI parsed;
+        try {
+            parsed = URI.create(trimmed);
+        } catch (IllegalArgumentException ex) {
+            return null;
+        }
+        if (!"https".equalsIgnoreCase(parsed.getScheme())) {
+            return null;
+        }
+        if (parsed.getRawUserInfo() != null && !parsed.getRawUserInfo().isEmpty()) {
+            return null;
+        }
+        String rawAuthority = parsed.getRawAuthority();
+        if (rawAuthority == null || rawAuthority.isEmpty() || rawAuthority.indexOf('@') >= 0) {
+            return null;
+        }
+        int colonIdx = rawAuthority.indexOf(':');
+        if (colonIdx >= 0) {
+            String rawPort = rawAuthority.substring(colonIdx + 1);
+            if (!"443".equals(rawPort)) {
+                return null;
+            }
+        }
+        int port = parsed.getPort();
+        if (port != -1 && port != 443) {
+            return null;
+        }
+        String host = parsed.getHost();
+        if (host == null || host.isEmpty()) {
+            return null;
+        }
+        String lowerHost = host.toLowerCase(Locale.ROOT);
+        if (!OFFICIAL_GOV_VN_HOST_PATTERN.matcher(lowerHost).matches()
+            && !"vbpl.vn".equals(lowerHost)
+            && !"quochoi.vn".equals(lowerHost)) {
+            return null;
+        }
+        return trimmed;
     }
 
     /**

@@ -21,6 +21,7 @@ runner.RunAsync("TestBusinessRiskMcpToolsAsync", TestBusinessRiskMcpToolsAsync).
 runner.RunAsync("TestCompareWordDiffFlexibleWatchAndBusinessRiskWebhooksAsync", TestCompareWordDiffFlexibleWatchAndBusinessRiskWebhooksAsync).GetAwaiter().GetResult();
 runner.RunAsync("TestRegulatoryImpactRestMcpAndValidationAsync", TestRegulatoryImpactRestMcpAndValidationAsync).GetAwaiter().GetResult();
 runner.RunAsync("TestCaseLawRestMcpAndValidationAsync", TestCaseLawRestMcpAndValidationAsync).GetAwaiter().GetResult();
+runner.RunAsync("TestTemplatesRestMcpAndValidationAsync", TestTemplatesRestMcpAndValidationAsync).GetAwaiter().GetResult();
 
 return runner.Summarize();
 
@@ -2367,6 +2368,298 @@ static async Task TestCaseLawRestMcpAndValidationAsync()
     await Assert.ThrowsAsync<ArgumentException>(() => mcp.SearchPrecedentsAsync(new CaseLawSearchInput { Domain = "bad" }));
     await Assert.ThrowsAsync<ArgumentException>(() => mcp.GetPrecedentAsync(new GetCaseLawPrecedentInput { Slug = "../etc/passwd" }));
     await Assert.ThrowsAsync<ArgumentNullException>(() => mcp.GetPrecedentAsync((GetCaseLawPrecedentInput)null!));
+}
+
+static async Task TestTemplatesRestMcpAndValidationAsync()
+{
+    // 1. Constants parity
+    Assert.True(
+        LawConstants.TemplateSourceTypes.SequenceEqual(["procedure_attachment", "statutory_appendix"]),
+        "TemplateSourceTypes exact order");
+    Assert.True(
+        LawConstants.TemplateSourceFilters.SequenceEqual(["all", "procedure", "appendix"]),
+        "TemplateSourceFilters exact order");
+    Assert.True(
+        LawConstants.TemplateEffectivenessStatuses.SequenceEqual(["valid", "amended", "expired", "not_yet_effective", "unknown"]),
+        "TemplateEffectivenessStatuses exact order");
+    Assert.True(
+        LawConstants.TemplateStatusFilters.SequenceEqual(["all", "valid", "amended", "expired"]),
+        "TemplateStatusFilters exact order");
+    Assert.True(
+        LawConstants.TemplateFileTypes.SequenceEqual(["docx", "doc", "pdf", "html"]),
+        "TemplateFileTypes exact order");
+
+    // 2. Template ID validator (^(?:proc|app):[A-Za-z0-9][A-Za-z0-9._-]{0,190}$, trimmed, 5..200)
+    Assert.True(CanonicalUri.IsValidTemplateId("proc:1.000001_0"), "valid proc id");
+    Assert.True(CanonicalUri.IsValidTemplateId("  app:vn-tt-2021-80-app-1  "), "trimmed valid app id");
+    Assert.True(CanonicalUri.IsValidTemplateId("app:a"), "5-char min valid id");
+    Assert.True(CanonicalUri.IsValidTemplateId("proc:" + new string('a', 191)), "196-char max valid id");
+    Assert.False(CanonicalUri.IsValidTemplateId(null), "null id");
+    Assert.False(CanonicalUri.IsValidTemplateId(""), "empty id");
+    Assert.False(CanonicalUri.IsValidTemplateId("   "), "blank id");
+    Assert.False(CanonicalUri.IsValidTemplateId("app:"), "4-char too short");
+    Assert.False(CanonicalUri.IsValidTemplateId("proc:" + new string('a', 192)), "exceeds regex 191-char suffix");
+    Assert.False(CanonicalUri.IsValidTemplateId("other:12345"), "invalid prefix");
+    Assert.False(CanonicalUri.IsValidTemplateId("PROC:12345"), "uppercase prefix");
+    Assert.False(CanonicalUri.IsValidTemplateId("proc:-bad"), "leading hyphen in suffix");
+    Assert.False(CanonicalUri.IsValidTemplateId("proc:.bad"), "leading dot in suffix");
+    Assert.False(CanonicalUri.IsValidTemplateId("proc:_bad"), "leading underscore in suffix");
+    Assert.False(CanonicalUri.IsValidTemplateId("proc:a/b"), "slash in id");
+    Assert.False(CanonicalUri.IsValidTemplateId("proc:a\nb"), "newline in id");
+    Assert.False(CanonicalUri.IsValidTemplateId("proc:1.0\n"), "trailing newline in id");
+
+    // 3. Official gov download URL sanitizer
+    Assert.Equal(
+        "https://dichvucong.gov.vn/files/mau-01.docx",
+        CanonicalUri.SanitizeOfficialGovDownloadUrl("  https://dichvucong.gov.vn/files/mau-01.docx  "),
+        "*.gov.vn HTTPS");
+    Assert.Equal(
+        "https://csdl.dichvucong.gov.vn:443/forms/01.pdf?v=1",
+        CanonicalUri.SanitizeOfficialGovDownloadUrl("https://csdl.dichvucong.gov.vn:443/forms/01.pdf?v=1"),
+        "*.gov.vn explicit port 443");
+    Assert.Equal(
+        "https://vbpl.vn/FileData/mau.doc",
+        CanonicalUri.SanitizeOfficialGovDownloadUrl("https://vbpl.vn/FileData/mau.doc"),
+        "vbpl.vn HTTPS");
+    Assert.Equal(
+        "https://quochoi.vn/forms/mau.html",
+        CanonicalUri.SanitizeOfficialGovDownloadUrl("https://quochoi.vn/forms/mau.html"),
+        "quochoi.vn HTTPS");
+    Assert.True(CanonicalUri.SanitizeOfficialGovDownloadUrl(null) is null, "null URL");
+    Assert.True(CanonicalUri.SanitizeOfficialGovDownloadUrl("") is null, "empty URL");
+    Assert.True(CanonicalUri.SanitizeOfficialGovDownloadUrl("http://dichvucong.gov.vn/mau.docx") is null, "HTTP rejected");
+    Assert.True(CanonicalUri.SanitizeOfficialGovDownloadUrl("javascript:alert(1)") is null, "javascript scheme rejected");
+    Assert.True(CanonicalUri.SanitizeOfficialGovDownloadUrl("https://gov.vn/mau.docx") is null, "bare gov.vn rejected");
+    Assert.True(CanonicalUri.SanitizeOfficialGovDownloadUrl("https://evil-gov.vn/mau.docx") is null, "evil-gov.vn rejected");
+    Assert.True(CanonicalUri.SanitizeOfficialGovDownloadUrl("https://dichvucong.gov.vn.evil.com/mau.docx") is null, "gov.vn suffix hijack rejected");
+    Assert.True(CanonicalUri.SanitizeOfficialGovDownloadUrl("https://vbpl.vn.evil.com/mau.docx") is null, "vbpl.vn suffix hijack rejected");
+    Assert.True(CanonicalUri.SanitizeOfficialGovDownloadUrl("https://www.vbpl.vn/FileData/mau.doc") is null, "vbpl.vn subdomain rejected");
+    Assert.True(CanonicalUri.SanitizeOfficialGovDownloadUrl("https://sub.quochoi.vn/forms/mau.html") is null, "quochoi.vn subdomain rejected");
+    Assert.True(CanonicalUri.SanitizeOfficialGovDownloadUrl("https://user:pass@dichvucong.gov.vn/mau.docx") is null, "credentials rejected");
+    Assert.True(CanonicalUri.SanitizeOfficialGovDownloadUrl("https://dichvucong.gov.vn:8443/mau.docx") is null, "non-443 port rejected");
+    Assert.True(CanonicalUri.SanitizeOfficialGovDownloadUrl("https://dichvucong.gov.vn/mau 01.docx") is null, "whitespace rejected");
+    Assert.True(CanonicalUri.SanitizeOfficialGovDownloadUrl("https://dichvucong.gov.vn/mau\t01.docx") is null, "control char rejected");
+    Assert.True(CanonicalUri.SanitizeOfficialGovDownloadUrl("https://dichvucong.gov.vn/" + new string('a', 2040)) is null, ">2048 chars rejected");
+
+    var listJson = """
+        {
+          "items": [
+            {
+              "id": "proc:1.000001_0",
+              "title": "Tờ khai thuế giá trị gia tăng (Mẫu số 01/GTGT)",
+              "form_code": "01/GTGT",
+              "source_type": "procedure_attachment",
+              "domain": "tax",
+              "issuing_body": "Bộ Tài chính",
+              "legal_basis_doc_uri": "vn/tt/2021/80-2021-tt-btc",
+              "legal_basis_doc_number": "80/2021/TT-BTC",
+              "effectiveness_status": "valid",
+              "download_url": "https://dichvucong.gov.vn/files/01-gtgt.docx",
+              "file_type": "docx",
+              "reader_node_uri": null,
+              "procedure_code": "1.000001",
+              "procedure_slug": "khai-thue-gtgt",
+              "procedure_name": "Khai thuế giá trị gia tăng",
+              "updated_at": "2026-12-20T00:00:00Z"
+            }
+          ],
+          "pagination": {
+            "page": 1,
+            "limit": 20,
+            "total_items": 1,
+            "total_pages": 1
+          },
+          "as_of_date": "2026-12-20",
+          "filters": {
+            "q": "GTGT",
+            "domain": "tax",
+            "source_type": "procedure",
+            "status": "valid"
+          },
+          "counts_by_source": {
+            "all": 1,
+            "procedure": 1,
+            "appendix": 0
+          },
+          "available_domains": ["tax", "enterprise"]
+        }
+        """;
+
+    var detailJson = """
+        {
+          "id": "proc:1.000001_0",
+          "title": "Tờ khai thuế giá trị gia tăng (Mẫu số 01/GTGT)",
+          "form_code": "01/GTGT",
+          "source_type": "procedure_attachment",
+          "domain": "tax",
+          "issuing_body": "Bộ Tài chính",
+          "legal_basis_doc_uri": "vn/tt/2021/80-2021-tt-btc",
+          "legal_basis_doc_number": "80/2021/TT-BTC",
+          "effectiveness_status": "valid",
+          "download_url": "https://dichvucong.gov.vn/files/01-gtgt.docx",
+          "file_type": "docx",
+          "reader_node_uri": null,
+          "procedure_code": "1.000001",
+          "procedure_slug": "khai-thue-gtgt",
+          "procedure_name": "Khai thuế giá trị gia tăng",
+          "updated_at": "2026-12-20T00:00:00Z",
+          "as_of_date": "2026-12-20",
+          "file_name": "01-gtgt.docx",
+          "component_name": "Tờ khai thuế GTGT",
+          "preview_text": "CỘNG HÒA XÃ HỘI CHỦ NGHĨA VIỆT NAM...",
+          "legal_bases": [
+            {
+              "doc_uri": "vn/tt/2021/80-2021-tt-btc",
+              "doc_number": "80/2021/TT-BTC",
+              "doc_title": "Thông tư 80/2021/TT-BTC",
+              "effectiveness_status": "valid"
+            }
+          ],
+          "source_url": "https://dichvucong.gov.vn/p/home/dvc-chi-tiet-thu-tuc-hanh-chinh.html?ma_thu_tuc=1.000001"
+        }
+        """;
+
+    var capturedRest = new ConcurrentQueue<CapturedServerRequest>();
+    var listHits = 0;
+
+    await using var restServer = new LoopbackHttpServer((req, _) =>
+    {
+        capturedRest.Enqueue(req);
+        if (req.Method == "GET" && req.Path == "/v1/law/templates")
+        {
+            if (Interlocked.Increment(ref listHits) == 1)
+            {
+                return (503, """{"error":{"code":"INTERNAL_ERROR","message":"transient"}}""", []);
+            }
+
+            return (200, listJson, []);
+        }
+
+        if (req.Method == "GET" && req.Path == "/v1/law/templates/proc%3A1.000001_0")
+        {
+            return (200, detailJson, []);
+        }
+
+        return (404, """{"error":{"code":"NOT_FOUND","message":"not found"}}""", []);
+    });
+
+    using var client = new DosLawClient("dos_sk_test_key", new DosLawClientOptions
+    {
+        BaseUrl = restServer.BaseUrl + "/v1/law",
+        MaxRetries = 2,
+        RetryBaseDelay = TimeSpan.FromMilliseconds(1),
+    });
+
+    // 4. REST ListTemplatesAsync (verifies retry on 503 + query encoding)
+    var listed = await client.ListTemplatesAsync(new ListTemplatesRequest
+    {
+        Q = "GTGT",
+        Domain = "tax",
+        SourceType = TemplateSourceFilter.Procedure,
+        Status = TemplateStatusFilter.Valid,
+        AsOfDate = "2026-12-20",
+        Page = 1,
+        Limit = 20,
+    });
+    Assert.Equal(2, listHits, "ListTemplatesAsync should auto-retry on 503");
+    Assert.Equal(1, listed.Items.Count, "listed.Items.Count");
+    Assert.Equal("proc:1.000001_0", listed.Items[0].Id, "listed.Items[0].Id");
+    Assert.Equal(TemplateSourceType.ProcedureAttachment, listed.Items[0].SourceType, "SourceType");
+    Assert.Equal(TemplateEffectivenessStatus.Valid, listed.Items[0].EffectivenessStatus, "EffectivenessStatus");
+    Assert.Equal(TemplateFileType.Docx, listed.Items[0].FileType, "FileType");
+    Assert.Equal(1, listed.Pagination.TotalItems, "Pagination.TotalItems");
+    Assert.Equal(1, listed.CountsBySource?.Procedure ?? 0, "CountsBySource.Procedure");
+    Assert.Equal(2, listed.AvailableDomains.Count, "AvailableDomains.Count");
+
+    // 5. REST GetTemplateByIdAsync (verifies ':' encoded as %3A on wire + as_of_date query)
+    var detail = await client.GetTemplateByIdAsync("  proc:1.000001_0  ", asOfDate: "2026-12-20");
+    Assert.Equal("proc:1.000001_0", detail.Id, "detail.Id");
+    Assert.Equal("01-gtgt.docx", detail.FileName, "detail.FileName");
+    Assert.Equal(1, detail.LegalBases.Count, "detail.LegalBases.Count");
+    Assert.Equal("80/2021/TT-BTC", detail.LegalBases[0].DocNumber, "LegalBases[0].DocNumber");
+
+    var detail2 = await client.GetTemplateByIdAsync(new GetTemplateRequest { Id = "proc:1.000001_0" });
+    Assert.Equal("proc:1.000001_0", detail2.Id, "detail2.Id");
+
+    var detailReq = capturedRest.First(r => r.Path == "/v1/law/templates/proc%3A1.000001_0");
+    Assert.True(detailReq.RawQuery.Contains("as_of_date=2026-12-20", StringComparison.Ordinal), "as_of_date forwarded on wire");
+
+    // 6. MCP search_templates & get_template
+    var calledTools = new ConcurrentQueue<string>();
+    await using var mcpServer = new LoopbackHttpServer((req, _) =>
+    {
+        using var doc = JsonDocument.Parse(req.BodyText);
+        var root = doc.RootElement;
+        var method = root.GetProperty("method").GetString();
+        var id = root.TryGetProperty("id", out var idEl) && idEl.ValueKind == JsonValueKind.Number ? idEl.GetInt64() : 0;
+
+        if (method == "initialize")
+        {
+            return (200, $$"""{"jsonrpc":"2.0","id":{{id}},"result":{"protocolVersion":"2025-03-26","capabilities":{},"serverInfo":{"name":"mock","version":"1.0"} } }""",
+                [("Mcp-Session-Id", "sess-tpl-1")]);
+        }
+
+        if (method == "notifications/initialized")
+        {
+            return (202, "", []);
+        }
+
+        if (method == "tools/call")
+        {
+            var p = root.GetProperty("params");
+            var name = p.GetProperty("name").GetString()!;
+            calledTools.Enqueue(name);
+            if (name == "search_templates")
+            {
+                return (200, $$"""{"jsonrpc":"2.0","id":{{id}},"result":{"content":[{"type":"text","text":"ok"}],"structuredContent":{{listJson}} } }""", []);
+            }
+
+            if (name == "get_template")
+            {
+                return (200, $$"""{"jsonrpc":"2.0","id":{{id}},"result":{"content":[{"type":"text","text":"ok"}],"structuredContent":{{detailJson}} } }""", []);
+            }
+        }
+
+        return (400, """{"jsonrpc":"2.0","id":0,"error":{"code":-32601,"message":"unknown"}}""", []);
+    });
+
+    using var mcp = new DosLawMcpClient("dos_sk_test_key", new DosLawMcpClientOptions
+    {
+        Endpoint = mcpServer.BaseUrl + "/mcp/law",
+        MaxRetries = 0,
+    });
+    await mcp.InitializeAsync();
+
+    var mcpListRes = await mcp.SearchTemplatesAsync(new ListTemplatesRequest
+    {
+        Q = "GTGT",
+        SourceType = TemplateSourceFilter.Procedure,
+        Status = TemplateStatusFilter.Valid,
+    });
+    var mcpListed = mcpListRes.DeserializeStructured<TemplatesListResponse>();
+    Assert.Equal(1, mcpListed.Items.Count, "MCP search_templates Items.Count");
+
+    var mcpDetailRes = await mcp.GetTemplateAsync("proc:1.000001_0", asOfDate: "2026-12-20");
+    var mcpDetail = mcpDetailRes.DeserializeStructured<TemplateDetail>();
+    Assert.Equal("proc:1.000001_0", mcpDetail.Id, "MCP get_template Id");
+    Assert.True(calledTools.ToArray().SequenceEqual(["search_templates", "get_template"]), "MCP template tool names");
+
+    // 7. Strict client-side validation guards (REST & MCP)
+    await Assert.ThrowsAsync<ArgumentException>(() => client.ListTemplatesAsync(new ListTemplatesRequest { Q = new string('a', 201) }));
+    await Assert.ThrowsAsync<ArgumentException>(() => client.ListTemplatesAsync(new ListTemplatesRequest { Domain = new string('d', 161) }));
+    await Assert.ThrowsAsync<ArgumentException>(() => client.ListTemplatesAsync(new ListTemplatesRequest { SourceType = "invalid" }));
+    await Assert.ThrowsAsync<ArgumentException>(() => client.ListTemplatesAsync(new ListTemplatesRequest { Status = "not_yet_effective" }));
+    await Assert.ThrowsAsync<ArgumentException>(() => client.ListTemplatesAsync(new ListTemplatesRequest { AsOfDate = "2026-02-30" }));
+    await Assert.ThrowsAsync<ArgumentOutOfRangeException>(() => client.ListTemplatesAsync(new ListTemplatesRequest { Page = 0 }));
+    await Assert.ThrowsAsync<ArgumentOutOfRangeException>(() => client.ListTemplatesAsync(new ListTemplatesRequest { Page = 1001 }));
+    await Assert.ThrowsAsync<ArgumentOutOfRangeException>(() => client.ListTemplatesAsync(new ListTemplatesRequest { Limit = 0 }));
+    await Assert.ThrowsAsync<ArgumentOutOfRangeException>(() => client.ListTemplatesAsync(new ListTemplatesRequest { Limit = 101 }));
+    await Assert.ThrowsAsync<ArgumentException>(() => client.GetTemplateByIdAsync("bad:id"));
+    await Assert.ThrowsAsync<ArgumentException>(() => client.GetTemplateByIdAsync("proc:1.000001_0", asOfDate: "bad-date"));
+    await Assert.ThrowsAsync<ArgumentNullException>(() => client.GetTemplateByIdAsync((GetTemplateRequest)null!));
+    await Assert.ThrowsAsync<ArgumentException>(() => mcp.SearchTemplatesAsync(new ListTemplatesRequest { SourceType = "bad" }));
+    await Assert.ThrowsAsync<ArgumentException>(() => mcp.GetTemplateAsync("../etc/passwd"));
+    await Assert.ThrowsAsync<ArgumentNullException>(() => mcp.GetTemplateAsync((GetTemplateRequest)null!));
 }
 
 internal sealed class TestRunner
