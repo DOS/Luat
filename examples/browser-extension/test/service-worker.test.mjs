@@ -541,12 +541,17 @@ describe("service-worker.mjs — mocked chromeApi lifecycle", () => {
     assert.equal(res.response.ok, true);
     assert.equal(res.response.data.items[0].title, "Luật Doanh nghiệp 2020");
     assert.equal(fetchCalls.length, 1);
-    assert.equal(
-      fetchCalls[0].url,
-      "https://api.dos.ai/v1/law/search?q=Lu%E1%BA%ADt+Doanh+nghi%E1%BB%87p",
-    );
+    assert.equal(fetchCalls[0].url, "https://api.dos.ai/v1/law/search");
+    assert.equal(fetchCalls[0].init.method, "POST");
     assert.equal(fetchCalls[0].init.redirect, "error");
-    assert.equal(fetchCalls[0].init.headers["x-api-key"], "dos_sk_default_path_key");
+    assert.equal(fetchCalls[0].init.headers["Content-Type"], "application/json");
+    assert.equal(
+      fetchCalls[0].init.headers.Authorization,
+      "Bearer dos_sk_default_path_key",
+    );
+    assert.deepEqual(JSON.parse(fetchCalls[0].init.body), {
+      query: "Luật Doanh nghiệp",
+    });
   });
 
   it("exports pure URL validation, redaction, and session sanitization helpers", () => {

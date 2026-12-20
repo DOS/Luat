@@ -190,7 +190,6 @@ export function sanitizeForSession(value, depth = 0) {
  */
 async function performDefaultLookup({
   query,
-  mode,
   baseUrl,
   apiKey,
   fetchImpl = globalThis.fetch,
@@ -199,23 +198,24 @@ async function performDefaultLookup({
     throw new Error("Fetch API is unavailable for lookup.");
   }
 
-  const endpoint = new URL("/v1/law/search", `${baseUrl}/`);
-  endpoint.searchParams.set("q", query);
-  if (mode && mode !== "dos-law-auto") {
-    endpoint.searchParams.set("mode", mode);
-  }
-
-  const headers = { Accept: "application/json" };
+  const endpoint = new URL("v1/law/search", `${baseUrl}/`);
+  const headers = {
+    Accept: "application/json",
+    "Content-Type": "application/json",
+  };
   if (apiKey) {
-    headers["x-api-key"] = apiKey;
+    headers.Authorization = `Bearer ${apiKey}`;
   }
 
-  const controller = new AbortController();
   const response = await fetchImpl(endpoint.toString(), {
-    method: "GET",
+    method: "POST",
     headers,
+    body: JSON.stringify({ query }),
     redirect: "error",
-    signal: controller.signal,
+    signal:
+      typeof AbortSignal?.timeout === "function"
+        ? AbortSignal.timeout(15000)
+        : undefined,
   });
 
   if (!response.ok) {
