@@ -6,6 +6,22 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.26.0] - 2026-12-20
+
+### Added
+- **18-Tool AI Agent Frameworks Pack (LangGraph, AutoGen v0.4+, Haystack 2.x & Vercel AI SDK v6+):**
+  - **LangGraph 18-Tool Stateful Vietnamese Legal Agent (`examples/python/integration_langgraph.py`, `tests/test_integrations_langgraph.py`):** Added zero-dependency 4-node `StateGraph` (`research_laws_node`, `vbhn_and_risk_guard_node`, `precedents_and_templates_node`, `verify_citations_node`), all 18 canonical MCP tools (**13 Free read-only + 5 Paid**; 17 read-only + 1 write `subscribe_changes`), `build_langgraph_mcp_config`, fail-closed `HOLD`/`REFUSE` vendor risk gating, and explicit human approval on `subscribe_changes` (`#358`, PR `#366`).
+  - **Microsoft AutoGen v0.4+ 18-Tool Multi-Agent Legal Team (`examples/python/integration_autogen.py`, `tests/test_integrations_autogen.py`):** Added async `FunctionTool`-compatible `AutoGenLawToolkit`, 3-role `AutoGenLegalTeam` (`ResearcherAgent`, `CitationVerifierAgent`, `RiskAndTemplateAuditorAgent`), `McpWorkbench` (`StreamableHttpServerParams`) config builder, and fail-closed `APPROVE`/`HOLD`/`REFUSE` termination signals (`#359`, PR `#365`).
+  - **deepset Haystack 2.x 18-Tool Legal GraphRAG & `MCPToolset` (`examples/python/integration_haystack.py`, `tests/test_integrations_haystack.py`):** Added zero-dependency `HaystackLawToolset`, 3 `@component`-compatible GraphRAG pipeline nodes (`DosLawRetrieverComponent`, `CitationVerificationGateComponent`, `RegulatoryAndTemplateComponent`), `MCPToolset` (`StreamableHttpServerInfo`) builder, and out-of-band approval gating for `subscribe_changes` (`#360`, PR `#368`).
+  - **Agent Frameworks 18-Tool Streamable HTTP MCP Config Pack (`connectors/agent-frameworks/`, `tests/agent-frameworks-connectors.test.mjs`):** Added drop-in 18-tool Streamable HTTP MCP manifests (`langgraph-mcp.json`, `autogen-mcp-workbench.json`, `haystack-mcp-toolset.json`, `vercel-ai-sdk-mcp.json`) with bilingual READMEs and fail-closed `subscribe_changes` human-approval policy (`#362`, PR `#364`).
+- **Bilingual EN/VI GitBook Integration Guides (`docs/integrations/`, `docs/vi/`):** Published dedicated EN & VI GitBook guides for LangGraph (`langgraph.md` / `integrations-langgraph.md`), AutoGen v0.4+ (`autogen.md` / `integrations-autogen.md`), Haystack 2.x (`haystack.md` / `integrations-haystack.md`), and Vercel AI SDK v6+ (`vercel-ai-sdk.md` / `integrations-vercel-ai-sdk.md`), indexed in `docs/SUMMARY.md` & `docs/vi/SUMMARY.md` (`#363`).
+
+### Changed
+- **Vercel AI SDK v6+ Upgrade (`examples/typescript/integration-vercel-ai.ts`, `tests/vercel-ai-sdk-integration.test.mjs`):** Upgraded starter and docs to Vercel AI SDK v6 (`ToolLoopAgent`, `Output.object()`, `stepCountIs(6)`, `tool({ description, inputSchema, execute })`, `toUIMessageStreamResponse()`, `@ai-sdk/mcp` Streamable HTTP, AI Gateway model IDs) with all 18 canonical MCP tools and fail-closed `validateGroundedLegalAnswer` (`#361`, PR `#367`).
+- **CI Wiring, GitBook EN/VI Sync, Docs Portal Rebuild & Atomic `0.26.0` Prep (`0.25.0 -> 0.26.0`):**
+  - Wired `tests/agent-frameworks-connectors.test.mjs` and Python `-W error` suites (`test_integrations_langgraph.py`, `test_integrations_autogen.py`, `test_integrations_haystack.py`) into `.github/workflows/ci.yml` (`#363`).
+  - Synced `docs/en/**` via `scripts/sync-gitbook-docs.mjs --write`, rebuilt Docs Portal `site/**` via `scripts/build-docs-site.mjs`, updated README/ROADMAP/PUBLISHING/examples/connectors docs, and atomically bumped all 17+ version anchors + starter/connector/extension manifests to `0.26.0` (`#363`).
+
 ## [0.25.0] - 2026-12-20
 
 ### Added

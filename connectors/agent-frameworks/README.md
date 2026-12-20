@@ -2,7 +2,7 @@
 
 > **Language / Ngôn ngữ:** English | [Tiếng Việt](./README.vi.md)
 
-Drop-in **18-tool Streamable HTTP MCP** (`https://api.dos.ai/mcp/law`, `MCP-Protocol-Version: 2025-03-26`) configuration manifests (`Apache-2.0`, `v0.25.0`) for **LangGraph**, **AutoGen v0.4+**, **Haystack 2.x**, and **Vercel AI SDK v6+** connecting directly to **[Luat.app API & MCP](https://luat.app/api-mcp)**.
+Drop-in **18-tool Streamable HTTP MCP** (`https://api.dos.ai/mcp/law`, `MCP-Protocol-Version: 2025-03-26`) configuration manifests (`Apache-2.0`, `v0.26.0`) for **LangGraph**, **AutoGen v0.4+**, **Haystack 2.x**, and **Vercel AI SDK v6+** connecting directly to **[Luat.app API & MCP](https://luat.app/api-mcp)**.
 
 | File | Framework & Package | Client Class / Function |
 |---|---|---|

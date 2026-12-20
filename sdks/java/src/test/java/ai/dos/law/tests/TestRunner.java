@@ -104,7 +104,7 @@ public final class TestRunner {
     // -------------------------------------------------------------------------
 
     private static void testConstants() {
-        assertEquals("0.25.0", LawConstants.SDK_VERSION, "SDK_VERSION");
+        assertEquals("0.26.0", LawConstants.SDK_VERSION, "SDK_VERSION");
         assertEquals("https://api.dos.ai/v1/law", LawConstants.DEFAULT_BASE_URL, "DEFAULT_BASE_URL");
         assertEquals("https://api.dos.ai/mcp/law", LawConstants.DEFAULT_MCP_URL, "DEFAULT_MCP_URL");
         assertEquals("2025-03-26", LawConstants.MCP_PROTOCOL_VERSION, "MCP_PROTOCOL_VERSION");

@@ -2,7 +2,7 @@
 
 > **Ngôn ngữ / Language:** Tiếng Việt | [English](../integrations/README.md)
 
-Kết nối trực tiếp **[Luat.app API & MCP](https://luat.app/api-mcp)** qua gateway thống nhất **`api.dos.ai`** (**1 tên miền gốc `api.dos.ai` + 1 API key `dos_sk_...`** trên toàn hệ sinh thái DOS, thay thế tên miền cũ `law.dos.ai`) vào các AI framework phổ biến (**Vercel AI SDK**, **LangChain / LangGraph**, **OpenAI Agents SDK**, **CrewAI**, **LlamaIndex**, **Google ADK**, **PydanticAI**, **Claude Agent SDK**) hoặc các vòng lặp agent không phụ thuộc ngoài để tra cứu pháp luật Việt Nam có kiểm chứng hiệu lực theo thời điểm (*point-in-time*) và chống bịa đặt trích dẫn.
+Kết nối trực tiếp **[Luat.app API & MCP](https://luat.app/api-mcp)** qua gateway thống nhất **`api.dos.ai`** (**1 tên miền gốc `api.dos.ai` + 1 API key `dos_sk_...`** trên toàn hệ sinh thái DOS) vào các AI framework phổ biến (**Vercel AI SDK v6+**, **LangChain**, **LangGraph**, **Microsoft AutoGen v0.4+**, **deepset Haystack 2.x**, **OpenAI Agents SDK**, **CrewAI**, **LlamaIndex**, **Google ADK**, **PydanticAI**, **Claude Agent SDK**) hoặc các vòng lặp agent không phụ thuộc ngoài để tra cứu pháp luật Việt Nam có kiểm chứng hiệu lực theo thời điểm (*point-in-time*) và chống bịa đặt trích dẫn (**18 công cụ MCP**: 13 Free chỉ đọc + 5 Paid).
 
 ---
 
@@ -13,7 +13,7 @@ Kết nối trực tiếp **[Luat.app API & MCP](https://luat.app/api-mcp)** qua
 | **Streamable HTTP MCP** (`https://api.dos.ai/mcp/law`, `MCP 2025-03-26`) | 13 IDE/Desktop/CLI agent cục bộ (Claude, Cursor, Windsurf, Zed, Cline, JetBrains AI, Cherry Studio, Antigravity, Gemini CLI, Codex CLI, VS Code, DOSClaw), `@ai-sdk/mcp`, `MCPServerStreamableHttp` | JSON-RPC 2.0 qua Streamable HTTP + `Authorization: Bearer dos_sk_...` |
 | **SDK Tool Adapters** (`@dos.ai/law` TS / `dos-law` Python) | Kiểm soát chặt schema, lọc công cụ Free/Paid, tích hợp pipeline/backend hoặc kiểm tra offline | REST v1 (`https://api.dos.ai/v1/law/*`) + `createLawToolMap`, `createLawToolExecutor`, `get_law_tool_definitions`, `to_openai_tools`, `execute_law_tool`, `async_execute_law_tool` |
 
-> **Bảo mật thuê bao (`tenant_org_id`):** Quyền sở hữu tổ chức luôn được gắn phía server từ `DOS_API_KEY` / `DOS.Me` token. Các adapter công cụ của `@dos.ai/law` và `dos-law` tự động loại bỏ `tenant_org_id` nếu model cố truyền vào `subscribe_changes`.
+> **Bảo mật thuê bao (Server-Bound Tenant Isolation):** Quyền sở hữu tổ chức luôn được gắn phía server từ `DOS_API_KEY` / `DOS.Me` token — không bao giờ truyền mã tổ chức thuê bao trong tham số công cụ. `subscribe_changes` là công cụ ghi duy nhất và luôn yêu cầu phê duyệt tường minh từ con người.
 
 ---
 
@@ -22,7 +22,7 @@ Kết nối trực tiếp **[Luat.app API & MCP](https://luat.app/api-mcp)** qua
 Luôn cấu hình `system prompt` và bộ lọc công cụ (`includePaid` / `include_paid`) theo mục đích của agent:
 
 - **Knowledge Agent (Hỏi đáp, nghiên cứu pháp lý):**
-  - Dùng bộ 9 công cụ miễn phí chỉ đọc (`includePaid: false` / `include_paid=False`).
+  - Dùng bộ **13 công cụ miễn phí chỉ đọc** (`includePaid: false` / `include_paid=False`).
   - Luôn đi theo chuỗi: `search_laws` → `check_effectiveness` → `verify_citation`.
   - Mọi trích dẫn cần nêu rõ `doc_number`, `node_uri`, `version_id`, `effectiveness_at_date` và `official_url`.
   - Nếu `confidence == "insufficient_evidence"`, bắt buộc từ chối rõ ràng và không suy đoán.
@@ -34,42 +34,29 @@ Xem thêm mẫu prompt tiếng Việt/tiếng Anh sẵn dùng tại [`../integra
 
 ---
 
-## 3. Vercel AI SDK (TypeScript — `@dos.ai/law`)
+## 3. Vercel AI SDK v6+ (TypeScript — `@dos.ai/law` & `@ai-sdk/mcp`)
 
-`@dos.ai/law` cung cấp sẵn `createLawToolMap(client, options)` và `createLawToolExecutor(client, options)` đồng bộ 1:1 với 16 công cụ chuẩn của `api.dos.ai`. Mỗi phần tử trong `createLawToolMap` đã khớp sẵn cấu trúc `{ description, inputSchema, execute }` để gắn thẳng vào hàm `tool()` và `jsonSchema()` của Vercel AI SDK (`ai`):
+`@dos.ai/law` cung cấp sẵn `createLawToolMap(client, options)` và `createLawToolExecutor(client, options)` đồng bộ 1:1 với **18 công cụ MCP chuẩn** của `api.dos.ai` (**13 công cụ Free chỉ đọc + 5 công cụ Paid**). Template [`examples/typescript/integration-vercel-ai.ts`](../../examples/typescript/integration-vercel-ai.ts) nâng cấp đầy đủ lên Vercel AI SDK v6 (`ToolLoopAgent`, `Output.object()`, `stepCountIs(6)`, `tool({ description, inputSchema, execute })`, `toUIMessageStreamResponse()` và `@ai-sdk/mcp`):
 
 ```ts
-import { generateText, jsonSchema, stepCountIs, tool } from "ai";
-import { DosLawClient, createLawToolMap } from "@dos.ai/law";
+import { Output, ToolLoopAgent, jsonSchema, stepCountIs, tool } from "ai";
+import { DosLawClient } from "@dos.ai/law";
+import { createVercelAiToolLoopAgent } from "./examples/typescript/integration-vercel-ai.js";
 
 const law = new DosLawClient({ apiKey: process.env.DOS_API_KEY! });
-const rawTools = createLawToolMap(law, { includePaid: false }); // 9 công cụ Free chỉ đọc
-
-const lawTools = Object.fromEntries(
-  Object.entries(rawTools).map(([name, def]) => [
-    name,
-    tool({
-      description: def.description,
-      inputSchema: jsonSchema(def.inputSchema),
-      execute: def.execute,
-    }),
-  ])
+const { agent } = createVercelAiToolLoopAgent(
+  law,
+  { ToolLoopAgent, Output, stepCountIs, tool, jsonSchema },
+  { model: "google/gemini-2.5-pro", maxStepCount: 6 }
 );
 
-const result = await generateText({
-  model: "google/gemini-2.5-pro",
-  stopWhen: stepCountIs(6),
-  system:
-    "Luôn dùng search_laws, check_effectiveness và verify_citation. Nếu confidence là insufficient_evidence, hãy từ chối rõ ràng.",
+const result = await agent.generate({
   prompt:
     "Ngày 31/12/2025, hóa đơn điện tử khởi tạo từ máy tính tiền theo Nghị định 123/2020/NĐ-CP áp dụng thế nào?",
-  tools: lawTools,
 });
 ```
 
-### Chạy mẫu tích hợp Vercel AI SDK (`examples/typescript/integration-vercel-ai.ts`)
-
-Template [`examples/typescript/integration-vercel-ai.ts`](../../examples/typescript/integration-vercel-ai.ts) minh họa `buildVercelAiLawTools`, `bindVercelAiSdkTools` và chính sách chặn công cụ Paid khi `includePaid: false`, hỗ trợ kiểm thử ngay không cần cài gói `ai` hay khóa thật:
+### Chạy mẫu tích hợp Vercel AI SDK v6+ (`examples/typescript/integration-vercel-ai.ts`)
 
 ```bash
 # Build @dos.ai/law cục bộ một lần
@@ -82,7 +69,7 @@ node --experimental-strip-types examples/typescript/integration-vercel-ai.ts --o
 DOS_API_KEY="dos_sk_..." node --experimental-strip-types examples/typescript/integration-vercel-ai.ts
 ```
 
-Xem thêm chi tiết về `@ai-sdk/mcp` tại [`../integrations/vercel-ai-sdk.md`](../integrations/vercel-ai-sdk.md).
+Xem hướng dẫn đầy đủ tại [`integrations-vercel-ai-sdk.md`](./integrations-vercel-ai-sdk.md) ([English](../integrations/vercel-ai-sdk.md)).
 
 ---
 
@@ -123,7 +110,17 @@ PYTHONPATH=sdks/python/src python3 examples/python/integration_langchain.py --of
 DOS_API_KEY="dos_sk_..." PYTHONPATH=sdks/python/src python3 examples/python/integration_langchain.py
 ```
 
-Xem thêm hướng dẫn LangGraph verification edge tại [`../integrations/langchain.md`](../integrations/langchain.md).
+Xem hướng dẫn chuyên sâu cho **LangGraph** (đồ thị 4 node, 18 công cụ MCP, `langchain-mcp-adapters`) tại [`integrations-langgraph.md`](./integrations-langgraph.md) ([English](../integrations/langgraph.md)), và hướng dẫn nhanh LangChain tại [`../integrations/langchain.md`](../integrations/langchain.md).
+
+---
+
+## 4b. LangGraph, Microsoft AutoGen v0.4+ & deepset Haystack 2.x (18 Công cụ MCP)
+
+| Framework | Starter Python (`--offline` & Live) | Cấu hình Streamable HTTP MCP | Hướng dẫn chi tiết |
+|---|---|---|---|
+| **LangGraph** | [`examples/python/integration_langgraph.py`](../../examples/python/integration_langgraph.py) | [`connectors/agent-frameworks/langgraph-mcp.json`](../../connectors/agent-frameworks/langgraph-mcp.json) | [`integrations-langgraph.md`](./integrations-langgraph.md) · [English](../integrations/langgraph.md) |
+| **Microsoft AutoGen v0.4+** | [`examples/python/integration_autogen.py`](../../examples/python/integration_autogen.py) | [`connectors/agent-frameworks/autogen-mcp-workbench.json`](../../connectors/agent-frameworks/autogen-mcp-workbench.json) | [`integrations-autogen.md`](./integrations-autogen.md) · [English](../integrations/autogen.md) |
+| **deepset Haystack 2.x** | [`examples/python/integration_haystack.py`](../../examples/python/integration_haystack.py) | [`connectors/agent-frameworks/haystack-mcp-toolset.json`](../../connectors/agent-frameworks/haystack-mcp-toolset.json) | [`integrations-haystack.md`](./integrations-haystack.md) · [English](../integrations/haystack.md) |
 
 ---
 
@@ -283,9 +280,13 @@ Nếu bạn muốn gọi trực tiếp OpenAI, Anthropic Claude hoặc Google Ge
 - [AI Agent & Framework Integration Guides (English)](../integrations/README.md)
 - [Hướng dẫn bắt đầu nhanh (Tiếng Việt)](./quickstart.md)
 - [Xác thực & Bảo mật Webhook (Tiếng Việt)](./authentication.md)
-- [Tài liệu tham chiếu 16 công cụ MCP (`MCP 2025-03-26`, Tiếng Việt)](./mcp-tools.md)
+- [Tài liệu tham chiếu 18 công cụ MCP (`MCP 2025-03-26`, Tiếng Việt)](./mcp-tools.md)
 - [Đặc tả Canonical URI (Tiếng Việt)](./canonical-uri.md)
 - [Đặc tả EvidencePack, Lỗi chuẩn & Webhook (Tiếng Việt)](./evidence-pack.md)
+- [Hướng dẫn tích hợp Vercel AI SDK v6+ (Tiếng Việt)](./integrations-vercel-ai-sdk.md) · [English](../integrations/vercel-ai-sdk.md)
+- [Hướng dẫn tích hợp LangGraph (Tiếng Việt)](./integrations-langgraph.md) · [English](../integrations/langgraph.md)
+- [Hướng dẫn tích hợp Microsoft AutoGen v0.4+ (Tiếng Việt)](./integrations-autogen.md) · [English](../integrations/autogen.md)
+- [Hướng dẫn tích hợp deepset Haystack 2.x (Tiếng Việt)](./integrations-haystack.md) · [English](../integrations/haystack.md)
 - [Hướng dẫn tích hợp CrewAI (Tiếng Việt)](./integrations-crewai.md) · [English](../integrations/crewai.md)
 - [Hướng dẫn tích hợp LlamaIndex (Tiếng Việt)](./integrations-llamaindex.md) · [English](../integrations/llamaindex.md)
 - [Hướng dẫn tích hợp Google ADK (Tiếng Việt)](./integrations-google-adk.md) · [English](../integrations/google-adk.md)

@@ -14,7 +14,7 @@ Chào mừng bạn đến với **Trung tâm Tài liệu chính thức của Lua
 
 ---
 
-## Toàn cảnh Hệ sinh thái (`v0.25.0`)
+## Toàn cảnh Hệ sinh thái (`v0.26.0`)
 
 | Nhóm năng lực | Quy mô hiện có | Tài liệu chi tiết |
 |---|---|---|
@@ -55,7 +55,7 @@ Chào mừng bạn đến với **Trung tâm Tài liệu chính thức của Lua
 
 ### MCP, Tích hợp AI Framework & Chuẩn Kỹ thuật
 - [Tài liệu 18 công cụ MCP (`mcp-tools.md`)](./mcp-tools.md) & [Official MCP Registry (`mcp-registry.md`)](./mcp-registry.md)
-- [Tích hợp AI Framework (`integrations.md`)](./integrations.md): [Claude Agent SDK](./integrations-claude-agent-sdk.md) · [CrewAI](./integrations-crewai.md) · [LlamaIndex](./integrations-llamaindex.md) · [Google ADK](./integrations-google-adk.md) · [PydanticAI](./integrations-pydantic-ai.md)
+- [Tích hợp AI Framework (`integrations.md`)](./integrations.md): [Vercel AI SDK v6+](./integrations-vercel-ai-sdk.md) · [LangGraph](./integrations-langgraph.md) · [AutoGen v0.4+](./integrations-autogen.md) · [Haystack 2.x](./integrations-haystack.md) · [Claude Agent SDK](./integrations-claude-agent-sdk.md) · [CrewAI](./integrations-crewai.md) · [LlamaIndex](./integrations-llamaindex.md) · [Google ADK](./integrations-google-adk.md) · [PydanticAI](./integrations-pydantic-ai.md)
 - [Canonical ELI/AKN URI (`canonical-uri.md`)](./canonical-uri.md) · [Đặc tả `EvidencePack` (`evidence-pack.md`)](./evidence-pack.md)
 - [Pre-commit Hook kiểm toán trích dẫn (`pre-commit.md`)](./pre-commit.md) · [Giám sát Production & OpenTelemetry (`observability.md`)](./observability.md) · [Phát hành Đa Registry (`PUBLISHING.md`)](./PUBLISHING.md)
 

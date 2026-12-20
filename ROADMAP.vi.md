@@ -19,7 +19,7 @@ Tài liệu này theo dõi lộ trình phát triển của **Hệ sinh thái M�
 
 ---
 
-## Các cột mốc đã phát hành (`v0.1.0` – `v0.25.0`)
+## Các cột mốc đã phát hành (`v0.1.0` – `v0.26.0`)
 
 ### `v0.1.0` (2026-12-11) — Nền tảng Đặc tả, MCP, SDK TypeScript/Python & Conformance
 - Thiết lập cấu trúc repository Closed Core + Open Ecosystem (`Apache-2.0`) và kiểm tra ranh giới tự động.
@@ -297,6 +297,19 @@ Toàn bộ các hạng mục của đợt phát hành `v0.8.0` đã hoàn tất 
 | **Rust SDK (`dos-law`) `GET /catalog` `q` + `degraded` (`sdks/rust/`)** | [`#350`](https://github.com/DOS/Luat/issues/350) (PR `#353`) | **Shipped:** Bổ sung `#![forbid(unsafe_code)]` kiểm tra/cắt `q` (`CATALOG_QUERY_MAX_LENGTH = 160`), cờ `degraded` và runner conformance. |
 | **Ranh giới Migration DB liên repo `DOS/DOS.Me` `#3084`/`#3083` (`docs/product-owner-config.md`)** | [`#321`](https://github.com/DOS/Luat/issues/321) | **Shipped:** Áp dụng quy trình Self-Serve PR Gatekeeper (`DOS/DOS.Me#3084`) & tự phát hiện kiểm thử pgTAP (`DOS/DOS.Me#3083`), giữ nguyên ranh giới 0-DB Closed Core của `DOS/Luat` và cập nhật ghi chú phát hành OIDC theo tag. |
 | **Wave `v0.25.0` Đồng bộ OpenAPI, Conformance 7 SDK (`enableCatalogQuery: true`), GitBook/Docs Portal & chuẩn bị `0.25.0`** | [`#351`](https://github.com/DOS/Luat/issues/351) | **Shipped:** Cập nhật `docs/openapi-v1.yaml` & `connectors/chatgpt/openapi-custom-gpt.json`, dựng lại `collections/**`, bật `enableCatalogQuery: true` trên `scripts/run-conformance.mjs`, đồng bộ `docs/en/**` & `site/**`, và nâng toàn bộ 17+ điểm neo phiên bản + manifest starter/extension lên `0.25.0`. |
+
+---
+
+### `v0.26.0` (2026-12-20) — Gói Tích hợp 18 Công cụ cho AI Agent Frameworks (LangGraph, AutoGen v0.4+, Haystack 2.x & Vercel AI SDK v6+)
+
+| Hạng mục | Issue | Phạm vi & Trạng thái |
+| --- | --- | --- |
+| **Starter LangGraph 18 công cụ có trạng thái (`examples/python/integration_langgraph.py`)** | [`#358`](https://github.com/DOS/Luat/issues/358) (PR `#366`) | **Shipped:** Đồ thị `StateGraph` 4 node không phụ thuộc ngoài (`research_laws_node`, `vbhn_and_risk_guard_node`, `precedents_and_templates_node`, `verify_citations_node`), đủ 18 công cụ MCP (13 Free + 5 Paid), `build_langgraph_mcp_config`, cổng `HOLD`/`REFUSE` & phê duyệt `subscribe_changes`, và `tests/test_integrations_langgraph.py`. |
+| **Đội Đa Tác Tử Microsoft AutoGen v0.4+ 18 công cụ (`examples/python/integration_autogen.py`)** | [`#359`](https://github.com/DOS/Luat/issues/359) (PR `#365`) | **Shipped:** `AutoGenLawToolkit` bất đồng bộ tương thích `FunctionTool`, đội 3 vai trò `AutoGenLegalTeam` (`ResearcherAgent`, `CitationVerifierAgent`, `RiskAndTemplateAuditorAgent`), cấu hình `McpWorkbench` (`StreamableHttpServerParams`), tín hiệu `APPROVE`/`HOLD`/`REFUSE` và `tests/test_integrations_autogen.py`. |
+| **Pipeline Legal GraphRAG deepset Haystack 2.x & `MCPToolset` (`examples/python/integration_haystack.py`)** | [`#360`](https://github.com/DOS/Luat/issues/360) (PR `#368`) | **Shipped:** `HaystackLawToolset`, 3 component `@component` GraphRAG (`DosLawRetrieverComponent`, `CitationVerificationGateComponent`, `RegulatoryAndTemplateComponent`), trình tạo `MCPToolset` (`StreamableHttpServerInfo`), phê duyệt ngoài luồng cho `subscribe_changes` và `tests/test_integrations_haystack.py`. |
+| **Nâng cấp Vercel AI SDK v6+ `ToolLoopAgent` & `@ai-sdk/mcp` (`examples/typescript/integration-vercel-ai.ts`)** | [`#361`](https://github.com/DOS/Luat/issues/361) (PR `#367`) | **Shipped:** Nâng cấp lên AI SDK v6 (`ToolLoopAgent`, `Output.object()`, `stepCountIs(6)`, `tool({ description, inputSchema, execute })`, `toUIMessageStreamResponse()`, `@ai-sdk/mcp`), đủ 18 công cụ MCP, hậu kiểm `validateGroundedLegalAnswer` và `tests/vercel-ai-sdk-integration.test.mjs`. |
+| **Bộ cấu hình Streamable HTTP MCP 18 công cụ (`connectors/agent-frameworks/`)** | [`#362`](https://github.com/DOS/Luat/issues/362) (PR `#364`) | **Shipped:** 4 manifest MCP Streamable HTTP (`langgraph-mcp.json`, `autogen-mcp-workbench.json`, `haystack-mcp-toolset.json`, `vercel-ai-sdk-mcp.json`), README song ngữ, chính sách phê duyệt `subscribe_changes` fail-closed và `tests/agent-frameworks-connectors.test.mjs`. |
+| **Wave `v0.26.0` Hướng dẫn GitBook song ngữ, CI Wiring, Đồng bộ GitBook/Docs Portal & chuẩn bị `0.26.0`** | [`#363`](https://github.com/DOS/Luat/issues/363) | **Shipped:** Xuất bản hướng dẫn GitBook song ngữ EN/VI cho LangGraph, AutoGen v0.4+, Haystack 2.x & Vercel AI SDK v6+, gắn đủ 4 bộ test Stage A còn lại vào CI, đồng bộ `docs/en/**` & `site/**`, và nâng toàn bộ 17+ điểm neo phiên bản + manifest starter/connector/extension lên `0.26.0`. |
 
 ---
 

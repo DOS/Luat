@@ -1,6 +1,8 @@
-# LangChain / LangGraph Integration (`dos-law`)
+# LangChain Integration (`dos-law`)
 
-Wrap `dos-law` into LangChain / LangGraph tools to ground Vietnamese legal Q&A and enforce deterministic post-verification before responding to end users.
+> **Dedicated LangGraph Guide:** For stateful 4-node `StateGraph` legal agents, all **18 canonical MCP tools** (13 Free read-only + 5 Paid), `VBHN` & invoice risk gating, and `langchain-mcp-adapters` Streamable HTTP MCP config, see [`./langgraph.md`](./langgraph.md) ([Tiếng Việt](../vi/integrations-langgraph.md)) and [`examples/python/integration_langgraph.py`](../../examples/python/integration_langgraph.py).
+
+Wrap `dos-law` (all 18 canonical MCP tools via `get_law_tool_definitions` / `execute_law_tool`, or individual `@tool` functions) into LangChain tools to ground Vietnamese legal Q&A and enforce deterministic post-verification before responding to end users.
 
 ```python
 import json

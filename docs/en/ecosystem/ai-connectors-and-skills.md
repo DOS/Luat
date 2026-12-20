@@ -37,7 +37,8 @@ npx skills add DOS/Luat
 
 ---
 
-## 3. 13 Local MCP Clients & 8 AI Agent Frameworks
+## 3. 13 Local MCP Clients, Agent Framework MCP Packs & 11 AI Agent Frameworks
 
 - **13 Local MCP Clients:** Claude Desktop, Claude Code, Gemini CLI, OpenAI Codex CLI, VS Code Copilot, Cursor, Windsurf, Zed, Cline / Roo Code, JetBrains AI, Cherry Studio, Antigravity, and OpenClaw / DOSClaw — see [13 Local MCP Clients](../integrations/mcp-clients.md).
-- **8 AI Agent Frameworks:** Vercel AI SDK, OpenAI Agents SDK, LangChain / LangGraph, CrewAI, LlamaIndex, Google ADK, PydanticAI, and Claude Agent SDK — see [AI Agent & Framework Integrations](../integrations/README.md).
+- **18-Tool Agent Framework MCP Configs:** Drop-in Streamable HTTP MCP manifests (`https://api.dos.ai/mcp/law`) for **LangGraph**, **AutoGen v0.4+**, **Haystack 2.x**, and **Vercel AI SDK v6+** in [`connectors/agent-frameworks/`](https://github.com/DOS/Luat/tree/main/connectors/agent-frameworks).
+- **11 AI Agent Frameworks:** Vercel AI SDK v6+, LangGraph, Microsoft AutoGen v0.4+, deepset Haystack 2.x, OpenAI Agents SDK, LangChain, CrewAI, LlamaIndex, Google ADK, PydanticAI, and Claude Agent SDK — see [AI Agent & Framework Integrations](../integrations/README.md).
