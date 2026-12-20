@@ -55,11 +55,22 @@ from .types import (
     QualityTier,
     SearchInScope,
     SubscribeChangesResponse,
+    TEMPLATE_SOURCE_FILTERS,
+    TEMPLATE_STATUS_FILTERS,
+    TemplateDetail,
+    TemplateSourceFilter,
+    TemplateStatusFilter,
+    TemplatesListResponse,
     TenantAnnotation,
     WatchDeliveryMode,
     WatchSubscriptionScope,
 )
-from .uri import is_valid_case_law_slug, is_valid_document_uri, is_valid_node_uri
+from .uri import (
+    is_valid_case_law_slug,
+    is_valid_document_uri,
+    is_valid_node_uri,
+    is_valid_template_id,
+)
 
 
 @dataclass(frozen=True)
@@ -248,6 +259,8 @@ def _build_browse_catalog_query(
 
 _CASE_LAW_DOMAIN_SET = frozenset(CASE_LAW_DOMAINS)
 _CASE_LAW_STATUS_SET = frozenset(CASE_LAW_STATUSES)
+_TEMPLATE_SOURCE_FILTER_SET = frozenset(TEMPLATE_SOURCE_FILTERS)
+_TEMPLATE_STATUS_FILTER_SET = frozenset(TEMPLATE_STATUS_FILTERS)
 
 
 def _validate_case_law_slug(slug: str) -> str:
@@ -256,6 +269,85 @@ def _validate_case_law_slug(slug: str) -> str:
             "slug must be a lowercase kebab-case ASCII string between 1 and 160 characters."
         )
     return slug.strip()
+
+
+def _validate_template_id(template_id: str) -> str:
+    if not isinstance(template_id, str) or not is_valid_template_id(template_id):
+        raise ValueError(
+            "id must match ^(?:proc|app):[A-Za-z0-9][A-Za-z0-9._-]{0,190}$ (5..200 chars)."
+        )
+    return template_id.strip()
+
+
+def _build_list_templates_params(
+    *,
+    q: str | None = None,
+    domain: str | None = None,
+    source_type: TemplateSourceFilter | None = None,
+    status: TemplateStatusFilter | None = None,
+    as_of_date: str | None = None,
+    page: int | None = None,
+    limit: int | None = None,
+) -> dict[str, Any]:
+    """Build and validate query/tool parameters for Official Legal Templates list/search."""
+    params: dict[str, Any] = {}
+    if q is not None:
+        if not isinstance(q, str):
+            raise ValueError("q must be a string.")
+        cleaned_q = q.strip()
+        if len(cleaned_q) < 1 or len(cleaned_q) > 200:
+            raise ValueError("q must be between 1 and 200 characters after trimming.")
+        params["q"] = cleaned_q
+    if domain is not None:
+        if not isinstance(domain, str):
+            raise ValueError("domain must be a string.")
+        cleaned_domain = domain.strip()
+        if len(cleaned_domain) < 1 or len(cleaned_domain) > 160:
+            raise ValueError(
+                "domain must be between 1 and 160 characters after trimming."
+            )
+        params["domain"] = cleaned_domain
+    if source_type is not None:
+        if (
+            not isinstance(source_type, str)
+            or source_type.strip() not in _TEMPLATE_SOURCE_FILTER_SET
+        ):
+            raise ValueError(
+                f"source_type must be one of: {', '.join(TEMPLATE_SOURCE_FILTERS)}."
+            )
+        params["source_type"] = source_type.strip()
+    if status is not None:
+        if (
+            not isinstance(status, str)
+            or status.strip() not in _TEMPLATE_STATUS_FILTER_SET
+        ):
+            raise ValueError(
+                f"status must be one of: {', '.join(TEMPLATE_STATUS_FILTERS)}."
+            )
+        params["status"] = status.strip()
+    if as_of_date is not None:
+        params["as_of_date"] = _validate_iso_date(
+            as_of_date, field_name="as_of_date"
+        )
+    if page is not None:
+        if (
+            isinstance(page, bool)
+            or not isinstance(page, int)
+            or page < 1
+            or page > 1000
+        ):
+            raise ValueError("page must be an integer between 1 and 1000.")
+        params["page"] = page
+    if limit is not None:
+        if (
+            isinstance(limit, bool)
+            or not isinstance(limit, int)
+            or limit < 1
+            or limit > 100
+        ):
+            raise ValueError("limit must be an integer between 1 and 100.")
+        params["limit"] = limit
+    return params
 
 
 def _build_case_law_search_params(
@@ -658,6 +750,57 @@ class DosLawClient:
             f"/case-law/{encoded}",
             retryable=True,
         )
+
+    def list_templates(
+        self,
+        *,
+        q: str | None = None,
+        domain: str | None = None,
+        source_type: TemplateSourceFilter | None = None,
+        status: TemplateStatusFilter | None = None,
+        as_of_date: str | None = None,
+        page: int | None = None,
+        limit: int | None = None,
+    ) -> TemplatesListResponse:
+        query = _build_list_templates_params(
+            q=q,
+            domain=domain,
+            source_type=source_type,
+            status=status,
+            as_of_date=as_of_date,
+            page=page,
+            limit=limit,
+        )
+        return self._request(
+            "GET",
+            "/templates",
+            query=query or None,
+            retryable=True,
+        )
+
+    def get_template_by_id(
+        self, id: str, *, as_of_date: str | None = None
+    ) -> TemplateDetail:
+        validated_id = _validate_template_id(id)
+        query: dict[str, Any] | None = None
+        if as_of_date is not None:
+            query = {
+                "as_of_date": _validate_iso_date(
+                    as_of_date, field_name="as_of_date"
+                )
+            }
+        encoded = urllib.parse.quote(validated_id, safe="")
+        return self._request(
+            "GET",
+            f"/templates/{encoded}",
+            query=query,
+            retryable=True,
+        )
+
+    def get_template(
+        self, id: str, *, as_of_date: str | None = None
+    ) -> TemplateDetail:
+        return self.get_template_by_id(id, as_of_date=as_of_date)
 
     def get_article(
         self, *, node_uri: str, as_of_date: str | None = None

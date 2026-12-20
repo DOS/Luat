@@ -516,6 +516,127 @@ class GetCaseLawPrecedentInput(TypedDict):
     slug: str
 
 
+TemplateSourceType = Literal["procedure_attachment", "statutory_appendix"]
+TEMPLATE_SOURCE_TYPES: tuple[TemplateSourceType, ...] = (
+    "procedure_attachment",
+    "statutory_appendix",
+)
+
+TemplateSourceFilter = Literal["all", "procedure", "appendix"]
+TEMPLATE_SOURCE_FILTERS: tuple[TemplateSourceFilter, ...] = (
+    "all",
+    "procedure",
+    "appendix",
+)
+
+TemplateEffectivenessStatus = Literal[
+    "valid", "amended", "expired", "not_yet_effective", "unknown"
+]
+TEMPLATE_EFFECTIVENESS_STATUSES: tuple[TemplateEffectivenessStatus, ...] = (
+    "valid",
+    "amended",
+    "expired",
+    "not_yet_effective",
+    "unknown",
+)
+
+TemplateStatusFilter = Literal["all", "valid", "amended", "expired"]
+TEMPLATE_STATUS_FILTERS: tuple[TemplateStatusFilter, ...] = (
+    "all",
+    "valid",
+    "amended",
+    "expired",
+)
+
+TemplateFileType = Literal["docx", "doc", "pdf", "html"]
+TEMPLATE_FILE_TYPES: tuple[TemplateFileType, ...] = (
+    "docx",
+    "doc",
+    "pdf",
+    "html",
+)
+
+
+class TemplateLegalBasis(TypedDict):
+    doc_uri: str
+    doc_number: str | None
+    doc_title: str | None
+    effectiveness_status: TemplateEffectivenessStatus
+
+
+class TemplateItem(TypedDict):
+    id: str
+    title: str
+    form_code: str | None
+    source_type: TemplateSourceType
+    domain: str | None
+    issuing_body: str | None
+    legal_basis_doc_uri: str | None
+    legal_basis_doc_number: str | None
+    effectiveness_status: TemplateEffectivenessStatus
+    download_url: str | None
+    file_type: TemplateFileType | None
+    reader_node_uri: str | None
+    procedure_code: str | None
+    procedure_slug: str | None
+    procedure_name: str | None
+    updated_at: str | None
+
+
+class TemplateDetail(TemplateItem):
+    as_of_date: str
+    file_name: str | None
+    component_name: str | None
+    preview_text: str | None
+    legal_bases: list[TemplateLegalBasis]
+    source_url: str | None
+
+
+class TemplatesPagination(TypedDict):
+    page: int
+    limit: int
+    total: int
+    total_pages: int
+    has_more: NotRequired[bool]
+
+
+class TemplatesFilters(TypedDict):
+    q: NotRequired[str | None]
+    domain: NotRequired[str | None]
+    source_type: NotRequired[TemplateSourceFilter]
+    status: NotRequired[TemplateStatusFilter]
+
+
+class TemplatesCountsBySource(TypedDict):
+    all: int
+    procedure: int
+    appendix: int
+
+
+class TemplatesListInput(TypedDict):
+    q: NotRequired[str]
+    domain: NotRequired[str]
+    source_type: NotRequired[TemplateSourceFilter]
+    status: NotRequired[TemplateStatusFilter]
+    as_of_date: NotRequired[str]
+    page: NotRequired[int]
+    limit: NotRequired[int]
+
+
+class GetTemplateInput(TypedDict):
+    id: str
+    as_of_date: NotRequired[str]
+
+
+class TemplatesListResponse(TypedDict):
+    items: list[TemplateItem]
+    pagination: TemplatesPagination
+    as_of_date: str
+    filters: TemplatesFilters
+    counts_by_source: TemplatesCountsBySource
+    available_domains: list[str]
+
+
 class WikiContextItem(TypedDict):
     page_id: str
     slug: str

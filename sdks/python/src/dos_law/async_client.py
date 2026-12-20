@@ -14,6 +14,7 @@ from .business_risk import (
     _build_create_business_risk_correction_payload,
     _build_list_mst_watchlist_query,
     _build_subscribe_changes_payload,
+    _validate_iso_date,
     _validate_uuid,
 )
 from .client import (
@@ -27,11 +28,13 @@ from .client import (
     _build_assess_regulatory_impact_payload,
     _build_browse_catalog_query,
     _build_case_law_search_params,
+    _build_list_templates_params,
     _build_search_laws_payload,
     _compute_retry_delay_seconds,
     _default_transport,
     _validate_case_law_slug,
     _validate_retry_config,
+    _validate_template_id,
 )
 from .mcp import (
     DEFAULT_MCP_URL,
@@ -72,6 +75,10 @@ from .types import (
     QualityTier,
     SearchInScope,
     SubscribeChangesResponse,
+    TemplateDetail,
+    TemplateSourceFilter,
+    TemplateStatusFilter,
+    TemplatesListResponse,
     TenantAnnotation,
     WatchDeliveryMode,
     WatchSubscriptionScope,
@@ -438,6 +445,57 @@ class AsyncDosLawClient(_AsyncHttpBase):
             f"/case-law/{encoded}",
             retryable=True,
         )
+
+    async def list_templates(
+        self,
+        *,
+        q: str | None = None,
+        domain: str | None = None,
+        source_type: TemplateSourceFilter | None = None,
+        status: TemplateStatusFilter | None = None,
+        as_of_date: str | None = None,
+        page: int | None = None,
+        limit: int | None = None,
+    ) -> TemplatesListResponse:
+        query = _build_list_templates_params(
+            q=q,
+            domain=domain,
+            source_type=source_type,
+            status=status,
+            as_of_date=as_of_date,
+            page=page,
+            limit=limit,
+        )
+        return await self._request(
+            "GET",
+            "/templates",
+            query=query or None,
+            retryable=True,
+        )
+
+    async def get_template_by_id(
+        self, id: str, *, as_of_date: str | None = None
+    ) -> TemplateDetail:
+        validated_id = _validate_template_id(id)
+        query: dict[str, Any] | None = None
+        if as_of_date is not None:
+            query = {
+                "as_of_date": _validate_iso_date(
+                    as_of_date, field_name="as_of_date"
+                )
+            }
+        encoded = urllib.parse.quote(validated_id, safe="")
+        return await self._request(
+            "GET",
+            f"/templates/{encoded}",
+            query=query,
+            retryable=True,
+        )
+
+    async def get_template(
+        self, id: str, *, as_of_date: str | None = None
+    ) -> TemplateDetail:
+        return await self.get_template_by_id(id, as_of_date=as_of_date)
 
     async def get_article(
         self, *, node_uri: str, as_of_date: str | None = None
@@ -1219,6 +1277,37 @@ class AsyncDosLawMcpClient(_AsyncHttpBase):
     async def get_precedent(self, *, slug: str) -> Any:
         validated_slug = _validate_case_law_slug(slug)
         return await self.call_tool("get_precedent", {"slug": validated_slug})
+
+    async def search_templates(
+        self,
+        *,
+        q: str | None = None,
+        domain: str | None = None,
+        source_type: TemplateSourceFilter | None = None,
+        status: TemplateStatusFilter | None = None,
+        as_of_date: str | None = None,
+        page: int | None = None,
+        limit: int | None = None,
+    ) -> Any:
+        args = _build_list_templates_params(
+            q=q,
+            domain=domain,
+            source_type=source_type,
+            status=status,
+            as_of_date=as_of_date,
+            page=page,
+            limit=limit,
+        )
+        return await self.call_tool("search_templates", args)
+
+    async def get_template(self, id: str, *, as_of_date: str | None = None) -> Any:
+        validated_id = _validate_template_id(id)
+        args: dict[str, Any] = {"id": validated_id}
+        if as_of_date is not None:
+            args["as_of_date"] = _validate_iso_date(
+                as_of_date, field_name="as_of_date"
+            )
+        return await self.call_tool("get_template", args)
 
 
 _ASYNC_TOOL_DISPATCH: dict[

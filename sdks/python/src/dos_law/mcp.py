@@ -8,6 +8,7 @@ from .business_risk import (
     _build_check_business_risk_payload,
     _build_check_invoice_vendor_risk_payload,
     _build_subscribe_changes_payload,
+    _validate_iso_date,
 )
 from .client import (
     DEFAULT_MAX_RETRIES,
@@ -16,11 +17,13 @@ from .client import (
     HttpTransport,
     _build_assess_regulatory_impact_payload,
     _build_case_law_search_params,
+    _build_list_templates_params,
     _build_search_laws_payload,
     _compute_retry_delay_seconds,
     _default_transport,
     _validate_case_law_slug,
     _validate_retry_config,
+    _validate_template_id,
 )
 from .types import (
     CaseLawDomain,
@@ -35,6 +38,8 @@ from .types import (
     LegalLocale,
     QualityTier,
     SearchInScope,
+    TemplateSourceFilter,
+    TemplateStatusFilter,
     WatchDeliveryMode,
     WatchSubscriptionScope,
 )
@@ -45,6 +50,10 @@ DEFAULT_MCP_ENDPOINT = DEFAULT_MCP_URL
 CASE_LAW_MCP_TOOL_NAMES: tuple[str, ...] = (
     "search_precedents",
     "get_precedent",
+)
+TEMPLATE_MCP_TOOL_NAMES: tuple[str, ...] = (
+    "search_templates",
+    "get_template",
 )
 
 
@@ -492,3 +501,34 @@ class DosLawMcpClient:
     def get_precedent(self, *, slug: str) -> Any:
         validated_slug = _validate_case_law_slug(slug)
         return self.call_tool("get_precedent", {"slug": validated_slug})
+
+    def search_templates(
+        self,
+        *,
+        q: str | None = None,
+        domain: str | None = None,
+        source_type: TemplateSourceFilter | None = None,
+        status: TemplateStatusFilter | None = None,
+        as_of_date: str | None = None,
+        page: int | None = None,
+        limit: int | None = None,
+    ) -> Any:
+        args = _build_list_templates_params(
+            q=q,
+            domain=domain,
+            source_type=source_type,
+            status=status,
+            as_of_date=as_of_date,
+            page=page,
+            limit=limit,
+        )
+        return self.call_tool("search_templates", args)
+
+    def get_template(self, id: str, *, as_of_date: str | None = None) -> Any:
+        validated_id = _validate_template_id(id)
+        args: dict[str, Any] = {"id": validated_id}
+        if as_of_date is not None:
+            args["as_of_date"] = _validate_iso_date(
+                as_of_date, field_name="as_of_date"
+            )
+        return self.call_tool("get_template", args)
