@@ -1,0 +1,176 @@
+{
+  "registryName": "ai.dos/law",
+  "name": "DOS Legal Core (Vietnamese Law MCP)",
+  "slug": "dos-law",
+  "version": "0.14.0",
+  "license": "Apache-2.0",
+  "protocolVersion": "2025-03-26",
+  "shortDescription": "Vietnamese legal intelligence MCP: hybrid search, bitemporal consolidation, citations & compliance.",
+  "description": "Official thin-edge MCP server and connector kit for Luat.app / DOS Legal Core. Connects AI assistants directly to https://api.dos.ai/mcp/law for Vietnamese legal research with 14 structured MCP tools (backed by 27 OpenAPI v1 REST routes): hybrid legal search, point-in-time consolidation, effectiveness checks, clause-level diffs, temporal knowledge graph traversal, anti-hallucination citation verification, deterministic compliance obligations, regulatory impact assessments, Legal Watch webhooks, and taxpayer/e-invoice vendor risk checks.",
+  "homepageUrl": "https://luat.app/api-mcp",
+  "repositoryUrl": "https://github.com/DOS/Luat",
+  "documentationUrl": "https://github.com/DOS/Luat/blob/main/connectors/README.md",
+  "toolsManifestUrl": "https://raw.githubusercontent.com/DOS/Luat/main/mcp/tools.json",
+  "maintainers": [
+    "JOY"
+  ],
+  "categories": [
+    "legal",
+    "compliance",
+    "research",
+    "knowledge-graph",
+    "vietnam"
+  ],
+  "tags": [
+    "vietnamese-law",
+    "legal-intelligence",
+    "bitemporal",
+    "citation-verification",
+    "compliance",
+    "tax",
+    "e-invoice",
+    "mcp",
+    "streamable-http",
+    "oauth2"
+  ],
+  "transports": [
+    {
+      "type": "streamable-http",
+      "recommended": true,
+      "url": "https://api.dos.ai/mcp/law",
+      "protocolVersion": "2025-03-26"
+    },
+    {
+      "type": "stdio",
+      "recommended": false,
+      "command": "npx",
+      "args": [
+        "-y",
+        "--package",
+        "@dos.ai/law",
+        "dos-law-check",
+        "mcp-proxy"
+      ],
+      "env": {
+        "DOS_API_KEY": "dos_sk_..."
+      },
+      "notes": "Stdio-to-Streamable-HTTP bridge for legacy stdio-only MCP clients; connects directly to https://api.dos.ai/mcp/law."
+    }
+  ],
+  "authentication": {
+    "methods": [
+      {
+        "type": "oauth2",
+        "provider": "DOS.Me",
+        "grantType": "authorization_code_pkce_s256",
+        "protectedResourceMetadataUrl": "https://api.dos.ai/.well-known/oauth-protected-resource/mcp/law",
+        "scopes": [
+          "law:read",
+          "law:risk:read",
+          "law:watch:write"
+        ]
+      },
+      {
+        "type": "bearer",
+        "header": "Authorization",
+        "valueFormat": "Bearer dos_sk_...",
+        "envVar": "DOS_API_KEY",
+        "keyPortalUrl": "https://app.dos.ai"
+      }
+    ]
+  },
+  "package": {
+    "registry": "npm",
+    "name": "@dos.ai/law",
+    "version": "0.14.0",
+    "registryUrl": "https://www.npmjs.com/package/@dos.ai/law"
+  },
+  "restApi": {
+    "baseUrl": "https://api.dos.ai/v1/law",
+    "routeCount": 27,
+    "openapiUrl": "https://raw.githubusercontent.com/DOS/Luat/main/docs/openapi-v1.yaml"
+  },
+  "toolCount": 14,
+  "tools": [
+    {
+      "name": "search_laws",
+      "scope": "law:read",
+      "description": "Hybrid Vietnamese legal search (exact + FTS + vector + graph rerank) filtered by temporal validity."
+    },
+    {
+      "name": "get_article",
+      "scope": "law:read",
+      "description": "Fetch an exact legal clause/article by canonical ELI/AKN URI with hierarchy breadcrumbs and active amendments."
+    },
+    {
+      "name": "get_law_as_of",
+      "scope": "law:read",
+      "description": "Reconstruct a point-in-time consolidated view of a legal document, explicitly marked synthesized vs official_consolidated."
+    },
+    {
+      "name": "check_effectiveness",
+      "scope": "law:read",
+      "description": "Deterministic point-in-time effectiveness and amendment/repeal validity check for a document or node URI."
+    },
+    {
+      "name": "compare_versions",
+      "scope": "law:read",
+      "description": "Structured clause-level diff between two legal dates for a canonical node URI."
+    },
+    {
+      "name": "get_related_laws",
+      "scope": "law:read",
+      "description": "Recursive PostgreSQL temporal knowledge graph traversal (amends, guides, repeals, exceptions)."
+    },
+    {
+      "name": "get_recent_changes",
+      "scope": "law:read",
+      "description": "List newly published, amended, repealed, or soon-to-take-effect legal provisions."
+    },
+    {
+      "name": "get_wiki_topic",
+      "scope": "law:read",
+      "description": "Fetch a derived Legal Wiki synthesis with grounded immutable version_id citations."
+    },
+    {
+      "name": "verify_citation",
+      "scope": "law:read",
+      "description": "Anti-hallucination citation verifier checking existence, point-in-time effectiveness, and claim support."
+    },
+    {
+      "name": "check_obligations",
+      "scope": "law:read",
+      "description": "Query human_approved deterministic Compliance Rules for filing deadlines, tax thresholds, and statutory obligations."
+    },
+    {
+      "name": "subscribe_changes",
+      "scope": "law:watch:write",
+      "description": "Register Legal Watch in-app and optional HTTPS webhook notifications for the server-verified authenticated tenant (HTTPS-only with SSRF blocking)."
+    },
+    {
+      "name": "assess_regulatory_impact",
+      "scope": "law:read",
+      "description": "Deterministic before-vs-after regulatory impact assessment correlating clause-level legal diffs between date_a and date_b with human_approved compliance obligation deltas (always human_review_required: true)."
+    },
+    {
+      "name": "check_business_risk",
+      "scope": "law:risk:read",
+      "description": "Look up official Vietnamese taxpayer registration status (MST/HKD) and CAPTCHA-free public risk bulletins (Tax, BHXH, Procurement) with full evidence provenance and 1-click official deep links."
+    },
+    {
+      "name": "check_invoice_vendor_risk",
+      "scope": "law:risk:read",
+      "description": "Evaluate point-in-time Vietnamese e-invoice vendor legal risk against historical tax notice windows and Gate 4 human-approved statutory thresholds (Decree 125/2020, Law 48/2024, Law 108/2025)."
+    }
+  ],
+  "skills": [
+    "vn-law-research",
+    "vn-citation-verify",
+    "vn-compliance-check",
+    "vn-contract-review",
+    "vn-tax-deadline-check",
+    "vn-labor-hr-check",
+    "vn-invoice-vendor-risk-check",
+    "vn-regulatory-impact"
+  ]
+}
