@@ -6,6 +6,7 @@ import { fileURLToPath } from "node:url";
 export const DEFAULT_BASE_URL = "https://api.dos.ai/v1/law";
 const MAX_MANIFEST_BYTES = 2 * 1024 * 1024;
 const MAX_RESPONSE_BYTES = 4 * 1024 * 1024;
+const MAX_RECORDS = 500;
 const MAX_SUMMARY_ROWS = 100;
 const REQUEST_TIMEOUT_MS = 30_000;
 
@@ -328,12 +329,14 @@ export function resolveWorkspaceManifestPath(rawPath, workspaceDir) {
 /**
  * RFC-4180 CSV parser supporting quoted values, escaped double-quotes, and CRLF/LF.
  */
-export function parseCsvRows(rawContent) {
+export function parseCsvRowsWithLineNumbers(rawContent) {
   const text = String(rawContent ?? "").replace(/^\uFEFF/, "");
   const rows = [];
   let row = [];
   let field = "";
   let inQuotes = false;
+  let lineNum = 1;
+  let rowStartLine = 1;
 
   for (let i = 0; i < text.length; i++) {
     const ch = text[i];
@@ -346,14 +349,23 @@ export function parseCsvRows(rawContent) {
           inQuotes = false;
         }
       } else {
-        field += ch;
+        if (ch === "\r") {
+          if (text[i + 1] === "\n") i += 1;
+          lineNum += 1;
+          field += "\n";
+        } else if (ch === "\n") {
+          lineNum += 1;
+          field += ch;
+        } else {
+          field += ch;
+        }
       }
       continue;
     }
 
     if (ch === '"') {
       if (field.length > 0) {
-        throw new Error("Malformed CSV: unexpected quote character inside unquoted field.");
+        throw new Error(`Malformed CSV at line ${lineNum}: unexpected quote character inside unquoted field.`);
       }
       inQuotes = true;
       continue;
@@ -370,24 +382,30 @@ export function parseCsvRows(rawContent) {
       row.push(field);
       field = "";
       if (row.some((cell) => cell.trim().length > 0)) {
-        rows.push(row);
+        rows.push({ line: rowStartLine, cells: row });
       }
       row = [];
+      lineNum += 1;
+      rowStartLine = lineNum;
       continue;
     }
     field += ch;
   }
 
   if (inQuotes) {
-    throw new Error("Malformed CSV: unterminated quoted field.");
+    throw new Error(`Malformed CSV at line ${rowStartLine}: unterminated quoted field.`);
   }
 
   row.push(field);
   if (row.some((cell) => cell.trim().length > 0)) {
-    rows.push(row);
+    rows.push({ line: rowStartLine, cells: row });
   }
 
   return rows;
+}
+
+export function parseCsvRows(rawContent) {
+  return parseCsvRowsWithLineNumbers(rawContent).map((r) => r.cells);
 }
 
 function parseOptionalNumber(raw, fieldName, recordDesc) {
@@ -585,14 +603,14 @@ export function parseManifestContent(content, relPath) {
     );
   }
 
-  const rows = parseCsvRows(trimmed);
+  const rows = parseCsvRowsWithLineNumbers(trimmed);
   if (rows.length < 2) {
     throw new Error(
       `CSV manifest "${relPath}" must include a header row and at least one data row.`
     );
   }
 
-  const headers = rows[0].map((h) =>
+  const headers = rows[0].cells.map((h) =>
     h
       .trim()
       .replace(/([a-z0-9])([A-Z])/g, "$1_$2")
@@ -610,14 +628,14 @@ export function parseManifestContent(content, relPath) {
 
   const records = [];
   for (let r = 1; r < rows.length; r++) {
-    const cells = rows[r];
+    const { line, cells } = rows[r];
     const obj = {};
     for (let c = 0; c < headers.length; c++) {
       const key = headers[c];
       if (!key) continue;
       obj[key] = (cells[c] ?? "").trim();
     }
-    records.push(normalizeRecordObject(obj, relPath, r + 1));
+    records.push(normalizeRecordObject(obj, relPath, line));
   }
 
   return records;
@@ -886,7 +904,7 @@ async function callRiskApi({ baseUrl, apiKey, record, fetchImpl }) {
         Authorization: `Bearer ${apiKey}`,
         "Content-Type": "application/json",
         Accept: "application/json",
-        "User-Agent": "dos-vendor-risk-gate-action/0.16.0",
+        "User-Agent": "dos-vendor-risk-gate-action/0.17.0",
       },
       body: JSON.stringify(body),
       redirect: "error",
@@ -1074,6 +1092,11 @@ export async function runAction(options = {}) {
       }
       if (records.length === 0) {
         throw new Error("No vendor or invoice records found in inputs.");
+      }
+      if (records.length > MAX_RECORDS) {
+        throw new Error(
+          `Input contains ${records.length} records, exceeding the maximum of ${MAX_RECORDS} records per run.`
+        );
       }
     } catch (err) {
       const msg = sanitizeSingleLineError(
