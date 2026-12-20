@@ -132,7 +132,7 @@ class TemplateConstantsAndValidatorsTests(unittest.TestCase):
             r"^(?:proc|app):[A-Za-z0-9][A-Za-z0-9._-]{0,190}$",
         )
 
-        self.assertEqual(dos_law.__version__, "0.20.0")
+        self.assertEqual(dos_law.__version__, "0.21.0")
         self.assertEqual(len(EXPECTED_MCP_TOOL_NAMES), 18)
         self.assertEqual(EXPECTED_MCP_TOOL_NAMES[14], "search_templates")
         self.assertEqual(EXPECTED_MCP_TOOL_NAMES[15], "get_template")

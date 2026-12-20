@@ -1,4 +1,4 @@
-# Zero-Dependency SDKs (7 Languages · `v0.18.0`)
+# Zero-Dependency SDKs (7 Languages · `v0.21.0`)
 
 `DOS/Luat` ships **7 official, zero-dependency SDKs** licensed under `Apache-2.0`. Every SDK relies strictly on its language's standard library — zero transitive runtime dependencies, fast cold starts, and full cross-language conformance verified against shared golden test vectors.
 
@@ -8,8 +8,8 @@
 
 | Language | Package / Module | Runtime | Core Capabilities | Source |
 |---|---|---|---|---|
-| **TypeScript / JS** | `@dos.ai/law` (npm) | Node.js `20+` | `DosLawClient`, `DosLawMcpClient`, Canonical URI & `TaxCode` helpers, `HMAC-SHA256` webhook verifier, OpenAI/Anthropic/Gemini tool adapters, `dos-law-check` CLI (`doctor`, `init`, `mcp-proxy`, `mcp-test`, `audit-citations`) | [`sdks/typescript`](https://github.com/DOS/Luat/tree/main/sdks/typescript) |
-| **Python** | `dos-law` (`import dos_law`, PyPI) | Python `3.11+` | Sync `DosLawClient` & `AsyncDosLawClient`, Sync/Async MCP clients, Canonical URI & `TaxCode` helpers, `HMAC-SHA256` webhook verifier, AI tool adapters, `dos-law-check` CLI | [`sdks/python`](https://github.com/DOS/Luat/tree/main/sdks/python) |
+| **TypeScript / JS** | `@dos.ai/law` (npm) | Node.js `20+` | `DosLawClient`, `DosLawMcpClient`, Canonical URI & `TaxCode` helpers, `HMAC-SHA256` webhook verifier, OpenAI/Anthropic/Gemini tool adapters, `dos-law-check` CLI (`doctor`, `init`, `catalog`, `search`, `templates`, `precedents`, `mcp-proxy`, `mcp-test`, `audit-citations`) | [`sdks/typescript`](https://github.com/DOS/Luat/tree/main/sdks/typescript) |
+| **Python** | `dos-law` (`import dos_law`, PyPI) | Python `3.11+` | Sync `DosLawClient` & `AsyncDosLawClient`, Sync/Async MCP clients, Canonical URI & `TaxCode` helpers, `HMAC-SHA256` webhook verifier, AI tool adapters, `dos-law-check` CLI (`templates`, `precedents`, `catalog`, `search`, `doctor`, `init`, `mcp-proxy`, `mcp-test`, `audit-citations`) | [`sdks/python`](https://github.com/DOS/Luat/tree/main/sdks/python) |
 | **Go** | `github.com/DOS/Luat/sdks/go` (`doslaw`) | Go `1.22+` | REST v1 `Client`, `MCPClient` (`MCP 2025-03-26`), `CanonicalURI`, `TaxCode`, `VerifyWebhookSignature`, automatic `429`/`503` retries | [`sdks/go`](https://github.com/DOS/Luat/tree/main/sdks/go) |
 | **PHP** | `dos-ai/law` (`Dos\Law`, Packagist) | PHP `8.2+` | `DosLawClient`, `DosLawMcpClient`, `Uri`, `TaxCode`, `Webhooks`, `LawApiException` (`ext-curl` with stream fallback) | [`sdks/php`](https://github.com/DOS/Luat/tree/main/sdks/php) |
 | **C# / .NET** | `Dos.Law` (NuGet) | .NET `8+` | `DosLawClient`, `DosLawMcpClient`, `CanonicalUri`, `TaxCode`, `WebhookVerifier`, `LawConstants` (100% .NET BCL) | [`sdks/dotnet`](https://github.com/DOS/Luat/tree/main/sdks/dotnet) |
@@ -32,7 +32,7 @@ Production-ready starter templates wired to the official SDKs are available in [
 
 ## 7-SDK Cross-Language Conformance
 
-Every release (`v0.18.0`) runs the automated cross-SDK conformance harness verifying:
+Every release (`v0.21.0`) runs the automated cross-SDK conformance harness verifying:
 - REST API v1 request/response serialization & `LawApiError` envelope mapping (all 13 error codes)
 - `MCP 2025-03-26` Streamable HTTP `initialize`, `tools/list`, and `tools/call` parity
 - Canonical ELI/AKN URI parsing, depth-order validation, and `isConsolidatedLegalDocRef` (`VBHN`) detection
@@ -41,7 +41,18 @@ Every release (`v0.18.0`) runs the automated cross-SDK conformance harness verif
 
 ---
 
-## Publishing & Diagnostics
+## Publishing, CLI & Diagnostics
+
+Both TypeScript (`@dos.ai/law`) and Python (`dos-law`) ship the `dos-law-check` CLI with full parity:
 
 - **Verify your local environment in one command:** `npx --package @dos.ai/law dos-law-check doctor`
+- **Search/inspect Official Legal Templates & offline-validate IDs/URLs:**
+  - `dos-law-check templates "tờ khai thuế" --status valid --limit 5`
+  - `dos-law-check templates --id proc:1.004914:1 --as-of 2026-01-01 --json`
+  - `dos-law-check templates --validate-id proc:1.004914:1` (offline, exit `0`/`1`)
+  - `dos-law-check templates --check-url https://dichvucong.gov.vn/files/mau-01.docx` (offline HTTPS `*.gov.vn` / `vbpl.vn` / `quochoi.vn` check)
+- **Search/inspect Supreme Court Precedents (*Án lệ TANDTC*) & offline-validate slugs:**
+  - `dos-law-check precedents "hợp đồng mua bán" --domain civil --status active --limit 5`
+  - `dos-law-check precedents --slug an-le-so-01-2016-al --json`
+  - `dos-law-check precedents --validate-slug an-le-so-01-2016-al` (offline, exit `0`/`1`)
 - **Multi-registry release workflow:** See [Multi-Registry SDK Publishing](../PUBLISHING.md) for npm, PyPI, Go proxy, Packagist, NuGet, Maven Central, and crates.io release steps.

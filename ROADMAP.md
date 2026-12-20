@@ -19,7 +19,7 @@ This roadmap tracks the **DOS Legal Open Ecosystem (`DOS/Luat`)** — public SDK
 
 ---
 
-## Shipped Milestones (`v0.1.0` – `v0.20.0`)
+## Shipped Milestones (`v0.1.0` – `v0.21.0`)
 
 ### `v0.1.0` (2026-12-11) — Specs, MCP, TS/Python SDKs & Conformance Foundation
 - Established Closed Core + Open Ecosystem (`Apache-2.0`) repository layout and boundary guards.
@@ -233,6 +233,18 @@ All Wave `v0.8.0` deliverables are **Shipped / Ready** on `main` (release-ready 
 | **.NET & Java/Kotlin SDKs Official Legal Templates REST & MCP (`sdks/dotnet/`, `sdks/java/`)** | [`#292`](https://github.com/DOS/Luat/issues/292) (PR `#299`) | **Shipped:** Added typed REST/MCP methods, conformance runners, and exact host-matching official gov URL sanitizers across C#/.NET and Java 17+. |
 | **Rust SDK (`dos-law`) Official Legal Templates REST & MCP (`sdks/rust/`)** | [`#293`](https://github.com/DOS/Luat/issues/293) (PR `#296`) | **Shipped:** Added zero-dep `#![forbid(unsafe_code)]` `list_templates`, `get_template_by_id`, `search_templates`, `get_template`, and conformance runner. |
 | **Atomic Ecosystem Flip (`31 REST / 18 MCP`), 10th Skill (`vn-legal-templates`), GitBook CI Wiring & `0.20.0` Prep** | [`#294`](https://github.com/DOS/Luat/issues/294) | **Shipped:** Flipped OpenAPI (`31 ops / 28 paths`), `mcp/tools.json` (`18 tools`), 7-SDK conformance (`enableTemplates: true`), collections (`32 ops`), connectors, 10th skill, GitBook VI/EN guides + CI sync check (`tests/gitbook-docs-sync.test.mjs`), Docs Portal (`site/**`), and bumped all 17+ version anchors to `0.20.0`. |
+
+---
+
+### `v0.21.0` (2026-12-20) — GitBook Single-Source Consolidation (`Luật VI` Live), CLI Templates/Precedents & Docs Portal Inspector
+
+| Deliverable | Tracking | Scope & Status |
+| --- | --- | --- |
+| **GitBook Single-Source Consolidation (`docs/en/`) & `Luật VI` Live** | [`#301`](https://github.com/DOS/Luat/issues/301) (PR `#306`) | **Shipped:** Replaced duplicate `docs/docs/` tree with deterministic `scripts/sync-gitbook-docs.mjs` (`docs/` -> `docs/en/`), published `Luật VI` live in `docs/gitbook-docs.yaml`, and expanded `tests/gitbook-docs-sync.test.mjs`. |
+| **TypeScript CLI `templates` & `precedents` + Offline Validators (`sdks/typescript/`)** | [`#302`](https://github.com/DOS/Luat/issues/302) (PR `#307`) | **Shipped:** Added `dos-law-check templates` (list/detail, `--validate-id`, `--check-url`) and `dos-law-check precedents` (list/detail, `--validate-slug`) with strict SSRF guards and secret redaction. |
+| **Python CLI `templates` & `precedents` + Offline Validators (`sdks/python/`)** | [`#303`](https://github.com/DOS/Luat/issues/303) (PR `#308`) | **Shipped:** Added full-parity Python `dos-law-check templates` and `precedents` subcommands with offline validators, flag conflict validation, and secret redaction. |
+| **Docs Portal Dynamic Counts, `docs.luat.app` Link & Template/Gov URL Inspector (`site/`)** | [`#304`](https://github.com/DOS/Luat/issues/304) (PR `#309`) | **Shipped:** Derived live OpenAPI/MCP counts from specs, added `docs.luat.app` link, and added client-side Template ID & official `.gov.vn`/`vbpl.vn`/`quochoi.vn` URL inspector. |
+| **Wave `v0.21.0` CI Wiring, CLI/Docs Sync, Docs Portal Rebuild & `0.21.0` Prep** | [`#305`](https://github.com/DOS/Luat/issues/305) | **Shipped:** Wired `scripts/sync-gitbook-docs.mjs --check` into CI, documented `templates`/`precedents` CLI commands across VI/EN guides, rebuilt `site/**` & `docs/en/**`, and bumped all 17+ version anchors to `0.21.0`. |
 
 ---
 

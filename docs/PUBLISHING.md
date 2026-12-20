@@ -107,16 +107,16 @@ Recommended protection rules for every publish environment:
 Go modules living in a monorepo subdirectory require a path-prefixed SemVer tag `sdks/go/v<ver>` alongside the root release tag `v<ver>`:
 
 ```bash
-git tag -a sdks/go/v0.20.0 -m "Release Go SDK v0.20.0"
-git push origin sdks/go/v0.20.0
+git tag -a sdks/go/v0.21.0 -m "Release Go SDK v0.21.0"
+git push origin sdks/go/v0.21.0
 ```
 
 Warm the official Go Module Proxy (`proxy.golang.org`) and `pkg.go.dev` immediately after pushing the tag:
 
 ```bash
-GOPROXY=https://proxy.golang.org go list -m github.com/DOS/Luat/sdks/go@v0.20.0
+GOPROXY=https://proxy.golang.org go list -m github.com/DOS/Luat/sdks/go@v0.21.0
 # Or via HTTP (note Go module path case-encoding: uppercase letters become !<lower>):
-curl -fsSL "https://proxy.golang.org/github.com/!d!o!s/!luat/sdks/go/@v/v0.20.0.info"
+curl -fsSL "https://proxy.golang.org/github.com/!d!o!s/!luat/sdks/go/@v/v0.21.0.info"
 ```
 
 ---
@@ -240,7 +240,7 @@ dotnet nuget push "release-artifacts/nuget/*.nupkg" \
 **Safe subtree-split push procedure (keeps tokens off URLs and avoids force-overwriting existing tags):**
 
 ```bash
-TAG="${GITHUB_REF_NAME}" # e.g. v0.20.0
+TAG="${GITHUB_REF_NAME}" # e.g. v0.21.0
 SPLIT_SHA="$(git subtree split --prefix=sdks/php HEAD)"
 
 # Option A: SSH Deploy Key (PACKAGIST_DEPLOY_KEY written to a 0600 temp file)
@@ -305,10 +305,10 @@ fi
 3. **Tag and push:**
    ```bash
    git checkout main && git pull --ff-only origin main
-   git tag -a v0.20.0 -m "Release v0.20.0"
-   git tag -a sdks/go/v0.20.0 -m "Release Go SDK v0.20.0"
-   git push origin v0.20.0
-   git push origin sdks/go/v0.20.0
+   git tag -a v0.21.0 -m "Release v0.21.0"
+   git tag -a sdks/go/v0.21.0 -m "Release Go SDK v0.21.0"
+   git push origin v0.21.0
+   git push origin sdks/go/v0.21.0
    ```
 4. **Monitor `release.yml`:** Verify `verify-and-build`, `github-release`, and all wired opt-in publish jobs succeed (approve any protected environment gates). For any channel not yet wired in `release.yml`, run its manual publish command from §3.4–3.7.
 5. **Dispatch Official MCP Registry publish:** After `@dos.ai/law@<ver>` is live on npm, dispatch `mcp-registry-publish.yml` on `main` with `dry_run=false`.

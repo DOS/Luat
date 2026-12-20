@@ -1,6 +1,6 @@
 # 7 SDK chính thức & CLI `dos-law-check`
 
-Toàn bộ **7 SDK chính thức** trong `DOS/Luat` (`v0.18.0`, giấy phép `Apache-2.0`) đều được thiết kế theo triết lý **Zero-Dependency (0 thư viện phụ thuộc runtime bên thứ ba)**, sử dụng hoàn toàn thư viện chuẩn của từng ngôn ngữ và vượt qua bộ kiểm thử đồng nhất đa ngôn ngữ (**7-SDK Cross-Conformance**).
+Toàn bộ **7 SDK chính thức** trong `DOS/Luat` (`v0.21.0`, giấy phép `Apache-2.0`) đều được thiết kế theo triết lý **Zero-Dependency (0 thư viện phụ thuộc runtime bên thứ ba)**, sử dụng hoàn toàn thư viện chuẩn của từng ngôn ngữ và vượt qua bộ kiểm thử đồng nhất đa ngôn ngữ (**7-SDK Cross-Conformance**).
 
 ---
 
@@ -89,6 +89,8 @@ CLI `dos-law-check` được đóng gói sẵn trong cả `@dos.ai/law` (Node.js
 | `npx --package @dos.ai/law dos-law-check doctor` | Kiểm tra kết nối OpenAPI `/v1/law`, bắt tay `MCP 2025-03-26`, xác thực biến môi trường (không bao giờ in API key) |
 | `npx --package @dos.ai/law dos-law-check init <client>` | Sinh hoặc gộp cấu hình MCP cho `claude-code`, `claude-desktop`, `cursor`, `vscode`, `antigravity`, `gemini-cli`, `windsurf`, `zed`... |
 | `npx --package @dos.ai/law dos-law-check audit-citations <file\|->` | Kiểm toán trích dẫn pháp luật & Canonical URI trên một tệp Markdown/văn bản cụ thể (hoặc đọc từ stdin `-`) |
+| `npx --package @dos.ai/law dos-law-check templates [query] \| --id <id> \| --validate-id <id> \| --check-url <url>` | Tra cứu/xem chi tiết Biểu mẫu pháp lý chính thức (`/v1/law/templates`) và kiểm tra ngoại tuyến mã biểu mẫu (`proc:`/`app:`) hoặc URL tải chính thức (`*.gov.vn`, `vbpl.vn`, `quochoi.vn`) |
+| `npx --package @dos.ai/law dos-law-check precedents [query] \| --slug <slug> \| --validate-slug <slug>` | Tra cứu/xem chi tiết Án lệ TANDTC (`/v1/law/case-law`) theo lĩnh vực/trạng thái/năm và kiểm tra ngoại tuyến slug chuẩn |
 | `npx --package @dos.ai/law dos-law-check mcp-proxy` | Cầu nối stdio ↔ Streamable HTTP (`https://api.dos.ai/mcp/law`) cho các MCP client cũ chỉ hỗ trợ stdio |
 
 ---

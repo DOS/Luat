@@ -35,6 +35,7 @@ jobs:
       - run: node --test examples/raycast-extension/test/raycast.test.mjs
       - run: node --test examples/observability-otel-ts/test/otel-ts.test.mjs
       - run: node --test tests/erp-and-chat-bots.test.mjs
+      - run: node scripts/sync-gitbook-docs.mjs --check
       - run: node --test tests/gitbook-docs-sync.test.mjs
       - run: node --test examples/erp-misa-bravo-adapter/test/erp-adapter.test.mjs
       - run: DOS_SKIP_CLI_PARITY=1 node --test tests/mcp-directories-and-cli.test.mjs
