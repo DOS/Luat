@@ -1,0 +1,60 @@
+# Bộ kết nối Webhook ERP MISA AMIS / meInvoice & Bravo 8R3 (Zero-Dependency)
+
+Bộ mã nguồn khởi đầu bằng Node.js 22+ (không cần bất kỳ thư viện npm bên thứ ba nào) giúp kết nối các sự kiện nhà cung cấp và hóa đơn mua vào từ **MISA AMIS Kế toán / meInvoice** và **Bravo 8R3 ERP** tới API REST chuẩn của **DOS Legal Core** (`https://api.dos.ai/v1/law`).
+
+> **Zero-dependency:** Chỉ dùng mô-đun có sẵn của Node.js (`node:crypto`, `node:net`, `fetch`, `node:test`), không cần chạy `npm install` và không tạo `node_modules/`.
+
+## Tính năng chính
+
+| Thành phần | Tệp | Mô tả |
+| --- | --- | --- |
+| Bộ chuẩn hóa ERP | [`src/adapter.mjs`](./src/adapter.mjs) | Chuyển đổi dữ liệu từ **MISA AMIS / meInvoice** (`TaxCode`, `SellerTaxCode`, `InvNo`, `InvSeries`, `InvDate`, `TotalAmount`, `InvoiceType`) và **Bravo 8R3 ERP** (`MaSoThue`, `SoHoaDon`, `KyHieuHD`, `NgayHoaDon`, `TongTienThanhToan`) sang đúng lược đồ chuẩn `CheckInvoiceVendorRiskRequest` (`POST /v1/law/risk/invoice-check`) hoặc `CheckBusinessRiskRequest` (`POST /v1/law/risk/lookup`). |
+| Xác thực HMAC ERP | [`src/adapter.mjs`](./src/adapter.mjs) | Xác thực chữ ký HMAC-SHA256 theo thời gian hằng số (`crypto.timingSafeEqual`) cho `X-MISA-Signature`, `X-Bravo-Signature`, `X-ERP-Signature`; từ chối khóa bí mật bị thiếu, ngắn hơn `16` ký tự hoặc mang giá trị giữ chỗ (placeholder). |
+| Cổng hạch toán Fail-Closed | [`src/adapter.mjs`](./src/adapter.mjs) | Trả về `decision: "HOLD"` và `block_posting: true` khi gặp rủi ro `HIGH`/`CRITICAL`, mã số thuế (MST/CCCD) sai định dạng, `gate4_approved !== true`, trạng thái rủi ro khác `no_adverse_record`, hoặc khi API upstream trả về mã lỗi ngoài 2xx. Bảo toàn ngoại lệ thời điểm lịch sử `issued_before_notice` (`ALLOW_WITH_DOSSIER`) kèm danh mục hồ sơ giải trình và ngày thông báo rủi ro phát sinh sau đó (`earliest_subsequent_adverse_notice_date`). |
+| Làm giàu Webhook Legal Watch | [`src/adapter.mjs`](./src/adapter.mjs) | Xác thực đầy đủ `X-DOS-Legal-Timestamp` (chống phát lại ±300 giây), khử trùng lặp UUID `X-DOS-Legal-Delivery-Id` (chỉ ghi nhận sau khi xác thực chữ ký hợp lệ), và `X-DOS-Legal-Signature: v1=...`. Tự động làm giàu bản tin pháp luật thuế/kế toán qua `POST /v1/law/compliance/impact` (tách bạch văn bản sửa đổi có hiệu lực pháp lý với Văn bản hợp nhất VBHN chỉ mang tính tham khảo) và `GET /v1/law/case-law` (kiểm tra nguồn chuẩn `https://anle.toaan.gov.vn/` và trạng thái hiệu lực `status` của Án lệ TANDTC). |
+| Chống SSRF & Ẩn bí mật | [`src/adapter.mjs`](./src/adapter.mjs) | Chỉ cho phép HTTPS công khai với `redirect: "error"` (chỉ mở HTTP loopback khi bật tường minh `allowLoopbackHttp: true` cho kiểm thử cục bộ) và tự động che khóa API, Bearer token, chữ ký webhook bằng `redactSecrets()`. |
+
+## Chạy kiểm thử nhanh (100% Offline)
+
+```bash
+node --test examples/erp-misa-bravo-adapter/test/erp-adapter.test.mjs
+```
+
+### Ví dụ sử dụng
+
+```js
+import { createErpLegalAdapter } from "./src/adapter.mjs";
+
+const adapter = createErpLegalAdapter({
+  apiKey: process.env.DOS_API_KEY,
+  baseUrl: "https://api.dos.ai/v1/law",
+});
+
+// 1. Kiểm soát hóa đơn mua vào từ Bravo 8R3 trước khi hạch toán
+const bravoResult = await adapter.handleBravoWebhook({
+  rawBody,
+  headers: req.headers,
+  secret: process.env.BRAVO_WEBHOOK_SECRET,
+});
+
+if (bravoResult.gate.block_posting) {
+  // Tạm giữ chứng từ (HOLD), chặn ghi sổ và chuyển Kế toán trưởng duyệt
+}
+
+// 2. Tiếp nhận cảnh báo thay đổi luật thuế/kế toán từ DOS Legal Watch
+const watchResult = await adapter.handleLegalWatchWebhook({
+  rawBody: legalWatchRawBody,
+  headers: legalWatchReq.headers,
+  secret: process.env.DOS_LEGAL_WEBHOOK_SECRET,
+  entityProfile: { entity_type: "sme", tax_method: "deduction" },
+});
+```
+
+## Các Endpoint REST chuẩn được sử dụng
+
+- `POST https://api.dos.ai/v1/law/risk/invoice-check` (`CheckInvoiceVendorRiskRequest`)
+- `POST https://api.dos.ai/v1/law/risk/lookup` (`CheckBusinessRiskRequest`)
+- `POST https://api.dos.ai/v1/law/compliance/impact` (`AssessRegulatoryImpactRequest`)
+- `GET https://api.dos.ai/v1/law/case-law` (`CaseLawSearchOutput`)
+
+Xem bản tiếng Anh tại [`README.md`](./README.md).

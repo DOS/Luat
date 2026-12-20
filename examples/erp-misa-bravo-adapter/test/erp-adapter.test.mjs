@@ -1,0 +1,779 @@
+import assert from "node:assert/strict";
+import http from "node:http";
+import { describe, it, before, after } from "node:test";
+
+import {
+  CANONICAL_CASE_LAW_ORIGIN,
+  DeliveryReplayCache,
+  assertStrongSecret,
+  createErpLegalAdapter,
+  evaluateAccountingGate,
+  normalizeBravoPayload,
+  normalizeMisaPayload,
+  redactSecrets,
+  signDosLegalWatchPayload,
+  signErpWebhookPayload,
+  validateApiBaseUrl,
+  verifyDosLegalWatchWebhook,
+  verifyErpWebhookSignature,
+} from "../src/adapter.mjs";
+
+const STRONG_ERP_SECRET = "erp_misa_bravo_hmac_k9q2w8x4m7p3v6z1";
+const STRONG_DOS_WATCH_SECRET = "dos_watch_hmac_s7n4b2c9f5h8j1k6r3t0";
+const SYNTHETIC_API_KEY = ["dos", "sk", "offline_mock_adapter_key_9a8b7c6d"].join("_");
+
+function makeBaseBusinessRiskSummary(taxCode, overallStatus = "no_adverse_record", confirmedSignals = []) {
+  return {
+    tax_code: taxCode,
+    evaluated_at: "2026-12-20T05:00:00Z",
+    entity_profile: {
+      entity_kind: "enterprise",
+      official_name: "CONG TY TNHH THUONG MAI MINH ANH",
+      official_address: "Ha Noi, Viet Nam",
+      tax_department: "Chi cuc Thue khu vuc I",
+      tax_status_code: overallStatus === "no_adverse_record" ? "00" : "06",
+      tax_status_verbatim: overallStatus === "no_adverse_record" ? "NNT dang hoat dong" : "NNT khong hoat dong tai dia chi da dang ky",
+      primary_industry: null,
+      industries: [],
+      provider: "casso_idkit",
+      degraded: false,
+      fetched_at: "2026-12-20T05:00:00Z",
+    },
+    overall_status: overallStatus,
+    confirmed_signals: confirmedSignals,
+    upcoming_notices: [],
+    fuzzy_candidates: [],
+    official_deep_links: {
+      gdt_taxpayer_lookup: "https://tracuunnt.gdt.gov.vn/",
+      gdt_invoice_risk_lookup: "https://hoadondientu.gdt.gov.vn/",
+      gdt_public_disclosure: "https://gdt.gov.vn/",
+      moj_secured_transactions: "https://dktructuyen.moj.gov.vn/",
+      procurement_violators: "https://muasamcong.mpi.gov.vn/",
+      court_judgments_search: "https://congbobanan.toaan.gov.vn/",
+    },
+    coverage_disclaimers: ["Official public registry snapshot; verify directly on GDT portal."],
+  };
+}
+
+describe("MISA AMIS / meInvoice & Bravo 8R3 ERP Adapter", () => {
+  let server;
+  let baseUrl;
+  const recordedRequests = [];
+
+  before(async () => {
+    server = http.createServer(async (req, res) => {
+      const url = new URL(req.url, "http://127.0.0.1");
+      const chunks = [];
+      for await (const chunk of req) chunks.push(chunk);
+      const rawBody = Buffer.concat(chunks).toString("utf8");
+      const parsedBody = rawBody ? JSON.parse(rawBody) : null;
+
+      recordedRequests.push({
+        method: req.method,
+        pathname: url.pathname,
+        searchParams: Object.fromEntries(url.searchParams.entries()),
+        auth: req.headers.authorization,
+        body: parsedBody,
+      });
+
+      if (url.pathname.startsWith("/v1/law/redirect-trap")) {
+        res.writeHead(302, { Location: "https://169.254.169.254/latest/meta-data/" });
+        res.end();
+        return;
+      }
+
+      if (req.method === "POST" && url.pathname === "/v1/law/risk/invoice-check") {
+        const { tax_code, invoice_date, invoice_amount_vnd } = parsedBody;
+
+        // Simulate upstream 503 outage
+        if (tax_code === "0109999999") {
+          res.writeHead(503, { "Content-Type": "application/json" });
+          res.end(JSON.stringify({ error: "SERVICE_UNAVAILABLE", message: "Upstream GDT gateway timeout" }));
+          return;
+        }
+
+        // Simulate Gate 4 unapproved rule
+        if (tax_code === "0108888888") {
+          res.writeHead(200, { "Content-Type": "application/json" });
+          res.end(
+            JSON.stringify({
+              tax_code,
+              invoice_date,
+              temporal_verdict: "verification_required_unapproved_rule",
+              applicable_regime: {
+                regime_label: "Pending Gate 4 approval",
+                gate4_approved: false,
+                cashless_threshold_vnd: null,
+                cashless_proof_required: null,
+              },
+              earliest_subsequent_adverse_notice_date: null,
+              triggering_notices: [],
+              statutory_citations: [],
+              explanatory_dossier_checklist: [],
+              warnings: ["Rule awaiting Gate 4 sign-off"],
+              business_risk_summary: makeBaseBusinessRiskSummary(tax_code, "no_adverse_record"),
+            }),
+          );
+          return;
+        }
+
+        // Simulate point-in-time issued_before_notice
+        if (tax_code === "0107777777") {
+          res.writeHead(200, { "Content-Type": "application/json" });
+          res.end(
+            JSON.stringify({
+              tax_code,
+              invoice_date,
+              temporal_verdict: "issued_before_notice",
+              applicable_regime: {
+                regime_label: "Post-2025-07-01 Cashless Threshold (5,000,000 VND)",
+                gate4_approved: true,
+                cashless_threshold_vnd: 5_000_000,
+                cashless_proof_required: (invoice_amount_vnd ?? 0) >= 5_000_000 ? "mandatory" : "conditional_on_same_day_total",
+              },
+              earliest_subsequent_adverse_notice_date: "2026-09-15",
+              triggering_notices: [],
+              statutory_citations: [
+                {
+                  node_uri: "vn/nd/2020/123-nd-cp/art-10",
+                  doc_number: "123/2020/ND-CP",
+                  heading: "Noi dung hoa don dien tu",
+                },
+              ],
+              explanatory_dossier_checklist: [
+                {
+                  item_code: "BANK_PAYMENT_PROOF",
+                  title_vi: "Chung tu thanh toan khong dung tien mat",
+                  required_level: "mandatory",
+                  notes_vi: "Luu uy nhiem chi khop ngay hoa don va so tien.",
+                },
+                {
+                  item_code: "ECONOMIC_CONTRACT",
+                  title_vi: "Hop dong kinh te va bien ban giao nhan",
+                  required_level: "mandatory",
+                  notes_vi: "Chung minh giao dich thuc te truoc ngay thong bao rui ro.",
+                },
+              ],
+              warnings: [],
+              business_risk_summary: makeBaseBusinessRiskSummary(tax_code, "adverse_bulletin_recorded"),
+            }),
+          );
+          return;
+        }
+
+        // Simulate CRITICAL adverse notice window
+        if (tax_code === "0106666666") {
+          const signal = {
+            record_id: "01950000-0000-7000-8000-000000000666",
+            notice_type: "tax_abandoned_address",
+            source_name: "Tong cuc Thue",
+            notice_number: "TB-2026-666",
+            issuing_authority: "Chi cuc Thue Quan 1",
+            notice_date: "2026-05-01",
+            effective_from: "2026-05-01",
+            effective_to: null,
+            status_summary_verbatim: "NNT khong hoat dong tai dia chi da dang ky",
+            amount_vnd: null,
+            source_url: "https://tracuunnt.gdt.gov.vn/",
+            synced_at: "2026-12-20T05:00:00Z",
+            match_confidence: "exact_mst",
+            is_active: true,
+          };
+          res.writeHead(200, { "Content-Type": "application/json" });
+          res.end(
+            JSON.stringify({
+              tax_code,
+              invoice_date,
+              temporal_verdict: "issued_during_adverse_notice_window",
+              applicable_regime: {
+                regime_label: "Post-2025-07-01 Cashless Threshold (5,000,000 VND)",
+                gate4_approved: true,
+                cashless_threshold_vnd: 5_000_000,
+                cashless_proof_required: "mandatory",
+              },
+              earliest_subsequent_adverse_notice_date: null,
+              triggering_notices: [signal],
+              statutory_citations: [],
+              explanatory_dossier_checklist: [],
+              warnings: ["Seller had active adverse notice on invoice_date"],
+              business_risk_summary: makeBaseBusinessRiskSummary(tax_code, "adverse_bulletin_recorded", [signal]),
+            }),
+          );
+          return;
+        }
+
+        // Default clean invoice verdict
+        res.writeHead(200, { "Content-Type": "application/json" });
+        res.end(
+          JSON.stringify({
+            tax_code,
+            invoice_date,
+            temporal_verdict: "no_notice_recorded_verify_directly",
+            applicable_regime: {
+              regime_label: "Post-2025-07-01 Cashless Threshold (5,000,000 VND)",
+              gate4_approved: true,
+              cashless_threshold_vnd: 5_000_000,
+              cashless_proof_required: (invoice_amount_vnd ?? 0) >= 5_000_000 ? "mandatory" : "recommended",
+            },
+            earliest_subsequent_adverse_notice_date: null,
+            triggering_notices: [],
+            statutory_citations: [],
+            explanatory_dossier_checklist: [],
+            warnings: [],
+            business_risk_summary: makeBaseBusinessRiskSummary(tax_code, "no_adverse_record"),
+          }),
+        );
+        return;
+      }
+
+      if (req.method === "POST" && url.pathname === "/v1/law/risk/lookup") {
+        const { tax_code } = parsedBody;
+        if (tax_code === "0306666666") {
+          res.writeHead(200, { "Content-Type": "application/json" });
+          res.end(JSON.stringify(makeBaseBusinessRiskSummary(tax_code, "tax_status_abnormal")));
+          return;
+        }
+        res.writeHead(200, { "Content-Type": "application/json" });
+        res.end(JSON.stringify(makeBaseBusinessRiskSummary(tax_code, "no_adverse_record")));
+        return;
+      }
+
+      if (req.method === "POST" && url.pathname === "/v1/law/compliance/impact") {
+        res.writeHead(200, { "Content-Type": "application/json" });
+        res.end(
+          JSON.stringify({
+            target_uri: parsedBody.doc_uri ?? parsedBody.node_uri,
+            date_a: parsedBody.date_a,
+            date_b: parsedBody.date_b,
+            impact_level: "high",
+            added_obligations: [],
+            modified_obligations: [],
+            removed_obligations: [],
+            affected_rule_codes: ["VAT_CASHLESS_5M_VND"],
+            action_items: ["Update ERP AP posting threshold to 5,000,000 VND."],
+            transition_notes: ["Applies from 2025-07-01."],
+            diff_summary: {
+              node_uri: "vn/nd/2020/123-nd-cp/art-10",
+              version_a_id: "01950000-0000-7000-8000-000000000011",
+              version_b_id: "01950000-0000-7000-8000-000000000012",
+              changed: true,
+              added_hunks: 1,
+              deleted_hunks: 0,
+              replaced_hunks: 1,
+              amending_doc_number: "70/2025/ND-CP",
+              amending_doc_uri: "vn/nd/2025/70-2025-nd-cp",
+              amendment_effective_date: "2025-06-01",
+              operative_amending_acts: [
+                {
+                  doc_uri: "vn/nd/2025/70-2025-nd-cp",
+                  doc_number: "70/2025/ND-CP",
+                  effective_date: "2025-06-01",
+                  relation_type: "amends",
+                  affected_node_uris: ["vn/nd/2020/123-nd-cp/art-10"],
+                },
+              ],
+              consolidated_source_doc_number: "05/VBHN-BTC",
+              consolidated_source_doc_uri: "vn/vbhn/2025/05-vbhn-btc",
+              consolidated_source_effective_date: "2025-07-10",
+            },
+            source_version_ids: ["01950000-0000-7000-8000-000000000012"],
+            human_review_required: true,
+            warnings: [],
+          }),
+        );
+        return;
+      }
+
+      if (req.method === "GET" && url.pathname === "/v1/law/case-law") {
+        res.writeHead(200, { "Content-Type": "application/json" });
+        res.end(
+          JSON.stringify({
+            items: [
+              {
+                id: "01950000-0000-7000-8000-000000000101",
+                slug: "an-le-so-55-2022-al",
+                precedent_number: "55/2022/AL",
+                title: "An le ve hoa don va nghia vu thue",
+                decision_number: "323/QD-CA",
+                promulgated_date: "2022-10-14",
+                effective_date: "2022-11-15",
+                status: "active",
+                domain_slug: "thue-tai-chinh",
+                legal_issue: "Xac dinh nghia vu thue doi voi hoa don dien tu",
+                situation_summary: "Tranh chap khau tru thue GTGT",
+                legal_solution: "Can cu chung tu thanh toan va thoi diem phat hanh hoa don",
+                source_url: "https://anle.toaan.gov.vn/webcenter/portal/anle/chi-tiet-an-le?dDocName=TAND255",
+                updated_at: "2026-12-01T00:00:00Z",
+                legal_basis_count: 2,
+                linked_legal_basis_count: 2,
+              },
+              {
+                id: "01950000-0000-7000-8000-000000000102",
+                slug: "spoofed-precedent",
+                precedent_number: "99/2026/AL",
+                title: "Non-canonical URL must be dropped",
+                decision_number: null,
+                promulgated_date: null,
+                effective_date: null,
+                status: "active",
+                domain_slug: "thue-tai-chinh",
+                legal_issue: "Spoof",
+                situation_summary: "Spoof",
+                legal_solution: "Spoof",
+                source_url: "https://evil.example.com/fake-precedent",
+                updated_at: "2026-12-01T00:00:00Z",
+                legal_basis_count: 0,
+                linked_legal_basis_count: 0,
+              },
+            ],
+            total: 2,
+            page: 1,
+            limit: 10,
+            facets: { domains: [], statuses: [], years: [] },
+          }),
+        );
+        return;
+      }
+
+      res.writeHead(404, { "Content-Type": "application/json" });
+      res.end(JSON.stringify({ error: "NOT_FOUND" }));
+    });
+
+    await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+    const addr = server.address();
+    baseUrl = `http://127.0.0.1:${addr.port}/v1/law`;
+  });
+
+  after(async () => {
+    await new Promise((resolve) => server.close(resolve));
+  });
+
+  it("normalizes MISA AMIS / meInvoice invoice & vendor payloads to exact canonical OpenAPI schemas", () => {
+    const invoiceNorm = normalizeMisaPayload({
+      SellerTaxCode: "0101234567-001",
+      TaxCode: "0309999999",
+      InvNo: "00001234",
+      InvSeries: "1C26TAA",
+      InvDate: "2026-07-15T10:20:00Z",
+      TotalAmount: 18_500_000,
+      InvoiceType: "01GTKT",
+      ExtraVendorFieldIgnored: "should-not-leak",
+    });
+
+    assert.equal(invoiceNorm.valid, true);
+    assert.equal(invoiceNorm.kind, "invoice");
+    assert.deepEqual(invoiceNorm.invoiceCheckRequest, {
+      tax_code: "0101234567-001",
+      invoice_date: "2026-07-15",
+      invoice_amount_vnd: 18_500_000,
+      invoice_type: "vat_einvoice",
+    });
+    assert.equal(invoiceNorm.metadata.invoice_no, "00001234");
+    assert.equal(invoiceNorm.metadata.invoice_series, "1C26TAA");
+
+    // UTC timestamp crossing midnight in Asia/Ho_Chi_Minh (UTC+7) -> next calendar day
+    const tzNorm = normalizeMisaPayload({
+      SellerTaxCode: "0101234567",
+      InvDate: "2026-07-14T20:00:00Z",
+      TotalAmount: 6_000_000,
+    });
+    assert.equal(tzNorm.valid, true);
+    assert.equal(tzNorm.invoiceCheckRequest.invoice_date, "2026-07-15");
+
+    // Trailing junk on date must be rejected
+    const junkDateNorm = normalizeMisaPayload({
+      SellerTaxCode: "0101234567",
+      InvDate: "2026-07-15garbage",
+    });
+    assert.equal(junkDateNorm.valid, false);
+    assert.ok(junkDateNorm.errors.includes("INVALID_INVOICE_DATE"));
+
+    // Invoice-identifying fields present without InvDate must fail closed (never downgrade to vendor lookup)
+    const missingDateNorm = normalizeMisaPayload({
+      SellerTaxCode: "0101234567",
+      InvNo: "00009999",
+      InvSeries: "1C26TAA",
+      TotalAmount: 15_000_000,
+    });
+    assert.equal(missingDateNorm.valid, false);
+    assert.equal(missingDateNorm.kind, "invoice");
+    assert.ok(missingDateNorm.errors.includes("MISSING_INVOICE_DATE"));
+    const missingDateGate = evaluateAccountingGate({ kind: "invoice", normalization: missingDateNorm });
+    assert.equal(missingDateGate.decision, "HOLD");
+    assert.equal(missingDateGate.block_posting, true);
+
+    const vendorNorm = normalizeMisaPayload({
+      TaxCode: "0101234567",
+      IncludeIndustries: true,
+    });
+    assert.equal(vendorNorm.valid, true);
+    assert.equal(vendorNorm.kind, "vendor");
+    assert.deepEqual(vendorNorm.businessRiskRequest, {
+      tax_code: "0101234567",
+      include_industries: true,
+    });
+  });
+
+  it("normalizes Bravo 8R3 ERP payloads (including DD/MM/YYYY dates) to exact canonical OpenAPI schemas", () => {
+    const invoiceNorm = normalizeBravoPayload({
+      MaSoThue: "0301234567",
+      SoHoaDon: "0008899",
+      KyHieuHD: "1C26TBR",
+      NgayHoaDon: "20/08/2026",
+      TongTienThanhToan: "12,500,000",
+      LoaiHoaDon: "pos_cash_register",
+    });
+
+    assert.equal(invoiceNorm.valid, true);
+    assert.equal(invoiceNorm.kind, "invoice");
+    assert.deepEqual(invoiceNorm.invoiceCheckRequest, {
+      tax_code: "0301234567",
+      invoice_date: "2026-08-20",
+      invoice_amount_vnd: 12_500_000,
+      invoice_type: "pos_cash_register",
+    });
+    assert.equal(invoiceNorm.metadata.invoice_no, "0008899");
+    assert.equal(invoiceNorm.metadata.invoice_series, "1C26TBR");
+
+    const vendorNorm = normalizeBravoPayload({ MaSoThue: "001099012345" });
+    assert.equal(vendorNorm.valid, true);
+    assert.equal(vendorNorm.kind, "vendor");
+    assert.deepEqual(vendorNorm.businessRiskRequest, { tax_code: "001099012345" });
+  });
+
+  it("fails closed (HOLD, block_posting: true) on invalid MST without leaking upstream calls", async () => {
+    const adapter = createErpLegalAdapter({
+      apiKey: SYNTHETIC_API_KEY,
+      baseUrl,
+      allowLoopbackHttp: true,
+    });
+
+    const rawBody = JSON.stringify({
+      SellerTaxCode: "INVALID-MST-99",
+      InvNo: "00001",
+      InvSeries: "1C26TAA",
+      InvDate: "2026-08-01",
+      TotalAmount: 9_000_000,
+    });
+    const sig = signErpWebhookPayload(STRONG_ERP_SECRET, rawBody);
+    const beforeCount = recordedRequests.length;
+
+    const result = await adapter.handleMisaWebhook({
+      rawBody,
+      headers: { "X-MISA-Signature": sig },
+      secret: STRONG_ERP_SECRET,
+    });
+
+    assert.equal(result.ok, true);
+    assert.equal(result.gate.decision, "HOLD");
+    assert.equal(result.gate.block_posting, true);
+    assert.equal(result.gate.risk_level, "CRITICAL");
+    assert.ok(result.gate.reasons.includes("INVALID_TAX_CODE_FORMAT"));
+    assert.equal(recordedRequests.length, beforeCount);
+  });
+
+  it("preserves point-in-time issued_before_notice with mandatory dossier checklist", async () => {
+    const adapter = createErpLegalAdapter({
+      apiKey: SYNTHETIC_API_KEY,
+      baseUrl,
+      allowLoopbackHttp: true,
+    });
+
+    const rawBody = JSON.stringify({
+      MaSoThue: "0107777777",
+      SoHoaDon: "0001020",
+      KyHieuHD: "1C26TBR",
+      NgayHoaDon: "15/06/2026",
+      TongTienThanhToan: 25_000_000,
+    });
+    const sig = signErpWebhookPayload(STRONG_ERP_SECRET, rawBody);
+
+    const result = await adapter.handleBravoWebhook({
+      rawBody,
+      headers: { "X-Bravo-Signature": sig },
+      secret: STRONG_ERP_SECRET,
+    });
+
+    assert.equal(result.ok, true);
+    assert.equal(result.gate.decision, "ALLOW_WITH_DOSSIER");
+    assert.equal(result.gate.block_posting, false);
+    assert.equal(result.gate.temporal_verdict, "issued_before_notice");
+    assert.equal(result.gate.point_in_time_preserved, true);
+    assert.equal(result.gate.earliest_subsequent_adverse_notice_date, "2026-09-15");
+    assert.equal(result.gate.cashless_proof_required, "mandatory");
+    assert.equal(result.gate.explanatory_dossier_checklist.length, 2);
+  });
+
+  it("holds posting (block_posting: true) on CRITICAL risk, unapproved Gate 4, adverse vendor status, and upstream non-2xx", async () => {
+    const adapter = createErpLegalAdapter({
+      apiKey: SYNTHETIC_API_KEY,
+      baseUrl,
+      allowLoopbackHttp: true,
+    });
+
+    // 1. CRITICAL issued_during_adverse_notice_window
+    const batch = await adapter.processBatch(
+      [
+        { SellerTaxCode: "0106666666", InvDate: "2026-08-01", TotalAmount: 10_000_000 },
+        { SellerTaxCode: "0108888888", InvDate: "2026-08-01", TotalAmount: 10_000_000 },
+        { SellerTaxCode: "0109999999", InvDate: "2026-08-01", TotalAmount: 10_000_000 },
+        { TaxCode: "0306666666" },
+        { SellerTaxCode: "0101234567", InvDate: "2026-08-01", TotalAmount: 10_000_000 },
+      ],
+      "misa",
+    );
+
+    assert.equal(batch[0].gate.decision, "HOLD");
+    assert.equal(batch[0].gate.block_posting, true);
+    assert.equal(batch[0].gate.risk_level, "CRITICAL");
+
+    // 2. gate4_approved !== true
+    assert.equal(batch[1].gate.decision, "HOLD");
+    assert.equal(batch[1].gate.block_posting, true);
+    assert.ok(batch[1].gate.reasons.includes("GATE4_NOT_APPROVED"));
+
+    // 3. Upstream 503 non-2xx -> fail-closed HOLD
+    assert.equal(batch[2].gate.decision, "HOLD");
+    assert.equal(batch[2].gate.block_posting, true);
+    assert.equal(batch[2].gate.upstream_status, 503);
+
+    // 4. Vendor lookup non-no_adverse_record -> HOLD
+    assert.equal(batch[3].gate.decision, "HOLD");
+    assert.equal(batch[3].gate.block_posting, true);
+    assert.equal(batch[3].gate.risk_level, "CRITICAL");
+
+    // 5. Clean invoice -> ALLOW
+    assert.equal(batch[4].gate.decision, "ALLOW");
+    assert.equal(batch[4].gate.block_posting, false);
+    assert.equal(batch[4].gate.risk_level, "LOW");
+  });
+
+  it("enforces constant-time ERP HMAC verification and rejects short or placeholder secrets", () => {
+    const rawBody = JSON.stringify({ TaxCode: "0101234567" });
+    const sig = signErpWebhookPayload(STRONG_ERP_SECRET, rawBody);
+
+    assert.equal(
+      verifyErpWebhookSignature({
+        secret: STRONG_ERP_SECRET,
+        rawBody,
+        headers: { "X-MISA-Signature": sig },
+      }).ok,
+      true,
+    );
+
+    assert.equal(
+      verifyErpWebhookSignature({
+        secret: STRONG_ERP_SECRET,
+        rawBody: rawBody + " ",
+        headers: { "X-MISA-Signature": sig },
+      }).code,
+      "ERP_SIGNATURE_INVALID",
+    );
+
+    // Short (< 16 chars) and placeholder secrets rejected
+    assert.throws(() => assertStrongSecret("short_12345"), /at least 16/);
+    assert.throws(() => assertStrongSecret("changeme_super_long_secret_value"), /placeholder/i);
+    assert.throws(() => assertStrongSecret("your-secret-goes-here-123456"), /placeholder/i);
+    assert.equal(
+      verifyErpWebhookSignature({
+        secret: "short",
+        rawBody,
+        headers: { "X-MISA-Signature": sig },
+      }).code,
+      "ERP_SECRET_INVALID",
+    );
+  });
+
+  it("verifies DOS Legal Watch HMAC, ±300s replay, UUID dedup, and enriches with VBHN separation + anle.toaan.gov.vn case law", async () => {
+    const replayCache = new DeliveryReplayCache();
+    const adapter = createErpLegalAdapter({
+      apiKey: SYNTHETIC_API_KEY,
+      baseUrl,
+      allowLoopbackHttp: true,
+      replayCache,
+    });
+
+    const nowMs = Date.parse("2026-12-20T05:00:00Z");
+    const nowSec = Math.floor(nowMs / 1000);
+    const deliveryId = "01950000-0000-7000-8000-000000000273";
+    const eventPayload = {
+      event_type: "legal.obligation.impacted",
+      delivery_id: deliveryId,
+      occurred_at: "2026-12-20T04:59:30Z",
+      doc_uri: "vn/nd/2020/123-nd-cp",
+      doc_number: "123/2020/ND-CP",
+      domains: ["tax", "einvoice"],
+      effective_from: "2025-07-01",
+      affected_entity_profiles: ["sme"],
+      gold_verified: true,
+    };
+    const rawBody = JSON.stringify(eventPayload);
+    const validSig = signDosLegalWatchPayload(STRONG_DOS_WATCH_SECRET, nowSec, rawBody);
+
+    // Invalid signature must NOT pollute replay cache
+    const badSigRes = await adapter.handleLegalWatchWebhook({
+      rawBody,
+      headers: {
+        "X-DOS-Legal-Timestamp": String(nowSec),
+        "X-DOS-Legal-Delivery-Id": deliveryId,
+        "X-DOS-Legal-Signature": `v1=${"0".repeat(64)}`,
+      },
+      secret: STRONG_DOS_WATCH_SECRET,
+      nowMs,
+    });
+    assert.equal(badSigRes.ok, false);
+    assert.equal(badSigRes.status, 401);
+    assert.equal(badSigRes.code, "WEBHOOK_SIGNATURE_INVALID");
+    assert.equal(replayCache.has(deliveryId, nowMs), false);
+
+    // Replay window expired (> 300s) rejected
+    const expiredTs = nowSec - 301;
+    const expiredSig = signDosLegalWatchPayload(STRONG_DOS_WATCH_SECRET, expiredTs, rawBody);
+    const expiredRes = verifyDosLegalWatchWebhook({
+      secret: STRONG_DOS_WATCH_SECRET,
+      rawBody,
+      headers: {
+        "X-DOS-Legal-Timestamp": String(expiredTs),
+        "X-DOS-Legal-Delivery-Id": deliveryId,
+        "X-DOS-Legal-Signature": expiredSig,
+      },
+      replayCache,
+      nowMs,
+    });
+    assert.equal(expiredRes.ok, false);
+    assert.equal(expiredRes.code, "WEBHOOK_REPLAY_EXPIRED");
+
+    // Non-UUID delivery ID rejected
+    const badUuidRes = verifyDosLegalWatchWebhook({
+      secret: STRONG_DOS_WATCH_SECRET,
+      rawBody,
+      headers: {
+        "X-DOS-Legal-Timestamp": String(nowSec),
+        "X-DOS-Legal-Delivery-Id": "not-a-uuid",
+        "X-DOS-Legal-Signature": validSig,
+      },
+      replayCache,
+      nowMs,
+    });
+    assert.equal(badUuidRes.ok, false);
+    assert.equal(badUuidRes.code, "WEBHOOK_DELIVERY_ID_INVALID");
+
+    // Valid delivery succeeds and enriches with VBHN separation + case law
+    const okRes = await adapter.handleLegalWatchWebhook({
+      rawBody,
+      headers: {
+        "X-DOS-Legal-Timestamp": String(nowSec),
+        "X-DOS-Legal-Delivery-Id": deliveryId,
+        "X-DOS-Legal-Signature": validSig,
+      },
+      secret: STRONG_DOS_WATCH_SECRET,
+      nowMs,
+    });
+
+    assert.equal(okRes.ok, true);
+    assert.equal(okRes.status, 200);
+    assert.equal(okRes.enrichment.tax_accounting_enriched, true);
+    assert.equal(okRes.enrichment.vbhn_separation.human_review_required, true);
+    assert.equal(okRes.enrichment.vbhn_separation.operative_amending_acts.length, 1);
+    assert.equal(okRes.enrichment.vbhn_separation.operative_amending_acts[0].doc_number, "70/2025/ND-CP");
+    assert.equal(okRes.enrichment.vbhn_separation.consolidated_reference_vbhn.doc_number, "05/VBHN-BTC");
+    assert.equal(okRes.enrichment.vbhn_separation.consolidated_reference_vbhn.is_reference_only, true);
+
+    // Case law strictly filtered to https://anle.toaan.gov.vn/ with status preserved
+    assert.equal(okRes.enrichment.case_law.length, 1);
+    assert.ok(okRes.enrichment.case_law[0].source_url.startsWith(CANONICAL_CASE_LAW_ORIGIN));
+    assert.equal(okRes.enrichment.case_law[0].status, "active");
+
+    // Duplicate delivery ID rejected with 409
+    const dupRes = await adapter.handleLegalWatchWebhook({
+      rawBody,
+      headers: {
+        "X-DOS-Legal-Timestamp": String(nowSec),
+        "X-DOS-Legal-Delivery-Id": deliveryId,
+        "X-DOS-Legal-Signature": validSig,
+      },
+      secret: STRONG_DOS_WATCH_SECRET,
+      nowMs,
+    });
+    assert.equal(dupRes.ok, false);
+    assert.equal(dupRes.status, 409);
+    assert.equal(dupRes.code, "WEBHOOK_DUPLICATE_DELIVERY");
+  });
+
+  it("enforces strict HTTPS / loopback SSRF guard and redirect: error", async () => {
+    assert.equal(validateApiBaseUrl("https://api.dos.ai/v1/law/"), "https://api.dos.ai/v1/law");
+    assert.equal(
+      validateApiBaseUrl("http://127.0.0.1:8787/v1/law", { allowLoopbackHttp: true }),
+      "http://127.0.0.1:8787/v1/law",
+    );
+
+    assert.throws(() => validateApiBaseUrl("http://api.dos.ai/v1/law"), /SSRF guard/);
+    assert.throws(() => validateApiBaseUrl("http://127.0.0.1:8787/v1/law"), /SSRF guard/);
+    assert.throws(() => validateApiBaseUrl("https://10.0.0.1/v1/law"), /SSRF guard/);
+    assert.throws(() => validateApiBaseUrl("https://192.168.1.50/v1/law"), /SSRF guard/);
+    assert.throws(() => validateApiBaseUrl("https://172.16.0.10/v1/law"), /SSRF guard/);
+    assert.throws(() => validateApiBaseUrl("https://169.254.169.254/latest/meta-data"), /SSRF guard/);
+    assert.throws(() => validateApiBaseUrl("https://metadata.google.internal/computeMetadata"), /SSRF guard/);
+    assert.throws(() => validateApiBaseUrl("https://[::ffff:169.254.169.254]/v1/law"), /SSRF guard/);
+    assert.throws(() => validateApiBaseUrl("https://[::ffff:127.0.0.1]/v1/law"), /SSRF guard/);
+    assert.throws(() => validateApiBaseUrl("https://[::ffff:10.0.0.1]/v1/law"), /SSRF guard/);
+    assert.throws(() => validateApiBaseUrl("https://[ff02::1]/v1/law"), /SSRF guard/);
+    assert.throws(() => validateApiBaseUrl("https://user:pass@api.dos.ai/v1/law"), /embedded credentials/);
+
+    // Verify redirect: "error" blocks real 302 redirect to metadata IP
+    const redirectAdapter = createErpLegalAdapter({
+      apiKey: SYNTHETIC_API_KEY,
+      baseUrl: baseUrl.replace("/v1/law", "/v1/law/redirect-trap"),
+      allowLoopbackHttp: true,
+    });
+    const res = await redirectAdapter.searchCaseLaw({});
+    assert.equal(res.ok, false);
+    assert.equal(res.status, null);
+    assert.equal(res.error.code, "UPSTREAM_NETWORK_ERROR");
+
+    // Direct 302 check using fetchImpl verifying redirect: "error" is always passed
+    let observedRedirectMode = null;
+    const spyAdapter = createErpLegalAdapter({
+      apiKey: SYNTHETIC_API_KEY,
+      baseUrl: "https://api.dos.ai/v1/law",
+      fetchImpl: async (_url, init) => {
+        observedRedirectMode = init.redirect;
+        throw new TypeError("redirect mode is set to error");
+      },
+    });
+    const spyRes = await spyAdapter.checkBusinessRisk({ tax_code: "0101234567" });
+    assert.equal(observedRedirectMode, "error");
+    assert.equal(spyRes.ok, false);
+    const gate = evaluateAccountingGate({ kind: "vendor", upstreamError: spyRes.error });
+    assert.equal(gate.decision, "HOLD");
+    assert.equal(gate.block_posting, true);
+  });
+
+  it("redacts DOS API keys, Bearer tokens, and webhook signatures cleanly", () => {
+    const fakeKey = ["dos", "sk", "live_secret_value_1234567890"].join("_");
+    const fakeSig = `v1=${"a".repeat(64)}`;
+    const leaked = `Authorization: Bearer ${fakeKey} failed with ${fakeSig}`;
+
+    const redactedStr = redactSecrets(leaked);
+    assert.equal(redactedStr.includes(fakeKey), false);
+    assert.equal(redactedStr.includes("a".repeat(64)), false);
+    assert.ok(redactedStr.includes("[REDACTED]"));
+    assert.ok(redactedStr.includes("v1=[REDACTED_SIG]"));
+
+    const redactedObj = redactSecrets({
+      apiKey: fakeKey,
+      nested: {
+        authorization: `Bearer ${fakeKey}`,
+        "X-DOS-Legal-Signature": fakeSig,
+        safeField: "0101234567",
+      },
+      err: new Error(`Request failed with ${fakeKey}`),
+    });
+
+    assert.equal(redactedObj.apiKey, "[REDACTED]");
+    assert.equal(redactedObj.nested.authorization, "[REDACTED]");
+    assert.equal(redactedObj.nested["X-DOS-Legal-Signature"], "[REDACTED]");
+    assert.equal(redactedObj.nested.safeField, "0101234567");
+    assert.equal(redactedObj.err.message.includes(fakeKey), false);
+  });
+});
