@@ -1501,7 +1501,7 @@ function extractPythonSdkMeta(repoRoot) {
   const requiresMatch = raw.match(/^\s*requires-python\s*=\s*"([^"]+)"/m);
   return {
     name: nameMatch?.[1] ?? "dos-law",
-    version: versionMatch?.[1] ?? "0.14.0",
+    version: versionMatch?.[1] ?? "0.15.0",
     requiresPython: requiresMatch?.[1] ?? ">=3.11",
   };
 }
@@ -1514,7 +1514,7 @@ function extractPhpSdkMeta(repoRoot) {
   const versionMatch = versionRaw.match(/SDK_VERSION\s*=\s*['"]([^'"]+)['"]/);
   return {
     name: composer.name ?? "dos-ai/law",
-    version: versionMatch?.[1] ?? "0.14.0",
+    version: versionMatch?.[1] ?? "0.15.0",
     requiresPhp: composer.require?.php ?? ">=8.2",
   };
 }
@@ -1529,7 +1529,7 @@ function extractDotnetSdkMeta(repoRoot) {
   const tfmMatch = csproj.match(/<TargetFramework>([^<]+)<\/TargetFramework>/);
   return {
     name: pkgMatch?.[1] ?? "Dos.Law",
-    version: versionMatch?.[1] ?? "0.14.0",
+    version: versionMatch?.[1] ?? "0.15.0",
     targetFramework: tfmMatch?.[1] ?? "net8.0",
   };
 }
@@ -1542,7 +1542,7 @@ function extractJavaSdkMeta(repoRoot) {
   const releaseMatch = pom.match(/<maven\.compiler\.release>([^<]+)<\/maven\.compiler\.release>/);
   return {
     name: `${groupMatch?.[1] ?? "ai.dos"}:${artifactMatch?.[1] ?? "dos-law"}`,
-    version: versionMatch?.[1] ?? "0.14.0",
+    version: versionMatch?.[1] ?? "0.15.0",
     javaRelease: releaseMatch?.[1] ?? "17",
   };
 }
@@ -1554,7 +1554,7 @@ function extractRustSdkMeta(repoRoot) {
   const msrvMatch = cargo.match(/^\s*rust-version\s*=\s*"([^"]+)"/m);
   return {
     name: nameMatch?.[1] ?? "dos-law",
-    version: versionMatch?.[1] ?? "0.14.0",
+    version: versionMatch?.[1] ?? "0.15.0",
     rustVersion: msrvMatch?.[1] ?? "1.75",
   };
 }
@@ -1874,7 +1874,9 @@ export function generateLlmsTxt(data, repoRoot = REPO_ROOT) {
     "## MCP Registry, Client Configs, Plugins & Agent Skills",
     "",
     `- [Official MCP Registry Manifest (server.json)](${githubBlobBase}/server.json): Official MCP Registry descriptor for \`${serverJson.name}\` with matching \`sdks/typescript/package.json\` \`mcpName\` and publishing workflow ([Guide](${githubBlobBase}/docs/mcp-registry.md))`,
-    `- [MCP 14-Tool Manifest (mcp/tools.json)](${githubBlobBase}/mcp/tools.json): Canonical JSON inputSchema & outputSchema definitions for all 14 tools`,
+    `- [MCP & AI Directories (glama.json, smithery.yaml, connectors/directories/)](${githubTreeBase}/connectors/directories): Root Glama & Smithery manifests, 14-tool PulseMCP listing, Awesome MCP entry, and bilingual submission playbook`,
+    `- [OpenAI Apps SDK, Responses API & Gemini CLI Extensions (connectors/)](${githubTreeBase}/connectors): Drop-in 14-tool templates for OpenAI Responses API / ChatGPT Connector / Apps SDK (\`connectors/openai-apps/\`) and Gemini CLI Extension + Vertex AI Agent Builder (\`connectors/gemini-extensions/\`, \`GEMINI.md\`)`,
+    `- [MCP 14-Tool Manifest (mcp/tools.json)](${githubBlobBase}/mcp/tools.json): Canonical JSON inputSchema & outputSchema definitions for all 14 tools (verified via \`dos-law-check mcp-test --mock --all\` in TypeScript & Python)`,
     `- [${data.meta.counts.localConfigsTotal} Local CLI/IDE MCP Configs (mcp/configs/)](${githubTreeBase}/mcp/configs): Ready-to-use templates for ${data.localConfigs.map((c) => c.label).join(", ")}`,
     `- [Claude Code Plugin & AI Coding Rule Packs (connectors/)](${githubTreeBase}/connectors): Self-contained Claude Code plugin bundle (\`connectors/claude-code-plugin/\` \`dos-law\`) and drop-in Cursor/Windsurf/Copilot/CLAUDE rule packs (\`connectors/ai-rules/\`)`,
     `- [Agent Skills (skills/ — npx skills add DOS/Luat)](${githubTreeBase}/skills): ${skills.map((s) => `\`${s.name}\``).join(", ")}`,
@@ -2035,6 +2037,7 @@ export function generateLlmsFullTxt(data, repoRoot = REPO_ROOT) {
     "",
     "```bash",
     "npx --package @dos.ai/law dos-law-check doctor",
+    "npx --package @dos.ai/law dos-law-check mcp-test --mock --all --json",
     "npx --package @dos.ai/law dos-law-check init cursor --write .cursor/mcp.json",
     'npx --package @dos.ai/law dos-law-check uri-check "vn/nd/2020/123-nd-cp/art-10/cl-2"',
     "```",
@@ -2049,6 +2052,9 @@ export function generateLlmsFullTxt(data, repoRoot = REPO_ROOT) {
     "## 4. MCP Registry, Local Configs, Agent Skills & Workflows",
     "",
     `- **Official MCP Registry (\`server.json\`):** \`${serverJson.name}\` v${serverJson.version} -> \`${serverJson.remotes?.[0]?.url}\` & npm \`@dos.ai/law\` (\`mcpName: "${serverJson.name}"\`) stdio proxy (\`dos-law-check mcp-proxy\`); validated via \`scripts/validate-mcp-registry.mjs\` & \`.github/workflows/mcp-registry-publish.yml\``,
+    `- **MCP & AI Directories (\`glama.json\`, \`smithery.yaml\`, \`connectors/directories/\`):** Glama & Smithery root manifests, 14-tool \`pulsemcp-listing.json\`, \`awesome-mcp-entry.md\`, and bilingual distribution playbook`,
+    `- **OpenAI Apps & Gemini Extensions (\`connectors/openai-apps/\`, \`connectors/gemini-extensions/\`):** 14-tool OpenAI Responses API Remote MCP (\`responses-mcp.json\`), ChatGPT Connector (\`chatgpt-connector.json\`), Apps SDK manifest (\`apps-sdk-manifest.json\`), Gemini CLI Extension (\`gemini-extension.json\` + \`GEMINI.md\`), and Vertex AI tool template (\`vertex-ai-tool.json\`)`,
+    `- **End-to-End MCP Tester CLI (\`dos-law-check mcp-test\`):** Available in both TypeScript (\`@dos.ai/law\`) and Python (\`dos-law\`) with offline loopback \`--mock\`, \`--all\`, and \`--json\` exercising \`initialize\`, \`tools/list\` (14 tools), and 4 read-only \`tools/call\` checks`,
     `- **Multi-Registry SDK Publishing (\`docs/PUBLISHING.md\` / \`docs/vi/PUBLISHING.md\`):** Opt-in release automation in \`.github/workflows/release.yml\` for npm, PyPI, NuGet.org (\`Dos.Law\`), crates.io (\`dos-law\`), Maven Central Portal (\`ai.dos:dos-law\`), and Packagist (\`dos-ai/law\`) + Go Module Proxy tag \`sdks/go/v<ver>\`, guarded by \`scripts/validate-package-manifests.mjs\``,
     `- **${data.meta.counts.localConfigsTotal} Local CLI/IDE Configs (\`mcp/configs/\`):** ${data.localConfigs.map((c) => `\`${c.fileName}\` (${c.label})`).join(", ")}`,
     "- **Claude Code Plugin & AI Coding Rule Packs (`connectors/`):** `connectors/claude-code-plugin/` (`dos-law` plugin with `/dos-law:luat-search`, `/dos-law:luat-verify`, `/dos-law:luat-audit`) and `connectors/ai-rules/` (Cursor `.mdc`, Windsurf, Copilot, `CLAUDE.md`)",

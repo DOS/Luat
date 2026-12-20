@@ -6,6 +6,18 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.15.0] - 2026-12-20
+
+### Added
+- **Glama, Smithery & PulseMCP Directory Distribution Kit (`glama.json`, `smithery.yaml`, `connectors/directories/`):** Added root `glama.json` (`https://glama.ai/mcp/schemas/server.json`) and `smithery.yaml` (`dos-law-check mcp-proxy` stdio bridge targeting `https://api.dos.ai/mcp/law`), 14-tool `connectors/directories/pulsemcp-listing.json`, `connectors/directories/awesome-mcp-entry.md`, and bilingual distribution playbook (`#225`, PR `#232`).
+- **OpenAI Apps SDK, Responses API Remote MCP & ChatGPT Connector (`connectors/openai-apps/`):** Added drop-in 14-tool `responses-mcp.json` (`require_approval.always: ["subscribe_changes"]`), `chatgpt-connector.json` (OAuth 2.1 + fail-closed Vietnamese legal guardrails), `apps-sdk-manifest.json` (tool annotations), and bilingual READMEs (`#226`, PR `#231`).
+- **Gemini CLI Extension Pack & Vertex AI Agent Builder Template (`connectors/gemini-extensions/`):** Added `gemini-extension.json` (`name: "dos-law"`, Streamable HTTP `https://api.dos.ai/mcp/law`), fail-closed `GEMINI.md` guardrails, 14-tool `vertex-ai-tool.json`, and bilingual READMEs (`#227`, PR `#233`).
+- **Cross-CLI `dos-law-check mcp-test` in TypeScript & Python (`sdks/typescript/src/mcp-test.ts`, `sdks/python/src/dos_law/mcp_test.py`):** Added end-to-end MCP tool tester CLI with offline loopback `--mock`, `--all`, `--json`, `--endpoint`, and `--timeout` exercising `initialize`, `tools/list` (14 canonical tools), and 4 read-only `tools/call` steps (`search_laws`, `verify_citation`, `check_effectiveness`, `assess_regulatory_impact`) without ever invoking mutating `subscribe_changes` (`#228` PR `#234`, `#229` PR `#235`).
+- **Directory & Cross-CLI Parity Test Suite (`tests/mcp-directories-and-cli.test.mjs`):** Added zero-dependency `node:test` suite wired into `.github/workflows/ci.yml` (`validate-specs` + `conformance`) verifying `glama.json`, `smithery.yaml`, exact 14-tool parity across all 5 directory/connector manifests, version parity with `server.json`, zero retired `law.dos.ai` / hardcoded `dos_sk_` / `tenant_org_id`, and exact JSON schema & 6-step parity between TypeScript and Python `mcp-test --mock --all --json` (`#230`).
+
+### Changed
+- **Docs, Roadmap, Portal & Version Bump (`0.14.0 -> 0.15.0`):** Updated `connectors/README*.md`, `README*.md`, `ROADMAP*.md`, `docs/{,vi/}PUBLISHING.md`, `server.json`, `connectors/gemini-extensions/gemini-extension.json`, and `scripts/build-docs-site.mjs` (surfacing Glama/Smithery/PulseMCP, OpenAI Apps, Gemini Extensions & `dos-law-check mcp-test` in `site/llms.txt` & `site/llms-full.txt`), bumped all 17+ version anchors (`validate-package-manifests.mjs`) + plugin/connector/bot/skill/test/starter refs to `0.15.0`, and regenerated `site/**` (`#230`).
+
 ## [0.14.0] - 2026-12-19
 
 ### Added

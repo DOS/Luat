@@ -1,6 +1,6 @@
 {
   "name": "@dos.ai/law",
-  "version": "0.14.0",
+  "version": "0.15.0",
   "mcpName": "ai.dos/law",
   "description": "Thin TypeScript SDK for DOS Legal Core API (https://api.dos.ai/v1/law REST v1, https://api.dos.ai/mcp/law Streamable HTTP MCP 2025-03-26, Canonical URI helpers, and HMAC-SHA256 webhook verification).",
   "license": "Apache-2.0",

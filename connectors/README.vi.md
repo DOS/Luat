@@ -35,6 +35,9 @@ Kết nối **[Luat.app API & MCP](https://luat.app/api-mcp)** qua gateway thố
 | **Claude Code** | `.mcp.json` hoặc `claude mcp add --transport http` | [`../mcp/configs/claude-code.json`](../mcp/configs/claude-code.json), [`claude/README.md`](./claude/README.md) |
 | **Plugin Claude Code (`dos-law`)** | Gói plugin sẵn dùng (`.mcp.json` + `/dos-law:luat-search`, `/dos-law:luat-verify`, `/dos-law:luat-audit`) | [`claude-code-plugin/README.vi.md`](./claude-code-plugin/README.vi.md), [`claude-code-plugin/.claude-plugin/plugin.json`](./claude-code-plugin/.claude-plugin/plugin.json) |
 | **Bộ quy tắc AI (Cursor / Windsurf / Copilot / `CLAUDE.md`)** | Bộ quy tắc kiểm chứng trích dẫn & `as_of_date` dán trực tiếp vào repo | [`ai-rules/README.vi.md`](./ai-rules/README.vi.md) |
+| **Thư mục MCP & AI (Glama, Smithery, PulseMCP, Awesome MCP)** | Manifest gốc tại repo + tài liệu nộp thư mục (`glama.json`, `smithery.yaml`, danh mục 14 công cụ) | [`../glama.json`](../glama.json), [`../smithery.yaml`](../smithery.yaml), [`directories/README.vi.md`](./directories/README.vi.md) |
+| **OpenAI Apps SDK, Responses API & ChatGPT Remote MCP** | Mẫu cấu hình 14 công cụ cho Responses API MCP, ChatGPT Connector & Apps SDK | [`openai-apps/README.vi.md`](./openai-apps/README.vi.md), [`openai-apps/responses-mcp.json`](./openai-apps/responses-mcp.json), [`openai-apps/apps-sdk-manifest.json`](./openai-apps/apps-sdk-manifest.json) |
+| **Gemini CLI Extension & Vertex AI Agent Builder** | Gói mở rộng Gemini CLI (`gemini-extension.json` + rào chắn `GEMINI.md`) & mẫu 14 công cụ Vertex AI | [`gemini-extensions/README.vi.md`](./gemini-extensions/README.vi.md), [`gemini-extensions/gemini-extension.json`](./gemini-extensions/gemini-extension.json), [`gemini-extensions/vertex-ai-tool.json`](./gemini-extensions/vertex-ai-tool.json) |
 | **ChatGPT Connectors** | Remote MCP trực tiếp (`https://api.dos.ai/mcp/law`) — không cần mã nguồn GitHub | [`chatgpt/README.md`](./chatgpt/README.md) |
 | **ChatGPT Custom GPT Actions** | OpenAPI 3.1.0 JSON rút gọn 10 thao tác chỉ đọc | [`chatgpt/openapi-custom-gpt.json`](./chatgpt/openapi-custom-gpt.json), [`chatgpt/README.md`](./chatgpt/README.md) |
 | **OpenAI Codex CLI** | `~/.codex/config.toml` (`bearer_token_env_var`) | [`../mcp/configs/codex-cli.toml`](../mcp/configs/codex-cli.toml) |
@@ -49,7 +52,7 @@ Kết nối **[Luat.app API & MCP](https://luat.app/api-mcp)** qua gateway thố
 | **Antigravity / DOSClaw** | Cấu hình Streamable HTTP MCP cục bộ | [`../mcp/configs/antigravity.json`](../mcp/configs/antigravity.json), [`../mcp/configs/dosclaw.json`](../mcp/configs/dosclaw.json), [`../docs/integrations/mcp-clients.md`](../docs/integrations/mcp-clients.md) |
 | **OpenAI, Claude, Gemini & Vercel AI SDKs** | Bộ chuyển đổi công cụ không phụ thuộc ngoài trong `@dos.ai/law` & `dos-law` | [`../docs/integrations/README.md`](../docs/integrations/README.md) |
 
-Khởi tạo hoặc gộp an toàn bất kỳ cấu hình nào trong **13 client cục bộ** bằng một lệnh `npx --package @dos.ai/law dos-law-check init <client> [--write <path>] [--force]`.
+Khởi tạo hoặc gộp an toàn bất kỳ cấu hình nào trong **13 client cục bộ** bằng một lệnh `npx --package @dos.ai/law dos-law-check init <client> [--write <path>] [--force]`, và kiểm thử đầu-cuối kết nối MCP (kể cả chế độ ngoại tuyến `--mock`) bằng `npx --package @dos.ai/law dos-law-check mcp-test --mock --all` (hoặc `dos-law-check mcp-test --mock --all` với Python `dos-law`).
 
 ## Quy tắc bảo mật
 

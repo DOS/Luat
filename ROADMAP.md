@@ -19,7 +19,7 @@ This roadmap tracks the **DOS Legal Open Ecosystem (`DOS/Luat`)** — public SDK
 
 ---
 
-## Shipped Milestones (`v0.1.0` – `v0.14.0`)
+## Shipped Milestones (`v0.1.0` – `v0.15.0`)
 
 ### `v0.1.0` (2026-12-11) — Specs, MCP, TS/Python SDKs & Conformance Foundation
 - Established Closed Core + Open Ecosystem (`Apache-2.0`) repository layout and boundary guards.
@@ -155,6 +155,19 @@ All Wave `v0.8.0` deliverables are **Shipped / Ready** on `main` (release-ready 
 | **Go 1.22+ `net/http`, Gin & Fiber Enterprise Starter (`examples/go-gin/`)** | [`#216`](https://github.com/DOS/Luat/issues/216) (PR `#221`) | **Shipped:** Pure Go stdlib `ReplayCache`, HMAC webhook middleware, compliance guard (`EXECUTION_GATE_BLOCKED`, `VBHN`, `impact_basis`), Gin & Fiber adapter templates, and `-race` test suite (`guard_test.go`). |
 | **Rust 1.75+ Axum Enterprise Starter (`examples/rust-axum/`)** | [`#217`](https://github.com/DOS/Luat/issues/217) (PR `#223`) | **Shipped:** `#![forbid(unsafe_code)]` zero-external-crate `ReplayCache`, `WebhookGuard`, `LegalComplianceService`, Axum router adapter template, and offline integration tests (`tests/starter_tests.rs`). |
 | **Wave `v0.14.0` CI Wiring, Hygiene Test Suite, Docs/Portal Sync & `0.14.0` Bump** | [`#218`](https://github.com/DOS/Luat/issues/218) | **Shipped:** Wired all 5 enterprise starters into their respective language jobs in `.github/workflows/ci.yml`, added `tests/enterprise-starters.test.mjs` in `validate-specs`, hardened `.gitignore` & `validate-specs.mjs` build-dir exclusions, bumped all 17 version anchors to `0.14.0`, and synced `examples/README.md`, `README*.md`, `ROADMAP*.md`, `CHANGELOG.md`, `docs/{,vi/}PUBLISHING.md` & `site/**`. |
+
+---
+
+### `v0.15.0` (2026-12-20) — AI/MCP Directory Distribution (Glama, Smithery, PulseMCP), OpenAI Apps & Gemini CLI Extensions, and Cross-CLI `dos-law-check mcp-test`
+
+| Deliverable | Tracking | Scope & Status |
+| --- | --- | --- |
+| **Glama, Smithery & PulseMCP Directory Manifests & Playbook (`glama.json`, `smithery.yaml`, `connectors/directories/`)** | [`#225`](https://github.com/DOS/Luat/issues/225) (PR `#232`) | **Shipped:** Added root `glama.json` & `smithery.yaml` (`dos-law-check mcp-proxy` stdio bridge), 14-tool `pulsemcp-listing.json`, `awesome-mcp-entry.md`, and bilingual distribution playbook (`README.md`, `README.vi.md`). |
+| **OpenAI Apps SDK, Responses API Remote MCP & ChatGPT Connector (`connectors/openai-apps/`)** | [`#226`](https://github.com/DOS/Luat/issues/226) (PR `#231`) | **Shipped:** Added 14-tool `responses-mcp.json` (`require_approval.always: ["subscribe_changes"]`), `chatgpt-connector.json` (OAuth 2.1 + fail-closed system instructions), `apps-sdk-manifest.json` (tool annotations), and bilingual READMEs. |
+| **Gemini CLI Extension Pack & Vertex AI Agent Builder Template (`connectors/gemini-extensions/`)** | [`#227`](https://github.com/DOS/Luat/issues/227) (PR `#233`) | **Shipped:** Added `gemini-extension.json` (`name: "dos-law"`, Streamable HTTP `https://api.dos.ai/mcp/law`), fail-closed `GEMINI.md` guardrails, 14-tool `vertex-ai-tool.json`, and bilingual READMEs. |
+| **TypeScript `dos-law-check mcp-test` CLI with Offline `--mock` (`sdks/typescript/`)** | [`#228`](https://github.com/DOS/Luat/issues/228) (PR `#234`) | **Shipped:** Added `dos-law-check mcp-test` supporting `--mock`, `--all`, `--json`, `--endpoint`, `--timeout`, and loopback mock MCP server exercising `initialize`, `tools/list` (14 tools), and 4 read-only `tools/call` steps (never calling `subscribe_changes`). |
+| **Python `dos-law-check mcp-test` CLI with Offline `--mock` (`sdks/python/`)** | [`#229`](https://github.com/DOS/Luat/issues/229) (PR `#235`) | **Shipped:** Added Python `dos-law-check mcp-test` (`dos_law.mcp_test`) with exact JSON schema and 6-step parity with TypeScript, loopback proxy bypass, and zero external dependencies. |
+| **Wave `v0.15.0` Directory/CLI Parity Suite, CI Wiring, Docs Portal Sync & `0.15.0` Bump** | [`#230`](https://github.com/DOS/Luat/issues/230) | **Shipped:** Added `tests/mcp-directories-and-cli.test.mjs` wired into `.github/workflows/ci.yml` (`validate-specs` + `conformance`), verified 14-tool directory parity & TS/Python `mcp-test --mock --all --json` schema parity, bumped all 17+ version anchors to `0.15.0`, and synced `connectors/README*.md`, `README*.md`, `ROADMAP*.md`, `CHANGELOG.md`, `docs/{,vi/}PUBLISHING.md`, `scripts/build-docs-site.mjs` & `site/**`. |
 
 ---
 
