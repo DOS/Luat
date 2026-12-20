@@ -7,12 +7,16 @@ import type {
   CheckEffectivenessResponse,
   DosLawApiError as DosLawApiErrorType,
   EvidencePack,
+  TemplateDetail,
+  TemplatesListResponse,
   VerifyCitationResponse,
   WebhookEvent,
 } from "@dos.ai/law";
 import {
   executeLawCommand,
+  isValidCuratedTemplateId,
   isValidIsoDate,
+  isValidTemplateId,
   parseCitationInput,
   parseLawCommand,
   redactSecrets,
@@ -24,7 +28,9 @@ import {
   escapeTeamsMarkdown,
   formatTeamsLegalWatchCard,
   renderTeamsCommandCard,
+  resolveDocxDownloadUrl,
   sanitizeHttpUrl,
+  sanitizeOfficialGovDownloadUrl,
   type TeamsMessagePayload,
 } from "../src/format.ts";
 import {
@@ -120,6 +126,78 @@ function makeVerifyCitationResponse(
   };
 }
 
+function makeTemplateDetail(
+  overrides?: Partial<TemplateDetail>
+): TemplateDetail {
+  return {
+    id: "curated:hop-dong-lao-dong",
+    title: "Hợp đồng lao động xác định thời hạn",
+    form_code: "HDLD-01",
+    source_type: "curated_contract",
+    domain: "labor",
+    issuing_body: "DOS Legal Curated",
+    legal_basis_doc_uri: "vn/luat/2019/45-2019-qh14",
+    legal_basis_doc_number: "45/2019/QH14",
+    effectiveness_status: "valid",
+    download_url: "https://dichvucong.gov.vn/files/mau-hdld.docx",
+    file_type: "docx",
+    reader_node_uri: "vn/luat/2019/45-2019-qh14/art-20",
+    procedure_code: null,
+    language: "vi",
+    category: "lao-dong-nhan-su",
+    summary: "Mẫu hợp đồng lao động chuẩn Bộ luật Lao động 2019.",
+    placeholders: [
+      "{{TEN_CONG_TY}}",
+      "{{NGUOI_LAO_DONG}}",
+      "{{MUC_LUONG_CO_BAN}}",
+    ],
+    curated_legal_bases: [
+      {
+        doc_uri: "vn/luat/2019/45-2019-qh14",
+        doc_number: "45/2019/QH14",
+        title: "Bộ luật Lao động 2019",
+        articles: "Điều 13, Điều 20, Điều 21",
+      },
+    ],
+    compliance_notes: [
+      "Mức lương không được thấp hơn lương tối thiểu vùng.",
+      "Đóng BHXH bắt buộc từ tháng đầu tiên với HĐLĐ từ đủ 1 tháng.",
+    ],
+    docx_download_path: "/v1/law/templates/curated:hop-dong-lao-dong/docx",
+    updated_at: "2026-12-15T00:00:00Z",
+    as_of_date: "2026-12-20",
+    file_name: "hop-dong-lao-dong.docx",
+    component_name: null,
+    preview_text: "CỘNG HÒA XÃ HỘI CHỦ NGHĨA VIỆT NAM...",
+    legal_bases: [],
+    source_url: "https://vbpl.vn/TW/Pages/vbpq-toanvan.aspx?ItemID=139252",
+    ...overrides,
+  };
+}
+
+function makeTemplatesListResponse(
+  overrides?: Partial<TemplatesListResponse>
+): TemplatesListResponse {
+  return {
+    items: [makeTemplateDetail()],
+    pagination: {
+      page: 1,
+      limit: 5,
+      total_items: 1,
+      total_pages: 1,
+    },
+    as_of_date: "2026-12-20",
+    filters: {
+      q: "lao động",
+      domain: null,
+      source_type: "all",
+      status: "all",
+    },
+    available_domains: ["labor", "enterprise"],
+    ...overrides,
+  };
+}
+
 function createMockLawClient(partial?: Partial<LawApiClient>): LawApiClient {
   return {
     searchLaws: partial?.searchLaws ?? (async () => makeEvidencePack()),
@@ -127,6 +205,9 @@ function createMockLawClient(partial?: Partial<LawApiClient>): LawApiClient {
       partial?.checkEffectiveness ?? (async () => makeEffectivenessResponse()),
     verifyCitation:
       partial?.verifyCitation ?? (async () => makeVerifyCitationResponse()),
+    listTemplates:
+      partial?.listTemplates ?? (async () => makeTemplatesListResponse()),
+    getTemplate: partial?.getTemplate ?? (async () => makeTemplateDetail()),
   };
 }
 
@@ -954,5 +1035,249 @@ test("Teams outbound sender (redirect:error), concurrent in_progress 409, API er
     assert.ok((await rRetry.text()).includes("123/2020/NĐ-CP"));
   } finally {
     await new Promise<void>((r) => timeoutServer.close(() => r()));
+  }
+});
+
+test("Teams /bieumau & /hopdong Adaptive Card v1.4 commands, gov URL sanitization, and pinned .docx buttons work offline", async () => {
+  // 1. Command parsing & template ID validation
+  assert.deepEqual(
+    parseLawCommand("/bieumau proc:1.000123", { requireSlash: true }),
+    { command: "bieumau", args: "proc:1.000123", recognized: true }
+  );
+  assert.deepEqual(
+    parseLawCommand("/hopdong curated:hop-dong-lao-dong", {
+      requireSlash: true,
+    }),
+    {
+      command: "hopdong",
+      args: "curated:hop-dong-lao-dong",
+      recognized: true,
+    }
+  );
+  assert.deepEqual(
+    parseLawCommand("/luat hopdong dịch vụ", { requireSlash: true }),
+    { command: "hopdong", args: "dịch vụ", recognized: true }
+  );
+
+  assert.equal(isValidTemplateId("proc:1.000123"), true);
+  assert.equal(isValidTemplateId("app:vn_nd_2020_123"), true);
+  assert.equal(isValidTemplateId("curated:hop-dong-lao-dong"), true);
+  assert.equal(isValidTemplateId("curated:"), false);
+  assert.equal(isValidTemplateId("curated:BAD"), false);
+  assert.equal(isValidCuratedTemplateId("curated:hop-dong-lao-dong"), true);
+  assert.equal(isValidCuratedTemplateId("curated:" + "a".repeat(120)), true);
+  assert.equal(isValidCuratedTemplateId("curated:" + "a".repeat(121)), false);
+  assert.equal(isValidCuratedTemplateId("proc:1.000123"), false);
+
+  // 2. Official gov URL sanitization
+  assert.equal(
+    sanitizeOfficialGovDownloadUrl("https://dichvucong.gov.vn/files/mau.docx"),
+    "https://dichvucong.gov.vn/files/mau.docx"
+  );
+  assert.equal(
+    sanitizeOfficialGovDownloadUrl("https://vbpl.vn/TW/Pages/vbpq-toanvan.aspx"),
+    "https://vbpl.vn/TW/Pages/vbpq-toanvan.aspx"
+  );
+  assert.equal(
+    sanitizeOfficialGovDownloadUrl("https://quochoi.vn:443/files/luat.pdf"),
+    "https://quochoi.vn/files/luat.pdf"
+  );
+  for (const badUrl of [
+    "http://dichvucong.gov.vn/mau.pdf",
+    "https://gov.vn/mau.pdf",
+    "https://vbpl.vn.evil.com/mau.pdf",
+    "https://user:pass@vbpl.vn/mau.pdf",
+    "https://vbpl.vn:8443/mau.pdf",
+    "https://vbpl.vn/mau.pdf\r\nX-Inject: 1",
+    "https://vbpl.vn/mau with space.pdf",
+    "javascript:alert(1)",
+  ]) {
+    assert.equal(sanitizeOfficialGovDownloadUrl(badUrl), null);
+  }
+
+  // 3. Pinned API origin .docx resolution
+  assert.equal(
+    resolveDocxDownloadUrl("/v1/law/templates/curated:hop-dong-lao-dong/docx"),
+    "https://api.dos.ai/v1/law/templates/curated:hop-dong-lao-dong/docx"
+  );
+  assert.equal(
+    resolveDocxDownloadUrl(
+      "/v1/law/templates/curated:hop-dong-dich-vu/docx",
+      "https://staging-api.dos.ai/v1/law"
+    ),
+    "https://staging-api.dos.ai/v1/law/templates/curated:hop-dong-dich-vu/docx"
+  );
+  for (const badPath of [
+    "https://evil.example.com/v1/law/templates/curated:hop-dong/docx",
+    "/v1/law/templates/proc:1.000123/docx",
+    "/v1/law/templates/curated:hop-dong/docx?x=1",
+    "/v1/law/templates/curated:hop-dong/../admin/docx",
+    "/v1/law/templates/curated:UPPER/docx",
+  ]) {
+    assert.equal(resolveDocxDownloadUrl(badPath), null);
+  }
+
+  // 4. Execution & Adaptive Card v1.4 rendering
+  const calls: Array<{ method: string; arg: unknown }> = [];
+  const lawClient = createMockLawClient({
+    async listTemplates(params) {
+      calls.push({ method: "listTemplates", arg: params });
+      return makeTemplatesListResponse({
+        items: [
+          makeTemplateDetail({
+            id: "proc:1.000123",
+            title: "Tờ khai đăng ký thuế dos_sk_secret_in_template",
+            source_type: "procedure_attachment",
+            download_url: "https://dichvucong.gov.vn/files/tk-01.docx",
+            docx_download_path: null,
+          }),
+          makeTemplateDetail({
+            id: "curated:hop-dong-dich-vu",
+            title: "Hợp đồng cung cấp dịch vụ",
+            source_type: "curated_contract",
+            download_url: "https://evil.example.com/phish.exe",
+            docx_download_path:
+              "/v1/law/templates/curated:hop-dong-dich-vu/docx",
+          }),
+        ],
+        pagination: { page: 1, limit: 5, total_items: 2, total_pages: 1 },
+      });
+    },
+    async getTemplate(id, opts) {
+      calls.push({ method: "getTemplate", arg: { id, opts } });
+      return makeTemplateDetail({
+        id,
+        download_url: "https://evil.example.com/phish.pdf",
+        source_url: "https://quochoi.vn/vanban/45-2019-qh14.pdf",
+        docx_download_path:
+          id === "curated:hop-dong-lao-dong"
+            ? "/v1/law/templates/curated:hop-dong-lao-dong/docx"
+            : "https://evil.example.com/bad.docx",
+      });
+    },
+  });
+
+  // /bieumau <query>
+  const bmSearch = await executeLawCommand(
+    { command: "bieumau", args: "đăng ký thuế", recognized: true },
+    { lawClient, getTodayIsoDate: () => "2026-12-20" }
+  );
+  assert.equal(bmSearch.kind, "template_list");
+  assert.deepEqual(calls[0], {
+    method: "listTemplates",
+    arg: { q: "đăng ký thuế", limit: 5, as_of_date: "2026-12-20" },
+  });
+  const bmCard = renderTeamsCommandCard(bmSearch, [FAKE_DOS_API_KEY]);
+  assert.equal(bmCard.attachments[0].content.version, "1.4");
+  const bmCardJson = JSON.stringify(bmCard);
+  assert.ok(bmCardJson.includes("https://dichvucong.gov.vn/files/tk-01.docx"));
+  assert.ok(!bmCardJson.includes("evil.example.com"));
+  assert.ok(!bmCardJson.includes("dos_sk_secret_in_template"));
+  assert.ok(bmCardJson.includes("REDACTED"));
+
+  // /hopdong <query> -> source_type: "curated_contract"
+  const hdSearch = await executeLawCommand(
+    { command: "hopdong", args: "dịch vụ", recognized: true },
+    { lawClient, getTodayIsoDate: () => "2026-12-20" }
+  );
+  assert.equal(hdSearch.kind, "template_list");
+  assert.deepEqual(calls[1], {
+    method: "listTemplates",
+    arg: {
+      q: "dịch vụ",
+      source_type: "curated_contract",
+      limit: 5,
+      as_of_date: "2026-12-20",
+    },
+  });
+
+  // /hopdong curated:<slug> -> Adaptive Card v1.4 with placeholders, compliance notes & Action.OpenUrl .docx button
+  const hdDetail = await executeLawCommand(
+    {
+      command: "hopdong",
+      args: "curated:hop-dong-lao-dong",
+      recognized: true,
+    },
+    { lawClient, getTodayIsoDate: () => "2026-12-20" }
+  );
+  assert.equal(hdDetail.kind, "template_detail");
+  const hdCard = renderTeamsCommandCard(
+    hdDetail,
+    [FAKE_DOS_API_KEY],
+    "https://api.dos.ai/v1/law"
+  );
+  const cardContent = hdCard.attachments[0].content;
+  assert.equal(cardContent.version, "1.4");
+  assert.equal(cardContent.$schema, ADAPTIVE_CARD_SCHEMA_URL);
+  const actionUrls = (cardContent.actions ?? []).map((a) => a.url);
+  assert.ok(
+    actionUrls.includes(
+      "https://api.dos.ai/v1/law/templates/curated:hop-dong-lao-dong/docx"
+    )
+  );
+  assert.ok(actionUrls.includes("https://quochoi.vn/vanban/45-2019-qh14.pdf"));
+  assert.ok(!actionUrls.some((u) => u.includes("evil.example.com")));
+  const hdCardJson = JSON.stringify(hdCard);
+  assert.ok(hdCardJson.includes("{{TEN_CONG_TY}}"));
+  assert.ok(hdCardJson.includes("lương tối thiểu vùng"));
+
+  // /bieumau <id> with invalid docx_download_path omits .docx button
+  const bmDetail = await executeLawCommand(
+    { command: "bieumau", args: "proc:1.000123", recognized: true },
+    { lawClient, getTodayIsoDate: () => "2026-12-20" }
+  );
+  const bmDetailCard = renderTeamsCommandCard(bmDetail);
+  const bmDetailUrls = (bmDetailCard.attachments[0].content.actions ?? []).map(
+    (a) => a.url
+  );
+  assert.ok(!bmDetailUrls.some((u) => u.includes("evil.example.com")));
+  assert.ok(!bmDetailUrls.some((u) => u.endsWith("/docx")));
+
+  // End-to-end HTTP server test for Teams Outgoing Webhook /hopdong
+  const nowSec = 1_765_800_000;
+  const server = createServer(
+    createTeamsBotServerHandler({
+      dosLegalWebhookSecret: FAKE_LEGAL_WATCH_SECRET,
+      verifyWebhookSignature,
+      teamsOutgoingHmacSecret: FAKE_TEAMS_HMAC_SECRET,
+      lawClient,
+      apiBaseUrl: "https://api.dos.ai/v1/law",
+      nowSeconds: () => nowSec,
+      getTodayIsoDate: () => "2026-12-20",
+    })
+  );
+  await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
+  try {
+    const port = (server.address() as AddressInfo).port;
+    const body = JSON.stringify({
+      type: "message",
+      id: "msg-hopdong-1",
+      timestamp: new Date(nowSec * 1000).toISOString(),
+      text: "<at>LuatBot</at> /hopdong curated:hop-dong-lao-dong",
+      entities: [{ type: "mention", text: "<at>LuatBot</at>" }],
+    });
+    const auth = computeTeamsHmacSignature({
+      hmacSecretBase64: FAKE_TEAMS_HMAC_SECRET,
+      rawBody: body,
+    });
+    const res = await fetch(`http://127.0.0.1:${port}/teams/messages`, {
+      method: "POST",
+      headers: { "content-type": "application/json", authorization: auth },
+      body,
+    });
+    assert.equal(res.status, 200);
+    const payload = (await res.json()) as TeamsMessagePayload;
+    assert.equal(payload.attachments[0].contentType, ADAPTIVE_CARD_CONTENT_TYPE);
+    assert.equal(payload.attachments[0].content.version, "1.4");
+    const urls = (payload.attachments[0].content.actions ?? []).map(
+      (a) => a.url
+    );
+    assert.ok(
+      urls.includes(
+        "https://api.dos.ai/v1/law/templates/curated:hop-dong-lao-dong/docx"
+      )
+    );
+  } finally {
+    await new Promise<void>((r) => server.close(() => r()));
   }
 });

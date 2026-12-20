@@ -2,6 +2,8 @@ import type {
   CheckEffectivenessResponse,
   DosLawApiError,
   EvidencePack,
+  TemplateDetail,
+  TemplatesListResponse,
   VerifyCitationParams,
   VerifyCitationResponse,
 } from "@dos.ai/law";
@@ -10,7 +12,13 @@ import {
   type LawApiClient,
 } from "./sdk.ts";
 
-export type CommandName = "help" | "tra" | "hieuluc" | "xacminh";
+export type CommandName =
+  | "help"
+  | "tra"
+  | "hieuluc"
+  | "xacminh"
+  | "bieumau"
+  | "hopdong";
 
 export interface ParsedLawCommand {
   command: string;
@@ -20,7 +28,10 @@ export interface ParsedLawCommand {
 
 export type CommandOutcome =
   | { kind: "help" }
-  | { kind: "usage"; command: "tra" | "hieuluc" | "xacminh" }
+  | {
+      kind: "usage";
+      command: "tra" | "hieuluc" | "xacminh" | "bieumau" | "hopdong";
+    }
   | { kind: "invalid_date"; rawDate: string }
   | { kind: "unknown"; rawCommand: string }
   | { kind: "search"; query: string; pack: EvidencePack }
@@ -32,6 +43,17 @@ export type CommandOutcome =
     }
   | { kind: "unresolvable_citation"; target: string }
   | { kind: "verification"; rawInput: string; result: VerifyCitationResponse }
+  | {
+      kind: "template_list";
+      command: "bieumau" | "hopdong";
+      query: string;
+      result: TemplatesListResponse;
+    }
+  | {
+      kind: "template_detail";
+      command: "bieumau" | "hopdong";
+      template: TemplateDetail;
+    }
   | {
       kind: "error";
       status?: number;
@@ -46,6 +68,43 @@ const DATE_LIKE_TOKEN_RE = /^(?:\d{4}[-/.]\d{1,2}[-/.]\d{1,2}|\d{1,2}[-/.]\d{1,2
 const DOC_NUMBER_RE =
   /(?:^|[\s,;:(])(\d{1,5}(?:\/\d{4})?\/(?=[A-Za-z0-9Đđ-]*[A-Za-zĐđ])[A-Za-z0-9Đđ-]+)(?=$|[\s,;:.)|])/u;
 const ARTICLE_RE = /(?:Khoản\s+\d+[a-zđ]?\s+)?Điều\s+\d+[a-zđ]?/iu;
+const ASCII_CONTROL_RE = /[\u0000-\u001f\u007f]/;
+const CURATED_TEMPLATE_ID_RE = /^curated:[a-z0-9]+(?:-[a-z0-9]+)*$/;
+const TEMPLATE_ID_RE =
+  /^(?:(?:proc|app):[A-Za-z0-9][A-Za-z0-9._-]{0,190}|curated:[a-z0-9]+(?:-[a-z0-9]+)*)$/;
+
+/**
+ * Validates a curated contract template ID (`curated:<slug>`, length 9..128).
+ */
+export function isValidCuratedTemplateId(id: string): boolean {
+  if (typeof id !== "string" || ASCII_CONTROL_RE.test(id)) {
+    return false;
+  }
+  const trimmed = id.trim();
+  return (
+    trimmed.length >= 9 &&
+    trimmed.length <= 128 &&
+    CURATED_TEMPLATE_ID_RE.test(trimmed)
+  );
+}
+
+/**
+ * Validates an official or curated legal template ID (`proc:...`, `app:...`, or `curated:...`).
+ */
+export function isValidTemplateId(id: string): boolean {
+  if (typeof id !== "string" || ASCII_CONTROL_RE.test(id)) {
+    return false;
+  }
+  const trimmed = id.trim();
+  if (trimmed.startsWith("curated:")) {
+    return isValidCuratedTemplateId(trimmed);
+  }
+  return (
+    trimmed.length >= 5 &&
+    trimmed.length <= 200 &&
+    TEMPLATE_ID_RE.test(trimmed)
+  );
+}
 
 /**
  * Returns today's date in `YYYY-MM-DD` using Vietnam timezone (`Asia/Ho_Chi_Minh`).
@@ -184,7 +243,13 @@ export function parseLawCommand(rawText: string): ParsedLawCommand {
   if (head === "start" || head === "help") {
     return { command: "help", args: rest, recognized: true };
   }
-  if (head === "tra" || head === "hieuluc" || head === "xacminh") {
+  if (
+    head === "tra" ||
+    head === "hieuluc" ||
+    head === "xacminh" ||
+    head === "bieumau" ||
+    head === "hopdong"
+  ) {
     return { command: head, args: rest, recognized: true };
   }
 
@@ -466,6 +531,47 @@ export async function executeLawCommand(
         const verifyParams = parseCitationInput(parsed.args, todayIsoDate);
         const result = await options.lawClient.verifyCitation(verifyParams);
         return { kind: "verification", rawInput: parsed.args, result };
+      }
+
+      case "bieumau": {
+        if (!parsed.args) {
+          return { kind: "usage", command: "bieumau" };
+        }
+        const trimmed = parsed.args.trim();
+        if (isValidTemplateId(trimmed)) {
+          const template = await options.lawClient.getTemplate(trimmed, {
+            as_of_date: todayIsoDate,
+          });
+          return { kind: "template_detail", command: "bieumau", template };
+        }
+        const query = trimmed.slice(0, 1000);
+        const result = await options.lawClient.listTemplates({
+          q: query,
+          limit: 5,
+          as_of_date: todayIsoDate,
+        });
+        return { kind: "template_list", command: "bieumau", query, result };
+      }
+
+      case "hopdong": {
+        if (!parsed.args) {
+          return { kind: "usage", command: "hopdong" };
+        }
+        const trimmed = parsed.args.trim();
+        if (isValidCuratedTemplateId(trimmed)) {
+          const template = await options.lawClient.getTemplate(trimmed, {
+            as_of_date: todayIsoDate,
+          });
+          return { kind: "template_detail", command: "hopdong", template };
+        }
+        const query = trimmed.slice(0, 1000);
+        const result = await options.lawClient.listTemplates({
+          q: query,
+          source_type: "curated_contract",
+          limit: 5,
+          as_of_date: todayIsoDate,
+        });
+        return { kind: "template_list", command: "hopdong", query, result };
       }
 
       default:

@@ -48,6 +48,7 @@ export interface TeamsBotServerOptions {
   verifyWebhookSignature: VerifyWebhookSignatureFn;
   teamsOutgoingHmacSecret: string;
   lawClient: LawApiClient;
+  apiBaseUrl?: string;
   teamsSender?: TeamsWebhookSender;
   teamsWebhookPath?: string;
   dosLegalWebhookPath?: string;
@@ -93,6 +94,7 @@ export function createTeamsBotServerHandler(options: TeamsBotServerOptions) {
   const handleTeams = createTeamsOutgoingWebhookHandler({
     hmacSecretBase64: options.teamsOutgoingHmacSecret,
     lawClient: options.lawClient,
+    apiBaseUrl: options.apiBaseUrl,
     maxBodyBytes,
     toleranceSeconds: options.toleranceSeconds,
     nowSeconds: options.nowSeconds,
@@ -293,6 +295,7 @@ async function main(): Promise<void> {
       verifyWebhookSignature: sdk.verifyWebhookSignature,
       teamsOutgoingHmacSecret: config.teamsOutgoingHmacSecret,
       lawClient,
+      apiBaseUrl: config.dosLawBaseUrl,
       teamsSender,
       teamsWebhookPath: config.teamsWebhookPath,
       dosLegalWebhookPath: config.dosLegalWebhookPath,

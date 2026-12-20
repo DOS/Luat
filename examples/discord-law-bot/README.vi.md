@@ -12,7 +12,7 @@ Máy chủ HTTP Discord Interactions (`/luat`) và webhook nhận cảnh báo DO
 
 | Endpoint | Giao thức | Bảo mật & Khả năng xử lý |
 |---|---|---|
-| `POST /discord/interactions` | Discord HTTP Interactions | Xác thực Ed25519 fail-closed (`X-Signature-Ed25519` + `X-Signature-Timestamp`, ±5 phút) bằng `crypto.verify`; xử lý bắt tay `PING` (`type: 1`) và các lệnh `/luat` (`tra`, `hieuluc`, `xacminh`, `help`), trả về `type: 4` tức thì hoặc `type: 5` bất đồng bộ mặc định cho truy vấn API |
+| `POST /discord/interactions` | Discord HTTP Interactions | Xác thực Ed25519 fail-closed (`X-Signature-Ed25519` + `X-Signature-Timestamp`, ±5 phút) bằng `crypto.verify`; xử lý bắt tay `PING` (`type: 1`) và các lệnh `/luat` (`tra`, `hieuluc`, `xacminh`, `bieumau`, `hopdong`, `help`), trả về `type: 4` tức thì hoặc `type: 5` bất đồng bộ mặc định cho truy vấn API |
 | `POST /webhooks/dos-law` | DOS Legal Watch Webhooks | Dùng `verifyWebhookSignature` từ `@dos.ai/law` (chống phát lại ±5 phút + idempotent `delivery_id` + chống chạy trùng in-flight), chuyển tiếp Discord Embed cho đủ 5 loại sự kiện tới URL `https://discord.com/api/webhooks/...` đã kiểm duyệt (`redirect: "error"`) |
 | `GET /`, `GET /healthz` | Kiểm tra trạng thái | Trả về `200 {"ok":true,"service":"discord-law-bot"}` |
 
@@ -24,6 +24,8 @@ Máy chủ HTTP Discord Interactions (`/luat`) và webhook nhận cảnh báo DO
 | `/luat tra query:<nội dung>` | `client.searchLaws({ query, limit: 5 })` | Tra cứu pháp luật Việt Nam đa tầng kèm Canonical URI, liên kết `https://luat.app`, nguồn chính thức và trạng thái hiệu lực |
 | `/luat hieuluc target:<uri_hoặc_số_hiệu> [as_of_date:YYYY-MM-DD]` | `checkEffectiveness` (hoặc `verifyCitation` → `checkEffectiveness`) | Kiểm tra hiệu lực tại thời điểm (tùy chọn `YYYY-MM-DD`) theo Canonical URI `vn/...` hoặc số hiệu văn bản (`123/2020/NĐ-CP`) |
 | `/luat xacminh citation:<trích dẫn> [claim:<nhận định>]` | `client.verifyCitation(...)` | Xác minh trích dẫn điều khoản chống bịa đặt (`supported`, `partially_supported`, `contradicted`, `expired`, `not_found`); hỗ trợ cú pháp `trích dẫn \| nhận định` |
+| `/luat bieumau query:<từ_khóa\|mã>` | `listTemplates` / `getTemplate` (`GET /v1/law/templates`) | Tìm kiếm hoặc xem chi tiết biểu mẫu pháp lý chính thức (`proc:...`, `app:...`, `curated:...`); lọc nghiêm ngặt `download_url`/`source_url` chỉ cho phép HTTPS `*.gov.vn`, `vbpl.vn`, `quochoi.vn` (cổng mặc định, không userinfo/ký tự điều khiển) |
+| `/luat hopdong query:<từ_khóa\|curated:<slug>>` | `listTemplates({ source_type: "curated_contract" })` / `getTemplate` | Tìm kiếm hoặc xem chi tiết hợp đồng mẫu chuẩn hóa kèm trường cần điền (placeholders), lưu ý tuân thủ và liên kết tải `.docx` chỉ khi `docx_download_path` khớp `/v1/law/templates/curated:<slug>/docx` gắn với API origin đã ghim |
 
 ---
 

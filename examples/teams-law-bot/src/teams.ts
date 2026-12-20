@@ -100,6 +100,7 @@ export interface TeamsWebhookSenderOptions {
 export interface TeamsOutgoingWebhookHandlerOptions {
   hmacSecretBase64: string;
   lawClient: LawApiClient;
+  apiBaseUrl?: string;
   maxBodyBytes?: number;
   toleranceSeconds?: number;
   requireTimestamp?: boolean;
@@ -374,6 +375,7 @@ export async function handleTeamsOutgoingActivity(
   activity: TeamsOutgoingWebhookActivity,
   options: {
     lawClient: LawApiClient;
+    apiBaseUrl?: string;
     getTodayIsoDate?: () => string;
     secrets?: ReadonlyArray<string | undefined>;
     onError?: (redactedMessage: string) => void;
@@ -381,7 +383,11 @@ export async function handleTeamsOutgoingActivity(
 ): Promise<TeamsMessagePayload> {
   const cleanedText = extractTeamsCommandText(activity);
   if (!cleanedText) {
-    return renderTeamsCommandCard({ kind: "help" }, options.secrets);
+    return renderTeamsCommandCard(
+      { kind: "help" },
+      options.secrets,
+      options.apiBaseUrl
+    );
   }
 
   const isSlash = cleanedText.startsWith("/");
@@ -399,7 +405,7 @@ export async function handleTeamsOutgoingActivity(
       ? ({ kind: "unknown", rawCommand: parsed.command || cleanedText } as const)
       : ({ kind: "guide" } as const);
 
-  return renderTeamsCommandCard(outcome, options.secrets);
+  return renderTeamsCommandCard(outcome, options.secrets, options.apiBaseUrl);
 }
 
 function recordBoundedActivityCache(
@@ -530,7 +536,7 @@ export function createTeamsOutgoingWebhookHandler(
     if (typeof activity.type === "string" && activity.type !== "message") {
       sendJson(res, 200, {
         type: "message",
-        text: "Chỉ hỗ trợ sự kiện tin nhắn lệnh (/tra, /hieuluc, /xacminh, /help).",
+        text: "Chỉ hỗ trợ sự kiện tin nhắn lệnh (/tra, /hieuluc, /xacminh, /bieumau, /hopdong, /help).",
       });
       return;
     }
@@ -556,6 +562,7 @@ export function createTeamsOutgoingWebhookHandler(
       const cardPayload = await Promise.race([
         handleTeamsOutgoingActivity(activity, {
           lawClient: options.lawClient,
+          apiBaseUrl: options.apiBaseUrl,
           getTodayIsoDate: options.getTodayIsoDate,
           secrets,
           onError: options.onError,

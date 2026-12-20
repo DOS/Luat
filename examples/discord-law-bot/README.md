@@ -12,7 +12,7 @@ Zero-dependency (beyond `@dos.ai/law` and Node 22+ built-ins `node:http`, `node:
 
 | Endpoint | Protocol | Security & Capabilities |
 |---|---|---|
-| `POST /discord/interactions` | Discord HTTP Interactions | Fail-closed Ed25519 verification (`X-Signature-Ed25519` + `X-Signature-Timestamp`, ±5 min window) using Node native `crypto.verify`; handles `PING` (`type: 1`) handshake and `/luat` slash subcommands (`tra`, `hieuluc`, `xacminh`, `help`), returning immediate `type: 4` for instant replies or `type: 5` deferred follow-ups by default for API-backed queries |
+| `POST /discord/interactions` | Discord HTTP Interactions | Fail-closed Ed25519 verification (`X-Signature-Ed25519` + `X-Signature-Timestamp`, ±5 min window) using Node native `crypto.verify`; handles `PING` (`type: 1`) handshake and `/luat` slash subcommands (`tra`, `hieuluc`, `xacminh`, `bieumau`, `hopdong`, `help`), returning immediate `type: 4` for instant replies or `type: 5` deferred follow-ups by default for API-backed queries |
 | `POST /webhooks/dos-law` | DOS Legal Watch Webhooks | Verifies `X-DOS-Legal-Signature` via `@dos.ai/law`'s `verifyWebhookSignature` (±5 min replay protection + `delivery_id` idempotency + in-flight coalescing), forwarding Discord Embeds for all 5 canonical event types to a validated `https://discord.com/api/webhooks/...` URL (`redirect: "error"`) |
 | `GET /`, `GET /healthz` | Health check | Returns `200 {"ok":true,"service":"discord-law-bot"}` |
 
@@ -24,6 +24,8 @@ Zero-dependency (beyond `@dos.ai/law` and Node 22+ built-ins `node:http`, `node:
 | `/luat tra query:<text>` | `client.searchLaws({ query, limit: 5 })` | Hybrid Vietnamese legal search with Canonical URI, `https://luat.app` deep link, official URL, and effectiveness status |
 | `/luat hieuluc target:<uri_or_number> [as_of_date:YYYY-MM-DD]` | `checkEffectiveness` (or `verifyCitation` → `checkEffectiveness`) | Deterministic point-in-time legal effectiveness check for `vn/...` Canonical URIs or raw citations (`123/2020/NĐ-CP`) |
 | `/luat xacminh citation:<text> [claim:<text>]` | `client.verifyCitation(...)` | Anti-hallucination citation verifier (`supported`, `partially_supported`, `contradicted`, `expired`, `not_found`); also supports `citation \| claim` syntax |
+| `/luat bieumau query:<query\|id>` | `listTemplates` / `getTemplate` (`GET /v1/law/templates`) | Searches official Vietnamese legal forms (`proc:...`, `app:...`, `curated:...`) or fetches template detail; strictly sanitizes external `download_url`/`source_url` to HTTPS `*.gov.vn`, `vbpl.vn`, or `quochoi.vn` (default port, no userinfo/control chars) |
+| `/luat hopdong query:<query\|curated:<slug>>` | `listTemplates({ source_type: "curated_contract" })` / `getTemplate` | Searches or inspects curated Vietnamese contract templates, showing placeholders, compliance notes, and a verified `.docx` download link only when `docx_download_path` matches `/v1/law/templates/curated:<slug>/docx` pinned to the configured API origin |
 
 ---
 
