@@ -109,6 +109,9 @@ public static partial class CanonicalUri
     [GeneratedRegex(@"(?:\A|[/\s-])vbhn(?:[/\s-]|\z)", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
     private static partial Regex VbhnDocNumberPattern();
 
+    [GeneratedRegex(@"\A[a-z0-9]+(?:-[a-z0-9]+)*\z", RegexOptions.CultureInvariant)]
+    private static partial Regex CaseLawSlugPattern();
+
     /// <summary>
     /// Normalizes a raw Vietnamese legal document number (e.g., <c>"123/2020/NĐ-CP"</c>)
     /// into a canonical lowercase ASCII hyphenated slug (<c>"123-2020-nd-cp"</c>).
@@ -238,6 +241,23 @@ public static partial class CanonicalUri
         }
 
         return false;
+    }
+
+    /// <summary>
+    /// Reports whether <paramref name="slug"/> is a valid Supreme People's Court precedent (Án lệ) slug
+    /// (trimmed lowercase ASCII kebab-case, 1..160 characters).
+    /// </summary>
+    /// <param name="slug">Candidate precedent slug (may be <see langword="null"/>).</param>
+    /// <returns><see langword="true"/> if valid; otherwise <see langword="false"/>.</returns>
+    public static bool IsValidCaseLawSlug(string? slug)
+    {
+        if (slug is null)
+        {
+            return false;
+        }
+
+        var trimmed = slug.Trim();
+        return trimmed.Length is >= 1 and <= 160 && CaseLawSlugPattern().IsMatch(trimmed);
     }
 
     /// <summary>

@@ -26,6 +26,9 @@ public static class LawConstants
     /// <summary>Minimum accepted length for a Legal Watch webhook signing secret.</summary>
     public const int MinWebhookSecretLength = 16;
 
+    /// <summary>Canonical official Supreme People's Court Án lệ portal URL prefix.</summary>
+    public const string AnleSourceUrlPrefix = "https://anle.toaan.gov.vn/";
+
     /// <summary>All 13 canonical DOS Legal API error codes in schema order.</summary>
     public static IReadOnlyList<string> LawErrorCodes { get; } = Array.AsReadOnly(
     [
@@ -344,6 +347,28 @@ public static class LawConstants
         TaxMethod.Deduction,
         TaxMethod.Direct,
         TaxMethod.Presumptive,
+    ]);
+
+    /// <summary>All 3 canonical Supreme People's Court precedent (Án lệ) lifecycle statuses.</summary>
+    public static IReadOnlyList<string> CaseLawStatuses { get; } = Array.AsReadOnly(
+    [
+        CaseLawStatus.Active,
+        CaseLawStatus.Superseded,
+        CaseLawStatus.Revoked,
+    ]);
+
+    /// <summary>All 9 canonical Supreme People's Court precedent (Án lệ) legal domain slugs.</summary>
+    public static IReadOnlyList<string> CaseLawDomains { get; } = Array.AsReadOnly(
+    [
+        CaseLawDomain.DanSu,
+        CaseLawDomain.HinhSu,
+        CaseLawDomain.HanhChinh,
+        CaseLawDomain.KinhDoanhThuongMai,
+        CaseLawDomain.LaoDong,
+        CaseLawDomain.HonNhanGiaDinh,
+        CaseLawDomain.DatDai,
+        CaseLawDomain.ThueTaiChinh,
+        CaseLawDomain.Khac,
     ]);
 }
 
@@ -1289,4 +1314,48 @@ public static class BusinessRiskCorrectionStatus
 
     /// <summary>Correction rejected.</summary>
     public const string Rejected = "rejected";
+}
+
+/// <summary>Supreme People's Court precedent (Án lệ) lifecycle status constants.</summary>
+public static class CaseLawStatus
+{
+    /// <summary>Active binding precedent.</summary>
+    public const string Active = "active";
+
+    /// <summary>Superseded by a newer precedent or statutory amendment.</summary>
+    public const string Superseded = "superseded";
+
+    /// <summary>Revoked by the Supreme People's Court.</summary>
+    public const string Revoked = "revoked";
+}
+
+/// <summary>Supreme People's Court precedent (Án lệ) legal domain slug constants (9 values).</summary>
+public static class CaseLawDomain
+{
+    /// <summary>Civil law (Dân sự).</summary>
+    public const string DanSu = "dan-su";
+
+    /// <summary>Criminal law (Hình sự).</summary>
+    public const string HinhSu = "hinh-su";
+
+    /// <summary>Administrative law (Hành chính).</summary>
+    public const string HanhChinh = "hanh-chinh";
+
+    /// <summary>Business &amp; commercial law (Kinh doanh - Thương mại).</summary>
+    public const string KinhDoanhThuongMai = "kinh-doanh-thuong-mai";
+
+    /// <summary>Labor law (Lao động).</summary>
+    public const string LaoDong = "lao-dong";
+
+    /// <summary>Marriage &amp; family law (Hôn nhân và gia đình).</summary>
+    public const string HonNhanGiaDinh = "hon-nhan-gia-dinh";
+
+    /// <summary>Land law (Đất đai).</summary>
+    public const string DatDai = "dat-dai";
+
+    /// <summary>Tax &amp; finance law (Thuế - Tài chính).</summary>
+    public const string ThueTaiChinh = "thue-tai-chinh";
+
+    /// <summary>Other legal domains (Khác).</summary>
+    public const string Khac = "khac";
 }

@@ -86,19 +86,21 @@ if (modes.Contains("all") || modes.Contains("hmac"))
 
 var businessRiskAdvertised = cfg.EnableBusinessRisk;
 var regulatoryImpactAdvertised = cfg.EnableRegulatoryImpact;
+var caseLawAdvertised = cfg.EnableCaseLaw;
 
 if (modes.Contains("all") || modes.Contains("mcp"))
 {
     if (!string.IsNullOrEmpty(cfg.McpEndpoint))
     {
         executed++;
-        var (mcpTools, advertisedBusinessRisk, advertisedRegulatoryImpact) = await VerifyMcpAsync(
+        var (mcpTools, advertisedBusinessRisk, advertisedRegulatoryImpact, advertisedCaseLaw) = await VerifyMcpAsync(
             rep,
             cfg.McpEndpoint,
             cfg.McpApiKey ?? string.Empty,
             cfg.ExpectedMcpTools,
             cfg.EnableBusinessRisk,
-            cfg.EnableRegulatoryImpact);
+            cfg.EnableRegulatoryImpact,
+            cfg.EnableCaseLaw);
         output.McpTools = mcpTools;
         if (advertisedBusinessRisk)
         {
@@ -108,6 +110,11 @@ if (modes.Contains("all") || modes.Contains("mcp"))
         if (advertisedRegulatoryImpact)
         {
             regulatoryImpactAdvertised = true;
+        }
+
+        if (advertisedCaseLaw)
+        {
+            caseLawAdvertised = true;
         }
     }
     else if (!modes.Contains("all"))
@@ -126,7 +133,8 @@ if (modes.Contains("all") || modes.Contains("rest"))
             cfg.RestBaseUrl,
             cfg.RestApiKey ?? string.Empty,
             businessRiskAdvertised,
-            regulatoryImpactAdvertised);
+            regulatoryImpactAdvertised,
+            caseLawAdvertised);
     }
     else if (!modes.Contains("all"))
     {
@@ -303,6 +311,43 @@ static void VerifyConstants(Reporter rep, ConstantsExpectation want)
             LawConstants.RegulatoryImpactBases.SequenceEqual(want.RegulatoryImpactBases, StringComparer.Ordinal),
             $"RegulatoryImpactBases diverged from expectation: got [{string.Join(", ", LawConstants.RegulatoryImpactBases)}], want [{string.Join(", ", want.RegulatoryImpactBases)}]");
     }
+
+    string[] canonicalCaseLawStatuses = ["active", "superseded", "revoked"];
+    rep.Check(
+        LawConstants.CaseLawStatuses.SequenceEqual(canonicalCaseLawStatuses, StringComparer.Ordinal),
+        $"CaseLawStatuses diverged: got [{string.Join(", ", LawConstants.CaseLawStatuses)}]");
+    if (want.CaseLawStatuses is { Count: > 0 })
+    {
+        rep.Check(
+            LawConstants.CaseLawStatuses.SequenceEqual(want.CaseLawStatuses, StringComparer.Ordinal),
+            $"CaseLawStatuses diverged from expectation: got [{string.Join(", ", LawConstants.CaseLawStatuses)}], want [{string.Join(", ", want.CaseLawStatuses)}]");
+    }
+
+    string[] canonicalCaseLawDomains =
+    [
+        "dan-su",
+        "hinh-su",
+        "hanh-chinh",
+        "kinh-doanh-thuong-mai",
+        "lao-dong",
+        "hon-nhan-gia-dinh",
+        "dat-dai",
+        "thue-tai-chinh",
+        "khac",
+    ];
+    rep.Check(
+        LawConstants.CaseLawDomains.SequenceEqual(canonicalCaseLawDomains, StringComparer.Ordinal),
+        $"CaseLawDomains diverged: got [{string.Join(", ", LawConstants.CaseLawDomains)}]");
+    if (want.CaseLawDomains is { Count: > 0 })
+    {
+        rep.Check(
+            LawConstants.CaseLawDomains.SequenceEqual(want.CaseLawDomains, StringComparer.Ordinal),
+            $"CaseLawDomains diverged from expectation: got [{string.Join(", ", LawConstants.CaseLawDomains)}], want [{string.Join(", ", want.CaseLawDomains)}]");
+    }
+
+    rep.Check(
+        LawConstants.AnleSourceUrlPrefix == "https://anle.toaan.gov.vn/",
+        $"AnleSourceUrlPrefix = '{LawConstants.AnleSourceUrlPrefix}', want 'https://anle.toaan.gov.vn/'");
 }
 
 static int VerifyUris(Reporter rep, List<UriVector> vectors)
@@ -397,6 +442,30 @@ static int VerifyUris(Reporter rep, List<UriVector> vectors)
         rep.Check(
             got == expected,
             $"IsConsolidatedLegalDocRef('{docUri}', '{docNumber}') = {got}, want {expected}");
+    }
+
+    // Golden Supreme Court Precedent (Án lệ) slug validator checks (#11206)
+    (string? Slug, bool Expected)[] caseLawSlugVectors =
+    [
+        ("an-le-so-01-2016-al", true),
+        ("  an-le-so-01-2016-al  ", true),
+        ("a", true),
+        (new string('a', 160), true),
+        (null, false),
+        ("", false),
+        ("   ", false),
+        (new string('a', 161), false),
+        ("An-Le-01", false),
+        ("an_le_01", false),
+        ("-an-le-01", false),
+        ("an-le-01-", false),
+        ("an--le-01", false),
+        ("an-le/01", false),
+    ];
+    foreach (var (slug, expected) in caseLawSlugVectors)
+    {
+        var got = CanonicalUri.IsValidCaseLawSlug(slug);
+        rep.Check(got == expected, $"IsValidCaseLawSlug('{slug}') = {got}, want {expected}");
     }
 
     return checkedCount;
@@ -553,7 +622,8 @@ static async Task<List<string>?> VerifyRestAsync(
     string baseUrl,
     string apiKey,
     bool enableBusinessRisk,
-    bool enableRegulatoryImpact)
+    bool enableRegulatoryImpact,
+    bool enableCaseLaw)
 {
     if (!TryRequireLoopbackEndpoint(baseUrl, "REST", out var loopErr))
     {
@@ -840,6 +910,32 @@ static async Task<List<string>?> VerifyRestAsync(
                     $"AssessRegulatoryImpact invalid consolidated_source_doc_uri '{impact.DiffSummary.ConsolidatedSourceDocUri}'");
             }
         }
+
+        if (enableCaseLaw)
+        {
+            // 28. SearchCaseLawPrecedents -> GET /case-law
+            var caseLawSearch = await client.SearchCaseLawPrecedentsAsync(new CaseLawSearchInput
+            {
+                Domain = CaseLawDomain.DanSu,
+                Status = CaseLawStatus.Active,
+                Page = 1,
+                Limit = 20,
+            }, ct);
+            rep.Check(
+                caseLawSearch.Items.Count >= 1 &&
+                caseLawSearch.Facets is not null &&
+                caseLawSearch.Total >= caseLawSearch.Items.Count,
+                "SearchCaseLawPrecedents response mismatch");
+
+            // 29. GetCaseLawPrecedent -> GET /case-law/{slug}
+            var precedent = await client.GetCaseLawPrecedentAsync("an-le-so-01-2016-al", ct);
+            rep.Check(
+                precedent.Slug == "an-le-so-01-2016-al" &&
+                !string.IsNullOrEmpty(precedent.PrecedentNumber) &&
+                precedent.SourceUrl.StartsWith(LawConstants.AnleSourceUrlPrefix, StringComparison.Ordinal) &&
+                precedent.LegalBases is not null,
+                "GetCaseLawPrecedent response mismatch");
+        }
     }
     catch (Exception ex)
     {
@@ -882,6 +978,12 @@ static async Task<List<string>?> VerifyRestAsync(
     if (enableRegulatoryImpact)
     {
         expectedRoutesList.Add(("POST", "/v1/law/compliance/impact", true));
+    }
+
+    if (enableCaseLaw)
+    {
+        expectedRoutesList.Add(("GET", "/v1/law/case-law", false));
+        expectedRoutesList.Add(("GET", "/v1/law/case-law/an-le-so-01-2016-al", false));
     }
 
     var expectedRoutes = expectedRoutesList.ToArray();
@@ -946,18 +1048,19 @@ static async Task<List<string>?> VerifyRestAsync(
     return routes;
 }
 
-static async Task<(List<string>? Tools, bool BusinessRiskAdvertised, bool RegulatoryImpactAdvertised)> VerifyMcpAsync(
+static async Task<(List<string>? Tools, bool BusinessRiskAdvertised, bool RegulatoryImpactAdvertised, bool CaseLawAdvertised)> VerifyMcpAsync(
     Reporter rep,
     string endpoint,
     string apiKey,
     List<string>? expectedTools,
     bool enableBusinessRisk,
-    bool enableRegulatoryImpact)
+    bool enableRegulatoryImpact,
+    bool enableCaseLaw)
 {
     if (!TryRequireLoopbackEndpoint(endpoint, "MCP", out var loopErr))
     {
         rep.Check(false, loopErr);
-        return (null, false, false);
+        return (null, false, false, false);
     }
 
     using var innerHandler = new SocketsHttpHandler { AllowAutoRedirect = false };
@@ -977,6 +1080,7 @@ static async Task<(List<string>? Tools, bool BusinessRiskAdvertised, bool Regula
     var called = new List<string>();
     var hasBusinessRisk = enableBusinessRisk;
     var hasRegulatoryImpact = enableRegulatoryImpact;
+    var hasCaseLaw = enableCaseLaw;
 
     try
     {
@@ -987,7 +1091,7 @@ static async Task<(List<string>? Tools, bool BusinessRiskAdvertised, bool Regula
         await mcp.PingAsync(ct);
 
         var toolsRes = await mcp.ListToolsAsync(ct);
-        rep.Check(toolsRes.Tools.Count is 11 or 13 or 14, $"MCP ListTools count = {toolsRes.Tools.Count}, want 11, 13, or 14");
+        rep.Check(toolsRes.Tools.Count is 11 or 13 or 14 or 16, $"MCP ListTools count = {toolsRes.Tools.Count}, want 11, 13, 14, or 16");
         if (toolsRes.Tools.Any(t => string.Equals(t.Name, "check_business_risk", StringComparison.Ordinal)))
         {
             hasBusinessRisk = true;
@@ -996,6 +1100,11 @@ static async Task<(List<string>? Tools, bool BusinessRiskAdvertised, bool Regula
         if (toolsRes.Tools.Any(t => string.Equals(t.Name, "assess_regulatory_impact", StringComparison.Ordinal)))
         {
             hasRegulatoryImpact = true;
+        }
+
+        if (toolsRes.Tools.Any(t => string.Equals(t.Name, "search_precedents", StringComparison.Ordinal)))
+        {
+            hasCaseLaw = true;
         }
 
         if (expectedTools is { Count: > 0 })
@@ -1039,6 +1148,21 @@ static async Task<(List<string>? Tools, bool BusinessRiskAdvertised, bool Regula
             }, ct)));
         }
 
+        if (hasCaseLaw)
+        {
+            toolCalls.Add(("search_precedents", () => mcp.SearchPrecedentsAsync(new CaseLawSearchInput
+            {
+                Domain = CaseLawDomain.DanSu,
+                Status = CaseLawStatus.Active,
+                Page = 1,
+                Limit = 20,
+            }, ct)));
+            toolCalls.Add(("get_precedent", () => mcp.GetPrecedentAsync(new GetCaseLawPrecedentInput
+            {
+                Slug = "an-le-so-01-2016-al",
+            }, ct)));
+        }
+
         foreach (var (name, call) in toolCalls)
         {
             var res = await call();
@@ -1053,7 +1177,7 @@ static async Task<(List<string>? Tools, bool BusinessRiskAdvertised, bool Regula
         rep.Check(false, $"MCP verification threw exception: {ex.Message}");
     }
 
-    var expectedRequests = 16 + (hasBusinessRisk ? 2 : 0) + (hasRegulatoryImpact ? 1 : 0);
+    var expectedRequests = 16 + (hasBusinessRisk ? 2 : 0) + (hasRegulatoryImpact ? 1 : 0) + (hasCaseLaw ? 2 : 0);
     var captured = recording.Snapshot();
     rep.Check(captured.Count == expectedRequests, $"expected {expectedRequests} MCP HTTP requests, captured {captured.Count}");
 
@@ -1074,7 +1198,7 @@ static async Task<(List<string>? Tools, bool BusinessRiskAdvertised, bool Regula
         }
     }
 
-    return (called, hasBusinessRisk, hasRegulatoryImpact);
+    return (called, hasBusinessRisk, hasRegulatoryImpact, hasCaseLaw);
 }
 
 static bool AssertMcpToolResult(Reporter rep, string label, string expectedTool, McpToolCallResult res)
@@ -1257,6 +1381,12 @@ internal sealed class ConstantsExpectation
 
     [JsonPropertyName("regulatoryImpactBases")]
     public List<string>? RegulatoryImpactBases { get; set; }
+
+    [JsonPropertyName("caseLawStatuses")]
+    public List<string>? CaseLawStatuses { get; set; }
+
+    [JsonPropertyName("caseLawDomains")]
+    public List<string>? CaseLawDomains { get; set; }
 }
 
 internal sealed class ConformanceInput
@@ -1293,6 +1423,9 @@ internal sealed class ConformanceInput
 
     [JsonPropertyName("enableRegulatoryImpact")]
     public bool EnableRegulatoryImpact { get; set; }
+
+    [JsonPropertyName("enableCaseLaw")]
+    public bool EnableCaseLaw { get; set; }
 }
 
 internal sealed class HmacVectorOutput

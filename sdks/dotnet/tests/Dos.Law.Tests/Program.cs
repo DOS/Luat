@@ -20,6 +20,7 @@ runner.RunAsync("TestMcpHandshakeSseRetriesAnd11ToolsAsync", TestMcpHandshakeSse
 runner.RunAsync("TestBusinessRiskMcpToolsAsync", TestBusinessRiskMcpToolsAsync).GetAwaiter().GetResult();
 runner.RunAsync("TestCompareWordDiffFlexibleWatchAndBusinessRiskWebhooksAsync", TestCompareWordDiffFlexibleWatchAndBusinessRiskWebhooksAsync).GetAwaiter().GetResult();
 runner.RunAsync("TestRegulatoryImpactRestMcpAndValidationAsync", TestRegulatoryImpactRestMcpAndValidationAsync).GetAwaiter().GetResult();
+runner.RunAsync("TestCaseLawRestMcpAndValidationAsync", TestCaseLawRestMcpAndValidationAsync).GetAwaiter().GetResult();
 
 return runner.Summarize();
 
@@ -2104,6 +2105,268 @@ static async Task TestRegulatoryImpactRestMcpAndValidationAsync()
         EntityProfile = new EntityProfile { EntityType = EntityType.Sme },
         Domains = Enumerable.Range(0, 21).Select(i => $"domain-{i}").ToArray(),
     }));
+}
+
+static async Task TestCaseLawRestMcpAndValidationAsync()
+{
+    // 1. Constants parity
+    Assert.Equal("https://anle.toaan.gov.vn/", LawConstants.AnleSourceUrlPrefix, "AnleSourceUrlPrefix");
+    Assert.True(
+        LawConstants.CaseLawStatuses.SequenceEqual(["active", "superseded", "revoked"]),
+        "CaseLawStatuses exact order");
+    Assert.True(
+        LawConstants.CaseLawDomains.SequenceEqual([
+            "dan-su",
+            "hinh-su",
+            "hanh-chinh",
+            "kinh-doanh-thuong-mai",
+            "lao-dong",
+            "hon-nhan-gia-dinh",
+            "dat-dai",
+            "thue-tai-chinh",
+            "khac",
+        ]),
+        "CaseLawDomains exact order");
+
+    // 2. Null-safe slug validator (^[a-z0-9]+(?:-[a-z0-9]+)*$, trimmed, 1..160)
+    Assert.True(CanonicalUri.IsValidCaseLawSlug("an-le-so-01-2016-al"), "valid slug");
+    Assert.True(CanonicalUri.IsValidCaseLawSlug("  an-le-so-01-2016-al  "), "trimmed valid slug");
+    Assert.True(CanonicalUri.IsValidCaseLawSlug("a"), "1-char slug");
+    Assert.True(CanonicalUri.IsValidCaseLawSlug(new string('a', 160)), "160-char slug");
+    Assert.False(CanonicalUri.IsValidCaseLawSlug(null), "null slug");
+    Assert.False(CanonicalUri.IsValidCaseLawSlug(""), "empty slug");
+    Assert.False(CanonicalUri.IsValidCaseLawSlug("   "), "blank slug");
+    Assert.False(CanonicalUri.IsValidCaseLawSlug(new string('a', 161)), "161-char slug");
+    Assert.False(CanonicalUri.IsValidCaseLawSlug("An-Le-01"), "uppercase slug");
+    Assert.False(CanonicalUri.IsValidCaseLawSlug("an_le_01"), "underscore slug");
+    Assert.False(CanonicalUri.IsValidCaseLawSlug("-an-le-01"), "leading hyphen slug");
+    Assert.False(CanonicalUri.IsValidCaseLawSlug("an-le-01-"), "trailing hyphen slug");
+    Assert.False(CanonicalUri.IsValidCaseLawSlug("an--le-01"), "double hyphen slug");
+    Assert.False(CanonicalUri.IsValidCaseLawSlug("an-le/01"), "slash in slug");
+    Assert.False(CanonicalUri.IsValidCaseLawSlug("án-lệ-01"), "non-ASCII slug");
+    Assert.False(CanonicalUri.IsValidCaseLawSlug("an-le\n01"), "newline in slug");
+
+    const string precedentId = "01950000-0000-7000-8000-000000000401";
+    const string basisId1 = "01950000-0000-7000-8000-000000000411";
+    const string basisId2 = "01950000-0000-7000-8000-000000000412";
+
+    var searchJson = $$"""
+        {
+          "items": [
+            {
+              "id": "{{precedentId}}",
+              "slug": "an-le-so-01-2016-al",
+              "precedent_number": "01/2016/AL",
+              "title": "Án lệ số 01/2016/AL về vụ án giết người",
+              "decision_number": "220/QĐ-CA",
+              "promulgated_date": "2016-04-06",
+              "effective_date": "2016-06-01",
+              "status": "active",
+              "domain_slug": "hinh-su",
+              "legal_issue": "Xác định tội danh đồng phạm giết người hay cố ý gây thương tích.",
+              "situation_summary": "Bị cáo thuê người đánh nạn nhân nhưng không hạn chế hung khí.",
+              "legal_solution": "Tòa án xác định bị cáo phải chịu trách nhiệm về tội giết người.",
+              "source_url": "https://anle.toaan.gov.vn/webcenter/portal/anle/chitietanle?dDocName=TAND000001",
+              "updated_at": "2026-12-19T10:00:00Z",
+              "legal_basis_count": 2,
+              "linked_legal_basis_count": 1
+            }
+          ],
+          "total": 1,
+          "page": 1,
+          "limit": 20,
+          "facets": {
+            "domains": [{"domain_slug": "hinh-su", "count": 1}],
+            "statuses": [{"status": "active", "count": 1}],
+            "years": [{"year": 2016, "count": 1}]
+          }
+        }
+        """;
+
+    var detailJson = $$"""
+        {
+          "id": "{{precedentId}}",
+          "slug": "an-le-so-01-2016-al",
+          "precedent_number": "01/2016/AL",
+          "title": "Án lệ số 01/2016/AL về vụ án giết người",
+          "decision_number": "220/QĐ-CA",
+          "promulgated_date": "2016-04-06",
+          "effective_date": "2016-06-01",
+          "status": "active",
+          "domain_slug": "hinh-su",
+          "legal_issue": "Xác định tội danh đồng phạm giết người hay cố ý gây thương tích.",
+          "situation_summary": "Bị cáo thuê người đánh nạn nhân nhưng không hạn chế hung khí.",
+          "legal_solution": "Tòa án xác định bị cáo phải chịu trách nhiệm về tội giết người.",
+          "source_url": "https://anle.toaan.gov.vn/webcenter/portal/anle/chitietanle?dDocName=TAND000001",
+          "updated_at": "2026-12-19T10:00:00Z",
+          "legal_basis_count": 2,
+          "linked_legal_basis_count": 1,
+          "full_text": "Nội dung toàn văn Án lệ số 01/2016/AL...",
+          "legal_bases": [
+            {
+              "id": "{{basisId1}}",
+              "citation_text": "Điều 93 Bộ luật Hình sự năm 1999",
+              "doc_uri": "vn/bl/2015/100-2015-qh13",
+              "node_uri": "vn/bl/2015/100-2015-qh13/art-123",
+              "linked_doc_title": "Bộ luật Hình sự",
+              "ordinal": 0
+            },
+            {
+              "id": "{{basisId2}}",
+              "citation_text": "Nghị quyết số 04/2019/NQ-HĐTP",
+              "doc_uri": null,
+              "node_uri": null,
+              "linked_doc_title": null,
+              "ordinal": 1
+            }
+          ]
+        }
+        """;
+
+    var capturedRest = new ConcurrentQueue<CapturedServerRequest>();
+    var searchHits = 0;
+
+    await using var restServer = new LoopbackHttpServer((req, _) =>
+    {
+        capturedRest.Enqueue(req);
+        if (req.Method == "GET" && req.Path == "/v1/law/case-law")
+        {
+            if (Interlocked.Increment(ref searchHits) == 1)
+            {
+                return (503, """{"error":{"code":"INTERNAL_ERROR","message":"transient"}}""", []);
+            }
+
+            return (200, searchJson, []);
+        }
+
+        if (req.Method == "GET" && req.Path == "/v1/law/case-law/an-le-so-01-2016-al")
+        {
+            return (200, detailJson, []);
+        }
+
+        return (404, """{"error":{"code":"NOT_FOUND","message":"not found"}}""", []);
+    });
+
+    using var client = new DosLawClient("dos_sk_test_key", new DosLawClientOptions
+    {
+        BaseUrl = restServer.BaseUrl + "/v1/law",
+        MaxRetries = 2,
+        RetryBaseDelay = TimeSpan.FromMilliseconds(1),
+    });
+
+    // 3. REST SearchCaseLawPrecedentsAsync (with retry on 503 + all query params)
+    var searchOut = await client.SearchCaseLawPrecedentsAsync(new CaseLawSearchInput
+    {
+        Q = "  giết người  ",
+        Domain = CaseLawDomain.HinhSu,
+        Status = CaseLawStatus.Active,
+        Year = 2016,
+        DocUri = "vn/bl/2015/100-2015-qh13",
+        Page = 1,
+        Limit = 20,
+    });
+    Assert.Equal(2, searchHits, "SearchCaseLawPrecedentsAsync should auto-retry on 503");
+    Assert.Equal(1, searchOut.Total, "searchOut.Total");
+    Assert.Equal(1, searchOut.Items.Count, "searchOut.Items.Count");
+    Assert.Equal("an-le-so-01-2016-al", searchOut.Items[0].Slug, "searchOut.Items[0].Slug");
+    Assert.Equal("01/2016/AL", searchOut.Items[0].PrecedentNumber, "PrecedentNumber");
+    Assert.True(searchOut.Items[0].SourceUrl.StartsWith(LawConstants.AnleSourceUrlPrefix, StringComparison.Ordinal), "SourceUrl prefix");
+    Assert.Equal(1, searchOut.Facets.Domains.Count, "Facets.Domains.Count");
+    Assert.Equal(CaseLawDomain.HinhSu, searchOut.Facets.Domains[0].DomainSlug, "Facets.Domains[0].DomainSlug");
+    Assert.Equal(CaseLawStatus.Active, searchOut.Facets.Statuses[0].Status, "Facets.Statuses[0].Status");
+    Assert.Equal(2016, searchOut.Facets.Years[0].Year, "Facets.Years[0].Year");
+
+    // Null input allowed
+    var emptyOut = await client.SearchCaseLawPrecedentsAsync();
+    Assert.Equal(1, emptyOut.Total, "empty SearchCaseLawPrecedentsAsync");
+
+    // 4. REST GetCaseLawPrecedentAsync (string + input model overloads)
+    var detail1 = await client.GetCaseLawPrecedentAsync("  an-le-so-01-2016-al  ");
+    Assert.Equal("an-le-so-01-2016-al", detail1.Slug, "detail1.Slug");
+    Assert.Equal("Nội dung toàn văn Án lệ số 01/2016/AL...", detail1.FullText, "detail1.FullText");
+    Assert.Equal(2, detail1.LegalBases.Count, "detail1.LegalBases.Count");
+    Assert.Equal("vn/bl/2015/100-2015-qh13", detail1.LegalBases[0].DocUri, "LegalBases[0].DocUri");
+    Assert.True(detail1.LegalBases[1].DocUri is null && detail1.LegalBases[1].NodeUri is null, "LegalBases[1] nullable URIs");
+
+    var detail2 = await client.GetCaseLawPrecedentAsync(new GetCaseLawPrecedentInput { Slug = "an-le-so-01-2016-al" });
+    Assert.Equal(precedentId, detail2.Id, "detail2.Id");
+
+    // 5. MCP search_precedents & get_precedent
+    var calledTools = new ConcurrentQueue<string>();
+    await using var mcpServer = new LoopbackHttpServer((req, _) =>
+    {
+        using var doc = JsonDocument.Parse(req.BodyText);
+        var root = doc.RootElement;
+        var method = root.GetProperty("method").GetString();
+        var id = root.TryGetProperty("id", out var idEl) && idEl.ValueKind == JsonValueKind.Number ? idEl.GetInt64() : 0;
+
+        if (method == "initialize")
+        {
+            return (200, $$"""{"jsonrpc":"2.0","id":{{id}},"result":{"protocolVersion":"2025-03-26","capabilities":{},"serverInfo":{"name":"mock","version":"1.0"} } }""",
+                [("Mcp-Session-Id", "sess-caselaw-1")]);
+        }
+
+        if (method == "notifications/initialized")
+        {
+            return (202, "", []);
+        }
+
+        if (method == "tools/call")
+        {
+            var p = root.GetProperty("params");
+            var name = p.GetProperty("name").GetString()!;
+            calledTools.Enqueue(name);
+            var payload = name == "search_precedents" ? searchJson : detailJson;
+            return (200, $$"""
+                {
+                  "jsonrpc":"2.0","id":{{id}},
+                  "result":{
+                    "content":[{"type":"text","text":"ok"}],
+                    "structuredContent":{{payload}}
+                  }
+                }
+                """, []);
+        }
+
+        return (400, """{"jsonrpc":"2.0","id":0,"error":{"code":-32601,"message":"unknown"}}""", []);
+    });
+
+    using var mcp = new DosLawMcpClient("dos_sk_test_key", new DosLawMcpClientOptions
+    {
+        Endpoint = mcpServer.BaseUrl + "/mcp/law",
+        MaxRetries = 0,
+    });
+    await mcp.InitializeAsync();
+
+    var mcpSearchRes = await mcp.SearchPrecedentsAsync(new CaseLawSearchInput { Domain = CaseLawDomain.HinhSu, Page = 1, Limit = 10 });
+    var mcpSearch = mcpSearchRes.DeserializeStructured<CaseLawSearchOutput>();
+    Assert.Equal(1, mcpSearch.Total, "MCP search_precedents total");
+
+    var mcpDetailRes = await mcp.GetPrecedentAsync(new GetCaseLawPrecedentInput { Slug = "an-le-so-01-2016-al" });
+    var mcpDetail = mcpDetailRes.DeserializeStructured<CaseLawPrecedentDetail>();
+    Assert.Equal("01/2016/AL", mcpDetail.PrecedentNumber, "MCP get_precedent precedent_number");
+
+    var mcpDetailByStrRes = await mcp.GetPrecedentAsync("an-le-so-01-2016-al");
+    Assert.Equal("an-le-so-01-2016-al", mcpDetailByStrRes.DeserializeStructured<CaseLawPrecedentDetail>().Slug, "MCP get_precedent string overload");
+
+    Assert.True(calledTools.ToArray().SequenceEqual(["search_precedents", "get_precedent", "get_precedent"]), "MCP tool names");
+
+    // 6. Strict client-side validation guards (REST & MCP)
+    await Assert.ThrowsAsync<ArgumentException>(() => client.SearchCaseLawPrecedentsAsync(new CaseLawSearchInput { Q = new string('a', 301) }));
+    await Assert.ThrowsAsync<ArgumentException>(() => client.SearchCaseLawPrecedentsAsync(new CaseLawSearchInput { Domain = "unknown-domain" }));
+    await Assert.ThrowsAsync<ArgumentException>(() => client.SearchCaseLawPrecedentsAsync(new CaseLawSearchInput { Status = "archived" }));
+    await Assert.ThrowsAsync<ArgumentOutOfRangeException>(() => client.SearchCaseLawPrecedentsAsync(new CaseLawSearchInput { Year = 1999 }));
+    await Assert.ThrowsAsync<ArgumentOutOfRangeException>(() => client.SearchCaseLawPrecedentsAsync(new CaseLawSearchInput { Year = 2101 }));
+    await Assert.ThrowsAsync<ArgumentException>(() => client.SearchCaseLawPrecedentsAsync(new CaseLawSearchInput { DocUri = "vn/bl/2015/100-2015-qh13/art-123" }));
+    await Assert.ThrowsAsync<ArgumentOutOfRangeException>(() => client.SearchCaseLawPrecedentsAsync(new CaseLawSearchInput { Page = 0 }));
+    await Assert.ThrowsAsync<ArgumentOutOfRangeException>(() => client.SearchCaseLawPrecedentsAsync(new CaseLawSearchInput { Page = 201 }));
+    await Assert.ThrowsAsync<ArgumentOutOfRangeException>(() => client.SearchCaseLawPrecedentsAsync(new CaseLawSearchInput { Limit = 0 }));
+    await Assert.ThrowsAsync<ArgumentOutOfRangeException>(() => client.SearchCaseLawPrecedentsAsync(new CaseLawSearchInput { Limit = 51 }));
+    await Assert.ThrowsAsync<ArgumentException>(() => client.GetCaseLawPrecedentAsync("Invalid_Slug!"));
+    await Assert.ThrowsAsync<ArgumentNullException>(() => client.GetCaseLawPrecedentAsync((GetCaseLawPrecedentInput)null!));
+    await Assert.ThrowsAsync<ArgumentException>(() => mcp.SearchPrecedentsAsync(new CaseLawSearchInput { Domain = "bad" }));
+    await Assert.ThrowsAsync<ArgumentException>(() => mcp.GetPrecedentAsync(new GetCaseLawPrecedentInput { Slug = "../etc/passwd" }));
+    await Assert.ThrowsAsync<ArgumentNullException>(() => mcp.GetPrecedentAsync((GetCaseLawPrecedentInput)null!));
 }
 
 internal sealed class TestRunner

@@ -129,6 +129,7 @@ public final class ConformanceMain {
 
         boolean businessRiskAdvertised = Boolean.TRUE.equals(cfg.get("enableBusinessRisk"));
         boolean regulatoryImpactAdvertised = Boolean.TRUE.equals(cfg.get("enableRegulatoryImpact"));
+        boolean caseLawAdvertised = Boolean.TRUE.equals(cfg.get("enableCaseLaw"));
 
         if (modes.contains("all") || modes.contains("mcp")) {
             String mcpEndpoint = Json.asString(cfg.get("mcpEndpoint"));
@@ -142,7 +143,8 @@ public final class ConformanceMain {
                     mcpApiKey != null ? mcpApiKey : "",
                     toStringList(expectedToolsRaw),
                     businessRiskAdvertised,
-                    regulatoryImpactAdvertised
+                    regulatoryImpactAdvertised,
+                    caseLawAdvertised
                 );
                 if (mcpRes.tools != null) {
                     output.put("mcpTools", mcpRes.tools);
@@ -152,6 +154,9 @@ public final class ConformanceMain {
                 }
                 if (mcpRes.regulatoryImpactAdvertised) {
                     regulatoryImpactAdvertised = true;
+                }
+                if (mcpRes.caseLawAdvertised) {
+                    caseLawAdvertised = true;
                 }
             } else if (!modes.contains("all")) {
                 rep.check(false, "mcp mode requested without mcpEndpoint input");
@@ -168,7 +173,8 @@ public final class ConformanceMain {
                     restBaseUrl,
                     restApiKey != null ? restApiKey : "",
                     businessRiskAdvertised,
-                    regulatoryImpactAdvertised
+                    regulatoryImpactAdvertised,
+                    caseLawAdvertised
                 );
                 if (routes != null) {
                     output.put("restRoutes", routes);
@@ -311,6 +317,39 @@ public final class ConformanceMain {
                 "REGULATORY_IMPACT_BASES diverged from expectation: got " + LawConstants.REGULATORY_IMPACT_BASES
                     + ", want " + wantImpactBases);
         }
+
+        List<String> canonicalCaseLawStatuses = List.of("active", "superseded", "revoked");
+        rep.check(LawConstants.CASE_LAW_STATUSES.equals(canonicalCaseLawStatuses),
+            "CASE_LAW_STATUSES diverged: got " + LawConstants.CASE_LAW_STATUSES);
+        List<String> wantCaseLawStatuses = toStringList(Json.asArray(want.get("caseLawStatuses")));
+        if (!wantCaseLawStatuses.isEmpty()) {
+            rep.check(LawConstants.CASE_LAW_STATUSES.equals(wantCaseLawStatuses),
+                "CASE_LAW_STATUSES diverged from expectation: got " + LawConstants.CASE_LAW_STATUSES
+                    + ", want " + wantCaseLawStatuses);
+        }
+
+        List<String> canonicalCaseLawDomains = List.of(
+            "dan-su",
+            "hinh-su",
+            "hanh-chinh",
+            "kinh-doanh-thuong-mai",
+            "lao-dong",
+            "hon-nhan-gia-dinh",
+            "dat-dai",
+            "thue-tai-chinh",
+            "khac"
+        );
+        rep.check(LawConstants.CASE_LAW_DOMAINS.equals(canonicalCaseLawDomains),
+            "CASE_LAW_DOMAINS diverged: got " + LawConstants.CASE_LAW_DOMAINS);
+        List<String> wantCaseLawDomains = toStringList(Json.asArray(want.get("caseLawDomains")));
+        if (!wantCaseLawDomains.isEmpty()) {
+            rep.check(LawConstants.CASE_LAW_DOMAINS.equals(wantCaseLawDomains),
+                "CASE_LAW_DOMAINS diverged from expectation: got " + LawConstants.CASE_LAW_DOMAINS
+                    + ", want " + wantCaseLawDomains);
+        }
+
+        rep.check("https://anle.toaan.gov.vn/".equals(LawConstants.ANLE_SOURCE_URL_PREFIX),
+            "ANLE_SOURCE_URL_PREFIX = '" + LawConstants.ANLE_SOURCE_URL_PREFIX + "'");
     }
 
     private static int verifyUris(Reporter rep, List<Object> vectors) {
@@ -407,6 +446,31 @@ public final class ConformanceMain {
             boolean got = CanonicalUri.isConsolidatedLegalDocRef(v.docUri(), v.docNumber());
             rep.check(got == v.expected(),
                 "isConsolidatedLegalDocRef('" + v.docUri() + "', '" + v.docNumber() + "') = " + got + ", want " + v.expected());
+        }
+
+        // Golden Supreme Court Precedent (Án lệ) slug validator checks (#11206)
+        record SlugVec(String slug, boolean expected) {
+        }
+        List<SlugVec> slugVectors = List.of(
+            new SlugVec("an-le-so-01-2016-al", true),
+            new SlugVec("  an-le-so-01-2016-al  ", true),
+            new SlugVec("a", true),
+            new SlugVec("a".repeat(160), true),
+            new SlugVec(null, false),
+            new SlugVec("", false),
+            new SlugVec("   ", false),
+            new SlugVec("a".repeat(161), false),
+            new SlugVec("An-Le-01", false),
+            new SlugVec("an_le_01", false),
+            new SlugVec("-an-le-01", false),
+            new SlugVec("an-le-01-", false),
+            new SlugVec("an--le-01", false),
+            new SlugVec("an-le/01", false)
+        );
+        for (SlugVec v : slugVectors) {
+            boolean got = CanonicalUri.isValidCaseLawSlug(v.slug());
+            rep.check(got == v.expected(),
+                "isValidCaseLawSlug('" + v.slug() + "') = " + got + ", want " + v.expected());
         }
 
         return checked;
@@ -529,7 +593,8 @@ public final class ConformanceMain {
         String baseUrl,
         String apiKey,
         boolean enableBusinessRisk,
-        boolean enableRegulatoryImpact
+        boolean enableRegulatoryImpact,
+        boolean enableCaseLaw
     ) {
         if (!requireLoopbackEndpoint(rep, baseUrl, "REST")) {
             return null;
@@ -758,6 +823,29 @@ public final class ConformanceMain {
                     }
                 }
             }
+
+            if (enableCaseLaw) {
+                // 28. searchCaseLawPrecedents -> GET /case-law
+                Map<String, Object> caseLawSearch = client.searchCaseLawPrecedents(Map.of(
+                    "domain", "dan-su",
+                    "status", "active",
+                    "page", 1,
+                    "limit", 20
+                ));
+                List<Object> caseLawItems = Json.asArray(caseLawSearch.get("items"));
+                Map<String, Object> caseLawFacets = Json.asObject(caseLawSearch.get("facets"));
+                rep.check(caseLawItems != null && !caseLawItems.isEmpty() && caseLawFacets != null,
+                    "searchCaseLawPrecedents response mismatch");
+
+                // 29. getCaseLawPrecedent -> GET /case-law/{slug}
+                Map<String, Object> precedent = client.getCaseLawPrecedent("an-le-so-01-2016-al");
+                String srcUrl = Json.asString(precedent.get("source_url"));
+                rep.check("an-le-so-01-2016-al".equals(precedent.get("slug"))
+                        && srcUrl != null
+                        && srcUrl.startsWith(LawConstants.ANLE_SOURCE_URL_PREFIX)
+                        && Json.asArray(precedent.get("legal_bases")) != null,
+                    "getCaseLawPrecedent response mismatch");
+            }
         } catch (Exception ex) {
             rep.check(false, "REST verification threw exception: " + ex.getMessage());
         }
@@ -794,6 +882,10 @@ public final class ConformanceMain {
         }
         if (enableRegulatoryImpact) {
             expected.add(new ExpectedRoute("POST", "/v1/law/compliance/impact", true));
+        }
+        if (enableCaseLaw) {
+            expected.add(new ExpectedRoute("GET", "/v1/law/case-law", false));
+            expected.add(new ExpectedRoute("GET", "/v1/law/case-law/an-le-so-01-2016-al", false));
         }
 
         rep.check(captured.size() == expected.size(),
@@ -833,7 +925,12 @@ public final class ConformanceMain {
         return routes;
     }
 
-    private record McpRunResult(List<String> tools, boolean businessRiskAdvertised, boolean regulatoryImpactAdvertised) {
+    private record McpRunResult(
+        List<String> tools,
+        boolean businessRiskAdvertised,
+        boolean regulatoryImpactAdvertised,
+        boolean caseLawAdvertised
+    ) {
     }
 
     private static McpRunResult verifyMcp(
@@ -842,10 +939,11 @@ public final class ConformanceMain {
         String apiKey,
         List<String> expectedTools,
         boolean enableBusinessRisk,
-        boolean enableRegulatoryImpact
+        boolean enableRegulatoryImpact,
+        boolean enableCaseLaw
     ) {
         if (!requireLoopbackEndpoint(rep, endpoint, "MCP")) {
-            return new McpRunResult(null, false, false);
+            return new McpRunResult(null, false, false, false);
         }
         List<DosLawClient.RecordedRequest> captured = Collections.synchronizedList(new ArrayList<>());
         DosLawMcpClient mcp = DosLawMcpClient.builder(apiKey)
@@ -858,6 +956,7 @@ public final class ConformanceMain {
         List<String> called = new ArrayList<>();
         boolean hasBusinessRisk = enableBusinessRisk;
         boolean hasRegulatoryImpact = enableRegulatoryImpact;
+        boolean hasCaseLaw = enableCaseLaw;
 
         try {
             Map<String, Object> initRes = mcp.initialize();
@@ -871,7 +970,7 @@ public final class ConformanceMain {
             Map<String, Object> toolsRes = mcp.listTools();
             List<Object> toolsList = Json.asArray(toolsRes.get("tools"));
             int count = toolsList != null ? toolsList.size() : 0;
-            rep.check(count == 11 || count == 13 || count == 14, "MCP listTools count = " + count);
+            rep.check(count == 11 || count == 13 || count == 14 || count == 16, "MCP listTools count = " + count);
 
             List<String> gotNames = new ArrayList<>();
             if (toolsList != null) {
@@ -883,6 +982,9 @@ public final class ConformanceMain {
                     }
                     if ("assess_regulatory_impact".equals(name)) {
                         hasRegulatoryImpact = true;
+                    }
+                    if ("search_precedents".equals(name)) {
+                        hasCaseLaw = true;
                     }
                 }
             }
@@ -923,6 +1025,15 @@ public final class ConformanceMain {
                     "entity_profile", Map.of("entity_type", "sme", "tax_method", "deduction")
                 ))));
             }
+            if (hasCaseLaw) {
+                calls.add(new NamedCall("search_precedents", () -> mcp.searchPrecedents(Map.of(
+                    "domain", "dan-su",
+                    "status", "active",
+                    "page", 1,
+                    "limit", 20
+                ))));
+                calls.add(new NamedCall("get_precedent", () -> mcp.getPrecedent("an-le-so-01-2016-al")));
+            }
 
             for (NamedCall c : calls) {
                 DosLawMcpClient.ToolCallResult r = c.fn().get();
@@ -934,7 +1045,7 @@ public final class ConformanceMain {
             rep.check(false, "MCP verification threw exception: " + ex.getMessage());
         }
 
-        int expectedReqs = 16 + (hasBusinessRisk ? 2 : 0) + (hasRegulatoryImpact ? 1 : 0);
+        int expectedReqs = 16 + (hasBusinessRisk ? 2 : 0) + (hasRegulatoryImpact ? 1 : 0) + (hasCaseLaw ? 2 : 0);
         rep.check(captured.size() == expectedReqs,
             "expected " + expectedReqs + " MCP HTTP requests, captured " + captured.size());
 
@@ -955,7 +1066,7 @@ public final class ConformanceMain {
             }
         }
 
-        return new McpRunResult(called, hasBusinessRisk, hasRegulatoryImpact);
+        return new McpRunResult(called, hasBusinessRisk, hasRegulatoryImpact, hasCaseLaw);
     }
 
     private static boolean assertMcpEcho(

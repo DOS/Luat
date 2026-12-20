@@ -42,9 +42,9 @@ public final class TestRunner {
         run("TaxCode strict ASCII", TestRunner::testTaxCode);
         run("WebhookVerifier HMAC-SHA256", TestRunner::testWebhookVerifier);
         run("DosLawClient security guards", TestRunner::testClientGuards);
-        run("DosLawClient 27 REST v1 ops E2E", TestRunner::testRestClientE2e);
+        run("DosLawClient 29 REST v1 ops E2E", TestRunner::testRestClientE2e);
         run("DosLawClient retry & error handling", TestRunner::testRestRetryAndErrors);
-        run("DosLawMcpClient 14 MCP tools + SSE E2E", TestRunner::testMcpClientE2e);
+        run("DosLawMcpClient 16 MCP tools + SSE E2E", TestRunner::testMcpClientE2e);
 
         System.out.println("========================================");
         System.out.println("dos-law-java TestRunner: " + passed + " passed, " + failed + " failed");
@@ -122,6 +122,29 @@ public final class TestRunner {
             "REGULATORY_IMPACT_BASES"
         );
         assertEquals(3, LawConstants.REGULATORY_IMPACT_BASIS_SET.size(), "REGULATORY_IMPACT_BASIS_SET size");
+        assertEquals("https://anle.toaan.gov.vn/", LawConstants.ANLE_SOURCE_URL_PREFIX, "ANLE_SOURCE_URL_PREFIX");
+        assertEquals(
+            List.of("active", "superseded", "revoked"),
+            LawConstants.CASE_LAW_STATUSES,
+            "CASE_LAW_STATUSES"
+        );
+        assertEquals(
+            List.of(
+                "dan-su",
+                "hinh-su",
+                "hanh-chinh",
+                "kinh-doanh-thuong-mai",
+                "lao-dong",
+                "hon-nhan-gia-dinh",
+                "dat-dai",
+                "thue-tai-chinh",
+                "khac"
+            ),
+            LawConstants.CASE_LAW_DOMAINS,
+            "CASE_LAW_DOMAINS"
+        );
+        assertEquals(3, LawConstants.CASE_LAW_STATUS_SET.size(), "CASE_LAW_STATUS_SET size");
+        assertEquals(9, LawConstants.CASE_LAW_DOMAIN_SET.size(), "CASE_LAW_DOMAIN_SET size");
     }
 
     // -------------------------------------------------------------------------
@@ -247,6 +270,24 @@ public final class TestRunner {
                 "isConsolidatedLegalDocRef: " + v.label()
             );
         }
+
+        // Golden Supreme Court Precedent (Án lệ) slug validator vectors (#11206)
+        assertTrue(CanonicalUri.isValidCaseLawSlug("an-le-so-01-2016-al"), "valid slug");
+        assertTrue(CanonicalUri.isValidCaseLawSlug("  an-le-so-01-2016-al  "), "trimmed valid slug");
+        assertTrue(CanonicalUri.isValidCaseLawSlug("a"), "1-char slug");
+        assertTrue(CanonicalUri.isValidCaseLawSlug("a".repeat(160)), "160-char slug");
+        assertTrue(!CanonicalUri.isValidCaseLawSlug(null), "null slug");
+        assertTrue(!CanonicalUri.isValidCaseLawSlug(""), "empty slug");
+        assertTrue(!CanonicalUri.isValidCaseLawSlug("   "), "blank slug");
+        assertTrue(!CanonicalUri.isValidCaseLawSlug("a".repeat(161)), "161-char slug");
+        assertTrue(!CanonicalUri.isValidCaseLawSlug("An-Le-01"), "uppercase slug");
+        assertTrue(!CanonicalUri.isValidCaseLawSlug("an_le_01"), "underscore slug");
+        assertTrue(!CanonicalUri.isValidCaseLawSlug("-an-le-01"), "leading hyphen slug");
+        assertTrue(!CanonicalUri.isValidCaseLawSlug("an-le-01-"), "trailing hyphen slug");
+        assertTrue(!CanonicalUri.isValidCaseLawSlug("an--le-01"), "double hyphen slug");
+        assertTrue(!CanonicalUri.isValidCaseLawSlug("an-le/01"), "slash in slug");
+        assertTrue(!CanonicalUri.isValidCaseLawSlug("\u00e1n-l\u1ec7-01"), "non-ASCII slug");
+        assertTrue(!CanonicalUri.isValidCaseLawSlug("an-le\n01"), "newline in slug");
     }
 
     // -------------------------------------------------------------------------
@@ -378,6 +419,44 @@ public final class TestRunner {
         assertThrows(IllegalArgumentException.class, () ->
             client.checkBusinessRisk("01012345\uff16\uff17"),
             "fullwidth tax_code rejected");
+
+        // Case-law client-side validation guards
+        assertThrows(IllegalArgumentException.class, () ->
+            client.searchCaseLawPrecedents(Map.of("q", "a".repeat(301))),
+            "case-law q > 300 rejected");
+        assertThrows(IllegalArgumentException.class, () ->
+            client.searchCaseLawPrecedents(Map.of("domain", "unknown-domain")),
+            "case-law invalid domain rejected");
+        assertThrows(IllegalArgumentException.class, () ->
+            client.searchCaseLawPrecedents(Map.of("status", "archived")),
+            "case-law invalid status rejected");
+        assertThrows(IllegalArgumentException.class, () ->
+            client.searchCaseLawPrecedents(Map.of("year", 1999)),
+            "case-law year < 2000 rejected");
+        assertThrows(IllegalArgumentException.class, () ->
+            client.searchCaseLawPrecedents(Map.of("year", 2101)),
+            "case-law year > 2100 rejected");
+        assertThrows(IllegalArgumentException.class, () ->
+            client.searchCaseLawPrecedents(Map.of("doc_uri", "vn/bl/2015/100-2015-qh13/art-123")),
+            "case-law node URI rejected for doc_uri");
+        assertThrows(IllegalArgumentException.class, () ->
+            client.searchCaseLawPrecedents(Map.of("page", 0)),
+            "case-law page < 1 rejected");
+        assertThrows(IllegalArgumentException.class, () ->
+            client.searchCaseLawPrecedents(Map.of("page", 201)),
+            "case-law page > 200 rejected");
+        assertThrows(IllegalArgumentException.class, () ->
+            client.searchCaseLawPrecedents(Map.of("limit", 0)),
+            "case-law limit < 1 rejected");
+        assertThrows(IllegalArgumentException.class, () ->
+            client.searchCaseLawPrecedents(Map.of("limit", 51)),
+            "case-law limit > 50 rejected");
+        assertThrows(IllegalArgumentException.class, () ->
+            client.getCaseLawPrecedent("Invalid_Slug!"),
+            "case-law invalid slug rejected");
+        assertThrows(IllegalArgumentException.class, () ->
+            client.getCaseLawPrecedent(null),
+            "case-law null slug rejected");
     }
 
     // -------------------------------------------------------------------------
@@ -460,9 +539,21 @@ public final class TestRunner {
             assertEquals(1, anns.size(), "listAnnotations count");
             c.createAnnotation(Map.of("kind", "bookmark", "node_uri", "vn/nd/2020/123-nd-cp/art-10"));
             c.deleteAnnotation("01950000-0000-7000-8000-000000000020");
+            c.searchCaseLawPrecedents(Map.of(
+                "q", "  giết người  ",
+                "domain", "hinh-su",
+                "status", "active",
+                "year", 2016,
+                "doc_uri", "vn/bl/2015/100-2015-qh13",
+                "page", 1,
+                "limit", 20
+            ));
+            c.getCaseLawPrecedent("  an-le-so-01-2016-al  ");
 
-            assertEquals(27, serverSeen.size(), "all 27 REST v1 routes hit");
+            assertEquals(29, serverSeen.size(), "all 29 REST v1 routes hit");
             assertTrue(serverSeen.contains("POST /v1/law/risk/lookup"), "checkBusinessRisk used POST /risk/lookup");
+            assertTrue(serverSeen.contains("GET /v1/law/case-law"), "searchCaseLawPrecedents used GET /case-law");
+            assertTrue(serverSeen.contains("GET /v1/law/case-law/an-le-so-01-2016-al"), "getCaseLawPrecedent used GET /case-law/{slug}");
         } finally {
             server.stop(0);
         }
@@ -620,12 +711,26 @@ public final class TestRunner {
                 mcp.checkBusinessRisk(Map.of("tax_code", "0101234567")),
                 mcp.checkInvoiceVendorRisk(Map.of("tax_code", "0101234567", "invoice_date", "2025-08-15"))
             );
-            assertEquals(14, results.size(), "all 14 MCP tools called");
+            assertEquals(14, results.size(), "all 14 canonical MCP tools called");
             for (int i = 0; i < 14; i++) {
                 Map<String, Object> sc = results.get(i).structuredContent();
                 assertEquals(LawConstants.CANONICAL_MCP_TOOLS.get(i), sc.get("tool"), "tool[" + i + "]");
                 assertEquals("seen", sc.get("session"), "session propagated on tool[" + i + "]");
             }
+
+            // Stage A opt-in case-law MCP tools (search_precedents, get_precedent)
+            DosLawMcpClient.ToolCallResult searchPrecRes = mcp.searchPrecedents(Map.of(
+                "domain", "dan-su", "status", "active", "page", 1, "limit", 20));
+            assertEquals("search_precedents", searchPrecRes.structuredContent().get("tool"), "search_precedents tool");
+            assertEquals("seen", searchPrecRes.structuredContent().get("session"), "search_precedents session");
+
+            DosLawMcpClient.ToolCallResult getPrecRes = mcp.getPrecedent("an-le-so-01-2016-al");
+            assertEquals("get_precedent", getPrecRes.structuredContent().get("tool"), "get_precedent tool");
+            assertEquals("seen", getPrecRes.structuredContent().get("session"), "get_precedent session");
+
+            // MCP case-law validation guards
+            assertThrows(IllegalArgumentException.class, () -> mcp.searchPrecedents(Map.of("domain", "bad")), "MCP search_precedents invalid domain");
+            assertThrows(IllegalArgumentException.class, () -> mcp.getPrecedent(Map.of("slug", "../etc/passwd")), "MCP get_precedent invalid slug");
         } finally {
             server.stop(0);
         }

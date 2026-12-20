@@ -18,7 +18,7 @@ import java.util.function.Consumer;
 
 /**
  * Zero-dependency Streamable HTTP MCP {@code 2025-03-26} JSON-RPC 2.0 client targeting
- * {@code https://api.dos.ai/mcp/law}, with convenience wrappers for all 14 canonical MCP tools.
+ * {@code https://api.dos.ai/mcp/law}, with convenience wrappers for all 16 canonical MCP tools.
  */
 public final class DosLawMcpClient {
 
@@ -152,6 +152,13 @@ public final class DosLawMcpClient {
         if ("check_business_risk".equals(name) || "check_invoice_vendor_risk".equals(name)) {
             TaxCode.validate(DosLawClient.asOptionalString(args.get("tax_code")));
         }
+        if ("search_precedents".equals(name)) {
+            args = DosLawClient.validateCaseLawSearchParams(args);
+        }
+        if ("get_precedent".equals(name)) {
+            String cleanSlug = DosLawClient.validateCaseLawSlug(DosLawClient.asOptionalString(args.get("slug")));
+            args = Map.of("slug", cleanSlug);
+        }
 
         Map<String, Object> params = new LinkedHashMap<>();
         params.put("name", name);
@@ -183,7 +190,7 @@ public final class DosLawMcpClient {
     }
 
     // -------------------------------------------------------------------------
-    // Convenience Wrappers for All 14 Canonical MCP Tools (mcp/tools.json order)
+    // Convenience Wrappers for All 16 Canonical MCP Tools (mcp/tools.json order)
     // -------------------------------------------------------------------------
 
     /** 1. {@code search_laws} */
@@ -246,12 +253,32 @@ public final class DosLawMcpClient {
         return callTool("assess_regulatory_impact", arguments);
     }
 
-    /** 13. {@code check_business_risk} */
+    /** 13. {@code search_precedents} (default filters). */
+    public ToolCallResult searchPrecedents() {
+        return searchPrecedents(Map.of());
+    }
+
+    /** 13. {@code search_precedents} */
+    public ToolCallResult searchPrecedents(Map<String, Object> arguments) {
+        return callTool("search_precedents", arguments);
+    }
+
+    /** 14. {@code get_precedent} */
+    public ToolCallResult getPrecedent(Map<String, Object> arguments) {
+        return callTool("get_precedent", arguments);
+    }
+
+    /** 14. {@code get_precedent} by canonical precedent slug. */
+    public ToolCallResult getPrecedent(String slug) {
+        return callTool("get_precedent", Map.of("slug", DosLawClient.validateCaseLawSlug(slug)));
+    }
+
+    /** 15. {@code check_business_risk} */
     public ToolCallResult checkBusinessRisk(Map<String, Object> arguments) {
         return callTool("check_business_risk", arguments);
     }
 
-    /** 14. {@code check_invoice_vendor_risk} */
+    /** 16. {@code check_invoice_vendor_risk} */
     public ToolCallResult checkInvoiceVendorRisk(Map<String, Object> arguments) {
         return callTool("check_invoice_vendor_risk", arguments);
     }
