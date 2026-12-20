@@ -1,0 +1,925 @@
+"""Offline unittest suite for the zero-dependency Odoo 17/18 l10n_vn DOS Legal bridge.
+
+Runs 100% offline against a real loopback ThreadingHTTPServer mock DOS Legal Core API:
+    python3 -B -W error -m unittest discover -s examples/erp-odoo-vn -v
+"""
+
+from __future__ import annotations
+
+import hashlib
+import hmac
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+import json
+import threading
+import time
+import unittest
+import urllib.parse
+import uuid
+
+from odoo_dos_law_bridge import (
+    ANLE_PORTAL_PREFIX,
+    InvalidTaxCodeError,
+    OdooDosLawBridge,
+    REDACTED,
+    SsrfGuardError,
+    WebhookReplayCache,
+    WebhookVerificationError,
+    classify_vn_tax_code,
+    normalize_vn_tax_code,
+    redact_secrets,
+    redact_text,
+    validate_base_url,
+    verify_legal_watch_webhook,
+)
+
+
+def _sign_webhook(secret: str, timestamp: int, raw_body: bytes) -> str:
+    digest = hmac.new(
+        secret.encode("utf-8"),
+        f"{timestamp}.".encode("utf-8") + raw_body,
+        hashlib.sha256,
+    ).hexdigest()
+    return f"v1={digest}"
+
+
+class _MockDosLawHandler(BaseHTTPRequestHandler):
+    """Loopback mock DOS Legal Core REST v1 server."""
+
+    recorded_requests: list[dict] = []
+
+    def log_message(self, format: str, *args: object) -> None:  # noqa: A002
+        # Silence HTTP request logging during unittest output
+        return
+
+    def _send_json(self, status: int, body: dict) -> None:
+        encoded = json.dumps(body, ensure_ascii=False).encode("utf-8")
+        self.send_response(status)
+        self.send_header("Content-Type", "application/json; charset=utf-8")
+        self.send_header("Content-Length", str(len(encoded)))
+        self.end_headers()
+        self.wfile.write(encoded)
+
+    def do_GET(self) -> None:  # noqa: N802
+        parsed = urllib.parse.urlsplit(self.path)
+        query = urllib.parse.parse_qs(parsed.query)
+        self.__class__.recorded_requests.append(
+            {
+                "method": "GET",
+                "path": parsed.path,
+                "query": query,
+                "authorization": self.headers.get("Authorization"),
+                "user_agent": self.headers.get("User-Agent"),
+            }
+        )
+
+        if parsed.path == "/v1/law/case-law":
+            doc_uri = (query.get("doc_uri") or [""])[0]
+            if doc_uri == "vn/nd/2020/503-error":
+                self._send_json(503, {"error": "service_unavailable"})
+                return
+            self._send_json(
+                200,
+                {
+                    "items": [
+                        {
+                            "id": "01950000-0000-7000-8000-000000000101",
+                            "slug": "an-le-so-01-2016-al",
+                            "precedent_number": "Án lệ số 01/2016/AL",
+                            "title": "Về hợp đồng mua bán & hóa đơn GTGT <script>alert(1)</script>",
+                            "decision_number": "04/2016/QĐ-CA",
+                            "promulgated_date": "2016-04-06",
+                            "effective_date": "2016-06-01",
+                            "status": "active",
+                            "domain_slug": "tax",
+                            "legal_issue": "Invoice validity",
+                            "situation_summary": "Summary",
+                            "legal_solution": "Solution",
+                            "source_url": "https://anle.toaan.gov.vn/webcenter/portal/anle/chitietanle?dDocName=TAND0101",
+                            "updated_at": "2026-01-01T00:00:00Z",
+                            "legal_basis_count": 2,
+                            "linked_legal_basis_count": 2,
+                        },
+                        {
+                            "id": "01950000-0000-7000-8000-000000000102",
+                            "slug": "an-le-so-09-2016-al",
+                            "precedent_number": "Án lệ số 09/2016/AL",
+                            "title": "Án lệ đã bị thay thế",
+                            "decision_number": "220/2016/QĐ-CA",
+                            "promulgated_date": "2016-10-17",
+                            "effective_date": "2016-11-01",
+                            "status": "superseded",
+                            "domain_slug": "commercial",
+                            "legal_issue": "Commercial penalty",
+                            "situation_summary": "Summary",
+                            "legal_solution": "Solution",
+                            "source_url": "https://anle.toaan.gov.vn/webcenter/portal/anle/chitietanle?dDocName=TAND0109",
+                            "updated_at": "2026-01-01T00:00:00Z",
+                            "legal_basis_count": 1,
+                            "linked_legal_basis_count": 1,
+                        },
+                        {
+                            # Spoofed non-anle.toaan.gov.vn URL MUST be filtered out
+                            "id": "01950000-0000-7000-8000-000000000103",
+                            "slug": "an-le-spoofed",
+                            "precedent_number": "Án lệ giả",
+                            "title": "Spoofed Portal",
+                            "decision_number": None,
+                            "promulgated_date": None,
+                            "effective_date": None,
+                            "status": "active",
+                            "domain_slug": "tax",
+                            "legal_issue": "",
+                            "situation_summary": "",
+                            "legal_solution": "",
+                            "source_url": "https://evil.example.com/anle",
+                            "updated_at": "2026-01-01T00:00:00Z",
+                            "legal_basis_count": 0,
+                            "linked_legal_basis_count": 0,
+                        },
+                    ],
+                    "total": 3,
+                    "page": 1,
+                    "limit": 5,
+                    "facets": {"domains": [], "statuses": [], "years": []},
+                },
+            )
+            return
+
+        self._send_json(404, {"error": "not_found"})
+
+    def do_POST(self) -> None:  # noqa: N802
+        parsed = urllib.parse.urlsplit(self.path)
+        content_length = int(self.headers.get("Content-Length", "0"))
+        raw_body = self.rfile.read(content_length) if content_length > 0 else b"{}"
+        body = json.loads(raw_body.decode("utf-8"))
+
+        self.__class__.recorded_requests.append(
+            {
+                "method": "POST",
+                "path": parsed.path,
+                "body": body,
+                "authorization": self.headers.get("Authorization"),
+                "user_agent": self.headers.get("User-Agent"),
+            }
+        )
+
+        if parsed.path == "/v1/law/risk/lookup":
+            tax_code = body.get("tax_code")
+            if tax_code == "0100109106":
+                self._send_json(
+                    200,
+                    {
+                        "tax_code": tax_code,
+                        "evaluated_at": "2026-12-20T05:00:00Z",
+                        "entity_profile": {
+                            "entity_kind": "enterprise",
+                            "official_name": "CÔNG TY TNHH MẪU SẠCH",
+                            "official_address": "Hà Nội",
+                            "tax_department": "Cục Thuế TP Hà Nội",
+                            "tax_status_code": "00",
+                            "tax_status_verbatim": "NNT đang hoạt động",
+                            "primary_industry": None,
+                            "industries": [],
+                            "provider": "gdt",
+                            "degraded": False,
+                            "fetched_at": "2026-12-20T05:00:00Z",
+                        },
+                        "overall_status": "no_adverse_record",
+                        "confirmed_signals": [],
+                        "upcoming_notices": [],
+                        "fuzzy_candidates": [],
+                        "official_deep_links": {
+                            "gdt_taxpayer_lookup": "https://tracuunnt.gdt.gov.vn/tcnnt/mstdn.jsp",
+                            "gdt_invoice_risk_lookup": "https://hoadondientu.gdt.gov.vn/",
+                            "gdt_public_disclosure": "https://www.gdt.gov.vn/",
+                            "moj_secured_transactions": "https://dktructuyen.moj.gov.vn/",
+                            "procurement_violators": "https://muasamcong.mpi.gov.vn/",
+                            "court_judgments_search": "https://congbobanan.toaan.gov.vn/",
+                        },
+                        "coverage_disclaimers": [
+                            "Verify directly on official GDT portals before final filing."
+                        ],
+                    },
+                )
+                return
+
+            if tax_code == "0312345678-001":
+                self._send_json(
+                    200,
+                    {
+                        "tax_code": tax_code,
+                        "evaluated_at": "2026-12-20T05:00:00Z",
+                        "entity_profile": {
+                            "entity_kind": "branch",
+                            "official_name": "CHI NHÁNH RỦI RO CAO",
+                            "official_address": "TP.HCM",
+                            "tax_department": "Cục Thuế TP.HCM",
+                            "tax_status_code": "06",
+                            "tax_status_verbatim": "NNT không hoạt động tại địa chỉ đã đăng ký",
+                            "primary_industry": None,
+                            "industries": [],
+                            "provider": "gdt",
+                            "degraded": False,
+                            "fetched_at": "2026-12-20T05:00:00Z",
+                        },
+                        "overall_status": "adverse_bulletin_recorded",
+                        "confirmed_signals": [
+                            {
+                                "record_id": "01950000-0000-7000-8000-000000000201",
+                                "notice_type": "tax_abandoned_address",
+                                "source_name": "GDT",
+                                "notice_number": "TB-999/2026",
+                                "issuing_authority": "Cục Thuế TP.HCM",
+                                "notice_date": "2026-08-01",
+                                "effective_from": "2026-08-01",
+                                "effective_to": None,
+                                "status_summary_verbatim": "Bỏ địa chỉ kinh doanh",
+                                "amount_vnd": None,
+                                "source_url": "https://tracuunnt.gdt.gov.vn/",
+                                "synced_at": "2026-12-20T05:00:00Z",
+                                "match_confidence": "exact_mst",
+                                "is_active": True,
+                            }
+                        ],
+                        "upcoming_notices": [],
+                        "fuzzy_candidates": [],
+                        "official_deep_links": {
+                            "gdt_taxpayer_lookup": "https://tracuunnt.gdt.gov.vn/tcnnt/mstdn.jsp",
+                            "gdt_invoice_risk_lookup": "https://hoadondientu.gdt.gov.vn/",
+                            "gdt_public_disclosure": "https://www.gdt.gov.vn/",
+                            "moj_secured_transactions": "https://dktructuyen.moj.gov.vn/",
+                            "procurement_violators": "https://muasamcong.mpi.gov.vn/",
+                            "court_judgments_search": "https://congbobanan.toaan.gov.vn/",
+                        },
+                        "coverage_disclaimers": ["Official GDT bulletin recorded."],
+                    },
+                )
+                return
+
+            if tax_code == "001089012345":
+                self._send_json(503, {"error": "upstream_gdt_unavailable"})
+                return
+
+        if parsed.path == "/v1/law/risk/invoice-check":
+            tax_code = body.get("tax_code")
+            invoice_date = body.get("invoice_date")
+
+            if tax_code == "9999999999":
+                # Simulate HTTP 302 redirect to test SSRF redirect blocking
+                self.send_response(302)
+                self.send_header("Location", "http://169.254.169.254/latest/meta-data/")
+                self.end_headers()
+                return
+
+            if tax_code == "8888888888":
+                # Simulate abrupt connection drop (RemoteDisconnected / IncompleteRead)
+                self.close_connection = True
+                return
+
+            if tax_code == "5005005005":
+                self._send_json(503, {"error": "service_unavailable"})
+                return
+
+            if tax_code == "0100109106":
+                self._send_json(
+                    200,
+                    {
+                        "tax_code": tax_code,
+                        "invoice_date": invoice_date,
+                        "temporal_verdict": "no_notice_recorded_verify_directly",
+                        "applicable_regime": {
+                            "regime_label": "Post-2025-07-01 VAT Law 48/2024/QH15",
+                            "gate4_approved": True,
+                            "cashless_threshold_vnd": 5_000_000,
+                            "cashless_proof_required": "mandatory",
+                        },
+                        "earliest_subsequent_adverse_notice_date": None,
+                        "triggering_notices": [],
+                        "statutory_citations": [
+                            {
+                                "node_uri": "vn/luat/2024/48-2024-qh15/art-14",
+                                "doc_number": "48/2024/QH15",
+                                "heading": "Điều 14. Khấu trừ thuế GTGT đầu vào",
+                            }
+                        ],
+                        "explanatory_dossier_checklist": [],
+                        "warnings": [],
+                        "business_risk_summary": {"overall_status": "no_adverse_record"},
+                    },
+                )
+                return
+
+            if tax_code == "0312345678" and invoice_date == "2026-06-15":
+                self._send_json(
+                    200,
+                    {
+                        "tax_code": tax_code,
+                        "invoice_date": invoice_date,
+                        "temporal_verdict": "issued_before_notice",
+                        "applicable_regime": {
+                            "regime_label": "Post-2025-07-01 VAT Law 48/2024/QH15",
+                            "gate4_approved": True,
+                            "cashless_threshold_vnd": 5_000_000,
+                            "cashless_proof_required": "mandatory",
+                        },
+                        "earliest_subsequent_adverse_notice_date": "2026-08-01",
+                        "triggering_notices": [],
+                        "statutory_citations": [
+                            {
+                                "node_uri": "vn/nd/2020/123-nd-cp/art-10",
+                                "doc_number": "123/2020/ND-CP",
+                                "heading": "Điều 10. Nội dung của hóa đơn",
+                            }
+                        ],
+                        "explanatory_dossier_checklist": [
+                            {
+                                "item_code": "BANK_TRANSFER_PROOF",
+                                "title_vi": "Chứng từ thanh toán không dùng tiền mặt",
+                                "required_level": "mandatory",
+                                "notes_vi": "Lưu ủy nhiệm chi khớp số tiền hóa đơn.",
+                            },
+                            {
+                                "item_code": "DELIVERY_ACCEPTANCE",
+                                "title_vi": "Biên bản giao nhận / nghiệm thu hàng hóa",
+                                "required_level": "mandatory",
+                                "notes_vi": "Chứng minh giao dịch thực tế trước ngày thông báo.",
+                            },
+                        ],
+                        "warnings": [
+                            "Seller received an adverse tax notice after invoice_date (2026-08-01)."
+                        ],
+                        "business_risk_summary": {"overall_status": "adverse_bulletin_recorded"},
+                    },
+                )
+                return
+
+            if tax_code == "0312345678" and invoice_date == "2026-09-10":
+                self._send_json(
+                    200,
+                    {
+                        "tax_code": tax_code,
+                        "invoice_date": invoice_date,
+                        "temporal_verdict": "issued_during_adverse_notice_window",
+                        "applicable_regime": {
+                            "regime_label": "Post-2025-07-01 VAT Law 48/2024/QH15",
+                            "gate4_approved": True,
+                            "cashless_threshold_vnd": 5_000_000,
+                            "cashless_proof_required": "mandatory",
+                        },
+                        "earliest_subsequent_adverse_notice_date": None,
+                        "triggering_notices": [
+                            {
+                                "record_id": "01950000-0000-7000-8000-000000000201",
+                                "notice_type": "tax_abandoned_address",
+                                "notice_number": "TB-999/2026",
+                                "notice_date": "2026-08-01",
+                            }
+                        ],
+                        "statutory_citations": [],
+                        "explanatory_dossier_checklist": [],
+                        "warnings": ["Invoice falls inside active adverse notice window."],
+                        "business_risk_summary": {"overall_status": "adverse_bulletin_recorded"},
+                    },
+                )
+                return
+
+            if tax_code == "0400000001":
+                self._send_json(
+                    200,
+                    {
+                        "tax_code": tax_code,
+                        "invoice_date": invoice_date,
+                        "temporal_verdict": "seller_status_abnormal_date_unknown",
+                        "applicable_regime": {
+                            "regime_label": "Pre-2025-07-01 Regime",
+                            "gate4_approved": True,
+                            "cashless_threshold_vnd": 20_000_000,
+                            "cashless_proof_required": "conditional_on_same_day_total",
+                        },
+                        "earliest_subsequent_adverse_notice_date": None,
+                        "triggering_notices": [],
+                        "statutory_citations": [],
+                        "explanatory_dossier_checklist": [],
+                        "warnings": ["Abnormal status date unknown."],
+                        "business_risk_summary": {"overall_status": "tax_status_abnormal"},
+                    },
+                )
+                return
+
+            if tax_code == "0400000002":
+                self._send_json(
+                    200,
+                    {
+                        "tax_code": tax_code,
+                        "invoice_date": invoice_date,
+                        "temporal_verdict": "no_notice_recorded_verify_directly",
+                        "applicable_regime": {
+                            "regime_label": "Unapproved draft regime",
+                            "gate4_approved": False,
+                            "cashless_threshold_vnd": None,
+                            "cashless_proof_required": None,
+                        },
+                        "earliest_subsequent_adverse_notice_date": None,
+                        "triggering_notices": [],
+                        "statutory_citations": [],
+                        "explanatory_dossier_checklist": [],
+                        "warnings": ["Rule not yet Gate-4 approved."],
+                        "business_risk_summary": {"overall_status": "no_adverse_record"},
+                    },
+                )
+                return
+
+        if parsed.path == "/v1/law/compliance/impact":
+            ep = body.get("entity_profile")
+            valid_types = {"sme", "hkd", "llc", "jsc", "fdi", "individual", "other"}
+            if isinstance(ep, dict) and ep.get("entity_type") not in valid_types:
+                self._send_json(
+                    400,
+                    {"error": "invalid_entity_profile", "message": "entity_type is required"},
+                )
+                return
+            self._send_json(
+                200,
+                {
+                    "target_uri": body.get("doc_uri") or body.get("node_uri"),
+                    "date_a": body["date_a"],
+                    "date_b": body["date_b"],
+                    "impact_level": "high",
+                    "added_obligations": [],
+                    "modified_obligations": [],
+                    "removed_obligations": [],
+                    "affected_rule_codes": ["VN-VAT-EINVOICE-01"],
+                    "action_items": ["Update Odoo l10n_vn VAT journal cashless threshold check."],
+                    "transition_notes": ["Effective 2026-07-01."],
+                    "diff_summary": {
+                        "node_uri": "vn/nd/2020/123-nd-cp/art-10",
+                        "version_a_id": "01950000-0000-7000-8000-000000000301",
+                        "version_b_id": "01950000-0000-7000-8000-000000000302",
+                        "changed": True,
+                        "added_hunks": 1,
+                        "deleted_hunks": 0,
+                        "replaced_hunks": 2,
+                        "amending_doc_number": "70/2025/ND-CP",
+                        "amending_doc_uri": "vn/nd/2025/70-nd-cp",
+                        "amendment_effective_date": "2025-06-01",
+                        "operative_amending_acts": [
+                            {
+                                "doc_uri": "vn/nd/2025/70-nd-cp",
+                                "doc_number": "70/2025/ND-CP",
+                                "effective_date": "2025-06-01",
+                                "relation_type": "amends",
+                                "affected_node_uris": ["vn/nd/2020/123-nd-cp/art-10"],
+                            }
+                        ],
+                        "consolidated_source_doc_number": "04/VBHN-BTC",
+                        "consolidated_source_doc_uri": "vn/vbhn/2025/04-vbhn-btc",
+                        "consolidated_source_effective_date": "2025-06-15",
+                    },
+                    "source_version_ids": ["01950000-0000-7000-8000-000000000302"],
+                    "human_review_required": True,
+                    "warnings": [],
+                },
+            )
+            return
+
+        self._send_json(404, {"error": "not_found"})
+
+
+class TestOdooDosLawBridge(unittest.TestCase):
+    server: ThreadingHTTPServer
+    thread: threading.Thread
+    base_url: str
+
+    @classmethod
+    def setUpClass(cls) -> None:
+        cls.server = ThreadingHTTPServer(("127.0.0.1", 0), _MockDosLawHandler)
+        port = cls.server.server_address[1]
+        cls.base_url = f"http://127.0.0.1:{port}/v1/law"
+        cls.thread = threading.Thread(target=cls.server.serve_forever, daemon=True)
+        cls.thread.start()
+
+    @classmethod
+    def tearDownClass(cls) -> None:
+        cls.server.shutdown()
+        cls.server.server_close()
+        cls.thread.join(timeout=5)
+
+    def setUp(self) -> None:
+        _MockDosLawHandler.recorded_requests.clear()
+        self.test_api_key = "dos_sk_" + "unit_test_01"
+        self.bridge = OdooDosLawBridge(api_key=self.test_api_key, base_url=self.base_url)
+
+    # ------------------------------------------------------------------
+    # MST / CCCD Validation Tests
+    # ------------------------------------------------------------------
+
+    def test_tax_code_validation_and_classification(self) -> None:
+        self.assertEqual(normalize_vn_tax_code("0100109106"), "0100109106")
+        self.assertEqual(normalize_vn_tax_code("  VN0100109106  "), "0100109106")
+        self.assertEqual(normalize_vn_tax_code("vn0312345678-001"), "0312345678-001")
+        self.assertEqual(normalize_vn_tax_code("001089012345"), "001089012345")
+
+        self.assertEqual(classify_vn_tax_code("0100109106"), "enterprise_mst")
+        self.assertEqual(classify_vn_tax_code("0312345678-001"), "branch_mst")
+        self.assertEqual(classify_vn_tax_code("001089012345"), "hkd_cccd")
+
+        for bad in (
+            "",
+            None,
+            "12345",
+            "0100109106-01",
+            "0100109106001",
+            "ABC0100109106",
+            "０１００１０９１０６",  # non-ASCII fullwidth digits must be rejected
+        ):
+            with self.assertRaises(InvalidTaxCodeError):
+                normalize_vn_tax_code(bad)  # type: ignore[arg-type]
+
+    # ------------------------------------------------------------------
+    # res.partner Vendor Screening Tests
+    # ------------------------------------------------------------------
+
+    def test_screen_partner_vendor_clean_and_adverse_and_fail_closed(self) -> None:
+        clean = self.bridge.screen_partner_vendor({"vat": "VN0100109106", "name": "Clean Co"})
+        self.assertEqual(clean.risk_level, "LOW")
+        self.assertFalse(clean.requires_review)
+        self.assertEqual(clean.overall_status, "no_adverse_record")
+        self.assertEqual(clean.tax_status_code, "00")
+        self.assertIn("tracuunnt.gdt.gov.vn", clean.chatter_markdown)
+
+        # Verify POST JSON only (tax_code in body, not URL)
+        last_req = _MockDosLawHandler.recorded_requests[-1]
+        self.assertEqual(last_req["method"], "POST")
+        self.assertEqual(last_req["path"], "/v1/law/risk/lookup")
+        self.assertEqual(last_req["body"]["tax_code"], "0100109106")
+
+        adverse = self.bridge.screen_partner_vendor({"vat": "0312345678-001"})
+        self.assertEqual(adverse.risk_level, "CRITICAL")
+        self.assertTrue(adverse.requires_review)
+        self.assertEqual(adverse.confirmed_signal_count, 1)
+
+        unverified = self.bridge.screen_partner_vendor({"vat": "001089012345"})
+        self.assertEqual(unverified.risk_level, "UNVERIFIED")
+        self.assertTrue(unverified.requires_review)
+        self.assertIsNotNone(unverified.error)
+
+    # ------------------------------------------------------------------
+    # account.move Vendor Bill Pre-Posting Gate Tests
+    # ------------------------------------------------------------------
+
+    def test_vendor_bill_gate_allow_and_issued_before_notice(self) -> None:
+        allow = self.bridge.evaluate_vendor_bill(
+            {
+                "partner_vat": "VN0100109106",
+                "invoice_date": "2026-07-15",
+                "invoice_amount_vnd": 12_500_000,
+                "same_day_total_vnd": 12_500_000,
+                "invoice_type": "vat_einvoice",
+            }
+        )
+        self.assertEqual(allow.decision, "ALLOW")
+        self.assertFalse(allow.block_posting)
+        self.assertFalse(allow.issued_before_notice)
+        self.assertEqual(allow.cashless_threshold_vnd, 5_000_000.0)
+        self.assertEqual(allow.cashless_proof_required, "mandatory")
+
+        before = self.bridge.evaluate_vendor_bill(
+            {
+                "partner": {"vat": "0312345678"},
+                "invoice_date": "2026-06-15",
+                "invoice_amount_vnd": 8_000_000,
+                "invoice_type": "vat_einvoice",
+            }
+        )
+        self.assertEqual(before.decision, "ALLOW_WITH_DOSSIER")
+        self.assertFalse(before.block_posting)
+        self.assertEqual(before.temporal_verdict, "issued_before_notice")
+        self.assertTrue(before.issued_before_notice)
+        self.assertEqual(before.earliest_subsequent_adverse_notice_date, "2026-08-01")
+        self.assertEqual(len(before.explanatory_dossier_checklist), 2)
+        self.assertIn("BANK_TRANSFER_PROOF", before.chatter_markdown)
+
+    def test_vendor_bill_gate_fail_closed_on_high_critical_unverified_non_2xx_and_redirect(
+        self,
+    ) -> None:
+        # CRITICAL: issued_during_adverse_notice_window
+        critical = self.bridge.evaluate_vendor_bill(
+            {"partner_vat": "0312345678", "invoice_date": "2026-09-10"}
+        )
+        self.assertEqual(critical.decision, "HOLD")
+        self.assertTrue(critical.block_posting)
+        self.assertEqual(critical.risk_level, "CRITICAL")
+        self.assertFalse(critical.issued_before_notice)
+
+        # HIGH: seller_status_abnormal_date_unknown
+        high = self.bridge.evaluate_vendor_bill(
+            {"partner_vat": "0400000001", "invoice_date": "2025-05-01"}
+        )
+        self.assertEqual(high.decision, "HOLD")
+        self.assertTrue(high.block_posting)
+        self.assertEqual(high.risk_level, "HIGH")
+
+        # Unapproved Gate-4 rule
+        unapproved = self.bridge.evaluate_vendor_bill(
+            {"partner_vat": "0400000002", "invoice_date": "2026-07-01"}
+        )
+        self.assertEqual(unapproved.decision, "HOLD")
+        self.assertTrue(unapproved.block_posting)
+        self.assertEqual(unapproved.risk_level, "UNVERIFIED")
+
+        # Non-2xx (HTTP 503)
+        non_2xx = self.bridge.evaluate_vendor_bill(
+            {"partner_vat": "5005005005", "invoice_date": "2026-07-01"}
+        )
+        self.assertEqual(non_2xx.decision, "HOLD")
+        self.assertTrue(non_2xx.block_posting)
+        self.assertEqual(non_2xx.risk_level, "UNVERIFIED")
+
+        # HTTP 302 redirect blocked by custom HTTPRedirectHandler
+        redirected = self.bridge.evaluate_vendor_bill(
+            {"partner_vat": "9999999999", "invoice_date": "2026-07-01"}
+        )
+        self.assertEqual(redirected.decision, "HOLD")
+        self.assertTrue(redirected.block_posting)
+        self.assertIn("redirect", (redirected.error or "").lower())
+
+        # Abrupt connection drop (http.client.RemoteDisconnected / HTTPException) fails closed
+        dropped = self.bridge.evaluate_vendor_bill(
+            {"partner_vat": "8888888888", "invoice_date": "2026-07-01"}
+        )
+        self.assertEqual(dropped.decision, "HOLD")
+        self.assertTrue(dropped.block_posting)
+        self.assertEqual(dropped.risk_level, "UNVERIFIED")
+
+        # NaN, Infinity, and bool amounts fail closed
+        for bad_amount in (float("nan"), float("inf"), float("-inf"), True, -1):
+            bad_amt = self.bridge.evaluate_vendor_bill(
+                {
+                    "partner_vat": "0100109106",
+                    "invoice_date": "2026-07-01",
+                    "invoice_amount_vnd": bad_amount,
+                }
+            )
+            self.assertEqual(bad_amt.decision, "HOLD")
+            self.assertTrue(bad_amt.block_posting)
+
+        # Invalid VAT / invalid invoice_date
+        bad_vat = self.bridge.evaluate_vendor_bill(
+            {"partner_vat": "INVALID", "invoice_date": "2026-07-01"}
+        )
+        self.assertEqual(bad_vat.decision, "HOLD")
+        self.assertTrue(bad_vat.block_posting)
+
+        bad_date = self.bridge.evaluate_vendor_bill(
+            {"partner_vat": "0100109106", "invoice_date": "01/07/2026"}
+        )
+        self.assertEqual(bad_date.decision, "HOLD")
+        self.assertTrue(bad_date.block_posting)
+
+    # ------------------------------------------------------------------
+    # Legal Watch Webhook Verification & Chatter Enrichment Tests
+    # ------------------------------------------------------------------
+
+    def test_webhook_hmac_replay_dedup_and_enrichment(self) -> None:
+        secret = "unit_test_webhook_secret_32chars_ok"
+        cache = WebhookReplayCache(ttl_seconds=600, max_entries=100)
+        delivery_id = str(uuid.uuid4())
+        now_ts = int(time.time())
+
+        payload = {
+            "event_type": "legal.obligation.impacted",
+            "delivery_id": delivery_id,
+            "occurred_at": "2026-12-20T05:00:00Z",
+            "doc_uri": "vn/nd/2020/123-nd-cp",
+            "doc_number": "123/2020/ND-CP",
+            "domains": ["tax", "e-invoices"],
+            "effective_from": "2026-07-01",
+            "affected_entity_profiles": ["sme"],
+            "gold_verified": True,
+        }
+        raw_body = json.dumps(payload).encode("utf-8")
+        sig = _sign_webhook(secret, now_ts, raw_body)
+        headers = {
+            "X-DOS-Legal-Timestamp": str(now_ts),
+            "X-DOS-Legal-Delivery-Id": delivery_id,
+            "X-DOS-Legal-Signature": sig,
+        }
+
+        # 1. Bad signature fails with 401 and does NOT pollute replay cache
+        with self.assertRaises(WebhookVerificationError) as bad_ctx:
+            verify_legal_watch_webhook(
+                raw_body,
+                {**headers, "X-DOS-Legal-Signature": "v1=" + ("0" * 64)},
+                secret,
+                replay_cache=cache,
+                now_epoch=now_ts,
+            )
+        self.assertEqual(bad_ctx.exception.status_code, 401)
+        self.assertEqual(bad_ctx.exception.code, "WEBHOOK_SIGNATURE_INVALID")
+        self.assertEqual(len(cache), 0)
+
+        # 2. Expired timestamp (> 300s) fails with 401 WEBHOOK_REPLAY_EXPIRED
+        old_ts = now_ts - 301
+        with self.assertRaises(WebhookVerificationError) as exp_ctx:
+            verify_legal_watch_webhook(
+                raw_body,
+                {
+                    "X-DOS-Legal-Timestamp": str(old_ts),
+                    "X-DOS-Legal-Delivery-Id": delivery_id,
+                    "X-DOS-Legal-Signature": _sign_webhook(secret, old_ts, raw_body),
+                },
+                secret,
+                replay_cache=cache,
+                now_epoch=now_ts,
+            )
+        self.assertEqual(exp_ctx.exception.status_code, 401)
+        self.assertEqual(exp_ctx.exception.code, "WEBHOOK_REPLAY_EXPIRED")
+
+        # 3. Duplicate header rejected with 400
+        with self.assertRaises(WebhookVerificationError) as dup_hdr:
+            verify_legal_watch_webhook(
+                raw_body,
+                [
+                    ("X-DOS-Legal-Timestamp", str(now_ts)),
+                    ("X-DOS-Legal-Timestamp", str(now_ts)),
+                    ("X-DOS-Legal-Delivery-Id", delivery_id),
+                    ("X-DOS-Legal-Signature", sig),
+                ],
+                secret,
+                replay_cache=cache,
+                now_epoch=now_ts,
+            )
+        self.assertEqual(dup_hdr.exception.status_code, 400)
+        self.assertEqual(dup_hdr.exception.code, "WEBHOOK_DUPLICATE_HEADER")
+
+        # 4. Valid delivery accepted
+        verified = verify_legal_watch_webhook(
+            raw_body,
+            headers,
+            secret,
+            replay_cache=cache,
+            now_epoch=now_ts,
+        )
+        self.assertEqual(verified.delivery_id, delivery_id)
+        self.assertEqual(verified.event_type, "legal.obligation.impacted")
+
+        # 5. Replay of same delivery_id rejected with 409
+        with self.assertRaises(WebhookVerificationError) as dup_ctx:
+            verify_legal_watch_webhook(
+                raw_body,
+                headers,
+                secret,
+                replay_cache=cache,
+                now_epoch=now_ts,
+            )
+        self.assertEqual(dup_ctx.exception.status_code, 409)
+        self.assertEqual(dup_ctx.exception.code, "WEBHOOK_DUPLICATE_DELIVERY")
+
+        # 6. Enrich for Odoo Chatter -> VBHN separation + anle.toaan.gov.vn & status
+        note = self.bridge.enrich_webhook_for_chatter(
+            verified,
+            entity_profile={"entity_type": "sme"},
+            date_a="2025-05-01",
+            date_b="2026-07-01",
+        )
+        self.assertTrue(note.human_review_required)
+        self.assertEqual(note.impact_level, "high")
+
+        # VBHN strictly separated from operative amending statutes
+        self.assertEqual(len(note.operative_amending_acts), 1)
+        self.assertEqual(note.operative_amending_acts[0]["doc_number"], "70/2025/ND-CP")
+        self.assertIsNotNone(note.vbhn_consolidated_source)
+        assert note.vbhn_consolidated_source is not None
+        self.assertEqual(note.vbhn_consolidated_source["doc_number"], "04/VBHN-BTC")
+        self.assertTrue(note.vbhn_consolidated_source["editorial_only"])
+        self.assertIn("VBHN — editorial reference only, non-operative", note.body_markdown)
+        self.assertIn("70/2025/ND-CP", note.body_markdown)
+
+        # Case law: spoofed URL filtered out, active + superseded preserved with portal prefix
+        self.assertEqual(len(note.case_law_precedents), 2)
+        for prec in note.case_law_precedents:
+            self.assertTrue(prec["source_url"].startswith(ANLE_PORTAL_PREFIX))
+        statuses = {p["slug"]: p["status"] for p in note.case_law_precedents}
+        self.assertEqual(statuses["an-le-so-01-2016-al"], "active")
+        self.assertEqual(statuses["an-le-so-09-2016-al"], "superseded")
+        self.assertIn("SUPERSEDED - DO NOT RELY AS ACTIVE PRECEDENT", note.body_markdown)
+
+        # HTML escaping prevents XSS in Odoo Chatter
+        self.assertNotIn("<script>", note.body_html)
+        self.assertIn("&lt;script&gt;", note.body_html)
+
+        # 7. Invalid calendar date in payload effective_from does NOT crash enrichment
+        bad_date_payload = {**payload, "effective_from": "2026-13-45"}
+        bad_date_event = verify_legal_watch_webhook(
+            json.dumps(bad_date_payload).encode("utf-8"),
+            {
+                "X-DOS-Legal-Timestamp": str(now_ts),
+                "X-DOS-Legal-Delivery-Id": delivery_id,
+                "X-DOS-Legal-Signature": _sign_webhook(
+                    secret, now_ts, json.dumps(bad_date_payload).encode("utf-8")
+                ),
+            },
+            secret,
+            now_epoch=now_ts,
+        )
+        fallback_note = self.bridge.enrich_webhook_for_chatter(
+            bad_date_event,
+            entity_profile={"entity_type": "sme"},
+        )
+        self.assertTrue(fallback_note.human_review_required)
+        self.assertTrue(
+            any("date_b" in w for w in fallback_note.enrichment_warnings),
+            f"Expected date_b warning, got {fallback_note.enrichment_warnings}",
+        )
+
+    def test_business_risk_webhook_chatter_alert(self) -> None:
+        secret = "unit_test_webhook_secret_32chars_ok"
+        delivery_id = str(uuid.uuid4())
+        now_ts = int(time.time())
+        payload = {
+            "event_type": "business.status.changed",
+            "delivery_id": delivery_id,
+            "occurred_at": "2026-12-20T05:00:00Z",
+            "tax_code": "0312345678",
+            "tax_status_code": "06",
+            "previous_tax_status_code": "00",
+            "summary": "Taxpayer abandoned registered address.",
+        }
+        raw_body = json.dumps(payload).encode("utf-8")
+        verified = verify_legal_watch_webhook(
+            raw_body,
+            {
+                "X-DOS-Legal-Timestamp": str(now_ts),
+                "X-DOS-Legal-Delivery-Id": delivery_id,
+                "X-DOS-Legal-Signature": _sign_webhook(secret, now_ts, raw_body),
+            },
+            secret,
+            now_epoch=now_ts,
+        )
+        note = self.bridge.enrich_webhook_for_chatter(verified)
+        self.assertEqual(note.target_model, "res.partner")
+        self.assertIn("0312345678", note.body_markdown)
+        self.assertIn("Previous status code: 00", note.body_markdown)
+
+    # ------------------------------------------------------------------
+    # SSRF Guard & Secret Redaction Tests
+    # ------------------------------------------------------------------
+
+    def test_ssrf_guard_blocks_unsafe_urls(self) -> None:
+        self.assertEqual(
+            validate_base_url("https://api.dos.ai/v1/law/"),
+            "https://api.dos.ai/v1/law",
+        )
+        self.assertEqual(
+            validate_base_url("http://127.0.0.1:8080/v1/law"),
+            "http://127.0.0.1:8080/v1/law",
+        )
+        self.assertEqual(
+            validate_base_url("http://localhost:8080/v1/law"),
+            "http://localhost:8080/v1/law",
+        )
+
+        blocked_urls = [
+            "http://api.dos.ai/v1/law",
+            "http://169.254.169.254/latest/meta-data",
+            "https://10.0.0.1/v1/law",
+            "https://192.168.1.1/v1/law",
+            "https://100.64.0.1/v1/law",
+            "https://metadata.google.internal/computeMetadata/v1/",
+            "https://user:pass@api.dos.ai/v1/law",
+            "https://[::ffff:127.0.0.1]/v1/law",
+            "https://2130706433/v1/law",
+            "ftp://api.dos.ai/v1/law",
+            "https://api.dos.ai/v1/law?foo=bar",
+        ]
+        for bad_url in blocked_urls:
+            with self.assertRaises(SsrfGuardError, msg=f"Expected SSRF block for {bad_url}"):
+                validate_base_url(bad_url)
+
+    def test_redact_secrets(self) -> None:
+        fake_key = "dos_sk_" + "demo_123456"
+        fake_whsec = "whsec_" + "demo_987654"
+        fake_sig = "v1=" + ("a" * 64)
+
+        sample = f"Authorization: Bearer {fake_key} secret={fake_whsec} sig={fake_sig}"
+        redacted = redact_text(sample)
+        self.assertNotIn(fake_key, redacted)
+        self.assertNotIn(fake_whsec, redacted)
+        self.assertNotIn("a" * 64, redacted)
+        self.assertIn(REDACTED, redacted)
+
+        nested = redact_secrets(
+            {
+                "Authorization": f"Bearer {fake_key}",
+                "api_key": fake_key,
+                "nested": {"signing_secret": fake_whsec, "safe": "ok"},
+            }
+        )
+        self.assertEqual(nested["Authorization"], REDACTED)
+        self.assertEqual(nested["api_key"], REDACTED)
+        self.assertEqual(nested["nested"]["signing_secret"], REDACTED)
+        self.assertEqual(nested["nested"]["safe"], "ok")
+
+
+if __name__ == "__main__":
+    unittest.main()

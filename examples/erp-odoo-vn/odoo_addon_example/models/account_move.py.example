@@ -1,0 +1,237 @@
+"""Drop-in Odoo 17/18 Vietnam Localization (l10n_vn) model & webhook controller template.
+
+Rename to `models/account_move.py` inside your Odoo addon and copy `odoo_dos_law_bridge.py`
+alongside it (or install it on `PYTHONPATH`). Configure the following Odoo System Parameters
+(`ir.config_parameter`) or environment variables:
+
+- `dos_law.base_url` (default: `https://api.dos.ai/v1/law`)
+- `dos_law.api_key` (or `DOS_API_KEY` environment variable)
+- `dos_law.webhook_secret` (or `DOS_LEGAL_WEBHOOK_SECRET`, >= 16 characters)
+"""
+
+from __future__ import annotations
+
+import logging
+import os
+from markupsafe import Markup  # Provided by Odoo 17/18 runtime
+
+from odoo import _, api, http, models
+from odoo.exceptions import UserError
+from odoo.http import request
+
+from ..odoo_dos_law_bridge import (
+    DEFAULT_BASE_URL,
+    InvalidTaxCodeError,
+    OdooDosLawBridge,
+    WebhookReplayCache,
+    WebhookVerificationError,
+    verify_legal_watch_webhook,
+)
+
+_logger = logging.getLogger(__name__)
+
+# Note: In multi-worker Odoo deployments, replace this in-process replay cache with
+# a PostgreSQL-backed unique table on `delivery_id` so replays across workers are deduplicated.
+_REPLAY_CACHE = WebhookReplayCache(ttl_seconds=600, max_entries=10_000)
+
+
+def _get_bridge(env: api.Environment) -> OdooDosLawBridge:
+    params = env["ir.config_parameter"].sudo()
+    base_url = params.get_param("dos_law.base_url") or os.environ.get(
+        "DOS_LAW_BASE_URL", DEFAULT_BASE_URL
+    )
+    api_key = params.get_param("dos_law.api_key") or os.environ.get("DOS_API_KEY", "")
+    if not api_key:
+        raise UserError(
+            _(
+                "DOS Legal API key is not configured. Set ir.config_parameter "
+                "'dos_law.api_key' or environment variable DOS_API_KEY."
+            )
+        )
+    return OdooDosLawBridge(api_key=api_key, base_url=base_url)
+
+
+class ResPartner(models.Model):
+    _inherit = "res.partner"
+
+    def action_screen_dos_vendor_risk(self):
+        """Screen selected Vietnamese vendors via POST /v1/law/risk/lookup and log to Chatter."""
+        bridge = _get_bridge(self.env)
+        for partner in self:
+            try:
+                result = bridge.screen_partner_vendor(
+                    {"vat": partner.vat, "name": partner.name}
+                )
+            except InvalidTaxCodeError as exc:
+                raise UserError(
+                    _("Cannot screen partner '%(name)s': %(reason)s")
+                    % {"name": partner.display_name, "reason": str(exc)}
+                ) from exc
+            partner.message_post(
+                body=Markup(result.chatter_html),
+                subtype_xmlid="mail.mt_note",
+            )
+        return True
+
+
+class AccountMove(models.Model):
+    _inherit = "account.move"
+
+    def _post(self, soft=True):
+        """Enforce fail-closed DOS Legal point-in-time vendor bill gate on all posting paths.
+
+        Hooking `_post()` covers interactive `action_post()`, batch list-view posting,
+        and auto-post cron jobs.
+        """
+        vendor_bills = self.filtered(
+            lambda m: m.move_type in ("in_invoice", "in_refund")
+            and (
+                m.company_id.country_id.code == "VN"
+                or m.partner_id.country_id.code == "VN"
+            )
+        )
+        if vendor_bills:
+            bridge = _get_bridge(self.env)
+            for move in vendor_bills:
+                invoice_date = move.invoice_date or move.date
+                # Aggregate both already-posted same-day vendor bills (scoped to company_id)
+                # AND other draft in_invoice bills in the same batch `self` so split-bill
+                # batches cannot bypass the 5M / 20M VND statutory cashless threshold.
+                # Vendor credit notes (`in_refund`) are excluded from purchase aggregation.
+                posted_same_day = self.search(
+                    [
+                        ("company_id", "=", move.company_id.id),
+                        ("partner_id", "=", move.partner_id.id),
+                        ("move_type", "=", "in_invoice"),
+                        ("invoice_date", "=", invoice_date),
+                        ("state", "=", "posted"),
+                        ("id", "!=", move.id),
+                    ]
+                )
+                batch_same_day = vendor_bills.filtered(
+                    lambda b: b.id != move.id
+                    and b.company_id == move.company_id
+                    and b.partner_id == move.partner_id
+                    and b.move_type == "in_invoice"
+                    and (b.invoice_date or b.date) == invoice_date
+                )
+                same_day_bills = posted_same_day | batch_same_day
+                base_amount = (
+                    abs(move.amount_total_signed)
+                    if move.move_type == "in_invoice"
+                    else 0.0
+                )
+                same_day_total_vnd = float(
+                    base_amount + sum(abs(b.amount_total_signed) for b in same_day_bills)
+                )
+
+                decision = bridge.evaluate_vendor_bill(
+                    {
+                        "partner_vat": move.partner_id.vat,
+                        "invoice_date": invoice_date.isoformat() if invoice_date else None,
+                        "invoice_amount_vnd": float(abs(move.amount_total_signed)),
+                        "same_day_total_vnd": same_day_total_vnd,
+                        "invoice_type": "vat_einvoice",
+                    }
+                )
+                if decision.block_posting:
+                    # Raising UserError rolls back the current DB transaction, so log the
+                    # HOLD decision via server logger (or persist via a separate audit cursor).
+                    _logger.warning(
+                        "DOS Legal Vendor Bill Gate HOLD on move_id=%s decision=%s risk=%s verdict=%s reason=%s",
+                        move.id,
+                        decision.decision,
+                        decision.risk_level,
+                        decision.temporal_verdict,
+                        decision.reason,
+                    )
+                    raise UserError(
+                        _(
+                            "Posting blocked by DOS Legal Vendor Bill Gate "
+                            "(decision=%(decision)s, risk=%(risk)s, verdict=%(verdict)s): %(reason)s"
+                        )
+                        % {
+                            "decision": decision.decision,
+                            "risk": decision.risk_level,
+                            "verdict": decision.temporal_verdict,
+                            "reason": decision.reason,
+                        }
+                    )
+
+                move.message_post(
+                    body=Markup(decision.chatter_html),
+                    subtype_xmlid="mail.mt_note",
+                )
+
+        return super()._post(soft=soft)
+
+
+class DosLegalWatchWebhookController(http.Controller):
+    """HMAC-SHA256 verified Legal Watch webhook intake posting enriched Chatter notes."""
+
+    @http.route(
+        "/dos_law/webhook/legal_watch",
+        type="http",
+        auth="public",
+        methods=["POST"],
+        csrf=False,
+    )
+    def handle_legal_watch_webhook(self):
+        params = request.env["ir.config_parameter"].sudo()
+        secret = params.get_param("dos_law.webhook_secret") or os.environ.get(
+            "DOS_LEGAL_WEBHOOK_SECRET", ""
+        )
+        raw_body = request.httprequest.get_data(cache=False)
+        headers = list(request.httprequest.headers.items())
+
+        # Verify bridge configuration before recording delivery_id in replay cache
+        # so a configuration outage returns 500 and allows retry without 409 loss.
+        try:
+            bridge = _get_bridge(request.env)
+        except UserError as exc:
+            return request.make_json_response(
+                {"error": "BRIDGE_NOT_CONFIGURED", "message": str(exc)},
+                status=500,
+            )
+
+        try:
+            event = verify_legal_watch_webhook(
+                raw_body,
+                headers,
+                secret,
+                replay_cache=_REPLAY_CACHE,
+            )
+        except WebhookVerificationError as exc:
+            return request.make_json_response(
+                {"error": exc.code, "message": str(exc)},
+                status=exc.status_code,
+            )
+
+        note = bridge.enrich_webhook_for_chatter(
+            event,
+            entity_profile={"entity_type": "sme"},
+        )
+
+        # Post to matching Vietnamese partner Chatter on business risk events,
+        # or to a designated compliance channel / journal on legal events.
+        if note.target_model == "res.partner" and event.payload.get("tax_code"):
+            tax_code = event.payload["tax_code"]
+            partners = request.env["res.partner"].sudo().search(
+                ["|", ("vat", "=", tax_code), ("vat", "=", f"VN{tax_code}")]
+            )
+            for partner in partners:
+                partner.message_post(
+                    body=Markup(note.body_html),
+                    subject=note.subject,
+                    subtype_xmlid="mail.mt_note",
+                )
+
+        return request.make_json_response(
+            {
+                "status": "accepted",
+                "delivery_id": event.delivery_id,
+                "event_type": event.event_type,
+                "human_review_required": note.human_review_required,
+            },
+            status=200,
+        )
