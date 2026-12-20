@@ -2,7 +2,7 @@
 
 > **Ngôn ngữ / Language:** Tiếng Việt | [English](./README.md)
 
-Bộ mẫu cấu hình sẵn dùng (`Apache-2.0`, `v0.14.0`) để kết nối **OpenAI Responses API**, **ChatGPT Remote MCP Connector** và **OpenAI Apps SDK** trực tiếp tới **[Luat.app API & MCP](https://luat.app/api-mcp)** (`https://api.dos.ai/mcp/law`, Streamable HTTP, `MCP 2025-03-26`) với đủ **14 công cụ chuẩn** cùng bộ rào chắn pháp lý Việt Nam kiểm soát chặt (fail-closed).
+Bộ mẫu cấu hình sẵn dùng (`Apache-2.0`, `v0.15.0`) để kết nối **OpenAI Responses API**, **ChatGPT Remote MCP Connector** và **OpenAI Apps SDK** trực tiếp tới **[Luat.app API & MCP](https://luat.app/api-mcp)** (`https://api.dos.ai/mcp/law`, Streamable HTTP, `MCP 2025-03-26`) với đủ **14 công cụ chuẩn** cùng bộ rào chắn pháp lý Việt Nam kiểm soát chặt (fail-closed).
 
 | Tệp cấu hình | Mục đích |
 |---|---|

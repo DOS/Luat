@@ -2,7 +2,7 @@
   "schema_version": "1.0.0",
   "name": "dos-law",
   "display_name": "DOS Legal Core (Luat.app)",
-  "version": "0.14.0",
+  "version": "0.15.0",
   "description": "ChatGPT Remote MCP Connector for Vietnamese bitemporal legal intelligence, point-in-time citation verification, deterministic Regulatory Impact Assessment, and Business/Invoice Risk checks.",
   "license": "Apache-2.0",
   "homepage_url": "https://luat.app/api-mcp",

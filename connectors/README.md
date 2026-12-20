@@ -35,6 +35,9 @@ Connect **[Luat.app API & MCP](https://luat.app/api-mcp)** via the unified **`ap
 | **Claude Code** | `.mcp.json` or `claude mcp add --transport http` | [`../mcp/configs/claude-code.json`](../mcp/configs/claude-code.json), [`claude/README.md`](./claude/README.md) |
 | **Claude Code Plugin (`dos-law`)** | Self-contained plugin bundle (`.mcp.json` + `/dos-law:luat-search`, `/dos-law:luat-verify`, `/dos-law:luat-audit`) | [`claude-code-plugin/README.md`](./claude-code-plugin/README.md), [`claude-code-plugin/.claude-plugin/plugin.json`](./claude-code-plugin/.claude-plugin/plugin.json) |
 | **Cursor / Windsurf / Copilot / `CLAUDE.md` AI Rules** | Drop-in legal citation & `as_of_date` rule packs | [`ai-rules/README.md`](./ai-rules/README.md) |
+| **MCP & AI Directories (Glama, Smithery, PulseMCP, Awesome MCP)** | Root directory manifests + submission playbook (`glama.json`, `smithery.yaml`, 14-tool listing) | [`../glama.json`](../glama.json), [`../smithery.yaml`](../smithery.yaml), [`directories/README.md`](./directories/README.md) |
+| **OpenAI Apps SDK, Responses API & ChatGPT Remote MCP** | Drop-in 14-tool Responses API MCP config, ChatGPT Connector & Apps SDK annotation map | [`openai-apps/README.md`](./openai-apps/README.md), [`openai-apps/responses-mcp.json`](./openai-apps/responses-mcp.json), [`openai-apps/apps-sdk-manifest.json`](./openai-apps/apps-sdk-manifest.json) |
+| **Gemini CLI Extension & Vertex AI Agent Builder** | Official Gemini CLI extension (`gemini-extension.json` + `GEMINI.md` guardrails) & 14-tool Vertex AI template | [`gemini-extensions/README.md`](./gemini-extensions/README.md), [`gemini-extensions/gemini-extension.json`](./gemini-extensions/gemini-extension.json), [`gemini-extensions/vertex-ai-tool.json`](./gemini-extensions/vertex-ai-tool.json) |
 | **ChatGPT Connectors** | Direct Remote MCP (`https://api.dos.ai/mcp/law`) — no GitHub code required | [`chatgpt/README.md`](./chatgpt/README.md) |
 | **ChatGPT Custom GPT Actions** | Trimmed 10-operation read-only OpenAPI 3.1.0 JSON | [`chatgpt/openapi-custom-gpt.json`](./chatgpt/openapi-custom-gpt.json), [`chatgpt/README.md`](./chatgpt/README.md) |
 | **OpenAI Codex CLI** | `~/.codex/config.toml` (`bearer_token_env_var`) | [`../mcp/configs/codex-cli.toml`](../mcp/configs/codex-cli.toml) |
@@ -49,7 +52,7 @@ Connect **[Luat.app API & MCP](https://luat.app/api-mcp)** via the unified **`ap
 | **Antigravity / DOSClaw** | Local Streamable HTTP MCP configs | [`../mcp/configs/antigravity.json`](../mcp/configs/antigravity.json), [`../mcp/configs/dosclaw.json`](../mcp/configs/dosclaw.json), [`../docs/integrations/mcp-clients.md`](../docs/integrations/mcp-clients.md) |
 | **OpenAI, Claude, Gemini & Vercel AI SDKs** | Zero-dependency tool adapters in `@dos.ai/law` & `dos-law` | [`../docs/integrations/README.md`](../docs/integrations/README.md) |
 
-Generate or merge any of the 13 local CLI/IDE configs in one command via `npx --package @dos.ai/law dos-law-check init <client> [--write <path>] [--force]`.
+Generate or merge any of the 13 local CLI/IDE configs in one command via `npx --package @dos.ai/law dos-law-check init <client> [--write <path>] [--force]`, and verify your end-to-end MCP connection (or run offline CI smoke checks) via `npx --package @dos.ai/law dos-law-check mcp-test --mock --all` (or `dos-law-check mcp-test --mock --all` in Python `dos-law`).
 
 > **Legacy `stdio`-only MCP clients:** If your MCP client does not yet support remote Streamable HTTP (`2025-03-26`), bridge `stdin`/`stdout` to `https://api.dos.ai/mcp/law` with `npx -y --package @dos.ai/law dos-law-check mcp-proxy` (reads `DOS_API_KEY` from the environment; never embed real keys in config files).
 

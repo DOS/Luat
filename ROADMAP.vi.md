@@ -19,7 +19,7 @@ Tài liệu này theo dõi lộ trình phát triển của **Hệ sinh thái M�
 
 ---
 
-## Các cột mốc đã phát hành (`v0.1.0` – `v0.14.0`)
+## Các cột mốc đã phát hành (`v0.1.0` – `v0.15.0`)
 
 ### `v0.1.0` (2026-12-11) — Nền tảng Đặc tả, MCP, SDK TypeScript/Python & Conformance
 - Thiết lập cấu trúc repository Closed Core + Open Ecosystem (`Apache-2.0`) và kiểm tra ranh giới tự động.
@@ -155,6 +155,19 @@ Toàn bộ các hạng mục của đợt phát hành `v0.8.0` đã hoàn tất 
 | **Enterprise Starter Go 1.22+ `net/http`, Gin & Fiber (`examples/go-gin/`)** | [`#216`](https://github.com/DOS/Luat/issues/216) (PR `#221`) | **Shipped:** Thuần Go stdlib gồm `ReplayCache`, middleware webhook HMAC, bộ bảo vệ tuân thủ (`EXECUTION_GATE_BLOCKED`, `VBHN`, `impact_basis`), mẫu adapter Gin & Fiber và kiểm thử `-race` (`guard_test.go`). |
 | **Enterprise Starter Rust 1.75+ Axum (`examples/rust-axum/`)** | [`#217`](https://github.com/DOS/Luat/issues/217) (PR `#223`) | **Shipped:** `#![forbid(unsafe_code)]` không crate ngoài gồm `ReplayCache`, `WebhookGuard`, `LegalComplianceService`, mẫu adapter router Axum và bộ kiểm thử tích hợp ngoại tuyến (`tests/starter_tests.rs`). |
 | **Tích hợp CI Wave `v0.14.0`, Bộ kiểm thử Hygiene, Đồng bộ Docs/Portal & nâng `0.14.0`** | [`#218`](https://github.com/DOS/Luat/issues/218) | **Shipped:** Đưa đủ 5 enterprise starter vào đúng job ngôn ngữ trong `.github/workflows/ci.yml`, thêm `tests/enterprise-starters.test.mjs` vào `validate-specs`, cập nhật `.gitignore` & `validate-specs.mjs`, nâng đủ 17 điểm neo phiên bản lên `0.14.0`, và đồng bộ `examples/README.md`, `README*.md`, `ROADMAP*.md`, `CHANGELOG.md`, `docs/{,vi/}PUBLISHING.md` & `site/**`. |
+
+---
+
+### `v0.15.0` (2026-12-20) — Phân phối Thư mục AI/MCP (Glama, Smithery, PulseMCP), OpenAI Apps & Gemini CLI Extensions, và CLI `dos-law-check mcp-test` đồng bộ TS/Python
+
+| Hạng mục | Issue | Phạm vi & Trạng thái |
+| --- | --- | --- |
+| **Manifest & Playbook Thư mục Glama, Smithery, PulseMCP (`glama.json`, `smithery.yaml`, `connectors/directories/`)** | [`#225`](https://github.com/DOS/Luat/issues/225) (PR `#232`) | **Shipped:** Bổ sung `glama.json` & `smithery.yaml` ở gốc repo (cầu nối stdio `dos-law-check mcp-proxy`), danh mục 14 công cụ `pulsemcp-listing.json`, `awesome-mcp-entry.md` và playbook phân phối song ngữ (`README.md`, `README.vi.md`). |
+| **OpenAI Apps SDK, Responses API Remote MCP & ChatGPT Connector (`connectors/openai-apps/`)** | [`#226`](https://github.com/DOS/Luat/issues/226) (PR `#231`) | **Shipped:** Bổ sung `responses-mcp.json` đủ 14 công cụ (`require_approval.always: ["subscribe_changes"]`), `chatgpt-connector.json` (OAuth 2.1 + hướng dẫn rào chắn fail-closed), `apps-sdk-manifest.json` (annotation cho 14 công cụ) và README song ngữ. |
+| **Gói mở rộng Gemini CLI & Mẫu Vertex AI Agent Builder (`connectors/gemini-extensions/`)** | [`#227`](https://github.com/DOS/Luat/issues/227) (PR `#233`) | **Shipped:** Bổ sung `gemini-extension.json` (`name: "dos-law"`, Streamable HTTP `https://api.dos.ai/mcp/law`), rào chắn `GEMINI.md`, mẫu 14 công cụ `vertex-ai-tool.json` và README song ngữ. |
+| **CLI TypeScript `dos-law-check mcp-test` kèm chế độ `--mock` ngoại tuyến (`sdks/typescript/`)** | [`#228`](https://github.com/DOS/Luat/issues/228) (PR `#234`) | **Shipped:** Bổ sung lệnh `dos-law-check mcp-test` hỗ trợ `--mock`, `--all`, `--json`, `--endpoint`, `--timeout` cùng máy chủ MCP giả lập loopback kiểm thử `initialize`, `tools/list` (14 công cụ) và 4 bước `tools/call` chỉ đọc (không bao giờ gọi `subscribe_changes`). |
+| **CLI Python `dos-law-check mcp-test` kèm chế độ `--mock` ngoại tuyến (`sdks/python/`)** | [`#229`](https://github.com/DOS/Luat/issues/229) (PR `#235`) | **Shipped:** Bổ sung lệnh Python `dos-law-check mcp-test` (`dos_law.mcp_test`) đồng nhất 100% schema JSON và 6 bước kiểm thử với TypeScript, bỏ qua proxy loopback và không dùng thư viện ngoài. |
+| **Bộ kiểm thử Parity Thư mục/CLI Wave `v0.15.0`, CI, Đồng bộ Docs Portal & nâng `0.15.0`** | [`#230`](https://github.com/DOS/Luat/issues/230) | **Shipped:** Thêm `tests/mcp-directories-and-cli.test.mjs` vào `.github/workflows/ci.yml` (`validate-specs` + `conformance`), kiểm chứng đồng bộ 14 công cụ trên các manifest & JSON schema TS/Python `mcp-test --mock --all --json`, nâng toàn bộ 17+ điểm neo phiên bản lên `0.15.0`, và đồng bộ `connectors/README*.md`, `README*.md`, `ROADMAP*.md`, `CHANGELOG.md`, `docs/{,vi/}PUBLISHING.md`, `scripts/build-docs-site.mjs` & `site/**`. |
 
 ---
 
