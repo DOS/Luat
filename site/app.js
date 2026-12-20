@@ -2895,7 +2895,7 @@
       sampleArgs: {
         protocolVersion: DATA.meta?.mcpProtocolVersion || "2025-03-26",
         clientName: "luat-sandbox-explorer",
-        clientVersion: DATA.meta?.tsSdk?.version || "0.15.0",
+        clientVersion: DATA.meta?.tsSdk?.version || "0.16.0",
       },
       parameters: [
         {
@@ -3726,7 +3726,7 @@
         capabilities: {},
         clientInfo: {
           name: normalized.clientName || "luat-sandbox-explorer",
-          version: normalized.clientVersion || DATA.meta?.tsSdk?.version || "0.15.0",
+          version: normalized.clientVersion || DATA.meta?.tsSdk?.version || "0.16.0",
         },
       };
     }
@@ -3776,6 +3776,8 @@
     check_obligations: "check_obligations",
     subscribe_changes: "subscribe_changes",
     assess_regulatory_impact: "assess_regulatory_impact",
+    search_precedents: "search_precedents",
+    get_precedent: "get_precedent",
     check_business_risk: "check_business_risk",
     check_invoice_vendor_risk: "check_invoice_vendor_risk",
   };
@@ -3789,6 +3791,8 @@
     getRelatedLaws: "get_related_laws",
     getRecentChanges: "get_recent_changes",
     browseCatalog: "browse_catalog",
+    searchCaseLawPrecedents: "search_case_law_precedents",
+    getCaseLawPrecedent: "get_case_law_precedent",
     getWikiTopic: "get_wiki_topic",
     getWikiTopicBySlug: "get_wiki_topic_by_slug",
     verifyCitation: "verify_citation",
@@ -4688,6 +4692,86 @@
           payload: out,
           evidencePack: null,
           structuredView: { kind: "obligations", data: out },
+          status: 200,
+        };
+      }
+      case "searchCaseLawPrecedents":
+      case "search_precedents": {
+        const domain = payloadObj.domain || "dan-su";
+        const status = payloadObj.status || "active";
+        const page = Number(payloadObj.page || 1);
+        const limit = Number(payloadObj.limit || 20);
+        const out = {
+          items: [
+            {
+              id: "01960000-0000-7000-8000-000000000001",
+              slug: "an-le-so-01-2016-al",
+              precedent_number: "Án lệ số 01/2016/AL",
+              title: "Về vụ án Giết người",
+              decision_number: "220/QĐ-CA",
+              promulgated_date: "2016-04-06",
+              effective_date: "2016-06-01",
+              status,
+              domain_slug: domain,
+              legal_issue: "Xác định đồng phạm trong vụ án hình sự.",
+              situation_summary: "Tình huống án lệ về hành vi đồng phạm.",
+              legal_solution: "Giải pháp pháp lý theo Án lệ số 01/2016/AL.",
+              source_url: "https://anle.toaan.gov.vn/webcenter/portal/anle/chitietanle?dDocName=TAND000001",
+              updated_at: "2026-12-18T00:00:00Z",
+              legal_basis_count: 1,
+              linked_legal_basis_count: 1,
+            },
+          ],
+          total: 1,
+          page,
+          limit,
+          facets: {
+            domains: [{ domain_slug: domain, count: 1 }],
+            statuses: [{ status, count: 1 }],
+            years: [{ year: 2016, count: 1 }],
+          },
+        };
+        return {
+          body: out,
+          structuredView: { kind: "json", data: out },
+          status: 200,
+        };
+      }
+      case "getCaseLawPrecedent":
+      case "get_precedent": {
+        const slug = payloadObj.slug || "an-le-so-01-2016-al";
+        const out = {
+          id: "01960000-0000-7000-8000-000000000001",
+          slug,
+          precedent_number: "Án lệ số 01/2016/AL",
+          title: "Về vụ án Giết người",
+          decision_number: "220/QĐ-CA",
+          promulgated_date: "2016-04-06",
+          effective_date: "2016-06-01",
+          status: "active",
+          domain_slug: "hinh-su",
+          legal_issue: "Xác định đồng phạm trong vụ án hình sự.",
+          situation_summary: "Tình huống án lệ về hành vi đồng phạm.",
+          legal_solution: "Giải pháp pháp lý theo Án lệ số 01/2016/AL.",
+          source_url: "https://anle.toaan.gov.vn/webcenter/portal/anle/chitietanle?dDocName=TAND000001",
+          updated_at: "2026-12-18T00:00:00Z",
+          legal_basis_count: 1,
+          linked_legal_basis_count: 1,
+          full_text: "Toàn văn Án lệ số 01/2016/AL do Hội đồng Thẩm phán Tòa án nhân dân tối cao công bố.",
+          legal_bases: [
+            {
+              id: "01960000-0000-7000-8000-000000000010",
+              citation_text: "Điều 93 Bộ luật Hình sự năm 1999",
+              doc_uri: "vn/bl/2015/100-2015-qh13",
+              node_uri: "vn/bl/2015/100-2015-qh13/art-123",
+              linked_doc_title: "Bộ luật Hình sự",
+              ordinal: 0,
+            },
+          ],
+        };
+        return {
+          body: out,
+          structuredView: { kind: "json", data: out },
           status: 200,
         };
       }

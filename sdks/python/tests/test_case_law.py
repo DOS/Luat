@@ -102,8 +102,10 @@ class CaseLawConstantsAndSlugTests(unittest.TestCase):
         self.assertEqual(
             CASE_LAW_MCP_TOOL_NAMES, ("search_precedents", "get_precedent")
         )
-        # Stage A compatibility: default expected MCP tools remain 14 until Stage B.
-        self.assertEqual(len(EXPECTED_MCP_TOOL_NAMES), 14)
+        # Stage B (v0.16.0): default expected MCP tools include all 16 canonical tools.
+        self.assertEqual(len(EXPECTED_MCP_TOOL_NAMES), 16)
+        self.assertEqual(EXPECTED_MCP_TOOL_NAMES[12], "search_precedents")
+        self.assertEqual(EXPECTED_MCP_TOOL_NAMES[13], "get_precedent")
 
         for symbol in (
             "ANLE_SOURCE_URL_PREFIX",

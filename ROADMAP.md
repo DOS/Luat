@@ -12,14 +12,14 @@ This roadmap tracks the **DOS Legal Open Ecosystem (`DOS/Luat`)** — public SDK
 
 | Layer | Repository | License | Scope |
 | --- | --- | --- | --- |
-| **Open Ecosystem** | `DOS/Luat` | `Apache-2.0` | 7 zero-dependency SDKs — TypeScript (`@dos.ai/law`), Python (`dos-law`), Go (`sdks/go`), PHP (`sdks/php`), C#/.NET (`sdks/dotnet`), Java/Kotlin (`sdks/java`), and Rust (`sdks/rust`); `dos-law-check` CLI, `pre-commit` hook & GitHub Action (`actions/audit-citations/`); `MCP 2025-03-26` 14-tool manifest, 13 client configs, Claude Code plugin & AI rule packs (`mcp/`, `connectors/`, `server.json`); OpenAPI v1 (27 ops) & bilingual developer docs (`docs/`, `site/`); 8 Agent Skills (`skills/`); No-Code/spreadsheet templates (`workflows/`, `collections/`, `examples/`); Canonical URI, `EvidencePack`, Webhook & Benchmark specs (`specs/`, `benchmarks/`). |
+| **Open Ecosystem** | `DOS/Luat` | `Apache-2.0` | 7 zero-dependency SDKs — TypeScript (`@dos.ai/law`), Python (`dos-law`), Go (`sdks/go`), PHP (`sdks/php`), C#/.NET (`sdks/dotnet`), Java/Kotlin (`sdks/java`), and Rust (`sdks/rust`); `dos-law-check` CLI, `pre-commit` hook & GitHub Action (`actions/audit-citations/`); `MCP 2025-03-26` 16-tool manifest, 13 client configs, Claude Code plugin & AI rule packs (`mcp/`, `connectors/`, `server.json`); OpenAPI v1 (29 ops across 26 paths) & bilingual developer docs (`docs/`, `site/`); 9 Agent Skills (`skills/`); No-Code/spreadsheet templates (`workflows/`, `collections/`, `examples/`); Canonical URI, `EvidencePack`, Webhook & Benchmark specs (`specs/`, `benchmarks/`). |
 | **Closed Core** | `DOS/DOS.AI` | Proprietary | Vietnamese legal corpus ingestion & normalization pipeline, Bitemporal Graph, Hybrid GraphRAG retrieval engine, Legal Wiki synthesis, human-approved Compliance Rules engine, Gold editorial workflow, `luat.app` web app, and `api.dos.ai` commercial gateway (DOS.Me OAuth 2.1, metering, tenant isolation). |
 
 > **Dataset Licensing Note:** Official Vietnamese normative legal texts (*văn bản quy phạm pháp luật*) are excluded from copyright protection under Clause 2, Article 15 of the Vietnam Intellectual Property Law. Bootstrap open dataset metadata attribution (`CC BY 4.0`, `th1nhng0/vietnamese-legal-documents`) is strictly separate from the `Apache-2.0` software license of `DOS/Luat`; zero corpus dumps are stored in this repository.
 
 ---
 
-## Shipped Milestones (`v0.1.0` – `v0.15.0`)
+## Shipped Milestones (`v0.1.0` – `v0.16.0`)
 
 ### `v0.1.0` (2026-12-11) — Specs, MCP, TS/Python SDKs & Conformance Foundation
 - Established Closed Core + Open Ecosystem (`Apache-2.0`) repository layout and boundary guards.
@@ -168,6 +168,19 @@ All Wave `v0.8.0` deliverables are **Shipped / Ready** on `main` (release-ready 
 | **TypeScript `dos-law-check mcp-test` CLI with Offline `--mock` (`sdks/typescript/`)** | [`#228`](https://github.com/DOS/Luat/issues/228) (PR `#234`) | **Shipped:** Added `dos-law-check mcp-test` supporting `--mock`, `--all`, `--json`, `--endpoint`, `--timeout`, and loopback mock MCP server exercising `initialize`, `tools/list` (14 tools), and 4 read-only `tools/call` steps (never calling `subscribe_changes`). |
 | **Python `dos-law-check mcp-test` CLI with Offline `--mock` (`sdks/python/`)** | [`#229`](https://github.com/DOS/Luat/issues/229) (PR `#235`) | **Shipped:** Added Python `dos-law-check mcp-test` (`dos_law.mcp_test`) with exact JSON schema and 6-step parity with TypeScript, loopback proxy bypass, and zero external dependencies. |
 | **Wave `v0.15.0` Directory/CLI Parity Suite, CI Wiring, Docs Portal Sync & `0.15.0` Bump** | [`#230`](https://github.com/DOS/Luat/issues/230) | **Shipped:** Added `tests/mcp-directories-and-cli.test.mjs` wired into `.github/workflows/ci.yml` (`validate-specs` + `conformance`), verified 14-tool directory parity & TS/Python `mcp-test --mock --all --json` schema parity, bumped all 17+ version anchors to `0.15.0`, and synced `connectors/README*.md`, `README*.md`, `ROADMAP*.md`, `CHANGELOG.md`, `docs/{,vi/}PUBLISHING.md`, `scripts/build-docs-site.mjs` & `site/**`. |
+
+---
+
+### `v0.16.0` (2026-12-20) — Supreme Court Precedents (*Án lệ TANDTC*: 29 REST / 16 MCP), 9th Agent Skill (`vn-precedent-research`) & 7-SDK Conformance
+
+| Deliverable | Tracking | Scope & Status |
+| --- | --- | --- |
+| **TypeScript SDK Supreme Court Precedents (`sdks/typescript/`)** | [`#237`](https://github.com/DOS/Luat/issues/237) (PR `#243`) | **Shipped:** Added `CASE_LAW_STATUSES`, `CASE_LAW_DOMAINS`, `CASE_LAW_SLUG_REGEX`, `ANLE_SOURCE_URL_PREFIX`, `isValidCaseLawSlug`, REST `searchCaseLawPrecedents` / `getCaseLawPrecedent`, and MCP `searchPrecedents` / `getPrecedent`. |
+| **Python SDK Supreme Court Precedents (`sdks/python/`)** | [`#238`](https://github.com/DOS/Luat/issues/238) (PR `#244`) | **Shipped:** Added sync & async `search_case_law_precedents` / `get_case_law_precedent`, MCP `search_precedents` / `get_precedent`, slug validation, and Case Law TypedDicts/constants. |
+| **Go & PHP SDKs Supreme Court Precedents (`sdks/go/`, `sdks/php/`)** | [`#239`](https://github.com/DOS/Luat/issues/239) (PR `#246`) | **Shipped:** Added Case Law REST/MCP methods, strict slug validation, constants, unit tests, and `enableCaseLaw` conformance hooks in both Go (`-race`) and PHP. |
+| **.NET & Java/Kotlin SDKs Supreme Court Precedents (`sdks/dotnet/`, `sdks/java/`)** | [`#240`](https://github.com/DOS/Luat/issues/240) (PR `#247`) | **Shipped:** Added Case Law models, REST/MCP methods, slug helpers, and `enableCaseLaw` conformance hooks across C#/.NET 8+ and Java 17+. |
+| **Rust SDK Supreme Court Precedents (`sdks/rust/`)** | [`#241`](https://github.com/DOS/Luat/issues/241) (PR `#245`) | **Shipped:** Added zero-dependency `#![forbid(unsafe_code)]` Case Law REST/MCP methods, `is_valid_case_law_slug`, constants, and conformance hooks in Rust 1.75+. |
+| **Atomic Ecosystem Flip (`29` REST / `16` MCP), 9th Skill (`vn-precedent-research`), 7-SDK Conformance & `0.16.0` Prep** | [`#242`](https://github.com/DOS/Luat/issues/242) | **Shipped:** Flipped `docs/openapi-v1.yaml` (29 ops / 26 paths), `mcp/tools.json` (16 tools), TS/Python agent tools & `mcp-test`, Java/Rust `CANONICAL_MCP_TOOLS`, 7-SDK `scripts/run-conformance.mjs` (`enableCaseLaw: true`), `collections/**`, all connectors/directories, 9th Agent Skill (`skills/vn-precedent-research/SKILL.md`), bilingual docs, `site/**`, and all 17+ version anchors to `0.16.0`. |
 
 ---
 

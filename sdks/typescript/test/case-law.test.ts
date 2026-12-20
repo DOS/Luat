@@ -62,7 +62,7 @@ const SAMPLE_DETAIL: CaseLawPrecedentDetail = {
 };
 
 describe("Case Law (Án lệ) constants and slug validation", () => {
-  it("exports canonical constants and keeps Stage A 14-tool compatibility", () => {
+  it("exports canonical constants and exposes 16 canonical MCP tools in v0.16.0", () => {
     assert.deepEqual(CASE_LAW_STATUSES, ["active", "superseded", "revoked"]);
     assert.deepEqual(CASE_LAW_DOMAINS, [
       "dan-su",
@@ -81,9 +81,11 @@ describe("Case Law (Án lệ) constants and slug validation", () => {
       "get_precedent",
     ]);
     assert.equal(CASE_LAW_SLUG_REGEX.test("an-le-so-01-2016-al"), true);
-    // Stage A rule: default canonical MCP tool count stays 14 until Stage B.
-    assert.equal(CANONICAL_MCP_TOOL_NAMES.length, 14);
-    assert.equal(EXPECTED_MCP_TOOL_COUNT, 14);
+    // Stage B (v0.16.0): default canonical MCP tool count includes search_precedents (#13) and get_precedent (#14).
+    assert.equal(CANONICAL_MCP_TOOL_NAMES.length, 16);
+    assert.equal(EXPECTED_MCP_TOOL_COUNT, 16);
+    assert.equal(CANONICAL_MCP_TOOL_NAMES[12], "search_precedents");
+    assert.equal(CANONICAL_MCP_TOOL_NAMES[13], "get_precedent");
   });
 
   it("validates case-law slugs strictly (trimmed, 1..160 lowercase kebab-case ASCII)", () => {

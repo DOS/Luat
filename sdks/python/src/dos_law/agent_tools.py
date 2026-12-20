@@ -4,7 +4,13 @@ import copy
 from typing import Any, Literal, Mapping, Sequence, TypedDict, get_args
 
 from .client import DosLawClient
-from .types import CatalogDocTypeInput, EffectivenessStatus, SearchInScope
+from .types import (
+    CASE_LAW_DOMAINS,
+    CASE_LAW_STATUSES,
+    CatalogDocTypeInput,
+    EffectivenessStatus,
+    SearchInScope,
+)
 
 LawToolName = Literal[
     "search_laws",
@@ -19,6 +25,8 @@ LawToolName = Literal[
     "check_obligations",
     "subscribe_changes",
     "assess_regulatory_impact",
+    "search_precedents",
+    "get_precedent",
     "check_business_risk",
     "check_invoice_vendor_risk",
 ]
@@ -555,6 +563,83 @@ REGULATORY_IMPACT_LAW_TOOL_DEFINITIONS: tuple[LawToolDefinition, ...] = (
     },
 )
 
+CASE_LAW_TOOL_DEFINITIONS: tuple[LawToolDefinition, ...] = (
+    {
+        "name": "search_precedents",
+        "description": "Search and filter official Vietnamese Supreme People's Court Precedents (Án lệ TANDTC) by keyword, legal domain, status (active/superseded/revoked), promulgation year, or linked statutory Canonical Document URI.",
+        "tier": "free",
+        "read_only": True,
+        "input_schema": {
+            "type": "object",
+            "additionalProperties": False,
+            "properties": {
+                "q": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 300,
+                    "description": "Optional search keyword or phrase.",
+                },
+                "domain": {
+                    "type": "string",
+                    "enum": list(CASE_LAW_DOMAINS),
+                    "description": "Optional Case Law domain slug.",
+                },
+                "status": {
+                    "type": "string",
+                    "enum": list(CASE_LAW_STATUSES),
+                    "description": "Optional precedent lifecycle status.",
+                },
+                "year": {
+                    "type": "integer",
+                    "minimum": 2000,
+                    "maximum": 2100,
+                    "description": "Optional 4-digit promulgation year.",
+                },
+                "doc_uri": {
+                    "type": "string",
+                    "minLength": 8,
+                    "maxLength": 256,
+                    "description": "Optional linked statutory Canonical Document URI.",
+                },
+                "page": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 200,
+                    "default": 1,
+                    "description": "1-based page number.",
+                },
+                "limit": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 50,
+                    "default": 20,
+                    "description": "Items per page (1..50).",
+                },
+            },
+        },
+    },
+    {
+        "name": "get_precedent",
+        "description": "Retrieve the complete text, official anle.toaan.gov.vn source URL, lifecycle status, and linked statutory legal_bases for a Vietnamese Supreme People's Court Precedent (Án lệ TANDTC) by slug.",
+        "tier": "free",
+        "read_only": True,
+        "input_schema": {
+            "type": "object",
+            "additionalProperties": False,
+            "required": ["slug"],
+            "properties": {
+                "slug": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 160,
+                    "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$",
+                    "description": "Lowercase kebab-case ASCII precedent slug (e.g., an-le-so-01-2016-al).",
+                },
+            },
+        },
+    },
+)
+
 
 def _sanitize_gemini_schema(value: Any) -> Any:
     if isinstance(value, list):
@@ -574,12 +659,15 @@ def get_law_tool_definitions(
     read_only_only: bool = False,
     include_business_risk: bool = True,
     include_regulatory_impact: bool = True,
+    include_case_law: bool = True,
     names: Sequence[LawToolName] | None = None,
 ) -> list[LawToolDefinition]:
     allowed_names = set(names) if names is not None else None
     source_defs: list[LawToolDefinition] = list(LAW_TOOL_DEFINITIONS)
     if include_regulatory_impact:
         source_defs.extend(REGULATORY_IMPACT_LAW_TOOL_DEFINITIONS)
+    if include_case_law:
+        source_defs.extend(CASE_LAW_TOOL_DEFINITIONS)
     if include_business_risk:
         source_defs.extend(BUSINESS_RISK_LAW_TOOL_DEFINITIONS)
     result: list[LawToolDefinition] = []
@@ -600,6 +688,7 @@ def to_openai_tools(
     read_only_only: bool = False,
     include_business_risk: bool = True,
     include_regulatory_impact: bool = True,
+    include_case_law: bool = True,
     names: Sequence[LawToolName] | None = None,
 ) -> list[dict[str, Any]]:
     return [
@@ -616,6 +705,7 @@ def to_openai_tools(
             read_only_only=read_only_only,
             include_business_risk=include_business_risk,
             include_regulatory_impact=include_regulatory_impact,
+            include_case_law=include_case_law,
             names=names,
         )
     ]
@@ -627,6 +717,7 @@ def to_anthropic_tools(
     read_only_only: bool = False,
     include_business_risk: bool = True,
     include_regulatory_impact: bool = True,
+    include_case_law: bool = True,
     names: Sequence[LawToolName] | None = None,
 ) -> list[dict[str, Any]]:
     return [
@@ -640,6 +731,7 @@ def to_anthropic_tools(
             read_only_only=read_only_only,
             include_business_risk=include_business_risk,
             include_regulatory_impact=include_regulatory_impact,
+            include_case_law=include_case_law,
             names=names,
         )
     ]
@@ -651,6 +743,7 @@ def to_gemini_tools(
     read_only_only: bool = False,
     include_business_risk: bool = True,
     include_regulatory_impact: bool = True,
+    include_case_law: bool = True,
     names: Sequence[LawToolName] | None = None,
 ) -> list[dict[str, Any]]:
     return [
@@ -666,6 +759,7 @@ def to_gemini_tools(
                     read_only_only=read_only_only,
                     include_business_risk=include_business_risk,
                     include_regulatory_impact=include_regulatory_impact,
+                    include_case_law=include_case_law,
                     names=names,
                 )
             ]
@@ -682,6 +776,7 @@ def execute_law_tool(
     read_only_only: bool = False,
     include_business_risk: bool = True,
     include_regulatory_impact: bool = True,
+    include_case_law: bool = True,
     names: Sequence[LawToolName] | None = None,
 ) -> Any:
     allowed = {
@@ -691,6 +786,7 @@ def execute_law_tool(
             read_only_only=read_only_only,
             include_business_risk=include_business_risk,
             include_regulatory_impact=include_regulatory_impact,
+            include_case_law=include_case_law,
             names=names,
         )
     }
@@ -788,6 +884,20 @@ def execute_law_tool(
             entity_profile_id=arguments.get("entity_profile_id"),
             project_id=arguments.get("project_id"),
             domains=arguments.get("domains"),
+        )
+    if name == "search_precedents":
+        return client.search_case_law_precedents(
+            q=arguments.get("q"),
+            domain=arguments.get("domain"),
+            status=arguments.get("status"),
+            year=arguments.get("year"),
+            doc_uri=arguments.get("doc_uri"),
+            page=arguments.get("page"),
+            limit=arguments.get("limit"),
+        )
+    if name == "get_precedent":
+        return client.get_case_law_precedent(
+            slug=arguments["slug"],
         )
     if name == "check_business_risk":
         return client.check_business_risk(

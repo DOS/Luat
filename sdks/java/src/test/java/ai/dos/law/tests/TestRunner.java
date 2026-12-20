@@ -102,7 +102,7 @@ public final class TestRunner {
     // -------------------------------------------------------------------------
 
     private static void testConstants() {
-        assertEquals("0.15.0", LawConstants.SDK_VERSION, "SDK_VERSION");
+        assertEquals("0.16.0", LawConstants.SDK_VERSION, "SDK_VERSION");
         assertEquals("https://api.dos.ai/v1/law", LawConstants.DEFAULT_BASE_URL, "DEFAULT_BASE_URL");
         assertEquals("https://api.dos.ai/mcp/law", LawConstants.DEFAULT_MCP_URL, "DEFAULT_MCP_URL");
         assertEquals("2025-03-26", LawConstants.MCP_PROTOCOL_VERSION, "MCP_PROTOCOL_VERSION");
@@ -113,9 +113,11 @@ public final class TestRunner {
         assertTrue(LawConstants.LAW_ERROR_CODES.contains("AI_DISABLED"), "AI_DISABLED included");
         assertEquals(15, LawConstants.DOC_TYPES.size(), "15 doc types");
         assertEquals(28, LawConstants.CATALOG_DOC_TYPE_INPUTS.size(), "28 catalog doc type inputs");
-        assertEquals(14, LawConstants.CANONICAL_MCP_TOOLS.size(), "14 MCP tools");
+        assertEquals(16, LawConstants.CANONICAL_MCP_TOOLS.size(), "16 MCP tools");
         assertEquals("search_laws", LawConstants.CANONICAL_MCP_TOOLS.get(0), "first MCP tool");
-        assertEquals("check_invoice_vendor_risk", LawConstants.CANONICAL_MCP_TOOLS.get(13), "last MCP tool");
+        assertEquals("search_precedents", LawConstants.CANONICAL_MCP_TOOLS.get(12), "13th MCP tool");
+        assertEquals("get_precedent", LawConstants.CANONICAL_MCP_TOOLS.get(13), "14th MCP tool");
+        assertEquals("check_invoice_vendor_risk", LawConstants.CANONICAL_MCP_TOOLS.get(15), "last MCP tool");
         assertEquals(
             List.of("mapped_obligations", "unmapped_text_change", "no_change"),
             LawConstants.REGULATORY_IMPACT_BASES,
@@ -693,7 +695,7 @@ public final class TestRunner {
             mcp.ping();
 
             List<Object> tools = Json.asArray(mcp.listTools().get("tools"));
-            assertEquals(14, tools.size(), "14 MCP tools listed");
+            assertEquals(16, tools.size(), "16 MCP tools listed");
 
             List<DosLawMcpClient.ToolCallResult> results = List.of(
                 mcp.searchLaws(Map.of("query", "hoa don")),
@@ -708,25 +710,17 @@ public final class TestRunner {
                 mcp.checkObligations(Map.of("entity_profile", Map.of("entity_type", "sme"), "period_ym", "2026-07")),
                 mcp.subscribeChanges(Map.of("domains", List.of("tax"), "webhook_url", "https://example.com/hook")),
                 mcp.assessRegulatoryImpact(Map.of("node_uri", "vn/nd/2020/123-nd-cp/art-10", "date_a", "2025-01-01", "date_b", "2026-07-01", "entity_profile", Map.of("entity_type", "sme"))),
+                mcp.searchPrecedents(Map.of("domain", "dan-su", "status", "active", "page", 1, "limit", 20)),
+                mcp.getPrecedent("an-le-so-01-2016-al"),
                 mcp.checkBusinessRisk(Map.of("tax_code", "0101234567")),
                 mcp.checkInvoiceVendorRisk(Map.of("tax_code", "0101234567", "invoice_date", "2025-08-15"))
             );
-            assertEquals(14, results.size(), "all 14 canonical MCP tools called");
-            for (int i = 0; i < 14; i++) {
+            assertEquals(16, results.size(), "all 16 canonical MCP tools called");
+            for (int i = 0; i < 16; i++) {
                 Map<String, Object> sc = results.get(i).structuredContent();
                 assertEquals(LawConstants.CANONICAL_MCP_TOOLS.get(i), sc.get("tool"), "tool[" + i + "]");
                 assertEquals("seen", sc.get("session"), "session propagated on tool[" + i + "]");
             }
-
-            // Stage A opt-in case-law MCP tools (search_precedents, get_precedent)
-            DosLawMcpClient.ToolCallResult searchPrecRes = mcp.searchPrecedents(Map.of(
-                "domain", "dan-su", "status", "active", "page", 1, "limit", 20));
-            assertEquals("search_precedents", searchPrecRes.structuredContent().get("tool"), "search_precedents tool");
-            assertEquals("seen", searchPrecRes.structuredContent().get("session"), "search_precedents session");
-
-            DosLawMcpClient.ToolCallResult getPrecRes = mcp.getPrecedent("an-le-so-01-2016-al");
-            assertEquals("get_precedent", getPrecRes.structuredContent().get("tool"), "get_precedent tool");
-            assertEquals("seen", getPrecRes.structuredContent().get("session"), "get_precedent session");
 
             // MCP case-law validation guards
             assertThrows(IllegalArgumentException.class, () -> mcp.searchPrecedents(Map.of("domain", "bad")), "MCP search_precedents invalid domain");

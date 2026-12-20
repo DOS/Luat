@@ -179,6 +179,32 @@ const OPERATION_METADATA = {
       limit: { value: "20", enabled: true },
     },
   },
+  searchCaseLawPrecedents: {
+    group: "laws-bitemporal",
+    displayName: "Search Case Law Precedents",
+    slug: "search-case-law-precedents",
+    tier: "free",
+    writeRoleRequired: false,
+    sampleQuery: {
+      q: { value: "đồng phạm", enabled: false },
+      domain: { value: "dan-su", enabled: true },
+      status: { value: "active", enabled: true },
+      year: { value: "2016", enabled: false },
+      doc_uri: { value: "vn/bl/2015/91-2015-qh13", enabled: false },
+      page: { value: "1", enabled: true },
+      limit: { value: "20", enabled: true },
+    },
+  },
+  getCaseLawPrecedent: {
+    group: "laws-bitemporal",
+    displayName: "Get Case Law Precedent",
+    slug: "get-case-law-precedent",
+    tier: "free",
+    writeRoleRequired: false,
+    samplePath: {
+      slug: "an-le-so-01-2016-al",
+    },
+  },
   getWikiTopic: {
     group: "citations-wiki",
     displayName: "Get Wiki Topic",
@@ -748,7 +774,12 @@ const CORE_LAW_PATHS = new Set([
 
 function inferDomainGroup(routePath) {
   if (routePath === "/openapi.json") return "discovery";
-  if (CORE_LAW_PATHS.has(routePath) || routePath.startsWith("/laws/")) {
+  if (
+    CORE_LAW_PATHS.has(routePath) ||
+    routePath.startsWith("/laws/") ||
+    routePath === "/case-law" ||
+    routePath.startsWith("/case-law/")
+  ) {
     return "laws-bitemporal";
   }
   if (routePath.startsWith("/wiki/") || routePath.startsWith("/citations/")) {
@@ -1652,11 +1683,11 @@ export function verifyCollections({ repoRoot = REPO_ROOT } = {}) {
   const expectedScenarioRequestCount = scenarios.reduce((sum, s) => sum + s.steps.length, 0);
 
   const restOpsCount = operations.filter((op) => op.operationId !== "getOpenApiSpec").length;
-  if (restOpsCount !== 27) {
-    errors.push(`Expected 27 REST v1 operations from docs/openapi-v1.yaml, got ${restOpsCount}`);
+  if (restOpsCount !== 29) {
+    errors.push(`Expected 29 REST v1 operations from docs/openapi-v1.yaml, got ${restOpsCount}`);
   }
-  if (operations.length !== 28) {
-    errors.push(`Expected 28 total operations (27 REST v1 + GET /openapi.json), got ${operations.length}`);
+  if (operations.length !== 30) {
+    errors.push(`Expected 30 total operations (29 REST v1 + GET /openapi.json), got ${operations.length}`);
   }
   if (scenarios.length !== 5 || expectedScenarioRequestCount !== 20) {
     errors.push(
@@ -1729,9 +1760,9 @@ export function verifyCollections({ repoRoot = REPO_ROOT } = {}) {
     errors.push(`${POSTMAN_REL_PATH} missing one or more OpenAPI domain folders`);
   }
   const postmanDomainRequests = postmanDomainFolders.flatMap((folder) => folder.item ?? []);
-  if (postmanDomainRequests.length !== 28) {
+  if (postmanDomainRequests.length !== 30) {
     errors.push(
-      `${POSTMAN_REL_PATH} expected 28 OpenAPI endpoint requests across domain folders, found ${postmanDomainRequests.length}`
+      `${POSTMAN_REL_PATH} expected 30 OpenAPI endpoint requests across domain folders, found ${postmanDomainRequests.length}`
     );
   }
   const postmanDiscovery = postmanDomainRequests.find(
@@ -1797,9 +1828,9 @@ export function verifyCollections({ repoRoot = REPO_ROOT } = {}) {
   const insomniaReqs = (insomnia.resources ?? []).filter((r) => r._type === "request");
   const insomniaDomainReqs = insomniaReqs.filter((r) => insomniaDomainGroupIds.has(r.parentId));
   const insomniaScenarioReqs = insomniaReqs.filter((r) => insomniaScenarioGroupIds.has(r.parentId));
-  if (insomniaDomainReqs.length !== 28) {
+  if (insomniaDomainReqs.length !== 30) {
     errors.push(
-      `${INSOMNIA_REL_PATH} expected 28 OpenAPI request resources, found ${insomniaDomainReqs.length}`
+      `${INSOMNIA_REL_PATH} expected 30 OpenAPI request resources, found ${insomniaDomainReqs.length}`
     );
   }
   if (insomniaScenarioReqs.length !== expectedScenarioRequestCount) {

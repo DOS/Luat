@@ -12,14 +12,14 @@ Tài liệu này theo dõi lộ trình phát triển của **Hệ sinh thái M�
 
 | Tầng | Repository | Giấy phép | Phạm vi |
 | --- | --- | --- | --- |
-| **Hệ sinh thái Mở (Open Ecosystem)** | `DOS/Luat` | `Apache-2.0` | 7 SDK không phụ thuộc ngoài — TypeScript (`@dos.ai/law`), Python (`dos-law`), Go (`sdks/go`), PHP (`sdks/php`), C#/.NET (`sdks/dotnet`), Java/Kotlin (`sdks/java`) & Rust (`sdks/rust`); CLI `dos-law-check`, `pre-commit` hook & GitHub Action (`actions/audit-citations/`); manifest 14 công cụ `MCP 2025-03-26`, 13 cấu hình client, Plugin Claude Code & bộ quy tắc AI (`mcp/`, `connectors/`, `server.json`); đặc tả OpenAPI v1 (27 tuyến) & cổng tài liệu song ngữ (`docs/`, `site/`); 8 Agent Skills (`skills/`); mẫu workflow No-Code/bảng tính (`workflows/`, `collections/`, `examples/`); đặc tả Canonical URI, `EvidencePack`, Webhook & Benchmark (`specs/`, `benchmarks/`). |
+| **Hệ sinh thái Mở (Open Ecosystem)** | `DOS/Luat` | `Apache-2.0` | 7 SDK không phụ thuộc ngoài — TypeScript (`@dos.ai/law`), Python (`dos-law`), Go (`sdks/go`), PHP (`sdks/php`), C#/.NET (`sdks/dotnet`), Java/Kotlin (`sdks/java`) & Rust (`sdks/rust`); CLI `dos-law-check`, `pre-commit` hook & GitHub Action (`actions/audit-citations/`); manifest 16 công cụ `MCP 2025-03-26`, 13 cấu hình client, Plugin Claude Code & bộ quy tắc AI (`mcp/`, `connectors/`, `server.json`); đặc tả OpenAPI v1 (29 tuyến trên 26 đường dẫn) & cổng tài liệu song ngữ (`docs/`, `site/`); 9 Agent Skills (`skills/`); mẫu workflow No-Code/bảng tính (`workflows/`, `collections/`, `examples/`); đặc tả Canonical URI, `EvidencePack`, Webhook & Benchmark (`specs/`, `benchmarks/`). |
 | **Lõi Đóng (Closed Core)** | `DOS/DOS.AI` | Độc quyền (Proprietary) | Pipeline thu thập & chuẩn hóa kho văn bản pháp luật Việt Nam, Bitemporal Graph, engine truy xuất Hybrid GraphRAG, tổng hợp Legal Wiki, engine Quy tắc Tuân thủ được chuyên gia phê duyệt, quy trình kiểm chứng Gold, ứng dụng web `luat.app` và gateway thương mại `api.dos.ai` (DOS.Me OAuth 2.1, đo lường hạn mức, cô lập tenant). |
 
 > **Lưu ý về giấy phép dữ liệu:** Theo Khoản 2 Điều 15 Luật Sở hữu trí tuệ Việt Nam, văn bản quy phạm pháp luật chính thức không thuộc đối tượng bảo hộ quyền tác giả. Ghi nhận nguồn metadata tập dữ liệu mở khởi tạo (`CC BY 4.0`, `th1nhng0/vietnamese-legal-documents`) tách biệt hoàn toàn với giấy phép phần mềm `Apache-2.0` của `DOS/Luat`; không có bản sao kho văn bản (corpus dump) nào được lưu trong repository này.
 
 ---
 
-## Các cột mốc đã phát hành (`v0.1.0` – `v0.15.0`)
+## Các cột mốc đã phát hành (`v0.1.0` – `v0.16.0`)
 
 ### `v0.1.0` (2026-12-11) — Nền tảng Đặc tả, MCP, SDK TypeScript/Python & Conformance
 - Thiết lập cấu trúc repository Closed Core + Open Ecosystem (`Apache-2.0`) và kiểm tra ranh giới tự động.
@@ -168,6 +168,19 @@ Toàn bộ các hạng mục của đợt phát hành `v0.8.0` đã hoàn tất 
 | **CLI TypeScript `dos-law-check mcp-test` kèm chế độ `--mock` ngoại tuyến (`sdks/typescript/`)** | [`#228`](https://github.com/DOS/Luat/issues/228) (PR `#234`) | **Shipped:** Bổ sung lệnh `dos-law-check mcp-test` hỗ trợ `--mock`, `--all`, `--json`, `--endpoint`, `--timeout` cùng máy chủ MCP giả lập loopback kiểm thử `initialize`, `tools/list` (14 công cụ) và 4 bước `tools/call` chỉ đọc (không bao giờ gọi `subscribe_changes`). |
 | **CLI Python `dos-law-check mcp-test` kèm chế độ `--mock` ngoại tuyến (`sdks/python/`)** | [`#229`](https://github.com/DOS/Luat/issues/229) (PR `#235`) | **Shipped:** Bổ sung lệnh Python `dos-law-check mcp-test` (`dos_law.mcp_test`) đồng nhất 100% schema JSON và 6 bước kiểm thử với TypeScript, bỏ qua proxy loopback và không dùng thư viện ngoài. |
 | **Bộ kiểm thử Parity Thư mục/CLI Wave `v0.15.0`, CI, Đồng bộ Docs Portal & nâng `0.15.0`** | [`#230`](https://github.com/DOS/Luat/issues/230) | **Shipped:** Thêm `tests/mcp-directories-and-cli.test.mjs` vào `.github/workflows/ci.yml` (`validate-specs` + `conformance`), kiểm chứng đồng bộ 14 công cụ trên các manifest & JSON schema TS/Python `mcp-test --mock --all --json`, nâng toàn bộ 17+ điểm neo phiên bản lên `0.15.0`, và đồng bộ `connectors/README*.md`, `README*.md`, `ROADMAP*.md`, `CHANGELOG.md`, `docs/{,vi/}PUBLISHING.md`, `scripts/build-docs-site.mjs` & `site/**`. |
+
+---
+
+### `v0.16.0` (2026-12-20) — Án lệ TANDTC (29 REST / 16 MCP), Agent Skill thứ 9 (`vn-precedent-research`) & Conformance 7-SDK
+
+| Hạng mục | Issue | Phạm vi & Trạng thái |
+| --- | --- | --- |
+| **SDK TypeScript — Án lệ TANDTC (`sdks/typescript/`)** | [`#237`](https://github.com/DOS/Luat/issues/237) (PR `#243`) | **Shipped:** Bổ sung `CASE_LAW_STATUSES`, `CASE_LAW_DOMAINS`, `CASE_LAW_SLUG_REGEX`, `ANLE_SOURCE_URL_PREFIX`, `isValidCaseLawSlug`, REST `searchCaseLawPrecedents` / `getCaseLawPrecedent` và MCP `searchPrecedents` / `getPrecedent`. |
+| **SDK Python — Án lệ TANDTC (`sdks/python/`)** | [`#238`](https://github.com/DOS/Luat/issues/238) (PR `#244`) | **Shipped:** Bổ sung REST/MCP đồng bộ & bất đồng bộ `search_case_law_precedents` / `get_case_law_precedent`, `search_precedents` / `get_precedent`, kiểm tra slug và hằng số/TypedDict Án lệ. |
+| **SDK Go & PHP — Án lệ TANDTC (`sdks/go/`, `sdks/php/`)** | [`#239`](https://github.com/DOS/Luat/issues/239) (PR `#246`) | **Shipped:** Bổ sung phương thức REST/MCP Án lệ, kiểm tra slug chặt chẽ, unit test (`-race`) và hook conformance `enableCaseLaw` cho cả Go và PHP. |
+| **SDK .NET & Java/Kotlin — Án lệ TANDTC (`sdks/dotnet/`, `sdks/java/`)** | [`#240`](https://github.com/DOS/Luat/issues/240) (PR `#247`) | **Shipped:** Bổ sung mô hình dữ liệu, phương thức REST/MCP Án lệ, hàm kiểm tra slug và hook conformance `enableCaseLaw` trên C#/.NET 8+ và Java 17+. |
+| **SDK Rust — Án lệ TANDTC (`sdks/rust/`)** | [`#241`](https://github.com/DOS/Luat/issues/241) (PR `#245`) | **Shipped:** Bổ sung phương thức REST/MCP Án lệ không phụ thuộc ngoài (`#![forbid(unsafe_code)]`), `is_valid_case_law_slug`, hằng số và hook conformance trên Rust 1.75+. |
+| **Chuyển đổi đồng bộ (`29` REST / `16` MCP), Skill thứ 9 (`vn-precedent-research`), Conformance 7-SDK & chuẩn bị `0.16.0`** | [`#242`](https://github.com/DOS/Luat/issues/242) | **Shipped:** Đồng bộ `docs/openapi-v1.yaml` (29 thao tác / 26 đường dẫn), `mcp/tools.json` (16 công cụ), adapter công cụ AI & `mcp-test` trên TS/Python, `CANONICAL_MCP_TOOLS` trên Java/Rust, conformance 7-SDK (`scripts/run-conformance.mjs` với `enableCaseLaw: true`), `collections/**`, toàn bộ connector/thư mục, Agent Skill thứ 9 (`skills/vn-precedent-research/SKILL.md`), tài liệu song ngữ, `site/**` và toàn bộ 17+ điểm neo phiên bản lên `0.16.0`. |
 
 ---
 

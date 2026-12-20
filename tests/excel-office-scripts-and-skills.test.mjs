@@ -46,6 +46,7 @@ const EXPECTED_SKILLS = [
   "vn-invoice-vendor-risk-check",
   "vn-labor-hr-check",
   "vn-law-research",
+  "vn-precedent-research",
   "vn-regulatory-impact",
   "vn-tax-deadline-check",
 ];
@@ -1193,12 +1194,12 @@ describe("Excel Office Scripts bilingual READMEs", () => {
   });
 });
 
-describe("DOS/Luat 8 Vietnamese Legal Agent Skills & index tables", () => {
+describe("DOS/Luat 9 Vietnamese Legal Agent Skills & index tables", () => {
   const mcpToolsJson = JSON.parse(readFileSync(MCP_TOOLS_PATH, "utf8"));
   const validToolNames = new Set(mcpToolsJson.tools.map((t) => t.name));
 
-  it("includes all 8 skill directories with valid YAML frontmatter and exact tool names", () => {
-    assert.equal(validToolNames.size, 14);
+  it("includes all 9 skill directories with valid YAML frontmatter and exact tool names", () => {
+    assert.equal(validToolNames.size, 16);
 
     const actualDirs = readdirSync(SKILLS_DIR, { withFileTypes: true })
       .filter((d) => d.isDirectory())
@@ -1334,9 +1335,32 @@ describe("DOS/Luat 8 Vietnamese Legal Agent Skills & index tables", () => {
         `vn-regulatory-impact missing ${marker}`
       );
     }
+
+    const precedentSkill = readFileSync(
+      join(SKILLS_DIR, "vn-precedent-research/SKILL.md"),
+      "utf8"
+    );
+    for (const marker of [
+      "search_precedents",
+      "get_precedent",
+      "get_article",
+      "check_effectiveness",
+      "verify_citation",
+      "https://anle.toaan.gov.vn/",
+      "source_url",
+      "superseded",
+      "revoked",
+      "legal_bases",
+      "version_id",
+    ]) {
+      assert.ok(
+        precedentSkill.includes(marker),
+        `vn-precedent-research missing ${marker}`
+      );
+    }
   });
 
-  it("updates skills/README.md and skills/README.vi.md index tables with all 8 skills, 14 tools, and valid MCP tools", () => {
+  it("updates skills/README.md and skills/README.vi.md index tables with all 9 skills, 16 tools, and valid MCP tools", () => {
     const readmeEn = readFileSync(join(SKILLS_DIR, "README.md"), "utf8");
     const readmeVi = readFileSync(join(SKILLS_DIR, "README.vi.md"), "utf8");
 
@@ -1357,13 +1381,13 @@ describe("DOS/Luat 8 Vietnamese Legal Agent Skills & index tables", () => {
       const tableRows = md
         .split(/\r?\n/)
         .filter((line) => line.startsWith("| **`vn-"));
-      assert.equal(tableRows.length, 8, `${label} expected 8 skill table rows`);
+      assert.equal(tableRows.length, 9, `${label} expected 9 skill table rows`);
       assert.equal(
-        /\b13 (?:tools|công cụ)\b/.test(md),
+        /\b14 (?:tools|công cụ)\b/.test(md),
         false,
-        `${label} still has stale 13 tools reference`
+        `${label} still has stale 14 tools reference`
       );
-      assert.match(md, /\b14 (?:tools|công cụ)/, `${label} must reference 14 MCP tools`);
+      assert.match(md, /\b16 (?:tools|công cụ)/, `${label} must reference 16 MCP tools`);
       for (const row of tableRows) {
         const cols = row.split("|").map((c) => c.trim());
         const toolsCol = cols[3] || "";

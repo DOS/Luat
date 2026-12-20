@@ -10,10 +10,10 @@ pub const DEFAULT_MCP_URL: &str = "https://api.dos.ai/mcp/law";
 pub const MCP_PROTOCOL_VERSION: &str = "2025-03-26";
 
 /// Semantic version of the `dos-law` Rust SDK.
-pub const SDK_VERSION: &str = "0.15.0";
+pub const SDK_VERSION: &str = "0.16.0";
 
 /// Default `User-Agent` header value sent by REST and MCP clients.
-pub const DEFAULT_USER_AGENT: &str = "dos-law-rust/0.15.0";
+pub const DEFAULT_USER_AGENT: &str = "dos-law-rust/0.16.0";
 
 /// HTTP header carrying the Unix timestamp (seconds) for Legal Watch webhook deliveries.
 pub const HEADER_WEBHOOK_TIMESTAMP: &str = "X-DOS-Legal-Timestamp";
@@ -149,8 +149,8 @@ pub const WEBHOOK_EVENT_TYPES: [&str; 7] = [
     "business.status.changed",
 ];
 
-/// All 14 canonical MCP tool names in exact manifest order (`mcp/tools.json`).
-pub const CANONICAL_MCP_TOOLS: [&str; 14] = [
+/// All 16 canonical MCP tool names in exact manifest order (`mcp/tools.json`).
+pub const CANONICAL_MCP_TOOLS: [&str; 16] = [
     "search_laws",
     "get_article",
     "get_law_as_of",
@@ -163,6 +163,8 @@ pub const CANONICAL_MCP_TOOLS: [&str; 14] = [
     "check_obligations",
     "subscribe_changes",
     "assess_regulatory_impact",
+    "search_precedents",
+    "get_precedent",
     "check_business_risk",
     "check_invoice_vendor_risk",
 ];

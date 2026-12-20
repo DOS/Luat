@@ -2,7 +2,7 @@
   "info": {
     "_postman_id": "b2a09c87-4d39-410b-a31d-34b11800b953",
     "name": "DOS Legal Core API (api.dos.ai/v1/law / Luat.app)",
-    "description": "Canonical REST v1 (27 operations) & EvidencePack contract for Vietnamese bitemporal legal intelligence, Regulatory Impact Assessment, and Business Risk verification (paired with Streamable HTTP MCP 2025-03-26 14-tool server at https://api.dos.ai/mcp/law with API Key and DOS.Me OAuth 2.1 support).\n\nOpenAPI 3.1.0 (API v1.0.0). Set the collection variable `api_key` (Current value) to your dos_sk_... key before calling /v1/law/* endpoints.",
+    "description": "Canonical REST v1 (29 operations across 26 paths) & EvidencePack contract for Vietnamese bitemporal legal intelligence, Supreme Court Precedents (Án lệ TANDTC), Regulatory Impact Assessment, and Business Risk verification (paired with Streamable HTTP MCP 2025-03-26 16-tool server at https://api.dos.ai/mcp/law with API Key and DOS.Me OAuth 2.1 support).\n\nOpenAPI 3.1.0 (API v1.0.0). Set the collection variable `api_key` (Current value) to your dos_sk_... key before calling /v1/law/* endpoints.",
     "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
   },
   "auth": {
@@ -431,6 +431,106 @@
               ]
             },
             "description": "Browse and filter Vietnamese legal documents catalog with domain, doc_type, scope, and province facets\n\nRead-only paginated legal catalog listing supporting filtering by domain, document type (canonical code or snake_case alias), point-in-time effectiveness status, issuer, promulgation year, jurisdiction scope, province/municipality (incompatible with scope=central), and deterministic sorting.\n\nOperation ID: browseCatalog\nAccess: Free & Paid tiers"
+          },
+          "response": []
+        },
+        {
+          "name": "Search Case Law Precedents",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/case-law?domain=dan-su&status=active&page=1&limit=20",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "case-law"
+              ],
+              "query": [
+                {
+                  "key": "q",
+                  "value": "đồng phạm",
+                  "disabled": true,
+                  "description": "Optional search keyword or phrase (1..300 characters)."
+                },
+                {
+                  "key": "domain",
+                  "value": "dan-su",
+                  "disabled": false,
+                  "description": "Filter by canonical Case Law domain slug."
+                },
+                {
+                  "key": "status",
+                  "value": "active",
+                  "disabled": false,
+                  "description": "Filter by precedent status (active, superseded, or revoked)."
+                },
+                {
+                  "key": "year",
+                  "value": "2016",
+                  "disabled": true,
+                  "description": "Filter by 4-digit promulgation year (2000..2100)."
+                },
+                {
+                  "key": "doc_uri",
+                  "value": "vn/bl/2015/91-2015-qh13",
+                  "disabled": true,
+                  "description": "Filter precedents linked to a statutory Canonical Document URI (e.g., vn/bl/2015/91-2015-qh13)."
+                },
+                {
+                  "key": "page",
+                  "value": "1",
+                  "disabled": false,
+                  "description": "1-based page number (1..200, default 1)."
+                },
+                {
+                  "key": "limit",
+                  "value": "20",
+                  "disabled": false,
+                  "description": "Items per page (1..50, default 20)."
+                }
+              ]
+            },
+            "description": "Search and browse Vietnamese Supreme People's Court Precedents (Án lệ TANDTC)\n\nSearch and filter official Supreme People's Court of Vietnam precedents (Án lệ TANDTC) by keyword, legal domain, effectiveness status, promulgation year, or linked statutory Canonical Document URI. Free-read tier (AccessFreeRead).\n\nOperation ID: searchCaseLawPrecedents\nAccess: Free & Paid tiers"
+          },
+          "response": []
+        },
+        {
+          "name": "Get Case Law Precedent",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/case-law/:slug",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "case-law",
+                ":slug"
+              ],
+              "variable": [
+                {
+                  "key": "slug",
+                  "value": "an-le-so-01-2016-al",
+                  "description": "Lowercase kebab-case ASCII precedent slug (1..160 chars, e.g., an-le-so-01-2016-al)."
+                }
+              ]
+            },
+            "description": "Fetch full Supreme People's Court Precedent detail and linked statutory legal bases by slug\n\nRetrieve the complete text, official anle.toaan.gov.vn source URL, status, and linked statutory legal_bases for a single Supreme People's Court Precedent (Án lệ TANDTC) by its kebab-case ASCII slug. Free-read tier (AccessFreeRead).\n\nOperation ID: getCaseLawPrecedent\nAccess: Free & Paid tiers"
           },
           "response": []
         }

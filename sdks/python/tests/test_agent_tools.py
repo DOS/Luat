@@ -18,13 +18,15 @@ from dos_law import (
 
 
 class AgentToolAdaptersTests(unittest.TestCase):
-    def test_filters_canonical_14_tools(self) -> None:
+    def test_filters_canonical_16_tools(self) -> None:
         all_tools = get_law_tool_definitions()
-        self.assertEqual(len(all_tools), 14)
+        self.assertEqual(len(all_tools), 16)
         self.assertEqual(all_tools[11]["name"], "assess_regulatory_impact")
+        self.assertEqual(all_tools[12]["name"], "search_precedents")
+        self.assertEqual(all_tools[13]["name"], "get_precedent")
 
         free_tools = get_law_tool_definitions(include_paid=False)
-        self.assertEqual(len(free_tools), 9)
+        self.assertEqual(len(free_tools), 11)
         self.assertNotIn("subscribe_changes", [t["name"] for t in free_tools])
         self.assertNotIn("check_obligations", [t["name"] for t in free_tools])
         self.assertNotIn("assess_regulatory_impact", [t["name"] for t in free_tools])
@@ -32,7 +34,7 @@ class AgentToolAdaptersTests(unittest.TestCase):
         self.assertNotIn("check_invoice_vendor_risk", [t["name"] for t in free_tools])
 
         read_only = get_law_tool_definitions(read_only_only=True)
-        self.assertEqual(len(read_only), 13)
+        self.assertEqual(len(read_only), 15)
         self.assertNotIn("subscribe_changes", [t["name"] for t in read_only])
 
         sub = next(t for t in all_tools if t["name"] == "subscribe_changes")
@@ -42,7 +44,7 @@ class AgentToolAdaptersTests(unittest.TestCase):
 
     def test_formats_openai_anthropic_and_gemini_tools(self) -> None:
         openai_tools = to_openai_tools(include_paid=False)
-        self.assertEqual(len(openai_tools), 9)
+        self.assertEqual(len(openai_tools), 11)
         self.assertEqual(openai_tools[0]["type"], "function")
         self.assertEqual(openai_tools[0]["function"]["name"], "search_laws")
 
@@ -52,7 +54,7 @@ class AgentToolAdaptersTests(unittest.TestCase):
 
         gemini_tools = to_gemini_tools()
         self.assertEqual(len(gemini_tools), 1)
-        self.assertEqual(len(gemini_tools[0]["function_declarations"]), 14)
+        self.assertEqual(len(gemini_tools[0]["function_declarations"]), 16)
         serialized_params = json.dumps(
             [d["parameters"] for d in gemini_tools[0]["function_declarations"]]
         )

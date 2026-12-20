@@ -82,6 +82,14 @@ export const SAFE_SMOKE_MCP_TOOLS: ReadonlyArray<{
       domains: ["tax", "e-invoices"],
     },
   },
+  {
+    name: "search_precedents",
+    args: {
+      domain: "dan-su",
+      status: "active",
+      limit: 5,
+    },
+  },
 ];
 
 export const MCP_TEST_HELP_TEXT = `dos-law-check mcp-test — End-to-end MCP Streamable HTTP tool tester
@@ -94,7 +102,7 @@ Options:
   --api-key-env <name>   Env var holding API key (default: DOS_API_KEY)
   --tool <name>          Execute a single MCP tool by name (default: search_laws)
   --args <json>          JSON object arguments for --tool (default: {})
-  --all                  Run the 4 safe read-only smoke tools (never calls subscribe_changes)
+  --all                  Run the 5 safe read-only smoke tools (never calls subscribe_changes)
   --mock                 Start an ephemeral offline loopback MCP server (no network/key required)
   --json                 Output deterministic machine-readable JSON report
   --timeout-ms <ms>      Per-request timeout in milliseconds (default: 15000)
@@ -274,6 +282,67 @@ function buildMockToolFixture(
         human_review_required: true,
         affected_obligations: [],
         summary: "Mock fixture: regulatory impact assessment completed.",
+      };
+    case "search_precedents":
+      return {
+        items: [
+          {
+            id: "01960000-0000-7000-8000-000000000001",
+            slug: "an-le-so-01-2016-al",
+            precedent_number: "Án lệ số 01/2016/AL",
+            title: "Về vụ án Giết người",
+            decision_number: "220/QĐ-CA",
+            promulgated_date: "2016-04-06",
+            effective_date: "2016-06-01",
+            status: typeof args["status"] === "string" ? args["status"] : "active",
+            domain_slug: typeof args["domain"] === "string" ? args["domain"] : "dan-su",
+            legal_issue: "Mock fixture: Supreme Court precedent legal issue.",
+            situation_summary: "Mock fixture: situation summary.",
+            legal_solution: "Mock fixture: legal solution.",
+            source_url: "https://anle.toaan.gov.vn/webcenter/portal/anle/chitietanle?dDocName=TAND000001",
+            updated_at: "2026-01-01T00:00:00Z",
+            legal_basis_count: 1,
+            linked_legal_basis_count: 1,
+          },
+        ],
+        total: 1,
+        page: typeof args["page"] === "number" ? args["page"] : 1,
+        limit: typeof args["limit"] === "number" ? args["limit"] : 20,
+        facets: {
+          domains: [{ domain_slug: typeof args["domain"] === "string" ? args["domain"] : "dan-su", count: 1 }],
+          statuses: [{ status: typeof args["status"] === "string" ? args["status"] : "active", count: 1 }],
+          years: [{ year: 2016, count: 1 }],
+        },
+      };
+    case "get_precedent":
+      return {
+        id: "01960000-0000-7000-8000-000000000001",
+        slug: typeof args["slug"] === "string" ? args["slug"] : "an-le-so-01-2016-al",
+        precedent_number: "Án lệ số 01/2016/AL",
+        title: "Về vụ án Giết người",
+        decision_number: "220/QĐ-CA",
+        promulgated_date: "2016-04-06",
+        effective_date: "2016-06-01",
+        status: "active",
+        domain_slug: "hinh-su",
+        legal_issue: "Mock fixture: Supreme Court precedent legal issue.",
+        situation_summary: "Mock fixture: situation summary.",
+        legal_solution: "Mock fixture: legal solution.",
+        source_url: "https://anle.toaan.gov.vn/webcenter/portal/anle/chitietanle?dDocName=TAND000001",
+        updated_at: "2026-01-01T00:00:00Z",
+        legal_basis_count: 1,
+        linked_legal_basis_count: 1,
+        full_text: "Mock fixture: full text of Supreme Court precedent.",
+        legal_bases: [
+          {
+            id: "01960000-0000-7000-8000-000000000010",
+            citation_text: "Điều 93 Bộ luật Hình sự năm 1999",
+            doc_uri: "vn/bl/2015/100-2015-qh13",
+            node_uri: "vn/bl/2015/100-2015-qh13/art-123",
+            linked_doc_title: "Bộ luật Hình sự",
+            ordinal: 0,
+          },
+        ],
       };
     case "get_article":
       return {
@@ -506,7 +575,7 @@ export async function startMockMcpServer(): Promise<MockMcpServerHandle> {
             capabilities: { tools: {} },
             serverInfo: {
               name: "dos-law-mcp-mock",
-              version: "0.15.0",
+              version: "0.16.0",
             },
           },
         },
