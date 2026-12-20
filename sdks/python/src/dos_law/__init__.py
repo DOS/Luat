@@ -1,5 +1,6 @@
 from .agent_tools import (
     BUSINESS_RISK_LAW_TOOL_DEFINITIONS,
+    CASE_LAW_TOOL_DEFINITIONS,
     LAW_TOOL_DEFINITIONS,
     REGULATORY_IMPACT_LAW_TOOL_DEFINITIONS,
     LawToolDefinition,
@@ -219,7 +220,7 @@ from .webhooks import (
     verify_webhook_signature,
 )
 
-__version__ = "0.15.0"
+__version__ = "0.16.0"
 
 __all__ = [
     "__version__",
@@ -261,6 +262,7 @@ __all__ = [
     "CASE_LAW_DOMAINS",
     "CASE_LAW_MCP_TOOL_NAMES",
     "CASE_LAW_STATUSES",
+    "CASE_LAW_TOOL_DEFINITIONS",
     "CaseLawDomain",
     "CaseLawDomainFacet",
     "CaseLawFacets",

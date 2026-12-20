@@ -40,9 +40,9 @@ Drop-in `GEMINI.md` context instructions bundled with the **`dos-law`** Gemini C
   - **Rule:** Always cite `operative_amending_acts` as the binding legal authority for amendments/repeals, and always label any `consolidated_source_doc_*` reference explicitly as a non-operative VBHN reference. Never conflate VBHN metadata with `operative_amending_acts`.
 - **Consolidation Provenance (`get_law_as_of`):** Always preserve `consolidation_type` (`synthesized` vs `official_consolidated`) and `official_source_disclaimer` verbatim.
 
-## 4. Exact 14 Canonical MCP Tools (`mcp/tools.json`)
+## 4. Exact 16 Canonical MCP Tools (`mcp/tools.json`)
 
-Only invoke or recommend these exact 14 canonical `dos-law` MCP tools:
+Only invoke or recommend these exact 16 canonical `dos-law` MCP tools:
 
 1. `search_laws` — Hybrid bitemporal legal search (`query`, optional `domains`, `as_of_date`, `min_tier`, `doc_type`, `status`, `issuer`, `year`, `search_in`, `scope`, `province`, `limit`). Never combine `province` with `scope: "central"`.
 2. `get_article` — Exact article/clause text by Canonical ELI/AKN `node_uri` with breadcrumbs and active amendments.
@@ -56,8 +56,10 @@ Only invoke or recommend these exact 14 canonical `dos-law` MCP tools:
 10. `check_obligations` — Paid deterministic `human_approved` Compliance Rules backed by Gold `source_version_ids`.
 11. `subscribe_changes` — Paid Legal Watch in-app or HTTPS webhook registration (`webhook_url` enforces HTTPS-only + SSRF protection).
 12. `assess_regulatory_impact` — Paid deterministic before-vs-after regulatory impact assessment correlating clause diffs with `human_approved` compliance obligation deltas (`human_review_required: true`).
-13. `check_business_risk` — Paid Vietnamese taxpayer registration lookup (MST/HKD) and public risk bulletins (Tax, BHXH, Procurement) with official deep links (REST route: strictly `POST /v1/law/risk/lookup`).
-14. `check_invoice_vendor_risk` — Paid point-in-time e-invoice vendor legal risk check against historical tax notice windows and Gate 4 human-approved cashless thresholds.
+13. `search_precedents` — Free-read search across official Supreme People's Court Precedents (*Án lệ TANDTC*) by keyword, domain, status (`active`/`superseded`/`revoked`), year, or linked `doc_uri` (`GET /v1/law/case-law`).
+14. `get_precedent` — Free-read full Supreme People's Court Precedent detail by kebab-case `slug` with official `https://anle.toaan.gov.vn/` `source_url` and linked statutory `legal_bases` (`GET /v1/law/case-law/{slug}`).
+15. `check_business_risk` — Paid Vietnamese taxpayer registration lookup (MST/HKD) and public risk bulletins (Tax, BHXH, Procurement) with official deep links (REST route: strictly `POST /v1/law/risk/lookup`).
+16. `check_invoice_vendor_risk` — Paid point-in-time e-invoice vendor legal risk check against historical tax notice windows and Gate 4 human-approved cashless thresholds.
 
 ## 5. Fail-Closed Verification, Execution & Vendor Risk Gates (`EXECUTION_GATE_BLOCKED`)
 

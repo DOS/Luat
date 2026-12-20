@@ -4,17 +4,18 @@
 # api.dos.ai API Gateway proxy (services/api-gateway, DOS/DOS.AI#10567 / PR #10581).
 # Also synced with packages/luat-contracts (DOS/DOS.AI#10172, #10183, #10217, #10375, #10465),
 # Business Risk & MST Watchlist contracts (v0.9.0), Remote MCP OAuth 2.1 (DOS/DOS.AI#10890),
-# and Regulatory Impact Assessment (DOS/DOS.AI#11121, v0.10.0).
+# Regulatory Impact Assessment (DOS/DOS.AI#11121, v0.10.0), and Supreme Court Precedents /
+# Án lệ TANDTC (DOS/DOS.AI#11206, cb3cab7, v0.16.0).
 # Live gateways also expose GET /v1/law/openapi.json with rewritten servers: [{ url: "/v1/law" }].
 openapi: 3.1.0
 info:
   title: DOS Legal Core API (api.dos.ai/v1/law / Luat.app)
   version: 1.0.0
   description: >-
-    Canonical REST v1 (27 operations) & EvidencePack contract for Vietnamese bitemporal legal
-    intelligence, Regulatory Impact Assessment, and Business Risk verification (paired with
-    Streamable HTTP MCP 2025-03-26 14-tool server at https://api.dos.ai/mcp/law with API Key
-    and DOS.Me OAuth 2.1 support).
+    Canonical REST v1 (29 operations across 26 paths) & EvidencePack contract for Vietnamese
+    bitemporal legal intelligence, Supreme Court Precedents (Án lệ TANDTC), Regulatory Impact
+    Assessment, and Business Risk verification (paired with Streamable HTTP MCP 2025-03-26
+    16-tool server at https://api.dos.ai/mcp/law with API Key and DOS.Me OAuth 2.1 support).
   license:
     name: Apache-2.0
     url: https://www.apache.org/licenses/LICENSE-2.0.html
@@ -788,6 +789,121 @@ paths:
           $ref: "#/components/responses/ApiError"
         "402":
           $ref: "#/components/responses/PaymentRequiredError"
+        "429":
+          $ref: "#/components/responses/RateLimitError"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailableError"
+
+  /case-law:
+    get:
+      operationId: searchCaseLawPrecedents
+      summary: Search and browse Vietnamese Supreme People's Court Precedents (Án lệ TANDTC)
+      description: >-
+        Search and filter official Supreme People's Court of Vietnam precedents (Án lệ TANDTC)
+        by keyword, legal domain, effectiveness status, promulgation year, or linked statutory
+        Canonical Document URI. Free-read tier (AccessFreeRead).
+      parameters:
+        - name: q
+          in: query
+          required: false
+          description: Optional search keyword or phrase (1..300 characters).
+          schema:
+            type: string
+            minLength: 1
+            maxLength: 300
+        - name: domain
+          in: query
+          required: false
+          description: Filter by canonical Case Law domain slug.
+          schema:
+            $ref: "#/components/schemas/CaseLawDomain"
+        - name: status
+          in: query
+          required: false
+          description: Filter by precedent status (active, superseded, or revoked).
+          schema:
+            $ref: "#/components/schemas/CaseLawStatus"
+        - name: year
+          in: query
+          required: false
+          description: Filter by 4-digit promulgation year (2000..2100).
+          schema:
+            type: integer
+            minimum: 2000
+            maximum: 2100
+        - name: doc_uri
+          in: query
+          required: false
+          description: "Filter precedents linked to a statutory Canonical Document URI (e.g., vn/bl/2015/91-2015-qh13)."
+          schema:
+            type: string
+            minLength: 8
+            maxLength: 256
+        - name: page
+          in: query
+          required: false
+          description: 1-based page number (1..200, default 1).
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 200
+            default: 1
+        - name: limit
+          in: query
+          required: false
+          description: Items per page (1..50, default 20).
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 50
+            default: 20
+      responses:
+        "200":
+          description: Paginated Supreme Court Precedent summaries with domain, status, and year facets
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CaseLawSearchOutput"
+        "400":
+          $ref: "#/components/responses/ApiError"
+        "401":
+          $ref: "#/components/responses/ApiError"
+        "429":
+          $ref: "#/components/responses/RateLimitError"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailableError"
+
+  /case-law/{slug}:
+    get:
+      operationId: getCaseLawPrecedent
+      summary: Fetch full Supreme People's Court Precedent detail and linked statutory legal bases by slug
+      description: >-
+        Retrieve the complete text, official anle.toaan.gov.vn source URL, status, and linked
+        statutory legal_bases for a single Supreme People's Court Precedent (Án lệ TANDTC) by its
+        kebab-case ASCII slug. Free-read tier (AccessFreeRead).
+      parameters:
+        - name: slug
+          in: path
+          required: true
+          description: "Lowercase kebab-case ASCII precedent slug (1..160 chars, e.g., an-le-so-01-2016-al)."
+          schema:
+            type: string
+            minLength: 1
+            maxLength: 160
+            pattern: "^[a-z0-9]+(?:-[a-z0-9]+)*$"
+      responses:
+        "200":
+          description: Full Supreme Court Precedent detail including full_text and linked legal_bases
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CaseLawPrecedentDetail"
+        "400":
+          $ref: "#/components/responses/ApiError"
+        "401":
+          $ref: "#/components/responses/ApiError"
+        "404":
+          $ref: "#/components/responses/ApiError"
         "429":
           $ref: "#/components/responses/RateLimitError"
         "503":
@@ -3073,3 +3189,253 @@ components:
               oneOf:
                 - $ref: "#/components/schemas/RiskEvidenceSignal"
                 - type: "null"
+
+    CaseLawStatus:
+      type: string
+      description: Lifecycle status of an official Supreme People's Court of Vietnam precedent (Án lệ TANDTC).
+      enum: [active, superseded, revoked]
+
+    CaseLawDomain:
+      type: string
+      description: Canonical legal domain slug for Supreme People's Court Precedents (Án lệ TANDTC).
+      enum:
+        - dan-su
+        - hinh-su
+        - hanh-chinh
+        - kinh-doanh-thuong-mai
+        - lao-dong
+        - hon-nhan-gia-dinh
+        - dat-dai
+        - thue-tai-chinh
+        - khac
+
+    CaseLawLegalBasis:
+      type: object
+      additionalProperties: false
+      required: [id, citation_text, doc_uri, node_uri, ordinal]
+      properties:
+        id:
+          type: string
+          format: uuid
+        citation_text:
+          type: string
+          minLength: 1
+        doc_uri:
+          type: ["string", "null"]
+        node_uri:
+          type: ["string", "null"]
+        linked_doc_title:
+          type: ["string", "null"]
+        ordinal:
+          type: integer
+          minimum: 0
+
+    CaseLawPrecedentSummary:
+      type: object
+      additionalProperties: false
+      required:
+        - id
+        - slug
+        - precedent_number
+        - title
+        - decision_number
+        - promulgated_date
+        - effective_date
+        - status
+        - domain_slug
+        - legal_issue
+        - situation_summary
+        - legal_solution
+        - source_url
+        - updated_at
+        - legal_basis_count
+        - linked_legal_basis_count
+      properties:
+        id:
+          type: string
+          format: uuid
+        slug:
+          type: string
+          minLength: 1
+          maxLength: 160
+          pattern: "^[a-z0-9]+(?:-[a-z0-9]+)*$"
+        precedent_number:
+          type: string
+          minLength: 1
+        title:
+          type: string
+          minLength: 1
+        decision_number:
+          type: ["string", "null"]
+        promulgated_date:
+          type: ["string", "null"]
+          format: date
+        effective_date:
+          type: ["string", "null"]
+          format: date
+        status:
+          $ref: "#/components/schemas/CaseLawStatus"
+        domain_slug:
+          $ref: "#/components/schemas/CaseLawDomain"
+        legal_issue:
+          type: string
+        situation_summary:
+          type: string
+        legal_solution:
+          type: string
+        source_url:
+          type: string
+          format: uri
+          pattern: "^https://anle\\.toaan\\.gov\\.vn/"
+          description: "Canonical Supreme People's Court portal URL (must start with https://anle.toaan.gov.vn/)."
+        updated_at:
+          type: string
+          format: date-time
+        legal_basis_count:
+          type: integer
+          minimum: 0
+        linked_legal_basis_count:
+          type: integer
+          minimum: 0
+
+    CaseLawPrecedentDetail:
+      type: object
+      additionalProperties: false
+      required:
+        - id
+        - slug
+        - precedent_number
+        - title
+        - decision_number
+        - promulgated_date
+        - effective_date
+        - status
+        - domain_slug
+        - legal_issue
+        - situation_summary
+        - legal_solution
+        - source_url
+        - updated_at
+        - legal_basis_count
+        - linked_legal_basis_count
+        - full_text
+        - legal_bases
+      properties:
+        id:
+          type: string
+          format: uuid
+        slug:
+          type: string
+          minLength: 1
+          maxLength: 160
+          pattern: "^[a-z0-9]+(?:-[a-z0-9]+)*$"
+        precedent_number:
+          type: string
+          minLength: 1
+        title:
+          type: string
+          minLength: 1
+        decision_number:
+          type: ["string", "null"]
+        promulgated_date:
+          type: ["string", "null"]
+          format: date
+        effective_date:
+          type: ["string", "null"]
+          format: date
+        status:
+          $ref: "#/components/schemas/CaseLawStatus"
+        domain_slug:
+          $ref: "#/components/schemas/CaseLawDomain"
+        legal_issue:
+          type: string
+        situation_summary:
+          type: string
+        legal_solution:
+          type: string
+        source_url:
+          type: string
+          format: uri
+          pattern: "^https://anle\\.toaan\\.gov\\.vn/"
+          description: "Canonical Supreme People's Court portal URL (must start with https://anle.toaan.gov.vn/)."
+        updated_at:
+          type: string
+          format: date-time
+        legal_basis_count:
+          type: integer
+          minimum: 0
+        linked_legal_basis_count:
+          type: integer
+          minimum: 0
+        full_text:
+          type: string
+        legal_bases:
+          type: array
+          items:
+            $ref: "#/components/schemas/CaseLawLegalBasis"
+
+    CaseLawFacets:
+      type: object
+      additionalProperties: false
+      required: [domains, statuses, years]
+      properties:
+        domains:
+          type: array
+          items:
+            type: object
+            additionalProperties: false
+            required: [domain_slug, count]
+            properties:
+              domain_slug:
+                $ref: "#/components/schemas/CaseLawDomain"
+              count:
+                type: integer
+                minimum: 0
+        statuses:
+          type: array
+          items:
+            type: object
+            additionalProperties: false
+            required: [status, count]
+            properties:
+              status:
+                $ref: "#/components/schemas/CaseLawStatus"
+              count:
+                type: integer
+                minimum: 0
+        years:
+          type: array
+          items:
+            type: object
+            additionalProperties: false
+            required: [year, count]
+            properties:
+              year:
+                type: integer
+                minimum: 2000
+                maximum: 2100
+              count:
+                type: integer
+                minimum: 0
+
+    CaseLawSearchOutput:
+      type: object
+      additionalProperties: false
+      required: [items, total, page, limit, facets]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/CaseLawPrecedentSummary"
+        total:
+          type: integer
+          minimum: 0
+        page:
+          type: integer
+          minimum: 1
+        limit:
+          type: integer
+          minimum: 1
+          maximum: 50
+        facets:
+          $ref: "#/components/schemas/CaseLawFacets"

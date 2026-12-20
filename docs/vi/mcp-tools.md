@@ -15,11 +15,11 @@ Mọi công cụ truy xuất và kiểm chứng đều trả về payload [`Evid
 
 1. Gửi JSON-RPC `initialize` kèm header `Authorization: Bearer ${DOS_API_KEY}`, `Accept: application/json, text/event-stream`, và `MCP-Protocol-Version: 2025-03-26`.
 2. Gửi tiếp thông báo `notifications/initialized` (không có `id`, chấp nhận phản hồi HTTP `202` rỗng; chuyển tiếp `Mcp-Session-Id` nếu server trả về).
-3. Gọi `tools/list` để khám phá đủ 14 công cụ và `tools/call` để thực thi từng công cụ.
+3. Gọi `tools/list` để khám phá đủ 16 công cụ và `tools/call` để thực thi từng công cụ.
 
 ---
 
-## Tóm tắt 14 công cụ MCP
+## Tóm tắt 16 công cụ MCP
 
 | # | Công cụ | Chữ ký | Gói | Mục đích chính |
 |---|---|---|---|---|
@@ -35,14 +35,16 @@ Mọi công cụ truy xuất và kiểm chứng đều trả về payload [`Evid
 | 10 | `check_obligations` | `check_obligations(entity_profile, period_ym)` | Paid | Truy vấn các Quy tắc tuân thủ `human_approved` cho hạn nộp hồ sơ & nghĩa vụ thuế |
 | 11 | `subscribe_changes` | `subscribe_changes(domains?, doc_uris?, entity_profile_id?, webhook_url?, subscription_scope?, delivery_mode?)` | Paid | Đăng ký theo dõi in-app hoặc webhook Legal Watch cho tenant đã xác thực phía server |
 | 12 | `assess_regulatory_impact` | `assess_regulatory_impact(node_uri? \| doc_uri?, date_a, date_b, entity_profile? \| entity_profile_id? \| project_id?, domains?)` | Paid | Đánh giá tác động pháp lý định lượng trước–sau đối chiếu diff điều khoản với nghĩa vụ `human_approved` (luôn `human_review_required: true`) |
-| 13 | `check_business_risk` | `check_business_risk(tax_code, include_industries?, include_fuzzy_matches?, force_refresh?)` | Paid | Tra cứu tình trạng thuế doanh nghiệp/HKD (MST) & danh sách rủi ro công khai kèm liên kết xác minh chính thức |
-| 14 | `check_invoice_vendor_risk` | `check_invoice_vendor_risk(tax_code, invoice_date, invoice_amount_vnd?, same_day_total_vnd?, invoice_type?)` | Paid | Đánh giá rủi ro pháp lý hóa đơn điện tử theo ngày lập đối chiếu thông báo thuế lịch sử & ngưỡng Gate 4 |
+| 13 | `search_precedents` | `search_precedents(q?, domain?, status?, year?, doc_uri?, page?, limit?)` | Free | Tìm kiếm Án lệ TANDTC chính thức theo từ khóa, lĩnh vực, trạng thái (`active`/`superseded`/`revoked`), năm hoặc `doc_uri` liên kết |
+| 14 | `get_precedent` | `get_precedent(slug)` | Free | Lấy toàn văn Án lệ TANDTC theo slug kèm nguồn `https://anle.toaan.gov.vn/` và danh sách `legal_bases` liên kết |
+| 15 | `check_business_risk` | `check_business_risk(tax_code, include_industries?, include_fuzzy_matches?, force_refresh?)` | Paid | Tra cứu tình trạng thuế doanh nghiệp/HKD (MST) & danh sách rủi ro công khai kèm liên kết xác minh chính thức |
+| 16 | `check_invoice_vendor_risk` | `check_invoice_vendor_risk(tax_code, invoice_date, invoice_amount_vnd?, same_day_total_vnd?, invoice_type?)` | Paid | Đánh giá rủi ro pháp lý hóa đơn điện tử theo ngày lập đối chiếu thông báo thuế lịch sử & ngưỡng Gate 4 |
 
-> **Phân biệt gọi đơn và gọi batch:** Gói `free` được phép gọi đơn lẻ 9 công cụ chỉ đọc (1–9); gọi JSON-RPC batch nhiều công cụ hoặc gọi `check_obligations`, `subscribe_changes`, `assess_regulatory_impact`, `check_business_risk`, `check_invoice_vendor_risk` yêu cầu gói trả phí (`usage_based_cloud`, `enterprise`, `private_deployment`), nếu không server trả về `402 Payment Required` (chi tiết tại [`./authentication.md`](./authentication.md)).
+> **Phân biệt gọi đơn và gọi batch:** Gói `free` được phép gọi đơn lẻ 11 công cụ chỉ đọc (1–9, 13–14); gọi JSON-RPC batch nhiều công cụ hoặc gọi `check_obligations`, `subscribe_changes`, `assess_regulatory_impact`, `check_business_risk`, `check_invoice_vendor_risk` yêu cầu gói trả phí (`usage_based_cloud`, `enterprise`, `private_deployment`), nếu không server trả về `402 Payment Required` (chi tiết tại [`./authentication.md`](./authentication.md)).
 
 ---
 
-## Chi tiết hợp đồng 14 công cụ (Đồng bộ với `packages/luat-contracts`)
+## Chi tiết hợp đồng 16 công cụ (Đồng bộ với `packages/luat-contracts`)
 
 ### 1. `search_laws`
 - **Tham số:** `query` (`1..1000` ký tự, bắt buộc), `domains?` (tối đa 20 chuỗi), `as_of_date?` (`YYYY-MM-DD`), `min_tier?` (`bronze | silver | gold`), `doc_type?` (28 giá trị `CatalogDocTypeInput`: 15 mã chuẩn + 13 bí danh `snake_case`), `status?` (`"effective" | "amended" | "expired" | "not_yet_effective"`), `issuer?` (`1..120` ký tự, tự động trim), `year?` (số nguyên `1945..2100`), `search_in?` (`"all" | "number" | "title" | "content"` — giới hạn phạm vi khớp trường số hiệu, tiêu đề hoặc nội dung), `scope?` (`"central" | "provincial" | "all"` — phạm vi trung ương, địa phương hoặc tất cả), `province?` (`1..120` ký tự — slug chuẩn trong 64 mã `VietnamProvinceCode` hoặc tên/bí danh tỉnh thành được phân giải phía server; không thể kết hợp với `scope="central"`), `limit?` (`1..50`, mặc định `10`).
@@ -99,12 +101,20 @@ Mọi công cụ truy xuất và kiểm chứng đều trả về payload [`Evid
   - `diff_summary` giữ nguyên các trường `amending_doc_*` và bổ sung tùy chọn `operative_amending_acts` (`OperativeAmendingAct[]`: `{ doc_uri, doc_number?, effective_date?, relation_type?, affected_node_uris? }`) cùng `consolidated_source_doc_number?`, `consolidated_source_doc_uri?`, `consolidated_source_effective_date?` để tách bạch nguồn Văn bản hợp nhất (`vbhn`) với văn bản sửa đổi có hiệu lực pháp lý trực tiếp.
 - **An toàn thực thi & REST:** Gói trả phí (`law:read`). Endpoint REST tương ứng là `POST /v1/law/compliance/impact`. Chỉ đối chiếu quy tắc tuân thủ đã duyệt `human_approved` và luôn đặt `human_review_required: true`.
 
-### 13. `check_business_risk`
+### 13. `search_precedents`
+- **Tham số:** `q?` (`1..300` ký tự), `domain?` (`dan-su | hinh-su | hanh-chinh | kinh-doanh-thuong-mai | lao-dong | hon-nhan-gia-dinh | dat-dai | thue-tai-chinh | khac`), `status?` (`active | superseded | revoked`), `year?` (`2000..2100`), `doc_uri?` (Canonical Document URI), `page?` (`1..200`, mặc định `1`), `limit?` (`1..50`, mặc định `20`).
+- **Kết quả:** `{ items: CaseLawPrecedentSummary[], total, page, limit, facets: { domains, statuses, years } }`. Gói Free (`GET /v1/law/case-law`).
+
+### 14. `get_precedent`
+- **Tham số:** `slug` (bắt buộc — chuỗi `1..160` ký tự lowercase kebab-case ASCII khớp `/^[a-z0-9]+(?:-[a-z0-9]+)*$/`, ví dụ `an-le-so-01-2016-al`).
+- **Kết quả:** `CaseLawPrecedentDetail` (kế thừa `CaseLawPrecedentSummary`, bổ sung `full_text` và `legal_bases: [{ id, citation_text, doc_uri, node_uri, linked_doc_title?, ordinal }]`, gắn nguồn chính thức `https://anle.toaan.gov.vn/`). Gói Free (`GET /v1/law/case-law/{slug}`).
+
+### 15. `check_business_risk`
 - **Tham số:** `tax_code` (bắt buộc — MST doanh nghiệp 10 số, chi nhánh `10-3` hoặc CCCD hộ kinh doanh 12 số), `include_industries?` (boolean, mặc định `false`), `include_fuzzy_matches?` (boolean, mặc định `false`), `force_refresh?` (boolean, mặc định `false`).
 - **Kết quả:** `{ tax_code, evaluated_at, entity_profile, overall_status, confirmed_signals, upcoming_notices?, fuzzy_candidates, official_deep_links, coverage_disclaimers }`.
 - **Bảo mật & REST:** Gói trả phí (`law:risk:read`). Endpoint REST tương ứng bắt buộc `POST /v1/law/risk/lookup` (JSON body, không bao giờ dùng GET) để tránh lộ MST/CCCD vào URL log.
 
-### 14. `check_invoice_vendor_risk`
+### 16. `check_invoice_vendor_risk`
 - **Tham số:** `tax_code` (bắt buộc), `invoice_date` (`YYYY-MM-DD`, bắt buộc), `invoice_amount_vnd?` (số không âm), `same_day_total_vnd?` (số không âm), `invoice_type?` (`"vat_einvoice" | "sales_einvoice" | "pos_cash_register"`).
 - **Kết quả:** `{ tax_code, invoice_date, temporal_verdict, applicable_regime, earliest_subsequent_adverse_notice_date, triggering_notices, statutory_citations, explanatory_dossier_checklist, warnings, business_risk_summary }`.
 - **An toàn thực thi:** Gói trả phí (`law:risk:read`). Áp dụng ngưỡng thanh toán không dùng tiền mặt đã qua Gate 4 (`20.000.000 VND` trước `2025-07-01`; `5.000.000 VND` từ `2025-07-01`) và tự động fail-closed (`verification_required_unapproved_rule` + `EXECUTION_GATE_BLOCKED`) nếu thiếu quy tắc được duyệt.

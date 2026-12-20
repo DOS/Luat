@@ -23,7 +23,7 @@ from .mcp_proxy import (
 
 DEFAULT_MCP_TEST_TIMEOUT_MS = 15_000.0
 DEFAULT_MCP_TEST_ENDPOINT = DEFAULT_MCP_URL
-_MOCK_SERVER_VERSION = "0.15.0"
+_MOCK_SERVER_VERSION = "0.16.0"
 _MOCK_INTERNAL_TOKEN = "mock-offline-token"
 
 _ALL_LAW_TOOL_DEFINITIONS = get_law_tool_definitions()
@@ -61,6 +61,14 @@ SAFE_SMOKE_TOOL_CALLS: tuple[tuple[str, dict[str, Any]], ...] = (
             "node_uri": "vn/nd/2020/123-nd-cp/art-10",
             "date_a": "2025-01-01",
             "date_b": "2026-07-01",
+        },
+    ),
+    (
+        "search_precedents",
+        {
+            "domain": "dan-su",
+            "status": "active",
+            "limit": 5,
         },
     ),
 )
@@ -125,7 +133,7 @@ def _safe_mcp_transport(
 
 
 def _build_mock_tool_fixture(name: str, arguments: Mapping[str, Any]) -> dict[str, Any]:
-    """Return realistic offline fixtures for all 14 canonical DOS Legal Core MCP tools."""
+    """Return realistic offline fixtures for all 16 canonical DOS Legal Core MCP tools."""
     if name == "search_laws":
         query = str(arguments.get("query") or "hóa đơn điện tử")
         return {
@@ -175,6 +183,70 @@ def _build_mock_tool_fixture(name: str, arguments: Mapping[str, Any]) -> dict[st
             "impact_level": "medium",
             "human_review_required": True,
             "modified_obligations": [],
+        }
+    if name == "search_precedents":
+        domain = str(arguments.get("domain") or "dan-su")
+        status = str(arguments.get("status") or "active")
+        return {
+            "items": [
+                {
+                    "id": "01960000-0000-7000-8000-000000000001",
+                    "slug": "an-le-so-01-2016-al",
+                    "precedent_number": "Án lệ số 01/2016/AL",
+                    "title": "Về vụ án Giết người",
+                    "decision_number": "220/QĐ-CA",
+                    "promulgated_date": "2016-04-06",
+                    "effective_date": "2016-06-01",
+                    "status": status,
+                    "domain_slug": domain,
+                    "legal_issue": "Mock fixture: Supreme Court precedent legal issue.",
+                    "situation_summary": "Mock fixture: situation summary.",
+                    "legal_solution": "Mock fixture: legal solution.",
+                    "source_url": "https://anle.toaan.gov.vn/webcenter/portal/anle/chitietanle?dDocName=TAND000001",
+                    "updated_at": "2026-01-01T00:00:00Z",
+                    "legal_basis_count": 1,
+                    "linked_legal_basis_count": 1,
+                }
+            ],
+            "total": 1,
+            "page": int(arguments.get("page") or 1),
+            "limit": int(arguments.get("limit") or 20),
+            "facets": {
+                "domains": [{"domain_slug": domain, "count": 1}],
+                "statuses": [{"status": status, "count": 1}],
+                "years": [{"year": 2016, "count": 1}],
+            },
+        }
+    if name == "get_precedent":
+        slug = str(arguments.get("slug") or "an-le-so-01-2016-al")
+        return {
+            "id": "01960000-0000-7000-8000-000000000001",
+            "slug": slug,
+            "precedent_number": "Án lệ số 01/2016/AL",
+            "title": "Về vụ án Giết người",
+            "decision_number": "220/QĐ-CA",
+            "promulgated_date": "2016-04-06",
+            "effective_date": "2016-06-01",
+            "status": "active",
+            "domain_slug": "hinh-su",
+            "legal_issue": "Mock fixture: Supreme Court precedent legal issue.",
+            "situation_summary": "Mock fixture: situation summary.",
+            "legal_solution": "Mock fixture: legal solution.",
+            "source_url": "https://anle.toaan.gov.vn/webcenter/portal/anle/chitietanle?dDocName=TAND000001",
+            "updated_at": "2026-01-01T00:00:00Z",
+            "legal_basis_count": 1,
+            "linked_legal_basis_count": 1,
+            "full_text": "Mock fixture: full text of Supreme Court precedent.",
+            "legal_bases": [
+                {
+                    "id": "01960000-0000-7000-8000-000000000010",
+                    "citation_text": "Điều 93 Bộ luật Hình sự năm 1999",
+                    "doc_uri": "vn/bl/2015/100-2015-qh13",
+                    "node_uri": "vn/bl/2015/100-2015-qh13/art-123",
+                    "linked_doc_title": "Bộ luật Hình sự",
+                    "ordinal": 0,
+                }
+            ],
         }
     if name == "get_article":
         return {

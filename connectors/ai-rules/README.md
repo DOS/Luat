@@ -7,7 +7,7 @@ Drop-in, copy-paste **AI coding rule packs** (`Apache-2.0`) for **Cursor**, **Wi
 - Official **[Luat.app API & MCP](https://luat.app/api-mcp)** endpoints (`https://api.dos.ai/mcp/law` and `https://api.dos.ai/v1/law`)
 - Environment-variable authentication (`${DOS_API_KEY}` — never hardcode `dos_sk_...` keys)
 - Mandatory point-in-time `as_of_date` (`YYYY-MM-DD`) and Canonical ELI/AKN URIs (`vn/{doc_type}/{year}/{normalized_number}...`)
-- Strict alignment with all **14 MCP tools** in [`../../mcp/tools.json`](../../mcp/tools.json)
+- Strict alignment with all **16 MCP tools** in [`../../mcp/tools.json`](../../mcp/tools.json)
 - Fail-closed citation verification (`check_effectiveness` + `verify_citation`) and Knowledge-vs-Execution separation (`check_obligations` `human_approved` + Gold `source_version_ids`)
 
 ---

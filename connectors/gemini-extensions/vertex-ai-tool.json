@@ -2,9 +2,9 @@
   "schemaVersion": "1.0.0",
   "name": "dos-law",
   "displayName": "DOS Law — Vietnamese Bitemporal Legal Intelligence & Business Risk",
-  "version": "0.15.0",
+  "version": "0.16.0",
   "license": "Apache-2.0",
-  "description": "Vertex AI Agent Builder and Gemini function-calling tool configuration for DOS Law (https://api.dos.ai/v1/law and https://api.dos.ai/mcp/law) covering all 14 canonical Vietnamese legal, regulatory impact, and business risk tools.",
+  "description": "Vertex AI Agent Builder and Gemini function-calling tool configuration for DOS Law (https://api.dos.ai/v1/law and https://api.dos.ai/mcp/law) covering all 16 canonical Vietnamese legal, Supreme Court Precedents (Án lệ TANDTC), regulatory impact, and business risk tools.",
   "endpoints": {
     "restBaseUrl": "https://api.dos.ai/v1/law",
     "mcpStreamableHttpUrl": "https://api.dos.ai/mcp/law",
@@ -41,6 +41,8 @@
     "check_obligations": { "method": "POST", "path": "/compliance/obligations" },
     "subscribe_changes": { "method": "POST", "path": "/watch/subscriptions" },
     "assess_regulatory_impact": { "method": "POST", "path": "/compliance/impact" },
+    "search_precedents": { "method": "GET", "path": "/case-law" },
+    "get_precedent": { "method": "GET", "path": "/case-law/{slug}" },
     "check_business_risk": { "method": "POST", "path": "/risk/lookup" },
     "check_invoice_vendor_risk": { "method": "POST", "path": "/risk/invoice-check" }
   },
@@ -447,6 +449,69 @@
                 "type": "array",
                 "items": { "type": "string" },
                 "description": "Optional legal domain filter slugs (max 20)."
+              }
+            }
+          }
+        },
+        {
+          "name": "search_precedents",
+          "description": "Search and filter official Vietnamese Supreme People's Court Precedents (Án lệ TANDTC) by keyword, legal domain, status (active/superseded/revoked), promulgation year, or linked statutory Canonical Document URI.",
+          "parameters": {
+            "type": "object",
+            "properties": {
+              "q": {
+                "type": "string",
+                "description": "Optional search keyword or phrase (1..300 chars)."
+              },
+              "domain": {
+                "type": "string",
+                "enum": [
+                  "dan-su",
+                  "hinh-su",
+                  "hanh-chinh",
+                  "kinh-doanh-thuong-mai",
+                  "lao-dong",
+                  "hon-nhan-gia-dinh",
+                  "dat-dai",
+                  "thue-tai-chinh",
+                  "khac"
+                ],
+                "description": "Optional Case Law domain slug."
+              },
+              "status": {
+                "type": "string",
+                "enum": ["active", "superseded", "revoked"],
+                "description": "Optional precedent lifecycle status."
+              },
+              "year": {
+                "type": "integer",
+                "description": "Optional 4-digit promulgation year (2000..2100)."
+              },
+              "doc_uri": {
+                "type": "string",
+                "description": "Optional linked statutory Canonical Document URI (e.g., vn/bl/2015/91-2015-qh13)."
+              },
+              "page": {
+                "type": "integer",
+                "description": "1-based page number (1..200, default 1)."
+              },
+              "limit": {
+                "type": "integer",
+                "description": "Items per page (1..50, default 20)."
+              }
+            }
+          }
+        },
+        {
+          "name": "get_precedent",
+          "description": "Retrieve the complete text, official anle.toaan.gov.vn source URL, lifecycle status, and linked statutory legal_bases for a Vietnamese Supreme People's Court Precedent (Án lệ TANDTC) by slug.",
+          "parameters": {
+            "type": "object",
+            "required": ["slug"],
+            "properties": {
+              "slug": {
+                "type": "string",
+                "description": "Lowercase kebab-case ASCII precedent slug (e.g., an-le-so-01-2016-al)."
               }
             }
           }

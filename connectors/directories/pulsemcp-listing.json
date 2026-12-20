@@ -2,11 +2,11 @@
   "registryName": "ai.dos/law",
   "name": "DOS Legal Core (Vietnamese Law MCP)",
   "slug": "dos-law",
-  "version": "0.15.0",
+  "version": "0.16.0",
   "license": "Apache-2.0",
   "protocolVersion": "2025-03-26",
   "shortDescription": "Vietnamese legal intelligence MCP: hybrid search, bitemporal consolidation, citations & compliance.",
-  "description": "Official thin-edge MCP server and connector kit for Luat.app / DOS Legal Core. Connects AI assistants directly to https://api.dos.ai/mcp/law for Vietnamese legal research with 14 structured MCP tools (backed by 27 OpenAPI v1 REST routes): hybrid legal search, point-in-time consolidation, effectiveness checks, clause-level diffs, temporal knowledge graph traversal, anti-hallucination citation verification, deterministic compliance obligations, regulatory impact assessments, Legal Watch webhooks, and taxpayer/e-invoice vendor risk checks.",
+  "description": "Official thin-edge MCP server and connector kit for Luat.app / DOS Legal Core. Connects AI assistants directly to https://api.dos.ai/mcp/law for Vietnamese legal research with 16 structured MCP tools (backed by 29 OpenAPI v1 REST routes): hybrid legal search, Supreme Court Precedents (Án lệ TANDTC), point-in-time consolidation, effectiveness checks, clause-level diffs, temporal knowledge graph traversal, anti-hallucination citation verification, deterministic compliance obligations, regulatory impact assessments, Legal Watch webhooks, and taxpayer/e-invoice vendor risk checks.",
   "homepageUrl": "https://luat.app/api-mcp",
   "repositoryUrl": "https://github.com/DOS/Luat",
   "documentationUrl": "https://github.com/DOS/Luat/blob/main/connectors/README.md",
@@ -82,15 +82,15 @@
   "package": {
     "registry": "npm",
     "name": "@dos.ai/law",
-    "version": "0.15.0",
+    "version": "0.16.0",
     "registryUrl": "https://www.npmjs.com/package/@dos.ai/law"
   },
   "restApi": {
     "baseUrl": "https://api.dos.ai/v1/law",
-    "routeCount": 27,
+    "routeCount": 29,
     "openapiUrl": "https://raw.githubusercontent.com/DOS/Luat/main/docs/openapi-v1.yaml"
   },
-  "toolCount": 14,
+  "toolCount": 16,
   "tools": [
     {
       "name": "search_laws",
@@ -153,6 +153,16 @@
       "description": "Deterministic before-vs-after regulatory impact assessment correlating clause-level legal diffs between date_a and date_b with human_approved compliance obligation deltas (always human_review_required: true)."
     },
     {
+      "name": "search_precedents",
+      "scope": "law:read",
+      "description": "Search and filter official Vietnamese Supreme People's Court Precedents (Án lệ TANDTC) by keyword, domain, status (active/superseded/revoked), year, or linked statutory Canonical Document URI."
+    },
+    {
+      "name": "get_precedent",
+      "scope": "law:read",
+      "description": "Retrieve the complete text, official anle.toaan.gov.vn source URL, lifecycle status, and linked statutory legal_bases for a Supreme People's Court Precedent (Án lệ TANDTC) by slug."
+    },
+    {
       "name": "check_business_risk",
       "scope": "law:risk:read",
       "description": "Look up official Vietnamese taxpayer registration status (MST/HKD) and CAPTCHA-free public risk bulletins (Tax, BHXH, Procurement) with full evidence provenance and 1-click official deep links."
@@ -171,6 +181,7 @@
     "vn-tax-deadline-check",
     "vn-labor-hr-check",
     "vn-invoice-vendor-risk-check",
-    "vn-regulatory-impact"
+    "vn-regulatory-impact",
+    "vn-precedent-research"
   ]
 }

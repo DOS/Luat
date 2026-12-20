@@ -2,13 +2,13 @@
 
 > **Ngôn ngữ / Language:** Tiếng Việt | [English](./README.md)
 
-Bộ mẫu cấu hình sẵn dùng (`Apache-2.0`, `v0.15.0`) để kết nối **OpenAI Responses API**, **ChatGPT Remote MCP Connector** và **OpenAI Apps SDK** trực tiếp tới **[Luat.app API & MCP](https://luat.app/api-mcp)** (`https://api.dos.ai/mcp/law`, Streamable HTTP, `MCP 2025-03-26`) với đủ **14 công cụ chuẩn** cùng bộ rào chắn pháp lý Việt Nam kiểm soát chặt (fail-closed).
+Bộ mẫu cấu hình sẵn dùng (`Apache-2.0`, `v0.16.0`) để kết nối **OpenAI Responses API**, **ChatGPT Remote MCP Connector** và **OpenAI Apps SDK** trực tiếp tới **[Luat.app API & MCP](https://luat.app/api-mcp)** (`https://api.dos.ai/mcp/law`, Streamable HTTP, `MCP 2025-03-26`) với đủ **16 công cụ chuẩn** cùng bộ rào chắn pháp lý Việt Nam kiểm soát chặt (fail-closed).
 
 | Tệp cấu hình | Mục đích |
 |---|---|
-| [`responses-mcp.json`](./responses-mcp.json) | Đối tượng công cụ `type: "mcp"` sẵn sàng cho OpenAI Responses API (`server_label: "dos_law"`, đủ 14 công cụ, `require_approval`: `never` cho 13 công cụ chỉ đọc và `always` cho `subscribe_changes`). |
+| [`responses-mcp.json`](./responses-mcp.json) | Đối tượng công cụ `type: "mcp"` sẵn sàng cho OpenAI Responses API (`server_label: "dos_law"`, đủ 16 công cụ, `require_approval`: `never` cho 15 công cụ chỉ đọc và `always` cho `subscribe_changes`). |
 | [`chatgpt-connector.json`](./chatgpt-connector.json) | Metadata cho ChatGPT Remote MCP Connector (OAuth 2.1 PKCE `S256` qua `DOS.Me` hoặc Bearer `dos_sk_...`) kèm chỉ dẫn hệ thống pháp lý Việt Nam fail-closed. |
-| [`apps-sdk-manifest.json`](./apps-sdk-manifest.json) | Manifest cho OpenAI Apps SDK và bảng chú thích 14 công cụ MCP (`readOnlyHint`, `idempotentHint`, `destructiveHint`, `openWorldHint`) đồng bộ 1:1 với [`mcp/tools.json`](../../mcp/tools.json). |
+| [`apps-sdk-manifest.json`](./apps-sdk-manifest.json) | Manifest cho OpenAI Apps SDK và bảng chú thích 16 công cụ MCP (`readOnlyHint`, `idempotentHint`, `destructiveHint`, `openWorldHint`) đồng bộ 1:1 với [`mcp/tools.json`](../../mcp/tools.json). |
 
 > **Cổng kết nối (Gateway):** Production `https://api.dos.ai/mcp/law` · Beta `https://beta-api.dos.ai/mcp/law`. Lấy khóa thống nhất `dos_sk_...` tại [https://app.dos.ai](https://app.dos.ai). Không bao giờ ghi cứng hoặc commit API key `dos_sk_...` thật vào Git.
 
@@ -150,7 +150,7 @@ print(response.output_text)
 
 ---
 
-## 3. Bảng chú thích 14 công cụ cho OpenAI Apps SDK
+## 3. Bảng chú thích 16 công cụ cho OpenAI Apps SDK
 
 Đồng bộ 1:1 với [`mcp/tools.json`](../../mcp/tools.json) và [`apps-sdk-manifest.json`](./apps-sdk-manifest.json):
 

@@ -148,7 +148,7 @@ fn constants_match_canonical_spec() {
     assert_eq!(MCP_PROTOCOL_VERSION, "2025-03-26");
     assert_eq!(VIETNAM_PROVINCE_CODES.len(), 64);
     assert_eq!(LAW_ERROR_CODES.len(), 13);
-    assert_eq!(CANONICAL_MCP_TOOLS.len(), 14);
+    assert_eq!(CANONICAL_MCP_TOOLS.len(), 16);
     assert_eq!(
         REGULATORY_IMPACT_BASES,
         &["mapped_obligations", "unmapped_text_change", "no_change"]
@@ -464,9 +464,9 @@ fn e2e_all_27_rest_v1_operations_and_openapi_spec() {
 }
 
 #[test]
-fn e2e_all_14_mcp_tools_with_sse_and_session_id() {
-    // initialize + notifications/initialized + ping + list_tools + 14 tool calls = 18 requests
-    let (base, handle) = spawn_mock_server(18, |req| {
+fn e2e_all_16_mcp_tools_with_sse_and_session_id() {
+    // initialize + notifications/initialized + ping + list_tools + 16 tool calls = 20 requests
+    let (base, handle) = spawn_mock_server(20, |req| {
         let parsed = JsonValue::parse(&req.body).expect("jsonrpc");
         let method = parsed.get_str("method").unwrap_or("");
         let id = parsed.get_i64("id").unwrap_or(0);
@@ -475,7 +475,7 @@ fn e2e_all_14_mcp_tools_with_sse_and_session_id() {
         }
         if method == "initialize" {
             let body = format!(
-                r#"{{"jsonrpc":"2.0","id":{id},"result":{{"protocolVersion":"2025-03-26","capabilities":{{}},"serverInfo":{{"name":"mock","version":"0.15.0"}}}}}}"#
+                r#"{{"jsonrpc":"2.0","id":{id},"result":{{"protocolVersion":"2025-03-26","capabilities":{{}},"serverInfo":{{"name":"mock","version":"0.16.0"}}}}}}"#
             );
             return (
                 200,
@@ -631,6 +631,11 @@ fn e2e_all_14_mcp_tools_with_sse_and_session_id() {
                 obj(vec![("entity_type", JsonValue::from("sme"))]),
             ),
         ])),
+        mcp.search_precedents(&obj(vec![
+            ("domain", JsonValue::from("dan-su")),
+            ("status", JsonValue::from("active")),
+        ])),
+        mcp.get_precedent("an-le-so-01-2016-al"),
         mcp.check_business_risk(&obj(vec![("tax_code", JsonValue::from("0100109106"))])),
         mcp.check_invoice_vendor_risk(&obj(vec![
             ("tax_code", JsonValue::from("0100109106")),
@@ -647,7 +652,7 @@ fn e2e_all_14_mcp_tools_with_sse_and_session_id() {
     }
 
     let recorded = handle.join().expect("server");
-    assert_eq!(recorded.len(), 18);
+    assert_eq!(recorded.len(), 20);
 }
 
 #[test]

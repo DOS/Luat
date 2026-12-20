@@ -1,0 +1,38 @@
+meta {
+  name: Search Case Law Precedents
+  type: http
+  seq: 9
+}
+
+get {
+  url: {{base_url}}/case-law
+  body: none
+  auth: bearer
+}
+
+params:query {
+  ~q: đồng phạm
+  domain: dan-su
+  status: active
+  ~year: 2016
+  ~doc_uri: vn/bl/2015/91-2015-qh13
+  page: 1
+  limit: 20
+}
+
+headers {
+  Accept: application/json
+}
+
+auth:bearer {
+  token: {{api_key}}
+}
+
+docs {
+  Search and browse Vietnamese Supreme People's Court Precedents (Án lệ TANDTC)
+
+  Search and filter official Supreme People's Court of Vietnam precedents (Án lệ TANDTC) by keyword, legal domain, effectiveness status, promulgation year, or linked statutory Canonical Document URI. Free-read tier (AccessFreeRead).
+
+  Operation ID: searchCaseLawPrecedents
+  Access: Free & Paid tiers
+}

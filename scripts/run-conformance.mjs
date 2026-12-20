@@ -1293,7 +1293,7 @@ for (const peerRunner of [
     assert(tsInit.protocolVersion === MCP_PROTOCOL_VERSION, "TS MCP initialize failed");
     await tsMcp.ping();
     const tsTools = await tsMcp.listTools();
-    assert(tsTools.tools.length === 14, `TS MCP tools/list expected 14, got ${tsTools.tools.length}`);
+    assert(tsTools.tools.length === 16, `TS MCP tools/list expected 16, got ${tsTools.tools.length}`);
 
     const tsToolCalls = [
       ["search_laws", () => tsMcp.searchLaws({ query: "hóa đơn điện tử" })],
@@ -1308,6 +1308,8 @@ for (const peerRunner of [
       ["check_obligations", () => tsMcp.checkObligations({ entity_profile: { entity_type: "sme" }, period_ym: "2026-07" })],
       ["subscribe_changes", () => tsMcp.subscribeChanges({ domains: ["tax"], webhook_url: "https://example.com/hook" })],
       ["assess_regulatory_impact", () => tsMcp.assessRegulatoryImpact({ node_uri: "vn/nd/2020/123-nd-cp/art-10/cl-2", date_a: "2025-01-01", date_b: "2026-07-01", entity_profile: { entity_type: "sme" } })],
+      ["search_precedents", () => tsMcp.searchPrecedents({ domain: "dan-su", status: "active", page: 1, limit: 10 })],
+      ["get_precedent", () => tsMcp.getPrecedent({ slug: "an-le-so-01-2016-al" })],
       ["check_business_risk", () => tsMcp.checkBusinessRisk({ tax_code: "0101234567" })],
       ["check_invoice_vendor_risk", () => tsMcp.checkInvoiceVendorRisk({ tax_code: "0101234567", invoice_date: "2026-03-15" })],
     ];
@@ -1316,9 +1318,9 @@ for (const peerRunner of [
       assert(res?.structuredContent?.tool === name && res?.structuredContent?.session === "seen", `TS MCP tool ${name} failed`);
       calledToolsByClient.ts.add(name);
     }
-    assert(calledToolsByClient.ts.size === 14, "TS MCP did not cover all 14 tools");
+    assert(calledToolsByClient.ts.size === 16, "TS MCP did not cover all 16 tools");
 
-    // 6b. Python DosLawMcpClient across all 14 tools against the same live loopback mock server
+    // 6b. Python DosLawMcpClient across all 16 tools against the same live loopback mock server
     const pyMcpScript = `
 import json, sys
 from dos_law import DosLawMcpClient, MCP_PROTOCOL_VERSION
@@ -1329,7 +1331,7 @@ init_res = mcp.initialize()
 assert init_res["protocolVersion"] == MCP_PROTOCOL_VERSION
 mcp.ping()
 tools_res = mcp.list_tools()
-assert len(tools_res["tools"]) == 14
+assert len(tools_res["tools"]) == 16
 
 calls = [
     ("search_laws", lambda: mcp.search_laws(query="hóa đơn điện tử")),
@@ -1344,6 +1346,8 @@ calls = [
     ("check_obligations", lambda: mcp.check_obligations(entity_profile={"entity_type": "sme"}, period_ym="2026-07")),
     ("subscribe_changes", lambda: mcp.subscribe_changes(domains=["tax"], webhook_url="https://example.com/hook")),
     ("assess_regulatory_impact", lambda: mcp.assess_regulatory_impact(node_uri="vn/nd/2020/123-nd-cp/art-10/cl-2", date_a="2025-01-01", date_b="2026-07-01", entity_profile={"entity_type": "sme"})),
+    ("search_precedents", lambda: mcp.search_precedents(domain="dan-su", status="active", page=1, limit=10)),
+    ("get_precedent", lambda: mcp.get_precedent(slug="an-le-so-01-2016-al")),
     ("check_business_risk", lambda: mcp.check_business_risk(tax_code="0101234567")),
     ("check_invoice_vendor_risk", lambda: mcp.check_invoice_vendor_risk(tax_code="0101234567", invoice_date="2026-03-15")),
 ]
@@ -1373,14 +1377,14 @@ print(json.dumps({"called": seen}))
       child.stdin.end();
     });
     if (pyMcpProc.status !== 0) {
-      assert(false, `Python 14-tool MCP E2E failed: ${pyMcpProc.stderr || pyMcpProc.stdout}`);
+      assert(false, `Python 16-tool MCP E2E failed: ${pyMcpProc.stderr || pyMcpProc.stdout}`);
     } else {
       const pyMcpOut = JSON.parse(pyMcpProc.stdout.trim());
       for (const n of pyMcpOut.called) calledToolsByClient.py.add(n);
-      assert(calledToolsByClient.py.size === 14, "Python MCP did not cover all 14 tools");
+      assert(calledToolsByClient.py.size === 16, "Python MCP did not cover all 16 tools");
     }
 
-    // 6c. Go + PHP + .NET + Java + Rust MCP clients across all 14 tools against the same live loopback mock server
+    // 6c. Go + PHP + .NET + Java + Rust MCP clients across all 16 tools against the same live loopback mock server
     for (const runner of externalRunners) {
       const extMcpOut = await runConformanceProcess(runner, "mcp", {
         mcpEndpoint: mcpUrl,
@@ -1388,19 +1392,20 @@ print(json.dumps({"called": seen}))
         expectedMcpTools: mcpManifest.tools.map((t) => t.name),
         enableBusinessRisk: true,
         enableRegulatoryImpact: true,
+        enableCaseLaw: true,
       });
       if (!extMcpOut.ok) {
         assert(
           false,
-          `${runner.label} 14-tool MCP E2E failed: ${(extMcpOut.errors ?? []).join("; ")}`
+          `${runner.label} 16-tool MCP E2E failed: ${(extMcpOut.errors ?? []).join("; ")}`
         );
       } else {
         for (const n of extMcpOut.mcpTools ?? []) {
           calledToolsByClient[runner.id].add(n);
         }
         assert(
-          calledToolsByClient[runner.id].size === 14,
-          `${runner.label} MCP did not cover all 14 tools (got ${calledToolsByClient[runner.id].size})`
+          calledToolsByClient[runner.id].size === 16,
+          `${runner.label} MCP did not cover all 16 tools (got ${calledToolsByClient[runner.id].size})`
         );
       }
     }
@@ -2473,6 +2478,8 @@ print(json.dumps({"oa": oa, "cl": cl, "gm": gm}, ensure_ascii=False))
     "POST /v1/law/risk/watchlist",
     "DELETE /v1/law/risk/watchlist/:id",
     "POST /v1/law/risk/corrections",
+    "GET /v1/law/case-law",
+    "GET /v1/law/case-law/:slug",
   ];
   const seenRestRoutes = {
     ts: new Set(),
@@ -2537,7 +2544,9 @@ print(json.dumps({"oa": oa, "cl": cl, "gm": gm}, ensure_ascii=False))
 
     const normalizedRouteKey = /^DELETE \/v1\/law\/risk\/watchlist\/[0-9a-f-]+$/i.test(routeKey)
       ? "DELETE /v1/law/risk/watchlist/:id"
-      : routeKey;
+      : /^GET \/v1\/law\/case-law\/[a-z0-9]+(?:-[a-z0-9]+)*$/.test(routeKey)
+        ? "GET /v1/law/case-law/:slug"
+        : routeKey;
     const sendJson = (status, payload) => {
       seenRestRoutes[activeRestSdk].add(normalizedRouteKey);
       res.writeHead(status, { "content-type": "application/json" });
@@ -3071,7 +3080,77 @@ print(json.dumps({"oa": oa, "cl": cl, "gm": gm}, ensure_ascii=False))
         });
         return;
       }
+      case "GET /v1/law/case-law": {
+        const domain = sp.get("domain") || "dan-su";
+        const status = sp.get("status") || "active";
+        const page = Number(sp.get("page") || "1");
+        const limit = Number(sp.get("limit") || "10");
+        sendJson(200, {
+          items: [
+            {
+              id: "01960000-0000-7000-8000-000000000001",
+              slug: "an-le-so-01-2016-al",
+              precedent_number: "Án lệ số 01/2016/AL",
+              title: "Về vụ án Giết người",
+              decision_number: "220/QĐ-CA",
+              promulgated_date: "2016-04-06",
+              effective_date: "2016-06-01",
+              status,
+              domain_slug: domain,
+              legal_issue: "Xác định đồng phạm trong vụ án hình sự.",
+              situation_summary: "Tình huống án lệ về đồng phạm.",
+              legal_solution: "Giải pháp pháp lý theo Án lệ số 01/2016/AL.",
+              source_url: "https://anle.toaan.gov.vn/webcenter/portal/anle/chitietanle?dDocName=TAND000001",
+              updated_at: "2026-12-18T00:00:00Z",
+              legal_basis_count: 1,
+              linked_legal_basis_count: 1,
+            },
+          ],
+          total: 1,
+          page,
+          limit,
+          facets: {
+            domains: [{ domain_slug: domain, count: 1 }],
+            statuses: [{ status, count: 1 }],
+            years: [{ year: 2016, count: 1 }],
+          },
+        });
+        return;
+      }
       default: {
+        const caseLawMatch = /^GET \/v1\/law\/case-law\/([a-z0-9]+(?:-[a-z0-9]+)*)$/.exec(routeKey);
+        if (caseLawMatch) {
+          sendJson(200, {
+            id: "01960000-0000-7000-8000-000000000001",
+            slug: caseLawMatch[1],
+            precedent_number: "Án lệ số 01/2016/AL",
+            title: "Về vụ án Giết người",
+            decision_number: "220/QĐ-CA",
+            promulgated_date: "2016-04-06",
+            effective_date: "2016-06-01",
+            status: "active",
+            domain_slug: "dan-su",
+            legal_issue: "Xác định đồng phạm trong vụ án hình sự.",
+            situation_summary: "Tình huống án lệ về đồng phạm.",
+            legal_solution: "Giải pháp pháp lý theo Án lệ số 01/2016/AL.",
+            source_url: "https://anle.toaan.gov.vn/webcenter/portal/anle/chitietanle?dDocName=TAND000001",
+            updated_at: "2026-12-18T00:00:00Z",
+            legal_basis_count: 1,
+            linked_legal_basis_count: 1,
+            full_text: "Toàn văn Án lệ số 01/2016/AL do Hội đồng Thẩm phán TANDTC công bố.",
+            legal_bases: [
+              {
+                id: "01960000-0000-7000-8000-000000000010",
+                citation_text: "Điều 93 Bộ luật Hình sự năm 1999",
+                doc_uri: "vn/bl/2015/100-2015-qh13",
+                node_uri: "vn/bl/2015/100-2015-qh13/art-123",
+                linked_doc_title: "Bộ luật Hình sự",
+                ordinal: 0,
+              },
+            ],
+          });
+          return;
+        }
         const delWlMatch = /^DELETE \/v1\/law\/risk\/watchlist\/([0-9a-f-]+)$/i.exec(routeKey);
         if (delWlMatch) {
           sendJson(200, {
@@ -3207,6 +3286,27 @@ print(json.dumps({"oa": oa, "cl": cl, "gm": gm}, ensure_ascii=False))
     assert(tsWlDel.deleted === true, "TS deleteMstWatchlistItem failed");
     const tsCorr = await tsClient.createBusinessRiskCorrection({ tax_code: "0101234567", evidence_note: "Reinstated per official notice." });
     assert(tsCorr.status === "open" && tsCorr.tax_code === "0101234567", "TS createBusinessRiskCorrection failed");
+    const tsCaseLaw = await tsClient.searchCaseLawPrecedents({ domain: "dan-su", status: "active", year: 2016, page: 1, limit: 10 });
+    assert(
+      tsCaseLaw.total === 1 &&
+        tsCaseLaw.items.length === 1 &&
+        tsCaseLaw.items[0].slug === "an-le-so-01-2016-al" &&
+        tsCaseLaw.items[0].source_url.startsWith(tsSdk.ANLE_SOURCE_URL_PREFIX),
+      "TS searchCaseLawPrecedents failed"
+    );
+    const tsCaseLawDetail = await tsClient.getCaseLawPrecedent("an-le-so-01-2016-al");
+    assert(
+      tsCaseLawDetail.slug === "an-le-so-01-2016-al" &&
+        tsCaseLawDetail.source_url.startsWith(tsSdk.ANLE_SOURCE_URL_PREFIX) &&
+        tsCaseLawDetail.legal_bases.length === 1,
+      "TS getCaseLawPrecedent failed"
+    );
+    assert(
+      tsSdk.isValidCaseLawSlug("an-le-so-01-2016-al") &&
+        !tsSdk.isValidCaseLawSlug("An-Le-01") &&
+        !tsSdk.isValidCaseLawSlug("../an-le-01"),
+      "TS CaseLaw slug helper failed"
+    );
 
     // Verify TS TaxCode & Business Risk webhook verification
     assert(
@@ -3342,6 +3442,12 @@ r_wl_del = c.delete_mst_watchlist_item("01950000-0000-7000-8000-000000000030")
 check(r_wl_del["deleted"] is True, "delete_mst_watchlist_item")
 r_corr = c.create_business_risk_correction(tax_code="0101234567", evidence_note="Reinstated per official notice.")
 check(r_corr["status"] == "open" and r_corr["tax_code"] == "0101234567", "create_business_risk_correction")
+r_cl = c.search_case_law_precedents(domain="dan-su", status="active", year=2016, page=1, limit=10)
+check(r_cl["total"] == 1 and len(r_cl["items"]) == 1 and r_cl["items"][0]["slug"] == "an-le-so-01-2016-al" and r_cl["items"][0]["source_url"].startswith("https://anle.toaan.gov.vn/"), "search_case_law_precedents")
+r_cld = c.get_case_law_precedent("an-le-so-01-2016-al")
+check(r_cld["slug"] == "an-le-so-01-2016-al" and r_cld["source_url"].startswith("https://anle.toaan.gov.vn/") and len(r_cld["legal_bases"]) == 1, "get_case_law_precedent")
+from dos_law import is_valid_case_law_slug
+check(is_valid_case_law_slug("an-le-so-01-2016-al") and not is_valid_case_law_slug("An-Le-01") and not is_valid_case_law_slug("../an-le-01"), "case_law_slug")
 from dos_law import is_valid_tax_code, classify_tax_code_kind
 check(is_valid_tax_code("0101234567") and is_valid_tax_code("0101234567-001") and is_valid_tax_code("001090012345") and not is_valid_tax_code("12345"), "tax_code_valid")
 check(classify_tax_code_kind("001090012345") == "household", "tax_code_kind")
@@ -3367,10 +3473,10 @@ print(json.dumps({"ok": True}))
     });
     assert(
       pyRestProc.status === 0,
-      `Python 27-endpoint REST v1 E2E failed: ${pyRestProc.stderr || pyRestProc.stdout}`
+      `Python 29-endpoint REST v1 E2E failed: ${pyRestProc.stderr || pyRestProc.stdout}`
     );
 
-    // 10c. Go + PHP + .NET + Java + Rust clients across all 27 REST v1 endpoints
+    // 10c. Go + PHP + .NET + Java + Rust clients across all 29 REST v1 endpoints
     for (const runner of externalRunners) {
       activeRestSdk = runner.id;
       const extRestOut = await runConformanceProcess(runner, "rest", {
@@ -3378,16 +3484,17 @@ print(json.dumps({"ok": True}))
         restApiKey,
         enableBusinessRisk: true,
         enableRegulatoryImpact: true,
+        enableCaseLaw: true,
       });
       if (!extRestOut.ok) {
         assert(
           false,
-          `${runner.label} 27-endpoint REST v1 E2E failed: ${(extRestOut.errors ?? []).join("; ")}`
+          `${runner.label} 29-endpoint REST v1 E2E failed: ${(extRestOut.errors ?? []).join("; ")}`
         );
       } else {
         assert(
-          (extRestOut.restRoutes ?? []).length === 27,
-          `${runner.label} REST v1 expected 27 captured routes, got ${(extRestOut.restRoutes ?? []).length}`
+          (extRestOut.restRoutes ?? []).length === 29,
+          `${runner.label} REST v1 expected 29 captured routes, got ${(extRestOut.restRoutes ?? []).length}`
         );
       }
     }
@@ -3400,8 +3507,8 @@ print(json.dumps({"ok": True}))
         );
       }
       assert(
-        seenRestRoutes[sdkName].size === 27,
-        `${sdkName.toUpperCase()} REST v1 expected 27 distinct routes, got ${seenRestRoutes[sdkName].size}`
+        seenRestRoutes[sdkName].size === 29,
+        `${sdkName.toUpperCase()} REST v1 expected 29 distinct routes, got ${seenRestRoutes[sdkName].size}`
       );
     }
     for (const srvErr of restServerErrors) {
@@ -3436,5 +3543,5 @@ if (errors.length > 0) {
 }
 
 console.log(
-  "All JSON Schema fixtures, 7-SDK (TS/Python/Go/PHP/.NET/Java/Rust) Canonical URI & TaxCode parity, byte-identical 7-SDK HMAC interop, webhook receivers, 27-endpoint REST v1 E2E, 14-tool MCP 2025-03-26 E2E, and offline OpenAI/Claude/Gemini agent-loop checks PASSED."
+  "All JSON Schema fixtures, 7-SDK (TS/Python/Go/PHP/.NET/Java/Rust) Canonical URI & TaxCode parity, byte-identical 7-SDK HMAC interop, webhook receivers, 29-endpoint REST v1 E2E, 16-tool MCP 2025-03-26 E2E, and offline OpenAI/Claude/Gemini agent-loop checks PASSED."
 );

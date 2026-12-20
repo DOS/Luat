@@ -6,6 +6,15 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.16.0] - 2026-12-20
+
+### Added
+- **Supreme Court Precedents (*Án lệ TANDTC*) Across OpenAPI v1, MCP 2025-03-26 & All 7 SDKs (`DOS/DOS.AI#11206`, `cb3cab7`):** Added 2 Free-Read REST routes (`GET /case-law` `searchCaseLawPrecedents`, `GET /case-law/{slug}` `getCaseLawPrecedent`, bringing OpenAPI v1 to **29 operations across 26 paths**) and 2 Free-Read MCP tools (`#13 search_precedents`, `#14 get_precedent`, bringing `mcp/tools.json` to **16 canonical tools** — 15 read-only + `subscribe_changes`), with full typed support, slug validation (`CASE_LAW_SLUG_RE`), `CASE_LAW_STATUSES`, `CASE_LAW_DOMAINS`, and `ANLE_SOURCE_URL_PREFIX` (`https://anle.toaan.gov.vn/`) across all 7 zero-dependency SDKs: TypeScript (`#237`, PR `#243`), Python (`#238`, PR `#244`), Go & PHP (`#239`, PR `#246`), .NET & Java/Kotlin (`#240`, PR `#247`), and Rust (`#241`, PR `#245`).
+- **9th Vietnamese Legal Agent Skill (`skills/vn-precedent-research/SKILL.md`):** Added official Supreme People's Court Precedent research skill covering `search_precedents`, `get_precedent`, `get_article`, `check_effectiveness`, and `verify_citation`, enforcing precedent number, slug, lifecycle `status` (`active` vs `superseded`/`revoked`), canonical `https://anle.toaan.gov.vn/` `source_url`, statutory `legal_bases` verification via `verify_citation` + `version_id`, and strict statutory hierarchy (never treating a precedent as overriding a later amended statute) (`#242`).
+
+### Changed
+- **Atomic Ecosystem Flip (`27 -> 29` REST, `14 -> 16` MCP, `8 -> 9` Skills, `0.15.0 -> 0.16.0`):** Flipped TS & Python default tool lists, AI agent tool adapters, `dos-law-check mcp-test` (including `search_precedents` in `--all` 5-tool read-only smoke), Java & Rust `CANONICAL_MCP_TOOLS`, 7-SDK cross-SDK conformance (`scripts/run-conformance.mjs` with `enableCaseLaw: true`), Postman/Insomnia/Bruno collections (`collections/**`, 30 ops), all AI connectors & directories (`connectors/**`, `server.json`, `smithery.yaml`), bilingual docs & Roadmap (`README*.md`, `ROADMAP*.md`, `docs/{,vi/}mcp-tools.md`, `docs/{,vi/}PUBLISHING.md`), Docs Portal (`scripts/build-docs-site.mjs`, `site/**`), and bumped all 17+ version anchors (`validate-package-manifests.mjs`) to `0.16.0` (`#242`).
+
 ## [0.15.0] - 2026-12-20
 
 ### Added

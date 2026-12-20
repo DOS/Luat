@@ -1,0 +1,32 @@
+meta {
+  name: Get Case Law Precedent
+  type: http
+  seq: 10
+}
+
+get {
+  url: {{base_url}}/case-law/:slug
+  body: none
+  auth: bearer
+}
+
+params:path {
+  slug: an-le-so-01-2016-al
+}
+
+headers {
+  Accept: application/json
+}
+
+auth:bearer {
+  token: {{api_key}}
+}
+
+docs {
+  Fetch full Supreme People's Court Precedent detail and linked statutory legal bases by slug
+
+  Retrieve the complete text, official anle.toaan.gov.vn source URL, status, and linked statutory legal_bases for a single Supreme People's Court Precedent (Án lệ TANDTC) by its kebab-case ASCII slug. Free-read tier (AccessFreeRead).
+
+  Operation ID: getCaseLawPrecedent
+  Access: Free & Paid tiers
+}

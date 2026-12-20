@@ -2,7 +2,7 @@
 
 > **Ngôn ngữ / Language:** Tiếng Việt | [English](./README.md)
 
-Tài liệu này hướng dẫn cách lập chỉ mục, xác nhận quyền sở hữu và phân phối **DOS Legal Core (Vietnamese Law MCP)** — vận hành trực tiếp tại `https://api.dos.ai/mcp/law` (`MCP 2025-03-26`, **14 công cụ MCP**, **27 tuyến REST OpenAPI v1**, lớp thin edge `Apache-2.0` phiên bản `0.15.0`) — lên các thư mục MCP và AI công khai trong khi bảo vệ tuyệt đối **kiến trúc Closed Core kết nối gateway trực tiếp**.
+Tài liệu này hướng dẫn cách lập chỉ mục, xác nhận quyền sở hữu và phân phối **DOS Legal Core (Vietnamese Law MCP)** — vận hành trực tiếp tại `https://api.dos.ai/mcp/law` (`MCP 2025-03-26`, **16 công cụ MCP**, **29 tuyến REST OpenAPI v1**, lớp thin edge `Apache-2.0` phiên bản `0.16.0`) — lên các thư mục MCP và AI công khai trong khi bảo vệ tuyệt đối **kiến trúc Closed Core kết nối gateway trực tiếp**.
 
 ---
 
@@ -15,7 +15,7 @@ Tài liệu này hướng dẫn cách lập chỉ mục, xác nhận quyền s�
    - Vi phạm ranh giới kiến trúc Closed Core, phá vỡ khả năng kiểm soát giới hạn tốc độ (rate limit) và nhật ký kiểm toán trực tiếp tại biên `api.dos.ai`.
 3. **Không rò rỉ khóa bí mật:** Không bao giờ ghi cứng API key `dos_sk_...` thật trong tệp manifest, tài liệu hoặc biểu mẫu đăng ký thư mục. Luôn dùng biến môi trường `DOS_API_KEY` hoặc đăng nhập 1-click OAuth 2.1 `DOS.Me` (`law:read`, `law:risk:read`, `law:watch:write`).
 4. **Cô lập tenant hoàn toàn ở phía server:** Danh tính tenant đã xác thực được ánh xạ chặt chẽ ở phía server trên `api.dos.ai` và không bao giờ lộ ra dưới dạng tham số công cụ phía client.
-5. **Đồng bộ phiên bản:** Giữ phiên bản trên mọi manifest thư mục đồng nhất với [`server.json`](../../server.json) và cả 7 SDK (`0.15.0`; chỉ tăng phiên bản đồng loạt trong đợt phát hành chính thức).
+5. **Đồng bộ phiên bản:** Giữ phiên bản trên mọi manifest thư mục đồng nhất với [`server.json`](../../server.json) và cả 7 SDK (`0.16.0`; chỉ tăng phiên bản đồng loạt trong đợt phát hành chính thức).
 
 ---
 
@@ -28,7 +28,7 @@ Tài liệu này hướng dẫn cách lập chỉ mục, xác nhận quyền s�
 | **Glama** | [`glama.json`](../../glama.json) | Sẵn sàng xác nhận sở hữu | Tệp gốc `glama.json` (`"maintainers": ["JOY"]`) |
 | **MCPRush** | Yêu cầu `CLM-3746` | Xác nhận & cập nhật | Chỉ liệt kê thông tin — **KHÔNG BAO GIỜ bật proxy "Set up protection"** |
 | **PulseMCP** | [`pulsemcp-listing.json`](./pulsemcp-listing.json) | Sẵn sàng gửi đăng ký | Siêu dữ liệu có cấu trúc đồng bộ với `server.json` & `mcp/tools.json` |
-| **Awesome MCP** | [`awesome-mcp-entry.md`](./awesome-mcp-entry.md) | Sẵn sàng mở PR | Đoạn Markdown dán trực tiếp (14 công cụ, 27 tuyến REST, `Apache-2.0`) |
+| **Awesome MCP** | [`awesome-mcp-entry.md`](./awesome-mcp-entry.md) | Sẵn sàng mở PR | Đoạn Markdown dán trực tiếp (16 công cụ, 29 tuyến REST, `Apache-2.0`) |
 
 ---
 
@@ -39,7 +39,7 @@ Tài liệu này hướng dẫn cách lập chỉ mục, xác nhận quyền s�
 - **Nguồn chuẩn duy nhất:** Tệp gốc [`server.json`](../../server.json) (`$schema`: `2025-12-11/server.schema.json`) và trường `mcpName: "ai.dos/law"` trong `sdks/typescript/package.json`.
 - **Thông tin công bố:**
   - Remote MCP Streamable HTTP trực tiếp: `https://api.dos.ai/mcp/law` (`MCP-Protocol-Version: 2025-03-26`).
-  - Cầu nối `stdio` qua npm: `@dos.ai/law` (`0.15.0`, `dos-law-check mcp-proxy`).
+  - Cầu nối `stdio` qua npm: `@dos.ai/law` (`0.16.0`, `dos-law-check mcp-proxy`).
 - **Bảo trì:** Mỗi khi phát hành phiên bản mới cập nhật `server.json` và `@dos.ai/law`, cần đồng bộ lại `server.json` lên Official MCP Registry ngay sau khi xuất bản npm.
 
 ### 2. Smithery (`smithery.yaml`)
@@ -88,10 +88,10 @@ Tài liệu này hướng dẫn cách lập chỉ mục, xác nhận quyền s�
 
 ### 5. PulseMCP (`pulsemcp-listing.json`)
 
-- **Tệp siêu dữ liệu:** [`pulsemcp-listing.json`](./pulsemcp-listing.json) (đồng bộ hoàn toàn với [`server.json`](../../server.json) và đủ 14 công cụ trong [`mcp/tools.json`](../../mcp/tools.json)).
+- **Tệp siêu dữ liệu:** [`pulsemcp-listing.json`](./pulsemcp-listing.json) (đồng bộ hoàn toàn với [`server.json`](../../server.json) và đủ 16 công cụ trong [`mcp/tools.json`](../../mcp/tools.json)).
 - **Các bước đăng ký:**
   1. Mở biểu mẫu gửi máy chủ trên PulseMCP, nhập `https://github.com/DOS/Luat` và `https://luat.app/api-mcp`.
-  2. Sao chép mô tả ngắn, mô tả chi tiết, thông số kết nối (`https://api.dos.ai/mcp/law` + cầu nối `stdio` `@dos.ai/law`) và danh mục 14 công cụ từ [`pulsemcp-listing.json`](./pulsemcp-listing.json).
+  2. Sao chép mô tả ngắn, mô tả chi tiết, thông số kết nối (`https://api.dos.ai/mcp/law` + cầu nối `stdio` `@dos.ai/law`) và danh mục 16 công cụ từ [`pulsemcp-listing.json`](./pulsemcp-listing.json).
   3. Xác nhận trang niêm yết hiển thị đúng giấy phép `Apache-2.0`, giao thức `MCP 2025-03-26` và endpoint trực tiếp `https://api.dos.ai/mcp/law`.
 
 ### 6. Awesome MCP (`awesome-mcp-entry.md`)
@@ -117,5 +117,5 @@ node --test tests/*.test.mjs
 Xác nhận:
 - `glama.json` và `connectors/directories/pulsemcp-listing.json` là JSON hợp lệ.
 - `smithery.yaml` là YAML hợp lệ và hàm `commandFunction` thực thi sạch.
-- Đủ 14 tên công cụ trong `pulsemcp-listing.json` khớp 1:1 với `mcp/tools.json`.
+- Đủ 16 tên công cụ trong `pulsemcp-listing.json` khớp 1:1 với `mcp/tools.json`.
 - Không có bất kỳ API key `dos_sk_` thật hay URL proxy bên thứ ba nào xuất hiện trong các tệp.

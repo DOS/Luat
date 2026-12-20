@@ -1,9 +1,13 @@
 import type { DosLawClient } from "./client.js";
 import {
+  CASE_LAW_DOMAINS,
+  CASE_LAW_STATUSES,
   CATALOG_DOC_TYPE_INPUT_VALUES,
   EFFECTIVENESS_STATUSES,
   INVOICE_TYPES,
   SEARCH_IN_SCOPES,
+  type CaseLawDomain,
+  type CaseLawStatus,
   type CatalogDocTypeInput,
   type CheckEffectivenessParams,
   type CheckObligationsParams,
@@ -38,9 +42,11 @@ export type LawToolName =
   | "verify_citation"
   | "check_obligations"
   | "subscribe_changes"
+  | "assess_regulatory_impact"
+  | "search_precedents"
+  | "get_precedent"
   | "check_business_risk"
-  | "check_invoice_vendor_risk"
-  | "assess_regulatory_impact";
+  | "check_invoice_vendor_risk";
 
 export interface LawToolDefinition {
   readonly name: LawToolName;
@@ -59,6 +65,8 @@ export interface LawToolFilterOptions {
   includeBusinessRisk?: boolean;
   /** Include Regulatory Impact Assessment MCP tool (`assess_regulatory_impact`). Default: `true`. */
   includeRegulatoryImpact?: boolean;
+  /** Include Supreme Court Precedents (Án lệ) MCP tools (`search_precedents`, `get_precedent`). Default: `true`. */
+  includeCaseLaw?: boolean;
   /** Optional explicit subset of canonical tool names. */
   names?: readonly LawToolName[];
 }
@@ -650,6 +658,85 @@ export const ASSESS_REGULATORY_IMPACT_TOOL_DEFINITION: LawToolDefinition = {
   },
 };
 
+export const CASE_LAW_TOOL_DEFINITIONS: readonly LawToolDefinition[] = [
+  {
+    name: "search_precedents",
+    description:
+      "Search and filter official Vietnamese Supreme People's Court Precedents (Án lệ TANDTC) by keyword, legal domain, status (active/superseded/revoked), promulgation year, or linked statutory Canonical Document URI.",
+    tier: "free",
+    readOnly: true,
+    inputSchema: {
+      type: "object",
+      additionalProperties: false,
+      properties: {
+        q: {
+          type: "string",
+          minLength: 1,
+          maxLength: 300,
+          description: "Optional search keyword or phrase.",
+        },
+        domain: {
+          type: "string",
+          enum: [...CASE_LAW_DOMAINS],
+          description: "Optional Case Law domain slug.",
+        },
+        status: {
+          type: "string",
+          enum: [...CASE_LAW_STATUSES],
+          description: "Optional precedent lifecycle status.",
+        },
+        year: {
+          type: "integer",
+          minimum: 2000,
+          maximum: 2100,
+          description: "Optional 4-digit promulgation year.",
+        },
+        doc_uri: {
+          type: "string",
+          minLength: 8,
+          maxLength: 256,
+          description: "Optional linked statutory Canonical Document URI.",
+        },
+        page: {
+          type: "integer",
+          minimum: 1,
+          maximum: 200,
+          default: 1,
+          description: "1-based page number.",
+        },
+        limit: {
+          type: "integer",
+          minimum: 1,
+          maximum: 50,
+          default: 20,
+          description: "Items per page (1..50).",
+        },
+      },
+    },
+  },
+  {
+    name: "get_precedent",
+    description:
+      "Retrieve the complete text, official anle.toaan.gov.vn source URL, lifecycle status, and linked statutory legal_bases for a Vietnamese Supreme People's Court Precedent (Án lệ TANDTC) by slug.",
+    tier: "free",
+    readOnly: true,
+    inputSchema: {
+      type: "object",
+      additionalProperties: false,
+      required: ["slug"],
+      properties: {
+        slug: {
+          type: "string",
+          minLength: 1,
+          maxLength: 160,
+          pattern: "^[a-z0-9]+(?:-[a-z0-9]+)*$",
+          description: "Lowercase kebab-case ASCII precedent slug (e.g., an-le-so-01-2016-al).",
+        },
+      },
+    },
+  },
+];
+
 function cloneSchema(value: unknown): unknown {
   if (Array.isArray(value)) {
     return value.map((item) => cloneSchema(item));
@@ -688,11 +775,15 @@ export function getLawToolDefinitions(
   const readOnlyOnly = options?.readOnlyOnly ?? false;
   const includeBusinessRisk = options?.includeBusinessRisk ?? true;
   const includeRegulatoryImpact = options?.includeRegulatoryImpact ?? true;
+  const includeCaseLaw = options?.includeCaseLaw ?? true;
   const allowedNames = options?.names ? new Set(options.names) : null;
 
   const pool: LawToolDefinition[] = [...LAW_TOOL_DEFINITIONS];
   if (includeRegulatoryImpact) {
     pool.push(ASSESS_REGULATORY_IMPACT_TOOL_DEFINITION);
+  }
+  if (includeCaseLaw) {
+    pool.push(...CASE_LAW_TOOL_DEFINITIONS);
   }
   if (includeBusinessRisk) {
     pool.push(...BUSINESS_RISK_LAW_TOOL_DEFINITIONS);
@@ -855,6 +946,32 @@ export function createLawToolExecutor(
             ? { delivery_mode: args["delivery_mode"] as WatchDeliveryMode }
             : {}),
         });
+      case "search_precedents":
+        return client.searchCaseLawPrecedents({
+          ...(args["q"] !== undefined && args["q"] !== null
+            ? { q: args["q"] as string }
+            : {}),
+          ...(args["domain"] !== undefined && args["domain"] !== null
+            ? { domain: args["domain"] as CaseLawDomain }
+            : {}),
+          ...(args["status"] !== undefined && args["status"] !== null
+            ? { status: args["status"] as CaseLawStatus }
+            : {}),
+          ...(args["year"] !== undefined && args["year"] !== null
+            ? { year: args["year"] as number }
+            : {}),
+          ...(args["doc_uri"] !== undefined && args["doc_uri"] !== null
+            ? { doc_uri: args["doc_uri"] as string }
+            : {}),
+          ...(args["page"] !== undefined && args["page"] !== null
+            ? { page: args["page"] as number }
+            : {}),
+          ...(args["limit"] !== undefined && args["limit"] !== null
+            ? { limit: args["limit"] as number }
+            : {}),
+        });
+      case "get_precedent":
+        return client.getCaseLawPrecedent(args["slug"] as string);
       case "check_business_risk":
         return client.checkBusinessRisk({
           tax_code: args["tax_code"] as string,

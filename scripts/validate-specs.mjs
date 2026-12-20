@@ -449,12 +449,14 @@ const expectedTools = [
   "check_obligations",
   "subscribe_changes",
   "assess_regulatory_impact",
+  "search_precedents",
+  "get_precedent",
   "check_business_risk",
   "check_invoice_vendor_risk",
 ];
 assert(
-  Array.isArray(mcpManifest.tools) && mcpManifest.tools.length === 14,
-  `mcp/tools.json must define exactly 14 tools, found ${mcpManifest.tools?.length}`
+  Array.isArray(mcpManifest.tools) && mcpManifest.tools.length === 16,
+  `mcp/tools.json must define exactly 16 tools, found ${mcpManifest.tools?.length}`
 );
 const toolNames = (mcpManifest.tools ?? []).map((t) => t.name);
 assert(
@@ -876,6 +878,8 @@ const expectedPaths = [
   "/risk/watchlist/{id}:",
   "/risk/corrections:",
   "/compliance/impact:",
+  "/case-law:",
+  "/case-law/{slug}:",
 ];
 for (const p of expectedPaths) {
   assert(openapi.includes(p), `docs/openapi-v1.yaml missing path ${p}`);
@@ -974,6 +978,13 @@ for (const schemaName of [
   "RegulatoryImpactDiffSummary",
   "AssessRegulatoryImpactRequest",
   "AssessRegulatoryImpactResponse",
+  "CaseLawStatus",
+  "CaseLawDomain",
+  "CaseLawLegalBasis",
+  "CaseLawPrecedentSummary",
+  "CaseLawPrecedentDetail",
+  "CaseLawFacets",
+  "CaseLawSearchOutput",
 ]) {
   assert(
     Boolean(oaSchemas[schemaName]),
@@ -1434,6 +1445,7 @@ if (existsSync(skillsDir)) {
     "vn-labor-hr-check",
     "vn-invoice-vendor-risk-check",
     "vn-regulatory-impact",
+    "vn-precedent-research",
   ]) {
     assert(
       skillDirs.includes(expectedSkill),
@@ -1521,5 +1533,5 @@ if (errors.length > 0) {
 }
 
 console.log(
-  "All canonical specs, benchmark schema, 14-tool MCP manifest, 13 MCP client configs, 27-route OpenAPI v1, and Closed-Core boundary checks PASSED."
+  "All canonical specs, benchmark schema, 16-tool MCP manifest, 13 MCP client configs, 29-route OpenAPI v1, 9 Agent Skills, and Closed-Core boundary checks PASSED."
 );
