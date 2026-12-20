@@ -115,6 +115,7 @@ export interface LarkHandlerOptions {
   toleranceSeconds?: number;
   nowSeconds?: () => number;
   getTodayIsoDate?: () => string;
+  pinnedApiOrigin?: string;
   secrets?: ReadonlyArray<string | undefined>;
   onError?: (redactedMessage: string) => void;
 }
@@ -653,6 +654,7 @@ export async function handleLarkEventCallback(
     larkReplySender?: LarkInteractiveSender;
     botOpenId?: string;
     getTodayIsoDate?: () => string;
+    pinnedApiOrigin?: string;
     secrets?: ReadonlyArray<string | undefined>;
     onError?: (redactedMessage: string) => void;
   }
@@ -708,7 +710,9 @@ export async function handleLarkEventCallback(
       ? ({ kind: "unknown", rawCommand: parsed.command || strippedText } as const)
       : ({ kind: "guide" } as const);
 
-  const card = renderLarkCommandCard(outcome, options.secrets);
+  const card = renderLarkCommandCard(outcome, options.secrets, {
+    pinnedApiOrigin: options.pinnedApiOrigin,
+  });
   if (
     options.larkReplySender &&
     typeof message.message_id === "string" &&
@@ -825,6 +829,7 @@ export function createLarkEventHandler(options: LarkHandlerOptions) {
         larkReplySender: options.larkReplySender,
         botOpenId: options.botOpenId,
         getTodayIsoDate: options.getTodayIsoDate,
+        pinnedApiOrigin: options.pinnedApiOrigin,
         secrets,
         onError: options.onError,
       });

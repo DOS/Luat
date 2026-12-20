@@ -13,9 +13,14 @@ import type {
   InvoiceTemporalVerdict,
   QualityTier,
   RiskEvidenceSignal,
+  TemplateDetail,
+  TemplateEffectivenessStatus,
+  TemplateItem,
+  TemplateSourceType,
   WebhookEvent,
 } from "@dos.ai/law";
 import { redactPayloadStrings, type CommandOutcome } from "./commands.ts";
+import { DEFAULT_LAW_API_ORIGIN } from "./sdk.ts";
 
 export const LUAT_APP_URL = "https://luat.app";
 export const LUAT_API_MCP_URL = "https://luat.app/api-mcp";
@@ -36,6 +41,15 @@ export type SlackBlock =
       fields?: Array<{ type: "mrkdwn"; text: string }>;
     }
   | { type: "divider" }
+  | {
+      type: "actions";
+      elements: Array<{
+        type: "button";
+        text: { type: "plain_text"; text: string; emoji?: boolean };
+        url: string;
+        style?: "primary" | "danger";
+      }>;
+    }
   | {
       type: "context";
       elements: Array<{ type: "mrkdwn"; text: string }>;
@@ -170,6 +184,31 @@ const CASHLESS_PROOF_LABELS: Record<CashlessProofRequirement, string> = {
   unknown_amount: "Chưa rõ giá trị hóa đơn để đối chiếu ngưỡng thanh toán",
 };
 
+const TEMPLATE_EFFECTIVENESS_LABELS: Record<
+  TemplateEffectivenessStatus,
+  string
+> = {
+  valid: "✅ Còn hiệu lực (valid)",
+  amended: "🟡 Đã sửa đổi / bổ sung (amended)",
+  expired: "⛔ Hết hiệu lực (expired)",
+  not_yet_effective: "⏳ Chưa có hiệu lực (not_yet_effective)",
+  unknown: "❓ Chưa rõ hiệu lực (unknown)",
+};
+
+const TEMPLATE_SOURCE_TYPE_LABELS: Record<TemplateSourceType, string> = {
+  procedure_attachment: "Biểu mẫu TTHC",
+  statutory_appendix: "Phụ lục VBQPPL",
+  curated_contract: "Hợp đồng mẫu (.docx)",
+};
+
+const OFFICIAL_GOV_HOSTNAME_RE =
+  /^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+(?:gov\.vn|vbpl\.vn|quochoi\.vn)$|^(?:vbpl\.vn|quochoi\.vn)$/;
+const DOCX_DOWNLOAD_PATH_RE =
+  /^\/v1\/law\/templates\/curated:[a-z0-9]+(?:-[a-z0-9]+)*\/docx$/;
+const ASCII_CONTROL_RE = /[\u0000-\u001f\u007f]/;
+const WHITESPACE_RE = /\s/;
+const MAX_OFFICIAL_GOV_URL_LENGTH = 2048;
+
 const ALLOWED_PASS_INVOICE_VERDICTS: ReadonlySet<InvoiceTemporalVerdict> =
   new Set<InvoiceTemporalVerdict>([
     "no_notice_recorded_verify_directly",
@@ -259,6 +298,120 @@ export function sanitizeAnleSourceUrl(
     return parsed.toString();
   }
   return null;
+}
+
+/**
+ * Strictly validates an official Vietnamese government download/source URL against
+ * `*.gov.vn`, `vbpl.vn`, or `quochoi.vn` (HTTPS-only, default port, no userinfo/control chars/whitespace).
+ */
+export function sanitizeOfficialGovDownloadUrl(
+  rawUrl: string | null | undefined
+): string | null {
+  if (typeof rawUrl !== "string" || ASCII_CONTROL_RE.test(rawUrl)) {
+    return null;
+  }
+  const trimmed = rawUrl.trim();
+  if (
+    trimmed.length === 0 ||
+    trimmed.length > MAX_OFFICIAL_GOV_URL_LENGTH ||
+    WHITESPACE_RE.test(trimmed)
+  ) {
+    return null;
+  }
+
+  let parsed: URL;
+  try {
+    parsed = new URL(trimmed);
+  } catch {
+    return null;
+  }
+
+  if (parsed.protocol !== "https:") {
+    return null;
+  }
+  if (parsed.username !== "" || parsed.password !== "") {
+    return null;
+  }
+  if (parsed.port !== "" && parsed.port !== "443") {
+    return null;
+  }
+
+  const hostname = parsed.hostname.toLowerCase();
+  if (!OFFICIAL_GOV_HOSTNAME_RE.test(hostname)) {
+    return null;
+  }
+
+  const normalized = parsed.toString();
+  if (
+    normalized.length > MAX_OFFICIAL_GOV_URL_LENGTH ||
+    ASCII_CONTROL_RE.test(normalized) ||
+    WHITESPACE_RE.test(normalized)
+  ) {
+    return null;
+  }
+
+  return normalized;
+}
+
+/**
+ * Strictly validates a curated `.docx` download path (`^/v1/law/templates/curated:<slug>/docx$`)
+ * and resolves it against the pinned HTTPS API origin (defaults to `https://api.dos.ai`).
+ */
+export function resolveSafeDocxDownloadUrl(
+  rawPath: string | null | undefined,
+  pinnedApiOrigin: string = DEFAULT_LAW_API_ORIGIN
+): string | null {
+  if (typeof rawPath !== "string" || ASCII_CONTROL_RE.test(rawPath)) {
+    return null;
+  }
+  const trimmedPath = rawPath.trim();
+  if (
+    trimmedPath.length === 0 ||
+    trimmedPath.length > 160 ||
+    !DOCX_DOWNLOAD_PATH_RE.test(trimmedPath)
+  ) {
+    return null;
+  }
+
+  if (
+    typeof pinnedApiOrigin !== "string" ||
+    ASCII_CONTROL_RE.test(pinnedApiOrigin)
+  ) {
+    return null;
+  }
+  const trimmedOrigin = pinnedApiOrigin.trim();
+  let originUrl: URL;
+  try {
+    originUrl = new URL(trimmedOrigin);
+  } catch {
+    return null;
+  }
+  if (
+    originUrl.protocol !== "https:" ||
+    originUrl.username !== "" ||
+    originUrl.password !== ""
+  ) {
+    return null;
+  }
+
+  const pinnedOrigin = originUrl.origin;
+  let resolved: URL;
+  try {
+    resolved = new URL(trimmedPath, pinnedOrigin);
+  } catch {
+    return null;
+  }
+
+  if (
+    resolved.origin !== pinnedOrigin ||
+    resolved.pathname !== trimmedPath ||
+    resolved.search !== "" ||
+    resolved.hash !== ""
+  ) {
+    return null;
+  }
+
+  return resolved.toString();
 }
 
 /**
@@ -475,6 +628,608 @@ function formatRiskSignalLark(signal: RiskEvidenceSignal, index: number): string
   ].join("\n");
 }
 
+function getTemplateCardColor(
+  status: TemplateEffectivenessStatus
+): LarkCardTemplate {
+  switch (status) {
+    case "valid":
+      return "green";
+    case "expired":
+      return "red";
+    case "amended":
+    case "not_yet_effective":
+      return "orange";
+    default:
+      return "blue";
+  }
+}
+
+function formatTemplateSummarySlack(
+  item: TemplateItem,
+  index: number,
+  pinnedApiOrigin: string
+): string {
+  const statusLabel =
+    TEMPLATE_EFFECTIVENESS_LABELS[item.effectiveness_status] ??
+    item.effectiveness_status;
+  const sourceLabel =
+    TEMPLATE_SOURCE_TYPE_LABELS[item.source_type] ?? item.source_type;
+  const metaParts = [
+    statusLabel,
+    `Loại: *${escapeSlackMrkdwn(sourceLabel)}*`,
+    `Lĩnh vực: *${escapeSlackMrkdwn(truncatePlainText(item.domain, 60))}*`,
+    ...(item.form_code
+      ? [`Mã mẫu: \`${escapeSlackCode(item.form_code)}\``]
+      : []),
+    ...(item.language ? [`Ngôn ngữ: \`${escapeSlackCode(item.language)}\``] : []),
+  ];
+
+  const lines: string[] = [
+    `*${index + 1}. ${escapeSlackMrkdwn(truncatePlainText(item.title, 120))}*`,
+    `${metaParts.join(" · ")}`,
+    `ID: \`${escapeSlackCode(item.id)}\`${item.legal_basis_doc_number ? ` · Căn cứ: *${escapeSlackMrkdwn(item.legal_basis_doc_number)}*` : ""}`,
+  ];
+
+  if (item.summary) {
+    lines.push(
+      `> ${escapeSlackMrkdwn(truncatePlainText(item.summary, 200))}`
+    );
+  }
+  if (Array.isArray(item.placeholders) && item.placeholders.length > 0) {
+    const sample = item.placeholders
+      .slice(0, 5)
+      .map((p) => `\`${escapeSlackCode(truncatePlainText(p, 40))}\``)
+      .join(", ");
+    const more =
+      item.placeholders.length > 5
+        ? ` (+${item.placeholders.length - 5})`
+        : "";
+    lines.push(`🧩 *Trường điền (${item.placeholders.length}):* ${sample}${more}`);
+  }
+
+  const links: string[] = [];
+  const safeDocxUrl = resolveSafeDocxDownloadUrl(
+    item.docx_download_path,
+    pinnedApiOrigin
+  );
+  if (safeDocxUrl) {
+    links.push(formatSlackLink(safeDocxUrl, "Tải mẫu .docx"));
+  }
+  const safeGovDownload = sanitizeOfficialGovDownloadUrl(item.download_url);
+  if (safeGovDownload) {
+    links.push(formatSlackLink(safeGovDownload, "Tải bản gốc chính thức"));
+  }
+  const luatTarget =
+    item.reader_node_uri ||
+    item.legal_basis_doc_uri ||
+    item.legal_basis_doc_number ||
+    item.title;
+  links.push(formatSlackLink(buildLuatAppUrl(luatTarget), "Xem trên Luat.app"));
+
+  lines.push(`🔗 ${links.join(" · ")}`);
+  return lines.join("\n");
+}
+
+function formatTemplateSummaryLark(
+  item: TemplateItem,
+  index: number,
+  pinnedApiOrigin: string
+): string {
+  const statusLabel =
+    TEMPLATE_EFFECTIVENESS_LABELS[item.effectiveness_status] ??
+    item.effectiveness_status;
+  const sourceLabel =
+    TEMPLATE_SOURCE_TYPE_LABELS[item.source_type] ?? item.source_type;
+  const metaParts = [
+    statusLabel,
+    `Loại: **${escapeLarkMarkdown(sourceLabel)}**`,
+    `Lĩnh vực: **${escapeLarkMarkdown(truncatePlainText(item.domain, 60))}**`,
+    ...(item.form_code ? [`Mã mẫu: \`${escapeLarkCode(item.form_code)}\``] : []),
+    ...(item.language ? [`Ngôn ngữ: \`${escapeLarkCode(item.language)}\``] : []),
+  ];
+
+  const lines: string[] = [
+    `**${index + 1}. ${escapeLarkMarkdown(truncatePlainText(item.title, 120))}**`,
+    `${metaParts.join(" · ")}`,
+    `ID: \`${escapeLarkCode(item.id)}\`${item.legal_basis_doc_number ? ` · Căn cứ: **${escapeLarkMarkdown(item.legal_basis_doc_number)}**` : ""}`,
+  ];
+
+  if (item.summary) {
+    lines.push(escapeLarkMarkdown(truncatePlainText(item.summary, 200)));
+  }
+  if (Array.isArray(item.placeholders) && item.placeholders.length > 0) {
+    const sample = item.placeholders
+      .slice(0, 5)
+      .map((p) => `\`${escapeLarkCode(truncatePlainText(p, 40))}\``)
+      .join(", ");
+    const more =
+      item.placeholders.length > 5
+        ? ` (+${item.placeholders.length - 5})`
+        : "";
+    lines.push(
+      `🧩 **Trường điền (${item.placeholders.length}):** ${sample}${more}`
+    );
+  }
+
+  const links: string[] = [];
+  const safeDocxUrl = resolveSafeDocxDownloadUrl(
+    item.docx_download_path,
+    pinnedApiOrigin
+  );
+  if (safeDocxUrl) {
+    links.push(formatLarkLink(safeDocxUrl, "Tải mẫu .docx"));
+  }
+  const safeGovDownload = sanitizeOfficialGovDownloadUrl(item.download_url);
+  if (safeGovDownload) {
+    links.push(formatLarkLink(safeGovDownload, "Tải bản gốc chính thức"));
+  }
+  const luatTarget =
+    item.reader_node_uri ||
+    item.legal_basis_doc_uri ||
+    item.legal_basis_doc_number ||
+    item.title;
+  links.push(formatLarkLink(buildLuatAppUrl(luatTarget), "Xem trên Luat.app"));
+
+  lines.push(`🔗 ${links.join(" · ")}`);
+  return lines.join("\n");
+}
+
+function buildTemplateDetailSlackBlocks(
+  template: TemplateDetail,
+  mode: "bieumau" | "hopdong",
+  pinnedApiOrigin: string
+): SlackBlock[] {
+  const statusLabel =
+    TEMPLATE_EFFECTIVENESS_LABELS[template.effectiveness_status] ??
+    template.effectiveness_status;
+  const sourceLabel =
+    TEMPLATE_SOURCE_TYPE_LABELS[template.source_type] ?? template.source_type;
+  const headerIcon = mode === "hopdong" ? "📝" : "📄";
+  const headerPrefix = mode === "hopdong" ? "Hợp đồng mẫu" : "Biểu mẫu pháp lý";
+
+  const fields: Array<{ type: "mrkdwn"; text: string }> = [
+    slackField(`*Mã biểu mẫu (ID):*\n\`${escapeSlackCode(template.id)}\``),
+    slackField(`*Trạng thái hiệu lực:*\n${escapeSlackMrkdwn(statusLabel)}`),
+    slackField(
+      `*Phân loại / Lĩnh vực:*\n${escapeSlackMrkdwn(sourceLabel)} · ${escapeSlackMrkdwn(truncatePlainText(template.domain, 60))}`
+    ),
+    slackField(
+      `*Mốc đối chiếu:*\n\`${escapeSlackCode(template.as_of_date)}\`${template.form_code ? ` · Mã: \`${escapeSlackCode(template.form_code)}\`` : ""}`
+    ),
+  ];
+  if (template.issuing_body) {
+    fields.push(
+      slackField(
+        `*Cơ quan ban hành:*\n${escapeSlackMrkdwn(truncatePlainText(template.issuing_body, 100))}`
+      )
+    );
+  }
+  if (template.language) {
+    fields.push(
+      slackField(
+        `*Ngôn ngữ:*\n\`${escapeSlackCode(template.language)}\`${template.category ? ` · Nhóm: ${escapeSlackMrkdwn(template.category)}` : ""}`
+      )
+    );
+  }
+
+  const blocks: SlackBlock[] = [
+    slackHeader(
+      `${headerIcon} ${headerPrefix}: ${truncatePlainText(template.title, 100)}`
+    ),
+    { type: "section", fields },
+  ];
+
+  const summaryOrPreview = template.summary || template.preview_text;
+  if (summaryOrPreview) {
+    blocks.push(
+      slackSection(
+        `*Tóm tắt / Nội dung chính:*\n${escapeSlackMrkdwn(truncatePlainText(summaryOrPreview, 600))}`
+      )
+    );
+  }
+
+  if (Array.isArray(template.placeholders) && template.placeholders.length > 0) {
+    const shown = template.placeholders
+      .slice(0, 12)
+      .map((p) => `\`${escapeSlackCode(truncatePlainText(p, 50))}\``)
+      .join(", ");
+    const extra =
+      template.placeholders.length > 12
+        ? ` _(+${template.placeholders.length - 12} trường khác)_`
+        : "";
+    blocks.push(
+      slackSection(
+        `🧩 *Các trường cần điền (${template.placeholders.length}):*\n${shown}${extra}`
+      )
+    );
+  }
+
+  if (Array.isArray(template.sections) && template.sections.length > 0) {
+    const sectionLines = template.sections
+      .slice(0, 6)
+      .map(
+        (sec, idx) =>
+          `${idx + 1}. *${escapeSlackMrkdwn(truncatePlainText(sec.heading, 90))}* (${sec.clauses.length} điều khoản)`
+      );
+    blocks.push(
+      slackSection(`📑 *Cấu trúc điều khoản chính:*\n${sectionLines.join("\n")}`)
+    );
+  }
+
+  const legalBasisLines: string[] = [];
+  if (
+    Array.isArray(template.curated_legal_bases) &&
+    template.curated_legal_bases.length > 0
+  ) {
+    for (const basis of template.curated_legal_bases.slice(0, 5)) {
+      const articlePart = basis.articles
+        ? ` (${escapeSlackMrkdwn(truncatePlainText(basis.articles, 60))})`
+        : "";
+      const linkPart = basis.doc_uri
+        ? ` — ${formatSlackLink(buildLuatAppUrl(basis.doc_uri), basis.doc_uri)}`
+        : "";
+      legalBasisLines.push(
+        `• *${escapeSlackMrkdwn(basis.doc_number)}*${articlePart}: ${escapeSlackMrkdwn(truncatePlainText(basis.title, 100))}${linkPart}`
+      );
+    }
+  } else if (
+    Array.isArray(template.legal_bases) &&
+    template.legal_bases.length > 0
+  ) {
+    for (const basis of template.legal_bases.slice(0, 5)) {
+      const basisStatus =
+        TEMPLATE_EFFECTIVENESS_LABELS[basis.effectiveness_status] ??
+        basis.effectiveness_status;
+      const linkPart = basis.doc_uri
+        ? ` — ${formatSlackLink(buildLuatAppUrl(basis.doc_uri), basis.doc_uri)}`
+        : "";
+      legalBasisLines.push(
+        `• *${escapeSlackMrkdwn(basis.doc_number)}* (${escapeSlackMrkdwn(basisStatus)}): ${escapeSlackMrkdwn(truncatePlainText(basis.doc_title, 100))}${linkPart}`
+      );
+    }
+  } else if (template.legal_basis_doc_number) {
+    const linkPart = template.legal_basis_doc_uri
+      ? ` — ${formatSlackLink(buildLuatAppUrl(template.legal_basis_doc_uri), template.legal_basis_doc_uri)}`
+      : "";
+    legalBasisLines.push(
+      `• *${escapeSlackMrkdwn(template.legal_basis_doc_number)}*${linkPart}`
+    );
+  }
+  if (legalBasisLines.length > 0) {
+    blocks.push(
+      slackSection(`📚 *Căn cứ pháp lý:*\n${legalBasisLines.join("\n")}`)
+    );
+  }
+
+  if (
+    Array.isArray(template.compliance_notes) &&
+    template.compliance_notes.length > 0
+  ) {
+    const noteLines = template.compliance_notes
+      .slice(0, 6)
+      .map(
+        (note) => `• ${escapeSlackMrkdwn(truncatePlainText(note, 220))}`
+      );
+    blocks.push(
+      slackSection(`🛡️ *Lưu ý tuân thủ:*\n${noteLines.join("\n")}`)
+    );
+  }
+
+  const safeDocxUrl = resolveSafeDocxDownloadUrl(
+    template.docx_download_path,
+    pinnedApiOrigin
+  );
+  const safeGovDownloadUrl = sanitizeOfficialGovDownloadUrl(
+    template.download_url
+  );
+  const safeGovSourceUrl = sanitizeOfficialGovDownloadUrl(template.source_url);
+  const luatTarget =
+    template.reader_node_uri ||
+    template.legal_basis_doc_uri ||
+    template.legal_basis_doc_number ||
+    template.title;
+
+  const buttonElements: Array<{
+    type: "button";
+    text: { type: "plain_text"; text: string; emoji?: boolean };
+    url: string;
+    style?: "primary" | "danger";
+  }> = [];
+
+  if (safeDocxUrl) {
+    buttonElements.push({
+      type: "button",
+      text: { type: "plain_text", text: "📥 Tải hợp đồng (.docx)", emoji: true },
+      url: safeDocxUrl,
+      style: "primary",
+    });
+  }
+  if (safeGovDownloadUrl) {
+    buttonElements.push({
+      type: "button",
+      text: { type: "plain_text", text: "📥 Tải biểu mẫu chính thức", emoji: true },
+      url: safeGovDownloadUrl,
+      ...(buttonElements.length === 0 ? { style: "primary" as const } : {}),
+    });
+  }
+  if (safeGovSourceUrl && safeGovSourceUrl !== safeGovDownloadUrl) {
+    buttonElements.push({
+      type: "button",
+      text: { type: "plain_text", text: "🏛️ Nguồn cơ quan nhà nước", emoji: true },
+      url: safeGovSourceUrl,
+    });
+  }
+  buttonElements.push({
+    type: "button",
+    text: { type: "plain_text", text: "Mở trên Luat.app", emoji: true },
+    url: buildLuatAppUrl(luatTarget),
+  });
+
+  blocks.push({ type: "actions", elements: buttonElements });
+
+  const hasUnverifiedExternalUrl =
+    (Boolean(template.download_url) && !safeGovDownloadUrl) ||
+    (Boolean(template.source_url) && !safeGovSourceUrl) ||
+    (Boolean(template.docx_download_path) && !safeDocxUrl);
+  const securityNote = hasUnverifiedExternalUrl
+    ? "🔒 _Một số đường dẫn tải ngoài chưa thuộc danh sách chính thức (*.gov.vn, vbpl.vn, quochoi.vn) hoặc không hợp lệ đã bị ẩn để bảo vệ người dùng._"
+    : undefined;
+
+  blocks.push(slackDisclaimerContext(securityNote));
+  return blocks;
+}
+
+function buildTemplateDetailLarkElements(
+  template: TemplateDetail,
+  pinnedApiOrigin: string
+): LarkCardElement[] {
+  const statusLabel =
+    TEMPLATE_EFFECTIVENESS_LABELS[template.effectiveness_status] ??
+    template.effectiveness_status;
+  const sourceLabel =
+    TEMPLATE_SOURCE_TYPE_LABELS[template.source_type] ?? template.source_type;
+
+  const fields: Array<{
+    is_short: boolean;
+    text: { tag: "lark_md"; content: string };
+  }> = [
+    {
+      is_short: true,
+      text: {
+        tag: "lark_md",
+        content: `**Mã biểu mẫu (ID):**\n\`${escapeLarkCode(template.id)}\``,
+      },
+    },
+    {
+      is_short: true,
+      text: {
+        tag: "lark_md",
+        content: `**Trạng thái hiệu lực:**\n${escapeLarkMarkdown(statusLabel)}`,
+      },
+    },
+    {
+      is_short: true,
+      text: {
+        tag: "lark_md",
+        content: `**Phân loại / Lĩnh vực:**\n${escapeLarkMarkdown(sourceLabel)} · ${escapeLarkMarkdown(truncatePlainText(template.domain, 60))}`,
+      },
+    },
+    {
+      is_short: true,
+      text: {
+        tag: "lark_md",
+        content: `**Mốc đối chiếu:**\n\`${escapeLarkCode(template.as_of_date)}\`${template.form_code ? ` · Mã: \`${escapeLarkCode(template.form_code)}\`` : ""}`,
+      },
+    },
+  ];
+  if (template.issuing_body) {
+    fields.push({
+      is_short: true,
+      text: {
+        tag: "lark_md",
+        content: `**Cơ quan ban hành:**\n${escapeLarkMarkdown(truncatePlainText(template.issuing_body, 100))}`,
+      },
+    });
+  }
+  if (template.language) {
+    fields.push({
+      is_short: true,
+      text: {
+        tag: "lark_md",
+        content: `**Ngôn ngữ:**\n\`${escapeLarkCode(template.language)}\`${template.category ? ` · Nhóm: ${escapeLarkMarkdown(template.category)}` : ""}`,
+      },
+    });
+  }
+
+  const elements: LarkCardElement[] = [{ tag: "div", fields }];
+
+  const summaryOrPreview = template.summary || template.preview_text;
+  if (summaryOrPreview) {
+    elements.push({
+      tag: "div",
+      text: {
+        tag: "lark_md",
+        content: `**Tóm tắt / Nội dung chính:**\n${escapeLarkMarkdown(truncatePlainText(summaryOrPreview, 600))}`,
+      },
+    });
+  }
+
+  if (Array.isArray(template.placeholders) && template.placeholders.length > 0) {
+    const shown = template.placeholders
+      .slice(0, 12)
+      .map((p) => `\`${escapeLarkCode(truncatePlainText(p, 50))}\``)
+      .join(", ");
+    const extra =
+      template.placeholders.length > 12
+        ? ` *(+${template.placeholders.length - 12} trường khác)*`
+        : "";
+    elements.push({
+      tag: "div",
+      text: {
+        tag: "lark_md",
+        content: `🧩 **Các trường cần điền (${template.placeholders.length}):**\n${shown}${extra}`,
+      },
+    });
+  }
+
+  if (Array.isArray(template.sections) && template.sections.length > 0) {
+    const sectionLines = template.sections
+      .slice(0, 6)
+      .map(
+        (sec, idx) =>
+          `${idx + 1}. **${escapeLarkMarkdown(truncatePlainText(sec.heading, 90))}** (${sec.clauses.length} điều khoản)`
+      );
+    elements.push({
+      tag: "div",
+      text: {
+        tag: "lark_md",
+        content: `📑 **Cấu trúc điều khoản chính:**\n${sectionLines.join("\n")}`,
+      },
+    });
+  }
+
+  const legalBasisLines: string[] = [];
+  if (
+    Array.isArray(template.curated_legal_bases) &&
+    template.curated_legal_bases.length > 0
+  ) {
+    for (const basis of template.curated_legal_bases.slice(0, 5)) {
+      const articlePart = basis.articles
+        ? ` (${escapeLarkMarkdown(truncatePlainText(basis.articles, 60))})`
+        : "";
+      const linkPart = basis.doc_uri
+        ? ` — ${formatLarkLink(buildLuatAppUrl(basis.doc_uri), basis.doc_uri)}`
+        : "";
+      legalBasisLines.push(
+        `• **${escapeLarkMarkdown(basis.doc_number)}**${articlePart}: ${escapeLarkMarkdown(truncatePlainText(basis.title, 100))}${linkPart}`
+      );
+    }
+  } else if (
+    Array.isArray(template.legal_bases) &&
+    template.legal_bases.length > 0
+  ) {
+    for (const basis of template.legal_bases.slice(0, 5)) {
+      const basisStatus =
+        TEMPLATE_EFFECTIVENESS_LABELS[basis.effectiveness_status] ??
+        basis.effectiveness_status;
+      const linkPart = basis.doc_uri
+        ? ` — ${formatLarkLink(buildLuatAppUrl(basis.doc_uri), basis.doc_uri)}`
+        : "";
+      legalBasisLines.push(
+        `• **${escapeLarkMarkdown(basis.doc_number)}** (${escapeLarkMarkdown(basisStatus)}): ${escapeLarkMarkdown(truncatePlainText(basis.doc_title, 100))}${linkPart}`
+      );
+    }
+  } else if (template.legal_basis_doc_number) {
+    const linkPart = template.legal_basis_doc_uri
+      ? ` — ${formatLarkLink(buildLuatAppUrl(template.legal_basis_doc_uri), template.legal_basis_doc_uri)}`
+      : "";
+    legalBasisLines.push(
+      `• **${escapeLarkMarkdown(template.legal_basis_doc_number)}**${linkPart}`
+    );
+  }
+  if (legalBasisLines.length > 0) {
+    elements.push({
+      tag: "div",
+      text: {
+        tag: "lark_md",
+        content: `📚 **Căn cứ pháp lý:**\n${legalBasisLines.join("\n")}`,
+      },
+    });
+  }
+
+  if (
+    Array.isArray(template.compliance_notes) &&
+    template.compliance_notes.length > 0
+  ) {
+    const noteLines = template.compliance_notes
+      .slice(0, 6)
+      .map(
+        (note) => `• ${escapeLarkMarkdown(truncatePlainText(note, 220))}`
+      );
+    elements.push({
+      tag: "div",
+      text: {
+        tag: "lark_md",
+        content: `🛡️ **Lưu ý tuân thủ:**\n${noteLines.join("\n")}`,
+      },
+    });
+  }
+
+  const safeDocxUrl = resolveSafeDocxDownloadUrl(
+    template.docx_download_path,
+    pinnedApiOrigin
+  );
+  const safeGovDownloadUrl = sanitizeOfficialGovDownloadUrl(
+    template.download_url
+  );
+  const safeGovSourceUrl = sanitizeOfficialGovDownloadUrl(template.source_url);
+  const luatTarget =
+    template.reader_node_uri ||
+    template.legal_basis_doc_uri ||
+    template.legal_basis_doc_number ||
+    template.title;
+
+  const actions: Array<{
+    tag: "button";
+    text: { tag: "plain_text"; content: string };
+    type?: "default" | "primary";
+    url: string;
+  }> = [];
+
+  if (safeDocxUrl) {
+    actions.push({
+      tag: "button",
+      text: { tag: "plain_text", content: "Tải hợp đồng (.docx)" },
+      type: "primary",
+      url: safeDocxUrl,
+    });
+  }
+  if (safeGovDownloadUrl) {
+    actions.push({
+      tag: "button",
+      text: { tag: "plain_text", content: "Tải biểu mẫu chính thức" },
+      type: actions.length === 0 ? "primary" : "default",
+      url: safeGovDownloadUrl,
+    });
+  }
+  if (safeGovSourceUrl && safeGovSourceUrl !== safeGovDownloadUrl) {
+    actions.push({
+      tag: "button",
+      text: { tag: "plain_text", content: "Nguồn cơ quan nhà nước" },
+      type: "default",
+      url: safeGovSourceUrl,
+    });
+  }
+  actions.push({
+    tag: "button",
+    text: { tag: "plain_text", content: "Mở trên Luat.app" },
+    type: actions.length === 0 ? "primary" : "default",
+    url: buildLuatAppUrl(luatTarget),
+  });
+
+  elements.push({ tag: "action", actions });
+
+  const hasUnverifiedExternalUrl =
+    (Boolean(template.download_url) && !safeGovDownloadUrl) ||
+    (Boolean(template.source_url) && !safeGovSourceUrl) ||
+    (Boolean(template.docx_download_path) && !safeDocxUrl);
+  const noteElements: Array<{ tag: "lark_md"; content: string }> = [
+    ...(hasUnverifiedExternalUrl
+      ? [
+          {
+            tag: "lark_md" as const,
+            content:
+              "🔒 Một số đường dẫn tải ngoài chưa thuộc danh sách chính thức (*.gov.vn, vbpl.vn, quochoi.vn) hoặc không hợp lệ đã bị ẩn.",
+          },
+        ]
+      : []),
+    { tag: "lark_md", content: LEGAL_DISCLAIMER_TEXT },
+  ];
+  elements.push({ tag: "note", elements: noteElements });
+
+  return elements;
+}
+
 /**
  * Builds a `https://luat.app` link for a query, document number, or canonical URI.
  */
@@ -674,15 +1429,17 @@ function formatEvidenceItemLark(item: EvidenceItem, index: number): string {
  */
 export function renderSlackCommandPayload(
   outcome: CommandOutcome,
-  secrets: ReadonlyArray<string | undefined> = []
+  secrets: ReadonlyArray<string | undefined> = [],
+  options?: { pinnedApiOrigin?: string }
 ): SlackBlockKitPayload {
+  const pinnedApiOrigin = options?.pinnedApiOrigin ?? DEFAULT_LAW_API_ORIGIN;
   let payload: SlackBlockKitPayload;
 
   switch (outcome.kind) {
     case "help":
       payload = {
         response_type: "ephemeral",
-        text: "Trợ lý Tra cứu Pháp luật Việt Nam (DOS / Luat.app) — /luat tra, /luat hieuluc, /luat xacminh, /luat anle, /luat mst, /luat hoadon",
+        text: "Trợ lý Tra cứu Pháp luật Việt Nam (DOS / Luat.app) — /luat tra, /luat hieuluc, /luat xacminh, /luat anle, /luat mst, /luat hoadon, /luat bieumau, /luat hopdong",
         blocks: [
           slackHeader("⚖️ Trợ lý Tra cứu Pháp luật Việt Nam (DOS / Luat.app)"),
           slackSection(
@@ -694,6 +1451,8 @@ export function renderSlackCommandPayload(
               `• \`/luat anle <từ khóa | slug>\` — Tra cứu hoặc xem chi tiết Án lệ TANDTC kèm nguồn \`anle.toaan.gov.vn\``,
               `• \`/luat mst <mã số thuế>\` — Rà soát rủi ro doanh nghiệp / nhà cung cấp theo MST (10, 10-3 hoặc 12 số CCCD)`,
               `• \`/luat hoadon <MST> <YYYY-MM-DD> [loại_hđ] [số_tiền_VND]\` — Kiểm tra rủi ro hóa đơn theo thời điểm (HOLD / PASS)`,
+              `• \`/luat bieumau <từ khóa | id>\` — Tra cứu biểu mẫu TTHC & phụ lục pháp lý chính thức (\`*.gov.vn\`, \`vbpl.vn\`, \`quochoi.vn\`)`,
+              `• \`/luat hopdong <từ khóa | curated:<slug>>\` — Tra cứu hợp đồng mẫu biên soạn sẵn kèm trường điền, lưu ý tuân thủ & tải \`.docx\``,
               `• \`/luat help\` — Xem hướng dẫn sử dụng`,
             ].join("\n")
           ),
@@ -706,6 +1465,8 @@ export function renderSlackCommandPayload(
               `• \`/luat anle tranh chấp hợp đồng đặt cọc\` hoặc \`/luat anle an-le-so-25-2018-al\``,
               `• \`/luat mst 0101234567\``,
               `• \`/luat hoadon 0101234567 2026-03-15 vat_einvoice 15000000\``,
+              `• \`/luat bieumau đăng ký doanh nghiệp\` hoặc \`/luat bieumau proc:1.001234\``,
+              `• \`/luat hopdong lao động\` hoặc \`/luat hopdong curated:hop-dong-lao-dong-khong-xac-dinh-thoi-han\``,
             ].join("\n")
           ),
           slackDisclaimerContext(`API: ${formatSlackLink(LUAT_API_MCP_URL, "luat.app/api-mcp")}`),
@@ -716,10 +1477,10 @@ export function renderSlackCommandPayload(
     case "guide":
       payload = {
         response_type: "ephemeral",
-        text: "Hãy dùng /luat tra, /luat hieuluc, /luat xacminh, /luat anle, /luat mst, hoặc /luat hoadon.",
+        text: "Hãy dùng /luat tra, /luat hieuluc, /luat xacminh, /luat anle, /luat mst, /luat hoadon, /luat bieumau, hoặc /luat hopdong.",
         blocks: [
           slackSection(
-            `💡 Hãy dùng lệnh \`/luat tra <nội dung>\`, \`/luat hieuluc <uri_hoặc_số_hiệu>\`, \`/luat xacminh <trích dẫn>\`, \`/luat anle <từ khóa|slug>\`, \`/luat mst <MST>\`, hoặc \`/luat hoadon <MST> <YYYY-MM-DD>\`. Gõ \`/luat help\` để xem ví dụ.`
+            `💡 Hãy dùng lệnh \`/luat tra <nội dung>\`, \`/luat hieuluc <uri_hoặc_số_hiệu>\`, \`/luat xacminh <trích dẫn>\`, \`/luat anle <từ khóa|slug>\`, \`/luat mst <MST>\`, \`/luat hoadon <MST> <YYYY-MM-DD>\`, \`/luat bieumau <từ khóa|id>\`, hoặc \`/luat hopdong <từ khóa|curated:slug>\`. Gõ \`/luat help\` để xem ví dụ.`
           ),
           slackDisclaimerContext(),
         ],
@@ -734,6 +1495,8 @@ export function renderSlackCommandPayload(
         anle: `ℹ️ *Cách dùng \`/luat anle\`:*\nNhập từ khóa tra cứu Án lệ TANDTC hoặc slug chi tiết.\nVí dụ: \`/luat anle tranh chấp hợp đồng đặt cọc\` hoặc \`/luat anle an-le-so-25-2018-al\``,
         mst: `ℹ️ *Cách dùng \`/luat mst\`:*\nNhập mã số thuế Việt Nam (10 số, 10-3 chi nhánh, hoặc 12 số CCCD hộ kinh doanh).\nVí dụ: \`/luat mst 0101234567\` hoặc \`/luat mst 0101234567-001\``,
         hoadon: `ℹ️ *Cách dùng \`/luat hoadon\`:*\nNhập \`<MST> <YYYY-MM-DD> [vat_einvoice|sales_einvoice|pos_cash_register] [số_tiền_VND]\`.\nVí dụ: \`/luat hoadon 0101234567 2026-03-15 vat_einvoice 15000000\``,
+        bieumau: `ℹ️ *Cách dùng \`/luat bieumau\`:*\nNhập từ khóa tìm kiếm biểu mẫu pháp lý hoặc mã biểu mẫu (\`proc:...\`, \`app:...\`, \`curated:...\`).\nVí dụ: \`/luat bieumau đăng ký doanh nghiệp\` hoặc \`/luat bieumau proc:1.001234\``,
+        hopdong: `ℹ️ *Cách dùng \`/luat hopdong\`:*\nNhập từ khóa tìm kiếm hợp đồng mẫu hoặc mã \`curated:<slug>\` để xem trường điền, lưu ý tuân thủ & tải \`.docx\`.\nVí dụ: \`/luat hopdong lao động\` hoặc \`/luat hopdong curated:hop-dong-lao-dong-khong-xac-dinh-thoi-han\``,
       };
       payload = {
         response_type: "ephemeral",
@@ -753,7 +1516,7 @@ export function renderSlackCommandPayload(
         text: `Lệnh không được hỗ trợ: ${safeCmd}`,
         blocks: [
           slackSection(
-            `❓ *Lệnh không được hỗ trợ:* \`${escapeSlackMrkdwn(safeCmd)}\`\nVui lòng dùng \`/luat tra\`, \`/luat hieuluc\`, \`/luat xacminh\`, \`/luat anle\`, \`/luat mst\`, \`/luat hoadon\` hoặc \`/luat help\`.`
+            `❓ *Lệnh không được hỗ trợ:* \`${escapeSlackMrkdwn(safeCmd)}\`\nVui lòng dùng \`/luat tra\`, \`/luat hieuluc\`, \`/luat xacminh\`, \`/luat anle\`, \`/luat mst\`, \`/luat hoadon\`, \`/luat bieumau\`, \`/luat hopdong\` hoặc \`/luat help\`.`
           ),
           slackDisclaimerContext(),
         ],
@@ -1308,6 +2071,124 @@ export function renderSlackCommandPayload(
       break;
     }
 
+    case "bieumau_search": {
+      const { query, result } = outcome;
+      const blocks: SlackBlock[] = [
+        slackHeader(`📄 Tra cứu biểu mẫu pháp lý: ${truncatePlainText(query, 90)}`),
+        {
+          type: "section",
+          fields: [
+            slackField(`*Tổng kết quả:*\n${result.pagination.total_items}`),
+            slackField(`*Mốc hiệu lực:*\n\`${escapeSlackCode(result.as_of_date)}\``),
+          ],
+        },
+      ];
+
+      if (result.items.length === 0) {
+        blocks.push(
+          slackSection(
+            `Không tìm thấy biểu mẫu phù hợp với truy vấn “${escapeSlackMrkdwn(truncatePlainText(query, 120))}”. Tra cứu thêm tại ${formatSlackLink(buildLuatAppUrl(query), "luat.app")}.`
+          )
+        );
+      } else {
+        for (const [idx, item] of result.items.slice(0, 5).entries()) {
+          blocks.push({ type: "divider" });
+          blocks.push(
+            slackSection(formatTemplateSummarySlack(item, idx, pinnedApiOrigin))
+          );
+        }
+        blocks.push(
+          slackSection(
+            `💡 _Gõ \`/luat bieumau <id>\` để xem chi tiết biểu mẫu và tải bản gốc chính thức._`
+          )
+        );
+      }
+
+      blocks.push(slackDisclaimerContext());
+      payload = {
+        response_type: "in_channel",
+        text: `Kết quả tra cứu biểu mẫu (${result.pagination.total_items}): ${truncatePlainText(query, 100)}`,
+        blocks,
+      };
+      break;
+    }
+
+    case "bieumau_detail": {
+      const { template } = outcome;
+      const statusLabel =
+        TEMPLATE_EFFECTIVENESS_LABELS[template.effectiveness_status] ??
+        template.effectiveness_status;
+      payload = {
+        response_type: "in_channel",
+        text: `Biểu mẫu ${template.id} (${statusLabel}): ${truncatePlainText(template.title, 100)}`,
+        blocks: buildTemplateDetailSlackBlocks(
+          template,
+          "bieumau",
+          pinnedApiOrigin
+        ),
+      };
+      break;
+    }
+
+    case "hopdong_search": {
+      const { query, result } = outcome;
+      const blocks: SlackBlock[] = [
+        slackHeader(`📝 Tra cứu hợp đồng mẫu: ${truncatePlainText(query, 90)}`),
+        {
+          type: "section",
+          fields: [
+            slackField(`*Tổng kết quả:*\n${result.pagination.total_items}`),
+            slackField(`*Mốc hiệu lực:*\n\`${escapeSlackCode(result.as_of_date)}\``),
+          ],
+        },
+      ];
+
+      if (result.items.length === 0) {
+        blocks.push(
+          slackSection(
+            `Không tìm thấy hợp đồng mẫu phù hợp với truy vấn “${escapeSlackMrkdwn(truncatePlainText(query, 120))}”. Tra cứu thêm tại ${formatSlackLink(buildLuatAppUrl(query), "luat.app")}.`
+          )
+        );
+      } else {
+        for (const [idx, item] of result.items.slice(0, 5).entries()) {
+          blocks.push({ type: "divider" });
+          blocks.push(
+            slackSection(formatTemplateSummarySlack(item, idx, pinnedApiOrigin))
+          );
+        }
+        blocks.push(
+          slackSection(
+            `💡 _Gõ \`/luat hopdong curated:<slug>\` để xem đầy đủ trường điền, lưu ý tuân thủ và tải file \`.docx\`._`
+          )
+        );
+      }
+
+      blocks.push(slackDisclaimerContext());
+      payload = {
+        response_type: "in_channel",
+        text: `Kết quả tra cứu hợp đồng mẫu (${result.pagination.total_items}): ${truncatePlainText(query, 100)}`,
+        blocks,
+      };
+      break;
+    }
+
+    case "hopdong_detail": {
+      const { template } = outcome;
+      const statusLabel =
+        TEMPLATE_EFFECTIVENESS_LABELS[template.effectiveness_status] ??
+        template.effectiveness_status;
+      payload = {
+        response_type: "in_channel",
+        text: `Hợp đồng mẫu ${template.id} (${statusLabel}): ${truncatePlainText(template.title, 100)}`,
+        blocks: buildTemplateDetailSlackBlocks(
+          template,
+          "hopdong",
+          pinnedApiOrigin
+        ),
+      };
+      break;
+    }
+
     case "error":
       payload = {
         response_type: "ephemeral",
@@ -1330,8 +2211,10 @@ export function renderSlackCommandPayload(
  */
 export function renderLarkCommandCard(
   outcome: CommandOutcome,
-  secrets: ReadonlyArray<string | undefined> = []
+  secrets: ReadonlyArray<string | undefined> = [],
+  options?: { pinnedApiOrigin?: string }
 ): LarkInteractiveCardPayload {
+  const pinnedApiOrigin = options?.pinnedApiOrigin ?? DEFAULT_LAW_API_ORIGIN;
   let payload: LarkInteractiveCardPayload;
 
   switch (outcome.kind) {
@@ -1360,6 +2243,8 @@ export function renderLarkCommandCard(
                   `• \`/anle <từ khóa | slug>\` — Tra cứu hoặc xem chi tiết Án lệ TANDTC kèm nguồn \`anle.toaan.gov.vn\``,
                   `• \`/mst <mã số thuế>\` — Rà soát rủi ro doanh nghiệp / nhà cung cấp theo MST (10, 10-3 hoặc 12 số CCCD)`,
                   `• \`/hoadon <MST> <YYYY-MM-DD> [loại_hđ] [số_tiền_VND]\` — Kiểm tra rủi ro hóa đơn theo thời điểm (HOLD / PASS)`,
+                  `• \`/bieumau <từ khóa | id>\` — Tra cứu biểu mẫu TTHC & phụ lục pháp lý chính thức (\`*.gov.vn\`, \`vbpl.vn\`, \`quochoi.vn\`)`,
+                  `• \`/hopdong <từ khóa | curated:<slug>>\` — Tra cứu hợp đồng mẫu biên soạn sẵn kèm trường điền, lưu ý tuân thủ & tải \`.docx\``,
                   `• \`/help\` — Xem hướng dẫn sử dụng`,
                 ].join("\n"),
               },
@@ -1404,7 +2289,7 @@ export function renderLarkCommandCard(
               tag: "div",
               text: {
                 tag: "lark_md",
-                content: `Hãy dùng lệnh \`/tra <nội dung>\`, \`/hieuluc <uri_hoặc_số_hiệu>\`, \`/xacminh <trích dẫn>\`, \`/anle <từ khóa|slug>\`, \`/mst <MST>\`, hoặc \`/hoadon <MST> <YYYY-MM-DD>\`. Nhắn \`/help\` để xem ví dụ.`,
+                content: `Hãy dùng lệnh \`/tra <nội dung>\`, \`/hieuluc <uri_hoặc_số_hiệu>\`, \`/xacminh <trích dẫn>\`, \`/anle <từ khóa|slug>\`, \`/mst <MST>\`, \`/hoadon <MST> <YYYY-MM-DD>\`, \`/bieumau <từ khóa|id>\`, hoặc \`/hopdong <từ khóa|curated:slug>\`. Nhắn \`/help\` để xem ví dụ.`,
               },
             },
             {
@@ -1424,6 +2309,8 @@ export function renderLarkCommandCard(
         anle: `**Cách dùng \`/anle\`:** Nhập từ khóa tra cứu Án lệ TANDTC hoặc slug chi tiết.\nVí dụ: \`/anle tranh chấp hợp đồng đặt cọc\` hoặc \`/anle an-le-so-25-2018-al\``,
         mst: `**Cách dùng \`/mst\`:** Nhập mã số thuế Việt Nam (10 số, 10-3 chi nhánh, hoặc 12 số CCCD hộ kinh doanh).\nVí dụ: \`/mst 0101234567\` hoặc \`/mst 0101234567-001\``,
         hoadon: `**Cách dùng \`/hoadon\`:** Nhập \`<MST> <YYYY-MM-DD> [vat_einvoice|sales_einvoice|pos_cash_register] [số_tiền_VND]\`.\nVí dụ: \`/hoadon 0101234567 2026-03-15 vat_einvoice 15000000\``,
+        bieumau: `**Cách dùng \`/bieumau\`:** Nhập từ khóa tìm kiếm biểu mẫu pháp lý hoặc mã biểu mẫu (\`proc:...\`, \`app:...\`, \`curated:...\`).\nVí dụ: \`/bieumau đăng ký doanh nghiệp\` hoặc \`/bieumau proc:1.001234\``,
+        hopdong: `**Cách dùng \`/hopdong\`:** Nhập từ khóa tìm kiếm hợp đồng mẫu hoặc mã \`curated:<slug>\` để xem trường điền, lưu ý tuân thủ & tải \`.docx\`.\nVí dụ: \`/hopdong lao động\` hoặc \`/hopdong curated:hop-dong-lao-dong-khong-xac-dinh-thoi-han\``,
       };
       payload = {
         msg_type: "interactive",
@@ -1466,7 +2353,7 @@ export function renderLarkCommandCard(
               tag: "div",
               text: {
                 tag: "lark_md",
-                content: `Lệnh \`${escapeLarkCode(escapeLarkMarkdown(safeCmd))}\` chưa được hỗ trợ. Vui lòng dùng \`/tra\`, \`/hieuluc\`, \`/xacminh\`, \`/anle\`, \`/mst\`, \`/hoadon\` hoặc \`/help\`.`,
+                content: `Lệnh \`${escapeLarkCode(escapeLarkMarkdown(safeCmd))}\` chưa được hỗ trợ. Vui lòng dùng \`/tra\`, \`/hieuluc\`, \`/xacminh\`, \`/anle\`, \`/mst\`, \`/hoadon\`, \`/bieumau\`, \`/hopdong\` hoặc \`/help\`.`,
               },
             },
             {
@@ -2377,6 +3264,204 @@ export function renderLarkCommandCard(
             },
           },
           elements,
+        },
+      };
+      break;
+    }
+
+    case "bieumau_search": {
+      const { query, result } = outcome;
+      const elements: LarkCardElement[] = [
+        {
+          tag: "div",
+          fields: [
+            {
+              is_short: true,
+              text: {
+                tag: "lark_md",
+                content: `**Tổng kết quả:**\n${result.pagination.total_items}`,
+              },
+            },
+            {
+              is_short: true,
+              text: {
+                tag: "lark_md",
+                content: `**Mốc hiệu lực:**\n\`${escapeLarkCode(result.as_of_date)}\``,
+              },
+            },
+          ],
+        },
+      ];
+
+      if (result.items.length === 0) {
+        elements.push({
+          tag: "div",
+          text: {
+            tag: "lark_md",
+            content: `Không tìm thấy biểu mẫu phù hợp với truy vấn “${escapeLarkMarkdown(truncatePlainText(query, 120))}”. Tra cứu thêm tại ${formatLarkLink(buildLuatAppUrl(query), "luat.app")}.`,
+          },
+        });
+      } else {
+        for (const [idx, item] of result.items.slice(0, 5).entries()) {
+          elements.push({ tag: "hr" });
+          elements.push({
+            tag: "div",
+            text: {
+              tag: "lark_md",
+              content: formatTemplateSummaryLark(item, idx, pinnedApiOrigin),
+            },
+          });
+        }
+        elements.push({
+          tag: "div",
+          text: {
+            tag: "lark_md",
+            content: `💡 *Gõ \`/bieumau <id>\` để xem chi tiết biểu mẫu và tải bản gốc chính thức.*`,
+          },
+        });
+      }
+
+      elements.push({
+        tag: "note",
+        elements: [{ tag: "lark_md", content: LEGAL_DISCLAIMER_TEXT }],
+      });
+
+      payload = {
+        msg_type: "interactive",
+        card: {
+          config: { wide_screen_mode: true },
+          header: {
+            template: "blue",
+            title: {
+              tag: "plain_text",
+              content: truncatePlainText(
+                `📄 Tra cứu biểu mẫu: ${query}`,
+                96
+              ),
+            },
+          },
+          elements,
+        },
+      };
+      break;
+    }
+
+    case "bieumau_detail": {
+      const { template } = outcome;
+      payload = {
+        msg_type: "interactive",
+        card: {
+          config: { wide_screen_mode: true },
+          header: {
+            template: getTemplateCardColor(template.effectiveness_status),
+            title: {
+              tag: "plain_text",
+              content: truncatePlainText(
+                `📄 Biểu mẫu: ${template.title}`,
+                96
+              ),
+            },
+          },
+          elements: buildTemplateDetailLarkElements(template, pinnedApiOrigin),
+        },
+      };
+      break;
+    }
+
+    case "hopdong_search": {
+      const { query, result } = outcome;
+      const elements: LarkCardElement[] = [
+        {
+          tag: "div",
+          fields: [
+            {
+              is_short: true,
+              text: {
+                tag: "lark_md",
+                content: `**Tổng kết quả:**\n${result.pagination.total_items}`,
+              },
+            },
+            {
+              is_short: true,
+              text: {
+                tag: "lark_md",
+                content: `**Mốc hiệu lực:**\n\`${escapeLarkCode(result.as_of_date)}\``,
+              },
+            },
+          ],
+        },
+      ];
+
+      if (result.items.length === 0) {
+        elements.push({
+          tag: "div",
+          text: {
+            tag: "lark_md",
+            content: `Không tìm thấy hợp đồng mẫu phù hợp với truy vấn “${escapeLarkMarkdown(truncatePlainText(query, 120))}”. Tra cứu thêm tại ${formatLarkLink(buildLuatAppUrl(query), "luat.app")}.`,
+          },
+        });
+      } else {
+        for (const [idx, item] of result.items.slice(0, 5).entries()) {
+          elements.push({ tag: "hr" });
+          elements.push({
+            tag: "div",
+            text: {
+              tag: "lark_md",
+              content: formatTemplateSummaryLark(item, idx, pinnedApiOrigin),
+            },
+          });
+        }
+        elements.push({
+          tag: "div",
+          text: {
+            tag: "lark_md",
+            content: `💡 *Gõ \`/hopdong curated:<slug>\` để xem đầy đủ trường điền, lưu ý tuân thủ và tải file \`.docx\`.*`,
+          },
+        });
+      }
+
+      elements.push({
+        tag: "note",
+        elements: [{ tag: "lark_md", content: LEGAL_DISCLAIMER_TEXT }],
+      });
+
+      payload = {
+        msg_type: "interactive",
+        card: {
+          config: { wide_screen_mode: true },
+          header: {
+            template: "blue",
+            title: {
+              tag: "plain_text",
+              content: truncatePlainText(
+                `📝 Tra cứu hợp đồng mẫu: ${query}`,
+                96
+              ),
+            },
+          },
+          elements,
+        },
+      };
+      break;
+    }
+
+    case "hopdong_detail": {
+      const { template } = outcome;
+      payload = {
+        msg_type: "interactive",
+        card: {
+          config: { wide_screen_mode: true },
+          header: {
+            template: getTemplateCardColor(template.effectiveness_status),
+            title: {
+              tag: "plain_text",
+              content: truncatePlainText(
+                `📝 Hợp đồng mẫu: ${template.title}`,
+                96
+              ),
+            },
+          },
+          elements: buildTemplateDetailLarkElements(template, pinnedApiOrigin),
         },
       };
       break;

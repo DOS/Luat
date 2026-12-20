@@ -83,6 +83,7 @@ export interface SlackLarkServerOptions {
   getTodayIsoDate?: () => string;
   useSlackResponseUrl?: boolean;
   allowArbitrarySlackResponseUrl?: boolean;
+  pinnedApiOrigin?: string;
   fetchImpl?: typeof globalThis.fetch;
   secrets?: ReadonlyArray<string | undefined>;
   onLegalWatchEvent?: (
@@ -131,6 +132,7 @@ export function createSlackLarkServerHandler(
     toleranceSeconds: options.toleranceSeconds,
     nowSeconds: options.nowSeconds,
     getTodayIsoDate: options.getTodayIsoDate,
+    pinnedApiOrigin: options.pinnedApiOrigin,
     secrets,
     useResponseUrl: options.useSlackResponseUrl ?? true,
     allowArbitraryResponseUrl: options.allowArbitrarySlackResponseUrl,
@@ -150,6 +152,7 @@ export function createSlackLarkServerHandler(
     toleranceSeconds: options.toleranceSeconds,
     nowSeconds: options.nowSeconds,
     getTodayIsoDate: options.getTodayIsoDate,
+    pinnedApiOrigin: options.pinnedApiOrigin,
     secrets,
     onError: options.onError,
   });
@@ -402,6 +405,7 @@ async function main(): Promise<void> {
       larkWebhookSender: config.larkBotWebhookUrl ? larkClient : undefined,
       larkBotOpenId: config.larkBotOpenId,
       useSlackResponseUrl: config.slackUseResponseUrl,
+      pinnedApiOrigin: config.dosLawBaseUrl,
       slackCommandsPath: config.slackCommandsPath,
       larkEventsPath: config.larkEventsPath,
       dosLegalWebhookPath: config.dosLegalWebhookPath,

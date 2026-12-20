@@ -12,7 +12,7 @@ Máy chủ HTTP hợp nhất, không phụ thuộc thư viện ngoài (chỉ dù
 
 | Endpoint | Nền tảng / Giao thức | Bảo mật & Khả năng xử lý |
 |---|---|---|
-| `POST /slack/commands` | Slack Slash Command (`/luat`) | Xác thực `X-Slack-Signature` (`v0=` HMAC-SHA256) + `X-Slack-Request-Timestamp` (±5 phút) constant-time; phản hồi trong 3s qua `response_url` bất đồng bộ (mặc định khi có `response_url`) hoặc Slack Block Kit trực tiếp (`tra`, `hieuluc`, `xacminh`, `anle`, `mst`, `hoadon`, `help`) |
+| `POST /slack/commands` | Slack Slash Command (`/luat`) | Xác thực `X-Slack-Signature` (`v0=` HMAC-SHA256) + `X-Slack-Request-Timestamp` (±5 phút) constant-time; phản hồi trong 3s qua `response_url` bất đồng bộ (mặc định khi có `response_url`) hoặc Slack Block Kit trực tiếp (`tra`, `hieuluc`, `xacminh`, `anle`, `mst`, `hoadon`, `bieumau`, `hopdong`, `help`) |
 | `POST /lark/events` | Lark / Feishu Event Subscription | Xác thực `X-Lark-Signature` (`sha256(timestamp + nonce + encryptKey + rawBody)`, chống phát lại ±5 phút khi bật `LARK_ENCRYPT_KEY`) và/hoặc `Verification Token`, hỗ trợ giải mã AES-256-CBC `encrypt`, `url_verification`, chống trùng `event_id` (cả đang xử lý lẫn đã xong) và trả lời Interactive Card cho `im.message.receive_v1` (cần `LARK_APP_ID` + `LARK_APP_SECRET`) |
 | `POST /webhooks/dos-law` | DOS Legal Watch Webhooks | Dùng `verifyWebhookSignature` từ `@dos.ai/law` (chống phát lại ±5 phút + idempotent `delivery_id`), chuyển tiếp cảnh báo **Slack Block Kit** và **Lark Interactive Card** cho đủ 5 loại sự kiện |
 | `GET /`, `GET /healthz` | Kiểm tra trạng thái | Trả về `200 {"ok":true,"service":"slack-lark-law-bot"}` |
@@ -28,6 +28,8 @@ Máy chủ HTTP hợp nhất, không phụ thuộc thư viện ngoài (chỉ dù
 | `/luat anle <từ khóa \| slug>` | `searchCaseLawPrecedents` / `getCaseLawPrecedent` | Tra cứu hoặc xem chi tiết Án lệ TANDTC kèm trạng thái (`active`, `superseded`, `revoked`), liên kết chính thức `https://anle.toaan.gov.vn/` và lưu ý thứ bậc pháp lý |
 | `/luat mst <mã số thuế>` | `client.checkBusinessRisk(...)` | Rà soát rủi ro doanh nghiệp / nhà cung cấp theo MST Việt Nam (10 số, 10-3 chi nhánh hoặc 12 số CCCD) kèm nhãn fail-closed `HOLD` / `PASS` và liên kết CQT |
 | `/luat hoadon <MST> <YYYY-MM-DD> [loại_hđ] [số_tiền_VND]` | `client.checkInvoiceVendorRisk(...)` | Kiểm tra rủi ro hóa đơn theo thời điểm, bảo toàn `issued_before_notice`, ngưỡng thanh toán Gate 4, danh mục hồ sơ giải trình và nhãn fail-closed `HOLD` / `PASS` |
+| `/luat bieumau <từ khóa \| id>` | `client.listTemplates(...)` / `client.getTemplate(...)` | Tra cứu biểu mẫu TTHC & phụ lục pháp lý (`GET /v1/law/templates`) hoặc xem chi tiết theo mã (`proc:...`, `app:...`, `curated:...`), chỉ hiển thị nút/liên kết tải chính thức đã kiểm duyệt thuộc `*.gov.vn`, `vbpl.vn`, `quochoi.vn` (HTTPS, cổng mặc định, không userinfo/ký tự điều khiển) |
+| `/luat hopdong <từ khóa \| curated:<slug>>` | `client.listTemplates({ source_type: "curated_contract", ... })` / `client.getTemplate(...)` | Tra cứu hợp đồng mẫu biên soạn sẵn hoặc xem chi tiết `curated:<slug>` kèm trường điền, căn cứ pháp lý, lưu ý tuân thủ và nút tải `.docx` an toàn được xác thực chặt theo `^/v1/law/templates/curated:<slug>/docx$` trên origin API đã ghim |
 
 ---
 

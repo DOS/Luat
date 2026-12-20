@@ -11,12 +11,16 @@ import type {
   CheckInvoiceVendorRiskResponse,
   DosLawApiError as DosLawApiErrorType,
   EvidencePack,
+  TemplateDetail,
+  TemplatesListResponse,
   VerifyCitationResponse,
   WebhookEvent,
 } from "@dos.ai/law";
 import {
   executeLawCommand,
   isCaseLawSlugInput,
+  isCuratedTemplateIdInput,
+  isTemplateIdInput,
   parseCitationInput,
   parseInvoiceCommandArgs,
   parseLawCommand,
@@ -32,8 +36,10 @@ import {
   formatSlackLegalWatchPayload,
   renderLarkCommandCard,
   renderSlackCommandPayload,
+  resolveSafeDocxDownloadUrl,
   sanitizeAnleSourceUrl,
   sanitizeHttpUrl,
+  sanitizeOfficialGovDownloadUrl,
   type LarkInteractiveCardPayload,
   type SlackBlockKitPayload,
 } from "../src/format.ts";
@@ -287,6 +293,142 @@ function makeInvoiceVendorRiskResponse(
   };
 }
 
+function makeTemplatesListResponse(
+  overrides?: Partial<TemplatesListResponse>
+): TemplatesListResponse {
+  return {
+    items: [
+      {
+        id: "proc:1.001234",
+        title: "Giấy đề nghị đăng ký doanh nghiệp Công ty TNHH một thành viên",
+        form_code: "Phụ lục I-2",
+        source_type: "procedure_attachment",
+        domain: "doanh-nghiep",
+        issuing_body: "Bộ Kế hoạch và Đầu tư",
+        legal_basis_doc_uri: "vn/tt/2021/01-tt-bkHDt",
+        legal_basis_doc_number: "01/2021/TT-BKHĐT",
+        effectiveness_status: "valid",
+        download_url: "https://dichvucong.gov.vn/p/home/dvc-bieu-mau-i-2.docx",
+        file_type: "docx",
+        reader_node_uri: "vn/tt/2021/01-tt-bkHDt",
+        procedure_code: "1.001234",
+        updated_at: "2026-01-10T00:00:00Z",
+      },
+    ],
+    pagination: {
+      page: 1,
+      limit: 5,
+      total_items: 1,
+      total_pages: 1,
+    },
+    as_of_date: "2026-03-15",
+    filters: {
+      q: "đăng ký doanh nghiệp",
+      domain: null,
+      source_type: "all",
+      status: "all",
+    },
+    available_domains: ["doanh-nghiep", "lao-dong"],
+    ...overrides,
+  };
+}
+
+function makeTemplateDetail(
+  overrides?: Partial<TemplateDetail>
+): TemplateDetail {
+  return {
+    id: "proc:1.001234",
+    title: "Giấy đề nghị đăng ký doanh nghiệp Công ty TNHH một thành viên",
+    form_code: "Phụ lục I-2",
+    source_type: "procedure_attachment",
+    domain: "doanh-nghiep",
+    issuing_body: "Bộ Kế hoạch và Đầu tư",
+    legal_basis_doc_uri: "vn/tt/2021/01-tt-bkhdt",
+    legal_basis_doc_number: "01/2021/TT-BKHĐT",
+    effectiveness_status: "valid",
+    download_url: "https://dichvucong.gov.vn/p/home/dvc-bieu-mau-i-2.docx",
+    file_type: "docx",
+    reader_node_uri: "vn/tt/2021/01-tt-bkhdt",
+    procedure_code: "1.001234",
+    updated_at: "2026-01-10T00:00:00Z",
+    as_of_date: "2026-03-15",
+    file_name: "phu-luc-i-2.docx",
+    component_name: "Hồ sơ đăng ký doanh nghiệp",
+    preview_text:
+      "Kính gửi: Phòng Đăng ký kinh doanh tỉnh, thành phố trực thuộc Trung ương.",
+    legal_bases: [
+      {
+        doc_uri: "vn/tt/2021/01-tt-bkhdt",
+        doc_number: "01/2021/TT-BKHĐT",
+        doc_title: "Thông tư hướng dẫn về đăng ký doanh nghiệp",
+        effectiveness_status: "valid",
+      },
+    ],
+    source_url: "https://vbpl.vn/TW/Pages/vbpq-toanvan.aspx?ItemID=147000",
+    ...overrides,
+  };
+}
+
+function makeCuratedContractDetail(
+  overrides?: Partial<TemplateDetail>
+): TemplateDetail {
+  return {
+    id: "curated:hop-dong-lao-dong-khong-xac-dinh-thoi-han",
+    title: "Hợp đồng lao động không xác định thời hạn (BLLĐ 2019)",
+    form_code: null,
+    source_type: "curated_contract",
+    domain: "lao-dong",
+    issuing_body: null,
+    legal_basis_doc_uri: "vn/luat/2019/45-2019-qh14",
+    legal_basis_doc_number: "45/2019/QH14",
+    effectiveness_status: "valid",
+    download_url: null,
+    file_type: "docx",
+    reader_node_uri: "vn/luat/2019/45-2019-qh14",
+    procedure_code: null,
+    language: "vi",
+    category: "lao-dong-nhan-su",
+    summary:
+      "Mẫu hợp đồng lao động không xác định thời hạn tuân thủ Điều 21 Bộ luật Lao động 2019.",
+    placeholders: [
+      "TEN_CONG_TY",
+      "MA_SO_THUE",
+      "HO_TEN_NGUOI_LAO_DONG",
+      "SO_CCCD",
+      "MUC_LUONG_CO_BAN",
+      "NGAY_HIEU_LUC",
+    ],
+    sections: [
+      { heading: "Điều 1. Công việc và địa điểm làm việc", clauses: ["1.1", "1.2"] },
+      { heading: "Điều 2. Thời hạn hợp đồng và thử việc", clauses: ["2.1"] },
+      { heading: "Điều 3. Tiền lương, phụ cấp và BHXH", clauses: ["3.1", "3.2", "3.3"] },
+    ],
+    curated_legal_bases: [
+      {
+        doc_uri: "vn/luat/2019/45-2019-qh14",
+        doc_number: "45/2019/QH14",
+        title: "Bộ luật Lao động 2019",
+        articles: "Điều 13, 20, 21",
+        verified_in_corpus: true,
+      },
+    ],
+    compliance_notes: [
+      "Mức lương không được thấp hơn mức lương tối thiểu vùng hiện hành.",
+      "Phải đóng BHXH bắt buộc ngay từ tháng đầu tiên ký hợp đồng từ đủ 01 tháng trở lên.",
+    ],
+    docx_download_path:
+      "/v1/law/templates/curated:hop-dong-lao-dong-khong-xac-dinh-thoi-han/docx",
+    updated_at: "2026-03-01T00:00:00Z",
+    as_of_date: "2026-03-15",
+    file_name: "hop-dong-lao-dong-khong-xac-dinh-thoi-han.docx",
+    component_name: null,
+    preview_text: null,
+    legal_bases: [],
+    source_url: null,
+    ...overrides,
+  };
+}
+
 function createMockLawClient(partial?: Partial<LawApiClient>): LawApiClient {
   return {
     searchLaws: partial?.searchLaws ?? (async () => makeEvidencePack()),
@@ -303,6 +445,26 @@ function createMockLawClient(partial?: Partial<LawApiClient>): LawApiClient {
     checkInvoiceVendorRisk:
       partial?.checkInvoiceVendorRisk ??
       (async () => makeInvoiceVendorRiskResponse()),
+    listTemplates:
+      partial?.listTemplates ??
+      (async (params) =>
+        params?.source_type === "curated_contract"
+          ? makeTemplatesListResponse({
+              items: [makeCuratedContractDetail()],
+              filters: {
+                q: params.q ?? null,
+                domain: null,
+                source_type: "curated_contract",
+                status: "all",
+              },
+            })
+          : makeTemplatesListResponse()),
+    getTemplate:
+      partial?.getTemplate ??
+      (async (id) =>
+        id.startsWith("curated:")
+          ? makeCuratedContractDetail({ id })
+          : makeTemplateDetail({ id })),
   };
 }
 
@@ -1753,6 +1915,515 @@ test("HTTP server routes /luat anle, /luat mst, and /luat hoadon on both Slack a
     assert.ok(JSON.stringify(larkReplies[0]!.card).includes("anle.toaan.gov.vn"));
     assert.ok(JSON.stringify(larkReplies[1]!.card).includes("PASS"));
     assert.ok(JSON.stringify(larkReplies[2]!.card).includes("PASS"));
+  } finally {
+    await new Promise<void>((r) => server.close(() => r()));
+  }
+});
+
+test("template ID validators, official .gov.vn/vbpl.vn/quochoi.vn URL sanitizer, and pinned .docx resolver fail closed", () => {
+  // Valid IDs
+  assert.equal(isTemplateIdInput("proc:1.001234"), true);
+  assert.equal(isTemplateIdInput("app:nd-01-2021_phu-luc-1"), true);
+  assert.equal(
+    isTemplateIdInput("curated:hop-dong-lao-dong-khong-xac-dinh-thoi-han"),
+    true
+  );
+  assert.equal(isCuratedTemplateIdInput("curated:nda-song-ngu"), true);
+
+  // Invalid IDs
+  assert.equal(isTemplateIdInput("đăng ký doanh nghiệp"), false);
+  assert.equal(isTemplateIdInput("proc:../etc/passwd"), false);
+  assert.equal(isTemplateIdInput("curated:Upper_Case"), false);
+  assert.equal(isCuratedTemplateIdInput("curated:"), false);
+  assert.equal(isCuratedTemplateIdInput("proc:1.001234"), false);
+  assert.equal(isCuratedTemplateIdInput("curated:a\nb"), false);
+  assert.equal(isCuratedTemplateIdInput(`curated:${"a".repeat(125)}`), false);
+
+  // Official government URL sanitizer
+  assert.equal(
+    sanitizeOfficialGovDownloadUrl(
+      "https://dichvucong.gov.vn/p/home/dvc-bieu-mau.docx"
+    ),
+    "https://dichvucong.gov.vn/p/home/dvc-bieu-mau.docx"
+  );
+  assert.equal(
+    sanitizeOfficialGovDownloadUrl("https://vbpl.vn/TW/Pages/doc.aspx"),
+    "https://vbpl.vn/TW/Pages/doc.aspx"
+  );
+  assert.equal(
+    sanitizeOfficialGovDownloadUrl("https://www.quochoi.vn/vanban/1.pdf"),
+    "https://www.quochoi.vn/vanban/1.pdf"
+  );
+  assert.equal(
+    sanitizeOfficialGovDownloadUrl("https://thuedientu.gdt.gov.vn:443/form.doc"),
+    "https://thuedientu.gdt.gov.vn/form.doc"
+  );
+
+  // Rejected unverified/malicious URLs
+  assert.equal(
+    sanitizeOfficialGovDownloadUrl("http://dichvucong.gov.vn/form.docx"),
+    null
+  );
+  assert.equal(sanitizeOfficialGovDownloadUrl("https://gov.vn/form.docx"), null);
+  assert.equal(
+    sanitizeOfficialGovDownloadUrl("https://evil-gov.vn/form.docx"),
+    null
+  );
+  assert.equal(
+    sanitizeOfficialGovDownloadUrl("https://dichvucong.gov.vn.evil.com/form.docx"),
+    null
+  );
+  assert.equal(
+    sanitizeOfficialGovDownloadUrl("https://vbpl.vn.evil.com/doc"),
+    null
+  );
+  assert.equal(
+    sanitizeOfficialGovDownloadUrl("https://thuvienphapluat.vn/mau.docx"),
+    null
+  );
+  assert.equal(
+    sanitizeOfficialGovDownloadUrl("https://dichvucong.gov.vn:8443/form.docx"),
+    null
+  );
+  assert.equal(
+    sanitizeOfficialGovDownloadUrl(
+      "https://user:pass@dichvucong.gov.vn/form.docx"
+    ),
+    null
+  );
+  assert.equal(
+    sanitizeOfficialGovDownloadUrl("https://dichvucong.gov.vn/form\r\n.docx"),
+    null
+  );
+  assert.equal(
+    sanitizeOfficialGovDownloadUrl("https://dichvucong.gov.vn/form with space"),
+    null
+  );
+  assert.equal(sanitizeOfficialGovDownloadUrl("javascript:alert(1)"), null);
+
+  // Pinned .docx resolver
+  assert.equal(
+    resolveSafeDocxDownloadUrl(
+      "/v1/law/templates/curated:hop-dong-lao-dong/docx"
+    ),
+    "https://api.dos.ai/v1/law/templates/curated:hop-dong-lao-dong/docx"
+  );
+  assert.equal(
+    resolveSafeDocxDownloadUrl(
+      "/v1/law/templates/curated:nda-song-ngu/docx",
+      "https://staging.dos.ai/v1/law"
+    ),
+    "https://staging.dos.ai/v1/law/templates/curated:nda-song-ngu/docx"
+  );
+  assert.equal(
+    resolveSafeDocxDownloadUrl(
+      "https://evil.com/v1/law/templates/curated:nda/docx"
+    ),
+    null
+  );
+  assert.equal(
+    resolveSafeDocxDownloadUrl(
+      "//evil.com/v1/law/templates/curated:nda/docx"
+    ),
+    null
+  );
+  assert.equal(
+    resolveSafeDocxDownloadUrl(
+      "/v1/law/templates/curated:nda/docx?redirect=https://evil.com"
+    ),
+    null
+  );
+  assert.equal(
+    resolveSafeDocxDownloadUrl("/v1/law/templates/curated:nda/docx#hash"),
+    null
+  );
+  assert.equal(
+    resolveSafeDocxDownloadUrl("/v1/law/templates/proc:1.001234/docx"),
+    null
+  );
+  assert.equal(
+    resolveSafeDocxDownloadUrl("/v1/law/templates/curated:Upper/docx"),
+    null
+  );
+  assert.equal(
+    resolveSafeDocxDownloadUrl(
+      "/v1/law/templates/curated:nda/docx",
+      "http://api.dos.ai/v1/law"
+    ),
+    null
+  );
+  assert.equal(
+    resolveSafeDocxDownloadUrl(
+      "/v1/law/templates/curated:nda/docx",
+      "https://user:pass@api.dos.ai/v1/law"
+    ),
+    null
+  );
+});
+
+test("/luat bieumau searches and inspects templates while suppressing unverified external URLs", async () => {
+  assert.deepEqual(parseLawCommand("/luat bieumau đăng ký doanh nghiệp"), {
+    command: "bieumau",
+    args: "đăng ký doanh nghiệp",
+    recognized: true,
+  });
+  assert.deepEqual(parseLawCommand("/bieumau proc:1.001234"), {
+    command: "bieumau",
+    args: "proc:1.001234",
+    recognized: true,
+  });
+
+  // Empty args -> usage
+  const usageOutcome = await executeLawCommand(parseLawCommand("/luat bieumau"), {
+    lawClient: createMockLawClient(),
+  });
+  assert.deepEqual(usageOutcome, { kind: "usage", command: "bieumau" });
+  assert.ok(renderSlackCommandPayload(usageOutcome).text.includes("bieumau"));
+  assert.ok(
+    JSON.stringify(renderLarkCommandCard(usageOutcome)).includes("/bieumau")
+  );
+
+  // Search query with 1 verified gov.vn URL and 1 poisoned evil.com URL
+  let capturedQuery: unknown;
+  const searchOutcome = await executeLawCommand(
+    parseLawCommand("/luat bieumau đăng ký doanh nghiệp"),
+    {
+      lawClient: createMockLawClient({
+        listTemplates: async (params) => {
+          capturedQuery = params;
+          return makeTemplatesListResponse({
+            items: [
+              makeTemplateDetail({
+                id: "proc:1.001234",
+                download_url: "https://dichvucong.gov.vn/files/mau-1.docx",
+              }),
+              makeTemplateDetail({
+                id: "app:2.009999",
+                title: "Biểu mẫu có URL không chính thức",
+                download_url: "https://evil-phishing.example.com/malware.docx",
+              }),
+            ],
+            pagination: { page: 1, limit: 5, total_items: 2, total_pages: 1 },
+          });
+        },
+      }),
+      getTodayIsoDate: () => "2026-03-15",
+    }
+  );
+  assert.deepEqual(capturedQuery, {
+    q: "đăng ký doanh nghiệp",
+    as_of_date: "2026-03-15",
+    limit: 5,
+  });
+  assert.equal(searchOutcome.kind, "bieumau_search");
+
+  const slackSearch = renderSlackCommandPayload(searchOutcome);
+  const larkSearch = renderLarkCommandCard(searchOutcome);
+  const slackSearchJson = JSON.stringify(slackSearch);
+  const larkSearchJson = JSON.stringify(larkSearch);
+  assert.ok(slackSearchJson.includes("https://dichvucong.gov.vn/files/mau-1.docx"));
+  assert.ok(larkSearchJson.includes("https://dichvucong.gov.vn/files/mau-1.docx"));
+  assert.ok(!slackSearchJson.includes("evil-phishing.example.com"));
+  assert.ok(!larkSearchJson.includes("evil-phishing.example.com"));
+
+  // Detail lookup by ID: verified gov.vn + vbpl.vn buttons rendered
+  const detailOutcome = await executeLawCommand(
+    parseLawCommand("/luat bieumau proc:1.001234"),
+    {
+      lawClient: createMockLawClient(),
+      getTodayIsoDate: () => "2026-03-15",
+    }
+  );
+  assert.equal(detailOutcome.kind, "bieumau_detail");
+  const slackDetail = renderSlackCommandPayload(detailOutcome);
+  const larkDetail = renderLarkCommandCard(detailOutcome);
+  const slackActionBlock = slackDetail.blocks.find((b) => b.type === "actions");
+  assert.ok(slackActionBlock && slackActionBlock.type === "actions");
+  assert.ok(
+    slackActionBlock.elements.some(
+      (btn) =>
+        btn.url === "https://dichvucong.gov.vn/p/home/dvc-bieu-mau-i-2.docx"
+    )
+  );
+  assert.ok(
+    slackActionBlock.elements.some(
+      (btn) =>
+        btn.url === "https://vbpl.vn/TW/Pages/vbpq-toanvan.aspx?ItemID=147000"
+    )
+  );
+  const larkActionBlock = larkDetail.card.elements.find(
+    (e) => e.tag === "action"
+  );
+  assert.ok(larkActionBlock && larkActionBlock.tag === "action");
+  assert.ok(
+    larkActionBlock.actions.some(
+      (btn) =>
+        btn.url === "https://dichvucong.gov.vn/p/home/dvc-bieu-mau-i-2.docx"
+    )
+  );
+
+  // Detail lookup with unverified external URLs -> NO clickable buttons emitted for them
+  const unverifiedDetailOutcome = await executeLawCommand(
+    parseLawCommand("/luat bieumau app:unsafe-1"),
+    {
+      lawClient: createMockLawClient({
+        getTemplate: async () =>
+          makeTemplateDetail({
+            id: "app:unsafe-1",
+            download_url: "https://untrusted.example.com/steal.docx",
+            source_url: "http://dichvucong.gov.vn/downgraded.html",
+            summary: `Leaked key ${FAKE_DOS_API_KEY}`,
+          }),
+      }),
+      secrets: [FAKE_DOS_API_KEY],
+    }
+  );
+  const slackUnverified = renderSlackCommandPayload(unverifiedDetailOutcome, [
+    FAKE_DOS_API_KEY,
+  ]);
+  const larkUnverified = renderLarkCommandCard(unverifiedDetailOutcome, [
+    FAKE_DOS_API_KEY,
+  ]);
+  const slackUnverifiedJson = JSON.stringify(slackUnverified);
+  const larkUnverifiedJson = JSON.stringify(larkUnverified);
+  assert.ok(!slackUnverifiedJson.includes("untrusted.example.com"));
+  assert.ok(!larkUnverifiedJson.includes("untrusted.example.com"));
+  assert.ok(!slackUnverifiedJson.includes("http://dichvucong.gov.vn"));
+  assert.ok(!larkUnverifiedJson.includes("http://dichvucong.gov.vn"));
+  assert.ok(!slackUnverifiedJson.includes(FAKE_DOS_API_KEY));
+  assert.ok(!larkUnverifiedJson.includes(FAKE_DOS_API_KEY));
+  assert.ok(slackUnverifiedJson.includes("dos_sk_[REDACTED]"));
+  assert.ok(larkUnverifiedJson.includes("dos_sk_[REDACTED]"));
+});
+
+test("/luat hopdong searches curated_contract, displays placeholders & compliance notes, and guards .docx buttons", async () => {
+  // Empty args -> usage
+  const usageOutcome = await executeLawCommand(parseLawCommand("/luat hopdong"), {
+    lawClient: createMockLawClient(),
+  });
+  assert.deepEqual(usageOutcome, { kind: "usage", command: "hopdong" });
+
+  // Search query routes with source_type=curated_contract
+  let capturedListParams: unknown;
+  const searchOutcome = await executeLawCommand(
+    parseLawCommand("/luat hopdong lao động"),
+    {
+      lawClient: createMockLawClient({
+        listTemplates: async (params) => {
+          capturedListParams = params;
+          return makeTemplatesListResponse({
+            items: [makeCuratedContractDetail()],
+            filters: {
+              q: "lao động",
+              domain: null,
+              source_type: "curated_contract",
+              status: "all",
+            },
+          });
+        },
+      }),
+      getTodayIsoDate: () => "2026-03-15",
+    }
+  );
+  assert.deepEqual(capturedListParams, {
+    q: "lao động",
+    source_type: "curated_contract",
+    as_of_date: "2026-03-15",
+    limit: 5,
+  });
+  assert.equal(searchOutcome.kind, "hopdong_search");
+
+  const slackSearchJson = JSON.stringify(
+    renderSlackCommandPayload(searchOutcome)
+  );
+  const larkSearchJson = JSON.stringify(renderLarkCommandCard(searchOutcome));
+  assert.ok(slackSearchJson.includes("TEN_CONG_TY"));
+  assert.ok(larkSearchJson.includes("TEN_CONG_TY"));
+  assert.ok(
+    slackSearchJson.includes(
+      "https://api.dos.ai/v1/law/templates/curated:hop-dong-lao-dong-khong-xac-dinh-thoi-han/docx"
+    )
+  );
+  assert.ok(
+    larkSearchJson.includes(
+      "https://api.dos.ai/v1/law/templates/curated:hop-dong-lao-dong-khong-xac-dinh-thoi-han/docx"
+    )
+  );
+
+  // Non-curated ID passed to /luat hopdong stays on curated_contract search (never calls getTemplate)
+  let getTemplateCalled = false;
+  const nonCuratedOutcome = await executeLawCommand(
+    parseLawCommand("/luat hopdong proc:1.001234"),
+    {
+      lawClient: createMockLawClient({
+        getTemplate: async () => {
+          getTemplateCalled = true;
+          return makeTemplateDetail();
+        },
+      }),
+    }
+  );
+  assert.equal(getTemplateCalled, false);
+  assert.equal(nonCuratedOutcome.kind, "hopdong_search");
+
+  // Curated slug detail renders placeholders, compliance notes, and safe .docx download button
+  const detailOutcome = await executeLawCommand(
+    parseLawCommand(
+      "/luat hopdong curated:hop-dong-lao-dong-khong-xac-dinh-thoi-han"
+    ),
+    {
+      lawClient: createMockLawClient(),
+      getTodayIsoDate: () => "2026-03-15",
+    }
+  );
+  assert.equal(detailOutcome.kind, "hopdong_detail");
+
+  const slackDetail = renderSlackCommandPayload(detailOutcome, [], {
+    pinnedApiOrigin: "https://api.dos.ai/v1/law",
+  });
+  const larkDetail = renderLarkCommandCard(detailOutcome, [], {
+    pinnedApiOrigin: "https://api.dos.ai/v1/law",
+  });
+  const slackDetailJson = JSON.stringify(slackDetail);
+  const larkDetailJson = JSON.stringify(larkDetail);
+  assert.ok(slackDetailJson.includes("HO_TEN_NGUOI_LAO_DONG"));
+  assert.ok(slackDetailJson.includes("BHXH bắt buộc"));
+  assert.ok(larkDetailJson.includes("HO_TEN_NGUOI_LAO_DONG"));
+  assert.ok(larkDetailJson.includes("BHXH bắt buộc"));
+
+  const slackActions = slackDetail.blocks.find((b) => b.type === "actions");
+  assert.ok(slackActions && slackActions.type === "actions");
+  assert.equal(
+    slackActions.elements[0]?.url,
+    "https://api.dos.ai/v1/law/templates/curated:hop-dong-lao-dong-khong-xac-dinh-thoi-han/docx"
+  );
+  const larkActions = larkDetail.card.elements.find((e) => e.tag === "action");
+  assert.ok(larkActions && larkActions.tag === "action");
+  assert.equal(
+    larkActions.actions[0]?.url,
+    "https://api.dos.ai/v1/law/templates/curated:hop-dong-lao-dong-khong-xac-dinh-thoi-han/docx"
+  );
+
+  // Poisoned docx_download_path -> NO .docx download button rendered
+  const poisonedOutcome = await executeLawCommand(
+    parseLawCommand("/luat hopdong curated:hop-dong-thu-nghiem"),
+    {
+      lawClient: createMockLawClient({
+        getTemplate: async () =>
+          makeCuratedContractDetail({
+            id: "curated:hop-dong-thu-nghiem",
+            docx_download_path:
+              "/v1/law/templates/curated:hop-dong-thu-nghiem/docx?redirect=https://evil.com",
+          }),
+      }),
+    }
+  );
+  const slackPoisoned = renderSlackCommandPayload(poisonedOutcome);
+  const larkPoisoned = renderLarkCommandCard(poisonedOutcome);
+  assert.ok(!JSON.stringify(slackPoisoned).includes("/docx"));
+  assert.ok(!JSON.stringify(larkPoisoned).includes("/docx"));
+  assert.ok(!JSON.stringify(slackPoisoned).includes("evil.com"));
+  assert.ok(!JSON.stringify(larkPoisoned).includes("evil.com"));
+});
+
+test("HTTP server routes /luat bieumau, /luat hopdong, and updated /luat help on both Slack and Lark", async () => {
+  const nowSec = 1_765_800_700;
+  const larkReplies: Array<{ messageId: string; card: LarkInteractiveCardPayload }> =
+    [];
+
+  const server = createServer(
+    createSlackLarkServerHandler({
+      dosLegalWebhookSecret: FAKE_LEGAL_WATCH_SECRET,
+      verifyWebhookSignature,
+      slackSigningSecret: FAKE_SLACK_SIGNING_SECRET,
+      larkVerificationToken: FAKE_LARK_VERIFICATION_TOKEN,
+      useSlackResponseUrl: false,
+      pinnedApiOrigin: DEFAULT_LAW_BASE_URL,
+      lawClient: createMockLawClient(),
+      larkReplySender: {
+        async replyMessage(messageId, card) {
+          larkReplies.push({ messageId, card });
+        },
+      },
+      nowSeconds: () => nowSec,
+    })
+  );
+  await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
+
+  try {
+    const port = (server.address() as AddressInfo).port;
+    const base = `http://127.0.0.1:${port}`;
+
+    for (const [command, text, snippet] of [
+      ["/luat", "help", "/luat hopdong"],
+      ["/luat", "bieumau đăng ký doanh nghiệp", "dichvucong.gov.vn"],
+      ["/luat", "bieumau proc:1.001234", "vbpl.vn"],
+      [
+        "/luat",
+        "hopdong curated:hop-dong-lao-dong-khong-xac-dinh-thoi-han",
+        "https://api.dos.ai/v1/law/templates/curated:hop-dong-lao-dong-khong-xac-dinh-thoi-han/docx",
+      ],
+      ["/bieumau", "proc:1.001234", "01/2021/TT-BKHĐT"],
+      ["/hopdong", "lao động", "TEN_CONG_TY"],
+    ] as const) {
+      const formBody = new URLSearchParams({ command, text }).toString();
+      const sig = computeSlackSignature({
+        signingSecret: FAKE_SLACK_SIGNING_SECRET,
+        timestamp: nowSec,
+        rawBody: formBody,
+      });
+      const res = await fetch(`${base}/slack/commands`, {
+        method: "POST",
+        headers: {
+          "content-type": "application/x-www-form-urlencoded",
+          "x-slack-request-timestamp": String(nowSec),
+          "x-slack-signature": sig,
+        },
+        body: formBody,
+      });
+      assert.equal(res.status, 200);
+      const json = (await res.json()) as SlackBlockKitPayload;
+      assert.ok(JSON.stringify(json).includes(snippet), `${command} ${text}`);
+    }
+
+    for (const [idx, larkText] of [
+      "/help",
+      "/bieumau proc:1.001234",
+      "/hopdong curated:hop-dong-lao-dong-khong-xac-dinh-thoi-han",
+    ].entries()) {
+      const larkRes = await fetch(`${base}/lark/events`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          schema: "2.0",
+          header: {
+            event_id: `evt_tpl_cmd_${idx}`,
+            event_type: "im.message.receive_v1",
+            token: FAKE_LARK_VERIFICATION_TOKEN,
+          },
+          event: {
+            sender: { sender_type: "user" },
+            message: {
+              message_id: `om_tpl_${idx}`,
+              chat_type: "p2p",
+              message_type: "text",
+              content: JSON.stringify({ text: larkText }),
+            },
+          },
+        }),
+      });
+      assert.equal(larkRes.status, 200);
+    }
+
+    assert.equal(larkReplies.length, 3);
+    assert.ok(JSON.stringify(larkReplies[0]!.card).includes("/bieumau"));
+    assert.ok(JSON.stringify(larkReplies[0]!.card).includes("/hopdong"));
+    assert.ok(JSON.stringify(larkReplies[1]!.card).includes("dichvucong.gov.vn"));
+    assert.ok(
+      JSON.stringify(larkReplies[2]!.card).includes(
+        "https://api.dos.ai/v1/law/templates/curated:hop-dong-lao-dong-khong-xac-dinh-thoi-han/docx"
+      )
+    );
   } finally {
     await new Promise<void>((r) => server.close(() => r()));
   }

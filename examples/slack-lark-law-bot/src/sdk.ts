@@ -12,7 +12,11 @@ import type {
   DosLawClient,
   DosLawClientOptions,
   EvidencePack,
+  GetTemplateOptions,
+  ListTemplatesParams,
   SearchLawsParams,
+  TemplateDetail,
+  TemplatesListResponse,
   VerifyCitationParams,
   VerifyCitationResponse,
 } from "@dos.ai/law";
@@ -35,9 +39,12 @@ export interface LawApiClient {
   checkInvoiceVendorRisk(
     req: CheckInvoiceVendorRiskRequest
   ): Promise<CheckInvoiceVendorRiskResponse>;
+  listTemplates(params?: ListTemplatesParams): Promise<TemplatesListResponse>;
+  getTemplate(id: string, options?: GetTemplateOptions): Promise<TemplateDetail>;
 }
 
 export const DEFAULT_LAW_BASE_URL = "https://api.dos.ai/v1/law";
+export const DEFAULT_LAW_API_ORIGIN = "https://api.dos.ai";
 export const MAX_WEBHOOK_BODY_BYTES = 1024 * 1024; // 1 MiB
 
 let cachedSdkPromise: Promise<DosLawSdkModule> | undefined;
