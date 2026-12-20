@@ -15,12 +15,16 @@ from .client import (
     DEFAULT_RETRY_MAX_DELAY,
     HttpTransport,
     _build_assess_regulatory_impact_payload,
+    _build_case_law_search_params,
     _build_search_laws_payload,
     _compute_retry_delay_seconds,
     _default_transport,
+    _validate_case_law_slug,
     _validate_retry_config,
 )
 from .types import (
+    CaseLawDomain,
+    CaseLawStatus,
     CatalogDocTypeInput,
     CoreRelationType,
     EffectivenessStatus,
@@ -38,6 +42,10 @@ from .types import (
 MCP_PROTOCOL_VERSION = "2025-03-26"
 DEFAULT_MCP_URL = "https://api.dos.ai/mcp/law"
 DEFAULT_MCP_ENDPOINT = DEFAULT_MCP_URL
+CASE_LAW_MCP_TOOL_NAMES: tuple[str, ...] = (
+    "search_precedents",
+    "get_precedent",
+)
 
 
 class DosLawMcpError(RuntimeError):
@@ -458,3 +466,29 @@ class DosLawMcpClient:
             invoice_type=invoice_type,
         )
         return self.call_tool("check_invoice_vendor_risk", args)
+
+    def search_precedents(
+        self,
+        *,
+        q: str | None = None,
+        domain: CaseLawDomain | None = None,
+        status: CaseLawStatus | None = None,
+        year: int | None = None,
+        doc_uri: str | None = None,
+        page: int | None = None,
+        limit: int | None = None,
+    ) -> Any:
+        args = _build_case_law_search_params(
+            q=q,
+            domain=domain,
+            status=status,
+            year=year,
+            doc_uri=doc_uri,
+            page=page,
+            limit=limit,
+        )
+        return self.call_tool("search_precedents", args)
+
+    def get_precedent(self, *, slug: str) -> Any:
+        validated_slug = _validate_case_law_slug(slug)
+        return self.call_tool("get_precedent", {"slug": validated_slug})

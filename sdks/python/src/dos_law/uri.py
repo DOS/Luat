@@ -57,6 +57,8 @@ _CONSOLIDATED_URI_PREFIX_RE = re.compile(r"^vn/vbhn/", re.IGNORECASE)
 _CONSOLIDATED_DOC_NUMBER_RE = re.compile(
     r"(?:^|[/\s-])vbhn(?:[/\s-]|$)", re.IGNORECASE
 )
+ANLE_SOURCE_URL_PREFIX = "https://anle.toaan.gov.vn/"
+_CASE_LAW_SLUG_RE = re.compile(r"^[a-z0-9]+(?:-[a-z0-9]+)*$", re.ASCII)
 
 
 @dataclass(frozen=True)
@@ -201,3 +203,12 @@ def is_consolidated_legal_doc_ref(
         return bool(_CONSOLIDATED_DOC_NUMBER_RE.search(trimmed_number))
 
     return False
+
+
+def is_valid_case_law_slug(slug: str) -> bool:
+    if not isinstance(slug, str):
+        return False
+    trimmed = slug.strip()
+    if len(trimmed) < 1 or len(trimmed) > 160:
+        return False
+    return bool(_CASE_LAW_SLUG_RE.fullmatch(trimmed))

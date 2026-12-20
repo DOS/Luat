@@ -409,6 +409,113 @@ class BrowseCatalogOutput(TypedDict):
     as_of_date: str
 
 
+CaseLawStatus = Literal["active", "superseded", "revoked"]
+CASE_LAW_STATUSES: tuple[CaseLawStatus, ...] = (
+    "active",
+    "superseded",
+    "revoked",
+)
+
+CaseLawDomain = Literal[
+    "dan-su",
+    "hinh-su",
+    "hanh-chinh",
+    "kinh-doanh-thuong-mai",
+    "lao-dong",
+    "hon-nhan-gia-dinh",
+    "dat-dai",
+    "thue-tai-chinh",
+    "khac",
+]
+CASE_LAW_DOMAINS: tuple[CaseLawDomain, ...] = (
+    "dan-su",
+    "hinh-su",
+    "hanh-chinh",
+    "kinh-doanh-thuong-mai",
+    "lao-dong",
+    "hon-nhan-gia-dinh",
+    "dat-dai",
+    "thue-tai-chinh",
+    "khac",
+)
+
+
+class CaseLawLegalBasis(TypedDict):
+    id: str
+    citation_text: str
+    doc_uri: str | None
+    node_uri: str | None
+    linked_doc_title: NotRequired[str | None]
+    ordinal: int
+
+
+class CaseLawPrecedentSummary(TypedDict):
+    id: str
+    slug: str
+    precedent_number: str
+    title: str
+    decision_number: str | None
+    promulgated_date: str | None
+    effective_date: str | None
+    status: CaseLawStatus
+    domain_slug: CaseLawDomain
+    legal_issue: str
+    situation_summary: str
+    legal_solution: str
+    source_url: str
+    updated_at: str
+    legal_basis_count: int
+    linked_legal_basis_count: int
+
+
+class CaseLawPrecedentDetail(CaseLawPrecedentSummary):
+    full_text: str
+    legal_bases: list[CaseLawLegalBasis]
+
+
+class CaseLawSearchInput(TypedDict):
+    q: NotRequired[str]
+    domain: NotRequired[CaseLawDomain]
+    status: NotRequired[CaseLawStatus]
+    year: NotRequired[int]
+    doc_uri: NotRequired[str]
+    page: NotRequired[int]
+    limit: NotRequired[int]
+
+
+class CaseLawDomainFacet(TypedDict):
+    domain_slug: CaseLawDomain
+    count: int
+
+
+class CaseLawStatusFacet(TypedDict):
+    status: CaseLawStatus
+    count: int
+
+
+class CaseLawYearFacet(TypedDict):
+    year: int
+    count: int
+
+
+class CaseLawFacets(TypedDict):
+    domains: list[CaseLawDomainFacet]
+    statuses: list[CaseLawStatusFacet]
+    years: list[CaseLawYearFacet]
+
+
+class CaseLawSearchOutput(TypedDict):
+    items: list[CaseLawPrecedentSummary]
+    total: int
+    page: int
+    limit: int
+    facets: CaseLawFacets
+
+
+class GetCaseLawPrecedentInput(TypedDict):
+    slug: str
+
+
 class WikiContextItem(TypedDict):
     page_id: str
     slug: str

@@ -27,6 +27,12 @@ from .types import (
     AssessRegulatoryImpactResponse,
     BrowseCatalogOutput,
     BrowseCatalogSort,
+    CASE_LAW_DOMAINS,
+    CASE_LAW_STATUSES,
+    CaseLawDomain,
+    CaseLawPrecedentDetail,
+    CaseLawSearchOutput,
+    CaseLawStatus,
     CatalogDocTypeInput,
     CheckBusinessRiskOutput,
     CheckInvoiceVendorRiskOutput,
@@ -53,7 +59,7 @@ from .types import (
     WatchDeliveryMode,
     WatchSubscriptionScope,
 )
-from .uri import is_valid_document_uri, is_valid_node_uri
+from .uri import is_valid_case_law_slug, is_valid_document_uri, is_valid_node_uri
 
 
 @dataclass(frozen=True)
@@ -238,6 +244,70 @@ def _build_browse_catalog_query(
         "scope": scope,
         "province": cleaned_province,
     }
+
+
+_CASE_LAW_DOMAIN_SET = frozenset(CASE_LAW_DOMAINS)
+_CASE_LAW_STATUS_SET = frozenset(CASE_LAW_STATUSES)
+
+
+def _validate_case_law_slug(slug: str) -> str:
+    if not isinstance(slug, str) or not is_valid_case_law_slug(slug):
+        raise ValueError(
+            "slug must be a lowercase kebab-case ASCII string between 1 and 160 characters."
+        )
+    return slug.strip()
+
+
+def _build_case_law_search_params(
+    *,
+    q: str | None = None,
+    domain: CaseLawDomain | None = None,
+    status: CaseLawStatus | None = None,
+    year: int | None = None,
+    doc_uri: str | None = None,
+    page: int | None = None,
+    limit: int | None = None,
+) -> dict[str, Any]:
+    """Build and validate query/tool parameters for Supreme Court Precedents (Án lệ) search."""
+    params: dict[str, Any] = {}
+    if q is not None:
+        if not isinstance(q, str):
+            raise ValueError("q must be a string.")
+        cleaned_q = q.strip()
+        if len(cleaned_q) < 1 or len(cleaned_q) > 300:
+            raise ValueError("q must be between 1 and 300 characters after trimming.")
+        params["q"] = cleaned_q
+    if domain is not None:
+        if not isinstance(domain, str) or domain.strip() not in _CASE_LAW_DOMAIN_SET:
+            raise ValueError(
+                f"domain must be one of: {', '.join(CASE_LAW_DOMAINS)}."
+            )
+        params["domain"] = domain.strip()
+    if status is not None:
+        if not isinstance(status, str) or status.strip() not in _CASE_LAW_STATUS_SET:
+            raise ValueError(
+                f"status must be one of: {', '.join(CASE_LAW_STATUSES)}."
+            )
+        params["status"] = status.strip()
+    if year is not None:
+        if isinstance(year, bool) or not isinstance(year, int) or year < 2000 or year > 2100:
+            raise ValueError("year must be an integer between 2000 and 2100.")
+        params["year"] = year
+    if doc_uri is not None:
+        if not isinstance(doc_uri, str) or not is_valid_document_uri(doc_uri.strip()):
+            raise ValueError(
+                "doc_uri must be a valid canonical ELI/AKN legal document URI."
+            )
+        params["doc_uri"] = doc_uri.strip()
+    if page is not None:
+        if isinstance(page, bool) or not isinstance(page, int) or page < 1 or page > 200:
+            raise ValueError("page must be an integer between 1 and 200.")
+        params["page"] = page
+    if limit is not None:
+        if isinstance(limit, bool) or not isinstance(limit, int) or limit < 1 or limit > 50:
+            raise ValueError("limit must be an integer between 1 and 50.")
+        params["limit"] = limit
+    return params
 
 
 _ENTITY_TYPE_SET = frozenset(
@@ -550,6 +620,42 @@ class DosLawClient:
             "GET",
             "/catalog",
             query=query,
+            retryable=True,
+        )
+
+    def search_case_law_precedents(
+        self,
+        *,
+        q: str | None = None,
+        domain: CaseLawDomain | None = None,
+        status: CaseLawStatus | None = None,
+        year: int | None = None,
+        doc_uri: str | None = None,
+        page: int | None = None,
+        limit: int | None = None,
+    ) -> CaseLawSearchOutput:
+        query = _build_case_law_search_params(
+            q=q,
+            domain=domain,
+            status=status,
+            year=year,
+            doc_uri=doc_uri,
+            page=page,
+            limit=limit,
+        )
+        return self._request(
+            "GET",
+            "/case-law",
+            query=query or None,
+            retryable=True,
+        )
+
+    def get_case_law_precedent(self, slug: str) -> CaseLawPrecedentDetail:
+        validated_slug = _validate_case_law_slug(slug)
+        encoded = urllib.parse.quote(validated_slug, safe="")
+        return self._request(
+            "GET",
+            f"/case-law/{encoded}",
             retryable=True,
         )
 
