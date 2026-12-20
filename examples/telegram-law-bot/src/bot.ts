@@ -431,6 +431,19 @@ export function parseCitationInput(
   };
 }
 
+function clampTemplateQuery(raw: string, maxLength = 200): string {
+  const trimmed = raw.trim();
+  if (trimmed.length <= maxLength) {
+    return trimmed;
+  }
+  let end = maxLength;
+  const lastCode = trimmed.charCodeAt(end - 1);
+  if (lastCode >= 0xd800 && lastCode <= 0xdbff) {
+    end -= 1;
+  }
+  return trimmed.slice(0, end).trim();
+}
+
 function splitTargetAndOptionalDate(
   rawArgs: string,
   defaultDate: string
@@ -795,7 +808,7 @@ async function resolveReplyForCommand(
           ].join("\n\n")
         );
       }
-      const query = trimmed.slice(0, 300);
+      const query = clampTemplateQuery(trimmed, 200);
       const list = await options.lawClient.listTemplates({
         q: query,
         limit: 5,
@@ -825,7 +838,7 @@ async function resolveReplyForCommand(
           ].join("\n\n")
         );
       }
-      const query = trimmed.slice(0, 300);
+      const query = clampTemplateQuery(trimmed, 200);
       const list = await options.lawClient.listTemplates({
         q: query,
         source_type: "curated_contract",

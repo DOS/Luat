@@ -1807,4 +1807,32 @@ test("/hopdong searches curated contracts, fetches curated:<slug>, renders place
     }
   );
   assert.ok(emptySpy.sent[0]!.text.includes("Không tìm thấy hợp đồng mẫu"));
+
+  // 7. Oversized queries (>200 chars, including surrogate pair boundary) are clamped to <= 200 chars for SDK compliance
+  let capturedBieumauQ = "";
+  let capturedHopdongQ = "";
+  const longQuery = "a".repeat(199) + "📄" + "b".repeat(50);
+  const longSpy = createSpyTelegram();
+  await handleTelegramUpdate(makeTelegramUpdate(`/bieumau ${longQuery}`), {
+    lawClient: createMockLawClient({
+      listTemplates: async (params) => {
+        capturedBieumauQ = params?.q ?? "";
+        return makeTemplatesListResponse();
+      },
+    }),
+    telegram: longSpy.sender,
+  });
+  await handleTelegramUpdate(makeTelegramUpdate(`/hopdong ${longQuery}`), {
+    lawClient: createMockLawClient({
+      listTemplates: async (params) => {
+        capturedHopdongQ = params?.q ?? "";
+        return makeTemplatesListResponse();
+      },
+    }),
+    telegram: longSpy.sender,
+  });
+  assert.ok(capturedBieumauQ.length > 0 && capturedBieumauQ.length <= 200);
+  assert.equal(capturedBieumauQ.length, 199); // did not split surrogate pair at index 199
+  assert.ok(capturedHopdongQ.length > 0 && capturedHopdongQ.length <= 200);
+  assert.equal(capturedHopdongQ.length, 199);
 });
