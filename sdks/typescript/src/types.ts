@@ -1226,3 +1226,92 @@ export type WebhookEvent =
   | StandardLegalWebhookEvent
   | BusinessRiskDetectedWebhookEvent
   | BusinessStatusChangedWebhookEvent;
+
+// Supreme Court Precedents (Án lệ TANDTC)
+// (synced 1:1 with packages/luat-contracts/src/case-law.ts)
+
+export const CASE_LAW_STATUSES = ["active", "superseded", "revoked"] as const;
+export type CaseLawStatus = (typeof CASE_LAW_STATUSES)[number];
+
+export const CASE_LAW_DOMAINS = [
+  "dan-su",
+  "hinh-su",
+  "hanh-chinh",
+  "kinh-doanh-thuong-mai",
+  "lao-dong",
+  "hon-nhan-gia-dinh",
+  "dat-dai",
+  "thue-tai-chinh",
+  "khac",
+] as const;
+export type CaseLawDomain = (typeof CASE_LAW_DOMAINS)[number];
+
+export interface CaseLawLegalBasis {
+  id: string;
+  citation_text: string;
+  doc_uri: string | null;
+  node_uri: string | null;
+  linked_doc_title?: string | null;
+  ordinal: number;
+}
+
+export interface CaseLawPrecedentSummary {
+  id: string;
+  slug: string;
+  precedent_number: string;
+  title: string;
+  decision_number: string | null;
+  promulgated_date: string | null;
+  effective_date: string | null;
+  status: CaseLawStatus;
+  domain_slug: CaseLawDomain;
+  legal_issue: string;
+  situation_summary: string;
+  legal_solution: string;
+  source_url: string;
+  updated_at: string;
+  legal_basis_count: number;
+  linked_legal_basis_count: number;
+}
+
+export interface CaseLawPrecedentDetail extends CaseLawPrecedentSummary {
+  full_text: string;
+  legal_bases: CaseLawLegalBasis[];
+}
+
+export interface CaseLawSearchInput {
+  q?: string;
+  domain?: CaseLawDomain;
+  status?: CaseLawStatus;
+  year?: number;
+  doc_uri?: string;
+  page?: number;
+  limit?: number;
+}
+
+export interface CaseLawFacets {
+  domains: Array<{
+    domain_slug: CaseLawDomain;
+    count: number;
+  }>;
+  statuses: Array<{
+    status: CaseLawStatus;
+    count: number;
+  }>;
+  years: Array<{
+    year: number;
+    count: number;
+  }>;
+}
+
+export interface CaseLawSearchOutput {
+  items: CaseLawPrecedentSummary[];
+  total: number;
+  page: number;
+  limit: number;
+  facets: CaseLawFacets;
+}
+
+export interface GetCaseLawPrecedentInput {
+  slug: string;
+}

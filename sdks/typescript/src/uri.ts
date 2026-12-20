@@ -234,3 +234,18 @@ export function isConsolidatedLegalDocRef(
 
   return false;
 }
+
+export const CASE_LAW_SLUG_REGEX = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
+export const ANLE_SOURCE_URL_PREFIX = "https://anle.toaan.gov.vn/";
+
+export function isValidCaseLawSlug(slug: string): boolean {
+  if (typeof slug !== "string") {
+    return false;
+  }
+  const trimmed = slug.trim();
+  return (
+    trimmed.length >= 1 &&
+    trimmed.length <= 160 &&
+    CASE_LAW_SLUG_REGEX.test(trimmed)
+  );
+}

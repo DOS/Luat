@@ -1,7 +1,9 @@
 import {
   buildAssessRegulatoryImpactPayload,
+  buildCaseLawSearchPayload,
   buildCheckBusinessRiskPayload,
   buildCheckInvoiceVendorRiskPayload,
+  buildGetCaseLawPrecedentPayload,
   buildSearchLawsPayload,
   buildSubscribeChangesPayload,
   computeRetryDelayMs,
@@ -9,12 +11,14 @@ import {
 } from "./client.js";
 import type {
   AssessRegulatoryImpactRequest,
+  CaseLawSearchInput,
   CheckBusinessRiskRequest,
   CheckEffectivenessParams,
   CheckInvoiceVendorRiskRequest,
   CheckObligationsParams,
   CompareVersionsParams,
   GetArticleParams,
+  GetCaseLawPrecedentInput,
   GetLawAsOfParams,
   GetRecentChangesParams,
   GetRelatedLawsParams,
@@ -24,6 +28,12 @@ import type {
   SubscribeChangesParams,
   VerifyCitationParams,
 } from "./types.js";
+
+export const CASE_LAW_MCP_TOOL_NAMES = [
+  "search_precedents",
+  "get_precedent",
+] as const;
+export type CaseLawMcpToolName = (typeof CASE_LAW_MCP_TOOL_NAMES)[number];
 
 const NON_RETRYABLE_MCP_TOOLS: ReadonlySet<string> = new Set([
   "subscribe_changes",
@@ -372,5 +382,15 @@ export class DosLawMcpClient {
   async assessRegulatoryImpact(args: AssessRegulatoryImpactRequest) {
     const payload = buildAssessRegulatoryImpactPayload(args);
     return this.callTool("assess_regulatory_impact", { ...payload });
+  }
+
+  async searchPrecedents(input?: CaseLawSearchInput) {
+    const payload = buildCaseLawSearchPayload(input);
+    return this.callTool("search_precedents", { ...payload });
+  }
+
+  async getPrecedent(input: GetCaseLawPrecedentInput) {
+    const payload = buildGetCaseLawPrecedentPayload(input);
+    return this.callTool("get_precedent", { ...payload });
   }
 }
