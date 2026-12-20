@@ -467,6 +467,34 @@ final class DosLawMcpClient
     }
 
     /**
+     * Call `search_templates` MCP tool to search official Vietnamese legal templates and
+     * administrative procedure forms by keyword, domain, source_type, status, or as_of_date.
+     *
+     * @param array<string, mixed> $input
+     * @return array<string, mixed>
+     */
+    public function searchTemplates(array $input = []): array
+    {
+        $payload = DosLawClient::buildTemplatesSearchPayload($input);
+
+        return $this->callTool('search_templates', $payload);
+    }
+
+    /**
+     * Call `get_template` MCP tool to fetch full details of an official legal template
+     * by template ID (`proc:...` or `app:...`) and optional `as_of_date`.
+     *
+     * @param array<string, mixed> $input
+     * @return array<string, mixed>
+     */
+    public function getTemplate(array $input): array
+    {
+        $payload = DosLawClient::buildGetTemplatePayload($input);
+
+        return $this->callTool('get_template', $payload);
+    }
+
+    /**
      * Extract structuredContent from a `tools/call` response.
      *
      * @param array<string, mixed> $toolCallResult

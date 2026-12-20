@@ -47,16 +47,21 @@ type hmacVectorInput struct {
 }
 
 type constantsExpectation struct {
-	DefaultBaseURL        string   `json:"defaultBaseUrl"`
-	DefaultMCPURL         string   `json:"defaultMcpUrl"`
-	MCPProtocolVersion    string   `json:"mcpProtocolVersion"`
-	VietnamProvinceCodes  []string `json:"vietnamProvinceCodes"`
-	SearchInScopes        []string `json:"searchInScopes"`
-	LawErrorCodes         []string `json:"lawErrorCodes"`
-	RegulatoryImpactBases []string `json:"regulatoryImpactBases,omitempty"`
-	CaseLawStatuses       []string `json:"caseLawStatuses,omitempty"`
-	CaseLawDomains        []string `json:"caseLawDomains,omitempty"`
-	AnleSourceURLPrefix   string   `json:"anleSourceUrlPrefix,omitempty"`
+	DefaultBaseURL                string   `json:"defaultBaseUrl"`
+	DefaultMCPURL                 string   `json:"defaultMcpUrl"`
+	MCPProtocolVersion            string   `json:"mcpProtocolVersion"`
+	VietnamProvinceCodes          []string `json:"vietnamProvinceCodes"`
+	SearchInScopes                []string `json:"searchInScopes"`
+	LawErrorCodes                 []string `json:"lawErrorCodes"`
+	RegulatoryImpactBases         []string `json:"regulatoryImpactBases,omitempty"`
+	CaseLawStatuses               []string `json:"caseLawStatuses,omitempty"`
+	CaseLawDomains                []string `json:"caseLawDomains,omitempty"`
+	AnleSourceURLPrefix           string   `json:"anleSourceUrlPrefix,omitempty"`
+	TemplateSourceTypes           []string `json:"templateSourceTypes,omitempty"`
+	TemplateSourceFilters         []string `json:"templateSourceFilters,omitempty"`
+	TemplateEffectivenessStatuses []string `json:"templateEffectivenessStatuses,omitempty"`
+	TemplateStatusFilters         []string `json:"templateStatusFilters,omitempty"`
+	TemplateFileTypes             []string `json:"templateFileTypes,omitempty"`
 }
 
 type conformanceInput struct {
@@ -72,6 +77,7 @@ type conformanceInput struct {
 	EnableBusinessRisk     bool                  `json:"enableBusinessRisk,omitempty"`
 	EnableRegulatoryImpact bool                  `json:"enableRegulatoryImpact,omitempty"`
 	EnableCaseLaw          bool                  `json:"enableCaseLaw,omitempty"`
+	EnableTemplates        bool                  `json:"enableTemplates,omitempty"`
 }
 
 type hmacVectorOutput struct {
@@ -194,7 +200,7 @@ func main() {
 	if modes["all"] || modes["rest"] {
 		if cfg.RESTBaseURL != "" {
 			executed++
-			out.RESTRoutes = verifyREST(rep, cfg.RESTBaseURL, cfg.RESTAPIKey, cfg.EnableBusinessRisk, cfg.EnableRegulatoryImpact, cfg.EnableCaseLaw)
+			out.RESTRoutes = verifyREST(rep, cfg.RESTBaseURL, cfg.RESTAPIKey, cfg.EnableBusinessRisk, cfg.EnableRegulatoryImpact, cfg.EnableCaseLaw, cfg.EnableTemplates)
 		} else if !modes["all"] {
 			rep.check(false, "rest mode requested without restBaseUrl input")
 		}
@@ -203,7 +209,7 @@ func main() {
 	if modes["all"] || modes["mcp"] {
 		if cfg.MCPEndpoint != "" {
 			executed++
-			out.MCPTools = verifyMCP(rep, cfg.MCPEndpoint, cfg.MCPAPIKey, cfg.ExpectedMCPTools, cfg.EnableBusinessRisk, cfg.EnableRegulatoryImpact, cfg.EnableCaseLaw)
+			out.MCPTools = verifyMCP(rep, cfg.MCPEndpoint, cfg.MCPAPIKey, cfg.ExpectedMCPTools, cfg.EnableBusinessRisk, cfg.EnableRegulatoryImpact, cfg.EnableCaseLaw, cfg.EnableTemplates)
 		} else if !modes["all"] {
 			rep.check(false, "mcp mode requested without mcpEndpoint input")
 		}
@@ -360,6 +366,46 @@ func verifyConstants(rep *reporter, want *constantsExpectation) {
 
 	if want.AnleSourceURLPrefix != "" {
 		rep.check(doslaw.AnleSourceURLPrefix == want.AnleSourceURLPrefix, "AnleSourceURLPrefix = %q, want %q", doslaw.AnleSourceURLPrefix, want.AnleSourceURLPrefix)
+	}
+
+	if len(want.TemplateSourceTypes) > 0 {
+		got := make([]string, len(doslaw.TemplateSourceTypes))
+		for i, v := range doslaw.TemplateSourceTypes {
+			got[i] = string(v)
+		}
+		rep.check(reflect.DeepEqual(got, want.TemplateSourceTypes), "TemplateSourceTypes diverged: got %v, want %v", got, want.TemplateSourceTypes)
+	}
+
+	if len(want.TemplateSourceFilters) > 0 {
+		got := make([]string, len(doslaw.TemplateSourceFilters))
+		for i, v := range doslaw.TemplateSourceFilters {
+			got[i] = string(v)
+		}
+		rep.check(reflect.DeepEqual(got, want.TemplateSourceFilters), "TemplateSourceFilters diverged: got %v, want %v", got, want.TemplateSourceFilters)
+	}
+
+	if len(want.TemplateEffectivenessStatuses) > 0 {
+		got := make([]string, len(doslaw.TemplateEffectivenessStatuses))
+		for i, v := range doslaw.TemplateEffectivenessStatuses {
+			got[i] = string(v)
+		}
+		rep.check(reflect.DeepEqual(got, want.TemplateEffectivenessStatuses), "TemplateEffectivenessStatuses diverged: got %v, want %v", got, want.TemplateEffectivenessStatuses)
+	}
+
+	if len(want.TemplateStatusFilters) > 0 {
+		got := make([]string, len(doslaw.TemplateStatusFilters))
+		for i, v := range doslaw.TemplateStatusFilters {
+			got[i] = string(v)
+		}
+		rep.check(reflect.DeepEqual(got, want.TemplateStatusFilters), "TemplateStatusFilters diverged: got %v, want %v", got, want.TemplateStatusFilters)
+	}
+
+	if len(want.TemplateFileTypes) > 0 {
+		got := make([]string, len(doslaw.TemplateFileTypes))
+		for i, v := range doslaw.TemplateFileTypes {
+			got[i] = string(v)
+		}
+		rep.check(reflect.DeepEqual(got, want.TemplateFileTypes), "TemplateFileTypes diverged: got %v, want %v", got, want.TemplateFileTypes)
 	}
 }
 
@@ -580,7 +626,7 @@ func verifyTaxCodes(rep *reporter) {
 	}
 }
 
-func verifyREST(rep *reporter, baseURL, apiKey string, enableBusinessRisk, enableRegulatoryImpact, enableCaseLaw bool) []string {
+func verifyREST(rep *reporter, baseURL, apiKey string, enableBusinessRisk, enableRegulatoryImpact, enableCaseLaw, enableTemplates bool) []string {
 	if err := requireLoopbackEndpoint(baseURL, "REST"); err != nil {
 		rep.check(false, "%v", err)
 		return nil
@@ -930,6 +976,45 @@ func verifyREST(rep *reporter, baseURL, apiKey string, enableBusinessRisk, enabl
 		)
 	}
 
+	if enableTemplates {
+		verifyTemplateHelpers(rep)
+
+		tplList, err := client.ListTemplates(ctx, &doslaw.ListTemplatesInput{
+			SourceType: doslaw.TemplateSourceFilterProcedure,
+			Status:     doslaw.TemplateStatusFilterValid,
+			Page:       1,
+			Limit:      10,
+		})
+		rep.check(err == nil && tplList != nil && tplList.Pagination.Page >= 1 && tplList.Pagination.Limit >= 1, "ListTemplates failed: res=%+v err=%v", tplList, err)
+		if tplList != nil {
+			for idx, item := range tplList.Items {
+				rep.check(doslaw.IsValidTemplateID(item.ID), "ListTemplates items[%d] invalid id=%q", idx, item.ID)
+				if item.DownloadURL != nil && *item.DownloadURL != "" {
+					rep.check(doslaw.SanitizeOfficialGovDownloadURL(*item.DownloadURL) != "", "ListTemplates items[%d] invalid download_url=%q", idx, *item.DownloadURL)
+				}
+			}
+		}
+
+		tplDetail, err := client.GetTemplateByID(ctx, "proc:1.000123-mau-01", &doslaw.GetTemplateOptions{AsOfDate: "2026-12-20"})
+		rep.check(err == nil && tplDetail != nil && doslaw.IsValidTemplateID(tplDetail.ID), "GetTemplateByID failed: detail=%+v err=%v", tplDetail, err)
+		if tplDetail != nil && tplDetail.DownloadURL != nil && *tplDetail.DownloadURL != "" {
+			rep.check(doslaw.SanitizeOfficialGovDownloadURL(*tplDetail.DownloadURL) != "", "GetTemplateByID invalid download_url=%q", *tplDetail.DownloadURL)
+		}
+
+		expectedRoutes = append(expectedRoutes,
+			struct {
+				method  string
+				path    string
+				hasBody bool
+			}{http.MethodGet, "/v1/law/templates", false},
+			struct {
+				method  string
+				path    string
+				hasBody bool
+			}{http.MethodGet, "/v1/law/templates/proc:1.000123-mau-01", false},
+		)
+	}
+
 	captured := transport.snapshot()
 	rep.check(len(captured) == len(expectedRoutes), "expected %d REST requests, captured %d", len(expectedRoutes), len(captured))
 	if enableBusinessRisk && len(captured) >= 21 {
@@ -980,7 +1065,20 @@ func verifyCaseLawSlugs(rep *reporter) {
 	rep.check(!doslaw.IsValidCaseLawSlug("../an-le-01"), "IsValidCaseLawSlug path traversal should fail")
 }
 
-func verifyMCP(rep *reporter, endpoint, apiKey string, expectedTools []string, enableBusinessRisk, enableRegulatoryImpact, enableCaseLaw bool) []string {
+func verifyTemplateHelpers(rep *reporter) {
+	rep.check(doslaw.IsValidTemplateID("proc:1.000123-mau-01"), "IsValidTemplateID valid proc id failed")
+	rep.check(doslaw.IsValidTemplateID("app:vn_tt_2021_80_app-1"), "IsValidTemplateID valid app id failed")
+	rep.check(!doslaw.IsValidTemplateID(""), "IsValidTemplateID empty id should fail")
+	rep.check(!doslaw.IsValidTemplateID("bad:12345"), "IsValidTemplateID invalid prefix should fail")
+	rep.check(!doslaw.IsValidTemplateID("proc:../etc"), "IsValidTemplateID path traversal should fail")
+	rep.check(doslaw.SanitizeOfficialGovDownloadURL("https://dichvucong.gov.vn/files/mau-01.docx") != "", "SanitizeOfficialGovDownloadURL valid gov.vn failed")
+	rep.check(doslaw.SanitizeOfficialGovDownloadURL("https://vbpl.vn/files/mau.pdf") != "", "SanitizeOfficialGovDownloadURL valid vbpl.vn failed")
+	rep.check(doslaw.SanitizeOfficialGovDownloadURL("https://quochoi.vn/files/mau.pdf") != "", "SanitizeOfficialGovDownloadURL valid quochoi.vn failed")
+	rep.check(doslaw.SanitizeOfficialGovDownloadURL("http://dichvucong.gov.vn/files/mau.docx") == "", "SanitizeOfficialGovDownloadURL http should fail")
+	rep.check(doslaw.SanitizeOfficialGovDownloadURL("https://evil.com/files/mau.docx") == "", "SanitizeOfficialGovDownloadURL non-gov host should fail")
+}
+
+func verifyMCP(rep *reporter, endpoint, apiKey string, expectedTools []string, enableBusinessRisk, enableRegulatoryImpact, enableCaseLaw, enableTemplates bool) []string {
 	if err := requireLoopbackEndpoint(endpoint, "MCP"); err != nil {
 		rep.check(false, "%v", err)
 		return nil
@@ -1008,12 +1106,14 @@ func verifyMCP(rep *reporter, endpoint, apiKey string, expectedTools []string, e
 	rep.check(err == nil, "MCP Ping failed: %v", err)
 
 	toolsRes, err := mcp.ListTools(ctx)
-	if enableCaseLaw {
-		rep.check(err == nil && toolsRes != nil && len(toolsRes.Tools) == 16, "MCP ListTools with enableCaseLaw=true failed: res=%+v err=%v", toolsRes, err)
+	if enableTemplates {
+		rep.check(err == nil && toolsRes != nil && len(toolsRes.Tools) == 18, "MCP ListTools with enableTemplates=true failed: res=%+v err=%v", toolsRes, err)
+	} else if enableCaseLaw {
+		rep.check(err == nil && toolsRes != nil && (len(toolsRes.Tools) == 16 || len(toolsRes.Tools) == 18), "MCP ListTools with enableCaseLaw=true failed: res=%+v err=%v", toolsRes, err)
 	} else if enableBusinessRisk {
-		rep.check(err == nil && toolsRes != nil && (len(toolsRes.Tools) == 13 || len(toolsRes.Tools) == 14 || len(toolsRes.Tools) == 16), "MCP ListTools with enableBusinessRisk=true failed: res=%+v err=%v", toolsRes, err)
+		rep.check(err == nil && toolsRes != nil && (len(toolsRes.Tools) == 13 || len(toolsRes.Tools) == 14 || len(toolsRes.Tools) == 16 || len(toolsRes.Tools) == 18), "MCP ListTools with enableBusinessRisk=true failed: res=%+v err=%v", toolsRes, err)
 	} else {
-		rep.check(err == nil && toolsRes != nil && (len(toolsRes.Tools) == 11 || len(toolsRes.Tools) == 13 || len(toolsRes.Tools) == 14 || len(toolsRes.Tools) == 16), "MCP ListTools failed: res=%+v err=%v", toolsRes, err)
+		rep.check(err == nil && toolsRes != nil && (len(toolsRes.Tools) == 11 || len(toolsRes.Tools) == 13 || len(toolsRes.Tools) == 14 || len(toolsRes.Tools) == 16 || len(toolsRes.Tools) == 18), "MCP ListTools failed: res=%+v err=%v", toolsRes, err)
 	}
 	hasBusinessRisk := enableBusinessRisk
 	hasCheckRisk := false
@@ -1023,6 +1123,9 @@ func verifyMCP(rep *reporter, endpoint, apiKey string, expectedTools []string, e
 	hasCaseLaw := enableCaseLaw
 	hasSearchPrecedents := false
 	hasGetPrecedent := false
+	hasTemplates := enableTemplates
+	hasSearchTemplates := false
+	hasGetTemplate := false
 	if toolsRes != nil {
 		gotNames := make([]string, len(toolsRes.Tools))
 		for i, t := range toolsRes.Tools {
@@ -1045,6 +1148,13 @@ func verifyMCP(rep *reporter, endpoint, apiKey string, expectedTools []string, e
 			if t.Name == "get_precedent" {
 				hasGetPrecedent = true
 			}
+			if t.Name == "search_templates" {
+				hasTemplates = true
+				hasSearchTemplates = true
+			}
+			if t.Name == "get_template" {
+				hasGetTemplate = true
+			}
 		}
 		if enableBusinessRisk {
 			rep.check(hasCheckRisk && hasInvoiceRisk, "MCP ListTools missing Business Risk tools when enableBusinessRisk=true (got %v)", gotNames)
@@ -1054,6 +1164,9 @@ func verifyMCP(rep *reporter, endpoint, apiKey string, expectedTools []string, e
 		}
 		if enableCaseLaw {
 			rep.check(hasSearchPrecedents && hasGetPrecedent, "MCP ListTools missing Case Law tools when enableCaseLaw=true (got %v)", gotNames)
+		}
+		if enableTemplates {
+			rep.check(hasSearchTemplates && hasGetTemplate, "MCP ListTools missing Templates tools when enableTemplates=true (got %v)", gotNames)
 		}
 		if len(expectedTools) > 0 {
 			rep.check(reflect.DeepEqual(gotNames, expectedTools), "MCP tools/list diverged: got %v, want %v", gotNames, expectedTools)
@@ -1163,6 +1276,31 @@ func verifyMCP(rep *reporter, endpoint, apiKey string, expectedTools []string, e
 		)
 	}
 
+	if hasTemplates {
+		toolCalls = append(toolCalls,
+			struct {
+				name string
+				fn   func() (*doslaw.MCPToolCallResult, error)
+			}{"search_templates", func() (*doslaw.MCPToolCallResult, error) {
+				return mcp.SearchTemplates(ctx, &doslaw.ListTemplatesInput{
+					SourceType: doslaw.TemplateSourceFilterProcedure,
+					Status:     doslaw.TemplateStatusFilterValid,
+					Page:       1,
+					Limit:      10,
+				})
+			}},
+			struct {
+				name string
+				fn   func() (*doslaw.MCPToolCallResult, error)
+			}{"get_template", func() (*doslaw.MCPToolCallResult, error) {
+				return mcp.GetTemplate(ctx, &doslaw.GetTemplateInput{
+					ID:       "proc:1.000123-mau-01",
+					AsOfDate: "2026-12-20",
+				})
+			}},
+		)
+	}
+
 	called := make([]string, 0, len(toolCalls))
 	for _, tc := range toolCalls {
 		res, callErr := tc.fn()
@@ -1180,6 +1318,9 @@ func verifyMCP(rep *reporter, endpoint, apiKey string, expectedTools []string, e
 		expectedReqCount++
 	}
 	if hasCaseLaw {
+		expectedReqCount += 2
+	}
+	if hasTemplates {
 		expectedReqCount += 2
 	}
 	rep.check(len(captured) == expectedReqCount, "expected %d MCP HTTP requests, captured %d", expectedReqCount, len(captured))

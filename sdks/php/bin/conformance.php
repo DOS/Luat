@@ -223,6 +223,41 @@ function verifyConstants(array &$errors, array $want): void
             sprintf('ANLE_SOURCE_URL_PREFIX = "%s", want "%s"', Constants::ANLE_SOURCE_URL_PREFIX, $want['anleSourceUrlPrefix'])
         );
     }
+    if (isset($want['templateSourceTypes']) && is_array($want['templateSourceTypes'])) {
+        checkCondition(
+            $errors,
+            Constants::TEMPLATE_SOURCE_TYPES === array_values($want['templateSourceTypes']),
+            'TEMPLATE_SOURCE_TYPES diverged from expected list'
+        );
+    }
+    if (isset($want['templateSourceFilters']) && is_array($want['templateSourceFilters'])) {
+        checkCondition(
+            $errors,
+            Constants::TEMPLATE_SOURCE_FILTERS === array_values($want['templateSourceFilters']),
+            'TEMPLATE_SOURCE_FILTERS diverged from expected list'
+        );
+    }
+    if (isset($want['templateEffectivenessStatuses']) && is_array($want['templateEffectivenessStatuses'])) {
+        checkCondition(
+            $errors,
+            Constants::TEMPLATE_EFFECTIVENESS_STATUSES === array_values($want['templateEffectivenessStatuses']),
+            'TEMPLATE_EFFECTIVENESS_STATUSES diverged from expected list'
+        );
+    }
+    if (isset($want['templateStatusFilters']) && is_array($want['templateStatusFilters'])) {
+        checkCondition(
+            $errors,
+            Constants::TEMPLATE_STATUS_FILTERS === array_values($want['templateStatusFilters']),
+            'TEMPLATE_STATUS_FILTERS diverged from expected list'
+        );
+    }
+    if (isset($want['templateFileTypes']) && is_array($want['templateFileTypes'])) {
+        checkCondition(
+            $errors,
+            Constants::TEMPLATE_FILE_TYPES === array_values($want['templateFileTypes']),
+            'TEMPLATE_FILE_TYPES diverged from expected list'
+        );
+    }
 }
 
 /**
@@ -480,6 +515,7 @@ function verifyRest(
     bool $enableBusinessRisk = false,
     bool $enableRegulatoryImpact = false,
     bool $enableCaseLaw = false,
+    bool $enableTemplates = false,
 ): array
 {
     try {
@@ -897,6 +933,49 @@ function verifyRest(
                 'getCaseLawPrecedent response shape mismatch'
             );
         }
+        if ($enableTemplates) {
+            checkCondition($errors, Uri::isValidTemplateId('proc:1.000123-mau-01') === true, 'Uri::isValidTemplateId valid proc id failed');
+            checkCondition($errors, Uri::isValidTemplateId('bad:123') === false, 'Uri::isValidTemplateId invalid id should fail');
+            checkCondition($errors, Uri::sanitizeOfficialGovDownloadUrl('https://dichvucong.gov.vn/files/mau-01.docx') !== null, 'Uri::sanitizeOfficialGovDownloadUrl valid gov.vn failed');
+            checkCondition($errors, Uri::sanitizeOfficialGovDownloadUrl('https://evil.com/files/mau-01.docx') === null, 'Uri::sanitizeOfficialGovDownloadUrl non-gov host should fail');
+
+            $tplList = $client->listTemplates([
+                'source_type' => 'procedure',
+                'status' => 'valid',
+                'page' => 1,
+                'limit' => 10,
+            ]);
+            checkCondition(
+                $errors,
+                isset($tplList['items'], $tplList['pagination']) &&
+                    is_array($tplList['items']) &&
+                    is_array($tplList['pagination']),
+                'listTemplates response shape mismatch'
+            );
+            foreach (($tplList['items'] ?? []) as $idx => $item) {
+                if (is_array($item)) {
+                    checkCondition(
+                        $errors,
+                        is_string($item['id'] ?? null) && Uri::isValidTemplateId($item['id']),
+                        sprintf('listTemplates items[%d] invalid id', $idx)
+                    );
+                    if (isset($item['download_url']) && is_string($item['download_url']) && $item['download_url'] !== '') {
+                        checkCondition(
+                            $errors,
+                            Uri::sanitizeOfficialGovDownloadUrl($item['download_url']) !== null,
+                            sprintf('listTemplates items[%d] invalid download_url', $idx)
+                        );
+                    }
+                }
+            }
+
+            $tplDetail = $client->getTemplateById('proc:1.000123-mau-01', ['as_of_date' => '2026-12-20']);
+            checkCondition(
+                $errors,
+                is_string($tplDetail['id'] ?? null) && Uri::isValidTemplateId($tplDetail['id']),
+                'getTemplateById response shape mismatch'
+            );
+        }
     } catch (\Throwable $e) {
         $errors[] = 'REST conformance exception: ' . $e->getMessage();
         return [];
@@ -940,6 +1019,10 @@ function verifyRest(
     if ($enableCaseLaw) {
         $expectedRoutes[] = ['GET', '/v1/law/case-law', false];
         $expectedRoutes[] = ['GET', '/v1/law/case-law/an-le-so-01-2016-al', false];
+    }
+    if ($enableTemplates) {
+        $expectedRoutes[] = ['GET', '/v1/law/templates', false];
+        $expectedRoutes[] = ['GET', '/v1/law/templates/proc%3A1.000123-mau-01', false];
     }
 
     checkCondition(
@@ -1040,6 +1123,7 @@ function verifyMcp(
     bool $enableBusinessRisk = false,
     bool $enableRegulatoryImpact = false,
     bool $enableCaseLaw = false,
+    bool $enableTemplates = false,
 ): array
 {
     try {
@@ -1087,8 +1171,8 @@ function verifyMcp(
         $tools = $toolsRes['tools'] ?? [];
         checkCondition(
             $errors,
-            is_array($tools) && (count($tools) === 11 || count($tools) === 13 || count($tools) === 14 || count($tools) === 16),
-            sprintf('MCP tools/list expected 11, 13, 14, or 16 tools, got %d', is_array($tools) ? count($tools) : 0)
+            is_array($tools) && (count($tools) === 11 || count($tools) === 13 || count($tools) === 14 || count($tools) === 16 || count($tools) === 18),
+            sprintf('MCP tools/list expected 11, 13, 14, 16, or 18 tools, got %d', is_array($tools) ? count($tools) : 0)
         );
         $gotNames = is_array($tools)
             ? array_map(static fn (array $t): string => (string) ($t['name'] ?? ''), $tools)
@@ -1099,11 +1183,19 @@ function verifyMcp(
         $hasBusinessRisk = $enableBusinessRisk || in_array('check_business_risk', $gotNames, true);
         $hasRegulatoryImpact = $enableRegulatoryImpact || in_array('assess_regulatory_impact', $gotNames, true);
         $hasCaseLaw = $enableCaseLaw || in_array('search_precedents', $gotNames, true);
+        $hasTemplates = $enableTemplates || in_array('search_templates', $gotNames, true);
         if ($enableCaseLaw) {
             checkCondition(
                 $errors,
                 in_array('search_precedents', $gotNames, true) && in_array('get_precedent', $gotNames, true),
                 'MCP tools/list missing Case Law tools when enableCaseLaw=true'
+            );
+        }
+        if ($enableTemplates) {
+            checkCondition(
+                $errors,
+                in_array('search_templates', $gotNames, true) && in_array('get_template', $gotNames, true),
+                'MCP tools/list missing Templates tools when enableTemplates=true'
             );
         }
 
@@ -1172,6 +1264,24 @@ function verifyMcp(
                 ]),
             ];
         }
+        if ($hasTemplates) {
+            $toolCalls[] = [
+                'search_templates',
+                fn (): array => $mcp->searchTemplates([
+                    'source_type' => 'procedure',
+                    'status' => 'valid',
+                    'page' => 1,
+                    'limit' => 10,
+                ]),
+            ];
+            $toolCalls[] = [
+                'get_template',
+                fn (): array => $mcp->getTemplate([
+                    'id' => 'proc:1.000123-mau-01',
+                    'as_of_date' => '2026-12-20',
+                ]),
+            ];
+        }
 
         foreach ($toolCalls as [$toolName, $fn]) {
             $res = $fn();
@@ -1235,6 +1345,7 @@ $executed = 0;
 $enableBusinessRisk = !empty($cfg['enableBusinessRisk']);
 $enableRegulatoryImpact = !empty($cfg['enableRegulatoryImpact']);
 $enableCaseLaw = !empty($cfg['enableCaseLaw']);
+$enableTemplates = !empty($cfg['enableTemplates']);
 
 if (!empty($modes['all']) || !empty($modes['constants'])) {
     if (isset($cfg['constants']) && is_array($cfg['constants'])) {
@@ -1270,7 +1381,7 @@ if (!empty($modes['all']) || !empty($modes['hmac'])) {
 if (!empty($modes['all']) || !empty($modes['rest'])) {
     if (!empty($cfg['restBaseUrl'])) {
         $executed++;
-        $out['restRoutes'] = verifyRest($errors, (string) $cfg['restBaseUrl'], (string) ($cfg['restApiKey'] ?? ''), $enableBusinessRisk, $enableRegulatoryImpact, $enableCaseLaw);
+        $out['restRoutes'] = verifyRest($errors, (string) $cfg['restBaseUrl'], (string) ($cfg['restApiKey'] ?? ''), $enableBusinessRisk, $enableRegulatoryImpact, $enableCaseLaw, $enableTemplates);
     } elseif (empty($modes['all'])) {
         $errors[] = 'rest mode requested without restBaseUrl input';
     }
@@ -1282,7 +1393,7 @@ if (!empty($modes['all']) || !empty($modes['mcp'])) {
         $expectedMcpTools = isset($cfg['expectedMcpTools']) && is_array($cfg['expectedMcpTools'])
             ? array_values($cfg['expectedMcpTools'])
             : [];
-        $out['mcpTools'] = verifyMcp($errors, (string) $cfg['mcpEndpoint'], (string) ($cfg['mcpApiKey'] ?? ''), $expectedMcpTools, $enableBusinessRisk, $enableRegulatoryImpact, $enableCaseLaw);
+        $out['mcpTools'] = verifyMcp($errors, (string) $cfg['mcpEndpoint'], (string) ($cfg['mcpApiKey'] ?? ''), $expectedMcpTools, $enableBusinessRisk, $enableRegulatoryImpact, $enableCaseLaw, $enableTemplates);
     } elseif (empty($modes['all'])) {
         $errors[] = 'mcp mode requested without mcpEndpoint input';
     }
