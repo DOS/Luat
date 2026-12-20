@@ -1,0 +1,32 @@
+meta {
+  name: Download Curated Contract Template (.docx)
+  type: http
+  seq: 13
+}
+
+get {
+  url: {{base_url}}/templates/:id/docx
+  body: none
+  auth: bearer
+}
+
+params:path {
+  id: curated:hdld-xac-dinh-thoi-han
+}
+
+headers {
+  Accept: application/json
+}
+
+auth:bearer {
+  token: {{api_key}}
+}
+
+docs {
+  Download binary .docx file for a Curated Contract Template
+
+  Download the formatted Microsoft Word (.docx) binary file for a curated contract template identified by a curated:<slug> template ID. Returns binary OOXML bytes with application/vnd.openxmlformats-officedocument.wordprocessingml.document Content-Type and an RFC 6266 / RFC 5987 safe Content-Disposition attachment filename header. Free-read tier (AccessFreeRead).
+
+  Operation ID: downloadTemplateDocx
+  Access: Free & Paid tiers
+}

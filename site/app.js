@@ -16,8 +16,8 @@
     mcpToolsTotal: DATA.meta?.counts?.mcpToolsTotal ?? (DATA.tools?.length || 18),
     mcpToolsFree: DATA.meta?.counts?.mcpToolsFree ?? 11,
     mcpToolsPaid: DATA.meta?.counts?.mcpToolsPaid ?? 7,
-    restPathsTotal: DATA.meta?.counts?.restPathsTotal ?? 28,
-    restOpsTotal: DATA.meta?.counts?.restOpsTotal ?? (DATA.restRoutes?.length || 31),
+    restPathsTotal: DATA.meta?.counts?.restPathsTotal ?? 29,
+    restOpsTotal: DATA.meta?.counts?.restOpsTotal ?? (DATA.restRoutes?.length || 32),
     restOpsFree: DATA.meta?.counts?.restOpsFree ?? 16,
     restOpsPaid: DATA.meta?.counts?.restOpsPaid ?? 15,
     localConfigsTotal: DATA.meta?.counts?.localConfigsTotal ?? (DATA.localConfigs?.length || 13),
@@ -250,29 +250,32 @@
       uriSnippetsTitle: "Mã gọi API / SDK cho URI này",
       tplGovToolTitle: "Trình kiểm tra Mã Biểu mẫu (Template ID) & URL Tải chính thức (.gov.vn)",
       tplGovToolDesc:
-        "Kiểm tra offline cú pháp mã biểu mẫu pháp lý (proc: / app:, dài 5–200 ký tự) và xác thực URL tải xuống chính thức của cơ quan nhà nước Việt Nam (chỉ HTTPS, tối đa 2048 ký tự, không userinfo/cổng lạ, tên miền *.gov.vn, vbpl.vn hoặc quochoi.vn).",
+        "Kiểm tra offline cú pháp mã biểu mẫu pháp lý (proc: / app: / curated:, dài 5–200 ký tự; curated: dài 9–128 ký tự kèm đường dẫn tải .docx) và xác thực URL tải xuống chính thức của cơ quan nhà nước Việt Nam (chỉ HTTPS, tối đa 2048 ký tự, không userinfo/cổng lạ, tên miền *.gov.vn, vbpl.vn hoặc quochoi.vn).",
       tplIdHeading: "1. Kiểm tra Mã Biểu mẫu (TEMPLATE_ID_RE)",
       tplIdPresetsLabel: "Mẫu nhanh:",
       tplIdPresetsAria: "Mẫu mã biểu mẫu nhanh",
       tplIdPresetProc: "proc: DVCQG",
       tplIdPresetApp: "app: Phụ lục VBQPPL",
+      tplIdPresetCurated: "curated: Hợp đồng mẫu",
       tplIdPresetBadPrefix: "Lỗi tiền tố",
       tplIdPresetShort: "Quá ngắn",
-      tplIdInputLabel: "Nhập Template ID (proc:... hoặc app:...)",
-      tplIdInputPlaceholder: "proc:1.000123-mau-01",
-      tplIdValidTitle: "Hợp lệ — Mã biểu mẫu chuẩn v0.20.0",
+      tplIdInputLabel: "Nhập Template ID (proc:..., app:... hoặc curated:...)",
+      tplIdInputPlaceholder: "curated:hdld-xac-dinh-thoi-han",
+      tplIdValidTitle: "Hợp lệ — Mã biểu mẫu chuẩn v0.23.0",
       tplIdInvalidTitle: "Mã biểu mẫu không hợp lệ",
       tplIdFieldNormalized: "Mã chuẩn hóa (trimmed)",
       tplIdFieldPrefix: "Nguồn tiền tố",
       tplIdFieldSlug: "Định danh biểu mẫu",
       tplIdFieldLength: "Độ dài",
+      tplIdFieldDocxPath: "Đường dẫn tải .docx (GET)",
       tplIdPrefixProcDesc: "proc: · Thủ tục hành chính (Cổng Dịch vụ công Quốc gia)",
       tplIdPrefixAppDesc: "app: · Phụ lục văn bản quy phạm pháp luật",
+      tplIdPrefixCuratedDesc: "curated: · Hợp đồng mẫu tuyển chọn (hỗ trợ xuất file .docx)",
       tplIdSnippetsTitle: "Lệnh tra cứu nhanh (REST & CLI)",
-      tplIdErrEmpty: "Vui lòng nhập Template ID (ví dụ: proc:1.000123-mau-01).",
-      tplIdErrLength: (len) => `Độ dài sau khi trim là ${len} ký tự; yêu cầu từ 5 đến 200 ký tự.`,
-      tplIdErrFormat: "Phải bắt đầu bằng proc: hoặc app:, theo sau là chữ/số và chỉ chứa [A-Za-z0-9._-] (tối đa 191 ký tự sau dấu ':').",
-      tplIdHintFormat: "Ví dụ hợp lệ: proc:1.000123-mau-01 hoặc app:vn-nd-2020-123-mau-01",
+      tplIdErrEmpty: "Vui lòng nhập Template ID (ví dụ: proc:1.000123-mau-01 hoặc curated:hdld-xac-dinh-thoi-han).",
+      tplIdErrLength: (len) => `Độ dài sau khi trim là ${len} ký tự; yêu cầu từ 5 đến 200 ký tự (curated: từ 9 đến 128 ký tự).`,
+      tplIdErrFormat: "Phải bắt đầu bằng proc:, app: (chữ/số [A-Za-z0-9._-], tối đa 191 ký tự) hoặc curated: (slug chữ thường [a-z0-9-], dài 9–128 ký tự).",
+      tplIdHintFormat: "Ví dụ hợp lệ: proc:1.000123-mau-01, app:vn-nd-2020-123-mau-01 hoặc curated:hdld-xac-dinh-thoi-han",
       govUrlHeading: "2. Kiểm tra URL Tải Chính thức (.gov.vn / vbpl.vn / quochoi.vn)",
       govUrlPresetsLabel: "Mẫu nhanh:",
       govUrlPresetsAria: "Mẫu URL tải chính thức nhanh",
@@ -616,29 +619,32 @@
       uriSnippetsTitle: "Copyable API / SDK Snippets for this URI",
       tplGovToolTitle: "Template ID & Official .gov.vn Download URL Inspector",
       tplGovToolDesc:
-        "Offline client-side validator for v0.20.0 legal template IDs (proc: / app:, length 5–200) and official Vietnamese government download URLs (HTTPS-only, max 2048 chars, no userinfo/non-default port, hostname strictly matching *.gov.vn, vbpl.vn, or quochoi.vn).",
+        "Offline client-side validator for v0.23.0 legal template IDs (proc: / app: length 5–200, or curated:<slug> length 9–128 with .docx download preview) and official Vietnamese government download URLs (HTTPS-only, max 2048 chars, no userinfo/non-default port, hostname strictly matching *.gov.vn, vbpl.vn, or quochoi.vn).",
       tplIdHeading: "1. Template ID Inspector (TEMPLATE_ID_RE)",
       tplIdPresetsLabel: "Quick presets:",
       tplIdPresetsAria: "Template ID quick presets",
       tplIdPresetProc: "proc: Public Service",
       tplIdPresetApp: "app: Law Appendix",
+      tplIdPresetCurated: "curated: Contract",
       tplIdPresetBadPrefix: "Invalid prefix",
       tplIdPresetShort: "Too short",
-      tplIdInputLabel: "Enter Template ID (proc:... or app:...)",
-      tplIdInputPlaceholder: "proc:1.000123-mau-01",
-      tplIdValidTitle: "Valid — Canonical v0.20.0 Template ID",
+      tplIdInputLabel: "Enter Template ID (proc:..., app:..., or curated:...)",
+      tplIdInputPlaceholder: "curated:hdld-xac-dinh-thoi-han",
+      tplIdValidTitle: "Valid — Canonical v0.23.0 Template ID",
       tplIdInvalidTitle: "Invalid Template ID",
       tplIdFieldNormalized: "Normalized ID (trimmed)",
       tplIdFieldPrefix: "Source Prefix",
       tplIdFieldSlug: "Template Identifier",
       tplIdFieldLength: "Length",
+      tplIdFieldDocxPath: ".docx Download Path (GET)",
       tplIdPrefixProcDesc: "proc: · Administrative Procedure (National Public Service Portal)",
       tplIdPrefixAppDesc: "app: · Normative Legal Document Appendix",
+      tplIdPrefixCuratedDesc: "curated: · Curated Contract Template (supports binary .docx export)",
       tplIdSnippetsTitle: "Copyable Lookup Snippets (REST & CLI)",
-      tplIdErrEmpty: "Enter a Template ID (e.g., proc:1.000123-mau-01).",
-      tplIdErrLength: (len) => `Trimmed length is ${len} chars; must be between 5 and 200 characters.`,
-      tplIdErrFormat: "Must start with proc: or app:, followed by an alphanumeric char and only [A-Za-z0-9._-] (max 191 chars after ':').",
-      tplIdHintFormat: "Valid examples: proc:1.000123-mau-01 or app:vn-nd-2020-123-mau-01",
+      tplIdErrEmpty: "Enter a Template ID (e.g., proc:1.000123-mau-01 or curated:hdld-xac-dinh-thoi-han).",
+      tplIdErrLength: (len) => `Trimmed length is ${len} chars; must be 5–200 chars (curated: must be 9–128 chars).`,
+      tplIdErrFormat: "Must start with proc:, app: (alphanumeric + [A-Za-z0-9._-], max 191 chars) or curated: (lowercase slug [a-z0-9-], length 9–128).",
+      tplIdHintFormat: "Valid examples: proc:1.000123-mau-01, app:vn-nd-2020-123-mau-01, or curated:hdld-xac-dinh-thoi-han",
       govUrlHeading: "2. Official .gov.vn Download URL Inspector",
       govUrlPresetsLabel: "Quick presets:",
       govUrlPresetsAria: "Official government URL quick presets",
@@ -2211,7 +2217,9 @@
   }
 
   // --- Interactive Playground 1b: Template ID & Official .gov.vn Download URL Inspector ---
-  const TEMPLATE_ID_RE = /^(?:proc|app):[A-Za-z0-9][A-Za-z0-9._-]{0,190}$/;
+  const CURATED_TEMPLATE_ID_RE = /^curated:[a-z0-9]+(?:-[a-z0-9]+)*$/;
+  const TEMPLATE_ID_RE =
+    /^(?:(?:proc|app):[A-Za-z0-9][A-Za-z0-9._-]{0,190}|curated:[a-z0-9]+(?:-[a-z0-9]+)*)$/;
   const OFFICIAL_GOV_HOSTNAME_RE =
     /^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+(?:gov\.vn|vbpl\.vn|quochoi\.vn)$|^(?:vbpl\.vn|quochoi\.vn)$/;
   const ASCII_CONTROL_RE = /[\u0000-\u001f\u007f]/;
@@ -2219,8 +2227,11 @@
   const MAX_OFFICIAL_GOV_URL_LENGTH = 2048;
 
   function isValidTemplateId(id) {
-    if (typeof id !== "string") return false;
+    if (typeof id !== "string" || ASCII_CONTROL_RE.test(id)) return false;
     const trimmed = id.trim();
+    if (trimmed.startsWith("curated:")) {
+      return trimmed.length >= 9 && trimmed.length <= 128 && CURATED_TEMPLATE_ID_RE.test(trimmed);
+    }
     return trimmed.length >= 5 && trimmed.length <= 200 && TEMPLATE_ID_RE.test(trimmed);
   }
 
@@ -2233,6 +2244,14 @@
         hint: t("tplIdHintFormat"),
       };
     }
+    if (ASCII_CONTROL_RE.test(raw)) {
+      return {
+        valid: false,
+        reasonCode: "FORMAT",
+        reason: t("tplIdErrFormat"),
+        hint: t("tplIdHintFormat"),
+      };
+    }
     const trimmed = raw.trim();
     if (!trimmed) {
       return {
@@ -2242,7 +2261,10 @@
         hint: t("tplIdHintFormat"),
       };
     }
-    if (trimmed.length < 5 || trimmed.length > 200) {
+    const isCurated = trimmed.startsWith("curated:");
+    const minLen = isCurated ? 9 : 5;
+    const maxLen = isCurated ? 128 : 200;
+    if (trimmed.length < minLen || trimmed.length > maxLen) {
       return {
         valid: false,
         reasonCode: "LENGTH",
@@ -2250,7 +2272,7 @@
         hint: t("tplIdHintFormat"),
       };
     }
-    if (!TEMPLATE_ID_RE.test(trimmed)) {
+    if (!(isCurated ? CURATED_TEMPLATE_ID_RE.test(trimmed) : TEMPLATE_ID_RE.test(trimmed))) {
       return {
         valid: false,
         reasonCode: "FORMAT",
@@ -2267,6 +2289,8 @@
       prefix,
       slug,
       length: trimmed.length,
+      maxLength: maxLen,
+      docxPath: prefix === "curated" ? `/v1/law/templates/${trimmed}/docx` : null,
     };
   }
 
@@ -2419,16 +2443,75 @@
       return;
     }
 
-    const prefixDesc = res.prefix === "proc" ? t("tplIdPrefixProcDesc") : t("tplIdPrefixAppDesc");
-    const cliSnippet = [
+    const prefixDesc =
+      res.prefix === "proc"
+        ? t("tplIdPrefixProcDesc")
+        : res.prefix === "curated"
+          ? t("tplIdPrefixCuratedDesc")
+          : t("tplIdPrefixAppDesc");
+    const snippetLines = [
       `# REST v1: GET /v1/law/templates/${encodeURIComponent(res.normalized)}`,
       `curl -sS "https://api.dos.ai/v1/law/templates/${encodeURIComponent(res.normalized)}" \\`,
       '  -H "Authorization: Bearer ${DOS_API_KEY}"',
+    ];
+    if (res.docxPath) {
+      snippetLines.push(
+        "",
+        `# REST v1 (.docx binary export): GET ${res.docxPath}`,
+        `curl -sS -o "${res.slug}.docx" "https://api.dos.ai/v1/law/templates/${encodeURIComponent(res.normalized)}/docx" \\`,
+        '  -H "Authorization: Bearer ${DOS_API_KEY}" \\',
+        '  -H "Accept: application/vnd.openxmlformats-officedocument.wordprocessingml.document"'
+      );
+    }
+    snippetLines.push(
       "",
-      "# CLI (v0.21.0+): dos-law-check templates",
+      "# CLI (v0.23.0+): dos-law-check templates",
       `DOS_API_KEY="dos_sk_..." npx --package @dos.ai/law dos-law-check templates --id ${JSON.stringify(res.normalized)}`,
-      `npx --package @dos.ai/law dos-law-check templates --validate-id ${JSON.stringify(res.normalized)}`,
-    ].join("\n");
+      `npx --package @dos.ai/law dos-law-check templates --validate-id ${JSON.stringify(res.normalized)}`
+    );
+    if (res.docxPath) {
+      snippetLines.push(
+        `DOS_API_KEY="dos_sk_..." npx --package @dos.ai/law dos-law-check templates --id ${JSON.stringify(res.normalized)} --download-docx "./${res.slug}.docx"`
+      );
+    }
+    const cliSnippet = snippetLines.join("\n");
+
+    const kvCards = [
+      el(
+        "div",
+        { className: "kv-card" },
+        el("span", { className: "kv-label" }, t("tplIdFieldNormalized")),
+        el("code", {}, res.normalized)
+      ),
+      el(
+        "div",
+        { className: "kv-card" },
+        el("span", { className: "kv-label" }, t("tplIdFieldPrefix")),
+        el("span", {}, prefixDesc)
+      ),
+      el(
+        "div",
+        { className: "kv-card" },
+        el("span", { className: "kv-label" }, t("tplIdFieldSlug")),
+        el("code", {}, res.slug)
+      ),
+      el(
+        "div",
+        { className: "kv-card" },
+        el("span", { className: "kv-label" }, t("tplIdFieldLength")),
+        el("span", {}, `${res.length} / ${res.maxLength || 200}`)
+      ),
+    ];
+    if (res.docxPath) {
+      kvCards.push(
+        el(
+          "div",
+          { className: "kv-card" },
+          el("span", { className: "kv-label" }, t("tplIdFieldDocxPath")),
+          el("code", {}, res.docxPath)
+        )
+      );
+    }
 
     outEl.append(
       el(
@@ -2437,34 +2520,7 @@
         el("span", { className: "status-banner-title" }, `✓ ${t("tplIdValidTitle")}`),
         el("span", { className: "badge badge-free" }, `${res.prefix}:`)
       ),
-      el(
-        "div",
-        { className: "kv-grid" },
-        el(
-          "div",
-          { className: "kv-card" },
-          el("span", { className: "kv-label" }, t("tplIdFieldNormalized")),
-          el("code", {}, res.normalized)
-        ),
-        el(
-          "div",
-          { className: "kv-card" },
-          el("span", { className: "kv-label" }, t("tplIdFieldPrefix")),
-          el("span", {}, prefixDesc)
-        ),
-        el(
-          "div",
-          { className: "kv-card" },
-          el("span", { className: "kv-label" }, t("tplIdFieldSlug")),
-          el("code", {}, res.slug)
-        ),
-        el(
-          "div",
-          { className: "kv-card" },
-          el("span", { className: "kv-label" }, t("tplIdFieldLength")),
-          el("span", {}, `${res.length} / 200`)
-        )
-      ),
+      el("div", { className: "kv-grid" }, ...kvCards),
       el("h4", { className: "gpt-subheading" }, t("tplIdSnippetsTitle")),
       makeCopyableCode("tpl-id-snippet-code", cliSnippet, `${t("copyBtn")} ${t("tplIdSnippetsTitle")}`)
     );
@@ -3363,7 +3419,7 @@
       sampleArgs: {
         protocolVersion: DATA.meta?.mcpProtocolVersion || "2025-03-26",
         clientName: "luat-sandbox-explorer",
-        clientVersion: DATA.meta?.tsSdk?.version || "0.22.0",
+        clientVersion: DATA.meta?.tsSdk?.version || "0.23.0",
       },
       parameters: [
         {
@@ -3451,7 +3507,10 @@
       if (
         schemaMeta.format === "uuid" ||
         name === "entity_profile_id" ||
-        (name === "id" && target.id !== "getTemplateById" && target.name !== "get_template")
+        (name === "id" &&
+          target.id !== "getTemplateById" &&
+          target.id !== "downloadTemplateDocx" &&
+          target.name !== "get_template")
       ) {
         return "uuid";
       }
@@ -4198,7 +4257,7 @@
         capabilities: {},
         clientInfo: {
           name: normalized.clientName || "luat-sandbox-explorer",
-          version: normalized.clientVersion || DATA.meta?.tsSdk?.version || "0.22.0",
+          version: normalized.clientVersion || DATA.meta?.tsSdk?.version || "0.23.0",
         },
       };
     }
@@ -4267,6 +4326,7 @@
     getCaseLawPrecedent: "get_case_law_precedent",
     listTemplates: "list_templates",
     getTemplateById: "get_template_by_id",
+    downloadTemplateDocx: "download_template_docx",
     getWikiTopic: "get_wiki_topic",
     getWikiTopicBySlug: "get_wiki_topic_by_slug",
     verifyCitation: "verify_citation",
@@ -5244,6 +5304,22 @@
           },
           counts_by_source: { all: 1, procedure: 1, appendix: 0 },
           available_domains: ["Doanh nghiệp"],
+        };
+        return {
+          body: out,
+          structuredView: { kind: "json", data: out },
+          status: 200,
+        };
+      }
+      case "downloadTemplateDocx": {
+        const templateId = payloadObj.id || "curated:hdld-xac-dinh-thoi-han";
+        const slug = templateId.startsWith("curated:") ? templateId.slice(8) : "template";
+        const out = {
+          note: "Offline sandbox preview of binary .docx response (HTTP 200 OOXML bytes)",
+          content_type: "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+          content_disposition: `attachment; filename="${slug}.docx"`,
+          template_id: templateId,
+          magic_bytes_hex: "504b0304",
         };
         return {
           body: out,

@@ -1,4 +1,4 @@
-# REST API v1 Overview (31 Operations / 28 Paths)
+# REST API v1 Overview (32 Operations / 29 Paths)
 
 The **DOS Legal Core REST API v1** is an OpenAPI 3.1.0 HTTP JSON API served on the unified DOS Gateway:
 
@@ -12,7 +12,7 @@ Every retrieval and verification endpoint returns a grounded [`EvidencePack`](..
 
 ---
 
-## Complete Route Map (31 Operations across 28 Paths)
+## Complete Route Map (32 Operations across 29 Paths)
 
 ### 1. Legal Retrieval, Point-in-Time Consolidation & Graph (8 Operations)
 | Method & Path | Purpose |
@@ -71,11 +71,12 @@ Every retrieval and verification endpoint returns a grounded [`EvidencePack`](..
 | `GET /case-law` | Search official Supreme People's Court Precedents with domain, status (`active`/`superseded`/`revoked`), year, and `doc_uri` facets |
 | `GET /case-law/{slug}` | Retrieve full precedent text, official `https://anle.toaan.gov.vn/` `source_url`, and linked statutory `legal_bases` |
 
-### 8. Official Legal Templates & Forms (*Biểu mẫu pháp lý*) (2 Operations)
+### 8. Official Legal Templates, Forms & Curated Contracts (*Biểu mẫu pháp lý & Hợp đồng mẫu*) (3 Operations)
 | Method & Path | Purpose |
 |---|---|
-| `GET /templates` | Search official Vietnamese Legal Templates & Forms by keyword (`q`), `domain`, `source_type` (`all`/`procedure`/`appendix`), `status` (`all`/`valid`/`amended`/`expired`), and `as_of_date` |
-| `GET /templates/{id}` | Retrieve full template detail (`proc:`/`app:` ID), `preview_text`, official `*.gov.vn`/`vbpl.vn`/`quochoi.vn` `download_url`/`source_url`, and linked statutory `legal_bases` |
+| `GET /templates` | Search Vietnamese Legal Templates, Forms & Curated Contracts by keyword (`q`), `domain`, `source_type` (`all`/`curated_contract`/`procedure`/`appendix`), `status` (`all`/`valid`/`amended`/`expired`), and `as_of_date` |
+| `GET /templates/{id}` | Retrieve full template or curated contract detail (`proc:`/`app:`/`curated:` ID), `preview_text`, `placeholders`, `sections`, official `*.gov.vn`/`vbpl.vn`/`quochoi.vn` `download_url`/`source_url` or `docx_download_path`, and linked statutory `legal_bases` |
+| `GET /templates/{id}/docx` | Download binary Microsoft Word (`.docx`) file for a curated contract template (`curated:<slug>`) with OOXML `Content-Type` and RFC 6266 / RFC 5987 `Content-Disposition` |
 
 ---
 

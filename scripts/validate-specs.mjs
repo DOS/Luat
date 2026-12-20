@@ -884,6 +884,7 @@ const expectedPaths = [
   "/case-law/{slug}:",
   "/templates:",
   "/templates/{id}:",
+  "/templates/{id}/docx:",
 ];
 for (const p of expectedPaths) {
   assert(openapi.includes(p), `docs/openapi-v1.yaml missing path ${p}`);
@@ -991,6 +992,10 @@ for (const schemaName of [
   "CaseLawSearchOutput",
   "TemplateSourceType",
   "TemplateSourceFilter",
+  "TemplateLanguage",
+  "CuratedContractCategory",
+  "CuratedLegalBasis",
+  "CuratedContractSection",
   "TemplateEffectivenessStatus",
   "TemplateStatusFilter",
   "TemplateFileType",
@@ -1007,6 +1012,16 @@ for (const schemaName of [
     `docs/openapi-v1.yaml missing component schema ${schemaName}`
   );
 }
+const openApiDocxOp = parsedOpenApi?.paths?.["/templates/{id}/docx"]?.get;
+assert(
+  openApiDocxOp?.operationId === "downloadTemplateDocx" &&
+    Boolean(
+      openApiDocxOp?.responses?.["200"]?.content?.[
+        "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+      ]
+    ),
+  "docs/openapi-v1.yaml /templates/{id}/docx GET must have operationId downloadTemplateDocx and binary OOXML 200 response"
+);
 assert(
   oaSchemas.EffectivenessStatus?.type === "string" &&
     JSON.stringify(oaSchemas.EffectivenessStatus?.enum) ===
@@ -1769,5 +1784,5 @@ if (errors.length > 0) {
 }
 
 console.log(
-  "All canonical specs, benchmark schema, 18-tool MCP manifest, 13 MCP client configs, 31-route OpenAPI v1, 10 Agent Skills, and Closed-Core boundary checks PASSED."
+  "All canonical specs, benchmark schema, 18-tool MCP manifest, 13 MCP client configs, 32-route OpenAPI v1, 10 Agent Skills, and Closed-Core boundary checks PASSED."
 );

@@ -533,7 +533,7 @@ describe("DOS/Luat Offline Interactive API & MCP Sandbox Explorer", () => {
       const { data } = buildDocsSite({ outDir: tempOut, writeLlmsToSrc: false });
       const errors = verifyBuiltDocsSite({ outDir: tempOut, checkSrcLlms: true });
       assert.deepEqual(errors, [], `Build verification errors: ${errors.join("; ")}`);
-      assert.equal(data.meta.counts.restOpsTotal, 31);
+      assert.equal(data.meta.counts.restOpsTotal, 32);
       assert.equal(data.meta.counts.mcpToolsTotal, 18);
 
       const builtHtml = readFileSync(join(tempOut, "index.html"), "utf8");
@@ -637,7 +637,7 @@ describe("DOS/Luat Offline Interactive API & MCP Sandbox Explorer", () => {
     }
   });
 
-  it("supports all 31 REST routes and 20 MCP targets (18 tools + initialize + tools/list) with Prod/Beta toggle and schema-valid EvidencePacks", () => {
+  it("supports all 32 REST routes and 20 MCP targets (18 tools + initialize + tools/list) with Prod/Beta toggle and schema-valid EvidencePacks", () => {
     const tempOut = mkdtempSync(join(tmpdir(), "dos-luat-explorer-sim-"));
     try {
       buildDocsSite({ outDir: tempOut, writeLlmsToSrc: false });
@@ -650,7 +650,7 @@ describe("DOS/Luat Offline Interactive API & MCP Sandbox Explorer", () => {
 
       const restTargets = portal.getSandboxTargets("rest");
       const mcpTargets = portal.getSandboxTargets("mcp");
-      assert.equal(restTargets.length, 31);
+      assert.equal(restTargets.length, 32);
       assert.equal(mcpTargets.length, 20);
       assert.deepEqual(
         Array.from(mcpTargets.slice(0, 2).map((t) => t.id)),
@@ -712,9 +712,9 @@ describe("DOS/Luat Offline Interactive API & MCP Sandbox Explorer", () => {
         }
       }
 
-      // DOM mode switch test: REST (31) -> MCP (20)
+      // DOM mode switch test: REST (32) -> MCP (20)
       const selectEl = document.getElementById("sandbox-target-select");
-      assert.equal(selectEl.children.length, 31);
+      assert.equal(selectEl.children.length, 32);
       document.getElementById("sandbox-mode-mcp").click();
       assert.equal(document.getElementById("sandbox-mode-mcp").getAttribute("aria-pressed"), "true");
       assert.equal(document.getElementById("sandbox-mode-rest").getAttribute("aria-pressed"), "false");
@@ -992,8 +992,8 @@ describe("DOS/Luat Offline Interactive API & MCP Sandbox Explorer", () => {
     const tempOut = mkdtempSync(join(tmpdir(), "dos-luat-explorer-counts-"));
     try {
       const { data } = buildDocsSite({ outDir: tempOut, writeLlmsToSrc: false });
-      assert.equal(data.meta.counts.restOpsTotal, 31);
-      assert.equal(data.meta.counts.restPathsTotal, 28);
+      assert.equal(data.meta.counts.restOpsTotal, 32);
+      assert.equal(data.meta.counts.restPathsTotal, 29);
       assert.equal(data.meta.counts.mcpToolsTotal, 18);
       assert.equal(data.meta.counts.skillsTotal, 10);
 
@@ -1036,11 +1036,11 @@ describe("DOS/Luat Offline Interactive API & MCP Sandbox Explorer", () => {
         );
       }
       assert.ok(viBodyText.includes("18 công cụ MCP"));
-      assert.ok(viBodyText.includes("31 thao tác REST v1"));
-      assert.ok(viBodyText.includes("28 đường dẫn"));
+      assert.ok(viBodyText.includes("32 thao tác REST v1"));
+      assert.ok(viBodyText.includes("29 đường dẫn"));
       assert.ok(viBodyText.includes("10 Agent Skills"));
       assert.ok(viBodyText.includes("Tất cả (18)"));
-      assert.ok(viBodyText.includes("Tất cả (31)"));
+      assert.ok(viBodyText.includes("Tất cả (32)"));
       assert.ok(viBodyText.includes("11 Miễn phí · 7 Trả phí"));
 
       // Verify https://docs.luat.app link in VI
@@ -1072,11 +1072,11 @@ describe("DOS/Luat Offline Interactive API & MCP Sandbox Explorer", () => {
         );
       }
       assert.ok(enBodyText.includes("18 MCP Tools"));
-      assert.ok(enBodyText.includes("31 REST v1"));
-      assert.ok(enBodyText.includes("28 paths"));
+      assert.ok(enBodyText.includes("32 REST v1"));
+      assert.ok(enBodyText.includes("29 paths"));
       assert.ok(enBodyText.includes("10 Agent Skills"));
       assert.ok(enBodyText.includes("All (18)"));
-      assert.ok(enBodyText.includes("All (31)"));
+      assert.ok(enBodyText.includes("All (32)"));
       assert.ok(enBodyText.includes("11 Free · 7 Paid"));
       assert.equal(docsCta.textContent, "GitBook Docs (docs.luat.app) ↗");
     } finally {
@@ -1108,6 +1108,18 @@ describe("DOS/Luat Offline Interactive API & MCP Sandbox Explorer", () => {
       assert.equal(tplOk.normalized, "proc:1.000123-mau-01");
       assert.equal(tplOk.prefix, "proc");
       assert.equal(tplOk.slug, "1.000123-mau-01");
+      assert.equal(tplOk.docxPath, null);
+
+      // 1b. Curated contract template IDs & .docx download preview (v0.23.0)
+      assert.equal(portal.isValidTemplateId("curated:hdld-xac-dinh-thoi-han"), true);
+      assert.equal(portal.isValidTemplateId("curated:a"), true); // exact length 9
+      assert.equal(portal.isValidTemplateId("curated:"), false); // length 8 < 9
+      assert.equal(portal.isValidTemplateId("curated:HDLD-Upper"), false); // uppercase rejected
+      assert.equal(portal.isValidTemplateId(`curated:${"a".repeat(121)}`), false); // > 128 chars
+      const curatedOk = portal.inspectTemplateId("curated:hdld-xac-dinh-thoi-han");
+      assert.equal(curatedOk.valid, true);
+      assert.equal(curatedOk.prefix, "curated");
+      assert.equal(curatedOk.docxPath, "/v1/law/templates/curated:hdld-xac-dinh-thoi-han/docx");
 
       // 2. Official .gov.vn / vbpl.vn / quochoi.vn Download URL rules (v0.20.0)
       for (const goodUrl of [
@@ -1148,6 +1160,11 @@ describe("DOS/Luat Offline Interactive API & MCP Sandbox Explorer", () => {
       assert.ok(tplInput && tplOut);
       assert.equal(tplInput.getAttribute("aria-invalid"), "false");
       assert.ok(tplOut.textContent.includes("proc:1.000123-mau-01"));
+
+      tplInput.value = "curated:hdld-xac-dinh-thoi-han";
+      tplInput.dispatchEvent({ type: "input", target: tplInput });
+      assert.equal(tplInput.getAttribute("aria-invalid"), "false");
+      assert.ok(tplOut.textContent.includes("/v1/law/templates/curated:hdld-xac-dinh-thoi-han/docx"));
 
       tplInput.value = "bad:123";
       tplInput.dispatchEvent({ type: "input", target: tplInput });

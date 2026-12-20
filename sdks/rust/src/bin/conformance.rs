@@ -1551,9 +1551,16 @@ fn verify_rest(
         // 32. DownloadTemplateDocx -> GET /templates/{id}/docx
         let curated_id = "curated:hop-dong-lao-dong-khong-xac-dinh-thoi-han";
         let docx = client.download_template_docx(curated_id);
-        rep.check(docx.as_ref().is_ok_and(|d| !d.data.is_empty()), || {
-            format!("download_template_docx failed: {docx:?}")
-        });
+        rep.check(
+            docx.as_ref().is_ok_and(|d| {
+                d.data.len() >= 4
+                    && d.data.starts_with(&[0x50, 0x4b, 0x03, 0x04])
+                    && d.content_type
+                        .to_ascii_lowercase()
+                        .contains("wordprocessingml.document")
+            }),
+            || format!("download_template_docx failed: {docx:?}"),
+        );
         expected_routes.push((
             "GET",
             "/v1/law/templates/curated%3Ahop-dong-lao-dong-khong-xac-dinh-thoi-han/docx",
@@ -1596,9 +1603,18 @@ fn verify_rest(
         rep.check(req.authorization == want_auth, || {
             format!("REST route[{i}] Authorization mismatch")
         });
-        rep.check(req.accept == "application/json", || {
-            format!("REST route[{i}] Accept = {:?}", req.accept)
-        });
+        if req.path.ends_with("/docx") {
+            rep.check(
+                req.accept
+                    .to_ascii_lowercase()
+                    .contains("wordprocessingml.document"),
+                || format!("REST route[{i}] Accept = {:?}", req.accept),
+            );
+        } else {
+            rep.check(req.accept == "application/json", || {
+                format!("REST route[{i}] Accept = {:?}", req.accept)
+            });
+        }
         rep.check(req.user_agent == DEFAULT_USER_AGENT, || {
             format!(
                 "REST route[{i}] User-Agent = {:?}, want {DEFAULT_USER_AGENT:?}",

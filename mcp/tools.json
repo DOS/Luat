@@ -1295,7 +1295,7 @@
     },
     {
       "name": "search_templates",
-      "description": "Search and filter official Vietnamese Legal Templates & Forms (Biểu mẫu pháp lý) from National Public Service Portal procedures and statutory document appendices by keyword, domain, source_type, status, and point-in-time as_of_date.",
+      "description": "Search and filter Vietnamese Legal Templates, Forms & Curated Contracts (Biểu mẫu pháp lý & Hợp đồng mẫu) from National Public Service Portal procedures, statutory document appendices, and curated contracts by keyword, domain, source_type, status, and point-in-time as_of_date.",
       "inputSchema": {
         "type": "object",
         "additionalProperties": false,
@@ -1314,7 +1314,7 @@
           },
           "source_type": {
             "type": "string",
-            "enum": ["all", "procedure", "appendix"],
+            "enum": ["all", "curated_contract", "procedure", "appendix"],
             "default": "all",
             "description": "Optional template source origin filter."
           },
@@ -1374,13 +1374,13 @@
                   "type": "string",
                   "minLength": 5,
                   "maxLength": 200,
-                  "pattern": "^(?:proc|app):[A-Za-z0-9][A-Za-z0-9._-]{0,190}$"
+                  "pattern": "^(?:(?:proc|app):[A-Za-z0-9][A-Za-z0-9._-]{0,190}|curated:[a-z0-9]+(?:-[a-z0-9]+)*)$"
                 },
                 "title": { "type": "string", "minLength": 1 },
                 "form_code": { "type": ["string", "null"] },
                 "source_type": {
                   "type": "string",
-                  "enum": ["procedure_attachment", "statutory_appendix"]
+                  "enum": ["procedure_attachment", "statutory_appendix", "curated_contract"]
                 },
                 "domain": { "type": "string", "minLength": 1 },
                 "issuing_body": { "type": ["string", "null"] },
@@ -1399,6 +1399,41 @@
                 "procedure_code": { "type": ["string", "null"] },
                 "procedure_slug": { "type": ["string", "null"] },
                 "procedure_name": { "type": ["string", "null"] },
+                "language": { "type": "string", "enum": ["vi", "vi-en"] },
+                "category": { "type": ["string", "null"] },
+                "summary": { "type": ["string", "null"] },
+                "placeholders": { "type": "array", "items": { "type": "string" } },
+                "sections": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "required": ["heading", "clauses"],
+                    "properties": {
+                      "heading": { "type": "string", "minLength": 1 },
+                      "clauses": { "type": "array", "items": { "type": "string" } }
+                    }
+                  }
+                },
+                "curated_legal_bases": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "required": ["doc_uri", "doc_number", "title"],
+                    "properties": {
+                      "doc_uri": { "type": "string", "minLength": 8, "maxLength": 256 },
+                      "doc_number": { "type": "string", "minLength": 1 },
+                      "title": { "type": "string", "minLength": 1 },
+                      "articles": { "type": "string" },
+                      "effective_from": { "type": "string" },
+                      "verified_in_corpus": { "type": "boolean" }
+                    }
+                  }
+                },
+                "compliance_notes": { "type": "array", "items": { "type": "string" } },
+                "docx_download_path": {
+                  "type": ["string", "null"],
+                  "pattern": "^/v1/law/templates/curated:[a-z0-9]+(?:-[a-z0-9]+)*/docx$"
+                },
                 "updated_at": { "type": "string", "format": "date-time" }
               }
             }
@@ -1420,7 +1455,7 @@
             "properties": {
               "q": { "type": ["string", "null"] },
               "domain": { "type": ["string", "null"] },
-              "source_type": { "type": "string", "enum": ["all", "procedure", "appendix"] },
+              "source_type": { "type": "string", "enum": ["all", "curated_contract", "procedure", "appendix"] },
               "status": { "type": "string", "enum": ["all", "valid", "amended", "expired"] }
             }
           },
@@ -1430,7 +1465,8 @@
             "properties": {
               "all": { "type": "integer", "minimum": 0 },
               "procedure": { "type": "integer", "minimum": 0 },
-              "appendix": { "type": "integer", "minimum": 0 }
+              "appendix": { "type": "integer", "minimum": 0 },
+              "curated_contract": { "type": "integer", "minimum": 0 }
             }
           },
           "available_domains": {
@@ -1442,7 +1478,7 @@
     },
     {
       "name": "get_template",
-      "description": "Retrieve complete metadata, preview_text, official Vietnamese government download_url/source_url, and linked statutory legal_bases for an Official Legal Template or Form by canonical ID (proc:<slug> or app:<slug>).",
+      "description": "Fetch full metadata, placeholders, clauses, download URL or .docx path, statutory legal bases (doc_uri), and clean preview text for an official form, statutory appendix, or curated contract template by ID (proc:<id>, app:<version_id>, or curated:<slug>).",
       "inputSchema": {
         "type": "object",
         "additionalProperties": false,
@@ -1452,8 +1488,8 @@
             "type": "string",
             "minLength": 5,
             "maxLength": 200,
-            "pattern": "^(?:proc|app):[A-Za-z0-9][A-Za-z0-9._-]{0,190}$",
-            "description": "Canonical template ID (prefix proc: or app:, e.g., proc:1.000123-mau-01)."
+            "pattern": "^(?:(?:proc|app):[A-Za-z0-9][A-Za-z0-9._-]{0,190}|curated:[a-z0-9]+(?:-[a-z0-9]+)*)$",
+            "description": "Canonical template ID (prefix proc:, app:, or curated:, e.g., proc:1.000123-mau-01 or curated:hdld-xac-dinh-thoi-han)."
           },
           "as_of_date": {
             "type": "string",
@@ -1491,13 +1527,13 @@
             "type": "string",
             "minLength": 5,
             "maxLength": 200,
-            "pattern": "^(?:proc|app):[A-Za-z0-9][A-Za-z0-9._-]{0,190}$"
+            "pattern": "^(?:(?:proc|app):[A-Za-z0-9][A-Za-z0-9._-]{0,190}|curated:[a-z0-9]+(?:-[a-z0-9]+)*)$"
           },
           "title": { "type": "string", "minLength": 1 },
           "form_code": { "type": ["string", "null"] },
           "source_type": {
             "type": "string",
-            "enum": ["procedure_attachment", "statutory_appendix"]
+            "enum": ["procedure_attachment", "statutory_appendix", "curated_contract"]
           },
           "domain": { "type": "string", "minLength": 1 },
           "issuing_body": { "type": ["string", "null"] },
@@ -1516,6 +1552,41 @@
           "procedure_code": { "type": ["string", "null"] },
           "procedure_slug": { "type": ["string", "null"] },
           "procedure_name": { "type": ["string", "null"] },
+          "language": { "type": "string", "enum": ["vi", "vi-en"] },
+          "category": { "type": ["string", "null"] },
+          "summary": { "type": ["string", "null"] },
+          "placeholders": { "type": "array", "items": { "type": "string" } },
+          "sections": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": ["heading", "clauses"],
+              "properties": {
+                "heading": { "type": "string", "minLength": 1 },
+                "clauses": { "type": "array", "items": { "type": "string" } }
+              }
+            }
+          },
+          "curated_legal_bases": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": ["doc_uri", "doc_number", "title"],
+              "properties": {
+                "doc_uri": { "type": "string", "minLength": 8, "maxLength": 256 },
+                "doc_number": { "type": "string", "minLength": 1 },
+                "title": { "type": "string", "minLength": 1 },
+                "articles": { "type": "string" },
+                "effective_from": { "type": "string" },
+                "verified_in_corpus": { "type": "boolean" }
+              }
+            }
+          },
+          "compliance_notes": { "type": "array", "items": { "type": "string" } },
+          "docx_download_path": {
+            "type": ["string", "null"],
+            "pattern": "^/v1/law/templates/curated:[a-z0-9]+(?:-[a-z0-9]+)*/docx$"
+          },
           "updated_at": { "type": "string", "format": "date-time" },
           "as_of_date": { "type": "string", "format": "date" },
           "file_name": { "type": ["string", "null"] },

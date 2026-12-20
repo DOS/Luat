@@ -107,14 +107,15 @@ function runCli(args, envOverrides = {}) {
 }
 
 describe("smoke-live-contract spec loaders & guards", () => {
-  it("loads expected 31 REST operations from docs/openapi-v1.yaml", () => {
+  it("loads expected 32 REST operations from docs/openapi-v1.yaml", () => {
     const { operations } = loadExpectedOpenApiOperations(REPO_ROOT);
-    assert.equal(operations.length, 31);
+    assert.equal(operations.length, 32);
     assert.ok(operations.includes("POST /compliance/impact"));
     assert.ok(operations.includes("GET /case-law"));
     assert.ok(operations.includes("GET /case-law/{slug}"));
     assert.ok(operations.includes("GET /templates"));
     assert.ok(operations.includes("GET /templates/{id}"));
+    assert.ok(operations.includes("GET /templates/{id}/docx"));
     assert.ok(operations.includes("POST /search"));
     assert.ok(operations.includes("GET /catalog"));
     assert.ok(operations.includes("GET /as-of"));
@@ -301,8 +302,8 @@ describe("smoke-live-contract loopback integration", () => {
         const report = JSON.parse(result.stdout);
         assert.equal(report.ok, true);
         assert.equal(report.rest.ok, true);
-        assert.equal(report.rest.expectedCount, 31);
-        assert.equal(report.rest.liveCount, 31);
+        assert.equal(report.rest.expectedCount, 32);
+        assert.equal(report.rest.liveCount, 32);
         assert.deepEqual(report.rest.missing, []);
         assert.deepEqual(report.rest.extra, []);
         assert.equal(report.mcp.ok, true);
@@ -697,7 +698,7 @@ describe("smoke-live-contract loopback integration", () => {
     const offlineReport = JSON.parse(offlineRes.stdout);
     assert.equal(offlineReport.ok, true);
     assert.equal(offlineReport.mode, "offline-specs");
-    assert.equal(offlineReport.rest.expectedCount, 31);
+    assert.equal(offlineReport.rest.expectedCount, 32);
     assert.equal(offlineReport.mcp.expectedCount, 18);
 
     const badUrlRes = await runCli([

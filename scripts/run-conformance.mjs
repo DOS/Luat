@@ -2451,10 +2451,15 @@ print(json.dumps({"oa": oa, "cl": cl, "gm": gm}, ensure_ascii=False))
   }
 }
 
-// 10. All 26 REST v1 Endpoints Loopback Conformance (TS + Python + Go + PHP + .NET)
+// 10. All 32 REST v1 Endpoints Loopback Conformance (TS + Python sync/async + Go + PHP + .NET + Java + Rust)
 {
   const restApiKey = "dos_sk_conformance_mock_key";
   const catalogFixture = readJson("tests/conformance/fixtures/browse-catalog.valid.json");
+  const MOCK_DOCX_BYTES = Buffer.from([
+    0x50, 0x4b, 0x03, 0x04, 0x14, 0x00, 0x06, 0x00,
+    0x08, 0x00, 0x00, 0x00, 0x21, 0x00, 0x80, 0xff,
+    0xde, 0xad, 0xbe, 0xef, 0x00, 0x44, 0x4f, 0x53,
+  ]);
   const expectedRestRoutes = [
     "GET /v1/law/catalog",
     "POST /v1/law/search",
@@ -2487,6 +2492,7 @@ print(json.dumps({"oa": oa, "cl": cl, "gm": gm}, ensure_ascii=False))
     "GET /v1/law/case-law/:slug",
     "GET /v1/law/templates",
     "GET /v1/law/templates/:id",
+    "GET /v1/law/templates/:id/docx",
   ];
   const seenRestRoutes = {
     ts: new Set(),
@@ -2512,7 +2518,18 @@ print(json.dumps({"oa": oa, "cl": cl, "gm": gm}, ensure_ascii=False))
       res.end(JSON.stringify({ error: { code: "UNAUTHORIZED", message: "Unauthorized" } }));
       return;
     }
-    if (req.headers["accept"] !== "application/json") {
+    const isDocxRoute = /^GET \/v1\/law\/templates\/[^/]+\/docx$/.test(routeKey);
+    const acceptHeader = (req.headers["accept"] ?? "").toLowerCase();
+    if (isDocxRoute) {
+      if (!acceptHeader.includes("wordprocessingml.document")) {
+        restServerErrors.push(
+          `${activeRestSdk} ${routeKey}: missing DOCX Accept header (got ${req.headers["accept"]})`
+        );
+        res.writeHead(400, { "content-type": "application/json" });
+        res.end(JSON.stringify({ error: { code: "INVALID_REQUEST", message: "Missing DOCX Accept" } }));
+        return;
+      }
+    } else if (req.headers["accept"] !== "application/json") {
       restServerErrors.push(`${activeRestSdk} ${routeKey}: missing Accept: application/json`);
       res.writeHead(400, { "content-type": "application/json" });
       res.end(JSON.stringify({ error: { code: "INVALID_REQUEST", message: "Missing Accept" } }));
@@ -2553,9 +2570,11 @@ print(json.dumps({"oa": oa, "cl": cl, "gm": gm}, ensure_ascii=False))
       ? "DELETE /v1/law/risk/watchlist/:id"
       : /^GET \/v1\/law\/case-law\/[a-z0-9]+(?:-[a-z0-9]+)*$/.test(routeKey)
         ? "GET /v1/law/case-law/:slug"
-        : /^GET \/v1\/law\/templates\/[^/]+$/.test(routeKey)
-          ? "GET /v1/law/templates/:id"
-          : routeKey;
+        : isDocxRoute
+          ? "GET /v1/law/templates/:id/docx"
+          : /^GET \/v1\/law\/templates\/[^/]+$/.test(routeKey)
+            ? "GET /v1/law/templates/:id"
+            : routeKey;
     const sendJson = (status, payload) => {
       seenRestRoutes[activeRestSdk].add(normalizedRouteKey);
       res.writeHead(status, { "content-type": "application/json" });
@@ -3164,6 +3183,33 @@ print(json.dumps({"oa": oa, "cl": cl, "gm": gm}, ensure_ascii=False))
         return;
       }
       default: {
+        const docxMatch = /^GET \/v1\/law\/templates\/([^/]+)\/docx$/.exec(routeKey);
+        if (docxMatch) {
+          let decodedId = "";
+          try {
+            decodedId = decodeURIComponent(docxMatch[1]);
+          } catch {
+            decodedId = "";
+          }
+          if (/^curated:[a-z0-9]+(?:-[a-z0-9]+)*$/.test(decodedId)) {
+            seenRestRoutes[activeRestSdk].add(normalizedRouteKey);
+            res.writeHead(200, {
+              "content-type":
+                "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+              "content-disposition": 'attachment; filename="hdld-xac-dinh-thoi-han.docx"',
+              "x-request-id": "req_conformance_docx_01",
+            });
+            res.end(MOCK_DOCX_BYTES);
+            return;
+          }
+          res.writeHead(400, { "content-type": "application/json" });
+          res.end(
+            JSON.stringify({
+              error: { code: "INVALID_REQUEST", message: `Invalid curated template id ${decodedId}` },
+            })
+          );
+          return;
+        }
         const templateMatch = /^GET \/v1\/law\/templates\/([^/]+)$/.exec(routeKey);
         if (templateMatch) {
           let decodedId = templateMatch[1];
@@ -3415,9 +3461,21 @@ print(json.dumps({"oa": oa, "cl": cl, "gm": gm}, ensure_ascii=False))
     assert(
       tsSdk.isValidTemplateId("proc:1.000123-mau-01") &&
         tsSdk.isValidTemplateId("app:vn_tt_2021_80_app-1") &&
+        tsSdk.isValidTemplateId("curated:hdld-xac-dinh-thoi-han") &&
+        tsSdk.isValidCuratedTemplateId("curated:hdld-xac-dinh-thoi-han") &&
+        !tsSdk.isValidCuratedTemplateId("proc:1.000123-mau-01") &&
+        tsSdk.isValidDocxDownloadPath("/v1/law/templates/curated:hdld-xac-dinh-thoi-han/docx") &&
+        !tsSdk.isValidDocxDownloadPath("/v1/law/templates/proc:1.000123-mau-01/docx") &&
         !tsSdk.isValidTemplateId("bad:12345") &&
         !tsSdk.isValidTemplateId("proc:../etc"),
-      "TS Template ID helper failed"
+      "TS Template ID / curated .docx helper failed"
+    );
+    const tsDocx = await tsClient.downloadTemplateDocx("curated:hdld-xac-dinh-thoi-han");
+    assert(
+      Buffer.from(tsDocx.bytes).equals(MOCK_DOCX_BYTES) &&
+        tsDocx.contentType.toLowerCase().includes("wordprocessingml.document") &&
+        tsDocx.filename === "hdld-xac-dinh-thoi-han.docx",
+      "TS downloadTemplateDocx binary byte-integrity check failed"
     );
 
     // Verify TS TaxCode & Business Risk webhook verification
@@ -3564,7 +3622,19 @@ r_tpl = c.list_templates(source_type="procedure", status="valid", page=1, limit=
 check(r_tpl["pagination"]["total_items"] == 1 and len(r_tpl["items"]) == 1 and r_tpl["items"][0]["id"] == "proc:1.000123-mau-01" and sanitize_official_gov_download_url(r_tpl["items"][0]["download_url"]) is not None, "list_templates")
 r_tpld = c.get_template_by_id("proc:1.000123-mau-01", as_of_date="2026-12-20")
 check(r_tpld["id"] == "proc:1.000123-mau-01" and sanitize_official_gov_download_url(r_tpld["download_url"]) is not None and len(r_tpld["legal_bases"]) == 1, "get_template_by_id")
-check(is_valid_template_id("proc:1.000123-mau-01") and is_valid_template_id("app:vn_tt_2021_80_app-1") and not is_valid_template_id("bad:12345"), "template_id")
+from dos_law import is_valid_curated_template_id, is_valid_docx_download_path, AsyncDosLawClient
+import asyncio
+check(is_valid_template_id("proc:1.000123-mau-01") and is_valid_template_id("app:vn_tt_2021_80_app-1") and is_valid_template_id("curated:hdld-xac-dinh-thoi-han") and not is_valid_template_id("bad:12345"), "template_id")
+check(is_valid_curated_template_id("curated:hdld-xac-dinh-thoi-han") and not is_valid_curated_template_id("proc:1.000123-mau-01"), "curated_template_id")
+check(is_valid_docx_download_path("/v1/law/templates/curated:hdld-xac-dinh-thoi-han/docx") and not is_valid_docx_download_path("/v1/law/templates/proc:1.000123-mau-01/docx"), "docx_download_path")
+expected_docx = bytes.fromhex(cfg["expectedDocxHex"])
+r_docx = c.download_template_docx("curated:hdld-xac-dinh-thoi-han")
+check(r_docx.data == expected_docx and "wordprocessingml.document" in r_docx.content_type.lower() and r_docx.filename == "hdld-xac-dinh-thoi-han.docx", "sync_download_template_docx")
+async def _check_async_docx():
+    ac = AsyncDosLawClient(cfg["apiKey"], base_url=cfg["baseUrl"], max_retries=0)
+    res = await ac.download_template_docx("curated:hdld-xac-dinh-thoi-han")
+    check(res.data == expected_docx and "wordprocessingml.document" in res.content_type.lower() and res.filename == "hdld-xac-dinh-thoi-han.docx", "async_download_template_docx")
+asyncio.run(_check_async_docx())
 from dos_law import is_valid_tax_code, classify_tax_code_kind
 check(is_valid_tax_code("0101234567") and is_valid_tax_code("0101234567-001") and is_valid_tax_code("001090012345") and not is_valid_tax_code("12345"), "tax_code_valid")
 check(classify_tax_code_kind("001090012345") == "household", "tax_code_kind")
@@ -3585,15 +3655,21 @@ print(json.dumps({"ok": True}))
         stderr += d;
       });
       child.on("close", (status) => resolveProc({ status, stdout, stderr }));
-      child.stdin.write(JSON.stringify({ apiKey: restApiKey, baseUrl: restBaseUrl }));
+      child.stdin.write(
+        JSON.stringify({
+          apiKey: restApiKey,
+          baseUrl: restBaseUrl,
+          expectedDocxHex: MOCK_DOCX_BYTES.toString("hex"),
+        })
+      );
       child.stdin.end();
     });
     assert(
       pyRestProc.status === 0,
-      `Python 31-endpoint REST v1 E2E failed: ${pyRestProc.stderr || pyRestProc.stdout}`
+      `Python 32-endpoint REST v1 E2E failed: ${pyRestProc.stderr || pyRestProc.stdout}`
     );
 
-    // 10c. Go + PHP + .NET + Java + Rust clients across all 31 REST v1 endpoints
+    // 10c. Go + PHP + .NET + Java + Rust clients across all 32 REST v1 endpoints
     for (const runner of externalRunners) {
       activeRestSdk = runner.id;
       const extRestOut = await runConformanceProcess(runner, "rest", {
@@ -3603,16 +3679,17 @@ print(json.dumps({"ok": True}))
         enableRegulatoryImpact: true,
         enableCaseLaw: true,
         enableTemplates: true,
+        enableCuratedDocx: true,
       });
       if (!extRestOut.ok) {
         assert(
           false,
-          `${runner.label} 31-endpoint REST v1 E2E failed: ${(extRestOut.errors ?? []).join("; ")}`
+          `${runner.label} 32-endpoint REST v1 E2E failed: ${(extRestOut.errors ?? []).join("; ")}`
         );
       } else {
         assert(
-          (extRestOut.restRoutes ?? []).length === 31,
-          `${runner.label} REST v1 expected 31 captured routes, got ${(extRestOut.restRoutes ?? []).length}`
+          (extRestOut.restRoutes ?? []).length === 32,
+          `${runner.label} REST v1 expected 32 captured routes, got ${(extRestOut.restRoutes ?? []).length}`
         );
       }
     }
@@ -3625,8 +3702,8 @@ print(json.dumps({"ok": True}))
         );
       }
       assert(
-        seenRestRoutes[sdkName].size === 31,
-        `${sdkName.toUpperCase()} REST v1 expected 31 distinct routes, got ${seenRestRoutes[sdkName].size}`
+        seenRestRoutes[sdkName].size === 32,
+        `${sdkName.toUpperCase()} REST v1 expected 32 distinct routes, got ${seenRestRoutes[sdkName].size}`
       );
     }
     for (const srvErr of restServerErrors) {
@@ -3661,5 +3738,5 @@ if (errors.length > 0) {
 }
 
 console.log(
-  "All JSON Schema fixtures, 7-SDK (TS/Python/Go/PHP/.NET/Java/Rust) Canonical URI & TaxCode parity, byte-identical 7-SDK HMAC interop, webhook receivers, 31-endpoint REST v1 E2E, 18-tool MCP 2025-03-26 E2E, and offline OpenAI/Claude/Gemini agent-loop checks PASSED."
+  "All JSON Schema fixtures, 7-SDK (TS/Python/Go/PHP/.NET/Java/Rust) Canonical URI & TaxCode parity, byte-identical 7-SDK HMAC interop, webhook receivers, 32-endpoint REST v1 E2E (incl. binary .docx), 18-tool MCP 2025-03-26 E2E, and offline OpenAI/Claude/Gemini agent-loop checks PASSED."
 );
