@@ -297,9 +297,13 @@ class DosLegalWatchWebhookController(http.Controller):
             )
         except DosLawApiError as exc:
             return request.make_json_response(
-                {"error": "UPSTREAM_UNAVAILABLE", "message": str(exc)},
+                {
+                    "error": "UPSTREAM_UNAVAILABLE",
+                    "upstream_status": exc.status_code,
+                    "message": str(exc),
+                },
                 headers=[("Cache-Control", "no-store")],
-                status=exc.status_code or 502,
+                status=502,
             )
 
         headers = [("Cache-Control", "no-store")] if result.get("degraded") else []

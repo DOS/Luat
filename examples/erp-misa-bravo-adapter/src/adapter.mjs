@@ -1470,7 +1470,7 @@ export class ErpLegalAdapter {
     if (!res.ok) {
       return {
         ok: false,
-        status: res.status ?? 502,
+        status: 502,
         headers: { "Cache-Control": "no-store" },
         error: res.error,
         data: null,
