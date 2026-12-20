@@ -164,6 +164,17 @@ dos-law-check rest-check --query "hóa đơn điện tử" --json
 dos-law-check catalog --domain tax --doc-type nd --limit 5
 dos-law-check search "hóa đơn điện tử" --as-of 2026-01-01 --domain tax --json
 
+# Search/fetch Official Legal Templates or run zero-network offline ID/URL validators
+dos-law-check templates "đăng ký doanh nghiệp" --source-type procedure --status valid --limit 10
+dos-law-check templates --id proc:1.002345_form-01 --as-of 2026-03-15 --json
+dos-law-check templates --validate-id proc:1.002345_form-01 --json
+dos-law-check templates --check-url https://dichvucong.gov.vn/p/home/dvc-download.docx --json
+
+# Search/fetch Supreme Court Precedents (Án lệ) or run zero-network offline slug validation
+dos-law-check precedents "thừa kế" --domain dan-su --status active --limit 10
+dos-law-check precedents --slug an-le-so-01-2016-al --json
+dos-law-check precedents --validate-slug an-le-so-01-2016-al --json
+
 # Scan a Markdown/text contract or memo for Vietnamese legal citations (--offline or live effectiveness check)
 dos-law-check audit-citations contract.md --offline
 DOS_API_KEY="dos_sk_..." dos-law-check audit-citations contract.md --as-of 2026-12-16 --fail-on-invalid
