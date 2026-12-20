@@ -88,6 +88,7 @@ var businessRiskAdvertised = cfg.EnableBusinessRisk;
 var regulatoryImpactAdvertised = cfg.EnableRegulatoryImpact;
 var caseLawAdvertised = cfg.EnableCaseLaw;
 var templatesAdvertised = cfg.EnableTemplates;
+var curatedDocxAdvertised = cfg.EnableCuratedDocx;
 
 if (modes.Contains("all") || modes.Contains("mcp"))
 {
@@ -142,7 +143,8 @@ if (modes.Contains("all") || modes.Contains("rest"))
             businessRiskAdvertised,
             regulatoryImpactAdvertised,
             caseLawAdvertised,
-            templatesAdvertised);
+            templatesAdvertised,
+            curatedDocxAdvertised);
     }
     else if (!modes.Contains("all"))
     {
@@ -357,7 +359,7 @@ static void VerifyConstants(Reporter rep, ConstantsExpectation want)
         LawConstants.AnleSourceUrlPrefix == "https://anle.toaan.gov.vn/",
         $"AnleSourceUrlPrefix = '{LawConstants.AnleSourceUrlPrefix}', want 'https://anle.toaan.gov.vn/'");
 
-    string[] canonicalTemplateSourceTypes = ["procedure_attachment", "statutory_appendix"];
+    string[] canonicalTemplateSourceTypes = ["procedure_attachment", "statutory_appendix", "curated_contract"];
     rep.Check(
         LawConstants.TemplateSourceTypes.SequenceEqual(canonicalTemplateSourceTypes, StringComparer.Ordinal),
         $"TemplateSourceTypes diverged: got [{string.Join(", ", LawConstants.TemplateSourceTypes)}]");
@@ -368,7 +370,7 @@ static void VerifyConstants(Reporter rep, ConstantsExpectation want)
             $"TemplateSourceTypes diverged from expectation");
     }
 
-    string[] canonicalTemplateSourceFilters = ["all", "procedure", "appendix"];
+    string[] canonicalTemplateSourceFilters = ["all", "curated_contract", "procedure", "appendix"];
     rep.Check(
         LawConstants.TemplateSourceFilters.SequenceEqual(canonicalTemplateSourceFilters, StringComparer.Ordinal),
         $"TemplateSourceFilters diverged: got [{string.Join(", ", LawConstants.TemplateSourceFilters)}]");
@@ -377,6 +379,35 @@ static void VerifyConstants(Reporter rep, ConstantsExpectation want)
         rep.Check(
             LawConstants.TemplateSourceFilters.SequenceEqual(want.TemplateSourceFilters, StringComparer.Ordinal),
             $"TemplateSourceFilters diverged from expectation");
+    }
+
+    string[] canonicalTemplateLanguages = ["vi", "vi-en"];
+    rep.Check(
+        LawConstants.TemplateLanguages.SequenceEqual(canonicalTemplateLanguages, StringComparer.Ordinal),
+        $"TemplateLanguages diverged: got [{string.Join(", ", LawConstants.TemplateLanguages)}]");
+    if (want.TemplateLanguages is { Count: > 0 })
+    {
+        rep.Check(
+            LawConstants.TemplateLanguages.SequenceEqual(want.TemplateLanguages, StringComparer.Ordinal),
+            $"TemplateLanguages diverged from expectation");
+    }
+
+    string[] canonicalCuratedContractCategories =
+    [
+        "lao-dong-nhan-su",
+        "thuong-mai-dich-vu",
+        "bat-dong-san-thue",
+        "doanh-nghiep-dau-tu",
+        "dan-su",
+    ];
+    rep.Check(
+        LawConstants.CuratedContractCategories.SequenceEqual(canonicalCuratedContractCategories, StringComparer.Ordinal),
+        $"CuratedContractCategories diverged: got [{string.Join(", ", LawConstants.CuratedContractCategories)}]");
+    if (want.CuratedContractCategories is { Count: > 0 })
+    {
+        rep.Check(
+            LawConstants.CuratedContractCategories.SequenceEqual(want.CuratedContractCategories, StringComparer.Ordinal),
+            $"CuratedContractCategories diverged from expectation");
     }
 
     string[] canonicalTemplateEffectivenessStatuses = ["valid", "amended", "expired", "not_yet_effective", "unknown"];
@@ -531,23 +562,35 @@ static int VerifyUris(Reporter rep, List<UriVector> vectors)
         rep.Check(got == expected, $"IsValidCaseLawSlug('{slug}') = {got}, want {expected}");
     }
 
-    // Golden Official Legal Template ID & gov download URL sanitizer checks (#11333)
+    // Golden Official Legal Template ID & gov download URL sanitizer checks (#11333, #11357)
     (string? Id, bool Expected)[] templateIdVectors =
     [
         ("proc:1.000001_0", true),
         ("  app:vn-tt-2021-80-app-1  ", true),
         ("app:a", true),
+        ("curated:hop-dong-lao-dong", true),
+        ("  curated:a  ", true),
         (null, false),
         ("", false),
         ("other:123", false),
         ("proc:-bad", false),
         ("proc:a/b", false),
+        ("curated:Bad-Slug", false),
     ];
     foreach (var (id, expected) in templateIdVectors)
     {
         var got = CanonicalUri.IsValidTemplateId(id);
         rep.Check(got == expected, $"IsValidTemplateId('{id}') = {got}, want {expected}");
     }
+
+    rep.Check(CanonicalUri.IsValidCuratedTemplateId("curated:hop-dong-lao-dong"), "IsValidCuratedTemplateId accepts valid slug");
+    rep.Check(!CanonicalUri.IsValidCuratedTemplateId("proc:1.000001_0"), "IsValidCuratedTemplateId rejects proc:");
+    rep.Check(
+        CanonicalUri.IsValidDocxDownloadPath("/v1/law/templates/curated:hop-dong-lao-dong/docx"),
+        "IsValidDocxDownloadPath accepts valid path");
+    rep.Check(
+        !CanonicalUri.IsValidDocxDownloadPath("/v1/law/templates/proc:1.000001_0/docx"),
+        "IsValidDocxDownloadPath rejects proc: path");
 
     rep.Check(
         CanonicalUri.SanitizeOfficialGovDownloadUrl("https://dichvucong.gov.vn/files/mau-01.docx") == "https://dichvucong.gov.vn/files/mau-01.docx",
@@ -721,7 +764,8 @@ static async Task<List<string>?> VerifyRestAsync(
     bool enableBusinessRisk,
     bool enableRegulatoryImpact,
     bool enableCaseLaw,
-    bool enableTemplates)
+    bool enableTemplates,
+    bool enableCuratedDocx)
 {
     if (!TryRequireLoopbackEndpoint(baseUrl, "REST", out var loopErr))
     {
@@ -1059,6 +1103,16 @@ static async Task<List<string>?> VerifyRestAsync(
                 tpl.LegalBases is not null,
                 "GetTemplateById response mismatch");
         }
+
+        if (enableCuratedDocx)
+        {
+            // 32. DownloadTemplateDocx -> GET /templates/{id}/docx
+            var docx = await client.DownloadTemplateDocxAsync("curated:hop-dong-lao-dong", ct);
+            rep.Check(
+                docx.Data.Length > 0 &&
+                !string.IsNullOrEmpty(docx.ContentType),
+                "DownloadTemplateDocx response mismatch");
+        }
     }
     catch (Exception ex)
     {
@@ -1115,6 +1169,11 @@ static async Task<List<string>?> VerifyRestAsync(
         expectedRoutesList.Add(("GET", "/v1/law/templates/proc%3A1.000001_0", false));
     }
 
+    if (enableCuratedDocx)
+    {
+        expectedRoutesList.Add(("GET", "/v1/law/templates/curated%3Ahop-dong-lao-dong/docx", false));
+    }
+
     var expectedRoutes = expectedRoutesList.ToArray();
 
     var captured = recording.Snapshot();
@@ -1142,7 +1201,10 @@ static async Task<List<string>?> VerifyRestAsync(
         }
 
         rep.Check(req.Authorization == wantAuth, $"REST route[{i}] ({route}) Authorization mismatch");
-        rep.Check(req.Accept == "application/json", $"REST route[{i}] ({route}) Accept = '{req.Accept}', want 'application/json'");
+        var wantAccept = req.Path.EndsWith("/docx", StringComparison.Ordinal)
+            ? "application/vnd.openxmlformats-officedocument.wordprocessingml.document, application/json"
+            : "application/json";
+        rep.Check(req.Accept == wantAccept, $"REST route[{i}] ({route}) Accept = '{req.Accept}', want '{wantAccept}'");
         rep.Check(req.UserAgent == wantUa, $"REST route[{i}] ({route}) User-Agent = '{req.UserAgent}', want '{wantUa}'");
     }
 
@@ -1554,6 +1616,12 @@ internal sealed class ConstantsExpectation
 
     [JsonPropertyName("templateFileTypes")]
     public List<string>? TemplateFileTypes { get; set; }
+
+    [JsonPropertyName("templateLanguages")]
+    public List<string>? TemplateLanguages { get; set; }
+
+    [JsonPropertyName("curatedContractCategories")]
+    public List<string>? CuratedContractCategories { get; set; }
 }
 
 internal sealed class ConformanceInput
@@ -1596,6 +1664,9 @@ internal sealed class ConformanceInput
 
     [JsonPropertyName("enableTemplates")]
     public bool EnableTemplates { get; set; }
+
+    [JsonPropertyName("enableCuratedDocx")]
+    public bool EnableCuratedDocx { get; set; }
 }
 
 internal sealed class HmacVectorOutput

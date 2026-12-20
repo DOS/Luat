@@ -279,17 +279,34 @@ public final class LawConstants {
         "khac"
     );
 
-    /** All 2 canonical Official Legal Template source type values. */
+    /** All 3 canonical Official Legal Template source type values. */
     public static final List<String> TEMPLATE_SOURCE_TYPES = List.of(
         "procedure_attachment",
-        "statutory_appendix"
+        "statutory_appendix",
+        "curated_contract"
     );
 
-    /** All 3 canonical Official Legal Template {@code source_type} filter values. */
+    /** All 4 canonical Official Legal Template {@code source_type} filter values. */
     public static final List<String> TEMPLATE_SOURCE_FILTERS = List.of(
         "all",
+        "curated_contract",
         "procedure",
         "appendix"
+    );
+
+    /** All 2 canonical Legal Template language codes. */
+    public static final List<String> TEMPLATE_LANGUAGES = List.of(
+        "vi",
+        "vi-en"
+    );
+
+    /** All 5 canonical Curated Contract Template category slugs. */
+    public static final List<String> CURATED_CONTRACT_CATEGORIES = List.of(
+        "lao-dong-nhan-su",
+        "thuong-mai-dich-vu",
+        "bat-dong-san-thue",
+        "doanh-nghiep-dau-tu",
+        "dan-su"
     );
 
     /** All 5 canonical Official Legal Template effectiveness status values. */
@@ -355,4 +372,6 @@ public final class LawConstants {
     public static final Set<String> TEMPLATE_EFFECTIVENESS_STATUS_SET = Set.copyOf(TEMPLATE_EFFECTIVENESS_STATUSES);
     public static final Set<String> TEMPLATE_STATUS_FILTER_SET = Set.copyOf(TEMPLATE_STATUS_FILTERS);
     public static final Set<String> TEMPLATE_FILE_TYPE_SET = Set.copyOf(TEMPLATE_FILE_TYPES);
+    public static final Set<String> TEMPLATE_LANGUAGE_SET = Set.copyOf(TEMPLATE_LANGUAGES);
+    public static final Set<String> CURATED_CONTRACT_CATEGORY_SET = Set.copyOf(CURATED_CONTRACT_CATEGORIES);
 }

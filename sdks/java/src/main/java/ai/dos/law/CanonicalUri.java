@@ -85,6 +85,12 @@ public final class CanonicalUri {
     private static final Pattern TEMPLATE_ID_PATTERN =
         Pattern.compile("\\A(?:proc|app):[A-Za-z0-9][A-Za-z0-9._-]{0,190}\\z");
 
+    private static final Pattern CURATED_TEMPLATE_ID_PATTERN =
+        Pattern.compile("\\Acurated:[a-z0-9]+(?:-[a-z0-9]+)*\\z");
+
+    private static final Pattern DOCX_DOWNLOAD_PATH_PATTERN =
+        Pattern.compile("\\A/v1/law/templates/curated:[a-z0-9]+(?:-[a-z0-9]+)*/docx\\z");
+
     private static final Pattern OFFICIAL_GOV_VN_HOST_PATTERN =
         Pattern.compile("\\A(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\\.)+gov\\.vn\\z");
 
@@ -247,8 +253,25 @@ public final class CanonicalUri {
     }
 
     /**
-     * Reports whether {@code id} is a valid Official Legal Template identifier
-     * (trimmed, 5..200 chars, matching {@code ^(?:proc|app):[A-Za-z0-9][A-Za-z0-9._-]{0,190}$}).
+     * Reports whether {@code id} is a valid Curated Contract Template identifier
+     * (trimmed, 9..128 chars, matching {@code ^curated:[a-z0-9]+(?:-[a-z0-9]+)*$}).
+     *
+     * @param id candidate curated template identifier (may be {@code null})
+     * @return {@code true} if valid; otherwise {@code false}
+     */
+    public static boolean isValidCuratedTemplateId(String id) {
+        if (id == null || id.indexOf('\r') >= 0 || id.indexOf('\n') >= 0) {
+            return false;
+        }
+        String trimmed = id.strip();
+        return trimmed.length() >= 9
+            && trimmed.length() <= 128
+            && CURATED_TEMPLATE_ID_PATTERN.matcher(trimmed).matches();
+    }
+
+    /**
+     * Reports whether {@code id} is a valid Official or Curated Legal Template identifier
+     * ({@code proc:...} or {@code app:...} of length 5..200, or {@code curated:<slug>} of length 9..128).
      *
      * @param id candidate template identifier (may be {@code null})
      * @return {@code true} if valid; otherwise {@code false}
@@ -258,9 +281,30 @@ public final class CanonicalUri {
             return false;
         }
         String trimmed = id.strip();
-        return trimmed.length() >= 5
+        if (trimmed.length() >= 5
             && trimmed.length() <= 200
-            && TEMPLATE_ID_PATTERN.matcher(trimmed).matches();
+            && TEMPLATE_ID_PATTERN.matcher(trimmed).matches()) {
+            return true;
+        }
+        return trimmed.length() >= 9
+            && trimmed.length() <= 128
+            && CURATED_TEMPLATE_ID_PATTERN.matcher(trimmed).matches();
+    }
+
+    /**
+     * Reports whether {@code path} is a valid Curated Contract Template {@code .docx} download path
+     * (trimmed, max 160 chars, matching {@code /v1/law/templates/curated:<slug>/docx}).
+     *
+     * @param path candidate download path (may be {@code null})
+     * @return {@code true} if valid; otherwise {@code false}
+     */
+    public static boolean isValidDocxDownloadPath(String path) {
+        if (path == null || path.indexOf('\r') >= 0 || path.indexOf('\n') >= 0) {
+            return false;
+        }
+        String trimmed = path.strip();
+        return trimmed.length() <= 160
+            && DOCX_DOWNLOAD_PATH_PATTERN.matcher(trimmed).matches();
     }
 
     /**

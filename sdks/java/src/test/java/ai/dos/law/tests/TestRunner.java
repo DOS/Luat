@@ -741,17 +741,47 @@ public final class TestRunner {
 
     private static void testTemplatesRestMcpAndValidation() throws Exception {
         // 1. Constants parity
-        assertEquals(List.of("procedure_attachment", "statutory_appendix"), LawConstants.TEMPLATE_SOURCE_TYPES, "TEMPLATE_SOURCE_TYPES");
-        assertEquals(List.of("all", "procedure", "appendix"), LawConstants.TEMPLATE_SOURCE_FILTERS, "TEMPLATE_SOURCE_FILTERS");
+        assertEquals(List.of("procedure_attachment", "statutory_appendix", "curated_contract"), LawConstants.TEMPLATE_SOURCE_TYPES, "TEMPLATE_SOURCE_TYPES");
+        assertEquals(List.of("all", "curated_contract", "procedure", "appendix"), LawConstants.TEMPLATE_SOURCE_FILTERS, "TEMPLATE_SOURCE_FILTERS");
+        assertEquals(List.of("vi", "vi-en"), LawConstants.TEMPLATE_LANGUAGES, "TEMPLATE_LANGUAGES");
+        assertEquals(
+            List.of("lao-dong-nhan-su", "thuong-mai-dich-vu", "bat-dong-san-thue", "doanh-nghiep-dau-tu", "dan-su"),
+            LawConstants.CURATED_CONTRACT_CATEGORIES,
+            "CURATED_CONTRACT_CATEGORIES"
+        );
         assertEquals(List.of("valid", "amended", "expired", "not_yet_effective", "unknown"), LawConstants.TEMPLATE_EFFECTIVENESS_STATUSES, "TEMPLATE_EFFECTIVENESS_STATUSES");
         assertEquals(List.of("all", "valid", "amended", "expired"), LawConstants.TEMPLATE_STATUS_FILTERS, "TEMPLATE_STATUS_FILTERS");
         assertEquals(List.of("docx", "doc", "pdf", "html"), LawConstants.TEMPLATE_FILE_TYPES, "TEMPLATE_FILE_TYPES");
 
-        // 2. Template ID validator
+        // 2. Template ID, Curated Template ID & Docx Download Path validators
         assertTrue(CanonicalUri.isValidTemplateId("proc:1.000001_0"), "valid proc id");
         assertTrue(CanonicalUri.isValidTemplateId("  app:vn-tt-2021-80-app-1  "), "trimmed valid app id");
         assertTrue(CanonicalUri.isValidTemplateId("app:a"), "5-char min valid id");
         assertTrue(CanonicalUri.isValidTemplateId("proc:" + "a".repeat(191)), "196-char max valid id");
+        assertTrue(CanonicalUri.isValidTemplateId("curated:hop-dong-lao-dong"), "valid curated id via isValidTemplateId");
+        assertTrue(CanonicalUri.isValidCuratedTemplateId("curated:a"), "9-char min valid curated id");
+        assertTrue(CanonicalUri.isValidCuratedTemplateId("  curated:hop-dong-lao-dong-2026  "), "trimmed valid curated id");
+        assertTrue(CanonicalUri.isValidCuratedTemplateId("curated:" + "a".repeat(120)), "128-char max valid curated id");
+        assertTrue(!CanonicalUri.isValidCuratedTemplateId("curated:" + "a".repeat(121)), "129-char curated id rejected");
+        assertTrue(!CanonicalUri.isValidCuratedTemplateId("curated:"), "8-char curated id too short");
+        assertTrue(!CanonicalUri.isValidCuratedTemplateId("proc:1.000001_0"), "proc id rejected by isValidCuratedTemplateId");
+        assertTrue(!CanonicalUri.isValidCuratedTemplateId("app:vn-tt-2021-80-app-1"), "app id rejected by isValidCuratedTemplateId");
+        assertTrue(!CanonicalUri.isValidCuratedTemplateId("curated:Hop-Dong"), "uppercase curated id rejected");
+        assertTrue(!CanonicalUri.isValidCuratedTemplateId("curated:hop_dong"), "underscore curated id rejected");
+        assertTrue(!CanonicalUri.isValidCuratedTemplateId("curated:-hop-dong"), "leading hyphen curated id rejected");
+        assertTrue(!CanonicalUri.isValidCuratedTemplateId("curated:hop-dong-"), "trailing hyphen curated id rejected");
+        assertTrue(!CanonicalUri.isValidCuratedTemplateId("curated:hop--dong"), "double hyphen curated id rejected");
+        assertTrue(!CanonicalUri.isValidCuratedTemplateId("curated:hop-dong\n"), "newline curated id rejected");
+        assertTrue(!CanonicalUri.isValidCuratedTemplateId(null), "null curated id rejected");
+        assertTrue(CanonicalUri.isValidDocxDownloadPath("/v1/law/templates/curated:hop-dong-lao-dong/docx"), "valid docx download path");
+        assertTrue(CanonicalUri.isValidDocxDownloadPath("  /v1/law/templates/curated:a/docx  "), "trimmed valid docx download path");
+        assertTrue(CanonicalUri.isValidDocxDownloadPath("/v1/law/templates/curated:" + "a".repeat(129) + "/docx"), "160-char docx path accepted");
+        assertTrue(!CanonicalUri.isValidDocxDownloadPath("/v1/law/templates/curated:" + "a".repeat(130) + "/docx"), "161-char docx path rejected");
+        assertTrue(!CanonicalUri.isValidDocxDownloadPath("/v1/law/templates/proc:1.000001_0/docx"), "proc docx path rejected");
+        assertTrue(!CanonicalUri.isValidDocxDownloadPath("/v1/law/templates/curated:hop-dong/pdf"), "non-docx path rejected");
+        assertTrue(!CanonicalUri.isValidDocxDownloadPath("https://api.dos.ai/v1/law/templates/curated:hop-dong/docx"), "absolute URL rejected");
+        assertTrue(!CanonicalUri.isValidDocxDownloadPath("/v1/law/templates/curated:hop-dong/docx\n"), "newline docx path rejected");
+        assertTrue(!CanonicalUri.isValidDocxDownloadPath(null), "null docx path rejected");
         assertTrue(!CanonicalUri.isValidTemplateId(null), "null id");
         assertTrue(!CanonicalUri.isValidTemplateId(""), "empty id");
         assertTrue(!CanonicalUri.isValidTemplateId("   "), "blank id");
@@ -922,6 +952,101 @@ public final class TestRunner {
             assertThrows(IllegalArgumentException.class, () -> mcp.getTemplate("proc:1.000001_0", "2026-02-30"), "MCP get_template invalid as_of_date");
         } finally {
             mcpServer.stop(0);
+        }
+
+        // 6. Curated Contract Templates & binary .docx export (#11357)
+        byte[] fakeDocxBytes = new byte[] {
+            0x50, 0x4B, 0x03, 0x04, 0x14, 0x00,
+            (byte) 0xFF, (byte) 0xFE, 0x00, (byte) 0x80, (byte) 0x99, (byte) 0xAB
+        };
+        AtomicInteger docxHits = new AtomicInteger();
+        List<String> docxPaths = Collections.synchronizedList(new ArrayList<>());
+
+        String curatedListJson = """
+            {"items":[{"id":"curated:hop-dong-lao-dong","title":"Hop dong lao dong","source_type":"curated_contract","domain":"labor","effectiveness_status":"valid","file_type":"docx","language":"vi-en","category":"lao-dong-nhan-su","summary":"Mau HDLD","placeholders":["{{employer_name}}"],"docx_download_path":"/v1/law/templates/curated:hop-dong-lao-dong/docx"}],"pagination":{"page":1,"limit":20,"total_items":1,"total_pages":1},"as_of_date":"2026-12-20","filters":{"q":null,"domain":null,"source_type":"curated_contract","status":"all"},"counts_by_source":{"all":10,"procedure":5,"appendix":3,"curated_contract":2},"available_domains":["labor"]}""";
+
+        HttpServer curatedServer = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+        curatedServer.createContext("/v1/law", ex -> {
+            String rawPath = ex.getRequestURI().getRawPath();
+            docxPaths.add(rawPath);
+            if ("/v1/law/templates".equals(rawPath)) {
+                sendJson(ex, 200, curatedListJson);
+                return;
+            }
+            if ("/v1/law/templates/curated%3Ahop-dong-lao-dong/docx".equals(rawPath)) {
+                if (docxHits.incrementAndGet() == 1) {
+                    sendJson(ex, 503, "{\"error\":{\"code\":\"INTERNAL_ERROR\",\"message\":\"transient\"}}");
+                    return;
+                }
+                ex.getResponseHeaders().add("Content-Type", "application/vnd.openxmlformats-officedocument.wordprocessingml.document");
+                ex.getResponseHeaders().add("Content-Disposition", "attachment; filename=\"hop-dong-lao-dong.docx\"");
+                ex.getResponseHeaders().add("X-Request-Id", "req-java-docx-1");
+                ex.sendResponseHeaders(200, fakeDocxBytes.length);
+                try (OutputStream os = ex.getResponseBody()) {
+                    os.write(fakeDocxBytes);
+                }
+                return;
+            }
+            if ("/v1/law/templates/curated%3Aunicode-name/docx".equals(rawPath)) {
+                ex.getResponseHeaders().add("Content-Type", "application/vnd.openxmlformats-officedocument.wordprocessingml.document");
+                ex.getResponseHeaders().add("Content-Disposition", "attachment; filename*=UTF-8''hop-dong-2026.docx");
+                ex.getResponseHeaders().add("X-Request-Id", "req-java-docx-2");
+                ex.sendResponseHeaders(200, fakeDocxBytes.length);
+                try (OutputStream os = ex.getResponseBody()) {
+                    os.write(fakeDocxBytes);
+                }
+                return;
+            }
+            if ("/v1/law/templates/curated%3Amissing-tpl/docx".equals(rawPath)) {
+                ex.getResponseHeaders().add("X-Request-Id", "req-java-docx-404");
+                sendJson(ex, 404, "{\"error\":{\"type\":\"not_found\",\"code\":\"NOT_FOUND\",\"message\":\"Curated template not found\"}}");
+                return;
+            }
+            sendJson(ex, 404, "{\"error\":{\"code\":\"NOT_FOUND\",\"message\":\"not found\"}}");
+        });
+        curatedServer.start();
+        try {
+            String baseUrl = "http://127.0.0.1:" + curatedServer.getAddress().getPort() + "/v1/law";
+            DosLawClient curatedClient = DosLawClient.builder("dos_sk_curated")
+                .baseUrl(baseUrl)
+                .maxRetries(2)
+                .retryBaseDelay(Duration.ofMillis(1))
+                .build();
+
+            Map<String, Object> curatedListed = curatedClient.listTemplates(Map.of("source_type", "curated_contract"));
+            assertEquals(1, Json.asArray(curatedListed.get("items")).size(), "curated listTemplates size");
+            Map<String, Object> counts = Json.asObject(curatedListed.get("counts_by_source"));
+            assertEquals(2, Json.asInt(counts.get("curated_contract")), "counts_by_source.curated_contract");
+
+            ai.dos.law.TemplateDocxDownload docx = curatedClient.downloadTemplateDocx("  curated:hop-dong-lao-dong  ");
+            assertEquals(2, docxHits.get(), "downloadTemplateDocx retries on 503");
+            assertTrue(java.util.Arrays.equals(fakeDocxBytes, docx.data()), "downloadTemplateDocx preserves raw binary bytes");
+            assertEquals("application/vnd.openxmlformats-officedocument.wordprocessingml.document", docx.contentType(), "docx contentType");
+            assertEquals("attachment; filename=\"hop-dong-lao-dong.docx\"", docx.contentDisposition(), "docx contentDisposition");
+            assertEquals("hop-dong-lao-dong.docx", docx.filename(), "docx filename");
+            assertEquals("req-java-docx-1", docx.requestId(), "docx requestId");
+            assertTrue(docxPaths.contains("/v1/law/templates/curated%3Ahop-dong-lao-dong/docx"), "curated ID %3A encoded on wire");
+
+            ai.dos.law.TemplateDocxDownload docxStar = curatedClient.downloadTemplateDocx("curated:unicode-name");
+            assertEquals("hop-dong-2026.docx", docxStar.filename(), "RFC 5987 filename* parsed");
+
+            boolean caught404 = false;
+            try {
+                curatedClient.downloadTemplateDocx("curated:missing-tpl");
+            } catch (DosLawException ex) {
+                caught404 = true;
+                assertEquals(404, ex.getStatusCode(), "docx 404 status");
+                assertEquals(LawConstants.ERR_NOT_FOUND, ex.getCode(), "docx 404 error code");
+                assertEquals("req-java-docx-404", ex.getRequestId(), "docx 404 requestId");
+            }
+            assertTrue(caught404, "downloadTemplateDocx 404 throws DosLawException");
+
+            assertThrows(IllegalArgumentException.class, () -> curatedClient.downloadTemplateDocx("proc:1.000001_0"), "rejects proc: id");
+            assertThrows(IllegalArgumentException.class, () -> curatedClient.downloadTemplateDocx("app:vn-tt-2021-80-app-1"), "rejects app: id");
+            assertThrows(IllegalArgumentException.class, () -> curatedClient.downloadTemplateDocx("curated:Bad_Slug"), "rejects invalid curated slug");
+            assertThrows(IllegalArgumentException.class, () -> curatedClient.downloadTemplateDocx(""), "rejects empty id");
+        } finally {
+            curatedServer.stop(0);
         }
     }
 

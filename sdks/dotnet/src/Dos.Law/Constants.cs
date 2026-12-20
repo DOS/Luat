@@ -371,19 +371,38 @@ public static class LawConstants
         CaseLawDomain.Khac,
     ]);
 
-    /// <summary>All 2 canonical Official Legal Template source type values.</summary>
+    /// <summary>All 3 canonical Official Legal Template source type values.</summary>
     public static IReadOnlyList<string> TemplateSourceTypes { get; } = Array.AsReadOnly(
     [
         TemplateSourceType.ProcedureAttachment,
         TemplateSourceType.StatutoryAppendix,
+        TemplateSourceType.CuratedContract,
     ]);
 
-    /// <summary>All 3 canonical Official Legal Template <c>source_type</c> filter values.</summary>
+    /// <summary>All 4 canonical Official Legal Template <c>source_type</c> filter values.</summary>
     public static IReadOnlyList<string> TemplateSourceFilters { get; } = Array.AsReadOnly(
     [
         TemplateSourceFilter.All,
+        TemplateSourceFilter.CuratedContract,
         TemplateSourceFilter.Procedure,
         TemplateSourceFilter.Appendix,
+    ]);
+
+    /// <summary>All 2 canonical Legal Template language codes.</summary>
+    public static IReadOnlyList<string> TemplateLanguages { get; } = Array.AsReadOnly(
+    [
+        TemplateLanguage.Vi,
+        TemplateLanguage.ViEn,
+    ]);
+
+    /// <summary>All 5 canonical Curated Contract Template category slugs.</summary>
+    public static IReadOnlyList<string> CuratedContractCategories { get; } = Array.AsReadOnly(
+    [
+        CuratedContractCategory.LaoDongNhanSu,
+        CuratedContractCategory.ThuongMaiDichVu,
+        CuratedContractCategory.BatDongSanThue,
+        CuratedContractCategory.DoanhNghiepDauTu,
+        CuratedContractCategory.DanSu,
     ]);
 
     /// <summary>All 5 canonical Official Legal Template effectiveness status values.</summary>
@@ -1403,7 +1422,7 @@ public static class CaseLawDomain
     public const string Khac = "khac";
 }
 
-/// <summary>Canonical Official Legal Template source type constants (2 values).</summary>
+/// <summary>Canonical Official Legal Template source type constants (3 values).</summary>
 public static class TemplateSourceType
 {
     /// <summary>Administrative procedure form attachment (<c>procedure_attachment</c>).</summary>
@@ -1411,19 +1430,54 @@ public static class TemplateSourceType
 
     /// <summary>Statutory appendix form (<c>statutory_appendix</c>).</summary>
     public const string StatutoryAppendix = "statutory_appendix";
+
+    /// <summary>Curated bilingual/Vietnamese contract template (<c>curated_contract</c>).</summary>
+    public const string CuratedContract = "curated_contract";
 }
 
-/// <summary>Canonical Official Legal Template <c>source_type</c> filter constants (3 values).</summary>
+/// <summary>Canonical Official Legal Template <c>source_type</c> filter constants (4 values).</summary>
 public static class TemplateSourceFilter
 {
     /// <summary>All template sources.</summary>
     public const string All = "all";
+
+    /// <summary>Curated contract templates only.</summary>
+    public const string CuratedContract = "curated_contract";
 
     /// <summary>Administrative procedure attachments only.</summary>
     public const string Procedure = "procedure";
 
     /// <summary>Statutory appendices only.</summary>
     public const string Appendix = "appendix";
+}
+
+/// <summary>Canonical Legal Template language constants (2 values).</summary>
+public static class TemplateLanguage
+{
+    /// <summary>Vietnamese only (<c>vi</c>).</summary>
+    public const string Vi = "vi";
+
+    /// <summary>Bilingual Vietnamese–English (<c>vi-en</c>).</summary>
+    public const string ViEn = "vi-en";
+}
+
+/// <summary>Canonical Curated Contract Template category slug constants (5 values).</summary>
+public static class CuratedContractCategory
+{
+    /// <summary>Labor &amp; HR contracts (<c>lao-dong-nhan-su</c>).</summary>
+    public const string LaoDongNhanSu = "lao-dong-nhan-su";
+
+    /// <summary>Commercial &amp; service contracts (<c>thuong-mai-dich-vu</c>).</summary>
+    public const string ThuongMaiDichVu = "thuong-mai-dich-vu";
+
+    /// <summary>Real estate &amp; lease contracts (<c>bat-dong-san-thue</c>).</summary>
+    public const string BatDongSanThue = "bat-dong-san-thue";
+
+    /// <summary>Corporate &amp; investment contracts (<c>doanh-nghiep-dau-tu</c>).</summary>
+    public const string DoanhNghiepDauTu = "doanh-nghiep-dau-tu";
+
+    /// <summary>Civil contracts (<c>dan-su</c>).</summary>
+    public const string DanSu = "dan-su";
 }
 
 /// <summary>Canonical Official Legal Template effectiveness status constants (5 values).</summary>
