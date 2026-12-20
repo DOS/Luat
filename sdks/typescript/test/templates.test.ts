@@ -2,19 +2,30 @@ import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import {
   CANONICAL_MCP_TOOL_NAMES,
+  CURATED_CONTRACT_CATEGORIES,
+  CURATED_TEMPLATE_ID_RE,
+  DOCX_DOWNLOAD_PATH_RE,
   DosLawApiError,
   DosLawClient,
   DosLawMcpClient,
   EXPECTED_MCP_TOOL_COUNT,
+  isValidCuratedTemplateId,
+  isValidDocxDownloadPath,
   isValidTemplateId,
+  parseContentDispositionFilename,
   sanitizeOfficialGovDownloadUrl,
   TEMPLATE_EFFECTIVENESS_STATUSES,
   TEMPLATE_FILE_TYPES,
   TEMPLATE_ID_RE,
+  TEMPLATE_LANGUAGES,
   TEMPLATE_SOURCE_FILTERS,
   TEMPLATE_SOURCE_TYPES,
   TEMPLATE_STATUS_FILTERS,
   TEMPLATES_MCP_TOOL_NAMES,
+  validateCuratedTemplateId,
+  type CuratedContractSection,
+  type CuratedLegalBasis,
+  type DownloadTemplateDocxResult,
   type TemplateDetail,
   type TemplatesListResponse,
 } from "../src/index.js";
@@ -83,8 +94,22 @@ describe("Official Legal Templates constants, ID validation, and URL sanitizatio
     assert.deepEqual(TEMPLATE_SOURCE_TYPES, [
       "procedure_attachment",
       "statutory_appendix",
+      "curated_contract",
     ]);
-    assert.deepEqual(TEMPLATE_SOURCE_FILTERS, ["all", "procedure", "appendix"]);
+    assert.deepEqual(TEMPLATE_SOURCE_FILTERS, [
+      "all",
+      "curated_contract",
+      "procedure",
+      "appendix",
+    ]);
+    assert.deepEqual(TEMPLATE_LANGUAGES, ["vi", "vi-en"]);
+    assert.deepEqual(CURATED_CONTRACT_CATEGORIES, [
+      "lao-dong-nhan-su",
+      "thuong-mai-dich-vu",
+      "bat-dong-san-thue",
+      "doanh-nghiep-dau-tu",
+      "dan-su",
+    ]);
     assert.deepEqual(TEMPLATE_EFFECTIVENESS_STATUSES, [
       "valid",
       "amended",
@@ -105,6 +130,17 @@ describe("Official Legal Templates constants, ID validation, and URL sanitizatio
     ]);
     assert.equal(TEMPLATE_ID_RE.test("proc:1.000123-mau-01"), true);
     assert.equal(TEMPLATE_ID_RE.test("app:01_2021_nd_cp.att1"), true);
+    assert.equal(TEMPLATE_ID_RE.test("curated:hdld-khong-thoi-han"), true);
+    assert.equal(
+      CURATED_TEMPLATE_ID_RE.test("curated:hdld-khong-thoi-han"),
+      true
+    );
+    assert.equal(
+      DOCX_DOWNLOAD_PATH_RE.test(
+        "/v1/law/templates/curated:hdld-khong-thoi-han/docx"
+      ),
+      true
+    );
 
     assert.equal(CANONICAL_MCP_TOOL_NAMES.length, 18);
     assert.equal(EXPECTED_MCP_TOOL_COUNT, 18);
@@ -493,5 +529,310 @@ describe("DosLawMcpClient Official Legal Templates MCP methods", () => {
     );
     await assert.rejects(() => mcp.getTemplate(null as never), RangeError);
     assert.equal(fetchCalled, false);
+  });
+});
+
+describe("Curated Contract Templates validators, types, and binary .docx export", () => {
+  it("validates curated template IDs (length 9..128) and DOCX download paths (max 160)", () => {
+    assert.equal(isValidCuratedTemplateId("curated:a"), true);
+    assert.equal(isValidCuratedTemplateId("curated:hdld-khong-thoi-han"), true);
+    assert.equal(isValidCuratedTemplateId("  curated:nda-song-ngu-01  "), true);
+    assert.equal(
+      isValidCuratedTemplateId(`curated:${"a".repeat(120)}`),
+      true
+    );
+
+    assert.equal(isValidTemplateId("curated:a"), true);
+    assert.equal(isValidTemplateId("curated:hdld-khong-thoi-han"), true);
+    assert.equal(isValidTemplateId(`curated:${"a".repeat(120)}`), true);
+    assert.equal(isValidTemplateId(`curated:${"a".repeat(121)}`), false);
+
+    const invalidCurated = [
+      "",
+      "   ",
+      "curated:",
+      "curated:-leading-dash",
+      "curated:trailing-dash-",
+      "curated:double--dash",
+      "curated:UpperCase",
+      "curated:has_underscore",
+      "curated:has.dot",
+      "curated:a/b",
+      "curated:../etc",
+      "curated:hdld\n",
+      "proc:1.000123-mau-01",
+      "app:01_2021_nd_cp.att1",
+      `curated:${"a".repeat(121)}`,
+      null as unknown as string,
+      undefined as unknown as string,
+      123 as unknown as string,
+    ];
+    for (const candidate of invalidCurated) {
+      assert.equal(
+        isValidCuratedTemplateId(candidate),
+        false,
+        `expected invalid curated id: ${String(candidate)}`
+      );
+    }
+
+    assert.equal(
+      validateCuratedTemplateId("  curated:hdld-khong-thoi-han  "),
+      "curated:hdld-khong-thoi-han"
+    );
+    assert.throws(
+      () => validateCuratedTemplateId("proc:1.000123-mau-01"),
+      RangeError
+    );
+
+    assert.equal(
+      isValidDocxDownloadPath("/v1/law/templates/curated:hdld-khong-thoi-han/docx"),
+      true
+    );
+    assert.equal(
+      isValidDocxDownloadPath(
+        `/v1/law/templates/curated:${"a".repeat(128)}/docx`
+      ),
+      true
+    );
+    assert.equal(
+      isValidDocxDownloadPath(
+        `/v1/law/templates/curated:${"a".repeat(130)}/docx`
+      ),
+      false
+    );
+    assert.equal(
+      isValidDocxDownloadPath("/v1/law/templates/proc:1.000123-mau-01/docx"),
+      false
+    );
+    assert.equal(
+      isValidDocxDownloadPath("/v1/law/templates/curated:../etc/docx"),
+      false
+    );
+    assert.equal(
+      isValidDocxDownloadPath("/v1/law/templates/curated:hdld/pdf"),
+      false
+    );
+    assert.equal(
+      isValidDocxDownloadPath("/v1/law/templates/curated:hdld/docx\n"),
+      false
+    );
+    assert.equal(isValidDocxDownloadPath(null as unknown as string), false);
+  });
+
+  it("parses RFC 6266 / RFC 5987 Content-Disposition filenames safely", () => {
+    assert.equal(
+      parseContentDispositionFilename(
+        'attachment; filename="hdld-khong-thoi-han.docx"'
+      ),
+      "hdld-khong-thoi-han.docx"
+    );
+    assert.equal(
+      parseContentDispositionFilename("attachment; filename=hdld.docx"),
+      "hdld.docx"
+    );
+    assert.equal(
+      parseContentDispositionFilename(
+        `attachment; filename="fallback.docx"; filename*=UTF-8''h%E1%BB%A3p-%C4%91%E1%BB%93ng.docx`
+      ),
+      "hợp-đồng.docx"
+    );
+    assert.equal(
+      parseContentDispositionFilename(
+        "attachment; filename*=utf-8'vi'hop%20dong.docx"
+      ),
+      "hop dong.docx"
+    );
+    assert.equal(
+      parseContentDispositionFilename(
+        'attachment; filename*=UTF-8\'\'%E0%A4%A; filename="fallback.docx"'
+      ),
+      "fallback.docx"
+    );
+    assert.equal(
+      parseContentDispositionFilename('attachment; filename="../../etc/evil.docx"'),
+      "evil.docx"
+    );
+    assert.equal(
+      parseContentDispositionFilename('attachment; filename=".."'),
+      null
+    );
+    assert.equal(parseContentDispositionFilename("attachment"), null);
+    assert.equal(parseContentDispositionFilename(null), null);
+    assert.equal(parseContentDispositionFilename(undefined), null);
+  });
+
+  it("supports curated_contract filter, curated detail fields, and binary downloadTemplateDocx()", async () => {
+    const curatedLegalBases: CuratedLegalBasis[] = [
+      {
+        doc_uri: "vn/bl/2019/45-2019-qh14",
+        doc_number: "45/2019/QH14",
+        title: "Bộ luật Lao động 2019",
+        articles: "Điều 13-22",
+        effective_from: "2021-01-01",
+        verified_in_corpus: true,
+      },
+    ];
+    const sections: CuratedContractSection[] = [
+      {
+        heading: "Điều 1. Công việc và địa điểm làm việc",
+        clauses: ["1.1. Chức danh: {{JOB_TITLE}}."],
+      },
+    ];
+    const curatedDetail: TemplateDetail = {
+      ...SAMPLE_DETAIL_RESPONSE,
+      id: "curated:hdld-khong-thoi-han",
+      title: "Hợp đồng lao động không xác định thời hạn",
+      source_type: "curated_contract",
+      domain: "lao-dong",
+      language: "vi",
+      category: "lao-dong-nhan-su",
+      summary: "Mẫu HĐLĐ chuẩn Bộ luật Lao động 2019.",
+      placeholders: ["JOB_TITLE", "GROSS_SALARY"],
+      sections,
+      curated_legal_bases: curatedLegalBases,
+      compliance_notes: ["Kiểm tra mức lương tối thiểu vùng."],
+      docx_download_path: "/v1/law/templates/curated:hdld-khong-thoi-han/docx",
+    };
+
+    const fakeDocxBytes = new Uint8Array([0x50, 0x4b, 0x03, 0x04, 0x14, 0x00]);
+    const calls: Array<{ url: string; method: string; accept: string | null }> = [];
+    const mockFetch: typeof globalThis.fetch = async (input, init) => {
+      const url = String(input);
+      const headers = new Headers(init?.headers);
+      calls.push({
+        url,
+        method: init?.method ?? "GET",
+        accept: headers.get("accept"),
+      });
+      if (url.endsWith("/templates/curated%3Ahdld-khong-thoi-han/docx")) {
+        return new Response(fakeDocxBytes, {
+          status: 200,
+          headers: {
+            "content-type":
+              "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+            "content-disposition":
+              'attachment; filename="hdld-khong-thoi-han.docx"; filename*=UTF-8\'\'hdld-khong-thoi-han.docx',
+            "x-request-id": "req_docx_01",
+          },
+        });
+      }
+      if (url.includes("/templates/curated%3Ahdld-khong-thoi-han")) {
+        return new Response(JSON.stringify(curatedDetail), {
+          status: 200,
+          headers: { "content-type": "application/json" },
+        });
+      }
+      return new Response(
+        JSON.stringify({
+          ...SAMPLE_LIST_RESPONSE,
+          items: [curatedDetail],
+          filters: {
+            ...SAMPLE_LIST_RESPONSE.filters,
+            source_type: "curated_contract",
+          },
+          counts_by_source: {
+            all: 10,
+            curated_contract: 4,
+            procedure: 4,
+            appendix: 2,
+          },
+        }),
+        { status: 200, headers: { "content-type": "application/json" } }
+      );
+    };
+
+    const client = new DosLawClient({
+      apiKey: "dos_sk_test_key",
+      fetch: mockFetch,
+    });
+
+    const listRes = await client.listTemplates({
+      source_type: "curated_contract",
+    });
+    assert.equal(listRes.counts_by_source?.curated_contract, 4);
+    assert.equal(listRes.items[0]?.source_type, "curated_contract");
+
+    const detailRes = await client.getTemplateById("curated:hdld-khong-thoi-han");
+    assert.equal(detailRes.language, "vi");
+    assert.equal(detailRes.category, "lao-dong-nhan-su");
+    assert.equal(detailRes.curated_legal_bases?.length, 1);
+
+    const docx: DownloadTemplateDocxResult = await client.downloadTemplateDocx(
+      "  curated:hdld-khong-thoi-han  "
+    );
+    assert.deepEqual(docx.bytes, fakeDocxBytes);
+    assert.equal(
+      docx.contentType,
+      "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+    );
+    assert.equal(docx.filename, "hdld-khong-thoi-han.docx");
+    assert.equal(docx.requestId, "req_docx_01");
+    assert.ok(docx.contentDisposition?.includes("filename="));
+
+    assert.equal(calls.length, 3);
+    assert.equal(
+      calls[0]!.url,
+      "https://api.dos.ai/v1/law/templates?source_type=curated_contract"
+    );
+    assert.equal(
+      calls[1]!.url,
+      "https://api.dos.ai/v1/law/templates/curated%3Ahdld-khong-thoi-han"
+    );
+    assert.equal(
+      calls[2]!.url,
+      "https://api.dos.ai/v1/law/templates/curated%3Ahdld-khong-thoi-han/docx"
+    );
+  });
+
+  it("rejects non-curated IDs before fetch and parses JSON LawApiError on 4xx/5xx in downloadTemplateDocx()", async () => {
+    let fetchCount = 0;
+    const mockFetch: typeof globalThis.fetch = async () => {
+      fetchCount++;
+      return new Response(
+        JSON.stringify({
+          error: {
+            type: "not_found_error",
+            code: "TEMPLATE_NOT_FOUND",
+            message: "Curated template not found",
+            request_id: "req_docx_404",
+          },
+        }),
+        { status: 404, headers: { "content-type": "application/json" } }
+      );
+    };
+
+    const client = new DosLawClient({
+      apiKey: "dos_sk_test_key",
+      fetch: mockFetch,
+      maxRetries: 0,
+    });
+
+    await assert.rejects(
+      () => client.downloadTemplateDocx("proc:1.000123-mau-01"),
+      RangeError
+    );
+    await assert.rejects(
+      () => client.downloadTemplateDocx("app:01_2021_nd_cp.att1"),
+      RangeError
+    );
+    await assert.rejects(
+      () => client.downloadTemplateDocx("curated:Invalid_Slug"),
+      RangeError
+    );
+    assert.equal(fetchCount, 0);
+
+    await assert.rejects(
+      () => client.downloadTemplateDocx("curated:missing-template"),
+      (err: unknown) => {
+        assert.ok(err instanceof DosLawApiError);
+        assert.equal(err.status, 404);
+        assert.equal(err.code, "TEMPLATE_NOT_FOUND");
+        assert.equal(err.errorType, "not_found_error");
+        assert.equal(err.requestId, "req_docx_404");
+        assert.equal(err.message, "Curated template not found");
+        return true;
+      }
+    );
+    assert.equal(fetchCount, 1);
   });
 });

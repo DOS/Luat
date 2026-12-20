@@ -250,7 +250,11 @@ export function isValidCaseLawSlug(slug: string): boolean {
   );
 }
 
-export const TEMPLATE_ID_RE = /^(?:proc|app):[A-Za-z0-9][A-Za-z0-9._-]{0,190}$/;
+export const CURATED_TEMPLATE_ID_RE = /^curated:[a-z0-9]+(?:-[a-z0-9]+)*$/;
+export const TEMPLATE_ID_RE =
+  /^(?:(?:proc|app):[A-Za-z0-9][A-Za-z0-9._-]{0,190}|curated:[a-z0-9]+(?:-[a-z0-9]+)*)$/;
+export const DOCX_DOWNLOAD_PATH_RE =
+  /^\/v1\/law\/templates\/curated:[a-z0-9]+(?:-[a-z0-9]+)*\/docx$/;
 
 const OFFICIAL_GOV_HOSTNAME_RE =
   /^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+(?:gov\.vn|vbpl\.vn|quochoi\.vn)$|^(?:vbpl\.vn|quochoi\.vn)$/;
@@ -259,15 +263,41 @@ const ASCII_CONTROL_RE = /[\u0000-\u001f\u007f]/;
 const WHITESPACE_RE = /\s/;
 const MAX_OFFICIAL_GOV_URL_LENGTH = 2048;
 
-export function isValidTemplateId(id: string): boolean {
-  if (typeof id !== "string") {
+export function isValidCuratedTemplateId(id: string): boolean {
+  if (typeof id !== "string" || ASCII_CONTROL_RE.test(id)) {
     return false;
   }
   const trimmed = id.trim();
   return (
+    trimmed.length >= 9 &&
+    trimmed.length <= 128 &&
+    CURATED_TEMPLATE_ID_RE.test(trimmed)
+  );
+}
+
+export function isValidTemplateId(id: string): boolean {
+  if (typeof id !== "string" || ASCII_CONTROL_RE.test(id)) {
+    return false;
+  }
+  const trimmed = id.trim();
+  if (trimmed.startsWith("curated:")) {
+    return isValidCuratedTemplateId(trimmed);
+  }
+  return (
     trimmed.length >= 5 &&
     trimmed.length <= 200 &&
     TEMPLATE_ID_RE.test(trimmed)
+  );
+}
+
+export function isValidDocxDownloadPath(path: string): boolean {
+  if (typeof path !== "string" || ASCII_CONTROL_RE.test(path)) {
+    return false;
+  }
+  const trimmed = path.trim();
+  return (
+    trimmed.length <= 160 &&
+    DOCX_DOWNLOAD_PATH_RE.test(trimmed)
   );
 }
 

@@ -772,7 +772,8 @@ export const TEMPLATE_TOOL_DEFINITIONS: readonly LawToolDefinition[] = [
           type: "string",
           enum: [...TEMPLATE_SOURCE_FILTERS],
           default: "all",
-          description: "Optional template source origin filter (all, procedure, or appendix).",
+          description:
+            "Optional template source origin filter (all, curated_contract, procedure, or appendix).",
         },
         status: {
           type: "string",
@@ -805,7 +806,7 @@ export const TEMPLATE_TOOL_DEFINITIONS: readonly LawToolDefinition[] = [
   {
     name: "get_template",
     description:
-      "Retrieve complete metadata, preview_text, official Vietnamese government download_url/source_url, and linked statutory legal_bases for an Official Legal Template or Form by canonical ID (proc:<slug> or app:<slug>).",
+      "Retrieve complete metadata, preview_text, official Vietnamese government download_url/source_url or curated contract sections/docx_download_path, and linked statutory legal_bases for an Official Legal Template or Curated Contract Template by canonical ID (proc:<slug>, app:<slug>, or curated:<slug>).",
     tier: "free",
     readOnly: true,
     inputSchema: {
@@ -817,8 +818,10 @@ export const TEMPLATE_TOOL_DEFINITIONS: readonly LawToolDefinition[] = [
           type: "string",
           minLength: 5,
           maxLength: 200,
-          pattern: "^(?:proc|app):[A-Za-z0-9][A-Za-z0-9._-]{0,190}$",
-          description: "Canonical template ID (prefix proc: or app:, e.g., proc:1.000123-mau-01).",
+          pattern:
+            "^(?:(?:proc|app):[A-Za-z0-9][A-Za-z0-9._-]{0,190}|curated:[a-z0-9]+(?:-[a-z0-9]+)*)$",
+          description:
+            "Canonical template ID (prefix proc:, app:, or curated:, e.g., proc:1.000123-mau-01 or curated:hdld-khong-thoi-han).",
         },
         as_of_date: {
           type: "string",

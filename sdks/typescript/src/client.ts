@@ -2,6 +2,7 @@ import { normalizeTaxCode } from "./tax-code.js";
 import {
   isValidCanonicalUri,
   isValidCaseLawSlug,
+  isValidCuratedTemplateId,
   isValidDocumentUri,
   isValidTemplateId,
 } from "./uri.js";
@@ -42,6 +43,7 @@ import {
   type DeleteAnnotationResponse,
   type DeleteMstWatchlistItemResponse,
   type DeleteWatchSubscriptionResponse,
+  type DownloadTemplateDocxResult,
   type EffectivenessStatus,
   type EntityProfile,
   type EvidencePack,
@@ -798,15 +800,89 @@ export function buildGetCaseLawPrecedentPayload(
 }
 
 /**
- * Validates and normalizes an Official Legal Template identifier (`proc:...` or `app:...`, length 5..200).
+ * Validates and normalizes an Official Legal Template or Curated Contract Template identifier
+ * (`proc:...`, `app:...`, or `curated:<slug>`).
  */
 export function validateTemplateId(id: string): string {
   if (typeof id !== "string" || !isValidTemplateId(id)) {
     throw new RangeError(
-      "id must be a valid template ID matching /^(?:proc|app):[A-Za-z0-9][A-Za-z0-9._-]{0,190}$/ (length 5..200)."
+      "id must be a valid template ID matching /^(?:(?:proc|app):[A-Za-z0-9][A-Za-z0-9._-]{0,190}|curated:[a-z0-9]+(?:-[a-z0-9]+)*)$/ (length 5..200; curated: 9..128)."
     );
   }
   return id.trim();
+}
+
+/**
+ * Validates and normalizes a Curated Contract Template identifier (`curated:<slug>`, length 9..128).
+ */
+export function validateCuratedTemplateId(id: string): string {
+  if (typeof id !== "string" || !isValidCuratedTemplateId(id)) {
+    throw new RangeError(
+      "id must be a valid curated template ID matching /^curated:[a-z0-9]+(?:-[a-z0-9]+)*$/ (length 9..128)."
+    );
+  }
+  return id.trim();
+}
+
+function sanitizeHeaderFilename(raw: string): string | null {
+  const cleaned = raw.replace(/[\u0000-\u001f\u007f]/g, "").trim();
+  if (cleaned.length === 0) {
+    return null;
+  }
+  const segments = cleaned.split(/[/\\]+/).filter((seg) => seg.length > 0);
+  const basename = segments[segments.length - 1]?.trim() ?? "";
+  if (basename.length === 0 || basename === "." || basename === "..") {
+    return null;
+  }
+  return basename;
+}
+
+/**
+ * Parses a safe filename from an HTTP `Content-Disposition` header (RFC 6266 / RFC 5987).
+ * Prefers `filename*=` over `filename=` and strips directory traversal and control characters.
+ */
+export function parseContentDispositionFilename(
+  header: string | null | undefined
+): string | null {
+  if (typeof header !== "string" || header.trim().length === 0) {
+    return null;
+  }
+
+  const extMatch = /(?:^|;)\s*filename\*\s*=\s*(?:"([^"]*)"|([^;\r\n]+))/i.exec(
+    header
+  );
+  if (extMatch) {
+    const rawExt = (extMatch[1] ?? extMatch[2] ?? "").trim();
+    const firstQuote = rawExt.indexOf("'");
+    const secondQuote =
+      firstQuote !== -1 ? rawExt.indexOf("'", firstQuote + 1) : -1;
+    if (secondQuote !== -1) {
+      const encoded = rawExt.slice(secondQuote + 1).trim();
+      try {
+        const decoded = decodeURIComponent(encoded);
+        const safe = sanitizeHeaderFilename(decoded);
+        if (safe !== null) {
+          return safe;
+        }
+      } catch {
+        // Malformed percent-encoding; fall through to plain filename= parameter.
+      }
+    }
+  }
+
+  const plainMatch =
+    /(?:^|;)\s*filename\s*=\s*(?:"((?:\\.|[^"\\])*)"|([^;\r\n]+))/i.exec(
+      header
+    );
+  if (plainMatch) {
+    const rawPlain =
+      plainMatch[1] !== undefined
+        ? plainMatch[1].replace(/\\(.)/g, "$1")
+        : (plainMatch[2] ?? "");
+    return sanitizeHeaderFilename(rawPlain);
+  }
+
+  return null;
 }
 
 /**
@@ -1565,5 +1641,113 @@ export class DosLawClient {
     options?: GetTemplateOptions
   ): Promise<TemplateDetail> {
     return this.getTemplate(id, options);
+  }
+
+  async downloadTemplateDocx(id: string): Promise<DownloadTemplateDocxResult> {
+    const normalizedId = validateCuratedTemplateId(id);
+    const path = `/templates/${encodeURIComponent(normalizedId)}/docx`;
+    const url = new URL(`${this.baseUrl}${path}`);
+    const headers: Record<string, string> = {
+      Authorization: `Bearer ${this.apiKey}`,
+      Accept:
+        "application/vnd.openxmlformats-officedocument.wordprocessingml.document, application/octet-stream, application/json",
+    };
+
+    for (let attempt = 0; ; attempt++) {
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), this.timeoutMs);
+
+      let response: Response;
+      let errorText: string | undefined;
+      let binaryBuffer: ArrayBuffer | undefined;
+      try {
+        response = await this.fetchImpl(url.toString(), {
+          method: "GET",
+          headers,
+          signal: controller.signal,
+        });
+        if (response.ok) {
+          binaryBuffer = await response.arrayBuffer();
+        } else {
+          errorText = await response.text();
+        }
+      } finally {
+        clearTimeout(timer);
+      }
+
+      if (!response.ok) {
+        let parsed: unknown = undefined;
+        if (errorText && errorText.length > 0) {
+          try {
+            parsed = JSON.parse(errorText);
+          } catch {
+            parsed = errorText;
+          }
+        }
+
+        const errObj =
+          parsed && typeof parsed === "object" && "error" in parsed
+            ? (
+                parsed as {
+                  error?: {
+                    type?: string;
+                    code?: LawErrorCode | string;
+                    message?: string;
+                    request_id?: string;
+                  };
+                }
+              ).error
+            : undefined;
+        const headerRequestId =
+          response.headers.get("x-request-id")?.trim() || undefined;
+        const rawRetryAfter = response.headers.get("retry-after")?.trim();
+        const retryAfterSeconds =
+          rawRetryAfter && /^\d+$/.test(rawRetryAfter)
+            ? Number(rawRetryAfter)
+            : undefined;
+
+        if (
+          (response.status === 429 || response.status === 503) &&
+          attempt < this.maxRetries
+        ) {
+          const delayMs = computeRetryDelayMs(
+            attempt,
+            retryAfterSeconds,
+            this.retryBaseDelayMs,
+            this.retryMaxDelayMs
+          );
+          if (delayMs !== null) {
+            await this.sleepImpl(delayMs);
+            continue;
+          }
+        }
+
+        throw new DosLawApiError(
+          errObj?.message ?? `HTTP ${response.status} from ${path}`,
+          response.status,
+          parsed,
+          errObj?.code,
+          errObj?.request_id ?? headerRequestId,
+          errObj?.type,
+          retryAfterSeconds
+        );
+      }
+
+      const contentType =
+        response.headers.get("content-type")?.trim() ||
+        "application/octet-stream";
+      const contentDisposition =
+        response.headers.get("content-disposition")?.trim() || null;
+      const filename = parseContentDispositionFilename(contentDisposition);
+      const requestId = response.headers.get("x-request-id")?.trim() || null;
+
+      return {
+        bytes: new Uint8Array(binaryBuffer ?? new ArrayBuffer(0)),
+        contentType,
+        contentDisposition,
+        filename,
+        requestId,
+      };
+    }
   }
 }

@@ -1,3 +1,5 @@
+import { lstatSync, mkdirSync, statSync, writeFileSync } from "node:fs";
+import { dirname, resolve } from "node:path";
 import type { CliIo } from "./cli.js";
 import type { ParsedCliArgs } from "./cli-query.js";
 import { DEFAULT_BASE_URL, DosLawApiError, DosLawClient } from "./client.js";
@@ -24,6 +26,7 @@ import {
 } from "./types.js";
 import {
   isValidCaseLawSlug,
+  isValidCuratedTemplateId,
   isValidDocumentUri,
   isValidTemplateId,
   sanitizeOfficialGovDownloadUrl,
@@ -41,6 +44,9 @@ const VALID_CASE_LAW_STATUSES = new Set<CaseLawStatus>(CASE_LAW_STATUSES);
 const TEMPLATES_ALLOWED_FLAGS = new Set([
   "query",
   "id",
+  "docx",
+  "out",
+  "force",
   "source-type",
   "status",
   "domain",
@@ -72,20 +78,22 @@ const PRECEDENTS_ALLOWED_FLAGS = new Set([
   "json",
 ]);
 
-export const TEMPLATES_HELP_TEXT = `dos-law-check templates — Search, inspect, and offline-validate Vietnamese Official Legal Templates (/v1/law/templates)
+export const TEMPLATES_HELP_TEXT = `dos-law-check templates — Search, inspect, export .docx, and offline-validate Vietnamese Official Legal Templates & Curated Contract Templates (/v1/law/templates)
 
 Usage:
-  dos-law-check templates [query] [--query <text>] [--source-type <all|procedure|appendix>] [--status <all|valid|amended|expired>] [--domain <text>] [--as-of <YYYY-MM-DD>] [--page <n>] [--limit <n>] [--base-url https://api.dos.ai/v1/law] [--api-key <key>] [--api-key-env DOS_API_KEY] [--json]
-  dos-law-check templates --id <proc:...|app:...> [--as-of <YYYY-MM-DD>] [--base-url https://api.dos.ai/v1/law] [--api-key <key>] [--api-key-env DOS_API_KEY] [--json]
+  dos-law-check templates [query] [--query <text>] [--source-type <all|curated_contract|procedure|appendix>] [--status <all|valid|amended|expired>] [--domain <text>] [--as-of <YYYY-MM-DD>] [--page <n>] [--limit <n>] [--base-url https://api.dos.ai/v1/law] [--api-key <key>] [--api-key-env DOS_API_KEY] [--json]
+  dos-law-check templates --id <proc:...|app:...|curated:...> [--as-of <YYYY-MM-DD>] [--base-url https://api.dos.ai/v1/law] [--api-key <key>] [--api-key-env DOS_API_KEY] [--json]
+  dos-law-check templates --docx <curated:slug> [--out <path>] [--force] [--base-url https://api.dos.ai/v1/law] [--api-key <key>] [--api-key-env DOS_API_KEY] [--json]
   dos-law-check templates --validate-id <id> [--json]
   dos-law-check templates --check-url <url> [--json]
 
 Offline Validators (zero network, no API key required):
-  --validate-id <id>   Validate template ID against ^(?:proc|app):[A-Za-z0-9][A-Za-z0-9._-]{0,190}$ (exit 0 valid, 1 invalid)
+  --validate-id <id>   Validate template ID against ^(?:(?:proc|app):[A-Za-z0-9][A-Za-z0-9._-]{0,190}|curated:[a-z0-9]+(?:-[a-z0-9]+)*)$ (exit 0 valid, 1 invalid)
   --check-url <url>    Verify HTTPS official Vietnamese gov download URL (*.gov.vn, vbpl.vn, quochoi.vn) (exit 0 safe, 1 rejected)
 
 Security:
   --base-url enforces https:// or loopback http://127.0.0.1 / http://localhost.
+  --out refuses to overwrite existing files unless --force is passed and refuses symlinks/directories.
   API keys are never printed (prefer DOS_API_KEY / --api-key-env over --api-key).`;
 
 export const PRECEDENTS_HELP_TEXT = `dos-law-check precedents — Search, inspect, and offline-validate Supreme People's Court Precedents (Án lệ TANDTC, /v1/law/case-law)
@@ -188,16 +196,69 @@ function parseEnumValue<T extends string>(
   return allowed.has(raw as T) ? (raw as T) : null;
 }
 
+function parseBooleanFlag(
+  parsed: ParsedCliArgs,
+  name: string,
+  stderr: (line: string) => void
+): boolean | null {
+  const raw = parsed.flags[name];
+  if (raw !== undefined && raw !== "true" && raw !== "false") {
+    stderr(`Error: --${name} does not accept a value ("${raw}").`);
+    return null;
+  }
+  return raw === "true";
+}
+
 function parseJsonFlag(
   parsed: ParsedCliArgs,
   stderr: (line: string) => void
 ): boolean | null {
-  const rawJson = parsed.flags["json"];
-  if (rawJson !== undefined && rawJson !== "true" && rawJson !== "false") {
-    stderr(`Error: --json does not accept a value ("${rawJson}").`);
+  return parseBooleanFlag(parsed, "json", stderr);
+}
+
+const ASCII_CONTROL_RE = /[\u0000-\u001f\u007f]/;
+
+function validateDocxOutPath(
+  rawOut: string,
+  force: boolean,
+  stderr: (line: string) => void
+): { displayPath: string; resolvedPath: string } | null {
+  if (ASCII_CONTROL_RE.test(rawOut)) {
+    stderr("Error: --out path must not contain control characters.");
     return null;
   }
-  return rawJson === "true";
+  const trimmed = rawOut.trim();
+  if (trimmed.length === 0) {
+    stderr("Error: --out requires a non-empty file path.");
+    return null;
+  }
+  const resolvedPath = resolve(trimmed);
+  try {
+    const lstat = lstatSync(resolvedPath);
+    if (lstat.isSymbolicLink()) {
+      stderr(`Error: refusing to write through symbolic link: ${trimmed}.`);
+      return null;
+    }
+    if (lstat.isDirectory()) {
+      stderr(`Error: output path is a directory: ${trimmed}.`);
+      return null;
+    }
+    if (!force) {
+      stderr(
+        `Error: output file already exists: ${trimmed}. Re-run with --force to overwrite.`
+      );
+      return null;
+    }
+  } catch (err) {
+    const code = (err as NodeJS.ErrnoException | null)?.code;
+    if (code !== "ENOENT") {
+      stderr(
+        `Error: cannot inspect output path "${trimmed}": ${err instanceof Error ? err.message : String(err)}`
+      );
+      return null;
+    }
+  }
+  return { displayPath: trimmed, resolvedPath };
 }
 
 function resolveNetworkContext(
@@ -294,9 +355,15 @@ export function formatTemplatesListSummary(
   ];
 
   if (output.counts_by_source) {
-    lines.push(
-      `Sources: all (${output.counts_by_source.all}), procedure (${output.counts_by_source.procedure}), appendix (${output.counts_by_source.appendix})`
-    );
+    const sourceParts = [
+      `all (${output.counts_by_source.all})`,
+      ...(output.counts_by_source.curated_contract !== undefined
+        ? [`curated_contract (${output.counts_by_source.curated_contract})`]
+        : []),
+      `procedure (${output.counts_by_source.procedure})`,
+      `appendix (${output.counts_by_source.appendix})`,
+    ];
+    lines.push(`Sources: ${sourceParts.join(", ")}`);
   }
 
   if (items.length === 0) {
@@ -308,6 +375,12 @@ export function formatTemplatesListSummary(
         `  ${index + 1}. [${item.source_type}] ${item.id} | ${item.effectiveness_status} | ${item.title}`
       );
       const meta: string[] = [`Domain: ${item.domain}`];
+      if (item.category) {
+        meta.push(`Category: ${item.category}`);
+      }
+      if (item.language) {
+        meta.push(`Lang: ${item.language}`);
+      }
       if (item.form_code) {
         meta.push(`Form: ${item.form_code}`);
       }
@@ -329,6 +402,9 @@ export function formatTemplatesListSummary(
       }
       if (item.download_url) {
         lines.push(`     Download URL: ${item.download_url}`);
+      }
+      if (item.docx_download_path) {
+        lines.push(`     DOCX Path: ${item.docx_download_path}`);
       }
     });
   }
@@ -353,6 +429,12 @@ export function formatTemplateDetailSummary(detail: TemplateDetail): string {
   ];
 
   const meta: string[] = [];
+  if (detail.category) {
+    meta.push(`Category: ${detail.category}`);
+  }
+  if (detail.language) {
+    meta.push(`Lang: ${detail.language}`);
+  }
   if (detail.form_code) {
     meta.push(`Form: ${detail.form_code}`);
   }
@@ -378,11 +460,23 @@ export function formatTemplateDetailSummary(detail: TemplateDetail): string {
   if (detail.download_url) {
     lines.push(`Download URL: ${detail.download_url}`);
   }
+  if (detail.docx_download_path) {
+    lines.push(`DOCX Path: ${detail.docx_download_path}`);
+  }
   if (detail.source_url) {
     lines.push(`Source URL: ${detail.source_url}`);
   }
   if (detail.reader_node_uri) {
     lines.push(`Reader Node URI: ${detail.reader_node_uri}`);
+  }
+  if (detail.summary) {
+    lines.push("", `Summary: ${truncateSingleLine(detail.summary, 280)}`);
+  }
+  if (Array.isArray(detail.placeholders) && detail.placeholders.length > 0) {
+    lines.push(`Placeholders: ${detail.placeholders.length}`);
+  }
+  if (Array.isArray(detail.sections) && detail.sections.length > 0) {
+    lines.push(`Sections: ${detail.sections.length}`);
   }
 
   if (Array.isArray(detail.legal_bases) && detail.legal_bases.length > 0) {
@@ -391,6 +485,35 @@ export function formatTemplateDetailSummary(detail: TemplateDetail): string {
       lines.push(
         `  ${index + 1}. ${basis.doc_number} (${basis.doc_uri}) | ${basis.effectiveness_status} — ${basis.doc_title}`
       );
+    });
+  }
+
+  if (
+    Array.isArray(detail.curated_legal_bases) &&
+    detail.curated_legal_bases.length > 0
+  ) {
+    lines.push("", "Curated Legal Bases:");
+    detail.curated_legal_bases.forEach((basis, index) => {
+      const extra = [
+        basis.articles ? `Articles: ${basis.articles}` : null,
+        basis.effective_from ? `Effective: ${basis.effective_from}` : null,
+      ]
+        .filter(Boolean)
+        .join(", ");
+      const suffix = extra ? ` [${extra}]` : "";
+      lines.push(
+        `  ${index + 1}. ${basis.doc_number} (${basis.doc_uri}) — ${basis.title}${suffix}`
+      );
+    });
+  }
+
+  if (
+    Array.isArray(detail.compliance_notes) &&
+    detail.compliance_notes.length > 0
+  ) {
+    lines.push("", "Compliance Notes:");
+    detail.compliance_notes.forEach((note, index) => {
+      lines.push(`  ${index + 1}. ${truncateSingleLine(note, 240)}`);
     });
   }
 
@@ -550,14 +673,21 @@ export async function runTemplatesCommand(
     return 1;
   }
 
+  const force = parseBooleanFlag(parsed, "force", stderr);
+  if (force === null) {
+    return 1;
+  }
+
   const hasValidateId = parsed.flags["validate-id"] !== undefined;
   const hasCheckUrl = parsed.flags["check-url"] !== undefined;
   const hasId = parsed.flags["id"] !== undefined;
+  const hasDocx = parsed.flags["docx"] !== undefined;
 
   const activeModes = [
     hasValidateId ? "--validate-id" : null,
     hasCheckUrl ? "--check-url" : null,
     hasId ? "--id" : null,
+    hasDocx ? "--docx" : null,
   ].filter((m): m is string => m !== null);
 
   if (activeModes.length > 1) {
@@ -585,13 +715,27 @@ export async function runTemplatesCommand(
     const valid = isValidTemplateId(rawId);
     const trimmed = rawId.trim();
     if (valid) {
-      const prefix = trimmed.startsWith("proc:") ? "proc" : "app";
-      const sourceType =
-        prefix === "proc" ? "procedure_attachment" : "statutory_appendix";
+      const isCurated = isValidCuratedTemplateId(trimmed);
+      const prefix = isCurated
+        ? "curated"
+        : trimmed.startsWith("proc:")
+          ? "proc"
+          : "app";
+      const sourceType = isCurated
+        ? "curated_contract"
+        : prefix === "proc"
+          ? "procedure_attachment"
+          : "statutory_appendix";
       stdout(
         json
           ? JSON.stringify(
-              { valid: true, id: trimmed, prefix, source_type: sourceType },
+              {
+                valid: true,
+                id: trimmed,
+                prefix,
+                source_type: sourceType,
+                isCurated,
+              },
               null,
               2
             )
@@ -600,10 +744,14 @@ export async function runTemplatesCommand(
       return 0;
     }
     const reason =
-      "Template ID must match ^(?:proc|app):[A-Za-z0-9][A-Za-z0-9._-]{0,190}$ (length 5..200).";
+      "Template ID must match ^(?:(?:proc|app):[A-Za-z0-9][A-Za-z0-9._-]{0,190}|curated:[a-z0-9]+(?:-[a-z0-9]+)*)$ (length 5..200; curated: 9..128).";
     stdout(
       json
-        ? JSON.stringify({ valid: false, id: rawId, reason }, null, 2)
+        ? JSON.stringify(
+            { valid: false, id: rawId, isCurated: false, reason },
+            null,
+            2
+          )
         : `INVALID template ID: "${rawId}" — ${reason}`
     );
     return 1;
@@ -664,6 +812,145 @@ export async function runTemplatesCommand(
     return 1;
   }
 
+  // Binary DOCX export mode: --docx <curated:slug> [--out <path>] [--force] [--json]
+  if (hasDocx) {
+    if (parsed.positional.length > 0) {
+      stderr(
+        `Error: unexpected argument "${parsed.positional[0]}" with --docx.`
+      );
+      return 1;
+    }
+    const disallowedWithDocx = [
+      "query",
+      "source-type",
+      "status",
+      "domain",
+      "as-of",
+      "page",
+      "limit",
+    ];
+    for (const key of disallowedWithDocx) {
+      if (parsed.flags[key] !== undefined) {
+        stderr(`Error: --${key} cannot be combined with --docx.`);
+        return 1;
+      }
+    }
+
+    const rawDocxId = parsed.flags["docx"]!;
+    if (!isValidCuratedTemplateId(rawDocxId)) {
+      stderr(
+        `Error: invalid --docx "${rawDocxId}". Expected a curated template ID matching ^curated:[a-z0-9]+(?:-[a-z0-9]+)*$ (length 9..128).`
+      );
+      return 1;
+    }
+    const trimmedId = rawDocxId.trim();
+
+    let outTarget: { displayPath: string; resolvedPath: string } | null = null;
+    if (parsed.flags["out"] !== undefined) {
+      outTarget = validateDocxOutPath(parsed.flags["out"], force, stderr);
+      if (!outTarget) {
+        return 1;
+      }
+    }
+
+    const net = resolveNetworkContext(parsed, io, stderr);
+    if (!net) {
+      return 1;
+    }
+
+    try {
+      const result = await net.client.downloadTemplateDocx(trimmedId);
+      if (outTarget) {
+        mkdirSync(dirname(outTarget.resolvedPath), { recursive: true });
+        try {
+          const lstat = lstatSync(outTarget.resolvedPath);
+          if (lstat.isSymbolicLink()) {
+            stderr(
+              `Error: refusing to write through symbolic link: ${outTarget.displayPath}.`
+            );
+            return 1;
+          }
+          if (statSync(outTarget.resolvedPath).isDirectory()) {
+            stderr(
+              `Error: output path is a directory: ${outTarget.displayPath}.`
+            );
+            return 1;
+          }
+        } catch (err) {
+          const code = (err as NodeJS.ErrnoException | null)?.code;
+          if (code !== "ENOENT") {
+            throw err;
+          }
+        }
+        writeFileSync(
+          outTarget.resolvedPath,
+          result.bytes,
+          force ? undefined : { flag: "wx" }
+        );
+        if (json) {
+          stdout(
+            JSON.stringify(
+              {
+                ok: true,
+                id: trimmedId,
+                out: outTarget.displayPath,
+                bytes: result.bytes.byteLength,
+                content_type: result.contentType,
+                content_disposition: result.contentDisposition,
+                filename: result.filename,
+                request_id: result.requestId,
+              },
+              null,
+              2
+            )
+          );
+        } else {
+          const metaParts = [
+            `${result.bytes.byteLength} bytes`,
+            result.contentType,
+            ...(result.filename ? [`filename=${result.filename}`] : []),
+          ];
+          stdout(
+            `Downloaded DOCX template ${trimmedId} -> ${outTarget.displayPath} (${metaParts.join(", ")})`
+          );
+        }
+        return 0;
+      }
+
+      if (json) {
+        stdout(
+          JSON.stringify(
+            {
+              ok: true,
+              id: trimmedId,
+              bytes: result.bytes.byteLength,
+              content_type: result.contentType,
+              content_disposition: result.contentDisposition,
+              filename: result.filename,
+              request_id: result.requestId,
+            },
+            null,
+            2
+          )
+        );
+      } else {
+        const metaParts = [
+          `${result.bytes.byteLength} bytes`,
+          `Content-Type: ${result.contentType}`,
+          ...(result.filename ? [`Filename: ${result.filename}`] : []),
+          ...(result.requestId ? [`Request ID: ${result.requestId}`] : []),
+        ];
+        stdout(
+          `Downloaded DOCX template ${trimmedId}: ${metaParts.join(" | ")}`
+        );
+      }
+      return 0;
+    } catch (err) {
+      stderr(formatApiError("templates", err));
+      return 1;
+    }
+  }
+
   // Parse shared --as-of flag for detail & list modes
   let asOfDate: string | undefined;
   if (parsed.flags["as-of"] !== undefined) {
@@ -677,7 +964,7 @@ export async function runTemplatesCommand(
     asOfDate = parsedDate;
   }
 
-  // Detail mode: --id <proc:...|app:...>
+  // Detail mode: --id <proc:...|app:...|curated:...>
   if (hasId) {
     if (parsed.positional.length > 0) {
       stderr(
@@ -692,6 +979,8 @@ export async function runTemplatesCommand(
       "domain",
       "page",
       "limit",
+      "out",
+      "force",
     ];
     for (const key of disallowedWithId) {
       if (parsed.flags[key] !== undefined) {
@@ -702,7 +991,7 @@ export async function runTemplatesCommand(
     const rawId = parsed.flags["id"]!;
     if (!isValidTemplateId(rawId)) {
       stderr(
-        `Error: invalid --id "${rawId}". Expected ^(?:proc|app):[A-Za-z0-9][A-Za-z0-9._-]{0,190}$ (length 5..200).`
+        `Error: invalid --id "${rawId}". Expected ^(?:(?:proc|app):[A-Za-z0-9][A-Za-z0-9._-]{0,190}|curated:[a-z0-9]+(?:-[a-z0-9]+)*)$ (length 5..200; curated: 9..128).`
       );
       return 1;
     }
@@ -727,6 +1016,15 @@ export async function runTemplatesCommand(
       stderr(formatApiError("templates", err));
       return 1;
     }
+  }
+
+  if (parsed.flags["out"] !== undefined) {
+    stderr("Error: --out can only be used with --docx.");
+    return 1;
+  }
+  if (parsed.flags["force"] !== undefined) {
+    stderr("Error: --force can only be used with --docx.");
+    return 1;
   }
 
   // Query/list mode
