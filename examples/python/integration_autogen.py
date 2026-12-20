@@ -533,6 +533,8 @@ class AutoGenLawToolkit:
     include_paid: bool
     read_only_only: bool
     mcp_workbench_config: dict[str, Any]
+    allow_subscribe_changes: bool = False
+    has_approval_callback: bool = False
 
     def by_name(self) -> dict[str, Any]:
         return {_tool_name(tool): tool for tool in self.tools}
@@ -568,15 +570,29 @@ def build_autogen_mcp_workbench_config(
     """
     parsed = urllib.parse.urlsplit(mcp_url)
     is_loopback = parsed.scheme == "http" and parsed.hostname in ("127.0.0.1", "localhost")
-    if parsed.scheme != "https" and not is_loopback:
+    if (
+        not parsed.hostname
+        or parsed.username is not None
+        or parsed.password is not None
+        or (parsed.scheme != "https" and not is_loopback)
+    ):
         raise ValueError(
-            f"AutoGen McpWorkbench URL must use HTTPS (or loopback HTTP for tests): {mcp_url!r}"
+            f"AutoGen McpWorkbench URL must use clean HTTPS (or loopback HTTP for tests): {mcp_url!r}"
         )
 
+    effective_api_key = (
+        api_key.strip()
+        if isinstance(api_key, str) and api_key.strip()
+        else (os.environ.get("DOS_API_KEY", "").strip() or None)
+    )
     headers: dict[str, str] = {
         "MCP-Protocol-Version": MCP_PROTOCOL_VERSION,
         "Accept": "application/json, text/event-stream",
-        "Authorization": f"Bearer {api_key}" if api_key else "Bearer ${DOS_API_KEY}",
+        "Authorization": (
+            f"Bearer {effective_api_key}"
+            if effective_api_key
+            else "Bearer ${DOS_API_KEY}"
+        ),
     }
     server_params: dict[str, Any] = {
         "type": "StreamableHttpServerParams",
@@ -589,7 +605,7 @@ def build_autogen_mcp_workbench_config(
 
     params_object: Any = None
     backend = "AutoGenMcpWorkbenchConfig (zero-dep StreamableHttpServerParams-compatible)"
-    if prefer_autogen_ext and _module_available("autogen_ext"):
+    if prefer_autogen_ext and effective_api_key and _module_available("autogen_ext"):
         try:
             from autogen_ext.tools.mcp import (  # type: ignore[import-not-found]
                 StreamableHttpServerParams,
@@ -717,6 +733,8 @@ def build_autogen_law_toolkit(
         include_paid=include_paid,
         read_only_only=read_only_only,
         mcp_workbench_config=mcp_config,
+        allow_subscribe_changes=allow_subscribe_changes,
+        has_approval_callback=approval_callback is not None,
     )
 
 
@@ -848,6 +866,11 @@ def assert_team_result_safe(
                 "AutoGenLegalTeam failed closed on unverified citation: "
                 f"doc={citation.doc_number} verdict={citation.citation_verdict}"
             )
+        if citation.effectiveness_status not in EFFECTIVE_STATUSES:
+            raise RuntimeError(
+                "AutoGenLegalTeam failed closed on non-effective citation: "
+                f"doc={citation.doc_number} status={citation.effectiveness_status}"
+            )
         if is_consolidated_legal_doc_ref(citation.node_uri, citation.doc_number):
             raise RuntimeError(
                 "AutoGenLegalTeam failed closed: VBHN cannot be emitted as operative citation: "
@@ -855,6 +878,14 @@ def assert_team_result_safe(
             )
         if citation.official_url is not None:
             validate_official_legal_url(citation.official_url)
+    for precedent in result.precedent_references:
+        validate_precedent_source_url(precedent.get("source_url"))
+    for template in result.template_references:
+        validate_template_reference(
+            str(template.get("id") or ""),
+            download_url=template.get("download_url"),
+            docx_download_path=template.get("docx_download_path"),
+        )
     return result
 
 
@@ -1285,15 +1316,20 @@ class AutoGenLegalTeam:
                     "Expected check_obligations to be blocked when include_paid=False"
                 )
 
-        # Verify explicit approval gate blocks unapproved subscribe_changes when paid is enabled.
+        # Verify explicit approval gate blocks unapproved subscribe_changes without making HTTP calls.
         subscribe_approval_blocked = False
         by_name = self.toolkit.by_name()
-        if "subscribe_changes" in by_name:
+        if (
+            "subscribe_changes" in by_name
+            and not self.toolkit.allow_subscribe_changes
+            and not self.toolkit.has_approval_callback
+        ):
             try:
-                await _call_autogen_tool(
-                    by_name["subscribe_changes"],
-                    domains=["tax"],
-                    delivery_mode="in_app_only",
+                await _enforce_subscribe_approval_gate(
+                    "subscribe_changes",
+                    {"domains": ["tax"], "delivery_mode": "in_app_only"},
+                    approval_callback=None,
+                    allow_subscribe_changes=False,
                 )
             except PermissionError:
                 subscribe_approval_blocked = True
@@ -1402,10 +1438,13 @@ class AutoGenLegalTeam:
 
         citation: VerifiedLegalCitation = msg3.payload["verified_citation"]
         confidence = str(msg3.payload.get("confidence") or "high")
+        source_suffix = (
+            f" Source: {citation.official_url}" if citation.official_url else ""
+        )
         answer = (
             f"[{as_of_date}] {citation.doc_number} ({citation.node_uri}, "
             f"status={citation.effectiveness_status}, verdict={citation.citation_verdict}): "
-            f"{citation.excerpt} Source: {citation.official_url}"
+            f"{citation.excerpt}{source_suffix}"
         )
         return assert_team_result_safe(
             AutoGenTeamResult(

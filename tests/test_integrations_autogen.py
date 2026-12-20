@@ -233,6 +233,76 @@ class AutoGenIntegrationTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(captured[0][1], "/v1/law/watch/subscriptions")
         self.assertNotIn("tenant_org_id", captured[0][2] or {})
 
+        # assess_regulatory_impact rejects tenant_org_id through AutoGenLawTool.run()
+        impact_tool = approved_kit.by_name()["assess_regulatory_impact"]
+        with self.assertRaises(ValueError):
+            await impact_tool.run(
+                {
+                    "doc_uri": "vn/nd/2020/123-nd-cp",
+                    "date_a": "2025-01-01",
+                    "date_b": "2025-12-31",
+                    "entity_profile": {"entity_type": "sme"},
+                    "tenant_org_id": "must-be-rejected",
+                }
+            )
+
+    async def test_team_run_does_not_mutate_subscribe_changes_when_approved(self) -> None:
+        subscription_posts = 0
+        callback_invocations = 0
+
+        server = integration_autogen._start_offline_mock_server()
+        try:
+            port = server.server_address[1]
+
+            async with AsyncDosLawClient(
+                api_key=integration_autogen.OFFLINE_DEMO_API_KEY,
+                base_url=f"http://127.0.0.1:{port}",
+                max_retries=0,
+            ) as base_client:
+                orig_request = base_client._request
+
+                async def _spy_request(
+                    method: str, path: str, *args: Any, **kwargs: Any
+                ) -> Any:
+                    nonlocal subscription_posts
+                    if method == "POST" and path == "/watch/subscriptions":
+                        subscription_posts += 1
+                    return await orig_request(method, path, *args, **kwargs)
+
+                base_client._request = _spy_request  # type: ignore[method-assign]
+
+                res_allowed = await integration_autogen.run_autogen_legal_team(
+                    base_client,
+                    mode="offline",
+                    include_paid=True,
+                    allow_subscribe_changes=True,
+                    prefer_autogen=False,
+                )
+                self.assertEqual(res_allowed.termination_signal, "APPROVE")
+                self.assertFalse(res_allowed.subscribe_approval_blocked)
+                self.assertEqual(subscription_posts, 0)
+
+                def _cb(tool_name: str, args: Mapping[str, Any]) -> bool:
+                    nonlocal callback_invocations
+                    del tool_name, args
+                    callback_invocations += 1
+                    return True
+
+                res_cb = await integration_autogen.run_autogen_legal_team(
+                    base_client,
+                    mode="offline",
+                    include_paid=True,
+                    approval_callback=_cb,
+                    prefer_autogen=False,
+                )
+                self.assertEqual(res_cb.termination_signal, "APPROVE")
+                self.assertFalse(res_cb.subscribe_approval_blocked)
+                self.assertEqual(subscription_posts, 0)
+                self.assertEqual(callback_invocations, 0)
+        finally:
+            server.shutdown()
+            server.server_close()
+
     async def test_mcp_workbench_config_and_autogen_upgrades(self) -> None:
         cfg = integration_autogen.build_autogen_mcp_workbench_config(
             prefer_autogen_ext=False
@@ -249,11 +319,16 @@ class AutoGenIntegrationTests(unittest.IsolatedAsyncioTestCase):
         )
         self.assertIsNone(cfg["params_object"])
 
-        with self.assertRaises(ValueError):
-            integration_autogen.build_autogen_mcp_workbench_config(
-                mcp_url="http://evil.example.com/mcp/law",
-                prefer_autogen_ext=False,
-            )
+        for bad_mcp_url in (
+            "http://evil.example.com/mcp/law",
+            "https://",
+            "https://user:pass@api.dos.ai/mcp/law",
+        ):
+            with self.assertRaises(ValueError):
+                integration_autogen.build_autogen_mcp_workbench_config(
+                    mcp_url=bad_mcp_url,
+                    prefer_autogen_ext=False,
+                )
 
         # Fake autogen_core.tools.FunctionTool & autogen_ext.tools.mcp.StreamableHttpServerParams
         autogen_core_mod = types.ModuleType("autogen_core")
@@ -264,7 +339,7 @@ class AutoGenIntegrationTests(unittest.IsolatedAsyncioTestCase):
 
         class _FakeFunctionTool:
             def __init__(self, func: Any, *, description: str, name: str) -> None:
-                self.func = func
+                self._func = func
                 self.description = description
                 self.name = name
 
@@ -296,8 +371,17 @@ class AutoGenIntegrationTests(unittest.IsolatedAsyncioTestCase):
                         "autogen_ext.tools.mcp": autogen_ext_mcp_mod,
                     },
                 ):
-                    kit = integration_autogen.build_autogen_law_toolkit(
+                    # Without an API key, params_object stays None (never sends literal ${DOS_API_KEY})
+                    kit_no_key = integration_autogen.build_autogen_law_toolkit(
                         client, include_paid=True, prefer_autogen=True
+                    )
+                    self.assertIsNone(kit_no_key.mcp_workbench_config["params_object"])
+
+                    kit = integration_autogen.build_autogen_law_toolkit(
+                        client,
+                        include_paid=True,
+                        prefer_autogen=True,
+                        mcp_api_key=integration_autogen.OFFLINE_DEMO_API_KEY,
                     )
                     self.assertEqual(kit.backend, "autogen_core.tools.FunctionTool")
                     self.assertTrue(
