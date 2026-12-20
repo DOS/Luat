@@ -1,13 +1,26 @@
 import type {
+  CaseLawPrecedentDetail,
+  CaseLawSearchOutput,
+  CheckBusinessRiskResponse,
   CheckEffectivenessResponse,
+  CheckInvoiceVendorRiskRequest,
+  CheckInvoiceVendorRiskResponse,
   DosLawApiError,
   EvidencePack,
+  InvoiceType,
   VerifyCitationParams,
   VerifyCitationResponse,
 } from "@dos.ai/law";
 import { resolveDocumentUri, type LawApiClient } from "./sdk.ts";
 
-export type CommandName = "help" | "tra" | "hieuluc" | "xacminh";
+export type CommandName =
+  | "help"
+  | "tra"
+  | "hieuluc"
+  | "xacminh"
+  | "anle"
+  | "mst"
+  | "hoadon";
 
 export interface ParsedLawCommand {
   command: string;
@@ -18,7 +31,10 @@ export interface ParsedLawCommand {
 export type CommandOutcome =
   | { kind: "help" }
   | { kind: "guide" }
-  | { kind: "usage"; command: "tra" | "hieuluc" | "xacminh" }
+  | {
+      kind: "usage";
+      command: "tra" | "hieuluc" | "xacminh" | "anle" | "mst" | "hoadon";
+    }
   | { kind: "unknown"; rawCommand: string }
   | { kind: "search"; query: string; pack: EvidencePack }
   | {
@@ -29,9 +45,28 @@ export type CommandOutcome =
     }
   | { kind: "unresolvable_citation"; target: string }
   | { kind: "verification"; rawInput: string; result: VerifyCitationResponse }
-  | { kind: "error"; status?: number; code?: string; summaryVi: string; detailVi: string; ephemeral: true };
+  | { kind: "anle_search"; query: string; result: CaseLawSearchOutput }
+  | { kind: "anle_detail"; slug: string; precedent: CaseLawPrecedentDetail }
+  | { kind: "business_risk"; result: CheckBusinessRiskResponse }
+  | { kind: "invoice_risk"; result: CheckInvoiceVendorRiskResponse }
+  | {
+      kind: "error";
+      status?: number;
+      code?: string;
+      summaryVi: string;
+      detailVi: string;
+      ephemeral: true;
+    };
 
 const ISO_DATE_SUFFIX_RE = /^(.*?)\s+(\d{4}-\d{2}-\d{2})$/;
+const ISO_DATE_EXACT_RE = /^[0-9]{4}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])$/;
+const VIETNAM_TAX_CODE_RE = /^(?:[0-9]{10}(?:-[0-9]{3})?|[0-9]{12})$/;
+const CASE_LAW_SLUG_INPUT_RE = /^[a-z0-9]+(?:-[a-z0-9]+)+$/;
+const VALID_INVOICE_TYPES: ReadonlySet<string> = new Set<InvoiceType>([
+  "vat_einvoice",
+  "sales_einvoice",
+  "pos_cash_register",
+]);
 const DOC_NUMBER_RE =
   /(?:^|[\s,;:(])(\d{1,5}\/\d{4}\/[A-Za-z0-9Đđ-]+)(?=$|[\s,;:.)|])/u;
 const ARTICLE_RE = /(?:Khoản\s+\d+[a-zđ]?\s+)?Điều\s+\d+[a-zđ]?/iu;
@@ -160,11 +195,169 @@ export function parseLawCommand(
   if (head === "start" || head === "help") {
     return { command: "help", args: rest, recognized: true };
   }
-  if (head === "tra" || head === "hieuluc" || head === "xacminh") {
+  if (
+    head === "tra" ||
+    head === "hieuluc" ||
+    head === "xacminh" ||
+    head === "anle" ||
+    head === "mst" ||
+    head === "hoadon"
+  ) {
     return { command: head, args: rest, recognized: true };
   }
 
   return { command: head, args: rest, recognized: false };
+}
+
+/**
+ * Validates a Vietnamese tax code (10-digit enterprise, 10-3 branch, or 12-digit CCCD HKD).
+ * Returns the trimmed tax code if valid, or `null` if invalid.
+ */
+export function validateVietnameseTaxCode(raw: string): string | null {
+  const trimmed = raw.trim();
+  return VIETNAM_TAX_CODE_RE.test(trimmed) ? trimmed : null;
+}
+
+/**
+ * Returns `true` when `raw` looks like a canonical Án lệ slug (lowercase kebab-case ASCII with hyphen, 1..160 chars).
+ */
+export function isCaseLawSlugInput(raw: string): boolean {
+  const trimmed = raw.trim();
+  return (
+    trimmed.length >= 1 &&
+    trimmed.length <= 160 &&
+    CASE_LAW_SLUG_INPUT_RE.test(trimmed)
+  );
+}
+
+/**
+ * Returns `true` when `raw` is a valid ISO calendar date (`YYYY-MM-DD`).
+ */
+export function isValidIsoCalendarDate(raw: string): boolean {
+  const trimmed = raw.trim();
+  if (!ISO_DATE_EXACT_RE.test(trimmed)) {
+    return false;
+  }
+  const [y, m, d] = trimmed
+    .split("-")
+    .map((part) => Number.parseInt(part, 10));
+  const check = new Date(Date.UTC(y!, m! - 1, d!));
+  return (
+    check.getUTCFullYear() === y &&
+    check.getUTCMonth() + 1 === m &&
+    check.getUTCDate() === d
+  );
+}
+
+/**
+ * Parses `/luat hoadon <tax_code> <YYYY-MM-DD> [invoice_type] [amount_vnd]` fail-closed.
+ */
+export function parseInvoiceCommandArgs(
+  rawArgs: string
+):
+  | { ok: true; params: CheckInvoiceVendorRiskRequest }
+  | { ok: false; summaryVi: string; detailVi: string } {
+  const tokens = rawArgs.trim().split(/\s+/).filter(Boolean);
+  if (tokens.length < 2) {
+    return {
+      ok: false,
+      summaryVi: "Thiếu mã số thuế hoặc ngày hóa đơn (YYYY-MM-DD).",
+      detailVi:
+        "Cách dùng: /luat hoadon <MST> <YYYY-MM-DD> [vat_einvoice|sales_einvoice|pos_cash_register] [số_tiền_VND]",
+    };
+  }
+  if (tokens.length > 4) {
+    return {
+      ok: false,
+      summaryVi: "Quá nhiều tham số cho lệnh /luat hoadon.",
+      detailVi:
+        "Cách dùng: /luat hoadon <MST> <YYYY-MM-DD> [vat_einvoice|sales_einvoice|pos_cash_register] [số_tiền_VND]",
+    };
+  }
+
+  const taxCode = validateVietnameseTaxCode(tokens[0]!);
+  if (!taxCode) {
+    return {
+      ok: false,
+      summaryVi: "Mã số thuế (MST) không hợp lệ.",
+      detailVi:
+        "MST Việt Nam phải gồm 10 chữ số (doanh nghiệp), dạng 10-3 (chi nhánh, vd: 0101234567-001), hoặc 12 chữ số (CCCD hộ kinh doanh).",
+    };
+  }
+
+  const invoiceDate = tokens[1]!;
+  if (!isValidIsoCalendarDate(invoiceDate)) {
+    return {
+      ok: false,
+      summaryVi: "Ngày hóa đơn không hợp lệ.",
+      detailVi:
+        "Vui lòng nhập ngày hóa đơn hợp lệ theo định dạng YYYY-MM-DD (vd: 2026-03-15).",
+    };
+  }
+
+  let invoiceType: InvoiceType | undefined;
+  let invoiceAmountVnd: number | undefined;
+
+  const parseAmountToken = (token: string): number | null => {
+    const cleaned = token.replace(/[,_]/g, "");
+    if (!/^\d+(?:\.\d+)?$/.test(cleaned)) {
+      return null;
+    }
+    const num = Number(cleaned);
+    return Number.isFinite(num) && num >= 0 ? num : null;
+  };
+
+  if (tokens.length === 3) {
+    const third = tokens[2]!;
+    const lowerThird = third.toLowerCase();
+    if (VALID_INVOICE_TYPES.has(lowerThird)) {
+      invoiceType = lowerThird as InvoiceType;
+    } else {
+      const parsedAmount = parseAmountToken(third);
+      if (parsedAmount !== null) {
+        invoiceAmountVnd = parsedAmount;
+      } else {
+        return {
+          ok: false,
+          summaryVi: `Tham số thứ 3 không hợp lệ: "${third.slice(0, 40)}".`,
+          detailVi:
+            "Loại hóa đơn hợp lệ: vat_einvoice, sales_einvoice, pos_cash_register; hoặc nhập số tiền VND không âm (vd: 15000000).",
+        };
+      }
+    }
+  } else if (tokens.length === 4) {
+    const lowerThird = tokens[2]!.toLowerCase();
+    if (!VALID_INVOICE_TYPES.has(lowerThird)) {
+      return {
+        ok: false,
+        summaryVi: `Loại hóa đơn không hợp lệ: "${tokens[2]!.slice(0, 40)}".`,
+        detailVi:
+          "Chỉ chấp nhận: vat_einvoice, sales_einvoice hoặc pos_cash_register.",
+      };
+    }
+    invoiceType = lowerThird as InvoiceType;
+    const parsedAmount = parseAmountToken(tokens[3]!);
+    if (parsedAmount === null) {
+      return {
+        ok: false,
+        summaryVi: `Số tiền hóa đơn (VND) không hợp lệ: "${tokens[3]!.slice(0, 40)}".`,
+        detailVi: "Vui lòng nhập số tiền VND không âm (vd: 15000000).",
+      };
+    }
+    invoiceAmountVnd = parsedAmount;
+  }
+
+  return {
+    ok: true,
+    params: {
+      tax_code: taxCode,
+      invoice_date: invoiceDate,
+      ...(invoiceType !== undefined ? { invoice_type: invoiceType } : {}),
+      ...(invoiceAmountVnd !== undefined
+        ? { invoice_amount_vnd: invoiceAmountVnd }
+        : {}),
+    },
+  };
 }
 
 /**
@@ -243,11 +436,27 @@ function classifyLawApiError(
         ephemeral: true,
       };
     }
-    if (error.status === 402 || error.errorType === "insufficient_quota") {
+    if (code === "EXECUTION_GATE_BLOCKED") {
       return {
         kind: "error",
         status: error.status,
         code,
+        summaryVi:
+          "HOLD — Dừng đánh giá tự động do chưa đủ quy tắc Gate 4 (EXECUTION_GATE_BLOCKED).",
+        detailVi:
+          "Hệ thống áp dụng cơ chế fail-closed và không đưa ra kết luận khấu trừ thuế tự động. Vui lòng chuyển kế toán trưởng / chuyên gia thuế kiểm tra trực tiếp.",
+        ephemeral: true,
+      };
+    }
+    if (
+      error.status === 402 ||
+      code === "PAYMENT_REQUIRED" ||
+      error.errorType === "insufficient_quota"
+    ) {
+      return {
+        kind: "error",
+        status: error.status,
+        code: code ?? "PAYMENT_REQUIRED",
         summaryVi: "Tài khoản API đã hết hạn mức sử dụng (402 Payment Required).",
         detailVi:
           "Vui lòng nâng cấp hoặc nạp thêm hạn mức tại https://app.dos.ai để tiếp tục truy vấn.",
@@ -309,6 +518,17 @@ function classifyLawApiError(
       code,
       summaryVi: `Không thể hoàn tất yêu cầu (${error.status}).`,
       detailVi: redactSecrets(error.message, secrets).slice(0, 180),
+      ephemeral: true,
+    };
+  }
+
+  if (error instanceof RangeError) {
+    return {
+      kind: "error",
+      status: 400,
+      code: "INVALID_INPUT",
+      summaryVi: "Tham số đầu vào không hợp lệ.",
+      detailVi: redactSecrets(error.message, secrets).slice(0, 200),
       ephemeral: true,
     };
   }
@@ -426,6 +646,71 @@ export async function executeLawCommand(
         const verifyParams = parseCitationInput(parsed.args, todayIsoDate);
         const result = await options.lawClient.verifyCitation(verifyParams);
         return { kind: "verification", rawInput: parsed.args, result };
+      }
+
+      case "anle": {
+        if (!parsed.args) {
+          return { kind: "usage", command: "anle" };
+        }
+        const trimmedArgs = parsed.args.trim();
+        if (isCaseLawSlugInput(trimmedArgs)) {
+          const precedent =
+            await options.lawClient.getCaseLawPrecedent(trimmedArgs);
+          return { kind: "anle_detail", slug: trimmedArgs, precedent };
+        }
+        const query = trimmedArgs.slice(0, 300);
+        const result = await options.lawClient.searchCaseLawPrecedents({
+          q: query,
+          limit: 5,
+        });
+        return { kind: "anle_search", query, result };
+      }
+
+      case "mst": {
+        if (!parsed.args) {
+          return { kind: "usage", command: "mst" };
+        }
+        const tokens = parsed.args.trim().split(/\s+/).filter(Boolean);
+        const taxCode =
+          tokens.length === 1 ? validateVietnameseTaxCode(tokens[0]!) : null;
+        if (!taxCode) {
+          return {
+            kind: "error",
+            status: 400,
+            code: "INVALID_TAX_CODE",
+            summaryVi: "HOLD — Mã số thuế (MST) không hợp lệ.",
+            detailVi:
+              "MST Việt Nam phải gồm 10 chữ số (doanh nghiệp), dạng 10-3 (chi nhánh, vd: 0101234567-001), hoặc 12 chữ số (CCCD hộ kinh doanh).",
+            ephemeral: true,
+          };
+        }
+        const result = await options.lawClient.checkBusinessRisk({
+          tax_code: taxCode,
+          include_industries: true,
+          include_fuzzy_matches: false,
+        });
+        return { kind: "business_risk", result };
+      }
+
+      case "hoadon": {
+        if (!parsed.args) {
+          return { kind: "usage", command: "hoadon" };
+        }
+        const parsedInvoice = parseInvoiceCommandArgs(parsed.args);
+        if (!parsedInvoice.ok) {
+          return {
+            kind: "error",
+            status: 400,
+            code: "INVALID_INVOICE_ARGS",
+            summaryVi: `HOLD — ${parsedInvoice.summaryVi}`,
+            detailVi: parsedInvoice.detailVi,
+            ephemeral: true,
+          };
+        }
+        const result = await options.lawClient.checkInvoiceVendorRisk(
+          parsedInvoice.params
+        );
+        return { kind: "invoice_risk", result };
       }
 
       default:

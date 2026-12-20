@@ -1,15 +1,27 @@
 import type {
+  BusinessRiskOverallStatus,
+  CaseLawDomain,
+  CaseLawPrecedentSummary,
+  CaseLawStatus,
+  CashlessProofRequirement,
+  CheckBusinessRiskResponse,
+  CheckInvoiceVendorRiskResponse,
   CitationVerdict,
   ConfidenceLevel,
   EffectivenessStatus,
   EvidenceItem,
+  InvoiceTemporalVerdict,
   QualityTier,
+  RiskEvidenceSignal,
   WebhookEvent,
 } from "@dos.ai/law";
 import { redactPayloadStrings, type CommandOutcome } from "./commands.ts";
 
 export const LUAT_APP_URL = "https://luat.app";
 export const LUAT_API_MCP_URL = "https://luat.app/api-mcp";
+export const ANLE_OFFICIAL_BASE_URL = "https://anle.toaan.gov.vn/";
+export const ANLE_HIERARCHY_GUARDRAIL_VI =
+  "⚖️ Thứ bậc pháp lý: Án lệ TANDTC chỉ có giá trị tham khảo áp dụng trong xét xử tương tự và không thay thế Hiến pháp, Luật, Bộ luật hay văn bản quy phạm pháp luật có hiệu lực cao hơn.";
 export const LEGAL_DISCLAIMER_TEXT =
   `⚖️ Lưu ý: Thông tin chỉ phục vụ tra cứu văn bản, không phải tư vấn pháp lý. Xem đầy đủ tại ${LUAT_APP_URL}`;
 
@@ -109,6 +121,64 @@ const RELATION_LABELS: Record<string, string> = {
   suspends: "Đình chỉ thi hành",
 };
 
+const CASE_LAW_STATUS_LABELS: Record<CaseLawStatus, string> = {
+  active: "✅ Đang áp dụng (active)",
+  superseded: "🟡 Đã bị thay thế (superseded)",
+  revoked: "⛔ Đã bãi bỏ / hủy bỏ (revoked)",
+};
+
+const CASE_LAW_DOMAIN_LABELS: Record<CaseLawDomain, string> = {
+  "dan-su": "Dân sự",
+  "hinh-su": "Hình sự",
+  "hanh-chinh": "Hành chính",
+  "kinh-doanh-thuong-mai": "Kinh doanh - Thương mại",
+  "lao-dong": "Lao động",
+  "hon-nhan-gia-dinh": "Hôn nhân & Gia đình",
+  "dat-dai": "Đất đai",
+  "thue-tai-chinh": "Thuế - Tài chính",
+  khac: "Khác",
+};
+
+const BUSINESS_RISK_STATUS_LABELS: Record<BusinessRiskOverallStatus, string> = {
+  no_adverse_record: "Không ghi nhận cảnh báo rủi ro công khai",
+  tax_status_abnormal: "Trạng thái thuế bất thường",
+  status_unverified: "Chưa xác minh được trạng thái thuế",
+  adverse_bulletin_recorded: "Có thông báo rủi ro công khai đang hiệu lực",
+  not_found: "Không tìm thấy thông tin MST",
+};
+
+const INVOICE_TEMPORAL_VERDICT_LABELS: Record<InvoiceTemporalVerdict, string> = {
+  no_notice_recorded_verify_directly:
+    "Chưa ghi nhận thông báo rủi ro tại ngày hóa đơn (vẫn cần đối chiếu trực tiếp)",
+  issued_before_notice:
+    "Hóa đơn phát hành trước ngày có thông báo rủi ro (issued_before_notice)",
+  issued_during_adverse_notice_window:
+    "Hóa đơn phát hành trong thời gian hiệu lực thông báo rủi ro",
+  seller_status_abnormal_date_unknown:
+    "Trạng thái thuế người bán bất thường, không xác định được mốc ngày",
+  seller_status_unverified: "Chưa xác minh được trạng thái thuế người bán",
+  seller_not_found: "Không tìm thấy người bán theo MST",
+  verification_required_unapproved_rule:
+    "Chưa có quy tắc Gate 4 được phê duyệt — bắt buộc kiểm tra thủ công",
+};
+
+const CASHLESS_PROOF_LABELS: Record<CashlessProofRequirement, string> = {
+  mandatory: "Bắt buộc có chứng từ thanh toán không dùng tiền mặt",
+  conditional_on_same_day_total:
+    "Tùy thuộc tổng giá trị mua hàng cùng ngày từ cùng người bán",
+  recommended: "Khuyến nghị lưu chứng từ thanh toán không dùng tiền mặt",
+  unknown_amount: "Chưa rõ giá trị hóa đơn để đối chiếu ngưỡng thanh toán",
+};
+
+const FAIL_CLOSED_INVOICE_VERDICTS: ReadonlySet<InvoiceTemporalVerdict> =
+  new Set<InvoiceTemporalVerdict>([
+    "issued_during_adverse_notice_window",
+    "seller_status_abnormal_date_unknown",
+    "seller_status_unverified",
+    "seller_not_found",
+    "verification_required_unapproved_rule",
+  ]);
+
 const WEBHOOK_EVENT_META: Record<
   WebhookEvent["event_type"],
   { title: string; larkTemplate: LarkCardTemplate; slackBadge: string }
@@ -169,6 +239,226 @@ export function sanitizeHttpUrl(
   } catch {
     return null;
   }
+}
+
+/**
+ * Strictly validates that an Án lệ source URL belongs to `https://anle.toaan.gov.vn/`.
+ */
+export function sanitizeAnleSourceUrl(
+  rawUrl: string | null | undefined
+): string | null {
+  const safe = sanitizeHttpUrl(rawUrl);
+  if (!safe) {
+    return null;
+  }
+  const parsed = new URL(safe);
+  if (
+    parsed.protocol === "https:" &&
+    parsed.hostname.toLowerCase() === "anle.toaan.gov.vn"
+  ) {
+    return parsed.toString();
+  }
+  return null;
+}
+
+/**
+ * Evaluates fail-closed `PASS` vs `HOLD` gate for `/luat mst`.
+ */
+export function evaluateBusinessRiskGate(result: CheckBusinessRiskResponse): {
+  decision: "PASS" | "HOLD";
+  badge: string;
+  larkTemplate: LarkCardTemplate;
+  reasonVi: string;
+} {
+  const isCleanPass =
+    result.overall_status === "no_adverse_record" &&
+    result.entity_profile.tax_status_code === "00" &&
+    !result.entity_profile.degraded &&
+    result.confirmed_signals.length === 0;
+
+  if (isCleanPass) {
+    return {
+      decision: "PASS",
+      badge: "🟢 PASS — Không ghi nhận cảnh báo rủi ro",
+      larkTemplate: "green",
+      reasonVi:
+        "Trạng thái thuế bình thường (00) và không có thông báo rủi ro công khai đang hiệu lực.",
+    };
+  }
+
+  const reasons: string[] = [];
+  if (result.overall_status !== "no_adverse_record") {
+    reasons.push(
+      BUSINESS_RISK_STATUS_LABELS[result.overall_status] ??
+        result.overall_status
+    );
+  }
+  if (result.entity_profile.tax_status_code !== "00") {
+    reasons.push(`mã trạng thái thuế ${result.entity_profile.tax_status_code}`);
+  }
+  if (result.entity_profile.degraded) {
+    reasons.push("nguồn tra cứu đang suy giảm (degraded)");
+  }
+  if (result.confirmed_signals.length > 0) {
+    reasons.push(`${result.confirmed_signals.length} tín hiệu rủi ro xác nhận`);
+  }
+
+  return {
+    decision: "HOLD",
+    badge: "🔴 HOLD — Tạm dừng giao dịch & xác minh",
+    larkTemplate: "red",
+    reasonVi: `Fail-closed HOLD: ${reasons.join("; ") || "cần kiểm tra thủ công"}.`,
+  };
+}
+
+/**
+ * Evaluates fail-closed `PASS` vs `HOLD` gate for `/luat hoadon`, preserving point-in-time `issued_before_notice`.
+ */
+export function evaluateInvoiceRiskGate(
+  result: CheckInvoiceVendorRiskResponse
+): {
+  decision: "PASS" | "HOLD";
+  badge: string;
+  larkTemplate: LarkCardTemplate;
+  reasonVi: string;
+} {
+  const outOfModernWindow =
+    result.invoice_date < "2022-07-01" ||
+    result.warnings.some((w) => w.includes("OUT_OF_MODERN_EINVOICE_WINDOW"));
+  const unapprovedRegime =
+    result.applicable_regime === null ||
+    result.applicable_regime.gate4_approved === false;
+  const degradedProfile = result.business_risk_summary.entity_profile.degraded;
+
+  if (
+    outOfModernWindow ||
+    FAIL_CLOSED_INVOICE_VERDICTS.has(result.temporal_verdict) ||
+    unapprovedRegime ||
+    degradedProfile
+  ) {
+    const reasons: string[] = [];
+    if (outOfModernWindow) {
+      reasons.push("ngày hóa đơn trước 2022-07-01 (OUT_OF_MODERN_EINVOICE_WINDOW)");
+    }
+    if (FAIL_CLOSED_INVOICE_VERDICTS.has(result.temporal_verdict)) {
+      reasons.push(
+        INVOICE_TEMPORAL_VERDICT_LABELS[result.temporal_verdict] ??
+          result.temporal_verdict
+      );
+    }
+    if (unapprovedRegime) {
+      reasons.push("chưa có quy tắc Gate 4 được phê duyệt");
+    }
+    if (degradedProfile) {
+      reasons.push("dữ liệu trạng thái người bán đang suy giảm (degraded)");
+    }
+
+    return {
+      decision: "HOLD",
+      badge: "🔴 HOLD — Tạm dừng khấu trừ / thanh toán & xác minh",
+      larkTemplate: "red",
+      reasonVi: `Fail-closed HOLD: ${reasons.join("; ")}.`,
+    };
+  }
+
+  if (result.temporal_verdict === "issued_before_notice") {
+    return {
+      decision: "PASS",
+      badge: "🟢 PASS (issued_before_notice) — Phát hành trước thông báo rủi ro",
+      larkTemplate: "orange",
+      reasonVi: result.earliest_subsequent_adverse_notice_date
+        ? `Hóa đơn lập trước thông báo rủi ro phát sinh sau (${result.earliest_subsequent_adverse_notice_date}); cần lưu đủ hồ sơ giải trình và chứng từ thanh toán.`
+        : "Hóa đơn lập trước thông báo rủi ro; cần lưu đủ hồ sơ giải trình và chứng từ thanh toán.",
+    };
+  }
+
+  return {
+    decision: "PASS",
+    badge: "🟢 PASS — Chưa ghi nhận thông báo rủi ro tại ngày hóa đơn",
+    larkTemplate: "green",
+    reasonVi:
+      "Không có thông báo rủi ro hiệu lực tại ngày hóa đơn và đáp ứng quy tắc Gate 4; vẫn nên đối chiếu trực tiếp cổng CQT.",
+  };
+}
+
+function formatVndAmount(amount: number): string {
+  return `${Math.round(amount).toLocaleString("en-US")} VND`;
+}
+
+function formatAnleSummarySlack(
+  item: CaseLawPrecedentSummary,
+  index: number
+): string {
+  const statusLabel = CASE_LAW_STATUS_LABELS[item.status] ?? item.status;
+  const domainLabel =
+    CASE_LAW_DOMAIN_LABELS[item.domain_slug] ?? item.domain_slug;
+  const officialUrl = sanitizeAnleSourceUrl(item.source_url);
+  const links = [
+    formatSlackLink(
+      officialUrl ?? ANLE_OFFICIAL_BASE_URL,
+      officialUrl ? "Nguồn chính thức TANDTC" : "Cổng Án lệ TANDTC"
+    ),
+    formatSlackLink(buildLuatAppUrl(item.precedent_number), "Xem trên Luat.app"),
+  ];
+  return [
+    `*${index + 1}. ${escapeSlackMrkdwn(item.precedent_number)}* — ${escapeSlackMrkdwn(truncatePlainText(item.title, 110))}`,
+    `${statusLabel} · Lĩnh vực: *${escapeSlackMrkdwn(domainLabel)}* · Slug: \`${escapeSlackMrkdwn(item.slug)}\``,
+    `> *Vấn đề pháp lý:* ${escapeSlackMrkdwn(truncatePlainText(item.legal_issue, 200))}`,
+    `🔗 ${links.join(" · ")}`,
+  ].join("\n");
+}
+
+function formatAnleSummaryLark(
+  item: CaseLawPrecedentSummary,
+  index: number
+): string {
+  const statusLabel = CASE_LAW_STATUS_LABELS[item.status] ?? item.status;
+  const domainLabel =
+    CASE_LAW_DOMAIN_LABELS[item.domain_slug] ?? item.domain_slug;
+  const officialUrl = sanitizeAnleSourceUrl(item.source_url);
+  const links = [
+    formatLarkLink(
+      officialUrl ?? ANLE_OFFICIAL_BASE_URL,
+      officialUrl ? "Nguồn chính thức TANDTC" : "Cổng Án lệ TANDTC"
+    ),
+    formatLarkLink(buildLuatAppUrl(item.precedent_number), "Xem trên Luat.app"),
+  ];
+  return [
+    `**${index + 1}. ${escapeLarkMarkdown(item.precedent_number)}** — ${escapeLarkMarkdown(truncatePlainText(item.title, 110))}`,
+    `${statusLabel} · Lĩnh vực: **${escapeLarkMarkdown(domainLabel)}** · Slug: \`${escapeLarkCode(item.slug)}\``,
+    `*Vấn đề pháp lý:* ${escapeLarkMarkdown(truncatePlainText(item.legal_issue, 200))}`,
+    `🔗 ${links.join(" · ")}`,
+  ].join("\n");
+}
+
+function formatRiskSignalSlack(signal: RiskEvidenceSignal, index: number): string {
+  const safeUrl = sanitizeHttpUrl(signal.source_url);
+  const effectiveWindow = signal.effective_from
+    ? `${signal.effective_from}${signal.effective_to ? ` → ${signal.effective_to}` : " → hiện tại"}`
+    : signal.notice_date;
+  const linkPart = safeUrl
+    ? ` · ${formatSlackLink(safeUrl, "Nguồn thông báo")}`
+    : "";
+  return [
+    `*${index + 1}. \`${escapeSlackMrkdwn(signal.notice_type)}\`* · Số TB: \`${escapeSlackMrkdwn(signal.notice_number)}\``,
+    `Cơ quan: ${escapeSlackMrkdwn(truncatePlainText(signal.issuing_authority, 100))} · Hiệu lực: ${escapeSlackMrkdwn(effectiveWindow)}${linkPart}`,
+    `> ${escapeSlackMrkdwn(truncatePlainText(signal.status_summary_verbatim, 220))}`,
+  ].join("\n");
+}
+
+function formatRiskSignalLark(signal: RiskEvidenceSignal, index: number): string {
+  const safeUrl = sanitizeHttpUrl(signal.source_url);
+  const effectiveWindow = signal.effective_from
+    ? `${signal.effective_from}${signal.effective_to ? ` → ${signal.effective_to}` : " → hiện tại"}`
+    : signal.notice_date;
+  const linkPart = safeUrl
+    ? ` · ${formatLarkLink(safeUrl, "Nguồn thông báo")}`
+    : "";
+  return [
+    `**${index + 1}. \`${escapeLarkCode(signal.notice_type)}\`** · Số TB: \`${escapeLarkCode(signal.notice_number)}\``,
+    `Cơ quan: ${escapeLarkMarkdown(truncatePlainText(signal.issuing_authority, 100))} · Hiệu lực: ${escapeLarkMarkdown(effectiveWindow)}${linkPart}`,
+    `${escapeLarkMarkdown(truncatePlainText(signal.status_summary_verbatim, 220))}`,
+  ].join("\n");
 }
 
 /**
@@ -378,7 +668,7 @@ export function renderSlackCommandPayload(
     case "help":
       payload = {
         response_type: "ephemeral",
-        text: "Trợ lý Tra cứu Pháp luật Việt Nam (DOS / Luat.app) — /luat tra, /luat hieuluc, /luat xacminh",
+        text: "Trợ lý Tra cứu Pháp luật Việt Nam (DOS / Luat.app) — /luat tra, /luat hieuluc, /luat xacminh, /luat anle, /luat mst, /luat hoadon",
         blocks: [
           slackHeader("⚖️ Trợ lý Tra cứu Pháp luật Việt Nam (DOS / Luat.app)"),
           slackSection(
@@ -387,6 +677,9 @@ export function renderSlackCommandPayload(
               `• \`/luat tra <nội dung>\` — Tìm kiếm văn bản & trích dẫn có đối chiếu hiệu lực`,
               `• \`/luat hieuluc <doc_uri_hoặc_số_hiệu> [YYYY-MM-DD]\` — Kiểm tra hiệu lực theo Canonical URI (\`vn/...\`) hoặc số hiệu`,
               `• \`/luat xacminh <trích dẫn>\` — Xác minh trích dẫn điều khoản, chống suy diễn (hỗ trợ \`trích dẫn | nhận định\`)`,
+              `• \`/luat anle <từ khóa | slug>\` — Tra cứu hoặc xem chi tiết Án lệ TANDTC kèm nguồn \`anle.toaan.gov.vn\``,
+              `• \`/luat mst <mã số thuế>\` — Rà soát rủi ro doanh nghiệp / nhà cung cấp theo MST (10, 10-3 hoặc 12 số CCCD)`,
+              `• \`/luat hoadon <MST> <YYYY-MM-DD> [loại_hđ] [số_tiền_VND]\` — Kiểm tra rủi ro hóa đơn theo thời điểm (HOLD / PASS)`,
               `• \`/luat help\` — Xem hướng dẫn sử dụng`,
             ].join("\n")
           ),
@@ -396,6 +689,9 @@ export function renderSlackCommandPayload(
               `• \`/luat tra hóa đơn điện tử khởi tạo từ máy tính tiền\``,
               `• \`/luat hieuluc vn/nd/2020/123-nd-cp/art-10/cl-2 2026-07-01\``,
               `• \`/luat xacminh Điều 10 123/2020/NĐ-CP | Hóa đơn điện tử phải có chữ ký số\``,
+              `• \`/luat anle tranh chấp hợp đồng đặt cọc\` hoặc \`/luat anle an-le-so-25-2018-al\``,
+              `• \`/luat mst 0101234567\``,
+              `• \`/luat hoadon 0101234567 2026-03-15 vat_einvoice 15000000\``,
             ].join("\n")
           ),
           slackDisclaimerContext(`API: ${formatSlackLink(LUAT_API_MCP_URL, "luat.app/api-mcp")}`),
@@ -406,10 +702,10 @@ export function renderSlackCommandPayload(
     case "guide":
       payload = {
         response_type: "ephemeral",
-        text: "Hãy dùng /luat tra <nội dung>, /luat hieuluc <uri>, hoặc /luat xacminh <trích dẫn>.",
+        text: "Hãy dùng /luat tra, /luat hieuluc, /luat xacminh, /luat anle, /luat mst, hoặc /luat hoadon.",
         blocks: [
           slackSection(
-            `💡 Hãy dùng lệnh \`/luat tra <nội dung>\`, \`/luat hieuluc <uri_hoặc_số_hiệu>\`, hoặc \`/luat xacminh <trích dẫn>\`. Gõ \`/luat help\` để xem ví dụ.`
+            `💡 Hãy dùng lệnh \`/luat tra <nội dung>\`, \`/luat hieuluc <uri_hoặc_số_hiệu>\`, \`/luat xacminh <trích dẫn>\`, \`/luat anle <từ khóa|slug>\`, \`/luat mst <MST>\`, hoặc \`/luat hoadon <MST> <YYYY-MM-DD>\`. Gõ \`/luat help\` để xem ví dụ.`
           ),
           slackDisclaimerContext(),
         ],
@@ -421,6 +717,9 @@ export function renderSlackCommandPayload(
         tra: `ℹ️ *Cách dùng \`/luat tra\`:*\nNhập từ khóa hoặc câu hỏi pháp lý.\nVí dụ: \`/luat tra hóa đơn điện tử khởi tạo từ máy tính tiền\``,
         hieuluc: `ℹ️ *Cách dùng \`/luat hieuluc\`:*\nNhập Canonical URI (\`vn/...\`) hoặc số hiệu văn bản (có thể kèm ngày \`YYYY-MM-DD\`).\nVí dụ: \`/luat hieuluc vn/nd/2020/123-nd-cp/art-10/cl-2 2026-07-01\` hoặc \`/luat hieuluc 123/2020/NĐ-CP\``,
         xacminh: `ℹ️ *Cách dùng \`/luat xacminh\`:*\nNhập số hiệu văn bản / điều khoản, hoặc ngăn cách bằng dấu \`|\` để kiểm chứng nhận định.\nVí dụ: \`/luat xacminh Điều 10 123/2020/NĐ-CP | Hóa đơn điện tử phải có chữ ký số\``,
+        anle: `ℹ️ *Cách dùng \`/luat anle\`:*\nNhập từ khóa tra cứu Án lệ TANDTC hoặc slug chi tiết.\nVí dụ: \`/luat anle tranh chấp hợp đồng đặt cọc\` hoặc \`/luat anle an-le-so-25-2018-al\``,
+        mst: `ℹ️ *Cách dùng \`/luat mst\`:*\nNhập mã số thuế Việt Nam (10 số, 10-3 chi nhánh, hoặc 12 số CCCD hộ kinh doanh).\nVí dụ: \`/luat mst 0101234567\` hoặc \`/luat mst 0101234567-001\``,
+        hoadon: `ℹ️ *Cách dùng \`/luat hoadon\`:*\nNhập \`<MST> <YYYY-MM-DD> [vat_einvoice|sales_einvoice|pos_cash_register] [số_tiền_VND]\`.\nVí dụ: \`/luat hoadon 0101234567 2026-03-15 vat_einvoice 15000000\``,
       };
       payload = {
         response_type: "ephemeral",
@@ -440,7 +739,7 @@ export function renderSlackCommandPayload(
         text: `Lệnh không được hỗ trợ: ${safeCmd}`,
         blocks: [
           slackSection(
-            `❓ *Lệnh không được hỗ trợ:* \`${escapeSlackMrkdwn(safeCmd)}\`\nVui lòng dùng \`/luat tra\`, \`/luat hieuluc\`, \`/luat xacminh\` hoặc \`/luat help\`.`
+            `❓ *Lệnh không được hỗ trợ:* \`${escapeSlackMrkdwn(safeCmd)}\`\nVui lòng dùng \`/luat tra\`, \`/luat hieuluc\`, \`/luat xacminh\`, \`/luat anle\`, \`/luat mst\`, \`/luat hoadon\` hoặc \`/luat help\`.`
           ),
           slackDisclaimerContext(),
         ],
@@ -645,6 +944,356 @@ export function renderSlackCommandPayload(
       break;
     }
 
+    case "anle_search": {
+      const { query, result } = outcome;
+      const blocks: SlackBlock[] = [
+        slackHeader(`🏛️ Tra cứu Án lệ TANDTC: ${truncatePlainText(query, 90)}`),
+        {
+          type: "section",
+          fields: [
+            slackField(`*Tổng kết quả:*\n${result.total}`),
+            slackField(
+              `*Nguồn chính thức:*\n${formatSlackLink(ANLE_OFFICIAL_BASE_URL, "anle.toaan.gov.vn")}`
+            ),
+          ],
+        },
+      ];
+
+      if (result.items.length === 0) {
+        blocks.push(
+          slackSection(
+            `Không tìm thấy Án lệ phù hợp với truy vấn “${escapeSlackMrkdwn(truncatePlainText(query, 120))}”. Tra cứu trực tiếp tại ${formatSlackLink(ANLE_OFFICIAL_BASE_URL, "anle.toaan.gov.vn")}.`
+          )
+        );
+      } else {
+        for (const [idx, item] of result.items.slice(0, 5).entries()) {
+          blocks.push({ type: "divider" });
+          blocks.push(slackSection(formatAnleSummarySlack(item, idx)));
+        }
+      }
+
+      blocks.push(slackDisclaimerContext(ANLE_HIERARCHY_GUARDRAIL_VI));
+      payload = {
+        response_type: "in_channel",
+        text: `Kết quả tra cứu Án lệ (${result.total}): ${truncatePlainText(query, 100)}`,
+        blocks,
+      };
+      break;
+    }
+
+    case "anle_detail": {
+      const { precedent } = outcome;
+      const statusLabel =
+        CASE_LAW_STATUS_LABELS[precedent.status] ?? precedent.status;
+      const domainLabel =
+        CASE_LAW_DOMAIN_LABELS[precedent.domain_slug] ?? precedent.domain_slug;
+      const verifiedOfficialUrl = sanitizeAnleSourceUrl(precedent.source_url);
+      const blocks: SlackBlock[] = [
+        slackHeader(
+          `🏛️ ${precedent.precedent_number}: ${truncatePlainText(precedent.title, 95)}`
+        ),
+        {
+          type: "section",
+          fields: [
+            slackField(`*Trạng thái:*\n*${escapeSlackMrkdwn(statusLabel)}*`),
+            slackField(`*Lĩnh vực:*\n${escapeSlackMrkdwn(domainLabel)}`),
+            slackField(
+              `*Quyết định công bố:*\n${escapeSlackMrkdwn(precedent.decision_number ?? "Chưa cập nhật")}`
+            ),
+            slackField(
+              `*Công bố / Hiệu lực:*\n${escapeSlackMrkdwn(precedent.promulgated_date ?? "—")} / ${escapeSlackMrkdwn(precedent.effective_date ?? "—")}`
+            ),
+          ],
+        },
+        slackSection(
+          [
+            `*Khái quát nội dung án lệ:*\n${escapeSlackMrkdwn(truncatePlainText(precedent.legal_issue, 450))}`,
+            `*Tình huống án lệ:*\n${escapeSlackMrkdwn(truncatePlainText(precedent.situation_summary, 450))}`,
+            `*Giải pháp pháp lý:*\n${escapeSlackMrkdwn(truncatePlainText(precedent.legal_solution, 450))}`,
+          ].join("\n\n")
+        ),
+      ];
+
+      if (precedent.legal_bases.length > 0) {
+        const basisLines = precedent.legal_bases.slice(0, 5).map((basis) => {
+          const uriTarget = basis.node_uri ?? basis.doc_uri;
+          const linkPart = uriTarget
+            ? ` (${formatSlackLink(buildLuatAppUrl(uriTarget), uriTarget)})`
+            : "";
+          return `• ${escapeSlackMrkdwn(truncatePlainText(basis.citation_text, 160))}${linkPart}`;
+        });
+        blocks.push(
+          slackSection(`📚 *Căn cứ pháp lý liên quan:*\n${basisLines.join("\n")}`)
+        );
+      }
+
+      const detailLinks = [
+        formatSlackLink(
+          verifiedOfficialUrl ?? ANLE_OFFICIAL_BASE_URL,
+          verifiedOfficialUrl
+            ? "Xem bản chính thức trên anle.toaan.gov.vn"
+            : "Mở cổng Án lệ TANDTC (anle.toaan.gov.vn)"
+        ),
+        formatSlackLink(
+          buildLuatAppUrl(precedent.precedent_number),
+          "Xem trên Luat.app"
+        ),
+      ];
+      blocks.push(
+        slackSection(`🔗 ${detailLinks.join(" · ")}`),
+        slackDisclaimerContext(ANLE_HIERARCHY_GUARDRAIL_VI)
+      );
+
+      payload = {
+        response_type: "in_channel",
+        text: `${precedent.precedent_number} (${statusLabel}): ${truncatePlainText(precedent.title, 100)}`,
+        blocks,
+      };
+      break;
+    }
+
+    case "business_risk": {
+      const { result } = outcome;
+      const gate = evaluateBusinessRiskGate(result);
+      const profile = result.entity_profile;
+      const statusLabel =
+        BUSINESS_RISK_STATUS_LABELS[result.overall_status] ??
+        result.overall_status;
+
+      const blocks: SlackBlock[] = [
+        slackHeader(`🏢 Rà soát rủi ro doanh nghiệp / MST: ${result.tax_code}`),
+        slackSection(
+          `📌 *Quyết định kiểm soát:* *${escapeSlackMrkdwn(gate.badge)}*\n${escapeSlackMrkdwn(gate.reasonVi)}`
+        ),
+        {
+          type: "section",
+          fields: [
+            slackField(`*Mã số thuế (MST):*\n\`${escapeSlackMrkdwn(result.tax_code)}\``),
+            slackField(
+              `*Tên người nộp thuế:*\n${escapeSlackMrkdwn(truncatePlainText(profile.official_name ?? "Chưa xác định", 120))}`
+            ),
+            slackField(
+              `*Trạng thái thuế:*\n\`${escapeSlackMrkdwn(profile.tax_status_code)}\`${profile.tax_status_verbatim ? ` — ${escapeSlackMrkdwn(truncatePlainText(profile.tax_status_verbatim, 80))}` : ""}`
+            ),
+            slackField(`*Đánh giá tổng quan:*\n${escapeSlackMrkdwn(statusLabel)}`),
+          ],
+        },
+      ];
+
+      if (profile.tax_department || profile.official_address) {
+        const metaLines: string[] = [];
+        if (profile.tax_department) {
+          metaLines.push(
+            `• *Cơ quan thuế quản lý:* ${escapeSlackMrkdwn(truncatePlainText(profile.tax_department, 120))}`
+          );
+        }
+        if (profile.official_address) {
+          metaLines.push(
+            `• *Địa chỉ:* ${escapeSlackMrkdwn(truncatePlainText(profile.official_address, 180))}`
+          );
+        }
+        blocks.push(slackSection(metaLines.join("\n")));
+      }
+
+      if (result.confirmed_signals.length > 0) {
+        blocks.push({ type: "divider" });
+        blocks.push(
+          slackSection(
+            `🚨 *Tín hiệu rủi ro đã xác nhận (${result.confirmed_signals.length}):*\n${result.confirmed_signals
+              .slice(0, 5)
+              .map((sig, idx) => formatRiskSignalSlack(sig, idx))
+              .join("\n\n")}`
+          )
+        );
+      }
+
+      if (result.upcoming_notices && result.upcoming_notices.length > 0) {
+        blocks.push(
+          slackSection(
+            `⏳ *Thông báo sắp hiệu lực (${result.upcoming_notices.length}):*\n${result.upcoming_notices
+              .slice(0, 3)
+              .map((sig, idx) => formatRiskSignalSlack(sig, idx))
+              .join("\n\n")}`
+          )
+        );
+      }
+
+      const officialLinks = [
+        sanitizeHttpUrl(result.official_deep_links.gdt_taxpayer_lookup)
+          ? formatSlackLink(
+              result.official_deep_links.gdt_taxpayer_lookup,
+              "Tra cứu NNT (Tổng cục Thuế)"
+            )
+          : null,
+        sanitizeHttpUrl(result.official_deep_links.gdt_invoice_risk_lookup)
+          ? formatSlackLink(
+              result.official_deep_links.gdt_invoice_risk_lookup,
+              "Tra cứu hóa đơn rủi ro"
+            )
+          : null,
+        sanitizeHttpUrl(result.official_deep_links.gdt_public_disclosure)
+          ? formatSlackLink(
+              result.official_deep_links.gdt_public_disclosure,
+              "Công khai thông tin CQT"
+            )
+          : null,
+      ].filter((x): x is string => x !== null);
+
+      if (officialLinks.length > 0) {
+        blocks.push(slackSection(`🔗 *Đối chiếu chính thức:* ${officialLinks.join(" · ")}`));
+      }
+
+      const disclaimerExtra =
+        result.coverage_disclaimers.length > 0
+          ? result.coverage_disclaimers
+              .slice(0, 2)
+              .map((d) => escapeSlackMrkdwn(truncatePlainText(d, 200)))
+              .join(" · ")
+          : undefined;
+      blocks.push(slackDisclaimerContext(disclaimerExtra));
+
+      payload = {
+        response_type: "in_channel",
+        text: `[${gate.decision}] MST ${result.tax_code}: ${statusLabel}`,
+        blocks,
+      };
+      break;
+    }
+
+    case "invoice_risk": {
+      const { result } = outcome;
+      const gate = evaluateInvoiceRiskGate(result);
+      const verdictLabel =
+        INVOICE_TEMPORAL_VERDICT_LABELS[result.temporal_verdict] ??
+        result.temporal_verdict;
+      const seller = result.business_risk_summary.entity_profile;
+
+      const blocks: SlackBlock[] = [
+        slackHeader(`🧾 Kiểm tra rủi ro hóa đơn — MST ${result.tax_code}`),
+        slackSection(
+          `📌 *Quyết định kiểm soát:* *${escapeSlackMrkdwn(gate.badge)}*\n${escapeSlackMrkdwn(gate.reasonVi)}`
+        ),
+        {
+          type: "section",
+          fields: [
+            slackField(`*Mã số thuế (MST):*\n\`${escapeSlackMrkdwn(result.tax_code)}\``),
+            slackField(`*Ngày hóa đơn:*\n\`${escapeSlackMrkdwn(result.invoice_date)}\``),
+            slackField(
+              `*Kết luận theo thời điểm:*\n\`${escapeSlackMrkdwn(result.temporal_verdict)}\`\n${escapeSlackMrkdwn(verdictLabel)}`
+            ),
+            slackField(
+              `*Người bán / Mã thuế:*\n${escapeSlackMrkdwn(truncatePlainText(seller.official_name ?? "Chưa xác định", 90))} (\`${escapeSlackMrkdwn(seller.tax_status_code)}\`)`
+            ),
+          ],
+        },
+      ];
+
+      if (result.earliest_subsequent_adverse_notice_date) {
+        blocks.push(
+          slackSection(
+            `🗓️ *Thông báo rủi ro phát sinh sau sớm nhất:* \`${escapeSlackMrkdwn(result.earliest_subsequent_adverse_notice_date)}\``
+          )
+        );
+      }
+
+      if (result.applicable_regime) {
+        if (result.applicable_regime.gate4_approved) {
+          const proofLabel =
+            CASHLESS_PROOF_LABELS[
+              result.applicable_regime.cashless_proof_required
+            ] ?? result.applicable_regime.cashless_proof_required;
+          blocks.push(
+            slackSection(
+              `⚖️ *Chế độ áp dụng (Gate 4 đã duyệt):* ${escapeSlackMrkdwn(result.applicable_regime.regime_label)}\n• *Ngưỡng thanh toán không dùng tiền mặt:* ${escapeSlackMrkdwn(formatVndAmount(result.applicable_regime.cashless_threshold_vnd))}\n• *Yêu cầu chứng từ:* ${escapeSlackMrkdwn(proofLabel)}`
+            )
+          );
+        } else {
+          blocks.push(
+            slackSection(
+              `⛔ *Chế độ áp dụng:* ${escapeSlackMrkdwn(result.applicable_regime.regime_label)} — *Chưa được phê duyệt Gate 4 (fail-closed HOLD)*`
+            )
+          );
+        }
+      }
+
+      if (result.triggering_notices.length > 0) {
+        blocks.push({ type: "divider" });
+        blocks.push(
+          slackSection(
+            `🚨 *Thông báo thuế kích hoạt rủi ro (${result.triggering_notices.length}):*\n${result.triggering_notices
+              .slice(0, 4)
+              .map((sig, idx) => formatRiskSignalSlack(sig, idx))
+              .join("\n\n")}`
+          )
+        );
+      }
+
+      if (result.statutory_citations.length > 0) {
+        const citeLines = result.statutory_citations.slice(0, 4).map((cite) => {
+          return `• *${escapeSlackMrkdwn(cite.doc_number)}* — ${escapeSlackMrkdwn(truncatePlainText(cite.heading, 120))} (${formatSlackLink(buildLuatAppUrl(cite.node_uri), cite.node_uri)})`;
+        });
+        blocks.push(
+          slackSection(`📚 *Căn cứ pháp lý:*\n${citeLines.join("\n")}`)
+        );
+      }
+
+      if (result.explanatory_dossier_checklist.length > 0) {
+        const checklistLines = result.explanatory_dossier_checklist
+          .slice(0, 4)
+          .map(
+            (item) =>
+              `• *[${escapeSlackMrkdwn(item.required_level)}]* ${escapeSlackMrkdwn(truncatePlainText(item.title_vi, 120))}`
+          );
+        blocks.push(
+          slackSection(`📋 *Hồ sơ giải trình cần lưu:*\n${checklistLines.join("\n")}`)
+        );
+      }
+
+      if (result.warnings.length > 0) {
+        blocks.push(
+          slackSection(
+            `⚠️ *Cảnh báo:*\n${result.warnings
+              .slice(0, 3)
+              .map((w) => `• ${escapeSlackMrkdwn(truncatePlainText(w, 200))}`)
+              .join("\n")}`
+          )
+        );
+      }
+
+      const invoiceLinks = [
+        sanitizeHttpUrl(
+          result.business_risk_summary.official_deep_links.gdt_invoice_risk_lookup
+        )
+          ? formatSlackLink(
+              result.business_risk_summary.official_deep_links
+                .gdt_invoice_risk_lookup,
+              "Tra cứu hóa đơn rủi ro (CQT)"
+            )
+          : null,
+        sanitizeHttpUrl(
+          result.business_risk_summary.official_deep_links.gdt_taxpayer_lookup
+        )
+          ? formatSlackLink(
+              result.business_risk_summary.official_deep_links
+                .gdt_taxpayer_lookup,
+              "Tra cứu NNT (Tổng cục Thuế)"
+            )
+          : null,
+      ].filter((x): x is string => x !== null);
+
+      if (invoiceLinks.length > 0) {
+        blocks.push(slackSection(`🔗 ${invoiceLinks.join(" · ")}`));
+      }
+
+      blocks.push(slackDisclaimerContext());
+      payload = {
+        response_type: "in_channel",
+        text: `[${gate.decision}] Hóa đơn MST ${result.tax_code} (${result.invoice_date}): ${result.temporal_verdict}`,
+        blocks,
+      };
+      break;
+    }
+
     case "error":
       payload = {
         response_type: "ephemeral",
@@ -694,6 +1343,9 @@ export function renderLarkCommandCard(
                   `• \`/tra <nội dung>\` — Tìm kiếm văn bản & trích dẫn có đối chiếu hiệu lực`,
                   `• \`/hieuluc <doc_uri_hoặc_số_hiệu> [YYYY-MM-DD]\` — Kiểm tra hiệu lực theo Canonical URI (\`vn/...\`) hoặc số hiệu`,
                   `• \`/xacminh <trích dẫn>\` — Xác minh trích dẫn điều khoản, chống suy diễn (hỗ trợ \`trích dẫn | nhận định\`)`,
+                  `• \`/anle <từ khóa | slug>\` — Tra cứu hoặc xem chi tiết Án lệ TANDTC kèm nguồn \`anle.toaan.gov.vn\``,
+                  `• \`/mst <mã số thuế>\` — Rà soát rủi ro doanh nghiệp / nhà cung cấp theo MST (10, 10-3 hoặc 12 số CCCD)`,
+                  `• \`/hoadon <MST> <YYYY-MM-DD> [loại_hđ] [số_tiền_VND]\` — Kiểm tra rủi ro hóa đơn theo thời điểm (HOLD / PASS)`,
                   `• \`/help\` — Xem hướng dẫn sử dụng`,
                 ].join("\n"),
               },
@@ -738,7 +1390,7 @@ export function renderLarkCommandCard(
               tag: "div",
               text: {
                 tag: "lark_md",
-                content: `Hãy dùng lệnh \`/tra <nội dung>\`, \`/hieuluc <uri_hoặc_số_hiệu>\`, hoặc \`/xacminh <trích dẫn>\`. Nhắn \`/help\` để xem ví dụ.`,
+                content: `Hãy dùng lệnh \`/tra <nội dung>\`, \`/hieuluc <uri_hoặc_số_hiệu>\`, \`/xacminh <trích dẫn>\`, \`/anle <từ khóa|slug>\`, \`/mst <MST>\`, hoặc \`/hoadon <MST> <YYYY-MM-DD>\`. Nhắn \`/help\` để xem ví dụ.`,
               },
             },
             {
@@ -755,6 +1407,9 @@ export function renderLarkCommandCard(
         tra: `**Cách dùng \`/tra\`:** Nhập từ khóa hoặc câu hỏi pháp lý.\nVí dụ: \`/tra hóa đơn điện tử khởi tạo từ máy tính tiền\``,
         hieuluc: `**Cách dùng \`/hieuluc\`:** Nhập Canonical URI (\`vn/...\`) hoặc số hiệu văn bản (có thể kèm ngày \`YYYY-MM-DD\`).\nVí dụ: \`/hieuluc vn/nd/2020/123-nd-cp/art-10/cl-2 2026-07-01\``,
         xacminh: `**Cách dùng \`/xacminh\`:** Nhập số hiệu văn bản / điều khoản hoặc ngăn cách bằng dấu \`|\` để kiểm chứng nhận định.\nVí dụ: \`/xacminh Điều 10 123/2020/NĐ-CP | Hóa đơn điện tử phải có chữ ký số\``,
+        anle: `**Cách dùng \`/anle\`:** Nhập từ khóa tra cứu Án lệ TANDTC hoặc slug chi tiết.\nVí dụ: \`/anle tranh chấp hợp đồng đặt cọc\` hoặc \`/anle an-le-so-25-2018-al\``,
+        mst: `**Cách dùng \`/mst\`:** Nhập mã số thuế Việt Nam (10 số, 10-3 chi nhánh, hoặc 12 số CCCD hộ kinh doanh).\nVí dụ: \`/mst 0101234567\` hoặc \`/mst 0101234567-001\``,
+        hoadon: `**Cách dùng \`/hoadon\`:** Nhập \`<MST> <YYYY-MM-DD> [vat_einvoice|sales_einvoice|pos_cash_register] [số_tiền_VND]\`.\nVí dụ: \`/hoadon 0101234567 2026-03-15 vat_einvoice 15000000\``,
       };
       payload = {
         msg_type: "interactive",
@@ -797,7 +1452,7 @@ export function renderLarkCommandCard(
               tag: "div",
               text: {
                 tag: "lark_md",
-                content: `Lệnh \`${escapeLarkCode(escapeLarkMarkdown(safeCmd))}\` chưa được hỗ trợ. Vui lòng dùng \`/tra\`, \`/hieuluc\`, \`/xacminh\` hoặc \`/help\`.`,
+                content: `Lệnh \`${escapeLarkCode(escapeLarkMarkdown(safeCmd))}\` chưa được hỗ trợ. Vui lòng dùng \`/tra\`, \`/hieuluc\`, \`/xacminh\`, \`/anle\`, \`/mst\`, \`/hoadon\` hoặc \`/help\`.`,
               },
             },
             {
@@ -1133,6 +1788,579 @@ export function renderLarkCommandCard(
           header: {
             template,
             title: { tag: "plain_text", content: "🛡️ Xác minh trích dẫn pháp lý" },
+          },
+          elements,
+        },
+      };
+      break;
+    }
+
+    case "anle_search": {
+      const { query, result } = outcome;
+      const elements: LarkCardElement[] = [
+        {
+          tag: "div",
+          fields: [
+            {
+              is_short: true,
+              text: {
+                tag: "lark_md",
+                content: `**Tổng kết quả:**\n${result.total}`,
+              },
+            },
+            {
+              is_short: true,
+              text: {
+                tag: "lark_md",
+                content: `**Nguồn chính thức:**\n${formatLarkLink(ANLE_OFFICIAL_BASE_URL, "anle.toaan.gov.vn")}`,
+              },
+            },
+          ],
+        },
+      ];
+
+      if (result.items.length === 0) {
+        elements.push({
+          tag: "div",
+          text: {
+            tag: "lark_md",
+            content: `Không tìm thấy Án lệ phù hợp với truy vấn “${escapeLarkMarkdown(truncatePlainText(query, 120))}”. Tra cứu trực tiếp tại ${formatLarkLink(ANLE_OFFICIAL_BASE_URL, "anle.toaan.gov.vn")}.`,
+          },
+        });
+      } else {
+        for (const [idx, item] of result.items.slice(0, 5).entries()) {
+          elements.push({ tag: "hr" });
+          elements.push({
+            tag: "div",
+            text: { tag: "lark_md", content: formatAnleSummaryLark(item, idx) },
+          });
+        }
+      }
+
+      elements.push(
+        {
+          tag: "action",
+          actions: [
+            {
+              tag: "button",
+              text: { tag: "plain_text", content: "Mở cổng Án lệ TANDTC" },
+              type: "primary",
+              url: ANLE_OFFICIAL_BASE_URL,
+            },
+          ],
+        },
+        {
+          tag: "note",
+          elements: [
+            {
+              tag: "lark_md",
+              content: `${ANLE_HIERARCHY_GUARDRAIL_VI}\n${LEGAL_DISCLAIMER_TEXT}`,
+            },
+          ],
+        }
+      );
+
+      payload = {
+        msg_type: "interactive",
+        card: {
+          config: { wide_screen_mode: true },
+          header: {
+            template: "blue",
+            title: {
+              tag: "plain_text",
+              content: truncatePlainText(`🏛️ Tra cứu Án lệ TANDTC: ${query}`, 96),
+            },
+          },
+          elements,
+        },
+      };
+      break;
+    }
+
+    case "anle_detail": {
+      const { precedent } = outcome;
+      const statusLabel =
+        CASE_LAW_STATUS_LABELS[precedent.status] ?? precedent.status;
+      const domainLabel =
+        CASE_LAW_DOMAIN_LABELS[precedent.domain_slug] ?? precedent.domain_slug;
+      const verifiedOfficialUrl = sanitizeAnleSourceUrl(precedent.source_url);
+      const template: LarkCardTemplate =
+        precedent.status === "active"
+          ? "green"
+          : precedent.status === "revoked"
+            ? "red"
+            : "orange";
+
+      const elements: LarkCardElement[] = [
+        {
+          tag: "div",
+          fields: [
+            {
+              is_short: true,
+              text: {
+                tag: "lark_md",
+                content: `**Trạng thái:**\n${escapeLarkMarkdown(statusLabel)}`,
+              },
+            },
+            {
+              is_short: true,
+              text: {
+                tag: "lark_md",
+                content: `**Lĩnh vực:**\n${escapeLarkMarkdown(domainLabel)}`,
+              },
+            },
+            {
+              is_short: true,
+              text: {
+                tag: "lark_md",
+                content: `**Quyết định công bố:**\n${escapeLarkMarkdown(precedent.decision_number ?? "Chưa cập nhật")}`,
+              },
+            },
+            {
+              is_short: true,
+              text: {
+                tag: "lark_md",
+                content: `**Công bố / Hiệu lực:**\n${escapeLarkMarkdown(precedent.promulgated_date ?? "—")} / ${escapeLarkMarkdown(precedent.effective_date ?? "—")}`,
+              },
+            },
+          ],
+        },
+        {
+          tag: "div",
+          text: {
+            tag: "lark_md",
+            content: [
+              `**Khái quát nội dung án lệ:**\n${escapeLarkMarkdown(truncatePlainText(precedent.legal_issue, 450))}`,
+              `**Tình huống án lệ:**\n${escapeLarkMarkdown(truncatePlainText(precedent.situation_summary, 450))}`,
+              `**Giải pháp pháp lý:**\n${escapeLarkMarkdown(truncatePlainText(precedent.legal_solution, 450))}`,
+            ].join("\n\n"),
+          },
+        },
+      ];
+
+      if (precedent.legal_bases.length > 0) {
+        const basisLines = precedent.legal_bases.slice(0, 5).map((basis) => {
+          const uriTarget = basis.node_uri ?? basis.doc_uri;
+          const linkPart = uriTarget
+            ? ` (${formatLarkLink(buildLuatAppUrl(uriTarget), uriTarget)})`
+            : "";
+          return `• ${escapeLarkMarkdown(truncatePlainText(basis.citation_text, 160))}${linkPart}`;
+        });
+        elements.push({
+          tag: "div",
+          text: {
+            tag: "lark_md",
+            content: `📚 **Căn cứ pháp lý liên quan:**\n${basisLines.join("\n")}`,
+          },
+        });
+      }
+
+      elements.push(
+        {
+          tag: "action",
+          actions: [
+            {
+              tag: "button",
+              text: {
+                tag: "plain_text",
+                content: verifiedOfficialUrl
+                  ? "Xem trên anle.toaan.gov.vn"
+                  : "Cổng Án lệ TANDTC",
+              },
+              type: "primary",
+              url: verifiedOfficialUrl ?? ANLE_OFFICIAL_BASE_URL,
+            },
+            {
+              tag: "button",
+              text: { tag: "plain_text", content: "Xem trên Luat.app" },
+              type: "default",
+              url: buildLuatAppUrl(precedent.precedent_number),
+            },
+          ],
+        },
+        {
+          tag: "note",
+          elements: [
+            {
+              tag: "lark_md",
+              content: `${ANLE_HIERARCHY_GUARDRAIL_VI}\n${LEGAL_DISCLAIMER_TEXT}`,
+            },
+          ],
+        }
+      );
+
+      payload = {
+        msg_type: "interactive",
+        card: {
+          config: { wide_screen_mode: true },
+          header: {
+            template,
+            title: {
+              tag: "plain_text",
+              content: truncatePlainText(
+                `🏛️ ${precedent.precedent_number}: ${precedent.title}`,
+                96
+              ),
+            },
+          },
+          elements,
+        },
+      };
+      break;
+    }
+
+    case "business_risk": {
+      const { result } = outcome;
+      const gate = evaluateBusinessRiskGate(result);
+      const profile = result.entity_profile;
+      const statusLabel =
+        BUSINESS_RISK_STATUS_LABELS[result.overall_status] ??
+        result.overall_status;
+
+      const elements: LarkCardElement[] = [
+        {
+          tag: "div",
+          text: {
+            tag: "lark_md",
+            content: `📌 **Quyết định kiểm soát:** **${escapeLarkMarkdown(gate.badge)}**\n${escapeLarkMarkdown(gate.reasonVi)}`,
+          },
+        },
+        {
+          tag: "div",
+          fields: [
+            {
+              is_short: true,
+              text: {
+                tag: "lark_md",
+                content: `**Mã số thuế (MST):**\n\`${escapeLarkCode(result.tax_code)}\``,
+              },
+            },
+            {
+              is_short: true,
+              text: {
+                tag: "lark_md",
+                content: `**Tên người nộp thuế:**\n${escapeLarkMarkdown(truncatePlainText(profile.official_name ?? "Chưa xác định", 120))}`,
+              },
+            },
+            {
+              is_short: true,
+              text: {
+                tag: "lark_md",
+                content: `**Trạng thái thuế:**\n\`${escapeLarkCode(profile.tax_status_code)}\`${profile.tax_status_verbatim ? ` — ${escapeLarkMarkdown(truncatePlainText(profile.tax_status_verbatim, 80))}` : ""}`,
+              },
+            },
+            {
+              is_short: true,
+              text: {
+                tag: "lark_md",
+                content: `**Đánh giá tổng quan:**\n${escapeLarkMarkdown(statusLabel)}`,
+              },
+            },
+          ],
+        },
+      ];
+
+      if (profile.tax_department || profile.official_address) {
+        const metaLines: string[] = [];
+        if (profile.tax_department) {
+          metaLines.push(
+            `• **Cơ quan thuế quản lý:** ${escapeLarkMarkdown(truncatePlainText(profile.tax_department, 120))}`
+          );
+        }
+        if (profile.official_address) {
+          metaLines.push(
+            `• **Địa chỉ:** ${escapeLarkMarkdown(truncatePlainText(profile.official_address, 180))}`
+          );
+        }
+        elements.push({
+          tag: "div",
+          text: { tag: "lark_md", content: metaLines.join("\n") },
+        });
+      }
+
+      if (result.confirmed_signals.length > 0) {
+        elements.push({ tag: "hr" });
+        elements.push({
+          tag: "div",
+          text: {
+            tag: "lark_md",
+            content: `🚨 **Tín hiệu rủi ro đã xác nhận (${result.confirmed_signals.length}):**\n${result.confirmed_signals
+              .slice(0, 5)
+              .map((sig, idx) => formatRiskSignalLark(sig, idx))
+              .join("\n\n")}`,
+          },
+        });
+      }
+
+      if (result.upcoming_notices && result.upcoming_notices.length > 0) {
+        elements.push({
+          tag: "div",
+          text: {
+            tag: "lark_md",
+            content: `⏳ **Thông báo sắp hiệu lực (${result.upcoming_notices.length}):**\n${result.upcoming_notices
+              .slice(0, 3)
+              .map((sig, idx) => formatRiskSignalLark(sig, idx))
+              .join("\n\n")}`,
+          },
+        });
+      }
+
+      const actions: Array<{
+        tag: "button";
+        text: { tag: "plain_text"; content: string };
+        type?: "default" | "primary";
+        url: string;
+      }> = [];
+      const gdtTaxpayer = sanitizeHttpUrl(
+        result.official_deep_links.gdt_taxpayer_lookup
+      );
+      if (gdtTaxpayer) {
+        actions.push({
+          tag: "button",
+          text: { tag: "plain_text", content: "Tra cứu NNT (CQT)" },
+          type: "primary",
+          url: gdtTaxpayer,
+        });
+      }
+      const gdtInvoice = sanitizeHttpUrl(
+        result.official_deep_links.gdt_invoice_risk_lookup
+      );
+      if (gdtInvoice) {
+        actions.push({
+          tag: "button",
+          text: { tag: "plain_text", content: "Hóa đơn rủi ro" },
+          type: "default",
+          url: gdtInvoice,
+        });
+      }
+      if (actions.length > 0) {
+        elements.push({ tag: "action", actions });
+      }
+
+      const noteParts = [
+        ...(result.coverage_disclaimers.length > 0
+          ? result.coverage_disclaimers
+              .slice(0, 2)
+              .map((d) => escapeLarkMarkdown(truncatePlainText(d, 200)))
+          : []),
+        LEGAL_DISCLAIMER_TEXT,
+      ];
+      elements.push({
+        tag: "note",
+        elements: [{ tag: "lark_md", content: noteParts.join("\n") }],
+      });
+
+      payload = {
+        msg_type: "interactive",
+        card: {
+          config: { wide_screen_mode: true },
+          header: {
+            template: gate.larkTemplate,
+            title: {
+              tag: "plain_text",
+              content: truncatePlainText(
+                `🏢 [${gate.decision}] Rủi ro MST ${result.tax_code}`,
+                96
+              ),
+            },
+          },
+          elements,
+        },
+      };
+      break;
+    }
+
+    case "invoice_risk": {
+      const { result } = outcome;
+      const gate = evaluateInvoiceRiskGate(result);
+      const verdictLabel =
+        INVOICE_TEMPORAL_VERDICT_LABELS[result.temporal_verdict] ??
+        result.temporal_verdict;
+      const seller = result.business_risk_summary.entity_profile;
+
+      const elements: LarkCardElement[] = [
+        {
+          tag: "div",
+          text: {
+            tag: "lark_md",
+            content: `📌 **Quyết định kiểm soát:** **${escapeLarkMarkdown(gate.badge)}**\n${escapeLarkMarkdown(gate.reasonVi)}`,
+          },
+        },
+        {
+          tag: "div",
+          fields: [
+            {
+              is_short: true,
+              text: {
+                tag: "lark_md",
+                content: `**Mã số thuế (MST):**\n\`${escapeLarkCode(result.tax_code)}\``,
+              },
+            },
+            {
+              is_short: true,
+              text: {
+                tag: "lark_md",
+                content: `**Ngày hóa đơn:**\n\`${escapeLarkCode(result.invoice_date)}\``,
+              },
+            },
+            {
+              is_short: true,
+              text: {
+                tag: "lark_md",
+                content: `**Kết luận theo thời điểm:**\n\`${escapeLarkCode(result.temporal_verdict)}\`\n${escapeLarkMarkdown(verdictLabel)}`,
+              },
+            },
+            {
+              is_short: true,
+              text: {
+                tag: "lark_md",
+                content: `**Người bán / Mã thuế:**\n${escapeLarkMarkdown(truncatePlainText(seller.official_name ?? "Chưa xác định", 90))} (\`${escapeLarkCode(seller.tax_status_code)}\`)`,
+              },
+            },
+          ],
+        },
+      ];
+
+      if (result.earliest_subsequent_adverse_notice_date) {
+        elements.push({
+          tag: "div",
+          text: {
+            tag: "lark_md",
+            content: `🗓️ **Thông báo rủi ro phát sinh sau sớm nhất:** \`${escapeLarkCode(result.earliest_subsequent_adverse_notice_date)}\``,
+          },
+        });
+      }
+
+      if (result.applicable_regime) {
+        if (result.applicable_regime.gate4_approved) {
+          const proofLabel =
+            CASHLESS_PROOF_LABELS[
+              result.applicable_regime.cashless_proof_required
+            ] ?? result.applicable_regime.cashless_proof_required;
+          elements.push({
+            tag: "div",
+            text: {
+              tag: "lark_md",
+              content: `⚖️ **Chế độ áp dụng (Gate 4 đã duyệt):** ${escapeLarkMarkdown(result.applicable_regime.regime_label)}\n• **Ngưỡng thanh toán không dùng tiền mặt:** ${escapeLarkMarkdown(formatVndAmount(result.applicable_regime.cashless_threshold_vnd))}\n• **Yêu cầu chứng từ:** ${escapeLarkMarkdown(proofLabel)}`,
+            },
+          });
+        } else {
+          elements.push({
+            tag: "div",
+            text: {
+              tag: "lark_md",
+              content: `⛔ **Chế độ áp dụng:** ${escapeLarkMarkdown(result.applicable_regime.regime_label)} — **Chưa được phê duyệt Gate 4 (fail-closed HOLD)**`,
+            },
+          });
+        }
+      }
+
+      if (result.triggering_notices.length > 0) {
+        elements.push({ tag: "hr" });
+        elements.push({
+          tag: "div",
+          text: {
+            tag: "lark_md",
+            content: `🚨 **Thông báo thuế kích hoạt rủi ro (${result.triggering_notices.length}):**\n${result.triggering_notices
+              .slice(0, 4)
+              .map((sig, idx) => formatRiskSignalLark(sig, idx))
+              .join("\n\n")}`,
+          },
+        });
+      }
+
+      if (result.statutory_citations.length > 0) {
+        const citeLines = result.statutory_citations.slice(0, 4).map((cite) => {
+          return `• **${escapeLarkMarkdown(cite.doc_number)}** — ${escapeLarkMarkdown(truncatePlainText(cite.heading, 120))} (${formatLarkLink(buildLuatAppUrl(cite.node_uri), cite.node_uri)})`;
+        });
+        elements.push({
+          tag: "div",
+          text: {
+            tag: "lark_md",
+            content: `📚 **Căn cứ pháp lý:**\n${citeLines.join("\n")}`,
+          },
+        });
+      }
+
+      if (result.explanatory_dossier_checklist.length > 0) {
+        const checklistLines = result.explanatory_dossier_checklist
+          .slice(0, 4)
+          .map(
+            (item) =>
+              `• **[${escapeLarkMarkdown(item.required_level)}]** ${escapeLarkMarkdown(truncatePlainText(item.title_vi, 120))}`
+          );
+        elements.push({
+          tag: "div",
+          text: {
+            tag: "lark_md",
+            content: `📋 **Hồ sơ giải trình cần lưu:**\n${checklistLines.join("\n")}`,
+          },
+        });
+      }
+
+      if (result.warnings.length > 0) {
+        elements.push({
+          tag: "div",
+          text: {
+            tag: "lark_md",
+            content: `⚠️ **Cảnh báo:**\n${result.warnings
+              .slice(0, 3)
+              .map((w) => `• ${escapeLarkMarkdown(truncatePlainText(w, 200))}`)
+              .join("\n")}`,
+          },
+        });
+      }
+
+      const actions: Array<{
+        tag: "button";
+        text: { tag: "plain_text"; content: string };
+        type?: "default" | "primary";
+        url: string;
+      }> = [];
+      const gdtInvoice = sanitizeHttpUrl(
+        result.business_risk_summary.official_deep_links.gdt_invoice_risk_lookup
+      );
+      if (gdtInvoice) {
+        actions.push({
+          tag: "button",
+          text: { tag: "plain_text", content: "Hóa đơn rủi ro (CQT)" },
+          type: "primary",
+          url: gdtInvoice,
+        });
+      }
+      const gdtTaxpayer = sanitizeHttpUrl(
+        result.business_risk_summary.official_deep_links.gdt_taxpayer_lookup
+      );
+      if (gdtTaxpayer) {
+        actions.push({
+          tag: "button",
+          text: { tag: "plain_text", content: "Tra cứu NNT (CQT)" },
+          type: "default",
+          url: gdtTaxpayer,
+        });
+      }
+      if (actions.length > 0) {
+        elements.push({ tag: "action", actions });
+      }
+
+      elements.push({
+        tag: "note",
+        elements: [{ tag: "lark_md", content: LEGAL_DISCLAIMER_TEXT }],
+      });
+
+      payload = {
+        msg_type: "interactive",
+        card: {
+          config: { wide_screen_mode: true },
+          header: {
+            template: gate.larkTemplate,
+            title: {
+              tag: "plain_text",
+              content: truncatePlainText(
+                `🧾 [${gate.decision}] Hóa đơn MST ${result.tax_code}`,
+                96
+              ),
+            },
           },
           elements,
         },

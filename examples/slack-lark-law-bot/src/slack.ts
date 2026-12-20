@@ -335,7 +335,12 @@ export async function handleSlackSlashCommand(
 ): Promise<SlackBlockKitPayload> {
   const cmdLower = slashPayload.command.trim().toLowerCase();
   const effectiveInput =
-    cmdLower === "/tra" || cmdLower === "/hieuluc" || cmdLower === "/xacminh"
+    cmdLower === "/tra" ||
+    cmdLower === "/hieuluc" ||
+    cmdLower === "/xacminh" ||
+    cmdLower === "/anle" ||
+    cmdLower === "/mst" ||
+    cmdLower === "/hoadon"
       ? `${cmdLower} ${slashPayload.text}`.trim()
       : slashPayload.text;
 

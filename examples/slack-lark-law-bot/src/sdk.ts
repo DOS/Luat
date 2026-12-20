@@ -1,7 +1,14 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
 import type {
+  CaseLawPrecedentDetail,
+  CaseLawSearchInput,
+  CaseLawSearchOutput,
+  CheckBusinessRiskRequest,
+  CheckBusinessRiskResponse,
   CheckEffectivenessParams,
   CheckEffectivenessResponse,
+  CheckInvoiceVendorRiskRequest,
+  CheckInvoiceVendorRiskResponse,
   DosLawClient,
   DosLawClientOptions,
   EvidencePack,
@@ -18,6 +25,16 @@ export interface LawApiClient {
     params: CheckEffectivenessParams
   ): Promise<CheckEffectivenessResponse>;
   verifyCitation(params: VerifyCitationParams): Promise<VerifyCitationResponse>;
+  searchCaseLawPrecedents(
+    input?: CaseLawSearchInput
+  ): Promise<CaseLawSearchOutput>;
+  getCaseLawPrecedent(slug: string): Promise<CaseLawPrecedentDetail>;
+  checkBusinessRisk(
+    req: CheckBusinessRiskRequest
+  ): Promise<CheckBusinessRiskResponse>;
+  checkInvoiceVendorRisk(
+    req: CheckInvoiceVendorRiskRequest
+  ): Promise<CheckInvoiceVendorRiskResponse>;
 }
 
 export const DEFAULT_LAW_BASE_URL = "https://api.dos.ai/v1/law";
