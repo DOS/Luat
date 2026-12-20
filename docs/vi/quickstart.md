@@ -118,6 +118,11 @@ DOS_API_KEY="dos_sk_..." npx --package @dos.ai/law dos-law-check precedents --sl
 # Bộ kiểm tra ngoại tuyến (0 gọi mạng, không cần API key — exit 0 hợp lệ / 1 không hợp lệ)
 npx --package @dos.ai/law dos-law-check templates --validate-id proc:1.004914:1
 npx --package @dos.ai/law dos-law-check templates --check-url https://dichvucong.gov.vn/files/mau-01.docx
+
+# CLI `dos-law-check` không phụ thuộc ngoài cũng có mặt trên Go, Rust & .NET (`doctor`, `mcp-test`, `templates`, `catalog`)
+(cd sdks/go && go run ./cmd/dos-law-check doctor --mock --json)
+(cd sdks/rust && cargo run --bin dos-law-check -- mcp-test --mock --all --json)
+(cd sdks/dotnet && dotnet run --project src/Dos.Law.Cli -- templates --validate-id curated:hop-dong-lao-dong)
 npx --package @dos.ai/law dos-law-check precedents --validate-slug an-le-so-01-2016-al
 ```
 

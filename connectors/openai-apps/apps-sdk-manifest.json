@@ -2,7 +2,7 @@
   "schema_version": "1.0.0",
   "name": "dos-law",
   "title": "DOS Legal Core (Vietnamese Law MCP)",
-  "version": "0.27.0",
+  "version": "0.28.0",
   "description": "OpenAI Apps SDK manifest and 18-tool MCP annotation map for DOS Legal Core (https://api.dos.ai/mcp/law): Vietnamese bitemporal legal search, Supreme Court Precedents (Án lệ TANDTC), Official Legal Templates & Forms (Biểu mẫu pháp lý), Canonical ELI/AKN URI grounding, citation verification, Regulatory Impact Assessment, and Business/Invoice Risk checks.",
   "license": "Apache-2.0",
   "publisher": {

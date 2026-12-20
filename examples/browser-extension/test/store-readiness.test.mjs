@@ -150,7 +150,7 @@ test("CHROMEWEBSTORE.md covers Permissions Justification, Privacy & Data Use, Ed
   assert.match(cws, /1280×800/);
   assert.match(cws, /package-extension\.mjs/);
 
-  // Edge Add-ons & Version History 0.27.0
+  // Edge Add-ons & Version History 0.28.0
   assert.match(cws, /Microsoft Edge Add-ons/i);
   assert.match(cws, /\|\s*0\.24\.0\s*\|/);
 });
@@ -339,7 +339,7 @@ test("package-extension.mjs safety guards reject unsafe --out paths", (t) => {
 test("manifest.json parity check (when sibling runtime manifest.json is present in examples/browser-extension)", (t) => {
   const manifestPath = join(EXT_DIR, "manifest.json");
   if (!existsSync(manifestPath)) {
-    t.skip("manifest.json is delivered by sibling Wave v0.27.0 Stage A PR");
+    t.skip("manifest.json is delivered by sibling Wave v0.28.0 Stage A PR");
     return;
   }
   const manifest = JSON.parse(readFileSync(manifestPath, "utf8"));

@@ -112,6 +112,11 @@ DOS_API_KEY="dos_sk_..." npx --package @dos.ai/law dos-law-check precedents --sl
 npx --package @dos.ai/law dos-law-check templates --validate-id proc:1.004914:1
 npx --package @dos.ai/law dos-law-check templates --check-url https://dichvucong.gov.vn/files/mau-01.docx
 npx --package @dos.ai/law dos-law-check precedents --validate-slug an-le-so-01-2016-al
+
+# Native zero-dependency `dos-law-check` CLIs also ship in Go, Rust & .NET (`doctor`, `mcp-test`, `templates`, `catalog`)
+(cd sdks/go && go run ./cmd/dos-law-check doctor --mock --json)
+(cd sdks/rust && cargo run --bin dos-law-check -- mcp-test --mock --all --json)
+(cd sdks/dotnet && dotnet run --project src/Dos.Law.Cli -- templates --validate-id curated:hop-dong-lao-dong)
 ```
 
 Or print/merge any of the 13 local MCP client configs (`claude-desktop`, `claude-code`, `gemini-cli`, `codex-cli`, `vscode`, `cursor`, `antigravity`, `dosclaw`, `windsurf`, `zed`, `cline`, `jetbrains`, `cherry-studio`) via `npx --package @dos.ai/law dos-law-check init <client> [--write <path>] [--force]`.

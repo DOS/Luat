@@ -1,0 +1,519 @@
+import assert from "node:assert/strict";
+import { spawn, spawnSync } from "node:child_process";
+import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { createServer } from "node:http";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
+import { after, before, describe, it } from "node:test";
+import { fileURLToPath } from "node:url";
+
+const REPO_ROOT = resolve(fileURLToPath(new URL("..", import.meta.url)));
+
+const GO_BIN = process.env.GO_BIN || "go";
+const CARGO_BIN = process.env.CARGO_BIN || "cargo";
+const DOTNET_BIN = process.env.DOTNET_BIN || "dotnet";
+
+const DEGRADED_WARNING_LINE =
+  "Warning: catalog response is degraded (partial/fallback results; Cache-Control: no-store).";
+
+const EXPECTED_MCP_TEST_STEPS = [
+  "initialize",
+  "tools/list",
+  "tools/call:search_laws",
+  "tools/call:verify_citation",
+  "tools/call:check_effectiveness",
+  "tools/call:assess_regulatory_impact",
+  "tools/call:search_precedents",
+  "tools/call:search_templates",
+];
+
+const FAKE_SECRET = "dos_sk_parity_test_secret_9876543210";
+const REAL_SECRET_RE = /dos_sk_[A-Za-z0-9_]{16,}/;
+
+const serverJson = JSON.parse(readFileSync(join(REPO_ROOT, "server.json"), "utf8"));
+const EXPECTED_VERSION = serverJson.version;
+
+function runCliAsync(command, baseArgs, cliArgs, envOverrides = {}) {
+  return new Promise((resolveRun, rejectRun) => {
+    const env = { ...process.env };
+    delete env.DOS_API_KEY;
+    for (const [key, val] of Object.entries(envOverrides)) {
+      if (val === undefined || val === null) {
+        delete env[key];
+      } else {
+        env[key] = val;
+      }
+    }
+
+    const child = spawn(command, [...baseArgs, ...cliArgs], {
+      cwd: REPO_ROOT,
+      env,
+      stdio: ["ignore", "pipe", "pipe"],
+    });
+
+    let stdout = "";
+    let stderr = "";
+    child.stdout.setEncoding("utf8");
+    child.stderr.setEncoding("utf8");
+    child.stdout.on("data", (chunk) => {
+      stdout += chunk;
+    });
+    child.stderr.on("data", (chunk) => {
+      stderr += chunk;
+    });
+
+    const timer = setTimeout(() => {
+      child.kill("SIGKILL");
+      rejectRun(
+        new Error(
+          `CLI timed out after 30s: ${command} ${[...baseArgs, ...cliArgs].join(" ")}`
+        )
+      );
+    }, 30_000);
+
+    child.on("error", (err) => {
+      clearTimeout(timer);
+      rejectRun(err);
+    });
+    child.on("close", (code) => {
+      clearTimeout(timer);
+      resolveRun({ status: code ?? -1, stdout, stderr });
+    });
+  });
+}
+
+function buildGoCli(tmpRoot) {
+  const binPath = join(
+    tmpRoot,
+    process.platform === "win32" ? "go-dos-law-check.exe" : "go-dos-law-check"
+  );
+  const res = spawnSync(
+    GO_BIN,
+    ["build", "-o", binPath, "./cmd/dos-law-check"],
+    {
+      cwd: join(REPO_ROOT, "sdks/go"),
+      encoding: "utf8",
+      timeout: 120_000,
+    }
+  );
+  assert.equal(
+    res.status,
+    0,
+    `Go CLI build failed (status=${res.status}):\nstdout: ${res.stdout}\nstderr: ${res.stderr}`
+  );
+  assert.ok(existsSync(binPath), `Go CLI binary missing at ${binPath}`);
+  return { label: "Go", command: binPath, baseArgs: [] };
+}
+
+function buildRustCli(tmpRoot) {
+  const targetDir = join(tmpRoot, "rust-target");
+  const res = spawnSync(
+    CARGO_BIN,
+    ["build", "--bin", "dos-law-check", "--target-dir", targetDir],
+    {
+      cwd: join(REPO_ROOT, "sdks/rust"),
+      encoding: "utf8",
+      timeout: 180_000,
+    }
+  );
+  assert.equal(
+    res.status,
+    0,
+    `Rust CLI build failed (status=${res.status}):\nstdout: ${res.stdout}\nstderr: ${res.stderr}`
+  );
+  const binPath = join(
+    targetDir,
+    "debug",
+    process.platform === "win32" ? "dos-law-check.exe" : "dos-law-check"
+  );
+  assert.ok(existsSync(binPath), `Rust CLI binary missing at ${binPath}`);
+  return { label: "Rust", command: binPath, baseArgs: [] };
+}
+
+function buildDotnetCli(tmpRoot) {
+  const outDir = join(tmpRoot, "dotnet-cli");
+  const res = spawnSync(
+    DOTNET_BIN,
+    [
+      "build",
+      "src/Dos.Law.Cli/Dos.Law.Cli.csproj",
+      "-o",
+      outDir,
+      "--nologo",
+    ],
+    {
+      cwd: join(REPO_ROOT, "sdks/dotnet"),
+      encoding: "utf8",
+      timeout: 120_000,
+    }
+  );
+  assert.equal(
+    res.status,
+    0,
+    `.NET CLI build failed (status=${res.status}):\nstdout: ${res.stdout}\nstderr: ${res.stderr}`
+  );
+  const dllPath = join(outDir, "Dos.Law.Cli.dll");
+  assert.ok(existsSync(dllPath), `.NET CLI assembly missing at ${dllPath}`);
+  return { label: ".NET", command: DOTNET_BIN, baseArgs: [dllPath] };
+}
+
+describe("Wave v0.28.0 Go, Rust & .NET dos-law-check cross-CLI parity & hygiene", () => {
+  let tmpRoot = null;
+  let clis = [];
+
+  before(() => {
+    tmpRoot = mkdtempSync(join(tmpdir(), "luat-cli-parity-"));
+    clis = [buildGoCli(tmpRoot), buildRustCli(tmpRoot), buildDotnetCli(tmpRoot)];
+  });
+
+  after(() => {
+    if (tmpRoot) {
+      rmSync(tmpRoot, { recursive: true, force: true });
+    }
+  });
+
+  it("reports exact synchronized version across Go, Rust & .NET CLIs (--version)", async () => {
+    for (const cli of clis) {
+      const res = await runCliAsync(cli.command, cli.baseArgs, ["--version"]);
+      assert.equal(
+        res.status,
+        0,
+        `${cli.label} --version failed (status=${res.status}): ${res.stderr}`
+      );
+      assert.ok(
+        res.stdout.includes(EXPECTED_VERSION),
+        `${cli.label} --version output ${JSON.stringify(res.stdout)} must include ${EXPECTED_VERSION}`
+      );
+    }
+  });
+
+  it("runs `doctor --mock --json` with secret redaction across Go, Rust & .NET CLIs", async () => {
+    for (const cli of clis) {
+      const res = await runCliAsync(
+        cli.command,
+        cli.baseArgs,
+        ["doctor", "--mock", "--json"],
+        { DOS_API_KEY: FAKE_SECRET }
+      );
+      assert.equal(
+        res.status,
+        0,
+        `${cli.label} doctor --mock --json failed (status=${res.status}):\nstdout: ${res.stdout}\nstderr: ${res.stderr}`
+      );
+      assert.ok(
+        !res.stdout.includes(FAKE_SECRET) && !res.stderr.includes(FAKE_SECRET),
+        `${cli.label} doctor leaked raw DOS_API_KEY`
+      );
+      assert.ok(
+        !REAL_SECRET_RE.test(res.stdout) && !REAL_SECRET_RE.test(res.stderr),
+        `${cli.label} doctor output matched unredacted secret pattern`
+      );
+
+      const report = JSON.parse(res.stdout);
+      assert.equal(report.ok, true, `${cli.label} doctor report.ok must be true`);
+      assert.equal(report.mode, "mock", `${cli.label} doctor report.mode must be "mock"`);
+      assert.equal(
+        report.sdk_version,
+        EXPECTED_VERSION,
+        `${cli.label} doctor report.sdk_version must be ${EXPECTED_VERSION}`
+      );
+      assert.ok(
+        Array.isArray(report.checks) && report.checks.length >= 2,
+        `${cli.label} doctor report.checks must be a non-empty array`
+      );
+      assert.ok(
+        report.checks.some(
+          (c) => c.name === "rest_health" && (c.ok === true || c.status === "pass")
+        ),
+        `${cli.label} doctor report must include passing rest_health check`
+      );
+    }
+  });
+
+  it("runs `mcp-test --mock --all --json` with 18 canonical MCP tools & 6 safe read-only calls", async () => {
+    for (const cli of clis) {
+      const res = await runCliAsync(
+        cli.command,
+        cli.baseArgs,
+        ["mcp-test", "--mock", "--all", "--json"],
+        { DOS_API_KEY: FAKE_SECRET }
+      );
+      assert.equal(
+        res.status,
+        0,
+        `${cli.label} mcp-test --mock --all --json failed (status=${res.status}):\nstdout: ${res.stdout}\nstderr: ${res.stderr}`
+      );
+      assert.ok(
+        !res.stdout.includes(FAKE_SECRET) && !res.stderr.includes(FAKE_SECRET),
+        `${cli.label} mcp-test leaked raw DOS_API_KEY`
+      );
+
+      const report = JSON.parse(res.stdout);
+      assert.equal(report.ok, true, `${cli.label} mcp-test report.ok must be true`);
+      assert.equal(report.mode, "mock", `${cli.label} mcp-test report.mode must be "mock"`);
+      assert.equal(
+        report.protocol_version,
+        "2025-03-26",
+        `${cli.label} mcp-test protocol_version must be 2025-03-26`
+      );
+      assert.equal(report.tool_count, 18, `${cli.label} mcp-test tool_count must be 18`);
+      assert.equal(
+        report.expected_tool_count,
+        18,
+        `${cli.label} mcp-test expected_tool_count must be 18`
+      );
+      assert.deepEqual(
+        report.missing_tools,
+        [],
+        `${cli.label} mcp-test missing_tools must be empty`
+      );
+      assert.ok(Array.isArray(report.steps), `${cli.label} mcp-test steps must be an array`);
+
+      const stepNames = report.steps.map((s) => s.name);
+      assert.deepEqual(
+        stepNames,
+        EXPECTED_MCP_TEST_STEPS,
+        `${cli.label} mcp-test step names mismatch`
+      );
+      for (const step of report.steps) {
+        assert.equal(step.ok, true, `${cli.label} mcp-test step ${step.name} must be ok`);
+      }
+      assert.ok(
+        !stepNames.some((name) => name.includes("subscribe_changes")),
+        `${cli.label} mcp-test --all must never invoke mutating subscribe_changes`
+      );
+    }
+  });
+
+  it("enforces offline `templates --validate-id` & `--check-url` strict rules across Go, Rust & .NET CLIs", async () => {
+    const validIds = [
+      "proc:1.002345",
+      "app:ver-2026-01",
+      "curated:hop-dong-lao-dong",
+    ];
+    const invalidIds = [
+      "bad",
+      "proc:../etc",
+      "curated:UPPER",
+      "unknown:12345",
+    ];
+    const validUrls = [
+      "https://dichvucong.gov.vn/files/mau-01.docx",
+      "https://vbpl.vn/TW/Pages/vbpq-toanvan.aspx",
+      "https://quochoi.vn/documents/bieu-mau.pdf",
+    ];
+    const rejectedUrls = [
+      "http://dichvucong.gov.vn/files/mau-01.docx",
+      "javascript:alert(1)",
+      "https://user:pass@dichvucong.gov.vn/f.pdf",
+      "https://evil.example.com/dichvucong.gov.vn/f.pdf",
+      "https://dichvucong.gov.vn:8443/f.pdf",
+    ];
+
+    for (const cli of clis) {
+      for (const id of validIds) {
+        const res = await runCliAsync(cli.command, cli.baseArgs, [
+          "templates",
+          "--validate-id",
+          id,
+          "--json",
+        ]);
+        assert.equal(
+          res.status,
+          0,
+          `${cli.label} templates --validate-id ${id} expected exit 0, got ${res.status}: ${res.stderr}`
+        );
+        const parsed = JSON.parse(res.stdout);
+        assert.equal(parsed.valid, true, `${cli.label} expected valid=true for ${id}`);
+      }
+
+      for (const id of invalidIds) {
+        const res = await runCliAsync(cli.command, cli.baseArgs, [
+          "templates",
+          "--validate-id",
+          id,
+          "--json",
+        ]);
+        assert.equal(
+          res.status,
+          1,
+          `${cli.label} templates --validate-id ${id} expected exit 1, got ${res.status}`
+        );
+      }
+
+      for (const url of validUrls) {
+        const res = await runCliAsync(cli.command, cli.baseArgs, [
+          "templates",
+          "--check-url",
+          url,
+          "--json",
+        ]);
+        assert.equal(
+          res.status,
+          0,
+          `${cli.label} templates --check-url ${url} expected exit 0, got ${res.status}: ${res.stderr}`
+        );
+        const parsed = JSON.parse(res.stdout);
+        assert.equal(parsed.valid, true, `${cli.label} expected valid=true for ${url}`);
+      }
+
+      for (const url of rejectedUrls) {
+        const res = await runCliAsync(cli.command, cli.baseArgs, [
+          "templates",
+          "--check-url",
+          url,
+          "--json",
+        ]);
+        assert.equal(
+          res.status,
+          1,
+          `${cli.label} templates --check-url ${url} expected exit 1, got ${res.status}`
+        );
+      }
+    }
+  });
+
+  it("enforces `catalog` q > 160 pre-HTTP exit 2 & loopback degraded warning (while keeping --json pure)", async () => {
+    let serverHits = 0;
+    const capturedUrls = [];
+
+    const server = createServer((req, res) => {
+      serverHits += 1;
+      capturedUrls.push(req.url || "");
+      const payload = JSON.stringify({
+        as_of_date: "2026-01-01",
+        degraded: true,
+        items: [
+          {
+            doc_uri: "vn/nd/2020/123-nd-cp",
+            doc_type: "nd",
+            doc_number: "123/2020/NĐ-CP",
+            title: "Nghị định về hóa đơn, chứng từ",
+            issuer: "Chính phủ",
+            effectiveness_status: "effective",
+            quality_tier: "gold",
+          },
+        ],
+        pagination: { page: 1, limit: 10, total_items: 1, total_pages: 1 },
+        facets: { total_documents: 1 },
+      });
+      res.writeHead(200, {
+        "Content-Type": "application/json; charset=utf-8",
+        "Cache-Control": "no-store",
+      });
+      res.end(payload);
+    });
+
+    await new Promise((resolveListen) => server.listen(0, "127.0.0.1", resolveListen));
+    const address = server.address();
+    const baseUrl = `http://127.0.0.1:${address.port}/v1/law`;
+
+    try {
+      const over160 = "a".repeat(161);
+
+      for (const cli of clis) {
+        const hitsBefore = serverHits;
+
+        // 1. q > 160 chars rejected BEFORE HTTP call with exit code 2
+        const longRes = await runCliAsync(
+          cli.command,
+          cli.baseArgs,
+          ["catalog", "--q", over160, "--base-url", baseUrl],
+          { DOS_API_KEY: FAKE_SECRET }
+        );
+        assert.equal(
+          longRes.status,
+          2,
+          `${cli.label} catalog q>160 expected exit 2, got ${longRes.status} (stderr: ${longRes.stderr})`
+        );
+        assert.equal(
+          serverHits,
+          hitsBefore,
+          `${cli.label} catalog q>160 must NOT make an HTTP request`
+        );
+        assert.ok(
+          !longRes.stdout.includes(FAKE_SECRET) && !longRes.stderr.includes(FAKE_SECRET),
+          `${cli.label} catalog q>160 error leaked raw secret`
+        );
+
+        // 2. Conflicting positional and --q rejected BEFORE HTTP call with exit code 2
+        const conflictRes = await runCliAsync(
+          cli.command,
+          cli.baseArgs,
+          ["catalog", "hóa đơn", "--q", "thuế GTGT", "--base-url", baseUrl],
+          { DOS_API_KEY: FAKE_SECRET }
+        );
+        assert.equal(
+          conflictRes.status,
+          2,
+          `${cli.label} catalog conflicting positional/--q expected exit 2, got ${conflictRes.status}`
+        );
+        assert.equal(
+          serverHits,
+          hitsBefore,
+          `${cli.label} catalog conflicting positional/--q must NOT make an HTTP request`
+        );
+
+        // 3. Human output forwards trimmed q & prints exact degraded warning line
+        const humanRes = await runCliAsync(
+          cli.command,
+          cli.baseArgs,
+          ["catalog", "--q", "  hóa đơn  ", "--base-url", baseUrl],
+          { DOS_API_KEY: FAKE_SECRET }
+        );
+        assert.equal(
+          humanRes.status,
+          0,
+          `${cli.label} catalog human mode failed (status=${humanRes.status}): ${humanRes.stderr}`
+        );
+        assert.equal(
+          serverHits,
+          hitsBefore + 1,
+          `${cli.label} catalog human mode expected exactly 1 HTTP request`
+        );
+        const lastUrl = capturedUrls[capturedUrls.length - 1];
+        assert.ok(
+          lastUrl.includes("/catalog") && lastUrl.includes("q="),
+          `${cli.label} catalog human mode must forward q to /catalog, got ${lastUrl}`
+        );
+        assert.ok(
+          humanRes.stdout.includes(DEGRADED_WARNING_LINE),
+          `${cli.label} catalog human output missing degraded warning line:\n${humanRes.stdout}`
+        );
+        assert.ok(
+          !humanRes.stdout.includes(FAKE_SECRET) && !humanRes.stderr.includes(FAKE_SECRET),
+          `${cli.label} catalog human output leaked raw secret`
+        );
+
+        // 4. --json output stays pure valid JSON (no degraded warning line mixed into stdout)
+        const jsonRes = await runCliAsync(
+          cli.command,
+          cli.baseArgs,
+          ["catalog", "--q", "hóa đơn", "--base-url", baseUrl, "--json"],
+          { DOS_API_KEY: FAKE_SECRET }
+        );
+        assert.equal(
+          jsonRes.status,
+          0,
+          `${cli.label} catalog --json failed (status=${jsonRes.status}): ${jsonRes.stderr}`
+        );
+        assert.ok(
+          !jsonRes.stdout.includes(DEGRADED_WARNING_LINE),
+          `${cli.label} catalog --json must keep stdout pure JSON without degraded warning line`
+        );
+        const parsed = JSON.parse(jsonRes.stdout);
+        assert.equal(
+          parsed.degraded,
+          true,
+          `${cli.label} catalog --json must preserve degraded: true`
+        );
+        assert.ok(
+          !jsonRes.stdout.includes(FAKE_SECRET) && !jsonRes.stderr.includes(FAKE_SECRET),
+          `${cli.label} catalog --json output leaked raw secret`
+        );
+      }
+    } finally {
+      await new Promise((resolveClose) => server.close(resolveClose));
+    }
+  });
+});

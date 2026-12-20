@@ -333,6 +333,39 @@ export function validatePackageManifests(repoRoot = REPO_ROOT) {
     const match = dotnetConstRaw.match(/\bSdkVersion\s*=\s*"([^"]+)"/);
     recordVersion("sdks/dotnet/src/Dos.Law/Constants.cs (SdkVersion)", match?.[1] ?? null);
   }
+  const dotnetCliCsprojRaw = readText("sdks/dotnet/src/Dos.Law.Cli/Dos.Law.Cli.csproj");
+  if (dotnetCliCsprojRaw !== null) {
+    const cliCsproj = stripXmlComments(dotnetCliCsprojRaw);
+    check(
+      readXmlTag(cliCsproj, "PackageId") === "Dos.Law.Cli",
+      `.NET Dos.Law.Cli.csproj <PackageId> must be "Dos.Law.Cli"`
+    );
+    check(
+      readXmlTag(cliCsproj, "PackAsTool") === "true",
+      `.NET Dos.Law.Cli.csproj <PackAsTool> must be "true"`
+    );
+    check(
+      readXmlTag(cliCsproj, "ToolCommandName") === "dos-law-check",
+      `.NET Dos.Law.Cli.csproj <ToolCommandName> must be "dos-law-check"`
+    );
+    check(
+      readXmlTag(cliCsproj, "PackageLicenseExpression") === "Apache-2.0",
+      `.NET Dos.Law.Cli.csproj <PackageLicenseExpression> must be "Apache-2.0"`
+    );
+    check(
+      readXmlTag(cliCsproj, "PackageReadmeFile") === "README.md",
+      `.NET Dos.Law.Cli.csproj <PackageReadmeFile> must be "README.md"`
+    );
+    check(
+      readXmlTag(cliCsproj, "Deterministic") === "true",
+      `.NET Dos.Law.Cli.csproj <Deterministic> must be "true"`
+    );
+    check(
+      !/<PackageReference\b/i.test(cliCsproj),
+      `.NET Dos.Law.Cli.csproj must have zero <PackageReference> entries`
+    );
+    recordVersion("sdks/dotnet/src/Dos.Law.Cli/Dos.Law.Cli.csproj", readXmlTag(cliCsproj, "Version"));
+  }
 
   // 6. Java SDK (sdks/java)
   const pomRaw = readText("sdks/java/pom.xml");

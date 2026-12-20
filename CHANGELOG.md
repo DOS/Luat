@@ -6,6 +6,21 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.28.0] - 2026-12-20
+
+### Added
+- **Zero-Dependency `dos-law-check` CLIs across Go, Rust & .NET SDKs (`doctor`, `mcp-test`, `templates`, `catalog`):**
+  - **Go SDK CLI (`sdks/go/cmd/dos-law-check`):** Added zero-dependency `dos-law-check` binary (`main.go`, `main_test.go`) supporting `doctor` (`--offline`/`--mock`/`--json` with secret redaction & strict HTTPS/loopback validation), `mcp-test` (`--mock`/`--all` with 18 canonical tools & 6 safe read-only calls), `templates` (`--validate-id`/`--check-url`/`.docx` `PK\x03\x04` magic-byte & filename sanitization), and `catalog` (`q` `1..160` pre-HTTP exit `2` & `degraded: true` warning while keeping `--json` pure) (`#382`, PR `#386`).
+  - **Rust SDK CLI (`sdks/rust/src/bin/dos-law-check.rs`):** Added zero-external-crate `dos-law-check` binary (`#![forbid(unsafe_code)]`, `tests/cli_tests.rs`) with full `doctor`, `mcp-test`, `templates`, and `catalog` parity, secret redaction on all output/error paths, and loopback mock server (`#383`, PR `#387`).
+  - **.NET SDK CLI Global Tool (`sdks/dotnet/src/Dos.Law.Cli/`):** Added zero-dependency `Dos.Law.Cli` (`dos-law-check` .NET 8+ global tool, `tests/Dos.Law.Cli.Tests/`) with full `doctor`, `mcp-test`, `templates`, and `catalog` parity, secret redaction, and loopback mock server (`#384`, PR `#388`).
+  - **Cross-CLI Parity & Hygiene Test Suite (`tests/cli-go-rust-dotnet-parity.test.mjs`):** Added zero-dep `node:test` suite building and exercising Go, Rust, and .NET `dos-law-check` CLIs end-to-end (`--version`, `doctor --mock --json`, `mcp-test --mock --all --json`, offline `templates --validate-id`/`--check-url`, and `catalog` `q > 160` exit `2` + loopback `degraded: true` warning parity) (`#385`).
+
+### Changed
+- **CI & Manifest Validator Wiring, Bilingual GitBook Sync, Docs Portal Rebuild & Atomic `0.28.0` Prep (`0.27.0 -> 0.28.0`):**
+  - Wired `dotnet run --project tests/Dos.Law.Cli.Tests` into `.NET SDK (sdks/dotnet)` and `node --test tests/cli-go-rust-dotnet-parity.test.mjs` into `Cross-SDK Conformance & Examples` in `.github/workflows/ci.yml` (`#385`).
+  - Extended `scripts/validate-package-manifests.mjs` to validate `sdks/dotnet/src/Dos.Law.Cli/Dos.Law.Cli.csproj` (`PackageId`, `PackAsTool`, `ToolCommandName`, `Apache-2.0`, zero `<PackageReference>`, and version parity — 18 anchors total) (`#385`).
+  - Updated `docs/{,vi/}ecosystem/sdks.md`, `docs/{,vi/}quickstart.md`, `docs/{,vi/}README.md`, `docs/{,vi/}PUBLISHING.md`, `README*.md`, and `ROADMAP*.md`, synced `docs/en/**` via `scripts/sync-gitbook-docs.mjs --write`, rebuilt Docs Portal `site/**` via `scripts/build-docs-site.mjs`, and atomically bumped all 18 SDK/`server.json` version anchors + starter/connector/extension manifests to `0.28.0` (`#385`).
+
 ## [0.27.0] - 2026-12-20
 
 ### Added
