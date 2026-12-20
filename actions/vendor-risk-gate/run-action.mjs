@@ -10,7 +10,7 @@ const MAX_RECORDS = 500;
 const MAX_SUMMARY_ROWS = 100;
 const REQUEST_TIMEOUT_MS = 30_000;
 
-export const MST_REGEX = /^\d{10}(?:-\d{3})?$/;
+export const MST_REGEX = /^(?:\d{10}|\d{10}-\d{3}|\d{12})$/;
 const ISO_DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 const ALLOWED_FAIL_LEVELS = new Set(["medium", "high", "critical"]);
 const ALLOWED_INVOICE_TYPES = new Set(["vat_einvoice", "sales_einvoice", "pos_cash_register"]);
@@ -1126,7 +1126,7 @@ export async function runAction(options = {}) {
           status: valid ? "SYNTAX_OK" : "INVALID_MST",
           detail: valid
             ? "MST syntax valid"
-            : `Malformed Vietnamese MST "${record.taxCode}" (expected 10 digits or 10-3 branch format).`,
+            : `Malformed Vietnamese MST "${record.taxCode}" (expected 10 digits, 10-3 branch format, or 12-digit CCCD tax code).`,
         };
         results.push(entry);
         if (!valid) {

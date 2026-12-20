@@ -13,7 +13,7 @@ Composite GitHub Action tái sử dụng không phụ thuộc gói bên thứ ba
   - Gọi `POST https://api.dos.ai/v1/law/risk/invoice-check` cho các bản ghi hóa đơn (khi có `invoice_date` / `invoice_number` / `invoice_symbol`).
   - Phân loại mức độ rủi ro `low`, `medium`, `high` hoặc `critical`, ghi bảng tổng hợp tuân thủ Markdown vào `$GITHUB_STEP_SUMMARY`, và đóng cổng an toàn (fail closed, mã thoát `1`) nếu có bản ghi đạt hoặc vượt ngưỡng `fail-on-level` hoặc khi API trả về lỗi non-2xx.
 - **Kiểm tra cú pháp MST ngoại tuyến (khi bỏ trống `api-key`, `require-live: false`):**
-  - Kiểm tra cú pháp MST Việt Nam (`^\d{10}(?:-\d{3})?$`) và định dạng trường hóa đơn hoàn toàn cục bộ, không gọi mạng — an toàn cho PR từ fork công khai mà không lộ secret.
+  - Kiểm tra cú pháp MST Việt Nam (`^(?:\d{10}|\d{10}-\d{3}|\d{12})$`, hỗ trợ MST doanh nghiệp 10 số, chi nhánh 10-3 và mã số thuế hộ kinh doanh/CCCD 12 số) và định dạng trường hóa đơn hoàn toàn cục bộ, không gọi mạng — an toàn cho PR từ fork công khai mà không lộ secret.
   - Từ chối chạy (fail closed) nếu phát hiện MST sai định dạng, tệp manifest rỗng hoặc tham số không hợp lệ.
 - **Chế độ bắt buộc trực tuyến (`require-live: true`):**
   - Trả về lỗi ngay lập tức nếu thiếu `api-key`, không tự hạ xuống chế độ kiểm tra ngoại tuyến.
@@ -119,7 +119,7 @@ tax_code,name,invoice_date,invoice_symbol,invoice_number,invoice_amount_vnd
 | Tham số | Bắt buộc | Mặc định | Mô tả |
 | --- | --- | --- | --- |
 | `manifest-path` | Không* | `""` | Đường dẫn tệp manifest JSON hoặc CSV trong workspace. Chặn `..` và symlink trỏ ra ngoài workspace. |
-| `tax-ids` | Không* | `""` | Danh sách MST Việt Nam phân tách bằng xuống dòng, dấu phẩy hoặc chấm phẩy (`10` chữ số hoặc dạng chi nhánh `10-3`). |
+| `tax-ids` | Không* | `""` | Danh sách MST Việt Nam phân tách bằng xuống dòng, dấu phẩy hoặc chấm phẩy (`10` chữ số, dạng chi nhánh `10-3` hoặc CCCD `12` chữ số). |
 | `fail-on-level` | Không | `"high"` | Ngưỡng mức độ rủi ro tối thiểu làm fail bước CI: `"medium"`, `"high"` hoặc `"critical"`. |
 | `api-key` | Không | `""` | API key thống nhất của DOS.AI (`dos_sk_...` tại [app.dos.ai](https://app.dos.ai); xem [luat.app/api-mcp](https://luat.app/api-mcp)). Bỏ trống để kiểm tra cú pháp MST ngoại tuyến. |
 | `base-url` | Không | `https://api.dos.ai/v1/law` | URL gốc REST API v1 của DOS Legal Core (chỉ chấp nhận `https://` hoặc loopback cục bộ). |

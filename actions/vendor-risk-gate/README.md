@@ -13,7 +13,7 @@ Reusable zero-dependency composite GitHub Action for automated **Vietnamese vend
   - Calls `POST https://api.dos.ai/v1/law/risk/invoice-check` for invoice records (`invoice_date` / `invoice_number` / `invoice_symbol` present).
   - Classifies each record as `low`, `medium`, `high`, or `critical`, writes a Markdown compliance table to `$GITHUB_STEP_SUMMARY`, and fails closed (exit code `1`) if any record reaches or exceeds `fail-on-level` or on any upstream non-2xx error.
 - **Offline MST Syntax Validation (`api-key` omitted, `require-live: false`):**
-  - Validates Vietnamese MST syntax (`^\d{10}(?:-\d{3})?$`) and invoice metadata locally with zero network calls — safe for public fork PRs without exposing secrets.
+  - Validates Vietnamese MST syntax (`^(?:\d{10}|\d{10}-\d{3}|\d{12})$`, covering 10-digit enterprise, 10-3 branch, and 12-digit CCCD household-business tax codes) and invoice metadata locally with zero network calls — safe for public fork PRs without exposing secrets.
   - Fails closed on malformed MSTs, empty manifests, or invalid inputs.
 - **Strict Fail-Closed Live Mode (`require-live: true`):**
   - Fails immediately if `api-key` is omitted instead of falling back to offline syntax validation.
@@ -119,7 +119,7 @@ tax_code,name,invoice_date,invoice_symbol,invoice_number,invoice_amount_vnd
 | Input | Required | Default | Description |
 | --- | --- | --- | --- |
 | `manifest-path` | No* | `""` | Workspace-relative JSON or CSV manifest file. Traversal (`..`) and symlinks escaping the workspace are blocked. |
-| `tax-ids` | No* | `""` | Newline-, comma-, or semicolon-separated Vietnamese MST tax codes (`10` digits or `10-3` branch format). |
+| `tax-ids` | No* | `""` | Newline-, comma-, or semicolon-separated Vietnamese MST tax codes (`10` digits, `10-3` branch, or `12`-digit CCCD format). |
 | `fail-on-level` | No | `"high"` | Minimum risk severity that fails the gate: `"medium"`, `"high"`, or `"critical"`. |
 | `api-key` | No | `""` | Unified DOS.AI API key (`dos_sk_...` from [app.dos.ai](https://app.dos.ai); see [luat.app/api-mcp](https://luat.app/api-mcp)). Runs offline MST syntax validation when omitted. |
 | `base-url` | No | `https://api.dos.ai/v1/law` | DOS Legal Core REST API v1 base URL (`https://` or local loopback only). |

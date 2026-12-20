@@ -11,7 +11,7 @@ inputs:
     required: false
     default: ""
   tax-ids:
-    description: "Optional newline- or comma-separated Vietnamese MST tax codes (10-digit or 10-3 branch format)."
+    description: "Optional newline- or comma-separated Vietnamese MST tax codes (10-digit, 10-3 branch, or 12-digit CCCD format)."
     required: false
     default: ""
   fail-on-level:
