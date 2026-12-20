@@ -728,6 +728,10 @@ public sealed class BrowseCatalogRequest
     /// <summary>Optional province slug or Vietnamese province name.</summary>
     [JsonPropertyName("province")]
     public string? Province { get; set; }
+
+    /// <summary>Optional free-text search query (trimmed, max 160 characters).</summary>
+    [JsonPropertyName("q")]
+    public string? Q { get; set; }
 }
 
 /// <summary>
@@ -882,6 +886,10 @@ public sealed class CatalogResponse
     /// <summary>Evaluation date (<c>YYYY-MM-DD</c>).</summary>
     [JsonPropertyName("as_of_date")]
     public string AsOfDate { get; set; } = string.Empty;
+
+    /// <summary>Optional flag indicating whether the catalog search fell back to a degraded execution path.</summary>
+    [JsonPropertyName("degraded")]
+    public bool? Degraded { get; set; }
 }
 
 /// <summary>

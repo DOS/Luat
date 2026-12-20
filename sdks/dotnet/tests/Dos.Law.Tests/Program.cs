@@ -22,6 +22,7 @@ runner.RunAsync("TestCompareWordDiffFlexibleWatchAndBusinessRiskWebhooksAsync", 
 runner.RunAsync("TestRegulatoryImpactRestMcpAndValidationAsync", TestRegulatoryImpactRestMcpAndValidationAsync).GetAwaiter().GetResult();
 runner.RunAsync("TestCaseLawRestMcpAndValidationAsync", TestCaseLawRestMcpAndValidationAsync).GetAwaiter().GetResult();
 runner.RunAsync("TestTemplatesRestMcpAndValidationAsync", TestTemplatesRestMcpAndValidationAsync).GetAwaiter().GetResult();
+runner.RunAsync("TestCatalogQueryAndDegradedFlagAsync", TestCatalogQueryAndDegradedFlagAsync).GetAwaiter().GetResult();
 
 return runner.Summarize();
 
@@ -2861,6 +2862,75 @@ static async Task TestTemplatesRestMcpAndValidationAsync()
     await Assert.ThrowsAsync<ArgumentException>(() => curatedClient.DownloadTemplateDocxAsync("app:vn-tt-2021-80-app-1"));
     await Assert.ThrowsAsync<ArgumentException>(() => curatedClient.DownloadTemplateDocxAsync("curated:Bad_Slug"));
     await Assert.ThrowsAsync<ArgumentException>(() => curatedClient.DownloadTemplateDocxAsync(""));
+}
+
+static async Task TestCatalogQueryAndDegradedFlagAsync()
+{
+    Assert.Equal(160, LawConstants.CatalogQueryMaxLength, "CatalogQueryMaxLength");
+
+    var seenQueries = new ConcurrentQueue<string>();
+    var responseIndex = 0;
+    string[] payloads =
+    [
+        """{"items":[],"pagination":{"page":1,"limit":20,"total_items":0,"total_pages":0},"facets":{"total_documents":0,"counts_by_domain":[],"counts_by_doc_type":[]},"as_of_date":"2026-12-20","degraded":true}""",
+        """{"items":[],"pagination":{"page":1,"limit":20,"total_items":0,"total_pages":0},"facets":{"total_documents":0,"counts_by_domain":[],"counts_by_doc_type":[]},"as_of_date":"2026-12-20","degraded":false}""",
+        """{"items":[],"pagination":{"page":1,"limit":20,"total_items":0,"total_pages":0},"facets":{"total_documents":0,"counts_by_domain":[],"counts_by_doc_type":[]},"as_of_date":"2026-12-20"}""",
+    ];
+
+    await using var server = new LoopbackHttpServer((req, _) =>
+    {
+        seenQueries.Enqueue(req.RawQuery);
+        var idx = Interlocked.Increment(ref responseIndex) - 1;
+        var body = payloads[Math.Min(idx, payloads.Length - 1)];
+        return (200, body, Array.Empty<(string, string)>());
+    });
+
+    using var client = new DosLawClient("dos_sk_test", new DosLawClientOptions
+    {
+        BaseUrl = server.BaseUrl + "/v1/law",
+        MaxRetries = 0,
+    });
+
+    // 1. Trimmed q forwarded + degraded=true deserialized
+    var res1 = await client.BrowseCatalogAsync(new BrowseCatalogRequest
+    {
+        Domain = "tax",
+        Q = "  hóa đơn điện tử  ",
+    });
+    Assert.Equal(true, res1.Degraded, "CatalogResponse.Degraded true");
+    Assert.True(seenQueries.TryDequeue(out var q1), "expected query 1");
+    Assert.True(
+        q1!.Contains("domain=tax", StringComparison.Ordinal) &&
+        q1.Contains("q=" + Uri.EscapeDataString("hóa đơn điện tử"), StringComparison.Ordinal),
+        $"trimmed q must be forwarded on wire, got '{q1}'");
+
+    // 2. Whitespace-only q cleanly omitted + degraded=false deserialized
+    var res2 = await client.BrowseCatalogAsync(new BrowseCatalogRequest
+    {
+        Domain = "tax",
+        Q = "   \t\n  ",
+    });
+    Assert.Equal(false, res2.Degraded, "CatalogResponse.Degraded false");
+    Assert.True(seenQueries.TryDequeue(out var q2), "expected query 2");
+    Assert.False(q2!.Contains("q=", StringComparison.Ordinal), $"whitespace-only q must be omitted, got '{q2}'");
+
+    // 3. Exact 160-char trimmed q (with surrounding whitespace) succeeds + omitted degraded -> null
+    var exact160 = new string('a', LawConstants.CatalogQueryMaxLength);
+    var res3 = await client.BrowseCatalogAsync(new BrowseCatalogRequest
+    {
+        Q = "  " + exact160 + "  ",
+    });
+    Assert.Equal((bool?)null, res3.Degraded, "CatalogResponse.Degraded null when omitted");
+    Assert.True(seenQueries.TryDequeue(out var q3), "expected query 3");
+    Assert.Equal("?q=" + exact160, q3, "exact 160-char trimmed q forwarded");
+
+    // 4. Trimmed length > 160 throws ArgumentException before sending HTTP request
+    var countBefore = responseIndex;
+    await Assert.ThrowsAsync<ArgumentException>(() => client.BrowseCatalogAsync(new BrowseCatalogRequest
+    {
+        Q = new string('a', LawConstants.CatalogQueryMaxLength + 1),
+    }));
+    Assert.Equal(countBefore, responseIndex, "q > 160 must fail client-side with 0 HTTP calls");
 }
 
 internal sealed class TestRunner

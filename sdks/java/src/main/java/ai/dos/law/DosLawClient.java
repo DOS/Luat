@@ -111,7 +111,27 @@ public final class DosLawClient {
         Map<String, Object> q = query != null ? query : Map.of();
         rejectTenantOrgId(q);
         validateJurisdictionFilter(asOptionalString(q.get("scope")), asOptionalString(q.get("province")));
-        return getObject("/catalog", q);
+        Map<String, Object> normalized = new LinkedHashMap<>(q);
+        if (q.containsKey("q")) {
+            Object rawQ = q.get("q");
+            if (rawQ == null) {
+                normalized.remove("q");
+            } else if (!(rawQ instanceof String qStr)) {
+                throw new IllegalArgumentException("doslaw: q must be a string.");
+            } else {
+                String cleanQ = qStr.strip();
+                if (cleanQ.isEmpty()) {
+                    normalized.remove("q");
+                } else if (cleanQ.length() > LawConstants.CATALOG_QUERY_MAX_LENGTH) {
+                    throw new IllegalArgumentException(
+                        "doslaw: q must be at most " + LawConstants.CATALOG_QUERY_MAX_LENGTH + " characters."
+                    );
+                } else {
+                    normalized.put("q", cleanQ);
+                }
+            }
+        }
+        return getObject("/catalog", normalized);
     }
 
     /** 2. {@code POST /search} — Hybrid Vietnamese legal search returning an EvidencePack. */
