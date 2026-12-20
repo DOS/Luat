@@ -72,6 +72,7 @@ export interface SlackHandlerOptions {
   secrets?: ReadonlyArray<string | undefined>;
   useResponseUrl?: boolean;
   allowArbitraryResponseUrl?: boolean;
+  pinnedApiOrigin?: string;
   fetchImpl?: typeof globalThis.fetch;
   onError?: (redactedMessage: string) => void;
 }
@@ -329,6 +330,7 @@ export async function handleSlackSlashCommand(
   options: {
     lawClient: LawApiClient;
     getTodayIsoDate?: () => string;
+    pinnedApiOrigin?: string;
     secrets?: ReadonlyArray<string | undefined>;
     onError?: (redactedMessage: string) => void;
   }
@@ -340,7 +342,9 @@ export async function handleSlackSlashCommand(
     cmdLower === "/xacminh" ||
     cmdLower === "/anle" ||
     cmdLower === "/mst" ||
-    cmdLower === "/hoadon"
+    cmdLower === "/hoadon" ||
+    cmdLower === "/bieumau" ||
+    cmdLower === "/hopdong"
       ? `${cmdLower} ${slashPayload.text}`.trim()
       : slashPayload.text;
 
@@ -353,7 +357,9 @@ export async function handleSlackSlashCommand(
     logPrefix: "[slack-law-bot]",
   });
 
-  return renderSlackCommandPayload(outcome, options.secrets);
+  return renderSlackCommandPayload(outcome, options.secrets, {
+    pinnedApiOrigin: options.pinnedApiOrigin,
+  });
 }
 
 /**
@@ -420,6 +426,7 @@ export function createSlackCommandHandler(options: SlackHandlerOptions) {
       void handleSlackSlashCommand(slashPayload, {
         lawClient: options.lawClient,
         getTodayIsoDate: options.getTodayIsoDate,
+        pinnedApiOrigin: options.pinnedApiOrigin,
         secrets,
         onError: options.onError,
       })
@@ -454,6 +461,7 @@ export function createSlackCommandHandler(options: SlackHandlerOptions) {
       const blockPayload = await handleSlackSlashCommand(slashPayload, {
         lawClient: options.lawClient,
         getTodayIsoDate: options.getTodayIsoDate,
+        pinnedApiOrigin: options.pinnedApiOrigin,
         secrets,
         onError: options.onError,
       });

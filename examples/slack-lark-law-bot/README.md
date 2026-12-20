@@ -12,7 +12,7 @@ Unified, zero-dependency (beyond `@dos.ai/law` and Node 22+ built-ins `node:http
 
 | Endpoint | Platform / Protocol | Security & Capabilities |
 |---|---|---|
-| `POST /slack/commands` | Slack Slash Command (`/luat`) | Verifies `X-Slack-Signature` (`v0=` HMAC-SHA256) + `X-Slack-Request-Timestamp` (±5 min) in constant time; responds within 3s via async `response_url` (default when `response_url` is present) or direct Slack Block Kit JSON (`tra`, `hieuluc`, `xacminh`, `anle`, `mst`, `hoadon`, `help`) |
+| `POST /slack/commands` | Slack Slash Command (`/luat`) | Verifies `X-Slack-Signature` (`v0=` HMAC-SHA256) + `X-Slack-Request-Timestamp` (±5 min) in constant time; responds within 3s via async `response_url` (default when `response_url` is present) or direct Slack Block Kit JSON (`tra`, `hieuluc`, `xacminh`, `anle`, `mst`, `hoadon`, `bieumau`, `hopdong`, `help`) |
 | `POST /lark/events` | Lark / Feishu Event Subscription | Verifies `X-Lark-Signature` (`sha256(timestamp + nonce + encryptKey + rawBody)`, ±5 min replay check when `LARK_ENCRYPT_KEY` is set) and/or `Verification Token`, supports AES-256-CBC `encrypt` payloads, `url_verification` challenge, in-flight + completed `event_id` deduplication, and `im.message.receive_v1` Interactive Card replies (requires `LARK_APP_ID` + `LARK_APP_SECRET`) |
 | `POST /webhooks/dos-law` | DOS Legal Watch Webhooks | Verifies `X-DOS-Legal-Signature` via `@dos.ai/law`'s `verifyWebhookSignature` (±5 min replay protection + `delivery_id` idempotency), forwarding **Slack Block Kit** and **Lark Interactive Card** alerts for all 5 canonical event types |
 | `GET /`, `GET /healthz` | Health check | Returns `200 {"ok":true,"service":"slack-lark-law-bot"}` |
@@ -28,6 +28,8 @@ Unified, zero-dependency (beyond `@dos.ai/law` and Node 22+ built-ins `node:http
 | `/luat anle <query \| slug>` | `searchCaseLawPrecedents` / `getCaseLawPrecedent` | Search Supreme Court Precedents (Án lệ TANDTC) or fetch detail by slug with `status` badge (`active`, `superseded`, `revoked`), verified `https://anle.toaan.gov.vn/` link, and statutory hierarchy guardrail |
 | `/luat mst <tax_code>` | `client.checkBusinessRisk(...)` | Screen Vietnamese taxpayer / vendor risk for 10-digit, `10-3` branch, or 12-digit CCCD MST with fail-closed `HOLD` vs `PASS` badges and official GDT deep links |
 | `/luat hoadon <tax_code> <YYYY-MM-DD> [invoice_type] [amount_vnd]` | `client.checkInvoiceVendorRisk(...)` | Point-in-time e-invoice vendor risk check preserving `issued_before_notice`, Gate 4 cashless threshold, explanatory dossier checklist, and fail-closed `HOLD` vs `PASS` badges |
+| `/luat bieumau <query \| id>` | `client.listTemplates(...)` / `client.getTemplate(...)` | Search official Vietnamese administrative & statutory forms (`GET /v1/law/templates`) or inspect by ID (`proc:...`, `app:...`, `curated:...`), strictly sanitizing external download/source links against `*.gov.vn`, `vbpl.vn`, and `quochoi.vn` (HTTPS-only, default port, no userinfo/control chars) |
+| `/luat hopdong <query \| curated:<slug>>` | `client.listTemplates({ source_type: "curated_contract", ... })` / `client.getTemplate(...)` | Search curated contract templates or inspect `curated:<slug>` with placeholders, legal bases, compliance notes, and safe `.docx` download buttons strictly validated against `^/v1/law/templates/curated:<slug>/docx$` on the pinned API origin |
 
 ---
 
