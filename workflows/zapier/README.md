@@ -29,6 +29,7 @@ Ready-to-configure **Zapier** templates, runnable **Code by Zapier (Node.js)** v
    - `api_key` → your unified `dos_sk_...` key from [`app.dos.ai`](https://app.dos.ai)
    - `entity_type` → `sme` (or `hkd`, `llc`, `jsc`, `fdi`, `individual`, `other`)
 3. Add **Filter by Zapier**: only continue if `valid` is `true` **AND** `should_notify` is `true`.
+   - *(Optional Production Hardening):* Add a **Storage by Zapier** step keyed by `delivery_id` before sending notifications if you want strict idempotent deduplication against sender retries within the ±300s replay window.
 4. Add **Slack → Send Channel Message** (and/or **Email by Zapier**) using `alert_title_vi`, `alert_markdown_vi`, `impact_level`, `precedent_count`, and `anle_urls`.
 5. Register your Zapier Catch Raw Hook HTTPS URL with `POST https://api.dos.ai/v1/law/watch/subscriptions` following [`docs/authentication.md`](../../docs/authentication.md).
 

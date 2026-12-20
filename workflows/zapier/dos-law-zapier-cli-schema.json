@@ -103,6 +103,15 @@
           "Content-Type": "application/json",
           "Accept": "application/json"
         },
+        "body": {
+          "doc_uri": "{{bundle.inputData.doc_uri}}",
+          "date_a": "{{bundle.inputData.date_a}}",
+          "date_b": "{{bundle.inputData.date_b}}",
+          "entity_profile": {
+            "entity_type": "{{bundle.inputData.entity_type}}"
+          },
+          "domains": "{{bundle.inputData.domains}}"
+        },
         "inputFields": [
           {
             "key": "doc_uri",
@@ -212,6 +221,13 @@
           "Content-Type": "application/json",
           "Accept": "application/json"
         },
+        "body": {
+          "tax_code": "{{bundle.inputData.tax_code}}",
+          "invoice_date": "{{bundle.inputData.invoice_date}}",
+          "invoice_amount_vnd": "{{bundle.inputData.invoice_amount_vnd}}",
+          "same_day_total_vnd": "{{bundle.inputData.same_day_total_vnd}}",
+          "invoice_type": "{{bundle.inputData.invoice_type}}"
+        },
         "inputFields": [
           {
             "key": "tax_code",
@@ -268,6 +284,10 @@
           "Authorization": "Bearer {{bundle.authData.api_key}}",
           "Content-Type": "application/json",
           "Accept": "application/json"
+        },
+        "body": {
+          "tax_code": "{{bundle.inputData.tax_code}}",
+          "include_industries": "{{bundle.inputData.include_industries}}"
         },
         "inputFields": [
           {

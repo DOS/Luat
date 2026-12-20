@@ -29,6 +29,7 @@ Bộ mẫu **Zapier**, mã **Code by Zapier (Node.js)** chạy được ngay và
    - `api_key` → khóa API hợp nhất `dos_sk_...` từ [`app.dos.ai`](https://app.dos.ai)
    - `entity_type` → `sme` (hoặc `hkd`, `llc`, `jsc`, `fdi`, `individual`, `other`)
 3. Thêm **Filter by Zapier**: chỉ tiếp tục khi `valid` là `true` **VÀ** `should_notify` là `true`.
+   - *(Tăng cường cho môi trường sản xuất):* Có thể thêm bước **Storage by Zapier** tra cứu theo `delivery_id` trước khi gửi thông báo để chống trùng lặp tuyệt đối nếu phía gửi thử lại trong cửa sổ ±300 giây.
 4. Thêm **Slack → Send Channel Message** (và/hoặc **Email by Zapier**) sử dụng các trường phẳng `alert_title_vi`, `alert_markdown_vi`, `impact_level`, `precedent_count`, và `anle_urls`.
 5. Đăng ký URL HTTPS của Zapier Catch Raw Hook với `POST https://api.dos.ai/v1/law/watch/subscriptions` theo hướng dẫn tại [`docs/authentication.md`](../../docs/authentication.md).
 

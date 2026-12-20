@@ -120,7 +120,11 @@ function resolveSafeApiBaseUrl(rawBase, allowLoopback) {
 
 function parseNonNegativeNumber(value) {
   if (value === undefined || value === null || String(value).trim() === '') return null;
-  const cleaned = String(value).trim().replace(/,/g, '');
+  let cleaned = String(value).trim().replace(/,/g, '');
+  // Normalize Vietnamese thousands dot-grouping (e.g. "12.000.000" -> "12000000")
+  if (/^\d{1,3}(?:\.\d{3})+$/.test(cleaned)) {
+    cleaned = cleaned.replace(/\./g, '');
+  }
   const num = Number(cleaned);
   if (!Number.isFinite(num) || num < 0) return NaN;
   return num;
@@ -163,6 +167,7 @@ function hasCriticalNotice(signals) {
 
 function evaluateRiskLevel(params) {
   const {
+    endpointPath,
     explicitRiskLevel,
     temporalVerdict,
     overallStatus,
@@ -177,8 +182,53 @@ function evaluateRiskLevel(params) {
   const explicitUpper = String(explicitRiskLevel || '').trim().toUpperCase();
   if (explicitUpper === 'CRITICAL') return 'CRITICAL';
 
+  // Point-in-time invoice check: trust temporal_verdict so pre-notice invoices
+  // (issued_before_notice) are NOT overridden by later vendor-wide signals.
+  if (endpointPath === '/risk/invoice-check') {
+    if (temporalVerdict === 'issued_during_adverse_notice_window') {
+      return 'CRITICAL';
+    }
+    if (
+      explicitUpper === 'HIGH' ||
+      degraded === true ||
+      temporalVerdict === 'seller_status_abnormal_date_unknown' ||
+      temporalVerdict === 'seller_not_found' ||
+      temporalVerdict === 'seller_status_unverified' ||
+      temporalVerdict === 'verification_required_unapproved_rule'
+    ) {
+      return 'HIGH';
+    }
+    if (temporalVerdict === 'issued_before_notice') {
+      return 'MEDIUM';
+    }
+    if (temporalVerdict === 'no_notice_recorded_verify_directly') {
+      if (CRITICAL_TAX_STATUS_CODES.has(String(taxStatusCode || ''))) {
+        return 'CRITICAL';
+      }
+      if (
+        overallStatus === 'adverse_bulletin_recorded' ||
+        overallStatus === 'tax_status_abnormal' ||
+        overallStatus === 'not_found' ||
+        overallStatus === 'status_unverified'
+      ) {
+        return 'HIGH';
+      }
+      if (
+        explicitUpper === 'MEDIUM' ||
+        (Array.isArray(upcomingNotices) && upcomingNotices.length > 0) ||
+        cashlessProofRequired === 'mandatory' ||
+        cashlessProofRequired === 'conditional_on_same_day_total'
+      ) {
+        return 'MEDIUM';
+      }
+      return 'LOW';
+    }
+    // Unknown or missing temporal_verdict fails closed
+    return 'HIGH';
+  }
+
+  // Vendor-wide lookup (/risk/lookup)
   if (
-    temporalVerdict === 'issued_during_adverse_notice_window' ||
     hasCriticalNotice(triggeringNotices) ||
     hasCriticalNotice(confirmedSignals) ||
     CRITICAL_TAX_STATUS_CODES.has(String(taxStatusCode || ''))
@@ -188,10 +238,6 @@ function evaluateRiskLevel(params) {
 
   if (
     explicitUpper === 'HIGH' ||
-    temporalVerdict === 'seller_status_abnormal_date_unknown' ||
-    temporalVerdict === 'seller_not_found' ||
-    temporalVerdict === 'seller_status_unverified' ||
-    temporalVerdict === 'verification_required_unapproved_rule' ||
     overallStatus === 'adverse_bulletin_recorded' ||
     overallStatus === 'tax_status_abnormal' ||
     overallStatus === 'not_found' ||
@@ -205,19 +251,12 @@ function evaluateRiskLevel(params) {
 
   if (
     explicitUpper === 'MEDIUM' ||
-    temporalVerdict === 'issued_before_notice' ||
-    (Array.isArray(upcomingNotices) && upcomingNotices.length > 0) ||
-    cashlessProofRequired === 'mandatory' ||
-    cashlessProofRequired === 'conditional_on_same_day_total'
+    (Array.isArray(upcomingNotices) && upcomingNotices.length > 0)
   ) {
     return 'MEDIUM';
   }
 
-  if (
-    overallStatus === 'no_adverse_record' ||
-    temporalVerdict === 'no_notice_recorded_verify_directly' ||
-    explicitUpper === 'LOW'
-  ) {
+  if (overallStatus === 'no_adverse_record' || explicitUpper === 'LOW') {
     return 'LOW';
   }
 
@@ -282,6 +321,12 @@ async function run(input) {
         invoice_date: rawInvoiceDate,
       });
     }
+    if (rawInvoiceType && !VALID_INVOICE_TYPES.has(rawInvoiceType)) {
+      return makeHoldResult('INVALID_INVOICE_TYPE', 'invalid_invoice_type_expected_vat_einvoice_sales_einvoice_or_pos_cash_register', {
+        tax_code: rawTaxCode,
+        invoice_date: rawInvoiceDate,
+      });
+    }
     endpointPath = '/risk/invoice-check';
     requestBody = {
       tax_code: rawTaxCode,
@@ -289,7 +334,7 @@ async function run(input) {
     };
     if (rawAmount !== null) requestBody.invoice_amount_vnd = rawAmount;
     if (rawSameDay !== null) requestBody.same_day_total_vnd = rawSameDay;
-    if (rawInvoiceType && VALID_INVOICE_TYPES.has(rawInvoiceType)) {
+    if (rawInvoiceType) {
       requestBody.invoice_type = rawInvoiceType;
     }
   } else {
@@ -348,6 +393,7 @@ async function run(input) {
   const sellerName = String(entityProfile.official_name || '');
 
   const riskLevel = evaluateRiskLevel({
+    endpointPath,
     explicitRiskLevel: data.risk_level || businessSummary.risk_level,
     temporalVerdict,
     overallStatus,

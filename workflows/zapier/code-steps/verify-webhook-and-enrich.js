@@ -123,19 +123,20 @@ function parseHeaders(input) {
         return { ok: false, reason: 'invalid_headers_json' };
       }
     }
-    if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
-      for (const [k, v] of Object.entries(parsed)) {
-        const lower = k.toLowerCase();
-        if (v === undefined || v === null) continue;
-        if (Array.isArray(v)) {
-          if (v.length > 1) return { ok: false, reason: `duplicate_${lower}_header` };
-          out[lower] = v.length === 1 ? String(v[0]) : '';
-        } else {
-          if (Object.prototype.hasOwnProperty.call(out, lower)) {
-            return { ok: false, reason: `duplicate_${lower}_header` };
-          }
-          out[lower] = String(v);
-        }
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+      return { ok: false, reason: 'invalid_headers_json' };
+    }
+    for (const [k, v] of Object.entries(parsed)) {
+      const lower = k.toLowerCase();
+      if (v === undefined || v === null) continue;
+      if (Object.prototype.hasOwnProperty.call(out, lower)) {
+        return { ok: false, reason: `duplicate_${lower}_header` };
+      }
+      if (Array.isArray(v)) {
+        if (v.length > 1) return { ok: false, reason: `duplicate_${lower}_header` };
+        out[lower] = v.length === 1 ? String(v[0]) : '';
+      } else {
+        out[lower] = String(v);
       }
     }
   }
