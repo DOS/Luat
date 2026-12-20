@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from dataclasses import dataclass
 from typing import Any, Literal, NotRequired, TypedDict
 
 LegalDocType = Literal[
@@ -516,18 +517,57 @@ class GetCaseLawPrecedentInput(TypedDict):
     slug: str
 
 
-TemplateSourceType = Literal["procedure_attachment", "statutory_appendix"]
+TemplateSourceType = Literal[
+    "procedure_attachment", "statutory_appendix", "curated_contract"
+]
 TEMPLATE_SOURCE_TYPES: tuple[TemplateSourceType, ...] = (
     "procedure_attachment",
     "statutory_appendix",
+    "curated_contract",
 )
 
-TemplateSourceFilter = Literal["all", "procedure", "appendix"]
+TemplateSourceFilter = Literal["all", "curated_contract", "procedure", "appendix"]
 TEMPLATE_SOURCE_FILTERS: tuple[TemplateSourceFilter, ...] = (
     "all",
+    "curated_contract",
     "procedure",
     "appendix",
 )
+
+TemplateLanguage = Literal["vi", "vi-en"]
+TEMPLATE_LANGUAGES: tuple[TemplateLanguage, ...] = (
+    "vi",
+    "vi-en",
+)
+
+CuratedContractCategory = Literal[
+    "lao-dong-nhan-su",
+    "thuong-mai-dich-vu",
+    "bat-dong-san-thue",
+    "doanh-nghiep-dau-tu",
+    "dan-su",
+]
+CURATED_CONTRACT_CATEGORIES: tuple[CuratedContractCategory, ...] = (
+    "lao-dong-nhan-su",
+    "thuong-mai-dich-vu",
+    "bat-dong-san-thue",
+    "doanh-nghiep-dau-tu",
+    "dan-su",
+)
+
+
+class CuratedLegalBasis(TypedDict):
+    doc_uri: str
+    doc_number: str
+    title: str
+    articles: NotRequired[str]
+    effective_from: NotRequired[str]
+    verified_in_corpus: NotRequired[bool]
+
+
+class CuratedContractSection(TypedDict):
+    heading: str
+    clauses: list[str]
 
 TemplateEffectivenessStatus = Literal[
     "valid", "amended", "expired", "not_yet_effective", "unknown"
@@ -580,6 +620,14 @@ class TemplateItem(TypedDict):
     procedure_code: str | None
     procedure_slug: str | None
     procedure_name: str | None
+    language: NotRequired[TemplateLanguage]
+    category: NotRequired[str | None]
+    summary: NotRequired[str | None]
+    placeholders: NotRequired[list[str]]
+    sections: NotRequired[list[CuratedContractSection]]
+    curated_legal_bases: NotRequired[list[CuratedLegalBasis]]
+    compliance_notes: NotRequired[list[str]]
+    docx_download_path: NotRequired[str | None]
     updated_at: str | None
 
 
@@ -609,8 +657,18 @@ class TemplatesFilters(TypedDict):
 
 class TemplatesCountsBySource(TypedDict):
     all: int
+    curated_contract: NotRequired[int]
     procedure: int
     appendix: int
+
+
+@dataclass(frozen=True)
+class DownloadTemplateDocxResult:
+    data: bytes
+    content_type: str
+    content_disposition: str | None = None
+    filename: str | None = None
+    request_id: str | None = None
 
 
 class TemplatesListInput(TypedDict):

@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 import math
+import re
 import time
 import urllib.error
 import urllib.parse
@@ -40,6 +41,7 @@ from .types import (
     CoreRelationType,
     CreateBusinessRiskCorrectionResponse,
     DeleteMstWatchlistItemResponse,
+    DownloadTemplateDocxResult,
     EffectivenessStatus,
     EntityProfile,
     EvidencePack,
@@ -67,6 +69,7 @@ from .types import (
 )
 from .uri import (
     is_valid_case_law_slug,
+    is_valid_curated_template_id,
     is_valid_document_uri,
     is_valid_node_uri,
     is_valid_template_id,
@@ -131,6 +134,9 @@ def _default_transport(
 
 
 DEFAULT_BASE_URL = "https://api.dos.ai/v1/law"
+DEFAULT_DOCX_CONTENT_TYPE = (
+    "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+)
 DEFAULT_MAX_RETRIES = 2
 MAX_ALLOWED_RETRIES = 5
 DEFAULT_RETRY_BASE_DELAY = 0.25
@@ -271,10 +277,121 @@ def _validate_case_law_slug(slug: str) -> str:
     return slug.strip()
 
 
+_CONTENT_DISPOSITION_FILENAME_STAR_RE = re.compile(
+    r"filename\*\s*=\s*(?:UTF-8''|utf-8'')([^;\r\n]+)", re.IGNORECASE
+)
+_CONTENT_DISPOSITION_FILENAME_RE = re.compile(
+    r'(?:^|;\s*)filename\s*=\s*(?:"([^"\\]*(?:\\.[^"\\]*)*)"|([^;\s\r\n]+))',
+    re.IGNORECASE,
+)
+
+
+def _parse_content_disposition_filename(header_value: str | None) -> str | None:
+    if not isinstance(header_value, str) or not header_value.strip():
+        return None
+    candidate: str | None = None
+    star_match = _CONTENT_DISPOSITION_FILENAME_STAR_RE.search(header_value)
+    if star_match:
+        raw_star = star_match.group(1).strip().strip('"')
+        candidate = urllib.parse.unquote(raw_star)
+    else:
+        match = _CONTENT_DISPOSITION_FILENAME_RE.search(header_value)
+        if match:
+            candidate = match.group(1) if match.group(1) is not None else match.group(2)
+            if candidate is not None:
+                candidate = candidate.replace('\\"', '"').replace("\\\\", "\\")
+    if not candidate:
+        return None
+    candidate = candidate.strip()
+    if (
+        not candidate
+        or candidate in (".", "..")
+        or "/" in candidate
+        or "\\" in candidate
+        or ".." in candidate
+        or any(ord(ch) < 32 or ord(ch) == 127 for ch in candidate)
+    ):
+        return None
+    return candidate
+
+
+def _build_api_error(
+    response: HttpResponse,
+    path: str,
+    lower_headers: Mapping[str, str],
+    retry_after_seconds: int | None,
+) -> DosLawApiError:
+    parsed: Any = None
+    if response.body:
+        try:
+            parsed = json.loads(response.body.decode("utf-8"))
+        except (UnicodeDecodeError, json.JSONDecodeError):
+            parsed = response.body.decode("utf-8", errors="replace")
+    err_obj = parsed.get("error") if isinstance(parsed, dict) else None
+    header_request_id = lower_headers.get("x-request-id")
+    if isinstance(header_request_id, str):
+        header_request_id = header_request_id.strip() or None
+    message = (
+        err_obj.get("message")
+        if isinstance(err_obj, dict) and err_obj.get("message")
+        else f"HTTP {response.status} from {path}"
+    )
+    body_request_id = (
+        err_obj.get("request_id") if isinstance(err_obj, dict) else None
+    )
+    return DosLawApiError(
+        message=message,
+        status=response.status,
+        body=parsed,
+        code=err_obj.get("code") if isinstance(err_obj, dict) else None,
+        request_id=body_request_id or header_request_id,
+        error_type=err_obj.get("type") if isinstance(err_obj, dict) else None,
+        retry_after_seconds=retry_after_seconds,
+    )
+
+
+def _build_docx_result(
+    response: HttpResponse, lower_headers: Mapping[str, str]
+) -> DownloadTemplateDocxResult:
+    raw_ct = lower_headers.get("content-type")
+    content_type = (
+        raw_ct.strip()
+        if isinstance(raw_ct, str) and raw_ct.strip()
+        else DEFAULT_DOCX_CONTENT_TYPE
+    )
+    raw_cd = lower_headers.get("content-disposition")
+    content_disposition = (
+        raw_cd.strip() if isinstance(raw_cd, str) and raw_cd.strip() else None
+    )
+    raw_req_id = lower_headers.get("x-request-id")
+    request_id = (
+        raw_req_id.strip()
+        if isinstance(raw_req_id, str) and raw_req_id.strip()
+        else None
+    )
+    return DownloadTemplateDocxResult(
+        data=response.body,
+        content_type=content_type,
+        content_disposition=content_disposition,
+        filename=_parse_content_disposition_filename(content_disposition),
+        request_id=request_id,
+    )
+
+
 def _validate_template_id(template_id: str) -> str:
     if not isinstance(template_id, str) or not is_valid_template_id(template_id):
         raise ValueError(
-            "id must match ^(?:proc|app):[A-Za-z0-9][A-Za-z0-9._-]{0,190}$ (5..200 chars)."
+            "id must match proc:<id>, app:<version_id> (5..200 chars), or curated:<slug> (9..128 chars)."
+        )
+    return template_id.strip()
+
+
+def _validate_curated_template_id(template_id: str) -> str:
+    if not isinstance(template_id, str) or not is_valid_curated_template_id(
+        template_id
+    ):
+        raise ValueError(
+            "template_id must match ^curated:[a-z0-9]+(?:-[a-z0-9]+)*$ (9..128 chars)."
         )
     return template_id.strip()
 
@@ -801,6 +918,41 @@ class DosLawClient:
         self, id: str, *, as_of_date: str | None = None
     ) -> TemplateDetail:
         return self.get_template_by_id(id, as_of_date=as_of_date)
+
+    def download_template_docx(self, template_id: str) -> DownloadTemplateDocxResult:
+        validated_id = _validate_curated_template_id(template_id)
+        encoded = urllib.parse.quote(validated_id, safe="")
+        path = f"/templates/{encoded}/docx"
+        url = f"{self._base_url}{path}"
+        headers: dict[str, str] = {
+            "Authorization": f"Bearer {self._api_key}",
+            "Accept": f"{DEFAULT_DOCX_CONTENT_TYPE}, application/json",
+        }
+        attempt = 0
+        while True:
+            response = self._transport("GET", url, headers, None, self._timeout)
+            lower_headers = {k.lower(): v for k, v in response.headers.items()}
+            if 200 <= response.status < 300:
+                return _build_docx_result(response, lower_headers)
+
+            raw_retry_after = lower_headers.get("retry-after")
+            retry_after_seconds: int | None = None
+            if isinstance(raw_retry_after, str) and raw_retry_after.strip().isdigit():
+                retry_after_seconds = int(raw_retry_after.strip())
+
+            if response.status in (429, 503) and attempt < self._max_retries:
+                delay = _compute_retry_delay_seconds(
+                    attempt,
+                    retry_after_seconds,
+                    self._retry_base_delay,
+                    self._retry_max_delay,
+                )
+                if delay is not None:
+                    self._sleep(delay)
+                    attempt += 1
+                    continue
+
+            raise _build_api_error(response, path, lower_headers, retry_after_seconds)
 
     def get_article(
         self, *, node_uri: str, as_of_date: str | None = None

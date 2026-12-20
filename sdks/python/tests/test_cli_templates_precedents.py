@@ -2,8 +2,10 @@ from __future__ import annotations
 
 import io
 import json
+import tempfile
 import unittest
 import urllib.parse
+from pathlib import Path
 from typing import Any, Mapping
 
 from dos_law.cli import run_cli
@@ -136,6 +138,7 @@ class TemplatesOfflineValidatorTests(unittest.TestCase):
         for tid, expected_source in (
             ("proc:1.002345_form-01", "procedure_attachment"),
             ("  app:vn-tt-2021-01.form-2  ", "statutory_appendix"),
+            ("  curated:hop-dong-lao-dong  ", "curated_contract"),
         ):
             out, err = io.StringIO(), io.StringIO()
             code = run_cli(
@@ -165,7 +168,16 @@ class TemplatesOfflineValidatorTests(unittest.TestCase):
         self.assertIn("procedure_attachment", out.getvalue())
 
     def test_validate_id_invalid_offline(self) -> None:
-        for bad_id in ("bad:12345", "proc:", "proc:../etc/passwd", "app:a/b", ""):
+        for bad_id in (
+            "bad:12345",
+            "proc:",
+            "proc:../etc/passwd",
+            "app:a/b",
+            "curated:",
+            "curated:Bad-Case",
+            "curated:a--b",
+            "",
+        ):
             out, err = io.StringIO(), io.StringIO()
             code = run_cli(
                 ["templates", "--validate-id", bad_id, "--json"],
@@ -747,6 +759,205 @@ class TemplatesAndPrecedentsLiveMockTests(unittest.TestCase):
             self.assertEqual(code_b, 1)
             self.assertNotIn(secret, err_b.getvalue())
             self.assertIn("[REDACTED]", err_b.getvalue())
+
+    def test_templates_curated_source_type_and_docx_cli(self) -> None:
+        docx_bytes = b"PK\x03\x04\xff\xfe\x80\x00curated-docx-payload"
+        secret = "dos_sk_docx_cli_secret_445566"
+        captured_urls: list[str] = []
+
+        def transport(
+            method: str,
+            url: str,
+            headers: Mapping[str, str],
+            body: bytes | None,
+            timeout: float,
+        ) -> HttpResponse:
+            captured_urls.append(url)
+            parsed = urllib.parse.urlparse(url)
+            if parsed.path.endswith("/curated%3Aforbidden/docx"):
+                return _json_response(
+                    401,
+                    {
+                        "error": {
+                            "code": "UNAUTHORIZED",
+                            "message": f"Denied for {secret}",
+                        }
+                    },
+                )
+            if parsed.path.endswith("/docx"):
+                return HttpResponse(
+                    status=200,
+                    headers={
+                        "Content-Type": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+                        "Content-Disposition": 'attachment; filename="hop-dong-lao-dong.docx"',
+                        "X-Request-Id": "req_cli_docx_1",
+                    },
+                    body=docx_bytes,
+                )
+            return _json_response(
+                200,
+                {
+                    **SAMPLE_TEMPLATES_LIST,
+                    "counts_by_source": {
+                        "all": 39,
+                        "curated_contract": 38,
+                        "procedure": 1,
+                        "appendix": 0,
+                    },
+                },
+            )
+
+        # --source-type curated_contract
+        out_list, err_list = io.StringIO(), io.StringIO()
+        code = run_cli(
+            [
+                "templates",
+                "--source-type",
+                "curated_contract",
+                "--base-url",
+                "http://127.0.0.1:9999",
+            ],
+            env={"DOS_API_KEY": secret},
+            stdout=out_list,
+            stderr=err_list,
+            transport=transport,
+        )
+        self.assertEqual(code, 0, err_list.getvalue())
+        self.assertIn("curated_contract=38", out_list.getvalue())
+        self.assertIn("source_type=curated_contract", captured_urls[-1])
+
+        # --docx writes raw binary bytes, refuses overwrite without --force, overwrites with --force
+        with tempfile.TemporaryDirectory() as tmpdir:
+            target = Path(tmpdir) / "nested" / "contract.docx"
+            out_dl, err_dl = io.StringIO(), io.StringIO()
+            code = run_cli(
+                [
+                    "templates",
+                    "--docx",
+                    "curated:hop-dong-lao-dong",
+                    "--out",
+                    str(target),
+                    "--json",
+                    "--base-url",
+                    "http://127.0.0.1:9999",
+                ],
+                env={"DOS_API_KEY": secret},
+                stdout=out_dl,
+                stderr=err_dl,
+                transport=transport,
+            )
+            self.assertEqual(code, 0, err_dl.getvalue())
+            self.assertEqual(target.read_bytes(), docx_bytes)
+            payload = json.loads(out_dl.getvalue())
+            self.assertTrue(payload["ok"])
+            self.assertEqual(payload["id"], "curated:hop-dong-lao-dong")
+            self.assertEqual(payload["bytes"], len(docx_bytes))
+            self.assertEqual(payload["filename"], "hop-dong-lao-dong.docx")
+            self.assertEqual(payload["request_id"], "req_cli_docx_1")
+
+            # Existing file without --force fails before network call
+            out_exists, err_exists = io.StringIO(), io.StringIO()
+            code_exists = run_cli(
+                [
+                    "templates",
+                    "--docx",
+                    "curated:hop-dong-lao-dong",
+                    "--out",
+                    str(target),
+                    "--base-url",
+                    "http://127.0.0.1:9999",
+                ],
+                env={"DOS_API_KEY": secret},
+                stdout=out_exists,
+                stderr=err_exists,
+                transport=_fail_if_network_called,
+            )
+            self.assertEqual(code_exists, 1)
+            self.assertIn("already exists", err_exists.getvalue())
+
+            # Existing file with --force succeeds in human mode
+            out_force, err_force = io.StringIO(), io.StringIO()
+            code_force = run_cli(
+                [
+                    "templates",
+                    "--docx",
+                    "curated:hop-dong-lao-dong",
+                    "--out",
+                    str(target),
+                    "--force",
+                    "--base-url",
+                    "http://127.0.0.1:9999",
+                ],
+                env={"DOS_API_KEY": secret},
+                stdout=out_force,
+                stderr=err_force,
+                transport=transport,
+            )
+            self.assertEqual(code_force, 0, err_force.getvalue())
+            self.assertIn("Downloaded curated:hop-dong-lao-dong", out_force.getvalue())
+
+            # Directory target rejected
+            out_dir, err_dir = io.StringIO(), io.StringIO()
+            code_dir = run_cli(
+                [
+                    "templates",
+                    "--docx",
+                    "curated:hop-dong-lao-dong",
+                    "--out",
+                    tmpdir,
+                    "--base-url",
+                    "http://127.0.0.1:9999",
+                ],
+                env={"DOS_API_KEY": secret},
+                stdout=out_dir,
+                stderr=err_dir,
+                transport=_fail_if_network_called,
+            )
+            self.assertEqual(code_dir, 1)
+            self.assertIn("directory", err_dir.getvalue())
+
+        # Secret redaction on --docx API error
+        for extra in ([], ["--json"]):
+            out_err, err_err = io.StringIO(), io.StringIO()
+            code_err = run_cli(
+                [
+                    "templates",
+                    "--docx",
+                    "curated:forbidden",
+                    "--api-key",
+                    secret,
+                    "--base-url",
+                    "http://127.0.0.1:9999",
+                    *extra,
+                ],
+                env={},
+                stdout=out_err,
+                stderr=err_err,
+                transport=transport,
+            )
+            self.assertEqual(code_err, 1)
+            combined = out_err.getvalue() + err_err.getvalue()
+            self.assertNotIn(secret, combined)
+            self.assertIn("[REDACTED]", combined)
+
+        # Invalid --docx combinations rejected offline
+        for bad_argv in (
+            ["templates", "--docx", "proc:1.002345_form-01"],
+            ["templates", "--docx", "curated:hop-dong", "--id", "proc:1.002345_form-01"],
+            ["templates", "--docx", "curated:hop-dong", "--status", "valid"],
+            ["templates", "--out", "out.docx"],
+            ["templates", "--force"],
+        ):
+            out_b, err_b = io.StringIO(), io.StringIO()
+            code_b = run_cli(
+                bad_argv,
+                env={},
+                stdout=out_b,
+                stderr=err_b,
+                transport=_fail_if_network_called,
+            )
+            self.assertEqual(code_b, 1, f"Expected exit 1 for {bad_argv}")
+            self.assertIn("Error:", err_b.getvalue())
 
 
 if __name__ == "__main__":
