@@ -612,14 +612,16 @@ function formatTemplateItemContainer(
   }
 
   const facts: Array<{ title: string; value: string }> = [
-    { title: "Mã biểu mẫu", value: safeId },
+    { title: "Mã biểu mẫu", value: truncatePlainText(safeId, 128) },
     { title: "Trạng thái", value: statusLabel },
     { title: "Nguồn", value: sourceLabel },
-    { title: "Lĩnh vực", value: safeDomain },
+    { title: "Lĩnh vực", value: truncatePlainText(safeDomain, 64) },
     ...(safeLegalBasis
       ? [{ title: "Căn cứ pháp lý", value: truncatePlainText(safeLegalBasis, 80) }]
       : []),
-    ...(item.language ? [{ title: "Ngôn ngữ", value: item.language }] : []),
+    ...(item.language
+      ? [{ title: "Ngôn ngữ", value: truncatePlainText(item.language, 16) }]
+      : []),
   ];
 
   const items: AdaptiveCardElement[] = [
@@ -736,16 +738,25 @@ function renderTemplateDetailCard(
   }
 
   const facts: Array<{ title: string; value: string }> = [
-    { title: "Mã biểu mẫu", value: safeId },
+    { title: "Mã biểu mẫu", value: truncatePlainText(safeId, 128) },
     { title: "Trạng thái", value: statusLabel },
     { title: "Nguồn", value: sourceLabel },
-    { title: "Lĩnh vực", value: safeDomain },
-    { title: "Mốc thời gian", value: template.as_of_date },
-    ...(safeFormCode ? [{ title: "Mã hiệu", value: safeFormCode }] : []),
-    ...(safeIssuingBody
-      ? [{ title: "Cơ quan ban hành", value: safeIssuingBody }]
+    { title: "Lĩnh vực", value: truncatePlainText(safeDomain, 64) },
+    { title: "Mốc thời gian", value: truncatePlainText(template.as_of_date, 32) },
+    ...(safeFormCode
+      ? [{ title: "Mã hiệu", value: truncatePlainText(safeFormCode, 64) }]
       : []),
-    ...(template.language ? [{ title: "Ngôn ngữ", value: template.language }] : []),
+    ...(safeIssuingBody
+      ? [
+          {
+            title: "Cơ quan ban hành",
+            value: truncatePlainText(safeIssuingBody, 100),
+          },
+        ]
+      : []),
+    ...(template.language
+      ? [{ title: "Ngôn ngữ", value: truncatePlainText(template.language, 16) }]
+      : []),
   ];
   body.push({ type: "FactSet", facts });
 
@@ -911,7 +922,7 @@ export function renderTeamsCommandCard(
               "• `@LuatBot /tra hóa đơn điện tử khởi tạo từ máy tính tiền`",
               "• `@LuatBot /hieuluc vn/nd/2020/123-nd-cp/art-10/cl-2 2026-07-01`",
               "• `@LuatBot /xacminh Điều 10 123/2020/NĐ-CP | Hóa đơn điện tử phải có chữ ký số`",
-              "• `@LuatBot /bieumau đăng ký doanh nghiệp` hoặc `@LuatBot /bieumau proc:1.000123:0`",
+              "• `@LuatBot /bieumau đăng ký doanh nghiệp` hoặc `@LuatBot /bieumau proc:1.000123-mau-01`",
               "• `@LuatBot /hopdong lao động` hoặc `@LuatBot /hopdong curated:hop-dong-lao-dong`",
             ].join("\n\n"),
             wrap: true,
@@ -955,7 +966,7 @@ export function renderTeamsCommandCard(
         xacminh:
           "**Cách dùng `/xacminh`:** Nhập số hiệu văn bản / điều khoản hoặc ngăn cách bằng dấu `|` để kiểm chứng nhận định.\n\nVí dụ: `/xacminh Điều 10 123/2020/NĐ-CP | Hóa đơn điện tử phải có chữ ký số`",
         bieumau:
-          "**Cách dùng `/bieumau`:** Nhập từ khóa tìm kiếm hoặc mã biểu mẫu (`proc:...`, `app:...`, `curated:...`).\n\nVí dụ: `/bieumau đăng ký doanh nghiệp` hoặc `/bieumau proc:1.000123:0`",
+          "**Cách dùng `/bieumau`:** Nhập từ khóa tìm kiếm hoặc mã biểu mẫu (`proc:...`, `app:...`, `curated:...`).\n\nVí dụ: `/bieumau đăng ký doanh nghiệp` hoặc `/bieumau proc:1.000123-mau-01`",
         hopdong:
           "**Cách dùng `/hopdong`:** Nhập từ khóa hợp đồng hoặc mã `curated:<slug>`.\n\nVí dụ: `/hopdong lao động` hoặc `/hopdong curated:hop-dong-lao-dong`",
       };

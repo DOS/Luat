@@ -807,7 +807,7 @@ export function renderDiscordCommandResponse(
                     "• `/luat tra query:hóa đơn điện tử khởi tạo từ máy tính tiền`",
                     "• `/luat hieuluc target:vn/nd/2020/123-nd-cp/art-10/cl-2 as_of_date:2026-07-01`",
                     "• `/luat xacminh citation:Điều 10 123/2020/NĐ-CP claim:Hóa đơn điện tử phải có chữ ký số`",
-                    "• `/luat bieumau query:đăng ký doanh nghiệp` hoặc `/luat bieumau query:proc:1.000123:0`",
+                    "• `/luat bieumau query:đăng ký doanh nghiệp` hoặc `/luat bieumau query:proc:1.000123-mau-01`",
                     "• `/luat hopdong query:lao động` hoặc `/luat hopdong query:curated:hop-dong-lao-dong`",
                     `• Tài liệu API & MCP: ${formatDiscordLink(LUAT_API_MCP_URL, "luat.app/api-mcp")}`,
                   ].join("\n")
@@ -828,7 +828,7 @@ export function renderDiscordCommandResponse(
         xacminh:
           "Nhập số hiệu văn bản / điều khoản vào `citation` và tùy chọn `claim` (hoặc phân tách bằng dấu `|`).\nVí dụ: `/luat xacminh citation:Điều 10 123/2020/NĐ-CP | Hóa đơn điện tử phải có chữ ký số`",
         bieumau:
-          "Nhập từ khóa tìm kiếm hoặc mã biểu mẫu (`proc:...`, `app:...`, `curated:...`) vào `query`.\nVí dụ: `/luat bieumau query:đăng ký doanh nghiệp` hoặc `/luat bieumau query:proc:1.000123:0`",
+          "Nhập từ khóa tìm kiếm hoặc mã biểu mẫu (`proc:...`, `app:...`, `curated:...`) vào `query`.\nVí dụ: `/luat bieumau query:đăng ký doanh nghiệp` hoặc `/luat bieumau query:proc:1.000123-mau-01`",
         hopdong:
           "Nhập từ khóa hợp đồng hoặc mã `curated:<slug>` vào `query`.\nVí dụ: `/luat hopdong query:lao động` hoặc `/luat hopdong query:curated:hop-dong-lao-dong`",
       };

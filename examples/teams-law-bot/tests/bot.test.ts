@@ -1059,6 +1059,7 @@ test("Teams /bieumau & /hopdong Adaptive Card v1.4 commands, gov URL sanitizatio
     { command: "hopdong", args: "dịch vụ", recognized: true }
   );
 
+  assert.equal(isValidTemplateId("proc:1.000123-mau-01"), true);
   assert.equal(isValidTemplateId("proc:1.000123"), true);
   assert.equal(isValidTemplateId("app:vn_nd_2020_123"), true);
   assert.equal(isValidTemplateId("curated:hop-dong-lao-dong"), true);

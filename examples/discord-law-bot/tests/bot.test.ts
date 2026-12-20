@@ -1320,6 +1320,7 @@ test("Discord /bieumau & /hopdong commands, official gov URL sanitization, and p
   );
 
   // 2. Template ID & Curated ID validation
+  assert.equal(isValidTemplateId("proc:1.000123-mau-01"), true);
   assert.equal(isValidTemplateId("proc:1.000123"), true);
   assert.equal(isValidTemplateId("app:vn_nd_2020_123"), true);
   assert.equal(isValidTemplateId("curated:hop-dong-lao-dong"), true);
