@@ -1315,3 +1315,125 @@ export interface CaseLawSearchOutput {
 export interface GetCaseLawPrecedentInput {
   slug: string;
 }
+
+// Official Legal Templates & Forms (/v1/law/templates)
+// (synced 1:1 with DOS/DOS.AI#11333)
+
+export const TEMPLATE_SOURCE_TYPES = [
+  "procedure_attachment",
+  "statutory_appendix",
+] as const;
+export type TemplateSourceType = (typeof TEMPLATE_SOURCE_TYPES)[number];
+
+export const TEMPLATE_SOURCE_FILTERS = [
+  "all",
+  "procedure",
+  "appendix",
+] as const;
+export type TemplateSourceFilter = (typeof TEMPLATE_SOURCE_FILTERS)[number];
+
+export const TEMPLATE_EFFECTIVENESS_STATUSES = [
+  "valid",
+  "amended",
+  "expired",
+  "not_yet_effective",
+  "unknown",
+] as const;
+export type TemplateEffectivenessStatus =
+  (typeof TEMPLATE_EFFECTIVENESS_STATUSES)[number];
+
+export const TEMPLATE_STATUS_FILTERS = [
+  "all",
+  "valid",
+  "amended",
+  "expired",
+] as const;
+export type TemplateStatusFilter = (typeof TEMPLATE_STATUS_FILTERS)[number];
+
+export const TEMPLATE_FILE_TYPES = ["docx", "doc", "pdf", "html"] as const;
+export type TemplateFileType = (typeof TEMPLATE_FILE_TYPES)[number];
+
+export interface TemplateItem {
+  id: string;
+  title: string;
+  form_code: string | null;
+  source_type: TemplateSourceType;
+  domain: string;
+  issuing_body: string | null;
+  legal_basis_doc_uri: string | null;
+  legal_basis_doc_number: string | null;
+  effectiveness_status: TemplateEffectivenessStatus;
+  download_url: string | null;
+  file_type: TemplateFileType | null;
+  reader_node_uri: string | null;
+  procedure_code: string | null;
+  procedure_slug?: string | null;
+  procedure_name?: string | null;
+  updated_at: string;
+}
+
+export interface TemplatePagination {
+  page: number;
+  limit: number;
+  total_items: number;
+  total_pages: number;
+}
+
+export interface TemplateListFilters {
+  q: string | null;
+  domain: string | null;
+  source_type: TemplateSourceFilter;
+  status: TemplateStatusFilter;
+}
+
+export interface TemplateCountsBySource {
+  all: number;
+  procedure: number;
+  appendix: number;
+}
+
+export interface TemplatesListResponse {
+  items: TemplateItem[];
+  pagination: TemplatePagination;
+  as_of_date: string;
+  filters: TemplateListFilters;
+  counts_by_source?: TemplateCountsBySource;
+  available_domains: string[];
+}
+
+export interface TemplateLegalBasis {
+  doc_uri: string;
+  doc_number: string;
+  doc_title: string;
+  effectiveness_status: TemplateEffectivenessStatus;
+}
+
+export interface TemplateDetail extends TemplateItem {
+  as_of_date: string;
+  file_name: string | null;
+  component_name: string | null;
+  preview_text: string | null;
+  legal_bases: TemplateLegalBasis[];
+  source_url: string | null;
+}
+
+export interface ListTemplatesParams {
+  q?: string;
+  domain?: string;
+  source_type?: TemplateSourceFilter;
+  status?: TemplateStatusFilter;
+  as_of_date?: string;
+  page?: number;
+  limit?: number;
+}
+
+export type SearchTemplatesInput = ListTemplatesParams;
+
+export interface GetTemplateOptions {
+  as_of_date?: string;
+}
+
+export interface GetTemplateInput {
+  id: string;
+  as_of_date?: string;
+}

@@ -4,6 +4,8 @@ import {
   buildCheckBusinessRiskPayload,
   buildCheckInvoiceVendorRiskPayload,
   buildGetCaseLawPrecedentPayload,
+  buildGetTemplatePayload,
+  buildListTemplatesPayload,
   buildSearchLawsPayload,
   buildSubscribeChangesPayload,
   computeRetryDelayMs,
@@ -22,7 +24,9 @@ import type {
   GetLawAsOfParams,
   GetRecentChangesParams,
   GetRelatedLawsParams,
+  GetTemplateInput,
   GetWikiTopicParams,
+  ListTemplatesParams,
   McpToolCallResult,
   SearchLawsParams,
   SubscribeChangesParams,
@@ -34,6 +38,12 @@ export const CASE_LAW_MCP_TOOL_NAMES = [
   "get_precedent",
 ] as const;
 export type CaseLawMcpToolName = (typeof CASE_LAW_MCP_TOOL_NAMES)[number];
+
+export const TEMPLATES_MCP_TOOL_NAMES = [
+  "search_templates",
+  "get_template",
+] as const;
+export type TemplatesMcpToolName = (typeof TEMPLATES_MCP_TOOL_NAMES)[number];
 
 const NON_RETRYABLE_MCP_TOOLS: ReadonlySet<string> = new Set([
   "subscribe_changes",
@@ -392,5 +402,15 @@ export class DosLawMcpClient {
   async getPrecedent(input: GetCaseLawPrecedentInput) {
     const payload = buildGetCaseLawPrecedentPayload(input);
     return this.callTool("get_precedent", { ...payload });
+  }
+
+  async searchTemplates(input?: ListTemplatesParams) {
+    const payload = buildListTemplatesPayload(input);
+    return this.callTool("search_templates", { ...payload });
+  }
+
+  async getTemplate(input: GetTemplateInput) {
+    const payload = buildGetTemplatePayload(input);
+    return this.callTool("get_template", { ...payload });
   }
 }

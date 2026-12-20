@@ -249,3 +249,82 @@ export function isValidCaseLawSlug(slug: string): boolean {
     CASE_LAW_SLUG_REGEX.test(trimmed)
   );
 }
+
+export const TEMPLATE_ID_RE = /^(?:proc|app):[A-Za-z0-9][A-Za-z0-9._-]{0,190}$/;
+
+const OFFICIAL_GOV_HOSTNAME_RE =
+  /^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+(?:gov\.vn|vbpl\.vn|quochoi\.vn)$|^(?:vbpl\.vn|quochoi\.vn)$/;
+
+const ASCII_CONTROL_RE = /[\u0000-\u001f\u007f]/;
+const WHITESPACE_RE = /\s/;
+const MAX_OFFICIAL_GOV_URL_LENGTH = 2048;
+
+export function isValidTemplateId(id: string): boolean {
+  if (typeof id !== "string") {
+    return false;
+  }
+  const trimmed = id.trim();
+  return (
+    trimmed.length >= 5 &&
+    trimmed.length <= 200 &&
+    TEMPLATE_ID_RE.test(trimmed)
+  );
+}
+
+/**
+ * Sanitizes and validates an official Vietnamese government download/source URL.
+ * Allows HTTPS-only URLs up to 2048 chars with no ASCII control chars or whitespace,
+ * no embedded credentials, default port (empty or 443), and hostname strictly matching
+ * `*.gov.vn`, `vbpl.vn`, or `quochoi.vn`. Returns `null` if invalid.
+ */
+export function sanitizeOfficialGovDownloadUrl(
+  raw: string | null | undefined
+): string | null {
+  if (typeof raw !== "string") {
+    return null;
+  }
+  if (ASCII_CONTROL_RE.test(raw)) {
+    return null;
+  }
+  const trimmed = raw.trim();
+  if (
+    trimmed.length === 0 ||
+    trimmed.length > MAX_OFFICIAL_GOV_URL_LENGTH ||
+    WHITESPACE_RE.test(trimmed)
+  ) {
+    return null;
+  }
+
+  let parsed: URL;
+  try {
+    parsed = new URL(trimmed);
+  } catch {
+    return null;
+  }
+
+  if (parsed.protocol !== "https:") {
+    return null;
+  }
+  if (parsed.username !== "" || parsed.password !== "") {
+    return null;
+  }
+  if (parsed.port !== "" && parsed.port !== "443") {
+    return null;
+  }
+
+  const hostname = parsed.hostname.toLowerCase();
+  if (!OFFICIAL_GOV_HOSTNAME_RE.test(hostname)) {
+    return null;
+  }
+
+  const normalized = parsed.toString();
+  if (
+    normalized.length > MAX_OFFICIAL_GOV_URL_LENGTH ||
+    ASCII_CONTROL_RE.test(normalized) ||
+    WHITESPACE_RE.test(normalized)
+  ) {
+    return null;
+  }
+
+  return normalized;
+}

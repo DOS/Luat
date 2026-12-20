@@ -3,11 +3,14 @@ import {
   isValidCanonicalUri,
   isValidCaseLawSlug,
   isValidDocumentUri,
+  isValidTemplateId,
 } from "./uri.js";
 import {
   CASE_LAW_DOMAINS,
   CASE_LAW_STATUSES,
   INVOICE_TYPES,
+  TEMPLATE_SOURCE_FILTERS,
+  TEMPLATE_STATUS_FILTERS,
   WATCH_DELIVERY_MODES,
   WATCH_SUBSCRIPTION_SCOPES,
   type AddMstWatchlistItemInput,
@@ -52,6 +55,8 @@ import {
   type GetRecentChangesResponse,
   type GetRelatedLawsParams,
   type GetRelatedLawsResponse,
+  type GetTemplateInput,
+  type GetTemplateOptions,
   type GetWikiTopicParams,
   type GetWikiTopicResponse,
   type InvoiceType,
@@ -61,11 +66,16 @@ import {
   type LawErrorCode,
   type ListMstWatchlistQuery,
   type ListMstWatchlistResponse,
+  type ListTemplatesParams,
   type ListWatchSubscriptionsResponse,
   type SearchInScope,
   type SearchLawsParams,
   type SubscribeChangesParams,
   type SubscribeChangesResponse,
+  type TemplateDetail,
+  type TemplateSourceFilter,
+  type TemplatesListResponse,
+  type TemplateStatusFilter,
   type TenantAnnotation,
   type VerifyCitationParams,
   type VerifyCitationResponse,
@@ -102,6 +112,12 @@ const WATCH_DELIVERY_MODE_SET: ReadonlySet<string> = new Set(
 const INVOICE_TYPE_SET: ReadonlySet<string> = new Set(INVOICE_TYPES);
 const CASE_LAW_DOMAIN_SET: ReadonlySet<string> = new Set(CASE_LAW_DOMAINS);
 const CASE_LAW_STATUS_SET: ReadonlySet<string> = new Set(CASE_LAW_STATUSES);
+const TEMPLATE_SOURCE_FILTER_SET: ReadonlySet<string> = new Set(
+  TEMPLATE_SOURCE_FILTERS
+);
+const TEMPLATE_STATUS_FILTER_SET: ReadonlySet<string> = new Set(
+  TEMPLATE_STATUS_FILTERS
+);
 const ENTITY_TYPE_SET: ReadonlySet<string> = new Set([
   "sme",
   "hkd",
@@ -781,6 +797,149 @@ export function buildGetCaseLawPrecedentPayload(
   };
 }
 
+/**
+ * Validates and normalizes an Official Legal Template identifier (`proc:...` or `app:...`, length 5..200).
+ */
+export function validateTemplateId(id: string): string {
+  if (typeof id !== "string" || !isValidTemplateId(id)) {
+    throw new RangeError(
+      "id must be a valid template ID matching /^(?:proc|app):[A-Za-z0-9][A-Za-z0-9._-]{0,190}$/ (length 5..200)."
+    );
+  }
+  return id.trim();
+}
+
+/**
+ * Validates and constructs a normalized `ListTemplatesParams` payload for REST/MCP.
+ */
+export function buildListTemplatesPayload(
+  params?: ListTemplatesParams
+): ListTemplatesParams {
+  if (params === undefined) {
+    return {};
+  }
+  if (params === null || typeof params !== "object" || Array.isArray(params)) {
+    throw new RangeError("listTemplates requires a params object.");
+  }
+
+  let q: string | undefined;
+  if (params.q !== undefined) {
+    if (typeof params.q !== "string") {
+      throw new RangeError("q must be a non-empty string of length 1..200.");
+    }
+    const trimmedQ = params.q.trim();
+    if (trimmedQ.length < 1 || trimmedQ.length > 200) {
+      throw new RangeError(
+        "q must be between 1 and 200 non-whitespace characters."
+      );
+    }
+    q = trimmedQ;
+  }
+
+  let domain: string | undefined;
+  if (params.domain !== undefined) {
+    if (typeof params.domain !== "string") {
+      throw new RangeError(
+        "domain must be a non-empty string of length 1..160."
+      );
+    }
+    const trimmedDomain = params.domain.trim();
+    if (trimmedDomain.length < 1 || trimmedDomain.length > 160) {
+      throw new RangeError(
+        "domain must be between 1 and 160 non-whitespace characters."
+      );
+    }
+    domain = trimmedDomain;
+  }
+
+  let sourceType: TemplateSourceFilter | undefined;
+  if (params.source_type !== undefined) {
+    if (
+      typeof params.source_type !== "string" ||
+      !TEMPLATE_SOURCE_FILTER_SET.has(params.source_type)
+    ) {
+      throw new RangeError(
+        `Invalid source_type: ${String(params.source_type)}. Expected one of ${TEMPLATE_SOURCE_FILTERS.join(", ")}.`
+      );
+    }
+    sourceType = params.source_type;
+  }
+
+  let status: TemplateStatusFilter | undefined;
+  if (params.status !== undefined) {
+    if (
+      typeof params.status !== "string" ||
+      !TEMPLATE_STATUS_FILTER_SET.has(params.status)
+    ) {
+      throw new RangeError(
+        `Invalid status: ${String(params.status)}. Expected one of ${TEMPLATE_STATUS_FILTERS.join(", ")}.`
+      );
+    }
+    status = params.status;
+  }
+
+  let asOfDate: string | undefined;
+  if (params.as_of_date !== undefined) {
+    asOfDate = validateIsoDate(params.as_of_date, "as_of_date");
+  }
+
+  let page: number | undefined;
+  if (params.page !== undefined) {
+    if (
+      typeof params.page !== "number" ||
+      !Number.isInteger(params.page) ||
+      params.page < 1 ||
+      params.page > 1000
+    ) {
+      throw new RangeError("page must be an integer between 1 and 1000.");
+    }
+    page = params.page;
+  }
+
+  let limit: number | undefined;
+  if (params.limit !== undefined) {
+    if (
+      typeof params.limit !== "number" ||
+      !Number.isInteger(params.limit) ||
+      params.limit < 1 ||
+      params.limit > 100
+    ) {
+      throw new RangeError("limit must be an integer between 1 and 100.");
+    }
+    limit = params.limit;
+  }
+
+  return {
+    ...(q !== undefined ? { q } : {}),
+    ...(domain !== undefined ? { domain } : {}),
+    ...(sourceType !== undefined ? { source_type: sourceType } : {}),
+    ...(status !== undefined ? { status } : {}),
+    ...(asOfDate !== undefined ? { as_of_date: asOfDate } : {}),
+    ...(page !== undefined ? { page } : {}),
+    ...(limit !== undefined ? { limit } : {}),
+  };
+}
+
+/**
+ * Validates and constructs a normalized `GetTemplateInput` payload for MCP.
+ */
+export function buildGetTemplatePayload(
+  input: GetTemplateInput
+): GetTemplateInput {
+  if (input === null || typeof input !== "object" || Array.isArray(input)) {
+    throw new RangeError("getTemplate requires an input object with id.");
+  }
+  const id = validateTemplateId(input.id);
+  const asOfDate =
+    input.as_of_date !== undefined
+      ? validateIsoDate(input.as_of_date, "as_of_date")
+      : undefined;
+  return {
+    id,
+    ...(asOfDate !== undefined ? { as_of_date: asOfDate } : {}),
+  };
+}
+
 export class DosLawApiError extends Error {
   readonly status: number;
   readonly code?: LawErrorCode | string;
@@ -1364,5 +1523,47 @@ export class DosLawClient {
       `/case-law/${encodeURIComponent(normalizedSlug)}`,
       { retryable: true }
     );
+  }
+
+  async listTemplates(
+    params?: ListTemplatesParams
+  ): Promise<TemplatesListResponse> {
+    const payload = buildListTemplatesPayload(params);
+    return this.request<TemplatesListResponse>("GET", "/templates", {
+      query: { ...payload },
+      retryable: true,
+    });
+  }
+
+  async getTemplate(
+    id: string,
+    options?: GetTemplateOptions
+  ): Promise<TemplateDetail> {
+    const normalizedId = validateTemplateId(id);
+    if (
+      options !== undefined &&
+      (options === null || typeof options !== "object" || Array.isArray(options))
+    ) {
+      throw new RangeError("getTemplate options must be an object.");
+    }
+    const asOfDate =
+      options?.as_of_date !== undefined
+        ? validateIsoDate(options.as_of_date, "as_of_date")
+        : undefined;
+    return this.request<TemplateDetail>(
+      "GET",
+      `/templates/${encodeURIComponent(normalizedId)}`,
+      {
+        query: asOfDate !== undefined ? { as_of_date: asOfDate } : undefined,
+        retryable: true,
+      }
+    );
+  }
+
+  async getTemplateById(
+    id: string,
+    options?: GetTemplateOptions
+  ): Promise<TemplateDetail> {
+    return this.getTemplate(id, options);
   }
 }
