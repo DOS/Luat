@@ -25,8 +25,8 @@
         "Authorization": "Bearer ${DOS_API_KEY}",
         "MCP-Protocol-Version": "2025-03-26"
       },
-      "timeout_seconds": 30,
-      "sse_read_timeout_seconds": 300
+      "timeout": 30,
+      "sse_read_timeout": 300
     }
   },
   "authentication": {

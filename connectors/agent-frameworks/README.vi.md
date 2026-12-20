@@ -29,6 +29,7 @@ pip install langgraph langchain-mcp-adapters
 
 ```python
 import asyncio
+from datetime import timedelta
 import json
 import os
 from pathlib import Path
@@ -37,15 +38,26 @@ from langchain_mcp_adapters.client import MultiServerMCPClient
 cfg = json.loads(
     Path("connectors/agent-frameworks/langgraph-mcp.json").read_text(encoding="utf-8")
 )
-server = cfg["servers"]["dos_law"]
-server["headers"]["Authorization"] = f"Bearer {os.environ['DOS_API_KEY']}"
+server = dict(cfg["servers"]["dos_law"])
+server["headers"] = {
+    **server["headers"],
+    "Authorization": f"Bearer {os.environ['DOS_API_KEY']}",
+}
+server["timeout"] = timedelta(seconds=server["timeout"])
+server["sse_read_timeout"] = timedelta(seconds=server["sse_read_timeout"])
+require_approval = set(cfg["approval_policy"]["require_approval_tools"])
 
 
 async def main() -> None:
     client = MultiServerMCPClient({"dos_law": server})
-    tools = await client.get_tools()
-    print(f"Đã tải {len(tools)} công cụ DOS Legal Core")
-    # Yêu cầu phê duyệt từ người dùng qua LangGraph interrupt() / HumanInTheLoopMiddleware trước khi gọi `subscribe_changes`
+    all_tools = await client.get_tools()
+    # Mặc định kiểm soát chặt: loại trừ công cụ ghi (`subscribe_changes`) khỏi luồng tự động
+    safe_tools = [t for t in all_tools if t.name not in require_approval]
+    approval_gated_tools = [t for t in all_tools if t.name in require_approval]
+    print(
+        f"Đã tải {len(safe_tools)} công cụ chỉ đọc; "
+        f"{len(approval_gated_tools)} công cụ yêu cầu phê duyệt qua LangGraph interrupt()"
+    )
 
 
 asyncio.run(main())
@@ -84,10 +96,15 @@ server_params = StreamableHttpServerParams(
 
 
 async def main() -> None:
+    require_approval = set(cfg["approval_policy"]["require_approval_tools"])
     async with McpWorkbench(server_params) as workbench:
         tools = await workbench.list_tools()
-        print(f"Đã tải {len(tools)} công cụ DOS Legal Core")
-        # Yêu cầu xác nhận rõ ràng của người dùng trước khi gọi `subscribe_changes`
+        # Mặc định kiểm soát chặt: chỉ tự động cấp các công cụ chỉ đọc; khóa `subscribe_changes` chờ người dùng xác nhận
+        safe_tools = [t for t in tools if t["name"] not in require_approval]
+        print(
+            f"Đã tải {len(safe_tools)} công cụ tự động phê duyệt "
+            f"({len(tools) - len(safe_tools)} công cụ ghi yêu cầu xác nhận rõ ràng của người dùng)"
+        )
 
 
 asyncio.run(main())
@@ -121,12 +138,14 @@ server_info = StreamableHttpServerInfo(
     timeout=info_cfg["timeout"],
 )
 
+# Mặc định kiểm soát chặt: chỉ nạp 17 công cụ chỉ đọc tự động phê duyệt.
+# Khi muốn bật `subscribe_changes`, truyền `cfg["toolset"]["tool_names"]` và gắn
+# Haystack ConfirmationStrategy (ví dụ: BlockingConfirmationStrategy) cho `subscribe_changes`.
 toolset = MCPToolset(
     server_info=server_info,
-    tool_names=cfg["toolset"]["tool_names"],
+    tool_names=cfg["approval_policy"]["auto_approved_tools"],
     eager_connect=cfg["toolset"]["eager_connect"],
 )
-# Cấu hình Haystack ConfirmationStrategy để yêu cầu người dùng phê duyệt trước khi gọi `subscribe_changes`
 ```
 
 ---

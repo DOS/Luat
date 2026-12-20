@@ -20,7 +20,7 @@
   },
   "toolset": {
     "type": "MCPToolset",
-    "eager_connect": false,
+    "eager_connect": true,
     "server_info": {
       "type": "StreamableHttpServerInfo",
       "url": "https://api.dos.ai/mcp/law",

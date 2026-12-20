@@ -29,6 +29,7 @@ pip install langgraph langchain-mcp-adapters
 
 ```python
 import asyncio
+from datetime import timedelta
 import json
 import os
 from pathlib import Path
@@ -37,15 +38,26 @@ from langchain_mcp_adapters.client import MultiServerMCPClient
 cfg = json.loads(
     Path("connectors/agent-frameworks/langgraph-mcp.json").read_text(encoding="utf-8")
 )
-server = cfg["servers"]["dos_law"]
-server["headers"]["Authorization"] = f"Bearer {os.environ['DOS_API_KEY']}"
+server = dict(cfg["servers"]["dos_law"])
+server["headers"] = {
+    **server["headers"],
+    "Authorization": f"Bearer {os.environ['DOS_API_KEY']}",
+}
+server["timeout"] = timedelta(seconds=server["timeout"])
+server["sse_read_timeout"] = timedelta(seconds=server["sse_read_timeout"])
+require_approval = set(cfg["approval_policy"]["require_approval_tools"])
 
 
 async def main() -> None:
     client = MultiServerMCPClient({"dos_law": server})
-    tools = await client.get_tools()
-    print(f"Loaded {len(tools)} DOS Legal Core tools")
-    # Gate `subscribe_changes` behind LangGraph interrupt() / HumanInTheLoopMiddleware
+    all_tools = await client.get_tools()
+    # Fail-closed default: exclude write tools (`subscribe_changes`) from auto-execution
+    safe_tools = [t for t in all_tools if t.name not in require_approval]
+    approval_gated_tools = [t for t in all_tools if t.name in require_approval]
+    print(
+        f"Loaded {len(safe_tools)} read-only tools; "
+        f"{len(approval_gated_tools)} tool(s) gated behind LangGraph interrupt()"
+    )
 
 
 asyncio.run(main())
@@ -84,10 +96,15 @@ server_params = StreamableHttpServerParams(
 
 
 async def main() -> None:
+    require_approval = set(cfg["approval_policy"]["require_approval_tools"])
     async with McpWorkbench(server_params) as workbench:
         tools = await workbench.list_tools()
-        print(f"Loaded {len(tools)} DOS Legal Core tools")
-        # Require explicit human approval before calling `subscribe_changes`
+        # Fail-closed default: only auto-expose read-only tools; gate `subscribe_changes` via human approval
+        safe_tools = [t for t in tools if t["name"] not in require_approval]
+        print(
+            f"Loaded {len(safe_tools)} auto-approved tools "
+            f"({len(tools) - len(safe_tools)} write tool(s) require explicit human confirmation)"
+        )
 
 
 asyncio.run(main())
@@ -121,12 +138,14 @@ server_info = StreamableHttpServerInfo(
     timeout=info_cfg["timeout"],
 )
 
+# Fail-closed default: bind only the 17 read-only auto-approved tools.
+# To opt into `subscribe_changes`, pass `cfg["toolset"]["tool_names"]` and attach
+# a Haystack ConfirmationStrategy (e.g., BlockingConfirmationStrategy) for `subscribe_changes`.
 toolset = MCPToolset(
     server_info=server_info,
-    tool_names=cfg["toolset"]["tool_names"],
+    tool_names=cfg["approval_policy"]["auto_approved_tools"],
     eager_connect=cfg["toolset"]["eager_connect"],
 )
-# Configure a Haystack ConfirmationStrategy to require human approval for `subscribe_changes`
 ```
 
 ---
