@@ -1,4 +1,5 @@
 import type {
+  BrowseCatalogItem,
   BusinessRiskOverallStatus,
   CaseLawDomain,
   CaseLawPrecedentSummary,
@@ -27,6 +28,10 @@ export const LUAT_API_MCP_URL = "https://luat.app/api-mcp";
 export const ANLE_OFFICIAL_BASE_URL = "https://anle.toaan.gov.vn/";
 export const ANLE_HIERARCHY_GUARDRAIL_VI =
   "⚖️ Thứ bậc pháp lý: Án lệ TANDTC chỉ có giá trị tham khảo áp dụng trong xét xử tương tự và không thay thế Hiến pháp, Luật, Bộ luật hay văn bản quy phạm pháp luật có hiệu lực cao hơn.";
+export const CATALOG_DEGRADED_WARNING_VI =
+  "⚠️ Cảnh báo dữ liệu chưa đầy đủ (Degraded): Danh mục văn bản đang trả về kết quả một phần / dự phòng (Cache-Control: no-store). Vui lòng thử lại sau ít phút hoặc đối chiếu trực tiếp trên luat.app trước khi kết luận pháp lý.";
+export const CATALOG_VBHN_SEPARATION_NOTICE_VI =
+  "📘 Tách bạch Văn bản hợp nhất (VBHN): VBHN chỉ có giá trị tham khảo biên tập, KHÔNG làm phát sinh hay thay đổi hiệu lực pháp lý (non-operative). Khi viện dẫn hoặc đánh giá tuân thủ, luôn đối chiếu văn bản quy phạm pháp luật gốc và văn bản sửa đổi, bổ sung đang có hiệu lực.";
 export const LEGAL_DISCLAIMER_TEXT =
   `⚖️ Lưu ý: Thông tin chỉ phục vụ tra cứu văn bản, không phải tư vấn pháp lý. Xem đầy đủ tại ${LUAT_APP_URL}`;
 
@@ -203,6 +208,8 @@ const TEMPLATE_SOURCE_TYPE_LABELS: Record<TemplateSourceType, string> = {
 
 const OFFICIAL_GOV_HOSTNAME_RE =
   /^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+(?:gov\.vn|vbpl\.vn|quochoi\.vn)$|^(?:vbpl\.vn|quochoi\.vn)$/;
+const OFFICIAL_CATALOG_HOSTNAME_RE =
+  /^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+(?:gov\.vn|vbpl\.vn|quochoi\.vn|chinhphu\.vn)$|^(?:vbpl\.vn|quochoi\.vn|chinhphu\.vn)$/;
 const DOCX_DOWNLOAD_PATH_RE =
   /^\/v1\/law\/templates\/curated:[a-z0-9]+(?:-[a-z0-9]+)*\/docx$/;
 const ASCII_CONTROL_RE = /[\u0000-\u001f\u007f]/;
@@ -1429,6 +1436,194 @@ function formatEvidenceItemLark(item: EvidenceItem, index: number): string {
 }
 
 /**
+ * Strictly validates an official Vietnamese legal catalog source URL against
+ * `*.gov.vn`, `vbpl.vn`, `quochoi.vn`, or `chinhphu.vn` (HTTPS-only, default port, no userinfo/control chars/whitespace).
+ */
+export function sanitizeOfficialCatalogUrl(
+  rawUrl: string | null | undefined
+): string | null {
+  if (typeof rawUrl !== "string" || ASCII_CONTROL_RE.test(rawUrl)) {
+    return null;
+  }
+  const trimmed = rawUrl.trim();
+  if (
+    trimmed.length === 0 ||
+    trimmed.length > MAX_OFFICIAL_GOV_URL_LENGTH ||
+    WHITESPACE_RE.test(trimmed)
+  ) {
+    return null;
+  }
+
+  let parsed: URL;
+  try {
+    parsed = new URL(trimmed);
+  } catch {
+    return null;
+  }
+
+  if (
+    parsed.protocol !== "https:" ||
+    parsed.username !== "" ||
+    parsed.password !== "" ||
+    (parsed.port !== "" && parsed.port !== "443")
+  ) {
+    return null;
+  }
+
+  const hostname = parsed.hostname.toLowerCase();
+  if (!OFFICIAL_CATALOG_HOSTNAME_RE.test(hostname)) {
+    return null;
+  }
+
+  const normalized = parsed.toString();
+  if (
+    normalized.length > MAX_OFFICIAL_GOV_URL_LENGTH ||
+    ASCII_CONTROL_RE.test(normalized) ||
+    WHITESPACE_RE.test(normalized)
+  ) {
+    return null;
+  }
+  return normalized;
+}
+
+/**
+ * Returns `true` when a catalog item is a consolidated editorial text (Văn bản hợp nhất / VBHN),
+ * which must be strictly separated from operative primary/amending legislation.
+ */
+export function isCatalogVbhnItem(item: BrowseCatalogItem): boolean {
+  if (item.doc_type === "vbhn") {
+    return true;
+  }
+  const uriLower = (item.doc_uri ?? "").trim().toLowerCase();
+  if (uriLower.startsWith("vn/vbhn/")) {
+    return true;
+  }
+  return /\/vbhn(?:-[a-z0-9]+)?$/i.test((item.doc_number ?? "").trim());
+}
+
+function formatCatalogFilterSummaryPlain(filters: {
+  domain?: string;
+  doc_type?: string;
+  year?: number;
+}): string {
+  const parts: string[] = [];
+  if (filters.domain) parts.push(`domain:${filters.domain}`);
+  if (filters.doc_type) parts.push(`loai:${filters.doc_type}`);
+  if (filters.year !== undefined) parts.push(`nam:${filters.year}`);
+  return parts.join(" · ");
+}
+
+function formatCatalogItemSlack(
+  item: BrowseCatalogItem,
+  index: number
+): string {
+  const statusLabel =
+    EFFECTIVENESS_LABELS[item.effectiveness_status] ??
+    String(item.effectiveness_status);
+  const tierLabel =
+    QUALITY_TIER_LABELS[item.quality_tier] ?? String(item.quality_tier);
+  const typeLabel = item.doc_type_label || item.doc_type;
+  const vbhn = isCatalogVbhnItem(item);
+
+  const lines: string[] = [
+    `*${index + 1}. ${escapeSlackMrkdwn(item.doc_number)}* — ${escapeSlackMrkdwn(truncatePlainText(item.title, 150))}`,
+    `${statusLabel} · Loại: *${escapeSlackMrkdwn(typeLabel)}* · Tier: \`${escapeSlackCode(tierLabel)}\``,
+  ];
+
+  if (vbhn) {
+    lines.push(
+      `📘 *VBHN (Văn bản hợp nhất — tham khảo biên tập, không có hiệu lực pháp lý độc lập / non-operative)*`
+    );
+  }
+
+  const metaParts: string[] = [
+    `URI: \`${escapeSlackCode(item.doc_uri)}\``,
+    ...(item.issuer ? [`Cơ quan: ${escapeSlackMrkdwn(truncatePlainText(item.issuer, 80))}`] : []),
+    ...(item.issued_date ? [`Ban hành: \`${escapeSlackCode(item.issued_date)}\``] : []),
+    ...(item.effective_date ? [`Hiệu lực: \`${escapeSlackCode(item.effective_date)}\``] : []),
+  ];
+  lines.push(metaParts.join(" · "));
+
+  if (Array.isArray(item.domains) && item.domains.length > 0) {
+    const domainList = item.domains
+      .slice(0, 4)
+      .map((d) => `\`${escapeSlackCode(truncatePlainText(d, 40))}\``)
+      .join(", ");
+    lines.push(`🏷️ Lĩnh vực: ${domainList}`);
+  }
+
+  const links: string[] = [];
+  const safeOfficialUrl = sanitizeOfficialCatalogUrl(item.official_url);
+  if (safeOfficialUrl) {
+    links.push(formatSlackLink(safeOfficialUrl, "Nguồn chính thức"));
+  }
+  links.push(
+    formatSlackLink(
+      buildLuatAppUrl(item.doc_number || item.doc_uri),
+      "Xem trên Luat.app"
+    )
+  );
+  lines.push(`🔗 ${links.join(" · ")}`);
+
+  return lines.join("\n");
+}
+
+function formatCatalogItemLark(
+  item: BrowseCatalogItem,
+  index: number
+): string {
+  const statusLabel =
+    EFFECTIVENESS_LABELS[item.effectiveness_status] ??
+    String(item.effectiveness_status);
+  const tierLabel =
+    QUALITY_TIER_LABELS[item.quality_tier] ?? String(item.quality_tier);
+  const typeLabel = item.doc_type_label || item.doc_type;
+  const vbhn = isCatalogVbhnItem(item);
+
+  const lines: string[] = [
+    `**${index + 1}. ${escapeLarkMarkdown(item.doc_number)}** — ${escapeLarkMarkdown(truncatePlainText(item.title, 150))}`,
+    `${statusLabel} · Loại: **${escapeLarkMarkdown(typeLabel)}** · Tier: \`${escapeLarkCode(tierLabel)}\``,
+  ];
+
+  if (vbhn) {
+    lines.push(
+      `📘 **VBHN (Văn bản hợp nhất — tham khảo biên tập, không có hiệu lực pháp lý độc lập / non-operative)**`
+    );
+  }
+
+  const metaParts: string[] = [
+    `URI: \`${escapeLarkCode(item.doc_uri)}\``,
+    ...(item.issuer ? [`Cơ quan: ${escapeLarkMarkdown(truncatePlainText(item.issuer, 80))}`] : []),
+    ...(item.issued_date ? [`Ban hành: \`${escapeLarkCode(item.issued_date)}\``] : []),
+    ...(item.effective_date ? [`Hiệu lực: \`${escapeLarkCode(item.effective_date)}\``] : []),
+  ];
+  lines.push(metaParts.join(" · "));
+
+  if (Array.isArray(item.domains) && item.domains.length > 0) {
+    const domainList = item.domains
+      .slice(0, 4)
+      .map((d) => `\`${escapeLarkCode(truncatePlainText(d, 40))}\``)
+      .join(", ");
+    lines.push(`🏷️ Lĩnh vực: ${domainList}`);
+  }
+
+  const links: string[] = [];
+  const safeOfficialUrl = sanitizeOfficialCatalogUrl(item.official_url);
+  if (safeOfficialUrl) {
+    links.push(formatLarkLink(safeOfficialUrl, "Nguồn chính thức"));
+  }
+  links.push(
+    formatLarkLink(
+      buildLuatAppUrl(item.doc_number || item.doc_uri),
+      "Xem trên Luat.app"
+    )
+  );
+  lines.push(`🔗 ${links.join(" · ")}`);
+
+  return lines.join("\n");
+}
+
+/**
  * Renders a `CommandOutcome` as a Slack Block Kit JSON payload.
  */
 export function renderSlackCommandPayload(
@@ -1443,13 +1638,14 @@ export function renderSlackCommandPayload(
     case "help":
       payload = {
         response_type: "ephemeral",
-        text: "Trợ lý Tra cứu Pháp luật Việt Nam (DOS / Luat.app) — /luat tra, /luat hieuluc, /luat xacminh, /luat anle, /luat mst, /luat hoadon, /luat bieumau, /luat hopdong",
+        text: "Trợ lý Tra cứu Pháp luật Việt Nam (DOS / Luat.app) — /luat tra, /luat danhmuc, /luat hieuluc, /luat xacminh, /luat anle, /luat mst, /luat hoadon, /luat bieumau, /luat hopdong",
         blocks: [
           slackHeader("⚖️ Trợ lý Tra cứu Pháp luật Việt Nam (DOS / Luat.app)"),
           slackSection(
             [
               `*Các lệnh hỗ trợ / Supported commands:*`,
               `• \`/luat tra <nội dung>\` — Tìm kiếm văn bản & trích dẫn có đối chiếu hiệu lực`,
+              `• \`/luat danhmuc <từ khóa q> [domain:<slug>] [loai:<doc_type>] [nam:<YYYY>]\` — Duyệt & lọc danh mục văn bản (\`GET /v1/law/catalog\`, tối đa 160 ký tự \`q\`, tách bạch VBHN)`,
               `• \`/luat hieuluc <doc_uri_hoặc_số_hiệu> [YYYY-MM-DD]\` — Kiểm tra hiệu lực theo Canonical URI (\`vn/...\`) hoặc số hiệu`,
               `• \`/luat xacminh <trích dẫn>\` — Xác minh trích dẫn điều khoản, chống suy diễn (hỗ trợ \`trích dẫn | nhận định\`)`,
               `• \`/luat anle <từ khóa | slug>\` — Tra cứu hoặc xem chi tiết Án lệ TANDTC kèm nguồn \`anle.toaan.gov.vn\``,
@@ -1464,6 +1660,7 @@ export function renderSlackCommandPayload(
             [
               `*Ví dụ nhanh:*`,
               `• \`/luat tra hóa đơn điện tử khởi tạo từ máy tính tiền\``,
+              `• \`/luat danhmuc hóa đơn điện tử domain:thue loai:nd nam:2020\``,
               `• \`/luat hieuluc vn/nd/2020/123-nd-cp/art-10/cl-2 2026-07-01\``,
               `• \`/luat xacminh Điều 10 123/2020/NĐ-CP | Hóa đơn điện tử phải có chữ ký số\``,
               `• \`/luat anle tranh chấp hợp đồng đặt cọc\` hoặc \`/luat anle an-le-so-25-2018-al\``,
@@ -1481,10 +1678,10 @@ export function renderSlackCommandPayload(
     case "guide":
       payload = {
         response_type: "ephemeral",
-        text: "Hãy dùng /luat tra, /luat hieuluc, /luat xacminh, /luat anle, /luat mst, /luat hoadon, /luat bieumau, hoặc /luat hopdong.",
+        text: "Hãy dùng /luat tra, /luat danhmuc, /luat hieuluc, /luat xacminh, /luat anle, /luat mst, /luat hoadon, /luat bieumau, hoặc /luat hopdong.",
         blocks: [
           slackSection(
-            `💡 Hãy dùng lệnh \`/luat tra <nội dung>\`, \`/luat hieuluc <uri_hoặc_số_hiệu>\`, \`/luat xacminh <trích dẫn>\`, \`/luat anle <từ khóa|slug>\`, \`/luat mst <MST>\`, \`/luat hoadon <MST> <YYYY-MM-DD>\`, \`/luat bieumau <từ khóa|id>\`, hoặc \`/luat hopdong <từ khóa|curated:slug>\`. Gõ \`/luat help\` để xem ví dụ.`
+            `💡 Hãy dùng lệnh \`/luat tra <nội dung>\`, \`/luat danhmuc <từ khóa q> [domain:] [loai:] [nam:]\`, \`/luat hieuluc <uri_hoặc_số_hiệu>\`, \`/luat xacminh <trích dẫn>\`, \`/luat anle <từ khóa|slug>\`, \`/luat mst <MST>\`, \`/luat hoadon <MST> <YYYY-MM-DD>\`, \`/luat bieumau <từ khóa|id>\`, hoặc \`/luat hopdong <từ khóa|curated:slug>\`. Gõ \`/luat help\` để xem ví dụ.`
           ),
           slackDisclaimerContext(),
         ],
@@ -1501,6 +1698,7 @@ export function renderSlackCommandPayload(
         hoadon: `ℹ️ *Cách dùng \`/luat hoadon\`:*\nNhập \`<MST> <YYYY-MM-DD> [vat_einvoice|sales_einvoice|pos_cash_register] [số_tiền_VND]\`.\nVí dụ: \`/luat hoadon 0101234567 2026-03-15 vat_einvoice 15000000\``,
         bieumau: `ℹ️ *Cách dùng \`/luat bieumau\`:*\nNhập từ khóa tìm kiếm biểu mẫu pháp lý hoặc mã biểu mẫu (\`proc:...\`, \`app:...\`, \`curated:...\`).\nVí dụ: \`/luat bieumau đăng ký doanh nghiệp\` hoặc \`/luat bieumau proc:1.001234\``,
         hopdong: `ℹ️ *Cách dùng \`/luat hopdong\`:*\nNhập từ khóa tìm kiếm hợp đồng mẫu hoặc mã \`curated:<slug>\` để xem trường điền, lưu ý tuân thủ & tải \`.docx\`.\nVí dụ: \`/luat hopdong lao động\` hoặc \`/luat hopdong curated:hop-dong-lao-dong-khong-xac-dinh-thoi-han\``,
+        danhmuc: `ℹ️ *Cách dùng \`/luat danhmuc\`:*\nNhập từ khóa tìm kiếm danh mục \`q\` (tối đa 160 ký tự) và/hoặc bộ lọc \`domain:<slug>\`, \`loai:<doc_type>\`, \`nam:<YYYY>\`.\nVí dụ: \`/luat danhmuc hóa đơn điện tử domain:thue loai:nd nam:2020\` hoặc \`/luat danhmuc loai:luat nam:2024\``,
       };
       payload = {
         response_type: "ephemeral",
@@ -1520,7 +1718,7 @@ export function renderSlackCommandPayload(
         text: `Lệnh không được hỗ trợ: ${safeCmd}`,
         blocks: [
           slackSection(
-            `❓ *Lệnh không được hỗ trợ:* \`${escapeSlackMrkdwn(safeCmd)}\`\nVui lòng dùng \`/luat tra\`, \`/luat hieuluc\`, \`/luat xacminh\`, \`/luat anle\`, \`/luat mst\`, \`/luat hoadon\`, \`/luat bieumau\`, \`/luat hopdong\` hoặc \`/luat help\`.`
+            `❓ *Lệnh không được hỗ trợ:* \`${escapeSlackMrkdwn(safeCmd)}\`\nVui lòng dùng \`/luat tra\`, \`/luat danhmuc\`, \`/luat hieuluc\`, \`/luat xacminh\`, \`/luat anle\`, \`/luat mst\`, \`/luat hoadon\`, \`/luat bieumau\`, \`/luat hopdong\` hoặc \`/luat help\`.`
           ),
           slackDisclaimerContext(),
         ],
@@ -2193,6 +2391,91 @@ export function renderSlackCommandPayload(
       break;
     }
 
+    case "catalog": {
+      const { query, filters, result } = outcome;
+      const items = Array.isArray(result.items) ? result.items.slice(0, 5) : [];
+      const totalItems = result.pagination?.total_items ?? items.length;
+      const totalDocs = result.facets?.total_documents ?? totalItems;
+      const page = result.pagination?.page ?? 1;
+      const totalPages = result.pagination?.total_pages ?? 0;
+      const filterSummary = formatCatalogFilterSummaryPlain(filters);
+      const headerSuffix = query
+        ? truncatePlainText(query, 80)
+        : truncatePlainText(filterSummary || "Tất cả văn bản", 80);
+
+      const blocks: SlackBlock[] = [
+        slackHeader(`📚 Danh mục văn bản: ${headerSuffix}`),
+      ];
+
+      if (result.degraded === true) {
+        blocks.push(
+          slackSection(`*${escapeSlackMrkdwn(CATALOG_DEGRADED_WARNING_VI)}*`)
+        );
+      }
+
+      const summaryFields = [
+        slackField(
+          `*Mốc thời gian:*\n\`${escapeSlackCode(result.as_of_date)}\``
+        ),
+        slackField(
+          `*Kết quả:*\n${totalItems} văn bản khớp (trang ${page}/${totalPages || 1} · tổng kho ${totalDocs})`
+        ),
+      ];
+      if (filterSummary) {
+        summaryFields.push(
+          slackField(`*Bộ lọc:*\n\`${escapeSlackCode(filterSummary)}\``)
+        );
+      }
+      blocks.push({ type: "section", fields: summaryFields });
+
+      const operativeItems = items.filter((item) => !isCatalogVbhnItem(item));
+      const vbhnItems = items.filter((item) => isCatalogVbhnItem(item));
+      const hasVbhnContext =
+        vbhnItems.length > 0 ||
+        filters.doc_type === "vbhn" ||
+        filters.doc_type === "van_ban_hop_nhat";
+
+      if (items.length === 0) {
+        blocks.push(
+          slackSection(
+            `Không tìm thấy văn bản phù hợp trong danh mục. Tra cứu thêm tại ${formatSlackLink(buildLuatAppUrl(query), "luat.app")}.`
+          )
+        );
+      } else {
+        for (const [idx, item] of operativeItems.entries()) {
+          blocks.push({ type: "divider" });
+          blocks.push(slackSection(formatCatalogItemSlack(item, idx)));
+        }
+        if (vbhnItems.length > 0) {
+          blocks.push({ type: "divider" });
+          blocks.push(
+            slackSection(
+              `📘 *Văn bản hợp nhất (VBHN — chỉ tham khảo biên tập, tách bạch khỏi văn bản quy phạm pháp luật gốc):*`
+            )
+          );
+          for (const [idx, item] of vbhnItems.entries()) {
+            blocks.push(
+              slackSection(
+                formatCatalogItemSlack(item, operativeItems.length + idx)
+              )
+            );
+          }
+        }
+      }
+
+      if (hasVbhnContext) {
+        blocks.push(slackSection(escapeSlackMrkdwn(CATALOG_VBHN_SEPARATION_NOTICE_VI)));
+      }
+
+      blocks.push(slackDisclaimerContext());
+      payload = {
+        response_type: "in_channel",
+        text: `${result.degraded === true ? "[DEGRADED] " : ""}Danh mục văn bản (${totalItems} kết quả): ${headerSuffix}`,
+        blocks,
+      };
+      break;
+    }
+
     case "error":
       payload = {
         response_type: "ephemeral",
@@ -2242,6 +2525,7 @@ export function renderLarkCommandCard(
                 content: [
                   `**Các lệnh hỗ trợ / Supported commands:**`,
                   `• \`/tra <nội dung>\` — Tìm kiếm văn bản & trích dẫn có đối chiếu hiệu lực`,
+                  `• \`/danhmuc <từ khóa q> [domain:<slug>] [loai:<doc_type>] [nam:<YYYY>]\` — Duyệt & lọc danh mục văn bản (\`GET /v1/law/catalog\`, tối đa 160 ký tự \`q\`, tách bạch VBHN)`,
                   `• \`/hieuluc <doc_uri_hoặc_số_hiệu> [YYYY-MM-DD]\` — Kiểm tra hiệu lực theo Canonical URI (\`vn/...\`) hoặc số hiệu`,
                   `• \`/xacminh <trích dẫn>\` — Xác minh trích dẫn điều khoản, chống suy diễn (hỗ trợ \`trích dẫn | nhận định\`)`,
                   `• \`/anle <từ khóa | slug>\` — Tra cứu hoặc xem chi tiết Án lệ TANDTC kèm nguồn \`anle.toaan.gov.vn\``,
@@ -2293,7 +2577,7 @@ export function renderLarkCommandCard(
               tag: "div",
               text: {
                 tag: "lark_md",
-                content: `Hãy dùng lệnh \`/tra <nội dung>\`, \`/hieuluc <uri_hoặc_số_hiệu>\`, \`/xacminh <trích dẫn>\`, \`/anle <từ khóa|slug>\`, \`/mst <MST>\`, \`/hoadon <MST> <YYYY-MM-DD>\`, \`/bieumau <từ khóa|id>\`, hoặc \`/hopdong <từ khóa|curated:slug>\`. Nhắn \`/help\` để xem ví dụ.`,
+                content: `Hãy dùng lệnh \`/tra <nội dung>\`, \`/danhmuc <từ khóa q> [domain:] [loai:] [nam:]\`, \`/hieuluc <uri_hoặc_số_hiệu>\`, \`/xacminh <trích dẫn>\`, \`/anle <từ khóa|slug>\`, \`/mst <MST>\`, \`/hoadon <MST> <YYYY-MM-DD>\`, \`/bieumau <từ khóa|id>\`, hoặc \`/hopdong <từ khóa|curated:slug>\`. Nhắn \`/help\` để xem ví dụ.`,
               },
             },
             {
@@ -2315,6 +2599,7 @@ export function renderLarkCommandCard(
         hoadon: `**Cách dùng \`/hoadon\`:** Nhập \`<MST> <YYYY-MM-DD> [vat_einvoice|sales_einvoice|pos_cash_register] [số_tiền_VND]\`.\nVí dụ: \`/hoadon 0101234567 2026-03-15 vat_einvoice 15000000\``,
         bieumau: `**Cách dùng \`/bieumau\`:** Nhập từ khóa tìm kiếm biểu mẫu pháp lý hoặc mã biểu mẫu (\`proc:...\`, \`app:...\`, \`curated:...\`).\nVí dụ: \`/bieumau đăng ký doanh nghiệp\` hoặc \`/bieumau proc:1.001234\``,
         hopdong: `**Cách dùng \`/hopdong\`:** Nhập từ khóa tìm kiếm hợp đồng mẫu hoặc mã \`curated:<slug>\` để xem trường điền, lưu ý tuân thủ & tải \`.docx\`.\nVí dụ: \`/hopdong lao động\` hoặc \`/hopdong curated:hop-dong-lao-dong-khong-xac-dinh-thoi-han\``,
+        danhmuc: `**Cách dùng \`/danhmuc\`:** Nhập từ khóa tìm kiếm danh mục \`q\` (tối đa 160 ký tự) và/hoặc bộ lọc \`domain:<slug>\`, \`loai:<doc_type>\`, \`nam:<YYYY>\`.\nVí dụ: \`/danhmuc hóa đơn điện tử domain:thue loai:nd nam:2020\` hoặc \`/danhmuc loai:luat nam:2024\``,
       };
       payload = {
         msg_type: "interactive",
@@ -2357,7 +2642,7 @@ export function renderLarkCommandCard(
               tag: "div",
               text: {
                 tag: "lark_md",
-                content: `Lệnh \`${escapeLarkCode(escapeLarkMarkdown(safeCmd))}\` chưa được hỗ trợ. Vui lòng dùng \`/tra\`, \`/hieuluc\`, \`/xacminh\`, \`/anle\`, \`/mst\`, \`/hoadon\`, \`/bieumau\`, \`/hopdong\` hoặc \`/help\`.`,
+                content: `Lệnh \`${escapeLarkCode(escapeLarkMarkdown(safeCmd))}\` chưa được hỗ trợ. Vui lòng dùng \`/tra\`, \`/danhmuc\`, \`/hieuluc\`, \`/xacminh\`, \`/anle\`, \`/mst\`, \`/hoadon\`, \`/bieumau\`, \`/hopdong\` hoặc \`/help\`.`,
               },
             },
             {
@@ -3466,6 +3751,144 @@ export function renderLarkCommandCard(
             },
           },
           elements: buildTemplateDetailLarkElements(template, pinnedApiOrigin),
+        },
+      };
+      break;
+    }
+
+    case "catalog": {
+      const { query, filters, result } = outcome;
+      const items = Array.isArray(result.items) ? result.items.slice(0, 5) : [];
+      const totalItems = result.pagination?.total_items ?? items.length;
+      const totalDocs = result.facets?.total_documents ?? totalItems;
+      const page = result.pagination?.page ?? 1;
+      const totalPages = result.pagination?.total_pages ?? 0;
+      const filterSummary = formatCatalogFilterSummaryPlain(filters);
+      const headerSuffix = query
+        ? truncatePlainText(query, 72)
+        : truncatePlainText(filterSummary || "Tất cả văn bản", 72);
+
+      const elements: LarkCardElement[] = [];
+
+      if (result.degraded === true) {
+        elements.push({
+          tag: "div",
+          text: {
+            tag: "lark_md",
+            content: `**${escapeLarkMarkdown(CATALOG_DEGRADED_WARNING_VI)}**`,
+          },
+        });
+        elements.push({ tag: "hr" });
+      }
+
+      const fields: Array<{
+        is_short: boolean;
+        text: { tag: "lark_md"; content: string };
+      }> = [
+        {
+          is_short: true,
+          text: {
+            tag: "lark_md",
+            content: `**Mốc thời gian:**\n\`${escapeLarkCode(result.as_of_date)}\``,
+          },
+        },
+        {
+          is_short: true,
+          text: {
+            tag: "lark_md",
+            content: `**Kết quả:**\n${totalItems} văn bản khớp (trang ${page}/${totalPages || 1} · tổng kho ${totalDocs})`,
+          },
+        },
+      ];
+      if (filterSummary) {
+        fields.push({
+          is_short: false,
+          text: {
+            tag: "lark_md",
+            content: `**Bộ lọc:** \`${escapeLarkCode(filterSummary)}\``,
+          },
+        });
+      }
+      elements.push({ tag: "div", fields });
+
+      const operativeItems = items.filter((item) => !isCatalogVbhnItem(item));
+      const vbhnItems = items.filter((item) => isCatalogVbhnItem(item));
+      const hasVbhnContext =
+        vbhnItems.length > 0 ||
+        filters.doc_type === "vbhn" ||
+        filters.doc_type === "van_ban_hop_nhat";
+
+      if (items.length === 0) {
+        elements.push({
+          tag: "div",
+          text: {
+            tag: "lark_md",
+            content: `Không tìm thấy văn bản phù hợp trong danh mục. Tra cứu thêm tại ${formatLarkLink(buildLuatAppUrl(query), "luat.app")}.`,
+          },
+        });
+      } else {
+        for (const [idx, item] of operativeItems.entries()) {
+          elements.push({ tag: "hr" });
+          elements.push({
+            tag: "div",
+            text: { tag: "lark_md", content: formatCatalogItemLark(item, idx) },
+          });
+        }
+        if (vbhnItems.length > 0) {
+          elements.push({ tag: "hr" });
+          elements.push({
+            tag: "div",
+            text: {
+              tag: "lark_md",
+              content: `📘 **Văn bản hợp nhất (VBHN — chỉ tham khảo biên tập, tách bạch khỏi văn bản quy phạm pháp luật gốc):**`,
+            },
+          });
+          for (const [idx, item] of vbhnItems.entries()) {
+            elements.push({
+              tag: "div",
+              text: {
+                tag: "lark_md",
+                content: formatCatalogItemLark(
+                  item,
+                  operativeItems.length + idx
+                ),
+              },
+            });
+          }
+        }
+      }
+
+      if (hasVbhnContext) {
+        elements.push({ tag: "hr" });
+        elements.push({
+          tag: "div",
+          text: {
+            tag: "lark_md",
+            content: escapeLarkMarkdown(CATALOG_VBHN_SEPARATION_NOTICE_VI),
+          },
+        });
+      }
+
+      elements.push({
+        tag: "note",
+        elements: [{ tag: "lark_md", content: LEGAL_DISCLAIMER_TEXT }],
+      });
+
+      payload = {
+        msg_type: "interactive",
+        card: {
+          config: { wide_screen_mode: true },
+          header: {
+            template: result.degraded === true ? "orange" : "blue",
+            title: {
+              tag: "plain_text",
+              content: truncatePlainText(
+                `📚 Danh mục văn bản: ${headerSuffix}`,
+                96
+              ),
+            },
+          },
+          elements,
         },
       };
       break;

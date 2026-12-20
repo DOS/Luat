@@ -4,6 +4,7 @@ import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import test from "node:test";
 import type {
+  BrowseCatalogOutput,
   CaseLawPrecedentDetail,
   CaseLawSearchOutput,
   CheckBusinessRiskResponse,
@@ -17,10 +18,12 @@ import type {
   WebhookEvent,
 } from "@dos.ai/law";
 import {
+  CATALOG_QUERY_MAX_LENGTH,
   executeLawCommand,
   isCaseLawSlugInput,
   isCuratedTemplateIdInput,
   isTemplateIdInput,
+  parseCatalogCommandArgs,
   parseCitationInput,
   parseInvoiceCommandArgs,
   parseLawCommand,
@@ -29,11 +32,14 @@ import {
 } from "../src/commands.ts";
 import {
   ANLE_HIERARCHY_GUARDRAIL_VI,
+  CATALOG_DEGRADED_WARNING_VI,
+  CATALOG_VBHN_SEPARATION_NOTICE_VI,
   escapeSlackMrkdwn,
   evaluateBusinessRiskGate,
   evaluateInvoiceRiskGate,
   formatLarkLegalWatchCard,
   formatSlackLegalWatchPayload,
+  isCatalogVbhnItem,
   renderLarkCommandCard,
   renderSlackCommandPayload,
   resolveSafeDocxDownloadUrl,
@@ -429,6 +435,60 @@ function makeCuratedContractDetail(
   };
 }
 
+function makeCatalogResponse(
+  overrides?: Partial<BrowseCatalogOutput>
+): BrowseCatalogOutput {
+  return {
+    items: [
+      {
+        doc_uri: "vn/nd/2020/123-nd-cp",
+        doc_number: "123/2020/NĐ-CP",
+        title: "Nghị định quy định về hóa đơn, chứng từ",
+        doc_type: "nd",
+        doc_type_label: "Nghị định",
+        issuer: "Chính phủ",
+        issued_date: "2020-10-19",
+        effective_date: "2022-07-01",
+        domains: ["thue", "ke-toan"],
+        effectiveness_status: "effective",
+        official_url: "https://vanban.chinhphu.vn/default.aspx?pageid=27160&docid=201371",
+        quality_tier: "gold",
+      },
+      {
+        doc_uri: "vn/vbhn/2025/04-vbhn-btc",
+        doc_number: "04/VBHN-BTC",
+        title: "Văn bản hợp nhất Nghị định quy định về hóa đơn, chứng từ",
+        doc_type: "vbhn",
+        doc_type_label: "Văn bản hợp nhất",
+        issuer: "Bộ Tài chính",
+        issued_date: "2025-06-10",
+        effective_date: null,
+        domains: ["thue"],
+        effectiveness_status: "effective",
+        official_url: "https://vbpl.vn/TW/Pages/vbpq-toanvan.aspx?ItemID=170000",
+        quality_tier: "silver",
+      },
+    ],
+    pagination: {
+      page: 1,
+      limit: 5,
+      total_items: 2,
+      total_pages: 1,
+    },
+    facets: {
+      total_documents: 25000,
+      counts_by_domain: [{ key: "thue", label: "Thuế", count: 2 }],
+      counts_by_doc_type: [
+        { key: "nd", label: "Nghị định", count: 1 },
+        { key: "vbhn", label: "Văn bản hợp nhất", count: 1 },
+      ],
+    },
+    as_of_date: "2026-04-15",
+    degraded: false,
+    ...overrides,
+  };
+}
+
 function createMockLawClient(partial?: Partial<LawApiClient>): LawApiClient {
   return {
     searchLaws: partial?.searchLaws ?? (async () => makeEvidencePack()),
@@ -465,6 +525,8 @@ function createMockLawClient(partial?: Partial<LawApiClient>): LawApiClient {
         id.startsWith("curated:")
           ? makeCuratedContractDetail({ id })
           : makeTemplateDetail({ id })),
+    browseCatalog:
+      partial?.browseCatalog ?? (async () => makeCatalogResponse()),
   };
 }
 
@@ -2424,6 +2486,383 @@ test("HTTP server routes /luat bieumau, /luat hopdong, and updated /luat help on
         "https://api.dos.ai/v1/law/templates/curated:hop-dong-lao-dong-khong-xac-dinh-thoi-han/docx"
       )
     );
+  } finally {
+    await new Promise<void>((r) => server.close(() => r()));
+  }
+});
+
+test("/luat danhmuc parser enforces 160-char q limit, trims, and parses domain:/loai:/nam: filters fail-closed", async () => {
+  assert.deepEqual(parseLawCommand("/luat danhmuc hóa đơn domain:thue"), {
+    command: "danhmuc",
+    args: "hóa đơn domain:thue",
+    recognized: true,
+  });
+  assert.deepEqual(parseLawCommand("/danhmuc loai:nd nam:2020"), {
+    command: "danhmuc",
+    args: "loai:nd nam:2020",
+    recognized: true,
+  });
+
+  // Empty args -> usage
+  const emptyRes = parseCatalogCommandArgs("   ");
+  assert.equal(emptyRes.ok, false);
+  assert.equal(emptyRes.empty, true);
+
+  // Exact 160-char q with surrounding spaces -> accepted after trimming
+  const exact160 = "a".repeat(CATALOG_QUERY_MAX_LENGTH);
+  const ok160 = parseCatalogCommandArgs(`   ${exact160}   `);
+  assert.equal(ok160.ok, true);
+  if (ok160.ok) {
+    assert.equal(ok160.query, exact160);
+    assert.equal(ok160.params.q, exact160);
+  }
+
+  // 161-char q -> rejected BEFORE any HTTP call
+  let httpCalls = 0;
+  const over160Outcome = await executeLawCommand(
+    parseLawCommand(`/luat danhmuc ${"a".repeat(CATALOG_QUERY_MAX_LENGTH + 1)}`),
+    {
+      lawClient: createMockLawClient({
+        browseCatalog: async () => {
+          httpCalls += 1;
+          return makeCatalogResponse();
+        },
+      }),
+    }
+  );
+  assert.equal(httpCalls, 0);
+  assert.equal(over160Outcome.kind, "error");
+  if (over160Outcome.kind === "error") {
+    assert.equal(over160Outcome.code, "CATALOG_QUERY_TOO_LONG");
+    assert.ok(over160Outcome.summaryVi.includes("160"));
+  }
+
+  // Combined q + inline filters
+  const combined = parseCatalogCommandArgs(
+    "  hóa đơn điện tử   domain:Thue  loai:ND  nam:2020  "
+  );
+  assert.equal(combined.ok, true);
+  if (combined.ok) {
+    assert.deepEqual(combined.params, {
+      q: "hóa đơn điện tử",
+      domain: "thue",
+      doc_type: "nd",
+      year: 2020,
+    });
+  }
+
+  // Filters only (no q)
+  const filtersOnly = parseCatalogCommandArgs("domain:lao-dong loai:vbhn nam:2025");
+  assert.equal(filtersOnly.ok, true);
+  if (filtersOnly.ok) {
+    assert.equal(filtersOnly.query, undefined);
+    assert.deepEqual(filtersOnly.params, {
+      domain: "lao-dong",
+      doc_type: "vbhn",
+      year: 2025,
+    });
+  }
+
+  // Normal query with colon stays inside q
+  const colonQuery = parseCatalogCommandArgs("Điều 10: hóa đơn điện tử");
+  assert.equal(colonQuery.ok, true);
+  if (colonQuery.ok) {
+    assert.equal(colonQuery.query, "Điều 10: hóa đơn điện tử");
+  }
+
+  // Invalid filters fail closed before HTTP call
+  for (const [badArgs, expectedCode] of [
+    ["domain:", "INVALID_CATALOG_DOMAIN"],
+    ["domain:../bad", "INVALID_CATALOG_DOMAIN"],
+    ["loai:unknown_type", "INVALID_CATALOG_DOC_TYPE"],
+    ["nam:abc", "INVALID_CATALOG_YEAR"],
+    ["nam:1800", "INVALID_CATALOG_YEAR"],
+    ["nam:2020 nam:2021", "DUPLICATE_CATALOG_FILTER"],
+    ["loai:nd loai:tt", "DUPLICATE_CATALOG_FILTER"],
+    ["domain:thue domain:dat-dai", "DUPLICATE_CATALOG_FILTER"],
+  ] as const) {
+    const parsed = parseCatalogCommandArgs(badArgs);
+    assert.equal(parsed.ok, false, badArgs);
+    if (!parsed.ok && !parsed.empty) {
+      assert.equal(parsed.code, expectedCode, badArgs);
+    }
+    const outcome = await executeLawCommand(
+      parseLawCommand(`/luat danhmuc ${badArgs}`),
+      {
+        lawClient: createMockLawClient({
+          browseCatalog: async () => {
+            httpCalls += 1;
+            return makeCatalogResponse();
+          },
+        }),
+      }
+    );
+    assert.equal(outcome.kind, "error", badArgs);
+  }
+  assert.equal(httpCalls, 0);
+
+  // Empty /luat danhmuc -> usage outcome
+  const usageOutcome = await executeLawCommand(parseLawCommand("/luat danhmuc"), {
+    lawClient: createMockLawClient(),
+  });
+  assert.deepEqual(usageOutcome, { kind: "usage", command: "danhmuc" });
+});
+
+test("/luat danhmuc renders Slack Block Kit & Lark Cards with VBHN separation, safe official URLs, and degraded warning banner", async () => {
+  let receivedParams: Record<string, unknown> | undefined;
+  const mockClient = createMockLawClient({
+    browseCatalog: async (params) => {
+      receivedParams = params as Record<string, unknown>;
+      return makeCatalogResponse({
+        degraded: false,
+        items: [
+          {
+            doc_uri: "vn/nd/2020/123-nd-cp",
+            doc_number: "123/2020/NĐ-CP",
+            title: "Nghị định quy định về hóa đơn, chứng từ",
+            doc_type: "nd",
+            doc_type_label: "Nghị định",
+            issuer: "Chính phủ",
+            issued_date: "2020-10-19",
+            effective_date: "2022-07-01",
+            domains: ["thue"],
+            effectiveness_status: "effective",
+            official_url: "https://vanban.chinhphu.vn/default.aspx?docid=201371",
+            quality_tier: "gold",
+          },
+          {
+            doc_uri: "vn/tt/2021/78-tt-btc",
+            doc_number: "78/2021/TT-BTC",
+            title: "Thông tư hướng dẫn hóa đơn điện tử",
+            doc_type: "tt",
+            doc_type_label: "Thông tư",
+            issuer: "Bộ Tài chính",
+            issued_date: "2021-09-17",
+            effective_date: "2022-07-01",
+            domains: ["thue"],
+            effectiveness_status: "amended",
+            official_url: "https://evil.example/phish.pdf",
+            quality_tier: "silver",
+          },
+          {
+            doc_uri: "vn/vbhn/2025/04-vbhn-btc",
+            doc_number: "04/VBHN-BTC",
+            title: "Văn bản hợp nhất Nghị định về hóa đơn",
+            doc_type: "vbhn",
+            doc_type_label: "Văn bản hợp nhất",
+            issuer: "Bộ Tài chính",
+            issued_date: "2025-06-10",
+            effective_date: null,
+            domains: ["thue"],
+            effectiveness_status: "effective",
+            official_url: "https://vbpl.vn/TW/Pages/vbpq-toanvan.aspx?ItemID=170000",
+            quality_tier: "silver",
+          },
+        ],
+      });
+    },
+  });
+
+  const outcome = await executeLawCommand(
+    parseLawCommand("/luat danhmuc hóa đơn điện tử domain:thue loai:nd nam:2020"),
+    {
+      lawClient: mockClient,
+      getTodayIsoDate: () => "2026-04-15",
+    }
+  );
+  assert.equal(outcome.kind, "catalog");
+  assert.deepEqual(receivedParams, {
+    q: "hóa đơn điện tử",
+    domain: "thue",
+    doc_type: "nd",
+    year: 2020,
+    as_of_date: "2026-04-15",
+    limit: 5,
+  });
+
+  // Normal (non-degraded) rendering in both Slack and Lark
+  const slackNormal = renderSlackCommandPayload(outcome);
+  const slackNormalJson = JSON.stringify(slackNormal);
+  assert.ok(slackNormalJson.includes("123/2020/NĐ-CP"));
+  assert.ok(slackNormalJson.includes("04/VBHN-BTC"));
+  assert.ok(slackNormalJson.includes("vanban.chinhphu.vn"));
+  assert.ok(slackNormalJson.includes("vbpl.vn"));
+  assert.ok(!slackNormalJson.includes("evil.example"), "unsafe official_url must be suppressed on Slack");
+  assert.ok(slackNormalJson.includes("Tách bạch Văn bản hợp nhất (VBHN)"));
+  assert.ok(!slackNormalJson.includes("Cache-Control: no-store"), "degraded banner must NOT appear when degraded=false");
+
+  const larkNormal = renderLarkCommandCard(outcome);
+  const larkNormalJson = JSON.stringify(larkNormal);
+  assert.equal(larkNormal.card.header.template, "blue");
+  assert.ok(larkNormalJson.includes("123/2020/NĐ-CP"));
+  assert.ok(larkNormalJson.includes("04/VBHN-BTC"));
+  assert.ok(larkNormalJson.includes("vanban.chinhphu.vn"));
+  assert.ok(larkNormalJson.includes("vbpl.vn"));
+  assert.ok(!larkNormalJson.includes("evil.example"), "unsafe official_url must be suppressed on Lark");
+  assert.ok(larkNormalJson.includes("Tách bạch Văn bản hợp nhất (VBHN)"));
+  assert.ok(!larkNormalJson.includes("Cache-Control: no-store"), "degraded banner must NOT appear on Lark when degraded=false");
+
+  // VBHN helper check
+  assert.equal(
+    isCatalogVbhnItem({
+      doc_uri: "vn/vbhn/2025/04-vbhn-btc",
+      doc_number: "04/VBHN-BTC",
+      title: "VBHN",
+      doc_type: "vbhn",
+      doc_type_label: "Văn bản hợp nhất",
+      issuer: "Bộ Tài chính",
+      issued_date: null,
+      effective_date: null,
+      domains: [],
+      effectiveness_status: "effective",
+      official_url: null,
+      quality_tier: "silver",
+    }),
+    true
+  );
+
+  // Degraded === true rendering in both Slack and Lark
+  const degradedOutcome = await executeLawCommand(
+    parseLawCommand("/luat danhmuc thuế giá trị gia tăng"),
+    {
+      lawClient: createMockLawClient({
+        browseCatalog: async () => makeCatalogResponse({ degraded: true }),
+      }),
+    }
+  );
+  assert.equal(degradedOutcome.kind, "catalog");
+
+  const slackDegraded = renderSlackCommandPayload(degradedOutcome);
+  const slackDegradedJson = JSON.stringify(slackDegraded);
+  assert.ok(slackDegraded.text.includes("[DEGRADED]"));
+  assert.ok(slackDegradedJson.includes("Cache-Control: no-store"));
+  assert.ok(slackDegradedJson.includes("kết quả một phần / dự phòng"));
+  assert.ok(slackDegradedJson.includes(CATALOG_DEGRADED_WARNING_VI.slice(0, 30)));
+
+  const larkDegraded = renderLarkCommandCard(degradedOutcome);
+  const larkDegradedJson = JSON.stringify(larkDegraded);
+  assert.equal(larkDegraded.card.header.template, "orange");
+  assert.ok(larkDegradedJson.includes("Cache-Control: no-store"));
+  assert.ok(larkDegradedJson.includes("kết quả một phần / dự phòng"));
+  assert.ok(larkDegradedJson.includes(CATALOG_VBHN_SEPARATION_NOTICE_VI.slice(0, 30)));
+
+  // Empty items rendering
+  const emptyOutcome = await executeLawCommand(
+    parseLawCommand("/luat danhmuc khong-ton-tai-xyz"),
+    {
+      lawClient: createMockLawClient({
+        browseCatalog: async () =>
+          makeCatalogResponse({
+            items: [],
+            pagination: { page: 1, limit: 5, total_items: 0, total_pages: 0 },
+          }),
+      }),
+    }
+  );
+  assert.ok(
+    JSON.stringify(renderSlackCommandPayload(emptyOutcome)).includes(
+      "Không tìm thấy văn bản phù hợp"
+    )
+  );
+  assert.ok(
+    JSON.stringify(renderLarkCommandCard(emptyOutcome)).includes(
+      "Không tìm thấy văn bản phù hợp"
+    )
+  );
+});
+
+test("HTTP server routes /luat danhmuc, /danhmuc, and updated /luat help on both Slack and Lark", async () => {
+  const nowSec = 1_760_000_000;
+  const larkReplies: Array<{ messageId: string; card: LarkInteractiveCardPayload }> = [];
+
+  const server = createServer(
+    createSlackLarkServerHandler({
+      dosLegalWebhookSecret: FAKE_LEGAL_WATCH_SECRET,
+      verifyWebhookSignature,
+      slackSigningSecret: FAKE_SLACK_SIGNING_SECRET,
+      larkVerificationToken: FAKE_LARK_VERIFICATION_TOKEN,
+      useSlackResponseUrl: false,
+      pinnedApiOrigin: DEFAULT_LAW_BASE_URL,
+      lawClient: createMockLawClient({
+        browseCatalog: async (params) =>
+          makeCatalogResponse({
+            degraded: params?.q === "degraded-demo",
+          }),
+      }),
+      larkReplySender: {
+        async replyMessage(messageId, card) {
+          larkReplies.push({ messageId, card });
+        },
+      },
+      nowSeconds: () => nowSec,
+    })
+  );
+  await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
+
+  try {
+    const port = (server.address() as AddressInfo).port;
+    const base = `http://127.0.0.1:${port}`;
+
+    for (const [command, text, snippet] of [
+      ["/luat", "help", "/luat danhmuc"],
+      ["/luat", "danhmuc hóa đơn domain:thue loai:nd nam:2020", "123/2020/NĐ-CP"],
+      ["/luat", "danhmuc degraded-demo", "Cache-Control: no-store"],
+      ["/danhmuc", "hóa đơn", "04/VBHN-BTC"],
+    ] as const) {
+      const formBody = new URLSearchParams({ command, text }).toString();
+      const sig = computeSlackSignature({
+        signingSecret: FAKE_SLACK_SIGNING_SECRET,
+        timestamp: nowSec,
+        rawBody: formBody,
+      });
+      const res = await fetch(`${base}/slack/commands`, {
+        method: "POST",
+        headers: {
+          "content-type": "application/x-www-form-urlencoded",
+          "x-slack-request-timestamp": String(nowSec),
+          "x-slack-signature": sig,
+        },
+        body: formBody,
+      });
+      assert.equal(res.status, 200);
+      const json = (await res.json()) as SlackBlockKitPayload;
+      assert.ok(JSON.stringify(json).includes(snippet), `${command} ${text}`);
+    }
+
+    for (const [idx, larkText] of [
+      "/help",
+      "/danhmuc hóa đơn domain:thue",
+      "/luat danhmuc degraded-demo",
+    ].entries()) {
+      const larkRes = await fetch(`${base}/lark/events`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          schema: "2.0",
+          header: {
+            event_id: `evt_cat_cmd_${idx}`,
+            event_type: "im.message.receive_v1",
+            token: FAKE_LARK_VERIFICATION_TOKEN,
+          },
+          event: {
+            sender: { sender_type: "user" },
+            message: {
+              message_id: `om_cat_${idx}`,
+              chat_type: "p2p",
+              message_type: "text",
+              content: JSON.stringify({ text: larkText }),
+            },
+          },
+        }),
+      });
+      assert.equal(larkRes.status, 200);
+    }
+
+    assert.equal(larkReplies.length, 3);
+    assert.ok(JSON.stringify(larkReplies[0]!.card).includes("/danhmuc"));
+    assert.ok(JSON.stringify(larkReplies[1]!.card).includes("123/2020/NĐ-CP"));
+    assert.ok(JSON.stringify(larkReplies[2]!.card).includes("Cache-Control: no-store"));
+    assert.equal(larkReplies[2]!.card.card.header.template, "orange");
   } finally {
     await new Promise<void>((r) => server.close(() => r()));
   }

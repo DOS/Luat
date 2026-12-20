@@ -12,7 +12,7 @@ Máy chủ HTTP hợp nhất, không phụ thuộc thư viện ngoài (chỉ dù
 
 | Endpoint | Nền tảng / Giao thức | Bảo mật & Khả năng xử lý |
 |---|---|---|
-| `POST /slack/commands` | Slack Slash Command (`/luat`) | Xác thực `X-Slack-Signature` (`v0=` HMAC-SHA256) + `X-Slack-Request-Timestamp` (±5 phút) constant-time; phản hồi trong 3s qua `response_url` bất đồng bộ (mặc định khi có `response_url`) hoặc Slack Block Kit trực tiếp (`tra`, `hieuluc`, `xacminh`, `anle`, `mst`, `hoadon`, `bieumau`, `hopdong`, `help`) |
+| `POST /slack/commands` | Slack Slash Command (`/luat`) | Xác thực `X-Slack-Signature` (`v0=` HMAC-SHA256) + `X-Slack-Request-Timestamp` (±5 phút) constant-time; phản hồi trong 3s qua `response_url` bất đồng bộ (mặc định khi có `response_url`) hoặc Slack Block Kit trực tiếp (`tra`, `danhmuc`, `hieuluc`, `xacminh`, `anle`, `mst`, `hoadon`, `bieumau`, `hopdong`, `help`) |
 | `POST /lark/events` | Lark / Feishu Event Subscription | Xác thực `X-Lark-Signature` (`sha256(timestamp + nonce + encryptKey + rawBody)`, chống phát lại ±5 phút khi bật `LARK_ENCRYPT_KEY`) và/hoặc `Verification Token`, hỗ trợ giải mã AES-256-CBC `encrypt`, `url_verification`, chống trùng `event_id` (cả đang xử lý lẫn đã xong) và trả lời Interactive Card cho `im.message.receive_v1` (cần `LARK_APP_ID` + `LARK_APP_SECRET`) |
 | `POST /webhooks/dos-law` | DOS Legal Watch Webhooks | Dùng `verifyWebhookSignature` từ `@dos.ai/law` (chống phát lại ±5 phút + idempotent `delivery_id`), chuyển tiếp cảnh báo **Slack Block Kit** và **Lark Interactive Card** cho đủ 5 loại sự kiện |
 | `GET /`, `GET /healthz` | Kiểm tra trạng thái | Trả về `200 {"ok":true,"service":"slack-lark-law-bot"}` |
@@ -23,6 +23,7 @@ Máy chủ HTTP hợp nhất, không phụ thuộc thư viện ngoài (chỉ dù
 |---|---|---|
 | `/luat help` (hoặc `/luat`) | — | Danh sách lệnh, ví dụ nhanh và lưu ý miễn trừ trách nhiệm pháp lý |
 | `/luat tra <nội dung>` | `client.searchLaws({ query, limit: 5 })` | Tra cứu pháp luật Việt Nam đa tầng kèm Canonical URI, liên kết `https://luat.app`, nguồn chính thức và trạng thái hiệu lực |
+| `/luat danhmuc <từ khóa q> [domain:<slug>] [loai:<doc_type>] [nam:<YYYY>]` | `client.browseCatalog({ q, domain, doc_type, year, as_of_date, limit: 5 })` | Duyệt và lọc danh mục văn bản pháp luật (`GET /v1/law/catalog`) với kiểm tra `q` fail-closed (trim, 1..160 ký tự), hỗ trợ bộ lọc `domain:`, `loai:`, `nam:`, tách bạch Văn bản hợp nhất (VBHN — tham khảo, không có hiệu lực độc lập), lọc URL nguồn chính thức (`*.gov.vn`, `vbpl.vn`, `quochoi.vn`, `chinhphu.vn`) và hiển thị cảnh báo tiếng Việt nổi bật (`Cache-Control: no-store`) khi `degraded === true` |
 | `/luat hieuluc <doc_uri> [ngày]` | `checkEffectiveness` (hoặc `verifyCitation` → `checkEffectiveness`) | Kiểm tra hiệu lực tại thời điểm (tùy chọn `YYYY-MM-DD`) theo Canonical URI `vn/...` hoặc số hiệu văn bản (`123/2020/NĐ-CP`) |
 | `/luat xacminh <trích dẫn>` | `client.verifyCitation(...)` | Xác minh trích dẫn điều khoản chống bịa đặt (`supported`, `partially_supported`, `contradicted`, `expired`, `not_found`); hỗ trợ `trích dẫn \| nhận định` |
 | `/luat anle <từ khóa \| slug>` | `searchCaseLawPrecedents` / `getCaseLawPrecedent` | Tra cứu hoặc xem chi tiết Án lệ TANDTC kèm trạng thái (`active`, `superseded`, `revoked`), liên kết chính thức `https://anle.toaan.gov.vn/` và lưu ý thứ bậc pháp lý |

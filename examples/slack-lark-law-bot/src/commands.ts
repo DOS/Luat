@@ -1,6 +1,9 @@
 import type {
+  BrowseCatalogInput,
+  BrowseCatalogOutput,
   CaseLawPrecedentDetail,
   CaseLawSearchOutput,
+  CatalogDocTypeInput,
   CheckBusinessRiskResponse,
   CheckEffectivenessResponse,
   CheckInvoiceVendorRiskRequest,
@@ -24,7 +27,8 @@ export type CommandName =
   | "mst"
   | "hoadon"
   | "bieumau"
-  | "hopdong";
+  | "hopdong"
+  | "danhmuc";
 
 export interface ParsedLawCommand {
   command: string;
@@ -45,7 +49,8 @@ export type CommandOutcome =
         | "mst"
         | "hoadon"
         | "bieumau"
-        | "hopdong";
+        | "hopdong"
+        | "danhmuc";
     }
   | { kind: "unknown"; rawCommand: string }
   | { kind: "search"; query: string; pack: EvidencePack }
@@ -65,6 +70,16 @@ export type CommandOutcome =
   | { kind: "bieumau_detail"; id: string; template: TemplateDetail }
   | { kind: "hopdong_search"; query: string; result: TemplatesListResponse }
   | { kind: "hopdong_detail"; id: string; template: TemplateDetail }
+  | {
+      kind: "catalog";
+      query?: string;
+      filters: {
+        domain?: string;
+        doc_type?: CatalogDocTypeInput;
+        year?: number;
+      };
+      result: BrowseCatalogOutput;
+    }
   | {
       kind: "error";
       status?: number;
@@ -86,6 +101,41 @@ const VALID_INVOICE_TYPES: ReadonlySet<string> = new Set<InvoiceType>([
   "vat_einvoice",
   "sales_einvoice",
   "pos_cash_register",
+]);
+export const CATALOG_QUERY_MAX_LENGTH = 160;
+const CATALOG_DOMAIN_SLUG_RE = /^[a-z0-9][a-z0-9_-]{0,63}$/;
+const CATALOG_YEAR_MIN = 1945;
+const CATALOG_YEAR_MAX = 2100;
+const CATALOG_INLINE_FILTER_RE = /^(domain|loai|nam):(.*)$/i;
+const VALID_CATALOG_DOC_TYPES: ReadonlySet<string> = new Set<CatalogDocTypeInput>([
+  "hp",
+  "bl",
+  "luat",
+  "nq",
+  "pl",
+  "l",
+  "nd",
+  "qd",
+  "tt",
+  "ttlt",
+  "ct",
+  "vbhn",
+  "cv",
+  "tb",
+  "khac",
+  "hien_phap",
+  "bo_luat",
+  "nghi_quyet",
+  "phap_lenh",
+  "lenh",
+  "nghi_dinh",
+  "quyet_dinh",
+  "thong_tu",
+  "thong_tu_lien_tich",
+  "chi_thi",
+  "van_ban_hop_nhat",
+  "cong_van",
+  "thong_bao",
 ]);
 const DOC_NUMBER_RE =
   /(?:^|[\s,;:(])(\d{1,5}\/\d{4}\/[A-Za-z0-9Đđ-]+)(?=$|[\s,;:.)|])/u;
@@ -223,7 +273,8 @@ export function parseLawCommand(
     head === "mst" ||
     head === "hoadon" ||
     head === "bieumau" ||
-    head === "hopdong"
+    head === "hopdong" ||
+    head === "danhmuc"
   ) {
     return { command: head, args: rest, recognized: true };
   }
@@ -418,6 +469,181 @@ export function parseInvoiceCommandArgs(
         ? { invoice_amount_vnd: invoiceAmountVnd }
         : {}),
     },
+  };
+}
+
+/**
+ * Parses `/luat danhmuc <từ khóa q> [domain:<slug>] [loai:<doc_type>] [nam:<YYYY>]` fail-closed.
+ * Enforces `q` max length (160 chars after trimming) before any HTTP call.
+ */
+export function parseCatalogCommandArgs(
+  rawArgs: string
+):
+  | {
+      ok: true;
+      params: BrowseCatalogInput;
+      query?: string;
+      filters: {
+        domain?: string;
+        doc_type?: CatalogDocTypeInput;
+        year?: number;
+      };
+    }
+  | { ok: false; empty: true }
+  | {
+      ok: false;
+      empty?: false;
+      code: string;
+      summaryVi: string;
+      detailVi: string;
+    } {
+  const trimmedRaw = rawArgs.trim();
+  if (!trimmedRaw) {
+    return { ok: false, empty: true };
+  }
+
+  const tokens = trimmedRaw.split(/\s+/).filter(Boolean);
+  let domain: string | undefined;
+  let docType: CatalogDocTypeInput | undefined;
+  let year: number | undefined;
+  const queryTokens: string[] = [];
+
+  for (const token of tokens) {
+    const filterMatch = CATALOG_INLINE_FILTER_RE.exec(token);
+    if (!filterMatch) {
+      queryTokens.push(token);
+      continue;
+    }
+
+    const key = (filterMatch[1] ?? "").toLowerCase();
+    const rawValue = (filterMatch[2] ?? "").trim();
+
+    if (key === "domain") {
+      if (domain !== undefined) {
+        return {
+          ok: false,
+          code: "DUPLICATE_CATALOG_FILTER",
+          summaryVi: "Bộ lọc domain: bị lặp lại trong lệnh /luat danhmuc.",
+          detailVi:
+            "Chỉ nhập tối đa một bộ lọc domain:<slug> (vd: domain:thue).",
+        };
+      }
+      const normalizedDomain = rawValue.toLowerCase();
+      if (
+        !normalizedDomain ||
+        ASCII_CONTROL_RE.test(normalizedDomain) ||
+        !CATALOG_DOMAIN_SLUG_RE.test(normalizedDomain)
+      ) {
+        return {
+          ok: false,
+          code: "INVALID_CATALOG_DOMAIN",
+          summaryVi: `Bộ lọc domain không hợp lệ: "${rawValue.slice(0, 40)}".`,
+          detailVi:
+            "Giá trị domain:<slug> phải gồm chữ thường/số/gạch ngang (vd: domain:thue, domain:lao-dong, domain:doanh-nghiep).",
+        };
+      }
+      domain = normalizedDomain;
+    } else if (key === "loai") {
+      if (docType !== undefined) {
+        return {
+          ok: false,
+          code: "DUPLICATE_CATALOG_FILTER",
+          summaryVi: "Bộ lọc loai: bị lặp lại trong lệnh /luat danhmuc.",
+          detailVi:
+            "Chỉ nhập tối đa một bộ lọc loai:<doc_type> (vd: loai:nd, loai:luat, loai:tt, loai:vbhn).",
+        };
+      }
+      const normalizedType = rawValue.toLowerCase();
+      if (!normalizedType || !VALID_CATALOG_DOC_TYPES.has(normalizedType)) {
+        return {
+          ok: false,
+          code: "INVALID_CATALOG_DOC_TYPE",
+          summaryVi: `Loại văn bản (loai:) không hợp lệ: "${rawValue.slice(0, 40)}".`,
+          detailVi:
+            "Hỗ trợ các mã chuẩn: luat, bl, hp, nd, tt, ttlt, qd, nq, pl, l, ct, vbhn, cv, tb, khac (hoặc tên đầy đủ như nghi_dinh, thong_tu, van_ban_hop_nhat).",
+        };
+      }
+      docType = normalizedType as CatalogDocTypeInput;
+    } else if (key === "nam") {
+      if (year !== undefined) {
+        return {
+          ok: false,
+          code: "DUPLICATE_CATALOG_FILTER",
+          summaryVi: "Bộ lọc nam: bị lặp lại trong lệnh /luat danhmuc.",
+          detailVi: "Chỉ nhập tối đa một bộ lọc nam:<YYYY> (vd: nam:2020).",
+        };
+      }
+      if (!/^\d{4}$/.test(rawValue)) {
+        return {
+          ok: false,
+          code: "INVALID_CATALOG_YEAR",
+          summaryVi: `Năm ban hành (nam:) không hợp lệ: "${rawValue.slice(0, 40)}".`,
+          detailVi: `Vui lòng nhập năm 4 chữ số từ ${CATALOG_YEAR_MIN} đến ${CATALOG_YEAR_MAX} (vd: nam:2020).`,
+        };
+      }
+      const parsedYear = Number.parseInt(rawValue, 10);
+      if (parsedYear < CATALOG_YEAR_MIN || parsedYear > CATALOG_YEAR_MAX) {
+        return {
+          ok: false,
+          code: "INVALID_CATALOG_YEAR",
+          summaryVi: `Năm ban hành (nam:) nằm ngoài phạm vi hợp lệ: ${parsedYear}.`,
+          detailVi: `Vui lòng nhập năm trong khoảng ${CATALOG_YEAR_MIN}–${CATALOG_YEAR_MAX} (vd: nam:2024).`,
+        };
+      }
+      year = parsedYear;
+    }
+  }
+
+  const normalizedQ = queryTokens.join(" ").trim();
+  if (normalizedQ && ASCII_CONTROL_RE.test(normalizedQ)) {
+    return {
+      ok: false,
+      code: "INVALID_CATALOG_QUERY",
+      summaryVi: "Từ khóa tra cứu danh mục (q) chứa ký tự điều khiển không hợp lệ.",
+      detailVi: "Vui lòng nhập từ khóa văn bản hợp lệ (tối đa 160 ký tự).",
+    };
+  }
+  if (normalizedQ.length > CATALOG_QUERY_MAX_LENGTH) {
+    return {
+      ok: false,
+      code: "CATALOG_QUERY_TOO_LONG",
+      summaryVi: `Từ khóa tra cứu danh mục (q) vượt quá giới hạn tối đa ${CATALOG_QUERY_MAX_LENGTH} ký tự (${normalizedQ.length}/${CATALOG_QUERY_MAX_LENGTH}).`,
+      detailVi:
+        "Vui lòng rút gọn từ khóa xuống tối đa 160 ký tự trước khi tra cứu (có thể kết hợp bộ lọc domain:<slug>, loai:<doc_type>, nam:<YYYY>).",
+    };
+  }
+
+  if (
+    !normalizedQ &&
+    domain === undefined &&
+    docType === undefined &&
+    year === undefined
+  ) {
+    return { ok: false, empty: true };
+  }
+
+  const filters: {
+    domain?: string;
+    doc_type?: CatalogDocTypeInput;
+    year?: number;
+  } = {
+    ...(domain !== undefined ? { domain } : {}),
+    ...(docType !== undefined ? { doc_type: docType } : {}),
+    ...(year !== undefined ? { year } : {}),
+  };
+
+  const params: BrowseCatalogInput = {
+    ...(normalizedQ ? { q: normalizedQ } : {}),
+    ...(domain !== undefined ? { domain } : {}),
+    ...(docType !== undefined ? { doc_type: docType } : {}),
+    ...(year !== undefined ? { year } : {}),
+  };
+
+  return {
+    ok: true,
+    params,
+    ...(normalizedQ ? { query: normalizedQ } : {}),
+    filters,
   };
 }
 
@@ -832,6 +1058,37 @@ export async function executeLawCommand(
           limit: 5,
         });
         return { kind: "hopdong_search", query, result };
+      }
+
+      case "danhmuc": {
+        if (!parsed.args.trim()) {
+          return { kind: "usage", command: "danhmuc" };
+        }
+        const parsedCatalog = parseCatalogCommandArgs(parsed.args);
+        if (!parsedCatalog.ok) {
+          if (parsedCatalog.empty) {
+            return { kind: "usage", command: "danhmuc" };
+          }
+          return {
+            kind: "error",
+            status: 400,
+            code: parsedCatalog.code,
+            summaryVi: parsedCatalog.summaryVi,
+            detailVi: parsedCatalog.detailVi,
+            ephemeral: true,
+          };
+        }
+        const result = await options.lawClient.browseCatalog({
+          ...parsedCatalog.params,
+          as_of_date: todayIsoDate,
+          limit: 5,
+        });
+        return {
+          kind: "catalog",
+          ...(parsedCatalog.query ? { query: parsedCatalog.query } : {}),
+          filters: parsedCatalog.filters,
+          result,
+        };
       }
 
       default:
