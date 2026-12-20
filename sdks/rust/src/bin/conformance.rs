@@ -16,16 +16,17 @@ use std::time::Duration;
 use dos_law::{
     classify_tax_code_kind, extract_document_uri, headers_map_to_pairs,
     is_consolidated_legal_doc_ref, is_loopback_host, is_valid_canonical_uri,
-    is_valid_case_law_slug, is_valid_document_uri, is_valid_tax_code, is_valid_template_id,
-    parse_canonical_uri, parse_webhook_event, sanitize_official_gov_download_url,
-    sign_webhook_payload, verify_webhook_signature, DosLawClient, DosLawClientConfig, DosLawError,
-    DosLawMcpClient, DosLawMcpClientConfig, HttpRequest, HttpResponse, HttpTransport, JsonValue,
-    SignWebhookOptions, StdHttpTransport, VerifyWebhookOptions, ANLE_SOURCE_URL_PREFIX,
-    CASE_LAW_DOMAINS, CASE_LAW_STATUSES, DEFAULT_BASE_URL, DEFAULT_MCP_URL, DEFAULT_USER_AGENT,
-    HEADER_WEBHOOK_TIMESTAMP, LAW_ERROR_CODES, MCP_PROTOCOL_VERSION, REGULATORY_IMPACT_BASES,
-    SEARCH_IN_SCOPES, TEMPLATE_EFFECTIVENESS_STATUSES, TEMPLATE_FILE_TYPES,
-    TEMPLATE_SOURCE_FILTERS, TEMPLATE_SOURCE_TYPES, TEMPLATE_STATUS_FILTERS,
-    VIETNAM_PROVINCE_CODES,
+    is_valid_case_law_slug, is_valid_curated_template_id, is_valid_document_uri,
+    is_valid_docx_download_path, is_valid_tax_code, is_valid_template_id, parse_canonical_uri,
+    parse_webhook_event, sanitize_official_gov_download_url, sign_webhook_payload,
+    verify_webhook_signature, DosLawClient, DosLawClientConfig, DosLawError, DosLawMcpClient,
+    DosLawMcpClientConfig, HttpRequest, HttpResponse, HttpTransport, JsonValue, SignWebhookOptions,
+    StdHttpTransport, VerifyWebhookOptions, ANLE_SOURCE_URL_PREFIX, CASE_LAW_DOMAINS,
+    CASE_LAW_STATUSES, CURATED_CONTRACT_CATEGORIES, DEFAULT_BASE_URL, DEFAULT_MCP_URL,
+    DEFAULT_USER_AGENT, HEADER_WEBHOOK_TIMESTAMP, LAW_ERROR_CODES, MCP_PROTOCOL_VERSION,
+    REGULATORY_IMPACT_BASES, SEARCH_IN_SCOPES, TEMPLATE_EFFECTIVENESS_STATUSES,
+    TEMPLATE_FILE_TYPES, TEMPLATE_LANGUAGES, TEMPLATE_SOURCE_FILTERS, TEMPLATE_SOURCE_TYPES,
+    TEMPLATE_STATUS_FILTERS, VIETNAM_PROVINCE_CODES,
 };
 
 #[derive(Clone, Copy, Default)]
@@ -34,6 +35,7 @@ struct FeatureFlags {
     regulatory_impact: bool,
     case_law: bool,
     templates: bool,
+    curated_docx: bool,
 }
 
 #[derive(Default)]
@@ -201,6 +203,7 @@ fn main() {
         regulatory_impact: cfg.get_bool("enableRegulatoryImpact").unwrap_or(false),
         case_law: cfg.get_bool("enableCaseLaw").unwrap_or(false),
         templates: cfg.get_bool("enableTemplates").unwrap_or(false),
+        curated_docx: cfg.get_bool("enableCuratedDocx").unwrap_or(false),
     };
 
     if run_all || modes.contains("mcp") {
@@ -497,13 +500,44 @@ fn verify_constants(rep: &mut Reporter, want: &JsonValue) {
             format!("TEMPLATE_FILE_TYPES diverged: want {want_vec:?}")
         });
     }
+    if let Some(vals) = want.get_array("templateLanguages") {
+        let want_vec: Vec<&str> = vals.iter().filter_map(JsonValue::as_str).collect();
+        rep.check(TEMPLATE_LANGUAGES == want_vec.as_slice(), || {
+            format!("TEMPLATE_LANGUAGES diverged: want {want_vec:?}")
+        });
+    }
+    if let Some(vals) = want.get_array("curatedContractCategories") {
+        let want_vec: Vec<&str> = vals.iter().filter_map(JsonValue::as_str).collect();
+        rep.check(CURATED_CONTRACT_CATEGORIES == want_vec.as_slice(), || {
+            format!("CURATED_CONTRACT_CATEGORIES diverged: want {want_vec:?}")
+        });
+    }
     rep.check(
-        TEMPLATE_SOURCE_TYPES == ["procedure_attachment", "statutory_appendix"],
+        TEMPLATE_SOURCE_TYPES
+            == [
+                "procedure_attachment",
+                "statutory_appendix",
+                "curated_contract",
+            ],
         || format!("TEMPLATE_SOURCE_TYPES unexpected: {TEMPLATE_SOURCE_TYPES:?}"),
     );
     rep.check(
-        TEMPLATE_SOURCE_FILTERS == ["all", "procedure", "appendix"],
+        TEMPLATE_SOURCE_FILTERS == ["all", "curated_contract", "procedure", "appendix"],
         || format!("TEMPLATE_SOURCE_FILTERS unexpected: {TEMPLATE_SOURCE_FILTERS:?}"),
+    );
+    rep.check(TEMPLATE_LANGUAGES == ["vi", "vi-en"], || {
+        format!("TEMPLATE_LANGUAGES unexpected: {TEMPLATE_LANGUAGES:?}")
+    });
+    rep.check(
+        CURATED_CONTRACT_CATEGORIES
+            == [
+                "lao-dong-nhan-su",
+                "thuong-mai-dich-vu",
+                "bat-dong-san-thue",
+                "doanh-nghiep-dau-tu",
+                "dan-su",
+            ],
+        || format!("CURATED_CONTRACT_CATEGORIES unexpected: {CURATED_CONTRACT_CATEGORIES:?}"),
     );
     rep.check(
         TEMPLATE_EFFECTIVENESS_STATUSES
@@ -922,11 +956,45 @@ fn verify_template_validators(rep: &mut Reporter) {
         "proc:1.000123-01",
         "app:vn_tt_2021_80-app-1",
         "  proc:1.000123-01  ",
+        "curated:hop-dong-lao-dong-khong-xac-dinh-thoi-han",
+        "  curated:nda-song-ngu-01  ",
     ] {
         rep.check(is_valid_template_id(good), || {
             format!("is_valid_template_id({good:?}) = false, want true")
         });
     }
+    for good_curated in [
+        "curated:a",
+        "curated:hop-dong-lao-dong-khong-xac-dinh-thoi-han",
+        "  curated:nda-song-ngu-01  ",
+    ] {
+        rep.check(is_valid_curated_template_id(good_curated), || {
+            format!("is_valid_curated_template_id({good_curated:?}) = false, want true")
+        });
+    }
+    for bad_curated in [
+        "",
+        "curated:",
+        "curated:-bad",
+        "curated:bad-",
+        "curated:a--b",
+        "curated:BAD",
+        "proc:1.000123-01",
+    ] {
+        rep.check(!is_valid_curated_template_id(bad_curated), || {
+            format!("is_valid_curated_template_id({bad_curated:?}) = true, want false")
+        });
+    }
+    rep.check(
+        is_valid_docx_download_path(
+            "/v1/law/templates/curated:hop-dong-lao-dong-khong-xac-dinh-thoi-han/docx",
+        ),
+        || "is_valid_docx_download_path valid path = false".to_string(),
+    );
+    rep.check(
+        !is_valid_docx_download_path("/v1/law/templates/proc:1.000123-01/docx"),
+        || "is_valid_docx_download_path proc path = true".to_string(),
+    );
     let too_long = format!("proc:{}", "a".repeat(192));
     for bad in [
         "",
@@ -1477,6 +1545,20 @@ fn verify_rest(
             ("GET", "/v1/law/templates", false),
             ("GET", "/v1/law/templates/proc%3A1.000123-01", false),
         ]);
+    }
+
+    if flags.curated_docx {
+        // 32. DownloadTemplateDocx -> GET /templates/{id}/docx
+        let curated_id = "curated:hop-dong-lao-dong-khong-xac-dinh-thoi-han";
+        let docx = client.download_template_docx(curated_id);
+        rep.check(docx.as_ref().is_ok_and(|d| !d.data.is_empty()), || {
+            format!("download_template_docx failed: {docx:?}")
+        });
+        expected_routes.push((
+            "GET",
+            "/v1/law/templates/curated%3Ahop-dong-lao-dong-khong-xac-dinh-thoi-han/docx",
+            false,
+        ));
     }
 
     let captured = transport.snapshot();

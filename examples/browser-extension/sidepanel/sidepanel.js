@@ -18,6 +18,9 @@ export const TABS = Object.freeze(["citation", "precedent", "template", "risk"])
 
 const OFFICIAL_PRECEDENT_HOST = "anle.toaan.gov.vn";
 const OFFICIAL_GOV_EXACT_HOSTS = new Set(["vbpl.vn", "quochoi.vn"]);
+const CURATED_TEMPLATE_ID_RE = /^curated:[a-z0-9]+(?:-[a-z0-9]+)*$/;
+const DOCX_DOWNLOAD_PATH_RE =
+  /^\/v1\/law\/templates\/curated:[a-z0-9]+(?:-[a-z0-9]+)*\/docx$/;
 const ADVERSE_TAX_STATUS_CODES = new Set(["01", "03", "04", "05", "06"]);
 const CRITICAL_INVOICE_VERDICTS = new Set([
   "issued_during_adverse_notice_window",
@@ -80,6 +83,15 @@ export const I18N = Object.freeze({
     templateBlockedLink: "Liên kết tải xuống không thuộc tên miền *.gov.vn / vbpl.vn / quochoi.vn hợp lệ — đã chặn.",
     templateFormCodePrefix: "Mã mẫu: ",
     templateSourcePrefix: "Nguồn: ",
+    templateLanguagePrefix: "Ngôn ngữ: ",
+    templateCategoryPrefix: "Danh mục: ",
+    templatePlaceholdersHeading: "Trường cần điền:",
+    templateSectionsHeading: "Cấu trúc điều khoản:",
+    templateComplianceNotesHeading: "Lưu ý tuân thủ:",
+    templateDocxDownloadBadge: "Tải mẫu hợp đồng (.docx)",
+    templateDocxBlockedNote: "Đường dẫn tải .docx không hợp lệ — đã chặn.",
+    templateDocxDownloading: "Đang tải tệp .docx...",
+    templateDocxDownloadFailed: "Không thể tải tệp .docx",
     riskDecisionHold: "HOLD — TẠM DỪNG GIAO DỊCH",
     riskDecisionRefuse: "REFUSE — TỪ CHỐI / THIẾU CHỨNG CỨ",
     riskDecisionWarn: "WARN — CẢNH BÁO RỦI RO",
@@ -149,6 +161,15 @@ export const I18N = Object.freeze({
     templateBlockedLink: "Download URL does not match *.gov.vn / vbpl.vn / quochoi.vn HTTPS policy — blocked.",
     templateFormCodePrefix: "Form code: ",
     templateSourcePrefix: "Source: ",
+    templateLanguagePrefix: "Language: ",
+    templateCategoryPrefix: "Category: ",
+    templatePlaceholdersHeading: "Placeholders:",
+    templateSectionsHeading: "Contract sections:",
+    templateComplianceNotesHeading: "Compliance notes:",
+    templateDocxDownloadBadge: "Download contract (.docx)",
+    templateDocxBlockedNote: "Invalid .docx download path — blocked.",
+    templateDocxDownloading: "Downloading .docx...",
+    templateDocxDownloadFailed: "Failed to download .docx",
     riskDecisionHold: "HOLD — PAUSE TRANSACTION",
     riskDecisionRefuse: "REFUSE — INSUFFICIENT EVIDENCE",
     riskDecisionWarn: "WARN — RISK WARNING",
@@ -181,6 +202,35 @@ export function redactDisplayText(text, extraSecrets = []) {
     }
   }
   return out;
+}
+
+/**
+ * Validates a Curated Contract Template ID (`curated:<slug>`, trimmed length 9..128).
+ */
+export function isValidCuratedTemplateId(value) {
+  if (typeof value !== "string") {
+    return false;
+  }
+  const trimmed = value.trim();
+  if (trimmed.length < 9 || trimmed.length > 128) {
+    return false;
+  }
+  return CURATED_TEMPLATE_ID_RE.test(trimmed);
+}
+
+/**
+ * Validates a relative `.docx` download path for a curated contract template
+ * (`/v1/law/templates/curated:<slug>/docx`, max 160 chars).
+ */
+export function isValidDocxDownloadPath(value) {
+  if (typeof value !== "string" || value.length === 0 || value.length > 160) {
+    return false;
+  }
+  if (!DOCX_DOWNLOAD_PATH_RE.test(value)) {
+    return false;
+  }
+  const innerId = value.slice("/v1/law/templates/".length, -"/docx".length);
+  return isValidCuratedTemplateId(innerId);
 }
 
 /**
@@ -422,7 +472,7 @@ export function mapPendingLookupToTab(pending) {
     return { tab: "precedent", mode: "precedent", query, invoiceDate: "" };
   }
   if (rawTab === "dos-law-auto" && query) {
-    if (/^(?:proc|app):[A-Za-z0-9._-]+$/.test(query)) {
+    if (/^(?:proc|app):[A-Za-z0-9._-]+$/.test(query) || isValidCuratedTemplateId(query)) {
       return { tab: "template", mode: "template", query, invoiceDate: "" };
     }
     if (/^(?:(?:m[aã]\s*s[oố]\s*thu[eế]|mst|cccd)\s*[:#-]?\s*)?(?:\d{10}(?:-\d{3})?|\d{12})$/i.test(query)) {
@@ -655,6 +705,16 @@ function renderTemplateResults(doc, container, data, dict) {
         createEl(doc, "span", "pill", `${dict.templateSourcePrefix}${String(item.source_type)}`)
       );
     }
+    if (typeof item.language === "string" && item.language.trim().length > 0) {
+      badges.appendChild(
+        createEl(doc, "span", "pill pill-mono", `${dict.templateLanguagePrefix}${item.language.trim()}`)
+      );
+    }
+    if (typeof item.category === "string" && item.category.trim().length > 0) {
+      badges.appendChild(
+        createEl(doc, "span", "pill", `${dict.templateCategoryPrefix}${item.category.trim()}`)
+      );
+    }
     if (item.effectiveness_status) {
       const statusMeta = effectivenessPillMeta(item.effectiveness_status, dict);
       badges.appendChild(createEl(doc, "span", statusMeta.cls, statusMeta.label));
@@ -663,9 +723,79 @@ function renderTemplateResults(doc, container, data, dict) {
       card.appendChild(badges);
     }
 
+    if (typeof item.summary === "string" && item.summary.trim().length > 0) {
+      card.appendChild(createEl(doc, "p", "card-summary", redactDisplayText(item.summary.trim())));
+    }
+
     if (item.issuing_body || item.legal_basis_doc_number) {
       const metaText = [item.issuing_body, item.legal_basis_doc_number].filter(Boolean).join(" · ");
       card.appendChild(createEl(doc, "p", "card-summary", redactDisplayText(metaText)));
+    }
+
+    const placeholders = Array.isArray(item.placeholders)
+      ? item.placeholders.filter((p) => typeof p === "string" && p.trim().length > 0)
+      : [];
+    if (placeholders.length > 0) {
+      card.appendChild(createEl(doc, "p", "notice-title", dict.templatePlaceholdersHeading));
+      const list = createEl(doc, "ul", "meta-list");
+      for (const placeholder of placeholders) {
+        list.appendChild(createEl(doc, "li", "", redactDisplayText(placeholder.trim())));
+      }
+      card.appendChild(list);
+    }
+
+    const sections = Array.isArray(item.sections) ? item.sections : [];
+    const validSections = sections
+      .map((sec) => {
+        if (typeof sec === "string") return sec.trim();
+        if (sec && typeof sec === "object") {
+          const heading = String(sec.heading ?? sec.title ?? "").trim();
+          const body = String(sec.body ?? sec.content ?? "").trim();
+          return [heading, body].filter(Boolean).join(" — ");
+        }
+        return "";
+      })
+      .filter((text) => text.length > 0);
+    if (validSections.length > 0) {
+      card.appendChild(createEl(doc, "p", "notice-title", dict.templateSectionsHeading));
+      const list = createEl(doc, "ul", "meta-list");
+      for (const secText of validSections) {
+        list.appendChild(createEl(doc, "li", "", redactDisplayText(secText)));
+      }
+      card.appendChild(list);
+    }
+
+    const complianceNotes = Array.isArray(item.compliance_notes)
+      ? item.compliance_notes.filter((n) => typeof n === "string" && n.trim().length > 0)
+      : [];
+    if (complianceNotes.length > 0) {
+      card.appendChild(createEl(doc, "p", "notice-title", dict.templateComplianceNotesHeading));
+      const list = createEl(doc, "ul", "meta-list");
+      for (const note of complianceNotes) {
+        list.appendChild(createEl(doc, "li", "", redactDisplayText(note.trim())));
+      }
+      card.appendChild(list);
+    }
+
+    if (typeof item.docx_download_path === "string" && item.docx_download_path.length > 0) {
+      if (isValidDocxDownloadPath(item.docx_download_path)) {
+        const curatedId = item.docx_download_path.slice(
+          "/v1/law/templates/".length,
+          -"/docx".length
+        );
+        const docxBtn = createEl(
+          doc,
+          "button",
+          "external-link docx-download-badge",
+          dict.templateDocxDownloadBadge
+        );
+        docxBtn.setAttribute("type", "button");
+        docxBtn.setAttribute("data-curated-docx-id", curatedId);
+        docxBtn.setAttribute("data-docx-path", item.docx_download_path);
+        card.appendChild(docxBtn);
+      } else {
+        card.appendChild(createEl(doc, "p", "muted-note", dict.templateDocxBlockedNote));
+      }
     }
 
     const downloadUrl = item.download_url ?? item.url;
@@ -1022,6 +1152,54 @@ async function initSidePanel() {
         query: taxCode,
         invoiceDate: invoiceDate || undefined,
       });
+    });
+  }
+
+  if (resultsContainer) {
+    resultsContainer.addEventListener("click", async (event) => {
+      const target = event.target?.closest?.("[data-curated-docx-id]");
+      if (!target) return;
+      const templateId = target.getAttribute("data-curated-docx-id") ?? "";
+      if (!isValidCuratedTemplateId(templateId)) return;
+      const dict = getDict(currentLocale);
+      if (typeof chrome === "undefined" || !chrome.runtime?.sendMessage) {
+        setStatus(dict.runtimeUnavailable, "error");
+        return;
+      }
+      setStatus(dict.templateDocxDownloading, "loading");
+      try {
+        const resp = await chrome.runtime.sendMessage({
+          type: "DOS_LAW_DOWNLOAD_TEMPLATE_DOCX",
+          templateId,
+        });
+        if (!resp?.ok || typeof resp.base64 !== "string") {
+          setStatus(
+            `${dict.templateDocxDownloadFailed}: ${redactDisplayText(resp?.error ?? "")}`,
+            "error"
+          );
+          return;
+        }
+        const binary = atob(resp.base64);
+        const bytes = new Uint8Array(binary.length);
+        for (let i = 0; i < binary.length; i += 1) {
+          bytes[i] = binary.charCodeAt(i);
+        }
+        const blob = new Blob([bytes], {
+          type:
+            resp.contentType ||
+            "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+        });
+        const objectUrl = URL.createObjectURL(blob);
+        const anchor = document.createElement("a");
+        anchor.setAttribute("href", objectUrl);
+        anchor.setAttribute("download", resp.filename || `${templateId.slice("curated:".length)}.docx`);
+        anchor.click();
+        URL.revokeObjectURL(objectUrl);
+        setStatus("");
+      } catch (err) {
+        const msg = redactDisplayText(err instanceof Error ? err.message : String(err));
+        setStatus(`${dict.templateDocxDownloadFailed}: ${msg}`, "error");
+      }
     });
   }
 

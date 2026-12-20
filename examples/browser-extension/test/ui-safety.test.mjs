@@ -407,4 +407,68 @@ describe("Safe DOM Builder & XSS Immunity", () => {
     assert.ok(alerts[0].getAttribute("class").includes("risk-hold"));
     assert.ok(alerts[0].textContent.includes("HOLD"));
   });
+
+  it("renders curated contract placeholders, sections, compliance_notes, and safe .docx badge via createElement/textContent only", () => {
+    const doc = createMockDocument();
+    const container = doc.createElement("section");
+    const xssSnippet = '<img src=x onerror="alert(1)">';
+    renderResultsToContainer(
+      doc,
+      container,
+      "template",
+      {
+        ok: true,
+        data: [
+          {
+            id: "curated:hop-dong-lao-dong-khong-xac-dinh-thoi-han",
+            title: "Hợp đồng lao động không xác định thời hạn",
+            source_type: "curated_contract",
+            language: "vi",
+            category: "lao-dong-nhan-su",
+            effectiveness_status: "valid",
+            summary: `Mẫu chuẩn ${xssSnippet}`,
+            placeholders: ["{{ten_cong_ty}}", "{{muc_luong_co_ban}}"],
+            sections: [
+              { heading: "Điều 1. Công việc", body: "Mô tả công việc" },
+            ],
+            compliance_notes: ["Kiểm tra lương tối thiểu vùng."],
+            docx_download_path:
+              "/v1/law/templates/curated:hop-dong-lao-dong-khong-xac-dinh-thoi-han/docx",
+          },
+          {
+            id: "curated:evil",
+            title: "Tampered path",
+            source_type: "curated_contract",
+            docx_download_path: "https://evil.example.com/payload.docx",
+          },
+        ],
+      },
+      "vi"
+    );
+
+    const injected = container.findAll((n) => n.tagName === "IMG" || n.tagName === "SCRIPT");
+    assert.equal(injected.length, 0, "Untrusted HTML in curated fields must never become DOM elements");
+    assert.ok(container.textContent.includes("{{ten_cong_ty}}"));
+    assert.ok(container.textContent.includes("Điều 1. Công việc"));
+    assert.ok(container.textContent.includes("Kiểm tra lương tối thiểu vùng."));
+
+    const docxButtons = container.findAll(
+      (n) => n.tagName === "BUTTON" && n.getAttribute("data-curated-docx-id") !== null
+    );
+    assert.equal(docxButtons.length, 1, "Only valid curated .docx path may render a download badge");
+    assert.equal(
+      docxButtons[0].getAttribute("data-curated-docx-id"),
+      "curated:hop-dong-lao-dong-khong-xac-dinh-thoi-han"
+    );
+    assert.ok(
+      container.textContent.includes(SIDEPANEL_I18N.vi.templateDocxBlockedNote),
+      "Invalid docx_download_path must render blocked notice"
+    );
+
+    const autoMapped = mapPendingLookupToTab({
+      menuItemId: "dos-law-auto",
+      selectionText: "curated:hop-dong-lao-dong-khong-xac-dinh-thoi-han",
+    });
+    assert.equal(autoMapped.tab, "template");
+  });
 });

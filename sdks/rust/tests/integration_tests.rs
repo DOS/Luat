@@ -9,14 +9,16 @@ use std::thread;
 use std::time::Duration;
 
 use dos_law::{
-    is_consolidated_legal_doc_ref, is_valid_case_law_slug, is_valid_template_id,
-    sanitize_official_gov_download_url, DosLawClient, DosLawClientConfig, DosLawError,
-    DosLawMcpClient, DosLawMcpClientConfig, GetTemplateInput, JsonValue, TemplateDetail,
-    TemplatesListQuery, TemplatesListResponse, ANLE_SOURCE_URL_PREFIX, CANONICAL_MCP_TOOLS,
-    CASE_LAW_DOMAINS, CASE_LAW_STATUSES, DEFAULT_BASE_URL, DEFAULT_MCP_URL, DEFAULT_USER_AGENT,
+    is_consolidated_legal_doc_ref, is_valid_case_law_slug, is_valid_curated_template_id,
+    is_valid_docx_download_path, is_valid_template_id, sanitize_official_gov_download_url,
+    DosLawClient, DosLawClientConfig, DosLawError, DosLawMcpClient, DosLawMcpClientConfig,
+    GetTemplateInput, JsonValue, TemplateDetail, TemplatesListQuery, TemplatesListResponse,
+    ANLE_SOURCE_URL_PREFIX, CANONICAL_MCP_TOOLS, CASE_LAW_DOMAINS, CASE_LAW_STATUSES,
+    CURATED_CONTRACT_CATEGORIES, DEFAULT_BASE_URL, DEFAULT_MCP_URL, DEFAULT_USER_AGENT,
     LAW_ERROR_CODES, MCP_PROTOCOL_VERSION, REGULATORY_IMPACT_BASES, SDK_VERSION,
-    TEMPLATE_EFFECTIVENESS_STATUSES, TEMPLATE_FILE_TYPES, TEMPLATE_SOURCE_FILTERS,
-    TEMPLATE_SOURCE_TYPES, TEMPLATE_STATUS_FILTERS, VIETNAM_PROVINCE_CODES,
+    TEMPLATE_EFFECTIVENESS_STATUSES, TEMPLATE_FILE_TYPES, TEMPLATE_LANGUAGES,
+    TEMPLATE_SOURCE_FILTERS, TEMPLATE_SOURCE_TYPES, TEMPLATE_STATUS_FILTERS,
+    VIETNAM_PROVINCE_CODES,
 };
 
 fn obj(pairs: Vec<(&str, JsonValue)>) -> JsonValue {
@@ -174,9 +176,27 @@ fn constants_match_canonical_spec() {
     assert_eq!(ANLE_SOURCE_URL_PREFIX, "https://anle.toaan.gov.vn/");
     assert_eq!(
         TEMPLATE_SOURCE_TYPES,
-        &["procedure_attachment", "statutory_appendix"]
+        &[
+            "procedure_attachment",
+            "statutory_appendix",
+            "curated_contract"
+        ]
     );
-    assert_eq!(TEMPLATE_SOURCE_FILTERS, &["all", "procedure", "appendix"]);
+    assert_eq!(
+        TEMPLATE_SOURCE_FILTERS,
+        &["all", "curated_contract", "procedure", "appendix"]
+    );
+    assert_eq!(TEMPLATE_LANGUAGES, &["vi", "vi-en"]);
+    assert_eq!(
+        CURATED_CONTRACT_CATEGORIES,
+        &[
+            "lao-dong-nhan-su",
+            "thuong-mai-dich-vu",
+            "bat-dong-san-thue",
+            "doanh-nghiep-dau-tu",
+            "dan-su",
+        ]
+    );
     assert_eq!(
         TEMPLATE_EFFECTIVENESS_STATUSES,
         &[
@@ -985,7 +1005,6 @@ fn case_law_rest_and_mcp_e2e_and_validation() {
     let mcp_recorded = mcp_handle.join().expect("mcp server");
     assert_eq!(mcp_recorded.len(), 2);
 }
-
 #[test]
 fn templates_rest_and_mcp_e2e_validation_and_types() {
     assert!(is_valid_template_id("proc:1.000123-01"));
@@ -1298,4 +1317,336 @@ fn templates_rest_and_mcp_e2e_validation_and_types() {
 
     let mcp_recorded = mcp_handle.join().expect("mcp server");
     assert_eq!(mcp_recorded.len(), 2);
+}
+
+fn spawn_binary_mock_server<F>(
+    expected_requests: usize,
+    handler: F,
+) -> (String, thread::JoinHandle<Vec<RecordedHttp>>)
+where
+    F: Fn(&RecordedHttp) -> (u16, Vec<(&'static str, String)>, Vec<u8>) + Send + 'static,
+{
+    let listener = TcpListener::bind("127.0.0.1:0").expect("bind loopback");
+    let addr = listener.local_addr().expect("local addr");
+    let base_url = format!("http://127.0.0.1:{}", addr.port());
+
+    let handle = thread::spawn(move || {
+        let mut recorded = Vec::new();
+        for _ in 0..expected_requests {
+            let (mut stream, _) = listener.accept().expect("accept");
+            let req = read_http_request(&mut stream).expect("http request");
+            let (status, resp_headers, resp_body) = handler(&req);
+            recorded.push(req);
+
+            let reason = match status {
+                200 => "OK",
+                404 => "Not Found",
+                503 => "Service Unavailable",
+                _ => "Status",
+            };
+            let mut wire = format!(
+                "HTTP/1.1 {status} {reason}\r\nContent-Length: {}\r\nConnection: close\r\n",
+                resp_body.len()
+            )
+            .into_bytes();
+            for (k, v) in resp_headers {
+                wire.extend_from_slice(format!("{k}: {v}\r\n").as_bytes());
+            }
+            wire.extend_from_slice(b"\r\n");
+            wire.extend_from_slice(&resp_body);
+            stream.write_all(&wire).expect("write resp");
+            stream.flush().expect("flush");
+        }
+        recorded
+    });
+
+    (base_url, handle)
+}
+
+#[test]
+fn curated_contract_templates_and_docx_download() {
+    let curated_id = "curated:hop-dong-lao-dong-khong-xac-dinh-thoi-han";
+    let docx_path = format!("/v1/law/templates/{curated_id}/docx");
+    assert!(is_valid_curated_template_id(curated_id));
+    assert!(is_valid_template_id(curated_id));
+    assert!(is_valid_docx_download_path(&docx_path));
+
+    let fake_docx: Vec<u8> = vec![0x50, 0x4B, 0x03, 0x04, 0x14, 0x00, 0xFF, 0x00, 0xFE, 0x80];
+    let fake_docx_for_server = fake_docx.clone();
+    let docx_attempt = Arc::new(AtomicUsize::new(0));
+    let docx_attempt_server = Arc::clone(&docx_attempt);
+
+    let (base, handle) = spawn_binary_mock_server(5, move |req| {
+        if req.path == "/v1/law/templates" {
+            let body = obj(vec![
+                (
+                    "items",
+                    JsonValue::Array(vec![obj(vec![
+                        ("id", JsonValue::from(curated_id)),
+                        (
+                            "title",
+                            JsonValue::from("Hợp đồng lao động không xác định thời hạn"),
+                        ),
+                        ("source_type", JsonValue::from("curated_contract")),
+                        ("effectiveness_status", JsonValue::from("valid")),
+                        ("language", JsonValue::from("vi")),
+                        ("category", JsonValue::from("lao-dong-nhan-su")),
+                        ("summary", JsonValue::from("Mẫu HĐLĐ chuẩn theo BLLĐ 2019.")),
+                        (
+                            "placeholders",
+                            JsonValue::Array(vec![
+                                JsonValue::from("{{ten_nguoi_su_dung_lao_dong}}"),
+                                JsonValue::from("{{muc_luong_co_ban}}"),
+                            ]),
+                        ),
+                        (
+                            "sections",
+                            JsonValue::Array(vec![obj(vec![
+                                ("heading", JsonValue::from("Điều 1. Công việc và địa điểm")),
+                                ("body", JsonValue::from("Nội dung công việc...")),
+                            ])]),
+                        ),
+                        (
+                            "curated_legal_bases",
+                            JsonValue::Array(vec![obj(vec![
+                                ("doc_uri", JsonValue::from("vn/bl/2019/45-2019-qh14")),
+                                ("doc_number", JsonValue::from("45/2019/QH14")),
+                                ("title", JsonValue::from("Bộ luật Lao động 2019")),
+                                ("articles", JsonValue::from("Điều 13, Điều 20, Điều 21")),
+                            ])]),
+                        ),
+                        (
+                            "compliance_notes",
+                            JsonValue::Array(vec![JsonValue::from(
+                                "Kiểm tra mức lương tối thiểu vùng hiện hành.",
+                            )]),
+                        ),
+                        ("docx_download_path", JsonValue::from(docx_path.as_str())),
+                    ])]),
+                ),
+                (
+                    "pagination",
+                    obj(vec![
+                        ("page", JsonValue::from(1)),
+                        ("limit", JsonValue::from(10)),
+                        ("total_items", JsonValue::from(1)),
+                        ("total_pages", JsonValue::from(1)),
+                    ]),
+                ),
+                (
+                    "filters",
+                    obj(vec![
+                        ("source_type", JsonValue::from("curated_contract")),
+                        ("status", JsonValue::from("valid")),
+                    ]),
+                ),
+                (
+                    "counts_by_source",
+                    obj(vec![
+                        ("all", JsonValue::from(12)),
+                        ("procedure", JsonValue::from(5)),
+                        ("appendix", JsonValue::from(2)),
+                        ("curated_contract", JsonValue::from(5)),
+                    ]),
+                ),
+                (
+                    "available_domains",
+                    JsonValue::Array(vec![JsonValue::from("labor")]),
+                ),
+            ]);
+            return (
+                200,
+                vec![("Content-Type", "application/json".to_string())],
+                body.to_json_string().into_bytes(),
+            );
+        }
+        if req.path == "/v1/law/templates/curated%3Ahop-dong-lao-dong-khong-xac-dinh-thoi-han" {
+            let body = obj(vec![
+                ("id", JsonValue::from(curated_id)),
+                (
+                    "title",
+                    JsonValue::from("Hợp đồng lao động không xác định thời hạn"),
+                ),
+                ("source_type", JsonValue::from("curated_contract")),
+                ("effectiveness_status", JsonValue::from("valid")),
+                ("language", JsonValue::from("vi")),
+                ("category", JsonValue::from("lao-dong-nhan-su")),
+                ("summary", JsonValue::from("Mẫu HĐLĐ chuẩn.")),
+                (
+                    "placeholders",
+                    JsonValue::Array(vec![JsonValue::from("{{ten_nguoi_lao_dong}}")]),
+                ),
+                (
+                    "sections",
+                    JsonValue::Array(vec![obj(vec![
+                        ("heading", JsonValue::from("Điều 1")),
+                        ("body", JsonValue::from("Công việc")),
+                    ])]),
+                ),
+                (
+                    "curated_legal_bases",
+                    JsonValue::Array(vec![obj(vec![
+                        ("doc_number", JsonValue::from("45/2019/QH14")),
+                        ("title", JsonValue::from("Bộ luật Lao động 2019")),
+                    ])]),
+                ),
+                (
+                    "compliance_notes",
+                    JsonValue::Array(vec![JsonValue::from("Ký bằng 02 bản có giá trị như nhau.")]),
+                ),
+                ("docx_download_path", JsonValue::from(docx_path.as_str())),
+            ]);
+            return (
+                200,
+                vec![("Content-Type", "application/json".to_string())],
+                body.to_json_string().into_bytes(),
+            );
+        }
+        if req.path == "/v1/law/templates/curated%3Ahop-dong-lao-dong-khong-xac-dinh-thoi-han/docx"
+        {
+            let n = docx_attempt_server.fetch_add(1, Ordering::SeqCst);
+            if n == 0 {
+                return (
+                    503,
+                    vec![
+                        ("Content-Type", "application/json".to_string()),
+                        ("Retry-After", "0".to_string()),
+                    ],
+                    br#"{"error":{"code":"RATE_LIMITED","message":"try again"}}"#.to_vec(),
+                );
+            }
+            return (
+                200,
+                vec![
+                    (
+                        "Content-Type",
+                        "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+                            .to_string(),
+                    ),
+                    (
+                        "Content-Disposition",
+                        "attachment; filename=\"hop-dong-lao-dong.docx\"; filename*=UTF-8''hop-dong-lao-dong-utf8.docx"
+                            .to_string(),
+                    ),
+                    ("X-Request-Id", "req-docx-42".to_string()),
+                ],
+                fake_docx_for_server.clone(),
+            );
+        }
+        // 404 for unknown curated template
+        (
+            404,
+            vec![
+                ("Content-Type", "application/json".to_string()),
+                ("X-Request-Id", "req-docx-404".to_string()),
+            ],
+            br#"{"error":{"code":"NOT_FOUND","message":"Template not found"}}"#.to_vec(),
+        )
+    });
+
+    let client = DosLawClient::with_config(
+        DosLawClientConfig::new("dos_sk_curated_test")
+            .with_base_url(format!("{base}/v1/law"))
+            .with_max_retries(1)
+            .with_retry_delays(Duration::from_millis(1), Duration::from_millis(10)),
+    )
+    .expect("client");
+
+    // 1. Validation rejects non-curated IDs for download_template_docx
+    assert!(matches!(
+        client.download_template_docx("proc:1.000123-01"),
+        Err(DosLawError::Validation(_))
+    ));
+    assert!(matches!(
+        client.download_template_docx("curated:BAD_ID"),
+        Err(DosLawError::Validation(_))
+    ));
+
+    // 2. list_templates with source_type=curated_contract
+    let list_json = client
+        .list_templates(
+            &TemplatesListQuery {
+                source_type: Some("curated_contract".to_string()),
+                ..Default::default()
+            }
+            .to_json_value(),
+        )
+        .expect("list_templates curated");
+    let parsed_list =
+        TemplatesListResponse::from_json_value(&list_json).expect("TemplatesListResponse");
+    assert_eq!(
+        parsed_list
+            .counts_by_source
+            .as_ref()
+            .map(|c| c.curated_contract),
+        Some(5)
+    );
+    let item = &parsed_list.items[0];
+    assert_eq!(item.source_type, "curated_contract");
+    assert_eq!(item.language.as_deref(), Some("vi"));
+    assert_eq!(item.category.as_deref(), Some("lao-dong-nhan-su"));
+    assert_eq!(item.placeholders.len(), 2);
+    assert_eq!(item.sections.len(), 1);
+    assert_eq!(item.curated_legal_bases.len(), 1);
+    assert_eq!(item.compliance_notes.len(), 1);
+    assert!(item
+        .docx_download_path
+        .as_deref()
+        .is_some_and(is_valid_docx_download_path));
+
+    // 3. get_template_by_id with curated:<slug>
+    let detail_json = client
+        .get_template_by_id(curated_id, None)
+        .expect("get_template_by_id curated");
+    let detail = TemplateDetail::from_json_value(&detail_json).expect("TemplateDetail");
+    assert_eq!(detail.id, curated_id);
+    assert_eq!(detail.language.as_deref(), Some("vi"));
+    assert_eq!(detail.category.as_deref(), Some("lao-dong-nhan-su"));
+    assert_eq!(detail.placeholders, vec!["{{ten_nguoi_lao_dong}}"]);
+    assert_eq!(detail.sections[0].heading, "Điều 1");
+    assert_eq!(detail.sections[0].body, "Công việc");
+    assert_eq!(
+        detail.curated_legal_bases[0].doc_number.as_deref(),
+        Some("45/2019/QH14")
+    );
+    assert_eq!(detail.compliance_notes.len(), 1);
+
+    // 4. download_template_docx retries 503 and returns raw binary bytes + metadata
+    let docx = client
+        .download_template_docx(&format!("  {curated_id}  "))
+        .expect("download_template_docx");
+    assert_eq!(docx.data, fake_docx);
+    assert_eq!(
+        docx.content_type,
+        "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+    );
+    assert_eq!(
+        docx.filename.as_deref(),
+        Some("hop-dong-lao-dong-utf8.docx")
+    );
+    assert_eq!(docx.request_id.as_deref(), Some("req-docx-42"));
+
+    // 5. 404 JSON error on missing curated template
+    let err = client
+        .download_template_docx("curated:missing-template")
+        .expect_err("expected 404");
+    match err {
+        DosLawError::Api(api_err) => {
+            assert_eq!(api_err.status_code, 404);
+            assert_eq!(api_err.code.as_deref(), Some("NOT_FOUND"));
+            assert_eq!(api_err.request_id.as_deref(), Some("req-docx-404"));
+        }
+        other => panic!("expected Api error, got {other:?}"),
+    }
+
+    let recorded = handle.join().expect("server");
+    assert_eq!(recorded.len(), 5);
+    assert_eq!(
+        recorded[2].path,
+        "/v1/law/templates/curated%3Ahop-dong-lao-dong-khong-xac-dinh-thoi-han/docx"
+    );
+    assert_eq!(
+        recorded[3].path,
+        "/v1/law/templates/curated%3Ahop-dong-lao-dong-khong-xac-dinh-thoi-han/docx"
+    );
 }

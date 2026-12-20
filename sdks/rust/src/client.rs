@@ -18,7 +18,10 @@ use crate::transport::{
     encode_query, parse_url, percent_encode, validate_endpoint_url, HttpRequest, HttpTransport,
     StdHttpTransport,
 };
-use crate::uri::{is_valid_case_law_slug, is_valid_template_id, validate_canonical_uri};
+use crate::uri::{
+    is_valid_case_law_slug, is_valid_curated_template_id, is_valid_template_id,
+    validate_canonical_uri,
+};
 use crate::webhooks::is_valid_uuid;
 
 const DEFAULT_MAX_RETRIES: u32 = 2;
@@ -163,21 +166,84 @@ pub struct TemplateCountsBySource {
     pub all: u64,
     pub procedure: u64,
     pub appendix: u64,
+    pub curated_contract: u64,
 }
 
 impl TemplateCountsBySource {
     /// Parses a [`TemplateCountsBySource`] from a [`JsonValue`] object.
     pub fn from_json_value(value: &JsonValue) -> Result<Self> {
         let map = require_object(value, "TemplateCountsBySource")?;
+        let curated_contract = match map.get("curated_contract").filter(|v| !v.is_null()) {
+            Some(_) => json_u64(map, "curated_contract")?,
+            None => 0,
+        };
         Ok(Self {
             all: json_u64(map, "all")?,
             procedure: json_u64(map, "procedure")?,
             appendix: json_u64(map, "appendix")?,
+            curated_contract,
         })
     }
 }
 
-/// Summary item representing an Official Vietnamese Legal Template (`DOS/DOS.AI#11333`).
+/// Statutory legal basis reference attached to a curated contract template (`DOS/DOS.AI#11357`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CuratedLegalBasis {
+    pub doc_uri: Option<String>,
+    pub doc_number: Option<String>,
+    pub title: Option<String>,
+    pub articles: Option<String>,
+    pub note: Option<String>,
+}
+
+impl CuratedLegalBasis {
+    /// Parses a [`CuratedLegalBasis`] from a [`JsonValue`] object.
+    pub fn from_json_value(value: &JsonValue) -> Result<Self> {
+        let map = require_object(value, "CuratedLegalBasis")?;
+        Ok(Self {
+            doc_uri: json_opt_string(map, "doc_uri"),
+            doc_number: json_opt_string(map, "doc_number"),
+            title: json_opt_string(map, "title").or_else(|| json_opt_string(map, "doc_title")),
+            articles: json_opt_string(map, "articles").or_else(|| json_opt_string(map, "article")),
+            note: json_opt_string(map, "note"),
+        })
+    }
+}
+
+/// Structured clause/section of a curated contract template (`DOS/DOS.AI#11357`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CuratedContractSection {
+    pub heading: String,
+    pub body: String,
+}
+
+impl CuratedContractSection {
+    /// Parses a [`CuratedContractSection`] from a [`JsonValue`] object.
+    pub fn from_json_value(value: &JsonValue) -> Result<Self> {
+        let map = require_object(value, "CuratedContractSection")?;
+        Ok(Self {
+            heading: json_opt_string(map, "heading")
+                .or_else(|| json_opt_string(map, "title"))
+                .unwrap_or_default(),
+            body: json_opt_string(map, "body")
+                .or_else(|| json_opt_string(map, "content"))
+                .unwrap_or_default(),
+        })
+    }
+}
+
+/// Binary `.docx` download response from `GET /v1/law/templates/{id}/docx` (`DOS/DOS.AI#11357`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TemplateDocxDownload {
+    pub data: Vec<u8>,
+    pub content_type: String,
+    pub content_disposition: Option<String>,
+    pub filename: Option<String>,
+    pub request_id: Option<String>,
+}
+
+/// Summary item representing an Official or Curated Vietnamese Legal Template
+/// (`DOS/DOS.AI#11333`, `DOS/DOS.AI#11357`).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct TemplateItem {
     pub id: String,
@@ -196,12 +262,32 @@ pub struct TemplateItem {
     pub procedure_slug: Option<String>,
     pub procedure_name: Option<String>,
     pub updated_at: Option<String>,
+    pub language: Option<String>,
+    pub category: Option<String>,
+    pub summary: Option<String>,
+    pub placeholders: Vec<String>,
+    pub sections: Vec<CuratedContractSection>,
+    pub curated_legal_bases: Vec<CuratedLegalBasis>,
+    pub compliance_notes: Vec<String>,
+    pub docx_download_path: Option<String>,
 }
 
 impl TemplateItem {
     /// Parses a [`TemplateItem`] from a [`JsonValue`] object.
     pub fn from_json_value(value: &JsonValue) -> Result<Self> {
         let map = require_object(value, "TemplateItem")?;
+        let mut sections = Vec::new();
+        if let Some(arr) = map.get("sections").and_then(JsonValue::as_array) {
+            for sec in arr {
+                sections.push(CuratedContractSection::from_json_value(sec)?);
+            }
+        }
+        let mut curated_legal_bases = Vec::new();
+        if let Some(arr) = map.get("curated_legal_bases").and_then(JsonValue::as_array) {
+            for basis in arr {
+                curated_legal_bases.push(CuratedLegalBasis::from_json_value(basis)?);
+            }
+        }
         Ok(Self {
             id: json_req_string(map, "id", "TemplateItem")?,
             title: json_req_string(map, "title", "TemplateItem")?,
@@ -219,6 +305,14 @@ impl TemplateItem {
             procedure_slug: json_opt_string(map, "procedure_slug"),
             procedure_name: json_opt_string(map, "procedure_name"),
             updated_at: json_opt_string(map, "updated_at"),
+            language: json_opt_string(map, "language"),
+            category: json_opt_string(map, "category"),
+            summary: json_opt_string(map, "summary"),
+            placeholders: json_opt_string_vec(map, "placeholders"),
+            sections,
+            curated_legal_bases,
+            compliance_notes: json_opt_string_vec(map, "compliance_notes"),
+            docx_download_path: json_opt_string(map, "docx_download_path"),
         })
     }
 }
@@ -326,6 +420,14 @@ pub struct TemplateDetail {
     pub procedure_slug: Option<String>,
     pub procedure_name: Option<String>,
     pub updated_at: Option<String>,
+    pub language: Option<String>,
+    pub category: Option<String>,
+    pub summary: Option<String>,
+    pub placeholders: Vec<String>,
+    pub sections: Vec<CuratedContractSection>,
+    pub curated_legal_bases: Vec<CuratedLegalBasis>,
+    pub compliance_notes: Vec<String>,
+    pub docx_download_path: Option<String>,
     pub as_of_date: Option<String>,
     pub file_name: Option<String>,
     pub component_name: Option<String>,
@@ -362,6 +464,14 @@ impl TemplateDetail {
             procedure_slug: item.procedure_slug,
             procedure_name: item.procedure_name,
             updated_at: item.updated_at,
+            language: item.language,
+            category: item.category,
+            summary: item.summary,
+            placeholders: item.placeholders,
+            sections: item.sections,
+            curated_legal_bases: item.curated_legal_bases,
+            compliance_notes: item.compliance_notes,
+            docx_download_path: item.docx_download_path,
             as_of_date: json_opt_string(map, "as_of_date"),
             file_name: json_opt_string(map, "file_name"),
             component_name: json_opt_string(map, "component_name"),
@@ -553,47 +663,11 @@ impl DosLawClient {
                 }
             }
 
-            let mut api_err = ApiError {
-                status_code: resp.status_code,
-                error_type: None,
-                code: None,
-                message: format!("HTTP {} from {path}", resp.status_code),
-                request_id: resp
-                    .header("X-Request-Id")
-                    .map(|s| s.trim().to_string())
-                    .filter(|s| !s.is_empty()),
+            return Err(DosLawError::Api(Box::new(build_api_error(
+                &resp,
+                path,
                 retry_after_secs,
-                raw_body: resp.body.clone(),
-            };
-
-            if let Ok(text) = std::str::from_utf8(&resp.body) {
-                if let Ok(parsed) = JsonValue::parse(text) {
-                    if let Some(err_obj) = parsed.get_object("error") {
-                        if let Some(t) = err_obj.get("type").and_then(JsonValue::as_str) {
-                            api_err.error_type = Some(t.to_string());
-                        }
-                        if let Some(c) = err_obj.get("code").and_then(JsonValue::as_str) {
-                            api_err.code = Some(c.to_string());
-                        }
-                        if let Some(m) = err_obj
-                            .get("message")
-                            .and_then(JsonValue::as_str)
-                            .filter(|s| !s.is_empty())
-                        {
-                            api_err.message = m.to_string();
-                        }
-                        if let Some(rid) = err_obj
-                            .get("request_id")
-                            .and_then(JsonValue::as_str)
-                            .filter(|s| !s.is_empty())
-                        {
-                            api_err.request_id = Some(rid.to_string());
-                        }
-                    }
-                }
-            }
-
-            return Err(DosLawError::Api(Box::new(api_err)));
+            ))));
         }
     }
 
@@ -1125,6 +1199,92 @@ impl DosLawClient {
     /// Convenience alias for [`Self::get_template_by_id`].
     pub fn get_template(&self, id: &str, as_of_date: Option<&str>) -> Result<JsonValue> {
         self.get_template_by_id(id, as_of_date)
+    }
+
+    // 32. GET /templates/{id}/docx
+    /// Downloads the binary `.docx` export of a curated contract template (`DOS/DOS.AI#11357`).
+    ///
+    /// Strictly requires a valid `curated:<slug>` template identifier and preserves raw binary
+    /// bytes without UTF-8 conversion.
+    pub fn download_template_docx(&self, id: &str) -> Result<TemplateDocxDownload> {
+        let clean = id.trim();
+        if !is_valid_curated_template_id(clean) {
+            return Err(DosLawError::Validation(format!(
+                "download_template_docx requires a valid curated template id (curated:<slug>), got {id:?}"
+            )));
+        }
+        let path = format!("/templates/{}/docx", percent_encode(clean));
+        let url = format!("{}{}", self.base_url, path);
+        let headers = vec![
+            (
+                "Authorization".to_string(),
+                format!("Bearer {}", self.api_key),
+            ),
+            (
+                "Accept".to_string(),
+                "application/vnd.openxmlformats-officedocument.wordprocessingml.document, application/octet-stream, application/json".to_string(),
+            ),
+            ("User-Agent".to_string(), self.user_agent.clone()),
+        ];
+
+        let mut attempt: u32 = 0;
+        loop {
+            let req = HttpRequest {
+                method: "GET".to_string(),
+                url: url.clone(),
+                headers: headers.clone(),
+                body: None,
+                timeout: self.timeout,
+            };
+            let resp = self.transport.send(&req)?;
+
+            if (200..300).contains(&resp.status_code) {
+                let content_type = resp
+                    .header("Content-Type")
+                    .map(|s| s.trim().to_string())
+                    .unwrap_or_default();
+                let content_disposition = resp
+                    .header("Content-Disposition")
+                    .map(|s| s.trim().to_string())
+                    .filter(|s| !s.is_empty());
+                let filename = content_disposition
+                    .as_deref()
+                    .and_then(parse_content_disposition_filename);
+                let request_id = resp
+                    .header("X-Request-Id")
+                    .map(|s| s.trim().to_string())
+                    .filter(|s| !s.is_empty());
+                return Ok(TemplateDocxDownload {
+                    data: resp.body,
+                    content_type,
+                    content_disposition,
+                    filename,
+                    request_id,
+                });
+            }
+
+            let retry_after_secs = parse_retry_after_secs(resp.header("Retry-After"));
+            if matches!(resp.status_code, 429 | 503) && attempt < self.max_retries {
+                if let Some(delay) = compute_retry_delay(
+                    attempt,
+                    retry_after_secs,
+                    self.retry_base_delay,
+                    self.retry_max_delay,
+                ) {
+                    if !delay.is_zero() {
+                        thread::sleep(delay);
+                    }
+                    attempt += 1;
+                    continue;
+                }
+            }
+
+            return Err(DosLawError::Api(Box::new(build_api_error(
+                &resp,
+                &path,
+                retry_after_secs,
+            ))));
+        }
     }
 
     /// Calls `GET /openapi.json` to fetch the live OpenAPI 3.1 specification.
@@ -1868,6 +2028,134 @@ pub(crate) fn build_list_templates_payload(params: &JsonValue) -> Result<JsonVal
     }
 
     Ok(JsonValue::Object(out))
+}
+
+fn build_api_error(
+    resp: &crate::transport::HttpResponse,
+    path: &str,
+    retry_after_secs: Option<u64>,
+) -> ApiError {
+    let mut api_err = ApiError {
+        status_code: resp.status_code,
+        error_type: None,
+        code: None,
+        message: format!("HTTP {} from {path}", resp.status_code),
+        request_id: resp
+            .header("X-Request-Id")
+            .map(|s| s.trim().to_string())
+            .filter(|s| !s.is_empty()),
+        retry_after_secs,
+        raw_body: resp.body.clone(),
+    };
+
+    if let Ok(text) = std::str::from_utf8(&resp.body) {
+        if let Ok(parsed) = JsonValue::parse(text) {
+            if let Some(err_obj) = parsed.get_object("error") {
+                if let Some(t) = err_obj.get("type").and_then(JsonValue::as_str) {
+                    api_err.error_type = Some(t.to_string());
+                }
+                if let Some(c) = err_obj.get("code").and_then(JsonValue::as_str) {
+                    api_err.code = Some(c.to_string());
+                }
+                if let Some(m) = err_obj
+                    .get("message")
+                    .and_then(JsonValue::as_str)
+                    .filter(|s| !s.is_empty())
+                {
+                    api_err.message = m.to_string();
+                }
+                if let Some(rid) = err_obj
+                    .get("request_id")
+                    .and_then(JsonValue::as_str)
+                    .filter(|s| !s.is_empty())
+                {
+                    api_err.request_id = Some(rid.to_string());
+                }
+            }
+        }
+    }
+
+    api_err
+}
+
+fn parse_content_disposition_filename(header: &str) -> Option<String> {
+    let mut plain_filename: Option<String> = None;
+    for part in header.split(';').skip(1) {
+        let trimmed = part.trim();
+        let Some((raw_key, raw_val)) = trimmed.split_once('=') else {
+            continue;
+        };
+        let key = raw_key.trim().to_ascii_lowercase();
+        let val = raw_val.trim();
+        if key == "filename*" {
+            let encoded = val
+                .split_once("''")
+                .map(|(_, rest)| rest)
+                .unwrap_or(val)
+                .trim_matches('"');
+            if let Some(decoded) = percent_decode_utf8(encoded) {
+                if let Some(safe) = sanitize_filename(&decoded) {
+                    return Some(safe);
+                }
+            }
+        } else if key == "filename" && plain_filename.is_none() {
+            let unquoted = val
+                .strip_prefix('"')
+                .and_then(|s| s.strip_suffix('"'))
+                .unwrap_or(val)
+                .replace("\\\"", "\"");
+            plain_filename = sanitize_filename(&unquoted);
+        }
+    }
+    plain_filename
+}
+
+fn percent_decode_utf8(input: &str) -> Option<String> {
+    let bytes = input.as_bytes();
+    let mut out = Vec::with_capacity(bytes.len());
+    let mut i = 0;
+    while i < bytes.len() {
+        if bytes[i] == b'%' && i + 2 < bytes.len() {
+            let hi = (bytes[i + 1] as char).to_digit(16)?;
+            let lo = (bytes[i + 2] as char).to_digit(16)?;
+            out.push(((hi << 4) | lo) as u8);
+            i += 3;
+        } else {
+            out.push(bytes[i]);
+            i += 1;
+        }
+    }
+    String::from_utf8(out).ok()
+}
+
+fn sanitize_filename(raw: &str) -> Option<String> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        return None;
+    }
+    let base = trimmed.rsplit(['/', '\\']).next().unwrap_or("").trim();
+    if base.is_empty()
+        || base == "."
+        || base == ".."
+        || base
+            .bytes()
+            .any(|b| b <= 0x1F || b == 0x7F || b == b'/' || b == b'\\')
+    {
+        return None;
+    }
+    Some(base.to_string())
+}
+
+fn json_opt_string_vec(map: &BTreeMap<String, JsonValue>, field: &str) -> Vec<String> {
+    map.get(field)
+        .and_then(JsonValue::as_array)
+        .map(|arr| {
+            arr.iter()
+                .filter_map(JsonValue::as_str)
+                .map(ToString::to_string)
+                .collect()
+        })
+        .unwrap_or_default()
 }
 
 fn json_req_string(

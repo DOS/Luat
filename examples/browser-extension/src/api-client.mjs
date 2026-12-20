@@ -2,7 +2,7 @@
  * Zero-dependency REST v1 API client for the DOS Legal Chrome/Edge Manifest V3
  * Browser Extension Starter (`examples/browser-extension/`).
  *
- * Covers all 9 canonical REST v1 routes synced with `docs/openapi-v1.yaml`:
+ * Covers all 10 canonical REST v1 routes synced with `docs/openapi-v1.yaml`:
  * - POST /v1/law/search
  * - POST /v1/law/citations/verify
  * - POST /v1/law/effectiveness
@@ -10,6 +10,7 @@
  * - GET  /v1/law/case-law/{slug}
  * - GET  /v1/law/templates
  * - GET  /v1/law/templates/{id}
+ * - GET  /v1/law/templates/{id}/docx
  * - POST /v1/law/risk/lookup
  * - POST /v1/law/risk/invoice-check
  *
@@ -23,6 +24,8 @@ import {
   isAllowedApiBaseUrl,
   isOfficialPrecedentUrl,
   isValidCaseLawSlug,
+  isValidCuratedTemplateId,
+  isValidDocxDownloadPath,
   isValidIsoDate,
   isValidTaxCode,
   isValidTemplateId,
@@ -57,6 +60,57 @@ function formatVietnamTodayIsoDate(date = new Date()) {
   return new Intl.DateTimeFormat("en-CA", {
     timeZone: "Asia/Ho_Chi_Minh",
   }).format(date);
+}
+
+function sanitizeFilename(raw) {
+  if (typeof raw !== "string") {
+    return null;
+  }
+  const trimmed = raw.trim();
+  if (!trimmed) {
+    return null;
+  }
+  const base = trimmed.split(/[/\\]/).pop()?.trim() ?? "";
+  if (
+    !base ||
+    base === "." ||
+    base === ".." ||
+    /[\u0000-\u001F\u007F/\\]/.test(base)
+  ) {
+    return null;
+  }
+  return base;
+}
+
+function parseContentDispositionFilename(header) {
+  if (typeof header !== "string" || !header.trim()) {
+    return null;
+  }
+  const parts = header.split(";").slice(1);
+  let plainFilename = null;
+  for (const part of parts) {
+    const eq = part.indexOf("=");
+    if (eq === -1) continue;
+    const key = part.slice(0, eq).trim().toLowerCase();
+    const val = part.slice(eq + 1).trim();
+    if (key === "filename*") {
+      const idx = val.indexOf("''");
+      const encoded = (idx >= 0 ? val.slice(idx + 2) : val).replace(/^"|"$/g, "");
+      try {
+        const decoded = decodeURIComponent(encoded);
+        const safe = sanitizeFilename(decoded);
+        if (safe) return safe;
+      } catch {
+        // Ignore malformed percent-encoding and fall back to plain filename
+      }
+    } else if (key === "filename" && plainFilename === null) {
+      const unquoted = val
+        .replace(/^"|"$/g, "")
+        .replace(/\\"/g, '"');
+      plainFilename = sanitizeFilename(unquoted);
+    }
+  }
+  return plainFilename;
 }
 
 /**
@@ -426,6 +480,9 @@ export function createDosLawExtensionClient({
             sanitized_download_url: sanitizeOfficialGovDownloadUrl(
               item?.download_url
             ),
+            docx_download_path_valid: isValidDocxDownloadPath(
+              item?.docx_download_path
+            ),
           })),
         };
       }
@@ -440,7 +497,7 @@ export function createDosLawExtensionClient({
       const normalizedId = typeof id === "string" ? id.trim() : "";
       if (!isValidTemplateId(normalizedId)) {
         throw new Error(
-          `Invalid template id "${normalizedId}": expected proc:<slug> or app:<slug> (5..200 chars).`
+          `Invalid template id "${normalizedId}": expected proc:<slug>, app:<slug>, or curated:<slug>.`
         );
       }
 
@@ -462,7 +519,163 @@ export function createDosLawExtensionClient({
         ...data,
         sanitized_download_url: sanitizeOfficialGovDownloadUrl(data?.download_url),
         sanitized_source_url: sanitizeOfficialGovDownloadUrl(data?.source_url),
+        docx_download_path_valid: isValidDocxDownloadPath(data?.docx_download_path),
       };
+    },
+
+    /**
+     * 8. GET /v1/law/templates/{id}/docx
+     * Downloads binary `.docx` bytes for a curated contract template (`curated:<slug>`).
+     * Enforces `redirect: "error"` and SSRF allowlist.
+     */
+    async downloadTemplateDocx(id, { requestId } = {}) {
+      const normalizedId = typeof id === "string" ? id.trim() : "";
+      if (!isValidCuratedTemplateId(normalizedId)) {
+        throw new Error(
+          `Invalid curated template id "${normalizedId}": expected curated:<slug> (9..128 chars).`
+        );
+      }
+
+      const url = new URL(
+        `${normalizedBaseUrl}/templates/${encodeURIComponent(normalizedId)}/docx`
+      );
+      const endpointOriginPath = `${url.origin}${url.pathname}`;
+      if (!isAllowedApiBaseUrl(endpointOriginPath)) {
+        throw new DosLawExtensionApiError(
+          "Blocked request to disallowed API endpoint.",
+          { code: "SSRF_BLOCKED" }
+        );
+      }
+
+      const outboundRequestId =
+        typeof requestId === "string" && requestId.trim().length > 0
+          ? requestId.trim()
+          : generateRequestId();
+
+      const headers = {
+        Accept:
+          "application/vnd.openxmlformats-officedocument.wordprocessingml.document, application/octet-stream, application/json",
+        "X-Request-Id": outboundRequestId,
+      };
+      if (trimmedApiKey) {
+        headers.Authorization = `Bearer ${trimmedApiKey}`;
+      }
+
+      const controller = new AbortController();
+      const timer = setTimeout(() => {
+        controller.abort(new Error(`Request timed out after ${timeoutMs}ms`));
+      }, timeoutMs);
+
+      let response;
+      let responseRequestId = outboundRequestId;
+      try {
+        try {
+          response = await fetchImpl(url.toString(), {
+            method: "GET",
+            headers,
+            redirect: "error",
+            signal: controller.signal,
+          });
+        } catch (err) {
+          const isAbort =
+            controller.signal.aborted ||
+            err?.name === "AbortError" ||
+            err?.name === "TimeoutError";
+          const rawMsg =
+            (controller.signal.aborted && controller.signal.reason?.message) ||
+            err?.message ||
+            String(err);
+          const safeMsg = redactSecrets(
+            `DOS Law ${isAbort ? "timeout" : "network"} error: ${rawMsg}`,
+            secretList
+          );
+          throw new DosLawExtensionApiError(safeMsg, {
+            code: isAbort ? "TIMEOUT" : "NETWORK_ERROR",
+            requestId: outboundRequestId,
+          });
+        }
+
+        responseRequestId =
+          response.headers?.get?.("x-request-id") ?? outboundRequestId;
+
+        if (!response.ok) {
+          let rawText = "";
+          try {
+            if (typeof response.text === "function") {
+              rawText = await response.text();
+            }
+          } catch {
+            rawText = "";
+          }
+          let parsed = null;
+          if (rawText.trim().length > 0) {
+            try {
+              parsed = JSON.parse(rawText);
+            } catch {
+              parsed = null;
+            }
+          }
+          const errCode = parsed?.error?.code ?? `HTTP_${response.status}`;
+          const rawErrMsg =
+            parsed?.error?.message ??
+            (rawText.trim().slice(0, 300) || `HTTP ${response.status}`);
+          const safeFullMsg = redactSecrets(
+            `DOS Law API error (${response.status} ${errCode}): ${rawErrMsg}`,
+            secretList
+          );
+          throw new DosLawExtensionApiError(safeFullMsg, {
+            status: response.status,
+            code: redactSecrets(String(errCode), secretList),
+            requestId: parsed?.error?.request_id ?? responseRequestId,
+          });
+        }
+
+        let bytes;
+        try {
+          if (typeof response.arrayBuffer === "function") {
+            bytes = new Uint8Array(await response.arrayBuffer());
+          } else if (typeof response.bytes === "function") {
+            bytes = new Uint8Array(await response.bytes());
+          } else {
+            bytes = new Uint8Array(0);
+          }
+        } catch (err) {
+          const isAbort =
+            controller.signal.aborted ||
+            err?.name === "AbortError" ||
+            err?.name === "TimeoutError";
+          const rawMsg =
+            (controller.signal.aborted && controller.signal.reason?.message) ||
+            err?.message ||
+            String(err);
+          const safeMsg = redactSecrets(
+            isAbort
+              ? `DOS Law timeout error while reading .docx response: ${rawMsg}`
+              : `Failed to read DOS Law .docx response: ${rawMsg}`,
+            secretList
+          );
+          throw new DosLawExtensionApiError(safeMsg, {
+            status: response.status,
+            code: isAbort ? "TIMEOUT" : "RESPONSE_READ_ERROR",
+            requestId: responseRequestId,
+          });
+        }
+
+        const contentType = response.headers?.get?.("content-type") ?? "";
+        const contentDisposition =
+          response.headers?.get?.("content-disposition") ?? null;
+        const filename = parseContentDispositionFilename(contentDisposition);
+
+        return {
+          bytes,
+          contentType,
+          contentDisposition,
+          filename,
+          requestId: responseRequestId,
+        };
+      } finally {
+        clearTimeout(timer);
+      }
     },
 
     /**
