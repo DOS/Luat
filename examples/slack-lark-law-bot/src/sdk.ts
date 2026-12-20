@@ -1,5 +1,7 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
 import type {
+  BrowseCatalogInput,
+  BrowseCatalogOutput,
   CaseLawPrecedentDetail,
   CaseLawSearchInput,
   CaseLawSearchOutput,
@@ -41,6 +43,7 @@ export interface LawApiClient {
   ): Promise<CheckInvoiceVendorRiskResponse>;
   listTemplates(params?: ListTemplatesParams): Promise<TemplatesListResponse>;
   getTemplate(id: string, options?: GetTemplateOptions): Promise<TemplateDetail>;
+  browseCatalog(params?: BrowseCatalogInput): Promise<BrowseCatalogOutput>;
 }
 
 export const DEFAULT_LAW_BASE_URL = "https://api.dos.ai/v1/law";
