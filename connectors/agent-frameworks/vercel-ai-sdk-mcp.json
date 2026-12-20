@@ -1,0 +1,133 @@
+{
+  "schema_version": "1.0.0",
+  "name": "dos-law-vercel-ai-sdk-mcp",
+  "display_name": "DOS Legal Core (Luat.app) — Vercel AI SDK v6+ MCP Config",
+  "version": "0.25.0",
+  "framework": "Vercel AI SDK",
+  "framework_version": ">=6.0.0",
+  "package": "@ai-sdk/mcp",
+  "client_function": "createMCPClient",
+  "description": "Streamable HTTP MCP configuration for Vercel AI SDK v6+ (@ai-sdk/mcp createMCPClient HTTP transport) connecting to DOS Legal Core (https://api.dos.ai/mcp/law, MCP 2025-03-26) across all 18 Vietnamese legal intelligence tools.",
+  "license": "Apache-2.0",
+  "homepage_url": "https://luat.app/api-mcp",
+  "repository_url": "https://github.com/DOS/Luat",
+  "mcp": {
+    "protocol_version": "2025-03-26",
+    "transport": "http",
+    "endpoint": "https://api.dos.ai/mcp/law",
+    "beta_endpoint": "https://beta-api.dos.ai/mcp/law",
+    "tools_manifest": "https://raw.githubusercontent.com/DOS/Luat/main/mcp/tools.json"
+  },
+  "client_config": {
+    "transport": {
+      "type": "http",
+      "url": "https://api.dos.ai/mcp/law",
+      "headers": {
+        "Authorization": "Bearer ${DOS_API_KEY}",
+        "MCP-Protocol-Version": "2025-03-26"
+      }
+    }
+  },
+  "authentication": {
+    "type": "bearer",
+    "header": "Authorization",
+    "prefix": "Bearer ",
+    "env_var": "DOS_API_KEY",
+    "portal_url": "https://app.dos.ai",
+    "tenant_isolation": "Tenant identity is strictly bound server-side from the verified credential; never pass client-supplied tenant organization IDs in tool arguments."
+  },
+  "tools": {
+    "count": 18,
+    "all": [
+      "search_laws",
+      "get_article",
+      "get_law_as_of",
+      "check_effectiveness",
+      "compare_versions",
+      "get_related_laws",
+      "get_recent_changes",
+      "get_wiki_topic",
+      "verify_citation",
+      "check_obligations",
+      "subscribe_changes",
+      "assess_regulatory_impact",
+      "search_precedents",
+      "get_precedent",
+      "search_templates",
+      "get_template",
+      "check_business_risk",
+      "check_invoice_vendor_risk"
+    ],
+    "free": [
+      "search_laws",
+      "get_article",
+      "get_law_as_of",
+      "check_effectiveness",
+      "compare_versions",
+      "get_related_laws",
+      "get_recent_changes",
+      "get_wiki_topic",
+      "verify_citation",
+      "search_precedents",
+      "get_precedent",
+      "search_templates",
+      "get_template"
+    ],
+    "paid": [
+      "check_obligations",
+      "subscribe_changes",
+      "assess_regulatory_impact",
+      "check_business_risk",
+      "check_invoice_vendor_risk"
+    ],
+    "read_only": [
+      "search_laws",
+      "get_article",
+      "get_law_as_of",
+      "check_effectiveness",
+      "compare_versions",
+      "get_related_laws",
+      "get_recent_changes",
+      "get_wiki_topic",
+      "verify_citation",
+      "check_obligations",
+      "assess_regulatory_impact",
+      "search_precedents",
+      "get_precedent",
+      "search_templates",
+      "get_template",
+      "check_business_risk",
+      "check_invoice_vendor_risk"
+    ],
+    "write_requires_approval": [
+      "subscribe_changes"
+    ]
+  },
+  "approval_policy": {
+    "human_in_the_loop": true,
+    "mechanism": "ai_sdk_v6_needs_approval",
+    "require_approval_tools": [
+      "subscribe_changes"
+    ],
+    "auto_approved_tools": [
+      "search_laws",
+      "get_article",
+      "get_law_as_of",
+      "check_effectiveness",
+      "compare_versions",
+      "get_related_laws",
+      "get_recent_changes",
+      "get_wiki_topic",
+      "verify_citation",
+      "check_obligations",
+      "assess_regulatory_impact",
+      "search_precedents",
+      "get_precedent",
+      "search_templates",
+      "get_template",
+      "check_business_risk",
+      "check_invoice_vendor_risk"
+    ],
+    "notes": "Set needsApproval: true on subscribe_changes when exposing MCP tools to Vercel AI SDK v6 generateText / streamText / ToolLoopAgent (with stopWhen: stepCountIs(...))."
+  }
+}

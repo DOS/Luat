@@ -1,0 +1,223 @@
+# Agent Frameworks Streamable HTTP MCP Configs (`api.dos.ai`)
+
+> **Language / Ngôn ngữ:** English | [Tiếng Việt](./README.vi.md)
+
+Drop-in **18-tool Streamable HTTP MCP** (`https://api.dos.ai/mcp/law`, `MCP-Protocol-Version: 2025-03-26`) configuration manifests (`Apache-2.0`, `v0.25.0`) for **LangGraph**, **AutoGen v0.4+**, **Haystack 2.x**, and **Vercel AI SDK v6+** connecting directly to **[Luat.app API & MCP](https://luat.app/api-mcp)**.
+
+| File | Framework & Package | Client Class / Function |
+|---|---|---|
+| [`langgraph-mcp.json`](./langgraph-mcp.json) | **LangGraph** (`langchain-mcp-adapters`) | `MultiServerMCPClient` (`streamable_http`) |
+| [`autogen-mcp-workbench.json`](./autogen-mcp-workbench.json) | **AutoGen v0.4+** (`autogen-ext[mcp]`) | `StreamableHttpServerParams` + `McpWorkbench` |
+| [`haystack-mcp-toolset.json`](./haystack-mcp-toolset.json) | **Haystack 2.x** (`mcp-haystack`) | `StreamableHttpServerInfo` + `MCPToolset` |
+| [`vercel-ai-sdk-mcp.json`](./vercel-ai-sdk-mcp.json) | **Vercel AI SDK v6+** (`@ai-sdk/mcp`) | `createMCPClient` (`transport: { type: "http" }`) |
+
+> **Environment Variable Authentication:** Always provide your unified API key via the `DOS_API_KEY` environment variable (obtain one at [https://app.dos.ai](https://app.dos.ai)). Never hardcode or commit real `dos_sk_...` keys into config files or source control.
+>
+> **Gateway Endpoints:** Production `https://api.dos.ai/mcp/law` · Beta `https://beta-api.dos.ai/mcp/law`.
+
+```bash
+export DOS_API_KEY="dos_sk_..."
+```
+
+---
+
+## 1. LangGraph (`langchain-mcp-adapters`)
+
+```bash
+pip install langgraph langchain-mcp-adapters
+```
+
+```python
+import asyncio
+import json
+import os
+from pathlib import Path
+from langchain_mcp_adapters.client import MultiServerMCPClient
+
+cfg = json.loads(
+    Path("connectors/agent-frameworks/langgraph-mcp.json").read_text(encoding="utf-8")
+)
+server = cfg["servers"]["dos_law"]
+server["headers"]["Authorization"] = f"Bearer {os.environ['DOS_API_KEY']}"
+
+
+async def main() -> None:
+    client = MultiServerMCPClient({"dos_law": server})
+    tools = await client.get_tools()
+    print(f"Loaded {len(tools)} DOS Legal Core tools")
+    # Gate `subscribe_changes` behind LangGraph interrupt() / HumanInTheLoopMiddleware
+
+
+asyncio.run(main())
+```
+
+---
+
+## 2. AutoGen v0.4+ (`autogen-ext[mcp]`)
+
+```bash
+pip install "autogen-agentchat>=0.4" "autogen-ext[mcp]>=0.4"
+```
+
+```python
+import asyncio
+import json
+import os
+from pathlib import Path
+from autogen_ext.tools.mcp import McpWorkbench, StreamableHttpServerParams
+
+cfg = json.loads(
+    Path("connectors/agent-frameworks/autogen-mcp-workbench.json").read_text(
+        encoding="utf-8"
+    )
+)
+params_cfg = cfg["workbench"]["server_params"]
+params_cfg["headers"]["Authorization"] = f"Bearer {os.environ['DOS_API_KEY']}"
+
+server_params = StreamableHttpServerParams(
+    url=params_cfg["url"],
+    headers=params_cfg["headers"],
+    timeout=params_cfg["timeout"],
+    sse_read_timeout=params_cfg["sse_read_timeout"],
+    terminate_on_close=params_cfg["terminate_on_close"],
+)
+
+
+async def main() -> None:
+    async with McpWorkbench(server_params) as workbench:
+        tools = await workbench.list_tools()
+        print(f"Loaded {len(tools)} DOS Legal Core tools")
+        # Require explicit human approval before calling `subscribe_changes`
+
+
+asyncio.run(main())
+```
+
+---
+
+## 3. Haystack 2.x (`mcp-haystack`)
+
+```bash
+pip install haystack-ai mcp-haystack
+```
+
+```python
+import json
+import os
+from pathlib import Path
+from haystack_integrations.tools.mcp import MCPToolset, StreamableHttpServerInfo
+
+cfg = json.loads(
+    Path("connectors/agent-frameworks/haystack-mcp-toolset.json").read_text(
+        encoding="utf-8"
+    )
+)
+info_cfg = cfg["toolset"]["server_info"]
+info_cfg["headers"]["Authorization"] = f"Bearer {os.environ['DOS_API_KEY']}"
+
+server_info = StreamableHttpServerInfo(
+    url=info_cfg["url"],
+    headers=info_cfg["headers"],
+    timeout=info_cfg["timeout"],
+)
+
+toolset = MCPToolset(
+    server_info=server_info,
+    tool_names=cfg["toolset"]["tool_names"],
+    eager_connect=cfg["toolset"]["eager_connect"],
+)
+# Configure a Haystack ConfirmationStrategy to require human approval for `subscribe_changes`
+```
+
+---
+
+## 4. Vercel AI SDK v6+ (`@ai-sdk/mcp`)
+
+```bash
+npm install ai @ai-sdk/mcp @ai-sdk/openai
+```
+
+```ts
+import { readFileSync } from "node:fs";
+import { createMCPClient } from "@ai-sdk/mcp";
+import { openai } from "@ai-sdk/openai";
+import { generateText, stepCountIs } from "ai";
+
+const cfg = JSON.parse(
+  readFileSync("./connectors/agent-frameworks/vercel-ai-sdk-mcp.json", "utf8"),
+);
+const { url, headers } = cfg.client_config.transport;
+
+const mcpClient = await createMCPClient({
+  transport: {
+    type: "http",
+    url,
+    headers: {
+      ...headers,
+      Authorization: `Bearer ${process.env.DOS_API_KEY}`,
+    },
+  },
+});
+
+try {
+  const mcpTools = await mcpClient.tools();
+
+  // Enforce human-in-the-loop approval on `subscribe_changes` (AI SDK v6 needsApproval)
+  const gatedTools = Object.fromEntries(
+    Object.entries(mcpTools).map(([name, toolDef]) => [
+      name,
+      cfg.approval_policy.require_approval_tools.includes(name)
+        ? { ...toolDef, needsApproval: true }
+        : toolDef,
+    ]),
+  );
+
+  const result = await generateText({
+    model: openai("gpt-5"),
+    prompt:
+      "Check Decree 123/2020/ND-CP Article 10 effectiveness as of 2026-01-01 and verify the citation.",
+    tools: gatedTools,
+    stopWhen: stepCountIs(5),
+  });
+
+  console.log(result.text);
+} finally {
+  await mcpClient.close();
+}
+```
+
+---
+
+## 5. Canonical 18-Tool Parity & Approval Policy
+
+Aligned 1:1 with [`mcp/tools.json`](../../mcp/tools.json) (`13` Free read-only + `5` Paid: `4` read-only + `1` write tool requiring explicit human approval):
+
+| # | Tool Name | Tier | Mode | Human Approval |
+|---:|---|---|---|---|
+| 1 | `search_laws` | Free | Read-only | Auto (`never`) |
+| 2 | `get_article` | Free | Read-only | Auto (`never`) |
+| 3 | `get_law_as_of` | Free | Read-only | Auto (`never`) |
+| 4 | `check_effectiveness` | Free | Read-only | Auto (`never`) |
+| 5 | `compare_versions` | Free | Read-only | Auto (`never`) |
+| 6 | `get_related_laws` | Free | Read-only | Auto (`never`) |
+| 7 | `get_recent_changes` | Free | Read-only | Auto (`never`) |
+| 8 | `get_wiki_topic` | Free | Read-only | Auto (`never`) |
+| 9 | `verify_citation` | Free | Read-only | Auto (`never`) |
+| 10 | `check_obligations` | Paid | Read-only | Auto (`never`) |
+| 11 | `subscribe_changes` | Paid | Write | **Required (`always`)** |
+| 12 | `assess_regulatory_impact` | Paid | Read-only | Auto (`never`) |
+| 13 | `search_precedents` | Free | Read-only | Auto (`never`) |
+| 14 | `get_precedent` | Free | Read-only | Auto (`never`) |
+| 15 | `search_templates` | Free | Read-only | Auto (`never`) |
+| 16 | `get_template` | Free | Read-only | Auto (`never`) |
+| 17 | `check_business_risk` | Paid | Read-only | Auto (`never`) |
+| 18 | `check_invoice_vendor_risk` | Paid | Read-only | Auto (`never`) |
+
+---
+
+## 6. Security & Fail-Closed Guardrails
+
+- **Environment Variable Secrets Only:** Always inject `DOS_API_KEY` from the runtime environment; never commit real `dos_sk_...` credentials.
+- **Server-Bound Tenant Isolation:** Tenant scope is derived strictly server-side from the authenticated credential—never pass client-supplied tenant organization IDs in tool arguments.
+- **Human Approval on `subscribe_changes`:** `subscribe_changes` is the sole mutating tool (registers Legal Watch notifications and HTTPS-only webhooks with SSRF protection) and must remain gated behind explicit human confirmation.
+- **License:** [Apache License 2.0](../../LICENSE).
