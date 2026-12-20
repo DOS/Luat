@@ -257,6 +257,17 @@
         "x-openai-isConsequential": false,
         "parameters": [
           {
+            "name": "q",
+            "in": "query",
+            "required": false,
+            "description": "Optional trimmed in-catalog search filter (1..160 characters; whitespace-only values are omitted)",
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 160
+            }
+          },
+          {
             "name": "domain",
             "in": "query",
             "required": false,
@@ -403,7 +414,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/JsonResult"
+                  "$ref": "#/components/schemas/BrowseCatalogResponse"
                 }
               }
             }
@@ -481,6 +492,16 @@
       "JsonResult": {
         "type": "object",
         "description": "Structured JSON payload returned by api.dos.ai/v1/law"
+      },
+      "BrowseCatalogResponse": {
+        "type": "object",
+        "description": "Paginated Vietnamese legal catalog response returned by GET /v1/law/catalog",
+        "properties": {
+          "degraded": {
+            "type": "boolean",
+            "description": "Optional degradation indicator; when true, the gateway responds with Cache-Control: no-store"
+          }
+        }
       },
       "SearchLawsRequest": {
         "type": "object",

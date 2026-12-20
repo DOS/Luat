@@ -19,7 +19,7 @@ Tài liệu này theo dõi lộ trình phát triển của **Hệ sinh thái M�
 
 ---
 
-## Các cột mốc đã phát hành (`v0.1.0` – `v0.24.0`)
+## Các cột mốc đã phát hành (`v0.1.0` – `v0.25.0`)
 
 ### `v0.1.0` (2026-12-11) — Nền tảng Đặc tả, MCP, SDK TypeScript/Python & Conformance
 - Thiết lập cấu trúc repository Closed Core + Open Ecosystem (`Apache-2.0`) và kiểm tra ranh giới tự động.
@@ -283,6 +283,20 @@ Toàn bộ các hạng mục của đợt phát hành `v0.8.0` đã hoàn tất 
 | **Discord & Microsoft Teams Law Bots `/bieumau` & `/hopdong` (`examples/{discord,teams}-law-bot/`)** | [`#337`](https://github.com/DOS/Luat/issues/337) (PR `#342`) | **Shipped:** Bổ sung `/luat bieumau` & `/luat hopdong` (Discord Embeds) và `/bieumau` & `/hopdong` (Teams Adaptive Card v1.4) kèm ghim origin `.docx`. |
 | **Google Sheets & Excel Office Scripts Biểu mẫu & Hợp đồng `.docx` (`examples/{google-sheets,excel-office-scripts}/`)** | [`#338`](https://github.com/DOS/Luat/issues/338) (PR `#344`) | **Shipped:** Bổ sung công thức `=DOS_LAW_TEMPLATES`, `=DOS_LAW_CONTRACT_DOCX`, workflow hàng loạt Excel `tra_cuu_bieu_mau` / `hop_dong_mau` và `templates.test.mjs`. |
 | **Wave `v0.24.0` Kiểm thử đồng nhất đa Starter, CI Wiring, Đồng bộ GitBook/Docs Portal & chuẩn bị `0.24.0`** | [`#339`](https://github.com/DOS/Luat/issues/339) | **Shipped:** Thêm `tests/bots-and-spreadsheets-templates.test.mjs`, gắn CI, đồng bộ GitBook VI/EN (`docs/en/**`) & Docs Portal (`site/**`), và nâng toàn bộ 17+ điểm neo phiên bản + manifest bot & tiện ích trình duyệt lên `0.24.0`. |
+
+---
+
+### `v0.25.0` (2026-12-20) — Tìm kiếm trong danh mục `GET /catalog` (`q`) + cờ `degraded` trên cả 7 SDK & Cấu hình PO Gatekeeper `DOS.Me`
+
+| Hạng mục | Issue | Phạm vi & Trạng thái |
+| --- | --- | --- |
+| **TypeScript SDK (`@dos.ai/law`) & CLI `GET /catalog` `q` + `degraded` (`sdks/typescript/`)** | [`#346`](https://github.com/DOS/Luat/issues/346) (PR `#352`) | **Shipped:** Bổ sung tham số `q` tự cắt khoảng trắng (`1..160` ký tự, bỏ qua chuỗi rỗng, chặn `>160` phía client), cờ `degraded?: boolean` và `dos-law-check catalog --q`. |
+| **Python SDK (`dos-law`) Sync/Async & CLI `GET /catalog` `q` + `degraded` (`sdks/python/`)** | [`#347`](https://github.com/DOS/Luat/issues/347) (PR `#355`) | **Shipped:** Bổ sung `browse_catalog(..., q=...)` đồng bộ & bất đồng bộ (`CATALOG_QUERY_MAX_LENGTH = 160`), cờ `degraded` và CLI `--q`. |
+| **Go & PHP SDKs `GET /catalog` `q` + `degraded` (`sdks/go/`, `sdks/php/`)** | [`#348`](https://github.com/DOS/Luat/issues/348) (PR `#354`) | **Shipped:** Bổ sung `Q`/`Degraded` (`CatalogQueryMaxLength = 160`) trên Go và `q`/`degraded` (`CATALOG_QUERY_MAX_LENGTH = 160`) trên PHP kèm runner conformance. |
+| **.NET & Java/Kotlin SDKs `GET /catalog` `q` + `degraded` (`sdks/dotnet/`, `sdks/java/`)** | [`#349`](https://github.com/DOS/Luat/issues/349) (PR `#356`) | **Shipped:** Bổ sung `Q`/`Degraded` (`CatalogQueryMaxLength = 160`) trên .NET và `q`/`degraded` (`CATALOG_QUERY_MAX_LENGTH = 160`) trên Java kèm runner conformance. |
+| **Rust SDK (`dos-law`) `GET /catalog` `q` + `degraded` (`sdks/rust/`)** | [`#350`](https://github.com/DOS/Luat/issues/350) (PR `#353`) | **Shipped:** Bổ sung `#![forbid(unsafe_code)]` kiểm tra/cắt `q` (`CATALOG_QUERY_MAX_LENGTH = 160`), cờ `degraded` và runner conformance. |
+| **Ranh giới Migration DB liên repo `DOS/DOS.Me` `#3084`/`#3083` (`docs/product-owner-config.md`)** | [`#321`](https://github.com/DOS/Luat/issues/321) | **Shipped:** Áp dụng quy trình Self-Serve PR Gatekeeper (`DOS/DOS.Me#3084`) & tự phát hiện kiểm thử pgTAP (`DOS/DOS.Me#3083`), giữ nguyên ranh giới 0-DB Closed Core của `DOS/Luat` và cập nhật ghi chú phát hành OIDC theo tag. |
+| **Wave `v0.25.0` Đồng bộ OpenAPI, Conformance 7 SDK (`enableCatalogQuery: true`), GitBook/Docs Portal & chuẩn bị `0.25.0`** | [`#351`](https://github.com/DOS/Luat/issues/351) | **Shipped:** Cập nhật `docs/openapi-v1.yaml` & `connectors/chatgpt/openapi-custom-gpt.json`, dựng lại `collections/**`, bật `enableCatalogQuery: true` trên `scripts/run-conformance.mjs`, đồng bộ `docs/en/**` & `site/**`, và nâng toàn bộ 17+ điểm neo phiên bản + manifest starter/extension lên `0.25.0`. |
 
 ---
 

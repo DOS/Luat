@@ -64,9 +64,40 @@ Note: `DOS/Luat` shares GitHub Project #6 (`DOS.AI Backlog`) with `DOS/DOS.AI`'s
 - draft_pr_first: no
 - production_branch: none
 - production_effect: merges to `main` update the public `Apache-2.0` Open
-  Ecosystem repository immediately (no automated runtime deploy or npm/PyPI
-  publish yet; package releases and `v0.1.0` tagging require explicit owner
-  approval).
+  Ecosystem repository immediately; package publishing (npm, PyPI, NuGet,
+  Maven Central, crates.io, Packagist, Go module proxy, and MCP Registry) is
+  triggered via live OIDC workflows only when owner-approved release tags
+  (`v<semver>` and `sdks/go/v<semver>`) are pushed after explicit owner Release
+  Gate approval.
+
+## Cross-repo DOS/DOS.Me DB migration boundary (`DOS/Luat#321`)
+
+- **Closed-Core zero-DB boundary in `DOS/Luat`:** `DOS/Luat` is a strictly
+  public Open Ecosystem repository (SDKs, MCP connectors, OpenAPI specs, docs,
+  and benchmarks) and **NEVER** commits database, Supabase, or `law.*` schema
+  migrations. Any `law.*` database migration work is owned by `DOS/DOS.AI`
+  (`line:law`) and submitted into `DOS/DOS.Me` under the workflow below.
+- **Self-Serve PR Gatekeeper workflow (`DOS/DOS.Me#3084`):** Instead of waiting
+  in `DOS/DOS.Me`'s core build queue (`DOS.Me` reserves >= 2/5 core slots for
+  its own roadmap), `line:law` agents from `DOS/DOS.AI` may author and open
+  product-scoped `law.*` schema migration PRs directly into `DOS/DOS.Me` `dev`
+  provided every requirement is met:
+  - Claimed tracking issue in `DOS/DOS.Me`.
+  - Strictly monotonic migration timestamp/slot `> origin/dev` max.
+  - Idempotent DDL (`IF NOT EXISTS` / `CREATE OR REPLACE` / safe guards).
+  - Pre-PR D-041 critical review (`claude-review --critical` + parallel
+    reviewers).
+  - Green `Protect dev` CI + `dos[bot]` review.
+- **Zero shared workflow edits (`DOS/DOS.Me#3083`):** Add a
+  `-- replay-migration: <filename>.sql` header in
+  `supabase/tests/database/<name>.test.sql` so
+  `scripts/ci/replay-autodiscovery.mjs` automatically discovers and runs the
+  pgTAP test suite without modifying
+  `.github/workflows/supabase-migration-replay.yml`.
+- **Mandatory Gatekeeper merge boundary:** External self-serve authors must
+  **NEVER** run `gh pr merge` or enable `--auto` on `DOS/DOS.Me` PRs.
+  `DOS.Me Product Owner` is the sole DB & Security Gatekeeper and merger via
+  SHA-bound `PO acceptance` (validated end-to-end by `DOS/DOS.Me#3100`).
 
 ## Checks and review
 

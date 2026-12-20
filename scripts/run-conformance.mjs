@@ -1494,14 +1494,32 @@ print(json.dumps({"called": seen}))
         JSON.stringify(expectedSearchInScope),
     "mcp/tools.json search_laws must expose optional scope, province, doc_type, status, issuer, year, and search_in"
   );
+  const oaCatalogQ = (openApi?.paths?.["/catalog"]?.get?.parameters ?? []).find(
+    (p) => p.name === "q"
+  );
+  assert(
+    oaCatalogQ?.in === "query" &&
+      oaCatalogQ?.required === false &&
+      oaCatalogQ?.schema?.type === "string" &&
+      oaCatalogQ?.schema?.minLength === 1 &&
+      oaCatalogQ?.schema?.maxLength === 160 &&
+      oaSchemas.BrowseCatalogResponse?.properties?.degraded?.type === "boolean" &&
+      !(oaSchemas.BrowseCatalogResponse?.required ?? []).includes("degraded"),
+    "docs/openapi-v1.yaml GET /catalog must expose optional q (1..160) and optional BrowseCatalogResponse.degraded boolean"
+  );
   const gptSearchProps = customGpt.components?.schemas?.SearchLawsRequest?.properties ?? {};
   const gptSearchReq = customGpt.components?.schemas?.SearchLawsRequest?.required ?? [];
+  const gptCatalogQ = (customGpt.paths?.["/catalog"]?.get?.parameters ?? []).find(
+    (p) => p.name === "q"
+  );
   const gptCatalogScope = (customGpt.paths?.["/catalog"]?.get?.parameters ?? []).find(
     (p) => p.name === "scope"
   );
   const gptCatalogProvince = (customGpt.paths?.["/catalog"]?.get?.parameters ?? []).find(
     (p) => p.name === "province"
   );
+  const gptCatalogRespSchema =
+    customGpt.paths?.["/catalog"]?.get?.responses?.["200"]?.content?.["application/json"]?.schema;
   assert(
     JSON.stringify(gptSearchReq) === JSON.stringify(["query"]) &&
       JSON.stringify(gptSearchProps.scope?.enum) ===
@@ -1524,6 +1542,13 @@ print(json.dumps({"called": seen}))
       gptSearchProps.search_in?.type === "string" &&
       JSON.stringify(gptSearchProps.search_in?.enum) ===
         JSON.stringify(expectedSearchInScope) &&
+      gptCatalogQ?.required === false &&
+      gptCatalogQ?.schema?.type === "string" &&
+      gptCatalogQ?.schema?.minLength === 1 &&
+      gptCatalogQ?.schema?.maxLength === 160 &&
+      gptCatalogRespSchema?.$ref === "#/components/schemas/BrowseCatalogResponse" &&
+      customGpt.components?.schemas?.BrowseCatalogResponse?.properties?.degraded?.type ===
+        "boolean" &&
       gptCatalogScope?.required === false &&
       JSON.stringify(gptCatalogScope?.schema?.enum) ===
         JSON.stringify(["central", "provincial", "all"]) &&
@@ -1531,7 +1556,7 @@ print(json.dumps({"called": seen}))
       gptCatalogProvince?.schema?.type === "string" &&
       gptCatalogProvince?.schema?.minLength === 1 &&
       gptCatalogProvince?.schema?.maxLength === 120,
-    "connectors/chatgpt/openapi-custom-gpt.json searchLaws and browseCatalog must expose optional scope, province, doc_type, status, issuer, year, and search_in"
+    "connectors/chatgpt/openapi-custom-gpt.json searchLaws and browseCatalog must expose optional q, degraded, scope, province, doc_type, status, issuer, year, and search_in"
   );
   assert(
     tsSdk.DEFAULT_BASE_URL === "https://api.dos.ai/v1/law" &&
@@ -2494,6 +2519,7 @@ print(json.dumps({"oa": oa, "cl": cl, "gm": gm}, ensure_ascii=False))
     "GET /v1/law/templates/:id",
     "GET /v1/law/templates/:id/docx",
   ];
+  const seenCatalogQuerySdks = new Set();
   const seenRestRoutes = {
     ts: new Set(),
     py: new Set(),
@@ -2575,9 +2601,9 @@ print(json.dumps({"oa": oa, "cl": cl, "gm": gm}, ensure_ascii=False))
           : /^GET \/v1\/law\/templates\/[^/]+$/.test(routeKey)
             ? "GET /v1/law/templates/:id"
             : routeKey;
-    const sendJson = (status, payload) => {
+    const sendJson = (status, payload, extraHeaders = {}) => {
       seenRestRoutes[activeRestSdk].add(normalizedRouteKey);
-      res.writeHead(status, { "content-type": "application/json" });
+      res.writeHead(status, { "content-type": "application/json", ...extraHeaders });
       res.end(JSON.stringify(payload));
     };
 
@@ -2590,7 +2616,35 @@ print(json.dumps({"oa": oa, "cl": cl, "gm": gm}, ensure_ascii=False))
       }
     };
     switch (routeKey) {
-      case "GET /v1/law/catalog":
+      case "GET /v1/law/catalog": {
+        const hasQ = sp.has("q");
+        const hasFullFilters = sp.has("doc_type");
+        if (hasQ) {
+          if (
+            sp.get("q") !== "hóa đơn điện tử" ||
+            sp.get("domain") !== "tax" ||
+            sp.get("page") !== "1" ||
+            sp.get("limit") !== "20"
+          ) {
+            restServerErrors.push(`${activeRestSdk} ${routeKey} q query mismatch: ${parsedUrl.search}`);
+          }
+          if (
+            hasFullFilters &&
+            (sp.get("doc_type") !== "nghi_dinh" ||
+              sp.get("as_of_date") !== "2026-12-12" ||
+              sp.get("status") !== "effective" ||
+              sp.get("issuer") !== "Chính phủ" ||
+              sp.get("year") !== "2020" ||
+              sp.get("sort") !== "effective_desc" ||
+              sp.get("scope") !== "all" ||
+              sp.get("province") !== "ho-chi-minh")
+          ) {
+            restServerErrors.push(`${activeRestSdk} ${routeKey} full+q query mismatch: ${parsedUrl.search}`);
+          }
+          seenCatalogQuerySdks.add(activeRestSdk);
+          sendJson(200, { ...catalogFixture, degraded: true }, { "cache-control": "no-store" });
+          return;
+        }
         if (
           sp.get("domain") !== "tax" ||
           sp.get("doc_type") !== "nghi_dinh" ||
@@ -2608,6 +2662,7 @@ print(json.dumps({"oa": oa, "cl": cl, "gm": gm}, ensure_ascii=False))
         }
         sendJson(200, catalogFixture);
         return;
+      }
       case "POST /v1/law/search":
         assertBody({
           query: "hóa đơn điện tử",
@@ -3323,8 +3378,31 @@ print(json.dumps({"oa": oa, "cl": cl, "gm": gm}, ensure_ascii=False))
       limit: 20,
       scope: "all",
       province: "ho-chi-minh",
+      q: "   ",
     });
-    assert(tsCat.items.length === 3 && tsCat.facets.total_documents === 3, "TS browseCatalog failed");
+    assert(tsCat.items.length === 3 && tsCat.facets.total_documents === 3 && tsCat.degraded === undefined, "TS browseCatalog whitespace-q omission failed");
+    const tsCatQ = await tsClient.browseCatalog({
+      domain: "tax",
+      doc_type: "nghi_dinh",
+      as_of_date: "2026-12-12",
+      status: "effective",
+      issuer: "Chính phủ",
+      year: 2020,
+      sort: "effective_desc",
+      page: 1,
+      limit: 20,
+      scope: "all",
+      province: "ho-chi-minh",
+      q: "  hóa đơn điện tử  ",
+    });
+    assert(tsCatQ.items.length === 3 && tsCatQ.degraded === true, "TS browseCatalog q + degraded round-trip failed");
+    let tsCatOverlongRejected = false;
+    try {
+      await tsClient.browseCatalog({ q: "a".repeat(161) });
+    } catch {
+      tsCatOverlongRejected = true;
+    }
+    assert(tsCatOverlongRejected, "TS browseCatalog must reject q > 160 chars client-side");
     const tsSearch = await tsClient.searchLaws({
       query: "hóa đơn điện tử",
       domains: ["tax", "einvoice"],
@@ -3536,8 +3614,15 @@ def check(cond, msg=""):
         raise AssertionError(msg)
 cfg = json.loads(sys.stdin.read())
 c = DosLawClient(cfg["apiKey"], base_url=cfg["baseUrl"], max_retries=0)
-r_cat = c.browse_catalog(domain="tax", doc_type="nghi_dinh", as_of_date="2026-12-12", status="effective", issuer="Chính phủ", year=2020, sort="effective_desc", page=1, limit=20, scope="all", province="ho-chi-minh")
-check(len(r_cat["items"]) == 3, "browse_catalog")
+r_cat = c.browse_catalog(domain="tax", doc_type="nghi_dinh", as_of_date="2026-12-12", status="effective", issuer="Chính phủ", year=2020, sort="effective_desc", page=1, limit=20, scope="all", province="ho-chi-minh", q="   ")
+check(len(r_cat["items"]) == 3 and "degraded" not in r_cat, "browse_catalog whitespace-q")
+r_cat_q = c.browse_catalog(domain="tax", doc_type="nghi_dinh", as_of_date="2026-12-12", status="effective", issuer="Chính phủ", year=2020, sort="effective_desc", page=1, limit=20, scope="all", province="ho-chi-minh", q="  hóa đơn điện tử  ")
+check(len(r_cat_q["items"]) == 3 and r_cat_q.get("degraded") is True, "browse_catalog q+degraded")
+try:
+    c.browse_catalog(q="a" * 161)
+    raise AssertionError("browse_catalog expected ValueError for q > 160")
+except ValueError:
+    pass
 r_search = c.search_laws(query="hóa đơn điện tử", domains=["tax", "einvoice"], as_of_date="2025-12-31", min_tier="gold", limit=10, scope="all", province="ha-noi", doc_type="nd", status="effective", issuer="Chính phủ", year=2020, search_in="content")
 check(len(r_search["evidence"]) == 3, "search_laws")
 r_art = c.get_article(node_uri="vn/nd/2020/123-nd-cp/art-10/cl-2", as_of_date="2025-12-31")
@@ -3634,6 +3719,15 @@ async def _check_async_docx():
     ac = AsyncDosLawClient(cfg["apiKey"], base_url=cfg["baseUrl"], max_retries=0)
     res = await ac.download_template_docx("curated:hdld-xac-dinh-thoi-han")
     check(res.data == expected_docx and "wordprocessingml.document" in res.content_type.lower() and res.filename == "hdld-xac-dinh-thoi-han.docx", "async_download_template_docx")
+    a_cat = await ac.browse_catalog(domain="tax", doc_type="nghi_dinh", as_of_date="2026-12-12", status="effective", issuer="Chính phủ", year=2020, sort="effective_desc", page=1, limit=20, scope="all", province="ho-chi-minh", q="   ")
+    check(len(a_cat["items"]) == 3 and "degraded" not in a_cat, "async_browse_catalog whitespace-q")
+    a_cat_q = await ac.browse_catalog(domain="tax", doc_type="nghi_dinh", as_of_date="2026-12-12", status="effective", issuer="Chính phủ", year=2020, sort="effective_desc", page=1, limit=20, scope="all", province="ho-chi-minh", q="  hóa đơn điện tử  ")
+    check(len(a_cat_q["items"]) == 3 and a_cat_q.get("degraded") is True, "async_browse_catalog q+degraded")
+    try:
+        await ac.browse_catalog(q="a" * 161)
+        raise AssertionError("async_browse_catalog expected ValueError for q > 160")
+    except ValueError:
+        pass
 asyncio.run(_check_async_docx())
 from dos_law import is_valid_tax_code, classify_tax_code_kind
 check(is_valid_tax_code("0101234567") and is_valid_tax_code("0101234567-001") and is_valid_tax_code("001090012345") and not is_valid_tax_code("12345"), "tax_code_valid")
@@ -3680,6 +3774,7 @@ print(json.dumps({"ok": True}))
         enableCaseLaw: true,
         enableTemplates: true,
         enableCuratedDocx: true,
+        enableCatalogQuery: true,
       });
       if (!extRestOut.ok) {
         assert(
@@ -3687,9 +3782,10 @@ print(json.dumps({"ok": True}))
           `${runner.label} 32-endpoint REST v1 E2E failed: ${(extRestOut.errors ?? []).join("; ")}`
         );
       } else {
+        const distinctExtRoutes = new Set(extRestOut.restRoutes ?? []);
         assert(
-          (extRestOut.restRoutes ?? []).length === 32,
-          `${runner.label} REST v1 expected 32 captured routes, got ${(extRestOut.restRoutes ?? []).length}`
+          distinctExtRoutes.size === 32 && (extRestOut.restRoutes ?? []).length >= 32,
+          `${runner.label} REST v1 expected 32 distinct routes (>=32 requests), got ${distinctExtRoutes.size} distinct / ${(extRestOut.restRoutes ?? []).length} total`
         );
       }
     }
@@ -3704,6 +3800,10 @@ print(json.dumps({"ok": True}))
       assert(
         seenRestRoutes[sdkName].size === 32,
         `${sdkName.toUpperCase()} REST v1 expected 32 distinct routes, got ${seenRestRoutes[sdkName].size}`
+      );
+      assert(
+        seenCatalogQuerySdks.has(sdkName),
+        `${sdkName.toUpperCase()} REST v1 did not exercise GET /v1/law/catalog with q query param`
       );
     }
     for (const srvErr of restServerErrors) {

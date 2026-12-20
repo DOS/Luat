@@ -11,6 +11,7 @@ get {
 }
 
 params:query {
+  ~q: example
   domain: tax
   doc_type: luat
   ~as_of_date: 2026-01-01
@@ -35,7 +36,7 @@ auth:bearer {
 docs {
   Browse and filter Vietnamese legal documents catalog with domain, doc_type, scope, and province facets
 
-  Read-only paginated legal catalog listing supporting filtering by domain, document type (canonical code or snake_case alias), point-in-time effectiveness status, issuer, promulgation year, jurisdiction scope, province/municipality (incompatible with scope=central), and deterministic sorting.
+  Read-only paginated legal catalog listing supporting optional trimmed in-catalog search (`q`), filtering by domain, document type (canonical code or snake_case alias), point-in-time effectiveness status, issuer, promulgation year, jurisdiction scope, province/municipality (incompatible with scope=central), and deterministic sorting.
 
   Operation ID: browseCatalog
   Access: Free & Paid tiers

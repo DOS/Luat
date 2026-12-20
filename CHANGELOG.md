@@ -6,6 +6,23 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.25.0] - 2026-12-20
+
+### Added
+- **`GET /v1/law/catalog` In-Catalog Search (`q`) & Degradation Flag (`degraded`) (`DOS/DOS.AI#11405`) across All 7 Zero-Dependency SDKs & CLIs:**
+  - **TypeScript SDK (`@dos.ai/law`) & CLI (`sdks/typescript/`):** Added optional `q` (`1..160` trimmed chars; whitespace-only omitted; client-side `>160` rejection) on `browseCatalog`, optional `degraded?: boolean` on `BrowseCatalogResponse`, and `dos-law-check catalog --q "..."` (`#346`, PR `#352`).
+  - **Python SDK (`dos-law`) Sync/Async & CLI (`sdks/python/`):** Added optional `q` trimming/validation (`CATALOG_QUERY_MAX_LENGTH = 160`) and `degraded` flag support on sync/async `browse_catalog` and CLI `dos-law-check catalog --q` (`#347`, PR `#355`).
+  - **Go & PHP SDKs (`sdks/go/`, `sdks/php/`):** Added `BrowseCatalogRequest.Q` / `BrowseCatalogResponse.Degraded` (`CatalogQueryMaxLength = 160`) in Go and `q` trimming/validation + `degraded` handling (`CATALOG_QUERY_MAX_LENGTH = 160`) in PHP with conformance runners (`#348`, PR `#354`).
+  - **.NET & Java/Kotlin SDKs (`sdks/dotnet/`, `sdks/java/`):** Added `BrowseCatalogRequest.Q` / `BrowseCatalogResponse.Degraded` (`CatalogQueryMaxLength = 160`) in .NET and `q` validation/encoding + `degraded` support (`CATALOG_QUERY_MAX_LENGTH = 160`) in Java with conformance runners (`#349`, PR `#356`).
+  - **Rust SDK (`dos-law`, `sdks/rust/`):** Added `#![forbid(unsafe_code)]` `q` trimming/validation (`CATALOG_QUERY_MAX_LENGTH = 160`) and `degraded` handling on `browse_catalog` with conformance runner (`#350`, PR `#353`).
+- **Cross-Repo `DOS/DOS.Me` DB Migration Boundary (`DOS/Luat#321`):** Updated `docs/product-owner-config.md` to adopt `DOS/DOS.Me#3084` (Self-Serve PR Gatekeeper workflow for product-scoped `law.*` migrations with mandatory `DOS.Me Product Owner` merge boundary) and `DOS/DOS.Me#3083` (`-- replay-migration:` pgTAP auto-discovery with zero shared workflow edits), while preserving `DOS/Luat`'s Closed-Core zero-DB boundary and refreshing the live OIDC release-tag publishing note (`#321`, `#351`).
+
+### Changed
+- **Atomic OpenAPI v1 / Custom GPT Flip, 7-SDK Conformance (`enableCatalogQuery: true`), Bilingual Docs & `0.25.0` Prep (`0.24.0 -> 0.25.0`):**
+  - Updated `docs/openapi-v1.yaml` and `connectors/chatgpt/openapi-custom-gpt.json` with optional `GET /catalog` query parameter `q` (`minLength: 1`, `maxLength: 160`) and optional `BrowseCatalogResponse.degraded` boolean (noting `Cache-Control: no-store` when `true`), keeping **32 REST operations / 29 paths / 18 MCP tools** unchanged, and regenerated `collections/**` (`#351`).
+  - Flipped `scripts/run-conformance.mjs` to `enableCatalogQuery: true` across all 7 SDKs (TS, Python sync+async, Go, PHP, .NET, Java, Rust), verifying trimmed `q` encoding, whitespace-only omission, `>160`-char client-side rejection, and `degraded: true` round-trip (`#351`).
+  - Updated bilingual quickstart/README/PUBLISHING/ROADMAP docs, synced `docs/en/**` via `scripts/sync-gitbook-docs.mjs --write`, rebuilt Docs Portal `site/**` via `scripts/build-docs-site.mjs`, and atomically bumped all 17+ version anchors + starter/chat-bot/browser-extension manifests to `0.25.0` (`#351`).
+
 ## [0.24.0] - 2026-12-20
 
 ### Added

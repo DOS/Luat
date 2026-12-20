@@ -6,8 +6,9 @@
 # Business Risk & MST Watchlist contracts (v0.9.0), Remote MCP OAuth 2.1 (DOS/DOS.AI#10890),
 # Regulatory Impact Assessment (DOS/DOS.AI#11121, v0.10.0), Supreme Court Precedents /
 # Án lệ TANDTC (DOS/DOS.AI#11206, cb3cab7, v0.16.0), Official Legal Templates & Forms /
-# Biểu mẫu pháp lý (DOS/DOS.AI#11333, v0.20.0), and Curated Contract Templates & .docx Export
-# (DOS/DOS.AI#11357, d7e237b, v0.23.0).
+# Biểu mẫu pháp lý (DOS/DOS.AI#11333, v0.20.0), Curated Contract Templates & .docx Export
+# (DOS/DOS.AI#11357, d7e237b, v0.23.0), and GET /catalog q search + degraded flag
+# (DOS/DOS.AI#11405, v0.25.0).
 # Live gateways also expose GET /v1/law/openapi.json with rewritten servers: [{ url: "/v1/law" }].
 openapi: 3.1.0
 info:
@@ -197,11 +198,20 @@ paths:
       operationId: browseCatalog
       summary: Browse and filter Vietnamese legal documents catalog with domain, doc_type, scope, and province facets
       description: >-
-        Read-only paginated legal catalog listing supporting filtering by domain,
-        document type (canonical code or snake_case alias), point-in-time effectiveness
-        status, issuer, promulgation year, jurisdiction scope, province/municipality
-        (incompatible with scope=central), and deterministic sorting.
+        Read-only paginated legal catalog listing supporting optional trimmed in-catalog
+        search (`q`), filtering by domain, document type (canonical code or snake_case
+        alias), point-in-time effectiveness status, issuer, promulgation year, jurisdiction
+        scope, province/municipality (incompatible with scope=central), and deterministic
+        sorting.
       parameters:
+        - name: q
+          in: query
+          required: false
+          description: Optional trimmed in-catalog search filter (1..160 characters; whitespace-only values are omitted).
+          schema:
+            type: string
+            minLength: 1
+            maxLength: 160
         - name: domain
           in: query
           required: false
@@ -1953,6 +1963,9 @@ components:
         as_of_date:
           type: string
           format: date
+        degraded:
+          type: boolean
+          description: Optional degradation flag. When true, the response was served in degraded mode and carries `Cache-Control: no-store`.
 
     GetWikiTopicRequest:
       type: object

@@ -508,10 +508,16 @@
       "created": 1765584000000,
       "url": "{{ _.base_url }}/catalog",
       "name": "Browse Catalog",
-      "description": "Browse and filter Vietnamese legal documents catalog with domain, doc_type, scope, and province facets\n\nRead-only paginated legal catalog listing supporting filtering by domain, document type (canonical code or snake_case alias), point-in-time effectiveness status, issuer, promulgation year, jurisdiction scope, province/municipality (incompatible with scope=central), and deterministic sorting.\n\nOperation ID: browseCatalog\nAccess: Free & Paid tiers",
+      "description": "Browse and filter Vietnamese legal documents catalog with domain, doc_type, scope, and province facets\n\nRead-only paginated legal catalog listing supporting optional trimmed in-catalog search (`q`), filtering by domain, document type (canonical code or snake_case alias), point-in-time effectiveness status, issuer, promulgation year, jurisdiction scope, province/municipality (incompatible with scope=central), and deterministic sorting.\n\nOperation ID: browseCatalog\nAccess: Free & Paid tiers",
       "method": "GET",
       "body": {},
       "parameters": [
+        {
+          "name": "q",
+          "value": "example",
+          "disabled": true,
+          "description": "Optional trimmed in-catalog search filter (1..160 characters; whitespace-only values are omitted)."
+        },
         {
           "name": "domain",
           "value": "tax",
