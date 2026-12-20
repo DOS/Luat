@@ -1,5 +1,7 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
 import type {
+  BrowseCatalogInput,
+  BrowseCatalogOutput,
   CaseLawPrecedentDetail,
   CaseLawSearchInput,
   CaseLawSearchOutput,
@@ -25,6 +27,7 @@ export type DosLawSdkModule = typeof import("@dos.ai/law");
 
 export interface LawApiClient {
   searchLaws(params: SearchLawsParams): Promise<EvidencePack>;
+  browseCatalog(params?: BrowseCatalogInput): Promise<BrowseCatalogOutput>;
   checkEffectiveness(
     params: CheckEffectivenessParams
   ): Promise<CheckEffectivenessResponse>;

@@ -3,6 +3,8 @@ import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import test from "node:test";
 import type {
+  BrowseCatalogInput,
+  BrowseCatalogOutput,
   CaseLawPrecedentDetail,
   CaseLawSearchOutput,
   CheckBusinessRiskResponse,
@@ -20,8 +22,11 @@ import type {
 import {
   ANLE_OFFICIAL_URL_PREFIX,
   buildSafeDocxDownloadUrl,
+  CATALOG_DEGRADED_WARNING_BANNER,
   ensureZaloMaxLength,
+  formatHelpMessage,
   formatLegalWatchAlert,
+  isCatalogItemVbhn,
   isValidCuratedTemplateId,
   isValidDocxDownloadPath,
   isValidTemplateId,
@@ -29,6 +34,7 @@ import {
   sanitizeAnLeSourceUrl,
   sanitizeHttpUrl,
   sanitizeOfficialGovDownloadUrl,
+  VBHN_NON_OPERATIVE_NOTICE,
   ZALO_MAX_MESSAGE_LENGTH,
 } from "../src/format.ts";
 import {
@@ -42,10 +48,12 @@ import {
   type LawApiClient,
 } from "../src/sdk.ts";
 import {
+  CATALOG_QUERY_MAX_LENGTH,
   computeZaloWebhookSignature,
   createZaloOaClient,
   handleZaloWebhookEvent,
   parseBotCommand,
+  parseCatalogCommandArgs,
   parseCitationInput,
   parseInvoiceCommandArgs,
   verifyZaloWebhookSignature,
@@ -402,9 +410,49 @@ function makeTemplatesListResponse(
   };
 }
 
+function makeBrowseCatalogOutput(
+  overrides?: Partial<BrowseCatalogOutput>
+): BrowseCatalogOutput {
+  return {
+    items: [
+      {
+        doc_uri: "vn/nd/2020/123-nd-cp",
+        doc_number: "123/2020/NĐ-CP",
+        title: "Nghị định quy định về hóa đơn, chứng từ",
+        doc_type: "nd",
+        doc_type_label: "Nghị định",
+        issuer: "Chính phủ",
+        issued_date: "2020-10-19",
+        effective_date: "2022-07-01",
+        domains: ["thue"],
+        effectiveness_status: "effective",
+        official_url:
+          "https://vanban.chinhphu.vn/default.aspx?pageid=27160&docid=201371",
+        quality_tier: "gold",
+      },
+    ],
+    pagination: {
+      page: 1,
+      limit: 5,
+      total_items: 1,
+      total_pages: 1,
+    },
+    facets: {
+      total_documents: 1,
+      counts_by_domain: [{ key: "thue", label: "Thuế", count: 1 }],
+      counts_by_doc_type: [{ key: "nd", label: "Nghị định", count: 1 }],
+    },
+    as_of_date: "2026-03-20",
+    degraded: false,
+    ...overrides,
+  };
+}
+
 function createMockLawClient(partial?: Partial<LawApiClient>): LawApiClient {
   return {
     searchLaws: partial?.searchLaws ?? (async () => makeEvidencePack()),
+    browseCatalog:
+      partial?.browseCatalog ?? (async () => makeBrowseCatalogOutput()),
     checkEffectiveness:
       partial?.checkEffectiveness ?? (async () => makeEffectivenessResponse()),
     verifyCitation:
@@ -1958,4 +2006,363 @@ test("/hopdong command handles curated contract search, curated:<slug> detail, .
   assert.equal(errRes.error, true);
   assert.ok(!errSpy.sent[0]!.text.includes(FAKE_DOS_API_KEY));
   assert.ok(!loggedErrors.join("\n").includes(FAKE_DOS_API_KEY));
+});
+
+test("parseCatalogCommandArgs trims q, enforces 160-char max, and parses inline filters", () => {
+  // Empty input
+  const emptyRes = parseCatalogCommandArgs("   ");
+  assert.equal(emptyRes.ok, false);
+  if (!emptyRes.ok) {
+    assert.equal(emptyRes.reason, "empty_args");
+  }
+
+  // Trimmed q with exact max length (160)
+  const exact160 = "a".repeat(CATALOG_QUERY_MAX_LENGTH);
+  const exactRes = parseCatalogCommandArgs(`   ${exact160}   `);
+  assert.deepEqual(exactRes, { ok: true, q: exact160 });
+
+  // q > 160 chars rejected
+  const over160 = "b".repeat(CATALOG_QUERY_MAX_LENGTH + 1);
+  const overRes = parseCatalogCommandArgs(`  ${over160}  `);
+  assert.equal(overRes.ok, false);
+  if (!overRes.ok) {
+    assert.equal(overRes.reason, "query_too_long");
+    assert.ok(overRes.detail.includes("160"));
+  }
+
+  // Free-text q + inline filters in any position
+  const mixedRes = parseCatalogCommandArgs(
+    "  domain:Thue  hóa đơn   điện tử  loai:ND  nam:2020 "
+  );
+  assert.deepEqual(mixedRes, {
+    ok: true,
+    q: "hóa đơn điện tử",
+    domain: "thue",
+    doc_type: "nd",
+    year: 2020,
+  });
+
+  // Inline filters only (no free-text q)
+  const filtersOnly = parseCatalogCommandArgs(
+    "domain:lao-dong loai:van_ban_hop_nhat nam:2025"
+  );
+  assert.deepEqual(filtersOnly, {
+    ok: true,
+    domain: "lao-dong",
+    doc_type: "van_ban_hop_nhat",
+    year: 2025,
+  });
+
+  // Invalid domain, loai, nam
+  const badDomain = parseCatalogCommandArgs("domain:../etc hóa đơn");
+  assert.equal(badDomain.ok, false);
+  if (!badDomain.ok) {
+    assert.equal(badDomain.reason, "invalid_domain");
+  }
+
+  const badType = parseCatalogCommandArgs("loai:khong_ton_tai hóa đơn");
+  assert.equal(badType.ok, false);
+  if (!badType.ok) {
+    assert.equal(badType.reason, "invalid_doc_type");
+  }
+
+  const badYear = parseCatalogCommandArgs("nam:20 hóa đơn");
+  assert.equal(badYear.ok, false);
+  if (!badYear.ok) {
+    assert.equal(badYear.reason, "invalid_year");
+  }
+
+  const outOfRangeYear = parseCatalogCommandArgs("nam:1800 hóa đơn");
+  assert.equal(outOfRangeYear.ok, false);
+  if (!outOfRangeYear.ok) {
+    assert.equal(outOfRangeYear.reason, "invalid_year");
+  }
+});
+
+test("/danhmuc trims q, rejects >160 chars before HTTP call, applies inline filters, and sanitizes URLs", async () => {
+  // 1. Empty /danhmuc -> usage hint without calling browseCatalog
+  let catalogCalls = 0;
+  const emptySpy = createSpyZaloSender();
+  const emptyOutcome = await handleZaloWebhookEvent(
+    makeZaloTextEvent("/danhmuc"),
+    {
+      lawClient: createMockLawClient({
+        browseCatalog: async () => {
+          catalogCalls += 1;
+          return makeBrowseCatalogOutput();
+        },
+      }),
+      zalo: emptySpy.sender,
+    }
+  );
+  assert.equal(emptyOutcome.handled, true);
+  assert.equal(emptyOutcome.command, "danhmuc");
+  assert.equal(catalogCalls, 0);
+  assert.ok(emptySpy.sent[0]!.text.includes("Cách dùng /danhmuc"));
+  assert.ok(emptySpy.sent[0]!.text.includes("160"));
+
+  // 2. q > 160 chars -> rejected BEFORE HTTP call with clear Vietnamese error
+  const tooLongSpy = createSpyZaloSender();
+  const tooLongQuery = "x".repeat(161);
+  const tooLongOutcome = await handleZaloWebhookEvent(
+    makeZaloTextEvent(`/danhmuc ${tooLongQuery}`),
+    {
+      lawClient: createMockLawClient({
+        browseCatalog: async () => {
+          catalogCalls += 1;
+          return makeBrowseCatalogOutput();
+        },
+      }),
+      zalo: tooLongSpy.sender,
+    }
+  );
+  assert.equal(tooLongOutcome.handled, true);
+  assert.equal(catalogCalls, 0);
+  assert.ok(tooLongSpy.sent[0]!.text.includes("vượt quá giới hạn"));
+  assert.ok(tooLongSpy.sent[0]!.text.includes("160"));
+
+  // 3. Invalid inline filter -> rejected BEFORE HTTP call
+  const badFilterSpy = createSpyZaloSender();
+  await handleZaloWebhookEvent(
+    makeZaloTextEvent("/danhmuc hóa đơn loai:invalid_doc"),
+    {
+      lawClient: createMockLawClient({
+        browseCatalog: async () => {
+          catalogCalls += 1;
+          return makeBrowseCatalogOutput();
+        },
+      }),
+      zalo: badFilterSpy.sender,
+    }
+  );
+  assert.equal(catalogCalls, 0);
+  assert.ok(badFilterSpy.sent[0]!.text.includes("loai:invalid_doc"));
+
+  // 4. Valid q (with surrounding whitespace) + inline filters -> trims q and formats document cleanly
+  const capturedParams: Array<BrowseCatalogInput | undefined> = [];
+  const okSpy = createSpyZaloSender();
+  await handleZaloWebhookEvent(
+    makeZaloTextEvent(
+      "/danhmuc   hóa đơn điện tử   domain:thue loai:nd nam:2020  "
+    ),
+    {
+      lawClient: createMockLawClient({
+        browseCatalog: async (params) => {
+          capturedParams.push(params);
+          return makeBrowseCatalogOutput({
+            items: [
+              {
+                doc_uri: "vn/nd/2020/123-nd-cp",
+                doc_number: "123/2020/NĐ-CP",
+                title: "Nghị định quy định về hóa đơn, chứng từ",
+                doc_type: "nd",
+                doc_type_label: "Nghị định",
+                issuer: "Chính phủ",
+                issued_date: "2020-10-19",
+                effective_date: "2022-07-01",
+                domains: ["thue"],
+                effectiveness_status: "effective",
+                official_url:
+                  "https://vanban.chinhphu.vn/default.aspx?pageid=27160&docid=201371",
+                quality_tier: "gold",
+              },
+              {
+                doc_uri: "vn/tt/2021/78-2021-tt-btc",
+                doc_number: "78/2021/TT-BTC",
+                title: "Thông tư hướng dẫn thực hiện một số điều của Luật Quản lý thuế",
+                doc_type: "tt",
+                doc_type_label: "Thông tư",
+                issuer: "Bộ Tài chính",
+                issued_date: "2021-09-17",
+                effective_date: "2022-07-01",
+                domains: ["thue"],
+                effectiveness_status: "amended",
+                official_url: "https://evil.example.com/phishing.pdf",
+                quality_tier: "silver",
+              },
+            ],
+            pagination: {
+              page: 1,
+              limit: 5,
+              total_items: 2,
+              total_pages: 1,
+            },
+          });
+        },
+      }),
+      zalo: okSpy.sender,
+    }
+  );
+  assert.deepEqual(capturedParams, [
+    {
+      q: "hóa đơn điện tử",
+      domain: "thue",
+      doc_type: "nd",
+      year: 2020,
+      limit: 5,
+    },
+  ]);
+  const replyText = okSpy.sent[0]!.text;
+  assert.ok(replyText.length <= ZALO_MAX_MESSAGE_LENGTH);
+  assert.ok(replyText.includes("123/2020/NĐ-CP"));
+  assert.ok(replyText.includes("Nghị định quy định về hóa đơn, chứng từ"));
+  assert.ok(replyText.includes("✅ Còn hiệu lực"));
+  assert.ok(replyText.includes("🟡 Đã sửa đổi / bổ sung"));
+  assert.ok(
+    replyText.includes(
+      "https://vanban.chinhphu.vn/default.aspx?pageid=27160&docid=201371"
+    )
+  );
+  // Unsafe non-gov URL must be stripped
+  assert.ok(!replyText.includes("evil.example.com"));
+  // Non-degraded response must NOT include degraded banner
+  assert.ok(!replyText.includes("DEGRADED"));
+  assert.ok(!replyText.includes("Cache-Control: no-store"));
+});
+
+test("/danhmuc prepends prominent Vietnamese degraded warning banner when result.degraded === true", async () => {
+  // With items
+  const degradedSpy = createSpyZaloSender();
+  await handleZaloWebhookEvent(
+    makeZaloTextEvent("/danhmuc thuế giá trị gia tăng"),
+    {
+      lawClient: createMockLawClient({
+        browseCatalog: async () =>
+          makeBrowseCatalogOutput({
+            degraded: true,
+          }),
+      }),
+      zalo: degradedSpy.sender,
+    }
+  );
+  const degradedText = degradedSpy.sent[0]!.text;
+  assert.ok(degradedText.length <= ZALO_MAX_MESSAGE_LENGTH);
+  assert.ok(
+    degradedText.startsWith(CATALOG_DEGRADED_WARNING_BANNER),
+    "Degraded warning banner must be visibly prepended at the start of the message"
+  );
+  assert.ok(degradedText.includes("Cache-Control: no-store"));
+  assert.ok(degradedText.includes("partial/fallback"));
+  assert.ok(degradedText.includes("123/2020/NĐ-CP"));
+
+  // With 0 items (still prepends degraded warning banner)
+  const degradedEmptySpy = createSpyZaloSender();
+  await handleZaloWebhookEvent(
+    makeZaloTextEvent("/danhmuc không tồn tại"),
+    {
+      lawClient: createMockLawClient({
+        browseCatalog: async () =>
+          makeBrowseCatalogOutput({
+            items: [],
+            pagination: { page: 1, limit: 5, total_items: 0, total_pages: 0 },
+            degraded: true,
+          }),
+      }),
+      zalo: degradedEmptySpy.sender,
+    }
+  );
+  const degradedEmptyText = degradedEmptySpy.sent[0]!.text;
+  assert.ok(degradedEmptyText.startsWith(CATALOG_DEGRADED_WARNING_BANNER));
+  assert.ok(degradedEmptyText.includes("Cache-Control: no-store"));
+});
+
+test("/danhmuc separates non-operative VBHN consolidated texts from operative statutes", async () => {
+  assert.equal(
+    isCatalogItemVbhn({
+      doc_uri: "vn/vbhn/2025/04-vbhn-btc",
+      doc_number: "04/VBHN-BTC",
+      title: "Văn bản hợp nhất Nghị định quy định về hóa đơn, chứng từ",
+      doc_type: "vbhn",
+      doc_type_label: "Văn bản hợp nhất",
+      issuer: "Bộ Tài chính",
+      issued_date: "2025-05-10",
+      effective_date: null,
+      domains: ["thue"],
+      effectiveness_status: "effective",
+      official_url: "https://vbpl.vn/TW/Pages/vbpq-toanvan.aspx?ItemID=99999",
+      quality_tier: "silver",
+    }),
+    true
+  );
+
+  const vbhnSpy = createSpyZaloSender();
+  await handleZaloWebhookEvent(makeZaloTextEvent("/danhmuc hóa đơn"), {
+    lawClient: createMockLawClient({
+      browseCatalog: async () =>
+        makeBrowseCatalogOutput({
+          items: [
+            {
+              doc_uri: "vn/vbhn/2025/04-vbhn-btc",
+              doc_number: "04/VBHN-BTC",
+              title: "Văn bản hợp nhất Nghị định quy định về hóa đơn, chứng từ",
+              doc_type: "vbhn",
+              doc_type_label: "Văn bản hợp nhất",
+              issuer: "Bộ Tài chính",
+              issued_date: "2025-05-10",
+              effective_date: null,
+              domains: ["thue"],
+              effectiveness_status: "effective",
+              official_url:
+                "https://vbpl.vn/TW/Pages/vbpq-toanvan.aspx?ItemID=99999",
+              quality_tier: "silver",
+            },
+            {
+              doc_uri: "vn/nd/2020/123-nd-cp",
+              doc_number: "123/2020/NĐ-CP",
+              title: "Nghị định quy định về hóa đơn, chứng từ",
+              doc_type: "nd",
+              doc_type_label: "Nghị định",
+              issuer: "Chính phủ",
+              issued_date: "2020-10-19",
+              effective_date: "2022-07-01",
+              domains: ["thue"],
+              effectiveness_status: "effective",
+              official_url:
+                "https://vanban.chinhphu.vn/default.aspx?pageid=27160&docid=201371",
+              quality_tier: "gold",
+            },
+          ],
+          pagination: { page: 1, limit: 5, total_items: 2, total_pages: 1 },
+        }),
+    }),
+    zalo: vbhnSpy.sender,
+  });
+
+  const vbhnText = vbhnSpy.sent[0]!.text;
+  assert.ok(vbhnText.length <= ZALO_MAX_MESSAGE_LENGTH);
+  // Operative statute appears BEFORE VBHN section
+  const operativeIdx = vbhnText.indexOf("123/2020/NĐ-CP");
+  const vbhnIdx = vbhnText.indexOf("04/VBHN-BTC");
+  assert.ok(operativeIdx >= 0 && vbhnIdx > operativeIdx);
+  assert.ok(vbhnText.includes("non-operative"));
+  assert.ok(vbhnText.includes(VBHN_NON_OPERATIVE_NOTICE));
+  assert.ok(
+    vbhnText.includes(
+      "https://vbpl.vn/TW/Pages/vbpq-toanvan.aspx?ItemID=99999"
+    )
+  );
+});
+
+test("/help, unknown command, and non-slash guide include /danhmuc within Zalo 2000-char limit", async () => {
+  const helpText = formatHelpMessage();
+  assert.ok(helpText.length <= ZALO_MAX_MESSAGE_LENGTH);
+  assert.ok(
+    !helpText.includes("nội dung đã rút gọn"),
+    "/help message must fit cleanly under Zalo OA 2000-char limit without truncation"
+  );
+  assert.ok(helpText.includes("/danhmuc"));
+
+  const unknownSpy = createSpyZaloSender();
+  await handleZaloWebhookEvent(makeZaloTextEvent("/khongtontai"), {
+    lawClient: createMockLawClient(),
+    zalo: unknownSpy.sender,
+  });
+  assert.ok(unknownSpy.sent[0]!.text.includes("/danhmuc"));
+
+  const guideSpy = createSpyZaloSender();
+  await handleZaloWebhookEvent(makeZaloTextEvent("xin chào"), {
+    lawClient: createMockLawClient(),
+    zalo: guideSpy.sender,
+  });
+  assert.ok(guideSpy.sent[0]!.text.includes("/danhmuc"));
 });
