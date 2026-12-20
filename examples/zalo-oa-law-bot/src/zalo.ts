@@ -1,17 +1,27 @@
 import { createHash, timingSafeEqual } from "node:crypto";
+import type { CheckInvoiceVendorRiskRequest, InvoiceType } from "@dos.ai/law";
 import {
   buildLuatAppUrl,
+  CASE_LAW_HIERARCHY_DISCLAIMER,
   ensureZaloMaxLength,
+  formatBusinessRiskResult,
+  formatCaseLawDetailResult,
+  formatCaseLawSearchResult,
   formatEffectivenessResult,
+  formatFailClosedRiskErrorVi,
   formatHelpMessage,
+  formatInvoiceVendorRiskResult,
   formatLawApiErrorVi,
   formatSearchResult,
   formatVerificationResult,
+  isDosLawApiError,
   LEGAL_DISCLAIMER_TEXT,
   redactSecrets,
   truncatePlainText,
 } from "./format.ts";
 import {
+  checkIsValidCaseLawSlug,
+  checkIsValidTaxCode,
   getSingleHeader,
   resolveDocumentUri,
   type LawApiClient,
@@ -426,7 +436,166 @@ function splitTargetAndOptionalDate(
   return { target, asOfDate: dateStr };
 }
 
-function buildUsageHint(command: "tra" | "hieuluc" | "xacminh"): string {
+const ISO_DATE_ONLY_RE = /^(\d{4})-(\d{2})-(\d{2})$/;
+const INVOICE_TYPE_ALIASES: Record<string, InvoiceType> = {
+  vat_einvoice: "vat_einvoice",
+  vat: "vat_einvoice",
+  gtgt: "vat_einvoice",
+  hd_gtgt: "vat_einvoice",
+  sales_einvoice: "sales_einvoice",
+  sales: "sales_einvoice",
+  ban_hang: "sales_einvoice",
+  banhang: "sales_einvoice",
+  bh: "sales_einvoice",
+  pos_cash_register: "pos_cash_register",
+  pos: "pos_cash_register",
+  mtt: "pos_cash_register",
+  may_tinh_tien: "pos_cash_register",
+};
+
+function isValidCalendarIsoDate(rawDate: string): boolean {
+  const match = ISO_DATE_ONLY_RE.exec(rawDate);
+  if (!match) {
+    return false;
+  }
+  const year = Number(match[1]);
+  const month = Number(match[2]);
+  const day = Number(match[3]);
+  if (month < 1 || month > 12 || day < 1 || day > 31) {
+    return false;
+  }
+  const parsed = new Date(Date.UTC(year, month - 1, day));
+  return (
+    parsed.getUTCFullYear() === year &&
+    parsed.getUTCMonth() === month - 1 &&
+    parsed.getUTCDate() === day
+  );
+}
+
+const PLAIN_DIGITS_RE = /^[0-9]+$/;
+const THOUSANDS_GROUPED_RE = /^[0-9]{1,3}(?:([.,_])[0-9]{3})(?:\1[0-9]{3})*$/;
+
+function parseInvoiceAmountToken(rawToken: string): number | null {
+  const strippedUnit = rawToken
+    .trim()
+    .toLowerCase()
+    .replace(/(?:vnd|đ|d)$/u, "");
+  if (
+    !PLAIN_DIGITS_RE.test(strippedUnit) &&
+    !THOUSANDS_GROUPED_RE.test(strippedUnit)
+  ) {
+    return null;
+  }
+  const cleaned = strippedUnit.replace(/[.,_]/g, "");
+  const value = Number(cleaned);
+  if (!Number.isSafeInteger(value) || value < 0) {
+    return null;
+  }
+  return value;
+}
+
+export type ParseInvoiceCommandArgsResult =
+  | {
+      ok: true;
+      taxCode: string;
+      invoiceDate: string;
+      invoiceType?: InvoiceType;
+      invoiceAmountVnd?: number;
+    }
+  | {
+      ok: false;
+      reason:
+        | "missing_args"
+        | "invalid_date"
+        | "invalid_optional_arg"
+        | "too_many_args";
+      detail: string;
+    };
+
+/**
+ * Parses `/hoadon <mst> <YYYY-MM-DD> [loại_hđ] [số_tiền]` arguments.
+ */
+export function parseInvoiceCommandArgs(
+  rawArgs: string
+): ParseInvoiceCommandArgsResult {
+  const tokens = rawArgs.trim().split(/\s+/).filter(Boolean);
+  if (tokens.length < 2) {
+    return {
+      ok: false,
+      reason: "missing_args",
+      detail: "Cần ít nhất MST và ngày lập hóa đơn (YYYY-MM-DD).",
+    };
+  }
+  if (tokens.length > 4) {
+    return {
+      ok: false,
+      reason: "too_many_args",
+      detail: "Quá nhiều tham số. Cú pháp: /hoadon <mst> <YYYY-MM-DD> [loại_hđ] [số_tiền]",
+    };
+  }
+
+  const taxCode = tokens[0]!;
+  const invoiceDate = tokens[1]!;
+  if (!isValidCalendarIsoDate(invoiceDate)) {
+    return {
+      ok: false,
+      reason: "invalid_date",
+      detail: `Ngày hóa đơn “${truncatePlainText(invoiceDate, 32)}” không hợp lệ (cần định dạng YYYY-MM-DD thực tế).`,
+    };
+  }
+
+  let invoiceType: InvoiceType | undefined;
+  let invoiceAmountVnd: number | undefined;
+
+  if (tokens.length >= 3) {
+    const token3 = tokens[2]!;
+    const mappedType = INVOICE_TYPE_ALIASES[token3.toLowerCase()];
+    if (mappedType) {
+      invoiceType = mappedType;
+    } else if (tokens.length === 3) {
+      const amount = parseInvoiceAmountToken(token3);
+      if (amount === null) {
+        return {
+          ok: false,
+          reason: "invalid_optional_arg",
+          detail: `Tham số “${truncatePlainText(token3, 40)}” không phải loại hóa đơn hợp lệ (vat_einvoice, sales_einvoice, pos_cash_register) hoặc số tiền VND.`,
+        };
+      }
+      invoiceAmountVnd = amount;
+    } else {
+      return {
+        ok: false,
+        reason: "invalid_optional_arg",
+        detail: `Loại hóa đơn “${truncatePlainText(token3, 40)}” không hợp lệ. Hỗ trợ: vat_einvoice, sales_einvoice, pos_cash_register.`,
+      };
+    }
+  }
+
+  if (tokens.length === 4) {
+    const token4 = tokens[3]!;
+    const amount = parseInvoiceAmountToken(token4);
+    if (amount === null) {
+      return {
+        ok: false,
+        reason: "invalid_optional_arg",
+        detail: `Số tiền hóa đơn “${truncatePlainText(token4, 40)}” không hợp lệ (nhập số nguyên VND không âm, ví dụ 25000000).`,
+      };
+    }
+    invoiceAmountVnd = amount;
+  }
+
+  return {
+    ok: true,
+    taxCode,
+    invoiceDate,
+    ...(invoiceType !== undefined ? { invoiceType } : {}),
+    ...(invoiceAmountVnd !== undefined ? { invoiceAmountVnd } : {}),
+  };
+}
+
+function buildUsageHint(
+  command: "tra" | "hieuluc" | "xacminh" | "anle" | "mst" | "hoadon"
+): string {
   switch (command) {
     case "tra":
       return ensureZaloMaxLength(
@@ -460,6 +629,47 @@ function buildUsageHint(command: "tra" | "hieuluc" | "xacminh"): string {
             `Ví dụ:`,
             `• /xacminh 123/2020/NĐ-CP`,
             `• /xacminh Điều 10 123/2020/NĐ-CP | Hóa đơn điện tử phải có chữ ký số`,
+          ].join("\n"),
+          LEGAL_DISCLAIMER_TEXT,
+        ].join("\n\n")
+      );
+    case "anle":
+      return ensureZaloMaxLength(
+        [
+          `ℹ️ Cách dùng /anle:`,
+          `Nhập từ khóa để tìm kiếm Án lệ TANDTC hoặc nhập slug chuẩn để xem chi tiết án lệ.`,
+          [
+            `Ví dụ:`,
+            `• /anle hợp đồng tín dụng`,
+            `• /anle an-le-so-01-2016-al`,
+          ].join("\n"),
+          CASE_LAW_HIERARCHY_DISCLAIMER,
+        ].join("\n\n")
+      );
+    case "mst":
+      return ensureZaloMaxLength(
+        [
+          `ℹ️ Cách dùng /mst:`,
+          `Nhập mã số thuế Việt Nam hợp lệ (10 chữ số doanh nghiệp, 10-3 chi nhánh, hoặc 12 chữ số CCCD hộ kinh doanh).`,
+          [
+            `Ví dụ:`,
+            `• /mst 0101234567`,
+            `• /mst 0101234567-001`,
+            `• /mst 001090012345`,
+          ].join("\n"),
+          LEGAL_DISCLAIMER_TEXT,
+        ].join("\n\n")
+      );
+    case "hoadon":
+      return ensureZaloMaxLength(
+        [
+          `ℹ️ Cách dùng /hoadon:`,
+          `Cú pháp: /hoadon <mst> <YYYY-MM-DD> [loại_hđ] [số_tiền]`,
+          `Loại hóa đơn hỗ trợ: vat_einvoice, sales_einvoice, pos_cash_register.`,
+          [
+            `Ví dụ:`,
+            `• /hoadon 0101234567 2026-03-15`,
+            `• /hoadon 0101234567 2026-03-15 vat_einvoice 25000000`,
           ].join("\n"),
           LEGAL_DISCLAIMER_TEXT,
         ].join("\n\n")
@@ -547,11 +757,105 @@ async function resolveReplyForCommand(
       return formatVerificationResult(parsed.args, result);
     }
 
+    case "anle": {
+      if (!parsed.args) {
+        return buildUsageHint("anle");
+      }
+      const cleaned = parsed.args.trim();
+      if (await checkIsValidCaseLawSlug(cleaned)) {
+        try {
+          const detail = await options.lawClient.getCaseLawPrecedent(cleaned);
+          return formatCaseLawDetailResult(detail);
+        } catch (err) {
+          if (
+            isDosLawApiError(err) &&
+            (err.status === 404 || err.code === "NOT_FOUND")
+          ) {
+            const fallbackQuery = cleaned.slice(0, 300);
+            const searchResult =
+              await options.lawClient.searchCaseLawPrecedents({
+                q: fallbackQuery,
+                limit: 5,
+              });
+            return formatCaseLawSearchResult(fallbackQuery, searchResult);
+          }
+          throw err;
+        }
+      }
+      const query = cleaned.slice(0, 300);
+      const searchResult = await options.lawClient.searchCaseLawPrecedents({
+        q: query,
+        limit: 5,
+      });
+      return formatCaseLawSearchResult(query, searchResult);
+    }
+
+    case "mst": {
+      if (!parsed.args) {
+        return buildUsageHint("mst");
+      }
+      const rawTaxCode = parsed.args.trim();
+      if (!(await checkIsValidTaxCode(rawTaxCode))) {
+        return ensureZaloMaxLength(
+          [
+            `🛑 CHẶN GIAO DỊCH (HOLD — FAIL-CLOSED): Mã số thuế không hợp lệ`,
+            `Giá trị “${truncatePlainText(rawTaxCode, 60)}” không đúng định dạng MST Việt Nam (10 chữ số doanh nghiệp, 10-3 chi nhánh, hoặc 12 chữ số CCCD hộ kinh doanh).`,
+            `Không tiếp tục giao dịch/duyệt đối tác cho đến khi cung cấp MST hợp lệ.`,
+            LEGAL_DISCLAIMER_TEXT,
+          ].join("\n\n")
+        );
+      }
+      const riskResult = await options.lawClient.checkBusinessRisk({
+        tax_code: rawTaxCode,
+      });
+      return formatBusinessRiskResult(riskResult);
+    }
+
+    case "hoadon": {
+      if (!parsed.args) {
+        return buildUsageHint("hoadon");
+      }
+      const parsedInvoice = parseInvoiceCommandArgs(parsed.args);
+      if (!parsedInvoice.ok) {
+        return ensureZaloMaxLength(
+          [
+            `🛑 CHẶN THANH TOÁN (HOLD — FAIL-CLOSED): Tham số kiểm tra hóa đơn không hợp lệ`,
+            parsedInvoice.detail,
+            `Ví dụ: /hoadon 0101234567 2026-03-15 vat_einvoice 25000000`,
+            LEGAL_DISCLAIMER_TEXT,
+          ].join("\n\n")
+        );
+      }
+      if (!(await checkIsValidTaxCode(parsedInvoice.taxCode))) {
+        return ensureZaloMaxLength(
+          [
+            `🛑 CHẶN THANH TOÁN (HOLD — FAIL-CLOSED): Mã số thuế người bán không hợp lệ`,
+            `Giá trị “${truncatePlainText(parsedInvoice.taxCode, 60)}” không đúng định dạng MST Việt Nam (10, 10-3, hoặc 12 chữ số CCCD).`,
+            `Không duyệt thanh toán cho đến khi xác minh lại MST hợp lệ.`,
+            LEGAL_DISCLAIMER_TEXT,
+          ].join("\n\n")
+        );
+      }
+      const invoiceReq: CheckInvoiceVendorRiskRequest = {
+        tax_code: parsedInvoice.taxCode,
+        invoice_date: parsedInvoice.invoiceDate,
+        ...(parsedInvoice.invoiceType !== undefined
+          ? { invoice_type: parsedInvoice.invoiceType }
+          : {}),
+        ...(parsedInvoice.invoiceAmountVnd !== undefined
+          ? { invoice_amount_vnd: parsedInvoice.invoiceAmountVnd }
+          : {}),
+      };
+      const invoiceResult =
+        await options.lawClient.checkInvoiceVendorRisk(invoiceReq);
+      return formatInvoiceVendorRiskResult(invoiceResult);
+    }
+
     default:
       return ensureZaloMaxLength(
         [
           `❓ Lệnh không được hỗ trợ: /${parsed.command}`,
-          `Vui lòng sử dụng /tra, /hieuluc, /xacminh hoặc xem /help.`,
+          `Vui lòng sử dụng /tra, /hieuluc, /xacminh, /anle, /mst, /hoadon hoặc xem /help.`,
           LEGAL_DISCLAIMER_TEXT,
         ].join("\n\n")
       );
@@ -598,7 +902,7 @@ export async function handleZaloWebhookEvent(
   if (!parsed.isSlashCommand) {
     const guideText = ensureZaloMaxLength(
       [
-        `💡 Hãy dùng lệnh /tra <nội dung>, /hieuluc <uri_hoặc_số_hiệu> [YYYY-MM-DD], hoặc /xacminh <trích dẫn>. Nhắn /help để xem ví dụ.`,
+        `💡 Hãy dùng lệnh /tra <nội dung>, /hieuluc <uri_hoặc_số_hiệu> [YYYY-MM-DD], /xacminh <trích dẫn>, /anle <từ khóa | slug>, /mst <mã số thuế>, hoặc /hoadon <mst> <YYYY-MM-DD>. Nhắn /help để xem ví dụ.`,
         LEGAL_DISCLAIMER_TEXT,
       ].join("\n\n")
     );
@@ -627,7 +931,10 @@ export async function handleZaloWebhookEvent(
         secrets
       )
     );
-    replyText = formatLawApiErrorVi(err, secrets);
+    replyText =
+      parsed.command === "mst" || parsed.command === "hoadon"
+        ? formatFailClosedRiskErrorVi(parsed.command, err, secrets)
+        : formatLawApiErrorVi(err, secrets);
   }
 
   const safeReply = ensureZaloMaxLength(redactSecrets(replyText, secrets));

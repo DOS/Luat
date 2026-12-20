@@ -3,16 +3,23 @@ import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import test from "node:test";
 import type {
+  CaseLawPrecedentDetail,
+  CaseLawSearchOutput,
+  CheckBusinessRiskResponse,
   CheckEffectivenessResponse,
+  CheckInvoiceVendorRiskRequest,
+  CheckInvoiceVendorRiskResponse,
   DosLawApiError as DosLawApiErrorType,
   EvidencePack,
   VerifyCitationResponse,
   WebhookEvent,
 } from "@dos.ai/law";
 import {
+  ANLE_OFFICIAL_URL_PREFIX,
   ensureZaloMaxLength,
   formatLegalWatchAlert,
   redactSecrets,
+  sanitizeAnLeSourceUrl,
   sanitizeHttpUrl,
   ZALO_MAX_MESSAGE_LENGTH,
 } from "../src/format.ts";
@@ -32,6 +39,7 @@ import {
   handleZaloWebhookEvent,
   parseBotCommand,
   parseCitationInput,
+  parseInvoiceCommandArgs,
   verifyZaloWebhookSignature,
   type ZaloOaSender,
   type ZaloWebhookEvent,
@@ -136,6 +144,140 @@ function createSpyZaloSender() {
   };
 }
 
+function makeCaseLawDetail(
+  overrides?: Partial<CaseLawPrecedentDetail>
+): CaseLawPrecedentDetail {
+  return {
+    id: "01950000-0000-7000-8000-000000000701",
+    slug: "an-le-so-01-2016-al",
+    precedent_number: "01/2016/AL",
+    title: "Án lệ về vụ án giết người và xác định lỗi",
+    decision_number: "220/QĐ-CA",
+    promulgated_date: "2016-04-06",
+    effective_date: "2016-06-01",
+    status: "active",
+    domain_slug: "hinh-su",
+    legal_issue: "Xác định đồng phạm trong vụ án cố ý gây thương tích dẫn đến chết người.",
+    situation_summary: "Bị cáo thuê người đánh gây thương tích nhưng dẫn đến hậu quả chết người.",
+    legal_solution: "Tòa án xác định người thuê phải chịu trách nhiệm hình sự về tội giết người nếu không kiểm soát được hậu quả.",
+    source_url: "https://anle.toaan.gov.vn/webcenter/portal/anle/chitietanle?dDocName=TAND0101",
+    updated_at: "2026-01-01T00:00:00Z",
+    legal_basis_count: 1,
+    linked_legal_basis_count: 1,
+    full_text: "Nội dung toàn văn án lệ...",
+    legal_bases: [
+      {
+        id: "basis-1",
+        citation_text: "Điều 93 Bộ luật Hình sự 1999",
+        doc_uri: "vn/bl/1999/15-1999-qh10",
+        node_uri: "vn/bl/1999/15-1999-qh10/art-93",
+        ordinal: 1,
+      },
+    ],
+    ...overrides,
+  };
+}
+
+function makeCaseLawSearchOutput(
+  overrides?: Partial<CaseLawSearchOutput>
+): CaseLawSearchOutput {
+  const detail = makeCaseLawDetail();
+  return {
+    items: [
+      {
+        id: detail.id,
+        slug: detail.slug,
+        precedent_number: detail.precedent_number,
+        title: detail.title,
+        decision_number: detail.decision_number,
+        promulgated_date: detail.promulgated_date,
+        effective_date: detail.effective_date,
+        status: detail.status,
+        domain_slug: detail.domain_slug,
+        legal_issue: detail.legal_issue,
+        situation_summary: detail.situation_summary,
+        legal_solution: detail.legal_solution,
+        source_url: detail.source_url,
+        updated_at: detail.updated_at,
+        legal_basis_count: detail.legal_basis_count,
+        linked_legal_basis_count: detail.linked_legal_basis_count,
+      },
+    ],
+    total: 1,
+    page: 1,
+    limit: 5,
+    facets: { domains: [], statuses: [], years: [] },
+    ...overrides,
+  };
+}
+
+function makeBusinessRiskResponse(
+  overrides?: Partial<CheckBusinessRiskResponse>
+): CheckBusinessRiskResponse {
+  return {
+    tax_code: "0101234567",
+    evaluated_at: "2026-03-20T00:00:00Z",
+    entity_profile: {
+      entity_kind: "enterprise",
+      official_name: "CÔNG TY TNHH MẪU KIỂM THỬ",
+      official_address: "Hà Nội",
+      tax_department: "Cục Thuế TP Hà Nội",
+      tax_status_code: "00",
+      tax_status_verbatim: "NNT đang hoạt động (đã được cấp GCN ĐKT)",
+      primary_industry: null,
+      industries: [],
+      provider: "casso_idkit",
+      degraded: false,
+      fetched_at: "2026-03-20T00:00:00Z",
+    },
+    overall_status: "no_adverse_record",
+    confirmed_signals: [],
+    upcoming_notices: [],
+    fuzzy_candidates: [],
+    official_deep_links: {
+      gdt_taxpayer_lookup: "https://tracuunnt.gdt.gov.vn/tcnnt/mstdn.jsp",
+      gdt_invoice_risk_lookup: "https://hoadondientu.gdt.gov.vn/",
+      gdt_public_disclosure: "https://gdt.gov.vn/",
+      moj_secured_transactions: "https://dktructuyen.moj.gov.vn/",
+      procurement_violators: "https://muasamcong.mpi.gov.vn/",
+      court_judgments_search: "https://congbobanan.toaan.gov.vn/",
+    },
+    coverage_disclaimers: [
+      "Kết quả tổng hợp từ nguồn công khai, cần đối chiếu trực tiếp Tổng cục Thuế trước khi duyệt chi.",
+    ],
+    ...overrides,
+  };
+}
+
+function makeInvoiceVendorRiskResponse(
+  overrides?: Partial<CheckInvoiceVendorRiskResponse>
+): CheckInvoiceVendorRiskResponse {
+  return {
+    tax_code: "0101234567",
+    invoice_date: "2026-03-15",
+    temporal_verdict: "no_notice_recorded_verify_directly",
+    applicable_regime: {
+      regime_label: "Nghị định 123/2020/NĐ-CP & Luật Thuế GTGT 2024",
+      gate4_approved: true,
+      cashless_threshold_vnd: 5_000_000,
+      cashless_proof_required: "mandatory",
+    },
+    earliest_subsequent_adverse_notice_date: null,
+    triggering_notices: [],
+    statutory_citations: [
+      {
+        node_uri: "vn/nd/2020/123-nd-cp/art-10",
+        doc_number: "123/2020/NĐ-CP",
+        heading: "Điều 10 — Nội dung của hóa đơn",
+      },
+    ],
+    explanatory_dossier_checklist: [],
+    warnings: [],
+    business_risk_summary: makeBusinessRiskResponse(),
+    ...overrides,
+  };
+}
+
 function createMockLawClient(partial?: Partial<LawApiClient>): LawApiClient {
   return {
     searchLaws: partial?.searchLaws ?? (async () => makeEvidencePack()),
@@ -143,6 +285,16 @@ function createMockLawClient(partial?: Partial<LawApiClient>): LawApiClient {
       partial?.checkEffectiveness ?? (async () => makeEffectivenessResponse()),
     verifyCitation:
       partial?.verifyCitation ?? (async () => makeVerifyCitationResponse()),
+    searchCaseLawPrecedents:
+      partial?.searchCaseLawPrecedents ??
+      (async () => makeCaseLawSearchOutput()),
+    getCaseLawPrecedent:
+      partial?.getCaseLawPrecedent ?? (async () => makeCaseLawDetail()),
+    checkBusinessRisk:
+      partial?.checkBusinessRisk ?? (async () => makeBusinessRiskResponse()),
+    checkInvoiceVendorRisk:
+      partial?.checkInvoiceVendorRisk ??
+      (async () => makeInvoiceVendorRiskResponse()),
   };
 }
 
@@ -748,6 +900,10 @@ test("createZaloOaClient, createDosLawClient, and loadBotConfig work offline", a
   assert.equal(typeof realLawClient.searchLaws, "function");
   assert.equal(typeof realLawClient.checkEffectiveness, "function");
   assert.equal(typeof realLawClient.verifyCitation, "function");
+  assert.equal(typeof realLawClient.searchCaseLawPrecedents, "function");
+  assert.equal(typeof realLawClient.getCaseLawPrecedent, "function");
+  assert.equal(typeof realLawClient.checkBusinessRisk, "function");
+  assert.equal(typeof realLawClient.checkInvoiceVendorRisk, "function");
 });
 
 test("edge cases: follow event, guide text, unknown slash, malformed app_id, and fail-closed config", async () => {
@@ -905,5 +1061,368 @@ test("edge cases: follow event, guide text, unknown slash, malformed app_id, and
     assert.equal(permJson.delivered_count, 0);
   } finally {
     await new Promise<void>((r) => permServer.close(() => r()));
+  }
+});
+
+test("/anle command handles keyword search, slug detail, status badges, verified anle.toaan.gov.vn URL, and statutory disclaimer", async () => {
+  // sanitizeAnLeSourceUrl only accepts https://anle.toaan.gov.vn/
+  assert.equal(
+    sanitizeAnLeSourceUrl("https://anle.toaan.gov.vn/webcenter/portal/anle/chitietanle?dDocName=TAND0101"),
+    "https://anle.toaan.gov.vn/webcenter/portal/anle/chitietanle?dDocName=TAND0101"
+  );
+  assert.equal(sanitizeAnLeSourceUrl("http://anle.toaan.gov.vn/insecure"), null);
+  assert.equal(sanitizeAnLeSourceUrl("https://evil.example.com/anle"), null);
+  assert.equal(sanitizeAnLeSourceUrl("https://anle.toaan.gov.vn:8443/anle"), null);
+  assert.equal(sanitizeAnLeSourceUrl("https://user:pass@anle.toaan.gov.vn/anle"), null);
+
+  // /anle <keyword> calls searchCaseLawPrecedents
+  const searchSpy = createSpyZaloSender();
+  const searchCalls: Array<{ q?: string; limit?: number }> = [];
+  await handleZaloWebhookEvent(makeZaloTextEvent("/anle hợp đồng tín dụng"), {
+    lawClient: createMockLawClient({
+      async searchCaseLawPrecedents(input) {
+        searchCalls.push({ q: input?.q, limit: input?.limit });
+        return makeCaseLawSearchOutput({
+          total: 2,
+          items: [
+            makeCaseLawSearchOutput().items[0]!,
+            {
+              ...makeCaseLawSearchOutput().items[0]!,
+              slug: "an-le-so-08-2016-al",
+              precedent_number: "08/2016/AL",
+              title: "Án lệ về xác định lãi suất trong hợp đồng tín dụng",
+              status: "superseded",
+              source_url: "https://untrusted.example.com/spoof",
+            },
+          ],
+        });
+      },
+    }),
+    zalo: searchSpy.sender,
+  });
+  assert.deepEqual(searchCalls, [{ q: "hợp đồng tín dụng", limit: 5 }]);
+  const searchText = searchSpy.sent[0]!.text;
+  assert.ok(searchText.length <= ZALO_MAX_MESSAGE_LENGTH);
+  assert.ok(searchText.includes("01/2016/AL"));
+  assert.ok(searchText.includes("active"));
+  assert.ok(searchText.includes("08/2016/AL"));
+  assert.ok(searchText.includes("superseded"));
+  assert.ok(searchText.includes(ANLE_OFFICIAL_URL_PREFIX));
+  assert.ok(!searchText.includes("untrusted.example.com"));
+  assert.ok(searchText.includes("Thứ bậc nguồn luật"));
+
+  // /anle <slug> calls getCaseLawPrecedent when input is a valid slug
+  const detailSpy = createSpyZaloSender();
+  const detailSlugs: string[] = [];
+  await handleZaloWebhookEvent(makeZaloTextEvent("/anle an-le-so-01-2016-al"), {
+    lawClient: createMockLawClient({
+      async getCaseLawPrecedent(slug) {
+        detailSlugs.push(slug);
+        return makeCaseLawDetail({ status: "revoked" });
+      },
+    }),
+    zalo: detailSpy.sender,
+  });
+  assert.deepEqual(detailSlugs, ["an-le-so-01-2016-al"]);
+  const detailText = detailSpy.sent[0]!.text;
+  assert.ok(detailText.length <= ZALO_MAX_MESSAGE_LENGTH);
+  assert.ok(detailText.includes("01/2016/AL"));
+  assert.ok(detailText.includes("revoked"));
+  assert.ok(detailText.includes("https://anle.toaan.gov.vn/"));
+  assert.ok(detailText.includes("Thứ bậc nguồn luật"));
+
+  // /anle <single-ascii-word> falls back to searchCaseLawPrecedents on 404
+  const fallbackSpy = createSpyZaloSender();
+  const fallbackQueries: string[] = [];
+  await handleZaloWebhookEvent(makeZaloTextEvent("/anle thue"), {
+    lawClient: createMockLawClient({
+      async getCaseLawPrecedent() {
+        throw new DosLawApiError("Not found", 404, undefined, "NOT_FOUND");
+      },
+      async searchCaseLawPrecedents(input) {
+        fallbackQueries.push(input?.q ?? "");
+        return makeCaseLawSearchOutput();
+      },
+    }),
+    zalo: fallbackSpy.sender,
+  });
+  assert.deepEqual(fallbackQueries, ["thue"]);
+  assert.ok(fallbackSpy.sent[0]!.text.includes("01/2016/AL"));
+
+  // Empty /anle returns usage hint without calling API
+  const emptySpy = createSpyZaloSender();
+  let called = false;
+  await handleZaloWebhookEvent(makeZaloTextEvent("/anle"), {
+    lawClient: createMockLawClient({
+      searchCaseLawPrecedents: async () => {
+        called = true;
+        return makeCaseLawSearchOutput();
+      },
+      getCaseLawPrecedent: async () => {
+        called = true;
+        return makeCaseLawDetail();
+      },
+    }),
+    zalo: emptySpy.sender,
+  });
+  assert.equal(called, false);
+  assert.ok(emptySpy.sent[0]!.text.includes("Cách dùng /anle"));
+});
+
+test("/mst command validates 10 / 10-3 / 12-digit MST and fails closed on invalid MST, HIGH, CRITICAL, and API errors", async () => {
+  // Invalid MST fails closed without calling API
+  for (const badMst of ["12345", "010123456a", "0101234567-01", "0101234567 extra"]) {
+    const spy = createSpyZaloSender();
+    let called = false;
+    await handleZaloWebhookEvent(makeZaloTextEvent(`/mst ${badMst}`), {
+      lawClient: createMockLawClient({
+        checkBusinessRisk: async () => {
+          called = true;
+          return makeBusinessRiskResponse();
+        },
+      }),
+      zalo: spy.sender,
+    });
+    assert.equal(called, false);
+    assert.ok(spy.sent[0]!.text.includes("FAIL-CLOSED"));
+  }
+
+  // Valid 10, 10-3, and 12-digit CCCD tax codes succeed
+  const seenMsts: string[] = [];
+  for (const validMst of ["0101234567", "0101234567-001", "001090012345"]) {
+    const spy = createSpyZaloSender();
+    await handleZaloWebhookEvent(makeZaloTextEvent(`/mst ${validMst}`), {
+      lawClient: createMockLawClient({
+        checkBusinessRisk: async (req) => {
+          seenMsts.push(req.tax_code);
+          return makeBusinessRiskResponse({ tax_code: req.tax_code });
+        },
+      }),
+      zalo: spy.sender,
+    });
+    assert.ok(spy.sent[0]!.text.includes("ĐẠT (PASS)"));
+  }
+  assert.deepEqual(seenMsts, ["0101234567", "0101234567-001", "001090012345"]);
+
+  // CRITICAL: tax_status_abnormal fails closed with HOLD
+  const critSpy = createSpyZaloSender();
+  await handleZaloWebhookEvent(makeZaloTextEvent("/mst 0101234567"), {
+    lawClient: createMockLawClient({
+      checkBusinessRisk: async () =>
+        makeBusinessRiskResponse({
+          overall_status: "tax_status_abnormal",
+          entity_profile: {
+            ...makeBusinessRiskResponse().entity_profile,
+            tax_status_code: "06",
+            tax_status_verbatim: "NNT không hoạt động tại địa chỉ đã đăng ký",
+          },
+          confirmed_signals: [
+            {
+              record_id: "rec-1",
+              notice_type: "tax_abandoned_address",
+              source_name: "GDT",
+              notice_number: "TB-01/2026",
+              issuing_authority: "Chi cục Thuế Ba Đình",
+              notice_date: "2026-02-01",
+              effective_from: "2026-02-01",
+              effective_to: null,
+              status_summary_verbatim: "Bỏ địa chỉ kinh doanh",
+              amount_vnd: null,
+              source_url: "https://gdt.gov.vn/notice/1",
+              synced_at: "2026-03-01T00:00:00Z",
+              match_confidence: "exact_mst",
+              is_active: true,
+            },
+          ],
+        }),
+    }),
+    zalo: critSpy.sender,
+  });
+  assert.ok(critSpy.sent[0]!.text.includes("CRITICAL"));
+  assert.ok(critSpy.sent[0]!.text.includes("FAIL-CLOSED / HOLD"));
+
+  // HIGH: adverse_bulletin_recorded (non-invoice) & degraded status_unverified fail closed
+  const highSpy = createSpyZaloSender();
+  await handleZaloWebhookEvent(makeZaloTextEvent("/mst 0101234567"), {
+    lawClient: createMockLawClient({
+      checkBusinessRisk: async () =>
+        makeBusinessRiskResponse({
+          overall_status: "status_unverified",
+          entity_profile: {
+            ...makeBusinessRiskResponse().entity_profile,
+            tax_status_code: "unknown",
+            degraded: true,
+          },
+        }),
+    }),
+    zalo: highSpy.sender,
+  });
+  assert.ok(highSpy.sent[0]!.text.includes("HIGH"));
+  assert.ok(highSpy.sent[0]!.text.includes("FAIL-CLOSED / HOLD"));
+
+  // API error fails closed without leaking secrets
+  const errSpy = createSpyZaloSender();
+  const errRes = await handleZaloWebhookEvent(makeZaloTextEvent("/mst 0101234567"), {
+    lawClient: createMockLawClient({
+      checkBusinessRisk: async () => {
+        throw new DosLawApiError(`Server fail ${FAKE_DOS_API_KEY}`, 503, undefined);
+      },
+    }),
+    zalo: errSpy.sender,
+    secrets: [FAKE_DOS_API_KEY],
+  });
+  assert.equal(errRes.error, true);
+  assert.ok(errSpy.sent[0]!.text.includes("HOLD — FAIL-CLOSED"));
+  assert.ok(!errSpy.sent[0]!.text.includes(FAKE_DOS_API_KEY));
+});
+
+test("/hoadon command parses args, preserves issued_before_notice as PASS, and formats HOLD vs PASS", async () => {
+  // Argument parser checks
+  assert.deepEqual(parseInvoiceCommandArgs("0101234567 2026-03-15 vat_einvoice 25000000"), {
+    ok: true,
+    taxCode: "0101234567",
+    invoiceDate: "2026-03-15",
+    invoiceType: "vat_einvoice",
+    invoiceAmountVnd: 25_000_000,
+  });
+  assert.deepEqual(parseInvoiceCommandArgs("0101234567-001 2026-03-15 gtgt 25.000.000vnd"), {
+    ok: true,
+    taxCode: "0101234567-001",
+    invoiceDate: "2026-03-15",
+    invoiceType: "vat_einvoice",
+    invoiceAmountVnd: 25_000_000,
+  });
+  assert.deepEqual(parseInvoiceCommandArgs("001090012345 2026-03-15 10000000"), {
+    ok: true,
+    taxCode: "001090012345",
+    invoiceDate: "2026-03-15",
+    invoiceAmountVnd: 10_000_000,
+  });
+  assert.equal(parseInvoiceCommandArgs("0101234567 2026-02-30").ok, false);
+  assert.equal(parseInvoiceCommandArgs("0101234567 2026-03-15 vat_einvoice 1,5").ok, false);
+  assert.equal(parseInvoiceCommandArgs("0101234567 2026-03-15 vat_einvoice 2.5").ok, false);
+  assert.equal(parseInvoiceCommandArgs("0101234567").ok, false);
+
+  // Invalid MST or date fails closed with CHẶN THANH TOÁN (HOLD) without calling API
+  let apiCalled = false;
+  const badSpy = createSpyZaloSender();
+  await handleZaloWebhookEvent(makeZaloTextEvent("/hoadon badmst 2026-03-15"), {
+    lawClient: createMockLawClient({
+      checkInvoiceVendorRisk: async () => {
+        apiCalled = true;
+        return makeInvoiceVendorRiskResponse();
+      },
+    }),
+    zalo: badSpy.sender,
+  });
+  assert.equal(apiCalled, false);
+  assert.ok(badSpy.sent[0]!.text.includes("CHẶN THANH TOÁN (HOLD"));
+
+  // Point-in-time issued_before_notice MUST be preserved as ĐẠT (PASS)
+  const beforeSpy = createSpyZaloSender();
+  const capturedReqs: CheckInvoiceVendorRiskRequest[] = [];
+  await handleZaloWebhookEvent(
+    makeZaloTextEvent("/hoadon 0101234567 2025-12-10 vat_einvoice 25000000"),
+    {
+      lawClient: createMockLawClient({
+        checkInvoiceVendorRisk: async (req) => {
+          capturedReqs.push(req);
+          return makeInvoiceVendorRiskResponse({
+            tax_code: req.tax_code,
+            invoice_date: req.invoice_date,
+            temporal_verdict: "issued_before_notice",
+            earliest_subsequent_adverse_notice_date: "2026-02-01",
+            explanatory_dossier_checklist: [
+              {
+                item_code: "DOC_01",
+                title_vi: "Hợp đồng kinh tế & biên bản giao nhận hàng hóa",
+                required_level: "mandatory",
+                notes_vi: "Lưu trữ đối chiếu khi cơ quan thuế kiểm tra",
+              },
+            ],
+          });
+        },
+      }),
+      zalo: beforeSpy.sender,
+    }
+  );
+  assert.deepEqual(capturedReqs, [
+    {
+      tax_code: "0101234567",
+      invoice_date: "2025-12-10",
+      invoice_type: "vat_einvoice",
+      invoice_amount_vnd: 25_000_000,
+    },
+  ]);
+  const beforeText = beforeSpy.sent[0]!.text;
+  assert.ok(beforeText.length <= ZALO_MAX_MESSAGE_LENGTH);
+  assert.ok(beforeText.includes("ĐẠT (PASS)"));
+  assert.ok(beforeText.includes("issued_before_notice"));
+  assert.ok(beforeText.includes("2026-02-01"));
+  assert.ok(!beforeText.includes("CHẶN THANH TOÁN (HOLD)"));
+
+  // issued_during_adverse_notice_window -> CHẶN THANH TOÁN (HOLD)
+  const holdSpy = createSpyZaloSender();
+  await handleZaloWebhookEvent(
+    makeZaloTextEvent("/hoadon 0101234567 2026-03-15 pos_cash_register 8000000"),
+    {
+      lawClient: createMockLawClient({
+        checkInvoiceVendorRisk: async () =>
+          makeInvoiceVendorRiskResponse({
+            temporal_verdict: "issued_during_adverse_notice_window",
+            triggering_notices: [
+              {
+                record_id: "rec-inv-1",
+                notice_type: "tax_high_risk_invoice",
+                source_name: "GDT",
+                notice_number: "TB-99/2026",
+                issuing_authority: "Cục Thuế TP.HCM",
+                notice_date: "2026-01-10",
+                effective_from: "2026-01-10",
+                effective_to: null,
+                status_summary_verbatim: "Thuộc diện rủi ro cao về hóa đơn",
+                amount_vnd: null,
+                source_url: "https://gdt.gov.vn/notice/99",
+                synced_at: "2026-03-01T00:00:00Z",
+                match_confidence: "exact_mst",
+                is_active: true,
+              },
+            ],
+          }),
+      }),
+      zalo: holdSpy.sender,
+    }
+  );
+  const holdText = holdSpy.sent[0]!.text;
+  assert.ok(holdText.length <= ZALO_MAX_MESSAGE_LENGTH);
+  assert.ok(holdText.includes("CHẶN THANH TOÁN (HOLD)"));
+  assert.ok(holdText.includes("TB-99/2026"));
+
+  // API error on /hoadon fails closed with CHẶN THANH TOÁN (HOLD — FAIL-CLOSED)
+  const errSpy = createSpyZaloSender();
+  const errRes = await handleZaloWebhookEvent(
+    makeZaloTextEvent("/hoadon 0101234567 2026-03-15"),
+    {
+      lawClient: createMockLawClient({
+        checkInvoiceVendorRisk: async () => {
+          throw new TypeError("fetch failed");
+        },
+      }),
+      zalo: errSpy.sender,
+    }
+  );
+  assert.equal(errRes.error, true);
+  assert.ok(errSpy.sent[0]!.text.includes("CHẶN THANH TOÁN (HOLD — FAIL-CLOSED)"));
+
+  // /help lists all 6 domain commands within 2000 chars
+  const helpSpy = createSpyZaloSender();
+  await handleZaloWebhookEvent(makeZaloTextEvent("/help"), {
+    lawClient: createMockLawClient(),
+    zalo: helpSpy.sender,
+  });
+  const helpText = helpSpy.sent[0]!.text;
+  assert.ok(helpText.length <= ZALO_MAX_MESSAGE_LENGTH);
+  for (const cmd of ["/tra", "/hieuluc", "/xacminh", "/anle", "/mst", "/hoadon"]) {
+    assert.ok(helpText.includes(cmd), `Expected /help to include ${cmd}`);
   }
 });
