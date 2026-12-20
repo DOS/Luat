@@ -1,0 +1,155 @@
+{
+  "schema_version": "1.0.0",
+  "template_id": "dos-law-zapier-invoice-vendor-risk",
+  "title": "DOS Law — Vietnamese Invoice & Vendor Legal Risk Gate (Fail-Closed)",
+  "description": "Triggers on a new vendor invoice row from ERP Webhook or Google Sheets, validates Vietnamese MST (10 digits or 10-3 branch), calls POST https://api.dos.ai/v1/law/risk/invoice-check (when invoice_date is present) or POST https://api.dos.ai/v1/law/risk/lookup (strictly POST JSON, never GET), and fails closed (decision: HOLD, block_payment: true) on invalid MST, HIGH/CRITICAL risk, or upstream API errors.",
+  "api_base_url": "https://api.dos.ai/v1/law",
+  "authentication": {
+    "type": "bearer",
+    "header": "Authorization",
+    "value_placeholder": "Bearer dos_sk_<your_key>"
+  },
+  "steps": [
+    {
+      "id": 1,
+      "type": "trigger",
+      "app": "Webhooks by Zapier",
+      "app_slug": "webhooks",
+      "event": "catch_hook",
+      "title": "Receive ERP Invoice / Vendor Check Payload (or swap with Google Sheets New Row)",
+      "notes": "Accepts JSON payload with tax_code (or seller_mst), optional invoice_date (YYYY-MM-DD), invoice_amount_vnd, same_day_total_vnd, and invoice_type.",
+      "sample_payload": {
+        "tax_code": "0101234567",
+        "invoice_date": "2026-07-15",
+        "invoice_amount_vnd": 12000000,
+        "same_day_total_vnd": 12000000,
+        "invoice_type": "vat_einvoice"
+      }
+    },
+    {
+      "id": 2,
+      "type": "action",
+      "app": "Code by Zapier",
+      "app_slug": "code",
+      "event": "run_javascript",
+      "title": "Validate MST & Evaluate Invoice/Vendor Legal Risk (Fail-Closed)",
+      "code_step_ref": "./code-steps/check-invoice-vendor-risk.js",
+      "params": {
+        "input_data": {
+          "tax_code": "{{1__tax_code}}",
+          "seller_mst": "{{1__seller_mst}}",
+          "invoice_date": "{{1__invoice_date}}",
+          "invoice_amount_vnd": "{{1__invoice_amount_vnd}}",
+          "same_day_total_vnd": "{{1__same_day_total_vnd}}",
+          "invoice_type": "{{1__invoice_type}}",
+          "allow_hkd_cccd": "false",
+          "api_key": "dos_sk_<your_key>",
+          "api_base_url": "https://api.dos.ai/v1/law"
+        }
+      },
+      "outputs": [
+        "valid",
+        "code",
+        "reason",
+        "decision",
+        "block_payment",
+        "risk_level",
+        "endpoint_used",
+        "tax_code",
+        "invoice_date",
+        "overall_status",
+        "temporal_verdict",
+        "seller_name",
+        "tax_status_code",
+        "tax_status_verbatim",
+        "cashless_proof_required",
+        "cashless_threshold_vnd",
+        "confirmed_signal_count",
+        "triggering_notice_count",
+        "summary_vi",
+        "official_portal_url",
+        "warnings"
+      ]
+    },
+    {
+      "id": 3,
+      "type": "action",
+      "app": "Paths by Zapier",
+      "app_slug": "paths",
+      "event": "branch",
+      "title": "Route Payment Decision (HOLD vs REVIEW/ALLOW)",
+      "branches": [
+        {
+          "name": "Path A — Block Payment (HOLD)",
+          "filter": {
+            "conditions": [
+              [
+                {
+                  "field": "{{2__block_payment}}",
+                  "operator": "boolean_is_true"
+                }
+              ]
+            ]
+          },
+          "actions": [
+            {
+              "id": 4,
+              "type": "action",
+              "app": "Slack",
+              "app_slug": "slack",
+              "event": "channel_message",
+              "title": "Alert AP & Chief Accountant — Payment Held",
+              "params": {
+                "channel": "#ap-payment-holds",
+                "text": "{{2__summary_vi}}\n• Cổng đối chiếu GDT: {{2__official_portal_url}}\n• Ghi chú: {{2__warnings}}"
+              }
+            }
+          ]
+        },
+        {
+          "name": "Path B — Log Evaluated Result (REVIEW or ALLOW)",
+          "filter": {
+            "conditions": [
+              [
+                {
+                  "field": "{{2__block_payment}}",
+                  "operator": "boolean_is_false"
+                }
+              ]
+            ]
+          },
+          "actions": [
+            {
+              "id": 5,
+              "type": "action",
+              "app": "Google Sheets",
+              "app_slug": "google_sheets",
+              "event": "create_spreadsheet_row",
+              "title": "Append Audit Log Row to AP Risk Ledger",
+              "enabled": false,
+              "params": {
+                "spreadsheet": "<AP_RISK_LEDGER_SPREADSHEET_ID>",
+                "worksheet": "RiskAuditLog",
+                "columns": {
+                  "tax_code": "{{2__tax_code}}",
+                  "invoice_date": "{{2__invoice_date}}",
+                  "decision": "{{2__decision}}",
+                  "risk_level": "{{2__risk_level}}",
+                  "temporal_verdict": "{{2__temporal_verdict}}",
+                  "cashless_proof_required": "{{2__cashless_proof_required}}",
+                  "summary_vi": "{{2__summary_vi}}",
+                  "official_portal_url": "{{2__official_portal_url}}"
+                }
+              }
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "security_controls": {
+    "mst_regex": "^\\d{10}(?:-\\d{3})?$",
+    "http_method_policy": "POST JSON only (never GET) so MST never leaks into URLs or access logs",
+    "fail_closed_policy": "Invalid MST, missing API key, HIGH/CRITICAL risk, abnormal/unverified status, or any non-2xx/network error returns decision='HOLD' and block_payment=true"
+  }
+}
