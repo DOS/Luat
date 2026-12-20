@@ -76,7 +76,7 @@ describe("MISA AMIS / meInvoice & Bravo 8R3 ERP Adapter", () => {
         body: parsedBody,
       });
 
-      if (url.pathname === "/v1/law/redirect-trap") {
+      if (url.pathname.startsWith("/v1/law/redirect-trap")) {
         res.writeHead(302, { Location: "https://169.254.169.254/latest/meta-data/" });
         res.end();
         return;
@@ -370,6 +370,37 @@ describe("MISA AMIS / meInvoice & Bravo 8R3 ERP Adapter", () => {
     });
     assert.equal(invoiceNorm.metadata.invoice_no, "00001234");
     assert.equal(invoiceNorm.metadata.invoice_series, "1C26TAA");
+
+    // UTC timestamp crossing midnight in Asia/Ho_Chi_Minh (UTC+7) -> next calendar day
+    const tzNorm = normalizeMisaPayload({
+      SellerTaxCode: "0101234567",
+      InvDate: "2026-07-14T20:00:00Z",
+      TotalAmount: 6_000_000,
+    });
+    assert.equal(tzNorm.valid, true);
+    assert.equal(tzNorm.invoiceCheckRequest.invoice_date, "2026-07-15");
+
+    // Trailing junk on date must be rejected
+    const junkDateNorm = normalizeMisaPayload({
+      SellerTaxCode: "0101234567",
+      InvDate: "2026-07-15garbage",
+    });
+    assert.equal(junkDateNorm.valid, false);
+    assert.ok(junkDateNorm.errors.includes("INVALID_INVOICE_DATE"));
+
+    // Invoice-identifying fields present without InvDate must fail closed (never downgrade to vendor lookup)
+    const missingDateNorm = normalizeMisaPayload({
+      SellerTaxCode: "0101234567",
+      InvNo: "00009999",
+      InvSeries: "1C26TAA",
+      TotalAmount: 15_000_000,
+    });
+    assert.equal(missingDateNorm.valid, false);
+    assert.equal(missingDateNorm.kind, "invoice");
+    assert.ok(missingDateNorm.errors.includes("MISSING_INVOICE_DATE"));
+    const missingDateGate = evaluateAccountingGate({ kind: "invoice", normalization: missingDateNorm });
+    assert.equal(missingDateGate.decision, "HOLD");
+    assert.equal(missingDateGate.block_posting, true);
 
     const vendorNorm = normalizeMisaPayload({
       TaxCode: "0101234567",
@@ -683,16 +714,22 @@ describe("MISA AMIS / meInvoice & Bravo 8R3 ERP Adapter", () => {
     assert.throws(() => validateApiBaseUrl("https://172.16.0.10/v1/law"), /SSRF guard/);
     assert.throws(() => validateApiBaseUrl("https://169.254.169.254/latest/meta-data"), /SSRF guard/);
     assert.throws(() => validateApiBaseUrl("https://metadata.google.internal/computeMetadata"), /SSRF guard/);
+    assert.throws(() => validateApiBaseUrl("https://[::ffff:169.254.169.254]/v1/law"), /SSRF guard/);
+    assert.throws(() => validateApiBaseUrl("https://[::ffff:127.0.0.1]/v1/law"), /SSRF guard/);
+    assert.throws(() => validateApiBaseUrl("https://[::ffff:10.0.0.1]/v1/law"), /SSRF guard/);
+    assert.throws(() => validateApiBaseUrl("https://[ff02::1]/v1/law"), /SSRF guard/);
     assert.throws(() => validateApiBaseUrl("https://user:pass@api.dos.ai/v1/law"), /embedded credentials/);
 
-    // Verify redirect: "error" blocks 302 redirect to metadata IP
+    // Verify redirect: "error" blocks real 302 redirect to metadata IP
     const redirectAdapter = createErpLegalAdapter({
       apiKey: SYNTHETIC_API_KEY,
-      baseUrl: baseUrl.replace("/v1/law", "/v1/law/redirect-trap").replace("/v1/law/redirect-trap", ""),
+      baseUrl: baseUrl.replace("/v1/law", "/v1/law/redirect-trap"),
       allowLoopbackHttp: true,
     });
     const res = await redirectAdapter.searchCaseLaw({});
     assert.equal(res.ok, false);
+    assert.equal(res.status, null);
+    assert.equal(res.error.code, "UPSTREAM_NETWORK_ERROR");
 
     // Direct 302 check using fetchImpl verifying redirect: "error" is always passed
     let observedRedirectMode = null;

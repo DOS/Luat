@@ -166,11 +166,20 @@ function isPrivateOrBlockedIpv6(rawIp) {
   if (ip === "::1" || ip === "::") return true;
   if (ip.startsWith("fc") || ip.startsWith("fd")) return true; // ULA fc00::/7
   if (/^fe[89ab]/.test(ip)) return true; // Link-local fe80::/10
+  if (ip.startsWith("ff")) return true; // Multicast ff00::/8
   if (ip.startsWith("::ffff:")) {
     const mapped = ip.slice(7);
     if (net.isIP(mapped) === 4) {
       return isPrivateOrBlockedIpv4(mapped);
     }
+    const hexMatch = /^([0-9a-f]{1,4}):([0-9a-f]{1,4})$/.exec(mapped);
+    if (hexMatch) {
+      const hi = parseInt(hexMatch[1], 16);
+      const lo = parseInt(hexMatch[2], 16);
+      const dotted = `${(hi >> 8) & 0xff}.${hi & 0xff}.${(lo >> 8) & 0xff}.${lo & 0xff}`;
+      return isPrivateOrBlockedIpv4(dotted);
+    }
+    return true; // Fail closed on unrecognized IPv4-mapped IPv6 forms
   }
   return false;
 }
@@ -275,22 +284,42 @@ function isValidCalendarDate(year, month, day) {
   );
 }
 
+const ISO_TIMESTAMP_PATTERN =
+  /^(\d{4})-(\d{2})-(\d{2})[T ](\d{2}):(\d{2})(?::(\d{2})(?:\.\d{1,9})?)?(Z|[+-]\d{2}:?\d{2})?$/i;
+
 /**
- * Normalize ISO YYYY-MM-DD, ISO-8601 timestamp, or Vietnamese DD/MM/YYYY date
- * into canonical YYYY-MM-DD format.
+ * Normalize ISO YYYY-MM-DD, ISO-8601 timestamp (converted to Asia/Ho_Chi_Minh UTC+7
+ * when a Z or numeric offset is present), or Vietnamese DD/MM/YYYY date into
+ * canonical YYYY-MM-DD format.
  */
 export function normalizeIsoDate(raw) {
   if (typeof raw !== "string") return null;
   const trimmed = raw.trim();
   if (!trimmed) return null;
 
-  const isoPrefix = trimmed.length >= 10 ? trimmed.slice(0, 10) : trimmed;
-  const isoMatch = ISO_DATE_PATTERN.exec(isoPrefix);
+  const isoMatch = ISO_DATE_PATTERN.exec(trimmed);
   if (isoMatch) {
     const year = Number(isoMatch[1]);
     const month = Number(isoMatch[2]);
     const day = Number(isoMatch[3]);
-    return isValidCalendarDate(year, month, day) ? isoPrefix : null;
+    return isValidCalendarDate(year, month, day) ? trimmed : null;
+  }
+
+  const tsMatch = ISO_TIMESTAMP_PATTERN.exec(trimmed);
+  if (tsMatch) {
+    const year = Number(tsMatch[1]);
+    const month = Number(tsMatch[2]);
+    const day = Number(tsMatch[3]);
+    if (!isValidCalendarDate(year, month, day)) return null;
+    const tz = tsMatch[7];
+    if (tz) {
+      const parsedMs = Date.parse(trimmed);
+      if (!Number.isFinite(parsedMs)) return null;
+      // Convert UTC epoch to Vietnam local date (Asia/Ho_Chi_Minh, fixed UTC+7)
+      const vnDate = new Date(parsedMs + 7 * 60 * 60 * 1000);
+      return `${String(vnDate.getUTCFullYear()).padStart(4, "0")}-${String(vnDate.getUTCMonth() + 1).padStart(2, "0")}-${String(vnDate.getUTCDate()).padStart(2, "0")}`;
+    }
+    return `${tsMatch[1]}-${tsMatch[2]}-${tsMatch[3]}`;
   }
 
   const vnMatch = VN_DATE_PATTERN.exec(trimmed);
@@ -371,10 +400,21 @@ function buildCanonicalErpNormalization({
     errors.push(taxResult.reason);
   }
 
-  const hasInvoiceDate = rawInvDate !== undefined && rawInvDate !== null && String(rawInvDate).trim() !== "";
+  const isPresent = (v) => v !== undefined && v !== null && String(v).trim() !== "";
+  const hasInvoiceDate = isPresent(rawInvDate);
+  const hasOtherInvoiceField =
+    isPresent(rawInvNo) ||
+    isPresent(rawInvSeries) ||
+    isPresent(rawTotalAmount) ||
+    isPresent(rawSameDayTotal) ||
+    isPresent(rawInvoiceType);
+  const isInvoiceRecord = hasInvoiceDate || hasOtherInvoiceField;
+
   const invoiceDate = hasInvoiceDate ? normalizeIsoDate(String(rawInvDate)) : null;
   if (hasInvoiceDate && !invoiceDate) {
     errors.push("INVALID_INVOICE_DATE");
+  } else if (hasOtherInvoiceField && !hasInvoiceDate) {
+    errors.push("MISSING_INVOICE_DATE");
   }
 
   const amountResult = normalizeNonNegativeAmount(rawTotalAmount);
@@ -401,7 +441,7 @@ function buildCanonicalErpNormalization({
   if (errors.length > 0) {
     return {
       erp,
-      kind: hasInvoiceDate ? "invoice" : "vendor",
+      kind: isInvoiceRecord ? "invoice" : "vendor",
       valid: false,
       errors,
       metadata,
@@ -410,7 +450,7 @@ function buildCanonicalErpNormalization({
     };
   }
 
-  if (hasInvoiceDate) {
+  if (isInvoiceRecord) {
     // Exact CheckInvoiceVendorRiskRequest (additionalProperties: false)
     const invoiceCheckRequest = {
       tax_code: taxResult.tax_code,
@@ -537,10 +577,14 @@ function extractSingleHeader(headers, targetName) {
   let matchedValue = null;
   let matchCount = 0;
 
-  for (const [key, rawVal] of Object.entries(headers)) {
+  const entries =
+    typeof headers.entries === "function" ? Array.from(headers.entries()) : Object.entries(headers);
+
+  for (const [key, rawVal] of entries) {
     if (key.toLowerCase() !== needle) continue;
     if (Array.isArray(rawVal)) {
-      if (rawVal.length !== 1) {
+      if (rawVal.length === 0) continue;
+      if (rawVal.length > 1) {
         return { found: true, duplicate: true, value: null };
       }
       matchedValue = String(rawVal[0]);
@@ -1185,8 +1229,10 @@ export class ErpLegalAdapter {
     }
 
     let res;
+    let rawText;
     try {
       res = await this.fetchImpl(url.toString(), init);
+      rawText = await res.text();
     } catch (err) {
       return {
         ok: false,
@@ -1200,7 +1246,6 @@ export class ErpLegalAdapter {
       };
     }
 
-    const rawText = await res.text();
     let parsed = null;
     try {
       parsed = rawText ? JSON.parse(rawText) : null;
@@ -1398,8 +1443,13 @@ export class ErpLegalAdapter {
     const enrichmentWarnings = [];
 
     if (isTaxAccountingEvent && (event.doc_uri || event.node_uri)) {
-      const targetDateB = dateB ?? normalizeIsoDate(event.effective_from) ?? new Date(nowMs).toISOString().slice(0, 10);
-      const targetDateA = dateA ?? new Date(Date.parse(`${targetDateB}T00:00:00Z`) - 86_400_000).toISOString().slice(0, 10);
+      const targetDateB =
+        normalizeIsoDate(dateB) ??
+        normalizeIsoDate(event.effective_from) ??
+        new Date(nowMs).toISOString().slice(0, 10);
+      const targetDateA =
+        normalizeIsoDate(dateA) ??
+        new Date(Date.parse(`${targetDateB}T00:00:00Z`) - 86_400_000).toISOString().slice(0, 10);
 
       const impactRequest = {
         date_a: targetDateA <= targetDateB ? targetDateA : targetDateB,
