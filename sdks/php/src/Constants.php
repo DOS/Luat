@@ -352,6 +352,44 @@ if (!class_exists(Constants::class, false)) {
     /** Canonical origin prefix for official TANDTC Án lệ portal source URLs. */
     public const ANLE_SOURCE_URL_PREFIX = 'https://anle.toaan.gov.vn/';
 
+    /** @var list<string> Canonical Official Legal Templates source types. */
+    public const TEMPLATE_SOURCE_TYPES = [
+        'procedure_attachment',
+        'statutory_appendix',
+    ];
+
+    /** @var list<string> Canonical Official Legal Templates source_type query filters. */
+    public const TEMPLATE_SOURCE_FILTERS = [
+        'all',
+        'procedure',
+        'appendix',
+    ];
+
+    /** @var list<string> Canonical Official Legal Templates effectiveness statuses. */
+    public const TEMPLATE_EFFECTIVENESS_STATUSES = [
+        'valid',
+        'amended',
+        'expired',
+        'not_yet_effective',
+        'unknown',
+    ];
+
+    /** @var list<string> Canonical Official Legal Templates status query filters. */
+    public const TEMPLATE_STATUS_FILTERS = [
+        'all',
+        'valid',
+        'amended',
+        'expired',
+    ];
+
+    /** @var list<string> Canonical Official Legal Templates file types. */
+    public const TEMPLATE_FILE_TYPES = [
+        'docx',
+        'doc',
+        'pdf',
+        'html',
+    ];
+
     /**
      * Exact 64 canonical lowercase Vietnamese province/municipality slugs
      * (63 current provinces/municipalities plus historical 'ha-tay') in schema order.
@@ -462,5 +500,10 @@ if (!defined('Dos\\Law\\LAW_ERROR_CODES')) {
     define('Dos\\Law\\CASE_LAW_STATUSES', Constants::CASE_LAW_STATUSES);
     define('Dos\\Law\\CASE_LAW_DOMAINS', Constants::CASE_LAW_DOMAINS);
     define('Dos\\Law\\ANLE_SOURCE_URL_PREFIX', Constants::ANLE_SOURCE_URL_PREFIX);
+    define('Dos\\Law\\TEMPLATE_SOURCE_TYPES', Constants::TEMPLATE_SOURCE_TYPES);
+    define('Dos\\Law\\TEMPLATE_SOURCE_FILTERS', Constants::TEMPLATE_SOURCE_FILTERS);
+    define('Dos\\Law\\TEMPLATE_EFFECTIVENESS_STATUSES', Constants::TEMPLATE_EFFECTIVENESS_STATUSES);
+    define('Dos\\Law\\TEMPLATE_STATUS_FILTERS', Constants::TEMPLATE_STATUS_FILTERS);
+    define('Dos\\Law\\TEMPLATE_FILE_TYPES', Constants::TEMPLATE_FILE_TYPES);
     define('Dos\\Law\\VIETNAM_PROVINCE_CODES', Constants::VIETNAM_PROVINCE_CODES);
 }

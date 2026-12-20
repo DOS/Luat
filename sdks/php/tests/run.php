@@ -1586,5 +1586,250 @@ runTest('Supreme Court Precedents (Case Law) constants, slug validation, REST & 
     assertThrows(\InvalidArgumentException::class, static fn () => $mcpClient->getPrecedent(['slug' => 'Bad_Slug']), 'reject MCP invalid slug');
 });
 
+runTest('Official Legal Templates constants, ID/URL validators, REST & MCP methods', static function (): void {
+    assertSame(['procedure_attachment', 'statutory_appendix'], Constants::TEMPLATE_SOURCE_TYPES, 'TEMPLATE_SOURCE_TYPES');
+    assertSame(['all', 'procedure', 'appendix'], Constants::TEMPLATE_SOURCE_FILTERS, 'TEMPLATE_SOURCE_FILTERS');
+    assertSame(['valid', 'amended', 'expired', 'not_yet_effective', 'unknown'], Constants::TEMPLATE_EFFECTIVENESS_STATUSES, 'TEMPLATE_EFFECTIVENESS_STATUSES');
+    assertSame(['all', 'valid', 'amended', 'expired'], Constants::TEMPLATE_STATUS_FILTERS, 'TEMPLATE_STATUS_FILTERS');
+    assertSame(['docx', 'doc', 'pdf', 'html'], Constants::TEMPLATE_FILE_TYPES, 'TEMPLATE_FILE_TYPES');
+
+    assertSame(Constants::TEMPLATE_SOURCE_TYPES, \Dos\Law\TEMPLATE_SOURCE_TYPES, 'namespaced TEMPLATE_SOURCE_TYPES');
+    assertSame(Constants::TEMPLATE_SOURCE_FILTERS, \Dos\Law\TEMPLATE_SOURCE_FILTERS, 'namespaced TEMPLATE_SOURCE_FILTERS');
+    assertSame(Constants::TEMPLATE_EFFECTIVENESS_STATUSES, \Dos\Law\TEMPLATE_EFFECTIVENESS_STATUSES, 'namespaced TEMPLATE_EFFECTIVENESS_STATUSES');
+    assertSame(Constants::TEMPLATE_STATUS_FILTERS, \Dos\Law\TEMPLATE_STATUS_FILTERS, 'namespaced TEMPLATE_STATUS_FILTERS');
+    assertSame(Constants::TEMPLATE_FILE_TYPES, \Dos\Law\TEMPLATE_FILE_TYPES, 'namespaced TEMPLATE_FILE_TYPES');
+
+    // Template ID validation
+    assertTrue(Uri::isValidTemplateId('proc:1.000123-mau-01'), 'valid proc template ID');
+    assertTrue(Uri::isValidTemplateId('app:vn_nd_2020_123.app-1'), 'valid app template ID');
+    assertTrue(Uri::isValidTemplateId('  proc:A0_b.c-9  '), 'valid trimmed template ID');
+    assertTrue(\Dos\Law\isValidTemplateId('app:1'), 'namespaced valid 5-char template ID');
+    assertTrue(Uri::isValidTemplateId('proc:' . str_repeat('a', 191)), 'valid max-length template ID');
+
+    foreach (['', '   ', 'app:', 'proc:', 'other:12345', 'proc:-leading', 'app:.leading', 'proc:_leading', 'proc:has space', 'proc:../etc', 'proc:a/b', 'PROC:123', 'proc:' . str_repeat('a', 192)] as $badId) {
+        assertTrue(!Uri::isValidTemplateId($badId), 'reject bad template ID: ' . json_encode($badId));
+    }
+
+    // Official gov download URL sanitizer
+    assertSame(
+        'https://dichvucong.gov.vn/files/mau-01.docx',
+        Uri::sanitizeOfficialGovDownloadUrl('https://dichvucong.gov.vn/files/mau-01.docx'),
+        'valid gov.vn URL'
+    );
+    assertSame(
+        'https://csdl.dichvucong.gov.vn/mau-02.pdf?ver=1',
+        Uri::sanitizeOfficialGovDownloadUrl('  HTTPS://CSDL.DICHVUCONG.GOV.VN:443/mau-02.pdf?ver=1  '),
+        'normalize uppercase + :443 gov.vn URL'
+    );
+    assertSame(
+        'https://vbpl.vn/TW/Pages/vbpq-toanvan.aspx?ItemID=123',
+        \Dos\Law\sanitizeOfficialGovDownloadUrl('https://vbpl.vn/TW/Pages/vbpq-toanvan.aspx?ItemID=123'),
+        'valid vbpl.vn URL'
+    );
+    assertSame(
+        'https://www.vbpl.vn/files/phu-luc.doc',
+        Uri::sanitizeOfficialGovDownloadUrl('https://www.vbpl.vn/files/phu-luc.doc'),
+        'valid www.vbpl.vn URL'
+    );
+    assertSame(
+        'https://quochoi.vn/content/vbpq/mau.pdf',
+        Uri::sanitizeOfficialGovDownloadUrl('https://quochoi.vn/content/vbpq/mau.pdf'),
+        'valid quochoi.vn URL'
+    );
+    assertSame(null, Uri::sanitizeOfficialGovDownloadUrl(null), 'reject null URL');
+
+    $badUrls = [
+        '',
+        '   ',
+        'http://dichvucong.gov.vn/mau.docx',
+        'javascript:alert(1)',
+        'data:text/html,hi',
+        'ftp://dichvucong.gov.vn/mau.docx',
+        'https://gov.vn/mau.docx',
+        'https://.gov.vn/mau.docx',
+        'https://evilgov.vn/mau.docx',
+        'https://gov.vn.evil.com/mau.docx',
+        'https://evilvbpl.vn/mau.docx',
+        'https://vbpl.vn.evil.com/mau.docx',
+        'https://evilquochoi.vn/mau.docx',
+        'https://example.com/mau.docx',
+        'https://dichvucong.gov.vn:8443/mau.docx',
+        'https://dichvucong.gov.vn:0443/mau.docx',
+        'https://dichvucong.gov.vn:/mau.docx',
+        'https://user:pass@dichvucong.gov.vn/mau.docx',
+        'https://@dichvucong.gov.vn/mau.docx',
+        'https://dichvucong.gov.vn/mau 01.docx',
+        "https://vbpl.vn/file name \xFF.pdf",
+        "https://dichvucong.gov.vn/mau.docx\n",
+        "https://dichvucong.gov.vn/mau\x00.docx",
+        'https://dichvucong.gov.vn./mau.docx',
+        'https://dichvucong.gov.vn/' . str_repeat('a', 2048),
+    ];
+    foreach ($badUrls as $badUrl) {
+        assertSame(null, Uri::sanitizeOfficialGovDownloadUrl($badUrl), 'reject bad download URL: ' . json_encode($badUrl));
+    }
+
+    // REST client tests
+    $capturedUrls = [];
+    $capturedMethods = [];
+    $restClient = new DosLawClient(
+        apiKey: 'dos_sk_templates_test',
+        baseUrl: 'https://api.dos.ai/v1/law',
+        maxRetries: 0,
+        transport: static function (string $method, string $url, array $headers, ?string $body, float $timeout) use (&$capturedUrls, &$capturedMethods): array {
+            $capturedMethods[] = $method;
+            $capturedUrls[] = $url;
+            if (str_contains($url, '/templates/proc%3A1.000123-mau-01')) {
+                return [
+                    'status' => 200,
+                    'headers' => ['content-type' => 'application/json'],
+                    'body' => json_encode([
+                        'id' => 'proc:1.000123-mau-01',
+                        'title' => 'Mẫu tờ khai đăng ký doanh nghiệp',
+                        'source_type' => 'procedure_attachment',
+                        'effectiveness_status' => 'valid',
+                        'download_url' => 'https://dichvucong.gov.vn/files/mau-i-2.docx',
+                        'file_type' => 'docx',
+                        'as_of_date' => '2026-12-20',
+                        'file_name' => 'mau-i-2.docx',
+                        'legal_bases' => [],
+                        'source_url' => 'https://dichvucong.gov.vn/p/home/dvc.html',
+                    ]),
+                ];
+            }
+
+            return [
+                'status' => 200,
+                'headers' => ['content-type' => 'application/json'],
+                'body' => json_encode([
+                    'items' => [[
+                        'id' => 'proc:1.000123-mau-01',
+                        'title' => 'Mẫu tờ khai đăng ký doanh nghiệp',
+                        'source_type' => 'procedure_attachment',
+                        'effectiveness_status' => 'valid',
+                        'download_url' => 'https://dichvucong.gov.vn/files/mau-i-2.docx',
+                        'file_type' => 'docx',
+                    ]],
+                    'pagination' => ['page' => 1, 'limit' => 20, 'total_items' => 1, 'total_pages' => 1],
+                    'as_of_date' => '2026-12-20',
+                    'filters' => ['q' => null, 'domain' => null, 'source_type' => 'all', 'status' => 'all'],
+                    'counts_by_source' => ['all' => 1, 'procedure' => 1, 'appendix' => 0],
+                    'available_domains' => ['doanh-nghiep'],
+                ]),
+            ];
+        },
+    );
+
+    $emptyList = $restClient->listTemplates();
+    assertSame(1, $emptyList['pagination']['total_items'], 'empty list total_items');
+    assertSame('GET', $capturedMethods[0], 'listTemplates HTTP method');
+    assertSame('https://api.dos.ai/v1/law/templates', $capturedUrls[0], 'empty listTemplates URL');
+
+    $filteredList = $restClient->listTemplates([
+        'q' => '  đăng ký doanh nghiệp  ',
+        'domain' => 'doanh-nghiep',
+        'source_type' => 'procedure',
+        'status' => 'valid',
+        'as_of_date' => '2026-12-20',
+        'page' => 1,
+        'limit' => 20,
+    ]);
+    assertSame(1, $filteredList['pagination']['total_items'], 'filtered list total_items');
+    assertTrue(str_contains($capturedUrls[1], 'domain=doanh-nghiep'), 'query has domain');
+    assertTrue(str_contains($capturedUrls[1], 'source_type=procedure'), 'query has source_type');
+    assertTrue(str_contains($capturedUrls[1], 'status=valid'), 'query has status');
+    assertTrue(str_contains($capturedUrls[1], 'as_of_date=2026-12-20'), 'query has as_of_date');
+    assertTrue(str_contains($capturedUrls[1], 'page=1'), 'query has page');
+    assertTrue(str_contains($capturedUrls[1], 'limit=20'), 'query has limit');
+
+    $detail = $restClient->getTemplateById('  proc:1.000123-mau-01  ', ['as_of_date' => '2026-12-20']);
+    assertSame('proc:1.000123-mau-01', $detail['id'], 'detail id');
+    assertSame('https://api.dos.ai/v1/law/templates/proc%3A1.000123-mau-01?as_of_date=2026-12-20', $capturedUrls[2], 'detail URL encodes colon as %3A');
+
+    $detailAlias = $restClient->getTemplate('proc:1.000123-mau-01');
+    assertSame('proc:1.000123-mau-01', $detailAlias['id'], 'getTemplate alias id');
+    assertSame('https://api.dos.ai/v1/law/templates/proc%3A1.000123-mau-01', $capturedUrls[3], 'getTemplate alias URL');
+
+    // Client-side validation errors
+    $badListInputs = [
+        ['q' => ''],
+        ['q' => '   '],
+        ['q' => str_repeat('a', 201)],
+        ['q' => 123],
+        ['domain' => ''],
+        ['domain' => str_repeat('d', 161)],
+        ['source_type' => 'invalid'],
+        ['status' => 'unknown'],
+        ['as_of_date' => '20-12-2026'],
+        ['as_of_date' => '2026-02-30'],
+        ['page' => 0],
+        ['page' => 1001],
+        ['limit' => 0],
+        ['limit' => 101],
+    ];
+    foreach ($badListInputs as $badInput) {
+        assertThrows(
+            \InvalidArgumentException::class,
+            static fn () => $restClient->listTemplates($badInput),
+            'reject bad listTemplates input: ' . json_encode($badInput)
+        );
+    }
+    assertThrows(\InvalidArgumentException::class, static fn () => $restClient->getTemplateById('bad:123'), 'reject bad template ID');
+    assertThrows(\InvalidArgumentException::class, static fn () => $restClient->getTemplateById('proc:../etc'), 'reject traversal template ID');
+    assertThrows(\InvalidArgumentException::class, static fn () => $restClient->getTemplateById('proc:1.000123-mau-01', ['as_of_date' => '2026-99-99']), 'reject bad as_of_date');
+
+    // MCP client tests
+    $capturedMcpCalls = [];
+    $mcpClient = new DosLawMcpClient(
+        apiKey: 'dos_sk_templates_test',
+        endpoint: 'https://api.dos.ai/mcp/law',
+        maxRetries: 0,
+        transport: static function (string $method, string $url, array $headers, ?string $body, float $timeout) use (&$capturedMcpCalls): array {
+            $decoded = json_decode((string) $body, true);
+            $capturedMcpCalls[] = $decoded;
+            $toolName = $decoded['params']['name'] ?? '';
+
+            return [
+                'status' => 200,
+                'headers' => ['content-type' => 'application/json'],
+                'body' => json_encode([
+                    'jsonrpc' => '2.0',
+                    'id' => $decoded['id'],
+                    'result' => [
+                        'content' => [['type' => 'text', 'text' => '{}']],
+                        'structuredContent' => ['ok' => true, 'tool' => $toolName],
+                    ],
+                ]),
+            ];
+        },
+    );
+
+    $mcpSearchEmpty = $mcpClient->searchTemplates();
+    assertSame('search_templates', $mcpSearchEmpty['structuredContent']['tool'], 'MCP search_templates empty');
+    assertSame('search_templates', $capturedMcpCalls[0]['params']['name'], 'MCP tool name search_templates');
+
+    $mcpSearchFiltered = $mcpClient->searchTemplates([
+        'q' => 'tờ khai thuế',
+        'source_type' => 'appendix',
+        'status' => 'valid',
+        'as_of_date' => '2026-12-20',
+        'page' => 2,
+        'limit' => 25,
+    ]);
+    assertSame('search_templates', $mcpSearchFiltered['structuredContent']['tool'], 'MCP search_templates filtered');
+    assertSame('appendix', $capturedMcpCalls[1]['params']['arguments']['source_type'], 'MCP search_templates source_type arg');
+    assertSame('2026-12-20', $capturedMcpCalls[1]['params']['arguments']['as_of_date'], 'MCP search_templates as_of_date arg');
+
+    $mcpDetail = $mcpClient->getTemplate(['id' => '  app:vn_tt_2021_80_app-1  ', 'as_of_date' => '2026-12-20']);
+    assertSame('get_template', $mcpDetail['structuredContent']['tool'], 'MCP get_template');
+    assertSame('app:vn_tt_2021_80_app-1', $capturedMcpCalls[2]['params']['arguments']['id'], 'MCP get_template trimmed id');
+    assertSame('2026-12-20', $capturedMcpCalls[2]['params']['arguments']['as_of_date'], 'MCP get_template as_of_date');
+
+    assertThrows(\InvalidArgumentException::class, static fn () => $mcpClient->searchTemplates(['limit' => 101]), 'reject MCP limit > 100');
+    assertThrows(\InvalidArgumentException::class, static fn () => $mcpClient->getTemplate([]), 'reject MCP missing id');
+    assertThrows(\InvalidArgumentException::class, static fn () => $mcpClient->getTemplate(['id' => 'bad:123']), 'reject MCP invalid id');
+    assertThrows(\InvalidArgumentException::class, static fn () => $mcpClient->getTemplate(['id' => 'proc:123', 'as_of_date' => 'bad']), 'reject MCP invalid as_of_date');
+});
+
 echo sprintf("\nSummary: %d passed, %d failed\n", $passed, $failed);
 exit($failed === 0 ? 0 : 1);

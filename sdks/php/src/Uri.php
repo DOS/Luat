@@ -325,6 +325,120 @@ if (!class_exists(Uri::class, false)) {
 
         return preg_match('/^[a-z0-9]+(?:-[a-z0-9]+)*$/D', $trimmed) === 1;
     }
+
+    /**
+     * Validate an Official Legal Template ID: trimmed, length 5..200, matching
+     * `^(?:proc|app):[A-Za-z0-9][A-Za-z0-9._-]{0,190}$`.
+     */
+    public static function isValidTemplateId(string $id): bool
+    {
+        $trimmed = trim($id);
+        $len = strlen($trimmed);
+        if ($len < 5 || $len > 200) {
+            return false;
+        }
+
+        return preg_match('/^(?:proc|app):[A-Za-z0-9][A-Za-z0-9._-]{0,190}$/D', $trimmed) === 1;
+    }
+
+    /**
+     * Validate and normalize an official Vietnamese government template download URL.
+     * Requires HTTPS, max 2048 chars, no ASCII control characters or whitespace,
+     * no username/password, default port (empty or 443), and hostname matching
+     * `*.gov.vn`, `vbpl.vn`, or `quochoi.vn` ONLY. Returns null if invalid.
+     */
+    public static function sanitizeOfficialGovDownloadUrl(?string $raw): ?string
+    {
+        if ($raw === null) {
+            return null;
+        }
+        if (preg_match('/[\x00-\x1F\x7F]/', $raw) === 1) {
+            return null;
+        }
+        $trimmed = trim($raw, ' ');
+        if ($trimmed === '' || strlen($trimmed) > 2048) {
+            return null;
+        }
+        if (preg_match('/\s/u', $trimmed) !== 0) {
+            return null;
+        }
+
+        $schemePos = strpos($trimmed, '://');
+        if ($schemePos === false) {
+            return null;
+        }
+        $scheme = strtolower(substr($trimmed, 0, $schemePos));
+        if ($scheme !== 'https') {
+            return null;
+        }
+
+        $afterScheme = substr($trimmed, $schemePos + 3);
+        $sepPos = strcspn($afterScheme, '/?#');
+        $authority = substr($afterScheme, 0, $sepPos);
+        $rest = substr($afterScheme, $sepPos);
+
+        if ($authority === '' || str_contains($authority, '@') || str_ends_with($authority, ':')) {
+            return null;
+        }
+
+        $parsed = parse_url($trimmed);
+        if (!is_array($parsed)) {
+            return null;
+        }
+        if (isset($parsed['user']) || isset($parsed['pass'])) {
+            return null;
+        }
+
+        $hostRaw = $authority;
+        if (str_contains($authority, ':')) {
+            $colonParts = explode(':', $authority);
+            if (count($colonParts) !== 2 || $colonParts[1] !== '443') {
+                return null;
+            }
+            $hostRaw = $colonParts[0];
+        } elseif (isset($parsed['port']) && (int) $parsed['port'] !== 443) {
+            return null;
+        }
+
+        $host = strtolower($hostRaw);
+        if (!self::isAllowedOfficialGovHost($host)) {
+            return null;
+        }
+
+        $normalized = 'https://' . $host . $rest;
+        if (strlen($normalized) > 2048) {
+            return null;
+        }
+
+        return $normalized;
+    }
+
+    private static function isAllowedOfficialGovHost(string $host): bool
+    {
+        if ($host === '' || strlen($host) > 253 || str_starts_with($host, '.') || str_ends_with($host, '.')) {
+            return false;
+        }
+        $labels = explode('.', $host);
+        if (count($labels) < 2) {
+            return false;
+        }
+        foreach ($labels as $label) {
+            if (preg_match('/^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/D', $label) !== 1) {
+                return false;
+            }
+        }
+        if ($host === 'vbpl.vn' || str_ends_with($host, '.vbpl.vn')) {
+            return true;
+        }
+        if ($host === 'quochoi.vn' || str_ends_with($host, '.quochoi.vn')) {
+            return true;
+        }
+        if (str_ends_with($host, '.gov.vn') && strlen($host) > strlen('.gov.vn')) {
+            return true;
+        }
+
+        return false;
+    }
     }
 }
 
@@ -385,5 +499,15 @@ if (!function_exists('Dos\\Law\\isValidCanonicalUri')) {
     function isValidCaseLawSlug(string $slug): bool
     {
         return Uri::isValidCaseLawSlug($slug);
+    }
+
+    function isValidTemplateId(string $id): bool
+    {
+        return Uri::isValidTemplateId($id);
+    }
+
+    function sanitizeOfficialGovDownloadUrl(?string $raw): ?string
+    {
+        return Uri::sanitizeOfficialGovDownloadUrl($raw);
     }
 }

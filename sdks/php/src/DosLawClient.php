@@ -413,6 +413,49 @@ final class DosLawClient
     }
 
     /**
+     * GET /templates — Search official Vietnamese legal templates and administrative forms
+     * by keyword, domain, source_type, status, or as_of_date with pagination.
+     *
+     * @param array<string, mixed> $input
+     * @return array<string, mixed>
+     */
+    public function listTemplates(array $input = []): array
+    {
+        $query = self::buildTemplatesSearchQuery($input);
+
+        return $this->request('GET', '/templates', $query, null, true);
+    }
+
+    /**
+     * GET /templates/{id} — Fetch full details of an official legal template by template ID
+     * (`proc:...` or `app:...`), including preview text, legal bases, and official gov download URLs.
+     *
+     * @param array<string, mixed> $options
+     * @return array<string, mixed>
+     */
+    public function getTemplateById(string $id, array $options = []): array
+    {
+        $cleanId = self::validateTemplateId($id, 'getTemplateById');
+        $query = [];
+        if (array_key_exists('as_of_date', $options) && $options['as_of_date'] !== null) {
+            $query['as_of_date'] = self::requireIsoDate($options, 'as_of_date', 'getTemplateById');
+        }
+
+        return $this->request('GET', '/templates/' . rawurlencode($cleanId), $query, null, true);
+    }
+
+    /**
+     * Alias for `getTemplateById` calling GET /templates/{id}.
+     *
+     * @param array<string, mixed> $options
+     * @return array<string, mixed>
+     */
+    public function getTemplate(string $id, array $options = []): array
+    {
+        return $this->getTemplateById($id, $options);
+    }
+
+    /**
      * POST /watch/subscriptions — Create a Legal Watch subscription (non-retryable).
      * Supports `domains`, `doc_uris`-only, `subscription_scope` (`legal | business_risk_mst | both`),
      * `delivery_mode` (`in_app_only | webhook`), and optional/nullable HTTPS `webhook_url`.
@@ -1109,6 +1152,134 @@ final class DosLawClient
         }
 
         return $query;
+    }
+
+    /**
+     * Validate and normalize an Official Legal Template ID (`proc:...` or `app:...`).
+     */
+    public static function validateTemplateId(string $id, string $method = 'getTemplateById'): string
+    {
+        $trimmed = trim($id);
+        if (!Uri::isValidTemplateId($trimmed)) {
+            throw new \InvalidArgumentException(
+                sprintf('doslaw: %s requires a valid template id (proc:... or app:..., 5..200 chars)', $method)
+            );
+        }
+
+        return $trimmed;
+    }
+
+    /**
+     * Validate and build normalized payload for templates search (shared by REST and MCP).
+     *
+     * @param array<string, mixed> $input
+     * @return array<string, mixed>
+     */
+    public static function buildTemplatesSearchPayload(array $input = []): array
+    {
+        $payload = [];
+
+        if (array_key_exists('q', $input) && $input['q'] !== null) {
+            if (!is_string($input['q'])) {
+                throw new \InvalidArgumentException('doslaw: templates search q must be a string');
+            }
+            $q = trim($input['q']);
+            if ($q === '' || self::utf8Length($q) > 200) {
+                throw new \InvalidArgumentException('doslaw: templates search q must be between 1 and 200 characters');
+            }
+            $payload['q'] = $q;
+        }
+
+        if (array_key_exists('domain', $input) && $input['domain'] !== null) {
+            if (!is_string($input['domain'])) {
+                throw new \InvalidArgumentException('doslaw: templates search domain must be a string');
+            }
+            $domain = trim($input['domain']);
+            if ($domain === '' || self::utf8Length($domain) > 160) {
+                throw new \InvalidArgumentException('doslaw: templates search domain must be between 1 and 160 characters');
+            }
+            $payload['domain'] = $domain;
+        }
+
+        if (array_key_exists('source_type', $input) && $input['source_type'] !== null) {
+            if (!is_string($input['source_type'])) {
+                throw new \InvalidArgumentException('doslaw: templates search source_type must be a string');
+            }
+            $sourceType = trim($input['source_type']);
+            if (!in_array($sourceType, Constants::TEMPLATE_SOURCE_FILTERS, true)) {
+                throw new \InvalidArgumentException(sprintf('doslaw: invalid template source_type %s', $sourceType));
+            }
+            $payload['source_type'] = $sourceType;
+        }
+
+        if (array_key_exists('status', $input) && $input['status'] !== null) {
+            if (!is_string($input['status'])) {
+                throw new \InvalidArgumentException('doslaw: templates search status must be a string');
+            }
+            $status = trim($input['status']);
+            if (!in_array($status, Constants::TEMPLATE_STATUS_FILTERS, true)) {
+                throw new \InvalidArgumentException(sprintf('doslaw: invalid template status %s', $status));
+            }
+            $payload['status'] = $status;
+        }
+
+        if (array_key_exists('as_of_date', $input) && $input['as_of_date'] !== null) {
+            $payload['as_of_date'] = self::requireIsoDate($input, 'as_of_date', 'listTemplates');
+        }
+
+        if (array_key_exists('page', $input) && $input['page'] !== null) {
+            if (!is_int($input['page']) || $input['page'] < 1 || $input['page'] > 1000) {
+                throw new \InvalidArgumentException('doslaw: templates search page must be an integer between 1 and 1000');
+            }
+            $payload['page'] = $input['page'];
+        }
+
+        if (array_key_exists('limit', $input) && $input['limit'] !== null) {
+            if (!is_int($input['limit']) || $input['limit'] < 1 || $input['limit'] > 100) {
+                throw new \InvalidArgumentException('doslaw: templates search limit must be an integer between 1 and 100');
+            }
+            $payload['limit'] = $input['limit'];
+        }
+
+        return $payload;
+    }
+
+    /**
+     * Validate and build query parameters for GET /templates.
+     *
+     * @param array<string, mixed> $input
+     * @return array<string, string>
+     */
+    public static function buildTemplatesSearchQuery(array $input = []): array
+    {
+        $payload = self::buildTemplatesSearchPayload($input);
+        $query = [];
+        foreach ($payload as $key => $value) {
+            $query[$key] = (string) $value;
+        }
+
+        return $query;
+    }
+
+    /**
+     * Validate and build normalized payload for MCP `get_template`.
+     *
+     * @param array<string, mixed> $input
+     * @return array<string, mixed>
+     */
+    public static function buildGetTemplatePayload(array $input): array
+    {
+        $rawId = $input['id'] ?? null;
+        if (!is_string($rawId)) {
+            throw new \InvalidArgumentException('doslaw: MCP getTemplate requires a string id');
+        }
+        $cleanId = self::validateTemplateId($rawId, 'MCP getTemplate');
+        $payload = ['id' => $cleanId];
+        if (array_key_exists('as_of_date', $input) && $input['as_of_date'] !== null) {
+            $payload['as_of_date'] = self::requireIsoDate($input, 'as_of_date', 'MCP getTemplate');
+        }
+
+        return $payload;
     }
 
     /**

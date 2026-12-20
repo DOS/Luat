@@ -644,3 +644,34 @@ func (m *MCPClient) GetPrecedent(ctx context.Context, input *GetCaseLawPrecedent
 	}
 	return m.CallTool(ctx, "get_precedent", &GetCaseLawPrecedentInput{Slug: cleanSlug})
 }
+
+// SearchTemplates calls the `search_templates` MCP tool to search official Vietnamese
+// legal templates and administrative forms with optional filters and pagination.
+func (m *MCPClient) SearchTemplates(ctx context.Context, input *ListTemplatesInput) (*MCPToolCallResult, error) {
+	payload, err := buildListTemplatesPayload(input)
+	if err != nil {
+		return nil, err
+	}
+	return m.CallTool(ctx, "search_templates", payload)
+}
+
+// GetTemplate calls the `get_template` MCP tool to fetch full details of an official
+// legal template by template ID (proc:... or app:...) and optional as_of_date.
+func (m *MCPClient) GetTemplate(ctx context.Context, input *GetTemplateInput) (*MCPToolCallResult, error) {
+	if input == nil {
+		return nil, errors.New("doslaw: MCP GetTemplate requires a non-nil input")
+	}
+	cleanID, err := validateTemplateID(input.ID, "MCP GetTemplate")
+	if err != nil {
+		return nil, err
+	}
+	payload := &GetTemplateInput{ID: cleanID}
+	if input.AsOfDate != "" {
+		cleanDate, dateErr := validateISODate(input.AsOfDate, "GetTemplateInput.AsOfDate")
+		if dateErr != nil {
+			return nil, dateErr
+		}
+		payload.AsOfDate = cleanDate
+	}
+	return m.CallTool(ctx, "get_template", payload)
+}
