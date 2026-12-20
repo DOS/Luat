@@ -1,0 +1,42 @@
+# Smithery configuration for DOS Legal Core (Vietnamese Law MCP)
+# Official MCP Registry: ai.dos/law | npm package: @dos.ai/law (v0.14.0)
+#
+# Direct Streamable HTTP Remote MCP (recommended for web & modern MCP clients):
+#   Endpoint: https://api.dos.ai/mcp/law (MCP 2025-03-26)
+#   Auth: DOS.AI Bearer API key (`dos_sk_...`) or 1-click OAuth 2.1 (`DOS.Me` SSO, PKCE S256)
+#   OAuth Protected Resource Metadata: https://api.dos.ai/.well-known/oauth-protected-resource/mcp/law
+#   Documentation: https://luat.app/api-mcp
+#
+# The stdio bridge below supports Smithery and legacy stdio-only MCP clients by
+# forwarding JSON-RPC over stdin/stdout directly to https://api.dos.ai/mcp/law.
+
+startCommand:
+  type: stdio
+  configSchema:
+    type: object
+    required:
+      - dosApiKey
+    properties:
+      dosApiKey:
+        type: string
+        title: "DOS.AI API Key"
+        description: "Unified DOS.AI API key (dos_sk_...) from https://app.dos.ai"
+      endpoint:
+        type: string
+        title: "MCP Endpoint URL"
+        default: "https://api.dos.ai/mcp/law"
+        description: "Direct DOS.AI Streamable HTTP MCP endpoint (defaults to https://api.dos.ai/mcp/law)"
+  commandFunction: |-
+    (config) => {
+      const args = ["-y", "--package", "@dos.ai/law", "dos-law-check", "mcp-proxy"];
+      if (config.endpoint && config.endpoint.trim()) {
+        args.push("--endpoint", config.endpoint.trim());
+      }
+      return {
+        command: "npx",
+        args,
+        env: {
+          DOS_API_KEY: config.dosApiKey,
+        },
+      };
+    }
