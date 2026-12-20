@@ -4,13 +4,19 @@ import type {
   EffectivenessStatus,
   EvidenceItem,
   QualityTier,
+  TemplateDetail,
+  TemplateEffectivenessStatus,
+  TemplateItem,
+  TemplateSourceType,
   WebhookEvent,
 } from "@dos.ai/law";
 import {
+  isValidCuratedTemplateId,
   redactPayloadStrings,
   redactSecrets,
   type CommandOutcome,
 } from "./commands.ts";
+import { DEFAULT_LAW_BASE_URL } from "./sdk.ts";
 
 export const LUAT_APP_URL = "https://luat.app";
 export const LUAT_API_MCP_URL = "https://luat.app/api-mcp";
@@ -101,6 +107,31 @@ const EFFECTIVENESS_LABELS: Record<EffectivenessStatus, string> = {
   expired: "⛔ Hết hiệu lực",
   not_yet_effective: "⏳ Chưa có hiệu lực",
 };
+
+const TEMPLATE_EFFECTIVENESS_LABELS: Record<
+  TemplateEffectivenessStatus,
+  string
+> = {
+  valid: "✅ Còn hiệu lực",
+  amended: "🟡 Đã sửa đổi / bổ sung",
+  expired: "⛔ Hết hiệu lực",
+  not_yet_effective: "⏳ Chưa có hiệu lực",
+  unknown: "❔ Chưa rõ hiệu lực",
+};
+
+const TEMPLATE_SOURCE_TYPE_LABELS: Record<TemplateSourceType, string> = {
+  procedure_attachment: "Biểu mẫu TTHC (DVC Quốc gia)",
+  statutory_appendix: "Phụ lục văn bản QPPL",
+  curated_contract: "Hợp đồng mẫu chuẩn hóa",
+};
+
+const ASCII_CONTROL_RE = /[\u0000-\u001f\u007f]/;
+const WHITESPACE_RE = /\s/;
+const MAX_OFFICIAL_GOV_URL_LENGTH = 2048;
+const OFFICIAL_GOV_HOSTNAME_RE =
+  /^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+(?:gov\.vn|vbpl\.vn|quochoi\.vn)$|^(?:vbpl\.vn|quochoi\.vn)$/;
+const DOCX_DOWNLOAD_PATH_RE =
+  /^\/v1\/law\/templates\/(curated:[a-z0-9]+(?:-[a-z0-9]+)*)\/docx$/;
 
 const CONFIDENCE_LABELS: Record<ConfidenceLevel, string> = {
   high: "Cao",
@@ -206,6 +237,112 @@ export function sanitizeHttpUrl(
   } catch {
     return null;
   }
+}
+
+/**
+ * Strictly sanitizes official Vietnamese government template download/source URLs.
+ * Allows HTTPS-only URLs with default port, no userinfo, no control chars or whitespace,
+ * max 2048 chars, and hostname strictly matching `*.gov.vn`, `vbpl.vn`, or `quochoi.vn`.
+ */
+export function sanitizeOfficialGovDownloadUrl(
+  rawUrl: string | null | undefined
+): string | null {
+  if (typeof rawUrl !== "string" || ASCII_CONTROL_RE.test(rawUrl)) {
+    return null;
+  }
+  const trimmed = rawUrl.trim();
+  if (
+    trimmed.length === 0 ||
+    trimmed.length > MAX_OFFICIAL_GOV_URL_LENGTH ||
+    WHITESPACE_RE.test(trimmed)
+  ) {
+    return null;
+  }
+  let parsed: URL;
+  try {
+    parsed = new URL(trimmed);
+  } catch {
+    return null;
+  }
+  if (parsed.protocol !== "https:") {
+    return null;
+  }
+  if (parsed.username !== "" || parsed.password !== "") {
+    return null;
+  }
+  if (parsed.port !== "" && parsed.port !== "443") {
+    return null;
+  }
+  const hostname = parsed.hostname.toLowerCase();
+  if (!OFFICIAL_GOV_HOSTNAME_RE.test(hostname)) {
+    return null;
+  }
+  const normalized = parsed.toString();
+  if (
+    normalized.length > MAX_OFFICIAL_GOV_URL_LENGTH ||
+    ASCII_CONTROL_RE.test(normalized) ||
+    WHITESPACE_RE.test(normalized)
+  ) {
+    return null;
+  }
+  return normalized;
+}
+
+/**
+ * Resolves a verified curated contract `.docx` download path strictly against the pinned API origin.
+ */
+export function resolveDocxDownloadUrl(
+  docxDownloadPath: string | null | undefined,
+  apiBaseUrl: string = DEFAULT_LAW_BASE_URL
+): string | null {
+  if (
+    typeof docxDownloadPath !== "string" ||
+    ASCII_CONTROL_RE.test(docxDownloadPath)
+  ) {
+    return null;
+  }
+  const trimmedPath = docxDownloadPath.trim();
+  if (trimmedPath.length === 0 || trimmedPath.length > 160) {
+    return null;
+  }
+  const match = DOCX_DOWNLOAD_PATH_RE.exec(trimmedPath);
+  if (!match?.[1] || !isValidCuratedTemplateId(match[1])) {
+    return null;
+  }
+  if (typeof apiBaseUrl !== "string" || ASCII_CONTROL_RE.test(apiBaseUrl)) {
+    return null;
+  }
+  let parsedBase: URL;
+  try {
+    parsedBase = new URL(apiBaseUrl.trim());
+  } catch {
+    return null;
+  }
+  if (
+    (parsedBase.protocol !== "https:" && parsedBase.protocol !== "http:") ||
+    parsedBase.username !== "" ||
+    parsedBase.password !== "" ||
+    parsedBase.origin === "null"
+  ) {
+    return null;
+  }
+  let resolved: URL;
+  try {
+    resolved = new URL(trimmedPath, parsedBase.origin);
+  } catch {
+    return null;
+  }
+  if (
+    resolved.origin !== parsedBase.origin ||
+    resolved.pathname !== trimmedPath ||
+    resolved.search !== "" ||
+    resolved.hash !== "" ||
+    resolved.username !== "" ||
+    resolved.password !== ""
+  ) {
+    return null;
+  }
+  return resolved.toString();
 }
 
 function sliceUtf16Safe(text: string, maxUnits: number): string {
@@ -427,12 +564,324 @@ function formatEvidenceContainer(
   };
 }
 
+function formatTemplateItemContainer(
+  item: TemplateItem,
+  index: number,
+  apiBaseUrl: string,
+  secrets: ReadonlyArray<string | undefined> = []
+): AdaptiveCardContainer {
+  const statusLabel =
+    TEMPLATE_EFFECTIVENESS_LABELS[item.effectiveness_status] ??
+    String(item.effectiveness_status);
+  const sourceLabel =
+    TEMPLATE_SOURCE_TYPE_LABELS[item.source_type] ?? String(item.source_type);
+  const safeTitle = redactSecrets(item.title, secrets);
+  const safeFormCode = item.form_code
+    ? redactSecrets(item.form_code, secrets)
+    : undefined;
+  const safeId = redactSecrets(item.id, secrets);
+  const safeDomain = redactSecrets(item.domain, secrets);
+  const safeSummary = item.summary
+    ? redactSecrets(item.summary, secrets)
+    : undefined;
+  const safeLegalBasis = item.legal_basis_doc_number
+    ? redactSecrets(item.legal_basis_doc_number, secrets)
+    : undefined;
+
+  const links: string[] = [];
+  const docxUrl = resolveDocxDownloadUrl(item.docx_download_path, apiBaseUrl);
+  if (docxUrl) {
+    links.push(formatTeamsLink(docxUrl, "⬇️ Tải .docx"));
+  }
+  const officialDownloadUrl = sanitizeOfficialGovDownloadUrl(item.download_url);
+  if (officialDownloadUrl) {
+    links.push(formatTeamsLink(officialDownloadUrl, "📥 Biểu mẫu chính thức"));
+  }
+  const luatTarget =
+    item.reader_node_uri ||
+    item.legal_basis_doc_uri ||
+    item.legal_basis_doc_number ||
+    item.title;
+  if (luatTarget) {
+    links.push(
+      formatTeamsLink(
+        buildLuatAppUrl(redactSecrets(luatTarget, secrets)),
+        "Xem trên Luat.app"
+      )
+    );
+  }
+
+  const facts: Array<{ title: string; value: string }> = [
+    { title: "Mã biểu mẫu", value: truncatePlainText(safeId, 128) },
+    { title: "Trạng thái", value: statusLabel },
+    { title: "Nguồn", value: sourceLabel },
+    { title: "Lĩnh vực", value: truncatePlainText(safeDomain, 64) },
+    ...(safeLegalBasis
+      ? [{ title: "Căn cứ pháp lý", value: truncatePlainText(safeLegalBasis, 80) }]
+      : []),
+    ...(item.language
+      ? [{ title: "Ngôn ngữ", value: truncatePlainText(item.language, 16) }]
+      : []),
+  ];
+
+  const items: AdaptiveCardElement[] = [
+    {
+      type: "TextBlock",
+      text: `**${index + 1}. ${escapeTeamsMarkdown(truncatePlainText(safeTitle, 110))}**${safeFormCode ? ` (${escapeTeamsMarkdown(truncatePlainText(safeFormCode, 32))})` : ""}`,
+      wrap: true,
+      weight: "bolder",
+    },
+    {
+      type: "FactSet",
+      facts,
+    },
+    ...(safeSummary
+      ? [
+          {
+            type: "TextBlock" as const,
+            text: escapeTeamsMarkdown(truncatePlainText(safeSummary, 200)),
+            wrap: true,
+          },
+        ]
+      : []),
+    ...(links.length > 0
+      ? [
+          {
+            type: "TextBlock" as const,
+            text: `🔗 ${links.join(" · ")}`,
+            wrap: true,
+            size: "small" as const,
+          },
+        ]
+      : []),
+  ];
+
+  return {
+    type: "Container",
+    style: "emphasis",
+    separator: true,
+    spacing: "medium",
+    items,
+  };
+}
+
+function renderTemplateDetailCard(
+  template: TemplateDetail,
+  command: "bieumau" | "hopdong",
+  apiBaseUrl: string,
+  secrets: ReadonlyArray<string | undefined> = []
+): TeamsMessagePayload {
+  const statusLabel =
+    TEMPLATE_EFFECTIVENESS_LABELS[template.effectiveness_status] ??
+    String(template.effectiveness_status);
+  const sourceLabel =
+    TEMPLATE_SOURCE_TYPE_LABELS[template.source_type] ??
+    String(template.source_type);
+  const safeTitle = redactSecrets(template.title, secrets);
+  const safeId = redactSecrets(template.id, secrets);
+  const safeDomain = redactSecrets(template.domain, secrets);
+  const safeFormCode = template.form_code
+    ? redactSecrets(template.form_code, secrets)
+    : undefined;
+  const safeIssuingBody = template.issuing_body
+    ? redactSecrets(template.issuing_body, secrets)
+    : undefined;
+  const safeSummary = template.summary
+    ? redactSecrets(template.summary, secrets)
+    : undefined;
+  const safePreview = template.preview_text
+    ? redactSecrets(template.preview_text, secrets)
+    : undefined;
+
+  const style: AdaptiveCardContainerStyle =
+    template.effectiveness_status === "valid"
+      ? "good"
+      : template.effectiveness_status === "expired"
+        ? "attention"
+        : template.effectiveness_status === "amended" ||
+            template.effectiveness_status === "not_yet_effective"
+          ? "warning"
+          : "accent";
+
+  const icon =
+    command === "hopdong" || template.source_type === "curated_contract"
+      ? "📑"
+      : "📄";
+
+  const body: AdaptiveCardElement[] = [
+    {
+      type: "Container",
+      style,
+      items: [
+        {
+          type: "TextBlock",
+          text: `${icon} ${escapeTeamsMarkdown(truncatePlainText(safeTitle, 140))}`,
+          wrap: true,
+          weight: "bolder",
+          size: "medium",
+        },
+      ],
+    },
+  ];
+
+  const descriptionText = safeSummary
+    ? escapeTeamsMarkdown(truncatePlainText(safeSummary, 400))
+    : safePreview
+      ? escapeTeamsMarkdown(truncatePlainText(safePreview, 400))
+      : undefined;
+  if (descriptionText) {
+    body.push({
+      type: "TextBlock",
+      text: descriptionText,
+      wrap: true,
+    });
+  }
+
+  const facts: Array<{ title: string; value: string }> = [
+    { title: "Mã biểu mẫu", value: truncatePlainText(safeId, 128) },
+    { title: "Trạng thái", value: statusLabel },
+    { title: "Nguồn", value: sourceLabel },
+    { title: "Lĩnh vực", value: truncatePlainText(safeDomain, 64) },
+    { title: "Mốc thời gian", value: truncatePlainText(template.as_of_date, 32) },
+    ...(safeFormCode
+      ? [{ title: "Mã hiệu", value: truncatePlainText(safeFormCode, 64) }]
+      : []),
+    ...(safeIssuingBody
+      ? [
+          {
+            title: "Cơ quan ban hành",
+            value: truncatePlainText(safeIssuingBody, 100),
+          },
+        ]
+      : []),
+    ...(template.language
+      ? [{ title: "Ngôn ngữ", value: truncatePlainText(template.language, 16) }]
+      : []),
+  ];
+  body.push({ type: "FactSet", facts });
+
+  const legalBasisLines: string[] = [];
+  if (
+    Array.isArray(template.curated_legal_bases) &&
+    template.curated_legal_bases.length > 0
+  ) {
+    for (const basis of template.curated_legal_bases.slice(0, 5)) {
+      const num = redactSecrets(basis.doc_number, secrets);
+      const title = redactSecrets(basis.title, secrets);
+      const arts = basis.articles
+        ? ` (${escapeTeamsMarkdown(redactSecrets(basis.articles, secrets))})`
+        : "";
+      legalBasisLines.push(
+        `• **${escapeTeamsMarkdown(num)}**${arts} — ${escapeTeamsMarkdown(truncatePlainText(title, 80))}`
+      );
+    }
+  } else if (
+    Array.isArray(template.legal_bases) &&
+    template.legal_bases.length > 0
+  ) {
+    for (const basis of template.legal_bases.slice(0, 5)) {
+      const num = redactSecrets(basis.doc_number, secrets);
+      const title = redactSecrets(basis.doc_title, secrets);
+      const st =
+        TEMPLATE_EFFECTIVENESS_LABELS[basis.effectiveness_status] ??
+        String(basis.effectiveness_status);
+      legalBasisLines.push(
+        `• **${escapeTeamsMarkdown(num)}** (${escapeTeamsMarkdown(st)}) — ${escapeTeamsMarkdown(truncatePlainText(title, 80))}`
+      );
+    }
+  } else if (template.legal_basis_doc_number) {
+    legalBasisLines.push(
+      `• **${escapeTeamsMarkdown(redactSecrets(template.legal_basis_doc_number, secrets))}**`
+    );
+  }
+  if (legalBasisLines.length > 0) {
+    body.push({
+      type: "TextBlock",
+      text: `📜 **Căn cứ pháp lý:**\n\n${legalBasisLines.join("\n\n")}`,
+      wrap: true,
+      separator: true,
+    });
+  }
+
+  if (Array.isArray(template.placeholders) && template.placeholders.length > 0) {
+    const shown = template.placeholders
+      .slice(0, 12)
+      .map(
+        (p) =>
+          `\`${escapeTeamsCode(truncatePlainText(redactSecrets(p, secrets), 60))}\``
+      );
+    const overflow =
+      template.placeholders.length > 12
+        ? ` *(+${template.placeholders.length - 12} trường khác)*`
+        : "";
+    body.push({
+      type: "TextBlock",
+      text: `📝 **Trường cần điền (Placeholders):** ${shown.join(", ")}${overflow}`,
+      wrap: true,
+      separator: true,
+    });
+  }
+
+  if (
+    Array.isArray(template.compliance_notes) &&
+    template.compliance_notes.length > 0
+  ) {
+    const noteLines = template.compliance_notes
+      .slice(0, 5)
+      .map(
+        (n) =>
+          `• ${escapeTeamsMarkdown(truncatePlainText(redactSecrets(n, secrets), 180))}`
+      );
+    body.push({
+      type: "TextBlock",
+      text: `⚠️ **Lưu ý tuân thủ (Compliance notes):**\n\n${noteLines.join("\n\n")}`,
+      wrap: true,
+      color: "warning",
+      separator: true,
+    });
+  }
+
+  body.push(disclaimerBlock());
+
+  const docxUrl = resolveDocxDownloadUrl(
+    template.docx_download_path,
+    apiBaseUrl
+  );
+  const officialDownloadUrl = sanitizeOfficialGovDownloadUrl(
+    template.download_url
+  );
+  const officialSourceUrl = sanitizeOfficialGovDownloadUrl(template.source_url);
+  const luatUrl = buildLuatAppUrl(
+    redactSecrets(
+      template.reader_node_uri ||
+        template.legal_basis_doc_uri ||
+        template.legal_basis_doc_number ||
+        template.title,
+      secrets
+    )
+  );
+
+  const actions: Array<AdaptiveCardOpenUrlAction | null> = [
+    docxUrl ? makeOpenUrlAction("⬇️ Tải hợp đồng .docx", docxUrl) : null,
+    officialDownloadUrl
+      ? makeOpenUrlAction("📥 Tải biểu mẫu chính thức", officialDownloadUrl)
+      : null,
+    officialSourceUrl
+      ? makeOpenUrlAction("🏛️ Nguồn cổng chính thức", officialSourceUrl)
+      : null,
+    makeOpenUrlAction("Xem trên Luat.app", luatUrl),
+  ];
+
+  return wrapTeamsAdaptiveCard(body, actions);
+}
+
 /**
  * Renders a `CommandOutcome` as a Microsoft Teams Adaptive Card v1.4 message payload.
  */
 export function renderTeamsCommandCard(
   outcome: CommandOutcome,
-  secrets: ReadonlyArray<string | undefined> = []
+  secrets: ReadonlyArray<string | undefined> = [],
+  apiBaseUrl: string = DEFAULT_LAW_BASE_URL
 ): TeamsMessagePayload {
   let payload: TeamsMessagePayload;
 
@@ -460,6 +909,8 @@ export function renderTeamsCommandCard(
               "• `/tra <nội dung>` — Tìm kiếm văn bản & trích dẫn có đối chiếu hiệu lực",
               "• `/hieuluc <doc_uri_hoặc_số_hiệu> [YYYY-MM-DD]` — Kiểm tra hiệu lực theo Canonical URI (`vn/...`) hoặc số hiệu",
               "• `/xacminh <trích dẫn>` — Xác minh trích dẫn điều khoản, chống suy diễn (hỗ trợ `trích dẫn | nhận định`)",
+              "• `/bieumau <từ_khóa_hoặc_mã>` — Tra cứu & xem biểu mẫu pháp lý chính thức",
+              "• `/hopdong <từ_khóa_hoặc_curated:slug>` — Tra cứu hợp đồng mẫu chuẩn hóa & tải `.docx`",
               "• `/help` — Xem hướng dẫn sử dụng",
             ].join("\n\n"),
             wrap: true,
@@ -471,6 +922,8 @@ export function renderTeamsCommandCard(
               "• `@LuatBot /tra hóa đơn điện tử khởi tạo từ máy tính tiền`",
               "• `@LuatBot /hieuluc vn/nd/2020/123-nd-cp/art-10/cl-2 2026-07-01`",
               "• `@LuatBot /xacminh Điều 10 123/2020/NĐ-CP | Hóa đơn điện tử phải có chữ ký số`",
+              "• `@LuatBot /bieumau đăng ký doanh nghiệp` hoặc `@LuatBot /bieumau proc:1.000123-mau-01`",
+              "• `@LuatBot /hopdong lao động` hoặc `@LuatBot /hopdong curated:hop-dong-lao-dong`",
             ].join("\n\n"),
             wrap: true,
             separator: true,
@@ -496,7 +949,7 @@ export function renderTeamsCommandCard(
           },
           {
             type: "TextBlock",
-            text: "Hãy dùng lệnh `/tra <nội dung>`, `/hieuluc <uri_hoặc_số_hiệu> [YYYY-MM-DD]`, hoặc `/xacminh <trích dẫn>`. Nhắn `/help` để xem ví dụ.",
+            text: "Hãy dùng lệnh `/tra <nội dung>`, `/hieuluc <uri_hoặc_số_hiệu> [YYYY-MM-DD]`, `/xacminh <trích dẫn>`, `/bieumau <từ_khóa_hoặc_mã>`, hoặc `/hopdong <từ_khóa_hoặc_curated:slug>`. Nhắn `/help` để xem ví dụ.",
             wrap: true,
           },
           disclaimerBlock(),
@@ -512,6 +965,10 @@ export function renderTeamsCommandCard(
           "**Cách dùng `/hieuluc`:** Nhập Canonical URI (`vn/...`) hoặc số hiệu văn bản (có thể kèm ngày `YYYY-MM-DD`).\n\nVí dụ: `/hieuluc vn/nd/2020/123-nd-cp/art-10/cl-2 2026-07-01`",
         xacminh:
           "**Cách dùng `/xacminh`:** Nhập số hiệu văn bản / điều khoản hoặc ngăn cách bằng dấu `|` để kiểm chứng nhận định.\n\nVí dụ: `/xacminh Điều 10 123/2020/NĐ-CP | Hóa đơn điện tử phải có chữ ký số`",
+        bieumau:
+          "**Cách dùng `/bieumau`:** Nhập từ khóa tìm kiếm hoặc mã biểu mẫu (`proc:...`, `app:...`, `curated:...`).\n\nVí dụ: `/bieumau đăng ký doanh nghiệp` hoặc `/bieumau proc:1.000123-mau-01`",
+        hopdong:
+          "**Cách dùng `/hopdong`:** Nhập từ khóa hợp đồng hoặc mã `curated:<slug>`.\n\nVí dụ: `/hopdong lao động` hoặc `/hopdong curated:hop-dong-lao-dong`",
       };
       payload = wrapTeamsAdaptiveCard([
         {
@@ -577,7 +1034,7 @@ export function renderTeamsCommandCard(
         },
         {
           type: "TextBlock",
-          text: `Lệnh \`${escapeTeamsCode(safeCmd)}\` chưa được hỗ trợ. Vui lòng dùng \`/tra\`, \`/hieuluc\`, \`/xacminh\` hoặc \`/help\`.`,
+          text: `Lệnh \`${escapeTeamsCode(safeCmd)}\` chưa được hỗ trợ. Vui lòng dùng \`/tra\`, \`/hieuluc\`, \`/xacminh\`, \`/bieumau\`, \`/hopdong\` hoặc \`/help\`.`,
           wrap: true,
         },
         disclaimerBlock(),
@@ -850,6 +1307,69 @@ export function renderTeamsCommandCard(
               ),
             ]
           : []
+      );
+      break;
+    }
+
+    case "template_list": {
+      const safeQuery = redactSecrets(outcome.query, secrets);
+      const { result, command } = outcome;
+      const luatSearchUrl = buildLuatAppUrl(safeQuery);
+      const isContract = command === "hopdong";
+      const body: AdaptiveCardElement[] = [
+        {
+          type: "TextBlock",
+          text: escapeTeamsMarkdown(
+            truncatePlainText(
+              isContract
+                ? `📑 Hợp đồng mẫu chuẩn hóa: ${safeQuery}`
+                : `📄 Biểu mẫu pháp lý: ${safeQuery}`,
+              120
+            )
+          ),
+          wrap: true,
+          weight: "bolder",
+          size: "medium",
+        },
+        {
+          type: "FactSet",
+          facts: [
+            { title: "Mốc thời gian", value: result.as_of_date },
+            {
+              title: "Tổng kết quả",
+              value: `${result.pagination.total_items} ${isContract ? "hợp đồng mẫu" : "biểu mẫu"}`,
+            },
+          ],
+        },
+      ];
+
+      if (result.items.length === 0) {
+        body.push({
+          type: "TextBlock",
+          text: `${isContract ? "Không tìm thấy hợp đồng mẫu phù hợp" : "Không tìm thấy biểu mẫu phù hợp"}. Tra cứu thêm tại ${formatTeamsLink(luatSearchUrl, "luat.app")}.`,
+          wrap: true,
+        });
+      } else {
+        for (const [idx, item] of result.items.slice(0, 5).entries()) {
+          body.push(
+            formatTemplateItemContainer(item, idx, apiBaseUrl, secrets)
+          );
+        }
+      }
+
+      body.push(disclaimerBlock());
+      payload = wrapTeamsAdaptiveCard(body, [
+        makeOpenUrlAction("Xem thêm trên Luat.app", luatSearchUrl),
+      ]);
+      break;
+    }
+
+    case "template_detail": {
+      payload = renderTemplateDetailCard(
+        outcome.template,
+        outcome.command,
+        apiBaseUrl,
+        secrets
       );
       break;
     }

@@ -48,6 +48,7 @@ export interface DiscordBotServerOptions {
   verifyWebhookSignature: VerifyWebhookSignatureFn;
   discordPublicKey: string;
   lawClient: LawApiClient;
+  apiBaseUrl?: string;
   discordSender?: DiscordWebhookSender;
   discordInteractionsPath?: string;
   dosLegalWebhookPath?: string;
@@ -97,6 +98,7 @@ export function createDiscordBotServerHandler(
   const handleDiscord = createDiscordInteractionHandler({
     publicKeyHex: options.discordPublicKey,
     lawClient: options.lawClient,
+    apiBaseUrl: options.apiBaseUrl,
     maxBodyBytes,
     toleranceSeconds: options.toleranceSeconds,
     nowSeconds: options.nowSeconds,
@@ -301,6 +303,7 @@ async function main(): Promise<void> {
       verifyWebhookSignature: sdk.verifyWebhookSignature,
       discordPublicKey: config.discordPublicKey,
       lawClient,
+      apiBaseUrl: config.dosLawBaseUrl,
       discordSender,
       discordInteractionsPath: config.discordInteractionsPath,
       dosLegalWebhookPath: config.dosLegalWebhookPath,

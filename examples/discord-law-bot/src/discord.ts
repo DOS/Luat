@@ -43,7 +43,7 @@ const ALLOWED_DISCORD_WEBHOOK_HOSTS = new Set([
 const ED25519_SPKI_PREFIX = Buffer.from("302a300506032b6570032100", "hex");
 
 /**
- * Application Command definition for registering `/luat` (`tra`, `hieuluc`, `xacminh`, `help`)
+ * Application Command definition for registering `/luat` (`tra`, `hieuluc`, `xacminh`, `bieumau`, `hopdong`, `help`)
  * with Discord's Slash Commands API.
  */
 export const DISCORD_LUAT_COMMAND_DEFINITION = {
@@ -103,6 +103,32 @@ export const DISCORD_LUAT_COMMAND_DEFINITION = {
       ],
     },
     {
+      name: "bieumau",
+      description: "Tìm kiếm hoặc xem chi tiết biểu mẫu pháp lý chính thức",
+      type: 1,
+      options: [
+        {
+          name: "query",
+          description: "Từ khóa hoặc mã biểu mẫu (proc:..., app:..., curated:...)",
+          type: 3,
+          required: true,
+        },
+      ],
+    },
+    {
+      name: "hopdong",
+      description: "Tìm kiếm hoặc xem chi tiết hợp đồng mẫu chuẩn hóa (.docx)",
+      type: 1,
+      options: [
+        {
+          name: "query",
+          description: "Từ khóa hợp đồng hoặc mã curated:<slug>",
+          type: 3,
+          required: true,
+        },
+      ],
+    },
+    {
       name: "help",
       description: "Xem hướng dẫn các lệnh /luat",
       type: 1,
@@ -157,6 +183,7 @@ export interface DiscordWebhookSenderOptions {
 export interface DiscordInteractionHandlerOptions {
   publicKeyHex: string;
   lawClient: LawApiClient;
+  apiBaseUrl?: string;
   maxBodyBytes?: number;
   toleranceSeconds?: number;
   nowSeconds?: () => number;
@@ -523,6 +550,49 @@ export function extractDiscordCommandInput(
       };
     }
 
+    case "bieumau": {
+      const query =
+        getStringOption(leafOptions, [
+          "query",
+          "id",
+          "template_id",
+          "bieu_mau",
+          "q",
+          "text",
+        ]) ??
+        getStringOption(leafOptions, [
+          ...leafOptions
+            .filter((o) => typeof o.value === "string")
+            .map((o) => (o.name ?? "").toLowerCase()),
+        ]) ??
+        "";
+      return {
+        parsed: { command: "bieumau", args: query, recognized: true },
+      };
+    }
+
+    case "hopdong": {
+      const query =
+        getStringOption(leafOptions, [
+          "query",
+          "id",
+          "template_id",
+          "slug",
+          "hop_dong",
+          "q",
+          "text",
+        ]) ??
+        getStringOption(leafOptions, [
+          ...leafOptions
+            .filter((o) => typeof o.value === "string")
+            .map((o) => (o.name ?? "").toLowerCase()),
+        ]) ??
+        "";
+      return {
+        parsed: { command: "hopdong", args: query, recognized: true },
+      };
+    }
+
     default:
       return {
         parsed: {
@@ -542,6 +612,7 @@ export async function handleDiscordSlashInteraction(
   interaction: DiscordInteractionPayload,
   options: {
     lawClient: LawApiClient;
+    apiBaseUrl?: string;
     getTodayIsoDate?: () => string;
     secrets?: ReadonlyArray<string | undefined>;
     onError?: (redactedMessage: string) => void;
@@ -556,7 +627,11 @@ export async function handleDiscordSlashInteraction(
     onError: options.onError,
     logPrefix: "[discord-law-bot]",
   });
-  return renderDiscordCommandResponse(outcome, options.secrets);
+  return renderDiscordCommandResponse(
+    outcome,
+    options.secrets,
+    options.apiBaseUrl
+  );
 }
 
 function buildDiscordFollowupEndpoints(
@@ -674,6 +749,7 @@ export function createDiscordInteractionHandler(
       const allSecrets = [...secrets, interaction.token];
       void handleDiscordSlashInteraction(interaction, {
         lawClient: options.lawClient,
+        apiBaseUrl: options.apiBaseUrl,
         getTodayIsoDate: options.getTodayIsoDate,
         secrets: allSecrets,
         onError: options.onError,
@@ -752,6 +828,7 @@ export function createDiscordInteractionHandler(
     try {
       const workPromise = handleDiscordSlashInteraction(interaction, {
         lawClient: options.lawClient,
+        apiBaseUrl: options.apiBaseUrl,
         getTodayIsoDate: options.getTodayIsoDate,
         secrets,
         onError: options.onError,

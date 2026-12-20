@@ -2,7 +2,7 @@
 
 > **Language / Ngôn ngữ:** English | [Tiếng Việt](./README.vi.md)
 
-Zero-dependency (beyond `@dos.ai/law` and Node 22+ built-ins `node:http`, `node:crypto`, and `fetch`) Microsoft Teams Outgoing Webhook bot (`/tra`, `/hieuluc`, `/xacminh`, `/help`) and DOS Legal Watch webhook alert starter returning **Adaptive Card v1.4 JSON**, powered by **[DOS Legal Core API (`https://api.dos.ai/v1/law`)](https://luat.app/api-mcp)** and **[Luat.app](https://luat.app)**.
+Zero-dependency (beyond `@dos.ai/law` and Node 22+ built-ins `node:http`, `node:crypto`, and `fetch`) Microsoft Teams Outgoing Webhook bot (`/tra`, `/hieuluc`, `/xacminh`, `/bieumau`, `/hopdong`, `/help`) and DOS Legal Watch webhook alert starter returning **Adaptive Card v1.4 JSON**, powered by **[DOS Legal Core API (`https://api.dos.ai/v1/law`)](https://luat.app/api-mcp)** and **[Luat.app](https://luat.app)**.
 
 > **Security:** Never commit real `TEAMS_OUTGOING_HMAC_SECRET`, `TEAMS_WEBHOOK_URL`, `DOS_API_KEY` (`dos_sk_...`), or `DOS_LEGAL_WEBHOOK_SECRET` values. Every endpoint is **fail-closed**, verifies signatures in constant time (`crypto.timingSafeEqual`), enforces **±5-minute replay protection** on Legal Watch webhooks, blocks SSRF on outbound Teams webhooks (`redirect: "error"` + official Microsoft Teams / Power Automate host allowlist), and caps HTTP bodies at **1 MiB**.
 
@@ -24,6 +24,8 @@ Zero-dependency (beyond `@dos.ai/law` and Node 22+ built-ins `node:http`, `node:
 | `/tra <query>` | `client.searchLaws({ query, limit: 5 })` | Hybrid Vietnamese legal search with Canonical URI, `https://luat.app` Action button, official source URL, and effectiveness status |
 | `/hieuluc <doc_uri_or_number> [YYYY-MM-DD]` | `checkEffectiveness` (or `verifyCitation` → `checkEffectiveness`) | Deterministic point-in-time legal effectiveness check for `vn/...` Canonical URIs or raw citations (`123/2020/NĐ-CP`) |
 | `/xacminh <citation>` | `client.verifyCitation(...)` | Anti-hallucination citation verifier (`supported`, `partially_supported`, `contradicted`, `expired`, `not_found`); supports `citation \| claim` syntax |
+| `/bieumau <query\|id>` | `listTemplates` / `getTemplate` (`GET /v1/law/templates`) | Searches official Vietnamese legal forms (`proc:...`, `app:...`, `curated:...`) or renders Adaptive Card v1.4 detail; strictly sanitizes external `download_url`/`source_url` to HTTPS `*.gov.vn`, `vbpl.vn`, or `quochoi.vn` (default port, no userinfo/control chars) |
+| `/hopdong <query\|curated:<slug>>` | `listTemplates({ source_type: "curated_contract" })` / `getTemplate` | Searches or inspects curated Vietnamese contract templates, showing placeholders, compliance notes, and an `Action.OpenUrl` `.docx` download button only when `docx_download_path` matches `/v1/law/templates/curated:<slug>/docx` pinned to the configured API origin |
 
 ---
 
