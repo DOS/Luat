@@ -1,0 +1,76 @@
+# Tự động hóa No-Code, Bảng tính & GitHub Actions
+
+Không cần viết backend riêng — đội ngũ pháp chế, kế toán, vận hành và DevOps có thể nhúng **DOS Legal Core** trực tiếp vào quy trình làm việc qua **4 nhóm nền tảng No-Code**, **Google Sheets / Excel Office Scripts** và **3 GitHub Actions tái sử dụng**.
+
+***
+
+## 1. 4 Nền tảng Tự động hóa No-Code / Low-Code
+
+Toàn bộ mẫu workflow sẵn sàng import (JSON/YAML) nằm trong [`workflows/`](../../../../workflows):
+
+| Nền tảng           | Thư mục mẫu                                                                                             | Kịch bản phổ biến                                                                                                                                    |
+| ------------------ | ------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **n8n**            | [`workflows/n8n/`](../../../../workflows/n8n)                                                           | Nhận Legal Watch webhook (xác minh `HMAC-SHA256`), đánh giá tác động quy định và gửi cảnh báo sang Slack/Telegram/Email; kiểm tra rủi ro MST định kỳ |
+| **Make.com**       | [`workflows/make/`](../../../../workflows/make)                                                         | Tự động kiểm tra rủi ro hóa đơn đầu vào khi có chứng từ mới từ Drive/Email, định tuyến `HOLD` về Kế toán trưởng                                      |
+| **Zapier**         | [`workflows/zapier/`](../../../../workflows/zapier)                                                     | Code Steps zero-dep kiểm chứng trích dẫn luật, tra cứu MST khách hàng mới trên CRM và đồng bộ bảng theo dõi                                          |
+| **Dify & Flowise** | [`workflows/dify/`](../../../../workflows/dify) · [`workflows/flowise/`](../../../../workflows/flowise) | Xây dựng Chatbot Pháp chế nội bộ có công cụ tra cứu luật song thời, kiểm chứng trích dẫn chống bịa đặt và tra cứu Án lệ TANDTC                       |
+
+***
+
+## 2. Bảng tính không cần lập trình (Google Sheets & Excel)
+
+### Google Sheets (`examples/google-sheets/`)
+
+Cài đặt tập lệnh Apps Script từ [`examples/google-sheets/`](../../../../examples/google-sheets) để dùng ngay các hàm công thức pháp lý ngay trong ô bảng tính:
+
+* `=LUAT_TRA_CUU(query, domains, limit)` — tra cứu văn bản qua `POST /v1/law/search` (`domains` tùy chọn cách nhau bởi dấu phẩy, vd `"tax,einvoice"`; `limit` tùy chọn `1..50`, mặc định `3`).
+* `=LUAT_HIEU_LUC(uriOrCitation, asOfDate)` — kiểm tra hiệu lực theo ngày qua `POST /v1/law/effectiveness` (`asOfDate` tùy chọn `YYYY-MM-DD`, mặc định hôm nay), trả về `Còn hiệu lực` / `Hết hiệu lực` / `Sửa đổi một phần` / `Chưa có hiệu lực`.
+* `=LUAT_XAC_MINH(citation, asOfDate)` — xác minh trích dẫn hợp đồng hàng loạt qua `POST /v1/law/citations/verify` (`asOfDate` tùy chọn `YYYY-MM-DD`).
+
+### Microsoft Excel Office Scripts (`examples/excel-office-scripts/`)
+
+Sử dụng `dos-law-excel.osts` kết hợp **Power Automate** tại [`examples/excel-office-scripts/`](../../../../examples/excel-office-scripts) để kiểm tra bảng kê hóa đơn đầu vào và danh sách MST nhà cung cấp trực tiếp trong Microsoft 365 Excel.
+
+***
+
+## 3. 3 Reusable GitHub Actions (`actions/`)
+
+Đưa kiểm toán pháp lý, theo dõi biến động luật và cổng kiểm soát rủi ro nhà cung cấp thẳng vào quy trình CI/CD trên GitHub (quyền hạn tối thiểu _least-privilege_):
+
+| GitHub Action            | Thư mục                                                                 | Chức năng chính                                                                                                                                                                                                                                   |
+| ------------------------ | ----------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **`audit-citations`**    | [`actions/audit-citations/`](../../../../actions/audit-citations)       | Quét tài liệu Markdown, hợp đồng mẫu, chính sách nội bộ trên Pull Request để phát hiện trích dẫn luật sai cú pháp Canonical URI hoặc đã hết hiệu lực (hỗ trợ chế độ offline & live)                                                               |
+| **`legal-watch-digest`** | [`actions/legal-watch-digest/`](../../../../actions/legal-watch-digest) | Chạy định kỳ theo lịch cron để tổng hợp biến động văn bản pháp luật đang theo dõi & Án lệ TANDTC mới, tự động mở GitHub Issue / báo cáo tóm tắt cho đội Pháp chế                                                                                  |
+| **`vendor-risk-gate`**   | [`actions/vendor-risk-gate/`](../../../../actions/vendor-risk-gate)     | Cổng kiểm soát **fail-closed** cho danh sách MST nhà cung cấp / hóa đơn trên PR — tự động chặn (`HOLD`) khi phát hiện MST rủi ro `HIGH`/`CRITICAL` hoặc `UNVERIFIED`, giữ nguyên trạng thái `issued_before_notice` kèm checklist hồ sơ giải trình |
+
+### Ví dụ nhanh: Bật `audit-citations` trên Pull Request
+
+```yaml
+name: Legal Citation Audit
+on: [pull_request]
+
+permissions:
+  contents: read
+
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: DOS/Luat/actions/audit-citations@v0.18.0
+        with:
+          paths: "docs/"
+          api-key: ${{ secrets.DOS_API_KEY }}
+          require-live: "true"
+```
+
+> **Kiểm tra sớm ngay trên máy trước khi push:** Kết hợp thêm [Pre-commit Hook `dos-law-audit-citations`](../dac-ta-ky-thuat-and-van-hanh-production/pre-commit.md) để phát hiện trích dẫn lỗi ngay tại thời điểm `git commit`.
+
+***
+
+## Tài liệu liên quan
+
+* [ERP Việt Nam, 5 Chat Bot & IDE](erp-bots-ide.md)
+* [Kiểm tra rủi ro Doanh nghiệp & Hóa đơn](../huong-dan-luat.app-nguoi-dung-and-doanh-nghiep/rui-ro-doanh-nghiep-hoa-don.md)
+* [Pre-commit Hook kiểm toán trích dẫn](../dac-ta-ky-thuat-and-van-hanh-production/pre-commit.md)
+* [REST API v1 & OpenAPI 3.1.0](rest-api-v1.md)
