@@ -1,12 +1,15 @@
 package doslaw
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"reflect"
 	"strings"
+	"sync/atomic"
 	"testing"
 )
 
@@ -14,6 +17,7 @@ func TestTemplateConstants(t *testing.T) {
 	wantSourceTypes := []TemplateSourceType{
 		TemplateSourceProcedureAttachment,
 		TemplateSourceStatutoryAppendix,
+		TemplateSourceCuratedContract,
 	}
 	if !reflect.DeepEqual(TemplateSourceTypes, wantSourceTypes) {
 		t.Fatalf("TemplateSourceTypes = %v, want %v", TemplateSourceTypes, wantSourceTypes)
@@ -21,11 +25,31 @@ func TestTemplateConstants(t *testing.T) {
 
 	wantSourceFilters := []TemplateSourceFilter{
 		TemplateSourceFilterAll,
+		TemplateSourceFilterCuratedContract,
 		TemplateSourceFilterProcedure,
 		TemplateSourceFilterAppendix,
 	}
 	if !reflect.DeepEqual(TemplateSourceFilters, wantSourceFilters) {
 		t.Fatalf("TemplateSourceFilters = %v, want %v", TemplateSourceFilters, wantSourceFilters)
+	}
+
+	wantLanguages := []TemplateLanguage{
+		TemplateLanguageVI,
+		TemplateLanguageVIEN,
+	}
+	if !reflect.DeepEqual(TemplateLanguages, wantLanguages) {
+		t.Fatalf("TemplateLanguages = %v, want %v", TemplateLanguages, wantLanguages)
+	}
+
+	wantCategories := []CuratedContractCategory{
+		CuratedContractCategoryLaoDongNhanSu,
+		CuratedContractCategoryThuongMaiDichVu,
+		CuratedContractCategoryBatDongSanThue,
+		CuratedContractCategoryDoanhNghiepDauTu,
+		CuratedContractCategoryDanSu,
+	}
+	if !reflect.DeepEqual(CuratedContractCategories, wantCategories) {
+		t.Fatalf("CuratedContractCategories = %v, want %v", CuratedContractCategories, wantCategories)
 	}
 
 	wantStatuses := []TemplateEffectivenessStatus{
@@ -67,6 +91,10 @@ func TestIsValidTemplateID(t *testing.T) {
 		"  proc:A0_b.c-9  ",
 		"app:1",
 		"proc:" + strings.Repeat("a", 191),
+		"curated:a",
+		"curated:hdld-khong-xac-dinh-thoi-han",
+		"  curated:nda-bilingual-vi-en  ",
+		"curated:" + strings.Repeat("a", 120),
 	}
 	for _, id := range valid {
 		if !IsValidTemplateID(id) {
@@ -79,6 +107,15 @@ func TestIsValidTemplateID(t *testing.T) {
 		"   ",
 		"app:",
 		"proc:",
+		"curated:",
+		"curated:HDLD",
+		"curated:hdld--01",
+		"curated:-leading",
+		"curated:trailing-",
+		"curated:has_underscore",
+		"curated:has.dot",
+		"curated:../traversal",
+		"curated:" + strings.Repeat("a", 121),
 		"other:12345",
 		"proc:-leading-hyphen",
 		"app:.leading-dot",
@@ -92,6 +129,72 @@ func TestIsValidTemplateID(t *testing.T) {
 	for _, id := range invalid {
 		if IsValidTemplateID(id) {
 			t.Errorf("IsValidTemplateID(%q) = true, want false", id)
+		}
+	}
+}
+
+func TestIsValidCuratedTemplateIDAndDocxPath(t *testing.T) {
+	validCurated := []string{
+		"curated:a",
+		"curated:hdld-khong-xac-dinh-thoi-han",
+		"  curated:hop-dong-dich-vu-2026  ",
+		"curated:" + strings.Repeat("b", 120), // len = 128
+	}
+	for _, id := range validCurated {
+		if !IsValidCuratedTemplateID(id) {
+			t.Errorf("IsValidCuratedTemplateID(%q) = false, want true", id)
+		}
+	}
+
+	invalidCurated := []string{
+		"",
+		"   ",
+		"curated:",
+		"proc:1.000123-mau-01",
+		"app:vn_tt_2021_80_app-1",
+		"curated:Uppercase",
+		"curated:double--hyphen",
+		"curated:-lead",
+		"curated:trail-",
+		"curated:under_score",
+		"curated:has.dot",
+		"curated:a/b",
+		"curated:../etc",
+		"curated:" + strings.Repeat("b", 121), // len = 129
+	}
+	for _, id := range invalidCurated {
+		if IsValidCuratedTemplateID(id) {
+			t.Errorf("IsValidCuratedTemplateID(%q) = true, want false", id)
+		}
+	}
+
+	validPaths := []string{
+		"/v1/law/templates/curated:a/docx",
+		"/v1/law/templates/curated:hdld-khong-xac-dinh-thoi-han/docx",
+		"/v1/law/templates/curated:" + strings.Repeat("x", 129) + "/docx", // len = 160
+	}
+	for _, p := range validPaths {
+		if !IsValidDocxDownloadPath(p) {
+			t.Errorf("IsValidDocxDownloadPath(%q) = false, want true", p)
+		}
+	}
+
+	invalidPaths := []string{
+		"",
+		" /v1/law/templates/curated:hdld/docx",
+		"/v1/law/templates/curated:hdld/docx\n",
+		"/v1/law/templates/proc:1.000123-mau-01/docx",
+		"/v1/law/templates/app:123/docx",
+		"/v1/law/templates/curated:hdld",
+		"/v1/law/templates/curated:HDLD/docx",
+		"/v1/law/templates/curated:hdld--01/docx",
+		"/v1/templates/curated:hdld/docx",
+		"https://api.dos.ai/v1/law/templates/curated:hdld/docx",
+		"/v1/law/templates/curated:" + strings.Repeat("x", 130) + "/docx", // len = 161
+	}
+	for _, p := range invalidPaths {
+		if IsValidDocxDownloadPath(p) {
+			t.Errorf("IsValidDocxDownloadPath(%q) = true, want false", p)
 		}
 	}
 }
@@ -438,5 +541,178 @@ func TestMCPTemplateTools(t *testing.T) {
 	}
 	if _, err := mcp.GetTemplate(ctx, &GetTemplateInput{ID: "proc:123", AsOfDate: "invalid"}); err == nil {
 		t.Errorf("MCP GetTemplate(invalid as_of_date): expected error, got nil")
+	}
+}
+
+func TestCuratedTemplatesAndDownloadDocx(t *testing.T) {
+	// Raw binary bytes containing PKZIP header + NUL + invalid UTF-8 bytes (0x80, 0xFF, 0xFE)
+	rawDocxBytes := []byte{'P', 'K', 0x03, 0x04, 0x14, 0x00, 0x00, 0x80, 0xFF, 0xFE, 0x00, 'd', 'o', 'c', 'x'}
+
+	var seenRequestURI string
+	var seenAccept string
+	var retryHits atomic.Int32
+
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case r.Method == http.MethodGet && r.URL.Path == "/v1/law/templates":
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = w.Write([]byte(`{
+				"items": [{
+					"id": "curated:hdld-khong-xac-dinh-thoi-han",
+					"title": "Hợp đồng lao động không xác định thời hạn",
+					"form_code": null,
+					"source_type": "curated_contract",
+					"domain": "lao-dong-nhan-su",
+					"issuing_body": null,
+					"legal_basis_doc_uri": "vn/bl/2019/45-2019-qh14",
+					"legal_basis_doc_number": "45/2019/QH14",
+					"effectiveness_status": "valid",
+					"download_url": null,
+					"file_type": "docx",
+					"reader_node_uri": null,
+					"procedure_code": null,
+					"language": "vi",
+					"category": "lao-dong-nhan-su",
+					"summary": "Mẫu HĐLĐ chuẩn theo BLLĐ 2019",
+					"placeholders": ["{{ten_cong_ty}}", "{{ho_ten_nld}}"],
+					"sections": [{"heading": "Điều 1. Công việc", "clauses": ["Mô tả công việc {{cong_viec}}"]}],
+					"curated_legal_bases": [{
+						"doc_uri": "vn/bl/2019/45-2019-qh14",
+						"doc_number": "45/2019/QH14",
+						"title": "Bộ luật Lao động 2019",
+						"articles": "Điều 13, 20, 21",
+						"effective_from": "2021-01-01",
+						"verified_in_corpus": true
+					}],
+					"compliance_notes": ["Kiểm tra mức lương tối thiểu vùng."],
+					"docx_download_path": "/v1/law/templates/curated:hdld-khong-xac-dinh-thoi-han/docx",
+					"updated_at": "2026-12-20T00:00:00Z"
+				}],
+				"pagination": {"page": 1, "limit": 20, "total_items": 1, "total_pages": 1},
+				"as_of_date": "2026-12-20",
+				"filters": {"q": null, "domain": null, "source_type": "curated_contract", "status": "valid"},
+				"counts_by_source": {"all": 5, "curated_contract": 3, "procedure": 1, "appendix": 1},
+				"available_domains": ["lao-dong-nhan-su"]
+			}`))
+		case r.Method == http.MethodGet && r.URL.Path == "/v1/law/templates/curated:hdld-khong-xac-dinh-thoi-han/docx":
+			seenRequestURI = r.RequestURI
+			seenAccept = r.Header.Get("Accept")
+			w.Header().Set("Content-Type", "application/vnd.openxmlformats-officedocument.wordprocessingml.document")
+			w.Header().Set("Content-Disposition", `attachment; filename="hdld-khong-xac-dinh-thoi-han.docx"`)
+			w.Header().Set("X-Request-Id", "req-docx-001")
+			w.WriteHeader(http.StatusOK)
+			_, _ = w.Write(rawDocxBytes)
+		case r.Method == http.MethodGet && r.URL.Path == "/v1/law/templates/curated:bilingual-nda/docx":
+			w.Header().Set("Content-Type", "application/vnd.openxmlformats-officedocument.wordprocessingml.document")
+			w.Header().Set("Content-Disposition", "attachment; filename*=UTF-8''nda-song-ngu%202026.docx")
+			w.Header().Set("X-Request-Id", "req-docx-002")
+			w.WriteHeader(http.StatusOK)
+			_, _ = w.Write(rawDocxBytes)
+		case r.Method == http.MethodGet && r.URL.Path == "/v1/law/templates/curated:retry-once/docx":
+			if retryHits.Add(1) == 1 {
+				w.Header().Set("Content-Type", "application/json")
+				w.Header().Set("Retry-After", "0")
+				w.WriteHeader(http.StatusTooManyRequests)
+				_, _ = w.Write([]byte(`{"error":{"type":"rate_limit_error","code":"RATE_LIMITED","message":"slow down","request_id":"req-429"}}`))
+				return
+			}
+			w.Header().Set("Content-Type", "application/vnd.openxmlformats-officedocument.wordprocessingml.document")
+			w.Header().Set("X-Request-Id", "req-retry-ok")
+			w.WriteHeader(http.StatusOK)
+			_, _ = w.Write(rawDocxBytes)
+		case r.Method == http.MethodGet && r.URL.Path == "/v1/law/templates/curated:missing-template/docx":
+			w.Header().Set("Content-Type", "application/json")
+			w.Header().Set("X-Request-Id", "req-hdr-404")
+			w.WriteHeader(http.StatusNotFound)
+			_, _ = w.Write([]byte(`{"error":{"type":"not_found_error","code":"NOT_FOUND","message":"Curated template not found","request_id":"req-body-404"}}`))
+		default:
+			w.WriteHeader(http.StatusNotFound)
+		}
+	}))
+	defer srv.Close()
+
+	client, err := NewClient("dos_live_test_key", WithBaseURL(srv.URL+"/v1/law"), WithMaxRetries(1), WithRetryDelays(0, 0))
+	if err != nil {
+		t.Fatalf("NewClient: %v", err)
+	}
+	ctx := context.Background()
+
+	// ListTemplates with source_type=curated_contract parses all new structured fields
+	listRes, err := client.ListTemplates(ctx, &ListTemplatesInput{
+		SourceType: TemplateSourceFilterCuratedContract,
+		Status:     TemplateStatusFilterValid,
+	})
+	if err != nil {
+		t.Fatalf("ListTemplates curated_contract: %v", err)
+	}
+	if listRes.CountsBySource == nil || listRes.CountsBySource.CuratedContract != 3 || listRes.CountsBySource.All != 5 {
+		t.Fatalf("unexpected counts_by_source: %+v", listRes.CountsBySource)
+	}
+	if len(listRes.Items) != 1 {
+		t.Fatalf("expected 1 curated item, got %d", len(listRes.Items))
+	}
+	item := listRes.Items[0]
+	if item.SourceType != TemplateSourceCuratedContract ||
+		item.Language == nil || *item.Language != TemplateLanguageVI ||
+		item.Category == nil || *item.Category != "lao-dong-nhan-su" ||
+		item.Summary == nil || *item.Summary == "" ||
+		len(item.Placeholders) != 2 ||
+		len(item.Sections) != 1 || item.Sections[0].Heading != "Điều 1. Công việc" ||
+		len(item.CuratedLegalBases) != 1 || item.CuratedLegalBases[0].VerifiedInCorpus == nil || !*item.CuratedLegalBases[0].VerifiedInCorpus ||
+		len(item.ComplianceNotes) != 1 ||
+		item.DocxDownloadPath == nil || !IsValidDocxDownloadPath(*item.DocxDownloadPath) {
+		t.Fatalf("unexpected curated item fields: %+v", item)
+	}
+
+	// DownloadTemplateDocx preserves raw binary bytes and percent-encodes ':' -> '%3A'
+	dl, err := client.DownloadTemplateDocx(ctx, "  curated:hdld-khong-xac-dinh-thoi-han  ")
+	if err != nil {
+		t.Fatalf("DownloadTemplateDocx: %v", err)
+	}
+	if seenRequestURI != "/v1/law/templates/curated%3Ahdld-khong-xac-dinh-thoi-han/docx" {
+		t.Fatalf("seenRequestURI = %q, want percent-encoded colon", seenRequestURI)
+	}
+	if !strings.Contains(seenAccept, "application/vnd.openxmlformats-officedocument.wordprocessingml.document") {
+		t.Fatalf("Accept header = %q, want docx MIME type", seenAccept)
+	}
+	if !bytes.Equal(dl.Data, rawDocxBytes) {
+		t.Fatalf("raw binary bytes corrupted: got %x, want %x", dl.Data, rawDocxBytes)
+	}
+	if dl.ContentType != "application/vnd.openxmlformats-officedocument.wordprocessingml.document" ||
+		dl.Filename != "hdld-khong-xac-dinh-thoi-han.docx" ||
+		dl.RequestID != "req-docx-001" {
+		t.Fatalf("unexpected docx metadata: %+v", dl)
+	}
+
+	// RFC 5987 filename* decoding
+	dlStar, err := client.DownloadTemplateDocx(ctx, "curated:bilingual-nda")
+	if err != nil {
+		t.Fatalf("DownloadTemplateDocx RFC 5987: %v", err)
+	}
+	if dlStar.Filename != "nda-song-ngu 2026.docx" || dlStar.RequestID != "req-docx-002" {
+		t.Fatalf("unexpected RFC 5987 filename/request_id: %+v", dlStar)
+	}
+
+	// Automatic retry on 429
+	dlRetry, err := client.DownloadTemplateDocx(ctx, "curated:retry-once")
+	if err != nil {
+		t.Fatalf("DownloadTemplateDocx retry: %v", err)
+	}
+	if retryHits.Load() != 2 || !bytes.Equal(dlRetry.Data, rawDocxBytes) || dlRetry.RequestID != "req-retry-ok" {
+		t.Fatalf("unexpected retry outcome: hits=%d dl=%+v", retryHits.Load(), dlRetry)
+	}
+
+	// JSON APIError parsing on 404
+	_, err = client.DownloadTemplateDocx(ctx, "curated:missing-template")
+	var apiErr *APIError
+	if !errors.As(err, &apiErr) || apiErr.StatusCode != http.StatusNotFound || apiErr.Code != ErrCodeNotFound || apiErr.RequestID != "req-body-404" {
+		t.Fatalf("expected structured 404 APIError, got %T %+v", err, err)
+	}
+
+	// Client-side validation rejects non-curated IDs
+	for _, badID := range []string{"", "proc:1.000123-mau-01", "app:vn_tt_2021_80_app-1", "curated:UPPER", "curated:../etc"} {
+		if _, err := client.DownloadTemplateDocx(ctx, badID); err == nil {
+			t.Errorf("DownloadTemplateDocx(%q): expected validation error, got nil", badID)
+		}
 	}
 }

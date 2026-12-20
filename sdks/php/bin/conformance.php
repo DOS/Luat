@@ -258,6 +258,20 @@ function verifyConstants(array &$errors, array $want): void
             'TEMPLATE_FILE_TYPES diverged from expected list'
         );
     }
+    if (isset($want['templateLanguages']) && is_array($want['templateLanguages'])) {
+        checkCondition(
+            $errors,
+            Constants::TEMPLATE_LANGUAGES === array_values($want['templateLanguages']),
+            'TEMPLATE_LANGUAGES diverged from expected list'
+        );
+    }
+    if (isset($want['curatedContractCategories']) && is_array($want['curatedContractCategories'])) {
+        checkCondition(
+            $errors,
+            Constants::CURATED_CONTRACT_CATEGORIES === array_values($want['curatedContractCategories']),
+            'CURATED_CONTRACT_CATEGORIES diverged from expected list'
+        );
+    }
 }
 
 /**
@@ -516,6 +530,7 @@ function verifyRest(
     bool $enableRegulatoryImpact = false,
     bool $enableCaseLaw = false,
     bool $enableTemplates = false,
+    bool $enableCuratedDocx = false,
 ): array
 {
     try {
@@ -976,6 +991,23 @@ function verifyRest(
                 'getTemplateById response shape mismatch'
             );
         }
+        if ($enableCuratedDocx) {
+            checkCondition($errors, Uri::isValidCuratedTemplateId('curated:hdld-khong-xac-dinh-thoi-han') === true, 'Uri::isValidCuratedTemplateId valid id failed');
+            checkCondition($errors, Uri::isValidCuratedTemplateId('proc:1.000123-mau-01') === false, 'Uri::isValidCuratedTemplateId proc id should fail');
+            checkCondition($errors, Uri::isValidTemplateId('curated:hdld-khong-xac-dinh-thoi-han') === true, 'Uri::isValidTemplateId valid curated id failed');
+            checkCondition($errors, Uri::isValidDocxDownloadPath('/v1/law/templates/curated:hdld-khong-xac-dinh-thoi-han/docx') === true, 'Uri::isValidDocxDownloadPath valid path failed');
+            checkCondition($errors, Uri::isValidDocxDownloadPath('/v1/law/templates/proc:1.000123-mau-01/docx') === false, 'Uri::isValidDocxDownloadPath proc path should fail');
+
+            $docx = $client->downloadTemplateDocx('curated:hdld-khong-xac-dinh-thoi-han');
+            checkCondition(
+                $errors,
+                is_string($docx['data'] ?? null) &&
+                    strlen($docx['data']) >= 4 &&
+                    str_starts_with($docx['data'], "PK\x03\x04") &&
+                    str_contains(strtolower((string) ($docx['content_type'] ?? '')), 'wordprocessingml.document'),
+                'downloadTemplateDocx response shape or PKZIP signature mismatch'
+            );
+        }
     } catch (\Throwable $e) {
         $errors[] = 'REST conformance exception: ' . $e->getMessage();
         return [];
@@ -1024,6 +1056,9 @@ function verifyRest(
         $expectedRoutes[] = ['GET', '/v1/law/templates', false];
         $expectedRoutes[] = ['GET', '/v1/law/templates/proc%3A1.000123-mau-01', false];
     }
+    if ($enableCuratedDocx) {
+        $expectedRoutes[] = ['GET', '/v1/law/templates/curated%3Ahdld-khong-xac-dinh-thoi-han/docx', false];
+    }
 
     checkCondition(
         $errors,
@@ -1054,7 +1089,15 @@ function verifyRest(
             }
         }
         checkCondition($errors, ($req['headers']['authorization'] ?? '') === $wantAuth, sprintf('REST route[%d] Authorization mismatch', $i));
-        checkCondition($errors, ($req['headers']['accept'] ?? '') === 'application/json', sprintf('REST route[%d] Accept mismatch', $i));
+        if (str_ends_with($req['path'], '/docx')) {
+            checkCondition(
+                $errors,
+                str_contains($req['headers']['accept'] ?? '', 'application/vnd.openxmlformats-officedocument.wordprocessingml.document'),
+                sprintf('REST route[%d] Accept mismatch for docx', $i)
+            );
+        } else {
+            checkCondition($errors, ($req['headers']['accept'] ?? '') === 'application/json', sprintf('REST route[%d] Accept mismatch', $i));
+        }
         checkCondition($errors, ($req['headers']['user-agent'] ?? '') === $wantUA, sprintf('REST route[%d] User-Agent mismatch', $i));
     }
 
@@ -1346,6 +1389,7 @@ $enableBusinessRisk = !empty($cfg['enableBusinessRisk']);
 $enableRegulatoryImpact = !empty($cfg['enableRegulatoryImpact']);
 $enableCaseLaw = !empty($cfg['enableCaseLaw']);
 $enableTemplates = !empty($cfg['enableTemplates']);
+$enableCuratedDocx = !empty($cfg['enableCuratedDocx']);
 
 if (!empty($modes['all']) || !empty($modes['constants'])) {
     if (isset($cfg['constants']) && is_array($cfg['constants'])) {
@@ -1381,7 +1425,7 @@ if (!empty($modes['all']) || !empty($modes['hmac'])) {
 if (!empty($modes['all']) || !empty($modes['rest'])) {
     if (!empty($cfg['restBaseUrl'])) {
         $executed++;
-        $out['restRoutes'] = verifyRest($errors, (string) $cfg['restBaseUrl'], (string) ($cfg['restApiKey'] ?? ''), $enableBusinessRisk, $enableRegulatoryImpact, $enableCaseLaw, $enableTemplates);
+        $out['restRoutes'] = verifyRest($errors, (string) $cfg['restBaseUrl'], (string) ($cfg['restApiKey'] ?? ''), $enableBusinessRisk, $enableRegulatoryImpact, $enableCaseLaw, $enableTemplates, $enableCuratedDocx);
     } elseif (empty($modes['all'])) {
         $errors[] = 'rest mode requested without restBaseUrl input';
     }

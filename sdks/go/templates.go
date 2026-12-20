@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"mime"
 	"net/http"
 	"net/url"
 	"regexp"
@@ -14,15 +15,19 @@ import (
 )
 
 const (
-	minTemplateIDBytes       = 5
-	maxTemplateIDBytes       = 200
-	maxTemplateQueryRunes    = 200
-	maxTemplateDomainRunes   = 160
-	minTemplatePage          = 1
-	maxTemplatePage          = 1000
-	minTemplateLimit         = 1
-	maxTemplateLimit         = 100
-	maxTemplateDownloadBytes = 2048
+	minTemplateIDBytes        = 5
+	maxTemplateIDBytes        = 200
+	minCuratedTemplateIDBytes = 9
+	maxCuratedTemplateIDBytes = 128
+	maxDocxDownloadPathBytes  = 160
+	maxTemplateQueryRunes     = 200
+	maxTemplateDomainRunes    = 160
+	minTemplatePage           = 1
+	maxTemplatePage           = 1000
+	minTemplateLimit          = 1
+	maxTemplateLimit          = 100
+	maxTemplateDownloadBytes  = 2048
+	docxAcceptHeader          = "application/vnd.openxmlformats-officedocument.wordprocessingml.document, application/json"
 )
 
 // TemplateSourceType identifies where an official legal template originates.
@@ -31,28 +36,66 @@ type TemplateSourceType string
 const (
 	TemplateSourceProcedureAttachment TemplateSourceType = "procedure_attachment"
 	TemplateSourceStatutoryAppendix   TemplateSourceType = "statutory_appendix"
+	TemplateSourceCuratedContract     TemplateSourceType = "curated_contract"
 )
 
-// TemplateSourceTypes lists all 2 canonical TemplateSourceType values.
+// TemplateSourceTypes lists all 3 canonical TemplateSourceType values.
 var TemplateSourceTypes = []TemplateSourceType{
 	TemplateSourceProcedureAttachment,
 	TemplateSourceStatutoryAppendix,
+	TemplateSourceCuratedContract,
 }
 
 // TemplateSourceFilter selects the template source category when searching templates.
 type TemplateSourceFilter string
 
 const (
-	TemplateSourceFilterAll       TemplateSourceFilter = "all"
-	TemplateSourceFilterProcedure TemplateSourceFilter = "procedure"
-	TemplateSourceFilterAppendix  TemplateSourceFilter = "appendix"
+	TemplateSourceFilterAll             TemplateSourceFilter = "all"
+	TemplateSourceFilterCuratedContract TemplateSourceFilter = "curated_contract"
+	TemplateSourceFilterProcedure       TemplateSourceFilter = "procedure"
+	TemplateSourceFilterAppendix        TemplateSourceFilter = "appendix"
 )
 
-// TemplateSourceFilters lists all 3 canonical TemplateSourceFilter values.
+// TemplateSourceFilters lists all 4 canonical TemplateSourceFilter values.
 var TemplateSourceFilters = []TemplateSourceFilter{
 	TemplateSourceFilterAll,
+	TemplateSourceFilterCuratedContract,
 	TemplateSourceFilterProcedure,
 	TemplateSourceFilterAppendix,
+}
+
+// TemplateLanguage identifies the language edition of a curated contract template.
+type TemplateLanguage string
+
+const (
+	TemplateLanguageVI   TemplateLanguage = "vi"
+	TemplateLanguageVIEN TemplateLanguage = "vi-en"
+)
+
+// TemplateLanguages lists all 2 canonical TemplateLanguage values.
+var TemplateLanguages = []TemplateLanguage{
+	TemplateLanguageVI,
+	TemplateLanguageVIEN,
+}
+
+// CuratedContractCategory classifies the legal practice category of a curated contract template.
+type CuratedContractCategory string
+
+const (
+	CuratedContractCategoryLaoDongNhanSu    CuratedContractCategory = "lao-dong-nhan-su"
+	CuratedContractCategoryThuongMaiDichVu  CuratedContractCategory = "thuong-mai-dich-vu"
+	CuratedContractCategoryBatDongSanThue   CuratedContractCategory = "bat-dong-san-thue"
+	CuratedContractCategoryDoanhNghiepDauTu CuratedContractCategory = "doanh-nghiep-dau-tu"
+	CuratedContractCategoryDanSu            CuratedContractCategory = "dan-su"
+)
+
+// CuratedContractCategories lists all 5 canonical CuratedContractCategory values.
+var CuratedContractCategories = []CuratedContractCategory{
+	CuratedContractCategoryLaoDongNhanSu,
+	CuratedContractCategoryThuongMaiDichVu,
+	CuratedContractCategoryBatDongSanThue,
+	CuratedContractCategoryDoanhNghiepDauTu,
+	CuratedContractCategoryDanSu,
 }
 
 // TemplateEffectivenessStatus classifies the point-in-time legal effectiveness status of a template.
@@ -112,13 +155,16 @@ var TemplateFileTypes = []TemplateFileType{
 }
 
 var (
-	templateIDPattern = regexp.MustCompile(`^(?:proc|app):[A-Za-z0-9][A-Za-z0-9._-]{0,190}$`)
-	dnsLabelPattern   = regexp.MustCompile(`^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$`)
+	templateIDPattern        = regexp.MustCompile(`^(?:proc|app):[A-Za-z0-9][A-Za-z0-9._-]{0,190}$`)
+	curatedTemplateIDPattern = regexp.MustCompile(`^curated:[a-z0-9]+(?:-[a-z0-9]+)*$`)
+	docxDownloadPathPattern  = regexp.MustCompile(`^/v1/law/templates/curated:[a-z0-9]+(?:-[a-z0-9]+)*/docx$`)
+	dnsLabelPattern          = regexp.MustCompile(`^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$`)
 
 	templateSourceFilterSet = map[TemplateSourceFilter]struct{}{
-		TemplateSourceFilterAll:       {},
-		TemplateSourceFilterProcedure: {},
-		TemplateSourceFilterAppendix:  {},
+		TemplateSourceFilterAll:             {},
+		TemplateSourceFilterCuratedContract: {},
+		TemplateSourceFilterProcedure:       {},
+		TemplateSourceFilterAppendix:        {},
 	}
 
 	templateStatusFilterSet = map[TemplateStatusFilter]struct{}{
@@ -129,20 +175,50 @@ var (
 	}
 )
 
-// IsValidTemplateID reports whether id is a valid official legal template ID
-// (trimmed, length 5..200, matching ^(?:proc|app):[A-Za-z0-9][A-Za-z0-9._-]{0,190}$).
+// IsValidCuratedTemplateID reports whether id is a valid curated contract template ID
+// (trimmed, length 9..128, matching ^curated:[a-z0-9]+(?:-[a-z0-9]+)*$).
+func IsValidCuratedTemplateID(id string) bool {
+	trimmed := strings.TrimSpace(id)
+	if len(trimmed) < minCuratedTemplateIDBytes || len(trimmed) > maxCuratedTemplateIDBytes {
+		return false
+	}
+	return curatedTemplateIDPattern.MatchString(trimmed)
+}
+
+// IsValidTemplateID reports whether id is a valid official or curated legal template ID:
+// proc:<id>, app:<version_id> (trimmed, length 5..200) OR curated:<slug> (trimmed, length 9..128).
 func IsValidTemplateID(id string) bool {
 	trimmed := strings.TrimSpace(id)
+	if IsValidCuratedTemplateID(trimmed) {
+		return true
+	}
 	if len(trimmed) < minTemplateIDBytes || len(trimmed) > maxTemplateIDBytes {
 		return false
 	}
 	return templateIDPattern.MatchString(trimmed)
 }
 
+// IsValidDocxDownloadPath reports whether path is a valid curated template .docx download path
+// (length <= 160, matching ^/v1/law/templates/curated:[a-z0-9]+(?:-[a-z0-9]+)*/docx$).
+func IsValidDocxDownloadPath(path string) bool {
+	if len(path) == 0 || len(path) > maxDocxDownloadPathBytes {
+		return false
+	}
+	return docxDownloadPathPattern.MatchString(path)
+}
+
 func validateTemplateID(id, method string) (string, error) {
 	trimmed := strings.TrimSpace(id)
 	if !IsValidTemplateID(trimmed) {
-		return "", fmt.Errorf("doslaw: %s requires a valid template id (proc:... or app:..., %d..%d chars), got %q", method, minTemplateIDBytes, maxTemplateIDBytes, id)
+		return "", fmt.Errorf("doslaw: %s requires a valid template id (proc:..., app:..., or curated:...), got %q", method, id)
+	}
+	return trimmed, nil
+}
+
+func validateCuratedTemplateID(id, method string) (string, error) {
+	trimmed := strings.TrimSpace(id)
+	if !IsValidCuratedTemplateID(trimmed) {
+		return "", fmt.Errorf("doslaw: %s requires a valid curated template id (curated:<slug>, %d..%d chars), got %q", method, minCuratedTemplateIDBytes, maxCuratedTemplateIDBytes, id)
 	}
 	return trimmed, nil
 }
@@ -258,12 +334,39 @@ type TemplateFilters struct {
 
 // TemplateCountsBySource aggregates template counts across source categories.
 type TemplateCountsBySource struct {
-	All       int `json:"all"`
-	Procedure int `json:"procedure"`
-	Appendix  int `json:"appendix"`
+	All             int `json:"all"`
+	CuratedContract int `json:"curated_contract,omitempty"`
+	Procedure       int `json:"procedure"`
+	Appendix        int `json:"appendix"`
 }
 
-// TemplateItem represents a single official legal template or administrative form summary.
+// CuratedLegalBasis represents a statutory legal basis reference attached to a curated contract template.
+type CuratedLegalBasis struct {
+	DocURI           string  `json:"doc_uri"`
+	DocNumber        string  `json:"doc_number"`
+	Title            string  `json:"title"`
+	Articles         *string `json:"articles,omitempty"`
+	EffectiveFrom    *string `json:"effective_from,omitempty"`
+	VerifiedInCorpus *bool   `json:"verified_in_corpus,omitempty"`
+}
+
+// CuratedContractSection represents a structured heading and clause list within a curated contract template.
+type CuratedContractSection struct {
+	Heading string   `json:"heading"`
+	Clauses []string `json:"clauses"`
+}
+
+// TemplateDocxDownload holds the raw OOXML .docx binary payload and response metadata
+// returned by GET /templates/{id}/docx.
+type TemplateDocxDownload struct {
+	Data               []byte
+	ContentType        string
+	ContentDisposition string
+	Filename           string
+	RequestID          string
+}
+
+// TemplateItem represents a single official legal template, administrative form, or curated contract summary.
 type TemplateItem struct {
 	ID                  string                      `json:"id"`
 	Title               string                      `json:"title"`
@@ -280,6 +383,14 @@ type TemplateItem struct {
 	ProcedureCode       *string                     `json:"procedure_code"`
 	ProcedureSlug       *string                     `json:"procedure_slug,omitempty"`
 	ProcedureName       *string                     `json:"procedure_name,omitempty"`
+	Language            *TemplateLanguage           `json:"language,omitempty"`
+	Category            *string                     `json:"category,omitempty"`
+	Summary             *string                     `json:"summary,omitempty"`
+	Placeholders        []string                    `json:"placeholders,omitempty"`
+	Sections            []CuratedContractSection    `json:"sections,omitempty"`
+	CuratedLegalBases   []CuratedLegalBasis         `json:"curated_legal_bases,omitempty"`
+	ComplianceNotes     []string                    `json:"compliance_notes,omitempty"`
+	DocxDownloadPath    *string                     `json:"docx_download_path,omitempty"`
 	UpdatedAt           *string                     `json:"updated_at"`
 }
 
@@ -476,4 +587,42 @@ func (c *Client) GetTemplateByID(ctx context.Context, id string, opts *GetTempla
 // GetTemplate is an alias for GetTemplateByID calling GET /templates/{id}.
 func (c *Client) GetTemplate(ctx context.Context, id string, opts *GetTemplateOptions) (*TemplateDetail, error) {
 	return c.GetTemplateByID(ctx, id, opts)
+}
+
+func parseContentDispositionFilename(headerValue string) string {
+	trimmed := strings.TrimSpace(headerValue)
+	if trimmed == "" {
+		return ""
+	}
+	_, params, err := mime.ParseMediaType(trimmed)
+	if err == nil {
+		if fn := strings.TrimSpace(params["filename"]); fn != "" {
+			return fn
+		}
+	}
+	return ""
+}
+
+// DownloadTemplateDocx calls GET /templates/{id}/docx to download a curated contract template
+// as a raw OOXML .docx binary archive. Strictly validates id as curated:<slug>, percent-encodes
+// id on the wire (curated%3A...), preserves raw binary bytes without UTF-8 decoding, and parses
+// JSON APIError envelopes on non-2xx responses.
+func (c *Client) DownloadTemplateDocx(ctx context.Context, id string) (*TemplateDocxDownload, error) {
+	cleanID, err := validateCuratedTemplateID(id, "DownloadTemplateDocx")
+	if err != nil {
+		return nil, err
+	}
+	path := "/templates/" + encodeTemplatePathID(cleanID) + "/docx"
+	headers, rawBody, err := c.doBinaryRequest(ctx, http.MethodGet, path, nil, docxAcceptHeader, true)
+	if err != nil {
+		return nil, err
+	}
+	contentDisposition := strings.TrimSpace(headers.Get("Content-Disposition"))
+	return &TemplateDocxDownload{
+		Data:               rawBody,
+		ContentType:        strings.TrimSpace(headers.Get("Content-Type")),
+		ContentDisposition: contentDisposition,
+		Filename:           parseContentDispositionFilename(contentDisposition),
+		RequestID:          strings.TrimSpace(headers.Get("X-Request-Id")),
+	}, nil
 }

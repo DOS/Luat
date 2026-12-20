@@ -32,6 +32,7 @@ final class DosLawClient
     private const MAX_IMPACT_DOMAINS = 20;
     private const UUID_PATTERN = '/\A[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\z/i';
     private const ISO_DATE_PATTERN = '/\A([0-9]{4})-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])\z/';
+    private const DOCX_ACCEPT_HEADER = 'application/vnd.openxmlformats-officedocument.wordprocessingml.document, application/json';
 
     private string $apiKey;
     private string $baseUrl;
@@ -453,6 +454,45 @@ final class DosLawClient
     public function getTemplate(string $id, array $options = []): array
     {
         return $this->getTemplateById($id, $options);
+    }
+
+    /**
+     * GET /templates/{id}/docx — Download a curated contract template as a raw OOXML `.docx` binary archive.
+     *
+     * Strictly validates `$id` as `curated:<slug>`, percent-encodes `$id` on the wire (`curated%3A...`),
+     * preserves raw binary bytes without UTF-8 corruption, and parses JSON `LawApiException` on 4xx/5xx.
+     *
+     * @return array{
+     *     data: string,
+     *     content_type: string,
+     *     content_disposition: string,
+     *     filename: ?string,
+     *     request_id: ?string
+     * }
+     */
+    public function downloadTemplateDocx(string $id): array
+    {
+        $cleanId = self::validateCuratedTemplateId($id, 'downloadTemplateDocx');
+        $resp = $this->requestBinary(
+            'GET',
+            '/templates/' . rawurlencode($cleanId) . '/docx',
+            [],
+            self::DOCX_ACCEPT_HEADER,
+            true,
+        );
+        $respHeaders = $resp['headers'];
+        $contentDisposition = $respHeaders['content-disposition'] ?? '';
+        $requestId = isset($respHeaders['x-request-id']) && $respHeaders['x-request-id'] !== ''
+            ? $respHeaders['x-request-id']
+            : null;
+
+        return [
+            'data' => $resp['body'],
+            'content_type' => $respHeaders['content-type'] ?? '',
+            'content_disposition' => $contentDisposition,
+            'filename' => self::parseContentDispositionFilename($contentDisposition),
+            'request_id' => $requestId,
+        ];
     }
 
     /**
@@ -1155,14 +1195,29 @@ final class DosLawClient
     }
 
     /**
-     * Validate and normalize an Official Legal Template ID (`proc:...` or `app:...`).
+     * Validate and normalize an Official or Curated Legal Template ID (`proc:...`, `app:...`, or `curated:...`).
      */
     public static function validateTemplateId(string $id, string $method = 'getTemplateById'): string
     {
         $trimmed = trim($id);
         if (!Uri::isValidTemplateId($trimmed)) {
             throw new \InvalidArgumentException(
-                sprintf('doslaw: %s requires a valid template id (proc:... or app:..., 5..200 chars)', $method)
+                sprintf('doslaw: %s requires a valid template id (proc:..., app:..., or curated:...)', $method)
+            );
+        }
+
+        return $trimmed;
+    }
+
+    /**
+     * Validate and normalize a Curated Contract Template ID (`curated:<slug>`, 9..128 chars).
+     */
+    public static function validateCuratedTemplateId(string $id, string $method = 'downloadTemplateDocx'): string
+    {
+        $trimmed = trim($id);
+        if (!Uri::isValidCuratedTemplateId($trimmed)) {
+            throw new \InvalidArgumentException(
+                sprintf('doslaw: %s requires a valid curated template id (curated:<slug>, 9..128 chars)', $method)
             );
         }
 
@@ -2001,41 +2056,149 @@ final class DosLawClient
                 }
             }
 
-            $errObj = (is_array($decoded) && isset($decoded['error']) && is_array($decoded['error']))
-                ? $decoded['error']
-                : null;
-
-            $message = (is_array($errObj) && isset($errObj['message']) && is_string($errObj['message']) && $errObj['message'] !== '')
-                ? $errObj['message']
-                : sprintf('HTTP %d from %s', $status, $path);
-            $code = (is_array($errObj) && isset($errObj['code']) && is_string($errObj['code']) && $errObj['code'] !== '')
-                ? $errObj['code']
-                : null;
-            $requestId = (is_array($errObj) && isset($errObj['request_id']) && is_string($errObj['request_id']) && trim($errObj['request_id']) !== '')
-                ? trim($errObj['request_id'])
-                : ($respHeaders['x-request-id'] ?? null);
-
-            $details = [];
-            if (is_array($errObj) && isset($errObj['type']) && is_string($errObj['type'])) {
-                $details['type'] = $errObj['type'];
-            }
-            if ($decoded !== null) {
-                $details['body'] = $decoded;
-            } elseif ($rawBody !== '') {
-                $details['rawBody'] = $rawBody;
-            }
-
-            throw new LawApiException(
-                $message,
-                $status,
-                $code,
-                $requestId,
-                $retryAfterSeconds,
-                $details,
-                null,
-                [$this->apiKey],
-            );
+            throw $this->buildApiException($status, $path, $respHeaders, $rawBody, $decoded, $retryAfterSeconds);
         }
+    }
+
+    /**
+     * Execute a binary-safe HTTP request without decoding 2xx response bytes as JSON/UTF-8.
+     *
+     * @param array<string, mixed> $query
+     * @return array{headers: array<string, string>, body: string}
+     */
+    private function requestBinary(
+        string $method,
+        string $path,
+        array $query,
+        string $accept,
+        bool $retryable,
+    ): array {
+        $targetUrl = $this->baseUrl . $path;
+        if ($query !== []) {
+            $targetUrl .= '?' . http_build_query($query, '', '&', PHP_QUERY_RFC3986);
+        }
+
+        $headers = [
+            'Authorization' => 'Bearer ' . $this->apiKey,
+            'Accept' => $accept,
+            'User-Agent' => $this->userAgent,
+        ];
+
+        for ($attempt = 0; ; $attempt++) {
+            $resp = ($this->transport)($method, $targetUrl, $headers, null, $this->timeoutSeconds);
+            $status = (int) ($resp['status'] ?? 0);
+            $respHeaders = self::normalizeHeaders($resp['headers'] ?? []);
+            $rawBody = (string) ($resp['body'] ?? '');
+
+            if ($status >= 200 && $status < 300) {
+                return [
+                    'headers' => $respHeaders,
+                    'body' => $rawBody,
+                ];
+            }
+
+            $retryAfterSeconds = self::parseRetryAfterHeader($respHeaders);
+            if ($retryable && ($status === 429 || $status === 503) && $attempt < $this->maxRetries) {
+                $delay = self::computeRetryDelaySeconds(
+                    $attempt,
+                    $retryAfterSeconds,
+                    $this->retryBaseDelaySeconds,
+                    $this->retryMaxDelaySeconds,
+                );
+                if ($delay !== null) {
+                    ($this->sleep)($delay);
+                    continue;
+                }
+            }
+
+            $decoded = null;
+            if ($rawBody !== '') {
+                $tmp = json_decode($rawBody, true);
+                if (json_last_error() === JSON_ERROR_NONE) {
+                    $decoded = $tmp;
+                }
+            }
+
+            throw $this->buildApiException($status, $path, $respHeaders, $rawBody, $decoded, $retryAfterSeconds);
+        }
+    }
+
+    /**
+     * @param array<string, string> $respHeaders
+     */
+    private function buildApiException(
+        int $status,
+        string $path,
+        array $respHeaders,
+        string $rawBody,
+        mixed $decoded,
+        ?int $retryAfterSeconds,
+    ): LawApiException {
+        $errObj = (is_array($decoded) && isset($decoded['error']) && is_array($decoded['error']))
+            ? $decoded['error']
+            : null;
+
+        $message = (is_array($errObj) && isset($errObj['message']) && is_string($errObj['message']) && $errObj['message'] !== '')
+            ? $errObj['message']
+            : sprintf('HTTP %d from %s', $status, $path);
+        $code = (is_array($errObj) && isset($errObj['code']) && is_string($errObj['code']) && $errObj['code'] !== '')
+            ? $errObj['code']
+            : null;
+        $requestId = (is_array($errObj) && isset($errObj['request_id']) && is_string($errObj['request_id']) && trim($errObj['request_id']) !== '')
+            ? trim($errObj['request_id'])
+            : ($respHeaders['x-request-id'] ?? null);
+
+        $details = [];
+        if (is_array($errObj) && isset($errObj['type']) && is_string($errObj['type'])) {
+            $details['type'] = $errObj['type'];
+        }
+        if ($decoded !== null) {
+            $details['body'] = $decoded;
+        } elseif ($rawBody !== '') {
+            $details['rawBody'] = $rawBody;
+        }
+
+        return new LawApiException(
+            $message,
+            $status,
+            $code,
+            $requestId,
+            $retryAfterSeconds,
+            $details,
+            null,
+            [$this->apiKey],
+        );
+    }
+
+    /**
+     * Extract filename from a Content-Disposition header (supports RFC 5987 `filename*` and `filename`).
+     */
+    private static function parseContentDispositionFilename(string $header): ?string
+    {
+        $trimmed = trim($header);
+        if ($trimmed === '') {
+            return null;
+        }
+        if (preg_match("/filename\\*\\s*=\\s*(?:UTF-8|utf-8)''([^;\\r\\n]+)/i", $trimmed, $m) === 1) {
+            $decoded = trim(rawurldecode(trim($m[1], " \t\"'")));
+            if ($decoded !== '') {
+                return $decoded;
+            }
+        }
+        if (preg_match('/filename\s*=\s*"((?:[^"\\\\]|\\\\.)*)"/i', $trimmed, $m) === 1) {
+            $unescaped = trim(stripslashes($m[1]));
+            if ($unescaped !== '') {
+                return $unescaped;
+            }
+        }
+        if (preg_match('/filename\s*=\s*([^;\s\r\n]+)/i', $trimmed, $m) === 1) {
+            $plain = trim($m[1], " \t\"'");
+            if ($plain !== '') {
+                return $plain;
+            }
+        }
+
+        return null;
     }
 
     /**

@@ -501,7 +501,7 @@ func (c *Client) doRequest(
 			return err
 		}
 
-		statusCode, headers, rawBody, err := c.doAttempt(ctx, method, targetURL, payload)
+		statusCode, headers, rawBody, err := c.doAttempt(ctx, method, targetURL, "application/json", payload)
 		if err != nil {
 			return err
 		}
@@ -525,34 +525,84 @@ func (c *Client) doRequest(
 			}
 		}
 
-		apiErr := &APIError{
-			StatusCode: statusCode,
-			Message:    fmt.Sprintf("HTTP %d from %s", statusCode, path),
-			RequestID:  strings.TrimSpace(headers.Get("X-Request-Id")),
-			RetryAfter: retryAfter,
-			RawBody:    rawBody,
-		}
-
-		var env apiErrorEnvelope
-		if len(rawBody) > 0 && json.Unmarshal(rawBody, &env) == nil && env.Error != nil {
-			apiErr.Type = env.Error.Type
-			apiErr.Code = env.Error.Code
-			if env.Error.Message != "" {
-				apiErr.Message = env.Error.Message
-			}
-			if env.Error.RequestID != "" {
-				apiErr.RequestID = env.Error.RequestID
-			}
-		}
-
-		return apiErr
+		return parseAPIError(statusCode, path, headers, rawBody, retryAfter)
 	}
+}
+
+func (c *Client) doBinaryRequest(
+	ctx context.Context,
+	method string,
+	path string,
+	query url.Values,
+	accept string,
+	retryable bool,
+) (http.Header, []byte, error) {
+	if ctx == nil {
+		return nil, nil, errors.New("doslaw: context must not be nil")
+	}
+
+	targetURL := c.baseURL + path
+	if len(query) > 0 {
+		targetURL += "?" + query.Encode()
+	}
+
+	for attempt := 0; ; attempt++ {
+		if err := ctx.Err(); err != nil {
+			return nil, nil, err
+		}
+
+		statusCode, headers, rawBody, err := c.doAttempt(ctx, method, targetURL, accept, nil)
+		if err != nil {
+			return nil, nil, err
+		}
+
+		if statusCode >= 200 && statusCode < 300 {
+			return headers, rawBody, nil
+		}
+
+		retryAfter, hasRetryAfter := parseRetryAfterHeader(headers)
+		if retryable && (statusCode == http.StatusTooManyRequests || statusCode == http.StatusServiceUnavailable) && attempt < c.maxRetries {
+			if delay, shouldRetry := computeRetryDelay(attempt, retryAfter, hasRetryAfter, c.retryBaseDelay, c.retryMaxDelay); shouldRetry {
+				if err := sleepWithContext(ctx, delay); err != nil {
+					return nil, nil, err
+				}
+				continue
+			}
+		}
+
+		return nil, nil, parseAPIError(statusCode, path, headers, rawBody, retryAfter)
+	}
+}
+
+func parseAPIError(statusCode int, path string, headers http.Header, rawBody []byte, retryAfter time.Duration) *APIError {
+	apiErr := &APIError{
+		StatusCode: statusCode,
+		Message:    fmt.Sprintf("HTTP %d from %s", statusCode, path),
+		RequestID:  strings.TrimSpace(headers.Get("X-Request-Id")),
+		RetryAfter: retryAfter,
+		RawBody:    rawBody,
+	}
+
+	var env apiErrorEnvelope
+	if len(rawBody) > 0 && json.Unmarshal(rawBody, &env) == nil && env.Error != nil {
+		apiErr.Type = env.Error.Type
+		apiErr.Code = env.Error.Code
+		if env.Error.Message != "" {
+			apiErr.Message = env.Error.Message
+		}
+		if env.Error.RequestID != "" {
+			apiErr.RequestID = env.Error.RequestID
+		}
+	}
+
+	return apiErr
 }
 
 func (c *Client) doAttempt(
 	ctx context.Context,
 	method string,
 	targetURL string,
+	accept string,
 	payload []byte,
 ) (int, http.Header, []byte, error) {
 	attemptCtx := ctx
@@ -573,7 +623,11 @@ func (c *Client) doAttempt(
 	}
 
 	req.Header.Set("Authorization", "Bearer "+c.apiKey)
-	req.Header.Set("Accept", "application/json")
+	if accept != "" {
+		req.Header.Set("Accept", accept)
+	} else {
+		req.Header.Set("Accept", "application/json")
+	}
 	req.Header.Set("User-Agent", c.userAgent)
 	if payload != nil {
 		req.Header.Set("Content-Type", "application/json")
