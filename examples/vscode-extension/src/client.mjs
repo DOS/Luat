@@ -78,9 +78,8 @@ export function redactSecrets(text, extraSecrets = []) {
 /**
  * Strict SSRF endpoint guard: allows pinned official DOS HTTPS hosts (`api.dos.ai`,
  * `beta-api.dos.ai`) or local loopback HTTP without embedded credentials.
- * Custom HTTPS hosts require explicit `{ allowCustomHost: true }` opt-in.
  */
-export function isAllowedEndpointUrl(raw, { allowCustomHost = false } = {}) {
+export function isAllowedEndpointUrl(raw) {
   if (typeof raw !== "string" || raw.trim().length === 0) {
     return false;
   }
@@ -95,7 +94,7 @@ export function isAllowedEndpointUrl(raw, { allowCustomHost = false } = {}) {
   }
   const host = parsed.hostname.toLowerCase();
   if (parsed.protocol === "https:") {
-    return allowCustomHost || ALLOWED_HTTPS_HOSTS.has(host);
+    return ALLOWED_HTTPS_HOSTS.has(host);
   }
   if (parsed.protocol === "http:") {
     return host === "127.0.0.1" || host === "localhost" || host === "::1" || host === "[::1]";
@@ -106,9 +105,9 @@ export function isAllowedEndpointUrl(raw, { allowCustomHost = false } = {}) {
 /**
  * Validates and normalizes the API base URL, throwing on SSRF-unsafe URLs or query/hash components.
  */
-export function validateBaseUrl(raw = DEFAULT_BASE_URL, { allowCustomHost = false } = {}) {
+export function validateBaseUrl(raw = DEFAULT_BASE_URL) {
   const candidate = typeof raw === "string" && raw.trim().length > 0 ? raw.trim() : DEFAULT_BASE_URL;
-  if (!isAllowedEndpointUrl(candidate, { allowCustomHost })) {
+  if (!isAllowedEndpointUrl(candidate)) {
     throw new Error(
       "Invalid DOS Law baseUrl: must target https://api.dos.ai, https://beta-api.dos.ai, or local loopback http://127.0.0.1 / http://localhost without embedded credentials."
     );

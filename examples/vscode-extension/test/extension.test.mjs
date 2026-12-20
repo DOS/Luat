@@ -332,8 +332,9 @@ describe("Client security guards, URI grammar, VBHN separation, and precedent UR
     });
     assert.equal(getConfiguredBaseUrl(maliciousHost.vscodeApi), "https://api.dos.ai/v1/law");
 
-    // Mixed-case Vietnamese agency document number extraction (e.g. QĐ-TTg)
+    // Mixed-case & non-ASCII Vietnamese agency document number extraction (e.g. QĐ-TTg, TTĐ)
     assert.equal(extractDocNumberFromText("Theo Quyết định 15/2020/QĐ-TTg của Thủ tướng"), "15/2020/QĐ-TTg");
+    assert.equal(extractDocNumberFromText("Theo Thông tư 08/2021/TTĐ về đấu thầu"), "08/2021/TTĐ");
   });
 
   it("redacts Bearer tokens, DOS API keys, webhook secrets, and custom literals", () => {
@@ -903,5 +904,19 @@ describe("End-to-end offline extension integration against loopback mock server"
     const diags = await ext.auditDocument(doc);
     assert.equal(diags.length, 1);
     assert.equal(diags[0].code, "INVALID_CANONICAL_URI");
+  });
+
+  it("auto-clears invalid API key from SecretStorage on HTTP 401 without leaking secret", async () => {
+    const host = createMockVscodeHost({ baseUrl: `${baseUrl}/error-leak` });
+    await host.context.secrets.store(API_KEY_SECRET_KEY, FAKE_TEST_KEY);
+    await activate(host.context, host.vscodeApi);
+
+    const res = await host.vscodeApi.commands.executeCommand("dosLaw.searchLaws", {
+      query: "test-401",
+    });
+    assert.equal(res, null);
+    assert.equal(host.secretStore.get(API_KEY_SECRET_KEY), undefined, "401 must clear invalid key");
+    assert.ok(host.notifications.error.some((m) => m.includes("HTTP 401")));
+    assert.ok(host.outputLines.every((line) => !line.includes(FAKE_TEST_KEY)));
   });
 });

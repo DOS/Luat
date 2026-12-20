@@ -24,7 +24,7 @@ export const SUPPORTED_LANGUAGES = ["markdown", "plaintext"];
 
 const MAX_HOVER_CACHE_ENTRIES = 128;
 const MAX_LIVE_URIS_PER_DOC = 50;
-const DOC_NUMBER_RE = /\b\d{1,4}\/\d{4}\/[\p{L}\d-]+\b/u;
+const DOC_NUMBER_RE = /(?<![\p{L}\d])\d{1,4}\/\d{4}\/[\p{L}\d-]+(?![\p{L}\d-])/u;
 const ARTICLE_RE = /(?:Điều|Article)\s+(\d+[a-z]?)/iu;
 
 /**
@@ -59,6 +59,15 @@ export function getConfiguredBaseUrl(vscodeApi) {
     raw = config?.get?.("baseUrl", DEFAULT_BASE_URL) ?? DEFAULT_BASE_URL;
   }
   return validateBaseUrl(raw);
+}
+
+/**
+ * Clears the stored DOS.AI API key from VS Code SecretStorage (e.g. after HTTP 401 rejection).
+ */
+export async function clearStoredApiKey(context) {
+  if (typeof context?.secrets?.delete === "function") {
+    await context.secrets.delete(API_KEY_SECRET_KEY);
+  }
 }
 
 /**
@@ -180,6 +189,7 @@ export async function auditDocumentCitations(
     asOfDate = todayIsoDate(),
     apiKeyForRedaction = "",
     isStale = () => false,
+    onUnauthorized = null,
   } = {}
 ) {
   if (!document || !SUPPORTED_LANGUAGES.includes(document.languageId)) {
@@ -191,6 +201,7 @@ export async function auditDocumentCitations(
 
   const effectivenessCache = new Map();
   let liveLookups = 0;
+  let liveCircuitBroken = false;
 
   for (const occ of occurrences) {
     if (isStale()) {
@@ -221,7 +232,7 @@ export async function auditDocumentCitations(
       diagnostics.push(diag);
     }
 
-    if (!client) {
+    if (!client || liveCircuitBroken) {
       continue;
     }
 
@@ -282,6 +293,12 @@ export async function auditDocumentCitations(
         diagnostics.push(diag);
       }
     } catch (err) {
+      if (err?.status === 401 && typeof onUnauthorized === "function") {
+        await onUnauthorized();
+        liveCircuitBroken = true;
+      } else if (err?.code === "NETWORK_ERROR") {
+        liveCircuitBroken = true;
+      }
       const safeMsg = redactSecrets(err?.message || String(err), [apiKeyForRedaction]);
       const diag = new vscodeApi.Diagnostic(
         range,
@@ -330,6 +347,21 @@ export async function activate(context, vscodeApi = null, options = {}) {
       fetchImpl: options.fetchImpl ?? globalThis.fetch,
       timeoutMs: options.timeoutMs,
     });
+  }
+
+  async function handleCommandError(commandName, err, apiKey) {
+    if (err?.status === 401) {
+      await clearStoredApiKey(context);
+      const safe = redactSecrets(err?.message || String(err), [apiKey]);
+      logSafe(`[${commandName}] 401 Unauthorized — cleared stored API key from SecretStorage: ${safe}`, apiKey);
+      api.window.showErrorMessage(
+        "DOS Law: API key was rejected (HTTP 401) and cleared from SecretStorage. Run the command again to enter a valid key."
+      );
+      return;
+    }
+    const safe = redactSecrets(err?.message || String(err), [apiKey]);
+    logSafe(`[${commandName}] ERROR: ${safe}`, apiKey);
+    api.window.showErrorMessage(`DOS Law ${commandName} failed: ${safe}`);
   }
 
   // Command 1: dosLaw.searchLaws
@@ -392,9 +424,7 @@ export async function activate(context, vscodeApi = null, options = {}) {
       );
       return { result, partition };
     } catch (err) {
-      const safe = redactSecrets(err?.message || String(err), [apiKey]);
-      logSafe(`[searchLaws] ERROR: ${safe}`, apiKey);
-      api.window.showErrorMessage(`DOS Law search failed: ${safe}`);
+      await handleCommandError("searchLaws", err, apiKey);
       return null;
     }
   });
@@ -462,9 +492,7 @@ export async function activate(context, vscodeApi = null, options = {}) {
         );
         return { searchResult, validItems, rejectedCount };
       } catch (err) {
-        const safe = redactSecrets(err?.message || String(err), [apiKey]);
-        logSafe(`[searchPrecedents] ERROR: ${safe}`, apiKey);
-        api.window.showErrorMessage(`DOS Law precedent lookup failed: ${safe}`);
+        await handleCommandError("searchPrecedents", err, apiKey);
         return null;
       }
     }
@@ -523,29 +551,23 @@ export async function activate(context, vscodeApi = null, options = {}) {
           apiKey
         );
 
-        // Publish verification diagnostic in dedicated collection without clobbering document URI audit.
+        // Publish verification diagnostic in dedicated collection only when anchored to a real selection.
+        const isExplicitErrorVerdict =
+          verification.verdict === "expired" ||
+          verification.verdict === "contradicted" ||
+          (verification.verdict === "not_found" &&
+            verification.evidence_pack?.confidence !== "insufficient_evidence");
         const isFailClosedInsufficient =
-          partition.isInsufficientEvidence || verification.verdict === "insufficient_evidence";
-        if (editor?.document) {
-          const selectionRange =
-            editor.selection && !editor.selection.isEmpty
-              ? editor.selection
-              : makeRange(api, 0, 0, 0, Math.max(1, selectedText.length));
+          !isExplicitErrorVerdict &&
+          (partition.isInsufficientEvidence || verification.verdict === "insufficient_evidence");
+
+        const hasAnchoredSelection = Boolean(
+          editor?.document && editor.selection && !editor.selection.isEmpty
+        );
+        if (hasAnchoredSelection) {
+          const selectionRange = editor.selection;
           const verifyDiags = [];
-          if (isFailClosedInsufficient) {
-            const diag = new api.Diagnostic(
-              selectionRange,
-              `Citation verification fail-closed (insufficient_evidence) for ${citedDocNumber}.`,
-              api.DiagnosticSeverity.Warning
-            );
-            diag.source = DIAGNOSTIC_SOURCE;
-            diag.code = "INSUFFICIENT_EVIDENCE";
-            verifyDiags.push(diag);
-          } else if (
-            verification.verdict === "expired" ||
-            verification.verdict === "contradicted" ||
-            verification.verdict === "not_found"
-          ) {
+          if (isExplicitErrorVerdict) {
             const diag = new api.Diagnostic(
               selectionRange,
               `Citation "${citedDocNumber}" verdict: ${verification.verdict}.`,
@@ -553,6 +575,15 @@ export async function activate(context, vscodeApi = null, options = {}) {
             );
             diag.source = DIAGNOSTIC_SOURCE;
             diag.code = `CITATION_${verification.verdict.toUpperCase()}`;
+            verifyDiags.push(diag);
+          } else if (isFailClosedInsufficient) {
+            const diag = new api.Diagnostic(
+              selectionRange,
+              `Citation verification fail-closed (insufficient_evidence) for ${citedDocNumber}.`,
+              api.DiagnosticSeverity.Warning
+            );
+            diag.source = DIAGNOSTIC_SOURCE;
+            diag.code = "INSUFFICIENT_EVIDENCE";
             verifyDiags.push(diag);
           } else if (verification.verdict === "partially_supported") {
             const diag = new api.Diagnostic(
@@ -588,9 +619,7 @@ export async function activate(context, vscodeApi = null, options = {}) {
         }
         return { verification, partition };
       } catch (err) {
-        const safe = redactSecrets(err?.message || String(err), [apiKey]);
-        logSafe(`[verifySelection] ERROR: ${safe}`, apiKey);
-        api.window.showErrorMessage(`DOS Law citation verification failed: ${safe}`);
+        await handleCommandError("verifySelection", err, apiKey);
         return null;
       }
     }
@@ -650,9 +679,7 @@ export async function activate(context, vscodeApi = null, options = {}) {
         );
         return result;
       } catch (err) {
-        const safe = redactSecrets(err?.message || String(err), [apiKey]);
-        logSafe(`[checkEffectiveness] ERROR: ${safe}`, apiKey);
-        api.window.showErrorMessage(`DOS Law effectiveness check failed: ${safe}`);
+        await handleCommandError("checkEffectiveness", err, apiKey);
         return null;
       }
     }
@@ -718,6 +745,9 @@ export async function activate(context, vscodeApi = null, options = {}) {
           }
           hoverCache.set(cacheKey, effectiveness);
         } catch (err) {
+          if (err?.status === 401) {
+            await clearStoredApiKey(context);
+          }
           const safe = redactSecrets(err?.message || String(err), [apiKey]);
           const md = new api.MarkdownString(
             `${formatHoverMarkdown(hit, null)}\n\n⚠️ Live lookup failed: ${safe}`
@@ -761,6 +791,7 @@ export async function activate(context, vscodeApi = null, options = {}) {
       asOfDate,
       apiKeyForRedaction: apiKey,
       isStale,
+      onUnauthorized: () => clearStoredApiKey(context),
     });
   }
 
