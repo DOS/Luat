@@ -26,9 +26,11 @@ from .client import (
     HttpTransport,
     _build_assess_regulatory_impact_payload,
     _build_browse_catalog_query,
+    _build_case_law_search_params,
     _build_search_laws_payload,
     _compute_retry_delay_seconds,
     _default_transport,
+    _validate_case_law_slug,
     _validate_retry_config,
 )
 from .mcp import (
@@ -44,6 +46,10 @@ from .types import (
     AssessRegulatoryImpactResponse,
     BrowseCatalogOutput,
     BrowseCatalogSort,
+    CaseLawDomain,
+    CaseLawPrecedentDetail,
+    CaseLawSearchOutput,
+    CaseLawStatus,
     CatalogDocTypeInput,
     CheckBusinessRiskOutput,
     CheckInvoiceVendorRiskOutput,
@@ -394,6 +400,42 @@ class AsyncDosLawClient(_AsyncHttpBase):
             "GET",
             "/catalog",
             query=query,
+            retryable=True,
+        )
+
+    async def search_case_law_precedents(
+        self,
+        *,
+        q: str | None = None,
+        domain: CaseLawDomain | None = None,
+        status: CaseLawStatus | None = None,
+        year: int | None = None,
+        doc_uri: str | None = None,
+        page: int | None = None,
+        limit: int | None = None,
+    ) -> CaseLawSearchOutput:
+        query = _build_case_law_search_params(
+            q=q,
+            domain=domain,
+            status=status,
+            year=year,
+            doc_uri=doc_uri,
+            page=page,
+            limit=limit,
+        )
+        return await self._request(
+            "GET",
+            "/case-law",
+            query=query or None,
+            retryable=True,
+        )
+
+    async def get_case_law_precedent(self, slug: str) -> CaseLawPrecedentDetail:
+        validated_slug = _validate_case_law_slug(slug)
+        encoded = urllib.parse.quote(validated_slug, safe="")
+        return await self._request(
+            "GET",
+            f"/case-law/{encoded}",
             retryable=True,
         )
 
@@ -1151,6 +1193,32 @@ class AsyncDosLawMcpClient(_AsyncHttpBase):
             invoice_type=invoice_type,
         )
         return await self.call_tool("check_invoice_vendor_risk", args)
+
+    async def search_precedents(
+        self,
+        *,
+        q: str | None = None,
+        domain: CaseLawDomain | None = None,
+        status: CaseLawStatus | None = None,
+        year: int | None = None,
+        doc_uri: str | None = None,
+        page: int | None = None,
+        limit: int | None = None,
+    ) -> Any:
+        args = _build_case_law_search_params(
+            q=q,
+            domain=domain,
+            status=status,
+            year=year,
+            doc_uri=doc_uri,
+            page=page,
+            limit=limit,
+        )
+        return await self.call_tool("search_precedents", args)
+
+    async def get_precedent(self, *, slug: str) -> Any:
+        validated_slug = _validate_case_law_slug(slug)
+        return await self.call_tool("get_precedent", {"slug": validated_slug})
 
 
 _ASYNC_TOOL_DISPATCH: dict[
