@@ -170,13 +170,10 @@ const CASHLESS_PROOF_LABELS: Record<CashlessProofRequirement, string> = {
   unknown_amount: "Chưa rõ giá trị hóa đơn để đối chiếu ngưỡng thanh toán",
 };
 
-const FAIL_CLOSED_INVOICE_VERDICTS: ReadonlySet<InvoiceTemporalVerdict> =
+const ALLOWED_PASS_INVOICE_VERDICTS: ReadonlySet<InvoiceTemporalVerdict> =
   new Set<InvoiceTemporalVerdict>([
-    "issued_during_adverse_notice_window",
-    "seller_status_abnormal_date_unknown",
-    "seller_status_unverified",
-    "seller_not_found",
-    "verification_required_unapproved_rule",
+    "no_notice_recorded_verify_directly",
+    "issued_before_notice",
   ]);
 
 const WEBHOOK_EVENT_META: Record<
@@ -254,7 +251,10 @@ export function sanitizeAnleSourceUrl(
   const parsed = new URL(safe);
   if (
     parsed.protocol === "https:" &&
-    parsed.hostname.toLowerCase() === "anle.toaan.gov.vn"
+    parsed.hostname.toLowerCase() === "anle.toaan.gov.vn" &&
+    parsed.port === "" &&
+    !parsed.username &&
+    !parsed.password
   ) {
     return parsed.toString();
   }
@@ -329,10 +329,15 @@ export function evaluateInvoiceRiskGate(
     result.applicable_regime === null ||
     result.applicable_regime.gate4_approved === false;
   const degradedProfile = result.business_risk_summary.entity_profile.degraded;
+  const hasTriggeringNotices = result.triggering_notices.length > 0;
+  const verdictAllowedForPass = ALLOWED_PASS_INVOICE_VERDICTS.has(
+    result.temporal_verdict
+  );
 
   if (
     outOfModernWindow ||
-    FAIL_CLOSED_INVOICE_VERDICTS.has(result.temporal_verdict) ||
+    !verdictAllowedForPass ||
+    hasTriggeringNotices ||
     unapprovedRegime ||
     degradedProfile
   ) {
@@ -340,10 +345,15 @@ export function evaluateInvoiceRiskGate(
     if (outOfModernWindow) {
       reasons.push("ngày hóa đơn trước 2022-07-01 (OUT_OF_MODERN_EINVOICE_WINDOW)");
     }
-    if (FAIL_CLOSED_INVOICE_VERDICTS.has(result.temporal_verdict)) {
+    if (!verdictAllowedForPass) {
       reasons.push(
         INVOICE_TEMPORAL_VERDICT_LABELS[result.temporal_verdict] ??
-          result.temporal_verdict
+          `kết luận chưa được phê duyệt (${String(result.temporal_verdict)})`
+      );
+    }
+    if (hasTriggeringNotices) {
+      reasons.push(
+        `${result.triggering_notices.length} thông báo thuế kích hoạt rủi ro`
       );
     }
     if (unapprovedRegime) {
@@ -385,6 +395,10 @@ function formatVndAmount(amount: number): string {
   return `${Math.round(amount).toLocaleString("en-US")} VND`;
 }
 
+function escapeSlackCode(text: string): string {
+  return escapeSlackMrkdwn(text).replaceAll("`", "'");
+}
+
 function formatAnleSummarySlack(
   item: CaseLawPrecedentSummary,
   index: number
@@ -402,7 +416,7 @@ function formatAnleSummarySlack(
   ];
   return [
     `*${index + 1}. ${escapeSlackMrkdwn(item.precedent_number)}* — ${escapeSlackMrkdwn(truncatePlainText(item.title, 110))}`,
-    `${statusLabel} · Lĩnh vực: *${escapeSlackMrkdwn(domainLabel)}* · Slug: \`${escapeSlackMrkdwn(item.slug)}\``,
+    `${statusLabel} · Lĩnh vực: *${escapeSlackMrkdwn(domainLabel)}* · Slug: \`${escapeSlackCode(item.slug)}\``,
     `> *Vấn đề pháp lý:* ${escapeSlackMrkdwn(truncatePlainText(item.legal_issue, 200))}`,
     `🔗 ${links.join(" · ")}`,
   ].join("\n");
@@ -440,7 +454,7 @@ function formatRiskSignalSlack(signal: RiskEvidenceSignal, index: number): strin
     ? ` · ${formatSlackLink(safeUrl, "Nguồn thông báo")}`
     : "";
   return [
-    `*${index + 1}. \`${escapeSlackMrkdwn(signal.notice_type)}\`* · Số TB: \`${escapeSlackMrkdwn(signal.notice_number)}\``,
+    `*${index + 1}. \`${escapeSlackCode(signal.notice_type)}\`* · Số TB: \`${escapeSlackCode(signal.notice_number)}\``,
     `Cơ quan: ${escapeSlackMrkdwn(truncatePlainText(signal.issuing_authority, 100))} · Hiệu lực: ${escapeSlackMrkdwn(effectiveWindow)}${linkPart}`,
     `> ${escapeSlackMrkdwn(truncatePlainText(signal.status_summary_verbatim, 220))}`,
   ].join("\n");

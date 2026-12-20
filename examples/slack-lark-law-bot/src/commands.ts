@@ -299,12 +299,18 @@ export function parseInvoiceCommandArgs(
   let invoiceAmountVnd: number | undefined;
 
   const parseAmountToken = (token: string): number | null => {
-    const cleaned = token.replace(/[,_]/g, "");
-    if (!/^\d+(?:\.\d+)?$/.test(cleaned)) {
+    const trimmed = token.trim();
+    let digitsOnly: string;
+    if (/^\d+$/.test(trimmed)) {
+      digitsOnly = trimmed;
+    } else if (/^\d{1,3}(?:[.,_]\d{3})+$/.test(trimmed)) {
+      // Vietnamese/international integer thousands separators (e.g. 15.000, 15.000.000, 15,000,000, 15_000_000)
+      digitsOnly = trimmed.replace(/[.,_]/g, "");
+    } else {
       return null;
     }
-    const num = Number(cleaned);
-    return Number.isFinite(num) && num >= 0 ? num : null;
+    const num = Number(digitsOnly);
+    return Number.isSafeInteger(num) && num >= 0 ? num : null;
   };
 
   if (tokens.length === 3) {
@@ -654,9 +660,28 @@ export async function executeLawCommand(
         }
         const trimmedArgs = parsed.args.trim();
         if (isCaseLawSlugInput(trimmedArgs)) {
-          const precedent =
-            await options.lawClient.getCaseLawPrecedent(trimmedArgs);
-          return { kind: "anle_detail", slug: trimmedArgs, precedent };
+          try {
+            const precedent =
+              await options.lawClient.getCaseLawPrecedent(trimmedArgs);
+            return { kind: "anle_detail", slug: trimmedArgs, precedent };
+          } catch (slugErr) {
+            if (
+              isDosLawApiError(slugErr) &&
+              (slugErr.status === 404 || slugErr.code === "NOT_FOUND")
+            ) {
+              const fallbackResult =
+                await options.lawClient.searchCaseLawPrecedents({
+                  q: trimmedArgs,
+                  limit: 5,
+                });
+              return {
+                kind: "anle_search",
+                query: trimmedArgs,
+                result: fallbackResult,
+              };
+            }
+            throw slugErr;
+          }
         }
         const query = trimmedArgs.slice(0, 300);
         const result = await options.lawClient.searchCaseLawPrecedents({

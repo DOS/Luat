@@ -1343,6 +1343,8 @@ test("/luat anle supports search & slug detail on Slack Block Kit and Lark Cards
   );
   assert.equal(sanitizeAnleSourceUrl("https://evil.example.com/anle"), null);
   assert.equal(sanitizeAnleSourceUrl("http://anle.toaan.gov.vn/insecure"), null);
+  assert.equal(sanitizeAnleSourceUrl("https://user@anle.toaan.gov.vn/anle"), null);
+  assert.equal(sanitizeAnleSourceUrl("https://anle.toaan.gov.vn:8443/anle"), null);
   assert.equal(sanitizeAnleSourceUrl("javascript:alert(1)"), null);
 
   let searchedQuery = "";
@@ -1397,6 +1399,23 @@ test("/luat anle supports search & slug detail on Slack Block Kit and Lark Cards
   assert.ok(!JSON.stringify(larkDetail).includes("untrusted.example.com"));
   assert.ok(JSON.stringify(larkDetail).includes("https://anle.toaan.gov.vn/"));
   assert.ok(JSON.stringify(larkDetail).includes(ANLE_HIERARCHY_GUARDRAIL_VI));
+
+  // Hyphenated search term (e.g. covid-19) falls back to searchCaseLawPrecedents on 404
+  const fallbackClient = createMockLawClient({
+    async getCaseLawPrecedent() {
+      throw new DosLawApiError("Not found", 404, undefined, "NOT_FOUND");
+    },
+    async searchCaseLawPrecedents(input) {
+      searchedQuery = input?.q ?? "";
+      return makeCaseLawSearchOutput();
+    },
+  });
+  const fallbackOutcome = await executeLawCommand(
+    parseLawCommand("/luat anle covid-19"),
+    { lawClient: fallbackClient }
+  );
+  assert.equal(fallbackOutcome.kind, "anle_search");
+  assert.equal(searchedQuery, "covid-19");
 
   // Empty args -> usage
   const usageOutcome = await executeLawCommand(parseLawCommand("/luat anle"), {
@@ -1523,6 +1542,21 @@ test("/luat hoadon preserves issued_before_notice, validates args, enforces fail
     assert.equal(parsedAmountOnly.params.invoice_type, undefined);
   }
 
+  // Vietnamese thousands separator (e.g. 15.000 and 15.000.000) parsed as integer VND; decimals rejected
+  const parsedViShort = parseInvoiceCommandArgs("0101234567 2026-03-15 15.000");
+  assert.equal(parsedViShort.ok, true);
+  if (parsedViShort.ok) {
+    assert.equal(parsedViShort.params.invoice_amount_vnd, 15_000);
+  }
+  const parsedViFull = parseInvoiceCommandArgs(
+    "0101234567 2026-03-15 vat_einvoice 15.000.000"
+  );
+  assert.equal(parsedViFull.ok, true);
+  if (parsedViFull.ok) {
+    assert.equal(parsedViFull.params.invoice_amount_vnd, 15_000_000);
+  }
+  assert.equal(parseInvoiceCommandArgs("0101234567 2026-03-15 15.5").ok, false);
+
   // Invalid date (Feb 30) and invalid invoice_type fail closed
   assert.equal(parseInvoiceCommandArgs("0101234567 2026-02-30").ok, false);
   assert.equal(
@@ -1588,6 +1622,17 @@ test("/luat hoadon preserves issued_before_notice, validates args, enforces fail
           cashless_threshold_vnd: null,
           cashless_proof_required: null,
         },
+      })
+    ).decision,
+    "HOLD"
+  );
+
+  // Unknown future temporal_verdict fails closed to HOLD (allowlist invariant)
+  assert.equal(
+    evaluateInvoiceRiskGate(
+      makeInvoiceVendorRiskResponse({
+        temporal_verdict:
+          "future_unrecognized_verdict" as CheckInvoiceVendorRiskResponse["temporal_verdict"],
       })
     ).decision,
     "HOLD"
