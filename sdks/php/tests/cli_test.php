@@ -133,15 +133,19 @@ function startCustomLoopbackServer(string $routerCode): array
         }
         usleep(20_000);
     }
-    assertTrue($ready, 'Custom loopback server did not become ready in time');
-
-    return [
+    $srv = [
         'proc' => $proc,
         'pipes' => $pipes,
         'router' => $router,
         'counter' => $counter,
         'base_url' => "http://127.0.0.1:{$port}/v1/law",
     ];
+    if (!$ready) {
+        stopCustomLoopbackServer($srv);
+    }
+    assertTrue($ready, 'Custom loopback server did not become ready in time');
+
+    return $srv;
 }
 
 /**
@@ -277,6 +281,10 @@ runTest('mcp-test --mock --all --json verifies 18 canonical tools & 6 safe read-
     // Refuse mutating tool
     $mut = runCliSubprocess(['mcp-test', '--mock', '--tool', 'subscribe_changes']);
     assertSame(2, $mut['exit_code'], 'mcp-test refuses subscribe_changes');
+
+    // Reject non-object JSON --args (including empty array [])
+    $arrArgs = runCliSubprocess(['mcp-test', '--mock', '--tool', 'search_laws', '--args', '[]']);
+    assertSame(2, $arrArgs['exit_code'], 'mcp-test rejects array JSON in --args');
 
     // Reject cleartext non-loopback http:// pre-HTTP
     $badUrl = runCliSubprocess(['mcp-test', '--mcp-url', 'http://example.com/mcp/law', '--api-key', FAKE_SECRET]);

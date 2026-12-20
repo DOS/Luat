@@ -956,11 +956,13 @@ TEXT;
         $customToolArgs = null;
         if ($rawToolArgs !== null) {
             try {
-                $decoded = json_decode($rawToolArgs, true, 64, JSON_THROW_ON_ERROR);
-                if (!is_array($decoded) || (array_is_list($decoded) && $decoded !== [])) {
+                $decodedObj = json_decode($rawToolArgs, false, 64, JSON_THROW_ON_ERROR);
+                if (!($decodedObj instanceof \stdClass)) {
                     $writeErr('Error: --args must be a JSON object.');
                     return 2;
                 }
+                /** @var array<string, mixed> $decoded */
+                $decoded = json_decode($rawToolArgs, true, 64, JSON_THROW_ON_ERROR);
                 $customToolArgs = $decoded;
             } catch (\JsonException $e) {
                 $writeErr('Error: invalid --args JSON: ' . $e->getMessage());
@@ -2975,6 +2977,7 @@ PHP;
                 return ['ok' => false, 'error' => sprintf('Error: failed to create output directory for %s.', $path)];
             }
         }
+        clearstatcache(true, $path);
         if (is_dir($path)) {
             return ['ok' => false, 'error' => sprintf('Error: output path is a directory: %s.', $path)];
         }
@@ -2982,10 +2985,44 @@ PHP;
             return ['ok' => false, 'error' => sprintf('Error: refusing to write through symbolic link: %s.', $path)];
         }
 
-        $mode = $force ? 'wb' : 'xb';
-        $fp = @fopen($path, $mode);
+        if ($force) {
+            $tmpDir = ($parent !== '' && $parent !== '.') ? $parent : '.';
+            $tmpPath = @tempnam($tmpDir, '.dos_law_docx_');
+            if (!is_string($tmpPath)) {
+                return ['ok' => false, 'error' => sprintf('Error: failed to create temporary file for %s.', $path)];
+            }
+            @chmod($tmpPath, 0600);
+            $fp = @fopen($tmpPath, 'wb');
+            if (!is_resource($fp)) {
+                @unlink($tmpPath);
+                return ['ok' => false, 'error' => sprintf('Error: failed to open temporary file for %s.', $path)];
+            }
+            try {
+                $written = fwrite($fp, $data);
+                if ($written === false || $written !== strlen($data)) {
+                    @unlink($tmpPath);
+                    return ['ok' => false, 'error' => sprintf('Error: incomplete write to output file: %s.', $path)];
+                }
+            } finally {
+                fclose($fp);
+            }
+
+            clearstatcache(true, $path);
+            if (is_link($path)) {
+                @unlink($tmpPath);
+                return ['ok' => false, 'error' => sprintf('Error: refusing to write through symbolic link: %s.', $path)];
+            }
+            if (!@rename($tmpPath, $path)) {
+                @unlink($tmpPath);
+                return ['ok' => false, 'error' => sprintf('Error: failed to atomically replace output file: %s.', $path)];
+            }
+
+            return ['ok' => true, 'error' => ''];
+        }
+
+        $fp = @fopen($path, 'xb');
         if (!is_resource($fp)) {
-            if (!$force && file_exists($path)) {
+            if (file_exists($path)) {
                 return ['ok' => false, 'error' => sprintf('Error: output file already exists: %s. Re-run with --force to overwrite.', $path)];
             }
             return ['ok' => false, 'error' => sprintf('Error: failed to open output file for writing: %s.', $path)];
