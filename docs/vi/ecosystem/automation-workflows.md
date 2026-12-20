@@ -24,9 +24,11 @@ Cài đặt tập lệnh Apps Script từ [`examples/google-sheets/`](https://gi
 - `=LUAT_TRA_CUU(query, domains, limit)` — tra cứu văn bản qua `POST /v1/law/search` (`domains` tùy chọn cách nhau bởi dấu phẩy, vd `"tax,einvoice"`; `limit` tùy chọn `1..50`, mặc định `3`).
 - `=LUAT_HIEU_LUC(uriOrCitation, asOfDate)` — kiểm tra hiệu lực theo ngày qua `POST /v1/law/effectiveness` (`asOfDate` tùy chọn `YYYY-MM-DD`, mặc định hôm nay), trả về `Còn hiệu lực` / `Hết hiệu lực` / `Sửa đổi một phần` / `Chưa có hiệu lực`.
 - `=LUAT_XAC_MINH(citation, asOfDate)` — xác minh trích dẫn hợp đồng hàng loạt qua `POST /v1/law/citations/verify` (`asOfDate` tùy chọn `YYYY-MM-DD`).
+- `=DOS_LAW_TEMPLATES(query, sourceType, domain, asOfDate)` — tra cứu biểu mẫu pháp lý chính thức (`*.gov.vn` / `vbpl.vn` / `quochoi.vn`) qua `GET /v1/law/templates` kèm lọc URL nghiêm ngặt.
+- `=DOS_LAW_CONTRACT_DOCX(curatedId, asOfDate)` — tra cứu hợp đồng mẫu tuyển chọn (`curated:<slug>`) qua `GET /v1/law/templates/{id}` kèm liên kết tải `.docx` ghim vào `https://api.dos.ai`.
 
 ### Microsoft Excel Office Scripts (`examples/excel-office-scripts/`)
-Sử dụng `dos-law-excel.osts` kết hợp **Power Automate** tại [`examples/excel-office-scripts/`](https://github.com/DOS/Luat/tree/main/examples/excel-office-scripts) để kiểm tra bảng kê hóa đơn đầu vào và danh sách MST nhà cung cấp trực tiếp trong Microsoft 365 Excel.
+Sử dụng `dos-law-excel.osts` kết hợp **Power Automate** tại [`examples/excel-office-scripts/`](https://github.com/DOS/Luat/tree/main/examples/excel-office-scripts) để kiểm tra bảng kê hiệu lực, trích dẫn, tra cứu biểu mẫu chính thức (`tra_cuu_bieu_mau`) và hợp đồng mẫu `.docx` (`hop_dong_mau`) trực tiếp trong Microsoft 365 Excel.
 
 ---
 
@@ -54,7 +56,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - uses: DOS/Luat/actions/audit-citations@v0.18.0
+      - uses: DOS/Luat/actions/audit-citations@v0.24.0
         with:
           paths: "docs/"
           api-key: ${{ secrets.DOS_API_KEY }}

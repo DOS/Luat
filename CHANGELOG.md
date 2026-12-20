@@ -6,6 +6,23 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.24.0] - 2026-12-20
+
+### Added
+- **Official Forms (`/bieumau`) & Curated `.docx` Contract Templates (`/hopdong`) across All 5 Legal Chat Bots & 2 Spreadsheet Starters:**
+  - **Zalo OA Law Bot (`examples/zalo-oa-law-bot/`):** Added `/bieumau` and `/hopdong` commands with strict `.gov.vn`/`vbpl.vn`/`quochoi.vn` URL sanitization, `curated:<slug>` ID validation (`9..128` chars), and pinned `https://api.dos.ai/v1/law/templates/<id>/docx` download links (`#334`, PR `#340`).
+  - **Slack & Lark/Feishu Law Bot (`examples/slack-lark-law-bot/`):** Added `/luat bieumau` and `/luat hopdong` commands with Slack Block Kit & Lark Interactive Card rendering, official gov URL sanitization, and pinned `.docx` download links (`#335`, PR `#343`).
+  - **Telegram Law Bot (`examples/telegram-law-bot/`):** Added `/bieumau` and `/hopdong` commands with surrogate-safe query clamping (`<=200` chars), HTML formatting, official gov URL sanitization, and pinned `.docx` download links (`#336`, PR `#341`).
+  - **Discord & Microsoft Teams Law Bots (`examples/discord-law-bot/`, `examples/teams-law-bot/`):** Added `/luat bieumau` & `/luat hopdong` (Discord Embeds) and `/bieumau` & `/hopdong` (Teams Adaptive Card v1.4 FactSets) with strict `.gov.vn` & `.docx` origin pinning (`#337`, PR `#342`).
+  - **Google Sheets & Excel Office Scripts (`examples/google-sheets/`, `examples/excel-office-scripts/`):** Added `=DOS_LAW_TEMPLATES` & `=DOS_LAW_CONTRACT_DOCX` Apps Script custom formulas, Excel Office Script `tra_cuu_bieu_mau` / `hop_dong_mau` batch workflows (zero-`URL`-global sandbox safe), and `examples/excel-office-scripts/templates.test.mjs` (`#338`, PR `#344`).
+- **Cross-Starter Parity & Security Hygiene Suite (`tests/bots-and-spreadsheets-templates.test.mjs`):** Added zero-dependency `node:test` suite verifying `/bieumau` & `/hopdong` parity, identical `.gov.vn`/`vbpl.vn`/`quochoi.vn` URL sanitization, strict `curated:<slug>` (`9..128` chars) `.docx` path pinning, and Closed-Core hygiene across all 5 Chat Bots + Google Sheets + Excel Office Scripts (`#339`).
+
+### Changed
+- **CI Wiring, Bilingual GitBook Sync, Docs Portal Rebuild & Atomic `0.24.0` Version Bump (`0.23.0 -> 0.24.0`):**
+  - Wired `examples/excel-office-scripts/templates.test.mjs` and `tests/bots-and-spreadsheets-templates.test.mjs` into `.github/workflows/ci.yml` (`#339`).
+  - Tightened `resolveSafeDocxDownloadUrl` in `examples/slack-lark-law-bot/src/format.ts` to strictly enforce `curated:<slug>` length `9..128` (max path length `151`) matching all sibling starters (`#339`).
+  - Updated `examples/README.md`, `docs/{,vi/}ecosystem/{erp-bots-ide,automation-workflows}.md`, `docs/{,vi/}README.md`, `README*.md`, `ROADMAP*.md`, and `docs/{,vi/}PUBLISHING.md`; synced `docs/en/**` via `scripts/sync-gitbook-docs.mjs --write`, rebuilt `site/**` via `scripts/build-docs-site.mjs`, and atomically bumped all 17+ version anchors + bot & browser extension manifests to `0.24.0` (`#339`).
+
 ## [0.23.0] - 2026-12-20
 
 ### Added

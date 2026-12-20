@@ -19,7 +19,7 @@ This roadmap tracks the **DOS Legal Open Ecosystem (`DOS/Luat`)** — public SDK
 
 ---
 
-## Shipped Milestones (`v0.1.0` – `v0.22.0`)
+## Shipped Milestones (`v0.1.0` – `v0.24.0`)
 
 ### `v0.1.0` (2026-12-11) — Specs, MCP, TS/Python SDKs & Conformance Foundation
 - Established Closed Core + Open Ecosystem (`Apache-2.0`) repository layout and boundary guards.
@@ -270,6 +270,19 @@ All Wave `v0.8.0` deliverables are **Shipped / Ready** on `main` (release-ready 
 | **.NET & Java/Kotlin SDKs Curated Contracts + `.docx` Export (`sdks/dotnet/`, `sdks/java/`)** | [`#325`](https://github.com/DOS/Luat/issues/325) (PR `#329`) | **Shipped:** Added `DownloadTemplateDocxAsync` / `downloadTemplateDocx`, `TemplateDocxDownload`, curated contract helpers, and conformance runners. |
 | **Rust SDK (`dos-law`) & Browser Extension Curated Contracts + `.docx` Export (`sdks/rust/`, `examples/browser-extension/`)** | [`#326`](https://github.com/DOS/Luat/issues/326) (PR `#331`) | **Shipped:** Added `#![forbid(unsafe_code)]` `download_template_docx` + conformance runner, and added `curated:<slug>` detection & `.docx` download in the Chrome/Edge MV3 extension. |
 | **Wave `v0.23.0` Atomic Flip (`32 REST / 29 Paths`), 7-SDK Binary `.docx` Conformance, Docs Sync & `0.23.0` Prep** | [`#327`](https://github.com/DOS/Luat/issues/327) | **Shipped:** Flipped OpenAPI v1 (`32 ops / 29 paths`, `GET /v1/law/templates/{id}/docx`), updated `mcp/tools.json`, flipped 7-SDK conformance (`enableCuratedDocx: true`), regenerated `collections/**` & `site/**`, synced GitBook VI/EN docs (`docs/en/**`), and bumped all 17+ version anchors + browser extension manifests to `0.23.0`. |
+
+---
+
+### `v0.24.0` (2026-12-20) — Official Forms (`/bieumau`) & Curated `.docx` Contracts (`/hopdong`) across 5 Chat Bots & 2 Spreadsheets
+
+| Deliverable | Tracking | Scope & Status |
+| --- | --- | --- |
+| **Zalo OA Law Bot `/bieumau` & `/hopdong` (`examples/zalo-oa-law-bot/`)** | [`#334`](https://github.com/DOS/Luat/issues/334) (PR `#340`) | **Shipped:** Added `/bieumau` & `/hopdong` commands with strict `.gov.vn`/`vbpl.vn`/`quochoi.vn` URL sanitization, `curated:<slug>` validation, and pinned `.docx` links. |
+| **Slack & Lark/Feishu Law Bot `/luat bieumau` & `/luat hopdong` (`examples/slack-lark-law-bot/`)** | [`#335`](https://github.com/DOS/Luat/issues/335) (PR `#343`) | **Shipped:** Added `/luat bieumau` & `/luat hopdong` with Block Kit / Interactive Card rendering, official gov URL sanitization, and pinned `.docx` links. |
+| **Telegram Law Bot `/bieumau` & `/hopdong` (`examples/telegram-law-bot/`)** | [`#336`](https://github.com/DOS/Luat/issues/336) (PR `#341`) | **Shipped:** Added `/bieumau` & `/hopdong` with surrogate-safe query clamping, HTML formatting, official gov URL sanitization, and pinned `.docx` links. |
+| **Discord & Microsoft Teams Law Bots `/bieumau` & `/hopdong` (`examples/{discord,teams}-law-bot/`)** | [`#337`](https://github.com/DOS/Luat/issues/337) (PR `#342`) | **Shipped:** Added `/luat bieumau` & `/luat hopdong` (Discord Embeds) and `/bieumau` & `/hopdong` (Teams Adaptive Card v1.4) with `.gov.vn` & `.docx` pinning. |
+| **Google Sheets & Excel Office Scripts Templates & Curated `.docx` Helpers (`examples/{google-sheets,excel-office-scripts}/`)** | [`#338`](https://github.com/DOS/Luat/issues/338) (PR `#344`) | **Shipped:** Added `=DOS_LAW_TEMPLATES`, `=DOS_LAW_CONTRACT_DOCX`, Excel `tra_cuu_bieu_mau` / `hop_dong_mau` batch workflows, and `templates.test.mjs`. |
+| **Wave `v0.24.0` Cross-Starter Parity Tests, CI Wiring, GitBook/Docs Portal Sync & `0.24.0` Prep** | [`#339`](https://github.com/DOS/Luat/issues/339) | **Shipped:** Added `tests/bots-and-spreadsheets-templates.test.mjs`, wired CI, synced GitBook VI/EN docs (`docs/en/**`) & Docs Portal (`site/**`), and bumped all 17+ version anchors + bot & browser extension manifests to `0.24.0`. |
 
 ---
 

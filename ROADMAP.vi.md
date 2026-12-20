@@ -19,7 +19,7 @@ Tài liệu này theo dõi lộ trình phát triển của **Hệ sinh thái M�
 
 ---
 
-## Các cột mốc đã phát hành (`v0.1.0` – `v0.22.0`)
+## Các cột mốc đã phát hành (`v0.1.0` – `v0.24.0`)
 
 ### `v0.1.0` (2026-12-11) — Nền tảng Đặc tả, MCP, SDK TypeScript/Python & Conformance
 - Thiết lập cấu trúc repository Closed Core + Open Ecosystem (`Apache-2.0`) và kiểm tra ranh giới tự động.
@@ -270,6 +270,19 @@ Toàn bộ các hạng mục của đợt phát hành `v0.8.0` đã hoàn tất 
 | **.NET & Java/Kotlin SDKs Hợp đồng mẫu + Xuất `.docx` (`sdks/dotnet/`, `sdks/java/`)** | [`#325`](https://github.com/DOS/Luat/issues/325) (PR `#329`) | **Shipped:** Bổ sung `DownloadTemplateDocxAsync` / `downloadTemplateDocx`, `TemplateDocxDownload`, helper hợp đồng mẫu và runner conformance. |
 | **Rust SDK (`dos-law`) & Tiện ích Trình duyệt Hợp đồng mẫu + Xuất `.docx` (`sdks/rust/`, `examples/browser-extension/`)** | [`#326`](https://github.com/DOS/Luat/issues/326) (PR `#331`) | **Shipped:** Bổ sung `#![forbid(unsafe_code)]` `download_template_docx` + runner conformance, đồng thời hỗ trợ nhận diện `curated:<slug>` & tải `.docx` trên tiện ích Chrome/Edge MV3. |
 | **Wave `v0.23.0` Đồng bộ Hệ sinh thái (`32 REST / 29 đường dẫn`), Conformance `.docx` 7 SDK, GitBook & chuẩn bị `0.23.0`** | [`#327`](https://github.com/DOS/Luat/issues/327) | **Shipped:** Nâng OpenAPI v1 (`32 thao tác / 29 đường dẫn`, `GET /v1/law/templates/{id}/docx`), cập nhật `mcp/tools.json`, bật conformance 7 SDK (`enableCuratedDocx: true`), dựng lại `collections/**` & `site/**`, đồng bộ GitBook VI/EN (`docs/en/**`), và nâng toàn bộ 17+ điểm neo phiên bản + manifest tiện ích trình duyệt lên `0.23.0`. |
+
+---
+
+### `v0.24.0` (2026-12-20) — Biểu mẫu (`/bieumau`) & Hợp đồng mẫu `.docx` (`/hopdong`) trên 5 Chat Bot & 2 Bảng tính
+
+| Hạng mục | Issue | Phạm vi & Trạng thái |
+| --- | --- | --- |
+| **Zalo OA Law Bot `/bieumau` & `/hopdong` (`examples/zalo-oa-law-bot/`)** | [`#334`](https://github.com/DOS/Luat/issues/334) (PR `#340`) | **Shipped:** Bổ sung lệnh `/bieumau` & `/hopdong` kèm lọc URL `.gov.vn`/`vbpl.vn`/`quochoi.vn`, kiểm tra `curated:<slug>` và liên kết tải `.docx` ghim origin. |
+| **Slack & Lark/Feishu Law Bot `/luat bieumau` & `/luat hopdong` (`examples/slack-lark-law-bot/`)** | [`#335`](https://github.com/DOS/Luat/issues/335) (PR `#343`) | **Shipped:** Bổ sung `/luat bieumau` & `/luat hopdong` hiển thị Block Kit / Interactive Card kèm lọc URL chính thức và liên kết tải `.docx`. |
+| **Telegram Law Bot `/bieumau` & `/hopdong` (`examples/telegram-law-bot/`)** | [`#336`](https://github.com/DOS/Luat/issues/336) (PR `#341`) | **Shipped:** Bổ sung `/bieumau` & `/hopdong` hỗ trợ cắt chuỗi an toàn Unicode, định dạng HTML, lọc URL `.gov.vn` và liên kết `.docx`. |
+| **Discord & Microsoft Teams Law Bots `/bieumau` & `/hopdong` (`examples/{discord,teams}-law-bot/`)** | [`#337`](https://github.com/DOS/Luat/issues/337) (PR `#342`) | **Shipped:** Bổ sung `/luat bieumau` & `/luat hopdong` (Discord Embeds) và `/bieumau` & `/hopdong` (Teams Adaptive Card v1.4) kèm ghim origin `.docx`. |
+| **Google Sheets & Excel Office Scripts Biểu mẫu & Hợp đồng `.docx` (`examples/{google-sheets,excel-office-scripts}/`)** | [`#338`](https://github.com/DOS/Luat/issues/338) (PR `#344`) | **Shipped:** Bổ sung công thức `=DOS_LAW_TEMPLATES`, `=DOS_LAW_CONTRACT_DOCX`, workflow hàng loạt Excel `tra_cuu_bieu_mau` / `hop_dong_mau` và `templates.test.mjs`. |
+| **Wave `v0.24.0` Kiểm thử đồng nhất đa Starter, CI Wiring, Đồng bộ GitBook/Docs Portal & chuẩn bị `0.24.0`** | [`#339`](https://github.com/DOS/Luat/issues/339) | **Shipped:** Thêm `tests/bots-and-spreadsheets-templates.test.mjs`, gắn CI, đồng bộ GitBook VI/EN (`docs/en/**`) & Docs Portal (`site/**`), và nâng toàn bộ 17+ điểm neo phiên bản + manifest bot & tiện ích trình duyệt lên `0.24.0`. |
 
 ---
 

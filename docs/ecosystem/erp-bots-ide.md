@@ -16,7 +16,7 @@ Bring verified Vietnamese legal search, Legal Watch `HMAC-SHA256` alerts, and fa
 
 ## 2. 5 Legal Chat Bots (Interactive Commands + Webhook Alerts)
 
-Every bot starter supports slash commands (`/tra`, `/hieuluc`, `/xacminh`) grounded in `EvidencePack` plus `HMAC-SHA256` verified Legal Watch webhook broadcasting:
+Every bot starter supports slash commands (`/tra`, `/hieuluc`, `/xacminh`, `/bieumau`, `/hopdong` — or `/luat bieumau` & `/luat hopdong` on Slack/Lark & Discord) grounded in `EvidencePack`, official `.gov.vn`/`vbpl.vn`/`quochoi.vn` template sanitization, and pinned `curated:<slug>` `.docx` download links, plus `HMAC-SHA256` verified Legal Watch webhook broadcasting:
 
 1. **Telegram Bot:** [`examples/telegram-law-bot`](https://github.com/DOS/Luat/tree/main/examples/telegram-law-bot) (polling & HTTPS webhook modes)
 2. **Zalo OA Bot:** [`examples/zalo-oa-law-bot`](https://github.com/DOS/Luat/tree/main/examples/zalo-oa-law-bot) (Zalo Official Account webhook signature verification + Legal Watch alerts)
@@ -31,8 +31,8 @@ Every bot starter supports slash commands (`/tra`, `/hieuluc`, `/xacminh`) groun
 - **Chrome & Edge Browser Extension (Manifest V3 — `Luat.app`):** [`examples/browser-extension`](https://github.com/DOS/Luat/tree/main/examples/browser-extension) — Zero-dependency MV3 extension with bilingual VI/EN Side Panel, 5 selection context menus, 9 REST v1 routes, VBHN separation, `.gov.vn` / `anle.toaan.gov.vn` link guards, fail-closed `HOLD`/`REFUSE` MST/invoice risk banners, zero `<all_urls>`, and a Chrome Web Store / Edge Add-ons publishing kit (`CHROMEWEBSTORE.md`).
 - **VS Code / Cursor / Windsurf Extension:** [`examples/vscode-extension`](https://github.com/DOS/Luat/tree/main/examples/vscode-extension) — Hover inspection of Canonical ELI/AKN URIs (`vn/...`), quick legal search, and effectiveness checks inside the editor.
 - **Raycast Extension (macOS):** [`examples/raycast-extension`](https://github.com/DOS/Luat/tree/main/examples/raycast-extension) — Instant desktop Vietnamese legal lookup, point-in-time effectiveness check, and MST risk screening.
-- **Google Sheets Custom Formulas:** [`examples/google-sheets`](https://github.com/DOS/Luat/tree/main/examples/google-sheets) — Ready-to-paste Apps Script providing `=LUAT_TRA_CUU`, `=LUAT_HIEU_LUC`, and `=LUAT_XAC_MINH`.
-- **Microsoft Excel Office Scripts + Power Automate:** [`examples/excel-office-scripts`](https://github.com/DOS/Luat/tree/main/examples/excel-office-scripts) — `dos-law-excel.osts` script and Power Automate flow for batch compliance and MST risk sheets.
+- **Google Sheets Custom Formulas:** [`examples/google-sheets`](https://github.com/DOS/Luat/tree/main/examples/google-sheets) — Ready-to-paste Apps Script providing `=LUAT_TRA_CUU`, `=LUAT_HIEU_LUC`, `=LUAT_XAC_MINH`, `=DOS_LAW_TEMPLATES` (official `.gov.vn` forms), and `=DOS_LAW_CONTRACT_DOCX` (curated contract `.docx` metadata & pinned download links).
+- **Microsoft Excel Office Scripts + Power Automate:** [`examples/excel-office-scripts`](https://github.com/DOS/Luat/tree/main/examples/excel-office-scripts) — `dos-law-excel.osts` script and Power Automate flow for batch compliance, MST risk sheets, official forms (`tra_cuu_bieu_mau`), and curated `.docx` contract lookups (`hop_dong_mau`).
 
 ---
 
