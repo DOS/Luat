@@ -45,8 +45,11 @@
             "src/Webhooks.php"
         ]
     },
+    "bin": [
+        "bin/dos-law-check"
+    ],
     "scripts": {
-        "test": "php tests/run.php"
+        "test": "php tests/run.php && php tests/cli_test.php"
     },
     "archive": {
         "exclude": [

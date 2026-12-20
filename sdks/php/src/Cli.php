@@ -1,0 +1,3042 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Dos\Law;
+
+/**
+ * Zero-dependency PHP 8.2+ CLI (`dos-law-check`) for DOS Legal Core API
+ * (https://api.dos.ai/v1/law) & Streamable HTTP MCP 2025-03-26
+ * (https://api.dos.ai/mcp/law).
+ */
+final class Cli
+{
+    public const DEFAULT_API_KEY_ENV = 'DOS_API_KEY';
+    public const DEFAULT_TIMEOUT_MS = 15_000;
+    public const DEGRADED_WARNING_LINE =
+        'Warning: catalog response is degraded (partial/fallback results; Cache-Control: no-store).';
+
+    private const MOCK_DOCTOR_API_KEY = 'dos_sk_mock_loopback_doctor';
+    private const MOCK_MCP_API_KEY = 'dos_sk_mock_loopback_mcptest';
+    private const PKZIP_MAGIC = "PK\x03\x04";
+
+    /**
+     * All 18 canonical DOS Legal MCP tool names in schema order.
+     *
+     * @var list<string>
+     */
+    public const CANONICAL_MCP_TOOLS = [
+        'search_laws',
+        'get_article',
+        'get_law_as_of',
+        'check_effectiveness',
+        'compare_versions',
+        'get_related_laws',
+        'get_recent_changes',
+        'get_wiki_topic',
+        'verify_citation',
+        'check_obligations',
+        'subscribe_changes',
+        'check_business_risk',
+        'check_invoice_vendor_risk',
+        'assess_regulatory_impact',
+        'search_precedents',
+        'get_precedent',
+        'search_templates',
+        'get_template',
+    ];
+
+    /**
+     * 6 safe read-only smoke tools executed by `mcp-test --mock` / `--all`.
+     * Mutating `subscribe_changes` is intentionally excluded.
+     *
+     * @return list<array{name: string, args: array<string, mixed>}>
+     */
+    public static function safeReadOnlySmokeTools(): array
+    {
+        return [
+            [
+                'name' => 'search_laws',
+                'args' => [
+                    'query' => 'hóa đơn điện tử',
+                    'limit' => 1,
+                ],
+            ],
+            [
+                'name' => 'verify_citation',
+                'args' => [
+                    'claim_text' => 'Hóa đơn điện tử phải được lập khi bán hàng hóa, cung cấp dịch vụ.',
+                    'cited_doc_number' => '123/2020/ND-CP',
+                    'cited_article' => '10',
+                    'as_of_date' => '2026-01-01',
+                ],
+            ],
+            [
+                'name' => 'check_effectiveness',
+                'args' => [
+                    'doc_uri_or_node_uri' => 'vn/nd/2020/123-nd-cp',
+                    'as_of_date' => '2026-01-01',
+                ],
+            ],
+            [
+                'name' => 'assess_regulatory_impact',
+                'args' => [
+                    'node_uri' => 'vn/nd/2020/123-nd-cp/art-10',
+                    'date_a' => '2024-01-01',
+                    'date_b' => '2025-07-01',
+                    'entity_profile' => ['entity_type' => 'sme'],
+                    'domains' => ['tax', 'e-invoices'],
+                ],
+            ],
+            [
+                'name' => 'search_precedents',
+                'args' => [
+                    'domain' => 'dan-su',
+                    'status' => 'active',
+                    'limit' => 5,
+                ],
+            ],
+            [
+                'name' => 'search_templates',
+                'args' => [
+                    'q' => 'hợp đồng',
+                    'status' => 'valid',
+                    'limit' => 5,
+                ],
+            ],
+        ];
+    }
+
+    /**
+     * Top-level process entrypoint for `bin/dos-law-check`.
+     *
+     * @param list<string> $argv
+     */
+    public static function main(array $argv): int
+    {
+        return self::run(array_slice($argv, 1));
+    }
+
+    /**
+     * Executes the CLI with the specified arguments (excluding script name),
+     * optional output streams, and optional environment overrides.
+     *
+     * @param list<string> $args
+     * @param resource|null $stdout
+     * @param resource|null $stderr
+     * @param array<string, ?string>|null $env
+     */
+    public static function run(
+        array $args,
+        mixed $stdout = null,
+        mixed $stderr = null,
+        ?array $env = null,
+    ): int {
+        $out = $stdout ?? (defined('STDOUT') ? STDOUT : fopen('php://stdout', 'wb'));
+        $err = $stderr ?? (defined('STDERR') ? STDERR : fopen('php://stderr', 'wb'));
+
+        $getEnv = static function (string $name) use ($env): ?string {
+            if ($env !== null) {
+                if (!array_key_exists($name, $env)) {
+                    return null;
+                }
+                return $env[$name];
+            }
+            $val = getenv($name);
+            return $val === false ? null : $val;
+        };
+
+        if ($args === [] || in_array($args[0], ['-h', '--help', 'help'], true)) {
+            self::writeRaw($out, self::rootHelpText() . "\n");
+            return 0;
+        }
+
+        if (in_array($args[0], ['-V', '-v', '--version', 'version'], true)) {
+            self::writeRaw($out, sprintf("dos-law-check %s\n", Version::SDK_VERSION));
+            return 0;
+        }
+
+        $command = $args[0];
+        $rest = array_slice($args, 1);
+
+        return match ($command) {
+            'doctor' => self::runDoctor($rest, $out, $err, $getEnv),
+            'mcp-test' => self::runMcpTest($rest, $out, $err, $getEnv),
+            'templates' => self::runTemplates($rest, $out, $err, $getEnv),
+            'catalog' => self::runCatalog($rest, $out, $err, $getEnv),
+            default => self::handleUnknownCommand($command, $err, $getEnv),
+        };
+    }
+
+    public static function rootHelpText(): string
+    {
+        $ver = Version::SDK_VERSION;
+        return <<<TEXT
+dos-law-check {$ver} — Zero-dependency PHP 8.2+ CLI for DOS Legal Core API & MCP 2025-03-26
+
+Usage:
+  dos-law-check <command> [options]
+  dos-law-check --version | -V
+  dos-law-check --help | -h
+
+Commands:
+  doctor       Verify SDK version, PHP runtime, URL safety, API key (redacted), REST /health & MCP handshake
+  mcp-test     Run Streamable HTTP MCP 2025-03-26 verification (initialize -> tools/list [18] -> 6 safe tools/call)
+  templates    Offline-validate template IDs/gov URLs, search/inspect templates, and export curated .docx files
+  catalog      Browse and search the Vietnamese Legal Catalog (/v1/law/catalog) with q validation & degraded warnings
+
+Examples:
+  dos-law-check doctor --mock --json
+  dos-law-check mcp-test --mock --all --json
+  dos-law-check templates --validate-id curated:hd-dich-vu --json
+  dos-law-check templates --check-url https://dichvucong.gov.vn/p/home/mau-01.docx
+  dos-law-check catalog --q "hóa đơn điện tử" --limit 5
+
+Run `dos-law-check <command> --help` for subcommand options.
+TEXT;
+    }
+
+    /**
+     * Redact raw API keys (`dos_sk_...`), Bearer tokens, Authorization/X-API-Key
+     * headers, and explicitly supplied secrets from text.
+     *
+     * @param list<?string> $secrets
+     */
+    public static function redactSecrets(string $text, #[\SensitiveParameter] array $secrets = []): string
+    {
+        if ($text === '') {
+            return '';
+        }
+
+        $literals = [];
+        foreach ($secrets as $raw) {
+            if (!is_string($raw) || $raw === '') {
+                continue;
+            }
+            if (strlen($raw) >= 4) {
+                $literals[$raw] = true;
+            }
+            $trimmed = trim($raw);
+            if (strlen($trimmed) >= 4) {
+                $literals[$trimmed] = true;
+            }
+        }
+
+        $uniqueLiterals = array_keys($literals);
+        usort($uniqueLiterals, static fn (string $a, string $b): int => strlen($b) <=> strlen($a));
+
+        $result = preg_replace('/Bearer\s+[^\s"\',;}\]]+/i', 'Bearer [REDACTED]', $text) ?? $text;
+        $result = preg_replace(
+            '/((?:authorization|x-api-key)\s*[:=]\s*)(?:Bearer\s+)?[^\s"\',;}\]]+/i',
+            '$1[REDACTED]',
+            $result
+        ) ?? $result;
+        $result = preg_replace('/dos_sk_[A-Za-z0-9_.\-]+/', 'dos_sk_[REDACTED]', $result) ?? $result;
+
+        foreach ($uniqueLiterals as $literal) {
+            $result = str_replace($literal, '[REDACTED]', $result);
+        }
+
+        return $result;
+    }
+
+    /**
+     * Validate an endpoint URL for CLI flags: allows https:// for any host,
+     * or http:// strictly for loopback hosts (127.0.0.1, localhost, [::1]).
+     *
+     * @return array{ok: bool, url: string, error: string}
+     */
+    public static function validateEndpointUrl(string $rawUrl, string $flagName): array
+    {
+        $trimmed = trim($rawUrl);
+        if ($trimmed === '') {
+            return ['ok' => false, 'url' => '', 'error' => "{$flagName} must not be empty."];
+        }
+
+        if (preg_match('/[\x00-\x20\x7F\\\\]|\s/u', $trimmed) === 1) {
+            return [
+                'ok' => false,
+                'url' => '',
+                'error' => "{$flagName} must not contain whitespace, backslashes, or control characters.",
+            ];
+        }
+
+        $schemePos = strpos($trimmed, '://');
+        if ($schemePos === false) {
+            return [
+                'ok' => false,
+                'url' => '',
+                'error' => "{$flagName} must include a valid scheme and authority.",
+            ];
+        }
+
+        $afterScheme = substr($trimmed, $schemePos + 3);
+        $sepPos = strcspn($afterScheme, '/?#');
+        $rawAuthority = substr($afterScheme, 0, $sepPos);
+        if ($rawAuthority === '' || str_contains($rawAuthority, '@')) {
+            return [
+                'ok' => false,
+                'url' => '',
+                'error' => "{$flagName} must not include embedded credentials.",
+            ];
+        }
+
+        if (str_contains($trimmed, '?') || str_contains($trimmed, '#')) {
+            return [
+                'ok' => false,
+                'url' => '',
+                'error' => "{$flagName} must not include query parameters or fragments.",
+            ];
+        }
+
+        $parsed = parse_url($trimmed);
+        if (!is_array($parsed)) {
+            return ['ok' => false, 'url' => '', 'error' => "{$flagName} is not a valid absolute URL."];
+        }
+
+        if (isset($parsed['user']) || isset($parsed['pass'])) {
+            return ['ok' => false, 'url' => '', 'error' => "{$flagName} must not include embedded credentials."];
+        }
+
+        if (isset($parsed['query']) || isset($parsed['fragment'])) {
+            return ['ok' => false, 'url' => '', 'error' => "{$flagName} must not include query parameters or fragments."];
+        }
+
+        $host = (string) ($parsed['host'] ?? '');
+        if ($host === '') {
+            return ['ok' => false, 'url' => '', 'error' => "{$flagName} must include a host."];
+        }
+
+        if (isset($parsed['port'])) {
+            $port = (int) $parsed['port'];
+            if ($port < 1 || $port > 65535) {
+                return ['ok' => false, 'url' => '', 'error' => "{$flagName} includes an invalid port."];
+            }
+        }
+
+        $scheme = strtolower((string) ($parsed['scheme'] ?? ''));
+        if ($scheme === 'https') {
+            return ['ok' => true, 'url' => rtrim($trimmed, '/'), 'error' => ''];
+        }
+
+        if ($scheme === 'http') {
+            if (DosLawClient::isLoopbackHost($host)) {
+                return ['ok' => true, 'url' => rtrim($trimmed, '/'), 'error' => ''];
+            }
+            return [
+                'ok' => false,
+                'url' => '',
+                'error' => "{$flagName} must use https:// for non-loopback hosts (loopback http://127.0.0.1, http://localhost, and http://[::1] are allowed for local/mock testing).",
+            ];
+        }
+
+        return [
+            'ok' => false,
+            'url' => '',
+            'error' => sprintf("%s must use https:// or local loopback http:// (got scheme '%s').", $flagName, $parsed['scheme'] ?? ''),
+        ];
+    }
+
+    // =========================================================================
+    // Subcommand: doctor
+    // =========================================================================
+
+    private static function doctorHelpText(): string
+    {
+        return <<<'TEXT'
+dos-law-check doctor — Diagnose PHP SDK runtime, URL safety, API key, REST /health, and MCP 2025-03-26 connectivity
+
+Usage:
+  dos-law-check doctor [--base-url URL] [--mcp-url URL] [--api-key KEY] [--api-key-env VAR] [--mock|--offline] [--timeout-ms N] [--json]
+
+Options:
+  --base-url <url>      REST v1 gateway base URL (default: https://api.dos.ai/v1/law)
+  --mcp-url <url>       MCP Streamable HTTP URL (default: https://api.dos.ai/mcp/law)
+  --api-key <key>       Explicit API key (redacted; prefer DOS_API_KEY / --api-key-env)
+  --api-key-env <var>   Env var holding API key (default: DOS_API_KEY)
+  --mock                Start an ephemeral offline loopback server for REST /health & MCP checks
+  --offline             Run local runtime, URL, and API key checks only (skip network probes)
+  --timeout-ms <ms>     Per-request timeout in milliseconds (default: 15000)
+  --json                Emit structured machine-readable JSON report
+  --help, -h            Show this help message
+TEXT;
+    }
+
+    /**
+     * @param list<string> $args
+     * @param resource $out
+     * @param resource $err
+     * @param callable(string): ?string $getEnv
+     */
+    private static function runDoctor(array $args, mixed $out, mixed $err, callable $getEnv): int
+    {
+        $boolFlags = ['mock', 'offline', 'json'];
+        $allowedFlags = [
+            'base-url',
+            'mcp-url',
+            'api-key',
+            'api-key-env',
+            'mock',
+            'offline',
+            'timeout-ms',
+            'json',
+        ];
+
+        $parsed = self::parseArgs($args, $boolFlags);
+        if ($parsed['help']) {
+            self::writeRaw($out, self::doctorHelpText() . "\n");
+            return 0;
+        }
+
+        $secrets = self::collectSecrets($parsed, $getEnv);
+        $writeOut = static function (string $line) use ($out, $secrets): void {
+            self::writeRaw($out, self::redactSecrets($line, $secrets) . "\n");
+        };
+        $writeErr = static function (string $line) use ($err, $secrets): void {
+            self::writeRaw($err, self::redactSecrets($line, $secrets) . "\n");
+        };
+
+        if (!self::validateParsedFlags('doctor', $parsed, $allowedFlags, $writeErr)) {
+            return 2;
+        }
+
+        if ($parsed['positional'] !== []) {
+            $writeErr(sprintf('Error: unexpected argument "%s" for doctor.', $parsed['positional'][0]));
+            return 2;
+        }
+
+        $isMock = self::hasBoolFlag($parsed, 'mock');
+        $isOffline = self::hasBoolFlag($parsed, 'offline');
+        $isJson = self::hasBoolFlag($parsed, 'json');
+
+        if ($isMock && $isOffline) {
+            $writeErr('Error: --mock and --offline are mutually exclusive.');
+            return 2;
+        }
+
+        $timeoutMs = self::DEFAULT_TIMEOUT_MS;
+        $rawTimeout = self::getFlag($parsed, 'timeout-ms');
+        if ($rawTimeout !== null) {
+            $parsedTimeout = self::parseIntInRange($rawTimeout, 500, 120_000);
+            if ($parsedTimeout === null) {
+                $writeErr('Error: --timeout-ms must be an integer between 500 and 120000.');
+                return 2;
+            }
+            $timeoutMs = $parsedTimeout;
+        }
+
+        $rawEnvName = self::getFlag($parsed, 'api-key-env');
+        if ($rawEnvName !== null && trim($rawEnvName) === '') {
+            $writeErr('Error: --api-key-env requires a non-empty environment variable name.');
+            return 2;
+        }
+
+        $apiKeyEnv = ($rawEnvName !== null && trim($rawEnvName) !== '')
+            ? trim($rawEnvName)
+            : self::DEFAULT_API_KEY_ENV;
+        $explicitApiKey = self::getFlag($parsed, 'api-key');
+        $rawApiKey = $explicitApiKey ?? $getEnv($apiKeyEnv);
+
+        $rawBaseUrl = self::getFlag($parsed, 'base-url') ?? Version::DEFAULT_BASE_URL;
+        $rawMcpUrl = self::getFlag($parsed, 'mcp-url') ?? Version::DEFAULT_MCP_URL;
+
+        $checks = [];
+
+        // 1. SDK version check
+        $checks[] = [
+            'name' => 'sdk_version',
+            'status' => 'pass',
+            'ok' => true,
+            'message' => sprintf('dos-ai/law PHP SDK version %s.', Version::SDK_VERSION),
+            'details' => ['sdk_version' => Version::SDK_VERSION],
+        ];
+
+        // 2. PHP runtime check
+        $runtimeOk = PHP_VERSION_ID >= 80200;
+        $checks[] = [
+            'name' => 'php_runtime',
+            'status' => $runtimeOk ? 'pass' : 'fail',
+            'ok' => $runtimeOk,
+            'message' => $runtimeOk
+                ? sprintf('PHP %s satisfies >= 8.2 requirement.', PHP_VERSION)
+                : sprintf('PHP %s does not satisfy >= 8.2 requirement.', PHP_VERSION),
+            'details' => [
+                'version' => PHP_VERSION,
+                'major' => PHP_MAJOR_VERSION,
+                'minor' => PHP_MINOR_VERSION,
+                'ext_json' => extension_loaded('json'),
+                'ext_hash' => extension_loaded('hash'),
+                'ext_curl' => extension_loaded('curl'),
+            ],
+        ];
+
+        // 3. URL safety check
+        $baseCheck = self::validateEndpointUrl($rawBaseUrl, '--base-url');
+        $mcpCheck = self::validateEndpointUrl($rawMcpUrl, '--mcp-url');
+
+        if ($baseCheck['ok'] && $mcpCheck['ok']) {
+            $checks[] = [
+                'name' => 'url_safety',
+                'status' => 'pass',
+                'ok' => true,
+                'message' => 'REST base URL and MCP endpoint satisfy strict HTTPS / loopback policy.',
+                'details' => [
+                    'base_url' => $baseCheck['url'],
+                    'mcp_url' => $mcpCheck['url'],
+                ],
+            ];
+        } else {
+            $checks[] = [
+                'name' => 'url_safety',
+                'status' => 'fail',
+                'ok' => false,
+                'message' => !$baseCheck['ok'] ? $baseCheck['error'] : $mcpCheck['error'],
+                'details' => [
+                    'base_url_valid' => $baseCheck['ok'],
+                    'mcp_url_valid' => $mcpCheck['ok'],
+                ],
+            ];
+        }
+
+        // 4. API key presence & prefix check (always redacted)
+        $keySource = $explicitApiKey !== null ? 'flag:--api-key' : ('env:' . $apiKeyEnv);
+        $checks[] = self::checkDoctorApiKey($apiKeyEnv, $keySource, $rawApiKey, $isMock);
+
+        $effectiveBaseUrl = $baseCheck['ok'] ? $baseCheck['url'] : '<invalid>';
+        $effectiveMcpUrl = $mcpCheck['ok'] ? $mcpCheck['url'] : '<invalid>';
+        $effectiveApiKey = ($rawApiKey !== null && trim($rawApiKey) !== '') ? trim($rawApiKey) : null;
+
+        $mockServer = null;
+        try {
+            if ($isMock && $baseCheck['ok'] && $mcpCheck['ok']) {
+                $mockServer = self::startMockLoopbackServer();
+                $effectiveBaseUrl = $mockServer['base_url'];
+                $effectiveMcpUrl = $mockServer['mcp_url'];
+                $effectiveApiKey ??= self::MOCK_DOCTOR_API_KEY;
+            }
+
+            if ($isOffline) {
+                $checks[] = [
+                    'name' => 'rest_health',
+                    'status' => 'skip',
+                    'ok' => true,
+                    'message' => 'Skipped REST /health probe in --offline mode.',
+                ];
+                $checks[] = [
+                    'name' => 'mcp_handshake',
+                    'status' => 'skip',
+                    'ok' => true,
+                    'message' => 'Skipped MCP initialize/tools/list probe in --offline mode.',
+                ];
+            } elseif (!$baseCheck['ok'] || !$mcpCheck['ok']) {
+                $checks[] = [
+                    'name' => 'rest_health',
+                    'status' => 'skip',
+                    'ok' => true,
+                    'message' => 'Skipped REST /health probe because endpoint URL validation failed.',
+                ];
+                $checks[] = [
+                    'name' => 'mcp_handshake',
+                    'status' => 'skip',
+                    'ok' => true,
+                    'message' => 'Skipped MCP handshake because endpoint URL validation failed.',
+                ];
+            } else {
+                $checks[] = self::checkDoctorRestHealth($effectiveBaseUrl, $effectiveApiKey, $timeoutMs, $secrets);
+                $checks[] = self::checkDoctorMcpHandshake($effectiveMcpUrl, $effectiveApiKey, $apiKeyEnv, $timeoutMs, $secrets);
+            }
+        } catch (\Throwable $e) {
+            $checks[] = [
+                'name' => 'mock_server',
+                'status' => 'fail',
+                'ok' => false,
+                'message' => self::redactSecrets('Failed to start ephemeral loopback mock server: ' . $e->getMessage(), $secrets),
+            ];
+        } finally {
+            if ($mockServer !== null) {
+                self::stopMockLoopbackServer($mockServer);
+            }
+        }
+
+        $pass = 0;
+        $skip = 0;
+        $warn = 0;
+        $fail = 0;
+        foreach ($checks as $c) {
+            match ($c['status']) {
+                'pass' => $pass++,
+                'skip' => $skip++,
+                'warn' => $warn++,
+                'fail' => $fail++,
+                default => null,
+            };
+        }
+
+        $ok = $fail === 0;
+        $mode = $isMock ? 'mock' : ($isOffline ? 'offline' : 'live');
+        $report = [
+            'ok' => $ok,
+            'mode' => $mode,
+            'version' => Version::SDK_VERSION,
+            'sdk_version' => Version::SDK_VERSION,
+            'php_version' => PHP_VERSION,
+            'base_url' => $effectiveBaseUrl,
+            'mcp_url' => $effectiveMcpUrl,
+            'checks' => $checks,
+            'summary' => [
+                'pass' => $pass,
+                'skip' => $skip,
+                'warn' => $warn,
+                'fail' => $fail,
+            ],
+        ];
+
+        if ($isJson) {
+            $writeOut(self::encodeJson($report));
+        } else {
+            $writeOut(sprintf('dos-law-check doctor (%s) — SDK %s / PHP %s', $mode, Version::SDK_VERSION, PHP_VERSION));
+            $writeOut('  REST: ' . $effectiveBaseUrl);
+            $writeOut('  MCP:  ' . $effectiveMcpUrl);
+            $writeOut('');
+            foreach ($checks as $c) {
+                $writeOut(sprintf('  [%s] %s: %s', strtoupper($c['status']), $c['name'], $c['message']));
+            }
+            $writeOut('');
+            $writeOut(sprintf(
+                'Summary: %d pass, %d warn, %d skip, %d fail -> %s',
+                $pass,
+                $warn,
+                $skip,
+                $fail,
+                $ok ? 'OK' : 'FAILED'
+            ));
+        }
+
+        return $ok ? 0 : 1;
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    private static function checkDoctorApiKey(
+        string $apiKeyEnv,
+        string $source,
+        #[\SensitiveParameter] ?string $rawApiKey,
+        bool $isMock,
+    ): array {
+        if ($rawApiKey === null) {
+            return [
+                'name' => 'api_key',
+                'status' => $isMock ? 'pass' : 'skip',
+                'ok' => true,
+                'message' => $isMock
+                    ? 'Using ephemeral loopback mock credentials (no live API key required).'
+                    : sprintf('Environment variable %s is not set; authenticated MCP checks will be skipped.', $apiKeyEnv),
+                'details' => [
+                    'source' => $source,
+                    'present' => false,
+                    'mock' => $isMock,
+                ],
+            ];
+        }
+
+        $trimmed = trim($rawApiKey);
+        if ($trimmed === '') {
+            return [
+                'name' => 'api_key',
+                'status' => 'fail',
+                'ok' => false,
+                'message' => sprintf('API key from %s is blank.', $source),
+                'details' => [
+                    'source' => $source,
+                    'present' => true,
+                    'blank' => true,
+                ],
+            ];
+        }
+
+        if (!str_starts_with($trimmed, 'dos_sk_')) {
+            return [
+                'name' => 'api_key',
+                'status' => 'warn',
+                'ok' => true,
+                'message' => sprintf('API key from %s is present ([REDACTED]) but does not start with "dos_sk_".', $source),
+                'details' => [
+                    'source' => $source,
+                    'present' => true,
+                    'has_dos_sk_prefix' => false,
+                ],
+            ];
+        }
+
+        if (strlen($trimmed) <= strlen('dos_sk_')) {
+            return [
+                'name' => 'api_key',
+                'status' => 'fail',
+                'ok' => false,
+                'message' => sprintf('API key from %s only contains the "dos_sk_" prefix without a key suffix.', $source),
+                'details' => [
+                    'source' => $source,
+                    'present' => true,
+                    'has_dos_sk_prefix' => true,
+                ],
+            ];
+        }
+
+        return [
+            'name' => 'api_key',
+            'status' => 'pass',
+            'ok' => true,
+            'message' => sprintf('API key from %s is present with expected "dos_sk_" prefix (dos_sk_[REDACTED]).', $source),
+            'details' => [
+                'source' => $source,
+                'present' => true,
+                'has_dos_sk_prefix' => true,
+            ],
+        ];
+    }
+
+    /**
+     * @param list<?string> $secrets
+     * @return array<string, mixed>
+     */
+    private static function checkDoctorRestHealth(
+        string $baseUrl,
+        #[\SensitiveParameter] ?string $apiKey,
+        int $timeoutMs,
+        #[\SensitiveParameter] array $secrets,
+    ): array {
+        $healthUrl = rtrim($baseUrl, '/') . '/health';
+        $headers = [
+            'Accept' => 'application/json',
+            'User-Agent' => 'dos-law-php-cli/' . Version::SDK_VERSION,
+        ];
+        $redactList = [];
+        foreach ($secrets as $s) {
+            if (is_string($s) && $s !== '') {
+                $redactList[] = $s;
+            }
+        }
+        if ($apiKey !== null && $apiKey !== '') {
+            $headers['Authorization'] = 'Bearer ' . $apiKey;
+            $redactList[] = $apiKey;
+        }
+
+        try {
+            $resp = DosLawClient::sendHttpRequest(
+                'GET',
+                $healthUrl,
+                $headers,
+                null,
+                $timeoutMs / 1000.0,
+                $redactList,
+            );
+            $status = (int) $resp['status'];
+            if ($status < 200 || $status >= 300) {
+                return [
+                    'name' => 'rest_health',
+                    'status' => 'fail',
+                    'ok' => false,
+                    'message' => self::redactSecrets(sprintf('GET %s returned HTTP %d.', $healthUrl, $status), $secrets),
+                    'details' => ['url' => $healthUrl, 'status' => $status],
+                ];
+            }
+
+            $body = trim((string) $resp['body']);
+            $healthStatus = 'ok';
+            if ($body !== '') {
+                $decoded = json_decode($body, true);
+                if (is_array($decoded) && isset($decoded['status']) && is_string($decoded['status'])) {
+                    $healthStatus = $decoded['status'];
+                }
+            }
+
+            return [
+                'name' => 'rest_health',
+                'status' => 'pass',
+                'ok' => true,
+                'message' => sprintf('GET %s succeeded (HTTP %d, status=%s).', $healthUrl, $status, $healthStatus),
+                'details' => [
+                    'url' => $healthUrl,
+                    'status' => $status,
+                    'health_status' => $healthStatus,
+                ],
+            ];
+        } catch (\Throwable $e) {
+            return [
+                'name' => 'rest_health',
+                'status' => 'fail',
+                'ok' => false,
+                'message' => self::redactSecrets(sprintf('GET %s failed: %s', $healthUrl, $e->getMessage()), $secrets),
+                'details' => ['url' => $healthUrl],
+            ];
+        }
+    }
+
+    /**
+     * @param list<?string> $secrets
+     * @return array<string, mixed>
+     */
+    private static function checkDoctorMcpHandshake(
+        string $mcpUrl,
+        #[\SensitiveParameter] ?string $apiKey,
+        string $apiKeyEnv,
+        int $timeoutMs,
+        #[\SensitiveParameter] array $secrets,
+    ): array {
+        if ($apiKey === null || $apiKey === '') {
+            return [
+                'name' => 'mcp_handshake',
+                'status' => 'skip',
+                'ok' => true,
+                'message' => sprintf('Skipped MCP initialize/tools/list because %s is not set.', $apiKeyEnv),
+                'details' => ['endpoint' => $mcpUrl],
+            ];
+        }
+
+        try {
+            $mcp = new DosLawMcpClient(
+                apiKey: $apiKey,
+                endpoint: $mcpUrl,
+                timeoutSeconds: $timeoutMs / 1000.0,
+                maxRetries: 0,
+                userAgent: 'dos-law-php-cli/' . Version::SDK_VERSION,
+            );
+            $init = $mcp->initialize();
+            $proto = is_string($init['protocolVersion'] ?? null) ? $init['protocolVersion'] : 'unknown';
+            $list = $mcp->listTools();
+            $tools = is_array($list['tools'] ?? null) ? $list['tools'] : [];
+
+            $discovered = [];
+            foreach ($tools as $tool) {
+                if (is_array($tool) && is_string($tool['name'] ?? null)) {
+                    $discovered[$tool['name']] = true;
+                }
+            }
+
+            $missing = [];
+            foreach (self::CANONICAL_MCP_TOOLS as $expected) {
+                if (!isset($discovered[$expected])) {
+                    $missing[] = $expected;
+                }
+            }
+
+            $ok = $missing === [] && count($tools) >= count(self::CANONICAL_MCP_TOOLS);
+            return [
+                'name' => 'mcp_handshake',
+                'status' => $ok ? 'pass' : 'fail',
+                'ok' => $ok,
+                'message' => $ok
+                    ? sprintf(
+                        'MCP %s handshake succeeded (%d tools; all %d canonical tools present).',
+                        $proto,
+                        count($tools),
+                        count(self::CANONICAL_MCP_TOOLS)
+                    )
+                    : sprintf('MCP %s missing %d canonical tool(s): %s.', $proto, count($missing), implode(', ', $missing)),
+                'details' => [
+                    'endpoint' => $mcpUrl,
+                    'protocol_version' => $proto,
+                    'tool_count' => count($tools),
+                    'expected_tool_count' => count(self::CANONICAL_MCP_TOOLS),
+                    'missing_tools' => $missing,
+                ],
+            ];
+        } catch (\Throwable $e) {
+            return [
+                'name' => 'mcp_handshake',
+                'status' => 'fail',
+                'ok' => false,
+                'message' => self::redactSecrets(sprintf('MCP handshake against %s failed: %s', $mcpUrl, $e->getMessage()), $secrets),
+                'details' => ['endpoint' => $mcpUrl],
+            ];
+        }
+    }
+
+    // =========================================================================
+    // Subcommand: mcp-test
+    // =========================================================================
+
+    private static function mcpTestHelpText(): string
+    {
+        return <<<'TEXT'
+dos-law-check mcp-test — Streamable HTTP MCP 2025-03-26 end-to-end tool verifier
+
+Usage:
+  dos-law-check mcp-test [--mock] [--all] [--mcp-url URL] [--endpoint URL] [--api-key KEY] [--api-key-env VAR] [--tool NAME] [--args JSON] [--timeout-ms N] [--json]
+
+Options:
+  --mock                Start an ephemeral offline loopback MCP 2025-03-26 server (zero network/key required)
+  --all                 Run all 6 safe read-only smoke tools (NEVER calls subscribe_changes)
+  --mcp-url <url>       MCP Streamable HTTP endpoint (default: https://api.dos.ai/mcp/law)
+  --endpoint <url>      Alias for --mcp-url
+  --api-key <key>       Explicit API key (redacted; prefer DOS_API_KEY / --api-key-env)
+  --api-key-env <var>   Env var holding API key (default: DOS_API_KEY)
+  --tool <name>         Run a single read-only MCP tool by name instead of the 6-tool smoke suite
+  --args <json>         JSON object arguments for --tool
+  --timeout-ms <ms>     Per-request timeout in milliseconds (default: 15000)
+  --json                Output deterministic structured JSON report
+  --help, -h            Show this help message
+TEXT;
+    }
+
+    /**
+     * @param list<string> $args
+     * @param resource $out
+     * @param resource $err
+     * @param callable(string): ?string $getEnv
+     */
+    private static function runMcpTest(array $args, mixed $out, mixed $err, callable $getEnv): int
+    {
+        $boolFlags = ['mock', 'all', 'json'];
+        $allowedFlags = [
+            'mock',
+            'all',
+            'endpoint',
+            'mcp-url',
+            'api-key',
+            'api-key-env',
+            'tool',
+            'args',
+            'timeout-ms',
+            'json',
+        ];
+
+        $parsed = self::parseArgs($args, $boolFlags);
+        if ($parsed['help']) {
+            self::writeRaw($out, self::mcpTestHelpText() . "\n");
+            return 0;
+        }
+
+        $secrets = self::collectSecrets($parsed, $getEnv);
+        $writeOut = static function (string $line) use ($out, $secrets): void {
+            self::writeRaw($out, self::redactSecrets($line, $secrets) . "\n");
+        };
+        $writeErr = static function (string $line) use ($err, $secrets): void {
+            self::writeRaw($err, self::redactSecrets($line, $secrets) . "\n");
+        };
+
+        if (!self::validateParsedFlags('mcp-test', $parsed, $allowedFlags, $writeErr)) {
+            return 2;
+        }
+
+        if ($parsed['positional'] !== []) {
+            $writeErr(sprintf('Error: unexpected argument "%s" for mcp-test.', $parsed['positional'][0]));
+            return 2;
+        }
+
+        $isMock = self::hasBoolFlag($parsed, 'mock');
+        $isAll = self::hasBoolFlag($parsed, 'all');
+        $isJson = self::hasBoolFlag($parsed, 'json');
+        $rawSingleTool = self::getFlag($parsed, 'tool');
+        $singleTool = $rawSingleTool !== null ? trim($rawSingleTool) : null;
+        $rawToolArgs = self::getFlag($parsed, 'args');
+
+        if ($isAll && $singleTool !== null) {
+            $writeErr('Error: --all and --tool are mutually exclusive.');
+            return 2;
+        }
+
+        if ($singleTool !== null && $singleTool === '') {
+            $writeErr('Error: --tool requires a non-empty tool name.');
+            return 2;
+        }
+
+        if ($singleTool === 'subscribe_changes') {
+            $writeErr("Error: mcp-test refuses to call mutating tool 'subscribe_changes'.");
+            return 2;
+        }
+
+        if ($rawToolArgs !== null && $singleTool === null) {
+            $writeErr('Error: --args can only be used with --tool.');
+            return 2;
+        }
+
+        /** @var array<string, mixed>|null $customToolArgs */
+        $customToolArgs = null;
+        if ($rawToolArgs !== null) {
+            try {
+                $decodedObj = json_decode($rawToolArgs, false, 64, JSON_THROW_ON_ERROR);
+                if (!($decodedObj instanceof \stdClass)) {
+                    $writeErr('Error: --args must be a JSON object.');
+                    return 2;
+                }
+                /** @var array<string, mixed> $decoded */
+                $decoded = json_decode($rawToolArgs, true, 64, JSON_THROW_ON_ERROR);
+                $customToolArgs = $decoded;
+            } catch (\JsonException $e) {
+                $writeErr('Error: invalid --args JSON: ' . $e->getMessage());
+                return 2;
+            }
+        }
+
+        $timeoutMs = self::DEFAULT_TIMEOUT_MS;
+        $rawTimeout = self::getFlag($parsed, 'timeout-ms');
+        if ($rawTimeout !== null) {
+            $parsedTimeout = self::parseIntInRange($rawTimeout, 500, 120_000);
+            if ($parsedTimeout === null) {
+                $writeErr('Error: --timeout-ms must be an integer between 500 and 120000.');
+                return 2;
+            }
+            $timeoutMs = $parsedTimeout;
+        }
+
+        $rawEndpoint = self::getFlag($parsed, 'endpoint');
+        $rawMcpUrl = self::getFlag($parsed, 'mcp-url');
+        if ($rawEndpoint !== null && $rawMcpUrl !== null && trim($rawEndpoint) !== trim($rawMcpUrl)) {
+            $writeErr('Error: conflicting --endpoint and --mcp-url values supplied.');
+            return 2;
+        }
+        $suppliedEndpoint = $rawMcpUrl ?? $rawEndpoint;
+        $endpointFlagName = $rawMcpUrl !== null ? '--mcp-url' : '--endpoint';
+
+        if ($isMock && $suppliedEndpoint !== null) {
+            $writeErr("Error: --mock and {$endpointFlagName} are mutually exclusive.");
+            return 2;
+        }
+
+        $endpoint = Version::DEFAULT_MCP_URL;
+        if (!$isMock) {
+            $candidate = $suppliedEndpoint ?? Version::DEFAULT_MCP_URL;
+            $urlCheck = self::validateEndpointUrl($candidate, $endpointFlagName);
+            if (!$urlCheck['ok']) {
+                $writeErr('Error: ' . $urlCheck['error']);
+                return 2;
+            }
+            $endpoint = $urlCheck['url'];
+        }
+
+        if ($isMock) {
+            $apiKey = self::MOCK_MCP_API_KEY;
+        } else {
+            $resolvedKey = self::resolveApiKey($parsed, $getEnv);
+            if (!$resolvedKey['ok']) {
+                $writeErr($resolvedKey['error']);
+                return 1;
+            }
+            $apiKey = $resolvedKey['api_key'];
+        }
+
+        $totalStart = hrtime(true);
+        $steps = [];
+        $protocolVersion = null;
+        $toolCount = 0;
+        $missingTools = [];
+
+        $mockServer = null;
+        try {
+            if ($isMock) {
+                $mockServer = self::startMockLoopbackServer();
+                $endpoint = $mockServer['mcp_url'];
+            }
+
+            $mcp = new DosLawMcpClient(
+                apiKey: $apiKey,
+                endpoint: $endpoint,
+                timeoutSeconds: $timeoutMs / 1000.0,
+                maxRetries: 0,
+                userAgent: 'dos-law-php-cli/' . Version::SDK_VERSION,
+            );
+
+            // Step 1: initialize
+            $stepStart = hrtime(true);
+            try {
+                $init = $mcp->initialize();
+                $elapsedMs = self::elapsedMs($stepStart);
+                $protocolVersion = is_string($init['protocolVersion'] ?? null) ? $init['protocolVersion'] : null;
+                $serverName = is_array($init['serverInfo'] ?? null) && is_string($init['serverInfo']['name'] ?? null)
+                    ? $init['serverInfo']['name']
+                    : 'unknown';
+                $versionOk = $protocolVersion === Version::MCP_PROTOCOL_VERSION;
+                $step = [
+                    'name' => 'initialize',
+                    'ok' => $versionOk,
+                    'duration_ms' => $elapsedMs,
+                    'detail' => sprintf('protocolVersion=%s, server=%s', $protocolVersion ?? 'null', $serverName),
+                ];
+                if (!$versionOk) {
+                    $step['error'] = sprintf(
+                        'Expected protocolVersion %s, got %s.',
+                        Version::MCP_PROTOCOL_VERSION,
+                        $protocolVersion ?? 'null'
+                    );
+                }
+                $steps[] = $step;
+            } catch (\Throwable $e) {
+                $steps[] = [
+                    'name' => 'initialize',
+                    'ok' => false,
+                    'duration_ms' => self::elapsedMs($stepStart),
+                    'detail' => 'MCP initialize handshake failed.',
+                    'error' => self::redactSecrets($e->getMessage(), $secrets),
+                ];
+            }
+
+            // Step 2: tools/list
+            if (self::allStepsOk($steps)) {
+                $stepStart = hrtime(true);
+                try {
+                    $listResult = $mcp->listTools();
+                    $elapsedMs = self::elapsedMs($stepStart);
+                    $tools = is_array($listResult['tools'] ?? null) ? $listResult['tools'] : [];
+                    $toolCount = count($tools);
+                    $discovered = [];
+                    foreach ($tools as $tool) {
+                        if (is_array($tool) && is_string($tool['name'] ?? null)) {
+                            $discovered[$tool['name']] = true;
+                        }
+                    }
+
+                    $missingTools = [];
+                    foreach (self::CANONICAL_MCP_TOOLS as $expected) {
+                        if (!isset($discovered[$expected])) {
+                            $missingTools[] = $expected;
+                        }
+                    }
+
+                    $listOk = $missingTools === [] && $toolCount >= count(self::CANONICAL_MCP_TOOLS);
+                    $step = [
+                        'name' => 'tools/list',
+                        'ok' => $listOk,
+                        'duration_ms' => $elapsedMs,
+                        'detail' => sprintf(
+                            'discovered %d tool(s); expected %d canonical tools',
+                            $toolCount,
+                            count(self::CANONICAL_MCP_TOOLS)
+                        ),
+                    ];
+                    if (!$listOk) {
+                        $step['error'] = 'Missing canonical tool(s): ' . implode(', ', $missingTools);
+                    }
+                    $steps[] = $step;
+                } catch (\Throwable $e) {
+                    $steps[] = [
+                        'name' => 'tools/list',
+                        'ok' => false,
+                        'duration_ms' => self::elapsedMs($stepStart),
+                        'detail' => 'MCP tools/list failed.',
+                        'error' => self::redactSecrets($e->getMessage(), $secrets),
+                    ];
+                }
+            }
+
+            // Step 3+: tools/call (6 safe read-only smoke tools or single --tool)
+            if (self::allStepsOk($steps)) {
+                $smokeTools = self::safeReadOnlySmokeTools();
+                if ($singleTool !== null) {
+                    $defaultArgs = [];
+                    foreach ($smokeTools as $candidate) {
+                        if ($candidate['name'] === $singleTool) {
+                            $defaultArgs = $candidate['args'];
+                            break;
+                        }
+                    }
+                    $calls = [['name' => $singleTool, 'args' => $customToolArgs ?? $defaultArgs]];
+                } else {
+                    $calls = $smokeTools;
+                }
+
+                foreach ($calls as $call) {
+                    $toolName = $call['name'];
+                    $toolArgs = $call['args'];
+                    $stepStart = hrtime(true);
+                    try {
+                        $callResult = $mcp->callTool($toolName, $toolArgs);
+                        $elapsedMs = self::elapsedMs($stepStart);
+                        $isError = ($callResult['isError'] ?? false) === true;
+                        $hasStructured = array_key_exists('structuredContent', $callResult) && $callResult['structuredContent'] !== null;
+                        $contentCount = is_array($callResult['content'] ?? null) ? count($callResult['content']) : 0;
+                        $callOk = !$isError && ($hasStructured || $contentCount > 0);
+                        $step = [
+                            'name' => 'tools/call:' . $toolName,
+                            'ok' => $callOk,
+                            'duration_ms' => $elapsedMs,
+                            'detail' => $callOk
+                                ? sprintf('content=%d, structured=%s', $contentCount, $hasStructured ? 'true' : 'false')
+                                : 'MCP tool returned error or empty payload.',
+                        ];
+                        if (!$callOk) {
+                            $step['error'] = 'Tool returned isError=true or empty content.';
+                        }
+                        $steps[] = $step;
+                    } catch (\Throwable $e) {
+                        $steps[] = [
+                            'name' => 'tools/call:' . $toolName,
+                            'ok' => false,
+                            'duration_ms' => self::elapsedMs($stepStart),
+                            'detail' => sprintf("MCP tools/call '%s' failed.", $toolName),
+                            'error' => self::redactSecrets($e->getMessage(), $secrets),
+                        ];
+                    }
+                }
+            }
+        } catch (\Throwable $e) {
+            $steps[] = [
+                'name' => 'mock_server',
+                'ok' => false,
+                'duration_ms' => self::elapsedMs($totalStart),
+                'detail' => 'Failed to start ephemeral loopback MCP mock server.',
+                'error' => self::redactSecrets($e->getMessage(), $secrets),
+            ];
+        } finally {
+            if ($mockServer !== null) {
+                self::stopMockLoopbackServer($mockServer);
+            }
+        }
+
+        $totalDurationMs = self::elapsedMs($totalStart);
+        $overallOk = $steps !== [] && self::allStepsOk($steps) && $missingTools === [];
+        $report = [
+            'ok' => $overallOk,
+            'mode' => $isMock ? 'mock' : 'live',
+            'endpoint' => $endpoint,
+            'protocol_version' => $protocolVersion,
+            'tool_count' => $toolCount,
+            'expected_tool_count' => count(self::CANONICAL_MCP_TOOLS),
+            'missing_tools' => $missingTools,
+            'steps' => $steps,
+            'total_duration_ms' => $totalDurationMs,
+        ];
+
+        if ($isJson) {
+            $writeOut(self::encodeJson($report));
+        } else {
+            $writeOut(sprintf('dos-law-check mcp-test (%s) -> %s', $report['mode'], $report['endpoint']));
+            $writeOut(sprintf(
+                '  Protocol: %s | Tools: %d/%d',
+                $protocolVersion ?? 'n/a',
+                $toolCount,
+                count(self::CANONICAL_MCP_TOOLS)
+            ));
+            $writeOut('');
+            $passedCount = 0;
+            foreach ($steps as $step) {
+                if ($step['ok']) {
+                    $passedCount++;
+                }
+                $badge = $step['ok'] ? 'PASS' : 'FAIL';
+                $writeOut(sprintf('  [%s] %s (%d ms) — %s', $badge, $step['name'], $step['duration_ms'], $step['detail']));
+                if (isset($step['error']) && $step['error'] !== '') {
+                    $writeOut('         Error: ' . $step['error']);
+                }
+            }
+            $writeOut('');
+            $writeOut(sprintf(
+                'Result: %s (%d/%d steps passed in %d ms)',
+                $overallOk ? 'PASS' : 'FAIL',
+                $passedCount,
+                count($steps),
+                $totalDurationMs
+            ));
+        }
+
+        return $overallOk ? 0 : 1;
+    }
+
+    // =========================================================================
+    // Subcommand: templates
+    // =========================================================================
+
+    private static function templatesHelpText(): string
+    {
+        return <<<'TEXT'
+dos-law-check templates — Search, inspect, export .docx, and offline-validate Vietnamese Official Legal & Curated Contract Templates
+
+Usage:
+  dos-law-check templates [query] [--query TEXT] [--source-type all|curated_contract|procedure|appendix] [--status all|valid|amended|expired] [--domain TEXT] [--as-of YYYY-MM-DD] [--page N] [--limit N] [--base-url URL] [--api-key KEY] [--api-key-env VAR] [--json]
+  dos-law-check templates --id <proc:...|app:...|curated:...> [--as-of YYYY-MM-DD] [--base-url URL] [--api-key KEY] [--api-key-env VAR] [--json]
+  dos-law-check templates --docx <curated:slug> [--out PATH] [--force] [--base-url URL] [--api-key KEY] [--api-key-env VAR] [--json]
+  dos-law-check templates --validate-id <id> [--json]
+  dos-law-check templates --check-url <url> [--json]
+
+Offline Validators (zero network, no API key required):
+  --validate-id <id>   Validate template ID (proc:..., app:..., curated:<slug>; exit 0 valid, 1 invalid)
+  --check-url <url>    Verify HTTPS official Vietnamese gov URL (*.gov.vn, vbpl.vn, quochoi.vn; exit 0 safe, 1 rejected)
+
+Security:
+  --base-url enforces https:// or loopback http://127.0.0.1 / http://localhost / http://[::1].
+  --docx verifies PKZIP/OOXML magic bytes (PK\x03\x04), sanitizes server filenames, refuses symlinks/directories, and requires --force to overwrite existing files.
+TEXT;
+    }
+
+    /**
+     * @param list<string> $args
+     * @param resource $out
+     * @param resource $err
+     * @param callable(string): ?string $getEnv
+     */
+    private static function runTemplates(array $args, mixed $out, mixed $err, callable $getEnv): int
+    {
+        $boolFlags = ['force', 'json'];
+        $allowedFlags = [
+            'query',
+            'id',
+            'docx',
+            'out',
+            'force',
+            'source-type',
+            'status',
+            'domain',
+            'as-of',
+            'page',
+            'limit',
+            'validate-id',
+            'check-url',
+            'base-url',
+            'api-key',
+            'api-key-env',
+            'json',
+        ];
+
+        $parsed = self::parseArgs($args, $boolFlags);
+        if ($parsed['help']) {
+            self::writeRaw($out, self::templatesHelpText() . "\n");
+            return 0;
+        }
+
+        $secrets = self::collectSecrets($parsed, $getEnv);
+        $writeOut = static function (string $line) use ($out, $secrets): void {
+            self::writeRaw($out, self::redactSecrets($line, $secrets) . "\n");
+        };
+        $writeErr = static function (string $line) use ($err, $secrets): void {
+            self::writeRaw($err, self::redactSecrets($line, $secrets) . "\n");
+        };
+
+        if (!self::validateParsedFlags('templates', $parsed, $allowedFlags, $writeErr)) {
+            return 2;
+        }
+
+        $isJson = self::hasBoolFlag($parsed, 'json');
+        $force = self::hasBoolFlag($parsed, 'force');
+
+        $hasValidateId = array_key_exists('validate-id', $parsed['flags']);
+        $hasCheckUrl = array_key_exists('check-url', $parsed['flags']);
+        $hasId = array_key_exists('id', $parsed['flags']);
+        $hasDocx = array_key_exists('docx', $parsed['flags']);
+
+        $activeModes = [];
+        if ($hasValidateId) {
+            $activeModes[] = '--validate-id';
+        }
+        if ($hasCheckUrl) {
+            $activeModes[] = '--check-url';
+        }
+        if ($hasId) {
+            $activeModes[] = '--id';
+        }
+        if ($hasDocx) {
+            $activeModes[] = '--docx';
+        }
+
+        if (count($activeModes) > 1) {
+            $writeErr(sprintf('Error: %s are mutually exclusive; specify only one mode.', implode(' and ', $activeModes)));
+            return 2;
+        }
+
+        // Offline validator: --validate-id
+        if ($hasValidateId) {
+            if ($parsed['positional'] !== []) {
+                $writeErr(sprintf('Error: unexpected argument "%s" with --validate-id.', $parsed['positional'][0]));
+                return 2;
+            }
+            foreach (array_keys($parsed['flags']) as $key) {
+                if ($key !== 'validate-id' && $key !== 'json') {
+                    $writeErr(sprintf('Error: --%s cannot be combined with --validate-id.', $key));
+                    return 2;
+                }
+            }
+
+            $rawId = $parsed['flags']['validate-id'];
+            $valid = Uri::isValidTemplateId($rawId);
+            $trimmed = trim($rawId);
+            if ($valid) {
+                $isCurated = Uri::isValidCuratedTemplateId($trimmed);
+                $prefix = $isCurated ? 'curated' : (str_starts_with($trimmed, 'proc:') ? 'proc' : 'app');
+                $sourceType = $isCurated
+                    ? 'curated_contract'
+                    : ($prefix === 'proc' ? 'procedure_attachment' : 'statutory_appendix');
+
+                if ($isJson) {
+                    $writeOut(self::encodeJson([
+                        'valid' => true,
+                        'id' => $trimmed,
+                        'prefix' => $prefix,
+                        'source_type' => $sourceType,
+                        'is_curated' => $isCurated,
+                    ]));
+                } else {
+                    $writeOut(sprintf('VALID template ID: %s (%s)', $trimmed, $sourceType));
+                }
+                return 0;
+            }
+
+            $reason = 'Template ID must match ^(?:(?:proc|app):[A-Za-z0-9][A-Za-z0-9._-]{0,190}|curated:[a-z0-9]+(?:-[a-z0-9]+)*)$ (length 5..200; curated: 9..128).';
+            if ($isJson) {
+                $writeOut(self::encodeJson([
+                    'valid' => false,
+                    'id' => $rawId,
+                    'is_curated' => false,
+                    'reason' => $reason,
+                ]));
+            } else {
+                $writeOut(sprintf('INVALID template ID: "%s" — %s', $rawId, $reason));
+            }
+            return 1;
+        }
+
+        // Offline validator: --check-url
+        if ($hasCheckUrl) {
+            if ($parsed['positional'] !== []) {
+                $writeErr(sprintf('Error: unexpected argument "%s" with --check-url.', $parsed['positional'][0]));
+                return 2;
+            }
+            foreach (array_keys($parsed['flags']) as $key) {
+                if ($key !== 'check-url' && $key !== 'json') {
+                    $writeErr(sprintf('Error: --%s cannot be combined with --check-url.', $key));
+                    return 2;
+                }
+            }
+
+            $rawUrl = $parsed['flags']['check-url'];
+            $normalized = Uri::sanitizeOfficialGovDownloadUrl($rawUrl);
+            if ($normalized !== null) {
+                $parsedUrl = parse_url($normalized);
+                $host = is_array($parsedUrl) && isset($parsedUrl['host'])
+                    ? strtolower((string) $parsedUrl['host'])
+                    : '';
+                if ($isJson) {
+                    $writeOut(self::encodeJson([
+                        'valid' => true,
+                        'official' => true,
+                        'url' => $rawUrl,
+                        'normalized_url' => $normalized,
+                        'hostname' => $host,
+                    ]));
+                } else {
+                    $writeOut(sprintf('SAFE official government URL: %s (host: %s)', $normalized, $host));
+                }
+                return 0;
+            }
+
+            $urlReason = 'URL must use https:// with no embedded credentials, default port 443, no control chars/whitespace (<=2048 chars), and host matching *.gov.vn, vbpl.vn, or quochoi.vn.';
+            if ($isJson) {
+                $writeOut(self::encodeJson([
+                    'valid' => false,
+                    'official' => false,
+                    'url' => $rawUrl,
+                    'normalized_url' => null,
+                    'reason' => $urlReason,
+                ]));
+            } else {
+                $writeOut(sprintf('REJECTED URL: "%s" — %s', $rawUrl, $urlReason));
+            }
+            return 1;
+        }
+
+        // Binary DOCX export mode: --docx <curated:slug> [--out PATH] [--force]
+        if ($hasDocx) {
+            if ($parsed['positional'] !== []) {
+                $writeErr(sprintf('Error: unexpected argument "%s" with --docx.', $parsed['positional'][0]));
+                return 2;
+            }
+            foreach (['query', 'source-type', 'status', 'domain', 'as-of', 'page', 'limit'] as $disallowed) {
+                if (array_key_exists($disallowed, $parsed['flags'])) {
+                    $writeErr(sprintf('Error: --%s cannot be combined with --docx.', $disallowed));
+                    return 2;
+                }
+            }
+
+            $rawDocxId = $parsed['flags']['docx'];
+            if (!Uri::isValidCuratedTemplateId($rawDocxId)) {
+                $writeErr(sprintf(
+                    'Error: invalid --docx "%s". Expected a curated template ID matching ^curated:[a-z0-9]+(?:-[a-z0-9]+)*$ (length 9..128).',
+                    $rawDocxId
+                ));
+                return 2;
+            }
+
+            $cleanId = trim($rawDocxId);
+            $outPath = self::getFlag($parsed, 'out');
+            if ($outPath !== null) {
+                $pathCheck = self::validateOutPath($outPath, $force);
+                if (!$pathCheck['ok']) {
+                    $writeErr($pathCheck['error']);
+                    return 1;
+                }
+                $outPath = $pathCheck['path'];
+            }
+
+            $clientRes = self::createRestClient($parsed, $getEnv);
+            if (!$clientRes['ok']) {
+                $writeErr($clientRes['error']);
+                return $clientRes['exit_code'];
+            }
+
+            try {
+                /** @var DosLawClient $client */
+                $client = $clientRes['client'];
+                $download = $client->downloadTemplateDocx($cleanId);
+                $data = (string) $download['data'];
+                if (!str_starts_with($data, self::PKZIP_MAGIC)) {
+                    $writeErr('Error: downloaded payload is not a valid OOXML .docx binary (missing PK\\x03\\x04 header).');
+                    return 1;
+                }
+
+                $safeFilename = self::sanitizeDownloadFilename($download['filename'], $cleanId);
+                $bytes = strlen($data);
+
+                if ($outPath !== null) {
+                    $writeCheck = self::writeBinaryFileSafely($outPath, $data, $force);
+                    if (!$writeCheck['ok']) {
+                        $writeErr($writeCheck['error']);
+                        return 1;
+                    }
+                    if ($isJson) {
+                        $payload = [
+                            'ok' => true,
+                            'id' => $cleanId,
+                            'out' => $outPath,
+                            'bytes' => $bytes,
+                            'content_type' => $download['content_type'],
+                            'content_disposition' => $download['content_disposition'],
+                            'filename' => $safeFilename,
+                        ];
+                        if ($download['request_id'] !== null) {
+                            $payload['request_id'] = $download['request_id'];
+                        }
+                        $writeOut(self::encodeJson($payload));
+                    } else {
+                        $writeOut(sprintf(
+                            'Downloaded DOCX template %s -> %s (%d bytes, %s, filename=%s)',
+                            $cleanId,
+                            $outPath,
+                            $bytes,
+                            $download['content_type'],
+                            $safeFilename
+                        ));
+                    }
+                    return 0;
+                }
+
+                if ($isJson) {
+                    $payload = [
+                        'ok' => true,
+                        'id' => $cleanId,
+                        'bytes' => $bytes,
+                        'content_type' => $download['content_type'],
+                        'content_disposition' => $download['content_disposition'],
+                        'filename' => $safeFilename,
+                    ];
+                    if ($download['request_id'] !== null) {
+                        $payload['request_id'] = $download['request_id'];
+                    }
+                    $writeOut(self::encodeJson($payload));
+                } else {
+                    $writeOut(sprintf(
+                        'Downloaded DOCX template %s: %d bytes | Content-Type: %s | Filename: %s',
+                        $cleanId,
+                        $bytes,
+                        $download['content_type'],
+                        $safeFilename
+                    ));
+                }
+                return 0;
+            } catch (\Throwable $e) {
+                $writeErr(self::formatCommandError('templates', $e));
+                return 1;
+            }
+        }
+
+        // Shared --as-of validation
+        $asOfDate = null;
+        $rawAsOf = self::getFlag($parsed, 'as-of');
+        if ($rawAsOf !== null) {
+            if (!self::isValidIsoDate($rawAsOf)) {
+                $writeErr(sprintf('Error: --as-of must be a valid YYYY-MM-DD date (got "%s").', $rawAsOf));
+                return 2;
+            }
+            $asOfDate = $rawAsOf;
+        }
+
+        // Detail mode: --id
+        if ($hasId) {
+            if ($parsed['positional'] !== []) {
+                $writeErr(sprintf('Error: unexpected argument "%s" with --id.', $parsed['positional'][0]));
+                return 2;
+            }
+            foreach (['query', 'source-type', 'status', 'domain', 'page', 'limit', 'out', 'force'] as $disallowed) {
+                if (array_key_exists($disallowed, $parsed['flags'])) {
+                    $writeErr(sprintf('Error: --%s cannot be combined with --id.', $disallowed));
+                    return 2;
+                }
+            }
+
+            $rawId = $parsed['flags']['id'];
+            if (!Uri::isValidTemplateId($rawId)) {
+                $writeErr(sprintf('Error: invalid --id "%s".', $rawId));
+                return 2;
+            }
+
+            $clientRes = self::createRestClient($parsed, $getEnv);
+            if (!$clientRes['ok']) {
+                $writeErr($clientRes['error']);
+                return $clientRes['exit_code'];
+            }
+
+            try {
+                /** @var DosLawClient $client */
+                $client = $clientRes['client'];
+                $options = $asOfDate !== null ? ['as_of_date' => $asOfDate] : [];
+                $detail = $client->getTemplateById(trim($rawId), $options);
+                if ($isJson) {
+                    $writeOut(self::encodeJson($detail));
+                } else {
+                    $writeOut(self::formatTemplateDetail($detail));
+                }
+                return 0;
+            } catch (\Throwable $e) {
+                $writeErr(self::formatCommandError('templates', $e));
+                return 1;
+            }
+        }
+
+        if (array_key_exists('out', $parsed['flags'])) {
+            $writeErr('Error: --out can only be used with --docx.');
+            return 2;
+        }
+        if (array_key_exists('force', $parsed['flags'])) {
+            $writeErr('Error: --force can only be used with --docx.');
+            return 2;
+        }
+
+        // List/search mode
+        if (count($parsed['positional']) > 1) {
+            $writeErr(sprintf('Error: unexpected argument "%s" for templates.', $parsed['positional'][1]));
+            return 2;
+        }
+
+        $posQuery = $parsed['positional'][0] ?? null;
+        $flagQuery = self::getFlag($parsed, 'query');
+        if ($posQuery !== null && $flagQuery !== null) {
+            $writeErr('Error: pass the templates query either positionally or via --query, not both.');
+            return 2;
+        }
+
+        $req = [];
+        if ($asOfDate !== null) {
+            $req['as_of_date'] = $asOfDate;
+        }
+
+        $combinedQuery = $posQuery ?? $flagQuery;
+        if ($combinedQuery !== null) {
+            $trimmedQuery = trim($combinedQuery);
+            if ($trimmedQuery !== '') {
+                if (self::utf8Length($trimmedQuery) > 200) {
+                    $writeErr('Error: templates query must be at most 200 characters.');
+                    return 2;
+                }
+                $req['q'] = $trimmedQuery;
+            }
+        }
+
+        $rawSourceType = self::getFlag($parsed, 'source-type');
+        if ($rawSourceType !== null) {
+            if (!in_array($rawSourceType, Constants::TEMPLATE_SOURCE_FILTERS, true)) {
+                $writeErr('Error: --source-type must be one of: ' . implode(', ', Constants::TEMPLATE_SOURCE_FILTERS) . '.');
+                return 2;
+            }
+            $req['source_type'] = $rawSourceType;
+        }
+
+        $rawStatus = self::getFlag($parsed, 'status');
+        if ($rawStatus !== null) {
+            if (!in_array($rawStatus, Constants::TEMPLATE_STATUS_FILTERS, true)) {
+                $writeErr('Error: --status must be one of: ' . implode(', ', Constants::TEMPLATE_STATUS_FILTERS) . '.');
+                return 2;
+            }
+            $req['status'] = $rawStatus;
+        }
+
+        $rawDomain = self::getFlag($parsed, 'domain');
+        if ($rawDomain !== null) {
+            $cleanDomain = trim($rawDomain);
+            $domainLen = self::utf8Length($cleanDomain);
+            if ($domainLen === 0 || $domainLen > 160) {
+                $writeErr('Error: --domain must be between 1 and 160 characters.');
+                return 2;
+            }
+            $req['domain'] = $cleanDomain;
+        }
+
+        $rawPage = self::getFlag($parsed, 'page');
+        if ($rawPage !== null) {
+            $page = self::parseIntInRange($rawPage, 1, 1000);
+            if ($page === null) {
+                $writeErr('Error: --page must be an integer between 1 and 1000.');
+                return 2;
+            }
+            $req['page'] = $page;
+        }
+
+        $rawLimit = self::getFlag($parsed, 'limit');
+        if ($rawLimit !== null) {
+            $limit = self::parseIntInRange($rawLimit, 1, 100);
+            if ($limit === null) {
+                $writeErr('Error: --limit must be an integer between 1 and 100.');
+                return 2;
+            }
+            $req['limit'] = $limit;
+        }
+
+        $clientRes = self::createRestClient($parsed, $getEnv);
+        if (!$clientRes['ok']) {
+            $writeErr($clientRes['error']);
+            return $clientRes['exit_code'];
+        }
+
+        try {
+            /** @var DosLawClient $client */
+            $client = $clientRes['client'];
+            $list = $client->listTemplates($req);
+            if ($isJson) {
+                $writeOut(self::encodeJson($list));
+            } else {
+                $writeOut(self::formatTemplatesList($list));
+            }
+            return 0;
+        } catch (\Throwable $e) {
+            $writeErr(self::formatCommandError('templates', $e));
+            return 1;
+        }
+    }
+
+    // =========================================================================
+    // Subcommand: catalog
+    // =========================================================================
+
+    private static function catalogHelpText(): string
+    {
+        $maxLen = Constants::CATALOG_QUERY_MAX_LENGTH;
+        return <<<TEXT
+dos-law-check catalog — Browse and search the Vietnamese Legal Catalog (/v1/law/catalog)
+
+Usage:
+  dos-law-check catalog [query] [--q TEXT] [--query TEXT] [--domain SLUG] [--doc-type TYPE] [--scope central|provincial|all] [--province CODE_OR_NAME] [--as-of YYYY-MM-DD] [--status effective|amended|expired|not_yet_effective] [--issuer TEXT] [--year YYYY] [--sort issued_desc|effective_desc|doc_number_asc] [--page N] [--offset N] [--limit N] [--base-url URL] [--api-key KEY] [--api-key-env VAR] [--json]
+
+Notes:
+  [query], --q, and --query are trimmed and capped at {$maxLen} characters.
+  Conflicting query values or queries > {$maxLen} characters fail before any HTTP call with exit code 2.
+  When the response has degraded=true, a warning is emitted to stderr (and shown in human output while --json stdout stays pure JSON).
+TEXT;
+    }
+
+    /**
+     * @param list<string> $args
+     * @param resource $out
+     * @param resource $err
+     * @param callable(string): ?string $getEnv
+     */
+    private static function runCatalog(array $args, mixed $out, mixed $err, callable $getEnv): int
+    {
+        $boolFlags = ['json'];
+        $allowedFlags = [
+            'q',
+            'query',
+            'domain',
+            'doc-type',
+            'scope',
+            'province',
+            'as-of',
+            'status',
+            'issuer',
+            'year',
+            'sort',
+            'page',
+            'offset',
+            'limit',
+            'base-url',
+            'api-key',
+            'api-key-env',
+            'json',
+        ];
+
+        $parsed = self::parseArgs($args, $boolFlags);
+        if ($parsed['help']) {
+            self::writeRaw($out, self::catalogHelpText() . "\n");
+            return 0;
+        }
+
+        $secrets = self::collectSecrets($parsed, $getEnv);
+        $writeOut = static function (string $line) use ($out, $secrets): void {
+            self::writeRaw($out, self::redactSecrets($line, $secrets) . "\n");
+        };
+        $writeErr = static function (string $line) use ($err, $secrets): void {
+            self::writeRaw($err, self::redactSecrets($line, $secrets) . "\n");
+        };
+
+        if (!self::validateParsedFlags('catalog', $parsed, $allowedFlags, $writeErr)) {
+            return 2;
+        }
+
+        $isJson = self::hasBoolFlag($parsed, 'json');
+
+        if (count($parsed['positional']) > 1) {
+            $writeErr(sprintf(
+                'Error: unexpected argument "%s" for catalog (quote multi-word queries, e.g. dos-law-check catalog "hóa đơn điện tử").',
+                $parsed['positional'][1]
+            ));
+            return 2;
+        }
+
+        // Pre-HTTP q validation (exit code 2 on conflicting values or length > 160)
+        $suppliedQueries = [];
+        if (count($parsed['positional']) === 1) {
+            $suppliedQueries[] = $parsed['positional'][0];
+        }
+        if (isset($parsed['flag_values']['q'])) {
+            foreach ($parsed['flag_values']['q'] as $v) {
+                $suppliedQueries[] = $v;
+            }
+        }
+        if (isset($parsed['flag_values']['query'])) {
+            foreach ($parsed['flag_values']['query'] as $v) {
+                $suppliedQueries[] = $v;
+            }
+        }
+
+        $req = [];
+        if ($suppliedQueries !== []) {
+            $distinct = [];
+            foreach ($suppliedQueries as $qVal) {
+                $distinct[trim($qVal)] = true;
+            }
+            if (count($distinct) > 1) {
+                $writeErr('Error: conflicting catalog query values supplied; pass only one of [query], --q, or --query.');
+                return 2;
+            }
+
+            $queryText = (string) array_key_first($distinct);
+            $qLen = self::utf8Length($queryText);
+            if ($qLen > Constants::CATALOG_QUERY_MAX_LENGTH) {
+                $writeErr(sprintf(
+                    'Error: catalog query must be at most %d characters (got %d).',
+                    Constants::CATALOG_QUERY_MAX_LENGTH,
+                    $qLen
+                ));
+                return 2;
+            }
+            if ($qLen > 0) {
+                $req['q'] = $queryText;
+            }
+        }
+
+        $rawDomain = self::getFlag($parsed, 'domain');
+        if ($rawDomain !== null) {
+            $trimmed = trim($rawDomain);
+            if ($trimmed === '') {
+                $writeErr('Error: --domain requires a non-empty value.');
+                return 2;
+            }
+            $req['domain'] = $trimmed;
+        }
+
+        $rawDocType = self::getFlag($parsed, 'doc-type');
+        if ($rawDocType !== null) {
+            if (!in_array($rawDocType, Constants::CATALOG_DOC_TYPE_INPUTS, true)) {
+                $writeErr(sprintf('Error: invalid --doc-type "%s".', $rawDocType));
+                return 2;
+            }
+            $req['doc_type'] = $rawDocType;
+        }
+
+        $rawScope = self::getFlag($parsed, 'scope');
+        if ($rawScope !== null) {
+            if (!in_array($rawScope, Constants::JURISDICTION_SCOPES, true)) {
+                $writeErr('Error: --scope must be one of: central, provincial, all.');
+                return 2;
+            }
+            $req['scope'] = $rawScope;
+        }
+
+        $rawProvince = self::getFlag($parsed, 'province');
+        if ($rawProvince !== null) {
+            $trimmed = trim($rawProvince);
+            $len = self::utf8Length($trimmed);
+            if ($len === 0 || $len > 120) {
+                $writeErr('Error: --province must be between 1 and 120 characters.');
+                return 2;
+            }
+            $req['province'] = $trimmed;
+        }
+
+        if (($req['scope'] ?? null) === 'central' && isset($req['province'])) {
+            $writeErr('Error: --scope central cannot be combined with --province.');
+            return 2;
+        }
+
+        $rawAsOf = self::getFlag($parsed, 'as-of');
+        if ($rawAsOf !== null) {
+            if (!self::isValidIsoDate($rawAsOf)) {
+                $writeErr(sprintf('Error: --as-of must be a valid YYYY-MM-DD date (got "%s").', $rawAsOf));
+                return 2;
+            }
+            $req['as_of_date'] = $rawAsOf;
+        }
+
+        $rawStatus = self::getFlag($parsed, 'status');
+        if ($rawStatus !== null) {
+            if (!in_array($rawStatus, Constants::EFFECTIVENESS_STATUSES, true)) {
+                $writeErr('Error: --status must be one of: effective, amended, expired, not_yet_effective.');
+                return 2;
+            }
+            $req['status'] = $rawStatus;
+        }
+
+        $rawIssuer = self::getFlag($parsed, 'issuer');
+        if ($rawIssuer !== null) {
+            $trimmed = trim($rawIssuer);
+            $len = self::utf8Length($trimmed);
+            if ($len === 0 || $len > 120) {
+                $writeErr('Error: --issuer must be between 1 and 120 characters.');
+                return 2;
+            }
+            $req['issuer'] = $trimmed;
+        }
+
+        $rawYear = self::getFlag($parsed, 'year');
+        if ($rawYear !== null) {
+            $year = self::parseIntInRange($rawYear, 1945, 2100);
+            if ($year === null) {
+                $writeErr('Error: --year must be an integer between 1945 and 2100.');
+                return 2;
+            }
+            $req['year'] = $year;
+        }
+
+        $rawSort = self::getFlag($parsed, 'sort');
+        if ($rawSort !== null) {
+            if (!in_array($rawSort, Constants::BROWSE_CATALOG_SORTS, true)) {
+                $writeErr('Error: --sort must be one of: issued_desc, effective_desc, doc_number_asc.');
+                return 2;
+            }
+            $req['sort'] = $rawSort;
+        }
+
+        $rawLimit = self::getFlag($parsed, 'limit');
+        if ($rawLimit !== null) {
+            $limit = self::parseIntInRange($rawLimit, 1, 50);
+            if ($limit === null) {
+                $writeErr('Error: --limit must be an integer between 1 and 50.');
+                return 2;
+            }
+            $req['limit'] = $limit;
+        }
+
+        $rawPage = self::getFlag($parsed, 'page');
+        $rawOffset = self::getFlag($parsed, 'offset');
+        if ($rawPage !== null && $rawOffset !== null) {
+            $writeErr('Error: --page and --offset are mutually exclusive.');
+            return 2;
+        }
+        if ($rawPage !== null) {
+            $page = self::parseIntInRange($rawPage, 1, 500);
+            if ($page === null) {
+                $writeErr('Error: --page must be an integer between 1 and 500.');
+                return 2;
+            }
+            $req['page'] = $page;
+        } elseif ($rawOffset !== null) {
+            $offset = self::parseIntInRange($rawOffset, 0, 24_950);
+            if ($offset === null) {
+                $writeErr('Error: --offset must be an integer between 0 and 24950.');
+                return 2;
+            }
+            $effectiveLimit = (int) ($req['limit'] ?? 20);
+            $computedPage = intdiv($offset, $effectiveLimit) + 1;
+            if ($computedPage > 500) {
+                $writeErr('Error: --offset exceeds maximum supported page (500).');
+                return 2;
+            }
+            $req['page'] = $computedPage;
+        }
+
+        $clientRes = self::createRestClient($parsed, $getEnv);
+        if (!$clientRes['ok']) {
+            $writeErr($clientRes['error']);
+            return $clientRes['exit_code'];
+        }
+
+        try {
+            /** @var DosLawClient $client */
+            $client = $clientRes['client'];
+            $result = $client->browseCatalog($req);
+            $isDegraded = ($result['degraded'] ?? false) === true;
+            if ($isDegraded) {
+                $writeErr(self::DEGRADED_WARNING_LINE);
+            }
+
+            if ($isJson) {
+                $writeOut(self::encodeJson($result));
+            } else {
+                $writeOut(self::formatCatalogSummary($result));
+            }
+            return 0;
+        } catch (\Throwable $e) {
+            $writeErr(self::formatCommandError('catalog', $e));
+            return 1;
+        }
+    }
+
+    // =========================================================================
+    // Ephemeral Loopback Mock Server (proc_open, zero ext-pcntl dependency)
+    // =========================================================================
+
+    /**
+     * @return array{proc: resource, pipes: array<int, resource>, router: string, base_url: string, mcp_url: string}
+     */
+    private static function startMockLoopbackServer(): array
+    {
+        $lastError = 'unknown error';
+        for ($attempt = 0; $attempt < 3; $attempt++) {
+            $port = self::allocateEphemeralLoopbackPort();
+            $router = sys_get_temp_dir() . DIRECTORY_SEPARATOR . 'dos_law_mock_' . bin2hex(random_bytes(8)) . '.php';
+            $script = self::buildMockRouterScript();
+            if (@file_put_contents($router, $script) === false) {
+                throw new \RuntimeException('Unable to write temporary mock router script.');
+            }
+
+            $cmd = [PHP_BINARY, '-S', '127.0.0.1:' . $port, $router];
+            $descriptors = [
+                0 => ['pipe', 'r'],
+                1 => ['pipe', 'w'],
+                2 => ['pipe', 'w'],
+            ];
+
+            $pipes = [];
+            $proc = @proc_open($cmd, $descriptors, $pipes);
+            if (!is_resource($proc)) {
+                @unlink($router);
+                $lastError = 'proc_open failed to launch PHP built-in server.';
+                continue;
+            }
+
+            if (isset($pipes[0]) && is_resource($pipes[0])) {
+                fclose($pipes[0]);
+                unset($pipes[0]);
+            }
+            if (isset($pipes[1]) && is_resource($pipes[1])) {
+                stream_set_blocking($pipes[1], false);
+            }
+            if (isset($pipes[2]) && is_resource($pipes[2])) {
+                stream_set_blocking($pipes[2], false);
+            }
+
+            $deadline = hrtime(true) + 3_000_000_000; // 3 seconds
+            $ready = false;
+            while (hrtime(true) < $deadline) {
+                $status = proc_get_status($proc);
+                if (!$status['running']) {
+                    $stderrOut = isset($pipes[2]) && is_resource($pipes[2]) ? trim((string) stream_get_contents($pipes[2])) : '';
+                    $lastError = $stderrOut !== '' ? $stderrOut : 'PHP built-in server exited prematurely.';
+                    break;
+                }
+
+                $conn = @fsockopen('127.0.0.1', $port, $errno, $errstr, 0.1);
+                if (is_resource($conn)) {
+                    fclose($conn);
+                    $ready = true;
+                    break;
+                }
+                usleep(25_000);
+            }
+
+            if ($ready) {
+                return [
+                    'proc' => $proc,
+                    'pipes' => $pipes,
+                    'router' => $router,
+                    'base_url' => sprintf('http://127.0.0.1:%d/v1/law', $port),
+                    'mcp_url' => sprintf('http://127.0.0.1:%d/mcp/law', $port),
+                ];
+            }
+
+            self::stopMockLoopbackServer([
+                'proc' => $proc,
+                'pipes' => $pipes,
+                'router' => $router,
+            ]);
+        }
+
+        throw new \RuntimeException($lastError);
+    }
+
+    /**
+     * @param array{proc: resource, pipes: array<int, resource>, router: string} $server
+     */
+    private static function stopMockLoopbackServer(array $server): void
+    {
+        foreach ($server['pipes'] as $pipe) {
+            if (is_resource($pipe)) {
+                @fclose($pipe);
+            }
+        }
+
+        $proc = $server['proc'];
+        if (is_resource($proc)) {
+            $status = @proc_get_status($proc);
+            if (is_array($status) && ($status['running'] ?? false)) {
+                @proc_terminate($proc);
+                $deadline = hrtime(true) + 300_000_000; // 300ms graceful wait
+                while (hrtime(true) < $deadline) {
+                    $st = @proc_get_status($proc);
+                    if (!is_array($st) || !($st['running'] ?? false)) {
+                        break;
+                    }
+                    usleep(20_000);
+                }
+                $st = @proc_get_status($proc);
+                if (is_array($st) && ($st['running'] ?? false)) {
+                    @proc_terminate($proc, 9);
+                }
+            }
+            @proc_close($proc);
+        }
+
+        if (is_file($server['router'])) {
+            @unlink($server['router']);
+        }
+    }
+
+    private static function allocateEphemeralLoopbackPort(): int
+    {
+        $sock = @stream_socket_server('tcp://127.0.0.1:0', $errno, $errstr);
+        if (!is_resource($sock)) {
+            throw new \RuntimeException(sprintf('Failed to allocate loopback port (%d): %s', $errno, $errstr));
+        }
+
+        $name = stream_socket_get_name($sock, false);
+        fclose($sock);
+
+        if (!is_string($name)) {
+            throw new \RuntimeException('Failed to read allocated loopback socket address.');
+        }
+
+        $colonPos = strrpos($name, ':');
+        if ($colonPos === false) {
+            throw new \RuntimeException('Unexpected socket address format: ' . $name);
+        }
+
+        $port = (int) substr($name, $colonPos + 1);
+        if ($port < 1 || $port > 65535) {
+            throw new \RuntimeException('Invalid allocated loopback port: ' . $port);
+        }
+
+        return $port;
+    }
+
+    private static function buildMockRouterScript(): string
+    {
+        $sdkVersion = var_export(Version::SDK_VERSION, true);
+        $protoVersion = var_export(Version::MCP_PROTOCOL_VERSION, true);
+        $toolsExport = var_export(self::CANONICAL_MCP_TOOLS, true);
+
+        return <<<PHP
+<?php
+declare(strict_types=1);
+
+\$sdkVersion = {$sdkVersion};
+\$protoVersion = {$protoVersion};
+\$canonicalTools = {$toolsExport};
+\$sessionId = 'dos-law-mock-session-001';
+
+\$method = strtoupper((string) (\$_SERVER['REQUEST_METHOD'] ?? 'GET'));
+\$uri = (string) (\$_SERVER['REQUEST_URI'] ?? '/');
+\$path = parse_url(\$uri, PHP_URL_PATH);
+if (!is_string(\$path)) {
+    \$path = '/';
+}
+
+header('Content-Type: application/json; charset=utf-8');
+header('X-Request-Id: req_mock_loopback_001');
+
+if (\$method === 'GET' && (\$path === '/health' || \$path === '/v1/law/health')) {
+    http_response_code(200);
+    echo json_encode([
+        'status' => 'ok',
+        'service' => 'dos-law-mock',
+        'version' => \$sdkVersion,
+        'mode' => 'mock',
+    ], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+    return true;
+}
+
+if (\$method === 'GET' && (\$path === '/openapi.json' || \$path === '/v1/law/openapi.json')) {
+    http_response_code(200);
+    echo json_encode([
+        'openapi' => '3.1.0',
+        'info' => ['title' => 'DOS Legal Core API (Mock)', 'version' => \$sdkVersion],
+        'paths' => ['/health' => (object) [], '/catalog' => (object) [], '/templates' => (object) []],
+    ], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+    return true;
+}
+
+if (\$method === 'GET' && (\$path === '/catalog' || \$path === '/v1/law/catalog')) {
+    http_response_code(200);
+    echo json_encode([
+        'as_of_date' => '2026-01-01',
+        'degraded' => false,
+        'items' => [
+            [
+                'doc_uri' => 'vn/nd/2020/123-nd-cp',
+                'doc_type' => 'nd',
+                'doc_number' => '123/2020/NĐ-CP',
+                'title' => 'Nghị định về hóa đơn, chứng từ',
+                'issuer' => 'Chính phủ',
+                'effectiveness_status' => 'effective',
+                'quality_tier' => 'gold',
+            ],
+        ],
+        'pagination' => ['page' => 1, 'limit' => 20, 'total_items' => 1, 'total_pages' => 1],
+        'facets' => ['total_documents' => 1],
+    ], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+    return true;
+}
+
+if (\$method === 'POST' && (\$path === '/mcp' || \$path === '/mcp/law')) {
+    \$rawBody = file_get_contents('php://input');
+    \$decoded = is_string(\$rawBody) ? json_decode(\$rawBody, true) : null;
+    if (!is_array(\$decoded)) {
+        http_response_code(400);
+        echo json_encode([
+            'jsonrpc' => '2.0',
+            'id' => null,
+            'error' => ['code' => -32700, 'message' => 'Parse error'],
+        ]);
+        return true;
+    }
+
+    header('Mcp-Session-Id: ' . \$sessionId);
+    \$rpcMethod = is_string(\$decoded['method'] ?? null) ? \$decoded['method'] : '';
+    \$hasId = array_key_exists('id', \$decoded) && \$decoded['id'] !== null;
+
+    if (\$rpcMethod === 'notifications/initialized' || !\$hasId) {
+        http_response_code(202);
+        return true;
+    }
+
+    \$id = \$decoded['id'];
+
+    if (\$rpcMethod === 'initialize') {
+        http_response_code(200);
+        echo json_encode([
+            'jsonrpc' => '2.0',
+            'id' => \$id,
+            'result' => [
+                'protocolVersion' => \$protoVersion,
+                'capabilities' => ['tools' => ['listChanged' => false]],
+                'serverInfo' => ['name' => 'dos-law-mock-mcp', 'version' => \$sdkVersion],
+            ],
+        ], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+        return true;
+    }
+
+    if (\$rpcMethod === 'tools/list') {
+        \$tools = [];
+        foreach (\$canonicalTools as \$toolName) {
+            \$tools[] = [
+                'name' => \$toolName,
+                'description' => "Mock canonical DOS Legal MCP tool '{\$toolName}'.",
+                'inputSchema' => ['type' => 'object', 'properties' => (object) []],
+            ];
+        }
+        http_response_code(200);
+        echo json_encode([
+            'jsonrpc' => '2.0',
+            'id' => \$id,
+            'result' => ['tools' => \$tools],
+        ], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+        return true;
+    }
+
+    if (\$rpcMethod === 'tools/call') {
+        \$params = is_array(\$decoded['params'] ?? null) ? \$decoded['params'] : [];
+        \$toolName = is_string(\$params['name'] ?? null) ? \$params['name'] : '';
+        \$toolArgs = is_array(\$params['arguments'] ?? null) ? \$params['arguments'] : [];
+
+        if (!in_array(\$toolName, \$canonicalTools, true)) {
+            http_response_code(200);
+            echo json_encode([
+                'jsonrpc' => '2.0',
+                'id' => \$id,
+                'error' => ['code' => -32602, 'message' => 'Unknown tool: ' . \$toolName],
+            ], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+            return true;
+        }
+
+        \$strArg = static function (string \$key, string \$fallback) use (\$toolArgs): string {
+            return is_string(\$toolArgs[\$key] ?? null) && \$toolArgs[\$key] !== '' ? \$toolArgs[\$key] : \$fallback;
+        };
+
+        \$structured = match (\$toolName) {
+            'search_laws' => [
+                'query_as_of_date' => '2026-01-01',
+                'answer_mode' => 'grounded',
+                'confidence' => 'high',
+                'evidence' => [
+                    [
+                        'node_uri' => 'vn/nd/2020/123-nd-cp/art-10',
+                        'version_id' => 'ver_mock_123_2020_art10',
+                        'doc_number' => '123/2020/ND-CP',
+                        'quality_tier' => 'gold',
+                        'effectiveness_at_date' => 'effective',
+                        'valid_range' => ['2022-07-01', null],
+                        'excerpt' => 'Nội dung của hóa đơn điện tử theo Nghị định 123/2020/NĐ-CP.',
+                        'official_url' => 'https://luat.app/vn/nd/2020/123-nd-cp/art-10',
+                    ],
+                ],
+                'echo_query' => \$strArg('query', 'hóa đơn điện tử'),
+            ],
+            'verify_citation' => [
+                'verdict' => 'supported',
+                'confidence' => 'high',
+                'cited_doc_number' => \$strArg('cited_doc_number', '123/2020/ND-CP'),
+                'matched_node_uri' => 'vn/nd/2020/123-nd-cp/art-10',
+                'as_of_date' => \$strArg('as_of_date', '2026-01-01'),
+                'rationale' => 'Mock fixture: citation matches effective decree text.',
+            ],
+            'check_effectiveness' => [
+                'uri' => \$strArg('doc_uri_or_node_uri', 'vn/nd/2020/123-nd-cp'),
+                'as_of_date' => \$strArg('as_of_date', '2026-01-01'),
+                'effectiveness_status' => 'effective',
+                'valid_range' => ['2022-07-01', null],
+                'modifying_edges' => [],
+            ],
+            'assess_regulatory_impact' => [
+                'target_uri' => \$strArg('node_uri', 'vn/nd/2020/123-nd-cp/art-10'),
+                'date_a' => \$strArg('date_a', '2024-01-01'),
+                'date_b' => \$strArg('date_b', '2025-07-01'),
+                'impact_level' => 'medium',
+                'human_review_required' => true,
+                'summary' => 'Mock fixture: regulatory impact assessment completed.',
+            ],
+            'search_precedents' => [
+                'items' => [
+                    [
+                        'id' => '01960000-0000-7000-8000-000000000001',
+                        'slug' => 'an-le-so-01-2016-al',
+                        'precedent_number' => 'Án lệ số 01/2016/AL',
+                        'title' => 'Về vụ án Giết người',
+                        'status' => \$strArg('status', 'active'),
+                        'domain_slug' => \$strArg('domain', 'dan-su'),
+                        'source_url' => 'https://anle.toaan.gov.vn/webcenter/portal/anle/chitietanle?dDocName=TAND000001',
+                    ],
+                ],
+                'total' => 1,
+                'page' => 1,
+                'limit' => 5,
+            ],
+            'search_templates' => [
+                'items' => [
+                    [
+                        'id' => 'proc:1.000123-mau-01',
+                        'title' => 'Đơn đề nghị cấp giấy chứng nhận đăng ký doanh nghiệp',
+                        'form_code' => 'Mẫu số 01',
+                        'source_type' => 'procedure_attachment',
+                        'domain' => 'Doanh nghiệp',
+                        'effectiveness_status' => 'valid',
+                        'download_url' => 'https://dichvucong.gov.vn/p/home/dvc-tai-mau-01.docx',
+                        'file_type' => 'docx',
+                    ],
+                ],
+                'pagination' => ['page' => 1, 'limit' => 5, 'total_items' => 1, 'total_pages' => 1],
+                'as_of_date' => '2026-01-01',
+            ],
+            default => [
+                'ok' => true,
+                'tool' => \$toolName,
+                'mock' => true,
+            ],
+        };
+
+        \$textSummary = json_encode(\$structured, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+        http_response_code(200);
+        echo json_encode([
+            'jsonrpc' => '2.0',
+            'id' => \$id,
+            'result' => [
+                'content' => [['type' => 'text', 'text' => \$textSummary]],
+                'structuredContent' => \$structured,
+                'isError' => false,
+            ],
+        ], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+        return true;
+    }
+
+    http_response_code(200);
+    echo json_encode([
+        'jsonrpc' => '2.0',
+        'id' => \$id,
+        'error' => ['code' => -32601, 'message' => 'Method not found: ' . \$rpcMethod],
+    ], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+    return true;
+}
+
+http_response_code(404);
+echo json_encode([
+    'error' => [
+        'code' => 'NOT_FOUND',
+        'type' => 'not_found',
+        'message' => 'Mock route not found: ' . \$method . ' ' . \$path,
+    ],
+], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+return true;
+PHP;
+    }
+
+    // =========================================================================
+    // Argument Parsing, Validation & Shared Helpers
+    // =========================================================================
+
+    /**
+     * @param list<string> $args
+     * @param list<string> $booleanFlags
+     * @return array{
+     *   positional: list<string>,
+     *   flags: array<string, string>,
+     *   flag_values: array<string, list<string>>,
+     *   missing_values: list<string>,
+     *   invalid_booleans: array<string, string>,
+     *   unknown_short: list<string>,
+     *   help: bool
+     * }
+     */
+    private static function parseArgs(array $args, array $booleanFlags): array
+    {
+        $boolSet = array_flip($booleanFlags);
+        $parsed = [
+            'positional' => [],
+            'flags' => [],
+            'flag_values' => [],
+            'missing_values' => [],
+            'invalid_booleans' => [],
+            'unknown_short' => [],
+            'help' => false,
+        ];
+
+        $afterDoubleDash = false;
+        $count = count($args);
+        for ($i = 0; $i < $count; $i++) {
+            $token = $args[$i];
+            if ($afterDoubleDash) {
+                $parsed['positional'][] = $token;
+                continue;
+            }
+            if ($token === '--') {
+                $afterDoubleDash = true;
+                continue;
+            }
+            if ($token === '-h' || $token === '--help') {
+                $parsed['help'] = true;
+                continue;
+            }
+            if (str_starts_with($token, '--') && strlen($token) > 2) {
+                $body = substr($token, 2);
+                $eqPos = strpos($body, '=');
+                if ($eqPos !== false) {
+                    $key = substr($body, 0, $eqPos);
+                    $val = substr($body, $eqPos + 1);
+                    if (isset($boolSet[$key])) {
+                        if ($val === 'true' || $val === 'false') {
+                            self::recordFlag($parsed, $key, $val);
+                        } else {
+                            $parsed['invalid_booleans'][$key] = $val;
+                        }
+                    } else {
+                        self::recordFlag($parsed, $key, $val);
+                    }
+                } else {
+                    $key = $body;
+                    if (isset($boolSet[$key])) {
+                        self::recordFlag($parsed, $key, 'true');
+                    } elseif ($i + 1 < $count && !self::looksLikeOption($args[$i + 1])) {
+                        $i++;
+                        self::recordFlag($parsed, $key, $args[$i]);
+                    } else {
+                        $parsed['missing_values'][] = $key;
+                    }
+                }
+                continue;
+            }
+            if (str_starts_with($token, '-') && strlen($token) > 1) {
+                $parsed['unknown_short'][] = $token;
+                continue;
+            }
+
+            $parsed['positional'][] = $token;
+        }
+
+        return $parsed;
+    }
+
+    private static function looksLikeOption(string $token): bool
+    {
+        return $token === '--'
+            || (str_starts_with($token, '--') && strlen($token) > 2)
+            || $token === '-h'
+            || $token === '-V'
+            || $token === '-v';
+    }
+
+    /**
+     * @param array<string, mixed> $parsed
+     */
+    private static function recordFlag(array &$parsed, string $key, string $value): void
+    {
+        $parsed['flags'][$key] = $value;
+        $parsed['flag_values'][$key][] = $value;
+    }
+
+    /**
+     * @param array<string, mixed> $parsed
+     * @param list<string> $allowedFlags
+     * @param callable(string): void $writeErr
+     */
+    private static function validateParsedFlags(
+        string $commandName,
+        array $parsed,
+        array $allowedFlags,
+        callable $writeErr,
+    ): bool {
+        $allowedSet = array_flip($allowedFlags);
+
+        if ($parsed['unknown_short'] !== []) {
+            $writeErr(sprintf('Error: unknown option %s for %s.', $parsed['unknown_short'][0], $commandName));
+            return false;
+        }
+
+        foreach ($parsed['invalid_booleans'] as $key => $val) {
+            $writeErr(sprintf('Error: --%s does not accept a value ("%s").', $key, $val));
+            return false;
+        }
+
+        foreach ($parsed['missing_values'] as $missing) {
+            if (!isset($allowedSet[$missing])) {
+                $writeErr(sprintf('Error: unknown option --%s for %s.', $missing, $commandName));
+                return false;
+            }
+            $writeErr(sprintf('Error: --%s requires a value.', $missing));
+            return false;
+        }
+
+        foreach (array_keys($parsed['flags']) as $key) {
+            if (!isset($allowedSet[$key])) {
+                $writeErr(sprintf('Error: unknown option --%s for %s.', $key, $commandName));
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    /**
+     * @param array<string, mixed> $parsed
+     */
+    private static function hasBoolFlag(array $parsed, string $name): bool
+    {
+        return ($parsed['flags'][$name] ?? null) === 'true';
+    }
+
+    /**
+     * @param array<string, mixed> $parsed
+     */
+    private static function getFlag(array $parsed, string $name): ?string
+    {
+        return array_key_exists($name, $parsed['flags']) ? (string) $parsed['flags'][$name] : null;
+    }
+
+    /**
+     * @param array<string, mixed> $parsed
+     * @param callable(string): ?string $getEnv
+     * @return list<?string>
+     */
+    private static function collectSecrets(array $parsed, callable $getEnv): array
+    {
+        $secrets = [$getEnv(self::DEFAULT_API_KEY_ENV)];
+        if (isset($parsed['flag_values']['api-key'])) {
+            foreach ($parsed['flag_values']['api-key'] as $v) {
+                $secrets[] = $v;
+            }
+        }
+        $envName = self::getFlag($parsed, 'api-key-env');
+        if ($envName !== null && trim($envName) !== '') {
+            $secrets[] = $getEnv(trim($envName));
+        }
+
+        return $secrets;
+    }
+
+    /**
+     * @param array<string, mixed> $parsed
+     * @param callable(string): ?string $getEnv
+     * @return array{ok: bool, api_key: string, api_key_env: string, error: string}
+     */
+    private static function resolveApiKey(array $parsed, callable $getEnv): array
+    {
+        $rawEnvName = self::getFlag($parsed, 'api-key-env');
+        if ($rawEnvName !== null && trim($rawEnvName) === '') {
+            return [
+                'ok' => false,
+                'api_key' => '',
+                'api_key_env' => self::DEFAULT_API_KEY_ENV,
+                'error' => 'Error: --api-key-env requires a non-empty environment variable name.',
+            ];
+        }
+
+        $apiKeyEnv = ($rawEnvName !== null && trim($rawEnvName) !== '')
+            ? trim($rawEnvName)
+            : self::DEFAULT_API_KEY_ENV;
+
+        $rawFlagKey = self::getFlag($parsed, 'api-key');
+        if ($rawFlagKey !== null) {
+            if (trim($rawFlagKey) === '') {
+                return [
+                    'ok' => false,
+                    'api_key' => '',
+                    'api_key_env' => $apiKeyEnv,
+                    'error' => 'Error: --api-key requires a non-empty API key.',
+                ];
+            }
+            return [
+                'ok' => true,
+                'api_key' => trim($rawFlagKey),
+                'api_key_env' => $apiKeyEnv,
+                'error' => '',
+            ];
+        }
+
+        $envVal = $getEnv($apiKeyEnv);
+        if ($envVal === null || trim($envVal) === '') {
+            return [
+                'ok' => false,
+                'api_key' => '',
+                'api_key_env' => $apiKeyEnv,
+                'error' => sprintf('Error: API key is required. Set %s or pass --api-key <key>.', $apiKeyEnv),
+            ];
+        }
+
+        return [
+            'ok' => true,
+            'api_key' => trim($envVal),
+            'api_key_env' => $apiKeyEnv,
+            'error' => '',
+        ];
+    }
+
+    /**
+     * @param array<string, mixed> $parsed
+     * @param callable(string): ?string $getEnv
+     * @return array{ok: bool, client: ?DosLawClient, error: string, exit_code: int}
+     */
+    private static function createRestClient(array $parsed, callable $getEnv): array
+    {
+        $rawBaseUrl = self::getFlag($parsed, 'base-url') ?? Version::DEFAULT_BASE_URL;
+        $urlCheck = self::validateEndpointUrl($rawBaseUrl, '--base-url');
+        if (!$urlCheck['ok']) {
+            return [
+                'ok' => false,
+                'client' => null,
+                'error' => 'Error: ' . $urlCheck['error'],
+                'exit_code' => 2,
+            ];
+        }
+
+        $keyRes = self::resolveApiKey($parsed, $getEnv);
+        if (!$keyRes['ok']) {
+            return [
+                'ok' => false,
+                'client' => null,
+                'error' => $keyRes['error'],
+                'exit_code' => 1,
+            ];
+        }
+
+        $client = new DosLawClient(
+            apiKey: $keyRes['api_key'],
+            baseUrl: $urlCheck['url'],
+            maxRetries: 0,
+            userAgent: 'dos-law-php-cli/' . Version::SDK_VERSION,
+        );
+
+        return [
+            'ok' => true,
+            'client' => $client,
+            'error' => '',
+            'exit_code' => 0,
+        ];
+    }
+
+    /**
+     * @param resource $err
+     * @param callable(string): ?string $getEnv
+     */
+    private static function handleUnknownCommand(string $command, mixed $err, callable $getEnv): int
+    {
+        $secrets = [$getEnv(self::DEFAULT_API_KEY_ENV)];
+        $safeCmd = self::redactSecrets($command, $secrets);
+        self::writeRaw($err, sprintf("Error: unknown command '%s'. Run `dos-law-check --help` for usage.\n", $safeCmd));
+        return 2;
+    }
+
+    private static function parseIntInRange(string $raw, int $min, int $max): ?int
+    {
+        if ($raw === '' || preg_match('/\A[0-9]+\z/', $raw) !== 1) {
+            return null;
+        }
+        $val = (int) $raw;
+        if ((string) $val !== ltrim($raw, '0') && !($val === 0 && preg_match('/\A0+\z/', $raw) === 1)) {
+            return null;
+        }
+        return ($val >= $min && $val <= $max) ? $val : null;
+    }
+
+    private static function isValidIsoDate(string $raw): bool
+    {
+        if (preg_match('/\A([0-9]{4})-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])\z/', $raw, $m) !== 1) {
+            return false;
+        }
+        return checkdate((int) $m[2], (int) $m[3], (int) $m[1]);
+    }
+
+    private static function utf8Length(string $text): int
+    {
+        if (function_exists('mb_strlen')) {
+            return mb_strlen($text, 'UTF-8');
+        }
+        $count = preg_match_all('/./us', $text);
+        return $count === false ? strlen($text) : $count;
+    }
+
+    private static function elapsedMs(int $startNs): int
+    {
+        return (int) round((hrtime(true) - $startNs) / 1_000_000);
+    }
+
+    /**
+     * @param list<array<string, mixed>> $steps
+     */
+    private static function allStepsOk(array $steps): bool
+    {
+        foreach ($steps as $step) {
+            if (($step['ok'] ?? false) !== true) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    private static function encodeJson(mixed $data): string
+    {
+        return json_encode(
+            $data,
+            JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR
+        );
+    }
+
+    /**
+     * @param resource $stream
+     */
+    private static function writeRaw(mixed $stream, string $text): void
+    {
+        if (is_resource($stream)) {
+            fwrite($stream, $text);
+        }
+    }
+
+    private static function formatCommandError(string $command, \Throwable $e): string
+    {
+        if ($e instanceof LawApiException) {
+            $meta = [];
+            if ($e->httpStatus > 0) {
+                $meta[] = 'HTTP ' . $e->httpStatus;
+            }
+            if ($e->errorCode !== null && $e->errorCode !== '') {
+                $meta[] = $e->errorCode;
+            }
+
+            $suffix = [];
+            if ($e->requestId !== null && $e->requestId !== '') {
+                $suffix[] = 'request_id=' . $e->requestId;
+            }
+            if ($e->retryAfterSeconds !== null) {
+                $suffix[] = 'retry_after=' . $e->retryAfterSeconds . 's';
+            }
+
+            $metaText = $meta !== [] ? ' (' . implode(', ', $meta) . ')' : '';
+            $suffixText = $suffix !== [] ? ' [' . implode(', ', $suffix) . ']' : '';
+            return sprintf('Error: %s failed%s: %s%s', $command, $metaText, $e->getMessage(), $suffixText);
+        }
+
+        return sprintf('Error: %s failed: %s', $command, $e->getMessage());
+    }
+
+    /**
+     * @param array<string, mixed> $output
+     */
+    private static function formatCatalogSummary(array $output): string
+    {
+        $pagination = is_array($output['pagination'] ?? null) ? $output['pagination'] : [];
+        $facets = is_array($output['facets'] ?? null) ? $output['facets'] : [];
+        $totalDocs = (int) (($facets['total_documents'] ?? 0) > 0
+            ? $facets['total_documents']
+            : ($pagination['total_items'] ?? 0));
+        $asOf = (string) ($output['as_of_date'] ?? 'n/a');
+        $page = (int) ($pagination['page'] ?? 1);
+        $totalPages = (int) ($pagination['total_pages'] ?? 1);
+        $limit = (int) ($pagination['limit'] ?? 20);
+        $totalItems = (int) ($pagination['total_items'] ?? 0);
+
+        $lines = [
+            sprintf(
+                'Legal Catalog (as of %s) — %d total document(s) (page %d/%d, limit %d, matching %d)',
+                $asOf,
+                $totalDocs,
+                $page,
+                $totalPages,
+                $limit,
+                $totalItems
+            ),
+        ];
+
+        if (($output['degraded'] ?? false) === true) {
+            $lines[] = self::DEGRADED_WARNING_LINE;
+        }
+
+        $items = is_array($output['items'] ?? null) ? $output['items'] : [];
+        if ($items === []) {
+            $lines[] = '';
+            $lines[] = 'No matching documents found.';
+            return implode("\n", $lines);
+        }
+
+        $lines[] = '';
+        $lines[] = 'Items:';
+        foreach ($items as $idx => $item) {
+            if (!is_array($item)) {
+                continue;
+            }
+            $typeLabel = (string) (($item['doc_type_label'] ?? '') !== '' ? $item['doc_type_label'] : ($item['doc_type'] ?? 'doc'));
+            $lines[] = sprintf(
+                '  %d. [%s] %s | %s | %s',
+                $idx + 1,
+                $typeLabel,
+                (string) ($item['doc_number'] ?? ''),
+                (string) ($item['effectiveness_status'] ?? ''),
+                (string) ($item['title'] ?? '')
+            );
+            $lines[] = sprintf(
+                '     URI: %s | Issuer: %s | Tier: %s',
+                (string) ($item['doc_uri'] ?? ''),
+                (string) ($item['issuer'] ?? ''),
+                (string) ($item['quality_tier'] ?? '')
+            );
+        }
+
+        return implode("\n", $lines);
+    }
+
+    /**
+     * @param array<string, mixed> $output
+     */
+    private static function formatTemplatesList(array $output): string
+    {
+        $pagination = is_array($output['pagination'] ?? null) ? $output['pagination'] : [];
+        $lines = [
+            sprintf(
+                'Official Legal Templates (as of %s) — %d matching template(s) (page %d/%d, limit %d)',
+                (string) ($output['as_of_date'] ?? 'n/a'),
+                (int) ($pagination['total_items'] ?? 0),
+                (int) ($pagination['page'] ?? 1),
+                (int) ($pagination['total_pages'] ?? 1),
+                (int) ($pagination['limit'] ?? 20)
+            ),
+        ];
+
+        $items = is_array($output['items'] ?? null) ? $output['items'] : [];
+        if ($items === []) {
+            $lines[] = '';
+            $lines[] = 'No matching templates found.';
+            return implode("\n", $lines);
+        }
+
+        $lines[] = '';
+        $lines[] = 'Items:';
+        foreach ($items as $idx => $item) {
+            if (!is_array($item)) {
+                continue;
+            }
+            $lines[] = sprintf(
+                '  %d. [%s] %s | %s | %s',
+                $idx + 1,
+                (string) ($item['source_type'] ?? ''),
+                (string) ($item['id'] ?? ''),
+                (string) ($item['effectiveness_status'] ?? ''),
+                (string) ($item['title'] ?? '')
+            );
+        }
+
+        return implode("\n", $lines);
+    }
+
+    /**
+     * @param array<string, mixed> $detail
+     */
+    private static function formatTemplateDetail(array $detail): string
+    {
+        $lines = [
+            sprintf('[%s] %s — %s', (string) ($detail['source_type'] ?? ''), (string) ($detail['id'] ?? ''), (string) ($detail['title'] ?? '')),
+            sprintf('Status: %s (as of %s)', (string) ($detail['effectiveness_status'] ?? ''), (string) ($detail['as_of_date'] ?? 'n/a')),
+        ];
+        if (!empty($detail['domain'])) {
+            $lines[] = 'Domain: ' . (string) $detail['domain'];
+        }
+        if (!empty($detail['form_code'])) {
+            $lines[] = 'Form code: ' . (string) $detail['form_code'];
+        }
+        if (!empty($detail['issuing_body'])) {
+            $lines[] = 'Issuing body: ' . (string) $detail['issuing_body'];
+        }
+        if (!empty($detail['download_url'])) {
+            $lines[] = 'Download URL: ' . (string) $detail['download_url'];
+        }
+        if (!empty($detail['docx_download_path'])) {
+            $lines[] = 'DOCX export path: ' . (string) $detail['docx_download_path'];
+        }
+
+        return implode("\n", $lines);
+    }
+
+    public static function sanitizeDownloadFilename(?string $rawFilename, string $curatedTemplateId): string
+    {
+        $slug = str_starts_with($curatedTemplateId, 'curated:')
+            ? substr($curatedTemplateId, strlen('curated:'))
+            : $curatedTemplateId;
+        $fallback = $slug . '.docx';
+
+        if ($rawFilename === null || trim($rawFilename) === '') {
+            return $fallback;
+        }
+
+        $baseName = preg_replace('/^.*[\/\\\\]/', '', $rawFilename) ?? $rawFilename;
+        $cleaned = preg_replace('/[\x00-\x1F\x7F]/', '', $baseName) ?? '';
+        $cleaned = preg_replace('/[^A-Za-z0-9._-]/', '_', $cleaned) ?? '';
+        $cleaned = trim($cleaned, '. ');
+
+        if ($cleaned === '' || $cleaned === '.' || $cleaned === '..') {
+            return $fallback;
+        }
+        if (!str_ends_with(strtolower($cleaned), '.docx')) {
+            $cleaned .= '.docx';
+        }
+
+        return strlen($cleaned) > 128 ? $fallback : $cleaned;
+    }
+
+    /**
+     * @return array{ok: bool, path: string, error: string}
+     */
+    private static function validateOutPath(string $rawOut, bool $force): array
+    {
+        if (preg_match('/[\x00-\x1F\x7F]/', $rawOut) === 1) {
+            return ['ok' => false, 'path' => '', 'error' => 'Error: --out path must not contain control characters.'];
+        }
+        $trimmed = trim($rawOut);
+        if ($trimmed === '') {
+            return ['ok' => false, 'path' => '', 'error' => 'Error: --out requires a non-empty file path.'];
+        }
+        if (is_dir($trimmed)) {
+            return ['ok' => false, 'path' => '', 'error' => sprintf('Error: output path is a directory: %s.', $trimmed)];
+        }
+        if (is_link($trimmed)) {
+            return ['ok' => false, 'path' => '', 'error' => sprintf('Error: refusing to write through symbolic link: %s.', $trimmed)];
+        }
+        if (file_exists($trimmed) && !$force) {
+            return ['ok' => false, 'path' => '', 'error' => sprintf('Error: output file already exists: %s. Re-run with --force to overwrite.', $trimmed)];
+        }
+
+        return ['ok' => true, 'path' => $trimmed, 'error' => ''];
+    }
+
+    /**
+     * @return array{ok: bool, error: string}
+     */
+    private static function writeBinaryFileSafely(string $path, string $data, bool $force): array
+    {
+        $parent = dirname($path);
+        if ($parent !== '' && $parent !== '.' && !is_dir($parent)) {
+            if (!@mkdir($parent, 0755, true) && !is_dir($parent)) {
+                return ['ok' => false, 'error' => sprintf('Error: failed to create output directory for %s.', $path)];
+            }
+        }
+        clearstatcache(true, $path);
+        if (is_dir($path)) {
+            return ['ok' => false, 'error' => sprintf('Error: output path is a directory: %s.', $path)];
+        }
+        if (is_link($path)) {
+            return ['ok' => false, 'error' => sprintf('Error: refusing to write through symbolic link: %s.', $path)];
+        }
+
+        if ($force) {
+            $tmpDir = ($parent !== '' && $parent !== '.') ? $parent : '.';
+            $tmpPath = @tempnam($tmpDir, '.dos_law_docx_');
+            if (!is_string($tmpPath)) {
+                return ['ok' => false, 'error' => sprintf('Error: failed to create temporary file for %s.', $path)];
+            }
+            @chmod($tmpPath, 0600);
+            $fp = @fopen($tmpPath, 'wb');
+            if (!is_resource($fp)) {
+                @unlink($tmpPath);
+                return ['ok' => false, 'error' => sprintf('Error: failed to open temporary file for %s.', $path)];
+            }
+            try {
+                $written = fwrite($fp, $data);
+                if ($written === false || $written !== strlen($data)) {
+                    @unlink($tmpPath);
+                    return ['ok' => false, 'error' => sprintf('Error: incomplete write to output file: %s.', $path)];
+                }
+            } finally {
+                fclose($fp);
+            }
+
+            clearstatcache(true, $path);
+            if (is_link($path)) {
+                @unlink($tmpPath);
+                return ['ok' => false, 'error' => sprintf('Error: refusing to write through symbolic link: %s.', $path)];
+            }
+            if (!@rename($tmpPath, $path)) {
+                @unlink($tmpPath);
+                return ['ok' => false, 'error' => sprintf('Error: failed to atomically replace output file: %s.', $path)];
+            }
+
+            return ['ok' => true, 'error' => ''];
+        }
+
+        $fp = @fopen($path, 'xb');
+        if (!is_resource($fp)) {
+            if (file_exists($path)) {
+                return ['ok' => false, 'error' => sprintf('Error: output file already exists: %s. Re-run with --force to overwrite.', $path)];
+            }
+            return ['ok' => false, 'error' => sprintf('Error: failed to open output file for writing: %s.', $path)];
+        }
+
+        try {
+            $written = fwrite($fp, $data);
+            if ($written === false || $written !== strlen($data)) {
+                return ['ok' => false, 'error' => sprintf('Error: incomplete write to output file: %s.', $path)];
+            }
+        } finally {
+            fclose($fp);
+        }
+
+        return ['ok' => true, 'error' => ''];
+    }
+}
