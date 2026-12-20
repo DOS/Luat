@@ -435,6 +435,38 @@ final class DosLawMcpClient
     }
 
     /**
+     * Call `search_precedents` MCP tool to search official Vietnam Supreme People's Court
+     * precedents (Án lệ TANDTC) by keyword, domain, status, year, or cited doc_uri with facets.
+     *
+     * @param array<string, mixed> $input
+     * @return array<string, mixed>
+     */
+    public function searchPrecedents(array $input = []): array
+    {
+        $payload = DosLawClient::buildCaseLawSearchPayload($input);
+
+        return $this->callTool('search_precedents', $payload);
+    }
+
+    /**
+     * Call `get_precedent` MCP tool to fetch full details of an official Supreme People's Court
+     * precedent (Án lệ) by slug.
+     *
+     * @param array<string, mixed> $input
+     * @return array<string, mixed>
+     */
+    public function getPrecedent(array $input): array
+    {
+        $rawSlug = $input['slug'] ?? null;
+        if (!is_string($rawSlug)) {
+            throw new \InvalidArgumentException('doslaw: MCP getPrecedent requires a string slug');
+        }
+        $cleanSlug = DosLawClient::validateCaseLawSlug($rawSlug, 'MCP getPrecedent');
+
+        return $this->callTool('get_precedent', ['slug' => $cleanSlug]);
+    }
+
+    /**
      * Extract structuredContent from a `tools/call` response.
      *
      * @param array<string, mixed> $toolCallResult

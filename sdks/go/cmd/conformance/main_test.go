@@ -68,6 +68,10 @@ func TestVerifyBusinessRiskConformanceGuard(t *testing.T) {
 			_, _ = io.WriteString(w, `{"request_id":"01950000-0000-7000-8000-000000000040","tax_code":"0100109106","status":"open","created_at":"2026-12-17T08:00:00Z"}`)
 		case r.Method == http.MethodPost && r.URL.Path == "/v1/law/compliance/impact":
 			_, _ = io.WriteString(w, `{"target_uri":"vn/nd/2020/123-nd-cp/art-10/cl-2","date_a":"2025-01-01","date_b":"2026-07-01","impact_level":"high","added_obligations":[],"modified_obligations":[],"removed_obligations":[],"affected_rule_codes":[],"action_items":[],"transition_notes":[],"diff_summary":{"node_uri":"vn/nd/2020/123-nd-cp/art-10/cl-2","version_a_id":null,"version_b_id":null,"changed":true,"added_hunks":1,"deleted_hunks":0,"replaced_hunks":0},"source_version_ids":[],"human_review_required":true,"warnings":[]}`)
+		case r.Method == http.MethodGet && r.URL.Path == "/v1/law/case-law":
+			_, _ = io.WriteString(w, `{"items":[{"id":"01950000-0000-7000-8000-000000000101","slug":"an-le-so-01-2016-al","precedent_number":"01/2016/AL","title":"Án lệ 01/2016/AL","decision_number":"220/QĐ-CA","promulgated_date":"2016-04-06","effective_date":"2016-06-01","status":"active","domain_slug":"dan-su","legal_issue":"Issue","situation_summary":"Summary","legal_solution":"Solution","source_url":"https://anle.toaan.gov.vn/webcenter/portal/anle/chi-tiet-an-le?dDocName=TAND001","updated_at":"2026-12-20T00:00:00Z","legal_basis_count":1,"linked_legal_basis_count":1}],"total":1,"page":1,"limit":10,"facets":{"domains":[{"domain_slug":"dan-su","count":1}],"statuses":[{"status":"active","count":1}],"years":[{"year":2016,"count":1}]}}`)
+		case r.Method == http.MethodGet && r.URL.Path == "/v1/law/case-law/an-le-so-01-2016-al":
+			_, _ = io.WriteString(w, `{"id":"01950000-0000-7000-8000-000000000101","slug":"an-le-so-01-2016-al","precedent_number":"01/2016/AL","title":"Án lệ 01/2016/AL","decision_number":"220/QĐ-CA","promulgated_date":"2016-04-06","effective_date":"2016-06-01","status":"active","domain_slug":"dan-su","legal_issue":"Issue","situation_summary":"Summary","legal_solution":"Solution","source_url":"https://anle.toaan.gov.vn/webcenter/portal/anle/chi-tiet-an-le?dDocName=TAND001","updated_at":"2026-12-20T00:00:00Z","legal_basis_count":1,"linked_legal_basis_count":1,"full_text":"Full text","legal_bases":[]}`)
 		default:
 			w.WriteHeader(http.StatusNotFound)
 		}
@@ -76,23 +80,30 @@ func TestVerifyBusinessRiskConformanceGuard(t *testing.T) {
 
 	// Stage A mode: 19 REST routes
 	repA := &reporter{}
-	routesA := verifyREST(repA, restSrv.URL+"/v1/law", "dos_sk_test", false, false)
+	routesA := verifyREST(repA, restSrv.URL+"/v1/law", "dos_sk_test", false, false, false)
 	if len(repA.errors) != 0 || len(routesA) != 19 {
 		t.Fatalf("Stage A verifyREST failed: len=%d errors=%v", len(routesA), repA.errors)
 	}
 
 	// Stage B1 mode: 26 REST routes + TaxCode checks
 	repB := &reporter{}
-	routesB := verifyREST(repB, restSrv.URL+"/v1/law", "dos_sk_test", true, false)
+	routesB := verifyREST(repB, restSrv.URL+"/v1/law", "dos_sk_test", true, false, false)
 	if len(repB.errors) != 0 || len(routesB) != 26 {
 		t.Fatalf("Stage B1 verifyREST failed: len=%d errors=%v", len(routesB), repB.errors)
 	}
 
 	// Stage B2 mode: 27 REST routes (+ Regulatory Impact Assessment)
 	repB2 := &reporter{}
-	routesB2 := verifyREST(repB2, restSrv.URL+"/v1/law", "dos_sk_test", true, true)
+	routesB2 := verifyREST(repB2, restSrv.URL+"/v1/law", "dos_sk_test", true, true, false)
 	if len(repB2.errors) != 0 || len(routesB2) != 27 {
 		t.Fatalf("Stage B2 verifyREST failed: len=%d errors=%v", len(routesB2), repB2.errors)
+	}
+
+	// Stage B3 mode: 29 REST routes (+ Supreme Court Precedents / Case Law)
+	repB3 := &reporter{}
+	routesB3 := verifyREST(repB3, restSrv.URL+"/v1/law", "dos_sk_test", true, true, true)
+	if len(repB3.errors) != 0 || len(routesB3) != 29 {
+		t.Fatalf("Stage B3 verifyREST failed: len=%d errors=%v", len(routesB3), repB3.errors)
 	}
 
 	// MCP mock server parameterized by tool list (11 vs 13)
@@ -150,11 +161,12 @@ func TestVerifyBusinessRiskConformanceGuard(t *testing.T) {
 	}
 	tools13 := append(append([]string(nil), tools11...), "check_business_risk", "check_invoice_vendor_risk")
 	tools14 := append(append([]string(nil), tools13...), "assess_regulatory_impact")
+	tools16 := append(append([]string(nil), tools14...), "search_precedents", "get_precedent")
 
 	mcp11 := newMCPServer(tools11)
 	defer mcp11.Close()
 	repMCP11 := &reporter{}
-	called11 := verifyMCP(repMCP11, mcp11.URL, "dos_sk_test", tools11, false, false)
+	called11 := verifyMCP(repMCP11, mcp11.URL, "dos_sk_test", tools11, false, false, false)
 	if len(repMCP11.errors) != 0 || len(called11) != 11 {
 		t.Fatalf("Stage A verifyMCP (11 tools) failed: len=%d errors=%v", len(called11), repMCP11.errors)
 	}
@@ -162,7 +174,7 @@ func TestVerifyBusinessRiskConformanceGuard(t *testing.T) {
 	mcp13 := newMCPServer(tools13)
 	defer mcp13.Close()
 	repMCP13 := &reporter{}
-	called13 := verifyMCP(repMCP13, mcp13.URL, "dos_sk_test", tools13, true, false)
+	called13 := verifyMCP(repMCP13, mcp13.URL, "dos_sk_test", tools13, true, false, false)
 	if len(repMCP13.errors) != 0 || len(called13) != 13 {
 		t.Fatalf("Stage B1 verifyMCP (13 tools) failed: len=%d errors=%v", len(called13), repMCP13.errors)
 	}
@@ -170,14 +182,28 @@ func TestVerifyBusinessRiskConformanceGuard(t *testing.T) {
 	mcp14 := newMCPServer(tools14)
 	defer mcp14.Close()
 	repMCP14Auto := &reporter{}
-	called14Auto := verifyMCP(repMCP14Auto, mcp14.URL, "dos_sk_test", tools14, true, false)
+	called14Auto := verifyMCP(repMCP14Auto, mcp14.URL, "dos_sk_test", tools14, true, false, false)
 	if len(repMCP14Auto.errors) != 0 || len(called14Auto) != 14 {
 		t.Fatalf("Stage B2 verifyMCP (14 tools auto-detected) failed: len=%d errors=%v", len(called14Auto), repMCP14Auto.errors)
 	}
 
 	repMCP14Explicit := &reporter{}
-	called14Explicit := verifyMCP(repMCP14Explicit, mcp14.URL, "dos_sk_test", tools14, true, true)
+	called14Explicit := verifyMCP(repMCP14Explicit, mcp14.URL, "dos_sk_test", tools14, true, true, false)
 	if len(repMCP14Explicit.errors) != 0 || len(called14Explicit) != 14 {
 		t.Fatalf("Stage B2 verifyMCP (14 tools explicit) failed: len=%d errors=%v", len(called14Explicit), repMCP14Explicit.errors)
+	}
+
+	mcp16 := newMCPServer(tools16)
+	defer mcp16.Close()
+	repMCP16Auto := &reporter{}
+	called16Auto := verifyMCP(repMCP16Auto, mcp16.URL, "dos_sk_test", tools16, true, true, false)
+	if len(repMCP16Auto.errors) != 0 || len(called16Auto) != 16 {
+		t.Fatalf("Stage B3 verifyMCP (16 tools auto-detected) failed: len=%d errors=%v", len(called16Auto), repMCP16Auto.errors)
+	}
+
+	repMCP16Explicit := &reporter{}
+	called16Explicit := verifyMCP(repMCP16Explicit, mcp16.URL, "dos_sk_test", tools16, true, true, true)
+	if len(repMCP16Explicit.errors) != 0 || len(called16Explicit) != 16 {
+		t.Fatalf("Stage B3 verifyMCP (16 tools explicit) failed: len=%d errors=%v", len(called16Explicit), repMCP16Explicit.errors)
 	}
 }

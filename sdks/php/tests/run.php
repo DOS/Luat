@@ -1400,5 +1400,191 @@ PHP;
     assertSame(0, $exit, "SensitiveParameter trace probe failed ({$exit}): {$err} {$out}");
 });
 
+runTest('Supreme Court Precedents (Case Law) constants, slug validation, REST & MCP methods', static function (): void {
+    assertSame(['active', 'superseded', 'revoked'], Constants::CASE_LAW_STATUSES, 'CASE_LAW_STATUSES');
+    assertSame(
+        [
+            'dan-su',
+            'hinh-su',
+            'hanh-chinh',
+            'kinh-doanh-thuong-mai',
+            'lao-dong',
+            'hon-nhan-gia-dinh',
+            'dat-dai',
+            'thue-tai-chinh',
+            'khac',
+        ],
+        Constants::CASE_LAW_DOMAINS,
+        'CASE_LAW_DOMAINS'
+    );
+    assertSame('https://anle.toaan.gov.vn/', Constants::ANLE_SOURCE_URL_PREFIX, 'ANLE_SOURCE_URL_PREFIX');
+    assertSame(Constants::CASE_LAW_STATUSES, \Dos\Law\CASE_LAW_STATUSES, 'namespaced CASE_LAW_STATUSES');
+    assertSame(Constants::CASE_LAW_DOMAINS, \Dos\Law\CASE_LAW_DOMAINS, 'namespaced CASE_LAW_DOMAINS');
+    assertSame(Constants::ANLE_SOURCE_URL_PREFIX, \Dos\Law\ANLE_SOURCE_URL_PREFIX, 'namespaced ANLE_SOURCE_URL_PREFIX');
+
+    // Slug validation
+    assertTrue(Uri::isValidCaseLawSlug('an-le-so-01-2016-al'), 'valid slug');
+    assertTrue(Uri::isValidCaseLawSlug('  an-le-so-70-2023-al  '), 'valid trimmed slug');
+    assertTrue(\Dos\Law\isValidCaseLawSlug('a'), 'namespaced valid single-char slug');
+    assertTrue(Uri::isValidCaseLawSlug(str_repeat('a', 160)), 'valid 160-char slug');
+
+    foreach (['', '   ', 'An-Le-01', 'an_le_01', '-an-le', 'an-le-', 'an--le', 'an le', 'án-lệ-01', '../an-le', 'an-le/extra', str_repeat('a', 161)] as $badSlug) {
+        assertTrue(!Uri::isValidCaseLawSlug($badSlug), 'reject bad slug: ' . json_encode($badSlug));
+    }
+
+    // REST client tests
+    $capturedUrls = [];
+    $capturedMethods = [];
+    $restClient = new DosLawClient(
+        apiKey: 'dos_sk_case_law_test',
+        baseUrl: 'https://api.dos.ai/v1/law',
+        maxRetries: 0,
+        transport: static function (string $method, string $url, array $headers, ?string $body, float $timeout) use (&$capturedUrls, &$capturedMethods): array {
+            $capturedMethods[] = $method;
+            $capturedUrls[] = $url;
+            if (str_contains($url, '/case-law/an-le-so-01-2016-al')) {
+                return [
+                    'status' => 200,
+                    'headers' => ['content-type' => 'application/json'],
+                    'body' => json_encode([
+                        'id' => '01950000-0000-7000-8000-000000000101',
+                        'slug' => 'an-le-so-01-2016-al',
+                        'precedent_number' => '01/2016/AL',
+                        'title' => 'Án lệ số 01/2016/AL',
+                        'status' => 'active',
+                        'domain_slug' => 'hinh-su',
+                        'source_url' => 'https://anle.toaan.gov.vn/webcenter/portal/anle/chi-tiet-an-le?dDocName=TAND001',
+                        'full_text' => 'Toàn văn án lệ',
+                        'legal_bases' => [],
+                    ]),
+                ];
+            }
+
+            return [
+                'status' => 200,
+                'headers' => ['content-type' => 'application/json'],
+                'body' => json_encode([
+                    'items' => [[
+                        'id' => '01950000-0000-7000-8000-000000000101',
+                        'slug' => 'an-le-so-01-2016-al',
+                        'precedent_number' => '01/2016/AL',
+                        'status' => 'active',
+                        'domain_slug' => 'hinh-su',
+                        'source_url' => 'https://anle.toaan.gov.vn/webcenter/portal/anle/chi-tiet-an-le?dDocName=TAND001',
+                    ]],
+                    'total' => 1,
+                    'page' => 1,
+                    'limit' => 10,
+                    'facets' => ['domains' => [], 'statuses' => [], 'years' => []],
+                ]),
+            ];
+        },
+    );
+
+    $emptySearch = $restClient->searchCaseLawPrecedents();
+    assertSame(1, $emptySearch['total'], 'empty search total');
+    assertSame('GET', $capturedMethods[0], 'search HTTP method');
+    assertSame('https://api.dos.ai/v1/law/case-law', $capturedUrls[0], 'empty search URL');
+
+    $filteredSearch = $restClient->searchCaseLawPrecedents([
+        'q' => '  giết người  ',
+        'domain' => 'hinh-su',
+        'status' => 'active',
+        'year' => 2016,
+        'doc_uri' => 'vn/bl/1999/15-1999-qh10',
+        'page' => 1,
+        'limit' => 10,
+    ]);
+    assertSame(1, $filteredSearch['total'], 'filtered search total');
+    assertTrue(str_contains($capturedUrls[1], 'domain=hinh-su'), 'query has domain');
+    assertTrue(str_contains($capturedUrls[1], 'status=active'), 'query has status');
+    assertTrue(str_contains($capturedUrls[1], 'year=2016'), 'query has year');
+    assertTrue(str_contains($capturedUrls[1], 'doc_uri=vn%2Fbl%2F1999%2F15-1999-qh10'), 'query has doc_uri');
+    assertTrue(str_contains($capturedUrls[1], 'page=1'), 'query has page');
+    assertTrue(str_contains($capturedUrls[1], 'limit=10'), 'query has limit');
+
+    $detail = $restClient->getCaseLawPrecedent('  an-le-so-01-2016-al  ');
+    assertSame('an-le-so-01-2016-al', $detail['slug'], 'detail slug');
+    assertSame('https://api.dos.ai/v1/law/case-law/an-le-so-01-2016-al', $capturedUrls[2], 'detail URL');
+
+    // Client-side validation errors
+    $badSearchInputs = [
+        ['q' => ''],
+        ['q' => '   '],
+        ['q' => str_repeat('a', 301)],
+        ['q' => 123],
+        ['domain' => 'unknown'],
+        ['status' => 'draft'],
+        ['year' => 1999],
+        ['year' => 2101],
+        ['year' => '2016'],
+        ['doc_uri' => 'vn/nd/2020/123-nd-cp/art-10'],
+        ['doc_uri' => 'invalid-uri'],
+        ['page' => 0],
+        ['page' => 201],
+        ['limit' => 0],
+        ['limit' => 51],
+    ];
+    foreach ($badSearchInputs as $badInput) {
+        assertThrows(
+            \InvalidArgumentException::class,
+            static fn () => $restClient->searchCaseLawPrecedents($badInput),
+            'reject bad search input: ' . json_encode($badInput)
+        );
+    }
+    assertThrows(\InvalidArgumentException::class, static fn () => $restClient->getCaseLawPrecedent('Invalid_Slug'), 'reject bad REST slug');
+    assertThrows(\InvalidArgumentException::class, static fn () => $restClient->getCaseLawPrecedent('../etc/passwd'), 'reject traversal REST slug');
+
+    // MCP client tests
+    $capturedMcpCalls = [];
+    $mcpClient = new DosLawMcpClient(
+        apiKey: 'dos_sk_case_law_test',
+        endpoint: 'https://api.dos.ai/mcp/law',
+        maxRetries: 0,
+        transport: static function (string $method, string $url, array $headers, ?string $body, float $timeout) use (&$capturedMcpCalls): array {
+            $decoded = json_decode((string) $body, true);
+            $capturedMcpCalls[] = $decoded;
+            $toolName = $decoded['params']['name'] ?? '';
+
+            return [
+                'status' => 200,
+                'headers' => ['content-type' => 'application/json'],
+                'body' => json_encode([
+                    'jsonrpc' => '2.0',
+                    'id' => $decoded['id'],
+                    'result' => [
+                        'content' => [['type' => 'text', 'text' => '{}']],
+                        'structuredContent' => ['ok' => true, 'tool' => $toolName],
+                    ],
+                ]),
+            ];
+        },
+    );
+
+    $mcpSearchEmpty = $mcpClient->searchPrecedents();
+    assertSame('search_precedents', $mcpSearchEmpty['structuredContent']['tool'], 'MCP search_precedents empty');
+    assertSame('search_precedents', $capturedMcpCalls[0]['params']['name'], 'MCP tool name search_precedents');
+
+    $mcpSearchFiltered = $mcpClient->searchPrecedents([
+        'q' => 'đất đai',
+        'domain' => 'dat-dai',
+        'status' => 'active',
+        'year' => 2023,
+        'page' => 2,
+        'limit' => 20,
+    ]);
+    assertSame('search_precedents', $mcpSearchFiltered['structuredContent']['tool'], 'MCP search_precedents filtered');
+    assertSame('dat-dai', $capturedMcpCalls[1]['params']['arguments']['domain'], 'MCP search_precedents domain arg');
+    assertSame(2023, $capturedMcpCalls[1]['params']['arguments']['year'], 'MCP search_precedents year arg');
+
+    $mcpDetail = $mcpClient->getPrecedent(['slug' => '  an-le-so-70-2023-al  ']);
+    assertSame('get_precedent', $mcpDetail['structuredContent']['tool'], 'MCP get_precedent');
+    assertSame('an-le-so-70-2023-al', $capturedMcpCalls[2]['params']['arguments']['slug'], 'MCP get_precedent trimmed slug');
+
+    assertThrows(\InvalidArgumentException::class, static fn () => $mcpClient->searchPrecedents(['limit' => 51]), 'reject MCP limit > 50');
+    assertThrows(\InvalidArgumentException::class, static fn () => $mcpClient->getPrecedent([]), 'reject MCP missing slug');
+    assertThrows(\InvalidArgumentException::class, static fn () => $mcpClient->getPrecedent(['slug' => 'Bad_Slug']), 'reject MCP invalid slug');
+});
+
 echo sprintf("\nSummary: %d passed, %d failed\n", $passed, $failed);
 exit($failed === 0 ? 0 : 1);

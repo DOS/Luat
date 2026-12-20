@@ -54,6 +54,9 @@ type constantsExpectation struct {
 	SearchInScopes        []string `json:"searchInScopes"`
 	LawErrorCodes         []string `json:"lawErrorCodes"`
 	RegulatoryImpactBases []string `json:"regulatoryImpactBases,omitempty"`
+	CaseLawStatuses       []string `json:"caseLawStatuses,omitempty"`
+	CaseLawDomains        []string `json:"caseLawDomains,omitempty"`
+	AnleSourceURLPrefix   string   `json:"anleSourceUrlPrefix,omitempty"`
 }
 
 type conformanceInput struct {
@@ -68,6 +71,7 @@ type conformanceInput struct {
 	ExpectedMCPTools       []string              `json:"expectedMcpTools,omitempty"`
 	EnableBusinessRisk     bool                  `json:"enableBusinessRisk,omitempty"`
 	EnableRegulatoryImpact bool                  `json:"enableRegulatoryImpact,omitempty"`
+	EnableCaseLaw          bool                  `json:"enableCaseLaw,omitempty"`
 }
 
 type hmacVectorOutput struct {
@@ -190,7 +194,7 @@ func main() {
 	if modes["all"] || modes["rest"] {
 		if cfg.RESTBaseURL != "" {
 			executed++
-			out.RESTRoutes = verifyREST(rep, cfg.RESTBaseURL, cfg.RESTAPIKey, cfg.EnableBusinessRisk, cfg.EnableRegulatoryImpact)
+			out.RESTRoutes = verifyREST(rep, cfg.RESTBaseURL, cfg.RESTAPIKey, cfg.EnableBusinessRisk, cfg.EnableRegulatoryImpact, cfg.EnableCaseLaw)
 		} else if !modes["all"] {
 			rep.check(false, "rest mode requested without restBaseUrl input")
 		}
@@ -199,7 +203,7 @@ func main() {
 	if modes["all"] || modes["mcp"] {
 		if cfg.MCPEndpoint != "" {
 			executed++
-			out.MCPTools = verifyMCP(rep, cfg.MCPEndpoint, cfg.MCPAPIKey, cfg.ExpectedMCPTools, cfg.EnableBusinessRisk, cfg.EnableRegulatoryImpact)
+			out.MCPTools = verifyMCP(rep, cfg.MCPEndpoint, cfg.MCPAPIKey, cfg.ExpectedMCPTools, cfg.EnableBusinessRisk, cfg.EnableRegulatoryImpact, cfg.EnableCaseLaw)
 		} else if !modes["all"] {
 			rep.check(false, "mcp mode requested without mcpEndpoint input")
 		}
@@ -336,6 +340,26 @@ func verifyConstants(rep *reporter, want *constantsExpectation) {
 			gotBases[i] = string(b)
 		}
 		rep.check(reflect.DeepEqual(gotBases, want.RegulatoryImpactBases), "RegulatoryImpactBases diverged: got %v, want %v", gotBases, want.RegulatoryImpactBases)
+	}
+
+	if len(want.CaseLawStatuses) > 0 {
+		gotStatuses := make([]string, len(doslaw.CaseLawStatuses))
+		for i, s := range doslaw.CaseLawStatuses {
+			gotStatuses[i] = string(s)
+		}
+		rep.check(reflect.DeepEqual(gotStatuses, want.CaseLawStatuses), "CaseLawStatuses diverged: got %v, want %v", gotStatuses, want.CaseLawStatuses)
+	}
+
+	if len(want.CaseLawDomains) > 0 {
+		gotDomains := make([]string, len(doslaw.CaseLawDomains))
+		for i, d := range doslaw.CaseLawDomains {
+			gotDomains[i] = string(d)
+		}
+		rep.check(reflect.DeepEqual(gotDomains, want.CaseLawDomains), "CaseLawDomains diverged: got %v, want %v", gotDomains, want.CaseLawDomains)
+	}
+
+	if want.AnleSourceURLPrefix != "" {
+		rep.check(doslaw.AnleSourceURLPrefix == want.AnleSourceURLPrefix, "AnleSourceURLPrefix = %q, want %q", doslaw.AnleSourceURLPrefix, want.AnleSourceURLPrefix)
 	}
 }
 
@@ -556,7 +580,7 @@ func verifyTaxCodes(rep *reporter) {
 	}
 }
 
-func verifyREST(rep *reporter, baseURL, apiKey string, enableBusinessRisk, enableRegulatoryImpact bool) []string {
+func verifyREST(rep *reporter, baseURL, apiKey string, enableBusinessRisk, enableRegulatoryImpact, enableCaseLaw bool) []string {
 	if err := requireLoopbackEndpoint(baseURL, "REST"); err != nil {
 		rep.check(false, "%v", err)
 		return nil
@@ -871,6 +895,41 @@ func verifyREST(rep *reporter, baseURL, apiKey string, enableBusinessRisk, enabl
 		}{http.MethodPost, "/v1/law/compliance/impact", true})
 	}
 
+	if enableCaseLaw {
+		verifyCaseLawSlugs(rep)
+
+		caseLawSearch, err := client.SearchCaseLawPrecedents(ctx, &doslaw.CaseLawSearchInput{
+			Domain: doslaw.CaseLawDomainDanSu,
+			Status: doslaw.CaseLawStatusActive,
+			Year:   2016,
+			Page:   1,
+			Limit:  10,
+		})
+		rep.check(err == nil && caseLawSearch != nil && caseLawSearch.Total >= 0 && caseLawSearch.Page >= 1 && caseLawSearch.Limit >= 1, "SearchCaseLawPrecedents failed: res=%+v err=%v", caseLawSearch, err)
+		if caseLawSearch != nil {
+			for idx, item := range caseLawSearch.Items {
+				rep.check(doslaw.IsValidCaseLawSlug(item.Slug), "SearchCaseLawPrecedents items[%d] invalid slug=%q", idx, item.Slug)
+				rep.check(strings.HasPrefix(item.SourceURL, doslaw.AnleSourceURLPrefix), "SearchCaseLawPrecedents items[%d] source_url=%q missing prefix %q", idx, item.SourceURL, doslaw.AnleSourceURLPrefix)
+			}
+		}
+
+		caseLawDetail, err := client.GetCaseLawPrecedent(ctx, "an-le-so-01-2016-al")
+		rep.check(err == nil && caseLawDetail != nil && doslaw.IsValidCaseLawSlug(caseLawDetail.Slug) && strings.HasPrefix(caseLawDetail.SourceURL, doslaw.AnleSourceURLPrefix), "GetCaseLawPrecedent failed: detail=%+v err=%v", caseLawDetail, err)
+
+		expectedRoutes = append(expectedRoutes,
+			struct {
+				method  string
+				path    string
+				hasBody bool
+			}{http.MethodGet, "/v1/law/case-law", false},
+			struct {
+				method  string
+				path    string
+				hasBody bool
+			}{http.MethodGet, "/v1/law/case-law/an-le-so-01-2016-al", false},
+		)
+	}
+
 	captured := transport.snapshot()
 	rep.check(len(captured) == len(expectedRoutes), "expected %d REST requests, captured %d", len(expectedRoutes), len(captured))
 	if enableBusinessRisk && len(captured) >= 21 {
@@ -912,7 +971,16 @@ func verifyREST(rep *reporter, baseURL, apiKey string, enableBusinessRisk, enabl
 	return routes
 }
 
-func verifyMCP(rep *reporter, endpoint, apiKey string, expectedTools []string, enableBusinessRisk, enableRegulatoryImpact bool) []string {
+func verifyCaseLawSlugs(rep *reporter) {
+	rep.check(doslaw.IsValidCaseLawSlug("an-le-so-01-2016-al"), "IsValidCaseLawSlug valid slug failed")
+	rep.check(doslaw.IsValidCaseLawSlug("  an-le-so-70-2023-al  "), "IsValidCaseLawSlug trimmed valid slug failed")
+	rep.check(!doslaw.IsValidCaseLawSlug(""), "IsValidCaseLawSlug empty slug should fail")
+	rep.check(!doslaw.IsValidCaseLawSlug("An-Le-01"), "IsValidCaseLawSlug uppercase slug should fail")
+	rep.check(!doslaw.IsValidCaseLawSlug("an-le--01"), "IsValidCaseLawSlug double hyphen should fail")
+	rep.check(!doslaw.IsValidCaseLawSlug("../an-le-01"), "IsValidCaseLawSlug path traversal should fail")
+}
+
+func verifyMCP(rep *reporter, endpoint, apiKey string, expectedTools []string, enableBusinessRisk, enableRegulatoryImpact, enableCaseLaw bool) []string {
 	if err := requireLoopbackEndpoint(endpoint, "MCP"); err != nil {
 		rep.check(false, "%v", err)
 		return nil
@@ -940,16 +1008,21 @@ func verifyMCP(rep *reporter, endpoint, apiKey string, expectedTools []string, e
 	rep.check(err == nil, "MCP Ping failed: %v", err)
 
 	toolsRes, err := mcp.ListTools(ctx)
-	if enableBusinessRisk {
-		rep.check(err == nil && toolsRes != nil && (len(toolsRes.Tools) == 13 || len(toolsRes.Tools) == 14), "MCP ListTools with enableBusinessRisk=true failed: res=%+v err=%v", toolsRes, err)
+	if enableCaseLaw {
+		rep.check(err == nil && toolsRes != nil && len(toolsRes.Tools) == 16, "MCP ListTools with enableCaseLaw=true failed: res=%+v err=%v", toolsRes, err)
+	} else if enableBusinessRisk {
+		rep.check(err == nil && toolsRes != nil && (len(toolsRes.Tools) == 13 || len(toolsRes.Tools) == 14 || len(toolsRes.Tools) == 16), "MCP ListTools with enableBusinessRisk=true failed: res=%+v err=%v", toolsRes, err)
 	} else {
-		rep.check(err == nil && toolsRes != nil && (len(toolsRes.Tools) == 11 || len(toolsRes.Tools) == 13 || len(toolsRes.Tools) == 14), "MCP ListTools failed: res=%+v err=%v", toolsRes, err)
+		rep.check(err == nil && toolsRes != nil && (len(toolsRes.Tools) == 11 || len(toolsRes.Tools) == 13 || len(toolsRes.Tools) == 14 || len(toolsRes.Tools) == 16), "MCP ListTools failed: res=%+v err=%v", toolsRes, err)
 	}
 	hasBusinessRisk := enableBusinessRisk
 	hasCheckRisk := false
 	hasInvoiceRisk := false
 	hasRegulatoryImpact := enableRegulatoryImpact
 	hasAssessImpactTool := false
+	hasCaseLaw := enableCaseLaw
+	hasSearchPrecedents := false
+	hasGetPrecedent := false
 	if toolsRes != nil {
 		gotNames := make([]string, len(toolsRes.Tools))
 		for i, t := range toolsRes.Tools {
@@ -965,12 +1038,22 @@ func verifyMCP(rep *reporter, endpoint, apiKey string, expectedTools []string, e
 				hasRegulatoryImpact = true
 				hasAssessImpactTool = true
 			}
+			if t.Name == "search_precedents" {
+				hasCaseLaw = true
+				hasSearchPrecedents = true
+			}
+			if t.Name == "get_precedent" {
+				hasGetPrecedent = true
+			}
 		}
 		if enableBusinessRisk {
 			rep.check(hasCheckRisk && hasInvoiceRisk, "MCP ListTools missing Business Risk tools when enableBusinessRisk=true (got %v)", gotNames)
 		}
 		if enableRegulatoryImpact {
 			rep.check(hasAssessImpactTool, "MCP ListTools missing assess_regulatory_impact when enableRegulatoryImpact=true (got %v)", gotNames)
+		}
+		if enableCaseLaw {
+			rep.check(hasSearchPrecedents && hasGetPrecedent, "MCP ListTools missing Case Law tools when enableCaseLaw=true (got %v)", gotNames)
 		}
 		if len(expectedTools) > 0 {
 			rep.check(reflect.DeepEqual(gotNames, expectedTools), "MCP tools/list diverged: got %v, want %v", gotNames, expectedTools)
@@ -1055,6 +1138,31 @@ func verifyMCP(rep *reporter, endpoint, apiKey string, expectedTools []string, e
 		}})
 	}
 
+	if hasCaseLaw {
+		toolCalls = append(toolCalls,
+			struct {
+				name string
+				fn   func() (*doslaw.MCPToolCallResult, error)
+			}{"search_precedents", func() (*doslaw.MCPToolCallResult, error) {
+				return mcp.SearchPrecedents(ctx, &doslaw.CaseLawSearchInput{
+					Domain: doslaw.CaseLawDomainDanSu,
+					Status: doslaw.CaseLawStatusActive,
+					Year:   2016,
+					Page:   1,
+					Limit:  10,
+				})
+			}},
+			struct {
+				name string
+				fn   func() (*doslaw.MCPToolCallResult, error)
+			}{"get_precedent", func() (*doslaw.MCPToolCallResult, error) {
+				return mcp.GetPrecedent(ctx, &doslaw.GetCaseLawPrecedentInput{
+					Slug: "an-le-so-01-2016-al",
+				})
+			}},
+		)
+	}
+
 	called := make([]string, 0, len(toolCalls))
 	for _, tc := range toolCalls {
 		res, callErr := tc.fn()
@@ -1070,6 +1178,9 @@ func verifyMCP(rep *reporter, endpoint, apiKey string, expectedTools []string, e
 	}
 	if hasRegulatoryImpact {
 		expectedReqCount++
+	}
+	if hasCaseLaw {
+		expectedReqCount += 2
 	}
 	rep.check(len(captured) == expectedReqCount, "expected %d MCP HTTP requests, captured %d", expectedReqCount, len(captured))
 	wantAuth := "Bearer " + apiKey

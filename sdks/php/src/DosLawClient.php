@@ -386,6 +386,33 @@ final class DosLawClient
     }
 
     /**
+     * GET /case-law — Search official Vietnam Supreme People's Court precedents (Án lệ TANDTC)
+     * by keyword, domain, status, year, or cited statutory doc_uri with facet counts.
+     *
+     * @param array<string, mixed> $input
+     * @return array<string, mixed>
+     */
+    public function searchCaseLawPrecedents(array $input = []): array
+    {
+        $query = self::buildCaseLawSearchQuery($input);
+
+        return $this->request('GET', '/case-law', $query, null, true);
+    }
+
+    /**
+     * GET /case-law/{slug} — Fetch full details of an official Supreme People's Court precedent (Án lệ)
+     * including situation summary, legal solution, full text, and linked statutory legal bases.
+     *
+     * @return array<string, mixed>
+     */
+    public function getCaseLawPrecedent(string $slug): array
+    {
+        $cleanSlug = self::validateCaseLawSlug($slug, 'getCaseLawPrecedent');
+
+        return $this->request('GET', '/case-law/' . rawurlencode($cleanSlug), [], null, true);
+    }
+
+    /**
      * POST /watch/subscriptions — Create a Legal Watch subscription (non-retryable).
      * Supports `domains`, `doc_uris`-only, `subscription_scope` (`legal | business_risk_mst | both`),
      * `delivery_mode` (`in_app_only | webhook`), and optional/nullable HTTPS `webhook_url`.
@@ -972,6 +999,116 @@ final class DosLawClient
         }
 
         return $q;
+    }
+
+    /**
+     * Validate and normalize a Supreme Court precedent slug.
+     */
+    public static function validateCaseLawSlug(string $slug, string $method = 'getCaseLawPrecedent'): string
+    {
+        $trimmed = trim($slug);
+        if (!Uri::isValidCaseLawSlug($trimmed)) {
+            throw new \InvalidArgumentException(
+                sprintf('doslaw: %s requires a valid lowercase kebab-case slug (1..160 ASCII chars)', $method)
+            );
+        }
+
+        return $trimmed;
+    }
+
+    /**
+     * Validate and build normalized payload for case-law search (shared by REST and MCP).
+     *
+     * @param array<string, mixed> $input
+     * @return array<string, mixed>
+     */
+    public static function buildCaseLawSearchPayload(array $input = []): array
+    {
+        $payload = [];
+
+        if (array_key_exists('q', $input) && $input['q'] !== null) {
+            if (!is_string($input['q'])) {
+                throw new \InvalidArgumentException('doslaw: case-law search q must be a string');
+            }
+            $q = trim($input['q']);
+            if ($q === '' || self::utf8Length($q) > 300) {
+                throw new \InvalidArgumentException('doslaw: case-law search q must be between 1 and 300 characters');
+            }
+            $payload['q'] = $q;
+        }
+
+        if (array_key_exists('domain', $input) && $input['domain'] !== null) {
+            if (!is_string($input['domain'])) {
+                throw new \InvalidArgumentException('doslaw: case-law search domain must be a string');
+            }
+            $domain = trim($input['domain']);
+            if (!in_array($domain, Constants::CASE_LAW_DOMAINS, true)) {
+                throw new \InvalidArgumentException(sprintf('doslaw: invalid case-law domain %s', $domain));
+            }
+            $payload['domain'] = $domain;
+        }
+
+        if (array_key_exists('status', $input) && $input['status'] !== null) {
+            if (!is_string($input['status'])) {
+                throw new \InvalidArgumentException('doslaw: case-law search status must be a string');
+            }
+            $status = trim($input['status']);
+            if (!in_array($status, Constants::CASE_LAW_STATUSES, true)) {
+                throw new \InvalidArgumentException(sprintf('doslaw: invalid case-law status %s', $status));
+            }
+            $payload['status'] = $status;
+        }
+
+        if (array_key_exists('year', $input) && $input['year'] !== null) {
+            if (!is_int($input['year']) || $input['year'] < 2000 || $input['year'] > 2100) {
+                throw new \InvalidArgumentException('doslaw: case-law search year must be an integer between 2000 and 2100');
+            }
+            $payload['year'] = $input['year'];
+        }
+
+        if (array_key_exists('doc_uri', $input) && $input['doc_uri'] !== null) {
+            if (!is_string($input['doc_uri'])) {
+                throw new \InvalidArgumentException('doslaw: case-law search doc_uri must be a string');
+            }
+            $docUri = trim($input['doc_uri']);
+            if (!Uri::isValidDocumentUri($docUri)) {
+                throw new \InvalidArgumentException('doslaw: case-law search doc_uri must be a valid canonical document URI');
+            }
+            $payload['doc_uri'] = $docUri;
+        }
+
+        if (array_key_exists('page', $input) && $input['page'] !== null) {
+            if (!is_int($input['page']) || $input['page'] < 1 || $input['page'] > 200) {
+                throw new \InvalidArgumentException('doslaw: case-law search page must be an integer between 1 and 200');
+            }
+            $payload['page'] = $input['page'];
+        }
+
+        if (array_key_exists('limit', $input) && $input['limit'] !== null) {
+            if (!is_int($input['limit']) || $input['limit'] < 1 || $input['limit'] > 50) {
+                throw new \InvalidArgumentException('doslaw: case-law search limit must be an integer between 1 and 50');
+            }
+            $payload['limit'] = $input['limit'];
+        }
+
+        return $payload;
+    }
+
+    /**
+     * Validate and build query parameters for GET /case-law.
+     *
+     * @param array<string, mixed> $input
+     * @return array<string, string>
+     */
+    public static function buildCaseLawSearchQuery(array $input = []): array
+    {
+        $payload = self::buildCaseLawSearchPayload($input);
+        $query = [];
+        foreach ($payload as $key => $value) {
+            $query[$key] = (string) $value;
+        }
+
+        return $query;
     }
 
     /**
