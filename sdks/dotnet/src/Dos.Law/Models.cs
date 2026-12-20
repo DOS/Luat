@@ -2205,3 +2205,248 @@ public sealed class CreateBusinessRiskCorrectionResponse
     [JsonPropertyName("created_at")]
     public string CreatedAt { get; set; } = string.Empty;
 }
+
+/// <summary>
+/// Statutory legal basis citation linked to a Supreme People's Court precedent (Án lệ).
+/// </summary>
+public sealed class CaseLawLegalBasis
+{
+    /// <summary>Legal basis record UUID.</summary>
+    [JsonPropertyName("id")]
+    public string Id { get; set; } = string.Empty;
+
+    /// <summary>Verbatim statutory citation text from the precedent.</summary>
+    [JsonPropertyName("citation_text")]
+    public string CitationText { get; set; } = string.Empty;
+
+    /// <summary>Optional linked Canonical document URI.</summary>
+    [JsonPropertyName("doc_uri")]
+    public string? DocUri { get; set; }
+
+    /// <summary>Optional linked Canonical structural node URI.</summary>
+    [JsonPropertyName("node_uri")]
+    public string? NodeUri { get; set; }
+
+    /// <summary>Optional title of the linked statutory document.</summary>
+    [JsonPropertyName("linked_doc_title")]
+    public string? LinkedDocTitle { get; set; }
+
+    /// <summary>Zero-based display order of this citation within the precedent.</summary>
+    [JsonPropertyName("ordinal")]
+    public int Ordinal { get; set; }
+}
+
+/// <summary>
+/// Summary view of an official Vietnam Supreme People's Court precedent (Án lệ TANDTC).
+/// </summary>
+public class CaseLawPrecedentSummary
+{
+    /// <summary>Precedent record UUID.</summary>
+    [JsonPropertyName("id")]
+    public string Id { get; set; } = string.Empty;
+
+    /// <summary>Canonical lowercase kebab-case slug (1..160 ASCII characters).</summary>
+    [JsonPropertyName("slug")]
+    public string Slug { get; set; } = string.Empty;
+
+    /// <summary>Official precedent number (e.g., <c>01/2016/AL</c>).</summary>
+    [JsonPropertyName("precedent_number")]
+    public string PrecedentNumber { get; set; } = string.Empty;
+
+    /// <summary>Official precedent title.</summary>
+    [JsonPropertyName("title")]
+    public string Title { get; set; } = string.Empty;
+
+    /// <summary>Optional promulgation decision number.</summary>
+    [JsonPropertyName("decision_number")]
+    public string? DecisionNumber { get; set; }
+
+    /// <summary>Optional promulgation date (<c>YYYY-MM-DD</c>).</summary>
+    [JsonPropertyName("promulgated_date")]
+    public string? PromulgatedDate { get; set; }
+
+    /// <summary>Optional effective date (<c>YYYY-MM-DD</c>).</summary>
+    [JsonPropertyName("effective_date")]
+    public string? EffectiveDate { get; set; }
+
+    /// <summary>Precedent lifecycle status (see <see cref="CaseLawStatus"/>).</summary>
+    [JsonPropertyName("status")]
+    public string Status { get; set; } = string.Empty;
+
+    /// <summary>Canonical legal domain slug (see <see cref="CaseLawDomain"/>).</summary>
+    [JsonPropertyName("domain_slug")]
+    public string DomainSlug { get; set; } = string.Empty;
+
+    /// <summary>Core legal issue addressed by the precedent.</summary>
+    [JsonPropertyName("legal_issue")]
+    public string LegalIssue { get; set; } = string.Empty;
+
+    /// <summary>Summary of the legal situation (Khái quát nội dung án lệ — Tình huống án lệ).</summary>
+    [JsonPropertyName("situation_summary")]
+    public string SituationSummary { get; set; } = string.Empty;
+
+    /// <summary>Binding legal solution established by the precedent (Giải pháp pháp lý).</summary>
+    [JsonPropertyName("legal_solution")]
+    public string LegalSolution { get; set; } = string.Empty;
+
+    /// <summary>Canonical official Supreme People's Court source URL (<c>https://anle.toaan.gov.vn/...</c>).</summary>
+    [JsonPropertyName("source_url")]
+    public string SourceUrl { get; set; } = string.Empty;
+
+    /// <summary>ISO-8601 last updated timestamp.</summary>
+    [JsonPropertyName("updated_at")]
+    public string UpdatedAt { get; set; } = string.Empty;
+
+    /// <summary>Total number of statutory legal bases cited by the precedent.</summary>
+    [JsonPropertyName("legal_basis_count")]
+    public int LegalBasisCount { get; set; }
+
+    /// <summary>Number of cited legal bases resolved to a Canonical URI in DOS Legal Core.</summary>
+    [JsonPropertyName("linked_legal_basis_count")]
+    public int LinkedLegalBasisCount { get; set; }
+}
+
+/// <summary>
+/// Full detail view of an official Supreme People's Court precedent (Án lệ) returned by
+/// <c>GET /case-law/{slug}</c> and MCP <c>get_precedent</c>.
+/// </summary>
+public sealed class CaseLawPrecedentDetail : CaseLawPrecedentSummary
+{
+    /// <summary>Full verbatim text of the precedent.</summary>
+    [JsonPropertyName("full_text")]
+    public string FullText { get; set; } = string.Empty;
+
+    /// <summary>Ordered statutory legal bases cited by this precedent.</summary>
+    [JsonPropertyName("legal_bases")]
+    public IReadOnlyList<CaseLawLegalBasis> LegalBases { get; set; } = Array.Empty<CaseLawLegalBasis>();
+}
+
+/// <summary>
+/// Filter and pagination input for <c>GET /case-law</c> and MCP <c>search_precedents</c>.
+/// </summary>
+public sealed class CaseLawSearchInput
+{
+    /// <summary>Optional keyword query (trimmed, 1..300 characters).</summary>
+    [JsonPropertyName("q")]
+    public string? Q { get; set; }
+
+    /// <summary>Optional legal domain filter (see <see cref="CaseLawDomain"/>).</summary>
+    [JsonPropertyName("domain")]
+    public string? Domain { get; set; }
+
+    /// <summary>Optional lifecycle status filter (see <see cref="CaseLawStatus"/>).</summary>
+    [JsonPropertyName("status")]
+    public string? Status { get; set; }
+
+    /// <summary>Optional promulgation year filter (2000..2100).</summary>
+    [JsonPropertyName("year")]
+    public int? Year { get; set; }
+
+    /// <summary>Optional cited statutory Canonical document URI filter.</summary>
+    [JsonPropertyName("doc_uri")]
+    public string? DocUri { get; set; }
+
+    /// <summary>Optional 1-based page number (1..200, default 1).</summary>
+    [JsonPropertyName("page")]
+    public int? Page { get; set; }
+
+    /// <summary>Optional page size (1..50, default 20).</summary>
+    [JsonPropertyName("limit")]
+    public int? Limit { get; set; }
+}
+
+/// <summary>
+/// Domain facet count bucket inside <see cref="CaseLawFacets"/>.
+/// </summary>
+public sealed class CaseLawDomainFacet
+{
+    /// <summary>Canonical legal domain slug (see <see cref="CaseLawDomain"/>).</summary>
+    [JsonPropertyName("domain_slug")]
+    public string DomainSlug { get; set; } = string.Empty;
+
+    /// <summary>Number of matching precedents in this domain.</summary>
+    [JsonPropertyName("count")]
+    public int Count { get; set; }
+}
+
+/// <summary>
+/// Status facet count bucket inside <see cref="CaseLawFacets"/>.
+/// </summary>
+public sealed class CaseLawStatusFacet
+{
+    /// <summary>Canonical lifecycle status (see <see cref="CaseLawStatus"/>).</summary>
+    [JsonPropertyName("status")]
+    public string Status { get; set; } = string.Empty;
+
+    /// <summary>Number of matching precedents with this status.</summary>
+    [JsonPropertyName("count")]
+    public int Count { get; set; }
+}
+
+/// <summary>
+/// Promulgation year facet count bucket inside <see cref="CaseLawFacets"/>.
+/// </summary>
+public sealed class CaseLawYearFacet
+{
+    /// <summary>Promulgation year (2000..2100).</summary>
+    [JsonPropertyName("year")]
+    public int Year { get; set; }
+
+    /// <summary>Number of matching precedents promulgated in this year.</summary>
+    [JsonPropertyName("count")]
+    public int Count { get; set; }
+}
+
+/// <summary>
+/// Aggregate facet counts returned by <c>GET /case-law</c> and MCP <c>search_precedents</c>.
+/// </summary>
+public sealed class CaseLawFacets
+{
+    /// <summary>Precedent counts grouped by legal domain.</summary>
+    [JsonPropertyName("domains")]
+    public IReadOnlyList<CaseLawDomainFacet> Domains { get; set; } = Array.Empty<CaseLawDomainFacet>();
+
+    /// <summary>Precedent counts grouped by lifecycle status.</summary>
+    [JsonPropertyName("statuses")]
+    public IReadOnlyList<CaseLawStatusFacet> Statuses { get; set; } = Array.Empty<CaseLawStatusFacet>();
+
+    /// <summary>Precedent counts grouped by promulgation year.</summary>
+    [JsonPropertyName("years")]
+    public IReadOnlyList<CaseLawYearFacet> Years { get; set; } = Array.Empty<CaseLawYearFacet>();
+}
+
+/// <summary>
+/// Paginated response from <c>GET /case-law</c> and MCP <c>search_precedents</c>.
+/// </summary>
+public sealed class CaseLawSearchOutput
+{
+    /// <summary>Matching Supreme Court precedent summaries on the current page.</summary>
+    [JsonPropertyName("items")]
+    public IReadOnlyList<CaseLawPrecedentSummary> Items { get; set; } = Array.Empty<CaseLawPrecedentSummary>();
+
+    /// <summary>Total number of matching precedents across all pages.</summary>
+    [JsonPropertyName("total")]
+    public int Total { get; set; }
+
+    /// <summary>Current 1-based page number.</summary>
+    [JsonPropertyName("page")]
+    public int Page { get; set; }
+
+    /// <summary>Page size applied to this response.</summary>
+    [JsonPropertyName("limit")]
+    public int Limit { get; set; }
+
+    /// <summary>Aggregate facet counts for the active query.</summary>
+    [JsonPropertyName("facets")]
+    public CaseLawFacets Facets { get; set; } = new();
+}
+
+/// <summary>
+/// Input payload for <c>GET /case-law/{slug}</c> and MCP <c>get_precedent</c>.
+/// </summary>
+public sealed class GetCaseLawPrecedentInput
+{
+    /// <summary>Canonical Supreme People's Court precedent slug (lowercase ASCII kebab-case, 1..160 chars).</summary>
+    [JsonPropertyName("slug")]
+    public string Slug { get; set; } = string.Empty;
+}

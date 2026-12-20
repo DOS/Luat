@@ -89,6 +89,20 @@ internal static partial class LawClientShared
     private static readonly FrozenSet<string> TaxMethodSet =
         LawConstants.TaxMethods.ToFrozenSet(StringComparer.Ordinal);
 
+    private static readonly FrozenSet<string> CaseLawStatusSet =
+        LawConstants.CaseLawStatuses.ToFrozenSet(StringComparer.Ordinal);
+
+    private static readonly FrozenSet<string> CaseLawDomainSet =
+        LawConstants.CaseLawDomains.ToFrozenSet(StringComparer.Ordinal);
+
+    internal const int MaxCaseLawQueryChars = 300;
+    internal const int MinCaseLawYear = 2000;
+    internal const int MaxCaseLawYear = 2100;
+    internal const int MinCaseLawPage = 1;
+    internal const int MaxCaseLawPage = 200;
+    internal const int MinCaseLawLimit = 1;
+    internal const int MaxCaseLawLimit = 50;
+
     internal static string? TrimToNull(string? value)
     {
         if (string.IsNullOrWhiteSpace(value))
@@ -832,6 +846,90 @@ internal static partial class LawClientShared
         };
     }
 
+    internal static string ValidateCaseLawSlug(string? slug, string paramName)
+    {
+        if (!CanonicalUri.IsValidCaseLawSlug(slug))
+        {
+            throw new ArgumentException(
+                "doslaw: invalid Supreme Court precedent slug (must be 1..160 lowercase ASCII kebab-case characters).",
+                paramName);
+        }
+
+        return slug!.Trim();
+    }
+
+    internal static CaseLawSearchInput BuildCaseLawSearchPayload(CaseLawSearchInput? req)
+    {
+        if (req is null)
+        {
+            return new CaseLawSearchInput();
+        }
+
+        var cleanQ = TrimToNull(req.Q);
+        if (cleanQ is not null && cleanQ.Length > MaxCaseLawQueryChars)
+        {
+            throw new ArgumentException(
+                $"doslaw: q must be at most {MaxCaseLawQueryChars} characters.",
+                nameof(req));
+        }
+
+        var cleanDomain = TrimToNull(req.Domain);
+        if (cleanDomain is not null && !CaseLawDomainSet.Contains(cleanDomain))
+        {
+            throw new ArgumentException(
+                $"doslaw: invalid case-law domain '{cleanDomain}'.",
+                nameof(req));
+        }
+
+        var cleanStatus = TrimToNull(req.Status);
+        if (cleanStatus is not null && !CaseLawStatusSet.Contains(cleanStatus))
+        {
+            throw new ArgumentException(
+                $"doslaw: invalid case-law status '{cleanStatus}' (must be active, superseded, or revoked).",
+                nameof(req));
+        }
+
+        if (req.Year is { } year && (year < MinCaseLawYear || year > MaxCaseLawYear))
+        {
+            throw new ArgumentOutOfRangeException(
+                nameof(req),
+                $"doslaw: year must be between {MinCaseLawYear} and {MaxCaseLawYear}.");
+        }
+
+        var cleanDocUri = TrimToNull(req.DocUri);
+        if (cleanDocUri is not null && !CanonicalUri.IsValidDocumentUri(cleanDocUri))
+        {
+            throw new ArgumentException(
+                $"doslaw: invalid doc_uri '{cleanDocUri}' (must be a canonical Vietnamese legal document URI).",
+                nameof(req));
+        }
+
+        if (req.Page is { } page && (page < MinCaseLawPage || page > MaxCaseLawPage))
+        {
+            throw new ArgumentOutOfRangeException(
+                nameof(req),
+                $"doslaw: page must be between {MinCaseLawPage} and {MaxCaseLawPage}.");
+        }
+
+        if (req.Limit is { } limit && (limit < MinCaseLawLimit || limit > MaxCaseLawLimit))
+        {
+            throw new ArgumentOutOfRangeException(
+                nameof(req),
+                $"doslaw: limit must be between {MinCaseLawLimit} and {MaxCaseLawLimit}.");
+        }
+
+        return new CaseLawSearchInput
+        {
+            Q = cleanQ,
+            Domain = cleanDomain,
+            Status = cleanStatus,
+            Year = req.Year,
+            DocUri = cleanDocUri,
+            Page = req.Page,
+            Limit = req.Limit,
+        };
+    }
+
     internal static ByteArrayContent CreateJsonContent<T>(T payload)
     {
         var bytes = JsonSerializer.SerializeToUtf8Bytes(payload, DosLawJson.Options);
@@ -1425,6 +1523,56 @@ public sealed class DosLawClient : IDisposable
             HttpMethod.Post, "/risk/corrections", null, payload, retryable: false, cancellationToken);
     }
 
+    /// <summary>
+    /// Calls <c>GET /case-law</c> to search official Vietnam Supreme People's Court precedents (Án lệ TANDTC)
+    /// with optional keyword, domain, status, year, cited statutory <c>doc_uri</c>, and pagination filters.
+    /// </summary>
+    public Task<CaseLawSearchOutput> SearchCaseLawPrecedentsAsync(
+        CaseLawSearchInput? request = null,
+        CancellationToken cancellationToken = default)
+    {
+        var normalized = LawClientShared.BuildCaseLawSearchPayload(request);
+        var query = BuildCaseLawSearchQuery(normalized);
+        return SendAsync<object, CaseLawSearchOutput>(
+            HttpMethod.Get, "/case-law", query, null, retryable: true, cancellationToken);
+    }
+
+    /// <summary>
+    /// Calls <c>GET /case-law/{slug}</c> to fetch full details of an official Supreme People's Court precedent (Án lệ)
+    /// including full text and linked statutory legal bases.
+    /// </summary>
+    public Task<CaseLawPrecedentDetail> GetCaseLawPrecedentAsync(
+        string slug,
+        CancellationToken cancellationToken = default)
+    {
+        var cleanSlug = LawClientShared.ValidateCaseLawSlug(slug, nameof(slug));
+        return SendAsync<object, CaseLawPrecedentDetail>(
+            HttpMethod.Get,
+            "/case-law/" + Uri.EscapeDataString(cleanSlug),
+            null,
+            null,
+            retryable: true,
+            cancellationToken);
+    }
+
+    /// <summary>
+    /// Calls <c>GET /case-law/{slug}</c> using a <see cref="GetCaseLawPrecedentInput"/> payload.
+    /// </summary>
+    public Task<CaseLawPrecedentDetail> GetCaseLawPrecedentAsync(
+        GetCaseLawPrecedentInput request,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        var cleanSlug = LawClientShared.ValidateCaseLawSlug(request.Slug, nameof(request));
+        return SendAsync<object, CaseLawPrecedentDetail>(
+            HttpMethod.Get,
+            "/case-law/" + Uri.EscapeDataString(cleanSlug),
+            null,
+            null,
+            retryable: true,
+            cancellationToken);
+    }
+
     /// <summary>Calls <c>GET /openapi.json</c> to fetch the live OpenAPI 3.1 document.</summary>
     public Task<JsonElement> GetOpenApiSpecAsync(CancellationToken cancellationToken = default) =>
         SendAsync<object, JsonElement>(
@@ -1524,6 +1672,47 @@ public sealed class DosLawClient : IDisposable
         if (province is not null)
         {
             query.Add(new("province", province));
+        }
+
+        return query.Count > 0 ? query : null;
+    }
+
+    private static List<KeyValuePair<string, string>>? BuildCaseLawSearchQuery(CaseLawSearchInput req)
+    {
+        var query = new List<KeyValuePair<string, string>>();
+        if (req.Q is not null)
+        {
+            query.Add(new("q", req.Q));
+        }
+
+        if (req.Domain is not null)
+        {
+            query.Add(new("domain", req.Domain));
+        }
+
+        if (req.Status is not null)
+        {
+            query.Add(new("status", req.Status));
+        }
+
+        if (req.Year.HasValue)
+        {
+            query.Add(new("year", req.Year.Value.ToString(CultureInfo.InvariantCulture)));
+        }
+
+        if (req.DocUri is not null)
+        {
+            query.Add(new("doc_uri", req.DocUri));
+        }
+
+        if (req.Page.HasValue)
+        {
+            query.Add(new("page", req.Page.Value.ToString(CultureInfo.InvariantCulture)));
+        }
+
+        if (req.Limit.HasValue)
+        {
+            query.Add(new("limit", req.Limit.Value.ToString(CultureInfo.InvariantCulture)));
         }
 
         return query.Count > 0 ? query : null;

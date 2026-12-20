@@ -363,7 +363,7 @@ public sealed class DosLawMcpClient : IDisposable
             cancellationToken);
     }
 
-    // Typed convenience helpers for all 14 canonical MCP tools:
+    // Typed convenience helpers for all 16 canonical MCP tools:
 
     /// <summary>Calls the <c>search_laws</c> MCP tool after validating jurisdiction and search filters.</summary>
     public Task<McpToolCallResult> SearchLawsAsync(
@@ -553,6 +553,34 @@ public sealed class DosLawMcpClient : IDisposable
     {
         var payload = LawClientShared.BuildAssessRegulatoryImpactPayload(request);
         return CallToolAsync("assess_regulatory_impact", payload, cancellationToken);
+    }
+
+    /// <summary>Calls the <c>search_precedents</c> MCP tool to search official Supreme People's Court precedents (Án lệ).</summary>
+    public Task<McpToolCallResult> SearchPrecedentsAsync(
+        CaseLawSearchInput? request = null,
+        CancellationToken cancellationToken = default)
+    {
+        var payload = LawClientShared.BuildCaseLawSearchPayload(request);
+        return CallToolAsync("search_precedents", payload, cancellationToken);
+    }
+
+    /// <summary>Calls the <c>get_precedent</c> MCP tool to fetch full details of a Supreme People's Court precedent by slug.</summary>
+    public Task<McpToolCallResult> GetPrecedentAsync(
+        GetCaseLawPrecedentInput request,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        var cleanSlug = LawClientShared.ValidateCaseLawSlug(request.Slug, nameof(request));
+        return CallToolAsync("get_precedent", new GetCaseLawPrecedentInput { Slug = cleanSlug }, cancellationToken);
+    }
+
+    /// <summary>Calls the <c>get_precedent</c> MCP tool by canonical precedent slug.</summary>
+    public Task<McpToolCallResult> GetPrecedentAsync(
+        string slug,
+        CancellationToken cancellationToken = default)
+    {
+        var cleanSlug = LawClientShared.ValidateCaseLawSlug(slug, nameof(slug));
+        return CallToolAsync("get_precedent", new GetCaseLawPrecedentInput { Slug = cleanSlug }, cancellationToken);
     }
 
     /// <inheritdoc />

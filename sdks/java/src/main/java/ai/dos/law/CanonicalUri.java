@@ -78,6 +78,9 @@ public final class CanonicalUri {
     private static final Pattern VBHN_DOC_NUMBER_PATTERN =
         Pattern.compile("(?:\\A|[/\\s-])vbhn(?:[/\\s-]|\\z)", Pattern.CASE_INSENSITIVE | Pattern.UNICODE_CHARACTER_CLASS);
 
+    private static final Pattern CASE_LAW_SLUG_PATTERN =
+        Pattern.compile("\\A[a-z0-9]+(?:-[a-z0-9]+)*\\z");
+
     private CanonicalUri() {
     }
 
@@ -217,6 +220,23 @@ public final class CanonicalUri {
             }
         }
         return false;
+    }
+
+    /**
+     * Reports whether {@code slug} is a valid Supreme People's Court precedent (Án lệ) slug
+     * (trimmed lowercase ASCII kebab-case, 1..160 characters).
+     *
+     * @param slug candidate precedent slug (may be {@code null})
+     * @return {@code true} if valid; otherwise {@code false}
+     */
+    public static boolean isValidCaseLawSlug(String slug) {
+        if (slug == null) {
+            return false;
+        }
+        String trimmed = slug.strip();
+        return !trimmed.isEmpty()
+            && trimmed.length() <= 160
+            && CASE_LAW_SLUG_PATTERN.matcher(trimmed).matches();
     }
 
     /**

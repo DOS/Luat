@@ -21,7 +21,7 @@ import java.util.function.Consumer;
 import java.util.regex.Pattern;
 
 /**
- * Zero-dependency Java 17+ / Kotlin client for all 27 DOS Legal Core REST v1 operations.
+ * Zero-dependency Java 17+ / Kotlin client for all 29 DOS Legal Core REST v1 operations.
  *
  * <p>Uses {@link java.net.http.HttpClient} with redirects disabled, enforces HTTPS on all
  * non-loopback endpoints, rejects client-supplied {@code tenant_org_id} and non-HTTPS
@@ -100,7 +100,7 @@ public final class DosLawClient {
     }
 
     // -------------------------------------------------------------------------
-    // 27 DOS Legal Core REST v1 Operations
+    // 29 DOS Legal Core REST v1 Operations
     // -------------------------------------------------------------------------
 
     /** 1. {@code GET /catalog} — Browse and filter the Vietnamese legal catalog with facets. */
@@ -402,6 +402,36 @@ public final class DosLawClient {
         rejectTenantOrgId(body);
         TaxCode.validate(asOptionalString(body.get("tax_code")));
         return postObject("/risk/corrections", body, false);
+    }
+
+    /** 28. {@code GET /case-law} — Search official Supreme People's Court precedents (Án lệ) with default filters. */
+    public Map<String, Object> searchCaseLawPrecedents() {
+        return searchCaseLawPrecedents(Map.of());
+    }
+
+    /**
+     * 28. {@code GET /case-law} — Search official Supreme People's Court precedents (Án lệ)
+     * by keyword, domain, status, year, cited statutory {@code doc_uri}, and pagination.
+     *
+     * @param query optional filter map ({@code q}, {@code domain}, {@code status}, {@code year},
+     *              {@code doc_uri}, {@code page}, {@code limit})
+     * @return paginated precedent summaries with facet counts
+     */
+    public Map<String, Object> searchCaseLawPrecedents(Map<String, Object> query) {
+        Map<String, Object> validated = validateCaseLawSearchParams(query);
+        return getObject("/case-law", validated);
+    }
+
+    /**
+     * 29. {@code GET /case-law/{slug}} — Fetch full details of an official Supreme People's Court
+     * precedent (Án lệ) including full text and linked statutory legal bases.
+     *
+     * @param slug canonical lowercase ASCII kebab-case precedent slug (1..160 characters)
+     * @return full precedent detail object
+     */
+    public Map<String, Object> getCaseLawPrecedent(String slug) {
+        String cleanSlug = validateCaseLawSlug(slug);
+        return getObject("/case-law/" + encodePathSegment(cleanSlug), Map.of());
     }
 
     // -------------------------------------------------------------------------
@@ -743,6 +773,130 @@ public final class DosLawClient {
                 "doslaw: province cannot be combined with scope='central'."
             );
         }
+    }
+
+    static String validateCaseLawSlug(String slug) {
+        if (!CanonicalUri.isValidCaseLawSlug(slug)) {
+            throw new IllegalArgumentException(
+                "doslaw: invalid Supreme Court precedent slug (must be 1..160 lowercase ASCII kebab-case characters)."
+            );
+        }
+        return slug.strip();
+    }
+
+    static Map<String, Object> validateCaseLawSearchParams(Map<String, Object> raw) {
+        if (raw == null || raw.isEmpty()) {
+            return Map.of();
+        }
+        rejectTenantOrgId(raw);
+        Map<String, Object> out = new LinkedHashMap<>();
+
+        Object rawQ = raw.get("q");
+        if (rawQ != null) {
+            if (!(rawQ instanceof String qStr)) {
+                throw new IllegalArgumentException("doslaw: q must be a string.");
+            }
+            String cleanQ = qStr.strip();
+            if (!cleanQ.isEmpty()) {
+                if (cleanQ.length() > 300) {
+                    throw new IllegalArgumentException("doslaw: q must be at most 300 characters.");
+                }
+                out.put("q", cleanQ);
+            }
+        }
+
+        Object rawDomain = raw.get("domain");
+        if (rawDomain != null) {
+            if (!(rawDomain instanceof String domainStr)) {
+                throw new IllegalArgumentException("doslaw: domain must be a string.");
+            }
+            String cleanDomain = domainStr.strip();
+            if (!cleanDomain.isEmpty()) {
+                if (!LawConstants.CASE_LAW_DOMAIN_SET.contains(cleanDomain)) {
+                    throw new IllegalArgumentException("doslaw: invalid case-law domain '" + cleanDomain + "'.");
+                }
+                out.put("domain", cleanDomain);
+            }
+        }
+
+        Object rawStatus = raw.get("status");
+        if (rawStatus != null) {
+            if (!(rawStatus instanceof String statusStr)) {
+                throw new IllegalArgumentException("doslaw: status must be a string.");
+            }
+            String cleanStatus = statusStr.strip();
+            if (!cleanStatus.isEmpty()) {
+                if (!LawConstants.CASE_LAW_STATUS_SET.contains(cleanStatus)) {
+                    throw new IllegalArgumentException(
+                        "doslaw: invalid case-law status '" + cleanStatus + "' (must be active, superseded, or revoked)."
+                    );
+                }
+                out.put("status", cleanStatus);
+            }
+        }
+
+        Object rawYear = raw.get("year");
+        if (rawYear != null) {
+            int year = requireIntInRange(rawYear, "year", 2000, 2100);
+            out.put("year", year);
+        }
+
+        Object rawDocUri = raw.get("doc_uri");
+        if (rawDocUri != null) {
+            if (!(rawDocUri instanceof String docUriStr)) {
+                throw new IllegalArgumentException("doslaw: doc_uri must be a string.");
+            }
+            String cleanDocUri = docUriStr.strip();
+            if (!cleanDocUri.isEmpty()) {
+                if (!CanonicalUri.isValidDocumentUri(cleanDocUri)) {
+                    throw new IllegalArgumentException(
+                        "doslaw: invalid doc_uri '" + cleanDocUri + "' (must be a canonical Vietnamese legal document URI)."
+                    );
+                }
+                out.put("doc_uri", cleanDocUri);
+            }
+        }
+
+        Object rawPage = raw.get("page");
+        if (rawPage != null) {
+            int page = requireIntInRange(rawPage, "page", 1, 200);
+            out.put("page", page);
+        }
+
+        Object rawLimit = raw.get("limit");
+        if (rawLimit != null) {
+            int limit = requireIntInRange(rawLimit, "limit", 1, 50);
+            out.put("limit", limit);
+        }
+
+        return out;
+    }
+
+    private static int requireIntInRange(Object raw, String field, int min, int max) {
+        int val;
+        if (raw instanceof Integer i) {
+            val = i;
+        } else if (raw instanceof Long l) {
+            if (l < min || l > max) {
+                throw new IllegalArgumentException("doslaw: " + field + " must be between " + min + " and " + max + ".");
+            }
+            val = l.intValue();
+        } else if (raw instanceof Number n) {
+            double d = n.doubleValue();
+            if (!Double.isFinite(d) || Math.rint(d) != d) {
+                throw new IllegalArgumentException("doslaw: " + field + " must be an integer.");
+            }
+            if (d < min || d > max) {
+                throw new IllegalArgumentException("doslaw: " + field + " must be between " + min + " and " + max + ".");
+            }
+            val = (int) d;
+        } else {
+            throw new IllegalArgumentException("doslaw: " + field + " must be an integer.");
+        }
+        if (val < min || val > max) {
+            throw new IllegalArgumentException("doslaw: " + field + " must be between " + min + " and " + max + ".");
+        }
+        return val;
     }
 
     private static String validatePathSegment(String value, String fieldName) {

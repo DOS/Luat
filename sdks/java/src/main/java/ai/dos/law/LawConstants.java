@@ -36,6 +36,9 @@ public final class LawConstants {
     /** Minimum accepted length for a Legal Watch webhook signing secret. */
     public static final int MIN_WEBHOOK_SECRET_LENGTH = 16;
 
+    /** Canonical official Supreme People's Court Án lệ portal URL prefix. */
+    public static final String ANLE_SOURCE_URL_PREFIX = "https://anle.toaan.gov.vn/";
+
     // -------------------------------------------------------------------------
     // Canonical Error Codes (13 values matching specs/evidence-pack.schema.json)
     // -------------------------------------------------------------------------
@@ -256,7 +259,27 @@ public final class LawConstants {
         "no_change"
     );
 
-    /** All 14 canonical MCP tool names in exact {@code mcp/tools.json} order. */
+    /** All 3 canonical Supreme People's Court precedent (Án lệ) lifecycle statuses. */
+    public static final List<String> CASE_LAW_STATUSES = List.of(
+        "active",
+        "superseded",
+        "revoked"
+    );
+
+    /** All 9 canonical Supreme People's Court precedent (Án lệ) legal domain slugs. */
+    public static final List<String> CASE_LAW_DOMAINS = List.of(
+        "dan-su",
+        "hinh-su",
+        "hanh-chinh",
+        "kinh-doanh-thuong-mai",
+        "lao-dong",
+        "hon-nhan-gia-dinh",
+        "dat-dai",
+        "thue-tai-chinh",
+        "khac"
+    );
+
+    /** All 16 canonical MCP tool names in exact {@code mcp/tools.json} order. */
     public static final List<String> CANONICAL_MCP_TOOLS = List.of(
         "search_laws",
         "get_article",
@@ -270,6 +293,8 @@ public final class LawConstants {
         "check_obligations",
         "subscribe_changes",
         "assess_regulatory_impact",
+        "search_precedents",
+        "get_precedent",
         "check_business_risk",
         "check_invoice_vendor_risk"
     );
@@ -283,4 +308,6 @@ public final class LawConstants {
     public static final Set<String> BROWSE_CATALOG_SORT_SET = Set.copyOf(BROWSE_CATALOG_SORTS);
     public static final Set<String> LEGAL_LOCALE_SET = Set.copyOf(LEGAL_LOCALES);
     public static final Set<String> REGULATORY_IMPACT_BASIS_SET = Set.copyOf(REGULATORY_IMPACT_BASES);
+    public static final Set<String> CASE_LAW_STATUS_SET = Set.copyOf(CASE_LAW_STATUSES);
+    public static final Set<String> CASE_LAW_DOMAIN_SET = Set.copyOf(CASE_LAW_DOMAINS);
 }
