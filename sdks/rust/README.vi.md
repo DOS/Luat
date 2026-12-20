@@ -64,6 +64,28 @@ fn main() -> dos_law::Result<()> {
 
 Triển khai trait `dos_law::HttpTransport` và truyền qua `DosLawClientConfig::with_transport` (hoặc `DosLawMcpClientConfig::with_transport`) để sử dụng HTTP/TLS client nội bộ như `reqwest` hoặc `ureq` (xem ví dụ đầy đủ tại [README.md](./README.md#custom-httptransport-adapter-reqwest--ureq)).
 
+## Công cụ dòng lệnh (`dos-law-check`)
+
+Crate đi kèm công cụ CLI không phụ thuộc thư viện ngoài (`#![forbid(unsafe_code)]`) mang tên `dos-law-check` để chẩn đoán kết nối, kiểm thử MCP nội bộ, xác thực/tải biểu mẫu `.docx` và tra cứu danh mục văn bản:
+
+```bash
+# Kiểm tra phiên bản SDK, tính hợp lệ HTTPS, REST /health và đầy đủ 18 công cụ MCP
+cargo run --bin dos-law-check -- doctor --mock --json
+
+# Chạy kiểm thử MCP 2025-03-26 với máy chủ loopback giả lập (initialize -> tools/list -> 6 tools/call an toàn)
+cargo run --bin dos-law-check -- mcp-test --mock --all --json
+
+# Kiểm tra offline mã biểu mẫu và đường dẫn tải chính thức của cơ quan nhà nước (không cần mạng)
+cargo run --bin dos-law-check -- templates --validate-id curated:hop-dong-lao-dong --json
+cargo run --bin dos-law-check -- templates --check-url https://dichvucong.gov.vn/files/mau-01.docx --json
+
+# Tải biểu mẫu hợp đồng định dạng .docx (kiểm tra header PK\x03\x04 và chống ghi đè ngoài ý muốn)
+DOS_API_KEY="dos_sk_..." cargo run --bin dos-law-check -- templates --docx curated:hop-dong-lao-dong --out hop-dong.docx
+
+# Tra cứu danh mục văn bản pháp luật (kiểm tra q <= 160 ký tự trước khi gọi HTTP & cảnh báo degraded)
+DOS_API_KEY="dos_sk_..." cargo run --bin dos-law-check -- catalog --q "hóa đơn điện tử" --limit 5
+```
+
 ## Kiểm thử cục bộ
 
 ```bash
@@ -71,6 +93,7 @@ cargo test
 cargo clippy --all-targets -- -D warnings
 cargo fmt --check
 cargo build --bin conformance
+cargo build --bin dos-law-check
 ```
 
 ## Giấy phép
