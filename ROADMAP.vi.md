@@ -19,7 +19,7 @@ Tài liệu này theo dõi lộ trình phát triển của **Hệ sinh thái M�
 
 ---
 
-## Các cột mốc đã phát hành (`v0.1.0` – `v0.17.0`)
+## Các cột mốc đã phát hành (`v0.1.0` – `v0.18.0`)
 
 ### `v0.1.0` (2026-12-11) — Nền tảng Đặc tả, MCP, SDK TypeScript/Python & Conformance
 - Thiết lập cấu trúc repository Closed Core + Open Ecosystem (`Apache-2.0`) và kiểm tra ranh giới tự động.
@@ -194,6 +194,19 @@ Toàn bộ các hạng mục của đợt phát hành `v0.8.0` đã hoàn tất 
 | **GitHub Action Legal Watch Digest tái sử dụng (`actions/legal-watch-digest/`)** | [`#252`](https://github.com/DOS/Luat/issues/252) (PR `#258`) | **Shipped:** Bổ sung composite GitHub Action không phụ thuộc ngoài theo dõi hiệu lực văn bản, tác động pháp lý (tách VBHN) và Án lệ TANDTC với dry-run ngoại tuyến, `require-live`, chống SSRF và unit test. |
 | **GitHub Action Vendor & Invoice Risk Gate & Mẫu Workflow (`actions/vendor-risk-gate/`, `workflows/github-actions/`)** | [`#253`](https://github.com/DOS/Luat/issues/253) (PR `#259`) | **Shipped:** Bổ sung composite GitHub Action kiểm soát danh sách MST & manifest CSV/JSON (chống path-traversal/symlink & SSRF, fail-closed) cùng 2 mẫu `weekly-legal-watch-digest.yml` và `pr-vendor-risk-and-citation-gate.yml`. |
 | **Bộ kiểm thử Tự động hóa Wave `v0.17.0`, CI, Validator, Docs Portal & chuẩn bị `0.17.0`** | [`#254`](https://github.com/DOS/Luat/issues/254) | **Shipped:** Thêm `tests/workflows-legal-automation.test.mjs` và `tests/legal-automation-actions.test.mjs` (Node `vm` + mock loopback + subprocess), gắn vào `.github/workflows/ci.yml` & `scripts/validate-specs.mjs`, cập nhật tài liệu song ngữ & Docs Portal (`site/**`), và nâng toàn bộ 17+ điểm neo phiên bản lên `0.17.0`. |
+
+---
+
+### `v0.18.0` (2026-12-20) — Tiện ích IDE/Desktop & Giám sát Production (`VS Code`, `Raycast` & `OpenTelemetry`)
+
+| Hạng mục | Issue | Phạm vi & Trạng thái |
+| --- | --- | --- |
+| **Mẫu Extension VS Code / Cursor / Windsurf (`examples/vscode-extension/`)** | [`#261`](https://github.com/DOS/Luat/issues/261) (PR `#271`) | **Shipped:** Bổ sung starter ESM không phụ thuộc ngoài với 4 lệnh (`searchLaws`, `searchPrecedents`, `verifySelection`, `checkEffectiveness`), hover & chẩn đoán Canonical URI, lưu khóa `SecretStorage`, chặn SSRF/redirect, tách VBHN, lọc `anle.toaan.gov.vn` và 14 test ngoại tuyến. |
+| **Mẫu Extension Raycast Quick-Lookup (`examples/raycast-extension/`)** | [`#262`](https://github.com/DOS/Luat/issues/262) (PR `#268`) | **Shipped:** Bổ sung lõi Node 22 ESM không phụ thuộc ngoài + mẫu TSX với 4 lệnh (`search-laws`, `search-precedents`, `check-vendor-risk`, `verify-citation`), kiểm tra MST/CCCD, chặn SSRF/redirect, fail-closed `HOLD`/`REFUSE` và 22 test ngoại tuyến. |
+| **Mẫu OpenTelemetry TypeScript / Node.js (`examples/observability-otel-ts/`)** | [`#263`](https://github.com/DOS/Luat/issues/263) (PR `#267`) | **Shipped:** Bổ sung wrapper OTLP/HTTP JSON (`/v1/traces`, `/v1/metrics`) + W3C `traceparent` không phụ thuộc ngoài cho `@dos.ai/law`, thuộc tính `dos.law.*`, bộ tổng hợp metric p50/p95 & risk/evidence, ẩn bí mật/PII, chặn SSRF và mẫu adapter `@opentelemetry/api`. |
+| **Mẫu OpenTelemetry Python (`examples/observability-otel-python/`)** | [`#264`](https://github.com/DOS/Luat/issues/264) (PR `#269`) | **Shipped:** Bổ sung wrapper OTLP/HTTP JSON + W3C `traceparent` bằng thư viện chuẩn Python 3.11+ & adapter transport cho `dos-law`, tổng hợp metric an toàn luồng, ẩn bí mật/PII, chặn SSRF/redirect và 10 bài `unittest` ngoại tuyến. |
+| **Hướng dẫn OpenTelemetry & SLO song ngữ + Mẫu Go OTel (`docs/{,vi/}observability.md`, `examples/observability-otel-go/`)** | [`#265`](https://github.com/DOS/Luat/issues/265) (PR `#270`) | **Shipped:** Bổ sung quy ước ngữ nghĩa `dos.law.*` (29 thao tác REST, 16 công cụ MCP, 7 sự kiện webhook), SLO & PromQL, cấu hình OTel Collector và Go `http.RoundTripper` + OTLP exporter không phụ thuộc ngoài kiểm chứng bằng `go test -race`. |
+| **Bộ kiểm thử Wave `v0.18.0`, CI, Validator, Docs Portal & chuẩn bị `0.18.0`** | [`#266`](https://github.com/DOS/Luat/issues/266) | **Shipped:** Thêm `tests/ide-desktop-and-observability.test.mjs`, gắn cả 5 bộ test starter mới vào `.github/workflows/ci.yml` & `scripts/validate-specs.mjs`, cập nhật tài liệu song ngữ & Docs Portal (`site/**`), và nâng toàn bộ 17+ điểm neo phiên bản lên `0.18.0`. |
 
 ---
 

@@ -10,7 +10,7 @@ namespace Dos\Law;
 if (!class_exists(Version::class, false)) {
     final class Version
     {
-        public const SDK_VERSION = '0.17.0';
+        public const SDK_VERSION = '0.18.0';
         public const DEFAULT_BASE_URL = 'https://api.dos.ai/v1/law';
         public const DEFAULT_MCP_URL = 'https://api.dos.ai/mcp/law';
         public const DEFAULT_MCP_ENDPOINT = self::DEFAULT_MCP_URL;

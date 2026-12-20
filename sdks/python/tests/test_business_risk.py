@@ -525,7 +525,7 @@ class BusinessRiskMcpAndAgentToolsTests(unittest.TestCase):
         )
 
     def test_business_risk_tools_enabled_by_default_and_opt_out_flag(self) -> None:
-        # v0.17.0 default: all 16 tools, subscribe_changes supports subscription_scope & delivery_mode
+        # v0.18.0 default: all 16 tools, subscribe_changes supports subscription_scope & delivery_mode
         default_defs = get_law_tool_definitions()
         self.assertEqual(len(default_defs), 16)
         self.assertEqual(default_defs[11]["name"], "assess_regulatory_impact")
@@ -741,7 +741,7 @@ class BusinessRiskAsyncTests(unittest.IsolatedAsyncioTestCase):
         )
 
     def test_stage_a_version_stays_0_8_0(self) -> None:
-        self.assertEqual(dos_law.__version__, "0.17.0")
+        self.assertEqual(dos_law.__version__, "0.18.0")
 
 
 if __name__ == "__main__":
