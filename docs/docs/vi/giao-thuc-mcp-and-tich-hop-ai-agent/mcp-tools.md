@@ -15,11 +15,11 @@ Mọi công cụ truy xuất và kiểm chứng đều trả về payload [`Evid
 
 1. Gửi JSON-RPC `initialize` kèm header `Authorization: Bearer ${DOS_API_KEY}`, `Accept: application/json, text/event-stream`, và `MCP-Protocol-Version: 2025-03-26`.
 2. Gửi tiếp thông báo `notifications/initialized` (không có `id`, chấp nhận phản hồi HTTP `202` rỗng; chuyển tiếp `Mcp-Session-Id` nếu server trả về).
-3. Gọi `tools/list` để khám phá đủ 16 công cụ và `tools/call` để thực thi từng công cụ.
+3. Gọi `tools/list` để khám phá đủ 18 công cụ và `tools/call` để thực thi từng công cụ.
 
 ***
 
-## Tóm tắt 16 công cụ MCP
+## Tóm tắt 18 công cụ MCP
 
 | #  | Công cụ                     | Chữ ký                                                                                                                            | Gói  | Mục đích chính                                                                                                                                                             |
 | -- | --------------------------- | --------------------------------------------------------------------------------------------------------------------------------- | ---- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -37,14 +37,16 @@ Mọi công cụ truy xuất và kiểm chứng đều trả về payload [`Evid
 | 12 | `assess_regulatory_impact`  | `assess_regulatory_impact(node_uri? \| doc_uri?, date_a, date_b, entity_profile? \| entity_profile_id? \| project_id?, domains?)` | Paid | Đánh giá tác động pháp lý định lượng trước–sau đối chiếu diff điều khoản với nghĩa vụ `human_approved` (luôn `human_review_required: true`)                                |
 | 13 | `search_precedents`         | `search_precedents(q?, domain?, status?, year?, doc_uri?, page?, limit?)`                                                         | Free | Tìm kiếm Án lệ TANDTC chính thức theo từ khóa, lĩnh vực, trạng thái (`active`/`superseded`/`revoked`), năm hoặc `doc_uri` liên kết                                         |
 | 14 | `get_precedent`             | `get_precedent(slug)`                                                                                                             | Free | Lấy toàn văn Án lệ TANDTC theo slug kèm nguồn `https://anle.toaan.gov.vn/` và danh sách `legal_bases` liên kết                                                             |
-| 15 | `check_business_risk`       | `check_business_risk(tax_code, include_industries?, include_fuzzy_matches?, force_refresh?)`                                      | Paid | Tra cứu tình trạng thuế doanh nghiệp/HKD (MST) & danh sách rủi ro công khai kèm liên kết xác minh chính thức                                                               |
-| 16 | `check_invoice_vendor_risk` | `check_invoice_vendor_risk(tax_code, invoice_date, invoice_amount_vnd?, same_day_total_vnd?, invoice_type?)`                      | Paid | Đánh giá rủi ro pháp lý hóa đơn điện tử theo ngày lập đối chiếu thông báo thuế lịch sử & ngưỡng Gate 4                                                                     |
+| 15 | `search_templates`          | `search_templates(q?, domain?, source_type?, status?, as_of_date?, page?, limit?)`                                                | Free | Tìm kiếm biểu mẫu pháp lý chính thức (`proc:*` thủ tục hành chính, `app:*` phụ lục văn bản QPPL) theo lĩnh vực & hiệu lực tại `as_of_date`                                |
+| 16 | `get_template`              | `get_template(id, as_of_date?)`                                                                                                   | Free | Lấy chi tiết biểu mẫu pháp lý theo `id`, kèm văn bản căn cứ (`legal_bases`), `preview_text` và `download_url` `.gov.vn` chính thức                                        |
+| 17 | `check_business_risk`       | `check_business_risk(tax_code, include_industries?, include_fuzzy_matches?, force_refresh?)`                                      | Paid | Tra cứu tình trạng thuế doanh nghiệp/HKD (MST) & danh sách rủi ro công khai kèm liên kết xác minh chính thức                                                               |
+| 18 | `check_invoice_vendor_risk` | `check_invoice_vendor_risk(tax_code, invoice_date, invoice_amount_vnd?, same_day_total_vnd?, invoice_type?)`                      | Paid | Đánh giá rủi ro pháp lý hóa đơn điện tử theo ngày lập đối chiếu thông báo thuế lịch sử & ngưỡng Gate 4                                                                     |
 
-> **Phân biệt gọi đơn và gọi batch:** Gói `free` được phép gọi đơn lẻ 11 công cụ chỉ đọc (1–9, 13–14); gọi JSON-RPC batch nhiều công cụ hoặc gọi `check_obligations`, `subscribe_changes`, `assess_regulatory_impact`, `check_business_risk`, `check_invoice_vendor_risk` yêu cầu gói trả phí (`usage_based_cloud`, `enterprise`, `private_deployment`), nếu không server trả về `402 Payment Required` (chi tiết tại [`./authentication.md`](../bat-dau-cho-lap-trinh-vien/authentication.md)).
+> **Phân biệt gọi đơn và gọi batch:** Gói `free` được phép gọi đơn lẻ 13 công cụ chỉ đọc (1–9, 13–16); gọi JSON-RPC batch nhiều công cụ hoặc gọi `check_obligations`, `subscribe_changes`, `assess_regulatory_impact`, `check_business_risk`, `check_invoice_vendor_risk` yêu cầu gói trả phí (`usage_based_cloud`, `enterprise`, `private_deployment`), nếu không server trả về `402 Payment Required` (chi tiết tại [`./authentication.md`](../bat-dau-cho-lap-trinh-vien/authentication.md)).
 
 ***
 
-## Chi tiết hợp đồng 16 công cụ (Đồng bộ với `packages/luat-contracts`)
+## Chi tiết hợp đồng 18 công cụ (Đồng bộ với `packages/luat-contracts`)
 
 ### 1. `search_laws`
 

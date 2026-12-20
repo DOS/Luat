@@ -1411,7 +1411,7 @@ _ASYNC_TOOL_DISPATCH: dict[
         limit=a.get("limit"),
     ),
     "get_template": lambda c, a: c.get_template_by_id(
-        template_id=a["id"],
+        a["id"],
         as_of_date=a.get("as_of_date"),
     ),
     "check_business_risk": lambda c, a: c.check_business_risk(

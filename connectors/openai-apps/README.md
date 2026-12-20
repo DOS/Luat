@@ -6,9 +6,9 @@ Drop-in templates (`Apache-2.0`, `v0.20.0`) for connecting **OpenAI Responses AP
 
 | File | Purpose |
 |---|---|
-| [`responses-mcp.json`](./responses-mcp.json) | Ready-to-use OpenAI Responses API `type: "mcp"` tool object (`server_label: "dos_law"`, all 16 tools, `require_approval`: `never` for 15 read-only tools, `always` for `subscribe_changes`). |
+| [`responses-mcp.json`](./responses-mcp.json) | Ready-to-use OpenAI Responses API `type: "mcp"` tool object (`server_label: "dos_law"`, all 18 tools, `require_approval`: `never` for 17 read-only tools, `always` for `subscribe_changes`). |
 | [`chatgpt-connector.json`](./chatgpt-connector.json) | ChatGPT Remote MCP Connector metadata (OAuth 2.1 PKCE `S256` via `DOS.Me` or Bearer `dos_sk_...`) + fail-closed Vietnamese legal system instructions. |
-| [`apps-sdk-manifest.json`](./apps-sdk-manifest.json) | OpenAI Apps SDK manifest & 16-tool MCP annotation map (`readOnlyHint`, `idempotentHint`, `destructiveHint`, `openWorldHint`) aligned 1:1 with [`mcp/tools.json`](../../mcp/tools.json). |
+| [`apps-sdk-manifest.json`](./apps-sdk-manifest.json) | OpenAI Apps SDK manifest & 18-tool MCP annotation map (`readOnlyHint`, `idempotentHint`, `destructiveHint`, `openWorldHint`) aligned 1:1 with [`mcp/tools.json`](../../mcp/tools.json). |
 
 > **Gateway Endpoints:** Production `https://api.dos.ai/mcp/law` · Beta `https://beta-api.dos.ai/mcp/law`. Obtain your unified `dos_sk_...` key at [https://app.dos.ai](https://app.dos.ai). Never hardcode or commit real `dos_sk_...` keys.
 

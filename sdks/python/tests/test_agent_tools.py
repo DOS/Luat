@@ -126,9 +126,23 @@ class AgentToolAdaptersTests(unittest.TestCase):
                 "tenant_org_id": "must-be-stripped",
             },
         )
+        execute_law_tool(
+            client,
+            "search_templates",
+            {"q": "đăng ký doanh nghiệp", "source_type": "procedure", "limit": 5},
+        )
+        execute_law_tool(
+            client,
+            "get_template",
+            {"id": "proc:1.000123-mau-01", "as_of_date": "2026-07-01"},
+        )
 
-        self.assertEqual(len(calls), 11)
+        self.assertEqual(len(calls), 13)
         self.assertNotIn("tenant_org_id", calls[10][2] or {})
+        self.assertEqual(calls[11][0], "GET")
+        self.assertEqual(calls[11][1], "/v1/law/templates")
+        self.assertEqual(calls[12][0], "GET")
+        self.assertEqual(calls[12][1], "/v1/law/templates/proc%3A1.000123-mau-01")
 
         with self.assertRaises(ValueError):
             execute_law_tool(client, "subscribe_changes", {}, include_paid=False)

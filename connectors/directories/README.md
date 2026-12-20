@@ -28,7 +28,7 @@ This playbook documents how **DOS Legal Core (Vietnamese Law MCP)** — hosted d
 | **Glama** | [`glama.json`](../../glama.json) | Ready to claim | Root `glama.json` (`"maintainers": ["JOY"]`) |
 | **MCPRush** | Claim `CLM-3746` | Claim & verify | Listing metadata only — **NEVER enable "Set up protection" proxy** |
 | **PulseMCP** | [`pulsemcp-listing.json`](./pulsemcp-listing.json) | Ready to submit | Structured metadata synced with `server.json` & `mcp/tools.json` |
-| **Awesome MCP** | [`awesome-mcp-entry.md`](./awesome-mcp-entry.md) | Ready for PR | Copy-paste community list entries (16 tools, 29 REST routes, `Apache-2.0`) |
+| **Awesome MCP** | [`awesome-mcp-entry.md`](./awesome-mcp-entry.md) | Ready for PR | Copy-paste community list entries (18 tools, 31 REST routes, `Apache-2.0`) |
 
 ---
 
@@ -88,10 +88,10 @@ This playbook documents how **DOS Legal Core (Vietnamese Law MCP)** — hosted d
 
 ### 5. PulseMCP (`pulsemcp-listing.json`)
 
-- **Metadata file:** [`pulsemcp-listing.json`](./pulsemcp-listing.json) (synced with [`server.json`](../../server.json) and all 16 tools in [`mcp/tools.json`](../../mcp/tools.json)).
+- **Metadata file:** [`pulsemcp-listing.json`](./pulsemcp-listing.json) (synced with [`server.json`](../../server.json) and all 18 tools in [`mcp/tools.json`](../../mcp/tools.json)).
 - **Submission steps:**
   1. Open the PulseMCP submission form and provide `https://github.com/DOS/Luat` and `https://luat.app/api-mcp`.
-  2. Copy the short description, long description, transport details (`https://api.dos.ai/mcp/law` + `@dos.ai/law` stdio bridge), and 16-tool catalog directly from [`pulsemcp-listing.json`](./pulsemcp-listing.json).
+  2. Copy the short description, long description, transport details (`https://api.dos.ai/mcp/law` + `@dos.ai/law` stdio bridge), and 18-tool catalog directly from [`pulsemcp-listing.json`](./pulsemcp-listing.json).
   3. Verify the published listing displays `Apache-2.0`, `MCP 2025-03-26`, and direct endpoint `https://api.dos.ai/mcp/law`.
 
 ### 6. Awesome MCP (`awesome-mcp-entry.md`)

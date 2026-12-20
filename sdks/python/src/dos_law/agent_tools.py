@@ -1009,7 +1009,7 @@ def execute_law_tool(
         )
     if name == "get_template":
         return client.get_template_by_id(
-            template_id=arguments["id"],
+            arguments["id"],
             as_of_date=arguments.get("as_of_date"),
         )
     if name == "check_business_risk":
