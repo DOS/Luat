@@ -1,0 +1,223 @@
+{
+  "schema_version": "1.0.0",
+  "name": "dos-law",
+  "title": "DOS Legal Core (Vietnamese Law MCP)",
+  "version": "0.14.0",
+  "description": "OpenAI Apps SDK manifest and 14-tool MCP annotation map for DOS Legal Core (https://api.dos.ai/mcp/law): Vietnamese bitemporal legal search, Canonical ELI/AKN URI grounding, citation verification, Regulatory Impact Assessment, and Business/Invoice Risk checks.",
+  "license": "Apache-2.0",
+  "publisher": {
+    "name": "DOS",
+    "url": "https://luat.app/api-mcp"
+  },
+  "homepage": "https://luat.app/api-mcp",
+  "privacy_policy_url": "https://luat.app/api-mcp",
+  "repository": "https://github.com/DOS/Luat",
+  "mcp": {
+    "protocolVersion": "2025-03-26",
+    "transport": "streamable-http",
+    "endpoint": "https://api.dos.ai/mcp/law",
+    "beta_endpoint": "https://beta-api.dos.ai/mcp/law",
+    "tools_manifest": "https://raw.githubusercontent.com/DOS/Luat/main/mcp/tools.json"
+  },
+  "authentication": {
+    "oauth2": {
+      "provider": "DOS.Me",
+      "protocol": "OAuth 2.1",
+      "pkce": "S256",
+      "scopes": [
+        "law:read",
+        "law:risk:read",
+        "law:watch:write"
+      ]
+    },
+    "bearer": {
+      "header": "Authorization",
+      "format": "Bearer ${DOS_API_KEY}",
+      "key_prefix": "dos_sk_"
+    }
+  },
+  "tools": [
+    {
+      "name": "search_laws",
+      "title": "Search Vietnamese Laws",
+      "description": "Hybrid Vietnamese legal search (exact + FTS + vector + graph rerank) filtered by temporal validity.",
+      "tier": "free",
+      "approval_policy": "never",
+      "annotations": {
+        "readOnlyHint": true,
+        "idempotentHint": true,
+        "destructiveHint": false,
+        "openWorldHint": false
+      }
+    },
+    {
+      "name": "get_article",
+      "title": "Get Legal Article",
+      "description": "Fetch an exact legal clause/article by canonical ELI/AKN URI with hierarchy breadcrumbs and active amendments.",
+      "tier": "free",
+      "approval_policy": "never",
+      "annotations": {
+        "readOnlyHint": true,
+        "idempotentHint": true,
+        "destructiveHint": false,
+        "openWorldHint": false
+      }
+    },
+    {
+      "name": "get_law_as_of",
+      "title": "Get Law As Of Date",
+      "description": "Reconstruct a point-in-time consolidated view of a legal document, explicitly marked synthesized vs official_consolidated.",
+      "tier": "free",
+      "approval_policy": "never",
+      "annotations": {
+        "readOnlyHint": true,
+        "idempotentHint": true,
+        "destructiveHint": false,
+        "openWorldHint": false
+      }
+    },
+    {
+      "name": "check_effectiveness",
+      "title": "Check Legal Effectiveness",
+      "description": "Deterministic point-in-time effectiveness and amendment/repeal validity check for a document or node URI.",
+      "tier": "free",
+      "approval_policy": "never",
+      "annotations": {
+        "readOnlyHint": true,
+        "idempotentHint": true,
+        "destructiveHint": false,
+        "openWorldHint": false
+      }
+    },
+    {
+      "name": "compare_versions",
+      "title": "Compare Clause Versions",
+      "description": "Structured clause-level diff between two legal dates for a canonical node URI.",
+      "tier": "free",
+      "approval_policy": "never",
+      "annotations": {
+        "readOnlyHint": true,
+        "idempotentHint": true,
+        "destructiveHint": false,
+        "openWorldHint": false
+      }
+    },
+    {
+      "name": "get_related_laws",
+      "title": "Get Related Laws",
+      "description": "Recursive PostgreSQL temporal knowledge graph traversal (amends, guides, repeals, exceptions).",
+      "tier": "free",
+      "approval_policy": "never",
+      "annotations": {
+        "readOnlyHint": true,
+        "idempotentHint": true,
+        "destructiveHint": false,
+        "openWorldHint": false
+      }
+    },
+    {
+      "name": "get_recent_changes",
+      "title": "Get Recent Legal Changes",
+      "description": "List newly published, amended, repealed, or soon-to-take-effect legal provisions.",
+      "tier": "free",
+      "approval_policy": "never",
+      "annotations": {
+        "readOnlyHint": true,
+        "idempotentHint": true,
+        "destructiveHint": false,
+        "openWorldHint": false
+      }
+    },
+    {
+      "name": "get_wiki_topic",
+      "title": "Get Legal Wiki Topic",
+      "description": "Fetch a derived Legal Wiki synthesis with grounded immutable version_id citations.",
+      "tier": "free",
+      "approval_policy": "never",
+      "annotations": {
+        "readOnlyHint": true,
+        "idempotentHint": true,
+        "destructiveHint": false,
+        "openWorldHint": false
+      }
+    },
+    {
+      "name": "verify_citation",
+      "title": "Verify Legal Citation",
+      "description": "Anti-hallucination citation verifier checking existence, point-in-time effectiveness, and claim support.",
+      "tier": "free",
+      "approval_policy": "never",
+      "annotations": {
+        "readOnlyHint": true,
+        "idempotentHint": true,
+        "destructiveHint": false,
+        "openWorldHint": false
+      }
+    },
+    {
+      "name": "check_obligations",
+      "title": "Check Compliance Obligations",
+      "description": "Query human_approved deterministic Compliance Rules for filing deadlines, tax thresholds, and statutory obligations.",
+      "tier": "paid",
+      "approval_policy": "never",
+      "annotations": {
+        "readOnlyHint": true,
+        "idempotentHint": true,
+        "destructiveHint": false,
+        "openWorldHint": false
+      }
+    },
+    {
+      "name": "subscribe_changes",
+      "title": "Subscribe to Legal Changes",
+      "description": "Register Legal Watch in-app and optional HTTPS webhook notifications for the server-verified authenticated tenant (tenant identity is strictly server-bound; webhook_url enforces HTTPS-only + SSRF blocking).",
+      "tier": "paid",
+      "approval_policy": "always",
+      "annotations": {
+        "readOnlyHint": false,
+        "idempotentHint": false,
+        "destructiveHint": false,
+        "openWorldHint": true
+      }
+    },
+    {
+      "name": "assess_regulatory_impact",
+      "title": "Assess Regulatory Impact",
+      "description": "Deterministic before-vs-after regulatory impact assessment correlating clause-level legal diffs between date_a and date_b with human_approved compliance obligation deltas (always human_review_required: true).",
+      "tier": "paid",
+      "approval_policy": "never",
+      "annotations": {
+        "readOnlyHint": true,
+        "idempotentHint": true,
+        "destructiveHint": false,
+        "openWorldHint": false
+      }
+    },
+    {
+      "name": "check_business_risk",
+      "title": "Check Business Risk (MST/HKD)",
+      "description": "Look up official Vietnamese taxpayer registration status (MST/HKD) and CAPTCHA-free public risk bulletins (Tax, BHXH, Procurement) with full evidence provenance and 1-click official deep links.",
+      "tier": "paid",
+      "approval_policy": "never",
+      "annotations": {
+        "readOnlyHint": true,
+        "idempotentHint": true,
+        "destructiveHint": false,
+        "openWorldHint": true
+      }
+    },
+    {
+      "name": "check_invoice_vendor_risk",
+      "title": "Check E-Invoice Vendor Risk",
+      "description": "Evaluate point-in-time Vietnamese e-invoice vendor legal risk against historical tax notice windows and Gate 4 human-approved statutory thresholds (Decree 125/2020, Law 48/2024, Law 108/2025).",
+      "tier": "paid",
+      "approval_policy": "never",
+      "annotations": {
+        "readOnlyHint": true,
+        "idempotentHint": true,
+        "destructiveHint": false,
+        "openWorldHint": true
+      }
+    }
+  ]
+}

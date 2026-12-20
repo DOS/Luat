@@ -1,0 +1,50 @@
+{
+  "type": "mcp",
+  "server_label": "dos_law",
+  "server_description": "DOS Legal Core (Luat.app) — Vietnamese bitemporal legal intelligence, Regulatory Impact Assessment, and Business Risk MCP server (14 tools, MCP 2025-03-26).",
+  "server_url": "https://api.dos.ai/mcp/law",
+  "headers": {
+    "Authorization": "Bearer ${DOS_API_KEY}",
+    "MCP-Protocol-Version": "2025-03-26"
+  },
+  "allowed_tools": [
+    "search_laws",
+    "get_article",
+    "get_law_as_of",
+    "check_effectiveness",
+    "compare_versions",
+    "get_related_laws",
+    "get_recent_changes",
+    "get_wiki_topic",
+    "verify_citation",
+    "check_obligations",
+    "subscribe_changes",
+    "assess_regulatory_impact",
+    "check_business_risk",
+    "check_invoice_vendor_risk"
+  ],
+  "require_approval": {
+    "never": {
+      "tool_names": [
+        "search_laws",
+        "get_article",
+        "get_law_as_of",
+        "check_effectiveness",
+        "compare_versions",
+        "get_related_laws",
+        "get_recent_changes",
+        "get_wiki_topic",
+        "verify_citation",
+        "check_obligations",
+        "assess_regulatory_impact",
+        "check_business_risk",
+        "check_invoice_vendor_risk"
+      ]
+    },
+    "always": {
+      "tool_names": [
+        "subscribe_changes"
+      ]
+    }
+  }
+}
