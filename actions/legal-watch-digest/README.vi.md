@@ -38,7 +38,7 @@ jobs:
     steps:
       - name: Chạy Bản tin Giám sát Pháp lý DOS
         id: watch
-        uses: DOS/Luat/actions/legal-watch-digest@v0.18.0 # Nên ghim theo release tag hoặc commit SHA khi chạy production
+        uses: DOS/Luat/actions/legal-watch-digest@v0.19.0 # Nên ghim theo release tag hoặc commit SHA khi chạy production
         with:
           doc-uris: |
             vn/nd/2020/123-nd-cp
@@ -63,7 +63,7 @@ jobs:
 ### 2. Kiểm tra Canonical URI Ngoại tuyến không cần Secret (An toàn cho Fork PR)
 
 ```yaml
-      - uses: DOS/Luat/actions/legal-watch-digest@v0.18.0 # Nên ghim theo release tag hoặc commit SHA khi chạy production
+      - uses: DOS/Luat/actions/legal-watch-digest@v0.19.0 # Nên ghim theo release tag hoặc commit SHA khi chạy production
         with:
           doc-uris: "vn/nd/2020/123-nd-cp, vn/bl/2015/91-2015-qh13"
           as-of-date: "2026-12-20"

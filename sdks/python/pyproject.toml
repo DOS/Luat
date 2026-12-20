@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "dos-law"
-version = "0.18.0"
+version = "0.19.0"
 description = "Thin Python SDK for DOS Legal Core API (https://api.dos.ai/v1/law REST v1, https://api.dos.ai/mcp/law Streamable HTTP MCP 2025-03-26, Canonical URI helpers, and HMAC-SHA256 webhook verification)."
 readme = "README.md"
 license = { text = "Apache-2.0" }

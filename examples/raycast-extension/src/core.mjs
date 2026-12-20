@@ -426,7 +426,7 @@ async function requestCanonicalJson({
   const headers = {
     Authorization: `Bearer ${safeApiKey}`,
     Accept: "application/json",
-    "User-Agent": "dos-law-raycast-extension/0.18.0",
+    "User-Agent": "dos-law-raycast-extension/0.19.0",
   };
 
   /** @type {RequestInit} */

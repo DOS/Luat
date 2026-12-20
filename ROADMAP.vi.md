@@ -19,7 +19,7 @@ Tài liệu này theo dõi lộ trình phát triển của **Hệ sinh thái M�
 
 ---
 
-## Các cột mốc đã phát hành (`v0.1.0` – `v0.18.0`)
+## Các cột mốc đã phát hành (`v0.1.0` – `v0.19.0`)
 
 ### `v0.1.0` (2026-12-11) — Nền tảng Đặc tả, MCP, SDK TypeScript/Python & Conformance
 - Thiết lập cấu trúc repository Closed Core + Open Ecosystem (`Apache-2.0`) và kiểm tra ranh giới tự động.
@@ -207,6 +207,19 @@ Toàn bộ các hạng mục của đợt phát hành `v0.8.0` đã hoàn tất 
 | **Mẫu OpenTelemetry Python (`examples/observability-otel-python/`)** | [`#264`](https://github.com/DOS/Luat/issues/264) (PR `#269`) | **Shipped:** Bổ sung wrapper OTLP/HTTP JSON + W3C `traceparent` bằng thư viện chuẩn Python 3.11+ & adapter transport cho `dos-law`, tổng hợp metric an toàn luồng, ẩn bí mật/PII, chặn SSRF/redirect và 10 bài `unittest` ngoại tuyến. |
 | **Hướng dẫn OpenTelemetry & SLO song ngữ + Mẫu Go OTel (`docs/{,vi/}observability.md`, `examples/observability-otel-go/`)** | [`#265`](https://github.com/DOS/Luat/issues/265) (PR `#270`) | **Shipped:** Bổ sung quy ước ngữ nghĩa `dos.law.*` (29 thao tác REST, 16 công cụ MCP, 7 sự kiện webhook), SLO & PromQL, cấu hình OTel Collector và Go `http.RoundTripper` + OTLP exporter không phụ thuộc ngoài kiểm chứng bằng `go test -race`. |
 | **Bộ kiểm thử Wave `v0.18.0`, CI, Validator, Docs Portal & chuẩn bị `0.18.0`** | [`#266`](https://github.com/DOS/Luat/issues/266) | **Shipped:** Thêm `tests/ide-desktop-and-observability.test.mjs`, gắn cả 5 bộ test starter mới vào `.github/workflows/ci.yml` & `scripts/validate-specs.mjs`, cập nhật tài liệu song ngữ & Docs Portal (`site/**`), và nâng toàn bộ 17+ điểm neo phiên bản lên `0.18.0`. |
+
+---
+
+### `v0.19.0` (2026-12-20) — Kết nối ERP Việt Nam & Nâng cấp Bot Chat Nội bộ (`MISA/Bravo`, `Odoo VN`, `Zalo OA`, `Slack/Lark`, `Telegram`)
+
+| Hạng mục | Issue | Phạm vi & Trạng thái |
+| --- | --- | --- |
+| **Adapter Webhook ERP MISA AMIS / meInvoice & Bravo (`examples/erp-misa-bravo-adapter/`)** | [`#273`](https://github.com/DOS/Luat/issues/273) (PR `#281`) | **Shipped:** Bổ sung bộ adapter Node.js 22+ không phụ thuộc ngoài kết nối MISA AMIS/meInvoice & Bravo 8R3 với `POST /v1/law/risk/invoice-check`, `POST /v1/law/risk/lookup` và `GET /v1/law/case-law`, chống SSRF/redirect, xác minh HMAC-SHA256 Legal Watch + chống trùng, fail-closed `HOLD`, lọc `anle.toaan.gov.vn` và test ngoại tuyến. |
+| **Mẫu Odoo 17/18 Bản địa hóa Việt Nam (`l10n_vn`) (`examples/erp-odoo-vn/`)** | [`#274`](https://github.com/DOS/Luat/issues/274) (PR `#283`) | **Shipped:** Bổ sung cầu nối Python 3.11+ stdlib + mẫu addon Odoo `account.move` sàng lọc MST `res.partner`, cổng `action_post()` fail-closed `HOLD`, cảnh báo Chatter Legal Watch ký HMAC-SHA256 (tách VBHN + lọc `anle.toaan.gov.vn`), chống SSRF/redirect và bộ `unittest` ngoại tuyến. |
+| **Nâng cấp Bot Zalo OA — `/anle`, `/mst`, `/hoadon` (`examples/zalo-oa-law-bot/`)** | [`#275`](https://github.com/DOS/Luat/issues/275) (PR `#279`) | **Shipped:** Nâng cấp bot Zalo OA bổ sung lệnh `/anle` (Án lệ TANDTC + `anle.toaan.gov.vn`), `/mst` (rủi ro doanh nghiệp) và `/hoadon` (rủi ro hóa đơn theo mốc ngày), cảnh báo fail-closed `HOLD`, ẩn bí mật và mở rộng test ngoại tuyến. |
+| **Nâng cấp Bot Slack & Lark/Feishu — `/luat anle\|mst\|hoadon` (`examples/slack-lark-law-bot/`)** | [`#276`](https://github.com/DOS/Luat/issues/276) (PR `#282`) | **Shipped:** Nâng cấp bot hợp nhất Slack Block Kit & Lark Interactive Card với lệnh `/luat anle`, `/luat mst`, `/luat hoadon`, kiểm tra chặt `anle.toaan.gov.vn`, fail-closed `HOLD`, ẩn bí mật và mở rộng test ngoại tuyến. |
+| **Nâng cấp Bot Telegram — `/anle`, `/mst`, `/hoadon` (`examples/telegram-law-bot/`)** | [`#277`](https://github.com/DOS/Luat/issues/277) (PR `#280`) | **Shipped:** Nâng cấp bot Telegram với lệnh `/anle`, `/mst`, `/hoadon`, kiểm tra chặt liên kết HTML `anle.toaan.gov.vn`, cảnh báo fail-closed `HOLD`, ẩn bí mật và mở rộng test ngoại tuyến. |
+| **Bộ kiểm thử Wave `v0.19.0`, CI, Validator, Docs Portal & chuẩn bị `0.19.0`** | [`#278`](https://github.com/DOS/Luat/issues/278) | **Shipped:** Thêm `tests/erp-and-chat-bots.test.mjs`, gắn các bộ test ERP & cross-starter vào `.github/workflows/ci.yml` & `scripts/validate-specs.mjs`, cập nhật tài liệu song ngữ & Docs Portal (`site/**`), và nâng toàn bộ 17+ điểm neo phiên bản lên `0.19.0`. |
 
 ---
 

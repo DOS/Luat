@@ -6,6 +6,19 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.19.0] - 2026-12-20
+
+### Added
+- **MISA AMIS / meInvoice & Bravo ERP Webhook Adapter Starter (`examples/erp-misa-bravo-adapter/`):** Added zero-dependency Node.js 22+ webhook and batch adapter bridging MISA AMIS / meInvoice and Bravo 8R3 events to `POST /v1/law/risk/invoice-check`, `POST /v1/law/risk/lookup`, and `GET /v1/law/case-law`, with strict HTTPS/loopback SSRF & redirect blocking (`redirect: "error"`), secret redaction, constant-time HMAC-SHA256 Legal Watch webhook verification with bounded `delivery_id` deduplication, fail-closed `HOLD` (`block_posting: true`), verified `https://anle.toaan.gov.vn/` precedent filtering, and offline unit tests (`#273`, PR `#281`).
+- **Odoo 17/18 Vietnam Localization (`l10n_vn`) Legal Risk & Watch Starter (`examples/erp-odoo-vn/`):** Added zero-dependency Python 3.11+ stdlib bridge (`odoo_dos_law_bridge.py`) and drop-in Odoo `account.move` addon templates (`odoo_addon_example/`) for `res.partner` MST screening, fail-closed vendor bill `action_post()` pre-posting `HOLD` gate, HMAC-SHA256 Legal Watch Chatter alerts with VBHN separation, strict SSRF + `_NoRedirectHandler`, secret redaction, `https://anle.toaan.gov.vn/` verification, and offline `unittest` suite (`#274`, PR `#283`).
+- **Zalo OA Law Bot Wave `v0.19.0` Upgrade (`examples/zalo-oa-law-bot/`):** Upgraded Zalo OA bot with `/anle` (Supreme Court Precedents search & slug detail enforcing `https://anle.toaan.gov.vn/`), `/mst` (taxpayer status & public risk screening), and `/hoadon` (point-in-time e-invoice vendor risk audit) with fail-closed `HOLD` banners, secret redaction, and expanded offline tests (`#275`, PR `#279`).
+- **Slack & Lark/Feishu Law Bot Wave `v0.19.0` Upgrade (`examples/slack-lark-law-bot/`):** Upgraded unified Slack (`/luat anle`, `/luat mst`, `/luat hoadon`) and Lark/Feishu Interactive Card bot with Án lệ TANDTC (`https://anle.toaan.gov.vn/`), MST & point-in-time e-invoice vendor risk commands, fail-closed `HOLD` blocks, secret redaction, and expanded offline tests (`#276`, PR `#282`).
+- **Telegram Law Bot Wave `v0.19.0` Upgrade (`examples/telegram-law-bot/`):** Upgraded Telegram bot with `/anle`, `/mst`, and `/hoadon` commands, strict `https://anle.toaan.gov.vn/` HTML link validation, fail-closed `HOLD` alerts on HIGH/CRITICAL/Gate-4/error paths, secret redaction, and expanded offline tests (`#277`, PR `#280`).
+- **Wave `v0.19.0` Cross-Starter Hygiene & Parity Suite, CI & Validator Wiring (`tests/erp-and-chat-bots.test.mjs`):** Added cross-starter hygiene/security/command-parity test suite covering MISA/Bravo, Odoo Vietnam, Zalo OA, Slack/Lark, and Telegram, wired ERP & cross-starter suites into `.github/workflows/ci.yml` and `scripts/validate-specs.mjs` (`#278`).
+
+### Changed
+- **Docs, Roadmap, Docs Portal & Version Bump (`0.18.0 -> 0.19.0`):** Updated `examples/README.md`, `docs/vi/README.md`, `README*.md`, `ROADMAP*.md`, `docs/{,vi/}PUBLISHING.md`, `server.json`, `connectors/**`, `skills/**`, `scripts/build-docs-site.mjs` + regenerated `site/**` (`llms.txt`, `llms-full.txt`, portal UI), and bumped all 17+ version anchors (`validate-package-manifests.mjs`) to `0.19.0` (`#278`).
+
 ## [0.18.0] - 2026-12-20
 
 ### Added

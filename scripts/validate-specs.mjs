@@ -1655,6 +1655,46 @@ for (const starterDir of [
   }
 }
 
+// 6f. Validate Wave v0.19.0 Vietnam ERP Adapters
+for (const starterDir of [
+  "examples/erp-misa-bravo-adapter",
+  "examples/erp-odoo-vn",
+]) {
+  const fullStarterDir = join(ROOT, starterDir);
+  assert(existsSync(fullStarterDir), `Missing Wave v0.19.0 ERP starter directory: ${starterDir}`);
+  if (!existsSync(fullStarterDir)) continue;
+  assert(
+    existsSync(join(fullStarterDir, "README.md")) &&
+      existsSync(join(fullStarterDir, "README.vi.md")),
+    `${starterDir} must include bilingual README.md and README.vi.md`
+  );
+  const pkgPath = join(fullStarterDir, "package.json");
+  if (starterDir === "examples/erp-misa-bravo-adapter") {
+    assert(existsSync(pkgPath), `${starterDir} must include package.json`);
+  }
+  if (existsSync(pkgPath)) {
+    try {
+      const pkg = JSON.parse(readFileSync(pkgPath, "utf8"));
+      assert(
+        pkg.license === "Apache-2.0" &&
+          !pkg.dependencies &&
+          !pkg.devDependencies,
+        `${starterDir}/package.json must declare Apache-2.0 and zero dependencies/devDependencies`
+      );
+    } catch (err) {
+      assert(false, `${starterDir}/package.json failed JSON.parse: ${err.message}`);
+    }
+  }
+  if (starterDir === "examples/erp-odoo-vn") {
+    for (const pyManifest of ["requirements.txt", "pyproject.toml", "Pipfile", "poetry.lock"]) {
+      assert(
+        !existsSync(join(fullStarterDir, pyManifest)),
+        `${starterDir} must stay pure Python stdlib without ${pyManifest}`
+      );
+    }
+  }
+}
+
 function walk(dir) {
   for (const entry of readdirSync(dir)) {
     if (SKIP_DIRS.has(entry)) continue;

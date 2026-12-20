@@ -2,7 +2,7 @@
 
 > **Language / Ngôn ngữ:** English | [Tiếng Việt](./README.vi.md)
 
-This playbook documents how **DOS Legal Core (Vietnamese Law MCP)** — hosted directly at `https://api.dos.ai/mcp/law` (`MCP 2025-03-26`, **16 MCP tools**, **29 OpenAPI v1 REST routes**, `Apache-2.0` thin edge at `v0.18.0`) — is indexed, claimed, and verified across public MCP and AI directories while strictly preserving our **Closed Core direct-gateway architecture**.
+This playbook documents how **DOS Legal Core (Vietnamese Law MCP)** — hosted directly at `https://api.dos.ai/mcp/law` (`MCP 2025-03-26`, **16 MCP tools**, **29 OpenAPI v1 REST routes**, `Apache-2.0` thin edge at `v0.19.0`) — is indexed, claimed, and verified across public MCP and AI directories while strictly preserving our **Closed Core direct-gateway architecture**.
 
 ---
 
@@ -15,7 +15,7 @@ This playbook documents how **DOS Legal Core (Vietnamese Law MCP)** — hosted d
    - Violates our Closed Core direct-gateway boundary and audit/rate-limit attribution.
 3. **Zero Secret Leaks:** Never commit real `dos_sk_...` keys in manifests, docs, or directory forms. Always reference `DOS_API_KEY` or 1-click `DOS.Me` OAuth 2.1 (`law:read`, `law:risk:read`, `law:watch:write`).
 4. **Server-Bound Tenant Isolation:** Authenticated tenant identity is resolved strictly server-side on `api.dos.ai` and is never passed as a client tool parameter.
-5. **Version Parity:** Keep directory manifests aligned with [`server.json`](../../server.json) and all 7 SDKs (`0.18.0`; bumped together on scheduled releases).
+5. **Version Parity:** Keep directory manifests aligned with [`server.json`](../../server.json) and all 7 SDKs (`0.19.0`; bumped together on scheduled releases).
 
 ---
 
@@ -39,7 +39,7 @@ This playbook documents how **DOS Legal Core (Vietnamese Law MCP)** — hosted d
 - **Source of truth:** Root [`server.json`](../../server.json) (`$schema`: `2025-12-11/server.schema.json`) and `mcpName: "ai.dos/law"` in `sdks/typescript/package.json`.
 - **What it publishes:**
   - Direct Streamable HTTP remote: `https://api.dos.ai/mcp/law` (`MCP-Protocol-Version: 2025-03-26`).
-  - npm `stdio` bridge package: `@dos.ai/law` (`0.18.0`, `dos-law-check mcp-proxy`).
+  - npm `stdio` bridge package: `@dos.ai/law` (`0.19.0`, `dos-law-check mcp-proxy`).
 - **Maintenance:** Whenever a new release bumps `server.json` and `@dos.ai/law`, re-publish the updated `server.json` to the Official MCP Registry after npm publication so the registry stays in sync.
 
 ### 2. Smithery (`smithery.yaml`)

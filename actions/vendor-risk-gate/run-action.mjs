@@ -904,7 +904,7 @@ async function callRiskApi({ baseUrl, apiKey, record, fetchImpl }) {
         Authorization: `Bearer ${apiKey}`,
         "Content-Type": "application/json",
         Accept: "application/json",
-        "User-Agent": "dos-vendor-risk-gate-action/0.18.0",
+        "User-Agent": "dos-vendor-risk-gate-action/0.19.0",
       },
       body: JSON.stringify(body),
       redirect: "error",
