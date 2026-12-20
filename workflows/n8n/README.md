@@ -13,7 +13,7 @@ Ready-to-import **n8n** workflow templates connecting directly to **DOS Legal Co
 | [`law-search-and-verify.workflow.json`](./law-search-and-verify.workflow.json) | Manual / Webhook (`POST /dos-law-search`) | `POST /v1/law/search`, `POST /v1/law/citations/verify` | Searches Vietnamese legislation with point-in-time `as_of_date`, verifies the top citation against canonical law text, and builds a grounded Vietnamese summary with `node_uri`, `version_id`, and `official_url`. |
 | [`legal-watch-webhook-alert.workflow.json`](./legal-watch-webhook-alert.workflow.json) | Webhook (`POST /dos-legal-watch`, `rawBody: true`) | Incoming Legal Watch webhook | Verifies `X-DOS-Legal-Timestamp` (±300s replay window), UUID `X-DOS-Legal-Delivery-Id` (with workflow staticData dedup), and constant-time HMAC-SHA256 `X-DOS-Legal-Signature`, then routes Vietnamese alerts to Telegram, Slack, and Email. |
 | [`regulatory-impact-and-precedents-watch.workflow.json`](./regulatory-impact-and-precedents-watch.workflow.json) | Webhook (`POST /dos-regulatory-impact-watch`, `rawBody: true`) | `POST /v1/law/compliance/impact`, `GET /v1/law/case-law` | Verifies HMAC-SHA256 Legal Watch webhooks (rejecting missing, short `< 16` chars, or placeholder secrets with HTTP `401`), assesses deterministic before-vs-after regulatory impact while strictly separating operative amending acts from consolidated VBHN references (`consolidated_source_doc_*`), fetches linked Supreme People's Court Precedents (`Án lệ TANDTC`, validating canonical `https://anle.toaan.gov.vn/` URLs & `status`), and routes bilingual/Vietnamese alerts to disabled-by-default Slack, Telegram, Zalo OA, and Email nodes. |
-| [`invoice-vendor-risk-webhook.workflow.json`](./invoice-vendor-risk-webhook.workflow.json) | Manual / Webhook (`POST /dos-invoice-vendor-risk`) | `POST /v1/law/risk/invoice-check`, `POST /v1/law/risk/lookup` | Receives ERP/e-invoice/procurement webhooks, strictly validates Vietnamese tax IDs (`MST`: 10 digits or 10-3 branch format `^\d{10}(?:-\d{3})?$`, failing closed HTTP `400` on invalid MST), routes to `/risk/invoice-check` when invoice fields are present or `/risk/lookup` when only `tax_code` is supplied, fails closed (`block_payment: true`, `decision: "HOLD"`) on `HIGH`/`CRITICAL` risk or non-2xx upstream responses, and routes Vietnamese alerts to disabled-by-default Accounting/Procurement Slack, Telegram, and Email nodes. |
+| [`invoice-vendor-risk-webhook.workflow.json`](./invoice-vendor-risk-webhook.workflow.json) | Manual / Authenticated Webhook (`POST /dos-invoice-vendor-risk`) | `POST /v1/law/risk/invoice-check`, `POST /v1/law/risk/lookup` | Receives ERP/e-invoice/procurement webhooks protected by inbound Header Auth, strictly validates Vietnamese tax IDs (`MST` 10-digit, 10-3 branch, or 12-digit CCCD/HKD `^(?:\d{10}(?:-\d{3})?|\d{12})$`, failing closed HTTP `400` on invalid MST/date/invoice_type), routes to `/risk/invoice-check` when invoice fields are present or `/risk/lookup` when only `tax_code` is supplied, fails closed (`block_payment: true`, `decision: "HOLD"`) on `HIGH`/`CRITICAL` risk or non-2xx upstream responses, and routes Vietnamese alerts to disabled-by-default Accounting/Procurement Slack, Telegram, and Email nodes. |
 
 ---
 
@@ -30,7 +30,15 @@ All outbound HTTP Request nodes calling `https://api.dos.ai/v1/law/*` use n8n's 
    - **Value:** `Bearer dos_sk_<your_key>`
 4. Attach this credential to the DOS Legal HTTP Request nodes in your imported workflow.
 
-### 2. Webhook Signing Secret (`DOS_WEBHOOK_SECRET`)
+### 2. Inbound ERP Webhook Auth (`ERP Webhook Inbound Secret (Header Auth)`)
+
+For [`invoice-vendor-risk-webhook.workflow.json`](./invoice-vendor-risk-webhook.workflow.json), the **ERP / E-Invoice Webhook** node requires n8n **Header Auth** (`authentication: "headerAuth"`) so unauthenticated callers cannot trigger paid `/risk/*` quota or enumerate MSTs:
+
+1. In n8n, go to **Credentials → Add Credential → Header Auth**.
+2. Name it **`ERP Webhook Inbound Secret (Header Auth)`**.
+3. Set a shared secret header (e.g. **Name:** `X-ERP-Webhook-Secret`, **Value:** a strong random secret ≥ 32 chars) and configure your ERP/e-invoice caller to send the same header.
+
+### 3. Webhook Signing Secret (`DOS_WEBHOOK_SECRET`)
 
 For [`legal-watch-webhook-alert.workflow.json`](./legal-watch-webhook-alert.workflow.json) and [`regulatory-impact-and-precedents-watch.workflow.json`](./regulatory-impact-and-precedents-watch.workflow.json):
 
@@ -38,7 +46,7 @@ For [`legal-watch-webhook-alert.workflow.json`](./legal-watch-webhook-alert.work
 - **Fail-closed secret guard:** Missing, short (`< 16` characters), or placeholder values (such as `<DOS_WEBHOOK_SECRET>`, `changeme`, `replace_me`, `test_secret`) are rejected with HTTP `401` (`WEBHOOK_SIGNATURE_INVALID`).
 - Keep **Options → Raw Body (`rawBody: true`)** enabled on the Webhook node so HMAC-SHA256 is computed over the exact raw request bytes (`<timestamp>.<raw_body>`).
 
-### 3. Optional Environment Variables
+### 4. Optional Environment Variables
 
 | Variable | Used By | Purpose |
 |---|---|---|
@@ -78,7 +86,7 @@ For [`legal-watch-webhook-alert.workflow.json`](./legal-watch-webhook-alert.work
 
 ## Security & Compliance Guardrails
 
-- **Constant-time HMAC-SHA256 & Replay Protection:** Webhook receivers verify `v1=<hex(HMAC-SHA256(secret, "<timestamp>.<raw_body>"))>` with `crypto.timingSafeEqual`, enforce single-valued headers, validate UUID `X-DOS-Legal-Delivery-Id` with workflow `staticData` deduplication (ring buffer of 1,000 IDs), and reject timestamps outside **±300 seconds** (`WEBHOOK_REPLAY_EXPIRED`).
+- **Constant-time HMAC-SHA256 & Replay Protection:** Webhook receivers verify `v1=<hex(HMAC-SHA256(secret, "<timestamp>.<raw_body>"))>` with `crypto.timingSafeEqual`, enforce single-valued headers, validate UUID `X-DOS-Legal-Delivery-Id` with workflow `staticData` deduplication (ring buffer of 1,000 IDs), and reject timestamps outside **±300 seconds** (`WEBHOOK_REPLAY_EXPIRED`). Note: `Respond 200 OK` acknowledges verified deliveries immediately to prevent sender timeouts, so `staticData` dedup is best-effort per n8n instance; for guaranteed at-least-once delivery across downstream outages, pair with an n8n error workflow or external queue.
 - **Fail-Closed Payment & Compliance Gates:**
   - `invoice-vendor-risk-webhook` rejects invalid Vietnamese MSTs with HTTP `400` (`block_payment: true`, `decision: "HOLD"`) and forces `HOLD` on `HIGH`/`CRITICAL` verdicts, unverified seller statuses, unapproved Gate 4 rules, or any non-2xx upstream response.
   - `regulatory-impact-and-precedents-watch` always emits `human_review_required: true`, raises a fail-closed manual-review warning on `unmapped_text_change` or unrecognized `impact_basis`, strictly separates consolidated texts (`VBHN` / `consolidated_source_doc_*`) from operative amending acts, and filters out any Case Law record whose `source_url` does not start with `https://anle.toaan.gov.vn/`.
