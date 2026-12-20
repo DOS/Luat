@@ -9,16 +9,16 @@ Wires `DosLawClient`, `get_law_tool_definitions`, and `execute_law_tool` into:
   targeting `https://api.dos.ai/mcp/law` with `MCP-Protocol-Version: 2025-03-26`)
 - `@component`-compatible Haystack 2.x legal GraphRAG pipeline components:
   1. `DosLawRetrieverComponent` (point-in-time grounded search + VBHN separation)
-  2. `CitationVerificationGateComponent` (fail-closed citation + official host +
-     invoice/vendor `HOLD`/`REFUSE` risk gating)
+  2. `CitationVerificationGateComponent` (fail-closed citation, effectiveness,
+     official host, and invoice/vendor `HOLD`/`REFUSE` risk gating)
   3. `RegulatoryAndTemplateComponent` (regulatory impact, curated/official
-     templates, Supreme People's Court precedents, and approval-gated
+     templates, Supreme People's Court precedents, and out-of-band approval-gated
      `subscribe_changes`)
 
 Exposes all 18 canonical DOS Law MCP tools (`13` Free read-only tools when
 `include_paid=False`, `17` read-only tools when `include_paid=True` and
 `read_only_only=True`, and all `18` tools including `subscribe_changes` when
-`include_paid=True` and `read_only_only=False`).
+`include_paid=True` and `read_only_only=False` with out-of-band approval).
 
 Supports both:
 - `--offline` (or `DOS_OFFLINE=1`): self-contained loopback mock HTTP demo
@@ -48,9 +48,11 @@ from dos_law import (
     LawToolName,
     MCP_PROTOCOL_VERSION,
     execute_law_tool,
+    extract_document_uri,
     get_law_tool_definitions,
     is_consolidated_legal_doc_ref,
     is_valid_curated_template_id,
+    is_valid_docx_download_path,
     is_valid_template_id,
     sanitize_official_gov_download_url,
 )
@@ -75,13 +77,31 @@ DEFAULT_PRECEDENT_SLUG = "an-le-so-09-2016-al"
 
 APPROVAL_REQUIRED_TOOLS: frozenset[str] = frozenset({"subscribe_changes"})
 EFFECTIVE_STATUSES: frozenset[str] = frozenset({"effective", "amended"})
-BLOCKING_VENDOR_RISK_VERDICTS: frozenset[str] = frozenset({"HOLD", "REFUSE"})
-BLOCKING_BUSINESS_RISK_STATUSES: frozenset[str] = frozenset(
-    {"high_risk", "suspended", "ceased", "revoked", "abandoned_address"}
+VALID_URL_KINDS: frozenset[str] = frozenset({"statute", "template", "precedent"})
+
+# Canonical `check_invoice_vendor_risk` temporal_verdict enum (mcp/tools.json)
+REFUSE_TEMPORAL_VERDICTS: frozenset[str] = frozenset(
+    {"issued_during_adverse_notice_window", "seller_not_found"}
 )
-ALLOWED_VENDOR_RISK_VERDICTS: frozenset[str] = frozenset(
-    {"ALLOW", "CLEAR", "PASS", "LOW_RISK", "VALID_AT_INVOICE_DATE"}
+HOLD_TEMPORAL_VERDICTS: frozenset[str] = frozenset(
+    {
+        "seller_status_abnormal_date_unknown",
+        "seller_status_unverified",
+        "verification_required_unapproved_rule",
+    }
 )
+ALLOW_TEMPORAL_VERDICTS: frozenset[str] = frozenset(
+    {"no_notice_recorded_verify_directly", "issued_before_notice"}
+)
+
+# Canonical `check_business_risk` overall_status enum (mcp/tools.json)
+REFUSE_BUSINESS_STATUSES: frozenset[str] = frozenset(
+    {"adverse_bulletin_recorded", "not_found"}
+)
+HOLD_BUSINESS_STATUSES: frozenset[str] = frozenset(
+    {"tax_status_abnormal", "status_unverified"}
+)
+ALLOW_BUSINESS_STATUSES: frozenset[str] = frozenset({"no_adverse_record"})
 
 _JSON_TYPE_MAP: dict[str, Any] = {
     "string": str,
@@ -101,7 +121,12 @@ def _module_available(module_name: str) -> bool:
 
 
 def _resolve_json_type(prop_spec: Mapping[str, Any]) -> Any:
-    raw_type = str(prop_spec.get("type", ""))
+    raw = prop_spec.get("type", "")
+    if isinstance(raw, list):
+        non_null = [str(item) for item in raw if item != "null"]
+        raw_type = non_null[0] if len(non_null) == 1 else ""
+    else:
+        raw_type = str(raw)
     if raw_type == "array":
         items_spec = prop_spec.get("items")
         if isinstance(items_spec, Mapping):
@@ -168,6 +193,8 @@ def validate_official_legal_url(
     - `kind="statute"` / `"template"`: must be HTTPS on `.gov.vn`, `vbpl.vn`,
       or `quochoi.vn` (enforced via `sanitize_official_gov_download_url`).
     """
+    if kind not in VALID_URL_KINDS:
+        raise ValueError(f"Unsupported legal URL kind: {kind!r}")
     sanitized = sanitize_official_gov_download_url(url)
     if sanitized is None:
         return None
@@ -195,39 +222,54 @@ def validate_template_reference(
     template_id: str,
     *,
     download_url: str | None = None,
+    source_url: str | None = None,
+    docx_download_path: str | None = None,
 ) -> dict[str, Any]:
     """Validate `curated:<slug>` or official `.gov.vn`/`vbpl.vn`/`quochoi.vn` templates."""
     if not is_valid_template_id(template_id):
         raise ValueError(f"Invalid DOS Law template_id: {template_id!r}")
 
+    verified_download_url: str | None = None
+    if download_url is not None:
+        verified_download_url = validate_official_legal_url(download_url, kind="template")
+        if verified_download_url is None:
+            raise ValueError(
+                "Template download_url must be HTTPS on .gov.vn, vbpl.vn, or quochoi.vn "
+                f"(got {download_url!r})"
+            )
+
+    verified_source_url: str | None = None
+    if source_url is not None:
+        verified_source_url = validate_official_legal_url(source_url, kind="template")
+        if verified_source_url is None:
+            raise ValueError(
+                "Template source_url must be HTTPS on .gov.vn, vbpl.vn, or quochoi.vn "
+                f"(got {source_url!r})"
+            )
+
     if template_id.startswith("curated:"):
         if not is_valid_curated_template_id(template_id):
             raise ValueError(f"Invalid curated template_id: {template_id!r}")
-        sanitized_url: str | None = None
-        if download_url is not None:
-            sanitized_url = validate_official_legal_url(download_url, kind="template")
-            if sanitized_url is None:
-                raise ValueError(
-                    f"Non-official template download URL rejected: {download_url!r}"
-                )
+        if docx_download_path is not None and not is_valid_docx_download_path(
+            docx_download_path
+        ):
+            raise ValueError(
+                f"Invalid curated template docx_download_path: {docx_download_path!r}"
+            )
         return {
             "template_id": template_id,
             "source_kind": "curated",
-            "verified_download_url": sanitized_url,
+            "verified_download_url": verified_download_url,
+            "verified_source_url": verified_source_url,
+            "docx_download_path": docx_download_path,
         }
 
-    sanitized_gov_url: str | None = None
-    if download_url is not None:
-        sanitized_gov_url = validate_official_legal_url(download_url, kind="template")
-        if sanitized_gov_url is None:
-            raise ValueError(
-                "Official template download_url must be HTTPS on .gov.vn, vbpl.vn, "
-                f"or quochoi.vn (got {download_url!r})"
-            )
     return {
         "template_id": template_id,
         "source_kind": "official_gov",
-        "verified_download_url": sanitized_gov_url,
+        "verified_download_url": verified_download_url,
+        "verified_source_url": verified_source_url,
+        "docx_download_path": None,
     }
 
 
@@ -267,10 +309,12 @@ def validate_citation_verdict(
     if (
         verdict not in allowed_verdicts
         or verify_pack.get("citation_exists") is not True
-        or verify_pack.get("effective_on_date") is False
+        or verify_pack.get("effective_on_date") is not True
     ):
         raise RuntimeError(
-            f"Citation verification failed closed: verdict={verdict} doc={cited_doc_number}"
+            f"Citation verification failed closed: verdict={verdict} "
+            f"effective_on_date={verify_pack.get('effective_on_date')} "
+            f"doc={cited_doc_number}"
         )
     return dict(verify_pack)
 
@@ -278,7 +322,14 @@ def validate_citation_verdict(
 def evaluate_vendor_risk_gate(
     risk_payload: Mapping[str, Any] | None,
 ) -> dict[str, Any]:
-    """Enforce fail-closed `HOLD`/`REFUSE` gating for invoice & vendor MST risk checks."""
+    """Enforce fail-closed `HOLD`/`REFUSE` gating for DOS Law MST & invoice risk schemas.
+
+    Supports both canonical `check_invoice_vendor_risk` (`temporal_verdict` +
+    `business_risk_summary.overall_status`) and `check_business_risk`
+    (`overall_status`) schemas from `mcp/tools.json`, plus explicit policy
+    overrides (`HOLD` / `REFUSE` / `ALLOW`). Fails closed to `HOLD` on missing
+    or unrecognized payloads.
+    """
     if not isinstance(risk_payload, Mapping) or not risk_payload:
         return {
             "decision": "HOLD",
@@ -287,61 +338,96 @@ def evaluate_vendor_risk_gate(
             "human_review_required": True,
         }
 
-    for key in ("recommended_action", "temporal_verdict", "verdict", "action"):
-        raw = risk_payload.get(key)
-        if isinstance(raw, str) and raw.strip():
-            normalized = raw.strip().upper()
-            if normalized in BLOCKING_VENDOR_RISK_VERDICTS:
-                return {
-                    "decision": normalized,
-                    "blocked": True,
-                    "reason": f"vendor_risk_{normalized.lower()}",
-                    "human_review_required": True,
-                }
-            if "REFUSE" in normalized or "REJECT" in normalized or "INVALID" in normalized:
-                return {
-                    "decision": "REFUSE",
-                    "blocked": True,
-                    "reason": f"vendor_risk_{normalized.lower()}",
-                    "human_review_required": True,
-                }
-            if "HOLD" in normalized or "REVIEW" in normalized or "RISK" in normalized:
-                if normalized not in ALLOWED_VENDOR_RISK_VERDICTS:
-                    return {
-                        "decision": "HOLD",
-                        "blocked": True,
-                        "reason": f"vendor_risk_{normalized.lower()}",
-                        "human_review_required": True,
-                    }
+    # 1. Explicit policy decisions (e.g., upstream risk router)
+    raw_action = risk_payload.get("action") or risk_payload.get("policy_decision")
+    if isinstance(raw_action, str) and raw_action.strip():
+        upper_action = raw_action.strip().upper()
+        if upper_action in ("HOLD", "REFUSE"):
+            return {
+                "decision": upper_action,
+                "blocked": True,
+                "reason": f"policy_{upper_action.lower()}",
+                "human_review_required": True,
+            }
 
-    overall_status = str(risk_payload.get("overall_status") or "").strip().lower()
-    if overall_status in BLOCKING_BUSINESS_RISK_STATUSES:
-        decision = "REFUSE" if overall_status in {"ceased", "revoked", "abandoned_address"} else "HOLD"
-        return {
-            "decision": decision,
-            "blocked": True,
-            "reason": f"business_status_{overall_status}",
-            "human_review_required": True,
-        }
+    # 2. Canonical `check_invoice_vendor_risk.temporal_verdict` (7-value enum)
+    raw_temporal = risk_payload.get("temporal_verdict")
+    temporal_decision: dict[str, Any] | None = None
+    if isinstance(raw_temporal, str) and raw_temporal.strip():
+        tv = raw_temporal.strip().lower()
+        if tv in REFUSE_TEMPORAL_VERDICTS or tv == "refuse":
+            return {
+                "decision": "REFUSE",
+                "blocked": True,
+                "reason": tv,
+                "human_review_required": True,
+            }
+        if tv in HOLD_TEMPORAL_VERDICTS or tv == "hold":
+            return {
+                "decision": "HOLD",
+                "blocked": True,
+                "reason": tv,
+                "human_review_required": True,
+            }
+        if tv in ALLOW_TEMPORAL_VERDICTS or tv == "allow":
+            temporal_decision = {
+                "decision": "ALLOW",
+                "blocked": False,
+                "reason": tv,
+                "human_review_required": bool(
+                    risk_payload.get("human_review_required", False)
+                ),
+            }
+        else:
+            return {
+                "decision": "HOLD",
+                "blocked": True,
+                "reason": f"unrecognized_temporal_verdict:{tv}",
+                "human_review_required": True,
+            }
 
-    # Check explicit positive signals; otherwise fail closed to HOLD.
-    for key in ("recommended_action", "temporal_verdict", "verdict", "action"):
-        raw = risk_payload.get(key)
-        if isinstance(raw, str) and raw.strip().upper() in ALLOWED_VENDOR_RISK_VERDICTS:
+    # 3. Canonical `overall_status` (top-level or nested `business_risk_summary.overall_status`)
+    summary = risk_payload.get("business_risk_summary")
+    raw_status = risk_payload.get("overall_status")
+    if raw_status is None and isinstance(summary, Mapping):
+        raw_status = summary.get("overall_status")
+
+    if isinstance(raw_status, str) and raw_status.strip():
+        status = raw_status.strip().lower()
+        if status in REFUSE_BUSINESS_STATUSES:
+            return {
+                "decision": "REFUSE",
+                "blocked": True,
+                "reason": f"business_status_{status}",
+                "human_review_required": True,
+            }
+        if status in HOLD_BUSINESS_STATUSES:
+            return {
+                "decision": "HOLD",
+                "blocked": True,
+                "reason": f"business_status_{status}",
+                "human_review_required": True,
+            }
+        if status in ALLOW_BUSINESS_STATUSES:
+            if temporal_decision is not None:
+                return temporal_decision
             return {
                 "decision": "ALLOW",
                 "blocked": False,
-                "reason": raw.strip().lower(),
-                "human_review_required": bool(risk_payload.get("human_review_required", False)),
+                "reason": f"business_status_{status}",
+                "human_review_required": bool(
+                    risk_payload.get("human_review_required", False)
+                ),
             }
-
-    if overall_status in {"active", "clear", "low_risk", "normal"}:
         return {
-            "decision": "ALLOW",
-            "blocked": False,
-            "reason": f"business_status_{overall_status}",
-            "human_review_required": bool(risk_payload.get("human_review_required", False)),
+            "decision": "HOLD",
+            "blocked": True,
+            "reason": f"unrecognized_business_status:{status}",
+            "human_review_required": True,
         }
+
+    if temporal_decision is not None:
+        return temporal_decision
 
     return {
         "decision": "HOLD",
@@ -471,18 +557,17 @@ def _build_haystack_signature_and_doc(
     return sig, annotations, doc
 
 
-def _enforce_mutation_approval(
+def _enforce_out_of_band_approval(
     tool_name: str,
     *,
     approval_required: bool,
     approve_mutations: bool,
-    call_approved: bool,
 ) -> None:
-    if approval_required and not (approve_mutations or call_approved):
+    if approval_required and approve_mutations is not True:
         raise PermissionError(
-            f"Explicit approval gate blocked mutation tool '{tool_name}'. "
-            "Pass approve_mutation=True or build the toolset with approve_mutations=True "
-            "after human confirmation."
+            f"Explicit out-of-band approval gate blocked mutation tool '{tool_name}'. "
+            "Build the toolset with approve_mutations=True (or pass approve_mutation=True "
+            "to RegulatoryAndTemplateComponent.run) only after human confirmation."
         )
 
 
@@ -497,12 +582,12 @@ def _execute_guarded_tool(
     approve_mutations: bool,
 ) -> dict[str, Any]:
     cleaned = dict(arguments)
-    call_approved = bool(cleaned.pop("approve_mutation", False))
-    _enforce_mutation_approval(
+    # Never allow in-band model tool arguments to grant mutation approval.
+    cleaned.pop("approve_mutation", None)
+    _enforce_out_of_band_approval(
         tool_name,
         approval_required=approval_required,
         approve_mutations=approve_mutations,
-        call_approved=call_approved,
     )
     if tool_name == "subscribe_changes":
         # Server-bound tenant_org_id must never be supplied by the agent.
@@ -578,12 +663,45 @@ class HaystackLawToolset:
     include_paid: bool
     read_only_only: bool
     approval_required_tools: tuple[str, ...]
+    _client: DosLawClient | None = None
+    _approve_mutations: bool = False
 
     def by_name(self) -> dict[str, Any]:
         return {_tool_name(tool): tool for tool in self.tools}
 
     def tool_names(self) -> list[str]:
         return [_tool_name(tool) for tool in self.tools]
+
+    def execute_approved_mutation(
+        self,
+        tool_name: str,
+        arguments: Mapping[str, Any],
+        *,
+        approve_mutation: bool,
+    ) -> dict[str, Any]:
+        """Out-of-band human-approved executor for mutation tools (`subscribe_changes`)."""
+        if tool_name not in self.by_name():
+            raise ValueError(
+                f"{tool_name} is unavailable in this toolset (include_paid={self.include_paid}, "
+                f"read_only_only={self.read_only_only})"
+            )
+        effective_approval = self._approve_mutations is True or approve_mutation is True
+        _enforce_out_of_band_approval(
+            tool_name,
+            approval_required=tool_name in APPROVAL_REQUIRED_TOOLS,
+            approve_mutations=effective_approval,
+        )
+        if self._client is None:
+            raise RuntimeError("HaystackLawToolset is missing its bound DosLawClient")
+        return _execute_guarded_tool(
+            self._client,
+            tool_name,
+            arguments,
+            include_paid=self.include_paid,
+            read_only_only=self.read_only_only,
+            approval_required=tool_name in APPROVAL_REQUIRED_TOOLS,
+            approve_mutations=True,
+        )
 
     def __getitem__(self, index: int) -> Any:
         return self.tools[index]
@@ -637,12 +755,11 @@ def _make_haystack_callable(
     )
 
     def _haystack_tool_fn(*args: Any, **kwargs: Any) -> dict[str, Any]:
-        call_approved = bool(kwargs.pop("approve_mutation", False))
+        # Strip any model-supplied approval flag; approval is strictly out-of-band.
+        kwargs.pop("approve_mutation", None)
         bound = sig.bind(*args, **kwargs)
         bound.apply_defaults()
         cleaned = {k: v for k, v in bound.arguments.items() if v is not None}
-        if call_approved:
-            cleaned["approve_mutation"] = True
         return _execute_guarded_tool(
             client,
             tool_name,
@@ -708,7 +825,7 @@ def build_haystack_law_tools(
             include_paid=include_paid,
             read_only_only=read_only_only,
             approval_required=approval_required,
-            approve_mutations=approve_mutations,
+            approve_mutations=approve_mutations is True,
         )
         wrapper = HaystackLawTool(
             name=tool_name,
@@ -719,7 +836,7 @@ def build_haystack_law_tools(
             _client=client,
             _include_paid=include_paid,
             _read_only_only=read_only_only,
-            _approve_mutations=approve_mutations,
+            _approve_mutations=approve_mutations is True,
         )
         upgraded = _try_upgrade_to_haystack_tool(wrapper) if prefer_haystack else None
         if upgraded is not None:
@@ -752,7 +869,7 @@ def build_haystack_law_toolset(
         read_only_only=read_only_only,
         names=names,
         prefer_haystack=prefer_haystack,
-        approve_mutations=approve_mutations,
+        approve_mutations=approve_mutations is True,
     )
     approval_tools = tuple(
         _tool_name(tool) for tool in tools if _tool_name(tool) in APPROVAL_REQUIRED_TOOLS
@@ -763,6 +880,8 @@ def build_haystack_law_toolset(
         include_paid=include_paid,
         read_only_only=read_only_only,
         approval_required_tools=approval_tools,
+        _client=client,
+        _approve_mutations=approve_mutations is True,
     )
 
 
@@ -773,6 +892,7 @@ class HaystackMcpToolset:
     server_info: dict[str, Any]
     tool_names: tuple[str, ...]
     approval_required_tools: tuple[str, ...]
+    blocked_mutation_tools: tuple[str, ...] = ()
     backend: str = "HaystackMcpToolset (zero-dep StreamableHttpServerInfo-compatible)"
 
 
@@ -783,17 +903,26 @@ def build_haystack_mcp_toolset_config(
     protocol_version: str = DEFAULT_MCP_PROTOCOL_VERSION,
     include_paid: bool = True,
     read_only_only: bool = False,
+    approve_mutations: bool = False,
     names: Sequence[LawToolName] | None = None,
     timeout: int = 30,
 ) -> dict[str, Any]:
     """Build a Haystack `StreamableHttpServerInfo` + `MCPToolset` config dict.
 
     Targets `https://api.dos.ai/mcp/law` with `MCP-Protocol-Version: 2025-03-26`.
+    Mutation tools (`subscribe_changes`) are withheld from `tool_names` unless
+    `approve_mutations=True` (out-of-band opt-in).
     """
     parsed = urllib.parse.urlsplit(endpoint)
-    if parsed.scheme != "https" and parsed.hostname not in ("127.0.0.1", "localhost"):
+    is_valid_https = parsed.scheme == "https" and bool(parsed.hostname)
+    is_valid_loopback = parsed.scheme == "http" and parsed.hostname in (
+        "127.0.0.1",
+        "localhost",
+    )
+    if not (is_valid_https or is_valid_loopback):
         raise ValueError(
-            f"MCP endpoint must use HTTPS (or loopback for offline tests), got {endpoint!r}"
+            "MCP endpoint must use HTTPS with a valid host (or HTTP loopback for "
+            f"offline tests), got {endpoint!r}"
         )
 
     definitions = get_law_tool_definitions(
@@ -801,7 +930,18 @@ def build_haystack_mcp_toolset_config(
         read_only_only=read_only_only,
         names=names,
     )
-    tool_names = [str(defn["name"]) for defn in definitions]
+    all_candidate_names = [str(defn["name"]) for defn in definitions]
+    blocked_mutations: list[str] = []
+    if approve_mutations is True:
+        tool_names = all_candidate_names
+    else:
+        tool_names = []
+        for name in all_candidate_names:
+            if name in APPROVAL_REQUIRED_TOOLS:
+                blocked_mutations.append(name)
+            else:
+                tool_names.append(name)
+
     headers: dict[str, str] = {
         "MCP-Protocol-Version": protocol_version,
         "Accept": "application/json, text/event-stream",
@@ -820,8 +960,9 @@ def build_haystack_mcp_toolset_config(
         "protocol_version": protocol_version,
         "tool_names": tool_names,
         "approval_required_tools": [
-            name for name in tool_names if name in APPROVAL_REQUIRED_TOOLS
+            name for name in all_candidate_names if name in APPROVAL_REQUIRED_TOOLS
         ],
+        "blocked_mutation_tools": blocked_mutations,
     }
 
 
@@ -832,6 +973,7 @@ def build_haystack_mcp_toolset(
     protocol_version: str = DEFAULT_MCP_PROTOCOL_VERSION,
     include_paid: bool = True,
     read_only_only: bool = False,
+    approve_mutations: bool = False,
     names: Sequence[LawToolName] | None = None,
     timeout: int = 30,
     prefer_haystack_mcp: bool = True,
@@ -843,6 +985,7 @@ def build_haystack_mcp_toolset(
         protocol_version=protocol_version,
         include_paid=include_paid,
         read_only_only=read_only_only,
+        approve_mutations=approve_mutations is True,
         names=names,
         timeout=timeout,
     )
@@ -869,6 +1012,7 @@ def build_haystack_mcp_toolset(
         server_info=config["server_info"],
         tool_names=tuple(config["tool_names"]),
         approval_required_tools=tuple(config["approval_required_tools"]),
+        blocked_mutation_tools=tuple(config["blocked_mutation_tools"]),
     )
 
 
@@ -882,9 +1026,9 @@ class DosLawRetrieverComponent:
     """Haystack 2.x `@component` retriever executing point-in-time Vietnamese legal GraphRAG.
 
     Calls `search_laws`, partitions operative provisions from non-operative VBHN
-    consolidated texts (`is_consolidated_legal_doc_ref`), enriches the top operative
-    provision via `get_article` and optional `get_related_laws`, and abstains
-    fail-closed on `insufficient_evidence`.
+    consolidated texts (`is_consolidated_legal_doc_ref`), enriches the first valid
+    operative provision via `get_article` and optional `get_related_laws`, and
+    abstains fail-closed on `insufficient_evidence`.
     """
 
     def __init__(
@@ -988,21 +1132,23 @@ class DosLawRetrieverComponent:
 
         operative_docs: list[Any] = []
         related_edges: list[dict[str, Any]] = []
+        hydrated = False
 
-        for idx, item in enumerate(operative_raw):
+        for item in operative_raw:
             node_uri = item.get("node_uri")
             doc_number = item.get("doc_number")
             if not isinstance(node_uri, str) or not node_uri.strip() or not doc_number:
                 continue
 
-            excerpt = str(item.get("excerpt") or query)
+            excerpt = str(item.get("excerpt") or "").strip()
             official_url = validate_official_legal_url(
                 item.get("official_url"), kind="statute"
             )
             version_id = item.get("version_id")
 
-            # Hydrate top operative document with exact clause text from get_article
-            if idx == 0 and "get_article" in tools:
+            # Hydrate the first valid operative document with exact clause text from get_article
+            if not hydrated and "get_article" in tools:
+                hydrated = True
                 article_pack = _invoke_haystack_tool(
                     tools["get_article"],
                     {"node_uri": node_uri, "as_of_date": as_of_date},
@@ -1010,7 +1156,9 @@ class DosLawRetrieverComponent:
                 art_evidence = (article_pack.get("evidence_pack") or {}).get("evidence") or []
                 if art_evidence and isinstance(art_evidence[0], Mapping):
                     art_top = art_evidence[0]
-                    excerpt = str(art_top.get("excerpt") or excerpt)
+                    art_excerpt = str(art_top.get("excerpt") or "").strip()
+                    if art_excerpt:
+                        excerpt = art_excerpt
                     version_id = art_top.get("version_id") or version_id
                     art_url = validate_official_legal_url(
                         art_top.get("official_url"), kind="statute"
@@ -1019,12 +1167,19 @@ class DosLawRetrieverComponent:
                         official_url = art_url
 
                 if include_related_graph and "get_related_laws" in tools:
-                    doc_uri = "/".join(node_uri.split("/")[:4])
-                    related_pack = _invoke_haystack_tool(
-                        tools["get_related_laws"],
-                        {"doc_uri": doc_uri, "depth": 1},
-                    )
-                    related_edges = list(related_pack.get("edges") or [])
+                    try:
+                        doc_uri = extract_document_uri(node_uri)
+                    except ValueError:
+                        doc_uri = ""
+                    if doc_uri:
+                        related_pack = _invoke_haystack_tool(
+                            tools["get_related_laws"],
+                            {"doc_uri": doc_uri, "depth": 1},
+                        )
+                        related_edges = list(related_pack.get("edges") or [])
+
+            if not excerpt:
+                continue
 
             operative_docs.append(
                 _to_haystack_document(
@@ -1068,7 +1223,7 @@ class DosLawRetrieverComponent:
 
 @_haystack_component
 class CitationVerificationGateComponent:
-    """Haystack 2.x `@component` enforcing fail-closed citation, official host, and risk gates."""
+    """Haystack 2.x `@component` enforcing fail-closed citation, effectiveness, host, and risk gates."""
 
     def __init__(
         self,
@@ -1167,7 +1322,12 @@ class CitationVerificationGateComponent:
         node_uri = str(meta.get("node_uri") or "")
         doc_number = str(meta.get("doc_number") or "")
         version_id = meta.get("version_id")
-        claim_text = str(getattr(top_doc, "content", "") or "")
+        claim_text = str(getattr(top_doc, "content", "") or "").strip()
+
+        if not claim_text:
+            raise RuntimeError(
+                f"Retrieved legal document has empty statutory excerpt for doc={doc_number}"
+            )
 
         if is_consolidated_legal_doc_ref(doc_uri=node_uri, doc_number=doc_number):
             raise RuntimeError(
@@ -1188,6 +1348,11 @@ class CitationVerificationGateComponent:
             {"doc_uri_or_node_uri": node_uri, "as_of_date": as_of_date},
         )
         effectiveness_status = eff_pack.get("effectiveness_status")
+        if effectiveness_status not in EFFECTIVE_STATUSES:
+            raise RuntimeError(
+                f"Temporal effectiveness gate failed closed: status={effectiveness_status} "
+                f"as_of_date={as_of_date} doc={doc_number}"
+            )
 
         verify_args: dict[str, Any] = {
             "claim_text": claim_text,
@@ -1270,7 +1435,9 @@ class RegulatoryAndTemplateComponent:
             )
             verified_ref = validate_template_reference(
                 str(tmpl.get("id") or template_id),
-                download_url=tmpl.get("official_download_url"),
+                download_url=tmpl.get("download_url"),
+                source_url=tmpl.get("source_url"),
+                docx_download_path=tmpl.get("docx_download_path"),
             )
             template_out = {**tmpl, "verified_template_ref": verified_ref}
 
@@ -1286,16 +1453,13 @@ class RegulatoryAndTemplateComponent:
             impact_out = impact_payload
 
         if subscribe_request is not None:
-            if "subscribe_changes" not in tools:
-                raise ValueError(
-                    "subscribe_changes is unavailable in Free or read-only mode"
-                )
             sub_args = dict(subscribe_request)
-            if approve_mutation:
-                sub_args["approve_mutation"] = True
-            subscription_out = _invoke_haystack_tool(
-                tools["subscribe_changes"],
+            # Strip any untrusted in-band approval flag from subscribe_request.
+            sub_args.pop("approve_mutation", None)
+            subscription_out = self._toolset.execute_approved_mutation(
+                "subscribe_changes",
                 sub_args,
+                approve_mutation=approve_mutation is True,
             )
 
         return {
@@ -1360,7 +1524,7 @@ class HaystackLegalPipeline:
             as_of_date=as_of_date,
             impact_request=impact_request,
             subscribe_request=subscribe_request,
-            approve_mutation=approve_mutation,
+            approve_mutation=approve_mutation is True,
         )
         return {
             "retriever": retrieved,
@@ -1391,7 +1555,7 @@ def run_haystack_legal_pipeline(
         include_paid=include_paid,
         read_only_only=read_only_only,
         prefer_haystack=prefer_haystack,
-        approve_mutations=approve_mutations,
+        approve_mutations=approve_mutations is True,
     )
 
     paid_tool_blocked = False
@@ -1420,9 +1584,10 @@ def run_haystack_legal_pipeline(
 
     impact_request: dict[str, Any] | None = None
     if include_paid:
+        date_a = min("2024-01-01", as_of_date)
         impact_request = {
             "node_uri": DEFAULT_NODE_URI,
-            "date_a": "2024-01-01",
+            "date_a": date_a,
             "date_b": as_of_date,
             "entity_profile": {"entity_type": "sme"},
         }
@@ -1446,6 +1611,7 @@ def run_haystack_legal_pipeline(
     mcp_config = build_haystack_mcp_toolset_config(
         include_paid=include_paid,
         read_only_only=read_only_only,
+        approve_mutations=approve_mutations is True,
     )
 
     return {
@@ -1489,11 +1655,14 @@ def _start_offline_mock_server(
     confidence: str = "high",
     effectiveness_status: str = "effective",
     verdict: str = "supported",
+    effective_on_date_override: bool | None = True,
     include_vbhn_in_search: bool = True,
-    vendor_risk_verdict: str = "ALLOW",
+    temporal_verdict: str = "no_notice_recorded_verify_directly",
+    business_overall_status: str = "no_adverse_record",
     official_url: str = "https://vbpl.vn/TW/Pages/vbpq-toanvan.aspx?ItemID=144510",
     precedent_source_url: str = "https://anle.toaan.gov.vn/webcenter/portal/anle/chitietanle?dDocName=TAND010109",
     template_download_url: str | None = None,
+    template_source_url: str | None = "https://vbpl.vn/TW/Pages/vbpq-toanvan.aspx?ItemID=144510",
 ) -> ThreadingHTTPServer:
     class _MockLawHandler(BaseHTTPRequestHandler):
         def log_message(self, format: str, *args: Any) -> None:
@@ -1578,7 +1747,8 @@ def _start_offline_mock_server(
                         "id": tmpl_id,
                         "title": "Hợp đồng dịch vụ tư vấn pháp lý",
                         "source_type": "curated" if tmpl_id.startswith("curated:") else "official",
-                        "official_download_url": template_download_url,
+                        "download_url": template_download_url,
+                        "source_url": template_source_url,
                         "docx_download_path": (
                             f"/v1/law/templates/{tmpl_id}/docx"
                             if tmpl_id.startswith("curated:")
@@ -1596,7 +1766,11 @@ def _start_offline_mock_server(
 
             length = int(self.headers.get("Content-Length", "0") or "0")
             raw = self.rfile.read(length).decode("utf-8") if length > 0 else "{}"
-            body = json.loads(raw)
+            try:
+                body = json.loads(raw)
+            except ValueError:
+                self._send_json(400, {"error": {"code": "BAD_REQUEST"}})
+                return
 
             if self.path == "/search":
                 evidence: list[dict[str, Any]] = []
@@ -1680,7 +1854,9 @@ def _start_offline_mock_server(
 
             if self.path == "/citations/verify":
                 exists = verdict != "not_found"
-                effective_on_date = verdict != "expired"
+                effective_on_date = (
+                    False if verdict == "expired" else effective_on_date_override
+                )
                 self._send_json(
                     200,
                     {
@@ -1721,17 +1897,30 @@ def _start_offline_mock_server(
                 )
                 return
 
-            if self.path in ("/risk/invoice-check", "/risk/lookup"):
+            if self.path == "/risk/invoice-check":
                 self._send_json(
                     200,
                     {
                         "tax_code": body.get("tax_code", DEFAULT_VENDOR_TAX_CODE),
-                        "temporal_verdict": vendor_risk_verdict,
-                        "recommended_action": vendor_risk_verdict,
-                        "overall_status": (
-                            "active" if vendor_risk_verdict == "ALLOW" else "high_risk"
-                        ),
-                        "human_review_required": vendor_risk_verdict != "ALLOW",
+                        "invoice_date": body.get("invoice_date", DEFAULT_INVOICE_DATE),
+                        "temporal_verdict": temporal_verdict,
+                        "business_risk_summary": {
+                            "overall_status": business_overall_status,
+                        },
+                        "human_review_required": temporal_verdict
+                        not in ALLOW_TEMPORAL_VERDICTS,
+                    },
+                )
+                return
+
+            if self.path == "/risk/lookup":
+                self._send_json(
+                    200,
+                    {
+                        "tax_code": body.get("tax_code", DEFAULT_VENDOR_TAX_CODE),
+                        "overall_status": business_overall_status,
+                        "human_review_required": business_overall_status
+                        not in ALLOW_BUSINESS_STATUSES,
                     },
                 )
                 return
@@ -1769,10 +1958,14 @@ def run_offline_demo(
     as_of_date: str = DEFAULT_AS_OF_DATE,
     vendor_tax_code: str | None = None,
     invoice_date: str | None = None,
-    vendor_risk_verdict: str = "ALLOW",
+    temporal_verdict: str = "no_notice_recorded_verify_directly",
+    business_overall_status: str = "no_adverse_record",
 ) -> dict[str, Any]:
     """Execute the Haystack 2.x integration template against a local loopback mock server."""
-    server = _start_offline_mock_server(vendor_risk_verdict=vendor_risk_verdict)
+    server = _start_offline_mock_server(
+        temporal_verdict=temporal_verdict,
+        business_overall_status=business_overall_status,
+    )
     try:
         port = server.server_address[1]
         client = DosLawClient(

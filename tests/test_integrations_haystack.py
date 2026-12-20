@@ -107,7 +107,7 @@ class HaystackIntegrationTests(unittest.TestCase):
         self.assertEqual(full_toolset.tool_names(), canonical_18)
         self.assertEqual(full_toolset.approval_required_tools, ("subscribe_changes",))
 
-    def test_subscribe_changes_approval_gate_and_tenant_org_id_strip(self) -> None:
+    def test_subscribe_changes_out_of_band_approval_gate_and_tenant_org_id_strip(self) -> None:
         captured: list[tuple[str, str, dict[str, Any] | None]] = []
 
         def transport(
@@ -137,52 +137,94 @@ class HaystackIntegrationTests(unittest.TestCase):
             )
 
         client = DosLawClient("dos_sk_haystack_test", transport=transport)
-        toolset = integration_haystack.build_haystack_law_toolset(
+        unapproved_toolset = integration_haystack.build_haystack_law_toolset(
             client, include_paid=True, prefer_haystack=False, approve_mutations=False
         )
-        subscribe = toolset.by_name()["subscribe_changes"]
+        subscribe = unapproved_toolset.by_name()["subscribe_changes"]
         self.assertNotIn("tenant_org_id", subscribe.parameters["properties"])
 
-        # Without explicit approval, subscribe_changes must fail closed with PermissionError.
-        with self.assertRaises(PermissionError):
-            subscribe.invoke(
-                domains=["tax"],
-                webhook_url="https://example.com/hook",
-            )
-        self.assertEqual(len(captured), 0)
-
-        # With explicit per-call approval, it executes and strips tenant_org_id.
-        res = subscribe.invoke(
+        # Model cannot bypass approval gate via in-band arguments (neither True nor truthy string).
+        for bad_call in (
+            {"domains": ["tax"], "webhook_url": "https://example.com/hook"},
             {
                 "domains": ["tax"],
                 "webhook_url": "https://example.com/hook",
-                "tenant_org_id": "must-be-stripped",
                 "approve_mutation": True,
-            }
-        )
-        self.assertEqual(res["subscription_id"], "01950000-0000-7000-8000-000000000301")
-        self.assertEqual(len(captured), 1)
-        self.assertEqual(captured[0][1], "/v1/law/watch/subscriptions")
-        self.assertNotIn("tenant_org_id", captured[0][2] or {})
+            },
+            {
+                "domains": ["tax"],
+                "webhook_url": "https://example.com/hook",
+                "approve_mutation": "false",
+            },
+        ):
+            with self.assertRaises(PermissionError):
+                subscribe.invoke(bad_call)
+        self.assertEqual(len(captured), 0)
 
-        # RegulatoryAndTemplateComponent also enforces the approval gate.
-        reg_comp = integration_haystack.RegulatoryAndTemplateComponent(toolset)
+        # RegulatoryAndTemplateComponent rejects untrusted in-band approve_mutation inside subscribe_request.
+        reg_comp = integration_haystack.RegulatoryAndTemplateComponent(unapproved_toolset)
         with self.assertRaises(PermissionError):
             reg_comp.run(
                 subscribe_request={
                     "domains": ["tax"],
                     "webhook_url": "https://example.com/hook",
+                    "approve_mutation": True,
                 },
                 approve_mutation=False,
             )
+        self.assertEqual(len(captured), 0)
+
+        # Out-of-band human approval on RegulatoryAndTemplateComponent.run executes and strips tenant_org_id.
+        out = reg_comp.run(
+            subscribe_request={
+                "domains": ["tax"],
+                "webhook_url": "https://example.com/hook",
+                "tenant_org_id": "must-be-stripped",
+            },
+            approve_mutation=True,
+        )
+        self.assertEqual(
+            out["subscription"]["subscription_id"],
+            "01950000-0000-7000-8000-000000000301",
+        )
+        self.assertEqual(len(captured), 1)
+        self.assertEqual(captured[0][1], "/v1/law/watch/subscriptions")
+        self.assertNotIn("tenant_org_id", captured[0][2] or {})
+
+        # Out-of-band build-time approve_mutations=True allows direct tool invocation too.
+        approved_toolset = integration_haystack.build_haystack_law_toolset(
+            client, include_paid=True, prefer_haystack=False, approve_mutations=True
+        )
+        res = approved_toolset.by_name()["subscribe_changes"].invoke(
+            {
+                "domains": ["tax"],
+                "webhook_url": "https://example.com/hook",
+                "tenant_org_id": "must-be-stripped",
+            }
+        )
+        self.assertEqual(res["subscription_id"], "01950000-0000-7000-8000-000000000301")
+        self.assertEqual(len(captured), 2)
+        self.assertNotIn("tenant_org_id", captured[1][2] or {})
 
     def test_mcp_toolset_config_and_auto_upgrade(self) -> None:
         manifest = json.loads(MCP_TOOLS_JSON.read_text(encoding="utf-8"))
         canonical_18 = [tool["name"] for tool in manifest["tools"]]
 
+        # Safe default (approve_mutations=False) withholds subscribe_changes (17 read-only tools).
+        safe_cfg = integration_haystack.build_haystack_mcp_toolset_config(
+            api_key="dos_sk_haystack_test",
+            include_paid=True,
+            approve_mutations=False,
+        )
+        self.assertEqual(len(safe_cfg["tool_names"]), 17)
+        self.assertNotIn("subscribe_changes", safe_cfg["tool_names"])
+        self.assertEqual(safe_cfg["blocked_mutation_tools"], ["subscribe_changes"])
+
+        # Explicit out-of-band approve_mutations=True exposes all 18 canonical MCP tools.
         cfg = integration_haystack.build_haystack_mcp_toolset_config(
             api_key="dos_sk_haystack_test",
             include_paid=True,
+            approve_mutations=True,
         )
         self.assertEqual(cfg["transport"], "streamable-http")
         self.assertEqual(cfg["server_info_type"], "StreamableHttpServerInfo")
@@ -196,16 +238,25 @@ class HaystackIntegrationTests(unittest.TestCase):
         )
         self.assertEqual(cfg["tool_names"], canonical_18)
         self.assertEqual(cfg["approval_required_tools"], ["subscribe_changes"])
+        self.assertEqual(cfg["blocked_mutation_tools"], [])
 
-        # Reject insecure non-loopback HTTP endpoint.
-        with self.assertRaises(ValueError):
-            integration_haystack.build_haystack_mcp_toolset_config(
-                endpoint="http://api.dos.ai/mcp/law"
-            )
+        # Reject insecure or malformed endpoints.
+        for bad_endpoint in (
+            "http://api.dos.ai/mcp/law",
+            "file://localhost/etc/passwd",
+            "ftp://127.0.0.1/mcp",
+            "https:///mcp/law",
+        ):
+            with self.assertRaises(ValueError):
+                integration_haystack.build_haystack_mcp_toolset_config(
+                    endpoint=bad_endpoint
+                )
 
         # Zero-dep fallback descriptor.
         fallback = integration_haystack.build_haystack_mcp_toolset(
-            api_key="dos_sk_haystack_test", prefer_haystack_mcp=False
+            api_key="dos_sk_haystack_test",
+            approve_mutations=True,
+            prefer_haystack_mcp=False,
         )
         self.assertIsInstance(fallback, integration_haystack.HaystackMcpToolset)
         self.assertEqual(list(fallback.tool_names), canonical_18)
@@ -240,7 +291,9 @@ class HaystackIntegrationTests(unittest.TestCase):
             },
         ):
             upgraded = integration_haystack.build_haystack_mcp_toolset(
-                api_key="dos_sk_haystack_test", prefer_haystack_mcp=True
+                api_key="dos_sk_haystack_test",
+                approve_mutations=True,
+                prefer_haystack_mcp=True,
             )
             self.assertIsInstance(upgraded, _FakeMCPToolset)
             self.assertEqual(upgraded.server_info.url, "https://api.dos.ai/mcp/law")
@@ -362,6 +415,10 @@ class HaystackIntegrationTests(unittest.TestCase):
         self.assertEqual(
             res["template_ref"]["template_id"], "curated:hop-dong-dich-vu-tu-van"
         )
+        self.assertEqual(
+            res["template_ref"]["docx_download_path"],
+            "/v1/law/templates/curated:hop-dong-dich-vu-tu-van/docx",
+        )
 
     def test_abstains_fail_closed_on_insufficient_evidence(self) -> None:
         server = integration_haystack._start_offline_mock_server(
@@ -394,7 +451,7 @@ class HaystackIntegrationTests(unittest.TestCase):
             server.shutdown()
             server.server_close()
 
-    def test_citation_verification_gate_fails_closed(self) -> None:
+    def test_citation_and_effectiveness_gates_fail_closed(self) -> None:
         for bad_verdict in ("not_found", "expired", "contradicted", "partially_supported"):
             server = integration_haystack._start_offline_mock_server(verdict=bad_verdict)
             try:
@@ -413,6 +470,46 @@ class HaystackIntegrationTests(unittest.TestCase):
                 server.shutdown()
                 server.server_close()
 
+        # Non-effective status from check_effectiveness (e.g., expired / repealed / not_yet_effective) fails closed.
+        for bad_eff in ("expired", "not_yet_effective", "repealed"):
+            server = integration_haystack._start_offline_mock_server(
+                effectiveness_status=bad_eff
+            )
+            try:
+                port = server.server_address[1]
+                client = DosLawClient(
+                    api_key=integration_haystack.OFFLINE_DEMO_API_KEY,
+                    base_url=f"http://127.0.0.1:{port}",
+                    max_retries=0,
+                )
+                with self.assertRaises(RuntimeError) as ctx:
+                    integration_haystack.run_haystack_legal_pipeline(
+                        client, mode="offline", include_paid=False
+                    )
+                self.assertIn(bad_eff, str(ctx.exception))
+            finally:
+                server.shutdown()
+                server.server_close()
+
+        # Missing or None effective_on_date in verify_citation fails closed.
+        server = integration_haystack._start_offline_mock_server(
+            effective_on_date_override=None
+        )
+        try:
+            port = server.server_address[1]
+            client = DosLawClient(
+                api_key=integration_haystack.OFFLINE_DEMO_API_KEY,
+                base_url=f"http://127.0.0.1:{port}",
+                max_retries=0,
+            )
+            with self.assertRaises(RuntimeError):
+                integration_haystack.run_haystack_legal_pipeline(
+                    client, mode="offline", include_paid=False
+                )
+        finally:
+            server.shutdown()
+            server.server_close()
+
         partial = integration_haystack.validate_citation_verdict(
             {
                 "verdict": "partially_supported",
@@ -424,46 +521,84 @@ class HaystackIntegrationTests(unittest.TestCase):
         )
         self.assertEqual(partial["verdict"], "partially_supported")
 
-    def test_vendor_invoice_risk_gate_hold_and_refuse(self) -> None:
-        for blocking_verdict in ("HOLD", "REFUSE"):
+    def test_vendor_invoice_risk_gate_canonical_schemas_hold_and_refuse(self) -> None:
+        # Canonical check_invoice_vendor_risk REFUSE verdicts
+        for refuse_tv in ("issued_during_adverse_notice_window", "seller_not_found"):
             res = integration_haystack.run_offline_demo(
                 include_paid=True,
                 vendor_tax_code="0101243150",
                 invoice_date="2025-12-15",
-                vendor_risk_verdict=blocking_verdict,
+                temporal_verdict=refuse_tv,
+                business_overall_status="adverse_bulletin_recorded",
             )
             self.assertTrue(res["abstained"])
-            self.assertIsNotNone(res["risk_gate"])
             self.assertTrue(res["risk_gate"]["blocked"])
-            self.assertEqual(res["risk_gate"]["decision"], blocking_verdict)
+            self.assertEqual(res["risk_gate"]["decision"], "REFUSE")
             self.assertTrue(res["risk_gate"]["human_review_required"])
-            self.assertIn(blocking_verdict, res["answer"])
 
-        # ALLOW lets the grounded pipeline proceed normally.
-        allowed = integration_haystack.run_offline_demo(
-            include_paid=True,
-            vendor_tax_code="0101243150",
-            invoice_date="2025-12-15",
-            vendor_risk_verdict="ALLOW",
-        )
-        self.assertFalse(allowed["abstained"])
-        self.assertFalse(allowed["risk_gate"]["blocked"])
-        self.assertEqual(allowed["risk_gate"]["decision"], "ALLOW")
+        # Canonical check_invoice_vendor_risk HOLD verdicts
+        for hold_tv in (
+            "seller_status_abnormal_date_unknown",
+            "seller_status_unverified",
+            "verification_required_unapproved_rule",
+        ):
+            res = integration_haystack.run_offline_demo(
+                include_paid=True,
+                vendor_tax_code="0101243150",
+                invoice_date="2025-12-15",
+                temporal_verdict=hold_tv,
+                business_overall_status="tax_status_abnormal",
+            )
+            self.assertTrue(res["abstained"])
+            self.assertTrue(res["risk_gate"]["blocked"])
+            self.assertEqual(res["risk_gate"]["decision"], "HOLD")
+            self.assertTrue(res["risk_gate"]["human_review_required"])
 
-        # Direct unit tests for fail-closed missing / unrecognized / ceased payloads.
+        # Clean canonical verdict allows grounded pipeline to proceed.
+        for allow_tv in ("no_notice_recorded_verify_directly", "issued_before_notice"):
+            allowed = integration_haystack.run_offline_demo(
+                include_paid=True,
+                vendor_tax_code="0101243150",
+                invoice_date="2025-12-15",
+                temporal_verdict=allow_tv,
+                business_overall_status="no_adverse_record",
+            )
+            self.assertFalse(allowed["abstained"])
+            self.assertFalse(allowed["risk_gate"]["blocked"])
+            self.assertEqual(allowed["risk_gate"]["decision"], "ALLOW")
+
+        # Direct unit tests for check_business_risk overall_status enum & fail-closed behavior.
         self.assertTrue(integration_haystack.evaluate_vendor_risk_gate(None)["blocked"])
         self.assertTrue(integration_haystack.evaluate_vendor_risk_gate({})["blocked"])
         self.assertEqual(
             integration_haystack.evaluate_vendor_risk_gate(
-                {"overall_status": "ceased"}
+                {"overall_status": "adverse_bulletin_recorded"}
             )["decision"],
             "REFUSE",
         )
         self.assertEqual(
             integration_haystack.evaluate_vendor_risk_gate(
-                {"overall_status": "suspended"}
+                {"overall_status": "not_found"}
+            )["decision"],
+            "REFUSE",
+        )
+        self.assertEqual(
+            integration_haystack.evaluate_vendor_risk_gate(
+                {"overall_status": "tax_status_abnormal"}
             )["decision"],
             "HOLD",
+        )
+        self.assertEqual(
+            integration_haystack.evaluate_vendor_risk_gate(
+                {"overall_status": "status_unverified"}
+            )["decision"],
+            "HOLD",
+        )
+        self.assertEqual(
+            integration_haystack.evaluate_vendor_risk_gate(
+                {"overall_status": "no_adverse_record"}
+            )["decision"],
+            "ALLOW",
         )
 
     def test_vbhn_non_operative_separation(self) -> None:
@@ -529,6 +664,12 @@ class HaystackIntegrationTests(unittest.TestCase):
             "https://anle.toaan.gov.vn/webcenter/portal/anle/chitietanle?dDocName=TAND010109",
         )
 
+        # Unknown kind fails closed with ValueError.
+        with self.assertRaises(ValueError):
+            integration_haystack.validate_official_legal_url(
+                "https://vbpl.vn/doc", kind="precedents"
+            )
+
         # Invalid / spoofed hosts rejected fail-closed
         for bad_url in (
             "http://vbpl.vn/TW/Pages/vbpq-toanvan.aspx?ItemID=1",
@@ -551,15 +692,17 @@ class HaystackIntegrationTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 integration_haystack.validate_precedent_reference(bad_prec_url)
 
-        # Curated & official template reference validation
+        # Curated & official template reference validation (including download_url, source_url, docx_download_path)
         curated = integration_haystack.validate_template_reference(
-            "curated:hop-dong-dich-vu-tu-van"
+            "curated:hop-dong-dich-vu-tu-van",
+            docx_download_path="/v1/law/templates/curated:hop-dong-dich-vu-tu-van/docx",
         )
         self.assertEqual(curated["source_kind"], "curated")
 
         official_tmpl = integration_haystack.validate_template_reference(
             "proc:tax-01-gtgt",
             download_url="https://thuedientu.gdt.gov.vn/forms/01-gtgt.docx",
+            source_url="https://vbpl.vn/TW/Pages/vbpq-toanvan.aspx?ItemID=144510",
         )
         self.assertEqual(official_tmpl["source_kind"], "official_gov")
 
@@ -570,6 +713,30 @@ class HaystackIntegrationTests(unittest.TestCase):
                 "proc:tax-01-gtgt",
                 download_url="https://unofficial.example.com/01-gtgt.docx",
             )
+        with self.assertRaises(ValueError):
+            integration_haystack.validate_template_reference(
+                "proc:tax-01-gtgt",
+                source_url="https://unofficial.example.com/source",
+            )
+
+        # RegulatoryAndTemplateComponent rejects non-official download_url from live/mock API.
+        bad_server = integration_haystack._start_offline_mock_server(
+            template_download_url="https://unofficial.example.com/evil.docx"
+        )
+        try:
+            port = bad_server.server_address[1]
+            client = DosLawClient(
+                api_key=integration_haystack.OFFLINE_DEMO_API_KEY,
+                base_url=f"http://127.0.0.1:{port}",
+                max_retries=0,
+            )
+            with self.assertRaises(ValueError):
+                integration_haystack.run_haystack_legal_pipeline(
+                    client, mode="offline", include_paid=False
+                )
+        finally:
+            bad_server.shutdown()
+            bad_server.server_close()
 
     def test_cli_offline_env_flags_and_missing_key_clean_exit(self) -> None:
         script = str(EXAMPLES_PYTHON_DIR / "integration_haystack.py")
