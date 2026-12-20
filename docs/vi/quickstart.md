@@ -106,6 +106,9 @@ DOS_API_KEY="dos_sk_..." npx --package @dos.ai/law dos-law-check rest-check
 DOS_API_KEY="dos_sk_..." npx --package @dos.ai/law dos-law-check mcp-check
 DOS_LEGAL_WEBHOOK_SECRET="whsec_..." npx --package @dos.ai/law dos-law-check webhook-send --url http://127.0.0.1:8787
 
+# Duyệt danh mục văn bản kèm từ khóa tìm kiếm trong danh mục (`q`, 1..160 ký tự; phản hồi có thể kèm cờ `degraded: true` và `Cache-Control: no-store`)
+DOS_API_KEY="dos_sk_..." npx --package @dos.ai/law dos-law-check catalog --q "hóa đơn điện tử" --domain tax --limit 5
+
 # Tra cứu & xem chi tiết Biểu mẫu pháp lý chính thức và Án lệ TANDTC (hỗ trợ song song trên CLI TypeScript & Python)
 DOS_API_KEY="dos_sk_..." npx --package @dos.ai/law dos-law-check templates "tờ khai thuế" --status valid --limit 5
 DOS_API_KEY="dos_sk_..." npx --package @dos.ai/law dos-law-check templates --id proc:1.004914:1 --as-of 2026-01-01 --json

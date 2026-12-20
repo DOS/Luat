@@ -99,6 +99,9 @@ DOS_API_KEY="dos_sk_..." npx --package @dos.ai/law dos-law-check rest-check
 DOS_API_KEY="dos_sk_..." npx --package @dos.ai/law dos-law-check mcp-check
 DOS_LEGAL_WEBHOOK_SECRET="whsec_..." npx --package @dos.ai/law dos-law-check webhook-send --url http://127.0.0.1:8787
 
+# Browse the legal catalog with optional trimmed in-catalog search (`q`, 1..160 chars; responses may include optional `degraded: true` with `Cache-Control: no-store`)
+DOS_API_KEY="dos_sk_..." npx --package @dos.ai/law dos-law-check catalog --q "hóa đơn điện tử" --domain tax --limit 5
+
 # Search/inspect Official Legal Templates & Supreme Court Precedents (also available via Python `dos-law-check`)
 DOS_API_KEY="dos_sk_..." npx --package @dos.ai/law dos-law-check templates "tờ khai thuế" --status valid --limit 5
 DOS_API_KEY="dos_sk_..." npx --package @dos.ai/law dos-law-check templates --id proc:1.004914:1 --as-of 2026-01-01 --json

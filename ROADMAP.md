@@ -19,7 +19,7 @@ This roadmap tracks the **DOS Legal Open Ecosystem (`DOS/Luat`)** — public SDK
 
 ---
 
-## Shipped Milestones (`v0.1.0` – `v0.24.0`)
+## Shipped Milestones (`v0.1.0` – `v0.25.0`)
 
 ### `v0.1.0` (2026-12-11) — Specs, MCP, TS/Python SDKs & Conformance Foundation
 - Established Closed Core + Open Ecosystem (`Apache-2.0`) repository layout and boundary guards.
@@ -283,6 +283,20 @@ All Wave `v0.8.0` deliverables are **Shipped / Ready** on `main` (release-ready 
 | **Discord & Microsoft Teams Law Bots `/bieumau` & `/hopdong` (`examples/{discord,teams}-law-bot/`)** | [`#337`](https://github.com/DOS/Luat/issues/337) (PR `#342`) | **Shipped:** Added `/luat bieumau` & `/luat hopdong` (Discord Embeds) and `/bieumau` & `/hopdong` (Teams Adaptive Card v1.4) with `.gov.vn` & `.docx` pinning. |
 | **Google Sheets & Excel Office Scripts Templates & Curated `.docx` Helpers (`examples/{google-sheets,excel-office-scripts}/`)** | [`#338`](https://github.com/DOS/Luat/issues/338) (PR `#344`) | **Shipped:** Added `=DOS_LAW_TEMPLATES`, `=DOS_LAW_CONTRACT_DOCX`, Excel `tra_cuu_bieu_mau` / `hop_dong_mau` batch workflows, and `templates.test.mjs`. |
 | **Wave `v0.24.0` Cross-Starter Parity Tests, CI Wiring, GitBook/Docs Portal Sync & `0.24.0` Prep** | [`#339`](https://github.com/DOS/Luat/issues/339) | **Shipped:** Added `tests/bots-and-spreadsheets-templates.test.mjs`, wired CI, synced GitBook VI/EN docs (`docs/en/**`) & Docs Portal (`site/**`), and bumped all 17+ version anchors + bot & browser extension manifests to `0.24.0`. |
+
+---
+
+### `v0.25.0` (2026-12-20) — `GET /catalog` In-Catalog Search (`q`) + `degraded` Flag across All 7 SDKs & `DOS.Me` Gatekeeper PO Config
+
+| Deliverable | Tracking | Scope & Status |
+| --- | --- | --- |
+| **TypeScript SDK (`@dos.ai/law`) & CLI `GET /catalog` `q` + `degraded` (`sdks/typescript/`)** | [`#346`](https://github.com/DOS/Luat/issues/346) (PR `#352`) | **Shipped:** Added optional trimmed `q` (`1..160` chars, whitespace-only omitted, `>160` client-side rejection), `degraded?: boolean`, and `dos-law-check catalog --q`. |
+| **Python SDK (`dos-law`) Sync/Async & CLI `GET /catalog` `q` + `degraded` (`sdks/python/`)** | [`#347`](https://github.com/DOS/Luat/issues/347) (PR `#355`) | **Shipped:** Added sync/async `browse_catalog(..., q=...)` trimming/validation (`CATALOG_QUERY_MAX_LENGTH = 160`), `degraded` handling, and CLI `--q`. |
+| **Go & PHP SDKs `GET /catalog` `q` + `degraded` (`sdks/go/`, `sdks/php/`)** | [`#348`](https://github.com/DOS/Luat/issues/348) (PR `#354`) | **Shipped:** Added `Q`/`Degraded` (`CatalogQueryMaxLength = 160`) in Go and `q`/`degraded` (`CATALOG_QUERY_MAX_LENGTH = 160`) in PHP with conformance runners. |
+| **.NET & Java/Kotlin SDKs `GET /catalog` `q` + `degraded` (`sdks/dotnet/`, `sdks/java/`)** | [`#349`](https://github.com/DOS/Luat/issues/349) (PR `#356`) | **Shipped:** Added `Q`/`Degraded` (`CatalogQueryMaxLength = 160`) in .NET and `q`/`degraded` (`CATALOG_QUERY_MAX_LENGTH = 160`) in Java with conformance runners. |
+| **Rust SDK (`dos-law`) `GET /catalog` `q` + `degraded` (`sdks/rust/`)** | [`#350`](https://github.com/DOS/Luat/issues/350) (PR `#353`) | **Shipped:** Added `#![forbid(unsafe_code)]` `q` trimming/validation (`CATALOG_QUERY_MAX_LENGTH = 160`), `degraded` handling, and conformance runner. |
+| **Cross-Repo `DOS/DOS.Me` `#3084`/`#3083` PO Config Boundary (`docs/product-owner-config.md`)** | [`#321`](https://github.com/DOS/Luat/issues/321) | **Shipped:** Adopted `DOS/DOS.Me#3084` Self-Serve PR Gatekeeper + `#3083` `-- replay-migration:` pgTAP auto-discovery while preserving `DOS/Luat`'s zero-DB Closed-Core boundary and refreshing live OIDC tag publishing notes. |
+| **Wave `v0.25.0` Atomic Flip, 7-SDK Conformance (`enableCatalogQuery: true`), GitBook/Docs Portal Sync & `0.25.0` Prep** | [`#351`](https://github.com/DOS/Luat/issues/351) | **Shipped:** Updated `docs/openapi-v1.yaml` & `connectors/chatgpt/openapi-custom-gpt.json`, regenerated `collections/**`, flipped `scripts/run-conformance.mjs` (`enableCatalogQuery: true`), synced `docs/en/**` & `site/**`, and bumped all 17+ version anchors + starter/extension manifests to `0.25.0`. |
 
 ---
 

@@ -768,6 +768,7 @@ assert(
 );
 const customGptCatalogOp = customGpt.paths?.["/catalog"]?.get;
 const expectedCatalogParams = [
+  "q",
   "domain",
   "doc_type",
   "as_of_date",
@@ -788,7 +789,7 @@ assert(
 assert(
   JSON.stringify((customGptCatalogOp?.parameters ?? []).map((p) => p.name)) ===
     JSON.stringify(expectedCatalogParams),
-  "connectors/chatgpt/openapi-custom-gpt.json /catalog missing expected 11 query parameters"
+  "connectors/chatgpt/openapi-custom-gpt.json /catalog missing expected 12 query parameters"
 );
 const customGptCatalogScope = (customGptCatalogOp?.parameters ?? []).find(
   (p) => p.name === "scope"
@@ -935,7 +936,7 @@ assert(
     (openApiCatalogOp?.parameters ?? []).every(
       (p) => p.in === "query" && p.required === false
     ),
-  "docs/openapi-v1.yaml /catalog GET must define all 11 optional query parameters"
+  "docs/openapi-v1.yaml /catalog GET must define all 12 optional query parameters"
 );
 for (const statusCode of ["200", "400", "401", "402", "429", "503"]) {
   assert(
