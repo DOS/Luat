@@ -1,0 +1,226 @@
+"""Drop-in adapter for official OpenTelemetry Python SDK (opentelemetry-api / opentelemetry-sdk).
+
+Copy this file to ``otel_sdk_adapter.py`` and install the official OTel packages when
+you want to export via the full OpenTelemetry Python SDK instead of the zero-dependency
+starter exporter in ``otel_law_wrapper.py``:
+
+    pip install dos-law opentelemetry-api opentelemetry-sdk \\
+        opentelemetry-exporter-otlp-proto-http
+"""
+
+from __future__ import annotations
+
+import os
+import time
+import urllib.error
+import urllib.parse
+import urllib.request
+from typing import Any, Callable, Mapping
+
+from opentelemetry import metrics, trace
+from opentelemetry.exporter.otlp.proto.http.metric_exporter import OTLPMetricExporter
+from opentelemetry.exporter.otlp.proto.http.trace_exporter import OTLPSpanExporter
+from opentelemetry.sdk.metrics import MeterProvider
+from opentelemetry.sdk.metrics.export import PeriodicExportingMetricReader
+from opentelemetry.sdk.resources import Resource
+from opentelemetry.sdk.trace import TracerProvider
+from opentelemetry.sdk.trace.export import BatchSpanProcessor
+from opentelemetry.trace import SpanKind, Status, StatusCode
+from opentelemetry.trace.propagation.tracecontext import TraceContextTextMapPropagator
+
+from otel_law_wrapper import (
+    DEFAULT_OTLP_ENDPOINT,
+    _NO_REDIRECT_OPENER,
+    _extract_semantic_signals,
+    _format_redacted_error,
+    _infer_operation,
+    _parse_http_payload,
+    _unwrap_mcp_tool_result,
+    redact_text,
+    validate_endpoint_url,
+)
+
+_PROPAGATOR = TraceContextTextMapPropagator()
+
+
+def configure_opentelemetry(
+    *,
+    service_name: str = "dos-law-python-app",
+    otlp_endpoint: str | None = None,
+) -> tuple[TracerProvider, MeterProvider]:
+    """Configure official OpenTelemetry TracerProvider & MeterProvider over OTLP/HTTP."""
+    raw_endpoint = otlp_endpoint or os.environ.get(
+        "OTEL_EXPORTER_OTLP_ENDPOINT", DEFAULT_OTLP_ENDPOINT
+    )
+    safe_endpoint = validate_endpoint_url(
+        raw_endpoint, label="OTEL_EXPORTER_OTLP_ENDPOINT"
+    ).rstrip("/")
+    for suffix in ("/v1/traces", "/v1/metrics"):
+        if safe_endpoint.endswith(suffix):
+            safe_endpoint = safe_endpoint[: -len(suffix)]
+            break
+
+    resource = Resource.create(
+        {
+            "service.name": service_name,
+            "service.version": "0.17.0",
+        }
+    )
+
+    tracer_provider = TracerProvider(resource=resource)
+    tracer_provider.add_span_processor(
+        BatchSpanProcessor(OTLPSpanExporter(endpoint=f"{safe_endpoint}/v1/traces"))
+    )
+    trace.set_tracer_provider(tracer_provider)
+
+    metric_reader = PeriodicExportingMetricReader(
+        OTLPMetricExporter(endpoint=f"{safe_endpoint}/v1/metrics")
+    )
+    meter_provider = MeterProvider(resource=resource, metric_readers=[metric_reader])
+    metrics.set_meter_provider(meter_provider)
+
+    return tracer_provider, meter_provider
+
+
+def create_otel_sdk_transport(
+    *,
+    transport_kind: str = "rest",
+    tracer_name: str = "dos.law.otel.sdk",
+) -> Callable[[str, str, Mapping[str, str], bytes | None, float], Any]:
+    """Return a drop-in ``HttpTransport`` for ``dos_law.DosLawClient`` / ``DosLawMcpClient``.
+
+    Usage::
+
+        from dos_law import DosLawClient
+        from otel_sdk_adapter import configure_opentelemetry, create_otel_sdk_transport
+
+        configure_opentelemetry(service_name="vn-tax-copilot")
+        client = DosLawClient(
+            api_key=os.environ["DOS_API_KEY"],
+            base_url="https://api.dos.ai/v1/law",
+            transport=create_otel_sdk_transport(transport_kind="rest"),
+        )
+        pack = client.search_laws(query="hóa đơn điện tử", as_of_date="2025-12-31")
+    """
+    from dos_law.client import HttpResponse
+
+    tracer = trace.get_tracer(tracer_name, "0.17.0")
+    meter = metrics.get_meter(tracer_name, "0.17.0")
+
+    calls_counter = meter.create_counter("dos.law.calls", unit="1")
+    errors_counter = meter.create_counter("dos.law.errors", unit="1")
+    latency_histogram = meter.create_histogram("dos.law.latency", unit="ms")
+    insufficient_counter = meter.create_counter("dos.law.insufficient_evidence", unit="1")
+    risk_hold_counter = meter.create_counter("dos.law.risk_hold", unit="1")
+
+    def _transport(
+        method: str,
+        url: str,
+        headers: Mapping[str, str],
+        body: bytes | None,
+        timeout: float,
+    ) -> HttpResponse:
+        safe_url = validate_endpoint_url(url, label="dos_law_url")
+        parsed_url = urllib.parse.urlsplit(safe_url)
+        operation = _infer_operation(method, parsed_url.path, transport_kind, body)
+
+        metric_attrs = {
+            "dos.law.operation": operation,
+            "dos.law.transport": transport_kind,
+        }
+        start_perf = time.perf_counter()
+
+        with tracer.start_as_current_span(
+            f"dos.law.{operation}",
+            kind=SpanKind.CLIENT,
+            attributes={
+                "dos.law.operation": operation,
+                "dos.law.transport": transport_kind,
+                "http.request.method": method.upper(),
+                "url.path": redact_text(parsed_url.path),
+            },
+        ) as span:
+            outbound_headers = dict(headers)
+            # Propagates W3C traceparent / tracestate from the active OTel span
+            _PROPAGATOR.inject(outbound_headers)
+
+            req = urllib.request.Request(
+                safe_url, data=body, headers=outbound_headers, method=method
+            )
+            try:
+                try:
+                    with _NO_REDIRECT_OPENER.open(req, timeout=timeout) as resp:
+                        status_code = int(resp.status)
+                        resp_headers = {k.lower(): v for k, v in resp.headers.items()}
+                        resp_bytes = resp.read()
+                except urllib.error.HTTPError as exc:
+                    try:
+                        status_code = int(exc.code)
+                        resp_headers = {k.lower(): v for k, v in exc.headers.items()}
+                        resp_bytes = exc.read()
+                    finally:
+                        exc.close()
+
+                span.set_attribute("http.response.status_code", status_code)
+
+                insufficient_evidence = False
+                risk_hold = False
+                is_error = status_code >= 400
+                error_msg = f"HTTP {status_code}" if is_error else None
+
+                parsed_body = _parse_http_payload(
+                    resp_bytes, resp_headers.get("content-type", "")
+                )
+                if transport_kind == "mcp" and isinstance(parsed_body, Mapping):
+                    if "error" in parsed_body:
+                        is_error = True
+                        error_msg = _format_redacted_error(
+                            "MCP JSON-RPC error", parsed_body["error"]
+                        )
+                    else:
+                        unwrapped, is_tool_error = _unwrap_mcp_tool_result(parsed_body)
+                        sem_attrs, insufficient_evidence, risk_hold = (
+                            _extract_semantic_signals(unwrapped)
+                        )
+                        for k, v in sem_attrs.items():
+                            span.set_attribute(k, v)
+                        if is_tool_error:
+                            is_error = True
+                            error_msg = _format_redacted_error(
+                                "MCP tool returned isError=true", unwrapped
+                            )
+                else:
+                    sem_attrs, insufficient_evidence, risk_hold = (
+                        _extract_semantic_signals(parsed_body)
+                    )
+                    for k, v in sem_attrs.items():
+                        span.set_attribute(k, v)
+
+                if is_error:
+                    span.set_status(Status(StatusCode.ERROR, error_msg or f"HTTP {status_code}"))
+                    errors_counter.add(1, metric_attrs)
+                else:
+                    span.set_status(Status(StatusCode.OK))
+
+                if insufficient_evidence:
+                    insufficient_counter.add(1, metric_attrs)
+                if risk_hold:
+                    risk_hold_counter.add(1, metric_attrs)
+
+                return HttpResponse(
+                    status=status_code,
+                    headers=resp_headers,
+                    body=resp_bytes,
+                )
+            except Exception as exc:
+                span.set_status(
+                    Status(StatusCode.ERROR, redact_text(f"{type(exc).__name__}: {exc}"))
+                )
+                errors_counter.add(1, metric_attrs)
+                raise
+            finally:
+                elapsed_ms = (time.perf_counter() - start_perf) * 1000.0
+                calls_counter.add(1, metric_attrs)
+                latency_histogram.record(elapsed_ms, metric_attrs)
+
+    return _transport
