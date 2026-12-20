@@ -8,6 +8,7 @@ import urllib.parse
 from typing import Any, Mapping, get_args
 
 from dos_law import (
+    CATALOG_QUERY_MAX_LENGTH,
     DEFAULT_BASE_URL,
     DEFAULT_MCP_ENDPOINT,
     DEFAULT_MCP_URL,
@@ -663,6 +664,69 @@ class AsyncDosLawClientTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(pack["evidence"][0]["issuer"], "Chính phủ")
             self.assertIsNone(pack["evidence"][0]["issued_date"])
             self.assertEqual(pack["evidence"][0]["highlights"], [{"start": 3, "end": 15}])
+
+    async def test_browse_catalog_query_q_validation_and_degraded_round_trip(
+        self,
+    ) -> None:
+        captured_urls: list[str] = []
+
+        async def transport(
+            method: str,
+            url: str,
+            headers: Mapping[str, str],
+            body: bytes | None,
+            timeout: float,
+        ) -> HttpResponse:
+            captured_urls.append(url)
+            payload: BrowseCatalogOutput = {
+                "items": [],
+                "pagination": {
+                    "page": 1,
+                    "limit": 20,
+                    "total_items": 0,
+                    "total_pages": 0,
+                },
+                "facets": {
+                    "total_documents": 0,
+                    "counts_by_domain": [],
+                    "counts_by_doc_type": [],
+                },
+                "as_of_date": "2026-12-20",
+                "degraded": True,
+            }
+            return HttpResponse(
+                status=200,
+                headers={
+                    "content-type": "application/json",
+                    "cache-control": "no-store",
+                },
+                body=json.dumps(payload).encode("utf-8"),
+            )
+
+        async with AsyncDosLawClient("dos_sk_async_q", transport=transport) as client:
+            res = await client.browse_catalog(q="  hóa đơn điện tử  ", domain="tax")
+            self.assertIs(res.get("degraded"), True)
+            self.assertEqual(
+                urllib.parse.parse_qs(urllib.parse.urlparse(captured_urls[0]).query),
+                {"q": ["hóa đơn điện tử"], "domain": ["tax"]},
+            )
+
+            await client.browse_catalog(q="   \t  ")
+            self.assertEqual(captured_urls[1], "https://api.dos.ai/v1/law/catalog")
+
+            q_160 = "b" * CATALOG_QUERY_MAX_LENGTH
+            await client.browse_catalog(q=f" {q_160} ")
+            self.assertEqual(
+                urllib.parse.parse_qs(urllib.parse.urlparse(captured_urls[2]).query),
+                {"q": [q_160]},
+            )
+
+            calls_before_errors = len(captured_urls)
+            with self.assertRaisesRegex(ValueError, "160"):
+                await client.browse_catalog(q="b" * (CATALOG_QUERY_MAX_LENGTH + 1))
+            with self.assertRaisesRegex(ValueError, "string"):
+                await client.browse_catalog(q=42)  # type: ignore[arg-type]
+            self.assertEqual(len(captured_urls), calls_before_errors)
 
     async def test_browse_catalog_retries_429_503_and_handles_400(self) -> None:
         async_sleeps: list[float] = []

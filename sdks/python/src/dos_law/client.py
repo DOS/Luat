@@ -30,6 +30,7 @@ from .types import (
     BrowseCatalogSort,
     CASE_LAW_DOMAINS,
     CASE_LAW_STATUSES,
+    CATALOG_QUERY_MAX_LENGTH,
     CaseLawDomain,
     CaseLawPrecedentDetail,
     CaseLawSearchOutput,
@@ -232,8 +233,25 @@ def _build_search_laws_payload(
     return payload
 
 
+def _validate_catalog_query(q: str | None) -> str | None:
+    """Validate and trim optional GET /catalog q query parameter."""
+    if q is None:
+        return None
+    if not isinstance(q, str):
+        raise ValueError("q must be a string.")
+    cleaned = q.strip()
+    if not cleaned:
+        return None
+    if len(cleaned) > CATALOG_QUERY_MAX_LENGTH:
+        raise ValueError(
+            f"q must be at most {CATALOG_QUERY_MAX_LENGTH} characters after trimming."
+        )
+    return cleaned
+
+
 def _build_browse_catalog_query(
     *,
+    q: str | None = None,
     domain: str | None,
     doc_type: CatalogDocTypeInput | None,
     as_of_date: str | None,
@@ -247,8 +265,10 @@ def _build_browse_catalog_query(
     province: str | None,
 ) -> dict[str, Any]:
     """Build a validated query dict for GET /catalog."""
+    cleaned_q = _validate_catalog_query(q)
     cleaned_province = _validate_jurisdiction_filters(scope, province)
     return {
+        "q": cleaned_q,
         "domain": domain,
         "doc_type": doc_type,
         "as_of_date": as_of_date,
@@ -800,6 +820,7 @@ class DosLawClient:
     def browse_catalog(
         self,
         *,
+        q: str | None = None,
         domain: str | None = None,
         doc_type: CatalogDocTypeInput | None = None,
         as_of_date: str | None = None,
@@ -813,6 +834,7 @@ class DosLawClient:
         province: str | None = None,
     ) -> BrowseCatalogOutput:
         query = _build_browse_catalog_query(
+            q=q,
             domain=domain,
             doc_type=doc_type,
             as_of_date=as_of_date,

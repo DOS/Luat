@@ -8,6 +8,7 @@ from dos_law import (
     BrowseCatalogItem,
     BrowseCatalogOutput,
     BrowseCatalogSort,
+    CATALOG_QUERY_MAX_LENGTH,
     CatalogDocTypeInput,
     CatalogFacetBucket,
     CatalogFacets,
@@ -511,6 +512,95 @@ class DosLawClientTests(unittest.TestCase):
         client.browse_catalog(domain="enterprise", year=2020)
         partial_qs = urllib.parse.parse_qs(urllib.parse.urlparse(captured[2][1]).query)
         self.assertEqual(partial_qs, {"domain": ["enterprise"], "year": ["2020"]})
+
+    def test_browse_catalog_query_q_validation_and_degraded_round_trip(self) -> None:
+        self.assertEqual(CATALOG_QUERY_MAX_LENGTH, 160)
+        self.assertIn("CATALOG_QUERY_MAX_LENGTH", dos_law.__all__)
+        self.assertIn("q", BrowseCatalogInput.__annotations__)
+        self.assertIn("degraded", BrowseCatalogOutput.__annotations__)
+
+        captured_urls: list[str] = []
+        degraded_flag: list[bool | None] = [True]
+
+        def transport(
+            method: str,
+            url: str,
+            headers: Mapping[str, str],
+            body: bytes | None,
+            timeout: float,
+        ) -> HttpResponse:
+            captured_urls.append(url)
+            payload: BrowseCatalogOutput = {
+                "items": [],
+                "pagination": {
+                    "page": 1,
+                    "limit": 20,
+                    "total_items": 0,
+                    "total_pages": 0,
+                },
+                "facets": {
+                    "total_documents": 0,
+                    "counts_by_domain": [],
+                    "counts_by_doc_type": [],
+                },
+                "as_of_date": "2026-12-20",
+            }
+            if degraded_flag[0] is not None:
+                payload["degraded"] = degraded_flag[0]
+            headers_out = {"content-type": "application/json"}
+            if degraded_flag[0] is True:
+                headers_out["cache-control"] = "no-store"
+            return HttpResponse(
+                status=200,
+                headers=headers_out,
+                body=json.dumps(payload).encode("utf-8"),
+            )
+
+        client = DosLawClient("dos_sk_catalog_q", transport=transport)
+
+        # 1. Trimmed q forwarded with URL encoding + degraded=True round-trip
+        q_input: BrowseCatalogInput = {
+            "q": "  Nghị định 123/2020 & Luật = 100%  ",
+            "domain": "tax",
+        }
+        res_degraded = client.browse_catalog(**q_input)
+        self.assertIs(res_degraded.get("degraded"), True)
+        parsed = urllib.parse.urlparse(captured_urls[0])
+        self.assertEqual(
+            urllib.parse.parse_qs(parsed.query),
+            {"q": ["Nghị định 123/2020 & Luật = 100%"], "domain": ["tax"]},
+        )
+
+        # 2. Whitespace-only or empty q cleanly omitted (does NOT raise)
+        degraded_flag[0] = False
+        res_blank = client.browse_catalog(q="   \t\n  ")
+        self.assertIs(res_blank.get("degraded"), False)
+        self.assertEqual(captured_urls[1], "https://api.dos.ai/v1/law/catalog")
+
+        degraded_flag[0] = None
+        res_empty = client.browse_catalog(q="", domain="tax")
+        self.assertNotIn("degraded", res_empty)
+        self.assertEqual(
+            urllib.parse.parse_qs(urllib.parse.urlparse(captured_urls[2]).query),
+            {"domain": ["tax"]},
+        )
+
+        # 3. Exact 160-char trimmed boundary passes
+        q_160 = "a" * CATALOG_QUERY_MAX_LENGTH
+        client.browse_catalog(q=f"  {q_160}  ")
+        self.assertEqual(
+            urllib.parse.parse_qs(urllib.parse.urlparse(captured_urls[3]).query),
+            {"q": [q_160]},
+        )
+
+        # 4. 161-char trimmed query or non-string raises ValueError with zero HTTP calls
+        calls_before_errors = len(captured_urls)
+        with self.assertRaisesRegex(ValueError, "160"):
+            client.browse_catalog(q="a" * (CATALOG_QUERY_MAX_LENGTH + 1))
+        for invalid_q in (123, True, ["thuế"], {"q": "thuế"}):
+            with self.assertRaisesRegex(ValueError, "string"):
+                client.browse_catalog(q=invalid_q)  # type: ignore[arg-type]
+        self.assertEqual(len(captured_urls), calls_before_errors)
 
     def test_browse_catalog_retries_429_503_and_handles_400(self) -> None:
         sleeps: list[float] = []

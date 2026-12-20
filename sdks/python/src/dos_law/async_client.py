@@ -383,6 +383,7 @@ class AsyncDosLawClient(_AsyncHttpBase):
     async def browse_catalog(
         self,
         *,
+        q: str | None = None,
         domain: str | None = None,
         doc_type: CatalogDocTypeInput | None = None,
         as_of_date: str | None = None,
@@ -396,6 +397,7 @@ class AsyncDosLawClient(_AsyncHttpBase):
         province: str | None = None,
     ) -> BrowseCatalogOutput:
         query = _build_browse_catalog_query(
+            q=q,
             domain=domain,
             doc_type=doc_type,
             as_of_date=as_of_date,

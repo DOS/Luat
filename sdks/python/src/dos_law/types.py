@@ -350,7 +350,11 @@ CatalogDocTypeInput = Literal[
 ]
 
 
+CATALOG_QUERY_MAX_LENGTH = 160
+
+
 class BrowseCatalogInput(TypedDict):
+    q: NotRequired[str]
     domain: NotRequired[str]
     doc_type: NotRequired[CatalogDocTypeInput]
     as_of_date: NotRequired[str]
@@ -408,6 +412,7 @@ class BrowseCatalogOutput(TypedDict):
     pagination: CatalogPagination
     facets: CatalogFacets
     as_of_date: str
+    degraded: NotRequired[bool]
 
 
 CaseLawStatus = Literal["active", "superseded", "revoked"]
