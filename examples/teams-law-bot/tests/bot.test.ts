@@ -4,6 +4,8 @@ import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import test from "node:test";
 import type {
+  BrowseCatalogInput,
+  BrowseCatalogOutput,
   CheckEffectivenessResponse,
   DosLawApiError as DosLawApiErrorType,
   EvidencePack,
@@ -13,10 +15,12 @@ import type {
   WebhookEvent,
 } from "@dos.ai/law";
 import {
+  CATALOG_QUERY_MAX_LENGTH,
   executeLawCommand,
   isValidCuratedTemplateId,
   isValidIsoDate,
   isValidTemplateId,
+  parseCatalogArgs,
   parseCitationInput,
   parseLawCommand,
   redactSecrets,
@@ -198,9 +202,65 @@ function makeTemplatesListResponse(
   };
 }
 
+function makeBrowseCatalogOutput(
+  overrides?: Partial<BrowseCatalogOutput>
+): BrowseCatalogOutput {
+  return {
+    items: [
+      {
+        doc_uri: "vn/nd/2020/123-nd-cp",
+        doc_number: "123/2020/NĐ-CP",
+        title: "Nghị định quy định về hóa đơn, chứng từ",
+        doc_type: "nd",
+        doc_type_label: "Nghị định",
+        issuer: "Chính phủ",
+        issued_date: "2020-10-19",
+        effective_date: "2022-07-01",
+        domains: ["thue", "ke-toan"],
+        effectiveness_status: "effective",
+        official_url:
+          "https://vanban.chinhphu.vn/default.aspx?pageid=27160&docid=201371",
+        quality_tier: "gold",
+      },
+      {
+        doc_uri: "vn/vbhn/2024/05-vbhn-btc",
+        doc_number: "05/VBHN-BTC",
+        title: "Văn bản hợp nhất hướng dẫn về hóa đơn điện tử",
+        doc_type: "vbhn",
+        doc_type_label: "Văn bản hợp nhất",
+        issuer: "Bộ Tài chính",
+        issued_date: "2024-03-15",
+        effective_date: "2024-03-15",
+        domains: ["thue"],
+        effectiveness_status: "effective",
+        official_url: "javascript:alert(1)",
+        quality_tier: "silver",
+      },
+    ],
+    pagination: {
+      page: 1,
+      limit: 5,
+      total_items: 2,
+      total_pages: 1,
+    },
+    facets: {
+      total_documents: 2,
+      counts_by_domain: [{ key: "thue", label: "Thuế", count: 2 }],
+      counts_by_doc_type: [
+        { key: "nd", label: "Nghị định", count: 1 },
+        { key: "vbhn", label: "Văn bản hợp nhất", count: 1 },
+      ],
+    },
+    as_of_date: "2026-12-20",
+    ...overrides,
+  };
+}
+
 function createMockLawClient(partial?: Partial<LawApiClient>): LawApiClient {
   return {
     searchLaws: partial?.searchLaws ?? (async () => makeEvidencePack()),
+    browseCatalog:
+      partial?.browseCatalog ?? (async () => makeBrowseCatalogOutput()),
     checkEffectiveness:
       partial?.checkEffectiveness ?? (async () => makeEffectivenessResponse()),
     verifyCitation:
@@ -1278,6 +1338,167 @@ test("Teams /bieumau & /hopdong Adaptive Card v1.4 commands, gov URL sanitizatio
         "https://api.dos.ai/v1/law/templates/curated:hop-dong-lao-dong/docx"
       )
     );
+  } finally {
+    await new Promise<void>((r) => server.close(() => r()));
+  }
+});
+
+test("Teams /danhmuc: parses q (1..160) & inline filters, rejects >160 before HTTP call, renders Adaptive Card v1.4 VBHN notice & degraded warning callout", async () => {
+  // 1. Command parsing
+  assert.deepEqual(
+    parseLawCommand("/danhmuc hóa đơn domain:thue loai:nd nam:2020", {
+      requireSlash: true,
+    }),
+    {
+      command: "danhmuc",
+      args: "hóa đơn domain:thue loai:nd nam:2020",
+      recognized: true,
+    }
+  );
+  assert.deepEqual(
+    parseLawCommand("/luat danhmuc thuế GTGT", { requireSlash: true }),
+    {
+      command: "danhmuc",
+      args: "thuế GTGT",
+      recognized: true,
+    }
+  );
+
+  // 2. Exact 160-char trimmed q passes; >160 rejected BEFORE HTTP call
+  const parsed160 = parseCatalogArgs(`  ${"a".repeat(CATALOG_QUERY_MAX_LENGTH)}  `);
+  assert.equal(parsed160.ok, true);
+  if (parsed160.ok) {
+    assert.equal(parsed160.value.q?.length, 160);
+  }
+
+  let catalogCalls = 0;
+  let lastParams: BrowseCatalogInput | undefined;
+  const mockClient = createMockLawClient({
+    browseCatalog: async (params) => {
+      catalogCalls += 1;
+      lastParams = params;
+      return makeBrowseCatalogOutput({
+        degraded: params?.q?.includes("degraded") ? true : false,
+      });
+    },
+  });
+
+  const overLimitOutcome = await executeLawCommand(
+    { command: "danhmuc", args: "a".repeat(161), recognized: true },
+    { lawClient: mockClient, getTodayIsoDate: () => "2026-12-20" }
+  );
+  assert.equal(overLimitOutcome.kind, "invalid_catalog_query");
+  assert.equal(catalogCalls, 0, "Oversized q (>160) must be rejected before HTTP call");
+  const overLimitCard = renderTeamsCommandCard(overLimitOutcome);
+  assert.equal(overLimitCard.attachments[0].content.version, "1.4");
+  assert.ok(JSON.stringify(overLimitCard).includes("160"));
+
+  // Invalid inline filters rejected before HTTP call
+  for (const badArgs of [
+    "hóa đơn nam:abcd",
+    "hóa đơn nam:1800",
+    "hóa đơn loai:invalid_doc_type",
+    "hóa đơn domain:bad/slug",
+  ]) {
+    const badOutcome = await executeLawCommand(
+      { command: "danhmuc", args: badArgs, recognized: true },
+      { lawClient: mockClient, getTodayIsoDate: () => "2026-12-20" }
+    );
+    assert.equal(badOutcome.kind, "invalid_catalog_filter");
+  }
+  assert.equal(catalogCalls, 0, "Invalid filters must be rejected before HTTP call");
+
+  // Empty args returns usage
+  const emptyOutcome = await executeLawCommand(
+    { command: "danhmuc", args: "   ", recognized: true },
+    { lawClient: mockClient, getTodayIsoDate: () => "2026-12-20" }
+  );
+  assert.equal(emptyOutcome.kind, "usage");
+  assert.equal(catalogCalls, 0);
+
+  // 3. Normal catalog search with inline filters + VBHN notice + safe official URLs
+  const normalOutcome = await executeLawCommand(
+    {
+      command: "danhmuc",
+      args: "  hóa đơn điện tử   domain:THUE loai:ND nam:2020  ",
+      recognized: true,
+    },
+    { lawClient: mockClient, getTodayIsoDate: () => "2026-12-20" }
+  );
+  assert.equal(catalogCalls, 1);
+  assert.deepEqual(lastParams, {
+    q: "hóa đơn điện tử",
+    domain: "thue",
+    doc_type: "nd",
+    year: 2020,
+    as_of_date: "2026-12-20",
+    limit: 5,
+  });
+  assert.equal(normalOutcome.kind, "catalog");
+
+  const normalCard = renderTeamsCommandCard(normalOutcome);
+  assert.equal(normalCard.attachments[0].content.version, "1.4");
+  const normalJson = JSON.stringify(normalCard);
+  assert.ok(normalJson.includes("123/2020/NĐ-CP"));
+  assert.ok(normalJson.includes("https://vanban.chinhphu.vn/default.aspx?pageid=27160&docid=201371"));
+  assert.ok(!normalJson.includes("javascript:alert"), "Unsafe official_url must be stripped");
+  assert.ok(normalJson.includes("Văn bản hợp nhất (VBHN)"), "VBHN non-operative notice must be rendered");
+  assert.ok(!normalJson.includes("Cache-Control: no-store"), "Non-degraded card must not show degraded banner");
+
+  // 4. Degraded catalog response renders prominent Adaptive Card v1.4 warning callout (Cache-Control: no-store)
+  const degradedOutcome = await executeLawCommand(
+    { command: "danhmuc", args: "hóa đơn degraded", recognized: true },
+    { lawClient: mockClient, getTodayIsoDate: () => "2026-12-20" }
+  );
+  assert.equal(degradedOutcome.kind, "catalog");
+  const degradedCard = renderTeamsCommandCard(degradedOutcome);
+  const degradedJson = JSON.stringify(degradedCard);
+  assert.ok(degradedJson.includes("Cache-Control: no-store"));
+  assert.ok(degradedJson.includes("Cảnh báo suy giảm dữ liệu"));
+
+  // 5. /help includes /danhmuc
+  const helpCard = renderTeamsCommandCard({ kind: "help" });
+  assert.ok(JSON.stringify(helpCard).includes("/danhmuc"));
+
+  // 6. End-to-end signed HTTP Outgoing Webhook test for /danhmuc (degraded + oversized q)
+  const nowSec = 1_765_800_000;
+  const server = createServer(
+    createTeamsBotServerHandler({
+      dosLegalWebhookSecret: FAKE_LEGAL_WATCH_SECRET,
+      verifyWebhookSignature,
+      teamsOutgoingHmacSecret: FAKE_TEAMS_HMAC_SECRET,
+      lawClient: mockClient,
+      apiBaseUrl: "https://api.dos.ai/v1/law",
+      nowSeconds: () => nowSec,
+      getTodayIsoDate: () => "2026-12-20",
+    })
+  );
+  await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
+  try {
+    const port = (server.address() as AddressInfo).port;
+    const body = JSON.stringify({
+      type: "message",
+      id: "msg-danhmuc-1",
+      timestamp: new Date(nowSec * 1000).toISOString(),
+      text: "<at>LuatBot</at> /danhmuc hóa đơn degraded domain:thue loai:nd nam:2020",
+      entities: [{ type: "mention", text: "<at>LuatBot</at>" }],
+    });
+    const auth = computeTeamsHmacSignature({
+      hmacSecretBase64: FAKE_TEAMS_HMAC_SECRET,
+      rawBody: body,
+    });
+    const res = await fetch(`http://127.0.0.1:${port}/teams/messages`, {
+      method: "POST",
+      headers: { "content-type": "application/json", authorization: auth },
+      body,
+    });
+    assert.equal(res.status, 200);
+    const payload = (await res.json()) as TeamsMessagePayload;
+    assert.equal(payload.attachments[0].contentType, ADAPTIVE_CARD_CONTENT_TYPE);
+    assert.equal(payload.attachments[0].content.version, "1.4");
+    const serialized = JSON.stringify(payload);
+    assert.ok(serialized.includes("Cache-Control: no-store"));
+    assert.ok(serialized.includes("123/2020/NĐ-CP"));
   } finally {
     await new Promise<void>((r) => server.close(() => r()));
   }
