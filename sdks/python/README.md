@@ -152,6 +152,11 @@ dos-law-check init gemini-cli --write ~/.gemini/settings.json --force
 # Bridge stdio-only MCP clients to Streamable HTTP (https://api.dos.ai/mcp/law)
 DOS_API_KEY="dos_sk_..." dos-law-check mcp-proxy [--endpoint https://api.dos.ai/mcp/law] [--api-key-env DOS_API_KEY] [--timeout-ms 30000]
 
+# End-to-end MCP 2025-03-26 tool tester (handshake, 14-tool discovery, and safe smoke calls)
+# Works completely offline with --mock (ephemeral loopback server, no API key required)
+dos-law-check mcp-test --mock --all --json
+DOS_API_KEY="dos_sk_..." dos-law-check mcp-test --tool check_effectiveness --args '{"doc_uri_or_node_uri":"vn/nd/2020/123-nd-cp/art-10","as_of_date":"2026-01-01"}' --json
+
 # Check REST OpenAPI discovery + authenticated search
 dos-law-check rest-check --query "hóa đơn điện tử" --json
 
