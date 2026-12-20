@@ -1261,7 +1261,7 @@
     return container;
   }
 
-  // --- Render 11 MCP Tools ---
+  // --- Render MCP Tools ---
   function renderMcpTools() {
     const listEl = document.getElementById("mcp-tools-list");
     const statusEl = document.getElementById("mcp-status");
@@ -1608,10 +1608,10 @@
           "# Tìm kiếm pháp luật nhanh / Search Vietnamese laws via CLI",
           'DOS_API_KEY="dos_sk_..." npx --package @dos.ai/law dos-law-check search "hóa đơn điện tử" --as-of 2026-01-01 --limit 5',
           "",
-          "# Tra cứu biểu mẫu pháp lý chính thức / Search official legal templates",
-          'DOS_API_KEY="dos_sk_..." npx --package @dos.ai/law dos-law-check templates --q "đăng ký doanh nghiệp" --status valid',
+          "# Tra cứu biểu mẫu pháp lý chính thức (v0.21.0+) / Search official legal templates (v0.21.0+)",
+          'DOS_API_KEY="dos_sk_..." npx --package @dos.ai/law dos-law-check templates --query "đăng ký doanh nghiệp" --status valid',
           "",
-          "# Tra cứu Án lệ TANDTC / Search Supreme People's Court precedents",
+          "# Tra cứu Án lệ TANDTC (v0.21.0+) / Search Supreme People's Court precedents (v0.21.0+)",
           'DOS_API_KEY="dos_sk_..." npx --package @dos.ai/law dos-law-check precedents --domain dan-su --status active',
           "",
           "# Sinh hoặc gộp cấu hình cục bộ / Init or merge local config",
@@ -2451,8 +2451,9 @@
       `curl -sS "https://api.dos.ai/v1/law/templates/${encodeURIComponent(res.normalized)}" \\`,
       '  -H "Authorization: Bearer ${DOS_API_KEY}"',
       "",
-      "# CLI: dos-law-check templates",
+      "# CLI (v0.21.0+): dos-law-check templates",
       `DOS_API_KEY="dos_sk_..." npx --package @dos.ai/law dos-law-check templates --id ${JSON.stringify(res.normalized)}`,
+      `npx --package @dos.ai/law dos-law-check templates --validate-id ${JSON.stringify(res.normalized)}`,
     ].join("\n");
 
     outEl.append(

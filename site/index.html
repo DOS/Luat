@@ -35,7 +35,7 @@
     <meta property="og:title" content="DOS/Luat — Vietnamese Legal Intelligence &amp; MCP {{MCP_PROTOCOL_VERSION}}" />
     <meta
       property="og:description"
-      content="Bilingual open-ecosystem developer portal for Luat.app &amp; api.dos.ai: {{MCP_TOOLS_TOTAL}} MCP tools, {{REST_OPS_TOTAL}} REST v1 endpoints across {{REST_PATHS_TOTAL}} paths, 7 zero-dependency SDKs, {{SKILLS_TOTAL}} Agent Skills, and llms.txt."
+      content="Bilingual open-ecosystem developer portal for Luat.app &amp; api.dos.ai: {{MCP_TOOLS_TOTAL}} MCP tools, {{REST_OPS_TOTAL}} REST v1 endpoints across {{REST_PATHS_TOTAL}} paths, TypeScript/Python/Go/PHP/.NET/Java/Rust SDKs, {{SKILLS_TOTAL}} Agent Skills, and llms.txt."
     />
     <meta property="og:url" content="https://dos.github.io/Luat/" />
     <meta property="og:image" content="https://dos.github.io/Luat/favicon.svg" />
@@ -225,25 +225,25 @@
 
             <article class="track-card">
               <div class="track-header">
-                <h3 data-i18n="trackLocalTitle">Hướng B — Cấu hình CLI &amp; IDE cục bộ (13 mẫu trực tiếp từ mcp/configs/*)</h3>
-                <span class="badge" data-i18n="badgeLocalConfig">13 cấu hình chuẩn</span>
+                <h3 data-i18n="trackLocalTitle">Hướng B — Cấu hình CLI &amp; IDE cục bộ ({{LOCAL_CONFIGS_TOTAL}} mẫu trực tiếp từ mcp/configs/*)</h3>
+                <span class="badge" data-i18n="badgeLocalConfig">{{LOCAL_CONFIGS_TOTAL}} cấu hình chuẩn</span>
               </div>
               <p class="track-desc" data-i18n="trackLocalDesc">
                 Chọn công cụ lập trình của bạn để xem đúng tệp cấu hình từ <code>mcp/configs/</code> và lệnh khởi tạo không ghi đè dữ liệu hiện có bằng <code>dos-law-check init</code>.
               </p>
 
               <div id="local-configs-mount">
-                <noscript>Bật JavaScript để chuyển đổi tương tác giữa 13 cấu hình CLI/IDE.</noscript>
+                <noscript>Bật JavaScript để chuyển đổi tương tác giữa {{LOCAL_CONFIGS_TOTAL}} cấu hình CLI/IDE.</noscript>
               </div>
             </article>
 
             <article class="track-card">
               <div class="track-header">
                 <h3 data-i18n="trackGptTitle">Hướng C — ChatGPT Custom GPT Actions (OpenAPI 3.1.0 rút gọn)</h3>
-                <span class="badge badge-free" data-i18n="badgeReadOnly10">● 10 thao tác chỉ đọc</span>
+                <span class="badge badge-free" data-i18n="badgeReadOnly10">● {{CUSTOM_GPT_OPS_TOTAL}} thao tác chỉ đọc</span>
               </div>
               <p class="track-desc" data-i18n="trackGptDesc">
-                Dành riêng cho GPT Builder: schema rút gọn từ <code>connectors/chatgpt/openapi-custom-gpt.json</code> với toàn bộ 10 thao tác chỉ đọc (<code>x-openai-isConsequential: false</code>, tuyệt đối không chứa <code>tenant_org_id</code>).
+                Dành riêng cho GPT Builder: schema rút gọn từ <code>connectors/chatgpt/openapi-custom-gpt.json</code> với toàn bộ {{CUSTOM_GPT_OPS_TOTAL}} thao tác chỉ đọc (<code>x-openai-isConsequential: false</code>, tuyệt đối không chứa <code>tenant_org_id</code>).
               </p>
 
               <div class="hero-actions">
@@ -352,7 +352,7 @@
           <div id="quickstart-mount"></div>
 
           <div class="errors-block">
-            <h3 data-i18n="errorsTitle">13 mã lỗi chuẩn (LawErrorCode) &amp; xử lý HTTP Gateway</h3>
+            <h3 data-i18n="errorsTitle">{{ERROR_CODES_TOTAL}} mã lỗi chuẩn (LawErrorCode) &amp; xử lý HTTP Gateway</h3>
             <p class="catalog-desc" data-i18n="errorsLead">
               Khi gặp <code>402 Payment Required</code>, <code>429 Too Many Requests</code> hoặc <code>503 Service Unavailable</code>, luôn kiểm tra header <code>Retry-After</code> và lưu lại <code>X-Request-Id</code> để đối chiếu.
             </p>
