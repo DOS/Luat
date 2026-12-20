@@ -63,6 +63,7 @@ class _MockServerState:
             "counts_by_domain": [{"key": "tax", "label": "Thuế", "count": 1}],
             "counts_by_doc_type": [{"key": "nd", "label": "Nghị định", "count": 1}],
         }
+        self.catalog_degraded: bool | None = None
         self.search_evidence: list[dict[str, Any]] = [
             {
                 "node_uri": "vn/nd/2020/123-nd-cp/art-10/cl-2",
@@ -167,20 +168,23 @@ def _start_mock_server(
                     return
                 qs = urllib.parse.parse_qs(parsed.query)
                 state.catalog_queries.append(qs)
-                self._send_json(
-                    200,
-                    {
-                        "items": state.catalog_items,
-                        "pagination": {
-                            "page": int(qs.get("page", ["1"])[0]),
-                            "limit": int(qs.get("limit", ["20"])[0]),
-                            "total_items": len(state.catalog_items),
-                            "total_pages": 1,
-                        },
-                        "facets": state.catalog_facets,
-                        "as_of_date": qs.get("as_of_date", ["2026-12-12"])[0],
+                payload: dict[str, Any] = {
+                    "items": state.catalog_items,
+                    "pagination": {
+                        "page": int(qs.get("page", ["1"])[0]),
+                        "limit": int(qs.get("limit", ["20"])[0]),
+                        "total_items": len(state.catalog_items),
+                        "total_pages": 1,
                     },
-                )
+                    "facets": state.catalog_facets,
+                    "as_of_date": qs.get("as_of_date", ["2026-12-12"])[0],
+                }
+                extra_headers: dict[str, str] | None = None
+                if state.catalog_degraded is not None:
+                    payload["degraded"] = state.catalog_degraded
+                if state.catalog_degraded is True:
+                    extra_headers = {"Cache-Control": "no-store"}
+                self._send_json(200, payload, extra_headers=extra_headers)
                 return
 
             self._send_json(404, {"error": "not_found"})
@@ -758,6 +762,142 @@ class RestCheckCatalogSearchTests(unittest.TestCase):
             )
             self.assertEqual(code_bad_page, 1)
             self.assertIn("--page", err_bad_page)
+        finally:
+            server.shutdown()
+            server.server_close()
+
+    def test_catalog_subcommand_query_q_flags_validation_and_degraded_warning(
+        self,
+    ) -> None:
+        api_key = "dos_sk_" + "catalog_q_secret_12345"
+        server, state, base_url = _start_mock_server(api_key)
+        try:
+            # 1. Positional [query], --q, and --query all trim and forward q
+            code_pos, out_pos, err_pos = _run_captured(
+                ["catalog", "  Nghị định 123  ", "--base-url", base_url, "--json"],
+                env={"DOS_API_KEY": api_key},
+            )
+            self.assertEqual(code_pos, 0, err_pos)
+            self.assertEqual(state.catalog_queries[-1], {"q": ["Nghị định 123"]})
+            self.assertNotIn("Warning:", out_pos + err_pos)
+
+            code_q, _, err_q = _run_captured(
+                ["catalog", "--q", "  hóa đơn  ", "--base-url", base_url],
+                env={"DOS_API_KEY": api_key},
+            )
+            self.assertEqual(code_q, 0, err_q)
+            self.assertEqual(state.catalog_queries[-1], {"q": ["hóa đơn"]})
+
+            code_query, _, err_query = _run_captured(
+                ["catalog", "--query", "thuế GTGT", "--base-url", base_url],
+                env={"DOS_API_KEY": api_key},
+            )
+            self.assertEqual(code_query, 0, err_query)
+            self.assertEqual(state.catalog_queries[-1], {"q": ["thuế GTGT"]})
+
+            # Identical trimmed values across positional and --q are non-conflicting
+            code_same, _, err_same = _run_captured(
+                [
+                    "catalog",
+                    "thuế",
+                    "--q",
+                    "  thuế  ",
+                    "--base-url",
+                    base_url,
+                ],
+                env={"DOS_API_KEY": api_key},
+            )
+            self.assertEqual(code_same, 0, err_same)
+            self.assertEqual(state.catalog_queries[-1], {"q": ["thuế"]})
+
+            # Whitespace-only query cleanly omits q from query string
+            code_blank, _, err_blank = _run_captured(
+                ["catalog", "--q", "   ", "--base-url", base_url],
+                env={"DOS_API_KEY": api_key},
+            )
+            self.assertEqual(code_blank, 0, err_blank)
+            self.assertEqual(state.catalog_queries[-1], {})
+
+            # Exact 160-char boundary passes
+            q_160 = "x" * dos_law.CATALOG_QUERY_MAX_LENGTH
+            code_160, _, err_160 = _run_captured(
+                ["catalog", f" {q_160} ", "--base-url", base_url],
+                env={"DOS_API_KEY": api_key},
+            )
+            self.assertEqual(code_160, 0, err_160)
+            self.assertEqual(state.catalog_queries[-1], {"q": [q_160]})
+
+            # 2. Conflicting values and >160 chars fail with exit 2 and zero HTTP calls
+            queries_before_err = len(state.catalog_queries)
+            for bad_argv in (
+                ["catalog", "foo", "--q", "bar", "--base-url", base_url],
+                ["catalog", "foo", "--query", "bar", "--base-url", base_url],
+                ["catalog", "--q", "foo", "--query", "bar", "--base-url", base_url],
+                ["catalog", "--q", "foo", "--q", "bar", "--base-url", base_url],
+                ["catalog", "foo", "--q", "   ", "--base-url", base_url],
+                [
+                    "catalog",
+                    "--q",
+                    "x" * (dos_law.CATALOG_QUERY_MAX_LENGTH + 1),
+                    "--base-url",
+                    base_url,
+                ],
+                [
+                    "catalog",
+                    "x" * (dos_law.CATALOG_QUERY_MAX_LENGTH + 1),
+                    "--base-url",
+                    base_url,
+                ],
+            ):
+                code_err, out_err, err_msg = _run_captured(
+                    bad_argv, env={"DOS_API_KEY": api_key}
+                )
+                self.assertEqual(code_err, 2, f"Expected exit 2 for {bad_argv}: {err_msg}")
+                self.assertEqual(out_err, "")
+                self.assertTrue(err_msg.strip(), bad_argv)
+            self.assertEqual(len(state.catalog_queries), queries_before_err)
+
+            # 3. Degraded mode warning in human output, pure JSON in --json mode
+            state.catalog_degraded = True
+            code_deg_txt, out_deg_txt, err_deg_txt = _run_captured(
+                ["catalog", "--q", "thuế", "--base-url", base_url],
+                env={"DOS_API_KEY": api_key},
+            )
+            self.assertEqual(code_deg_txt, 0, err_deg_txt)
+            self.assertIn(
+                "Warning: catalog response is degraded (partial/fallback results; Cache-Control: no-store).",
+                out_deg_txt,
+            )
+            self.assertIn("123/2020/ND-CP", out_deg_txt)
+
+            code_deg_json, out_deg_json, err_deg_json = _run_captured(
+                ["catalog", "--q", "thuế", "--base-url", base_url, "--json"],
+                env={"DOS_API_KEY": api_key},
+            )
+            self.assertEqual(code_deg_json, 0, err_deg_json)
+            self.assertEqual(err_deg_json, "")
+            parsed_deg = json.loads(out_deg_json)
+            self.assertIs(parsed_deg["degraded"], True)
+            self.assertNotIn("Warning:", out_deg_json)
+
+            # Degraded warning still shown when items list is empty
+            state.catalog_items = []
+            code_deg_empty, out_deg_empty, err_deg_empty = _run_captured(
+                ["catalog", "--base-url", base_url],
+                env={"DOS_API_KEY": api_key},
+            )
+            self.assertEqual(code_deg_empty, 0, err_deg_empty)
+            self.assertIn("Warning: catalog response is degraded", out_deg_empty)
+            self.assertIn("No documents matched the catalog filters.", out_deg_empty)
+
+            # Non-degraded human output does not print warning
+            state.catalog_degraded = False
+            code_ok_txt, out_ok_txt, _ = _run_captured(
+                ["catalog", "--base-url", base_url],
+                env={"DOS_API_KEY": api_key},
+            )
+            self.assertEqual(code_ok_txt, 0)
+            self.assertNotIn("Warning: catalog response is degraded", out_ok_txt)
         finally:
             server.shutdown()
             server.server_close()

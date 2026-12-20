@@ -36,6 +36,7 @@ from .client import (
 from .types import (
     CASE_LAW_DOMAINS,
     CASE_LAW_STATUSES,
+    CATALOG_QUERY_MAX_LENGTH,
     TEMPLATE_SOURCE_FILTERS,
     TEMPLATE_STATUS_FILTERS,
     CatalogDocTypeInput,
@@ -1023,6 +1024,45 @@ def _format_facet_buckets(buckets: Any) -> str | None:
     return ", ".join(parts) if parts else None
 
 
+def _resolve_catalog_query_arg(
+    positional: str | None,
+    q_values: Sequence[str] | None,
+    query_values: Sequence[str] | None,
+    *,
+    stderr: TextIO,
+    redact: Callable[[str], str],
+) -> tuple[bool, str | None]:
+    """Validate optional catalog search query across positional [query], --q, and --query."""
+    supplied: list[str] = []
+    if positional is not None:
+        supplied.append(positional)
+    if q_values:
+        supplied.extend(q_values)
+    if query_values:
+        supplied.extend(query_values)
+    if not supplied:
+        return True, None
+    normalized = [val.strip() for val in supplied]
+    if len(set(normalized)) > 1:
+        _emit_line(
+            stderr,
+            "Error: conflicting catalog query values supplied across positional [query], --q, and --query.",
+            redact,
+        )
+        return False, None
+    cleaned = normalized[0]
+    if not cleaned:
+        return True, None
+    if len(cleaned) > CATALOG_QUERY_MAX_LENGTH:
+        _emit_line(
+            stderr,
+            f"Error: catalog query must be at most {CATALOG_QUERY_MAX_LENGTH} characters after trimming.",
+            redact,
+        )
+        return False, None
+    return True, cleaned
+
+
 def _handle_catalog(args: argparse.Namespace, runtime: CliRuntime) -> int:
     raw_api_key, _, _ = _resolve_api_key(
         explicit_api_key=args.api_key,
@@ -1031,6 +1071,15 @@ def _handle_catalog(args: argparse.Namespace, runtime: CliRuntime) -> int:
     )
     redact = create_redactor(raw_api_key)
 
+    ok_query, cleaned_q = _resolve_catalog_query_arg(
+        args.query,
+        args.q_flag,
+        args.query_flag,
+        stderr=runtime.stderr,
+        redact=redact,
+    )
+    if not ok_query:
+        return 2
     ok_jurisdiction, province = _resolve_cli_jurisdiction_filters(
         args.scope, args.province, runtime.stderr, redact
     )
@@ -1069,6 +1118,7 @@ def _handle_catalog(args: argparse.Namespace, runtime: CliRuntime) -> int:
             transport=effective_transport,
         )
         output = client.browse_catalog(
+            q=cleaned_q,
             domain=args.domain,
             doc_type=args.doc_type,
             as_of_date=args.as_of_date,
@@ -1120,6 +1170,12 @@ def _handle_catalog(args: argparse.Namespace, runtime: CliRuntime) -> int:
         f"Catalog (as of {as_of or 'latest'}) — page {page}/{total_pages} ({total_items} total)",
         redact,
     )
+    if isinstance(output, Mapping) and output.get("degraded") is True:
+        _emit_line(
+            runtime.stdout,
+            "Warning: catalog response is degraded (partial/fallback results; Cache-Control: no-store).",
+            redact,
+        )
     if isinstance(facets, Mapping):
         scopes_summary = _format_facet_buckets(facets.get("counts_by_scope"))
         if scopes_summary:
@@ -2883,6 +2939,32 @@ def build_parser() -> argparse.ArgumentParser:
     p_catalog = subparsers.add_parser(
         "catalog",
         help="Browse legal document catalog via GET /catalog.",
+    )
+    p_catalog.add_argument(
+        "query",
+        nargs="?",
+        default=None,
+        help=(
+            f"Optional catalog search query (max {CATALOG_QUERY_MAX_LENGTH} chars; "
+            "alternative to --q / --query)."
+        ),
+    )
+    p_catalog.add_argument(
+        "--q",
+        dest="q_flag",
+        action="append",
+        default=None,
+        help=(
+            f"Optional catalog search query (max {CATALOG_QUERY_MAX_LENGTH} chars; "
+            "alias for --query)."
+        ),
+    )
+    p_catalog.add_argument(
+        "--query",
+        dest="query_flag",
+        action="append",
+        default=None,
+        help=f"Optional catalog search query (max {CATALOG_QUERY_MAX_LENGTH} chars).",
     )
     p_catalog.add_argument("--domain", default=None, help="Legal domain filter slug.")
     p_catalog.add_argument(
