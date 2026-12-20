@@ -23,7 +23,8 @@ export const DIAGNOSTIC_SOURCE = "dos-law";
 export const SUPPORTED_LANGUAGES = ["markdown", "plaintext"];
 
 const MAX_HOVER_CACHE_ENTRIES = 128;
-const DOC_NUMBER_RE = /\b\d{1,4}\/\d{4}\/[A-ZĐ0-9-]+\b/u;
+const MAX_LIVE_URIS_PER_DOC = 50;
+const DOC_NUMBER_RE = /\b\d{1,4}\/\d{4}\/[\p{L}\d-]+\b/u;
 const ARTICLE_RE = /(?:Điều|Article)\s+(\d+[a-z]?)/iu;
 
 /**
@@ -44,9 +45,19 @@ export function extractArticleFromText(text) {
   return match ? match[0] : null;
 }
 
-function getConfiguredBaseUrl(vscodeApi) {
+/**
+ * Reads `dosLaw.baseUrl` strictly from application/global user settings (never workspace settings),
+ * preventing untrusted `.vscode/settings.json` files from redirecting API keys to attacker hosts.
+ */
+export function getConfiguredBaseUrl(vscodeApi) {
   const config = vscodeApi.workspace.getConfiguration("dosLaw");
-  const raw = config?.get?.("baseUrl", DEFAULT_BASE_URL) ?? DEFAULT_BASE_URL;
+  let raw = DEFAULT_BASE_URL;
+  if (typeof config?.inspect === "function") {
+    const inspected = config.inspect("baseUrl");
+    raw = inspected?.globalValue ?? inspected?.defaultValue ?? DEFAULT_BASE_URL;
+  } else {
+    raw = config?.get?.("baseUrl", DEFAULT_BASE_URL) ?? DEFAULT_BASE_URL;
+  }
   return validateBaseUrl(raw);
 }
 
@@ -163,7 +174,13 @@ export function formatHoverMarkdown(uriInfo, effectiveness = null) {
 export async function auditDocumentCitations(
   document,
   diagnosticCollection,
-  { client = null, vscodeApi, asOfDate = todayIsoDate(), apiKeyForRedaction = "" } = {}
+  {
+    client = null,
+    vscodeApi,
+    asOfDate = todayIsoDate(),
+    apiKeyForRedaction = "",
+    isStale = () => false,
+  } = {}
 ) {
   if (!document || !SUPPORTED_LANGUAGES.includes(document.languageId)) {
     return [];
@@ -173,8 +190,12 @@ export async function auditDocumentCitations(
   const diagnostics = [];
 
   const effectivenessCache = new Map();
+  let liveLookups = 0;
 
   for (const occ of occurrences) {
+    if (isStale()) {
+      return [];
+    }
     const range = makeRange(vscodeApi, occ.line, occ.character, occ.endLine, occ.endCharacter);
 
     if (!occ.valid) {
@@ -207,10 +228,17 @@ export async function auditDocumentCitations(
     try {
       let result = effectivenessCache.get(occ.uri);
       if (!result) {
+        if (liveLookups >= MAX_LIVE_URIS_PER_DOC) {
+          continue;
+        }
+        liveLookups += 1;
         result = await client.checkEffectiveness({
           docUriOrNodeUri: occ.uri,
           asOfDate,
         });
+        if (isStale()) {
+          return [];
+        }
         effectivenessCache.set(occ.uri, result);
       }
 
@@ -266,6 +294,9 @@ export async function auditDocumentCitations(
     }
   }
 
+  if (isStale()) {
+    return [];
+  }
   diagnosticCollection.set(document.uri, diagnostics);
   return diagnostics;
 }
@@ -281,9 +312,11 @@ export async function activate(context, vscodeApi = null, options = {}) {
   const api = vscodeApi ?? (await import("vscode"));
   const outputChannel = api.window.createOutputChannel("DOS.AI Vietnamese Law");
   const diagnosticCollection = api.languages.createDiagnosticCollection("dos-law-citations");
+  const verificationDiagnostics = api.languages.createDiagnosticCollection("dos-law-verification");
   const hoverCache = new Map();
+  const auditGenerations = new Map();
 
-  context.subscriptions.push(outputChannel, diagnosticCollection);
+  context.subscriptions.push(outputChannel, diagnosticCollection, verificationDiagnostics);
 
   function logSafe(line, secret = "") {
     outputChannel.appendLine(redactSecrets(line, [secret]));
@@ -490,14 +523,16 @@ export async function activate(context, vscodeApi = null, options = {}) {
           apiKey
         );
 
-        // Publish diagnostic on the active editor selection when verdict is not cleanly supported.
+        // Publish verification diagnostic in dedicated collection without clobbering document URI audit.
+        const isFailClosedInsufficient =
+          partition.isInsufficientEvidence || verification.verdict === "insufficient_evidence";
         if (editor?.document) {
           const selectionRange =
             editor.selection && !editor.selection.isEmpty
               ? editor.selection
               : makeRange(api, 0, 0, 0, Math.max(1, selectedText.length));
-          const existing = [];
-          if (partition.isInsufficientEvidence) {
+          const verifyDiags = [];
+          if (isFailClosedInsufficient) {
             const diag = new api.Diagnostic(
               selectionRange,
               `Citation verification fail-closed (insufficient_evidence) for ${citedDocNumber}.`,
@@ -505,7 +540,7 @@ export async function activate(context, vscodeApi = null, options = {}) {
             );
             diag.source = DIAGNOSTIC_SOURCE;
             diag.code = "INSUFFICIENT_EVIDENCE";
-            existing.push(diag);
+            verifyDiags.push(diag);
           } else if (
             verification.verdict === "expired" ||
             verification.verdict === "contradicted" ||
@@ -518,7 +553,7 @@ export async function activate(context, vscodeApi = null, options = {}) {
             );
             diag.source = DIAGNOSTIC_SOURCE;
             diag.code = `CITATION_${verification.verdict.toUpperCase()}`;
-            existing.push(diag);
+            verifyDiags.push(diag);
           } else if (verification.verdict === "partially_supported") {
             const diag = new api.Diagnostic(
               selectionRange,
@@ -527,12 +562,22 @@ export async function activate(context, vscodeApi = null, options = {}) {
             );
             diag.source = DIAGNOSTIC_SOURCE;
             diag.code = "CITATION_PARTIALLY_SUPPORTED";
-            existing.push(diag);
+            verifyDiags.push(diag);
+          } else if (verification.verdict !== "supported") {
+            // Fail closed on any unknown/unrecognized verdict.
+            const diag = new api.Diagnostic(
+              selectionRange,
+              `Citation "${citedDocNumber}" returned unrecognized verdict "${String(verification.verdict)}" (fail-closed).`,
+              api.DiagnosticSeverity.Warning
+            );
+            diag.source = DIAGNOSTIC_SOURCE;
+            diag.code = "INSUFFICIENT_EVIDENCE";
+            verifyDiags.push(diag);
           }
-          diagnosticCollection.set(editor.document.uri, existing);
+          verificationDiagnostics.set(editor.document.uri, verifyDiags);
         }
 
-        if (partition.isInsufficientEvidence) {
+        if (isFailClosedInsufficient) {
           api.window.showWarningMessage(
             `DOS Law: Insufficient evidence to verify citation "${citedDocNumber}" (fail-closed).`
           );
@@ -648,11 +693,21 @@ export async function activate(context, vscodeApi = null, options = {}) {
       }
 
       const asOfDate = todayIsoDate();
-      const cacheKey = `${hit.uri}@${asOfDate}`;
+      let client;
+      try {
+        client = buildClient(apiKey);
+      } catch (err) {
+        const safe = redactSecrets(err?.message || String(err), [apiKey]);
+        const md = new api.MarkdownString(
+          `${formatHoverMarkdown(hit, null)}\n\n⚠️ Live lookup unavailable: ${safe}`
+        );
+        return new api.Hover(md, range);
+      }
+
+      const cacheKey = `${client.baseUrl}|${hit.uri}@${asOfDate}`;
       let effectiveness = hoverCache.get(cacheKey);
       if (!effectiveness) {
         try {
-          const client = buildClient(apiKey);
           effectiveness = await client.checkEffectiveness({
             docUriOrNodeUri: hit.uri,
             asOfDate,
@@ -683,13 +738,35 @@ export async function activate(context, vscodeApi = null, options = {}) {
   context.subscriptions.push(hoverDisposable);
 
   async function auditDocument(document, { asOfDate = todayIsoDate() } = {}) {
+    if (!document || !SUPPORTED_LANGUAGES.includes(document.languageId)) {
+      return [];
+    }
+    const gen = (auditGenerations.get(document.uri) ?? 0) + 1;
+    auditGenerations.set(document.uri, gen);
+    const isStale = () => auditGenerations.get(document.uri) !== gen;
+
     const apiKey = await resolveApiKey(context, api, { promptIfMissing: false });
-    const client = apiKey ? buildClient(apiKey) : null;
+    let client = null;
+    if (apiKey) {
+      try {
+        client = buildClient(apiKey);
+      } catch (err) {
+        logSafe(`[auditDocument] Live lookup skipped (falling back to offline): ${err?.message ?? err}`, apiKey);
+        client = null;
+      }
+    }
     return auditDocumentCitations(document, diagnosticCollection, {
       client,
       vscodeApi: api,
       asOfDate,
       apiKeyForRedaction: apiKey,
+      isStale,
+    });
+  }
+
+  function triggerBackgroundAudit(doc) {
+    auditDocument(doc).catch((err) => {
+      logSafe(`[auditDocument] ERROR: ${err?.message ?? err}`);
     });
   }
 
@@ -697,28 +774,38 @@ export async function activate(context, vscodeApi = null, options = {}) {
   if (typeof api.workspace.onDidOpenTextDocument === "function") {
     context.subscriptions.push(
       api.workspace.onDidOpenTextDocument((doc) => {
-        void auditDocument(doc);
+        triggerBackgroundAudit(doc);
       })
     );
   }
   if (typeof api.workspace.onDidSaveTextDocument === "function") {
     context.subscriptions.push(
       api.workspace.onDidSaveTextDocument((doc) => {
-        void auditDocument(doc);
+        triggerBackgroundAudit(doc);
       })
     );
   }
   if (typeof api.workspace.onDidCloseTextDocument === "function") {
     context.subscriptions.push(
       api.workspace.onDidCloseTextDocument((doc) => {
+        auditGenerations.set(doc.uri, (auditGenerations.get(doc.uri) ?? 0) + 1);
         diagnosticCollection.delete(doc.uri);
+        verificationDiagnostics.delete(doc.uri);
       })
     );
+  }
+
+  // Audit already-open Markdown/plaintext documents upon activation
+  if (Array.isArray(api.workspace.textDocuments)) {
+    for (const doc of api.workspace.textDocuments) {
+      triggerBackgroundAudit(doc);
+    }
   }
 
   return {
     outputChannel,
     diagnosticCollection,
+    verificationDiagnostics,
     hoverProvider,
     auditDocument,
   };

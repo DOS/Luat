@@ -7,7 +7,7 @@
   "license": "Apache-2.0",
   "type": "module",
   "engines": {
-    "vscode": "^1.85.0",
+    "vscode": "^1.95.0",
     "node": ">=20.0.0"
   },
   "categories": [
@@ -29,11 +29,7 @@
   "main": "./src/extension.mjs",
   "activationEvents": [
     "onLanguage:markdown",
-    "onLanguage:plaintext",
-    "onCommand:dosLaw.searchLaws",
-    "onCommand:dosLaw.searchPrecedents",
-    "onCommand:dosLaw.verifySelection",
-    "onCommand:dosLaw.checkEffectiveness"
+    "onLanguage:plaintext"
   ],
   "contributes": {
     "commands": [
@@ -59,8 +55,9 @@
       "properties": {
         "dosLaw.baseUrl": {
           "type": "string",
+          "scope": "application",
           "default": "https://api.dos.ai/v1/law",
-          "description": "Base URL for DOS Legal API v1 (HTTPS or local loopback only). API keys are stored exclusively in VS Code SecretStorage and never in settings.json."
+          "description": "Application-scoped Base URL for DOS Legal API v1 (pinned to https://api.dos.ai, https://beta-api.dos.ai, or local loopback; workspace overrides are ignored). API keys are stored exclusively in VS Code SecretStorage and never in settings.json."
         }
       }
     }

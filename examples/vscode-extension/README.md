@@ -17,7 +17,7 @@ Vietnamese guide: [README.vi.md](./README.vi.md)
 ## Security & Secret Hygiene
 
 - **SecretStorage Only**: Your DOS.AI API key is stored exclusively in VS Code `SecretStorage` (`dosLaw.apiKey`) via a password-masked prompt. Never store API keys in `settings.json`.
-- **SSRF Guard**: `dosLaw.baseUrl` defaults to `https://api.dos.ai/v1/law` and strictly allows only `https://` or local loopback (`http://127.0.0.1`, `http://localhost`, `http://[::1]`) without embedded credentials, with `redirect: "error"`.
+- **SSRF & Workspace Isolation Guard**: `dosLaw.baseUrl` is application-scoped (`"scope": "application"`), defaults to `https://api.dos.ai/v1/law`, ignores untrusted `.vscode/settings.json` workspace overrides, pins HTTPS hosts to `api.dos.ai` / `beta-api.dos.ai` (or local loopback `127.0.0.1` / `localhost` / `[::1]`), rejects embedded credentials / query / hash, and sets `redirect: "error"`.
 - **Automatic Secret Redaction**: All errors, diagnostics, and Output Channel logs pass through `redactSecrets()` before display.
 - **Zero Runtime Dependencies**: Pure Node.js 20+ ESM (`src/client.mjs`, `src/extension.mjs`) with zero third-party `node_modules`.
 

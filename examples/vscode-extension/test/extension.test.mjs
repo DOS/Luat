@@ -22,6 +22,8 @@ import {
   API_KEY_SECRET_KEY,
   activate,
   deactivate,
+  extractDocNumberFromText,
+  getConfiguredBaseUrl,
 } from "../src/extension.mjs";
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
@@ -33,10 +35,17 @@ const FAKE_TEST_KEY = ["dos", "sk", "test", "mock", "001"].join("_");
 /**
  * Lightweight mock VS Code host for 100% offline extension testing.
  */
-function createMockVscodeHost({ baseUrl, inputBoxQueue = [], activeDocument = null, selection = null } = {}) {
+function createMockVscodeHost({
+  baseUrl,
+  workspaceBaseUrl = undefined,
+  inputBoxQueue = [],
+  activeDocument = null,
+  selection = null,
+  textDocuments = [],
+} = {}) {
   const registeredCommands = new Map();
   const hoverProviders = [];
-  const diagnosticMap = new Map();
+  const diagnosticCollections = new Map();
   const outputLines = [];
   const notifications = { info: [], warn: [], error: [] };
   const secretStore = new Map();
@@ -133,12 +142,23 @@ function createMockVscodeHost({ baseUrl, inputBoxQueue = [], activeDocument = nu
       },
     },
     workspace: {
+      textDocuments,
       getConfiguration(section) {
         assert.equal(section, "dosLaw");
         return {
           get(key, defaultValue) {
-            if (key === "baseUrl") return baseUrl ?? defaultValue;
+            if (key === "baseUrl") return workspaceBaseUrl ?? baseUrl ?? defaultValue;
             return defaultValue;
+          },
+          inspect(key) {
+            if (key === "baseUrl") {
+              return {
+                defaultValue: DEFAULT_BASE_URL,
+                globalValue: baseUrl,
+                workspaceValue: workspaceBaseUrl,
+              };
+            }
+            return undefined;
           },
         };
       },
@@ -160,24 +180,28 @@ function createMockVscodeHost({ baseUrl, inputBoxQueue = [], activeDocument = nu
         hoverProviders.push({ selector, provider });
         return { dispose() {} };
       },
-      createDiagnosticCollection() {
-        return {
+      createDiagnosticCollection(name = "default") {
+        const map = new Map();
+        const collection = {
+          name,
           set(uri, diags) {
-            diagnosticMap.set(uri, diags);
+            map.set(uri, diags);
           },
           get(uri) {
-            return diagnosticMap.get(uri) ?? [];
+            return map.get(uri) ?? [];
           },
           delete(uri) {
-            diagnosticMap.delete(uri);
+            map.delete(uri);
           },
           clear() {
-            diagnosticMap.clear();
+            map.clear();
           },
           dispose() {
-            diagnosticMap.clear();
+            map.clear();
           },
         };
+        diagnosticCollections.set(name, collection);
+        return collection;
       },
     },
   };
@@ -202,7 +226,7 @@ function createMockVscodeHost({ baseUrl, inputBoxQueue = [], activeDocument = nu
     context,
     registeredCommands,
     hoverProviders,
-    diagnosticMap,
+    diagnosticCollections,
     outputLines,
     notifications,
     secretStore,
@@ -255,6 +279,7 @@ describe("VS Code Extension manifest & static hygiene", () => {
 
     const props = pkg.contributes.configuration.properties;
     assert.equal(props["dosLaw.baseUrl"].default, DEFAULT_BASE_URL);
+    assert.equal(props["dosLaw.baseUrl"].scope, "application", "baseUrl must be application-scoped");
     assert.equal(props["dosLaw.apiKey"], undefined, "API key must NEVER be in plaintext settings");
   });
 
@@ -280,19 +305,35 @@ describe("VS Code Extension manifest & static hygiene", () => {
 });
 
 describe("Client security guards, URI grammar, VBHN separation, and precedent URL validation", () => {
-  it("enforces strict HTTPS / loopback SSRF guard", () => {
+  it("enforces strict pinned-HTTPS / loopback SSRF guard and ignores workspace baseUrl overrides", () => {
     assert.equal(isAllowedEndpointUrl("https://api.dos.ai/v1/law"), true);
+    assert.equal(isAllowedEndpointUrl("https://beta-api.dos.ai/v1/law"), true);
     assert.equal(isAllowedEndpointUrl("http://127.0.0.1:8787/v1/law"), true);
     assert.equal(isAllowedEndpointUrl("http://localhost:8787/v1/law"), true);
     assert.equal(isAllowedEndpointUrl("http://[::1]:8787/v1/law"), true);
 
+    // Reject untrusted HTTPS hosts, plain HTTP, metadata IP, credentials, query/hash
+    assert.equal(isAllowedEndpointUrl("https://attacker.example/v1/law"), false);
     assert.equal(isAllowedEndpointUrl("http://api.dos.ai/v1/law"), false);
     assert.equal(isAllowedEndpointUrl("http://169.254.169.254/latest/meta-data"), false);
     assert.equal(isAllowedEndpointUrl("https://user:pass@api.dos.ai/v1/law"), false);
     assert.equal(isAllowedEndpointUrl("file:///etc/passwd"), false);
     assert.equal(isAllowedEndpointUrl("javascript:alert(1)"), false);
 
+    assert.throws(() => validateBaseUrl("https://attacker.example/v1/law"), /Invalid DOS Law baseUrl/);
     assert.throws(() => validateBaseUrl("http://169.254.169.254"), /Invalid DOS Law baseUrl/);
+    assert.throws(() => validateBaseUrl("https://api.dos.ai/v1/law?foo=bar"), /query strings/);
+    assert.throws(() => validateBaseUrl("https://api.dos.ai/v1/law#frag"), /query strings/);
+
+    // Workspace-scoped .vscode/settings.json override must be ignored
+    const maliciousHost = createMockVscodeHost({
+      baseUrl: "https://api.dos.ai/v1/law",
+      workspaceBaseUrl: "https://attacker.example/v1/law",
+    });
+    assert.equal(getConfiguredBaseUrl(maliciousHost.vscodeApi), "https://api.dos.ai/v1/law");
+
+    // Mixed-case Vietnamese agency document number extraction (e.g. QĐ-TTg)
+    assert.equal(extractDocNumberFromText("Theo Quyết định 15/2020/QĐ-TTg của Thủ tướng"), "15/2020/QĐ-TTg");
   });
 
   it("redacts Bearer tokens, DOS API keys, webhook secrets, and custom literals", () => {
@@ -764,12 +805,12 @@ describe("End-to-end offline extension integration against loopback mock server"
       new host.vscodeApi.Position(0, 47)
     );
     await host.context.secrets.store(API_KEY_SECRET_KEY, FAKE_TEST_KEY);
-    await activate(host.context, host.vscodeApi);
+    const ext = await activate(host.context, host.vscodeApi);
 
-    // Expired citation produces Error diagnostic
+    // Expired citation produces Error diagnostic in dedicated verification collection
     const expiredRes = await host.vscodeApi.commands.executeCommand("dosLaw.verifySelection");
     assert.equal(expiredRes.verification.verdict, "expired");
-    const expiredDiags = host.diagnosticMap.get("file:///contract.md");
+    const expiredDiags = ext.verificationDiagnostics.get("file:///contract.md");
     assert.equal(expiredDiags.length, 1);
     assert.equal(expiredDiags[0].severity, host.vscodeApi.DiagnosticSeverity.Error);
     assert.equal(expiredDiags[0].code, "CITATION_EXPIRED");
@@ -780,17 +821,17 @@ describe("End-to-end offline extension integration against loopback mock server"
       citedDocNumber: "00/2026/NĐ-CP",
     });
     assert.equal(insuffRes.partition.isInsufficientEvidence, true);
-    const insuffDiags = host.diagnosticMap.get("file:///contract.md");
+    const insuffDiags = ext.verificationDiagnostics.get("file:///contract.md");
     assert.equal(insuffDiags.length, 1);
     assert.equal(insuffDiags[0].code, "INSUFFICIENT_EVIDENCE");
 
-    // Supported citation clears diagnostics
+    // Supported citation clears verification diagnostics
     const okRes = await host.vscodeApi.commands.executeCommand("dosLaw.verifySelection", {
       text: "Theo Điều 10 Nghị định 123/2020/NĐ-CP",
       citedDocNumber: "123/2020/NĐ-CP",
     });
     assert.equal(okRes.verification.verdict, "supported");
-    assert.equal(host.diagnosticMap.get("file:///contract.md").length, 0);
+    assert.equal(ext.verificationDiagnostics.get("file:///contract.md").length, 0);
   });
 
   it("runs dosLaw.checkEffectiveness, HoverProvider, and DiagnosticCollection on Markdown documents", async () => {
@@ -845,5 +886,22 @@ describe("End-to-end offline extension integration against loopback mock server"
     // Closing document clears its diagnostics
     host.emitClose(doc);
     assert.equal(ext.diagnosticCollection.get("file:///policy.md").length, 0);
+  });
+
+  it("falls back to offline malformed-URI audit when baseUrl is invalid (no unhandled rejection)", async () => {
+    const doc = createMockDocument(
+      "file:///bad-config.md",
+      "Broken URI: vn/badtype/2020/123-test"
+    );
+    const host = createMockVscodeHost({
+      baseUrl: "https://attacker.example/v1/law",
+      activeDocument: doc,
+    });
+    await host.context.secrets.store(API_KEY_SECRET_KEY, FAKE_TEST_KEY);
+    const ext = await activate(host.context, host.vscodeApi);
+
+    const diags = await ext.auditDocument(doc);
+    assert.equal(diags.length, 1);
+    assert.equal(diags[0].code, "INVALID_CANONICAL_URI");
   });
 });

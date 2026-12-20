@@ -17,7 +17,7 @@ English guide: [README.md](./README.md)
 ## Bảo mật & Quản lý khóa API
 
 - **Chỉ dùng SecretStorage**: Khóa API DOS.AI chỉ được lưu trong VS Code `SecretStorage` (`dosLaw.apiKey`) thông qua hộp nhập mật khẩu; tuyệt đối không lưu khóa ở dạng văn bản thuần trong `settings.json`.
-- **Chống SSRF**: `dosLaw.baseUrl` mặc định là `https://api.dos.ai/v1/law`, chỉ chấp nhận `https://` hoặc loopback cục bộ (`http://127.0.0.1`, `http://localhost`, `http://[::1]`), chặn thông tin đăng nhập nhúng trong URL và đặt `redirect: "error"`.
+- **Chống SSRF & cô lập workspace**: `dosLaw.baseUrl` có phạm vi ứng dụng (`"scope": "application"`), mặc định `https://api.dos.ai/v1/law`, bỏ qua mọi ghi đè từ `.vscode/settings.json` của workspace, chỉ chấp nhận máy chủ HTTPS chính thức (`api.dos.ai`, `beta-api.dos.ai`) hoặc loopback cục bộ (`127.0.0.1`, `localhost`, `[::1]`), chặn thông tin đăng nhập/query/hash trong URL và đặt `redirect: "error"`.
 - **Tự động che bí mật**: Mọi thông báo lỗi, chẩn đoán và nhật ký Output Channel đều đi qua `redactSecrets()`.
 - **Không cần `node_modules`**: Thuần ESM trên Node.js 20+ (`src/client.mjs`, `src/extension.mjs`), không có phụ thuộc runtime bên thứ ba.
 
