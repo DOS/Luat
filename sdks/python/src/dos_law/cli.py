@@ -1981,6 +1981,26 @@ def _handle_templates(args: argparse.Namespace, runtime: CliRuntime) -> int:
 
     # Detail mode: --id
     if args.template_id is not None:
+        list_only_used = [
+            name
+            for name, val in (
+                ("<query>", args.query),
+                ("--query", args.query_flag),
+                ("--source-type", args.source_type),
+                ("--status", args.status),
+                ("--domain", args.domain),
+                ("--page", args.page),
+                ("--limit", args.limit),
+            )
+            if val is not None
+        ]
+        if list_only_used:
+            _emit_line(
+                runtime.stderr,
+                f"Error: --id cannot be combined with list filters ({', '.join(list_only_used)}).",
+                redact,
+            )
+            return 1
         if not is_valid_template_id(args.template_id):
             _emit_line(
                 runtime.stderr,
@@ -2274,26 +2294,43 @@ def _handle_precedents(args: argparse.Namespace, runtime: CliRuntime) -> int:
             )
         return 0 if valid else 1
 
-    # Network modes: validate URL, timeout, as-of date
+    # Network modes: validate URL, timeout, and reject unsupported --as-of
     if not _validate_url_flag(args.base_url, "--base-url", runtime.stderr, redact):
         return 1
     if not _validate_positive_timeout(args.timeout, runtime.stderr, redact):
         return 1
 
-    as_of_date: str | None = None
     if args.as_of_date is not None:
-        parsed_date = parse_iso_date(args.as_of_date)
-        if parsed_date is None:
-            _emit_line(
-                runtime.stderr,
-                f'Error: --as-of must be a valid YYYY-MM-DD date (got "{args.as_of_date}").',
-                redact,
-            )
-            return 1
-        as_of_date = parsed_date
+        _emit_line(
+            runtime.stderr,
+            "Error: --as-of is not supported by GET /case-law; use --year <YYYY> to filter by promulgation year.",
+            redact,
+        )
+        return 1
 
     # Detail mode: --slug
     if args.slug is not None:
+        list_only_used = [
+            name
+            for name, val in (
+                ("<query>", args.query),
+                ("--query", args.query_flag),
+                ("--domain", args.domain),
+                ("--status", args.status),
+                ("--year", args.year),
+                ("--doc-uri", args.doc_uri),
+                ("--page", args.page),
+                ("--limit", args.limit),
+            )
+            if val is not None
+        ]
+        if list_only_used:
+            _emit_line(
+                runtime.stderr,
+                f"Error: --slug cannot be combined with list filters ({', '.join(list_only_used)}).",
+                redact,
+            )
+            return 1
         if not is_valid_case_law_slug(args.slug):
             _emit_line(
                 runtime.stderr,
@@ -2460,10 +2497,9 @@ def _handle_precedents(args: argparse.Namespace, runtime: CliRuntime) -> int:
     page = output.get("page", 1) if isinstance(output, Mapping) else 1
     limit = output.get("limit", 20) if isinstance(output, Mapping) else 20
     total = output.get("total", len(items)) if isinstance(output, Mapping) else len(items)
-    as_of_suffix = f" (as of {as_of_date})" if as_of_date else ""
     _emit_line(
         runtime.stdout,
-        f"Precedents{as_of_suffix} — page {page} (limit {limit}, {total} total)",
+        f"Precedents — page {page} (limit {limit}, {total} total)",
         redact,
     )
     if not items:
@@ -3143,7 +3179,7 @@ def build_parser() -> argparse.ArgumentParser:
         "--as-of-date",
         dest="as_of_date",
         default=None,
-        help="Point-in-time date (YYYY-MM-DD).",
+        help="Unsupported by GET /case-law (returns an error; use --year instead).",
     )
     p_precedents.add_argument(
         "--page",

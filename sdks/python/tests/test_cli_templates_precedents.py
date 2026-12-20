@@ -315,7 +315,10 @@ class TemplatesAndPrecedentsFlagValidationTests(unittest.TestCase):
             ["templates", "pos", "--query", "flag"],
             ["templates", "--query", "   "],
             ["templates", "--id", "invalid-id"],
+            ["templates", "--id", "proc:1.002345_form-01", "--status", "valid"],
+            ["templates", "--id", "proc:1.002345_form-01", "extra-query"],
             ["templates", "--as-of", "2026-02-30"],
+            ["templates", "--timeout", "0"],
             ["templates", "--page", "0"],
             ["templates", "--page", "1001"],
             ["templates", "--limit", "0"],
@@ -344,12 +347,16 @@ class TemplatesAndPrecedentsFlagValidationTests(unittest.TestCase):
             ["precedents", "pos", "--query", "flag"],
             ["precedents", "--query", "   "],
             ["precedents", "--slug", "Bad_Slug"],
-            ["precedents", "--as-of", "not-a-date"],
+            ["precedents", "--slug", "an-le-so-01-2016-al", "--year", "2016"],
+            ["precedents", "--slug", "an-le-so-01-2016-al", "extra-query"],
+            ["precedents", "--as-of", "2026-03-15"],
+            ["precedents", "--timeout", "-1"],
             ["precedents", "--page", "0"],
             ["precedents", "--page", "201"],
             ["precedents", "--limit", "0"],
             ["precedents", "--limit", "51"],
             ["precedents", "--year", "1999"],
+            ["precedents", "--year", "2101"],
             ["precedents", "--doc-uri", "not-a-uri"],
             ["precedents", "--base-url", "http://evil.example.com/v1/law"],
             ["precedents", "--api-key-env", "   "],
@@ -530,8 +537,6 @@ class TemplatesAndPrecedentsLiveMockTests(unittest.TestCase):
                 "hinh-su",
                 "--status",
                 "active",
-                "--as-of",
-                "2026-03-15",
                 "--year",
                 "2016",
                 "--doc-uri",
@@ -558,6 +563,7 @@ class TemplatesAndPrecedentsLiveMockTests(unittest.TestCase):
         self.assertEqual(qs["doc_uri"], ["vn/bl/1999/15-1999-qh10"])
         self.assertEqual(qs["page"], ["1"])
         self.assertEqual(qs["limit"], ["10"])
+        self.assertNotIn("as_of_date", qs)
         self.assertIn("01/2016/AL", out.getvalue())
         self.assertIn("an-le-so-01-2016-al", out.getvalue())
 
@@ -660,6 +666,87 @@ class TemplatesAndPrecedentsLiveMockTests(unittest.TestCase):
             combined = out.getvalue() + err.getvalue()
             self.assertNotIn(secret, combined, f"Secret leaked for {argv}: {combined}")
             self.assertIn("[REDACTED]", combined)
+
+    def test_empty_results_and_unexpected_exception_redaction(self) -> None:
+        secret = "dos_sk_transport_boom_secret_112233"
+
+        def empty_transport(
+            method: str,
+            url: str,
+            headers: Mapping[str, str],
+            body: bytes | None,
+            timeout: float,
+        ) -> HttpResponse:
+            parsed = urllib.parse.urlparse(url)
+            if parsed.path == "/templates":
+                return _json_response(
+                    200,
+                    {
+                        "items": [],
+                        "pagination": {"page": 1, "limit": 20, "total": 0, "total_pages": 0},
+                        "as_of_date": "2026-03-15",
+                        "filters": {},
+                        "counts_by_source": {"all": 0, "procedure": 0, "appendix": 0},
+                        "available_domains": [],
+                    },
+                )
+            return _json_response(
+                200,
+                {
+                    "items": [],
+                    "total": 0,
+                    "page": 1,
+                    "limit": 20,
+                    "facets": {"domains": [], "statuses": [], "years": []},
+                },
+            )
+
+        out_t, err_t = io.StringIO(), io.StringIO()
+        code_t = run_cli(
+            ["templates", "--base-url", "http://127.0.0.1:9999"],
+            env={"DOS_API_KEY": secret},
+            stdout=out_t,
+            stderr=err_t,
+            transport=empty_transport,
+        )
+        self.assertEqual(code_t, 0, err_t.getvalue())
+        self.assertIn("No templates matched the filters.", out_t.getvalue())
+
+        out_p, err_p = io.StringIO(), io.StringIO()
+        code_p = run_cli(
+            ["precedents", "--base-url", "http://127.0.0.1:9999"],
+            env={"DOS_API_KEY": secret},
+            stdout=out_p,
+            stderr=err_p,
+            transport=empty_transport,
+        )
+        self.assertEqual(code_p, 0, err_p.getvalue())
+        self.assertIn("No case law precedents matched the filters.", out_p.getvalue())
+
+        def boom_transport(
+            method: str,
+            url: str,
+            headers: Mapping[str, str],
+            body: bytes | None,
+            timeout: float,
+        ) -> HttpResponse:
+            raise RuntimeError(f"socket timeout with Bearer {secret}")
+
+        for argv in (
+            ["templates", "--base-url", "http://127.0.0.1:9999", "--json"],
+            ["precedents", "--base-url", "http://127.0.0.1:9999", "--json"],
+        ):
+            out_b, err_b = io.StringIO(), io.StringIO()
+            code_b = run_cli(
+                argv,
+                env={"DOS_API_KEY": secret},
+                stdout=out_b,
+                stderr=err_b,
+                transport=boom_transport,
+            )
+            self.assertEqual(code_b, 1)
+            self.assertNotIn(secret, err_b.getvalue())
+            self.assertIn("[REDACTED]", err_b.getvalue())
 
 
 if __name__ == "__main__":
