@@ -110,6 +110,37 @@ if (!result.valid()) {
 Map<String, Object> event = WebhookVerifier.parseWebhookEvent(rawBodyBytes);
 ```
 
+## Zero-Dependency CLI (`DosLawCheckCli`)
+
+The SDK bundles `ai.dos.law.DosLawCheckCli` (`dos-law-check`), a zero-dependency JDK 17+ CLI with full parity across `doctor`, `mcp-test`, `templates`, and `catalog`:
+
+```bash
+# Version & help
+java -cp /tmp/dos-law-java-build ai.dos.law.DosLawCheckCli --version
+java -cp /tmp/dos-law-java-build ai.dos.law.DosLawCheckCli --help
+
+# Offline & mock loopback diagnostics (zero network / API key required)
+java -cp /tmp/dos-law-java-build ai.dos.law.DosLawCheckCli doctor --mock --json
+java -cp /tmp/dos-law-java-build ai.dos.law.DosLawCheckCli doctor --offline --json
+java -cp /tmp/dos-law-java-build ai.dos.law.DosLawCheckCli mcp-test --mock --all --json
+
+# Offline template ID & official Vietnamese gov URL validators
+java -cp /tmp/dos-law-java-build ai.dos.law.DosLawCheckCli templates --validate-id curated:hop-dong-lao-dong --json
+java -cp /tmp/dos-law-java-build ai.dos.law.DosLawCheckCli templates --check-url https://dichvucong.gov.vn/files/mau-01.docx --json
+
+# Live catalog search (uses DOS_API_KEY env var; never prints raw secrets)
+DOS_API_KEY=dos_sk_... java -cp /tmp/dos-law-java-build ai.dos.law.DosLawCheckCli catalog --q "hóa đơn điện tử" --limit 5
+```
+
+Programmatic invocation in Kotlin (or Java):
+
+```kotlin
+import ai.dos.law.DosLawCheckCli
+
+val exitCode = DosLawCheckCli.run(arrayOf("doctor", "--mock", "--json"), System.out, System.err)
+require(exitCode == 0)
+```
+
 ## Local Compilation & Testing (Zero-Maven)
 
 ```bash
@@ -120,6 +151,7 @@ javac --release 17 -Xlint:all -Werror -d /tmp/dos-law-java-build \
   src/conformance/java/ai/dos/law/conformance/*.java
 
 java -cp /tmp/dos-law-java-build ai.dos.law.tests.TestRunner
+java -cp /tmp/dos-law-java-build ai.dos.law.tests.CliTestRunner
 ```
 
 ## Packaging a Maven Central Portal Bundle (Zero-Maven)
