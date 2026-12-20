@@ -45,6 +45,7 @@ public final class TestRunner {
         run("DosLawClient 29 REST v1 ops E2E", TestRunner::testRestClientE2e);
         run("DosLawClient retry & error handling", TestRunner::testRestRetryAndErrors);
         run("DosLawMcpClient 16 MCP tools + SSE E2E", TestRunner::testMcpClientE2e);
+        run("Official Legal Templates REST, MCP & validation", TestRunner::testTemplatesRestMcpAndValidation);
 
         System.out.println("========================================");
         System.out.println("dos-law-java TestRunner: " + passed + " passed, " + failed + " failed");
@@ -727,6 +728,194 @@ public final class TestRunner {
             assertThrows(IllegalArgumentException.class, () -> mcp.getPrecedent(Map.of("slug", "../etc/passwd")), "MCP get_precedent invalid slug");
         } finally {
             server.stop(0);
+        }
+    }
+
+    // -------------------------------------------------------------------------
+    // 10. Official Legal Templates REST, MCP & Validation (#11333)
+    // -------------------------------------------------------------------------
+
+    private static void testTemplatesRestMcpAndValidation() throws Exception {
+        // 1. Constants parity
+        assertEquals(List.of("procedure_attachment", "statutory_appendix"), LawConstants.TEMPLATE_SOURCE_TYPES, "TEMPLATE_SOURCE_TYPES");
+        assertEquals(List.of("all", "procedure", "appendix"), LawConstants.TEMPLATE_SOURCE_FILTERS, "TEMPLATE_SOURCE_FILTERS");
+        assertEquals(List.of("valid", "amended", "expired", "not_yet_effective", "unknown"), LawConstants.TEMPLATE_EFFECTIVENESS_STATUSES, "TEMPLATE_EFFECTIVENESS_STATUSES");
+        assertEquals(List.of("all", "valid", "amended", "expired"), LawConstants.TEMPLATE_STATUS_FILTERS, "TEMPLATE_STATUS_FILTERS");
+        assertEquals(List.of("docx", "doc", "pdf", "html"), LawConstants.TEMPLATE_FILE_TYPES, "TEMPLATE_FILE_TYPES");
+
+        // 2. Template ID validator
+        assertTrue(CanonicalUri.isValidTemplateId("proc:1.000001_0"), "valid proc id");
+        assertTrue(CanonicalUri.isValidTemplateId("  app:vn-tt-2021-80-app-1  "), "trimmed valid app id");
+        assertTrue(CanonicalUri.isValidTemplateId("app:a"), "5-char min valid id");
+        assertTrue(CanonicalUri.isValidTemplateId("proc:" + "a".repeat(191)), "196-char max valid id");
+        assertTrue(!CanonicalUri.isValidTemplateId(null), "null id");
+        assertTrue(!CanonicalUri.isValidTemplateId(""), "empty id");
+        assertTrue(!CanonicalUri.isValidTemplateId("   "), "blank id");
+        assertTrue(!CanonicalUri.isValidTemplateId("app:"), "4-char too short");
+        assertTrue(!CanonicalUri.isValidTemplateId("proc:" + "a".repeat(192)), "exceeds regex suffix");
+        assertTrue(!CanonicalUri.isValidTemplateId("other:12345"), "invalid prefix");
+        assertTrue(!CanonicalUri.isValidTemplateId("PROC:12345"), "uppercase prefix");
+        assertTrue(!CanonicalUri.isValidTemplateId("proc:-bad"), "leading hyphen");
+        assertTrue(!CanonicalUri.isValidTemplateId("proc:.bad"), "leading dot");
+        assertTrue(!CanonicalUri.isValidTemplateId("proc:_bad"), "leading underscore");
+        assertTrue(!CanonicalUri.isValidTemplateId("proc:a/b"), "slash in id");
+        assertTrue(!CanonicalUri.isValidTemplateId("proc:a\nb"), "newline in id");
+        assertTrue(!CanonicalUri.isValidTemplateId("proc:1.0\n"), "trailing newline in id");
+
+        // 3. Official gov download URL sanitizer
+        assertEquals("https://dichvucong.gov.vn/files/mau-01.docx",
+            CanonicalUri.sanitizeOfficialGovDownloadUrl("  https://dichvucong.gov.vn/files/mau-01.docx  "),
+            "*.gov.vn HTTPS");
+        assertEquals("https://csdl.dichvucong.gov.vn:443/forms/01.pdf?v=1",
+            CanonicalUri.sanitizeOfficialGovDownloadUrl("https://csdl.dichvucong.gov.vn:443/forms/01.pdf?v=1"),
+            "*.gov.vn explicit port 443");
+        assertEquals("https://vbpl.vn/FileData/mau.doc",
+            CanonicalUri.sanitizeOfficialGovDownloadUrl("https://vbpl.vn/FileData/mau.doc"),
+            "vbpl.vn HTTPS");
+        assertEquals("https://quochoi.vn/forms/mau.html",
+            CanonicalUri.sanitizeOfficialGovDownloadUrl("https://quochoi.vn/forms/mau.html"),
+            "quochoi.vn HTTPS");
+        assertEquals(null, CanonicalUri.sanitizeOfficialGovDownloadUrl(null), "null URL");
+        assertEquals(null, CanonicalUri.sanitizeOfficialGovDownloadUrl(""), "empty URL");
+        assertEquals(null, CanonicalUri.sanitizeOfficialGovDownloadUrl("http://dichvucong.gov.vn/mau.docx"), "HTTP rejected");
+        assertEquals(null, CanonicalUri.sanitizeOfficialGovDownloadUrl("javascript:alert(1)"), "javascript rejected");
+        assertEquals(null, CanonicalUri.sanitizeOfficialGovDownloadUrl("https://gov.vn/mau.docx"), "bare gov.vn rejected");
+        assertEquals(null, CanonicalUri.sanitizeOfficialGovDownloadUrl("https://evil-gov.vn/mau.docx"), "evil-gov.vn rejected");
+        assertEquals(null, CanonicalUri.sanitizeOfficialGovDownloadUrl("https://dichvucong.gov.vn.evil.com/mau.docx"), "gov.vn suffix hijack rejected");
+        assertEquals(null, CanonicalUri.sanitizeOfficialGovDownloadUrl("https://vbpl.vn.evil.com/mau.docx"), "vbpl.vn suffix hijack rejected");
+        assertEquals(null, CanonicalUri.sanitizeOfficialGovDownloadUrl("https://user:pass@dichvucong.gov.vn/mau.docx"), "credentials rejected");
+        assertEquals(null, CanonicalUri.sanitizeOfficialGovDownloadUrl("https://dichvucong.gov.vn:8443/mau.docx"), "non-443 port rejected");
+        assertEquals(null, CanonicalUri.sanitizeOfficialGovDownloadUrl("https://dichvucong.gov.vn/mau 01.docx"), "whitespace rejected");
+        assertEquals(null, CanonicalUri.sanitizeOfficialGovDownloadUrl("https://dichvucong.gov.vn/mau\t01.docx"), "control char rejected");
+        assertEquals(null, CanonicalUri.sanitizeOfficialGovDownloadUrl("https://dichvucong.gov.vn/" + "a".repeat(2040)), ">2048 chars rejected");
+
+        // 4. REST E2E (listTemplates & getTemplateById with %3A encoding + retry on 503)
+        List<String> capturedPaths = Collections.synchronizedList(new ArrayList<>());
+        List<String> capturedQueries = Collections.synchronizedList(new ArrayList<>());
+        AtomicInteger listHits = new AtomicInteger();
+
+        String listJson = """
+            {"items":[{"id":"proc:1.000001_0","title":"To khai thue GTGT","form_code":"01/GTGT","source_type":"procedure_attachment","domain":"tax","issuing_body":"Bo Tai chinh","legal_basis_doc_uri":"vn/tt/2021/80-2021-tt-btc","legal_basis_doc_number":"80/2021/TT-BTC","effectiveness_status":"valid","download_url":"https://dichvucong.gov.vn/files/01-gtgt.docx","file_type":"docx","reader_node_uri":null,"procedure_code":"1.000001","procedure_slug":"khai-thue-gtgt","procedure_name":"Khai thue GTGT","updated_at":"2026-12-20T00:00:00Z"}],"pagination":{"page":1,"limit":20,"total_items":1,"total_pages":1},"as_of_date":"2026-12-20","filters":{"q":"GTGT","domain":"tax","source_type":"procedure","status":"valid"},"counts_by_source":{"all":1,"procedure":1,"appendix":0},"available_domains":["tax","enterprise"]}""";
+        String detailJson = """
+            {"id":"proc:1.000001_0","title":"To khai thue GTGT","form_code":"01/GTGT","source_type":"procedure_attachment","domain":"tax","issuing_body":"Bo Tai chinh","legal_basis_doc_uri":"vn/tt/2021/80-2021-tt-btc","legal_basis_doc_number":"80/2021/TT-BTC","effectiveness_status":"valid","download_url":"https://dichvucong.gov.vn/files/01-gtgt.docx","file_type":"docx","reader_node_uri":null,"procedure_code":"1.000001","procedure_slug":"khai-thue-gtgt","procedure_name":"Khai thue GTGT","updated_at":"2026-12-20T00:00:00Z","as_of_date":"2026-12-20","file_name":"01-gtgt.docx","component_name":"To khai","preview_text":"CONG HOA XA HOI...","legal_bases":[{"doc_uri":"vn/tt/2021/80-2021-tt-btc","doc_number":"80/2021/TT-BTC","doc_title":"Thong tu 80/2021/TT-BTC","effectiveness_status":"valid"}],"source_url":"https://dichvucong.gov.vn/p/home/dvc.html"}""";
+
+        HttpServer restServer = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+        restServer.createContext("/v1/law", ex -> {
+            String rawPath = ex.getRequestURI().getRawPath();
+            String rawQuery = ex.getRequestURI().getRawQuery();
+            capturedPaths.add(rawPath);
+            capturedQueries.add(rawQuery != null ? rawQuery : "");
+            if ("/v1/law/templates".equals(rawPath)) {
+                if (listHits.incrementAndGet() == 1) {
+                    sendJson(ex, 503, "{\"error\":{\"code\":\"INTERNAL_ERROR\",\"message\":\"transient\"}}");
+                    return;
+                }
+                sendJson(ex, 200, listJson);
+                return;
+            }
+            if ("/v1/law/templates/proc%3A1.000001_0".equals(rawPath)) {
+                sendJson(ex, 200, detailJson);
+                return;
+            }
+            sendJson(ex, 404, "{\"error\":{\"code\":\"NOT_FOUND\",\"message\":\"not found\"}}");
+        });
+        restServer.start();
+        try {
+            String baseUrl = "http://127.0.0.1:" + restServer.getAddress().getPort() + "/v1/law";
+            DosLawClient client = DosLawClient.builder("dos_sk_tpl")
+                .baseUrl(baseUrl)
+                .maxRetries(2)
+                .retryBaseDelay(Duration.ofMillis(1))
+                .build();
+
+            Map<String, Object> listed = client.listTemplates(Map.of(
+                "q", "GTGT",
+                "domain", "tax",
+                "source_type", "procedure",
+                "status", "valid",
+                "as_of_date", "2026-12-20",
+                "page", 1,
+                "limit", 20
+            ));
+            assertEquals(2, listHits.get(), "listTemplates retries on 503");
+            assertEquals(1, Json.asArray(listed.get("items")).size(), "listed items size");
+
+            Map<String, Object> detail = client.getTemplateById("  proc:1.000001_0  ", "2026-12-20");
+            assertEquals("proc:1.000001_0", detail.get("id"), "detail id");
+            assertEquals("01-gtgt.docx", detail.get("file_name"), "detail file_name");
+            assertTrue(capturedPaths.contains("/v1/law/templates/proc%3A1.000001_0"), "colon encoded as %3A on wire");
+            assertTrue(capturedQueries.stream().anyMatch(q -> q.contains("as_of_date=2026-12-20")), "as_of_date query param");
+
+            // Strict REST validation guards
+            assertThrows(IllegalArgumentException.class, () -> client.listTemplates(Map.of("q", "a".repeat(201))), "q > 200");
+            assertThrows(IllegalArgumentException.class, () -> client.listTemplates(Map.of("domain", "d".repeat(161))), "domain > 160");
+            assertThrows(IllegalArgumentException.class, () -> client.listTemplates(Map.of("source_type", "invalid")), "invalid source_type");
+            assertThrows(IllegalArgumentException.class, () -> client.listTemplates(Map.of("status", "not_yet_effective")), "invalid status filter");
+            assertThrows(IllegalArgumentException.class, () -> client.listTemplates(Map.of("as_of_date", "2026-02-30")), "invalid iso date");
+            assertThrows(IllegalArgumentException.class, () -> client.listTemplates(Map.of("page", 0)), "page < 1");
+            assertThrows(IllegalArgumentException.class, () -> client.listTemplates(Map.of("page", 1001)), "page > 1000");
+            assertThrows(IllegalArgumentException.class, () -> client.listTemplates(Map.of("limit", 0)), "limit < 1");
+            assertThrows(IllegalArgumentException.class, () -> client.listTemplates(Map.of("limit", 101)), "limit > 100");
+            assertThrows(IllegalArgumentException.class, () -> client.listTemplates(Map.of("tenant_org_id", "x")), "tenant_org_id rejected");
+            assertThrows(IllegalArgumentException.class, () -> client.getTemplateById("bad:id"), "invalid template id");
+            assertThrows(IllegalArgumentException.class, () -> client.getTemplateById("proc:1.000001_0", "bad-date"), "invalid detail as_of_date");
+        } finally {
+            restServer.stop(0);
+        }
+
+        // 5. MCP search_templates & get_template E2E + validation guards
+        List<String> calledTools = Collections.synchronizedList(new ArrayList<>());
+        HttpServer mcpServer = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+        mcpServer.createContext("/mcp/law", ex -> {
+            String reqBody = new String(ex.getRequestBody().readAllBytes(), StandardCharsets.UTF_8);
+            Map<String, Object> rpc = Json.parseObject(reqBody);
+            String method = Json.asString(rpc.get("method"));
+            Object id = rpc.get("id");
+            if ("initialize".equals(method)) {
+                ex.getResponseHeaders().add("Mcp-Session-Id", "sess-tpl-java");
+                sendJson(ex, 200, Json.stringify(Map.of("jsonrpc", "2.0", "id", id, "result", Map.of("protocolVersion", "2025-03-26", "capabilities", Map.of()))));
+                return;
+            }
+            if ("notifications/initialized".equals(method)) {
+                ex.sendResponseHeaders(202, -1);
+                ex.close();
+                return;
+            }
+            if ("tools/call".equals(method)) {
+                Map<String, Object> params = Json.asObject(rpc.get("params"));
+                String toolName = Json.asString(params.get("name"));
+                calledTools.add(toolName);
+                String sc = "search_templates".equals(toolName) ? listJson : detailJson;
+                sendJson(ex, 200, "{\"jsonrpc\":\"2.0\",\"id\":" + id + ",\"result\":{\"content\":[{\"type\":\"text\",\"text\":\"ok\"}],\"structuredContent\":" + sc + ",\"isError\":false}}");
+                return;
+            }
+            sendJson(ex, 400, "{\"jsonrpc\":\"2.0\",\"id\":0,\"error\":{\"code\":-32601,\"message\":\"unknown\"}}");
+        });
+        mcpServer.start();
+        try {
+            String endpoint = "http://127.0.0.1:" + mcpServer.getAddress().getPort() + "/mcp/law";
+            DosLawMcpClient mcp = DosLawMcpClient.builder("dos_sk_tpl")
+                .endpoint(endpoint)
+                .maxRetries(0)
+                .build();
+            mcp.initialize();
+
+            DosLawMcpClient.ToolCallResult listRes = mcp.searchTemplates(Map.of(
+                "q", "GTGT",
+                "source_type", "procedure",
+                "status", "valid"
+            ));
+            assertEquals(1, Json.asArray(listRes.structuredContent().get("items")).size(), "MCP search_templates items");
+
+            DosLawMcpClient.ToolCallResult detailRes = mcp.getTemplate("proc:1.000001_0", "2026-12-20");
+            assertEquals("proc:1.000001_0", detailRes.structuredContent().get("id"), "MCP get_template id");
+            assertEquals(List.of("search_templates", "get_template"), calledTools, "MCP template tools called");
+
+            assertThrows(IllegalArgumentException.class, () -> mcp.searchTemplates(Map.of("source_type", "bad")), "MCP search_templates invalid source_type");
+            assertThrows(IllegalArgumentException.class, () -> mcp.getTemplate("../etc/passwd"), "MCP get_template invalid id");
+            assertThrows(IllegalArgumentException.class, () -> mcp.getTemplate("proc:1.000001_0", "2026-02-30"), "MCP get_template invalid as_of_date");
+        } finally {
+            mcpServer.stop(0);
         }
     }
 

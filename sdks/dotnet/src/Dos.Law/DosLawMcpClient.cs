@@ -583,6 +583,35 @@ public sealed class DosLawMcpClient : IDisposable
         return CallToolAsync("get_precedent", new GetCaseLawPrecedentInput { Slug = cleanSlug }, cancellationToken);
     }
 
+    /// <summary>Calls the <c>search_templates</c> MCP tool to search Official Vietnamese Legal Templates and Administrative Forms.</summary>
+    public Task<McpToolCallResult> SearchTemplatesAsync(
+        ListTemplatesRequest? request = null,
+        CancellationToken cancellationToken = default)
+    {
+        var payload = LawClientShared.BuildListTemplatesPayload(request);
+        return CallToolAsync("search_templates", payload, cancellationToken);
+    }
+
+    /// <summary>Calls the <c>get_template</c> MCP tool to fetch full details of an Official Legal Template by ID.</summary>
+    public Task<McpToolCallResult> GetTemplateAsync(
+        GetTemplateRequest request,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        var payload = LawClientShared.BuildGetTemplatePayload(request.Id, request.AsOfDate, nameof(request), nameof(request));
+        return CallToolAsync("get_template", payload, cancellationToken);
+    }
+
+    /// <summary>Calls the <c>get_template</c> MCP tool by canonical template ID and optional <c>as_of_date</c>.</summary>
+    public Task<McpToolCallResult> GetTemplateAsync(
+        string id,
+        string? asOfDate = null,
+        CancellationToken cancellationToken = default)
+    {
+        var payload = LawClientShared.BuildGetTemplatePayload(id, asOfDate, nameof(id), nameof(asOfDate));
+        return CallToolAsync("get_template", payload, cancellationToken);
+    }
+
     /// <inheritdoc />
     public void Dispose()
     {

@@ -95,6 +95,12 @@ internal static partial class LawClientShared
     private static readonly FrozenSet<string> CaseLawDomainSet =
         LawConstants.CaseLawDomains.ToFrozenSet(StringComparer.Ordinal);
 
+    private static readonly FrozenSet<string> TemplateSourceFilterSet =
+        LawConstants.TemplateSourceFilters.ToFrozenSet(StringComparer.Ordinal);
+
+    private static readonly FrozenSet<string> TemplateStatusFilterSet =
+        LawConstants.TemplateStatusFilters.ToFrozenSet(StringComparer.Ordinal);
+
     internal const int MaxCaseLawQueryChars = 300;
     internal const int MinCaseLawYear = 2000;
     internal const int MaxCaseLawYear = 2100;
@@ -102,6 +108,13 @@ internal static partial class LawClientShared
     internal const int MaxCaseLawPage = 200;
     internal const int MinCaseLawLimit = 1;
     internal const int MaxCaseLawLimit = 50;
+
+    internal const int MaxTemplateQueryChars = 200;
+    internal const int MaxTemplateDomainChars = 160;
+    internal const int MinTemplatePage = 1;
+    internal const int MaxTemplatePage = 1000;
+    internal const int MinTemplateLimit = 1;
+    internal const int MaxTemplateLimit = 100;
 
     internal static string? TrimToNull(string? value)
     {
@@ -930,6 +943,105 @@ internal static partial class LawClientShared
         };
     }
 
+    internal static string ValidateTemplateId(string? id, string paramName)
+    {
+        if (!CanonicalUri.IsValidTemplateId(id))
+        {
+            throw new ArgumentException(
+                "doslaw: invalid template id (must match ^(?:proc|app):[A-Za-z0-9][A-Za-z0-9._-]{0,190}$, length 5..200).",
+                paramName);
+        }
+
+        return id!.Trim();
+    }
+
+    internal static ListTemplatesRequest BuildListTemplatesPayload(ListTemplatesRequest? req)
+    {
+        if (req is null)
+        {
+            return new ListTemplatesRequest();
+        }
+
+        var cleanQ = TrimToNull(req.Q);
+        if (cleanQ is not null && cleanQ.Length > MaxTemplateQueryChars)
+        {
+            throw new ArgumentException(
+                $"doslaw: q must be at most {MaxTemplateQueryChars} characters.",
+                nameof(req));
+        }
+
+        var cleanDomain = TrimToNull(req.Domain);
+        if (cleanDomain is not null && cleanDomain.Length > MaxTemplateDomainChars)
+        {
+            throw new ArgumentException(
+                $"doslaw: domain must be at most {MaxTemplateDomainChars} characters.",
+                nameof(req));
+        }
+
+        var cleanSourceType = TrimToNull(req.SourceType);
+        if (cleanSourceType is not null && !TemplateSourceFilterSet.Contains(cleanSourceType))
+        {
+            throw new ArgumentException(
+                $"doslaw: invalid source_type '{cleanSourceType}' (must be all, procedure, or appendix).",
+                nameof(req));
+        }
+
+        var cleanStatus = TrimToNull(req.Status);
+        if (cleanStatus is not null && !TemplateStatusFilterSet.Contains(cleanStatus))
+        {
+            throw new ArgumentException(
+                $"doslaw: invalid status '{cleanStatus}' (must be all, valid, amended, or expired).",
+                nameof(req));
+        }
+
+        var cleanAsOfDate = TrimToNull(req.AsOfDate);
+        if (cleanAsOfDate is not null)
+        {
+            cleanAsOfDate = ValidateIsoDate(cleanAsOfDate, nameof(req), "as_of_date");
+        }
+
+        if (req.Page is { } page && (page < MinTemplatePage || page > MaxTemplatePage))
+        {
+            throw new ArgumentOutOfRangeException(
+                nameof(req),
+                $"doslaw: page must be between {MinTemplatePage} and {MaxTemplatePage}.");
+        }
+
+        if (req.Limit is { } limit && (limit < MinTemplateLimit || limit > MaxTemplateLimit))
+        {
+            throw new ArgumentOutOfRangeException(
+                nameof(req),
+                $"doslaw: limit must be between {MinTemplateLimit} and {MaxTemplateLimit}.");
+        }
+
+        return new ListTemplatesRequest
+        {
+            Q = cleanQ,
+            Domain = cleanDomain,
+            SourceType = cleanSourceType,
+            Status = cleanStatus,
+            AsOfDate = cleanAsOfDate,
+            Page = req.Page,
+            Limit = req.Limit,
+        };
+    }
+
+    internal static GetTemplateRequest BuildGetTemplatePayload(string? id, string? asOfDate, string idParamName, string dateParamName)
+    {
+        var cleanId = ValidateTemplateId(id, idParamName);
+        var cleanAsOfDate = TrimToNull(asOfDate);
+        if (cleanAsOfDate is not null)
+        {
+            cleanAsOfDate = ValidateIsoDate(cleanAsOfDate, dateParamName, "as_of_date");
+        }
+
+        return new GetTemplateRequest
+        {
+            Id = cleanId,
+            AsOfDate = cleanAsOfDate,
+        };
+    }
+
     internal static ByteArrayContent CreateJsonContent<T>(T payload)
     {
         var bytes = JsonSerializer.SerializeToUtf8Bytes(payload, DosLawJson.Options);
@@ -1573,6 +1685,63 @@ public sealed class DosLawClient : IDisposable
             cancellationToken);
     }
 
+    /// <summary>
+    /// Calls <c>GET /templates</c> to search Official Vietnamese Legal Templates and Administrative Forms
+    /// with optional keyword, domain, source type, effectiveness status, point-in-time date, and pagination filters.
+    /// </summary>
+    public Task<TemplatesListResponse> ListTemplatesAsync(
+        ListTemplatesRequest? request = null,
+        CancellationToken cancellationToken = default)
+    {
+        var normalized = LawClientShared.BuildListTemplatesPayload(request);
+        var query = BuildListTemplatesQuery(normalized);
+        return SendAsync<object, TemplatesListResponse>(
+            HttpMethod.Get, "/templates", query, null, retryable: true, cancellationToken);
+    }
+
+    /// <summary>
+    /// Calls <c>GET /templates/{id}</c> to fetch full details of an Official Legal Template by canonical ID
+    /// (with safe URL-encoding of <c>:</c> as <c>%3A</c> on the wire).
+    /// </summary>
+    public Task<TemplateDetail> GetTemplateByIdAsync(
+        string id,
+        string? asOfDate = null,
+        CancellationToken cancellationToken = default)
+    {
+        var normalized = LawClientShared.BuildGetTemplatePayload(id, asOfDate, nameof(id), nameof(asOfDate));
+        List<KeyValuePair<string, string>>? query = normalized.AsOfDate is not null
+            ? [new("as_of_date", normalized.AsOfDate)]
+            : null;
+        return SendAsync<object, TemplateDetail>(
+            HttpMethod.Get,
+            "/templates/" + Uri.EscapeDataString(normalized.Id),
+            query,
+            null,
+            retryable: true,
+            cancellationToken);
+    }
+
+    /// <summary>
+    /// Calls <c>GET /templates/{id}</c> using a <see cref="GetTemplateRequest"/> payload.
+    /// </summary>
+    public Task<TemplateDetail> GetTemplateByIdAsync(
+        GetTemplateRequest request,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        var normalized = LawClientShared.BuildGetTemplatePayload(request.Id, request.AsOfDate, nameof(request), nameof(request));
+        List<KeyValuePair<string, string>>? query = normalized.AsOfDate is not null
+            ? [new("as_of_date", normalized.AsOfDate)]
+            : null;
+        return SendAsync<object, TemplateDetail>(
+            HttpMethod.Get,
+            "/templates/" + Uri.EscapeDataString(normalized.Id),
+            query,
+            null,
+            retryable: true,
+            cancellationToken);
+    }
+
     /// <summary>Calls <c>GET /openapi.json</c> to fetch the live OpenAPI 3.1 document.</summary>
     public Task<JsonElement> GetOpenApiSpecAsync(CancellationToken cancellationToken = default) =>
         SendAsync<object, JsonElement>(
@@ -1703,6 +1872,47 @@ public sealed class DosLawClient : IDisposable
         if (req.DocUri is not null)
         {
             query.Add(new("doc_uri", req.DocUri));
+        }
+
+        if (req.Page.HasValue)
+        {
+            query.Add(new("page", req.Page.Value.ToString(CultureInfo.InvariantCulture)));
+        }
+
+        if (req.Limit.HasValue)
+        {
+            query.Add(new("limit", req.Limit.Value.ToString(CultureInfo.InvariantCulture)));
+        }
+
+        return query.Count > 0 ? query : null;
+    }
+
+    private static List<KeyValuePair<string, string>>? BuildListTemplatesQuery(ListTemplatesRequest req)
+    {
+        var query = new List<KeyValuePair<string, string>>();
+        if (req.Q is not null)
+        {
+            query.Add(new("q", req.Q));
+        }
+
+        if (req.Domain is not null)
+        {
+            query.Add(new("domain", req.Domain));
+        }
+
+        if (req.SourceType is not null)
+        {
+            query.Add(new("source_type", req.SourceType));
+        }
+
+        if (req.Status is not null)
+        {
+            query.Add(new("status", req.Status));
+        }
+
+        if (req.AsOfDate is not null)
+        {
+            query.Add(new("as_of_date", req.AsOfDate));
         }
 
         if (req.Page.HasValue)

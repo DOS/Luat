@@ -112,6 +112,15 @@ public static partial class CanonicalUri
     [GeneratedRegex(@"\A[a-z0-9]+(?:-[a-z0-9]+)*\z", RegexOptions.CultureInvariant)]
     private static partial Regex CaseLawSlugPattern();
 
+    [GeneratedRegex(@"\A(?:proc|app):[A-Za-z0-9][A-Za-z0-9._-]{0,190}\z", RegexOptions.CultureInvariant)]
+    private static partial Regex TemplateIdPattern();
+
+    [GeneratedRegex(@"\A(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+gov\.vn\z", RegexOptions.CultureInvariant)]
+    private static partial Regex OfficialGovVnHostPattern();
+
+    [GeneratedRegex(@"\A(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)*(?:vbpl|quochoi)\.vn\z", RegexOptions.CultureInvariant)]
+    private static partial Regex OfficialStatutoryHostPattern();
+
     /// <summary>
     /// Normalizes a raw Vietnamese legal document number (e.g., <c>"123/2020/NĐ-CP"</c>)
     /// into a canonical lowercase ASCII hyphenated slug (<c>"123-2020-nd-cp"</c>).
@@ -258,6 +267,113 @@ public static partial class CanonicalUri
 
         var trimmed = slug.Trim();
         return trimmed.Length is >= 1 and <= 160 && CaseLawSlugPattern().IsMatch(trimmed);
+    }
+
+    /// <summary>
+    /// Reports whether <paramref name="id"/> is a valid Official Legal Template identifier
+    /// (trimmed, 5..200 chars, matching <c>^(?:proc|app):[A-Za-z0-9][A-Za-z0-9._-]{0,190}$</c>).
+    /// </summary>
+    /// <param name="id">Candidate template identifier (may be <see langword="null"/>).</param>
+    /// <returns><see langword="true"/> if valid; otherwise <see langword="false"/>.</returns>
+    public static bool IsValidTemplateId(string? id)
+    {
+        if (id is null || id.IndexOfAny(['\r', '\n']) >= 0)
+        {
+            return false;
+        }
+
+        var trimmed = id.Trim();
+        return trimmed.Length is >= 5 and <= 200 && TemplateIdPattern().IsMatch(trimmed);
+    }
+
+    /// <summary>
+    /// Sanitizes an official Vietnamese government template download URL.
+    /// Enforces HTTPS-only, max 2048 characters, no ASCII control characters or whitespace,
+    /// no embedded credentials, default HTTPS port (empty or <c>443</c>), and an official
+    /// hostname matching <c>*.gov.vn</c>, <c>vbpl.vn</c>, or <c>quochoi.vn</c>.
+    /// </summary>
+    /// <param name="rawUrl">Candidate download URL (may be <see langword="null"/>).</param>
+    /// <returns>The sanitized URL string, or <see langword="null"/> if invalid or disallowed.</returns>
+    public static string? SanitizeOfficialGovDownloadUrl(string? rawUrl)
+    {
+        if (rawUrl is null)
+        {
+            return null;
+        }
+
+        var trimmed = rawUrl.Trim();
+        if (trimmed.Length is < 1 or > 2048)
+        {
+            return null;
+        }
+
+        foreach (var ch in trimmed)
+        {
+            if (ch <= 0x20 || ch == 0x7F || ch == '\\' || char.IsWhiteSpace(ch))
+            {
+                return null;
+            }
+        }
+
+        if (!Uri.TryCreate(trimmed, UriKind.Absolute, out var parsed))
+        {
+            return null;
+        }
+
+        if (!string.Equals(parsed.Scheme, "https", StringComparison.OrdinalIgnoreCase))
+        {
+            return null;
+        }
+
+        if (!string.IsNullOrEmpty(parsed.UserInfo))
+        {
+            return null;
+        }
+
+        if (!parsed.IsDefaultPort || parsed.Port != 443)
+        {
+            return null;
+        }
+
+        // Guard against raw authority quirks such as empty port ("https://vbpl.vn:/file.pdf") or "@".
+        var afterScheme = trimmed.IndexOf("://", StringComparison.Ordinal);
+        if (afterScheme < 0)
+        {
+            return null;
+        }
+
+        var authorityStart = afterScheme + 3;
+        var authorityEnd = trimmed.IndexOfAny(['/', '?', '#'], authorityStart);
+        var rawAuthority = authorityEnd >= 0
+            ? trimmed[authorityStart..authorityEnd]
+            : trimmed[authorityStart..];
+        if (rawAuthority.Length == 0 || rawAuthority.Contains('@'))
+        {
+            return null;
+        }
+
+        var colonIdx = rawAuthority.IndexOf(':');
+        if (colonIdx >= 0)
+        {
+            var rawPort = rawAuthority[(colonIdx + 1)..];
+            if (!string.Equals(rawPort, "443", StringComparison.Ordinal))
+            {
+                return null;
+            }
+        }
+
+        var host = parsed.DnsSafeHost.ToLowerInvariant();
+        if (host.Length == 0)
+        {
+            return null;
+        }
+
+        if (!OfficialGovVnHostPattern().IsMatch(host) && !OfficialStatutoryHostPattern().IsMatch(host))
+        {
+            return null;
+        }
+
+        return trimmed;
     }
 
     /// <summary>

@@ -10,6 +10,8 @@ import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
+import java.time.LocalDate;
+import java.time.format.DateTimeParseException;
 import java.util.Collection;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -432,6 +434,51 @@ public final class DosLawClient {
     public Map<String, Object> getCaseLawPrecedent(String slug) {
         String cleanSlug = validateCaseLawSlug(slug);
         return getObject("/case-law/" + encodePathSegment(cleanSlug), Map.of());
+    }
+
+    /** 30. {@code GET /templates} — Search Official Vietnamese Legal Templates with default filters. */
+    public Map<String, Object> listTemplates() {
+        return listTemplates(Map.of());
+    }
+
+    /**
+     * 30. {@code GET /templates} — Search Official Vietnamese Legal Templates and Administrative Forms
+     * by keyword, domain, source type, effectiveness status, point-in-time date, and pagination.
+     *
+     * @param query optional filter map ({@code q}, {@code domain}, {@code source_type}, {@code status},
+     *              {@code as_of_date}, {@code page}, {@code limit})
+     * @return paginated template summaries with filters, source counts, and available domains
+     */
+    public Map<String, Object> listTemplates(Map<String, Object> query) {
+        Map<String, Object> validated = validateTemplatesSearchParams(query);
+        return getObject("/templates", validated);
+    }
+
+    /**
+     * 31. {@code GET /templates/{id}} — Fetch full details of an Official Legal Template by canonical ID.
+     *
+     * @param id canonical template identifier ({@code proc:...} or {@code app:...})
+     * @return full template detail object
+     */
+    public Map<String, Object> getTemplateById(String id) {
+        return getTemplateById(id, null);
+    }
+
+    /**
+     * 31. {@code GET /templates/{id}} — Fetch full details of an Official Legal Template by canonical ID
+     * with an optional point-in-time {@code as_of_date} ({@code YYYY-MM-DD}).
+     *
+     * @param id canonical template identifier ({@code proc:...} or {@code app:...})
+     * @param asOfDate optional ISO evaluation date ({@code YYYY-MM-DD})
+     * @return full template detail object
+     */
+    public Map<String, Object> getTemplateById(String id, String asOfDate) {
+        String cleanId = validateTemplateId(id);
+        Map<String, Object> query = new LinkedHashMap<>();
+        if (asOfDate != null && !asOfDate.isBlank()) {
+            query.put("as_of_date", validateIsoDate(asOfDate.strip(), "as_of_date"));
+        }
+        return getObject("/templates/" + encodePathSegment(cleanId), query);
     }
 
     // -------------------------------------------------------------------------
@@ -869,6 +916,139 @@ public final class DosLawClient {
             out.put("limit", limit);
         }
 
+        return out;
+    }
+
+    static String validateTemplateId(String id) {
+        if (!CanonicalUri.isValidTemplateId(id)) {
+            throw new IllegalArgumentException(
+                "doslaw: invalid template id (must match ^(?:proc|app):[A-Za-z0-9][A-Za-z0-9._-]{0,190}$, length 5..200)."
+            );
+        }
+        return id.strip();
+    }
+
+    static String validateIsoDate(String value, String field) {
+        if (value == null || !value.matches("\\A[0-9]{4}-[0-9]{2}-[0-9]{2}\\z")) {
+            throw new IllegalArgumentException("doslaw: " + field + " must be a valid ISO date (YYYY-MM-DD).");
+        }
+        try {
+            LocalDate.parse(value);
+        } catch (DateTimeParseException ex) {
+            throw new IllegalArgumentException("doslaw: " + field + " must be a valid ISO date (YYYY-MM-DD).", ex);
+        }
+        return value;
+    }
+
+    static Map<String, Object> validateTemplatesSearchParams(Map<String, Object> raw) {
+        if (raw == null || raw.isEmpty()) {
+            return Map.of();
+        }
+        rejectTenantOrgId(raw);
+        Map<String, Object> out = new LinkedHashMap<>();
+
+        Object rawQ = raw.get("q");
+        if (rawQ != null) {
+            if (!(rawQ instanceof String qStr)) {
+                throw new IllegalArgumentException("doslaw: q must be a string.");
+            }
+            String cleanQ = qStr.strip();
+            if (!cleanQ.isEmpty()) {
+                if (cleanQ.length() > 200) {
+                    throw new IllegalArgumentException("doslaw: q must be at most 200 characters.");
+                }
+                out.put("q", cleanQ);
+            }
+        }
+
+        Object rawDomain = raw.get("domain");
+        if (rawDomain != null) {
+            if (!(rawDomain instanceof String domainStr)) {
+                throw new IllegalArgumentException("doslaw: domain must be a string.");
+            }
+            String cleanDomain = domainStr.strip();
+            if (!cleanDomain.isEmpty()) {
+                if (cleanDomain.length() > 160) {
+                    throw new IllegalArgumentException("doslaw: domain must be at most 160 characters.");
+                }
+                out.put("domain", cleanDomain);
+            }
+        }
+
+        Object rawSourceType = raw.get("source_type");
+        if (rawSourceType != null) {
+            if (!(rawSourceType instanceof String sourceTypeStr)) {
+                throw new IllegalArgumentException("doslaw: source_type must be a string.");
+            }
+            String cleanSourceType = sourceTypeStr.strip();
+            if (!cleanSourceType.isEmpty()) {
+                if (!LawConstants.TEMPLATE_SOURCE_FILTER_SET.contains(cleanSourceType)) {
+                    throw new IllegalArgumentException(
+                        "doslaw: invalid source_type '" + cleanSourceType + "' (must be all, procedure, or appendix)."
+                    );
+                }
+                out.put("source_type", cleanSourceType);
+            }
+        }
+
+        Object rawStatus = raw.get("status");
+        if (rawStatus != null) {
+            if (!(rawStatus instanceof String statusStr)) {
+                throw new IllegalArgumentException("doslaw: status must be a string.");
+            }
+            String cleanStatus = statusStr.strip();
+            if (!cleanStatus.isEmpty()) {
+                if (!LawConstants.TEMPLATE_STATUS_FILTER_SET.contains(cleanStatus)) {
+                    throw new IllegalArgumentException(
+                        "doslaw: invalid status '" + cleanStatus + "' (must be all, valid, amended, or expired)."
+                    );
+                }
+                out.put("status", cleanStatus);
+            }
+        }
+
+        Object rawAsOfDate = raw.get("as_of_date");
+        if (rawAsOfDate != null) {
+            if (!(rawAsOfDate instanceof String dateStr)) {
+                throw new IllegalArgumentException("doslaw: as_of_date must be a string.");
+            }
+            String cleanDate = dateStr.strip();
+            if (!cleanDate.isEmpty()) {
+                out.put("as_of_date", validateIsoDate(cleanDate, "as_of_date"));
+            }
+        }
+
+        Object rawPage = raw.get("page");
+        if (rawPage != null) {
+            int page = requireIntInRange(rawPage, "page", 1, 1000);
+            out.put("page", page);
+        }
+
+        Object rawLimit = raw.get("limit");
+        if (rawLimit != null) {
+            int limit = requireIntInRange(rawLimit, "limit", 1, 100);
+            out.put("limit", limit);
+        }
+
+        return out;
+    }
+
+    static Map<String, Object> validateGetTemplateParams(Map<String, Object> raw) {
+        Objects.requireNonNull(raw, "arguments must not be null");
+        rejectTenantOrgId(raw);
+        String cleanId = validateTemplateId(asOptionalString(raw.get("id")));
+        Map<String, Object> out = new LinkedHashMap<>();
+        out.put("id", cleanId);
+        Object rawAsOfDate = raw.get("as_of_date");
+        if (rawAsOfDate != null) {
+            if (!(rawAsOfDate instanceof String dateStr)) {
+                throw new IllegalArgumentException("doslaw: as_of_date must be a string.");
+            }
+            String cleanDate = dateStr.strip();
+            if (!cleanDate.isEmpty()) {
+                out.put("as_of_date", validateIsoDate(cleanDate, "as_of_date"));
+            }
+        }
         return out;
     }
 

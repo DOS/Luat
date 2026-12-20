@@ -279,6 +279,44 @@ public final class LawConstants {
         "khac"
     );
 
+    /** All 2 canonical Official Legal Template source type values. */
+    public static final List<String> TEMPLATE_SOURCE_TYPES = List.of(
+        "procedure_attachment",
+        "statutory_appendix"
+    );
+
+    /** All 3 canonical Official Legal Template {@code source_type} filter values. */
+    public static final List<String> TEMPLATE_SOURCE_FILTERS = List.of(
+        "all",
+        "procedure",
+        "appendix"
+    );
+
+    /** All 5 canonical Official Legal Template effectiveness status values. */
+    public static final List<String> TEMPLATE_EFFECTIVENESS_STATUSES = List.of(
+        "valid",
+        "amended",
+        "expired",
+        "not_yet_effective",
+        "unknown"
+    );
+
+    /** All 4 canonical Official Legal Template {@code status} filter values. */
+    public static final List<String> TEMPLATE_STATUS_FILTERS = List.of(
+        "all",
+        "valid",
+        "amended",
+        "expired"
+    );
+
+    /** All 4 canonical Official Legal Template file type values. */
+    public static final List<String> TEMPLATE_FILE_TYPES = List.of(
+        "docx",
+        "doc",
+        "pdf",
+        "html"
+    );
+
     /** All 16 canonical MCP tool names in exact {@code mcp/tools.json} order. */
     public static final List<String> CANONICAL_MCP_TOOLS = List.of(
         "search_laws",
@@ -310,4 +348,9 @@ public final class LawConstants {
     public static final Set<String> REGULATORY_IMPACT_BASIS_SET = Set.copyOf(REGULATORY_IMPACT_BASES);
     public static final Set<String> CASE_LAW_STATUS_SET = Set.copyOf(CASE_LAW_STATUSES);
     public static final Set<String> CASE_LAW_DOMAIN_SET = Set.copyOf(CASE_LAW_DOMAINS);
+    public static final Set<String> TEMPLATE_SOURCE_TYPE_SET = Set.copyOf(TEMPLATE_SOURCE_TYPES);
+    public static final Set<String> TEMPLATE_SOURCE_FILTER_SET = Set.copyOf(TEMPLATE_SOURCE_FILTERS);
+    public static final Set<String> TEMPLATE_EFFECTIVENESS_STATUS_SET = Set.copyOf(TEMPLATE_EFFECTIVENESS_STATUSES);
+    public static final Set<String> TEMPLATE_STATUS_FILTER_SET = Set.copyOf(TEMPLATE_STATUS_FILTERS);
+    public static final Set<String> TEMPLATE_FILE_TYPE_SET = Set.copyOf(TEMPLATE_FILE_TYPES);
 }

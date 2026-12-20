@@ -159,6 +159,12 @@ public final class DosLawMcpClient {
             String cleanSlug = DosLawClient.validateCaseLawSlug(DosLawClient.asOptionalString(args.get("slug")));
             args = Map.of("slug", cleanSlug);
         }
+        if ("search_templates".equals(name)) {
+            args = DosLawClient.validateTemplatesSearchParams(args);
+        }
+        if ("get_template".equals(name)) {
+            args = DosLawClient.validateGetTemplateParams(args);
+        }
 
         Map<String, Object> params = new LinkedHashMap<>();
         params.put("name", name);
@@ -281,6 +287,36 @@ public final class DosLawMcpClient {
     /** 16. {@code check_invoice_vendor_risk} */
     public ToolCallResult checkInvoiceVendorRisk(Map<String, Object> arguments) {
         return callTool("check_invoice_vendor_risk", arguments);
+    }
+
+    /** {@code search_templates} (default filters). */
+    public ToolCallResult searchTemplates() {
+        return searchTemplates(Map.of());
+    }
+
+    /** {@code search_templates} */
+    public ToolCallResult searchTemplates(Map<String, Object> arguments) {
+        return callTool("search_templates", arguments);
+    }
+
+    /** {@code get_template} */
+    public ToolCallResult getTemplate(Map<String, Object> arguments) {
+        return callTool("get_template", arguments);
+    }
+
+    /** {@code get_template} by canonical template ID. */
+    public ToolCallResult getTemplate(String id) {
+        return getTemplate(id, null);
+    }
+
+    /** {@code get_template} by canonical template ID and optional {@code as_of_date} ({@code YYYY-MM-DD}). */
+    public ToolCallResult getTemplate(String id, String asOfDate) {
+        Map<String, Object> args = new LinkedHashMap<>();
+        args.put("id", id);
+        if (asOfDate != null && !asOfDate.isBlank()) {
+            args.put("as_of_date", asOfDate);
+        }
+        return callTool("get_template", args);
     }
 
     // -------------------------------------------------------------------------

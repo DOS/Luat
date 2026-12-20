@@ -87,20 +87,22 @@ if (modes.Contains("all") || modes.Contains("hmac"))
 var businessRiskAdvertised = cfg.EnableBusinessRisk;
 var regulatoryImpactAdvertised = cfg.EnableRegulatoryImpact;
 var caseLawAdvertised = cfg.EnableCaseLaw;
+var templatesAdvertised = cfg.EnableTemplates;
 
 if (modes.Contains("all") || modes.Contains("mcp"))
 {
     if (!string.IsNullOrEmpty(cfg.McpEndpoint))
     {
         executed++;
-        var (mcpTools, advertisedBusinessRisk, advertisedRegulatoryImpact, advertisedCaseLaw) = await VerifyMcpAsync(
+        var (mcpTools, advertisedBusinessRisk, advertisedRegulatoryImpact, advertisedCaseLaw, advertisedTemplates) = await VerifyMcpAsync(
             rep,
             cfg.McpEndpoint,
             cfg.McpApiKey ?? string.Empty,
             cfg.ExpectedMcpTools,
             cfg.EnableBusinessRisk,
             cfg.EnableRegulatoryImpact,
-            cfg.EnableCaseLaw);
+            cfg.EnableCaseLaw,
+            cfg.EnableTemplates);
         output.McpTools = mcpTools;
         if (advertisedBusinessRisk)
         {
@@ -115,6 +117,11 @@ if (modes.Contains("all") || modes.Contains("mcp"))
         if (advertisedCaseLaw)
         {
             caseLawAdvertised = true;
+        }
+
+        if (advertisedTemplates)
+        {
+            templatesAdvertised = true;
         }
     }
     else if (!modes.Contains("all"))
@@ -134,7 +141,8 @@ if (modes.Contains("all") || modes.Contains("rest"))
             cfg.RestApiKey ?? string.Empty,
             businessRiskAdvertised,
             regulatoryImpactAdvertised,
-            caseLawAdvertised);
+            caseLawAdvertised,
+            templatesAdvertised);
     }
     else if (!modes.Contains("all"))
     {
@@ -348,6 +356,61 @@ static void VerifyConstants(Reporter rep, ConstantsExpectation want)
     rep.Check(
         LawConstants.AnleSourceUrlPrefix == "https://anle.toaan.gov.vn/",
         $"AnleSourceUrlPrefix = '{LawConstants.AnleSourceUrlPrefix}', want 'https://anle.toaan.gov.vn/'");
+
+    string[] canonicalTemplateSourceTypes = ["procedure_attachment", "statutory_appendix"];
+    rep.Check(
+        LawConstants.TemplateSourceTypes.SequenceEqual(canonicalTemplateSourceTypes, StringComparer.Ordinal),
+        $"TemplateSourceTypes diverged: got [{string.Join(", ", LawConstants.TemplateSourceTypes)}]");
+    if (want.TemplateSourceTypes is { Count: > 0 })
+    {
+        rep.Check(
+            LawConstants.TemplateSourceTypes.SequenceEqual(want.TemplateSourceTypes, StringComparer.Ordinal),
+            $"TemplateSourceTypes diverged from expectation");
+    }
+
+    string[] canonicalTemplateSourceFilters = ["all", "procedure", "appendix"];
+    rep.Check(
+        LawConstants.TemplateSourceFilters.SequenceEqual(canonicalTemplateSourceFilters, StringComparer.Ordinal),
+        $"TemplateSourceFilters diverged: got [{string.Join(", ", LawConstants.TemplateSourceFilters)}]");
+    if (want.TemplateSourceFilters is { Count: > 0 })
+    {
+        rep.Check(
+            LawConstants.TemplateSourceFilters.SequenceEqual(want.TemplateSourceFilters, StringComparer.Ordinal),
+            $"TemplateSourceFilters diverged from expectation");
+    }
+
+    string[] canonicalTemplateEffectivenessStatuses = ["valid", "amended", "expired", "not_yet_effective", "unknown"];
+    rep.Check(
+        LawConstants.TemplateEffectivenessStatuses.SequenceEqual(canonicalTemplateEffectivenessStatuses, StringComparer.Ordinal),
+        $"TemplateEffectivenessStatuses diverged: got [{string.Join(", ", LawConstants.TemplateEffectivenessStatuses)}]");
+    if (want.TemplateEffectivenessStatuses is { Count: > 0 })
+    {
+        rep.Check(
+            LawConstants.TemplateEffectivenessStatuses.SequenceEqual(want.TemplateEffectivenessStatuses, StringComparer.Ordinal),
+            $"TemplateEffectivenessStatuses diverged from expectation");
+    }
+
+    string[] canonicalTemplateStatusFilters = ["all", "valid", "amended", "expired"];
+    rep.Check(
+        LawConstants.TemplateStatusFilters.SequenceEqual(canonicalTemplateStatusFilters, StringComparer.Ordinal),
+        $"TemplateStatusFilters diverged: got [{string.Join(", ", LawConstants.TemplateStatusFilters)}]");
+    if (want.TemplateStatusFilters is { Count: > 0 })
+    {
+        rep.Check(
+            LawConstants.TemplateStatusFilters.SequenceEqual(want.TemplateStatusFilters, StringComparer.Ordinal),
+            $"TemplateStatusFilters diverged from expectation");
+    }
+
+    string[] canonicalTemplateFileTypes = ["docx", "doc", "pdf", "html"];
+    rep.Check(
+        LawConstants.TemplateFileTypes.SequenceEqual(canonicalTemplateFileTypes, StringComparer.Ordinal),
+        $"TemplateFileTypes diverged: got [{string.Join(", ", LawConstants.TemplateFileTypes)}]");
+    if (want.TemplateFileTypes is { Count: > 0 })
+    {
+        rep.Check(
+            LawConstants.TemplateFileTypes.SequenceEqual(want.TemplateFileTypes, StringComparer.Ordinal),
+            $"TemplateFileTypes diverged from expectation");
+    }
 }
 
 static int VerifyUris(Reporter rep, List<UriVector> vectors)
@@ -467,6 +530,40 @@ static int VerifyUris(Reporter rep, List<UriVector> vectors)
         var got = CanonicalUri.IsValidCaseLawSlug(slug);
         rep.Check(got == expected, $"IsValidCaseLawSlug('{slug}') = {got}, want {expected}");
     }
+
+    // Golden Official Legal Template ID & gov download URL sanitizer checks (#11333)
+    (string? Id, bool Expected)[] templateIdVectors =
+    [
+        ("proc:1.000001_0", true),
+        ("  app:vn-tt-2021-80-app-1  ", true),
+        ("app:a", true),
+        (null, false),
+        ("", false),
+        ("other:123", false),
+        ("proc:-bad", false),
+        ("proc:a/b", false),
+    ];
+    foreach (var (id, expected) in templateIdVectors)
+    {
+        var got = CanonicalUri.IsValidTemplateId(id);
+        rep.Check(got == expected, $"IsValidTemplateId('{id}') = {got}, want {expected}");
+    }
+
+    rep.Check(
+        CanonicalUri.SanitizeOfficialGovDownloadUrl("https://dichvucong.gov.vn/files/mau-01.docx") == "https://dichvucong.gov.vn/files/mau-01.docx",
+        "SanitizeOfficialGovDownloadUrl should accept *.gov.vn HTTPS");
+    rep.Check(
+        CanonicalUri.SanitizeOfficialGovDownloadUrl("https://vbpl.vn/FileData/mau.pdf") == "https://vbpl.vn/FileData/mau.pdf",
+        "SanitizeOfficialGovDownloadUrl should accept vbpl.vn HTTPS");
+    rep.Check(
+        CanonicalUri.SanitizeOfficialGovDownloadUrl("https://quochoi.vn/forms/mau.doc") == "https://quochoi.vn/forms/mau.doc",
+        "SanitizeOfficialGovDownloadUrl should accept quochoi.vn HTTPS");
+    rep.Check(
+        CanonicalUri.SanitizeOfficialGovDownloadUrl("http://dichvucong.gov.vn/files/mau.docx") is null,
+        "SanitizeOfficialGovDownloadUrl must reject HTTP");
+    rep.Check(
+        CanonicalUri.SanitizeOfficialGovDownloadUrl("https://evil.com/mau.docx") is null,
+        "SanitizeOfficialGovDownloadUrl must reject non-gov host");
 
     return checkedCount;
 }
@@ -623,7 +720,8 @@ static async Task<List<string>?> VerifyRestAsync(
     string apiKey,
     bool enableBusinessRisk,
     bool enableRegulatoryImpact,
-    bool enableCaseLaw)
+    bool enableCaseLaw,
+    bool enableTemplates)
 {
     if (!TryRequireLoopbackEndpoint(baseUrl, "REST", out var loopErr))
     {
@@ -936,6 +1034,31 @@ static async Task<List<string>?> VerifyRestAsync(
                 precedent.LegalBases is not null,
                 "GetCaseLawPrecedent response mismatch");
         }
+
+        if (enableTemplates)
+        {
+            // 30. ListTemplates -> GET /templates
+            var templates = await client.ListTemplatesAsync(new ListTemplatesRequest
+            {
+                SourceType = TemplateSourceFilter.Procedure,
+                Status = TemplateStatusFilter.Valid,
+                Page = 1,
+                Limit = 20,
+            }, ct);
+            rep.Check(
+                templates.Items.Count >= 1 &&
+                templates.Pagination is not null &&
+                templates.Filters is not null,
+                "ListTemplates response mismatch");
+
+            // 31. GetTemplateById -> GET /templates/{id}
+            var tpl = await client.GetTemplateByIdAsync("proc:1.000001_0", asOfDate: "2026-12-20", ct);
+            rep.Check(
+                tpl.Id == "proc:1.000001_0" &&
+                !string.IsNullOrEmpty(tpl.Title) &&
+                tpl.LegalBases is not null,
+                "GetTemplateById response mismatch");
+        }
     }
     catch (Exception ex)
     {
@@ -984,6 +1107,12 @@ static async Task<List<string>?> VerifyRestAsync(
     {
         expectedRoutesList.Add(("GET", "/v1/law/case-law", false));
         expectedRoutesList.Add(("GET", "/v1/law/case-law/an-le-so-01-2016-al", false));
+    }
+
+    if (enableTemplates)
+    {
+        expectedRoutesList.Add(("GET", "/v1/law/templates", false));
+        expectedRoutesList.Add(("GET", "/v1/law/templates/proc%3A1.000001_0", false));
     }
 
     var expectedRoutes = expectedRoutesList.ToArray();
@@ -1048,19 +1177,20 @@ static async Task<List<string>?> VerifyRestAsync(
     return routes;
 }
 
-static async Task<(List<string>? Tools, bool BusinessRiskAdvertised, bool RegulatoryImpactAdvertised, bool CaseLawAdvertised)> VerifyMcpAsync(
+static async Task<(List<string>? Tools, bool BusinessRiskAdvertised, bool RegulatoryImpactAdvertised, bool CaseLawAdvertised, bool TemplatesAdvertised)> VerifyMcpAsync(
     Reporter rep,
     string endpoint,
     string apiKey,
     List<string>? expectedTools,
     bool enableBusinessRisk,
     bool enableRegulatoryImpact,
-    bool enableCaseLaw)
+    bool enableCaseLaw,
+    bool enableTemplates)
 {
     if (!TryRequireLoopbackEndpoint(endpoint, "MCP", out var loopErr))
     {
         rep.Check(false, loopErr);
-        return (null, false, false, false);
+        return (null, false, false, false, false);
     }
 
     using var innerHandler = new SocketsHttpHandler { AllowAutoRedirect = false };
@@ -1081,6 +1211,7 @@ static async Task<(List<string>? Tools, bool BusinessRiskAdvertised, bool Regula
     var hasBusinessRisk = enableBusinessRisk;
     var hasRegulatoryImpact = enableRegulatoryImpact;
     var hasCaseLaw = enableCaseLaw;
+    var hasTemplates = enableTemplates;
 
     try
     {
@@ -1091,7 +1222,7 @@ static async Task<(List<string>? Tools, bool BusinessRiskAdvertised, bool Regula
         await mcp.PingAsync(ct);
 
         var toolsRes = await mcp.ListToolsAsync(ct);
-        rep.Check(toolsRes.Tools.Count is 11 or 13 or 14 or 16, $"MCP ListTools count = {toolsRes.Tools.Count}, want 11, 13, 14, or 16");
+        rep.Check(toolsRes.Tools.Count is 11 or 13 or 14 or 16 or 18, $"MCP ListTools count = {toolsRes.Tools.Count}, want 11, 13, 14, 16, or 18");
         if (toolsRes.Tools.Any(t => string.Equals(t.Name, "check_business_risk", StringComparison.Ordinal)))
         {
             hasBusinessRisk = true;
@@ -1105,6 +1236,11 @@ static async Task<(List<string>? Tools, bool BusinessRiskAdvertised, bool Regula
         if (toolsRes.Tools.Any(t => string.Equals(t.Name, "search_precedents", StringComparison.Ordinal)))
         {
             hasCaseLaw = true;
+        }
+
+        if (toolsRes.Tools.Any(t => string.Equals(t.Name, "search_templates", StringComparison.Ordinal)))
+        {
+            hasTemplates = true;
         }
 
         if (expectedTools is { Count: > 0 })
@@ -1163,6 +1299,22 @@ static async Task<(List<string>? Tools, bool BusinessRiskAdvertised, bool Regula
             }, ct)));
         }
 
+        if (hasTemplates)
+        {
+            toolCalls.Add(("search_templates", () => mcp.SearchTemplatesAsync(new ListTemplatesRequest
+            {
+                SourceType = TemplateSourceFilter.Procedure,
+                Status = TemplateStatusFilter.Valid,
+                Page = 1,
+                Limit = 20,
+            }, ct)));
+            toolCalls.Add(("get_template", () => mcp.GetTemplateAsync(new GetTemplateRequest
+            {
+                Id = "proc:1.000001_0",
+                AsOfDate = "2026-12-20",
+            }, ct)));
+        }
+
         foreach (var (name, call) in toolCalls)
         {
             var res = await call();
@@ -1177,7 +1329,7 @@ static async Task<(List<string>? Tools, bool BusinessRiskAdvertised, bool Regula
         rep.Check(false, $"MCP verification threw exception: {ex.Message}");
     }
 
-    var expectedRequests = 16 + (hasBusinessRisk ? 2 : 0) + (hasRegulatoryImpact ? 1 : 0) + (hasCaseLaw ? 2 : 0);
+    var expectedRequests = 16 + (hasBusinessRisk ? 2 : 0) + (hasRegulatoryImpact ? 1 : 0) + (hasCaseLaw ? 2 : 0) + (hasTemplates ? 2 : 0);
     var captured = recording.Snapshot();
     rep.Check(captured.Count == expectedRequests, $"expected {expectedRequests} MCP HTTP requests, captured {captured.Count}");
 
@@ -1198,7 +1350,7 @@ static async Task<(List<string>? Tools, bool BusinessRiskAdvertised, bool Regula
         }
     }
 
-    return (called, hasBusinessRisk, hasRegulatoryImpact, hasCaseLaw);
+    return (called, hasBusinessRisk, hasRegulatoryImpact, hasCaseLaw, hasTemplates);
 }
 
 static bool AssertMcpToolResult(Reporter rep, string label, string expectedTool, McpToolCallResult res)
@@ -1387,6 +1539,21 @@ internal sealed class ConstantsExpectation
 
     [JsonPropertyName("caseLawDomains")]
     public List<string>? CaseLawDomains { get; set; }
+
+    [JsonPropertyName("templateSourceTypes")]
+    public List<string>? TemplateSourceTypes { get; set; }
+
+    [JsonPropertyName("templateSourceFilters")]
+    public List<string>? TemplateSourceFilters { get; set; }
+
+    [JsonPropertyName("templateEffectivenessStatuses")]
+    public List<string>? TemplateEffectivenessStatuses { get; set; }
+
+    [JsonPropertyName("templateStatusFilters")]
+    public List<string>? TemplateStatusFilters { get; set; }
+
+    [JsonPropertyName("templateFileTypes")]
+    public List<string>? TemplateFileTypes { get; set; }
 }
 
 internal sealed class ConformanceInput
@@ -1426,6 +1593,9 @@ internal sealed class ConformanceInput
 
     [JsonPropertyName("enableCaseLaw")]
     public bool EnableCaseLaw { get; set; }
+
+    [JsonPropertyName("enableTemplates")]
+    public bool EnableTemplates { get; set; }
 }
 
 internal sealed class HmacVectorOutput
