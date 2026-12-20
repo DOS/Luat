@@ -6,7 +6,7 @@
   "license": "Apache-2.0",
   "protocolVersion": "2025-03-26",
   "shortDescription": "Vietnamese legal intelligence MCP: hybrid search, bitemporal consolidation, citations & compliance.",
-  "description": "Official thin-edge MCP server and connector kit for Luat.app / DOS Legal Core. Connects AI assistants directly to https://api.dos.ai/mcp/law for Vietnamese legal research with 18 structured MCP tools (backed by 31 OpenAPI v1 REST routes): hybrid legal search, Supreme Court Precedents (Án lệ TANDTC), Official Legal Templates & Forms (Biểu mẫu pháp lý), point-in-time consolidation, effectiveness checks, clause-level diffs, temporal knowledge graph traversal, anti-hallucination citation verification, deterministic compliance obligations, regulatory impact assessments, Legal Watch webhooks, and taxpayer/e-invoice vendor risk checks.",
+  "description": "Official thin-edge MCP server and connector kit for Luat.app / DOS Legal Core. Connects AI assistants directly to https://api.dos.ai/mcp/law for Vietnamese legal research with 18 structured MCP tools (backed by 32 OpenAPI v1 REST routes): hybrid legal search, Supreme Court Precedents (Án lệ TANDTC), Official Legal Templates, Forms & Curated .docx Contracts (Biểu mẫu pháp lý & Hợp đồng mẫu), point-in-time consolidation, effectiveness checks, clause-level diffs, temporal knowledge graph traversal, anti-hallucination citation verification, deterministic compliance obligations, regulatory impact assessments, Legal Watch webhooks, and taxpayer/e-invoice vendor risk checks.",
   "homepageUrl": "https://luat.app/api-mcp",
   "repositoryUrl": "https://github.com/DOS/Luat",
   "documentationUrl": "https://github.com/DOS/Luat/blob/main/connectors/README.md",

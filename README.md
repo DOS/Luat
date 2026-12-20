@@ -30,7 +30,7 @@
 |---|---|---|
 | 7 Zero-Dependency SDKs: TypeScript (`@dos.ai/law`), Python (`dos-law`), Go (`sdks/go`), PHP (`sdks/php`), .NET (`sdks/dotnet`), Java/Kotlin (`sdks/java`) & Rust (`sdks/rust`) (REST, MCP, retries, AI tool adapters, `dos-law-check` CLI) + [`actions/audit-citations/`](./actions/audit-citations/README.md) & [`pre-commit`](./docs/pre-commit.md) | `DOS/Luat` (`sdks/`, `actions/`, `.pre-commit-hooks.yaml`) | `Apache-2.0` |
 | Official MCP Registry (`server.json`, [guide](./docs/mcp-registry.md)), Glama/Smithery/PulseMCP Directories (`glama.json`, `smithery.yaml`, `connectors/directories/`), OpenAI Apps & Gemini Extensions (`connectors/{openai-apps,gemini-extensions}/`), Agent Skills (`skills/`), CLI/IDE MCP Configs (`mcp/`, `connectors/`) & No-Code Workflows (`workflows/`) | `DOS/Luat` (`server.json`, `glama.json`, `smithery.yaml`, `skills/`, `mcp/`, `connectors/`, `workflows/`) | `Apache-2.0` |
-| Public OpenAPI v1 (31 ops), 18-Tool MCP Docs & LLM-Native Reference (`llms.txt`) | `DOS/Luat` (`docs/`, `site/`) | `Apache-2.0` |
+| Public OpenAPI v1 (32 ops), 18-Tool MCP Docs & LLM-Native Reference (`llms.txt`) | `DOS/Luat` (`docs/`, `site/`) | `Apache-2.0` |
 | Canonical ELI/AKN URI, `EvidencePack`, Legal Ontology, Webhook & Benchmark Report Specs | `DOS/Luat` (`specs/`) | `Apache-2.0` |
 | Public Vietnamese Legal AI Benchmark Methodology & Scoreboards | `DOS/Luat` (`benchmarks/`) | `Apache-2.0` |
 | Legal Corpus Pipeline, Bitemporal Graph, Hybrid GraphRAG, Legal Wiki, Compliance Rules, `luat.app`, `api.dos.ai` Gateway | `DOS/DOS.AI` (Private) | Proprietary |
@@ -50,7 +50,7 @@
 ├── workflows/             # Importable n8n, Make.com, Zapier, GitHub Actions, Dify & Flowise legal automation templates
 ├── collections/           # Ready-to-import Postman, Insomnia & Bruno API collections + 5 real-world scenario packs
 ├── connectors/            # Glama/Smithery/PulseMCP playbook, OpenAI Apps/Responses MCP, Gemini CLI Extension & Vertex AI, Claude Code plugin, AI rules, OAuth 2.1 & Custom GPT Action
-├── docs/                  # Quickstart, auth & tiers, 18-tool MCP docs, 31-op OpenAPI v1, AI Agent, pre-commit, OpenTelemetry/SLO & MCP Registry guides, Vietnamese suite (docs/vi/)
+├── docs/                  # Quickstart, auth & tiers, 18-tool MCP docs, 32-op OpenAPI v1, AI Agent, pre-commit, OpenTelemetry/SLO & MCP Registry guides, Vietnamese suite (docs/vi/)
 ├── examples/              # Runnable TS/Python, 5 Enterprise Starters, Vietnam ERP Adapters (MISA/Bravo, Odoo VN), VS Code & Raycast, TS/Python/Go OTel, Sheets/Excel & 5 Legal Bots
 ├── specs/                 # Canonical URI grammar, EvidencePack, Webhook & Benchmark JSON Schemas, Legal Ontology
 ├── mcp/                   # MCP 2025-03-26 18-tool manifest + 13 local configs (Claude, Gemini CLI, Codex, VS Code, Cursor, Windsurf, Zed, Cline, JetBrains, Cherry Studio, Antigravity, DOSClaw)

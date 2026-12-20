@@ -220,6 +220,31 @@ describe("collections scenario packs & OpenAPI parity", () => {
       brunoDomainReqCount += bruFiles.length;
     }
     assert.equal(brunoDomainReqCount, 33);
+
+    // Binary .docx route must send OOXML Accept header across Postman, Insomnia, and Bruno
+    const expectedDocxAccept =
+      "application/vnd.openxmlformats-officedocument.wordprocessingml.document, application/json";
+    const postmanDocx = postmanDomainReqs.find((r) =>
+      r.name.includes("Download Curated Contract Template")
+    );
+    assert.ok(postmanDocx, "Postman missing downloadTemplateDocx request");
+    assert.equal(
+      postmanDocx.request.header.find((h) => h.key === "Accept")?.value,
+      expectedDocxAccept
+    );
+    const insomniaDocx = insomniaDomainReqs.find((r) =>
+      r.name.includes("Download Curated Contract Template")
+    );
+    assert.ok(insomniaDocx, "Insomnia missing downloadTemplateDocx request");
+    assert.equal(
+      insomniaDocx.headers.find((h) => h.name === "Accept")?.value,
+      expectedDocxAccept
+    );
+    const brunoDocx = readFileSync(
+      join(BRUNO_ROOT, "laws-bitemporal/download-template-docx.bru"),
+      "utf8"
+    );
+    assert.ok(brunoDocx.includes(`Accept: ${expectedDocxAccept}`));
   });
 
   it("includes all 5 ordered scenario folders and 20 equivalent requests across Postman, Insomnia, and Bruno", () => {

@@ -4,7 +4,7 @@ Copy-paste snippets for submitting **DOS Legal Core (Vietnamese Law MCP)** to co
 
 - **Official MCP Registry ID:** `ai.dos/law` (`v0.23.0`)
 - **Direct Streamable HTTP Endpoint:** `https://api.dos.ai/mcp/law` (`MCP 2025-03-26`)
-- **REST API Base URL:** `https://api.dos.ai/v1/law` (**31 OpenAPI 3.1.0 routes**)
+- **REST API Base URL:** `https://api.dos.ai/v1/law` (**32 OpenAPI 3.1.0 routes**)
 - **Landing & Docs:** [https://luat.app/api-mcp](https://luat.app/api-mcp)
 - **Open Ecosystem Thin Edge:** [https://github.com/DOS/Luat](https://github.com/DOS/Luat) (`Apache-2.0`, zero runtime dependencies)
 
@@ -13,7 +13,7 @@ Copy-paste snippets for submitting **DOS Legal Core (Vietnamese Law MCP)** to co
 ## 1. One-Line Awesome-List Entry (Standard Markdown)
 
 ```markdown
-- [DOS/Luat (`ai.dos/law`)](https://github.com/DOS/Luat) ☁️ 📇 🏠 - Vietnamese bitemporal legal intelligence MCP server ([`https://api.dos.ai/mcp/law`](https://luat.app/api-mcp)) with 18 structured MCP tools (backed by 31 OpenAPI v1 REST routes) for hybrid legal search, Supreme Court Precedents (Án lệ TANDTC), Official Legal Templates (Biểu mẫu pháp lý), point-in-time consolidation, clause diffs, citation verification, compliance obligations, regulatory impact assessment, Legal Watch webhooks, and taxpayer/e-invoice vendor risk checks (`Apache-2.0` thin edge; `DOS.Me` OAuth 2.1 & `dos_sk_...` API key).
+- [DOS/Luat (`ai.dos/law`)](https://github.com/DOS/Luat) ☁️ 📇 🏠 - Vietnamese bitemporal legal intelligence MCP server ([`https://api.dos.ai/mcp/law`](https://luat.app/api-mcp)) with 18 structured MCP tools (backed by 32 OpenAPI v1 REST routes) for hybrid legal search, Supreme Court Precedents (Án lệ TANDTC), Official Legal Templates & Curated `.docx` Contracts (Biểu mẫu pháp lý & Hợp đồng mẫu), point-in-time consolidation, clause diffs, citation verification, compliance obligations, regulatory impact assessment, Legal Watch webhooks, and taxpayer/e-invoice vendor risk checks (`Apache-2.0` thin edge; `DOS.Me` OAuth 2.1 & `dos_sk_...` API key).
 ```
 
 ## 2. Short Directory Card Description (≤ 240 chars)
@@ -32,7 +32,7 @@ Vietnamese bitemporal legal intelligence MCP (https://api.dos.ai/mcp/law): 18 MC
 - **Remote MCP (Streamable HTTP `2025-03-26`):** `https://api.dos.ai/mcp/law`
 - **Stdio Bridge (npm):** `npx -y --package @dos.ai/law dos-law-check mcp-proxy`
 - **Authentication:** 1-click `DOS.Me` OAuth 2.1 (PKCE `S256`) or unified `dos_sk_...` Bearer API key (`DOS_API_KEY`)
-- **Surface:** **18 structured MCP tools** + **31 OpenAPI 3.1.0 REST routes** (`https://api.dos.ai/v1/law`)
+- **Surface:** **18 structured MCP tools** + **32 OpenAPI 3.1.0 REST routes** (`https://api.dos.ai/v1/law`)
 
 #### 18 MCP Tools
 

@@ -30,7 +30,7 @@
 |---|---|---|
 | 7 SDK không phụ thuộc ngoài: TypeScript (`@dos.ai/law`), Python (`dos-law`), Go (`sdks/go`), PHP (`sdks/php`), .NET (`sdks/dotnet`), Java/Kotlin (`sdks/java`) & Rust (`sdks/rust`) (REST, MCP, retries, AI tool adapters, CLI `dos-law-check`) + [`actions/audit-citations/`](./actions/audit-citations/README.vi.md) & [`pre-commit`](./docs/vi/pre-commit.md) | `DOS/Luat` (`sdks/`, `actions/`, `.pre-commit-hooks.yaml`) | `Apache-2.0` |
 | Manifest MCP Registry (`server.json`, [hướng dẫn](./docs/vi/mcp-registry.md)), Thư mục Glama/Smithery/PulseMCP (`glama.json`, `smithery.yaml`, `connectors/directories/`), OpenAI Apps & Gemini Extensions (`connectors/{openai-apps,gemini-extensions}/`), Agent Skills (`skills/`), cấu hình MCP CLI/IDE (`mcp/`, `connectors/`) & Workflow No-Code (`workflows/`) | `DOS/Luat` (`server.json`, `glama.json`, `smithery.yaml`, `skills/`, `mcp/`, `connectors/`, `workflows/`) | `Apache-2.0` |
-| Tài liệu công khai OpenAPI v1 (31 tuyến), 18 công cụ MCP & tài liệu chuẩn LLM (`llms.txt`) | `DOS/Luat` (`docs/`, `site/`) | `Apache-2.0` |
+| Tài liệu công khai OpenAPI v1 (32 tuyến), 18 công cụ MCP & tài liệu chuẩn LLM (`llms.txt`) | `DOS/Luat` (`docs/`, `site/`) | `Apache-2.0` |
 | Đặc tả Canonical ELI/AKN URI, `EvidencePack`, Legal Ontology, Webhook & Benchmark Report | `DOS/Luat` (`specs/`) | `Apache-2.0` |
 | Phương pháp luận & Bảng xếp hạng Vietnamese Legal AI Benchmark công khai | `DOS/Luat` (`benchmarks/`) | `Apache-2.0` |
 | Pipeline kho văn bản pháp luật, Bitemporal Graph, Hybrid GraphRAG, Legal Wiki, Compliance Rules, `luat.app`, Gateway `api.dos.ai` | `DOS/DOS.AI` (Private) | Độc quyền (Proprietary) |
@@ -50,7 +50,7 @@
 ├── workflows/             # Mẫu tự động hóa pháp lý cho n8n, Make.com, Zapier, GitHub Actions, Dify & Flowise
 ├── collections/           # Bộ sưu tập API cho Postman, Insomnia & Bruno + 5 bộ kịch bản thực tế đồng bộ OpenAPI v1
 ├── connectors/            # Playbook Glama/Smithery/PulseMCP, OpenAI Apps/Responses MCP, Gemini CLI Extension & Vertex AI, Plugin Claude Code, AI rules, OAuth 2.1 & Custom GPT Action
-├── docs/                  # Bắt đầu nhanh, xác thực & gói cước, 18 công cụ MCP, 31 tuyến OpenAPI v1, AI Agent, pre-commit, OpenTelemetry/SLO & MCP Registry (docs/vi/)
+├── docs/                  # Bắt đầu nhanh, xác thực & gói cước, 18 công cụ MCP, 32 tuyến OpenAPI v1, AI Agent, pre-commit, OpenTelemetry/SLO & MCP Registry (docs/vi/)
 ├── examples/              # Ví dụ TS/Python, 5 Enterprise Starters, ERP Việt Nam (MISA/Bravo, Odoo VN), VS Code & Raycast, 3 mẫu OTel, Sheets/Excel & 5 Bot pháp lý
 ├── specs/                 # Ngữ pháp Canonical URI, JSON Schema cho EvidencePack, Webhook & Benchmark, Legal Ontology
 ├── mcp/                   # Manifest 18 công cụ MCP 2025-03-26 + 13 cấu hình cục bộ (Claude, Gemini CLI, Codex, VS Code, Cursor, Windsurf, Zed, Cline, JetBrains, Cherry Studio, Antigravity, DOSClaw)

@@ -1023,6 +1023,12 @@ function loadNormalizedOperations(repoRoot) {
         body = sample;
       }
 
+      const successMediaTypes = Object.keys(op?.responses?.["200"]?.content ?? {});
+      const acceptHeader =
+        successMediaTypes.length > 0 && !successMediaTypes.includes("application/json")
+          ? `${successMediaTypes[0]}, application/json`
+          : "application/json";
+
       operations.push({
         operationId,
         method,
@@ -1034,6 +1040,7 @@ function loadNormalizedOperations(repoRoot) {
         tier: meta.tier,
         writeRoleRequired: Boolean(meta.writeRoleRequired),
         auth: "bearer",
+        acceptHeader,
         summary: op.summary ?? meta.displayName,
         description: op.description ?? op.summary ?? "",
         pathParams,
@@ -1197,7 +1204,7 @@ function buildPostmanRequestItem(op) {
   }
   headers.push({
     key: "Accept",
-    value: "application/json",
+    value: op.acceptHeader || "application/json",
     type: "text",
   });
 
@@ -1328,7 +1335,7 @@ function buildInsomniaRequestResource(op, { parentId, sortKey, idSeed }) {
   }
   headers.push({
     name: "Accept",
-    value: "application/json",
+    value: op.acceptHeader || "application/json",
   });
 
   const parameters = op.queryParams.map((q) => ({
@@ -1562,7 +1569,7 @@ function buildBrunoRequestFile(op, seq) {
   if (op.body !== null) {
     headerLines.push("  Content-Type: application/json");
   }
-  headerLines.push("  Accept: application/json");
+  headerLines.push(`  Accept: ${op.acceptHeader || "application/json"}`);
   blocks.push(["headers {", ...headerLines, "}"].join("\n"));
 
   if (authMode === "bearer") {
