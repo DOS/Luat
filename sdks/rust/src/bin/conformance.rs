@@ -16,15 +16,25 @@ use std::time::Duration;
 use dos_law::{
     classify_tax_code_kind, extract_document_uri, headers_map_to_pairs,
     is_consolidated_legal_doc_ref, is_loopback_host, is_valid_canonical_uri,
-    is_valid_case_law_slug, is_valid_document_uri, is_valid_tax_code, parse_canonical_uri,
-    parse_webhook_event, sign_webhook_payload, verify_webhook_signature, DosLawClient,
-    DosLawClientConfig, DosLawError, DosLawMcpClient, DosLawMcpClientConfig, HttpRequest,
-    HttpResponse, HttpTransport, JsonValue, SignWebhookOptions, StdHttpTransport,
-    VerifyWebhookOptions, ANLE_SOURCE_URL_PREFIX, CASE_LAW_DOMAINS, CASE_LAW_STATUSES,
-    DEFAULT_BASE_URL, DEFAULT_MCP_URL, DEFAULT_USER_AGENT, HEADER_WEBHOOK_TIMESTAMP,
-    LAW_ERROR_CODES, MCP_PROTOCOL_VERSION, REGULATORY_IMPACT_BASES, SEARCH_IN_SCOPES,
+    is_valid_case_law_slug, is_valid_document_uri, is_valid_tax_code, is_valid_template_id,
+    parse_canonical_uri, parse_webhook_event, sanitize_official_gov_download_url,
+    sign_webhook_payload, verify_webhook_signature, DosLawClient, DosLawClientConfig, DosLawError,
+    DosLawMcpClient, DosLawMcpClientConfig, HttpRequest, HttpResponse, HttpTransport, JsonValue,
+    SignWebhookOptions, StdHttpTransport, VerifyWebhookOptions, ANLE_SOURCE_URL_PREFIX,
+    CASE_LAW_DOMAINS, CASE_LAW_STATUSES, DEFAULT_BASE_URL, DEFAULT_MCP_URL, DEFAULT_USER_AGENT,
+    HEADER_WEBHOOK_TIMESTAMP, LAW_ERROR_CODES, MCP_PROTOCOL_VERSION, REGULATORY_IMPACT_BASES,
+    SEARCH_IN_SCOPES, TEMPLATE_EFFECTIVENESS_STATUSES, TEMPLATE_FILE_TYPES,
+    TEMPLATE_SOURCE_FILTERS, TEMPLATE_SOURCE_TYPES, TEMPLATE_STATUS_FILTERS,
     VIETNAM_PROVINCE_CODES,
 };
+
+#[derive(Clone, Copy, Default)]
+struct FeatureFlags {
+    business_risk: bool,
+    regulatory_impact: bool,
+    case_law: bool,
+    templates: bool,
+}
 
 #[derive(Default)]
 struct Reporter {
@@ -186,9 +196,12 @@ fn main() {
         }
     }
 
-    let mut enable_business_risk = cfg.get_bool("enableBusinessRisk").unwrap_or(false);
-    let mut enable_regulatory_impact = cfg.get_bool("enableRegulatoryImpact").unwrap_or(false);
-    let mut enable_case_law = cfg.get_bool("enableCaseLaw").unwrap_or(false);
+    let mut flags = FeatureFlags {
+        business_risk: cfg.get_bool("enableBusinessRisk").unwrap_or(false),
+        regulatory_impact: cfg.get_bool("enableRegulatoryImpact").unwrap_or(false),
+        case_law: cfg.get_bool("enableCaseLaw").unwrap_or(false),
+        templates: cfg.get_bool("enableTemplates").unwrap_or(false),
+    };
 
     if run_all || modes.contains("mcp") {
         if let Some(endpoint) = cfg.get_str("mcpEndpoint").filter(|s| !s.is_empty()) {
@@ -203,25 +216,9 @@ fn main() {
                         .collect()
                 })
                 .unwrap_or_default();
-            let (tools, adv_risk, adv_impact, adv_case_law) = verify_mcp(
-                &mut rep,
-                endpoint,
-                api_key,
-                &expected_tools,
-                enable_business_risk,
-                enable_regulatory_impact,
-                enable_case_law,
-            );
+            let (tools, detected) = verify_mcp(&mut rep, endpoint, api_key, &expected_tools, flags);
             mcp_tools = Some(tools);
-            if adv_risk {
-                enable_business_risk = true;
-            }
-            if adv_impact {
-                enable_regulatory_impact = true;
-            }
-            if adv_case_law {
-                enable_case_law = true;
-            }
+            flags = detected;
         } else if !run_all {
             rep.check(false, || {
                 "mcp mode requested without mcpEndpoint input".to_string()
@@ -233,14 +230,7 @@ fn main() {
         if let Some(base_url) = cfg.get_str("restBaseUrl").filter(|s| !s.is_empty()) {
             executed += 1;
             let api_key = cfg.get_str("restApiKey").unwrap_or("");
-            rest_routes = Some(verify_rest(
-                &mut rep,
-                base_url,
-                api_key,
-                enable_business_risk,
-                enable_regulatory_impact,
-                enable_case_law,
-            ));
+            rest_routes = Some(verify_rest(&mut rep, base_url, api_key, flags));
         } else if !run_all {
             rep.check(false, || {
                 "rest mode requested without restBaseUrl input".to_string()
@@ -248,11 +238,14 @@ fn main() {
         }
     }
 
-    if enable_business_risk {
+    if flags.business_risk {
         verify_tax_codes(&mut rep);
     }
-    if enable_case_law {
+    if flags.case_law {
         verify_case_law_slugs(&mut rep);
+    }
+    if flags.templates {
+        verify_template_validators(&mut rep);
     }
 
     if executed == 0 {
@@ -472,6 +465,68 @@ fn verify_constants(rep: &mut Reporter, want: &JsonValue) {
     rep.check(
         ANLE_SOURCE_URL_PREFIX == "https://anle.toaan.gov.vn/",
         || format!("ANLE_SOURCE_URL_PREFIX unexpected: {ANLE_SOURCE_URL_PREFIX:?}"),
+    );
+    if let Some(vals) = want.get_array("templateSourceTypes") {
+        let want_vec: Vec<&str> = vals.iter().filter_map(JsonValue::as_str).collect();
+        rep.check(TEMPLATE_SOURCE_TYPES == want_vec.as_slice(), || {
+            format!("TEMPLATE_SOURCE_TYPES diverged: want {want_vec:?}")
+        });
+    }
+    if let Some(vals) = want.get_array("templateSourceFilters") {
+        let want_vec: Vec<&str> = vals.iter().filter_map(JsonValue::as_str).collect();
+        rep.check(TEMPLATE_SOURCE_FILTERS == want_vec.as_slice(), || {
+            format!("TEMPLATE_SOURCE_FILTERS diverged: want {want_vec:?}")
+        });
+    }
+    if let Some(vals) = want.get_array("templateEffectivenessStatuses") {
+        let want_vec: Vec<&str> = vals.iter().filter_map(JsonValue::as_str).collect();
+        rep.check(
+            TEMPLATE_EFFECTIVENESS_STATUSES == want_vec.as_slice(),
+            || format!("TEMPLATE_EFFECTIVENESS_STATUSES diverged: want {want_vec:?}"),
+        );
+    }
+    if let Some(vals) = want.get_array("templateStatusFilters") {
+        let want_vec: Vec<&str> = vals.iter().filter_map(JsonValue::as_str).collect();
+        rep.check(TEMPLATE_STATUS_FILTERS == want_vec.as_slice(), || {
+            format!("TEMPLATE_STATUS_FILTERS diverged: want {want_vec:?}")
+        });
+    }
+    if let Some(vals) = want.get_array("templateFileTypes") {
+        let want_vec: Vec<&str> = vals.iter().filter_map(JsonValue::as_str).collect();
+        rep.check(TEMPLATE_FILE_TYPES == want_vec.as_slice(), || {
+            format!("TEMPLATE_FILE_TYPES diverged: want {want_vec:?}")
+        });
+    }
+    rep.check(
+        TEMPLATE_SOURCE_TYPES == ["procedure_attachment", "statutory_appendix"],
+        || format!("TEMPLATE_SOURCE_TYPES unexpected: {TEMPLATE_SOURCE_TYPES:?}"),
+    );
+    rep.check(
+        TEMPLATE_SOURCE_FILTERS == ["all", "procedure", "appendix"],
+        || format!("TEMPLATE_SOURCE_FILTERS unexpected: {TEMPLATE_SOURCE_FILTERS:?}"),
+    );
+    rep.check(
+        TEMPLATE_EFFECTIVENESS_STATUSES
+            == [
+                "valid",
+                "amended",
+                "expired",
+                "not_yet_effective",
+                "unknown",
+            ],
+        || {
+            format!(
+                "TEMPLATE_EFFECTIVENESS_STATUSES unexpected: {TEMPLATE_EFFECTIVENESS_STATUSES:?}"
+            )
+        },
+    );
+    rep.check(
+        TEMPLATE_STATUS_FILTERS == ["all", "valid", "amended", "expired"],
+        || format!("TEMPLATE_STATUS_FILTERS unexpected: {TEMPLATE_STATUS_FILTERS:?}"),
+    );
+    rep.check(
+        TEMPLATE_FILE_TYPES == ["docx", "doc", "pdf", "html"],
+        || format!("TEMPLATE_FILE_TYPES unexpected: {TEMPLATE_FILE_TYPES:?}"),
     );
 }
 
@@ -862,6 +917,58 @@ fn verify_case_law_slugs(rep: &mut Reporter) {
     }
 }
 
+fn verify_template_validators(rep: &mut Reporter) {
+    for good in [
+        "proc:1.000123-01",
+        "app:vn_tt_2021_80-app-1",
+        "  proc:1.000123-01  ",
+    ] {
+        rep.check(is_valid_template_id(good), || {
+            format!("is_valid_template_id({good:?}) = false, want true")
+        });
+    }
+    let too_long = format!("proc:{}", "a".repeat(192));
+    for bad in [
+        "",
+        "proc:",
+        "app:",
+        "PROC:123",
+        "other:123",
+        "proc:.bad",
+        "proc:a/b",
+        "../proc:1",
+        too_long.as_str(),
+    ] {
+        rep.check(!is_valid_template_id(bad), || {
+            format!("is_valid_template_id({bad:?}) = true, want false")
+        });
+    }
+
+    for good_url in [
+        "https://dichvucong.gov.vn/files/mau-01.docx",
+        "https://vbpl.vn/FileData/mau.pdf",
+        "https://quochoi.vn/files/mau.html",
+        "https://thuedientu.gdt.gov.vn:443/mau.doc",
+    ] {
+        rep.check(
+            sanitize_official_gov_download_url(good_url).is_some(),
+            || format!("sanitize_official_gov_download_url({good_url:?}) = None, want Some"),
+        );
+    }
+    for bad_url in [
+        "http://dichvucong.gov.vn/mau.docx",
+        "https://evil.com/mau.docx",
+        "https://gov.vn/mau.docx",
+        "https://user:pass@dichvucong.gov.vn/mau.docx",
+        "https://dichvucong.gov.vn:8443/mau.docx",
+    ] {
+        rep.check(
+            sanitize_official_gov_download_url(bad_url).is_none(),
+            || format!("sanitize_official_gov_download_url({bad_url:?}) = Some, want None"),
+        );
+    }
+}
+
 fn obj(pairs: Vec<(&str, JsonValue)>) -> JsonValue {
     let mut map = BTreeMap::new();
     for (k, v) in pairs {
@@ -874,9 +981,7 @@ fn verify_rest(
     rep: &mut Reporter,
     base_url: &str,
     api_key: &str,
-    enable_business_risk: bool,
-    enable_regulatory_impact: bool,
-    enable_case_law: bool,
+    flags: FeatureFlags,
 ) -> Vec<String> {
     if let Err(e) = require_loopback(base_url, "REST") {
         rep.check(false, || e);
@@ -1188,7 +1293,7 @@ fn verify_rest(
         ),
     ];
 
-    if enable_business_risk {
+    if flags.business_risk {
         // 20. GetEntitlements -> GET /entitlements
         let ent = client.get_entitlements();
         rep.check(
@@ -1282,7 +1387,7 @@ fn verify_rest(
         ]);
     }
 
-    if enable_regulatory_impact {
+    if flags.regulatory_impact {
         // 27. AssessRegulatoryImpact -> POST /compliance/impact
         let impact = client.assess_regulatory_impact(&obj(vec![
             (
@@ -1313,7 +1418,7 @@ fn verify_rest(
         expected_routes.push(("POST", "/v1/law/compliance/impact", true));
     }
 
-    if enable_case_law {
+    if flags.case_law {
         // 28. SearchCaseLawPrecedents -> GET /case-law
         let cl_search = client.search_case_law_precedents(&obj(vec![
             ("q", JsonValue::from("hợp đồng")),
@@ -1344,6 +1449,36 @@ fn verify_rest(
         ]);
     }
 
+    if flags.templates {
+        // 30. ListTemplates -> GET /templates
+        let tpl_list = client.list_templates(&obj(vec![
+            ("q", JsonValue::from("tờ khai thuế")),
+            ("source_type", JsonValue::from("procedure")),
+            ("status", JsonValue::from("valid")),
+            ("as_of_date", JsonValue::from("2026-12-20")),
+            ("page", JsonValue::from(1)),
+            ("limit", JsonValue::from(10)),
+        ]));
+        rep.check(
+            tpl_list.as_ref().is_ok_and(|v| v.as_object().is_some()),
+            || format!("list_templates failed: {tpl_list:?}"),
+        );
+
+        // 31. GetTemplateById -> GET /templates/{id}
+        let tpl_get = client.get_template_by_id("proc:1.000123-01", Some("2026-12-20"));
+        rep.check(
+            tpl_get
+                .as_ref()
+                .is_ok_and(|v| v.get_str("id") == Some("proc:1.000123-01")),
+            || format!("get_template_by_id failed: {tpl_get:?}"),
+        );
+
+        expected_routes.extend([
+            ("GET", "/v1/law/templates", false),
+            ("GET", "/v1/law/templates/proc%3A1.000123-01", false),
+        ]);
+    }
+
     let captured = transport.snapshot();
     rep.check(captured.len() == expected_routes.len(), || {
         format!(
@@ -1352,7 +1487,7 @@ fn verify_rest(
             captured.len()
         )
     });
-    if enable_business_risk && captured.len() >= 21 {
+    if flags.business_risk && captured.len() >= 21 {
         rep.check(captured[20].raw_query.is_empty(), || {
             format!(
                 "check_business_risk MUST NOT send query parameters (got {:?})",
@@ -1398,18 +1533,11 @@ fn verify_mcp(
     endpoint: &str,
     api_key: &str,
     expected_tools: &[String],
-    enable_business_risk: bool,
-    enable_regulatory_impact: bool,
-    enable_case_law: bool,
-) -> (Vec<String>, bool, bool, bool) {
+    mut flags: FeatureFlags,
+) -> (Vec<String>, FeatureFlags) {
     if let Err(e) = require_loopback(endpoint, "MCP") {
         rep.check(false, || e);
-        return (
-            Vec::new(),
-            enable_business_risk,
-            enable_regulatory_impact,
-            enable_case_law,
-        );
+        return (Vec::new(), flags);
     }
 
     let transport = Arc::new(RecordingTransport::new());
@@ -1425,12 +1553,7 @@ fn verify_mcp(
             rep.check(false, || {
                 format!("DosLawMcpClient::with_config failed: {e}")
             });
-            return (
-                Vec::new(),
-                enable_business_risk,
-                enable_regulatory_impact,
-                enable_case_law,
-            );
+            return (Vec::new(), flags);
         }
     };
 
@@ -1454,9 +1577,6 @@ fn verify_mcp(
     rep.check(ping.is_ok(), || format!("MCP ping failed: {ping:?}"));
 
     let list = mcp.list_tools();
-    let mut has_business_risk = enable_business_risk;
-    let mut has_regulatory_impact = enable_regulatory_impact;
-    let mut has_case_law = enable_case_law;
     if let Ok(ref res) = list {
         let got_names: Vec<String> = res
             .get_array("tools")
@@ -1467,13 +1587,16 @@ fn verify_mcp(
             })
             .unwrap_or_default();
         if got_names.iter().any(|n| n == "check_business_risk") {
-            has_business_risk = true;
+            flags.business_risk = true;
         }
         if got_names.iter().any(|n| n == "assess_regulatory_impact") {
-            has_regulatory_impact = true;
+            flags.regulatory_impact = true;
         }
         if got_names.iter().any(|n| n == "search_precedents") {
-            has_case_law = true;
+            flags.case_law = true;
+        }
+        if got_names.iter().any(|n| n == "search_templates") {
+            flags.templates = true;
         }
         if !expected_tools.is_empty() {
             rep.check(got_names == expected_tools, || {
@@ -1570,7 +1693,7 @@ fn verify_mcp(
         ])),
     );
 
-    if has_business_risk {
+    if flags.business_risk {
         run_tool(
             "check_business_risk",
             mcp.check_business_risk(&obj(vec![("tax_code", JsonValue::from("0100109106"))])),
@@ -1584,7 +1707,7 @@ fn verify_mcp(
         );
     }
 
-    if has_regulatory_impact {
+    if flags.regulatory_impact {
         run_tool(
             "assess_regulatory_impact",
             mcp.assess_regulatory_impact(&obj(vec![
@@ -1606,7 +1729,7 @@ fn verify_mcp(
         );
     }
 
-    if has_case_law {
+    if flags.case_law {
         run_tool(
             "search_precedents",
             mcp.search_precedents(&obj(vec![
@@ -1619,15 +1742,34 @@ fn verify_mcp(
         run_tool("get_precedent", mcp.get_precedent("an-le-01-2016-al"));
     }
 
+    if flags.templates {
+        run_tool(
+            "search_templates",
+            mcp.search_templates(&obj(vec![
+                ("q", JsonValue::from("tờ khai thuế")),
+                ("source_type", JsonValue::from("procedure")),
+                ("status", JsonValue::from("valid")),
+                ("limit", JsonValue::from(10)),
+            ])),
+        );
+        run_tool(
+            "get_template",
+            mcp.get_template("proc:1.000123-01", Some("2026-12-20")),
+        );
+    }
+
     let captured = transport.snapshot();
     let mut expected_count = 16usize;
-    if has_business_risk {
+    if flags.business_risk {
         expected_count += 2;
     }
-    if has_regulatory_impact {
+    if flags.regulatory_impact {
         expected_count += 1;
     }
-    if has_case_law {
+    if flags.case_law {
+        expected_count += 2;
+    }
+    if flags.templates {
         expected_count += 2;
     }
     rep.check(captured.len() == expected_count, || {
@@ -1670,12 +1812,7 @@ fn verify_mcp(
         }
     }
 
-    (
-        called,
-        has_business_risk,
-        has_regulatory_impact,
-        has_case_law,
-    )
+    (called, flags)
 }
 
 fn assert_mcp_tool_result(

@@ -9,11 +9,14 @@ use std::thread;
 use std::time::Duration;
 
 use dos_law::{
-    is_consolidated_legal_doc_ref, is_valid_case_law_slug, DosLawClient, DosLawClientConfig,
-    DosLawError, DosLawMcpClient, DosLawMcpClientConfig, JsonValue, ANLE_SOURCE_URL_PREFIX,
-    CANONICAL_MCP_TOOLS, CASE_LAW_DOMAINS, CASE_LAW_STATUSES, DEFAULT_BASE_URL, DEFAULT_MCP_URL,
-    DEFAULT_USER_AGENT, LAW_ERROR_CODES, MCP_PROTOCOL_VERSION, REGULATORY_IMPACT_BASES,
-    SDK_VERSION, VIETNAM_PROVINCE_CODES,
+    is_consolidated_legal_doc_ref, is_valid_case_law_slug, is_valid_template_id,
+    sanitize_official_gov_download_url, DosLawClient, DosLawClientConfig, DosLawError,
+    DosLawMcpClient, DosLawMcpClientConfig, GetTemplateInput, JsonValue, TemplateDetail,
+    TemplatesListQuery, TemplatesListResponse, ANLE_SOURCE_URL_PREFIX, CANONICAL_MCP_TOOLS,
+    CASE_LAW_DOMAINS, CASE_LAW_STATUSES, DEFAULT_BASE_URL, DEFAULT_MCP_URL, DEFAULT_USER_AGENT,
+    LAW_ERROR_CODES, MCP_PROTOCOL_VERSION, REGULATORY_IMPACT_BASES, SDK_VERSION,
+    TEMPLATE_EFFECTIVENESS_STATUSES, TEMPLATE_FILE_TYPES, TEMPLATE_SOURCE_FILTERS,
+    TEMPLATE_SOURCE_TYPES, TEMPLATE_STATUS_FILTERS, VIETNAM_PROVINCE_CODES,
 };
 
 fn obj(pairs: Vec<(&str, JsonValue)>) -> JsonValue {
@@ -169,6 +172,26 @@ fn constants_match_canonical_spec() {
         ]
     );
     assert_eq!(ANLE_SOURCE_URL_PREFIX, "https://anle.toaan.gov.vn/");
+    assert_eq!(
+        TEMPLATE_SOURCE_TYPES,
+        &["procedure_attachment", "statutory_appendix"]
+    );
+    assert_eq!(TEMPLATE_SOURCE_FILTERS, &["all", "procedure", "appendix"]);
+    assert_eq!(
+        TEMPLATE_EFFECTIVENESS_STATUSES,
+        &[
+            "valid",
+            "amended",
+            "expired",
+            "not_yet_effective",
+            "unknown"
+        ]
+    );
+    assert_eq!(
+        TEMPLATE_STATUS_FILTERS,
+        &["all", "valid", "amended", "expired"]
+    );
+    assert_eq!(TEMPLATE_FILE_TYPES, &["docx", "doc", "pdf", "html"]);
     assert_eq!(DEFAULT_USER_AGENT, format!("dos-law-rust/{SDK_VERSION}"));
 }
 
@@ -952,6 +975,320 @@ fn case_law_rest_and_mcp_e2e_and_validation() {
     assert_eq!(
         sc_get.get("arguments").and_then(|a| a.get_str("slug")),
         Some("an-le-01-2016-al")
+    );
+
+    let mcp_recorded = mcp_handle.join().expect("mcp server");
+    assert_eq!(mcp_recorded.len(), 2);
+}
+
+#[test]
+fn templates_rest_and_mcp_e2e_validation_and_types() {
+    assert!(is_valid_template_id("proc:1.000123-01"));
+    assert!(is_valid_template_id("app:vn_tt_2021_80-app-1"));
+    assert!(!is_valid_template_id("other:123"));
+    assert_eq!(
+        sanitize_official_gov_download_url("https://dichvucong.gov.vn/files/mau-01.docx")
+            .as_deref(),
+        Some("https://dichvucong.gov.vn/files/mau-01.docx")
+    );
+    assert_eq!(
+        sanitize_official_gov_download_url("http://dichvucong.gov.vn/files/mau-01.docx"),
+        None
+    );
+
+    let offline_client = DosLawClient::new("dos_sk_test_123456").expect("client");
+    let offline_mcp = DosLawMcpClient::new("dos_sk_test_123456").expect("mcp client");
+
+    let long_q = "a".repeat(201);
+    let long_domain = "d".repeat(161);
+    let invalid_list_cases = vec![
+        obj(vec![("q", JsonValue::from(""))]),
+        obj(vec![("q", JsonValue::from("   "))]),
+        obj(vec![("q", JsonValue::from(long_q.as_str()))]),
+        obj(vec![("q", JsonValue::from(123))]),
+        obj(vec![("domain", JsonValue::from(""))]),
+        obj(vec![("domain", JsonValue::from(long_domain.as_str()))]),
+        obj(vec![(
+            "source_type",
+            JsonValue::from("procedure_attachment"),
+        )]),
+        obj(vec![("status", JsonValue::from("unknown"))]),
+        obj(vec![("as_of_date", JsonValue::from("2026-02-30"))]),
+        obj(vec![("as_of_date", JsonValue::from("not-a-date"))]),
+        obj(vec![("page", JsonValue::from(0))]),
+        obj(vec![("page", JsonValue::from(1001))]),
+        obj(vec![("limit", JsonValue::from(0))]),
+        obj(vec![("limit", JsonValue::from(101))]),
+        obj(vec![("tenant_org_id", JsonValue::from("org_spoof"))]),
+    ];
+    for case in &invalid_list_cases {
+        assert!(
+            matches!(
+                offline_client.list_templates(case),
+                Err(DosLawError::Validation(_))
+            ),
+            "expected REST validation error for {case}"
+        );
+        assert!(
+            matches!(
+                offline_mcp.search_templates(case),
+                Err(DosLawError::Validation(_))
+            ),
+            "expected MCP validation error for {case}"
+        );
+    }
+
+    for bad_id in ["", "   ", "proc:", "PROC:123", "proc:.abc", "../proc:1"] {
+        assert!(matches!(
+            offline_client.get_template_by_id(bad_id, None),
+            Err(DosLawError::Validation(_))
+        ));
+        assert!(matches!(
+            offline_client.get_template(bad_id, None),
+            Err(DosLawError::Validation(_))
+        ));
+        assert!(matches!(
+            offline_mcp.get_template(bad_id, None),
+            Err(DosLawError::Validation(_))
+        ));
+    }
+    assert!(matches!(
+        offline_client.get_template_by_id("proc:1.000123-01", Some("2026-13-01")),
+        Err(DosLawError::Validation(_))
+    ));
+    assert!(matches!(
+        offline_mcp.get_template("proc:1.000123-01", Some("2026-13-01")),
+        Err(DosLawError::Validation(_))
+    ));
+
+    // E2E REST: GET /templates (filtered + unfiltered) and GET /templates/{id} (%3A encoding)
+    let (rest_base, rest_handle) = spawn_mock_server(4, |req| {
+        let body = match (req.method.as_str(), req.path.as_str()) {
+            ("GET", "/v1/law/templates") => r#"{
+                "items": [{
+                    "id": "proc:1.000123-01",
+                    "title": "Tờ khai thuế GTGT (Mẫu 01/GTGT)",
+                    "form_code": "01/GTGT",
+                    "source_type": "procedure_attachment",
+                    "domain": "tax",
+                    "issuing_body": "Bộ Tài chính",
+                    "legal_basis_doc_uri": "vn/tt/2021/80-2021-tt-btc",
+                    "legal_basis_doc_number": "80/2021/TT-BTC",
+                    "effectiveness_status": "valid",
+                    "download_url": "https://dichvucong.gov.vn/files/01-gtgt.docx",
+                    "file_type": "docx",
+                    "reader_node_uri": "vn/tt/2021/80-2021-tt-btc/app-2",
+                    "procedure_code": "1.000123",
+                    "procedure_slug": "khai-thue-gtgt",
+                    "procedure_name": "Khai thuế GTGT theo tháng/quý",
+                    "updated_at": "2026-12-01T00:00:00Z"
+                }],
+                "pagination": {"page": 1, "limit": 10, "total_items": 1, "total_pages": 1},
+                "as_of_date": "2026-12-20",
+                "filters": {"q": "tờ khai", "domain": "tax", "source_type": "procedure", "status": "valid"},
+                "counts_by_source": {"all": 2, "procedure": 1, "appendix": 1},
+                "available_domains": ["tax", "enterprise"]
+            }"#
+            .to_string(),
+            ("GET", "/v1/law/templates/proc%3A1.000123-01") => r#"{
+                "id": "proc:1.000123-01",
+                "title": "Tờ khai thuế GTGT (Mẫu 01/GTGT)",
+                "form_code": "01/GTGT",
+                "source_type": "procedure_attachment",
+                "domain": "tax",
+                "issuing_body": "Bộ Tài chính",
+                "legal_basis_doc_uri": "vn/tt/2021/80-2021-tt-btc",
+                "legal_basis_doc_number": "80/2021/TT-BTC",
+                "effectiveness_status": "valid",
+                "download_url": "https://dichvucong.gov.vn/files/01-gtgt.docx",
+                "file_type": "docx",
+                "reader_node_uri": "vn/tt/2021/80-2021-tt-btc/app-2",
+                "procedure_code": "1.000123",
+                "procedure_slug": "khai-thue-gtgt",
+                "procedure_name": "Khai thuế GTGT theo tháng/quý",
+                "updated_at": "2026-12-01T00:00:00Z",
+                "as_of_date": "2026-12-20",
+                "file_name": "01-gtgt.docx",
+                "component_name": "Tờ khai thuế GTGT",
+                "preview_text": "CỘNG HÒA XÃ HỘI CHỦ NGHĨA VIỆT NAM...",
+                "legal_bases": [{
+                    "doc_uri": "vn/tt/2021/80-2021-tt-btc",
+                    "doc_number": "80/2021/TT-BTC",
+                    "doc_title": "Thông tư 80/2021/TT-BTC",
+                    "effectiveness_status": "valid"
+                }],
+                "source_url": "https://dichvucong.gov.vn/p/home/dvc-chi-tiet-thu-tuc-hanh-chinh.html?ma_thu_tuc=1.000123"
+            }"#
+            .to_string(),
+            _ => r#"{"ok":false}"#.to_string(),
+        };
+        (
+            200,
+            vec![("Content-Type", "application/json".to_string())],
+            body,
+            false,
+        )
+    });
+
+    let rest_client = DosLawClient::with_config(
+        DosLawClientConfig::new("dos_sk_templates_rest")
+            .with_base_url(format!("{rest_base}/v1/law"))
+            .with_max_retries(0),
+    )
+    .expect("rest client");
+
+    let query = TemplatesListQuery {
+        q: Some("tờ khai".to_string()),
+        domain: Some("tax".to_string()),
+        source_type: Some("procedure".to_string()),
+        status: Some("valid".to_string()),
+        as_of_date: Some("2026-12-20".to_string()),
+        page: Some(1),
+        limit: Some(10),
+    };
+    let filtered_json = rest_client
+        .list_templates(&query.to_json_value())
+        .expect("filtered list_templates");
+    let parsed_list =
+        TemplatesListResponse::from_json_value(&filtered_json).expect("TemplatesListResponse");
+    assert_eq!(parsed_list.items.len(), 1);
+    assert_eq!(parsed_list.items[0].id, "proc:1.000123-01");
+    assert_eq!(parsed_list.pagination.total_items, 1);
+    assert_eq!(
+        parsed_list.counts_by_source.as_ref().map(|c| c.all),
+        Some(2)
+    );
+    assert_eq!(parsed_list.available_domains, vec!["tax", "enterprise"]);
+
+    let unfiltered = rest_client
+        .list_templates(&JsonValue::object())
+        .expect("unfiltered list_templates");
+    assert_eq!(unfiltered.get_array("items").expect("items").len(), 1);
+
+    let input = GetTemplateInput {
+        id: "  proc:1.000123-01  ".to_string(),
+        as_of_date: Some("2026-12-20".to_string()),
+    };
+    assert_eq!(
+        input.to_json_value().get_str("as_of_date"),
+        Some("2026-12-20")
+    );
+    let detail_json = rest_client
+        .get_template_by_id(&input.id, input.as_of_date.as_deref())
+        .expect("get_template_by_id");
+    let detail = TemplateDetail::from_json_value(&detail_json).expect("TemplateDetail");
+    assert_eq!(detail.id, "proc:1.000123-01");
+    assert_eq!(detail.legal_bases.len(), 1);
+    assert_eq!(
+        detail
+            .download_url
+            .as_deref()
+            .and_then(sanitize_official_gov_download_url)
+            .as_deref(),
+        Some("https://dichvucong.gov.vn/files/01-gtgt.docx")
+    );
+
+    let alias_json = rest_client
+        .get_template("proc:1.000123-01", None)
+        .expect("get_template alias");
+    assert_eq!(alias_json.get_str("id"), Some("proc:1.000123-01"));
+
+    let rest_recorded = rest_handle.join().expect("rest server");
+    assert_eq!(rest_recorded.len(), 4);
+    assert_eq!(rest_recorded[0].method, "GET");
+    assert_eq!(rest_recorded[0].path, "/v1/law/templates");
+    assert!(rest_recorded[0].query.contains("source_type=procedure"));
+    assert!(rest_recorded[0].query.contains("status=valid"));
+    assert!(rest_recorded[0].query.contains("as_of_date=2026-12-20"));
+    assert!(rest_recorded[0].query.contains("page=1"));
+    assert!(rest_recorded[0].query.contains("limit=10"));
+    assert_eq!(rest_recorded[1].path, "/v1/law/templates");
+    assert!(rest_recorded[1].query.is_empty());
+    assert_eq!(
+        rest_recorded[2].path,
+        "/v1/law/templates/proc%3A1.000123-01"
+    );
+    assert_eq!(rest_recorded[2].query, "as_of_date=2026-12-20");
+    assert_eq!(
+        rest_recorded[3].path,
+        "/v1/law/templates/proc%3A1.000123-01"
+    );
+    assert!(rest_recorded[3].query.is_empty());
+
+    // E2E MCP: search_templates + get_template
+    let (mcp_base, mcp_handle) = spawn_mock_server(2, |req| {
+        let parsed = JsonValue::parse(&req.body).expect("jsonrpc");
+        let id = parsed.get_i64("id").unwrap_or(0);
+        let tool_name = parsed
+            .get("params")
+            .and_then(|p| p.get_str("name"))
+            .unwrap_or("");
+        let arguments = parsed
+            .get("params")
+            .and_then(|p| p.get("arguments"))
+            .cloned()
+            .unwrap_or_else(JsonValue::object);
+        let resp = obj(vec![
+            ("jsonrpc", JsonValue::from("2.0")),
+            ("id", JsonValue::from(id)),
+            (
+                "result",
+                obj(vec![
+                    ("content", JsonValue::Array(vec![])),
+                    (
+                        "structuredContent",
+                        obj(vec![
+                            ("ok", JsonValue::Bool(true)),
+                            ("tool", JsonValue::from(tool_name)),
+                            ("arguments", arguments),
+                        ]),
+                    ),
+                ]),
+            ),
+        ]);
+        (
+            200,
+            vec![("Content-Type", "application/json".to_string())],
+            resp.to_json_string(),
+            false,
+        )
+    });
+
+    let mcp_client = DosLawMcpClient::with_config(
+        DosLawMcpClientConfig::new("dos_sk_templates_mcp")
+            .with_endpoint(format!("{mcp_base}/mcp/law"))
+            .with_max_retries(0),
+    )
+    .expect("mcp client");
+
+    let mcp_search = mcp_client
+        .search_templates(&query.to_json_value())
+        .expect("mcp search_templates");
+    let sc_search = mcp_search
+        .get("structuredContent")
+        .expect("structuredContent");
+    assert_eq!(sc_search.get_str("tool"), Some("search_templates"));
+    assert_eq!(
+        sc_search
+            .get("arguments")
+            .and_then(|a| a.get_str("source_type")),
+        Some("procedure")
+    );
+
+    let mcp_get = mcp_client
+        .get_template("  proc:1.000123-01  ", Some("2026-12-20"))
+        .expect("mcp get_template");
+    let sc_get = mcp_get.get("structuredContent").expect("structuredContent");
+    assert_eq!(sc_get.get_str("tool"), Some("get_template"));
+    assert_eq!(
+        sc_get.get("arguments").and_then(|a| a.get_str("id")),
+        Some("proc:1.000123-01")
+    );
+    assert_eq!(
+        sc_get
+            .get("arguments")
+            .and_then(|a| a.get_str("as_of_date")),
+        Some("2026-12-20")
     );
 
     let mcp_recorded = mcp_handle.join().expect("mcp server");

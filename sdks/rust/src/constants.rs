@@ -121,6 +121,27 @@ pub const CASE_LAW_DOMAINS: &[&str] = &[
 /// Official Supreme People's Court (TANDTC) Án lệ portal URL prefix.
 pub const ANLE_SOURCE_URL_PREFIX: &str = "https://anle.toaan.gov.vn/";
 
+/// All 2 canonical Official Legal Template source types (`DOS/DOS.AI#11333`).
+pub const TEMPLATE_SOURCE_TYPES: &[&str] = &["procedure_attachment", "statutory_appendix"];
+
+/// All 3 canonical Official Legal Template `source_type` filter values.
+pub const TEMPLATE_SOURCE_FILTERS: &[&str] = &["all", "procedure", "appendix"];
+
+/// All 5 canonical Official Legal Template effectiveness status values.
+pub const TEMPLATE_EFFECTIVENESS_STATUSES: &[&str] = &[
+    "valid",
+    "amended",
+    "expired",
+    "not_yet_effective",
+    "unknown",
+];
+
+/// All 4 canonical Official Legal Template `status` filter values.
+pub const TEMPLATE_STATUS_FILTERS: &[&str] = &["all", "valid", "amended", "expired"];
+
+/// All 4 canonical Official Legal Template downloadable file types.
+pub const TEMPLATE_FILE_TYPES: &[&str] = &["docx", "doc", "pdf", "html"];
+
 /// All 13 canonical DOS Legal API error codes (`specs/evidence-pack.schema.json`).
 pub const LAW_ERROR_CODES: [&str; 13] = [
     "INVALID_URI",

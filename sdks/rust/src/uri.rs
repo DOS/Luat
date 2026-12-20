@@ -380,6 +380,116 @@ pub fn is_valid_case_law_slug(slug: &str) -> bool {
     true
 }
 
+/// Reports whether `id` is a valid Official Legal Template identifier (`DOS/DOS.AI#11333`).
+///
+/// After trimming leading and trailing whitespace, a valid template ID has length `5..=200`
+/// and matches `^(?:proc|app):[A-Za-z0-9][A-Za-z0-9._-]{0,190}$`.
+pub fn is_valid_template_id(id: &str) -> bool {
+    let trimmed = id.trim();
+    if trimmed.len() < 5 || trimmed.len() > 200 {
+        return false;
+    }
+    let Some(rest) = trimmed
+        .strip_prefix("proc:")
+        .or_else(|| trimmed.strip_prefix("app:"))
+    else {
+        return false;
+    };
+    let suffix = rest.as_bytes();
+    if suffix.is_empty() || suffix.len() > 191 {
+        return false;
+    }
+    if !suffix[0].is_ascii_alphanumeric() {
+        return false;
+    }
+    suffix[1..]
+        .iter()
+        .all(|&b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'_' | b'-'))
+}
+
+fn is_valid_dns_label(label: &str) -> bool {
+    let bytes = label.as_bytes();
+    if bytes.is_empty() || bytes.len() > 63 {
+        return false;
+    }
+    let is_alnum = |b: u8| b.is_ascii_lowercase() || b.is_ascii_digit();
+    if !is_alnum(bytes[0]) || !is_alnum(bytes[bytes.len() - 1]) {
+        return false;
+    }
+    bytes.iter().all(|&b| is_alnum(b) || b == b'-')
+}
+
+/// Validates and sanitizes an Official Vietnamese Government template download URL
+/// (`DOS/DOS.AI#11333`).
+///
+/// Returns `Some(sanitized_url)` only when `raw` (after trimming outer whitespace):
+/// - is non-empty and at most 2048 bytes,
+/// - contains no ASCII control characters (`0x00..=0x1F`, `0x7F`) or whitespace,
+/// - uses `https://` only,
+/// - has no embedded username/password (`@`) and no backslash in the authority,
+/// - uses the default HTTPS port (omitted or `:443`),
+/// - targets a valid DNS hostname matching `*.gov.vn`, `vbpl.vn` (or `*.vbpl.vn`),
+///   or `quochoi.vn` (or `*.quochoi.vn`).
+pub fn sanitize_official_gov_download_url(raw: &str) -> Option<String> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() || trimmed.len() > 2048 {
+        return None;
+    }
+    if trimmed
+        .chars()
+        .any(|c| c.is_whitespace() || (c as u32) <= 0x1F || (c as u32) == 0x7F)
+    {
+        return None;
+    }
+
+    let (scheme_raw, rest) = trimmed.split_once("://")?;
+    if !scheme_raw.eq_ignore_ascii_case("https") {
+        return None;
+    }
+
+    let authority_end = rest.find(['/', '?', '#']).unwrap_or(rest.len());
+    let authority = &rest[..authority_end];
+    if authority.is_empty()
+        || authority.contains('@')
+        || authority.contains('\\')
+        || authority.starts_with('[')
+    {
+        return None;
+    }
+
+    let host_raw = if let Some((h, port_str)) = authority.split_once(':') {
+        if port_str != "443" {
+            return None;
+        }
+        h
+    } else {
+        authority
+    };
+
+    if host_raw.is_empty() || host_raw.starts_with('.') || host_raw.ends_with('.') {
+        return None;
+    }
+    let host = host_raw.to_ascii_lowercase();
+    if !host.split('.').all(is_valid_dns_label) {
+        return None;
+    }
+
+    let is_allowed_host = (host.ends_with(".gov.vn") && host.len() > ".gov.vn".len())
+        || host == "vbpl.vn"
+        || host.ends_with(".vbpl.vn")
+        || host == "quochoi.vn"
+        || host.ends_with(".quochoi.vn");
+    if !is_allowed_host {
+        return None;
+    }
+
+    if scheme_raw == "https" {
+        Some(trimmed.to_string())
+    } else {
+        Some(format!("https://{rest}"))
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -559,6 +669,120 @@ mod tests {
             assert!(
                 !is_valid_case_law_slug(invalid),
                 "expected invalid: {invalid:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn validates_template_ids() {
+        let max_proc = format!("proc:{}", "a".repeat(191));
+        let max_app = format!("app:{}", "Z".repeat(191));
+        let too_long_proc = format!("proc:{}", "a".repeat(192));
+        let too_long_app = format!("app:{}", "a".repeat(192));
+
+        for valid in [
+            "app:1",
+            "proc:1",
+            "proc:1.000123-01",
+            "  proc:1.000123_01-A  ",
+            "app:vn_tt_2021_80-app-1.docx",
+            max_proc.as_str(),
+            max_app.as_str(),
+        ] {
+            assert!(is_valid_template_id(valid), "expected valid: {valid:?}");
+        }
+
+        for invalid in [
+            "",
+            "   ",
+            "app:",
+            "proc:",
+            "proc:.abc",
+            "proc:-abc",
+            "proc:_abc",
+            "PROC:123",
+            "APP:123",
+            "other:123",
+            "proc:123/456",
+            "proc:123\\456",
+            "proc:123 456",
+            "proc:123?x=1",
+            "proc:tờ-khai",
+            "../proc:123",
+            too_long_proc.as_str(),
+            too_long_app.as_str(),
+        ] {
+            assert!(
+                !is_valid_template_id(invalid),
+                "expected invalid: {invalid:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn sanitizes_official_gov_download_urls() {
+        for (input, expected) in [
+            (
+                "https://dichvucong.gov.vn/files/mau-01.docx",
+                "https://dichvucong.gov.vn/files/mau-01.docx",
+            ),
+            (
+                "  https://thuedientu.gdt.gov.vn:443/downloads/01-gtgt.pdf?v=2  ",
+                "https://thuedientu.gdt.gov.vn:443/downloads/01-gtgt.pdf?v=2",
+            ),
+            (
+                "HTTPS://vbpl.vn/FileData/TW/Lists/vbpq/Attachments/12345/mau.doc",
+                "https://vbpl.vn/FileData/TW/Lists/vbpq/Attachments/12345/mau.doc",
+            ),
+            (
+                "https://www.vbpl.vn/tw/Pages/vbpq-toanvan.aspx?ItemID=1",
+                "https://www.vbpl.vn/tw/Pages/vbpq-toanvan.aspx?ItemID=1",
+            ),
+            (
+                "https://quochoi.vn/content/vanban/mau-bieu.html",
+                "https://quochoi.vn/content/vanban/mau-bieu.html",
+            ),
+            (
+                "https://datafiles.quochoi.vn/file.pdf",
+                "https://datafiles.quochoi.vn/file.pdf",
+            ),
+        ] {
+            assert_eq!(
+                sanitize_official_gov_download_url(input).as_deref(),
+                Some(expected),
+                "expected valid URL for {input:?}"
+            );
+        }
+
+        let too_long = format!("https://dichvucong.gov.vn/{}", "a".repeat(2040));
+        for bad in [
+            "",
+            "   ",
+            "http://dichvucong.gov.vn/mau.docx",
+            "ftp://dichvucong.gov.vn/mau.docx",
+            "javascript:alert(1)",
+            "https://gov.vn/mau.docx",
+            "https://evilgov.vn/mau.docx",
+            "https://gov.vn.evil.com/mau.docx",
+            "https://vbpl.vn.evil.com/mau.docx",
+            "https://evil.com/mau.docx",
+            "https://user:pass@dichvucong.gov.vn/mau.docx",
+            "https://dichvucong.gov.vn:8443/mau.docx",
+            "https://dichvucong.gov.vn:80/mau.docx",
+            "https://dichvucong.gov.vn:/mau.docx",
+            "https://dichvucong.gov.vn/mau 01.docx",
+            "https://dichvucong.gov.vn/mau\n01.docx",
+            "https://dichvucong.gov.vn/mau\x00.docx",
+            "https://evil.com\\.gov.vn/mau.docx",
+            "https://.gov.vn/mau.docx",
+            "https://a..gov.vn/mau.docx",
+            "https://[::1]/mau.docx",
+            too_long.as_str(),
+        ] {
+            assert_eq!(
+                sanitize_official_gov_download_url(bad),
+                None,
+                "expected None for {bad:?}"
             );
         }
     }
