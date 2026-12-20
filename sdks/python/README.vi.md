@@ -9,7 +9,7 @@ SDK Python 3.11+ gọn nhẹ, **không phụ thuộc thư viện bên thứ ba**
 ## Kiểm thử MCP End-to-End (`dos-law-check mcp-test`)
 
 Lệnh `mcp-test` thực hiện quy trình kiểm thử MCP 2025-03-26 đầy đủ:
-1. Bắt tay `initialize` (kiểm tra `protocol_version`, `serverInfo` và độ trễ `ms`).
+1. Bắt tay `initialize` (báo cáo `protocol_version`, `serverInfo` và độ trễ `ms`).
 2. `tools/list` (xác minh đủ 14 công cụ chuẩn và báo cáo các công cụ thiếu nếu có).
 3. `tools/call`:
    - Mặc định: gọi `search_laws` với `{"query": "hóa đơn điện tử", "limit": 1}`.

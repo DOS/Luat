@@ -5,14 +5,16 @@ import math
 import threading
 import time
 import urllib.error
+import urllib.parse
 import urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import Any, Callable, Literal, Mapping, TypedDict
 
 from .agent_tools import get_law_tool_definitions
 from .client import HttpResponse, HttpTransport
-from .mcp import DEFAULT_MCP_URL, MCP_PROTOCOL_VERSION, DosLawMcpClient, DosLawMcpError
+from .mcp import DEFAULT_MCP_URL, MCP_PROTOCOL_VERSION, DosLawMcpClient
 from .mcp_proxy import (
+    _LOOPBACK_HOSTS,
     _SafeRedirectHandler,
     create_redactor,
     is_allowed_endpoint_url,
@@ -98,9 +100,13 @@ def _safe_mcp_transport(
     body: bytes | None,
     timeout: float,
 ) -> HttpResponse:
-    """Transport that enforces safe redirects and closes HTTPError streams cleanly."""
+    """Transport that enforces safe redirects, bypasses proxies on loopback, and closes HTTPError cleanly."""
     req = urllib.request.Request(url, data=body, headers=dict(headers), method=method)
-    opener = urllib.request.build_opener(_SafeRedirectHandler())
+    parsed_host = (urllib.parse.urlparse(url).hostname or "").lower()
+    handlers: list[Any] = [_SafeRedirectHandler()]
+    if parsed_host in _LOOPBACK_HOSTS:
+        handlers.insert(0, urllib.request.ProxyHandler({}))
+    opener = urllib.request.build_opener(*handlers)
     try:
         with opener.open(req, timeout=timeout) as resp:
             return HttpResponse(
@@ -446,9 +452,13 @@ class MockMcpServer:
             name="dos-law-mock-mcp",
             daemon=True,
         )
+        try:
+            thread.start()
+        except BaseException:
+            server.server_close()
+            raise
         self._server = server
         self._thread = thread
-        thread.start()
         return self.endpoint
 
     def stop(self) -> None:
@@ -458,10 +468,11 @@ class MockMcpServer:
         self._thread = None
         if server is not None:
             try:
-                server.shutdown()
+                if thread is not None and thread.is_alive():
+                    server.shutdown()
             finally:
                 server.server_close()
-        if thread is not None:
+        if thread is not None and thread.is_alive():
             thread.join(timeout=5.0)
 
     def __enter__(self) -> MockMcpServer:
@@ -585,8 +596,10 @@ def run_mcp_test(
                     protocol_version = raw_proto.strip()
                 server_info = init_result.get("serverInfo")
                 if isinstance(server_info, dict):
-                    s_name = str(server_info.get("name", "")).strip()
-                    s_ver = str(server_info.get("version", "")).strip()
+                    raw_name = server_info.get("name")
+                    raw_ver = server_info.get("version")
+                    s_name = raw_name.strip() if isinstance(raw_name, str) else ""
+                    s_ver = raw_ver.strip() if isinstance(raw_ver, str) else ""
                     if s_name and s_ver:
                         server_desc = f"{s_name}/{s_ver}"
                     elif s_name:
@@ -633,9 +646,11 @@ def run_mcp_test(
             raw_tools = listed.get("tools") if isinstance(listed, dict) else None
             tools_list = raw_tools if isinstance(raw_tools, list) else []
             discovered_names = [
-                str(item.get("name", "")).strip()
+                item["name"].strip()
                 for item in tools_list
-                if isinstance(item, dict) and str(item.get("name", "")).strip()
+                if isinstance(item, dict)
+                and isinstance(item.get("name"), str)
+                and item["name"].strip()
             ]
             discovered_set = set(discovered_names)
             tool_count = len(discovered_names)
@@ -727,7 +742,7 @@ def run_mcp_test(
                             "detail": redact(_summarize_tool_result(call_result)),
                         }
                     )
-            except (DosLawMcpError, Exception) as exc:
+            except Exception as exc:
                 elapsed = _round_ms(time.perf_counter() - t_call)
                 err_msg = redact(str(exc))
                 steps.append(
