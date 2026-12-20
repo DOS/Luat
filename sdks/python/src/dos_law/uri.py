@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import re
 import unicodedata
+import urllib.parse
 from dataclasses import dataclass
 from typing import Literal, Sequence
 
@@ -59,6 +60,16 @@ _CONSOLIDATED_DOC_NUMBER_RE = re.compile(
 )
 ANLE_SOURCE_URL_PREFIX = "https://anle.toaan.gov.vn/"
 _CASE_LAW_SLUG_RE = re.compile(r"^[a-z0-9]+(?:-[a-z0-9]+)*$", re.ASCII)
+TEMPLATE_ID_RE = re.compile(
+    r"^(?:proc|app):[A-Za-z0-9][A-Za-z0-9._-]{0,190}$", re.ASCII
+)
+_OFFICIAL_GOV_DOWNLOAD_HOST_RE = re.compile(
+    r"^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+(?:gov\.vn|vbpl\.vn|quochoi\.vn)$|^(?:vbpl\.vn|quochoi\.vn)$",
+    re.ASCII,
+)
+_ASCII_CONTROL_RE = re.compile(r"[\x00-\x1f\x7f]")
+_CONTROL_OR_WHITESPACE_RE = re.compile(r"[\x00-\x1f\x7f\s]")
+_MAX_DOWNLOAD_URL_LENGTH = 2048
 
 
 @dataclass(frozen=True)
@@ -212,3 +223,41 @@ def is_valid_case_law_slug(slug: str) -> bool:
     if len(trimmed) < 1 or len(trimmed) > 160:
         return False
     return bool(_CASE_LAW_SLUG_RE.fullmatch(trimmed))
+
+
+def is_valid_template_id(value: str) -> bool:
+    if not isinstance(value, str):
+        return False
+    trimmed = value.strip()
+    if len(trimmed) < 5 or len(trimmed) > 200:
+        return False
+    return bool(TEMPLATE_ID_RE.fullmatch(trimmed))
+
+
+def sanitize_official_gov_download_url(raw: str | None) -> str | None:
+    if not isinstance(raw, str):
+        return None
+    if _ASCII_CONTROL_RE.search(raw):
+        return None
+    trimmed = raw.strip()
+    if not trimmed or len(trimmed) > _MAX_DOWNLOAD_URL_LENGTH:
+        return None
+    if _CONTROL_OR_WHITESPACE_RE.search(trimmed):
+        return None
+    try:
+        parsed = urllib.parse.urlsplit(trimmed)
+        port = parsed.port
+    except ValueError:
+        return None
+    if parsed.scheme != "https":
+        return None
+    if parsed.username is not None or parsed.password is not None:
+        return None
+    if port not in (None, 443):
+        return None
+    hostname = parsed.hostname
+    if not hostname or len(hostname) > 253:
+        return None
+    if not _OFFICIAL_GOV_DOWNLOAD_HOST_RE.fullmatch(hostname):
+        return None
+    return trimmed
