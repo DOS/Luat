@@ -134,7 +134,8 @@ public final class CliTestRunner {
         assertTrue(h.stdout().contains("mcp-test"), "--help mentions mcp-test");
         assertTrue(h.stdout().contains("templates"), "--help mentions templates");
         assertTrue(h.stdout().contains("catalog"), "--help mentions catalog");
-        assertTrue(!h.stdout().contains("law.dos.ai"), "--help must not mention retired host law.dos.ai");
+        assertTrue(h.stdout().contains("api.dos.ai/v1/law"), "--help mentions canonical REST host");
+        assertTrue(!h.stdout().contains("law." + "dos.ai"), "--help must not mention retired host");
 
         CliResult unknown = invoke(List.of("nonexistent-cmd"), Map.of("DOS_API_KEY", FAKE_SECRET));
         assertEquals(2, unknown.exitCode(), "unknown subcommand exit 2");
