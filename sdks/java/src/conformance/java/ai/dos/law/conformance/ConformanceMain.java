@@ -134,6 +134,7 @@ public final class ConformanceMain {
         boolean templatesAdvertised = Boolean.TRUE.equals(cfg.get("enableTemplates"));
         boolean curatedDocxAdvertised = Boolean.TRUE.equals(cfg.get("enableCuratedDocx"));
         boolean catalogQueryAdvertised = Boolean.TRUE.equals(cfg.get("enableCatalogQuery"));
+        boolean hsTariffAdvertised = Boolean.TRUE.equals(cfg.get("enableHsTariff"));
 
         if (modes.contains("all") || modes.contains("mcp")) {
             String mcpEndpoint = Json.asString(cfg.get("mcpEndpoint"));
@@ -149,7 +150,8 @@ public final class ConformanceMain {
                     businessRiskAdvertised,
                     regulatoryImpactAdvertised,
                     caseLawAdvertised,
-                    templatesAdvertised
+                    templatesAdvertised,
+                    hsTariffAdvertised
                 );
                 if (mcpRes.tools != null) {
                     output.put("mcpTools", mcpRes.tools);
@@ -165,6 +167,9 @@ public final class ConformanceMain {
                 }
                 if (mcpRes.templatesAdvertised) {
                     templatesAdvertised = true;
+                }
+                if (mcpRes.hsTariffAdvertised) {
+                    hsTariffAdvertised = true;
                 }
             } else if (!modes.contains("all")) {
                 rep.check(false, "mcp mode requested without mcpEndpoint input");
@@ -185,7 +190,8 @@ public final class ConformanceMain {
                     caseLawAdvertised,
                     templatesAdvertised,
                     curatedDocxAdvertised,
-                    catalogQueryAdvertised
+                    catalogQueryAdvertised,
+                    hsTariffAdvertised
                 );
                 if (routes != null) {
                     output.put("restRoutes", routes);
@@ -438,6 +444,38 @@ public final class ConformanceMain {
             rep.check(LawConstants.TEMPLATE_FILE_TYPES.equals(wantTemplateFileTypes),
                 "TEMPLATE_FILE_TYPES diverged from expectation");
         }
+
+        List<String> canonicalHsTariffRegimes = List.of(
+            "MFN", "NORMAL", "EXPORT", "VAT", "SCT",
+            "ATIGA", "ACFTA", "AJCEP", "VJEPA", "AKFTA", "AANZFTA", "AIFTA",
+            "VKFTA", "VCFTA", "VN_EAEU", "CPTPP", "EVFTA", "UKVFTA", "RCEP", "AHKFTA", "VIFTA"
+        );
+        rep.check(LawConstants.HS_TARIFF_REGIMES.equals(canonicalHsTariffRegimes),
+            "HS_TARIFF_REGIMES diverged: got " + LawConstants.HS_TARIFF_REGIMES);
+        List<String> wantHsRegimes = toStringList(Json.asArray(want.get("hsTariffRegimes")));
+        if (!wantHsRegimes.isEmpty()) {
+            rep.check(LawConstants.HS_TARIFF_REGIMES.equals(wantHsRegimes),
+                "HS_TARIFF_REGIMES diverged from expectation");
+        }
+
+        List<String> canonicalHsFtaRegimes = List.of(
+            "ATIGA", "ACFTA", "AJCEP", "VJEPA", "AKFTA", "AANZFTA", "AIFTA",
+            "VKFTA", "VCFTA", "VN_EAEU", "CPTPP", "EVFTA", "UKVFTA", "RCEP", "AHKFTA", "VIFTA"
+        );
+        rep.check(LawConstants.HS_FTA_REGIMES.equals(canonicalHsFtaRegimes),
+            "HS_FTA_REGIMES diverged: got " + LawConstants.HS_FTA_REGIMES);
+        List<String> wantHsFtaRegimes = toStringList(Json.asArray(want.get("hsFtaRegimes")));
+        if (!wantHsFtaRegimes.isEmpty()) {
+            rep.check(LawConstants.HS_FTA_REGIMES.equals(wantHsFtaRegimes),
+                "HS_FTA_REGIMES diverged from expectation");
+        }
+
+        rep.check(LawConstants.HS_CODE_LEVELS.equals(List.of(2, 4, 6, 8)),
+            "HS_CODE_LEVELS diverged: got " + LawConstants.HS_CODE_LEVELS);
+        rep.check(LawConstants.HS_TARIFF_CURRENCIES.equals(List.of("VND", "USD")),
+            "HS_TARIFF_CURRENCIES diverged: got " + LawConstants.HS_TARIFF_CURRENCIES);
+        rep.check(LawConstants.HS_MCP_TOOL_NAMES.equals(List.of("search_hs_codes", "get_hs_tariff")),
+            "HS_MCP_TOOL_NAMES diverged: got " + LawConstants.HS_MCP_TOOL_NAMES);
     }
 
     private static int verifyUris(Reporter rep, List<Object> vectors) {
@@ -587,6 +625,27 @@ public final class ConformanceMain {
                 "isValidCaseLawSlug('" + v.slug() + "') = " + got + ", want " + v.expected());
         }
 
+        // Golden HS Code & FTA Tariff helper checks (DOS/DOS.AI#11576)
+        rep.check("85171300".equals(CanonicalUri.normalizeHsCodeInput("8517.13.00")), "normalizeHsCodeInput 8-digit dotted");
+        rep.check("85171300".equals(CanonicalUri.normalizeHsCodeInput("  8517 13 00  ")), "normalizeHsCodeInput 8-digit spaced");
+        rep.check("85".equals(CanonicalUri.normalizeHsCodeInput("85")), "normalizeHsCodeInput 2-digit");
+        rep.check("8517".equals(CanonicalUri.normalizeHsCodeInput("8517")), "normalizeHsCodeInput 4-digit");
+        rep.check("851713".equals(CanonicalUri.normalizeHsCodeInput("8517.13")), "normalizeHsCodeInput 6-digit");
+        rep.check(CanonicalUri.normalizeHsCodeInput("851") == null, "normalizeHsCodeInput rejects 3-digit");
+        rep.check(CanonicalUri.normalizeHsCodeInput("8517.13.00\n") == null, "normalizeHsCodeInput rejects newline");
+        rep.check(CanonicalUri.normalizeHsCodeInput("\uff18\uff15\uff11\uff17") == null, "normalizeHsCodeInput rejects fullwidth");
+        rep.check(CanonicalUri.normalizeHsCodeInput("../8517") == null, "normalizeHsCodeInput rejects path traversal");
+        rep.check(CanonicalUri.isValidHsCode("8517.13.00"), "isValidHsCode accepts valid");
+        rep.check(!CanonicalUri.isValidHsCode("8517A"), "isValidHsCode rejects letters");
+        rep.check(CanonicalUri.isHsFtaRegime("EVFTA"), "isHsFtaRegime accepts EVFTA");
+        rep.check(!CanonicalUri.isHsFtaRegime("MFN"), "isHsFtaRegime rejects MFN");
+        rep.check(CanonicalUri.isValidHsChapter("85"), "isValidHsChapter accepts 85");
+        rep.check(!CanonicalUri.isValidHsChapter("851"), "isValidHsChapter rejects 3-digit");
+        rep.check(CanonicalUri.isSafeHsSourceUrl("https://customs.gov.vn/hs/85171300"), "isSafeHsSourceUrl accepts https");
+        rep.check(!CanonicalUri.isSafeHsSourceUrl("http://customs.gov.vn/hs/85171300"), "isSafeHsSourceUrl rejects http");
+        rep.check(!CanonicalUri.isSafeHsSourceUrl("javascript:alert(1)"), "isSafeHsSourceUrl rejects javascript:");
+        rep.check(!CanonicalUri.isSafeHsSourceUrl("https://user:pass@customs.gov.vn/hs"), "isSafeHsSourceUrl rejects userinfo");
+
         return checked;
     }
 
@@ -711,7 +770,8 @@ public final class ConformanceMain {
         boolean enableCaseLaw,
         boolean enableTemplates,
         boolean enableCuratedDocx,
-        boolean enableCatalogQuery
+        boolean enableCatalogQuery,
+        boolean enableHsTariff
     ) {
         if (!requireLoopbackEndpoint(rep, baseUrl, "REST")) {
             return null;
@@ -1011,6 +1071,38 @@ public final class ConformanceMain {
                 rep.check(docx.data().length > 0 && !docx.contentType().isEmpty(),
                     "downloadTemplateDocx response mismatch");
             }
+
+            if (enableHsTariff) {
+                // 33. searchHsCodes -> GET /hs-codes
+                Map<String, Object> hsSearch = client.searchHsCodes(Map.of(
+                    "q", "\u0111i\u1ec7n tho\u1ea1i",
+                    "chapter", "85",
+                    "level", 8,
+                    "regime", "MFN",
+                    "as_of", "2026-12-20",
+                    "page", 1,
+                    "limit", 20
+                ));
+                List<Object> hsItems = Json.asArray(hsSearch.get("items"));
+                rep.check(hsItems != null && !hsItems.isEmpty(), "searchHsCodes response mismatch");
+
+                // 34. getHsCodeDetail -> GET /hs-codes/{code}
+                Map<String, Object> hsDetail = client.getHsCodeDetail("8517.13.00", "EVFTA", "2026-12-20");
+                rep.check("85171300".equals(hsDetail.get("code")) && Json.asArray(hsDetail.get("rates")) != null,
+                    "getHsCodeDetail response mismatch");
+
+                // 35. calculateHsTariff -> POST /hs-codes/calculate
+                Map<String, Object> hsCalc = client.calculateHsTariff(Map.of(
+                    "hs_code", "8517.13.00",
+                    "cif_value", 10_000,
+                    "currency", "USD",
+                    "exchange_rate_vnd", 25_000,
+                    "regime", "EVFTA",
+                    "as_of", "2026-12-20"
+                ));
+                rep.check("85171300".equals(hsCalc.get("hs_code")) && hsCalc.get("landed_cost_vnd") != null,
+                    "calculateHsTariff response mismatch");
+            }
         } catch (Exception ex) {
             rep.check(false, "REST verification threw exception: " + ex.getMessage());
         }
@@ -1058,6 +1150,11 @@ public final class ConformanceMain {
         }
         if (enableCuratedDocx) {
             expected.add(new ExpectedRoute("GET", "/v1/law/templates/curated%3Ahop-dong-lao-dong/docx", false));
+        }
+        if (enableHsTariff) {
+            expected.add(new ExpectedRoute("GET", "/v1/law/hs-codes", false));
+            expected.add(new ExpectedRoute("GET", "/v1/law/hs-codes/85171300", false));
+            expected.add(new ExpectedRoute("POST", "/v1/law/hs-codes/calculate", true));
         }
 
         rep.check(captured.size() == expected.size(),
@@ -1109,7 +1206,8 @@ public final class ConformanceMain {
         boolean businessRiskAdvertised,
         boolean regulatoryImpactAdvertised,
         boolean caseLawAdvertised,
-        boolean templatesAdvertised
+        boolean templatesAdvertised,
+        boolean hsTariffAdvertised
     ) {
     }
 
@@ -1121,10 +1219,11 @@ public final class ConformanceMain {
         boolean enableBusinessRisk,
         boolean enableRegulatoryImpact,
         boolean enableCaseLaw,
-        boolean enableTemplates
+        boolean enableTemplates,
+        boolean enableHsTariff
     ) {
         if (!requireLoopbackEndpoint(rep, endpoint, "MCP")) {
-            return new McpRunResult(null, false, false, false, false);
+            return new McpRunResult(null, false, false, false, false, false);
         }
         List<DosLawClient.RecordedRequest> captured = Collections.synchronizedList(new ArrayList<>());
         DosLawMcpClient mcp = DosLawMcpClient.builder(apiKey)
@@ -1139,6 +1238,7 @@ public final class ConformanceMain {
         boolean hasRegulatoryImpact = enableRegulatoryImpact;
         boolean hasCaseLaw = enableCaseLaw;
         boolean hasTemplates = enableTemplates;
+        boolean hasHsTariff = enableHsTariff;
 
         try {
             Map<String, Object> initRes = mcp.initialize();
@@ -1152,7 +1252,7 @@ public final class ConformanceMain {
             Map<String, Object> toolsRes = mcp.listTools();
             List<Object> toolsList = Json.asArray(toolsRes.get("tools"));
             int count = toolsList != null ? toolsList.size() : 0;
-            rep.check(count == 11 || count == 13 || count == 14 || count == 16 || count == 18, "MCP listTools count = " + count);
+            rep.check(count == 11 || count == 13 || count == 14 || count == 16 || count == 18 || count == 20, "MCP listTools count = " + count);
 
             List<String> gotNames = new ArrayList<>();
             if (toolsList != null) {
@@ -1170,6 +1270,9 @@ public final class ConformanceMain {
                     }
                     if ("search_templates".equals(name)) {
                         hasTemplates = true;
+                    }
+                    if ("search_hs_codes".equals(name)) {
+                        hasHsTariff = true;
                     }
                 }
             }
@@ -1228,6 +1331,17 @@ public final class ConformanceMain {
                 ))));
                 calls.add(new NamedCall("get_template", () -> mcp.getTemplate("proc:1.000001_0", "2026-12-20")));
             }
+            if (hasHsTariff) {
+                calls.add(new NamedCall("search_hs_codes", () -> mcp.searchHsCodes(Map.of(
+                    "q", "\u0111i\u1ec7n tho\u1ea1i",
+                    "chapter", "85",
+                    "level", 8,
+                    "regime", "MFN",
+                    "page", 1,
+                    "limit", 20
+                ))));
+                calls.add(new NamedCall("get_hs_tariff", () -> mcp.getHsTariff("8517.13.00", "EVFTA", "2026-12-20")));
+            }
 
             for (NamedCall c : calls) {
                 DosLawMcpClient.ToolCallResult r = c.fn().get();
@@ -1239,7 +1353,7 @@ public final class ConformanceMain {
             rep.check(false, "MCP verification threw exception: " + ex.getMessage());
         }
 
-        int expectedReqs = 16 + (hasBusinessRisk ? 2 : 0) + (hasRegulatoryImpact ? 1 : 0) + (hasCaseLaw ? 2 : 0) + (hasTemplates ? 2 : 0);
+        int expectedReqs = 16 + (hasBusinessRisk ? 2 : 0) + (hasRegulatoryImpact ? 1 : 0) + (hasCaseLaw ? 2 : 0) + (hasTemplates ? 2 : 0) + (hasHsTariff ? 2 : 0);
         rep.check(captured.size() == expectedReqs,
             "expected " + expectedReqs + " MCP HTTP requests, captured " + captured.size());
 
@@ -1260,7 +1374,7 @@ public final class ConformanceMain {
             }
         }
 
-        return new McpRunResult(called, hasBusinessRisk, hasRegulatoryImpact, hasCaseLaw, hasTemplates);
+        return new McpRunResult(called, hasBusinessRisk, hasRegulatoryImpact, hasCaseLaw, hasTemplates, hasHsTariff);
     }
 
     private static boolean assertMcpEcho(

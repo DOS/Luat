@@ -612,6 +612,40 @@ public sealed class DosLawMcpClient : IDisposable
         return CallToolAsync("get_template", payload, cancellationToken);
     }
 
+    /// <summary>Calls the <c>search_hs_codes</c> MCP tool to search Vietnam HS nomenclature codes with MFN &amp; FTA tariff highlights.</summary>
+    public Task<McpToolCallResult> SearchHsCodesAsync(
+        SearchHsCodesMcpInput? request = null,
+        CancellationToken cancellationToken = default)
+    {
+        var payload = LawClientShared.BuildSearchHsCodesMcpPayload(request);
+        return CallToolAsync("search_hs_codes", payload, cancellationToken);
+    }
+
+    /// <summary>Calls the <c>get_hs_tariff</c> MCP tool to fetch HS tariff rates and optional landed cost calculation.</summary>
+    public Task<McpToolCallResult> GetHsTariffAsync(
+        GetHsTariffMcpInput request,
+        CancellationToken cancellationToken = default)
+    {
+        var payload = LawClientShared.BuildGetHsTariffMcpPayload(request);
+        return CallToolAsync("get_hs_tariff", payload, cancellationToken);
+    }
+
+    /// <summary>Calls the <c>get_hs_tariff</c> MCP tool by HS code with optional <c>regime</c> and <c>as_of</c> date.</summary>
+    public Task<McpToolCallResult> GetHsTariffAsync(
+        string hsCode,
+        string? regime = null,
+        string? asOf = null,
+        CancellationToken cancellationToken = default)
+    {
+        var payload = LawClientShared.BuildGetHsTariffMcpPayload(new GetHsTariffMcpInput
+        {
+            HsCode = hsCode,
+            Regime = regime,
+            AsOf = asOf,
+        });
+        return CallToolAsync("get_hs_tariff", payload, cancellationToken);
+    }
+
     /// <inheritdoc />
     public void Dispose()
     {

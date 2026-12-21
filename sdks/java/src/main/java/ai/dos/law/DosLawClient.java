@@ -595,6 +595,61 @@ public final class DosLawClient {
         throw new DosLawException(0, LawConstants.ERR_INTERNAL_ERROR, "Exhausted HTTP attempts", null, null);
     }
 
+    /** 33. {@code GET /hs-codes} — Search Vietnam HS nomenclature codes with default filters. */
+    public Map<String, Object> searchHsCodes() {
+        return searchHsCodes(Map.of());
+    }
+
+    /**
+     * 33. {@code GET /hs-codes} — Search Vietnam HS nomenclature codes (2/4/6/8 digits)
+     * with MFN and best preferential FTA tariff highlights.
+     *
+     * @param query optional filter map ({@code q}, {@code chapter}, {@code level}, {@code regime},
+     *              {@code as_of}, {@code page}, {@code limit})
+     * @return paginated HS code summaries
+     */
+    public Map<String, Object> searchHsCodes(Map<String, Object> query) {
+        Map<String, Object> validated = validateHsCodeSearchParams(query);
+        return getObject("/hs-codes", validated);
+    }
+
+    /**
+     * 34. {@code GET /hs-codes/{code}} — Fetch full nomenclature breadcrumb, child subheadings,
+     * and statutory tariff rates for a 2-, 4-, 6-, or 8-digit HS code.
+     */
+    public Map<String, Object> getHsCodeDetail(String code) {
+        return getHsCodeDetail(code, null, null);
+    }
+
+    /**
+     * 34. {@code GET /hs-codes/{code}} — Fetch full HS code detail with optional {@code regime}
+     * and point-in-time {@code as_of} ({@code YYYY-MM-DD}) filters.
+     */
+    public Map<String, Object> getHsCodeDetail(String code, String regime, String asOf) {
+        String normalizedCode = validateHsCode(code);
+        Map<String, Object> query = new LinkedHashMap<>();
+        if (regime != null && !regime.isBlank()) {
+            query.put("regime", validateHsRegime(regime));
+        }
+        if (asOf != null && !asOf.isBlank()) {
+            query.put("as_of", validateIsoDate(asOf.strip(), "as_of"));
+        }
+        return getObject("/hs-codes/" + encodePathSegment(normalizedCode), query);
+    }
+
+    /**
+     * 35. {@code POST /hs-codes/calculate} — Deterministic Vietnam import duty, SCT, VAT,
+     * and landed cost estimator under MFN or preferential FTA tariff regimes.
+     *
+     * @param request request payload ({@code hs_code}, {@code cif_value}, optional {@code currency},
+     *                {@code exchange_rate_vnd}, {@code regime}, {@code vat_rate_pct}, {@code sct_rate_pct}, {@code as_of})
+     * @return deterministic landed cost and tax breakdown
+     */
+    public Map<String, Object> calculateHsTariff(Map<String, Object> request) {
+        Map<String, Object> validated = validateHsTariffCalculateParams(request);
+        return postObject("/hs-codes/calculate", validated, true);
+    }
+
     // -------------------------------------------------------------------------
     // HTTP execution & validation helpers (package-private for DosLawMcpClient)
     // -------------------------------------------------------------------------
@@ -1212,6 +1267,284 @@ public final class DosLawClient {
                 out.put("as_of_date", validateIsoDate(cleanDate, "as_of_date"));
             }
         }
+        return out;
+    }
+
+    static String validateHsCode(String raw) {
+        String normalized = CanonicalUri.normalizeHsCodeInput(raw);
+        if (normalized == null) {
+            throw new IllegalArgumentException(
+                "doslaw: invalid HS code (must normalize to 2, 4, 6, or 8 ASCII digits; only digits, dots, and ASCII spaces allowed)."
+            );
+        }
+        return normalized;
+    }
+
+    static String validateHsChapter(String chapter) {
+        if (!CanonicalUri.isValidHsChapter(chapter)) {
+            throw new IllegalArgumentException(
+                "doslaw: invalid HS chapter (must be exactly 2 ASCII digits matching ^[0-9]{2}$)."
+            );
+        }
+        return chapter.strip();
+    }
+
+    static int validateHsLevel(Object raw) {
+        int level = requireIntInRange(raw, "level", 2, 8);
+        if (!LawConstants.HS_CODE_LEVEL_SET.contains(level)) {
+            throw new IllegalArgumentException("doslaw: invalid HS level '" + level + "' (must be 2, 4, 6, or 8).");
+        }
+        return level;
+    }
+
+    static String validateHsRegime(String regime) {
+        String clean = regime == null ? "" : regime.strip();
+        if (clean.isEmpty() || !LawConstants.HS_TARIFF_REGIME_SET.contains(clean)) {
+            throw new IllegalArgumentException("doslaw: invalid HS tariff regime '" + regime + "'.");
+        }
+        return clean;
+    }
+
+    static String validateHsCurrency(String currency) {
+        String clean = currency == null ? "" : currency.strip();
+        if (clean.isEmpty() || !LawConstants.HS_TARIFF_CURRENCY_SET.contains(clean)) {
+            throw new IllegalArgumentException("doslaw: invalid HS tariff currency '" + currency + "' (must be VND or USD).");
+        }
+        return clean;
+    }
+
+    private static double requireFiniteNumber(Object raw, String field, double min, boolean minExclusive, double max) {
+        if (!(raw instanceof Number num)) {
+            throw new IllegalArgumentException("doslaw: " + field + " must be a finite number.");
+        }
+        double val = num.doubleValue();
+        if (!Double.isFinite(val)) {
+            throw new IllegalArgumentException("doslaw: " + field + " must be a finite number.");
+        }
+        if (minExclusive ? val <= min : val < min) {
+            throw new IllegalArgumentException(
+                "doslaw: " + field + " must be " + (minExclusive ? "> " : ">= ") + min + " and <= " + max + "."
+            );
+        }
+        if (val > max) {
+            throw new IllegalArgumentException(
+                "doslaw: " + field + " must be " + (minExclusive ? "> " : ">= ") + min + " and <= " + max + "."
+            );
+        }
+        return val;
+    }
+
+    static Map<String, Object> validateHsCodeSearchParams(Map<String, Object> raw) {
+        if (raw == null || raw.isEmpty()) {
+            return Map.of();
+        }
+        rejectTenantOrgId(raw);
+        Map<String, Object> out = new LinkedHashMap<>();
+
+        Object rawQ = raw.get("q");
+        if (rawQ != null) {
+            if (!(rawQ instanceof String qStr)) {
+                throw new IllegalArgumentException("doslaw: q must be a string.");
+            }
+            String cleanQ = qStr.strip();
+            if (!cleanQ.isEmpty()) {
+                if (cleanQ.length() > 200) {
+                    throw new IllegalArgumentException("doslaw: q must be at most 200 characters.");
+                }
+                out.put("q", cleanQ);
+            }
+        }
+
+        Object rawChapter = raw.get("chapter");
+        if (rawChapter != null) {
+            if (!(rawChapter instanceof String chapterStr)) {
+                throw new IllegalArgumentException("doslaw: chapter must be a string.");
+            }
+            String cleanChapter = chapterStr.strip();
+            if (!cleanChapter.isEmpty()) {
+                out.put("chapter", validateHsChapter(chapterStr));
+            }
+        }
+
+        Object rawLevel = raw.get("level");
+        if (rawLevel != null) {
+            out.put("level", validateHsLevel(rawLevel));
+        }
+
+        Object rawRegime = raw.get("regime");
+        if (rawRegime != null) {
+            if (!(rawRegime instanceof String regimeStr)) {
+                throw new IllegalArgumentException("doslaw: regime must be a string.");
+            }
+            if (!regimeStr.isBlank()) {
+                out.put("regime", validateHsRegime(regimeStr));
+            }
+        }
+
+        Object rawAsOf = raw.get("as_of");
+        if (rawAsOf != null) {
+            if (!(rawAsOf instanceof String asOfStr)) {
+                throw new IllegalArgumentException("doslaw: as_of must be a string.");
+            }
+            String cleanAsOf = asOfStr.strip();
+            if (!cleanAsOf.isEmpty()) {
+                out.put("as_of", validateIsoDate(cleanAsOf, "as_of"));
+            }
+        }
+
+        Object rawPage = raw.get("page");
+        if (rawPage != null) {
+            out.put("page", requireIntInRange(rawPage, "page", 1, 200));
+        }
+
+        Object rawLimit = raw.get("limit");
+        if (rawLimit != null) {
+            out.put("limit", requireIntInRange(rawLimit, "limit", 1, 50));
+        }
+
+        return out;
+    }
+
+    static Map<String, Object> validateHsTariffCalculateParams(Map<String, Object> raw) {
+        Objects.requireNonNull(raw, "request must not be null");
+        rejectTenantOrgId(raw);
+        Map<String, Object> out = new LinkedHashMap<>();
+
+        Object rawCode = raw.get("hs_code");
+        if (!(rawCode instanceof String codeStr)) {
+            throw new IllegalArgumentException("doslaw: hs_code must be a non-empty string.");
+        }
+        out.put("hs_code", validateHsCode(codeStr));
+
+        Object rawCif = raw.get("cif_value");
+        if (rawCif == null) {
+            throw new IllegalArgumentException("doslaw: cif_value is required.");
+        }
+        out.put("cif_value", requireFiniteNumber(rawCif, "cif_value", 0.0, true, 1e15));
+
+        String currency = "VND";
+        Object rawCurrency = raw.get("currency");
+        if (rawCurrency != null) {
+            if (!(rawCurrency instanceof String currencyStr)) {
+                throw new IllegalArgumentException("doslaw: currency must be a string.");
+            }
+            if (!currencyStr.isBlank()) {
+                currency = validateHsCurrency(currencyStr);
+            }
+        }
+        out.put("currency", currency);
+
+        Object rawRate = raw.get("exchange_rate_vnd");
+        if (rawRate != null) {
+            out.put("exchange_rate_vnd", requireFiniteNumber(rawRate, "exchange_rate_vnd", 0.0, true, 1e9));
+        } else if ("USD".equals(currency)) {
+            throw new IllegalArgumentException("doslaw: exchange_rate_vnd is required when currency is 'USD'.");
+        }
+
+        String regime = "MFN";
+        Object rawRegime = raw.get("regime");
+        if (rawRegime != null) {
+            if (!(rawRegime instanceof String regimeStr)) {
+                throw new IllegalArgumentException("doslaw: regime must be a string.");
+            }
+            if (!regimeStr.isBlank()) {
+                regime = validateHsRegime(regimeStr);
+            }
+        }
+        out.put("regime", regime);
+
+        Object rawVat = raw.get("vat_rate_pct");
+        if (rawVat != null) {
+            out.put("vat_rate_pct", requireFiniteNumber(rawVat, "vat_rate_pct", 0.0, false, 100.0));
+        }
+
+        Object rawSct = raw.get("sct_rate_pct");
+        if (rawSct != null) {
+            out.put("sct_rate_pct", requireFiniteNumber(rawSct, "sct_rate_pct", 0.0, false, 500.0));
+        }
+
+        Object rawAsOf = raw.get("as_of");
+        if (rawAsOf != null) {
+            if (!(rawAsOf instanceof String asOfStr)) {
+                throw new IllegalArgumentException("doslaw: as_of must be a string.");
+            }
+            String cleanAsOf = asOfStr.strip();
+            if (!cleanAsOf.isEmpty()) {
+                out.put("as_of", validateIsoDate(cleanAsOf, "as_of"));
+            }
+        }
+
+        return out;
+    }
+
+    static Map<String, Object> validateGetHsTariffParams(Map<String, Object> raw) {
+        Objects.requireNonNull(raw, "arguments must not be null");
+        rejectTenantOrgId(raw);
+        Map<String, Object> out = new LinkedHashMap<>();
+
+        Object rawCode = raw.get("hs_code");
+        if (!(rawCode instanceof String codeStr)) {
+            throw new IllegalArgumentException("doslaw: hs_code must be a non-empty string.");
+        }
+        out.put("hs_code", validateHsCode(codeStr));
+
+        Object rawRegime = raw.get("regime");
+        if (rawRegime != null) {
+            if (!(rawRegime instanceof String regimeStr)) {
+                throw new IllegalArgumentException("doslaw: regime must be a string.");
+            }
+            if (!regimeStr.isBlank()) {
+                out.put("regime", validateHsRegime(regimeStr));
+            }
+        }
+
+        Object rawAsOf = raw.get("as_of");
+        if (rawAsOf != null) {
+            if (!(rawAsOf instanceof String asOfStr)) {
+                throw new IllegalArgumentException("doslaw: as_of must be a string.");
+            }
+            String cleanAsOf = asOfStr.strip();
+            if (!cleanAsOf.isEmpty()) {
+                out.put("as_of", validateIsoDate(cleanAsOf, "as_of"));
+            }
+        }
+
+        boolean hasCif = false;
+        Object rawCif = raw.get("cif_value");
+        if (rawCif != null) {
+            out.put("cif_value", requireFiniteNumber(rawCif, "cif_value", 0.0, true, 1e15));
+            hasCif = true;
+        }
+
+        String currency = null;
+        Object rawCurrency = raw.get("currency");
+        if (rawCurrency != null) {
+            if (!(rawCurrency instanceof String currencyStr)) {
+                throw new IllegalArgumentException("doslaw: currency must be a string.");
+            }
+            if (!currencyStr.isBlank()) {
+                currency = validateHsCurrency(currencyStr);
+                out.put("currency", currency);
+            }
+        }
+
+        Object rawRate = raw.get("exchange_rate_vnd");
+        if (rawRate != null) {
+            out.put("exchange_rate_vnd", requireFiniteNumber(rawRate, "exchange_rate_vnd", 0.0, true, 1e9));
+        } else if (hasCif && "USD".equals(currency)) {
+            throw new IllegalArgumentException("doslaw: exchange_rate_vnd is required when currency is 'USD'.");
+        }
+
+        Object rawVat = raw.get("vat_rate_pct");
+        if (rawVat != null) {
+            out.put("vat_rate_pct", requireFiniteNumber(rawVat, "vat_rate_pct", 0.0, false, 100.0));
+        }
+
+        Object rawSct = raw.get("sct_rate_pct");
+        if (rawSct != null) {
+            out.put("sct_rate_pct", requireFiniteNumber(rawSct, "sct_rate_pct", 0.0, false, 500.0));
+        }
+
         return out;
     }
 

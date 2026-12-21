@@ -23,6 +23,7 @@ runner.RunAsync("TestRegulatoryImpactRestMcpAndValidationAsync", TestRegulatoryI
 runner.RunAsync("TestCaseLawRestMcpAndValidationAsync", TestCaseLawRestMcpAndValidationAsync).GetAwaiter().GetResult();
 runner.RunAsync("TestTemplatesRestMcpAndValidationAsync", TestTemplatesRestMcpAndValidationAsync).GetAwaiter().GetResult();
 runner.RunAsync("TestCatalogQueryAndDegradedFlagAsync", TestCatalogQueryAndDegradedFlagAsync).GetAwaiter().GetResult();
+runner.RunAsync("TestHsTariffRestMcpAndValidationAsync", TestHsTariffRestMcpAndValidationAsync).GetAwaiter().GetResult();
 
 return runner.Summarize();
 
@@ -2931,6 +2932,372 @@ static async Task TestCatalogQueryAndDegradedFlagAsync()
         Q = new string('a', LawConstants.CatalogQueryMaxLength + 1),
     }));
     Assert.Equal(countBefore, responseIndex, "q > 160 must fail client-side with 0 HTTP calls");
+}
+
+static async Task TestHsTariffRestMcpAndValidationAsync()
+{
+    // 1. Constants parity
+    string[] expected21Regimes =
+    [
+        "MFN", "NORMAL", "EXPORT", "VAT", "SCT",
+        "ATIGA", "ACFTA", "AJCEP", "VJEPA", "AKFTA", "AANZFTA", "AIFTA",
+        "VKFTA", "VCFTA", "VN_EAEU", "CPTPP", "EVFTA", "UKVFTA", "RCEP", "AHKFTA", "VIFTA",
+    ];
+    string[] expected16Fta =
+    [
+        "ATIGA", "ACFTA", "AJCEP", "VJEPA", "AKFTA", "AANZFTA", "AIFTA",
+        "VKFTA", "VCFTA", "VN_EAEU", "CPTPP", "EVFTA", "UKVFTA", "RCEP", "AHKFTA", "VIFTA",
+    ];
+    Assert.Equal(21, LawConstants.HsTariffRegimes.Count, "HsTariffRegimes count");
+    Assert.True(LawConstants.HsTariffRegimes.SequenceEqual(expected21Regimes, StringComparer.Ordinal), "HsTariffRegimes exact order");
+    Assert.Equal(16, LawConstants.HsFtaRegimes.Count, "HsFtaRegimes count");
+    Assert.True(LawConstants.HsFtaRegimes.SequenceEqual(expected16Fta, StringComparer.Ordinal), "HsFtaRegimes exact order");
+    Assert.True(LawConstants.HsCodeLevels.SequenceEqual([2, 4, 6, 8]), "HsCodeLevels exact order");
+    Assert.True(LawConstants.HsTariffCurrencies.SequenceEqual(["VND", "USD"], StringComparer.Ordinal), "HsTariffCurrencies exact order");
+    Assert.True(LawConstants.HsMcpToolNames.SequenceEqual(["search_hs_codes", "get_hs_tariff"], StringComparer.Ordinal), "HsMcpToolNames exact order");
+
+    // 2. Normalization & helper guards
+    Assert.Equal("85", CanonicalUri.NormalizeHsCodeInput("85"), "2-digit HS");
+    Assert.Equal("8517", CanonicalUri.NormalizeHsCodeInput("8517"), "4-digit HS");
+    Assert.Equal("851713", CanonicalUri.NormalizeHsCodeInput("8517.13"), "6-digit HS dotted");
+    Assert.Equal("85171300", CanonicalUri.NormalizeHsCodeInput("  8517.13.00  "), "8-digit HS dotted trimmed");
+    Assert.Equal("85171300", CanonicalUri.NormalizeHsCodeInput("8517 13 00"), "8-digit HS spaced");
+    Assert.True(CanonicalUri.NormalizeHsCodeInput(null) is null, "null HS rejected");
+    Assert.True(CanonicalUri.NormalizeHsCodeInput("") is null, "empty HS rejected");
+    Assert.True(CanonicalUri.NormalizeHsCodeInput("   ") is null, "blank HS rejected");
+    Assert.True(CanonicalUri.NormalizeHsCodeInput("...") is null, "dots-only HS rejected");
+    Assert.True(CanonicalUri.NormalizeHsCodeInput("8") is null, "1-digit HS rejected");
+    Assert.True(CanonicalUri.NormalizeHsCodeInput("851") is null, "3-digit HS rejected");
+    Assert.True(CanonicalUri.NormalizeHsCodeInput("85171") is null, "5-digit HS rejected");
+    Assert.True(CanonicalUri.NormalizeHsCodeInput("8517130") is null, "7-digit HS rejected");
+    Assert.True(CanonicalUri.NormalizeHsCodeInput("851713009") is null, "9-digit HS rejected");
+    Assert.True(CanonicalUri.NormalizeHsCodeInput("8517.13.00\n") is null, "newline HS rejected");
+    Assert.True(CanonicalUri.NormalizeHsCodeInput("8517\t1300") is null, "tab control char HS rejected");
+    Assert.True(CanonicalUri.NormalizeHsCodeInput("8517\r1300") is null, "CR control char HS rejected");
+    Assert.True(CanonicalUri.NormalizeHsCodeInput("\uff18\uff15\uff11\uff17") is null, "fullwidth Unicode digits rejected");
+    Assert.True(CanonicalUri.NormalizeHsCodeInput("\u0668\u0665\u0661\u0667") is null, "Arabic-Indic Unicode digits rejected");
+    Assert.True(CanonicalUri.NormalizeHsCodeInput("8517A") is null, "letters rejected");
+    Assert.True(CanonicalUri.NormalizeHsCodeInput("../8517") is null, "path traversal rejected");
+    Assert.True(CanonicalUri.NormalizeHsCodeInput("8517/13") is null, "slash rejected");
+    Assert.True(CanonicalUri.NormalizeHsCodeInput("\u00A08517") is null, "NBSP rejected");
+
+    Assert.True(CanonicalUri.IsValidHsCode("8517.13.00"), "IsValidHsCode valid");
+    Assert.False(CanonicalUri.IsValidHsCode("8517-13"), "IsValidHsCode rejects hyphen");
+
+    foreach (var r in expected16Fta)
+    {
+        Assert.True(CanonicalUri.IsHsFtaRegime(r), $"IsHsFtaRegime({r}) should be true");
+    }
+
+    foreach (var nonFta in new[] { "MFN", "NORMAL", "EXPORT", "VAT", "SCT", "evfta", "EVFTA\n", "", null })
+    {
+        Assert.False(CanonicalUri.IsHsFtaRegime(nonFta), $"IsHsFtaRegime({nonFta}) should be false");
+    }
+
+    Assert.True(CanonicalUri.IsValidHsChapter("01"), "IsValidHsChapter 01");
+    Assert.True(CanonicalUri.IsValidHsChapter("  85  "), "IsValidHsChapter trimmed");
+    Assert.False(CanonicalUri.IsValidHsChapter("8"), "IsValidHsChapter 1-digit");
+    Assert.False(CanonicalUri.IsValidHsChapter("851"), "IsValidHsChapter 3-digit");
+    Assert.False(CanonicalUri.IsValidHsChapter("85\n"), "IsValidHsChapter newline");
+    Assert.False(CanonicalUri.IsValidHsChapter("\u00A085"), "IsValidHsChapter NBSP");
+    Assert.False(CanonicalUri.IsValidHsChapter("\uff18\uff15"), "IsValidHsChapter fullwidth");
+    Assert.False(CanonicalUri.IsValidHsChapter(null), "IsValidHsChapter null");
+
+    Assert.True(CanonicalUri.IsSafeHsSourceUrl("https://customs.gov.vn/hs/85171300"), "IsSafeHsSourceUrl valid https");
+    Assert.True(CanonicalUri.IsSafeHsSourceUrl("https://wtocenter.vn:443/fta?code=8517"), "IsSafeHsSourceUrl valid https with port");
+    Assert.False(CanonicalUri.IsSafeHsSourceUrl("http://customs.gov.vn/hs/85171300"), "IsSafeHsSourceUrl rejects http");
+    Assert.False(CanonicalUri.IsSafeHsSourceUrl("javascript:alert(1)"), "IsSafeHsSourceUrl rejects javascript:");
+    Assert.False(CanonicalUri.IsSafeHsSourceUrl("https://user:pass@customs.gov.vn/hs"), "IsSafeHsSourceUrl rejects credentials");
+    Assert.False(CanonicalUri.IsSafeHsSourceUrl("https://customs.gov.vn:/hs"), "IsSafeHsSourceUrl rejects empty port");
+    Assert.False(CanonicalUri.IsSafeHsSourceUrl("https://customs.gov.vn/hs 1"), "IsSafeHsSourceUrl rejects whitespace");
+    Assert.False(CanonicalUri.IsSafeHsSourceUrl("https://customs.gov.vn/hs\r\n"), "IsSafeHsSourceUrl rejects trailing CRLF");
+    Assert.False(CanonicalUri.IsSafeHsSourceUrl("\nhttps://customs.gov.vn/hs"), "IsSafeHsSourceUrl rejects leading LF");
+    Assert.False(CanonicalUri.IsSafeHsSourceUrl(null), "IsSafeHsSourceUrl rejects null");
+
+    // 3. Loopback REST tests for GET /hs-codes, GET /hs-codes/{code}, POST /hs-codes/calculate
+    var searchJson = """
+        {
+          "items": [
+            {
+              "code": "85171300",
+              "code_formatted": "8517.13.00",
+              "chapter": "85",
+              "level": 8,
+              "parent_code": "851713",
+              "description_vi": "Điện thoại thông minh",
+              "description_en": "Smartphones",
+              "unit_vi": "Chiếc",
+              "unit_en": "Unit",
+              "mfn_rate_pct": 0,
+              "mfn_rate_text": "0%",
+              "best_fta_regime": "EVFTA",
+              "best_fta_rate_pct": 0,
+              "best_fta_rate_text": "0%",
+              "best_fta_co_form": "EUR.1",
+              "source_doc_uri": "vn/nd/2023/26-2023-nd-cp",
+              "source_url": "https://customs.gov.vn/hs/85171300",
+              "valid_range": ["2023-07-15", null],
+              "updated_at": "2026-12-20T00:00:00Z"
+            }
+          ],
+          "total": 1,
+          "page": 1,
+          "limit": 20,
+          "as_of": "2026-12-20"
+        }
+        """;
+
+    var detailJson = """
+        {
+          "code": "85171300",
+          "code_formatted": "8517.13.00",
+          "chapter": "85",
+          "level": 8,
+          "parent_code": "851713",
+          "description_vi": "Điện thoại thông minh",
+          "description_en": "Smartphones",
+          "unit_vi": "Chiếc",
+          "unit_en": "Unit",
+          "mfn_rate_pct": 0,
+          "mfn_rate_text": "0%",
+          "best_fta_regime": "EVFTA",
+          "best_fta_rate_pct": 0,
+          "best_fta_rate_text": "0%",
+          "best_fta_co_form": "EUR.1",
+          "source_doc_uri": "vn/nd/2023/26-2023-nd-cp",
+          "source_url": "https://customs.gov.vn/hs/85171300",
+          "valid_range": ["2023-07-15", null],
+          "updated_at": "2026-12-20T00:00:00Z",
+          "as_of": "2026-12-20",
+          "breadcrumb": [
+            { "code": "85", "code_formatted": "85", "level": 2, "description_vi": "Máy điện và thiết bị điện", "description_en": "Electrical machinery" }
+          ],
+          "children": [],
+          "rates": [
+            {
+              "id": "01950000-0000-7000-8000-000000000101",
+              "hs_code": "85171300",
+              "regime": "EVFTA",
+              "rate_pct": 0,
+              "rate_text": "0%",
+              "in_quota_rate_pct": null,
+              "out_quota_rate_pct": null,
+              "co_form": "EUR.1",
+              "source_doc_uri": "vn/nd/2022/116-2022-nd-cp",
+              "source_url": "https://customs.gov.vn/fta/evfta",
+              "notes": null,
+              "effective_year": 2026,
+              "is_overlay": false,
+              "valid_range": ["2026-01-01", "2026-12-31"],
+              "updated_at": "2026-12-20T00:00:00Z"
+            }
+          ],
+          "best_preferential_rate": {
+            "id": "01950000-0000-7000-8000-000000000101",
+            "hs_code": "85171300",
+            "regime": "EVFTA",
+            "rate_pct": 0,
+            "rate_text": "0%",
+            "in_quota_rate_pct": null,
+            "out_quota_rate_pct": null,
+            "co_form": "EUR.1",
+            "source_doc_uri": "vn/nd/2022/116-2022-nd-cp",
+            "source_url": "https://customs.gov.vn/fta/evfta",
+            "notes": null,
+            "effective_year": 2026,
+            "is_overlay": false,
+            "valid_range": ["2026-01-01", "2026-12-31"],
+            "updated_at": "2026-12-20T00:00:00Z"
+          }
+        }
+        """;
+
+    var calcJson = """
+        {
+          "hs_code": "85171300",
+          "code_formatted": "8517.13.00",
+          "description_vi": "Điện thoại thông minh",
+          "as_of": "2026-12-20",
+          "regime": "EVFTA",
+          "co_form": "EUR.1",
+          "currency": "USD",
+          "cif_value": 10000,
+          "exchange_rate_vnd": 25000,
+          "cif_value_vnd": 250000000,
+          "import_duty_rate_pct": 0,
+          "import_duty_rate_text": "0%",
+          "import_duty_vnd": 0,
+          "sct_rate_pct": null,
+          "sct_vnd": 0,
+          "vat_rate_pct": 10,
+          "vat_rate_text": "10%",
+          "vat_vnd": 25000000,
+          "total_tax_vnd": 25000000,
+          "landed_cost_vnd": 275000000,
+          "source_doc_uri": "vn/nd/2022/116-2022-nd-cp",
+          "notes": null
+        }
+        """;
+
+    var capturedRest = new ConcurrentQueue<CapturedServerRequest>();
+    var searchHits = 0;
+
+    await using var restServer = new LoopbackHttpServer((req, _) =>
+    {
+        capturedRest.Enqueue(req);
+        if (req.Method == "GET" && req.Path == "/v1/law/hs-codes")
+        {
+            if (Interlocked.Increment(ref searchHits) == 1)
+            {
+                return (503, """{"error":{"code":"INTERNAL_ERROR","message":"transient"}}""", []);
+            }
+
+            return (200, searchJson, []);
+        }
+
+        if (req.Method == "GET" && req.Path == "/v1/law/hs-codes/85171300")
+        {
+            return (200, detailJson, []);
+        }
+
+        if (req.Method == "POST" && req.Path == "/v1/law/hs-codes/calculate")
+        {
+            return (200, calcJson, []);
+        }
+
+        return (404, """{"error":{"code":"NOT_FOUND","message":"not found"}}""", []);
+    });
+
+    using var client = new DosLawClient("dos_sk_test_key", new DosLawClientOptions
+    {
+        BaseUrl = restServer.BaseUrl + "/v1/law",
+        MaxRetries = 2,
+        RetryBaseDelay = TimeSpan.FromMilliseconds(1),
+    });
+
+    var searchRes = await client.SearchHsCodesAsync(new HsCodeSearchQuery
+    {
+        Q = "điện thoại",
+        Chapter = "85",
+        Level = 8,
+        Regime = HsTariffRegime.Evfta,
+        AsOf = "2026-12-20",
+        Page = 1,
+        Limit = 20,
+    });
+    Assert.Equal(2, searchHits, "SearchHsCodesAsync auto-retries on 503");
+    Assert.Equal(1, searchRes.Total, "searchRes.Total");
+    Assert.Equal("85171300", searchRes.Items[0].Code, "searchRes.Items[0].Code");
+    Assert.Equal("EVFTA", searchRes.Items[0].BestFtaRegime, "BestFtaRegime");
+
+    var detailRes = await client.GetHsCodeDetailAsync("  8517.13.00  ", regime: HsTariffRegime.Evfta, asOf: "2026-12-20");
+    Assert.Equal("85171300", detailRes.Code, "detailRes.Code");
+    Assert.Equal(1, detailRes.Breadcrumb.Count, "detailRes.Breadcrumb.Count");
+    Assert.Equal(1, detailRes.Rates.Count, "detailRes.Rates.Count");
+    Assert.Equal("EUR.1", detailRes.BestPreferentialRate?.CoForm, "BestPreferentialRate.CoForm");
+
+    var calcRes = await client.CalculateHsTariffAsync(new HsTariffCalculateRequest
+    {
+        HsCode = "8517.13.00",
+        CifValue = 10_000,
+        Currency = HsTariffCurrency.Usd,
+        ExchangeRateVnd = 25_000,
+        Regime = HsTariffRegime.Evfta,
+        VatRatePct = 10,
+        SctRatePct = 0,
+        AsOf = "2026-12-20",
+    });
+    Assert.Equal("85171300", calcRes.HsCode, "calcRes.HsCode");
+    Assert.Equal(275_000_000d, calcRes.LandedCostVnd, "calcRes.LandedCostVnd");
+
+    var calcReq = capturedRest.First(r => r.Path == "/v1/law/hs-codes/calculate");
+    Assert.True(calcReq.BodyText.Contains("\"hs_code\":\"85171300\"", StringComparison.Ordinal), "normalized hs_code sent in JSON body");
+
+    // 4. MCP search_hs_codes & get_hs_tariff
+    var calledTools = new ConcurrentQueue<string>();
+    await using var mcpServer = new LoopbackHttpServer((req, _) =>
+    {
+        using var doc = JsonDocument.Parse(req.BodyText);
+        var root = doc.RootElement;
+        var method = root.GetProperty("method").GetString();
+        var id = root.TryGetProperty("id", out var idEl) && idEl.ValueKind == JsonValueKind.Number ? idEl.GetInt64() : 0;
+
+        if (method == "initialize")
+        {
+            return (200, $$"""{"jsonrpc":"2.0","id":{{id}},"result":{"protocolVersion":"2025-03-26","capabilities":{},"serverInfo":{"name":"mock","version":"1.0"} } }""",
+                [("Mcp-Session-Id", "sess-hs-1")]);
+        }
+
+        if (method == "notifications/initialized")
+        {
+            return (202, "", []);
+        }
+
+        if (method == "tools/call")
+        {
+            var p = root.GetProperty("params");
+            var name = p.GetProperty("name").GetString()!;
+            calledTools.Enqueue(name);
+            var sc = name == "search_hs_codes" ? searchJson : detailJson;
+            return (200, $$"""{"jsonrpc":"2.0","id":{{id}},"result":{"content":[{"type":"text","text":"ok"}],"structuredContent":{{sc}} } }""", []);
+        }
+
+        return (400, """{"jsonrpc":"2.0","id":0,"error":{"code":-32601,"message":"unknown"}}""", []);
+    });
+
+    using var mcp = new DosLawMcpClient("dos_sk_test_key", new DosLawMcpClientOptions
+    {
+        Endpoint = mcpServer.BaseUrl + "/mcp/law",
+        MaxRetries = 0,
+    });
+    await mcp.InitializeAsync();
+
+    var mcpSearchRes = await mcp.SearchHsCodesAsync(new SearchHsCodesMcpInput { Q = "điện thoại", Chapter = "85", Level = 8 });
+    Assert.Equal(1, mcpSearchRes.DeserializeStructured<HsCodeSearchResponse>().Total, "MCP search_hs_codes Total");
+
+    var mcpTariffRes = await mcp.GetHsTariffAsync(new GetHsTariffMcpInput { HsCode = "8517.13.00", Regime = HsTariffRegime.Evfta, AsOf = "2026-12-20" });
+    Assert.Equal("85171300", mcpTariffRes.DeserializeStructured<HsCodeDetail>().Code, "MCP get_hs_tariff Code");
+
+    var mcpTariffStrRes = await mcp.GetHsTariffAsync("8517.13.00", regime: HsTariffRegime.Mfn);
+    Assert.Equal("85171300", mcpTariffStrRes.DeserializeStructured<HsCodeDetail>().Code, "MCP get_hs_tariff string overload");
+
+    Assert.True(calledTools.ToArray().SequenceEqual(["search_hs_codes", "get_hs_tariff", "get_hs_tariff"]), "MCP HS tool names");
+
+    // 5. Strict client-side validation guards (REST & MCP)
+    await Assert.ThrowsAsync<ArgumentException>(() => client.SearchHsCodesAsync(new HsCodeSearchQuery { Q = new string('a', 201) }));
+    await Assert.ThrowsAsync<ArgumentException>(() => client.SearchHsCodesAsync(new HsCodeSearchQuery { Chapter = "8" }));
+    await Assert.ThrowsAsync<ArgumentOutOfRangeException>(() => client.SearchHsCodesAsync(new HsCodeSearchQuery { Level = 3 }));
+    await Assert.ThrowsAsync<ArgumentException>(() => client.SearchHsCodesAsync(new HsCodeSearchQuery { Regime = "BAD_FTA" }));
+    await Assert.ThrowsAsync<ArgumentException>(() => client.SearchHsCodesAsync(new HsCodeSearchQuery { AsOf = "2026-02-30" }));
+    await Assert.ThrowsAsync<ArgumentOutOfRangeException>(() => client.SearchHsCodesAsync(new HsCodeSearchQuery { Page = 0 }));
+    await Assert.ThrowsAsync<ArgumentOutOfRangeException>(() => client.SearchHsCodesAsync(new HsCodeSearchQuery { Page = 201 }));
+    await Assert.ThrowsAsync<ArgumentOutOfRangeException>(() => client.SearchHsCodesAsync(new HsCodeSearchQuery { Limit = 0 }));
+    await Assert.ThrowsAsync<ArgumentOutOfRangeException>(() => client.SearchHsCodesAsync(new HsCodeSearchQuery { Limit = 51 }));
+
+    await Assert.ThrowsAsync<ArgumentException>(() => client.GetHsCodeDetailAsync("../8517"));
+    await Assert.ThrowsAsync<ArgumentException>(() => client.GetHsCodeDetailAsync("8517.13.00", regime: "INVALID"));
+    await Assert.ThrowsAsync<ArgumentException>(() => client.GetHsCodeDetailAsync("8517.13.00", asOf: "bad-date"));
+
+    await Assert.ThrowsAsync<ArgumentNullException>(() => client.CalculateHsTariffAsync(null!));
+    await Assert.ThrowsAsync<ArgumentException>(() => client.CalculateHsTariffAsync(new HsTariffCalculateRequest { HsCode = "851", CifValue = 100 }));
+    await Assert.ThrowsAsync<ArgumentOutOfRangeException>(() => client.CalculateHsTariffAsync(new HsTariffCalculateRequest { HsCode = "8517", CifValue = 0 }));
+    await Assert.ThrowsAsync<ArgumentOutOfRangeException>(() => client.CalculateHsTariffAsync(new HsTariffCalculateRequest { HsCode = "8517", CifValue = double.NaN }));
+    await Assert.ThrowsAsync<ArgumentOutOfRangeException>(() => client.CalculateHsTariffAsync(new HsTariffCalculateRequest { HsCode = "8517", CifValue = 1e15 + 1 }));
+    await Assert.ThrowsAsync<ArgumentException>(() => client.CalculateHsTariffAsync(new HsTariffCalculateRequest { HsCode = "8517", CifValue = 100, Currency = "EUR" }));
+    await Assert.ThrowsAsync<ArgumentException>(() => client.CalculateHsTariffAsync(new HsTariffCalculateRequest { HsCode = "8517", CifValue = 100, Currency = "USD" }));
+    await Assert.ThrowsAsync<ArgumentOutOfRangeException>(() => client.CalculateHsTariffAsync(new HsTariffCalculateRequest { HsCode = "8517", CifValue = 100, Currency = "USD", ExchangeRateVnd = 0 }));
+    await Assert.ThrowsAsync<ArgumentOutOfRangeException>(() => client.CalculateHsTariffAsync(new HsTariffCalculateRequest { HsCode = "8517", CifValue = 100, Currency = "USD", ExchangeRateVnd = 1e9 + 1 }));
+    await Assert.ThrowsAsync<ArgumentException>(() => client.CalculateHsTariffAsync(new HsTariffCalculateRequest { HsCode = "8517", CifValue = 100, Regime = "UNKNOWN" }));
+    await Assert.ThrowsAsync<ArgumentOutOfRangeException>(() => client.CalculateHsTariffAsync(new HsTariffCalculateRequest { HsCode = "8517", CifValue = 100, VatRatePct = -1 }));
+    await Assert.ThrowsAsync<ArgumentOutOfRangeException>(() => client.CalculateHsTariffAsync(new HsTariffCalculateRequest { HsCode = "8517", CifValue = 100, VatRatePct = 100.1 }));
+    await Assert.ThrowsAsync<ArgumentOutOfRangeException>(() => client.CalculateHsTariffAsync(new HsTariffCalculateRequest { HsCode = "8517", CifValue = 100, SctRatePct = -0.1 }));
+    await Assert.ThrowsAsync<ArgumentOutOfRangeException>(() => client.CalculateHsTariffAsync(new HsTariffCalculateRequest { HsCode = "8517", CifValue = 100, SctRatePct = 500.1 }));
+    await Assert.ThrowsAsync<ArgumentException>(() => client.CalculateHsTariffAsync(new HsTariffCalculateRequest { HsCode = "8517", CifValue = 100, AsOf = "2026-13-01" }));
+
+    await Assert.ThrowsAsync<ArgumentException>(() => mcp.SearchHsCodesAsync(new SearchHsCodesMcpInput { Chapter = "AB" }));
+    await Assert.ThrowsAsync<ArgumentNullException>(() => mcp.GetHsTariffAsync((GetHsTariffMcpInput)null!));
+    await Assert.ThrowsAsync<ArgumentException>(() => mcp.GetHsTariffAsync("8517A"));
+    await Assert.ThrowsAsync<ArgumentException>(() => mcp.GetHsTariffAsync(new GetHsTariffMcpInput { HsCode = "8517", CifValue = 100, Currency = "USD" }));
 }
 
 internal sealed class TestRunner

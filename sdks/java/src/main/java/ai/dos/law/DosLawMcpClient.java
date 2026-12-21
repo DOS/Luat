@@ -165,6 +165,12 @@ public final class DosLawMcpClient {
         if ("get_template".equals(name)) {
             args = DosLawClient.validateGetTemplateParams(args);
         }
+        if ("search_hs_codes".equals(name)) {
+            args = DosLawClient.validateHsCodeSearchParams(args);
+        }
+        if ("get_hs_tariff".equals(name)) {
+            args = DosLawClient.validateGetHsTariffParams(args);
+        }
 
         Map<String, Object> params = new LinkedHashMap<>();
         params.put("name", name);
@@ -317,6 +323,39 @@ public final class DosLawMcpClient {
             args.put("as_of_date", asOfDate);
         }
         return callTool("get_template", args);
+    }
+
+    /** {@code search_hs_codes} (default filters). */
+    public ToolCallResult searchHsCodes() {
+        return searchHsCodes(Map.of());
+    }
+
+    /** {@code search_hs_codes} */
+    public ToolCallResult searchHsCodes(Map<String, Object> arguments) {
+        return callTool("search_hs_codes", arguments);
+    }
+
+    /** {@code get_hs_tariff} */
+    public ToolCallResult getHsTariff(Map<String, Object> arguments) {
+        return callTool("get_hs_tariff", arguments);
+    }
+
+    /** {@code get_hs_tariff} by HS code. */
+    public ToolCallResult getHsTariff(String hsCode) {
+        return getHsTariff(hsCode, null, null);
+    }
+
+    /** {@code get_hs_tariff} by HS code with optional {@code regime} and {@code as_of} ({@code YYYY-MM-DD}). */
+    public ToolCallResult getHsTariff(String hsCode, String regime, String asOf) {
+        Map<String, Object> args = new LinkedHashMap<>();
+        args.put("hs_code", hsCode);
+        if (regime != null && !regime.isBlank()) {
+            args.put("regime", regime);
+        }
+        if (asOf != null && !asOf.isBlank()) {
+            args.put("as_of", asOf);
+        }
+        return callTool("get_hs_tariff", args);
     }
 
     // -------------------------------------------------------------------------

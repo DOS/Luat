@@ -2839,3 +2839,467 @@ public sealed class TemplateDetail : TemplateItem
     [JsonPropertyName("source_url")]
     public string? SourceUrl { get; set; }
 }
+
+/// <summary>
+/// Summary view of a Vietnam HS nomenclature code (2/4/6/8 digits) with MFN and best FTA tariff highlights.
+/// </summary>
+public class HsCodeSummary
+{
+    /// <summary>Normalized 2-, 4-, 6-, or 8-digit ASCII HS code (e.g., <c>85171300</c>).</summary>
+    [JsonPropertyName("code")]
+    public string Code { get; set; } = string.Empty;
+
+    /// <summary>Dot-formatted display HS code (e.g., <c>8517.13.00</c>).</summary>
+    [JsonPropertyName("code_formatted")]
+    public string CodeFormatted { get; set; } = string.Empty;
+
+    /// <summary>2-digit HS chapter code (e.g., <c>85</c>).</summary>
+    [JsonPropertyName("chapter")]
+    public string Chapter { get; set; } = string.Empty;
+
+    /// <summary>Nomenclature hierarchy level (<c>2</c>, <c>4</c>, <c>6</c>, or <c>8</c>).</summary>
+    [JsonPropertyName("level")]
+    public int Level { get; set; }
+
+    /// <summary>Parent HS code in the nomenclature tree, or <see langword="null"/> for chapter-level entries.</summary>
+    [JsonPropertyName("parent_code")]
+    public string? ParentCode { get; set; }
+
+    /// <summary>Official Vietnamese goods description.</summary>
+    [JsonPropertyName("description_vi")]
+    public string DescriptionVi { get; set; } = string.Empty;
+
+    /// <summary>Optional English goods description.</summary>
+    [JsonPropertyName("description_en")]
+    public string? DescriptionEn { get; set; }
+
+    /// <summary>Optional Vietnamese statistical unit of measure.</summary>
+    [JsonPropertyName("unit_vi")]
+    public string? UnitVi { get; set; }
+
+    /// <summary>Optional English statistical unit of measure.</summary>
+    [JsonPropertyName("unit_en")]
+    public string? UnitEn { get; set; }
+
+    /// <summary>Optional numeric MFN import tariff rate percentage.</summary>
+    [JsonPropertyName("mfn_rate_pct")]
+    public double? MfnRatePct { get; set; }
+
+    /// <summary>Optional formatted MFN import tariff rate text.</summary>
+    [JsonPropertyName("mfn_rate_text")]
+    public string? MfnRateText { get; set; }
+
+    /// <summary>Optional best preferential FTA regime code (see <see cref="HsTariffRegime"/>).</summary>
+    [JsonPropertyName("best_fta_regime")]
+    public string? BestFtaRegime { get; set; }
+
+    /// <summary>Optional lowest preferential FTA rate percentage.</summary>
+    [JsonPropertyName("best_fta_rate_pct")]
+    public double? BestFtaRatePct { get; set; }
+
+    /// <summary>Optional formatted best preferential FTA rate text.</summary>
+    [JsonPropertyName("best_fta_rate_text")]
+    public string? BestFtaRateText { get; set; }
+
+    /// <summary>Optional Certificate of Origin form required for the best FTA rate (e.g., <c>EUR.1</c>).</summary>
+    [JsonPropertyName("best_fta_co_form")]
+    public string? BestFtaCoForm { get; set; }
+
+    /// <summary>Optional Canonical document URI of the statutory decree/circular.</summary>
+    [JsonPropertyName("source_doc_uri")]
+    public string? SourceDocUri { get; set; }
+
+    /// <summary>Optional strict <c>https://</c> official source URL.</summary>
+    [JsonPropertyName("source_url")]
+    public string? SourceUrl { get; set; }
+
+    /// <summary>Two-element validity date range <c>[valid_from, valid_to]</c> where <c>valid_to</c> may be <see langword="null"/>.</summary>
+    [JsonPropertyName("valid_range")]
+    public IReadOnlyList<string?> ValidRange { get; set; } = Array.Empty<string?>();
+
+    /// <summary>ISO-8601 last updated timestamp.</summary>
+    [JsonPropertyName("updated_at")]
+    public string UpdatedAt { get; set; } = string.Empty;
+}
+
+/// <summary>
+/// Single statutory tariff rate row for an HS code under a specific regime (MFN, VAT, SCT, or preferential FTA).
+/// </summary>
+public sealed class HsTariffRate
+{
+    /// <summary>Unique UUID of the tariff rate record.</summary>
+    [JsonPropertyName("id")]
+    public string Id { get; set; } = string.Empty;
+
+    /// <summary>Normalized 2-, 4-, 6-, or 8-digit HS code.</summary>
+    [JsonPropertyName("hs_code")]
+    public string HsCode { get; set; } = string.Empty;
+
+    /// <summary>Tariff regime code (see <see cref="HsTariffRegime"/>).</summary>
+    [JsonPropertyName("regime")]
+    public string Regime { get; set; } = string.Empty;
+
+    /// <summary>Numeric tariff rate percentage, or <see langword="null"/> for non-ad-valorem/specific rates.</summary>
+    [JsonPropertyName("rate_pct")]
+    public double? RatePct { get; set; }
+
+    /// <summary>Human-readable tariff rate text (e.g., <c>0%</c>, <c>10%</c>, or specific duty text).</summary>
+    [JsonPropertyName("rate_text")]
+    public string RateText { get; set; } = string.Empty;
+
+    /// <summary>Optional in-quota tariff rate percentage.</summary>
+    [JsonPropertyName("in_quota_rate_pct")]
+    public double? InQuotaRatePct { get; set; }
+
+    /// <summary>Optional out-of-quota tariff rate percentage.</summary>
+    [JsonPropertyName("out_quota_rate_pct")]
+    public double? OutQuotaRatePct { get; set; }
+
+    /// <summary>Optional Certificate of Origin form code (e.g., <c>Form D</c>, <c>EUR.1</c>).</summary>
+    [JsonPropertyName("co_form")]
+    public string? CoForm { get; set; }
+
+    /// <summary>Optional Canonical document URI of the statutory legal basis.</summary>
+    [JsonPropertyName("source_doc_uri")]
+    public string? SourceDocUri { get; set; }
+
+    /// <summary>Optional strict <c>https://</c> official source URL.</summary>
+    [JsonPropertyName("source_url")]
+    public string? SourceUrl { get; set; }
+
+    /// <summary>Optional statutory notes or applicability conditions.</summary>
+    [JsonPropertyName("notes")]
+    public string? Notes { get; set; }
+
+    /// <summary>Optional effective calendar year of the tariff schedule.</summary>
+    [JsonPropertyName("effective_year")]
+    public int? EffectiveYear { get; set; }
+
+    /// <summary>Optional flag indicating whether this row is an overlay/amendment rate.</summary>
+    [JsonPropertyName("is_overlay")]
+    public bool? IsOverlay { get; set; }
+
+    /// <summary>Two-element validity date range <c>[valid_from, valid_to]</c>.</summary>
+    [JsonPropertyName("valid_range")]
+    public IReadOnlyList<string?> ValidRange { get; set; } = Array.Empty<string?>();
+
+    /// <summary>ISO-8601 last updated timestamp.</summary>
+    [JsonPropertyName("updated_at")]
+    public string UpdatedAt { get; set; } = string.Empty;
+}
+
+/// <summary>
+/// Single ancestor node in an HS nomenclature breadcrumb path.
+/// </summary>
+public sealed class HsCodeBreadcrumbItem
+{
+    /// <summary>Normalized 2-, 4-, 6-, or 8-digit HS code.</summary>
+    [JsonPropertyName("code")]
+    public string Code { get; set; } = string.Empty;
+
+    /// <summary>Dot-formatted display HS code.</summary>
+    [JsonPropertyName("code_formatted")]
+    public string CodeFormatted { get; set; } = string.Empty;
+
+    /// <summary>Hierarchy level (<c>2</c>, <c>4</c>, <c>6</c>, or <c>8</c>).</summary>
+    [JsonPropertyName("level")]
+    public int Level { get; set; }
+
+    /// <summary>Vietnamese goods description.</summary>
+    [JsonPropertyName("description_vi")]
+    public string DescriptionVi { get; set; } = string.Empty;
+
+    /// <summary>Optional English goods description.</summary>
+    [JsonPropertyName("description_en")]
+    public string? DescriptionEn { get; set; }
+}
+
+/// <summary>
+/// Full detail view of a Vietnam HS code returned by <c>GET /hs-codes/{code}</c> and MCP <c>get_hs_tariff</c>.
+/// </summary>
+public sealed class HsCodeDetail : HsCodeSummary
+{
+    /// <summary>Optional point-in-time evaluation date (<c>YYYY-MM-DD</c>).</summary>
+    [JsonPropertyName("as_of")]
+    public string? AsOf { get; set; }
+
+    /// <summary>Ordered ancestor breadcrumb items from chapter to immediate parent.</summary>
+    [JsonPropertyName("breadcrumb")]
+    public IReadOnlyList<HsCodeBreadcrumbItem> Breadcrumb { get; set; } = Array.Empty<HsCodeBreadcrumbItem>();
+
+    /// <summary>Direct child HS code summaries under this heading or subheading.</summary>
+    [JsonPropertyName("children")]
+    public IReadOnlyList<HsCodeSummary> Children { get; set; } = Array.Empty<HsCodeSummary>();
+
+    /// <summary>Applicable statutory tariff rates across MFN, VAT, SCT, and preferential FTA regimes.</summary>
+    [JsonPropertyName("rates")]
+    public IReadOnlyList<HsTariffRate> Rates { get; set; } = Array.Empty<HsTariffRate>();
+
+    /// <summary>Optional lowest preferential FTA tariff rate record.</summary>
+    [JsonPropertyName("best_preferential_rate")]
+    public HsTariffRate? BestPreferentialRate { get; set; }
+}
+
+/// <summary>
+/// Query parameters for <c>GET /hs-codes</c>.
+/// </summary>
+public sealed class HsCodeSearchQuery
+{
+    /// <summary>Optional keyword or partial HS code search query (1..200 characters after trimming).</summary>
+    [JsonPropertyName("q")]
+    public string? Q { get; set; }
+
+    /// <summary>Optional 2-digit HS chapter filter (<c>^[0-9]{2}$</c>).</summary>
+    [JsonPropertyName("chapter")]
+    public string? Chapter { get; set; }
+
+    /// <summary>Optional hierarchy level filter (<c>2</c>, <c>4</c>, <c>6</c>, or <c>8</c>).</summary>
+    [JsonPropertyName("level")]
+    public int? Level { get; set; }
+
+    /// <summary>Optional tariff regime filter (one of the 21 <see cref="LawConstants.HsTariffRegimes"/>).</summary>
+    [JsonPropertyName("regime")]
+    public string? Regime { get; set; }
+
+    /// <summary>Optional point-in-time evaluation date (<c>YYYY-MM-DD</c>).</summary>
+    [JsonPropertyName("as_of")]
+    public string? AsOf { get; set; }
+
+    /// <summary>Optional 1-based page number (1..200).</summary>
+    [JsonPropertyName("page")]
+    public int? Page { get; set; }
+
+    /// <summary>Optional page size (1..50).</summary>
+    [JsonPropertyName("limit")]
+    public int? Limit { get; set; }
+}
+
+/// <summary>
+/// Paginated response from <c>GET /hs-codes</c> and MCP <c>search_hs_codes</c>.
+/// </summary>
+public sealed class HsCodeSearchResponse
+{
+    /// <summary>Matching HS code summaries on the current page.</summary>
+    [JsonPropertyName("items")]
+    public IReadOnlyList<HsCodeSummary> Items { get; set; } = Array.Empty<HsCodeSummary>();
+
+    /// <summary>Total matching HS codes across all pages.</summary>
+    [JsonPropertyName("total")]
+    public int Total { get; set; }
+
+    /// <summary>Current 1-based page number.</summary>
+    [JsonPropertyName("page")]
+    public int Page { get; set; }
+
+    /// <summary>Applied page size.</summary>
+    [JsonPropertyName("limit")]
+    public int Limit { get; set; }
+
+    /// <summary>Point-in-time evaluation date (<c>YYYY-MM-DD</c>), or <see langword="null"/>.</summary>
+    [JsonPropertyName("as_of")]
+    public string? AsOf { get; set; }
+}
+
+/// <summary>
+/// Request payload for <c>POST /hs-codes/calculate</c> deterministic Vietnam import duty, SCT, and VAT estimation.
+/// </summary>
+public sealed class HsTariffCalculateRequest
+{
+    /// <summary>HS code (2, 4, 6, or 8 digits; dots and ASCII spaces are normalized).</summary>
+    [JsonPropertyName("hs_code")]
+    public string HsCode { get; set; } = string.Empty;
+
+    /// <summary>CIF customs valuation amount (strictly &gt; 0 and &lt;= 1e15).</summary>
+    [JsonPropertyName("cif_value")]
+    public double CifValue { get; set; }
+
+    /// <summary>Optional CIF currency (<c>VND</c> or <c>USD</c>, default <c>VND</c>).</summary>
+    [JsonPropertyName("currency")]
+    public string? Currency { get; set; }
+
+    /// <summary>VND per 1 USD exchange rate (required when <see cref="Currency"/> is <c>USD</c>; &gt; 0 and &lt;= 1e9).</summary>
+    [JsonPropertyName("exchange_rate_vnd")]
+    public double? ExchangeRateVnd { get; set; }
+
+    /// <summary>Optional tariff regime (see <see cref="HsTariffRegime"/>, default <c>MFN</c>).</summary>
+    [JsonPropertyName("regime")]
+    public string? Regime { get; set; }
+
+    /// <summary>Optional VAT rate percentage override (0..100).</summary>
+    [JsonPropertyName("vat_rate_pct")]
+    public double? VatRatePct { get; set; }
+
+    /// <summary>Optional Special Consumption Tax (SCT) rate percentage override (0..500).</summary>
+    [JsonPropertyName("sct_rate_pct")]
+    public double? SctRatePct { get; set; }
+
+    /// <summary>Optional point-in-time evaluation date (<c>YYYY-MM-DD</c>).</summary>
+    [JsonPropertyName("as_of")]
+    public string? AsOf { get; set; }
+}
+
+/// <summary>
+/// Deterministic import duty, SCT, VAT, and landed cost estimate returned by <c>POST /hs-codes/calculate</c>.
+/// </summary>
+public sealed class HsTariffCalculateResponse
+{
+    /// <summary>Normalized 2-, 4-, 6-, or 8-digit HS code.</summary>
+    [JsonPropertyName("hs_code")]
+    public string HsCode { get; set; } = string.Empty;
+
+    /// <summary>Dot-formatted display HS code.</summary>
+    [JsonPropertyName("code_formatted")]
+    public string CodeFormatted { get; set; } = string.Empty;
+
+    /// <summary>Vietnamese goods description.</summary>
+    [JsonPropertyName("description_vi")]
+    public string DescriptionVi { get; set; } = string.Empty;
+
+    /// <summary>Point-in-time evaluation date (<c>YYYY-MM-DD</c>).</summary>
+    [JsonPropertyName("as_of")]
+    public string AsOf { get; set; } = string.Empty;
+
+    /// <summary>Applied tariff regime (see <see cref="HsTariffRegime"/>).</summary>
+    [JsonPropertyName("regime")]
+    public string Regime { get; set; } = string.Empty;
+
+    /// <summary>Optional Certificate of Origin form code required for the applied regime.</summary>
+    [JsonPropertyName("co_form")]
+    public string? CoForm { get; set; }
+
+    /// <summary>Input CIF valuation currency (<c>VND</c> or <c>USD</c>).</summary>
+    [JsonPropertyName("currency")]
+    public string Currency { get; set; } = string.Empty;
+
+    /// <summary>Input CIF valuation amount in <see cref="Currency"/>.</summary>
+    [JsonPropertyName("cif_value")]
+    public double CifValue { get; set; }
+
+    /// <summary>Applied VND/USD exchange rate, or <see langword="null"/> for VND inputs.</summary>
+    [JsonPropertyName("exchange_rate_vnd")]
+    public double? ExchangeRateVnd { get; set; }
+
+    /// <summary>Normalized CIF customs value in VND.</summary>
+    [JsonPropertyName("cif_value_vnd")]
+    public double CifValueVnd { get; set; }
+
+    /// <summary>Applied import duty rate percentage, or <see langword="null"/> if non-ad-valorem.</summary>
+    [JsonPropertyName("import_duty_rate_pct")]
+    public double? ImportDutyRatePct { get; set; }
+
+    /// <summary>Formatted import duty rate text.</summary>
+    [JsonPropertyName("import_duty_rate_text")]
+    public string ImportDutyRateText { get; set; } = string.Empty;
+
+    /// <summary>Calculated import duty amount in VND.</summary>
+    [JsonPropertyName("import_duty_vnd")]
+    public double ImportDutyVnd { get; set; }
+
+    /// <summary>Applied Special Consumption Tax rate percentage, or <see langword="null"/>.</summary>
+    [JsonPropertyName("sct_rate_pct")]
+    public double? SctRatePct { get; set; }
+
+    /// <summary>Calculated Special Consumption Tax amount in VND.</summary>
+    [JsonPropertyName("sct_vnd")]
+    public double SctVnd { get; set; }
+
+    /// <summary>Applied VAT rate percentage, or <see langword="null"/>.</summary>
+    [JsonPropertyName("vat_rate_pct")]
+    public double? VatRatePct { get; set; }
+
+    /// <summary>Formatted VAT rate text.</summary>
+    [JsonPropertyName("vat_rate_text")]
+    public string VatRateText { get; set; } = string.Empty;
+
+    /// <summary>Calculated VAT amount in VND.</summary>
+    [JsonPropertyName("vat_vnd")]
+    public double VatVnd { get; set; }
+
+    /// <summary>Total estimated import taxes (import duty + SCT + VAT) in VND.</summary>
+    [JsonPropertyName("total_tax_vnd")]
+    public double TotalTaxVnd { get; set; }
+
+    /// <summary>Total estimated landed cost (CIF + total taxes) in VND.</summary>
+    [JsonPropertyName("landed_cost_vnd")]
+    public double LandedCostVnd { get; set; }
+
+    /// <summary>Optional Canonical document URI of the statutory legal basis.</summary>
+    [JsonPropertyName("source_doc_uri")]
+    public string? SourceDocUri { get; set; }
+
+    /// <summary>Optional calculation notes or statutory caveats.</summary>
+    [JsonPropertyName("notes")]
+    public string? Notes { get; set; }
+}
+
+/// <summary>
+/// Input payload for the <c>search_hs_codes</c> MCP tool.
+/// </summary>
+public sealed class SearchHsCodesMcpInput
+{
+    /// <summary>Optional keyword or partial HS code search query (1..200 characters after trimming).</summary>
+    [JsonPropertyName("q")]
+    public string? Q { get; set; }
+
+    /// <summary>Optional 2-digit HS chapter filter (<c>^[0-9]{2}$</c>).</summary>
+    [JsonPropertyName("chapter")]
+    public string? Chapter { get; set; }
+
+    /// <summary>Optional hierarchy level filter (<c>2</c>, <c>4</c>, <c>6</c>, or <c>8</c>).</summary>
+    [JsonPropertyName("level")]
+    public int? Level { get; set; }
+
+    /// <summary>Optional tariff regime filter (one of the 21 <see cref="LawConstants.HsTariffRegimes"/>).</summary>
+    [JsonPropertyName("regime")]
+    public string? Regime { get; set; }
+
+    /// <summary>Optional point-in-time evaluation date (<c>YYYY-MM-DD</c>).</summary>
+    [JsonPropertyName("as_of")]
+    public string? AsOf { get; set; }
+
+    /// <summary>Optional 1-based page number (1..200).</summary>
+    [JsonPropertyName("page")]
+    public int? Page { get; set; }
+
+    /// <summary>Optional page size (1..50).</summary>
+    [JsonPropertyName("limit")]
+    public int? Limit { get; set; }
+}
+
+/// <summary>
+/// Input payload for the <c>get_hs_tariff</c> MCP tool.
+/// </summary>
+public sealed class GetHsTariffMcpInput
+{
+    /// <summary>HS code (2, 4, 6, or 8 digits; dots and ASCII spaces are normalized).</summary>
+    [JsonPropertyName("hs_code")]
+    public string HsCode { get; set; } = string.Empty;
+
+    /// <summary>Optional tariff regime filter (one of the 21 <see cref="LawConstants.HsTariffRegimes"/>).</summary>
+    [JsonPropertyName("regime")]
+    public string? Regime { get; set; }
+
+    /// <summary>Optional point-in-time evaluation date (<c>YYYY-MM-DD</c>).</summary>
+    [JsonPropertyName("as_of")]
+    public string? AsOf { get; set; }
+
+    /// <summary>Optional CIF customs valuation amount (&gt; 0 and &lt;= 1e15) to include a landed cost calculation.</summary>
+    [JsonPropertyName("cif_value")]
+    public double? CifValue { get; set; }
+
+    /// <summary>Optional CIF currency (<c>VND</c> or <c>USD</c>).</summary>
+    [JsonPropertyName("currency")]
+    public string? Currency { get; set; }
+
+    /// <summary>Optional VND/USD exchange rate (&gt; 0 and &lt;= 1e9; required when <see cref="Currency"/> is <c>USD</c> with <see cref="CifValue"/>).</summary>
+    [JsonPropertyName("exchange_rate_vnd")]
+    public double? ExchangeRateVnd { get; set; }
+
+    /// <summary>Optional VAT rate percentage override (0..100).</summary>
+    [JsonPropertyName("vat_rate_pct")]
+    public double? VatRatePct { get; set; }
+
+    /// <summary>Optional Special Consumption Tax (SCT) rate percentage override (0..500).</summary>
+    [JsonPropertyName("sct_rate_pct")]
+    public double? SctRatePct { get; set; }
+}

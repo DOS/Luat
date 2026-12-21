@@ -90,13 +90,14 @@ var caseLawAdvertised = cfg.EnableCaseLaw;
 var templatesAdvertised = cfg.EnableTemplates;
 var curatedDocxAdvertised = cfg.EnableCuratedDocx;
 var catalogQueryAdvertised = cfg.EnableCatalogQuery;
+var hsTariffAdvertised = cfg.EnableHsTariff;
 
 if (modes.Contains("all") || modes.Contains("mcp"))
 {
     if (!string.IsNullOrEmpty(cfg.McpEndpoint))
     {
         executed++;
-        var (mcpTools, advertisedBusinessRisk, advertisedRegulatoryImpact, advertisedCaseLaw, advertisedTemplates) = await VerifyMcpAsync(
+        var (mcpTools, advertisedBusinessRisk, advertisedRegulatoryImpact, advertisedCaseLaw, advertisedTemplates, advertisedHsTariff) = await VerifyMcpAsync(
             rep,
             cfg.McpEndpoint,
             cfg.McpApiKey ?? string.Empty,
@@ -104,7 +105,8 @@ if (modes.Contains("all") || modes.Contains("mcp"))
             cfg.EnableBusinessRisk,
             cfg.EnableRegulatoryImpact,
             cfg.EnableCaseLaw,
-            cfg.EnableTemplates);
+            cfg.EnableTemplates,
+            cfg.EnableHsTariff);
         output.McpTools = mcpTools;
         if (advertisedBusinessRisk)
         {
@@ -124,6 +126,11 @@ if (modes.Contains("all") || modes.Contains("mcp"))
         if (advertisedTemplates)
         {
             templatesAdvertised = true;
+        }
+
+        if (advertisedHsTariff)
+        {
+            hsTariffAdvertised = true;
         }
     }
     else if (!modes.Contains("all"))
@@ -146,7 +153,8 @@ if (modes.Contains("all") || modes.Contains("rest"))
             caseLawAdvertised,
             templatesAdvertised,
             curatedDocxAdvertised,
-            catalogQueryAdvertised);
+            catalogQueryAdvertised,
+            hsTariffAdvertised);
     }
     else if (!modes.Contains("all"))
     {
@@ -454,6 +462,70 @@ static void VerifyConstants(Reporter rep, ConstantsExpectation want)
             LawConstants.TemplateFileTypes.SequenceEqual(want.TemplateFileTypes, StringComparer.Ordinal),
             $"TemplateFileTypes diverged from expectation");
     }
+
+    string[] canonicalHsTariffRegimes =
+    [
+        "MFN", "NORMAL", "EXPORT", "VAT", "SCT",
+        "ATIGA", "ACFTA", "AJCEP", "VJEPA", "AKFTA", "AANZFTA", "AIFTA",
+        "VKFTA", "VCFTA", "VN_EAEU", "CPTPP", "EVFTA", "UKVFTA", "RCEP", "AHKFTA", "VIFTA",
+    ];
+    rep.Check(
+        LawConstants.HsTariffRegimes.SequenceEqual(canonicalHsTariffRegimes, StringComparer.Ordinal),
+        $"HsTariffRegimes diverged: got [{string.Join(", ", LawConstants.HsTariffRegimes)}]");
+    if (want.HsTariffRegimes is { Count: > 0 })
+    {
+        rep.Check(
+            LawConstants.HsTariffRegimes.SequenceEqual(want.HsTariffRegimes, StringComparer.Ordinal),
+            "HsTariffRegimes diverged from expectation");
+    }
+
+    string[] canonicalHsFtaRegimes =
+    [
+        "ATIGA", "ACFTA", "AJCEP", "VJEPA", "AKFTA", "AANZFTA", "AIFTA",
+        "VKFTA", "VCFTA", "VN_EAEU", "CPTPP", "EVFTA", "UKVFTA", "RCEP", "AHKFTA", "VIFTA",
+    ];
+    rep.Check(
+        LawConstants.HsFtaRegimes.SequenceEqual(canonicalHsFtaRegimes, StringComparer.Ordinal),
+        $"HsFtaRegimes diverged: got [{string.Join(", ", LawConstants.HsFtaRegimes)}]");
+    if (want.HsFtaRegimes is { Count: > 0 })
+    {
+        rep.Check(
+            LawConstants.HsFtaRegimes.SequenceEqual(want.HsFtaRegimes, StringComparer.Ordinal),
+            "HsFtaRegimes diverged from expectation");
+    }
+
+    int[] canonicalHsCodeLevels = [2, 4, 6, 8];
+    rep.Check(
+        LawConstants.HsCodeLevels.SequenceEqual(canonicalHsCodeLevels),
+        $"HsCodeLevels diverged: got [{string.Join(", ", LawConstants.HsCodeLevels)}]");
+    if (want.HsCodeLevels is { Count: > 0 })
+    {
+        rep.Check(
+            LawConstants.HsCodeLevels.SequenceEqual(want.HsCodeLevels),
+            "HsCodeLevels diverged from expectation");
+    }
+
+    string[] canonicalHsTariffCurrencies = ["VND", "USD"];
+    rep.Check(
+        LawConstants.HsTariffCurrencies.SequenceEqual(canonicalHsTariffCurrencies, StringComparer.Ordinal),
+        $"HsTariffCurrencies diverged: got [{string.Join(", ", LawConstants.HsTariffCurrencies)}]");
+    if (want.HsTariffCurrencies is { Count: > 0 })
+    {
+        rep.Check(
+            LawConstants.HsTariffCurrencies.SequenceEqual(want.HsTariffCurrencies, StringComparer.Ordinal),
+            "HsTariffCurrencies diverged from expectation");
+    }
+
+    string[] canonicalHsMcpToolNames = ["search_hs_codes", "get_hs_tariff"];
+    rep.Check(
+        LawConstants.HsMcpToolNames.SequenceEqual(canonicalHsMcpToolNames, StringComparer.Ordinal),
+        $"HsMcpToolNames diverged: got [{string.Join(", ", LawConstants.HsMcpToolNames)}]");
+    if (want.HsMcpToolNames is { Count: > 0 })
+    {
+        rep.Check(
+            LawConstants.HsMcpToolNames.SequenceEqual(want.HsMcpToolNames, StringComparer.Ordinal),
+            "HsMcpToolNames diverged from expectation");
+    }
 }
 
 static int VerifyUris(Reporter rep, List<UriVector> vectors)
@@ -620,6 +692,27 @@ static int VerifyUris(Reporter rep, List<UriVector> vectors)
         CanonicalUri.SanitizeOfficialGovDownloadUrl("https://evil.com/mau.docx") is null,
         "SanitizeOfficialGovDownloadUrl must reject non-gov host");
 
+    // Golden HS Code & FTA Tariff helper checks (DOS/DOS.AI#11576)
+    rep.Check(CanonicalUri.NormalizeHsCodeInput("8517.13.00") == "85171300", "NormalizeHsCodeInput 8-digit dotted");
+    rep.Check(CanonicalUri.NormalizeHsCodeInput("  8517 13 00  ") == "85171300", "NormalizeHsCodeInput 8-digit spaced");
+    rep.Check(CanonicalUri.NormalizeHsCodeInput("85") == "85", "NormalizeHsCodeInput 2-digit");
+    rep.Check(CanonicalUri.NormalizeHsCodeInput("8517") == "8517", "NormalizeHsCodeInput 4-digit");
+    rep.Check(CanonicalUri.NormalizeHsCodeInput("8517.13") == "851713", "NormalizeHsCodeInput 6-digit");
+    rep.Check(CanonicalUri.NormalizeHsCodeInput("851") is null, "NormalizeHsCodeInput rejects 3-digit");
+    rep.Check(CanonicalUri.NormalizeHsCodeInput("8517.13.00\n") is null, "NormalizeHsCodeInput rejects newline");
+    rep.Check(CanonicalUri.NormalizeHsCodeInput("\uff18\uff15\uff11\uff17") is null, "NormalizeHsCodeInput rejects fullwidth digits");
+    rep.Check(CanonicalUri.NormalizeHsCodeInput("../8517") is null, "NormalizeHsCodeInput rejects path traversal");
+    rep.Check(CanonicalUri.IsValidHsCode("8517.13.00"), "IsValidHsCode accepts valid");
+    rep.Check(!CanonicalUri.IsValidHsCode("8517A"), "IsValidHsCode rejects letters");
+    rep.Check(CanonicalUri.IsHsFtaRegime("EVFTA"), "IsHsFtaRegime accepts EVFTA");
+    rep.Check(!CanonicalUri.IsHsFtaRegime("MFN"), "IsHsFtaRegime rejects MFN");
+    rep.Check(CanonicalUri.IsValidHsChapter("85"), "IsValidHsChapter accepts 85");
+    rep.Check(!CanonicalUri.IsValidHsChapter("851"), "IsValidHsChapter rejects 3-digit");
+    rep.Check(CanonicalUri.IsSafeHsSourceUrl("https://customs.gov.vn/hs/85171300"), "IsSafeHsSourceUrl accepts https");
+    rep.Check(!CanonicalUri.IsSafeHsSourceUrl("http://customs.gov.vn/hs/85171300"), "IsSafeHsSourceUrl rejects http");
+    rep.Check(!CanonicalUri.IsSafeHsSourceUrl("javascript:alert(1)"), "IsSafeHsSourceUrl rejects javascript:");
+    rep.Check(!CanonicalUri.IsSafeHsSourceUrl("https://user:pass@customs.gov.vn/hs"), "IsSafeHsSourceUrl rejects userinfo");
+
     return checkedCount;
 }
 
@@ -778,7 +871,8 @@ static async Task<List<string>?> VerifyRestAsync(
     bool enableCaseLaw,
     bool enableTemplates,
     bool enableCuratedDocx,
-    bool enableCatalogQuery)
+    bool enableCatalogQuery,
+    bool enableHsTariff)
 {
     if (!TryRequireLoopbackEndpoint(baseUrl, "REST", out var loopErr))
     {
@@ -1144,6 +1238,48 @@ static async Task<List<string>?> VerifyRestAsync(
                 !string.IsNullOrEmpty(docx.ContentType),
                 "DownloadTemplateDocx response mismatch");
         }
+
+        if (enableHsTariff)
+        {
+            // 33. SearchHsCodes -> GET /hs-codes
+            var hsSearch = await client.SearchHsCodesAsync(new HsCodeSearchQuery
+            {
+                Q = "điện thoại",
+                Chapter = "85",
+                Level = 8,
+                Regime = HsTariffRegime.Mfn,
+                AsOf = "2026-12-20",
+                Page = 1,
+                Limit = 20,
+            }, ct);
+            rep.Check(
+                hsSearch.Items.Count >= 1 &&
+                hsSearch.Total >= hsSearch.Items.Count,
+                "SearchHsCodes response mismatch");
+
+            // 34. GetHsCodeDetail -> GET /hs-codes/{code}
+            var hsDetail = await client.GetHsCodeDetailAsync("8517.13.00", regime: HsTariffRegime.Evfta, asOf: "2026-12-20", ct);
+            rep.Check(
+                hsDetail.Code == "85171300" &&
+                !string.IsNullOrEmpty(hsDetail.DescriptionVi) &&
+                hsDetail.Rates is not null,
+                "GetHsCodeDetail response mismatch");
+
+            // 35. CalculateHsTariff -> POST /hs-codes/calculate
+            var hsCalc = await client.CalculateHsTariffAsync(new HsTariffCalculateRequest
+            {
+                HsCode = "8517.13.00",
+                CifValue = 10_000,
+                Currency = HsTariffCurrency.Usd,
+                ExchangeRateVnd = 25_000,
+                Regime = HsTariffRegime.Evfta,
+                AsOf = "2026-12-20",
+            }, ct);
+            rep.Check(
+                hsCalc.HsCode == "85171300" &&
+                hsCalc.LandedCostVnd >= hsCalc.CifValueVnd,
+                "CalculateHsTariff response mismatch");
+        }
     }
     catch (Exception ex)
     {
@@ -1203,6 +1339,13 @@ static async Task<List<string>?> VerifyRestAsync(
     if (enableCuratedDocx)
     {
         expectedRoutesList.Add(("GET", "/v1/law/templates/curated%3Ahop-dong-lao-dong/docx", false));
+    }
+
+    if (enableHsTariff)
+    {
+        expectedRoutesList.Add(("GET", "/v1/law/hs-codes", false));
+        expectedRoutesList.Add(("GET", "/v1/law/hs-codes/85171300", false));
+        expectedRoutesList.Add(("POST", "/v1/law/hs-codes/calculate", true));
     }
 
     var expectedRoutes = expectedRoutesList.ToArray();
@@ -1276,7 +1419,7 @@ static async Task<List<string>?> VerifyRestAsync(
     return routes;
 }
 
-static async Task<(List<string>? Tools, bool BusinessRiskAdvertised, bool RegulatoryImpactAdvertised, bool CaseLawAdvertised, bool TemplatesAdvertised)> VerifyMcpAsync(
+static async Task<(List<string>? Tools, bool BusinessRiskAdvertised, bool RegulatoryImpactAdvertised, bool CaseLawAdvertised, bool TemplatesAdvertised, bool HsTariffAdvertised)> VerifyMcpAsync(
     Reporter rep,
     string endpoint,
     string apiKey,
@@ -1284,12 +1427,13 @@ static async Task<(List<string>? Tools, bool BusinessRiskAdvertised, bool Regula
     bool enableBusinessRisk,
     bool enableRegulatoryImpact,
     bool enableCaseLaw,
-    bool enableTemplates)
+    bool enableTemplates,
+    bool enableHsTariff)
 {
     if (!TryRequireLoopbackEndpoint(endpoint, "MCP", out var loopErr))
     {
         rep.Check(false, loopErr);
-        return (null, false, false, false, false);
+        return (null, false, false, false, false, false);
     }
 
     using var innerHandler = new SocketsHttpHandler { AllowAutoRedirect = false };
@@ -1311,6 +1455,7 @@ static async Task<(List<string>? Tools, bool BusinessRiskAdvertised, bool Regula
     var hasRegulatoryImpact = enableRegulatoryImpact;
     var hasCaseLaw = enableCaseLaw;
     var hasTemplates = enableTemplates;
+    var hasHsTariff = enableHsTariff;
 
     try
     {
@@ -1321,7 +1466,7 @@ static async Task<(List<string>? Tools, bool BusinessRiskAdvertised, bool Regula
         await mcp.PingAsync(ct);
 
         var toolsRes = await mcp.ListToolsAsync(ct);
-        rep.Check(toolsRes.Tools.Count is 11 or 13 or 14 or 16 or 18, $"MCP ListTools count = {toolsRes.Tools.Count}, want 11, 13, 14, 16, or 18");
+        rep.Check(toolsRes.Tools.Count is 11 or 13 or 14 or 16 or 18 or 20, $"MCP ListTools count = {toolsRes.Tools.Count}, want 11, 13, 14, 16, 18, or 20");
         if (toolsRes.Tools.Any(t => string.Equals(t.Name, "check_business_risk", StringComparison.Ordinal)))
         {
             hasBusinessRisk = true;
@@ -1340,6 +1485,11 @@ static async Task<(List<string>? Tools, bool BusinessRiskAdvertised, bool Regula
         if (toolsRes.Tools.Any(t => string.Equals(t.Name, "search_templates", StringComparison.Ordinal)))
         {
             hasTemplates = true;
+        }
+
+        if (toolsRes.Tools.Any(t => string.Equals(t.Name, "search_hs_codes", StringComparison.Ordinal)))
+        {
+            hasHsTariff = true;
         }
 
         if (expectedTools is { Count: > 0 })
@@ -1414,6 +1564,25 @@ static async Task<(List<string>? Tools, bool BusinessRiskAdvertised, bool Regula
             }, ct)));
         }
 
+        if (hasHsTariff)
+        {
+            toolCalls.Add(("search_hs_codes", () => mcp.SearchHsCodesAsync(new SearchHsCodesMcpInput
+            {
+                Q = "điện thoại",
+                Chapter = "85",
+                Level = 8,
+                Regime = HsTariffRegime.Mfn,
+                Page = 1,
+                Limit = 20,
+            }, ct)));
+            toolCalls.Add(("get_hs_tariff", () => mcp.GetHsTariffAsync(new GetHsTariffMcpInput
+            {
+                HsCode = "8517.13.00",
+                Regime = HsTariffRegime.Evfta,
+                AsOf = "2026-12-20",
+            }, ct)));
+        }
+
         foreach (var (name, call) in toolCalls)
         {
             var res = await call();
@@ -1428,7 +1597,7 @@ static async Task<(List<string>? Tools, bool BusinessRiskAdvertised, bool Regula
         rep.Check(false, $"MCP verification threw exception: {ex.Message}");
     }
 
-    var expectedRequests = 16 + (hasBusinessRisk ? 2 : 0) + (hasRegulatoryImpact ? 1 : 0) + (hasCaseLaw ? 2 : 0) + (hasTemplates ? 2 : 0);
+    var expectedRequests = 16 + (hasBusinessRisk ? 2 : 0) + (hasRegulatoryImpact ? 1 : 0) + (hasCaseLaw ? 2 : 0) + (hasTemplates ? 2 : 0) + (hasHsTariff ? 2 : 0);
     var captured = recording.Snapshot();
     rep.Check(captured.Count == expectedRequests, $"expected {expectedRequests} MCP HTTP requests, captured {captured.Count}");
 
@@ -1449,7 +1618,7 @@ static async Task<(List<string>? Tools, bool BusinessRiskAdvertised, bool Regula
         }
     }
 
-    return (called, hasBusinessRisk, hasRegulatoryImpact, hasCaseLaw, hasTemplates);
+    return (called, hasBusinessRisk, hasRegulatoryImpact, hasCaseLaw, hasTemplates, hasHsTariff);
 }
 
 static bool AssertMcpToolResult(Reporter rep, string label, string expectedTool, McpToolCallResult res)
@@ -1662,6 +1831,21 @@ internal sealed class ConstantsExpectation
 
     [JsonPropertyName("catalogQueryMaxLength")]
     public int? CatalogQueryMaxLength { get; set; }
+
+    [JsonPropertyName("hsTariffRegimes")]
+    public List<string>? HsTariffRegimes { get; set; }
+
+    [JsonPropertyName("hsFtaRegimes")]
+    public List<string>? HsFtaRegimes { get; set; }
+
+    [JsonPropertyName("hsCodeLevels")]
+    public List<int>? HsCodeLevels { get; set; }
+
+    [JsonPropertyName("hsTariffCurrencies")]
+    public List<string>? HsTariffCurrencies { get; set; }
+
+    [JsonPropertyName("hsMcpToolNames")]
+    public List<string>? HsMcpToolNames { get; set; }
 }
 
 internal sealed class ConformanceInput
@@ -1710,6 +1894,9 @@ internal sealed class ConformanceInput
 
     [JsonPropertyName("enableCatalogQuery")]
     public bool EnableCatalogQuery { get; set; }
+
+    [JsonPropertyName("enableHsTariff")]
+    public bool EnableHsTariff { get; set; }
 }
 
 internal sealed class HmacVectorOutput
