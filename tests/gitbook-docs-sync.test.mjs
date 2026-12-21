@@ -418,6 +418,7 @@ test("English GitBook space (docs/.gitbook.yaml & docs/SUMMARY.md) is valid and 
     "ecosystem/sdks.md",
     "ecosystem/ai-connectors-and-skills.md",
     "ecosystem/automation-workflows.md",
+    "ecosystem/web-starters.md",
     "ecosystem/erp-bots-ide.md",
     "mcp-tools.md",
     "mcp-registry.md",
@@ -441,7 +442,7 @@ test("English GitBook space (docs/.gitbook.yaml & docs/SUMMARY.md) is valid and 
   }
 });
 
-test("English homepage (docs/README.md) publishes accurate v0.29.0 ecosystem counts and zero ../ links", () => {
+test("English homepage (docs/README.md) publishes accurate v0.30.0 ecosystem counts and zero ../ links", () => {
   const readme = readFileSync(join(REPO_ROOT, "docs", "README.md"), "utf8");
   for (const token of [
     "32 REST",

@@ -56,7 +56,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - uses: DOS/Luat/actions/audit-citations@v0.29.0
+      - uses: DOS/Luat/actions/audit-citations@v0.30.0
         with:
           paths: "docs/"
           api-key: ${{ secrets.DOS_API_KEY }}

@@ -19,7 +19,7 @@ Tài liệu này theo dõi lộ trình phát triển của **Hệ sinh thái M�
 
 ---
 
-## Các cột mốc đã phát hành (`v0.1.0` – `v0.29.0`)
+## Các cột mốc đã phát hành (`v0.1.0` – `v0.30.0`)
 
 ### `v0.1.0` (2026-12-11) — Nền tảng Đặc tả, MCP, SDK TypeScript/Python & Conformance
 - Thiết lập cấu trúc repository Closed Core + Open Ecosystem (`Apache-2.0`) và kiểm tra ranh giới tự động.
@@ -344,6 +344,19 @@ Toàn bộ các hạng mục của đợt phát hành `v0.8.0` đã hoàn tất 
 | **PHP SDK CLI `dos-law-check` (`sdks/php/bin/dos-law-check`, `src/Cli.php`)** | [`#390`](https://github.com/DOS/Luat/issues/390) (PR `#394`) | **Shipped:** CLI PHP 8.2+ không phụ thuộc ngoài (`doctor`, `mcp-test`, `templates`, `catalog`) với ẩn bí mật, Composer `bin` + `src/Autoload.php`, kiểm tra `.docx` `PK\x03\x04` và `tests/cli_test.php`. |
 | **Java / Kotlin SDK `DosLawCheckCli` (`sdks/java/src/main/java/ai/dos/law/DosLawCheckCli.java`)** | [`#391`](https://github.com/DOS/Luat/issues/391) (PR `#393`) | **Shipped:** CLI Java 17+ / Kotlin không phụ thuộc ngoài (`doctor`, `mcp-test`, `templates`, `catalog`) với ẩn bí mật, loopback mock `HttpServer` tích hợp và `CliTestRunner`. |
 | **Wave `v0.29.0` Kiểm thử chéo CLI PHP & Java, CI Wiring, Tài liệu song ngữ 7/7 CLI & chuẩn bị `0.29.0`** | [`#392`](https://github.com/DOS/Luat/issues/392) | **Shipped:** Bổ sung `tests/cli-php-java-parity.test.mjs`, gắn kiểm thử CLI PHP/Java, `javadoc` & kiểm thử chéo vào CI, cập nhật tài liệu song ngữ mừng **7/7 SDK chính thức** đều có CLI `dos-law-check`, đồng bộ GitBook `docs/en/**` & Docs Portal `site/**`, và nâng toàn bộ 18 điểm neo & manifest lên `0.29.0`. |
+
+---
+
+### `v0.30.0` (2026-12-21) — 5 Bộ khởi tạo Ứng dụng Web Full-Stack không phụ thuộc ngoài (Next.js, Nuxt, SvelteKit, FastAPI & Django 5)
+
+| Hạng mục | Issue | Phạm vi & Trạng thái |
+| --- | --- | --- |
+| **Next.js App Router Full-Stack Starter (`examples/nextjs-app/`)** | [`#397`](https://github.com/DOS/Luat/issues/397) (PR `#405`) | **Shipped:** Bộ khởi tạo `@dos.ai/law` không phụ thuộc 3P với đủ 6 tuyến `/api/law/*`, `DOS_API_KEY` phía server, webhook HMAC + replay cache, `degraded` `Cache-Control: no-store`, nhãn VBHN, CSP/nosniff và `adapters/app/**`. |
+| **Nuxt 3/4 Nitro Full-Stack Starter (`examples/nuxt-app/`)** | [`#398`](https://github.com/DOS/Luat/issues/398) (PR `#406`) | **Shipped:** Bộ khởi tạo Nitro `@dos.ai/law` với đủ 6 tuyến `/api/law/*`, webhook HMAC + replay cache, `degraded` `Cache-Control: no-store`, nhãn VBHN, CSP/nosniff và `adapters/server/api/law/[...path].ts.example`. |
+| **SvelteKit 2 Full-Stack Starter (`examples/sveltekit-app/`)** | [`#399`](https://github.com/DOS/Luat/issues/399) (PR `#403`) | **Shipped:** Bộ khởi tạo SvelteKit 2 `@dos.ai/law` với đủ 6 tuyến `/api/law/*`, webhook HMAC + replay cache, `degraded` `Cache-Control: no-store`, nhãn VBHN, CSP/nosniff và `adapters/src/routes/**`. |
+| **FastAPI Full-Stack Starter (`examples/fastapi-app/`)** | [`#400`](https://github.com/DOS/Luat/issues/400) (PR `#407`) | **Shipped:** Lõi Python 3.11+ stdlib `dos-law` + `adapters/main.py.example` FastAPI với đủ 6 tuyến `/api/law/*`, webhook HMAC + replay cache, `degraded` `Cache-Control: no-store`, nhãn VBHN và CSP/nosniff. |
+| **Django 5 Full-Stack Starter (`examples/django-app/`)** | [`#401`](https://github.com/DOS/Luat/issues/401) (PR `#404`) | **Shipped:** Lõi Python 3.11+ stdlib `dos-law` + `adapters/{views,urls,settings_snippet}.py.example` với đủ 6 tuyến `/api/law/*`, webhook HMAC + replay cache, `degraded` `Cache-Control: no-store`, nhãn VBHN và CSP/nosniff. |
+| **Wave `v0.30.0` Kiểm thử chéo 5 Web Starters, CI Wiring, Hướng dẫn GitBook/Docs Portal song ngữ & chuẩn bị `0.30.0`** | [`#402`](https://github.com/DOS/Luat/issues/402) | **Shipped:** Bổ sung `tests/fullstack-web-starters.test.mjs`, gắn cả 5 starter vào `.github/workflows/ci.yml`, xuất bản `docs/{,vi/}ecosystem/web-starters.md`, đồng bộ GitBook `docs/en/**` & Docs Portal `site/**`, và nâng toàn bộ 18 điểm neo & manifest lên `0.30.0`. |
 
 ---
 

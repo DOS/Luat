@@ -21,6 +21,7 @@
 * [Zero-Dependency SDKs (7 Languages)](ecosystem/sdks.md)
 * [AI Connectors & Agent Skills](ecosystem/ai-connectors-and-skills.md)
 * [Automation & Workflows](ecosystem/automation-workflows.md)
+* [Full-Stack Web App Starters (5 Frameworks)](ecosystem/web-starters.md)
 * [Vietnam ERPs, Chat Bots & IDE](ecosystem/erp-bots-ide.md)
 
 ## MCP Protocol & Registry
