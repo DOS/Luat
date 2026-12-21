@@ -1220,7 +1220,7 @@ describe("DOS/Luat Offline Interactive API & MCP Sandbox Explorer", () => {
           id: "templates-and-vbhn",
           playwrightFile: "03-templates-and-vbhn-badge.spec.mjs.example",
           dryRunStepIdx: 2,
-          expectedDryRunMarker: '"consolidation_kind": "synthesized"',
+          expectedDryRunMarker: '"consolidation_type": "synthesized"',
           expectedHeaderMarker: "X-Walkthrough-Mode: offline-dry-run",
         },
       ];
