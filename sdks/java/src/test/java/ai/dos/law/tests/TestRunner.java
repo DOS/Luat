@@ -1163,13 +1163,14 @@ public final class TestRunner {
         assertTrue(CanonicalUri.normalizeHsCodeInput("\u0668\u0665\u0661\u0667") == null, "Arabic-Indic digits rejected");
         assertTrue(CanonicalUri.normalizeHsCodeInput("8517A") == null, "letters rejected");
         assertTrue(CanonicalUri.normalizeHsCodeInput("../8517") == null, "path traversal rejected");
+        assertTrue(CanonicalUri.normalizeHsCodeInput("\u00A08517") == null, "NBSP rejected");
         assertTrue(CanonicalUri.isValidHsCode("8517.13.00"), "isValidHsCode valid");
         assertTrue(!CanonicalUri.isValidHsCode("8517-13"), "isValidHsCode rejects hyphen");
 
         for (String r : expected16Fta) {
             assertTrue(CanonicalUri.isHsFtaRegime(r), "isHsFtaRegime(" + r + ")");
         }
-        for (String nonFta : List.of("MFN", "NORMAL", "EXPORT", "VAT", "SCT", "evfta", "")) {
+        for (String nonFta : List.of("MFN", "NORMAL", "EXPORT", "VAT", "SCT", "evfta", "EVFTA\n", "")) {
             assertTrue(!CanonicalUri.isHsFtaRegime(nonFta), "!isHsFtaRegime(" + nonFta + ")");
         }
         assertTrue(!CanonicalUri.isHsFtaRegime(null), "!isHsFtaRegime(null)");
@@ -1179,6 +1180,7 @@ public final class TestRunner {
         assertTrue(!CanonicalUri.isValidHsChapter("8"), "isValidHsChapter 1-digit");
         assertTrue(!CanonicalUri.isValidHsChapter("851"), "isValidHsChapter 3-digit");
         assertTrue(!CanonicalUri.isValidHsChapter("85\n"), "isValidHsChapter newline");
+        assertTrue(!CanonicalUri.isValidHsChapter("\u00A085"), "isValidHsChapter NBSP");
         assertTrue(!CanonicalUri.isValidHsChapter("\uff18\uff15"), "isValidHsChapter fullwidth");
         assertTrue(!CanonicalUri.isValidHsChapter(null), "isValidHsChapter null");
 
@@ -1189,6 +1191,8 @@ public final class TestRunner {
         assertTrue(!CanonicalUri.isSafeHsSourceUrl("https://user:pass@customs.gov.vn/hs"), "isSafeHsSourceUrl rejects userinfo");
         assertTrue(!CanonicalUri.isSafeHsSourceUrl("https://customs.gov.vn:/hs"), "isSafeHsSourceUrl rejects empty port");
         assertTrue(!CanonicalUri.isSafeHsSourceUrl("https://customs.gov.vn/hs 1"), "isSafeHsSourceUrl rejects whitespace");
+        assertTrue(!CanonicalUri.isSafeHsSourceUrl("https://customs.gov.vn/hs\r\n"), "isSafeHsSourceUrl rejects trailing CRLF");
+        assertTrue(!CanonicalUri.isSafeHsSourceUrl("\nhttps://customs.gov.vn/hs"), "isSafeHsSourceUrl rejects leading LF");
         assertTrue(!CanonicalUri.isSafeHsSourceUrl(null), "isSafeHsSourceUrl rejects null");
 
         String searchJson = """

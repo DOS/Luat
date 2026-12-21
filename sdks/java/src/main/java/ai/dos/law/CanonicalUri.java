@@ -384,7 +384,7 @@ public final class CanonicalUri {
         }
         for (int i = 0; i < raw.length(); i++) {
             char ch = raw.charAt(i);
-            if (ch < 0x20 || ch == 0x7F) {
+            if (ch < 0x20 || ch >= 0x7F) {
                 return null;
             }
         }
@@ -412,7 +412,16 @@ public final class CanonicalUri {
      * (excludes {@code MFN}, {@code NORMAL}, {@code EXPORT}, {@code VAT}, and {@code SCT}).
      */
     public static boolean isHsFtaRegime(String regime) {
-        return regime != null && LawConstants.HS_FTA_REGIME_SET.contains(regime.strip());
+        if (regime == null) {
+            return false;
+        }
+        for (int i = 0; i < regime.length(); i++) {
+            char ch = regime.charAt(i);
+            if (ch < 0x20 || ch >= 0x7F) {
+                return false;
+            }
+        }
+        return LawConstants.HS_FTA_REGIME_SET.contains(regime.strip());
     }
 
     /**
@@ -431,7 +440,7 @@ public final class CanonicalUri {
         }
         for (int i = 0; i < chapter.length(); i++) {
             char ch = chapter.charAt(i);
-            if (ch < 0x20 || ch == 0x7F) {
+            if (ch < 0x20 || ch >= 0x7F) {
                 return false;
             }
         }
@@ -446,22 +455,18 @@ public final class CanonicalUri {
      * (rejects {@code http://}, {@code javascript:}, embedded credentials/userinfo, control chars, and whitespace).
      */
     public static boolean isSafeHsSourceUrl(String rawUrl) {
-        if (rawUrl == null) {
+        if (rawUrl == null || rawUrl.isEmpty() || rawUrl.length() > 2048) {
             return false;
         }
-        String trimmed = rawUrl.strip();
-        if (trimmed.isEmpty() || trimmed.length() > 2048) {
-            return false;
-        }
-        for (int i = 0; i < trimmed.length(); i++) {
-            char ch = trimmed.charAt(i);
+        for (int i = 0; i < rawUrl.length(); i++) {
+            char ch = rawUrl.charAt(i);
             if (ch <= 0x20 || ch == 0x7F || ch == '\\' || Character.isWhitespace(ch)) {
                 return false;
             }
         }
         URI parsed;
         try {
-            parsed = URI.create(trimmed);
+            parsed = URI.create(rawUrl);
         } catch (IllegalArgumentException ex) {
             return false;
         }

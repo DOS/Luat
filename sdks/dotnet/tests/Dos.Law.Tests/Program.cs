@@ -2979,6 +2979,7 @@ static async Task TestHsTariffRestMcpAndValidationAsync()
     Assert.True(CanonicalUri.NormalizeHsCodeInput("8517A") is null, "letters rejected");
     Assert.True(CanonicalUri.NormalizeHsCodeInput("../8517") is null, "path traversal rejected");
     Assert.True(CanonicalUri.NormalizeHsCodeInput("8517/13") is null, "slash rejected");
+    Assert.True(CanonicalUri.NormalizeHsCodeInput("\u00A08517") is null, "NBSP rejected");
 
     Assert.True(CanonicalUri.IsValidHsCode("8517.13.00"), "IsValidHsCode valid");
     Assert.False(CanonicalUri.IsValidHsCode("8517-13"), "IsValidHsCode rejects hyphen");
@@ -2988,7 +2989,7 @@ static async Task TestHsTariffRestMcpAndValidationAsync()
         Assert.True(CanonicalUri.IsHsFtaRegime(r), $"IsHsFtaRegime({r}) should be true");
     }
 
-    foreach (var nonFta in new[] { "MFN", "NORMAL", "EXPORT", "VAT", "SCT", "evfta", "", null })
+    foreach (var nonFta in new[] { "MFN", "NORMAL", "EXPORT", "VAT", "SCT", "evfta", "EVFTA\n", "", null })
     {
         Assert.False(CanonicalUri.IsHsFtaRegime(nonFta), $"IsHsFtaRegime({nonFta}) should be false");
     }
@@ -2998,6 +2999,7 @@ static async Task TestHsTariffRestMcpAndValidationAsync()
     Assert.False(CanonicalUri.IsValidHsChapter("8"), "IsValidHsChapter 1-digit");
     Assert.False(CanonicalUri.IsValidHsChapter("851"), "IsValidHsChapter 3-digit");
     Assert.False(CanonicalUri.IsValidHsChapter("85\n"), "IsValidHsChapter newline");
+    Assert.False(CanonicalUri.IsValidHsChapter("\u00A085"), "IsValidHsChapter NBSP");
     Assert.False(CanonicalUri.IsValidHsChapter("\uff18\uff15"), "IsValidHsChapter fullwidth");
     Assert.False(CanonicalUri.IsValidHsChapter(null), "IsValidHsChapter null");
 
@@ -3008,6 +3010,8 @@ static async Task TestHsTariffRestMcpAndValidationAsync()
     Assert.False(CanonicalUri.IsSafeHsSourceUrl("https://user:pass@customs.gov.vn/hs"), "IsSafeHsSourceUrl rejects credentials");
     Assert.False(CanonicalUri.IsSafeHsSourceUrl("https://customs.gov.vn:/hs"), "IsSafeHsSourceUrl rejects empty port");
     Assert.False(CanonicalUri.IsSafeHsSourceUrl("https://customs.gov.vn/hs 1"), "IsSafeHsSourceUrl rejects whitespace");
+    Assert.False(CanonicalUri.IsSafeHsSourceUrl("https://customs.gov.vn/hs\r\n"), "IsSafeHsSourceUrl rejects trailing CRLF");
+    Assert.False(CanonicalUri.IsSafeHsSourceUrl("\nhttps://customs.gov.vn/hs"), "IsSafeHsSourceUrl rejects leading LF");
     Assert.False(CanonicalUri.IsSafeHsSourceUrl(null), "IsSafeHsSourceUrl rejects null");
 
     // 3. Loopback REST tests for GET /hs-codes, GET /hs-codes/{code}, POST /hs-codes/calculate

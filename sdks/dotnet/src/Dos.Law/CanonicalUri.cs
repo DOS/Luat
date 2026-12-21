@@ -437,13 +437,13 @@ public static partial class CanonicalUri
 
         foreach (var ch in raw)
         {
-            if (ch < 0x20 || ch == 0x7F)
+            if (ch < 0x20 || ch >= 0x7F)
             {
                 return null;
             }
         }
 
-        var trimmed = raw.Trim();
+        var trimmed = raw.Trim(' ');
         if (trimmed.Length == 0)
         {
             return null;
@@ -473,8 +473,23 @@ public static partial class CanonicalUri
     /// Reports whether <paramref name="regime"/> is one of the 16 preferential FTA tariff regime codes
     /// (excludes <c>MFN</c>, <c>NORMAL</c>, <c>EXPORT</c>, <c>VAT</c>, and <c>SCT</c>).
     /// </summary>
-    public static bool IsHsFtaRegime(string? regime) =>
-        regime is not null && HsFtaRegimeSet.Contains(regime.Trim());
+    public static bool IsHsFtaRegime(string? regime)
+    {
+        if (regime is null)
+        {
+            return false;
+        }
+
+        foreach (var ch in regime)
+        {
+            if (ch < 0x20 || ch >= 0x7F)
+            {
+                return false;
+            }
+        }
+
+        return HsFtaRegimeSet.Contains(regime.Trim(' '));
+    }
 
     /// <summary>
     /// Reports whether <paramref name="raw"/> normalizes to a valid 2-, 4-, 6-, or 8-digit Vietnam HS code.
@@ -494,13 +509,13 @@ public static partial class CanonicalUri
 
         foreach (var ch in chapter)
         {
-            if (ch < 0x20 || ch == 0x7F)
+            if (ch < 0x20 || ch >= 0x7F)
             {
                 return false;
             }
         }
 
-        var trimmed = chapter.Trim();
+        var trimmed = chapter.Trim(' ');
         return trimmed.Length == 2 &&
             trimmed[0] is >= '0' and <= '9' &&
             trimmed[1] is >= '0' and <= '9';
@@ -512,18 +527,12 @@ public static partial class CanonicalUri
     /// </summary>
     public static bool IsSafeHsSourceUrl(string? rawUrl)
     {
-        if (rawUrl is null)
+        if (rawUrl is null || rawUrl.Length is < 1 or > 2048)
         {
             return false;
         }
 
-        var trimmed = rawUrl.Trim();
-        if (trimmed.Length is < 1 or > 2048)
-        {
-            return false;
-        }
-
-        foreach (var ch in trimmed)
+        foreach (var ch in rawUrl)
         {
             if (ch <= 0x20 || ch == 0x7F || ch == '\\' || char.IsWhiteSpace(ch))
             {
@@ -531,7 +540,7 @@ public static partial class CanonicalUri
             }
         }
 
-        if (!Uri.TryCreate(trimmed, UriKind.Absolute, out var parsed))
+        if (!Uri.TryCreate(rawUrl, UriKind.Absolute, out var parsed))
         {
             return false;
         }
@@ -546,17 +555,17 @@ public static partial class CanonicalUri
             return false;
         }
 
-        var afterScheme = trimmed.IndexOf("://", StringComparison.Ordinal);
+        var afterScheme = rawUrl.IndexOf("://", StringComparison.Ordinal);
         if (afterScheme < 0)
         {
             return false;
         }
 
         var authorityStart = afterScheme + 3;
-        var authorityEnd = trimmed.IndexOfAny(['/', '?', '#'], authorityStart);
+        var authorityEnd = rawUrl.IndexOfAny(['/', '?', '#'], authorityStart);
         var rawAuthority = authorityEnd >= 0
-            ? trimmed[authorityStart..authorityEnd]
-            : trimmed[authorityStart..];
+            ? rawUrl[authorityStart..authorityEnd]
+            : rawUrl[authorityStart..];
         if (rawAuthority.Length == 0 || rawAuthority.Contains('@'))
         {
             return false;
