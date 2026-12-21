@@ -96,11 +96,17 @@ Future<void> _writeJson(
   Map<String, Object?> payload, {
   int statusCode = 200,
   String? cacheControl,
+  List<String>? multiCacheControl,
 }) async {
   response.statusCode = statusCode;
   response.headers.contentType = ContentType.json;
   if (cacheControl != null) {
     response.headers.set(HttpHeaders.cacheControlHeader, cacheControl);
+  }
+  if (multiCacheControl != null) {
+    for (final value in multiCacheControl) {
+      response.headers.add(HttpHeaders.cacheControlHeader, value);
+    }
   }
   response.write(jsonEncode(payload));
   await response.close();
@@ -234,7 +240,7 @@ Future<void> main() async {
         _expectEquals(req.uri.path, '/api/law/search', 'searchLaws BFF path');
         await _writeJson(req.response, <String, Object?>{
           'query': 'hóa đơn điện tử',
-          'as_of_date': '2026-01-01',
+          'query_as_of_date': '2026-01-01',
           'total': 2,
           'evidence': <Map<String, Object?>>[
             <String, Object?>{
@@ -242,7 +248,7 @@ Future<void> main() async {
               'doc_number': '123/2020/NĐ-CP',
               'title': 'Nghị định 123/2020/NĐ-CP',
               'excerpt': 'Nguyên tắc lập, quản lý, sử dụng hóa đơn, chứng từ.',
-              'effective_status': 'in_force',
+              'effectiveness_at_date': 'in_force',
               'score': 0.96,
             },
             <String, Object?>{
@@ -250,17 +256,18 @@ Future<void> main() async {
               'doc_number': '12/VBHN-BTC',
               'title': 'Văn bản hợp nhất về hóa đơn',
               'excerpt': 'Tổng hợp quy định biên tập.',
-              'effective_status': 'in_force',
+              'effectiveness_at_date': 'in_force',
               'score': 0.88,
             },
           ],
         });
       });
 
+      var activeToken = 'user_session_jwt_demo_001';
       final client = DosLawMobileClient(
         DosLawMobileClientConfig.bff(
           baseUrl: harness.bffBaseUrl,
-          sessionTokenProvider: () async => 'user_session_jwt_demo_001',
+          sessionTokenProvider: () async => activeToken,
         ),
       );
       try {
@@ -270,7 +277,13 @@ Future<void> main() async {
           limit: 5,
         );
         _expectEquals(first.fromCache, false, 'first call not from cache');
+        _expectEquals(first.asOfDate, '2026-01-01', 'query_as_of_date parsed');
         _expectEquals(first.evidence.length, 2, 'citation count');
+        _expectEquals(
+          first.evidence[0].effectiveStatus,
+          'in_force',
+          'effectiveness_at_date parsed',
+        );
         _expectEquals(
           first.evidence[0].isConsolidatedVbhn,
           false,
@@ -299,6 +312,21 @@ Future<void> main() async {
         );
         _expectEquals(second.fromCache, true, 'second call served from cache');
         _expectEquals(harness.requestCount, 1, 'server hit only once');
+
+        // Rotating BFF session token (logout/login) must clear cache so User B
+        // never receives User A's cached response.
+        activeToken = 'user_session_jwt_demo_002';
+        final third = await client.searchLaws(
+          query: 'hóa đơn điện tử',
+          asOfDate: '2026-01-01',
+          limit: 5,
+        );
+        _expectEquals(
+          third.fromCache,
+          false,
+          'session token change invalidates cache',
+        );
+        _expectEquals(harness.requestCount, 2, 'server hit again for new user');
       } finally {
         client.close(force: true);
         await harness.close();
@@ -319,12 +347,14 @@ Future<void> main() async {
                 'doc_number': '123/2020/NĐ-CP',
                 'title': 'Nghị định 123/2020/NĐ-CP',
                 'doc_type': 'nd',
-                'status': 'in_force',
+                'effectiveness_status': 'in_force',
               },
             ],
-            'page': 1,
-            'limit': 20,
-            'total': 1,
+            'pagination': <String, Object?>{
+              'page': 1,
+              'limit': 20,
+              'total_items': 1,
+            },
             'degraded': true,
           });
         } else {
@@ -332,12 +362,14 @@ Future<void> main() async {
             req.response,
             <String, Object?>{
               'items': const <Map<String, Object?>>[],
-              'page': 1,
-              'limit': 20,
-              'total': 0,
+              'pagination': <String, Object?>{
+                'page': 1,
+                'limit': 20,
+                'total_items': 0,
+              },
               'degraded': false,
             },
-            cacheControl: 'private, no-store, max-age=0',
+            multiCacheControl: const <String>['private', 'no-store, max-age=0'],
           );
         }
       });
@@ -397,18 +429,26 @@ Future<void> main() async {
   await runTest(
     '5. checkEffectiveness validates canonical ELI/AKN URI pre-HTTP and surfaces VBHN badge',
     () async {
+      String? observedAsOfDate;
       final harness = await _MockServerHarness.start((HttpRequest req) async {
+        final rawBody = await utf8.decoder.bind(req).join();
+        final decoded = jsonDecode(rawBody) as Map<String, Object?>;
+        observedAsOfDate = decoded['as_of_date'] as String?;
         await _writeJson(req.response, <String, Object?>{
           'uri': 'vn/vbhn/2023/12-vbhn-vpqh',
           'doc_number': '12/VBHN-VPQH',
-          'as_of_date': '2026-01-01',
-          'status': 'in_force',
+          'as_of_date': observedAsOfDate,
+          'effectiveness_status': 'in_force',
+          'valid_range': <String>['2023-07-01', '2099-12-31'],
           'summary': 'Văn bản hợp nhất Luật Lao động.',
         });
       });
 
       final client = DosLawMobileClient(
-        DosLawMobileClientConfig.bff(baseUrl: harness.bffBaseUrl),
+        DosLawMobileClientConfig.bff(
+          baseUrl: harness.bffBaseUrl,
+          clock: () => DateTime.utc(2026, 12, 21),
+        ),
       );
       try {
         await _expectThrowsAsync<ArgumentError>(
@@ -423,8 +463,14 @@ Future<void> main() async {
 
         final eff = await client.checkEffectiveness(
           uri: 'vn/vbhn/2023/12-vbhn-vpqh',
-          asOfDate: '2026-01-01',
         );
+        _expectEquals(
+          observedAsOfDate,
+          '2026-12-21',
+          'omitted as_of_date defaults to UTC today',
+        );
+        _expectEquals(eff.status, 'in_force', 'effectiveness_status parsed');
+        _expectEquals(eff.effectiveFrom, '2023-07-01', 'valid_range[0] parsed');
         _expectEquals(eff.isConsolidatedVbhn, true, 'VBHN badge enabled');
         _expect(
           eff.editorialBadge != null && eff.editorialBadge!.contains('VBHN'),
@@ -452,15 +498,17 @@ Future<void> main() async {
     () async {
       final harness = await _MockServerHarness.start((HttpRequest req) async {
         await _writeJson(req.response, <String, Object?>{
-          'total': 2,
-          'page': 1,
-          'limit': 10,
+          'pagination': <String, Object?>{
+            'total_items': 2,
+            'page': 1,
+            'limit': 10,
+          },
           'items': <Map<String, Object?>>[
             <String, Object?>{
               'slug': 'an-le-so-01-2016-al',
-              'number': '01/2016/AL',
+              'precedent_number': '01/2016/AL',
               'title': 'Án lệ số 01/2016/AL',
-              'summary': 'Về vụ án giết người.',
+              'situation_summary': 'Về vụ án giết người.',
               'status': 'active',
               'source_url':
                   'https://anle.toaan.gov.vn/webcenter/portal/anle/chitietanle?dDocName=TAND000001',
@@ -468,9 +516,9 @@ Future<void> main() async {
             },
             <String, Object?>{
               'slug': 'an-le-spoofed',
-              'number': '99/2026/AL',
+              'precedent_number': '99/2026/AL',
               'title': 'Spoofed portal link',
-              'summary': 'Must be stripped fail-closed.',
+              'situation_summary': 'Must be stripped fail-closed.',
               'status': 'active',
               'source_url':
                   'https://anle.toaan.gov.vn.evil.example/phishing',
@@ -486,6 +534,16 @@ Future<void> main() async {
       try {
         final result = await client.searchPrecedents(q: 'án lệ');
         _expectEquals(result.items.length, 2, 'precedent count');
+        _expectEquals(
+          result.items[0].number,
+          '01/2016/AL',
+          'precedent_number parsed',
+        );
+        _expectEquals(
+          result.items[0].summary,
+          'Về vụ án giết người.',
+          'situation_summary parsed',
+        );
         _expectEquals(
           result.items[0].isOfficialAnleSource,
           true,
@@ -547,15 +605,26 @@ Future<void> main() async {
             ],
           });
         } else {
+          _expectEquals(
+            req.uri.path,
+            '/api/law/templates/curated:hop-dong-lao-dong',
+            'getTemplate wire path has literal colon (no double-encoding)',
+          );
           await _writeJson(req.response, <String, Object?>{
             'id': 'curated:hop-dong-lao-dong',
             'title': 'Hợp đồng lao động mẫu',
             'domain': 'labor',
             'source_type': 'curated_contract',
-            'status': 'active',
+            'effectiveness_status': 'active',
             'summary': 'Mẫu hợp đồng lao động chuẩn Bộ luật Lao động 2019.',
-            'fields': <String>['employer_name', 'employee_name'],
-            'legal_bases': <String>['vn/bl/2019/45-2019-qh14'],
+            'placeholders': <String>['employer_name', 'employee_name'],
+            'legal_bases': <Map<String, Object?>>[
+              <String, Object?>{
+                'doc_uri': 'vn/bl/2019/45-2019-qh14',
+                'doc_number': '45/2019/QH14',
+                'doc_title': 'Bộ luật Lao động 2019',
+              },
+            ],
             'docx_download_path':
                 '/api/law/templates/curated:hop-dong-lao-dong/docx',
           });
@@ -593,7 +662,54 @@ Future<void> main() async {
 
         final detail = await client.getTemplate('curated:hop-dong-lao-dong');
         _expectEquals(detail.supportsDocxExport, true, 'detail .docx export valid');
-        _expectEquals(detail.fields.length, 2, 'detail fields parsed');
+        _expectEquals(detail.fields.length, 2, 'detail placeholders parsed');
+        _expectEquals(
+          detail.legalBases.first,
+          'vn/bl/2019/45-2019-qh14',
+          'TemplateLegalBasis object doc_uri parsed',
+        );
+
+        // Verify resolveValidatedDocxExportUrl default branch on BFF, directFree,
+        // and root loopback bases without double-encoding `:`.
+        final resolvedBff =
+            client.resolveValidatedDocxExportUrl('curated:hop-dong-lao-dong');
+        _expectEquals(
+          resolvedBff.path,
+          '/api/law/templates/curated:hop-dong-lao-dong/docx',
+          'BFF default .docx URL resolved cleanly',
+        );
+
+        final directClient = DosLawMobileClient(
+          DosLawMobileClientConfig.directFree(),
+        );
+        try {
+          final resolvedDirect = directClient
+              .resolveValidatedDocxExportUrl('curated:hop-dong-lao-dong');
+          _expectEquals(
+            resolvedDirect.toString(),
+            'https://api.dos.ai/v1/law/templates/curated:hop-dong-lao-dong/docx',
+            'directFree default .docx URL resolved cleanly',
+          );
+        } finally {
+          directClient.close(force: true);
+        }
+
+        final rootLoopbackClient = DosLawMobileClient(
+          DosLawMobileClientConfig.bff(
+            baseUrl: 'http://127.0.0.1:${harness.server.port}',
+          ),
+        );
+        try {
+          final resolvedLoopback = rootLoopbackClient
+              .resolveValidatedDocxExportUrl('curated:hop-dong-lao-dong');
+          _expectEquals(
+            resolvedLoopback.path,
+            '/api/law/templates/curated:hop-dong-lao-dong/docx',
+            'empty-path loopback BFF resolves canonical /api/law/.../docx path',
+          );
+        } finally {
+          rootLoopbackClient.close(force: true);
+        }
       } finally {
         client.close(force: true);
         await harness.close();

@@ -9,10 +9,11 @@
 // - Án lệ TANDTC cards with fail-closed `https://anle.toaan.gov.vn/` launch guard
 // - Legal template cards with validated `.docx` export URL guard
 
-import 'package:dos_law_flutter_starter/dos_law_mobile_client.dart';
 import 'package:flutter/material.dart';
 // Uncomment after adding `url_launcher` to pubspec.yaml:
 // import 'package:url_launcher/url_launcher.dart';
+
+import '../dos_law_mobile_client.dart';
 
 enum _LegalTab {
   search,

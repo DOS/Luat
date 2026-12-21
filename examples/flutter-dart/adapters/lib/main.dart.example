@@ -9,9 +9,9 @@
 //   (`/api/law/*`) authenticated with short-lived user session tokens, OR use
 //   `LawClientMode.directFree` for unauthenticated Free-tier endpoints only.
 
-import 'package:dos_law_flutter_starter/dos_law_mobile_client.dart';
 import 'package:flutter/material.dart';
 
+import 'dos_law_mobile_client.dart';
 import 'screens/legal_search_page.dart';
 
 const String _lawBffBaseUrl = String.fromEnvironment(

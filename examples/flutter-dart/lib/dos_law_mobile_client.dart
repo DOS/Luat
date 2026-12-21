@@ -128,11 +128,12 @@ final class MobileSecurityException implements Exception {
 final class DosLawApiException implements Exception {
   DosLawApiException({
     required this.statusCode,
-    required this.code,
+    required String code,
     required String message,
     this.retryAfterSeconds,
     Iterable<String> extraSecrets = const <String>[],
-  }) : message = redactSecrets(message, extraSecrets: extraSecrets);
+  })  : code = redactSecrets(code, extraSecrets: extraSecrets),
+        message = redactSecrets(message, extraSecrets: extraSecrets);
 
   final int statusCode;
   final String code;
@@ -723,7 +724,8 @@ final class LegalCitation {
       docNumber: docNumber,
       title: _asString(json['title']) ?? '',
       excerpt: _asString(json['excerpt']) ?? _asString(json['text']) ?? '',
-      effectiveStatus: _asString(json['effective_status']) ??
+      effectiveStatus: _asString(json['effectiveness_at_date']) ??
+          _asString(json['effective_status']) ??
           _asString(json['status']) ??
           'unknown',
       score: _asDouble(json['score']),
@@ -764,7 +766,8 @@ final class EvidencePack {
         .toList(growable: false);
     return EvidencePack(
       query: _asString(json['query']) ?? fallbackQuery,
-      asOfDate: _asString(json['as_of_date']),
+      asOfDate:
+          _asString(json['query_as_of_date']) ?? _asString(json['as_of_date']),
       total: _asInt(json['total']) ?? items.length,
       evidence: items,
     );
@@ -812,7 +815,9 @@ final class CatalogItem {
       title: _asString(json['title']) ?? '',
       docType: _asString(json['doc_type']) ?? '',
       issuer: _asString(json['issuer']),
-      status: _asString(json['status']) ?? 'unknown',
+      status: _asString(json['effectiveness_status']) ??
+          _asString(json['status']) ??
+          'unknown',
       effectiveDate: _asString(json['effective_date']),
       isConsolidatedVbhn: isVbhn,
       editorialBadge: isVbhn
@@ -848,13 +853,19 @@ final class CatalogBrowseResult {
     final items = _asObjectList(json['items'])
         .map(CatalogItem.fromJson)
         .toList(growable: false);
+    final pagination = _asJsonMap(json['pagination']);
     final degraded = json['degraded'] == true;
     final upstreamWarning = _asString(json['warning']);
     return CatalogBrowseResult(
       items: items,
-      page: _asInt(json['page']) ?? 1,
-      limit: _asInt(json['limit']) ?? items.length,
-      total: _asInt(json['total']) ?? items.length,
+      page: _asInt(pagination?['page']) ?? _asInt(json['page']) ?? 1,
+      limit: _asInt(pagination?['limit']) ??
+          _asInt(json['limit']) ??
+          items.length,
+      total: _asInt(pagination?['total_items']) ??
+          _asInt(pagination?['total']) ??
+          _asInt(json['total']) ??
+          items.length,
       degraded: degraded,
       warning: degraded
           ? (upstreamWarning ?? degradedCatalogWarning)
@@ -906,13 +917,20 @@ final class EffectivenessResult {
     final docNumber = _asString(json['doc_number']);
     final isVbhn = (json['is_consolidated_vbhn'] == true) ||
         isConsolidatedLegalDocRef(docUri: uri, docNumber: docNumber);
+    final validRange = _asStringList(json['valid_range']);
+    final effectiveFrom = (validRange.isNotEmpty ? validRange[0] : null) ??
+        _asString(json['effective_from']);
+    final effectiveTo = (validRange.length >= 2 ? validRange[1] : null) ??
+        _asString(json['effective_to']);
     return EffectivenessResult(
       uri: uri,
       docNumber: docNumber,
       asOfDate: _asString(json['as_of_date']),
-      status: _asString(json['status']) ?? 'unknown',
-      effectiveFrom: _asString(json['effective_from']),
-      effectiveTo: _asString(json['effective_to']),
+      status: _asString(json['effectiveness_status']) ??
+          _asString(json['status']) ??
+          'unknown',
+      effectiveFrom: effectiveFrom,
+      effectiveTo: effectiveTo,
       summary: _asString(json['summary']),
       isConsolidatedVbhn: isVbhn,
       editorialBadge: isVbhn
@@ -966,13 +984,17 @@ final class PrecedentItem {
     final allowed = isAllowedAnlePortalUrl(rawSourceUrl);
     return PrecedentItem(
       slug: _asString(json['slug']) ?? '',
-      number: _asString(json['number']) ?? '',
+      number:
+          _asString(json['precedent_number']) ?? _asString(json['number']) ?? '',
       title: _asString(json['title']) ?? '',
-      summary: _asString(json['summary']) ?? '',
+      summary: _asString(json['situation_summary']) ??
+          _asString(json['legal_issue']) ??
+          _asString(json['summary']) ??
+          '',
       status: _asString(json['status']) ?? 'unknown',
       sourceUrl: allowed ? rawSourceUrl!.trim() : null,
       isOfficialAnleSource: allowed,
-      legalBases: _asStringList(json['legal_bases']),
+      legalBases: _asLegalBasisList(json['legal_bases']),
     );
   }
 
@@ -1003,11 +1025,17 @@ final class PrecedentSearchResult {
     final items = _asObjectList(json['items'])
         .map(PrecedentItem.fromJson)
         .toList(growable: false);
+    final pagination = _asJsonMap(json['pagination']);
     return PrecedentSearchResult(
       items: items,
-      total: _asInt(json['total']) ?? items.length,
-      page: _asInt(json['page']) ?? 1,
-      limit: _asInt(json['limit']) ?? items.length,
+      total: _asInt(pagination?['total_items']) ??
+          _asInt(pagination?['total']) ??
+          _asInt(json['total']) ??
+          items.length,
+      page: _asInt(pagination?['page']) ?? _asInt(json['page']) ?? 1,
+      limit: _asInt(pagination?['limit']) ??
+          _asInt(json['limit']) ??
+          items.length,
     );
   }
 
@@ -1056,7 +1084,9 @@ final class LegalTemplateSummary {
       title: _asString(json['title']) ?? '',
       domain: _asString(json['domain']) ?? '',
       sourceType: _asString(json['source_type']) ?? '',
-      status: _asString(json['status']) ?? 'unknown',
+      status: _asString(json['effectiveness_status']) ??
+          _asString(json['status']) ??
+          'unknown',
       docxDownloadPath:
           isValidDocxExportUrl(rawDocxPath, allowedBaseUri: allowedBaseUri)
               ? rawDocxPath!.trim()
@@ -1098,11 +1128,17 @@ final class TemplateListResult {
           ),
         )
         .toList(growable: false);
+    final pagination = _asJsonMap(json['pagination']);
     return TemplateListResult(
       items: items,
-      total: _asInt(json['total']) ?? items.length,
-      page: _asInt(json['page']) ?? 1,
-      limit: _asInt(json['limit']) ?? items.length,
+      total: _asInt(pagination?['total_items']) ??
+          _asInt(pagination?['total']) ??
+          _asInt(json['total']) ??
+          items.length,
+      page: _asInt(pagination?['page']) ?? _asInt(json['page']) ?? 1,
+      limit: _asInt(pagination?['limit']) ??
+          _asInt(json['limit']) ??
+          items.length,
     );
   }
 
@@ -1155,10 +1191,12 @@ final class LegalTemplateDetail {
       title: _asString(json['title']) ?? '',
       domain: _asString(json['domain']) ?? '',
       sourceType: _asString(json['source_type']) ?? '',
-      status: _asString(json['status']) ?? 'unknown',
+      status: _asString(json['effectiveness_status']) ??
+          _asString(json['status']) ??
+          'unknown',
       summary: _asString(json['summary']) ?? '',
-      fields: _asStringList(json['fields']),
-      legalBases: _asStringList(json['legal_bases']),
+      fields: _asStringList(json['placeholders'] ?? json['fields']),
+      legalBases: _asLegalBasisList(json['legal_bases']),
       docxDownloadPath:
           isValidDocxExportUrl(rawDocxPath, allowedBaseUri: allowedBaseUri)
               ? rawDocxPath!.trim()
@@ -1230,6 +1268,8 @@ final class DosLawMobileClient {
   final HttpClient _httpClient;
   final BoundedTtlCache<Object> _cache;
   bool _closed = false;
+  String? _lastSessionToken;
+  bool _hasSeenSessionToken = false;
 
   /// Validated base URI used for all outbound requests.
   Uri get baseUri => _baseUri;
@@ -1277,8 +1317,10 @@ final class DosLawMobileClient {
       return Uri.parse(resolved);
     }
 
-    final defaultPath =
-        '${_baseUri.path}/templates/${Uri.encodeComponent(trimmedId)}/docx';
+    final basePrefix = _baseUri.path.isEmpty
+        ? (config.mode == LawClientMode.bff ? '/api/law' : '/v1/law')
+        : _baseUri.path;
+    final defaultPath = '$basePrefix/templates/$trimmedId/docx';
     final candidate = _baseUri.replace(path: defaultPath).toString();
     if (!isValidDocxExportUrl(candidate, allowedBaseUri: _baseUri)) {
       throw MobileSecurityException(
@@ -1329,6 +1371,7 @@ final class DosLawMobileClient {
         'province': province.trim(),
     };
 
+    final sessionToken = await _resolveSessionToken();
     final cacheKey = 'POST:/search:${jsonEncode(payload)}';
     final cached = _cache.get(cacheKey);
     if (cached is EvidencePack) {
@@ -1339,6 +1382,7 @@ final class DosLawMobileClient {
       method: 'POST',
       endpointPath: '/search',
       body: payload,
+      sessionToken: sessionToken,
     );
     final pack = EvidencePack.fromJson(
       response.body,
@@ -1396,8 +1440,8 @@ final class DosLawMobileClient {
     if (page != null && page < 1) {
       throw ArgumentError.value(page, 'page', 'page must be >= 1.');
     }
-    if (limit != null && (limit < 1 || limit > 100)) {
-      throw ArgumentError.value(limit, 'limit', 'limit must be between 1 and 100.');
+    if (limit != null && (limit < 1 || limit > 50)) {
+      throw ArgumentError.value(limit, 'limit', 'limit must be between 1 and 50.');
     }
 
     final queryParams = <String, String>{
@@ -1418,6 +1462,7 @@ final class DosLawMobileClient {
       if (limit != null) 'limit': '$limit',
     };
 
+    final sessionToken = await _resolveSessionToken();
     final cacheKey = 'GET:/catalog:${_canonicalQueryKey(queryParams)}';
     final cached = _cache.get(cacheKey);
     if (cached is CatalogBrowseResult) {
@@ -1428,6 +1473,7 @@ final class DosLawMobileClient {
       method: 'GET',
       endpointPath: '/catalog',
       queryParameters: queryParams,
+      sessionToken: sessionToken,
     );
     final result = CatalogBrowseResult.fromJson(response.body);
     _cache.put(
@@ -1462,12 +1508,17 @@ final class DosLawMobileClient {
       );
     }
 
+    final effectiveAsOfDate =
+        (asOfDate != null && asOfDate.trim().isNotEmpty)
+            ? asOfDate.trim()
+            : _todayUtcIsoDate(config.clock);
+
     final payload = <String, Object?>{
       'doc_uri_or_node_uri': trimmedUri,
-      if (asOfDate != null && asOfDate.trim().isNotEmpty)
-        'as_of_date': asOfDate.trim(),
+      'as_of_date': effectiveAsOfDate,
     };
 
+    final sessionToken = await _resolveSessionToken();
     final cacheKey = 'POST:/effectiveness:${jsonEncode(payload)}';
     final cached = _cache.get(cacheKey);
     if (cached is EffectivenessResult) {
@@ -1478,6 +1529,7 @@ final class DosLawMobileClient {
       method: 'POST',
       endpointPath: '/effectiveness',
       body: payload,
+      sessionToken: sessionToken,
     );
     final result = EffectivenessResult.fromJson(
       response.body,
@@ -1517,8 +1569,8 @@ final class DosLawMobileClient {
     if (page != null && page < 1) {
       throw ArgumentError.value(page, 'page', 'page must be >= 1.');
     }
-    if (limit != null && (limit < 1 || limit > 100)) {
-      throw ArgumentError.value(limit, 'limit', 'limit must be between 1 and 100.');
+    if (limit != null && (limit < 1 || limit > 50)) {
+      throw ArgumentError.value(limit, 'limit', 'limit must be between 1 and 50.');
     }
 
     final queryParams = <String, String>{
@@ -1529,6 +1581,7 @@ final class DosLawMobileClient {
       if (limit != null) 'limit': '$limit',
     };
 
+    final sessionToken = await _resolveSessionToken();
     final cacheKey = 'GET:/case-law:${_canonicalQueryKey(queryParams)}';
     final cached = _cache.get(cacheKey);
     if (cached is PrecedentSearchResult) {
@@ -1539,6 +1592,7 @@ final class DosLawMobileClient {
       method: 'GET',
       endpointPath: '/case-law',
       queryParameters: queryParams,
+      sessionToken: sessionToken,
     );
     final result = PrecedentSearchResult.fromJson(response.body);
     _cache.put(
@@ -1594,6 +1648,7 @@ final class DosLawMobileClient {
       if (limit != null) 'limit': '$limit',
     };
 
+    final sessionToken = await _resolveSessionToken();
     final cacheKey = 'GET:/templates:${_canonicalQueryKey(queryParams)}';
     final cached = _cache.get(cacheKey);
     if (cached is TemplateListResult) {
@@ -1604,6 +1659,7 @@ final class DosLawMobileClient {
       method: 'GET',
       endpointPath: '/templates',
       queryParameters: queryParams,
+      sessionToken: sessionToken,
     );
     final result = TemplateListResult.fromJson(
       response.body,
@@ -1644,9 +1700,9 @@ final class DosLawMobileClient {
       if (asOfDate != null && asOfDate.trim().isNotEmpty)
         'as_of_date': asOfDate.trim(),
     };
-    final encodedId = Uri.encodeComponent(trimmedId);
+    final sessionToken = await _resolveSessionToken();
     final cacheKey =
-        'GET:/templates/$encodedId:${_canonicalQueryKey(queryParams)}';
+        'GET:/templates/$trimmedId:${_canonicalQueryKey(queryParams)}';
     final cached = _cache.get(cacheKey);
     if (cached is LegalTemplateDetail) {
       return cached.copyWith(fromCache: true);
@@ -1654,8 +1710,9 @@ final class DosLawMobileClient {
 
     final response = await _sendJson(
       method: 'GET',
-      endpointPath: '/templates/$encodedId',
+      endpointPath: '/templates/$trimmedId',
       queryParameters: queryParams,
+      sessionToken: sessionToken,
     );
     final detail = LegalTemplateDetail.fromJson(
       response.body,
@@ -1701,16 +1758,24 @@ final class DosLawMobileClient {
       return null;
     }
     final trimmed = rawToken?.trim() ?? '';
-    return trimmed.isEmpty ? null : trimmed;
+    final normalized = trimmed.isEmpty ? null : trimmed;
+    if (_hasSeenSessionToken && _lastSessionToken != normalized) {
+      // Clear cached responses whenever the active BFF session changes
+      // (e.g. logout/login) so User A's cached data is never served to User B.
+      _cache.clear();
+    }
+    _hasSeenSessionToken = true;
+    _lastSessionToken = normalized;
+    return normalized;
   }
 
   Future<_JsonHttpResponse> _sendJson({
     required String method,
     required String endpointPath,
+    required String? sessionToken,
     Map<String, String> queryParameters = const <String, String>{},
     Map<String, Object?>? body,
   }) async {
-    final sessionToken = await _resolveSessionToken();
     final extraSecrets = <String>[
       if (sessionToken != null) sessionToken,
     ];
@@ -1720,6 +1785,7 @@ final class DosLawMobileClient {
       final request = await _httpClient
           .openUrl(method, uri)
           .timeout(config.timeout);
+      request.followRedirects = false;
 
       request.headers.set(HttpHeaders.acceptHeader, 'application/json');
       request.headers.set(
@@ -1747,12 +1813,20 @@ final class DosLawMobileClient {
 
       final response = await request.close().timeout(config.timeout);
       final rawText = await _readResponseText(response);
+      final cacheControlValues =
+          response.headers[HttpHeaders.cacheControlHeader];
       final cacheControl =
-          response.headers.value(HttpHeaders.cacheControlHeader);
+          (cacheControlValues != null && cacheControlValues.isNotEmpty)
+              ? cacheControlValues.join(', ')
+              : null;
 
       if (response.statusCode < 200 || response.statusCode >= 300) {
+        final retryAfterValues =
+            response.headers[HttpHeaders.retryAfterHeader];
         final retryAfterHeader =
-            response.headers.value(HttpHeaders.retryAfterHeader);
+            (retryAfterValues != null && retryAfterValues.isNotEmpty)
+                ? retryAfterValues.first
+                : null;
         final retryAfterSeconds =
             retryAfterHeader != null ? int.tryParse(retryAfterHeader) : null;
         String errorCode = 'HTTP_${response.statusCode}';
@@ -1925,4 +1999,43 @@ List<String> _asStringList(Object? value) {
     return const <String>[];
   }
   return value.whereType<String>().toList(growable: false);
+}
+
+Map<String, Object?>? _asJsonMap(Object? value) {
+  if (value is Map<Object?, Object?>) {
+    return value.map(
+      (Object? key, Object? item) =>
+          MapEntry<String, Object?>(key.toString(), item),
+    );
+  }
+  return null;
+}
+
+List<String> _asLegalBasisList(Object? value) {
+  if (value is! List<Object?>) {
+    return const <String>[];
+  }
+  final results = <String>[];
+  for (final element in value) {
+    if (element is String) {
+      results.add(element);
+    } else if (element is Map<Object?, Object?>) {
+      final docUri = _asString(element['doc_uri']) ??
+          _asString(element['node_uri']) ??
+          _asString(element['doc_number']) ??
+          _asString(element['doc_title']);
+      if (docUri != null && docUri.isNotEmpty) {
+        results.add(docUri);
+      }
+    }
+  }
+  return results;
+}
+
+String _todayUtcIsoDate(DateTime Function()? clock) {
+  final now = (clock ?? DateTime.now)().toUtc();
+  final y = now.year.toString().padLeft(4, '0');
+  final m = now.month.toString().padLeft(2, '0');
+  final d = now.day.toString().padLeft(2, '0');
+  return '$y-$m-$d';
 }
