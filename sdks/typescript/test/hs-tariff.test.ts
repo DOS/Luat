@@ -78,12 +78,14 @@ const SAMPLE_DETAIL_RESPONSE: HsCodeDetail = {
       code_formatted: "84",
       level: 2,
       description_vi: "Lò phản ứng hạt nhân, nồi hơi, máy và thiết bị cơ khí",
+      description_en: "Nuclear reactors, boilers, machinery and mechanical appliances",
     },
     {
       code: "8471",
       code_formatted: "84.71",
       level: 4,
       description_vi: "Máy xử lý dữ liệu tự động và các khối chức năng của chúng",
+      description_en: "Automatic data processing machines and units thereof",
     },
   ],
   children: [],
@@ -113,7 +115,7 @@ const SAMPLE_CALCULATE_RESPONSE: HsTariffCalculateResponse = {
   total_tax_vnd: 2540000,
   landed_cost_vnd: 27940000,
   source_doc_uri: "vn/nd/2022/116-2022-nd-cp",
-  notes: ["Requires valid EUR.1 or REX self-certification."],
+  notes: "Requires valid EUR.1 or REX self-certification.",
 };
 
 async function withLoopbackServer(
@@ -643,7 +645,11 @@ describe("DosLawMcpClient HS Tariff MCP methods", () => {
           rpcCalls.push(body.params);
           const structured =
             body.params.name === "search_hs_codes"
-              ? SAMPLE_SEARCH_RESPONSE
+              ? {
+                  items: SAMPLE_SEARCH_RESPONSE.items,
+                  total: SAMPLE_SEARCH_RESPONSE.total,
+                  as_of: SAMPLE_SEARCH_RESPONSE.as_of,
+                }
               : SAMPLE_DETAIL_RESPONSE;
           res.writeHead(200, { "content-type": "application/json" });
           res.end(

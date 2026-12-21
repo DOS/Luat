@@ -1587,7 +1587,7 @@ export interface HsCodeBreadcrumbItem {
   code_formatted: string;
   level: HsCodeLevel;
   description_vi: string;
-  description_en?: string | null;
+  description_en: string | null;
 }
 
 export interface HsCodeDetail extends HsCodeSummary {
@@ -1613,7 +1613,7 @@ export interface HsCodeSearchResponse {
   total: number;
   page: number;
   limit: number;
-  as_of: string;
+  as_of: string | null;
 }
 
 export interface HsTariffCalculateRequest {
@@ -1636,12 +1636,12 @@ export interface HsTariffCalculateResponse {
   as_of: string;
   cif_value: number;
   currency: HsTariffCurrency;
-  exchange_rate_vnd: number;
+  exchange_rate_vnd: number | null;
   cif_value_vnd: number;
   import_duty_rate_pct: number | null;
   import_duty_rate_text: string | null;
   import_duty_vnd: number;
-  sct_rate_pct: number;
+  sct_rate_pct: number | null;
   sct_vnd: number;
   vat_rate_pct: number | null;
   vat_rate_text: string | null;
@@ -1649,7 +1649,7 @@ export interface HsTariffCalculateResponse {
   total_tax_vnd: number;
   landed_cost_vnd: number;
   source_doc_uri: string | null;
-  notes: string[];
+  notes: string | null;
 }
 
 export interface SearchHsCodesMcpInput {
@@ -1661,7 +1661,9 @@ export interface SearchHsCodesMcpInput {
   limit?: number;
 }
 
-export type SearchHsCodesMcpOutput = McpToolCallResult<HsCodeSearchResponse>;
+export type SearchHsCodesMcpOutput = McpToolCallResult<
+  Pick<HsCodeSearchResponse, "items" | "total" | "as_of">
+>;
 
 export interface GetHsTariffMcpInput {
   hs_code: string;
