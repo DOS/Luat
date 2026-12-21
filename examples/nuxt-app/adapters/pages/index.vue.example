@@ -1,0 +1,147 @@
+<!-- Drop-in Nuxt 3 / Nuxt 4 page component. -->
+<!-- Copy to `pages/index.vue` in your Nuxt project. -->
+<!-- Calls only server-side `/api/law/*` Nitro routes; `DOS_API_KEY` never reaches the browser. -->
+
+<script setup lang="ts">
+import { computed, ref } from "vue";
+
+interface EvidenceItem {
+  node_uri: string;
+  doc_number: string;
+  title?: string;
+  excerpt: string;
+  effectiveness_at_date: string;
+  is_consolidated_vbhn?: boolean;
+}
+
+interface SearchResponse {
+  confidence: string;
+  evidence: EvidenceItem[];
+  warnings: string[];
+}
+
+interface CatalogResponse {
+  items: Array<{
+    doc_uri: string;
+    doc_number: string;
+    title: string;
+    effectiveness_status: string;
+    is_consolidated_vbhn?: boolean;
+  }>;
+  degraded?: boolean;
+  warning?: string;
+}
+
+const searchQuery = ref("hóa đơn điện tử");
+const catalogQuery = ref("");
+const riskTaxCode = ref("");
+const riskInvoiceDate = ref("");
+const riskResult = ref<Record<string, unknown> | null>(null);
+const riskError = ref<string | null>(null);
+
+const {
+  data: searchData,
+  pending: searchPending,
+  refresh: runSearch,
+} = await useFetch<SearchResponse>("/api/law/search", {
+  query: computed(() => ({ q: searchQuery.value })),
+  immediate: false,
+});
+
+const {
+  data: catalogData,
+  pending: catalogPending,
+  refresh: runCatalog,
+} = await useFetch<CatalogResponse>("/api/law/catalog", {
+  query: computed(() => ({
+    ...(catalogQuery.value.trim() ? { q: catalogQuery.value.trim() } : {}),
+    limit: 10,
+  })),
+  immediate: false,
+});
+
+async function checkRisk(): Promise<void> {
+  riskError.value = null;
+  riskResult.value = null;
+  try {
+    riskResult.value = await $fetch<Record<string, unknown>>("/api/law/risk", {
+      method: "POST",
+      body: {
+        tax_code: riskTaxCode.value.trim(),
+        ...(riskInvoiceDate.value.trim()
+          ? { invoice_date: riskInvoiceDate.value.trim() }
+          : {}),
+      },
+    });
+  } catch (err: unknown) {
+    riskError.value =
+      err instanceof Error ? err.message : "Failed to look up business risk.";
+  }
+}
+</script>
+
+<template>
+  <main style="max-width: 920px; margin: 0 auto; padding: 1.5rem; font-family: system-ui, sans-serif;">
+    <h1>DOS Legal API — Nuxt 3/4 Nitro Starter</h1>
+    <p>All requests proxy through Nitro <code>/api/law/*</code> using server-only <code>runtimeConfig.dosApiKey</code>.</p>
+
+    <div
+      v-if="catalogData?.degraded"
+      role="alert"
+      style="background: #fef3c7; border: 1px solid #f59e0b; color: #92400e; padding: 0.75rem 1rem; border-radius: 6px; margin: 1rem 0;"
+    >
+      <strong>Degraded Mode:</strong>
+      {{ catalogData.warning || "Catalog search is degraded and uncached." }}
+    </div>
+
+    <section style="margin-bottom: 1.5rem;">
+      <h2>1. Legal Search</h2>
+      <form @submit.prevent="runSearch()">
+        <input v-model="searchQuery" type="search" placeholder="Search Vietnamese laws..." required />
+        <button type="submit" :disabled="searchPending">Search</button>
+      </form>
+      <ul v-if="searchData?.evidence?.length">
+        <li v-for="item in searchData.evidence" :key="item.node_uri">
+          <strong>{{ item.doc_number }}</strong> — {{ item.title || item.node_uri }}
+          <span
+            v-if="item.is_consolidated_vbhn"
+            style="background: #e0f2fe; border: 1px solid #0284c7; color: #0369a1; padding: 0.1rem 0.45rem; border-radius: 4px; font-size: 0.8rem; margin-left: 0.4rem;"
+          >
+            VBHN Editorial Reference
+          </span>
+          <p>{{ item.excerpt }}</p>
+        </li>
+      </ul>
+    </section>
+
+    <section style="margin-bottom: 1.5rem;">
+      <h2>2. Catalog Browse (q max 160 chars)</h2>
+      <form @submit.prevent="runCatalog()">
+        <input v-model="catalogQuery" type="search" maxlength="160" placeholder="Optional catalog filter..." />
+        <button type="submit" :disabled="catalogPending">Browse Catalog</button>
+      </form>
+      <ul v-if="catalogData?.items?.length">
+        <li v-for="doc in catalogData.items" :key="doc.doc_uri">
+          <code>{{ doc.doc_uri }}</code> — {{ doc.title }}
+          <span
+            v-if="doc.is_consolidated_vbhn"
+            style="background: #e0f2fe; border: 1px solid #0284c7; color: #0369a1; padding: 0.1rem 0.45rem; border-radius: 4px; font-size: 0.8rem; margin-left: 0.4rem;"
+          >
+            VBHN Editorial Reference
+          </span>
+        </li>
+      </ul>
+    </section>
+
+    <section>
+      <h2>3. Business &amp; Invoice Vendor Risk</h2>
+      <form @submit.prevent="checkRisk()">
+        <input v-model="riskTaxCode" type="text" placeholder="MST (10, 10-3, or 12 digits)" required />
+        <input v-model="riskInvoiceDate" type="text" placeholder="Optional invoice YYYY-MM-DD" />
+        <button type="submit">Check Risk</button>
+      </form>
+      <p v-if="riskError" role="alert" style="color: #b91c1c;">{{ riskError }}</p>
+      <pre v-if="riskResult">{{ JSON.stringify(riskResult, null, 2) }}</pre>
+    </section>
+  </main>
+</template>

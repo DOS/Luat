@@ -1,0 +1,27 @@
+// Drop-in Nuxt 3 / Nuxt 4 configuration.
+// Copy to `nuxt.config.ts` in your Nuxt project.
+// IMPORTANT: Keep `dosApiKey` and `dosLawWebhookSecret` strictly in root `runtimeConfig`
+// (server-only). NEVER place secrets under `runtimeConfig.public`.
+
+export default defineNuxtConfig({
+  compatibilityDate: "2025-01-01",
+  runtimeConfig: {
+    // Server-only secrets — never serialized to the browser bundle or HTML payload
+    dosApiKey: process.env.DOS_API_KEY ?? "",
+    dosLawBaseUrl: process.env.DOS_LAW_BASE_URL ?? "https://api.dos.ai/v1/law",
+    dosLawWebhookSecret: process.env.DOS_LAW_WEBHOOK_SECRET ?? "",
+
+    // Browser-safe public configuration only
+    public: {
+      appName: "DOS Legal Nuxt Starter",
+    },
+  },
+  routeRules: {
+    "/api/law/**": {
+      headers: {
+        "x-content-type-options": "nosniff",
+        "referrer-policy": "no-referrer",
+      },
+    },
+  },
+});
