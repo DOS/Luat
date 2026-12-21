@@ -1,4 +1,9 @@
-import type { LegalDocType, NodeType } from "./types.js";
+import {
+  HS_FTA_REGIMES,
+  type HsFtaRegime,
+  type LegalDocType,
+  type NodeType,
+} from "./types.js";
 
 export const LEGAL_DOC_TYPES = [
   "hp",
@@ -357,4 +362,96 @@ export function sanitizeOfficialGovDownloadUrl(
   }
 
   return normalized;
+}
+
+const HS_FTA_REGIME_SET: ReadonlySet<string> = new Set(HS_FTA_REGIMES);
+const HS_CODE_RAW_ALLOWED_RE = /^[0-9. ]+$/;
+const HS_CODE_NORMALIZED_RE = /^(?:[0-9]{2}|[0-9]{4}|[0-9]{6}|[0-9]{8})$/;
+const HS_CHAPTER_RE = /^[0-9]{2}$/;
+const MAX_HS_CODE_RAW_LENGTH = 32;
+
+/**
+ * Returns `true` when `regime` is one of the 16 Vietnam preferential FTA regimes
+ * (i.e. excludes `MFN`, `NORMAL`, `EXPORT`, `VAT`, and `SCT`).
+ */
+export function isHsFtaRegime(regime: string): regime is HsFtaRegime {
+  return typeof regime === "string" && HS_FTA_REGIME_SET.has(regime);
+}
+
+/**
+ * Normalizes a raw HS code input by trimming, stripping `.` and ASCII spaces,
+ * and validating strict 2/4/6/8 ASCII digits. Rejects empty strings, Unicode
+ * digits, letters, slashes, path traversal (`..`), and ASCII control chars.
+ * Returns `null` if invalid.
+ */
+export function normalizeHsCodeInput(raw: string): string | null {
+  if (typeof raw !== "string" || ASCII_CONTROL_RE.test(raw)) {
+    return null;
+  }
+  const trimmed = raw.trim();
+  if (
+    trimmed.length === 0 ||
+    trimmed.length > MAX_HS_CODE_RAW_LENGTH ||
+    trimmed.includes("..") ||
+    !HS_CODE_RAW_ALLOWED_RE.test(trimmed)
+  ) {
+    return null;
+  }
+  const digits = trimmed.replace(/[. ]+/g, "");
+  if (!HS_CODE_NORMALIZED_RE.test(digits)) {
+    return null;
+  }
+  return digits;
+}
+
+/**
+ * Returns `true` when `raw` is a valid 2-, 4-, 6-, or 8-digit ASCII HS code
+ * (either raw digits or formatted with `.` / ASCII space separators).
+ */
+export function isValidHsCode(raw: string): boolean {
+  return normalizeHsCodeInput(raw) !== null;
+}
+
+/**
+ * Returns `true` when `raw` is a valid 2-digit ASCII HS chapter (`00`..`99`).
+ */
+export function isValidHsChapter(raw: string): boolean {
+  if (typeof raw !== "string" || ASCII_CONTROL_RE.test(raw)) {
+    return false;
+  }
+  return HS_CHAPTER_RE.test(raw.trim());
+}
+
+/**
+ * Returns `true` when `raw` is a safe `https://` source URL for HS tariff records:
+ * strict `https:` scheme only, non-empty hostname, no embedded credentials/userinfo,
+ * no ASCII control chars or whitespace, and length <= 2048.
+ */
+export function isSafeHsSourceUrl(raw: string): boolean {
+  if (typeof raw !== "string" || ASCII_CONTROL_RE.test(raw)) {
+    return false;
+  }
+  const trimmed = raw.trim();
+  if (
+    trimmed.length === 0 ||
+    trimmed.length > MAX_OFFICIAL_GOV_URL_LENGTH ||
+    WHITESPACE_RE.test(trimmed)
+  ) {
+    return false;
+  }
+  let parsed: URL;
+  try {
+    parsed = new URL(trimmed);
+  } catch {
+    return false;
+  }
+  if (
+    parsed.protocol !== "https:" ||
+    parsed.hostname.length === 0 ||
+    parsed.username !== "" ||
+    parsed.password !== ""
+  ) {
+    return false;
+  }
+  return true;
 }

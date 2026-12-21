@@ -4,8 +4,10 @@ import {
   buildCheckBusinessRiskPayload,
   buildCheckInvoiceVendorRiskPayload,
   buildGetCaseLawPrecedentPayload,
+  buildGetHsTariffMcpPayload,
   buildGetTemplatePayload,
   buildListTemplatesPayload,
+  buildSearchHsCodesMcpPayload,
   buildSearchLawsPayload,
   buildSubscribeChangesPayload,
   computeRetryDelayMs,
@@ -21,6 +23,8 @@ import type {
   CompareVersionsParams,
   GetArticleParams,
   GetCaseLawPrecedentInput,
+  GetHsTariffMcpInput,
+  GetHsTariffMcpOutput,
   GetLawAsOfParams,
   GetRecentChangesParams,
   GetRelatedLawsParams,
@@ -28,6 +32,8 @@ import type {
   GetWikiTopicParams,
   ListTemplatesParams,
   McpToolCallResult,
+  SearchHsCodesMcpInput,
+  SearchHsCodesMcpOutput,
   SearchLawsParams,
   SubscribeChangesParams,
   VerifyCitationParams,
@@ -44,6 +50,12 @@ export const TEMPLATES_MCP_TOOL_NAMES = [
   "get_template",
 ] as const;
 export type TemplatesMcpToolName = (typeof TEMPLATES_MCP_TOOL_NAMES)[number];
+
+export const HS_MCP_TOOL_NAMES = [
+  "search_hs_codes",
+  "get_hs_tariff",
+] as const;
+export type HsMcpToolName = (typeof HS_MCP_TOOL_NAMES)[number];
 
 const NON_RETRYABLE_MCP_TOOLS: ReadonlySet<string> = new Set([
   "subscribe_changes",
@@ -412,5 +424,23 @@ export class DosLawMcpClient {
   async getTemplate(input: GetTemplateInput) {
     const payload = buildGetTemplatePayload(input);
     return this.callTool("get_template", { ...payload });
+  }
+
+  async searchHsCodes(
+    payload: SearchHsCodesMcpInput
+  ): Promise<SearchHsCodesMcpOutput> {
+    const normalized = buildSearchHsCodesMcpPayload(payload);
+    return this.callTool<SearchHsCodesMcpOutput>("search_hs_codes", {
+      ...normalized,
+    });
+  }
+
+  async getHsTariff(
+    payload: GetHsTariffMcpInput
+  ): Promise<GetHsTariffMcpOutput> {
+    const normalized = buildGetHsTariffMcpPayload(payload);
+    return this.callTool<GetHsTariffMcpOutput>("get_hs_tariff", {
+      ...normalized,
+    });
   }
 }
