@@ -1,5 +1,6 @@
 import {
   DEFAULT_REPLAY_TTL_SECONDS,
+  constantTimeEqualBytes,
   handleLegalWatchWebhook,
   InMemoryReplayStore,
   PayloadTooLargeError,
@@ -79,6 +80,7 @@ const CURATED_TEMPLATE_ID_RE = /^curated:[a-z0-9]+(?:-[a-z0-9]+)*$/;
 const TEMPLATE_ID_RE =
   /^(?:(?:proc|app):[A-Za-z0-9][A-Za-z0-9._-]{0,190}|curated:[a-z0-9]+(?:-[a-z0-9]+)*)$/;
 
+const TEXT_ENCODER = new TextEncoder();
 const TEXT_DECODER = new TextDecoder("utf-8", { fatal: false });
 
 export class InvalidBaseUrlError extends RangeError {
@@ -116,6 +118,12 @@ export interface WorkerEnv {
   DOS_LAW_BASE_URL?: string;
   DOS_API_KEY?: string;
   DOS_LAW_WEBHOOK_SECRET?: string;
+  /**
+   * Optional shared token for authenticating callers to `/api/law/*` BFF routes
+   * via `X-BFF-Token` or `Authorization: Bearer <token>`. Set via
+   * `wrangler secret put BFF_CLIENT_TOKEN` (or front the Worker with Cloudflare Access).
+   */
+  BFF_CLIENT_TOKEN?: string;
   LEGAL_WATCH_REPLAY_KV?: ReplayStore;
 }
 
@@ -180,6 +188,12 @@ export function validateLawBaseUrl(rawUrl: string): string {
   if (parsed.hostname.length === 0) {
     throw new InvalidBaseUrlError(
       "DOS_LAW_BASE_URL must include a hostname."
+    );
+  }
+
+  if (parsed.search !== "" || parsed.hash !== "") {
+    throw new InvalidBaseUrlError(
+      "DOS_LAW_BASE_URL must not contain a query string or fragment."
     );
   }
 
@@ -500,6 +514,7 @@ async function callUpstreamJson(
   const timer = setTimeout(() => controller.abort(), timeoutMs);
 
   let response: Response;
+  let rawBytes: Uint8Array;
   try {
     response = await fetchImpl(target.toString(), {
       method,
@@ -514,14 +529,14 @@ async function callUpstreamJson(
       ...(params?.body ? { body: JSON.stringify(params.body) } : {}),
       signal: controller.signal,
     });
+    rawBytes = await readBoundedResponseBytes(
+      response,
+      MAX_UPSTREAM_JSON_BYTES
+    );
   } finally {
     clearTimeout(timer);
   }
 
-  const rawBytes = await readBoundedResponseBytes(
-    response,
-    MAX_UPSTREAM_JSON_BYTES
-  );
   const text = TEXT_DECODER.decode(rawBytes);
 
   let parsed: unknown = null;
@@ -577,7 +592,11 @@ function mapErrorToResponse(
   logger: (entry: Record<string, unknown>, level: "info" | "warn" | "error") => void,
   path: string
 ): Response {
-  const extraSecrets = [env.DOS_API_KEY, env.DOS_LAW_WEBHOOK_SECRET];
+  const extraSecrets = [
+    env.DOS_API_KEY,
+    env.DOS_LAW_WEBHOOK_SECRET,
+    env.BFF_CLIENT_TOKEN,
+  ];
 
   if (err instanceof UpstreamApiError) {
     const safeMessage = redactSecrets(err.message, extraSecrets);
@@ -674,7 +693,12 @@ function mapErrorToResponse(
     },
     "error"
   );
-  return errorResponse(503, "UPSTREAM_UNAVAILABLE", safeMessage, requestId);
+  return errorResponse(
+    503,
+    "UPSTREAM_UNAVAILABLE",
+    "DOS Legal API is temporarily unavailable.",
+    requestId
+  );
 }
 
 function annotateVbhnItem(
@@ -1320,6 +1344,31 @@ async function handleRiskRoute(
   }
 }
 
+async function verifyBffClientToken(
+  request: Request,
+  expectedToken: string
+): Promise<boolean> {
+  const headerToken = request.headers.get("x-bff-token")?.trim() ?? "";
+  let provided = headerToken;
+  if (provided.length === 0) {
+    const auth = request.headers.get("authorization")?.trim() ?? "";
+    if (/^Bearer\s+/i.test(auth)) {
+      provided = auth.replace(/^Bearer\s+/i, "").trim();
+    }
+  }
+  if (provided.length === 0) {
+    return false;
+  }
+  const [providedHash, expectedHash] = await Promise.all([
+    crypto.subtle.digest("SHA-256", TEXT_ENCODER.encode(provided)),
+    crypto.subtle.digest("SHA-256", TEXT_ENCODER.encode(expectedToken)),
+  ]);
+  return constantTimeEqualBytes(
+    new Uint8Array(providedHash),
+    new Uint8Array(expectedHash)
+  );
+}
+
 /**
  * Creates a stateless-per-request Cloudflare Workers Edge BFF & Legal Watch webhook handler.
  * Passes request state explicitly and uses `env.LEGAL_WATCH_REPLAY_KV` when bound,
@@ -1364,188 +1413,52 @@ export function createWorkerHandler(options: WorkerHandlerOptions = {}): {
 
       let response: Response;
       try {
-        if (pathname === "/health") {
-          if (method !== "GET") {
+        const expectedBffToken = env.BFF_CLIENT_TOKEN?.trim() ?? "";
+        const isProtectedBffRoute =
+          pathname.startsWith("/api/law/") &&
+          pathname !== "/api/law/webhooks/legal-watch";
+        if (expectedBffToken.length > 0 && isProtectedBffRoute) {
+          const authorized = await verifyBffClientToken(
+            request,
+            expectedBffToken
+          );
+          if (!authorized) {
             response = errorResponse(
-              405,
-              "METHOD_NOT_ALLOWED",
-              "Use GET for /health.",
+              401,
+              "UNAUTHORIZED",
+              "Missing or invalid BFF client token.",
               requestId
             );
           } else {
-            response = jsonResponse(
-              200,
-              {
-                ok: true,
-                service: "dos-law-edge-worker",
-                version: WORKER_VERSION,
-                upstream_configured: Boolean(env.DOS_API_KEY?.trim()),
-                webhook_configured:
-                  (env.DOS_LAW_WEBHOOK_SECRET?.trim().length ?? 0) >= 16,
-                replay_store: env.LEGAL_WATCH_REPLAY_KV ? "kv" : "memory",
-              },
+            response = await dispatchRoute(
+              request,
+              url,
+              method,
+              pathname,
+              env,
+              options,
+              fallbackReplayStore,
               requestId,
-              { "cache-control": "no-store" }
+              logger
             );
           }
-        } else if (pathname === "/api/law/search") {
-          response =
-            method !== "GET"
-              ? errorResponse(
-                  405,
-                  "METHOD_NOT_ALLOWED",
-                  "Use GET for /api/law/search.",
-                  requestId
-                )
-              : await handleSearchRoute(url, env, options, requestId, logger);
-        } else if (pathname === "/api/law/catalog") {
-          response =
-            method !== "GET"
-              ? errorResponse(
-                  405,
-                  "METHOD_NOT_ALLOWED",
-                  "Use GET for /api/law/catalog.",
-                  requestId
-                )
-              : await handleCatalogRoute(url, env, options, requestId, logger);
-        } else if (pathname === "/api/law/effectiveness") {
-          response =
-            method !== "GET"
-              ? errorResponse(
-                  405,
-                  "METHOD_NOT_ALLOWED",
-                  "Use GET for /api/law/effectiveness.",
-                  requestId
-                )
-              : await handleEffectivenessRoute(
-                  url,
-                  env,
-                  options,
-                  requestId,
-                  logger
-                );
-        } else if (pathname === "/api/law/templates") {
-          response =
-            method !== "GET"
-              ? errorResponse(
-                  405,
-                  "METHOD_NOT_ALLOWED",
-                  "Use GET for /api/law/templates.",
-                  requestId
-                )
-              : await handleTemplatesListRoute(
-                  url,
-                  env,
-                  options,
-                  requestId,
-                  logger
-                );
-        } else if (pathname.startsWith("/api/law/templates/")) {
-          if (method !== "GET") {
-            response = errorResponse(
-              405,
-              "METHOD_NOT_ALLOWED",
-              "Use GET for /api/law/templates/:id.",
-              requestId
-            );
-          } else {
-            const remainder = pathname.slice("/api/law/templates/".length);
-            if (remainder.endsWith("/docx")) {
-              const encodedId = remainder.slice(0, -"/docx".length);
-              let decodedId: string;
-              try {
-                decodedId = decodeURIComponent(encodedId);
-              } catch {
-                decodedId = "";
-              }
-              response = decodedId
-                ? await handleTemplateDocxRoute(
-                    decodedId,
-                    url,
-                    env,
-                    options,
-                    requestId,
-                    logger
-                  )
-                : errorResponse(
-                    400,
-                    "INVALID_TEMPLATE_ID",
-                    "Malformed template ID.",
-                    requestId
-                  );
-            } else if (remainder.includes("/")) {
-              response = errorResponse(
-                404,
-                "NOT_FOUND",
-                "Route not found.",
-                requestId
-              );
-            } else {
-              let decodedId: string;
-              try {
-                decodedId = decodeURIComponent(remainder);
-              } catch {
-                decodedId = "";
-              }
-              response = decodedId
-                ? await handleTemplateDetailRoute(
-                    decodedId,
-                    url,
-                    env,
-                    options,
-                    requestId,
-                    logger
-                  )
-                : errorResponse(
-                    400,
-                    "INVALID_TEMPLATE_ID",
-                    "Malformed template ID.",
-                    requestId
-                  );
-            }
-          }
-        } else if (pathname === "/api/law/risk") {
-          response =
-            method !== "POST"
-              ? errorResponse(
-                  405,
-                  "METHOD_NOT_ALLOWED",
-                  "Use POST for /api/law/risk.",
-                  requestId
-                )
-              : await handleRiskRoute(
-                  request,
-                  url,
-                  env,
-                  options,
-                  requestId,
-                  logger
-                );
-        } else if (pathname === "/api/law/webhooks/legal-watch") {
-          const replayStore = env.LEGAL_WATCH_REPLAY_KV ?? fallbackReplayStore;
-          response = await handleLegalWatchWebhook(request, {
-            webhookSecret: env.DOS_LAW_WEBHOOK_SECRET,
-            replayStore,
-            replayTtlSeconds: options.replayTtlSeconds,
-            toleranceSeconds: options.webhookToleranceSeconds,
-            nowSeconds: options.nowSeconds,
-            requestId,
-            redactError: (msg) =>
-              redactSecrets(msg, [env.DOS_API_KEY, env.DOS_LAW_WEBHOOK_SECRET]),
-            onEvent: options.onWebhookEvent,
-          });
         } else {
-          response = errorResponse(
-            404,
-            "NOT_FOUND",
-            "Route not found.",
-            requestId
+          response = await dispatchRoute(
+            request,
+            url,
+            method,
+            pathname,
+            env,
+            options,
+            fallbackReplayStore,
+            requestId,
+            logger
           );
         }
       } catch (err) {
         const safeMessage = redactSecrets(
           err instanceof Error ? err.message : "Internal server error.",
-          [env.DOS_API_KEY, env.DOS_LAW_WEBHOOK_SECRET]
+          [env.DOS_API_KEY, env.DOS_LAW_WEBHOOK_SECRET, env.BFF_CLIENT_TOKEN]
         );
         logger(
           {
@@ -1577,13 +1490,16 @@ export function createWorkerHandler(options: WorkerHandlerOptions = {}): {
       );
 
       if (options.onRequestComplete) {
-        const completionPromise = options
-          .onRequestComplete({
-            requestId,
-            method,
-            path: pathname,
-            status: response.status,
-          })
+        const onComplete = options.onRequestComplete;
+        const completionPromise = Promise.resolve()
+          .then(() =>
+            onComplete({
+              requestId,
+              method,
+              path: pathname,
+              status: response.status,
+            })
+          )
           .catch((err: unknown) => {
             logger(
               {
@@ -1591,7 +1507,11 @@ export function createWorkerHandler(options: WorkerHandlerOptions = {}): {
                 requestId,
                 message: redactSecrets(
                   err instanceof Error ? err.message : String(err),
-                  [env.DOS_API_KEY, env.DOS_LAW_WEBHOOK_SECRET]
+                  [
+                    env.DOS_API_KEY,
+                    env.DOS_LAW_WEBHOOK_SECRET,
+                    env.BFF_CLIENT_TOKEN,
+                  ]
                 ),
               },
               "error"
@@ -1608,4 +1528,178 @@ export function createWorkerHandler(options: WorkerHandlerOptions = {}): {
       return response;
     },
   };
+}
+
+async function dispatchRoute(
+  request: Request,
+  url: URL,
+  method: string,
+  pathname: string,
+  env: WorkerEnv,
+  options: WorkerHandlerOptions,
+  fallbackReplayStore: ReplayStore,
+  requestId: string,
+  logger: (entry: Record<string, unknown>, level: "info" | "warn" | "error") => void
+): Promise<Response> {
+  if (pathname === "/health") {
+    if (method !== "GET") {
+      return errorResponse(
+        405,
+        "METHOD_NOT_ALLOWED",
+        "Use GET for /health.",
+        requestId
+      );
+    }
+    return jsonResponse(
+      200,
+      {
+        ok: true,
+        service: "dos-law-edge-worker",
+        version: WORKER_VERSION,
+        upstream_configured: Boolean(env.DOS_API_KEY?.trim()),
+        webhook_configured:
+          (env.DOS_LAW_WEBHOOK_SECRET?.trim().length ?? 0) >= 16,
+        bff_auth_enabled: Boolean(env.BFF_CLIENT_TOKEN?.trim()),
+        replay_store: env.LEGAL_WATCH_REPLAY_KV ? "kv" : "memory",
+      },
+      requestId,
+      { "cache-control": "no-store" }
+    );
+  }
+
+  if (pathname === "/api/law/search") {
+    return method !== "GET"
+      ? errorResponse(
+          405,
+          "METHOD_NOT_ALLOWED",
+          "Use GET for /api/law/search.",
+          requestId
+        )
+      : handleSearchRoute(url, env, options, requestId, logger);
+  }
+
+  if (pathname === "/api/law/catalog") {
+    return method !== "GET"
+      ? errorResponse(
+          405,
+          "METHOD_NOT_ALLOWED",
+          "Use GET for /api/law/catalog.",
+          requestId
+        )
+      : handleCatalogRoute(url, env, options, requestId, logger);
+  }
+
+  if (pathname === "/api/law/effectiveness") {
+    return method !== "GET"
+      ? errorResponse(
+          405,
+          "METHOD_NOT_ALLOWED",
+          "Use GET for /api/law/effectiveness.",
+          requestId
+        )
+      : handleEffectivenessRoute(url, env, options, requestId, logger);
+  }
+
+  if (pathname === "/api/law/templates") {
+    return method !== "GET"
+      ? errorResponse(
+          405,
+          "METHOD_NOT_ALLOWED",
+          "Use GET for /api/law/templates.",
+          requestId
+        )
+      : handleTemplatesListRoute(url, env, options, requestId, logger);
+  }
+
+  if (pathname.startsWith("/api/law/templates/")) {
+    if (method !== "GET") {
+      return errorResponse(
+        405,
+        "METHOD_NOT_ALLOWED",
+        "Use GET for /api/law/templates/:id.",
+        requestId
+      );
+    }
+    const remainder = pathname.slice("/api/law/templates/".length);
+    if (remainder.endsWith("/docx")) {
+      const encodedId = remainder.slice(0, -"/docx".length);
+      let decodedId: string;
+      try {
+        decodedId = decodeURIComponent(encodedId);
+      } catch {
+        decodedId = "";
+      }
+      return decodedId
+        ? handleTemplateDocxRoute(
+            decodedId,
+            url,
+            env,
+            options,
+            requestId,
+            logger
+          )
+        : errorResponse(
+            400,
+            "INVALID_TEMPLATE_ID",
+            "Malformed template ID.",
+            requestId
+          );
+    }
+    if (remainder.includes("/")) {
+      return errorResponse(404, "NOT_FOUND", "Route not found.", requestId);
+    }
+    let decodedId: string;
+    try {
+      decodedId = decodeURIComponent(remainder);
+    } catch {
+      decodedId = "";
+    }
+    return decodedId
+      ? handleTemplateDetailRoute(
+          decodedId,
+          url,
+          env,
+          options,
+          requestId,
+          logger
+        )
+      : errorResponse(
+          400,
+          "INVALID_TEMPLATE_ID",
+          "Malformed template ID.",
+          requestId
+        );
+  }
+
+  if (pathname === "/api/law/risk") {
+    return method !== "POST"
+      ? errorResponse(
+          405,
+          "METHOD_NOT_ALLOWED",
+          "Use POST for /api/law/risk.",
+          requestId
+        )
+      : handleRiskRoute(request, url, env, options, requestId, logger);
+  }
+
+  if (pathname === "/api/law/webhooks/legal-watch") {
+    const replayStore = env.LEGAL_WATCH_REPLAY_KV ?? fallbackReplayStore;
+    return handleLegalWatchWebhook(request, {
+      webhookSecret: env.DOS_LAW_WEBHOOK_SECRET,
+      replayStore,
+      replayTtlSeconds: options.replayTtlSeconds,
+      toleranceSeconds: options.webhookToleranceSeconds,
+      nowSeconds: options.nowSeconds,
+      requestId,
+      redactError: (msg) =>
+        redactSecrets(msg, [
+          env.DOS_API_KEY,
+          env.DOS_LAW_WEBHOOK_SECRET,
+          env.BFF_CLIENT_TOKEN,
+        ]),
+      onEvent: options.onWebhookEvent,
+    });
+  }
+
+  return errorResponse(404, "NOT_FOUND", "Route not found.", requestId);
 }

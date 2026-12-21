@@ -40,6 +40,19 @@ export interface ReplayStore {
     value: string,
     options?: { expirationTtl?: number }
   ): Promise<void>;
+  /**
+   * Optional atomic claim operation for stores that support compare-and-set
+   * (e.g. `InMemoryReplayStore` or a Durable Object). Returns `true` if the
+   * key was newly claimed, or `false` if it already existed.
+   * Note: Cloudflare KV is eventually consistent across edge isolates and does
+   * not provide cross-isolate atomic locks; downstream `onEvent` handlers must
+   * remain idempotent on `deliveryId`.
+   */
+  putIfAbsent?(
+    key: string,
+    value: string,
+    options?: { expirationTtl?: number }
+  ): Promise<boolean>;
   delete(key: string): Promise<void>;
 }
 
@@ -107,8 +120,31 @@ export class InMemoryReplayStore implements ReplayStore {
         this.entries.delete(oldestKey);
       }
     }
-    const ttl = Math.max(1, Math.floor(options?.expirationTtl ?? this.defaultTtlSeconds));
+    const ttl = Math.max(60, Math.floor(options?.expirationTtl ?? this.defaultTtlSeconds));
     this.entries.set(key, nowSec + ttl);
+  }
+
+  async putIfAbsent(
+    key: string,
+    _value: string,
+    options?: { expirationTtl?: number }
+  ): Promise<boolean> {
+    const nowSec = this.nowSeconds();
+    const existingExpiry = this.entries.get(key);
+    if (existingExpiry !== undefined && existingExpiry > nowSec) {
+      return false;
+    }
+    this.pruneExpired(nowSec);
+    this.entries.delete(key);
+    if (this.entries.size >= this.maxEntries) {
+      const oldestKey = this.entries.keys().next().value;
+      if (oldestKey !== undefined) {
+        this.entries.delete(oldestKey);
+      }
+    }
+    const ttl = Math.max(60, Math.floor(options?.expirationTtl ?? this.defaultTtlSeconds));
+    this.entries.set(key, nowSec + ttl);
+    return true;
   }
 
   async delete(key: string): Promise<void> {
@@ -626,19 +662,13 @@ export async function handleLegalWatchWebhook(
   }
 
   const replayKey = `legal-watch:delivery:${verification.deliveryId}`;
-  const existing = await options.replayStore.get(replayKey);
-  if (existing !== null) {
-    return webhookJsonResponse(
-      200,
-      {
-        ok: true,
-        duplicate: true,
-        processed: false,
-        delivery_id: verification.deliveryId,
-      },
-      requestId
-    );
-  }
+  const effectiveTolerance =
+    options.toleranceSeconds ?? DEFAULT_WEBHOOK_TOLERANCE_SECONDS;
+  const ttlSeconds = Math.max(
+    60,
+    Math.ceil(effectiveTolerance * 2),
+    Math.floor(options.replayTtlSeconds ?? DEFAULT_REPLAY_TTL_SECONDS)
+  );
 
   let parsedEvent: unknown;
   try {
@@ -676,8 +706,41 @@ export async function handleLegalWatchWebhook(
   }
 
   const eventRecord = parsedEvent as Record<string, unknown>;
-  const ttlSeconds = options.replayTtlSeconds ?? DEFAULT_REPLAY_TTL_SECONDS;
-  await options.replayStore.put(replayKey, "1", { expirationTtl: ttlSeconds });
+
+  if (typeof options.replayStore.putIfAbsent === "function") {
+    const claimed = await options.replayStore.putIfAbsent(replayKey, "1", {
+      expirationTtl: ttlSeconds,
+    });
+    if (!claimed) {
+      return webhookJsonResponse(
+        200,
+        {
+          ok: true,
+          duplicate: true,
+          processed: false,
+          delivery_id: verification.deliveryId,
+        },
+        requestId
+      );
+    }
+  } else {
+    const existing = await options.replayStore.get(replayKey);
+    if (existing !== null) {
+      return webhookJsonResponse(
+        200,
+        {
+          ok: true,
+          duplicate: true,
+          processed: false,
+          delivery_id: verification.deliveryId,
+        },
+        requestId
+      );
+    }
+    await options.replayStore.put(replayKey, "1", {
+      expirationTtl: ttlSeconds,
+    });
+  }
 
   if (options.onEvent) {
     try {

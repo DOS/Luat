@@ -777,4 +777,106 @@ describe("Cloudflare Workers Edge BFF & Legal Watch Webhook Starter", () => {
     assert.equal(receiverBound, true);
     assert.equal(waited, true);
   });
+
+  it("enforces optional BFF_CLIENT_TOKEN on /api/law/* BFF routes while keeping /health and webhooks accessible", async () => {
+    const handler = createWorkerHandler({ logger: () => {} });
+    const envWithGate = makeEnv({ BFF_CLIENT_TOKEN: "bff_secret_token_abc123" });
+
+    const healthRes = await handler.fetch(
+      new Request("https://edge.example.com/health"),
+      envWithGate
+    );
+    assert.equal(healthRes.status, 200);
+    const healthBody = (await healthRes.json()) as { bff_auth_enabled: boolean };
+    assert.equal(healthBody.bff_auth_enabled, true);
+
+    const unauthRes = await handler.fetch(
+      new Request("https://edge.example.com/api/law/search?q=luat"),
+      envWithGate
+    );
+    assert.equal(unauthRes.status, 401);
+
+    const wrongRes = await handler.fetch(
+      new Request("https://edge.example.com/api/law/search?q=luat", {
+        headers: { "x-bff-token": "wrong_token" },
+      }),
+      envWithGate
+    );
+    assert.equal(wrongRes.status, 401);
+
+    const okHeaderRes = await handler.fetch(
+      new Request("https://edge.example.com/api/law/search?q=luat", {
+        headers: { "x-bff-token": "bff_secret_token_abc123" },
+      }),
+      envWithGate
+    );
+    assert.equal(okHeaderRes.status, 200);
+
+    const okBearerRes = await handler.fetch(
+      new Request("https://edge.example.com/api/law/search?q=luat", {
+        headers: { authorization: "Bearer bff_secret_token_abc123" },
+      }),
+      envWithGate
+    );
+    assert.equal(okBearerRes.status, 200);
+  });
+
+  it("deduplicates concurrent webhook deliveries atomically and hides raw network errors behind fixed 503 message", async () => {
+    const nowSec = 1_766_000_000;
+    let invocations = 0;
+    const handler = createWorkerHandler({
+      nowSeconds: () => nowSec,
+      logger: () => {},
+      fetchImpl: async () => {
+        throw new TypeError("ECONNREFUSED 10.0.0.42:8443 internal-host.local");
+      },
+      onWebhookEvent: async () => {
+        invocations += 1;
+        await new Promise((resolve) => setTimeout(resolve, 15));
+      },
+    });
+
+    const payload = JSON.stringify({ event_type: "law.amended" });
+    const signed = await signWebhookPayload({
+      secret: TEST_WEBHOOK_SECRET,
+      rawBody: payload,
+      timestampSec: nowSec,
+    });
+
+    const [r1, r2] = await Promise.all([
+      handler.fetch(
+        new Request("https://edge.example.com/api/law/webhooks/legal-watch", {
+          method: "POST",
+          headers: { "content-type": "application/json", ...signed.headers },
+          body: payload,
+        }),
+        makeEnv()
+      ),
+      handler.fetch(
+        new Request("https://edge.example.com/api/law/webhooks/legal-watch", {
+          method: "POST",
+          headers: { "content-type": "application/json", ...signed.headers },
+          body: payload,
+        }),
+        makeEnv()
+      ),
+    ]);
+    assert.equal(r1.status, 200);
+    assert.equal(r2.status, 200);
+    assert.equal(invocations, 1);
+
+    const netErrRes = await handler.fetch(
+      new Request("https://edge.example.com/api/law/search?q=luat"),
+      makeEnv()
+    );
+    assert.equal(netErrRes.status, 503);
+    const netErrBody = (await netErrRes.json()) as {
+      error: { message: string };
+    };
+    assert.equal(
+      netErrBody.error.message,
+      "DOS Legal API is temporarily unavailable."
+    );
+    assert.equal(netErrBody.error.message.includes("10.0.0.42"), false);
+  });
 });

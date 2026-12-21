@@ -47,14 +47,20 @@ Mẫu **Cloudflare Workers** Edge BFF (Backend-for-Frontend) và cổng nhận w
    ```bash
    npx wrangler secret put DOS_API_KEY
    npx wrangler secret put DOS_LAW_WEBHOOK_SECRET
+   # Khuyến nghị: bảo vệ các route BFF /api/law/* khỏi truy cập công khai chưa xác thực
+   npx wrangler secret put BFF_CLIENT_TOKEN
    ```
 
-2. *(Khuyến nghị cho webhook Legal Watch đa isolate)* Tạo KV namespace để chống replay phân tán, bỏ comment mục `kv_namespaces` trong `wrangler.jsonc` và đồng bộ kiểu binding:
+   > **Lưu ý bảo mật:** Nếu không cấu hình `BFF_CLIENT_TOKEN` (gửi qua header `X-BFF-Token` hoặc `Authorization: Bearer <token>`), Cloudflare Access hoặc Workers Rate Limiting, các endpoint `/api/law/*` sẽ mở công khai và có thể tiêu thụ hạn mức `DOS_API_KEY` của bạn.
+
+2. *(Khuyến nghị cho webhook Legal Watch đa isolate)* Tạo KV namespace để chống replay phân tán ở mức best-effort, bỏ comment mục `kv_namespaces` trong `wrangler.jsonc` và đồng bộ kiểu binding:
 
    ```bash
    npx wrangler kv namespace create LEGAL_WATCH_REPLAY_KV
    npx wrangler types
    ```
+
+   > **Lưu ý nhất quán:** Cloudflare KV nhất quán cuối cùng (eventual consistency) giữa các isolate (mô hình at-least-once). Luôn thiết kế `onWebhookEvent` có tính lũy đẳng (idempotent) theo `deliveryId`, hoặc dùng Durable Object nếu cần khóa nguyên tử tuyệt đối giữa nhiều isolate.
 
 3. Triển khai:
 

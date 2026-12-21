@@ -47,14 +47,20 @@ Browser SPAs, React Native, Flutter, iOS, and Android apps should never embed `D
    ```bash
    npx wrangler secret put DOS_API_KEY
    npx wrangler secret put DOS_LAW_WEBHOOK_SECRET
+   # Recommended: protect /api/law/* BFF routes from unauthenticated public traffic
+   npx wrangler secret put BFF_CLIENT_TOKEN
    ```
 
-2. *(Recommended for multi-isolate Legal Watch webhooks)* Create a KV namespace for distributed replay deduplication, uncomment `kv_namespaces` in `wrangler.jsonc`, and regenerate binding types:
+   > **Security note:** Without `BFF_CLIENT_TOKEN` (sent by trusted callers as `X-BFF-Token` or `Authorization: Bearer <token>`), Cloudflare Access, or a Workers Rate Limiting policy, `/api/law/*` BFF endpoints are open and can consume your `DOS_API_KEY` quota.
+
+2. *(Recommended for multi-isolate Legal Watch webhooks)* Create a KV namespace for best-effort cross-isolate replay deduplication, uncomment `kv_namespaces` in `wrangler.jsonc`, and regenerate binding types:
 
    ```bash
    npx wrangler kv namespace create LEGAL_WATCH_REPLAY_KV
    npx wrangler types
    ```
+
+   > **Consistency note:** Cloudflare KV is eventually consistent across edge isolates (at-least-once delivery). Always make your `onWebhookEvent` handler idempotent on `deliveryId`, or use a Durable Object if you require strict cross-isolate atomic locks.
 
 3. Deploy:
 
