@@ -47,6 +47,7 @@ public final class TestRunner {
         run("DosLawMcpClient 16 MCP tools + SSE E2E", TestRunner::testMcpClientE2e);
         run("Official Legal Templates REST, MCP & validation", TestRunner::testTemplatesRestMcpAndValidation);
         run("Catalog q search param & degraded flag parity", TestRunner::testCatalogQueryAndDegradedFlag);
+        run("HS Code & FTA Tariff REST, MCP & validation", TestRunner::testHsTariffRestMcpAndValidation);
 
         System.out.println("========================================");
         System.out.println("dos-law-java TestRunner: " + passed + " passed, " + failed + " failed");
@@ -1120,6 +1121,228 @@ public final class TestRunner {
             assertEquals(hitsBefore, hits.get(), "invalid q must execute 0 HTTP requests");
         } finally {
             server.stop(0);
+        }
+    }
+
+    private static void testHsTariffRestMcpAndValidation() throws Exception {
+        // 1. Constants parity (keep CANONICAL_MCP_TOOLS at 18 until Stage B)
+        List<String> expected21Regimes = List.of(
+            "MFN", "NORMAL", "EXPORT", "VAT", "SCT",
+            "ATIGA", "ACFTA", "AJCEP", "VJEPA", "AKFTA", "AANZFTA", "AIFTA",
+            "VKFTA", "VCFTA", "VN_EAEU", "CPTPP", "EVFTA", "UKVFTA", "RCEP", "AHKFTA", "VIFTA"
+        );
+        List<String> expected16Fta = List.of(
+            "ATIGA", "ACFTA", "AJCEP", "VJEPA", "AKFTA", "AANZFTA", "AIFTA",
+            "VKFTA", "VCFTA", "VN_EAEU", "CPTPP", "EVFTA", "UKVFTA", "RCEP", "AHKFTA", "VIFTA"
+        );
+        assertEquals(21, LawConstants.HS_TARIFF_REGIMES.size(), "HS_TARIFF_REGIMES size");
+        assertEquals(expected21Regimes, LawConstants.HS_TARIFF_REGIMES, "HS_TARIFF_REGIMES order");
+        assertEquals(16, LawConstants.HS_FTA_REGIMES.size(), "HS_FTA_REGIMES size");
+        assertEquals(expected16Fta, LawConstants.HS_FTA_REGIMES, "HS_FTA_REGIMES order");
+        assertEquals(List.of(2, 4, 6, 8), LawConstants.HS_CODE_LEVELS, "HS_CODE_LEVELS order");
+        assertEquals(List.of("VND", "USD"), LawConstants.HS_TARIFF_CURRENCIES, "HS_TARIFF_CURRENCIES order");
+        assertEquals(List.of("search_hs_codes", "get_hs_tariff"), LawConstants.HS_MCP_TOOL_NAMES, "HS_MCP_TOOL_NAMES order");
+        assertEquals(18, LawConstants.CANONICAL_MCP_TOOLS.size(), "CANONICAL_MCP_TOOLS remains 18 until Stage B");
+
+        // 2. Normalization & helper guards
+        assertEquals("85", CanonicalUri.normalizeHsCodeInput("85"), "2-digit HS");
+        assertEquals("8517", CanonicalUri.normalizeHsCodeInput("8517"), "4-digit HS");
+        assertEquals("851713", CanonicalUri.normalizeHsCodeInput("8517.13"), "6-digit HS");
+        assertEquals("85171300", CanonicalUri.normalizeHsCodeInput("  8517.13.00  "), "8-digit HS dotted trimmed");
+        assertEquals("85171300", CanonicalUri.normalizeHsCodeInput("8517 13 00"), "8-digit HS spaced");
+        assertTrue(CanonicalUri.normalizeHsCodeInput(null) == null, "null HS rejected");
+        assertTrue(CanonicalUri.normalizeHsCodeInput("") == null, "empty HS rejected");
+        assertTrue(CanonicalUri.normalizeHsCodeInput("   ") == null, "blank HS rejected");
+        assertTrue(CanonicalUri.normalizeHsCodeInput("...") == null, "dots-only HS rejected");
+        assertTrue(CanonicalUri.normalizeHsCodeInput("851") == null, "3-digit HS rejected");
+        assertTrue(CanonicalUri.normalizeHsCodeInput("85171") == null, "5-digit HS rejected");
+        assertTrue(CanonicalUri.normalizeHsCodeInput("851713009") == null, "9-digit HS rejected");
+        assertTrue(CanonicalUri.normalizeHsCodeInput("8517.13.00\n") == null, "newline HS rejected");
+        assertTrue(CanonicalUri.normalizeHsCodeInput("8517\t1300") == null, "tab HS rejected");
+        assertTrue(CanonicalUri.normalizeHsCodeInput("\uff18\uff15\uff11\uff17") == null, "fullwidth Unicode digits rejected");
+        assertTrue(CanonicalUri.normalizeHsCodeInput("\u0668\u0665\u0661\u0667") == null, "Arabic-Indic digits rejected");
+        assertTrue(CanonicalUri.normalizeHsCodeInput("8517A") == null, "letters rejected");
+        assertTrue(CanonicalUri.normalizeHsCodeInput("../8517") == null, "path traversal rejected");
+        assertTrue(CanonicalUri.isValidHsCode("8517.13.00"), "isValidHsCode valid");
+        assertTrue(!CanonicalUri.isValidHsCode("8517-13"), "isValidHsCode rejects hyphen");
+
+        for (String r : expected16Fta) {
+            assertTrue(CanonicalUri.isHsFtaRegime(r), "isHsFtaRegime(" + r + ")");
+        }
+        for (String nonFta : List.of("MFN", "NORMAL", "EXPORT", "VAT", "SCT", "evfta", "")) {
+            assertTrue(!CanonicalUri.isHsFtaRegime(nonFta), "!isHsFtaRegime(" + nonFta + ")");
+        }
+        assertTrue(!CanonicalUri.isHsFtaRegime(null), "!isHsFtaRegime(null)");
+
+        assertTrue(CanonicalUri.isValidHsChapter("01"), "isValidHsChapter 01");
+        assertTrue(CanonicalUri.isValidHsChapter("  85  "), "isValidHsChapter trimmed");
+        assertTrue(!CanonicalUri.isValidHsChapter("8"), "isValidHsChapter 1-digit");
+        assertTrue(!CanonicalUri.isValidHsChapter("851"), "isValidHsChapter 3-digit");
+        assertTrue(!CanonicalUri.isValidHsChapter("85\n"), "isValidHsChapter newline");
+        assertTrue(!CanonicalUri.isValidHsChapter("\uff18\uff15"), "isValidHsChapter fullwidth");
+        assertTrue(!CanonicalUri.isValidHsChapter(null), "isValidHsChapter null");
+
+        assertTrue(CanonicalUri.isSafeHsSourceUrl("https://customs.gov.vn/hs/85171300"), "isSafeHsSourceUrl https");
+        assertTrue(CanonicalUri.isSafeHsSourceUrl("https://wtocenter.vn:443/fta?code=8517"), "isSafeHsSourceUrl https port");
+        assertTrue(!CanonicalUri.isSafeHsSourceUrl("http://customs.gov.vn/hs/85171300"), "isSafeHsSourceUrl rejects http");
+        assertTrue(!CanonicalUri.isSafeHsSourceUrl("javascript:alert(1)"), "isSafeHsSourceUrl rejects javascript:");
+        assertTrue(!CanonicalUri.isSafeHsSourceUrl("https://user:pass@customs.gov.vn/hs"), "isSafeHsSourceUrl rejects userinfo");
+        assertTrue(!CanonicalUri.isSafeHsSourceUrl("https://customs.gov.vn:/hs"), "isSafeHsSourceUrl rejects empty port");
+        assertTrue(!CanonicalUri.isSafeHsSourceUrl("https://customs.gov.vn/hs 1"), "isSafeHsSourceUrl rejects whitespace");
+        assertTrue(!CanonicalUri.isSafeHsSourceUrl(null), "isSafeHsSourceUrl rejects null");
+
+        String searchJson = """
+            {"items":[{"code":"85171300","code_formatted":"8517.13.00","chapter":"85","level":8,"parent_code":"851713","description_vi":"Dien thoai thong minh","description_en":"Smartphones","unit_vi":"Chiec","unit_en":"Unit","mfn_rate_pct":0,"mfn_rate_text":"0%","best_fta_regime":"EVFTA","best_fta_rate_pct":0,"best_fta_rate_text":"0%","best_fta_co_form":"EUR.1","source_doc_uri":"vn/nd/2023/26-2023-nd-cp","source_url":"https://customs.gov.vn/hs/85171300","valid_range":["2023-07-15",null],"updated_at":"2026-12-20T00:00:00Z"}],"total":1,"page":1,"limit":20,"as_of":"2026-12-20"}""";
+        String detailJson = """
+            {"code":"85171300","code_formatted":"8517.13.00","chapter":"85","level":8,"parent_code":"851713","description_vi":"Dien thoai thong minh","description_en":"Smartphones","unit_vi":"Chiec","unit_en":"Unit","mfn_rate_pct":0,"mfn_rate_text":"0%","best_fta_regime":"EVFTA","best_fta_rate_pct":0,"best_fta_rate_text":"0%","best_fta_co_form":"EUR.1","source_doc_uri":"vn/nd/2023/26-2023-nd-cp","source_url":"https://customs.gov.vn/hs/85171300","valid_range":["2023-07-15",null],"updated_at":"2026-12-20T00:00:00Z","as_of":"2026-12-20","breadcrumb":[{"code":"85","code_formatted":"85","level":2,"description_vi":"May dien","description_en":"Electrical"}],"children":[],"rates":[{"id":"01950000-0000-7000-8000-000000000101","hs_code":"85171300","regime":"EVFTA","rate_pct":0,"rate_text":"0%","in_quota_rate_pct":null,"out_quota_rate_pct":null,"co_form":"EUR.1","source_doc_uri":"vn/nd/2022/116-2022-nd-cp","source_url":"https://customs.gov.vn/fta/evfta","notes":null,"effective_year":2026,"is_overlay":false,"valid_range":["2026-01-01","2026-12-31"],"updated_at":"2026-12-20T00:00:00Z"}],"best_preferential_rate":null}""";
+        String calcJson = """
+            {"hs_code":"85171300","code_formatted":"8517.13.00","description_vi":"Dien thoai thong minh","as_of":"2026-12-20","regime":"EVFTA","co_form":"EUR.1","currency":"USD","cif_value":10000,"exchange_rate_vnd":25000,"cif_value_vnd":250000000,"import_duty_rate_pct":0,"import_duty_rate_text":"0%","import_duty_vnd":0,"sct_rate_pct":null,"sct_vnd":0,"vat_rate_pct":10,"vat_rate_text":"10%","vat_vnd":25000000,"total_tax_vnd":25000000,"landed_cost_vnd":275000000,"source_doc_uri":"vn/nd/2022/116-2022-nd-cp","notes":null}""";
+
+        // 3. Loopback REST tests
+        AtomicInteger searchHits = new AtomicInteger();
+        List<String> calcBodies = Collections.synchronizedList(new ArrayList<>());
+        HttpServer restServer = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+        restServer.createContext("/v1/law", ex -> {
+            String rawPath = ex.getRequestURI().getRawPath();
+            String method = ex.getRequestMethod();
+            if ("GET".equals(method) && "/v1/law/hs-codes".equals(rawPath)) {
+                if (searchHits.incrementAndGet() == 1) {
+                    sendJson(ex, 503, "{\"error\":{\"code\":\"INTERNAL_ERROR\",\"message\":\"transient\"}}");
+                    return;
+                }
+                sendJson(ex, 200, searchJson);
+                return;
+            }
+            if ("GET".equals(method) && "/v1/law/hs-codes/85171300".equals(rawPath)) {
+                sendJson(ex, 200, detailJson);
+                return;
+            }
+            if ("POST".equals(method) && "/v1/law/hs-codes/calculate".equals(rawPath)) {
+                calcBodies.add(new String(ex.getRequestBody().readAllBytes(), StandardCharsets.UTF_8));
+                sendJson(ex, 200, calcJson);
+                return;
+            }
+            sendJson(ex, 404, "{\"error\":{\"code\":\"NOT_FOUND\",\"message\":\"not found\"}}");
+        });
+        restServer.start();
+        try {
+            String baseUrl = "http://127.0.0.1:" + restServer.getAddress().getPort() + "/v1/law";
+            DosLawClient client = DosLawClient.builder("dos_sk_hs")
+                .baseUrl(baseUrl)
+                .maxRetries(2)
+                .retryBaseDelay(Duration.ofMillis(1))
+                .build();
+
+            Map<String, Object> searchRes = client.searchHsCodes(Map.of(
+                "q", "dien thoai",
+                "chapter", "85",
+                "level", 8,
+                "regime", "EVFTA",
+                "as_of", "2026-12-20",
+                "page", 1,
+                "limit", 20
+            ));
+            assertEquals(2, searchHits.get(), "searchHsCodes retries on 503");
+            assertEquals(1, Json.asInt(searchRes.get("total")), "searchHsCodes total");
+
+            Map<String, Object> detailRes = client.getHsCodeDetail("  8517.13.00  ", "EVFTA", "2026-12-20");
+            assertEquals("85171300", detailRes.get("code"), "getHsCodeDetail code");
+
+            Map<String, Object> calcRes = client.calculateHsTariff(Map.of(
+                "hs_code", "8517.13.00",
+                "cif_value", 10_000,
+                "currency", "USD",
+                "exchange_rate_vnd", 25_000,
+                "regime", "EVFTA",
+                "vat_rate_pct", 10,
+                "sct_rate_pct", 0,
+                "as_of", "2026-12-20"
+            ));
+            assertEquals("85171300", calcRes.get("hs_code"), "calculateHsTariff hs_code");
+            assertTrue(calcBodies.get(0).contains("\"hs_code\":\"85171300\""), "normalized hs_code sent in JSON body");
+
+            // Validation guards
+            assertThrows(IllegalArgumentException.class, () -> client.searchHsCodes(Map.of("q", "a".repeat(201))), "q > 200");
+            assertThrows(IllegalArgumentException.class, () -> client.searchHsCodes(Map.of("chapter", "8")), "chapter invalid");
+            assertThrows(IllegalArgumentException.class, () -> client.searchHsCodes(Map.of("level", 3)), "level invalid");
+            assertThrows(IllegalArgumentException.class, () -> client.searchHsCodes(Map.of("regime", "BAD")), "regime invalid");
+            assertThrows(IllegalArgumentException.class, () -> client.searchHsCodes(Map.of("as_of", "2026-02-30")), "as_of invalid");
+            assertThrows(IllegalArgumentException.class, () -> client.searchHsCodes(Map.of("page", 0)), "page < 1");
+            assertThrows(IllegalArgumentException.class, () -> client.searchHsCodes(Map.of("page", 201)), "page > 200");
+            assertThrows(IllegalArgumentException.class, () -> client.searchHsCodes(Map.of("limit", 0)), "limit < 1");
+            assertThrows(IllegalArgumentException.class, () -> client.searchHsCodes(Map.of("limit", 51)), "limit > 50");
+
+            assertThrows(IllegalArgumentException.class, () -> client.getHsCodeDetail("../8517"), "detail bad code");
+            assertThrows(IllegalArgumentException.class, () -> client.getHsCodeDetail("8517.13.00", "BAD", null), "detail bad regime");
+            assertThrows(IllegalArgumentException.class, () -> client.getHsCodeDetail("8517.13.00", null, "bad-date"), "detail bad date");
+
+            assertThrows(IllegalArgumentException.class, () -> client.calculateHsTariff(Map.of("hs_code", "851", "cif_value", 100)), "calc bad hs_code");
+            assertThrows(IllegalArgumentException.class, () -> client.calculateHsTariff(Map.of("hs_code", "8517", "cif_value", 0)), "calc cif <= 0");
+            assertThrows(IllegalArgumentException.class, () -> client.calculateHsTariff(Map.of("hs_code", "8517", "cif_value", Double.NaN)), "calc cif NaN");
+            assertThrows(IllegalArgumentException.class, () -> client.calculateHsTariff(Map.of("hs_code", "8517", "cif_value", 1e16)), "calc cif > 1e15");
+            assertThrows(IllegalArgumentException.class, () -> client.calculateHsTariff(Map.of("hs_code", "8517", "cif_value", 100, "currency", "EUR")), "calc bad currency");
+            assertThrows(IllegalArgumentException.class, () -> client.calculateHsTariff(Map.of("hs_code", "8517", "cif_value", 100, "currency", "USD")), "calc USD missing exchange_rate_vnd");
+            assertThrows(IllegalArgumentException.class, () -> client.calculateHsTariff(Map.of("hs_code", "8517", "cif_value", 100, "currency", "USD", "exchange_rate_vnd", 0)), "calc bad exchange_rate_vnd");
+            assertThrows(IllegalArgumentException.class, () -> client.calculateHsTariff(Map.of("hs_code", "8517", "cif_value", 100, "currency", "USD", "exchange_rate_vnd", 2e9)), "calc exchange_rate_vnd > 1e9");
+            assertThrows(IllegalArgumentException.class, () -> client.calculateHsTariff(Map.of("hs_code", "8517", "cif_value", 100, "regime", "UNKNOWN")), "calc bad regime");
+            assertThrows(IllegalArgumentException.class, () -> client.calculateHsTariff(Map.of("hs_code", "8517", "cif_value", 100, "vat_rate_pct", -1)), "calc vat < 0");
+            assertThrows(IllegalArgumentException.class, () -> client.calculateHsTariff(Map.of("hs_code", "8517", "cif_value", 100, "vat_rate_pct", 101)), "calc vat > 100");
+            assertThrows(IllegalArgumentException.class, () -> client.calculateHsTariff(Map.of("hs_code", "8517", "cif_value", 100, "sct_rate_pct", -1)), "calc sct < 0");
+            assertThrows(IllegalArgumentException.class, () -> client.calculateHsTariff(Map.of("hs_code", "8517", "cif_value", 100, "sct_rate_pct", 501)), "calc sct > 500");
+            assertThrows(IllegalArgumentException.class, () -> client.calculateHsTariff(Map.of("hs_code", "8517", "cif_value", 100, "as_of", "2026-13-01")), "calc bad as_of");
+        } finally {
+            restServer.stop(0);
+        }
+
+        // 4. Loopback MCP tests
+        List<String> calledTools = Collections.synchronizedList(new ArrayList<>());
+        HttpServer mcpServer = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+        mcpServer.createContext("/mcp/law", ex -> {
+            String reqBody = new String(ex.getRequestBody().readAllBytes(), StandardCharsets.UTF_8);
+            Map<String, Object> rpc = Json.parseObject(reqBody);
+            String method = Json.asString(rpc.get("method"));
+            Object id = rpc.get("id");
+            if ("initialize".equals(method)) {
+                ex.getResponseHeaders().add("Mcp-Session-Id", "sess-hs-java");
+                sendJson(ex, 200, Json.stringify(Map.of("jsonrpc", "2.0", "id", id, "result", Map.of("protocolVersion", "2025-03-26", "capabilities", Map.of()))));
+                return;
+            }
+            if ("notifications/initialized".equals(method)) {
+                ex.sendResponseHeaders(202, -1);
+                ex.close();
+                return;
+            }
+            if ("tools/call".equals(method)) {
+                Map<String, Object> params = Json.asObject(rpc.get("params"));
+                String toolName = Json.asString(params.get("name"));
+                calledTools.add(toolName);
+                String sc = "search_hs_codes".equals(toolName) ? searchJson : detailJson;
+                sendJson(ex, 200, "{\"jsonrpc\":\"2.0\",\"id\":" + id + ",\"result\":{\"content\":[{\"type\":\"text\",\"text\":\"ok\"}],\"structuredContent\":" + sc + ",\"isError\":false}}");
+                return;
+            }
+            sendJson(ex, 400, "{\"jsonrpc\":\"2.0\",\"id\":0,\"error\":{\"code\":-32601,\"message\":\"unknown\"}}");
+        });
+        mcpServer.start();
+        try {
+            String endpoint = "http://127.0.0.1:" + mcpServer.getAddress().getPort() + "/mcp/law";
+            DosLawMcpClient mcp = DosLawMcpClient.builder("dos_sk_hs_mcp")
+                .endpoint(endpoint)
+                .maxRetries(0)
+                .build();
+            mcp.initialize();
+
+            DosLawMcpClient.ToolCallResult mcpSearch = mcp.searchHsCodes(Map.of("q", "dien thoai", "chapter", "85", "level", 8));
+            assertEquals(1, Json.asInt(mcpSearch.structuredContent().get("total")), "MCP search_hs_codes total");
+
+            DosLawMcpClient.ToolCallResult mcpTariff = mcp.getHsTariff("8517.13.00", "EVFTA", "2026-12-20");
+            assertEquals("85171300", mcpTariff.structuredContent().get("code"), "MCP get_hs_tariff code");
+            assertEquals(List.of("search_hs_codes", "get_hs_tariff"), calledTools, "MCP HS tools called");
+
+            assertThrows(IllegalArgumentException.class, () -> mcp.searchHsCodes(Map.of("chapter", "AB")), "MCP search_hs_codes bad chapter");
+            assertThrows(IllegalArgumentException.class, () -> mcp.getHsTariff("../8517"), "MCP get_hs_tariff bad code");
+            assertThrows(IllegalArgumentException.class, () -> mcp.getHsTariff(Map.of("hs_code", "8517", "cif_value", 100, "currency", "USD")), "MCP get_hs_tariff USD missing rate");
+        } finally {
+            mcpServer.stop(0);
         }
     }
 

@@ -337,6 +337,63 @@ public final class LawConstants {
         "html"
     );
 
+    /** All 21 canonical Vietnam HS tariff regime codes in exact schema order. */
+    public static final List<String> HS_TARIFF_REGIMES = List.of(
+        "MFN",
+        "NORMAL",
+        "EXPORT",
+        "VAT",
+        "SCT",
+        "ATIGA",
+        "ACFTA",
+        "AJCEP",
+        "VJEPA",
+        "AKFTA",
+        "AANZFTA",
+        "AIFTA",
+        "VKFTA",
+        "VCFTA",
+        "VN_EAEU",
+        "CPTPP",
+        "EVFTA",
+        "UKVFTA",
+        "RCEP",
+        "AHKFTA",
+        "VIFTA"
+    );
+
+    /** All 16 preferential FTA tariff regime codes (excludes MFN, NORMAL, EXPORT, VAT, SCT). */
+    public static final List<String> HS_FTA_REGIMES = List.of(
+        "ATIGA",
+        "ACFTA",
+        "AJCEP",
+        "VJEPA",
+        "AKFTA",
+        "AANZFTA",
+        "AIFTA",
+        "VKFTA",
+        "VCFTA",
+        "VN_EAEU",
+        "CPTPP",
+        "EVFTA",
+        "UKVFTA",
+        "RCEP",
+        "AHKFTA",
+        "VIFTA"
+    );
+
+    /** All 4 canonical Vietnam HS nomenclature hierarchy levels (2, 4, 6, 8 digits). */
+    public static final List<Integer> HS_CODE_LEVELS = List.of(2, 4, 6, 8);
+
+    /** All 2 supported CIF valuation currencies for HS tariff calculation. */
+    public static final List<String> HS_TARIFF_CURRENCIES = List.of("VND", "USD");
+
+    /** Canonical MCP tool names for HS code & FTA tariff lookups. */
+    public static final List<String> HS_MCP_TOOL_NAMES = List.of(
+        "search_hs_codes",
+        "get_hs_tariff"
+    );
+
     /** All 18 canonical MCP tool names in exact {@code mcp/tools.json} order. */
     public static final List<String> CANONICAL_MCP_TOOLS = List.of(
         "search_laws",
@@ -377,4 +434,8 @@ public final class LawConstants {
     public static final Set<String> TEMPLATE_FILE_TYPE_SET = Set.copyOf(TEMPLATE_FILE_TYPES);
     public static final Set<String> TEMPLATE_LANGUAGE_SET = Set.copyOf(TEMPLATE_LANGUAGES);
     public static final Set<String> CURATED_CONTRACT_CATEGORY_SET = Set.copyOf(CURATED_CONTRACT_CATEGORIES);
+    public static final Set<String> HS_TARIFF_REGIME_SET = Set.copyOf(HS_TARIFF_REGIMES);
+    public static final Set<String> HS_FTA_REGIME_SET = Set.copyOf(HS_FTA_REGIMES);
+    public static final Set<Integer> HS_CODE_LEVEL_SET = Set.copyOf(HS_CODE_LEVELS);
+    public static final Set<String> HS_TARIFF_CURRENCY_SET = Set.copyOf(HS_TARIFF_CURRENCIES);
 }

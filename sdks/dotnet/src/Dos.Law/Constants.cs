@@ -435,6 +435,70 @@ public static class LawConstants
         TemplateFileType.Pdf,
         TemplateFileType.Html,
     ]);
+
+    /// <summary>All 21 canonical Vietnam HS tariff regime codes in exact schema order.</summary>
+    public static IReadOnlyList<string> HsTariffRegimes { get; } = Array.AsReadOnly(
+    [
+        HsTariffRegime.Mfn,
+        HsTariffRegime.Normal,
+        HsTariffRegime.Export,
+        HsTariffRegime.Vat,
+        HsTariffRegime.Sct,
+        HsTariffRegime.Atiga,
+        HsTariffRegime.Acfta,
+        HsTariffRegime.Ajcep,
+        HsTariffRegime.Vjepa,
+        HsTariffRegime.Akfta,
+        HsTariffRegime.Aanzfta,
+        HsTariffRegime.Aifta,
+        HsTariffRegime.Vkfta,
+        HsTariffRegime.Vcfta,
+        HsTariffRegime.VnEaeu,
+        HsTariffRegime.Cptpp,
+        HsTariffRegime.Evfta,
+        HsTariffRegime.Ukvfta,
+        HsTariffRegime.Rcep,
+        HsTariffRegime.Ahkfta,
+        HsTariffRegime.Vifta,
+    ]);
+
+    /// <summary>All 16 preferential FTA tariff regime codes (excludes MFN, NORMAL, EXPORT, VAT, SCT).</summary>
+    public static IReadOnlyList<string> HsFtaRegimes { get; } = Array.AsReadOnly(
+    [
+        HsTariffRegime.Atiga,
+        HsTariffRegime.Acfta,
+        HsTariffRegime.Ajcep,
+        HsTariffRegime.Vjepa,
+        HsTariffRegime.Akfta,
+        HsTariffRegime.Aanzfta,
+        HsTariffRegime.Aifta,
+        HsTariffRegime.Vkfta,
+        HsTariffRegime.Vcfta,
+        HsTariffRegime.VnEaeu,
+        HsTariffRegime.Cptpp,
+        HsTariffRegime.Evfta,
+        HsTariffRegime.Ukvfta,
+        HsTariffRegime.Rcep,
+        HsTariffRegime.Ahkfta,
+        HsTariffRegime.Vifta,
+    ]);
+
+    /// <summary>All 4 canonical Vietnam HS nomenclature hierarchy levels (2, 4, 6, 8 digits).</summary>
+    public static IReadOnlyList<int> HsCodeLevels { get; } = Array.AsReadOnly([2, 4, 6, 8]);
+
+    /// <summary>All 2 supported CIF valuation currencies for HS tariff calculation.</summary>
+    public static IReadOnlyList<string> HsTariffCurrencies { get; } = Array.AsReadOnly(
+    [
+        HsTariffCurrency.Vnd,
+        HsTariffCurrency.Usd,
+    ]);
+
+    /// <summary>Canonical MCP tool names for HS code &amp; FTA tariff lookups.</summary>
+    public static IReadOnlyList<string> HsMcpToolNames { get; } = Array.AsReadOnly(
+    [
+        "search_hs_codes",
+        "get_hs_tariff",
+    ]);
 }
 
 /// <summary>Canonical DOS Legal API error code constants.</summary>
@@ -1532,4 +1596,81 @@ public static class TemplateFileType
 
     /// <summary>HTML web form (<c>html</c>).</summary>
     public const string Html = "html";
+}
+
+/// <summary>Canonical Vietnam HS tariff regime code constants (21 values).</summary>
+public static class HsTariffRegime
+{
+    /// <summary>Most-Favored-Nation import tariff (<c>MFN</c>).</summary>
+    public const string Mfn = "MFN";
+
+    /// <summary>Normal import tariff (<c>NORMAL</c>).</summary>
+    public const string Normal = "NORMAL";
+
+    /// <summary>Export tariff (<c>EXPORT</c>).</summary>
+    public const string Export = "EXPORT";
+
+    /// <summary>Value-Added Tax (<c>VAT</c>).</summary>
+    public const string Vat = "VAT";
+
+    /// <summary>Special Consumption Tax (<c>SCT</c>).</summary>
+    public const string Sct = "SCT";
+
+    /// <summary>ASEAN Trade in Goods Agreement (<c>ATIGA</c>).</summary>
+    public const string Atiga = "ATIGA";
+
+    /// <summary>ASEAN–China FTA (<c>ACFTA</c>).</summary>
+    public const string Acfta = "ACFTA";
+
+    /// <summary>ASEAN–Japan Comprehensive Economic Partnership (<c>AJCEP</c>).</summary>
+    public const string Ajcep = "AJCEP";
+
+    /// <summary>Vietnam–Japan Economic Partnership Agreement (<c>VJEPA</c>).</summary>
+    public const string Vjepa = "VJEPA";
+
+    /// <summary>ASEAN–Korea FTA (<c>AKFTA</c>).</summary>
+    public const string Akfta = "AKFTA";
+
+    /// <summary>ASEAN–Australia–New Zealand FTA (<c>AANZFTA</c>).</summary>
+    public const string Aanzfta = "AANZFTA";
+
+    /// <summary>ASEAN–India FTA (<c>AIFTA</c>).</summary>
+    public const string Aifta = "AIFTA";
+
+    /// <summary>Vietnam–Korea FTA (<c>VKFTA</c>).</summary>
+    public const string Vkfta = "VKFTA";
+
+    /// <summary>Vietnam–Chile FTA (<c>VCFTA</c>).</summary>
+    public const string Vcfta = "VCFTA";
+
+    /// <summary>Vietnam–Eurasian Economic Union FTA (<c>VN_EAEU</c>).</summary>
+    public const string VnEaeu = "VN_EAEU";
+
+    /// <summary>Comprehensive and Progressive Agreement for Trans-Pacific Partnership (<c>CPTPP</c>).</summary>
+    public const string Cptpp = "CPTPP";
+
+    /// <summary>EU–Vietnam FTA (<c>EVFTA</c>).</summary>
+    public const string Evfta = "EVFTA";
+
+    /// <summary>UK–Vietnam FTA (<c>UKVFTA</c>).</summary>
+    public const string Ukvfta = "UKVFTA";
+
+    /// <summary>Regional Comprehensive Economic Partnership (<c>RCEP</c>).</summary>
+    public const string Rcep = "RCEP";
+
+    /// <summary>ASEAN–Hong Kong FTA (<c>AHKFTA</c>).</summary>
+    public const string Ahkfta = "AHKFTA";
+
+    /// <summary>Vietnam–Israel FTA (<c>VIFTA</c>).</summary>
+    public const string Vifta = "VIFTA";
+}
+
+/// <summary>Canonical CIF valuation currency constants for HS tariff calculation (2 values).</summary>
+public static class HsTariffCurrency
+{
+    /// <summary>Vietnamese Dong (<c>VND</c>).</summary>
+    public const string Vnd = "VND";
+
+    /// <summary>United States Dollar (<c>USD</c>).</summary>
+    public const string Usd = "USD";
 }

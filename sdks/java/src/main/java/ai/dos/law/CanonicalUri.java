@@ -371,6 +371,135 @@ public final class CanonicalUri {
     }
 
     /**
+     * Normalizes a raw Vietnam HS code input (e.g., {@code "8517.13.00"} or {@code "8517 13 00"})
+     * into a canonical 2-, 4-, 6-, or 8-digit ASCII string ({@code "85171300"}).
+     * Rejects empty strings, control characters, Unicode digits, letters, slashes, or invalid lengths.
+     *
+     * @param raw raw HS code input (may be {@code null})
+     * @return normalized ASCII digit string of length 2, 4, 6, or 8, or {@code null} if invalid
+     */
+    public static String normalizeHsCodeInput(String raw) {
+        if (raw == null) {
+            return null;
+        }
+        for (int i = 0; i < raw.length(); i++) {
+            char ch = raw.charAt(i);
+            if (ch < 0x20 || ch == 0x7F) {
+                return null;
+            }
+        }
+        String trimmed = raw.strip();
+        if (trimmed.isEmpty()) {
+            return null;
+        }
+        StringBuilder sb = new StringBuilder(trimmed.length());
+        for (int i = 0; i < trimmed.length(); i++) {
+            char ch = trimmed.charAt(i);
+            if (ch >= '0' && ch <= '9') {
+                sb.append(ch);
+            } else if (ch == '.' || ch == ' ') {
+                continue;
+            } else {
+                return null;
+            }
+        }
+        int len = sb.length();
+        return (len == 2 || len == 4 || len == 6 || len == 8) ? sb.toString() : null;
+    }
+
+    /**
+     * Reports whether {@code regime} is one of the 16 preferential FTA tariff regime codes
+     * (excludes {@code MFN}, {@code NORMAL}, {@code EXPORT}, {@code VAT}, and {@code SCT}).
+     */
+    public static boolean isHsFtaRegime(String regime) {
+        return regime != null && LawConstants.HS_FTA_REGIME_SET.contains(regime.strip());
+    }
+
+    /**
+     * Reports whether {@code raw} normalizes to a valid 2-, 4-, 6-, or 8-digit Vietnam HS code.
+     */
+    public static boolean isValidHsCode(String raw) {
+        return normalizeHsCodeInput(raw) != null;
+    }
+
+    /**
+     * Reports whether {@code chapter} is a valid 2-digit ASCII HS chapter code ({@code ^[0-9]{2}$}).
+     */
+    public static boolean isValidHsChapter(String chapter) {
+        if (chapter == null) {
+            return false;
+        }
+        for (int i = 0; i < chapter.length(); i++) {
+            char ch = chapter.charAt(i);
+            if (ch < 0x20 || ch == 0x7F) {
+                return false;
+            }
+        }
+        String trimmed = chapter.strip();
+        return trimmed.length() == 2
+            && trimmed.charAt(0) >= '0' && trimmed.charAt(0) <= '9'
+            && trimmed.charAt(1) >= '0' && trimmed.charAt(1) <= '9';
+    }
+
+    /**
+     * Reports whether {@code rawUrl} is a safe strict {@code https://} HS tariff source URL
+     * (rejects {@code http://}, {@code javascript:}, embedded credentials/userinfo, control chars, and whitespace).
+     */
+    public static boolean isSafeHsSourceUrl(String rawUrl) {
+        if (rawUrl == null) {
+            return false;
+        }
+        String trimmed = rawUrl.strip();
+        if (trimmed.isEmpty() || trimmed.length() > 2048) {
+            return false;
+        }
+        for (int i = 0; i < trimmed.length(); i++) {
+            char ch = trimmed.charAt(i);
+            if (ch <= 0x20 || ch == 0x7F || ch == '\\' || Character.isWhitespace(ch)) {
+                return false;
+            }
+        }
+        URI parsed;
+        try {
+            parsed = URI.create(trimmed);
+        } catch (IllegalArgumentException ex) {
+            return false;
+        }
+        if (!"https".equalsIgnoreCase(parsed.getScheme())) {
+            return false;
+        }
+        if (parsed.getRawUserInfo() != null && !parsed.getRawUserInfo().isEmpty()) {
+            return false;
+        }
+        String rawAuthority = parsed.getRawAuthority();
+        if (rawAuthority == null || rawAuthority.isEmpty() || rawAuthority.indexOf('@') >= 0) {
+            return false;
+        }
+        int colonIdx = rawAuthority.lastIndexOf(':');
+        int closeBracketIdx = rawAuthority.lastIndexOf(']');
+        if (colonIdx > closeBracketIdx) {
+            String rawPort = rawAuthority.substring(colonIdx + 1);
+            if (rawPort.isEmpty()) {
+                return false;
+            }
+            try {
+                int portNum = Integer.parseInt(rawPort);
+                if (portNum < 1 || portNum > 65535) {
+                    return false;
+                }
+            } catch (NumberFormatException ex) {
+                return false;
+            }
+        }
+        String host = parsed.getHost();
+        if (host == null || host.isEmpty()) {
+            return false;
+        }
+        int port = parsed.getPort();
+        return port == -1 || (port >= 1 && port <= 65535);
+    }
+
+    /**
      * Constructs and validates a Canonical document URI from its components.
      */
     public static String buildDocumentUri(String docType, int year, String normalizedNumber) {

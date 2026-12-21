@@ -101,6 +101,15 @@ internal static partial class LawClientShared
     private static readonly FrozenSet<string> TemplateStatusFilterSet =
         LawConstants.TemplateStatusFilters.ToFrozenSet(StringComparer.Ordinal);
 
+    private static readonly FrozenSet<string> HsTariffRegimeSet =
+        LawConstants.HsTariffRegimes.ToFrozenSet(StringComparer.Ordinal);
+
+    private static readonly FrozenSet<int> HsCodeLevelSet =
+        LawConstants.HsCodeLevels.ToFrozenSet();
+
+    private static readonly FrozenSet<string> HsTariffCurrencySet =
+        LawConstants.HsTariffCurrencies.ToFrozenSet(StringComparer.Ordinal);
+
     internal const int MaxCaseLawQueryChars = 300;
     internal const int MinCaseLawYear = 2000;
     internal const int MaxCaseLawYear = 2100;
@@ -115,6 +124,16 @@ internal static partial class LawClientShared
     internal const int MaxTemplatePage = 1000;
     internal const int MinTemplateLimit = 1;
     internal const int MaxTemplateLimit = 100;
+
+    internal const int MaxHsQueryChars = 200;
+    internal const int MinHsPage = 1;
+    internal const int MaxHsPage = 200;
+    internal const int MinHsLimit = 1;
+    internal const int MaxHsLimit = 50;
+    internal const double MaxHsCifValue = 1e15;
+    internal const double MaxHsExchangeRateVnd = 1e9;
+    internal const double MaxHsVatRatePct = 100.0;
+    internal const double MaxHsSctRatePct = 500.0;
 
     internal static string? TrimToNull(string? value)
     {
@@ -1159,6 +1178,308 @@ internal static partial class LawClientShared
         };
     }
 
+    internal static string ValidateHsCode(string? raw, string paramName)
+    {
+        var normalized = CanonicalUri.NormalizeHsCodeInput(raw);
+        if (normalized is null)
+        {
+            throw new ArgumentException(
+                "doslaw: invalid HS code (must normalize to 2, 4, 6, or 8 ASCII digits; only digits, dots, and ASCII spaces allowed).",
+                paramName);
+        }
+
+        return normalized;
+    }
+
+    internal static string ValidateHsChapter(string? chapter, string paramName)
+    {
+        if (!CanonicalUri.IsValidHsChapter(chapter))
+        {
+            throw new ArgumentException(
+                "doslaw: invalid HS chapter (must be exactly 2 ASCII digits matching ^[0-9]{2}$).",
+                paramName);
+        }
+
+        return chapter!.Trim();
+    }
+
+    internal static int ValidateHsLevel(int level, string paramName)
+    {
+        if (!HsCodeLevelSet.Contains(level))
+        {
+            throw new ArgumentOutOfRangeException(
+                paramName,
+                $"doslaw: invalid HS level '{level}' (must be 2, 4, 6, or 8).");
+        }
+
+        return level;
+    }
+
+    internal static string ValidateHsRegime(string? regime, string paramName)
+    {
+        var clean = TrimToNull(regime);
+        if (clean is null || !HsTariffRegimeSet.Contains(clean))
+        {
+            throw new ArgumentException(
+                $"doslaw: invalid HS tariff regime '{regime}'.",
+                paramName);
+        }
+
+        return clean;
+    }
+
+    internal static string ValidateHsCurrency(string? currency, string paramName)
+    {
+        var clean = TrimToNull(currency);
+        if (clean is null || !HsTariffCurrencySet.Contains(clean))
+        {
+            throw new ArgumentException(
+                $"doslaw: invalid HS tariff currency '{currency}' (must be VND or USD).",
+                paramName);
+        }
+
+        return clean;
+    }
+
+    internal static HsCodeSearchQuery BuildHsCodeSearchPayload(HsCodeSearchQuery? req)
+    {
+        if (req is null)
+        {
+            return new HsCodeSearchQuery();
+        }
+
+        var cleanQ = TrimToNull(req.Q);
+        if (cleanQ is not null && cleanQ.Length > MaxHsQueryChars)
+        {
+            throw new ArgumentException(
+                $"doslaw: q must be at most {MaxHsQueryChars} characters.",
+                nameof(req));
+        }
+
+        string? cleanChapter = null;
+        if (TrimToNull(req.Chapter) is not null)
+        {
+            cleanChapter = ValidateHsChapter(req.Chapter, nameof(req));
+        }
+
+        int? cleanLevel = null;
+        if (req.Level is { } level)
+        {
+            cleanLevel = ValidateHsLevel(level, nameof(req));
+        }
+
+        string? cleanRegime = null;
+        if (TrimToNull(req.Regime) is not null)
+        {
+            cleanRegime = ValidateHsRegime(req.Regime, nameof(req));
+        }
+
+        string? cleanAsOf = null;
+        if (TrimToNull(req.AsOf) is { } asOf)
+        {
+            cleanAsOf = ValidateIsoDate(asOf, nameof(req), "as_of");
+        }
+
+        if (req.Page is { } page && (page < MinHsPage || page > MaxHsPage))
+        {
+            throw new ArgumentOutOfRangeException(
+                nameof(req),
+                $"doslaw: page must be between {MinHsPage} and {MaxHsPage}.");
+        }
+
+        if (req.Limit is { } limit && (limit < MinHsLimit || limit > MaxHsLimit))
+        {
+            throw new ArgumentOutOfRangeException(
+                nameof(req),
+                $"doslaw: limit must be between {MinHsLimit} and {MaxHsLimit}.");
+        }
+
+        return new HsCodeSearchQuery
+        {
+            Q = cleanQ,
+            Chapter = cleanChapter,
+            Level = cleanLevel,
+            Regime = cleanRegime,
+            AsOf = cleanAsOf,
+            Page = req.Page,
+            Limit = req.Limit,
+        };
+    }
+
+    internal static SearchHsCodesMcpInput BuildSearchHsCodesMcpPayload(SearchHsCodesMcpInput? req)
+    {
+        if (req is null)
+        {
+            return new SearchHsCodesMcpInput();
+        }
+
+        var normalized = BuildHsCodeSearchPayload(new HsCodeSearchQuery
+        {
+            Q = req.Q,
+            Chapter = req.Chapter,
+            Level = req.Level,
+            Regime = req.Regime,
+            AsOf = req.AsOf,
+            Page = req.Page,
+            Limit = req.Limit,
+        });
+
+        return new SearchHsCodesMcpInput
+        {
+            Q = normalized.Q,
+            Chapter = normalized.Chapter,
+            Level = normalized.Level,
+            Regime = normalized.Regime,
+            AsOf = normalized.AsOf,
+            Page = normalized.Page,
+            Limit = normalized.Limit,
+        };
+    }
+
+    internal static HsTariffCalculateRequest BuildHsTariffCalculatePayload(HsTariffCalculateRequest? req)
+    {
+        ArgumentNullException.ThrowIfNull(req);
+
+        var cleanCode = ValidateHsCode(req.HsCode, nameof(req));
+
+        if (!double.IsFinite(req.CifValue) || req.CifValue <= 0 || req.CifValue > MaxHsCifValue)
+        {
+            throw new ArgumentOutOfRangeException(
+                nameof(req),
+                $"doslaw: cif_value must be a finite number > 0 and <= {MaxHsCifValue:G}.");
+        }
+
+        var cleanCurrency = TrimToNull(req.Currency) is null
+            ? HsTariffCurrency.Vnd
+            : ValidateHsCurrency(req.Currency, nameof(req));
+
+        if (req.ExchangeRateVnd is { } rate)
+        {
+            if (!double.IsFinite(rate) || rate <= 0 || rate > MaxHsExchangeRateVnd)
+            {
+                throw new ArgumentOutOfRangeException(
+                    nameof(req),
+                    $"doslaw: exchange_rate_vnd must be a finite number > 0 and <= {MaxHsExchangeRateVnd:G}.");
+            }
+        }
+        else if (string.Equals(cleanCurrency, HsTariffCurrency.Usd, StringComparison.Ordinal))
+        {
+            throw new ArgumentException(
+                "doslaw: exchange_rate_vnd is required when currency is 'USD'.",
+                nameof(req));
+        }
+
+        var cleanRegime = TrimToNull(req.Regime) is null
+            ? HsTariffRegime.Mfn
+            : ValidateHsRegime(req.Regime, nameof(req));
+
+        if (req.VatRatePct is { } vat && (!double.IsFinite(vat) || vat < 0 || vat > MaxHsVatRatePct))
+        {
+            throw new ArgumentOutOfRangeException(
+                nameof(req),
+                $"doslaw: vat_rate_pct must be a finite number between 0 and {MaxHsVatRatePct:G}.");
+        }
+
+        if (req.SctRatePct is { } sct && (!double.IsFinite(sct) || sct < 0 || sct > MaxHsSctRatePct))
+        {
+            throw new ArgumentOutOfRangeException(
+                nameof(req),
+                $"doslaw: sct_rate_pct must be a finite number between 0 and {MaxHsSctRatePct:G}.");
+        }
+
+        string? cleanAsOf = null;
+        if (TrimToNull(req.AsOf) is { } asOf)
+        {
+            cleanAsOf = ValidateIsoDate(asOf, nameof(req), "as_of");
+        }
+
+        return new HsTariffCalculateRequest
+        {
+            HsCode = cleanCode,
+            CifValue = req.CifValue,
+            Currency = cleanCurrency,
+            ExchangeRateVnd = req.ExchangeRateVnd,
+            Regime = cleanRegime,
+            VatRatePct = req.VatRatePct,
+            SctRatePct = req.SctRatePct,
+            AsOf = cleanAsOf,
+        };
+    }
+
+    internal static GetHsTariffMcpInput BuildGetHsTariffMcpPayload(GetHsTariffMcpInput? req)
+    {
+        ArgumentNullException.ThrowIfNull(req);
+
+        var cleanCode = ValidateHsCode(req.HsCode, nameof(req));
+
+        string? cleanRegime = null;
+        if (TrimToNull(req.Regime) is not null)
+        {
+            cleanRegime = ValidateHsRegime(req.Regime, nameof(req));
+        }
+
+        string? cleanAsOf = null;
+        if (TrimToNull(req.AsOf) is { } asOf)
+        {
+            cleanAsOf = ValidateIsoDate(asOf, nameof(req), "as_of");
+        }
+
+        if (req.CifValue is { } cif && (!double.IsFinite(cif) || cif <= 0 || cif > MaxHsCifValue))
+        {
+            throw new ArgumentOutOfRangeException(
+                nameof(req),
+                $"doslaw: cif_value must be a finite number > 0 and <= {MaxHsCifValue:G}.");
+        }
+
+        string? cleanCurrency = null;
+        if (TrimToNull(req.Currency) is not null)
+        {
+            cleanCurrency = ValidateHsCurrency(req.Currency, nameof(req));
+        }
+
+        if (req.ExchangeRateVnd is { } rate)
+        {
+            if (!double.IsFinite(rate) || rate <= 0 || rate > MaxHsExchangeRateVnd)
+            {
+                throw new ArgumentOutOfRangeException(
+                    nameof(req),
+                    $"doslaw: exchange_rate_vnd must be a finite number > 0 and <= {MaxHsExchangeRateVnd:G}.");
+            }
+        }
+        else if (req.CifValue.HasValue && string.Equals(cleanCurrency, HsTariffCurrency.Usd, StringComparison.Ordinal))
+        {
+            throw new ArgumentException(
+                "doslaw: exchange_rate_vnd is required when currency is 'USD'.",
+                nameof(req));
+        }
+
+        if (req.VatRatePct is { } vat && (!double.IsFinite(vat) || vat < 0 || vat > MaxHsVatRatePct))
+        {
+            throw new ArgumentOutOfRangeException(
+                nameof(req),
+                $"doslaw: vat_rate_pct must be a finite number between 0 and {MaxHsVatRatePct:G}.");
+        }
+
+        if (req.SctRatePct is { } sct && (!double.IsFinite(sct) || sct < 0 || sct > MaxHsSctRatePct))
+        {
+            throw new ArgumentOutOfRangeException(
+                nameof(req),
+                $"doslaw: sct_rate_pct must be a finite number between 0 and {MaxHsSctRatePct:G}.");
+        }
+
+        return new GetHsTariffMcpInput
+        {
+            HsCode = cleanCode,
+            Regime = cleanRegime,
+            AsOf = cleanAsOf,
+            CifValue = req.CifValue,
+            Currency = cleanCurrency,
+            ExchangeRateVnd = req.ExchangeRateVnd,
+            VatRatePct = req.VatRatePct,
+            SctRatePct = req.SctRatePct,
+        };
+    }
+
     internal static ByteArrayContent CreateJsonContent<T>(T payload)
     {
         var bytes = JsonSerializer.SerializeToUtf8Bytes(payload, DosLawJson.Options);
@@ -1946,6 +2267,69 @@ public sealed class DosLawClient : IDisposable
         SendAsync<object, JsonElement>(
             HttpMethod.Get, "/openapi.json", null, null, retryable: true, cancellationToken);
 
+    /// <summary>
+    /// Calls <c>GET /hs-codes</c> to search Vietnam HS nomenclature codes (2/4/6/8 digits)
+    /// with MFN and best preferential FTA tariff highlights.
+    /// </summary>
+    public Task<HsCodeSearchResponse> SearchHsCodesAsync(
+        HsCodeSearchQuery? query = null,
+        CancellationToken cancellationToken = default)
+    {
+        var normalized = LawClientShared.BuildHsCodeSearchPayload(query);
+        var queryParams = BuildHsCodeSearchQuery(normalized);
+        return SendAsync<object, HsCodeSearchResponse>(
+            HttpMethod.Get, "/hs-codes", queryParams, null, retryable: true, cancellationToken);
+    }
+
+    /// <summary>
+    /// Calls <c>GET /hs-codes/{code}</c> to fetch full nomenclature breadcrumb, child subheadings,
+    /// and statutory MFN/VAT/SCT/FTA tariff rates for a normalized 2-, 4-, 6-, or 8-digit HS code.
+    /// </summary>
+    public Task<HsCodeDetail> GetHsCodeDetailAsync(
+        string code,
+        string? regime = null,
+        string? asOf = null,
+        CancellationToken cancellationToken = default)
+    {
+        var normalizedCode = LawClientShared.ValidateHsCode(code, nameof(code));
+        List<KeyValuePair<string, string>>? query = null;
+
+        if (LawClientShared.TrimToNull(regime) is not null)
+        {
+            var cleanRegime = LawClientShared.ValidateHsRegime(regime, nameof(regime));
+            query ??= [];
+            query.Add(new("regime", cleanRegime));
+        }
+
+        if (LawClientShared.TrimToNull(asOf) is { } trimmedAsOf)
+        {
+            var cleanAsOf = LawClientShared.ValidateIsoDate(trimmedAsOf, nameof(asOf), "as_of");
+            query ??= [];
+            query.Add(new("as_of", cleanAsOf));
+        }
+
+        return SendAsync<object, HsCodeDetail>(
+            HttpMethod.Get,
+            "/hs-codes/" + Uri.EscapeDataString(normalizedCode),
+            query,
+            null,
+            retryable: true,
+            cancellationToken);
+    }
+
+    /// <summary>
+    /// Calls <c>POST /hs-codes/calculate</c> for deterministic Vietnam import duty, SCT, VAT,
+    /// and landed cost estimation under MFN or preferential FTA tariff regimes.
+    /// </summary>
+    public Task<HsTariffCalculateResponse> CalculateHsTariffAsync(
+        HsTariffCalculateRequest request,
+        CancellationToken cancellationToken = default)
+    {
+        var payload = LawClientShared.BuildHsTariffCalculatePayload(request);
+        return SendAsync<HsTariffCalculateRequest, HsTariffCalculateResponse>(
+            HttpMethod.Post, "/hs-codes/calculate", null, payload, retryable: true, cancellationToken);
+    }
+
     /// <inheritdoc />
     public void Dispose()
     {
@@ -2125,6 +2509,47 @@ public sealed class DosLawClient : IDisposable
         if (req.AsOfDate is not null)
         {
             query.Add(new("as_of_date", req.AsOfDate));
+        }
+
+        if (req.Page.HasValue)
+        {
+            query.Add(new("page", req.Page.Value.ToString(CultureInfo.InvariantCulture)));
+        }
+
+        if (req.Limit.HasValue)
+        {
+            query.Add(new("limit", req.Limit.Value.ToString(CultureInfo.InvariantCulture)));
+        }
+
+        return query.Count > 0 ? query : null;
+    }
+
+    private static List<KeyValuePair<string, string>>? BuildHsCodeSearchQuery(HsCodeSearchQuery req)
+    {
+        var query = new List<KeyValuePair<string, string>>();
+        if (req.Q is not null)
+        {
+            query.Add(new("q", req.Q));
+        }
+
+        if (req.Chapter is not null)
+        {
+            query.Add(new("chapter", req.Chapter));
+        }
+
+        if (req.Level.HasValue)
+        {
+            query.Add(new("level", req.Level.Value.ToString(CultureInfo.InvariantCulture)));
+        }
+
+        if (req.Regime is not null)
+        {
+            query.Add(new("regime", req.Regime));
+        }
+
+        if (req.AsOf is not null)
+        {
+            query.Add(new("as_of", req.AsOf));
         }
 
         if (req.Page.HasValue)

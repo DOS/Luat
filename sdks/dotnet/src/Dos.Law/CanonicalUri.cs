@@ -73,6 +73,9 @@ public static partial class CanonicalUri
     private static readonly FrozenSet<string> DocTypeSet =
         LawConstants.DocTypes.ToFrozenSet(StringComparer.Ordinal);
 
+    private static readonly FrozenSet<string> HsFtaRegimeSet =
+        LawConstants.HsFtaRegimes.ToFrozenSet(StringComparer.Ordinal);
+
     private static readonly FrozenDictionary<string, string> SegmentToNodeType =
         new Dictionary<string, string>(StringComparer.Ordinal)
         {
@@ -416,6 +419,161 @@ public static partial class CanonicalUri
         }
 
         return trimmed;
+    }
+
+    /// <summary>
+    /// Normalizes a raw Vietnam HS code input (e.g., <c>"8517.13.00"</c> or <c>"8517 13 00"</c>)
+    /// into a canonical 2-, 4-, 6-, or 8-digit ASCII string (<c>"85171300"</c>).
+    /// Rejects empty strings, control characters, Unicode digits, letters, slashes, or invalid lengths.
+    /// </summary>
+    /// <param name="raw">Raw HS code input (may be <see langword="null"/>).</param>
+    /// <returns>Normalized ASCII digit string of length 2, 4, 6, or 8, or <see langword="null"/> if invalid.</returns>
+    public static string? NormalizeHsCodeInput(string? raw)
+    {
+        if (raw is null)
+        {
+            return null;
+        }
+
+        foreach (var ch in raw)
+        {
+            if (ch < 0x20 || ch == 0x7F)
+            {
+                return null;
+            }
+        }
+
+        var trimmed = raw.Trim();
+        if (trimmed.Length == 0)
+        {
+            return null;
+        }
+
+        var sb = new StringBuilder(trimmed.Length);
+        foreach (var ch in trimmed)
+        {
+            if (ch is >= '0' and <= '9')
+            {
+                sb.Append(ch);
+            }
+            else if (ch is '.' or ' ')
+            {
+                continue;
+            }
+            else
+            {
+                return null;
+            }
+        }
+
+        return sb.Length is 2 or 4 or 6 or 8 ? sb.ToString() : null;
+    }
+
+    /// <summary>
+    /// Reports whether <paramref name="regime"/> is one of the 16 preferential FTA tariff regime codes
+    /// (excludes <c>MFN</c>, <c>NORMAL</c>, <c>EXPORT</c>, <c>VAT</c>, and <c>SCT</c>).
+    /// </summary>
+    public static bool IsHsFtaRegime(string? regime) =>
+        regime is not null && HsFtaRegimeSet.Contains(regime.Trim());
+
+    /// <summary>
+    /// Reports whether <paramref name="raw"/> normalizes to a valid 2-, 4-, 6-, or 8-digit Vietnam HS code.
+    /// </summary>
+    public static bool IsValidHsCode(string? raw) =>
+        NormalizeHsCodeInput(raw) is not null;
+
+    /// <summary>
+    /// Reports whether <paramref name="chapter"/> is a valid 2-digit ASCII HS chapter code (<c>^[0-9]{2}$</c>).
+    /// </summary>
+    public static bool IsValidHsChapter(string? chapter)
+    {
+        if (chapter is null)
+        {
+            return false;
+        }
+
+        foreach (var ch in chapter)
+        {
+            if (ch < 0x20 || ch == 0x7F)
+            {
+                return false;
+            }
+        }
+
+        var trimmed = chapter.Trim();
+        return trimmed.Length == 2 &&
+            trimmed[0] is >= '0' and <= '9' &&
+            trimmed[1] is >= '0' and <= '9';
+    }
+
+    /// <summary>
+    /// Reports whether <paramref name="rawUrl"/> is a safe strict <c>https://</c> HS tariff source URL
+    /// (rejects <c>http://</c>, <c>javascript:</c>, embedded credentials/userinfo, control chars, and whitespace).
+    /// </summary>
+    public static bool IsSafeHsSourceUrl(string? rawUrl)
+    {
+        if (rawUrl is null)
+        {
+            return false;
+        }
+
+        var trimmed = rawUrl.Trim();
+        if (trimmed.Length is < 1 or > 2048)
+        {
+            return false;
+        }
+
+        foreach (var ch in trimmed)
+        {
+            if (ch <= 0x20 || ch == 0x7F || ch == '\\' || char.IsWhiteSpace(ch))
+            {
+                return false;
+            }
+        }
+
+        if (!Uri.TryCreate(trimmed, UriKind.Absolute, out var parsed))
+        {
+            return false;
+        }
+
+        if (!string.Equals(parsed.Scheme, "https", StringComparison.OrdinalIgnoreCase))
+        {
+            return false;
+        }
+
+        if (!string.IsNullOrEmpty(parsed.UserInfo))
+        {
+            return false;
+        }
+
+        var afterScheme = trimmed.IndexOf("://", StringComparison.Ordinal);
+        if (afterScheme < 0)
+        {
+            return false;
+        }
+
+        var authorityStart = afterScheme + 3;
+        var authorityEnd = trimmed.IndexOfAny(['/', '?', '#'], authorityStart);
+        var rawAuthority = authorityEnd >= 0
+            ? trimmed[authorityStart..authorityEnd]
+            : trimmed[authorityStart..];
+        if (rawAuthority.Length == 0 || rawAuthority.Contains('@'))
+        {
+            return false;
+        }
+
+        var colonIdx = rawAuthority.LastIndexOf(':');
+        var closeBracketIdx = rawAuthority.LastIndexOf(']');
+        if (colonIdx > closeBracketIdx)
+        {
+            var rawPort = rawAuthority[(colonIdx + 1)..];
+            if (rawPort.Length == 0 || !int.TryParse(rawPort, NumberStyles.None, CultureInfo.InvariantCulture, out var portNum) || portNum is < 1 or > 65535)
+            {
+                return false;
+            }
+        }
+
+        return !string.IsNullOrEmpty(parsed.DnsSafeHost) && parsed.Port is >= 1 and <= 65535;
     }
 
     /// <summary>
