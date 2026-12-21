@@ -455,10 +455,12 @@ const expectedTools = [
   "get_template",
   "check_business_risk",
   "check_invoice_vendor_risk",
+  "search_hs_codes",
+  "get_hs_tariff",
 ];
 assert(
-  Array.isArray(mcpManifest.tools) && mcpManifest.tools.length === 18,
-  `mcp/tools.json must define exactly 18 tools, found ${mcpManifest.tools?.length}`
+  Array.isArray(mcpManifest.tools) && mcpManifest.tools.length === 20,
+  `mcp/tools.json must define exactly 20 tools, found ${mcpManifest.tools?.length}`
 );
 const toolNames = (mcpManifest.tools ?? []).map((t) => t.name);
 assert(
@@ -886,6 +888,9 @@ const expectedPaths = [
   "/templates:",
   "/templates/{id}:",
   "/templates/{id}/docx:",
+  "/hs-codes:",
+  "/hs-codes/{code}:",
+  "/hs-codes/calculate:",
 ];
 for (const p of expectedPaths) {
   assert(openapi.includes(p), `docs/openapi-v1.yaml missing path ${p}`);
@@ -1007,12 +1012,41 @@ for (const schemaName of [
   "TemplatesListResponse",
   "TemplateLegalBasis",
   "TemplateDetail",
+  "HsTariffRegime",
+  "HsCodeLevel",
+  "HsTariffCurrency",
+  "HsTariffRate",
+  "HsCodeSummary",
+  "HsCodeSearchResponse",
+  "HsCodeDetail",
+  "HsTariffCalculateRequest",
+  "HsTariffCalculateResponse",
 ]) {
   assert(
     Boolean(oaSchemas[schemaName]),
     `docs/openapi-v1.yaml missing component schema ${schemaName}`
   );
 }
+const openApiHsSearchOp = parsedOpenApi?.paths?.["/hs-codes"]?.get;
+const openApiHsDetailOp = parsedOpenApi?.paths?.["/hs-codes/{code}"]?.get;
+const openApiHsCalcOp = parsedOpenApi?.paths?.["/hs-codes/calculate"]?.post;
+assert(
+  openApiHsSearchOp?.operationId === "searchHsCodes" &&
+    openApiHsDetailOp?.operationId === "getHsCodeDetail" &&
+    openApiHsCalcOp?.operationId === "calculateHsTariff",
+  "docs/openapi-v1.yaml /hs-codes* operations must define operationIds searchHsCodes, getHsCodeDetail, and calculateHsTariff"
+);
+const mcpSearchHsTool = (mcpManifest.tools ?? []).find((t) => t.name === "search_hs_codes");
+const mcpGetHsTool = (mcpManifest.tools ?? []).find((t) => t.name === "get_hs_tariff");
+assert(
+  Array.isArray(mcpSearchHsTool?.inputSchema?.required) &&
+    mcpSearchHsTool.inputSchema.required.includes("query") &&
+    mcpSearchHsTool?.inputSchema?.properties?.regime?.enum?.length === 21 &&
+    Array.isArray(mcpGetHsTool?.inputSchema?.required) &&
+    mcpGetHsTool.inputSchema.required.includes("hs_code") &&
+    mcpGetHsTool?.inputSchema?.properties?.regime?.enum?.length === 21,
+  "mcp/tools.json search_hs_codes and get_hs_tariff must define required inputs and 21-regime enum"
+);
 const openApiDocxOp = parsedOpenApi?.paths?.["/templates/{id}/docx"]?.get;
 assert(
   openApiDocxOp?.operationId === "downloadTemplateDocx" &&
@@ -1785,5 +1819,5 @@ if (errors.length > 0) {
 }
 
 console.log(
-  "All canonical specs, benchmark schema, 18-tool MCP manifest, 13 MCP client configs, 32-route OpenAPI v1, 10 Agent Skills, and Closed-Core boundary checks PASSED."
+  "All canonical specs, benchmark schema, 20-tool MCP manifest, 13 MCP client configs, 35-route OpenAPI v1, 10 Agent Skills, and Closed-Core boundary checks PASSED."
 );

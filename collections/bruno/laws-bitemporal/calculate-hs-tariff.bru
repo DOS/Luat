@@ -1,0 +1,40 @@
+meta {
+  name: Calculate HS Import Duty, SCT & VAT
+  type: http
+  seq: 16
+}
+
+post {
+  url: {{base_url}}/hs-codes/calculate
+  body: json
+  auth: bearer
+}
+
+headers {
+  Content-Type: application/json
+  Accept: application/json
+}
+
+auth:bearer {
+  token: {{api_key}}
+}
+
+body:json {
+  {
+    "hs_code": "09012110",
+    "cif_value": 10000,
+    "currency": "USD",
+    "exchange_rate_vnd": 25500,
+    "regime": "EVFTA",
+    "as_of": "2026-01-01"
+  }
+}
+
+docs {
+  Deterministic Vietnam import duty, SCT, and VAT estimator with statutory Decree provenance
+
+  Calculate deterministic Vietnam import duty, Special Consumption Tax (SCT), VAT, total tax, and landed cost in VND from CIF value, HS code, tariff regime, and point-in-time date, with statutory Decree provenance and C/O form metadata. Free-read tier (AccessFreeRead).
+
+  Operation ID: calculateHsTariff
+  Access: Free & Paid tiers
+}

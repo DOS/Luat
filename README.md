@@ -2,7 +2,7 @@
 
 [![npm @dos.ai/law](https://img.shields.io/npm/v/@dos.ai/law?logo=npm&label=npm%20%40dos.ai%2Flaw&color=0AA06E)](https://www.npmjs.com/package/@dos.ai/law)
 [![PyPI dos-law](https://img.shields.io/pypi/v/dos-law?logo=pypi&logoColor=white&label=PyPI%20dos-law&color=0AA06E)](https://pypi.org/project/dos-law/)
-[![Release v0.33.0](https://img.shields.io/github/v/release/DOS/Luat?label=Release&color=0AA06E)](https://github.com/DOS/Luat/releases/tag/v0.33.0)
+[![Release v0.34.0](https://img.shields.io/github/v/release/DOS/Luat?label=Release&color=0AA06E)](https://github.com/DOS/Luat/releases/tag/v0.34.0)
 [![CI](https://github.com/DOS/Luat/actions/workflows/ci.yml/badge.svg)](https://github.com/DOS/Luat/actions/workflows/ci.yml)
 [![MCP Protocol](https://img.shields.io/badge/MCP-2025--03--26-0AA06E.svg)](./mcp/README.md)
 [![License](https://img.shields.io/badge/License-Apache_2.0-blue.svg)](./LICENSE)
@@ -14,7 +14,7 @@
 - **For Humans — [Luat.app](https://luat.app)** (*Powered by DOS*): Free Vietnamese legal search portal with structured articles, amendment/repeal timelines, version diffs, official source links, and practitioner feedback.
 - **For Developers & AI Agents — [api.dos.ai/v1/law](https://luat.app/api-mcp)** (*Unified DOS Gateway*): Versioned REST API (`https://api.dos.ai/v1/law`, OpenAPI v1, 32 operations), Streamable HTTP MCP Server (`https://api.dos.ai/mcp/law`, `MCP 2025-03-26`, 18 structured tools), and HMAC-SHA256 signed Legal Watch & Business Risk webhooks — **1 unified base domain (`api.dos.ai`) + 1 `dos_sk_...` API key or 1-click `DOS.Me` OAuth 2.1** across the entire DOS ecosystem.
 
-> **Contract Sync Status:** Public specs, 32 OpenAPI v1 REST routes (29 paths), `MCP 2025-03-26` 18-tool `inputSchema`/`outputSchema` + handshake, 4-branch webhook schema, 7 zero-dependency SDKs — TypeScript, Python, Go, PHP, .NET, Java/Kotlin, and Rust (`v0.33.0`, [Multi-Registry Publishing Guide](./docs/PUBLISHING.md)) — and public Benchmark Report schema (`1.0.0`) are **100% synchronized** with `packages/luat-contracts`, `packages/luat-eval`, and `apps/luat-api`.
+> **Contract Sync Status:** Public specs, 35 OpenAPI v1 REST routes (32 paths), `MCP 2025-03-26` 20-tool `inputSchema`/`outputSchema` + handshake, 4-branch webhook schema, 7 zero-dependency SDKs — TypeScript, Python, Go, PHP, .NET, Java/Kotlin, and Rust (`v0.34.0`, [Multi-Registry Publishing Guide](./docs/PUBLISHING.md)) — and public Benchmark Report schema (`1.0.0`) are **100% synchronized** with `packages/luat-contracts`, `packages/luat-eval`, and `apps/luat-api`.
 >
 > **Unified Gateway & Web Connectors:** **1 unified base domain (`api.dos.ai`) + 1 `dos_sk_...` API key** serves all DOS Legal Core APIs — Production REST `https://api.dos.ai/v1/law` (Beta: `https://beta-api.dos.ai/v1/law`), Remote MCP `https://api.dos.ai/mcp/law` (Beta: `https://beta-api.dos.ai/mcp/law`), and OpenAPI discovery `GET https://api.dos.ai/v1/law/openapi.json` (see **[luat.app/api-mcp](https://luat.app/api-mcp)** and [`app.dos.ai`](https://app.dos.ai)). **Claude.ai Web/Mobile** and **ChatGPT Connector** users connect directly to `https://api.dos.ai/mcp/law` with zero local setup (1-click **DOS.Me OAuth 2.1** is handled server-side on `api.dos.ai`).
 >
@@ -50,10 +50,10 @@
 ├── workflows/             # Importable n8n, Make.com, Zapier, GitHub Actions, Dify & Flowise legal automation templates
 ├── collections/           # Ready-to-import Postman, Insomnia & Bruno API collections + 5 real-world scenario packs
 ├── connectors/            # Glama/Smithery/PulseMCP playbook, OpenAI Apps/Responses MCP, Gemini CLI Extension & Vertex AI, Claude Code plugin, AI rules, OAuth 2.1 & Custom GPT Action
-├── docs/                  # Quickstart, auth & tiers, 18-tool MCP docs, 32-op OpenAPI v1, AI Agent, pre-commit, OpenTelemetry/SLO & MCP Registry guides, Vietnamese suite (docs/vi/)
+├── docs/                  # Quickstart, auth & tiers, 20-tool MCP docs, 35-op OpenAPI v1, AI Agent, pre-commit, OpenTelemetry/SLO & MCP Registry guides, Vietnamese suite (docs/vi/)
 ├── examples/              # Runnable TS/Python, 5 Full-Stack Web Starters (Next.js/Nuxt/SvelteKit/FastAPI/Django), 4 Mobile & Edge Starters (React Native/Flutter/Cloudflare Workers/Deno Deploy), 4 Cloud Sandbox Templates (StackBlitz/CodeSandbox), 4 Playwright Demos, 5 Enterprise Starters, Vietnam ERP Adapters, VS Code/Raycast/Browser Ext, OTel, Sheets/Excel & 5 Legal Bots
 ├── specs/                 # Canonical URI grammar, EvidencePack, Webhook & Benchmark JSON Schemas, Legal Ontology
-├── mcp/                   # MCP 2025-03-26 18-tool manifest + 13 local configs (Claude, Gemini CLI, Codex, VS Code, Cursor, Windsurf, Zed, Cline, JetBrains, Cherry Studio, Antigravity, DOSClaw)
+├── mcp/                   # MCP 2025-03-26 20-tool manifest + 13 local configs (Claude, Gemini CLI, Codex, VS Code, Cursor, Windsurf, Zed, Cline, JetBrains, Cherry Studio, Antigravity, DOSClaw)
 ├── sdks/
 │   ├── typescript/        # @dos.ai/law (zero-dep Node 20+ REST + MCP + HMAC webhook verifier)
 │   ├── python/            # dos-law (zero-dep Python 3.11+ REST + MCP + HMAC webhook verifier)
@@ -72,7 +72,7 @@
 
 ## Quickstart
 
-> **AI Frameworks & Runnable Examples:** Connect **[Vercel AI SDK v6+](./docs/integrations/vercel-ai-sdk.md)**, **[LangGraph](./docs/integrations/langgraph.md)**, **[Microsoft AutoGen v0.4+](./docs/integrations/autogen.md)**, **[deepset Haystack 2.x](./docs/integrations/haystack.md)**, **LangChain**, **OpenAI Agents SDK**, **[CrewAI](./docs/integrations/crewai.md)**, **[LlamaIndex](./docs/integrations/llamaindex.md)**, **[Google ADK](./docs/integrations/google-adk.md)**, **[PydanticAI](./docs/integrations/pydantic-ai.md)**, **[Claude Agent SDK](./docs/integrations/claude-agent-sdk.md)**, or Gemini with zero-dependency tool adapters and 18-tool Streamable HTTP MCP configs ([`connectors/agent-frameworks/`](./connectors/agent-frameworks/README.md)) — see [`docs/integrations/README.md`](./docs/integrations/README.md) ([Tiếng Việt](./docs/vi/integrations.md)) and offline-verifiable templates in [`examples/README.md`](./examples/README.md).
+> **AI Frameworks & Runnable Examples:** Connect **[Vercel AI SDK v6+](./docs/integrations/vercel-ai-sdk.md)**, **[LangGraph](./docs/integrations/langgraph.md)**, **[Microsoft AutoGen v0.4+](./docs/integrations/autogen.md)**, **[deepset Haystack 2.x](./docs/integrations/haystack.md)**, **LangChain**, **OpenAI Agents SDK**, **[CrewAI](./docs/integrations/crewai.md)**, **[LlamaIndex](./docs/integrations/llamaindex.md)**, **[Google ADK](./docs/integrations/google-adk.md)**, **[PydanticAI](./docs/integrations/pydantic-ai.md)**, **[Claude Agent SDK](./docs/integrations/claude-agent-sdk.md)**, or Gemini with zero-dependency tool adapters and 20-tool Streamable HTTP MCP configs ([`connectors/agent-frameworks/`](./connectors/agent-frameworks/README.md)) — see [`docs/integrations/README.md`](./docs/integrations/README.md) ([Tiếng Việt](./docs/vi/integrations.md)) and offline-verifiable templates in [`examples/README.md`](./examples/README.md).
 >
 > **Vietnamese Docs, API Collections, Pre-commit, Multi-Registry Publishing & Roadmap:** Browse [`docs/vi/README.md`](./docs/vi/README.md), import Postman/Insomnia/Bruno collections + 4 real-world scenario packs from [`collections/README.md`](./collections/README.md), install the local [`pre-commit` citation hook](./docs/pre-commit.md) ([Tiếng Việt](./docs/vi/pre-commit.md)), review the [Multi-Registry SDK Publishing Guide](./docs/PUBLISHING.md) ([Tiếng Việt](./docs/vi/PUBLISHING.md)) & [Official MCP Registry guide](./docs/mcp-registry.md) ([Tiếng Việt](./docs/vi/mcp-registry.md)), and track shipped & upcoming milestones in [`ROADMAP.md`](./ROADMAP.md) ([Tiếng Việt](./ROADMAP.vi.md)).
 
@@ -94,7 +94,7 @@ Point any Streamable HTTP MCP client at `https://api.dos.ai/mcp/law` (Beta: `htt
 }
 ```
 
-Ready-to-use templates for 13 local clients (Claude Desktop, Claude Code, Gemini CLI, OpenAI Codex CLI, VS Code, Cursor, Antigravity, OpenClaw/DOSClaw, Windsurf, Zed, Cline/Roo Code, JetBrains AI, and Cherry Studio) are in [`mcp/configs/`](./mcp/configs/) and [`connectors/`](./connectors/README.md) (including ChatGPT Custom GPT Actions), or generate/merge via `npx --package @dos.ai/law dos-law-check init <client>`. See [`docs/mcp-tools.md`](./docs/mcp-tools.md) for all 18 tools.
+Ready-to-use templates for 13 local clients (Claude Desktop, Claude Code, Gemini CLI, OpenAI Codex CLI, VS Code, Cursor, Antigravity, OpenClaw/DOSClaw, Windsurf, Zed, Cline/Roo Code, JetBrains AI, and Cherry Studio) are in [`mcp/configs/`](./mcp/configs/) and [`connectors/`](./connectors/README.md) (including ChatGPT Custom GPT Actions), or generate/merge via `npx --package @dos.ai/law dos-law-check init <client>`. See [`docs/mcp-tools.md`](./docs/mcp-tools.md) for all 20 tools.
 
 > **CLI Parity Across All 7/7 Official SDKs (`dos-law-check` — TypeScript, Python, Go, Rust, .NET, PHP, Java/Kotlin):** Run `doctor`, `mcp-test`, `templates`, and `catalog` (plus `init`, `precedents`, `mcp-proxy`, and `audit-citations` in TS/Python), or run zero-network offline checks (`dos-law-check templates --validate-id <id>`, `dos-law-check templates --check-url <url>`, `dos-law-check precedents --validate-slug <slug>`). See [`docs/quickstart.md`](./docs/quickstart.md) and [`docs/ecosystem/sdks.md`](./docs/ecosystem/sdks.md).
 

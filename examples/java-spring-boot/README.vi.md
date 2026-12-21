@@ -30,7 +30,7 @@ Mẫu khởi tạo doanh nghiệp cho **Java 17+ / Kotlin / Spring Boot 3** sử
 <dependency>
   <groupId>ai.dos</groupId>
   <artifactId>dos-law</artifactId>
-  <version>0.33.0</version>
+  <version>0.34.0</version>
 </dependency>
 ```
 
@@ -38,7 +38,7 @@ Mẫu khởi tạo doanh nghiệp cho **Java 17+ / Kotlin / Spring Boot 3** sử
 
 ```kotlin
 dependencies {
-    implementation("ai.dos:dos-law:0.33.0")
+    implementation("ai.dos:dos-law:0.34.0")
 }
 ```
 
@@ -83,7 +83,7 @@ java -cp /tmp/dos-law-spring-demo ai.dos.law.examples.springboot.DemoHttpServer
 
 | Tuyến đường | Phương thức | Mô tả |
 |---|---|---|
-| `/healthz` | `GET` | Kiểm tra trạng thái sống của dịch vụ và phiên bản SDK (`0.33.0`) |
+| `/healthz` | `GET` | Kiểm tra trạng thái sống của dịch vụ và phiên bản SDK (`0.34.0`) |
 | `/webhooks/dos-law` | `POST` | Xác thực chữ ký HMAC-SHA256, cửa sổ ±300 giây, giới hạn 1 MiB và chống trùng `delivery_id` (`200` / `401` / `409` / `413`) |
 | `/guard/invoice-risk` | `POST` | Đánh giá rủi ro pháp lý mã số thuế nhà cung cấp hóa đơn điện tử (`200 ALLOW` hoặc chặn fail-closed `422 REVIEW` / `HOLD`) |
 | `/guard/citation-audit` | `POST` | Kiểm toán trích dẫn pháp lý qua `POST /citations/verify` và tách riêng Văn bản hợp nhất (`VBHN`) khỏi văn bản quy phạm hiện hành |
@@ -93,7 +93,7 @@ java -cp /tmp/dos-law-spring-demo ai.dos.law.examples.springboot.DemoHttpServer
 
 ## Tích Hợp Vào Dự Án Spring Boot 3 / Kotlin
 
-1. Thêm phụ thuộc `ai.dos:dos-law:0.33.0` vào `pom.xml` hoặc `build.gradle.kts`.
+1. Thêm phụ thuộc `ai.dos:dos-law:0.34.0` vào `pom.xml` hoặc `build.gradle.kts`.
 2. Sao chép 3 lớp lõi (`WebhookReplayCache`, `DosLawWebhookVerifier`, `LegalComplianceGuard`) vào module ứng dụng của bạn.
 3. Chọn và sao chép một trong hai bộ chuyển đổi:
    - `adapters/DosLawSpringBootFilter.java.example` (cho ứng dụng Java Spring Boot 3 dùng `OncePerRequestFilter` + `@RestController`), hoặc

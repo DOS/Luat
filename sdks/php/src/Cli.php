@@ -21,7 +21,7 @@ final class Cli
     private const PKZIP_MAGIC = "PK\x03\x04";
 
     /**
-     * All 18 canonical DOS Legal MCP tool names in schema order.
+     * All 20 canonical DOS Legal MCP tool names in schema order.
      *
      * @var list<string>
      */
@@ -39,6 +39,8 @@ final class Cli
         'subscribe_changes',
         'check_business_risk',
         'check_invoice_vendor_risk',
+        'search_hs_codes',
+        'get_hs_tariff',
         'assess_regulatory_impact',
         'search_precedents',
         'get_precedent',
@@ -181,7 +183,7 @@ Usage:
 
 Commands:
   doctor       Verify SDK version, PHP runtime, URL safety, API key (redacted), REST /health & MCP handshake
-  mcp-test     Run Streamable HTTP MCP 2025-03-26 verification (initialize -> tools/list [18] -> 6 safe tools/call)
+  mcp-test     Run Streamable HTTP MCP 2025-03-26 verification (initialize -> tools/list [20] -> 6 safe tools/call)
   templates    Offline-validate template IDs/gov URLs, search/inspect templates, and export curated .docx files
   catalog      Browse and search the Vietnamese Legal Catalog (/v1/law/catalog) with q validation & degraded warnings
 

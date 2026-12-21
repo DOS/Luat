@@ -46,5 +46,5 @@ Biểu mẫu có thể hết hiệu lực khi Thông tư hoặc Nghị định b
 
 - [Tra cứu văn bản & Hiệu lực theo thời điểm](./tra-cuu-va-hieu-luc.md)
 - [AI Connectors & 10 Agent Skills (`vn-legal-templates`)](../ecosystem/ai-connectors-and-skills.md)
-- [REST API v1 (32 tuyến: `GET /templates`, `GET /templates/{id}`, `GET /templates/{id}/docx`)](../ecosystem/rest-api-v1.md)
-- [Tài liệu 18 công cụ MCP (`search_templates`, `get_template`)](../mcp-tools.md)
+- [REST API v1 (35 tuyến: `GET /templates`, `GET /templates/{id}`, `GET /templates/{id}/docx`)](../ecosystem/rest-api-v1.md)
+- [Tài liệu 20 công cụ MCP (`search_templates`, `get_template`)](../mcp-tools.md)

@@ -131,8 +131,8 @@ static async Task TestMcpTestMockAndAll6SafeToolsAsync()
     Assert.True(root.GetProperty("ok").GetBoolean(), "mcp-test ok=true");
     Assert.Equal("mock", root.GetProperty("mode").GetString(), "mcp-test mode=mock");
     Assert.Equal("2025-03-26", root.GetProperty("protocol_version").GetString(), "mcp-test protocol_version");
-    Assert.Equal(18, root.GetProperty("tool_count").GetInt32(), "mcp-test tool_count=18");
-    Assert.Equal(18, root.GetProperty("expected_tool_count").GetInt32(), "mcp-test expected_tool_count=18");
+    Assert.Equal(20, root.GetProperty("tool_count").GetInt32(), "mcp-test tool_count=20");
+    Assert.Equal(20, root.GetProperty("expected_tool_count").GetInt32(), "mcp-test expected_tool_count=20");
     Assert.Equal(0, root.GetProperty("missing_tools").GetArrayLength(), "mcp-test missing_tools empty");
 
     var stepNames = root.GetProperty("steps")

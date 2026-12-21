@@ -6,6 +6,15 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.34.0] - 2026-12-21
+
+### Added
+- **Vietnam HS Code & FTA Tariff Lookup (Biểu thuế XNK & FTA, `DOS/DOS.AI#11576`):**
+  - **OpenAPI v1 (`docs/openapi-v1.yaml`):** Expanded from 32 operations / 29 paths to **35 operations / 32 paths** with 3 new Free-tier (`AccessFreeRead`) endpoints: `GET /hs-codes` (`searchHsCodes`), `GET /hs-codes/{code}` (`getHsCodeDetail`), and `POST /hs-codes/calculate` (`calculateHsTariff`), plus exact `Hs*` component schemas across 21 canonical tariff regimes (MFN, NORMAL, EXPORT, VAT, SCT, and 16 FTA regimes) with 0 additive drift against live `https://api.dos.ai/v1/law/openapi.json` (`#441`).
+  - **MCP 2025-03-26 (`mcp/tools.json`):** Expanded from 18 to **20 canonical tools** (15 Free + 5 Paid; 19 Read-Only + 1 Write) with `search_hs_codes` and `get_hs_tariff` Draft 2020-12 input/output schemas (`#441`).
+  - **All 7 Zero-Dependency SDKs & CLIs (`0.34.0`):** Added HS Code & FTA Tariff REST/MCP methods, validators, and `dos-law-check` 20-tool CLI parity across TypeScript (`#442`), Rust (`#443`), .NET & Java (`#444`), Go & PHP (`#445`), and Python sync/async (`#446`), plus 35-endpoint REST v1 & 20-tool MCP 2025-03-26 loopback E2E conformance (`scripts/run-conformance.mjs`) (`#441`).
+  - **Bilingual GitBook Guides & Docs Portal (`site/`):** Published `docs/luat-app/hs-codes-and-fta-tariffs.md` and `docs/vi/luat-app/ma-hs-va-bieu-thue-fta.md`, synced `docs/en/**`, regenerated `collections/{bruno,insomnia,postman}` (36 total ops), updated all connectors/agent frameworks/validators/drift detector/smoke matrix, and rebuilt `site/` (`#441`).
+
 ## [0.33.0] - 2026-12-21
 
 ### Added

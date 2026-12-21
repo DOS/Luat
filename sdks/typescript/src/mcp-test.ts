@@ -528,6 +528,33 @@ function buildMockToolFixture(
         invoice_risk_level: "low",
         signals: [],
       };
+    case "search_hs_codes":
+      return {
+        items: [
+          {
+            code: "09012110",
+            code_formatted: "0901.21.10",
+            level: 8,
+            chapter: "09",
+            description_vi: "Cà phê đã rang, chưa khử chất cafein, chưa xay",
+            mfn_rate_pct: 15,
+            best_fta_regime: "EVFTA",
+            best_fta_rate_pct: 0,
+          },
+        ],
+        total: 1,
+        as_of: typeof args["as_of"] === "string" ? args["as_of"] : "2026-12-21",
+      };
+    case "get_hs_tariff":
+      return {
+        code: typeof args["hs_code"] === "string" ? args["hs_code"] : "09012110",
+        code_formatted: "0901.21.10",
+        level: 8,
+        chapter: "09",
+        description_vi: "Cà phê đã rang, chưa khử chất cafein, chưa xay",
+        rates: [],
+        as_of: typeof args["as_of"] === "string" ? args["as_of"] : "2026-12-21",
+      };
   }
 }
 
@@ -653,7 +680,7 @@ export async function startMockMcpServer(): Promise<MockMcpServerHandle> {
             capabilities: { tools: {} },
             serverInfo: {
               name: "dos-law-mcp-mock",
-              version: "0.33.0",
+              version: "0.34.0",
             },
           },
         },

@@ -90,7 +90,7 @@ const SAMPLE_DETAIL_RESPONSE: TemplateDetail = {
 };
 
 describe("Official Legal Templates constants, ID validation, and URL sanitization", () => {
-  it("exports canonical constants and exposes all 18 canonical MCP tools", () => {
+  it("exports canonical constants and exposes all 20 canonical MCP tools", () => {
     assert.deepEqual(TEMPLATE_SOURCE_TYPES, [
       "procedure_attachment",
       "statutory_appendix",
@@ -142,8 +142,8 @@ describe("Official Legal Templates constants, ID validation, and URL sanitizatio
       true
     );
 
-    assert.equal(CANONICAL_MCP_TOOL_NAMES.length, 18);
-    assert.equal(EXPECTED_MCP_TOOL_COUNT, 18);
+    assert.equal(CANONICAL_MCP_TOOL_NAMES.length, 20);
+    assert.equal(EXPECTED_MCP_TOOL_COUNT, 20);
     assert.equal(CANONICAL_MCP_TOOL_NAMES[14], "search_templates");
     assert.equal(CANONICAL_MCP_TOOL_NAMES[15], "get_template");
   });

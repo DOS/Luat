@@ -7,6 +7,8 @@ from .client import DosLawClient
 from .types import (
     CASE_LAW_DOMAINS,
     CASE_LAW_STATUSES,
+    HS_CODE_LEVELS,
+    HS_TARIFF_REGIMES,
     TEMPLATE_SOURCE_FILTERS,
     TEMPLATE_STATUS_FILTERS,
     CatalogDocTypeInput,
@@ -33,6 +35,8 @@ LawToolName = Literal[
     "get_template",
     "check_business_risk",
     "check_invoice_vendor_risk",
+    "search_hs_codes",
+    "get_hs_tariff",
 ]
 
 
@@ -727,6 +731,83 @@ TEMPLATE_TOOL_DEFINITIONS: tuple[LawToolDefinition, ...] = (
     },
 )
 
+HS_TARIFF_TOOL_DEFINITIONS: tuple[LawToolDefinition, ...] = (
+    {
+        "name": "search_hs_codes",
+        "description": "Search Vietnam HS nomenclature codes (2/4/6/8-digit) by product description or HS code prefix with point-in-time MFN and best preferential FTA tariff highlights across 21 tariff regimes.",
+        "tier": "free",
+        "read_only": True,
+        "input_schema": {
+            "type": "object",
+            "additionalProperties": False,
+            "required": ["query"],
+            "properties": {
+                "query": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 200,
+                    "description": "Product description in Vietnamese or English, or HS code digits/prefix (1..200 chars).",
+                },
+                "chapter": {
+                    "type": "string",
+                    "pattern": "^[0-9]{2}$",
+                    "description": "Optional 2-digit HS chapter filter (00..99, e.g., '09', '84').",
+                },
+                "level": {
+                    "type": "integer",
+                    "enum": list(HS_CODE_LEVELS),
+                    "description": "Optional HS nomenclature depth (2, 4, 6, or 8 digits).",
+                },
+                "regime": {
+                    "type": "string",
+                    "enum": list(HS_TARIFF_REGIMES),
+                    "description": "Optional tariff regime filter (21 canonical regimes).",
+                },
+                "as_of": {
+                    "type": "string",
+                    "format": "date",
+                    "description": "Optional point-in-time ISO date (YYYY-MM-DD) for evaluating tariff rate validity.",
+                },
+                "limit": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 50,
+                    "default": 10,
+                    "description": "Maximum number of HS codes to return (1..50, default 10).",
+                },
+            },
+        },
+    },
+    {
+        "name": "get_hs_tariff",
+        "description": "Retrieve full Vietnam HS code detail including parent hierarchy breadcrumb, child subheadings, and point-in-time MFN, NORMAL, EXPORT, VAT, SCT, and preferential FTA tariff rates with C/O forms and Decree provenance.",
+        "tier": "free",
+        "read_only": True,
+        "input_schema": {
+            "type": "object",
+            "additionalProperties": False,
+            "required": ["hs_code"],
+            "properties": {
+                "hs_code": {
+                    "type": "string",
+                    "pattern": "^(?:[0-9]{2}|[0-9]{4}|[0-9]{6}|[0-9]{8})$",
+                    "description": "2, 4, 6, or 8-digit Vietnam HS code (e.g., '09012110').",
+                },
+                "regime": {
+                    "type": "string",
+                    "enum": list(HS_TARIFF_REGIMES),
+                    "description": "Optional tariff regime filter (21 canonical regimes).",
+                },
+                "as_of": {
+                    "type": "string",
+                    "format": "date",
+                    "description": "Optional point-in-time ISO date (YYYY-MM-DD) for evaluating tariff rate validity.",
+                },
+            },
+        },
+    },
+)
+
 
 def _sanitize_gemini_schema(value: Any) -> Any:
     if isinstance(value, list):
@@ -748,6 +829,7 @@ def get_law_tool_definitions(
     include_regulatory_impact: bool = True,
     include_case_law: bool = True,
     include_templates: bool = True,
+    include_hs_tariff: bool = True,
     names: Sequence[LawToolName] | None = None,
 ) -> list[LawToolDefinition]:
     allowed_names = set(names) if names is not None else None
@@ -760,6 +842,8 @@ def get_law_tool_definitions(
         source_defs.extend(TEMPLATE_TOOL_DEFINITIONS)
     if include_business_risk:
         source_defs.extend(BUSINESS_RISK_LAW_TOOL_DEFINITIONS)
+    if include_hs_tariff:
+        source_defs.extend(HS_TARIFF_TOOL_DEFINITIONS)
     result: list[LawToolDefinition] = []
     for item in source_defs:
         if not include_paid and item["tier"] == "paid":
@@ -780,6 +864,7 @@ def to_openai_tools(
     include_regulatory_impact: bool = True,
     include_case_law: bool = True,
     include_templates: bool = True,
+    include_hs_tariff: bool = True,
     names: Sequence[LawToolName] | None = None,
 ) -> list[dict[str, Any]]:
     return [
@@ -798,6 +883,7 @@ def to_openai_tools(
             include_regulatory_impact=include_regulatory_impact,
             include_case_law=include_case_law,
             include_templates=include_templates,
+            include_hs_tariff=include_hs_tariff,
             names=names,
         )
     ]
@@ -811,6 +897,7 @@ def to_anthropic_tools(
     include_regulatory_impact: bool = True,
     include_case_law: bool = True,
     include_templates: bool = True,
+    include_hs_tariff: bool = True,
     names: Sequence[LawToolName] | None = None,
 ) -> list[dict[str, Any]]:
     return [
@@ -826,6 +913,7 @@ def to_anthropic_tools(
             include_regulatory_impact=include_regulatory_impact,
             include_case_law=include_case_law,
             include_templates=include_templates,
+            include_hs_tariff=include_hs_tariff,
             names=names,
         )
     ]
@@ -839,6 +927,7 @@ def to_gemini_tools(
     include_regulatory_impact: bool = True,
     include_case_law: bool = True,
     include_templates: bool = True,
+    include_hs_tariff: bool = True,
     names: Sequence[LawToolName] | None = None,
 ) -> list[dict[str, Any]]:
     return [
@@ -856,6 +945,7 @@ def to_gemini_tools(
                     include_regulatory_impact=include_regulatory_impact,
                     include_case_law=include_case_law,
                     include_templates=include_templates,
+                    include_hs_tariff=include_hs_tariff,
                     names=names,
                 )
             ]
@@ -874,6 +964,7 @@ def execute_law_tool(
     include_regulatory_impact: bool = True,
     include_case_law: bool = True,
     include_templates: bool = True,
+    include_hs_tariff: bool = True,
     names: Sequence[LawToolName] | None = None,
 ) -> Any:
     allowed = {
@@ -885,6 +976,7 @@ def execute_law_tool(
             include_regulatory_impact=include_regulatory_impact,
             include_case_law=include_case_law,
             include_templates=include_templates,
+            include_hs_tariff=include_hs_tariff,
             names=names,
         )
     }
@@ -1026,5 +1118,20 @@ def execute_law_tool(
             invoice_amount_vnd=arguments.get("invoice_amount_vnd"),
             same_day_total_vnd=arguments.get("same_day_total_vnd"),
             invoice_type=arguments.get("invoice_type"),
+        )
+    if name == "search_hs_codes":
+        return client.search_hs_codes(
+            q=arguments["query"],
+            chapter=arguments.get("chapter"),
+            level=arguments.get("level"),
+            regime=arguments.get("regime"),
+            as_of=arguments.get("as_of"),
+            limit=arguments.get("limit"),
+        )
+    if name == "get_hs_tariff":
+        return client.get_hs_code_detail(
+            arguments["hs_code"],
+            regime=arguments.get("regime"),
+            as_of=arguments.get("as_of"),
         )
     raise ValueError(f"Unsupported DOS Law tool: {name}")

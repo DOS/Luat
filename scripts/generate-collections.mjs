@@ -244,6 +244,53 @@ const OPERATION_METADATA = {
       id: "curated:hdld-xac-dinh-thoi-han",
     },
   },
+  searchHsCodes: {
+    group: "laws-bitemporal",
+    displayName: "Search HS Codes & FTA Tariffs",
+    slug: "search-hs-codes",
+    tier: "free",
+    writeRoleRequired: false,
+    sampleQuery: {
+      q: { value: "cà phê", enabled: true },
+      chapter: { value: "09", enabled: false },
+      level: { value: "8", enabled: false },
+      regime: { value: "EVFTA", enabled: false },
+      as_of: { value: "2026-01-01", enabled: false },
+      as_of_date: { value: "2026-01-01", enabled: false },
+      page: { value: "1", enabled: true },
+      limit: { value: "20", enabled: true },
+    },
+  },
+  getHsCodeDetail: {
+    group: "laws-bitemporal",
+    displayName: "Get HS Code Detail & Tariff Rates",
+    slug: "get-hs-code-detail",
+    tier: "free",
+    writeRoleRequired: false,
+    samplePath: {
+      code: "09012110",
+    },
+    sampleQuery: {
+      regime: { value: "EVFTA", enabled: false },
+      as_of: { value: "2026-01-01", enabled: false },
+      as_of_date: { value: "2026-01-01", enabled: false },
+    },
+  },
+  calculateHsTariff: {
+    group: "laws-bitemporal",
+    displayName: "Calculate HS Import Duty, SCT & VAT",
+    slug: "calculate-hs-tariff",
+    tier: "free",
+    writeRoleRequired: false,
+    sampleBody: {
+      hs_code: "09012110",
+      cif_value: 10000,
+      currency: "USD",
+      exchange_rate_vnd: 25500,
+      regime: "EVFTA",
+      as_of: "2026-01-01",
+    },
+  },
   getWikiTopic: {
     group: "citations-wiki",
     displayName: "Get Wiki Topic",
@@ -1731,11 +1778,11 @@ export function verifyCollections({ repoRoot = REPO_ROOT } = {}) {
   const expectedScenarioRequestCount = scenarios.reduce((sum, s) => sum + s.steps.length, 0);
 
   const restOpsCount = operations.filter((op) => op.operationId !== "getOpenApiSpec").length;
-  if (restOpsCount !== 32) {
-    errors.push(`Expected 32 REST v1 operations from docs/openapi-v1.yaml, got ${restOpsCount}`);
+  if (restOpsCount !== 35) {
+    errors.push(`Expected 35 REST v1 operations from docs/openapi-v1.yaml, got ${restOpsCount}`);
   }
-  if (operations.length !== 33) {
-    errors.push(`Expected 33 total operations (32 REST v1 + GET /openapi.json), got ${operations.length}`);
+  if (operations.length !== 36) {
+    errors.push(`Expected 36 total operations (35 REST v1 + GET /openapi.json), got ${operations.length}`);
   }
   if (scenarios.length !== 5 || expectedScenarioRequestCount !== 20) {
     errors.push(
@@ -1808,9 +1855,9 @@ export function verifyCollections({ repoRoot = REPO_ROOT } = {}) {
     errors.push(`${POSTMAN_REL_PATH} missing one or more OpenAPI domain folders`);
   }
   const postmanDomainRequests = postmanDomainFolders.flatMap((folder) => folder.item ?? []);
-  if (postmanDomainRequests.length !== 33) {
+  if (postmanDomainRequests.length !== 36) {
     errors.push(
-      `${POSTMAN_REL_PATH} expected 33 OpenAPI endpoint requests across domain folders, found ${postmanDomainRequests.length}`
+      `${POSTMAN_REL_PATH} expected 36 OpenAPI endpoint requests across domain folders, found ${postmanDomainRequests.length}`
     );
   }
   const postmanDiscovery = postmanDomainRequests.find(
@@ -1876,9 +1923,9 @@ export function verifyCollections({ repoRoot = REPO_ROOT } = {}) {
   const insomniaReqs = (insomnia.resources ?? []).filter((r) => r._type === "request");
   const insomniaDomainReqs = insomniaReqs.filter((r) => insomniaDomainGroupIds.has(r.parentId));
   const insomniaScenarioReqs = insomniaReqs.filter((r) => insomniaScenarioGroupIds.has(r.parentId));
-  if (insomniaDomainReqs.length !== 33) {
+  if (insomniaDomainReqs.length !== 36) {
     errors.push(
-      `${INSOMNIA_REL_PATH} expected 33 OpenAPI request resources, found ${insomniaDomainReqs.length}`
+      `${INSOMNIA_REL_PATH} expected 36 OpenAPI request resources, found ${insomniaDomainReqs.length}`
     );
   }
   if (insomniaScenarioReqs.length !== expectedScenarioRequestCount) {

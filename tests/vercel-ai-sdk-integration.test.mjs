@@ -53,15 +53,15 @@ describe("Vercel AI SDK v6+ integration (DOS/Luat#361)", () => {
   it("exposes exact 13 Free read-only, 17 Read-Only, and 18 Full canonical MCP tools matching mcp/tools.json", () => {
     const client = makeDummyClient();
 
-    assert.equal(CANONICAL_MCP_TOOL_NAMES.length, 18);
+    assert.equal(CANONICAL_MCP_TOOL_NAMES.length, 20);
 
     const freeBox = buildVercelAiLawTools(client, { includePaid: false });
     const expectedFreeNames = getLawToolDefinitions({ includePaid: false }).map((d) => d.name);
-    assert.equal(freeBox.toolNames.length, 13);
-    assert.equal(freeBox.freeToolCount, 13);
+    assert.equal(freeBox.toolNames.length, 15);
+    assert.equal(freeBox.freeToolCount, 15);
     assert.equal(freeBox.paidToolCount, 0);
     assert.deepEqual(Object.keys(freeBox.tools), expectedFreeNames);
-    assert.equal(freeBox.openAiCompatibleCount, 13);
+    assert.equal(freeBox.openAiCompatibleCount, 15);
 
     for (const paidName of [
       "check_obligations",
@@ -77,17 +77,17 @@ describe("Vercel AI SDK v6+ integration (DOS/Luat#361)", () => {
       includePaid: true,
       readOnlyOnly: true,
     });
-    assert.equal(readOnlyFullBox.toolNames.length, 17);
+    assert.equal(readOnlyFullBox.toolNames.length, 19);
     assert.equal(
       Object.prototype.hasOwnProperty.call(readOnlyFullBox.tools, "subscribe_changes"),
       false
     );
 
     const fullBox = buildVercelAiLawTools(client, { includePaid: true });
-    assert.equal(fullBox.toolNames.length, 18);
-    assert.equal(fullBox.freeToolCount, 13);
+    assert.equal(fullBox.toolNames.length, 20);
+    assert.equal(fullBox.freeToolCount, 15);
     assert.equal(fullBox.paidToolCount, 5);
-    assert.equal(fullBox.openAiCompatibleCount, 18);
+    assert.equal(fullBox.openAiCompatibleCount, 20);
     assert.deepEqual(
       [...Object.keys(fullBox.tools)].sort(),
       [...CANONICAL_MCP_TOOL_NAMES].sort()
@@ -119,7 +119,7 @@ describe("Vercel AI SDK v6+ integration (DOS/Luat#361)", () => {
       { includePaid: true }
     );
 
-    assert.equal(Object.keys(bound).length, 18);
+    assert.equal(Object.keys(bound).length, 20);
     assert.equal(bound.search_laws.kind, "v6-tool");
     assert.ok("wrappedSchema" in bound.search_laws.inputSchema);
     assert.equal("parameters" in bound.search_laws, false);
@@ -132,7 +132,7 @@ describe("Vercel AI SDK v6+ integration (DOS/Luat#361)", () => {
     assert.equal(freeCfg.transport.url, "https://api.dos.ai/mcp/law");
     assert.equal(freeCfg.transport.headers.Authorization, `Bearer ${OFFLINE_DEMO_API_KEY}`);
     assert.equal(freeCfg.transport.headers["MCP-Protocol-Version"], "2025-03-26");
-    assert.equal(freeCfg.allowedTools.length, 13);
+    assert.equal(freeCfg.allowedTools.length, 15);
     assert.equal(freeCfg.disallowedTools.length, 5);
 
     const paidReadOnlyCfg = createVercelAiMcpConfig({
@@ -141,7 +141,7 @@ describe("Vercel AI SDK v6+ integration (DOS/Luat#361)", () => {
       readOnlyOnly: false,
       allowSubscribeChanges: false,
     });
-    assert.equal(paidReadOnlyCfg.allowedTools.length, 17);
+    assert.equal(paidReadOnlyCfg.allowedTools.length, 19);
     assert.deepEqual(paidReadOnlyCfg.disallowedTools, ["subscribe_changes"]);
 
     const fullCfg = createVercelAiMcpConfig({
@@ -149,7 +149,7 @@ describe("Vercel AI SDK v6+ integration (DOS/Luat#361)", () => {
       includePaid: true,
       allowSubscribeChanges: true,
     });
-    assert.equal(fullCfg.allowedTools.length, 18);
+    assert.equal(fullCfg.allowedTools.length, 20);
     assert.deepEqual(fullCfg.disallowedTools, []);
 
     assert.equal(isAllowedEndpointUrl("https://api.dos.ai/mcp/law"), true);
@@ -210,13 +210,13 @@ describe("Vercel AI SDK v6+ integration (DOS/Luat#361)", () => {
 
     assert.equal(bundle.model, DEFAULT_VERCEL_AI_MODEL);
     assert.equal(bundle.maxStepCount, DEFAULT_AGENT_MAX_STEPS);
-    assert.equal(bundle.toolNames.length, 18);
+    assert.equal(bundle.toolNames.length, 20);
     assert.deepEqual(bundle.stopWhen, { kind: "stepCountIs", count: 6 });
     assert.equal(bundle.output.kind, "Output.object");
     assert.equal(bundle.output.schema.kind, "jsonSchema");
     assert.equal(bundle.output.schema.schema, GROUNDED_LEGAL_ANSWER_SCHEMA);
     assert.equal(capturedConfig.model, "google/gemini-2.5-pro");
-    assert.equal(Object.keys(capturedConfig.tools).length, 18);
+    assert.equal(Object.keys(capturedConfig.tools).length, 20);
 
     const gen = await bundle.agent.generate({ prompt: "test" });
     assert.equal(gen.text, "ok:test");
@@ -593,7 +593,7 @@ describe("Vercel AI SDK v6+ integration (DOS/Luat#361)", () => {
   it("executes runVercelAiOfflineDemo and --offline CLI mode end-to-end", async () => {
     const res = await runVercelAiOfflineDemo();
     assert.equal(res.mode, "offline");
-    assert.equal(res.toolNames.length, 13);
+    assert.equal(res.toolNames.length, 15);
     assert.equal(res.searchConfidence, "high");
     assert.equal(res.effectivenessStatus, "effective");
     assert.equal(res.citationVerdict, "supported");
@@ -607,7 +607,7 @@ describe("Vercel AI SDK v6+ integration (DOS/Luat#361)", () => {
     assert.equal(res.subscribeChangesApprovalBlocked, true);
 
     const paidRes = await runVercelAiOfflineDemo({ includePaid: true });
-    assert.equal(paidRes.toolNames.length, 18);
+    assert.equal(paidRes.toolNames.length, 20);
     assert.equal(paidRes.paidToolBlockedWhenFreeOnly, false);
     assert.equal(paidRes.subscribeChangesApprovalBlocked, true);
 
@@ -617,7 +617,7 @@ describe("Vercel AI SDK v6+ integration (DOS/Luat#361)", () => {
       { encoding: "utf8", cwd: REPO_ROOT }
     );
     assert.match(stdout, /Mode: offline/);
-    assert.match(stdout, /Vercel AI v6 Tools \(13\)/);
+    assert.match(stdout, /Vercel AI v6 Tools \(15\)/);
     assert.match(stdout, /MCP Streamable HTTP: https:\/\/api\.dos\.ai\/mcp\/law \(protocol 2025-03-26\)/);
     assert.match(stdout, /Grounded answer valid: true/);
     assert.match(stdout, /subscribe_changes approval gate active: true/);

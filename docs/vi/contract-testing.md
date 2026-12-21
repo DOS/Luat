@@ -6,7 +6,7 @@ DOS/Luat cung cấp **bộ công cụ kiểm thử hợp đồng không phụ th
 
 ## 1. Ma trận Kiểm thử Hợp đồng & Smoke Trực tiếp (`scripts/smoke-live-contract.mjs`)
 
-`scripts/smoke-live-contract.mjs` kiểm tra trực tiếp sự khớp nối giữa REST OpenAPI (**32 thao tác trên 29 đường dẫn** trong `docs/openapi-v1.yaml`) và Streamable HTTP MCP (**18 công cụ** trong `mcp/tools.json`).
+`scripts/smoke-live-contract.mjs` kiểm tra trực tiếp sự khớp nối giữa REST OpenAPI (**32 thao tác trên 32 đường dẫn** trong `docs/openapi-v1.yaml`) và Streamable HTTP MCP (**20 công cụ** trong `mcp/tools.json`).
 
 ### Tính năng chính
 
@@ -47,7 +47,7 @@ DOS_API_KEY="dos_sk_..." node scripts/smoke-live-contract.mjs \
 
 | Chế độ | Cờ CLI | Phạm vi kiểm tra |
 |---|---|---|
-| **Chế độ 1: Nhất quán nội bộ 4 chiều** | `--internal` | Đối chiếu chéo `docs/openapi-v1.yaml` (29 đường dẫn / 32 thao tác), `mcp/tools.json` (18 công cụ), `specs/*.schema.json` (13 mã lỗi `LawErrorCode`, 64 mã tỉnh `VietnamProvinceCode`, giới hạn `CATALOG_QUERY_MAX_LENGTH = 160`, 6 trường bắt buộc của `EvidencePack`) và `scripts/build-docs-site.mjs`. |
+| **Chế độ 1: Nhất quán nội bộ 4 chiều** | `--internal` | Đối chiếu chéo `docs/openapi-v1.yaml` (32 đường dẫn / 32 thao tác), `mcp/tools.json` (20 công cụ), `specs/*.schema.json` (13 mã lỗi `LawErrorCode`, 64 mã tỉnh `VietnamProvinceCode`, giới hạn `CATALOG_QUERY_MAX_LENGTH = 160`, 6 trường bắt buộc của `EvidencePack`) và `scripts/build-docs-site.mjs`. |
 | **Chế độ 2: Đối chiếu Gateway trực tiếp** | `--live-openapi <url>` & `--live-mcp <url>` | So sánh OpenAPI JSON trực tiếp và danh sách MCP `2025-03-26` `tools/list` với `docs/openapi-v1.yaml` và `mcp/tools.json`. Chỉ cho phép `https://api.dos.ai`, `https://beta-api.dos.ai` hoặc địa chỉ loopback. |
 | **Chế độ 3: Đối chiếu Go Policy thượng nguồn** | `--upstream-policy <path>` | Đọc chỉ đọc tệp `policy.go` của Go gateway cục bộ (ví dụ từ thư mục `DOS/DOS.AI` cùng cấp) để đối chiếu với `docs/openapi-v1.yaml` nhằm phát hiện sớm route thiếu tài liệu hoặc chưa định tuyến trước khi triển khai. |
 
@@ -84,7 +84,7 @@ node scripts/detect-schema-drift.mjs \
 ### 7 hạng mục kiểm toán bắt buộc
 
 1. **13 nhóm endpoint REST chuẩn:** `/search`, `/catalog`, `/as-of`, `/case-law`, `/templates`, `/compliance/impact`, `/risk/lookup`, `/risk/invoice-check`, `/risk/watchlist`, `/risk/corrections`, `/watch/subscriptions`, `/annotations`, `/entitlements`.
-2. **Đủ 18 công cụ MCP:** Khớp 100% tên công cụ trong `mcp/tools.json`.
+2. **Đủ 20 công cụ MCP:** Khớp 100% tên công cụ trong `mcp/tools.json`.
 3. **Giới hạn truy vấn danh mục:** Hằng số `CATALOG_QUERY_MAX_LENGTH = 160` (hoặc tương đương theo ngôn ngữ) đồng nhất trên cả 7 SDK.
 4. **Hàm nhận diện Văn bản hợp nhất (VBHN):** Xuất hàm trợ giúp phân biệt VBHN trên cả 7 SDK.
 5. **3 Header bảo mật Webhook:** `X-DOS-Legal-Timestamp`, `X-DOS-Legal-Delivery-Id`, `X-DOS-Legal-Signature`.

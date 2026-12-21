@@ -1,4 +1,4 @@
-# REST API v1 Overview (32 Operations / 29 Paths)
+# REST API v1 Overview (35 Operations / 29 Paths)
 
 The **DOS Legal Core REST API v1** is an OpenAPI 3.1.0 HTTP JSON API served on the unified DOS Gateway:
 
@@ -12,7 +12,7 @@ Every retrieval and verification endpoint returns a grounded [`EvidencePack`](..
 
 ---
 
-## Complete Route Map (32 Operations across 29 Paths)
+## Complete Route Map (35 Operations across 29 Paths)
 
 ### 1. Legal Retrieval, Point-in-Time Consolidation & Graph (8 Operations)
 | Method & Path | Purpose |
@@ -77,6 +77,9 @@ Every retrieval and verification endpoint returns a grounded [`EvidencePack`](..
 | `GET /templates` | Search Vietnamese Legal Templates, Forms & Curated Contracts by keyword (`q`), `domain`, `source_type` (`all`/`curated_contract`/`procedure`/`appendix`), `status` (`all`/`valid`/`amended`/`expired`), and `as_of_date` |
 | `GET /templates/{id}` | Retrieve full template or curated contract detail (`proc:`/`app:`/`curated:` ID), `preview_text`, `placeholders`, `sections`, official `*.gov.vn`/`vbpl.vn`/`quochoi.vn` `download_url`/`source_url` or `docx_download_path`, and linked statutory `legal_bases` |
 | `GET /templates/{id}/docx` | Download binary Microsoft Word (`.docx`) file for a curated contract template (`curated:<slug>`) with OOXML `Content-Type` and RFC 6266 / RFC 5987 `Content-Disposition` |
+| `GET` | `/hs-codes` | Free | Search Vietnam 2/4/6/8-digit HS nomenclature codes with MFN and best FTA tariff highlights |
+| `GET` | `/hs-codes/{code}` | Free | Fetch full HS code hierarchy breadcrumb, child subheadings, and point-in-time MFN/FTA/VAT/SCT rates |
+| `POST` | `/hs-codes/calculate` | Free | Deterministic Vietnam import duty, SCT, VAT, total tax, and landed cost estimator in VND |
 
 ---
 

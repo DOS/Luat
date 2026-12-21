@@ -114,12 +114,12 @@ func TestDoctorMockAndOffline(t *testing.T) {
 		if c.Name == "rest_health" && c.OK && c.Status == "pass" {
 			sawREST = true
 		}
-		if c.Name == "mcp_health" && c.OK && c.Status == "pass" && strings.Contains(c.Detail, "18/18") {
+		if c.Name == "mcp_health" && c.OK && c.Status == "pass" && strings.Contains(c.Detail, "20/20") {
 			sawMCP = true
 		}
 	}
 	if !sawREST || !sawMCP {
-		t.Fatalf("expected rest_health and mcp_health 18/18 pass, got checks=%+v", report.Checks)
+		t.Fatalf("expected rest_health and mcp_health 20/20 pass, got checks=%+v", report.Checks)
 	}
 
 	// 2. --offline --json
@@ -160,8 +160,8 @@ func TestMCPTestMockAll(t *testing.T) {
 	if !report.OK || report.Mode != "mock" {
 		t.Fatalf("expected OK mock report, got %+v", report)
 	}
-	if report.ToolCount != 18 || report.ExpectedToolCount != 18 || len(report.MissingTools) != 0 {
-		t.Fatalf("expected 18/18 tools with 0 missing, got %+v", report)
+	if report.ToolCount != 20 || report.ExpectedToolCount != 20 || len(report.MissingTools) != 0 {
+		t.Fatalf("expected 20/20 tools with 0 missing, got %+v", report)
 	}
 	// initialize + tools/list + 6 safe read-only tools = 8 steps
 	if len(report.Steps) != 8 {
@@ -228,8 +228,8 @@ func TestMCPTestLiveLoopbackAndErrors(t *testing.T) {
 	if err := json.Unmarshal([]byte(out), &report); err != nil {
 		t.Fatalf("decode JSON: %v", err)
 	}
-	if report.OK || len(report.MissingTools) != 17 {
-		t.Fatalf("expected 17 missing tools, got %+v", report)
+	if report.OK || len(report.MissingTools) != 19 {
+		t.Fatalf("expected 19 missing tools, got %+v", report)
 	}
 
 	// Reject non-loopback http:// endpoint

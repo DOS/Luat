@@ -4,7 +4,7 @@
  *
  * Demonstrates:
  *  1. MCP 2025-03-26 Streamable HTTP handshake (`initialize`).
- *  2. Full 18-tool `tools/list` discovery against the DOS Law MCP server.
+ *  2. Full 20-tool `tools/list` discovery against the DOS Law MCP server.
  *  3. Executing the 6 safe read-only `tools/call` smoke checks — explicitly
  *     NEVER calling mutating `subscribe_changes`.
  *
@@ -44,6 +44,8 @@ export const CANONICAL_MCP_TOOLS = [
   "get_template",
   "check_business_risk",
   "check_invoice_vendor_risk",
+  "search_hs_codes",
+  "get_hs_tariff",
 ];
 
 export const MUTATING_MCP_TOOLS = new Set(["subscribe_changes"]);
@@ -241,7 +243,7 @@ async function startMockMcpServer() {
             result: {
               protocolVersion: MCP_PROTOCOL_VERSION,
               capabilities: { tools: { listChanged: false } },
-              serverInfo: { name: "dos-law-mcp-mock", version: "0.33.0" },
+              serverInfo: { name: "dos-law-mcp-mock", version: "0.34.0" },
             },
           })
         );
@@ -476,7 +478,7 @@ export async function runSandbox({ mock = false, env = process.env, sdkLoader = 
         {
           protocolVersion: MCP_PROTOCOL_VERSION,
           capabilities: {},
-          clientInfo: { name: "dos-law-sandbox-inspector", version: "0.33.0" },
+          clientInfo: { name: "dos-law-sandbox-inspector", version: "0.34.0" },
         },
         1,
         null

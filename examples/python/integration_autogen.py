@@ -68,7 +68,7 @@ EFFECTIVE_STATUSES: frozenset[str] = frozenset({"effective", "amended"})
 TERMINATION_SIGNALS: frozenset[str] = frozenset({"APPROVE", "HOLD", "REFUSE"})
 MUTATING_TOOLS: frozenset[str] = frozenset({"subscribe_changes"})
 
-# Role tool assignments whose union covers all 18 canonical DOS Law MCP tools.
+# Role tool assignments whose union covers all 20 canonical DOS Law MCP tools.
 RESEARCHER_TOOLS: tuple[LawToolName, ...] = (
     "search_laws",
     "get_article",
@@ -79,6 +79,8 @@ RESEARCHER_TOOLS: tuple[LawToolName, ...] = (
     "get_wiki_topic",
     "search_precedents",
     "get_precedent",
+    "search_hs_codes",
+    "get_hs_tariff",
 )
 CITATION_VERIFIER_TOOLS: tuple[LawToolName, ...] = (
     "verify_citation",
@@ -1831,7 +1833,7 @@ async def _run_live(
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
-        description="Microsoft AutoGen v0.4+ 18-tool multi-agent integration template for dos-law."
+        description="Microsoft AutoGen v0.4+ 20-tool multi-agent integration template for dos-law."
     )
     parser.add_argument(
         "--offline",

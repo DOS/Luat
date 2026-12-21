@@ -47,6 +47,10 @@ export const SAFE_READ_ONLY_MCP_PROBES = Object.freeze([
     arguments: Object.freeze({ limit: 3 }),
   }),
   Object.freeze({
+    name: "search_hs_codes",
+    arguments: Object.freeze({ query: "cà phê", limit: 3 }),
+  }),
+  Object.freeze({
     name: "get_wiki_topic",
     arguments: Object.freeze({ slug_or_query: "thue-gtgt" }),
   }),
@@ -1399,18 +1403,140 @@ export async function checkEvidencePackProbe({
   }
 }
 
+export async function checkHsCodesProbe({
+  baseUrl,
+  apiKey = null,
+  timeoutMs = DEFAULT_TIMEOUT_MS,
+  fetchImpl = globalThis.fetch,
+  allowCustomAuthHost = false,
+}) {
+  const startMs = performance.now();
+  const normalizedApiKey = normalizeApiKey(apiKey);
+  const secrets = normalizedApiKey ? [normalizedApiKey] : [];
+  const url = buildProbeUrl(baseUrl, "/hs-codes", "?limit=3");
+  if (normalizedApiKey) {
+    assertTrustedAuthEndpoint(url, allowCustomAuthHost);
+  }
+
+  try {
+    const response = await fetchWithTimeout(
+      fetchImpl,
+      url,
+      { method: "GET", headers: buildRestHeaders(normalizedApiKey) },
+      timeoutMs,
+      secrets
+    );
+    const rawBody = await response.text();
+    const duration_ms = measureDurationMs(startMs);
+
+    if (response.status !== 200) {
+      const snippet = summarizeErrorSnippet(rawBody, secrets);
+      return sanitizeReportValue(
+        {
+          ok: false,
+          status: "error",
+          url,
+          httpStatus: response.status,
+          duration_ms,
+          itemCount: 0,
+          error: `HTTP ${response.status} from ${url}${snippet ? `: ${snippet}` : ""}`,
+        },
+        secrets
+      );
+    }
+
+    let body;
+    try {
+      body = JSON.parse(rawBody);
+    } catch {
+      return sanitizeReportValue(
+        {
+          ok: false,
+          status: "error",
+          url,
+          httpStatus: response.status,
+          duration_ms,
+          itemCount: 0,
+          error: `Invalid JSON returned from ${url}`,
+        },
+        secrets
+      );
+    }
+
+    if (!body || typeof body !== "object" || Array.isArray(body) || !Array.isArray(body.items)) {
+      return sanitizeReportValue(
+        {
+          ok: false,
+          status: "fail",
+          url,
+          httpStatus: response.status,
+          duration_ms,
+          itemCount: 0,
+          error: "HS Codes response missing 'items' array",
+        },
+        secrets
+      );
+    }
+
+    for (let i = 0; i < body.items.length; i++) {
+      const item = body.items[i];
+      if (!item || typeof item !== "object" || typeof item.code !== "string") {
+        return sanitizeReportValue(
+          {
+            ok: false,
+            status: "fail",
+            url,
+            httpStatus: response.status,
+            duration_ms,
+            itemCount: body.items.length,
+            error: `HS Codes item[${i}] missing string 'code'`,
+          },
+          secrets
+        );
+      }
+    }
+
+    return sanitizeReportValue(
+      {
+        ok: true,
+        status: "pass",
+        url,
+        httpStatus: response.status,
+        duration_ms,
+        itemCount: body.items.length,
+      },
+      secrets
+    );
+  } catch (err) {
+    return sanitizeReportValue(
+      {
+        ok: false,
+        status: "error",
+        url,
+        httpStatus: null,
+        duration_ms: measureDurationMs(startMs),
+        itemCount: 0,
+        error: redactSecrets(err instanceof Error ? err.message : String(err), secrets),
+      },
+      secrets
+    );
+  }
+}
+
 export async function checkDeepRestProbes(options) {
   const [
     catalogSearch,
     catalogOversizedQ,
     caseLaw,
     templates,
+    hsCodes,
     evidencePack,
   ] = await Promise.all([
     checkCatalogSearchProbe(options),
     checkCatalogOversizedQueryProbe(options),
     checkCaseLawProbe(options),
     checkTemplatesProbe(options),
+    checkHsCodesProbe(options),
     checkEvidencePackProbe(options),
   ]);
 
@@ -1419,6 +1545,7 @@ export async function checkDeepRestProbes(options) {
     catalogOversizedQ,
     caseLaw,
     templates,
+    hsCodes,
     evidencePack,
   };
 }
@@ -2193,8 +2320,8 @@ export function formatMatrixMarkdown(matrixReport, extraSecrets = []) {
     `- **Mode:** \`${matrixReport.mode}\``,
     `- **Generated at:** \`${matrixReport.generatedAt}\``,
     "",
-    "| Environment | OpenAPI 32 Ops | Catalog q/degraded | Case Law | Templates | EvidencePack | MCP 18 Tools | Latency (ms) | Status |",
-    "| --- | --- | --- | --- | --- | --- | --- | ---: | --- |",
+    "| Environment | OpenAPI 35 Ops | Catalog q/degraded | Case Law | Templates | HS Codes | EvidencePack | MCP 20 Tools | Latency (ms) | Status |",
+    "| --- | --- | --- | --- | --- | --- | --- | --- | ---: | --- |",
   ];
 
   const details = [];
@@ -2203,12 +2330,13 @@ export function formatMatrixMarkdown(matrixReport, extraSecrets = []) {
     const catalogCell = formatCatalogCell(env.probes);
     const caseLawCell = formatProbeStatusCell(env.probes?.caseLaw);
     const templatesCell = formatProbeStatusCell(env.probes?.templates);
+    const hsCodesCell = formatProbeStatusCell(env.probes?.hsCodes);
     const evidencePackCell = formatProbeStatusCell(env.probes?.evidencePack);
     const mcpCell = formatMcpCell(env.mcp);
     const statusCell = env.ok ? "PASS" : "FAIL";
 
     lines.push(
-      `| \`${escapeMarkdownCell(env.name)}\` | ${escapeMarkdownCell(restCell)} | ${escapeMarkdownCell(catalogCell)} | ${escapeMarkdownCell(caseLawCell)} | ${escapeMarkdownCell(templatesCell)} | ${escapeMarkdownCell(evidencePackCell)} | ${escapeMarkdownCell(mcpCell)} | ${env.duration_ms ?? 0} | **${statusCell}** |`
+      `| \`${escapeMarkdownCell(env.name)}\` | ${escapeMarkdownCell(restCell)} | ${escapeMarkdownCell(catalogCell)} | ${escapeMarkdownCell(caseLawCell)} | ${escapeMarkdownCell(templatesCell)} | ${escapeMarkdownCell(hsCodesCell)} | ${escapeMarkdownCell(evidencePackCell)} | ${escapeMarkdownCell(mcpCell)} | ${env.duration_ms ?? 0} | **${statusCell}** |`
     );
 
     if (!env.ok) {
@@ -2284,6 +2412,7 @@ export function formatMatrixTextReport(matrixReport, extraSecrets = []) {
         `  Catalog q/degraded: ${formatCatalogCell(env.probes)}`,
         `  Case Law: ${formatProbeStatusCell(env.probes.caseLaw)} (${env.probes.caseLaw?.duration_ms ?? 0}ms)`,
         `  Templates: ${formatProbeStatusCell(env.probes.templates)} (${env.probes.templates?.duration_ms ?? 0}ms)`,
+        `  HS Codes: ${formatProbeStatusCell(env.probes.hsCodes)} (${env.probes.hsCodes?.duration_ms ?? 0}ms)`,
         `  EvidencePack: ${formatProbeStatusCell(env.probes.evidencePack)} (${env.probes.evidencePack?.duration_ms ?? 0}ms)`
       );
     }

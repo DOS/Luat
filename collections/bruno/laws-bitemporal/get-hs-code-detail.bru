@@ -1,0 +1,38 @@
+meta {
+  name: Get HS Code Detail & Tariff Rates
+  type: http
+  seq: 15
+}
+
+get {
+  url: {{base_url}}/hs-codes/:code
+  body: none
+  auth: bearer
+}
+
+params:query {
+  ~regime: EVFTA
+  ~as_of: 2026-01-01
+  ~as_of_date: 2026-01-01
+}
+
+params:path {
+  code: 09012110
+}
+
+headers {
+  Accept: application/json
+}
+
+auth:bearer {
+  token: {{api_key}}
+}
+
+docs {
+  Fetch full HS code hierarchy breadcrumb, child subheadings, and point-in-time MFN/FTA/VAT/SCT tariff rates
+
+  Retrieve complete HS code detail including parent hierarchy breadcrumb, child subheadings, all active point-in-time MFN, NORMAL, EXPORT, VAT, SCT, and preferential FTA tariff rates with C/O forms and statutory Decree provenance. Free-read tier (AccessFreeRead).
+
+  Operation ID: getHsCodeDetail
+  Access: Free & Paid tiers
+}

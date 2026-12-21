@@ -108,7 +108,7 @@ describe("Wave v0.15.0 MCP directory manifests, OpenAI/Gemini connectors & cross
   const serverJson = readJson("server.json");
 
   it("canonical mcp/tools.json defines 18 tools and server.json has a valid version", () => {
-    assert.equal(canonicalTools.length, 18);
+    assert.equal(canonicalTools.length, 20);
     assert.match(serverJson.version, /^\d+\.\d+\.\d+/);
   });
 
@@ -158,7 +158,7 @@ describe("Wave v0.15.0 MCP directory manifests, OpenAI/Gemini connectors & cross
   it("verifies exact 18-tool parity with mcp/tools.json across all 5 directory & connector manifests", () => {
     // 1. PulseMCP listing
     const pulsemcp = readJson("connectors/directories/pulsemcp-listing.json");
-    assert.equal(pulsemcp.toolCount, 18);
+    assert.equal(pulsemcp.toolCount, 20);
     assert.equal(pulsemcp.transports?.[0]?.url, CANONICAL_MCP_ENDPOINT);
     assertExactToolParity(
       pulsemcp.tools.map((t) => t.name),
@@ -187,7 +187,7 @@ describe("Wave v0.15.0 MCP directory manifests, OpenAI/Gemini connectors & cross
     // 3. ChatGPT Remote MCP Connector template
     const chatgpt = readJson("connectors/openai-apps/chatgpt-connector.json");
     assert.equal(chatgpt.mcp?.server_url, CANONICAL_MCP_ENDPOINT);
-    assert.equal(chatgpt.tools?.count, 18);
+    assert.equal(chatgpt.tools?.count, 20);
     assertExactToolParity(
       chatgpt.tools?.all,
       canonicalTools,
@@ -357,11 +357,11 @@ describe("Wave v0.15.0 MCP directory manifests, OpenAI/Gemini connectors & cross
           "2025-03-26",
           `${label} report.protocol_version must be 2025-03-26`
         );
-        assert.equal(report.tool_count, 18, `${label} report.tool_count must be 18`);
+        assert.equal(report.tool_count, 20, `${label} report.tool_count must be 20`);
         assert.equal(
           report.expected_tool_count,
-          18,
-          `${label} report.expected_tool_count must be 18`
+          20,
+          `${label} report.expected_tool_count must be 20`
         );
         assert.deepEqual(
           report.missing_tools,

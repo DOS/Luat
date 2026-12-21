@@ -1,6 +1,6 @@
 # AI Connectors & 10 Agent Skills
 
-Hệ sinh thái `DOS/Luat` cung cấp **13+ AI Connectors** dựng sẵn để kết nối máy chủ MCP `https://api.dos.ai/mcp/law` (`MCP 2025-03-26`, 18 công cụ) vào hầu hết nền tảng AI Web/Mobile, IDE, CLI hiện đại, kết hợp cùng **10 Agent Skills pháp lý Việt Nam** chuẩn hóa quy trình tư duy chống bịa đặt cho AI Agent.
+Hệ sinh thái `DOS/Luat` cung cấp **13+ AI Connectors** dựng sẵn để kết nối máy chủ MCP `https://api.dos.ai/mcp/law` (`MCP 2025-03-26`, 20 công cụ) vào hầu hết nền tảng AI Web/Mobile, IDE, CLI hiện đại, kết hợp cùng **10 Agent Skills pháp lý Việt Nam** chuẩn hóa quy trình tư duy chống bịa đặt cho AI Agent.
 
 ---
 
@@ -30,7 +30,7 @@ Các mẫu cấu hình chuẩn có sẵn trong [`mcp/configs/`](https://github.c
 ### C. Claude Code Plugin & Bộ quy tắc AI Coding Rules
 - **Claude Code Plugin (`dos-law`):** Cài đặt từ [`connectors/claude-code-plugin/`](https://github.com/DOS/Luat/tree/main/connectors/claude-code-plugin), cung cấp 3 lệnh slash trực tiếp: `/dos-law:luat-search`, `/dos-law:luat-verify`, `/dos-law:luat-audit`.
 - **AI Coding Rule Packs:** Bộ quy tắc chống bịa đặt điều luật cho Cursor (`.mdc`), Windsurf, GitHub Copilot và `CLAUDE.md` / `AGENTS.md` tại [`connectors/ai-rules/`](https://github.com/DOS/Luat/tree/main/connectors/ai-rules).
-- **Bộ cấu hình MCP cho AI Agent Frameworks:** 4 manifest 18 công cụ Streamable HTTP cho **LangGraph**, **Microsoft AutoGen v0.4+**, **deepset Haystack 2.x** và **Vercel AI SDK v6+** tại [`connectors/agent-frameworks/`](https://github.com/DOS/Luat/tree/main/connectors/agent-frameworks).
+- **Bộ cấu hình MCP cho AI Agent Frameworks:** 4 manifest 20 công cụ Streamable HTTP cho **LangGraph**, **Microsoft AutoGen v0.4+**, **deepset Haystack 2.x** và **Vercel AI SDK v6+** tại [`connectors/agent-frameworks/`](https://github.com/DOS/Luat/tree/main/connectors/agent-frameworks).
 - **Danh bạ MCP công khai:** Đã đăng ký chuẩn tại **Official MCP Registry (`ai.dos/law`)** ([hướng dẫn](../mcp-registry.md)), cùng manifest cho **Glama**, **Smithery** và **PulseMCP** ([`connectors/directories/`](https://github.com/DOS/Luat/tree/main/connectors/directories)).
 
 ---
@@ -63,6 +63,6 @@ Mã nguồn đầy đủ nằm tại [`skills/`](https://github.com/DOS/Luat/tre
 ## Tài liệu liên quan
 
 - [Kết nối AI 1-chạm (`DOS.Me` OAuth 2.1)](../luat-app/ket-noi-ai-mot-cham.md)
-- [Tài liệu 18 công cụ MCP (`MCP 2025-03-26`)](../mcp-tools.md)
+- [Tài liệu 20 công cụ MCP (`MCP 2025-03-26`)](../mcp-tools.md)
 - [Tích hợp AI Framework (Vercel AI SDK v6+, LangGraph, AutoGen v0.4+, Haystack 2.x, LangChain, CrewAI, LlamaIndex, Google ADK, PydanticAI, Claude Agent SDK)](../integrations.md)
 - [Official MCP Registry & Xác minh Namespace](../mcp-registry.md)

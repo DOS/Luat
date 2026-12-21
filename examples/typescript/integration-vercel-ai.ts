@@ -794,7 +794,7 @@ export function createVercelAiMcpConfig(
 
 /**
  * Builds Vercel AI SDK v6-compatible `{ description, inputSchema, execute }` tool entries
- * for all canonical DOS/Luat MCP tools (13 Free read-only by default; 18 Full when `includePaid: true`),
+ * for all canonical DOS/Luat MCP tools (15 Free read-only by default; 20 Full when `includePaid: true`),
  * alongside a guarded `createLawToolExecutor` dispatcher that enforces explicit approval
  * and HTTPS-only/no-`tenant_org_id` rules before executing `subscribe_changes`.
  */

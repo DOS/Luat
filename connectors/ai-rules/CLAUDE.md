@@ -22,9 +22,9 @@ Drop-in `CLAUDE.md` / `AGENTS.md` instructions for AI coding agents working with
    - Strictly increasing depth order: `part`/`app` (1) < `ch` (2) < `sec` (3) < `art` (4) < `cl` (5) < `pt` (6); normalize via NFD diacritic stripping (`Đ`/`đ` -> `d`).
 4. **Required Citation Output Fields:** Every cited provision must surface `doc_number`, `node_uri`, immutable `uuidv7` `version_id`, `effectiveness_at_date` + `valid_range`, `official_url`, and any `silver` `quality_tier` / `warnings` caveats.
 
-## 3. Exact 18 MCP Tools (`mcp/tools.json`)
+## 3. Exact 20 MCP Tools (`mcp/tools.json`)
 
-Only call or document these exact 18 canonical tools:
+Only call or document these exact 20 canonical tools:
 
 1. `search_laws(query, domains?, as_of_date?, min_tier?, doc_type?, status?, issuer?, year?, search_in?, scope?, province?, limit?)` — Never combine `province` with `scope: "central"`.
 2. `get_article(node_uri, as_of_date?)` — Exact clause/article, hierarchy breadcrumbs, and active amendments.
@@ -44,6 +44,8 @@ Only call or document these exact 18 canonical tools:
 16. `get_template(id, as_of_date?)` — Free-read full Official Legal Template detail by canonical ID (`proc:<slug>` or `app:<slug>`) with official `*.gov.vn`/`vbpl.vn`/`quochoi.vn` `download_url`/`source_url` and `legal_bases` (`GET /v1/law/templates/{id}`).
 17. `check_business_risk(tax_code, include_industries?, include_fuzzy_matches?, force_refresh?)` — Paid Vietnamese taxpayer registration status (MST/HKD) & public risk bulletins (REST route is strictly `POST /v1/law/risk/lookup` JSON body, never GET).
 18. `check_invoice_vendor_risk(tax_code, invoice_date, invoice_amount_vnd?, same_day_total_vnd?, invoice_type?)` — Paid point-in-time e-invoice vendor risk evaluation against historical adverse tax notice windows and Gate 4 human-approved cashless thresholds.
+19. `search_hs_codes(query, chapter?, level?, regime?, as_of?, limit?)` — Free-read search across Vietnam 2/4/6/8-digit HS nomenclature codes with point-in-time MFN and best FTA tariff highlights (`GET /v1/law/hs-codes`).
+20. `get_hs_tariff(hs_code, regime?, as_of?)` — Free-read full Vietnam HS code hierarchy, child subheadings, and point-in-time MFN/FTA/VAT/SCT tariff rates with C/O forms and Decree provenance (`GET /v1/law/hs-codes/{code}`).
 
 ## 4. Fail-Closed Verification & Knowledge-vs-Execution Split
 

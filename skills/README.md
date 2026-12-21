@@ -2,7 +2,7 @@
 
 > **Language / Ngôn ngữ:** English | [Tiếng Việt](./README.vi.md)
 
-Reusable, open-source (`Apache-2.0`) **Agent Skills** (`SKILL.md`) designed around **DOS Legal Core** (`https://api.dos.ai/mcp/law`, `MCP 2025-03-26`, and [`@dos.ai/law@0.33.0`](../sdks/typescript/README.md)) for accurate Vietnamese legal research, Supreme Court Precedents (*Án lệ TANDTC*) research, Official Legal Templates & Forms (*Biểu mẫu pháp lý*) verification, anti-hallucination citation checks, contract review, tax deadline verification, labor/HR checks, e-invoice vendor risk audits, regulatory impact assessments, and enterprise compliance monitoring.
+Reusable, open-source (`Apache-2.0`) **Agent Skills** (`SKILL.md`) designed around **DOS Legal Core** (`https://api.dos.ai/mcp/law`, `MCP 2025-03-26`, and [`@dos.ai/law@0.34.0`](../sdks/typescript/README.md)) for accurate Vietnamese legal research, Supreme Court Precedents (*Án lệ TANDTC*) research, Official Legal Templates & Forms (*Biểu mẫu pháp lý*) verification, anti-hallucination citation checks, contract review, tax deadline verification, labor/HR checks, e-invoice vendor risk audits, regulatory impact assessments, and enterprise compliance monitoring.
 
 ## Included Skills
 
@@ -38,7 +38,7 @@ npx skills add DOS/Luat --skill vn-law-research --skill vn-citation-verify --ski
 
 ## Prerequisite: Connect the DOS Legal MCP Server
 
-These skills instruct your agent to call the **18 tools** exposed by `https://api.dos.ai/mcp/law` (see [`../mcp/README.md`](../mcp/README.md) and [`https://luat.app/api-mcp`](https://luat.app/api-mcp)):
+These skills instruct your agent to call the **20 tools** exposed by `https://api.dos.ai/mcp/law` (see [`../mcp/README.md`](../mcp/README.md) and [`https://luat.app/api-mcp`](https://luat.app/api-mcp)):
 
 - **Unified MCP endpoint:** `https://api.dos.ai/mcp/law` (`Authorization: Bearer ${DOS_API_KEY}`, get a key at [`https://app.dos.ai`](https://app.dos.ai))
 - **Official MCP Registry name:** `ai.dos/law` (manifest in [`../server.json`](../server.json))

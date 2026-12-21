@@ -156,7 +156,7 @@ fn constants_match_canonical_spec() {
     assert_eq!(MCP_PROTOCOL_VERSION, "2025-03-26");
     assert_eq!(VIETNAM_PROVINCE_CODES.len(), 64);
     assert_eq!(LAW_ERROR_CODES.len(), 13);
-    assert_eq!(CANONICAL_MCP_TOOLS.len(), 18);
+    assert_eq!(CANONICAL_MCP_TOOLS.len(), 20);
     assert_eq!(
         REGULATORY_IMPACT_BASES,
         &["mapped_obligations", "unmapped_text_change", "no_change"]
@@ -511,9 +511,9 @@ fn e2e_all_27_rest_v1_operations_and_openapi_spec() {
 }
 
 #[test]
-fn e2e_all_18_mcp_tools_with_sse_and_session_id() {
-    // initialize + notifications/initialized + ping + list_tools + 18 tool calls = 22 requests
-    let (base, handle) = spawn_mock_server(22, |req| {
+fn e2e_all_20_mcp_tools_with_sse_and_session_id() {
+    // initialize + notifications/initialized + ping + list_tools + 20 tool calls = 24 requests
+    let (base, handle) = spawn_mock_server(24, |req| {
         let parsed = JsonValue::parse(&req.body).expect("jsonrpc");
         let method = parsed.get_str("method").unwrap_or("");
         let id = parsed.get_i64("id").unwrap_or(0);
@@ -522,7 +522,7 @@ fn e2e_all_18_mcp_tools_with_sse_and_session_id() {
         }
         if method == "initialize" {
             let body = format!(
-                r#"{{"jsonrpc":"2.0","id":{id},"result":{{"protocolVersion":"2025-03-26","capabilities":{{}},"serverInfo":{{"name":"mock","version":"0.33.0"}}}}}}"#
+                r#"{{"jsonrpc":"2.0","id":{id},"result":{{"protocolVersion":"2025-03-26","capabilities":{{}},"serverInfo":{{"name":"mock","version":"0.34.0"}}}}}}"#
             );
             return (
                 200,
@@ -693,6 +693,17 @@ fn e2e_all_18_mcp_tools_with_sse_and_session_id() {
             ("tax_code", JsonValue::from("0100109106")),
             ("invoice_date", JsonValue::from("2026-07-01")),
         ])),
+        mcp.search_hs_codes(&obj(vec![
+            ("query", JsonValue::from("cà phê")),
+            ("chapter", JsonValue::from("09")),
+            ("level", JsonValue::from(8i64)),
+            ("regime", JsonValue::from("EVFTA")),
+            ("limit", JsonValue::from(10i64)),
+        ])),
+        mcp.get_hs_tariff(&obj(vec![
+            ("hs_code", JsonValue::from("09012110")),
+            ("regime", JsonValue::from("EVFTA")),
+        ])),
     ];
 
     for (expected_name, res) in CANONICAL_MCP_TOOLS.iter().zip(results) {
@@ -704,7 +715,7 @@ fn e2e_all_18_mcp_tools_with_sse_and_session_id() {
     }
 
     let recorded = handle.join().expect("server");
-    assert_eq!(recorded.len(), 22);
+    assert_eq!(recorded.len(), 24);
 }
 
 #[test]
@@ -1778,7 +1789,7 @@ fn hs_tariff_constants_and_helpers_match_contract() {
     assert_eq!(HS_TARIFF_CURRENCIES, ["VND", "USD"]);
     assert_eq!(HS_MCP_TOOL_NAMES, ["search_hs_codes", "get_hs_tariff"]);
     // CANONICAL_MCP_TOOLS stays 18 until Stage B atomic flip.
-    assert_eq!(CANONICAL_MCP_TOOLS.len(), 18);
+    assert_eq!(CANONICAL_MCP_TOOLS.len(), 20);
 
     // Every FTA regime is in HS_TARIFF_REGIMES, and the 5 non-FTA regimes are excluded.
     for regime in HS_TARIFF_REGIMES {

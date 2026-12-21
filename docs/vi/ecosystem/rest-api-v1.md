@@ -1,6 +1,6 @@
 # REST API v1 & OpenAPI 3.1.0
 
-**DOS Legal Core REST API v1** cung cấp **32 thao tác trên 29 đường dẫn** qua Gateway thống nhất **`https://api.dos.ai/v1/law`** (môi trường thử nghiệm Beta: `https://beta-api.dos.ai/v1/law`), mô tả đầy đủ theo chuẩn **OpenAPI 3.1.0**.
+**DOS Legal Core REST API v1** cung cấp **32 thao tác trên 32 đường dẫn** qua Gateway thống nhất **`https://api.dos.ai/v1/law`** (môi trường thử nghiệm Beta: `https://beta-api.dos.ai/v1/law`), mô tả đầy đủ theo chuẩn **OpenAPI 3.1.0**.
 
 - **URL khám phá OpenAPI 3.1.0 trực tiếp:** [`https://api.dos.ai/v1/law/openapi.json`](https://api.dos.ai/v1/law/openapi.json)
 - **Tệp OpenAPI trong mã nguồn (`Apache-2.0`):** [`docs/openapi-v1.yaml`](https://github.com/DOS/Luat/blob/main/docs/openapi-v1.yaml)
@@ -8,7 +8,7 @@
 
 ---
 
-## 1. Danh mục đầy đủ 32 thao tác REST API v1 (29 đường dẫn)
+## 1. Danh mục đầy đủ 32 thao tác REST API v1 (32 đường dẫn)
 
 ### A. Tra cứu, Hợp nhất song thời & Đồ thị quan hệ (10 thao tác)
 
@@ -71,6 +71,9 @@
 | `GET` | `/templates` | Tìm kiếm & lọc Biểu mẫu pháp lý và Hợp đồng mẫu theo từ khóa (`q`), lĩnh vực (`domain`), nguồn (`source_type`: `all`/`curated_contract`/`procedure`/`appendix`), trạng thái (`status`) và `as_of_date` |
 | `GET` | `/templates/{id}` | Lấy chi tiết Biểu mẫu hoặc Hợp đồng mẫu theo mã chuẩn (`proc:`/`app:`/`curated:`), `preview_text`, `placeholders`, `sections`, liên kết chính thức `*.gov.vn`/`vbpl.vn`/`quochoi.vn` hoặc `docx_download_path`, và danh sách `legal_bases` |
 | `GET` | `/templates/{id}/docx` | Tải tệp Microsoft Word (`.docx`) nhị phân cho Hợp đồng mẫu tuyển chọn (`curated:<slug>`) kèm tiêu đề `Content-Disposition` chuẩn RFC 6266 / RFC 5987 |
+| `GET` | `/hs-codes` | Miễn phí | Tìm kiếm mã HS 2/4/6/8 số kèm thuế suất MFN và ưu đãi FTA tốt nhất |
+| `GET` | `/hs-codes/{code}` | Miễn phí | Lấy phân cấp mã HS, mã con và biểu thuế MFN/FTA/VAT/SCT theo thời điểm |
+| `POST` | `/hs-codes/calculate` | Miễn phí | Tính thuế nhập khẩu, TTĐB, GTGT và tổng chi phí nhập khẩu bằng VND |
 
 ---
 

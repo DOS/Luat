@@ -8,7 +8,7 @@ Integrate **[Luat.app API & MCP](https://luat.app/api-mcp)** (`https://api.dos.a
 
 ## 1. Zero-Dependency 18-Tool Starter (`examples/typescript/integration-vercel-ai.ts`)
 
-[`examples/typescript/integration-vercel-ai.ts`](../../examples/typescript/integration-vercel-ai.ts) wraps all **18 canonical DOS Law MCP tools** (**13 Free read-only + 5 Paid**: `check_obligations`, `subscribe_changes`, `assess_regulatory_impact`, `check_business_risk`, `check_invoice_vendor_risk`; **17 read-only + 1 write** `subscribe_changes`) via `@dos.ai/law`:
+[`examples/typescript/integration-vercel-ai.ts`](../../examples/typescript/integration-vercel-ai.ts) wraps all **20 canonical DOS Law MCP tools** (**15 Free read-only + 5 Paid**: `check_obligations`, `subscribe_changes`, `assess_regulatory_impact`, `check_business_risk`, `check_invoice_vendor_risk`; **19 read-only + 1 write** `subscribe_changes`) via `@dos.ai/law`:
 
 - Exports `buildVercelAiLawTools`, `bindVercelAiSdkTools`, `createVercelAiToolLoopAgent`, `createVercelAiMcpConfig`, `GROUNDED_LEGAL_ANSWER_SCHEMA`, and `validateGroundedLegalAnswer`.
 - Enforces fail-closed abstention on `insufficient_evidence`, strict `VBHN` non-operative separation (`consolidated_references`), official Vietnamese host checks (`*.gov.vn`, `vbpl.vn`, `quochoi.vn`, `https://anle.toaan.gov.vn/`), `curated:<slug>` `.docx` path validation, and explicit caller approval (`SubscribeChangesApprovalError`) before `subscribe_changes`.
@@ -42,7 +42,7 @@ import {
 
 const lawClient = new DosLawClient({ apiKey: process.env.DOS_API_KEY! });
 
-// Default: 13 Free read-only tools (pass includePaid: true, readOnlyOnly: true for 17 read-only)
+// Default: 15 Free read-only tools (pass includePaid: true, readOnlyOnly: true for 19 read-only)
 const { agent } = createVercelAiToolLoopAgent(
   lawClient,
   { ToolLoopAgent, Output, stepCountIs, tool, jsonSchema },
@@ -125,15 +125,15 @@ try {
 }
 ```
 
-> **Human-in-the-Loop Approval:** When exposing `subscribe_changes` over remote MCP, attach `needsApproval: true` to that tool entry or keep `allowSubscribeChanges: false` so only the 17 read-only tools execute automatically. Tenant identity is strictly server-bound from `DOS_API_KEY`.
+> **Human-in-the-Loop Approval:** When exposing `subscribe_changes` over remote MCP, attach `needsApproval: true` to that tool entry or keep `allowSubscribeChanges: false` so only the 19 read-only tools execute automatically. Tenant identity is strictly server-bound from `DOS_API_KEY`.
 
 ---
 
 ## 4. Canonical 18-Tool Split & Safety Invariants
 
-- **13 Free read-only (`includePaid: false`):** `search_laws`, `get_article`, `get_law_as_of`, `check_effectiveness`, `compare_versions`, `get_related_laws`, `get_recent_changes`, `get_wiki_topic`, `verify_citation`, `search_precedents`, `get_precedent`, `search_templates`, `get_template`.
-- **+4 Paid read-only (`includePaid: true, readOnlyOnly: true` → 17 read-only):** `check_obligations`, `assess_regulatory_impact`, `check_business_risk`, `check_invoice_vendor_risk`.
-- **+1 Paid write (`includePaid: true, readOnlyOnly: false` → 18 Full):** `subscribe_changes` (always gated behind explicit human approval).
+- **15 Free read-only (`includePaid: false`):** `search_laws`, `get_article`, `get_law_as_of`, `check_effectiveness`, `compare_versions`, `get_related_laws`, `get_recent_changes`, `get_wiki_topic`, `verify_citation`, `search_precedents`, `get_precedent`, `search_templates`, `get_template`.
+- **+4 Paid read-only (`includePaid: true, readOnlyOnly: true` → 19 read-only):** `check_obligations`, `assess_regulatory_impact`, `check_business_risk`, `check_invoice_vendor_risk`.
+- **+1 Paid write (`includePaid: true, readOnlyOnly: false` → 20 Full):** `subscribe_changes` (always gated behind explicit human approval).
 
 ---
 

@@ -2,7 +2,7 @@
 
 > **Language / Ngôn ngữ:** English | [Tiếng Việt](./README.vi.md)
 
-Drop-in **18-tool Streamable HTTP MCP** (`https://api.dos.ai/mcp/law`, `MCP-Protocol-Version: 2025-03-26`) configuration manifests (`Apache-2.0`, `v0.33.0`) for **LangGraph**, **AutoGen v0.4+**, **Haystack 2.x**, and **Vercel AI SDK v6+** connecting directly to **[Luat.app API & MCP](https://luat.app/api-mcp)**.
+Drop-in **20-tool Streamable HTTP MCP** (`https://api.dos.ai/mcp/law`, `MCP-Protocol-Version: 2025-03-26`) configuration manifests (`Apache-2.0`, `v0.34.0`) for **LangGraph**, **AutoGen v0.4+**, **Haystack 2.x**, and **Vercel AI SDK v6+** connecting directly to **[Luat.app API & MCP](https://luat.app/api-mcp)**.
 
 | File | Framework & Package | Client Class / Function |
 |---|---|---|
@@ -138,7 +138,7 @@ server_info = StreamableHttpServerInfo(
     timeout=info_cfg["timeout"],
 )
 
-# Fail-closed default: bind only the 17 read-only auto-approved tools.
+# Fail-closed default: bind only the 19 read-only auto-approved tools.
 # To opt into `subscribe_changes`, pass `cfg["toolset"]["tool_names"]` and attach
 # a Haystack ConfirmationStrategy (e.g., BlockingConfirmationStrategy) for `subscribe_changes`.
 toolset = MCPToolset(
@@ -207,9 +207,9 @@ try {
 
 ---
 
-## 5. Canonical 18-Tool Parity & Approval Policy
+## 5. Canonical 20-Tool Parity & Approval Policy
 
-Aligned 1:1 with [`mcp/tools.json`](../../mcp/tools.json) (`13` Free read-only + `5` Paid: `4` read-only + `1` write tool requiring explicit human approval):
+Aligned 1:1 with [`mcp/tools.json`](../../mcp/tools.json) (`15` Free read-only + `5` Paid: `4` read-only + `1` write tool requiring explicit human approval):
 
 | # | Tool Name | Tier | Mode | Human Approval |
 |---:|---|---|---|---|
@@ -231,6 +231,8 @@ Aligned 1:1 with [`mcp/tools.json`](../../mcp/tools.json) (`13` Free read-only +
 | 16 | `get_template` | Free | Read-only | Auto (`never`) |
 | 17 | `check_business_risk` | Paid | Read-only | Auto (`never`) |
 | 18 | `check_invoice_vendor_risk` | Paid | Read-only | Auto (`never`) |
+| 19 | `search_hs_codes` | Free | Read-only | Auto (`never`) |
+| 20 | `get_hs_tariff` | Free | Read-only | Auto (`never`) |
 
 ---
 

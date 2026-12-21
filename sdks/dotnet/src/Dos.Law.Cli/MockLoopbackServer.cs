@@ -13,7 +13,7 @@ namespace Dos.Law.Cli;
 /// </summary>
 public sealed class MockLoopbackServer : IAsyncDisposable
 {
-    /// <summary>All 18 canonical DOS Legal MCP tool names in schema order.</summary>
+    /// <summary>All 20 canonical DOS Legal MCP tool names in schema order.</summary>
     public static IReadOnlyList<string> CanonicalMcpTools { get; } = Array.AsReadOnly(
     [
         "search_laws",
@@ -29,6 +29,8 @@ public sealed class MockLoopbackServer : IAsyncDisposable
         "subscribe_changes",
         "check_business_risk",
         "check_invoice_vendor_risk",
+        "search_hs_codes",
+        "get_hs_tariff",
         "assess_regulatory_impact",
         "search_precedents",
         "get_precedent",

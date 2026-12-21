@@ -49,6 +49,6 @@ Official Legal Templates & Forms are available on the **Free-read tier** via bot
 
 ## Related Documentation
 
-- [REST API v1 (32 Operations)](../ecosystem/rest-api-v1.md)
-- [MCP Server Tool Reference (18 Tools)](../mcp-tools.md)
+- [REST API v1 (35 Operations)](../ecosystem/rest-api-v1.md)
+- [MCP Server Tool Reference (20 Tools)](../mcp-tools.md)
 - [AI Connectors & 10 Agent Skills](../ecosystem/ai-connectors-and-skills.md)

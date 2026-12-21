@@ -1287,13 +1287,13 @@ for (const peerRunner of [
   const mcpUrl = `http://127.0.0.1:${port}/mcp/law`;
 
   try {
-    // 6a. TypeScript DosLawMcpClient across all 18 tools
+    // 6a. TypeScript DosLawMcpClient across all 20 tools
     const tsMcp = new DosLawMcpClient({ apiKey: expectedApiKey, endpoint: mcpUrl });
     const tsInit = await tsMcp.initialize();
     assert(tsInit.protocolVersion === MCP_PROTOCOL_VERSION, "TS MCP initialize failed");
     await tsMcp.ping();
     const tsTools = await tsMcp.listTools();
-    assert(tsTools.tools.length === 18, `TS MCP tools/list expected 18, got ${tsTools.tools.length}`);
+    assert(tsTools.tools.length === 20, `TS MCP tools/list expected 20, got ${tsTools.tools.length}`);
 
     const tsToolCalls = [
       ["search_laws", () => tsMcp.searchLaws({ query: "hóa đơn điện tử" })],
@@ -1314,15 +1314,17 @@ for (const peerRunner of [
       ["get_template", () => tsMcp.getTemplate({ id: "proc:1.000123-mau-01", as_of_date: "2026-12-20" })],
       ["check_business_risk", () => tsMcp.checkBusinessRisk({ tax_code: "0101234567" })],
       ["check_invoice_vendor_risk", () => tsMcp.checkInvoiceVendorRisk({ tax_code: "0101234567", invoice_date: "2026-03-15" })],
+      ["search_hs_codes", () => tsMcp.searchHsCodes({ query: "cà phê", chapter: "09", level: 8, regime: "EVFTA", as_of: "2026-12-21", limit: 10 })],
+      ["get_hs_tariff", () => tsMcp.getHsTariff({ hs_code: "09012110", regime: "EVFTA", as_of: "2026-12-21" })],
     ];
     for (const [name, fn] of tsToolCalls) {
       const res = await fn();
       assert(res?.structuredContent?.tool === name && res?.structuredContent?.session === "seen", `TS MCP tool ${name} failed`);
       calledToolsByClient.ts.add(name);
     }
-    assert(calledToolsByClient.ts.size === 18, "TS MCP did not cover all 18 tools");
+    assert(calledToolsByClient.ts.size === 20, "TS MCP did not cover all 20 tools");
 
-    // 6b. Python DosLawMcpClient across all 18 tools against the same live loopback mock server
+    // 6b. Python DosLawMcpClient across all 20 tools against the same live loopback mock server
     const pyMcpScript = `
 import json, sys
 from dos_law import DosLawMcpClient, MCP_PROTOCOL_VERSION
@@ -1333,7 +1335,7 @@ init_res = mcp.initialize()
 assert init_res["protocolVersion"] == MCP_PROTOCOL_VERSION
 mcp.ping()
 tools_res = mcp.list_tools()
-assert len(tools_res["tools"]) == 18
+assert len(tools_res["tools"]) == 20
 
 calls = [
     ("search_laws", lambda: mcp.search_laws(query="hóa đơn điện tử")),
@@ -1354,6 +1356,8 @@ calls = [
     ("get_template", lambda: mcp.get_template(id="proc:1.000123-mau-01", as_of_date="2026-12-20")),
     ("check_business_risk", lambda: mcp.check_business_risk(tax_code="0101234567")),
     ("check_invoice_vendor_risk", lambda: mcp.check_invoice_vendor_risk(tax_code="0101234567", invoice_date="2026-03-15")),
+    ("search_hs_codes", lambda: mcp.search_hs_codes(query="cà phê", chapter="09", level=8, regime="EVFTA", as_of="2026-12-21", limit=10)),
+    ("get_hs_tariff", lambda: mcp.get_hs_tariff(hs_code="09012110", regime="EVFTA", as_of="2026-12-21")),
 ]
 seen = []
 for name, fn in calls:
@@ -1381,14 +1385,14 @@ print(json.dumps({"called": seen}))
       child.stdin.end();
     });
     if (pyMcpProc.status !== 0) {
-      assert(false, `Python 18-tool MCP E2E failed: ${pyMcpProc.stderr || pyMcpProc.stdout}`);
+      assert(false, `Python 20-tool MCP E2E failed: ${pyMcpProc.stderr || pyMcpProc.stdout}`);
     } else {
       const pyMcpOut = JSON.parse(pyMcpProc.stdout.trim());
       for (const n of pyMcpOut.called) calledToolsByClient.py.add(n);
-      assert(calledToolsByClient.py.size === 18, "Python MCP did not cover all 18 tools");
+      assert(calledToolsByClient.py.size === 20, "Python MCP did not cover all 20 tools");
     }
 
-    // 6c. Go + PHP + .NET + Java + Rust MCP clients across all 18 tools against the same live loopback mock server
+    // 6c. Go + PHP + .NET + Java + Rust MCP clients across all 20 tools against the same live loopback mock server
     for (const runner of externalRunners) {
       const extMcpOut = await runConformanceProcess(runner, "mcp", {
         mcpEndpoint: mcpUrl,
@@ -1398,19 +1402,20 @@ print(json.dumps({"called": seen}))
         enableRegulatoryImpact: true,
         enableCaseLaw: true,
         enableTemplates: true,
+        enableHsTariff: true,
       });
       if (!extMcpOut.ok) {
         assert(
           false,
-          `${runner.label} 18-tool MCP E2E failed: ${(extMcpOut.errors ?? []).join("; ")}`
+          `${runner.label} 20-tool MCP E2E failed: ${(extMcpOut.errors ?? []).join("; ")}`
         );
       } else {
         for (const n of extMcpOut.mcpTools ?? []) {
           calledToolsByClient[runner.id].add(n);
         }
         assert(
-          calledToolsByClient[runner.id].size === 18,
-          `${runner.label} MCP did not cover all 18 tools (got ${calledToolsByClient[runner.id].size})`
+          calledToolsByClient[runner.id].size === 20,
+          `${runner.label} MCP did not cover all 20 tools (got ${calledToolsByClient[runner.id].size})`
         );
       }
     }
@@ -2518,6 +2523,9 @@ print(json.dumps({"oa": oa, "cl": cl, "gm": gm}, ensure_ascii=False))
     "GET /v1/law/templates",
     "GET /v1/law/templates/:id",
     "GET /v1/law/templates/:id/docx",
+    "GET /v1/law/hs-codes",
+    "GET /v1/law/hs-codes/:code",
+    "POST /v1/law/hs-codes/calculate",
   ];
   const seenCatalogQuerySdks = new Set();
   const seenRestRoutes = {
@@ -2600,7 +2608,9 @@ print(json.dumps({"oa": oa, "cl": cl, "gm": gm}, ensure_ascii=False))
           ? "GET /v1/law/templates/:id/docx"
           : /^GET \/v1\/law\/templates\/[^/]+$/.test(routeKey)
             ? "GET /v1/law/templates/:id"
-            : routeKey;
+            : /^GET \/v1\/law\/hs-codes\/(?:[0-9]{2}|[0-9]{4}|[0-9]{6}|[0-9]{8})$/.test(routeKey)
+              ? "GET /v1/law/hs-codes/:code"
+              : routeKey;
     const sendJson = (status, payload, extraHeaders = {}) => {
       seenRestRoutes[activeRestSdk].add(normalizedRouteKey);
       res.writeHead(status, { "content-type": "application/json", ...extraHeaders });
@@ -3200,6 +3210,93 @@ print(json.dumps({"oa": oa, "cl": cl, "gm": gm}, ensure_ascii=False))
         });
         return;
       }
+      case "GET /v1/law/hs-codes": {
+        const chapterParam = sp.get("chapter");
+        const sampleCode =
+          chapterParam === "85"
+            ? "85171300"
+            : chapterParam === "09"
+              ? "09012110"
+              : "84713020";
+        const formatted = `${sampleCode.slice(0, 4)}.${sampleCode.slice(4, 6)}.${sampleCode.slice(6, 8)}`;
+        const asOf = sp.get("as_of") || sp.get("as_of_date") || "2026-12-21";
+        const page = Number(sp.get("page") || 1);
+        const limit = Number(sp.get("limit") || 20);
+        sendJson(200, {
+          items: [
+            {
+              code: sampleCode,
+              code_formatted: formatted,
+              parent_code: sampleCode.slice(0, 6),
+              level: 8,
+              chapter: sampleCode.slice(0, 2),
+              description_vi: "Hàng hóa mẫu biểu thuế XNK",
+              description_en: "Sample Vietnam HS tariff line",
+              unit_vi: "Chiếc",
+              unit_en: "Unit",
+              source_doc_uri: "vn/nd/2023/26-2023-nd-cp",
+              source_url: "https://vbpl.vn/TW/Pages/vbpq-toanvan.aspx?ItemID=160755",
+              valid_range: ["2023-07-15", null],
+              updated_at: "2026-12-21T00:00:00Z",
+              mfn_rate_pct: 5,
+              mfn_rate_text: "5%",
+              best_fta_regime: "EVFTA",
+              best_fta_rate_pct: 0,
+              best_fta_rate_text: "0%",
+              best_fta_co_form: "EUR.1 / REX",
+            },
+          ],
+          total: 1,
+          page,
+          limit,
+          as_of: asOf,
+        });
+        break;
+      }
+      case "POST /v1/law/hs-codes/calculate": {
+        const hsCode = String(body.hs_code || "84713020").replace(/[.\s]/g, "");
+        const formatted =
+          hsCode.length === 8
+            ? `${hsCode.slice(0, 4)}.${hsCode.slice(4, 6)}.${hsCode.slice(6, 8)}`
+            : hsCode;
+        const cifValue = Number(body.cif_value || 10000);
+        const currency = body.currency || "VND";
+        const exRate = currency === "USD" ? Number(body.exchange_rate_vnd || 25400) : null;
+        const cifVnd = currency === "USD" ? Math.round(cifValue * exRate) : cifValue;
+        const regime = body.regime || "MFN";
+        const dutyRatePct = regime === "EVFTA" ? 0 : 5;
+        const importDutyVnd = Math.round((cifVnd * dutyRatePct) / 100);
+        const sctRatePct = body.sct_rate_pct !== undefined ? Number(body.sct_rate_pct) : null;
+        const sctVnd = sctRatePct ? Math.round(((cifVnd + importDutyVnd) * sctRatePct) / 100) : 0;
+        const vatRatePct = body.vat_rate_pct !== undefined ? Number(body.vat_rate_pct) : 10;
+        const vatVnd = Math.round(((cifVnd + importDutyVnd + sctVnd) * vatRatePct) / 100);
+        const totalTaxVnd = importDutyVnd + sctVnd + vatVnd;
+        sendJson(200, {
+          hs_code: hsCode,
+          code_formatted: formatted,
+          description_vi: "Hàng hóa mẫu biểu thuế XNK",
+          regime,
+          co_form: regime === "EVFTA" ? "EUR.1 / REX" : null,
+          as_of: body.as_of || "2026-12-21",
+          cif_value: cifValue,
+          currency,
+          exchange_rate_vnd: exRate,
+          cif_value_vnd: cifVnd,
+          import_duty_rate_pct: dutyRatePct,
+          import_duty_rate_text: `${dutyRatePct}%`,
+          import_duty_vnd: importDutyVnd,
+          sct_rate_pct: sctRatePct,
+          sct_vnd: sctVnd,
+          vat_rate_pct: vatRatePct,
+          vat_rate_text: `${vatRatePct}%`,
+          vat_vnd: vatVnd,
+          total_tax_vnd: totalTaxVnd,
+          landed_cost_vnd: cifVnd + totalTaxVnd,
+          source_doc_uri: "vn/nd/2023/26-2023-nd-cp",
+          notes: "Ước tính theo Nghị định 26/2023/NĐ-CP",
+        });
+        break;
+      }
       case "GET /v1/law/templates": {
         const q = sp.get("q");
         const domain = sp.get("domain");
@@ -3308,6 +3405,61 @@ print(json.dumps({"oa": oa, "cl": cl, "gm": gm}, ensure_ascii=False))
             });
             return;
           }
+        }
+        const hsDetailMatch = /^GET \/v1\/law\/hs-codes\/((?:[0-9]{2}|[0-9]{4}|[0-9]{6}|[0-9]{8}))$/.exec(routeKey);
+        if (hsDetailMatch) {
+          const code = hsDetailMatch[1];
+          const formatted =
+            code.length === 8
+              ? `${code.slice(0, 4)}.${code.slice(4, 6)}.${code.slice(6, 8)}`
+              : code.length === 6
+                ? `${code.slice(0, 4)}.${code.slice(4, 6)}`
+                : code;
+          const asOf = sp.get("as_of") || sp.get("as_of_date") || "2026-12-21";
+          const evftaRate = {
+            id: "01970000-0000-7000-8000-000000000001",
+            hs_code: code,
+            regime: "EVFTA",
+            rate_pct: 0,
+            rate_text: "0%",
+            in_quota_rate_pct: null,
+            out_quota_rate_pct: null,
+            co_form: "EUR.1 / REX",
+            source_doc_uri: "vn/nd/2022/116-2022-nd-cp",
+            source_url: "https://vbpl.vn/TW/Pages/vbpq-toanvan.aspx?ItemID=158301",
+            notes: "Ưu đãi EVFTA",
+            effective_year: 2026,
+            valid_range: ["2023-01-01", null],
+            updated_at: "2026-12-21T00:00:00Z",
+            is_overlay: false,
+          };
+          sendJson(200, {
+            code,
+            code_formatted: formatted,
+            parent_code: code.length > 2 ? code.slice(0, code.length - 2) : null,
+            level: code.length,
+            chapter: code.slice(0, 2),
+            description_vi: "Hàng hóa mẫu biểu thuế XNK",
+            description_en: "Sample Vietnam HS tariff line",
+            unit_vi: "Chiếc",
+            unit_en: "Unit",
+            source_doc_uri: "vn/nd/2023/26-2023-nd-cp",
+            source_url: "https://vbpl.vn/TW/Pages/vbpq-toanvan.aspx?ItemID=160755",
+            valid_range: ["2023-07-15", null],
+            updated_at: "2026-12-21T00:00:00Z",
+            mfn_rate_pct: 5,
+            mfn_rate_text: "5%",
+            best_fta_regime: "EVFTA",
+            best_fta_rate_pct: 0,
+            best_fta_rate_text: "0%",
+            best_fta_co_form: "EUR.1 / REX",
+            breadcrumb: [],
+            children: [],
+            rates: [evftaRate],
+            best_preferential_rate: evftaRate,
+            as_of: asOf,
+          });
+          return;
         }
         const caseLawMatch = /^GET \/v1\/law\/case-law\/([a-z0-9]+(?:-[a-z0-9]+)*)$/.exec(routeKey);
         if (caseLawMatch) {
@@ -3556,6 +3708,40 @@ print(json.dumps({"oa": oa, "cl": cl, "gm": gm}, ensure_ascii=False))
       "TS downloadTemplateDocx binary byte-integrity check failed"
     );
 
+    const tsHsSearch = await tsClient.searchHsCodes({
+      q: "cà phê",
+      chapter: "09",
+      level: 8,
+      regime: "EVFTA",
+      as_of: "2026-12-21",
+      page: 1,
+      limit: 10,
+    });
+    assert(
+      tsHsSearch.items.length === 1 && tsHsSearch.items[0].code === "09012110",
+      "TS searchHsCodes check failed"
+    );
+    const tsHsDetail = await tsClient.getHsCodeDetail("0901.21.10", {
+      regime: "EVFTA",
+      as_of: "2026-12-21",
+    });
+    assert(
+      tsHsDetail.code === "09012110" && tsHsDetail.rates.length === 1,
+      "TS getHsCodeDetail check failed"
+    );
+    const tsHsCalc = await tsClient.calculateHsTariff({
+      hs_code: "0901.21.10",
+      cif_value: 10000,
+      currency: "USD",
+      exchange_rate_vnd: 25400,
+      regime: "EVFTA",
+      as_of: "2026-12-21",
+    });
+    assert(
+      tsHsCalc.hs_code === "09012110" && tsHsCalc.landed_cost_vnd >= tsHsCalc.cif_value_vnd,
+      "TS calculateHsTariff check failed"
+    );
+
     // Verify TS TaxCode & Business Risk webhook verification
     assert(
       tsSdk.isValidTaxCode("0101234567") &&
@@ -3728,6 +3914,18 @@ async def _check_async_docx():
         raise AssertionError("async_browse_catalog expected ValueError for q > 160")
     except ValueError:
         pass
+    a_hs_s = await ac.search_hs_codes(q="cà phê", chapter="09", level=8, regime="EVFTA", as_of="2026-12-21", page=1, limit=10)
+    check(len(a_hs_s["items"]) == 1 and a_hs_s["items"][0]["code"] == "09012110", "async_search_hs_codes")
+    a_hs_d = await ac.get_hs_code_detail("0901.21.10", regime="EVFTA", as_of="2026-12-21")
+    check(a_hs_d["code"] == "09012110" and len(a_hs_d["rates"]) == 1, "async_get_hs_code_detail")
+    a_hs_c = await ac.calculate_hs_tariff(hs_code="0901.21.10", cif_value=10000, currency="USD", exchange_rate_vnd=25400, regime="EVFTA", as_of="2026-12-21")
+    check(a_hs_c["hs_code"] == "09012110" and a_hs_c["landed_cost_vnd"] >= a_hs_c["cif_value_vnd"], "async_calculate_hs_tariff")
+r_hs_s = c.search_hs_codes(q="cà phê", chapter="09", level=8, regime="EVFTA", as_of="2026-12-21", page=1, limit=10)
+check(len(r_hs_s["items"]) == 1 and r_hs_s["items"][0]["code"] == "09012110", "sync_search_hs_codes")
+r_hs_d = c.get_hs_code_detail("0901.21.10", regime="EVFTA", as_of="2026-12-21")
+check(r_hs_d["code"] == "09012110" and len(r_hs_d["rates"]) == 1, "sync_get_hs_code_detail")
+r_hs_c = c.calculate_hs_tariff(hs_code="0901.21.10", cif_value=10000, currency="USD", exchange_rate_vnd=25400, regime="EVFTA", as_of="2026-12-21")
+check(r_hs_c["hs_code"] == "09012110" and r_hs_c["landed_cost_vnd"] >= r_hs_c["cif_value_vnd"], "sync_calculate_hs_tariff")
 asyncio.run(_check_async_docx())
 from dos_law import is_valid_tax_code, classify_tax_code_kind
 check(is_valid_tax_code("0101234567") and is_valid_tax_code("0101234567-001") and is_valid_tax_code("001090012345") and not is_valid_tax_code("12345"), "tax_code_valid")
@@ -3760,10 +3958,10 @@ print(json.dumps({"ok": True}))
     });
     assert(
       pyRestProc.status === 0,
-      `Python 32-endpoint REST v1 E2E failed: ${pyRestProc.stderr || pyRestProc.stdout}`
+      `Python 35-endpoint REST v1 E2E failed: ${pyRestProc.stderr || pyRestProc.stdout}`
     );
 
-    // 10c. Go + PHP + .NET + Java + Rust clients across all 32 REST v1 endpoints
+    // 10c. Go + PHP + .NET + Java + Rust clients across all 35 REST v1 endpoints
     for (const runner of externalRunners) {
       activeRestSdk = runner.id;
       const extRestOut = await runConformanceProcess(runner, "rest", {
@@ -3775,17 +3973,18 @@ print(json.dumps({"ok": True}))
         enableTemplates: true,
         enableCuratedDocx: true,
         enableCatalogQuery: true,
+        enableHsTariff: true,
       });
       if (!extRestOut.ok) {
         assert(
           false,
-          `${runner.label} 32-endpoint REST v1 E2E failed: ${(extRestOut.errors ?? []).join("; ")}`
+          `${runner.label} 35-endpoint REST v1 E2E failed: ${(extRestOut.errors ?? []).join("; ")}`
         );
       } else {
         const distinctExtRoutes = new Set(extRestOut.restRoutes ?? []);
         assert(
-          distinctExtRoutes.size === 32 && (extRestOut.restRoutes ?? []).length >= 32,
-          `${runner.label} REST v1 expected 32 distinct routes (>=32 requests), got ${distinctExtRoutes.size} distinct / ${(extRestOut.restRoutes ?? []).length} total`
+          distinctExtRoutes.size === 35 && (extRestOut.restRoutes ?? []).length >= 35,
+          `${runner.label} REST v1 expected 35 distinct routes (>=35 requests), got ${distinctExtRoutes.size} distinct / ${(extRestOut.restRoutes ?? []).length} total`
         );
       }
     }
@@ -3798,8 +3997,8 @@ print(json.dumps({"ok": True}))
         );
       }
       assert(
-        seenRestRoutes[sdkName].size === 32,
-        `${sdkName.toUpperCase()} REST v1 expected 32 distinct routes, got ${seenRestRoutes[sdkName].size}`
+        seenRestRoutes[sdkName].size === 35,
+        `${sdkName.toUpperCase()} REST v1 expected 35 distinct routes, got ${seenRestRoutes[sdkName].size}`
       );
       assert(
         seenCatalogQuerySdks.has(sdkName),
@@ -3838,5 +4037,5 @@ if (errors.length > 0) {
 }
 
 console.log(
-  "All JSON Schema fixtures, 7-SDK (TS/Python/Go/PHP/.NET/Java/Rust) Canonical URI & TaxCode parity, byte-identical 7-SDK HMAC interop, webhook receivers, 32-endpoint REST v1 E2E (incl. binary .docx), 18-tool MCP 2025-03-26 E2E, and offline OpenAI/Claude/Gemini agent-loop checks PASSED."
+  "All JSON Schema fixtures, 7-SDK (TS/Python/Go/PHP/.NET/Java/Rust) Canonical URI & TaxCode parity, byte-identical 7-SDK HMAC interop, webhook receivers, 35-endpoint REST v1 E2E (incl. binary .docx & HS tariffs), 20-tool MCP 2025-03-26 E2E, and offline OpenAI/Claude/Gemini agent-loop checks PASSED."
 );

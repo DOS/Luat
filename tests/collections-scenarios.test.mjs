@@ -181,19 +181,19 @@ describe("collections scenario packs & OpenAPI parity", () => {
 
     const result = verifyCollections({ repoRoot: REPO_ROOT });
     assert.equal(result.ok, true, `verifyCollections failed: ${result.errors.join("; ")}`);
-    assert.equal(result.operationCount, 33);
+    assert.equal(result.operationCount, 36);
     assert.equal(result.scenarioCount, 5);
     assert.equal(result.scenarioRequestCount, 20);
   });
 
-  it("preserves all 6 domain folders and 33 OpenAPI endpoint requests across Postman, Insomnia, and Bruno", () => {
+  it("preserves all 6 domain folders and 36 OpenAPI endpoint requests across Postman, Insomnia, and Bruno", () => {
     const postman = JSON.parse(readFileSync(POSTMAN_PATH, "utf8"));
     const postmanDomainFolders = postman.item.filter((f) =>
       DOMAIN_GROUPS.some((g) => g.name === f.name)
     );
     assert.equal(postmanDomainFolders.length, 6);
     const postmanDomainReqs = postmanDomainFolders.flatMap((f) => f.item);
-    assert.equal(postmanDomainReqs.length, 33);
+    assert.equal(postmanDomainReqs.length, 36);
 
     const insomnia = JSON.parse(readFileSync(INSOMNIA_PATH, "utf8"));
     const workspace = insomnia.resources.find((r) => r._type === "workspace");
@@ -208,7 +208,7 @@ describe("collections scenario packs & OpenAPI parity", () => {
     const insomniaDomainReqs = insomnia.resources.filter(
       (r) => r._type === "request" && domainGroupIds.has(r.parentId)
     );
-    assert.equal(insomniaDomainReqs.length, 33);
+    assert.equal(insomniaDomainReqs.length, 36);
 
     let brunoDomainReqCount = 0;
     for (const group of DOMAIN_GROUPS) {
@@ -219,7 +219,7 @@ describe("collections scenario packs & OpenAPI parity", () => {
       );
       brunoDomainReqCount += bruFiles.length;
     }
-    assert.equal(brunoDomainReqCount, 33);
+    assert.equal(brunoDomainReqCount, 36);
 
     // Binary .docx route must send OOXML Accept header across Postman, Insomnia, and Bruno
     const expectedDocxAccept =

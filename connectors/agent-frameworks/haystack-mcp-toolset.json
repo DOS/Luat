@@ -2,12 +2,12 @@
   "schema_version": "1.0.0",
   "name": "dos-law-haystack-mcp-toolset",
   "display_name": "DOS Legal Core (Luat.app) — Haystack 2.x MCPToolset Config",
-  "version": "0.33.0",
+  "version": "0.34.0",
   "framework": "Haystack",
   "framework_version": ">=2.0.0",
   "package": "mcp-haystack",
   "client_class": "MCPToolset",
-  "description": "Streamable HTTP MCP configuration for Haystack 2.x (StreamableHttpServerInfo + MCPToolset) connecting to DOS Legal Core (https://api.dos.ai/mcp/law, MCP 2025-03-26) across all 18 Vietnamese legal intelligence tools.",
+  "description": "Streamable HTTP MCP configuration for Haystack 2.x (StreamableHttpServerInfo + MCPToolset) connecting to DOS Legal Core (https://api.dos.ai/mcp/law, MCP 2025-03-26) across all 20 Vietnamese legal intelligence tools.",
   "license": "Apache-2.0",
   "homepage_url": "https://luat.app/api-mcp",
   "repository_url": "https://github.com/DOS/Luat",
@@ -48,7 +48,9 @@
       "search_templates",
       "get_template",
       "check_business_risk",
-      "check_invoice_vendor_risk"
+      "check_invoice_vendor_risk",
+      "search_hs_codes",
+      "get_hs_tariff"
     ]
   },
   "authentication": {
@@ -60,7 +62,7 @@
     "tenant_isolation": "Tenant identity is strictly bound server-side from the verified credential; never pass client-supplied tenant organization IDs in tool arguments."
   },
   "tools": {
-    "count": 18,
+    "count": 20,
     "all": [
       "search_laws",
       "get_article",
@@ -79,7 +81,9 @@
       "search_templates",
       "get_template",
       "check_business_risk",
-      "check_invoice_vendor_risk"
+      "check_invoice_vendor_risk",
+      "search_hs_codes",
+      "get_hs_tariff"
     ],
     "free": [
       "search_laws",
@@ -94,7 +98,9 @@
       "search_precedents",
       "get_precedent",
       "search_templates",
-      "get_template"
+      "get_template",
+      "search_hs_codes",
+      "get_hs_tariff"
     ],
     "paid": [
       "check_obligations",
@@ -120,7 +126,9 @@
       "search_templates",
       "get_template",
       "check_business_risk",
-      "check_invoice_vendor_risk"
+      "check_invoice_vendor_risk",
+      "search_hs_codes",
+      "get_hs_tariff"
     ],
     "write_requires_approval": [
       "subscribe_changes"
@@ -149,7 +157,9 @@
       "search_templates",
       "get_template",
       "check_business_risk",
-      "check_invoice_vendor_risk"
+      "check_invoice_vendor_risk",
+      "search_hs_codes",
+      "get_hs_tariff"
     ],
     "notes": "Require explicit human confirmation via Haystack ConfirmationStrategy (e.g., BlockingConfirmationStrategy) before executing subscribe_changes."
   }

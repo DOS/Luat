@@ -23,9 +23,9 @@ Drop deterministic Vietnamese legal compliance checks directly into your CI/CD p
 
 | Action | Path | Purpose |
 |---|---|---|
-| **Audit Citations** | `DOS/Luat/actions/audit-citations@v0.33.0` | Scans Markdown, legal policies, and code for Canonical ELI/AKN URIs and verifies syntax (offline) or live effectiveness & citations via `api.dos.ai/v1/law` |
-| **Legal Watch Digest** | `DOS/Luat/actions/legal-watch-digest@v0.33.0` | Scheduled workflow monitoring watched Canonical URIs for effectiveness changes, regulatory impact (`VBHN`-separated), and *Án lệ TANDTC*, opening or updating a GitHub Issue on changes |
-| **Vendor Risk Gate** | `DOS/Luat/actions/vendor-risk-gate@v0.33.0` | Pull-request compliance gate validating supplier MST manifests and e-invoice risk via `POST /v1/law/risk/invoice-check` / `lookup` with least-privilege `contents: read` permissions |
+| **Audit Citations** | `DOS/Luat/actions/audit-citations@v0.34.0` | Scans Markdown, legal policies, and code for Canonical ELI/AKN URIs and verifies syntax (offline) or live effectiveness & citations via `api.dos.ai/v1/law` |
+| **Legal Watch Digest** | `DOS/Luat/actions/legal-watch-digest@v0.34.0` | Scheduled workflow monitoring watched Canonical URIs for effectiveness changes, regulatory impact (`VBHN`-separated), and *Án lệ TANDTC*, opening or updating a GitHub Issue on changes |
+| **Vendor Risk Gate** | `DOS/Luat/actions/vendor-risk-gate@v0.34.0` | Pull-request compliance gate validating supplier MST manifests and e-invoice risk via `POST /v1/law/risk/invoice-check` / `lookup` with least-privilege `contents: read` permissions |
 
 Ready-to-copy workflow files (`weekly-legal-watch-digest.yml` and `pr-vendor-risk-and-citation-gate.yml`) are in [`workflows/github-actions/`](https://github.com/DOS/Luat/tree/main/workflows/github-actions).
 

@@ -1,4 +1,4 @@
-# LangGraph Integration (`dos-law` + 18 MCP Tools)
+# LangGraph Integration (`dos-law` + 20 MCP Tools)
 
 > **Language / Ngôn ngữ:** English | [Tiếng Việt](../vi/integrations-langgraph.md)
 
@@ -8,7 +8,7 @@ Build stateful, fail-closed Vietnamese legal agents with **LangGraph** (`langgra
 
 ## 1. Zero-Dependency 18-Tool Stateful LangGraph Starter (`examples/python/integration_langgraph.py`)
 
-[`examples/python/integration_langgraph.py`](../../examples/python/integration_langgraph.py) wraps all **18 canonical DOS Law MCP tools** (**13 Free read-only + 5 Paid**: `check_obligations`, `subscribe_changes`, `assess_regulatory_impact`, `check_business_risk`, `check_invoice_vendor_risk`; **17 read-only + 1 write** `subscribe_changes`) via `dos_law.get_law_tool_definitions` and `dos_law.execute_law_tool`:
+[`examples/python/integration_langgraph.py`](../../examples/python/integration_langgraph.py) wraps all **20 canonical DOS Law MCP tools** (**15 Free read-only + 5 Paid**: `check_obligations`, `subscribe_changes`, `assess_regulatory_impact`, `check_business_risk`, `check_invoice_vendor_risk`; **19 read-only + 1 write** `subscribe_changes`) via `dos_law.get_law_tool_definitions` and `dos_law.execute_law_tool`:
 
 - Auto-upgrades to `langchain_core.tools.StructuredTool` and `langgraph.graph.StateGraph` when installed, while remaining 100% runnable on Python 3.11+ stdlib + `dos-law` with zero third-party dependencies (`LocalStateGraph` / `LangGraphLawTool`).
 - Enforces **4 stateful legal nodes** (`research_laws_node` → `vbhn_and_risk_guard_node` → `precedents_and_templates_node` → `verify_citations_node`) with conditional fail-closed abstention and human-in-the-loop approval for `subscribe_changes`.
@@ -42,7 +42,7 @@ with DosLawClient(
     api_key=os.environ["DOS_API_KEY"],
     base_url=os.environ.get("DOS_LAW_BASE_URL", "https://api.dos.ai/v1/law"),
 ) as client:
-    # 13 Free read-only tools (or include_paid=True, read_only_only=True for 17 read-only)
+    # 15 Free read-only tools (or include_paid=True, read_only_only=True for 19 read-only)
     tools, tool_backend = build_langgraph_law_tools(
         client,
         include_paid=False,
@@ -83,7 +83,7 @@ with DosLawClient(
 
 ## 3. Streamable HTTP MCP via `langchain-mcp-adapters` (`https://api.dos.ai/mcp/law`)
 
-Use [`connectors/agent-frameworks/langgraph-mcp.json`](../../connectors/agent-frameworks/langgraph-mcp.json) or `build_langgraph_mcp_config()` to connect `MultiServerMCPClient` directly to the 18-tool Streamable HTTP MCP server (`MCP-Protocol-Version: 2025-03-26`):
+Use [`connectors/agent-frameworks/langgraph-mcp.json`](../../connectors/agent-frameworks/langgraph-mcp.json) or `build_langgraph_mcp_config()` to connect `MultiServerMCPClient` directly to the 20-tool Streamable HTTP MCP server (`MCP-Protocol-Version: 2025-03-26`):
 
 ```bash
 pip install langgraph langchain-mcp-adapters
@@ -113,7 +113,7 @@ require_approval = set(cfg["approval_policy"]["require_approval_tools"])
 async def main() -> None:
     client = MultiServerMCPClient({"dos_law": server})
     all_tools = await client.get_tools()
-    # Fail-closed default: 17 read-only tools auto-exposed; gate `subscribe_changes` behind LangGraph interrupt()
+    # Fail-closed default: 19 read-only tools auto-exposed; gate `subscribe_changes` behind LangGraph interrupt()
     safe_tools = [t for t in all_tools if t.name not in require_approval]
     approval_gated = [t for t in all_tools if t.name in require_approval]
     print(f"Loaded {len(safe_tools)} read-only tools; {len(approval_gated)} gated behind interrupt()")
@@ -128,9 +128,9 @@ asyncio.run(main())
 
 | Mode | Configuration | Tools Exposed | Safety Boundary |
 |---|---|---|---|
-| **Free Knowledge (`knowledge`)** | `include_paid=False` | **13 Free read-only** | Point-in-time Q&A, precedents (`anle.toaan.gov.vn`), templates (`.gov.vn` / `curated:<slug>`), citation verification; abstains on `insufficient_evidence`. |
-| **Paid Read-Only (`execution` read)** | `include_paid=True, read_only_only=True` | **17 read-only** (13 Free + 4 Paid) | Adds `check_obligations`, `assess_regulatory_impact`, `check_business_risk`, and `check_invoice_vendor_risk` (`HOLD`/`REFUSE` fail-closed gating). |
-| **Full (`execution` + watch)** | `include_paid=True, read_only_only=False` | **18 Full** (17 read-only + `subscribe_changes`) | `subscribe_changes` ALWAYS requires explicit human confirmation (`approve_subscribe_changes=True`, `approval_callback`, or LangGraph `interrupt()`). Tenant identity is strictly server-bound from `DOS_API_KEY`. |
+| **Free Knowledge (`knowledge`)** | `include_paid=False` | **15 Free read-only** | Point-in-time Q&A, precedents (`anle.toaan.gov.vn`), templates (`.gov.vn` / `curated:<slug>`), citation verification; abstains on `insufficient_evidence`. |
+| **Paid Read-Only (`execution` read)** | `include_paid=True, read_only_only=True` | **19 read-only** (15 Free + 4 Paid) | Adds `check_obligations`, `assess_regulatory_impact`, `check_business_risk`, and `check_invoice_vendor_risk` (`HOLD`/`REFUSE` fail-closed gating). |
+| **Full (`execution` + watch)** | `include_paid=True, read_only_only=False` | **20 Full** (19 read-only + `subscribe_changes`) | `subscribe_changes` ALWAYS requires explicit human confirmation (`approve_subscribe_changes=True`, `approval_callback`, or LangGraph `interrupt()`). Tenant identity is strictly server-bound from `DOS_API_KEY`. |
 
 ---
 

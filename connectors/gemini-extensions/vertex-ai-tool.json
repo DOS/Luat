@@ -2,9 +2,9 @@
   "schemaVersion": "1.0.0",
   "name": "dos-law",
   "displayName": "DOS Law — Vietnamese Bitemporal Legal Intelligence & Business Risk",
-  "version": "0.33.0",
+  "version": "0.34.0",
   "license": "Apache-2.0",
-  "description": "Vertex AI Agent Builder and Gemini function-calling tool configuration for DOS Law (https://api.dos.ai/v1/law and https://api.dos.ai/mcp/law) covering all 18 canonical Vietnamese legal, Supreme Court Precedents (Án lệ TANDTC), Official Legal Templates & Forms (Biểu mẫu pháp lý), regulatory impact, and business risk tools.",
+  "description": "Vertex AI Agent Builder and Gemini function-calling tool configuration for DOS Law (https://api.dos.ai/v1/law and https://api.dos.ai/mcp/law) covering all 20 canonical Vietnamese legal, Supreme Court Precedents (Án lệ TANDTC), Official Legal Templates & Forms (Biểu mẫu pháp lý), regulatory impact, and business risk tools.",
   "endpoints": {
     "restBaseUrl": "https://api.dos.ai/v1/law",
     "mcpStreamableHttpUrl": "https://api.dos.ai/mcp/law",
@@ -29,24 +29,86 @@
     }
   },
   "restOperationMap": {
-    "search_laws": { "method": "POST", "path": "/search" },
-    "get_article": { "method": "GET", "path": "/article" },
-    "get_law_as_of": { "method": "GET", "path": "/as-of" },
-    "check_effectiveness": { "method": "POST", "path": "/effectiveness" },
-    "compare_versions": { "method": "POST", "path": "/compare" },
-    "get_related_laws": { "method": "POST", "path": "/related" },
-    "get_recent_changes": { "method": "POST", "path": "/recent-changes" },
-    "get_wiki_topic": { "method": "POST", "path": "/wiki/topics" },
-    "verify_citation": { "method": "POST", "path": "/citations/verify" },
-    "check_obligations": { "method": "POST", "path": "/compliance/obligations" },
-    "subscribe_changes": { "method": "POST", "path": "/watch/subscriptions" },
-    "assess_regulatory_impact": { "method": "POST", "path": "/compliance/impact" },
-    "search_precedents": { "method": "GET", "path": "/case-law" },
-    "get_precedent": { "method": "GET", "path": "/case-law/{slug}" },
-    "search_templates": { "method": "GET", "path": "/templates" },
-    "get_template": { "method": "GET", "path": "/templates/{id}" },
-    "check_business_risk": { "method": "POST", "path": "/risk/lookup" },
-    "check_invoice_vendor_risk": { "method": "POST", "path": "/risk/invoice-check" }
+    "search_laws": {
+      "method": "POST",
+      "path": "/search"
+    },
+    "get_article": {
+      "method": "GET",
+      "path": "/article"
+    },
+    "get_law_as_of": {
+      "method": "GET",
+      "path": "/as-of"
+    },
+    "check_effectiveness": {
+      "method": "POST",
+      "path": "/effectiveness"
+    },
+    "compare_versions": {
+      "method": "POST",
+      "path": "/compare"
+    },
+    "get_related_laws": {
+      "method": "POST",
+      "path": "/related"
+    },
+    "get_recent_changes": {
+      "method": "POST",
+      "path": "/recent-changes"
+    },
+    "get_wiki_topic": {
+      "method": "POST",
+      "path": "/wiki/topics"
+    },
+    "verify_citation": {
+      "method": "POST",
+      "path": "/citations/verify"
+    },
+    "check_obligations": {
+      "method": "POST",
+      "path": "/compliance/obligations"
+    },
+    "subscribe_changes": {
+      "method": "POST",
+      "path": "/watch/subscriptions"
+    },
+    "assess_regulatory_impact": {
+      "method": "POST",
+      "path": "/compliance/impact"
+    },
+    "search_precedents": {
+      "method": "GET",
+      "path": "/case-law"
+    },
+    "get_precedent": {
+      "method": "GET",
+      "path": "/case-law/{slug}"
+    },
+    "search_templates": {
+      "method": "GET",
+      "path": "/templates"
+    },
+    "get_template": {
+      "method": "GET",
+      "path": "/templates/{id}"
+    },
+    "check_business_risk": {
+      "method": "POST",
+      "path": "/risk/lookup"
+    },
+    "check_invoice_vendor_risk": {
+      "method": "POST",
+      "path": "/risk/invoice-check"
+    },
+    "search_hs_codes": {
+      "method": "GET",
+      "path": "/hs-codes"
+    },
+    "get_hs_tariff": {
+      "method": "GET",
+      "path": "/hs-codes/{code}"
+    }
   },
   "tools": [
     {
@@ -56,7 +118,9 @@
           "description": "Hybrid Vietnamese legal search (exact + FTS + vector + graph rerank) filtered by temporal validity.",
           "parameters": {
             "type": "object",
-            "required": ["query"],
+            "required": [
+              "query"
+            ],
             "properties": {
               "query": {
                 "type": "string",
@@ -64,7 +128,9 @@
               },
               "domains": {
                 "type": "array",
-                "items": { "type": "string" },
+                "items": {
+                  "type": "string"
+                },
                 "description": "Optional legal domain slugs (max 20; e.g., ['tax', 'e-invoices', 'labor'])."
               },
               "as_of_date": {
@@ -73,7 +139,11 @@
               },
               "min_tier": {
                 "type": "string",
-                "enum": ["bronze", "silver", "gold"],
+                "enum": [
+                  "bronze",
+                  "silver",
+                  "gold"
+                ],
                 "description": "Minimum data quality medallion tier."
               },
               "doc_type": {
@@ -112,7 +182,12 @@
               },
               "status": {
                 "type": "string",
-                "enum": ["effective", "amended", "expired", "not_yet_effective"],
+                "enum": [
+                  "effective",
+                  "amended",
+                  "expired",
+                  "not_yet_effective"
+                ],
                 "description": "Optional effectiveness status filter at as_of_date."
               },
               "issuer": {
@@ -125,12 +200,21 @@
               },
               "search_in": {
                 "type": "string",
-                "enum": ["all", "number", "title", "content"],
+                "enum": [
+                  "all",
+                  "number",
+                  "title",
+                  "content"
+                ],
                 "description": "Optional search target scope."
               },
               "scope": {
                 "type": "string",
-                "enum": ["central", "provincial", "all"],
+                "enum": [
+                  "central",
+                  "provincial",
+                  "all"
+                ],
                 "description": "Optional territorial jurisdiction scope filter. Cannot be combined with province when scope='central'."
               },
               "province": {
@@ -149,7 +233,9 @@
           "description": "Fetch an exact legal clause/article by canonical ELI/AKN URI with hierarchy breadcrumbs and active amendments.",
           "parameters": {
             "type": "object",
-            "required": ["node_uri"],
+            "required": [
+              "node_uri"
+            ],
             "properties": {
               "node_uri": {
                 "type": "string",
@@ -167,7 +253,10 @@
           "description": "Reconstruct a point-in-time consolidated view of a legal document, explicitly marked synthesized vs official_consolidated.",
           "parameters": {
             "type": "object",
-            "required": ["doc_uri", "as_of_date"],
+            "required": [
+              "doc_uri",
+              "as_of_date"
+            ],
             "properties": {
               "doc_uri": {
                 "type": "string",
@@ -179,7 +268,10 @@
               },
               "locale": {
                 "type": "string",
-                "enum": ["vi", "en"],
+                "enum": [
+                  "vi",
+                  "en"
+                ],
                 "description": "Optional localization preference for rendered metadata and disclaimers."
               }
             }
@@ -190,7 +282,10 @@
           "description": "Deterministic point-in-time effectiveness and amendment/repeal validity check for a document or node URI.",
           "parameters": {
             "type": "object",
-            "required": ["doc_uri_or_node_uri", "as_of_date"],
+            "required": [
+              "doc_uri_or_node_uri",
+              "as_of_date"
+            ],
             "properties": {
               "doc_uri_or_node_uri": {
                 "type": "string",
@@ -208,7 +303,11 @@
           "description": "Structured clause-level diff between two legal dates for a canonical node URI.",
           "parameters": {
             "type": "object",
-            "required": ["node_uri", "date_a", "date_b"],
+            "required": [
+              "node_uri",
+              "date_a",
+              "date_b"
+            ],
             "properties": {
               "node_uri": {
                 "type": "string",
@@ -230,7 +329,9 @@
           "description": "Recursive PostgreSQL temporal knowledge graph traversal (amends, guides, repeals, exceptions).",
           "parameters": {
             "type": "object",
-            "required": ["doc_uri"],
+            "required": [
+              "doc_uri"
+            ],
             "properties": {
               "doc_uri": {
                 "type": "string",
@@ -266,7 +367,9 @@
           "description": "List newly published, amended, repealed, or soon-to-take-effect legal provisions.",
           "parameters": {
             "type": "object",
-            "required": ["since_date"],
+            "required": [
+              "since_date"
+            ],
             "properties": {
               "since_date": {
                 "type": "string",
@@ -274,12 +377,19 @@
               },
               "domains": {
                 "type": "array",
-                "items": { "type": "string" },
+                "items": {
+                  "type": "string"
+                },
                 "description": "Optional legal domain slugs (max 20)."
               },
               "impact_level": {
                 "type": "string",
-                "enum": ["low", "medium", "high", "critical"],
+                "enum": [
+                  "low",
+                  "medium",
+                  "high",
+                  "critical"
+                ],
                 "description": "Optional impact level filter."
               }
             }
@@ -290,7 +400,9 @@
           "description": "Fetch a derived Legal Wiki synthesis with grounded immutable version_id citations.",
           "parameters": {
             "type": "object",
-            "required": ["slug_or_query"],
+            "required": [
+              "slug_or_query"
+            ],
             "properties": {
               "slug_or_query": {
                 "type": "string",
@@ -308,7 +420,10 @@
           "description": "Anti-hallucination citation verifier checking existence, point-in-time effectiveness, and claim support.",
           "parameters": {
             "type": "object",
-            "required": ["claim_text", "cited_doc_number"],
+            "required": [
+              "claim_text",
+              "cited_doc_number"
+            ],
             "properties": {
               "claim_text": {
                 "type": "string",
@@ -334,23 +449,48 @@
           "description": "Query human_approved deterministic Compliance Rules for filing deadlines, tax thresholds, and statutory obligations.",
           "parameters": {
             "type": "object",
-            "required": ["entity_profile", "period_ym"],
+            "required": [
+              "entity_profile",
+              "period_ym"
+            ],
             "properties": {
               "entity_profile": {
                 "type": "object",
-                "required": ["entity_type"],
+                "required": [
+                  "entity_type"
+                ],
                 "properties": {
                   "entity_type": {
                     "type": "string",
-                    "enum": ["sme", "hkd", "llc", "jsc", "fdi", "individual", "other"]
+                    "enum": [
+                      "sme",
+                      "hkd",
+                      "llc",
+                      "jsc",
+                      "fdi",
+                      "individual",
+                      "other"
+                    ]
                   },
-                  "industry_code": { "type": "string" },
-                  "annual_revenue_vnd": { "type": "number" },
-                  "employee_count": { "type": "integer" },
-                  "region_code": { "type": "string" },
+                  "industry_code": {
+                    "type": "string"
+                  },
+                  "annual_revenue_vnd": {
+                    "type": "number"
+                  },
+                  "employee_count": {
+                    "type": "integer"
+                  },
+                  "region_code": {
+                    "type": "string"
+                  },
                   "tax_method": {
                     "type": "string",
-                    "enum": ["deduction", "direct", "presumptive"]
+                    "enum": [
+                      "deduction",
+                      "direct",
+                      "presumptive"
+                    ]
                   }
                 }
               },
@@ -369,12 +509,16 @@
             "properties": {
               "domains": {
                 "type": "array",
-                "items": { "type": "string" },
+                "items": {
+                  "type": "string"
+                },
                 "description": "Legal domain slugs to watch (max 20)."
               },
               "doc_uris": {
                 "type": "array",
-                "items": { "type": "string" },
+                "items": {
+                  "type": "string"
+                },
                 "description": "Canonical document URIs to watch (max 100)."
               },
               "entity_profile_id": {
@@ -387,12 +531,19 @@
               },
               "subscription_scope": {
                 "type": "string",
-                "enum": ["legal", "business_risk_mst", "both"],
+                "enum": [
+                  "legal",
+                  "business_risk_mst",
+                  "both"
+                ],
                 "description": "Subscription scope."
               },
               "delivery_mode": {
                 "type": "string",
-                "enum": ["in_app_only", "webhook"],
+                "enum": [
+                  "in_app_only",
+                  "webhook"
+                ],
                 "description": "Notification delivery mode."
               }
             }
@@ -403,7 +554,10 @@
           "description": "Deterministic before-vs-after regulatory impact assessment correlating clause-level legal diffs between date_a and date_b with human_approved compliance obligation deltas (always human_review_required: true). Requires either node_uri or doc_uri, and requires one of entity_profile, entity_profile_id, or project_id.",
           "parameters": {
             "type": "object",
-            "required": ["date_a", "date_b"],
+            "required": [
+              "date_a",
+              "date_b"
+            ],
             "properties": {
               "node_uri": {
                 "type": "string",
@@ -423,19 +577,41 @@
               },
               "entity_profile": {
                 "type": "object",
-                "required": ["entity_type"],
+                "required": [
+                  "entity_type"
+                ],
                 "properties": {
                   "entity_type": {
                     "type": "string",
-                    "enum": ["sme", "hkd", "llc", "jsc", "fdi", "individual", "other"]
+                    "enum": [
+                      "sme",
+                      "hkd",
+                      "llc",
+                      "jsc",
+                      "fdi",
+                      "individual",
+                      "other"
+                    ]
                   },
-                  "industry_code": { "type": "string" },
-                  "annual_revenue_vnd": { "type": "number" },
-                  "employee_count": { "type": "integer" },
-                  "region_code": { "type": "string" },
+                  "industry_code": {
+                    "type": "string"
+                  },
+                  "annual_revenue_vnd": {
+                    "type": "number"
+                  },
+                  "employee_count": {
+                    "type": "integer"
+                  },
+                  "region_code": {
+                    "type": "string"
+                  },
                   "tax_method": {
                     "type": "string",
-                    "enum": ["deduction", "direct", "presumptive"]
+                    "enum": [
+                      "deduction",
+                      "direct",
+                      "presumptive"
+                    ]
                   }
                 }
               },
@@ -449,7 +625,9 @@
               },
               "domains": {
                 "type": "array",
-                "items": { "type": "string" },
+                "items": {
+                  "type": "string"
+                },
                 "description": "Optional legal domain filter slugs (max 20)."
               }
             }
@@ -482,7 +660,11 @@
               },
               "status": {
                 "type": "string",
-                "enum": ["active", "superseded", "revoked"],
+                "enum": [
+                  "active",
+                  "superseded",
+                  "revoked"
+                ],
                 "description": "Optional precedent lifecycle status."
               },
               "year": {
@@ -509,7 +691,9 @@
           "description": "Retrieve the complete text, official anle.toaan.gov.vn source URL, lifecycle status, and linked statutory legal_bases for a Vietnamese Supreme People's Court Precedent (Án lệ TANDTC) by slug.",
           "parameters": {
             "type": "object",
-            "required": ["slug"],
+            "required": [
+              "slug"
+            ],
             "properties": {
               "slug": {
                 "type": "string",
@@ -534,12 +718,22 @@
               },
               "source_type": {
                 "type": "string",
-                "enum": ["all", "curated_contract", "procedure", "appendix"],
+                "enum": [
+                  "all",
+                  "curated_contract",
+                  "procedure",
+                  "appendix"
+                ],
                 "description": "Optional template source origin filter."
               },
               "status": {
                 "type": "string",
-                "enum": ["all", "valid", "amended", "expired"],
+                "enum": [
+                  "all",
+                  "valid",
+                  "amended",
+                  "expired"
+                ],
                 "description": "Optional point-in-time effectiveness status filter."
               },
               "as_of_date": {
@@ -562,7 +756,9 @@
           "description": "Fetch full metadata, placeholders, clauses, download URL or .docx path, statutory legal bases (doc_uri), and clean preview text for an official form, statutory appendix, or curated contract template by ID (proc:<id>, app:<version_id>, or curated:<slug>).",
           "parameters": {
             "type": "object",
-            "required": ["id"],
+            "required": [
+              "id"
+            ],
             "properties": {
               "id": {
                 "type": "string",
@@ -580,7 +776,9 @@
           "description": "Look up official Vietnamese taxpayer registration status (MST/HKD) and CAPTCHA-free public risk bulletins (Tax, BHXH, Procurement) with full evidence provenance and 1-click official deep links.",
           "parameters": {
             "type": "object",
-            "required": ["tax_code"],
+            "required": [
+              "tax_code"
+            ],
             "properties": {
               "tax_code": {
                 "type": "string",
@@ -606,7 +804,10 @@
           "description": "Evaluate point-in-time Vietnamese e-invoice vendor legal risk against historical tax notice windows and Gate 4 human-approved statutory thresholds (Decree 125/2020, Law 48/2024, Law 108/2025).",
           "parameters": {
             "type": "object",
-            "required": ["tax_code", "invoice_date"],
+            "required": [
+              "tax_code",
+              "invoice_date"
+            ],
             "properties": {
               "tax_code": {
                 "type": "string",
@@ -626,8 +827,133 @@
               },
               "invoice_type": {
                 "type": "string",
-                "enum": ["vat_einvoice", "sales_einvoice", "pos_cash_register"],
+                "enum": [
+                  "vat_einvoice",
+                  "sales_einvoice",
+                  "pos_cash_register"
+                ],
                 "description": "E-invoice document type."
+              }
+            }
+          }
+        },
+        {
+          "name": "search_hs_codes",
+          "description": "Search Vietnam HS nomenclature codes (2/4/6/8-digit) by product description or HS code prefix with point-in-time MFN and best preferential FTA tariff highlights across 21 tariff regimes.",
+          "parameters": {
+            "type": "object",
+            "required": [
+              "query"
+            ],
+            "properties": {
+              "query": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 200,
+                "description": "Product description in Vietnamese or English, or HS code digits/prefix (1..200 chars)."
+              },
+              "chapter": {
+                "type": "string",
+                "pattern": "^[0-9]{2}$",
+                "description": "Optional 2-digit HS chapter filter (00..99, e.g., '09', '84')."
+              },
+              "level": {
+                "type": "integer",
+                "enum": [
+                  2,
+                  4,
+                  6,
+                  8
+                ],
+                "description": "Optional HS nomenclature depth (2, 4, 6, or 8 digits)."
+              },
+              "regime": {
+                "type": "string",
+                "enum": [
+                  "MFN",
+                  "NORMAL",
+                  "EXPORT",
+                  "VAT",
+                  "SCT",
+                  "ATIGA",
+                  "ACFTA",
+                  "AJCEP",
+                  "VJEPA",
+                  "AKFTA",
+                  "AANZFTA",
+                  "AIFTA",
+                  "VKFTA",
+                  "VCFTA",
+                  "VN_EAEU",
+                  "CPTPP",
+                  "EVFTA",
+                  "UKVFTA",
+                  "RCEP",
+                  "AHKFTA",
+                  "VIFTA"
+                ],
+                "description": "Optional tariff regime filter (21 canonical regimes)."
+              },
+              "as_of": {
+                "type": "string",
+                "format": "date",
+                "description": "Optional point-in-time ISO date (YYYY-MM-DD) for evaluating tariff rate validity."
+              },
+              "limit": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 50,
+                "default": 10,
+                "description": "Maximum number of HS codes to return (1..50, default 10)."
+              }
+            }
+          }
+        },
+        {
+          "name": "get_hs_tariff",
+          "description": "Retrieve full Vietnam HS code detail including parent hierarchy breadcrumb, child subheadings, and point-in-time MFN, NORMAL, EXPORT, VAT, SCT, and preferential FTA tariff rates with C/O forms and Decree provenance.",
+          "parameters": {
+            "type": "object",
+            "required": [
+              "hs_code"
+            ],
+            "properties": {
+              "hs_code": {
+                "type": "string",
+                "pattern": "^(?:[0-9]{2}|[0-9]{4}|[0-9]{6}|[0-9]{8})$",
+                "description": "2, 4, 6, or 8-digit Vietnam HS code (e.g., '09012110')."
+              },
+              "regime": {
+                "type": "string",
+                "enum": [
+                  "MFN",
+                  "NORMAL",
+                  "EXPORT",
+                  "VAT",
+                  "SCT",
+                  "ATIGA",
+                  "ACFTA",
+                  "AJCEP",
+                  "VJEPA",
+                  "AKFTA",
+                  "AANZFTA",
+                  "AIFTA",
+                  "VKFTA",
+                  "VCFTA",
+                  "VN_EAEU",
+                  "CPTPP",
+                  "EVFTA",
+                  "UKVFTA",
+                  "RCEP",
+                  "AHKFTA",
+                  "VIFTA"
+                ],
+                "description": "Optional tariff regime filter (21 canonical regimes)."
+              },
+              "as_of": {
+                "type": "string",
+                "format": "date",
+                "description": "Optional point-in-time ISO date (YYYY-MM-DD) for evaluating tariff rate validity."
               }
             }
           }

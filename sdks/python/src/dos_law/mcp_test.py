@@ -23,7 +23,7 @@ from .mcp_proxy import (
 
 DEFAULT_MCP_TEST_TIMEOUT_MS = 15_000.0
 DEFAULT_MCP_TEST_ENDPOINT = DEFAULT_MCP_URL
-_MOCK_SERVER_VERSION = "0.33.0"
+_MOCK_SERVER_VERSION = "0.34.0"
 _MOCK_INTERNAL_TOKEN = "mock-offline-token"
 
 _ALL_LAW_TOOL_DEFINITIONS = get_law_tool_definitions()
@@ -399,6 +399,33 @@ def _build_mock_tool_fixture(name: str, arguments: Mapping[str, Any]) -> dict[st
             "invoice_date": str(arguments.get("invoice_date") or "2026-03-15"),
             "temporal_verdict": "clear",
             "signals": [],
+        }
+    if name == "search_hs_codes":
+        return {
+            "items": [
+                {
+                    "code": "09012110",
+                    "code_formatted": "0901.21.10",
+                    "level": 8,
+                    "chapter": "09",
+                    "description_vi": "Cà phê đã rang, chưa khử chất cafein, chưa xay",
+                    "mfn_rate_pct": 15,
+                    "best_fta_regime": "EVFTA",
+                    "best_fta_rate_pct": 0,
+                }
+            ],
+            "total": 1,
+            "as_of": str(arguments.get("as_of") or "2026-12-21"),
+        }
+    if name == "get_hs_tariff":
+        return {
+            "code": str(arguments.get("hs_code") or "09012110"),
+            "code_formatted": "0901.21.10",
+            "level": 8,
+            "chapter": "09",
+            "description_vi": "Cà phê đã rang, chưa khử chất cafein, chưa xay",
+            "rates": [],
+            "as_of": str(arguments.get("as_of") or "2026-12-21"),
         }
     return {"tool": name, "ok": True}
 
