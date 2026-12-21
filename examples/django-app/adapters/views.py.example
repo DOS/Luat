@@ -1,0 +1,132 @@
+"""Drop-in Django 5 views wiring ``law_portal_core.handle_request`` to all 6 routes + UI.
+
+Copy into your Django app (e.g. ``law_portal/views.py``) alongside ``law_portal_core.py``.
+``DOS_API_KEY`` and ``DOS_LAW_WEBHOOK_SECRET`` remain strictly server-side in Django
+``settings`` and are never exposed to templates or browser responses.
+"""
+
+from __future__ import annotations
+
+from django.conf import settings
+from django.http import HttpRequest, HttpResponse
+from django.views.decorators.csrf import csrf_exempt
+from django.views.decorators.http import require_GET, require_POST
+
+from law_portal_core import (
+    DEFAULT_BASE_URL,
+    HttpDispatchResponse,
+    LawPortalConfig,
+    WebhookReplayCache,
+    handle_request,
+)
+
+# For multi-worker production deployments, replace with a shared Redis/Django cache backend.
+_REPLAY_CACHE = WebhookReplayCache()
+
+
+def _get_portal_config() -> LawPortalConfig:
+    return LawPortalConfig(
+        api_key=getattr(settings, "DOS_API_KEY", ""),
+        base_url=getattr(settings, "DOS_LAW_BASE_URL", DEFAULT_BASE_URL),
+        webhook_secret=getattr(settings, "DOS_LAW_WEBHOOK_SECRET", ""),
+        replay_cache=_REPLAY_CACHE,
+    )
+
+
+def _to_django_response(dispatched: HttpDispatchResponse) -> HttpResponse:
+    content_type = dispatched.headers.get(
+        "Content-Type", "application/json; charset=utf-8"
+    )
+    response = HttpResponse(
+        dispatched.body,
+        status=dispatched.status,
+        content_type=content_type,
+    )
+    for key, value in dispatched.headers.items():
+        if key.lower() == "content-type":
+            continue
+        response[key] = value
+    return response
+
+
+def _dispatch_django(
+    request: HttpRequest, *, path_override: str | None = None
+) -> HttpResponse:
+    dispatched = handle_request(
+        method=request.method or "GET",
+        path=path_override or request.path,
+        query=request.GET,
+        headers=dict(request.headers),
+        body=request.body,
+        config=_get_portal_config(),
+    )
+    return _to_django_response(dispatched)
+
+
+@require_GET
+def law_portal_index(request: HttpRequest) -> HttpResponse:
+    """Server-rendered XSS-safe HTML portal at ``GET /``."""
+    return _dispatch_django(request, path_override="/")
+
+
+@require_GET
+def api_law_search(request: HttpRequest) -> HttpResponse:
+    """``GET /api/law/search?q=&domain=&as_of=``."""
+    return _dispatch_django(request, path_override="/api/law/search")
+
+
+@require_GET
+def api_law_catalog(request: HttpRequest) -> HttpResponse:
+    """``GET /api/law/catalog?q=&domain=&limit=&offset=`` (preserves ``Cache-Control: no-store`` when degraded)."""
+    return _dispatch_django(request, path_override="/api/law/catalog")
+
+
+@require_GET
+def api_law_effectiveness(request: HttpRequest) -> HttpResponse:
+    """``GET /api/law/effectiveness?uri=&as_of=``."""
+    return _dispatch_django(request, path_override="/api/law/effectiveness")
+
+
+@require_GET
+def api_law_templates_list(request: HttpRequest) -> HttpResponse:
+    """``GET /api/law/templates?q=&category=&docx=``."""
+    return _dispatch_django(request, path_override="/api/law/templates")
+
+
+@require_GET
+def api_law_template_detail(
+    request: HttpRequest, template_id: str
+) -> HttpResponse:
+    """``GET /api/law/templates/<id>`` (supports ``?docx=1`` export)."""
+    return _dispatch_django(
+        request, path_override=f"/api/law/templates/{template_id}"
+    )
+
+
+@require_GET
+def api_law_template_docx(
+    request: HttpRequest, template_id: str
+) -> HttpResponse:
+    """``GET /api/law/templates/<id>/docx`` binary ``.docx`` export."""
+    return _dispatch_django(
+        request, path_override=f"/api/law/templates/{template_id}/docx"
+    )
+
+
+@require_POST
+def api_law_risk(request: HttpRequest) -> HttpResponse:
+    """``POST /api/law/risk`` (MST / invoice vendor risk lookup)."""
+    return _dispatch_django(request, path_override="/api/law/risk")
+
+
+@csrf_exempt
+@require_POST
+def api_law_webhook_legal_watch(request: HttpRequest) -> HttpResponse:
+    """``POST /api/law/webhooks/legal-watch`` raw-body HMAC-SHA256 webhook receiver.
+
+    Decorated with ``@csrf_exempt`` because DOS Legal Watch delivers signed server-to-server
+    webhooks authenticated via ``X-DOS-Legal-Signature`` over raw ``request.body`` bytes.
+    """
+    return _dispatch_django(
+        request, path_override="/api/law/webhooks/legal-watch"
+    )
