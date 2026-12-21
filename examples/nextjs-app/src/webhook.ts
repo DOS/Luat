@@ -55,13 +55,18 @@ export class WebhookReplayCache {
 
   record(deliveryId: string, nowMs: number = Date.now()): void {
     this.pruneExpired(nowMs);
-    if (!this.entries.has(deliveryId) && this.entries.size >= this.maxEntries) {
+    this.entries.delete(deliveryId);
+    if (this.entries.size >= this.maxEntries) {
       const oldestKey = this.entries.keys().next().value;
       if (oldestKey !== undefined) {
         this.entries.delete(oldestKey);
       }
     }
     this.entries.set(deliveryId, nowMs + this.ttlMs);
+  }
+
+  delete(deliveryId: string): void {
+    this.entries.delete(deliveryId);
   }
 }
 
@@ -279,6 +284,7 @@ export async function handleLegalWatchWebhook(
         timestamp: verification.timestamp,
       });
     } catch (err) {
+      replayCache.delete(verification.deliveryId);
       const safeMsg = redactSecrets(
         err instanceof Error ? err.message : "Webhook event handler failed.",
         [secret]

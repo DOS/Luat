@@ -12,6 +12,7 @@ import type {
 import {
   CATALOG_QUERY_MAX_LEN,
   DEFAULT_LAW_BASE_URL,
+  InvalidBaseUrlError,
   checkIsConsolidatedDoc,
   checkIsValidCanonicalUri,
   checkIsValidCuratedTemplateId,
@@ -189,6 +190,14 @@ async function mapUpstreamError(
     );
   }
 
+  if (err instanceof InvalidBaseUrlError) {
+    return errorResponse(
+      503,
+      "BASE_URL_INVALID",
+      redactSecrets(err.message, extraSecrets)
+    );
+  }
+
   if (err instanceof RangeError) {
     return errorResponse(
       400,
@@ -340,6 +349,17 @@ async function handleCatalogRoute(
   }
 
   const effectiveLimit = limitParsed.value ?? 20;
+  if (
+    pageParsed.value === undefined &&
+    offsetParsed.value !== undefined &&
+    offsetParsed.value % effectiveLimit !== 0
+  ) {
+    return errorResponse(
+      400,
+      "INVALID_OFFSET",
+      `offset (${offsetParsed.value}) must be a multiple of limit (${effectiveLimit}).`
+    );
+  }
   const derivedPage =
     pageParsed.value ??
     (offsetParsed.value !== undefined
@@ -643,17 +663,18 @@ async function handleRiskRoute(
       ? record["invoice_date"].trim()
       : "";
 
+  if (invoiceDate.length > 0 && !isValidIsoDate(invoiceDate)) {
+    return errorResponse(
+      400,
+      "INVALID_DATE",
+      "Field 'invoice_date' must be a valid YYYY-MM-DD date."
+    );
+  }
+
   try {
     const client = await resolveClient(config);
 
     if (invoiceDate.length > 0) {
-      if (!isValidIsoDate(invoiceDate)) {
-        return errorResponse(
-          400,
-          "INVALID_DATE",
-          "Field 'invoice_date' must be a valid YYYY-MM-DD date."
-        );
-      }
       const invoiceReq: CheckInvoiceVendorRiskRequest = {
         tax_code: taxCode,
         invoice_date: invoiceDate,

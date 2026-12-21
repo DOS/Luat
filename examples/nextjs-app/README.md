@@ -34,13 +34,14 @@ Open `http://127.0.0.1:3000` in your browser.
 
 ## Drop-In Next.js App Router Integration
 
-Copy the adapter templates from `adapters/` into your Next.js 15+ App Router project:
+Install `@dos.ai/law` in your Next.js 15+ App Router project, copy the core modules from `src/` into `lib/dos-law/`, and copy the adapter templates from `adapters/`:
 
-1. `adapters/app/api/law/[...path]/route.ts.example` -> `app/api/law/[...path]/route.ts`
+1. `src/` -> `lib/dos-law/` (with the standard `@/*` Next.js `tsconfig.json` path alias).
+2. `adapters/app/api/law/[...path]/route.ts.example` -> `app/api/law/[...path]/route.ts`
    - Uses `export const runtime = "nodejs";` and forwards Web Standard `Request` directly to `handleLawRequest` so raw webhook bytes remain intact for HMAC verification.
-2. `adapters/app/page.tsx.example` -> `app/page.tsx`
+3. `adapters/app/page.tsx.example` -> `app/page.tsx`
    - React Server Component loading initial catalog data server-side with VBHN and degraded-mode indicators.
-3. `adapters/next.config.ts.example` -> `next.config.ts`
+4. `adapters/next.config.ts.example` -> `next.config.ts`
    - Configures `serverExternalPackages: ["@dos.ai/law"]` and baseline security headers.
 
 ## Environment Variables

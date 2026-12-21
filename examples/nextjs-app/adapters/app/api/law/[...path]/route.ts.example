@@ -1,11 +1,12 @@
 // Drop-in Next.js App Router catch-all route handler:
-// Copy to `app/api/law/[...path]/route.ts` in your Next.js application.
+// 1. Copy `examples/nextjs-app/src/` to `lib/dos-law/` in your Next.js application.
+// 2. Copy this file to `app/api/law/[...path]/route.ts`.
 //
 // `runtime = "nodejs"` is required for `@dos.ai/law` HMAC-SHA256 webhook verification
 // (`node:crypto`) and preserves exact raw request bytes for `POST /api/law/webhooks/legal-watch`.
 
-import { handleLawRequest, type LawAppConfig } from "../../../../../src/handlers.ts";
-import { WebhookReplayCache } from "../../../../../src/webhook.ts";
+import { handleLawRequest, type LawAppConfig } from "@/lib/dos-law/handlers";
+import { WebhookReplayCache } from "@/lib/dos-law/webhook";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";

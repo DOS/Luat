@@ -39,6 +39,16 @@ function buildWebHeaders(req: IncomingMessage): Headers {
 }
 
 async function readIncomingBody(req: IncomingMessage): Promise<Uint8Array> {
+  const contentLength = req.headers["content-length"];
+  if (
+    typeof contentLength === "string" &&
+    /^\d+$/.test(contentLength.trim()) &&
+    Number(contentLength.trim()) > MAX_WEBHOOK_BODY_BYTES
+  ) {
+    req.resume();
+    return new Uint8Array(MAX_INCOMING_BYTES);
+  }
+
   const chunks: Buffer[] = [];
   let total = 0;
   for await (const chunk of req) {
@@ -59,7 +69,12 @@ async function toWebRequest(
   host: string
 ): Promise<Request> {
   const method = (req.method ?? "GET").toUpperCase();
-  const targetUrl = new URL(req.url ?? "/", `http://${host}`);
+  let targetUrl: URL;
+  try {
+    targetUrl = new URL(req.url ?? "/", `http://${host}`);
+  } catch {
+    targetUrl = new URL(req.url ?? "/", "http://127.0.0.1");
+  }
   const headers = buildWebHeaders(req);
 
   if (method === "GET" || method === "HEAD") {

@@ -48,10 +48,17 @@ const LOOPBACK_HOSTNAMES: ReadonlySet<string> = new Set([
 ]);
 
 const ASCII_CONTROL_RE = /[\u0000-\u001f\u007f]/;
-const DOS_KEY_RE = /\bdos_sk_[A-Za-z0-9_-]{4,}\b/g;
+const DOS_KEY_RE = /\bdos_sk_[A-Za-z0-9_-]{4,}/g;
 const BEARER_RE = /\b(Bearer)\s+[A-Za-z0-9._~+/=-]+/gi;
 const AUTH_HEADER_RE = /\b(Authorization)\s*[:=]\s*[^\r\n,;]+/gi;
 const API_KEY_HEADER_RE = /\b(X-API-Key)\s*[:=]\s*[^\r\n,;]+/gi;
+
+export class InvalidBaseUrlError extends RangeError {
+  constructor(message: string) {
+    super(message);
+    this.name = "InvalidBaseUrlError";
+  }
+}
 
 let cachedSdkPromise: Promise<DosLawSdkModule> | undefined;
 
@@ -101,27 +108,33 @@ export function loadDosLawSdk(): Promise<DosLawSdkModule> {
  */
 export function validateLawBaseUrl(rawUrl: string): string {
   if (typeof rawUrl !== "string" || ASCII_CONTROL_RE.test(rawUrl)) {
-    throw new RangeError("DOS_LAW_BASE_URL must be a valid URL string.");
+    throw new InvalidBaseUrlError("DOS_LAW_BASE_URL must be a valid URL string.");
   }
 
   const trimmed = rawUrl.trim();
   if (trimmed.length === 0 || /\s/.test(trimmed)) {
-    throw new RangeError("DOS_LAW_BASE_URL must not be empty or contain spaces.");
+    throw new InvalidBaseUrlError(
+      "DOS_LAW_BASE_URL must not be empty or contain spaces."
+    );
   }
 
   let parsed: URL;
   try {
     parsed = new URL(trimmed);
   } catch {
-    throw new RangeError("DOS_LAW_BASE_URL is not a syntactically valid URL.");
+    throw new InvalidBaseUrlError(
+      "DOS_LAW_BASE_URL is not a syntactically valid URL."
+    );
   }
 
   if (parsed.username !== "" || parsed.password !== "") {
-    throw new RangeError("DOS_LAW_BASE_URL must not contain embedded credentials.");
+    throw new InvalidBaseUrlError(
+      "DOS_LAW_BASE_URL must not contain embedded credentials."
+    );
   }
 
   if (parsed.hostname.length === 0) {
-    throw new RangeError("DOS_LAW_BASE_URL must include a hostname.");
+    throw new InvalidBaseUrlError("DOS_LAW_BASE_URL must include a hostname.");
   }
 
   const protocol = parsed.protocol.toLowerCase();
@@ -133,14 +146,14 @@ export function validateLawBaseUrl(rawUrl: string): string {
 
   if (protocol === "http:") {
     if (!LOOPBACK_HOSTNAMES.has(hostname)) {
-      throw new RangeError(
+      throw new InvalidBaseUrlError(
         "Insecure http:// DOS_LAW_BASE_URL is only allowed for loopback hosts (127.0.0.1, localhost, [::1])."
       );
     }
     return parsed.toString().replace(/\/+$/, "");
   }
 
-  throw new RangeError(
+  throw new InvalidBaseUrlError(
     "DOS_LAW_BASE_URL must use https:// (or loopback http:// for local development)."
   );
 }
@@ -160,8 +173,9 @@ export function redactSecrets(
     .replace(BEARER_RE, "$1 [REDACTED]");
 
   if (extraSecrets) {
-    for (const secret of extraSecrets) {
-      if (typeof secret === "string" && secret.length >= 6) {
+    for (const rawSecret of extraSecrets) {
+      const secret = typeof rawSecret === "string" ? rawSecret.trim() : "";
+      if (secret.length >= 6) {
         sanitized = sanitized.split(secret).join("[REDACTED]");
       }
     }

@@ -644,6 +644,58 @@ describe("Next.js App Router DOS Legal Starter", () => {
       webhookConfig
     );
     assert.equal(oversizedRes.status, 413);
+
+    // Transient handler error (500) must NOT poison replay cache; retry succeeds
+    let attempts = 0;
+    const retryReplayCache = new WebhookReplayCache();
+    const retryDeliveryId = "33333333-4444-4555-8666-777777777777";
+    const retrySigned = sdk.signWebhookPayload({
+      secret: TEST_WEBHOOK_SECRET,
+      rawBody: payload,
+      timestampSec: nowSec,
+      deliveryId: retryDeliveryId,
+    });
+    const flakyConfig: LawAppConfig = {
+      ...baseConfig,
+      replayCache: retryReplayCache,
+      nowSeconds: () => nowSec,
+      onWebhookEvent: () => {
+        attempts += 1;
+        if (attempts === 1) {
+          throw new Error("Transient DB error");
+        }
+      },
+    };
+
+    const failRes = await handleLawRequest(
+      new Request("http://127.0.0.1:3000/api/law/webhooks/legal-watch", {
+        method: "POST",
+        headers: { "content-type": "application/json", ...retrySigned.headers },
+        body: payload,
+      }),
+      flakyConfig
+    );
+    assert.equal(failRes.status, 500);
+
+    const retryOkRes = await handleLawRequest(
+      new Request("http://127.0.0.1:3000/api/law/webhooks/legal-watch", {
+        method: "POST",
+        headers: { "content-type": "application/json", ...retrySigned.headers },
+        body: payload,
+      }),
+      flakyConfig
+    );
+    assert.equal(retryOkRes.status, 200);
+    const retryOkData = (await retryOkRes.json()) as {
+      ok: boolean;
+      duplicate: boolean;
+      processed: boolean;
+    };
+    assert.deepEqual(
+      { ok: retryOkData.ok, duplicate: retryOkData.duplicate, processed: retryOkData.processed },
+      { ok: true, duplicate: false, processed: true }
+    );
+    assert.equal(attempts, 2);
   });
 
   it("7. UI escapes XSS payloads, renders VBHN badge & degraded banner, and sets security headers", async () => {

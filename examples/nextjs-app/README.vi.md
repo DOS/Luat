@@ -34,13 +34,14 @@ Mở `http://127.0.0.1:3000` trên trình duyệt.
 
 ## Tích hợp vào dự án Next.js App Router
 
-Sao chép các file mẫu trong `adapters/` vào dự án Next.js 15+ App Router của bạn:
+Cài đặt `@dos.ai/law` trong dự án Next.js 15+ App Router của bạn, sao chép thư mục `src/` vào `lib/dos-law/`, sau đó sao chép các file mẫu trong `adapters/`:
 
-1. `adapters/app/api/law/[...path]/route.ts.example` -> `app/api/law/[...path]/route.ts`
+1. `src/` -> `lib/dos-law/` (dùng alias `@/*` mặc định trong `tsconfig.json` của Next.js).
+2. `adapters/app/api/law/[...path]/route.ts.example` -> `app/api/law/[...path]/route.ts`
    - Khai báo `export const runtime = "nodejs";` và chuyển tiếp trực tiếp đối tượng `Request` chuẩn Web vào `handleLawRequest` để giữ nguyên raw bytes khi xác thực chữ ký webhook.
-2. `adapters/app/page.tsx.example` -> `app/page.tsx`
+3. `adapters/app/page.tsx.example` -> `app/page.tsx`
    - React Server Component tải danh mục văn bản phía server kèm nhãn VBHN và cảnh báo `degraded`.
-3. `adapters/next.config.ts.example` -> `next.config.ts`
+4. `adapters/next.config.ts.example` -> `next.config.ts`
    - Cấu hình `serverExternalPackages: ["@dos.ai/law"]` và các header bảo mật cơ bản.
 
 ## Biến môi trường
