@@ -55,6 +55,18 @@ def create_server(
 
         def _dispatch(self, method: str) -> None:
             parsed = urllib.parse.urlsplit(self.path)
+            if self.headers.get("Transfer-Encoding"):
+                self._write_raw_json(
+                    411,
+                    {
+                        "ok": False,
+                        "error": {
+                            "code": "LENGTH_REQUIRED",
+                            "message": "Transfer-Encoding is not supported; send a fixed Content-Length.",
+                        },
+                    },
+                )
+                return
             raw_len = self.headers.get("Content-Length")
             body = b""
             max_limit = (
@@ -122,11 +134,13 @@ def create_server(
             self.wfile.write(resp.body)
 
         def _write_raw_json(self, status: int, payload: dict) -> None:
+            self.close_connection = True
             encoded = json.dumps(payload).encode("utf-8")
             self.send_response(status)
             self.send_header("Content-Type", "application/json; charset=utf-8")
             self.send_header("X-Content-Type-Options", "nosniff")
             self.send_header("Cache-Control", "no-store")
+            self.send_header("Connection", "close")
             self.send_header("Content-Length", str(len(encoded)))
             self.end_headers()
             self.wfile.write(encoded)

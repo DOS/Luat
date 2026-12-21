@@ -122,6 +122,25 @@ class SsrfGuardError(ValueError):
     """Raised when an outbound URL violates strict HTTPS / loopback-only policy."""
 
 
+class UpstreamResponseTooLargeError(RuntimeError):
+    """Raised when an upstream response exceeds the configured byte limit."""
+
+
+def sanitize_docx_filename(filename: str | None, *, fallback_slug: str) -> str:
+    """Return a strict ASCII filename safe for Content-Disposition double-quoted values."""
+    safe_fallback = re.sub(r"[^A-Za-z0-9._-]", "_", fallback_slug).strip("._") or "template"
+    default_name = f"{safe_fallback[:100]}.docx"
+    if not isinstance(filename, str) or not filename.strip():
+        return default_name
+    cleaned = re.sub(r"[^A-Za-z0-9._-]", "_", filename.strip())
+    cleaned = cleaned.strip("._")
+    if not cleaned or len(cleaned) > 128:
+        return default_name
+    if not cleaned.lower().endswith(".docx"):
+        cleaned = f"{cleaned[:120]}.docx"
+    return cleaned
+
+
 def redact_text(value: str) -> str:
     """Redact API keys, Bearer tokens, webhook secrets, and HMAC signatures from text."""
     redacted = _BEARER_RE.sub(f"Bearer {REDACTED}", value)
@@ -275,17 +294,24 @@ def _safe_transport(
         with opener.open(req, timeout=timeout) as resp:
             data = resp.read(DEFAULT_MAX_UPSTREAM_BYTES + 1)
             if len(data) > DEFAULT_MAX_UPSTREAM_BYTES:
-                raise RuntimeError("Upstream response exceeded maximum allowed size.")
+                raise UpstreamResponseTooLargeError(
+                    "Upstream response exceeded maximum allowed size."
+                )
             return HttpResponse(
                 status=resp.status,
                 headers={k.lower(): v for k, v in resp.headers.items()},
                 body=data,
             )
     except urllib.error.HTTPError as exc:
-        err_data = exc.read(DEFAULT_MAX_UPSTREAM_BYTES)
+        try:
+            err_data = exc.read(DEFAULT_MAX_UPSTREAM_BYTES)
+            err_headers = {k.lower(): v for k, v in exc.headers.items()}
+            err_status = exc.code
+        finally:
+            exc.close()
         return HttpResponse(
-            status=exc.code,
-            headers={k.lower(): v for k, v in exc.headers.items()},
+            status=err_status,
+            headers=err_headers,
             body=err_data,
         )
 
@@ -525,9 +551,11 @@ def _annotate_template_item(item: Mapping[str, Any]) -> dict[str, Any]:
     enriched = dict(item)
     template_id = item.get("id")
     docx_path = item.get("docx_download_path")
-    has_curated_docx = (
-        isinstance(template_id, str) and is_valid_curated_template_id(template_id)
-    ) or (isinstance(docx_path, str) and is_valid_docx_download_path(docx_path))
+    has_curated_docx = isinstance(template_id, str) and is_valid_curated_template_id(
+        template_id
+    ) and (
+        docx_path is None or (isinstance(docx_path, str) and is_valid_docx_download_path(docx_path))
+    )
 
     if has_curated_docx and isinstance(template_id, str):
         encoded_id = urllib.parse.quote(template_id.strip(), safe="")
@@ -535,7 +563,7 @@ def _annotate_template_item(item: Mapping[str, Any]) -> dict[str, Any]:
         enriched["docx_available"] = True
     else:
         enriched["docx_export_url"] = None
-        enriched["docx_available"] = bool(item.get("docx_available", False))
+        enriched["docx_available"] = False
 
     if "official_download_url" in enriched:
         enriched["official_download_url"] = sanitize_official_gov_download_url(
@@ -586,6 +614,8 @@ def _map_upstream_error(exc: Exception) -> Response:
         )
     if isinstance(exc, SsrfGuardError):
         return _error_response(502, "SSRF_BLOCKED", str(exc))
+    if isinstance(exc, UpstreamResponseTooLargeError):
+        return _error_response(502, "UPSTREAM_RESPONSE_TOO_LARGE", str(exc))
     if isinstance(exc, (urllib.error.URLError, TimeoutError, OSError)):
         return _error_response(
             503,
@@ -817,7 +847,9 @@ def _handle_template_detail(
 
         headers = _base_security_headers()
         headers["Content-Type"] = docx_res.content_type
-        safe_filename = docx_res.filename or f"{decoded_id.split(':', 1)[-1]}.docx"
+        safe_filename = sanitize_docx_filename(
+            docx_res.filename, fallback_slug=decoded_id.split(":", 1)[-1]
+        )
         headers["Content-Disposition"] = f'attachment; filename="{safe_filename}"'
         headers["Cache-Control"] = "no-store"
         return Response(status=200, headers=headers, body=docx_res.data)

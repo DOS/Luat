@@ -35,6 +35,7 @@ from app_core import (  # noqa: E402
     handle_request,
     redact_secrets,
     redact_text,
+    sanitize_docx_filename,
     validate_base_url,
 )
 from dos_law import sign_webhook_payload  # noqa: E402
@@ -736,8 +737,21 @@ class TestFastApiStarter(unittest.TestCase):
         }
         self.assertTrue(expected_funcs.issubset(func_names))
         self.assertIn("AsyncDosLawClient", source)
+        self.assertIn("transport=_safe_transport", source)
         self.assertIn("await request.body()", source)
         self.assertIn("APIRouter", source)
+
+    def test_sanitize_docx_filename_blocks_header_parameter_injection(self) -> None:
+        safe = sanitize_docx_filename(
+            'evil"; filename="phish.exe', fallback_slug="hdld-mau"
+        )
+        self.assertNotIn('"', safe)
+        self.assertNotIn(";", safe)
+        self.assertTrue(safe.endswith(".docx"))
+
+        non_ascii = sanitize_docx_filename("hợp đồng.docx", fallback_slug="hdld-mau")
+        non_ascii.encode("ascii")
+        self.assertTrue(non_ascii.endswith(".docx"))
 
 
 if __name__ == "__main__":

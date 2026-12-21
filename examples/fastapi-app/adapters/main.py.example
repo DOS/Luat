@@ -21,9 +21,10 @@ import os
 from pathlib import Path
 import sys
 from typing import Any
+import urllib.error
 import urllib.parse
 
-from fastapi import APIRouter, FastAPI, HTTPException, Query, Request, Response
+from fastapi import APIRouter, FastAPI, Query, Request, Response
 from fastapi.responses import HTMLResponse, JSONResponse
 
 _PARENT_DIR = Path(__file__).resolve().parents[1]
@@ -36,6 +37,8 @@ from app_core import (  # noqa: E402
     DEFAULT_MAX_WEBHOOK_BYTES,
     HTML_CSP,
     STARTER_VERSION,
+    SsrfGuardError,
+    UpstreamResponseTooLargeError,
     VBHN_EDITORIAL_BADGE,
     VBHN_EDITORIAL_NOTICE,
     WebhookReplayCache,
@@ -43,10 +46,12 @@ from app_core import (  # noqa: E402
     _annotate_vbhn_item,
     _base_security_headers,
     _parse_truthy_flag,
+    _safe_transport,
     _validate_optional_iso_date,
     redact_secrets,
     redact_text,
     render_home_html,
+    sanitize_docx_filename,
     validate_base_url,
 )
 from dos_law import (  # noqa: E402
@@ -117,6 +122,72 @@ def _upstream_error_response(exc: DosLawApiError) -> JSONResponse:
     )
 
 
+def _map_adapter_error(exc: Exception) -> JSONResponse:
+    if isinstance(exc, DosLawApiError):
+        return _upstream_error_response(exc)
+    if isinstance(exc, SsrfGuardError):
+        return _security_json(
+            502, {"ok": False, "error": {"code": "SSRF_BLOCKED", "message": redact_text(str(exc))}}
+        )
+    if isinstance(exc, UpstreamResponseTooLargeError):
+        return _security_json(
+            502,
+            {
+                "ok": False,
+                "error": {
+                    "code": "UPSTREAM_RESPONSE_TOO_LARGE",
+                    "message": redact_text(str(exc)),
+                },
+            },
+        )
+    if isinstance(exc, (urllib.error.URLError, TimeoutError, OSError)):
+        return _security_json(
+            503,
+            {
+                "ok": False,
+                "error": {
+                    "code": "UPSTREAM_NETWORK_ERROR",
+                    "message": "Unable to reach DOS Legal API upstream service.",
+                },
+            },
+        )
+    if isinstance(exc, ValueError):
+        return _security_json(
+            400, {"ok": False, "error": {"code": "INVALID_REQUEST", "message": redact_text(str(exc))}}
+        )
+    return _security_json(
+        500, {"ok": False, "error": {"code": "INTERNAL_ERROR", "message": "Unexpected server error."}}
+    )
+
+
+def _check_content_length_limit(request: Request, max_bytes: int, code: str) -> JSONResponse | None:
+    raw_len = request.headers.get("content-length")
+    if raw_len is None:
+        return None
+    try:
+        length = int(raw_len.strip())
+    except ValueError:
+        return _security_json(
+            400, {"ok": False, "error": {"code": "INVALID_CONTENT_LENGTH", "message": "Invalid Content-Length header."}}
+        )
+    if length < 0:
+        return _security_json(
+            400, {"ok": False, "error": {"code": "INVALID_CONTENT_LENGTH", "message": "Content-Length must be non-negative."}}
+        )
+    if length > max_bytes:
+        return _security_json(
+            413,
+            {
+                "ok": False,
+                "error": {
+                    "code": code,
+                    "message": f"Request body exceeds maximum allowed size of {max_bytes} bytes.",
+                },
+            },
+        )
+    return None
+
+
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     """Manage a single server-side ``AsyncDosLawClient`` and webhook replay cache."""
@@ -127,7 +198,11 @@ async def lifespan(app: FastAPI):
     app.state.webhook_secret = (os.environ.get("DOS_LAW_WEBHOOK_SECRET") or "").strip()
     app.state.replay_cache = WebhookReplayCache()
     app.state.law_client = (
-        AsyncDosLawClient(api_key=api_key, base_url=base_url)
+        AsyncDosLawClient(
+            api_key=api_key,
+            base_url=base_url,
+            transport=_safe_transport,
+        )
         if api_key and api_key != "dos_sk_replace_me"
         else None
     )
@@ -146,14 +221,21 @@ app = FastAPI(
 router = APIRouter(prefix="/api/law", tags=["dos-law"])
 
 
-def _require_client(request: Request) -> AsyncDosLawClient:
-    client = getattr(request.app.state, "law_client", None)
-    if client is None:
-        raise HTTPException(
-            status_code=503,
-            detail="Server-side DOS_API_KEY is not configured.",
-        )
-    return client
+def _get_client(request: Request) -> AsyncDosLawClient | None:
+    return getattr(request.app.state, "law_client", None)
+
+
+def _client_missing_response() -> JSONResponse:
+    return _security_json(
+        503,
+        {
+            "ok": False,
+            "error": {
+                "code": "SERVER_NOT_CONFIGURED",
+                "message": "Server-side DOS_API_KEY is not configured.",
+            },
+        },
+    )
 
 
 @app.get("/", response_class=HTMLResponse)
@@ -189,21 +271,19 @@ async def search_laws(
         if domain and domain.strip()
         else None
     )
+    client = _get_client(request)
+    if client is None:
+        return _client_missing_response()
     try:
         validated_as_of = _validate_optional_iso_date(as_of, field_name="as_of")
-        client = _require_client(request)
         evidence_pack = await client.search_laws(
             query=cleaned_q,
             domains=domains,
             as_of_date=validated_as_of,
             limit=limit,
         )
-    except DosLawApiError as exc:
-        return _upstream_error_response(exc)
-    except ValueError as exc:
-        return _security_json(
-            400, {"ok": False, "error": {"code": "INVALID_REQUEST", "message": str(exc)}}
-        )
+    except Exception as exc:  # noqa: BLE001
+        return _map_adapter_error(exc)
 
     raw_items = evidence_pack.get("items") if isinstance(evidence_pack, dict) else []
     citations = [
@@ -226,6 +306,7 @@ async def browse_catalog(
     request: Request,
     q: str | None = Query(default=None),
     domain: str | None = Query(default=None),
+    as_of: str | None = Query(default=None),
     limit: int | None = Query(default=None, ge=1, le=100),
     offset: int | None = Query(default=None, ge=0, le=100_000),
     page: int | None = Query(default=None, ge=1, le=10_000),
@@ -250,16 +331,20 @@ async def browse_catalog(
     if resolved_page is None and offset is not None:
         resolved_page = (offset // (limit or 20)) + 1
 
+    client = _get_client(request)
+    if client is None:
+        return _client_missing_response()
     try:
-        client = _require_client(request)
+        validated_as_of = _validate_optional_iso_date(as_of, field_name="as_of")
         result = await client.browse_catalog(
             q=cleaned_q,
             domain=(domain or "").strip() or None,
+            as_of_date=validated_as_of,
             page=resolved_page,
             limit=limit,
         )
-    except DosLawApiError as exc:
-        return _upstream_error_response(exc)
+    except Exception as exc:  # noqa: BLE001
+        return _map_adapter_error(exc)
 
     degraded = bool(isinstance(result, dict) and result.get("degraded") is True)
     raw_items = result.get("items") if isinstance(result, dict) else []
@@ -274,7 +359,12 @@ async def browse_catalog(
         "facets": result.get("facets") if isinstance(result, dict) else None,
     }
     if degraded:
-        payload["warning"] = CATALOG_DEGRADED_WARNING
+        upstream_warning = result.get("warning") if isinstance(result, dict) else None
+        payload["warning"] = (
+            upstream_warning.strip()
+            if isinstance(upstream_warning, str) and upstream_warning.strip()
+            else CATALOG_DEGRADED_WARNING
+        )
     return _security_json(200, payload, no_store=degraded)
 
 
@@ -296,22 +386,20 @@ async def check_effectiveness(
                 },
             },
         )
+    client = _get_client(request)
+    if client is None:
+        return _client_missing_response()
     try:
         resolved_as_of = (
             _validate_optional_iso_date(as_of, field_name="as_of")
             or datetime.now(timezone.utc).date().isoformat()
         )
-        client = _require_client(request)
         result = await client.check_effectiveness(
             doc_uri_or_node_uri=cleaned_uri,
             as_of_date=resolved_as_of,
         )
-    except DosLawApiError as exc:
-        return _upstream_error_response(exc)
-    except ValueError as exc:
-        return _security_json(
-            400, {"ok": False, "error": {"code": "INVALID_REQUEST", "message": str(exc)}}
-        )
+    except Exception as exc:  # noqa: BLE001
+        return _map_adapter_error(exc)
 
     doc_number = result.get("doc_number") if isinstance(result, dict) else None
     is_vbhn = is_consolidated_legal_doc_ref(
@@ -342,8 +430,10 @@ async def list_templates(
     limit: int | None = Query(default=None, ge=1, le=100),
 ) -> JSONResponse:
     docx_only = _parse_truthy_flag(docx)
+    client = _get_client(request)
+    if client is None:
+        return _client_missing_response()
     try:
-        client = _require_client(request)
         result = await client.list_templates(
             q=(q or "").strip() or None,
             domain=(category or "").strip() or None,
@@ -351,12 +441,8 @@ async def list_templates(
             page=page,
             limit=limit,
         )
-    except DosLawApiError as exc:
-        return _upstream_error_response(exc)
-    except ValueError as exc:
-        return _security_json(
-            400, {"ok": False, "error": {"code": "INVALID_REQUEST", "message": str(exc)}}
-        )
+    except Exception as exc:  # noqa: BLE001
+        return _map_adapter_error(exc)
 
     raw_items = result.get("items") if isinstance(result, dict) else []
     items = [_annotate_template_item(it) for it in raw_items if isinstance(it, dict)]
@@ -389,14 +475,18 @@ async def download_template_docx(request: Request, template_id: str) -> Response
                 },
             },
         )
+    client = _get_client(request)
+    if client is None:
+        return _client_missing_response()
     try:
-        client = _require_client(request)
         docx_res = await client.download_template_docx(decoded_id)
-    except DosLawApiError as exc:
-        return _upstream_error_response(exc)
+    except Exception as exc:  # noqa: BLE001
+        return _map_adapter_error(exc)
 
     headers = _base_security_headers()
-    safe_filename = docx_res.filename or f"{decoded_id.split(':', 1)[-1]}.docx"
+    safe_filename = sanitize_docx_filename(
+        docx_res.filename, fallback_slug=decoded_id.split(":", 1)[-1]
+    )
     headers["Content-Disposition"] = f'attachment; filename="{safe_filename}"'
     headers["Cache-Control"] = "no-store"
     return Response(
@@ -424,16 +514,14 @@ async def get_template(
                 },
             },
         )
+    client = _get_client(request)
+    if client is None:
+        return _client_missing_response()
     try:
         validated_as_of = _validate_optional_iso_date(as_of, field_name="as_of")
-        client = _require_client(request)
         detail = await client.get_template(decoded_id, as_of_date=validated_as_of)
-    except DosLawApiError as exc:
-        return _upstream_error_response(exc)
-    except ValueError as exc:
-        return _security_json(
-            400, {"ok": False, "error": {"code": "INVALID_REQUEST", "message": str(exc)}}
-        )
+    except Exception as exc:  # noqa: BLE001
+        return _map_adapter_error(exc)
 
     annotated = _annotate_template_item(detail) if isinstance(detail, dict) else {"id": decoded_id}
     return _security_json(
@@ -448,6 +536,11 @@ async def get_template(
 
 @router.post("/risk")
 async def check_risk(request: Request) -> JSONResponse:
+    len_err = _check_content_length_limit(
+        request, DEFAULT_MAX_REQUEST_BYTES, "PAYLOAD_TOO_LARGE"
+    )
+    if len_err is not None:
+        return len_err
     raw_body = await request.body()
     if len(raw_body) > DEFAULT_MAX_REQUEST_BYTES:
         return _security_json(
@@ -473,8 +566,10 @@ async def check_risk(request: Request) -> JSONResponse:
         )
     cleaned_tax_code = tax_code.strip()
 
+    client = _get_client(request)
+    if client is None:
+        return _client_missing_response()
     try:
-        client = _require_client(request)
         if payload.get("invoice_date") is not None:
             mode = "invoice_vendor_risk"
             result = await client.check_invoice_vendor_risk(
@@ -492,12 +587,8 @@ async def check_risk(request: Request) -> JSONResponse:
                 include_fuzzy_matches=payload.get("include_fuzzy_matches"),
                 force_refresh=payload.get("force_refresh"),
             )
-    except DosLawApiError as exc:
-        return _upstream_error_response(exc)
-    except ValueError as exc:
-        return _security_json(
-            400, {"ok": False, "error": {"code": "INVALID_REQUEST", "message": str(exc)}}
-        )
+    except Exception as exc:  # noqa: BLE001
+        return _map_adapter_error(exc)
 
     return _security_json(
         200,
@@ -509,6 +600,11 @@ async def check_risk(request: Request) -> JSONResponse:
 @router.post("/webhooks/legal-watch")
 async def legal_watch_webhook(request: Request) -> JSONResponse:
     """Verify raw-body HMAC-SHA256 signature and deduplicate replays."""
+    len_err = _check_content_length_limit(
+        request, DEFAULT_MAX_WEBHOOK_BYTES, "WEBHOOK_PAYLOAD_TOO_LARGE"
+    )
+    if len_err is not None:
+        return len_err
     raw_body = await request.body()
     if len(raw_body) > DEFAULT_MAX_WEBHOOK_BYTES:
         return _security_json(
