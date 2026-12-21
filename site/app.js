@@ -7329,7 +7329,7 @@
                 capabilities: { tools: { listChanged: false } },
                 serverInfo: {
                   name: "dos-law-mcp",
-                  version: DATA.meta?.tsSdk?.version || "0.32.0",
+                  version: DATA.meta?.tsSdk?.version || "0.33.0",
                 },
               },
             },

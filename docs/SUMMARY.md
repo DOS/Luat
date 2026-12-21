@@ -23,6 +23,7 @@
 * [Automation & Workflows](ecosystem/automation-workflows.md)
 * [Full-Stack Web App Starters (5 Frameworks)](ecosystem/web-starters.md)
 * [Mobile & Edge Runtime Starters (4 Platforms)](ecosystem/mobile-and-edge.md)
+* [Interactive Walkthroughs, Cloud Sandboxes & Playwright Demos](ecosystem/interactive-walkthroughs.md)
 * [Vietnam ERPs, Chat Bots & IDE](ecosystem/erp-bots-ide.md)
 
 ## MCP Protocol & Registry

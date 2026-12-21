@@ -1,0 +1,84 @@
+# Hướng dẫn Tương tác, Cloud Sandbox & Kịch bản Demo Playwright
+
+Trải nghiệm, kiểm thử và quay video minh họa trọn vẹn quy trình tích hợp **DOS Legal API (`https://api.dos.ai/v1/law`)** và **Remote MCP (`https://api.dos.ai/mcp/law`, `MCP 2025-03-26`)** mà không cần cài đặt cục bộ — thông qua **Trình hướng dẫn Tương tác trên Cổng Tài liệu (`site/`)**, **4 mẫu Cloud Sandbox 1-chạm (StackBlitz & CodeSandbox)** và **4 kịch bản Demo / Quay video Playwright**.
+
+Mọi mẫu sandbox và trình chạy demo trong [`examples/` trên GitHub](https://github.com/DOS/Luat/tree/main/examples) đều cấp phép `Apache-2.0`, chạy xác định ngoại tuyến với **0 phụ thuộc runtime bên thứ ba**, tự động ẩn toàn bộ bí mật và tuân thủ nghiêm ngặt các quy tắc bảo mật URL cùng chuẩn xác pháp lý Việt Nam.
+
+---
+
+## 1. Hướng dẫn Tương tác & Khởi chạy Cloud Sandbox trên Cổng Tài liệu (`site/`)
+
+Cổng tài liệu tĩnh song ngữ tại **[https://dos.github.io/Luat/#interactive-walkthroughs](https://dos.github.io/Luat/#interactive-walkthroughs)** tích hợp sẵn mục **Hướng dẫn Tương tác & Khởi chạy Cloud Sandbox** (`#interactive-walkthroughs`) chạy 100% phía trình duyệt (0 gọi mạng):
+
+- **4 kịch bản tích hợp từng bước:** Tra cứu Pháp luật & Cảnh báo Catalog Degraded, Ký & Xác thực Webhook Legal Watch `HMAC-SHA256`, Trình kiểm tra MCP `2025-03-26` Streamable HTTP cho AI Agent, và Biểu mẫu Hợp đồng (`.docx`), ELI/AKN URI & Phân biệt VBHN.
+- **Bộ mô phỏng Dry-Run ngoại tuyến xác định:** Chạy thử từng bước ngay trên trình duyệt với phản hồi `EvidencePack`, `Cache-Control: no-store`, `HMAC-SHA256` và nhãn `VBHN` thực tế — không tốn lượt gọi API thương mại và không bao giờ lộ bí mật.
+- **Liên kết mở nhanh 1-chạm:** Mở trực tiếp dự án **StackBlitz WebContainers**, không gian **CodeSandbox** hoặc kịch bản **Playwright** tương ứng ngay từ từng thẻ kịch bản.
+- **Hỗ trợ đầy đủ bàn phím & song ngữ VI/EN:** Điều hướng thẻ bằng phím (`ArrowLeft`/`ArrowRight`/`Home`/`End`), sao chép mã nguồn/kết quả chỉ bằng 1 bấm và chuyển đổi Tiếng Việt / English tức thì.
+
+---
+
+## 2. 4 Mẫu Cloud Sandbox 1-Chạm (`examples/sandbox-templates/`, `v0.33.0`)
+
+Bốn mẫu Node.js 22+ ESM độc lập (`@dos.ai/law` `^0.33.0`, 0 thư viện runtime bên thứ ba, tự chuyển về chế độ loopback `--mock` khi chạy ngoại tuyến) sẵn sàng khởi chạy chỉ bằng 1 bấm:
+
+| # | Mẫu Sandbox | Năng lực & Cơ chế bảo vệ nổi bật | StackBlitz | CodeSandbox |
+|---|---|---|---|---|
+| 01 | [`legal-search-ts`](https://github.com/DOS/Luat/tree/main/examples/sandbox-templates/legal-search-ts) | Tra cứu pháp luật Việt Nam có trích dẫn `EvidencePack`, kiểm tra tham số `GET /catalog` `q` (`1..160` ký tự sau trim) trước HTTP và cảnh báo `degraded: true` + `Cache-Control: no-store` | [Mở trên StackBlitz](https://stackblitz.com/github/DOS/Luat/tree/main/examples/sandbox-templates/legal-search-ts) | [Mở trên CodeSandbox](https://codesandbox.io/p/github/DOS/Luat/main?file=/examples/sandbox-templates/legal-search-ts/index.mjs) |
+| 02 | [`webhook-verifier-ts`](https://github.com/DOS/Luat/tree/main/examples/sandbox-templates/webhook-verifier-ts) | Ký & xác minh hằng thời gian webhook Legal Watch `HMAC-SHA256` (`X-DOS-Legal-Timestamp`, `X-DOS-Legal-Delivery-Id`, `X-DOS-Legal-Signature: v1=...`) + bộ chống phát lại TTL giới hạn (`200` hợp lệ, `409` phát lại, `401` bị sửa/hết hạn) | [Mở trên StackBlitz](https://stackblitz.com/github/DOS/Luat/tree/main/examples/sandbox-templates/webhook-verifier-ts) | [Mở trên CodeSandbox](https://codesandbox.io/p/github/DOS/Luat/main?file=/examples/sandbox-templates/webhook-verifier-ts/index.mjs) |
+| 03 | [`mcp-agent-inspector`](https://github.com/DOS/Luat/tree/main/examples/sandbox-templates/mcp-agent-inspector) | Trình kiểm tra `MCP 2025-03-26` Streamable HTTP: chạy `initialize`, liệt kê đủ 18 công cụ qua `tools/list` và chạy thử 6 lệnh `tools/call` chỉ đọc an toàn (chặn cứng không gọi `subscribe_changes`) | [Mở trên StackBlitz](https://stackblitz.com/github/DOS/Luat/tree/main/examples/sandbox-templates/mcp-agent-inspector) | [Mở trên CodeSandbox](https://codesandbox.io/p/github/DOS/Luat/main?file=/examples/sandbox-templates/mcp-agent-inspector/index.mjs) |
+| 04 | [`templates-and-vbhn`](https://github.com/DOS/Luat/tree/main/examples/sandbox-templates/templates-and-vbhn) | Kiểm tra mã biểu mẫu hợp đồng tuyển chọn & kiểm chứng tải `.docx` (`PK\x03\x04`), kiểm tra Canonical ELI/AKN URI (`vn/...`) và phân biệt `VBHN` (`isConsolidatedLegalDocRef`) với văn bản quy phạm pháp luật gốc | [Mở trên StackBlitz](https://stackblitz.com/github/DOS/Luat/tree/main/examples/sandbox-templates/templates-and-vbhn) | [Mở trên CodeSandbox](https://codesandbox.io/p/github/DOS/Luat/main?file=/examples/sandbox-templates/templates-and-vbhn/index.mjs) |
+
+### Chạy ngoại tuyến tại máy (Không cần cài đặt)
+
+```bash
+node examples/sandbox-templates/legal-search-ts/index.mjs --mock
+node examples/sandbox-templates/webhook-verifier-ts/index.mjs --mock
+node examples/sandbox-templates/mcp-agent-inspector/index.mjs --mock
+node examples/sandbox-templates/templates-and-vbhn/index.mjs --mock
+
+# Kiểm thử tự động cả 4 mẫu sandbox
+node --test examples/sandbox-templates/tests/sandboxes.test.mjs
+```
+
+Cả bốn mẫu đều chặn cứng URL `http://` không phải loopback và URL chứa thông tin đăng nhập trước khi gửi yêu cầu mạng, đồng thời tự động ẩn `DOS_API_KEY`, Bearer token và khóa bí mật webhook khỏi stdout/stderr.
+
+---
+
+## 3. 4 Kịch bản Demo & Quay Video Playwright (`examples/playwright-demos/`)
+
+[`examples/playwright-demos`](https://github.com/DOS/Luat/tree/main/examples/playwright-demos) kết hợp máy chủ demo loopback Node.js 22+ không phụ thuộc ngoài (`src/demo-server.mjs`) và bộ chạy kiểm chứng ngoại tuyến (`src/walkthrough-runner.mjs`) cùng **4 kịch bản Playwright E2E / quay video & trace sẵn dùng**:
+
+| # | Kịch bản Playwright | Nội dung kiểm chứng & quay minh họa |
+|---|---|---|
+| 01 | [`01-docs-portal-explorer.spec.mjs.example`](https://github.com/DOS/Luat/blob/main/examples/playwright-demos/scenarios/01-docs-portal-explorer.spec.mjs.example) | Cổng tài liệu song ngữ VI/EN (`site/`), chuyển đổi giao diện sáng/tối, công cụ tương tác và các header bảo mật (`Content-Security-Policy`, `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`) |
+| 02 | [`02-legal-search-and-catalog-degraded.spec.mjs.example`](https://github.com/DOS/Luat/blob/main/examples/playwright-demos/scenarios/02-legal-search-and-catalog-degraded.spec.mjs.example) | Tra cứu `EvidencePack`, lớp chặn HTTP `400` khi `/catalog` có `q > 160` và biểu ngữ cảnh báo `degraded: true` + `Cache-Control: no-store` |
+| 03 | [`03-templates-and-vbhn-badge.spec.mjs.example`](https://github.com/DOS/Luat/blob/main/examples/playwright-demos/scenarios/03-templates-and-vbhn-badge.spec.mjs.example) | Nhãn cảnh báo Văn bản hợp nhất `VBHN` chỉ dùng tham khảo (`non_normative_notice: true`) và tải xuống tệp hợp đồng `.docx` chuẩn PKZIP |
+| 04 | [`04-legal-watch-webhook-replay.spec.mjs.example`](https://github.com/DOS/Luat/blob/main/examples/playwright-demos/scenarios/04-legal-watch-webhook-replay.spec.mjs.example) | Xác minh chữ ký `HMAC-SHA256` (`v1=<hex>`) hằng thời gian, từ chối dấu thời gian hết hạn, chặn header trùng lặp và bộ chống phát lại `X-DOS-Legal-Delivery-Id` |
+
+### Kiểm thử ngoại tuyến & Quay video Chromium tùy chọn tại máy
+
+```bash
+# 1. Kiểm thử xác định ngoại tuyến (0 cài đặt npm)
+node examples/playwright-demos/src/walkthrough-runner.mjs --markdown
+node --test examples/playwright-demos/tests/playwright-demos.test.mjs
+
+# 2. Kiểm thử toàn vẹn liên kết chéo & chuẩn vệ sinh Wave v0.33.0
+node --test tests/walkthroughs-and-sandboxes.test.mjs
+
+# 3. Tùy chọn quay video .webm & trace Chromium cục bộ (tuyệt đối không commit node_modules/ hay test-results/)
+cd examples/playwright-demos
+cp playwright.config.mjs.example playwright.config.mjs
+for f in scenarios/*.spec.mjs.example; do cp "$f" "${f%.example}"; done
+npm install --no-save @playwright/test && npx playwright install chromium
+npx playwright test --trace on
+```
+
+---
+
+## Tài liệu liên quan
+
+- [Bắt đầu nhanh (Quickstart)](../quickstart.md)
+- [5 Bộ khởi tạo Web Full-Stack (Next.js, Nuxt, SvelteKit, FastAPI, Django)](./web-starters.md)
+- [4 Bộ khởi tạo Di động & Edge (React Native/Expo, Flutter, Cloudflare Workers, Deno Deploy)](./mobile-and-edge.md)
+- [7 SDK chính thức & CLI `dos-law-check`](./sdks.md)
+- [Kiểm thử Hợp đồng, Phát hiện Trôi Schema & CI](../contract-testing.md)

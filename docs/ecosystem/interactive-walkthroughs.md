@@ -1,0 +1,84 @@
+# Interactive Walkthroughs, Cloud Sandboxes & Playwright Demos
+
+Explore, test, and record end-to-end **DOS Legal API (`https://api.dos.ai/v1/law`)** and **Remote MCP (`https://api.dos.ai/mcp/law`, `MCP 2025-03-26`)** integrations with zero local installation — across the bilingual **Docs Portal Interactive Walkthroughs**, **4 one-click StackBlitz & CodeSandbox templates**, and **4 Playwright demo & video recording scripts**.
+
+Every template and demo runner in [`examples/` on GitHub](https://github.com/DOS/Luat/tree/main/examples) is `Apache-2.0` licensed, runs deterministically offline with **zero third-party runtime dependencies**, redacts all secrets automatically, and enforces strict URL and Vietnamese legal accuracy guardrails.
+
+---
+
+## 1. Docs Portal Interactive Walkthroughs & Cloud Sandbox Launcher (`site/`)
+
+The static bilingual Docs Portal at **[https://dos.github.io/Luat/#interactive-walkthroughs](https://dos.github.io/Luat/#interactive-walkthroughs)** embeds a 100% client-side, zero-network **Interactive Walkthroughs & Cloud Sandbox Launcher** (`#interactive-walkthroughs`):
+
+- **4 Guided Integration Scenarios:** Step through Legal Search & Catalog Degraded Guard, Legal Watch HMAC-SHA256 Webhook Signer & Replay Verifier, MCP `2025-03-26` Streamable HTTP Agent Inspector, and Curated Contract Templates (`.docx`), ELI/AKN URI & VBHN Guide.
+- **Deterministic Offline Dry-Run Simulator:** Execute every step directly in the browser with realistic `EvidencePack`, `Cache-Control: no-store`, `HMAC-SHA256`, and `VBHN` responses — zero paid live API calls and zero secret exposure.
+- **1-Click Cloud & E2E Deep Links:** Launch the matching **StackBlitz WebContainers** project, **CodeSandbox** workspace, or **Playwright** scenario script from any walkthrough tab.
+- **Full Accessibility & Bilingual VI/EN Parity:** Keyboard-navigable scenario tabs (`ArrowLeft`/`ArrowRight`/`Home`/`End`), copyable code/output panels, and instant Vietnamese/English switching.
+
+---
+
+## 2. One-Click Cloud Sandbox Templates (`examples/sandbox-templates/`, `v0.33.0`)
+
+Four self-contained Node.js 22+ ESM templates (`@dos.ai/law` `^0.33.0`, zero third-party runtime dependencies, offline `--mock` loopback fallback) ready for 1-click browser execution:
+
+| # | Template | Key Capabilities & Guardrails | StackBlitz | CodeSandbox |
+|---|---|---|---|---|
+| 01 | [`legal-search-ts`](https://github.com/DOS/Luat/tree/main/examples/sandbox-templates/legal-search-ts) | Grounded Vietnamese legal search (`EvidencePack`), pre-HTTP `GET /catalog` `q` (`1..160` trimmed chars) guard, and `degraded: true` + `Cache-Control: no-store` warning | [Open in StackBlitz](https://stackblitz.com/github/DOS/Luat/tree/main/examples/sandbox-templates/legal-search-ts) | [Open in CodeSandbox](https://codesandbox.io/p/github/DOS/Luat/main?file=/examples/sandbox-templates/legal-search-ts/index.mjs) |
+| 02 | [`webhook-verifier-ts`](https://github.com/DOS/Luat/tree/main/examples/sandbox-templates/webhook-verifier-ts) | `HMAC-SHA256` Legal Watch signer & constant-time verifier (`X-DOS-Legal-Timestamp`, `X-DOS-Legal-Delivery-Id`, `X-DOS-Legal-Signature: v1=...`) + bounded TTL replay guard (`200` valid, `409` replay, `401` tampered/expired) | [Open in StackBlitz](https://stackblitz.com/github/DOS/Luat/tree/main/examples/sandbox-templates/webhook-verifier-ts) | [Open in CodeSandbox](https://codesandbox.io/p/github/DOS/Luat/main?file=/examples/sandbox-templates/webhook-verifier-ts/index.mjs) |
+| 03 | [`mcp-agent-inspector`](https://github.com/DOS/Luat/tree/main/examples/sandbox-templates/mcp-agent-inspector) | `MCP 2025-03-26` Streamable HTTP inspector: `initialize`, 18-tool `tools/list`, and 6 safe read-only `tools/call` checks while explicitly refusing mutating `subscribe_changes` | [Open in StackBlitz](https://stackblitz.com/github/DOS/Luat/tree/main/examples/sandbox-templates/mcp-agent-inspector) | [Open in CodeSandbox](https://codesandbox.io/p/github/DOS/Luat/main?file=/examples/sandbox-templates/mcp-agent-inspector/index.mjs) |
+| 04 | [`templates-and-vbhn`](https://github.com/DOS/Luat/tree/main/examples/sandbox-templates/templates-and-vbhn) | Curated contract template ID & `.docx` (`PK\x03\x04`) download verification, Canonical ELI/AKN URI validator (`vn/...`), and `VBHN` (`isConsolidatedLegalDocRef`) editorial vs operative statute walkthrough | [Open in StackBlitz](https://stackblitz.com/github/DOS/Luat/tree/main/examples/sandbox-templates/templates-and-vbhn) | [Open in CodeSandbox](https://codesandbox.io/p/github/DOS/Luat/main?file=/examples/sandbox-templates/templates-and-vbhn/index.mjs) |
+
+### Run Offline Locally (Zero Installs)
+
+```bash
+node examples/sandbox-templates/legal-search-ts/index.mjs --mock
+node examples/sandbox-templates/webhook-verifier-ts/index.mjs --mock
+node examples/sandbox-templates/mcp-agent-inspector/index.mjs --mock
+node examples/sandbox-templates/templates-and-vbhn/index.mjs --mock
+
+# Verify all 4 templates end-to-end
+node --test examples/sandbox-templates/tests/sandboxes.test.mjs
+```
+
+All four templates reject non-loopback `http://` URLs and embedded credentials before any network call, and redact `DOS_API_KEY`, Bearer tokens, and webhook secrets from both stdout and stderr.
+
+---
+
+## 3. Playwright Demo Scripts & Deterministic Walkthrough Runner (`examples/playwright-demos/`)
+
+[`examples/playwright-demos`](https://github.com/DOS/Luat/tree/main/examples/playwright-demos) pairs a zero-dependency Node.js 22+ loopback demo server (`src/demo-server.mjs`) and offline walkthrough runner (`src/walkthrough-runner.mjs`) with **4 drop-in Playwright E2E and video/trace recording scripts**:
+
+| # | Playwright Scenario Script | What It Verifies & Records |
+|---|---|---|
+| 01 | [`01-docs-portal-explorer.spec.mjs.example`](https://github.com/DOS/Luat/blob/main/examples/playwright-demos/scenarios/01-docs-portal-explorer.spec.mjs.example) | Bilingual VI/EN Docs Portal (`site/`), theme toggle, interactive tools, and security response headers (`Content-Security-Policy`, `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`) |
+| 02 | [`02-legal-search-and-catalog-degraded.spec.mjs.example`](https://github.com/DOS/Luat/blob/main/examples/playwright-demos/scenarios/02-legal-search-and-catalog-degraded.spec.mjs.example) | Grounded `EvidencePack` search, `/catalog` `q > 160` HTTP `400` pre-HTTP guardrail, and `degraded: true` + `Cache-Control: no-store` warning banner |
+| 03 | [`03-templates-and-vbhn-badge.spec.mjs.example`](https://github.com/DOS/Luat/blob/main/examples/playwright-demos/scenarios/03-templates-and-vbhn-badge.spec.mjs.example) | `VBHN` (*Văn bản hợp nhất*) non-operative editorial badge (`non_normative_notice: true`) and PKZIP-framed `.docx` template download |
+| 04 | [`04-legal-watch-webhook-replay.spec.mjs.example`](https://github.com/DOS/Luat/blob/main/examples/playwright-demos/scenarios/04-legal-watch-webhook-replay.spec.mjs.example) | Constant-time `HMAC-SHA256` (`v1=<hex>`) signature verification, expired timestamp rejection, duplicate header rejection, and bounded `X-DOS-Legal-Delivery-Id` replay cache |
+
+### Offline Verification vs Optional Local Video Recording
+
+```bash
+# 1. Offline deterministic verification (zero npm installs)
+node examples/playwright-demos/src/walkthrough-runner.mjs --markdown
+node --test examples/playwright-demos/tests/playwright-demos.test.mjs
+
+# 2. Cross-artifact parity & link integrity verification
+node --test tests/walkthroughs-and-sandboxes.test.mjs
+
+# 3. Optional local Chromium video & trace recording (never commit node_modules/ or test-results/)
+cd examples/playwright-demos
+cp playwright.config.mjs.example playwright.config.mjs
+for f in scenarios/*.spec.mjs.example; do cp "$f" "${f%.example}"; done
+npm install --no-save @playwright/test && npx playwright install chromium
+npx playwright test --trace on
+```
+
+---
+
+## Related Documentation
+
+- [Quickstart Guide](../quickstart.md)
+- [Full-Stack Web App Starters (5 Frameworks)](./web-starters.md)
+- [Mobile & Edge Runtime Starters (4 Platforms)](./mobile-and-edge.md)
+- [Zero-Dependency SDKs (7 Languages)](./sdks.md)
+- [Contract Testing, Schema Drift & CI Verification](../contract-testing.md)

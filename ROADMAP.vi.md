@@ -19,7 +19,7 @@ Tài liệu này theo dõi lộ trình phát triển của **Hệ sinh thái M�
 
 ---
 
-## Các cột mốc đã phát hành (`v0.1.0` – `v0.32.0`)
+## Các cột mốc đã phát hành (`v0.1.0` – `v0.33.0`)
 
 ### `v0.1.0` (2026-12-11) — Nền tảng Đặc tả, MCP, SDK TypeScript/Python & Conformance
 - Thiết lập cấu trúc repository Closed Core + Open Ecosystem (`Apache-2.0`) và kiểm tra ranh giới tự động.
@@ -380,6 +380,17 @@ Toàn bộ các hạng mục của đợt phát hành `v0.8.0` đã hoàn tất 
 | **Cloudflare Workers Edge BFF & Webhook Starter (`examples/cloudflare-workers/`)** | [`#419`](https://github.com/DOS/Luat/issues/419) (PR `#424`) | **Shipped:** Edge BFF thuần Web Standards (0 import `node:*`, `dependencies: {}`) với 6 tuyến `/api/law/*` + `/health`, xác minh webhook Web Crypto `crypto.subtle` HMAC-SHA256, replay cache tương thích KV, `degraded` `Cache-Control: no-store`, CSP + nosniff và `wrangler.jsonc` Logs + Traces. |
 | **Deno Deploy Edge BFF & Webhook Starter (`examples/deno-deploy/`)** | [`#420`](https://github.com/DOS/Luat/issues/420) (PR `#423`) | **Shipped:** Edge BFF thuần Web Standards (`deno.json` `"lock": false`, 0 import `node:*`) với 6 tuyến `/api/law/*` + `/health`, xác minh webhook Web Crypto `crypto.subtle` HMAC-SHA256, replay cache tương thích Deno KV, `degraded` `Cache-Control: no-store`, CSP + nosniff và giao diện xem trước chống XSS. |
 | **Wave `v0.32.0` Kiểm thử chéo Mobile & Edge, CI Wiring, Hướng dẫn GitBook/Docs Portal song ngữ & chuẩn bị `0.32.0`** | [`#421`](https://github.com/DOS/Luat/issues/421) | **Shipped:** Bổ sung `tests/mobile-and-edge-starters.test.mjs`, gắn cả 4 starter (`tsc --noEmit`, npm test, `dart analyze`/test, `deno check`/test) vào `.github/workflows/ci.yml`, xuất bản `docs/{,vi/}ecosystem/mobile-and-edge.md`, đồng bộ GitBook `docs/en/**` & Docs Portal `site/**`, và nâng toàn bộ 18 điểm neo & manifest lên `0.32.0`. |
+
+---
+
+### `v0.33.0` (2026-12-21) — Hướng dẫn Tương tác, 4 Mẫu Cloud Sandbox (StackBlitz/CodeSandbox) & 4 Kịch bản Demo Playwright
+
+| Hạng mục | Issue | Phạm vi & Trạng thái |
+| --- | --- | --- |
+| **4 Mẫu Cloud Sandbox 1-Chạm StackBlitz & CodeSandbox (`examples/sandbox-templates/`)** | [`#428`](https://github.com/DOS/Luat/issues/428) (PR `#433`) | **Shipped:** 4 mẫu Node 22+ ESM không phụ thuộc 3P (`legal-search-ts`, `webhook-verifier-ts`, `mcp-agent-inspector`, `templates-and-vbhn`) kèm `catalog.json`, `.stackblitzrc`, `sandbox.config.json`, chế độ loopback `--mock`, bảo mật URL/ẩn bí mật và `tests/sandboxes.test.mjs`. |
+| **Kịch bản Demo Playwright & Trình chạy Kiểm chứng Ngoại tuyến (`examples/playwright-demos/`)** | [`#429`](https://github.com/DOS/Luat/issues/429) (PR `#432`) | **Shipped:** Máy chủ demo loopback không phụ thuộc ngoài (`src/demo-server.mjs`), trình chạy xác định `src/walkthrough-runner.mjs` (`--markdown`/`--json`), 4 kịch bản `scenarios/01..04-*.spec.mjs.example` quay video/trace Playwright và `tests/playwright-demos.test.mjs`. |
+| **Hướng dẫn Tương tác & Khởi chạy Cloud Sandbox trên Docs Portal (`site/`)** | [`#430`](https://github.com/DOS/Luat/issues/430) (PR `#434`) | **Shipped:** Mục song ngữ VI/EN `#interactive-walkthroughs` trong `site/index.html` & `site/app.js` với 4 kịch bản từng bước, mô phỏng dry-run ngoại tuyến và liên kết 1-chạm tới StackBlitz, CodeSandbox & Playwright. |
+| **Wave `v0.33.0` Kiểm thử Toàn vẹn Liên kết, CI Wiring, Hướng dẫn GitBook song ngữ & chuẩn bị `0.33.0`** | [`#431`](https://github.com/DOS/Luat/issues/431) | **Shipped:** Bổ sung `tests/walkthroughs-and-sandboxes.test.mjs`, gắn cả 3 bộ kiểm thử vào `.github/workflows/ci.yml`, xuất bản `docs/{,vi/}ecosystem/interactive-walkthroughs.md`, đồng bộ GitBook `docs/en/**` & Docs Portal `site/**`, và nâng toàn bộ 18 điểm neo & manifest lên `0.33.0`. |
 
 ---
 
