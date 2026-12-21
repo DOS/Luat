@@ -6,12 +6,14 @@
 import {
   defineEventHandler,
   getHeaders,
+  getRequestHeader,
   getRequestURL,
   readRawBody,
   setResponseHeader,
   setResponseStatus,
 } from "h3";
 import { handleLawRequest } from "../../../src/handlers.ts";
+import { MAX_WEBHOOK_BODY_BYTES } from "../../../src/sdk.ts";
 import { WebhookReplayCache } from "../../../src/webhook.ts";
 
 // Shared bounded TTL replay cache across Nitro requests in the same worker instance.
@@ -32,6 +34,26 @@ export default defineEventHandler(async (event) => {
 
   let body: Uint8Array | undefined;
   if (method !== "GET" && method !== "HEAD") {
+    // Reject oversized requests before buffering when Content-Length is present.
+    // For chunked transfer encoding, also configure a 1 MiB body limit in your
+    // reverse proxy / Nitro server configuration.
+    const rawContentLength = getRequestHeader(event, "content-length")?.trim();
+    if (
+      rawContentLength &&
+      /^\d+$/.test(rawContentLength) &&
+      Number(rawContentLength) > MAX_WEBHOOK_BODY_BYTES
+    ) {
+      setResponseStatus(event, 413);
+      setResponseHeader(event, "cache-control", "no-store");
+      setResponseHeader(event, "x-content-type-options", "nosniff");
+      return {
+        error: {
+          code: "PAYLOAD_TOO_LARGE",
+          message: `Request body exceeds the ${MAX_WEBHOOK_BODY_BYTES} byte limit.`,
+        },
+      };
+    }
+
     // CRITICAL: `encoding: false` returns the unmodified raw Buffer so HMAC-SHA256
     // verification matches the exact bytes signed by DOS Legal Watch.
     const rawBuffer = await readRawBody(event, false);

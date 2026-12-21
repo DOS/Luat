@@ -729,6 +729,78 @@ describe("nuxt-dos-law-app integration suite", () => {
       config
     );
     assert.equal(bigRes.status, 413);
+
+    // Transient onEvent failure -> 500 and delivery ID is NOT permanently poisoned in replay cache
+    let shouldFail = true;
+    let retryHandledCount = 0;
+    const retryConfig = makeConfig({
+      replayCache: new WebhookReplayCache(),
+      onWebhookEvent: () => {
+        if (shouldFail) {
+          shouldFail = false;
+          throw new Error("Transient downstream DB error");
+        }
+        retryHandledCount += 1;
+      },
+    });
+    const retryDeliveryId = "33333333-3333-4333-8333-333333333333";
+    const retrySigned = sdk.signWebhookPayload({
+      secret: TEST_WEBHOOK_SECRET,
+      rawBody,
+      deliveryId: retryDeliveryId,
+    });
+
+    const firstAttempt = await handleLawRequest(
+      new Request("http://127.0.0.1/api/law/webhooks/legal-watch", {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          ...retrySigned.headers,
+        },
+        body: rawBody,
+      }),
+      retryConfig
+    );
+    assert.equal(firstAttempt.status, 500);
+    assert.equal(retryHandledCount, 0);
+
+    const secondAttempt = await handleLawRequest(
+      new Request("http://127.0.0.1/api/law/webhooks/legal-watch", {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          ...retrySigned.headers,
+        },
+        body: rawBody,
+      }),
+      retryConfig
+    );
+    assert.equal(secondAttempt.status, 200);
+    const secondJson = (await secondAttempt.json()) as {
+      ok: boolean;
+      duplicate: boolean;
+      processed: boolean;
+    };
+    assert.deepEqual(
+      {
+        ok: secondJson.ok,
+        duplicate: secondJson.duplicate,
+        processed: secondJson.processed,
+      },
+      { ok: true, duplicate: false, processed: true }
+    );
+    assert.equal(retryHandledCount, 1);
+
+    // Missing server-side DOS_API_KEY returns 503 SERVER_MISCONFIGURED (not 400)
+    const misconfigRes = await handleLawRequest(
+      new Request("http://127.0.0.1/api/law/search?q=test"),
+      makeConfig({ apiKey: "" })
+    );
+    assert.equal(misconfigRes.status, 503);
+    const misconfigBody = (await misconfigRes.json()) as {
+      error: { code: string };
+    };
+    assert.equal(misconfigBody.error.code, "SERVER_MISCONFIGURED");
   });
 
   it("8. GET / renders XSS-escaped HTML with CSP, nosniff, VBHN badge, and degraded banner", async () => {

@@ -12,6 +12,7 @@ import {
   loadDosLawSdk,
   MAX_JSON_BODY_BYTES,
   redactSecrets,
+  ServerConfigError,
   type LawAppClient,
 } from "./sdk.ts";
 import { renderClientScript, renderHomePage } from "./ui.ts";
@@ -208,6 +209,13 @@ function mapUpstreamError(err: unknown): Response {
     const rawMsg =
       err instanceof Error ? err.message : `Upstream request failed (${status}).`;
     return jsonError(status, code ?? "UPSTREAM_CLIENT_ERROR", rawMsg);
+  }
+  if (err instanceof ServerConfigError) {
+    return jsonError(
+      503,
+      "SERVER_MISCONFIGURED",
+      "Server-side DOS Legal API configuration is missing or invalid."
+    );
   }
   if (err instanceof RangeError) {
     return jsonError(400, "INVALID_PARAMETER", err.message);

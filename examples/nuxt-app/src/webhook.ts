@@ -69,6 +69,10 @@ export class WebhookReplayCache {
     this.entries.set(deliveryId, nowMs + this.ttlMs);
   }
 
+  delete(deliveryId: string): void {
+    this.entries.delete(deliveryId);
+  }
+
   get size(): number {
     return this.entries.size;
   }
@@ -282,6 +286,7 @@ export async function handleLegalWatchWebhook(
         timestamp: verification.timestamp,
       });
     } catch (err) {
+      replayCache.delete(verification.deliveryId);
       const msg =
         err instanceof Error
           ? redactSecrets(err.message)

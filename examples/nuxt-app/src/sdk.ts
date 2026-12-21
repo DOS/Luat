@@ -158,6 +158,13 @@ export function redactSecrets(input: string): string {
     );
 }
 
+export class ServerConfigError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "ServerConfigError";
+  }
+}
+
 /**
  * Instantiates a validated `DosLawClient` from `@dos.ai/law`.
  */
@@ -166,9 +173,18 @@ export async function createDosLawClient(
 ): Promise<DosLawClient> {
   const apiKey = options.apiKey?.trim();
   if (!apiKey) {
-    throw new RangeError("DOS_API_KEY must be a non-empty server-side key.");
+    throw new ServerConfigError(
+      "Server-side DOS_API_KEY is missing or empty."
+    );
   }
-  const baseUrl = validateLawBaseUrl(options.baseUrl);
+  let baseUrl: string;
+  try {
+    baseUrl = validateLawBaseUrl(options.baseUrl);
+  } catch (err) {
+    throw new ServerConfigError(
+      err instanceof Error ? err.message : "Invalid DOS_LAW_BASE_URL."
+    );
+  }
   const sdk = await loadDosLawSdk();
   return new sdk.DosLawClient({
     ...options,
