@@ -1,0 +1,96 @@
+// Drop-in Nuxt 3 / Nuxt 4 Nitro catch-all server route.
+// Copy to `server/api/law/[...path].ts` in your Nuxt project.
+// Preserves raw request bytes via `readRawBody(event, false)` for HMAC-SHA256 webhook integrity
+// and keeps `DOS_API_KEY` strictly server-side via `useRuntimeConfig(event)`.
+
+import {
+  defineEventHandler,
+  getHeaders,
+  getRequestHeader,
+  getRequestURL,
+  readRawBody,
+  setResponseHeader,
+  setResponseStatus,
+} from "h3";
+import { handleLawRequest } from "../../../src/handlers.ts";
+import { MAX_WEBHOOK_BODY_BYTES } from "../../../src/sdk.ts";
+import { WebhookReplayCache } from "../../../src/webhook.ts";
+
+// Shared bounded TTL replay cache across Nitro requests in the same worker instance.
+const sharedReplayCache = new WebhookReplayCache();
+
+export default defineEventHandler(async (event) => {
+  const runtimeConfig = useRuntimeConfig(event);
+  const url = getRequestURL(event);
+  const method = event.method ?? "GET";
+
+  const headers = new Headers();
+  const rawHeaders = getHeaders(event);
+  for (const [key, value] of Object.entries(rawHeaders)) {
+    if (value !== undefined) {
+      headers.set(key, value);
+    }
+  }
+
+  let body: Uint8Array | undefined;
+  if (method !== "GET" && method !== "HEAD") {
+    // Reject oversized requests before buffering when Content-Length is present.
+    // For chunked transfer encoding, also configure a 1 MiB body limit in your
+    // reverse proxy / Nitro server configuration.
+    const rawContentLength = getRequestHeader(event, "content-length")?.trim();
+    if (
+      rawContentLength &&
+      /^\d+$/.test(rawContentLength) &&
+      Number(rawContentLength) > MAX_WEBHOOK_BODY_BYTES
+    ) {
+      setResponseStatus(event, 413);
+      setResponseHeader(event, "cache-control", "no-store");
+      setResponseHeader(event, "x-content-type-options", "nosniff");
+      return {
+        error: {
+          code: "PAYLOAD_TOO_LARGE",
+          message: `Request body exceeds the ${MAX_WEBHOOK_BODY_BYTES} byte limit.`,
+        },
+      };
+    }
+
+    // CRITICAL: `encoding: false` returns the unmodified raw Buffer so HMAC-SHA256
+    // verification matches the exact bytes signed by DOS Legal Watch.
+    const rawBuffer = await readRawBody(event, false);
+    if (rawBuffer) {
+      body = new Uint8Array(rawBuffer);
+    }
+  }
+
+  const webRequest = new Request(url.toString(), {
+    method,
+    headers,
+    ...(body !== undefined ? { body } : {}),
+  });
+
+  const webResponse = await handleLawRequest(webRequest, {
+    apiKey: String(runtimeConfig.dosApiKey ?? ""),
+    baseUrl: String(
+      runtimeConfig.dosLawBaseUrl ?? "https://api.dos.ai/v1/law"
+    ),
+    webhookSecret: runtimeConfig.dosLawWebhookSecret
+      ? String(runtimeConfig.dosLawWebhookSecret)
+      : undefined,
+    replayCache: sharedReplayCache,
+  });
+
+  setResponseStatus(event, webResponse.status);
+  webResponse.headers.forEach((value, key) => {
+    setResponseHeader(event, key, value);
+  });
+
+  const contentType = webResponse.headers.get("content-type") ?? "";
+  if (
+    contentType.includes("application/json") ||
+    contentType.startsWith("text/")
+  ) {
+    return await webResponse.text();
+  }
+
+  return Buffer.from(await webResponse.arrayBuffer());
+});
