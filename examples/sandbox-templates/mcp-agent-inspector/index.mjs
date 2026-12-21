@@ -1,0 +1,489 @@
+#!/usr/bin/env node
+/**
+ * DOS Law Sandbox Template 03: mcp-agent-inspector
+ *
+ * Demonstrates:
+ *  1. MCP 2025-03-26 Streamable HTTP handshake (`initialize`).
+ *  2. Full 18-tool `tools/list` discovery against the DOS Law MCP server.
+ *  3. Executing the 6 safe read-only `tools/call` smoke checks — explicitly
+ *     NEVER calling mutating `subscribe_changes`.
+ *
+ * Run offline (default in StackBlitz/CodeSandbox):
+ *   node index.mjs --mock
+ *
+ * Run against live MCP server:
+ *   DOS_API_KEY=<your-api-key> node index.mjs
+ */
+
+import { createServer } from "node:http";
+import { resolve } from "node:path";
+import { fileURLToPath } from "node:url";
+
+const DEFAULT_BASE_URL = "https://api.dos.ai/v1/law";
+const DEFAULT_MCP_URL = "https://api.dos.ai/mcp/law";
+const MCP_PROTOCOL_VERSION = "2025-03-26";
+const LOOPBACK_HOSTS = new Set(["127.0.0.1", "localhost", "::1", "[::1]"]);
+const REQUEST_TIMEOUT_MS = 10_000;
+
+export const CANONICAL_MCP_TOOLS = [
+  "search_laws",
+  "get_article",
+  "get_law_as_of",
+  "check_effectiveness",
+  "compare_versions",
+  "get_related_laws",
+  "get_recent_changes",
+  "get_wiki_topic",
+  "verify_citation",
+  "check_obligations",
+  "subscribe_changes",
+  "assess_regulatory_impact",
+  "search_precedents",
+  "get_precedent",
+  "search_templates",
+  "get_template",
+  "check_business_risk",
+  "check_invoice_vendor_risk",
+];
+
+export const MUTATING_MCP_TOOLS = new Set(["subscribe_changes"]);
+
+export const SAFE_READ_ONLY_CALLS = [
+  {
+    name: "search_laws",
+    arguments: { query: "hóa đơn điện tử", limit: 1 },
+  },
+  {
+    name: "verify_citation",
+    arguments: {
+      claim_text: "Hóa đơn điện tử phải được lập khi bán hàng hóa, cung cấp dịch vụ.",
+      cited_doc_number: "123/2020/ND-CP",
+      cited_article: "10",
+      as_of_date: "2026-01-01",
+    },
+  },
+  {
+    name: "check_effectiveness",
+    arguments: {
+      doc_uri_or_node_uri: "vn/nd/2020/123-nd-cp",
+      as_of_date: "2026-01-01",
+    },
+  },
+  {
+    name: "assess_regulatory_impact",
+    arguments: {
+      node_uri: "vn/nd/2020/123-nd-cp/art-10",
+      date_a: "2024-01-01",
+      date_b: "2025-07-01",
+      entity_profile: { entity_type: "sme" },
+      domains: ["tax", "e-invoices"],
+    },
+  },
+  {
+    name: "search_precedents",
+    arguments: {
+      domain: "dan-su",
+      status: "active",
+      limit: 5,
+    },
+  },
+  {
+    name: "search_templates",
+    arguments: {
+      q: "hợp đồng",
+      status: "valid",
+      limit: 5,
+    },
+  },
+];
+
+export function redactSecrets(value, extraSecrets = []) {
+  let text = String(value ?? "");
+  for (const secret of extraSecrets) {
+    if (typeof secret === "string" && secret.length >= 4) {
+      text = text.split(secret).join("[REDACTED]");
+    }
+  }
+  return text
+    .replace(/\bdos_sk_[A-Za-z0-9_-]{4,}\b/g, "dos_sk_[REDACTED]")
+    .replace(/(Bearer\s+)[A-Za-z0-9._~+/-]+=*/gi, "$1[REDACTED]");
+}
+
+export function validateEndpointUrl(rawUrl, envName) {
+  if (typeof rawUrl !== "string" || rawUrl.trim().length === 0) {
+    throw new RangeError(`${envName} must be a non-empty URL.`);
+  }
+  let parsed;
+  try {
+    parsed = new URL(rawUrl.trim());
+  } catch {
+    throw new RangeError(`Invalid ${envName}: ${rawUrl}`);
+  }
+  if (parsed.username !== "" || parsed.password !== "") {
+    throw new RangeError(`${envName} must not contain embedded credentials.`);
+  }
+  const hostname = parsed.hostname.toLowerCase();
+  if (parsed.protocol === "https:") {
+    return parsed.toString().replace(/\/+$/, "");
+  }
+  if (parsed.protocol === "http:" && LOOPBACK_HOSTS.has(hostname)) {
+    return parsed.toString().replace(/\/+$/, "");
+  }
+  throw new RangeError(
+    `Unsafe ${envName} protocol/host (${parsed.protocol}//${hostname}): only https:// or loopback http:// (127.0.0.1, localhost, [::1]) is allowed.`
+  );
+}
+
+async function loadSdk() {
+  for (const specifier of ["@dos.ai/law", "../../../sdks/typescript/dist/index.js"]) {
+    try {
+      const mod = await import(specifier);
+      if (mod?.DosLawMcpClient) {
+        return { source: specifier, DosLawMcpClient: mod.DosLawMcpClient };
+      }
+    } catch {
+      // Fall through to pure Node 22 stdlib fallback.
+    }
+  }
+  return { source: "node-stdlib-fallback", DosLawMcpClient: null };
+}
+
+function buildMockToolOutput(toolName) {
+  switch (toolName) {
+    case "search_laws":
+      return {
+        query_as_of_date: "2026-01-01",
+        answer_mode: "grounded_strict",
+        confidence: 0.95,
+        evidence: [{ node_uri: "vn/nd/2020/123-nd-cp/art-10", doc_number: "123/2020/ND-CP" }],
+      };
+    case "verify_citation":
+      return {
+        status: "verified",
+        cited_doc_uri: "vn/nd/2020/123-nd-cp",
+        as_of_date: "2026-01-01",
+      };
+    case "check_effectiveness":
+      return {
+        doc_uri: "vn/nd/2020/123-nd-cp",
+        status: "amended",
+        as_of_date: "2026-01-01",
+      };
+    case "assess_regulatory_impact":
+      return {
+        node_uri: "vn/nd/2020/123-nd-cp/art-10",
+        impact_level: "high",
+        date_a: "2024-01-01",
+        date_b: "2025-07-01",
+      };
+    case "search_precedents":
+      return {
+        total: 1,
+        items: [{ slug: "an-le-01-2016-al", domain: "dan-su", status: "active" }],
+      };
+    case "search_templates":
+      return {
+        total: 1,
+        items: [
+          {
+            id: "curated:hop-dong-dich-vu",
+            source: "curated",
+            docx_download_path: "/v1/law/templates/curated:hop-dong-dich-vu/docx",
+          },
+        ],
+      };
+    default:
+      return { ok: true, tool: toolName };
+  }
+}
+
+async function startMockMcpServer() {
+  const calledTools = [];
+
+  const server = createServer((req, res) => {
+    if (req.method !== "POST" || req.url !== "/mcp/law") {
+      res.writeHead(404, { "Content-Type": "application/json" });
+      res.end(JSON.stringify({ error: "Not Found" }));
+      return;
+    }
+
+    let rawBody = "";
+    req.on("data", (chunk) => {
+      rawBody += chunk;
+    });
+    req.on("end", () => {
+      let rpc;
+      try {
+        rpc = JSON.parse(rawBody);
+      } catch {
+        res.writeHead(400, { "Content-Type": "application/json" });
+        res.end(
+          JSON.stringify({
+            jsonrpc: "2.0",
+            id: null,
+            error: { code: -32700, message: "Parse error" },
+          })
+        );
+        return;
+      }
+
+      const id = rpc.id ?? 1;
+
+      if (rpc.method === "initialize") {
+        res.writeHead(200, {
+          "Content-Type": "application/json; charset=utf-8",
+          "Mcp-Session-Id": "mock-mcp-session-01",
+        });
+        res.end(
+          JSON.stringify({
+            jsonrpc: "2.0",
+            id,
+            result: {
+              protocolVersion: MCP_PROTOCOL_VERSION,
+              capabilities: { tools: { listChanged: false } },
+              serverInfo: { name: "dos-law-mcp-mock", version: "0.32.0" },
+            },
+          })
+        );
+        return;
+      }
+
+      if (rpc.method === "tools/list") {
+        res.writeHead(200, { "Content-Type": "application/json; charset=utf-8" });
+        res.end(
+          JSON.stringify({
+            jsonrpc: "2.0",
+            id,
+            result: {
+              tools: CANONICAL_MCP_TOOLS.map((name) => ({
+                name,
+                description: `DOS Law MCP tool: ${name}`,
+                inputSchema: { type: "object", properties: {} },
+              })),
+            },
+          })
+        );
+        return;
+      }
+
+      if (rpc.method === "tools/call") {
+        const toolName = rpc.params?.name;
+        calledTools.push(toolName);
+        if (MUTATING_MCP_TOOLS.has(toolName)) {
+          res.writeHead(403, { "Content-Type": "application/json" });
+          res.end(
+            JSON.stringify({
+              jsonrpc: "2.0",
+              id,
+              error: {
+                code: -32001,
+                message: `Refused mutating tool ${toolName} in read-only inspector mock.`,
+              },
+            })
+          );
+          return;
+        }
+        const structured = buildMockToolOutput(toolName);
+        res.writeHead(200, { "Content-Type": "application/json; charset=utf-8" });
+        res.end(
+          JSON.stringify({
+            jsonrpc: "2.0",
+            id,
+            result: {
+              content: [{ type: "text", text: JSON.stringify(structured) }],
+              structuredContent: structured,
+              isError: false,
+            },
+          })
+        );
+        return;
+      }
+
+      res.writeHead(200, { "Content-Type": "application/json" });
+      res.end(
+        JSON.stringify({
+          jsonrpc: "2.0",
+          id,
+          error: { code: -32601, message: `Method not found: ${rpc.method}` },
+        })
+      );
+    });
+  });
+
+  await new Promise((resolveListen) => server.listen(0, "127.0.0.1", resolveListen));
+  const address = server.address();
+  return {
+    endpoint: `http://127.0.0.1:${address.port}/mcp/law`,
+    getCalledTools: () => [...calledTools],
+    close: () => new Promise((resolveClose) => server.close(() => resolveClose())),
+  };
+}
+
+async function rpcCall(endpoint, apiKey, method, params, id, sessionId) {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
+  try {
+    const headers = {
+      "Content-Type": "application/json",
+      Accept: "application/json, text/event-stream",
+      Authorization: `Bearer ${apiKey}`,
+      "MCP-Protocol-Version": MCP_PROTOCOL_VERSION,
+    };
+    if (sessionId) {
+      headers["Mcp-Session-Id"] = sessionId;
+    }
+    const response = await fetch(endpoint, {
+      method: "POST",
+      headers,
+      body: JSON.stringify({ jsonrpc: "2.0", id, method, params }),
+      signal: controller.signal,
+    });
+    const nextSessionId = response.headers.get("mcp-session-id") ?? sessionId;
+    const rawText = await response.text();
+    if (!response.ok) {
+      throw new Error(`MCP HTTP ${response.status}: ${rawText}`);
+    }
+    const parsed = JSON.parse(rawText);
+    if (parsed.error) {
+      throw new Error(`MCP JSON-RPC error ${parsed.error.code}: ${parsed.error.message}`);
+    }
+    return { result: parsed.result, sessionId: nextSessionId };
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+export async function runSandbox({ mock = false, env = process.env } = {}) {
+  const apiKey = env.DOS_API_KEY || (mock ? "demo_mock_key_only" : "");
+  const secretsToRedact = apiKey ? [apiKey] : [];
+
+  if (!mock && !apiKey) {
+    throw new Error("DOS_API_KEY is required in live mode. Pass --mock for offline loopback mode.");
+  }
+
+  // Validate configured URLs before any network call
+  validateEndpointUrl(env.DOS_LAW_BASE_URL || DEFAULT_BASE_URL, "DOS_LAW_BASE_URL");
+  const configuredMcpUrl = validateEndpointUrl(
+    env.DOS_LAW_MCP_URL || DEFAULT_MCP_URL,
+    "DOS_LAW_MCP_URL"
+  );
+
+  const sdk = await loadSdk();
+  let mockServer = null;
+
+  try {
+    const endpoint = mock
+      ? (mockServer = await startMockMcpServer()).endpoint
+      : configuredMcpUrl;
+
+    let protocolVersion = MCP_PROTOCOL_VERSION;
+    let listedToolNames = [];
+    const callResults = [];
+
+    if (sdk.DosLawMcpClient) {
+      const client = new sdk.DosLawMcpClient({
+        apiKey,
+        endpoint,
+        protocolVersion: MCP_PROTOCOL_VERSION,
+        timeoutMs: REQUEST_TIMEOUT_MS,
+      });
+      const initResult = await client.initialize();
+      protocolVersion = initResult.protocolVersion ?? MCP_PROTOCOL_VERSION;
+      const tools = await client.listTools();
+      listedToolNames = tools.map((t) => t.name);
+
+      for (const spec of SAFE_READ_ONLY_CALLS) {
+        if (MUTATING_MCP_TOOLS.has(spec.name)) {
+          throw new Error(`Safety guard: refusing to call mutating tool ${spec.name}`);
+        }
+        const res = await client.callTool(spec.name, spec.arguments);
+        callResults.push({
+          tool: spec.name,
+          ok: !res.isError,
+          read_only: true,
+        });
+      }
+    } else {
+      const init = await rpcCall(
+        endpoint,
+        apiKey,
+        "initialize",
+        {
+          protocolVersion: MCP_PROTOCOL_VERSION,
+          capabilities: {},
+          clientInfo: { name: "dos-law-sandbox-inspector", version: "0.32.0" },
+        },
+        1,
+        null
+      );
+      protocolVersion = init.result?.protocolVersion ?? MCP_PROTOCOL_VERSION;
+
+      const list = await rpcCall(endpoint, apiKey, "tools/list", {}, 2, init.sessionId);
+      listedToolNames = (list.result?.tools ?? []).map((t) => t.name);
+
+      let rpcId = 3;
+      for (const spec of SAFE_READ_ONLY_CALLS) {
+        if (MUTATING_MCP_TOOLS.has(spec.name)) {
+          throw new Error(`Safety guard: refusing to call mutating tool ${spec.name}`);
+        }
+        const res = await rpcCall(
+          endpoint,
+          apiKey,
+          "tools/call",
+          { name: spec.name, arguments: spec.arguments },
+          rpcId++,
+          list.sessionId
+        );
+        callResults.push({
+          tool: spec.name,
+          ok: !res.result?.isError,
+          read_only: true,
+        });
+      }
+    }
+
+    const calledTools = mockServer
+      ? mockServer.getCalledTools()
+      : callResults.map((r) => r.tool);
+
+    return {
+      template: "mcp-agent-inspector",
+      mode: mock ? "mock" : "live",
+      sdk_source: sdk.source,
+      endpoint: mock ? "http://127.0.0.1:<ephemeral>/mcp/law" : endpoint,
+      protocol_version: protocolVersion,
+      tools_discovered_count: listedToolNames.length,
+      tools_discovered: listedToolNames,
+      safe_read_only_calls_count: callResults.length,
+      safe_read_only_calls: callResults,
+      mutating_tools_blocked: [...MUTATING_MCP_TOOLS],
+      subscribe_changes_called: calledTools.includes("subscribe_changes"),
+      secret_redacted: true,
+    };
+  } catch (err) {
+    throw new Error(redactSecrets(err instanceof Error ? err.message : String(err), secretsToRedact));
+  } finally {
+    if (mockServer) {
+      await mockServer.close();
+    }
+  }
+}
+
+const isMain = process.argv[1] && fileURLToPath(import.meta.url) === resolve(process.argv[1]);
+if (isMain) {
+  const mock = process.argv.includes("--mock");
+  runSandbox({ mock })
+    .then((report) => {
+      const safeJson = redactSecrets(JSON.stringify(report, null, 2), [
+        process.env.DOS_API_KEY ?? "",
+      ]);
+      process.stdout.write(`${safeJson}\n`);
+    })
+    .catch((err) => {
+      const safeMsg = redactSecrets(err instanceof Error ? err.message : String(err), [
+        process.env.DOS_API_KEY ?? "",
+      ]);
+      process.stderr.write(`Error: ${safeMsg}\n`);
+      process.exitCode = 1;
+    });
+}

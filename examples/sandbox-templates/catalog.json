@@ -1,0 +1,50 @@
+{
+  "schema_version": "1.0.0",
+  "sdk_version": "0.32.0",
+  "templates": [
+    {
+      "id": "legal-search-ts",
+      "title_en": "Vietnamese Legal Search & Catalog Degraded Guard",
+      "title_vi": "Tìm kiếm Pháp luật Việt Nam & Cảnh báo Catalog Degraded",
+      "description_en": "Run grounded Vietnamese legal search returning EvidencePack citations, enforce GET /catalog q (1..160 trimmed chars) before HTTP, and handle degraded Cache-Control: no-store warnings.",
+      "description_vi": "Tìm kiếm pháp luật Việt Nam trả về trích dẫn EvidencePack, kiểm tra tham số q của GET /catalog (1..160 ký tự sau trim) trước khi gọi HTTP, và xử lý cảnh báo degraded cùng header Cache-Control: no-store.",
+      "entry": "examples/sandbox-templates/legal-search-ts/index.mjs",
+      "stackblitz_url": "https://stackblitz.com/github/DOS/Luat/tree/main/examples/sandbox-templates/legal-search-ts",
+      "codesandbox_url": "https://codesandbox.io/p/github/DOS/Luat/main?file=/examples/sandbox-templates/legal-search-ts/index.mjs",
+      "playwright_scenario": "01"
+    },
+    {
+      "id": "webhook-verifier-ts",
+      "title_en": "Legal Watch HMAC-SHA256 Webhook Signer & Verifier",
+      "title_vi": "Ký & Xác thực Webhook Legal Watch HMAC-SHA256",
+      "description_en": "Sign and verify DOS Law Legal Watch webhooks (X-DOS-Legal-Timestamp, X-DOS-Legal-Delivery-Id, X-DOS-Legal-Signature: v1=...) with a bounded TTL replay guard against valid, replayed, tampered, and expired deliveries.",
+      "description_vi": "Ký và xác thực webhook Legal Watch của DOS Law (X-DOS-Legal-Timestamp, X-DOS-Legal-Delivery-Id, X-DOS-Legal-Signature: v1=...) kèm bộ chống phát lại TTL giới hạn bộ nhớ cho các trường hợp hợp lệ, phát lại, sửa nội dung và hết hạn.",
+      "entry": "examples/sandbox-templates/webhook-verifier-ts/index.mjs",
+      "stackblitz_url": "https://stackblitz.com/github/DOS/Luat/tree/main/examples/sandbox-templates/webhook-verifier-ts",
+      "codesandbox_url": "https://codesandbox.io/p/github/DOS/Luat/main?file=/examples/sandbox-templates/webhook-verifier-ts/index.mjs",
+      "playwright_scenario": "02"
+    },
+    {
+      "id": "mcp-agent-inspector",
+      "title_en": "MCP 2025-03-26 Streamable HTTP Agent Inspector",
+      "title_vi": "Trình kiểm tra MCP 2025-03-26 Streamable HTTP cho AI Agent",
+      "description_en": "Inspect the DOS Law MCP 2025-03-26 Streamable HTTP endpoint: run initialize, discover all 18 canonical tools via tools/list, and execute 6 safe read-only tools/call checks without ever calling mutating subscribe_changes.",
+      "description_vi": "Kiểm tra endpoint MCP 2025-03-26 Streamable HTTP của DOS Law: chạy initialize, liệt kê đủ 18 công cụ chuẩn qua tools/list và chạy thử 6 lệnh tools/call chỉ đọc an toàn mà tuyệt đối không gọi subscribe_changes.",
+      "entry": "examples/sandbox-templates/mcp-agent-inspector/index.mjs",
+      "stackblitz_url": "https://stackblitz.com/github/DOS/Luat/tree/main/examples/sandbox-templates/mcp-agent-inspector",
+      "codesandbox_url": "https://codesandbox.io/p/github/DOS/Luat/main?file=/examples/sandbox-templates/mcp-agent-inspector/index.mjs",
+      "playwright_scenario": "03"
+    },
+    {
+      "id": "templates-and-vbhn",
+      "title_en": "Curated Contract Templates (.docx), ELI/AKN URI & VBHN Guide",
+      "title_vi": "Biểu mẫu Hợp đồng (.docx), Kiểm tra ELI/AKN URI & Phân biệt VBHN",
+      "description_en": "Validate curated contract template IDs and .docx export URLs, parse canonical Vietnamese ELI/AKN URIs, and walk through VBHN (isConsolidatedLegalDocRef) editorial consolidated text vs operative statutes.",
+      "description_vi": "Kiểm tra mã biểu mẫu hợp đồng tuyển chọn cùng URL xuất .docx, phân tích URI chuẩn ELI/AKN Việt Nam và phân biệt Văn bản hợp nhất (VBHN qua isConsolidatedLegalDocRef) với văn bản quy phạm pháp luật gốc có hiệu lực.",
+      "entry": "examples/sandbox-templates/templates-and-vbhn/index.mjs",
+      "stackblitz_url": "https://stackblitz.com/github/DOS/Luat/tree/main/examples/sandbox-templates/templates-and-vbhn",
+      "codesandbox_url": "https://codesandbox.io/p/github/DOS/Luat/main?file=/examples/sandbox-templates/templates-and-vbhn/index.mjs",
+      "playwright_scenario": "04"
+    }
+  ]
+}

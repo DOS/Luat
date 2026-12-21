@@ -1,0 +1,8 @@
+{
+  "installDependencies": true,
+  "startCommand": "npm start",
+  "env": {
+    "DOS_LAW_BASE_URL": "https://api.dos.ai/v1/law",
+    "DOS_LAW_MCP_URL": "https://api.dos.ai/mcp/law"
+  }
+}
