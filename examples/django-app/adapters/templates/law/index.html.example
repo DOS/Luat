@@ -1,0 +1,53 @@
+<!doctype html>
+<html lang="vi">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>DOS Legal Portal — Django 5 Starter</title>
+  <style>
+    body { font-family: system-ui, -apple-system, sans-serif; max-width: 920px; margin: 2rem auto; padding: 0 1rem; color: #111827; }
+    .badge-vbhn { display: inline-block; background: #fef3c7; color: #92400e; border: 1px solid #f59e0b; border-radius: 4px; padding: 2px 8px; font-size: 0.82rem; font-weight: 600; margin-left: 6px; }
+    .banner-degraded { background: #fff7ed; border: 1px solid #ea580c; color: #9a3412; padding: 12px 16px; border-radius: 6px; margin: 1rem 0; }
+    .banner-error { background: #fef2f2; border: 1px solid #dc2626; color: #991b1b; padding: 12px 16px; border-radius: 6px; margin: 1rem 0; }
+  </style>
+</head>
+<body>
+  <h1>DOS Legal Portal (Django 5 Starter)</h1>
+  <p>Server-side integration with <code>https://api.dos.ai/v1/law</code> via <code>dos-law</code>.</p>
+
+  {% if degraded %}
+    <div class="banner-degraded" role="alert">
+      <strong>Degraded Mode Warning:</strong> {{ degraded_warning }}
+    </div>
+  {% endif %}
+
+  {% if error_message %}
+    <div class="banner-error" role="alert">
+      <strong>Error:</strong> {{ error_message }}
+    </div>
+  {% endif %}
+
+  <form method="get" action="/">
+    <input type="text" name="q" value="{{ query }}" maxlength="160" placeholder="Search Vietnamese legal catalog (max 160 chars)">
+    <button type="submit">Browse Catalog</button>
+  </form>
+
+  {% if catalog_items %}
+    <section>
+      <h2>Catalog Results</h2>
+      <ul>
+        {% for item in catalog_items %}
+          <li>
+            <strong>{{ item.doc_number|default:item.doc_uri }}</strong>
+            [{{ item.effectiveness_status|default:"unknown" }}]
+            {% if item.is_vbhn %}
+              <span class="badge-vbhn">{{ item.editorial_badge }}</span>
+            {% endif %}
+            : {{ item.title }}
+          </li>
+        {% endfor %}
+      </ul>
+    </section>
+  {% endif %}
+</body>
+</html>

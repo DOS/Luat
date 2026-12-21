@@ -1,0 +1,19 @@
+"""Drop-in Django 5 ``settings.py`` snippet for DOS Legal Core API integration.
+
+Keep ``DOS_API_KEY`` and ``DOS_LAW_WEBHOOK_SECRET`` strictly server-side:
+- NEVER pass them into Django template context processors or frontend JS bundles.
+- Always point ``DOS_LAW_BASE_URL`` to ``https://api.dos.ai/v1/law`` in production.
+"""
+
+from __future__ import annotations
+
+import os
+
+DOS_API_KEY = os.environ.get("DOS_API_KEY", "")
+DOS_LAW_BASE_URL = os.environ.get(
+    "DOS_LAW_BASE_URL", "https://api.dos.ai/v1/law"
+)
+DOS_LAW_WEBHOOK_SECRET = os.environ.get("DOS_LAW_WEBHOOK_SECRET", "")
+
+# Bound incoming webhook/JSON request bodies to 1 MiB at the Django layer as well.
+DATA_UPLOAD_MAX_MEMORY_SIZE = 1024 * 1024

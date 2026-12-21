@@ -1,0 +1,47 @@
+"""Drop-in Django 5 URL configuration for the DOS Legal portal starter.
+
+Include in your project's root ``urls.py``::
+
+    from django.urls import include, path
+    urlpatterns = [
+        path("", include("law_portal.urls")),
+    ]
+"""
+
+from __future__ import annotations
+
+from django.urls import path
+
+from . import views
+
+urlpatterns = [
+    path("", views.law_portal_index, name="law_portal_index"),
+    path("api/law/search", views.api_law_search, name="api_law_search"),
+    path("api/law/catalog", views.api_law_catalog, name="api_law_catalog"),
+    path(
+        "api/law/effectiveness",
+        views.api_law_effectiveness,
+        name="api_law_effectiveness",
+    ),
+    path(
+        "api/law/templates",
+        views.api_law_templates_list,
+        name="api_law_templates_list",
+    ),
+    path(
+        "api/law/templates/<str:template_id>",
+        views.api_law_template_detail,
+        name="api_law_template_detail",
+    ),
+    path(
+        "api/law/templates/<str:template_id>/docx",
+        views.api_law_template_docx,
+        name="api_law_template_docx",
+    ),
+    path("api/law/risk", views.api_law_risk, name="api_law_risk"),
+    path(
+        "api/law/webhooks/legal-watch",
+        views.api_law_webhook_legal_watch,
+        name="api_law_webhook_legal_watch",
+    ),
+]
