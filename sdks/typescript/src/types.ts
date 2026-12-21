@@ -1487,3 +1487,186 @@ export interface GetTemplateInput {
   id: string;
   as_of_date?: string;
 }
+
+// HS Code & Import/Export Tariff Lookup (/v1/law/hs-codes)
+// (synced 1:1 with DOS/DOS.AI#11576 packages/luat-contracts/src/hs-tariff.ts)
+
+export const HS_TARIFF_REGIMES = [
+  "MFN",
+  "NORMAL",
+  "EXPORT",
+  "VAT",
+  "SCT",
+  "ATIGA",
+  "ACFTA",
+  "AJCEP",
+  "VJEPA",
+  "AKFTA",
+  "AANZFTA",
+  "AIFTA",
+  "VKFTA",
+  "VCFTA",
+  "VN_EAEU",
+  "CPTPP",
+  "EVFTA",
+  "UKVFTA",
+  "RCEP",
+  "AHKFTA",
+  "VIFTA",
+] as const;
+export type HsTariffRegime = (typeof HS_TARIFF_REGIMES)[number];
+
+export const HS_FTA_REGIMES = [
+  "ATIGA",
+  "ACFTA",
+  "AJCEP",
+  "VJEPA",
+  "AKFTA",
+  "AANZFTA",
+  "AIFTA",
+  "VKFTA",
+  "VCFTA",
+  "VN_EAEU",
+  "CPTPP",
+  "EVFTA",
+  "UKVFTA",
+  "RCEP",
+  "AHKFTA",
+  "VIFTA",
+] as const;
+export type HsFtaRegime = (typeof HS_FTA_REGIMES)[number];
+
+export const HS_CODE_LEVELS = [2, 4, 6, 8] as const;
+export type HsCodeLevel = (typeof HS_CODE_LEVELS)[number];
+
+export const HS_TARIFF_CURRENCIES = ["VND", "USD"] as const;
+export type HsTariffCurrency = (typeof HS_TARIFF_CURRENCIES)[number];
+
+export interface HsCodeSummary {
+  code: string;
+  code_formatted: string;
+  parent_code: string | null;
+  level: HsCodeLevel;
+  chapter: string;
+  description_vi: string;
+  description_en: string | null;
+  unit_vi: string | null;
+  unit_en: string | null;
+  source_doc_uri: string | null;
+  source_url: string | null;
+  valid_range: string | null;
+  mfn_rate_pct?: number | null;
+  mfn_rate_text?: string | null;
+  best_fta_regime?: HsFtaRegime | null;
+  best_fta_rate_pct?: number | null;
+  best_fta_rate_text?: string | null;
+  best_fta_co_form?: string | null;
+  updated_at: string;
+}
+
+export interface HsTariffRate {
+  id: string;
+  hs_code: string;
+  regime: HsTariffRegime;
+  rate_pct: number | null;
+  rate_text: string | null;
+  in_quota_rate_pct: number | null;
+  out_quota_rate_pct: number | null;
+  co_form: string | null;
+  source_doc_uri: string | null;
+  source_url: string | null;
+  notes: string | null;
+  effective_year: number | null;
+  is_overlay?: boolean;
+  valid_range: string | null;
+  updated_at: string;
+}
+
+export interface HsCodeBreadcrumbItem {
+  code: string;
+  code_formatted: string;
+  level: HsCodeLevel;
+  description_vi: string;
+  description_en?: string | null;
+}
+
+export interface HsCodeDetail extends HsCodeSummary {
+  as_of?: string;
+  breadcrumb: HsCodeBreadcrumbItem[];
+  children: HsCodeSummary[];
+  rates: HsTariffRate[];
+  best_preferential_rate?: HsTariffRate | null;
+}
+
+export interface HsCodeSearchQuery {
+  q?: string;
+  chapter?: string;
+  level?: HsCodeLevel;
+  regime?: HsTariffRegime;
+  as_of?: string;
+  page?: number;
+  limit?: number;
+}
+
+export interface HsCodeSearchResponse {
+  items: HsCodeSummary[];
+  total: number;
+  page: number;
+  limit: number;
+  as_of: string;
+}
+
+export interface HsTariffCalculateRequest {
+  hs_code: string;
+  cif_value: number;
+  currency?: HsTariffCurrency;
+  exchange_rate_vnd?: number;
+  regime?: HsTariffRegime;
+  vat_rate_pct?: number;
+  sct_rate_pct?: number;
+  as_of?: string;
+}
+
+export interface HsTariffCalculateResponse {
+  hs_code: string;
+  code_formatted: string;
+  description_vi: string;
+  regime: HsTariffRegime;
+  co_form: string | null;
+  as_of: string;
+  cif_value: number;
+  currency: HsTariffCurrency;
+  exchange_rate_vnd: number;
+  cif_value_vnd: number;
+  import_duty_rate_pct: number | null;
+  import_duty_rate_text: string | null;
+  import_duty_vnd: number;
+  sct_rate_pct: number;
+  sct_vnd: number;
+  vat_rate_pct: number | null;
+  vat_rate_text: string | null;
+  vat_vnd: number;
+  total_tax_vnd: number;
+  landed_cost_vnd: number;
+  source_doc_uri: string | null;
+  notes: string[];
+}
+
+export interface SearchHsCodesMcpInput {
+  query: string;
+  chapter?: string;
+  level?: HsCodeLevel;
+  regime?: HsTariffRegime;
+  as_of?: string;
+  limit?: number;
+}
+
+export type SearchHsCodesMcpOutput = McpToolCallResult<HsCodeSearchResponse>;
+
+export interface GetHsTariffMcpInput {
+  hs_code: string;
+  regime?: HsTariffRegime;
+  as_of?: string;
+}
+
+export type GetHsTariffMcpOutput = McpToolCallResult<HsCodeDetail>;

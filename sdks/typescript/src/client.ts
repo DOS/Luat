@@ -4,12 +4,17 @@ import {
   isValidCaseLawSlug,
   isValidCuratedTemplateId,
   isValidDocumentUri,
+  isValidHsChapter,
   isValidTemplateId,
+  normalizeHsCodeInput,
 } from "./uri.js";
 import {
   CASE_LAW_DOMAINS,
   CASE_LAW_STATUSES,
   CATALOG_QUERY_MAX_LENGTH,
+  HS_CODE_LEVELS,
+  HS_TARIFF_CURRENCIES,
+  HS_TARIFF_REGIMES,
   INVOICE_TYPES,
   TEMPLATE_SOURCE_FILTERS,
   TEMPLATE_STATUS_FILTERS,
@@ -53,6 +58,7 @@ import {
   type GetArticleParams,
   type GetArticleResponse,
   type GetCaseLawPrecedentInput,
+  type GetHsTariffMcpInput,
   type GetLawAsOfParams,
   type GetRecentChangesParams,
   type GetRecentChangesResponse,
@@ -62,6 +68,14 @@ import {
   type GetTemplateOptions,
   type GetWikiTopicParams,
   type GetWikiTopicResponse,
+  type HsCodeDetail,
+  type HsCodeLevel,
+  type HsCodeSearchQuery,
+  type HsCodeSearchResponse,
+  type HsTariffCalculateRequest,
+  type HsTariffCalculateResponse,
+  type HsTariffCurrency,
+  type HsTariffRegime,
   type InvoiceType,
   type JurisdictionScope,
   type LawAsOfResponse,
@@ -71,6 +85,7 @@ import {
   type ListMstWatchlistResponse,
   type ListTemplatesParams,
   type ListWatchSubscriptionsResponse,
+  type SearchHsCodesMcpInput,
   type SearchInScope,
   type SearchLawsParams,
   type SubscribeChangesParams,
@@ -117,6 +132,11 @@ const CASE_LAW_DOMAIN_SET: ReadonlySet<string> = new Set(CASE_LAW_DOMAINS);
 const CASE_LAW_STATUS_SET: ReadonlySet<string> = new Set(CASE_LAW_STATUSES);
 const TEMPLATE_SOURCE_FILTER_SET: ReadonlySet<string> = new Set(
   TEMPLATE_SOURCE_FILTERS
+);
+const HS_TARIFF_REGIME_SET: ReadonlySet<string> = new Set(HS_TARIFF_REGIMES);
+const HS_CODE_LEVEL_SET: ReadonlySet<number> = new Set(HS_CODE_LEVELS);
+const HS_TARIFF_CURRENCY_SET: ReadonlySet<string> = new Set(
+  HS_TARIFF_CURRENCIES
 );
 const TEMPLATE_STATUS_FILTER_SET: ReadonlySet<string> = new Set(
   TEMPLATE_STATUS_FILTERS
@@ -1017,6 +1037,314 @@ export function buildGetTemplatePayload(
   };
 }
 
+function validateHsCode(raw: string, fieldName = "code"): string {
+  const normalized = normalizeHsCodeInput(raw);
+  if (normalized === null) {
+    throw new RangeError(
+      `${fieldName} must be a valid HS code (2, 4, 6, or 8 ASCII digits; optional '.' or space separators).`
+    );
+  }
+  return normalized;
+}
+
+function validateHsChapter(raw: string): string {
+  if (typeof raw !== "string" || !isValidHsChapter(raw)) {
+    throw new RangeError("chapter must be a 2-digit ASCII HS chapter (00..99).");
+  }
+  return raw.trim();
+}
+
+function validateHsCodeLevel(level: HsCodeLevel): HsCodeLevel {
+  if (typeof level !== "number" || !HS_CODE_LEVEL_SET.has(level)) {
+    throw new RangeError(
+      `Invalid level: ${String(level)}. Expected one of ${HS_CODE_LEVELS.join(", ")}.`
+    );
+  }
+  return level;
+}
+
+function validateHsTariffRegime(regime: HsTariffRegime): HsTariffRegime {
+  if (typeof regime !== "string" || !HS_TARIFF_REGIME_SET.has(regime)) {
+    throw new RangeError(
+      `Invalid regime: ${String(regime)}. Expected one of ${HS_TARIFF_REGIMES.join(", ")}.`
+    );
+  }
+  return regime;
+}
+
+function validateHsTariffCurrency(currency: HsTariffCurrency): HsTariffCurrency {
+  if (typeof currency !== "string" || !HS_TARIFF_CURRENCY_SET.has(currency)) {
+    throw new RangeError(
+      `Invalid currency: ${String(currency)}. Expected one of ${HS_TARIFF_CURRENCIES.join(", ")}.`
+    );
+  }
+  return currency;
+}
+
+/**
+ * Validates and constructs a normalized `HsCodeSearchQuery` payload for REST `GET /hs-codes`.
+ */
+export function buildHsCodeSearchPayload(
+  query?: HsCodeSearchQuery
+): HsCodeSearchQuery {
+  if (query === undefined) {
+    return {};
+  }
+  if (query === null || typeof query !== "object" || Array.isArray(query)) {
+    throw new RangeError("searchHsCodes requires a query object.");
+  }
+
+  let q: string | undefined;
+  if (query.q !== undefined) {
+    if (typeof query.q !== "string") {
+      throw new RangeError("q must be a non-empty string of length 1..200.");
+    }
+    const trimmedQ = query.q.trim();
+    if (trimmedQ.length < 1 || trimmedQ.length > 200) {
+      throw new RangeError(
+        "q must be between 1 and 200 non-whitespace characters."
+      );
+    }
+    q = trimmedQ;
+  }
+
+  const chapter =
+    query.chapter !== undefined ? validateHsChapter(query.chapter) : undefined;
+  const level =
+    query.level !== undefined ? validateHsCodeLevel(query.level) : undefined;
+  const regime =
+    query.regime !== undefined
+      ? validateHsTariffRegime(query.regime)
+      : undefined;
+  const asOf =
+    query.as_of !== undefined
+      ? validateIsoDate(query.as_of, "as_of")
+      : undefined;
+
+  let page: number | undefined;
+  if (query.page !== undefined) {
+    if (
+      typeof query.page !== "number" ||
+      !Number.isInteger(query.page) ||
+      query.page < 1 ||
+      query.page > 200
+    ) {
+      throw new RangeError("page must be an integer between 1 and 200.");
+    }
+    page = query.page;
+  }
+
+  let limit: number | undefined;
+  if (query.limit !== undefined) {
+    if (
+      typeof query.limit !== "number" ||
+      !Number.isInteger(query.limit) ||
+      query.limit < 1 ||
+      query.limit > 50
+    ) {
+      throw new RangeError("limit must be an integer between 1 and 50.");
+    }
+    limit = query.limit;
+  }
+
+  return {
+    ...(q !== undefined ? { q } : {}),
+    ...(chapter !== undefined ? { chapter } : {}),
+    ...(level !== undefined ? { level } : {}),
+    ...(regime !== undefined ? { regime } : {}),
+    ...(asOf !== undefined ? { as_of: asOf } : {}),
+    ...(page !== undefined ? { page } : {}),
+    ...(limit !== undefined ? { limit } : {}),
+  };
+}
+
+/**
+ * Validates and constructs a normalized `HsTariffCalculateRequest` payload for REST `POST /hs-codes/calculate`.
+ */
+export function buildHsTariffCalculatePayload(
+  request: HsTariffCalculateRequest
+): HsTariffCalculateRequest {
+  if (request === null || typeof request !== "object" || Array.isArray(request)) {
+    throw new RangeError("calculateHsTariff requires a request object.");
+  }
+
+  const hsCode = validateHsCode(request.hs_code, "hs_code");
+
+  if (
+    typeof request.cif_value !== "number" ||
+    !Number.isFinite(request.cif_value) ||
+    request.cif_value <= 0 ||
+    request.cif_value > 1e15
+  ) {
+    throw new RangeError(
+      "cif_value must be a finite positive number less than or equal to 1e15."
+    );
+  }
+
+  const currency =
+    request.currency !== undefined
+      ? validateHsTariffCurrency(request.currency)
+      : undefined;
+
+  let exchangeRateVnd: number | undefined;
+  if (request.exchange_rate_vnd !== undefined) {
+    if (
+      typeof request.exchange_rate_vnd !== "number" ||
+      !Number.isFinite(request.exchange_rate_vnd) ||
+      request.exchange_rate_vnd <= 0 ||
+      request.exchange_rate_vnd > 1e9
+    ) {
+      throw new RangeError(
+        "exchange_rate_vnd must be a finite positive number less than or equal to 1e9."
+      );
+    }
+    exchangeRateVnd = request.exchange_rate_vnd;
+  }
+  if (currency === "USD" && exchangeRateVnd === undefined) {
+    throw new RangeError(
+      "exchange_rate_vnd is required when currency is 'USD'."
+    );
+  }
+
+  const regime =
+    request.regime !== undefined
+      ? validateHsTariffRegime(request.regime)
+      : undefined;
+
+  let vatRatePct: number | undefined;
+  if (request.vat_rate_pct !== undefined) {
+    if (
+      typeof request.vat_rate_pct !== "number" ||
+      !Number.isFinite(request.vat_rate_pct) ||
+      request.vat_rate_pct < 0 ||
+      request.vat_rate_pct > 100
+    ) {
+      throw new RangeError(
+        "vat_rate_pct must be a finite number between 0 and 100."
+      );
+    }
+    vatRatePct = request.vat_rate_pct;
+  }
+
+  let sctRatePct: number | undefined;
+  if (request.sct_rate_pct !== undefined) {
+    if (
+      typeof request.sct_rate_pct !== "number" ||
+      !Number.isFinite(request.sct_rate_pct) ||
+      request.sct_rate_pct < 0 ||
+      request.sct_rate_pct > 500
+    ) {
+      throw new RangeError(
+        "sct_rate_pct must be a finite number between 0 and 500."
+      );
+    }
+    sctRatePct = request.sct_rate_pct;
+  }
+
+  const asOf =
+    request.as_of !== undefined
+      ? validateIsoDate(request.as_of, "as_of")
+      : undefined;
+
+  return {
+    hs_code: hsCode,
+    cif_value: request.cif_value,
+    ...(currency !== undefined ? { currency } : {}),
+    ...(exchangeRateVnd !== undefined
+      ? { exchange_rate_vnd: exchangeRateVnd }
+      : {}),
+    ...(regime !== undefined ? { regime } : {}),
+    ...(vatRatePct !== undefined ? { vat_rate_pct: vatRatePct } : {}),
+    ...(sctRatePct !== undefined ? { sct_rate_pct: sctRatePct } : {}),
+    ...(asOf !== undefined ? { as_of: asOf } : {}),
+  };
+}
+
+/**
+ * Validates and constructs a normalized `SearchHsCodesMcpInput` payload for MCP `search_hs_codes`.
+ */
+export function buildSearchHsCodesMcpPayload(
+  payload: SearchHsCodesMcpInput
+): SearchHsCodesMcpInput {
+  if (payload === null || typeof payload !== "object" || Array.isArray(payload)) {
+    throw new RangeError("searchHsCodes requires an input object with query.");
+  }
+  if (typeof payload.query !== "string") {
+    throw new RangeError("query must be a non-empty string of length 1..200.");
+  }
+  const trimmedQuery = payload.query.trim();
+  if (trimmedQuery.length < 1 || trimmedQuery.length > 200) {
+    throw new RangeError(
+      "query must be between 1 and 200 non-whitespace characters."
+    );
+  }
+
+  const chapter =
+    payload.chapter !== undefined
+      ? validateHsChapter(payload.chapter)
+      : undefined;
+  const level =
+    payload.level !== undefined
+      ? validateHsCodeLevel(payload.level)
+      : undefined;
+  const regime =
+    payload.regime !== undefined
+      ? validateHsTariffRegime(payload.regime)
+      : undefined;
+  const asOf =
+    payload.as_of !== undefined
+      ? validateIsoDate(payload.as_of, "as_of")
+      : undefined;
+
+  let limit: number | undefined;
+  if (payload.limit !== undefined) {
+    if (
+      typeof payload.limit !== "number" ||
+      !Number.isInteger(payload.limit) ||
+      payload.limit < 1 ||
+      payload.limit > 50
+    ) {
+      throw new RangeError("limit must be an integer between 1 and 50.");
+    }
+    limit = payload.limit;
+  }
+
+  return {
+    query: trimmedQuery,
+    ...(chapter !== undefined ? { chapter } : {}),
+    ...(level !== undefined ? { level } : {}),
+    ...(regime !== undefined ? { regime } : {}),
+    ...(asOf !== undefined ? { as_of: asOf } : {}),
+    ...(limit !== undefined ? { limit } : {}),
+  };
+}
+
+/**
+ * Validates and constructs a normalized `GetHsTariffMcpInput` payload for MCP `get_hs_tariff`.
+ */
+export function buildGetHsTariffMcpPayload(
+  payload: GetHsTariffMcpInput
+): GetHsTariffMcpInput {
+  if (payload === null || typeof payload !== "object" || Array.isArray(payload)) {
+    throw new RangeError("getHsTariff requires an input object with hs_code.");
+  }
+  const hsCode = validateHsCode(payload.hs_code, "hs_code");
+  const regime =
+    payload.regime !== undefined
+      ? validateHsTariffRegime(payload.regime)
+      : undefined;
+  const asOf =
+    payload.as_of !== undefined
+      ? validateIsoDate(payload.as_of, "as_of")
+      : undefined;
+
+  return {
+    hs_code: hsCode,
+    ...(regime !== undefined ? { regime } : {}),
+    ...(asOf !== undefined ? { as_of: asOf } : {}),
+  };
+}
+
 export class DosLawApiError extends Error {
   readonly status: number;
   readonly code?: LawErrorCode | string;
@@ -1768,5 +2096,62 @@ export class DosLawClient {
         requestId,
       };
     }
+  }
+
+  async searchHsCodes(
+    query?: HsCodeSearchQuery
+  ): Promise<HsCodeSearchResponse> {
+    const payload = buildHsCodeSearchPayload(query);
+    return this.request<HsCodeSearchResponse>("GET", "/hs-codes", {
+      query: { ...payload },
+      retryable: true,
+    });
+  }
+
+  async getHsCodeDetail(
+    code: string,
+    options?: { regime?: HsTariffRegime; as_of?: string }
+  ): Promise<HsCodeDetail> {
+    const normalizedCode = validateHsCode(code, "code");
+    if (
+      options !== undefined &&
+      (options === null || typeof options !== "object" || Array.isArray(options))
+    ) {
+      throw new RangeError("getHsCodeDetail options must be an object.");
+    }
+    const regime =
+      options?.regime !== undefined
+        ? validateHsTariffRegime(options.regime)
+        : undefined;
+    const asOf =
+      options?.as_of !== undefined
+        ? validateIsoDate(options.as_of, "as_of")
+        : undefined;
+    const query: Record<string, string> = {
+      ...(regime !== undefined ? { regime } : {}),
+      ...(asOf !== undefined ? { as_of: asOf } : {}),
+    };
+    return this.request<HsCodeDetail>(
+      "GET",
+      `/hs-codes/${encodeURIComponent(normalizedCode)}`,
+      {
+        query: Object.keys(query).length > 0 ? query : undefined,
+        retryable: true,
+      }
+    );
+  }
+
+  async calculateHsTariff(
+    request: HsTariffCalculateRequest
+  ): Promise<HsTariffCalculateResponse> {
+    const payload = buildHsTariffCalculatePayload(request);
+    return this.request<HsTariffCalculateResponse>(
+      "POST",
+      "/hs-codes/calculate",
+      {
+        body: payload,
+        retryable: true,
+      }
+    );
   }
 }
