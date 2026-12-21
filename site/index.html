@@ -73,6 +73,7 @@
             <li><a href="#rest-api" data-i18n="navRest">REST API v1</a></li>
             <li><a href="#quickstart" data-i18n="navQuickstart">Bắt đầu nhanh &amp; SDK</a></li>
             <li><a href="#interactive-tools" data-i18n="navTools">Sandbox &amp; Công cụ</a></li>
+            <li><a href="#interactive-walkthroughs" data-i18n="navWalkthroughs">Hướng dẫn &amp; Cloud Sandbox</a></li>
             <li><a href="#architecture" data-i18n="navArchitecture">Kiến trúc &amp; Giấy phép</a></li>
           </ul>
         </nav>
@@ -839,11 +840,257 @@
         </div>
       </section>
 
+      <section id="interactive-walkthroughs" class="portal-section">
+        <div class="container">
+          <div class="section-head">
+            <div>
+              <h2 data-i18n="walkthroughsTitle">6. Hướng dẫn Tương tác &amp; Khởi chạy Cloud Sandbox</h2>
+              <p data-i18n="walkthroughsLead">
+                4 kịch bản từng bước song ngữ kèm mô phỏng cục bộ an toàn (không gọi endpoint trả phí, không rò rỉ khóa bí mật) và liên kết mở nhanh 1 chạm trên StackBlitz, CodeSandbox &amp; kịch bản Playwright.
+              </p>
+            </div>
+          </div>
+
+          <article class="track-card track-card-featured walkthrough-card">
+            <div class="track-header">
+              <h3 data-i18n="walkthroughsCardHeading">Chọn kịch bản tích hợp (4 mẫu Cloud Sandbox &amp; Playwright)</h3>
+              <span class="badge badge-free" data-i18n="wtOfflineBadge">● Mô phỏng Dry-Run an toàn (0 kết nối mạng)</span>
+            </div>
+
+            <div
+              id="walkthrough-scenario-tabs"
+              class="tabs-bar"
+              role="tablist"
+              aria-label="Chọn kịch bản hướng dẫn tương tác"
+              data-i18n-aria="wtScenarioTabsAria"
+            >
+              <button
+                type="button"
+                id="wt-tab-legal-search-ts"
+                class="tab-btn"
+                role="tab"
+                aria-selected="true"
+                tabindex="0"
+                data-wt-scenario="legal-search-ts"
+                data-tab-key="legal-search-ts"
+                data-i18n="wtTabLegalSearch"
+              >
+                1. Legal Search &amp; Catalog Degraded
+              </button>
+              <button
+                type="button"
+                id="wt-tab-webhook-verifier-ts"
+                class="tab-btn"
+                role="tab"
+                aria-selected="false"
+                tabindex="-1"
+                data-wt-scenario="webhook-verifier-ts"
+                data-tab-key="webhook-verifier-ts"
+                data-i18n="wtTabWebhook"
+              >
+                2. HMAC-SHA256 Webhook &amp; Replay Guard
+              </button>
+              <button
+                type="button"
+                id="wt-tab-mcp-agent-inspector"
+                class="tab-btn"
+                role="tab"
+                aria-selected="false"
+                tabindex="-1"
+                data-wt-scenario="mcp-agent-inspector"
+                data-tab-key="mcp-agent-inspector"
+                data-i18n="wtTabMcpInspector"
+              >
+                3. MCP 2025-03-26 Inspector (18 Tools)
+              </button>
+              <button
+                type="button"
+                id="wt-tab-templates-and-vbhn"
+                class="tab-btn"
+                role="tab"
+                aria-selected="false"
+                tabindex="-1"
+                data-wt-scenario="templates-and-vbhn"
+                data-tab-key="templates-and-vbhn"
+                data-i18n="wtTabTemplatesVbhn"
+              >
+                4. Curated Templates (.docx) &amp; VBHN
+              </button>
+            </div>
+
+            <div
+              id="walkthrough-panel"
+              role="tabpanel"
+              aria-labelledby="wt-tab-legal-search-ts"
+              tabindex="0"
+              class="walkthrough-panel"
+            >
+              <div class="walkthrough-overview">
+                <div class="track-header">
+                  <h4 id="walkthrough-scenario-title" class="walkthrough-scenario-title"></h4>
+                  <span id="walkthrough-scenario-badge" class="badge badge-accent"></span>
+                </div>
+                <p id="walkthrough-scenario-summary" class="track-desc"></p>
+
+                <div id="walkthrough-launcher-links" class="walkthrough-launcher-bar">
+                  <span class="preset-label" data-i18n="wtLaunchLabel">Khởi chạy 1 chạm:</span>
+                  <a
+                    id="walkthrough-link-stackblitz"
+                    class="btn btn-primary"
+                    href="https://stackblitz.com/github/DOS/Luat/tree/main/examples/sandbox-templates/legal-search-ts"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    data-i18n="wtLaunchStackBlitz"
+                  >
+                    Mở trên StackBlitz ↗
+                  </a>
+                  <a
+                    id="walkthrough-link-codesandbox"
+                    class="btn btn-teal"
+                    href="https://codesandbox.io/p/github/DOS/Luat/main?file=/examples/sandbox-templates/legal-search-ts/index.mjs"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    data-i18n="wtLaunchCodeSandbox"
+                  >
+                    Mở trên CodeSandbox ↗
+                  </a>
+                  <a
+                    id="walkthrough-link-playwright"
+                    class="btn"
+                    href="https://github.com/DOS/Luat/blob/main/examples/playwright-demos/scenarios/02-legal-search-and-catalog-degraded.spec.mjs.example"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    data-i18n="wtLaunchPlaywright"
+                  >
+                    Xem kịch bản Playwright ↗
+                  </a>
+                </div>
+              </div>
+
+              <div
+                id="walkthrough-step-tabs"
+                class="filter-pills walkthrough-steps-bar"
+                role="tablist"
+                aria-label="Các bước trong kịch bản hướng dẫn"
+                data-i18n-aria="wtStepTabsAria"
+              >
+                <button
+                  type="button"
+                  id="wt-step-btn-0"
+                  class="pill-btn wt-step-btn"
+                  role="tab"
+                  aria-selected="true"
+                  tabindex="0"
+                  data-wt-step="0"
+                  data-tab-key="0"
+                ></button>
+                <button
+                  type="button"
+                  id="wt-step-btn-1"
+                  class="pill-btn wt-step-btn"
+                  role="tab"
+                  aria-selected="false"
+                  tabindex="-1"
+                  data-wt-step="1"
+                  data-tab-key="1"
+                ></button>
+                <button
+                  type="button"
+                  id="wt-step-btn-2"
+                  class="pill-btn wt-step-btn"
+                  role="tab"
+                  aria-selected="false"
+                  tabindex="-1"
+                  data-wt-step="2"
+                  data-tab-key="2"
+                ></button>
+              </div>
+
+              <div class="walkthrough-workspace">
+                <div class="sandbox-pane walkthrough-step-pane">
+                  <div class="sandbox-pane-head">
+                    <h4 id="walkthrough-step-title"></h4>
+                    <span id="walkthrough-step-counter" class="badge"></span>
+                  </div>
+                  <p id="walkthrough-step-explanation" class="walkthrough-step-explanation"></p>
+
+                  <div class="copyable">
+                    <span class="copy-wrap">
+                      <button
+                        type="button"
+                        id="walkthrough-code-copy"
+                        class="copy-button"
+                        command="--copy"
+                        commandfor="walkthrough-step-code"
+                        aria-label="Sao chép mã ví dụ bước hướng dẫn"
+                        data-i18n-aria="wtCopyCodeAria"
+                        data-i18n="copyBtn"
+                      >
+                        Sao chép
+                      </button>
+                      <span class="copy-tip" role="status"></span>
+                    </span>
+                    <pre tabindex="0"><code id="walkthrough-step-code"></code></pre>
+                  </div>
+
+                  <div class="walkthrough-step-actions">
+                    <button type="button" id="walkthrough-prev-step" class="btn" data-i18n="wtPrevStepBtn">
+                      ← Bước trước
+                    </button>
+                    <button type="button" id="walkthrough-next-step" class="btn" data-i18n="wtNextStepBtn">
+                      Bước tiếp →
+                    </button>
+                    <button type="button" id="walkthrough-run-btn" class="btn btn-primary" data-i18n="wtRunDryRunBtn">
+                      Chạy thử mô phỏng
+                    </button>
+                  </div>
+                </div>
+
+                <div class="sandbox-pane walkthrough-output-pane">
+                  <div class="sandbox-pane-head">
+                    <h4 data-i18n="wtDryRunHeading">Kết quả mô phỏng an toàn (Simulated Dry-Run)</h4>
+                    <span id="walkthrough-dryrun-status" class="badge badge-accent"></span>
+                  </div>
+
+                  <div class="callout" role="note">
+                    <strong data-i18n="wtDryRunNoticeTitle">An toàn tuyệt đối:</strong>
+                    <span data-i18n="wtDryRunNoticeBody">
+                      Nút Chạy thử mô phỏng trả về phản hồi chuẩn hóa cục bộ trong trình duyệt, không gọi endpoint trả phí và không dùng khóa thật.
+                    </span>
+                  </div>
+
+                  <div id="walkthrough-dryrun-meta" class="walkthrough-dryrun-meta" aria-live="polite"></div>
+
+                  <div class="copyable">
+                    <span class="copy-wrap">
+                      <button
+                        type="button"
+                        id="walkthrough-output-copy"
+                        class="copy-button"
+                        command="--copy"
+                        commandfor="walkthrough-dryrun-output"
+                        aria-label="Sao chép kết quả mô phỏng Dry-Run"
+                        data-i18n-aria="wtCopyOutputAria"
+                        data-i18n="copyBtn"
+                      >
+                        Sao chép
+                      </button>
+                      <span class="copy-tip" role="status"></span>
+                    </span>
+                    <pre tabindex="0"><code id="walkthrough-dryrun-output"></code></pre>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </article>
+        </div>
+      </section>
+
       <section id="architecture" class="portal-section">
         <div class="container">
           <div class="section-head">
             <div>
-              <h2 data-i18n="archTitle">6. Ranh giới Kiến trúc: Lõi Đóng (DOS/DOS.AI) + Hệ sinh thái Mở (DOS/Luat)</h2>
+              <h2 data-i18n="archTitle">7. Ranh giới Kiến trúc: Lõi Đóng (DOS/DOS.AI) + Hệ sinh thái Mở (DOS/Luat)</h2>
               <p data-i18n="archLead">
                 <code>DOS/Luat</code> (giấy phép <code>Apache-2.0</code>) là lớp giao diện công khai mỏng hướng tới lập trình viên và AI Agent; toàn bộ dữ liệu pháp lý Gold và hạ tầng tính toán vận hành bảo mật trong <code>DOS/DOS.AI</code>.
               </p>

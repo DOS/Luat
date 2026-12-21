@@ -1185,4 +1185,135 @@ describe("DOS/Luat Offline Interactive API & MCP Sandbox Explorer", () => {
       rmSync(tempOut, { recursive: true, force: true });
     }
   });
+
+  it("renders all 4 Interactive Walkthroughs & Cloud Sandbox Launcher scenarios with step switching, VI/EN toggle, simulated dry-run, and canonical deep links", () => {
+    const tempOut = mkdtempSync(join(tmpdir(), "dos-luat-walkthroughs-"));
+    try {
+      buildDocsSite({ outDir: tempOut, writeLlmsToSrc: false });
+      const html = readFileSync(join(tempOut, "index.html"), "utf8");
+      const appJs = readFileSync(join(REPO_ROOT, "site/app.js"), "utf8");
+      const { document, portal } = bootPortalInVm(html, appJs);
+
+      const expectedScenarios = [
+        {
+          id: "legal-search-ts",
+          playwrightFile: "02-legal-search-and-catalog-degraded.spec.mjs.example",
+          dryRunStepIdx: 1,
+          expectedDryRunMarker: "CATALOG_INDEX_DEGRADED",
+          expectedHeaderMarker: "Cache-Control: no-store",
+        },
+        {
+          id: "webhook-verifier-ts",
+          playwrightFile: "04-legal-watch-webhook-replay.spec.mjs.example",
+          dryRunStepIdx: 1,
+          expectedDryRunMarker: "WEBHOOK_REPLAY_EXPIRED",
+          expectedHeaderMarker: "X-Replay-Window-Seconds: 300",
+        },
+        {
+          id: "mcp-agent-inspector",
+          playwrightFile: "01-docs-portal-explorer.spec.mjs.example",
+          dryRunStepIdx: 0,
+          expectedDryRunMarker: '"protocolVersion": "2025-03-26"',
+          expectedHeaderMarker: "MCP-Protocol-Version: 2025-03-26",
+        },
+        {
+          id: "templates-and-vbhn",
+          playwrightFile: "03-templates-and-vbhn-badge.spec.mjs.example",
+          dryRunStepIdx: 2,
+          expectedDryRunMarker: '"consolidation_kind": "synthesized"',
+          expectedHeaderMarker: "X-Walkthrough-Mode: offline-dry-run",
+        },
+      ];
+
+      assert.equal(portal.WALKTHROUGH_SCENARIOS.length, 4);
+      const section = document.getElementById("interactive-walkthroughs");
+      assert.ok(section, "Missing #interactive-walkthroughs section");
+
+      const sbLink = document.getElementById("walkthrough-link-stackblitz");
+      const csbLink = document.getElementById("walkthrough-link-codesandbox");
+      const pwLink = document.getElementById("walkthrough-link-playwright");
+      const runBtn = document.getElementById("walkthrough-run-btn");
+      const nextBtn = document.getElementById("walkthrough-next-step");
+      const prevBtn = document.getElementById("walkthrough-prev-step");
+      const outputEl = document.getElementById("walkthrough-dryrun-output");
+      const metaEl = document.getElementById("walkthrough-dryrun-meta");
+      const codeEl = document.getElementById("walkthrough-step-code");
+      const titleEl = document.getElementById("walkthrough-scenario-title");
+      const stepTitleEl = document.getElementById("walkthrough-step-title");
+
+      assert.ok(sbLink && csbLink && pwLink && runBtn && nextBtn && prevBtn);
+
+      for (const expected of expectedScenarios) {
+        const tabBtn = document.getElementById(`wt-tab-${expected.id}`);
+        assert.ok(tabBtn, `Missing walkthrough tab #wt-tab-${expected.id}`);
+        tabBtn.click();
+
+        assert.equal(tabBtn.getAttribute("aria-selected"), "true");
+        assert.equal(
+          sbLink.getAttribute("href"),
+          `https://stackblitz.com/github/DOS/Luat/tree/main/examples/sandbox-templates/${expected.id}`
+        );
+        assert.equal(
+          csbLink.getAttribute("href"),
+          `https://codesandbox.io/p/github/DOS/Luat/main?file=/examples/sandbox-templates/${expected.id}/index.mjs`
+        );
+        assert.equal(
+          pwLink.getAttribute("href"),
+          `https://github.com/DOS/Luat/blob/main/examples/playwright-demos/scenarios/${expected.playwrightFile}`
+        );
+
+        for (const link of [sbLink, csbLink, pwLink]) {
+          assert.equal(link.getAttribute("rel"), "noopener noreferrer");
+          assert.equal(link.getAttribute("target"), "_blank");
+        }
+
+        // Verify all 3 steps render and switch cleanly
+        const stepBtn = document.getElementById(`wt-step-btn-${expected.dryRunStepIdx}`);
+        assert.ok(stepBtn);
+        stepBtn.click();
+        assert.equal(stepBtn.getAttribute("aria-selected"), "true");
+        assert.ok(codeEl.textContent.length > 20, `Empty step code for ${expected.id}`);
+
+        // Trigger simulated dry-run
+        runBtn.click();
+        assert.ok(
+          outputEl.textContent.includes(expected.expectedDryRunMarker),
+          `Dry-run output for ${expected.id} missing ${expected.expectedDryRunMarker}`
+        );
+        assert.ok(
+          metaEl.textContent.includes(expected.expectedHeaderMarker),
+          `Dry-run meta for ${expected.id} missing ${expected.expectedHeaderMarker}`
+        );
+        assert.equal(/dos_sk_[A-Za-z0-9]{20,}/.test(outputEl.textContent), false);
+        assert.equal(/\blaw\.dos\.ai\b/i.test(outputEl.textContent), false);
+      }
+
+      // Test Next/Prev step buttons and VI/EN toggle on legal-search-ts
+      document.getElementById("wt-tab-legal-search-ts").click();
+      assert.equal(prevBtn.hasAttribute("disabled"), true);
+      assert.equal(nextBtn.hasAttribute("disabled"), false);
+      const viScenarioTitle = titleEl.textContent;
+      const viStepTitle = stepTitleEl.textContent;
+      assert.ok(viScenarioTitle.includes("Tra cứu Pháp luật"));
+      assert.ok(viStepTitle.includes("Bước 1"));
+
+      nextBtn.click();
+      assert.equal(document.getElementById("wt-step-btn-1").getAttribute("aria-selected"), "true");
+      assert.equal(prevBtn.hasAttribute("disabled"), false);
+      assert.ok(stepTitleEl.textContent.includes("Bước 2"));
+
+      // Switch to EN and verify translation + preserved step index
+      portal.setLanguage("en", false);
+      assert.ok(titleEl.textContent.includes("Legal Search (EvidencePack)"));
+      assert.ok(stepTitleEl.textContent.includes("Step 2"));
+      assert.equal(runBtn.textContent, "Run Simulated Dry-Run");
+
+      // Switch back to VI
+      portal.setLanguage("vi", false);
+      assert.equal(runBtn.textContent, "Chạy thử mô phỏng");
+      assert.ok(stepTitleEl.textContent.includes("Bước 2"));
+    } finally {
+      rmSync(tempOut, { recursive: true, force: true });
+    }
+  });
 });
