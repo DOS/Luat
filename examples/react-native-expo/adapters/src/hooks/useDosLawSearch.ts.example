@@ -89,8 +89,8 @@ export function useDosLawSearch(
       void (async () => {
         try {
           const safeQuery = trimmed.slice(0, 160);
-          const [catalog, searchPack, precedents, templates] =
-            await Promise.all([
+          const [catalogRes, searchRes, precedentsRes, templatesRes] =
+            await Promise.allSettled([
               client.browseCatalog(
                 { q: safeQuery, limit },
                 { signal: controller.signal }
@@ -113,17 +113,32 @@ export function useDosLawSearch(
             return;
           }
 
+          if (searchRes.status === "rejected") {
+            throw searchRes.reason;
+          }
+
+          setEvidenceCards(searchRes.value.evidence.map(formatEvidenceCard));
           setDegradedBanner(
-            formatDegradedBanner(catalog.degraded, catalog.degradedWarning)
+            catalogRes.status === "fulfilled"
+              ? formatDegradedBanner(
+                  catalogRes.value.degraded,
+                  catalogRes.value.degradedWarning
+                )
+              : formatDegradedBanner(false)
           );
-          setEvidenceCards(searchPack.evidence.map(formatEvidenceCard));
-          setPrecedentCards(precedents.items.map(formatPrecedentCard));
+          setPrecedentCards(
+            precedentsRes.status === "fulfilled"
+              ? precedentsRes.value.items.map(formatPrecedentCard)
+              : []
+          );
           setTemplateCards(
-            templates.items.map((item) =>
-              formatTemplateCard(item, {
-                allowedOrigins: allowedOriginsRef.current,
-              })
-            )
+            templatesRes.status === "fulfilled"
+              ? templatesRes.value.items.map((item) =>
+                  formatTemplateCard(item, {
+                    allowedOrigins: allowedOriginsRef.current,
+                  })
+                )
+              : []
           );
         } catch (err) {
           if (controller.signal.aborted) {

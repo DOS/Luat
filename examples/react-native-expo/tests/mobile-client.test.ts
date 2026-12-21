@@ -290,23 +290,6 @@ describe("MobileDosLawClient & view-models", () => {
             return;
           }
 
-          if (pathname === "/api/law/error-leak" || pathname === "/api/law/search") {
-            res.writeHead(401, {
-              "Content-Type": "application/json",
-              "x-request-id": "req-leak-1",
-            });
-            res.end(
-              JSON.stringify({
-                error: {
-                  code: "UNAUTHORIZED",
-                  message:
-                    "Upstream rejected dos_sk_live_secret999 and Authorization: Bearer mobile_jwt_secret_token_abc",
-                },
-              })
-            );
-            return;
-          }
-
           res.writeHead(404, { "Content-Type": "application/json" });
           res.end(JSON.stringify({ error: { code: "NOT_FOUND", message: "Not found" } }));
         };
@@ -723,5 +706,28 @@ describe("MobileDosLawClient & view-models", () => {
       }),
       true
     );
+  });
+
+  it("rejects non-JSON 2xx responses (e.g. captive portal HTML) without caching", async () => {
+    const htmlClient = createMobileDosLawClient({
+      mode: "direct-free",
+      baseUrl,
+      fetch: async () =>
+        new Response("<html><body>Captive Portal</body></html>", {
+          status: 200,
+          headers: { "content-type": "text/html" },
+        }),
+    });
+
+    await assert.rejects(
+      () => htmlClient.browseCatalog({ q: "captive-portal" }),
+      (err: unknown) => {
+        assert.ok(err instanceof MobileLawApiError);
+        assert.equal(err.code, "INVALID_RESPONSE");
+        assert.equal(err.status, 200);
+        return true;
+      }
+    );
+    assert.equal(htmlClient.getCacheSize(), 0);
   });
 });

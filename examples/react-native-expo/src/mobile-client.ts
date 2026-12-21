@@ -412,6 +412,10 @@ export class TtlLruCache<T = unknown> {
   }
 }
 
+function cloneJsonValue<T>(value: T): T {
+  return JSON.parse(JSON.stringify(value)) as T;
+}
+
 function createAbortError(reason?: unknown): Error {
   if (reason instanceof Error) {
     return reason;
@@ -569,7 +573,7 @@ export class MobileDosLawClient {
     if (!options?.bypassCache) {
       const cached = this.cache.get(cacheKey);
       if (cached !== undefined) {
-        return structuredClone(cached) as T;
+        return cloneJsonValue(cached) as T;
       }
     }
 
@@ -672,12 +676,30 @@ export class MobileDosLawClient {
       });
     }
 
+    if (
+      parsed === null ||
+      typeof parsed !== "object" ||
+      Array.isArray(parsed)
+    ) {
+      const headerRequestId =
+        response.headers.get("x-request-id")?.trim() || undefined;
+      throw new MobileLawApiError(
+        `Invalid non-JSON response from ${path}`,
+        response.status,
+        {
+          code: "INVALID_RESPONSE",
+          requestId: headerRequestId,
+          extraSecrets: [sessionToken],
+        }
+      );
+    }
+
     const shouldSkipCache =
       hasNoStoreCacheControl(response.headers) ||
       responsePayloadIsDegraded(parsed);
 
     if (!shouldSkipCache) {
-      this.cache.set(cacheKey, structuredClone(parsed));
+      this.cache.set(cacheKey, cloneJsonValue(parsed));
     }
 
     return parsed as T;
