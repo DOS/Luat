@@ -1,0 +1,123 @@
+import { fail } from "@sveltejs/kit";
+import { env } from "$env/dynamic/private";
+import type { Actions, PageServerLoad } from "./$types";
+import { handleLawRequest } from "../../src/handlers.js";
+
+function getServerConfig() {
+  return {
+    apiKey: env.DOS_API_KEY ?? "",
+    baseUrl: env.DOS_LAW_BASE_URL,
+    webhookSecret: env.DOS_LAW_WEBHOOK_SECRET,
+  };
+}
+
+/**
+ * Server-side load function (`+page.server.ts`).
+ * Reads `DOS_API_KEY` exclusively from `$env/dynamic/private` — never exposed
+ * to browser JavaScript or serialized HTML payloads.
+ */
+export const load: PageServerLoad = async ({ url, setHeaders }) => {
+  const q = url.searchParams.get("q")?.trim() ?? "";
+  const domain = url.searchParams.get("domain")?.trim() ?? "";
+  const asOf = url.searchParams.get("as_of")?.trim() ?? "";
+  const tab = url.searchParams.get("tab")?.trim() ?? "search";
+
+  if (!q) {
+    return {
+      tab,
+      query: "",
+      domain,
+      asOf,
+      citations: [],
+      catalogItems: [],
+      degraded: false,
+      warning: null as string | null,
+      error: null as string | null,
+    };
+  }
+
+  const config = getServerConfig();
+  const targetPath =
+    tab === "catalog" ? "/api/law/catalog" : "/api/law/search";
+  const apiUrl = new URL(targetPath, url.origin);
+  apiUrl.searchParams.set("q", q);
+  if (domain) apiUrl.searchParams.set("domain", domain);
+  if (asOf && tab !== "catalog") apiUrl.searchParams.set("as_of", asOf);
+
+  const response = await handleLawRequest(new Request(apiUrl), config);
+  const body = (await response.json()) as Record<string, unknown>;
+
+  if (!response.ok) {
+    const errObj = body.error as { message?: string } | undefined;
+    return {
+      tab,
+      query: q,
+      domain,
+      asOf,
+      citations: [],
+      catalogItems: [],
+      degraded: false,
+      warning: null,
+      error: errObj?.message ?? `Request failed with HTTP ${response.status}.`,
+    };
+  }
+
+  const isDegraded = body.degraded === true;
+  if (isDegraded) {
+    setHeaders({ "Cache-Control": "no-store" });
+  }
+
+  return {
+    tab,
+    query: q,
+    domain,
+    asOf,
+    citations: Array.isArray(body.citations) ? body.citations : [],
+    catalogItems: Array.isArray(body.items) ? body.items : [],
+    degraded: isDegraded,
+    warning: typeof body.warning === "string" ? body.warning : null,
+    error: null,
+  };
+};
+
+export const actions: Actions = {
+  /**
+   * Progressive form action for Business / Invoice Vendor Risk checks (`POST /api/law/risk`).
+   */
+  risk: async ({ request, url }) => {
+    const formData = await request.formData();
+    const taxCode = String(formData.get("tax_code") ?? "").trim();
+    const invoiceDate = String(formData.get("invoice_date") ?? "").trim();
+
+    const payload: Record<string, unknown> = { tax_code: taxCode };
+    if (invoiceDate) {
+      payload.invoice_date = invoiceDate;
+    }
+
+    const apiReq = new Request(new URL("/api/law/risk", url.origin), {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+    });
+
+    const response = await handleLawRequest(apiReq, getServerConfig());
+    const body = (await response.json()) as Record<string, unknown>;
+
+    if (!response.ok) {
+      const errObj = body.error as { code?: string; message?: string } | undefined;
+      return fail(response.status, {
+        riskError:
+          errObj?.message ?? `Risk check failed with HTTP ${response.status}.`,
+        riskCode: errObj?.code ?? "UPSTREAM_ERROR",
+        taxCode,
+        invoiceDate,
+      });
+    }
+
+    return {
+      riskResult: body,
+      taxCode,
+      invoiceDate,
+    };
+  },
+};

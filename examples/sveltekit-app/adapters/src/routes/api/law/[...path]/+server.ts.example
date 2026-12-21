@@ -1,0 +1,25 @@
+import type { RequestHandler } from "@sveltejs/kit";
+import { env } from "$env/dynamic/private";
+import { handleLawRequest } from "../../../../../src/handlers.js";
+
+function buildConfig() {
+  return {
+    apiKey: env.DOS_API_KEY ?? "",
+    baseUrl: env.DOS_LAW_BASE_URL,
+    webhookSecret: env.DOS_LAW_WEBHOOK_SECRET,
+  };
+}
+
+/**
+ * Drop-in SvelteKit 2 catch-all API route for `/api/law/*`.
+ * Forwards the Web-Standard `Request` directly to `handleLawRequest` so
+ * `DOS_API_KEY` and `DOS_LAW_WEBHOOK_SECRET` stay strictly server-side
+ * and raw webhook bodies remain untouched for HMAC-SHA256 verification.
+ */
+export const GET: RequestHandler = async ({ request }) => {
+  return handleLawRequest(request, buildConfig());
+};
+
+export const POST: RequestHandler = async ({ request }) => {
+  return handleLawRequest(request, buildConfig());
+};
