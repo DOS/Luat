@@ -1,0 +1,20 @@
+{
+  "name": "cloudflare-workers-dos-law",
+  "version": "0.31.0",
+  "private": true,
+  "description": "Zero-dependency Cloudflare Workers Edge BFF and Legal Watch webhook starter for https://api.dos.ai/v1/law.",
+  "license": "Apache-2.0",
+  "type": "module",
+  "engines": {
+    "node": ">=22.7.0"
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit -p tsconfig.json",
+    "test": "node --experimental-strip-types --test tests/*.test.ts"
+  },
+  "dependencies": {},
+  "devDependencies": {
+    "@types/node": "^22.10.0",
+    "typescript": "^7.0.2"
+  }
+}

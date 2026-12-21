@@ -1,0 +1,76 @@
+# Cloudflare Workers Edge BFF & Cổng Webhook Legal Watch
+
+Mẫu **Cloudflare Workers** Edge BFF (Backend-for-Frontend) và cổng nhận webhook **Legal Watch** không phụ thuộc thư viện bên thứ ba, thuần chuẩn Web cho **DOS Legal Core API** (`https://api.dos.ai/v1/law`).
+
+> Tài liệu tiếng Anh: [README.md](./README.md)
+
+## Vì sao nên dùng Edge BFF cho Web & Mobile?
+
+Ứng dụng trình duyệt (SPA) và ứng dụng di động (React Native, Flutter, iOS, Android) tuyệt đối không được nhúng `DOS_API_KEY` hay `DOS_LAW_WEBHOOK_SECRET` vào mã phía client. Triển khai Worker này trên mạng biên của Cloudflare mang lại lớp HTTPS BFF độ trễ thấp:
+
+- Giữ `DOS_API_KEY` và `DOS_LAW_WEBHOOK_SECRET` hoàn toàn trong **Wrangler Secrets** (không bao giờ lưu cứng trong `wrangler.jsonc` hoặc ứng dụng client).
+- **Không dùng dependency runtime bên thứ ba** và **không import `node:*`** trong `src/` — chỉ sử dụng Web-Standard API (`fetch`, `Request`, `Response`, `URL`, `ReadableStream`, `crypto.subtle`, `crypto.randomUUID()`).
+- Bật sẵn **Workers Logs** và **Workers Traces** (`observability.enabled: true` và `observability.traces.enabled: true`) kèm log JSON có cấu trúc và tự động che giấu secret.
+
+## Danh sách Route
+
+| Phương thức & Đường dẫn | Mô tả |
+| --- | --- |
+| `GET /health` | Kiểm tra trạng thái Worker, phiên bản hoạt động (`0.31.0`) và trạng thái kho chống replay (`kv` hoặc `memory`). |
+| `GET /api/law/search?q=&domain=&as_of=` | Tra cứu pháp luật Việt Nam, trả về trích dẫn `EvidencePack` kèm nhãn cảnh báo **VBHN** (`isConsolidatedLegalDocRef`). |
+| `GET /api/law/catalog?q=&domain=&limit=&offset=` | Duyệt danh mục văn bản, kiểm tra độ dài `q.trim().length <= 160` trước khi gọi upstream (`400`) và xử lý chế độ `degraded: true` (`Cache-Control: no-store` + cảnh báo). |
+| `GET /api/law/effectiveness?uri=&as_of=` | Xác thực URI chuẩn ELI/AKN và kiểm tra hiệu lực tại thời điểm, gắn nhãn hợp nhất **VBHN**. |
+| `GET /api/law/templates?q=&category=&docx=` | Tìm kiếm biểu mẫu pháp lý, hỗ trợ lọc định dạng `.docx`. |
+| `GET /api/law/templates/:id` & `/docx` | Xem chi tiết biểu mẫu và xuất tệp `.docx` theo cơ chế stream trực tiếp `response.body` (không đệm toàn bộ tệp vào bộ nhớ Worker). |
+| `POST /api/law/risk` | Tra cứu rủi ro doanh nghiệp (`/risk/lookup`) và kiểm tra rủi ro hóa đơn (`/risk/invoice-check`) bằng `env.DOS_API_KEY` phía máy chủ, xử lý sạch mã lỗi `401` / `402` / `503`. |
+| `POST /api/law/webhooks/legal-watch` | Đọc body dạng stream giới hạn 1 MiB (`413` trước khi đệm), xác thực HMAC-SHA256 thuần Web Crypto (`X-DOS-Legal-Timestamp`, `X-DOS-Legal-Delivery-Id`, `X-DOS-Legal-Signature`), so sánh XOR hằng thời gian, và chống replay tương thích Cloudflare KV / TTL có rollback khi handler lỗi. |
+
+## Phát triển cục bộ (`wrangler dev`)
+
+1. Sao chép `.dev.vars.example` thành `.dev.vars` (không bao giờ commit `.dev.vars` hoặc `.wrangler/`):
+
+   ```bash
+   cp .dev.vars.example .dev.vars
+   ```
+
+2. Cập nhật `DOS_API_KEY` (từ `https://app.dos.ai`) và `DOS_LAW_WEBHOOK_SECRET` (tối thiểu 16 ký tự) trong `.dev.vars`.
+3. Chạy thử cục bộ:
+
+   ```bash
+   npx wrangler dev
+   ```
+
+## Triển khai Production & Wrangler Secrets
+
+1. Cài đặt secret bằng Wrangler (không ghi secret trong `wrangler.jsonc`):
+
+   ```bash
+   npx wrangler secret put DOS_API_KEY
+   npx wrangler secret put DOS_LAW_WEBHOOK_SECRET
+   ```
+
+2. *(Khuyến nghị cho webhook Legal Watch đa isolate)* Tạo KV namespace để chống replay phân tán, bỏ comment mục `kv_namespaces` trong `wrangler.jsonc` và đồng bộ kiểu binding:
+
+   ```bash
+   npx wrangler kv namespace create LEGAL_WATCH_REPLAY_KV
+   npx wrangler types
+   ```
+
+3. Triển khai:
+
+   ```bash
+   npx wrangler deploy
+   ```
+
+## Giám sát (Workers Logs & Traces)
+
+`wrangler.jsonc` bật đồng thời **Workers Logs** (`observability.enabled: true`, `head_sampling_rate: 1`) và **Workers Traces** (`observability.traces.enabled: true`, `head_sampling_rate: 0.1`). Mọi request đều xuất log JSON có cấu trúc qua `console.log(JSON.stringify(...))` / `console.error(JSON.stringify(...))` kèm `requestId` tạo từ `crypto.randomUUID()`, đồng thời tự động che giấu `dos_sk_...`, `Authorization` và `X-API-Key` trước khi ghi log hoặc trả lỗi.
+
+## Kiểm thử & Kiểm tra kiểu (Typecheck)
+
+Yêu cầu **Node.js >= 22.7.0**. Chạy từ thư mục gốc của kho mã:
+
+```bash
+pnpm --dir sdks/typescript exec tsc --noEmit -p ../../examples/cloudflare-workers/tsconfig.json
+node --experimental-strip-types --test examples/cloudflare-workers/tests/*.test.ts
+```
