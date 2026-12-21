@@ -1,0 +1,47 @@
+/**
+ * Scenario 01: Bilingual Docs Portal Explorer & Interactive Tools Walkthrough.
+ *
+ * Records a Playwright video/trace walking through the local preview of `site/`,
+ * toggling VI/EN language and light/dark theme, exercising the Snippet Generator
+ * and Canonical URI Inspector, and confirming strict static security headers.
+ */
+
+import { expect, test } from "@playwright/test";
+
+const DEMO_BASE_URL = process.env.DEMO_BASE_URL ?? "http://127.0.0.1:4173";
+
+test.describe("01 - Docs Portal Explorer", () => {
+  test("explores bilingual docs portal, interactive tools, and security headers", async ({
+    page,
+  }) => {
+    const response = await page.goto(`${DEMO_BASE_URL}/`, {
+      waitUntil: "domcontentloaded",
+    });
+    expect(response?.status()).toBe(200);
+    expect(response?.headers()["x-content-type-options"]).toBe("nosniff");
+    expect(response?.headers()["x-frame-options"]).toBe("DENY");
+    expect(response?.headers()["content-security-policy"]).toContain(
+      "default-src 'self'"
+    );
+
+    await expect(page.locator("#hero-title")).toBeVisible();
+
+    // Toggle language VI -> EN -> VI
+    await page.locator('button[data-lang="en"]').click();
+    await expect(page.locator("html")).toHaveAttribute("lang", "en");
+    await page.locator('button[data-lang="vi"]').click();
+    await expect(page.locator("html")).toHaveAttribute("lang", "vi");
+
+    // Toggle theme control
+    await page.locator("#theme-toggle").click();
+
+    // Scroll to interactive tools & inspect snippet generator + URI validator
+    await page.locator("#interactive-tools").scrollIntoViewIfNeeded();
+    await expect(page.locator("#snippet-generator")).toBeVisible();
+    await expect(page.locator("#snippet-code-output")).toBeVisible();
+
+    const uriInput = page.locator("#uri-input");
+    await uriInput.fill("vn/luat/2019/45-2019-qh14/art-105");
+    await expect(page.locator("#uri-inspector-output")).toBeVisible();
+  });
+});

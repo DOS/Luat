@@ -1,0 +1,993 @@
+import { createHmac, timingSafeEqual } from "node:crypto";
+import { existsSync, readFileSync, realpathSync, statSync } from "node:fs";
+import http from "node:http";
+import { extname, isAbsolute, relative, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
+
+const MODULE_DIR = fileURLToPath(new URL(".", import.meta.url));
+export const DEFAULT_SITE_DIR = resolve(MODULE_DIR, "../../../site");
+export const DEFAULT_WEBHOOK_SECRET = "dos-law-local-demo-webhook-secret-v1";
+export const MAX_CATALOG_Q_LENGTH = 160;
+export const DEFAULT_MAX_BODY_BYTES = 1_048_576; // 1 MiB
+export const DEFAULT_REPLAY_WINDOW_SECONDS = 300; // +-5 minutes
+export const DEFAULT_MAX_REPLAY_ENTRIES = 1_000;
+
+const UUID_RE =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const POSITIVE_INT_RE = /^[1-9]\d*$/;
+const SIGNATURE_RE = /^v1=[0-9a-f]{64}$/;
+
+const SECURITY_HEADERS = Object.freeze({
+  "X-Content-Type-Options": "nosniff",
+  "X-Frame-Options": "DENY",
+  "Referrer-Policy": "no-referrer",
+  "Content-Security-Policy":
+    "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; object-src 'none'; base-uri 'self'; frame-ancestors 'none'",
+});
+
+const MIME_TYPES = Object.freeze({
+  ".html": "text/html; charset=utf-8",
+  ".css": "text/css; charset=utf-8",
+  ".js": "application/javascript; charset=utf-8",
+  ".mjs": "application/javascript; charset=utf-8",
+  ".json": "application/json; charset=utf-8",
+  ".svg": "image/svg+xml",
+  ".txt": "text/plain; charset=utf-8",
+  ".yaml": "application/yaml; charset=utf-8",
+  ".yml": "application/yaml; charset=utf-8",
+});
+
+const MOCK_SEARCH_EVIDENCE = Object.freeze([
+  {
+    node_uri: "vn/luat/2019/45-2019-qh14/art-105",
+    doc_uri: "vn/luat/2019/45-2019-qh14",
+    doc_number: "45/2019/QH14",
+    title: "Bộ luật Lao động 2019 — Điều 105: Thời giờ làm việc bình thường",
+    doc_type: "luat",
+    doc_type_label: "Luật",
+    issuer: "Quốc hội",
+    issued_date: "2019-11-20",
+    effective_date: "2021-01-01",
+    status: "effective",
+    domains: ["labor"],
+    jurisdiction_scope: "central",
+    province_code: null,
+    province_name: null,
+    excerpt:
+      "Thời giờ làm việc bình thường không quá 08 giờ trong 01 ngày và không quá 48 giờ trong 01 tuần.",
+    highlights: [{ start: 0, end: 29 }],
+  },
+  {
+    node_uri: "vn/luat/2019/45-2019-qh14/art-113",
+    doc_uri: "vn/luat/2019/45-2019-qh14",
+    doc_number: "45/2019/QH14",
+    title: "Bộ luật Lao động 2019 — Điều 113: Nghỉ hằng năm",
+    doc_type: "luat",
+    doc_type_label: "Luật",
+    issuer: "Quốc hội",
+    issued_date: "2019-11-20",
+    effective_date: "2021-01-01",
+    status: "effective",
+    domains: ["labor"],
+    jurisdiction_scope: "central",
+    province_code: null,
+    province_name: null,
+    excerpt:
+      "Người lao động làm việc đủ 12 tháng cho một người sử dụng lao động thì được nghỉ hằng năm, hưởng nguyên lương theo hợp đồng lao động.",
+    highlights: [{ start: 0, end: 36 }],
+  },
+]);
+
+const MOCK_CATALOG_ITEMS = Object.freeze([
+  {
+    doc_uri: "vn/luat/2019/45-2019-qh14",
+    doc_number: "45/2019/QH14",
+    title: "Bộ luật Lao động",
+    doc_type: "luat",
+    issuer: "Quốc hội",
+    issued_date: "2019-11-20",
+    effective_date: "2021-01-01",
+    status: "effective",
+    domains: ["labor"],
+    jurisdiction_scope: "central",
+  },
+  {
+    doc_uri: "vn/vbhn/2023/15-vbhn-vpqh",
+    doc_number: "15/VBHN-VPQH",
+    title: "Văn bản hợp nhất Luật Quản lý thuế",
+    doc_type: "vbhn",
+    consolidation_type: "vbhn",
+    issuer: "Văn phòng Quốc hội",
+    issued_date: "2023-07-10",
+    effective_date: "2023-07-10",
+    status: "effective",
+    domains: ["tax"],
+    jurisdiction_scope: "central",
+  },
+  {
+    doc_uri: "vn/nd/2020/145-2020-nd-cp",
+    doc_number: "145/2020/NĐ-CP",
+    title:
+      "Nghị định quy định chi tiết và hướng dẫn thi hành một số điều của Bộ luật Lao động",
+    doc_type: "nd",
+    issuer: "Chính phủ",
+    issued_date: "2020-12-14",
+    effective_date: "2021-02-01",
+    status: "effective",
+    domains: ["labor"],
+    jurisdiction_scope: "central",
+  },
+]);
+
+const MOCK_TEMPLATES = Object.freeze([
+  {
+    id: "tpl-hdld-2026",
+    slug: "hop-dong-lao-dong-khong-xac-dinh-thoi-han",
+    title: "Hợp đồng lao động không xác định thời hạn",
+    title_en: "Indefinite-Term Employment Contract",
+    domain: "labor",
+    format: "docx",
+    legal_basis: ["vn/luat/2019/45-2019-qh14/art-20", "vn/luat/2019/45-2019-qh14/art-21"],
+    updated_at: "2026-01-15",
+    download_path: "/api/law/templates/tpl-hdld-2026/download",
+  },
+  {
+    id: "tpl-bien-ban-thanh-ly-2026",
+    slug: "bien-ban-thanh-ly-hop-dong-dich-vu",
+    title: "Biên bản thanh lý hợp đồng dịch vụ",
+    title_en: "Service Contract Liquidation Minutes",
+    domain: "commercial",
+    format: "docx",
+    legal_basis: ["vn/bl/2015/91-2015-qh13/art-513"],
+    updated_at: "2026-01-15",
+    download_path: "/api/law/templates/tpl-bien-ban-thanh-ly-2026/download",
+  },
+]);
+
+/**
+ * Compute canonical DOS Legal Watch webhook signature:
+ *   v1=<hex(HMAC-SHA256(secret, "<timestamp>.<rawBody>"))>
+ */
+export function signLegalWatchWebhook({ secret, timestamp, rawBody }) {
+  const digest = createHmac("sha256", String(secret))
+    .update(`${timestamp}.${rawBody}`, "utf8")
+    .digest("hex");
+  return `v1=${digest}`;
+}
+
+function crc32(buffer) {
+  let crc = 0xffffffff;
+  for (let i = 0; i < buffer.length; i += 1) {
+    crc ^= buffer[i];
+    for (let bit = 0; bit < 8; bit += 1) {
+      crc = (crc >>> 1) ^ (crc & 1 ? 0xedb88320 : 0);
+    }
+  }
+  return (crc ^ 0xffffffff) >>> 0;
+}
+
+/**
+ * Build a minimal valid PKZIP-framed .docx buffer (stored entry) with zero deps.
+ */
+function buildMinimalDocxBuffer(template) {
+  const entryName = Buffer.from("[Content_Types].xml", "utf8");
+  const xml =
+    `<?xml version="1.0" encoding="UTF-8"?>` +
+    `<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">` +
+    `<Default Extension="xml" ContentType="application/xml"/>` +
+    `<!-- DOS/Luat offline demo template: ${template.id} -->` +
+    `</Types>`;
+  const fileData = Buffer.from(xml, "utf8");
+  const fileCrc = crc32(fileData);
+
+  const localHeader = Buffer.alloc(30);
+  localHeader.writeUInt32LE(0x04034b50, 0); // PK\x03\x04
+  localHeader.writeUInt16LE(20, 4); // version needed
+  localHeader.writeUInt16LE(0, 6); // flags
+  localHeader.writeUInt16LE(0, 8); // compression: store
+  localHeader.writeUInt16LE(0, 10); // mod time
+  localHeader.writeUInt16LE(0, 12); // mod date
+  localHeader.writeUInt32LE(fileCrc, 14);
+  localHeader.writeUInt32LE(fileData.length, 18);
+  localHeader.writeUInt32LE(fileData.length, 22);
+  localHeader.writeUInt16LE(entryName.length, 26);
+  localHeader.writeUInt16LE(0, 28); // extra len
+
+  const centralHeader = Buffer.alloc(46);
+  centralHeader.writeUInt32LE(0x02014b50, 0); // PK\x01\x02
+  centralHeader.writeUInt16LE(20, 4); // version made by
+  centralHeader.writeUInt16LE(20, 6); // version needed
+  centralHeader.writeUInt16LE(0, 8);
+  centralHeader.writeUInt16LE(0, 10);
+  centralHeader.writeUInt16LE(0, 12);
+  centralHeader.writeUInt16LE(0, 14);
+  centralHeader.writeUInt32LE(fileCrc, 16);
+  centralHeader.writeUInt32LE(fileData.length, 20);
+  centralHeader.writeUInt32LE(fileData.length, 24);
+  centralHeader.writeUInt16LE(entryName.length, 28);
+  centralHeader.writeUInt16LE(0, 30);
+  centralHeader.writeUInt16LE(0, 32);
+  centralHeader.writeUInt16LE(0, 34);
+  centralHeader.writeUInt16LE(0, 36);
+  centralHeader.writeUInt32LE(0, 38);
+  centralHeader.writeUInt32LE(0, 42); // local header offset
+
+  const centralDirOffset = localHeader.length + entryName.length + fileData.length;
+  const centralDirSize = centralHeader.length + entryName.length;
+
+  const eocd = Buffer.alloc(22);
+  eocd.writeUInt32LE(0x06054b50, 0); // PK\x05\x06
+  eocd.writeUInt16LE(0, 4);
+  eocd.writeUInt16LE(0, 6);
+  eocd.writeUInt16LE(1, 8);
+  eocd.writeUInt16LE(1, 10);
+  eocd.writeUInt32LE(centralDirSize, 12);
+  eocd.writeUInt32LE(centralDirOffset, 16);
+  eocd.writeUInt16LE(0, 20);
+
+  return Buffer.concat([localHeader, entryName, fileData, centralHeader, entryName, eocd]);
+}
+
+function writeJson(res, statusCode, payload, extraHeaders = {}) {
+  const body = JSON.stringify(payload);
+  res.writeHead(statusCode, {
+    ...SECURITY_HEADERS,
+    "Content-Type": "application/json; charset=utf-8",
+    "Content-Length": Buffer.byteLength(body, "utf8"),
+    ...extraHeaders,
+  });
+  res.end(body);
+}
+
+function getSingleHeaderOrDuplicate(rawHeaders, targetLower) {
+  const values = [];
+  for (let i = 0; i < rawHeaders.length; i += 2) {
+    if (String(rawHeaders[i]).toLowerCase() === targetLower) {
+      values.push(String(rawHeaders[i + 1]));
+    }
+  }
+  if (values.length > 1) {
+    return { duplicate: true, value: null };
+  }
+  return { duplicate: false, value: values[0] ?? null };
+}
+
+function readRawBodyWithLimit(req, maxBytes) {
+  return new Promise((resolvePromise, rejectPromise) => {
+    const chunks = [];
+    let total = 0;
+    let settled = false;
+
+    req.on("data", (chunk) => {
+      if (settled) return;
+      total += chunk.length;
+      if (total > maxBytes) {
+        settled = true;
+        const err = new Error("Payload exceeds maximum allowed size");
+        err.code = "PAYLOAD_TOO_LARGE";
+        rejectPromise(err);
+        req.resume();
+        return;
+      }
+      chunks.push(chunk);
+    });
+
+    req.on("end", () => {
+      if (settled) return;
+      settled = true;
+      resolvePromise(Buffer.concat(chunks).toString("utf8"));
+    });
+
+    req.on("error", (err) => {
+      if (settled) return;
+      settled = true;
+      rejectPromise(err);
+    });
+  });
+}
+
+function isInsideRoot(rootDir, targetPath) {
+  const rel = relative(rootDir, targetPath);
+  if (rel === "") return true;
+  if (isAbsolute(rel)) return false;
+  const normalized = rel.replace(/\\/g, "/");
+  return normalized !== ".." && !normalized.startsWith("../");
+}
+
+function resolveSafeStaticPath(siteRoot, rawUrlPath) {
+  // Reject traversal indicators before URL decoding
+  if (
+    rawUrlPath.includes("..") ||
+    rawUrlPath.includes("\\") ||
+    rawUrlPath.includes("\0") ||
+    /%2e/i.test(rawUrlPath) ||
+    /%5c/i.test(rawUrlPath) ||
+    /%00/i.test(rawUrlPath)
+  ) {
+    return { status: 400, code: "INVALID_PATH" };
+  }
+
+  let decoded;
+  try {
+    decoded = decodeURIComponent(rawUrlPath);
+  } catch {
+    return { status: 400, code: "INVALID_PATH" };
+  }
+
+  if (decoded.includes("\0") || decoded.includes("\\")) {
+    return { status: 400, code: "INVALID_PATH" };
+  }
+
+  const trimmed = decoded === "/" ? "index.html" : decoded.replace(/^\/+/, "");
+  const segments = trimmed.split("/");
+  if (segments.some((seg) => seg === "" || seg === "." || seg === "..")) {
+    return { status: 403, code: "PATH_TRAVERSAL_BLOCKED" };
+  }
+
+  const candidate = resolve(siteRoot, trimmed);
+  if (!isInsideRoot(siteRoot, candidate)) {
+    return { status: 403, code: "PATH_TRAVERSAL_BLOCKED" };
+  }
+
+  if (!existsSync(candidate)) {
+    return { status: 404, code: "NOT_FOUND" };
+  }
+
+  let realCandidate;
+  try {
+    realCandidate = realpathSync(candidate);
+  } catch {
+    return { status: 404, code: "NOT_FOUND" };
+  }
+
+  if (!isInsideRoot(siteRoot, realCandidate)) {
+    return { status: 403, code: "PATH_TRAVERSAL_BLOCKED" };
+  }
+
+  const stat = statSync(realCandidate);
+  if (!stat.isFile()) {
+    return { status: 404, code: "NOT_FOUND" };
+  }
+
+  return { status: 200, filePath: realCandidate };
+}
+
+export function createDemoServer(options = {}) {
+  const siteDirInput = options.siteDir ?? DEFAULT_SITE_DIR;
+  const siteRoot = existsSync(siteDirInput) ? realpathSync(siteDirInput) : resolve(siteDirInput);
+  const webhookSecret = options.webhookSecret ?? DEFAULT_WEBHOOK_SECRET;
+  const maxBodyBytes = options.maxBodyBytes ?? DEFAULT_MAX_BODY_BYTES;
+  const replayWindowSeconds =
+    options.replayWindowSeconds ?? DEFAULT_REPLAY_WINDOW_SECONDS;
+  const maxReplayEntries = options.maxReplayEntries ?? DEFAULT_MAX_REPLAY_ENTRIES;
+  const nowSeconds = options.nowSeconds ?? (() => Math.floor(Date.now() / 1000));
+
+  // Bounded TTL replay cache: Map<deliveryId, expiresAtSeconds>
+  const replayCache = new Map();
+
+  function pruneExpiredReplayEntries(currentTs) {
+    for (const [key, expiresAt] of replayCache.entries()) {
+      if (expiresAt <= currentTs) {
+        replayCache.delete(key);
+      }
+    }
+  }
+
+  function evictReplayCapacity() {
+    while (replayCache.size >= maxReplayEntries) {
+      const oldestKey = replayCache.keys().next().value;
+      if (oldestKey === undefined) break;
+      replayCache.delete(oldestKey);
+    }
+  }
+
+  const server = http.createServer(async (req, res) => {
+    try {
+      await handleRequest(req, res);
+    } catch {
+      if (!res.headersSent) {
+        writeJson(
+          res,
+          500,
+          { error: { code: "INTERNAL_ERROR", message: "Unexpected server error." } },
+          { "Cache-Control": "no-store" }
+        );
+      } else if (!res.writableEnded) {
+        res.end();
+      }
+    }
+  });
+
+  async function handleRequest(req, res) {
+    const method = (req.method ?? "GET").toUpperCase();
+    const rawUrl = req.url ?? "/";
+    const rawPathOnly = rawUrl.split("?")[0] || "/";
+
+    let parsedUrl;
+    try {
+      parsedUrl = new URL(rawUrl, "http://127.0.0.1");
+    } catch {
+      writeJson(res, 400, {
+        error: { code: "INVALID_URL", message: "Malformed request URL." },
+      });
+      return;
+    }
+
+    const pathname = parsedUrl.pathname;
+
+    // 1. Health check
+    if (pathname === "/healthz" && method === "GET") {
+      writeJson(
+        res,
+        200,
+        {
+          status: "ok",
+          mode: "offline-demo",
+          server: "dos-law-playwright-demos",
+        },
+        { "Cache-Control": "no-store" }
+      );
+      return;
+    }
+
+    // 2. Mock DOS Legal API: /api/law/search
+    if (pathname === "/api/law/search" && (method === "GET" || method === "POST")) {
+      let query = parsedUrl.searchParams.get("q") ?? "";
+      let asOfDate = parsedUrl.searchParams.get("as_of_date") ?? "2026-01-15";
+      if (method === "POST") {
+        let rawBody;
+        try {
+          rawBody = await readRawBodyWithLimit(req, maxBodyBytes);
+        } catch (err) {
+          if (err?.code === "PAYLOAD_TOO_LARGE") {
+            writeJson(res, 413, {
+              error: { code: "PAYLOAD_TOO_LARGE", message: "Request body exceeds 1 MiB limit." },
+            });
+            return;
+          }
+          writeJson(res, 400, {
+            error: { code: "BAD_REQUEST", message: "Failed to read request body." },
+          });
+          return;
+        }
+        try {
+          const parsed = rawBody ? JSON.parse(rawBody) : {};
+          query = typeof parsed.query === "string" ? parsed.query : query;
+          if (typeof parsed.as_of_date === "string" && parsed.as_of_date) {
+            asOfDate = parsed.as_of_date;
+          }
+        } catch {
+          writeJson(res, 400, {
+            error: { code: "INVALID_JSON", message: "Request body must be valid JSON." },
+          });
+          return;
+        }
+      }
+
+      if (query.trim().length === 0) {
+        writeJson(
+          res,
+          400,
+          {
+            error: {
+              code: "INVALID_QUERY_PARAM",
+              message: "Query parameter 'q' (or JSON 'query') is required.",
+            },
+          },
+          { "Cache-Control": "no-store" }
+        );
+        return;
+      }
+
+      writeJson(
+        res,
+        200,
+        {
+          query,
+          query_as_of_date: asOfDate,
+          answer_mode: "evidence_pack",
+          confidence: 0.94,
+          total: MOCK_SEARCH_EVIDENCE.length,
+          evidence: MOCK_SEARCH_EVIDENCE,
+          wiki_context: [
+            {
+              topic_slug: "thoi-gio-lam-viec-va-nghi-hang-nam",
+              summary_excerpt:
+                "Thời giờ làm việc bình thường tối đa 8 giờ/ngày, 48 giờ/tuần theo Điều 105 Bộ luật Lao động 2019.",
+              source_version_ids: ["vn/luat/2019/45-2019-qh14"],
+            },
+          ],
+          warnings: [],
+        },
+        { "Cache-Control": "no-store" }
+      );
+      return;
+    }
+
+    // 3. Mock DOS Legal API: /api/law/catalog (q > 160 -> 400, degraded -> Cache-Control: no-store)
+    if (pathname === "/api/law/catalog" && method === "GET") {
+      const q = parsedUrl.searchParams.get("q") ?? "";
+      if (q.length > MAX_CATALOG_Q_LENGTH) {
+        writeJson(
+          res,
+          400,
+          {
+            error: {
+              code: "INVALID_QUERY_PARAM",
+              message: `Query parameter 'q' must not exceed ${MAX_CATALOG_Q_LENGTH} characters.`,
+            },
+          },
+          { "Cache-Control": "no-store" }
+        );
+        return;
+      }
+
+      const simulateDegraded =
+        parsedUrl.searchParams.get("simulate_degraded") === "1" ||
+        parsedUrl.searchParams.get("degraded") === "1" ||
+        q.toLowerCase().includes("degraded");
+
+      const docTypeFilter = parsedUrl.searchParams.get("doc_type");
+      const items = docTypeFilter
+        ? MOCK_CATALOG_ITEMS.filter((item) => item.doc_type === docTypeFilter)
+        : [...MOCK_CATALOG_ITEMS];
+
+      if (simulateDegraded) {
+        writeJson(
+          res,
+          200,
+          {
+            items,
+            total: items.length,
+            page: 1,
+            limit: 20,
+            degraded: true,
+            warnings: ["CATALOG_SEARCH_DEGRADED"],
+          },
+          { "Cache-Control": "no-store" }
+        );
+        return;
+      }
+
+      writeJson(
+        res,
+        200,
+        {
+          items,
+          total: items.length,
+          page: 1,
+          limit: 20,
+          degraded: false,
+          warnings: [],
+        },
+        { "Cache-Control": "public, max-age=60" }
+      );
+      return;
+    }
+
+    // 4. Mock DOS Legal API: /api/law/effectiveness (with VBHN badge)
+    if (pathname === "/api/law/effectiveness" && method === "GET") {
+      const docUri =
+        parsedUrl.searchParams.get("doc_uri") ?? "vn/vbhn/2023/15-vbhn-vpqh";
+      const asOfDate = parsedUrl.searchParams.get("as_of_date") ?? "2026-01-15";
+      const isVbhn = docUri.startsWith("vn/vbhn/");
+
+      writeJson(
+        res,
+        200,
+        {
+          doc_uri: docUri,
+          as_of_date: asOfDate,
+          status: "effective",
+          doc_type: isVbhn ? "vbhn" : "luat",
+          consolidation_type: isVbhn ? "vbhn" : null,
+          is_consolidated: isVbhn,
+          vbhn_badge: isVbhn
+            ? {
+                badge_code: "VBHN",
+                label_vi: "Văn bản hợp nhất (VBHN)",
+                label_en: "Consolidated Text (VBHN)",
+                non_normative_notice: true,
+                source_documents: [
+                  "vn/luat/2019/38-2019-qh14",
+                  "vn/luat/2022/03-2022-qh15",
+                ],
+              }
+            : null,
+          effective_from: isVbhn ? "2023-07-10" : "2021-01-01",
+          effective_to: null,
+        },
+        { "Cache-Control": "no-store" }
+      );
+      return;
+    }
+
+    // 5. Mock DOS Legal API: /api/law/templates & .docx download
+    if (pathname === "/api/law/templates" && method === "GET") {
+      writeJson(
+        res,
+        200,
+        {
+          items: MOCK_TEMPLATES,
+          total: MOCK_TEMPLATES.length,
+        },
+        { "Cache-Control": "no-store" }
+      );
+      return;
+    }
+
+    const templateDownloadMatch = pathname.match(
+      /^\/api\/law\/templates\/([a-z0-9-]+)\/download$/i
+    );
+    if (templateDownloadMatch && method === "GET") {
+      const templateId = templateDownloadMatch[1];
+      const template = MOCK_TEMPLATES.find((t) => t.id === templateId);
+      if (!template) {
+        writeJson(
+          res,
+          404,
+          { error: { code: "TEMPLATE_NOT_FOUND", message: "Template not found." } },
+          { "Cache-Control": "no-store" }
+        );
+        return;
+      }
+
+      const docxBuffer = buildMinimalDocxBuffer(template);
+      res.writeHead(200, {
+        ...SECURITY_HEADERS,
+        "Content-Type":
+          "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+        "Content-Disposition": `attachment; filename="${template.id}.docx"`,
+        "Content-Length": docxBuffer.length,
+        "Cache-Control": "no-store",
+      });
+      res.end(docxBuffer);
+      return;
+    }
+
+    // 6. Mock DOS Legal API: /api/law/webhooks/legal-watch (HMAC-SHA256 + replay cache)
+    if (pathname === "/api/law/webhooks/legal-watch" && method === "POST") {
+      const tsHeader = getSingleHeaderOrDuplicate(
+        req.rawHeaders,
+        "x-dos-legal-timestamp"
+      );
+      const deliveryHeader = getSingleHeaderOrDuplicate(
+        req.rawHeaders,
+        "x-dos-legal-delivery-id"
+      );
+      const sigHeader = getSingleHeaderOrDuplicate(
+        req.rawHeaders,
+        "x-dos-legal-signature"
+      );
+
+      if (
+        tsHeader.duplicate ||
+        deliveryHeader.duplicate ||
+        sigHeader.duplicate ||
+        !tsHeader.value ||
+        !deliveryHeader.value ||
+        !sigHeader.value
+      ) {
+        writeJson(
+          res,
+          401,
+          {
+            error: {
+              code: "WEBHOOK_SIGNATURE_INVALID",
+              message:
+                "Missing or duplicate required X-DOS-Legal-* webhook headers.",
+            },
+          },
+          { "Cache-Control": "no-store" }
+        );
+        return;
+      }
+
+      if (!UUID_RE.test(deliveryHeader.value)) {
+        writeJson(
+          res,
+          401,
+          {
+            error: {
+              code: "WEBHOOK_SIGNATURE_INVALID",
+              message: "X-DOS-Legal-Delivery-Id must be a valid UUID.",
+            },
+          },
+          { "Cache-Control": "no-store" }
+        );
+        return;
+      }
+
+      if (!POSITIVE_INT_RE.test(tsHeader.value)) {
+        writeJson(
+          res,
+          401,
+          {
+            error: {
+              code: "WEBHOOK_SIGNATURE_INVALID",
+              message:
+                "X-DOS-Legal-Timestamp must be a positive integer Unix epoch.",
+            },
+          },
+          { "Cache-Control": "no-store" }
+        );
+        return;
+      }
+
+      const timestamp = Number(tsHeader.value);
+      const currentTs = nowSeconds();
+      if (Math.abs(currentTs - timestamp) > replayWindowSeconds) {
+        writeJson(
+          res,
+          401,
+          {
+            error: {
+              code: "WEBHOOK_REPLAY_EXPIRED",
+              message: `X-DOS-Legal-Timestamp is outside the +-${replayWindowSeconds}s replay window.`,
+            },
+          },
+          { "Cache-Control": "no-store" }
+        );
+        return;
+      }
+
+      let rawBody;
+      try {
+        rawBody = await readRawBodyWithLimit(req, maxBodyBytes);
+      } catch (err) {
+        if (err?.code === "PAYLOAD_TOO_LARGE") {
+          writeJson(
+            res,
+            413,
+            {
+              error: {
+                code: "PAYLOAD_TOO_LARGE",
+                message: "Webhook body exceeds 1 MiB limit.",
+              },
+            },
+            { "Cache-Control": "no-store" }
+          );
+          return;
+        }
+        writeJson(
+          res,
+          400,
+          { error: { code: "BAD_REQUEST", message: "Unable to read webhook body." } },
+          { "Cache-Control": "no-store" }
+        );
+        return;
+      }
+
+      if (!SIGNATURE_RE.test(sigHeader.value)) {
+        writeJson(
+          res,
+          401,
+          {
+            error: {
+              code: "WEBHOOK_SIGNATURE_INVALID",
+              message: "Invalid X-DOS-Legal-Signature format.",
+            },
+          },
+          { "Cache-Control": "no-store" }
+        );
+        return;
+      }
+
+      const expectedSig = signLegalWatchWebhook({
+        secret: webhookSecret,
+        timestamp: tsHeader.value,
+        rawBody,
+      });
+      const providedBuf = Buffer.from(sigHeader.value, "utf8");
+      const expectedBuf = Buffer.from(expectedSig, "utf8");
+      if (
+        providedBuf.length !== expectedBuf.length ||
+        !timingSafeEqual(providedBuf, expectedBuf)
+      ) {
+        writeJson(
+          res,
+          401,
+          {
+            error: {
+              code: "WEBHOOK_SIGNATURE_INVALID",
+              message: "Webhook HMAC-SHA256 signature verification failed.",
+            },
+          },
+          { "Cache-Control": "no-store" }
+        );
+        return;
+      }
+
+      let eventPayload;
+      try {
+        eventPayload = JSON.parse(rawBody);
+      } catch {
+        writeJson(
+          res,
+          400,
+          { error: { code: "INVALID_JSON", message: "Webhook payload must be valid JSON." } },
+          { "Cache-Control": "no-store" }
+        );
+        return;
+      }
+
+      if (
+        !eventPayload ||
+        typeof eventPayload !== "object" ||
+        typeof eventPayload.event_type !== "string" ||
+        eventPayload.delivery_id !== deliveryHeader.value
+      ) {
+        writeJson(
+          res,
+          400,
+          {
+            error: {
+              code: "INVALID_WEBHOOK_PAYLOAD",
+              message:
+                "Webhook payload must include event_type and delivery_id matching X-DOS-Legal-Delivery-Id.",
+            },
+          },
+          { "Cache-Control": "no-store" }
+        );
+        return;
+      }
+
+      pruneExpiredReplayEntries(currentTs);
+      const deliveryId = deliveryHeader.value;
+      const existingExpiry = replayCache.get(deliveryId);
+      if (existingExpiry !== undefined && existingExpiry > currentTs) {
+        writeJson(
+          res,
+          200,
+          {
+            received: true,
+            duplicate: true,
+            delivery_id: deliveryId,
+            event_type: eventPayload.event_type,
+          },
+          {
+            "Cache-Control": "no-store",
+            "X-DOS-Demo-Replay-Hit": "true",
+          }
+        );
+        return;
+      }
+
+      evictReplayCapacity();
+      replayCache.set(
+        deliveryId,
+        Math.max(currentTs, timestamp) + replayWindowSeconds
+      );
+      writeJson(
+        res,
+        200,
+        {
+          received: true,
+          duplicate: false,
+          delivery_id: deliveryId,
+          event_type: eventPayload.event_type,
+        },
+        {
+          "Cache-Control": "no-store",
+          "X-DOS-Demo-Replay-Hit": "false",
+        }
+      );
+      return;
+    }
+
+    // 7. Unknown /api/* route
+    if (pathname.startsWith("/api/")) {
+      writeJson(
+        res,
+        404,
+        { error: { code: "NOT_FOUND", message: `Unknown API route: ${pathname}` } },
+        { "Cache-Control": "no-store" }
+      );
+      return;
+    }
+
+    // 8. Safe static preview of site/
+    if (method !== "GET" && method !== "HEAD") {
+      writeJson(res, 405, {
+        error: { code: "METHOD_NOT_ALLOWED", message: "Only GET and HEAD are allowed." },
+      });
+      return;
+    }
+
+    const staticResult = resolveSafeStaticPath(siteRoot, rawPathOnly);
+    if (staticResult.status !== 200) {
+      writeJson(
+        res,
+        staticResult.status,
+        {
+          error: {
+            code: staticResult.code,
+            message:
+              staticResult.status === 404
+                ? "Static asset not found."
+                : "Requested path rejected by static confinement policy.",
+          },
+        },
+        { "Cache-Control": "no-store" }
+      );
+      return;
+    }
+
+    const content = readFileSync(staticResult.filePath);
+    const ext = extname(staticResult.filePath).toLowerCase();
+    const contentType = MIME_TYPES[ext] ?? "application/octet-stream";
+
+    res.writeHead(200, {
+      ...SECURITY_HEADERS,
+      "Content-Type": contentType,
+      "Content-Length": content.length,
+      "Cache-Control": "no-cache",
+    });
+    if (method === "HEAD") {
+      res.end();
+      return;
+    }
+    res.end(content);
+  }
+
+  function start({ host = "127.0.0.1", port = 0 } = {}) {
+    return new Promise((resolvePromise, rejectPromise) => {
+      server.once("error", rejectPromise);
+      server.listen(port, host, () => {
+        server.off("error", rejectPromise);
+        const addr = server.address();
+        const actualPort = typeof addr === "object" && addr ? addr.port : port;
+        resolvePromise({
+          host,
+          port: actualPort,
+          baseUrl: `http://${host}:${actualPort}`,
+        });
+      });
+    });
+  }
+
+  function close() {
+    return new Promise((resolvePromise, rejectPromise) => {
+      if (!server.listening) {
+        resolvePromise();
+        return;
+      }
+      server.close((err) => {
+        if (err) rejectPromise(err);
+        else resolvePromise();
+      });
+    });
+  }
+
+  return { server, start, close, replayCache };
+}
+
+export async function startDemoServer(options = {}) {
+  const instance = createDemoServer(options);
+  const info = await instance.start({
+    host: options.host ?? "127.0.0.1",
+    port: options.port ?? 0,
+  });
+  return { ...instance, ...info };
+}
+
+// CLI entry point
+const isDirectRun =
+  process.argv[1] &&
+  resolve(process.argv[1]) === resolve(fileURLToPath(import.meta.url));
+
+if (isDirectRun) {
+  const port = Number.parseInt(process.env.PORT ?? "4173", 10);
+  const host = process.env.HOST ?? "127.0.0.1";
+  const running = await startDemoServer({ host, port });
+  console.log(
+    `[dos-law-demo-server] Listening on ${running.baseUrl} (offline static site/ + mock DOS Legal API)`
+  );
+
+  const shutdown = async () => {
+    await running.close();
+    process.exit(0);
+  };
+  process.once("SIGINT", shutdown);
+  process.once("SIGTERM", shutdown);
+}

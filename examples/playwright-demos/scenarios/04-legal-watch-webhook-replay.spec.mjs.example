@@ -1,0 +1,114 @@
+/**
+ * Scenario 04: Legal Watch Webhook HMAC-SHA256 & Replay Cache Walkthrough.
+ *
+ * Verifies tampered signature rejection (401), expired timestamp rejection
+ * (401), valid HMAC-SHA256 delivery acceptance (`duplicate: false`), and
+ * idempotent replay deduplication on `X-DOS-Legal-Delivery-Id` (`duplicate: true`).
+ */
+
+import { createHmac, randomUUID } from "node:crypto";
+import { expect, test } from "@playwright/test";
+
+const DEMO_BASE_URL = process.env.DEMO_BASE_URL ?? "http://127.0.0.1:4173";
+const DEMO_WEBHOOK_SECRET =
+  process.env.DEMO_WEBHOOK_SECRET ?? "dos-law-local-demo-webhook-secret-v1";
+
+function signPayload(secret, timestamp, rawBody) {
+  const digest = createHmac("sha256", secret)
+    .update(`${timestamp}.${rawBody}`, "utf8")
+    .digest("hex");
+  return `v1=${digest}`;
+}
+
+test.describe("04 - Legal Watch Webhook HMAC & Replay", () => {
+  test("verifies HMAC-SHA256 signature checks and Delivery-Id replay cache", async ({
+    request,
+  }) => {
+    const deliveryId = randomUUID();
+    const timestamp = String(Math.floor(Date.now() / 1000));
+    const rawBody = JSON.stringify({
+      event_type: "legal.obligation.impacted",
+      delivery_id: deliveryId,
+      occurred_at: new Date().toISOString(),
+      doc_uri: "vn/luat/2019/45-2019-qh14",
+      node_uri: "vn/luat/2019/45-2019-qh14/art-105",
+      doc_number: "45/2019/QH14",
+      domains: ["labor"],
+      effective_from: "2026-01-01",
+      affected_entity_profiles: ["vn-enterprise-standard"],
+      gold_verified: true,
+    });
+    const signature = signPayload(DEMO_WEBHOOK_SECRET, timestamp, rawBody);
+
+    // 1. Tampered signature -> 401
+    const badSigRes = await request.post(
+      `${DEMO_BASE_URL}/api/law/webhooks/legal-watch`,
+      {
+        headers: {
+          "Content-Type": "application/json",
+          "X-DOS-Legal-Timestamp": timestamp,
+          "X-DOS-Legal-Delivery-Id": deliveryId,
+          "X-DOS-Legal-Signature": `v1=${"0".repeat(64)}`,
+        },
+        data: rawBody,
+      }
+    );
+    expect(badSigRes.status()).toBe(401);
+
+    // 2. Expired timestamp (> +-300s) -> 401 WEBHOOK_REPLAY_EXPIRED
+    const expiredTs = String(Math.floor(Date.now() / 1000) - 600);
+    const expiredSig = signPayload(DEMO_WEBHOOK_SECRET, expiredTs, rawBody);
+    const expiredRes = await request.post(
+      `${DEMO_BASE_URL}/api/law/webhooks/legal-watch`,
+      {
+        headers: {
+          "Content-Type": "application/json",
+          "X-DOS-Legal-Timestamp": expiredTs,
+          "X-DOS-Legal-Delivery-Id": deliveryId,
+          "X-DOS-Legal-Signature": expiredSig,
+        },
+        data: rawBody,
+      }
+    );
+    expect(expiredRes.status()).toBe(401);
+    const expiredData = await expiredRes.json();
+    expect(expiredData.error?.code).toBe("WEBHOOK_REPLAY_EXPIRED");
+
+    // 3. Valid delivery -> 200 (duplicate: false)
+    const firstRes = await request.post(
+      `${DEMO_BASE_URL}/api/law/webhooks/legal-watch`,
+      {
+        headers: {
+          "Content-Type": "application/json",
+          "X-DOS-Legal-Timestamp": timestamp,
+          "X-DOS-Legal-Delivery-Id": deliveryId,
+          "X-DOS-Legal-Signature": signature,
+        },
+        data: rawBody,
+      }
+    );
+    expect(firstRes.status()).toBe(200);
+    const firstData = await firstRes.json();
+    expect(firstData.received).toBe(true);
+    expect(firstData.duplicate).toBe(false);
+
+    // 3. Replay of same Delivery-Id -> 200 (duplicate: true)
+    const replayRes = await request.post(
+      `${DEMO_BASE_URL}/api/law/webhooks/legal-watch`,
+      {
+        headers: {
+          "Content-Type": "application/json",
+          "X-DOS-Legal-Timestamp": timestamp,
+          "X-DOS-Legal-Delivery-Id": deliveryId,
+          "X-DOS-Legal-Signature": signature,
+        },
+        data: rawBody,
+      }
+    );
+    expect(replayRes.status()).toBe(200);
+    const replayData = await replayRes.json();
+    expect(replayData.received).toBe(true);
+    expect(replayData.duplicate).toBe(true);
+    expect(replayRes.headers()["x-dos-demo-replay-hit"]).toBe("true");
+  });
+});

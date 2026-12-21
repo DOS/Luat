@@ -1,0 +1,47 @@
+/**
+ * Scenario 02: Legal Search EvidencePack & Catalog Degraded Mode Walkthrough.
+ *
+ * Demonstrates searching Vietnamese legal provisions, handling the canonical
+ * `q > 160` validation guardrail (400 + Cache-Control: no-store), and rendering
+ * a degraded catalog response (`degraded: true` + `Cache-Control: no-store`).
+ */
+
+import { expect, test } from "@playwright/test";
+
+const DEMO_BASE_URL = process.env.DEMO_BASE_URL ?? "http://127.0.0.1:4173";
+
+test.describe("02 - Legal Search & Catalog Degraded Mode", () => {
+  test("verifies EvidencePack search, q > 160 guardrail, and degraded no-store", async ({
+    request,
+  }) => {
+    // 1. Canonical EvidencePack search
+    const searchRes = await request.get(
+      `${DEMO_BASE_URL}/api/law/search?q=${encodeURIComponent("thoi gio lam viec")}`
+    );
+    expect(searchRes.status()).toBe(200);
+    const searchData = await searchRes.json();
+    expect(searchData.answer_mode).toBe("evidence_pack");
+    expect(searchData.evidence.length).toBeGreaterThan(0);
+    expect(searchData.evidence[0].node_uri).toMatch(/^vn\/luat\/2019\//);
+
+    // 2. Catalog q > 160 chars rejected with 400 + Cache-Control: no-store
+    const oversizedQ = "x".repeat(161);
+    const invalidRes = await request.get(
+      `${DEMO_BASE_URL}/api/law/catalog?q=${oversizedQ}`
+    );
+    expect(invalidRes.status()).toBe(400);
+    expect(invalidRes.headers()["cache-control"]).toBe("no-store");
+    const invalidData = await invalidRes.json();
+    expect(invalidData.error?.code).toBe("INVALID_QUERY_PARAM");
+
+    // 3. Degraded catalog response carries degraded: true + Cache-Control: no-store
+    const degradedRes = await request.get(
+      `${DEMO_BASE_URL}/api/law/catalog?q=lao+dong&simulate_degraded=1`
+    );
+    expect(degradedRes.status()).toBe(200);
+    expect(degradedRes.headers()["cache-control"]).toBe("no-store");
+    const degradedData = await degradedRes.json();
+    expect(degradedData.degraded).toBe(true);
+    expect(degradedData.warnings).toContain("CATALOG_SEARCH_DEGRADED");
+  });
+});
