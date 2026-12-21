@@ -1293,3 +1293,208 @@ WebhookEvent = (
     | BusinessRiskDetectedWebhookEvent
     | BusinessStatusChangedWebhookEvent
 )
+
+
+# ============================================================================
+# HS Code & FTA Tariff Contracts (DOS/DOS.AI#11576)
+# ============================================================================
+
+HsTariffRegime = Literal[
+    "MFN",
+    "NORMAL",
+    "EXPORT",
+    "VAT",
+    "SCT",
+    "ATIGA",
+    "ACFTA",
+    "AJCEP",
+    "VJEPA",
+    "AKFTA",
+    "AANZFTA",
+    "AIFTA",
+    "VKFTA",
+    "VCFTA",
+    "VN_EAEU",
+    "CPTPP",
+    "EVFTA",
+    "UKVFTA",
+    "RCEP",
+    "AHKFTA",
+    "VIFTA",
+]
+
+HS_TARIFF_REGIMES: tuple[HsTariffRegime, ...] = (
+    "MFN",
+    "NORMAL",
+    "EXPORT",
+    "VAT",
+    "SCT",
+    "ATIGA",
+    "ACFTA",
+    "AJCEP",
+    "VJEPA",
+    "AKFTA",
+    "AANZFTA",
+    "AIFTA",
+    "VKFTA",
+    "VCFTA",
+    "VN_EAEU",
+    "CPTPP",
+    "EVFTA",
+    "UKVFTA",
+    "RCEP",
+    "AHKFTA",
+    "VIFTA",
+)
+
+HsFtaRegime = Literal[
+    "ATIGA",
+    "ACFTA",
+    "AJCEP",
+    "VJEPA",
+    "AKFTA",
+    "AANZFTA",
+    "AIFTA",
+    "VKFTA",
+    "VCFTA",
+    "VN_EAEU",
+    "CPTPP",
+    "EVFTA",
+    "UKVFTA",
+    "RCEP",
+    "AHKFTA",
+    "VIFTA",
+]
+
+HS_FTA_REGIMES: tuple[HsFtaRegime, ...] = (
+    "ATIGA",
+    "ACFTA",
+    "AJCEP",
+    "VJEPA",
+    "AKFTA",
+    "AANZFTA",
+    "AIFTA",
+    "VKFTA",
+    "VCFTA",
+    "VN_EAEU",
+    "CPTPP",
+    "EVFTA",
+    "UKVFTA",
+    "RCEP",
+    "AHKFTA",
+    "VIFTA",
+)
+
+HsCodeLevel = Literal[2, 4, 6, 8]
+
+HS_CODE_LEVELS: tuple[HsCodeLevel, ...] = (2, 4, 6, 8)
+
+HsTariffCurrency = Literal["VND", "USD"]
+
+HS_TARIFF_CURRENCIES: tuple[HsTariffCurrency, ...] = ("VND", "USD")
+
+
+class HsCodeSummary(TypedDict):
+    code: str
+    code_formatted: str
+    parent_code: str | None
+    level: HsCodeLevel
+    chapter: str
+    description_vi: str
+    description_en: str | None
+    unit_vi: str | None
+    unit_en: str | None
+    source_doc_uri: str | None
+    source_url: str | None
+    valid_range: list[str | None]
+    mfn_rate_pct: NotRequired[int | float | None]
+    mfn_rate_text: NotRequired[str | None]
+    best_fta_regime: NotRequired[HsTariffRegime | None]
+    best_fta_rate_pct: NotRequired[int | float | None]
+    best_fta_rate_text: NotRequired[str | None]
+    best_fta_co_form: NotRequired[str | None]
+    updated_at: str
+
+
+class HsTariffRate(TypedDict):
+    id: str
+    hs_code: str
+    regime: HsTariffRegime
+    rate_pct: int | float | None
+    rate_text: str
+    in_quota_rate_pct: int | float | None
+    out_quota_rate_pct: int | float | None
+    co_form: str | None
+    source_doc_uri: str | None
+    source_url: str | None
+    notes: str | None
+    effective_year: int | None
+    is_overlay: NotRequired[bool]
+    valid_range: list[str | None]
+    updated_at: str
+
+
+class HsCodeBreadcrumbItem(TypedDict):
+    code: str
+    code_formatted: str
+    level: HsCodeLevel
+    description_vi: str
+    description_en: str | None
+
+
+class HsCodeDetail(HsCodeSummary):
+    as_of: NotRequired[str]
+    breadcrumb: list[HsCodeBreadcrumbItem]
+    children: list[HsCodeSummary]
+    rates: list[HsTariffRate]
+    best_preferential_rate: NotRequired[HsTariffRate | None]
+
+
+class HsCodeSearchResponse(TypedDict):
+    items: list[HsCodeSummary]
+    total: int
+    page: int
+    limit: int
+    as_of: str | None
+
+
+class HsTariffCalculateRequest(TypedDict):
+    hs_code: str
+    cif_value: int | float
+    currency: NotRequired[HsTariffCurrency]
+    exchange_rate_vnd: NotRequired[int | float]
+    regime: NotRequired[HsTariffRegime]
+    vat_rate_pct: NotRequired[int | float]
+    sct_rate_pct: NotRequired[int | float]
+    as_of: NotRequired[str]
+
+
+class HsTariffCalculateResponse(TypedDict):
+    hs_code: str
+    code_formatted: str
+    description_vi: str
+    regime: HsTariffRegime
+    co_form: str | None
+    as_of: str
+    cif_value: int | float
+    currency: HsTariffCurrency
+    exchange_rate_vnd: int | float | None
+    cif_value_vnd: int | float
+    import_duty_rate_pct: int | float | None
+    import_duty_rate_text: str
+    import_duty_vnd: int | float
+    sct_rate_pct: int | float | None
+    sct_vnd: int | float
+    vat_rate_pct: int | float | None
+    vat_rate_text: str
+    vat_vnd: int | float
+    total_tax_vnd: int | float
+    landed_cost_vnd: int | float
+    source_doc_uri: str | None
+    notes: str | None
+
+
+class SearchHsCodesMcpOutput(TypedDict):
+    items: list[HsCodeSummary]
+    total: int
+    as_of: str | None

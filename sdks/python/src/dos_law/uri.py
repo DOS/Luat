@@ -6,7 +6,7 @@ import urllib.parse
 from dataclasses import dataclass
 from typing import Literal, Sequence
 
-from .types import LegalDocType, NodeType
+from .types import HS_FTA_REGIMES, LegalDocType, NodeType
 
 LEGAL_DOC_TYPES: tuple[LegalDocType, ...] = (
     "hp",
@@ -76,6 +76,13 @@ _OFFICIAL_GOV_DOWNLOAD_HOST_RE = re.compile(
 _ASCII_CONTROL_RE = re.compile(r"[\x00-\x1f\x7f]")
 _CONTROL_OR_WHITESPACE_RE = re.compile(r"[\x00-\x1f\x7f\s]")
 _MAX_DOWNLOAD_URL_LENGTH = 2048
+_HS_FTA_REGIME_SET = frozenset(HS_FTA_REGIMES)
+_HS_CODE_NORMALIZED_RE = re.compile(
+    r"\A(?:[0-9]{2}|[0-9]{4}|[0-9]{6}|[0-9]{8})\Z", re.ASCII
+)
+_HS_CODE_INPUT_RE = re.compile(r"\A[0-9. ]+\Z", re.ASCII)
+_HS_CODE_SEP_RE = re.compile(r"[. ]+", re.ASCII)
+_HS_CHAPTER_RE = re.compile(r"\A[0-9]{2}\Z", re.ASCII)
 
 
 @dataclass(frozen=True)
@@ -289,3 +296,62 @@ def sanitize_official_gov_download_url(raw: str | None) -> str | None:
     if not _OFFICIAL_GOV_DOWNLOAD_HOST_RE.fullmatch(hostname):
         return None
     return trimmed
+
+
+def is_hs_fta_regime(regime: str) -> bool:
+    if not isinstance(regime, str):
+        return False
+    return regime in _HS_FTA_REGIME_SET
+
+
+def normalize_hs_code_input(raw: str) -> str | None:
+    if not isinstance(raw, str):
+        return None
+    if _ASCII_CONTROL_RE.search(raw):
+        return None
+    trimmed = raw.strip()
+    if not trimmed or len(trimmed) > 32 or ".." in trimmed:
+        return None
+    if not _HS_CODE_INPUT_RE.fullmatch(trimmed):
+        return None
+    digits = _HS_CODE_SEP_RE.sub("", trimmed)
+    return digits if _HS_CODE_NORMALIZED_RE.fullmatch(digits) else None
+
+
+def is_valid_hs_code(raw: str) -> bool:
+    return normalize_hs_code_input(raw) is not None
+
+
+def is_valid_hs_chapter(raw: str) -> bool:
+    if not isinstance(raw, str) or _ASCII_CONTROL_RE.search(raw):
+        return False
+    return bool(_HS_CHAPTER_RE.fullmatch(raw.strip()))
+
+
+def is_safe_hs_source_url(raw: str) -> bool:
+    if not isinstance(raw, str):
+        return False
+    if _ASCII_CONTROL_RE.search(raw):
+        return False
+    trimmed = raw.strip()
+    if not trimmed or len(trimmed) > _MAX_DOWNLOAD_URL_LENGTH:
+        return False
+    if _CONTROL_OR_WHITESPACE_RE.search(trimmed):
+        return False
+    if not trimmed.startswith("https://"):
+        return False
+    try:
+        parsed = urllib.parse.urlsplit(trimmed)
+        _ = parsed.port
+    except ValueError:
+        return False
+    if parsed.scheme != "https":
+        return False
+    if parsed.username is not None or parsed.password is not None:
+        return False
+    if "@" in parsed.netloc or "\\" in parsed.netloc:
+        return False
+    hostname = parsed.hostname
+    if not hostname or len(hostname) > 253:
+        return False
+    return True

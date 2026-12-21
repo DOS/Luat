@@ -48,6 +48,15 @@ from .types import (
     EvidencePack,
     FeedbackCategory,
     FeedbackSubmissionReceipt,
+    HS_CODE_LEVELS,
+    HS_TARIFF_CURRENCIES,
+    HS_TARIFF_REGIMES,
+    HsCodeDetail,
+    HsCodeLevel,
+    HsCodeSearchResponse,
+    HsTariffCalculateResponse,
+    HsTariffCurrency,
+    HsTariffRegime,
     ImpactLevel,
     InvoiceType,
     JurisdictionScope,
@@ -72,8 +81,10 @@ from .uri import (
     is_valid_case_law_slug,
     is_valid_curated_template_id,
     is_valid_document_uri,
+    is_valid_hs_chapter,
     is_valid_node_uri,
     is_valid_template_id,
+    normalize_hs_code_input,
 )
 
 
@@ -287,6 +298,228 @@ _CASE_LAW_DOMAIN_SET = frozenset(CASE_LAW_DOMAINS)
 _CASE_LAW_STATUS_SET = frozenset(CASE_LAW_STATUSES)
 _TEMPLATE_SOURCE_FILTER_SET = frozenset(TEMPLATE_SOURCE_FILTERS)
 _TEMPLATE_STATUS_FILTER_SET = frozenset(TEMPLATE_STATUS_FILTERS)
+_HS_TARIFF_REGIME_SET = frozenset(HS_TARIFF_REGIMES)
+_HS_CODE_LEVEL_SET = frozenset(HS_CODE_LEVELS)
+_HS_TARIFF_CURRENCY_SET = frozenset(HS_TARIFF_CURRENCIES)
+
+
+def _validate_hs_code(code: str, *, field_name: str = "code") -> str:
+    normalized = normalize_hs_code_input(code)
+    if normalized is None:
+        raise ValueError(
+            f"{field_name} must be a valid 2, 4, 6, or 8 ASCII-digit HS code."
+        )
+    return normalized
+
+
+def _validate_hs_regime(regime: str, *, field_name: str = "regime") -> str:
+    if not isinstance(regime, str) or regime.strip() not in _HS_TARIFF_REGIME_SET:
+        raise ValueError(
+            f"{field_name} must be one of: {', '.join(HS_TARIFF_REGIMES)}."
+        )
+    return regime.strip()
+
+
+def _validate_bounded_number(
+    value: int | float,
+    *,
+    field_name: str,
+    minimum: float,
+    maximum: float,
+    strict_min: bool = False,
+) -> int | float:
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        raise ValueError(f"{field_name} must be a finite number.")
+    try:
+        is_finite = math.isfinite(value)
+    except OverflowError as exc:
+        raise ValueError(f"{field_name} must be a finite number.") from exc
+    if not is_finite:
+        raise ValueError(f"{field_name} must be a finite number.")
+    if strict_min:
+        if value <= minimum or value > maximum:
+            raise ValueError(
+                f"{field_name} must be greater than {minimum} and at most {maximum}."
+            )
+    else:
+        if value < minimum or value > maximum:
+            raise ValueError(
+                f"{field_name} must be between {minimum} and {maximum}."
+            )
+    return value
+
+
+def _build_hs_code_search_params(
+    *,
+    q: str | None = None,
+    chapter: str | None = None,
+    level: int | None = None,
+    regime: str | None = None,
+    as_of: str | None = None,
+    page: int | None = None,
+    limit: int | None = None,
+) -> dict[str, Any]:
+    """Build and validate query parameters for GET /hs-codes."""
+    params: dict[str, Any] = {}
+    if q is not None:
+        if not isinstance(q, str):
+            raise ValueError("q must be a string.")
+        cleaned_q = q.strip()
+        if len(cleaned_q) < 1 or len(cleaned_q) > 200:
+            raise ValueError("q must be between 1 and 200 characters after trimming.")
+        params["q"] = cleaned_q
+    if chapter is not None:
+        if not is_valid_hs_chapter(chapter):
+            raise ValueError("chapter must be exactly 2 ASCII digits.")
+        params["chapter"] = chapter.strip()
+    if level is not None:
+        if (
+            isinstance(level, bool)
+            or not isinstance(level, int)
+            or level not in _HS_CODE_LEVEL_SET
+        ):
+            raise ValueError("level must be one of: 2, 4, 6, 8.")
+        params["level"] = level
+    if regime is not None:
+        params["regime"] = _validate_hs_regime(regime, field_name="regime")
+    if as_of is not None:
+        params["as_of"] = _validate_iso_date(as_of, field_name="as_of")
+    if page is not None:
+        if (
+            isinstance(page, bool)
+            or not isinstance(page, int)
+            or page < 1
+            or page > 200
+        ):
+            raise ValueError("page must be an integer between 1 and 200.")
+        params["page"] = page
+    if limit is not None:
+        if (
+            isinstance(limit, bool)
+            or not isinstance(limit, int)
+            or limit < 1
+            or limit > 50
+        ):
+            raise ValueError("limit must be an integer between 1 and 50.")
+        params["limit"] = limit
+    return params
+
+
+def _build_hs_code_detail_query(
+    *,
+    regime: str | None = None,
+    as_of: str | None = None,
+) -> dict[str, Any]:
+    params: dict[str, Any] = {}
+    if regime is not None:
+        params["regime"] = _validate_hs_regime(regime, field_name="regime")
+    if as_of is not None:
+        params["as_of"] = _validate_iso_date(as_of, field_name="as_of")
+    return params
+
+
+def _build_hs_tariff_calculate_payload(
+    *,
+    hs_code: str,
+    cif_value: float | int,
+    currency: str = "VND",
+    exchange_rate_vnd: float | int | None = None,
+    regime: str = "MFN",
+    vat_rate_pct: float | int | None = None,
+    sct_rate_pct: float | int | None = None,
+    as_of: str | None = None,
+) -> dict[str, Any]:
+    """Build and validate JSON body for POST /hs-codes/calculate."""
+    normalized_code = _validate_hs_code(hs_code, field_name="hs_code")
+    validated_cif = _validate_bounded_number(
+        cif_value,
+        field_name="cif_value",
+        minimum=0,
+        maximum=1e15,
+        strict_min=True,
+    )
+    if (
+        not isinstance(currency, str)
+        or currency.strip() not in _HS_TARIFF_CURRENCY_SET
+    ):
+        raise ValueError(
+            f"currency must be one of: {', '.join(HS_TARIFF_CURRENCIES)}."
+        )
+    cleaned_currency = currency.strip()
+    if cleaned_currency == "USD" and exchange_rate_vnd is None:
+        raise ValueError("exchange_rate_vnd is required when currency is USD.")
+    validated_regime = _validate_hs_regime(regime, field_name="regime")
+
+    payload: dict[str, Any] = {
+        "hs_code": normalized_code,
+        "cif_value": validated_cif,
+        "currency": cleaned_currency,
+        "regime": validated_regime,
+    }
+    if exchange_rate_vnd is not None:
+        payload["exchange_rate_vnd"] = _validate_bounded_number(
+            exchange_rate_vnd,
+            field_name="exchange_rate_vnd",
+            minimum=0,
+            maximum=1e9,
+            strict_min=True,
+        )
+    if vat_rate_pct is not None:
+        payload["vat_rate_pct"] = _validate_bounded_number(
+            vat_rate_pct,
+            field_name="vat_rate_pct",
+            minimum=0,
+            maximum=100,
+            strict_min=False,
+        )
+    if sct_rate_pct is not None:
+        payload["sct_rate_pct"] = _validate_bounded_number(
+            sct_rate_pct,
+            field_name="sct_rate_pct",
+            minimum=0,
+            maximum=500,
+            strict_min=False,
+        )
+    if as_of is not None:
+        payload["as_of"] = _validate_iso_date(as_of, field_name="as_of")
+    return payload
+
+
+def _build_hs_code_mcp_search_args(
+    query: str,
+    *,
+    chapter: str | None = None,
+    level: int | None = None,
+    regime: str | None = None,
+    as_of: str | None = None,
+    limit: int | None = None,
+) -> dict[str, Any]:
+    if not isinstance(query, str):
+        raise ValueError("query must be a string.")
+    cleaned_query = query.strip()
+    if len(cleaned_query) < 1 or len(cleaned_query) > 200:
+        raise ValueError("query must be between 1 and 200 characters after trimming.")
+    args = _build_hs_code_search_params(
+        chapter=chapter,
+        level=level,
+        regime=regime,
+        as_of=as_of,
+        limit=limit,
+    )
+    args["query"] = cleaned_query
+    return args
+
+
+def _build_hs_tariff_mcp_get_args(
+    hs_code: str,
+    *,
+    regime: str | None = None,
+    as_of: str | None = None,
+) -> dict[str, Any]:
+    normalized_code = _validate_hs_code(hs_code, field_name="hs_code")
+    args = _build_hs_code_detail_query(regime=regime, as_of=as_of)
+    args["hs_code"] = normalized_code
+    return args
 
 
 def _validate_case_law_slug(slug: str) -> str:
@@ -1319,6 +1552,78 @@ class DosLawClient:
         )
         return self._request(
             "POST", "/risk/corrections", body=payload, retryable=False
+        )
+
+    def search_hs_codes(
+        self,
+        *,
+        q: str | None = None,
+        chapter: str | None = None,
+        level: HsCodeLevel | int | None = None,
+        regime: HsTariffRegime | str | None = None,
+        as_of: str | None = None,
+        page: int | None = None,
+        limit: int | None = None,
+    ) -> HsCodeSearchResponse:
+        query = _build_hs_code_search_params(
+            q=q,
+            chapter=chapter,
+            level=level,
+            regime=regime,
+            as_of=as_of,
+            page=page,
+            limit=limit,
+        )
+        return self._request(
+            "GET",
+            "/hs-codes",
+            query=query or None,
+            retryable=True,
+        )
+
+    def get_hs_code_detail(
+        self,
+        code: str,
+        *,
+        regime: HsTariffRegime | str | None = None,
+        as_of: str | None = None,
+    ) -> HsCodeDetail:
+        normalized_code = _validate_hs_code(code, field_name="code")
+        query = _build_hs_code_detail_query(regime=regime, as_of=as_of)
+        return self._request(
+            "GET",
+            f"/hs-codes/{normalized_code}",
+            query=query or None,
+            retryable=True,
+        )
+
+    def calculate_hs_tariff(
+        self,
+        *,
+        hs_code: str,
+        cif_value: float | int,
+        currency: HsTariffCurrency | str = "VND",
+        exchange_rate_vnd: float | int | None = None,
+        regime: HsTariffRegime | str = "MFN",
+        vat_rate_pct: float | int | None = None,
+        sct_rate_pct: float | int | None = None,
+        as_of: str | None = None,
+    ) -> HsTariffCalculateResponse:
+        payload = _build_hs_tariff_calculate_payload(
+            hs_code=hs_code,
+            cif_value=cif_value,
+            currency=currency,
+            exchange_rate_vnd=exchange_rate_vnd,
+            regime=regime,
+            vat_rate_pct=vat_rate_pct,
+            sct_rate_pct=sct_rate_pct,
+            as_of=as_of,
+        )
+        return self._request(
+            "POST",
+            "/hs-codes/calculate",
+            body=payload,
+            retryable=True,
         )
 
     def get_openapi_spec(self) -> dict[str, Any]:
