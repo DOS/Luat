@@ -1,0 +1,23 @@
+name: dos_law_flutter_starter
+description: >-
+  Zero-external-dependency Dart 3 and Flutter mobile starter for the DOS Legal
+  API using the mobile BFF security pattern or unauthenticated Free-tier endpoints.
+version: 0.31.0
+publish_to: none
+
+environment:
+  sdk: '>=3.3.0 <4.0.0'
+
+# Intentionally zero mandatory external dependencies so `dart analyze` and
+# `dart run test/law_mobile_client_test.dart` work 100% offline in CI without
+# `dart pub get`, `.dart_tool/`, or `pubspec.lock`.
+#
+# When copying into a Flutter app, uncomment the Flutter dependencies below:
+# dependencies:
+#   flutter:
+#     sdk: flutter
+#   url_launcher: ^6.3.0
+#
+# dev_dependencies:
+#   flutter_test:
+#     sdk: flutter

@@ -1,0 +1,434 @@
+// Drop-in Flutter Material 3 Legal Search & Compliance Screen example.
+// Copy to `lib/screens/legal_search_page.dart` inside your Flutter project.
+//
+// Features demonstrated:
+// - Material 3 SearchBar + SegmentedButton for 5 mobile-safe legal ops
+// - Pre-HTTP validation (catalog `q` 1..160, canonical ELI/AKN URI)
+// - VBHN editorial consolidation chip (`isConsolidatedVbhn`)
+// - Degraded catalog warning banner (`CatalogBrowseResult.degraded == true`)
+// - Án lệ TANDTC cards with fail-closed `https://anle.toaan.gov.vn/` launch guard
+// - Legal template cards with validated `.docx` export URL guard
+
+import 'package:dos_law_flutter_starter/dos_law_mobile_client.dart';
+import 'package:flutter/material.dart';
+// Uncomment after adding `url_launcher` to pubspec.yaml:
+// import 'package:url_launcher/url_launcher.dart';
+
+enum _LegalTab {
+  search,
+  catalog,
+  effectiveness,
+  precedents,
+  templates,
+}
+
+class LegalSearchPage extends StatefulWidget {
+  const LegalSearchPage({
+    required this.client,
+    super.key,
+  });
+
+  final DosLawMobileClient client;
+
+  @override
+  State<LegalSearchPage> createState() => _LegalSearchPageState();
+}
+
+class _LegalSearchPageState extends State<LegalSearchPage> {
+  final TextEditingController _queryController = TextEditingController();
+  _LegalTab _activeTab = _LegalTab.search;
+  bool _loading = false;
+  String? _errorMessage;
+
+  EvidencePack? _evidencePack;
+  CatalogBrowseResult? _catalogResult;
+  EffectivenessResult? _effectivenessResult;
+  PrecedentSearchResult? _precedentResult;
+  TemplateListResult? _templateResult;
+
+  @override
+  void dispose() {
+    _queryController.dispose();
+    super.dispose();
+  }
+
+  Future<void> _submit() async {
+    final input = _queryController.text.trim();
+    setState(() {
+      _loading = true;
+      _errorMessage = null;
+    });
+
+    try {
+      switch (_activeTab) {
+        case _LegalTab.search:
+          final pack = await widget.client.searchLaws(
+            query: input,
+            limit: 10,
+          );
+          if (!mounted) return;
+          setState(() => _evidencePack = pack);
+        case _LegalTab.catalog:
+          final catalog = await widget.client.browseCatalog(
+            q: input.isEmpty ? null : input,
+            limit: 20,
+          );
+          if (!mounted) return;
+          setState(() => _catalogResult = catalog);
+        case _LegalTab.effectiveness:
+          final eff = await widget.client.checkEffectiveness(
+            uri: input,
+          );
+          if (!mounted) return;
+          setState(() => _effectivenessResult = eff);
+        case _LegalTab.precedents:
+          final precedents = await widget.client.searchPrecedents(
+            q: input.isEmpty ? null : input,
+            limit: 10,
+          );
+          if (!mounted) return;
+          setState(() => _precedentResult = precedents);
+        case _LegalTab.templates:
+          final templates = await widget.client.listTemplates(
+            q: input.isEmpty ? null : input,
+            docxOnly: true,
+            limit: 10,
+          );
+          if (!mounted) return;
+          setState(() => _templateResult = templates);
+      }
+    } on ArgumentError catch (err) {
+      if (!mounted) return;
+      setState(() => _errorMessage = 'Dữ liệu đầu vào không hợp lệ: ${err.message}');
+    } on MobileSecurityException catch (err) {
+      if (!mounted) return;
+      setState(() => _errorMessage = 'Chặn bảo mật di động: ${err.message}');
+    } on DosLawApiException catch (err) {
+      if (!mounted) return;
+      setState(() => _errorMessage = 'Lỗi API (${err.statusCode}): ${err.message}');
+    } finally {
+      if (mounted) {
+        setState(() => _loading = false);
+      }
+    }
+  }
+
+  Future<void> _openSafeAnleUrl(String? rawUrl) async {
+    if (!isAllowedAnlePortalUrl(rawUrl)) {
+      _showSnackBar('Chỉ cho phép mở liên kết chính thức từ $anleSourceUrlPrefix');
+      return;
+    }
+    final safeUri = validateAnlePortalUrl(rawUrl!);
+    // Replace with `await launchUrl(safeUri, mode: LaunchMode.externalApplication);`
+    _showSnackBar('Liên kết Án lệ hợp lệ: $safeUri');
+  }
+
+  Future<void> _exportSafeDocx(LegalTemplateSummary template) async {
+    final url = template.docxExportUrl;
+    if (!template.supportsDocxExport ||
+        !isValidDocxExportUrl(url, allowedBaseUri: widget.client.baseUri)) {
+      _showSnackBar('Biểu mẫu này không có liên kết xuất .docx hợp lệ.');
+      return;
+    }
+    // Replace with authenticated BFF download / `launchUrl(Uri.parse(url!))`
+    _showSnackBar('Sẵn sàng tải .docx: $url');
+  }
+
+  void _showSnackBar(String text) {
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(content: Text(text)),
+    );
+  }
+
+  String _hintForTab(_LegalTab tab) {
+    switch (tab) {
+      case _LegalTab.search:
+        return 'Ví dụ: hóa đơn điện tử nghị định 123';
+      case _LegalTab.catalog:
+        return 'Từ khóa danh mục (tối đa $catalogQueryMaxLength ký tự)';
+      case _LegalTab.effectiveness:
+        return 'URI chuẩn ELI/AKN (vd: vn/nd/2020/123-nd-cp)';
+      case _LegalTab.precedents:
+        return 'Tìm Án lệ TANDTC (vd: hợp đồng chuyển nhượng)';
+      case _LegalTab.templates:
+        return 'Tìm biểu mẫu hợp đồng .docx (vd: lao động)';
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final colorScheme = Theme.of(context).colorScheme;
+    return Scaffold(
+      appBar: AppBar(
+        title: const Text('Tra cứu Pháp luật Việt Nam'),
+      ),
+      body: SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.all(16),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: <Widget>[
+              SingleChildScrollView(
+                scrollDirection: Axis.horizontal,
+                child: SegmentedButton<_LegalTab>(
+                  segments: const <ButtonSegment<_LegalTab>>[
+                    ButtonSegment<_LegalTab>(
+                      value: _LegalTab.search,
+                      label: Text('Tra cứu'),
+                    ),
+                    ButtonSegment<_LegalTab>(
+                      value: _LegalTab.catalog,
+                      label: Text('Danh mục'),
+                    ),
+                    ButtonSegment<_LegalTab>(
+                      value: _LegalTab.effectiveness,
+                      label: Text('Hiệu lực'),
+                    ),
+                    ButtonSegment<_LegalTab>(
+                      value: _LegalTab.precedents,
+                      label: Text('Án lệ'),
+                    ),
+                    ButtonSegment<_LegalTab>(
+                      value: _LegalTab.templates,
+                      label: Text('Biểu mẫu .docx'),
+                    ),
+                  ],
+                  selected: <_LegalTab>{_activeTab},
+                  onSelectionChanged: (Set<_LegalTab> next) {
+                    setState(() {
+                      _activeTab = next.first;
+                      _errorMessage = null;
+                    });
+                  },
+                ),
+              ),
+              const SizedBox(height: 12),
+              Row(
+                children: <Widget>[
+                  Expanded(
+                    child: TextField(
+                      controller: _queryController,
+                      maxLength: _activeTab == _LegalTab.catalog
+                          ? catalogQueryMaxLength
+                          : null,
+                      decoration: InputDecoration(
+                        hintText: _hintForTab(_activeTab),
+                        border: const OutlineInputBorder(),
+                        prefixIcon: const Icon(Icons.search),
+                      ),
+                      onSubmitted: (_) => _submit(),
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  FilledButton(
+                    onPressed: _loading ? null : _submit,
+                    child: const Text('Tìm'),
+                  ),
+                ],
+              ),
+              if (_loading) ...<Widget>[
+                const SizedBox(height: 8),
+                const LinearProgressIndicator(),
+              ],
+              if (_errorMessage != null) ...<Widget>[
+                const SizedBox(height: 8),
+                Card(
+                  color: colorScheme.errorContainer,
+                  child: Padding(
+                    padding: const EdgeInsets.all(12),
+                    child: Text(
+                      _errorMessage!,
+                      style: TextStyle(color: colorScheme.onErrorContainer),
+                    ),
+                  ),
+                ),
+              ],
+              const SizedBox(height: 12),
+              Expanded(child: _buildResults(context)),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildResults(BuildContext context) {
+    switch (_activeTab) {
+      case _LegalTab.search:
+        final pack = _evidencePack;
+        if (pack == null) {
+          return const Center(child: Text('Nhập câu hỏi pháp lý để tra cứu.'));
+        }
+        return ListView.builder(
+          itemCount: pack.evidence.length,
+          itemBuilder: (BuildContext context, int index) {
+            final citation = pack.evidence[index];
+            return Card(
+              child: ListTile(
+                title: Text(citation.title),
+                subtitle: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: <Widget>[
+                    Text('${citation.docNumber} • ${citation.nodeUri}'),
+                    const SizedBox(height: 4),
+                    Text(citation.excerpt),
+                    if (citation.isConsolidatedVbhn) ...<Widget>[
+                      const SizedBox(height: 6),
+                      _VbhnEditorialChip(badgeText: citation.editorialBadge),
+                    ],
+                  ],
+                ),
+              ),
+            );
+          },
+        );
+
+      case _LegalTab.catalog:
+        final catalog = _catalogResult;
+        if (catalog == null) {
+          return const Center(child: Text('Nhấn Tìm để duyệt danh mục văn bản.'));
+        }
+        return Column(
+          children: <Widget>[
+            if (catalog.degraded)
+              Card(
+                color: Theme.of(context).colorScheme.tertiaryContainer,
+                child: ListTile(
+                  leading: const Icon(Icons.warning_amber_rounded),
+                  title: const Text('Chế độ dự phòng (Degraded)'),
+                  subtitle: Text(catalog.warning ?? degradedCatalogWarning),
+                ),
+              ),
+            Expanded(
+              child: ListView.builder(
+                itemCount: catalog.items.length,
+                itemBuilder: (BuildContext context, int index) {
+                  final item = catalog.items[index];
+                  return Card(
+                    child: ListTile(
+                      title: Text(item.title),
+                      subtitle: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: <Widget>[
+                          Text('${item.docNumber} • ${item.status}'),
+                          if (item.isConsolidatedVbhn) ...<Widget>[
+                            const SizedBox(height: 6),
+                            _VbhnEditorialChip(badgeText: item.editorialBadge),
+                          ],
+                        ],
+                      ),
+                    ),
+                  );
+                },
+              ),
+            ),
+          ],
+        );
+
+      case _LegalTab.effectiveness:
+        final eff = _effectivenessResult;
+        if (eff == null) {
+          return const Center(
+            child: Text('Nhập URI chuẩn ELI/AKN để kiểm tra hiệu lực.'),
+          );
+        }
+        return Card(
+          child: Padding(
+            padding: const EdgeInsets.all(16),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisSize: MainAxisSize.min,
+              children: <Widget>[
+                Text(
+                  eff.uri,
+                  style: Theme.of(context).textTheme.titleMedium,
+                ),
+                const SizedBox(height: 8),
+                Text('Trạng thái: ${eff.status}'),
+                if (eff.asOfDate != null) Text('Tại ngày: ${eff.asOfDate}'),
+                if (eff.summary != null) ...<Widget>[
+                  const SizedBox(height: 8),
+                  Text(eff.summary!),
+                ],
+                if (eff.isConsolidatedVbhn) ...<Widget>[
+                  const SizedBox(height: 12),
+                  _VbhnEditorialChip(badgeText: eff.editorialBadge),
+                ],
+              ],
+            ),
+          ),
+        );
+
+      case _LegalTab.precedents:
+        final precedents = _precedentResult;
+        if (precedents == null) {
+          return const Center(child: Text('Nhấn Tìm để tra cứu Án lệ TANDTC.'));
+        }
+        return ListView.builder(
+          itemCount: precedents.items.length,
+          itemBuilder: (BuildContext context, int index) {
+            final item = precedents.items[index];
+            return Card(
+              child: ListTile(
+                title: Text('${item.number}: ${item.title}'),
+                subtitle: Text(item.summary),
+                trailing: IconButton(
+                  tooltip: 'Mở cổng anle.toaan.gov.vn',
+                  icon: Icon(
+                    item.isOfficialAnleSource
+                        ? Icons.verified_outlined
+                        : Icons.block,
+                  ),
+                  onPressed: item.isOfficialAnleSource
+                      ? () => _openSafeAnleUrl(item.sourceUrl)
+                      : null,
+                ),
+              ),
+            );
+          },
+        );
+
+      case _LegalTab.templates:
+        final templates = _templateResult;
+        if (templates == null) {
+          return const Center(child: Text('Nhấn Tìm để duyệt biểu mẫu .docx.'));
+        }
+        return ListView.builder(
+          itemCount: templates.items.length,
+          itemBuilder: (BuildContext context, int index) {
+            final tpl = templates.items[index];
+            return Card(
+              child: ListTile(
+                title: Text(tpl.title),
+                subtitle: Text('${tpl.id} • ${tpl.domain}'),
+                trailing: FilledButton.tonalIcon(
+                  onPressed:
+                      tpl.supportsDocxExport ? () => _exportSafeDocx(tpl) : null,
+                  icon: const Icon(Icons.description_outlined),
+                  label: const Text('.docx'),
+                ),
+              ),
+            );
+          },
+        );
+    }
+  }
+}
+
+class _VbhnEditorialChip extends StatelessWidget {
+  const _VbhnEditorialChip({required this.badgeText});
+
+  final String? badgeText;
+
+  @override
+  Widget build(BuildContext context) {
+    return Chip(
+      avatar: const Icon(Icons.info_outline, size: 18),
+      label: Text(
+        badgeText ?? vbhnEditorialBadge,
+        overflow: TextOverflow.ellipsis,
+      ),
+    );
+  }
+}

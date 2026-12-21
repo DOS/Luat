@@ -1,0 +1,77 @@
+// Drop-in Flutter Material 3 entrypoint example.
+// Copy to `lib/main.dart` inside your Flutter project and uncomment Flutter
+// dependencies in `pubspec.yaml`.
+//
+// SECURITY:
+// - NEVER pass a commercial `dos_sk_...` API key via `--dart-define` or hardcode
+//   it inside your Flutter app! Mobile APK/IPA bundles can be decompiled.
+// - Route Paid DOS Legal API calls through your own HTTPS server BFF
+//   (`/api/law/*`) authenticated with short-lived user session tokens, OR use
+//   `LawClientMode.directFree` for unauthenticated Free-tier endpoints only.
+
+import 'package:dos_law_flutter_starter/dos_law_mobile_client.dart';
+import 'package:flutter/material.dart';
+
+import 'screens/legal_search_page.dart';
+
+const String _lawBffBaseUrl = String.fromEnvironment(
+  'LAW_BFF_BASE_URL',
+  defaultValue: 'https://your-app.example.com/api/law',
+);
+
+const bool _useDirectFreeMode = bool.fromEnvironment(
+  'LAW_DIRECT_FREE_MODE',
+  defaultValue: false,
+);
+
+void main() {
+  runApp(const DosLawMobileApp());
+}
+
+class DosLawMobileApp extends StatefulWidget {
+  const DosLawMobileApp({super.key});
+
+  @override
+  State<DosLawMobileApp> createState() => _DosLawMobileAppState();
+}
+
+class _DosLawMobileAppState extends State<DosLawMobileApp> {
+  late final DosLawMobileClient _client;
+
+  @override
+  void initState() {
+    super.initState();
+    final config = _useDirectFreeMode
+        ? DosLawMobileClientConfig.directFree()
+        : DosLawMobileClientConfig.bff(
+            baseUrl: _lawBffBaseUrl,
+            sessionTokenProvider: _readUserSessionToken,
+          );
+    _client = DosLawMobileClient(config);
+  }
+
+  /// Replace with your app's secure session storage (e.g. OAuth/OIDC JWT from
+  /// Keychain / Keystore). Must NEVER return a `dos_sk_...` commercial API key.
+  Future<String?> _readUserSessionToken() async {
+    return null;
+  }
+
+  @override
+  void dispose() {
+    _client.close();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return MaterialApp(
+      title: 'DOS Legal Assistant',
+      debugShowCheckedModeBanner: false,
+      theme: ThemeData(
+        useMaterial3: true,
+        colorSchemeSeed: const Color(0xFF0F4C81),
+      ),
+      home: LegalSearchPage(client: _client),
+    );
+  }
+}
