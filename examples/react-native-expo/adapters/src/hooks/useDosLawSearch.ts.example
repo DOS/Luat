@@ -1,0 +1,181 @@
+import { useCallback, useEffect, useRef, useState } from "react";
+import {
+  formatDegradedBanner,
+  formatEvidenceCard,
+  formatPrecedentCard,
+  formatTemplateCard,
+  type DegradedBannerViewModel,
+  type EvidenceCardViewModel,
+  type MobileDosLawClient,
+  type PrecedentCardViewModel,
+  type TemplateCardViewModel,
+} from "../lib/dos-law/index.ts";
+
+export interface UseDosLawSearchState {
+  query: string;
+  setQuery: (next: string) => void;
+  loading: boolean;
+  error: string | null;
+  evidenceCards: EvidenceCardViewModel[];
+  precedentCards: PrecedentCardViewModel[];
+  templateCards: TemplateCardViewModel[];
+  degradedBanner: DegradedBannerViewModel;
+  refresh: () => void;
+}
+
+export interface UseDosLawSearchOptions {
+  debounceMs?: number;
+  limit?: number;
+  allowedOrigins?: readonly string[];
+}
+
+/**
+ * Debounced React Native / Expo search hook with automatic `AbortController`
+ * cancellation on query change or screen unmount, plus `degraded` banner state.
+ */
+export function useDosLawSearch(
+  client: MobileDosLawClient,
+  options?: UseDosLawSearchOptions
+): UseDosLawSearchState {
+  const debounceMs = options?.debounceMs ?? 300;
+  const limit = options?.limit ?? 10;
+  const allowedOriginsRef = useRef(options?.allowedOrigins);
+  allowedOriginsRef.current = options?.allowedOrigins;
+
+  const [query, setQuery] = useState("");
+  const [refreshTick, setRefreshTick] = useState(0);
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [evidenceCards, setEvidenceCards] = useState<EvidenceCardViewModel[]>(
+    []
+  );
+  const [precedentCards, setPrecedentCards] = useState<
+    PrecedentCardViewModel[]
+  >([]);
+  const [templateCards, setTemplateCards] = useState<TemplateCardViewModel[]>(
+    []
+  );
+  const [degradedBanner, setDegradedBanner] = useState<DegradedBannerViewModel>(
+    () => formatDegradedBanner(false)
+  );
+
+  const activeControllerRef = useRef<AbortController | null>(null);
+
+  const refresh = useCallback(() => {
+    setRefreshTick((tick) => tick + 1);
+  }, []);
+
+  useEffect(() => {
+    const trimmed = query.trim();
+    if (trimmed.length === 0) {
+      activeControllerRef.current?.abort();
+      setLoading(false);
+      setError(null);
+      setEvidenceCards([]);
+      setPrecedentCards([]);
+      setTemplateCards([]);
+      setDegradedBanner(formatDegradedBanner(false));
+      return;
+    }
+
+    const timer = setTimeout(() => {
+      activeControllerRef.current?.abort();
+      const controller = new AbortController();
+      activeControllerRef.current = controller;
+
+      setLoading(true);
+      setError(null);
+
+      void (async () => {
+        try {
+          const safeQuery = trimmed.slice(0, 160);
+          const [catalogRes, searchRes, precedentsRes, templatesRes] =
+            await Promise.allSettled([
+              client.browseCatalog(
+                { q: safeQuery, limit },
+                { signal: controller.signal }
+              ),
+              client.searchLaws(
+                { query: safeQuery, limit },
+                { signal: controller.signal }
+              ),
+              client.searchPrecedents(
+                { q: safeQuery, limit: 5 },
+                { signal: controller.signal }
+              ),
+              client.listTemplates(
+                { q: safeQuery, limit: 5 },
+                { signal: controller.signal }
+              ),
+            ]);
+
+          if (controller.signal.aborted) {
+            return;
+          }
+
+          if (searchRes.status === "rejected") {
+            throw searchRes.reason;
+          }
+
+          setEvidenceCards(searchRes.value.evidence.map(formatEvidenceCard));
+          setDegradedBanner(
+            catalogRes.status === "fulfilled"
+              ? formatDegradedBanner(
+                  catalogRes.value.degraded,
+                  catalogRes.value.degradedWarning
+                )
+              : formatDegradedBanner(false)
+          );
+          setPrecedentCards(
+            precedentsRes.status === "fulfilled"
+              ? precedentsRes.value.items.map(formatPrecedentCard)
+              : []
+          );
+          setTemplateCards(
+            templatesRes.status === "fulfilled"
+              ? templatesRes.value.items.map((item) =>
+                  formatTemplateCard(item, {
+                    allowedOrigins: allowedOriginsRef.current,
+                  })
+                )
+              : []
+          );
+        } catch (err) {
+          if (controller.signal.aborted) {
+            return;
+          }
+          setEvidenceCards([]);
+          setPrecedentCards([]);
+          setTemplateCards([]);
+          setDegradedBanner(formatDegradedBanner(false));
+          const message =
+            err instanceof Error
+              ? err.message
+              : "Không thể tải dữ liệu pháp lý.";
+          setError(message);
+        } finally {
+          if (!controller.signal.aborted) {
+            setLoading(false);
+          }
+        }
+      })();
+    }, debounceMs);
+
+    return () => {
+      clearTimeout(timer);
+      activeControllerRef.current?.abort();
+    };
+  }, [client, query, debounceMs, limit, refreshTick]);
+
+  return {
+    query,
+    setQuery,
+    loading,
+    error,
+    evidenceCards,
+    precedentCards,
+    templateCards,
+    degradedBanner,
+    refresh,
+  };
+}
