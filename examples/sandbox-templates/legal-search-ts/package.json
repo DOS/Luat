@@ -1,0 +1,18 @@
+{
+  "name": "dos-law-sandbox-legal-search-ts",
+  "private": true,
+  "version": "0.32.0",
+  "license": "Apache-2.0",
+  "type": "module",
+  "description": "Instant-launch sandbox for DOS Law Vietnamese legal search (EvidencePack), /catalog q validation, and degraded cache warning.",
+  "engines": {
+    "node": ">=22.0.0"
+  },
+  "scripts": {
+    "start": "node index.mjs --mock",
+    "start:live": "node index.mjs"
+  },
+  "dependencies": {
+    "@dos.ai/law": "^0.32.0"
+  }
+}
