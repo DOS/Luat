@@ -2107,5 +2107,271 @@ runTest('DosLawClient::browseCatalog supports q search param trimming/validation
     assertSame(4, count($capturedUrls), 'zero HTTP calls on invalid catalog q');
 });
 
+// =========================================================================
+// 11. HS Code & FTA Tariff Constants, Helpers, REST & MCP (DOS.AI#11576)
+// =========================================================================
+runTest('HS Tariff constants and Uri helpers validate regimes, codes, chapters, and source_url', static function (): void {
+    assertSame(21, count(Constants::HS_TARIFF_REGIMES), '21 canonical HS tariff regimes');
+    assertSame(16, count(Constants::HS_FTA_REGIMES), '16 canonical preferential FTA regimes');
+    assertSame([2, 4, 6, 8], Constants::HS_CODE_LEVELS, 'HS code levels');
+    assertSame(['VND', 'USD'], Constants::HS_TARIFF_CURRENCIES, 'HS tariff currencies');
+    assertSame(['search_hs_codes', 'get_hs_tariff'], Constants::HS_MCP_TOOL_NAMES, 'HS MCP tool names');
+
+    $nonFta = ['MFN', 'NORMAL', 'EXPORT', 'VAT', 'SCT'];
+    $ftaCount = 0;
+    foreach (Constants::HS_TARIFF_REGIMES as $regime) {
+        $isFta = Uri::isHsFtaRegime($regime);
+        if (in_array($regime, $nonFta, true)) {
+            assertSame(false, $isFta, "non-FTA regime {$regime}");
+        } else {
+            assertSame(true, $isFta, "FTA regime {$regime}");
+            $ftaCount++;
+        }
+    }
+    assertSame(16, $ftaCount, '16 FTA regimes recognized');
+    assertSame(false, Uri::isHsFtaRegime('UNKNOWN'), 'unknown regime not FTA');
+
+    $validCodes = [
+        '01' => '01',
+        '0101' => '0101',
+        '0101.21' => '010121',
+        '8471.30.20' => '84713020',
+        ' 8471 30 20 ' => '84713020',
+        "\t0101.21.00\t" => '01012100',
+    ];
+    foreach ($validCodes as $raw => $expected) {
+        assertSame($expected, Uri::normalizeHsCodeInput($raw), "normalize {$raw}");
+        assertSame(true, Uri::isValidHsCode($expected), "valid canonical {$expected}");
+    }
+
+    $invalidCodes = [
+        '',
+        '   ',
+        '...',
+        '1',
+        '123',
+        '12345',
+        '1234567',
+        '123456789',
+        '../8471',
+        '84..71',
+        '8471/3020',
+        '8471\\3020',
+        '8471-30-20',
+        '8471A020',
+        '８４７１３０２０',
+        '٠١٠١',
+        "8471\u{00a0}3020",
+        "8471\n3020",
+        "8471\r\n3020",
+        "8471\x003020",
+        "8471\x7f3020",
+    ];
+    foreach ($invalidCodes as $bad) {
+        assertSame(null, Uri::normalizeHsCodeInput($bad), 'reject invalid HS code: ' . json_encode($bad));
+        assertSame(false, Uri::isValidHsCode($bad), 'isValidHsCode false: ' . json_encode($bad));
+    }
+    assertSame(false, Uri::isValidHsCode('8471.30.20'), 'unnormalized code fails isValidHsCode');
+
+    assertSame(true, Uri::isValidHsChapter('01'), 'valid chapter 01');
+    assertSame(true, Uri::isValidHsChapter('84'), 'valid chapter 84');
+    foreach (['', '8', '847', '8a', ' 84', '８４'] as $badCh) {
+        assertSame(false, Uri::isValidHsChapter($badCh), 'invalid chapter: ' . $badCh);
+    }
+
+    foreach ([
+        'https://customs.gov.vn/bieu-thue/2026',
+        'https://vbpl.vn/TW/Pages/vbpq-toanvan.aspx?ItemID=160000',
+        'https://wtocenter.vn:443/chuyen-de/evfta',
+        'HTTPS://EXAMPLE.COM/path',
+    ] as $safeUrl) {
+        assertSame(true, Uri::isSafeHsSourceUrl($safeUrl), "safe source_url {$safeUrl}");
+    }
+
+    foreach ([
+        null,
+        '',
+        '   ',
+        'http://customs.gov.vn/bieu-thue/2026',
+        'javascript:alert(1)',
+        'data:text/html,<h1>x</h1>',
+        'ftp://customs.gov.vn/file.pdf',
+        'https://user:pass@customs.gov.vn/file',
+        'https://user@customs.gov.vn/file',
+        'https://@customs.gov.vn/file',
+        'https:///only-path',
+        'https://customs.gov.vn:/file',
+        'https://customs.gov.vn/file with space',
+        "https://customs.gov.vn/file\nheader:1",
+        "https://customs.gov.vn/file\x00",
+        'https://customs.gov.vn/' . str_repeat('a', 2048),
+    ] as $unsafeUrl) {
+        assertSame(false, Uri::isSafeHsSourceUrl($unsafeUrl), 'unsafe source_url: ' . json_encode($unsafeUrl));
+    }
+});
+
+runTest('DosLawClient HS Tariff REST methods and strict validation', static function (): void {
+    $captured = [];
+    $client = new DosLawClient(
+        apiKey: 'dos_sk_hs_test',
+        baseUrl: 'https://api.dos.ai/v1/law',
+        maxRetries: 0,
+        transport: static function (string $method, string $url, array $headers, ?string $body) use (&$captured): array {
+            $captured[] = ['method' => $method, 'url' => $url, 'body' => $body];
+            $path = (string) parse_url($url, PHP_URL_PATH);
+            if ($method === 'GET' && $path === '/v1/law/hs-codes') {
+                return [
+                    'status' => 200,
+                    'headers' => ['content-type' => 'application/json'],
+                    'body' => json_encode(['items' => [['code' => '84713020', 'chapter' => '84']], 'total' => 1, 'page' => 1, 'limit' => 10, 'as_of' => '2026-12-21']),
+                ];
+            }
+            if ($method === 'GET' && $path === '/v1/law/hs-codes/84713020') {
+                return [
+                    'status' => 200,
+                    'headers' => ['content-type' => 'application/json'],
+                    'body' => json_encode(['code' => '84713020', 'code_formatted' => '8471.30.20', 'chapter' => '84', 'breadcrumb' => [], 'children' => [], 'rates' => []]),
+                ];
+            }
+            if ($method === 'POST' && $path === '/v1/law/hs-codes/calculate') {
+                return [
+                    'status' => 200,
+                    'headers' => ['content-type' => 'application/json'],
+                    'body' => json_encode(['hs_code' => '84713020', 'regime' => 'EVFTA', 'landed_cost_vnd' => 279400000]),
+                ];
+            }
+            return ['status' => 404, 'headers' => ['content-type' => 'application/json'], 'body' => '{}'];
+        },
+    );
+
+    // 1. searchHsCodes
+    $s = $client->searchHsCodes([
+        'q' => '  máy vi tính  ',
+        'chapter' => '84',
+        'level' => 8,
+        'regime' => 'EVFTA',
+        'as_of' => '2026-12-21',
+        'page' => 1,
+        'limit' => 10,
+    ]);
+    assertSame(1, $s['total'], 'searchHsCodes total');
+    parse_str((string) parse_url($captured[0]['url'], PHP_URL_QUERY), $q);
+    assertSame('máy vi tính', $q['q'] ?? '', 'trimmed q');
+    assertSame('84', $q['chapter'] ?? '', 'chapter query');
+    assertSame('8', $q['level'] ?? '', 'level query');
+    assertSame('EVFTA', $q['regime'] ?? '', 'regime query');
+    assertSame('2026-12-21', $q['as_of'] ?? '', 'as_of query');
+
+    // 2. getHsCodeDetail normalizes code in path
+    $d = $client->getHsCodeDetail(' 8471.30.20 ', ['regime' => 'EVFTA', 'as_of' => '2026-12-21']);
+    assertSame('84713020', $d['code'], 'getHsCodeDetail code');
+    assertSame('/v1/law/hs-codes/84713020', parse_url($captured[1]['url'], PHP_URL_PATH), 'normalized path');
+
+    // 3. calculateHsTariff USD + explicit 0% SCT
+    $c = $client->calculateHsTariff([
+        'hs_code' => '8471.30.20',
+        'cif_value' => 10000,
+        'currency' => 'USD',
+        'exchange_rate_vnd' => 25400,
+        'regime' => 'EVFTA',
+        'vat_rate_pct' => 10,
+        'sct_rate_pct' => 0,
+        'as_of' => '2026-12-21',
+    ]);
+    assertSame(279400000, $c['landed_cost_vnd'], 'calculateHsTariff landed_cost_vnd');
+    $sentCalc = json_decode((string) $captured[2]['body'], true);
+    assertSame('84713020', $sentCalc['hs_code'], 'normalized hs_code in body');
+    assertSame('USD', $sentCalc['currency'], 'USD currency');
+    assertSame(0, $sentCalc['sct_rate_pct'], '0% SCT preserved');
+
+    // 4. calculateHsTariff defaults (VND, MFN)
+    $client->calculateHsTariff(['hs_code' => '84713020', 'cif_value' => 50000000]);
+    $sentDefault = json_decode((string) $captured[3]['body'], true);
+    assertSame('VND', $sentDefault['currency'], 'default VND currency');
+    assertSame('MFN', $sentDefault['regime'], 'default MFN regime');
+
+    $countBeforeErrors = count($captured);
+
+    // Validation errors (zero HTTP requests)
+    foreach ([
+        static fn () => $client->searchHsCodes(['q' => '   ']),
+        static fn () => $client->searchHsCodes(['q' => str_repeat('a', 201)]),
+        static fn () => $client->searchHsCodes(['chapter' => '8']),
+        static fn () => $client->searchHsCodes(['level' => 3]),
+        static fn () => $client->searchHsCodes(['regime' => 'BOGUS']),
+        static fn () => $client->searchHsCodes(['as_of' => '2026-02-30']),
+        static fn () => $client->searchHsCodes(['page' => 201]),
+        static fn () => $client->searchHsCodes(['limit' => 51]),
+        static fn () => $client->getHsCodeDetail('../8471'),
+        static fn () => $client->getHsCodeDetail('84713020', ['regime' => 'BAD']),
+        static fn () => $client->calculateHsTariff(['hs_code' => 'bad', 'cif_value' => 100]),
+        static fn () => $client->calculateHsTariff(['hs_code' => '84713020', 'cif_value' => 0]),
+        static fn () => $client->calculateHsTariff(['hs_code' => '84713020', 'cif_value' => 1e15 + 1]),
+        static fn () => $client->calculateHsTariff(['hs_code' => '84713020', 'cif_value' => NAN]),
+        static fn () => $client->calculateHsTariff(['hs_code' => '84713020', 'cif_value' => INF]),
+        static fn () => $client->calculateHsTariff(['hs_code' => '84713020', 'cif_value' => 100, 'currency' => 'USD']),
+        static fn () => $client->calculateHsTariff(['hs_code' => '84713020', 'cif_value' => 100, 'currency' => 'EUR']),
+        static fn () => $client->calculateHsTariff(['hs_code' => '84713020', 'cif_value' => 100, 'vat_rate_pct' => 101]),
+        static fn () => $client->calculateHsTariff(['hs_code' => '84713020', 'cif_value' => 100, 'sct_rate_pct' => 501]),
+    ] as $idx => $fn) {
+        assertThrows(\InvalidArgumentException::class, $fn, "HS REST validation case {$idx}");
+    }
+    assertSame($countBeforeErrors, count($captured), 'zero HTTP calls on HS validation errors');
+});
+
+runTest('DosLawMcpClient searchHsCodes and getHsTariff wrappers', static function (): void {
+    $calls = [];
+    $mcp = new DosLawMcpClient(
+        apiKey: 'dos_sk_hs_mcp',
+        endpoint: 'https://api.dos.ai/mcp/law',
+        maxRetries: 0,
+        transport: static function (string $method, string $url, array $headers, ?string $body) use (&$calls): array {
+            $req = json_decode((string) $body, true);
+            $calls[] = $req;
+            $name = $req['params']['name'] ?? '';
+            return [
+                'status' => 200,
+                'headers' => ['content-type' => 'application/json'],
+                'body' => json_encode([
+                    'jsonrpc' => '2.0',
+                    'id' => $req['id'],
+                    'result' => [
+                        'content' => [['type' => 'text', 'text' => '{}']],
+                        'structuredContent' => ['ok' => true, 'tool' => $name],
+                        'isError' => false,
+                    ],
+                ]),
+            ];
+        },
+    );
+
+    $r1 = $mcp->searchHsCodes(['q' => 'laptop', 'chapter' => '84', 'level' => 8, 'regime' => 'CPTPP']);
+    assertSame('search_hs_codes', $r1['structuredContent']['tool'] ?? '', 'search_hs_codes called');
+    assertSame('CPTPP', $calls[0]['params']['arguments']['regime'] ?? '', 'search_hs_codes regime');
+
+    $r2 = $mcp->getHsTariff([
+        'code' => '8471.30.20',
+        'regime' => 'EVFTA',
+        'as_of' => '2026-12-21',
+        'cif_value' => 5000,
+        'currency' => 'USD',
+        'exchange_rate_vnd' => 25400,
+    ]);
+    assertSame('get_hs_tariff', $r2['structuredContent']['tool'] ?? '', 'get_hs_tariff called');
+    assertSame('84713020', $calls[1]['params']['arguments']['code'] ?? '', 'get_hs_tariff normalized code');
+
+    assertThrows(
+        \InvalidArgumentException::class,
+        static fn () => $mcp->getHsTariff(['code' => '../84']),
+        'reject invalid code in MCP getHsTariff'
+    );
+    assertThrows(
+        \InvalidArgumentException::class,
+        static fn () => $mcp->getHsTariff(['code' => '84713020', 'currency' => 'USD']),
+        'reject USD without exchange_rate_vnd in MCP getHsTariff'
+    );
+    assertSame(2, count($calls), 'zero extra MCP calls on invalid inputs');
+});
+
 echo sprintf("\nSummary: %d passed, %d failed\n", $passed, $failed);
 exit($failed === 0 ? 0 : 1);

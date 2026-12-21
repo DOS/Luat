@@ -471,6 +471,110 @@ if (!class_exists(Uri::class, false)) {
 
         return false;
     }
+
+    /**
+     * Trim and normalize a raw Vietnam HS code input (e.g. "8471.30.20" or " 8471 30 20 ")
+     * into a canonical 2, 4, 6, or 8 ASCII-digit code. Returns null if invalid.
+     *
+     * Rejects empty strings, path traversal (".."), ASCII control characters, non-ASCII
+     * characters (including Unicode digits), letters, slashes, or invalid digit lengths.
+     */
+    public static function normalizeHsCodeInput(string $raw): ?string
+    {
+        if ($raw === '' || str_contains($raw, '..')) {
+            return null;
+        }
+        if (preg_match('/\A[0-9. \t]+\z/', $raw) !== 1) {
+            return null;
+        }
+        $normalized = str_replace(['.', ' ', "\t"], '', $raw);
+        if (preg_match('/\A(?:[0-9]{2}|[0-9]{4}|[0-9]{6}|[0-9]{8})\z/', $normalized) !== 1) {
+            return null;
+        }
+
+        return $normalized;
+    }
+
+    /**
+     * Report whether $regime is one of the 16 canonical preferential FTA tariff regimes.
+     */
+    public static function isHsFtaRegime(string $regime): bool
+    {
+        return in_array($regime, Constants::HS_FTA_REGIMES, true);
+    }
+
+    /**
+     * Report whether $code is a canonical 2, 4, 6, or 8 ASCII-digit HS code.
+     */
+    public static function isValidHsCode(string $code): bool
+    {
+        return preg_match('/\A(?:[0-9]{2}|[0-9]{4}|[0-9]{6}|[0-9]{8})\z/', $code) === 1;
+    }
+
+    /**
+     * Report whether $chapter is a canonical 2 ASCII-digit HS chapter (`^[0-9]{2}$`).
+     */
+    public static function isValidHsChapter(string $chapter): bool
+    {
+        return preg_match('/\A[0-9]{2}\z/', $chapter) === 1;
+    }
+
+    /**
+     * Report whether $raw is a strict `https://` source URL (max 2048 bytes, valid host,
+     * no ASCII control characters or whitespace, and no embedded credentials/userinfo).
+     */
+    public static function isSafeHsSourceUrl(?string $raw): bool
+    {
+        if ($raw === null || $raw === '' || strlen($raw) > 2048) {
+            return false;
+        }
+        if (preg_match('/[\x00-\x1F\x7F]/', $raw) === 1) {
+            return false;
+        }
+        $trimmed = trim($raw, ' ');
+        if ($trimmed === '' || strlen($trimmed) > 2048) {
+            return false;
+        }
+        if (preg_match('/\s/u', $trimmed) !== 0) {
+            return false;
+        }
+
+        $schemePos = strpos($trimmed, '://');
+        if ($schemePos === false) {
+            return false;
+        }
+        $scheme = strtolower(substr($trimmed, 0, $schemePos));
+        if ($scheme !== 'https') {
+            return false;
+        }
+
+        $afterScheme = substr($trimmed, $schemePos + 3);
+        $sepPos = strcspn($afterScheme, '/?#');
+        $authority = substr($afterScheme, 0, $sepPos);
+        if ($authority === '' || str_contains($authority, '@') || str_ends_with($authority, ':')) {
+            return false;
+        }
+
+        $parsed = parse_url($trimmed);
+        if (!is_array($parsed)) {
+            return false;
+        }
+        if (isset($parsed['user']) || isset($parsed['pass'])) {
+            return false;
+        }
+        $host = (string) ($parsed['host'] ?? '');
+        if ($host === '') {
+            return false;
+        }
+        if (isset($parsed['port'])) {
+            $port = (int) $parsed['port'];
+            if ($port < 1 || $port > 65535) {
+                return false;
+            }
+        }
+
+        return true;
+    }
     }
 }
 
@@ -546,6 +650,31 @@ if (!function_exists('Dos\\Law\\isValidCanonicalUri')) {
     function isValidDocxDownloadPath(string $path): bool
     {
         return Uri::isValidDocxDownloadPath($path);
+    }
+
+    function normalizeHsCodeInput(string $raw): ?string
+    {
+        return Uri::normalizeHsCodeInput($raw);
+    }
+
+    function isHsFtaRegime(string $regime): bool
+    {
+        return Uri::isHsFtaRegime($regime);
+    }
+
+    function isValidHsCode(string $code): bool
+    {
+        return Uri::isValidHsCode($code);
+    }
+
+    function isValidHsChapter(string $chapter): bool
+    {
+        return Uri::isValidHsChapter($chapter);
+    }
+
+    function isSafeHsSourceUrl(?string $raw): bool
+    {
+        return Uri::isSafeHsSourceUrl($raw);
     }
 
     function sanitizeOfficialGovDownloadUrl(?string $raw): ?string

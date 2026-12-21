@@ -279,6 +279,41 @@ function verifyConstants(array &$errors, array $want): void
             sprintf('CATALOG_QUERY_MAX_LENGTH = %d, want %d', Constants::CATALOG_QUERY_MAX_LENGTH, (int) $want['catalogQueryMaxLength'])
         );
     }
+    if (isset($want['hsTariffRegimes']) && is_array($want['hsTariffRegimes'])) {
+        checkCondition(
+            $errors,
+            Constants::HS_TARIFF_REGIMES === array_values($want['hsTariffRegimes']),
+            'HS_TARIFF_REGIMES diverged from expected list'
+        );
+    }
+    if (isset($want['hsFtaRegimes']) && is_array($want['hsFtaRegimes'])) {
+        checkCondition(
+            $errors,
+            Constants::HS_FTA_REGIMES === array_values($want['hsFtaRegimes']),
+            'HS_FTA_REGIMES diverged from expected list'
+        );
+    }
+    if (isset($want['hsCodeLevels']) && is_array($want['hsCodeLevels'])) {
+        checkCondition(
+            $errors,
+            Constants::HS_CODE_LEVELS === array_map('intval', array_values($want['hsCodeLevels'])),
+            'HS_CODE_LEVELS diverged from expected list'
+        );
+    }
+    if (isset($want['hsTariffCurrencies']) && is_array($want['hsTariffCurrencies'])) {
+        checkCondition(
+            $errors,
+            Constants::HS_TARIFF_CURRENCIES === array_values($want['hsTariffCurrencies']),
+            'HS_TARIFF_CURRENCIES diverged from expected list'
+        );
+    }
+    if (isset($want['hsMcpToolNames']) && is_array($want['hsMcpToolNames'])) {
+        checkCondition(
+            $errors,
+            Constants::HS_MCP_TOOL_NAMES === array_values($want['hsMcpToolNames']),
+            'HS_MCP_TOOL_NAMES diverged from expected list'
+        );
+    }
 }
 
 /**
@@ -539,6 +574,7 @@ function verifyRest(
     bool $enableTemplates = false,
     bool $enableCuratedDocx = false,
     bool $enableCatalogQuery = false,
+    bool $enableHsTariff = false,
 ): array
 {
     try {
@@ -1048,6 +1084,57 @@ function verifyRest(
                 'browseCatalog(q) response shape mismatch'
             );
         }
+        if ($enableHsTariff) {
+            checkCondition($errors, Uri::normalizeHsCodeInput(' 8471.30.20 ') === '84713020', 'Uri::normalizeHsCodeInput valid failed');
+            checkCondition($errors, Uri::normalizeHsCodeInput('../8471') === null, 'Uri::normalizeHsCodeInput traversal should fail');
+            checkCondition($errors, Uri::isValidHsCode('84713020') === true, 'Uri::isValidHsCode valid failed');
+            checkCondition($errors, Uri::isValidHsChapter('84') === true, 'Uri::isValidHsChapter valid failed');
+            checkCondition($errors, Uri::isHsFtaRegime('EVFTA') === true, 'Uri::isHsFtaRegime(EVFTA) should be true');
+            checkCondition($errors, Uri::isHsFtaRegime('MFN') === false, 'Uri::isHsFtaRegime(MFN) should be false');
+            checkCondition($errors, Uri::isSafeHsSourceUrl('https://customs.gov.vn/bieu-thue/2026') === true, 'Uri::isSafeHsSourceUrl valid https failed');
+            checkCondition($errors, Uri::isSafeHsSourceUrl('http://customs.gov.vn/bieu-thue/2026') === false, 'Uri::isSafeHsSourceUrl http should fail');
+            checkCondition($errors, Uri::isSafeHsSourceUrl('javascript:alert(1)') === false, 'Uri::isSafeHsSourceUrl javascript should fail');
+            checkCondition($errors, Uri::isSafeHsSourceUrl('https://user:pass@customs.gov.vn/') === false, 'Uri::isSafeHsSourceUrl credentials should fail');
+
+            $hsSearch = $client->searchHsCodes([
+                'q' => 'máy vi tính',
+                'chapter' => '84',
+                'level' => 8,
+                'regime' => 'EVFTA',
+                'as_of' => '2026-12-21',
+                'page' => 1,
+                'limit' => 10,
+            ]);
+            checkCondition(
+                $errors,
+                isset($hsSearch['items']) && is_array($hsSearch['items']) && isset($hsSearch['page'], $hsSearch['limit']),
+                'searchHsCodes response shape mismatch'
+            );
+
+            $hsDetail = $client->getHsCodeDetail('8471.30.20', [
+                'regime' => 'EVFTA',
+                'as_of' => '2026-12-21',
+            ]);
+            checkCondition(
+                $errors,
+                is_string($hsDetail['code'] ?? null) && Uri::isValidHsCode($hsDetail['code']),
+                'getHsCodeDetail response shape mismatch'
+            );
+
+            $hsCalc = $client->calculateHsTariff([
+                'hs_code' => '8471.30.20',
+                'cif_value' => 10000,
+                'currency' => 'USD',
+                'exchange_rate_vnd' => 25400,
+                'regime' => 'EVFTA',
+                'as_of' => '2026-12-21',
+            ]);
+            checkCondition(
+                $errors,
+                is_string($hsCalc['hs_code'] ?? null) && Uri::isValidHsCode($hsCalc['hs_code']) && isset($hsCalc['landed_cost_vnd']),
+                'calculateHsTariff response shape mismatch'
+            );
+        }
     } catch (\Throwable $e) {
         $errors[] = 'REST conformance exception: ' . $e->getMessage();
         return [];
@@ -1103,6 +1190,11 @@ function verifyRest(
     if ($enableCatalogQuery) {
         $catalogQueryIdx = count($expectedRoutes);
         $expectedRoutes[] = ['GET', '/v1/law/catalog', false];
+    }
+    if ($enableHsTariff) {
+        $expectedRoutes[] = ['GET', '/v1/law/hs-codes', false];
+        $expectedRoutes[] = ['GET', '/v1/law/hs-codes/84713020', false];
+        $expectedRoutes[] = ['POST', '/v1/law/hs-codes/calculate', true];
     }
 
     checkCondition(
@@ -1221,6 +1313,7 @@ function verifyMcp(
     bool $enableRegulatoryImpact = false,
     bool $enableCaseLaw = false,
     bool $enableTemplates = false,
+    bool $enableHsTariff = false,
 ): array
 {
     try {
@@ -1268,8 +1361,8 @@ function verifyMcp(
         $tools = $toolsRes['tools'] ?? [];
         checkCondition(
             $errors,
-            is_array($tools) && (count($tools) === 11 || count($tools) === 13 || count($tools) === 14 || count($tools) === 16 || count($tools) === 18),
-            sprintf('MCP tools/list expected 11, 13, 14, 16, or 18 tools, got %d', is_array($tools) ? count($tools) : 0)
+            is_array($tools) && (count($tools) === 11 || count($tools) === 13 || count($tools) === 14 || count($tools) === 16 || count($tools) === 18 || count($tools) === 20),
+            sprintf('MCP tools/list expected 11, 13, 14, 16, 18, or 20 tools, got %d', is_array($tools) ? count($tools) : 0)
         );
         $gotNames = is_array($tools)
             ? array_map(static fn (array $t): string => (string) ($t['name'] ?? ''), $tools)
@@ -1281,6 +1374,7 @@ function verifyMcp(
         $hasRegulatoryImpact = $enableRegulatoryImpact || in_array('assess_regulatory_impact', $gotNames, true);
         $hasCaseLaw = $enableCaseLaw || in_array('search_precedents', $gotNames, true);
         $hasTemplates = $enableTemplates || in_array('search_templates', $gotNames, true);
+        $hasHsTariff = $enableHsTariff || in_array('search_hs_codes', $gotNames, true);
         if ($enableCaseLaw) {
             checkCondition(
                 $errors,
@@ -1293,6 +1387,13 @@ function verifyMcp(
                 $errors,
                 in_array('search_templates', $gotNames, true) && in_array('get_template', $gotNames, true),
                 'MCP tools/list missing Templates tools when enableTemplates=true'
+            );
+        }
+        if ($enableHsTariff) {
+            checkCondition(
+                $errors,
+                in_array('search_hs_codes', $gotNames, true) && in_array('get_hs_tariff', $gotNames, true),
+                'MCP tools/list missing HS Tariff tools when enableHsTariff=true'
             );
         }
 
@@ -1379,6 +1480,28 @@ function verifyMcp(
                 ]),
             ];
         }
+        if ($hasHsTariff) {
+            $toolCalls[] = [
+                'search_hs_codes',
+                fn (): array => $mcp->searchHsCodes([
+                    'q' => 'máy vi tính',
+                    'chapter' => '84',
+                    'level' => 8,
+                    'regime' => 'EVFTA',
+                    'as_of' => '2026-12-21',
+                    'page' => 1,
+                    'limit' => 10,
+                ]),
+            ];
+            $toolCalls[] = [
+                'get_hs_tariff',
+                fn (): array => $mcp->getHsTariff([
+                    'code' => '8471.30.20',
+                    'regime' => 'EVFTA',
+                    'as_of' => '2026-12-21',
+                ]),
+            ];
+        }
 
         foreach ($toolCalls as [$toolName, $fn]) {
             $res = $fn();
@@ -1445,6 +1568,7 @@ $enableCaseLaw = !empty($cfg['enableCaseLaw']);
 $enableTemplates = !empty($cfg['enableTemplates']);
 $enableCuratedDocx = !empty($cfg['enableCuratedDocx']);
 $enableCatalogQuery = !empty($cfg['enableCatalogQuery']);
+$enableHsTariff = !empty($cfg['enableHsTariff']);
 
 if (!empty($modes['all']) || !empty($modes['constants'])) {
     if (isset($cfg['constants']) && is_array($cfg['constants'])) {
@@ -1480,7 +1604,7 @@ if (!empty($modes['all']) || !empty($modes['hmac'])) {
 if (!empty($modes['all']) || !empty($modes['rest'])) {
     if (!empty($cfg['restBaseUrl'])) {
         $executed++;
-        $out['restRoutes'] = verifyRest($errors, (string) $cfg['restBaseUrl'], (string) ($cfg['restApiKey'] ?? ''), $enableBusinessRisk, $enableRegulatoryImpact, $enableCaseLaw, $enableTemplates, $enableCuratedDocx, $enableCatalogQuery);
+        $out['restRoutes'] = verifyRest($errors, (string) $cfg['restBaseUrl'], (string) ($cfg['restApiKey'] ?? ''), $enableBusinessRisk, $enableRegulatoryImpact, $enableCaseLaw, $enableTemplates, $enableCuratedDocx, $enableCatalogQuery, $enableHsTariff);
     } elseif (empty($modes['all'])) {
         $errors[] = 'rest mode requested without restBaseUrl input';
     }
@@ -1492,7 +1616,7 @@ if (!empty($modes['all']) || !empty($modes['mcp'])) {
         $expectedMcpTools = isset($cfg['expectedMcpTools']) && is_array($cfg['expectedMcpTools'])
             ? array_values($cfg['expectedMcpTools'])
             : [];
-        $out['mcpTools'] = verifyMcp($errors, (string) $cfg['mcpEndpoint'], (string) ($cfg['mcpApiKey'] ?? ''), $expectedMcpTools, $enableBusinessRisk, $enableRegulatoryImpact, $enableCaseLaw, $enableTemplates);
+        $out['mcpTools'] = verifyMcp($errors, (string) $cfg['mcpEndpoint'], (string) ($cfg['mcpApiKey'] ?? ''), $expectedMcpTools, $enableBusinessRisk, $enableRegulatoryImpact, $enableCaseLaw, $enableTemplates, $enableHsTariff);
     } elseif (empty($modes['all'])) {
         $errors[] = 'mcp mode requested without mcpEndpoint input';
     }
