@@ -1,6 +1,6 @@
 //! Canonical Vietnamese Legal URI (ELI / AKN-inspired) parser, validator, and builder.
 
-use crate::constants::LEGAL_DOC_TYPES;
+use crate::constants::{HS_FTA_REGIMES, LEGAL_DOC_TYPES};
 use crate::error::{DosLawError, Result};
 
 /// A single structural segment inside a Canonical Legal URI (e.g. `art-10`, `cl-2`, `pt-a`).
@@ -537,6 +537,106 @@ pub fn sanitize_official_gov_download_url(raw: &str) -> Option<String> {
     }
 }
 
+/// Normalizes and strictly validates a Vietnam HS Tariff code (`DOS/DOS.AI#11576`).
+///
+/// Accepts 2-, 4-, 6-, or 8-digit HS codes with optional ASCII `.` or space (`0x20`)
+/// formatting separators (e.g. `"8471.30.20"`, `"8471 30 20"`, `" 0101 "`), strips
+/// dots and spaces, and returns the canonical compact ASCII digit string (e.g. `"84713020"`).
+///
+/// Rejects empty input, non-ASCII characters (including Unicode digits or NBSP),
+/// letters, slashes, path traversal, ASCII control characters (`\r`, `\n`, `\t`, `\0`, etc.),
+/// and any digit count not in `{2, 4, 6, 8}`.
+pub fn normalize_hs_code_input(raw: &str) -> Result<String> {
+    if raw.is_empty() {
+        return Err(DosLawError::Validation(
+            "HS code must not be empty".to_string(),
+        ));
+    }
+    if !raw
+        .bytes()
+        .all(|b| b.is_ascii_digit() || b == b'.' || b == b' ')
+    {
+        return Err(DosLawError::Validation(format!(
+            "HS code contains invalid characters (only ASCII digits, '.', and spaces allowed): {raw:?}"
+        )));
+    }
+    let digits: String = raw.chars().filter(|c| c.is_ascii_digit()).collect();
+    if !matches!(digits.len(), 2 | 4 | 6 | 8) {
+        return Err(DosLawError::Validation(format!(
+            "HS code must contain 2, 4, 6, or 8 ASCII digits after normalization, got {} digits from {raw:?}",
+            digits.len()
+        )));
+    }
+    Ok(digits)
+}
+
+/// Reports whether `regime` is one of the 16 canonical Vietnam preferential FTA regimes
+/// (`HS_FTA_REGIMES`). Returns `false` for non-FTA regimes (`MFN`, `NORMAL`, `EXPORT`, `VAT`, `SCT`)
+/// and unknown values.
+pub fn is_hs_fta_regime(regime: &str) -> bool {
+    HS_FTA_REGIMES.contains(&regime)
+}
+
+/// Reports whether `raw` is a valid 2-, 4-, 6-, or 8-digit HS code (with optional ASCII `.` or space separators).
+pub fn is_valid_hs_code(raw: &str) -> bool {
+    normalize_hs_code_input(raw).is_ok()
+}
+
+/// Reports whether `raw` is a strict 2-ASCII-digit HS chapter code (e.g. `"01"`, `"84"`).
+pub fn is_valid_hs_chapter(raw: &str) -> bool {
+    let bytes = raw.as_bytes();
+    bytes.len() == 2 && bytes.iter().all(|b| b.is_ascii_digit())
+}
+
+/// Reports whether `raw` is a safe `https://` source URL for HS tariff schedules (`DOS/DOS.AI#11576`).
+///
+/// Strictly requires `https://` (rejects `http://`, `javascript:`, `data:`, etc.),
+/// rejects embedded credentials/userinfo (`@`), control characters, whitespace,
+/// backslashes in the authority, invalid ports, and malformed hostnames.
+pub fn is_safe_hs_source_url(raw: &str) -> bool {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() || trimmed.len() > 2048 {
+        return false;
+    }
+    if trimmed
+        .chars()
+        .any(|c| c.is_whitespace() || (c as u32) <= 0x1F || (c as u32) == 0x7F)
+    {
+        return false;
+    }
+    let Some((scheme_raw, rest)) = trimmed.split_once("://") else {
+        return false;
+    };
+    if !scheme_raw.eq_ignore_ascii_case("https") {
+        return false;
+    }
+    let authority_end = rest.find(['/', '?', '#']).unwrap_or(rest.len());
+    let authority = &rest[..authority_end];
+    if authority.is_empty()
+        || authority.contains('@')
+        || authority.contains('\\')
+        || authority.starts_with('[')
+    {
+        return false;
+    }
+    let host_raw = if let Some((h, port_str)) = authority.split_once(':') {
+        if port_str.is_empty()
+            || !port_str.bytes().all(|b| b.is_ascii_digit())
+            || !matches!(port_str.parse::<u16>(), Ok(p) if p > 0)
+        {
+            return false;
+        }
+        h
+    } else {
+        authority
+    };
+    if host_raw.is_empty() || host_raw.starts_with('.') || host_raw.ends_with('.') {
+        return false;
+    }
+    let host = host_raw.to_ascii_lowercase();
+    host.split('.').all(is_valid_dns_label)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -915,6 +1015,117 @@ mod tests {
                 sanitize_official_gov_download_url(bad),
                 None,
                 "expected None for {bad:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn validates_and_normalizes_hs_codes_chapters_regimes_and_urls() {
+        for (raw, want) in [
+            ("01", "01"),
+            ("84", "84"),
+            ("8471", "8471"),
+            ("8471.30", "847130"),
+            ("8471.30.20", "84713020"),
+            ("  8471.30.20  ", "84713020"),
+            ("8471 30 20", "84713020"),
+            ("01012100", "01012100"),
+        ] {
+            assert_eq!(
+                normalize_hs_code_input(raw).as_deref(),
+                Ok(want),
+                "expected normalized {want:?} for {raw:?}"
+            );
+            assert!(is_valid_hs_code(raw), "expected valid HS code: {raw:?}");
+        }
+
+        for bad in [
+            "",
+            "   ",
+            "....",
+            "8",
+            "847",
+            "84713",
+            "8471302",
+            "847130200",
+            "8471302000",
+            "8471-30-20",
+            "8471A020",
+            "8471/3020",
+            "../8471",
+            "8471\n30",
+            "8471\r30",
+            "8471\t30",
+            "8471\x0030",
+            "８４７１",
+            "8471\u{00A0}30",
+            "\u{0668}\u{0664}",
+        ] {
+            assert!(
+                normalize_hs_code_input(bad).is_err(),
+                "expected Err for {bad:?}"
+            );
+            assert!(!is_valid_hs_code(bad), "expected invalid HS code: {bad:?}");
+        }
+
+        assert!(is_valid_hs_chapter("01"));
+        assert!(is_valid_hs_chapter("84"));
+        assert!(is_valid_hs_chapter("99"));
+        for bad_ch in ["", "8", "847", " 84", "84 ", "84\n", "ab", "８４"] {
+            assert!(
+                !is_valid_hs_chapter(bad_ch),
+                "expected invalid HS chapter: {bad_ch:?}"
+            );
+        }
+
+        for fta in [
+            "ATIGA", "ACFTA", "AJCEP", "VJEPA", "AKFTA", "AANZFTA", "AIFTA", "VKFTA", "VCFTA",
+            "VN_EAEU", "CPTPP", "EVFTA", "UKVFTA", "RCEP", "AHKFTA", "VIFTA",
+        ] {
+            assert!(is_hs_fta_regime(fta), "expected FTA regime: {fta}");
+        }
+        for non_fta in [
+            "MFN", "NORMAL", "EXPORT", "VAT", "SCT", "", "evfta", "UNKNOWN",
+        ] {
+            assert!(!is_hs_fta_regime(non_fta), "expected non-FTA: {non_fta:?}");
+        }
+
+        for good_url in [
+            "https://customs.gov.vn/bieu-thue/2026",
+            "https://vbpl.vn/tw/Pages/vbpq-toanvan.aspx?ItemID=123",
+            "HTTPS://mof.gov.vn:443/docs/hs.pdf",
+            "https://wtocenter.vn:8443/tariff",
+            "  https://thuvienphapluat.vn/bieu-thue  ",
+        ] {
+            assert!(
+                is_safe_hs_source_url(good_url),
+                "expected safe URL: {good_url:?}"
+            );
+        }
+        let too_long = format!("https://customs.gov.vn/{}", "a".repeat(2040));
+        for bad_url in [
+            "",
+            "   ",
+            "http://customs.gov.vn/bieu-thue",
+            "ftp://customs.gov.vn/bieu-thue",
+            "javascript:alert(1)",
+            "data:text/html,<h1>x</h1>",
+            "https://user:pass@customs.gov.vn/bieu-thue",
+            "https://user@customs.gov.vn/bieu-thue",
+            "https://customs.gov.vn:0/bieu-thue",
+            "https://customs.gov.vn:99999/bieu-thue",
+            "https://customs.gov.vn:/bieu-thue",
+            "https://customs.gov.vn/path with space",
+            "https://customs.gov.vn/path\nnewline",
+            "https://customs.gov.vn/path\x00null",
+            "https://evil.com\\customs.gov.vn/bieu-thue",
+            "https://[::1]/bieu-thue",
+            "https://.customs.gov.vn/bieu-thue",
+            too_long.as_str(),
+        ] {
+            assert!(
+                !is_safe_hs_source_url(bad_url),
+                "expected unsafe URL: {bad_url:?}"
             );
         }
     }

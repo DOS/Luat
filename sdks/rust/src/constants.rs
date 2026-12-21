@@ -162,6 +162,29 @@ pub const TEMPLATE_STATUS_FILTERS: &[&str] = &["all", "valid", "amended", "expir
 /// All 4 canonical Official Legal Template downloadable file types.
 pub const TEMPLATE_FILE_TYPES: &[&str] = &["docx", "doc", "pdf", "html"];
 
+/// All 21 canonical Vietnam HS Tariff & Customs Duty regimes (`DOS/DOS.AI#11576`).
+pub const HS_TARIFF_REGIMES: [&str; 21] = [
+    "MFN", "NORMAL", "EXPORT", "VAT", "SCT", "ATIGA", "ACFTA", "AJCEP", "VJEPA", "AKFTA",
+    "AANZFTA", "AIFTA", "VKFTA", "VCFTA", "VN_EAEU", "CPTPP", "EVFTA", "UKVFTA", "RCEP", "AHKFTA",
+    "VIFTA",
+];
+
+/// All 16 preferential Free Trade Agreement (FTA) regimes in Vietnam's HS Tariff schedule
+/// (every regime in [`HS_TARIFF_REGIMES`] except `MFN`, `NORMAL`, `EXPORT`, `VAT`, and `SCT`).
+pub const HS_FTA_REGIMES: [&str; 16] = [
+    "ATIGA", "ACFTA", "AJCEP", "VJEPA", "AKFTA", "AANZFTA", "AIFTA", "VKFTA", "VCFTA", "VN_EAEU",
+    "CPTPP", "EVFTA", "UKVFTA", "RCEP", "AHKFTA", "VIFTA",
+];
+
+/// All 4 valid HS code hierarchy levels (2-digit chapter, 4-digit heading, 6-digit subheading, 8-digit AHTN).
+pub const HS_CODE_LEVELS: [u8; 4] = [2, 4, 6, 8];
+
+/// All 2 supported CIF valuation currencies for HS tariff calculation.
+pub const HS_TARIFF_CURRENCIES: [&str; 2] = ["VND", "USD"];
+
+/// The 2 HS Tariff MCP tool names (`search_hs_codes`, `get_hs_tariff`).
+pub const HS_MCP_TOOL_NAMES: [&str; 2] = ["search_hs_codes", "get_hs_tariff"];
+
 /// All 13 canonical DOS Legal API error codes (`specs/evidence-pack.schema.json`).
 pub const LAW_ERROR_CODES: [&str; 13] = [
     "INVALID_URI",

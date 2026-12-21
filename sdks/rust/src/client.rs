@@ -8,9 +8,9 @@ use std::time::Duration;
 use crate::constants::{
     BROWSE_CATALOG_SORTS, CASE_LAW_DOMAINS, CASE_LAW_STATUSES, CATALOG_DOC_TYPE_INPUTS,
     CATALOG_QUERY_MAX_LENGTH, DEFAULT_BASE_URL, DEFAULT_USER_AGENT, EFFECTIVENESS_STATUSES,
-    ENTITY_TYPES, INVOICE_TYPES, JURISDICTION_SCOPES, LEGAL_LOCALES, SEARCH_IN_SCOPES, TAX_METHODS,
-    TEMPLATE_SOURCE_FILTERS, TEMPLATE_STATUS_FILTERS, WATCH_DELIVERY_MODES,
-    WATCH_SUBSCRIPTION_SCOPES,
+    ENTITY_TYPES, HS_CODE_LEVELS, HS_TARIFF_CURRENCIES, HS_TARIFF_REGIMES, INVOICE_TYPES,
+    JURISDICTION_SCOPES, LEGAL_LOCALES, SEARCH_IN_SCOPES, TAX_METHODS, TEMPLATE_SOURCE_FILTERS,
+    TEMPLATE_STATUS_FILTERS, WATCH_DELIVERY_MODES, WATCH_SUBSCRIPTION_SCOPES,
 };
 use crate::error::{ApiError, DosLawError, Result};
 use crate::json::JsonValue;
@@ -20,8 +20,8 @@ use crate::transport::{
     StdHttpTransport,
 };
 use crate::uri::{
-    is_valid_case_law_slug, is_valid_curated_template_id, is_valid_template_id,
-    validate_canonical_uri,
+    is_valid_case_law_slug, is_valid_curated_template_id, is_valid_hs_chapter,
+    is_valid_template_id, normalize_hs_code_input, validate_canonical_uri,
 };
 use crate::webhooks::is_valid_uuid;
 
@@ -55,6 +55,198 @@ const MIN_TEMPLATE_PAGE: i64 = 1;
 const MAX_TEMPLATE_PAGE: i64 = 1000;
 const MIN_TEMPLATE_LIMIT: i64 = 1;
 const MAX_TEMPLATE_LIMIT: i64 = 100;
+const MAX_HS_QUERY_CHARS: usize = 200;
+const MIN_HS_PAGE: i64 = 1;
+const MAX_HS_PAGE: i64 = 200;
+const MIN_HS_LIMIT: i64 = 1;
+const MAX_HS_LIMIT: i64 = 50;
+const MAX_HS_CIF_VALUE: f64 = 1e15;
+const MAX_HS_EXCHANGE_RATE_VND: f64 = 1e9;
+const MAX_HS_VAT_RATE_PCT: f64 = 100.0;
+const MAX_HS_SCT_RATE_PCT: f64 = 500.0;
+
+/// Query parameters for `GET /v1/law/hs-codes` and MCP `search_hs_codes` (`DOS/DOS.AI#11576`).
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct HsCodeSearchQuery {
+    pub q: Option<String>,
+    pub chapter: Option<String>,
+    pub level: Option<u8>,
+    pub regime: Option<String>,
+    pub as_of: Option<String>,
+    pub page: Option<u32>,
+    pub limit: Option<u32>,
+}
+
+impl HsCodeSearchQuery {
+    /// Serializes populated query fields into a [`JsonValue`] object suitable for
+    /// [`DosLawClient::search_hs_codes`] or [`crate::DosLawMcpClient::search_hs_codes`].
+    pub fn to_json_value(&self) -> JsonValue {
+        let mut out = BTreeMap::new();
+        if let Some(ref v) = self.q {
+            out.insert("q".to_string(), JsonValue::String(v.clone()));
+        }
+        if let Some(ref v) = self.chapter {
+            out.insert("chapter".to_string(), JsonValue::String(v.clone()));
+        }
+        if let Some(v) = self.level {
+            out.insert("level".to_string(), JsonValue::from(i64::from(v)));
+        }
+        if let Some(ref v) = self.regime {
+            out.insert("regime".to_string(), JsonValue::String(v.clone()));
+        }
+        if let Some(ref v) = self.as_of {
+            out.insert("as_of".to_string(), JsonValue::String(v.clone()));
+        }
+        if let Some(v) = self.page {
+            out.insert("page".to_string(), JsonValue::from(i64::from(v)));
+        }
+        if let Some(v) = self.limit {
+            out.insert("limit".to_string(), JsonValue::from(i64::from(v)));
+        }
+        JsonValue::Object(out)
+    }
+}
+
+/// Optional query parameters for `GET /v1/law/hs-codes/{code}` (`DOS/DOS.AI#11576`).
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct HsCodeDetailOptions {
+    pub regime: Option<String>,
+    pub as_of: Option<String>,
+}
+
+impl HsCodeDetailOptions {
+    /// Serializes populated detail options into a [`JsonValue`] object.
+    pub fn to_json_value(&self) -> JsonValue {
+        let mut out = BTreeMap::new();
+        if let Some(ref v) = self.regime {
+            out.insert("regime".to_string(), JsonValue::String(v.clone()));
+        }
+        if let Some(ref v) = self.as_of {
+            out.insert("as_of".to_string(), JsonValue::String(v.clone()));
+        }
+        JsonValue::Object(out)
+    }
+}
+
+/// Request payload for `POST /v1/law/hs-codes/calculate` (`DOS/DOS.AI#11576`).
+#[derive(Debug, Clone, PartialEq)]
+pub struct HsTariffCalculateRequest {
+    pub hs_code: String,
+    pub cif_value: f64,
+    pub currency: Option<String>,
+    pub exchange_rate_vnd: Option<f64>,
+    pub regime: Option<String>,
+    pub vat_rate_pct: Option<f64>,
+    pub sct_rate_pct: Option<f64>,
+    pub as_of: Option<String>,
+}
+
+impl HsTariffCalculateRequest {
+    /// Creates a new tariff calculation request with required `hs_code` and `cif_value`.
+    pub fn new(hs_code: impl Into<String>, cif_value: f64) -> Self {
+        Self {
+            hs_code: hs_code.into(),
+            cif_value,
+            currency: None,
+            exchange_rate_vnd: None,
+            regime: None,
+            vat_rate_pct: None,
+            sct_rate_pct: None,
+            as_of: None,
+        }
+    }
+
+    /// Serializes this request into a [`JsonValue`] object suitable for
+    /// [`DosLawClient::calculate_hs_tariff`].
+    pub fn to_json_value(&self) -> JsonValue {
+        let mut out = BTreeMap::new();
+        out.insert(
+            "hs_code".to_string(),
+            JsonValue::String(self.hs_code.clone()),
+        );
+        out.insert("cif_value".to_string(), JsonValue::Number(self.cif_value));
+        if let Some(ref v) = self.currency {
+            out.insert("currency".to_string(), JsonValue::String(v.clone()));
+        }
+        if let Some(v) = self.exchange_rate_vnd {
+            out.insert("exchange_rate_vnd".to_string(), JsonValue::Number(v));
+        }
+        if let Some(ref v) = self.regime {
+            out.insert("regime".to_string(), JsonValue::String(v.clone()));
+        }
+        if let Some(v) = self.vat_rate_pct {
+            out.insert("vat_rate_pct".to_string(), JsonValue::Number(v));
+        }
+        if let Some(v) = self.sct_rate_pct {
+            out.insert("sct_rate_pct".to_string(), JsonValue::Number(v));
+        }
+        if let Some(ref v) = self.as_of {
+            out.insert("as_of".to_string(), JsonValue::String(v.clone()));
+        }
+        JsonValue::Object(out)
+    }
+}
+
+/// Input parameters for MCP `get_hs_tariff` (`DOS/DOS.AI#11576`).
+#[derive(Debug, Clone, PartialEq)]
+pub struct GetHsTariffInput {
+    pub hs_code: String,
+    pub regime: Option<String>,
+    pub as_of: Option<String>,
+    pub cif_value: Option<f64>,
+    pub currency: Option<String>,
+    pub exchange_rate_vnd: Option<f64>,
+    pub vat_rate_pct: Option<f64>,
+    pub sct_rate_pct: Option<f64>,
+}
+
+impl GetHsTariffInput {
+    /// Creates a new MCP `get_hs_tariff` input with the required `hs_code`.
+    pub fn new(hs_code: impl Into<String>) -> Self {
+        Self {
+            hs_code: hs_code.into(),
+            regime: None,
+            as_of: None,
+            cif_value: None,
+            currency: None,
+            exchange_rate_vnd: None,
+            vat_rate_pct: None,
+            sct_rate_pct: None,
+        }
+    }
+
+    /// Serializes this input into a [`JsonValue`] object suitable for
+    /// [`crate::DosLawMcpClient::get_hs_tariff`].
+    pub fn to_json_value(&self) -> JsonValue {
+        let mut out = BTreeMap::new();
+        out.insert(
+            "hs_code".to_string(),
+            JsonValue::String(self.hs_code.clone()),
+        );
+        if let Some(ref v) = self.regime {
+            out.insert("regime".to_string(), JsonValue::String(v.clone()));
+        }
+        if let Some(ref v) = self.as_of {
+            out.insert("as_of".to_string(), JsonValue::String(v.clone()));
+        }
+        if let Some(v) = self.cif_value {
+            out.insert("cif_value".to_string(), JsonValue::Number(v));
+        }
+        if let Some(ref v) = self.currency {
+            out.insert("currency".to_string(), JsonValue::String(v.clone()));
+        }
+        if let Some(v) = self.exchange_rate_vnd {
+            out.insert("exchange_rate_vnd".to_string(), JsonValue::Number(v));
+        }
+        if let Some(v) = self.vat_rate_pct {
+            out.insert("vat_rate_pct".to_string(), JsonValue::Number(v));
+        }
+        if let Some(v) = self.sct_rate_pct {
+            out.insert("sct_rate_pct".to_string(), JsonValue::Number(v));
+        }
+        JsonValue::Object(out)
+    }
+}
 
 /// Query parameters for `GET /v1/law/templates` and MCP `search_templates`.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -1310,6 +1502,55 @@ impl DosLawClient {
         }
     }
 
+    // 33. GET /hs-codes
+    /// Searches Vietnam HS Tariff codes (`GET /v1/law/hs-codes`, `DOS/DOS.AI#11576`).
+    pub fn search_hs_codes(&self, params: &JsonValue) -> Result<JsonValue> {
+        let payload = build_search_hs_codes_payload(params)?;
+        let mut query = Vec::new();
+        if let Some(map) = payload.as_object() {
+            for key in ["q", "chapter", "level", "regime", "as_of", "page", "limit"] {
+                if let Some(val) = map.get(key) {
+                    if let Some(s) = val.as_str() {
+                        query.push((key.to_string(), s.to_string()));
+                    } else if let Some(n) = val.as_i64() {
+                        query.push((key.to_string(), n.to_string()));
+                    }
+                }
+            }
+        }
+        self.do_request("GET", "/hs-codes", &query, None, true)
+    }
+
+    // 34. GET /hs-codes/{code}
+    /// Retrieves full HS code details and tariff schedule (`GET /v1/law/hs-codes/{code}`, `DOS/DOS.AI#11576`).
+    pub fn get_hs_code_detail(
+        &self,
+        code: &str,
+        options: Option<&HsCodeDetailOptions>,
+    ) -> Result<JsonValue> {
+        let normalized = normalize_hs_code_input(code)?;
+        let mut query = Vec::new();
+        if let Some(opts) = options {
+            if let Some(ref raw_regime) = opts.regime {
+                let regime = validate_hs_regime(raw_regime)?;
+                query.push(("regime".to_string(), regime));
+            }
+            if let Some(ref raw_as_of) = opts.as_of {
+                let as_of = validate_iso_date(raw_as_of, "as_of")?;
+                query.push(("as_of".to_string(), as_of));
+            }
+        }
+        let path = format!("/hs-codes/{normalized}");
+        self.do_request("GET", &path, &query, None, true)
+    }
+
+    // 35. POST /hs-codes/calculate
+    /// Calculates import/export customs duties, SCT, and VAT (`POST /v1/law/hs-codes/calculate`, `DOS/DOS.AI#11576`).
+    pub fn calculate_hs_tariff(&self, params: &JsonValue) -> Result<JsonValue> {
+        let payload = build_calculate_hs_tariff_payload(params)?;
+        self.do_request("POST", "/hs-codes/calculate", &[], Some(&payload), true)
+    }
+
     /// Calls `GET /openapi.json` to fetch the live OpenAPI 3.1 specification.
     pub fn get_openapi_spec(&self) -> Result<JsonValue> {
         self.do_request("GET", "/openapi.json", &[], None, true)
@@ -2048,6 +2289,318 @@ pub(crate) fn build_list_templates_payload(params: &JsonValue) -> Result<JsonVal
             )));
         }
         out.insert("limit".to_string(), JsonValue::from(limit));
+    }
+
+    Ok(JsonValue::Object(out))
+}
+
+fn validate_hs_regime(raw: &str) -> Result<String> {
+    let trimmed = raw.trim();
+    if !HS_TARIFF_REGIMES.contains(&trimmed) {
+        return Err(DosLawError::Validation(format!(
+            "invalid HS tariff regime {raw:?}"
+        )));
+    }
+    Ok(trimmed.to_string())
+}
+
+fn validate_hs_currency(raw: &str) -> Result<String> {
+    let trimmed = raw.trim();
+    if !HS_TARIFF_CURRENCIES.contains(&trimmed) {
+        return Err(DosLawError::Validation(format!(
+            "invalid HS tariff currency {raw:?} (must be VND or USD)"
+        )));
+    }
+    Ok(trimmed.to_string())
+}
+
+pub(crate) fn build_search_hs_codes_payload(params: &JsonValue) -> Result<JsonValue> {
+    let map = require_object(params, "search_hs_codes")?;
+    reject_tenant_org_id(map, "search_hs_codes")?;
+    let mut out = BTreeMap::new();
+
+    if let Some(q_val) = map.get("q").filter(|v| !v.is_null()) {
+        let q = q_val
+            .as_str()
+            .map(str::trim)
+            .ok_or_else(|| DosLawError::Validation("q must be a string".to_string()))?;
+        let len = q.chars().count();
+        if len == 0 || len > MAX_HS_QUERY_CHARS {
+            return Err(DosLawError::Validation(format!(
+                "q must be between 1 and {MAX_HS_QUERY_CHARS} characters"
+            )));
+        }
+        out.insert("q".to_string(), JsonValue::String(q.to_string()));
+    }
+
+    if let Some(ch_val) = map.get("chapter").filter(|v| !v.is_null()) {
+        let ch = ch_val
+            .as_str()
+            .map(str::trim)
+            .ok_or_else(|| DosLawError::Validation("chapter must be a string".to_string()))?;
+        if !is_valid_hs_chapter(ch) {
+            return Err(DosLawError::Validation(format!(
+                "chapter must be exactly 2 ASCII digits, got {ch:?}"
+            )));
+        }
+        out.insert("chapter".to_string(), JsonValue::String(ch.to_string()));
+    }
+
+    if let Some(level) = optional_i64(map, "level")? {
+        let valid = u8::try_from(level)
+            .ok()
+            .is_some_and(|l| HS_CODE_LEVELS.contains(&l));
+        if !valid {
+            return Err(DosLawError::Validation(format!(
+                "level must be one of 2, 4, 6, or 8, got {level}"
+            )));
+        }
+        out.insert("level".to_string(), JsonValue::from(level));
+    }
+
+    if let Some(regime_val) = map.get("regime").filter(|v| !v.is_null()) {
+        let raw_regime = regime_val
+            .as_str()
+            .ok_or_else(|| DosLawError::Validation("regime must be a string".to_string()))?;
+        let regime = validate_hs_regime(raw_regime)?;
+        out.insert("regime".to_string(), JsonValue::String(regime));
+    }
+
+    if let Some(as_of_val) = map.get("as_of").filter(|v| !v.is_null()) {
+        let raw_date = as_of_val
+            .as_str()
+            .ok_or_else(|| DosLawError::Validation("as_of must be a string".to_string()))?;
+        let clean_date = validate_iso_date(raw_date, "as_of")?;
+        out.insert("as_of".to_string(), JsonValue::String(clean_date));
+    }
+
+    if let Some(page) = optional_i64(map, "page")? {
+        if !(MIN_HS_PAGE..=MAX_HS_PAGE).contains(&page) {
+            return Err(DosLawError::Validation(format!(
+                "page must be between {MIN_HS_PAGE} and {MAX_HS_PAGE}"
+            )));
+        }
+        out.insert("page".to_string(), JsonValue::from(page));
+    }
+
+    if let Some(limit) = optional_i64(map, "limit")? {
+        if !(MIN_HS_LIMIT..=MAX_HS_LIMIT).contains(&limit) {
+            return Err(DosLawError::Validation(format!(
+                "limit must be between {MIN_HS_LIMIT} and {MAX_HS_LIMIT}"
+            )));
+        }
+        out.insert("limit".to_string(), JsonValue::from(limit));
+    }
+
+    Ok(JsonValue::Object(out))
+}
+
+pub(crate) fn build_calculate_hs_tariff_payload(params: &JsonValue) -> Result<JsonValue> {
+    let map = require_object(params, "calculate_hs_tariff")?;
+    reject_tenant_org_id(map, "calculate_hs_tariff")?;
+
+    let raw_code = map
+        .get("hs_code")
+        .and_then(JsonValue::as_str)
+        .ok_or_else(|| {
+            DosLawError::Validation("calculate_hs_tariff requires a string hs_code".to_string())
+        })?;
+    let hs_code = normalize_hs_code_input(raw_code)?;
+
+    let cif_value = map
+        .get("cif_value")
+        .and_then(JsonValue::as_f64)
+        .ok_or_else(|| {
+            DosLawError::Validation("calculate_hs_tariff requires a numeric cif_value".to_string())
+        })?;
+    if !cif_value.is_finite() || cif_value <= 0.0 || cif_value > MAX_HS_CIF_VALUE {
+        return Err(DosLawError::Validation(format!(
+            "cif_value must be a finite number > 0 and <= {MAX_HS_CIF_VALUE}"
+        )));
+    }
+
+    let currency = match map.get("currency").filter(|v| !v.is_null()) {
+        Some(v) => {
+            let raw = v
+                .as_str()
+                .ok_or_else(|| DosLawError::Validation("currency must be a string".to_string()))?;
+            validate_hs_currency(raw)?
+        }
+        None => "VND".to_string(),
+    };
+
+    let exchange_rate_vnd = match map.get("exchange_rate_vnd").filter(|v| !v.is_null()) {
+        Some(v) => {
+            let n = v.as_f64().ok_or_else(|| {
+                DosLawError::Validation("exchange_rate_vnd must be a number".to_string())
+            })?;
+            if !n.is_finite() || n <= 0.0 || n > MAX_HS_EXCHANGE_RATE_VND {
+                return Err(DosLawError::Validation(format!(
+                    "exchange_rate_vnd must be a finite number > 0 and <= {MAX_HS_EXCHANGE_RATE_VND}"
+                )));
+            }
+            Some(n)
+        }
+        None => None,
+    };
+    if currency == "USD" && exchange_rate_vnd.is_none() {
+        return Err(DosLawError::Validation(
+            "exchange_rate_vnd is required when currency is USD".to_string(),
+        ));
+    }
+
+    let regime = match map.get("regime").filter(|v| !v.is_null()) {
+        Some(v) => {
+            let raw = v
+                .as_str()
+                .ok_or_else(|| DosLawError::Validation("regime must be a string".to_string()))?;
+            validate_hs_regime(raw)?
+        }
+        None => "MFN".to_string(),
+    };
+
+    let mut out = BTreeMap::new();
+    out.insert("hs_code".to_string(), JsonValue::String(hs_code));
+    out.insert("cif_value".to_string(), JsonValue::Number(cif_value));
+    out.insert("currency".to_string(), JsonValue::String(currency));
+    if let Some(rate) = exchange_rate_vnd {
+        out.insert("exchange_rate_vnd".to_string(), JsonValue::Number(rate));
+    }
+    out.insert("regime".to_string(), JsonValue::String(regime));
+
+    if let Some(vat_val) = map.get("vat_rate_pct").filter(|v| !v.is_null()) {
+        let vat = vat_val
+            .as_f64()
+            .ok_or_else(|| DosLawError::Validation("vat_rate_pct must be a number".to_string()))?;
+        if !vat.is_finite() || !(0.0..=MAX_HS_VAT_RATE_PCT).contains(&vat) {
+            return Err(DosLawError::Validation(format!(
+                "vat_rate_pct must be a finite number between 0 and {MAX_HS_VAT_RATE_PCT}"
+            )));
+        }
+        out.insert("vat_rate_pct".to_string(), JsonValue::Number(vat));
+    }
+
+    if let Some(sct_val) = map.get("sct_rate_pct").filter(|v| !v.is_null()) {
+        let sct = sct_val
+            .as_f64()
+            .ok_or_else(|| DosLawError::Validation("sct_rate_pct must be a number".to_string()))?;
+        if !sct.is_finite() || !(0.0..=MAX_HS_SCT_RATE_PCT).contains(&sct) {
+            return Err(DosLawError::Validation(format!(
+                "sct_rate_pct must be a finite number between 0 and {MAX_HS_SCT_RATE_PCT}"
+            )));
+        }
+        out.insert("sct_rate_pct".to_string(), JsonValue::Number(sct));
+    }
+
+    if let Some(as_of_val) = map.get("as_of").filter(|v| !v.is_null()) {
+        let raw_date = as_of_val
+            .as_str()
+            .ok_or_else(|| DosLawError::Validation("as_of must be a string".to_string()))?;
+        let clean_date = validate_iso_date(raw_date, "as_of")?;
+        out.insert("as_of".to_string(), JsonValue::String(clean_date));
+    }
+
+    Ok(JsonValue::Object(out))
+}
+
+pub(crate) fn build_get_hs_tariff_payload(params: &JsonValue) -> Result<JsonValue> {
+    let map = require_object(params, "get_hs_tariff")?;
+    reject_tenant_org_id(map, "get_hs_tariff")?;
+
+    let raw_code = map
+        .get("hs_code")
+        .and_then(JsonValue::as_str)
+        .ok_or_else(|| {
+            DosLawError::Validation("get_hs_tariff requires a string hs_code".to_string())
+        })?;
+    let hs_code = normalize_hs_code_input(raw_code)?;
+
+    let mut out = BTreeMap::new();
+    out.insert("hs_code".to_string(), JsonValue::String(hs_code));
+
+    if let Some(regime_val) = map.get("regime").filter(|v| !v.is_null()) {
+        let raw = regime_val
+            .as_str()
+            .ok_or_else(|| DosLawError::Validation("regime must be a string".to_string()))?;
+        out.insert(
+            "regime".to_string(),
+            JsonValue::String(validate_hs_regime(raw)?),
+        );
+    }
+
+    if let Some(as_of_val) = map.get("as_of").filter(|v| !v.is_null()) {
+        let raw_date = as_of_val
+            .as_str()
+            .ok_or_else(|| DosLawError::Validation("as_of must be a string".to_string()))?;
+        out.insert(
+            "as_of".to_string(),
+            JsonValue::String(validate_iso_date(raw_date, "as_of")?),
+        );
+    }
+
+    if let Some(cif_val) = map.get("cif_value").filter(|v| !v.is_null()) {
+        let cif = cif_val
+            .as_f64()
+            .ok_or_else(|| DosLawError::Validation("cif_value must be a number".to_string()))?;
+        if !cif.is_finite() || cif <= 0.0 || cif > MAX_HS_CIF_VALUE {
+            return Err(DosLawError::Validation(format!(
+                "cif_value must be a finite number > 0 and <= {MAX_HS_CIF_VALUE}"
+            )));
+        }
+        out.insert("cif_value".to_string(), JsonValue::Number(cif));
+    }
+
+    let mut currency: Option<String> = None;
+    if let Some(cur_val) = map.get("currency").filter(|v| !v.is_null()) {
+        let raw = cur_val
+            .as_str()
+            .ok_or_else(|| DosLawError::Validation("currency must be a string".to_string()))?;
+        let clean = validate_hs_currency(raw)?;
+        out.insert("currency".to_string(), JsonValue::String(clean.clone()));
+        currency = Some(clean);
+    }
+
+    let mut has_exchange_rate = false;
+    if let Some(rate_val) = map.get("exchange_rate_vnd").filter(|v| !v.is_null()) {
+        let rate = rate_val.as_f64().ok_or_else(|| {
+            DosLawError::Validation("exchange_rate_vnd must be a number".to_string())
+        })?;
+        if !rate.is_finite() || rate <= 0.0 || rate > MAX_HS_EXCHANGE_RATE_VND {
+            return Err(DosLawError::Validation(format!(
+                "exchange_rate_vnd must be a finite number > 0 and <= {MAX_HS_EXCHANGE_RATE_VND}"
+            )));
+        }
+        out.insert("exchange_rate_vnd".to_string(), JsonValue::Number(rate));
+        has_exchange_rate = true;
+    }
+    if currency.as_deref() == Some("USD") && !has_exchange_rate {
+        return Err(DosLawError::Validation(
+            "exchange_rate_vnd is required when currency is USD".to_string(),
+        ));
+    }
+
+    if let Some(vat_val) = map.get("vat_rate_pct").filter(|v| !v.is_null()) {
+        let vat = vat_val
+            .as_f64()
+            .ok_or_else(|| DosLawError::Validation("vat_rate_pct must be a number".to_string()))?;
+        if !vat.is_finite() || !(0.0..=MAX_HS_VAT_RATE_PCT).contains(&vat) {
+            return Err(DosLawError::Validation(format!(
+                "vat_rate_pct must be a finite number between 0 and {MAX_HS_VAT_RATE_PCT}"
+            )));
+        }
+        out.insert("vat_rate_pct".to_string(), JsonValue::Number(vat));
+    }
+
+    if let Some(sct_val) = map.get("sct_rate_pct").filter(|v| !v.is_null()) {
+        let sct = sct_val
+            .as_f64()
+            .ok_or_else(|| DosLawError::Validation("sct_rate_pct must be a number".to_string()))?;
+        if !sct.is_finite() || !(0.0..=MAX_HS_SCT_RATE_PCT).contains(&sct) {
+            return Err(DosLawError::Validation(format!(
+                "sct_rate_pct must be a finite number between 0 and {MAX_HS_SCT_RATE_PCT}"
+            )));
+        }
+        out.insert("sct_rate_pct".to_string(), JsonValue::Number(sct));
     }
 
     Ok(JsonValue::Object(out))
