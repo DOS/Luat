@@ -172,18 +172,35 @@ const BINARY_EXTENSIONS = new Set([
   ".bin",
 ]);
 
+const CODE_EXTENSIONS = new Set([
+  ".ts",
+  ".mts",
+  ".js",
+  ".mjs",
+  ".py",
+  ".go",
+  ".php",
+  ".cs",
+  ".java",
+  ".rs",
+]);
+
 function escapeRegExp(value) {
   return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }
 
 function isTestFileName(name) {
   return (
-    name.endsWith("_test.go") ||
-    name.endsWith(".test.ts") ||
-    name.endsWith(".test.mjs") ||
-    name.endsWith("_test.php") ||
+    /(_test\.(go|py|php)|\.(test|spec)\.(ts|mts|js|mjs)|Tests?\.(java|cs))$/.test(name) ||
     name.startsWith("test_")
   );
+}
+
+function isCodeFile(absPath) {
+  const ext = extname(absPath).toLowerCase();
+  if (CODE_EXTENSIONS.has(ext)) return true;
+  // Extensionless executable scripts like `sdks/php/bin/dos-law-check`
+  return ext === "" && absPath.endsWith("dos-law-check");
 }
 
 function collectFiles(absPath, { excludeTests = false, includeAllText = false } = {}) {
@@ -192,6 +209,7 @@ function collectFiles(absPath, { excludeTests = false, includeAllText = false } 
   if (stat.isFile()) {
     const ext = extname(absPath).toLowerCase();
     if (BINARY_EXTENSIONS.has(ext)) return [];
+    if (!includeAllText && !isCodeFile(absPath)) return [];
     return [absPath];
   }
   if (!stat.isDirectory()) return [];
@@ -200,19 +218,20 @@ function collectFiles(absPath, { excludeTests = false, includeAllText = false } 
   const entries = readdirSync(absPath, { withFileTypes: true }).sort((a, b) =>
     a.name.localeCompare(b.name)
   );
+  const parentBase = absPath.split(/[\\/]/).pop();
   for (const entry of entries) {
     if (SKIP_DIRS.has(entry.name)) continue;
     if (excludeTests && EXCLUDED_SOURCE_DIRS.has(entry.name)) continue;
     const child = join(absPath, entry.name);
     if (entry.isDirectory()) {
       // Skip .NET build artifacts under bin/Debug or bin/Release
-      if (entry.name === "Debug" || entry.name === "Release") continue;
+      if (parentBase === "bin" && (entry.name === "Debug" || entry.name === "Release")) continue;
       results.push(...collectFiles(child, { excludeTests, includeAllText }));
     } else if (entry.isFile()) {
       if (excludeTests && isTestFileName(entry.name)) continue;
       const ext = extname(entry.name).toLowerCase();
       if (BINARY_EXTENSIONS.has(ext)) continue;
-      if (!includeAllText && entry.name === "conformance.rs") continue;
+      if (!includeAllText && (!isCodeFile(child) || entry.name === "conformance.rs")) continue;
       results.push(child);
     }
   }
@@ -358,7 +377,12 @@ function auditSingleSdk(repoRoot, spec, mcpToolNames) {
   const hasMcpUrl = sourceText.includes(CANONICAL_MCP_URL);
   const hasToolsList = sourceText.includes("tools/list");
   const hasToolsCall = sourceText.includes("tools/call");
-  const missingMcpTools = mcpToolNames.filter((tool) => !sourceText.includes(tool));
+  const missingMcpTools = mcpToolNames.filter(
+    (tool) => !new RegExp(`\\b${escapeRegExp(tool)}\\b`).test(sourceText)
+  );
+  if (mcpToolNames.length === 0) {
+    failures.push("Cannot verify MCP tool parity because mcp/tools.json declared zero tools");
+  }
   if (!hasMcpUrl) {
     failures.push(`Missing canonical MCP endpoint URL: ${CANONICAL_MCP_URL}`);
   }
@@ -687,8 +711,6 @@ export function main(argv = process.argv.slice(2)) {
 
   if (opts.json) {
     process.stdout.write(`${JSON.stringify(report, null, 2)}\n`);
-  } else if (opts.markdown) {
-    process.stdout.write(formatSdkMatrixMarkdown(report));
   } else {
     process.stdout.write(formatSdkMatrixMarkdown(report));
   }

@@ -153,8 +153,12 @@ describe("7-SDK & 7-CLI E2E Contract Matrix Auditor", () => {
     assert.equal(report.summary.sdksTotal, 7);
     assert.equal(report.summary.clisPassing, 7);
     assert.equal(report.summary.clisTotal, 7);
+    const expectedMcpToolCount = JSON.parse(
+      readFileSync(join(REPO_ROOT, "mcp/tools.json"), "utf8")
+    ).tools.length;
+    assert.ok(expectedMcpToolCount > 0);
     assert.equal(report.summary.canonicalRestEndpoints, 13);
-    assert.equal(report.summary.canonicalMcpTools, 18);
+    assert.equal(report.summary.canonicalMcpTools, expectedMcpToolCount);
 
     const ids = report.sdks.map((s) => s.id);
     assert.deepEqual(ids, ["typescript", "python", "go", "php", "dotnet", "java", "rust"]);
@@ -162,7 +166,7 @@ describe("7-SDK & 7-CLI E2E Contract Matrix Auditor", () => {
     for (const sdk of report.sdks) {
       assert.equal(sdk.ok, true, `${sdk.id} failed: ${sdk.failures.join("; ")}`);
       assert.equal(sdk.checks.rest.covered, 13);
-      assert.equal(sdk.checks.mcp.covered, 18);
+      assert.equal(sdk.checks.mcp.covered, expectedMcpToolCount);
       assert.equal(sdk.checks.catalog.ok, true);
       assert.equal(sdk.checks.vbhn.ok, true);
       assert.equal(sdk.checks.webhook.ok, true);
