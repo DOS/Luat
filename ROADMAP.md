@@ -19,7 +19,7 @@ This roadmap tracks the **DOS Legal Open Ecosystem (`DOS/Luat`)** — public SDK
 
 ---
 
-## Shipped Milestones (`v0.1.0` – `v0.31.0`)
+## Shipped Milestones (`v0.1.0` – `v0.32.0`)
 
 ### `v0.1.0` (2026-12-11) — Specs, MCP, TS/Python SDKs & Conformance Foundation
 - Established Closed Core + Open Ecosystem (`Apache-2.0`) repository layout and boundary guards.
@@ -368,6 +368,18 @@ All Wave `v0.8.0` deliverables are **Shipped / Ready** on `main` (release-ready 
 | **Multi-Environment Prod/Beta Live Contract Smoke Matrix (`scripts/smoke-live-contract.mjs`)** | [`#410`](https://github.com/DOS/Luat/issues/410) | **Shipped:** Upgraded live smoke verifier with `--env-matrix prod,beta`, `--targets`, deep read-only REST probes (`/catalog` `degraded` `Cache-Control: no-store`, oversized `q`, `anle.toaan.gov.vn`, `.docx`, `EvidencePack`), and 6 safe read-only MCP probes forbidding `subscribe_changes`. |
 | **7-SDK & 7-CLI E2E Contract Matrix Auditor (`scripts/verify-sdk-contract-matrix.mjs`)** | [`#412`](https://github.com/DOS/Luat/issues/412) | **Shipped:** Zero-dependency auditor verifying all 7 Official SDKs and 7 `dos-law-check` CLIs against 13 canonical REST endpoints, 18 MCP tools, `CATALOG_QUERY_MAX_LENGTH = 160`, VBHN helper parity, 3 webhook headers, and canonical `api.dos.ai` base URLs (`tests/sdk-contract-matrix.test.mjs`). |
 | **Wave `v0.31.0` Hardened Workflows, CI Wiring, Bilingual Contract Testing Guide & `0.31.0` Prep** | [`#411`](https://github.com/DOS/Luat/issues/411) | **Shipped:** Upgraded `.github/workflows/contract-smoke.yml`, added `.github/workflows/schema-drift.yml` & `tests/contract-workflows.test.mjs`, wired all checks into `.github/workflows/ci.yml`, published bilingual `docs/{,vi/}contract-testing.md`, synced GitBook `docs/en/**` & Docs Portal `site/**`, and atomically bumped all 18 anchors & manifests to `0.31.0`. |
+
+---
+
+### `v0.32.0` (2026-12-21) — 4 Zero-Dependency Mobile & Edge Runtime Starters (React Native/Expo, Flutter/Dart 3, Cloudflare Workers & Deno Deploy)
+
+| Deliverable | Tracking | Scope & Status |
+| --- | --- | --- |
+| **React Native / Expo Mobile Starter (`examples/react-native-expo/`)** | [`#417`](https://github.com/DOS/Luat/issues/417) (PR `#425`) | **Shipped:** Zero-3P-dep `@dos.ai/law` mobile BFF/Free-tier client enforcing pre-HTTP `dos_sk_` rejection, `https://anle.toaan.gov.vn/` link allowlist, VBHN editorial badge, bounded LRU+TTL cache bypassing `degraded` / `no-store`, and drop-in `adapters/*.example` hooks & screens. |
+| **Flutter / Dart 3 Mobile Starter (`examples/flutter-dart/`)** | [`#418`](https://github.com/DOS/Luat/issues/418) (PR `#426`) | **Shipped:** Zero-external-dependency Dart 3 stdlib client (`pubspec.yaml` zero deps, offline `dart analyze` + unit tests) enforcing pre-HTTP `dos_sk_` rejection, `anle.toaan.gov.vn` allowlist, VBHN separation, bounded LRU+TTL cache bypassing `degraded` / `no-store`, and drop-in `adapters/lib/**.example` widgets. |
+| **Cloudflare Workers Edge BFF & Webhook Starter (`examples/cloudflare-workers/`)** | [`#419`](https://github.com/DOS/Luat/issues/419) (PR `#424`) | **Shipped:** Pure Web Standards edge BFF (zero `node:*` imports, empty `dependencies`) with 6 canonical `/api/law/*` routes + `/health`, pure Web Crypto `crypto.subtle` HMAC-SHA256 webhook verification, KV-compatible replay cache, `degraded` `Cache-Control: no-store`, CSP + nosniff, and `wrangler.jsonc` Logs + Traces observability. |
+| **Deno Deploy Edge BFF & Webhook Starter (`examples/deno-deploy/`)** | [`#420`](https://github.com/DOS/Luat/issues/420) (PR `#423`) | **Shipped:** Pure Web Standards edge BFF (`deno.json` `"lock": false`, zero `node:*` imports) with 6 canonical `/api/law/*` routes + `/health`, pure Web Crypto `crypto.subtle` HMAC-SHA256 webhook verification, Deno KV-compatible replay cache, `degraded` `Cache-Control: no-store`, CSP + nosniff, and XSS-safe preview UI. |
+| **Wave `v0.32.0` Mobile & Edge Parity Test, CI Wiring, Bilingual GitBook/Docs Portal Guides & `0.32.0` Prep** | [`#421`](https://github.com/DOS/Luat/issues/421) | **Shipped:** Added `tests/mobile-and-edge-starters.test.mjs`, wired all 4 starters (`tsc --noEmit`, npm test, `dart analyze`/test, `deno check`/test) into `.github/workflows/ci.yml`, published bilingual `docs/{,vi/}ecosystem/mobile-and-edge.md`, synced GitBook `docs/en/**` & Docs Portal `site/**`, and atomically bumped all 18 anchors & manifests to `0.32.0`. |
 
 ---
 

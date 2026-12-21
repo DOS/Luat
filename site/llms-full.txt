@@ -1,6 +1,6 @@
 # DOS/Luat — Complete Developer & AI Agent Reference (llms-full.txt)
 
-> Version: 0.31.0 | License: Apache-2.0 | OpenAPI: 3.1.0 | MCP: 2025-03-26 | REST Base: https://api.dos.ai/v1/law | MCP Endpoint: https://api.dos.ai/mcp/law
+> Version: 0.32.0 | License: Apache-2.0 | OpenAPI: 3.1.0 | MCP: 2025-03-26 | REST Base: https://api.dos.ai/v1/law | MCP Endpoint: https://api.dos.ai/mcp/law
 
 ## 1. Platform Overview & Architecture Boundary
 
@@ -124,7 +124,7 @@ npx --package @dos.ai/law dos-law-check uri-check "vn/nd/2020/123-nd-cp/art-10/c
 
 ## 4. MCP Registry, Local Configs, Agent Skills & Workflows
 
-- **Official MCP Registry (`server.json`):** `ai.dos/law` v0.31.0 -> `https://api.dos.ai/mcp/law` & npm `@dos.ai/law` (`mcpName: "ai.dos/law"`) stdio proxy (`dos-law-check mcp-proxy`); validated via `scripts/validate-mcp-registry.mjs` & `.github/workflows/mcp-registry-publish.yml`
+- **Official MCP Registry (`server.json`):** `ai.dos/law` v0.32.0 -> `https://api.dos.ai/mcp/law` & npm `@dos.ai/law` (`mcpName: "ai.dos/law"`) stdio proxy (`dos-law-check mcp-proxy`); validated via `scripts/validate-mcp-registry.mjs` & `.github/workflows/mcp-registry-publish.yml`
 - **MCP & AI Directories (`glama.json`, `smithery.yaml`, `connectors/directories/`):** Glama & Smithery root manifests, 18-tool `pulsemcp-listing.json`, `awesome-mcp-entry.md`, and bilingual distribution playbook
 - **OpenAI Apps & Gemini Extensions (`connectors/openai-apps/`, `connectors/gemini-extensions/`):** 18-tool OpenAI Responses API Remote MCP (`responses-mcp.json`), ChatGPT Connector (`chatgpt-connector.json`), Apps SDK manifest (`apps-sdk-manifest.json`), Gemini CLI Extension (`gemini-extension.json` + `GEMINI.md`), and Vertex AI tool template (`vertex-ai-tool.json`)
 - **End-to-End MCP Tester CLI (`dos-law-check mcp-test`):** Available in both TypeScript (`@dos.ai/law`) and Python (`dos-law`) with offline loopback `--mock`, `--all`, and `--json` exercising `initialize`, `tools/list` (18 tools), and 6 read-only `tools/call` checks

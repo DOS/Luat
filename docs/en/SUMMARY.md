@@ -22,6 +22,7 @@
 * [AI Connectors & Agent Skills](ecosystem/ai-connectors-and-skills.md)
 * [Automation & Workflows](ecosystem/automation-workflows.md)
 * [Full-Stack Web App Starters (5 Frameworks)](ecosystem/web-starters.md)
+* [Mobile & Edge Runtime Starters (4 Platforms)](ecosystem/mobile-and-edge.md)
 * [Vietnam ERPs, Chat Bots & IDE](ecosystem/erp-bots-ide.md)
 
 ## MCP Protocol & Registry

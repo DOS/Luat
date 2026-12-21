@@ -255,7 +255,7 @@ Deno.test("GET /health and GET / render security headers, XSS escaping, VBHN bad
     assert(healthRes.headers.get("x-request-id"), "X-Request-Id must be set");
     const healthJson = await healthRes.json();
     assertEquals(healthJson.ok, true);
-    assertEquals(healthJson.version, "0.31.0");
+    assertEquals(healthJson.version, "0.32.0");
     assertEquals(healthJson.runtime, "deno");
 
     // GET / with SSR search + XSS payload + degraded banner

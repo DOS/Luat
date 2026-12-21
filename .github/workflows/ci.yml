@@ -38,6 +38,7 @@ jobs:
       - run: node --test tests/ai-rules-and-claude-plugin.test.mjs
       - run: node --test tests/enterprise-starters.test.mjs
       - run: node --test tests/fullstack-web-starters.test.mjs
+      - run: node --test tests/mobile-and-edge-starters.test.mjs
       - run: node --test tests/ide-desktop-and-observability.test.mjs
       - run: node --test examples/vscode-extension/test/extension.test.mjs
       - run: node --test examples/raycast-extension/test/raycast.test.mjs
@@ -132,6 +133,8 @@ jobs:
           distribution: temurin
           java-version: "21"
       - uses: dtolnay/rust-toolchain@stable
+      - uses: dart-lang/setup-dart@v1
+      - uses: denoland/setup-deno@v2
       - working-directory: sdks/typescript
         run: >-
           pnpm install &&
@@ -144,7 +147,9 @@ jobs:
           pnpm exec tsc --noEmit -p ../../examples/teams-law-bot/tsconfig.json &&
           pnpm exec tsc --noEmit -p ../../examples/nextjs-app/tsconfig.json &&
           pnpm exec tsc --noEmit -p ../../examples/nuxt-app/tsconfig.json &&
-          pnpm exec tsc --noEmit -p ../../examples/sveltekit-app/tsconfig.json
+          pnpm exec tsc --noEmit -p ../../examples/sveltekit-app/tsconfig.json &&
+          pnpm exec tsc --noEmit -p ../../examples/react-native-expo/tsconfig.json &&
+          pnpm exec tsc --noEmit -p ../../examples/cloudflare-workers/tsconfig.json
       - run: node --experimental-strip-types scripts/run-conformance.mjs
       - run: node --experimental-strip-types --test tests/regulatory-impact-starters.test.mjs
       - run: node --experimental-strip-types --test tests/vercel-ai-sdk-integration.test.mjs
@@ -171,6 +176,12 @@ jobs:
       - run: npm --prefix examples/sveltekit-app test
       - run: PYTHONPATH=sdks/python/src python3 -B -W error -m unittest discover -s examples/fastapi-app -v
       - run: PYTHONPATH=sdks/python/src python3 -B -W error -m unittest discover -s examples/django-app -v
+      - run: npm --prefix examples/react-native-expo test
+      - run: npm --prefix examples/cloudflare-workers test
+      - run: dart analyze examples/flutter-dart
+      - run: dart run examples/flutter-dart/test/law_mobile_client_test.dart
+      - run: deno check --config examples/deno-deploy/deno.json examples/deno-deploy/src/main.ts examples/deno-deploy/tests/app_test.ts
+      - run: deno test --config examples/deno-deploy/deno.json --allow-net=127.0.0.1 --no-prompt examples/deno-deploy/tests/app_test.ts
 
   go-sdk:
     name: Go SDK (sdks/go)

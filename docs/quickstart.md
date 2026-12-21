@@ -125,6 +125,7 @@ Or print/merge any of the 13 local MCP client configs (`claude-desktop`, `claude
 
 ### Next Steps
 - [Full-Stack Web App Starters (Next.js, Nuxt, SvelteKit, FastAPI, Django 5)](./ecosystem/web-starters.md)
+- [Mobile & Edge Runtime Starters (React Native/Expo, Flutter/Dart 3, Cloudflare Workers, Deno Deploy)](./ecosystem/mobile-and-edge.md)
 - [AI Agent & Framework Integration Guides (Vercel AI SDK, OpenAI Agents, LangChain, MCP Clients)](./integrations/README.md)
 - [Anti-Hallucination Citation Prompt Patterns](./integrations/citation-prompt-patterns.md)
 - [Runnable TypeScript & Python Examples](../examples/README.md)

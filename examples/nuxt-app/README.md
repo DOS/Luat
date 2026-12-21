@@ -63,7 +63,7 @@ Copy the `.example` adapters into your Nuxt application:
 1. `adapters/nuxt.config.ts.example` -> `nuxt.config.ts` (keep `dosApiKey` and `dosLawWebhookSecret` in root `runtimeConfig`, never `runtimeConfig.public`).
 2. `adapters/server/api/law/[...path].ts.example` -> `server/api/law/[...path].ts` (uses `readRawBody(event, false)` to preserve unmodified raw bytes for HMAC-SHA256 webhook verification).
 3. `adapters/pages/index.vue.example` -> `pages/index.vue` (uses `useFetch` / `$fetch` against `/api/law/*` with VBHN editorial badges and degraded catalog banners).
-4. Copy `src/*.ts` into your project and install `@dos.ai/law` (`^0.31.0`).
+4. Copy `src/*.ts` into your project and install `@dos.ai/law` (`^0.32.0`).
 
 ## File Layout
 

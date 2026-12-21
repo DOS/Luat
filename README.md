@@ -2,7 +2,7 @@
 
 [![npm @dos.ai/law](https://img.shields.io/npm/v/@dos.ai/law?logo=npm&label=npm%20%40dos.ai%2Flaw&color=0AA06E)](https://www.npmjs.com/package/@dos.ai/law)
 [![PyPI dos-law](https://img.shields.io/pypi/v/dos-law?logo=pypi&logoColor=white&label=PyPI%20dos-law&color=0AA06E)](https://pypi.org/project/dos-law/)
-[![Release v0.31.0](https://img.shields.io/github/v/release/DOS/Luat?label=Release&color=0AA06E)](https://github.com/DOS/Luat/releases/tag/v0.31.0)
+[![Release v0.32.0](https://img.shields.io/github/v/release/DOS/Luat?label=Release&color=0AA06E)](https://github.com/DOS/Luat/releases/tag/v0.32.0)
 [![CI](https://github.com/DOS/Luat/actions/workflows/ci.yml/badge.svg)](https://github.com/DOS/Luat/actions/workflows/ci.yml)
 [![MCP Protocol](https://img.shields.io/badge/MCP-2025--03--26-0AA06E.svg)](./mcp/README.md)
 [![License](https://img.shields.io/badge/License-Apache_2.0-blue.svg)](./LICENSE)
@@ -14,7 +14,7 @@
 - **For Humans — [Luat.app](https://luat.app)** (*Powered by DOS*): Free Vietnamese legal search portal with structured articles, amendment/repeal timelines, version diffs, official source links, and practitioner feedback.
 - **For Developers & AI Agents — [api.dos.ai/v1/law](https://luat.app/api-mcp)** (*Unified DOS Gateway*): Versioned REST API (`https://api.dos.ai/v1/law`, OpenAPI v1, 32 operations), Streamable HTTP MCP Server (`https://api.dos.ai/mcp/law`, `MCP 2025-03-26`, 18 structured tools), and HMAC-SHA256 signed Legal Watch & Business Risk webhooks — **1 unified base domain (`api.dos.ai`) + 1 `dos_sk_...` API key or 1-click `DOS.Me` OAuth 2.1** across the entire DOS ecosystem.
 
-> **Contract Sync Status:** Public specs, 32 OpenAPI v1 REST routes (29 paths), `MCP 2025-03-26` 18-tool `inputSchema`/`outputSchema` + handshake, 4-branch webhook schema, 7 zero-dependency SDKs — TypeScript, Python, Go, PHP, .NET, Java/Kotlin, and Rust (`v0.31.0`, [Multi-Registry Publishing Guide](./docs/PUBLISHING.md)) — and public Benchmark Report schema (`1.0.0`) are **100% synchronized** with `packages/luat-contracts`, `packages/luat-eval`, and `apps/luat-api`.
+> **Contract Sync Status:** Public specs, 32 OpenAPI v1 REST routes (29 paths), `MCP 2025-03-26` 18-tool `inputSchema`/`outputSchema` + handshake, 4-branch webhook schema, 7 zero-dependency SDKs — TypeScript, Python, Go, PHP, .NET, Java/Kotlin, and Rust (`v0.32.0`, [Multi-Registry Publishing Guide](./docs/PUBLISHING.md)) — and public Benchmark Report schema (`1.0.0`) are **100% synchronized** with `packages/luat-contracts`, `packages/luat-eval`, and `apps/luat-api`.
 >
 > **Unified Gateway & Web Connectors:** **1 unified base domain (`api.dos.ai`) + 1 `dos_sk_...` API key** serves all DOS Legal Core APIs — Production REST `https://api.dos.ai/v1/law` (Beta: `https://beta-api.dos.ai/v1/law`), Remote MCP `https://api.dos.ai/mcp/law` (Beta: `https://beta-api.dos.ai/mcp/law`), and OpenAPI discovery `GET https://api.dos.ai/v1/law/openapi.json` (see **[luat.app/api-mcp](https://luat.app/api-mcp)** and [`app.dos.ai`](https://app.dos.ai)). **Claude.ai Web/Mobile** and **ChatGPT Connector** users connect directly to `https://api.dos.ai/mcp/law` with zero local setup (1-click **DOS.Me OAuth 2.1** is handled server-side on `api.dos.ai`).
 >
@@ -51,7 +51,7 @@
 ├── collections/           # Ready-to-import Postman, Insomnia & Bruno API collections + 5 real-world scenario packs
 ├── connectors/            # Glama/Smithery/PulseMCP playbook, OpenAI Apps/Responses MCP, Gemini CLI Extension & Vertex AI, Claude Code plugin, AI rules, OAuth 2.1 & Custom GPT Action
 ├── docs/                  # Quickstart, auth & tiers, 18-tool MCP docs, 32-op OpenAPI v1, AI Agent, pre-commit, OpenTelemetry/SLO & MCP Registry guides, Vietnamese suite (docs/vi/)
-├── examples/              # Runnable TS/Python, 5 Full-Stack Web Starters (Next.js/Nuxt/SvelteKit/FastAPI/Django), 5 Enterprise Starters, Vietnam ERP Adapters, VS Code/Raycast/Browser Ext, OTel, Sheets/Excel & 5 Legal Bots
+├── examples/              # Runnable TS/Python, 5 Full-Stack Web Starters (Next.js/Nuxt/SvelteKit/FastAPI/Django), 4 Mobile & Edge Starters (React Native/Flutter/Cloudflare Workers/Deno Deploy), 5 Enterprise Starters, Vietnam ERP Adapters, VS Code/Raycast/Browser Ext, OTel, Sheets/Excel & 5 Legal Bots
 ├── specs/                 # Canonical URI grammar, EvidencePack, Webhook & Benchmark JSON Schemas, Legal Ontology
 ├── mcp/                   # MCP 2025-03-26 18-tool manifest + 13 local configs (Claude, Gemini CLI, Codex, VS Code, Cursor, Windsurf, Zed, Cline, JetBrains, Cherry Studio, Antigravity, DOSClaw)
 ├── sdks/

@@ -6,6 +6,21 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.32.0] - 2026-12-21
+
+### Added
+- **4 Zero-Dependency Mobile & Edge Runtime Starters (React Native/Expo, Flutter/Dart 3, Cloudflare Workers & Deno Deploy):**
+  - **React Native / Expo Mobile Starter (`examples/react-native-expo/`):** Added zero-3P-dep `@dos.ai/law` mobile BFF / Free-tier client (`MobileDosLawClient`), strict pre-HTTP `dos_sk_` rejection guard (`MobileSecurityError`), official `https://anle.toaan.gov.vn/` precedent URL allowlist, `VBHN` editorial badge view-models, bounded LRU+TTL cache bypassing `degraded: true` and `Cache-Control: no-store`, offline unit tests, and drop-in `adapters/*.example` hooks & screens (`#417`, PR `#425`).
+  - **Flutter / Dart 3 Mobile Starter (`examples/flutter-dart/`):** Added zero-external-dependency Dart 3 stdlib client (`DosLawMobileClient`, `pubspec.yaml` zero external deps) with pre-HTTP `dos_sk_` rejection guard (`MobileSecurityException`), `https://anle.toaan.gov.vn/` precedent URL allowlist, `VBHN` editorial separation, bounded LRU+TTL cache bypassing `degraded` / `no-store`, offline `dart analyze` + unit tests, and drop-in `adapters/lib/**.example` widgets (`#418`, PR `#426`).
+  - **Cloudflare Workers Edge BFF & Legal Watch Webhook Starter (`examples/cloudflare-workers/`):** Added pure Web Standards edge BFF (zero `node:*` imports in `src/`, empty `dependencies`) implementing all 6 canonical `/api/law/*` routes + `/health`, pure Web Crypto `crypto.subtle` constant-time `HMAC-SHA256` webhook verification, KV-compatible replay cache, `degraded` `Cache-Control: no-store`, `Content-Security-Policy` + `X-Content-Type-Options: nosniff`, and `wrangler.jsonc` declaring `compatibility_date` + Workers Logs & Traces observability (`#419`, PR `#424`).
+  - **Deno Deploy Edge BFF & Legal Watch Webhook Starter (`examples/deno-deploy/`):** Added pure Web Standards edge BFF (`deno.json` `"lock": false`, zero `node:*` imports in `src/`) implementing all 6 canonical `/api/law/*` routes + `/health`, pure Web Crypto `crypto.subtle` constant-time `HMAC-SHA256` webhook verification, Deno KV-compatible replay cache, `degraded` `Cache-Control: no-store`, `Content-Security-Policy` + `X-Content-Type-Options: nosniff`, and XSS-safe HTML preview UI (`#420`, PR `#423`).
+  - **Cross-Starter Mobile & Edge Parity Test Suite (`tests/mobile-and-edge-starters.test.mjs`) & Bilingual GitBook Guides (`docs/{,vi/}ecosystem/mobile-and-edge.md`):** Added automated parity & hygiene test suite verifying all 4 starters (bilingual READMEs, zero 3P runtime deps, `0.32.0` manifests, mobile `dos_sk_` / `anle.toaan.gov.vn` / `VBHN` / `degraded` guards & `adapters/*.example`, edge zero `node:*` imports / `crypto.subtle` HMAC-SHA256 / 6 routes + `/health` / `degraded` `no-store` / CSP + nosniff / `wrangler.jsonc` observability, and CI wiring) and published bilingual EN/VI GitBook ecosystem guides (`#421`).
+
+### Changed
+- **CI Wiring, Bilingual GitBook Sync, Docs Portal Rebuild & Atomic `0.32.0` Prep (`0.31.0 -> 0.32.0`):**
+  - Wired `tests/mobile-and-edge-starters.test.mjs` into `validate-specs` and added `dart-lang/setup-dart@v1`, `denoland/setup-deno@v2`, `tsc --noEmit` + npm tests for `react-native-expo` & `cloudflare-workers`, `dart analyze` + Dart tests for `flutter-dart`, and `deno check` + `deno test` for `deno-deploy` into `conformance` in `.github/workflows/ci.yml` (`#421`).
+  - Registered `docs/{,vi/}ecosystem/mobile-and-edge.md` in `docs/{,vi/}SUMMARY.md`, updated `examples/README.md`, `docs/{,vi/}README.md`, `docs/{,vi/}quickstart.md`, `README*.md`, and `ROADMAP*.md`, synced `docs/en/**` via `scripts/sync-gitbook-docs.mjs --write`, rebuilt Docs Portal `site/**` via `scripts/build-docs-site.mjs`, and atomically bumped all 18 SDK/`server.json` version anchors + all starter/connector/extension/skill/workflow manifests to `0.32.0` (`#421`).
+
 ## [0.31.0] - 2026-12-21
 
 ### Added
