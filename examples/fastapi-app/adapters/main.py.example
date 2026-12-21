@@ -188,6 +188,50 @@ def _check_content_length_limit(request: Request, max_bytes: int, code: str) -> 
     return None
 
 
+async def _read_bounded_body(
+    request: Request, max_bytes: int, code: str
+) -> tuple[bytes | None, JSONResponse | None]:
+    """Read raw request bytes with a strict cap across both Content-Length and chunked bodies."""
+    len_err = _check_content_length_limit(request, max_bytes, code)
+    if len_err is not None:
+        return None, len_err
+
+    has_transfer_encoding = bool(request.headers.get("transfer-encoding"))
+    has_content_length = request.headers.get("content-length") is not None
+    if has_transfer_encoding or not has_content_length:
+        chunks: list[bytes] = []
+        total = 0
+        async for chunk in request.stream():
+            total += len(chunk)
+            if total > max_bytes:
+                return None, _security_json(
+                    413,
+                    {
+                        "ok": False,
+                        "error": {
+                            "code": code,
+                            "message": f"Request body exceeds maximum allowed size of {max_bytes} bytes.",
+                        },
+                    },
+                )
+            chunks.append(chunk)
+        return b"".join(chunks), None
+
+    raw_body = await request.body()
+    if len(raw_body) > max_bytes:
+        return None, _security_json(
+            413,
+            {
+                "ok": False,
+                "error": {
+                    "code": code,
+                    "message": f"Request body exceeds maximum allowed size of {max_bytes} bytes.",
+                },
+            },
+        )
+    return raw_body, None
+
+
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     """Manage a single server-side ``AsyncDosLawClient`` and webhook replay cache."""
@@ -472,18 +516,27 @@ async def list_templates(
     q: str | None = Query(default=None),
     category: str | None = Query(default=None),
     docx: str | None = Query(default=None),
+    source_type: str | None = Query(default=None),
+    status: str | None = Query(default=None),
+    as_of: str | None = Query(default=None),
     page: int | None = Query(default=None, ge=1, le=1000),
     limit: int | None = Query(default=None, ge=1, le=100),
 ) -> JSONResponse:
     docx_only = _parse_truthy_flag(docx)
+    resolved_source_type = (source_type or "").strip() or (
+        "curated_contract" if docx_only else None
+    )
     client = _get_client(request)
     if client is None:
         return _client_missing_response()
     try:
+        validated_as_of = _validate_optional_iso_date(as_of, field_name="as_of")
         result = await client.list_templates(
             q=(q or "").strip() or None,
             domain=(category or "").strip() or None,
-            source_type="curated_contract" if docx_only else None,
+            source_type=resolved_source_type,  # type: ignore[arg-type]
+            status=(status or "").strip() or None,  # type: ignore[arg-type]
+            as_of_date=validated_as_of,
             page=page,
             limit=limit,
         )
@@ -582,16 +635,12 @@ async def get_template(
 
 @router.post("/risk")
 async def check_risk(request: Request) -> JSONResponse:
-    len_err = _check_content_length_limit(
+    raw_body, body_err = await _read_bounded_body(
         request, DEFAULT_MAX_REQUEST_BYTES, "PAYLOAD_TOO_LARGE"
     )
-    if len_err is not None:
-        return len_err
-    raw_body = await request.body()
-    if len(raw_body) > DEFAULT_MAX_REQUEST_BYTES:
-        return _security_json(
-            413,
-            {"ok": False, "error": {"code": "PAYLOAD_TOO_LARGE", "message": "Request body too large."}},
+    if body_err is not None or raw_body is None:
+        return body_err or _security_json(
+            413, {"ok": False, "error": {"code": "PAYLOAD_TOO_LARGE", "message": "Request body too large."}}
         )
     try:
         payload = json.loads(raw_body.decode("utf-8")) if raw_body else {}
@@ -646,14 +695,11 @@ async def check_risk(request: Request) -> JSONResponse:
 @router.post("/webhooks/legal-watch")
 async def legal_watch_webhook(request: Request) -> JSONResponse:
     """Verify raw-body HMAC-SHA256 signature and deduplicate replays."""
-    len_err = _check_content_length_limit(
+    raw_body, body_err = await _read_bounded_body(
         request, DEFAULT_MAX_WEBHOOK_BYTES, "WEBHOOK_PAYLOAD_TOO_LARGE"
     )
-    if len_err is not None:
-        return len_err
-    raw_body = await request.body()
-    if len(raw_body) > DEFAULT_MAX_WEBHOOK_BYTES:
-        return _security_json(
+    if body_err is not None or raw_body is None:
+        return body_err or _security_json(
             413,
             {
                 "ok": False,
