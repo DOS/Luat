@@ -1,0 +1,158 @@
+import { useCallback, useEffect, useRef, useState } from "react";
+import {
+  formatDegradedBanner,
+  formatEvidenceCard,
+  formatPrecedentCard,
+  formatTemplateCard,
+  type DegradedBannerViewModel,
+  type EvidenceCardViewModel,
+  type MobileDosLawClient,
+  type PrecedentCardViewModel,
+  type TemplateCardViewModel,
+} from "../lib/dos-law/index.ts";
+
+export interface UseDosLawSearchState {
+  query: string;
+  setQuery: (next: string) => void;
+  loading: boolean;
+  error: string | null;
+  evidenceCards: EvidenceCardViewModel[];
+  precedentCards: PrecedentCardViewModel[];
+  templateCards: TemplateCardViewModel[];
+  degradedBanner: DegradedBannerViewModel;
+  refresh: () => void;
+}
+
+export interface UseDosLawSearchOptions {
+  debounceMs?: number;
+  limit?: number;
+  allowedOrigins?: readonly string[];
+}
+
+/**
+ * Debounced React Native / Expo search hook with automatic `AbortController`
+ * cancellation on query change or screen unmount, plus `degraded` banner state.
+ */
+export function useDosLawSearch(
+  client: MobileDosLawClient,
+  options?: UseDosLawSearchOptions
+): UseDosLawSearchState {
+  const debounceMs = options?.debounceMs ?? 300;
+  const limit = options?.limit ?? 10;
+  const allowedOrigins = options?.allowedOrigins;
+
+  const [query, setQuery] = useState("");
+  const [refreshTick, setRefreshTick] = useState(0);
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [evidenceCards, setEvidenceCards] = useState<EvidenceCardViewModel[]>(
+    []
+  );
+  const [precedentCards, setPrecedentCards] = useState<
+    PrecedentCardViewModel[]
+  >([]);
+  const [templateCards, setTemplateCards] = useState<TemplateCardViewModel[]>(
+    []
+  );
+  const [degradedBanner, setDegradedBanner] = useState<DegradedBannerViewModel>(
+    () => formatDegradedBanner(false)
+  );
+
+  const activeControllerRef = useRef<AbortController | null>(null);
+
+  const refresh = useCallback(() => {
+    setRefreshTick((tick) => tick + 1);
+  }, []);
+
+  useEffect(() => {
+    const trimmed = query.trim();
+    if (trimmed.length === 0) {
+      activeControllerRef.current?.abort();
+      setLoading(false);
+      setError(null);
+      setEvidenceCards([]);
+      setPrecedentCards([]);
+      setTemplateCards([]);
+      setDegradedBanner(formatDegradedBanner(false));
+      return;
+    }
+
+    const timer = setTimeout(() => {
+      activeControllerRef.current?.abort();
+      const controller = new AbortController();
+      activeControllerRef.current = controller;
+
+      setLoading(true);
+      setError(null);
+
+      void (async () => {
+        try {
+          const [catalog, searchPack, precedents, templates] =
+            await Promise.all([
+              client.browseCatalog(
+                { q: trimmed.slice(0, 160), limit },
+                { signal: controller.signal }
+              ),
+              client.searchLaws(
+                { query: trimmed, limit },
+                { signal: controller.signal }
+              ),
+              client.searchPrecedents(
+                { q: trimmed, limit: 5 },
+                { signal: controller.signal }
+              ),
+              client.listTemplates(
+                { q: trimmed, limit: 5 },
+                { signal: controller.signal }
+              ),
+            ]);
+
+          if (controller.signal.aborted) {
+            return;
+          }
+
+          setDegradedBanner(
+            formatDegradedBanner(catalog.degraded, catalog.degradedWarning)
+          );
+          setEvidenceCards(searchPack.evidence.map(formatEvidenceCard));
+          setPrecedentCards(precedents.items.map(formatPrecedentCard));
+          setTemplateCards(
+            templates.items.map((item) =>
+              formatTemplateCard(item, { allowedOrigins })
+            )
+          );
+        } catch (err) {
+          if (controller.signal.aborted) {
+            return;
+          }
+          const message =
+            err instanceof Error
+              ? err.message
+              : "Không thể tải dữ liệu pháp lý.";
+          setError(message);
+        } finally {
+          if (!controller.signal.aborted) {
+            setLoading(false);
+          }
+        }
+      })();
+    }, debounceMs);
+
+    return () => {
+      clearTimeout(timer);
+      activeControllerRef.current?.abort();
+    };
+  }, [client, query, debounceMs, limit, allowedOrigins, refreshTick]);
+
+  return {
+    query,
+    setQuery,
+    loading,
+    error,
+    evidenceCards,
+    precedentCards,
+    templateCards,
+    degradedBanner,
+    refresh,
+  };
+}

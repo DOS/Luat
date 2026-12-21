@@ -1,0 +1,984 @@
+/**
+ * Pure Web `fetch` mobile client for the DOS Legal API (`@dos.ai/law`).
+ *
+ * Designed for React Native / Expo apps:
+ * - Zero `node:*` imports (works in Hermes, Expo, browsers, and Node 22+).
+ * - Enforces mobile security: strictly rejects hardcoded `dos_sk_...` API keys in both
+ *   client config and `getSessionToken()` callbacks so IPA/APK binaries never ship secrets.
+ * - Supports explicit `mode: "bff"` (authenticated via your Backend-For-Frontend session)
+ *   or `mode: "direct-free"` (unauthenticated Free-tier `https://api.dos.ai/v1/law`).
+ * - Bounded TTL LRU cache that NEVER caches `degraded === true` or `Cache-Control: no-store`.
+ * - Full `AbortSignal` cancellation for mobile screen transitions and debounced search.
+ */
+
+import type {
+  BrowseCatalogInput,
+  BrowseCatalogOutput,
+  CaseLawPrecedentSummary,
+  CaseLawSearchInput,
+  CaseLawSearchOutput,
+  CheckEffectivenessParams,
+  CheckEffectivenessResponse,
+  EvidencePack,
+  GetTemplateOptions,
+  LawErrorCode,
+  ListTemplatesParams,
+  SearchLawsParams,
+  TemplateDetail,
+  TemplateItem,
+  TemplatesListResponse,
+} from "@dos.ai/law";
+import {
+  CASE_LAW_QUERY_MAX_LENGTH,
+  CATALOG_QUERY_MAX_LENGTH,
+  TEMPLATE_QUERY_MAX_LENGTH,
+  isConsolidatedLegalDocRef,
+  isValidCanonicalUri,
+  isValidDocumentUri,
+  isValidTemplateId,
+  resolveSafeDocxExportUrl,
+  sanitizeAnlePortalUrl,
+  sanitizeExternalLegalUrl,
+  validateIsoDate,
+} from "./legal-validators.ts";
+import { formatVbhnBadge, type VbhnBadgeViewModel } from "./view-models.ts";
+
+export const DEFAULT_FREE_TIER_BASE_URL = "https://api.dos.ai/v1/law";
+export const DEFAULT_TIMEOUT_MS = 15_000;
+export const DEFAULT_CACHE_MAX_ENTRIES = 64;
+export const DEFAULT_CACHE_TTL_MS = 60_000;
+
+export type MobileLawClientMode = "bff" | "direct-free";
+
+export interface MobileCacheOptions {
+  maxEntries?: number;
+  ttlMs?: number;
+}
+
+export interface MobileLawClientOptions {
+  /**
+   * `"bff"` targets your Backend-For-Frontend proxy (e.g. `https://your-bff.example/api/law`)
+   * with user session tokens. `"direct-free"` targets unauthenticated Free-tier endpoints
+   * (`https://api.dos.ai/v1/law`).
+   */
+  mode: MobileLawClientMode;
+  /**
+   * Required for `"bff"` mode. Defaults to `"https://api.dos.ai/v1/law"` in `"direct-free"` mode.
+   * Must use `https://` (or exact loopback `http://127.0.0.1`, `http://localhost`, `http://[::1]`).
+   */
+  baseUrl?: string;
+  /**
+   * Optional callback returning the authenticated mobile user's BFF session token (e.g., JWT).
+   * Must NEVER return a `dos_sk_...` DOS commercial API key.
+   */
+  getSessionToken?: () => Promise<string | null> | string | null;
+  /**
+   * Optional extra non-secret headers (e.g. `X-Client-Platform: ios`).
+   * Any header containing `dos_sk_...` is rejected.
+   */
+  defaultHeaders?: Readonly<Record<string, string>>;
+  timeoutMs?: number;
+  cache?: MobileCacheOptions;
+  fetch?: typeof globalThis.fetch;
+  now?: () => number;
+}
+
+export interface MobileRequestOptions {
+  signal?: AbortSignal;
+  bypassCache?: boolean;
+}
+
+export interface MobileBrowseCatalogResult extends BrowseCatalogOutput {
+  degraded: boolean;
+  degradedWarning: string | null;
+}
+
+export interface MobileEffectivenessResult extends CheckEffectivenessResponse {
+  isConsolidatedText: boolean;
+  vbhnBadge: VbhnBadgeViewModel | null;
+}
+
+export interface MobilePrecedentSummary extends CaseLawPrecedentSummary {
+  safe_source_url: string | null;
+  source_url_verified: boolean;
+}
+
+export interface MobilePrecedentSearchResult
+  extends Omit<CaseLawSearchOutput, "items"> {
+  items: MobilePrecedentSummary[];
+}
+
+export interface MobileTemplateItem extends TemplateItem {
+  safe_docx_url: string | null;
+  safe_download_url: string | null;
+}
+
+export interface MobileTemplatesListResult
+  extends Omit<TemplatesListResponse, "items"> {
+  items: MobileTemplateItem[];
+}
+
+export interface MobileTemplateDetail extends TemplateDetail {
+  safe_docx_url: string | null;
+  safe_download_url: string | null;
+}
+
+const LOOPBACK_HOSTNAMES: ReadonlySet<string> = new Set([
+  "127.0.0.1",
+  "localhost",
+  "[::1]",
+  "::1",
+]);
+
+const ASCII_CONTROL_RE = /[\u0000-\u001f\u007f]/;
+const DOS_KEY_DETECT_RE = /dos_sk_/i;
+const DOS_KEY_REDACT_RE = /\bdos_sk_[A-Za-z0-9_-]*/gi;
+const BEARER_RE = /\b(Bearer)\s+[A-Za-z0-9._~+/=-]+/gi;
+const AUTH_HEADER_RE = /\b(Authorization)\s*[:=]\s*[^\r\n,;]+/gi;
+const API_KEY_HEADER_RE = /\b(X-API-Key)\s*[:=]\s*[^\r\n,;]+/gi;
+const NO_STORE_DIRECTIVE_RE = /(?:^|,)\s*no-store(?:\s*$|\s*,|\s*=)/i;
+
+const FORBIDDEN_KEY_OPTION_NAMES: ReadonlySet<string> = new Set([
+  "apikey",
+  "api_key",
+  "dosapikey",
+  "dos_api_key",
+  "secretkey",
+  "secret_key",
+]);
+
+export class MobileSecurityError extends Error {
+  constructor(message: string) {
+    super(redactMobileSecrets(message));
+    this.name = "MobileSecurityError";
+  }
+}
+
+export class InvalidMobileBaseUrlError extends RangeError {
+  constructor(message: string) {
+    super(redactMobileSecrets(message));
+    this.name = "InvalidMobileBaseUrlError";
+  }
+}
+
+export class MobileLawApiError extends Error {
+  readonly status: number;
+  readonly code?: LawErrorCode | string;
+  readonly requestId?: string;
+  readonly retryAfterSeconds?: number;
+
+  constructor(
+    message: string,
+    status: number,
+    options?: {
+      code?: LawErrorCode | string;
+      requestId?: string;
+      retryAfterSeconds?: number;
+      extraSecrets?: readonly (string | undefined)[];
+    }
+  ) {
+    super(redactMobileSecrets(message, options?.extraSecrets));
+    this.name = "MobileLawApiError";
+    this.status = status;
+    this.code = options?.code;
+    this.requestId = options?.requestId;
+    this.retryAfterSeconds = options?.retryAfterSeconds;
+  }
+}
+
+/**
+ * Redacts `dos_sk_...` API keys, `Authorization` / `Bearer` tokens, `X-API-Key` values,
+ * and any explicitly supplied secret strings before logging or throwing errors.
+ */
+export function redactMobileSecrets(
+  input: string,
+  extraSecrets?: readonly (string | undefined)[]
+): string {
+  let sanitized = input
+    .replace(DOS_KEY_REDACT_RE, "[REDACTED_DOS_KEY]")
+    .replace(AUTH_HEADER_RE, "$1: [REDACTED]")
+    .replace(API_KEY_HEADER_RE, "$1: [REDACTED]")
+    .replace(BEARER_RE, "$1 [REDACTED]");
+
+  if (extraSecrets) {
+    for (const rawSecret of extraSecrets) {
+      const secret = typeof rawSecret === "string" ? rawSecret.trim() : "";
+      if (secret.length >= 6) {
+        sanitized = sanitized.split(secret).join("[REDACTED]");
+      }
+    }
+  }
+
+  return sanitized;
+}
+
+/**
+ * Strictly validates the mobile client's upstream base URL.
+ * Allows `https://` for remote endpoints, or `http://` strictly for exact loopback hosts
+ * (`127.0.0.1`, `localhost`, `[::1]`) with no embedded credentials, control chars, or DNS bypasses.
+ */
+export function validateMobileBaseUrl(rawUrl: string): string {
+  if (typeof rawUrl !== "string" || ASCII_CONTROL_RE.test(rawUrl)) {
+    throw new InvalidMobileBaseUrlError("baseUrl must be a valid URL string.");
+  }
+
+  const trimmed = rawUrl.trim();
+  if (trimmed.length === 0 || /\s/.test(trimmed)) {
+    throw new InvalidMobileBaseUrlError(
+      "baseUrl must not be empty or contain whitespace."
+    );
+  }
+
+  if (DOS_KEY_DETECT_RE.test(trimmed)) {
+    throw new MobileSecurityError(
+      "baseUrl must never contain a DOS API key (dos_sk_...)."
+    );
+  }
+
+  let parsed: URL;
+  try {
+    parsed = new URL(trimmed);
+  } catch {
+    throw new InvalidMobileBaseUrlError(
+      "baseUrl is not a syntactically valid URL."
+    );
+  }
+
+  if (parsed.username !== "" || parsed.password !== "") {
+    throw new InvalidMobileBaseUrlError(
+      "baseUrl must not contain embedded credentials."
+    );
+  }
+
+  if (parsed.hostname.length === 0) {
+    throw new InvalidMobileBaseUrlError("baseUrl must include a hostname.");
+  }
+
+  const protocol = parsed.protocol.toLowerCase();
+  const hostname = parsed.hostname.toLowerCase();
+
+  if (protocol === "https:") {
+    return parsed.toString().replace(/\/+$/, "");
+  }
+
+  if (protocol === "http:") {
+    if (!LOOPBACK_HOSTNAMES.has(hostname)) {
+      throw new InvalidMobileBaseUrlError(
+        "Insecure http:// baseUrl is only permitted for exact loopback hosts (127.0.0.1, localhost, [::1])."
+      );
+    }
+    return parsed.toString().replace(/\/+$/, "");
+  }
+
+  throw new InvalidMobileBaseUrlError(
+    "baseUrl must use https:// (or exact loopback http:// for local development)."
+  );
+}
+
+function assertNoHardcodedDosApiKeyInConfig(options: MobileLawClientOptions): void {
+  const record = options as unknown as Record<string, unknown>;
+  for (const [key, value] of Object.entries(record)) {
+    const normalizedKey = key.toLowerCase();
+    if (FORBIDDEN_KEY_OPTION_NAMES.has(normalizedKey) && value !== undefined) {
+      throw new MobileSecurityError(
+        `Refusing mobile client configuration with "${key}". Never embed DOS commercial API keys (dos_sk_...) in React Native / Expo apps; route authenticated requests through a BFF.`
+      );
+    }
+    if (typeof value === "string" && DOS_KEY_DETECT_RE.test(value)) {
+      throw new MobileSecurityError(
+        `Detected forbidden dos_sk_... API key in mobile client option "${key}". Keep DOS_API_KEY strictly on your backend BFF server.`
+      );
+    }
+  }
+
+  if (options.defaultHeaders) {
+    for (const [headerName, headerValue] of Object.entries(
+      options.defaultHeaders
+    )) {
+      if (typeof headerValue !== "string") {
+        continue;
+      }
+      if (
+        DOS_KEY_DETECT_RE.test(headerValue) ||
+        headerName.toLowerCase() === "x-api-key"
+      ) {
+        throw new MobileSecurityError(
+          `Refusing mobile client header "${headerName}". Never attach static DOS API keys from mobile clients.`
+        );
+      }
+    }
+  }
+}
+
+function validateSessionTokenValue(rawToken: string): string {
+  if (ASCII_CONTROL_RE.test(rawToken)) {
+    throw new MobileSecurityError(
+      "Session token contains invalid control characters."
+    );
+  }
+  const trimmed = rawToken.trim();
+  const strippedBearer = trimmed.replace(/^Bearer\s+/i, "").trim();
+  if (
+    DOS_KEY_DETECT_RE.test(trimmed) ||
+    strippedBearer.toLowerCase().startsWith("dos_sk_")
+  ) {
+    throw new MobileSecurityError(
+      "getSessionToken() returned a dos_sk_... DOS API key. Mobile apps must use short-lived user BFF session tokens, never commercial DOS API keys."
+    );
+  }
+  return strippedBearer;
+}
+
+interface CacheEntry<T> {
+  value: T;
+  expiresAt: number;
+}
+
+/**
+ * Bounded TTL LRU cache for mobile legal queries.
+ */
+export class TtlLruCache<T = unknown> {
+  private readonly maxEntries: number;
+  private readonly ttlMs: number;
+  private readonly nowFn: () => number;
+  private readonly entries = new Map<string, CacheEntry<T>>();
+
+  constructor(options?: {
+    maxEntries?: number;
+    ttlMs?: number;
+    now?: () => number;
+  }) {
+    const maxEntries = options?.maxEntries ?? DEFAULT_CACHE_MAX_ENTRIES;
+    const ttlMs = options?.ttlMs ?? DEFAULT_CACHE_TTL_MS;
+    if (!Number.isInteger(maxEntries) || maxEntries < 0) {
+      throw new RangeError("cache.maxEntries must be a non-negative integer.");
+    }
+    if (!Number.isFinite(ttlMs) || ttlMs < 0) {
+      throw new RangeError("cache.ttlMs must be a non-negative finite number.");
+    }
+    this.maxEntries = maxEntries;
+    this.ttlMs = ttlMs;
+    this.nowFn = options?.now ?? (() => Date.now());
+  }
+
+  get(key: string): T | undefined {
+    if (this.maxEntries === 0 || this.ttlMs === 0) {
+      return undefined;
+    }
+    const entry = this.entries.get(key);
+    if (!entry) {
+      return undefined;
+    }
+    if (this.nowFn() >= entry.expiresAt) {
+      this.entries.delete(key);
+      return undefined;
+    }
+    // Refresh LRU recency
+    this.entries.delete(key);
+    this.entries.set(key, entry);
+    return entry.value;
+  }
+
+  set(key: string, value: T): void {
+    if (this.maxEntries === 0 || this.ttlMs === 0) {
+      return;
+    }
+    if (this.entries.has(key)) {
+      this.entries.delete(key);
+    } else if (this.entries.size >= this.maxEntries) {
+      const oldestKey = this.entries.keys().next().value;
+      if (oldestKey !== undefined) {
+        this.entries.delete(oldestKey);
+      }
+    }
+    this.entries.set(key, {
+      value,
+      expiresAt: this.nowFn() + this.ttlMs,
+    });
+  }
+
+  clear(): void {
+    this.entries.clear();
+  }
+
+  get size(): number {
+    return this.entries.size;
+  }
+}
+
+function createAbortError(reason?: unknown): Error {
+  if (reason instanceof Error) {
+    return reason;
+  }
+  const err = new Error(
+    typeof reason === "string" && reason.length > 0
+      ? reason
+      : "The operation was aborted."
+  );
+  err.name = "AbortError";
+  return err;
+}
+
+function hasNoStoreCacheControl(headers: Headers): boolean {
+  const cacheControl = headers.get("cache-control");
+  if (!cacheControl) {
+    return false;
+  }
+  return NO_STORE_DIRECTIVE_RE.test(cacheControl);
+}
+
+function responsePayloadIsDegraded(payload: unknown): boolean {
+  if (payload === null || typeof payload !== "object" || Array.isArray(payload)) {
+    return false;
+  }
+  return (payload as { degraded?: unknown }).degraded === true;
+}
+
+export class MobileDosLawClient {
+  readonly mode: MobileLawClientMode;
+  readonly baseUrl: string;
+  private readonly baseOrigin: string;
+  private readonly getSessionToken?: () => Promise<string | null> | string | null;
+  private readonly defaultHeaders: Readonly<Record<string, string>>;
+  private readonly timeoutMs: number;
+  private readonly fetchImpl: typeof globalThis.fetch;
+  private readonly cache: TtlLruCache<unknown>;
+
+  constructor(options: MobileLawClientOptions) {
+    if (options === null || typeof options !== "object" || Array.isArray(options)) {
+      throw new RangeError("MobileDosLawClient requires an options object.");
+    }
+    assertNoHardcodedDosApiKeyInConfig(options);
+
+    if (options.mode !== "bff" && options.mode !== "direct-free") {
+      throw new RangeError('mode must be either "bff" or "direct-free".');
+    }
+
+    const rawBaseUrl =
+      options.baseUrl ??
+      (options.mode === "direct-free" ? DEFAULT_FREE_TIER_BASE_URL : "");
+    if (options.mode === "bff" && rawBaseUrl.trim().length === 0) {
+      throw new InvalidMobileBaseUrlError(
+        'baseUrl is required when mode is "bff" (e.g. https://your-bff.example/api/law).'
+      );
+    }
+
+    const validatedBaseUrl = validateMobileBaseUrl(rawBaseUrl);
+    const timeoutMs = options.timeoutMs ?? DEFAULT_TIMEOUT_MS;
+    if (!Number.isFinite(timeoutMs) || timeoutMs <= 0) {
+      throw new RangeError("timeoutMs must be a positive finite number.");
+    }
+
+    this.mode = options.mode;
+    this.baseUrl = validatedBaseUrl;
+    this.baseOrigin = new URL(validatedBaseUrl).origin;
+    this.getSessionToken = options.getSessionToken;
+    this.defaultHeaders = options.defaultHeaders
+      ? { ...options.defaultHeaders }
+      : {};
+    this.timeoutMs = timeoutMs;
+    this.fetchImpl = options.fetch ?? globalThis.fetch;
+    this.cache = new TtlLruCache({
+      maxEntries: options.cache?.maxEntries,
+      ttlMs: options.cache?.ttlMs,
+      now: options.now,
+    });
+  }
+
+  /**
+   * Clears all cached responses (call on user logout or account switch).
+   */
+  clearCache(): void {
+    this.cache.clear();
+  }
+
+  /**
+   * Returns the current number of entries stored in the bounded TTL LRU cache.
+   */
+  getCacheSize(): number {
+    return this.cache.size;
+  }
+
+  private async requestJson<T>(
+    method: "GET" | "POST",
+    path: string,
+    options?: {
+      query?: Record<string, string | number | boolean | undefined>;
+      body?: unknown;
+      signal?: AbortSignal;
+      bypassCache?: boolean;
+    }
+  ): Promise<T> {
+    if (options?.signal?.aborted) {
+      throw createAbortError(options.signal.reason);
+    }
+
+    const url = new URL(`${this.baseUrl}${path}`);
+    if (options?.query) {
+      const sortedKeys = Object.keys(options.query).sort();
+      for (const key of sortedKeys) {
+        const value = options.query[key];
+        if (value !== undefined) {
+          url.searchParams.set(key, String(value));
+        }
+      }
+    }
+
+    let sessionToken: string | undefined;
+    if (this.getSessionToken) {
+      const rawToken = await this.getSessionToken();
+      if (rawToken !== null && rawToken !== undefined) {
+        if (typeof rawToken !== "string") {
+          throw new MobileSecurityError(
+            "getSessionToken() must return a string or null."
+          );
+        }
+        const validated = validateSessionTokenValue(rawToken);
+        if (validated.length > 0 && this.mode === "bff") {
+          sessionToken = validated;
+        }
+      }
+    }
+
+    const serializedBody =
+      options?.body !== undefined ? JSON.stringify(options.body) : undefined;
+    const cacheKey = `${this.mode}|${sessionToken ? "auth" : "anon"}|${method}|${url.toString()}|${serializedBody ?? ""}`;
+
+    if (!options?.bypassCache) {
+      const cached = this.cache.get(cacheKey);
+      if (cached !== undefined) {
+        return cached as T;
+      }
+    }
+
+    const headers: Record<string, string> = {
+      Accept: "application/json",
+      ...this.defaultHeaders,
+    };
+    if (sessionToken) {
+      headers["Authorization"] = `Bearer ${sessionToken}`;
+    }
+    if (serializedBody !== undefined) {
+      headers["Content-Type"] = "application/json";
+    }
+
+    const controller = new AbortController();
+    const externalSignal = options?.signal;
+    const onExternalAbort = (): void => {
+      controller.abort(externalSignal?.reason);
+    };
+    if (externalSignal) {
+      if (externalSignal.aborted) {
+        throw createAbortError(externalSignal.reason);
+      }
+      externalSignal.addEventListener("abort", onExternalAbort, { once: true });
+    }
+
+    const timer = setTimeout(() => {
+      controller.abort(new Error(`Request timed out after ${this.timeoutMs}ms`));
+    }, this.timeoutMs);
+
+    let response: Response;
+    let text: string;
+    try {
+      response = await this.fetchImpl(url.toString(), {
+        method,
+        headers,
+        body: serializedBody,
+        signal: controller.signal,
+      });
+      text = await response.text();
+    } catch (err) {
+      if (externalSignal?.aborted) {
+        throw createAbortError(externalSignal.reason);
+      }
+      const message =
+        err instanceof Error ? err.message : "Network request failed.";
+      const safeError = new Error(
+        redactMobileSecrets(message, [sessionToken])
+      );
+      safeError.name = err instanceof Error ? err.name : "Error";
+      throw safeError;
+    } finally {
+      clearTimeout(timer);
+      if (externalSignal) {
+        externalSignal.removeEventListener("abort", onExternalAbort);
+      }
+    }
+
+    let parsed: unknown = undefined;
+    if (text.length > 0) {
+      try {
+        parsed = JSON.parse(text);
+      } catch {
+        parsed = text;
+      }
+    }
+
+    if (!response.ok) {
+      const errObj =
+        parsed && typeof parsed === "object" && "error" in parsed
+          ? (
+              parsed as {
+                error?: {
+                  code?: LawErrorCode | string;
+                  message?: string;
+                  request_id?: string;
+                };
+              }
+            ).error
+          : undefined;
+      const headerRequestId =
+        response.headers.get("x-request-id")?.trim() || undefined;
+      const rawRetryAfter = response.headers.get("retry-after")?.trim();
+      const retryAfterSeconds =
+        rawRetryAfter && /^\d+$/.test(rawRetryAfter)
+          ? Number(rawRetryAfter)
+          : undefined;
+
+      const rawMessage =
+        errObj?.message ??
+        (typeof parsed === "string" && parsed.trim().length > 0
+          ? parsed.trim()
+          : `HTTP ${response.status} from ${path}`);
+
+      throw new MobileLawApiError(rawMessage, response.status, {
+        code: errObj?.code,
+        requestId: errObj?.request_id ?? headerRequestId,
+        retryAfterSeconds,
+        extraSecrets: [sessionToken],
+      });
+    }
+
+    const shouldSkipCache =
+      hasNoStoreCacheControl(response.headers) ||
+      responsePayloadIsDegraded(parsed);
+
+    if (!shouldSkipCache) {
+      this.cache.set(cacheKey, parsed);
+    }
+
+    return parsed as T;
+  }
+
+  /**
+   * 1. Search Vietnamese laws returning grounded `EvidencePack` citations.
+   */
+  async searchLaws(
+    params: SearchLawsParams,
+    options?: MobileRequestOptions
+  ): Promise<EvidencePack> {
+    if (
+      params === null ||
+      typeof params !== "object" ||
+      typeof params.query !== "string" ||
+      params.query.trim().length === 0
+    ) {
+      throw new RangeError("searchLaws requires a non-empty query string.");
+    }
+
+    return this.requestJson<EvidencePack>("POST", "/search", {
+      body: {
+        ...params,
+        query: params.query.trim(),
+      },
+      signal: options?.signal,
+      bypassCache: options?.bypassCache,
+    });
+  }
+
+  /**
+   * 2. Browse the Vietnamese legal catalog.
+   * Pre-validates trimmed `q` length (1..160) BEFORE any HTTP call and propagates
+   * `degraded` boolean & warning metadata.
+   */
+  async browseCatalog(
+    params?: BrowseCatalogInput,
+    options?: MobileRequestOptions
+  ): Promise<MobileBrowseCatalogResult> {
+    const query: Record<string, string | number | undefined> = {};
+
+    if (params) {
+      if (params.q !== undefined) {
+        if (typeof params.q !== "string") {
+          throw new RangeError(
+            `q must be a string between 1 and ${CATALOG_QUERY_MAX_LENGTH} characters.`
+          );
+        }
+        const trimmedQ = params.q.trim();
+        if (
+          trimmedQ.length < 1 ||
+          trimmedQ.length > CATALOG_QUERY_MAX_LENGTH
+        ) {
+          throw new RangeError(
+            `q must be between 1 and ${CATALOG_QUERY_MAX_LENGTH} non-whitespace characters.`
+          );
+        }
+        query["q"] = trimmedQ;
+      }
+
+      if (params.domain) query["domain"] = params.domain;
+      if (params.doc_type) query["doc_type"] = params.doc_type;
+      if (params.as_of_date) {
+        query["as_of_date"] = validateIsoDate(params.as_of_date, "as_of_date");
+      }
+      if (params.status) query["status"] = params.status;
+      if (params.issuer) query["issuer"] = params.issuer;
+      if (params.year !== undefined) query["year"] = params.year;
+      if (params.sort) query["sort"] = params.sort;
+      if (params.page !== undefined) query["page"] = params.page;
+      if (params.limit !== undefined) query["limit"] = params.limit;
+      if (params.scope) query["scope"] = params.scope;
+      if (params.province) query["province"] = params.province;
+    }
+
+    const raw = await this.requestJson<
+      BrowseCatalogOutput & { warning?: string }
+    >("GET", "/catalog", {
+      query,
+      signal: options?.signal,
+      bypassCache: options?.bypassCache,
+    });
+
+    const degraded = raw.degraded === true;
+    const degradedWarning = degraded
+      ? typeof raw.warning === "string" && raw.warning.trim().length > 0
+        ? raw.warning.trim()
+        : "Catalog search is operating in degraded mode; results may be partial and are not cached."
+      : null;
+
+    return {
+      ...raw,
+      degraded,
+      degradedWarning,
+    };
+  }
+
+  /**
+   * 3. Check point-in-time legal effectiveness for a canonical Vietnamese ELI/AKN URI.
+   * Pre-validates canonical URI and `as_of_date`, and attaches VBHN editorial badge metadata.
+   */
+  async checkEffectiveness(
+    params: CheckEffectivenessParams,
+    options?: MobileRequestOptions
+  ): Promise<MobileEffectivenessResult> {
+    if (params === null || typeof params !== "object") {
+      throw new RangeError("checkEffectiveness requires a params object.");
+    }
+    const trimmedUri =
+      typeof params.doc_uri_or_node_uri === "string"
+        ? params.doc_uri_or_node_uri.trim()
+        : "";
+    if (!isValidCanonicalUri(trimmedUri)) {
+      throw new RangeError(
+        `doc_uri_or_node_uri must be a valid canonical Vietnamese ELI/AKN URI (e.g. vn/luat/2019/45-2019-qh14).`
+      );
+    }
+    const asOfDate = validateIsoDate(params.as_of_date, "as_of_date");
+
+    const raw = await this.requestJson<CheckEffectivenessResponse>(
+      "POST",
+      "/effectiveness",
+      {
+        body: {
+          doc_uri_or_node_uri: trimmedUri,
+          as_of_date: asOfDate,
+        },
+        signal: options?.signal,
+        bypassCache: options?.bypassCache,
+      }
+    );
+
+    const isConsolidatedText =
+      isConsolidatedLegalDocRef(raw.uri) ||
+      isConsolidatedLegalDocRef(trimmedUri);
+
+    return {
+      ...raw,
+      isConsolidatedText,
+      vbhnBadge: isConsolidatedText ? formatVbhnBadge(raw.uri) : null,
+    };
+  }
+
+  /**
+   * 4. Search Supreme People's Court Precedents (Án lệ TANDTC).
+   * Enforces the canonical `https://anle.toaan.gov.vn/` portal URL allowlist guard on every item.
+   */
+  async searchPrecedents(
+    params?: CaseLawSearchInput,
+    options?: MobileRequestOptions
+  ): Promise<MobilePrecedentSearchResult> {
+    const query: Record<string, string | number | undefined> = {};
+
+    if (params) {
+      if (params.q !== undefined) {
+        if (typeof params.q !== "string") {
+          throw new RangeError(
+            `q must be a string between 1 and ${CASE_LAW_QUERY_MAX_LENGTH} characters.`
+          );
+        }
+        const trimmedQ = params.q.trim();
+        if (
+          trimmedQ.length < 1 ||
+          trimmedQ.length > CASE_LAW_QUERY_MAX_LENGTH
+        ) {
+          throw new RangeError(
+            `q must be between 1 and ${CASE_LAW_QUERY_MAX_LENGTH} non-whitespace characters.`
+          );
+        }
+        query["q"] = trimmedQ;
+      }
+      if (params.domain) query["domain"] = params.domain;
+      if (params.status) query["status"] = params.status;
+      if (params.year !== undefined) query["year"] = params.year;
+      if (params.doc_uri !== undefined) {
+        const trimmedDocUri =
+          typeof params.doc_uri === "string" ? params.doc_uri.trim() : "";
+        if (!isValidDocumentUri(trimmedDocUri)) {
+          throw new RangeError(
+            "doc_uri must be a valid canonical Vietnamese legal document URI."
+          );
+        }
+        query["doc_uri"] = trimmedDocUri;
+      }
+      if (params.page !== undefined) query["page"] = params.page;
+      if (params.limit !== undefined) query["limit"] = params.limit;
+    }
+
+    const raw = await this.requestJson<CaseLawSearchOutput>("GET", "/case-law", {
+      query,
+      signal: options?.signal,
+      bypassCache: options?.bypassCache,
+    });
+
+    const items: MobilePrecedentSummary[] = (raw.items ?? []).map((item) => {
+      const safeSourceUrl = sanitizeAnlePortalUrl(item.source_url);
+      return {
+        ...item,
+        safe_source_url: safeSourceUrl,
+        source_url_verified: safeSourceUrl !== null,
+      };
+    });
+
+    return {
+      ...raw,
+      items,
+    };
+  }
+
+  /**
+   * 5a. List official legal forms and curated contract templates with `.docx` URL validation.
+   */
+  async listTemplates(
+    params?: ListTemplatesParams,
+    options?: MobileRequestOptions
+  ): Promise<MobileTemplatesListResult> {
+    const query: Record<string, string | number | undefined> = {};
+
+    if (params) {
+      if (params.q !== undefined) {
+        if (typeof params.q !== "string") {
+          throw new RangeError(
+            `q must be a string between 1 and ${TEMPLATE_QUERY_MAX_LENGTH} characters.`
+          );
+        }
+        const trimmedQ = params.q.trim();
+        if (
+          trimmedQ.length < 1 ||
+          trimmedQ.length > TEMPLATE_QUERY_MAX_LENGTH
+        ) {
+          throw new RangeError(
+            `q must be between 1 and ${TEMPLATE_QUERY_MAX_LENGTH} non-whitespace characters.`
+          );
+        }
+        query["q"] = trimmedQ;
+      }
+      if (params.domain) query["domain"] = params.domain;
+      if (params.source_type) query["source_type"] = params.source_type;
+      if (params.status) query["status"] = params.status;
+      if (params.as_of_date) {
+        query["as_of_date"] = validateIsoDate(params.as_of_date, "as_of_date");
+      }
+      if (params.page !== undefined) query["page"] = params.page;
+      if (params.limit !== undefined) query["limit"] = params.limit;
+    }
+
+    const raw = await this.requestJson<TemplatesListResponse>(
+      "GET",
+      "/templates",
+      {
+        query,
+        signal: options?.signal,
+        bypassCache: options?.bypassCache,
+      }
+    );
+
+    const items: MobileTemplateItem[] = (raw.items ?? []).map((item) =>
+      this.enrichTemplateUrls(item)
+    );
+
+    return {
+      ...raw,
+      items,
+    };
+  }
+
+  /**
+   * 5b. Fetch a single legal template detail with `.docx` export URL validation.
+   */
+  async getTemplate(
+    id: string,
+    options?: GetTemplateOptions & MobileRequestOptions
+  ): Promise<MobileTemplateDetail> {
+    if (!isValidTemplateId(id)) {
+      throw new RangeError(
+        "id must be a valid template identifier (proc:*, app:*, or curated:*)."
+      );
+    }
+    const normalizedId = id.trim();
+    const asOfDate =
+      options?.as_of_date !== undefined
+        ? validateIsoDate(options.as_of_date, "as_of_date")
+        : undefined;
+
+    const raw = await this.requestJson<TemplateDetail>(
+      "GET",
+      `/templates/${encodeURIComponent(normalizedId)}`,
+      {
+        query: asOfDate ? { as_of_date: asOfDate } : undefined,
+        signal: options?.signal,
+        bypassCache: options?.bypassCache,
+      }
+    );
+
+    return this.enrichTemplateUrls(raw);
+  }
+
+  private enrichTemplateUrls<T extends TemplateItem>(
+    item: T
+  ): T & { safe_docx_url: string | null; safe_download_url: string | null } {
+    const safeDocxUrl = item.docx_download_path
+      ? resolveSafeDocxExportUrl(
+          this.baseUrl,
+          item.id,
+          item.docx_download_path
+        )
+      : null;
+
+    const safeDownloadUrl = sanitizeExternalLegalUrl(item.download_url, {
+      allowedOrigins: [this.baseOrigin],
+    });
+
+    return {
+      ...item,
+      safe_docx_url: safeDocxUrl,
+      safe_download_url: safeDownloadUrl,
+    };
+  }
+}
+
+export function createMobileDosLawClient(
+  options: MobileLawClientOptions
+): MobileDosLawClient {
+  return new MobileDosLawClient(options);
+}

@@ -1,0 +1,20 @@
+{
+  "expo": {
+    "name": "DOS Legal Mobile",
+    "slug": "dos-legal-mobile",
+    "version": "0.31.0",
+    "orientation": "portrait",
+    "userInterfaceStyle": "automatic",
+    "ios": {
+      "supportsTablet": true,
+      "bundleIdentifier": "ai.dos.law.example"
+    },
+    "android": {
+      "package": "ai.dos.law.example"
+    },
+    "extra": {
+      "lawMode": "bff",
+      "lawBffBaseUrl": "https://your-bff.example/api/law"
+    }
+  }
+}
