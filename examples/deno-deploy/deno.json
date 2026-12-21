@@ -1,0 +1,15 @@
+{
+  "name": "@dos/law-deno-deploy-example",
+  "version": "0.31.0",
+  "license": "Apache-2.0",
+  "exports": "./src/main.ts",
+  "lock": false,
+  "compilerOptions": {
+    "strict": true
+  },
+  "tasks": {
+    "dev": "deno run --allow-net --allow-env src/main.ts",
+    "check": "deno check src/main.ts tests/app_test.ts",
+    "test": "deno test --allow-net=127.0.0.1 --no-prompt tests/app_test.ts"
+  }
+}
