@@ -10,6 +10,11 @@ import { parseSimpleYaml } from "../scripts/build-docs-site.mjs";
 import {
   DEFAULT_BASE_URL,
   DEFAULT_MCP_URL,
+  ENVIRONMENT_PRESETS,
+  FORBIDDEN_MCP_TOOLS,
+  SAFE_READ_ONLY_MCP_PROBES,
+  checkMcpDiscovery,
+  formatMatrixMarkdown,
   isAllowedEndpointUrl,
   isTrustedAuthEndpoint,
   joinEndpointPath,
@@ -20,7 +25,9 @@ import {
   parseCliArgs,
   parseSseJsonRpc,
   redactSecrets,
+  resolveMatrixTargets,
   runSmokeCheck,
+  runSmokeMatrix,
   validateEndpointUrl,
 } from "../scripts/smoke-live-contract.mjs";
 
@@ -1203,5 +1210,488 @@ describe(".github/workflows/contract-smoke.yml safety & gate checks", () => {
     assert.ok(liveRun.includes("beta-api.dos.ai"));
     assert.ok(!raw.includes("pull_request_target"));
     assert.ok(!/\blaw\.dos\.ai\b/i.test(raw));
+  });
+});
+
+function createDeepMockGatewayHandler({
+  operations,
+  tools,
+  catalogDegraded = false,
+  catalogCacheControl = "public, max-age=60",
+  oversizedStatus = 400,
+  oversizedBody = {
+    error: { code: "INVALID_URI", message: "q must be <= 160 characters" },
+  },
+  caseLawItems = [
+    {
+      id: "00000000-0000-4000-8000-000000000001",
+      slug: "an-le-so-01-2016-al",
+      source_url: "https://anle.toaan.gov.vn/webcenter/portal/anle/chitietanle?dDocName=TAND0001",
+      portal_url: "https://anle.toaan.gov.vn/webcenter/portal/anle/chitietanle?dDocName=TAND0001",
+    },
+  ],
+  templateItems = [
+    {
+      id: "curated:hdld-xac-dinh-thoi-han",
+      title: "Hợp đồng lao động xác định thời hạn",
+      file_type: "docx",
+      docx_download_path: "/v1/law/templates/curated:hdld-xac-dinh-thoi-han/docx",
+    },
+  ],
+  evidencePackBody = {
+    query_as_of_date: "2026-01-01",
+    answer_mode: "knowledge",
+    confidence: "high",
+    evidence: [],
+    wiki_context: [],
+    warnings: [],
+  },
+  failMcpTool = null,
+  echoSecretOnError = null,
+  onRequest = () => {},
+  onMcpToolCall = () => {},
+}) {
+  return async (req, res) => {
+    onRequest(`${req.method} ${req.url}`);
+    const parsedUrl = new URL(req.url, "http://127.0.0.1");
+
+    if (req.method === "GET" && parsedUrl.pathname === "/v1/law/openapi.json") {
+      res.writeHead(200, { "Content-Type": "application/json" });
+      res.end(
+        JSON.stringify({
+          openapi: "3.1.0",
+          servers: [{ url: "/v1/law" }],
+          paths: buildOpenApiPaths(operations),
+        })
+      );
+      return;
+    }
+
+    if (req.method === "GET" && parsedUrl.pathname === "/v1/law/catalog") {
+      const q = parsedUrl.searchParams.get("q") ?? "";
+      if (q.length > 160) {
+        res.writeHead(oversizedStatus, { "Content-Type": "application/json" });
+        res.end(JSON.stringify(oversizedBody));
+        return;
+      }
+      if (echoSecretOnError) {
+        res.writeHead(500, { "Content-Type": "application/json" });
+        res.end(
+          JSON.stringify({
+            error: `Catalog upstream failed with Bearer ${echoSecretOnError}`,
+          })
+        );
+        return;
+      }
+      const headers = { "Content-Type": "application/json" };
+      if (catalogCacheControl !== null) {
+        headers["Cache-Control"] = catalogCacheControl;
+      }
+      res.writeHead(200, headers);
+      res.end(
+        JSON.stringify({
+          items: [{ doc_uri: "vn/luat/2024/48-2024-qh15", title: "Luật Thuế GTGT" }],
+          degraded: catalogDegraded,
+        })
+      );
+      return;
+    }
+
+    if (req.method === "GET" && parsedUrl.pathname === "/v1/law/case-law") {
+      res.writeHead(200, { "Content-Type": "application/json" });
+      res.end(JSON.stringify({ items: caseLawItems }));
+      return;
+    }
+
+    if (req.method === "GET" && parsedUrl.pathname === "/v1/law/templates") {
+      res.writeHead(200, { "Content-Type": "application/json" });
+      res.end(JSON.stringify({ items: templateItems }));
+      return;
+    }
+
+    if (req.method === "POST" && parsedUrl.pathname === "/v1/law/search") {
+      await readRequestBody(req);
+      res.writeHead(200, { "Content-Type": "application/json" });
+      res.end(JSON.stringify(evidencePackBody));
+      return;
+    }
+
+    if (req.method === "POST" && parsedUrl.pathname === "/mcp/law") {
+      const body = JSON.parse(await readRequestBody(req));
+      if (body.method === "initialize") {
+        res.writeHead(200, {
+          "Content-Type": "application/json",
+          "Mcp-Session-Id": "sess-matrix-1",
+        });
+        res.end(
+          JSON.stringify({
+            jsonrpc: "2.0",
+            id: body.id,
+            result: { protocolVersion: "2025-03-26", capabilities: {} },
+          })
+        );
+        return;
+      }
+      if (body.method === "notifications/initialized") {
+        res.writeHead(202, { "Mcp-Session-Id": "sess-matrix-1" });
+        res.end();
+        return;
+      }
+      if (body.method === "tools/list") {
+        res.writeHead(200, {
+          "Content-Type": "application/json",
+          "Mcp-Session-Id": "sess-matrix-1",
+        });
+        res.end(
+          JSON.stringify({
+            jsonrpc: "2.0",
+            id: body.id,
+            result: { tools: tools.map((name) => ({ name })) },
+          })
+        );
+        return;
+      }
+      if (body.method === "tools/call") {
+        const toolName = body.params?.name;
+        onMcpToolCall(toolName, body.params?.arguments ?? {});
+        res.writeHead(200, {
+          "Content-Type": "application/json",
+          "Mcp-Session-Id": "sess-matrix-1",
+        });
+        if (failMcpTool && toolName === failMcpTool) {
+          res.end(
+            JSON.stringify({
+              jsonrpc: "2.0",
+              id: body.id,
+              result: {
+                isError: true,
+                content: [{ type: "text", text: `Probe failure for ${toolName}` }],
+              },
+            })
+          );
+          return;
+        }
+        res.end(
+          JSON.stringify({
+            jsonrpc: "2.0",
+            id: body.id,
+            result: {
+              isError: false,
+              content: [{ type: "text", text: JSON.stringify({ ok: true, tool: toolName }) }],
+            },
+          })
+        );
+        return;
+      }
+    }
+
+    res.writeHead(404);
+    res.end("not found");
+  };
+}
+
+describe("smoke-live-contract multi-environment matrix & deep read-only probes", () => {
+  it("resolves --env-matrix prod,beta and rejects unknown environment names with exit code 2", async () => {
+    const resolved = resolveMatrixTargets({ envMatrix: "prod,beta" });
+    assert.deepEqual(resolved, [
+      { ...ENVIRONMENT_PRESETS.prod },
+      { ...ENVIRONMENT_PRESETS.beta },
+    ]);
+
+    const badEnvCli = await runCli(["--env-matrix", "prod,staging"]);
+    assert.equal(badEnvCli.status, 2);
+    assert.match(badEnvCli.stderr, /unknown environment/i);
+
+    const badTargetsCli = await runCli(["--targets", "not-json"]);
+    assert.equal(badTargetsCli.status, 2);
+    assert.match(badTargetsCli.stderr, /valid JSON/i);
+
+    // Untrusted target host with DOS_API_KEY must be blocked without leaking the secret.
+    const secret = "dos_sk_matrix_untrusted_secret_987654";
+    const untrustedTargets = JSON.stringify([
+      {
+        name: "evil",
+        baseUrl: "https://evil.example.com/v1/law",
+        mcpUrl: "https://evil.example.com/mcp/law",
+      },
+    ]);
+    const untrustedCli = await runCli(["--targets", untrustedTargets], {
+      DOS_API_KEY: secret,
+    });
+    assert.equal(untrustedCli.status, 1);
+    assert.match(untrustedCli.stderr, /untrusted host/i);
+    assert.equal(untrustedCli.stderr.includes(secret), false);
+  });
+
+  it("runs multi-target loopback matrix (prod-mock + beta-mock), verifies 6 read-only MCP probes without subscribe_changes, and outputs JSON + Markdown + GITHUB_STEP_SUMMARY", async () => {
+    const { operations } = loadExpectedOpenApiOperations(REPO_ROOT);
+    const { tools } = loadExpectedMcpTools(REPO_ROOT);
+    const prodCalls = [];
+    const betaCalls = [];
+    const observedMethods = [];
+
+    await withMockGateway(
+      createDeepMockGatewayHandler({
+        operations,
+        tools,
+        onRequest: (line) => observedMethods.push(`prod:${line}`),
+        onMcpToolCall: (name) => prodCalls.push(name),
+      }),
+      async (prodOrigin) => {
+        await withMockGateway(
+          createDeepMockGatewayHandler({
+            operations,
+            tools,
+            catalogDegraded: true,
+            catalogCacheControl: "no-store, max-age=0",
+            onRequest: (line) => observedMethods.push(`beta:${line}`),
+            onMcpToolCall: (name) => betaCalls.push(name),
+          }),
+          async (betaOrigin) => {
+            const targets = [
+              {
+                name: "prod-mock",
+                baseUrl: `${prodOrigin}/v1/law`,
+                mcpUrl: `${prodOrigin}/mcp/law`,
+              },
+              {
+                name: "beta-mock",
+                baseUrl: `${betaOrigin}/v1/law`,
+                mcpUrl: `${betaOrigin}/mcp/law`,
+              },
+            ];
+
+            const tempDir = mkdtempSync(join(tmpdir(), "dos-luat-matrix-pass-"));
+            const summaryFile = join(tempDir, "summary.md");
+            try {
+              const jsonRes = await runCli(
+                ["--targets", JSON.stringify(targets), "--offline", "--json"],
+                { GITHUB_STEP_SUMMARY: summaryFile }
+              );
+              assert.equal(jsonRes.status, 0, jsonRes.stderr);
+
+              const report = JSON.parse(jsonRes.stdout);
+              assert.equal(report.overallOk, true);
+              assert.equal(report.mode, "loopback-matrix");
+              assert.equal(typeof report.generatedAt, "string");
+              assert.equal(report.environments.length, 2);
+
+              for (const env of report.environments) {
+                assert.equal(env.ok, true);
+                assert.equal(typeof env.duration_ms, "number");
+                assert.equal(env.rest.ok, true);
+                assert.equal(env.rest.liveCount, 32);
+                assert.equal(env.mcp.ok, true);
+                assert.equal(env.mcp.liveCount, 18);
+                assert.equal(env.mcp.deepProbes.ok, true);
+                assert.equal(env.mcp.deepProbes.totalCount, 6);
+                assert.deepEqual(env.mcp.deepProbes.forbiddenToolsCalled, []);
+                assert.equal(
+                  env.mcp.deepProbes.calledTools.includes("subscribe_changes"),
+                  false
+                );
+                assert.equal(env.probes.catalogSearch.ok, true);
+                assert.equal(env.probes.catalogOversizedQ.ok, true);
+                assert.equal(env.probes.catalogOversizedQ.httpStatus, 400);
+                assert.equal(env.probes.caseLaw.ok, true);
+                assert.equal(env.probes.templates.ok, true);
+                assert.equal(env.probes.templates.hasDocxMetadata, true);
+                assert.equal(env.probes.evidencePack.ok, true);
+                assert.equal(typeof env.probes.evidencePack.duration_ms, "number");
+              }
+
+              // Beta target had degraded=true with Cache-Control: no-store -> PASS
+              assert.equal(report.environments[1].probes.catalogSearch.degraded, true);
+
+              // Assert subscribe_changes was NEVER called and no DELETE endpoints were called.
+              assert.equal(prodCalls.includes("subscribe_changes"), false);
+              assert.equal(betaCalls.includes("subscribe_changes"), false);
+              assert.equal(prodCalls.length, 6);
+              assert.equal(betaCalls.length, 6);
+              assert.ok(
+                observedMethods.every((line) => !line.includes("DELETE ")),
+                "Matrix smoke check must never issue DELETE requests"
+              );
+
+              const summaryMd = readFileSync(summaryFile, "utf8");
+              assert.ok(
+                summaryMd.includes(
+                  "| Environment | OpenAPI 32 Ops | Catalog q/degraded | Case Law | Templates | EvidencePack | MCP 18 Tools | Latency (ms) | Status |"
+                )
+              );
+              assert.ok(summaryMd.includes("| `prod-mock` |"));
+              assert.ok(summaryMd.includes("| `beta-mock` |"));
+              assert.ok(summaryMd.includes("PASS (degraded/no-store)"));
+
+              // Also verify --markdown stdout output matches matrix table format.
+              const mdRes = await runCli([
+                "--targets",
+                JSON.stringify(targets),
+                "--offline",
+                "--markdown",
+              ]);
+              assert.equal(mdRes.status, 0, mdRes.stderr);
+              assert.ok(mdRes.stdout.includes("Multi-Environment Contract & Live Smoke Matrix: PASS"));
+              assert.ok(mdRes.stdout.includes("| `prod-mock` |"));
+              assert.ok(mdRes.stdout.includes("| `beta-mock` |"));
+            } finally {
+              rmSync(tempDir, { recursive: true, force: true });
+            }
+          }
+        );
+      }
+    );
+  });
+
+  it("fails catalog probe when degraded=true is missing Cache-Control: no-store", async () => {
+    const { operations } = loadExpectedOpenApiOperations(REPO_ROOT);
+    const { tools } = loadExpectedMcpTools(REPO_ROOT);
+
+    await withMockGateway(
+      createDeepMockGatewayHandler({
+        operations,
+        tools,
+        catalogDegraded: true,
+        catalogCacheControl: "public, max-age=120",
+      }),
+      async (origin) => {
+        const report = await runSmokeMatrix({
+          targets: [
+            {
+              name: "degraded-cache-bug",
+              baseUrl: `${origin}/v1/law`,
+              mcpUrl: `${origin}/mcp/law`,
+            },
+          ],
+          offline: true,
+        });
+        assert.equal(report.overallOk, false);
+        assert.equal(report.environments[0].ok, false);
+        assert.equal(report.environments[0].probes.catalogSearch.ok, false);
+        assert.equal(report.environments[0].probes.catalogSearch.degraded, true);
+        assert.match(
+          report.environments[0].probes.catalogSearch.error,
+          /no-store/i
+        );
+
+        const md = formatMatrixMarkdown(report);
+        assert.ok(md.includes("FAIL (missing no-store)"));
+        assert.ok(md.includes("### Failure & Drift Details"));
+      }
+    );
+  });
+
+  it("fails probes on invalid oversized q response, non-canonical case-law URL, bad template docx path, incomplete EvidencePack, or MCP tool error", async () => {
+    const { operations } = loadExpectedOpenApiOperations(REPO_ROOT);
+    const { tools } = loadExpectedMcpTools(REPO_ROOT);
+
+    await withMockGateway(
+      createDeepMockGatewayHandler({
+        operations,
+        tools,
+        oversizedStatus: 200,
+        oversizedBody: { items: [] },
+        caseLawItems: [
+          {
+            id: "00000000-0000-4000-8000-000000000002",
+            portal_url: "https://untrusted.example.com/precedent/1",
+          },
+        ],
+        templateItems: [
+          {
+            id: "curated:bad-template",
+            docx_download_path: "/v1/law/templates/bad/txt",
+          },
+        ],
+        evidencePackBody: {
+          query_as_of_date: "2026-01-01",
+          answer_mode: "knowledge",
+          // Missing confidence, evidence, wiki_context, warnings
+        },
+        failMcpTool: "search_laws",
+      }),
+      async (origin) => {
+        const report = await runSmokeMatrix({
+          targets: [
+            {
+              name: "broken-target",
+              baseUrl: `${origin}/v1/law`,
+              mcpUrl: `${origin}/mcp/law`,
+            },
+          ],
+          offline: true,
+        });
+        assert.equal(report.overallOk, false);
+        const env = report.environments[0];
+        assert.equal(env.probes.catalogOversizedQ.ok, false);
+        assert.equal(env.probes.caseLaw.ok, false);
+        assert.match(env.probes.caseLaw.error, /anle\.toaan\.gov\.vn/i);
+        assert.equal(env.probes.templates.ok, false);
+        assert.equal(env.probes.evidencePack.ok, false);
+        assert.ok(env.probes.evidencePack.missingFields.includes("confidence"));
+        assert.equal(env.mcp.ok, false);
+        assert.equal(env.mcp.deepProbes.ok, false);
+        assert.equal(env.mcp.deepProbes.passedCount, 5);
+        assert.equal(env.mcp.deepProbes.totalCount, 6);
+      }
+    );
+  });
+
+  it("explicitly refuses to call subscribe_changes even if injected into mcpProbes, and redacts secrets across matrix JSON/Markdown/summary", async () => {
+    const { operations } = loadExpectedOpenApiOperations(REPO_ROOT);
+    const { tools } = loadExpectedMcpTools(REPO_ROOT);
+    assert.ok(FORBIDDEN_MCP_TOOLS.has("subscribe_changes"));
+    assert.ok(
+      SAFE_READ_ONLY_MCP_PROBES.every((p) => !FORBIDDEN_MCP_TOOLS.has(p.name))
+    );
+
+    const leakedSecret = "dos_sk_matrix_probe_secret_55555";
+    await withMockGateway(
+      createDeepMockGatewayHandler({
+        operations,
+        tools,
+        echoSecretOnError: leakedSecret,
+      }),
+      async (origin) => {
+        // Attempting to inject subscribe_changes into mcpProbes must be refused before any tools/call.
+        const forbiddenResult = await checkMcpDiscovery({
+          mcpUrl: `${origin}/mcp/law`,
+          expectedTools: tools,
+          deepMcp: true,
+          mcpProbes: [{ name: "subscribe_changes", arguments: { domains: ["tax"] } }],
+        });
+        assert.equal(forbiddenResult.ok, false);
+        assert.match(forbiddenResult.error, /Refusing to invoke mutating MCP tool 'subscribe_changes'/);
+
+        // Secret echoed by a failing catalog probe must be scrubbed from JSON, Markdown, and GITHUB_STEP_SUMMARY.
+        const tempDir = mkdtempSync(join(tmpdir(), "dos-luat-matrix-redact-"));
+        const summaryFile = join(tempDir, "summary.md");
+        try {
+          const targets = [
+            {
+              name: "secret-leak-mock",
+              baseUrl: `${origin}/v1/law`,
+              mcpUrl: `${origin}/mcp/law`,
+            },
+          ];
+          const cliRes = await runCli(
+            ["--targets", JSON.stringify(targets), "--offline", "--markdown"],
+            {
+              DOS_API_KEY: leakedSecret,
+              GITHUB_STEP_SUMMARY: summaryFile,
+            }
+          );
+          assert.equal(cliRes.status, 1);
+          const summaryMd = readFileSync(summaryFile, "utf8");
+          for (const output of [cliRes.stdout, cliRes.stderr, summaryMd]) {
+            assert.equal(output.includes(leakedSecret), false);
+          }
+          assert.ok(cliRes.stdout.includes("[REDACTED]"));
+          assert.ok(summaryMd.includes("[REDACTED]"));
+        } finally {
+          rmSync(tempDir, { recursive: true, force: true });
+        }
+      }
+    );
   });
 });
