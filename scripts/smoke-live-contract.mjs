@@ -11,6 +11,77 @@ export const DEFAULT_MCP_URL = "https://api.dos.ai/mcp/law";
 export const DEFAULT_TIMEOUT_MS = 15_000;
 export const MCP_PROTOCOL_VERSION = "2025-03-26";
 
+export const ENVIRONMENT_PRESETS = Object.freeze({
+  prod: Object.freeze({
+    name: "prod",
+    baseUrl: "https://api.dos.ai/v1/law",
+    mcpUrl: "https://api.dos.ai/mcp/law",
+  }),
+  beta: Object.freeze({
+    name: "beta",
+    baseUrl: "https://beta-api.dos.ai/v1/law",
+    mcpUrl: "https://beta-api.dos.ai/mcp/law",
+  }),
+});
+
+export const FORBIDDEN_MCP_TOOLS = Object.freeze(new Set(["subscribe_changes"]));
+
+export const SAFE_READ_ONLY_MCP_PROBES = Object.freeze([
+  Object.freeze({
+    name: "search_laws",
+    arguments: Object.freeze({ query: "thuế giá trị gia tăng", limit: 3 }),
+  }),
+  Object.freeze({
+    name: "check_effectiveness",
+    arguments: Object.freeze({
+      doc_uri_or_node_uri: "vn/nd/2020/123-nd-cp",
+      as_of_date: "2026-01-01",
+    }),
+  }),
+  Object.freeze({
+    name: "search_precedents",
+    arguments: Object.freeze({ limit: 3 }),
+  }),
+  Object.freeze({
+    name: "search_templates",
+    arguments: Object.freeze({ limit: 3 }),
+  }),
+  Object.freeze({
+    name: "get_wiki_topic",
+    arguments: Object.freeze({ slug_or_query: "thue-gtgt" }),
+  }),
+  Object.freeze({
+    name: "get_recent_changes",
+    arguments: Object.freeze({ since_date: "2026-01-01" }),
+  }),
+]);
+
+const EVIDENCE_PACK_REQUIRED_FIELDS = Object.freeze([
+  "query_as_of_date",
+  "answer_mode",
+  "confidence",
+  "evidence",
+  "wiki_context",
+  "warnings",
+]);
+
+const EVIDENCE_PACK_ANSWER_MODES = new Set(["knowledge", "execution"]);
+const EVIDENCE_PACK_CONFIDENCE_LEVELS = new Set([
+  "high",
+  "medium",
+  "insufficient_evidence",
+]);
+const TEMPLATE_FILE_TYPES = new Set(["docx", "doc", "pdf", "html"]);
+const CANONICAL_CASE_LAW_PORTAL_PREFIX = "https://anle.toaan.gov.vn/";
+
+class CliUsageError extends Error {
+  constructor(message) {
+    super(message);
+    this.name = "CliUsageError";
+    this.exitCode = 2;
+  }
+}
+
 const HTTP_METHODS = new Set([
   "get",
   "post",
@@ -218,6 +289,16 @@ export function joinEndpointPath(baseUrl, suffixPath) {
   parsed.search = "";
   parsed.hash = "";
   return parsed.toString();
+}
+
+function buildProbeUrl(baseUrl, suffixPath, queryString = "") {
+  const base = joinEndpointPath(baseUrl, suffixPath);
+  if (!queryString) return base;
+  return `${base}${queryString.startsWith("?") ? queryString : `?${queryString}`}`;
+}
+
+function measureDurationMs(startMs) {
+  return Math.max(0, Math.round(performance.now() - startMs));
 }
 
 function extractPathPrefix(rawServerUrl) {
@@ -434,6 +515,7 @@ export async function checkRestOpenApi({
   apiKey = process.env.DOS_API_KEY,
   allowCustomAuthHost = false,
 }) {
+  const startMs = performance.now();
   const normalizedApiKey = normalizeApiKey(apiKey);
   const secrets = normalizedApiKey ? [normalizedApiKey] : [];
   const discoveryUrl = joinEndpointPath(baseUrl, "/openapi.json");
@@ -472,6 +554,7 @@ export async function checkRestOpenApi({
           status: "error",
           url: discoveryUrl,
           httpStatus: response.status,
+          duration_ms: measureDurationMs(startMs),
           expectedCount: expectedList.length,
           liveCount: 0,
           missing: expectedList,
@@ -493,6 +576,7 @@ export async function checkRestOpenApi({
           status: "error",
           url: discoveryUrl,
           httpStatus: response.status,
+          duration_ms: measureDurationMs(startMs),
           expectedCount: expectedList.length,
           liveCount: 0,
           missing: expectedList,
@@ -518,6 +602,7 @@ export async function checkRestOpenApi({
           status: "error",
           url: discoveryUrl,
           httpStatus: response.status,
+          duration_ms: measureDurationMs(startMs),
           expectedCount: expectedList.length,
           liveCount: 0,
           missing: expectedList,
@@ -540,6 +625,7 @@ export async function checkRestOpenApi({
         status: ok ? "pass" : "drift",
         url: discoveryUrl,
         httpStatus: response.status,
+        duration_ms: measureDurationMs(startMs),
         expectedCount: expectedList.length,
         liveCount: liveOperations.length,
         missing,
@@ -556,6 +642,7 @@ export async function checkRestOpenApi({
         status: "error",
         url: discoveryUrl,
         httpStatus: null,
+        duration_ms: measureDurationMs(startMs),
         expectedCount: expectedList.length,
         liveCount: 0,
         missing: expectedList,
@@ -566,6 +653,774 @@ export async function checkRestOpenApi({
       secrets
     );
   }
+}
+
+function buildRestHeaders(apiKey = null, includeJsonContentType = false) {
+  const headers = {
+    Accept: "application/json",
+  };
+  if (includeJsonContentType) {
+    headers["Content-Type"] = "application/json";
+  }
+  if (apiKey) {
+    headers.Authorization = `Bearer ${apiKey}`;
+  }
+  return headers;
+}
+
+export async function checkCatalogSearchProbe({
+  baseUrl,
+  timeoutMs = DEFAULT_TIMEOUT_MS,
+  fetchImpl = globalThis.fetch,
+  apiKey = process.env.DOS_API_KEY,
+  allowCustomAuthHost = false,
+}) {
+  const startMs = performance.now();
+  const normalizedApiKey = normalizeApiKey(apiKey);
+  const secrets = normalizedApiKey ? [normalizedApiKey] : [];
+  const url = buildProbeUrl(baseUrl, "/catalog", "?q=thu%E1%BA%BF&limit=5");
+  if (normalizedApiKey) {
+    assertTrustedAuthEndpoint(url, allowCustomAuthHost);
+  }
+
+  try {
+    const response = await fetchWithTimeout(
+      fetchImpl,
+      url,
+      { method: "GET", headers: buildRestHeaders(normalizedApiKey) },
+      timeoutMs,
+      secrets
+    );
+    const cacheControl = response.headers.get("cache-control") ?? "";
+    const rawBody = await response.text();
+    const duration_ms = measureDurationMs(startMs);
+
+    if (response.status !== 200) {
+      const snippet = summarizeErrorSnippet(rawBody, secrets);
+      return sanitizeReportValue(
+        {
+          ok: false,
+          status: "error",
+          url,
+          httpStatus: response.status,
+          duration_ms,
+          degraded: false,
+          cacheControl: cacheControl || null,
+          itemCount: 0,
+          error: `HTTP ${response.status} from ${url}${snippet ? `: ${snippet}` : ""}`,
+        },
+        secrets
+      );
+    }
+
+    let body;
+    try {
+      body = JSON.parse(rawBody);
+    } catch {
+      return sanitizeReportValue(
+        {
+          ok: false,
+          status: "error",
+          url,
+          httpStatus: response.status,
+          duration_ms,
+          degraded: false,
+          cacheControl: cacheControl || null,
+          itemCount: 0,
+          error: `Invalid JSON returned from ${url}`,
+        },
+        secrets
+      );
+    }
+
+    if (!body || typeof body !== "object" || Array.isArray(body) || !Array.isArray(body.items)) {
+      return sanitizeReportValue(
+        {
+          ok: false,
+          status: "fail",
+          url,
+          httpStatus: response.status,
+          duration_ms,
+          degraded: Boolean(body?.degraded),
+          cacheControl: cacheControl || null,
+          itemCount: 0,
+          error: "Catalog response missing 'items' array",
+        },
+        secrets
+      );
+    }
+
+    const degraded = body.degraded === true;
+    const hasNoStore = /\bno-store\b/i.test(cacheControl);
+    if (degraded && !hasNoStore) {
+      return sanitizeReportValue(
+        {
+          ok: false,
+          status: "fail",
+          url,
+          httpStatus: response.status,
+          duration_ms,
+          degraded: true,
+          cacheControl: cacheControl || null,
+          itemCount: body.items.length,
+          error: `Catalog response reported degraded=true without Cache-Control: no-store (got '${cacheControl || "none"}')`,
+        },
+        secrets
+      );
+    }
+
+    return sanitizeReportValue(
+      {
+        ok: true,
+        status: "pass",
+        url,
+        httpStatus: response.status,
+        duration_ms,
+        degraded,
+        cacheControl: cacheControl || null,
+        itemCount: body.items.length,
+        error: null,
+      },
+      secrets
+    );
+  } catch (err) {
+    return sanitizeReportValue(
+      {
+        ok: false,
+        status: "error",
+        url,
+        httpStatus: null,
+        duration_ms: measureDurationMs(startMs),
+        degraded: false,
+        cacheControl: null,
+        itemCount: 0,
+        error: redactSecrets(err instanceof Error ? err.message : String(err), secrets),
+      },
+      secrets
+    );
+  }
+}
+
+export async function checkCatalogOversizedQueryProbe({
+  baseUrl,
+  timeoutMs = DEFAULT_TIMEOUT_MS,
+  fetchImpl = globalThis.fetch,
+  apiKey = process.env.DOS_API_KEY,
+  allowCustomAuthHost = false,
+}) {
+  const startMs = performance.now();
+  const normalizedApiKey = normalizeApiKey(apiKey);
+  const secrets = normalizedApiKey ? [normalizedApiKey] : [];
+  const oversizedQuery = "a".repeat(161);
+  const url = buildProbeUrl(baseUrl, "/catalog", `?q=${oversizedQuery}`);
+  if (normalizedApiKey) {
+    assertTrustedAuthEndpoint(url, allowCustomAuthHost);
+  }
+
+  try {
+    const response = await fetchWithTimeout(
+      fetchImpl,
+      url,
+      { method: "GET", headers: buildRestHeaders(normalizedApiKey) },
+      timeoutMs,
+      secrets
+    );
+    const rawBody = await response.text();
+    const duration_ms = measureDurationMs(startMs);
+
+    if (response.status !== 400 && response.status !== 422) {
+      const snippet = summarizeErrorSnippet(rawBody, secrets);
+      return sanitizeReportValue(
+        {
+          ok: false,
+          status: "fail",
+          url,
+          httpStatus: response.status,
+          duration_ms,
+          errorCode: null,
+          error: `Expected HTTP 400 or 422 for 161-char catalog query, got HTTP ${response.status}${snippet ? `: ${snippet}` : ""}`,
+        },
+        secrets
+      );
+    }
+
+    let body;
+    try {
+      body = JSON.parse(rawBody);
+    } catch {
+      return sanitizeReportValue(
+        {
+          ok: false,
+          status: "fail",
+          url,
+          httpStatus: response.status,
+          duration_ms,
+          errorCode: null,
+          error: `Oversized catalog query returned HTTP ${response.status} with non-JSON body`,
+        },
+        secrets
+      );
+    }
+
+    const errObj = body?.error;
+    const hasCanonicalEnvelope =
+      Boolean(errObj) &&
+      typeof errObj === "object" &&
+      !Array.isArray(errObj) &&
+      typeof errObj.code === "string" &&
+      errObj.code.trim().length > 0 &&
+      typeof errObj.message === "string" &&
+      errObj.message.trim().length > 0;
+
+    if (!hasCanonicalEnvelope) {
+      return sanitizeReportValue(
+        {
+          ok: false,
+          status: "fail",
+          url,
+          httpStatus: response.status,
+          duration_ms,
+          errorCode: null,
+          error: "Oversized catalog query error response missing canonical ErrorEnvelope (error.code, error.message)",
+        },
+        secrets
+      );
+    }
+
+    return sanitizeReportValue(
+      {
+        ok: true,
+        status: "pass",
+        url,
+        httpStatus: response.status,
+        duration_ms,
+        errorCode: errObj.code,
+        error: null,
+      },
+      secrets
+    );
+  } catch (err) {
+    return sanitizeReportValue(
+      {
+        ok: false,
+        status: "error",
+        url,
+        httpStatus: null,
+        duration_ms: measureDurationMs(startMs),
+        errorCode: null,
+        error: redactSecrets(err instanceof Error ? err.message : String(err), secrets),
+      },
+      secrets
+    );
+  }
+}
+
+export async function checkCaseLawProbe({
+  baseUrl,
+  timeoutMs = DEFAULT_TIMEOUT_MS,
+  fetchImpl = globalThis.fetch,
+  apiKey = process.env.DOS_API_KEY,
+  allowCustomAuthHost = false,
+}) {
+  const startMs = performance.now();
+  const normalizedApiKey = normalizeApiKey(apiKey);
+  const secrets = normalizedApiKey ? [normalizedApiKey] : [];
+  const url = buildProbeUrl(baseUrl, "/case-law", "?limit=3");
+  if (normalizedApiKey) {
+    assertTrustedAuthEndpoint(url, allowCustomAuthHost);
+  }
+
+  try {
+    const response = await fetchWithTimeout(
+      fetchImpl,
+      url,
+      { method: "GET", headers: buildRestHeaders(normalizedApiKey) },
+      timeoutMs,
+      secrets
+    );
+    const rawBody = await response.text();
+    const duration_ms = measureDurationMs(startMs);
+
+    if (response.status !== 200) {
+      const snippet = summarizeErrorSnippet(rawBody, secrets);
+      return sanitizeReportValue(
+        {
+          ok: false,
+          status: "error",
+          url,
+          httpStatus: response.status,
+          duration_ms,
+          itemCount: 0,
+          error: `HTTP ${response.status} from ${url}${snippet ? `: ${snippet}` : ""}`,
+        },
+        secrets
+      );
+    }
+
+    let body;
+    try {
+      body = JSON.parse(rawBody);
+    } catch {
+      return sanitizeReportValue(
+        {
+          ok: false,
+          status: "error",
+          url,
+          httpStatus: response.status,
+          duration_ms,
+          itemCount: 0,
+          error: `Invalid JSON returned from ${url}`,
+        },
+        secrets
+      );
+    }
+
+    if (!body || typeof body !== "object" || Array.isArray(body) || !Array.isArray(body.items)) {
+      return sanitizeReportValue(
+        {
+          ok: false,
+          status: "fail",
+          url,
+          httpStatus: response.status,
+          duration_ms,
+          itemCount: 0,
+          error: "Case law response missing 'items' array",
+        },
+        secrets
+      );
+    }
+
+    for (let i = 0; i < body.items.length; i++) {
+      const item = body.items[i];
+      if (!item || typeof item !== "object") {
+        return sanitizeReportValue(
+          {
+            ok: false,
+            status: "fail",
+            url,
+            httpStatus: response.status,
+            duration_ms,
+            itemCount: body.items.length,
+            error: `Case law item[${i}] is not an object`,
+          },
+          secrets
+        );
+      }
+      for (const field of ["portal_url", "source_url"]) {
+        if (item[field] !== undefined && item[field] !== null) {
+          if (
+            typeof item[field] !== "string" ||
+            !item[field].startsWith(CANONICAL_CASE_LAW_PORTAL_PREFIX)
+          ) {
+            return sanitizeReportValue(
+              {
+                ok: false,
+                status: "fail",
+                url,
+                httpStatus: response.status,
+                duration_ms,
+                itemCount: body.items.length,
+                error: `Case law item[${i}].${field} must start with ${CANONICAL_CASE_LAW_PORTAL_PREFIX}`,
+              },
+              secrets
+            );
+          }
+        }
+      }
+    }
+
+    return sanitizeReportValue(
+      {
+        ok: true,
+        status: "pass",
+        url,
+        httpStatus: response.status,
+        duration_ms,
+        itemCount: body.items.length,
+        error: null,
+      },
+      secrets
+    );
+  } catch (err) {
+    return sanitizeReportValue(
+      {
+        ok: false,
+        status: "error",
+        url,
+        httpStatus: null,
+        duration_ms: measureDurationMs(startMs),
+        itemCount: 0,
+        error: redactSecrets(err instanceof Error ? err.message : String(err), secrets),
+      },
+      secrets
+    );
+  }
+}
+
+export async function checkTemplatesProbe({
+  baseUrl,
+  timeoutMs = DEFAULT_TIMEOUT_MS,
+  fetchImpl = globalThis.fetch,
+  apiKey = process.env.DOS_API_KEY,
+  allowCustomAuthHost = false,
+}) {
+  const startMs = performance.now();
+  const normalizedApiKey = normalizeApiKey(apiKey);
+  const secrets = normalizedApiKey ? [normalizedApiKey] : [];
+  const url = buildProbeUrl(baseUrl, "/templates", "?limit=3");
+  if (normalizedApiKey) {
+    assertTrustedAuthEndpoint(url, allowCustomAuthHost);
+  }
+
+  try {
+    const response = await fetchWithTimeout(
+      fetchImpl,
+      url,
+      { method: "GET", headers: buildRestHeaders(normalizedApiKey) },
+      timeoutMs,
+      secrets
+    );
+    const rawBody = await response.text();
+    const duration_ms = measureDurationMs(startMs);
+
+    if (response.status !== 200) {
+      const snippet = summarizeErrorSnippet(rawBody, secrets);
+      return sanitizeReportValue(
+        {
+          ok: false,
+          status: "error",
+          url,
+          httpStatus: response.status,
+          duration_ms,
+          itemCount: 0,
+          hasDocxMetadata: false,
+          error: `HTTP ${response.status} from ${url}${snippet ? `: ${snippet}` : ""}`,
+        },
+        secrets
+      );
+    }
+
+    let body;
+    try {
+      body = JSON.parse(rawBody);
+    } catch {
+      return sanitizeReportValue(
+        {
+          ok: false,
+          status: "error",
+          url,
+          httpStatus: response.status,
+          duration_ms,
+          itemCount: 0,
+          hasDocxMetadata: false,
+          error: `Invalid JSON returned from ${url}`,
+        },
+        secrets
+      );
+    }
+
+    if (!body || typeof body !== "object" || Array.isArray(body) || !Array.isArray(body.items)) {
+      return sanitizeReportValue(
+        {
+          ok: false,
+          status: "fail",
+          url,
+          httpStatus: response.status,
+          duration_ms,
+          itemCount: 0,
+          hasDocxMetadata: false,
+          error: "Templates response missing 'items' array",
+        },
+        secrets
+      );
+    }
+
+    let hasDocxMetadata = false;
+    for (let i = 0; i < body.items.length; i++) {
+      const item = body.items[i];
+      if (!item || typeof item !== "object") {
+        return sanitizeReportValue(
+          {
+            ok: false,
+            status: "fail",
+            url,
+            httpStatus: response.status,
+            duration_ms,
+            itemCount: body.items.length,
+            hasDocxMetadata,
+            error: `Templates item[${i}] is not an object`,
+          },
+          secrets
+        );
+      }
+      if (item.file_type !== undefined && item.file_type !== null) {
+        if (typeof item.file_type !== "string" || !TEMPLATE_FILE_TYPES.has(item.file_type)) {
+          return sanitizeReportValue(
+            {
+              ok: false,
+              status: "fail",
+              url,
+              httpStatus: response.status,
+              duration_ms,
+              itemCount: body.items.length,
+              hasDocxMetadata,
+              error: `Templates item[${i}].file_type has invalid value '${String(item.file_type)}'`,
+            },
+            secrets
+          );
+        }
+        if (item.file_type === "docx") {
+          hasDocxMetadata = true;
+        }
+      }
+      if (item.docx_download_path !== undefined && item.docx_download_path !== null) {
+        if (
+          typeof item.docx_download_path !== "string" ||
+          (!/\/docx$/i.test(item.docx_download_path) && !/\.docx$/i.test(item.docx_download_path))
+        ) {
+          return sanitizeReportValue(
+            {
+              ok: false,
+              status: "fail",
+              url,
+              httpStatus: response.status,
+              duration_ms,
+              itemCount: body.items.length,
+              hasDocxMetadata,
+              error: `Templates item[${i}].docx_download_path must reference a .docx export path`,
+            },
+            secrets
+          );
+        }
+        hasDocxMetadata = true;
+      }
+    }
+
+    return sanitizeReportValue(
+      {
+        ok: true,
+        status: "pass",
+        url,
+        httpStatus: response.status,
+        duration_ms,
+        itemCount: body.items.length,
+        hasDocxMetadata,
+        error: null,
+      },
+      secrets
+    );
+  } catch (err) {
+    return sanitizeReportValue(
+      {
+        ok: false,
+        status: "error",
+        url,
+        httpStatus: null,
+        duration_ms: measureDurationMs(startMs),
+        itemCount: 0,
+        hasDocxMetadata: false,
+        error: redactSecrets(err instanceof Error ? err.message : String(err), secrets),
+      },
+      secrets
+    );
+  }
+}
+
+export async function checkEvidencePackProbe({
+  baseUrl,
+  timeoutMs = DEFAULT_TIMEOUT_MS,
+  fetchImpl = globalThis.fetch,
+  apiKey = process.env.DOS_API_KEY,
+  allowCustomAuthHost = false,
+}) {
+  const startMs = performance.now();
+  const normalizedApiKey = normalizeApiKey(apiKey);
+  const secrets = normalizedApiKey ? [normalizedApiKey] : [];
+  const url = joinEndpointPath(baseUrl, "/search");
+  if (normalizedApiKey) {
+    assertTrustedAuthEndpoint(url, allowCustomAuthHost);
+  }
+
+  try {
+    const response = await fetchWithTimeout(
+      fetchImpl,
+      url,
+      {
+        method: "POST",
+        headers: buildRestHeaders(normalizedApiKey, true),
+        body: JSON.stringify({
+          query: "thuế giá trị gia tăng",
+          limit: 3,
+        }),
+      },
+      timeoutMs,
+      secrets
+    );
+    const rawBody = await response.text();
+    const duration_ms = measureDurationMs(startMs);
+
+    if (response.status !== 200) {
+      const snippet = summarizeErrorSnippet(rawBody, secrets);
+      return sanitizeReportValue(
+        {
+          ok: false,
+          status: "error",
+          url,
+          httpStatus: response.status,
+          duration_ms,
+          missingFields: [...EVIDENCE_PACK_REQUIRED_FIELDS],
+          answerMode: null,
+          confidence: null,
+          evidenceCount: 0,
+          error: `HTTP ${response.status} from ${url}${snippet ? `: ${snippet}` : ""}`,
+        },
+        secrets
+      );
+    }
+
+    let body;
+    try {
+      body = JSON.parse(rawBody);
+    } catch {
+      return sanitizeReportValue(
+        {
+          ok: false,
+          status: "error",
+          url,
+          httpStatus: response.status,
+          duration_ms,
+          missingFields: [...EVIDENCE_PACK_REQUIRED_FIELDS],
+          answerMode: null,
+          confidence: null,
+          evidenceCount: 0,
+          error: `Invalid JSON returned from ${url}`,
+        },
+        secrets
+      );
+    }
+
+    if (!body || typeof body !== "object" || Array.isArray(body)) {
+      return sanitizeReportValue(
+        {
+          ok: false,
+          status: "fail",
+          url,
+          httpStatus: response.status,
+          duration_ms,
+          missingFields: [...EVIDENCE_PACK_REQUIRED_FIELDS],
+          answerMode: null,
+          confidence: null,
+          evidenceCount: 0,
+          error: "EvidencePack response is not a JSON object",
+        },
+        secrets
+      );
+    }
+
+    const missingFields = EVIDENCE_PACK_REQUIRED_FIELDS.filter(
+      (field) => !(field in body)
+    );
+    const validationErrors = [];
+    if (missingFields.length > 0) {
+      validationErrors.push(`missing required fields: ${missingFields.join(", ")}`);
+    } else {
+      if (
+        typeof body.query_as_of_date !== "string" ||
+        !/^\d{4}-\d{2}-\d{2}$/.test(body.query_as_of_date)
+      ) {
+        validationErrors.push("query_as_of_date must be YYYY-MM-DD");
+      }
+      if (!EVIDENCE_PACK_ANSWER_MODES.has(body.answer_mode)) {
+        validationErrors.push("answer_mode must be 'knowledge' or 'execution'");
+      }
+      if (!EVIDENCE_PACK_CONFIDENCE_LEVELS.has(body.confidence)) {
+        validationErrors.push("confidence must be 'high', 'medium', or 'insufficient_evidence'");
+      }
+      if (!Array.isArray(body.evidence)) {
+        validationErrors.push("evidence must be an array");
+      }
+      if (!Array.isArray(body.wiki_context)) {
+        validationErrors.push("wiki_context must be an array");
+      }
+      if (!Array.isArray(body.warnings)) {
+        validationErrors.push("warnings must be an array");
+      }
+    }
+
+    if (validationErrors.length > 0) {
+      return sanitizeReportValue(
+        {
+          ok: false,
+          status: "fail",
+          url,
+          httpStatus: response.status,
+          duration_ms,
+          missingFields,
+          answerMode: typeof body.answer_mode === "string" ? body.answer_mode : null,
+          confidence: typeof body.confidence === "string" ? body.confidence : null,
+          evidenceCount: Array.isArray(body.evidence) ? body.evidence.length : 0,
+          error: `Invalid EvidencePack: ${validationErrors.join("; ")}`,
+        },
+        secrets
+      );
+    }
+
+    return sanitizeReportValue(
+      {
+        ok: true,
+        status: "pass",
+        url,
+        httpStatus: response.status,
+        duration_ms,
+        missingFields: [],
+        answerMode: body.answer_mode,
+        confidence: body.confidence,
+        evidenceCount: body.evidence.length,
+        error: null,
+      },
+      secrets
+    );
+  } catch (err) {
+    return sanitizeReportValue(
+      {
+        ok: false,
+        status: "error",
+        url,
+        httpStatus: null,
+        duration_ms: measureDurationMs(startMs),
+        missingFields: [...EVIDENCE_PACK_REQUIRED_FIELDS],
+        answerMode: null,
+        confidence: null,
+        evidenceCount: 0,
+        error: redactSecrets(err instanceof Error ? err.message : String(err), secrets),
+      },
+      secrets
+    );
+  }
+}
+
+export async function checkDeepRestProbes(options) {
+  const [
+    catalogSearch,
+    catalogOversizedQ,
+    caseLaw,
+    templates,
+    evidencePack,
+  ] = await Promise.all([
+    checkCatalogSearchProbe(options),
+    checkCatalogOversizedQueryProbe(options),
+    checkCaseLawProbe(options),
+    checkTemplatesProbe(options),
+    checkEvidencePackProbe(options),
+  ]);
+
+  return {
+    catalogSearch,
+    catalogOversizedQ,
+    caseLaw,
+    templates,
+    evidencePack,
+  };
 }
 
 function buildMcpHeaders(protocolVersion, sessionId, apiKey = null) {
@@ -672,6 +1527,14 @@ async function sendMcpStep({
   };
 }
 
+function assertReadOnlyMcpTool(toolName) {
+  if (FORBIDDEN_MCP_TOOLS.has(toolName)) {
+    throw new Error(
+      `Refusing to invoke mutating MCP tool '${toolName}' during read-only smoke check`
+    );
+  }
+}
+
 export async function checkMcpDiscovery({
   mcpUrl,
   timeoutMs = DEFAULT_TIMEOUT_MS,
@@ -680,7 +1543,10 @@ export async function checkMcpDiscovery({
   protocolVersion = MCP_PROTOCOL_VERSION,
   apiKey = process.env.DOS_API_KEY,
   allowCustomAuthHost = false,
+  deepMcp = false,
+  mcpProbes = SAFE_READ_ONLY_MCP_PROBES,
 }) {
+  const startMs = performance.now();
   const normalizedApiKey = normalizeApiKey(apiKey);
   const secrets = normalizedApiKey ? [normalizedApiKey] : [];
   if (normalizedApiKey) {
@@ -792,14 +1658,141 @@ export async function checkMcpDiscovery({
       a.localeCompare(b)
     );
     const { missing, extra } = diffExpectedVsLive(expectedList, liveTools);
-    const ok = missing.length === 0 && extra.length === 0;
+    const discoveryOk = missing.length === 0 && extra.length === 0;
+
+    let deepProbesReport = null;
+    let deepProbesOk = true;
+    if (deepMcp) {
+      const liveToolSet = new Set(liveTools);
+      const selectedProbes = [];
+      for (const probe of mcpProbes) {
+        assertReadOnlyMcpTool(probe.name);
+        if (liveToolSet.has(probe.name)) {
+          selectedProbes.push(probe);
+        }
+        if (selectedProbes.length >= 6) break;
+      }
+
+      const probeResults = [];
+      const calledTools = [];
+      for (const probe of selectedProbes) {
+        assertReadOnlyMcpTool(probe.name);
+        calledTools.push(probe.name);
+        const probeStartMs = performance.now();
+        try {
+          const callStep = await sendMcpStep({
+            fetchImpl,
+            mcpUrl,
+            protocolVersion,
+            sessionId,
+            apiKey: normalizedApiKey,
+            secrets,
+            payload: {
+              jsonrpc: "2.0",
+              id: nextId++,
+              method: "tools/call",
+              params: {
+                name: probe.name,
+                arguments: probe.arguments,
+              },
+            },
+            timeoutMs,
+            stepLabel: `tools/call(${probe.name})`,
+            expectJsonRpc: true,
+          });
+          sessionId = callStep.sessionId;
+          lastHttpStatus = callStep.httpStatus;
+          lastContentType = callStep.contentType;
+          const result = callStep.envelope?.result;
+          const isError = result?.isError === true;
+          const hasPayload =
+            Boolean(result) &&
+            typeof result === "object" &&
+            (Array.isArray(result.content) || result.structuredContent !== undefined);
+
+          if (!hasPayload) {
+            probeResults.push({
+              name: probe.name,
+              ok: false,
+              status: "fail",
+              httpStatus: callStep.httpStatus,
+              duration_ms: measureDurationMs(probeStartMs),
+              isError: false,
+              error: `MCP tools/call(${probe.name}) missing content or structuredContent`,
+            });
+          } else if (isError) {
+            const firstText = Array.isArray(result.content)
+              ? result.content.find((c) => typeof c?.text === "string")?.text ?? ""
+              : "";
+            const snippet = summarizeErrorSnippet(firstText, secrets);
+            probeResults.push({
+              name: probe.name,
+              ok: false,
+              status: "fail",
+              httpStatus: callStep.httpStatus,
+              duration_ms: measureDurationMs(probeStartMs),
+              isError: true,
+              error: `MCP tools/call(${probe.name}) returned isError=true${snippet ? `: ${snippet}` : ""}`,
+            });
+          } else {
+            probeResults.push({
+              name: probe.name,
+              ok: true,
+              status: "pass",
+              httpStatus: callStep.httpStatus,
+              duration_ms: measureDurationMs(probeStartMs),
+              isError: false,
+              error: null,
+            });
+          }
+        } catch (probeErr) {
+          probeResults.push({
+            name: probe.name,
+            ok: false,
+            status: "error",
+            httpStatus:
+              probeErr && typeof probeErr === "object" && "httpStatus" in probeErr
+                ? probeErr.httpStatus
+                : null,
+            duration_ms: measureDurationMs(probeStartMs),
+            isError: false,
+            error: redactSecrets(
+              probeErr instanceof Error ? probeErr.message : String(probeErr),
+              secrets
+            ),
+          });
+        }
+      }
+
+      const forbiddenToolsCalled = calledTools.filter((name) =>
+        FORBIDDEN_MCP_TOOLS.has(name)
+      );
+      deepProbesOk =
+        probeResults.length > 0 &&
+        forbiddenToolsCalled.length === 0 &&
+        probeResults.every((p) => p.ok);
+
+      deepProbesReport = {
+        enabled: true,
+        ok: deepProbesOk,
+        totalCount: probeResults.length,
+        passedCount: probeResults.filter((p) => p.ok).length,
+        calledTools,
+        forbiddenToolsCalled,
+        probes: probeResults,
+      };
+    }
+
+    const ok = discoveryOk && (!deepMcp || deepProbesOk);
+    const status = !discoveryOk ? "drift" : ok ? "pass" : "fail";
 
     return sanitizeReportValue(
       {
         ok,
-        status: ok ? "pass" : "drift",
+        status,
         url: mcpUrl,
         httpStatus: lastHttpStatus,
+        duration_ms: measureDurationMs(startMs),
         sessionIdReceived: Boolean(sessionId),
         responseContentType: lastContentType || null,
         serverProtocolVersion,
@@ -808,6 +1801,7 @@ export async function checkMcpDiscovery({
         missing,
         extra,
         liveTools,
+        ...(deepProbesReport ? { deepProbes: deepProbesReport } : {}),
         error: null,
       },
       secrets
@@ -819,6 +1813,7 @@ export async function checkMcpDiscovery({
         status: "error",
         url: mcpUrl,
         httpStatus: err && typeof err === "object" && "httpStatus" in err ? err.httpStatus : lastHttpStatus,
+        duration_ms: measureDurationMs(startMs),
         sessionIdReceived: Boolean(sessionId),
         responseContentType:
           err && typeof err === "object" && "contentType" in err
@@ -849,6 +1844,8 @@ export async function runSmokeCheck(options = {}) {
     hasCustomMcpUrl = mcpUrl !== DEFAULT_MCP_URL,
     apiKey = process.env.DOS_API_KEY,
     allowCustomAuthHost = false,
+    deep = false,
+    deepMcp = false,
   } = options;
 
   if (!Number.isInteger(timeoutMs) || timeoutMs <= 0) {
@@ -882,6 +1879,7 @@ export async function runSmokeCheck(options = {}) {
           status: "offline",
           url: joinEndpointPath(validatedBaseUrl, "/openapi.json"),
           httpStatus: null,
+          duration_ms: 0,
           expectedCount: expectedOpenApi.operations.length,
           liveCount: expectedOpenApi.operations.length,
           missing: [],
@@ -894,6 +1892,7 @@ export async function runSmokeCheck(options = {}) {
           status: "offline",
           url: validatedMcpUrl,
           httpStatus: null,
+          duration_ms: 0,
           sessionIdReceived: false,
           responseContentType: null,
           serverProtocolVersion: expectedMcp.protocolVersion,
@@ -914,7 +1913,8 @@ export async function runSmokeCheck(options = {}) {
     assertTrustedAuthEndpoint(validatedMcpUrl, allowCustomAuthHost);
   }
 
-  const [rest, mcp] = await Promise.all([
+  const startMs = performance.now();
+  const tasks = [
     checkRestOpenApi({
       baseUrl: validatedBaseUrl,
       timeoutMs,
@@ -931,19 +1931,370 @@ export async function runSmokeCheck(options = {}) {
       protocolVersion: expectedMcp.protocolVersion,
       apiKey: normalizedApiKey ?? "",
       allowCustomAuthHost,
+      deepMcp,
     }),
-  ]);
+  ];
+  if (deep) {
+    tasks.push(
+      checkDeepRestProbes({
+        baseUrl: validatedBaseUrl,
+        timeoutMs,
+        fetchImpl,
+        apiKey: normalizedApiKey ?? "",
+        allowCustomAuthHost,
+      })
+    );
+  }
+
+  const [rest, mcp, probes] = await Promise.all(tasks);
+  const probesOk = probes
+    ? Object.values(probes).every((probe) => probe.ok)
+    : true;
 
   return sanitizeReportValue(
     {
-      ok: rest.ok && mcp.ok,
+      ok: rest.ok && mcp.ok && probesOk,
       mode: offline ? "loopback" : "live",
       checkedAt: new Date().toISOString(),
+      duration_ms: measureDurationMs(startMs),
       rest,
       mcp,
+      ...(probes ? { probes } : {}),
     },
     secrets
   );
+}
+
+export function resolveMatrixTargets({ envMatrix, targetsJson, targets } = {}) {
+  const hasEnvMatrix = envMatrix !== undefined && envMatrix !== null && envMatrix !== "";
+  const hasTargetsJson = targetsJson !== undefined && targetsJson !== null && targetsJson !== "";
+  const hasTargets = Array.isArray(targets);
+
+  const sourcesCount = [hasEnvMatrix, hasTargetsJson, hasTargets].filter(Boolean).length;
+  if (sourcesCount === 0) {
+    throw new CliUsageError(
+      "Matrix mode requires --env-matrix <prod,beta> or --targets <json>"
+    );
+  }
+  if (sourcesCount > 1) {
+    throw new CliUsageError(
+      "Cannot combine --env-matrix with --targets; specify only one target source"
+    );
+  }
+
+  if (hasEnvMatrix) {
+    const rawItems = Array.isArray(envMatrix)
+      ? envMatrix
+      : String(envMatrix).split(",");
+    if (rawItems.length === 0) {
+      throw new CliUsageError("--env-matrix requires at least one environment name (prod, beta)");
+    }
+    const resolved = [];
+    const seen = new Set();
+    for (const rawItem of rawItems) {
+      const name = String(rawItem ?? "").trim().toLowerCase();
+      if (!name || !Object.prototype.hasOwnProperty.call(ENVIRONMENT_PRESETS, name)) {
+        const allowed = Object.keys(ENVIRONMENT_PRESETS).join(", ");
+        throw new CliUsageError(
+          `Unknown environment '${String(rawItem ?? "").trim()}' in --env-matrix (allowed: ${allowed})`
+        );
+      }
+      if (!seen.has(name)) {
+        seen.add(name);
+        resolved.push({ ...ENVIRONMENT_PRESETS[name] });
+      }
+    }
+    return resolved;
+  }
+
+  let parsedTargets = targets;
+  if (hasTargetsJson) {
+    try {
+      parsedTargets = JSON.parse(String(targetsJson));
+    } catch {
+      throw new CliUsageError("--targets must be valid JSON array of { name, baseUrl, mcpUrl }");
+    }
+  }
+
+  if (!Array.isArray(parsedTargets) || parsedTargets.length === 0) {
+    throw new CliUsageError("--targets must be a non-empty JSON array of { name, baseUrl, mcpUrl }");
+  }
+
+  return parsedTargets.map((entry, idx) => {
+    if (!entry || typeof entry !== "object" || Array.isArray(entry)) {
+      throw new CliUsageError(`--targets[${idx}] must be an object with name, baseUrl, mcpUrl`);
+    }
+    const name = typeof entry.name === "string" ? entry.name.trim() : "";
+    const baseUrl = typeof entry.baseUrl === "string" ? entry.baseUrl.trim() : "";
+    const mcpUrl = typeof entry.mcpUrl === "string" ? entry.mcpUrl.trim() : "";
+    if (!name || !baseUrl || !mcpUrl) {
+      throw new CliUsageError(
+        `--targets[${idx}] requires non-empty string fields: name, baseUrl, mcpUrl`
+      );
+    }
+    return { name, baseUrl, mcpUrl };
+  });
+}
+
+export async function runSmokeMatrix(options = {}) {
+  const {
+    envMatrix,
+    targetsJson,
+    targets,
+    timeoutMs = DEFAULT_TIMEOUT_MS,
+    offline = false,
+    repoRoot = REPO_ROOT,
+    fetchImpl = globalThis.fetch,
+    apiKey = process.env.DOS_API_KEY,
+    allowCustomAuthHost = false,
+    deep = true,
+    deepMcp = true,
+  } = options;
+
+  if (!Number.isInteger(timeoutMs) || timeoutMs <= 0) {
+    throw new Error(`--timeout-ms must be a positive integer (got ${timeoutMs})`);
+  }
+
+  const normalizedApiKey = normalizeApiKey(apiKey);
+  const secrets = normalizedApiKey ? [normalizedApiKey] : [];
+  const rawTargets = resolveMatrixTargets({ envMatrix, targetsJson, targets });
+
+  // Validate all targets strictly before issuing any network requests.
+  const validatedTargets = rawTargets.map((target) => {
+    const validatedBaseUrl = validateEndpointUrl(
+      target.baseUrl,
+      `target '${target.name}' baseUrl`,
+      { requireLoopback: offline, extraSecrets: secrets }
+    );
+    const validatedMcpUrl = validateEndpointUrl(
+      target.mcpUrl,
+      `target '${target.name}' mcpUrl`,
+      { requireLoopback: offline, extraSecrets: secrets }
+    );
+    if (normalizedApiKey) {
+      assertTrustedAuthEndpoint(validatedBaseUrl, allowCustomAuthHost);
+      assertTrustedAuthEndpoint(validatedMcpUrl, allowCustomAuthHost);
+    }
+    return {
+      name: target.name,
+      baseUrl: validatedBaseUrl,
+      mcpUrl: validatedMcpUrl,
+    };
+  });
+
+  const expectedOpenApi = loadExpectedOpenApiOperations(repoRoot);
+  const expectedMcp = loadExpectedMcpTools(repoRoot);
+
+  const environments = [];
+  for (const target of validatedTargets) {
+    const envStartMs = performance.now();
+    const tasks = [
+      checkRestOpenApi({
+        baseUrl: target.baseUrl,
+        timeoutMs,
+        fetchImpl,
+        expectedOperations: expectedOpenApi.operations,
+        apiKey: normalizedApiKey ?? "",
+        allowCustomAuthHost,
+      }),
+      checkMcpDiscovery({
+        mcpUrl: target.mcpUrl,
+        timeoutMs,
+        fetchImpl,
+        expectedTools: expectedMcp.tools,
+        protocolVersion: expectedMcp.protocolVersion,
+        apiKey: normalizedApiKey ?? "",
+        allowCustomAuthHost,
+        deepMcp,
+      }),
+    ];
+    if (deep) {
+      tasks.push(
+        checkDeepRestProbes({
+          baseUrl: target.baseUrl,
+          timeoutMs,
+          fetchImpl,
+          apiKey: normalizedApiKey ?? "",
+          allowCustomAuthHost,
+        })
+      );
+    }
+
+    const [rest, mcp, probes] = await Promise.all(tasks);
+    const probesOk = probes
+      ? Object.values(probes).every((probe) => probe.ok)
+      : true;
+    const envOk = rest.ok && mcp.ok && probesOk;
+
+    environments.push({
+      name: target.name,
+      baseUrl: target.baseUrl,
+      mcpUrl: target.mcpUrl,
+      ok: envOk,
+      duration_ms: measureDurationMs(envStartMs),
+      rest,
+      mcp,
+      probes: probes ?? null,
+    });
+  }
+
+  const overallOk = environments.length > 0 && environments.every((env) => env.ok);
+
+  return sanitizeReportValue(
+    {
+      ok: overallOk,
+      overallOk,
+      mode: offline ? "loopback-matrix" : "live-matrix",
+      generatedAt: new Date().toISOString(),
+      environments,
+    },
+    secrets
+  );
+}
+
+function escapeMarkdownCell(value) {
+  return String(value ?? "")
+    .replace(/\|/g, "\\|")
+    .replace(/\r?\n/g, " ");
+}
+
+function formatProbeStatusCell(probe) {
+  if (!probe) return "SKIP";
+  return probe.ok ? "PASS" : probe.status.toUpperCase();
+}
+
+function formatCatalogCell(probes) {
+  if (!probes?.catalogSearch && !probes?.catalogOversizedQ) return "SKIP";
+  const search = probes.catalogSearch;
+  const oversized = probes.catalogOversizedQ;
+  if (search?.ok && oversized?.ok) {
+    return search.degraded ? "PASS (degraded/no-store)" : "PASS";
+  }
+  if (search && !search.ok) {
+    return search.degraded ? "FAIL (missing no-store)" : "FAIL";
+  }
+  return "FAIL (oversized q)";
+}
+
+function formatMcpCell(mcp) {
+  if (!mcp) return "ERROR";
+  const base = `${mcp.status.toUpperCase()} (${mcp.liveCount}/${mcp.expectedCount})`;
+  if (mcp.deepProbes?.enabled) {
+    return `${mcp.ok ? "PASS" : mcp.status.toUpperCase()} (${mcp.liveCount}/${mcp.expectedCount}, ${mcp.deepProbes.passedCount}/${mcp.deepProbes.totalCount} calls)`;
+  }
+  return base;
+}
+
+export function formatMatrixMarkdown(matrixReport, extraSecrets = []) {
+  const badge = matrixReport.overallOk ? "PASS" : "FAIL";
+  const lines = [
+    `## Multi-Environment Contract & Live Smoke Matrix: ${badge}`,
+    "",
+    `- **Mode:** \`${matrixReport.mode}\``,
+    `- **Generated at:** \`${matrixReport.generatedAt}\``,
+    "",
+    "| Environment | OpenAPI 32 Ops | Catalog q/degraded | Case Law | Templates | EvidencePack | MCP 18 Tools | Latency (ms) | Status |",
+    "| --- | --- | --- | --- | --- | --- | --- | ---: | --- |",
+  ];
+
+  const details = [];
+  for (const env of matrixReport.environments ?? []) {
+    const restCell = `${env.rest.status.toUpperCase()} (${env.rest.liveCount}/${env.rest.expectedCount})`;
+    const catalogCell = formatCatalogCell(env.probes);
+    const caseLawCell = formatProbeStatusCell(env.probes?.caseLaw);
+    const templatesCell = formatProbeStatusCell(env.probes?.templates);
+    const evidencePackCell = formatProbeStatusCell(env.probes?.evidencePack);
+    const mcpCell = formatMcpCell(env.mcp);
+    const statusCell = env.ok ? "PASS" : "FAIL";
+
+    lines.push(
+      `| \`${escapeMarkdownCell(env.name)}\` | ${escapeMarkdownCell(restCell)} | ${escapeMarkdownCell(catalogCell)} | ${escapeMarkdownCell(caseLawCell)} | ${escapeMarkdownCell(templatesCell)} | ${escapeMarkdownCell(evidencePackCell)} | ${escapeMarkdownCell(mcpCell)} | ${env.duration_ms ?? 0} | **${statusCell}** |`
+    );
+
+    if (!env.ok) {
+      if (env.rest?.error) {
+        details.push(`- **${env.name} REST error:** \`${env.rest.error}\``);
+      }
+      if (env.rest?.missing?.length > 0) {
+        details.push(
+          `- **${env.name} REST missing (${env.rest.missing.length}):** ${env.rest.missing.map((r) => `\`${r}\``).join(", ")}`
+        );
+      }
+      if (env.rest?.extra?.length > 0) {
+        details.push(
+          `- **${env.name} REST extra (${env.rest.extra.length}):** ${env.rest.extra.map((r) => `\`${r}\``).join(", ")}`
+        );
+      }
+      if (env.probes) {
+        for (const [probeName, probe] of Object.entries(env.probes)) {
+          if (probe && !probe.ok) {
+            details.push(
+              `- **${env.name} ${probeName}:** \`${probe.error ?? "failed"}\``
+            );
+          }
+        }
+      }
+      if (env.mcp?.error) {
+        details.push(`- **${env.name} MCP error:** \`${env.mcp.error}\``);
+      }
+      if (env.mcp?.missing?.length > 0) {
+        details.push(
+          `- **${env.name} MCP missing (${env.mcp.missing.length}):** ${env.mcp.missing.map((t) => `\`${t}\``).join(", ")}`
+        );
+      }
+      if (env.mcp?.extra?.length > 0) {
+        details.push(
+          `- **${env.name} MCP extra (${env.mcp.extra.length}):** ${env.mcp.extra.map((t) => `\`${t}\``).join(", ")}`
+        );
+      }
+      if (env.mcp?.deepProbes?.probes) {
+        for (const p of env.mcp.deepProbes.probes) {
+          if (!p.ok) {
+            details.push(
+              `- **${env.name} MCP tools/call(${p.name}):** \`${p.error ?? "failed"}\``
+            );
+          }
+        }
+      }
+    }
+  }
+
+  if (details.length > 0) {
+    lines.push("", "### Failure & Drift Details", "", ...details);
+  }
+
+  return `${redactSecrets(lines.join("\n"), extraSecrets)}\n`;
+}
+
+export function formatMatrixTextReport(matrixReport, extraSecrets = []) {
+  const lines = [
+    `DOS/Luat Multi-Environment Contract Smoke Matrix (${matrixReport.mode}) — ${matrixReport.overallOk ? "PASS" : "FAIL"}`,
+    `Generated at: ${matrixReport.generatedAt}`,
+  ];
+
+  for (const env of matrixReport.environments ?? []) {
+    lines.push(
+      "",
+      `[${env.name}] ${env.ok ? "PASS" : "FAIL"} (${env.duration_ms ?? 0}ms)`,
+      `  REST OpenAPI: ${env.rest.status.toUpperCase()} (${env.rest.liveCount}/${env.rest.expectedCount}) — ${env.rest.url}`,
+      `  MCP Discovery: ${env.mcp.status.toUpperCase()} (${env.mcp.liveCount}/${env.mcp.expectedCount}) — ${env.mcp.url}`
+    );
+    if (env.probes) {
+      lines.push(
+        `  Catalog q/degraded: ${formatCatalogCell(env.probes)}`,
+        `  Case Law: ${formatProbeStatusCell(env.probes.caseLaw)} (${env.probes.caseLaw?.duration_ms ?? 0}ms)`,
+        `  Templates: ${formatProbeStatusCell(env.probes.templates)} (${env.probes.templates?.duration_ms ?? 0}ms)`,
+        `  EvidencePack: ${formatProbeStatusCell(env.probes.evidencePack)} (${env.probes.evidencePack?.duration_ms ?? 0}ms)`
+      );
+    }
+    if (env.mcp?.deepProbes?.enabled) {
+      lines.push(
+        `  MCP Deep Calls: ${env.mcp.deepProbes.ok ? "PASS" : "FAIL"} (${env.mcp.deepProbes.passedCount}/${env.mcp.deepProbes.totalCount})`
+      );
+    }
+  }
+
+  return redactSecrets(lines.join("\n"), extraSecrets);
 }
 
 export function formatTextReport(report, extraSecrets = []) {
@@ -1043,7 +2394,10 @@ export function appendGithubStepSummary(
   if (typeof summaryPath !== "string" || summaryPath.trim().length === 0) {
     return false;
   }
-  appendFileSync(summaryPath, formatMarkdownSummary(report, extraSecrets), "utf8");
+  const markdown = Array.isArray(report?.environments)
+    ? formatMatrixMarkdown(report, extraSecrets)
+    : formatMarkdownSummary(report, extraSecrets);
+  appendFileSync(summaryPath, markdown, "utf8");
   return true;
 }
 
@@ -1055,9 +2409,14 @@ Verify live REST OpenAPI and MCP 2025-03-26 tool contract parity against DOS/Lua
 Options:
   --base-url <url>          REST v1 base URL (default: ${DEFAULT_BASE_URL})
   --mcp-url <url>           Streamable HTTP MCP URL (default: ${DEFAULT_MCP_URL})
+  --env-matrix <list>       Comma-separated environments to probe (prod, beta)
+  --targets <json>          JSON array of { name, baseUrl, mcpUrl } matrix targets
+  --deep                    Run strictly read-only deep REST probes (default on in matrix mode)
+  --deep-mcp                Run up to 6 safe read-only MCP tools/call probes (default on in matrix mode)
   --timeout-ms <n>          Per-request timeout in ms (default: ${DEFAULT_TIMEOUT_MS})
   --allow-custom-auth-host  Allow sending DOS_API_KEY to non-default custom hosts
   --json                    Emit machine-readable JSON report to stdout
+  --markdown                Emit Markdown table summary to stdout
   --offline                 Offline mode: verify local specs (or loopback URLs only)
   --help, -h                Show this help message
 
@@ -1068,9 +2427,14 @@ export function parseCliArgs(argv) {
   const opts = {
     baseUrl: DEFAULT_BASE_URL,
     mcpUrl: DEFAULT_MCP_URL,
+    envMatrix: null,
+    targetsJson: null,
+    deep: false,
+    deepMcp: false,
     timeoutMs: DEFAULT_TIMEOUT_MS,
     allowCustomAuthHost: false,
     json: false,
+    markdown: false,
     offline: false,
     help: false,
     hasCustomBaseUrl: false,
@@ -1085,6 +2449,18 @@ export function parseCliArgs(argv) {
     }
     if (arg === "--json") {
       opts.json = true;
+      continue;
+    }
+    if (arg === "--markdown") {
+      opts.markdown = true;
+      continue;
+    }
+    if (arg === "--deep") {
+      opts.deep = true;
+      continue;
+    }
+    if (arg === "--deep-mcp") {
+      opts.deepMcp = true;
       continue;
     }
     if (arg === "--offline") {
@@ -1104,11 +2480,17 @@ export function parseCliArgs(argv) {
       value = arg.slice(eqIndex + 1);
     }
 
-    if (key === "--base-url" || key === "--mcp-url" || key === "--timeout-ms") {
+    if (
+      key === "--base-url" ||
+      key === "--mcp-url" ||
+      key === "--timeout-ms" ||
+      key === "--env-matrix" ||
+      key === "--targets"
+    ) {
       if (value === undefined) {
         const next = argv[++i];
         if (next === undefined || next.startsWith("--")) {
-          throw new Error(`${key} requires a value`);
+          throw new CliUsageError(`${key} requires a value`);
         }
         value = next;
       }
@@ -1118,6 +2500,10 @@ export function parseCliArgs(argv) {
       } else if (key === "--mcp-url") {
         opts.mcpUrl = value;
         opts.hasCustomMcpUrl = true;
+      } else if (key === "--env-matrix") {
+        opts.envMatrix = value;
+      } else if (key === "--targets") {
+        opts.targetsJson = value;
       } else if (key === "--timeout-ms") {
         if (!/^\d+$/.test(value.trim())) {
           throw new Error(`--timeout-ms must be a positive integer (got ${value})`);
@@ -1145,6 +2531,34 @@ export async function main(argv = process.argv.slice(2)) {
     return 0;
   }
 
+  const isMatrixMode = opts.envMatrix !== null || opts.targetsJson !== null;
+  if (isMatrixMode) {
+    const matrixReport = sanitizeReportValue(
+      await runSmokeMatrix({
+        envMatrix: opts.envMatrix,
+        targetsJson: opts.targetsJson,
+        timeoutMs: opts.timeoutMs,
+        offline: opts.offline,
+        allowCustomAuthHost: opts.allowCustomAuthHost,
+        apiKey: rawApiKey,
+        deep: true,
+        deepMcp: true,
+      }),
+      secrets
+    );
+    appendGithubStepSummary(matrixReport, process.env.GITHUB_STEP_SUMMARY, secrets);
+
+    if (opts.json) {
+      console.log(JSON.stringify(matrixReport, null, 2));
+    } else if (opts.markdown) {
+      process.stdout.write(formatMatrixMarkdown(matrixReport, secrets));
+    } else {
+      console.log(formatMatrixTextReport(matrixReport, secrets));
+    }
+
+    return matrixReport.overallOk ? 0 : 1;
+  }
+
   const report = sanitizeReportValue(
     await runSmokeCheck({
       ...opts,
@@ -1156,6 +2570,8 @@ export async function main(argv = process.argv.slice(2)) {
 
   if (opts.json) {
     console.log(JSON.stringify(report, null, 2));
+  } else if (opts.markdown) {
+    process.stdout.write(formatMarkdownSummary(report, secrets));
   } else {
     console.log(formatTextReport(report, secrets));
   }
@@ -1190,6 +2606,9 @@ if (isMainModule()) {
       console.error(
         redactSecrets(err instanceof Error ? err.message : String(err), secrets)
       );
-      process.exitCode = 1;
+      process.exitCode =
+        err && typeof err === "object" && typeof err.exitCode === "number"
+          ? err.exitCode
+          : 1;
     });
 }
