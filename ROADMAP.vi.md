@@ -19,7 +19,7 @@ Tài liệu này theo dõi lộ trình phát triển của **Hệ sinh thái M�
 
 ---
 
-## Các cột mốc đã phát hành (`v0.1.0` – `v0.31.0`)
+## Các cột mốc đã phát hành (`v0.1.0` – `v0.32.0`)
 
 ### `v0.1.0` (2026-12-11) — Nền tảng Đặc tả, MCP, SDK TypeScript/Python & Conformance
 - Thiết lập cấu trúc repository Closed Core + Open Ecosystem (`Apache-2.0`) và kiểm tra ranh giới tự động.
@@ -368,6 +368,18 @@ Toàn bộ các hạng mục của đợt phát hành `v0.8.0` đã hoàn tất 
 | **Ma trận Smoke Hợp đồng Đa môi trường Prod/Beta (`scripts/smoke-live-contract.mjs`)** | [`#410`](https://github.com/DOS/Luat/issues/410) | **Shipped:** Nâng cấp kiểm thử smoke trực tiếp với `--env-matrix prod,beta`, `--targets`, thăm dò REST chỉ đọc chuyên sâu (`/catalog` `degraded` `Cache-Control: no-store`, `q > 160`, `anle.toaan.gov.vn`, `.docx`, `EvidencePack`) và 6 thăm dò MCP chỉ đọc chặn cứng `subscribe_changes`. |
 | **Bộ Kiểm toán Ma trận Hợp đồng 7 SDK & 7 CLI (`scripts/verify-sdk-contract-matrix.mjs`)** | [`#412`](https://github.com/DOS/Luat/issues/412) | **Shipped:** Bộ kiểm toán không phụ thuộc ngoài xác minh cả 7 SDK chính thức và 7 CLI `dos-law-check` theo 13 nhóm endpoint REST, 18 công cụ MCP, `CATALOG_QUERY_MAX_LENGTH = 160`, hàm VBHN, 3 header webhook và URL chuẩn `api.dos.ai` (`tests/sdk-contract-matrix.test.mjs`). |
 | **Wave `v0.31.0` Workflow Gia cố, CI Wiring, Tài liệu Kiểm thử Hợp đồng song ngữ & chuẩn bị `0.31.0`** | [`#411`](https://github.com/DOS/Luat/issues/411) | **Shipped:** Nâng cấp `.github/workflows/contract-smoke.yml`, bổ sung `.github/workflows/schema-drift.yml` & `tests/contract-workflows.test.mjs`, gắn kiểm tra vào `.github/workflows/ci.yml`, xuất bản `docs/{,vi/}contract-testing.md`, đồng bộ GitBook `docs/en/**` & Docs Portal `site/**`, và nâng toàn bộ 18 điểm neo & manifest lên `0.31.0`. |
+
+---
+
+### `v0.32.0` (2026-12-21) — 4 Bộ khởi tạo Di động & Edge Runtime không phụ thuộc ngoài (React Native/Expo, Flutter/Dart 3, Cloudflare Workers & Deno Deploy)
+
+| Hạng mục | Issue | Phạm vi & Trạng thái |
+| --- | --- | --- |
+| **React Native / Expo Mobile Starter (`examples/react-native-expo/`)** | [`#417`](https://github.com/DOS/Luat/issues/417) (PR `#425`) | **Shipped:** Mobile BFF/Free-tier client dùng `@dos.ai/law` không phụ thuộc 3P, chặn cứng khóa `dos_sk_` trước HTTP, lọc cổng `https://anle.toaan.gov.vn/`, nhãn VBHN, LRU+TTL cache bỏ qua `degraded` / `no-store` và tệp `adapters/*.example`. |
+| **Flutter / Dart 3 Mobile Starter (`examples/flutter-dart/`)** | [`#418`](https://github.com/DOS/Luat/issues/418) (PR `#426`) | **Shipped:** Client Dart 3 stdlib thuần (`pubspec.yaml` 0 thư viện ngoài, chạy `dart analyze` & kiểm thử ngoại tuyến), chặn cứng khóa `dos_sk_`, lọc `anle.toaan.gov.vn`, tách biệt VBHN, LRU+TTL cache bỏ qua `degraded` / `no-store` và tệp `adapters/lib/**.example`. |
+| **Cloudflare Workers Edge BFF & Webhook Starter (`examples/cloudflare-workers/`)** | [`#419`](https://github.com/DOS/Luat/issues/419) (PR `#424`) | **Shipped:** Edge BFF thuần Web Standards (0 import `node:*`, `dependencies: {}`) với 6 tuyến `/api/law/*` + `/health`, xác minh webhook Web Crypto `crypto.subtle` HMAC-SHA256, replay cache tương thích KV, `degraded` `Cache-Control: no-store`, CSP + nosniff và `wrangler.jsonc` Logs + Traces. |
+| **Deno Deploy Edge BFF & Webhook Starter (`examples/deno-deploy/`)** | [`#420`](https://github.com/DOS/Luat/issues/420) (PR `#423`) | **Shipped:** Edge BFF thuần Web Standards (`deno.json` `"lock": false`, 0 import `node:*`) với 6 tuyến `/api/law/*` + `/health`, xác minh webhook Web Crypto `crypto.subtle` HMAC-SHA256, replay cache tương thích Deno KV, `degraded` `Cache-Control: no-store`, CSP + nosniff và giao diện xem trước chống XSS. |
+| **Wave `v0.32.0` Kiểm thử chéo Mobile & Edge, CI Wiring, Hướng dẫn GitBook/Docs Portal song ngữ & chuẩn bị `0.32.0`** | [`#421`](https://github.com/DOS/Luat/issues/421) | **Shipped:** Bổ sung `tests/mobile-and-edge-starters.test.mjs`, gắn cả 4 starter (`tsc --noEmit`, npm test, `dart analyze`/test, `deno check`/test) vào `.github/workflows/ci.yml`, xuất bản `docs/{,vi/}ecosystem/mobile-and-edge.md`, đồng bộ GitBook `docs/en/**` & Docs Portal `site/**`, và nâng toàn bộ 18 điểm neo & manifest lên `0.32.0`. |
 
 ---
 
