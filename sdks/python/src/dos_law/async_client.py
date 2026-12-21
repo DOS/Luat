@@ -31,12 +31,18 @@ from .client import (
     _build_browse_catalog_query,
     _build_case_law_search_params,
     _build_docx_result,
+    _build_hs_code_detail_query,
+    _build_hs_code_mcp_search_args,
+    _build_hs_code_search_params,
+    _build_hs_tariff_calculate_payload,
+    _build_hs_tariff_mcp_get_args,
     _build_list_templates_params,
     _build_search_laws_payload,
     _compute_retry_delay_seconds,
     _default_transport,
     _validate_case_law_slug,
     _validate_curated_template_id,
+    _validate_hs_code,
     _validate_retry_config,
     _validate_template_id,
 )
@@ -70,6 +76,12 @@ from .types import (
     EvidencePack,
     FeedbackCategory,
     FeedbackSubmissionReceipt,
+    HsCodeDetail,
+    HsCodeLevel,
+    HsCodeSearchResponse,
+    HsTariffCalculateResponse,
+    HsTariffCurrency,
+    HsTariffRegime,
     ImpactLevel,
     InvoiceType,
     JurisdictionScope,
@@ -883,6 +895,78 @@ class AsyncDosLawClient(_AsyncHttpBase):
             "POST", "/risk/corrections", body=payload, retryable=False
         )
 
+    async def search_hs_codes(
+        self,
+        *,
+        q: str | None = None,
+        chapter: str | None = None,
+        level: HsCodeLevel | int | None = None,
+        regime: HsTariffRegime | str | None = None,
+        as_of: str | None = None,
+        page: int | None = None,
+        limit: int | None = None,
+    ) -> HsCodeSearchResponse:
+        query = _build_hs_code_search_params(
+            q=q,
+            chapter=chapter,
+            level=level,
+            regime=regime,
+            as_of=as_of,
+            page=page,
+            limit=limit,
+        )
+        return await self._request(
+            "GET",
+            "/hs-codes",
+            query=query or None,
+            retryable=True,
+        )
+
+    async def get_hs_code_detail(
+        self,
+        code: str,
+        *,
+        regime: HsTariffRegime | str | None = None,
+        as_of: str | None = None,
+    ) -> HsCodeDetail:
+        normalized_code = _validate_hs_code(code, field_name="code")
+        query = _build_hs_code_detail_query(regime=regime, as_of=as_of)
+        return await self._request(
+            "GET",
+            f"/hs-codes/{normalized_code}",
+            query=query or None,
+            retryable=True,
+        )
+
+    async def calculate_hs_tariff(
+        self,
+        *,
+        hs_code: str,
+        cif_value: float | int,
+        currency: HsTariffCurrency | str = "VND",
+        exchange_rate_vnd: float | int | None = None,
+        regime: HsTariffRegime | str = "MFN",
+        vat_rate_pct: float | int | None = None,
+        sct_rate_pct: float | int | None = None,
+        as_of: str | None = None,
+    ) -> HsTariffCalculateResponse:
+        payload = _build_hs_tariff_calculate_payload(
+            hs_code=hs_code,
+            cif_value=cif_value,
+            currency=currency,
+            exchange_rate_vnd=exchange_rate_vnd,
+            regime=regime,
+            vat_rate_pct=vat_rate_pct,
+            sct_rate_pct=sct_rate_pct,
+            as_of=as_of,
+        )
+        return await self._request(
+            "POST",
+            "/hs-codes/calculate",
+            body=payload,
+            retryable=True,
+        )
+
     async def get_openapi_spec(self) -> dict[str, Any]:
         return await self._request("GET", "/openapi.json", retryable=True)
 
@@ -1337,6 +1421,40 @@ class AsyncDosLawMcpClient(_AsyncHttpBase):
                 as_of_date, field_name="as_of_date"
             )
         return await self.call_tool("get_template", args)
+
+    async def search_hs_codes(
+        self,
+        query: str,
+        *,
+        chapter: str | None = None,
+        level: HsCodeLevel | int | None = None,
+        regime: HsTariffRegime | str | None = None,
+        as_of: str | None = None,
+        limit: int | None = None,
+    ) -> Any:
+        args = _build_hs_code_mcp_search_args(
+            query,
+            chapter=chapter,
+            level=level,
+            regime=regime,
+            as_of=as_of,
+            limit=limit,
+        )
+        return await self.call_tool("search_hs_codes", args)
+
+    async def get_hs_tariff(
+        self,
+        hs_code: str,
+        *,
+        regime: HsTariffRegime | str | None = None,
+        as_of: str | None = None,
+    ) -> Any:
+        args = _build_hs_tariff_mcp_get_args(
+            hs_code,
+            regime=regime,
+            as_of=as_of,
+        )
+        return await self.call_tool("get_hs_tariff", args)
 
 
 _ASYNC_TOOL_DISPATCH: dict[

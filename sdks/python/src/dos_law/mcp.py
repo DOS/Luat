@@ -17,6 +17,8 @@ from .client import (
     HttpTransport,
     _build_assess_regulatory_impact_payload,
     _build_case_law_search_params,
+    _build_hs_code_mcp_search_args,
+    _build_hs_tariff_mcp_get_args,
     _build_list_templates_params,
     _build_search_laws_payload,
     _compute_retry_delay_seconds,
@@ -32,6 +34,8 @@ from .types import (
     CoreRelationType,
     EffectivenessStatus,
     EntityProfile,
+    HsCodeLevel,
+    HsTariffRegime,
     ImpactLevel,
     InvoiceType,
     JurisdictionScope,
@@ -54,6 +58,10 @@ CASE_LAW_MCP_TOOL_NAMES: tuple[str, ...] = (
 TEMPLATE_MCP_TOOL_NAMES: tuple[str, ...] = (
     "search_templates",
     "get_template",
+)
+HS_MCP_TOOL_NAMES: tuple[str, ...] = (
+    "search_hs_codes",
+    "get_hs_tariff",
 )
 
 
@@ -532,3 +540,37 @@ class DosLawMcpClient:
                 as_of_date, field_name="as_of_date"
             )
         return self.call_tool("get_template", args)
+
+    def search_hs_codes(
+        self,
+        query: str,
+        *,
+        chapter: str | None = None,
+        level: HsCodeLevel | int | None = None,
+        regime: HsTariffRegime | str | None = None,
+        as_of: str | None = None,
+        limit: int | None = None,
+    ) -> Any:
+        args = _build_hs_code_mcp_search_args(
+            query,
+            chapter=chapter,
+            level=level,
+            regime=regime,
+            as_of=as_of,
+            limit=limit,
+        )
+        return self.call_tool("search_hs_codes", args)
+
+    def get_hs_tariff(
+        self,
+        hs_code: str,
+        *,
+        regime: HsTariffRegime | str | None = None,
+        as_of: str | None = None,
+    ) -> Any:
+        args = _build_hs_tariff_mcp_get_args(
+            hs_code,
+            regime=regime,
+            as_of=as_of,
+        )
+        return self.call_tool("get_hs_tariff", args)
