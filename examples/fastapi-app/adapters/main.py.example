@@ -1,0 +1,604 @@
+"""Drop-in FastAPI adapter integrating ``AsyncDosLawClient`` from ``dos-law``.
+
+Copy this file to ``main.py`` alongside ``app_core.py``, install optional deps:
+
+    pip install "dos-law>=0.29.0" "fastapi>=0.115.0" "uvicorn[standard]>=0.32.0"
+
+Then start with Uvicorn:
+
+    export DOS_API_KEY="dos_sk_replace_me"
+    export DOS_LAW_BASE_URL="https://api.dos.ai/v1/law"
+    export DOS_LAW_WEBHOOK_SECRET="your_webhook_secret_min_16_chars"
+    uvicorn main:app --host 127.0.0.1 --port 8000 --reload
+"""
+
+from __future__ import annotations
+
+from contextlib import asynccontextmanager
+from datetime import datetime, timezone
+import json
+import os
+from pathlib import Path
+import sys
+from typing import Any
+import urllib.parse
+
+from fastapi import APIRouter, FastAPI, HTTPException, Query, Request, Response
+from fastapi.responses import HTMLResponse, JSONResponse
+
+_PARENT_DIR = Path(__file__).resolve().parents[1]
+if str(_PARENT_DIR) not in sys.path:
+    sys.path.insert(0, str(_PARENT_DIR))
+
+from app_core import (  # noqa: E402
+    CATALOG_DEGRADED_WARNING,
+    DEFAULT_MAX_REQUEST_BYTES,
+    DEFAULT_MAX_WEBHOOK_BYTES,
+    HTML_CSP,
+    STARTER_VERSION,
+    VBHN_EDITORIAL_BADGE,
+    VBHN_EDITORIAL_NOTICE,
+    WebhookReplayCache,
+    _annotate_template_item,
+    _annotate_vbhn_item,
+    _base_security_headers,
+    _parse_truthy_flag,
+    _validate_optional_iso_date,
+    redact_secrets,
+    redact_text,
+    render_home_html,
+    validate_base_url,
+)
+from dos_law import (  # noqa: E402
+    AsyncDosLawClient,
+    CATALOG_QUERY_MAX_LENGTH,
+    DEFAULT_BASE_URL,
+    DosLawApiError,
+    MIN_WEBHOOK_SECRET_LENGTH,
+    is_consolidated_legal_doc_ref,
+    is_valid_canonical_uri,
+    is_valid_curated_template_id,
+    is_valid_tax_code,
+    is_valid_template_id,
+    verify_webhook_signature,
+)
+
+
+def _security_json(
+    status_code: int,
+    payload: dict[str, Any],
+    *,
+    no_store: bool = False,
+    extra_headers: dict[str, str] | None = None,
+) -> JSONResponse:
+    headers = _base_security_headers()
+    if no_store or status_code >= 400:
+        headers["Cache-Control"] = "no-store"
+    if extra_headers:
+        headers.update(extra_headers)
+    return JSONResponse(
+        status_code=status_code,
+        content=redact_secrets(payload),
+        headers=headers,
+    )
+
+
+def _upstream_error_response(exc: DosLawApiError) -> JSONResponse:
+    if exc.status == 401:
+        msg = "DOS Legal API authentication failed. Verify server-side DOS_API_KEY."
+        code = exc.code or "UPSTREAM_UNAUTHORIZED"
+        status = 401
+    elif exc.status == 402:
+        msg = "DOS Legal API quota or plan entitlement required for this endpoint."
+        code = exc.code or "UPSTREAM_PAYMENT_REQUIRED"
+        status = 402
+    elif exc.status in (500, 502, 503, 504):
+        msg = "DOS Legal API is temporarily unavailable. Please retry shortly."
+        code = exc.code or "UPSTREAM_UNAVAILABLE"
+        status = 503
+    else:
+        msg = redact_text(str(exc))
+        code = exc.code or "UPSTREAM_API_ERROR"
+        status = exc.status if 400 <= exc.status < 500 else 502
+
+    extra = (
+        {"Retry-After": str(exc.retry_after_seconds)}
+        if exc.retry_after_seconds is not None
+        else None
+    )
+    err: dict[str, Any] = {"code": code, "message": msg}
+    if exc.request_id:
+        err["request_id"] = exc.request_id
+    return _security_json(
+        status,
+        {"ok": False, "error": err},
+        no_store=True,
+        extra_headers=extra,
+    )
+
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    """Manage a single server-side ``AsyncDosLawClient`` and webhook replay cache."""
+    api_key = (os.environ.get("DOS_API_KEY") or "").strip()
+    base_url = validate_base_url(
+        (os.environ.get("DOS_LAW_BASE_URL") or DEFAULT_BASE_URL).strip()
+    )
+    app.state.webhook_secret = (os.environ.get("DOS_LAW_WEBHOOK_SECRET") or "").strip()
+    app.state.replay_cache = WebhookReplayCache()
+    app.state.law_client = (
+        AsyncDosLawClient(api_key=api_key, base_url=base_url)
+        if api_key and api_key != "dos_sk_replace_me"
+        else None
+    )
+    try:
+        yield
+    finally:
+        if app.state.law_client is not None:
+            await app.state.law_client.aclose()
+
+
+app = FastAPI(
+    title="DOS Legal Core — FastAPI Full-Stack Starter",
+    version=STARTER_VERSION,
+    lifespan=lifespan,
+)
+router = APIRouter(prefix="/api/law", tags=["dos-law"])
+
+
+def _require_client(request: Request) -> AsyncDosLawClient:
+    client = getattr(request.app.state, "law_client", None)
+    if client is None:
+        raise HTTPException(
+            status_code=503,
+            detail="Server-side DOS_API_KEY is not configured.",
+        )
+    return client
+
+
+@app.get("/", response_class=HTMLResponse)
+async def home(
+    q: str = Query(default=""),
+    uri: str = Query(default=""),
+    as_of: str = Query(default=""),
+) -> HTMLResponse:
+    """Render minimal XSS-safe server-side HTML UI without exposing DOS_API_KEY."""
+    headers = _base_security_headers()
+    headers["Content-Security-Policy"] = HTML_CSP
+    headers["Cache-Control"] = "no-store"
+    html_doc = render_home_html(query=q, uri=uri, as_of=as_of)
+    return HTMLResponse(content=html_doc, headers=headers)
+
+
+@router.get("/search")
+async def search_laws(
+    request: Request,
+    q: str = Query(default=""),
+    domain: str | None = Query(default=None),
+    as_of: str | None = Query(default=None),
+    limit: int | None = Query(default=None, ge=1, le=50),
+) -> JSONResponse:
+    cleaned_q = q.strip()
+    if not cleaned_q:
+        return _security_json(
+            400,
+            {"ok": False, "error": {"code": "MISSING_QUERY", "message": "Query parameter 'q' is required."}},
+        )
+    domains = (
+        [d.strip() for d in domain.split(",") if d.strip()]
+        if domain and domain.strip()
+        else None
+    )
+    try:
+        validated_as_of = _validate_optional_iso_date(as_of, field_name="as_of")
+        client = _require_client(request)
+        evidence_pack = await client.search_laws(
+            query=cleaned_q,
+            domains=domains,
+            as_of_date=validated_as_of,
+            limit=limit,
+        )
+    except DosLawApiError as exc:
+        return _upstream_error_response(exc)
+    except ValueError as exc:
+        return _security_json(
+            400, {"ok": False, "error": {"code": "INVALID_REQUEST", "message": str(exc)}}
+        )
+
+    raw_items = evidence_pack.get("items") if isinstance(evidence_pack, dict) else []
+    citations = [
+        _annotate_vbhn_item(it) for it in raw_items if isinstance(it, dict)
+    ]
+    return _security_json(
+        200,
+        {
+            "ok": True,
+            "query": cleaned_q,
+            "as_of": validated_as_of,
+            "evidence_pack": evidence_pack,
+            "citations": citations,
+        },
+    )
+
+
+@router.get("/catalog")
+async def browse_catalog(
+    request: Request,
+    q: str | None = Query(default=None),
+    domain: str | None = Query(default=None),
+    limit: int | None = Query(default=None, ge=1, le=100),
+    offset: int | None = Query(default=None, ge=0, le=100_000),
+    page: int | None = Query(default=None, ge=1, le=10_000),
+) -> JSONResponse:
+    cleaned_q: str | None = None
+    if q is not None:
+        trimmed = q.strip()
+        if len(trimmed) > CATALOG_QUERY_MAX_LENGTH:
+            return _security_json(
+                400,
+                {
+                    "ok": False,
+                    "error": {
+                        "code": "CATALOG_QUERY_TOO_LONG",
+                        "message": f"Query parameter 'q' must be at most {CATALOG_QUERY_MAX_LENGTH} characters after trimming.",
+                    },
+                },
+            )
+        cleaned_q = trimmed or None
+
+    resolved_page = page
+    if resolved_page is None and offset is not None:
+        resolved_page = (offset // (limit or 20)) + 1
+
+    try:
+        client = _require_client(request)
+        result = await client.browse_catalog(
+            q=cleaned_q,
+            domain=(domain or "").strip() or None,
+            page=resolved_page,
+            limit=limit,
+        )
+    except DosLawApiError as exc:
+        return _upstream_error_response(exc)
+
+    degraded = bool(isinstance(result, dict) and result.get("degraded") is True)
+    raw_items = result.get("items") if isinstance(result, dict) else []
+    items = [_annotate_vbhn_item(it) for it in raw_items if isinstance(it, dict)]
+    payload: dict[str, Any] = {
+        "ok": True,
+        "query": cleaned_q,
+        "domain": (domain or "").strip() or None,
+        "degraded": degraded,
+        "items": items,
+        "pagination": result.get("pagination") if isinstance(result, dict) else None,
+        "facets": result.get("facets") if isinstance(result, dict) else None,
+    }
+    if degraded:
+        payload["warning"] = CATALOG_DEGRADED_WARNING
+    return _security_json(200, payload, no_store=degraded)
+
+
+@router.get("/effectiveness")
+async def check_effectiveness(
+    request: Request,
+    uri: str = Query(default=""),
+    as_of: str | None = Query(default=None),
+) -> JSONResponse:
+    cleaned_uri = uri.strip()
+    if not cleaned_uri or not is_valid_canonical_uri(cleaned_uri):
+        return _security_json(
+            400,
+            {
+                "ok": False,
+                "error": {
+                    "code": "INVALID_CANONICAL_URI",
+                    "message": "Query parameter 'uri' must be a valid canonical ELI/AKN URI.",
+                },
+            },
+        )
+    try:
+        resolved_as_of = (
+            _validate_optional_iso_date(as_of, field_name="as_of")
+            or datetime.now(timezone.utc).date().isoformat()
+        )
+        client = _require_client(request)
+        result = await client.check_effectiveness(
+            doc_uri_or_node_uri=cleaned_uri,
+            as_of_date=resolved_as_of,
+        )
+    except DosLawApiError as exc:
+        return _upstream_error_response(exc)
+    except ValueError as exc:
+        return _security_json(
+            400, {"ok": False, "error": {"code": "INVALID_REQUEST", "message": str(exc)}}
+        )
+
+    doc_number = result.get("doc_number") if isinstance(result, dict) else None
+    is_vbhn = is_consolidated_legal_doc_ref(
+        doc_uri=cleaned_uri,
+        doc_number=doc_number if isinstance(doc_number, str) else None,
+    )
+    return _security_json(
+        200,
+        {
+            "ok": True,
+            "uri": cleaned_uri,
+            "as_of": resolved_as_of,
+            "is_vbhn": is_vbhn,
+            "editorial_badge": VBHN_EDITORIAL_BADGE if is_vbhn else None,
+            "vbhn_notice": VBHN_EDITORIAL_NOTICE if is_vbhn else None,
+            "effectiveness": result,
+        },
+    )
+
+
+@router.get("/templates")
+async def list_templates(
+    request: Request,
+    q: str | None = Query(default=None),
+    category: str | None = Query(default=None),
+    docx: str | None = Query(default=None),
+    page: int | None = Query(default=None, ge=1, le=1000),
+    limit: int | None = Query(default=None, ge=1, le=100),
+) -> JSONResponse:
+    docx_only = _parse_truthy_flag(docx)
+    try:
+        client = _require_client(request)
+        result = await client.list_templates(
+            q=(q or "").strip() or None,
+            domain=(category or "").strip() or None,
+            source_type="curated_contract" if docx_only else None,
+            page=page,
+            limit=limit,
+        )
+    except DosLawApiError as exc:
+        return _upstream_error_response(exc)
+    except ValueError as exc:
+        return _security_json(
+            400, {"ok": False, "error": {"code": "INVALID_REQUEST", "message": str(exc)}}
+        )
+
+    raw_items = result.get("items") if isinstance(result, dict) else []
+    items = [_annotate_template_item(it) for it in raw_items if isinstance(it, dict)]
+    if docx_only:
+        items = [it for it in items if it.get("docx_export_url")]
+    return _security_json(
+        200,
+        {
+            "ok": True,
+            "query": (q or "").strip() or None,
+            "category": (category or "").strip() or None,
+            "docx_only": docx_only,
+            "items": items,
+            "pagination": result.get("pagination") if isinstance(result, dict) else None,
+        },
+    )
+
+
+@router.get("/templates/{template_id}/docx")
+async def download_template_docx(request: Request, template_id: str) -> Response:
+    decoded_id = urllib.parse.unquote(template_id).strip()
+    if not is_valid_curated_template_id(decoded_id):
+        return _security_json(
+            400,
+            {
+                "ok": False,
+                "error": {
+                    "code": "INVALID_CURATED_TEMPLATE_ID",
+                    "message": "DOCX export requires a curated template ID.",
+                },
+            },
+        )
+    try:
+        client = _require_client(request)
+        docx_res = await client.download_template_docx(decoded_id)
+    except DosLawApiError as exc:
+        return _upstream_error_response(exc)
+
+    headers = _base_security_headers()
+    safe_filename = docx_res.filename or f"{decoded_id.split(':', 1)[-1]}.docx"
+    headers["Content-Disposition"] = f'attachment; filename="{safe_filename}"'
+    headers["Cache-Control"] = "no-store"
+    return Response(
+        content=docx_res.data,
+        media_type=docx_res.content_type,
+        headers=headers,
+    )
+
+
+@router.get("/templates/{template_id}")
+async def get_template(
+    request: Request,
+    template_id: str,
+    as_of: str | None = Query(default=None),
+) -> JSONResponse:
+    decoded_id = urllib.parse.unquote(template_id).strip()
+    if not is_valid_template_id(decoded_id):
+        return _security_json(
+            400,
+            {
+                "ok": False,
+                "error": {
+                    "code": "INVALID_TEMPLATE_ID",
+                    "message": "Template ID must match proc:<id>, app:<version_id>, or curated:<slug>.",
+                },
+            },
+        )
+    try:
+        validated_as_of = _validate_optional_iso_date(as_of, field_name="as_of")
+        client = _require_client(request)
+        detail = await client.get_template(decoded_id, as_of_date=validated_as_of)
+    except DosLawApiError as exc:
+        return _upstream_error_response(exc)
+    except ValueError as exc:
+        return _security_json(
+            400, {"ok": False, "error": {"code": "INVALID_REQUEST", "message": str(exc)}}
+        )
+
+    annotated = _annotate_template_item(detail) if isinstance(detail, dict) else {"id": decoded_id}
+    return _security_json(
+        200,
+        {
+            "ok": True,
+            "template": annotated,
+            "docx_export_url": annotated.get("docx_export_url"),
+        },
+    )
+
+
+@router.post("/risk")
+async def check_risk(request: Request) -> JSONResponse:
+    raw_body = await request.body()
+    if len(raw_body) > DEFAULT_MAX_REQUEST_BYTES:
+        return _security_json(
+            413,
+            {"ok": False, "error": {"code": "PAYLOAD_TOO_LARGE", "message": "Request body too large."}},
+        )
+    try:
+        payload = json.loads(raw_body.decode("utf-8")) if raw_body else {}
+    except (UnicodeDecodeError, json.JSONDecodeError):
+        return _security_json(
+            400, {"ok": False, "error": {"code": "INVALID_JSON", "message": "Invalid JSON body."}}
+        )
+    if not isinstance(payload, dict):
+        return _security_json(
+            400, {"ok": False, "error": {"code": "INVALID_PAYLOAD", "message": "JSON object required."}}
+        )
+
+    tax_code = payload.get("tax_code")
+    if not isinstance(tax_code, str) or not is_valid_tax_code(tax_code.strip()):
+        return _security_json(
+            400,
+            {"ok": False, "error": {"code": "INVALID_TAX_CODE", "message": "Invalid Vietnamese tax_code."}},
+        )
+    cleaned_tax_code = tax_code.strip()
+
+    try:
+        client = _require_client(request)
+        if payload.get("invoice_date") is not None:
+            mode = "invoice_vendor_risk"
+            result = await client.check_invoice_vendor_risk(
+                tax_code=cleaned_tax_code,
+                invoice_date=payload["invoice_date"],
+                invoice_amount_vnd=payload.get("invoice_amount_vnd"),
+                same_day_total_vnd=payload.get("same_day_total_vnd"),
+                invoice_type=payload.get("invoice_type"),
+            )
+        else:
+            mode = "business_risk"
+            result = await client.check_business_risk(
+                tax_code=cleaned_tax_code,
+                include_industries=payload.get("include_industries"),
+                include_fuzzy_matches=payload.get("include_fuzzy_matches"),
+                force_refresh=payload.get("force_refresh"),
+            )
+    except DosLawApiError as exc:
+        return _upstream_error_response(exc)
+    except ValueError as exc:
+        return _security_json(
+            400, {"ok": False, "error": {"code": "INVALID_REQUEST", "message": str(exc)}}
+        )
+
+    return _security_json(
+        200,
+        {"ok": True, "mode": mode, "tax_code": cleaned_tax_code, "result": result},
+        no_store=True,
+    )
+
+
+@router.post("/webhooks/legal-watch")
+async def legal_watch_webhook(request: Request) -> JSONResponse:
+    """Verify raw-body HMAC-SHA256 signature and deduplicate replays."""
+    raw_body = await request.body()
+    if len(raw_body) > DEFAULT_MAX_WEBHOOK_BYTES:
+        return _security_json(
+            413,
+            {
+                "ok": False,
+                "error": {
+                    "code": "WEBHOOK_PAYLOAD_TOO_LARGE",
+                    "message": "Webhook body exceeds 1 MiB limit.",
+                },
+            },
+        )
+
+    secret = getattr(request.app.state, "webhook_secret", "")
+    if not secret or len(secret) < MIN_WEBHOOK_SECRET_LENGTH:
+        return _security_json(
+            500,
+            {
+                "ok": False,
+                "error": {
+                    "code": "WEBHOOK_SECRET_NOT_CONFIGURED",
+                    "message": "DOS_LAW_WEBHOOK_SECRET is not configured.",
+                },
+            },
+        )
+
+    # Preserve multi-value headers so duplicate X-DOS-Legal-* headers are rejected.
+    headers_map: dict[str, list[str]] = {}
+    for k, v in request.headers.raw:
+        key = k.decode("latin-1").lower()
+        headers_map.setdefault(key, []).append(v.decode("latin-1"))
+
+    verification = verify_webhook_signature(secret, raw_body, headers_map)
+    if not verification.valid or not verification.delivery_id:
+        return _security_json(
+            401,
+            {
+                "ok": False,
+                "error": {
+                    "code": verification.code or "WEBHOOK_SIGNATURE_INVALID",
+                    "message": f"Webhook verification failed: {verification.reason}.",
+                },
+            },
+        )
+
+    try:
+        payload = json.loads(raw_body.decode("utf-8"))
+    except (UnicodeDecodeError, json.JSONDecodeError):
+        return _security_json(
+            400,
+            {"ok": False, "error": {"code": "WEBHOOK_INVALID_JSON", "message": "Invalid JSON body."}},
+        )
+    if not isinstance(payload, dict):
+        return _security_json(
+            400,
+            {"ok": False, "error": {"code": "WEBHOOK_INVALID_PAYLOAD", "message": "JSON object required."}},
+        )
+
+    replay_cache: WebhookReplayCache = request.app.state.replay_cache
+    if replay_cache.check_and_record(verification.delivery_id):
+        return _security_json(
+            200,
+            {
+                "ok": True,
+                "duplicate": True,
+                "processed": False,
+                "delivery_id": verification.delivery_id,
+            },
+            no_store=True,
+        )
+
+    return _security_json(
+        200,
+        {
+            "ok": True,
+            "duplicate": False,
+            "processed": True,
+            "delivery_id": verification.delivery_id,
+            "timestamp": verification.timestamp,
+            "event_type": payload.get("event_type"),
+        },
+        no_store=True,
+    )
+
+
+app.include_router(router)
+
+
+if __name__ == "__main__":
+    import uvicorn
+
+    port = int(os.environ.get("PORT", "8000"))
+    uvicorn.run(app, host="127.0.0.1", port=port)
