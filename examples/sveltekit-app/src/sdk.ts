@@ -123,12 +123,19 @@ export function validateLawBaseUrl(rawUrl?: string): string {
   }
 
   const normalizedHost = parsed.hostname.toLowerCase();
+  if (parsed.search !== "" || parsed.hash !== "") {
+    throw new RangeError(
+      "DOS_LAW_BASE_URL must not contain query parameters or hash fragments."
+    );
+  }
+
+  const normalizedUrl = `${parsed.origin}${parsed.pathname.replace(/\/+$/, "")}`;
   if (parsed.protocol === "https:") {
-    return candidate.replace(/\/+$/, "");
+    return normalizedUrl;
   }
 
   if (parsed.protocol === "http:" && LOOPBACK_HOSTS.has(normalizedHost)) {
-    return candidate.replace(/\/+$/, "");
+    return normalizedUrl;
   }
 
   throw new RangeError(
@@ -144,10 +151,13 @@ export function redactSecrets(input: string): string {
   return input
     .replace(/\bdos_sk_[A-Za-z0-9._-]{4,}/gi, "[REDACTED_DOS_API_KEY]")
     .replace(
-      /\b(authorization|x-api-key)\s*[:=]\s*(?:bearer\s+)?[^\s,;'"}\]]+/gi,
-      "$1: [REDACTED]"
+      /("?)(authorization|x-api-key)\1\s*[:=]\s*("?)(?:(?:bearer|basic|token)\s+)?[^\s,;'"}\]]+\3/gi,
+      "$2: [REDACTED]"
     )
-    .replace(/\bBearer\s+(?!\[REDACTED\])[A-Za-z0-9._~+/-]+=*/gi, "Bearer [REDACTED]");
+    .replace(
+      /\b(Bearer|Basic)\s+(?!\[REDACTED\])[A-Za-z0-9._~+/-]+=*/gi,
+      "$1 [REDACTED]"
+    );
 }
 
 /**

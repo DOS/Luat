@@ -392,20 +392,29 @@ describe("sveltekit-app @dos.ai/law starter", () => {
       () => validateLawBaseUrl("https://user:pass@api.dos.ai/v1/law"),
       RangeError
     );
+    assert.throws(
+      () => validateLawBaseUrl("https://api.dos.ai/v1/law?foo=1"),
+      RangeError
+    );
+    assert.throws(
+      () => validateLawBaseUrl("https://api.dos.ai/v1/law#frag"),
+      RangeError
+    );
     assert.throws(() => validateLawBaseUrl("file:///etc/passwd"), RangeError);
   });
 
-  it("2. redacts DOS API keys, Bearer tokens, Authorization, and X-API-Key headers", () => {
-    const raw = `Failed with dos_sk_live_abc123456, Authorization: Bearer tok_xyz987, Bearer solo_tok_555, X-API-Key=secret_val`;
+  it("2. redacts DOS API keys, Bearer/Basic tokens, and quoted/unquoted Authorization & X-API-Key headers", () => {
+    const raw = `Failed with dos_sk_live_abc123456, Authorization: Bearer tok_xyz987, Authorization: Basic dXNlcjpwYXNz, Bearer solo_tok_555, {"x-api-key": "json_secret_val"}`;
     const redacted = redactSecrets(raw);
     assert.ok(!redacted.includes("dos_sk_live_abc123456"));
     assert.ok(!redacted.includes("tok_xyz987"));
+    assert.ok(!redacted.includes("dXNlcjpwYXNz"));
     assert.ok(!redacted.includes("solo_tok_555"));
-    assert.ok(!redacted.includes("secret_val"));
+    assert.ok(!redacted.includes("json_secret_val"));
     assert.ok(redacted.includes("[REDACTED_DOS_API_KEY]"));
     assert.ok(redacted.includes("Authorization: [REDACTED]"));
     assert.ok(redacted.includes("Bearer [REDACTED]"));
-    assert.ok(redacted.includes("X-API-Key: [REDACTED]"));
+    assert.ok(redacted.includes("x-api-key: [REDACTED]"));
   });
 
   it("3. GET /api/law/search returns EvidencePack citations with VBHN detection", async () => {
@@ -553,10 +562,13 @@ describe("sveltekit-app @dos.ai/law starter", () => {
       baseConfig
     );
     assert.equal(docxRes.status, 200);
-    assert.ok(
-      docxRes.headers
-        .get("content-type")
-        ?.includes("wordprocessingml.document")
+    assert.equal(
+      docxRes.headers.get("content-type"),
+      "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+    );
+    assert.equal(
+      docxRes.headers.get("content-disposition"),
+      'attachment; filename="hop-dong-lao-dong.docx"'
     );
     const bytes = new Uint8Array(await docxRes.arrayBuffer());
     assert.equal(bytes[0], 0x50); // 'P'

@@ -58,3 +58,4 @@ Cấu hình `DOS_API_KEY`, `DOS_LAW_BASE_URL=https://api.dos.ai/v1/law` và `DOS
 - **Ẩn bí mật tự động**: `redactSecrets` xóa sạch `dos_sk_...`, `Bearer`, `Authorization` và `X-API-Key` trước khi trả về thông báo lỗi.
 - **An toàn Webhook**: Xác thực raw body bằng `verifyWebhookSignature` (HMAC-SHA256 chống timing attack), giới hạn 1 MiB và chống phát lại (replay) theo TTL.
 - **Chống XSS & Header bảo mật**: Toàn bộ HTML được escape bằng `escapeHtml`, kèm `Content-Security-Policy`, `X-Content-Type-Options: nosniff`, `Referrer-Policy: no-referrer` và `Cache-Control: no-store` cho dữ liệu nhạy cảm/suy giảm.
+- **Trước khi đưa lên Production**: Bảo vệ các route `/api/law/*` (ngoại trừ `/api/law/webhooks/legal-watch` đã dùng HMAC-SHA256) bằng cơ chế xác thực người dùng và giới hạn tốc độ trong `src/hooks.server.ts` để tránh bị gọi trái phép vào khóa `DOS_API_KEY` phía server.

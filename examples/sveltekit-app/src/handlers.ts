@@ -408,26 +408,26 @@ async function handleEffectivenessRoute(
     );
   }
 
-  const sdk = await loadDosLawSdk();
-  if (!sdk.isValidCanonicalUri(uri)) {
-    return errorResponse(
-      400,
-      "INVALID_URI",
-      "Query parameter 'uri' must be a valid canonical Vietnamese legal URI (e.g. vn/nd/2020/123-nd-cp)."
-    );
-  }
-
-  const rawAsOf = url.searchParams.get("as_of")?.trim();
-  const asOfDate = rawAsOf && rawAsOf.length > 0 ? rawAsOf : todayIsoDate();
-  if (!isValidIsoDate(asOfDate)) {
-    return errorResponse(
-      400,
-      "INVALID_DATE",
-      "Query parameter 'as_of' must be a valid YYYY-MM-DD date."
-    );
-  }
-
   try {
+    const sdk = await loadDosLawSdk();
+    if (!sdk.isValidCanonicalUri(uri)) {
+      return errorResponse(
+        400,
+        "INVALID_URI",
+        "Query parameter 'uri' must be a valid canonical Vietnamese legal URI (e.g. vn/nd/2020/123-nd-cp)."
+      );
+    }
+
+    const rawAsOf = url.searchParams.get("as_of")?.trim();
+    const asOfDate = rawAsOf && rawAsOf.length > 0 ? rawAsOf : todayIsoDate();
+    if (!isValidIsoDate(asOfDate)) {
+      return errorResponse(
+        400,
+        "INVALID_DATE",
+        "Query parameter 'as_of' must be a valid YYYY-MM-DD date."
+      );
+    }
+
     const client = await resolveClient(config);
     const result = await client.checkEffectiveness({
       doc_uri_or_node_uri: uri,
@@ -526,27 +526,27 @@ async function handleTemplateDetailRoute(
     );
   }
 
-  const sdk = await loadDosLawSdk();
-  if (!sdk.isValidTemplateId(templateId)) {
-    return errorResponse(
-      400,
-      "INVALID_TEMPLATE_ID",
-      "Template ID is not a valid DOS Legal template identifier."
-    );
-  }
-
-  const docxParam = url.searchParams.get("docx")?.trim().toLowerCase();
-  const wantsDocx = forceDocx || docxParam === "1" || docxParam === "true";
-  const asOf = url.searchParams.get("as_of")?.trim();
-  if (asOf && !isValidIsoDate(asOf)) {
-    return errorResponse(
-      400,
-      "INVALID_DATE",
-      "Query parameter 'as_of' must be a valid YYYY-MM-DD date."
-    );
-  }
-
   try {
+    const sdk = await loadDosLawSdk();
+    if (!sdk.isValidTemplateId(templateId)) {
+      return errorResponse(
+        400,
+        "INVALID_TEMPLATE_ID",
+        "Template ID is not a valid DOS Legal template identifier."
+      );
+    }
+
+    const docxParam = url.searchParams.get("docx")?.trim().toLowerCase();
+    const wantsDocx = forceDocx || docxParam === "1" || docxParam === "true";
+    const asOf = url.searchParams.get("as_of")?.trim();
+    if (asOf && !isValidIsoDate(asOf)) {
+      return errorResponse(
+        400,
+        "INVALID_DATE",
+        "Query parameter 'as_of' must be a valid YYYY-MM-DD date."
+      );
+    }
+
     const client = await resolveClient(config);
     if (wantsDocx) {
       if (typeof client.downloadTemplateDocx !== "function") {
@@ -557,20 +557,27 @@ async function handleTemplateDetailRoute(
         );
       }
       const docx = await client.downloadTemplateDocx(templateId);
-      const safeFilename = (docx.filename ?? `${templateId}.docx`).replace(
-        /[^a-zA-Z0-9._-]/g,
-        "_"
-      );
+      const rawSafeName = (docx.filename ?? `${templateId}.docx`)
+        .replace(/[^a-zA-Z0-9._-]/g, "_")
+        .replace(/^\.+/, "");
+      const safeFilename =
+        rawSafeName.length > 0
+          ? rawSafeName.endsWith(".docx")
+            ? rawSafeName
+            : `${rawSafeName}.docx`
+          : "template.docx";
+      const DOCX_MIME =
+        "application/vnd.openxmlformats-officedocument.wordprocessingml.document";
+      const safeContentType =
+        docx.contentType === "application/octet-stream"
+          ? "application/octet-stream"
+          : DOCX_MIME;
       const bodyBytes = new Uint8Array(docx.bytes);
       return new Response(bodyBytes, {
         status: 200,
         headers: {
-          "Content-Type":
-            docx.contentType ||
-            "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
-          "Content-Disposition":
-            docx.contentDisposition ??
-            `attachment; filename="${safeFilename}"`,
+          "Content-Type": safeContentType,
+          "Content-Disposition": `attachment; filename="${safeFilename}"`,
           "Cache-Control": "no-store",
           "X-Content-Type-Options": "nosniff",
           "Referrer-Policy": "no-referrer",
@@ -637,19 +644,19 @@ async function handleRiskRoute(
   const body = parsed as Record<string, unknown>;
   const rawTaxCode =
     typeof body.tax_code === "string" ? body.tax_code.trim() : "";
-  const sdk = await loadDosLawSdk();
-  if (!sdk.isValidTaxCode(rawTaxCode)) {
-    return errorResponse(
-      400,
-      "INVALID_TAX_CODE",
-      "Field 'tax_code' must be a valid Vietnamese MST (10 digits, 10-3 branch, or 12 digits)."
-    );
-  }
-
   const rawInvoiceDate =
     typeof body.invoice_date === "string" ? body.invoice_date.trim() : "";
 
   try {
+    const sdk = await loadDosLawSdk();
+    if (!sdk.isValidTaxCode(rawTaxCode)) {
+      return errorResponse(
+        400,
+        "INVALID_TAX_CODE",
+        "Field 'tax_code' must be a valid Vietnamese MST (10 digits, 10-3 branch, or 12 digits)."
+      );
+    }
+
     const client = await resolveClient(config);
 
     if (rawInvoiceDate.length > 0) {
@@ -725,31 +732,35 @@ async function handleHomePageRoute(
   let errorMessage: string | undefined;
 
   if (query.length > 0 && url.searchParams.get("ssr") === "1") {
-    try {
-      const client = await resolveClient(config);
-      const pack = await client.searchLaws({
-        query,
-        ...(domain ? { domains: [domain] } : {}),
-        ...(asOf && isValidIsoDate(asOf) ? { as_of_date: asOf } : {}),
-        limit: 5,
-      });
-      citations = await Promise.all(
-        pack.evidence.map(async (item) => ({
-          docNumber: item.doc_number,
-          nodeUri: item.node_uri,
-          title: item.title,
-          excerpt: item.excerpt,
-          effectivenessStatus: item.effectiveness_at_date,
-          isVbhn: await checkIsConsolidatedLegalDocRef(
-            item.node_uri,
-            item.doc_number
-          ),
-        }))
-      );
-    } catch (err) {
-      errorMessage = redactSecrets(
-        err instanceof Error ? err.message : "Failed to load legal citations."
-      );
+    if (query.length > 500) {
+      errorMessage = "Query parameter 'q' must be 500 characters or fewer.";
+    } else {
+      try {
+        const client = await resolveClient(config);
+        const pack = await client.searchLaws({
+          query,
+          ...(domain ? { domains: [domain] } : {}),
+          ...(asOf && isValidIsoDate(asOf) ? { as_of_date: asOf } : {}),
+          limit: 5,
+        });
+        citations = await Promise.all(
+          pack.evidence.map(async (item) => ({
+            docNumber: item.doc_number,
+            nodeUri: item.node_uri,
+            title: item.title,
+            excerpt: item.excerpt,
+            effectivenessStatus: item.effectiveness_at_date,
+            isVbhn: await checkIsConsolidatedLegalDocRef(
+              item.node_uri,
+              item.doc_number
+            ),
+          }))
+        );
+      } catch (err) {
+        errorMessage = redactSecrets(
+          err instanceof Error ? err.message : "Failed to load legal citations."
+        );
+      }
     }
   }
 

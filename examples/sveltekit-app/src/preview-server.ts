@@ -13,12 +13,21 @@ import {
   validateLawBaseUrl,
 } from "./sdk.ts";
 
-function incomingMessageToRequest(
-  req: IncomingMessage,
-  origin: string
-): Request {
+const PREVIEW_ORIGIN = "http://127.0.0.1";
+
+function incomingMessageToRequest(req: IncomingMessage): Request | null {
   const method = (req.method ?? "GET").toUpperCase();
-  const url = new URL(req.url ?? "/", origin);
+  const rawUrl = req.url ?? "/";
+  if (!rawUrl.startsWith("/") || rawUrl.startsWith("//")) {
+    return null;
+  }
+
+  let url: URL;
+  try {
+    url = new URL(rawUrl, PREVIEW_ORIGIN);
+  } catch {
+    return null;
+  }
   const headers = new Headers();
 
   for (const [key, value] of Object.entries(req.headers)) {
@@ -72,8 +81,20 @@ export function createPreviewServer(config: LawAppConfig): Server {
 
   return createServer(async (req, res) => {
     try {
-      const host = req.headers.host ?? "127.0.0.1";
-      const webReq = incomingMessageToRequest(req, `http://${host}`);
+      const webReq = incomingMessageToRequest(req);
+      if (!webReq) {
+        res.writeHead(400, {
+          "Content-Type": "application/json; charset=utf-8",
+          "Cache-Control": "no-store",
+          "X-Content-Type-Options": "nosniff",
+        });
+        res.end(
+          JSON.stringify({
+            error: { code: "INVALID_URL", message: "Malformed request target." },
+          })
+        );
+        return;
+      }
       const webRes = await handleLawRequest(webReq, normalizedConfig);
       await writeWebResponse(res, webRes);
     } catch (err) {
@@ -86,12 +107,14 @@ export function createPreviewServer(config: LawAppConfig): Server {
           "Cache-Control": "no-store",
           "X-Content-Type-Options": "nosniff",
         });
+        res.end(
+          JSON.stringify({
+            error: { code: "INTERNAL_ERROR", message },
+          })
+        );
+      } else if (!res.destroyed) {
+        res.destroy();
       }
-      res.end(
-        JSON.stringify({
-          error: { code: "INTERNAL_ERROR", message },
-        })
-      );
     }
   });
 }
@@ -101,8 +124,8 @@ const isMainModule =
   import.meta.url === pathToFileURL(process.argv[1]).href;
 
 if (isMainModule) {
-  const rawPort = process.env.PORT ?? "5173";
-  const port = Number.parseInt(rawPort, 10);
+  const rawPort = (process.env.PORT ?? "5173").trim();
+  const port = /^\d+$/.test(rawPort) ? Number.parseInt(rawPort, 10) : NaN;
   if (!Number.isSafeInteger(port) || port < 1 || port > 65535) {
     console.error(`Invalid PORT: ${rawPort}`);
     process.exit(1);

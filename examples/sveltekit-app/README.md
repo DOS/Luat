@@ -58,3 +58,4 @@ Configure `DOS_API_KEY`, `DOS_LAW_BASE_URL=https://api.dos.ai/v1/law`, and `DOS_
 - **Secret Redaction**: `redactSecrets` scrubs `dos_sk_...`, `Bearer` tokens, `Authorization`, and `X-API-Key` values from error responses.
 - **Webhook Integrity**: Raw body bytes are verified via `@dos.ai/law`'s timing-safe HMAC-SHA256 `verifyWebhookSignature` with bounded TTL replay protection and a 1 MiB cap.
 - **XSS & Browser Hardening**: All HTML output uses `escapeHtml` and sets `Content-Security-Policy`, `X-Content-Type-Options: nosniff`, `Referrer-Policy: no-referrer`, and `Cache-Control: no-store` on sensitive/degraded responses.
+- **Before Deploying**: Protect `/api/law/*` (except `/api/law/webhooks/legal-watch`, which uses HMAC-SHA256) with your application's session auth and rate limiting in SvelteKit's `src/hooks.server.ts` so your server-side `DOS_API_KEY` cannot be abused by unauthenticated callers.
