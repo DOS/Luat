@@ -1,0 +1,93 @@
+name: Schema Drift Detector
+
+on:
+  schedule:
+    - cron: "30 2 * * *"
+  workflow_dispatch:
+    inputs:
+      target_env:
+        description: "Target gateway environment for live OpenAPI/MCP drift check"
+        required: false
+        default: "prod"
+        type: choice
+        options:
+          - prod
+          - beta
+
+permissions:
+  contents: read
+
+jobs:
+  schema-drift:
+    name: Daily Schema Drift Check
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: "24"
+      - name: Run offline schema drift detector tests
+        run: node --test tests/schema-drift-detector.test.mjs
+      - name: Run offline 4-way internal schema drift check
+        run: node scripts/detect-schema-drift.mjs --internal --fail-on-drift --markdown
+      - name: Explain gated scheduled live schema drift check
+        if: github.event_name == 'schedule' && vars.ENABLE_LIVE_CONTRACT_SMOKE != 'true'
+        run: |
+          echo "Scheduled live schema drift checks are gated until ENABLE_LIVE_CONTRACT_SMOKE=true is enabled after Production api.dos.ai/v1/law rollout completes."
+          if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then
+            {
+              echo "## Schema Drift Detector (Live): GATED"
+              echo ""
+              echo "- Scheduled live OpenAPI & MCP drift checks against \`https://api.dos.ai/v1/law/openapi.json\` and \`https://api.dos.ai/mcp/law\` are gated until repository variable \`ENABLE_LIVE_CONTRACT_SMOKE=true\` is enabled after Production \`api.dos.ai/v1/law\` rollout completes."
+              echo "- Offline schema drift detector tests and 4-way internal spec consistency check ran and passed."
+              echo "- Manual \`workflow_dispatch\` runs remain enabled for \`prod\` (\`api.dos.ai\`) and \`beta\` (\`beta-api.dos.ai\`)."
+            } >> "${GITHUB_STEP_SUMMARY}"
+          fi
+      - name: Run live OpenAPI & MCP schema drift check
+        if: github.event_name == 'workflow_dispatch' || vars.ENABLE_LIVE_CONTRACT_SMOKE == 'true'
+        env:
+          TARGET_ENV: ${{ inputs.target_env || 'prod' }}
+          DOS_API_KEY: ${{ secrets.DOS_SMOKE_API_KEY }}
+        run: |
+          case "${TARGET_ENV}" in
+            prod)
+              LIVE_OPENAPI_URL="https://api.dos.ai/v1/law/openapi.json"
+              LIVE_MCP_URL="https://api.dos.ai/mcp/law"
+              ;;
+            beta)
+              LIVE_OPENAPI_URL="https://beta-api.dos.ai/v1/law/openapi.json"
+              LIVE_MCP_URL="https://beta-api.dos.ai/mcp/law"
+              ;;
+            *)
+              echo "TARGET_ENV must be 'prod' or 'beta' (got '${TARGET_ENV}')" >&2
+              exit 1
+              ;;
+          esac
+          LIVE_OPENAPI_URL="${LIVE_OPENAPI_URL}" LIVE_MCP_URL="${LIVE_MCP_URL}" node -e '
+            for (const [name, raw] of [
+              ["LIVE_OPENAPI_URL", process.env.LIVE_OPENAPI_URL],
+              ["LIVE_MCP_URL", process.env.LIVE_MCP_URL],
+            ]) {
+              const parsed = new URL((raw ?? "").trim());
+              if (
+                parsed.protocol !== "https:" ||
+                parsed.port !== "" ||
+                parsed.username ||
+                parsed.password ||
+                !["api.dos.ai", "beta-api.dos.ai"].includes(parsed.hostname)
+              ) {
+                console.error(`${name} must target https://api.dos.ai or https://beta-api.dos.ai (got ${parsed.origin})`);
+                process.exit(1);
+              }
+            }
+          '
+          node scripts/detect-schema-drift.mjs \
+            --live-openapi "${LIVE_OPENAPI_URL}" \
+            --live-mcp "${LIVE_MCP_URL}" \
+            --markdown \
+            --fail-on-drift

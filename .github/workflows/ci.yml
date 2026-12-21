@@ -19,7 +19,12 @@ jobs:
       - run: node scripts/validate-mcp-registry.mjs --require-mcp-name
       - run: node scripts/render-scoreboard.mjs --check
       - run: node scripts/build-docs-site.mjs --check
+      - run: node scripts/detect-schema-drift.mjs --internal --fail-on-drift
+      - run: node scripts/verify-sdk-contract-matrix.mjs --check
       - run: node --test tests/smoke-live-contract.test.mjs
+      - run: node --test tests/schema-drift-detector.test.mjs
+      - run: node --test tests/sdk-contract-matrix.test.mjs
+      - run: node --test tests/contract-workflows.test.mjs
       - run: node --test tests/site-explorer.test.mjs
       - run: node --test tests/mcp-registry.test.mjs
       - run: node --test tests/collections-scenarios.test.mjs

@@ -15,6 +15,14 @@ on:
         required: false
         default: "https://api.dos.ai/mcp/law"
         type: string
+      env_matrix:
+        description: "Environment mode: single (base_url/mcp_url) or both (prod,beta matrix)"
+        required: false
+        default: "single"
+        type: choice
+        options:
+          - single
+          - both
 
 permissions:
   contents: read
@@ -35,6 +43,10 @@ jobs:
           node-version: "24"
       - name: Run offline contract smoke tests
         run: node --test tests/smoke-live-contract.test.mjs
+      - name: Run offline 4-way internal schema drift check
+        run: node scripts/detect-schema-drift.mjs --internal --fail-on-drift
+      - name: Run 7-SDK & 7-CLI contract matrix audit
+        run: node scripts/verify-sdk-contract-matrix.mjs --check --markdown
       - name: Explain gated scheduled live smoke check
         if: github.event_name == 'schedule' && vars.ENABLE_LIVE_CONTRACT_SMOKE != 'true'
         run: |
@@ -44,8 +56,8 @@ jobs:
               echo "## Live Contract Smoke Check: GATED"
               echo ""
               echo "- Scheduled live Production smoke checks against \`https://api.dos.ai/v1/law\` and \`https://api.dos.ai/mcp/law\` are gated until repository variable \`ENABLE_LIVE_CONTRACT_SMOKE=true\` is enabled after Production \`api.dos.ai/v1/law\` rollout completes."
-              echo "- Offline contract smoke tests (\`node --test tests/smoke-live-contract.test.mjs\`) ran and passed."
-              echo "- Manual \`workflow_dispatch\` runs remain enabled (for example against Beta \`https://beta-api.dos.ai/v1/law\` & \`https://beta-api.dos.ai/mcp/law\`)."
+              echo "- Offline contract smoke tests (\`node --test tests/smoke-live-contract.test.mjs\`), 4-way internal drift check, and 7-SDK/7-CLI contract matrix audit ran and passed."
+              echo "- Manual \`workflow_dispatch\` runs remain enabled (single target or \`env_matrix=both\` for Prod \`api.dos.ai\` + Beta \`beta-api.dos.ai\`)."
             } >> "${GITHUB_STEP_SUMMARY}"
           fi
       - name: Run live gateway contract smoke check
@@ -53,9 +65,15 @@ jobs:
         env:
           SMOKE_BASE_URL: ${{ inputs.base_url || 'https://api.dos.ai/v1/law' }}
           SMOKE_MCP_URL: ${{ inputs.mcp_url || 'https://api.dos.ai/mcp/law' }}
+          SMOKE_ENV_MATRIX: ${{ inputs.env_matrix || 'single' }}
           DOS_API_KEY: ${{ secrets.DOS_SMOKE_API_KEY }}
         run: |
           node -e '
+            const matrixMode = (process.env.SMOKE_ENV_MATRIX ?? "single").trim();
+            if (!["single", "both"].includes(matrixMode)) {
+              console.error(`SMOKE_ENV_MATRIX must be "single" or "both" (got ${matrixMode})`);
+              process.exit(1);
+            }
             for (const [name, raw] of [
               ["SMOKE_BASE_URL", process.env.SMOKE_BASE_URL],
               ["SMOKE_MCP_URL", process.env.SMOKE_MCP_URL],
@@ -79,6 +97,11 @@ jobs:
               }
             }
           '
-          node scripts/smoke-live-contract.mjs \
-            --base-url "${SMOKE_BASE_URL}" \
-            --mcp-url "${SMOKE_MCP_URL}"
+          if [ "${SMOKE_ENV_MATRIX}" = "both" ]; then
+            node scripts/smoke-live-contract.mjs --env-matrix prod,beta --markdown
+          else
+            node scripts/smoke-live-contract.mjs \
+              --base-url "${SMOKE_BASE_URL}" \
+              --mcp-url "${SMOKE_MCP_URL}" \
+              --markdown
+          fi
