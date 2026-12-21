@@ -1,0 +1,30 @@
+// Drop-in Next.js App Router catch-all route handler:
+// Copy to `app/api/law/[...path]/route.ts` in your Next.js application.
+//
+// `runtime = "nodejs"` is required for `@dos.ai/law` HMAC-SHA256 webhook verification
+// (`node:crypto`) and preserves exact raw request bytes for `POST /api/law/webhooks/legal-watch`.
+
+import { handleLawRequest, type LawAppConfig } from "../../../../../src/handlers.ts";
+import { WebhookReplayCache } from "../../../../../src/webhook.ts";
+
+export const runtime = "nodejs";
+export const dynamic = "force-dynamic";
+
+const replayCache = new WebhookReplayCache();
+
+function getServerConfig(): LawAppConfig {
+  return {
+    apiKey: process.env.DOS_API_KEY,
+    baseUrl: process.env.DOS_LAW_BASE_URL ?? "https://api.dos.ai/v1/law",
+    webhookSecret: process.env.DOS_LAW_WEBHOOK_SECRET,
+    replayCache,
+  };
+}
+
+export async function GET(request: Request): Promise<Response> {
+  return handleLawRequest(request, getServerConfig());
+}
+
+export async function POST(request: Request): Promise<Response> {
+  return handleLawRequest(request, getServerConfig());
+}

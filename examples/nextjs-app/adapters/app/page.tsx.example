@@ -1,0 +1,112 @@
+// Drop-in Next.js App Router page (React Server Component + client workspace):
+// Copy to `app/page.tsx` in your Next.js application (and split `"use client"`
+// into `app/law-workspace.tsx` if you prefer separate files).
+//
+// Security note: `DOS_API_KEY` is read ONLY on the server in `app/api/law/[...path]/route.ts`
+// and Server Components — never prefix it with `NEXT_PUBLIC_`.
+
+import { createDosLawClient } from "../../src/sdk.ts";
+
+export const dynamic = "force-dynamic";
+
+async function loadInitialCatalog() {
+  const apiKey = process.env.DOS_API_KEY?.trim();
+  if (!apiKey) {
+    return {
+      items: [],
+      degraded: false,
+      notice: "Set DOS_API_KEY in .env.local to load live Vietnamese legal catalog items.",
+    };
+  }
+
+  try {
+    const client = await createDosLawClient({
+      apiKey,
+      baseUrl: process.env.DOS_LAW_BASE_URL ?? "https://api.dos.ai/v1/law",
+    });
+    const catalog = await client.browseCatalog({ limit: 5 });
+    return {
+      items: catalog.items,
+      degraded: catalog.degraded === true,
+      notice:
+        catalog.degraded === true
+          ? "Catalog is operating in degraded mode; results may be partial."
+          : null,
+    };
+  } catch {
+    return {
+      items: [],
+      degraded: true,
+      notice: "Unable to reach https://api.dos.ai/v1/law right now.",
+    };
+  }
+}
+
+export default async function HomePage() {
+  const initial = await loadInitialCatalog();
+
+  return (
+    <main style={{ maxWidth: 960, margin: "0 auto", padding: "24px 16px" }}>
+      <h1>DOS Legal Core — Next.js App Router Starter</h1>
+      <p>
+        All upstream calls to <code>https://api.dos.ai/v1/law</code> execute on
+        the server via <code>@dos.ai/law</code>.
+      </p>
+
+      {initial.degraded && initial.notice ? (
+        <div
+          role="alert"
+          style={{
+            padding: "10px 14px",
+            borderRadius: 8,
+            background: "#fef3c7",
+            color: "#92400e",
+            marginBottom: 16,
+          }}
+        >
+          <strong>Degraded mode:</strong> {initial.notice}
+        </div>
+      ) : null}
+
+      <section style={{ marginBottom: 24 }}>
+        <h2>Recent Catalog Documents (Server-Rendered)</h2>
+        {initial.items.length === 0 ? (
+          <p>{initial.notice ?? "No catalog documents loaded."}</p>
+        ) : (
+          <ul>
+            {initial.items.map((doc) => (
+              <li key={doc.doc_uri}>
+                <strong>{doc.doc_number}</strong> — {doc.title}{" "}
+                {doc.doc_type === "vbhn" ? (
+                  <span
+                    style={{
+                      padding: "2px 6px",
+                      borderRadius: 999,
+                      background: "#ede9fe",
+                      color: "#5b21b6",
+                      fontSize: "0.8rem",
+                    }}
+                  >
+                    VBHN — Editorial consolidation
+                  </span>
+                ) : null}
+              </li>
+            ))}
+          </ul>
+        )}
+      </section>
+
+      <section>
+        <h2>Interactive Proxy Endpoints</h2>
+        <ul>
+          <li><code>GET /api/law/search?q=hóa+đơn+điện+tử&amp;domain=tax</code></li>
+          <li><code>GET /api/law/catalog?q=thuế&amp;limit=10&amp;offset=0</code></li>
+          <li><code>GET /api/law/effectiveness?uri=vn/nd/2020/123-nd-cp</code></li>
+          <li><code>GET /api/law/templates?q=hợp+đồng&amp;docx=true</code></li>
+          <li><code>POST /api/law/risk</code> (JSON body: <code>{"{ tax_code, invoice_date? }"}</code>)</li>
+          <li><code>POST /api/law/webhooks/legal-watch</code> (raw-body HMAC-SHA256)</li>
+        </ul>
+      </section>
+    </main>
+  );
+}
