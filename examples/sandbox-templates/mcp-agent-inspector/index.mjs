@@ -117,7 +117,7 @@ export function validateEndpointUrl(rawUrl, envName) {
   try {
     parsed = new URL(rawUrl.trim());
   } catch {
-    throw new RangeError(`Invalid ${envName}: ${rawUrl}`);
+    throw new RangeError(`Invalid ${envName}: malformed URL.`);
   }
   if (parsed.username !== "" || parsed.password !== "") {
     throw new RangeError(`${envName} must not contain embedded credentials.`);
@@ -248,6 +248,12 @@ async function startMockMcpServer() {
         return;
       }
 
+      if (rpc.method === "notifications/initialized") {
+        res.writeHead(202);
+        res.end();
+        return;
+      }
+
       if (rpc.method === "tools/list") {
         res.writeHead(200, { "Content-Type": "application/json; charset=utf-8" });
         res.end(
@@ -319,6 +325,61 @@ async function startMockMcpServer() {
   };
 }
 
+function parseSseJsonRpc(rawSse) {
+  const lines = rawSse.split(/\r?\n/);
+  const dataLines = [];
+  let lastParsed = null;
+  for (const line of lines) {
+    if (line.startsWith("data:")) {
+      dataLines.push(line.slice(5).trimStart());
+    } else if (line.trim() === "" && dataLines.length > 0) {
+      const payload = dataLines.join("\n").trim();
+      dataLines.length = 0;
+      if (payload && payload !== "[DONE]") {
+        lastParsed = JSON.parse(payload);
+      }
+    }
+  }
+  if (dataLines.length > 0) {
+    const payload = dataLines.join("\n").trim();
+    if (payload && payload !== "[DONE]") {
+      lastParsed = JSON.parse(payload);
+    }
+  }
+  if (!lastParsed) {
+    throw new Error("Empty SSE stream from MCP server.");
+  }
+  return lastParsed;
+}
+
+async function rpcNotify(endpoint, apiKey, method, params, sessionId) {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
+  try {
+    const headers = {
+      "Content-Type": "application/json",
+      Accept: "application/json, text/event-stream",
+      Authorization: `Bearer ${apiKey}`,
+      "MCP-Protocol-Version": MCP_PROTOCOL_VERSION,
+    };
+    if (sessionId) {
+      headers["Mcp-Session-Id"] = sessionId;
+    }
+    const response = await fetch(endpoint, {
+      method: "POST",
+      headers,
+      body: JSON.stringify({ jsonrpc: "2.0", method, ...(params !== undefined ? { params } : {}) }),
+      signal: controller.signal,
+    });
+    if (!response.ok) {
+      const rawText = await response.text();
+      throw new Error(`MCP notification HTTP ${response.status}: ${rawText}`);
+    }
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 async function rpcCall(endpoint, apiKey, method, params, id, sessionId) {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
@@ -339,11 +400,14 @@ async function rpcCall(endpoint, apiKey, method, params, id, sessionId) {
       signal: controller.signal,
     });
     const nextSessionId = response.headers.get("mcp-session-id") ?? sessionId;
+    const contentType = (response.headers.get("content-type") ?? "").toLowerCase();
     const rawText = await response.text();
     if (!response.ok) {
       throw new Error(`MCP HTTP ${response.status}: ${rawText}`);
     }
-    const parsed = JSON.parse(rawText);
+    const parsed = contentType.includes("text/event-stream")
+      ? parseSseJsonRpc(rawText)
+      : JSON.parse(rawText);
     if (parsed.error) {
       throw new Error(`MCP JSON-RPC error ${parsed.error.code}: ${parsed.error.message}`);
     }
@@ -353,25 +417,25 @@ async function rpcCall(endpoint, apiKey, method, params, id, sessionId) {
   }
 }
 
-export async function runSandbox({ mock = false, env = process.env } = {}) {
+export async function runSandbox({ mock = false, env = process.env, sdkLoader = loadSdk } = {}) {
   const apiKey = env.DOS_API_KEY || (mock ? "demo_mock_key_only" : "");
   const secretsToRedact = apiKey ? [apiKey] : [];
 
-  if (!mock && !apiKey) {
-    throw new Error("DOS_API_KEY is required in live mode. Pass --mock for offline loopback mode.");
-  }
-
-  // Validate configured URLs before any network call
-  validateEndpointUrl(env.DOS_LAW_BASE_URL || DEFAULT_BASE_URL, "DOS_LAW_BASE_URL");
-  const configuredMcpUrl = validateEndpointUrl(
-    env.DOS_LAW_MCP_URL || DEFAULT_MCP_URL,
-    "DOS_LAW_MCP_URL"
-  );
-
-  const sdk = await loadSdk();
   let mockServer = null;
 
   try {
+    if (!mock && !apiKey) {
+      throw new Error("DOS_API_KEY is required in live mode. Pass --mock for offline loopback mode.");
+    }
+
+    // Validate configured URLs before any network call
+    validateEndpointUrl(env.DOS_LAW_BASE_URL || DEFAULT_BASE_URL, "DOS_LAW_BASE_URL");
+    const configuredMcpUrl = validateEndpointUrl(
+      env.DOS_LAW_MCP_URL || DEFAULT_MCP_URL,
+      "DOS_LAW_MCP_URL"
+    );
+
+    const sdk = await sdkLoader();
     const endpoint = mock
       ? (mockServer = await startMockMcpServer()).endpoint
       : configuredMcpUrl;
@@ -389,8 +453,9 @@ export async function runSandbox({ mock = false, env = process.env } = {}) {
       });
       const initResult = await client.initialize();
       protocolVersion = initResult.protocolVersion ?? MCP_PROTOCOL_VERSION;
-      const tools = await client.listTools();
-      listedToolNames = tools.map((t) => t.name);
+      const listResult = await client.listTools();
+      const tools = Array.isArray(listResult) ? listResult : listResult?.tools ?? [];
+      listedToolNames = tools.map((t) => String(t.name));
 
       for (const spec of SAFE_READ_ONLY_CALLS) {
         if (MUTATING_MCP_TOOLS.has(spec.name)) {
@@ -417,9 +482,10 @@ export async function runSandbox({ mock = false, env = process.env } = {}) {
         null
       );
       protocolVersion = init.result?.protocolVersion ?? MCP_PROTOCOL_VERSION;
+      await rpcNotify(endpoint, apiKey, "notifications/initialized", undefined, init.sessionId);
 
       const list = await rpcCall(endpoint, apiKey, "tools/list", {}, 2, init.sessionId);
-      listedToolNames = (list.result?.tools ?? []).map((t) => t.name);
+      listedToolNames = (list.result?.tools ?? []).map((t) => String(t.name));
 
       let rpcId = 3;
       for (const spec of SAFE_READ_ONLY_CALLS) {

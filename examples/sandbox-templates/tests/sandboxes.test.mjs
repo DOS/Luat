@@ -276,3 +276,71 @@ test("all 4 templates reject non-loopback http:// URLs before any network call",
     assert.ok(!res.stderr.includes(syntheticApiKey), `${id} leaked API key in error output`);
   }
 });
+
+test("all 4 templates reject embedded credentials in configured URLs", async () => {
+  const syntheticApiKey = ["dos", "sk", "synthetic", "livecheck123456"].join("_");
+  const syntheticWebhookSecret = ["whsec", "synthetic", "livecheck123456"].join("_");
+
+  for (const id of EXPECTED_TEMPLATE_IDS) {
+    const res = await runTemplateProcess(id, [], {
+      DOS_API_KEY: syntheticApiKey,
+      DOS_WEBHOOK_SECRET: syntheticWebhookSecret,
+      DOS_LAW_BASE_URL: "https://user:pass@api.dos.ai/v1/law",
+      DOS_LAW_MCP_URL: "https://user:pass@api.dos.ai/mcp/law",
+    });
+    assert.notEqual(res.code, 0, `${id} must reject embedded credentials in URL`);
+    assert.match(res.stderr, /embedded credentials/i);
+  }
+});
+
+test("mcp-agent-inspector SDK branch handles DosLawMcpClient.listTools() returning { tools: [...] }", async () => {
+  const mcpMod = await import(join(SANDBOX_ROOT, "mcp-agent-inspector", "index.mjs"));
+  const calledTools = [];
+
+  class FakeDosLawMcpClient {
+    async initialize() {
+      return { protocolVersion: "2025-03-26" };
+    }
+    async listTools() {
+      // Matches sdks/typescript/src/mcp.ts DosLawMcpClient.listTools() return shape
+      return {
+        tools: mcpMod.CANONICAL_MCP_TOOLS.map((name) => ({ name })),
+      };
+    }
+    async callTool(name) {
+      calledTools.push(name);
+      return { isError: false, content: [] };
+    }
+  }
+
+  const report = await mcpMod.runSandbox({
+    mock: true,
+    sdkLoader: async () => ({
+      source: "@dos.ai/law",
+      DosLawMcpClient: FakeDosLawMcpClient,
+    }),
+  });
+
+  assert.equal(report.sdk_source, "@dos.ai/law");
+  assert.equal(report.protocol_version, "2025-03-26");
+  assert.equal(report.tools_discovered_count, 18);
+  assert.equal(report.safe_read_only_calls_count, 6);
+  assert.equal(report.subscribe_changes_called, false);
+  assert.equal(calledTools.length, 6);
+  assert.ok(!calledTools.includes("subscribe_changes"));
+});
+
+test("BoundedReplayGuard fails closed when full of unexpired entries", async () => {
+  const whMod = await import(join(SANDBOX_ROOT, "webhook-verifier-ts", "index.mjs"));
+  const guard = new whMod.BoundedReplayGuard({ ttlSeconds: 300, maxEntries: 2 });
+  const now = 1_700_000_000_000;
+
+  assert.equal(guard.checkAndRemember("id-1", now).accepted, true);
+  assert.equal(guard.checkAndRemember("id-2", now).accepted, true);
+  const overflow = guard.checkAndRemember("id-3", now);
+  assert.equal(overflow.accepted, false);
+  assert.equal(overflow.reason, "replay_guard_capacity_exceeded");
+  // Original unexpired entry must still be rejected if replayed
+  assert.equal(guard.checkAndRemember("id-1", now + 1000).accepted, false);
+});
+

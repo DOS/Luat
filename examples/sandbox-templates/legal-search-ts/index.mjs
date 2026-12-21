@@ -50,7 +50,7 @@ export function validateApiBaseUrl(rawUrl) {
   try {
     parsed = new URL(rawUrl.trim());
   } catch {
-    throw new RangeError(`Invalid DOS_LAW_BASE_URL: ${rawUrl}`);
+    throw new RangeError("Invalid DOS_LAW_BASE_URL: malformed URL.");
   }
   if (parsed.username !== "" || parsed.password !== "") {
     throw new RangeError("DOS_LAW_BASE_URL must not contain embedded credentials.");

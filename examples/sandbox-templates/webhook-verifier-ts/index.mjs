@@ -53,7 +53,7 @@ export function validateApiBaseUrl(rawUrl) {
   try {
     parsed = new URL(rawUrl.trim());
   } catch {
-    throw new RangeError(`Invalid DOS_LAW_BASE_URL: ${rawUrl}`);
+    throw new RangeError("Invalid DOS_LAW_BASE_URL: malformed URL.");
   }
   if (parsed.username !== "" || parsed.password !== "") {
     throw new RangeError("DOS_LAW_BASE_URL must not contain embedded credentials.");
@@ -94,10 +94,9 @@ export class BoundedReplayGuard {
     if (existing !== undefined && existing > nowMs) {
       return { accepted: false, reason: "duplicate_delivery_id" };
     }
-    while (this.seen.size >= this.maxEntries) {
-      const oldestKey = this.seen.keys().next().value;
-      if (oldestKey === undefined) break;
-      this.seen.delete(oldestKey);
+    if (this.seen.size >= this.maxEntries) {
+      // Fail closed when full of unexpired entries so unexpired IDs cannot be evicted for replay.
+      return { accepted: false, reason: "replay_guard_capacity_exceeded" };
     }
     this.seen.set(deliveryId, nowMs + this.ttlMs);
     return { accepted: true };
@@ -109,9 +108,13 @@ export class BoundedReplayGuard {
 }
 
 function fallbackComputeSignature(secret, timestamp, rawBody) {
-  const bodyStr = typeof rawBody === "string" ? rawBody : Buffer.from(rawBody).toString("utf8");
-  const digest = createHmac("sha256", secret).update(`${timestamp}.${bodyStr}`, "utf8").digest("hex");
-  return `${SIGNATURE_PREFIX}${digest}`;
+  const hmac = createHmac("sha256", secret).update(`${timestamp}.`, "utf8");
+  if (typeof rawBody === "string") {
+    hmac.update(rawBody, "utf8");
+  } else {
+    hmac.update(rawBody);
+  }
+  return `${SIGNATURE_PREFIX}${hmac.digest("hex")}`;
 }
 
 function fallbackSignWebhookPayload({ secret, rawBody, timestampSec, deliveryId }) {
@@ -269,7 +272,14 @@ async function startMockWebhookReceiver({ secret, verifyWebhookSignature, replay
         return;
       }
 
-      const event = JSON.parse(rawBody);
+      let event;
+      try {
+        event = JSON.parse(rawBody);
+      } catch {
+        res.writeHead(400, { "Content-Type": "application/json" });
+        res.end(JSON.stringify({ ok: false, code: "INVALID_JSON" }));
+        return;
+      }
       res.writeHead(200, { "Content-Type": "application/json" });
       res.end(
         JSON.stringify({
